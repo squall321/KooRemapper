@@ -1478,6 +1478,12 @@ mode: global
           "  LONG 덱에서 고른 파트가 없다며 전체 감쇠로 바꿨다(rc 0)"])
 
 # ── 솔버 설정 ──
+DR_CURVES = [
+          "★가리키는 카드가 있는 DR 곡선(SIDR 1)은 남긴다(2026-12-22 · 사용자 결정 · implicit · modal · explicit) — [WARN] 한 줄 「이완 곡선(SIDR 1)을",
+          "  가리키는 카드가 있어 남겼다 — 곡선 5(*LOAD_BODY_Z)」. 쓰이지 않는 곡선은 지금처럼 지운다. 전엔 모두 지워 LCIDDR 이 없는 곡선을 가리켰다(rc 0)",
+          "  보는 카드 — 하중 · *BOUNDARY_PRESCRIBED_MOTION_* · 접촉 LCIDAB · 감쇠 · *DATABASE 의 LCUR · LCDT …(설명서 §29) · 인클루드 안도 · 한 다리 건너",
+          "  (*DEFINE_TABLE 뒤의 곡선 · _2D · _3D 점 카드 · 남는 곡선 함수의 LCn). 목록에 없는 카드는 곡선 칸을 모른다 — 곡선은 지우고 같은 수가 있으면",
+          "  [WARN] 한 줄(그 칸이 곡선 번호면 keep_dr_curves: true). SIDR 1 곡선이 남으면 LS-DYNA 는 동적 이완 단계를 돈다"]
 op("implicit", "솔버 설정", "explicit 덱을 implicit(정적·동적) 설정으로 변환", "암시적 static 정적",
    "KooRemapper implicit <config.yaml>",
    files=boxed({"imp.yaml": """model: box.k
@@ -1492,7 +1498,7 @@ endtime: 1.0
           "  optimize · stabilize 도 같다). 전엔 늘 10 칸이라 LONG 덱의 ENDTIM · TSSFAC 가 다른 칸에 들어갔다(rc 0)",
           "★빈 *CONTROL_* 카드(빈 줄 · 카드 없는 키워드)도 카드로 보고 채운다(2026-12-22 — relax · modal · optimize · stabilize · assemble 의 control 도).",
           "  전엔 빈 줄을 건너뛰어 값을 못 쓰고 (OK) 라 말하거나, control 은 다음 키워드의 카드에 썼다(rc 0)",
-          "DR 곡선 지우기는 SIDR 칸이 있는 *DEFINE_CURVE · _FUNCTION · _SMOOTH 만 본다(전엔 *DEFINE_CURVE_TRIM 의 TCTYPE 1 도 지웠다)"])
+          "DR 곡선 지우기는 SIDR 칸이 있는 *DEFINE_CURVE · _FUNCTION · _SMOOTH 만 본다(전엔 *DEFINE_CURVE_TRIM 의 TCTYPE 1 도 지웠다)"] + DR_CURVES)
 op("explicit", "솔버 설정", "implicit/DR/modal 카드를 걷어내 순수 explicit 로 되돌림", "명시적 되돌리기 revert",
    "KooRemapper explicit <config.yaml>",
    files=boxed({"imp.yaml": """model: box.k
@@ -1504,7 +1510,7 @@ endtime: 1.0
 output: box_explicit.k
 keep_dr_curves: false
 """}),
-   cmds=[BOX_CMD, "KooRemapper implicit imp.yaml", "KooRemapper explicit exp.yaml"], outputs=["box_explicit.k"])
+   cmds=[BOX_CMD, "KooRemapper implicit imp.yaml", "KooRemapper explicit exp.yaml"], outputs=["box_explicit.k"], notes=DR_CURVES)
 op("modal", "솔버 설정", "고유진동수·모드 해석 설정으로 변환", "고유진동 modal eigen 주파수",
    "KooRemapper modal <config.yaml>",
    files=boxed({"modal.yaml": """model: box.k

@@ -12,7 +12,7 @@ KooRemapper modal <args>
 
 ## What it does
 
-Inserts `*CONTROL_IMPLICIT_EIGENVALUE` + GENERAL/SOLUTION. Options: nmode(10), fmin(0), fmax(0), center(0), eigmth (2=Lanczos/101=MCMS/102=LOBPCG/103=FastLanczos), solver(7/30=MUMPS), fix_shell_elform, keep_dr_curves. Existing `*CONTROL_IMPLICIT_*` → WARNING + replace.
+Inserts `*CONTROL_IMPLICIT_EIGENVALUE` + GENERAL/SOLUTION. Options: nmode(10), fmin(0), fmax(0), center(0), eigmth (2=Lanczos/101=MCMS/102=LOBPCG/103=FastLanczos), solver(7/30=MUMPS), fix_shell_elform, keep_dr_curves (default false: SIDR=1 curves are removed unless a remaining card refers to them — those are kept with a WARN). Existing `*CONTROL_IMPLICIT_*` → WARNING + replace.
 
 ## Key references
 
@@ -47,7 +47,7 @@ center: 0.0            # 중심 주파수 (Lanczos shift)
 eigmth: 2              # 고유치 방법
 solver: 7              # 선형 솔버
 fix_shell_elform: false
-keep_dr_curves: false
+keep_dr_curves: false    # false: 가리키는 카드가 없는 SIDR=1 곡선을 지운다 · true: 모두 유지
 strip: false           # true: 키워드 제거만
 ```
 

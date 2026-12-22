@@ -4263,6 +4263,8 @@ strip: false          # true: 키워드 제거만 (삽입 없음)
 - `*CONTROL_BULK_VISCOSITY`
 - `*DATABASE_BINARY_D3DRLF`
 
+`keep_dr_curves: false`(기본)면 `SIDR = 1` 인 `*DEFINE_CURVE` 도 지웁니다 — 덱에 남는 카드가 가리키는 곡선은 남깁니다(아래 「가리키는 카드가 있는 DR 곡선」).
+
 #### 수정
 - `*CONTROL_TIMESTEP` → TSSFAC=0.90, DT2MS=0.0
 - `*CONTROL_TERMINATION` → endtim 갱신
@@ -4271,6 +4273,23 @@ strip: false          # true: 키워드 제거만 (삽입 없음)
 > 20칸)으로 읽고 고칩니다(implicit · relax · modal · optimize · stabilize 공통). 예전에는 늘 10칸이라 LONG 덱에서 ENDTIM · TSSFAC ·
 > HGEN 이 다른 칸에 들어가고 ELFORM 16 자동 고침이 빠졌습니다(종료 코드 0). DR 곡선 지우기는 둘째 칸이 SIDR 인 `*DEFINE_CURVE` ·
 > `_FUNCTION` · `_SMOOTH` 만 봅니다(예전에는 `*DEFINE_CURVE_TRIM` 의 TCTYPE 1 도 지웠습니다).
+
+> **가리키는 카드가 있는 DR 곡선은 남깁니다**(2026-12-22 · 사용자 결정 · implicit · modal · explicit 공통) — `SIDR = 1` 인 `*DEFINE_CURVE` 를 덱에 남는
+> 카드가 가리키면 그 곡선을 지우지 않고 경고 한 줄로 카드와 곡선 번호를 말합니다(`[WARN] explicit: 이완 곡선(SIDR 1)을 가리키는 카드가 있어 남겼다 —
+> 곡선 5(*LOAD_BODY_Z) …`). 쓰이지 않는 곡선은 지금처럼 지웁니다. 예전에는 모두 지워 `*LOAD_BODY` 의 LCIDDR 같은 칸이 없는 곡선을 가리켰고,
+> `*DEFINE_TABLE` 뒤의 곡선을 지우면 표가 그다음 곡선을 물었습니다(종료 코드 0).
+> - 보는 참조 — 하중(`*LOAD_BODY_*` · `_GRAVITY_PART` · `_NODE_*` · `_RIGID_BODY` · `_SEGMENT` · `_SEGMENT_SET` · `_SHELL_*` · `_BEAM_*` ·
+>   `_THERMAL_LOAD_CURVE` · `_THERMAL_VARIABLE`) · `*BOUNDARY_PRESCRIBED_MOTION_*`(NODE · SET · RIGID) · `*INITIAL_STRESS_SECTION` ·
+>   `*INITIAL_AXIAL_FORCE_BEAM` · `*DAMPING_GLOBAL` · `_PART_MASS` · 접촉(LCIDAB · 음수인 DEPTH · BSORT · DPRFAC · DTSTIF) ·
+>   `*MAT_PIECEWISE_LINEAR_PLASTICITY` · `*MAT_ADD_THERMAL_EXPANSION` · `*AIRBAG_LINEAR_FLUID` · `*CONTROL_TIMESTEP` · `*DATABASE_*` 의 LCUR · LCDT.
+>   인클루드 안의 카드도 봅니다.
+> - 한 다리 건넌 참조 — `*DEFINE_TABLE` 이 차례로 무는 곡선 · `*DEFINE_TABLE_2D` · `_3D` 의 점 카드 · `*DEFINE_CURVE_DUPLICATE` · 남는
+>   `*DEFINE_CURVE_FUNCTION` 의 글 속 `LCn`.
+> - 위에 없는 카드는 곡선 칸을 모릅니다. 곡선은 지우고, 같은 수가 그 카드에 있으면 `[WARN] … 곡선 칸을 모르는 카드에 있다 — 곡선 5(*CONSTRAINED_…)` 로
+>   말합니다. 그 칸이 곡선 번호면 `keep_dr_curves: true` 로 다시 돌리십시오. 읽지 못한 인클루드 · `&이름` 으로
+>   적은 곡선 칸(매개변수 값은 풀지 않는다)이 있어 가리키는지 모를 때도 한 줄로 말합니다.
+> - `SIDR = 1` 곡선이 덱에 있으면 LS-DYNA 는 `*CONTROL_DYNAMIC_RELAXATION` 이 없어도 동적 이완 단계를 돕니다(Vol_I `*CONTROL_DYNAMIC_RELAXATION`
+>   Remark 3). 이완을 빼려면 그 카드의 참조를 지우고 다시 돌리십시오. 회귀 `test_dr_curve_refs.py`.
 
 > **빈 카드(2026-12-22)**: 키워드 아래의 주석 아닌 첫 줄이 그 카드이고 **빈 줄도 카드**입니다(칸이 모두 기본값). 있는 `*CONTROL_*` 이 빈 줄이거나 카드 없이
 > 다음 키워드가 오면 그 자리에 카드를 채웁니다(implicit · relax · modal · optimize · stabilize · assemble 의 `type: control` 공통). 예전에는 빈 줄을
@@ -4324,7 +4343,7 @@ center: 0.0            # 중심 주파수 (Lanczos shift)
 eigmth: 2              # 고유치 방법
 solver: 7              # 선형 솔버
 fix_shell_elform: false
-keep_dr_curves: false
+keep_dr_curves: false    # false: 가리키는 카드가 없는 SIDR=1 곡선을 지운다(§29) · true: 모두 유지
 strip: false           # true: 키워드 제거만
 ```
 
@@ -4425,8 +4444,10 @@ KooRemapper.exe explicit <config.yaml>
 ```yaml
 model: implicit_model.k
 output: explicit_model.k
-keep_dr_curves: false    # true: SIDR=1 DEFINE_CURVE 유지
+keep_dr_curves: false    # false: 가리키는 카드가 없는 SIDR=1 DEFINE_CURVE 를 지운다 · true: 모두 유지
 ```
+
+`keep_dr_curves: false` 라도 덱에 남는 카드가 가리키는 SIDR=1 곡선은 남기고 경고 한 줄로 말합니다(2026-12-22 — [§29 「가리키는 카드가 있는 DR 곡선」](#29-implicit--explicitimplicit-변환)).
 
 > **v1.8.0 정정**: explicit 복원 op 에는 **level 체계가 없습니다**. `model`/`output`/`keep_dr_curves` 세 키만 받습니다(help). `examples/explicit/level01.yaml`~`level12.yaml` 는 이 explicit 복원 op 이 아니라 별도 op 인 **`stabilize`**(파일 내용이 `stabilize: explicit` + `level: 1~12`, 호출 `KooRemapper stabilize levelNN.yaml`)용 예제이므로 혼동에 주의합니다(§36 stabilize 참조).
 
@@ -4449,7 +4470,7 @@ keep_dr_curves: false    # true: SIDR=1 DEFINE_CURVE 유지
 | `*CONTROL_IMPLICIT_MODAL_DYNAMIC` | modal |
 | `*CONTROL_IMPLICIT_ROTATIONAL_DYNAMICS` | modal |
 | `*CONTROL_IMPLICIT_INERTIA_RELIEF` | modal |
-| `*DEFINE_CURVE` (SIDR=1) | relax (keep_dr_curves=false 시) |
+| `*DEFINE_CURVE` (SIDR=1 · 가리키는 카드가 없는 것) | relax (keep_dr_curves=false 시) |
 
 ---
 
@@ -4779,7 +4800,7 @@ extent:
 | `implicit` | `*CONTROL_IMPLICIT_*` 10종 |
 | `modal` | `*CONTROL_IMPLICIT_EIGENVALUE`, `_GENERAL`, `_SOLUTION`, `_SOLVER` |
 | `relax` | `*CONTROL_DYNAMIC_RELAXATION`, `*DATABASE_BINARY_D3DRLF` |
-| `explicit` | 위 3개 명령의 제거 대상 전부 + SIDR=1 DEFINE_CURVE |
+| `explicit` | 위 3개 명령의 제거 대상 전부 + 가리키는 카드가 없는 SIDR=1 DEFINE_CURVE |
 
 ### strip vs explicit
 

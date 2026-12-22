@@ -343,7 +343,8 @@ COMMANDS = {
         "Inserts `*CONTROL_IMPLICIT_EIGENVALUE` + GENERAL/SOLUTION. "
         "Options: nmode(10), fmin(0), fmax(0), center(0), eigmth "
         "(2=Lanczos/101=MCMS/102=LOBPCG/103=FastLanczos), solver(7/30=MUMPS), "
-        "fix_shell_elform, keep_dr_curves. Existing `*CONTROL_IMPLICIT_*` → "
+        "fix_shell_elform, keep_dr_curves (default false: SIDR=1 curves are removed unless a "
+        "remaining card refers to them — those are kept with a WARN). Existing `*CONTROL_IMPLICIT_*` → "
         "WARNING + replace.",
         "- [[lsdyna/control]]",
         lsdyna_anchor="control",

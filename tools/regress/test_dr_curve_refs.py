@@ -1,0 +1,237 @@
+#!/usr/bin/env python3
+# implicit · modal · explicit 이 지우는 이완 곡선(SIDR 1) — 가리키는 카드가 있으면 남기고 경고하는지 보는 회귀 시험
+"""가리키는 카드가 있는 이완 곡선 (2026-12-22 · 사용자 결정).
+
+왜 이 시험이 있나.
+
+  세 op 은 SIDR 1 인 *DEFINE_CURVE 를 모두 지웠다. *LOAD_BODY 의 LCIDDR 처럼 그 곡선을 가리키는 카드가 덱에 남아 있어도 지워, 없는 곡선을
+  가리키는 덱을 rc 0 으로 냈다. *DEFINE_TABLE 뒤에 차례로 놓인 곡선을 지우면 표가 그다음 곡선을 물었다(글 없음 · rc 0).
+
+무엇을 보나.
+  K. 카드마다 곡선 번호 칸에 5 를 적으면 곡선 5 는 남고 9 는 지워진다 · 경고 한 줄에 카드와 5 가 있다
+  N. 같은 카드의 다른 칸(세트 · 파트 번호 · 수)에 5 가 있으면 5 도 지워진다 · 경고 없음
+  T. 한 다리 건넌 참조 — 표가 차례로 무는 곡선 · 표(2D · 3D)의 점 카드 · 곡선 함수의 LCn(그 함수가 남을 때만)
+  W. 칸 폭(LONG 20 · `+` · 쉼표) · `&이름` · 인클루드 안의 카드 · *END 뒤의 카드
+  U. 표가 모르는 카드 — 곡선은 지우고, 같은 수가 있으면 그 카드를 경고 한 줄로 말한다 · 못 읽은 인클루드 · 값을 풀지 않는 &이름
+  O. 쓰이지 않는 곡선은 지금처럼 지운다(글 하나 · 경고 없음) · keep_dr_curves: true 는 그대로 · 세 op 이 같다
+
+usage: test_dr_curve_refs.py <KooRemapper 바이너리>
+"""
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+FAILS = []
+BIN = ""
+OPS = {"explicit": "", "implicit": "level: 5\nendtime: 0.1\n", "modal": "nmode: 5\n"}
+KEPT, GUESS, BLIND = "가리키는 카드가 있어 남겼다", "곡선 칸을 모르는 카드", "가리키는지 모르는 자리"
+
+
+def check(name, cond, detail=""):
+    print("  %-100s %s" % (name, "OK" if cond else "FAIL"))
+    if not cond:
+        FAILS.append("%s   %s" % (name, str(detail).strip()[-900:]))
+    return cond
+
+
+class Form:
+    """카드 한 장을 덱의 칸 폭으로 적는다"""
+    def __init__(self, name):
+        self.name = name
+        self.w = 20 if name in ("long", "plus") else 10
+        self.sfx = "+" if name == "plus" else ""
+
+    def card(self, *v):
+        if self.name == "comma":
+            return ",".join(str(x) for x in v)
+        return "".join(("%%%ds" % self.w) % x for x in v)
+
+    def block(self, kw, *cards):
+        return "\n".join([kw + self.sfx] + [c if isinstance(c, str) else self.card(*c) for c in cards]) + "\n"
+
+    def curve(self, lcid, sidr, kind="", text=None):
+        pts = [text] if text else ["%20.4f%20.4f" % (0, 0), "%20.4f%20.4f" % (1, 1)]
+        return self.block("*DEFINE_CURVE" + kind, (lcid, sidr), *pts)
+
+
+STD = Form("std")
+
+
+def deck(body, form=STD):
+    c = form.card
+    lng = form.name == "long"
+    node, iw = ("%20d%20.4f%20.4f%20.4f", "%20d") if lng else ("%8d%16.4f%16.4f%16.4f", "%8d")
+    xyz = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0), (0, 0, 1), (1, 0, 1), (1, 1, 1), (0, 1, 1)]
+    out = ["*KEYWORD" + (" LONG=Y" if lng else ""), "*CONTROL_TERMINATION", c(1.0) if lng else STD.card(1.0),
+           "*NODE"] + [node % ((i + 1,) + p) for i, p in enumerate(xyz)]
+    out += ["*ELEMENT_SOLID", "".join(iw % x for x in (1, 1, 1, 2, 3, 4, 5, 6, 7, 8)), "*PART", "p", (c if lng else STD.card)(1, 1, 1),
+            "*SECTION_SOLID", (c if lng else STD.card)(1, 1), "*MAT_ELASTIC", (c if lng else STD.card)(1, "1.0E-9", "1000.0", "0.3")]
+    return "\n".join(out) + "\n" + body + "*END\n"
+
+
+def run(d, op, text, yaml="", files=None):
+    for f in os.listdir(d):
+        os.remove(os.path.join(d, f))
+    for name, body in dict(files or {}, **{"m.k": text, "c.yaml": "model: m.k\noutput: o.k\n" + OPS[op] + yaml}).items():
+        with open(os.path.join(d, name), "w", encoding="utf-8") as f:
+            f.write(body)
+    p = subprocess.run([BIN, op, "c.yaml"], cwd=d, stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300)
+    o = os.path.join(d, "o.k")
+    left, out = [], ""
+    if os.path.exists(o):
+        out = open(o, encoding="utf-8").read()
+        L = out.split("\n")
+        for n, l in enumerate(L):
+            if l.startswith("*DEFINE_CURVE") and "DUPLICATE" not in l:
+                left.append(re.split(r"[,\s]+", L[n + 1 + ("_TITLE" in l)].strip())[0])
+    log = p.stdout + p.stderr
+    return p.returncode, left, [l for l in log.splitlines() if "WARN" in l and "곡선" in l], log, out
+
+
+def loaded(form=STD, five=5):
+    """[(키워드, 곡선 칸에 5 를 적은 블록)] · [(키워드, 다른 칸에 5 를 적은 블록)]"""
+    b = form.block
+    pos = [
+        b("*LOAD_BODY_Z", (1, 1.0, five)), b("*LOAD_BODY_X", (five, 1.0)), b("*LOAD_BODY_RY", (1, 1.0, five)),
+        b("*LOAD_BODY_VECTOR", (1, 1.0), (0, 0, 1), (1, 1.0, five), (0, 1, 0)),
+        b("*LOAD_BODY_GENERALIZED", (1, 8, 1, five), (0, 0, 9.8)), b("*LOAD_BODY_GENERALIZED_SET_PART", (1, 0, five, 0), (0, 0, 9.8)),
+        b("*LOAD_GRAVITY_PART", (1, 3, 1, 9.8, five)), b("*LOAD_GRAVITY_PART_SET", (1, 3, five, 9.8)),
+        b("*LOAD_THERMAL_LOAD_CURVE", (1, five)), b("*LOAD_NODE_SET", (1, 3, 1), (2, 3, five)), b("*LOAD_NODE_POINT", (1, 3, five)),
+        b("*LOAD_RIGID_BODY", (1, 3, five)), b("*LOAD_SEGMENT", (1, 1.0, 0, 1, 2, 3, 4, 6), (5, 6, 7), (five, 1.0, 0, 1, 2, 3, 4)),
+        b("*LOAD_SEGMENT_SET", (1, 1), (2, five)), b("*LOAD_SEGMENT_SET_ID", "        11 side pressure", (2, five)),
+        b("*LOAD_SHELL_SET", (1, five)), b("*LOAD_SHELL_ELEMENT", (1, five)), b("*LOAD_BEAM_SET", (1, 1, five)),
+        b("*BOUNDARY_PRESCRIBED_MOTION_SET", (1, 3, 2, five)), b("*BOUNDARY_PRESCRIBED_MOTION_NODE", (1, 3, 2, five)),
+        b("*BOUNDARY_PRESCRIBED_MOTION_RIGID", (1, 1, 4, 1), (0, 0, 0, 1, 2), (1, 2, 2, five)),
+        b("*BOUNDARY_PRESCRIBED_MOTION_SET_ID", "        11 press", (1, 3, 2, five)),
+        b("*INITIAL_STRESS_SECTION", (1, 1, five, 1)), b("*INITIAL_STRESS_SECTION", (1, 1, 1, 1, 0, 0, "-%s" % five if five == 5 else five)),
+        b("*INITIAL_AXIAL_FORCE_BEAM", (1, five)), b("*DAMPING_GLOBAL", (five,)), b("*DAMPING_PART_MASS", (1, 1, 1.0, 1), (1, 1, 1), (2, five)),
+        b("*MAT_PIECEWISE_LINEAR_PLASTICITY", (3, 1e-9, 1000.0, 0.3), (0, 0, five)), b("*MAT_ADD_THERMAL_EXPANSION", (1, five)),
+        b("*CONTROL_TIMESTEP", (0, 0.9, 0, 0, 0, five)), b("*DATABASE_NODOUT", (0.1, 0, five)), b("*DATABASE_GLSTAT", (0.1, 0, five)),
+        b("*DATABASE_BINARY_D3PLOT", (0.1, five)), b("*AIRBAG_LINEAR_FLUID", (1, 0), (1, 1, 0, 0, 0, 0, 0, five)),
+        b("*CONTACT_AUTOMATIC_SINGLE_SURFACE", (1, 0, 3), (0.1,), (1.0, 1.0), (2, 0.1, five)),
+        b("*CONTACT_AUTOMATIC_SINGLE_SURFACE", (1, 0, 3), (0.1,), (1.0, 1.0), (2, 0.1, 0, 0, 0, 0, "-5")) if five == 5 else "",
+        b("*CONTACT_AUTOMATIC_SINGLE_SURFACE", (1, 0, 3), (0.1,), (1.0, 1.0), (2, 0.1), (0,), (0, 0, 0, "-5.0")) if five == 5 else "",
+        b("*DEFINE_CURVE_DUPLICATE", (30, five)),
+    ]
+    neg = [
+        b("*LOAD_NODE_SET", (five, 5, 1)), b("*LOAD_BODY_Z", (1, five, 0)), b("*LOAD_BODY_PARTS", (five,)),
+        b("*LOAD_SEGMENT", (1, 1.0, 0, 5, 5, 5, 5, 5), (five, 6, 7)), b("*LOAD_SEGMENT_SET", (five, 1, 5.0)),
+        b("*BOUNDARY_PRESCRIBED_MOTION_RIGID", (five, 1, 4, 1), (0, 0, 0, 5, 5)), b("*DAMPING_PART_MASS", (five, 1, 1.0, 1), (5, 5, 5)),
+        b("*MAT_ELASTIC", (five, 1e-9, 1000.0, 0.3)), b("*CONTROL_TIMESTEP", (0, 0.9, 5)), b("*DATABASE_NODOUT", (0.1, five)),
+        b("*CONTACT_AUTOMATIC_SINGLE_SURFACE", (five, 0, 3), (0.1,), (1.0, 1.0), (2, 0.1, 0, 0, 5, 5, 5)), b("*SET_NODE_LIST", (five,), (1, 5)),
+        b("*PART", "p", (five, 5, 5)), b("*INITIAL_VELOCITY_NODE", (five, 1.0)), b("*DATABASE_HISTORY_NODE", (five,)),
+        b("*MAT_VISCOELASTIC", (five, 1e-9, 5.0, 5.0)), b("*MAT_OGDEN_RUBBER", (five, 1e-9, 5.0, "5.0")), b("*CONTACT_AUTOMATIC_SINGLE_SURFACE", (1, 0, 3), (0.1,), (1.0, 1.0), (2,), (0,), (0, 0, 5.0, 5.0)),
+    ]
+    return pos, neg
+
+
+def main():
+    global BIN
+    if len(sys.argv) != 2:
+        print(__doc__)
+        return 2
+    BIN = os.path.abspath(sys.argv[1])
+    d = tempfile.mkdtemp(prefix="drc_")
+    base = STD.curve(1, 0)
+    two = base + STD.curve(5, 1) + STD.curve(9, 1)
+    try:
+        print("== K. 가리키는 카드")
+        pos, neg = loaded()
+        for t in pos:
+            kw = t.split("\n")[0]
+            rc, left, warn, log, _ = run(d, "explicit", deck(two + t))
+            check("K %s — 5 는 남고 9 는 지운다 · 경고 한 줄에 카드와 번호" % kw,
+                  rc == 0 and left == ["1", "5"] and len(warn) == 1 and KEPT in warn[0] and "5(%s)" % kw in warn[0] and "9" not in warn[0].split("곡선 ")[-1].split(".")[0]
+                  and "Removed : 1 *DEFINE_CURVE (SIDR=1)" in log, (rc, left, warn, log))
+        print("== N. 다른 칸의 같은 수")
+        for t in neg:
+            rc, left, warn, log, _ = run(d, "explicit", deck(two + t))
+            check("N %s — 둘 다 지운다 · 경고 없음" % t.split("\n")[0], rc == 0 and left == ["1"] and not warn and "Removed : 2 " in log, (rc, left, warn, log))
+
+        print("== T. 한 다리 건넌 참조")
+        table = STD.block("*DEFINE_TABLE", (10,), "%20.4f" % 0, "%20.4f" % 100) + STD.curve(5, 1) + STD.curve(6, 1)
+        rc, left, warn, log, out = run(d, "explicit", deck(base + table + STD.curve(9, 1)))
+        check("T *DEFINE_TABLE — 뒤따르는 VALUE 둘의 곡선 5 · 6 은 남고 9 는 지운다", rc == 0 and left == ["1", "5", "6"] and len(warn) == 1 and "5(*DEFINE_TABLE 10)" in warn[0]
+              and "6(*DEFINE_TABLE 10)" in warn[0], (left, warn, log))
+        table = STD.block("*DEFINE_TABLE_TITLE", "yield", (10,), "%20.4f" % 0) + STD.curve(5, 1, "_TITLE").replace("*DEFINE_CURVE_TITLE\n", "*DEFINE_CURVE_TITLE\nt\n") + STD.curve(6, 1)
+        rc, left, warn, log, _ = run(d, "explicit", deck(base + table))
+        check("T *DEFINE_TABLE_TITLE — VALUE 하나면 바로 뒤 곡선 5 만", left == ["1", "5"] and len(warn) == 1, (left, warn, log))
+        for kw in ("*DEFINE_TABLE_2D", "*DEFINE_TABLE_3D", "*DEFINE_TABLE_2D_TITLE"):
+            t = STD.block(kw, *(["yield"] if "TITLE" in kw else []), (10,), "%20.4f%20d" % (5, 1), "%20.4f%20d" % (100, 5))
+            rc, left, warn, log, _ = run(d, "explicit", deck(two + t))
+            check("T %s 점 카드의 5" % kw, left == ["1", "5"] and len(warn) == 1 and "5(%s)" % kw in warn[0], (left, warn, log))
+        fn = STD.curve(7, 1, "_FUNCTION", "2.0*LC5+SIN(TIME)") + STD.curve(8, 1, "_FUNCTION", "LC9")
+        rc, left, warn, log, _ = run(d, "explicit", deck(two + fn + STD.block("*LOAD_BODY_Z", (1, 1.0, 7))))
+        check("T 남는 곡선 함수 7 의 LC5 는 남고, 지우는 함수 8 의 LC9 는 지운다", left == ["1", "5", "7"] and len(warn) == 1 and "7(*LOAD_BODY_Z)" in warn[0]
+              and "5(*DEFINE_CURVE_FUNCTION 7)" in warn[0], (left, warn, log))
+        chain = STD.curve(7, 1, "_FUNCTION", "LC5") + STD.curve(6, 1, "_FUNCTION", "LC7+LC7")
+        rc, left, warn, log, _ = run(d, "explicit", deck(two + chain + STD.block("*LOAD_BODY_Z", (1, 1.0, 6))))
+        check("T 함수가 함수를 부르면(6 → 7 → 5) 끝까지 남는다", left == ["1", "5", "7", "6"] and len(warn) == 1, (left, warn, log))
+        rc, left, warn, log, _ = run(d, "explicit", deck(two + STD.curve(21, 0, "_FUNCTION", "ABS(lc5)*SLC9")))
+        check("T SIDR 0 곡선 함수의 lc5 는 참조 · SLC9 는 아님", left == ["1", "5", "21"] and "5(*DEFINE_CURVE_FUNCTION 21)" in "".join(warn), (left, warn, log))
+
+        print("== W. 칸 폭 · 이름 · 인클루드")
+        for name in ("long", "plus", "comma"):
+            f = Form(name)
+            pos2, neg2 = loaded(f)
+            two2 = f.curve(1, 0) + f.curve(5, 1) + f.curve(9, 1)
+            bad = []
+            for t, want in [(t, ["1", "5"]) for t in pos2] + [(t, ["1"]) for t in neg2]:
+                rc, left, warn, log, _ = run(d, "explicit", deck(two2 + t, f))
+                if rc != 0 or left != want or len(warn) != len(want) - 1:
+                    bad.append((t.split("\n")[0], rc, left, warn))
+            check("W %s — 카드 %d 벌이 표준과 같다" % (name, len(pos2) + len(neg2)), not bad, bad)
+        t = STD.block("*PARAMETER", "I     drc         5") + STD.curve("&drc", 1) + STD.curve(9, 1) + STD.block("*LOAD_BODY_Z", (1, 1.0, "&DRC"))
+        rc, left, warn, log, _ = run(d, "explicit", deck(base + t))
+        check("W 곡선 번호와 칸이 같은 &이름", left == ["1", "&drc"] and len(warn) == 1, (left, warn, log))
+        inc = STD.block("*INCLUDE", "a.k")
+        rc, left, warn, log, _ = run(d, "explicit", deck(two + inc), files={"a.k": "*KEYWORD\n" + STD.block("*LOAD_BODY_Z", (1, 1.0, 5)) + "*END\n" + STD.block("*LOAD_BODY_X", (9, 1.0))})
+        check("W 인클루드 안의 카드(그 파일의 *END 앞까지)", left == ["1", "5"] and len(warn) == 1 and "5(*LOAD_BODY_Z)" in warn[0], (left, warn, log))
+        rc, left, warn, log, _ = run(d, "explicit", deck(two) + STD.block("*LOAD_BODY_Z", (1, 1.0, 5)))
+        check("W *END 뒤의 카드는 세지 않는다", left == ["1"] and not warn, (left, warn, log))
+
+        print("== U. 모르는 카드")
+        jt = STD.block("*CONSTRAINED_JOINT_STIFFNESS_GENERALIZED", (1, 1, 1, 1, 1), (0, 5, 0), (0,), (0,))
+        rc, left, warn, log, _ = run(d, "explicit", deck(two + jt))
+        check("U 모르는 카드의 같은 수 — 지우고 그 카드를 말한다", rc == 0 and left == ["1"] and len(warn) == 1 and GUESS in warn[0] and "5(*CONSTRAINED_JOINT_STIFFNESS_GENERALIZED)" in warn[0]
+              and "keep_dr_curves: true" in warn[0], (left, warn, log))
+        rc, left, warn, log, _ = run(d, "explicit", deck(two + jt.replace("         5", "         4")))
+        check("U 모르는 카드에 같은 수가 없으면 글이 없다", left == ["1"] and not warn, (left, warn, log))
+        rc, left, warn, log, _ = run(d, "explicit", deck(two + STD.block("*INCLUDE", "none.k")))
+        neg5 = STD.block("*MAT_OGDEN_RUBBER", (7, 1e-9, "-5.0"))
+        rc2, left2, warn2, log2, _ = run(d, "explicit", deck(two + neg5))
+        check("U 모르는 카드의 음수(-5.0) — 곡선 번호를 적는 꼴이라 말한다", left2 == ["1"] and len(warn2) == 1 and "5(*MAT_OGDEN_RUBBER)" in warn2[0], (left2, warn2, log2))
+        check("U 못 읽은 인클루드 — 지우고 모른다고 말한다", left == ["1"] and len(warn) == 1 and BLIND in warn[0] and "none.k" in warn[0], (left, warn, log))
+        prm = STD.block("*PARAMETER", "I     drc         5")
+        rc, left, warn, log, _ = run(d, "explicit", deck(two + prm + STD.block("*LOAD_BODY_Z", (1, 1.0, "&drc"))))
+        check("U 곡선 칸의 &이름 — 값을 풀지 않으므로 지우고 모른다고 말한다", left == ["1"] and len(warn) == 1 and BLIND in warn[0] and "&DRC(*LOAD_BODY_Z)" in warn[0], (left, warn, log))
+        rc, left, warn, log, _ = run(d, "explicit", deck(base + prm + STD.curve("&drc", 1) + STD.block("*LOAD_BODY_Z", (1, 1.0, 5))))
+        check("U 곡선 번호가 &이름 — 지우고 모른다고 말한다", left == ["1"] and len(warn) == 1 and BLIND in warn[0] and "곡선 번호 &DRC" in warn[0], (left, warn, log))
+        rc, left, warn, log, _ = run(d, "explicit", deck(two + prm + STD.curve("&drc", 0) + STD.block("*LOAD_BODY_Z", ("&drc", 1.0))))
+        check("U &이름이 이완 곡선이 아닌 곡선의 번호면 글이 없다", left == ["1", "&drc"] and not warn, (left, warn, log))
+        rc, left, warn, log, _ = run(d, "explicit", deck(base + STD.block("*INCLUDE", "none.k")))
+        check("U 지운 곡선이 없으면 인클루드 글도 없다", left == ["1"] and not warn, (left, warn, log))
+
+        print("== O. 지금처럼 · 세 op")
+        for op in OPS:
+            rc, left, warn, log, _ = run(d, op, deck(two))
+            check("O %s — 쓰이지 않는 곡선 둘을 지운다 · 글 하나" % op, rc == 0 and left == ["1"] and not warn and "[%s] Removed : 2 *DEFINE_CURVE (SIDR=1)" % op in log, (left, warn, log))
+            rc, left, warn, log, _ = run(d, op, deck(two + STD.block("*LOAD_BODY_Z", (1, 1.0, 5))))
+            check("O %s — 가리키는 곡선은 남는다" % op, rc == 0 and left == ["1", "5"] and len(warn) == 1 and "%s: 이완 곡선" % op in warn[0], (left, warn, log))
+            rc, left, warn, log, _ = run(d, op, deck(two + STD.block("*LOAD_BODY_Z", (1, 1.0, 5))), "keep_dr_curves: true\n")
+            check("O %s — keep_dr_curves: true 는 둘 다 남긴다 · 글 없음" % op, rc == 0 and left == ["1", "5", "9"] and not warn and "SIDR" not in log, (left, warn, log))
+            rc, left, warn, log, _ = run(d, op, deck(two + STD.block("*CONTROL_IMPLICIT_GENERAL", (1, "-5"))))
+            check("O %s — 그 op 이 지우거나 다시 쓰는 *CONTROL_IMPLICIT_GENERAL 은 세지 않는다" % op, rc == 0 and left == ["1"] and not warn, (left, warn, log))
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+    print("\n%s" % ("FAILED %d" % len(FAILS) if FAILS else "ALL PASS"))
+    for f in FAILS:
+        print("  - " + f)
+    return 1 if FAILS else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

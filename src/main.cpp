@@ -612,12 +612,12 @@ static bool printLegacyHelp(ConsoleOutput& console, const std::string& helpCmd) 
         std::cout << "\n";
         console.println("Revert a K-file to pure explicit by stripping implicit/DR/modal keywords.");
         console.println("Removes *CONTROL_IMPLICIT_*, *CONTROL_DYNAMIC_RELAXATION, *DATABASE_BINARY_D3DRLF,");
-        console.println("and SIDR=1 load curves.");
+        console.println("and SIDR=1 load curves that no remaining card refers to.");
         std::cout << "\n";
         console.println("YAML Config Format:");
         console.println("  model: implicit_model.k");
         console.println("  output: explicit_model.k");
-        console.println("  keep_dr_curves: false    # true: keep SIDR=1 DEFINE_CURVEs (default: remove)");
+        console.println("  keep_dr_curves: false    # true: keep SIDR=1 DEFINE_CURVEs (default: remove; a curve a card refers to is kept)");
         std::cout << "\n";
         console.println("Note: implicit/modal/relax commands also support 'strip: true' for");
         console.println("removing only their specific keywords without adding new ones.");
@@ -650,7 +650,7 @@ static bool printLegacyHelp(ConsoleOutput& console, const std::string& helpCmd) 
         console.println("");
         console.println("  # Cleanup options:");
         console.println("  fix_shell_elform: false  # true: ELFORM=16->2 auto-fix (default: warn only)");
-        console.println("  keep_dr_curves: false    # true: keep SIDR=1 DEFINE_CURVEs (default: remove)");
+        console.println("  keep_dr_curves: false    # true: keep SIDR=1 DEFINE_CURVEs (default: remove; a curve a card refers to is kept)");
         console.println("  strip: false             # true: only REMOVE *CONTROL_IMPLICIT_* (no insertion)");
         std::cout << "\n";
         console.println("Level Spectrum --- Table 1: Nonlinear solver & convergence tolerances");
@@ -695,7 +695,7 @@ static bool printLegacyHelp(ConsoleOutput& console, const std::string& helpCmd) 
         console.println("  *CONTROL_DYNAMIC_RELAXATION  (always)");
         console.println("  *CONTROL_BULK_VISCOSITY       (always)");
         console.println("  *DATABASE_BINARY_D3DRLF       (always)");
-        console.println("  *DEFINE_CURVE with SIDR=1     (unless keep_dr_curves: true)");
+        console.println("  *DEFINE_CURVE with SIDR=1     (unless keep_dr_curves: true, or a remaining card refers to it - WARN)");
         std::cout << "\n";
         console.println("Inserted cards (always):");
         console.println("  *CONTROL_IMPLICIT_GENERAL / DYNAMICS / SOLUTION / AUTO");
@@ -729,7 +729,7 @@ static bool printLegacyHelp(ConsoleOutput& console, const std::string& helpCmd) 
         console.println("  eigmth: 2                  # Eigensolver method (see below)");
         console.println("  solver: 7                  # Linear solver (7=default sparse, 30=MUMPS)");
         console.println("  fix_shell_elform: false    # true: ELFORM=16->2 auto-fix (default: warn)");
-        console.println("  keep_dr_curves:  false     # true: keep SIDR=1 DEFINE_CURVEs (default: remove)");
+        console.println("  keep_dr_curves:  false     # true: keep SIDR=1 DEFINE_CURVEs (default: remove; a curve a card refers to is kept)");
         console.println("  strip: false               # true: only REMOVE modal keywords (no insertion)");
         std::cout << "\n";
         console.println("Eigenvalue method (eigmth):");
@@ -752,7 +752,7 @@ static bool printLegacyHelp(ConsoleOutput& console, const std::string& helpCmd) 
         console.println("  *CONTROL_DYNAMIC_RELAXATION  (always)");
         console.println("  *CONTROL_BULK_VISCOSITY       (always)");
         console.println("  *DATABASE_BINARY_D3DRLF       (always)");
-        console.println("  *DEFINE_CURVE with SIDR=1     (unless keep_dr_curves: true)");
+        console.println("  *DEFINE_CURVE with SIDR=1     (unless keep_dr_curves: true, or a remaining card refers to it - WARN)");
         std::cout << "\n";
         console.println("Inserted cards:");
         console.println("  *CONTROL_IMPLICIT_GENERAL   (IMFLAG=1, DT0=1.0, IMFORM=2, IGS=2)");

@@ -162,46 +162,6 @@ inline std::vector<std::string> kw_removeKeyword(
     return out;
 }
 
-// Remove *DEFINE_CURVE blocks where SIDR field (toks[1]) == 1 (DR load curves)
-// Modifies lines in place; returns number of curves removed
-inline int kw_removeDrCurves(std::vector<std::string>& lines) {
-    int removed = 0;
-    const int deckFw = KooRemapper::deckFieldWidth(lines);
-    std::vector<bool> rm(lines.size(), false);
-    for (int i = 0; i < (int)lines.size(); ) {
-        std::string up = kw_upper(kw_trim(lines[i]));
-        if (!kw_isKeyword(lines[i]) || up.rfind("*DEFINE_CURVE", 0) != 0) { ++i; continue; }
-        const bool hasTitle = (up.find("_TITLE") != std::string::npos);
-        // 둘째 칸이 SIDR 인 꼴만 — 예전엔 *DEFINE_CURVE_TRIM 의 TCTYPE 1(도려내기 곡선)도 DR 곡선으로 지웠다
-        std::string kind = KooRemapper::deckscan::kwBare(KooRemapper::deckscan::keywordToken(lines[i])).substr(13);
-        if (hasTitle) kind = kind.substr(0, kind.rfind("_TITLE"));
-        if (!kind.empty() && kind != "_FUNCTION" && kind != "_SMOOTH") { ++i; continue; }
-        int titlesLeft = hasTitle ? 1 : 0; int sidr = -1;
-        for (int j = i+1; j < (int)lines.size(); ++j) {
-            std::string jt = kw_trim(lines[j]);
-            if (kw_isKeyword(lines[j])) break;
-            if (!jt.empty() && jt[0]=='$') continue;
-            if (titlesLeft-- > 0) continue;   // 빈 줄이어도 제목 한 줄
-            if (jt.empty()) continue;
-            auto toks = kw_tok10(lines[j], kw_cardWidth(lines[i], deckFw));
-            if (toks.size() >= 2) { try { sidr = std::stoi(toks[1]); } catch(...){} }
-            break;
-        }
-        if (sidr != 1) { ++i; continue; }
-        int end = i+1;
-        while (end < (int)lines.size()) {
-            if (kw_isKeyword(lines[end])) break;
-            ++end;
-        }
-        for (int k = i; k < end; ++k) rm[k] = true;
-        ++removed; i = end;
-    }
-    std::vector<std::string> out;
-    for (size_t i = 0; i < lines.size(); ++i) if (!rm[i]) out.push_back(lines[i]);
-    lines = std::move(out);
-    return removed;
-}
-
 // Insert content lines before the first *END (or append if *END not found) — 공용 첫 *END 찾기(1열 규칙 · `deckscan::firstEndLine`).
 // 예전엔 들여쓴 「  *END」(`*COMMENT` 글 속)도 끝으로 보아 그 앞에 넣었다 — 그 줄이 넣은 블록의 데이터가 됐다(2026-11-08)
 inline void kw_insertBeforeEnd(std::vector<std::string>& lines,
