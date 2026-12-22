@@ -22,7 +22,7 @@ struct Note { int block = -1; Cls cls = Cls::Approx; std::string why; };   // �
 
 // 재질 하나의 거동. ro · e · nu 는 작은 변형률의 탄성이다(점탄성은 순간 탄성 · 고무는 이완 항을 뺀 몫)
 struct Law {
-    enum class Kind : uint8_t { Elastic, Rigid, Plastic, Rubber, Visco, Crack };
+    enum class Kind : uint8_t { Elastic, Rigid, Plastic, Rubber, Visco, Crack, Foam };
     struct Rate { double rate = 0; Points p; };                    // 변형률 속도 하나의 (소성 변형률, 진응력) — 0 에서 시작하고 끝을 늘렸다
     struct Term { double g = 0, beta = 0; };                       // 이완 항 하나 — 전단 탄성 계수 · 감쇠 상수(1/시간)
     Kind kind = Kind::Elastic;
@@ -44,6 +44,10 @@ struct Law {
     std::array<double, 3> d{{0, 0, 0}};                            // D1 ~ D3 — Σ (J-1)^2i / Di
     Points test;                                                   // 단축 시험의 (공칭 변형률, 공칭 응력) — 상수 대신 곡선을 준 고무
     std::string fit;                                               // 그 곡선에 맞출 식(Abaqus 의 *HYPERELASTIC 옵션) — 빈 글자면 곡선 그대로(MARLOW)
+    // 폼(057 · 181 의 0 < PR < 0.49) — test 가 시험 곡선이다. 057 은 압축 쪽만 있고(음수로 적는다) 인장은 E 의 직선이다
+    bool lowDensity = false;                                       // 057
+    double cutoff = 0;                                             // 인장을 끊는 응력(TC, 0 = 없다)
+    bool tear = false;                                             // FAIL 1 — 끊은 뒤 인장 응력이 0 이 된다
     // 이완(006 · 076 — ro · e · nu 가 순간 탄성 · 고무는 그 위에 얹은 몫)
     std::vector<Term> prony;
     // 강체(020)
@@ -95,7 +99,7 @@ std::string materialsJson(const Model& m, const Materials& k);   // [{"mid": 1, 
 double meanThickness(const Model& m, uint32_t elem, bool& even);
 
 // 재질 하나의 카드 글 — 이름(또는 번호)을 받아 줄을 돌려주고 근사 · 못 옮김을 notes 에 적는다. size 는 균열 재질을 쓰는 가장 짧은 요소 변이다
-std::vector<std::string> abaqusMaterial(const Law& k, const std::string& name, double size, std::vector<Note>& notes);   // AbaqusMaterial.cpp
+std::vector<std::string> abaqusMaterial(const Law& k, const std::string& name, double size, bool implicit, std::vector<Note>& notes);   // AbaqusMaterial.cpp
 std::string abaqusCannot(const Law& k, bool implicit);
 std::vector<std::string> ansysMaterial(const Law& k, int number, std::vector<Note>& notes);                               // AnsysMaterial.cpp
 std::string ansysCannot(const Law& k);

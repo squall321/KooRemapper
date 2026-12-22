@@ -84,6 +84,7 @@ void rubber(const Law& k, std::vector<std::string>& out, std::vector<Note>& note
         out.push_back(marlow ? "*HYPERELASTIC, MARLOW" + longTerm
                              : "*HYPERELASTIC, " + k.fit + ", TEST DATA INPUT" + longTerm + (k.bulk > 0 ? ", POISSON=" + real(k.nu) : ""));
         out.push_back("*UNIAXIAL TEST DATA");
+        if (!marlow) tension.erase(tension.begin());         // 맞추는 식에는 (0, 0) 을 넘기지 않는다
         if (marlow || press.size() < 2 || !useTension) for (const auto& q : useTension ? tension : press) out.push_back(row({q.second, q.first}));
         else {
             press.pop_back();
@@ -95,7 +96,7 @@ void rubber(const Law& k, std::vector<std::string>& out, std::vector<Note>& note
             out.push_back("*VOLUMETRIC TEST DATA");
             out.push_back("0., 1.");
             out.push_back(row({0.05 * k.bulk, 0.95}));
-            say(Cls::Approx, "단축 시험 곡선은 그대로지만 이축 · 전단 거동을 정하는 식이 다르다(LS-DYNA 오그덴 꼴 · Abaqus MARLOW)");
+            say(Cls::Approx, "단축 시험 곡선은 그대로지만 이축 · 전단 거동을 정하는 식이 다르다(LS-DYNA 오그덴 꼴 · Abaqus MARLOW). 곡선 끝 밖을 늘리는 법도 문서로 확인하지 못했다");
             if (useTension && press.size() > 1) say(Cls::Approx, "시험 곡선의 압축 쪽 점 " + std::to_string(press.size() - 1) + " 개는 넘기지 않았다 — Abaqus 는 솔리드 · 셸에 인장이나 압축 한쪽만 받고 다른 쪽은 스스로 셈한다");
         } else say(Cls::Approx, "시험 곡선에서 상수를 맞추는 일을 Abaqus 에 맡겼다 — 맞추는 법과 항이 LS-DYNA 와 다르다");
     } else if (!k.ogden.empty()) {
@@ -120,20 +121,52 @@ void rubber(const Law& k, std::vector<std::string>& out, std::vector<Note>& note
     if (!(k.bulk > 0)) say(Cls::Approx, "비압축(PR 0.5)이라 D1 을 0 으로 적었다 — Abaqus/Explicit 은 받지 않고 Standard 는 하이브리드 요소(C3D8H …)를 권한다");
 }
 
+// 폼 — 057 은 Explicit 에 같은 뜻의 재질이 있다(KW 12.4). 암시 해석과 181 의 폼 갈래는 하이퍼폼 식에 맞추라고 시험 자료를 넘긴다(KW 8.7 — 압축은 음수로 적는다)
+void foam(const Law& k, bool implicit, std::vector<std::string>& out, std::vector<Note>& notes) {
+    auto say = [&](Cls c, const std::string& w) { notes.push_back({k.block, c, w}); };
+    if (k.lowDensity && !implicit) {
+        out.push_back("*LOW DENSITY FOAM" + (k.cutoff > 0 ? ", TENSION CUTOFF=" + real(k.cutoff) + (k.tear ? ", FAIL=YES" : "") : std::string()));
+        out.push_back("*UNIAXIAL TEST DATA, DIRECTION=TENSION");
+        out.push_back("0., 0.");
+        out.push_back(row({k.e, 1}));
+        out.push_back("*UNIAXIAL TEST DATA, DIRECTION=COMPRESSION");
+        for (auto q = k.test.rbegin(); q != k.test.rend(); ++q) out.push_back(row({q->first < 0 ? -q->second : 0, q->first < 0 ? -q->first : 0}));
+        say(Cls::Approx, "*LOW DENSITY FOAM 으로 냈다 — Abaqus 의 이 재질은 변형이 이완 시간만큼 늦게 따라온다(계수를 적지 않아 Abaqus 의 기본값). Abaqus/Explicit 의 솔리드에서만 풀린다");
+        for (size_t i = 1; i < k.test.size(); ++i)
+            if (k.test[i].second == k.test[i - 1].second) { say(Cls::Approx, "압축 곡선에 응력이 같은 이웃 점이 있다 — Abaqus 는 응력을 늘어나는 차례로 적으라고 한다(KW 57920) · 같은 값을 받는지는 확인하지 못했다"); break; }
+        if (k.tear) say(Cls::Approx, "인장 한계(TC)에서 LS-DYNA 는 인장 응력만 0 으로 내리고 Abaqus 는 요소를 지운다");
+        return;
+    }
+    Points p;
+    for (const auto& q : k.test) if (q.first != 0) p.push_back(q);
+    out.push_back("*HYPERFOAM, N=" + std::to_string(std::min<size_t>(3, std::max<size_t>(1, p.size() / 2))) + ", TEST DATA INPUT, POISSON=" + real(k.nu) + (k.prony.empty() ? "" : ", MODULI=LONG TERM"));
+    out.push_back("*UNIAXIAL TEST DATA");
+    for (const auto& q : p) out.push_back(row({q.second, q.first}));
+    say(Cls::Approx, "시험 곡선을 하이퍼폼 식에 맞추는 일을 Abaqus 에 맡겼다 — 고원 뒤 급히 굳는 폼 곡선은 세 항으로 최대 13 % 어긋났다(압축만 · 우리 셈). 맞춘 결과를 .dat 에서 보아야 한다");
+    if (k.lowDensity) {
+        say(Cls::Approx, "압축 자료만 넘겼다 — 인장은 E 의 직선이 아니라 맞춘 식을 따른다(암시 해석에는 *LOW DENSITY FOAM 이 없다)");
+        if (k.cutoff > 0) say(Cls::Dropped, "인장 한계(TC " + real(k.cutoff) + ")는 옮기지 않았다");
+    }
+}
+
 }  // namespace
 
 std::string abaqusCannot(const Law& k, bool implicit) {
     if (k.kind == Law::Kind::Crack && implicit) return "Abaqus 의 균열 재질(*BRITTLE CRACKING)은 Explicit 에만 있고 이 덱은 암시 해석이다";
+    if (k.lowDensity && !implicit)
+        for (size_t i = 1; i < k.test.size(); ++i)
+            if (k.test[i].second < k.test[i - 1].second) return "압축 곡선의 응력이 줄어드는 구간이 있다 — Abaqus 의 *LOW DENSITY FOAM 은 늘어나는 차례만 받는다(KW 57920)";
     return std::string();
 }
 
-std::vector<std::string> abaqusMaterial(const Law& k, const std::string& name, double size, std::vector<Note>& notes) {
+std::vector<std::string> abaqusMaterial(const Law& k, const std::string& name, double size, bool implicit, std::vector<Note>& notes) {
     auto say = [&](Cls c, const std::string& w) { notes.push_back({k.block, c, w}); };
     std::vector<std::string> out;
     // 속도 사이를 LS-DYNA 처럼 — Abaqus/Explicit 의 기본은 로그라 꼭 적는다(KW *MATERIAL 37111)
     out.push_back("*MATERIAL, NAME=" + name + (k.yield.size() > 1 ? std::string(", STRAIN RATE REGULARIZATION=") + (k.logRate ? "LOGARITHMIC" : "LINEAR") : ""));
     if (k.ro > 0) { out.push_back("*DENSITY"); out.push_back(row({k.ro})); }
     if (k.kind == Law::Kind::Rubber) rubber(k, out, notes);
+    else if (k.kind == Law::Kind::Foam) foam(k, implicit, out, notes);
     else {
         out.push_back(k.kind == Law::Kind::Visco && !k.prony.empty() ? "*ELASTIC, MODULI=INSTANTANEOUS" : "*ELASTIC");
         out.push_back(row({k.e, k.nu}));
@@ -142,7 +175,7 @@ std::vector<std::string> abaqusMaterial(const Law& k, const std::string& name, d
     if (!k.prony.empty()) {
         // 고무는 얹는 응력이라 장기 상수에 비율 gi = Gi/(G∞+ΣGi) 로 적는다(Vol_II 47391 · KW *VISCOELASTIC 59258)
         double total = k.g();
-        if (k.kind == Law::Kind::Rubber) {
+        if (k.kind == Law::Kind::Rubber || k.kind == Law::Kind::Foam) {
             for (const auto& t : k.prony) total += t.g;
             say(Cls::Approx, "고무 위에 얹는 이완 응력을 비율로 바꿔 냈다 — 큰 변형률에서는 LS-DYNA(변형률 속도에 비례)와 다르다");
         }

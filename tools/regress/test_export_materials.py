@@ -15,6 +15,7 @@
   E 섹션 — 두께마다 나눔 · 적분점 · 기준면 · 전단 · 층 · 두께 셸 · 응집 · 보 · 모래시계
   F 곡선 · 상태식 · 파트의 대장
   G ★칸 쓸기 — 말없이 빠지는 칸
+  H 폼(57 · 181 의 PR 이 0 과 0.49 사이) — 시험 자료를 넘기고 맞춤은 Abaqus 가 한다
 
 usage: test_export_materials.py <KooRemapper 바이너리>
 """
@@ -97,7 +98,7 @@ def why(rep, kw, nth=0):
 
 # ── 되읽기 — 쓰는 쪽과 따로 짠 것 ──
 PHYSICS = {"MATERIAL", "DENSITY", "ELASTIC", "PLASTIC", "CYCLIC HARDENING", "RATE DEPENDENT", "DAMAGE INITIATION", "DAMAGE EVOLUTION", "HYPERELASTIC", "UNIAXIAL TEST DATA",
-           "VOLUMETRIC TEST DATA", "VISCOELASTIC", "BRITTLE CRACKING", "BRITTLE SHEAR"}
+           "VOLUMETRIC TEST DATA", "HYPERFOAM", "LOW DENSITY FOAM", "VISCOELASTIC", "BRITTLE CRACKING", "BRITTLE SHEAR"}
 SECTION = {"SOLID SECTION", "SHELL SECTION", "COHESIVE SECTION", "TRANSVERSE SHEAR STIFFNESS", "SECTION CONTROLS", "RIGID BODY", "BOUNDARY"}
 
 
@@ -177,10 +178,12 @@ class Cdb:
             elif a[0] == "SECOFFSET":
                 self.off[sec] = ",".join(a[1:])
             elif a[0] == "EBLOCK":
-                for s in L[i + 2:i + 2 + int(a[4])]:
-                    f = [int(s[q:q + 9]) for q in range(0, 99, 9)]
+                i += 1
+                for _ in range(int(a[4])):
+                    i += 1
+                    f = [int(L[i][q:q + 9]) for q in range(0, 99, 9)]
                     self.elem[f[10]] = (f[0], self.et[f[1]], f[3])           # 재질 · 요소 · 섹션
-                i += 1 + int(a[4])
+                    i += f[8] > 8                                            # 절점 아홉째부터는 다음 줄
             i += 1
 
 
@@ -481,6 +484,60 @@ def section_e(binary, wd):
           all(w in why(rep, "*PART", q) for q, w in ((3, "두께"), (6, "TB,CZM"), (7, "단면"))), b.elem)
 
 
+def section_h(binary, wd):
+    print("[H 폼 — 57 · 181 의 PR 이 0 과 0.49 사이]")
+    FOAM, IMPL = "*MAT_LOW_DENSITY_FOAM\n", "*CONTROL_IMPLICIT_GENERAL\n" + c10(1, .1) + "\n"
+    c = [(0, 0), (.1, .05), (.5, .08), (.8, .9), (.9, 3.0)]
+    foam = lambda r1=(), r2=(), pts=c: SOLID + FOAM + c10(1, 6e-11, .5, 9, *r1) + "\n" + c10(*r2) + "\n" + curve(9, pts, sfo=2.0)
+    one = [("SOLID", 1, 1)]
+    rc, text, rep = run(binary, wd, "abaqus", deck(one, foam()))
+    a = Inp(text)
+    way = {p["DIRECTION"]: r for p, r in a.get(1, "UNIAXIAL TEST DATA")}
+    check("H-1 ★.inp — 명시 덱의 57: 압축 곡선은 절대값 그대로(배율을 먹여) · 인장은 E 의 직선", rc == 3 and a.get(1, "LOW DENSITY FOAM") == [({}, [])] and
+          same([x for r in way["COMPRESSION"] for x in r], [x for e, s in c for x in (2 * s, e)]) and way["TENSION"] == [[0, 0], [.5, 1]] and card(rep, FOAM[:-1])["class"] == "approx", way)
+    check("H-2 57 — 점성(DAMP 의 기본 0.05)과 Abaqus 의 늦게 따라오는 변형을 말한다", "DAMP 0.05" in why(rep, FOAM[:-1]) and "이완 시간" in why(rep, FOAM[:-1]), why(rep, FOAM[:-1]))
+    rc, text, rep = run(binary, wd, "abaqus", deck(one, foam((.02, .1, 10.0), (5.0, 1, "", 3.0, 2.0, 7.0, 1.0))))
+    par, w = Inp(text).get(1, "LOW DENSITY FOAM")[0][0], why(rep, FOAM[:-1])
+    check("H-3 ★.inp — TC · FAIL 은 TENSION CUTOFF · FAIL=YES 이고 요소를 지우는 차이를 말한다", float(par["TENSION CUTOFF"]) == .02 and par["FAIL"] == "YES" and "요소를 지운다" in w, (par, w))
+    check("H-4 ★57 — 이력 제하 · 속도 효과 · 기준 형상은 못 옮김이고 접촉 강성도 말한다", card(rep, FOAM[:-1])["class"] == "dropped" and all(x in w for x in ("HU 0.1", "ED", "REF", "KCON")), w)
+    rc, text, rep = run(binary, wd, "abaqus", deck(one, foam((.02,)), IMPL))
+    a = Inp(text)
+    (par, _), (p2, rows) = a.get(1, "HYPERFOAM")[0], a.get(1, "UNIAXIAL TEST DATA")[0]
+    w = why(rep, FOAM[:-1])
+    check("H-5 ★.inp — 암시 덱의 57: 하이퍼폼에 압축 자료만 음수로, 0 점은 빼고 · 푸아송비 0", rc == 3 and par == {"N": "2", "TEST DATA INPUT": "", "POISSON": "0."} and not p2 and
+          same(sorted(x for r in rows for x in r), sorted(x for e, s in c[1:] for x in (-2 * s, -e))) and [r[1] for r in rows] == sorted(r[1] for r in rows), (par, rows))
+    check("H-6 ★암시 덱의 57 — 맞춤의 어긋남 · 인장 · 인장 한계를 말한다", all(x in w for x in ("13 %", "인장은", "TC 0.02")) and card(rep, FOAM[:-1])["class"] == "dropped", w)
+    down = [(0, 0), (.1, .5), (.5, .4), (.8, .9)]
+    rc, text, rep = run(binary, wd, "abaqus", deck(one, foam(pts=down)))
+    check("H-7 ★명시 덱의 57 — 응력이 줄어드는 곡선은 못 받고, 카드에 푸아송비가 없어 파일을 쓰지 않는다", rc == 1 and not text and "줄어드는" in why(rep, FOAM[:-1]) and "FOAM 1" in rep["error"], (rc, rep["error"]))
+    rc, text, rep = run(binary, wd, "abaqus", deck(one, foam(pts=[(0, 0), (.1, .5), (.5, .5), (.8, .9)])))
+    check("H-8 57 — 응력이 같은 이웃 점은 확인하지 못했다고 말한다", rc == 3 and "같은 이웃 점" in why(rep, FOAM[:-1]))
+    rc, text, rep = run(binary, wd, "abaqus", deck(one, foam(pts=[(-.2, -.1), (.2, .3), (.8, .9)])))
+    rows = {p["DIRECTION"]: r for p, r in Inp(text).get(1, "UNIAXIAL TEST DATA")}["COMPRESSION"]
+    check("H-9 57 — 0 앞에서 시작하는 곡선은 (0, 0) 으로 적고 그 자리의 응력을 말한다", rows[0] == [0, 0] and len(rows) == 3 and "응력 0.2" in why(rep, FOAM[:-1]), (rows, why(rep, FOAM[:-1])))
+    table = "*DEFINE_TABLE\n" + c10(9) + "\n%20.6g\n%20.6g\n" % (20, 80) + curve(11, c) + curve(12, c)
+    rc, text, rep = run(binary, wd, "abaqus", deck(one, SOLID + FOAM + c10(1, 6e-11, .5, 9) + "\n\n" + table))
+    check("H-10 57 — 온도마다의 곡선(표)은 옮기지 않는다고 말하고 멈춘다", rc == 1 and "온도" in why(rep, FOAM[:-1]), (rc, why(rep, FOAM[:-1])))
+    shell = "*SECTION_SHELL\n" + c10(2, 2) + "\n" + c10(1.0, 1.0, 1.0, 1.0) + "\n*SECTION_SHELL\n" + c10(3, 16) + "\n" + c10(1.0, 1.0, 1.0, 1.0) + "\n"
+    said = []
+    for sec, control in ((2, ""), (2, IMPL), (3, IMPL)):
+        rc, text, rep = run(binary, wd, "abaqus", deck([("SHELL", sec, 1)], foam() + shell, control))
+        said.append("받는다고 적은 요소가 아니다" in why(rep, FOAM[:-1]) and card(rep, FOAM[:-1])["class"] == "dropped")
+    check("H-11 ★폼을 받지 않는 요소에 걸면 말한다 — *LOW DENSITY FOAM 은 솔리드만 · *HYPERFOAM 은 S4 를 뺀 셸까지", said == [True, False, True], said)
+    test = [(-.4, -4.0), (-.1, -.65), (0, 0), (.1, .55), (.6, 2.3)]
+    rubber = SOLID + "*MAT_SIMPLIFIED_RUBBER/FOAM\n" + c10(1, 1e-9, 0) + "\n" + c10(1.0, 1.0, 1.0, 9, "", "", "", .2) + "\n" + c10("", "", "", "", 1.0) + "\n" + c10(1.1, 100.0) + "\n" + curve(9, test)
+    rc, text, rep = run(binary, wd, "abaqus", deck(one, rubber))
+    a = Inp(text)
+    par, rows, vis = a.get(1, "HYPERFOAM")[0][0], a.get(1, "UNIAXIAL TEST DATA")[0][1], a.get(1, "VISCOELASTIC")
+    check("H-12 ★.inp — 181 의 폼 갈래(PR 0.2): 하이퍼폼에 압축 · 인장 자료를 함께, 카드의 PR 로", rc == 3 and par == {"N": "2", "TEST DATA INPUT": "", "POISSON": "0.2", "MODULI": "LONG TERM"} and
+          same([x for r in rows for x in r], [x for e, s in test if e for x in (s, e)]) and "맞추는 일을 Abaqus 에" in why(rep, "*MAT_SIMPLIFIED"), (par, rows))
+    g = 5.5 / 2 / 1.2                                                      # 처음 기울기 0.55/0.1 · PR 0.2
+    check("H-13 181 폼의 이완 — 비율은 Gi/(G + ΣGi)", len(vis) == 1 and close(vis[0][1][0][0], 1.1 / (g + 1.1)) and close(vis[0][1][0][2], .01), vis)
+    for cards, kw in ((foam(), FOAM[:-1]), (rubber, "*MAT_SIMPLIFIED")):
+        rc, text, rep = run(binary, wd, "ansys", deck(one, cards))
+        check("H-14 ★.cdb — %s 의 폼은 못 옮김이고 카드에 대신할 값이 없어 파일을 쓰지 않는다" % kw, rc == 1 and not text and card(rep, kw)["class"] == "dropped" and "폼 거동" in why(rep, kw), (rc, rep["error"]))
+
+
 def section_f(binary, wd):
     print("[F 곡선 · 상태식 · 파트의 대장]")
     ela = "*MAT_ELASTIC\n" + c10(1, "7.85E-9", 210000.0, .3) + "\n"
@@ -520,6 +577,7 @@ CELLS = {
                           dict({"1.5": "이완 곡선에서 맞출 때의 항 수"}, **{"%d.%d" % (r, c): "짝(μ · α)이 비어 0 인 항" for r in (2, 3) for c in range(2, 9)}, **{"4.%d" % c: BLANK for c in range(4, 9)}), {}),
     "*MAT_SIMPLIFIED_RUBBER/FOAM": ([[1, 1e-9, 2000.], [1., 1., 1., 9], ["", "", "", "", 1.], [.3, 100.]],
                                     dict({"2.5": "표일 때의 칸", "2.6": "표일 때의 칸", "2.7": "표일 때의 칸", "3.3": NOUSE, "3.4": NOUSE, "3.6": "이력 변수를 내는 스위치", "3.7": BLANK, "3.8": BLANK}, **{"4.%d" % c: BLANK for c in range(3, 9)}), None),
+    "*MAT_LOW_DENSITY_FOAM": ([[1, 6e-11, 10., 9], []], {"1.7": "이력 제하(HU)가 없다", "2.1": "이력 제하(HU)가 없다", "2.2": "인장 한계(TC)가 없다", "2.5": "속도 효과(ED)가 없다", "2.8": BLANK}, None),
     "*MAT_VISCOELASTIC": ([[1, 1e-9, 2000., 470., 200., 500.]], {"1.7": BLANK, "1.8": BLANK}, {}),
     "*MAT_GENERAL_VISCOELASTIC": ([[1, 1e-9, 2000.], [], [200.], [270., 500.]],
                                   dict({"1.6": "이동 상수 A · B 가 없다"}, **{"2.%d" % c: NOUSE for c in (2, 3, 4, 6, 7, 8)}, **{"%d.%d" % (r, c): BLANK for r in (3, 4) for c in range(4, 9)}), {}),
@@ -584,7 +642,7 @@ def main():
     binary = os.path.abspath(sys.argv[1])
     wd = tempfile.mkdtemp(prefix="expmat_")
     try:
-        for f in (section_a, section_b, section_c, section_d, section_e, section_f, section_g):
+        for f in (section_a, section_b, section_c, section_d, section_e, section_f, section_h, section_g):
             try:
                 f(binary, wd)
             except Exception as e:
