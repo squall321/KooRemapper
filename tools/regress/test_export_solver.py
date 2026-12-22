@@ -14,6 +14,7 @@
   D 대장 — 블록 수 = 덱의 키워드 줄 수 · 모르는 키워드는 못 옮김 · 0 · 3 · 1 · strict 는 파일을 쓰지 않고 앞 파일을 그대로 둔다
   E 덱 꼴 — 인클루드 · I10 · LONG · CRLF · BOM · CP949 제목 · 칸을 어긋나게 쓴 덱 · *END 뒤
   F 거절 — 못 찾은 인클루드 · *INCLUDE_TRANSFORM · 절점 줄의 &변수 · 절점 없음 · 모르는 target · 아직 짓지 않은 target · 산출이 모델
+  H 셸 두께 — 요소 카드 · 층 파트 · 빈 T2 ~ T4 · 절점의 TC/RC
   G gmsh 로 되읽기(KOOREMAPPER_GMSH 가 있을 때)
 
 usage: test_export_solver.py <KooRemapper 바이너리>
@@ -132,7 +133,7 @@ def read_cdb(path):
         elif a[0] == "NBLOCK":
             assert L[i + 1] == "(3i9,6e21.13e3)"
             for s in L[i + 2:i + 2 + int(a[4])]:
-                assert len(s) == 90, s
+                assert len(s) == 90 and re.match(r"( *\d+){3}( *-?\d\.\d{13}E[+-]\d{3}){3}$", s), s      # e21.13e3 — 지수 세 자리
                 m.nodes[int(s[:9])] = tuple(float(s[27 + 21 * q:48 + 21 * q]) for q in range(3))
             i += 2 + int(a[4])
             assert L[i] == "N,UNBL,LOC,       -1,", L[i]
@@ -169,9 +170,12 @@ def read_cdb(path):
                     sh = "point1"
                     m.mass[e] = reals[f[2]]
                 assert len(v) == NN[sh], (sh, v)
+                assert t == 21 or f[2] not in reals, f                      # 솔리드가 질량의 실상수를 읽으면 모래시계 배율이 된다
                 m.elems[e], m.etype[e], m.mat_of[e], m.sec_of[e] = (sh, tuple(v)), t, f[0], f[3]
                 i += 1
             assert L[i].strip() == "-1", L[i]
+            solids = {m.sec_of[x] for x, y in m.elems.items() if y[0] not in ("quad4", "tri3", "quad8", "tri6")}
+            assert not solids & set(m.thick), (solids, m.thick)             # 셸이 아닌 요소가 셸 섹션을 가리키지 않는다
         elif a[0] == "CMBLOCK":
             assert len(a[1]) <= 32 and re.match(r"[A-Za-z]\w*$", a[1]) and L[i + 1] == "(8i10)", l
             i += 2
@@ -708,6 +712,32 @@ def section_f(binary, wd):
     check("F-8 ★정의되지 않은 절점을 쓰는 요소는 빼고 그 블록을 못 옮김으로 센다", 900 not in m.elems and c[1]["class"] == "dropped" and c[1]["written"] == 0 and c[0]["class"] == "exact", c)
 
 
+def section_h(binary, wd):
+    print("[H 셸 두께 — 요소 카드 · 층 파트 · 빈 칸 · TC/RC]")
+    n = [(x, y, 0.0) for y in (0, 1) for x in range(8)]
+    quad = lambda i: [i, i + 1, i + 9, i + 8]
+    L = ["*KEYWORD", "*NODE"] + ["%8d%16.6f%16.6f%16.6f%8d%8d" % (i, x, y, z, 7 if i == 1 else 0, 0) for i, (x, y, z) in enumerate(n, 1)]
+    L += ["*ELEMENT_SHELL", ints([1, 1] + quad(1)), ints([2, 2] + quad(2)), ints([3, 3] + quad(3)),
+          "*ELEMENT_SHELL_THICKNESS", ints([4, 1] + quad(4)), "%16.4f" * 4 % ((0.7,) * 4), ints([5, 1] + quad(5)), "%16.4f" * 4 % (0.1, 0.2, 0.3, 0.4),
+          ints([6, 1] + quad(6)), "%16.4f" * 4 % ((0.0,) * 4)]
+    c = lambda *v: "".join("%10s" % x for x in v)
+    L += ["*PART", "", c(1, 1, 1), "*SECTION_SHELL", c(1, 2), c(0.5), "*PART_COMPOSITE", "two layers", c(2, 16), c(1, 0.1, 0.0, 0, 1, 0.25), c(1, 0.05),
+          "*PART", "no thickness", c(3, 3, 1), "*SECTION_SHELL", c(3, 2), c(0.0), "*END"]
+    write(os.path.join(wd, "d.k"), "\n".join(L) + "\n")
+    rc, out, m, rep = run(binary, wd, "ansys")
+    th = {e: m.thick.get(m.sec_of[e]) for e in m.elems}
+    check("H-1 ★.cdb — 섹션 T1(빈 T2 ~ T4) · 층의 합 · 요소 카드의 두께 · 절점마다 다르면 평균 · 0 이면 섹션 두께",
+          rc == 3 and all(th[e] is not None and abs(th[e] - v) < 1e-12 for e, v in {1: 0.5, 2: 0.4, 4: 0.7, 5: 0.25, 6: 0.5}.items()), th)
+    k = {(c["keyword"], c["line"]): c for c in rep["cards"]}
+    thk = [c for c in rep["cards"] if c["keyword"] == "*ELEMENT_SHELL_THICKNESS"][0]
+    shl = [c for c in rep["cards"] if c["keyword"] == "*ELEMENT_SHELL"][0]
+    check("H-2 두께를 모르는 셸은 섹션 없이 내고 근사로 말한다 · 평균도 말한다", 3 in m.elems and th[3] is None and shl["class"] == "approx" and
+          thk["class"] == "approx" and "평균" in "".join(thk["why"]), (shl, thk, len(k)))
+    check("H-3 *NODE 의 TC · RC 구속을 옮기지 않았다고 말한다", kws(rep)["*NODE"]["approx"] == 1 and "TC" in "".join(kws(rep)["*NODE"]["why"]), kws(rep)["*NODE"])
+    P = {p["pid"]: p for p in rep["parts"]}
+    check("H-4 보고 — 층 파트의 두께는 층의 합 · 재질 번호", P[2]["section"] == "*PART_COMPOSITE" and abs(P[2]["thickness"][0] - 0.4) < 1e-12 and P[2]["elform"] == 16, P[2])
+
+
 def section_g(binary, wd):
     g = os.environ.get("KOOREMAPPER_GMSH", "")
     if not g or not os.path.exists(g):
@@ -732,7 +762,7 @@ def main():
     binary = os.path.abspath(sys.argv[1])
     root = tempfile.mkdtemp(prefix="export_solver_")
     try:
-        for name, fn in (("a", section_a), ("b", section_b), ("c", section_c), ("d", section_d), ("e", section_e), ("f", section_f), ("g", section_g)):
+        for name, fn in (("a", section_a), ("b", section_b), ("c", section_c), ("d", section_d), ("e", section_e), ("f", section_f), ("g", section_g), ("h", section_h)):
             wd = os.path.join(root, name)
             os.makedirs(wd)
             fn(binary, wd)

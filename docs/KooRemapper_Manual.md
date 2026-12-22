@@ -8662,8 +8662,8 @@ LS-DYNA 가 읽지 않아 내보내지 않는다) · `target_detail`(대상만�
 
 | 꼴 | Abaqus | ANSYS | Gmsh | 절점 차례의 출처 |
 |---|---|---|---|---|
-| 육면체 8 | C3D8R(ELFORM 0 · 1) · C3D8(2 · 그 밖) · C3D8I(±18 · 62) · COH3D8(±19 · 20) | SOLID185 KEYOPT(2) 1 · 0 · 2 | 5 | UG 28.1.4 그림 · ER SOLID185 그림 · gmsh 10.2.1 |
-| 쐐기 6 | C3D6 · COH3D6(±21 · 22) | SOLID185 I J K K M N O O | 6 | UG 28.1.4 · ER SOLID185 「Prism Option」 · gmsh 10.2.1 |
+| 육면체 8 | C3D8R(ELFORM 0 · 1) · C3D8(2 · 그 밖) · C3D8I(±18 · 62) · COH3D8(±19 · 20) | SOLID185 KEYOPT(2) 1 · 0 · 2 | 5 | UG 28.1.4 · 32.5.10(응집) 그림 · ER SOLID185 그림 · gmsh 10.2.1 |
+| 쐐기 6 | C3D6 · COH3D6(±21 · 22 — N1 N2 N3 N3 N5 N6 N7 N7, Vol_I *SECTION_SOLID 주석 8) | SOLID185 I J K K M N O O | 6 | UG 28.1.4 · 32.5.10 · ER SOLID185 「Prism Option」 · gmsh 10.2.1 |
 | 피라미드 5 | C3D5(Standard 만) | SOLID185 I J K L M M M M | 7 | 위와 같다 |
 | 사면체 4 | C3D4 | SOLID185 I J K K M M M M | 4 | 위와 같다 |
 | 사면체 10 | C3D10 · C3D10M(ELFORM 17) | SOLID187 | 11 | UG 28.1.4 · ER SOLID187 그림 · gmsh 10.2.2 변 표 |

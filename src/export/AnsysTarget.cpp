@@ -95,6 +95,11 @@ std::string AnsysWriter::plan(Ledger& led) {
         nextSection = std::max(nextSection, sectionNo_[sid]);
         if (bigSection) led.mark(sc.block, Cls::Approx, "번호 칸을 넘는 SECID 가 있어 섹션 번호를 1 부터 다시 매겼다");
     }
+    // 섹션이 없는 요소(솔리드 · 점 · 두께를 모르는 셸)의 섹션 칸 — 정의하지 않은 번호를 준다. 1 을 그냥 두면 덱의 섹션 1 (셸 두께)을 물려받는다
+    bool oneTaken = false;
+    for (const auto& [sid, no] : sectionNo_) { (void)sid; oneTaken = oneTaken || no == 1; }
+    const int noSection = oneTaken ? ++nextSection : 1;
+    nextSection = std::max(nextSection, 1);
     for (const auto& [pid, p] : m_.parts) {
         (void)pid;
         if (p.mid <= 0) continue;
@@ -110,7 +115,7 @@ std::string AnsysWriter::plan(Ledger& led) {
         const int ef = !p ? 0 : p->composite ? p->elform : sec == m_.sections.end() ? 0 : sec->second.elform;
         const EType t = etypeOf(e, ef);
         const auto ins = types_.emplace(t, static_cast<int>(types_.size()) + 1);
-        Row r{i, ins.first->second, 1, 1};
+        Row r{i, ins.first->second, 1, noSection};
         if (e.family == Family::Mass) {
             const double mass = m_.mass.at(i);
             const auto it = massReal.find(mass);
