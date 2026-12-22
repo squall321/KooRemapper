@@ -405,6 +405,8 @@ int runWrap(const std::string& yamlFile, ConsoleOutput& console) {
 
     if (rejectEmptyOutput(y, "wrap", console)) return 1;
     if (op.targetPids.empty()) { console.error("No target_pid specified"); return 1; }
+    for (int pid : op.targetPids)   // 2026-12-22 — 예전엔 0 · 음수를 요소 없는 층으로 받아 rc 0
+        if (pid <= 0) { console.error("wrap: target_pid 의 " + std::to_string(pid) + " 은 파트 번호가 아니다(1 이상)"); return 1; }
     if (op.tension == 0.0) { console.error("tension must be non-zero"); return 1; }
 
     ModelAssembler assembler;

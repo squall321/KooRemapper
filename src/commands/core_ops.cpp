@@ -272,6 +272,12 @@ int runMapping(const std::string& bentFile, const std::string& flatFile,
     console.success("Loaded " + std::to_string(flatMesh.getNodeCount()) + " nodes, " +
                    std::to_string(flatMesh.getElementCount()) + " elements");
 
+    // ★없는 파트 번호면 멈춘다(2026-12-22 · 사용자 결정 「모두 멈춘다」 — 예전엔 옮긴 절점 0 개로 rc 0 이거나 섞인 번호를 말없이 건너뛰었다)
+    if (const std::string why = ModelAssembler::missingPartsWhy("map", std::vector<int>(targetPids.begin(), targetPids.end()), flatFile, &flatMesh); !why.empty()) {
+        console.error(why);
+        return 1;
+    }
+
     // Validate flat mesh
     auto flatValidation = Validator::validateFlatMesh(flatMesh);
     if (!flatValidation.isValid) {

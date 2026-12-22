@@ -443,7 +443,8 @@ std::vector<std::string> paramNames(const std::string& line) {
     }
     return out;
 }
-// *PARAMETER 카드의 이름 · 값 글자 짝마다 fn(형 글자 뒤가 이름 · _EXPRESSION 은 줄마다 하나)
+}  // namespace
+
 void eachParam(const std::vector<std::string>& L, const cardcut::Block& b, const std::function<void(const std::string&, const std::string&)>& fn) {
     const bool expr = has(b.kw, "_EXPRESSION");
     auto pairs = [&](const std::vector<std::string>& f) {
@@ -461,8 +462,6 @@ void eachParam(const std::vector<std::string>& L, const cardcut::Block& b, const
         pairs(f);
     }
 }
-
-}  // namespace
 
 Result plan(const Input& in, const std::vector<NewPart>& parts) {
     const std::vector<std::string>& L = *in.lines;

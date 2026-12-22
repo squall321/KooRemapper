@@ -121,7 +121,7 @@
             "--target-pids"
           ],
           "required": false,
-          "description": "Target specific part IDs for mapping (comma or space separated). Default: all parts. Example: --target-pid '1,2,3' or --target-pids '1 2 3'."
+          "description": "Target specific part IDs for mapping (comma or space separated). Default: all parts. Example: --target-pid '1,2,3' or --target-pids '1 2 3'. A PID not in the flat mesh exits 1 and writes nothing (since 2026-12-22)."
         },
         {
           "name": "bent_mesh",
@@ -1976,7 +1976,7 @@
           "type": "integer",
           "required": true,
           "default": null,
-          "desc": "대상 파트 ID (메시에 반드시 존재해야 함). 1 이상의 양수"
+          "desc": "대상 파트 ID (메시에 반드시 존재해야 함). 1 이상의 양수. A PID not in the deck exits 1 and writes nothing (since 2026-12-22 — before, a warning and the part was skipped with exit 0)."
         },
         {
           "path": "parts[].eps_x",
@@ -2291,14 +2291,14 @@
           "type": "integer",
           "required": false,
           "default": "0",
-          "desc": "Part ID to deform. Optional — omitted (or 0) means all parts; positive integer = specific part ID. Mutually exclusive with target_pids array; if target_pids is non-empty, target_pid is ignored."
+          "desc": "Part ID to deform. Optional — omitted (or 0) means all parts; positive integer = specific part ID. Give either target_pid or target_pids — both exits 1. A PID not in the deck exits 1 and writes nothing (since 2026-12-22 — before, missing PIDs in a list were skipped silently)."
         },
         {
           "path": "target_pids",
           "type": "array",
           "required": false,
           "default": "null",
-          "desc": "List of part IDs to deform (e.g., [1, 2, 3]). When non-empty, overrides target_pid. The standalone command reads target_pid / target_pids with the same rule as the assemble item (all · N · N-M · [1, 3, 5-7]); a list applies the operation once per PID (bend: all listed parts at once) — since 2026-12-03. Before, the standalone command dropped target_pids (only a D12 unknown-key warning) and could not read a list in target_pid, so every part was changed. A block list (empty value + '- N' lines, a range item '- 3-5' too) is read the same as the one-line list, by the standalone command and by assemble alike (since 2026-12-03 — before, assemble dropped it silently so every part was changed, and the standalone command only warned); a truly empty value (no items) prints one warning in the standalone command."
+          "desc": "List of part IDs to deform (e.g., [1, 2, 3]). When non-empty, overrides target_pid. The standalone command reads target_pid / target_pids with the same rule as the assemble item (all · N · N-M · [1, 3, 5-7]); a list applies the operation once per PID (bend: all listed parts at once) — since 2026-12-03. Before, the standalone command dropped target_pids (only a D12 unknown-key warning) and could not read a list in target_pid, so every part was changed. A block list (empty value + '- N' lines, a range item '- 3-5' too) is read the same as the one-line list, by the standalone command and by assemble alike (since 2026-12-03 — before, assemble dropped it silently so every part was changed, and the standalone command only warned); a truly empty value (no items) prints one warning in the standalone command. A PID not in the deck exits 1 and writes nothing (since 2026-12-22 — before, missing PIDs in a list were skipped silently)."
         },
         {
           "path": "dynain_embed",
@@ -2812,13 +2812,13 @@
           "type": "integer",
           "required": false,
           "default": "0",
-          "desc": "Target part ID for formstrain calculation. 0 or omitted = auto-detect all eligible shell parts (those with SECTION_SHELL, MAT_024 with SIGY > 0, and QUAD4 elements). -1 = use target_pids list (if provided). Positive integer = single part ID only."
+          "desc": "Target part ID for formstrain calculation. 0 or omitted = auto-detect all eligible shell parts (those with SECTION_SHELL, MAT_024 with SIGY > 0, and QUAD4 elements). Positive integer = one part. A negative number exits 1."
         },
         {
           "path": "operations[].target_pids",
           "type": "array",
           "required": false,
-          "desc": "List of part IDs when target_pid = -1 or when multiple PIDs need processing. Each element is a positive integer (part ID). Range syntax supported (e.g., '1-5' expands to [1,2,3,4,5]). The standalone command reads target_pid / target_pids with the same rule as the assemble item (all · N · N-M · [1, 3, 5-7]); a list applies the operation once per PID (bend: all listed parts at once) — since 2026-12-03. Before, the standalone command dropped target_pids (only a D12 unknown-key warning) and could not read a list in target_pid, so every part was changed. A block list (empty value + '- N' lines, a range item '- 3-5' too) is read the same as the one-line list, by the standalone command and by assemble alike (since 2026-12-03 — before, assemble dropped it silently so every part was changed, and the standalone command only warned); a truly empty value (no items) prints one warning in the standalone command."
+          "desc": "List of part IDs (instead of target_pid). Each element is a positive integer (part ID). Range syntax supported (e.g., '1-5' expands to [1,2,3,4,5]). The standalone command reads target_pid / target_pids with the same rule as the assemble item (all · N · N-M · [1, 3, 5-7]); a list applies the operation once per PID (bend: all listed parts at once) — since 2026-12-03. Before, the standalone command dropped target_pids (only a D12 unknown-key warning) and could not read a list in target_pid, so every part was changed. A block list (empty value + '- N' lines, a range item '- 3-5' too) is read the same as the one-line list, by the standalone command and by assemble alike (since 2026-12-03 — before, assemble dropped it silently so every part was changed, and the standalone command only warned); a truly empty value (no items) prints one warning in the standalone command."
         },
         {
           "path": "operations[].shell_thickness",
@@ -2985,7 +2985,7 @@
           "path": "target_pids",
           "type": "array",
           "required": false,
-          "desc": "여러 파트를 한 판으로(적층 — 한 중면 · 한 data_bbox · 2026-12-04). [1, 2, 3] · ['2-3'] · 「- N」 블록. target_pid 와 함께 주면 rc 1. 파트마다 따로면 warpage 처리를 따로 적는다"
+          "desc": "여러 파트를 한 판으로(적층 — 한 중면 · 한 data_bbox · 2026-12-04). [1, 2, 3] · ['2-3'] · 「- N」 블록. target_pid 와 함께 주면 rc 1. 파트마다 따로면 warpage 처리를 따로 적는다. A PID not in the deck exits 1 and writes nothing (since 2026-12-22 — before, missing PIDs in a list were skipped silently)."
         },
         {
           "path": "dat_file",
@@ -3652,7 +3652,7 @@
           "path": "target_pid",
           "type": "integer|array",
           "required": true,
-          "desc": "Part ID(s) to wrap. Single integer or [pid1, pid2, ...] list ordered inner→outer by radius. All PIDs must exist in model. Parser auto-detects scalar vs array at parse time"
+          "desc": "Part ID(s) to wrap. Single integer or [pid1, pid2, ...] list ordered inner→outer by radius. All PIDs must exist in model. Parser auto-detects scalar vs array at parse time. A PID not in the deck exits 1 and writes nothing (since 2026-12-22 — before, the deck was written unchanged with exit 0)."
         },
         {
           "path": "axis",
@@ -4452,7 +4452,7 @@
           "path": "target_pid",
           "type": "integer",
           "required": false,
-          "desc": "변환 대상 파트 ID. 0 또는 생략=모든 파트의 해당 요소 변환 Since 2026-12-03 the standalone command reads target_pid / target_pids with the same rule as the assemble item (all · N · N-M · [1, 3] · '- N' block list); a list converts the listed parts in one pass (since 2026-12-06 — shared sections; 2026-12-03 to 12-05, once per PID). Before, target_pids was dropped with a D12 unknown-key warning and a list in target_pid could not be read, so every part was converted.",
+          "desc": "변환 대상 파트 ID. 0 또는 생략=모든 파트의 해당 요소 변환 Since 2026-12-03 the standalone command reads target_pid / target_pids with the same rule as the assemble item (all · N · N-M · [1, 3] · '- N' block list); a list converts the listed parts in one pass (since 2026-12-06 — shared sections; 2026-12-03 to 12-05, once per PID). Before, target_pids was dropped with a D12 unknown-key warning and a list in target_pid could not be read, so every part was converted. A PID not in the deck exits 1 and writes nothing (since 2026-12-22 — before, the deck was written unchanged with exit 0).",
           "default": "0"
         },
         {
@@ -4460,7 +4460,7 @@
           "type": "array",
           "required": false,
           "default": null,
-          "desc": "List of part IDs to convert (alternative to target_pid; e.g. [1, 3], ranges '1-5', or a '- N' block list). The listed parts are converted in one pass (since 2026-12-06 — shared sections; before, once per PID as in assemble). The standalone command reads it since 2026-12-03 — before, it dropped target_pids with a D12 unknown-key warning and converted every part."
+          "desc": "List of part IDs to convert (alternative to target_pid; e.g. [1, 3], ranges '1-5', or a '- N' block list). The listed parts are converted in one pass (since 2026-12-06 — shared sections; before, once per PID as in assemble). The standalone command reads it since 2026-12-03 — before, it dropped target_pids with a D12 unknown-key warning and converted every part. A PID not in the deck exits 1 and writes nothing (since 2026-12-22 — before, the deck was written unchanged with exit 0)."
         },
         {
           "path": "elform",
@@ -4625,14 +4625,14 @@
           "type": "integer",
           "required": false,
           "default": "0",
-          "desc": "Part ID to refine: 0 = all parts, >0 = specific part ID"
+          "desc": "Part ID to refine: 0 = all parts, >0 = specific part ID. A PID not in the deck exits 1 and writes nothing (since 2026-12-22 — before, the deck was written unchanged with exit 0)."
         },
         {
           "path": "target_pids",
           "type": "array",
           "required": false,
           "default": null,
-          "desc": "List of part IDs to refine (alternative to target_pid); each element is an integer The standalone command reads target_pid / target_pids with the same rule as the assemble item (all · N · N-M · [1, 3, 5-7]); a list applies the operation once per PID (bend: all listed parts at once) — since 2026-12-03. Before, the standalone command dropped target_pids (only a D12 unknown-key warning) and could not read a list in target_pid, so every part was changed. A block list (empty value + '- N' lines, a range item '- 3-5' too) is read the same as the one-line list, by the standalone command and by assemble alike (since 2026-12-03 — before, assemble dropped it silently so every part was changed, and the standalone command only warned); a truly empty value (no items) prints one warning in the standalone command."
+          "desc": "List of part IDs to refine (alternative to target_pid); each element is an integer The standalone command reads target_pid / target_pids with the same rule as the assemble item (all · N · N-M · [1, 3, 5-7]); a list applies the operation once per PID (bend: all listed parts at once) — since 2026-12-03. Before, the standalone command dropped target_pids (only a D12 unknown-key warning) and could not read a list in target_pid, so every part was changed. A block list (empty value + '- N' lines, a range item '- 3-5' too) is read the same as the one-line list, by the standalone command and by assemble alike (since 2026-12-03 — before, assemble dropped it silently so every part was changed, and the standalone command only warned); a truly empty value (no items) prints one warning in the standalone command. A PID not in the deck exits 1 and writes nothing (since 2026-12-22 — before, the deck was written unchanged with exit 0)."
         },
         {
           "path": "ratio",
@@ -4814,7 +4814,7 @@
           "path": "target_pid",
           "type": "integer",
           "required": false,
-          "desc": "Single part ID to modify (0 or omit = all parts; -1 means use target_pids list)",
+          "desc": "Single part ID to modify (0 or omit = all parts; a negative number exits 1)",
           "default": "0"
         },
         {
@@ -5495,7 +5495,7 @@
           "type": "array",
           "required": false,
           "default": "[]",
-          "desc": "Part IDs to remesh; empty array (default) processes all parts. Restrict remeshing to specific material parts via integer list [1, 2, 3]"
+          "desc": "Part IDs to remesh; empty array (default) processes all parts. Restrict remeshing to specific material parts via integer list [1, 2, 3]. A PID not in the deck exits 1 and writes nothing (since 2026-12-22 — before, missing PIDs in a list were skipped silently)."
         },
         {
           "path": "selection_mode",
@@ -6944,14 +6944,14 @@
             "output": "optimized.k",
             "optimize": "rubber",
             "pids": [
-              3,
-              5
+              1,
+              2
             ],
             "tssfac": 0.67,
             "analysis_type": "explicit"
           }
         },
-        "note": "Standalone rubber optimization config. Targets PIDs 3 and 5 for contact SOFT=0 / SBOPT=2.0 patching. analysis_type auto-detects if omitted. Run: KooRemapper optimize <this-yaml>"
+        "note": "Standalone rubber optimization config. Targets PIDs 1 and 2 for contact SOFT=0 / SBOPT=2.0 patching. analysis_type auto-detects if omitted. Run: KooRemapper optimize <this-yaml>"
       },
       "example_folder": "examples/matswap",
       "notes": "1. **Idempotent**: Running optimize twice on the same model produces identical output. Already-correct values are not rewritten.\n\n2. **YAML Parsing**: Keys are case-sensitive. Accepts 'key: value' format with '#' comments. Whitespace-tolerant (leading/trailing spaces trimmed).\n\n3. **Path Resolution**: Relative paths (model, output) are resolved from the YAML file directory, not cwd. Absolute paths (starting with '/' or Windows drive 'C:') are used as-is.\n\n4. **pids vs pid**: Both options target the same feature (contact SOFT/SBOPT patching). Use pids=[...] for multiple IDs or pid=N for single ID. If both are specified, pid is processed first then overwritten by pids (last wins).\n\n5. **Global Cards (Always Applied)**:\n   - *CONTROL_ACCURACY: Forces INN=4 (high accuracy). Inserted if missing.\n   - *CONTROL_ENERGY: Forces HGEN=2, RWEN=2, SLNTEN=2, RYLEN=2 (energy tracking for damping). Inserted if missing.\n   - Applies to both explicit and implicit analyses.\n\n6. **Explicit-Only Cards** (skipped silently for implicit):\n   - *CONTROL_TIMESTEP: Sets TSSFAC field to tssfac value (default 0.67). Also patches DTINIT=0 on insert. Warns if DT2MS>0 (should be 0 for dynamic impact).\n   - *CONTROL_BULK_VISCOSITY: Warnings only (read-only). Recommends Q1=1.5, Q2=0.06 if present and non-standard.\n\n7. **Implicit-Only Behavior**:\n   - *CONTROL_TIMESTEP is skipped; manual CONTROL_IMPLICIT_AUTO dt0/dtmax tuning required instead.\n   - Analysis type auto-detection scans for *CONTROL_IMPLICIT keyword.\n\n8. **Contact Patching** (when pids is specified):\n   - Modifies contact cards involving target PIDs only.\n   - Card A (3rd data card after title): SOFT field → 0, SBOPT field → 2.\n   - Only contacts with both SSTYP and MSTYP ≠ 0 are verified; contact with SSTYP=0 triggers 'SSTYP=0 side' warning.\n   - If contact has no Card A, SOFT/SBOPT cannot be patched (warning logged).\n\n9. **Error Cases**:\n   - Missing 'model' or 'output' keys → fatal error, returns code 1.\n   - Cannot open model or output file → fatal error.\n   - Unknown optimize mode (not 'rubber') → fatal error.\n\n10. **Output**: All operations logged to console with [optimize] prefix. Messages distinguish between 'inserted', 'modified', 'OK' (unchanged), and 'WARNING' (read-only alerts).\"\n\nEMPTY LIST ITEMS (since 2026-12-19, review decision Q6): an empty item in pids (`[1, , 2]`, a dash line with no value) exits 1 with `<key> 를 수로 읽지 못했다`; a trailing comma (`[1, 2, ]`) is not an item. Before, empty items were skipped.\n\nYAML INPUT — COMMON RULES:\n---\n- A leading UTF-8 BOM is ignored, so a config saved by a Windows editor (Notepad) works as-is.\n- A NUMBER key takes the WHOLE value as a number (since 2026-12-19, user decision U4 — the same rule as assemble, Q3): an integer key (PID, MID, count, flag, level …) takes only a whole integer — sign and digits, within int range — and a real key (thickness, time, factor …) only a whole finite real, exponent form included. Quotes are removed and a trailing # comment is ignored first; list keys apply the rule to every item. A value that is only partly a number (`5,0`, `1000mm`, `10abc`, `1.5` for an integer key), no number at all, or an empty value (`key:`, `~`, `null` — leave the key out instead) exits 1 with `[<op>] <key> 를 수로 읽지 못했다 — '<value>'` and writes nothing. Before, std::stoi/std::stod/atof read only the leading digits (`5,0` → 5, `1.5` → 1) with rc=0, a silent catch dropped an unreadable value to the default, and a list dropped unreadable items.\n- An UNKNOWN KEY prints one warning per key and the run goes on with the same exit code — `[WARN] [<op>] 모르는 키 <key> (비슷한 키: <closest known key>)`, the closest key shown only when it is a likely typo, and ` — <where>` added for keys inside a section or list item (since 2026-12-03 — before, unknown keys were skipped silently, so a typo ran on the default). Keys the op does not read are not used even when they look right.\n- A TAB used for INDENTATION anywhere in the file is rejected with rc=1 — `[ERROR] [<op>] YAML 들여쓰기에 탭을 쓸 수 없습니다 (공백을 쓰세요): <n>번째 줄: <line>`. The whole file is scanned, so a tab under a key this op never reads fails too; configs that used to run with rc=0 can now fail. Tabs inside a quoted value are kept, but a tab that starts a line inside a `|`/`>` literal block (material_card, czm_material_card, material_cards) is rejected, because the parser would otherwise drop that card line silently.\n- A TAB right after a key's colon (`key:<TAB>value`) or after a value (`- x<TAB>`, `key: 2<TAB>`, a tab before a trailing `# comment`) is rejected with rc=1 too (since 2026-12-04, as PyYAML does — before, both read as a space with rc=0): `[ERROR] [<op>] YAML <n>번째 줄: 쌍점 ':' 뒤에 탭이 있다 — 탭 대신 빈칸을 쓰라(…)` or `… 값 뒤에 탭이 있다 …`. Tabs inside a quoted value or inside the trailing comment stay. Since 2026-12-05 (user decision G6, one rule as in PyYAML) any tab that is not inside quotes, a `|`/`>` block body or a comment exits 1 wherever it sits — inside a key (`tar<TAB>get: 1`), between a key and its colon (`key<TAB>: 2`), inside an unquoted value (`key: a<TAB>b`), inside a flow collection (`[1,<TAB>2]`, `{a:<TAB>1}`), on a line holding only a tab, or on a continuation line of a multi-line plain value: `[ERROR] [<op>] YAML <n>번째 줄: 따옴표 · 블록 글 · 주석 밖에 탭이 있다 — 탭 대신 빈칸을 쓰라(…)`. Before, these read as a space with rc=0. Re-measured on the 7,901 repository and /data YAML files: no file newly refused.\n- The tab scan is skipped when the config arrives on a stream that cannot be rewound (pipe, process substitution, /dev/stdin); such input reaches the parser unchecked.\n- RELATIVE PATHS: a path given on the COMMAND LINE is relative to the current working directory. A relative path INSIDE the YAML — with or without a folder part (`box.k` and `../data/box.k` alike) — is relative to the folder that holds that YAML file, and never falls back to the working directory. Absolute paths (leading `/` or `\\`, or an `X:` drive letter) are used as-is.\n\nOUTPUT GUARD (since 2026-11-07): before opening any file the op compares every file it will write (the output) with every file it reads (the config YAML, the model and its *INCLUDE closure) by resolved path, symlink and hard link (./a.k, an absolute path and ../dir/a.k are the same file). A match exits 1 with an [ERROR] that names both paths; nothing is written and the inputs are untouched. A file of the same name in another folder, or an existing file the op does not read, is overwritten as before — except a name the model's *INCLUDE cards use: if the output lands where that name resolves from the output's own folder and the name pointed elsewhere (e.g. found through *INCLUDE_PATH) or nowhere, the output deck would include itself, so it exits 1 (since 2026-11-22).",
@@ -7002,14 +7002,14 @@
           "type": "integer",
           "required": false,
           "default": null,
-          "desc": "Single target part ID for contact SOFT/SBOPT patching (alternative to pids). Converted to single-element list internally. Mutually exclusive with pids."
+          "desc": "Single target part ID for contact SOFT/SBOPT patching (alternative to pids). Converted to single-element list internally. Mutually exclusive with pids. A PID not in the deck exits 1 and writes nothing (since 2026-12-22 — before, missing PIDs in a list were skipped silently)."
         },
         {
           "path": "pids",
           "type": "array",
           "required": false,
           "default": null,
-          "desc": "List of target part IDs (as YAML array [id1, id2, ...] or comma-separated [id1,id2,id3]) for contact SOFT/SBOPT patching. Only contacts involving these PIDs are modified. Empty pids skips contact processing. Mutually exclusive with pid."
+          "desc": "List of target part IDs (as YAML array [id1, id2, ...] or comma-separated [id1,id2,id3]) for contact SOFT/SBOPT patching. Only contacts involving these PIDs are modified. Empty pids skips contact processing. Mutually exclusive with pid. A PID not in the deck exits 1 and writes nothing (since 2026-12-22 — before, missing PIDs in a list were skipped silently)."
         }
       ],
       "presets": null
@@ -8091,7 +8091,7 @@
         "note": "최소 구성: explicit.k에서 PID 3을 air ALE로 변환하여 ale_minimal.k로 저장. ale_parts는 필수 배열."
       },
       "example_folder": "examples/ale",
-      "notes": "기본 단위: t/mm/s (프리셋 물성값은 MPa 기준). 공유 섹션(*SECTION_SOLID)은 새 SECID로 복제되고 ELFORM이 변경됨. fsi_pids에 ALE 파트 PID를 포함시킬 수 없음(자기-커플링 불가, 오버래핑 감지). 커스텀 번들 파일은 *MAT_*, *EOS_, *HOURGLASS 블록 포함 가능. 번들의 첫 *EOS_ 블록이 _TITLE 꼴이면 제목 줄은 그대로 두고 Card 1 의 EOSID 칸을 새 번호로 쓴다(2026-11-23 — 전엔 제목 줄에 새 EOSID 를 쓰고 Card 1 의 옛 번호를 남겨 PART 가 없는 EOS 를 가리킬 수 있었다 · rc 0). 폭약(tnt/c4) 프리셋 사용 시 detonation 섹션 권장(없으면 경고). 폐쇄 대상: 기존 *CONTROL_ALE, *ALE_MULTI-MATERIAL_GROUP, *ALE_REFERENCE_SYSTEM_GROUP, *CONSTRAINED_LAGRANGE_IN_SOLID는 자동 교체됨. ★인클루드 마스터 덱: 이 op 은 주 덱만 고쳐 쓰므로 `*PART` 가 `*INCLUDE` 안에 있으면 그 파트를 못 찾아 「PID … not found in model」 로 멈춘다(rc 1, 실측). 파트가 든 파일을 model 로 지목하고, 마스터 덱이 그 산출을 인클루드하게 바꿔라.\n\nYAML INPUT — COMMON RULES:\n---\n- A leading UTF-8 BOM is ignored, so a config saved by a Windows editor (Notepad) works as-is.\n- A NUMBER key takes the WHOLE value as a number (since 2026-12-19, user decision U4 — the same rule as assemble, Q3): an integer key (PID, MID, count, flag, level …) takes only a whole integer — sign and digits, within int range — and a real key (thickness, time, factor …) only a whole finite real, exponent form included. Quotes are removed and a trailing # comment is ignored first; list keys apply the rule to every item. A value that is only partly a number (`5,0`, `1000mm`, `10abc`, `1.5` for an integer key), no number at all, or an empty value (`key:`, `~`, `null` — leave the key out instead) exits 1 with `[<op>] <key> 를 수로 읽지 못했다 — '<value>'` and writes nothing. Before, std::stoi/std::stod/atof read only the leading digits (`5,0` → 5, `1.5` → 1) with rc=0, a silent catch dropped an unreadable value to the default, and a list dropped unreadable items.\n- An UNKNOWN KEY prints one warning per key and the run goes on with the same exit code — `[WARN] [<op>] 모르는 키 <key> (비슷한 키: <closest known key>)`, the closest key shown only when it is a likely typo, and ` — <where>` added for keys inside a section or list item (since 2026-12-03 — before, unknown keys were skipped silently, so a typo ran on the default). Keys the op does not read are not used even when they look right.\n- A TAB used for INDENTATION anywhere in the file is rejected with rc=1 — `[ERROR] [<op>] YAML 들여쓰기에 탭을 쓸 수 없습니다 (공백을 쓰세요): <n>번째 줄: <line>`. The whole file is scanned, so a tab under a key this op never reads fails too; configs that used to run with rc=0 can now fail. Tabs inside a quoted value are kept, but a tab that starts a line inside a `|`/`>` literal block (material_card, czm_material_card, material_cards) is rejected, because the parser would otherwise drop that card line silently.\n- A TAB right after a key's colon (`key:<TAB>value`) or after a value (`- x<TAB>`, `key: 2<TAB>`, a tab before a trailing `# comment`) is rejected with rc=1 too (since 2026-12-04, as PyYAML does — before, both read as a space with rc=0): `[ERROR] [<op>] YAML <n>번째 줄: 쌍점 ':' 뒤에 탭이 있다 — 탭 대신 빈칸을 쓰라(…)` or `… 값 뒤에 탭이 있다 …`. Tabs inside a quoted value or inside the trailing comment stay. Since 2026-12-05 (user decision G6, one rule as in PyYAML) any tab that is not inside quotes, a `|`/`>` block body or a comment exits 1 wherever it sits — inside a key (`tar<TAB>get: 1`), between a key and its colon (`key<TAB>: 2`), inside an unquoted value (`key: a<TAB>b`), inside a flow collection (`[1,<TAB>2]`, `{a:<TAB>1}`), on a line holding only a tab, or on a continuation line of a multi-line plain value: `[ERROR] [<op>] YAML <n>번째 줄: 따옴표 · 블록 글 · 주석 밖에 탭이 있다 — 탭 대신 빈칸을 쓰라(…)`. Before, these read as a space with rc=0. Re-measured on the 7,901 repository and /data YAML files: no file newly refused.\n- The tab scan is skipped when the config arrives on a stream that cannot be rewound (pipe, process substitution, /dev/stdin); such input reaches the parser unchecked.\n- RELATIVE PATHS: a path given on the COMMAND LINE is relative to the current working directory. A relative path INSIDE the YAML — with or without a folder part (`box.k` and `../data/box.k` alike) — is relative to the folder that holds that YAML file, and never falls back to the working directory. Absolute paths (leading `/` or `\\`, or an `X:` drive letter) are used as-is.\n\nINCLUDE CLOSURE (since 2026-10-17): this op edits only the main deck. If its targets live only inside an *INCLUDE it stops with exit code 1 and names flatten_includes; with flatten_includes: true it reads the closure flattened into one standalone deck and writes one file without *INCLUDE (measured: the same output as the unsplit deck). For an all-parts run on a master deck whose own parts are in the main file, the parts inside includes are left alone and a warning says so.\n\nOUTPUT GUARD (since 2026-11-07): before opening any file the op compares every file it will write (the output) with every file it reads (the config YAML, the model and its *INCLUDE closure, and the material bundle files) by resolved path, symlink and hard link (./a.k, an absolute path and ../dir/a.k are the same file). A match exits 1 with an [ERROR] that names both paths; nothing is written and the inputs are untouched. A file of the same name in another folder, or an existing file the op does not read, is overwritten as before — except a name the model's *INCLUDE cards use: if the output lands where that name resolves from the output's own folder and the name pointed elsewhere (e.g. found through *INCLUDE_PATH) or nowhere, the output deck would include itself, so it exits 1 (since 2026-11-22).",
+      "notes": "기본 단위: t/mm/s (프리셋 물성값은 MPa 기준). 공유 섹션(*SECTION_SOLID)은 새 SECID로 복제되고 ELFORM이 변경됨. fsi_pids에 ALE 파트 PID를 포함시킬 수 없음(자기-커플링 불가, 오버래핑 감지). 커스텀 번들 파일은 *MAT_*, *EOS_, *HOURGLASS 블록 포함 가능. 번들의 첫 *EOS_ 블록이 _TITLE 꼴이면 제목 줄은 그대로 두고 Card 1 의 EOSID 칸을 새 번호로 쓴다(2026-11-23 — 전엔 제목 줄에 새 EOSID 를 쓰고 Card 1 의 옛 번호를 남겨 PART 가 없는 EOS 를 가리킬 수 있었다 · rc 0). 폭약(tnt/c4) 프리셋 사용 시 detonation 섹션 권장(없으면 경고). 폐쇄 대상: 기존 *CONTROL_ALE, *ALE_MULTI-MATERIAL_GROUP, *ALE_REFERENCE_SYSTEM_GROUP, *CONSTRAINED_LAGRANGE_IN_SOLID는 자동 교체됨. ★인클루드 마스터 덱: 이 op 은 주 덱만 고쳐 쓰므로 `*PART` 가 `*INCLUDE` 안에 있으면 그 파일 이름을 말하고 멈춘다(rc 1). 파트가 든 파일을 model 로 지목하고, 마스터 덱이 그 산출을 인클루드하게 바꿔라.\n\nYAML INPUT — COMMON RULES:\n---\n- A leading UTF-8 BOM is ignored, so a config saved by a Windows editor (Notepad) works as-is.\n- A NUMBER key takes the WHOLE value as a number (since 2026-12-19, user decision U4 — the same rule as assemble, Q3): an integer key (PID, MID, count, flag, level …) takes only a whole integer — sign and digits, within int range — and a real key (thickness, time, factor …) only a whole finite real, exponent form included. Quotes are removed and a trailing # comment is ignored first; list keys apply the rule to every item. A value that is only partly a number (`5,0`, `1000mm`, `10abc`, `1.5` for an integer key), no number at all, or an empty value (`key:`, `~`, `null` — leave the key out instead) exits 1 with `[<op>] <key> 를 수로 읽지 못했다 — '<value>'` and writes nothing. Before, std::stoi/std::stod/atof read only the leading digits (`5,0` → 5, `1.5` → 1) with rc=0, a silent catch dropped an unreadable value to the default, and a list dropped unreadable items.\n- An UNKNOWN KEY prints one warning per key and the run goes on with the same exit code — `[WARN] [<op>] 모르는 키 <key> (비슷한 키: <closest known key>)`, the closest key shown only when it is a likely typo, and ` — <where>` added for keys inside a section or list item (since 2026-12-03 — before, unknown keys were skipped silently, so a typo ran on the default). Keys the op does not read are not used even when they look right.\n- A TAB used for INDENTATION anywhere in the file is rejected with rc=1 — `[ERROR] [<op>] YAML 들여쓰기에 탭을 쓸 수 없습니다 (공백을 쓰세요): <n>번째 줄: <line>`. The whole file is scanned, so a tab under a key this op never reads fails too; configs that used to run with rc=0 can now fail. Tabs inside a quoted value are kept, but a tab that starts a line inside a `|`/`>` literal block (material_card, czm_material_card, material_cards) is rejected, because the parser would otherwise drop that card line silently.\n- A TAB right after a key's colon (`key:<TAB>value`) or after a value (`- x<TAB>`, `key: 2<TAB>`, a tab before a trailing `# comment`) is rejected with rc=1 too (since 2026-12-04, as PyYAML does — before, both read as a space with rc=0): `[ERROR] [<op>] YAML <n>번째 줄: 쌍점 ':' 뒤에 탭이 있다 — 탭 대신 빈칸을 쓰라(…)` or `… 값 뒤에 탭이 있다 …`. Tabs inside a quoted value or inside the trailing comment stay. Since 2026-12-05 (user decision G6, one rule as in PyYAML) any tab that is not inside quotes, a `|`/`>` block body or a comment exits 1 wherever it sits — inside a key (`tar<TAB>get: 1`), between a key and its colon (`key<TAB>: 2`), inside an unquoted value (`key: a<TAB>b`), inside a flow collection (`[1,<TAB>2]`, `{a:<TAB>1}`), on a line holding only a tab, or on a continuation line of a multi-line plain value: `[ERROR] [<op>] YAML <n>번째 줄: 따옴표 · 블록 글 · 주석 밖에 탭이 있다 — 탭 대신 빈칸을 쓰라(…)`. Before, these read as a space with rc=0. Re-measured on the 7,901 repository and /data YAML files: no file newly refused.\n- The tab scan is skipped when the config arrives on a stream that cannot be rewound (pipe, process substitution, /dev/stdin); such input reaches the parser unchecked.\n- RELATIVE PATHS: a path given on the COMMAND LINE is relative to the current working directory. A relative path INSIDE the YAML — with or without a folder part (`box.k` and `../data/box.k` alike) — is relative to the folder that holds that YAML file, and never falls back to the working directory. Absolute paths (leading `/` or `\\`, or an `X:` drive letter) are used as-is.\n\nINCLUDE CLOSURE (since 2026-10-17): this op edits only the main deck. If its targets live only inside an *INCLUDE it stops with exit code 1 and names flatten_includes; with flatten_includes: true it reads the closure flattened into one standalone deck and writes one file without *INCLUDE (measured: the same output as the unsplit deck). For an all-parts run on a master deck whose own parts are in the main file, the parts inside includes are left alone and a warning says so.\n\nOUTPUT GUARD (since 2026-11-07): before opening any file the op compares every file it will write (the output) with every file it reads (the config YAML, the model and its *INCLUDE closure, and the material bundle files) by resolved path, symlink and hard link (./a.k, an absolute path and ../dir/a.k are the same file). A match exits 1 with an [ERROR] that names both paths; nothing is written and the inputs are untouched. A file of the same name in another folder, or an existing file the op does not read, is overwritten as before — except a name the model's *INCLUDE cards use: if the output lands where that name resolves from the output's own folder and the name pointed elsewhere (e.g. found through *INCLUDE_PATH) or nowhere, the output deck would include itself, so it exits 1 (since 2026-11-22).",
       "keys": [
         {
           "path": "model",
@@ -8118,7 +8118,7 @@
           "path": "ale_parts[].pid",
           "type": "integer",
           "required": true,
-          "desc": "ALE 변환할 파트 ID",
+          "desc": "ALE 변환할 파트 ID. A PID not in the deck exits 1 and writes nothing (since 2026-12-22 — before, it was skipped and the other parts were converted with exit 0).",
           "default": null
         },
         {
@@ -8148,7 +8148,7 @@
           "path": "fsi_pids",
           "type": "array",
           "required": false,
-          "desc": "FSI 커플링 대상 라그랑지안 파트 ID 리스트. ALE 파트 ID와 중복 불가",
+          "desc": "FSI 커플링 대상 라그랑지안 파트 ID 리스트. ALE 파트 ID와 중복 불가. A PID not in the deck exits 1 and writes nothing (since 2026-12-22 — before, the card was written pointing at the missing part). If the deck has an include that could not be read, the part may be there: a [WARN] line instead of exit 1.",
           "default": null
         },
         {
@@ -8235,7 +8235,7 @@
           "path": "detonation.pid",
           "type": "integer",
           "required": false,
-          "desc": "폭약 파트 ID (ale_parts에 정의된 tnt/c4 파트)",
+          "desc": "폭약 파트 ID (ale_parts에 정의된 tnt/c4 파트) A PID not in the deck exits 1 and writes nothing (since 2026-12-22 — before, the card was written pointing at the missing part). If the deck has an include that could not be read, the part may be there: a [WARN] line instead of exit 1.",
           "default": null
         },
         {
@@ -9409,7 +9409,7 @@
           "path": "loads[].part",
           "type": "string|integer",
           "required": false,
-          "desc": "Part selector: integer PID (e.g. 10) or part name substring (e.g. 'LAYER_2'); if specified as string and non-numeric, matches against *PART title; unspecified defaults to PID=0"
+          "desc": "Part selector: integer PID (e.g. 10) or part name substring (e.g. 'LAYER_2'); if specified as string and non-numeric, matches against *PART title; unspecified defaults to PID=0. A PID not in the deck exits 1 and writes nothing (since 2026-12-22 — before, only a no-surface-faces warning, exit 0)."
         },
         {
           "path": "loads[].mode",
@@ -9569,7 +9569,7 @@
           "path": "boundaries[].part",
           "type": "integer|string",
           "required": true,
-          "desc": "Part ID (integer) or part name (string) to apply boundary condition to"
+          "desc": "Part ID (integer) or part name (string) to apply boundary condition to. A PID not in the deck exits 1 and writes nothing (since 2026-12-22 — before, only a no-surface-faces warning, exit 0)."
         },
         {
           "path": "boundaries[].dof",
@@ -9741,7 +9741,7 @@
           "path": "rbe[].part",
           "type": "string|integer",
           "required": true,
-          "desc": "Part ID (PID) or part name string; identifies the surface part to constrain"
+          "desc": "Part ID (PID) or part name string; identifies the surface part to constrain. A PID not in the deck exits 1 and writes nothing (since 2026-12-22 — before, only a no-surface-faces warning, exit 0)."
         },
         {
           "path": "rbe[].select",
@@ -9939,14 +9939,14 @@
           "type": "integer",
           "required": false,
           "default": null,
-          "desc": "Target part (PID) — same value rule as target_pids (all · N · N-M · [1, 3, 5-7] · a block list). Read by replace, squeeze, restack, bend, indent, formstrain, tet10/hex20/quad8/tria6, refine, elform, disconnect, warpage, offset, matswap, matdb, merge, wrap, split, fillet, cnrb2solid, hfdamp, extract_surface and iga. Not read by control, database, update, identity, strip, generate, battery, nor by load / boundary / rbe (their own 'part') and contact (slave / master). Mutually exclusive with target_pids (both = exit 1)."
+          "desc": "Target part (PID) — same value rule as target_pids (all · N · N-M · [1, 3, 5-7] · a block list). Read by replace, squeeze, restack, bend, indent, formstrain, tet10/hex20/quad8/tria6, refine, elform, disconnect, warpage, offset, matswap, matdb, merge, wrap, split, fillet, cnrb2solid, hfdamp, extract_surface and iga. A PID that is not in the deck at that step exits 1 and writes nothing, in every operation (a part an earlier operation made counts as present, one it emptied does not). In a step that does not select by part — control, database, update, identity, strip, generate, battery, load / boundary / rbe (their own 'part') and contact (slave / master) — this key exits 1 and names the field to use (since 2026-12-22 — before, it was dropped silently). Mutually exclusive with target_pids (both = exit 1)."
         },
         {
           "path": "operations[].target_pids",
           "type": "array",
           "required": false,
           "default": null,
-          "desc": "Several target PIDs (all · N · N-M · [1, 3, 5-7] · a block list). replace, squeeze, restack, indent, disconnect, offset, extract_surface, refine, split, formstrain and iga run once per part in the listed order — the later part reads the mesh the earlier one left, the same deck as one operations item per part; if any part fails the run exits 1 and writes nothing. bend, warpage, wrap, merge, tet10/hex20/quad8/tria6, elform, fillet and cnrb2solid handle the listed parts together; matdb, matswap and hfdamp change only the listed parts. Since 2026-12-22 — before, replace / squeeze / restack / indent / disconnect / extract_surface changed only the last listed part, and matdb / hfdamp dropped the key silently and changed the whole deck; matswap, offset and iga (item level) did not read it. Both target_pid and target_pids in one item = exit 1. A block list (empty value + '- N' lines, also '- 3-5') is read the same as [1, 3] (since 2026-12-03)."
+          "desc": "Several target PIDs (all · N · N-M · [1, 3, 5-7] · a block list). replace, squeeze, restack, indent, disconnect, offset, extract_surface, refine, split, formstrain and iga run once per part in the listed order — the later part reads the mesh the earlier one left, the same deck as one operations item per part; if any part fails the run exits 1 and writes nothing. bend, warpage, wrap, merge, tet10/hex20/quad8/tria6, elform, fillet and cnrb2solid handle the listed parts together; matdb, matswap and hfdamp change only the listed parts. Since 2026-12-22 — before, replace / squeeze / restack / indent / disconnect / extract_surface changed only the last listed part, and matdb / hfdamp dropped the key silently and changed the whole deck; matswap, offset and iga (item level) did not read it. Both target_pid and target_pids in one item = exit 1. A block list (empty value + '- N' lines, also '- 3-5') is read the same as [1, 3] (since 2026-12-03). A PID not in the deck anywhere in the list exits 1 and writes nothing, and the key itself exits 1 in steps that do not select by part (since 2026-12-22 — see operations[].target_pid)."
         },
         {
           "path": "operations[].source_pid",
@@ -12263,7 +12263,7 @@
           "path": "merge[].pids",
           "type": "array",
           "required": true,
-          "desc": "Array of part IDs (integers) to merge. Format: [1,2,3] inline or list of dash-prefixed values on indented lines."
+          "desc": "Array of part IDs (integers) to merge. Format: [1,2,3] inline or list of dash-prefixed values on indented lines. A PID not in the deck exits 1 and writes nothing (since 2026-12-22 — before, missing PIDs in a list were skipped silently)."
         },
         {
           "path": "merge[].name",
@@ -13014,13 +13014,13 @@
           "type": "integer",
           "required": false,
           "default": "0",
-          "desc": "Single part ID for slave side. When as_segment=false (default), uses SSTYP=3 (direct PID). When as_segment=true, extracts mesh surface to SET_SEGMENT (SSTYP=0). Requires pid > 0."
+          "desc": "Single part ID for slave side. When as_segment=false (default), uses SSTYP=3 (direct PID). When as_segment=true, extracts mesh surface to SET_SEGMENT (SSTYP=0). Requires pid > 0. A PID not in the deck exits 1 and writes nothing (since 2026-12-22 — before, a contact pointing at the missing part was written with exit 0). If the deck has an include that could not be read, the part may be there: a [WARN] line instead of exit 1."
         },
         {
           "path": "contacts[].slave.pids",
           "type": "array",
           "required": false,
-          "desc": "List of part IDs for slave side (SET_PART). Creates SSTYP=2. Overrides pid if both given. Both an inline list (`pids: [1, 2]`) and a block list (`pids:` then `- 1` / `- 2` on the following lines) are read and produce the same deck; the block form used to be ignored, leaving no *SET_PART behind."
+          "desc": "List of part IDs for slave side (SET_PART). Creates SSTYP=2. Overrides pid if both given. Both an inline list (`pids: [1, 2]`) and a block list (`pids:` then `- 1` / `- 2` on the following lines) are read and produce the same deck; the block form used to be ignored, leaving no *SET_PART behind. A PID not in the deck exits 1 and writes nothing (since 2026-12-22 — before, a contact pointing at the missing part was written with exit 0). If the deck has an include that could not be read, the part may be there: a [WARN] line instead of exit 1."
         },
         {
           "path": "contacts[].slave.as_segment",
@@ -13047,13 +13047,13 @@
           "type": "integer",
           "required": false,
           "default": "0",
-          "desc": "Single part ID for master side. See contacts[].slave.pid."
+          "desc": "Single part ID for master side. See contacts[].slave.pid. A PID not in the deck exits 1 and writes nothing (since 2026-12-22 — before, a contact pointing at the missing part was written with exit 0). If the deck has an include that could not be read, the part may be there: a [WARN] line instead of exit 1."
         },
         {
           "path": "contacts[].master.pids",
           "type": "array",
           "required": false,
-          "desc": "List of part IDs for master side. See contacts[].slave.pids. Both an inline list (`pids: [1, 2]`) and a block list (`pids:` then `- 1` / `- 2` on the following lines) are read and produce the same deck; the block form used to be ignored, leaving no *SET_PART behind."
+          "desc": "List of part IDs for master side. See contacts[].slave.pids. Both an inline list (`pids: [1, 2]`) and a block list (`pids:` then `- 1` / `- 2` on the following lines) are read and produce the same deck; the block form used to be ignored, leaving no *SET_PART behind. A PID not in the deck exits 1 and writes nothing (since 2026-12-22 — before, a contact pointing at the missing part was written with exit 0). If the deck has an include that could not be read, the part may be there: a [WARN] line instead of exit 1."
         },
         {
           "path": "contacts[].master.as_segment",

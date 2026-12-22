@@ -1,5 +1,6 @@
 #include "parser/DeckScan.h"   // isKeywordLine — 리더와 같은 1열 키워드 규칙(들여 쓴 `*` 줄은 데이터 · 3차 6판)
 #include "optimize.h"
+#include "assembly/ModelAssembler.h"   // missingPartsWhy — 없는 파트 번호(assemble 과 같은 규칙)
 #include "parser/OutputGuard.h"   // 쓸 파일이 읽는 파일을 덮는지(2026-11-07)
 #include "parser/DeckWriter.h"
 #include "util/YamlComment.h"
@@ -371,6 +372,12 @@ int runOptimize(const std::string& yamlFile, ConsoleOutput& console) {
             if (!l.empty() && l.back()=='\r') l.pop_back();
             lines.push_back(l);
         }
+    }
+
+    // ★없는 파트 번호면 멈춘다(2026-12-22 · 사용자 결정 「모두 멈춘다」 — 예전엔 고친 파트 0 개로 rc 0)
+    if (const std::string why = KooRemapper::ModelAssembler::missingPartsWhy("optimize", cfg.pids, modelPath, nullptr); !why.empty()) {
+        console.error(why);
+        return 1;
     }
 
     // Apply optimization

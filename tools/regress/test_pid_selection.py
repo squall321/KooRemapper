@@ -23,6 +23,8 @@ import tempfile
 import textwrap
 
 sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import test_battery_deck_width as B  # noqa: E402 — battery 설정
 
 KR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 EX = os.path.join(KR, "examples")
@@ -183,7 +185,7 @@ def per_part_cases():
 
 
 def part_a(bx):
-    print("[A 파트마다 도는 op — 여럿을 적은 산출 = 항목을 하나씩 적은 산출(바이트) · 범위 · 블록 목록 · 겹친 번호 · 없는 PID]")
+    print("[A 파트마다 도는 op — 여럿을 적은 산출 = 항목을 하나씩 적은 산출(바이트) · 범위 · 블록 목록 · 겹친 번호 · 목록 자리]")
     for op, body, deck in per_part_cases():
         two = op == "formstrain"
         last = 2 if two else 3
@@ -201,13 +203,9 @@ def part_a(bx):
             far, far2 = bx.asm(it(many("[1, 3]")), deck), bx.asm(it(one(1), one(3)), deck)
             al, al2 = bx.asm(it(one("1-3")), deck), bx.asm(it(one(1), one(2), one(3)), deck)
             check("%s [1, 3] · 1-3 — 떨어진 파트 · 셋도 같다" % op, far.rc == al.rc == 0 and far.files == far2.files and al.files == al2.files, (far.rc, al.rc))
-        gone, mix = bx.asm(it(one(99999)), deck), bx.asm(it(many("[%d, 99999]" % last)), deck)
-        if op in ("refine", "split"):   # 표 — 이 둘은 없는 PID 를 말없이 넘긴다(이 판에 바꾸지 않았다)
-            check("%s 없는 PID — rc 0 · 하나도 바꾸지 않는다(지금 규칙)" % op, gone.rc == mix.rc == 0 and mix.files == bx.asm(it(one(last)), deck).files, (gone.rc, mix.rc))
-        else:
-            check("★%s 없는 PID — rc 1 · 산출 없음 · 목록에 섞여도 같다(앞 파트를 고친 반쪽 덱을 내지 않는다)" % op,
-                  gone.rc == mix.rc == 1 and not gone.files and not mix.files and "99999" in mix.text, (gone.rc, mix.rc, sorted(mix.files), mix.text[-200:]))
-            check("%s — 멈춘 파트를 오류 줄 앞에 적는다(PID 99999(목록 2/2) · iga 는 표적마다 제 글)" % op, op in ("elform", "iga") or "[ERROR] PID 99999(목록 2/2) — " in mix.text, mix.text[-300:])
+        mix = bx.asm(it(many("[%d, 99999]" % last)), deck)   # 없는 PID 의 rc 1 은 H 가 모든 단계를 잰다
+        check("%s — 멈춘 파트를 오류 줄 앞에 적는다(PID 99999(목록 2/2) · elform · iga 는 한 번에 돌아 자리를 적지 않는다)" % op,
+              mix.rc == 1 and not mix.files and (op in ("elform", "iga") or "[ERROR] PID 99999(목록 2/2) — " in mix.text), mix.text[-300:])
     r = bx.asm([item("squeeze", many("[1, 2]"), "    eps_z: 0.01\n"), item("control", "", "    endtime: 0.01\n")], THREE)
     check("항목 번호는 YAML 의 항목으로 센다 — Config: 2 operation(s) · Operation 1/2 두 줄 · 목록 자리", "Config: 2 operation(s)" in r.text and
           len(re.findall(r"Operation 1/2:", r.text)) == 2 and "PID 2(목록 2/2)" in r.text and "Operation 2/2:" in r.text, r.text[-800:])
@@ -507,13 +505,276 @@ def part_g(bx):
     check("단독 restack 도 같다", r.rc == 1 and not r.files and "절점 세트 91" in r.text, (r.rc, r.text[-300:]))
 
 
+# 파트를 고르는 단계 — type 글자 → 본문. 고르지 않는 단계 — type 글자 → (본문, 거절 글이 알려 줄 자리). 둘을 합치면 assemble 의 단계 전부여야 한다
+def uses():
+    m = {op: body for op, body, _ in per_part_cases()}
+    m.update({"bend": "    plane: xy\n    mode: deform\n    source: formula\n    expression: \"0.05*sin(pi*x1/L1)*sin(pi*x2/L2)\"\n",
+              "warpage": "    dat_file: w.dat\n    plane: xy\n    deflection_axis: +z\n    unit: um\n    mode: deform\n",
+              "wrap": "    direction: z\n    tension: 1.0\n    center: [5.0, 5.0]\n", "merge": "    name: M\n    direction: z\n    method: vrh\n    pid_refs: warn\n",
+              "fillet": "    radius: 0.1\n", "tet10": "", "hex20": "", "quad8": "", "tria6": "", "matswap": "    bundle: b.k\n", "matdb": GLASS,
+              "hfdamp": "    mode: global\n    cdamp: 0.1\n    dt_target: 1.0e-7\n", "cnrb2solid": "    E: 200000.0\n"})
+    m["extract-surface"] = m["extract_surface"]
+    return m
+
+
+SURF = "        select: direction\n        direction: [0, 0, %s1]\n        angle: 45.0\n"
+LOAD = "    loads:\n      - part: 1\n        mode: pressure\n        value: 1.0\n" + SURF % "" + "        curve:\n          - [0.0, 0.0]\n          - [1.0, 1.0]\n"
+SPC = "    boundaries:\n      - part: 1\n        dof: xyz\n" + SURF % "-"
+RBE = "    constraints:\n      - part: 1\n        type: rbe2\n        mode: spider\n" + SURF % "-"
+CONT = "    contacts:\n      - action: create\n        type: automatic_surface_to_surface\n        slave: 1\n        master: 2\n        friction: 0.1\n"
+NOPART = "파트를 고르지 않는 단계다"
+NOT_USES = {
+    "load": (LOAD, "loads[] 항목의 part"), "boundary": (SPC, "boundaries[] 항목의 part"), "rbe": (RBE, "constraints[] · rbe[] 항목의 part"),
+    "contact": (CONT, "contacts[] 항목의 slave · master 에 pid · pids"),
+    "generate": ("    shape: box\n    pid: 50\n    lx: 1\n    ly: 1\n    lz: 1\n    nx: 1\n    ny: 1\n    nz: 1\n", "번호는 pid 에"),
+    "update": ("    dynain: d.dynain\n", NOPART), "database": ("    preset: drop\n    dt: 1.0e-5\n", NOPART), "control": ("    endtime: 0.01\n", NOPART),
+    "strip": ("    keywords: [CONTROL]\n", NOPART), "identity": ("", NOPART), "battery": ("    config: none.yaml\n", NOPART),
+}
+MERGE12 = "  - type: merge\n    pids: [1, 2]\n    name: M\n    direction: z\n    method: vrh\n    pid_refs: warn\n"
+
+
+def side_files():
+    return {"w.dat": open(os.path.join(EX, "bend", "small", "warpage_3x3.dat"), encoding="utf-8").read(),
+            "b.k": "*KEYWORD\n*MAT_ELASTIC\n%s\n*SECTION_SOLID\n%s\n*END\n" % (f10(9, "1.0e-9", "1000.0", "0.3"), f10(9, 1)),
+            "d.dynain": "*KEYWORD\n*NODE\n%8d%16.6f%16.6f%16.6f\n*END\n" % (1, 0.01, 0, 0)}
+
+
+def part_h(bx):
+    print("[H 파트를 고르지 않는 단계의 target_pid(s) 는 rc 1 — 단계 전부를 리더의 갈래에서 뽑아 표와 맞춘다(새 단계가 생기면 빨개진다)]")
+    src = open(os.path.join(KR, "src", "assembly", "AssemblyConfigReader.cpp"), encoding="utf-8").read()
+    sec = src[src.index('if (key == "type") {'):src.index('"Unknown operation type: "')]
+    kinds = set(re.findall(r'val == "([^"]+)"', sec))
+    U = uses()
+    check("★단계 전부가 두 표 가운데 꼭 하나에 있다 — 새 단계는 파트를 고르는지 정해 표에 넣는다", len(kinds) >= 36 and kinds == set(U) | set(NOT_USES) and not set(U) & set(NOT_USES),
+          (sorted(kinds ^ (set(U) | set(NOT_USES))), sorted(set(U) & set(NOT_USES))))
+    f = side_files()
+    for op, (body, hint) in NOT_USES.items():
+        plain = bx.asm([item(op, "", body)], THREE, f)
+        bad = []
+        for n, text in (("target_pid 첫 줄", item(op, one(1), body)), ("끝 줄", item(op, "", body) + one(1)), ("target_pids", item(op, many("[1, 2]"), body)),
+                        ("블록 목록", item(op, "", body) + blk([1])), ("값 없음", item(op, "    target_pid:\n", body)), ("0", item(op, one(0), body))):
+            r = bx.asm([text], THREE, f)
+            key = "target_pids" if n in ("target_pids", "블록 목록") else "target_pid"
+            if r.rc != 1 or r.files or "Operation 1 (%s): 이 단계는 %s 를 쓰지 않는다 — " % (op, key) not in r.text or hint not in r.text:
+                bad.append((n, r.rc, sorted(r.files), r.text[-300:]))
+        check("★%s 에 적은 target_pid · target_pids — rc 1 · 산출 없음 · 단계 이름과 「%s」(적지 않으면 그대로 돈다)" % (op, hint), not bad and (plain.rc == 0 or op == "battery"),
+              (plain.rc, bad[:2]))
+    bad = []
+    for op, body in (("load", LOAD.replace("part: 1\n", "part: 1\n        target_pid: 2\n")), ("boundary", SPC.replace("part: 1\n", "part: 1\n        target_pids: [2]\n")),
+                     ("rbe", RBE.replace("part: 1\n", "part: 1\n        target_pid: 2\n")), ("contact", CONT.replace("slave: 1\n", "slave: 1\n        target_pid: 2\n")),
+                     ("contact", CONT.replace("slave: 1\n", "slave: { target_pid: 1 }\n")), ("contact", CONT.replace("master: 2\n", "master:\n          target_pids: [2]\n")),
+                     ("load", LOAD.replace("part: 1\n", "target_pid: 1\n"))):
+        r = bx.asm([item(op, "", body)], THREE, f)
+        if r.rc != 1 or r.files or "(%s): 이 단계는 target_pid" % op not in r.text or NOT_USES[op][1] not in r.text:
+            bad.append((op, body[:60], r.rc, r.text[-300:]))
+    check("★loads[] · boundaries[] · constraints[] · contacts[] 항목 안 · slave · master 안에 적어도 같다", not bad, bad[:2])
+    r = bx.asm([item("refine", one(1), "    ratio: 2\n"), item("control", one(1), "    endtime: 0.01\n")], THREE)
+    check("뒤 항목에 적어도 처음부터 멈춘다 — 항목 번호 2 · 산출 없음", r.rc == 1 and not r.files and "Operation 2 (control)" in r.text, (r.rc, r.text[-300:]))
+
+
+def part_i(bx):
+    print("[I 없는 파트 번호 — 파트를 고르는 단계 전부 rc 1 · 산출 없음 · 그 번호를 적는다 · 이어 돌리기는 그 단계 시점의 덱으로]")
+    f = side_files()
+    U = uses()
+    sel = {"99999": ("99999", one(99999)), "[1, 99999]": ("99999", many("[1, 99999]")), "[99999, 1, 88888]": ("88888, 99999", many("[99999, 1, 88888]")),
+           "-5": ("", one(-5)), "[1, -5]": ("", many("[1, -5]")), "[1, 0]": ("", many("[1, 0]")), "0-2": ("", one("0-2"))}
+    each = {op for op, _, _ in per_part_cases()} - {"elform"} | {"extract-surface"}   # 파트마다 돈다 — 첫 없는 번호에서 멈춘다
+    bolt = open(os.path.join(EX, "cnrb2solid", "bolt_simple.k"), encoding="utf-8").read()
+    for op, body in U.items():
+        deck = bolt if op == "cnrb2solid" else bent_two() if op in ("formstrain", "quad8", "tria6") else mat_deck() if op == "matdb" else THREE
+        bad = []
+        for n, (ids, s) in sel.items():
+            r = bx.asm([item(op, s, body)], deck, f)
+            want = "은 파트 번호가 아니다" if not ids else ids if op == "cnrb2solid" else "PID %s not found in model" % ("99999" if op in each else ids)
+            if r.rc != 1 or r.files or want not in r.text:
+                bad.append((n, r.rc, sorted(r.files), r.text[-300:]))
+        check("★%s — 없는 번호 하나 · 섞임 · 여럿 · 음수 · 목록의 0 이 모두 rc 1 · 산출 없음" % op, not bad, bad[:2])
+    miss = {"load": (LOAD, "part: 1\n", "part: 99999\n"), "boundary": (SPC, "part: 1\n", "part: 99999\n"), "rbe": (RBE, "part: 1\n", "part: 99999\n"),
+            "contact": (CONT, "slave: 1\n", "slave: 99999\n"), "contact pid": (CONT, "slave: 1\n", "slave: { pid: 99999 }\n"),
+            "contact pids": (CONT, "master: 2\n", "master: { pids: [2, 99999] }\n"), "contact 세그먼트": (CONT, "slave: 1\n", "slave: { pid: 99999, as_segment: true }\n")}
+    bad = []
+    for n, (body, a, b) in miss.items():
+        op = n.split()[0]
+        alone = lambda x, op=op: "model: m.k\noutput: o.k\n" + textwrap.dedent(re.sub(r"(slave|master): (\d+)", r"\1: { pid: \2 }", x.replace("constraints:", "rbe:")))   # 단독의 목록 키 · 쪽 꼴
+        r = bx.asm([item(op, "", body.replace(a, b))], THREE, f)
+        r2 = bx.run(op, alone(body.replace(a, b)), THREE, f)
+        ok = bx.run(op, alone(body), THREE, f)
+        if r.rc != 1 or r2.rc != 1 or r.files or r2.files or ok.rc != 0 or any("%s: PID 99999 not found in model" % op not in x.text for x in (r, r2)):
+            bad.append((n, r.rc, r2.rc, ok.rc, r.text[-200:], r2.text[-200:]))
+    check("★제 칸을 쓰는 단계(load · boundary · rbe 의 part, contact 의 slave · master)도 같다 — assemble · 단독", not bad, bad[:2])
+    r, r2 = bx.asm([item("contact", "", CONT.replace("slave: 1\n", "slave: { pids: [1, -5] }\n"))], THREE), bx.run(
+        "contact", "model: m.k\noutput: o.k\n" + textwrap.dedent(CONT.replace("slave: 1\n", "slave: { pids: [1, -5] }\n")), THREE)
+    check("contact pids 의 음수 — rc 1 · 산출 없음(assemble · 단독)", r.rc == r2.rc == 1 and not r.files and not r2.files and "-5" in r.text and "-5" in r2.text, (r.rc, r2.rc))
+    # 이어 돌리기 — 앞 단계(merge)가 비운 파트 1
+    bad = []
+    for op, body in U.items():
+        if op in ("cnrb2solid", "formstrain", "quad8", "tria6", "matdb", "extract-surface"):
+            continue
+        r = bx.asm([MERGE12, item(op, one(1), body)], THREE, f)
+        if r.rc != 1 or r.files or "PID 1 not found in model" not in r.text or "앞 단계가 모두 지웠다" not in r.text:
+            bad.append((op, r.rc, sorted(r.files), r.text[-300:]))
+    for op, body in (("matdb", GLASS), ("load", LOAD), ("boundary", SPC), ("rbe", RBE), ("contact", CONT)):
+        r = bx.asm([MERGE12, item(op, one(1) if op == "matdb" else "", body)], THREE, f)
+        if r.rc != 1 or r.files or "PID 1" not in r.text or "앞 단계가 모두 지웠다" not in r.text:
+            bad.append((op, r.rc, sorted(r.files), r.text[-300:]))
+    check("★같은 실행의 앞 merge 가 요소를 모두 지운 파트를 고르면 rc 1 — *PART 카드가 남아 있어도(단계 전부)", not bad, bad[:3])
+    # 앞 단계가 지은 파트
+    m = bx.asm([MERGE12], THREE)
+    new = max(mids(m.k)) if m.k else 0
+    bad = []
+    for op, s, body in (("hfdamp", one(new), U["hfdamp"]), ("elform", one(new), "    target_elform: 1\n"),
+                        ("contact", "", CONT.replace("slave: 1\n", "slave: %d\n" % new).replace("master: 2\n", "master: 3\n"))):
+        r = bx.asm([MERGE12, item(op, s, body)], THREE, f)
+        if r.rc != 0 or not r.files:
+            bad.append((op, r.rc, r.text[-300:]))
+    gen = bx.asm([item("generate", "", NOT_USES["generate"][0]), item("contact", "", CONT.replace("slave: 1\n", "slave: 50\n").replace("master: 2\n", "master: 50\n"))], THREE)
+    check("★앞 단계가 새로 지은 파트(merge 의 새 번호 · generate 의 pid)는 있는 번호다 — rc 0", new > 3 and not bad and gen.rc == 0, (new, bad[:2], gen.rc, gen.text[-300:]))
+    bat = B.battery_yaml("stacked", {"mode": "dent"})
+    bt = lambda v: bx.asm(["  - type: battery\n    config: bat.yaml\n", item("contact", "", CONT.replace("slave: 1\n", "slave: %d\n" % v))], THREE, {"bat.yaml": bat})
+    r, r2 = bt(11), bt(99999)
+    check("앞 battery 가 얹은 파트(11)도 있는 번호 · 없으면 rc 1", r.rc == 0 and "PID 99999 not found" in r2.text and r2.rc == 1, (r.rc, r2.rc, r.text[-400:]))
+    st = lambda kws, op, s, body: bx.asm([item("strip", "", "    keywords: [%s]\n" % kws), item(op, s, body)], THREE, f)
+    r, r2, r3 = st("ELEMENT, PART", "refine", one(1), "    ratio: 2\n"), st("ELEMENT", "hfdamp", one(1), U["hfdamp"]), st("PART", "refine", one(1), "    ratio: 2\n")
+    check("앞 strip 이 요소와 *PART 를 다 지운 파트는 없는 번호 · 한쪽이 남으면 있는 번호", r.rc == 1 and not r.files and "PID 1 not found in model" in r.text and r2.rc == r3.rc == 0,
+          (r.rc, r2.rc, r3.rc, r.text[-300:]))
+    r = bx.asm([item("strip", "", "    keywords: [ELEMENT_SHELL, PART]\n"), item("refine", one(1), "    ratio: 2\n")], THREE, f)
+    check("strip 이 다른 요소 키워드만 지웠으면 남은 덱 줄의 요소로 본다", r.rc == 0, (r.rc, r.text[-300:]))
+    ref = item("refine", one(1), "    ratio: 2\n")
+    r, r2 = bx.asm([ref, item("contact", "", CONT)], THREE), bx.asm([ref, item("contact", "", CONT)], bent_two())
+    check("앞 refine 이 자식으로 갈아 끼운 파트는 있는 번호(솔리드 · 셸)", r.rc == r2.rc == 0, (r.rc, r2.rc, r.text[-300:], r2.text[-300:]))
+    # 카드만 있는 파트 — 번호는 덱에 있다
+    beam = THREE.rstrip()[:-4] + "\n".join(["*SECTION_BEAM", f10(91, 1), f10("1.0", "1.0"), "*PART", "beam", f10(9, 91, 1), "*NODE", "%8d%16.6f%16.6f%16.6f" % (9001, 0, 0, 20),
+                                            "%8d%16.6f%16.6f%16.6f" % (9002, 1, 0, 20), "*ELEMENT_BEAM", "%8d%8d%8d%8d%8d" % (9001, 9, 9001, 9002, 0), "*END", ""])
+    r = bx.asm([item("hfdamp", many("[1, 9]"), U["hfdamp"])], beam, f)
+    r2 = bx.asm([item("contact", "", CONT.replace("slave: 1\n", "slave: 9\n"))], beam, f)
+    r3 = bx.run("contact", "model: m.k\noutput: o.k\n" + textwrap.dedent(CONT.replace("slave: 1\n", "slave: { pid: 9 }\n").replace("master: 2\n", "master: { pid: 2 }\n")), beam)
+    check("보 요소만 있는 파트는 없는 번호가 아니다(hfdamp · contact · 단독 contact rc 0)", r.rc == r2.rc == r3.rc == 0, (r.rc, r2.rc, r3.rc, r.text[-200:], r2.text[-200:], r3.text[-200:]))
+    # 인클루드 — 보 파트의 카드가 인클루드에만 · 요소만 인클루드에 있고 *PART 카드는 없는 파트
+    head, tail = beam[:beam.index("*SECTION_BEAM")], beam[beam.index("*SECTION_BEAM"):]
+    split_deck, inc = head + "*INCLUDE\np.k\n*END\n", dict(f, **{"p.k": "*KEYWORD\n" + tail})
+    r, r2 = bx.asm([item("hfdamp", one(9), U["hfdamp"])], split_deck, inc), bx.asm([item("hfdamp", one(8), U["hfdamp"])], split_deck, inc)
+    r3 = bx.run("contact", "model: m.k\noutput: o.k\n" + textwrap.dedent(CONT.replace("slave: 1\n", "slave: { pid: 9 }\n").replace("master: 2\n", "master: { pid: 2 }\n")), split_deck, inc)
+    check("*PART 카드가 인클루드에만 있어도 있는 번호(assemble hfdamp · 단독 contact) · 어디에도 없으면 rc 1", r.rc == r3.rc == 0 and r2.rc == 1 and "PID 8 not found" in r2.text,
+          (r.rc, r2.rc, r3.rc, r.text[-200:], r3.text[-200:]))
+    bare = {"p.k": "*KEYWORD\n*ELEMENT_SOLID\n%8d%8d%s\n*END\n" % (900, 6, "".join("%8d" % n for n in (1, 2, 5, 4, 10, 11, 14, 13)))}
+    r = bx.asm([item("refine", one(6), "    ratio: 2\n")], THREE.rstrip()[:-4] + "*INCLUDE\np.k\n*END\n", bare)
+    r2 = bx.run("contact", "model: m.k\noutput: o.k\n" + textwrap.dedent(CONT.replace("slave: 1\n", "slave: { pid: 6 }\n").replace("master: 2\n", "master: { pid: 2 }\n")),
+                THREE.rstrip()[:-4] + "*INCLUDE\np.k\n*END\n", bare)
+    check("요소만 인클루드에 있는 파트도 있는 번호 — refine 은 인클루드 안내로 rc 1 · contact 은 rc 0", r.rc == 1 and "not found in model" not in r.text and "flatten_includes" in r.text and
+          r2.rc == 0, (r.rc, r2.rc, r.text[-300:], r2.text[-300:]))
+
+
+def part_j(bx):
+    print("[J 단독 명령 — 조립기를 거치지 않는 것까지 없는 번호는 rc 1 · 산출 없음 · 있는 번호만이면 그대로 돈다]")
+    f = side_files()
+    head = "model: m.k\noutput: o.k\n"
+    U = uses()
+    yaml = {op: (lambda v, op=op: (head + "target_pids: [%s]\n" % v + textwrap.dedent(U[op]))) for op in ("refine", "elform", "bend", "warpage", "hfdamp")}
+    yaml.update({
+        "matswap": lambda v: head + "bundle: b.k\npids: [%s]\n" % v, "convert": lambda v: head + "target_pids: [%s]\n" % v,
+        "wrap": lambda v: head + "target_pid: [%s]\n" % v + textwrap.dedent(U["wrap"]),
+        "merge": lambda v: head + "direction: z\nmethod: vrh\nmerge:\n  - pids: [%s]\n    name: H\n" % v,
+        "tetremesh": lambda v: head + "backend: localimprove\ntarget_pids: [%s]\n" % v,
+        "optimize": lambda v: head + "optimize: rubber\ntssfac: 0.67\npids: [%s]\n" % v,
+        "ale": lambda v: head + "ale_parts:\n" + "".join("  - pid: %s\n    material: air\n" % x for x in v.split(", ")),
+        "ale fsi": lambda v: head + "ale_parts:\n  - pid: 3\n    material: air\nfsi_pids: [%s]\n" % v,
+        "ale detonation": lambda v: head + "ale_parts:\n  - pid: 3\n    material: tnt\ndetonation:\n  pid: %s\n  x: 0\n  y: 0\n  z: 0\n" % (v if ", " not in v else "2" if v == "1, 2" else "99999")})
+    for n, y in yaml.items():
+        op = n.split()[0]
+        good = bx.run(op, y("1, 2"), THREE, f)
+        bad = []
+        for v in ("99999", "1, 99999", "99999, 1", "1, -5"):
+            r = bx.run(op, y(v), THREE, f)
+            if r.rc != 1 or r.files or ("-5" if "-5" in v and n != "ale detonation" else "99999") not in r.text:
+                bad.append((v, r.rc, sorted(r.files), r.text[-300:]))
+        check("★단독 %s — 없는 번호 하나 · 섞임 · 음수 rc 1 · 산출 없음 · 있는 번호 rc 0" % n, good.rc == 0 and good.files and not bad, (good.rc, good.text[-200:], bad[:2]))
+    bad = []
+    for n, form in (("블록", "  - pids:\n      - 1\n      - %d\n    name: H\n"), ("이름 뒤 한 줄", "  - name: H\n    pids: [1, %d]\n"), ("이름 뒤 블록", "  - name: H\n    pids:\n      - 1\n      - %d\n")):
+        r, r2, r3 = (bx.run("merge", head + "direction: z\nmethod: vrh\nmerge:\n" + form % v, THREE) for v in (99999, 2, -5))
+        if not (r.rc == r3.rc == 1 and not r.files and not r3.files and "PID 99999" in r.text and "PID -5" in r3.text and r2.rc == 0):
+            bad.append((n, r.rc, r2.rc, r3.rc, r.text[-200:], r3.text[-200:]))
+    check("단독 merge 의 다른 목록 꼴 셋도 같다", not bad, bad[:2])
+    nocard = "\n".join(hexes(2) + ["*END", ""])
+    r, r2 = (bx.run("optimize", head + "optimize: rubber\ntssfac: 0.67\npids: [%s]\n" % v, nocard) for v in ("1, 2", "1, 3"))
+    check("*PART 카드가 없는 조각 덱은 요소의 파트 번호로 본다", r.rc == 0 and r2.rc == 1 and "PID 3 not found" in r2.text, (r.rc, r2.rc, r.text[-200:]))
+    r = bx.run("ale", yaml["ale"]("1, 2"), THREE.replace("*PART\n", "*PART_INERTIA\n"), f)
+    check("ale — 옵션 꼴 *PART_INERTIA 로 정의한 파트는 고칠 카드를 못 찾아 rc 1(없는 번호라 하지 않는다)", r.rc == 1 and not r.files and "옵션 꼴" in r.text, (r.rc, r.text[-300:]))
+
+    def argv(args, name="a.yaml", text=""):
+        d = tempfile.mkdtemp(dir=bx.top)
+        for nm, tx in (("m.k", THREE), (name, text)):
+            open(os.path.join(d, nm), "w", encoding="utf-8").write(tx)
+        p = subprocess.run([bx.b] + args, cwd=d, capture_output=True, text=True, timeout=600, encoding="utf-8", errors="replace")
+        return Out(p.returncode, p.stdout + p.stderr, {n: b"" for n in os.listdir(d) if n.startswith("o")})
+    sq = lambda ids: "parts:\n" + "".join("  - pid: %d\n    eps_x: 0.0\n    eps_y: 0.0\n    eps_z: -0.01\n" % i for i in ids) + "material:\n  E: 210000.0\n  nu: 0.3\n"
+    good, gone, mix = (argv(["squeeze", "m.k", "a.yaml", "o"], text=sq(v)) for v in ([1, 2], [99999], [1, 99999]))
+    check("★단독 squeeze 도 같다(예전엔 「skipping」 경고 뒤 rc 0)", good.rc == 0 and good.files and gone.rc == mix.rc == 1 and not gone.files and not mix.files and "PID 99999 not found" in mix.text,
+          (good.rc, gone.rc, mix.rc, mix.text[-300:]))
+    ex = lambda v: argv(["extract-surface", "m.k", "o.k", "--pid", v, "--thickness", "0.1", "--output-pid", "500"])
+    good, gone, neg = ex("1"), ex("99999"), ex("-5")
+    check("extract-surface --pid 의 없는 번호 · 음수도 rc 1", good.rc == 0 and gone.rc == neg.rc == 1 and not gone.files and not neg.files and "파트 번호가 아니다" in neg.text,
+          (good.rc, gone.rc, neg.rc, neg.text[-200:]))
+    bent, flat = (os.path.join(EX, "teardrop", "teardrop_%s.k" % x) for x in ("bent", "flat"))
+    good, gone, mix = (argv(["map", "--target-pids", v, bent, flat, "o.k"]) for v in ("1", "99999", "1,99999"))
+    check("★map --target-pid(s) 도 같다", good.rc == 0 and good.files and gone.rc == mix.rc == 1 and not gone.files and not mix.files and "map: PID 99999 not found" in mix.text,
+          (good.rc, gone.rc, mix.rc, good.text[-200:], mix.text[-300:]))
+
+
+def part_k(bx):
+    print("[K 없다고 단정할 수 없는 번호 — *PART 의 번호가 매개변수(iga 산출) · 못 읽은 인클루드]")
+    slave = lambda v: CONT.replace("slave: 1\n", "slave: { pid: %d }\n" % v).replace("master: 2\n", "master: { pid: 1 }\n")
+    con = lambda v: item("contact", "", slave(v))
+    alone = lambda v: "model: m.k\noutput: o.k\n" + textwrap.dedent(slave(v))
+    ref = lambda v: item("refine", one(v), "    ratio: 2\n")
+    iga = item("iga", many("[1, 2]"), "    targets:\n      - element_size: 1.0\n")   # 새 파트 4 · 5 — 파일마다 `&id` 의 값이 다르다(*PARAMETER_LOCAL)
+    g = bx.asm([iga], THREE)
+    side = {n: b.decode("utf-8") for n, b in g.files.items() if n != "o.k"}
+    got = []
+    for v in (4, 5, 6):
+        rs = [bx.asm([iga, con(v)], THREE), bx.asm([con(v)], g.k or "", side), bx.run("contact", alone(v), g.k or "", side)]
+        got.append([(r.rc, "PID %d not found in model" % v in r.text, "[WARN] contact" in r.text) for r in rs])
+    check("★iga 가 낸 파트(4 · 5)는 있는 번호다 — 같은 실행 · 두 걸음 · 단독 contact 모두 rc 0, 없는 6 은 rc 1", len(side) == 2 and got == [[(0, False, False)] * 3] * 2 + [[(1, True, False)] * 3], got)
+    deck = lambda *cards: THREE.rstrip()[:-4] + "\n".join(cards) + "\n*END\n"
+    part = ["*PART", "매개변수 파트", "     &newp         1         1"]
+    bad = []
+    for n, cards in (("고정 폭", ["*PARAMETER", "I     newp        50"]), ("쉼표", ["*PARAMETER", "I newp, 50"]), ("둘째 짝 · 대문자", ["*PARAMETER", "Rthick           1.0INEWP            50"])):
+        for v, rc in ((50, 0), (51, 1)):
+            for r in (bx.asm([con(v)], deck(*cards, *part)), bx.run("contact", alone(v), deck(*cards, *part))):
+                if r.rc != rc or bool(r.files) != (rc == 0) or "[WARN] contact" in r.text or ("PID 51 not found in model — 덱에 없는" in r.text) != (rc == 1):
+                    bad.append((n, v, r.rc, r.text[-300:]))
+    check("★*PART 의 번호로 쓴 &이름 은 *PARAMETER 의 값으로 본다", not bad, bad[:2])
+    local = {"p.k": "*KEYWORD\n*PARAMETER_LOCAL\nI     newp        50\n*END\n"}
+    bad = []
+    for n, d, side, why in (("식", deck("*PARAMETER_EXPRESSION", "I     newp 49+1", *part), {}, "&NEWP 의 값을 읽지 못했다"), ("정의 없음", deck(*part), {}, "&NEWP 의 값을 읽지 못했다"),
+                            ("다른 파일의 _LOCAL", deck("*INCLUDE", "p.k", *part), local, "&NEWP 의 값을 읽지 못했다"), ("없는 인클루드", deck("*INCLUDE", "absent.k"), {}, "「absent.k」 를 찾지 못했다"),
+                            ("_TRANSFORM", deck("*INCLUDE_TRANSFORM", "p.k", f10(0, 0, 100), f10(0, 0, 0), "", f10(0)), local, "`*INCLUDE_TRANSFORM` 「p.k」")):
+        for r in (bx.asm([con(50)], d, side), bx.run("contact", alone(50), d, side)):   # 번호만 적는 op — 거기 있는 파트일 수 있다
+            if r.rc != 0 or not r.files or "[WARN] contact: PID 50 이 읽은 덱에 없다" not in r.text or why not in r.text:
+                bad.append((n, "contact", r.rc, r.text[-300:]))
+        for op, r in (("refine", bx.asm([ref(50)], d, side)), ("load", bx.asm([item("load", "", LOAD.replace("part: 1\n", "part: 50\n"))], d, side)),
+                      ("tetremesh", bx.run("tetremesh", "model: m.k\noutput: o.k\nbackend: localimprove\ntarget_pids: [50]\n", d, side))):   # 요소를 고치는 op — 고칠 것이 없다
+            if r.rc != 1 or r.files or "%s: PID 50 not found in model — 읽은 덱에 없는" % op not in r.text or why not in r.text:
+                bad.append((n, op, r.rc, r.text[-300:]))
+        bads = CONT.replace("slave: 1\n", "slave: { pids: [1, -5] }\n").replace("master: 2\n", "master: { pid: 2 }\n")
+        for want, r in (("-5", bx.asm([item("contact", "", bads)], d, side)), ("PID -5 not found", bx.run("contact", "model: m.k\noutput: o.k\n" + textwrap.dedent(bads), d, side)),
+                        ("앞 단계가 모두 지웠다", bx.asm([MERGE12, con(1)], d, side))):   # 음수 · 앞 단계가 비운 파트는 단정한다
+            if r.rc != 1 or r.files or want not in r.text:
+                bad.append((n, "단정", r.rc, r.text[-300:]))
+    check("★덱을 다 못 읽었으면 까닭을 적는다 — 번호만 적는 contact 은 [WARN] 뒤 그대로 · 요소를 고치는 op 은 rc 1", not bad, bad[:3])
+    d = deck("*INCLUDE", "absent.k")
+    ale = lambda pid, fsi: bx.run("ale", "model: m.k\noutput: o.k\nale_parts:\n  - pid: %d\n    material: air\nfsi_pids: [%d]\n" % (pid, fsi), d)
+    r, r2, r3 = ale(3, 50), ale(50, 1), bx.run("ale", "model: m.k\noutput: o.k\nale_parts:\n  - pid: 3\n    material: air\nfsi_pids: [50]\n", THREE)
+    check("ale — 번호만 적는 fsi_pids 는 [WARN], 카드를 고치는 ale_parts 는 rc 1", r.rc == 0 and "[WARN] ale: PID 50" in r.text and r2.rc == r3.rc == 1 and not r2.files and "absent.k" in r2.text,
+          (r.rc, r2.rc, r3.rc, r.text[-300:], r2.text[-300:]))
+
+
 def main():
     if len(sys.argv) != 2:
         print(__doc__)
         return 2
     bx = Box(os.path.abspath(sys.argv[1]))
     try:
-        for f in (part_a, part_b, part_c, part_d, part_e, part_f, part_g):
+        for f in (part_a, part_b, part_c, part_d, part_e, part_f, part_g, part_h, part_i, part_j, part_k):
             f(bx)
     finally:
         shutil.rmtree(bx.top, ignore_errors=True)

@@ -179,7 +179,7 @@ static mg_Config mg_parseConfig(const std::string& yamlFile, ConsoleOutput& cons
             // PID · layers 는 값 전체가 정수일 때만(사용자 결정 Q3 · U4 — 못 읽으면 「<키> 를 수로 읽지 못했다」 rc 1). 예전엔 못 읽은 칸을
             //   말없이 버리거나(「[1, 2x]」 → [1]) 앞머리 수만 읽었다(「layers: 2,5」 → 2)
             int pid = KooRemapper::yamlInt("pids", val);
-            if (pid > 0) curGroup.pids.push_back(pid);
+            curGroup.pids.push_back(pid);
             continue;
         } else if (inPidsList && !(trimmed[0] == '-' && indent > mergeListIndent + 2)) {
             inPidsList = false;
@@ -217,7 +217,7 @@ static mg_Config mg_parseConfig(const std::string& yamlFile, ConsoleOutput& cons
                             std::string tok;
                             while (std::getline(ss, tok, ',')) {
                                 int pid = KooRemapper::yamlInt("pids", mg_trim(tok));
-                                if (pid > 0) curGroup.pids.push_back(pid);
+                                curGroup.pids.push_back(pid);
                             }
                         } else {
                             inPidsList = true;
@@ -245,7 +245,7 @@ static mg_Config mg_parseConfig(const std::string& yamlFile, ConsoleOutput& cons
                             std::string tok;
                             while (std::getline(ss, tok, ',')) {
                                 int pid = KooRemapper::yamlInt("pids", mg_trim(tok));
-                                if (pid > 0) curGroup.pids.push_back(pid);
+                                curGroup.pids.push_back(pid);
                             }
                         } else {
                             inPidsList = true;
@@ -957,6 +957,14 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console, bool strictNoW
                  ", Elements: " + std::to_string(mdl.elems.size()) +
                  ", Parts: " + std::to_string(mdl.parts.size()) +
                  ", Materials: " + std::to_string(mdl.mats.size()));
+
+    // ★없는 파트 번호면 멈춘다(2026-12-22 · 사용자 결정 「모두 멈춘다」 — 예전엔 그룹에 하나라도 있으면 없는 번호를 말없이 건너뛰고 rc 0)
+    {
+        std::vector<int> pids;
+        for (const auto& g : cfg.groups) pids.insert(pids.end(), g.pids.begin(), g.pids.end());
+        const std::string why = KooRemapper::ModelAssembler::missingPartsWhy("merge", pids, modelPathRun, nullptr);
+        if (!why.empty()) { console.error(why); return 1; }
+    }
 
     // --- Phase 2: Process each merge group ---
     // 커서는 long long — 최대값이 정수 상한이면 `+ 1` 이 넘쳐 음수 MID 의 재질 카드를 냈다(2026-11-22). 끝 번호는 쓰기 전에 본다

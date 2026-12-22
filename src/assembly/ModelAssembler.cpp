@@ -9,6 +9,7 @@
 #include "battery/BatteryIdShift.h"   // battery 덱의 번호를 족마다 옮긴다(assemble battery)
 #include "assembly/DeflectionGrid.h"
 #include "assembly/FormulaEvaluator.h"
+#include "assembly/CarryoverContacts.h"   // eachParam — *PARAMETER 의 이름 · 값
 #include "assembly/ClosedLoop.h"
 #include "assembly/IndentProfile.h"
 #include "assembly/ShellCurvature.h"
@@ -1051,7 +1052,134 @@ static std::string ma_secondOrderSplitWhy(const Mesh& m, const std::set<int>& re
     return w;
 }
 
+// 없는 파트 번호의 글 — assemble 단계와 단독 명령이 같다. doubt — 덱을 다 읽지 못한 까닭(ma_partDoubt)
+static std::string ma_missingPartsText(const std::string& opName, const std::string& none, const std::string& gone, const std::string& doubt) {
+    return opName + ": PID " + none + " not found in model — " + (gone.empty() ? "" : "이 단계 시점의 ") + (doubt.empty() ? "덱에 없는 파트 번호다" : "읽은 덱에 없는 파트 번호다") +
+           (gone.empty() ? std::string() : "(PID " + gone + " 의 요소는 같은 실행의 앞 단계가 모두 지웠다)") + (doubt.empty() ? "" : " — " + doubt) +
+           ". 하나라도 없으면 멈춘다 — 출력 파일을 쓰지 않았습니다";
+}
+
+template <class Fn>
+static void ft_forEachPartGroup(const std::vector<std::string>& L, Fn fn);   // 정의는 아래
+// *PART 카드의 번호가 매개변수(`&이름`)인 파트 — iga 가 내는 파일이 그렇다. *PARAMETER 의 정수 값으로 풀어 pids 에 넣는다(_LOCAL 은 그 파일 안에서만).
+// 돌려주는 것은 덱에 어떤 번호가 없다고 단정할 수 없는 까닭(값을 못 읽은 매개변수 · 못 읽은 인클루드) — 없으면 빈 글
+static std::string ma_partDoubt(const std::vector<const std::vector<std::string>*>& files, const include_closure::Closure& clo, std::set<int>& pids) {
+    std::string doubt = include_closure::unreadText(clo, nullptr);
+    std::vector<std::pair<size_t, std::string>> refs;
+    for (size_t k = 0; k < files.size(); ++k)
+        ft_forEachPartGroup(*files[k], [&](const std::string&, int fw, bool, const std::vector<std::string>& cards, const std::vector<size_t>&) {
+            const auto f = deckscan::cardFields(cards[1], fw);
+            const std::string c = f.empty() ? "" : deckscan::trim(f[0]);
+            if (!c.empty() && c[0] == '&') refs.emplace_back(k, kw_upper(c.substr(1)));
+            return false;
+        });
+    if (refs.empty()) return doubt;
+    std::map<std::string, std::string> global;
+    std::vector<std::map<std::string, std::string>> local(files.size());
+    for (size_t k = 0; k < files.size(); ++k)
+        for (const auto& b : cardcut::blocks(*files[k]))
+            if (b.kw.rfind("*PARAMETER", 0) == 0)
+                newcontacts::eachParam(*files[k], b, [&](const std::string& n, const std::string& v) {
+                    (b.kw.find("_LOCAL") != std::string::npos ? local[k] : global).emplace(n, deckscan::trim(v));
+                });
+    for (const auto& [k, n] : refs) {
+        const auto& from = local[k].count(n) ? local[k] : global;
+        const auto it = from.find(n);
+        const std::string v = it == from.end() ? "" : it->second;
+        if (!v.empty() && v.size() < 10 && v.find_first_not_of("0123456789") == std::string::npos) pids.insert(std::stoi(v));
+        else if (doubt.find("&" + n + " ") == std::string::npos) doubt += (doubt.empty() ? "" : " · ") + ("*PART 의 번호로 쓴 매개변수 &" + n + " 의 값을 읽지 못했다");
+    }
+    return doubt;
+}
+
+static std::string ma_unsurePartsText(const std::string& opName, const std::string& unsure, const std::string& doubt) {
+    return "[WARN] " + opName + ": PID " + unsure + " 이 읽은 덱에 없다 — " + doubt + ". 거기 있는 파트인지 모르므로 번호를 적은 그대로 쓴다";
+}
+
+std::string ModelAssembler::missingPartsWhy(const std::string& opName, const std::vector<int>& pids, const std::string& modelPath, const Mesh* mesh, bool refOnly) {
+    std::set<int> left(pids.begin(), pids.end());
+    auto inMesh = [&](const Mesh& m) {
+        for (const auto& [eid, e] : m.getElements()) { (void)eid; if (left.empty()) return; left.erase(e.partId); }
+    };
+    if (mesh) inMesh(*mesh);
+    if (left.empty()) return "";
+    std::vector<std::string> lines;
+    {
+        std::ifstream in(modelPath);
+        yamlSkipBOM(in);
+        for (std::string l; std::getline(in, l);) {
+            if (!l.empty() && l.back() == '\r') l.pop_back();
+            lines.push_back(l);
+        }
+    }
+    const auto clo = include_closure::read(modelPath, lines);
+    for (int p : partCardPids(lines)) left.erase(p);
+    for (const auto& f : clo.files) for (int p : partCardPids(f.lines)) left.erase(p);
+    if (!left.empty() && !clo.files.empty()) for (const auto& [p, f] : include_closure::readerMax(lines, modelPath, clo).elemPidFile) { (void)f; left.erase(p); }
+    if (!left.empty() && !mesh) {   // *PART 카드 없이 요소만 있는 조각 덱
+        KFileReader reader;
+        try { inMesh(reader.readFile(modelPath)); } catch (const std::exception&) {}
+    }
+    if (left.empty()) return "";
+    std::vector<const std::vector<std::string>*> files{&lines};
+    for (const auto& f : clo.files) files.push_back(&f.lines);
+    std::set<int> named;
+    const std::string doubt = ma_partDoubt(files, clo, named);
+    std::string none, unsure;
+    for (int p : left) {
+        if (named.count(p)) continue;
+        std::string& to = refOnly && p > 0 && !doubt.empty() ? unsure : none;
+        to += (to.empty() ? "" : ", ") + std::to_string(p);
+    }
+    if (!unsure.empty()) std::cout << ma_unsurePartsText(opName, unsure, doubt) << "\n";
+    return none.empty() ? "" : ma_missingPartsText(opName, none, "", doubt);
+}
+
+// ★없는 파트 번호(2026-12-22 · 사용자 결정 「모두 멈춘다」) — 헤더의 주석이 규칙. 남은 요소를 먼저 보고(대개 여기서 끝난다), 못 찾은 번호만 카드를 훑는다
+bool ModelAssembler::partsPresent(const std::vector<int>& pids, const std::string& opName, bool refOnly) {
+    std::set<int> left, emptied;
+    for (int p : pids) if (p > 0) left.insert(p);
+    for (const auto& ae : addedElements_) left.erase(ae.pid);
+    for (const auto& se : addedShellElements_) left.erase(se.pid);
+    std::set<int> kept;   // strip 이 *ELEMENT 를 지웠으면 메시(처음 읽은 것) 대신 남은 덱 줄의 요소로 본다
+    if (strippedElements_) forEachElementCard(rawLines_, [&](const ElementCardView& c) { kept.insert(c.pid); });
+    for (const auto& [eid, e] : baseMesh_.elements) {
+        if (left.empty()) return true;
+        if (!left.count(e.partId) || (strippedElements_ && !kept.count(e.partId))) continue;
+        if (removedElementIds_.count(eid)) emptied.insert(e.partId);
+        else left.erase(e.partId);
+    }
+    if (left.empty()) return true;
+    std::set<int> cards;
+    auto see = [&](const std::vector<std::string>& L) { const auto v = partCardPids(L); cards.insert(v.begin(), v.end()); };
+    see(rawLines_);
+    for (const auto& f : incl_.files) see(f.lines);
+    if (static_cast<size_t>(bat::FAM_PART) < batteryIds_.size())   // 앞 battery 덱의 파트(번호 구간)
+        for (const auto& [lo, hi] : batteryIds_[bat::FAM_PART])
+            for (int p : left) if (p >= lo && p <= hi) cards.insert(p);
+    std::string none, gone, unsure, doubt;
+    if (!std::includes(cards.begin(), cards.end(), left.begin(), left.end())) {
+        std::vector<std::vector<std::string>> iga;   // 이 실행의 iga 가 낼 파일
+        for (const auto& g : igaFiles_) iga.push_back(ma_blockLines(g.content));
+        std::vector<const std::vector<std::string>*> files{&rawLines_};
+        for (const auto& f : incl_.files) files.push_back(&f.lines);
+        for (const auto& g : iga) files.push_back(&g);
+        doubt = ma_partDoubt(files, incl_, cards);
+    }
+    for (int p : left) {
+        if (includeElemPidFile_.count(p) || (cards.count(p) && !emptied.count(p))) continue;
+        std::string& to = refOnly && !doubt.empty() && !emptied.count(p) ? unsure : none;
+        to += (to.empty() ? "" : ", ") + std::to_string(p);
+        if (emptied.count(p)) gone += (gone.empty() ? "" : ", ") + std::to_string(p);
+    }
+    if (!unsure.empty()) infoMessages.push_back("  " + ma_unsurePartsText(opName, unsure, doubt));
+    if (none.empty()) return true;
+    errorMessage_ = ma_missingPartsText(opName, none, gone, doubt);
+    return false;
+}
+
 bool ModelAssembler::targetsReachable(const std::vector<int>& pids, const std::string& opName) {
+    if (!partsPresent(pids, opName)) return false;
     if (flattenIncludes_ || includeElemPidFile_.empty()) return true;
     std::set<int> mainPids;
     for (const auto& [eid, e] : baseMesh_.elements) { (void)eid; mainPids.insert(e.partId); }
@@ -1082,7 +1210,7 @@ bool ModelAssembler::targetsReachable(const std::vector<int>& pids, const std::s
     for (int p : want) {
         if (mainPids.count(p)) continue;
         auto it = includeElemPidFile_.find(p);
-        if (it == includeElemPidFile_.end()) continue;   // 어디에도 없다 — 각 op 의 「not found」가 말한다
+        if (it == includeElemPidFile_.end()) continue;   // 이 리더가 담는 요소가 없는 파트(카드만 · 보) — 각 op 이 말한다
         errorMessage_ = opName + ": PID " + std::to_string(p) + " 의 요소가 인클루드 「" + it->second + "」 안에 있다" +
                         ma_flattenHint();
         return false;
@@ -1449,6 +1577,7 @@ bool ModelAssembler::applyReplaceImpl(const ReplaceOperation& op, double E, doub
     noteInput(shellBentPath, "shell_bent");
     noteInput(simpleBentPath, "simple_bent");
 
+    if (!partsPresent({op.targetPid}, "replace")) return false;   // 앞 단계가 비운 파트도(예전엔 지운 요소 자리에 상세 메시를 다시 넣었다 · rc 0)
     // ★같은 실행의 앞 op 이 더한 요소는 replace 가 지우지 못한다(주 덱 요소만 바꾼다) — rc 1(사용자 결정 F3-2 (가) · 2026-12-12 · 예전엔 rc 0 으로
     //   더한 요소가 상세 메시 옆에 남았다)
     if (chainRefused("replace", {op.targetPid}, CK_ALL, 0)) return false;
@@ -19246,6 +19375,18 @@ bool ModelAssembler::applyContact(const ContactOperation& op) {
         std::cout << "[contact] No contact actions specified\n";
         return true;
     }
+    {   // ★slave · master 의 파트 번호가 덱에 없으면 rc 1(2026-12-22 — 예전엔 없는 파트를 가리키는 접촉 · 세트를 rc 0 으로 썼다)
+        std::vector<int> named;
+        for (const auto& a : op.actions)
+            for (const ContactSide* sd : {&a.slave, &a.master}) {
+                named.push_back(sd->pid);
+                for (int q : sd->pids) {
+                    if (q <= 0) { errorMessage_ = "contact: pids 의 " + std::to_string(q) + " 은 파트 번호가 아니다(1 이상)"; return false; }
+                    named.push_back(q);
+                }
+            }
+        if (!partsPresent(named, "contact", true)) return false;
+    }
     // ★면을 읽는 동작(detect · 세그먼트 create · facing)은 같은 실행의 앞 op 이 더한 요소를 읽지 못한다(주 덱 요소의 면만) — rc 1(사용자 결정
     //   F3-2 (가) · 2026-12-12 · 예전엔 rc 0 으로 옛 면의 세그먼트). 파트 번호만 쓰는 create 는 요소를 읽지 않는다
     {
@@ -23308,6 +23449,7 @@ std::vector<int> ModelAssembler::partCardPids(const std::vector<std::string>& li
 
 bool ModelAssembler::selectedPartsPresent(const std::vector<int>& pids, const std::string& opName, bool mainOnly) {
     if (pids.empty()) return true;
+    if (!partsPresent(pids, opName)) return false;
     std::set<int> here;
     auto add = [](std::set<int>& to, const std::vector<int>& ids) { to.insert(ids.begin(), ids.end()); };
     add(here, partCardPids(rawLines_));
@@ -24660,6 +24802,7 @@ bool ModelAssembler::applyStrip(const StripOperation& op) {
             if (up == "*NODE" || up.rfind("*NODE_", 0) == 0) node = true;
         }
         if ((elem || node) && chainRefused("strip", {}, CK_ALL, node ? CK_ALL : 0u)) return false;
+        strippedElements_ = strippedElements_ || elem;
     }
     // ★같은 실행의 앞 op 이 덧붙인 카드(addedKeywordBlocks_ · 섹션 사본)도 덱 줄이 아니라 지우지 못한다 — 지울 키워드에 걸리면 rc 1(사용자 결정 F3-2 (가) ·
     //   2026-12-12 · 예전엔 rc 0 으로 앞 op 의 *MAT · *SECTION · *SET 카드가 남은 덱 — 두 걸음은 지운다)

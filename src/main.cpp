@@ -2123,7 +2123,13 @@ static int runMain(int argc, char* argv[]) {
                 }
                 return argv[++i];
             };
-            if (a == "--pid")            opts.filterPid = std::stoi(need("--pid"));
+            if (a == "--pid") {
+                opts.filterPid = std::stoi(need("--pid"));
+                if (opts.filterPid < 0) {   // 2026-12-22 — 예전엔 음수가 모든 파트였다
+                    console.error("--pid 의 " + std::to_string(opts.filterPid) + " 은 파트 번호가 아니다(1 이상 · 0 = 모든 파트)");
+                    return 1;
+                }
+            }
             else if (a == "--face")      opts.face      = need("--face");
             else if (a == "--output-pid") opts.outputPid = std::stoi(need("--output-pid"));
             else if (a == "--thickness") {
