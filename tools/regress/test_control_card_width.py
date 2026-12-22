@@ -61,7 +61,7 @@ def curves(form):
     return "\n".join(out) + "\n"
 
 
-def deck(form, title=None):
+def deck(form, title=None, card2=False):
     lng = form == "long"
     w = 20 if form in ("long", "plus") else 10
     sfx = "+" if form == "plus" else ""
@@ -76,6 +76,8 @@ def deck(form, title=None):
                      ("ENERGY", c(1, 1, 1, 1)), ("ACCURACY", c(0, 1, 0)), ("SHELL", c("20.0", 0, -1, 0, 2, 2, 1)),
                      ("CONTACT", c("0.1", "0.0", 0, 0, 0, 0, 1, 0)), ("HOURGLASS", c(1, "0.1")), ("BULK_VISCOSITY", c("1.2", "0.03"))):
         out += ["*CONTROL_" + kw + sfx, card]
+        if kw == "CONTACT" and card2:
+            out.append(c(0, 0, 10, 0, "4.0", 0, 0, 0))
     out.append("*NODE")
     out += [node % n for n in ((1, 0, 0, 0), (2, 1, 0, 0), (3, 1, 1, 0), (4, 0, 1, 0))]
     out += ["*ELEMENT_SHELL", "".join(iw % x for x in (1, 1, 1, 2, 3, 4)), "*PART", "p", ("%20d" * 3 if lng else "%10d" * 3) % (1, 1, 1)]
@@ -157,6 +159,13 @@ def main():
                 rc, b, log = run(d, op, yaml, deck(form))
                 diff = [(k, a.get(k), b.get(k)) for k in sorted(set(a) | set(b)) if a.get(k) != b.get(k)]
                 check("%s(%s) %s — 고친 카드가 표준과 같다" % (op, label, form), rc == rc0 and not diff, diff or log)
+
+        op, label, yaml = OPS[1]
+        a = run(d, op, yaml, deck("std", card2=True))[1]
+        check("둘째 카드가 이미 있는 *CONTROL_CONTACT — NSBCS 5 · XPENE 3 으로 고친다", cell(a, "*CONTROL_CONTACT", 1, 2) == 5 and cell(a, "*CONTROL_CONTACT", 1, 4) == 3, a)
+        for form in ("long", "plus", "comma"):
+            b = run(d, op, yaml, deck(form, card2=True))[1]
+            check("둘째 카드가 이미 있는 %s — 표준과 같다" % form, a and a.get("*CONTROL_CONTACT") == b.get("*CONTROL_CONTACT"), b.get("*CONTROL_CONTACT"))
 
         print("== B. 표준 덱의 값")
         s = std[("stabilize", "수동 칸")]
