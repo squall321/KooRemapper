@@ -229,7 +229,10 @@ static std::map<int, std::vector<int>> cs_parseNodeSets(const std::vector<std::s
     int curSid = 0, curW = 10;
     for (const auto& ln : lines) {
         std::string tr = cs_trim(ln);
-        if (tr.empty()) continue;
+        if (tr.empty()) {   // 빈 줄이 제목일 수 있다 — 건너뛰면 SID 줄을 제목으로 버리고 절점 줄을 SID 로 읽는다
+            titleDone = true;
+            continue;
+        }
         if (KooRemapper::deckscan::isKeywordLine(ln)) {   // 1열 규칙
             std::string up = cs_upper(tr);
             inSet = (up.rfind("*SET_NODE_LIST", 0) == 0);
@@ -1308,7 +1311,7 @@ int runCnrb2Solid(const std::string& yamlFile, ConsoleOutput& console) {
             int w = 10;
             for (const auto& ln : lines) {
                 const std::string tr = cs_trim(ln);
-                if (tr.empty()) continue;
+                if (tr.empty()) { titleSkipped = true; continue; }   // 빈 줄이 제목이다(cs_parseNodeSets 와 같다)
                 if (KooRemapper::deckscan::isKeywordLine(ln)) {   // 1열 규칙
                     const std::string up = cs_upper(tr);
                     if (up.rfind("*SECTION_", 0) == 0)                      ns = Ns::Sec;

@@ -916,6 +916,16 @@ def part_i(b, d):
     n = int(got[0][10:20]) if len(got) == 1 else 0
     check("I-32 ★restack 둘로 — *DEFINE_VECTOR_NODES 의 절점 칸만 새 층 노드로 옮긴다", rc == 0 and n not in (0, 67) and got == row(n), (rc, got, out[-300:]))
 
+    # 세트의 제목 줄이 비어 있어도 제목이다 — 예전엔 SID 줄을 제목으로 버리고 절점 줄을 SID 로 읽어 CNRB 를 건너뛰었다
+    bs = open(cases[1][3]).read()
+    bs = re.sub(r"(?m)^(\*SET_NODE_LIST)_TITLE\n.*\n", r"\1_TITLE\nBolt\n", bs)
+    res = []
+    for title in ("Bolt", ""):
+        rc, out = go(cases[1], [], bs.replace("_TITLE\nBolt\n", "_TITLE\n%s\n" % title))
+        res.append((rc, open(o).read().replace("_TITLE\n%s\n" % title, "_TITLE\nT\n") if os.path.exists(o) else out[-300:]))
+    check("I-33 ★cnrb2solid — 세트 제목이 비어도 제목이 있는 덱과 같은 산출(rc 0)", "_TITLE\nBolt\n" in bs and res[0][0] == 0 and res[0] == res[1],
+          (res[0][0], res[1][0], res[1][1][-300:]))
+
 
 def main():
     if len(sys.argv) < 2:
