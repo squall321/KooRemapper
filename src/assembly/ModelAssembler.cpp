@@ -2413,14 +2413,15 @@ std::vector<std::string> rsCardFields(const std::string& line, size_t w = 0) {  
 
 // 그 줄이 10칸 고정폭으로 읽히는가 — 칸 자리를 그대로 두고 값만 바꿔도 되는 줄인지 본다.
 // 콤마 자유 형식이나 정렬이 어긋난 줄은 칸 경계가 없어 그 자리에 값을 써 넣으면 안 된다.
-bool rsCardFixed10(const std::string& line) {
+bool rsCardFixed10(const std::string& line, size_t w = 0) {   // w — 칸 폭(0 이면 g_rsCw)
+    if (w == 0) w = g_rsCw;
     std::string body = line;
     size_t cm = body.find('$');
     if (cm != std::string::npos) body = body.substr(0, cm);
     while (!body.empty() && (body.back() == '\r' || body.back() == '\n')) body.pop_back();
     if (body.find(',') != std::string::npos) return false;
-    for (size_t i = 0; i < body.size(); i += g_rsCw) {   // 이름은 옛 그대로 — 칸 폭은 g_rsCw(LONG 이면 20)
-        std::string f = body.substr(i, g_rsCw);
+    for (size_t i = 0; i < body.size(); i += w) {   // 이름은 옛 그대로 — LONG 이면 칸 폭 20
+        std::string f = body.substr(i, w);
         size_t a = f.find_first_not_of(" \t");
         if (a == std::string::npos) continue;
         size_t b = f.find_last_not_of(" \t");
@@ -2428,6 +2429,11 @@ bool rsCardFixed10(const std::string& line) {
         if (f.find(' ') != std::string::npos || f.find('\t') != std::string::npos) return false;
     }
     return true;
+}
+
+// 칸 하나만 갈아 쓸 수 있는 줄인가(`rsSetField`) — 고정폭으로 읽히거나 콤마 줄. 어긋난 줄은 공백 토큰으로 읽혀 자리가 없다
+bool rsCardWritable(const std::string& line, size_t w) {
+    return line.substr(0, line.find('$')).find(',') != std::string::npos || rsCardFixed10(line, w);
 }
 
 // i 번째 칸이 정수면 그 값, 아니면 -1
@@ -2448,15 +2454,18 @@ struct RsBlock {
     size_t kwLine;              // 키워드 줄 인덱스
     std::string kw;             // 대문자 키워드(뒤 공백 제거)
     std::vector<size_t> data;   // 주석·빈 줄을 뺀 데이터 줄 인덱스
+    size_t w = 10;              // 이 블록의 카드 칸 폭 — 키워드 끝 `+` 20 · `-` `%` 10 · 없으면 덱 폭(정본 `keywordFieldWidth`)
 };
 
 std::vector<RsBlock> rsCollectBlocks(const std::vector<std::string>& rawLines) {
     std::vector<RsBlock> out;
+    const int deckFw = deckFieldWidth(rawLines);
     for (size_t i = 0; i < rawLines.size(); ++i) {
         // 1열 규칙(리더와 같다) — 들여쓴 `*` 줄(`*COMMENT` 글 속의 「  *INCLUDE」)은 블록을 열지 않는다(2026-11-08)
         if (!deckscan::isKeywordLine(rawLines[i])) continue;
         RsBlock b;
         b.kwLine = i;
+        b.w = keywordFieldWidth(rawLines[i], deckFw) >= 20 ? 20 : 10;
         std::string up = rawLines[i];
         while (!up.empty() && (up.back() == '\r' || up.back() == ' ' || up.back() == '\t')) up.pop_back();
         for (auto& c : up) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
@@ -2498,7 +2507,8 @@ bool rsEnds(const std::string& kw, const std::string& p) {
 
 // _TITLE·_ID 는 카드 1 앞에 제목/ID 줄이 한 줄 더 온다
 size_t rsFirstCard(const std::string& kw) {
-    return (rsEnds(kw, "_TITLE") || rsEnds(kw, "_ID")) ? 1u : 0u;
+    const std::string k = deckscan::kwBare(deckscan::keywordToken(kw));   // 끝의 칸 폭 접미사(`…_ID+` · `…_ID -`)를 떼고 본다
+    return (rsEnds(k, "_TITLE") || rsEnds(k, "_ID")) ? 1u : 0u;
 }
 
 // 접촉의 Card 1 줄 — 키워드 줄 번호 → Card 1 줄 번호. 카드 자리는 contact 정본(`ct_parseContacts`)이 센다: ID 카드(`_ID` —
@@ -2535,7 +2545,7 @@ std::set<int> rsCollectRigidMids(const std::vector<std::string>& rawLines) {
         if (!rsStarts(b.kw, "*MAT_RIGID") && !rsStarts(b.kw, "*MAT_020")) continue;
         size_t k = rsHas(b.kw, "_TITLE") ? 1u : 0u;
         if (k >= b.data.size()) continue;
-        int mid = rsIntField(rsCardFields(rawLines[b.data[k]]), 0);
+        int mid = rsIntField(rsCardFields(rawLines[b.data[k]], b.w), 0);
         if (mid > 0) out.insert(mid);
     }
     return out;
@@ -2547,7 +2557,7 @@ bool rsHasPartInertia(const std::vector<std::string>& rawLines, int pid) {
     for (const auto& b : rsCollectBlocks(rawLines)) {
         if (!rsStarts(b.kw, "*PART_INERTIA")) continue;
         for (size_t m = 0; m < b.data.size() && m < 2; ++m)
-            if (rsIntField(rsCardFields(rawLines[b.data[m]]), 0) == pid) return true;
+            if (rsIntField(rsCardFields(rawLines[b.data[m]], b.w), 0) == pid) return true;
     }
     return false;
 }
@@ -2555,9 +2565,10 @@ bool rsHasPartInertia(const std::vector<std::string>& rawLines, int pid) {
 // 그 PID 의 *PART 카드 1 칸들(PID SECID MID EOSID HGID GRAV ADPOPT TMID). 못 찾으면 빈 벡터.
 std::vector<std::string> rsFindPartCard(const std::vector<std::string>& rawLines, int pid) {
     for (const auto& b : rsCollectBlocks(rawLines)) {
-        if (b.kw != "*PART" && b.kw != "*PART_TITLE") continue;
-        for (size_t m = 0; m < b.data.size(); ++m) {
-            auto f = rsCardFields(rawLines[b.data[m]]);
+        const std::string k = deckscan::kwBare(deckscan::keywordToken(b.kw));   // `*PART+` · `*PART -` 도 그 카드다
+        if (k != "*PART" && k != "*PART_TITLE") continue;
+        for (size_t m = 1; m < b.data.size(); m += 2) {   // 제목 줄 · Card 1 이 되풀이된다(빈 제목도 한 줄) — 제목이 숫자여도 카드로 보지 않는다
+            auto f = rsCardFields(rawLines[b.data[m]], b.w);
             if (rsIntField(f, 0) == pid) return f;
         }
     }
@@ -2570,7 +2581,7 @@ int rsFindSectionElform(const std::vector<std::string>& rawLines, int secid, con
         if (!rsStarts(b.kw, kwPrefix)) continue;
         size_t k = rsHas(b.kw, "_TITLE") ? 1u : 0u;
         if (k >= b.data.size()) continue;
-        auto f = rsCardFields(rawLines[b.data[k]]);
+        auto f = rsCardFields(rawLines[b.data[k]], b.w);
         if (rsIntField(f, 0) != secid) continue;
         int ef = rsIntField(f, 1);
         return ef > 0 ? ef : 0;
@@ -3134,6 +3145,21 @@ std::string rsMakePartSetBlock(int sid, const std::string& title, const std::vec
 // md_setField 는 아래쪽(카드 필드 고정폭 치환)에 정의돼 있다 — 이관에서 그대로 쓴다.
 static std::string md_setField(const std::string& line, int startCol, int width, int value);
 
+// 카드 줄의 q 번째 칸(0 부터)에 정수 하나를 쓴다. 콤마 줄은 칸 자리가 없어 콤마 사이의 글만 바꾼다(나머지 칸 · 뒤 `$` 글 그대로) — 예전엔
+// 고정 칸 자리에 써서 `3,71,1.0` 이 `         4` 가 됐다(곡선 · 축척이 사라진 카드가 rc 0 · 2026-12-22)
+static std::string rsSetField(const std::string& line, size_t q, size_t w, int value) {
+    const size_t body = std::min(line.find('$'), line.size());
+    if (line.substr(0, body).find(',') == std::string::npos) return md_setField(line, static_cast<int>(q * w), static_cast<int>(w), value);
+    size_t a = 0;
+    for (size_t k = 0; k < q; ++k) {
+        a = line.find(',', a);
+        if (a == std::string::npos || a >= body) return line;   // 없는 칸 — 부르는 쪽이 읽은 칸만 준다
+        ++a;
+    }
+    const size_t b = std::min(line.find_first_of(",\r\n", a), body);
+    return line.substr(0, a) + std::to_string(value) + line.substr(std::min(b, line.size()));
+}
+
 // ── 죽은 참조 이관 ───────────────────────────────────────────────────────────
 // 탐지만 하면 결국 사람이 손으로 고쳐야 한다. 옮길 수 있는 것은 옮긴다.
 //   · 체적 의미로 쓰이는 *SET_PART_* : 죽은 PID 를 층 PID 전부로 편다
@@ -3146,8 +3172,6 @@ void ModelAssembler::migrateDeadReferences(const std::set<int>& deadPids,
                                            const PidRefMigrateCtx& ctx,
                                            std::set<size_t>& handled,
                                            std::vector<PidRefFinding>& moved) {
-    const RsCardWidth rsw(deckFieldWidth(rawLines_));   // LONG 덱이면 칸 20
-    const int cw = static_cast<int>(g_rsCw);
     if (deadPids.empty() || ctx.newPids.empty()) return;
 
     const auto blocks = rsCollectBlocks(rawLines_);
@@ -3179,7 +3203,9 @@ void ModelAssembler::migrateDeadReferences(const std::set<int>& deadPids,
         int sid = 0;
         std::string kw;
         bool column = false;
-        bool comma = false;
+        bool loose = false;                    // 칸이 어긋난 줄이 있다(칸 하나만 갈아 쓸 자리가 없다)
+        std::string odd;                       // 번호로 읽히지 않는 구성원(`&이름`) — LIST 를 다시 쓰면 잃는다
+        size_t w = 10;                         // 그 블록의 칸 폭
         std::vector<size_t> memberLines;
         std::vector<int> members;              // LIST 형 구성원(순서 유지)
     };
@@ -3189,20 +3215,22 @@ void ModelAssembler::migrateDeadReferences(const std::set<int>& deadPids,
         if (rsHas(b.kw, "_GENERATE") || rsHas(b.kw, "_ADD") || rsHas(b.kw, "_INTERSECT")) continue;
         size_t k = rsHas(b.kw, "_TITLE") ? 1u : 0u;
         if (k >= b.data.size()) continue;
-        int sid = rsIntField(rsCardFields(rawLines_[b.data[k]]), 0);
+        int sid = rsIntField(rsCardFields(rawLines_[b.data[k]], b.w), 0);
         if (sid <= 0) continue;
         MSet s;
         s.sid = sid;
         s.kw = b.kw;
+        s.w = b.w;
         s.column = rsHas(b.kw, "_COLUMN");
         bool hasDead = false;
         for (size_t m = k + 1; m < b.data.size(); ++m) {
             s.memberLines.push_back(b.data[m]);
-            if (rawLines_[b.data[m]].find(',') != std::string::npos) s.comma = true;
-            auto f = rsCardFields(rawLines_[b.data[m]]);
+            if (!rsCardWritable(rawLines_[b.data[m]], b.w)) s.loose = true;
+            auto f = rsCardFields(rawLines_[b.data[m]], b.w);
             size_t n = s.column ? std::min<size_t>(1, f.size()) : f.size();
             for (size_t q = 0; q < n; ++q) {
                 int v = rsIntField(f, q);
+                if (v < 0 && !f[q].empty() && s.odd.empty()) s.odd = f[q];
                 if (v <= 0) continue;
                 if (!s.column) s.members.push_back(v);
                 if (deadPids.count(v)) hasDead = true;
@@ -3216,7 +3244,8 @@ void ModelAssembler::migrateDeadReferences(const std::set<int>& deadPids,
         size_t cardLine = 0;
         std::string kw;
         bool tied = false;
-        bool comma = false;
+        bool loose = false;
+        size_t w = 10;
         int id[2] = {0, 0};
         int styp[2] = {0, 0};
     };
@@ -3227,12 +3256,13 @@ void ModelAssembler::migrateDeadReferences(const std::set<int>& deadPids,
         const auto at = contactCard1.find(b.kwLine);
         if (at == contactCard1.end()) continue;
         const size_t li = at->second;
-        auto f = rsCardFields(rawLines_[li]);
+        auto f = rsCardFields(rawLines_[li], b.w);
         MContact c;
         c.cardLine = li;
+        c.w = b.w;
         c.kw = b.kw;
         c.tied = rsContactIsTied(b.kw);
-        c.comma = rawLines_[li].find(',') != std::string::npos;
+        c.loose = !rsCardWritable(rawLines_[li], b.w);
         c.id[0] = rsIntField(f, 0);
         c.id[1] = rsIntField(f, 1);
         c.styp[0] = rsIntField(f, 2);
@@ -3265,8 +3295,10 @@ void ModelAssembler::migrateDeadReferences(const std::set<int>& deadPids,
                   " 모두 볼 수 없습니다 — 그 안에 tied 접촉이 있으면 전 층으로 펴는 것이 틀립니다";
         else if (s.column && anyTied)
             why = "*SET_PART_COLUMN 은 구성원마다 칸이 딸려 있어 tied 용으로 복제하지 않습니다";
-        else if (s.column && s.comma)
-            why = "콤마 자유 형식의 *SET_PART_COLUMN 은 칸 자리를 확정할 수 없습니다";
+        else if (s.column && s.loose)
+            why = "칸이 어긋난 줄이 있는 *SET_PART_COLUMN 은 칸 자리를 확정할 수 없습니다";
+        else if (!s.column && !s.odd.empty())   // 예전엔 읽은 번호만으로 목록을 다시 써 `&P3` 이 말없이 빠졌다(2026-12-22)
+            why = "번호가 아닌 구성원 " + s.odd + " 이 있어 목록을 다시 쓰면 그 구성원을 잃습니다";
         else if (ctx.isMerge && anyTied)
             why = "merge 로 파트가 하나가 되어 원 파트의 면을 특정할 수 없습니다 —"
                   " tied 접촉은 세그먼트 세트로 바꾸세요";
@@ -3279,8 +3311,8 @@ void ModelAssembler::migrateDeadReferences(const std::set<int>& deadPids,
         if (why.empty() && !ctx.isMerge) {
             for (const auto& [ci, side] : cons) {
                 if (!contacts[ci].tied) continue;
-                if (contacts[ci].comma) {
-                    why = "콤마 자유 형식의 접촉 카드 1 " + cardWhere(contacts[ci]) + " 은 칸 자리를 확정할 수 없습니다";
+                if (contacts[ci].loose) {
+                    why = "칸이 어긋난 접촉 카드 1 " + cardWhere(contacts[ci]) + " 은 칸 자리를 확정할 수 없습니다";
                     break;
                 }
                 int other = 1 - side;
@@ -3299,7 +3331,7 @@ void ModelAssembler::migrateDeadReferences(const std::set<int>& deadPids,
 
         if (!why.empty()) {
             for (size_t li : s.memberLines) {
-                auto f = rsCardFields(rawLines_[li]);
+                auto f = rsCardFields(rawLines_[li], s.w);
                 size_t n = s.column ? std::min<size_t>(1, f.size()) : f.size();
                 bool dead = false;
                 for (size_t q = 0; q < n; ++q) if (deadPids.count(rsIntField(f, q))) dead = true;
@@ -3316,10 +3348,10 @@ void ModelAssembler::migrateDeadReferences(const std::set<int>& deadPids,
         // 3a. 원 세트를 편다 — 죽은 PID 자리에 새 PID(restack: 층 전부, merge: 합친 PID)를 넣는다
         if (s.column) {
             for (size_t li : s.memberLines) {
-                auto f = rsCardFields(rawLines_[li]);
+                auto f = rsCardFields(rawLines_[li], s.w);
                 if (f.empty() || !deadPids.count(rsIntField(f, 0))) continue;
                 std::vector<std::string> rep;
-                for (int np : ctx.newPids) rep.push_back(md_setField(rawLines_[li], 0, cw, np));
+                for (int np : ctx.newPids) rep.push_back(rsSetField(rawLines_[li], 0, s.w, np));
                 pidRefRewrites_[li] = rep;
                 record("moved", s.kw, li,
                        "세트 " + std::to_string(sid) + ": 죽은 PID 줄을 새 PID " +
@@ -3337,7 +3369,7 @@ void ModelAssembler::migrateDeadReferences(const std::set<int>& deadPids,
                     out.push_back(m);
                 }
             }
-            auto repl = rsFormatSetMembers(out);
+            auto repl = rsFormatSetMembers(out, s.w);
             if (repl.empty()) repl.push_back("");
             pidRefRewrites_[s.memberLines.front()] = repl;
             for (size_t i = 1; i < s.memberLines.size(); ++i)
@@ -3348,7 +3380,7 @@ void ModelAssembler::migrateDeadReferences(const std::set<int>& deadPids,
             else what << "층 PID " << ctx.newPids.size() << "개 전부로";
             what << " 바꿨습니다(구성원 " << out.size() << "개)";
             for (size_t li : s.memberLines) {
-                auto f = rsCardFields(rawLines_[li]);
+                auto f = rsCardFields(rawLines_[li], s.w);
                 bool dead = false;
                 for (size_t q = 0; q < f.size(); ++q) if (deadPids.count(rsIntField(f, q))) dead = true;
                 if (dead) record("moved", s.kw, li, what.str());
@@ -3377,7 +3409,7 @@ void ModelAssembler::migrateDeadReferences(const std::set<int>& deadPids,
             }
             std::string line = cardEdit.count(contacts[ci].cardLine)
                              ? cardEdit[contacts[ci].cardLine] : rawLines_[contacts[ci].cardLine];
-            cardEdit[contacts[ci].cardLine] = md_setField(line, side * cw, cw, dit->second);
+            cardEdit[contacts[ci].cardLine] = rsSetField(line, static_cast<size_t>(side), contacts[ci].w, dit->second);
             record("moved", contacts[ci].kw, contacts[ci].cardLine,
                    std::string(sideName[side]) + " part set " + std::to_string(sid) +
                    " → 층 " + std::to_string(layer + 1) + "(PID " + std::to_string(ctx.newPids[layer]) +
@@ -3403,14 +3435,14 @@ void ModelAssembler::migrateDeadReferences(const std::set<int>& deadPids,
         for (int side = 0; side < 2; ++side) {
             if (c.styp[side] != 3 || !deadPids.count(c.id[side])) continue;
             std::string how = std::string(sideName[side]) + " part " + std::to_string(c.id[side]);
-            if (c.comma) {
+            if (c.loose) {
                 record("left", c.kw, c.cardLine,
-                       how + " — 콤마 자유 형식의 카드 1 은 칸 자리를 확정할 수 없습니다");
+                       how + " — 칸이 어긋난 카드 1 은 칸 자리를 확정할 수 없습니다");
                 continue;
             }
-            auto edit = [&](int startCol, int value) {
+            auto edit = [&](int q, int value) {
                 std::string line = cardEdit.count(c.cardLine) ? cardEdit[c.cardLine] : rawLines_[c.cardLine];
-                cardEdit[c.cardLine] = md_setField(line, startCol, cw, value);
+                cardEdit[c.cardLine] = rsSetField(line, static_cast<size_t>(q), c.w, value);
             };
             if (ctx.isMerge) {
                 if (c.tied) {
@@ -3418,7 +3450,7 @@ void ModelAssembler::migrateDeadReferences(const std::set<int>& deadPids,
                            how + " — merge 로 파트가 하나가 되어 원 파트의 면을 특정할 수 없습니다"
                                  " (세그먼트 세트로 바꾸세요)");
                 } else {
-                    edit(side * cw, ctx.newPids.front());
+                    edit(side, ctx.newPids.front());
                     record("moved", c.kw, c.cardLine,
                            how + " → 합친 PID " + std::to_string(ctx.newPids.front()) + " 로 바꿨습니다");
                 }
@@ -3439,7 +3471,7 @@ void ModelAssembler::migrateDeadReferences(const std::set<int>& deadPids,
                     record("left", c.kw, c.cardLine, how + " — " + w);
                     continue;
                 }
-                edit(side * cw, ctx.newPids[layer]);
+                edit(side, ctx.newPids[layer]);
                 record("moved", c.kw, c.cardLine,
                        how + " → 층 " + std::to_string(layer + 1) + "(PID " +
                        std::to_string(ctx.newPids[layer]) +
@@ -3449,8 +3481,8 @@ void ModelAssembler::migrateDeadReferences(const std::set<int>& deadPids,
                 newSetBlocks.push_back(rsMakePartSetBlock(
                     nsid, "KooRemapper restack layers (from part " + std::to_string(c.id[side]) + ")",
                     ctx.newPids));
-                edit(side * cw, nsid);
-                edit((2 + side) * cw, 2);              // STYP 3(파트) → 2(파트 집합)
+                edit(side, nsid);
+                edit(2 + side, 2);              // STYP 3(파트) → 2(파트 집합)
                 record("moved", c.kw, c.cardLine,
                        how + " → 층 PID " + std::to_string(ctx.newPids.size()) +
                        "개를 담은 새 세트 " + std::to_string(nsid) + " (STYP 3→2) 로 바꿨습니다");
@@ -3464,6 +3496,7 @@ void ModelAssembler::migrateDeadReferences(const std::set<int>& deadPids,
     if (ctx.isMerge && ctx.newPids.size() == 1) {
         const int mergedPid = ctx.newPids.front();
         auto deadPid = [&](int v) { return v > 0 && deadPids.count(v) > 0; };
+        const char* const kNoCells = "칸이 어긋난 줄이라 PID 칸의 자리를 확정할 수 없습니다 — 그대로 두었습니다. 이 줄을 직접 고치세요";
 
         for (const auto& b : blocks) {
             // 5a. 칸 자리가 확정된 스칼라 PID 키워드
@@ -3474,7 +3507,7 @@ void ModelAssembler::migrateDeadReferences(const std::set<int>& deadPids,
                 if (k >= b.data.size()) break;
                 size_t li = b.data[k];
                 if (pidRefRewrites_.count(li) || cardEdit.count(li)) break;
-                auto f = rsCardFields(rawLines_[li]);
+                auto f = rsCardFields(rawLines_[li], b.w);
                 std::string line = rawLines_[li];
                 bool changed = false;
                 int hit = 0;
@@ -3487,10 +3520,13 @@ void ModelAssembler::migrateDeadReferences(const std::set<int>& deadPids,
                            " 그대로 두었습니다. 이 카드가 필요한지 확인하세요");
                     break;
                 }
+                if (hit > 0 && !rsCardWritable(line, b.w)) {
+                    record("left", b.kw, li, kNoCells);
+                    break;
+                }
                 for (int q = 0; q < 2 && sk.fields[q] >= 0; ++q) {
-                    int col = sk.fields[q] * cw;
                     if (!deadPid(rsIntField(f, static_cast<size_t>(sk.fields[q])))) continue;
-                    line = md_setField(line, col, cw, mergedPid);
+                    line = rsSetField(line, static_cast<size_t>(sk.fields[q]), b.w, mergedPid);
                     changed = true;
                 }
                 if (changed) {
@@ -3509,7 +3545,7 @@ void ModelAssembler::migrateDeadReferences(const std::set<int>& deadPids,
             for (size_t m = 0; m < b.data.size(); ++m) {
                 size_t li = b.data[m];
                 if (pidRefRewrites_.count(li) || cardEdit.count(li)) continue;
-                auto f = rsCardFields(rawLines_[li]);
+                auto f = rsCardFields(rawLines_[li], b.w);
                 std::string line = rawLines_[li];
                 bool changed = false;
                 // *ELEMENT_MASS 는 PID 칸(2번째)만 옮긴다 — 노드·요소 축은 옮길 자리가 없다
@@ -3519,9 +3555,10 @@ void ModelAssembler::migrateDeadReferences(const std::set<int>& deadPids,
                 for (size_t q = from; q < to && q < f.size(); ++q) {
                     int v = rsIntField(f, q);
                     if (!deadPid(v)) { if (v > 0) seen.insert(v); continue; }
+                    if (!rsCardWritable(rawLines_[li], b.w)) { record("left", b.kw, li, kNoCells); break; }
                     int put = mergedPid;
                     if (histPart && seen.count(mergedPid)) put = 0;   // 이미 있으면 빈 칸으로
-                    line = md_setField(line, static_cast<int>(q) * cw, cw, put);
+                    line = rsSetField(line, q, b.w, put);
                     if (put > 0) seen.insert(put);
                     changed = true;
                 }
@@ -3563,9 +3600,9 @@ bool ModelAssembler::pidRefSideAxisRange(int styp, int id, int axis,
             if (rsHas(b.kw, "_GENERATE") || rsHas(b.kw, "_ADD")) continue;
             size_t k = rsHas(b.kw, "_TITLE") ? 1u : 0u;
             if (k >= b.data.size()) continue;
-            if (rsIntField(rsCardFields(rawLines_[b.data[k]]), 0) != sid) continue;
+            if (rsIntField(rsCardFields(rawLines_[b.data[k]], b.w), 0) != sid) continue;
             for (size_t m = k + 1; m < b.data.size(); ++m) {
-                auto f = rsCardFields(rawLines_[b.data[m]]);
+                auto f = rsCardFields(rawLines_[b.data[m]], b.w);
                 size_t n = std::min(maxFields, f.size());
                 for (size_t q = 0; q < n; ++q) {
                     int v = rsIntField(f, q);
@@ -3740,10 +3777,11 @@ void ModelAssembler::migrateDeadNodeSets(const std::map<int, int>& subst,
                                          std::set<size_t>& handled,
                                          std::vector<PidRefFinding>& moved) {
     const RsCardWidth rsw(deckFieldWidth(rawLines_));   // LONG 덱이면 칸 20
-    const int cw = static_cast<int>(g_rsCw);
     if (subst.empty()) return;
     const auto blocks = rsCollectBlocks(rawLines_);
     for (const auto& b : blocks) {
+        g_rsCw = b.w;   // 이 블록의 칸 폭(키워드 끝 `+` `-` `%`)
+        const int cw = static_cast<int>(b.w);
         // 목록 세트만 옮긴다 — 분류는 정본(`noderefs::listCardOf`). 예전에는 이름이 `*SET_NODE_LIST` 로 시작할 때만 봐서,
         // 매뉴얼상 같은 카드인 맨 `*SET_NODE`(<BLANK>)는 옮기지 않고 아래 정리가 **지웠다**(2026-10-17 실측 — 같은 세트가
         // `_LIST` 면 67·68 → 199·200 으로 옮겨지고 맨 이름이면 둘 다 빠졌다). 범위·증분·칸·세트 ID 표기는 값만 바꿀 수 없다.
@@ -3927,7 +3965,6 @@ void ModelAssembler::cleanupDeadNodeRefs(const std::set<int>& deadNodes,
                                          std::set<size_t>& handled,
                                          std::vector<PidRefFinding>& moved) {
     const RsCardWidth rsw(deckFieldWidth(rawLines_));   // LONG 덱이면 칸 20
-    const int cw = static_cast<int>(g_rsCw);
     if (deadNodes.empty()) return;
     auto dead = [&](int v) { return v > 0 && deadNodes.count(v) > 0; };
 
@@ -4066,6 +4103,8 @@ void ModelAssembler::cleanupDeadNodeRefs(const std::set<int>& deadNodes,
     }
 
     for (const auto& b : rsCollectBlocks(rawLines_)) {
+        g_rsCw = b.w;   // 이 블록의 칸 폭(키워드 끝 `+` `-` `%`)
+        const int cw = static_cast<int>(b.w);
         const std::string& kw = b.kw;
         if (noderefs::isNodeLineCard(kw)) continue;   // 위 0 에서 다뤘다
 
@@ -4316,7 +4355,7 @@ void ModelAssembler::cleanupDeadNodeRefs(const std::set<int>& deadNodes,
                 ? "PNODE 가 사라졌습니다 — 강체의 기준 노드라 그냥 뺄 수 없습니다"
                 : "좌표계를 정의하는 노드입니다 — 빼면 좌표계가 사라집니다";
             std::vector<size_t> defs;
-            if (kw == dc.keyword) for (size_t m = 0; m < b.data.size(); ++m) defs.push_back(m);
+            if (deckscan::kwBare(deckscan::keywordToken(kw)) == dc.keyword) for (size_t m = 0; m < b.data.size(); ++m) defs.push_back(m);
             else defs.push_back(rsFirstCard(kw));
             for (size_t k : defs) {
                 if (k >= b.data.size()) continue;
@@ -4369,6 +4408,8 @@ void ModelAssembler::scanDeadReferences(const std::string& opName,
     const auto blocks = rsCollectBlocks(rawLines_);
     std::vector<bool> handled(blocks.size(), false);
     std::set<std::pair<int, std::string>> seen;   // (줄, 축) 중복 방지
+    // 아래 걸음은 블록마다 `g_rsCw` 를 그 블록의 칸 폭(키워드 끝 `+` `-` `%`)으로 둔다 — 예전엔 덱 폭 하나로 읽어 표준 덱의 `+` 블록에 든
+    // 죽은 PID 를 rc 0 으로 못 봤다(2026-12-22)
 
     // 인클루드 안은 (지운 노드를 빼고) 읽지 않았다. 거기에 이 PID·요소를 가리키는 자리가 있어도 못 찾으므로
     // '0 건' 이 사실이라고 말할 수 없다 — 완결성의 착각을 만들지 않도록 한 줄로 못 박는다. 읽은 갈래(아래 7a)는 읽었다고 적는다.
@@ -4413,6 +4454,7 @@ void ModelAssembler::scanDeadReferences(const std::string& opName,
     std::set<int> deadPartSets;
     for (size_t bi = 0; bi < blocks.size(); ++bi) {
         const auto& b = blocks[bi];
+        g_rsCw = b.w;
         if (!rsStarts(b.kw, "*SET_PART")) continue;
         handled[bi] = true;
         if (rsHas(b.kw, "_GENERATE")) {          // 범위 표기 — 칸 뜻이 다르다
@@ -4445,6 +4487,7 @@ void ModelAssembler::scanDeadReferences(const std::string& opName,
     const auto contactCard1 = rsContactCard1(rawLines_);
     for (size_t bi = 0; bi < blocks.size(); ++bi) {
         const auto& b = blocks[bi];
+        g_rsCw = b.w;
         if (!rsStarts(b.kw, "*CONTACT")) continue;
         handled[bi] = true;
         const auto at = contactCard1.find(b.kwLine);
@@ -4471,6 +4514,7 @@ void ModelAssembler::scanDeadReferences(const std::string& opName,
     // 3. 스칼라 PID 칸 — 보고만 한다
     for (size_t bi = 0; bi < blocks.size(); ++bi) {
         const auto& b = blocks[bi];
+        g_rsCw = b.w;
         for (const auto& sk : kScalarPidKws) {
             if (!rsStarts(b.kw, sk.prefix)) continue;
             if (sk.notSet && rsHas(b.kw, "_SET")) continue;
@@ -4488,6 +4532,7 @@ void ModelAssembler::scanDeadReferences(const std::string& opName,
     // 4. *DATABASE_HISTORY_PART (목록형) / *ELEMENT_MASS
     for (size_t bi = 0; bi < blocks.size(); ++bi) {
         const auto& b = blocks[bi];
+        g_rsCw = b.w;
         bool histPart = rsStarts(b.kw, "*DATABASE_HISTORY_PART") && !rsHas(b.kw, "_SET");
         bool elemMass = rsStarts(b.kw, "*ELEMENT_MASS");
         if (!histPart && !elemMass) continue;
@@ -4511,6 +4556,7 @@ void ModelAssembler::scanDeadReferences(const std::string& opName,
     // 5. 칸 자리를 확정하지 않은 키워드 — 존재만 알린다
     for (size_t bi = 0; bi < blocks.size(); ++bi) {
         const auto& b = blocks[bi];
+        g_rsCw = b.w;
         bool match = false;
         for (const char* p : kUnknownFieldKws) if (rsStarts(b.kw, p)) { match = true; break; }
         if (!match) continue;
@@ -4526,6 +4572,7 @@ void ModelAssembler::scanDeadReferences(const std::string& opName,
     // 6. EID 축 — 지워진 요소를 가리키는 카드
     for (size_t bi = 0; bi < blocks.size(); ++bi) {
         const auto& b = blocks[bi];
+        g_rsCw = b.w;
         bool setElem = (rsStarts(b.kw, "*SET_SOLID") || rsStarts(b.kw, "*SET_SHELL") ||
                         rsStarts(b.kw, "*SET_BEAM")  || rsStarts(b.kw, "*SET_TSHELL")) &&
                        !rsHas(b.kw, "_GENERATE");
@@ -4596,6 +4643,7 @@ void ModelAssembler::scanDeadReferences(const std::string& opName,
     std::set<int> deadNodeSets;
     for (size_t bi = 0; bi < blocks.size(); ++bi) {
         const auto& b = blocks[bi];
+        g_rsCw = b.w;
         // 어느 블록이 목록이고 어느 칸이 절점인가는 정본(`noderefs::listCardOf`·`listCardFields`)이다. `_ADD`·`_INTERSECT` 는
         // 구성원이 세트 ID 고(Vol_I 234873-234875), `_GENERAL` 은 칸 1 이 문자 OPTION 이며 E1..E7 의 뜻이 OPTION 마다
         // 다르다(234701-234779) — 노드로 훑으면 오탐이다. 예전 사본은 `_INTERSECT` 를 빼지 않아 교집합의 세트 ID 를
@@ -4634,6 +4682,7 @@ void ModelAssembler::scanDeadReferences(const std::string& opName,
     if (!deadNodeSets.empty()) {
         for (size_t bi = 0; bi < blocks.size(); ++bi) {
             const auto& b = blocks[bi];
+            g_rsCw = b.w;
             if (!rsStarts(b.kw, "*CONSTRAINED_NODAL_RIGID_BODY")) continue;
             handled[bi] = true;
             size_t k = rsFirstCard(b.kw);
@@ -4651,6 +4700,7 @@ void ModelAssembler::scanDeadReferences(const std::string& opName,
     for (size_t bi = 0; bi < blocks.size(); ++bi) {
         if (handled[bi]) continue;
         const auto& b = blocks[bi];
+        g_rsCw = b.w;
         bool skip = false;
         for (const char* p : kMaybeSkipKws) if (rsStarts(b.kw, p)) { skip = true; break; }
         if (skip) continue;
@@ -6793,10 +6843,9 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
     if (dynamicRelaxation_) {
         for (const auto& rawLine : rawLines_) {
             if (!deckscan::isKeywordLine(rawLine)) continue;   // 1열 규칙(리더와 같다)
-            std::string upper = rawLine;
-            std::transform(upper.begin(), upper.end(), upper.begin(), [](unsigned char c){ return (char)std::toupper(c); });
-            if (upper.substr(0, 32) == "*CONTROL_DYNAMIC_RELAXATION") hasDR = true;
-            if (upper.substr(0, 22) == "*CONTROL_TERMINATION") hasTermination = true;
+            const std::string kw = deckscan::kwBare(deckscan::keywordToken(rawLine));   // 접미사 · 꼬리글을 뗀 이름(예전엔 그런 줄을 못 찾아 둘째 카드를 더했다)
+            if (kw == "*CONTROL_DYNAMIC_RELAXATION") hasDR = true;
+            if (kw == "*CONTROL_TERMINATION") hasTermination = true;
         }
     }
 
@@ -8477,7 +8526,9 @@ bool ModelAssembler::applyIndentImpl(const IndentOperation& op, double E, double
     }
 
     double shellThk = 0.0;
+    std::map<int, double> ownT;   // 요소가 제 두께를 가진 셸(정본 `shellElementThickness`) — 섹션 T1 보다 앞선다. YAML shell_thickness 를 주면 그 값 하나
     if (isShellPart) {
+        if (op.shellThickness <= 0.0 && op.stress) ownT = shellElementThickness(rawLines_, baseMesh_);
         // Priority 1: YAML shell_thickness
         shellThk = op.shellThickness;
         // Priority 2: *SECTION_SHELL from K-file
@@ -8490,9 +8541,16 @@ bool ModelAssembler::applyIndentImpl(const IndentOperation& op, double E, double
                 }
             }
         }
-        if (shellThk <= 0.0 && op.stress) {
-            errorMessage_ = "Shell thickness required for stress. Use shell_thickness in YAML or *SECTION_SHELL in K-file.";
-            return false;
+        if (op.stress && (shellThk <= 0.0 || !ownT.empty())) {   // 예전엔 요소 두께를 보지 않아 위 · 아래 면 응력이 T1 의 것이었다(2026-12-22)
+            for (const auto& [eid, el] : baseMesh_.getElements()) {
+                if (el.partId != op.targetPid || el.type != ElementType::QUAD4 || removedElementIds_.count(eid)) continue;
+                const auto own = ownT.find(eid);
+                if (own == ownT.end() ? shellThk > 0.0 : own->second > 0.0) continue;
+                errorMessage_ = "Shell thickness required for stress. Use shell_thickness in YAML or *SECTION_SHELL in K-file.";
+                if (own != ownT.end())
+                    errorMessage_ += " (셸 요소 " + std::to_string(eid) + " 의 요소 두께(THIC 칸 · COMPOSITE 층 두께)를 읽지 못했거나 0 인데 섹션 T1 이 없다)";
+                return false;
+            }
         }
     }
 
@@ -8511,12 +8569,12 @@ bool ModelAssembler::applyIndentImpl(const IndentOperation& op, double E, double
     }
 
     // 7. Compute bending stress (BEFORE deformation, like bend)
-    bool doStress = op.stress && (thickness > 1e-12 || (isShellPart && shellThk > 0));
+    bool doStress = op.stress && (thickness > 1e-12 || (isShellPart && (shellThk > 0 || !ownT.empty())));
     if (doStress) {
         double nMid = (nMin + nMax) * 0.5;  // neutral surface
         bool hasYamlMat = (E > 0 && nu > 0 && nu < 0.5);
-        // For shell: effective half-thickness for curvature capping
-        double halfThk = isShellPart ? (shellThk * 0.5) : (thickness * 0.5);
+        // For shell: effective half-thickness for curvature capping (셸은 요소마다 — 아래)
+        const double partHalfThk = isShellPart && shellThk > 0 ? (shellThk * 0.5) : (thickness * 0.5);
 
         auto getPartMaterial = [&](double& matE, double& matNu) {
             matE = 0; matNu = 0;
@@ -8594,6 +8652,11 @@ bool ModelAssembler::applyIndentImpl(const IndentOperation& op, double E, double
             double hpp = profile.getCurvature(sd);
             if (std::abs(hpp) < 1e-15) return;
 
+            // 이 셸의 두께 — 요소의 것이 앞선다
+            double thk = shellThk;
+            if (const auto own = ownT.find(eid); elemIsShell && own != ownT.end()) thk = own->second;
+            const double halfThk = elemIsShell ? thk * 0.5 : partHalfThk;
+
             // Cap curvature so max bending strain <= 5%
             double strainLimit = 0.05;
             double hppMax = strainLimit / halfThk;
@@ -8621,9 +8684,9 @@ bool ModelAssembler::applyIndentImpl(const IndentOperation& op, double E, double
             if (matE <= 0) return;
 
             if (elemIsShell) {
-                // Shell: compute top (T=+1, d=+shellThk/2) and bottom (T=-1, d=-shellThk/2)
-                double dTop = shellThk * 0.5;
-                double dBot = -shellThk * 0.5;
+                // Shell: compute top (T=+1, d=+thk/2) and bottom (T=-1, d=-thk/2)
+                double dTop = thk * 0.5;
+                double dBot = -thk * 0.5;
 
                 StrainTensor strainTop, strainBot;
                 computeStrainFromCurvature(hpp, gradient, dTop, strainTop);
@@ -8636,7 +8699,7 @@ bool ModelAssembler::applyIndentImpl(const IndentOperation& op, double E, double
                 ElementResult er;
                 er.elementId = eid;
                 er.isShell = true;
-                er.shellThickness = shellThk;
+                er.shellThickness = thk;
                 er.stressTop = stressTop;
                 er.stressBottom = stressBot;
                 er.strain = strainTop;  // store top strain as representative
@@ -8775,6 +8838,35 @@ bool ModelAssembler::applyFormStrain(const FormStrainOperation& op) {
     int totalElements = 0;
     int processedParts = 0;
 
+    // ★요소가 제 두께를 가진 셸(*ELEMENT_SHELL_THICKNESS · _BETA · _MCID · COMPOSITE 층 합)은 *SECTION_SHELL T1 대신 그 두께로 센다(Vol_I — 요소 값이
+    //   앞선다 · 정본 `shellElementThickness`). YAML shell_thickness 를 주면 그 값 하나다. 예전엔 T1 하나로 세어 소성 변형률이 두께 비만큼 틀렸다(2026-12-22)
+    std::map<int, double> ownT;
+    if (op.shellThickness <= 0) ownT = shellElementThickness(rawLines_, baseMesh_);
+    struct OwnRange { int n = 0, bad = 0; double lo = std::numeric_limits<double>::max(), hi = 0.0; };
+    std::map<int, OwnRange> own;   // PID → 제 두께를 가진 셸의 수와 범위
+    for (const auto& [eid, t] : ownT) {
+        const auto* el = baseMesh_.getElement(eid);
+        if (!el || el->type != ElementType::QUAD4) continue;
+        OwnRange& o = own[el->partId];
+        if (!(t > 0.0)) { o.bad = eid; continue; }
+        ++o.n;
+        o.lo = std::min(o.lo, t);
+        o.hi = std::max(o.hi, t);
+    }
+    auto ownBadRefused = [&](int pid) {
+        const auto o = own.find(pid);
+        if (o == own.end() || o->second.bad == 0) return false;
+        errorMessage_ = "formstrain: PID " + std::to_string(pid) + " 의 셸 요소 " + std::to_string(o->second.bad) + " 의 요소 두께(THIC 칸 · COMPOSITE 층 두께)를 "
+                        "읽지 못했거나 0 인데 *SECTION_SHELL T1 이 없다 — 소성 변형률을 셀 수 없다. YAML shell_thickness 로 주거나 카드를 고쳐라";
+        return true;
+    };
+    auto tNote = [&](int pid, double secT) {
+        const auto o = own.find(pid);
+        if (o == own.end()) return std::to_string(secT);
+        return std::to_string(o->second.lo) + (o->second.hi > o->second.lo ? " ~ " + std::to_string(o->second.hi) : std::string()) + " (요소 두께 " +
+               std::to_string(o->second.n) + " 개" + (secT > 0 ? " · 나머지는 섹션 T1 " + std::to_string(secT) : std::string()) + ")";
+    };
+
     if (op.targetPid > 0) {
         // Single part mode
         auto partIt = baseMesh_.parts.find(op.targetPid);
@@ -8804,7 +8896,8 @@ bool ModelAssembler::applyFormStrain(const FormStrainOperation& op) {
                 thickness = secIt->second.thickness;
             }
         }
-        if (thickness <= 0) {
+        if (ownBadRefused(op.targetPid)) return false;
+        if (thickness <= 0 && !own.count(op.targetPid)) {
             infoMessages.push_back("  FormStrain: PID " + std::to_string(op.targetPid) +
                 " has no shell thickness - skipped");
             return true;
@@ -8814,7 +8907,7 @@ bool ModelAssembler::applyFormStrain(const FormStrainOperation& op) {
         //   「Unhandled error: map::at」)
         if (targetNodesOutsideMainRefused("formstrain", {op.targetPid}, "주 덱 절점 자리로 곡률을 셈하므로")) return false;
         ShellCurvature curvCalc;
-        auto results = curvCalc.compute(baseMesh_, op.targetPid, thickness, sigy, E, op.minCurvature);
+        auto results = curvCalc.compute(baseMesh_, op.targetPid, thickness, sigy, E, op.minCurvature, ownT);
 
         if (curvCalc.getNormalWarnings() > 0) {
             infoMessages.push_back("  FormStrain: WARNING - " +
@@ -8828,7 +8921,7 @@ bool ModelAssembler::applyFormStrain(const FormStrainOperation& op) {
             er.elementId = cr.elementId;
             er.isValid = true;
             er.isShell = true;
-            er.shellThickness = thickness;
+            er.shellThickness = cr.thickness;
             er.epsTop = cr.plasticStrain;
             er.epsBottom = cr.plasticStrain;
             // stress = 0 (springback relaxed state)
@@ -8839,7 +8932,7 @@ bool ModelAssembler::applyFormStrain(const FormStrainOperation& op) {
         if (!results.empty()) processedParts++;
 
         infoMessages.push_back("  FormStrain PID " + std::to_string(op.targetPid) +
-            ": t=" + std::to_string(thickness) + " SIGY=" + std::to_string(sigy) +
+            ": t=" + tNote(op.targetPid, thickness) + " SIGY=" + std::to_string(sigy) +
             " E=" + std::to_string(E) +
             " → " + std::to_string(results.size()) + " elements with EPS");
 
@@ -8848,25 +8941,26 @@ bool ModelAssembler::applyFormStrain(const FormStrainOperation& op) {
         for (const auto& [pid, part] : baseMesh_.parts) {
             // Check: shell section exists?
             auto secIt = baseMesh_.shellSections.find(part.sectionId);
-            if (secIt == baseMesh_.shellSections.end()) continue;
+            if (secIt == baseMesh_.shellSections.end() && !own.count(pid)) continue;
 
             double thickness = op.shellThickness;
-            if (thickness <= 0) {
+            if (thickness <= 0 && secIt != baseMesh_.shellSections.end()) {
                 thickness = secIt->second.thickness;
             }
-            if (thickness <= 0) continue;
+            if (thickness <= 0 && !own.count(pid)) continue;
 
             // Check: material with SIGY?
             auto matIt = baseMesh_.materials.find(part.materialId);
             if (matIt == baseMesh_.materials.end()) continue;
             if (matIt->second.sigy <= 0) continue;
+            if (ownBadRefused(pid)) return false;
 
             double E = matIt->second.E;
             double sigy = matIt->second.sigy;
 
             if (targetNodesOutsideMainRefused("formstrain", {pid}, "주 덱 절점 자리로 곡률을 셈하므로")) return false;   // 검토 D8 — 위 단일 파트 갈래와 같다
             ShellCurvature curvCalc;
-            auto results = curvCalc.compute(baseMesh_, pid, thickness, sigy, E, op.minCurvature);
+            auto results = curvCalc.compute(baseMesh_, pid, thickness, sigy, E, op.minCurvature, ownT);
 
             if (curvCalc.getNormalWarnings() > 0) {
                 infoMessages.push_back("  FormStrain: WARNING - " +
@@ -8879,7 +8973,7 @@ bool ModelAssembler::applyFormStrain(const FormStrainOperation& op) {
                 er.elementId = cr.elementId;
                 er.isValid = true;
                 er.isShell = true;
-                er.shellThickness = thickness;
+                er.shellThickness = cr.thickness;
                 er.epsTop = cr.plasticStrain;
                 er.epsBottom = cr.plasticStrain;
                 accumulatedResults_.push_back(er);
@@ -8889,7 +8983,7 @@ bool ModelAssembler::applyFormStrain(const FormStrainOperation& op) {
                 processedParts++;
                 totalElements += static_cast<int>(results.size());
                 infoMessages.push_back("  FormStrain PID " + std::to_string(pid) +
-                    ": t=" + std::to_string(thickness) + " SIGY=" + std::to_string(sigy) +
+                    ": t=" + tNote(pid, thickness) + " SIGY=" + std::to_string(sigy) +
                     " → " + std::to_string(results.size()) + " elements with EPS");
             }
         }
@@ -11437,47 +11531,9 @@ int ModelAssembler::parsePartIdFromLine(const std::string& line, int fw) const {
 // ============================================================================
 
 int ModelAssembler::findPartMid(int pid) const {
-    // Scan rawLines_ for *PART section matching pid → extract MID (field index 2)
-    bool inPart = false;
-    bool needTitle = false;
-    for (const auto& line : rawLines_) {
-        // Detect keyword
-        if (!line.empty() && line[0] == '*') {
-            std::string upper = line;
-            for (auto& c : upper) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-            // Match *PART and *PART_TITLE but not *PART_CONTACT, *PART_COMPOSITE etc.
-            if (upper.substr(0, 5) == "*PART" &&
-                (upper.find("_") == std::string::npos ||
-                 upper.find("*PART_TITLE") != std::string::npos)) {
-                inPart = true;
-                needTitle = true;  // *PART always has title line
-                continue;
-            }
-            inPart = false;
-            continue;
-        }
-        if (!inPart) continue;
-        // Skip comments
-        if (!line.empty() && line[0] == '$') continue;
-        if (needTitle) {
-            // Title line: skip it
-            needTitle = false;
-            continue;
-        }
-        // Data line: tokenize space-separated (fields can be variable width)
-        std::istringstream iss(line);
-        std::vector<int> fields;
-        std::string tok;
-        while (iss >> tok) {
-            try { fields.push_back(std::stoi(tok)); } catch (...) { break; }
-        }
-        // fields: [pid, secid, mid, ...]
-        if (fields.size() >= 3 && fields[0] == pid) {
-            return fields[2];  // MID
-        }
-        inPart = false;  // Only one data line per *PART
-    }
-    return -1;  // Not found
+    // `*PART` Card 1 의 셋째 칸(MID). 쌓인 파트 · 콤마 · 붙은 칸 · 키워드 끝 `+` 까지 파트 카드 찾기 하나가 읽는다 — 예전 사본은 블록의 첫
+    // 파트만 · 공백 토큰으로만 보아 그 밖의 파트는 MID 를 못 찾았고 merge 가 그 재질을 뺀 채 rc 0 으로 균질화했다(2026-12-22)
+    return rsIntField(rsFindPartCard(rawLines_, pid), 2);
 }
 
 std::string ModelAssembler::extractMaterialBlock(int origMid, int newMid, int fileFw) const {
@@ -12558,39 +12614,15 @@ bool ModelAssembler::calculateWarpagePrestress(
             }
             partShellT[p] = t;
         }
-        std::set<int> shellIds;
-        for (const auto* e : shells) shellIds.insert(e->id);
         long long badEid = 0, noSecEid = 0;
-        forEachGridCard(rawLines_, baseMesh_, [&](const GridCard& c) {
-            if (c.family != ElemFamily::SHELL || !c.thicknessCard || !pidSet.count(deckscan::fieldInt(c.f, 1))) return;
-            const int eid = deckscan::fieldInt(c.f, 0);
-            if (!shellIds.count(eid) || badEid || noSecEid) return;
-            const double t = shellCardMeanThickness(rawLines_, c, partShellT[deckscan::fieldInt(c.f, 1)]);
-            if (!(t >= 0.0)) { badEid = eid; return; }          // 못 읽은 칸 · 음수
-            if (t == 0.0) { noSecEid = eid; return; }
-            elemT[eid] = t;
-        });
-        // ★COMPOSITE 셸(`*ELEMENT_SHELL_COMPOSITE` · `_LONG`)의 두께는 층 두께의 합이다(2026-12-04 · 사용자 결정 「COMPOSITE 를 아는 걸음
-        //   전부」 — 설명서 「The thickness of each shell is the summation of the integration point thicknesses」 · 「these values overrule
-        //   values specified elsewhere」 — 섹션 T1 을 덮는다). 예전엔 섹션 T1 을 썼고 없으면 rc 1 이었다. 층 줄은 리더가 담은 덧카드 원문
+        // THIC1-4 의 평균 · COMPOSITE 는 층 두께의 합(2026-12-04 · 사용자 결정 「COMPOSITE 를 아는 걸음 전부」) — 정본 `shellElementThickness`
+        const auto ownT = shellElementThickness(rawLines_, baseMesh_);
         for (const auto* e : shells) {
-            if (badEid) break;
-            const auto* v = baseMesh_.variantOf(e->id);
-            if (!v || v->kw < 0 || static_cast<size_t>(v->kw) >= baseMesh_.variantKeywords.size()) continue;
-            const std::string& kw = baseMesh_.variantKeywords[static_cast<size_t>(v->kw)];
-            if (kw.rfind("*ELEMENT_SHELL", 0) != 0 || kw.find("COMPOSITE") == std::string::npos) continue;
-            const bool lng = kw.find("_LONG") != std::string::npos;
-            double sum = 0.0;
-            size_t plies = 0;
-            for (const auto& l : v->extra)
-                for (const auto& ply : compositePlies(l, v->fw, lng)) {
-                    if (!(ply.thick >= 0.0)) { badEid = e->id; break; }
-                    sum += ply.thick;
-                    ++plies;
-                }
-            if (badEid) break;
-            if (plies > 0 && sum > 0.0) elemT[e->id] = sum;
-            else elemT.erase(e->id);
+            const auto it = ownT.find(e->id);
+            if (it == ownT.end()) continue;
+            if (!(it->second >= 0.0)) { badEid = e->id; break; }          // 못 읽은 칸 · 음수
+            if (it->second == 0.0) { noSecEid = e->id; break; }
+            elemT[e->id] = it->second;
         }
         if (badEid) {
             errorMessage_ = "warpage: 셸 요소 " + std::to_string(badEid) + " 의 요소 두께(*ELEMENT_SHELL_THICKNESS 의 THIC 칸 · COMPOSITE 층 두께)를 "
@@ -15874,6 +15906,7 @@ static std::string mw_trim(const std::string& s) {
 }
 // 10 칸 카드를 칸으로 — LONG(20 칸) 덱의 카드는 `w` 20 으로 준다(2026-11-22 · 예전엔 늘 10 으로 읽어 「PID 1 not found」 로 멈췄다)
 static std::vector<std::string> mw_tok10(const std::string& line, int w = 10) {
+    if (line.find(',') != std::string::npos) return kw_tok10(line, w);   // 쉼표 줄은 자유 형식(예전엔 10 칸으로 잘라 그 파트 · 번호를 놓쳤다)
     std::vector<std::string> v;
     for (size_t i = 0; i < line.size(); i += (size_t)w)
         v.push_back(mw_trim(line.substr(i, std::min((size_t)w, line.size()-i))));
@@ -15883,6 +15916,13 @@ static std::vector<std::string> mw_tok10(const std::string& line, int w = 10) {
 static int mw_cardW(const std::vector<std::string>& lines, int given) {
     if (given > 0) return given;
     return deckFieldWidth(lines) >= 20 ? 20 : 10;
+}
+// *PART(· _TITLE) 줄인가 — 폭 접미사 · 꼬리글을 떼고 보고, 그 블록의 칸 폭을 cw 에 준다(`+` 20 · `-` `%` 10 · 없으면 덱 폭). 예전엔 글자 그대로
+// 같은 줄만 *PART 로 보아 `*PART+` 의 파트가 옛 재질 · 섹션을 같이 쓰는 줄 모르고 그 정의를 지웠다(rc 0 · 2026-12-22)
+static bool mw_partKw(const std::string& kwLine, int deckCw, int& cw) {
+    cw = kw_cardWidth(kwLine, deckCw);
+    const std::string kw = deckscan::kwBare(deckscan::keywordToken(kwLine));
+    return kw == "*PART" || kw == "*PART_TITLE";
 }
 static std::string mw_upper(std::string s) {
     for (auto& c : s) c = (char)std::toupper((unsigned char)c);
@@ -15904,7 +15944,7 @@ struct MwBundle {
     std::vector<std::string> cards;
     int bundlePid=0, bundleSecid=0, bundleMid=0, bundleHgid=0;
 };
-struct MwPartInfo { int pid=0,secid=0,mid=0,hgid=0,dataLine=-1; };
+struct MwPartInfo { int pid=0,secid=0,mid=0,hgid=0,dataLine=-1,w=10; };   // w — 그 *PART 블록의 칸 폭
 
 static int mw_resolveInt(const std::string& tok, const std::vector<MwParam>& params) {
     if (!tok.empty() && tok[0]=='&') {
@@ -15977,18 +16017,19 @@ static MwBundle mw_parseBundle(const std::string& path) {
 }
 
 static int mw_scanMaxId(const std::vector<std::string>& lines, const std::string& prefix, int cw = 0) {
-    cw = mw_cardW(lines, cw);
+    const int deckCw = cw = mw_cardW(lines, cw);
     int maxId=0;
     bool active=false; bool hasTitle=false; bool titleDone=false;
     for (const auto& ln : lines) {
         std::string tr = mw_trim(ln);
-        if (tr.empty()) continue;
+        if (tr.empty()) { if (active) titleDone=true; continue; }   // 제목 자리의 빈 줄은 빈 제목(예전엔 번호 줄을 제목으로 버렸다)
         if (KooRemapper::deckscan::isKeywordLine(ln)) {
             std::string up = mw_upper(tr);
             if (up.rfind(mw_upper(prefix),0)==0) {
                 active=true;
                 hasTitle=(up.find("_TITLE")!=std::string::npos);
                 titleDone=!hasTitle;
+                cw=kw_cardWidth(ln, deckCw);
             } else { active=false; }
             continue;
         }
@@ -16009,15 +16050,14 @@ static bool mw_cardPid(const std::string& ln, int cw) {
 }
 
 static MwPartInfo mw_getPartInfo(const std::vector<std::string>& lines, int targetPid, int cw = 0) {
-    cw = mw_cardW(lines, cw);
+    const int deckCw = cw = mw_cardW(lines, cw);
     MwPartInfo info;
     bool inPart=false; bool titleDone=false;
     for (int i=0; i<(int)lines.size(); ++i) {
         std::string tr = mw_trim(lines[i]);
         if (tr.empty()) { if (inPart && !titleDone) titleDone = true; continue; }   // 제목 자리의 빈 줄은 빈 제목(검토 D12)
         if (KooRemapper::deckscan::isKeywordLine(lines[i])) {
-            std::string up=mw_upper(tr);
-            inPart=(up=="*PART"||up=="*PART_TITLE"); titleDone=false; continue;
+            inPart=mw_partKw(lines[i], deckCw, cw); titleDone=false; continue;
         }
         if (!inPart||tr[0]=='$') continue;
         if (!titleDone) { titleDone=true; continue; }
@@ -16030,7 +16070,7 @@ static MwPartInfo mw_getPartInfo(const std::vector<std::string>& lines, int targ
                     info.pid=pid; info.secid=std::stoi(toks[1]);
                     info.mid=std::stoi(toks[2]);
                     info.hgid=(toks.size()>=5 && !toks[4].empty()) ? std::stoi(toks[4]) : 0;
-                    info.dataLine=i; return info;
+                    info.dataLine=i; info.w=cw; return info;
                 }
             } catch(...) {}
         }
@@ -16043,14 +16083,13 @@ static MwPartInfo mw_getPartInfo(const std::vector<std::string>& lines, int targ
 static bool mw_isSharedExcludeSet(const std::vector<std::string>& lines,
                                     int fieldIdx, int targetId,
                                     const std::set<int>& excludeSet, int cw = 0) {
-    cw = mw_cardW(lines, cw);
+    const int deckCw = cw = mw_cardW(lines, cw);
     bool inPart=false; bool titleDone=false;
     for (const auto& ln : lines) {
         std::string tr = mw_trim(ln);
         if (tr.empty()) { if (inPart && !titleDone) titleDone = true; continue; }   // 제목 자리의 빈 줄은 빈 제목(검토 D12)
         if (KooRemapper::deckscan::isKeywordLine(ln)) {
-            std::string up=mw_upper(tr);
-            inPart=(up=="*PART"||up=="*PART_TITLE"); titleDone=false; continue;
+            inPart=mw_partKw(ln, deckCw, cw); titleDone=false; continue;
         }
         if (!inPart||tr[0]=='$') continue;
         if (!titleDone) { titleDone=true; continue; }
@@ -16084,28 +16123,21 @@ static std::string mw_resolveLine(const std::string& line,
 }
 
 static std::string mw_updatePartLine(const std::string& ln, int newSecid, int newMid, int newHgid, int cw = 10) {
-    // 칸 자리는 카드 폭으로 — LONG 덱은 20 칸(SECID 20 · MID 40 · HGID 80)
-    std::string r = ln;
-    while ((int)r.size()<5*cw) r+=' ';
-    auto setF = [&](int start, int w, int v) {
-        std::string vs=std::to_string(v);
-        if ((int)vs.size()>w) vs=vs.substr(vs.size()-w);
-        r.replace(start, w, std::string(w-(int)vs.size(),' ')+vs);
-    };
-    setF(cw,cw,newSecid); setF(2*cw,cw,newMid); setF(4*cw,cw,newHgid);
-    return r;
+    // 칸 자리는 카드 폭으로 — LONG 덱은 20 칸(SECID 20 · MID 40 · HGID 80). 쉼표 줄은 고정폭으로 바꿔 쓴다(`kw_setField`)
+    std::string r = kw_setField(ln, cw, cw, std::to_string(newSecid));
+    r = kw_setField(r, 2*cw, cw, std::to_string(newMid));
+    return kw_setField(r, 4*cw, cw, std::to_string(newHgid));
 }
 
 static std::vector<int> mw_getAllPartPids(const std::vector<std::string>& lines, int cw = 0) {
-    cw = mw_cardW(lines, cw);
+    const int deckCw = cw = mw_cardW(lines, cw);
     std::vector<int> pids;
     bool inPart=false; bool titleDone=false;
     for (const auto& ln : lines) {
         std::string tr = mw_trim(ln);
         if (tr.empty()) { if (inPart && !titleDone) titleDone = true; continue; }   // 제목 자리의 빈 줄은 빈 제목(검토 D12)
         if (KooRemapper::deckscan::isKeywordLine(ln)) {
-            std::string up=mw_upper(tr);
-            inPart=(up=="*PART"||up=="*PART_TITLE"); titleDone=false; continue;
+            inPart=mw_partKw(ln, deckCw, cw); titleDone=false; continue;
         }
         if (!inPart||tr[0]=='$') continue;
         if (!titleDone) { titleDone=true; continue; }
@@ -16119,15 +16151,14 @@ static std::vector<int> mw_getAllPartPids(const std::vector<std::string>& lines,
 // Find all PIDs whose MID field (toks[2]) is in targetMids
 static std::vector<int> mw_getPidsByMid(const std::vector<std::string>& lines,
                                           const std::set<int>& targetMids, int cw = 0) {
-    cw = mw_cardW(lines, cw);
+    const int deckCw = cw = mw_cardW(lines, cw);
     std::vector<int> pids;
     bool inPart=false; bool titleDone=false;
     for (const auto& ln : lines) {
         std::string tr = mw_trim(ln);
         if (tr.empty()) { if (inPart && !titleDone) titleDone = true; continue; }   // 제목 자리의 빈 줄은 빈 제목(검토 D12)
         if (KooRemapper::deckscan::isKeywordLine(ln)) {
-            std::string up=mw_upper(tr);
-            inPart=(up=="*PART"||up=="*PART_TITLE"); titleDone=false; continue;
+            inPart=mw_partKw(ln, deckCw, cw); titleDone=false; continue;
         }
         if (!inPart||tr[0]=='$') continue;
         if (!titleDone) { titleDone=true; continue; }
@@ -16501,7 +16532,7 @@ bool ModelAssembler::applyMatswap(const MatswapOperation& op, const std::string&
             int appliedMid   = (newMid  >=0) ? newMid   : info2.mid;
             int appliedHgid  = (newHgid >=0) ? newHgid  : info2.hgid;
             rawLines_[info2.dataLine] = mw_updatePartLine(
-                rawLines_[info2.dataLine], appliedSecid, appliedMid, appliedHgid, mw_cardW(rawLines_, 0));
+                rawLines_[info2.dataLine], appliedSecid, appliedMid, appliedHgid, info2.w);
             infoMessages.push_back("[matswap] Updated PID " + std::to_string(pid) +
                                    " -> SECID=" + std::to_string(appliedSecid) +
                                    " MID=" + std::to_string(appliedMid) +
@@ -16929,7 +16960,7 @@ static int md_readIntField(const std::string& line, int startCol, int width) {
 // 그 열 카드를 다른 MID 의 파트가 가리키는지(S5) 본다
 struct MdPartThermalRef { int pid = 0, mid = 0, tmid = 0; };
 static std::vector<MdPartThermalRef> md_partThermalRefs(const std::vector<std::string>& lines, int cw = 0) {
-    cw = mw_cardW(lines, cw);
+    const int deckCw = cw = mw_cardW(lines, cw);
     std::vector<MdPartThermalRef> out;
     bool inPart = false, titleDone = false;
     for (const auto& ln : lines) {
@@ -16939,8 +16970,7 @@ static std::vector<MdPartThermalRef> md_partThermalRefs(const std::vector<std::s
             continue;
         }
         if (deckscan::isKeywordLine(ln)) {
-            const std::string up = mw_upper(tr);
-            inPart = (up == "*PART" || up == "*PART_TITLE");
+            inPart = mw_partKw(ln, deckCw, cw);
             titleDone = false;
             continue;
         }
@@ -16978,7 +17008,7 @@ static std::set<int> md_thermalTmids(const std::vector<std::string>& lines, int 
             if (lt.empty() || lt[0] == '$') continue;
             if (deckscan::isKeywordLine(lines[j])) break;
             if (title) { title = false; continue; }
-            const auto toks = mw_tok10(lines[j], cw);
+            const auto toks = mw_tok10(lines[j], kw_cardWidth(lines[i], cw));
             try {
                 const int id = toks.empty() ? 0 : std::stoi(toks[0]);
                 if (id > 0) out.insert(id);
@@ -17075,7 +17105,7 @@ static std::vector<std::string> md_substituteCardPid(const std::string& cardText
 }
 
 static std::string md_updatePartTmid(const std::string& partDataLine, int tmid, int cw = 10) {
-    return md_setField(partDataLine, 7 * cw, cw, tmid);   // TMID 는 여덟째 칸 — LONG 이면 칸 폭 20
+    return kw_setField(partDataLine, 7 * cw, cw, std::to_string(tmid));   // TMID 는 여덟째 칸 — LONG 이면 칸 폭 20
 }
 
 // newSid — 이 덱에 새로 쓰는 세트 번호(공용 세트 커서에서 받는다 · 3차 3판 L-16). DB 카드의 세트 번호는 DB 관례(DB MID + 800000)다 —
@@ -18073,7 +18103,7 @@ bool ModelAssembler::applyMatdb(const MatdbOperation& op, const std::string& con
             if (lt.empty() || lt[0] == '$') { ++j; continue; }
             if (deckscan::isKeywordLine(rawLines_[j])) break;
             if (hasT && !st) { st = true; ++j; continue; }
-            auto toks = mw_tok10(rawLines_[j], mw_cardW(rawLines_, 0));
+            auto toks = mw_tok10(rawLines_[j], kw_cardWidth(rawLines_[i], mw_cardW(rawLines_, 0)));
             if (!toks.empty()) {
                 int id = 0;
                 try { id = std::stoi(toks[0]); } catch (...) {}
@@ -18093,7 +18123,7 @@ bool ModelAssembler::applyMatdb(const MatdbOperation& op, const std::string& con
                         // expansion: id is PID, find its MID
                         auto info = mw_getPartInfo(rawLines_, id);
                         if (info.dataLine >= 0) {
-                            auto ptoks = mw_tok10(rawLines_[info.dataLine], mw_cardW(rawLines_, 0));
+                            auto ptoks = mw_tok10(rawLines_[info.dataLine], info.w);
                             if (ptoks.size() > 2) {
                                 int pmid = 0;
                                 try { pmid = std::stoi(ptoks[2]); } catch (...) {}
@@ -18159,7 +18189,7 @@ bool ModelAssembler::applyMatdb(const MatdbOperation& op, const std::string& con
             for (int pid : pids) {
                 auto info = mw_getPartInfo(rawLines_, pid);
                 if (info.dataLine >= 0)
-                    rawLines_[info.dataLine] = md_updatePartTmid(rawLines_[info.dataLine], newTmidOf[mi.modelMid], mw_cardW(rawLines_, 0));
+                    rawLines_[info.dataLine] = md_updatePartTmid(rawLines_[info.dataLine], newTmidOf[mi.modelMid], info.w);
             }
         }
 
@@ -18546,144 +18576,70 @@ static std::string ld_generateLoadSegmentSet(int ssid, int lcid, double sf) {
     return ss.str();
 }
 
-// Find tied contacts involving a PID, return their segment set IDs
-// foundPartBased: set true when contact uses SSTYP=3 (part ID, no segment set)
-static std::vector<int> ld_findTiedContactSegSets(
-        const std::vector<std::string>& rawLines,
-        int pid, int contactId, bool& foundPartBased) {
-    std::vector<int> ssids;
-    foundPartBased = false;
-    bool inContact = false;
-    bool isTied = false;
-    bool hasTitle = false;
-    bool needTitle = false;
-    int cardNum = 0;
-    int ssid=0, msid=0, sstyp=0, mstyp=0;
-    int contactCounter = 0;
-    std::string contactTitle;
-
-    auto processContact = [&]() {
-        if (!isTied) return;
-        bool matchSlave = false, matchMaster = false;
-        if (contactId > 0) {
-            if (contactCounter == contactId) { matchSlave = true; matchMaster = true; }
-        } else {
-            if (sstyp == 3 && ssid == pid) matchSlave = true;
-            if (mstyp == 3 && msid == pid) matchMaster = true;
-            // SSTYP=0: check title for PID reference (e.g. "AUTO_PID10_PID11")
-            if (!matchSlave && !matchMaster && !contactTitle.empty()) {
-                std::string pidStr = "PID" + std::to_string(pid);
-                if (contactTitle.find(pidStr) != std::string::npos) {
-                    matchSlave = true;
-                    matchMaster = true;
-                }
-            }
-        }
-        if (matchSlave) {
-            if (sstyp == 0 || sstyp == 2) ssids.push_back(ssid);
-            else if (sstyp == 3) foundPartBased = true;
-        }
-        if (matchMaster) {
-            if (mstyp == 0 || mstyp == 2) ssids.push_back(msid);
-            else if (mstyp == 3) foundPartBased = true;
-        }
-    };
-
-    for (int i = 0; i < (int)rawLines.size(); ++i) {
-        const auto& line = rawLines[i];
-        if (!line.empty() && line[0] == '*') {
-            if (inContact) processContact();
-
-            std::string up = line;
-            for (auto& c : up) c = (char)std::toupper((unsigned char)c);
-            if (up.find("*CONTACT_") == 0) {
-                inContact = true;
-                isTied = (up.find("TIED") != std::string::npos);
-                hasTitle = (up.find("_TITLE") != std::string::npos ||
-                            up.find("_ID") != std::string::npos);
-                needTitle = hasTitle;
-                cardNum = 0;
-                ssid = msid = sstyp = mstyp = 0;
-                contactCounter++;
-                contactTitle.clear();
-                continue;
-            }
-            inContact = false;
-            continue;
-        }
-        if (!inContact) continue;
-        if (!line.empty() && line[0] == '$') continue;
-        if (needTitle) {
-            contactTitle = line;
-            // Trim
-            while (!contactTitle.empty() && (contactTitle.back() == ' ' || contactTitle.back() == '\r'))
-                contactTitle.pop_back();
-            needTitle = false;
-            continue;
-        }
-        cardNum++;
-        if (cardNum == 1) {
-            auto tok = [&](int start, int len) -> int {
-                if (start >= (int)line.size()) return 0;
-                std::string s = line.substr(start, std::min(len, (int)line.size()-start));
-                try { return std::stoi(s); } catch(...) { return 0; }
-            };
-            ssid  = tok(0, 10);
-            msid  = tok(10, 10);
-            sstyp = tok(20, 10);
-            mstyp = tok(30, 10);
-        }
-    }
-    if (inContact) processContact();
-    return ssids;
+// `*SET_SEGMENT` 의 면 — 정본(`ct_parseSets` · `ct_setMembers` — 칸 폭 · 콤마 · 빈 제목 줄 · `_ADD`)으로 푼다. 못 풀면 빈 목록과 까닭
+static std::vector<std::array<int,4>> ld_segmentSetFaces(const std::vector<SetDef>& sets, int sid, std::string& why) {
+    const auto m = ct_setMembers(sets, sid, "SEGMENT");
+    if (!m.found) why = "세그먼트 세트 " + std::to_string(sid) + " 가 주 덱에 없다";
+    else if (!m.resolved) why = "세그먼트 세트 " + std::to_string(sid) + " 를 풀지 못했다(" + m.why + ")";
+    else if (m.segments.empty()) why = "세그먼트 세트 " + std::to_string(sid) + " 에 면이 없다";
+    return m.resolved ? m.segments : std::vector<std::array<int,4>>{};
 }
 
-// Parse existing segment set faces from rawLines
-static std::vector<std::array<int,4>> ld_parseSetSegmentFaces(
-        const std::vector<std::string>& rawLines, int setId) {
+// select: tied 가 고른 것 — 세그먼트 세트의 면이거나, 접촉이 파트(· 파트 세트 · 전체)로 걸려 그 파트의 겉면
+struct LdTied {
+    bool hit = false;         // 맞는 tied 접촉이 있다
+    bool partBased = false;
     std::vector<std::array<int,4>> faces;
-    bool inSet = false;
-    bool needTitle = false;
-    bool needData = true;
-    bool foundHeader = false;
-    for (const auto& line : rawLines) {
-        if (!line.empty() && line[0] == '*') {
-            std::string up = line;
-            for (auto& c : up) c = (char)std::toupper((unsigned char)c);
-            if (up.find("*SET_SEGMENT") == 0) {
-                if (inSet && foundHeader) return faces;
-                inSet = true;
-                needTitle = (up.find("_TITLE") != std::string::npos);
-                needData = true;
-                foundHeader = false;
-                continue;
-            }
-            if (inSet && foundHeader) return faces;
-            inSet = false;
-            continue;
-        }
-        if (!inSet) continue;
-        if (!line.empty() && line[0] == '$') continue;
-        if (needTitle) { needTitle = false; continue; }
-        if (needData) {
-            std::istringstream iss(line);
-            int sid = 0;
-            if (iss >> sid && sid == setId) foundHeader = true;
-            needData = false;
-            continue;
-        }
-        if (!foundHeader) { inSet = false; continue; }
-        auto tok = [&](int start, int len) -> int {
-            if (start >= (int)line.size()) return 0;
-            std::string s = line.substr(start, std::min(len, (int)line.size()-start));
-            try { return std::stoi(s); } catch(...) { return 0; }
-        };
-        int n1 = tok(0,10), n2 = tok(10,10), n3 = tok(20,10), n4 = tok(30,10);
-        if (n1 > 0 && n2 > 0 && n3 > 0) {
-            faces.push_back({n1, n2, n3, n4});
+    std::string why;          // 못 고른 까닭
+};
+
+// 파트 pid 의 tied 접촉(contactId 를 주면 그 접촉 하나 — ID 카드의 CID, 그 CID 가 없으면 덱에서 몇째 *CONTACT 인가)을 정본 접촉 파서로 찾는다.
+// ⚠ 예전엔 여기서 직접 10 칸씩 잘라 `_MPP` 의 MPP 카드를 Card 1 로 읽고, LONG · `+` · 콤마 카드의 SSID 를 못 읽고, SURFATYP 2(파트 세트) 번호를
+//   세그먼트 세트로 찾았다 — 면 0 개인 하중을 rc 0 으로 냈다(2026-12-22)
+static LdTied ld_tiedFaces(const std::vector<ContactDef>& contacts, const std::vector<SetDef>& sets, int pid, int contactId) {
+    LdTied r;
+    const ContactDef* one = nullptr;
+    if (contactId > 0) {
+        for (const auto& c : contacts) if (c.idCid == contactId) { one = &c; break; }
+        if (!one && contactId <= static_cast<int>(contacts.size())) one = &contacts[static_cast<size_t>(contactId) - 1];
+        if (!one) { r.why = "contact_id " + std::to_string(contactId) + " 인 접촉이 주 덱에 없다(접촉 " + std::to_string(contacts.size()) + " 개)"; return r; }
+        if (one->type.find("TIED") == std::string::npos) {
+            r.why = "contact_id " + std::to_string(contactId) + " 는 " + one->fullKeyword + " 다 — tied 접촉이 아니다";
+            return r;
         }
     }
-    return faces;
+    const std::string pidStr = "PID" + std::to_string(pid);
+    auto titleHasPid = [&](const std::string& t) {   // "AUTO_PID10_PID11" — 번호 전체가 맞을 때만(예전엔 파트 1 이 PID10 에 걸렸다)
+        for (size_t at = t.find(pidStr); at != std::string::npos; at = t.find(pidStr, at + 1))
+            if (at + pidStr.size() >= t.size() || !std::isdigit(static_cast<unsigned char>(t[at + pidStr.size()]))) return true;
+        return false;
+    };
+    for (const auto& c : contacts) {
+        if (one ? &c != one : c.type.find("TIED") == std::string::npos) continue;
+        const int id[2] = {c.ssid, c.msid}, styp[2] = {c.sstyp, c.mstyp};
+        bool part[2];
+        for (int s = 0; s < 2; ++s)
+            part[s] = (styp[s] == 3 && id[s] == pid) || (styp[s] == 2 && ct_setHas(sets, id[s], "PART", pid) == 1) || styp[s] == 5;
+        if (!one && !part[0] && !part[1] && !titleHasPid(c.title)) continue;
+        for (int s = 0; s < 2; ++s) {
+            const std::string side = std::string(r.why.empty() ? "" : " · ") + (s == 0 ? "SURFA " : "SURFB ");
+            if (part[s]) { r.hit = r.partBased = true; continue; }
+            if (styp[s] != 0) {
+                r.why += side + (styp[s] == 3 ? "파트 " + std::to_string(id[s]) :
+                                 styp[s] == 2 ? "파트 세트 " + std::to_string(id[s]) + "(파트 " + std::to_string(pid) + " 가 없거나 못 푼다)" :
+                                 "SURFTYP " + std::to_string(styp[s]) + " 세트 " + std::to_string(id[s]));
+                continue;
+            }
+            if (part[0] || part[1]) continue;   // 다른 쪽이 이 파트다 — 상대 면에는 걸지 않는다
+            std::string why;
+            const auto f = ld_segmentSetFaces(sets, id[s], why);
+            r.faces.insert(r.faces.end(), f.begin(), f.end());
+            if (!f.empty()) r.hit = true;
+            else r.why += side + why;
+        }
+    }
+    if (one && !r.hit) r.why = "접촉 " + std::to_string(contactId) + "(" + one->fullKeyword + ")에서 파트 " + std::to_string(pid) + " 의 면을 찾지 못했다 — " + r.why;
+    return r;
 }
 
 } // anonymous namespace
@@ -18717,6 +18673,25 @@ bool ModelAssembler::applyLoad(const LoadOperation& op) {
     int nextCurveId = std::max({ld_findMaxCurveId(rawLines_), inclMax(ld_findMaxCurveId), addedMax(ld_findMaxCurveId)}) + 1;
     std::vector<std::string> insertBlocks;
     int loadCount = 0;
+
+    // 접촉 · 세트 표 — tied · 세트의 면을 읽을 때 한 번만(덱 전체를 훑는다). 앞 op 이 더한 블록은 늘 표준 칸이라 따로 읽는다
+    std::vector<ContactDef> deckContacts, newContacts;
+    std::vector<SetDef> tiedSets;
+    bool contactsRead = false;
+    auto readContacts = [&]() {
+        if (contactsRead) return;
+        contactsRead = true;
+        std::vector<std::string> added;
+        for (const auto& block : addedKeywordBlocks_) {
+            std::istringstream bss(block);
+            for (std::string l; std::getline(bss, l);) added.push_back(l);
+        }
+        deckContacts = ct_parseContacts(rawLines_);
+        newContacts = ct_parseContacts(added);
+        tiedSets = ct_parseSets(rawLines_);
+        for (auto& s : ct_parseSets(added)) tiedSets.push_back(std::move(s));
+        ct_resolveSetRanges(tiedSets, baseMesh_);
+    };
 
     for (int li = 0; li < (int)op.loads.size(); ++li) {
         const auto& lc = op.loads[li];
@@ -18759,51 +18734,40 @@ bool ModelAssembler::applyLoad(const LoadOperation& op) {
             }
             existingSetId = lc.setId;
             if (lc.mode == "force") {
-                selectedFaces = ld_parseSetSegmentFaces(rawLines_, lc.setId);
+                std::string why;
+                readContacts();
+                selectedFaces = ld_segmentSetFaces(tiedSets, lc.setId, why);
+                if (selectedFaces.empty()) {
+                    errorMessage_ = "load: select: set — " + why + ". 총 힘을 나눌 면이 없어 출력 파일을 쓰지 않았습니다";
+                    return false;
+                }
                 selectedFaceInfos = ld_buildFaceInfo(selectedFaces, baseMesh_);
             }
 
         } else if (lc.select == "tied") {
-            bool foundPartBased = false;
-            auto ssids = ld_findTiedContactSegSets(rawLines_, pid, lc.contactId, foundPartBased);
-            if (!ssids.empty()) {
-                for (int sid : ssids) {
-                    auto faces = ld_parseSetSegmentFaces(rawLines_, sid);
-                    selectedFaces.insert(selectedFaces.end(), faces.begin(), faces.end());
-                }
-            }
-
+            readContacts();
+            LdTied tied = ld_tiedFaces(deckContacts, tiedSets, pid, lc.contactId);
             // Also scan addedKeywordBlocks_ for contacts created in same pipeline
-            if (ssids.empty() && !foundPartBased && !addedKeywordBlocks_.empty()) {
-                std::vector<std::string> extraLines;
-                for (const auto& block : addedKeywordBlocks_) {
-                    std::istringstream bss(block);
-                    std::string bline;
-                    while (std::getline(bss, bline)) extraLines.push_back(bline);
-                }
-                bool foundPartBased2 = false;
-                auto ssids2 = ld_findTiedContactSegSets(extraLines, pid, lc.contactId, foundPartBased2);
-                if (!ssids2.empty()) {
-                    for (int sid : ssids2) {
-                        auto faces = ld_parseSetSegmentFaces(extraLines, sid);
-                        std::cout << "[load] DEBUG: segment set " << sid << " has " << faces.size() << " faces\n";
-                        selectedFaces.insert(selectedFaces.end(), faces.begin(), faces.end());
-                    }
-                } else if (foundPartBased2) {
-                    foundPartBased = true;
-                }
-                if (!ssids2.empty()) ssids.insert(ssids.end(), ssids2.begin(), ssids2.end());
+            if (!tied.hit && !newContacts.empty()) {
+                LdTied more = ld_tiedFaces(newContacts, tiedSets, pid, lc.contactId);
+                if (more.hit) tied = std::move(more);
             }
-
-            if (!ssids.empty()) {
-                // Already collected faces above
-            } else if (foundPartBased) {
-                // Part-based tied (SSTYP=3): extract surface of this PID
+            if (!tied.faces.empty()) {
+                selectedFaces = std::move(tied.faces);
+            } else if (tied.partBased) {
+                // Part-based tied (SSTYP=3 · 파트 세트 · 전체): extract surface of this PID
                 selectedFaces = ld_extractSurface(baseMesh_, pid);
+            } else if (lc.contactId > 0 || !tied.why.empty()) {
+                errorMessage_ = "load: select: tied — " + tied.why + ". 하중을 걸 면이 없어 출력 파일을 쓰지 않았습니다";
+                return false;
             } else {
                 std::cout << "[load] WARNING: No tied contacts found for PID=" << pid
                           << ", extracting surface directly\n";
                 selectedFaces = ld_extractSurface(baseMesh_, pid);
+            }
+            if (selectedFaces.empty()) {
+                errorMessage_ = "load: select: tied — 파트 " + std::to_string(pid) + " 의 겉면을 찾지 못했다. 하중을 걸 면이 없어 출력 파일을 쓰지 않았습니다";
+                return false;
             }
             // Apply direction+angle filter on tied segments
             selectedFaceInfos = ld_buildFaceInfo(selectedFaces, baseMesh_);
@@ -20666,135 +20630,67 @@ bool ModelAssembler::applyControl(const ControlOperation& op) {
         while (s.size() < 10) s = " " + s;
         return s;
     };
-    auto setField = [&overflowField_](std::string& line, int fi, const std::string& val10) {
-        size_t needed = (size_t)(fi + 1) * 10;
-        if (line.size() < needed) line.resize(needed, ' ');
-        if (val10.size() != 10 && overflowField_.empty())
-            overflowField_ = "칸 값 '" + val10 + "' 이 10자가 아닙니다";
-        line.replace((size_t)fi * 10, 10, val10.substr(0, 10));
-    };
-
-    // Find keyword line in rawLines_ (case-insensitive, exact keyword match)
-    auto findKeyword = [&](const std::string& kw) -> int {
-        for (size_t i = 0; i < rawLines_.size(); i++) {
-            std::string up = rawLines_[i];
-            for (auto& c : up) c = (char)toupper((unsigned char)c);
-            // strip trailing whitespace
-            while (!up.empty() && (up.back() == ' ' || up.back() == '\t' || up.back() == '\r')) up.pop_back();
-            if (up == kw) return (int)i;
-        }
-        return -1;
-    };
-    // First data line (non-comment, non-keyword) after keyword index
-    auto findDataLine = [&](int kwIdx) -> int {
-        for (int j = kwIdx + 1; j < (int)rawLines_.size() && j < kwIdx + 10; j++) {
-            if (rawLines_[j].empty()) continue;
-            char c = rawLines_[j][0];
-            if (c == '$' || c == '*') continue;
-            return j;
-        }
-        return -1;
-    };
-
+    // 있는 카드의 칸을 고친다 — 카드 자리 · 폭 · 콤마는 `kw_findCard` 정본(단독 optimize · stabilize 와 같다). 이 실행의 앞 op 이 덧붙인 카드도 고친다.
+    // 카드가 없으면 `fresh` 를 덧붙인다.
+    // ⚠ 예전엔 키워드 줄이 글자 그대로 같을 때만 찾고(`+` · 꼬리글이면 둘째 카드를 덧붙였다), 빈 카드면 열 줄 안의 **다음 키워드 카드**에 썼다(2026-12-22)
     int affected = 0;
+    using Cells = std::vector<std::pair<int, std::string>>;   // 칸(0 부터) · 10 칸 글
+    auto apply = [&](const std::string& kw, const Cells& cells, const std::string& fresh) {
+        auto patch = [&](std::vector<std::string>& L) {
+            int w = 10;
+            const int c = kw_ensureCard(L, kw, w);
+            if (c < 0) return false;
+            for (const auto& [fi, val] : cells) L[c] = kw_setField(L[c], fi * w, w, kw_trim(val));
+            return true;
+        };
+        ++affected;
+        if (patch(rawLines_)) return;
+        for (auto& block : addedKeywordBlocks_) {
+            std::vector<std::string> L;
+            std::istringstream in(block);
+            for (std::string l; std::getline(in, l);) L.push_back(l);
+            if (!patch(L)) continue;
+            block.clear();
+            for (const auto& l : L) block += l + "\n";
+            return;
+        }
+        addedKeywordBlocks_.push_back(kw + "\n" + fresh + "\n");
+    };
 
     // --- *CONTROL_TERMINATION ---
-    if (op.endtime > 0.0) {
-        int ki = findKeyword("*CONTROL_TERMINATION");
-        if (ki >= 0) {
-            int di = findDataLine(ki);
-            if (di >= 0) { setField(rawLines_[di], 0, fmt10d(op.endtime)); affected++; }
-        } else {
-            std::string card = "*CONTROL_TERMINATION\n";
-            card += fmt10d(op.endtime) + fmt10i(0) + "       0.0       0.0       0.0" + fmt10i(0) + "\n";
-            addedKeywordBlocks_.push_back(card);
-            affected++;
-        }
-    }
+    if (op.endtime > 0.0)
+        apply("*CONTROL_TERMINATION", {{0, fmt10d(op.endtime)}}, fmt10d(op.endtime) + fmt10i(0) + "       0.0       0.0       0.0" + fmt10i(0));
 
-    // --- *CONTROL_TIMESTEP ---
+    // --- *CONTROL_TIMESTEP --- DTINIT TSSFAC ISDO TSLIMT DT2MS LCTM ERODE MS1ST
     if (op.tssfac > 0.0 || op.setDt2ms) {
-        int ki = findKeyword("*CONTROL_TIMESTEP");
-        if (ki >= 0) {
-            int di = findDataLine(ki);
-            if (di >= 0) {
-                if (op.tssfac > 0.0) setField(rawLines_[di], 1, fmt10d(op.tssfac));
-                if (op.setDt2ms)     setField(rawLines_[di], 4, fmt10d(op.dt2ms));
-                affected++;
-            }
-        } else {
-            std::string card = "*CONTROL_TIMESTEP\n";
-            std::string line = "       0.0";  // DTINIT
-            line += (op.tssfac > 0.0 ? fmt10d(op.tssfac) : "      0.90");  // TSSFAC
-            line += fmt10i(0);                // ISDO
-            line += "       0.0";            // TSLIMT
-            line += (op.setDt2ms ? fmt10d(op.dt2ms) : "       0.0");  // DT2MS
-            line += fmt10i(0) + fmt10i(0) + fmt10i(0);  // LCTM ERODE MS1ST
-            card += line + "\n";
-            addedKeywordBlocks_.push_back(card);
-            affected++;
-        }
+        Cells c;
+        if (op.tssfac > 0.0) c.push_back({1, fmt10d(op.tssfac)});
+        if (op.setDt2ms)     c.push_back({4, fmt10d(op.dt2ms)});
+        apply("*CONTROL_TIMESTEP", c, "       0.0" + (op.tssfac > 0.0 ? fmt10d(op.tssfac) : std::string("      0.90")) + fmt10i(0) + "       0.0" +
+              (op.setDt2ms ? fmt10d(op.dt2ms) : std::string("       0.0")) + fmt10i(0) + fmt10i(0) + fmt10i(0));
     }
 
     // --- *CONTROL_ENERGY ---
     if (op.hgen || op.rwen || op.slnten || op.rylen) {
-        int ki = findKeyword("*CONTROL_ENERGY");
-        if (ki >= 0) {
-            int di = findDataLine(ki);
-            if (di >= 0) {
-                if (op.hgen)   setField(rawLines_[di], 0, fmt10i(op.hgen));
-                if (op.rwen)   setField(rawLines_[di], 1, fmt10i(op.rwen));
-                if (op.slnten) setField(rawLines_[di], 2, fmt10i(op.slnten));
-                if (op.rylen)  setField(rawLines_[di], 3, fmt10i(op.rylen));
-                affected++;
-            }
-        } else {
-            std::string card = "*CONTROL_ENERGY\n";
-            card += fmt10i(op.hgen   ? op.hgen   : 2);
-            card += fmt10i(op.rwen   ? op.rwen   : 2);
-            card += fmt10i(op.slnten ? op.slnten : 1);
-            card += fmt10i(op.rylen  ? op.rylen  : 1);
-            card += "\n";
-            addedKeywordBlocks_.push_back(card);
-            affected++;
-        }
+        Cells c;
+        if (op.hgen)   c.push_back({0, fmt10i(op.hgen)});
+        if (op.rwen)   c.push_back({1, fmt10i(op.rwen)});
+        if (op.slnten) c.push_back({2, fmt10i(op.slnten)});
+        if (op.rylen)  c.push_back({3, fmt10i(op.rylen)});
+        apply("*CONTROL_ENERGY", c, fmt10i(op.hgen ? op.hgen : 2) + fmt10i(op.rwen ? op.rwen : 2) + fmt10i(op.slnten ? op.slnten : 1) + fmt10i(op.rylen ? op.rylen : 1));
     }
 
     // --- *CONTROL_HOURGLASS ---
-    if (op.ihq > 0) {
-        int ki = findKeyword("*CONTROL_HOURGLASS");
-        if (ki >= 0) {
-            int di = findDataLine(ki);
-            if (di >= 0) {
-                setField(rawLines_[di], 0, fmt10i(op.ihq));
-                setField(rawLines_[di], 1, fmt10d(op.qh));
-                affected++;
-            }
-        } else {
-            std::string card = "*CONTROL_HOURGLASS\n";
-            card += fmt10i(op.ihq) + fmt10d(op.qh) + "\n";
-            addedKeywordBlocks_.push_back(card);
-            affected++;
-        }
-    }
+    if (op.ihq > 0)
+        apply("*CONTROL_HOURGLASS", {{0, fmt10i(op.ihq)}, {1, fmt10d(op.qh)}}, fmt10i(op.ihq) + fmt10d(op.qh));
 
     // --- *CONTROL_BULK_VISCOSITY ---
     if (op.q1 != 0.0 || op.q2 != 0.0) {
-        int ki = findKeyword("*CONTROL_BULK_VISCOSITY");
-        if (ki >= 0) {
-            int di = findDataLine(ki);
-            if (di >= 0) {
-                if (op.q1) setField(rawLines_[di], 0, fmt10d(op.q1));
-                if (op.q2) setField(rawLines_[di], 1, fmt10d(op.q2));
-                if (op.bulkType) setField(rawLines_[di], 2, fmt10i(op.bulkType));
-                affected++;
-            }
-        } else {
-            std::string card = "*CONTROL_BULK_VISCOSITY\n";
-            card += fmt10d(op.q1) + fmt10d(op.q2) + fmt10i(op.bulkType) + "\n";
-            addedKeywordBlocks_.push_back(card);
-            affected++;
-        }
+        Cells c;
+        if (op.q1)       c.push_back({0, fmt10d(op.q1)});
+        if (op.q2)       c.push_back({1, fmt10d(op.q2)});
+        if (op.bulkType) c.push_back({2, fmt10i(op.bulkType)});
+        apply("*CONTROL_BULK_VISCOSITY", c, fmt10d(op.q1) + fmt10d(op.q2) + fmt10i(op.bulkType));
     }
 
     // 10칸에 못 넣은 값이 있으면 **조용히 넘기지 않는다.** 자르면 부호나 자릿수가 사라지는데
@@ -22913,7 +22809,7 @@ bool ModelAssembler::moveFilletTetsToNewParts(const std::vector<int>& tetIds) {
 void ModelAssembler::filletPidRefs(const std::map<int, int>& origToNew) {
     if (origToNew.empty()) return;
     const RsCardWidth rsw(deckFieldWidth(rawLines_));   // LONG 덱이면 칸 20
-    const int cw = static_cast<int>(g_rsCw);
+    int cw = static_cast<int>(g_rsCw);   // 고쳐 쓰는 블록의 칸 폭(블록마다)
     auto isOrig = [&](int v) { return v > 0 && origToNew.count(v) > 0; };
     auto fmt = [&](long long v) { std::ostringstream o; o << std::setw(cw) << v; return o.str(); };
     auto joinComma = [](const std::vector<std::string>& f) { std::string o; for (size_t k = 0; k < f.size(); ++k) o += (k ? "," : "") + f[k]; return o; };
@@ -22955,6 +22851,7 @@ void ModelAssembler::filletPidRefs(const std::map<int, int>& origToNew) {
     // 1. *SET_PART_LIST(_TITLE) — 새 PID 를 더한다(원 PID 는 남긴다) · *SET_PART_COLUMN — 원 PID 줄을 새 PID 로 복제한다
     for (size_t bi = 0; bi < blocks.size(); ++bi) {
         const auto& b = blocks[bi];
+        cw = static_cast<int>(g_rsCw = b.w);
         if (!rsStarts(b.kw, "*SET_PART")) continue;
         handled[bi] = true;
         if (rsHas(b.kw, "_ADD") || rsHas(b.kw, "_INTERSECT")) continue;   // 구성원이 세트 ID 다
@@ -23026,6 +22923,7 @@ void ModelAssembler::filletPidRefs(const std::map<int, int>& origToNew) {
     const auto contactCard1 = rsContactCard1(rawLines_);
     for (size_t bi = 0; bi < blocks.size(); ++bi) {
         const auto& b = blocks[bi];
+        cw = static_cast<int>(g_rsCw = b.w);
         if (!rsStarts(b.kw, "*CONTACT")) continue;
         handled[bi] = true;
         const auto at = contactCard1.find(b.kwLine);
@@ -23064,6 +22962,7 @@ void ModelAssembler::filletPidRefs(const std::map<int, int>& origToNew) {
     // 3. 스칼라 PID 칸 — 원 PID 하나만 가리킨다(보고만)
     for (size_t bi = 0; bi < blocks.size(); ++bi) {
         const auto& b = blocks[bi];
+        cw = static_cast<int>(g_rsCw = b.w);
         for (const auto& sk : kScalarPidKws) {
             if (!rsStarts(b.kw, sk.prefix)) continue;
             if (sk.notSet && rsHas(b.kw, "_SET")) continue;
@@ -23084,6 +22983,7 @@ void ModelAssembler::filletPidRefs(const std::map<int, int>& origToNew) {
     // 4. *DATABASE_HISTORY_PART(목록형) · *ELEMENT_MASS
     for (size_t bi = 0; bi < blocks.size(); ++bi) {
         const auto& b = blocks[bi];
+        cw = static_cast<int>(g_rsCw = b.w);
         const bool histPart = rsStarts(b.kw, "*DATABASE_HISTORY_PART") && !rsHas(b.kw, "_SET");
         const bool elemMass = rsStarts(b.kw, "*ELEMENT_MASS");
         if (!histPart && !elemMass) continue;
@@ -23102,6 +23002,7 @@ void ModelAssembler::filletPidRefs(const std::map<int, int>& origToNew) {
     // 5. 칸 자리를 확정하지 않은 키워드 — 있다는 것만
     for (size_t bi = 0; bi < blocks.size(); ++bi) {
         const auto& b = blocks[bi];
+        cw = static_cast<int>(g_rsCw = b.w);
         bool match = false;
         for (const char* p : kUnknownFieldKws) if (rsStarts(b.kw, p)) { match = true; break; }
         if (!match) continue;
@@ -23117,6 +23018,7 @@ void ModelAssembler::filletPidRefs(const std::map<int, int>& origToNew) {
     for (size_t bi = 0; bi < blocks.size(); ++bi) {
         if (handled[bi]) continue;
         const auto& b = blocks[bi];
+        cw = static_cast<int>(g_rsCw = b.w);
         bool skip = false;
         for (const char* p : kMaybeSkipKws) if (rsStarts(b.kw, p)) { skip = true; break; }
         if (skip) continue;
@@ -24010,20 +23912,6 @@ static std::vector<std::string> mg_ws_tokenize(const std::string& s) {
     while (iss >> tok) t.push_back(tok);
     return t;
 }
-// 10-char fixed-width tokenizer for MAT card data lines
-static std::vector<std::string> mg_tok10(const std::string& s) {
-    std::vector<std::string> t;
-    for (size_t i = 0; i < s.size(); i += 10) {
-        size_t len = std::min((size_t)10, s.size() - i);
-        std::string f = s.substr(i, len);
-        // trim whitespace
-        size_t a = f.find_first_not_of(" \t");
-        if (a == std::string::npos) { t.push_back(""); continue; }
-        size_t b = f.find_last_not_of(" \t");
-        t.push_back(f.substr(a, b - a + 1));
-    }
-    return t;
-}
 static double mg_d(const std::string& s) { try { return std::stod(s); } catch(...) { return 0; } }
 
 static std::map<int, mg_MatInfo> mg_parseMaterials(const std::vector<std::string>& lines,
@@ -24058,11 +23946,20 @@ static std::map<int, mg_MatInfo> mg_parseMaterials(const std::vector<std::string
     // CTE: second pass
     bool inCTE = false; int cteMid = 0; int cteCard = 0; bool cteTitleLine = false;
 
+    const int deckFw = deckFieldWidth(lines);
+    int cardW = 10;   // 그 블록의 카드 칸 폭(LONG · 키워드 끝 `+` 는 20)
     for (auto& line : lines) {
         std::string tr = mg_ws_trim(line);
-        if (tr.empty() || tr[0] == '$') continue;
+        if (tr.empty()) {   // 빈 줄도 카드다 — `_TITLE` 의 제목 줄이거나 칸이 다 0 인 카드(*MAT_076 Card 2)
+            if (inMat && titleLine) titleLine = false;
+            else if (inCTE && cteTitleLine) cteTitleLine = false;
+            else if (inMat && matCard > 0) ++matCard;
+            continue;
+        }
+        if (tr[0] == '$') continue;
         if (deckscan::isKeywordLine(line)) {
             if (inMat && matType == "VE076") finishVE();
+            cardW = keywordFieldWidth(line, deckFw) >= 20 ? 20 : 10;
             std::string up = mg_upper(tr);
             inMat = false; inCTE = false;
 
@@ -24101,8 +23998,8 @@ static std::map<int, mg_MatInfo> mg_parseMaterials(const std::vector<std::string
         if (inMat) {
             if (titleLine) { titleLine = false; continue; }
             matCard++;
-            // Use fixed-width 10-char tokenizer (handles fields touching without whitespace)
-            auto t = mg_tok10(line);  // use original line, not trimmed
+            // 정본 칸 읽기 — 콤마 자유 형식 · 고정폭(그 블록의 칸 폭) · 어긋난 줄은 공백 토큰(단독 merge 의 mg_cardToks 와 같다)
+            auto t = deckscan::cardFields(line, cardW);
             // Fallback to whitespace if too few tokens (free-format file)
             if (t.size() < 4 || (t.size() >= 1 && t[0].empty())) t = mg_ws_tokenize(tr);
             if ((matType == "ELASTIC" || matType == "024" || matType == "RIGID" || matType == "GENERIC") && matCard == 1 && t.size() >= 4) {
@@ -24139,7 +24036,8 @@ static std::map<int, mg_MatInfo> mg_parseMaterials(const std::vector<std::string
         if (inCTE) {
             if (cteTitleLine) { cteTitleLine = false; continue; }
             cteCard++;
-            auto t = mg_ws_tokenize(tr);
+            auto t = deckscan::cardFields(line, cardW);
+            if (t.size() < 2 || t[0].empty()) t = mg_ws_tokenize(tr);
             if (cteCard == 1 && t.size() >= 1) cteMid = (int)mg_d(t[0]);
             else if (cteCard == 2 && t.size() >= 1) {
                 if (cteMid > 0 && mats.count(cteMid)) {
@@ -24517,10 +24415,14 @@ bool ModelAssembler::applyMerge(const MergeOperation& op) {
     for (auto& [mid, cnt] : midCount) {
         double vf = (double)cnt / total;
         auto mIt = matDB.find(mid);
-        if (mIt == matDB.end() || mIt->second.E <= 0) {
-            snprintf(buf, sizeof(buf), "[merge] WARNING: MID %d not found or E=0, skipping", mid);
-            infoMessages.push_back(buf);
-            continue;
+        if (mIt == matDB.end() || mIt->second.E <= 0) {   // 빼고 균질화하면 체적분율이 틀린다 — 단독 merge 와 같이 멈춘다(예전엔 경고 한 줄 · rc 0)
+            std::string noPart;   // *PART 카드(또는 그 MID)를 못 읽은 PID — 재질 번호부터 모른다
+            for (auto& [pid, m] : pidMidCache)
+                if (m == mid && mid <= 0) noPart += (noPart.empty() ? "" : ", ") + std::to_string(pid);
+            errorMessage_ = (noPart.empty() ? "merge: MID " + std::to_string(mid) + " 의 재질을 읽지 못했다(이 덱에 없거나 Card 1 의 E · 체적탄성률에서 E 를 얻지 못하는 꼴)"
+                                            : "merge: PID " + noPart + " 의 *PART 카드에서 재질 번호(MID)를 읽지 못했다(이 덱에 없으면 `flatten_includes: true`)")
+                          + " — 빼고 균질화하면 틀리므로 합치지 않았다";
+            return false;
         }
         auto& m = mIt->second;
         E_voigt += vf * m.E;

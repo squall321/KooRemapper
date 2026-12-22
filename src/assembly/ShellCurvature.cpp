@@ -62,7 +62,8 @@ std::vector<ShellCurvatureResult> ShellCurvature::compute(
     double thickness,
     double sigy,
     double E,
-    double minCurvature)
+    double minCurvature,
+    const std::map<int, double>& elemT)
 {
     normalWarnings_ = 0;
     std::vector<ShellCurvatureResult> results;
@@ -138,6 +139,7 @@ std::vector<ShellCurvatureResult> ShellCurvature::compute(
 
         // Get thickness for this element
         double t = thickness;
+        if (const auto own = elemT.find(eid); own != elemT.end()) t = own->second;
         if (t <= 0) {
             // Auto from SECTION_SHELL via part
             const auto& elem = mesh.elements.at(eid);
@@ -155,7 +157,7 @@ std::vector<ShellCurvatureResult> ShellCurvature::compute(
         double plasticStrain = std::max(0.0, bendingStrain - yieldStrain);
 
         if (plasticStrain > 0) {
-            results.push_back({eid, kappa, bendingStrain, plasticStrain});
+            results.push_back({eid, kappa, bendingStrain, plasticStrain, t});
         }
     }
 

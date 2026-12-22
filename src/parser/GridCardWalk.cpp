@@ -1,11 +1,14 @@
-// 격자 요소 카드 걸음(forEachGridCard)과 셸 요소 두께 카드 읽기(shellCardThickness) — 이월 적용 · warpage 가 같이 쓴다
+// 격자 요소 카드 걸음(forEachGridCard)과 셸 요소 두께 읽기(shellCardThickness · shellElementThickness) — 셸 두께를 쓰는 op 이 같이 쓴다
 #include "parser/GridCardWalk.h"
 #include "parser/CardCut.h"
 #include "parser/CardFields.h"
 #include "parser/DeckScan.h"
+#include "parser/IncludeClosure.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <fstream>
 #include <limits>
 
 namespace KooRemapper {
@@ -133,6 +136,48 @@ std::vector<CompositePly> shellElementPlies(const Mesh& m, int eid) {
     for (const auto& l : v->extra)
         for (const auto& ply : compositePlies(l, v->fw, kw.find("_LONG") != std::string::npos)) out.push_back(ply);
     return out;
+}
+
+std::map<int, double> shellElementThickness(const std::vector<std::string>& L, const Mesh& m) {
+    std::map<int, double> out;
+    if (std::none_of(L.begin(), L.end(), [](const std::string& l) {
+            return !l.empty() && l[0] == '*' && deckscan::keywordToken(l).rfind("*ELEMENT_SHELL_", 0) == 0; }))
+        return out;
+    auto sectionT = [&](int pid) {
+        const auto p = m.parts.find(pid);
+        if (p == m.parts.end()) return 0.0;
+        const auto s = m.shellSections.find(p->second.sectionId);
+        return s == m.shellSections.end() ? 0.0 : s->second.thickness;
+    };
+    forEachGridCard(L, m, [&](const GridCard& c) {
+        if (c.family != ElemFamily::SHELL) return;
+        const int eid = deckscan::fieldInt(c.f, 0);
+        if (c.thicknessCard) out[eid] = shellCardMeanThickness(L, c, sectionT(deckscan::fieldInt(c.f, 1)));
+        else out.erase(eid);   // 같은 번호는 뒤 정의가 이긴다(리더와 같다)
+    });
+    for (const auto& kv : m.elementVariants) {   // COMPOSITE — 층 줄은 리더가 담은 덧카드 원문
+        const int eid = kv.first;
+        double sum = 0.0;
+        for (const auto& ply : shellElementPlies(m, eid))
+            sum += ply.thick >= 0.0 ? ply.thick : std::numeric_limits<double>::quiet_NaN();
+        if (sum != 0.0) out[eid] = sum;
+    }
+    return out;
+}
+
+std::map<int, double> shellElementThicknessOfDeck(const std::string& path, const Mesh& m, bool withIncludes) {
+    std::vector<std::string> L;
+    std::ifstream f(path, std::ios::binary);
+    for (std::string ln; std::getline(f, ln);) {
+        if (!ln.empty() && ln.back() == '\r') ln.pop_back();
+        if (L.empty() && ln.rfind("\xEF\xBB\xBF", 0) == 0) ln.erase(0, 3);
+        L.push_back(std::move(ln));
+    }
+    if (withIncludes) {
+        const auto clo = include_closure::read(path, L);
+        if (!clo.files.empty()) L = include_closure::flatten(L, path, clo);
+    }
+    return shellElementThickness(L, m);
 }
 
 }  // namespace KooRemapper

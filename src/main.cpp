@@ -1149,7 +1149,7 @@ static bool printLegacyHelp(ConsoleOutput& console, const std::string& helpCmd) 
         std::cout << "\n";
         console.println("Select modes:");
         console.println("  direction  Face normals within angle of direction vector (default)");
-        console.println("  tied       Faces participating in tied contact (contact_id: optional)");
+        console.println("  tied       Faces participating in tied contact (contact_id: CID, optional)");
         console.println("  set        Existing *SET_SEGMENT (set_id: required)");
     } else if (helpCmd == "boundary") {
         console.println("Usage: KooRemapper boundary <config.yaml>");

@@ -1,5 +1,6 @@
 #pragma once
 // 적층 단면의 EI 가중 중립축을 계산해 보고하는 op — shellmap 의 "z=0 이 중립축" 전제를 수치로 확인한다.
+#include <map>
 #include <string>
 #include <vector>
 
@@ -27,6 +28,7 @@ struct NaResult {
     // 실측 — 실제 전지 과제는 `*MAT` 가 포함 파일에 있어 메시 덱만 보면 E 가 전부 비어 있다.
     std::vector<NaLayer> geomOnly;
     std::vector<std::string> skipped;      // 제외한 파트와 그 이유
+    std::vector<std::string> notes;        // 셈에 넣었지만 알아 둘 것(요소마다 두께가 다른 셸 층)
     double neutral = 0.0;                  // z_n = ΣEtz / ΣEt
     double geometric = 0.0;                // Σtz / Σt
     double sumT = 0.0, sumEt = 0.0;
@@ -35,6 +37,7 @@ struct NaResult {
 };
 
 // axis: 0=x, 1=y, 2=z. 두께나 E 를 못 읽은 파트는 **제외하고 skipped 에 이유를 남긴다.**
-NaResult computeNeutralAxis(const KooRemapper::Mesh& mesh, int axis);
+// `elemT` — 요소가 제 두께를 가진 셸(`shellElementThickness` · 없으면 빈 표). 그 셸은 *SECTION_SHELL T1 대신 그 두께를 쓴다.
+NaResult computeNeutralAxis(const KooRemapper::Mesh& mesh, int axis, const std::map<int, double>& elemT);
 
 int runNeutralAxis(const std::string& meshFile, int axis, KooRemapper::ConsoleOutput& console);

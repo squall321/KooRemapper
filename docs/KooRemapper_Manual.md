@@ -2366,7 +2366,7 @@ operations:
     r2: 1.0                 # 표면 쪽 전이 호 반경 (> 0)
     bottom_ratio: 0.5       # 반대 면 변위 비율 (0 = 반대 면 고정, 기본 0)
     stress: true            # 굽힘 응력 계산 여부
-    shell_thickness: 1.0    # 셸 응력 두께 (0 = *SECTION_SHELL)
+    shell_thickness: 1.0    # 셸 응력 두께 (0 = 요소 두께 · 없으면 *SECTION_SHELL)
     shape:
       type: polygon         # polygon | spline (3점 이상)
       points:               # 평평한 바닥 윤곽 — 평면 좌표계의 모델 좌표
@@ -2390,7 +2390,7 @@ operations:
 | `r2` | 표면 쪽 전이 호 반경 (윤곽 바깥 r1~r1+r2) | — |
 | `bottom_ratio` | 반대 면 변위 비율 (눌리는 면 1 → 반대 면 bottom_ratio 로 선형) | `0.0` |
 | `stress` | 굽힘 응력 계산 여부 | `false` |
-| `shell_thickness` | 셸 응력 두께 | `0` (= `*SECTION_SHELL`) |
+| `shell_thickness` | 셸 응력 두께 | `0` (= 요소 두께 · 없으면 `*SECTION_SHELL` T1 — 아래) |
 
 ### 압입 프로파일
 
@@ -2406,6 +2406,12 @@ $$k = \frac{\text{depth}}{r_1 + r_2}$$
 두께 방향으로는 눌리는 면에서 h, 반대 면에서 `bottom_ratio`·h 로 선형 보간합니다.
 
 > **주의**: 응력은 노드 변위 **전에** 계산. h''(d) 특이점은 변형률 0.05 기준 `0.05 / (thickness/2)` 로 상한 제한.
+
+> **셸 두께(2026-12-22)**: 응력에 쓰는 두께는 `shell_thickness` > 요소 두께 > `*SECTION_SHELL` T1 의 차례입니다. 요소 두께는
+> `*ELEMENT_SHELL_THICKNESS` · `_BETA` · `_MCID` 의 THIC 칸(코너 평균 · 0 인 칸은 섹션 T1)과 `*ELEMENT_SHELL_COMPOSITE` 의 층 두께 합이고
+> 요소마다 제 두께로 셉니다. 읽지 못하는 THIC 칸이 있거나 0 인데 섹션 T1 이 없으면 종료 코드 1 과 요소 번호입니다. 예전엔 섹션 T1 하나만 읽어, 요소 두께 2 ·
+> T1 1 인 셸의 굽힘 응력이 절반으로 나왔습니다(종료 코드 0). formstrain · neutralaxis · stackwrap · section · stackdiagram 도 같은 규칙입니다
+> (회귀 `test_shell_element_thickness.py`).
 
 ---
 
@@ -2431,7 +2437,7 @@ dynain_embed: true           # 셸 초기 카드(*INITIAL_STRESS_SHELL — EPS �
 operations:
   - type: formstrain
     target_pid: 0            # 생략/0 = 전체 셸 파트 자동 감지 · 여러 파트면 target_pids: [1, 3] (§13 의 주석과 같다)
-    shell_thickness: 0.0     # 0 = *SECTION_SHELL에서 자동
+    shell_thickness: 0.0     # 0 = 요소 두께 · 없으면 *SECTION_SHELL에서 자동
     min_curvature: 0.001     # 잡음 필터 임계값
 ```
 
@@ -2458,6 +2464,10 @@ $$\kappa = \frac{\theta}{L}$$
 $$\text{EPS} = \frac{t}{\sqrt{3} L} \theta$$
 
 > 동일 요소에 복수 이웃 곡률이 있을 경우 **최대값(max)** 적용 (합산 아님).
+
+> **두께 t(2026-12-22)**: `shell_thickness` > 요소 두께(`*ELEMENT_SHELL_THICKNESS` · `_BETA` · `_MCID` · `_COMPOSITE`) > `*SECTION_SHELL` T1 의 차례이고
+> 요소마다 제 두께로 셉니다(§14 의 「셸 두께」 와 같은 규칙). 콘솔의 `t=` 는 요소 두께가 있으면 범위와 요소 수를 함께 말합니다. 읽지 못하는
+> THIC 칸은 종료 코드 1 입니다. 예전엔 섹션 T1 하나만 읽어 요소 두께 2 · T1 1 인 셸의 소성 변형률이 절반이었습니다(종료 코드 0).
 
 > **주 덱에 없는 셸 절점(2026-12-19 · 검토 D8)**: 대상 셸의 절점이 주 덱에 없으면(인클루드 안 · 정의 안 됨) `` formstrain: PID p 의 요소가
 > 가리키는 절점 N 개가 주 덱에 없다(첫째 절점 n — 인클루드 「f」 안) — 주 덱 절점 자리로 곡률을 셈하므로 그 파트를 다룰 수 없다 … `` 와 종료
@@ -3418,6 +3428,11 @@ Rubber_HG
 assemble 에서 여러 파트를 함께 바꿔 옛 재질이 덱에서 사라지면 그 MID 꼴 덧붙임도 지웁니다(남기면 없는 재질을 가리킨다). 회귀
 `test_material_id_family.py` A.
 
+**파트 · 곡선 읽기(2026-12-22).** `*PART` · `*DEFINE_CURVE` 를 그 키워드의 칸 폭(`LONG=Y` · 끝의 `+` · `-` · 콤마)으로 읽고, 제목 줄이 비어도 제목으로
+셉니다. 이 전 판은 표준 덱에서도 제목이 빈 `*DEFINE_CURVE_TITLE` 의 LCID 를 못 보아 번들 곡선이 그 번호를 다시 냈고(같은 LCID 가 둘), `*PART+` · 콤마
+`*PART` 가 옛 재질 · 섹션을 같이 쓰는 줄 모르고 그 정의를 지웠습니다(위치 인자 꼴은 제목이 빈 `*PART` 도) — 모두 종료 코드 0. 같은 읽개를 쓰는
+matdb 는 그런 파트의 `*PART` TMID 와 `*MAT_ADD_THERMAL_EXPANSION` 을 빠뜨렸습니다. 회귀 `test_keyword_width_ops.py` C · D.
+
 ### 번들 섹션의 차수가 다르면 종료 코드 1 (2026-12-12 · 사용자 결정 F5-1)
 
 번들 섹션의 ELFORM 차수가 대상 파트 요소의 차수와 다르면 — 2차 요소(20 · 27 · 64 절점 육면체 · 10 절점 사면체 · 변환 옵션 요소 · 8 절점 사각 ·
@@ -3993,9 +4008,18 @@ loads:
 | `mode` | 하중 유형 — `pressure`(값을 압력으로) / `normal_pressure`(방향 없이 노출면 전체에 법선 압력) / `force`(총 힘 [N] 을 투영면적으로 나눠 압력화) |
 | `value` | 하중 크기 — `pressure`/`normal_pressure` 는 [MPa], `force` 는 총 힘 [N] |
 | `direction` | 하중 방향 벡터 `[x, y, z]` (`normal_pressure` 외 필수) — 괄호 목록 꼴로 수 셋이 아니면(`z` · `[0, 1]` · `[]` …) 종료 코드 1(2026-12-13 · [§3.1 (t)](#t-수-칸은-값-전체가-수--정수-칸은-정수-전체-2026-12-12--사용자-결정-q3)) |
-| `select` | 면 선택 방식 — `direction`(방향벡터 각도 내 법선 면, 기본) / `tied`(tied 접촉 참여 면, 모델에 해당 파트의 `*CONTACT_TIED…` 가 없으면 경고 후 파트 표면에서 고름) / `set`(기존 `*SET_SEGMENT`, `set_id` 필수) |
+| `select` | 면 선택 방식 — `direction`(방향벡터 각도 내 법선 면, 기본) / `tied`(tied 접촉 참여 면, 모델에 해당 파트의 `*CONTACT_TIED…` 가 없으면 경고 후 파트 표면에서 고름 · 접촉 하나를 고르려면 `contact_id`) / `set`(기존 `*SET_SEGMENT`, `set_id` 필수) |
 | `angle` | 면 선택 각도 허용치(°) |
 | `curve` | 선택. `[[t, f], ...]` 시간-하중 곡선 — 항목마다 `[t, f]`(수 둘). 그 밖의 꼴은 종료 코드 1(2026-12-13 · [§3.1 (t)](#t-수-칸은-값-전체가-수--정수-칸은-정수-전체-2026-12-12--사용자-결정-q3)) |
+
+> **`select: tied` 가 고르는 면(2026-12-22)** — 접촉과 세트를 `contact` op 과 같은 정본으로 읽습니다(`_MPP` · `_ID` · `_TITLE` · LONG · 키워드 끝
+> `+` `-` `%` · 콤마).
+> - 그 파트가 파트(SURFATYP 3) · 파트 세트(2) · 전체(5)로 걸린 쪽이면 파트의 겉면, 세그먼트 세트(0)면 두 세트의 면입니다. 세그먼트 세트로 걸린
+>   접촉은 제목의 `PID<번호>` 로 파트를 찾습니다(번호 전체가 맞아야 합니다 — `PID1` 은 `PID10` 이 아닙니다).
+> - `contact_id` 는 `*CONTACT…_ID` 카드의 CID 입니다. 그 CID 가 없으면 덱에서 몇째 `*CONTACT` 인가로 읽습니다(ID 카드가 없는 덱). 없는 번호 ·
+>   tied 가 아닌 접촉 · 면을 하나도 못 고르는 접촉은 종료 코드 1 과 까닭이고 덱을 쓰지 않습니다.
+> - 예전엔 카드를 늘 10 칸으로 잘라, `_MPP` · 파트 세트 · LONG · `+` · 콤마 접촉에서 면 0 개인 `*SET_SEGMENT` 를 종료 코드 0 으로 냈고(하중 없는
+>   덱), `contact_id` 의 CID 도 차례로만 읽었습니다. 회귀 `test_load_tied_select.py`.
 
 > **허용값 (2026-09-18 실행 확인)**
 > - `mode` 는 **`pressure` / `normal_pressure` / `force`** 셋뿐입니다. **`gravity` 는 없습니다** —
@@ -4242,6 +4266,11 @@ strip: false          # true: 키워드 제거만 (삽입 없음)
 > 20칸)으로 읽고 고칩니다(implicit · relax · modal · optimize · stabilize 공통). 예전에는 늘 10칸이라 LONG 덱에서 ENDTIM · TSSFAC ·
 > HGEN 이 다른 칸에 들어가고 ELFORM 16 자동 고침이 빠졌습니다(종료 코드 0). DR 곡선 지우기는 둘째 칸이 SIDR 인 `*DEFINE_CURVE` ·
 > `_FUNCTION` · `_SMOOTH` 만 봅니다(예전에는 `*DEFINE_CURVE_TRIM` 의 TCTYPE 1 도 지웠습니다).
+
+> **빈 카드(2026-12-22)**: 키워드 아래의 주석 아닌 첫 줄이 그 카드이고 **빈 줄도 카드**입니다(칸이 모두 기본값). 있는 `*CONTROL_*` 이 빈 줄이거나 카드 없이
+> 다음 키워드가 오면 그 자리에 카드를 채웁니다(implicit · relax · modal · optimize · stabilize · assemble 의 `type: control` 공통). 예전에는 빈 줄을
+> 건너뛰어 값을 쓰지 못한 채 `(OK)` 라 말하거나 `*CONTROL_ACCURACY` · `*CONTROL_SOLID` 를 하나 더 냈고, `type: control` 은 다음 키워드의 카드에
+> 썼습니다(종료 코드 0). 회귀 `test_control_blank_card.py`.
 
 #### 삽입
 - `*CONTROL_IMPLICIT_GENERAL` / `_DYNAMICS` / `_SOLUTION` / `_AUTO`
@@ -4589,6 +4618,12 @@ elform: 11                 # ALE ELFORM (11=multi-mat, 12=single, 기본 11)
 - `*ALE_REFERENCE_SYSTEM_GROUP` (PRTYPE=4)
 - `*CONSTRAINED_LAGRANGE_IN_SOLID` (FSI)
 - `*INITIAL_DETONATION` (폭발물 전용)
+
+### 파트 · 섹션 읽기 (2026-12-22)
+`*PART` · `*SECTION_SOLID` 는 한 블록에 쌓인 것까지, 그 키워드의 칸 폭(`LONG=Y` · 끝의 `+` · `-` · 콤마)으로 읽고 고칩니다. 대상 파트의 섹션을 다른
+파트가 같이 쓰면 사본을 만들고(원래 섹션은 그대로), 혼자 쓰면 그 자리에서 ELFORM 을 바꿉니다. 이 전 판은 블록의 첫 파트만 보아, 쌓인 둘째 파트와
+같이 쓰는 섹션을 ALE 로 바꿨고(고체 파트가 ALE 요소가 된다) LONG 덱의 `*PART-` 카드에는 엉뚱한 칸에 썼습니다(둘 다 종료 코드 0). 쌓인 둘째 파트를
+대상으로 주면 「PID … not found」 로 멈췄습니다. 회귀 `test_keyword_width_ops.py` B.
 
 ### 단위 체계
 t/mm/s → MPa
@@ -5368,6 +5403,10 @@ dynain 또는 K 파일의 `*NODE` 블록에서 일치하는 NID만 좌표 갱신
 
 기존 카드가 있으면 해당 필드만 수정. 없으면 신규 삽입.
 
+기존 카드는 그 블록의 칸 폭(`LONG=Y` · 키워드 끝 `+` 는 20칸 · 콤마)으로 고치고, 빈 줄이거나 카드가 없는 키워드에는 그 자리에 카드를 채웁니다(§29 의
+「빈 카드」 와 같은 규칙). 같은 실행의 앞 op 이 덧붙인 카드도 고칩니다 — `type: control` 을 두 번 써도 `*CONTROL_TIMESTEP` 은 하나입니다. 이 전 판은 늘
+10칸으로 쓰고, 빈 카드면 **다음 키워드의 카드**에 썼습니다(2026-12-22 · 종료 코드 0).
+
 ---
 
 ### 39.20 database — 출력 제어 카드 삽입
@@ -6142,6 +6181,9 @@ selective 의 재료는 `*MAT_*` Card 1 의 MID · RO · E · PR 로 읽는다 �
 `*MAT_ADD_EROSION` 등)는 재질이 아니고, `_TITLE` 재질은 제목 줄 다음이 Card 1 이고, 한 키워드 아래 쌓인 재질은 묶음마다 읽는다(2026-11-08 ·
 적대적 검토 P1 — 예전엔 블록마다 첫 데이터 줄을 Card 1 로 읽어 재질 뒤의 `*MAT_ADD_EROSION` 이 RO · E 를 EXCL · MXPRES 로 덮었고 `_TITLE`
 재질은 제목 줄을 읽어, 그 파트를 고르지 못하고 감쇠가 빠졌다 · 회귀 `test_material_id_family.py` H).
+`*NODE` · `*PART` · `*MAT_*` 는 **그 키워드의 칸 폭**(`LONG=Y` · 끝의 `+` 20칸 · `-` · 콤마)으로 읽는다(2026-12-22). 이 전 판은 재질 Card 1 을 늘 10칸으로
+잘라 LONG · 콤마 재질의 RO · E 를 못 읽고, `*NODE+` 와 LONG 덱의 `*PART-` 를 건너뛰어, 고른 파트가 없다며 전체 감쇠로 바꿨다(종료 코드 0).
+`*SET_PART_LIST_TITLE` 의 빈 제목 줄도 제목으로 센다 — 예전엔 SID 줄을 제목으로 버려 그 번호를 다시 냈다(회귀 `test_keyword_width_ops.py` A).
 
 **선택형은 인클루드 닫힘 안의 파트를 본다(2026-10-16).** 예전에는 분석이 주 덱만 봐서, 메시를 `*INCLUDE` 한 마스터 덱에서 「dt 조건을 만족하는 파트가 없다」며 **전체 감쇠(PSID=0)로 조용히 바꿨다**(rc 0 — 독립 op 과 `assemble` 의 `type: hfdamp` 둘 다 실측). 지금은 닫힘을 펼친 줄에서 파트·요소·재질을 읽고, 감쇠 키워드와 세트는 주 덱에 넣는다. 닫힘을 다 못 읽었는데(없는 파일 · `*INCLUDE_TRANSFORM` 등) 대상 파트를 못 찾으면 **전체로 바꾸지 않고 멈춘다**(종료 코드 1 · 산출 없음 — 값 검사 거절도 1 이다. 2026-10-17 전에는 255 였다) — 찾았으면 쓰되 못 본 인클루드가 있다고 말한다. 인클루드가 없는 덱은 예전과 바이트가 같다(회귀 `test_hfdamp_include_closure.py`).
 
@@ -6596,6 +6638,13 @@ KooRemapper merge <config.yaml>
 > 블록에 쌓인 묶음 · 셸 · 보 · 두께 셸 섹션까지)의 가장 큰 SECID 다음입니다(정본 섹션 훑기 — 번호 커서 · 이월 적용과 같은 가르기). 이 전 판은 맨
 > `*SECTION_SOLID` 의 첫 데이터 줄만 세어 `*SECTION_SOLID_TITLE` 의 번호를 몰랐고(제목 줄을 SECID 로 읽었다) 셸 · 보 섹션도 세지 않아, 새 섹션이
 > 그 번호를 다시 받은 덱(SECID 겹침 — `info --strict` 의 망가진 카드)을 종료 코드 0 으로 냈습니다. 회귀 `test_merge_secid_title.py`.
+>
+> ★**카드 꼴**(2026-12-22 고침) — `*PART` · `*MAT_*` · `*NODE` 를 콤마 자유 형식 · 키워드 끝 `+`(20 칸) `-` `%`(10 칸) · LONG 덱에서도 그 블록의
+> 칸대로 읽고, 한 `*PART` 블록에 쌓은 파트와 빈 제목 줄도 셉니다(`*NODE` 는 덱 리더와 같이 앞 네 칸이 저마다 수면 그대로, 좌표가 붙은 줄이면
+> 칸 폭대로). 죽은 PID 는 그 카드의 꼴대로 칸 하나만 바꿉니다(restack 도 같다). 이 전 판은 콤마로
+> 적은 덱에서 재질을 못 읽어 E 0 · 새 PID 1 인 파트를 냈고, `-` 블록에는 새 번호를 옆 칸까지 20 칸으로 덮었으며 콤마 카드의 뒤 칸을 지웠습니다(종료
+> 코드 0). 번호가 아닌 구성원(`&이름`)이 있는 `*SET_PART_LIST` 는 다시 쓰지 않고 `left` 로 적습니다. 합칠 파트의 `*PART` 카드나 재질을 못 읽으면 합치지
+> 않고 rc 1 입니다(assemble 의 merge 도 — 예전엔 경고 한 줄 · rc 0). 회귀 `test_merge_card_width.py`.
 
 ```yaml
 model: three_layer.k
@@ -6919,8 +6968,9 @@ B ≤ κ₀² / (2(1 - cos(α/2)))
 
 적층 단면의 중립축과 단위폭 굽힘강성 `D = ΣEᵢ(tᵢ³/12 + tᵢdᵢ²)` 을 콘솔로 보고한다(읽기 전용).
 
-- **층 = 파트.** 솔리드는 두께를 메시의 축 방향 범위에서 재고, 셸은 `*SECTION_SHELL` 에서 읽는다
-  (셸은 절점 범위가 0 이라 메시로 재면 전부 0 이 된다).
+- **층 = 파트.** 솔리드는 두께를 메시의 축 방향 범위에서 재고, 셸은 요소 두께(`*ELEMENT_SHELL_THICKNESS` · `_COMPOSITE` …)가 있으면
+  그것, 없으면 `*SECTION_SHELL` 에서 읽는다(셸은 절점 범위가 0 이라 메시로 재면 전부 0 이 된다). 한 파트 안에서 두께가 다르면 넓이로
+  잰 평균 하나로 셈하고 범위를 말한다. 예전엔 섹션 T1 만 읽었다(2026-12-22 · `stackwrap` · `stackdiagram` 의 중립축도 같은 계산).
 - 두께나 E 를 못 읽은 파트는 **제외하고 그렇게 말한다.** 0 으로 쓰지 않는다. `*MAT_VISCOELASTIC`
   은 리더가 `E = 9KG/(3K+G)` 로 변환하지만 **GI=0 이면 재질을 등록하지 않는다** — 그 파트가 이
   제외 경로로 간다.
@@ -7212,6 +7262,10 @@ E 를 읽고 24층은 두께만** 읽었다(그 밖에 감싸는 파트 2개를 
 
 **③ 셸 겹침은 정상이다.** 셸은 두께 띠를 가진 중간면이므로 솔리드와 겹치는 것이 당연하다.
 거절하는 것은 **솔리드끼리** 겹칠 때뿐이고, 셸 겹침은 따로 세어 보고한다.
+
+**④ 셸 두께는 요소 두께가 먼저다(2026-12-22).** `*ELEMENT_SHELL_THICKNESS` · `_BETA` · `_MCID` · `_COMPOSITE` 의 두께가 있으면 그것을, 없으면
+`*SECTION_SHELL` T1 을 쓴다(`neutralaxis` 와 같은 값). `section` 은 자른 요소마다 제 두께로 띠를 그리고 매니페스트의 파트 두께는
+잘린 길이로 잰 평균 · 출처 글에 범위를 적는다. 예전엔 섹션 T1 만 읽었다.
 
 중립축·기하 중심면·굽힘강성은 `neutralaxis` 와 **같은 `computeNeutralAxis()`** 를 부른다 —
 두 op 이 같은 덱에서 다른 숫자를 내면 그것은 방법 차이가 아니라 **결함**이고, 회귀가 그 둘을

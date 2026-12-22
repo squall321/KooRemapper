@@ -865,7 +865,9 @@ merge:
           "★합친 뒤 지우는 「고아」 절점에서 셸 · 두께 셸 · COMPOSITE · 보 … 와 2차 솔리드 중간절점이 쓰는 절점은 뺀다(2026-12-04 — 정본 걸음 ·",
           "  격자 밖 걸음. 전엔 솔리드 코너만 세어 그 절점을 지워 없는 절점을 가리키는 덱을 rc 0 으로 냈다)",
           "★새 SECID 는 덱의 모든 섹션(_TITLE · 쌓인 묶음 · 셸 · 보 섹션까지)의 가장 큰 번호 다음(2026-12-04). 전엔 맨 *SECTION_SOLID 의 첫 줄만",
-          "  세어 *SECTION_SOLID_TITLE · 셸 섹션과 같은 SECID 를 새 섹션에 주었다(SECID 겹침 · rc 0)"])
+          "  세어 *SECTION_SOLID_TITLE · 셸 섹션과 같은 SECID 를 새 섹션에 주었다(SECID 겹침 · rc 0)",
+          "★콤마로 적은 카드 · 키워드 끝 + - % · 쌓은 *PART 도 그 꼴대로 읽고 PID 칸만 바꾼다(2026-12-22 고침 — 전엔 콤마 덱에서 E 0 · 새 PID 1,",
+          "  - 블록의 옆 칸을 덮음이 rc 0). 합칠 파트의 *PART 나 재질을 못 읽으면 합치지 않고 rc 1(assemble 도)"])
 op("strip", "표면·재메시", "지정 키워드를 k 파일에서 제거 (메시 빼고 카드만 남기기 등)", "제거 키워드 remove",
    "KooRemapper strip <config.yaml>",
    files=boxed({"strip.yaml": """model: box.k
@@ -939,6 +941,8 @@ operations:
    cmds=["KooRemapper formstrain fs.yaml"],
    outputs=["bent_formstrain.k"],
    notes=["대상은 SECTION_SHELL + MAT_024(SIGY > 0) 셸 파트. 없으면 'no eligible shell parts' 로 아무것도 안 쓴다",
+          "★셸 두께는 shell_thickness > 요소 두께(*ELEMENT_SHELL_THICKNESS · _BETA · _MCID 의 THIC 칸 · _COMPOSITE 의 층 합) > *SECTION_SHELL T1 의 차례 ·",
+          "  요소마다 제 두께로 · 못 읽는 THIC 칸은 rc 1(2026-12-22 — 전엔 섹션 T1 하나만 읽어 요소 두께가 다른 셸의 변형률이 틀렸다 · rc 0)",
           "산출 카드는 *INITIAL_STRESS_SHELL 이다(NPLANE 1 · NTHICK 2) — 응력 칸은 0 이고 소성 변형률은 두께 점 T = ±1 의 EPS 칸에 든다.",
           "  *INITIAL_STRAIN_SHELL 이 아니다(2026-12-03 문서 바로잡음 — 전 도움말 · 설명서가 *INITIAL_STRAIN_SHELL 로 적었다)",
           "dynain_embed: true 면 셸 초기 카드를 <output>.k 안에 넣고 .dynain 을 따로 쓰지 않는다 — assemble 과 같다(2026-12-03 — 전엔",
@@ -1075,6 +1079,8 @@ operations:
           "  target_pid 와 target_pids 를 함께 주거나 값을 비우면 rc 1. 덱에 없는 PID 도 rc 1",
           "dynain_embed: true 면 초기응력 카드(stress: true 의 *INITIAL_STRESS_SOLID)를 <output>.k 안에 넣고 .dynain 을 따로 쓰지 않는다 — assemble 과 같다",
           "  (2026-12-03 — 전엔 단독 명령이 이 키를 버려 늘 <output>.dynain 을 따로 썼다)",
+          "★셸 응력의 두께는 shell_thickness > 요소 두께(*ELEMENT_SHELL_THICKNESS · _BETA · _MCID · _COMPOSITE) > *SECTION_SHELL T1 의 차례 · 요소마다 제 두께로 ·",
+          "  못 읽는 THIC 칸은 rc 1(2026-12-22 — 전엔 섹션 T1 하나만 읽었다)",
           "★2차 솔리드(_H20 변형 · ELFORM 23 맨 카드)의 중간절점도 같은 변형으로 옮긴다(2026-12-04 — 예전엔 코너만 모아 중간절점이 제자리에 남았다)",
           "★_ORTHO 의 재질 방향(A · D)을 형상과 함께 돌린다(2026-12-04 — 요소 틀의 국소 회전 · d = 0 이면 그대로 · 전엔 원문 그대로)",
           "points 항목은 괄호 목록 꼴로 수 둘([x, y]) — 괄호 없는 「- 8, 6」 · 「[8]」 · 빈 목록은 「points 를 수 목록으로 읽지 못했다」 rc 1(2026-12-13 · 사용자 결정 Q5 · 값 없는 항목도 rc 1 — 전엔 그 점을 말없이 버렸다)",
@@ -1136,6 +1142,8 @@ swaps:
           "옛 MID 를 다른 파트가 안 쓰면 그 MID 의 구조 재질 정의만 지운다(2026-11-08) — 같은 번호 TMID 의 열 재질 · PID 꼴 덧붙임(*MAT_ADD_THERMAL_EXPANSION 등) ·",
           "  쌓인 다른 재질은 둔다(예전엔 첫 칸이 그 MID 인 *MAT_ 블록을 다 지웠다). 번들이 그 번호를 다시 받고 MID 꼴 덧붙임(*MAT_ADD_EROSION 등)은 새 재질에 붙는다",
           "pids: [..] / swap_all: true 도 가능. PART 카드가 PID SECID MID 3필드뿐인 모델(generate box 출력 등)도 된다",
+          "*PART · *DEFINE_CURVE 는 그 키워드의 칸 폭(LONG=Y · 끝의 `+` · `-` · 콤마)으로 읽고 빈 제목 줄도 제목으로 센다(2026-12-22 — 전엔 제목이 빈",
+          "  *DEFINE_CURVE_TITLE 의 LCID 를 다시 냈고, *PART+ 가 같이 쓰는 재질 · 섹션을 지웠다 · rc 0)",
           "★COMPOSITE 층 카드(*ELEMENT_SHELL_COMPOSITE · *ELEMENT_TSHELL_COMPOSITE)가 가리키는 MID 도 쓰임으로 본다 — 지우지 않고 번들 재질에 새 MID 를 준다(D17)",
           "★번들 섹션의 차수가 파트 요소의 차수와 다르면 rc 1(2026-12-12 · 사용자 결정 F5-1) — 2차 요소(20 절점 육면체 · 10 절점 사면체 · 8 절점 사각 셸 …)가",
           "  든 파트에 1차 ELFORM(13 · 1 · 2 …) · 1차 요소만 든 파트에 2차 ELFORM(16 · 17 · 23 …) — 「파트(PID 1)는 20 절점 육면체 1 개 — 번들 섹션의",
@@ -1273,6 +1281,8 @@ loads:
    invariants={"box_loaded.k": {"keywords": ["*LOAD_SEGMENT_SET", "*DEFINE_CURVE"]}},
    notes=["mode: pressure | normal_pressure(direction 없이 노출면 전체) | force(총 힘 N 을 투영면적으로 나눠 압력화)",
           "select: direction(법선과 direction 사이 angle 이내 면) | tied(tied 접촉 세그먼트) | set(기존 *SET_SEGMENT, set_id 필요)",
+          "★select: tied 는 접촉 · 세트를 contact op 과 같은 정본으로 읽는다(_MPP · 파트 세트 · LONG · + - % · 콤마) · contact_id 는 ID 카드의 CID",
+          "  (그 CID 가 없으면 덱에서 몇째 *CONTACT) · 없는 번호 · tied 가 아닌 접촉 · 면 0 개는 rc 1(2026-12-22 — 전엔 면 0 개인 세트를 rc 0 으로 냈다)",
           "항목의 키는 어느 줄에 두어도 같게 읽는다(2026-12-13) — 대시 줄(- direction: …)도. 예전엔 대시 줄에서 몇 키만 읽어 첫 줄의 direction · curve · angle 을 말없이 버렸다",
           "direction 는 괄호 목록 꼴로 수 셋([x, y, z]) — 괄호가 아니거나 빈 목록 · 원소 수가 틀리면 「direction 를 수 목록으로 읽지 못했다」 rc 1(2026-12-13 · 사용자 결정 Q5 · YAML null(key: · ~)도 rc 1 — 전엔 말없이 버렸다)",
           "curve 항목 는 괄호 목록 꼴로 수 둘([t, v]) — 괄호가 아니거나 빈 목록 · 원소 수가 틀리면 「curve 항목 를 수 목록으로 읽지 못했다」 rc 1(2026-12-13 · 사용자 결정 Q5 · YAML null(key: · ~)도 rc 1 — 전엔 말없이 버렸다)",
@@ -1455,7 +1465,9 @@ mode: global
           "★selective 덱 칸(2026-12-19 · C4 · 12-20 RD-1 · RD-Q2) — 맨 *PART 와 옵션 꼴(_INERTIA · _REPOSITION · _CONTACT · _PRINT · _ATTACHMENT_NODES ·",
           "  _AVERAGED · _FIELD)은 한 블록의 「제목 + 카드 2 + 옵션 카드」 되풀이로 읽는다 · 재질을 정하지 않는 꼴(_MODES · _MOVE · _SENSOR …)은 지나간다",
           "  · *NODE 줄은 수 전체로. 못 읽은 카드(매개변수 참조 &id 등) · 못 읽은 *NODE 줄 · 읽지 않은 층 MID 꼴(_COMPOSITE · _STACKED_ELEMENTS)이",
-          "  있으면 고른 파트가 있을 때 경고, 없을 때 전체 감쇠로 바꾸지 않고 rc 1(전엔 「Unhandled error: stoi」 · 층 MID 꼴은 말없이 전체 감쇠 rc 0)"])
+          "  있으면 고른 파트가 있을 때 경고, 없을 때 전체 감쇠로 바꾸지 않고 rc 1(전엔 「Unhandled error: stoi」 · 층 MID 꼴은 말없이 전체 감쇠 rc 0)",
+          "★selective 의 칸 폭(2026-12-22) — *NODE · *PART · *MAT_* 를 그 키워드의 폭(LONG=Y · 끝의 `+` · `-` · 콤마)으로 읽는다. 전엔 재질을 늘 10 칸으로 잘라",
+          "  LONG 덱에서 고른 파트가 없다며 전체 감쇠로 바꿨다(rc 0)"])
 
 # ── 솔버 설정 ──
 op("implicit", "솔버 설정", "explicit 덱을 implicit(정적·동적) 설정으로 변환", "암시적 static 정적",
@@ -1470,6 +1482,8 @@ endtime: 1.0
    notes=["mode: static | dynamic, level 1(공격적)~6(보수적)",
           "★이미 있는 *CONTROL_* · *SECTION_SHELL 카드는 그 블록의 칸 폭(LONG=Y · 키워드 끝 `+` 는 20)으로 고친다(2026-12-22 — relax · modal ·",
           "  optimize · stabilize 도 같다). 전엔 늘 10 칸이라 LONG 덱의 ENDTIM · TSSFAC 가 다른 칸에 들어갔다(rc 0)",
+          "★빈 *CONTROL_* 카드(빈 줄 · 카드 없는 키워드)도 카드로 보고 채운다(2026-12-22 — relax · modal · optimize · stabilize · assemble 의 control 도).",
+          "  전엔 빈 줄을 건너뛰어 값을 못 쓰고 (OK) 라 말하거나, control 은 다음 키워드의 카드에 썼다(rc 0)",
           "DR 곡선 지우기는 SIDR 칸이 있는 *DEFINE_CURVE · _FUNCTION · _SMOOTH 만 본다(전엔 *DEFINE_CURVE_TRIM 의 TCTYPE 1 도 지웠다)"])
 op("explicit", "솔버 설정", "implicit/DR/modal 카드를 걷어내 순수 explicit 로 되돌림", "명시적 되돌리기 revert",
    "KooRemapper explicit <config.yaml>",
@@ -1501,7 +1515,9 @@ ale_parts:
 """}),
    cmds=[BOX_CMD, "KooRemapper ale ale.yaml"], outputs=["box_ale.k"],
    notes=["fsi_pids: [..] 로 구조 파트와 커플링. 폭발은 detonation: {pid, x, y, z, lt}",
-          "사용자 재질 파일의 *EOS_…_TITLE 은 제목 줄을 그대로 두고 Card 1 의 EOSID 칸을 새 번호로 쓴다(2026-11-23 — 전엔 제목 줄에 썼다)"])
+          "사용자 재질 파일의 *EOS_…_TITLE 은 제목 줄을 그대로 두고 Card 1 의 EOSID 칸을 새 번호로 쓴다(2026-11-23 — 전엔 제목 줄에 썼다)",
+          "*PART · *SECTION_SOLID 는 한 블록에 쌓인 것까지 · 그 키워드의 칸 폭으로 읽는다(2026-12-22). 섹션을 다른 파트가 같이 쓰면 사본을 만든다 —",
+          "  전엔 블록의 첫 파트만 보아 쌓인 이웃 파트의 섹션까지 ALE 로 바꿨다(rc 0)"])
 op("optimize", "솔버 설정", "재질별(현재 rubber) 전역 컨트롤 카드 최적화", "고무 rubber 최적화",
    "KooRemapper optimize <config.yaml>",
    files=boxed({"opt.yaml": """model: box.k
@@ -1720,7 +1736,8 @@ axis: auto
           "★`axis: auto` 는 ① 선에 가까운 축을 빼고 ② 파트를 가장 많이 만나는 축 ③ 동점이면 단면 bbox 넓이",
           "  '적층 방향에 수직' 이 규칙이 **아니다** — 실측 배터리 덱은 z 가 61 중 2파트, x·y 는 59파트",
           "★평면이 절점층에 정확히 걸리면(= 가장 보고 싶은 자리) **ε 비켜 다시 자르고 그 사실을 적는다**",
-          "셸은 선분이 나온다 — 두께는 메시에 없고 *SECTION_SHELL 에서 읽으며 **출처를 적는다**",
+          "셸은 선분이 나온다 — 두께는 메시에 없고 요소 두께(*ELEMENT_SHELL_THICKNESS · _COMPOSITE …) · 없으면 *SECTION_SHELL 에서 읽으며 **출처를 적는다**.",
+          "  자른 요소마다 제 두께로 띠를 그리고 파트 두께는 잘린 길이로 잰 평균이다(2026-12-22 — 전엔 섹션 T1 만 읽었다)",
           "매니페스트가 그림이 거짓말하지 않게 하는 장치다 — 축 선택 근거·맞은 파트 수/전체·절점 적중·",
           "  ε 비킴·퇴화 절단 수·단면 범위·종횡비·**최소 피처**·파트별 두께와 출처",
           "단위를 주장하지 않는다 — LS-DYNA 덱은 단위를 담지 않는다",
@@ -1813,7 +1830,7 @@ axis: z
           "  실측에서 '전체의 90% 이상' 같은 분수 문턱은 88.4% 에서 빗나갔다(셸 띠가 분모를 늘린다)",
           "`*MAT` 을 못 읽으면(포함 파일을 못 찾은 경우 등 — 닫힘 안의 `*MAT` 은 읽는다) 층은 그리고 **중립축만** 생략한다",
           "메시와 `*MAT` 을 **인클루드 닫힘까지** 읽는다(2026-10-16) — 마스터 덱도 그린다. 인클루드를 못 찾아 요소가 없으면 거절하고 그 까닭을 말한다",
-          "중립축·굽힘강성은 `neutralaxis` 와 **같은 계산**이다 — 숫자가 서로 다르면 결함이다",
+          "중립축·굽힘강성은 `neutralaxis` 와 **같은 계산**이다 — 숫자가 서로 다르면 결함이다(셸 두께도 — 요소 두께가 먼저 · 2026-12-22)",
           "얇은 층은 min_bar_px 로 바닥 처리하므로 두께가 과장된다 — 그 층은 **옆 숫자가 참**이고",
           "  그림이 아니다. 몇 층을 바닥 처리했는지 말한다"])
 op("id_floor", "메시 편집", "덱(인클루드 닫힘)의 번호 **바닥** — StepForge 조각을 요청할 때 줄 시작 번호 · 대응표 대조",
@@ -2264,7 +2281,8 @@ report: cleanup_report.json
 op("neutralaxis", "정보·메타", "적층의 EI 가중 중립축·굽힘강성 계산", "중립축 적층 EI 굽힘강성 stack 중립면",
    "KooRemapper neutralaxis <mesh_file> [--axis x|y|z]",
    files={"box.yaml": BOX}, cmds=[BOX_CMD, "KooRemapper neutralaxis box.k"], outputs=[],
-   notes=["층 = 파트. 솔리드는 두께를 메시에서, 셸은 *SECTION_SHELL 에서 읽는다",
+   notes=["층 = 파트. 솔리드는 두께를 메시에서, 셸은 요소 두께(*ELEMENT_SHELL_THICKNESS · _BETA · _MCID · _COMPOSITE) · 없으면 *SECTION_SHELL 에서 읽는다.",
+          "  파트 안에서 요소마다 다르면 넓이로 잰 평균 하나로 셈하고 범위를 말한다(2026-12-22 — 전엔 섹션 T1 만 읽었다)",
           "E 나 두께를 못 읽은 파트는 **제외하고 그렇게 말한다** — 0 으로 쓰지 않는다",
           "shellmap 은 평면 덱의 축=0 을 중립면으로 본다 — 이 op 의 오프셋이 그 전제를 재는 자다"])
 op("version", "정보·메타", "버전 출력", "버전", "KooRemapper version", cmds=["KooRemapper version"])

@@ -2602,7 +2602,7 @@
           "required": false,
           "default": null,
           "values": null,
-          "desc": "Explicit shell element thickness in mm. Required for stress=true with shell elements. If 0 or omitted, auto-extracts from *SECTION_SHELL in K-file"
+          "desc": "Explicit shell element thickness in mm. Required for stress=true with shell elements. If 0 or omitted, each element uses its own thickness (*ELEMENT_SHELL_THICKNESS / _COMPOSITE), else *SECTION_SHELL T1 in the K-file"
         },
         {
           "path": "operations[].shape",
@@ -2825,7 +2825,7 @@
           "type": "number",
           "required": false,
           "default": "0.0",
-          "desc": "Shell thickness override in mm (or model units). If 0 or omitted, thickness is auto-read from *SECTION_SHELL T1 field for each part. Positive value overrides all parts."
+          "desc": "Shell thickness override in mm (or model units). If 0 or omitted, each element uses its own thickness (*ELEMENT_SHELL_THICKNESS / _COMPOSITE), else the part's *SECTION_SHELL T1. Positive value overrides all parts."
         },
         {
           "path": "operations[].min_curvature",
@@ -9468,7 +9468,7 @@
           "type": "integer",
           "required": false,
           "default": "0",
-          "desc": "Specific CONTACT ID for tied interface; only used when select=tied (0 means auto-search for tied contact involving this part)"
+          "desc": "Specific CONTACT ID (CID of the *CONTACT_..._ID card; if no contact has that CID, the N-th *CONTACT in the deck) for tied interface; only used when select=tied (0 means auto-search for tied contact involving this part). Unknown id, a non-tied contact or no faces is an error (exit code 1)"
         },
         {
           "path": "loads[].curve",
@@ -10351,7 +10351,7 @@
           "type": "number",
           "required": false,
           "default": "0.0",
-          "desc": "(formstrain, indent, offset) Shell thickness for 3D dihedral curvature -> strain conversion or reference. 0.0 = use no thickness correction / auto from *SECTION_SHELL."
+          "desc": "(formstrain, indent, offset) Shell thickness for 3D dihedral curvature -> strain conversion or reference. 0.0 = auto (element thickness of *ELEMENT_SHELL_THICKNESS / _COMPOSITE, else *SECTION_SHELL T1)."
         },
         {
           "path": "operations[].min_curvature",
@@ -10986,7 +10986,7 @@
           "type": "integer",
           "required": false,
           "default": "0",
-          "desc": "(load case select=tied) CONTACT ID (0 = auto-search)."
+          "desc": "(load case select=tied) CONTACT ID (CID of the *CONTACT_..._ID card, else the N-th *CONTACT; 0 = auto-search)."
         },
         {
           "path": "operations[].loads[].curve",

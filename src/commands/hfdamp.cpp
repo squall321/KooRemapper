@@ -7,6 +7,7 @@
 #include "parser/ElementCardLayout.h"   // compositePlies — COMPOSITE 층 카드
 #include "parser/CardFields.h"   // toInt · fieldsFixed — 덱 칸의 정수 전체 읽기(C4)
 #include "parser/MaterialIds.h"   // 구조 재질의 Card 1 — 공용 재질 훑기(열 재질 · *MAT_ADD_* 는 재질이 아니다 · _TITLE · 쌓인 묶음)
+#include "kw_util.h"                 // kw_tok10 — 폭 · 쉼표를 아는 칸 가르기
 #include "cli/ConsoleOutput.h"
 #include "util/YamlComment.h"
 #include "util/YamlUnknownKey.h"   // 모르는 키 경고 한 줄(D12)
@@ -61,13 +62,6 @@ static std::vector<std::string> hf_splitWS(const std::string& s) {
 }
 
 // 10-char fixed-width field
-static std::string hf_field10(const std::string& line, int idx) {
-    int pos = idx * 10;
-    if (pos >= (int)line.size()) return "";
-    int len = std::min(10, (int)line.size() - pos);
-    return hf_trim(line.substr(pos, len));
-}
-
 static double hf_parseDouble(const std::string& s) {
     try { return std::stod(hf_trim(s)); } catch (...) { return 0.0; }
 }
@@ -197,9 +191,9 @@ static bool hf_toReal(const std::string& raw, double& v) {
 
 static HFParseResult hf_parseKFile(const std::vector<std::string>& lines) {
     HFParseResult res;
-    const int fw = KooRemapper::deckFieldWidth(lines);           // *NODE 번호 칸(8 · 10 · 20)
-    const int rw = fw >= 20 ? 20 : 16;                            // *NODE 좌표 칸
-    const int cw = fw >= 20 ? 20 : 10;                            // *PART 카드 칸
+    const int deckFw = KooRemapper::deckFieldWidth(lines);
+    // 칸 폭은 **그 키워드의 것**이다(끝의 `+` 20 · `-` `%` 표준 — 아래 키워드 줄에서 정한다). 예전엔 덱 폭 하나로 읽어 `*PART-` · `*NODE+` 를 못 읽었다
+    int fw = 8, rw = 16, cw = 10;                                 // *NODE 번호 칸(8 · 10 · 20) · 좌표 칸 · *PART 카드 칸
 
     std::string section;
     bool inPartTitle  = false;   // 다음 줄이 파트 제목(빈 줄도 제목)
@@ -219,10 +213,13 @@ static HFParseResult hf_parseKFile(const std::vector<std::string>& lines) {
         if (!line.empty() && line[0] == '*') {
             std::string kw = hf_upper(hf_trim(line));
             // Strip options to get base keyword
-            size_t us = kw.find('_', 1);
+            const std::string base = KooRemapper::deckscan::kwBare(KooRemapper::deckscan::keywordToken(line));   // 폭 접미사 · 꼬리글을 뗀 이름
+            fw = KooRemapper::keywordFieldWidth(line, deckFw);
+            rw = fw >= 20 ? 20 : 16;
+            cw = fw >= 20 ? 20 : 10;
             inPartTitle = false;
 
-            if (kw == "*NODE") { section = "NODE"; }
+            if (base == "*NODE") { section = "NODE"; }
             // 요소는 아래 정본 걸음이 읽는다(2026-12-04) — 여기서는 지나간다
             else if (kw.substr(0,9) == "*ELEMENT_") { section = "OTHER"; }
             else if (kw.substr(0,5) == "*PART") {
@@ -231,7 +228,6 @@ static HFParseResult hf_parseKFile(const std::vector<std::string>& lines) {
                 //   (Vol_I 「Card Sets.  Repeat as many sets of data cards as desired」). 층마다 MID 를 두는 꼴(_COMPOSITE … · _STACKED_ELEMENTS)은 읽지
                 //   않았다는 사실만 남긴다(RD-Q2). 재질을 정하지 않는 꼴(_MODES · _MOVE · _SENSOR · _ANNEAL · _DUPLICATE · _ADAPTIVE_FAILURE — 제목 줄도
                 //   없다)은 지나간다. C4 판은 옵션 꼴의 첫 카드만 읽고 _FIELD 를 몰라 한 블록의 둘째 파트 · _FIELD 파트를 말없이 뺐다(전체 감쇠로 rc 0)
-                const std::string base = kw.substr(0, kw.find_first_of(" \t%+"));
                 section = "OTHER";
                 if (base == "*PART" || base == "*PART_TITLE") {
                     section = "PART"; partOptCards = 0; partInertia = false;
@@ -262,7 +258,6 @@ static HFParseResult hf_parseKFile(const std::vector<std::string>& lines) {
                 inSetTitle = (kw.find("_TITLE") != std::string::npos);
             }
             else { section = "OTHER"; }
-            (void)us;
             continue;
         }
         // Skip comments
@@ -270,6 +265,7 @@ static HFParseResult hf_parseKFile(const std::vector<std::string>& lines) {
         if (hf_trim(line).empty()) {
             if (section == "PART" && inPartTitle) inPartTitle = false;   // 빈 제목 줄도 제목이다(*PART 의 제목은 비어도 된다 — C4)
             else if (section == "PART" && optLeft > 0 && --optLeft == 0) inPartTitle = true;   // 빈 옵션 카드도 카드다(기본값 — RD-1)
+            else if (section == "SETPART") inSetTitle = false;   // 빈 제목 줄도 제목이다 — 예전엔 SID 줄을 제목으로 버려 그 번호를 다시 냈다
             optFirst = false;
             continue;
         }
@@ -389,9 +385,11 @@ static HFParseResult hf_parseKFile(const std::vector<std::string>& lines) {
             std::string line = lines[set.card1];
             if (!line.empty() && line.back() == '\r') line.pop_back();
             MatData m;
-            m.RHO = hf_parseDouble(hf_field10(line, 1));
-            m.E   = hf_parseDouble(hf_field10(line, 2));
-            m.PR  = hf_parseDouble(hf_field10(line, 3));
+            // 그 블록의 칸 폭 · 쉼표 꼴로 — 예전엔 늘 10 칸이라 LONG · `+` · 쉼표 재질의 RO · E 를 못 읽고, 그 파트를 빼거나 전체 감쇠로 바꿨다(rc 0)
+            const auto f = kw_tok10(line, blk.width);
+            m.RHO = f.size() > 1 ? hf_parseDouble(f[1]) : 0.0;
+            m.E   = f.size() > 2 ? hf_parseDouble(f[2]) : 0.0;
+            m.PR  = f.size() > 3 ? hf_parseDouble(f[3]) : 0.0;
             m.valid = (m.E > 0.0 && m.RHO > 0.0);
             res.mats[set.mid] = m;
         }

@@ -70,18 +70,26 @@ static std::vector<std::string> mg_tokenWS(const std::string& line) {
     return toks;
 }
 
-// 10-char fixed-width tokenizer for MAT card data lines
-static std::vector<std::string> mg_tok10(const std::string& s) {
-    std::vector<std::string> t;
-    for (size_t i = 0; i < s.size(); i += 10) {
-        size_t len = std::min((size_t)10, s.size() - i);
-        std::string f = s.substr(i, len);
-        size_t a = f.find_first_not_of(" \t");
-        if (a == std::string::npos) { t.push_back(""); continue; }
-        size_t b = f.find_last_not_of(" \t");
-        t.push_back(f.substr(a, b - a + 1));
-    }
+// MAT card data line — 정본 칸 읽기(`cardFields` — 콤마 자유 형식 · 고정폭 · 어긋난 줄은 공백 토큰). `w` 는 그 블록의 카드 칸 폭(LONG 20).
+// 칸이 `need` 개보다 적거나 첫 칸이 비면 공백 토큰으로(왼쪽으로 붙여 쓴 짧은 줄)
+// ⚠ 예전엔 콤마 줄도 10 자씩 잘라 `1,7.85E-9,210000.,0.3` 을 못 읽었다 — 재질 없이 E 0 · 새 PID 1 인 덱이 rc 0 이었다(2026-12-22)
+static std::vector<std::string> mg_cardToks(const std::string& s, int w, size_t need) {
+    auto t = KooRemapper::deckscan::cardFields(s, w);
+    if (t.size() < need || t[0].empty()) t = mg_tokenWS(s);
     return t;
+}
+
+// *NODE 줄 — 덱 리더(`KFileReader`)와 같은 차례다. 앞 네 칸이 저마다 수 하나면 토큰대로, 아니면(좌표가 부호로 붙은 줄 · 빈 칸) 칸 폭대로.
+// ⚠ 칸 폭을 먼저 보면 좌표를 10 · 20 칸으로 적은 덱(리포의 예제 · 자체 산출에 많다)의 좌표가 어긋나 합친 요소가 꼬인다
+static bool mg_nodeLine(const std::string& line, int fw, int& nid, double xyz[3]) {
+    const auto t = line.find(',') != std::string::npos ? KooRemapper::deckscan::cardFields(line, fw) : mg_tokenWS(line);
+    bool ok = t.size() >= 4 && KooRemapper::deckscan::toInt(t[0], nid) && nid > 0;
+    for (size_t k = 0; ok && k < 3; ++k) {
+        char* end = nullptr;
+        xyz[k] = std::strtod(t[k + 1].c_str(), &end);   // 빈 칸(콤마 덱)은 0
+        ok = *end == '\0';
+    }
+    return ok || KooRemapper::deckscan::readNodeLine(line, fw, nid, xyz);
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -358,6 +366,7 @@ static bool mg_parseKFile(const std::string& path, mg_KModel& mdl, ConsoleOutput
     std::string curKeyword;
     bool inNode = false, inElemSolid = false, inPart = false;
     bool partTitleRead = false;
+    bool partStacks = false;   // 옵션 없는 *PART — 제목 줄 · Card 1 이 다음 키워드까지 되풀이된다
     int partPid = 0;
     std::string partTitle;
 
@@ -412,6 +421,7 @@ static bool mg_parseKFile(const std::string& path, mg_KModel& mdl, ConsoleOutput
     //   합쳐지지 않고 원래 PID 에 그대로 남았다(rc=0, 2줄 혼재 훑기 실측). 8자리 ID 가 붙은 고정폭 줄도 토큰이
     //   모자라 안 보였다. 칸은 `cardFields`(고정폭 → 자유형식)로 읽는다.
     int mgDeckFw = 8, mgKwFw = 8;
+    int mgCardW = 10;                 // *PART · *MAT 카드의 칸 폭(LONG · 키워드 끝 `+` 는 20)
     bool mgKwSeen = false;
     KooRemapper::ElementKeywordInfo mgElemInfo;
     bool mgElemVariant = false;   // 지금 *ELEMENT_SOLID 블록이 옵션 변형인가(D17)
@@ -423,7 +433,13 @@ static bool mg_parseKFile(const std::string& path, mg_KModel& mdl, ConsoleOutput
     while (std::getline(inf, line)) {
         mdl.rawLines.push_back(line);
         std::string trimmed = mg_trim(line);
-        if (trimmed.empty()) continue;
+        if (trimmed.empty()) {   // 빈 줄도 카드다 — 제목 줄(파트 · `_TITLE`)이거나 칸이 다 0 인 카드(*MAT_076 Card 2). 세지 않으면 다음 줄이 그 자리로 밀린다
+            if (inPart && !partTitleRead) { partTitle.clear(); partTitleRead = true; }
+            else if ((inMat || inThermalExp) && matTitleLine) matTitleLine = false;
+            else if (inUnknownMat && unknownMatTitleLine) unknownMatTitleLine = false;
+            else if (inMat && matCardNum > 0) ++matCardNum;
+            continue;
+        }
 
         // Comment line
         if (trimmed[0] == '$') continue;
@@ -442,6 +458,8 @@ static bool mg_parseKFile(const std::string& path, mg_KModel& mdl, ConsoleOutput
                 if (w > 0) mgDeckFw = w;
                 mgKwSeen = true;
             }
+            mgKwFw = KooRemapper::keywordFieldWidth(trimmed, mgDeckFw);
+            mgCardW = mgKwFw >= 20 ? 20 : 10;
 
             if (up.find("*NODE") == 0 && up.find("*NODE_") == std::string::npos) {
                 inNode = true;
@@ -449,9 +467,9 @@ static bool mg_parseKFile(const std::string& path, mg_KModel& mdl, ConsoleOutput
                 inElemSolid = true;
                 mgElemVariant = KooRemapper::gridVariantKeyword(trimmed);
                 mgElemInfo = KooRemapper::parseElementKeyword(trimmed);
-                mgKwFw = KooRemapper::keywordFieldWidth(trimmed, mgDeckFw);
             } else if (up.find("*PART") == 0 && up.find("*PART_CONTACT") == std::string::npos) {
                 inPart = true;
+                partStacks = KooRemapper::deckscan::kwBare(KooRemapper::deckscan::keywordToken(line)) == "*PART";
                 partTitleRead = false;
                 partPid = 0;
                 partTitle.clear();
@@ -500,13 +518,9 @@ static bool mg_parseKFile(const std::string& path, mg_KModel& mdl, ConsoleOutput
 
         // *NODE data
         if (inNode) {
-            auto toks = mg_tokenWS(trimmed);
-            if (toks.size() >= 4) {
-                int nid = mg_toInt(toks[0]);
-                if (nid > 0) {
-                    mdl.nodes[nid] = {mg_toDouble(toks[1]), mg_toDouble(toks[2]), mg_toDouble(toks[3])};
-                }
-            }
+            int nid = 0;
+            double xyz[3];
+            if (mg_nodeLine(line, mgKwFw, nid, xyz)) mdl.nodes[nid] = {xyz[0], xyz[1], xyz[2]};
             continue;
         }
 
@@ -549,7 +563,7 @@ static bool mg_parseKFile(const std::string& path, mg_KModel& mdl, ConsoleOutput
                 partTitleRead = true;
                 continue;
             }
-            auto toks = mg_tokenWS(trimmed);
+            auto toks = mg_cardToks(line, mgCardW, 3);
             if (toks.size() >= 3) {
                 int pid = mg_toInt(toks[0]);
                 int secid = mg_toInt(toks[1]);
@@ -559,7 +573,8 @@ static bool mg_parseKFile(const std::string& path, mg_KModel& mdl, ConsoleOutput
                     if (pid > mdl.maxPartId) mdl.maxPartId = pid;
                 }
             }
-            inPart = false;
+            partTitleRead = false;
+            inPart = partStacks;
             continue;
         }
 
@@ -569,8 +584,7 @@ static bool mg_parseKFile(const std::string& path, mg_KModel& mdl, ConsoleOutput
                 unknownMatTitleLine = false;
                 continue;
             }
-            auto toks = mg_tok10(line);
-            if (toks.empty() || toks[0].empty()) toks = mg_tokenWS(trimmed);
+            auto toks = mg_cardToks(line, mgCardW, 1);
             if (!toks.empty()) {
                 int umid = mg_toInt(toks[0]);
                 if (umid > 0 && mdl.mats.find(umid) == mdl.mats.end())
@@ -587,9 +601,7 @@ static bool mg_parseKFile(const std::string& path, mg_KModel& mdl, ConsoleOutput
                 continue; // skip title line
             }
             matCardNum++;
-            // Use fixed-width 10-char tokenizer (handles LS-DYNA fixed format)
-            auto toks = mg_tok10(line);
-            if (toks.size() < 4 || (toks.size() >= 1 && toks[0].empty())) toks = mg_tokenWS(trimmed);
+            auto toks = mg_cardToks(line, mgCardW, 4);
 
             if (matType == "ELASTIC" && matCardNum == 1) {
                 // Card 1: MID, RO, E, PR, DA, DB
@@ -673,8 +685,7 @@ static bool mg_parseKFile(const std::string& path, mg_KModel& mdl, ConsoleOutput
                 continue;
             }
             thermalExpCard++;
-            auto toks = mg_tok10(line);
-            if (toks.size() < 2 || (toks.size() >= 1 && toks[0].empty())) toks = mg_tokenWS(trimmed);
+            auto toks = mg_cardToks(line, mgCardW, 2);
             if (thermalExpCard == 1 && toks.size() >= 2) {
                 // Card 1: PID (actually MID reference), LCID, MULT
                 thermalExpMid = mg_toInt(toks[0]);
@@ -1049,6 +1060,7 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console, bool strictNoW
 
         // Compute volume fractions per material
         std::map<int, int> midCount; // mid → number of elements
+        std::set<int> noPart;        // *PART 카드를 못 읽은 PID — 재질을 모르니 빼고 세면 체적분율이 틀린다
         int totalInGroup = 0;
         for (auto& col : columns) {
             for (int eid : col) {
@@ -1056,7 +1068,7 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console, bool strictNoW
                 if (it == mdl.elems.end()) continue;
                 int pid = it->second.pid;
                 auto pit = mdl.parts.find(pid);
-                if (pit == mdl.parts.end()) continue;
+                if (pit == mdl.parts.end()) { noPart.insert(pid); continue; }
                 midCount[pit->second.mid]++;
                 totalInGroup++;
             }
@@ -1064,6 +1076,12 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console, bool strictNoW
 
         std::vector<std::pair<mg_MatProps, double>> matsWithFrac;
         bool matMissing = false;
+        for (int pid : noPart) {   // 예전엔 말없이 뺐다 — 남은 재질만으로(하나도 없으면 E 0 으로) 균질화한 덱이 rc 0 이었다(2026-12-22)
+            console.error("  PID " + std::to_string(pid) + " 의 *PART 카드가 이 덱에 없다 — 재질(MID)을 알 수 없어 균질화할 수 없다"
+                          "(인클루드 안에 있으면 `flatten_includes: true`)");
+            groupFailed = true;
+            matMissing = true;
+        }
         for (auto& [mid, cnt] : midCount) {
             double vf = (double)cnt / totalInGroup;
             auto mit = mdl.mats.find(mid);
@@ -1335,10 +1353,8 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console, bool strictNoW
             inNodeBlock = (up.find("*NODE") == 0 && up.find("*NODE_") == std::string::npos);
             cpRemaining = 0;
             cpDrop = false;
-            if (inElemBlock) {
-                cpInfo = KooRemapper::parseElementKeyword(mg_trim(rawLine));
-                cpKwFw = KooRemapper::keywordFieldWidth(mg_trim(rawLine), cpDeckFw);
-            }
+            cpKwFw = KooRemapper::keywordFieldWidth(mg_trim(rawLine), cpDeckFw);
+            if (inElemBlock) cpInfo = KooRemapper::parseElementKeyword(mg_trim(rawLine));
             if (up == "*END") {
                 atEnd = true;
                 break;
@@ -1359,11 +1375,9 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console, bool strictNoW
         }
 
         if (inNodeBlock && !rawLine.empty() && rawLine[0] != '*' && rawLine[0] != '$') {
-            auto toks = mg_tokenWS(rawLine);
-            if (toks.size() >= 1) {
-                int nid = mg_toInt(toks[0]);
-                if (deadNodes.count(nid)) continue; // orphan node
-            }
+            int nid = 0;
+            double xyz[3];
+            if (mg_nodeLine(rawLine, cpKwFw, nid, xyz) && deadNodes.count(nid)) continue; // orphan node
         }
 
         outf << rawLine << "\n";

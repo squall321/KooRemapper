@@ -49,7 +49,7 @@ struct MswBundle {
     int bundlePid=0, bundleSecid=0, bundleMid=0, bundleHgid=0;
 };
 
-struct MswPartInfo { int pid=0,secid=0,mid=0,hgid=0,dataLine=-1; };
+struct MswPartInfo { int pid=0,secid=0,mid=0,hgid=0,dataLine=-1,w=10; };   // w — 그 *PART 블록의 칸 폭
 
 // 모델 덱의 10 칸 카드 폭 — LONG(20 칸)이면 20. runMatswap 이 모델을 읽은 뒤 한 번 정한다. 번들(머리 없음)은 늘 10 이다(2026-11-22)
 static int msw_cw = 10;
@@ -128,25 +128,38 @@ static MswBundle msw_parseBundle(const std::string& path) {
     return bnd;
 }
 
+// *PART(· _TITLE) 줄인가 — 폭 접미사 · 꼬리글을 떼고 보고, 그 블록의 칸 폭을 cw 에 준다(조립기 `mw_partKw` 와 같다 · 2026-12-22)
+static bool msw_partKw(const std::string& kwLine, int& cw) {
+    cw = kw_cardWidth(kwLine, msw_cw);
+    const std::string kw = KooRemapper::deckscan::kwBare(KooRemapper::deckscan::keywordToken(kwLine));
+    return kw == "*PART" || kw == "*PART_TITLE";
+}
+
+// *PART 카드 줄인가 — 첫 칸(PID)이 양수(카드 뒤 떠돌이 빈 줄 · 글 줄은 카드가 아니다 — 조립기 `mw_cardPid` 와 같다)
+static bool msw_cardPid(const std::vector<std::string>& toks) {
+    try { return !toks.empty() && std::stoi(toks[0]) > 0; } catch (...) { return false; }
+}
+
 static int msw_scanMaxId(const std::vector<std::string>& lines,
                           const std::string& prefix) {
-    int maxId=0;
+    int maxId=0, cw=msw_cw;
     bool active=false; bool hasTitle=false; bool titleDone=false;
     for (const auto& ln : lines) {
         std::string tr = kw_trim(ln);
-        if (tr.empty()) continue;
+        if (tr.empty()) { if (active) titleDone=true; continue; }   // 제목 자리의 빈 줄은 빈 제목
         if (KooRemapper::deckscan::isKeywordLine(ln)) {   // 1열 규칙(리더와 같다 — 들여 쓴 `*` 줄은 데이터 · 3차 6판)
             std::string up = kw_upper(tr);
             if (up.rfind(prefix,0)==0) {
                 active=true;
                 hasTitle=(up.find("_TITLE")!=std::string::npos);
                 titleDone=!hasTitle;
+                cw=kw_cardWidth(ln, msw_cw);
             } else { active=false; }
             continue;
         }
         if (!active || tr[0]=='$') continue;
         if (!titleDone) { titleDone=true; continue; }
-        auto toks = kw_tok10(ln, msw_cw);
+        auto toks = kw_tok10(ln, cw);
         if (!toks.empty()) { try { int id=std::stoi(toks[0]); if(id>maxId) maxId=id; } catch(...){} }
         active=false;
     }
@@ -155,17 +168,16 @@ static int msw_scanMaxId(const std::vector<std::string>& lines,
 
 static MswPartInfo msw_getPartInfo(const std::vector<std::string>& lines, int targetPid) {
     MswPartInfo info;
-    bool inPart=false; bool titleDone=false;
+    bool inPart=false; bool titleDone=false; int cw=msw_cw;
     for (int i=0; i<(int)lines.size(); ++i) {
         std::string tr = kw_trim(lines[i]);
-        if (tr.empty()) continue;
+        if (tr.empty()) { if (inPart) titleDone=true; continue; }   // 제목 자리의 빈 줄은 빈 제목
         if (KooRemapper::deckscan::isKeywordLine(lines[i])) {   // 1열 규칙(리더와 같다 — 들여 쓴 `*` 줄은 데이터 · 3차 6판)
-            std::string up=kw_upper(tr);
-            inPart=(up=="*PART"||up=="*PART_TITLE"); titleDone=false; continue;
+            inPart=msw_partKw(lines[i], cw); titleDone=false; continue;
         }
         if (!inPart || tr[0]=='$') continue;
         if (!titleDone) { titleDone=true; continue; }
-        auto toks = kw_tok10(lines[i], msw_cw);
+        auto toks = kw_tok10(lines[i], cw);
         // PID SECID MID 3필드만 쓴 PART 도 허용 (generate box 출력 등). EOSID·HGID 생략 = 0
         if (toks.size()>=3) {
             try {
@@ -174,28 +186,27 @@ static MswPartInfo msw_getPartInfo(const std::vector<std::string>& lines, int ta
                     info.pid=pid; info.secid=std::stoi(toks[1]);
                     info.mid=std::stoi(toks[2]);
                     info.hgid=(toks.size()>=5 && !toks[4].empty()) ? std::stoi(toks[4]) : 0;
-                    info.dataLine=i; return info;
+                    info.dataLine=i; info.w=cw; return info;
                 }
             } catch(...) {}
         }
-        titleDone=false;
+        if (msw_cardPid(toks)) titleDone=false;
     }
     return info;
 }
 
 static bool msw_isShared(const std::vector<std::string>& lines,
                           int fieldIdx, int targetId, int excludePid) {
-    bool inPart=false; bool titleDone=false;
+    bool inPart=false; bool titleDone=false; int cw=msw_cw;
     for (const auto& ln : lines) {
         std::string tr = kw_trim(ln);
-        if (tr.empty()) continue;
+        if (tr.empty()) { if (inPart) titleDone=true; continue; }   // 제목 자리의 빈 줄은 빈 제목
         if (KooRemapper::deckscan::isKeywordLine(ln)) {   // 1열 규칙(리더와 같다 — 들여 쓴 `*` 줄은 데이터 · 3차 6판)
-            std::string up=kw_upper(tr);
-            inPart=(up=="*PART"||up=="*PART_TITLE"); titleDone=false; continue;
+            inPart=msw_partKw(ln, cw); titleDone=false; continue;
         }
         if (!inPart || tr[0]=='$') continue;
         if (!titleDone) { titleDone=true; continue; }
-        auto toks = kw_tok10(ln, msw_cw);
+        auto toks = kw_tok10(ln, cw);
         if ((int)toks.size()>fieldIdx) {
             try {
                 int pid=std::stoi(toks[0]);
@@ -203,7 +214,7 @@ static bool msw_isShared(const std::vector<std::string>& lines,
                 if (std::stoi(toks[fieldIdx])==targetId) return true;
             } catch(...) {}
         }
-        titleDone=false;
+        if (msw_cardPid(toks)) titleDone=false;
     }
     return false;
 }
@@ -226,17 +237,12 @@ static std::string msw_resolveLine(const std::string& line,
     return r;
 }
 
-static std::string msw_updatePartLine(const std::string& ln,
+// 칸 폭 · 쉼표 줄은 `kw_setField` 가 맡는다(LONG · `+` 블록이면 w 20)
+static std::string msw_updatePartLine(const std::string& ln, int w,
                                        int newSecid, int newMid, int newHgid) {
-    std::string r = ln;
-    while ((int)r.size()<5*msw_cw) r+=' ';
-    auto setF = [&](int start, int w, int v) {
-        std::string vs=std::to_string(v);
-        if ((int)vs.size()>w) vs=vs.substr(vs.size()-w);
-        r.replace(start, w, std::string(w-(int)vs.size(),' ')+vs);
-    };
-    setF(msw_cw,msw_cw,newSecid); setF(2*msw_cw,msw_cw,newMid); setF(4*msw_cw,msw_cw,newHgid);   // 칸 폭으로(LONG 이면 20)
-    return r;
+    std::string r = kw_setField(ln, w, w, std::to_string(newSecid));
+    r = kw_setField(r, 2*w, w, std::to_string(newMid));
+    return kw_setField(r, 4*w, w, std::to_string(newHgid));
 }
 
 // =====================================================================
@@ -263,7 +269,10 @@ int runMatswap(const std::string& modelFile, const std::string& bundleFile,
         std::ifstream f(modelFile);
         if (!f.is_open()) { console.error("Cannot open model: " + modelFile); return 1; }
         KooRemapper::yamlSkipBOM(f);   // 맨 앞 BOM 은 건너뛴다(주 덱 리더와 같다) — 산출에 싣지 않는다
-        std::string ln; while (std::getline(f,ln)) modelLines.push_back(ln);
+        for (std::string ln; std::getline(f,ln); ) {
+            if (!ln.empty() && ln.back()=='\r') ln.pop_back();   // 쓰기(DeckWriter)가 되붙인다 — 예전엔 짧은 *PART 카드의 줄 가운데 CR 이 남았다
+            modelLines.push_back(ln);
+        }
     }
     msw_cw = KooRemapper::deckFieldWidth(modelLines) >= 20 ? 20 : 10;   // 모델 덱의 10 칸 카드 폭
 
@@ -434,7 +443,7 @@ int runMatswap(const std::string& modelFile, const std::string& bundleFile,
     }
     MswPartInfo tp2 = msw_getPartInfo(modelLines, targetPid);
     if (tp2.dataLine >= 0) {
-        modelLines[tp2.dataLine] = msw_updatePartLine(modelLines[tp2.dataLine],
+        modelLines[tp2.dataLine] = msw_updatePartLine(modelLines[tp2.dataLine], tp2.w,
                                                       newSecid, newMid, newHgid);
         console.println("[matswap] Updated PART " + std::to_string(targetPid) +
                         " -> SECID=" + std::to_string(newSecid) +
