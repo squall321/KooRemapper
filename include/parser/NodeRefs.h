@@ -24,6 +24,9 @@ struct Scan {
     // 절점을 가리키는 줄 알지만 칸 뜻을 **단정하지 못해** 건너뛴 블록·줄 수 — 감추지 않고 센다.
     int notChecked = 0;
     std::vector<std::string> notCheckedKeywords;   // 처음 본 몇 개
+    // 그 가운데 `findLoose` 가 다시 읽지 않는 자리 — 매개변수(`&`) 칸 · 어긋난 줄 · 읽지 않는 이력 꼴
+    int unread = 0;
+    std::vector<std::string> unreadKeywords;
 };
 
 // 덱 줄에서 절점을 가리키는 칸을 모은다. `deckFw` 는 덱의 기본 정수 칸 폭(`deckFieldWidth` — 8·10·20).
@@ -54,12 +57,21 @@ struct NodeLineCard { const char* keyword; size_t head; size_t group; size_t lin
 const std::vector<NodeLineCard>& nodeLineCards();
 // 이 키워드가 표 ④ 의 카드이거나 보간 구속인가 — 지운 절점을 자동으로 고치지 않는 카드다.
 bool isNodeLineCard(const std::string& kw);
-// `dead` 가 참인 절점을 가리키는 줄마다 하나(덱 차례) — 지운 절점이 남은 자리를 목록으로 말하려고. `everyCard` 면 `find` 가 읽는 모든 카드,
-// 아니면 위 `isNodeLineCard` 의 카드만(restack 은 그 밖의 카드를 제 규칙으로 옮기고 치운다).
+// ── `find` 가 세기만 하는 카드 — 절점을 지우는 op(restack · replace · cnrb2solid · merge)이 함께 쓰는 읽기 ──
+// 이름이 정본 표와 정확히 같지 않은 한 칸 카드(`_ID` · `_BIRTH_DEATH` …) · 조인트 · 표 ④ 밖의 점용접 · 보 · 이산 · 안전띠 요소. 고치거나
+// --strict 로 「없다」 고 말하기에는 카드 구성이 갈리지만, **지운 절점을 무는 줄**은 짚을 수 있다(2026-12-22 · 예전엔 restack 안에 있었다).
+// 칸 자리를 아는 꼴은 그 칸만, 모르는 꼴은 그 줄의 정수를 다 본다(넘치게 — 놓치지 않는다). `unread` 는 읽지 못한 줄이다. `keep` 은 꼭 준다.
+Scan findLoose(const std::vector<std::string>& lines, int deckFw, const std::function<bool(int)>& keep);
+// `dead` 가 참인 절점을 가리키는 줄마다 하나(덱 차례) — 지운 절점이 남은 자리를 목록으로 말하려고
 struct NodeLineHit { std::string keyword; std::vector<Ref> refs; };   // refs — 그 줄의 칸들(line 이 같다)
-std::vector<NodeLineHit> nodeLineHits(const std::vector<std::string>& lines, int deckFw, const std::function<bool(int)>& dead,
-                                      bool everyCard);
-// 그 줄의 절점 번호 — 「12, 15」
+std::vector<NodeLineHit> hitsByLine(const std::vector<std::string>& lines, const Scan& s);
+// `everyCard` 면 `find` 와 `findLoose` 가 읽는 모든 카드, 아니면 위 `isNodeLineCard` 의 카드만(restack 은 그 밖의 카드를 제 규칙으로 옮기고 치운다).
+// unread — 절점 칸을 읽지 못한 줄(`&` 칸 · 어긋난 줄) + 이 표들이 읽지 않지만 절점 칸이 있는 카드(`*LOAD_SEGMENT` …)에서 지운 절점과 같은 번호가 든 줄
+struct DeadLines { std::vector<NodeLineHit> hits; int unread = 0; std::vector<std::string> unreadKeywords; };
+DeadLines deadLines(const std::vector<std::string>& lines, int deckFw, const std::function<bool(int)>& dead, bool everyCard);
+// 「  [WARN] <op>: 절점 칸을 읽지 못한 줄 N(카드 …) — …」. 0 이면 빈 글
+std::string unreadWarning(const std::string& op, const DeadLines& d);
+// 그 줄의 절점 번호(겹치면 한 번) — 「12, 15」
 std::string hitNodes(const NodeLineHit& h);
 // 보간 구속(ITYP 1)의 독립 절점 세트 — INID 가 절점 세트 ID 인 줄과 그 SID(읽지 못하면 0). `data` 는 그 블록의 데이터 줄
 struct SetLine { size_t line = 0; int sid = 0; };

@@ -5,6 +5,7 @@
 #include "parser/CardFields.h"
 #include "parser/DeckScan.h"
 #include "parser/ElementCardLayout.h"
+#include "parser/IncludeClosure.h"
 #include "parser/NodeRefs.h"
 
 #include <algorithm>
@@ -700,19 +701,33 @@ std::string opaqueWarning(const std::string& op, const std::vector<int>& sids) {
     return "  [WARN] " + op + ": 매개변수(&) 칸이 든 절점 세트(SID " + l + ")는 멤버를 단정하지 못해 넓히지 않았다";
 }
 
-std::string deadNodeLineRefusal(const std::string& op, const std::vector<Source>& sources, int deckFw, const std::function<bool(int)>& dead) {
+std::string deadNodeLineRefusal(const std::string& op, const std::vector<Source>& sources, int deckFw, const std::function<bool(int)>& dead,
+                                const std::string& flatOf, std::string& warning) {
     std::string list;
     size_t n = 0;
+    noderefs::DeadLines all;   // 읽지 못한 줄만 모은다
     for (size_t si = 0; si < sources.size(); ++si) {
         if (!sources[si].lines) continue;
-        for (const auto& h : noderefs::nodeLineHits(*sources[si].lines, deckFw, dead, true)) {
+        const auto d = noderefs::deadLines(*sources[si].lines, deckFw, dead, true);
+        all.unread += d.unread;
+        for (const auto& k : d.unreadKeywords)
+            if (std::find(all.unreadKeywords.begin(), all.unreadKeywords.end(), k) == all.unreadKeywords.end()) all.unreadKeywords.push_back(k);
+        std::vector<size_t> at;
+        for (const auto& h : d.hits) if (at.size() < 20) at.push_back(h.refs.front().line);
+        const bool flat = si == 0 && !flatOf.empty() && !at.empty();
+        const auto places = flat ? include_closure::flatPlaces(flatOf, *sources[si].lines, at) : std::vector<std::pair<std::string, size_t>>();
+        for (size_t k = 0; k < d.hits.size(); ++k) {
             if (++n > 20) continue;
-            list += "\n  line " + std::to_string(h.refs.front().line + 1) + " " + h.keyword + ": 지운 절점 " + noderefs::hitNodes(h) +
-                    (si == 0 ? std::string() : " — " + sources[si].label);
+            const auto& h = d.hits[k];
+            const std::string where = si > 0 ? sources[si].label : !flat ? std::string() : places.empty() ? std::string("펼친 덱의 줄 번호") : places[k].first;
+            list += "\n  line " + std::to_string(places.empty() ? h.refs.front().line + 1 : places[k].second) + " " + h.keyword + ": 지운 절점 " +
+                    noderefs::hitNodes(h) + (where.empty() ? where : " — " + where);
         }
     }
+    warning = noderefs::unreadWarning(op, all);
     if (n == 0) return std::string();
     if (n > 20) list += "\n  … 외 " + std::to_string(n - 20) + "줄";
+    if (!warning.empty()) list += "\n" + warning;
     return op + ": 지운 절점을 가리키는 카드 " + std::to_string(n) + "줄이 남는다 — 줄이나 절점을 빼면 세트 · 구속 · 하중이 바뀌어 자동으로 고치지 않는다. 그 카드를 "
            "남는 절점으로 옮긴 뒤 다시 돌리십시오 — 출력 파일을 쓰지 않았습니다" + list;
 }

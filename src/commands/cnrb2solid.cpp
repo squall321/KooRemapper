@@ -10,6 +10,7 @@
 #include "commands/contact_helpers.h"   // ct_findMaxContactId — 단독 contact 와 같은 CID 스캐너
 #include "cnrb2solid.h"
 #include "kw_util.h"
+#include "assembly/ModelAssembler.h"   // forEachElementCard — 요소 카드의 절점 칸(공용 걸음)
 #include "cli/ConsoleOutput.h"
 #include "util/YamlComment.h"
 #include "util/YamlUnknownKey.h"   // 모르는 키 경고 한 줄(D12)
@@ -1035,9 +1036,29 @@ int cnrb2solid_convert(std::vector<std::string>& lines,
         for (size_t i = 0; i < kept.size(); ++i) if (rm[i]) kept[i] = "$";
         std::vector<KooRemapper::newnoderefs::Source> src{{&kept, true, "deck"}};
         src.insert(src.end(), others.begin(), others.end());
+        // 셸 · 솔리드 같은 격자 요소가 그 절점을 쓰면 요소가 없는 절점을 문다(보 · 이산 · 안전띠는 아래 정본이 읽는다)
+        for (const auto& s : src) {
+            size_t n = 0, first = 0;
+            KooRemapper::forEachElementCard(*s.lines, [&](const KooRemapper::ElementCardView& c) {
+                if (std::any_of(c.nodes.begin(), c.nodes.end(), [&](int v) { return allRemovedNodeIds.count(v) > 0; }) && n++ == 0) first = c.line + 1;
+            });
+            if (n == 0) continue;
+            std::string where = &s == &src.front() ? std::string() : s.label;
+            if (where.empty() && !cfg.flatOf.empty()) {   // 펼친 덱 — 원래 파일의 줄로 말한다
+                const auto at = KooRemapper::include_closure::flatPlaces(cfg.flatOf, kept, {first - 1});
+                where = at.empty() ? "펼친 덱의 줄 번호" : at[0].first;
+                if (!at.empty()) first = at[0].second;
+            }
+            cs_lastError = "[cnrb2solid] 지울 PNODE 를 요소 " + std::to_string(n) + " 개가 절점으로 쓴다(첫째 line " + std::to_string(first) +
+                           (where.empty() ? where : " — " + where) + ") — 요소와 떨어진 기준 절점을 PNODE 로 주고 다시 돌리십시오 — "
+                           "출력 파일을 쓰지 않았습니다";
+            return -1;
+        }
+        std::string unread;
         cs_lastError = KooRemapper::newnoderefs::deadNodeLineRefusal("cnrb2solid", src, cs_fieldWidth,
-                                                                     [&](int v) { return allRemovedNodeIds.count(v) > 0; });
+                                                                     [&](int v) { return allRemovedNodeIds.count(v) > 0; }, cfg.flatOf, unread);
         if (!cs_lastError.empty()) return -1;
+        if (!unread.empty()) console.println(unread);
     }
 
     // ★새 형상(볼트 원통)의 절점은 세트 · 절점 줄에 넣지 않고, 구멍 절점(바꾼 CNRB 의 절점 세트)이 그 CNRB 밖의 목록 세트 · IV · SPC 줄에 있었으면
@@ -1175,6 +1196,7 @@ int runCnrb2Solid(const std::string& yamlFile, ConsoleOutput& console) {
             console.info("[cnrb2solid] flatten_includes: 인클루드 " + std::to_string(flat.files()) +
                          "개를 펼쳐 한 덱으로 고친다 — 산출은 홀로 선다");
             modelPath = flat.path();
+            cfg.flatOf = modelOrig;
         }
     }
 

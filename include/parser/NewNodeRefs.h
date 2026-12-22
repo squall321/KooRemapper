@@ -89,7 +89,10 @@ std::string newGeometryWarning(const std::string& op, size_t newNodes, const Sou
 
 // ★지운 절점을 정본(`noderefs::find`)이 읽는 카드가 가리키면 멈추는 글(replace · cnrb2solid) — 「지운 절점이 이 카드에 남으면 자동으로 고치지 않고
 //   rc 1 과 목록으로 말한다」(사용자 결정 12-21) · 세트 · SPC · 하중 같은 기존 카드도 같은 규칙(12-22 「같이 막는다」 — A4 경고와 겹치면 rc 1). 카드 · 줄 · 절점 목록(스무 줄까지) · 남은 자리가 없으면 빈 글
-std::string deadNodeLineRefusal(const std::string& op, const std::vector<Source>& sources, int deckFw, const std::function<bool(int)>& dead);
+//   절점 칸을 읽지 못한 줄이 있으면 `warning` 에 [WARN] 한 줄(멈출 때는 멈추는 글 끝에 붙인다). flatOf — 첫 묶음이 `flatten_includes` 로 펼친 덱이면
+//   주 덱 경로(줄 번호를 원래 파일의 것으로 말한다), 아니면 빈 글
+std::string deadNodeLineRefusal(const std::string& op, const std::vector<Source>& sources, int deckFw, const std::function<bool(int)>& dead,
+                                const std::string& flatOf, std::string& warning);
 
 // 실수 하나를 width 칸에 — 가장 짧게 되살아나는 글(소수점이 없으면 「.0」)이 들면 그것, 아니면 지수 꼴(`formatRealField`)
 std::string realField(double v, int width);

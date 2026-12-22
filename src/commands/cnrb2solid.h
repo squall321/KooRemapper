@@ -30,6 +30,7 @@ struct Cnrb2SolidConfig {
     double headOffsetR   = 0.0;    // 0 = no head
     double headThickness = 2.0;
     std::string headPosition = "auto"; // auto|top|bottom|none
+    std::string flatOf;            // 줄이 `flatten_includes` 로 펼친 덱이면 그 주 덱 경로 — 멈추는 글이 원래 파일의 줄을 말한다
 };
 
 // Returns number of CNRBs converted, or -1 on error.

@@ -156,13 +156,14 @@ restack 은 대상 파트를 층으로 나누면서 **층마다 새 PID·SECID·
 | `NODE` 축 — `*SET_SEGMENT`, `*BOUNDARY_SPC_NODE`, `*SET_NODE_LIST_GENERATE`, 그 세트를 쓰는 `*CONSTRAINED_NODAL_RIGID_BODY` | `manual` | `manual` |
 | `NODE` 축 — 온도 · 열 하중 · 이력 `_ID` · `_LOCAL` · 선형 구속 · 점용접 · 보간 구속의 절점(2026-12-21) | 같은 자리의 새 층 노드가 있으면 번호만 바꾸고(`moved`), 아니면 줄을 그대로 두고 `manual` | `manual` |
 | `NODE` 축 — 하중 점 · 초기 속도 · 추가 절점 · 규정 운동 · 이력 · `_GENERAL` 세트 · PNODE · 좌표계 절점(2026-12-22) | 옮기거나 치웁니다(PNODE · 좌표계는 `manual`) | `manual` |
+| `NODE` 축 — 이름이 갈린 변종(`_ID` · `_BIRTH_DEATH` …) · 조인트 · 보 · 이산 · 안전띠 요소(2026-12-22) | 조인트 · 점용접은 같은 자리의 새 층 노드가 있으면 번호만(`moved`), 나머지는 `manual` | `manual` |
 | 칸 뜻이 카드마다 다른 키워드 — `*DEFINE_FRICTION`, `*ALE_*`, `*CONSTRAINED_LAGRANGE_IN_SOLID`, `*RIGIDWALL_*`, `*AIRBAG_*`, `*SET_PART_*_GENERATE` | `unknown` | `unknown` |
 | 화이트리스트 밖의 그 밖 키워드 | `maybe` — **rc 에는 넣지 않습니다** | `maybe` |
 | 덱에 `*INCLUDE` 가 있는 경우 | 소비자를 다 볼 수 없어 세트를 펴지 않고 **보고만** 합니다(`left`) | 같습니다 |
 
-> **`*INCLUDE` 가 있으면 '0 건' 을 믿지 마세요** — 인클루드 파일 안은 읽지 않습니다.
-> 그 안에 빈 PID·지운 요소·지운 노드를 가리키는 자리가 있어도 찾지 못하며,
-> 그 사실 자체를 `[ALL] *INCLUDE (left)` 한 줄로 알립니다.
+> **`*INCLUDE` 가 있으면 '0 건' 을 믿지 마세요** — 인클루드 파일 안에서 빈 PID·지운 요소를 가리키는 자리는 읽지 않습니다.
+> 지운 노드를 가리키는 자리는 `assemble` 의 merge 가 다 읽고, restack 은 줄마다 노드 칸이 있는 카드만, 단독 merge 는 읽지 않습니다.
+> 무엇을 읽지 않았는지 `[ALL] *INCLUDE (left)` 한 줄로 알립니다.
 
 ### `$ KOOREMAPPER-PIDREF` 블록 읽는 법
 

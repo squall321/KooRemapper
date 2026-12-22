@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <iterator>
 #include <sstream>
 
 namespace KooRemapper {
@@ -42,11 +43,14 @@ struct Walker {
     Scan& s;
     size_t kwLine = 0;
 
+    static void note(int& n, std::vector<std::string>& kws, const std::string& kw) {
+        ++n;
+        if (kws.size() < 8 && std::find(kws.begin(), kws.end(), kw) == kws.end()) kws.push_back(kw);
+    }
+    void looseBlock(const std::string& kw) { note(s.notChecked, s.notCheckedKeywords, kw); }   // `findLoose` 가 읽는 블록
     void skipped(const std::string& kw) {
-        ++s.notChecked;
-        if (s.notCheckedKeywords.size() < 8 &&
-            std::find(s.notCheckedKeywords.begin(), s.notCheckedKeywords.end(), kw) == s.notCheckedKeywords.end())
-            s.notCheckedKeywords.push_back(kw);
+        looseBlock(kw);
+        note(s.unread, s.unreadKeywords, kw);
     }
     // 줄 `li` 의 칸 `idx` 들을 절점 참조로 모은다.
     void take(size_t li, const std::string& kw, const std::vector<int>& idx, int w) {
@@ -160,21 +164,21 @@ Scan find(const std::vector<std::string>& L, int deckFw, const std::function<boo
         for (const auto& o : oneFieldCards()) {
             if (!starts(kw, o.keyword)) continue;
             done = true;
-            if (kw != o.keyword) { w.skipped(kw); break; }
+            if (kw != o.keyword) { w.looseBlock(kw); break; }
             const int wd = o.eightWide ? ifw : w10;
             const bool prescribed = (kw == "*BOUNDARY_PRESCRIBED_MOTION_NODE");
             for (size_t m = 0; m < data.size(); ++m) {
                 w.take(data[m], kw, {o.field}, wd);
                 if (!prescribed) continue;
                 // |DOF| = 9·10·11 이거나 VAD = 4 면 Card 3(OFFSET1 OFFSET2 LRB NODE1 NODE2)이 따라온다 —
-                // 그 줄을 다음 Card 1 로 읽지 않는다. 그 카드의 NODE1·NODE2 는 보지 않았다고 센다.
+                // 그 줄을 다음 Card 1 로 읽지 않는다. 그 카드의 NODE1·NODE2 는 보지 않았다고 센다(`findLoose` 가 읽는다).
                 const Cut c = cut(L[data[m]], w10);
                 int dof = 0, vad = 0;
                 const bool hasDof = c.f.size() > 1 && toInt(c.f[1], dof);
                 if (c.f.size() > 2) toInt(c.f[2], vad);
                 if (hasDof && ((std::abs(dof) >= 9 && std::abs(dof) <= 11) || vad == 4)) {
                     ++m;
-                    w.skipped(kw);
+                    w.looseBlock(kw);
                 }
             }
             break;
@@ -210,8 +214,133 @@ Scan find(const std::vector<std::string>& L, int deckFw, const std::function<boo
         //   보 족은 격자 리더가 담지 않는다. 점용접은 표 ④ 밖의 꼴만 여기 온다.
         if (starts(kw, "*CONSTRAINED_JOINT_") || starts(kw, "*CONSTRAINED_SPOTWELD") ||
             starts(kw, "*ELEMENT_BEAM") || starts(kw, "*ELEMENT_DISCRETE") || starts(kw, "*ELEMENT_SEATBELT")) {
-            w.skipped(kw);
+            w.looseBlock(kw);
             continue;
+        }
+    }
+    return s;
+}
+
+namespace {
+
+// 보 · 이산 · 안전띠 요소 블록 — 칸 자리는 공용 판정기(`auxElementCard` · `auxCardReadings`)가 안다. Card 1 의 절점 칸만 본다
+// (안전띠 SLEN 이 E16 이라 N3 · N4 는 57-72열이다 — 예전엔 10칸으로 잘라 칸 2-7 을 봐서, 칸이 어긋나면 공백 토큰이
+// 우연히 맞고 맞아떨어지면 엉뚱한 칸이었으며 SBRID · 보의 릴리즈 칸을 절점으로 셌다 · 2026-11-07). 줄이 두 가지로 읽혀
+// 갈리면(정수 폭으로 쓴 안전띠 줄) **어느 읽기로든** 지운 절점을 물면 적는다 — 이 길은 줄을 지우지 않고 사람이 볼 항목만
+// 남긴다(사용자 결정 「둘 다 남긴다」). 옵션 카드의 절점(보 `_WARPAGE` 의 SN1 · SN2 · `_ELBOW` 의 MN)도 그 칸만 본다 — 예전엔
+// 칸 자리를 몰라 그 블록의 정수를 다 보아 EID · 릴리즈 칸이 지운 절점 번호와 같으면 거짓으로 적었다(셋째 묶음). 칸 자리를
+// 모르는 것(모르는 옵션 · `_ACCELEROMETER` 같은 별개 키워드)은 줄의 정수를 **전부** 본다 — 넘치게 센다(사람이 볼 줄이 늘 뿐
+// 지운 절점을 무는 줄을 놓치지 않는다).
+void looseElements(Walker& w, const std::string& kw, int deckFw) {
+    const std::vector<std::string>& L = w.L;
+    const AuxElementCard a = auxElementCard(L[w.kwLine]);
+    const bool exact = a.supported && a.family != AuxFamily::NONE;
+    const int afw = keywordFieldWidth(L[w.kwLine], deckFw);
+    int cardLeft = 0;                    // 지금 카드의 남은 줄(빈 줄도 카드 안에서는 카드다)
+    for (size_t li = w.kwLine + 1; li < L.size() && !isKeywordLine(L[li]); ++li) {
+        const std::string& ln = L[li];
+        const bool blank = isBlank(ln);
+        if (isCommentLine(ln) || (blank && cardLeft == 0)) continue;
+        std::vector<int> v;
+        if (exact) {
+            const bool card1 = (cardLeft == 0);
+            if (card1) cardLeft = a.lines;
+            const int cardLine = a.lines - cardLeft;   // 카드 안 몇째 줄(0 = Card 1)
+            --cardLeft;
+            if (blank) continue;                       // 빈 줄 — 절점 칸이 없다
+            if (!card1) {                              // 옵션 카드 — 절점 칸이 있는 줄만(WARPAGE 의 SN · ELBOW 의 MN)
+                v = auxOptNodesOf(a, cardLine, ln, afw);
+            } else {
+                const AuxCardReadings rd = auxCardReadings(a, ln, afw);
+                v = auxNodesUnion(a, rd);
+                // 칸으로 읽지 못한 줄(쓰는 칸에 빈칸) — 칸으로는 절점을 모른다. 줄의 정수 가운데 지운 절점 번호가 있으면 사람이 볼
+                // 줄로 올린다(지키는 쪽과 같은 넘치게 세기 · 2026-11-08)
+                if (auxLineUnreadable(rd) && std::none_of(v.begin(), v.end(), w.keep)) v = auxLineInts(rd, ln);
+            }
+        } else {
+            if (blank) continue;
+            deckscan::harvestInts(ln, v);
+        }
+        if (cards::hasParameterRef(ln)) w.skipped(kw);
+        deckscan::sortUnique(v);
+        for (int n : v)
+            if (n > 0 && w.keep(n)) w.s.refs.push_back({li, w.kwLine, n, -1, 0});
+    }
+}
+
+// 절점 칸이 든 줄의 자리 — 카드 한 벌의 줄 수 · 그 벌에서 절점 칸이 든 줄 · 그 칸. 자리를 모르면 group 0(줄의 정수를 다 본다)
+struct LooseCard { size_t group = 0, line = 0; std::vector<int> fields; };
+
+// 조인트 · 점용접 · 한 칸 카드의 변종 한 이름의 자리. 절점 칸이 없는 카드면 false
+bool looseCardOf(const std::string& kw, LooseCard& c) {
+    const size_t id = has(kw, "_ID") ? 1 : 0;   // ID · HEADING 줄이 Card 1 앞에 온다(옵션 차례는 자유)
+    if (starts(kw, "*CONSTRAINED_JOINT_")) {
+        // 좌표로 주는 조인트(`_COOR_` — Vol_I 56554)와 조인트 강성(JSID PIDA PIDB … 57301) · 사용자 힘(FID JID … 58778)에는 절점 칸이 없다
+        if (starts(kw, "*CONSTRAINED_JOINT_COOR") || starts(kw, "*CONSTRAINED_JOINT_STIFFNESS") || starts(kw, "*CONSTRAINED_JOINT_USER_FORCE"))
+            return false;
+        // [ID] / N1 … N6 RPS DAMP / [PARM LCID TYPE …] / [RAID LST] / [CID TFAIL … · NXX …]                      55496-55560
+        size_t extra = has(kw, "_LOCAL") ? 1 : 0;
+        for (const char* t : {"_MOTOR", "_GEARS", "_RACK_AND_PINION", "_PULLEY", "_SCREW"})
+            if (has(kw, t)) { ++extra; break; }
+        if (has(kw, "_FAILURE")) extra += 2;
+        c = {id + 1 + extra, id, {0, 1, 2, 3, 4, 5}};
+        return true;
+    }
+    if (starts(kw, "*CONSTRAINED_SPOTWELD")) { c = {1, 0, {0, 1}}; return true; }   // 표 ④ 밖의 꼴 — N1 N2 가 첫 두 칸(65365-65450)
+    if (starts(kw, "*ELEMENT_MASS")) {
+        if (has(kw, "_PART") || has(kw, "_NODE_SET")) return false;   // 파트 · 세트 ID 다(160135-160207)
+        if (kw == "*ELEMENT_MASS_MATRIX") c = {4, 0, {1}};            // EID ID CID / M11 … 세 줄(159941-160030)
+        return true;
+    }
+    const size_t bd = has(kw, "_BIRTH_DEATH") ? 1 : 0;
+    if (starts(kw, "*BOUNDARY_SPC_NODE") && kw.size() == std::string("*BOUNDARY_SPC_NODE").size() + 3 * id + 12 * bd)
+        c = {id + 1 + bd, id, {0}};                                   // [ID] / NID CID … / [BIRTH DEATH]              46930-47060
+    return true;
+}
+
+}  // namespace
+
+Scan findLoose(const std::vector<std::string>& L, int deckFw, const std::function<bool(int)>& keep) {
+    Scan s;
+    Walker w{L, keep, s};
+    for (const auto& b : cardcut::blocks(L)) {
+        const std::string& kw = b.kw;
+        w.kwLine = b.kwLine;
+        if (starts(kw, "*ELEMENT_BEAM") || starts(kw, "*ELEMENT_DISCRETE") || starts(kw, "*ELEMENT_SEATBELT")) {
+            looseElements(w, kw, deckFw);
+            continue;
+        }
+        const int w10 = keywordFieldWidth(L[b.kwLine], deckFw) >= 20 ? 20 : 10;
+        const bool motionId = kw == "*BOUNDARY_PRESCRIBED_MOTION_NODE_ID";
+        if (motionId || kw == "*BOUNDARY_PRESCRIBED_MOTION_NODE") {
+            // [ID · HEADING] / TYPEID DOF VAD … / [OFFSET1 OFFSET2 LRB NODE1 NODE2 — |DOF| = 9 · 10 · 11 이거나 VAD = 4](43300-43420).
+            // 맨 이름의 TYPEID 는 `find` 가 읽었다
+            for (size_t m = motionId; m < b.data.size(); m += 1 + motionId) {
+                if (motionId) w.take(b.data[m], kw, {0}, w10);
+                const Cut c1 = cut(L[b.data[m]], w10);
+                int dof = 0, vad = 0;
+                if (c1.f.size() > 1) toInt(c1.f[1], dof);
+                if (c1.f.size() > 2) toInt(c1.f[2], vad);
+                if (((std::abs(dof) >= 9 && std::abs(dof) <= 11) || vad == 4) && ++m < b.data.size()) w.take(b.data[m], kw, {3, 4}, w10);
+            }
+            continue;
+        }
+        const bool variant = std::any_of(oneFieldCards().begin(), oneFieldCards().end(),
+                                         [&](const OneFieldCard& o) { return starts(kw, o.keyword) && kw != o.keyword; });
+        if (!variant && !starts(kw, "*CONSTRAINED_JOINT_") && (!starts(kw, "*CONSTRAINED_SPOTWELD") || isNodeLineCard(kw))) continue;
+        LooseCard c;
+        if (!looseCardOf(kw, c)) continue;
+        if (c.group > 0) {
+            for (size_t m = c.line; m < b.data.size(); m += c.group) w.take(b.data[m], kw, c.fields, w10);
+            continue;
+        }
+        for (size_t li : b.data) {   // 자리를 모르는 변종 — 그 줄의 정수를 다 본다
+            if (cards::hasParameterRef(L[li])) w.skipped(kw);
+            std::vector<int> v;
+            deckscan::harvestInts(L[li], v);
+            deckscan::sortUnique(v);
+            for (int n : v)
+                if (n > 0 && keep(n)) s.refs.push_back({li, b.kwLine, n, -1, 0});
         }
     }
     return s;
@@ -298,20 +427,75 @@ const std::vector<NodeLineCard>& nodeLineCards() {
 
 bool isNodeLineCard(const std::string& kw) { return nodeLineCardOf(kw) != nullptr || isInterpolation(kw); }
 
-std::vector<NodeLineHit> nodeLineHits(const std::vector<std::string>& lines, int deckFw, const std::function<bool(int)>& dead,
-                                      bool everyCard) {
+std::vector<NodeLineHit> hitsByLine(const std::vector<std::string>& lines, const Scan& s) {
     std::vector<NodeLineHit> out;
-    for (const auto& r : find(lines, deckFw, dead).refs) {
+    for (const auto& r : s.refs) {
         if (!out.empty() && out.back().refs.front().line == r.line) { out.back().refs.push_back(r); continue; }
-        std::string kw = keywordOf(lines, r);
-        if (everyCard || isNodeLineCard(kw)) out.push_back({std::move(kw), {r}});
+        out.push_back({keywordOf(lines, r), {r}});
     }
     return out;
 }
 
+DeadLines deadLines(const std::vector<std::string>& lines, int deckFw, const std::function<bool(int)>& dead, bool everyCard) {
+    DeadLines d;
+    const Scan known = find(lines, deckFw, dead), loose = findLoose(lines, deckFw, dead);
+    d.hits = hitsByLine(lines, known);
+    if (everyCard) {
+        auto more = hitsByLine(lines, loose);
+        d.hits.insert(d.hits.end(), std::make_move_iterator(more.begin()), std::make_move_iterator(more.end()));
+        std::sort(d.hits.begin(), d.hits.end(), [](const NodeLineHit& a, const NodeLineHit& b) { return a.refs.front().line < b.refs.front().line; });
+    } else {
+        d.hits.erase(std::remove_if(d.hits.begin(), d.hits.end(), [](const NodeLineHit& h) { return !isNodeLineCard(h.keyword); }), d.hits.end());
+    }
+    d.unread = known.unread + loose.unread;
+    d.unreadKeywords = known.unreadKeywords;
+    auto name = [&](const std::string& kw) {
+        if (d.unreadKeywords.size() < 8 && std::find(d.unreadKeywords.begin(), d.unreadKeywords.end(), kw) == d.unreadKeywords.end())
+            d.unreadKeywords.push_back(kw);
+    };
+    for (const auto& kw : loose.unreadKeywords) name(kw);
+    // 절점 칸이 있는데 위 표들이 읽지 않는 카드 — 지운 절점과 같은 번호가 든 줄만 센다(막지 않는다 · 어느 op 도 읽지 않는 칸이다)
+    //   LCID SF AT N1 … N8(Vol_I 208520 · 209362) · VID NODET NODEH(154752) · NID NSID(63464) · N1 N2 TF(63110) · NID NUMCN / CNi Wi …(61927) · EID N1 N2(160234)
+    static const char* const kOutside[] = {"*LOAD_SEGMENT", "*LOAD_SEGMENT_ID", "*LOAD_SEGMENT_NONUNIFORM", "*LOAD_SEGMENT_NONUNIFORM_ID",
+                                           "*DEFINE_VECTOR_NODES", "*CONSTRAINED_SHELL_TO_SOLID", "*CONSTRAINED_RIVET", "*CONSTRAINED_RIVET_ID",
+                                           "*CONSTRAINED_NODE_INTERPOLATION", "*ELEMENT_PLOTEL"};
+    // `*LOAD_NODE_POINT` 의 M1 · M2 · M3(칸 6-8)은 DOF = ±4 · ±8(따라가는 힘 · 모멘트)일 때만 절점이다(207130-207200)
+    for (const auto& b : cardcut::blocks(lines)) {
+        const bool follower = b.kw == "*LOAD_NODE_POINT";
+        if (!follower && std::find(std::begin(kOutside), std::end(kOutside), b.kw) == std::end(kOutside)) continue;
+        const int w10 = keywordFieldWidth(lines[b.kwLine], deckFw) >= 20 ? 20 : 10;
+        for (size_t li : b.data) {
+            std::vector<int> v;
+            if (follower) {
+                const Cut c = cut(lines[li], w10);
+                int dof = 0, n = 0;
+                if (c.f.size() < 6 || !toInt(c.f[1], dof) || (std::abs(dof) != 4 && std::abs(dof) != 8)) continue;
+                for (size_t q = 5; q < c.f.size() && q < 8; ++q)
+                    if (toInt(c.f[q], n)) v.push_back(n);
+            } else {
+                deckscan::harvestInts(lines[li], v);
+            }
+            if (std::none_of(v.begin(), v.end(), dead)) continue;
+            ++d.unread;
+            name(b.kw);
+        }
+    }
+    return d;
+}
+
+std::string unreadWarning(const std::string& op, const DeadLines& d) {
+    if (d.unread == 0) return std::string();
+    std::string s = "  [WARN] " + op + ": 절점 칸을 읽지 못한 줄 " + std::to_string(d.unread) + "(";
+    for (size_t k = 0; k < d.unreadKeywords.size(); ++k) s += (k ? " · " : "") + d.unreadKeywords[k];
+    return s + ") — 매개변수(&) 칸이거나 이 검사가 읽지 않는 카드입니다. 지운 노드를 가리키는지 직접 확인하세요";
+}
+
 std::string hitNodes(const NodeLineHit& h) {
+    std::vector<int> v;
+    for (const auto& r : h.refs)
+        if (std::find(v.begin(), v.end(), r.value) == v.end()) v.push_back(r.value);
     std::string s;
-    for (const auto& r : h.refs) s += (s.empty() ? "" : ", ") + std::to_string(r.value);
+    for (int n : v) s += (s.empty() ? "" : ", ") + std::to_string(n);
     return s;
 }
 
