@@ -1277,8 +1277,8 @@ bool ModelAssembler::variantVerify(const std::string& deckPath, variants::Outcom
     out.minRatio = 0;
     out.cornerOnly = 0;
     out.flat = 0;
-    long long lowRatio = 0, midOut = 0, unmeasured = 0;
-    int firstMid = 0, firstUnmeasured = 0;
+    long long lowRatio = 0, midOut = 0, midOrder = 0, unmeasured = 0;
+    int firstMid = 0, firstOrder = 0, firstUnmeasured = 0;
     double firstMidT = 0;
     auto posAfter = [&](int n) {   // 고친 자리(메모리의 기대 자리 — 칸 글의 반올림 앞)
         auto it = out.expectPos.find(n);
@@ -1312,14 +1312,18 @@ bool ModelAssembler::variantVerify(const std::string& deckPath, variants::Outcom
             // 남으면 그 후보를 거절하고 까닭을 말한다.」). 셈은 정본 rebind::midNodeOutside 하나(follow 이웃 관문과 같은 함수 — 12-20 RB-Q3 · 두 번째 소비자)
             if (second) {
                 double t = 0;
-                const bool outside = rebind::midNodeOutside(
+                const std::function<bool(int)> movedNode = [&](int n) { return out.expectPos.count(n) != 0; };
+                // 중간절점 차례가 매뉴얼과 다른 10 절점 사면체는 이 셈이 엉뚱한 모서리를 본다 — 거절하고 고칠 길을 말한다(사용자 결정 12-22 (라))
+                const bool wrongOrder = rebind::midOrderWrong(baseMesh_, e, movedNode);
+                if (wrongOrder && !midOrder++) firstOrder = eid;
+                const bool outside = !wrongOrder && rebind::midNodeOutside(
                     baseMesh_, e,
                     [&](int n, Vector3D& p) {
                         if (!out.expectPos.count(n) && !baseMesh_.getNode(n)) return false;
                         p = posAfter(n);
                         return true;
                     },
-                    [&](int n) { return out.expectPos.count(n) != 0; }, t);
+                    movedNode, t);
                 if (outside) {
                     if (!midOut) { firstMid = eid; firstMidT = t; }
                     ++midOut;
@@ -1376,7 +1380,7 @@ bool ModelAssembler::variantVerify(const std::string& deckPath, variants::Outcom
             const double tolJ = std::max(1e-9 * std::max(std::fabs(jb.mx), std::fabs(ja.mx)), tol * lmax * lmax);
             if (jb.mn > tolJ && !(ja.mn > tolJ)) ++out.inverted;
         }
-        if (out.inverted || out.flipped || lowRatio || midOut || unmeasured) {
+        if (out.inverted || out.flipped || lowRatio || midOut || midOrder || unmeasured) {
             std::string what;
             if (out.inverted) what += "새로 뒤집힌 솔리드 " + std::to_string(out.inverted) + " 개(야코비안 ≤ 0)";
             if (out.flipped) what += std::string(what.empty() ? "" : " · ") + "법선이 뒤집힌(넓이 0 포함) 셸 " + std::to_string(out.flipped) + " 개";
@@ -1386,6 +1390,9 @@ bool ModelAssembler::variantVerify(const std::string& deckPath, variants::Outcom
             if (midOut)
                 what += std::string(what.empty() ? "" : " · ") + "코너가 움직였는데 중간절점이 모서리의 1/4 ~ 3/4 밖에 남은 2차 요소 " + std::to_string(midOut) + " 개(첫 요소 " +
                         std::to_string(firstMid) + " · 모서리 위 자리 " + num(firstMidT) + " — 사용자 결정 12-19 D10)";
+            if (midOrder)
+                what += std::string(what.empty() ? "" : " · ") + "옮긴 코너에 닿는 10 절점 사면체의 중간절점이 매뉴얼 차례가 아닌 것 " + std::to_string(midOrder) + " 개(첫 요소 " +
+                        std::to_string(firstOrder) + " — 어느 모서리의 가운데인지 잘못 읽는다 · 기준 덱에 convert tet10 을 먼저 돌려 바로잡는다 · 사용자 결정 12-22)";
             if (unmeasured)
                 what += std::string(what.empty() ? "" : " · ") + "옮긴 코너에 닿는데 min_ratio 를 잴 수 없는(셈 밖 — 꼴을 모르는 축퇴 꼴) 요소 " +
                         std::to_string(unmeasured) + " 개(첫 요소 " + std::to_string(firstUnmeasured) + " — 셈 밖은 못 본 것이다 · 사용자 결정 12-19 RB 검토 Q1)";

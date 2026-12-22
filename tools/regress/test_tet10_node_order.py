@@ -16,7 +16,11 @@
   W 쓰기 — convert(단독 · assemble) · elform 16 · 17 · 이름(tet10 · tet10_16) × 단위 사면체 · 여섯 사면체 상자(코너 차례를 돌린 두 파트) ×
       칸 폭(8 · I10=Y) × 맨 카드 · _ORTHO · _TET4TOTET10 — 요소마다 N5 ~ N10 의 모서리 · 부피
   W-10 저장된 예제 두 장이 지금 판의 산출과 바이트가 같다
-  W-9 2차 덱에 convert 는 요소를 그대로 둔다 · 1차로 내린 뒤 올리면 매뉴얼 차례(경고 글이 말하는 길)
+  W-9 1차로 내린 뒤 올려도 매뉴얼 차례
+  F 고침 — 이미 10 절점인 옛 차례 요소는 convert tet10(단독 · assemble) · elform 16 · 17 이 N8 ~ N10 만 바로잡는다(사용자 결정 12-22 — 바른 요소 ·
+      다른 줄은 바이트 그대로 · 두 번째는 아무것도 바꾸지 않는다 · 좌표로 못 가리거나 N5 ~ N7 도 어긋난 요소는 고치지 않고 수를 말한다)
+  G 거절 — 중간절점을 고르는 op(disconnect czm · mefem · boundary · rbe2 · deck_variants 의 자리 관문)은 대상이 옛 차례면 rc 1 · 산출 없음 · 고칠
+      길을 말한다. 대상이 아닌 파트 · 중간절점을 안 쓰는 길(disconnect full · boundary select set · rbe3)은 경고만
   R 읽기 — disconnect(mefem · czm) · boundary · rbe(rbe2 · rbe3) · apply_carryover_plan 과 같은 판정(deck_variants 의 1/4 ~ 3/4 관문)
   A 경고 — 옛 차례 덱에 한 줄(수 · 첫 EID) · 매뉴얼 차례 · 휜 모서리 · 납작한 요소 · 20 절점 육면체에는 없다 · rc 와 --strict 는 그대로
 
@@ -161,7 +165,8 @@ def box_tets():
 
 
 def deck(nodes, elems, fw=8, option="", elform=13, node_fmt="%.6f"):
-    """1차 사면체 덱(elems — EID: (PID, 코너 넷)) 또는 10 절점 덱(절점 열이면 두 줄 카드)"""
+    """1차 사면체 덱(elems — EID: (PID, 코너 넷)) 또는 10 절점 덱(절점 열인 요소가 있으면 모두 두 줄 카드). elform 은 수 또는 {PID: 수}"""
+    two = option or fw == 20 or any(len(v[1]) == 10 for v in elems.values())
     I = "%%%dd" % fw
     W = 20 if fw == 20 else 16
     C = "%%%dd" % (20 if fw == 20 else 10)
@@ -170,7 +175,7 @@ def deck(nodes, elems, fw=8, option="", elform=13, node_fmt="%.6f"):
     L.append("*ELEMENT_SOLID" + option)
     for e, (p, ns) in elems.items():
         ns = list(ns) if len(ns) == 10 else list(ns) + [ns[3]] * 4
-        if len(ns) == 10 or option or fw == 20:
+        if two:
             L += [I % e + I % p, "".join(I % n for n in ns)]
         else:
             L += [I % e + I % p + "".join(I % n for n in ns)]
@@ -178,7 +183,7 @@ def deck(nodes, elems, fw=8, option="", elform=13, node_fmt="%.6f"):
             cw = 20 if fw == 20 else 16
             L += ["".join("%*s" % (cw, "%.4f" % v) for v in (1, 0, 0)), "".join("%*s" % (cw, "%.4f" % v) for v in (0, 1, 0))]
     for p in sorted({v[0] for v in elems.values()}):
-        L += ["*PART", "p%d" % p, C % p + C % p + C % 1, "*SECTION_SOLID", C % p + C % elform]
+        L += ["*PART", "p%d" % p, C % p + C % p + C % 1, "*SECTION_SOLID", C % p + C % (elform[p] if isinstance(elform, dict) else elform)]
     F = 20 if fw == 20 else 10
     L += ["*MAT_ELASTIC", C % 1 + "".join("%*s" % (F, v) for v in ("7.85e-9", "210000.0", "0.3")), "*END"]
     return "\n".join(L) + "\n"
@@ -253,17 +258,12 @@ def writes(binary, root):
     nodes, elems = box_tets()
     n2, e2 = second(nodes, elems, OLD)
     write(os.path.join(d, "old.k"), deck(n2, e2, elform=17))
-    write(os.path.join(d, "c.yaml"), "base_model: old.k\noutput: same\noperations:\n  - type: tet10\n")
-    rc, out = run(binary, d, "convert", "c.yaml")
-    same = parse(os.path.join(d, "same.k"))[1] if rc == 0 and os.path.exists(os.path.join(d, "same.k")) else {}
-    check("W-9 옛 차례의 2차 덱에 convert tet10 — 요소를 그대로 둔다(경고 글의 「이미 2차인 요소는 convert 가 그대로 둔다」)",
-          all(same.get(e, (0, 0, []))[2] == v[1] for e, v in e2.items()) if rc == 0 else "no TET4" in out, (rc, out[-300:]))
     write(os.path.join(d, "dn.yaml"), "base_model: old.k\noutput: lin\noperations:\n  - type: elform\n    target_elform: 13\n")
     write(os.path.join(d, "up.yaml"), "base_model: lin.k\noutput: re\noperations:\n  - type: tet10\n")
     r1, o1 = run(binary, d, "elform", "dn.yaml")
     r2, o2 = run(binary, d, "convert", "up.yaml")
     bad = order_and_volume(os.path.join(d, "re.k"), elems) if r1 == 0 and r2 == 0 else (o1[-200:], o2[-200:])
-    check("W-9b ★elform 13 으로 내린 뒤 convert tet10(두 실행) — 매뉴얼 차례가 된다", not bad, (r1, r2, bad))
+    check("W-9 ★elform 13 으로 내린 뒤 convert tet10(두 실행) — 매뉴얼 차례가 된다", not bad, (r1, r2, bad))
 
     diff = []   # 저장된 예제 두 장 — 지금 판의 산출과 바이트가 같다(중간절점의 번호도 앞 판과 같은 자리 — 연결 줄의 차례만 바뀌었다)
     for folder, cmd, cfg, out_k in (("tet10", "convert", "tet10_test.yaml", "tet10_result.k"), ("elform", "elform", "elform_case_b.yaml", "elform_case_b_result.k")):
@@ -276,6 +276,162 @@ def writes(binary, root):
         if not same or order_and_volume(os.path.join(d, out_k), (1, 2)):
             diff.append((folder, rc, out[-200:]))
     check("W-10 ★저장된 예제 tet10_result.k · elform_case_b_result.k — 지금 판의 산출과 같다 · 매뉴얼 차례", not diff, diff)
+
+
+FIXED = "이미 10 절점인 사면체 %d 개(첫 EID %d)의 뒤 세 절점을 매뉴얼 차례(N8 = 2-4 · N9 = 3-4 · N10 = 1-4 모서리의 가운데)로 바로잡았다"
+CURE = "convert tet10 을 다시 돌리면 뒤 세 절점(N8 ~ N10)을 바로잡는다"
+
+
+def old_tail(ns):
+    """매뉴얼 차례(2-4 · 3-4 · 1-4) → 옛 차례(1-4 · 2-4 · 3-4)"""
+    return ns[:7] + [ns[9], ns[7], ns[8]]
+
+
+def read(path):
+    with open(path, "rb") as f:
+        return f.read()
+
+
+def fixes(binary, root):
+    """F — 이미 10 절점인 옛 차례 요소를 convert · elform 이 바로잡는다. 기대 산출은 같은 덱을 매뉴얼 차례로 적은 글(이 시험이 짓는다)과 바이트 비교"""
+    print("[F 고침 — 이미 10 절점인 옛 차례 요소]")
+    d = os.path.join(root, "f")
+    os.makedirs(d)
+    nodes, elems = box_tets()
+    nn, ee = second(nodes, elems, MANUAL)
+    old = {e: (p, old_tail(ns)) for e, (p, ns) in ee.items()}
+    mix = {e: (p, old_tail(ns) if e in (13, 15) else ns) for e, (p, ns) in ee.items()}
+    ops = {"convert": ("convert", "  - type: tet10\n"), "assemble": ("assemble", "  - type: tet10\n"),
+           "elform 17": ("elform", "  - type: elform\n    target_elform: 17\n"), "assemble elform 16": ("assemble", "  - type: elform\n    target_elform: 16\n")}
+    bad, twice, said = [], [], []
+    for fw in (8, 10):
+        for option in ("", "_ORTHO"):
+            for tag, el, n, first in (("모두", old, 6, 11), ("둘만", mix, 2, 13), ("없음", ee, 0, 0)):
+                write(os.path.join(d, "m.k"), deck(nn, el, fw, option, 17))
+                for name, (cmd, body) in ops.items():
+                    who = (fw, option, tag, name)
+                    write(os.path.join(d, "a.yaml"), "base_model: m.k\noutput: o\noperations:\n" + body)
+                    rc, out = run(binary, d, cmd, "a.yaml")
+                    want = deck(nn, ee, fw, option, 16 if "16" in name else 17).encode()
+                    if rc != 0 or read(os.path.join(d, "o.k")) != want:
+                        bad.append((who, rc, out[-200:]))
+                        continue
+                    if (FIXED % (n, first) not in out) if n else ("바로잡았다" in out):
+                        said.append((who, out[-300:]))
+                    write(os.path.join(d, "b.yaml"), "base_model: o.k\noutput: p\noperations:\n" + body)
+                    rc, out = run(binary, d, cmd, "b.yaml")
+                    if rc != 0 or read(os.path.join(d, "p.k")) != want or "바로잡았다" in out or WARN in out:
+                        twice.append((who, rc, out[-200:]))
+    check("F-1 ★convert · assemble · elform 16 · 17 × 칸 8 · 10 × 맨 · _ORTHO × 모두 · 둘만 · 없음 — 산출 = 매뉴얼 차례로 적은 같은 덱(바이트)", not bad, bad[:3])
+    check("F-2 ★두 번째 돌리기 — 바이트 그대로 · 바로잡았다는 말 · 경고 없음", not twice, twice[:3])
+    check("F-3 ★고친 수 · 첫 EID 를 말한다(고칠 것이 없으면 말하지 않는다)", not said, said[:3])
+
+    # 대상 파트만 · 1차와 섞인 덱 · 못 고치는 요소
+    write(os.path.join(d, "m.k"), deck(nn, old, elform=17))
+    write(os.path.join(d, "a.yaml"), "base_model: m.k\noutput: o\noperations:\n  - type: tet10\n    target_pid: 2\n")
+    rc, out = run(binary, d, "convert", "a.yaml")
+    want = {e: (p, ns if p == 2 else old[e][1]) for e, (p, ns) in ee.items()}
+    check("F-4 ★target_pid — 그 파트만 바로잡고 다른 파트의 옛 차례는 그대로(바이트)", rc == 0 and read(os.path.join(d, "o.k")) == deck(nn, want, elform=17).encode(), (rc, out[-300:]))
+    lin = {n: p for n, p in nodes.items()}
+    lin.update({n + 100: tuple(x + 10 for x in p) for n, p in nodes.items()})
+    m2, e2 = second(lin, {e: v for e, v in elems.items()}, MANUAL)
+    both = {e: (1, old_tail(ns)) for e, (p, ns) in e2.items()}
+    both.update({e + 100: (2, tuple(n + 100 for n in c)) for e, (p, c) in elems.items()})   # 한 블록에 10 절점 파트와 4 절점 파트
+    write(os.path.join(d, "m.k"), deck(m2, both, elform={1: 17, 2: 13}))
+    write(os.path.join(d, "a.yaml"), "base_model: m.k\noutput: o\noperations:\n  - type: tet10\n")
+    rc, out = run(binary, d, "convert", "a.yaml")
+    b = order_and_volume(os.path.join(d, "o.k"), both) if rc == 0 else out[-300:]
+    check("F-5 ★옛 차례 10 절점과 4 절점이 함께 있는 덱 — 옛 것은 바로잡고 4 절점은 올린다", rc == 0 and not b and FIXED % (6, 11) in out and "converted 6 elements" in out, (rc, b, out[-300:]))
+    hard = dict(ee)
+    head = ee[12][1]
+    hard[12] = (ee[12][0], head[:4] + [head[5], head[4]] + head[6:])   # N5 · N6 이 바뀐 요소 — 어느 도구의 차례인지 모른다
+    hard[14] = (ee[14][0], ee[14][1][:8] + [ee[14][1][7], ee[14][1][9]])   # N9 가 N8 과 같은 절점 — 좌표로 못 가린다
+    hard[16] = (ee[16][0], old_tail(ee[16][1]))
+    write(os.path.join(d, "m.k"), deck(nn, hard, elform=17))
+    rc, out = run(binary, d, "convert", "a.yaml")
+    want = dict(hard)
+    want[16] = ee[16]
+    check("F-6 ★N5 ~ N7 도 어긋난 요소 · 좌표로 못 가리는 요소 — 그대로 두고 수를 말한다 · 뒤 세 절점만 어긋난 것은 바로잡는다",
+          rc == 0 and read(os.path.join(d, "o.k")) == deck(nn, want, elform=17).encode() and FIXED % (1, 16) in out and
+          "10 절점 사면체 1 개(첫 EID 12)는 N5 ~ N7 도 매뉴얼 차례가 아니라 고치지 않았다" in out and
+          "10 절점 사면체 1 개(첫 EID 14)는 중간절점 차례를 좌표로 가리지 못해 그대로 두었다" in out, (rc, out[-900:]))
+    # 섞은 뒤 세 절점 — 옛 차례가 아닌 다른 치환도 좌표로 제자리를 찾는다
+    left = []
+    for perm in ((7, 9, 8), (8, 7, 9), (8, 9, 7), (9, 7, 8), (9, 8, 7)):
+        write(os.path.join(d, "m.k"), deck(nn, {e: (p, ns[:7] + [ns[q] for q in perm]) for e, (p, ns) in ee.items()}, elform=17))
+        rc, out = run(binary, d, "convert", "a.yaml")
+        if rc != 0 or read(os.path.join(d, "o.k")) != deck(nn, ee, elform=17).encode():
+            left.append((perm, rc, out[-200:]))
+    check("F-7 ★뒤 세 절점의 다른 치환 다섯 — 모두 매뉴얼 차례로", not left, left)
+    # 같은 실행의 뒤 op 이 바로잡은 차례를 읽는다 — 두 걸음과 산출이 같다
+    write(os.path.join(d, "m.k"), deck(nn, old, elform=17))
+    diff = []
+    for name, body in (("boundary", "  - type: boundary\n    boundaries:\n      - part: 1\n        dof: xyz\n        select: all\n"),
+                       ("disconnect mefem", "  - type: disconnect\n    mode: mefem\n    target_pid: 0\n    failure_strain: 0.1\n"),
+                       ("disconnect czm", "  - type: disconnect\n    mode: czm\n    target_pid: 0\n    failure_strain: 0.1\n"),
+                       ("disconnect full", "  - type: disconnect\n    mode: full\n    target_pid: 0\n"),
+                       ("elform 13", "  - type: elform\n    target_elform: 13\n")):
+        write(os.path.join(d, "one.yaml"), "base_model: m.k\noutput: one\noperations:\n  - type: tet10\n" + body)
+        write(os.path.join(d, "s1.yaml"), "base_model: m.k\noutput: s1\noperations:\n  - type: tet10\n")
+        write(os.path.join(d, "s2.yaml"), "base_model: s1.k\noutput: s2\noperations:\n" + body)
+        rs = [run(binary, d, "assemble", y) for y in ("one.yaml", "s1.yaml", "s2.yaml")]
+        if any(r[0] for r in rs) or read(os.path.join(d, "one.k")) != read(os.path.join(d, "s2.k")):
+            diff.append((name, [r[0] for r in rs], rs[0][1][-200:]))
+    check("F-8 ★tet10 다음 boundary · disconnect(셋) · elform 13 을 한 번에 — 두 걸음과 바이트가 같다", not diff, diff)
+
+
+def refuses(binary, root):
+    """G — 중간절점을 고르는 op 의 대상이 옛 차례면 rc 1 · 산출 없음. PID 2 만 옛 차례인 덱에서 대상을 바꿔 가며 본다"""
+    print("[G 거절 — 중간절점을 고르는 op 의 대상이 옛 차례]")
+    d = os.path.join(root, "g")
+    os.makedirs(d)
+    nodes, elems = box_tets()
+    nn, ee = second(nodes, elems, MANUAL)
+    half = {e: (p, old_tail(ns) if p == 2 else ns) for e, (p, ns) in ee.items()}
+    write(os.path.join(d, "m.k"), deck(nn, half, elform=17))
+    write(os.path.join(d, "fix.yaml"), "base_model: m.k\noutput: ok\noperations:\n  - type: tet10\n")
+    run(binary, d, "convert", "fix.yaml")
+
+    def dc(mode, pid):
+        return ("disconnect", "base_model: %%s\noutput: o\noperations:\n  - type: disconnect\n    mode: %s\n    target_pid: %d\n    failure_strain: 0.1\n" % (mode, pid))
+
+    def bc(pid, sel):
+        return ("boundary", "model: %%s\noutput: o.k\nboundaries:\n  - part: %d\n    dof: xyz\n    select: %s\n" % (pid, sel))
+
+    def rb(pid, ty, mode="spider"):
+        return ("rbe", "model: %%s\noutput: o.k\nrbe:\n  - part: %d\n    select: all\n    type: %s\n    mode: %s\n" % (pid, ty, mode))
+
+    cases = [("disconnect mefem 전체", dc("mefem", 0), 1), ("disconnect czm 전체", dc("czm", 0), 1), ("disconnect full 전체(코너만)", dc("full", 0), 0),
+             ("boundary PID 2 all", bc(2, "all"), 1), ("boundary PID 2 direction", bc(2, "direction\n    direction: [0, 0, 1]\n    angle: 80"), 1),
+             ("boundary PID 1 all", bc(1, "all"), 0), ("boundary PID 2 set", bc(2, "set\n    set_id: 7"), 0),
+             ("rbe2 PID 2 spider", rb(2, "rbe2"), 1), ("rbe2 PID 2 face", rb(2, "rbe2", "face"), 1), ("rbe2 PID 1", rb(1, "rbe2"), 0), ("rbe3 PID 2(중간절점을 안 쓴다)", rb(2, "rbe3"), 0)]
+    for name, (cmd, body), want in cases:
+        for f in os.listdir(d):
+            if f.startswith("o."):
+                os.remove(os.path.join(d, f))
+        write(os.path.join(d, "c.yaml"), body % "m.k")
+        rc, out = run(binary, d, cmd, "c.yaml")
+        left = [f for f in os.listdir(d) if f.startswith("o.")]
+        if want:
+            err = [l for l in out.split("\n") if "대상에 중간절점이 매뉴얼 차례" in l]
+            check("G-1 ★%s — rc 1 · 산출 없음 · 수(3) · 첫 EID(12) · PID 2 · 고칠 길" % name,
+                  rc == 1 and not left and len(err) == 1 and all(t in err[0] for t in ("3 개 있다(첫 EID 12 · PID 2)", CURE, "출력 파일을 쓰지 않았습니다")), (rc, left, out[-500:]))
+            write(os.path.join(d, "c.yaml"), body % "ok.k")
+            rc, out = run(binary, d, cmd, "c.yaml")
+            check("G-2 ★%s — convert tet10 으로 바로잡은 덱이면 돈다" % name, rc == 0 and os.path.isfile(os.path.join(d, "o.k")), (rc, out[-400:]))
+        else:
+            check("G-3 %s — rc 0 · 덱을 쓴다(읽을 때의 경고 한 줄만)" % name, rc == 0 and "o.k" in left and out.count(WARN) == 1 and "대상에 중간절점" not in out, (rc, left, out[-400:]))
+    # 대상 밖 — 옛 차례인 PID 2 를 빼고 PID 1 만 나눈다(한 파트라 붙은 면이 없다 — 까닭은 차례가 아니다)
+    write(os.path.join(d, "c.yaml"), dc("mefem", 1)[1] % "m.k")
+    rc, out = run(binary, d, "disconnect", "c.yaml")
+    check("G-4 disconnect mefem · 대상이 아닌 파트가 옛 차례 — 차례로 멈추지 않는다", "대상에 중간절점" not in out and out.count(WARN) == 1, (rc, out[-400:]))
+    # 좌표로 못 가리는 요소는 멈추지 않고 말한다
+    amb = dict(ee)
+    amb[14] = (ee[14][0], ee[14][1][:8] + [ee[14][1][7], ee[14][1][9]])
+    write(os.path.join(d, "amb.k"), deck(nn, amb, elform=17))
+    write(os.path.join(d, "c.yaml"), bc(2, "all")[1] % "amb.k")
+    rc, out = run(binary, d, "boundary", "c.yaml")
+    check("G-5 좌표로 못 가리는 요소가 대상 — rc 0 · 매뉴얼 차례로 읽었다고 말한다", rc == 0 and "10 절점 사면체 1 개(첫 EID 14)는 중간절점 차례를 좌표로 가리지 못했다" in out, (rc, out[-400:]))
 
 
 FACES = ((0, 1, 2), (0, 1, 3), (0, 2, 3), (1, 2, 3))
@@ -376,8 +532,10 @@ def variants(binary, root):
     cases = [("x −0.1", (-0.1, 0.0, 0.0)),               # 다 안(0.50 · 0.46 · 0.50) — 옛 차례로 읽으면 0.94 라 멀쩡한 후보를 거절했다
              ("x +0.8 · z +0.3", (0.8, 0.0, 0.3)),       # 모서리 2-4 만 밖(0.77) — 옛 차례로 읽으면 다 안(0.73 · 0.39 · 0.50)이라 지었다
              ("z +3", (0.0, 0.0, 3.0))]
-    nodes, elems = second(base, {1: (1, (1, 2, 3, 4))}, MANUAL)
-    for q, (name, dv) in enumerate(cases):
+    man = second(base, {1: (1, (1, 2, 3, 4))}, MANUAL)
+    # R-5 옛 차례면 자리 셈이 엉뚱한 모서리를 본다 — 좌표로는 멀쩡한 첫 후보도 그 후보를 거절하고 고칠 길을 말한다(사용자 결정 12-22)
+    old = (man[0], {1: (1, old_tail(man[1][1][1]))})
+    for q, (name, dv, (nodes, elems)) in enumerate([(n, v, man) for n, v in cases] + [(n, v, old) for n, v in cases]):
         d = os.path.join(root, "v%d" % q)
         os.makedirs(d)
         text = deck(nodes, elems, elform=16)
@@ -399,6 +557,11 @@ def variants(binary, root):
         rc, out = run(binary, d, "deck_variants", "cfg.yaml")
         rows = json.load(open(os.path.join(d, "report.json"), encoding="utf-8")).get("candidates", []) if os.path.isfile(os.path.join(d, "report.json")) else []
         state, why = (rows[0]["state"], rows[0]["why"] or "") if rows else ("", out[-300:])
+        if elems is old[1]:
+            decks = [f for _p, _d, fs in os.walk(os.path.join(d, "variants")) for f in fs if f.endswith(".k")]
+            check("R-5 ★옛 차례 · 꼭짓점 4 를 %s — 그 후보를 거절 · 덱 없음 · 수 · 첫 요소 · convert tet10" % name,
+                  state == "refused" and not decks and "매뉴얼 차례가 아닌 것 1 개(첫 요소 1" in why and "convert tet10" in why and "1/4 ~ 3/4" not in why, (rc, state, decks, why))
+            continue
         A = tuple(x + y for x, y in zip(base[4], dv))
         ts = []
         for c in (1, 2, 3):
@@ -440,7 +603,8 @@ def warns(binary, root):
             continue
         write(os.path.join(d, "dc.yaml"), "base_model: %s\noutput: dc_%s\noperations:\n  - type: disconnect\n    mode: mefem\n    target_pid: 0\n    failure_strain: 0.1\n" % (fn, fn[:-2]))
         rc, out = run(binary, d, "disconnect", "dc.yaml")
-        check("A-3 disconnect · %s 덱 — %s" % (name, "경고 한 줄" if want else "경고 없음"), rc == 0 and out.count(WARN) == (1 if want else 0), (rc, out[-300:]))
+        check("A-3 disconnect · %s 덱 — %s" % (name, "경고 한 줄 · rc 1(G)" if want else "경고 없음 · rc 0"),
+              rc == (1 if want else 0) and out.count(WARN) == (1 if want else 0), (rc, out[-300:]))
 
     # 헛경고 — 매뉴얼 차례로 적되 모양이 까다로운 요소들
     c = {1: (0.0, 0.0, 0.0), 2: (1.0, 0.0, 0.0), 3: (0.0, 1.0, 0.0), 4: (0.0, 0.0, 1.0)}
@@ -507,7 +671,7 @@ def main():
     binary = os.path.abspath(sys.argv[1])
     root = tempfile.mkdtemp(prefix="t10o_")
     try:
-        for f in (writes, reads, variants, warns):
+        for f in (writes, fixes, refuses, reads, variants, warns):
             f(binary, root)
     finally:
         shutil.rmtree(root, ignore_errors=True)

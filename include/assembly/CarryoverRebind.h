@@ -108,6 +108,9 @@ Ratio elementMinRatio(const Mesh& before, const Element& eb, const Mesh& after, 
 //   아닌 것)에서 코너가 움직인(moved) 모서리의 중간절점이 뒤 자리 모서리의 1/4 ~ 3/4 밖이면 true · t 에 그 모서리 위 자리(0 ~ 1). 2차 요소가 아니거나 다
 //   안이면 false. 중간절점 차례는 정본(topo::midEdgesOf)이고 그 표에 없는 2차 꼴은 건넌다
 bool midNodeOutside(const Mesh& before, const Element& e, const PosLookup& posAfter, const std::function<bool(int)>& moved, double& t);
+// 코너가 움직인 10 절점 사면체의 중간절점이 매뉴얼 차례가 아니면 true(앞 자리로 가린다 · midorder::tet10Kind) — 위 셈이 엉뚱한 모서리를 보므로 두 관문이
+//   먼저 거절한다(사용자 결정 12-22 (라)). 좌표로 못 가리는 요소는 매뉴얼 차례로 본다
+bool midOrderWrong(const Mesh& before, const Element& e, const std::function<bool(int)>& moved);
 // 그 문턱 — 뒤집힘(몫 ≤ 0)에 더해 몫이 이 아래인 요소가 하나라도 있으면 그 줄 · 후보를 거절한다(min_ratio 는 보고에 싣는다)
 constexpr double kMinRatioFloor = 0.2;
 
