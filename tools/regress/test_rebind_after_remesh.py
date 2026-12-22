@@ -390,7 +390,7 @@ def main():
         # 10절점 사면체 하나 — 옛 덱은 절점 1..10, 새 덱은 같은 자리를 101..110 으로 거꾸로 매겼다(파트 제목 그대로 · PID 3)
         cs = [(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)]
         pts = list(cs) + [tuple((cs[a][k] + cs[b][k]) / 2 for k in range(3))
-                          for a, b in ((0, 1), (1, 2), (2, 0), (0, 3), (1, 3), (2, 3))]
+                          for a, b in ((0, 1), (1, 2), (2, 0), (1, 3), (2, 3), (0, 3))]
 
         def tet10_deck(path, ids, eid, pid, split=False):
             L = ["*KEYWORD", "*NODE"] + ["%8d%16.6f%16.6f%16.6f" % (ids[i], *pts[i]) for i in range(10)]

@@ -2,6 +2,7 @@
 #include "assembly/ModelAssembler.h"
 
 #include "assembly/CarryoverRebind.h"   // geometric 재결속 · follow 이웃 관문의 자리 셈(DF-RL2 · 2026-12-19)
+#include "cli/ConsoleOutput.h"
 #include "commands/contact_helpers.h"
 #include "core/Mesh.h"
 #include "parser/CardCut.h"
@@ -15,6 +16,7 @@
 #include "parser/IncludeClosure.h"
 #include "parser/KFileReader.h"
 #include "parser/NodeRefs.h"
+#include "util/MidNodeOrder.h"   // 10 절점 사면체의 중간절점 차례 경고(인클루드 닫힘)
 #include "util/RelPath.h"   // relpathOf — 주 덱 폴더 기준 상대 경로(assemble battery 의 *INCLUDE 이름과 같은 셈)
 #include "util/Sha256.h"
 #include "util/StrictJson.h"   // stripBom · bomWarning — 조각 맨 앞의 BOM(D15)
@@ -593,6 +595,9 @@ bool ModelAssembler::applyCarryoverPlan(const std::string& planPath, const std::
                     carry_.closure.reset();
                 } else {
                     carry_.base = carry_.closure.get();
+                    // 주 덱의 것은 덱을 담을 때 말했다 — 인클루드 안에 더 있으면 닫힘 전체로 한 줄
+                    if (midorder::tet10Order(*carry_.closure).wrong > midorder::tet10Order(baseMesh_).wrong)
+                        ConsoleOutput().warning(tag + midorder::tet10OrderWarning(*carry_.closure));
                     carry_.includes = true;
                     carry_.includeList = entries;
                 }

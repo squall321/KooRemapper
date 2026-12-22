@@ -923,6 +923,27 @@ def main(binary):
                 check("K-2 같은 덱의 주 덱 SPC — rc 0 · rebind 줄의 file null(주 덱)", rc == 0 and ent and ent[0]["file"] is None and ent[0]["after"] >= 1,
                       (rep["problems"], ent))
 
+        # 인클루드 안의 10 절점 사면체 차례(2026-12-22) — 옛 차례(N8 = 1-4 · N9 = 2-4 · N10 = 3-4)면 닫힘을 읽을 때 한 줄로 알린다(주 덱에는 없다 ·
+        #   이 덱은 인클루드의 SECID 99 가 계획의 새 SECID 9 위라 사전 검사에서 rc 1 — 경고만 본다)
+        for tag, order in (("old", (0, 1, 2, 3, 4, 5, 6, 7, 8, 9)), ("manual", (0, 1, 2, 3, 4, 5, 6, 8, 9, 7))):
+            d = V2.stage("k_tet10_" + tag)
+            path = os.path.join(d, "deck.k")
+            lines = open(path, encoding="utf-8").read().split("\n")
+            end = max(i for i, l in enumerate(lines) if l.strip().upper().startswith("*END"))
+            c_ = [(900.0, 0.0, 0.0), (901.0, 0.0, 0.0), (900.0, 1.0, 0.0), (900.0, 0.0, 1.0)]
+            pts_ = c_ + [tuple((c_[p_][q] + c_[r_][q]) / 2 for q in range(3)) for p_, r_ in ((0, 1), (1, 2), (2, 0), (0, 3), (1, 3), (2, 3))]
+            with open(os.path.join(d, "inc.k"), "w", encoding="utf-8") as f:
+                f.write("\n".join(["*KEYWORD", "*NODE"] + ["%8d%16.6f%16.6f%16.6f" % (990001 + q, *pt) for q, pt in enumerate(pts_)] +
+                                  ["*ELEMENT_SOLID", "%8d%8d" % (990101, 99), "".join("%8d" % (990001 + q) for q in order), "*PART", "T10#99", i10(99) + i10(99) + i10(5),
+                                   "*SECTION_SOLID", i10(99) + i10(16), "*END"]) + "\n")
+            lines[end:end] = ["*INCLUDE", "inc.k"]
+            open(path, "w", encoding="utf-8").write("\n".join(lines))
+            V2.to_v2(d, include_files=["inc.k"])
+            rc, out = run(binary, d, "model: deck.k\nplan: plan.json\noutput: out\n")
+            n_ = out.count("10 절점 사면체 1 개(첫 EID 990101)의 중간절점이 매뉴얼 차례")
+            check("K-3 인클루드 안 10 절점 사면체 · %s — 경고 %s" % ("옛 차례" if tag == "old" else "매뉴얼 차례", "한 줄" if tag == "old" else "없음"),
+                  "unplanned_parts" in out and n_ == (1 if tag == "old" else 0), (rc, n_, out[-400:]))
+
         print("D 설정 — 값 둘 밖 · 빈 값 · 수 아님 · refuse 와 rebind_tol")
         d = stage("yaml")
         for name, extra, frag_ in (("D-1 rebind: maybe", "rebind: maybe\n", "rebind 은 refuse"),
@@ -1423,7 +1444,7 @@ def main(binary):
                 out_ += ["*PART", "TET10#9", "%10d%10d%10d" % (9, 99, 5), "*SECTION_SOLID", "%10d%10d" % (99, 16)]
                 first = False
             if u.startswith("*END"):
-                out_ += ["*ELEMENT_SOLID", "%8d%8d" % (9801, 9), "".join("%8d" % n for n in [9701, 9702, 9703, s3, 9711, 9712, 9713, 9714, 9715, 9716])]
+                out_ += ["*ELEMENT_SOLID", "%8d%8d" % (9801, 9), "".join("%8d" % n for n in [9701, 9702, 9703, s3, 9711, 9712, 9713, 9715, 9716, 9714])]
             out_.append(l)
             if u == "*NODE":
                 out_ += ["%8d%16.9e%16.9e%16.9e" % (n, *pt) for n, pt in P10.items()]

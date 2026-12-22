@@ -119,6 +119,27 @@ inline const std::vector<std::pair<int, int>>& edgesOf(ElementType t) {
     return hex;
 }
 
+// ★2차 요소의 중간절점이 놓이는 모서리 — **덱의 중간절점 차례**(코너 바로 뒤 칸부터 하나씩)다. 중간절점을 쓰거나 고르는 곳은 모두 이 표를 쓴다.
+//   근거는 Vol_I R16 `*ELEMENT_SOLID` 그림 19-31(10 · 20 절점)과 `*ELEMENT_SHELL` 그림 19-26(8 절점)이다.
+//   10 절점 사면체만 모서리 표(`edgesOf`)와 차례가 다르다 — N8 = 2-4 · N9 = 3-4 · N10 = 1-4. 2026-12-22 까지는 `edgesOf` 차례(1-4 · 2-4 · 3-4)로
+//   쓰고 읽었다 — 그 카드는 세 중간절점이 엉뚱한 모서리에 붙는다(매뉴얼 — 이 차례가 아니면 음수 부피로 멈춘다). `edgesOf` 의 차례는 그대로 둔다
+//   (다른 파일이 인덱스를 쓴다). 6 절점 삼각 셸은 세 코너를 차례로 돈다(1-2 · 2-3 · 3-1 — 카드의 N5 · N6 · N7)
+inline const std::vector<std::pair<int, int>>& midEdgesOf(ElementType t) {
+    static const std::vector<std::pair<int, int>> tet10 = {
+        {0,1},{1,2},{2,0},{1,3},{2,3},{0,3}};
+    static const std::vector<std::pair<int, int>> none = {};
+    switch (t) {
+        case ElementType::TET4:
+        case ElementType::TET10:  return tet10;
+        case ElementType::HEX8:                          // 리더는 20 절점 육면체를 HEX8 로 담는다
+        case ElementType::HEX20:  return edgesOf(ElementType::HEX8);    // 9-12 아랫면 · 13-16 윗면 · 17-20 세로
+        case ElementType::QUAD4:  return edgesOf(ElementType::QUAD4);   // 5 = 1-2 · 6 = 2-3 · 7 = 3-4 · 8 = 4-1
+        case ElementType::PENTA6:                        // 2차 오면체는 짓지도 고르지도 않는다(매뉴얼 본문에 차례가 없다)
+        case ElementType::UNKNOWN: return none;
+    }
+    return none;
+}
+
 // ★면 열쇠 정본 — 절점 번호를 줄 세우고 겹친 번호는 하나로(남는 칸은 0 · 삼각 면은 세 꼭짓점). `getFaceNodeIds` 는 삼각 면을 `[a,b,c,c]` 로
 //   주는데 어느 꼭짓점이 겹치는지가 요소마다 달라, 정렬만 한 열쇠는 맞닿은 두 사면체(· 쐐기)의 같은 면을 다른 면으로 봤다 — 겉면(한 번만 나온
 //   면)을 셀 때 안쪽 면이 겉면으로 세어졌다(offset 2026-12-04 D13 · 겉면 뽑기 넷 2026-12-19 사용자 결정 「계속 모두 고친다」)

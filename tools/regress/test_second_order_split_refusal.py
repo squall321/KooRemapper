@@ -80,7 +80,7 @@ def hex20_deck():
 
 def tet10_deck():
     pts = [(0, 0, 0), (1, 0, 0), (0, 1, 0), (0, 0, 1)]
-    E = [(0, 1), (1, 2), (2, 0), (0, 3), (1, 3), (2, 3)]
+    E = [(0, 1), (1, 2), (2, 0), (1, 3), (2, 3), (0, 3)]
     allp = pts + [tuple((pts[a][k] + pts[b][k]) / 2 for k in range(3)) for a, b in E]
     L = ["*KEYWORD", "*NODE"] + ["%8d%16.6f%16.6f%16.6f" % (k + 1, *p) for k, p in enumerate(allp)]
     L += ["*ELEMENT_SOLID", "%8d%8d" % (1, 1), "".join("%8d" % v for v in range(1, 11))]

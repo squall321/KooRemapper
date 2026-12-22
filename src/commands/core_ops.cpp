@@ -5,6 +5,7 @@
 #include "util/YamlComment.h"
 #include "util/YamlUnknownKey.h"   // 모르는 키 경고 한 줄(D12)
 #include "util/FigureSvg.h"          // secondOrderSolidPids — 그림 op·modelmeta 와 **같은 판정**
+#include "util/MidNodeOrder.h"       // 10 절점 사면체의 중간절점 차례 경고
 #include "core/Platform.h"
 #include <cstdio>
 #include <cmath>
@@ -1118,11 +1119,11 @@ int runUnfold(const std::string& bentFile, const std::string& outputFile,
     }
     // ★2차 솔리드(맨 카드의 ELFORM 23 · `_H20` 변형 — 20 절점 육면체) — 펼친 뒤 **모서리 가운데에 중간절점을 다시 둔다**(2026-12-04 · 사용자 결정
     //   「권고 없던 셋 — 셋 다 짓는다」). 펼친 메시는 격자 절점(코너)만 지으므로, 굽은 요소의 모서리(코너 번호 짝) → 중간절점 번호를 찾아 펼친
-    //   요소의 코너 차례(격자 차례로 다시 놓였을 수 있다)로 N9-N20(topo::edgesOf 차례 — convert hex20 과 같다)을 다시 매기고, 그 절점을 펼친
+    //   요소의 코너 차례(격자 차례로 다시 놓였을 수 있다)로 N9-N20(topo::midEdgesOf 차례 — convert hex20 과 같다)을 다시 매기고, 그 절점을 펼친
     //   두 코너의 가운데에 놓는다(같은 번호의 중간절점은 이웃 요소와 같은 모서리라 같은 자리). 모서리에 놓이지 않는 절점이 있는 2차(27 · 64 절점
     //   …)는 예전처럼 쓰지 않고 rc 1. 12-04 앞 판은 그 요소를 거절했고, 그 앞은 맨 카드를 코너 여덟의 한 줄로 써(rc 0) 카드가 모자랐다
     {
-        const auto& E = topo::edgesOf(ElementType::HEX8);
+        const auto& E = topo::midEdgesOf(ElementType::HEX20);
         int first = 0;
         size_t count = 0, firstN = 0, rebuilt = 0;
         std::set<int> placed;
@@ -1627,6 +1628,7 @@ int runInfo(const std::string& meshFile, const ConsoleOutput& console, bool stri
             console.info(KooRemapper::figure::secondOrderCornerNote(corner2nd) +
                          " — 야코비안도 코너로 잰다 · 고아 수는 중간절점까지 센다");
     }
+    if (const std::string w = KooRemapper::midorder::tet10OrderWarning(mesh); !w.empty()) console.warning(w);   // rc · --strict 는 그대로다
     {
         const auto br = mesh.bboxReport();
         console.keyValue("bbox basis", br.hasElements

@@ -97,7 +97,7 @@ def shell_deck(nsid=9001, cnrb_pid=1201, title=True, set_extra=(), cnrb_nsid=Non
 def tet10_deck():
     """CNRB 노드가 TET10 의 9·10번 중간절점인 덱 — 둘째 줄 전체를 읽어야 파트를 찾는다."""
     L = ["*KEYWORD", "*NODE"]
-    base = [(0, 0), (10, 0), (5, 10), (5, 5), (5, 0), (7.5, 5), (2.5, 5), (2.5, 2.5), (7.5, 2.5), (5, 7.5)]
+    base = [(0, 0), (10, 0), (5, 10), (5, 5), (5, 0), (7.5, 5), (2.5, 5), (7.5, 2.5), (5, 7.5), (2.5, 2.5)]   # N5-N10 은 매뉴얼 차례
     for k, (x, y) in enumerate(base):
         L.append(node(1 + k, x, y, 0.0))
     for k, (x, y) in enumerate(base):

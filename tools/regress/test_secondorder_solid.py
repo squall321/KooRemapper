@@ -90,7 +90,7 @@ def tet10_two_line(path, split_8_2=True):
     for cs in ([0, 1, 2, 3], [1, 2, 3, 4]):
         c = [corners[i] for i in cs]
         ten = [nid(c[0]), nid(c[1]), nid(c[2]), nid(c[3])]
-        for a, b in ((0, 1), (1, 2), (2, 0), (0, 3), (1, 3), (2, 3)):
+        for a, b in ((0, 1), (1, 2), (2, 0), (1, 3), (2, 3), (0, 3)):
             ten.append(nid(mid(c[a], c[b])))
         els.append(ten)
     L = ["*KEYWORD", "*NODE"]
@@ -345,7 +345,7 @@ def main():
             nodes = list(corners)
             ids = [1, 2, 3, 4]
             if ef == 16:
-                for a, b in ((0, 1), (1, 2), (2, 0), (0, 3), (1, 3), (2, 3)):
+                for a, b in ((0, 1), (1, 2), (2, 0), (1, 3), (2, 3), (0, 3)):
                     nodes.append(tuple((corners[a][k] + corners[b][k]) / 2 for k in range(3)))
                 ids = list(range(1, 11))
             L = ["*KEYWORD", "*NODE"] + ["%8d%16.9f%16.9f%16.9f" % (i + 1, *q) for i, q in enumerate(nodes)]

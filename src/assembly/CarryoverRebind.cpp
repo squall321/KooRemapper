@@ -410,11 +410,11 @@ bool midNodeOutside(const Mesh& before, const Element& e, const PosLookup& posAf
     const std::vector<std::pair<int, int>>* E = nullptr;
     if (const auto* all = before.allNodesOf(e.id)) {
         if (all->size() == 10 && e.type == ElementType::TET10) {
-            E = &topo::edgesOf(ElementType::TET4);
+            E = &topo::midEdgesOf(ElementType::TET10);
             cn.assign(all->begin(), all->begin() + 4);
             mn.assign(all->begin() + 4, all->end());
         } else if (all->size() == 20 && (e.type == ElementType::HEX20 || e.type == ElementType::HEX8)) {
-            E = &topo::edgesOf(ElementType::HEX8);
+            E = &topo::midEdgesOf(ElementType::HEX20);
             cn.assign(all->begin(), all->begin() + 8);
             mn.assign(all->begin() + 8, all->end());
         }
@@ -422,7 +422,7 @@ bool midNodeOutside(const Mesh& before, const Element& e, const PosLookup& posAf
         auto it = before.shellMidNodes.find(e.id);
         std::set<int> u(e.nodeIds.begin(), e.nodeIds.begin() + 4);
         if (it != before.shellMidNodes.end() && u.size() == 4) {
-            E = &topo::edgesOf(ElementType::QUAD4);
+            E = &topo::midEdgesOf(ElementType::QUAD4);
             cn.assign(e.nodeIds.begin(), e.nodeIds.begin() + 4);
             mn.assign(it->second.begin(), it->second.end());
         }
