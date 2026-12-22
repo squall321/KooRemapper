@@ -182,14 +182,14 @@ def mesh(run):
     check("내려 적은 2차 셸은 근사로 말한다", run.cls("*ELEMENT_SHELL") == "approx" and "2차" in run.why("*ELEMENT_SHELL"), run.why("*ELEMENT_SHELL"))
     rc, o, _ = run(BASE + ["*ELEMENT_SOLID_H20", el(31, 1), el(*range(1, 9))])      # 둘째 연결 줄이 없는 20 절점 육면체
     check("꼭짓점으로 못 내리는 *ELEMENT_SOLID_H20 은 빼고 말한다(남기면 파일째 거절)", "*ELEMENT_SOLID_H20" not in o.keys() and run.cls("*ELEMENT_SOLID_H20") == "dropped", o.keys())
-    held = [node(i + 1, *c, *((7, 0) if i < 4 else (3, 4) if i == 4 else (0, 0))) for i, c in enumerate(CUBE)]
+    held = [node(i + 1, *c, *((7, 0) if i < 4 else (3, 4) if i == 4 else (0, 7) if i == 5 else (0, 0))) for i, c in enumerate(CUBE)]
     rc, o, _ = run(["*NODE"] + held + SOLID + PART + SEC + MAT + END)
     ns, spc = sets(o, "*SET_NODE_LIST"), {}
     for b in o.of("*BOUNDARY_SPC_SET"):
         for l in b:
             c = cells(l)
             spc[tuple(int(x) for x in c[2:8])] = ns[int(c[0])]
-    check("절점 카드의 TC · RC 가 SPC 세트가 된다", spc == {(1, 1, 1, 0, 0, 0): {1, 2, 3, 4}, (0, 0, 1, 1, 1, 0): {5}}, spc)
+    check("절점 카드의 TC · RC 가 SPC 세트가 된다", spc == {(1, 1, 1, 0, 0, 0): {1, 2, 3, 4}, (0, 0, 1, 1, 1, 0): {5}, (0, 0, 0, 1, 1, 1): {6}}, spc)
     rc, o, _ = run(["*NODE"] + NODES + ["", ""] + SOLID + [""] + PART + SEC + MAT + END)
     check("블록 끝의 빈 줄을 뗀다(starter 는 0 인 카드로 읽는다)", len(o.of("*NODE")[0]) == 8 and len(o.of("*ELEMENT_SOLID")[0]) == 1, o.of("*NODE")[0][-2:])
 
@@ -313,14 +313,17 @@ def laminate(run):
     check("번호를 변수로 적은 파트 — 요소도 섹션도 없으면 뺀다(오류 178)", [cells(b[1])[0] for b in o.of("*PART")] == ["1"], o.of("*PART"))
     rc, o, _ = run(BASE + inc("a2.k", 5) + inc("b2.k", 6))
     check("인클루드마다 다른 값인 지역 변수를 말한다", run.cls("*PARAMETER_LOCAL", 1) == "dropped" and "(ID)" in run.why("*PARAMETER_LOCAL", 1) and run.cls("*PARAMETER_LOCAL") == "exact", run.why("*PARAMETER_LOCAL", 1))
+    rc, o, _ = run(BASE + ["*ELEMENT_SOLID", el(2, 6, *range(1, 9))] + inc("a3.k", 5) + inc("b3.k", 6))
+    check("지역 변수는 그 파일의 값으로 읽는다 — 요소가 쓰는 파트 6 만 남는다", len(o.of("*PART")) == 2 and "파트 5 " in run.why("*PART", 1) and not run.why("*PART", 2), [run.why("*PART", i) for i in range(3)])
     rc, o, _ = run(BASE + ["*PARAMETER", f10("Iq", 1), "*PART", "used", f10("&q", 1, 1)])
     check("요소가 쓰는 파트는 변수로 적었어도 남긴다", len(o.of("*PART")) == 2, o.of("*PART"))
     sh = ["*PART", "p2", f10(2, 2, 1), "*SECTION_SHELL", f10(2, 16, 1.0, 3), f10(0.5), "*ELEMENT_SHELL", el(11, 2, 1, 2, 3, 4)]
     for n, want in ((1, "16"), (4, "-16")):
         rc, o, _ = run(BASE + sh + ["*INITIAL_STRESS_SHELL", f10(11, n, 1)] + [f10(0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)] * n)
         check("셸 초기 응력 NPLANE %d — ELFORM 16 을 %s 로" % (n, want), cells(o.of("*SECTION_SHELL")[0][0])[1] == want, o.of("*SECTION_SHELL"))
-    rc, o, _ = run(["*NODE"] + NODES + SOLID + PART + SEC + ["*MAT_ELASTIC", f10(1, 0, 0, 0)] + END)
-    check("0 으로 둔 탄성 재질을 말한다(오류 683)", run.cls("*MAT_ELASTIC") == "dropped" and "683" in run.why("*MAT_ELASTIC"), run.why("*MAT_ELASTIC"))
+    for name, ro, e in (("밀도", 0, 2.1e5), ("탄성 계수", 7.85e-9, 0)):
+        rc, o, _ = run(["*NODE"] + NODES + SOLID + PART + SEC + ["*MAT_ELASTIC", f10(1, ro, e, 0.3)] + END)
+        check("%s 를 0 으로 둔 탄성 재질을 말한다(오류 683)" % name, run.cls("*MAT_ELASTIC") == "dropped" and "683" in run.why("*MAT_ELASTIC"), run.why("*MAT_ELASTIC"))
 
 
 def viscous(run):

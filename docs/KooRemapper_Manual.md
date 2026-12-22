@@ -8711,8 +8711,14 @@ UG = Abaqus Analysis User's Guide 2016, ER = ANSYS Element Reference 18.2, gmsh 
     그대로면 rc 0 으로 단위 사면체의 질량이 30 % 준다. 어느 변인지는 좌표로 정한다) · 2차 셸과 20 절점 육면체는 꼭짓점 요소로 · 절점 카드의 TC/RC 는
     `*BOUNDARY_SPC_SET` 으로 · 해석보다 먼저 끝나는 시간 곡선 뒤에 0(OpenRadioss 는 마지막 두 점의 직선을 잇는다) · 강제 운동의 BIRTH 는 그만큼 민 새 곡선으로 ·
     강체 절점이 섞인 SPC · 강제 운동 세트는 둘로 · 거절당하는 접촉 이름은 `AUTOMATIC_` 이름으로 · `*LOAD_SHELL_SET` 은 세그먼트 압력으로 · 블록 끝의 빈 줄과
-    빈 쉼표 칸 · 상태식을 쓰지 않는 파트의 EOSID · 솔리드 ELFORM −1 · −2 → 2, 셸 16 → −16(적분 차수를 지킨다). 무엇을 고쳤는지는
-    `target_detail.rewrites` 에 있다.
+    빈 쉼표 칸 · 상태식을 쓰지 않는 파트의 EOSID · 솔리드 ELFORM −1 · −2 → 2, 셸 16 → −16(적분 차수를 지킨다. 셸 초기 응력이 면 안 한 점이면 16 그대로).
+    무엇을 고쳤는지는 `target_detail.rewrites` 에 있다.
+  - 적층 셸(`*PART_COMPOSITE`) — 층 카드의 빈 칸을 0 으로 채운다(빈 TMID 칸 뒤의 층이 rc 0 으로 사라져 네 층 덱이 두 층이 된다). 탄성 재질의 층은 상수가 같고 항복
+    응력이 1e20 인 탄소성 사본을 가리킨다 — 적층 섹션이 탄성 재질을 거절한다(오류 658). 원래 탄성 재질은 그대로 남아 다른 파트가 쓴다.
+  - 점탄성(`*MAT_GENERAL_VISCOELASTIC`) — `*MAT_HYPERELASTIC_RUBBER`(N 0)로 바꿔 적는다. 그대로면 전단이 15 ~ 30 % 뻣뻣하고 부피 강성이 두 배로 풀린다. 바꾼 꼴은
+    한 요소 전단에서 외력 일이 손식과 0.03 % 안에서 맞았다. 부피 이완(Ki) · 이완 곡선이 있으면 카드를 그대로 두고 `dropped` 로 말한다.
+  - 뜻이 사라지는데 고쳐 적지 못하는 것은 카드를 두고 `dropped` 로 말한다 — 묶임이 사라지는 `TIEBREAK` · `_TIED` 접촉, `*CONSTRAINED_INTERPOLATION` 의 종속 절점에 건
+    강제 운동(starter 는 rc 0 이지만 모델이 움직이지 않는다), 인클루드마다 값이 다른 `*PARAMETER_LOCAL`(한 파일로 합치면 마지막 값 하나만 쓰인다).
   - 받지 못하는 재질 · 섹션을 쓰는 파트가 있으면 파일을 쓰지 않는다(rc 1 · 파트 목록). 재질 · 섹션 · `*PART` 카드가 덱에 아예 없으면 파일은 쓰되 `dropped` 와
     `target_detail.parts_without_material` · `parts_without_section` 으로 말한다 — starter 는 그 파일에서 멈춘다.
 
