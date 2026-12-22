@@ -16,6 +16,7 @@
 #include <cstring>
 
 #include "parser/DeckScan.h"   // isKeywordLine · firstEndLine — 리더와 같은 1열 키워드 규칙
+#include "parser/ElementCardLayout.h"   // deckFieldWidth · keywordFieldWidth — 칸 폭의 정본
 
 // Knowledge graph (lat.md):
 //   @lat: [[modules/commands]]
@@ -129,6 +130,13 @@ inline std::string kw_setField(const std::string& line, int pos, int width,
     return r;
 }
 
+// 10 칸 카드(접촉 · 세트 · *CONTROL · *SECTION …)의 칸 폭 — LONG(덱 `LONG=Y` · 키워드 끝 `+`)에서만 20 이고 I10 · `%` · `-` 는 10 그대로다
+// (Vol_I 2-29 · 2-30). `deckFw` 는 `deckFieldWidth(lines)`.
+// ⚠ 이 파일의 카드 고치는 함수들은 예전에 늘 10 칸 자리에 써서 LONG 덱의 *CONTROL_* · *SECTION_SHELL 을 rc 0 으로 깨뜨렸다(2026-12-22)
+inline int kw_cardWidth(const std::string& keywordLine, int deckFw) {
+    return KooRemapper::keywordFieldWidth(keywordLine, deckFw) >= 20 ? 20 : 10;
+}
+
 // ---------------------------------------------------------------------------
 // Keyword block operations
 // ---------------------------------------------------------------------------
@@ -158,18 +166,24 @@ inline std::vector<std::string> kw_removeKeyword(
 // Modifies lines in place; returns number of curves removed
 inline int kw_removeDrCurves(std::vector<std::string>& lines) {
     int removed = 0;
+    const int deckFw = KooRemapper::deckFieldWidth(lines);
     std::vector<bool> rm(lines.size(), false);
     for (int i = 0; i < (int)lines.size(); ) {
         std::string up = kw_upper(kw_trim(lines[i]));
         if (!kw_isKeyword(lines[i]) || up.rfind("*DEFINE_CURVE", 0) != 0) { ++i; continue; }
-        bool hasTitle = (up.find("_TITLE") != std::string::npos);
+        const bool hasTitle = (up.find("_TITLE") != std::string::npos);
+        // 둘째 칸이 SIDR 인 꼴만 — 예전엔 *DEFINE_CURVE_TRIM 의 TCTYPE 1(도려내기 곡선)도 DR 곡선으로 지웠다
+        std::string kind = KooRemapper::deckscan::kwBare(KooRemapper::deckscan::keywordToken(lines[i])).substr(13);
+        if (hasTitle) kind = kind.substr(0, kind.rfind("_TITLE"));
+        if (!kind.empty() && kind != "_FUNCTION" && kind != "_SMOOTH") { ++i; continue; }
         int titlesLeft = hasTitle ? 1 : 0; int sidr = -1;
         for (int j = i+1; j < (int)lines.size(); ++j) {
             std::string jt = kw_trim(lines[j]);
             if (kw_isKeyword(lines[j])) break;
-            if (jt.empty() || jt[0]=='$') continue;
-            if (titlesLeft-- > 0) continue;
-            auto toks = kw_tok10(lines[j]);
+            if (!jt.empty() && jt[0]=='$') continue;
+            if (titlesLeft-- > 0) continue;   // 빈 줄이어도 제목 한 줄
+            if (jt.empty()) continue;
+            auto toks = kw_tok10(lines[j], kw_cardWidth(lines[i], deckFw));
             if (toks.size() >= 2) { try { sidr = std::stoi(toks[1]); } catch(...){} }
             break;
         }
@@ -203,6 +217,8 @@ inline void kw_insertBeforeEnd(std::vector<std::string>& lines,
 // Returns -1.0 if keyword not found, 0.0 if found but field empty, else the value.
 inline double kw_readEndtime(const std::vector<std::string>& lines) {
     bool inTerm=false, hasTitle=false, titleDone=false, found=false;
+    const int deckFw = KooRemapper::deckFieldWidth(lines);
+    int w = 10;
     for (const auto& ln : lines) {
         std::string tr = kw_trim(ln);
         if (tr.empty()) continue;
@@ -210,57 +226,64 @@ inline double kw_readEndtime(const std::vector<std::string>& lines) {
             std::string up = kw_upper(tr);
             inTerm = (up.rfind("*CONTROL_TERMINATION", 0) == 0);
             if (inTerm) found = true;
+            w = kw_cardWidth(ln, deckFw);
             hasTitle = (up.find("_TITLE") != std::string::npos);
             titleDone = false; continue;
         }
         if (!inTerm || tr[0]=='$') continue;
         if (hasTitle && !titleDone) { titleDone = true; continue; }
-        auto toks = kw_tok10(ln);
+        auto toks = kw_tok10(ln, w);
         if (!toks.empty()) { try { return std::stod(toks[0]); } catch(...) { return 0.0; } }
         inTerm = false;
     }
     return found ? 0.0 : -1.0;
 }
 
-// Update *CONTROL_TERMINATION endtim field (pos 0, width 10)
+// Update *CONTROL_TERMINATION endtim field (칸 1)
 inline bool kw_modifyTermination(std::vector<std::string>& lines, double endtime) {
     bool inTerm=false, hasTitle=false, titleDone=false;
+    const int deckFw = KooRemapper::deckFieldWidth(lines);
+    int w = 10;
     for (auto& ln : lines) {
         std::string tr = kw_trim(ln);
         if (tr.empty()) continue;
         if (kw_isKeyword(ln)) {
             std::string up = kw_upper(tr);
             inTerm = (up.rfind("*CONTROL_TERMINATION", 0) == 0);
+            w = kw_cardWidth(ln, deckFw);
             hasTitle = (up.find("_TITLE") != std::string::npos);
             titleDone = false; continue;
         }
         if (!inTerm || tr[0]=='$') continue;
         if (hasTitle && !titleDone) { titleDone = true; continue; }
         char buf[32]; snprintf(buf, sizeof(buf), "%g", endtime);
-        ln = kw_setField(ln, 0, 10, kw_trim(buf));
+        ln = kw_setField(ln, 0, w, kw_trim(buf));
         return true;
     }
     return false;
 }
 
-// Modify *CONTROL_TIMESTEP: set TSSFAC (pos 10, width 10) and DT2MS (pos 40, width 10)
+// Modify *CONTROL_TIMESTEP: set TSSFAC (칸 2) and DT2MS (칸 5)
 inline bool kw_modifyTimestep(std::vector<std::string>& lines,
                                const std::string& tssfac = "0.900000",
                                const std::string& dt2ms  = "0.0") {
     bool inTs=false, hasTitle=false, titleDone=false;
+    const int deckFw = KooRemapper::deckFieldWidth(lines);
+    int w = 10;
     for (auto& ln : lines) {
         std::string tr = kw_trim(ln);
         if (tr.empty()) continue;
         if (kw_isKeyword(ln)) {
             std::string up = kw_upper(tr);
             inTs = (up.rfind("*CONTROL_TIMESTEP", 0) == 0);
+            w = kw_cardWidth(ln, deckFw);
             hasTitle = (up.find("_TITLE") != std::string::npos);
             titleDone = false; continue;
         }
         if (!inTs || tr[0]=='$') continue;
         if (hasTitle && !titleDone) { titleDone = true; continue; }
-        ln = kw_setField(ln, 10, 10, tssfac);
-        ln = kw_setField(ln, 40, 10, dt2ms);
+        ln = kw_setField(ln, w, w, tssfac);
+        ln = kw_setField(ln, 4 * w, w, dt2ms);
         return true;
     }
     return false;
@@ -271,18 +294,21 @@ inline bool kw_modifyTimestep(std::vector<std::string>& lines,
 inline void kw_checkShellElform(std::vector<std::string>& lines, bool fix,
                                  std::vector<std::string>& warnings) {
     bool inShell=false, hasTitle=false, titleDone=false;
+    const int deckFw = KooRemapper::deckFieldWidth(lines);
+    int w = 10;
     for (auto& ln : lines) {
         std::string tr = kw_trim(ln);
-        if (tr.empty()) continue;
         if (kw_isKeyword(ln)) {
             std::string up = kw_upper(tr);
             inShell = (up.rfind("*SECTION_SHELL", 0) == 0);
+            w = kw_cardWidth(ln, deckFw);
             hasTitle = (up.find("_TITLE") != std::string::npos);
             titleDone = false; continue;
         }
-        if (!inShell || tr[0]=='$') continue;
-        if (hasTitle && !titleDone) { titleDone = true; continue; }
-        auto toks = kw_tok10(ln);
+        if (!inShell || (!tr.empty() && tr[0]=='$')) continue;
+        if (hasTitle && !titleDone) { titleDone = true; continue; }   // 빈 줄이어도 제목 한 줄
+        if (tr.empty()) continue;
+        auto toks = kw_tok10(ln, w);
         if (toks.size() >= 2) {
             int elform = -1;
             try { elform = std::stoi(toks[1]); } catch(...) {}
@@ -290,7 +316,7 @@ inline void kw_checkShellElform(std::vector<std::string>& lines, bool fix,
                 warnings.push_back("[WARNING]  *SECTION_SHELL SECID=" + toks[0] +
                     ": ELFORM=16 not supported in implicit"
                     " (set fix_shell_elform: true to auto-fix)");
-                if (fix) ln = kw_setField(ln, 10, 10, "2");
+                if (fix) ln = kw_setField(ln, w, w, "2");
             }
         }
         inShell = false; // one data line per section keyword
@@ -301,18 +327,23 @@ inline void kw_checkShellElform(std::vector<std::string>& lines, bool fix,
 // CONTROL card field patchers (used by stabilize, optimize, etc.)
 // ---------------------------------------------------------------------------
 
-// Returns 0=not found, 1=already has value, 2=modified
+// Returns 0=not found, 1=already has value, 2=modified. `stdPos` · `stdWidth` 는 10 칸 카드의 자리다 — LONG 블록이면 두 배로 옮긴다
 inline int kw_patchControlField(std::vector<std::string>& lines,
                                   const std::string& keyword,
-                                  int fieldPos, int fieldWidth,
+                                  int stdPos, int stdWidth,
                                   const std::string& newVal) {
     bool inBlock = false, hasTitle = false, titleDone = false;
+    const int deckFw = KooRemapper::deckFieldWidth(lines);
+    int fieldPos = stdPos, fieldWidth = stdWidth;
     for (auto& ln : lines) {
         std::string tr = kw_trim(ln);
         if (tr.empty()) continue;
         if (kw_isKeyword(ln)) {
             std::string up = kw_upper(tr);
             inBlock = (up.rfind(keyword, 0) == 0);
+            const int w = kw_cardWidth(ln, deckFw);
+            fieldPos = stdPos / 10 * w;
+            fieldWidth = stdWidth / 10 * w;
             hasTitle = (up.find("_TITLE") != std::string::npos);
             titleDone = false;
             continue;

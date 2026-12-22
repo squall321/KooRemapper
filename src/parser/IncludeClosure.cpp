@@ -513,18 +513,41 @@ FlatDeck::~FlatDeck() {
     fs::remove(tmp_, ec);
 }
 
+namespace {
+// 펼칠 주 덱의 줄 — `\r` 과 맨 앞 BOM 을 뗀다(`FlatDeck` 과 `flatPlaces` 가 같은 줄을 본다)
+bool mainDeckLines(const std::string& mainPath, std::vector<std::string>& L) {
+    std::ifstream in(mainPath, std::ios::binary);
+    if (!in.is_open()) return false;
+    for (std::string l; std::getline(in, l);) {
+        if (!l.empty() && l.back() == '\r') l.pop_back();
+        if (L.empty() && l.size() >= 3 && l.compare(0, 3, "\xEF\xBB\xBF") == 0) l.erase(0, 3);
+        L.push_back(std::move(l));
+    }
+    return true;
+}
+}  // namespace
+
+std::vector<std::pair<std::string, size_t>> flatPlaces(const std::string& mainPath, const std::vector<std::string>& flat, const std::vector<size_t>& at) {
+    std::vector<std::string> L, now;
+    std::string why;
+    std::vector<LineOrigin> origin;
+    if (!mainDeckLines(mainPath, L)) return {};
+    const Closure c = read(mainPath, L);
+    if (!inlined(L, mainPath, c, now, why, &origin) || flat.size() > now.size()) return {};
+    for (size_t i = 0; i < flat.size(); ++i)
+        if (flat[i] != now[i] && flat[i] != "$") return {};
+    std::vector<std::pair<std::string, size_t>> out;
+    for (size_t i : at) {
+        const LineOrigin& o = origin[i];
+        out.emplace_back(o.file == LineOrigin::kMain ? std::string() : fs::path(c.files[o.file].path).filename().string(), o.line + 1);
+    }
+    return out;
+}
+
 bool FlatDeck::make(const std::string& mainPath, std::string& why) {
     main_ = mainPath;
     std::vector<std::string> L;
-    {
-        std::ifstream in(mainPath, std::ios::binary);
-        if (!in.is_open()) { why = "덱을 열 수 없다: " + mainPath; return false; }
-        for (std::string l; std::getline(in, l);) {
-            if (!l.empty() && l.back() == '\r') l.pop_back();
-            if (L.empty() && l.size() >= 3 && l.compare(0, 3, "\xEF\xBB\xBF") == 0) l.erase(0, 3);
-            L.push_back(std::move(l));
-        }
-    }
+    if (!mainDeckLines(mainPath, L)) { why = "덱을 열 수 없다: " + mainPath; return false; }
     const Closure c = read(mainPath, L);
     if (c.files.empty() && c.complete()) return true;          // 펼칠 것이 없다 — 주 덱 그대로
     std::vector<std::string> flat;

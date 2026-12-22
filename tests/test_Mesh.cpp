@@ -181,6 +181,21 @@ TEST(Element_FaceInvariants_대각과_집합) {
     for (int a : f0) for (int b : f1) ASSERT_NE(a, b);
 }
 
+// ★중간절점의 모서리 차례 정본(topo::midEdgesOf · 2026-12-22) — 10 절점 사면체는 N8 = 2-4 · N9 = 3-4 · N10 = 1-4(Vol_I R16 그림 19-31). 모서리
+//   표(edgesOf)는 다른 파일이 인덱스를 쓰므로 그대로다. 20 절점 육면체 · 8 절점 사각은 두 표가 같다
+TEST(Topo_midEdgesOfTet10IsManualOrder) {
+    const auto& t = topo::midEdgesOf(ElementType::TET10);
+    ASSERT_EQ(t.size(), size_t(6));
+    ASSERT_TRUE(t[3] == std::make_pair(1, 3));   // N8
+    ASSERT_TRUE(t[4] == std::make_pair(2, 3));   // N9
+    ASSERT_TRUE(t[5] == std::make_pair(0, 3));   // N10
+    auto e = topo::edgesOf(ElementType::TET10);
+    ASSERT_TRUE(std::is_permutation(t.begin(), t.end(), e.begin(), e.end()));
+    ASSERT_TRUE(e[3] == std::make_pair(0, 3));
+    ASSERT_TRUE(topo::midEdgesOf(ElementType::HEX20) == topo::edgesOf(ElementType::HEX8));
+    ASSERT_TRUE(topo::midEdgesOf(ElementType::QUAD4) == topo::edgesOf(ElementType::QUAD4));
+}
+
 // ★면 열쇠 정본(topo::faceKey · 2026-12-19) — 맞닿은 두 사면체가 같은 삼각 면에 같은 열쇠를 낸다. 정렬만 하면 겹친 꼭짓점이 요소마다 달라
 //   {1,2,2,3} · {1,2,3,3} 이 돼 안쪽 면을 겉면으로 셌다(boundary · load · contact · rbe · extract-surface)
 TEST(Element_FaceKey_맞닿은_사면체의_같은_면) {

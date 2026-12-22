@@ -10,6 +10,7 @@
 #include "commands/contact_helpers.h"   // ct_findMaxContactId — 단독 contact 와 같은 CID 스캐너
 #include "cnrb2solid.h"
 #include "kw_util.h"
+#include "assembly/ModelAssembler.h"   // forEachElementCard — 요소 카드의 절점 칸(공용 걸음)
 #include "cli/ConsoleOutput.h"
 #include "util/YamlComment.h"
 #include "util/YamlUnknownKey.h"   // 모르는 키 경고 한 줄(D12)
@@ -185,6 +186,7 @@ struct CnrbDef {
     bool hasTitle = false;
     size_t lineStart = 0;  // index of keyword line in rawLines
     size_t lineEnd   = 0;  // one past last line of this block
+    std::vector<size_t> rows;  // 이 정의의 줄들 — 한 블록에 정의가 여럿이면 바꾼 정의의 줄만 지운다
 };
 
 struct NodeXYZ {
@@ -260,7 +262,8 @@ static std::map<int, std::vector<int>> cs_parseNodeSets(const std::vector<std::s
     return sets;
 }
 
-static std::vector<CnrbDef> cs_parseCnrbs(const std::vector<std::string>& lines) {
+// why — 정의의 경계를 단정할 수 없으면 까닭(부르는 쪽이 멈춘다)
+static std::vector<CnrbDef> cs_parseCnrbs(const std::vector<std::string>& lines, std::string& why) {
     std::vector<CnrbDef> cnrbs;
     for (size_t i = 0; i < lines.size(); ++i) {
         std::string tr = cs_trim(lines[i]);
@@ -268,42 +271,49 @@ static std::vector<CnrbDef> cs_parseCnrbs(const std::vector<std::string>& lines)
         std::string up = cs_upper(tr);
         if (up.rfind("*CONSTRAINED_NODAL_RIGID_BODY", 0) != 0) continue;
 
-        CnrbDef def;
-        def.hasTitle  = (up.find("_TITLE") != std::string::npos);
-        def.lineStart = i;
+        const bool title   = up.find("_TITLE") != std::string::npos;
+        const bool inertia = up.find("_INERTIA") != std::string::npos;
+        const bool over    = up.find("_OVERRIDE") != std::string::npos;
+        const bool plain   = KooRemapper::deckscan::kwBare(KooRemapper::deckscan::keywordToken(lines[i])) == "*CONSTRAINED_NODAL_RIGID_BODY";
+        std::vector<size_t> data;   // 카드 줄(빈 줄도 카드다 — 제목이 비어 있을 수 있다). 끝의 빈 줄은 여백
+        size_t end = i + 1;
+        for (; end < lines.size() && !KooRemapper::deckscan::isKeywordLine(lines[end]); ++end) {   // Block ends at next keyword line(1열 규칙)
+            const std::string t = cs_trim(lines[end]);
+            if (t.empty() ? !plain : t[0] != '$') data.push_back(end);
+        }
+        while (!data.empty() && cs_trim(lines[data.back()]).empty()) data.pop_back();
 
-        size_t j = i + 1;
-        if (def.hasTitle) {
-            // skip title line (non-comment, non-keyword)
-            while (j < lines.size()) {
-                std::string jt = cs_trim(lines[j]);
-                if (!jt.empty() && jt[0] != '$') {
-                    def.title = jt; ++j; break;
-                }
-                ++j;
+        // ★한 키워드 아래 정의가 여럿일 수 있다(일반 규칙 Vol_I 17865 — 「여러 데이터를 한 키워드 아래에」). 맨 키워드는 Card 1 뿐이라 줄마다 정의
+        //   하나다(정본 `noderefs::find` 의 PNODE 읽기와 같은 규칙). 예전엔 첫 줄만 읽고 블록을 통째로 지워 뒤 정의가 말없이 사라졌다(2026-12-22 검토).
+        //   옵션이 붙으면 카드 한 벌 = [TITLE] 1 [SPC] [INERTIA 3 · IRCS = 1 이면 4] [THERMAL](61036-61104). OVERRIDE 의 Card 7 은 있어도 없어도 된다
+        const int w = cs_cardW(lines[i]);
+        const size_t t0 = title ? 1u : 0u;
+        for (size_t at = 0; at + t0 < data.size();) {
+            CnrbDef def;
+            def.hasTitle  = title;
+            def.lineStart = i;
+            def.lineEnd   = end;
+            if (title) def.title = cs_trim(lines[data[at]]);
+            // Data line: PID CID NSID PNODE ...  (10-char fields — LONG 은 20 · 예전엔 늘 10 으로 읽어 NSID 0 · 솔리드 0 개를 rc 0 으로 냈다)
+            const std::string& card = lines[data[at + t0]];
+            def.pid   = cs_parseInt(cs_field10(card, 0, w));
+            // field 1 = CID (unused)
+            def.nsid  = cs_parseInt(cs_field10(card, 2, w));
+            def.pnode = cs_parseInt(cs_field10(card, 3, w));
+            size_t n = t0 + 1;
+            if (up.find("_SPC") != std::string::npos) ++n;
+            if (inertia) n += (at + n < data.size() && cs_parseInt(cs_field10(lines[data[at + n]], 4, w)) == 1) ? 4 : 3;
+            if (up.find("_THERMAL") != std::string::npos) ++n;
+            if (over && at + n + 1 == data.size()) ++n;   // 남은 한 줄은 Card 7
+            for (size_t k = at; k < at + n && k < data.size(); ++k) def.rows.push_back(data[k]);
+            at += n;
+            cnrbs.push_back(std::move(def));
+            if (over && at < data.size()) {
+                why = "[cnrb2solid] line " + std::to_string(i + 1) + " " + up + " 블록에 정의가 둘 이상이다 — OVERRIDE 의 Card 7 은 있어도 없어도 "
+                               "되어 정의의 경계를 단정할 수 없다. 정의마다 키워드를 따로 두고 다시 돌리십시오 — 출력 파일을 쓰지 않았습니다";
+                return cnrbs;
             }
         }
-        // skip comment lines to reach data line
-        while (j < lines.size() && !cs_trim(lines[j]).empty() && cs_trim(lines[j])[0] == '$') ++j;
-
-        if (j < lines.size()) {
-            // Data line: PID CID NSID PNODE ...  (10-char fields — LONG 은 20 · 예전엔 늘 10 으로 읽어 NSID 0 · 솔리드 0 개를 rc 0 으로 냈다)
-            const int w = cs_cardW(lines[i]);
-            def.pid   = cs_parseInt(cs_field10(lines[j], 0, w));
-            // field 1 = CID (unused)
-            def.nsid  = cs_parseInt(cs_field10(lines[j], 2, w));
-            def.pnode = cs_parseInt(cs_field10(lines[j], 3, w));
-            ++j;
-        }
-
-        // Block ends at next keyword line
-        while (j < lines.size()) {
-            std::string jt = cs_trim(lines[j]);
-            if (KooRemapper::deckscan::isKeywordLine(lines[j])) break;   // 1열 규칙
-            ++j;
-        }
-        def.lineEnd = j;
-        cnrbs.push_back(def);
     }
     return cnrbs;
 }
@@ -892,7 +902,8 @@ int cnrb2solid_convert(std::vector<std::string>& lines,
                        int& maxSetId,  int& /*maxPartId*/,
                        int& maxContactId,
                        ConsoleOutput& console,
-                       const std::function<bool(int, double&, double&, double&)>& curPos)
+                       const std::function<bool(int, double&, double&, double&)>& curPos,
+                       const std::vector<KooRemapper::newnoderefs::Source>& others)
 {
     // ★덱이 선언한 칸 폭을 **여기서 한 번** 정한다. 전에는 `%8d` 로 못 박혀 있어서
     //   `*KEYWORD I10=Y` 덱에 8칸으로 써 넣었다 — 선언 10칸·본문 8칸 덱이 되고, 그것을
@@ -910,8 +921,22 @@ int cnrb2solid_convert(std::vector<std::string>& lines,
     const std::vector<std::string> live(lines.begin(), lines.begin() + static_cast<std::ptrdiff_t>(liveEnd));
     auto allNodes  = cs_parseNodes(live);
     auto nodeSets  = cs_parseNodeSets(live);
-    auto cnrbs     = cs_parseCnrbs(live);
+    auto cnrbs     = cs_parseCnrbs(live, cs_lastError);
+    if (!cs_lastError.empty()) return -1;
 
+    // ★고른 PID 의 CNRB 가 없으면 멈춘다(cnrb2spring 과 같은 규칙 · 2026-12-22) — 0 개를 바꾸고 rc 0 이 되지 않게
+    {
+        std::set<int> have, missing;
+        for (const auto& c : cnrbs) have.insert(c.pid);
+        for (int p : cfg.targetPids) if (!have.count(p)) missing.insert(p);
+        if (!missing.empty()) {
+            std::string l;
+            for (int p : missing) l += (l.empty() ? "" : ", ") + std::to_string(p);
+            cs_lastError = "[cnrb2solid] target_pid(s) 에 적은 PID 인 CNRB 가 주 덱에 없습니다: " + l +
+                           " — 인클루드 안에 있으면 `flatten_includes: true` 로 펼쳐 돌리십시오 — 출력 파일을 쓰지 않았습니다";
+            return -1;
+        }
+    }
     if (cnrbs.empty()) {
         console.println("[cnrb2solid] No *CONSTRAINED_NODAL_RIGID_BODY found.");
         return 0;
@@ -966,7 +991,9 @@ int cnrb2solid_convert(std::vector<std::string>& lines,
     std::set<int> targetSet(cfg.targetPids.begin(), cfg.targetPids.end());
 
     // Collect all conversion results and track which lines to remove
-    std::vector<std::pair<size_t,size_t>> removeRanges; // [start, end) line ranges to remove
+    std::vector<bool> rm(lines.size(), false);          // 바꾼 정의의 줄 — 그 블록의 정의를 다 바꿨으면 키워드 · 주석까지
+    std::map<size_t, std::pair<size_t, size_t>> blocksLeft;   // 블록(키워드 줄) → 블록 끝 · 안 바꾼 정의 수
+    for (const auto& c : cnrbs) { auto& b = blocksLeft[c.lineStart]; b.first = c.lineEnd; ++b.second; }
     std::set<int>  allRemovedNodeIds;
     std::vector<std::string> insertLines; // appended before *END
 
@@ -979,8 +1006,9 @@ int cnrb2solid_convert(std::vector<std::string>& lines,
                                      res, console);
         if (!ok) continue;
 
-        // Mark CNRB block for removal
-        removeRanges.push_back({cnrb.lineStart, cnrb.lineEnd});
+        // Mark CNRB definition for removal
+        for (size_t i : cnrb.rows) rm[i] = true;
+        if (auto& b = blocksLeft[cnrb.lineStart]; --b.second == 0) std::fill(rm.begin() + static_cast<std::ptrdiff_t>(cnrb.lineStart), rm.begin() + static_cast<std::ptrdiff_t>(b.first), true);
         for (int nid : res.removedNodeIds) allRemovedNodeIds.insert(nid);
 
         // Collect insert lines
@@ -1000,6 +1028,38 @@ int cnrb2solid_convert(std::vector<std::string>& lines,
     }
 
     if (converted == 0) return 0;
+
+    // ★지울 PNODE 를 정본이 읽는 카드(세트 · SPC · 하중 · 이력 · 보간 …)가 가리키면 멈춘다(사용자 결정 12-21 · 12-22 — 예전엔 없는 절점을 가리킨 채
+    //   rc 0). 바꾸면서 지우는 CNRB 정의는 매달린 것이 아니다(주석 줄로 가려 줄 번호를 지킨다)
+    {
+        std::vector<std::string> kept = live;
+        for (size_t i = 0; i < kept.size(); ++i) if (rm[i]) kept[i] = "$";
+        std::vector<KooRemapper::newnoderefs::Source> src{{&kept, true, "deck"}};
+        src.insert(src.end(), others.begin(), others.end());
+        // 셸 · 솔리드 같은 격자 요소가 그 절점을 쓰면 요소가 없는 절점을 문다(보 · 이산 · 안전띠는 아래 정본이 읽는다)
+        for (const auto& s : src) {
+            size_t n = 0, first = 0;
+            KooRemapper::forEachElementCard(*s.lines, [&](const KooRemapper::ElementCardView& c) {
+                if (std::any_of(c.nodes.begin(), c.nodes.end(), [&](int v) { return allRemovedNodeIds.count(v) > 0; }) && n++ == 0) first = c.line + 1;
+            });
+            if (n == 0) continue;
+            std::string where = &s == &src.front() ? std::string() : s.label;
+            if (where.empty() && !cfg.flatOf.empty()) {   // 펼친 덱 — 원래 파일의 줄로 말한다
+                const auto at = KooRemapper::include_closure::flatPlaces(cfg.flatOf, kept, {first - 1});
+                where = at.empty() ? "펼친 덱의 줄 번호" : at[0].first;
+                if (!at.empty()) first = at[0].second;
+            }
+            cs_lastError = "[cnrb2solid] 지울 PNODE 를 요소 " + std::to_string(n) + " 개가 절점으로 쓴다(첫째 line " + std::to_string(first) +
+                           (where.empty() ? where : " — " + where) + ") — 요소와 떨어진 기준 절점을 PNODE 로 주고 다시 돌리십시오 — "
+                           "출력 파일을 쓰지 않았습니다";
+            return -1;
+        }
+        std::string unread;
+        cs_lastError = KooRemapper::newnoderefs::deadNodeLineRefusal("cnrb2solid", src, cs_fieldWidth,
+                                                                     [&](int v) { return allRemovedNodeIds.count(v) > 0; }, cfg.flatOf, unread);
+        if (!cs_lastError.empty()) return -1;
+        if (!unread.empty()) console.println(unread);
+    }
 
     // ★새 형상(볼트 원통)의 절점은 세트 · 절점 줄에 넣지 않고, 구멍 절점(바꾼 CNRB 의 절점 세트)이 그 CNRB 밖의 목록 세트 · IV · SPC 줄에 있었으면
     //   경고 한 줄(사용자 결정 A4 · 12-19) — 바꾼 CNRB 자신의 NSID 는 원천의 정의라 세지 않는다
@@ -1022,11 +1082,6 @@ int cnrb2solid_convert(std::vector<std::string>& lines,
         const std::string w = KooRemapper::newnoderefs::newGeometryWarning("cnrb2solid", newNodes, r);
         if (!w.empty()) console.println(w);
     }
-
-    // --- Remove CNRB blocks (mark removed lines) ---
-    std::vector<bool> rm(lines.size(), false);
-    for (auto& rng : removeRanges)
-        for (size_t i = rng.first; i < rng.second; ++i) rm[i] = true;
 
     // --- Remove PNODE lines from *NODE section (첫 *END 앞만 — 그 뒤 줄은 그대로 둔다) ---
     bool inNodeSection = false;
@@ -1141,6 +1196,7 @@ int runCnrb2Solid(const std::string& yamlFile, ConsoleOutput& console) {
             console.info("[cnrb2solid] flatten_includes: 인클루드 " + std::to_string(flat.files()) +
                          "개를 펼쳐 한 덱으로 고친다 — 산출은 홀로 선다");
             modelPath = flat.path();
+            cfg.flatOf = modelOrig;
         }
     }
 
@@ -1278,10 +1334,14 @@ int runCnrb2Solid(const std::string& yamlFile, ConsoleOutput& console) {
     scanMaxIds(lines);
     for (const auto& f : inclClosure.files) scanMaxIds(f.lines);
 
-    int maxContactId = KooRemapper::ids::maxOverClosure(lines, inclClosure, ct_findMaxContactId);
+    const int mainFw = KooRemapper::deckFieldWidth(lines);   // 제 `*KEYWORD` 가 없는 인클루드는 주 덱 폭을 물려받는다
+    int maxContactId = KooRemapper::ids::maxOverClosure(lines, inclClosure,
+        [mainFw](const std::vector<std::string>& L) { return ct_findMaxContactId(L, mainFw); });
+    std::vector<KooRemapper::newnoderefs::Source> inclSrc;
+    for (const auto& f : inclClosure.files) inclSrc.push_back({&f.lines, false, "인클루드 " + f.path});
     int n = cnrb2solid_convert(lines, cfg,
                                 maxNodeId, maxElemId, maxSecId, maxMatId, maxSetId, maxPartId,
-                                maxContactId, console);
+                                maxContactId, console, {}, inclSrc);
 
     if (n < 0) { console.error(cnrb2solid_lastError().empty() ? std::string("[cnrb2solid] Conversion failed") : cnrb2solid_lastError()); return 1; }
     {   // ★볼트가 자리를 읽은 절점이 주 덱과 인클루드에 둘 다 정의돼 있으면 멈춘다(2026-12-19 · 12차 RD 검토 결정 Q4 (가) — assemble 의 쓰기 앞 관문과

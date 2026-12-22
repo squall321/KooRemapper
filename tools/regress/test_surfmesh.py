@@ -370,7 +370,7 @@ def body(binary, d):
     for cs in ([0, 1, 2, 3], [1, 2, 3, 4]):
         c = [corners[i] for i in cs]
         ten = [nid(c[0]), nid(c[1]), nid(c[2]), nid(c[3])]
-        for a, b in ((0, 1), (1, 2), (2, 0), (0, 3), (1, 3), (2, 3)):
+        for a, b in ((0, 1), (1, 2), (2, 0), (1, 3), (2, 3), (0, 3)):
             ten.append(nid(tuple((c[a][k] + c[b][k]) / 2 for k in range(3))))
         els.append(ten)
     L = ["*KEYWORD", "*NODE"] + ["%8d%16.9f%16.9f%16.9f" % (i, *p) for i, p in enumerate(pts, 1)]

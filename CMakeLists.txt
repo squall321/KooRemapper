@@ -124,6 +124,8 @@ set(ASSEMBLY_SOURCES
     src/assembly/CadSolidMerge.cpp
     src/assembly/CarryoverApply.cpp
     src/assembly/CarryoverRebind.cpp
+    src/assembly/CarryoverCards.cpp
+    src/assembly/CarryoverContacts.cpp
     src/assembly/DeckVariantsApply.cpp
     src/assembly/AssemblyConfigReader.cpp
     src/assembly/ModelAssembler.cpp
@@ -161,6 +163,18 @@ set(VALIDATION_SOURCES
     src/validation/ElementQualityChecker.cpp
     src/validation/IntersectionDetector.cpp
     src/validation/ReferenceIntegrity.cpp
+)
+
+# 솔버 내보내기(export_solver) — 가운데 모델 · 키워드 대장 · 대상마다 쓰는 쪽
+set(EXPORT_SOURCES
+    src/export/ExportLedger.cpp
+    src/export/ExportModel.cpp
+    src/export/ExportModelBuild.cpp
+    src/export/Targets.cpp
+    src/export/AbaqusTarget.cpp
+    src/export/AnsysTarget.cpp
+    src/export/GmshTarget.cpp
+    src/export/OpenRadiossTarget.cpp
 )
 
 # Local TET remesh module (Phase A self-contained; Phase B TetGen optional).
@@ -204,6 +218,7 @@ add_library(kooremapper_lib STATIC
     ${UTIL_SOURCES}
     ${VALIDATION_SOURCES}
     ${REMESH_SOURCES}
+    ${EXPORT_SOURCES}
 )
 
 # Add src/ to lib include path so ModelAssembler can reach commands/ headers
@@ -276,6 +291,7 @@ set(COMMAND_SOURCES
     src/commands/cleanup_nodes.cpp
     src/commands/extract_parts.cpp
     src/commands/deck_variants.cpp
+    src/commands/export_solver.cpp
     src/battery/BatteryWriter.cpp
     src/battery/BatteryMaterials.cpp
     src/battery/BatteryContacts.cpp

@@ -2651,9 +2651,11 @@ Step 2. 2차 connectivity 구성
     n5: midpoint(n1,n2)
     n6: midpoint(n2,n3)
     n7: midpoint(n1,n3)
-    n8: midpoint(n1,n4)
-    n9: midpoint(n2,n4)
-    n10: midpoint(n3,n4)
+    n8: midpoint(n2,n4)
+    n9: midpoint(n3,n4)
+    n10: midpoint(n1,n4)
+    (LS-DYNA 매뉴얼 Vol_I 그림 19-31 의 차례. 2026-12-22 앞 판은 n8-n10 을
+     (n1,n4) · (n2,n4) · (n3,n4) 로 썼다 — 그 덱은 다시 만들어야 한다)
 
   HEX20 (8 corner + 12 edge):
     n1-n8: 원본 코너 노드

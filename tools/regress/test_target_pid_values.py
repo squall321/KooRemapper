@@ -15,6 +15,8 @@
   ⑥ dynain_embed 를 참 · 거짓으로 못 읽으면(maybe · 2) assemble · 단독 op 모두 rc 1 · 아무것도 쓰지 않는다(사용자 결정 2026-12-04
      「둘 다 rc 1」). 예전엔 단독 op 이 경고 한 줄 뒤 거짓으로 읽어 rc 0 — 초기 카드를 .dynain 으로 따로 썼다. 그 키를 읽는 단독 op
      열다섯 모두(도움말 사례 그대로 + 맨 위 dynain_embed: maybe)를 돌린다 — 한 op 의 판정을 되돌리면 그 줄이 빨개진다.
+  ⑦ assemble 의 cnrb2solid 가 target_pid · target_pids 를 말없이 버리고 **모든 CNRB** 를 볼트로 바꿨다(rc 0 · 2026-12-22 고침 — PID 배정 함수에
+     갈래가 없었다). 이제 고른 CNRB 만 바꾸고, 덱에 없는 PID 는 cnrb2spring 처럼 rc 1 · 출력 없음.
 
 무엇을 보나 — elform(단독 · assemble)을 examples/merge/three_layer.k(파트 1 · 2 · 3)에, bend · formstrain 을 generate box 에 돌린다.
 
@@ -94,6 +96,53 @@ def elform_case(binary, root, label, form, want):
 # dynain_embed 를 읽는 op — assemble 과 그 키를 공통 키로 읽는 단독 op 열다섯(standalone_ops.cpp 의 parseCommonKey)
 DYNAIN_OPS = ["assemble", "wrap", "update", "restack", "bend", "indent", "formstrain", "convert", "refine", "elform", "disconnect", "iga",
               "warpage", "offset", "id_floor", "cad_solid_merge_to_deck"]
+
+
+def three_bolts():
+    """bolt_simple.k 의 볼트를 x +100 · +200 에 두 벌 더 — CNRB 200 · 201 · 202 (NSID 1 · 2 · 3 · PNODE 1 · 101 · 201)"""
+    src = open(os.path.join(KR, "examples", "cnrb2solid", "bolt_simple.k")).read()
+    nodes, on = [], False
+    for l in src.splitlines():
+        if l.startswith("*"):
+            on = l.strip() == "*NODE"
+        elif on and l.strip() and l[0] != "$":
+            t = l.split()
+            nodes.append((int(t[0]), [float(v) for v in t[1:4]]))
+    add = ["*NODE"]
+    for k in (1, 2):
+        add += ["%8d%16.6f%16.6f%16.6f" % (n + 100 * k, x[0] + 100.0 * k, x[1], x[2]) for n, x in nodes]
+    for k in (1, 2):
+        ids = [n + 100 * k for n, _x in nodes if n != 1]
+        add += ["*SET_NODE_LIST", "%10d" % (k + 1)] + ["".join("%10d" % n for n in ids[i:i + 8]) for i in range(0, len(ids), 8)]
+        add += ["*CONSTRAINED_NODAL_RIGID_BODY", "%10d%10d%10d%10d" % (200 + k, 0, k + 1, 1 + 100 * k)]
+    return src.replace("*END", "\n".join(add) + "\n*END", 1)
+
+
+def cnrb_case(binary, root, tag, pid_lines, deck, files=None, head=""):
+    """assemble 의 cnrb2solid — (rc, 글, 남은 CNRB PID, 지은 볼트 PID, 남은 *NODE 번호 가운데 PNODE)"""
+    d = os.path.join(root, "cnrb_" + tag)
+    os.makedirs(d)
+    open(os.path.join(d, "b.k"), "w").write(deck)
+    for n, t in (files or {}).items():
+        open(os.path.join(d, n), "w").write(t)
+    open(os.path.join(d, "a.yaml"), "w").write("base_model: b.k\noutput: o\n" + head + "operations:\n  - type: cnrb2solid\n" + pid_lines +
+                                               "    E: 200000.0\n    PR: 0.3\n    RHO: 7.85e-9\n    num_circum_nodes: 8\n")
+    rc, out = run(binary, d, ["assemble", "a.yaml"])
+    o = os.path.join(d, "o.k")
+    if not os.path.exists(o):
+        return rc, out, None, None, None
+    L = [l for l in open(o, encoding="utf-8", errors="replace").read().splitlines() if not l.startswith("$")]
+    left, made, pn, on = [], set(), set(), ""
+    for i, l in enumerate(L):
+        if l.startswith("*"):
+            on = l.strip()
+            if on.startswith("*CONSTRAINED_NODAL_RIGID_BODY"):
+                left.append(int(L[i + (2 if "TITLE" in on else 1)][:10]))
+        elif on == "*NODE" and int(l.split()[0]) in (1, 101, 201):
+            pn.add(int(l.split()[0]))
+        elif on == "*ELEMENT_SOLID":
+            made.add(int(l[8:16]))
+    return rc, out, sorted(left), sorted(made), sorted(pn)
 
 
 def bad_dynain_case(binary, root, op, val):
@@ -200,6 +249,38 @@ def main():
                 err = [l for l in out.splitlines() if "ERROR" in l and "dynain_embed" in l]
                 check("%-28s dynain_embed: %-5s — rc 1 · 까닭 「dynain_embed」 · 새 파일 없음" % (op, val),
                       rc == 1 and err and not made, (rc, made, last_error(out)))
+
+        print("[⑦ assemble 의 cnrb2solid — 고른 CNRB 만 바꾼다 · 없는 PID 는 rc 1]")
+        deck = three_bolts()
+        every = [200, 201, 202]
+        for tag, lines, want in (
+                ("one", "    target_pid: 201\n", [201]), ("quoted", "    target_pid: '201'\n", [201]), ("alias", "    pid: 202\n", [202]),
+                ("list", "    target_pids: [200, 202]\n", [200, 202]), ("range", "    target_pids: [201-202]\n", [201, 202]),
+                ("span", "    target_pid: 200-201\n", [200, 201]), ("block", "    target_pids:\n      - 200\n      - 202\n", [200, 202]),
+                ("zero", "    target_pid: 0\n", every), ("all", "    target_pid: all\n", every), ("none", "", every)):
+            rc, out, left, made, pn = cnrb_case(binary, root, tag, lines, deck)
+            keep = [p for p in every if p not in want]
+            check("%-6s %-34s — 볼트 %s · 남은 CNRB %s 와 그 PNODE 는 그대로" % (tag, " ".join(lines.split()), want, keep),
+                  rc == 0 and made == want and left == keep and pn == [{200: 1, 201: 101, 202: 201}[p] for p in keep], (rc, left, made, pn, last_error(out)))
+        for tag, lines, miss in (("m1", "    target_pid: 999\n", "999"), ("m2", "    target_pids: [200, 999, 998]\n", "998, 999"),
+                                 ("m3", "    target_pid: -1\n", "-1"), ("m4", "    target_pid: 1\n", "1")):
+            rc, out, left, _made, _pn = cnrb_case(binary, root, tag, lines, deck)
+            check("%-6s %-34s — rc 1 · 출력 없음 · 없는 PID %s 만 말한다" % (tag, " ".join(lines.split()), miss),
+                  rc == 1 and left is None and "PID 인 CNRB 가 주 덱에 없습니다: %s —" % miss in out, (rc, left, last_error(out)))
+        # 고르지 않은 CNRB 가 바꾸는 CNRB 의 PNODE 를 함께 쓰면 그 PNODE 를 지울 수 없다(12-22 「같이 막는다」)
+        rc, out, left, _made, _pn = cnrb_case(binary, root, "shared", "    target_pid: 200\n",
+                                              deck.replace("%10d%10d%10d%10d" % (201, 0, 2, 101), "%10d%10d%10d%10d" % (201, 0, 2, 1)))
+        check("고르지 않은 CNRB 201 이 PNODE 1 을 함께 쓴다 — rc 1 · 그 카드를 말한다", rc == 1 and left is None and
+              "*CONSTRAINED_NODAL_RIGID_BODY: 지운 절점 1" in out, (rc, out[-300:]))
+        # 고른 CNRB 가 인클루드 안에만 있으면 펼치라고 말하고, 펼치면 바꾼다
+        i = deck.rindex("*CONSTRAINED_NODAL_RIGID_BODY")
+        j = deck.index("*END", i)
+        inc = {"c.k": "*KEYWORD\n" + deck[i:j] + "*END\n"}
+        cut = deck[:i] + "*INCLUDE\nc.k\n" + deck[j:]
+        rc, out, left, _made, _pn = cnrb_case(binary, root, "inc", "    target_pid: 202\n", cut, inc)
+        rc2, out2, _left, made, _pn = cnrb_case(binary, root, "flat", "    target_pid: 202\n", cut, inc, head="flatten_includes: true\n")
+        check("인클루드 안의 CNRB 202 — rc 1 · flatten_includes 안내 · 펼치면 그 볼트만", rc == 1 and left is None and "flatten_includes" in out and
+              rc2 == 0 and made == [202], (rc, out[-300:], rc2, made, out2[-200:]))
     finally:
         shutil.rmtree(root, ignore_errors=True)
     print()

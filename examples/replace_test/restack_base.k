@@ -26,12 +26,12 @@ $#   eid     pid      n1      n2      n3      n4      n5      n6      n7      n8
        3       2       2      13      14       3      10      15      16      11
 *PART
 Extruded block
-$#   pid             secid     mid    eosid    hgid      adpopt      tmid
-         1                1       1        0       0           0         0
+$#     pid     secid       mid     eosid      hgid      grav    adpopt      tmid
+         1         1         1         0         0         0         0         0
 *PART
 Adjacent block
-$#   pid             secid     mid    eosid    hgid      adpopt      tmid
-         2                1       1        0       0           0         0
+$#     pid     secid       mid     eosid      hgid      grav    adpopt      tmid
+         2         1         1         0         0         0         0         0
 *SECTION_SOLID
 $#  secid    elform
          1         1

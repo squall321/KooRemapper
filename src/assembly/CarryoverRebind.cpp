@@ -410,11 +410,11 @@ bool midNodeOutside(const Mesh& before, const Element& e, const PosLookup& posAf
     const std::vector<std::pair<int, int>>* E = nullptr;
     if (const auto* all = before.allNodesOf(e.id)) {
         if (all->size() == 10 && e.type == ElementType::TET10) {
-            E = &topo::edgesOf(ElementType::TET4);
+            E = &topo::midEdgesOf(ElementType::TET10);
             cn.assign(all->begin(), all->begin() + 4);
             mn.assign(all->begin() + 4, all->end());
         } else if (all->size() == 20 && (e.type == ElementType::HEX20 || e.type == ElementType::HEX8)) {
-            E = &topo::edgesOf(ElementType::HEX8);
+            E = &topo::midEdgesOf(ElementType::HEX20);
             cn.assign(all->begin(), all->begin() + 8);
             mn.assign(all->begin() + 8, all->end());
         }
@@ -422,7 +422,7 @@ bool midNodeOutside(const Mesh& before, const Element& e, const PosLookup& posAf
         auto it = before.shellMidNodes.find(e.id);
         std::set<int> u(e.nodeIds.begin(), e.nodeIds.begin() + 4);
         if (it != before.shellMidNodes.end() && u.size() == 4) {
-            E = &topo::edgesOf(ElementType::QUAD4);
+            E = &topo::midEdgesOf(ElementType::QUAD4);
             cn.assign(e.nodeIds.begin(), e.nodeIds.begin() + 4);
             mn.assign(it->second.begin(), it->second.end());
         }
@@ -482,6 +482,128 @@ int64_t BoxGrid::key(long long i, long long j, long long k) const {
 }
 
 long long BoxGrid::index(double v) const { return static_cast<long long>(std::floor(v / cell_)); }
+
+// ── 면 사이 거리 · 면 묶음의 상자 나무(DF-RL3 (e)) ─────────────────────────────
+namespace {
+
+// 선분 둘 사이 가장 가까운 거리(Ericson, Real-Time Collision Detection 5.1.9 — 길이 0 인 선분도 받는다)
+double segmentDistance(const Vector3D& p1, const Vector3D& q1, const Vector3D& p2, const Vector3D& q2) {
+    const Vector3D d1 = q1 - p1, d2 = q2 - p2, r = p1 - p2;
+    const double a = d1.dot(d1), e = d2.dot(d2), f = d2.dot(r), c = d1.dot(r), b = d1.dot(d2);
+    double s = 0, t = 0;
+    if (a > 0 && e > 0) {
+        const double den = a * e - b * b;
+        s = den > 1e-14 * a * e ? std::clamp((b * f - c * e) / den, 0.0, 1.0) : 0.0;   // 나란하면 s = 0 — 끝점은 점과 면 거리가 덮는다
+        t = (b * s + f) / e;
+        if (t < 0) { t = 0; s = std::clamp(-c / a, 0.0, 1.0); }
+        else if (t > 1) { t = 1; s = std::clamp((b - c) / a, 0.0, 1.0); }
+    } else if (a > 0) {
+        s = std::clamp(-c / a, 0.0, 1.0);
+    } else if (e > 0) {
+        t = std::clamp(f / e, 0.0, 1.0);
+    }
+    return ((p1 + d1 * s) - (p2 + d2 * t)).magnitude();
+}
+
+// 선분이 삼각형 안쪽을 지나나 — 한 평면에 놓인 짝은 모서리 · 꼭짓점 거리가 0 으로 잡는다
+bool pierces(const Vector3D& p, const Vector3D& q, const Vector3D& a, const Vector3D& b, const Vector3D& c) {
+    const double sp = signedVolume(p, a, b, c), sq = signedVolume(q, a, b, c);
+    if (!((sp > 0 && sq < 0) || (sp < 0 && sq > 0))) return false;
+    const double u = signedVolume(p, q, a, b), v = signedVolume(p, q, b, c), w = signedVolume(p, q, c, a);
+    return (u >= 0 && v >= 0 && w >= 0) || (u <= 0 && v <= 0 && w <= 0);
+}
+
+void grow(Vector3D& lo, Vector3D& hi, const Vector3D& p) {
+    lo = Vector3D(std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z));
+    hi = Vector3D(std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z));
+}
+
+double boxGap(const Vector3D& alo, const Vector3D& ahi, const Vector3D& blo, const Vector3D& bhi) {
+    const Vector3D d(std::max({0.0, alo.x - bhi.x, blo.x - ahi.x}), std::max({0.0, alo.y - bhi.y, blo.y - ahi.y}),
+                     std::max({0.0, alo.z - bhi.z, blo.z - ahi.z}));
+    return d.magnitude();
+}
+
+// 두께를 빼지 않은 면 사이 거리
+double midDistance(const Face& a, const Face& b) {
+    double d = std::numeric_limits<double>::infinity();
+    for (int i = 0; i < a.n; ++i) d = std::min(d, distance(a.p[static_cast<size_t>(i)], b));
+    for (int i = 0; i < b.n; ++i) d = std::min(d, distance(b.p[static_cast<size_t>(i)], a));
+    auto hits = [](const Face& e, const Face& t) {
+        for (int i = 0; i < e.n; ++i) {
+            const Vector3D &p = e.p[static_cast<size_t>(i)], &q = e.p[static_cast<size_t>((i + 1) % e.n)];
+            if (pierces(p, q, t.p[0], t.p[1], t.p[2]) || (t.n == 4 && pierces(p, q, t.p[0], t.p[2], t.p[3]))) return true;
+        }
+        return false;
+    };
+    if (hits(a, b) || hits(b, a)) return 0;
+    for (int i = 0; i < a.n; ++i)
+        for (int j = 0; j < b.n; ++j)
+            d = std::min(d, segmentDistance(a.p[static_cast<size_t>(i)], a.p[static_cast<size_t>((i + 1) % a.n)], b.p[static_cast<size_t>(j)],
+                                            b.p[static_cast<size_t>((j + 1) % b.n)]));
+    return d;
+}
+
+}  // namespace
+
+double distance(const Face& a, const Face& b) { return std::max(0.0, midDistance(a, b) - a.half - b.half); }
+
+FaceTree::FaceTree(std::vector<Face> faces) : faces_(std::move(faces)) {
+    if (!faces_.empty()) build(0, faces_.size());
+}
+
+int FaceTree::build(size_t from, size_t to) {
+    Box box;
+    box.from = from;
+    box.to = to;
+    box.lo = box.hi = faces_[from].p[0];
+    for (size_t k = from; k < to; ++k) {
+        box.half = std::max(box.half, faces_[k].half);
+        for (int i = 0; i < faces_[k].n; ++i) grow(box.lo, box.hi, faces_[k].p[static_cast<size_t>(i)]);
+    }
+    const int me = static_cast<int>(boxes_.size());
+    boxes_.push_back(box);
+    if (to - from <= 8) return me;
+    const Vector3D ext = box.hi - box.lo;
+    const int ax = ext.x >= ext.y && ext.x >= ext.z ? 0 : ext.y >= ext.z ? 1 : 2;
+    auto key = [ax](const Face& f) { const Vector3D c = centroid(f); return ax == 0 ? c.x : ax == 1 ? c.y : c.z; };
+    const size_t mid = from + (to - from) / 2;
+    std::nth_element(faces_.begin() + static_cast<long>(from), faces_.begin() + static_cast<long>(mid), faces_.begin() + static_cast<long>(to),
+                     [&](const Face& a, const Face& b) { return key(a) < key(b); });
+    const int l = build(from, mid), r = build(mid, to);
+    boxes_[static_cast<size_t>(me)].left = l;
+    boxes_[static_cast<size_t>(me)].right = r;
+    return me;
+}
+
+double FaceTree::distance(const Face& q, double best) const {
+    if (faces_.empty() || q.n < 1) return best;
+    Vector3D lo = q.p[0], hi = q.p[0];
+    for (int i = 1; i < q.n; ++i) grow(lo, hi, q.p[static_cast<size_t>(i)]);
+    std::vector<int> stack{0};
+    while (!stack.empty() && best > 0) {
+        const Box& b = boxes_[static_cast<size_t>(stack.back())];
+        stack.pop_back();
+        if (boxGap(lo, hi, b.lo, b.hi) - q.half - b.half >= best) continue;
+        if (b.left < 0) {
+            for (size_t k = b.from; k < b.to; ++k) best = std::min(best, rebind::distance(q, faces_[k]));
+            continue;
+        }
+        const Box &l = boxes_[static_cast<size_t>(b.left)], &r = boxes_[static_cast<size_t>(b.right)];
+        const bool leftNear = boxGap(lo, hi, l.lo, l.hi) <= boxGap(lo, hi, r.lo, r.hi);   // 가까운 쪽을 먼저 본다(나중에 쌓는다)
+        stack.push_back(leftNear ? b.right : b.left);
+        stack.push_back(leftNear ? b.left : b.right);
+    }
+    return best;
+}
+
+double FaceTree::distance(const std::vector<Face>& a, double best) const {
+    for (const auto& f : a) {
+        if (!(best > 0)) break;
+        best = distance(f, best);
+    }
+    return best;
+}
 
 }  // namespace rebind
 }  // namespace KooRemapper

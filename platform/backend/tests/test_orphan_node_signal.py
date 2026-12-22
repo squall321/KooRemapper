@@ -164,7 +164,7 @@ def test_corner_basis_reaches_the_platform():
     try:
         corners = [(0, 0, 0), (1, 0, 0), (0, 1, 0), (0, 0, 1)]
         pts = list(corners) + [tuple((corners[a][k] + corners[b][k]) / 2 for k in range(3))
-                               for a, b in ((0, 1), (1, 2), (2, 0), (0, 3), (1, 3), (2, 3))]
+                               for a, b in ((0, 1), (1, 2), (2, 0), (1, 3), (2, 3), (0, 3))]
         L = ["*KEYWORD", "*NODE"] + ["%8d%16.9f%16.9f%16.9f" % (i, *q) for i, q in enumerate(pts, 1)]
         L += ["*ELEMENT_SOLID", "%8d%8d" % (1, 1), "".join("%8d" % n for n in range(1, 11)),
               "*PART", "tet10", "%10d%10d%10d" % (1, 1, 1), "*SECTION_SOLID", "%10d%10d" % (1, 16),

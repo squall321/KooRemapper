@@ -2157,6 +2157,11 @@ int runApplyCarryoverPlan(const std::string& yamlFile, ConsoleOutput& console) {
             if (v == "refuse" || v == other) (key == "rebind" ? opt.geometric : opt.follow) = (v == other);
             else if (optError.empty())
                 optError = key + " 은 refuse · " + other + " 가운데 하나다 — '" + raw + "'(빈 값 · null 은 받지 않는다 — 기본 refuse 면 키째 뺀다)";
+        } else if (key == "new_part_contacts") {
+            const std::string v = KooRemapper::yamlDecodeQuotedScalar(raw);
+            if (v == "report" || v == "inherit") opt.inherit = v == "inherit";
+            else if (optError.empty())
+                optError = key + " 는 report · inherit 가운데 하나다 — '" + raw + "'(빈 값 · null 은 받지 않는다 — 기본 report 면 키째 뺀다)";
         } else if (key == "rebind_tol") {
             try {
                 opt.tol = KooRemapper::yamlReal(key, raw);
@@ -2173,7 +2178,7 @@ int runApplyCarryoverPlan(const std::string& yamlFile, ConsoleOutput& console) {
     if (!unknown.empty()) {
         std::string ks;
         for (const auto& k : unknown) ks += (ks.empty() ? "" : ", ") + k;
-        console.error(std::string("[") + tag + "] 모르는 키: " + ks + " — model · plan · output · report(선택) · rebind · rebind_tol · shared_nodes(선택)만 받는다");
+        console.error(std::string("[") + tag + "] 모르는 키: " + ks + " — model · plan · output · report(선택) · rebind · rebind_tol · shared_nodes · new_part_contacts(선택)만 받는다");
         return 1;
     }
     if (!optError.empty()) {
@@ -2280,6 +2285,14 @@ int runApplyCarryoverPlan(const std::string& yamlFile, ConsoleOutput& console) {
         rep.ok = false;
         rep.outputWritten = false;
         rep.deckShaOut.clear();
+        for (auto& ar : rep.added) {   // 덱을 쓰지 않았으면 물려받은 접촉도 없다 — 물려받을 수 있는 것으로 되돌린다(새 번호는 쓰이지 않았다)
+            for (auto& e : ar.contacts.inherited) {
+                e.hasTo = false;
+                e.newSet = 0;
+                ar.contacts.inheritable.push_back(e);
+            }
+            ar.contacts.inherited.clear();
+        }
         staged.discardAll();
         printList(rep.problems, true);
         printList(rep.warnings, false);

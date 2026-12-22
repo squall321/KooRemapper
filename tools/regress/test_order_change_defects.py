@@ -115,7 +115,7 @@ def deck_conv_down():
     base = deck_conv().split("\n")
     k = base.index("*PART")
     extra_nodes = [node_line(50 + j + 1, p) for j, p in enumerate([(0, 0, 3), (1, 0, 3), (0, 1, 3), (0, 0, 4),
-                                                                  (0.5, 0, 3), (0.5, 0.5, 3), (0, 0.5, 3), (0, 0, 3.5), (0.5, 0, 3.5), (0, 0.5, 3.5)])]
+                                                                  (0.5, 0, 3), (0.5, 0.5, 3), (0, 0.5, 3), (0.5, 0, 3.5), (0, 0.5, 3.5), (0, 0, 3.5)])]
     out = base[:k] + extra_nodes + ["*PART", "tet10", "         4         4         1", "*SECTION_SOLID", "         4        16"] + base[k:]
     e = out.index("*END")
     return "\n".join(out[:e] + ["*ELEMENT_SOLID", "%8d%8d" % (4, 4), "".join("%8d" % (51 + j) for j in range(10))] + out[e:])

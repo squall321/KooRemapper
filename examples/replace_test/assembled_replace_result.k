@@ -56,12 +56,12 @@ $#   eid     pid      n1      n2      n3      n4      n5      n6      n7      n8
       10       1      25      26      31      30      40      41      46      45
 *PART
 Arc region (coarse)
-$#   pid             secid     mid    eosid    hgid      adpopt      tmid
-         1                1       1        0       0           0         0
+$#     pid     secid       mid     eosid      hgid      grav    adpopt      tmid
+         1         1         1         0         0         0         0         0
 *PART
 Adjacent block
-$#   pid             secid     mid    eosid    hgid      adpopt      tmid
-         2                1       1        0       0           0         0
+$#     pid     secid       mid     eosid      hgid      grav    adpopt      tmid
+         2         1         1         0         0         0         0         0
 *SECTION_SOLID
 $#  secid    elform
          1         1
@@ -70,11 +70,11 @@ $#     mid        ro         e        pr
          1  7.85E-09  2.10E+05       0.3
 *BOUNDARY_SPC_NODE
 $# This should be preserved in the output
-$#   nid       dofx      dofy      dofz     dofrx     dofry     dofrz
-         1       1         1         1         0         0         0
-         4       1         1         1         0         0         0
-         5       1         1         1         0         0         0
-         8       1         1         1         0         0         0
+$#     nid       cid      dofx      dofy      dofz     dofrx     dofry     dofrz
+         1         0         1         1         1         0         0         0
+         4         0         1         1         1         0         0         0
+         5         0         1         1         1         0         0         0
+         8         0         1         1         1         0         0         0
 *INCLUDE
 assembled_replace_result.dynain
 *END

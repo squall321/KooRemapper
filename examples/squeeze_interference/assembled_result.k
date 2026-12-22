@@ -254,12 +254,12 @@ $#   eid     pid      n1      n2      n3      n4      n5      n6      n7      n8
       80       2      98      99     110     109     153     154     165     164
 *PART
 Inner block
-$#   pid             secid     mid    eosid    hgid      adpopt      tmid
-         1                1       1        0       0           0         0
+$#     pid     secid       mid     eosid      hgid      grav    adpopt      tmid
+         1         1         1         0         0         0         0         0
 *PART
 Outer frame
-$#   pid             secid     mid    eosid    hgid      adpopt      tmid
-         2                1       1        0       0           0         0
+$#     pid     secid       mid     eosid      hgid      grav    adpopt      tmid
+         2         1         1         0         0         0         0         0
 *MAT_ELASTIC
 $#     mid        ro         e        pr
          1  7.85E-09  2.10E+05       0.3
