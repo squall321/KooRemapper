@@ -344,6 +344,9 @@ def part_f(b, d):
     rc, out, o = restack("ri", ["*INCLUDE", "ri_inc.k"], 3, extra_files=[("ri_inc.k", ["*KEYWORD"] + cards([(0, 67, 1)]) + ["*END"])])
     check("F-9 인클루드 안의 온도 줄도 이름과 줄로 말한다(rc 1)", rc == 1 and "*INITIAL_TEMPERATURE_NODE (manual): 지운 노드 67" in out and "ri_inc.k" in out,
           out[-500:])
+    rc, out, o = restack("rj", ["*INCLUDE", "rj_inc.k"], 3, extra_files=[("rj_inc.k", ["*KEYWORD", "*BOUNDARY_SPC_NODE", "%10d%10d%10d" % (67, 0, 1), "*END"])])
+    check("F-20 restack 은 인클루드 안의 그 밖의 카드(SPC)를 읽지 않고 「읽지 않았습니다」 로 rc 1(제 규칙 그대로 — 12-22 는 세 op 의 것)",
+          rc == 1 and "*INCLUDE (left)" in out and "*BOUNDARY_SPC_NODE (manual)" not in out, out[-400:])
     # 같은 실행의 앞 op 이 지은 보간 구속(rbe3 — 옆면 절점) — 뒤 restack 이 지운다
     for nl, tag in ((3, "셋"), (2, "둘")):
         layers = RL.restack_yaml("x", "y", nl).split("layers:\n")[1]
