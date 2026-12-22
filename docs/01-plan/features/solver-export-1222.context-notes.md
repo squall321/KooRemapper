@@ -4,3 +4,6 @@
 - OpenRadioss 는 우리 `.k` 를 그대로 읽었다(starter · 접촉 셋 · 묶음 · SPC 까지). 도는 법 — `KooSolverContainer/containers/production/openradioss_latest_x86_64_20251107.sif` 에
   `LD_LIBRARY_PATH=/opt/openradioss/src/openradioss/extlib/hm_reader/linux64:…/h3d/lib/linux64` · `RAD_CFG_PATH=/opt/openradioss/src/openradioss/hm_cfg_files` 를 줘야 한다. 입력 이름은 `<이름>_0000.k`.
 - CalculiX 는 같은 폴더의 `calculix_2.21_…sif` 안 `ccx`(제 말로는 2.17). Abaqus · ANSYS 본체는 없다.
+- 2026-12-22 플랫폼 — 종료 코드 3 을 성공으로 읽는 것은 이 op 에서 바이너리가 이번에 쓴 보고가 「3 으로 끝났고 파일을 썼다」 고 적었을 때만이다. 수만 보면 실행기(`KOORM_JOB_LAUNCHER`)가 낸 3 도 성공이 된다.
+- 플랫폼 코드는 git 으로, 바이너리는 Drive 로 간다. 새 코드 옆에 옛 바이너리가 있으면 이 op 은 501 이다(일반 잡 길도 같다).
+- 덱 표의 Basic 로그인은 허브 길에서 받지 않는다. 까닭과 여는 법은 `docs/02-design/features/deck-odata-1222.design.md` §5 · §8.

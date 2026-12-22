@@ -64,11 +64,23 @@ SQLite 는 파이썬에 들어 있다(운영 `api.sif` 의 3.46.1 확인). 운�
 ## 5. 로그인 · 권한 · 한도
 **권한** — 세션 읽기 판정 그대로다(`get_viewable_file` — 주인 · 같은 그룹 · 전사 공개). 안 보이면 404. 서비스 계정의 묶인 세션 읽기는 넓히지 않았다.
 
-**로그인** — 지금은 다른 API 와 같이 `Authorization: Bearer kr_…` 만 받는다. 이것만으로는 Excel 화면에서 붙지 못한다.
-- Excel · Power BI 의 OData 피드가 주는 자격은 익명 · Windows · Basic · Web API(주소에 열쇠) · 조직 계정이다(Power Query 「OData Feed」 문서).
-- `OData.Feed(url, null, [Headers=[Authorization="Bearer kr_…"]])` 로 쓰면 되지만(익명 자격) PAT 가 통합 문서 안에 글로 남아 파일과 함께 돈다.
-- Basic 은 Excel 이 비밀을 제 자격 저장소에 두고, 규격도 범용 클라이언트를 위해 HTTPS 위의 Basic 을 권한다(1 부 13.1.2 의 10).
-- 그래서 Basic 을 이 라우트에만 여는 것을 권한다(사용자 이름 아무거나 · 비밀번호 kr_ PAT). 새 인증 길이라 물음으로 둔다.
+**로그인** — 다른 API 와 같은 `Authorization: Bearer kr_…` 와, 이 주소에서만 받는 Basic 이다(사용자 결정 12-22 · `app/modules/odata/login.py`).
+- Basic 은 비밀번호 칸에 kr_ 토큰을 적는다. 사용자 이름은 보지 않는다. 계정 비밀번호와 로그인 토큰(JWT)은 받지 않는다.
+- ★이 토큰은 읽기만이 아니라 **쓰기까지 되는 토큰**이다. 콘솔의 「표 주소」 자리도 그렇게 말한다.
+- https 로 온 요청만 받는다. http 면 403 이고 `WWW-Authenticate` 를 싣지 않는다 — 401 로 되물으면 받는 쪽이 토큰을 평문으로 보낸다.
+- 되묻기(`WWW-Authenticate: Basic`)는 덱 표 주소에서만 한다. 다른 API 는 Basic 을 전처럼 401(Bearer)로 거절한다.
+- 율 한도는 Bearer 와 같은 셈이다(같은 토큰이면 같은 통). 토큰이 아닌 비밀번호는 자격 없는 요청처럼 주소로 센다.
+- 까닭 — Excel · Power BI 의 자격 창에는 익명 · Windows · Basic · Web API · 조직 계정뿐이다(Power Query 「OData Feed」 문서).
+
+| 온 길 | https 판정 | Basic |
+|---|---|---|
+| 우리 nginx(8443) | nginx 가 `X-Forwarded-Proto` 를 `$scheme` 으로 덮는다 — 지어 보낸 값은 버려진다(실제 nginx 로 확인) | 받는다 |
+| 허브(포털 → Caddy) | 포털이 TLS 를 끝내고 Caddy 에 http 로 넘긴다. Caddy 는 앞단을 믿는 설정이 없어 늘 `http` 로 적는다(Caddy 2.11.3 으로 확인) | 403 |
+| API 에 바로 | 요청의 꼴 그대로 | http 면 403 |
+
+- 이웃이 이 호스트(루프백)가 아니면 `X-Forwarded-Proto` 를 믿지 않는다. 허브가 터널로 닿는 노드가 그렇다.
+- 허브 길을 여는 일은 물음으로 둔다(§8).
+- nginx 접근 로그의 `$remote_user` 칸을 뺐다 — Basic 의 사용자 이름이 남던 자리다. 비밀번호는 어느 로그에도 남지 않는다(시험).
 
 **바깥 주소** — 받는 쪽은 응답의 `@odata.context` · `nextLink` 로 비밀을 싣고 다시 온다. http 주소를 내면 비밀이 평문으로 간다. Power BI 가 TLS 뒤 서비스의 `$metadata` 를 http 로 불렀다는 글이 있다(Fabric 커뮤니티 2621555 — 제목과 요약만 읽음). 절대 주소여야 하는 것은 Microsoft 리더가 그렇게 읽어서다(odata.net `ODataJsonLightContextUriParser` — 바탕 주소가 없으면 상대 주소를 거절).
 - 허브 문(`/apps/kooremapper_api` — forward_auth 가 없어 PAT 가 그대로 온다)으로 온 요청은 `KOORM_PUBLIC_BASE` + `X-Forwarded-Prefix` 로 짓는다. Caddy 는 앞단의 TLS 를 모른다.
@@ -113,4 +125,8 @@ SQLite 는 파이썬에 들어 있다(운영 `api.sif` 의 3.46.1 확인). 운�
 - **확인 안 함** — Excel 과 Power BI 로 붙여 보지 않았다(이 박스에 없다). 401 뒤 자격 창이 뜨는지, 자체 서명 인증서(8443)를 받는지, 거르기를 어디까지 서버로 넘기는지는 실제 PC 에서 봐야 한다.
 
 ## 8. 정할 것
-`forks.md` 로 낸다 — 이름(주소 · 표 · 칸 · `decktables`) · Basic 로그인 · 절점과 요소의 범위 · 덱 여럿을 한 주소로 열기.
+이름(주소 · 표 · 칸 · `decktables`) · 절점과 요소의 범위 · 덱 여럿을 한 주소로 열기 · 허브 길의 Basic. Basic 로그인 자체는 12-22 에 정해졌다(§5).
+
+**허브 길의 Basic** — 지금은 받지 않는다. 받으려면 허브가 https 로 왔음을 전해야 한다.
+- HEAXHub 의 Caddy 가 루프백의 포털 nginx 를 믿게(`trusted_proxies`) 하면 `https` 가 그대로 온다. 이 코드는 고칠 것이 없다.
+- 허브가 터널로 닿는 노드는 이웃이 루프백이 아니라 그것만으로는 안 된다. 믿을 이웃을 설정으로 더 적어야 한다.
