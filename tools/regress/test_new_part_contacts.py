@@ -1199,25 +1199,34 @@ def part_o(b):
 
 
 # ── P 둘째 검토(12-22) ───────────────────────────────────────────────────────
+LONG_TAIL = [7, "0.9"]   # _LONG 층 카드의 PLYID · SHRFAC — 짧은 꼴로 읽으면 둘째 층(MID2 · THICK2)이 된다
+
+
 def layup(pid, thicks, opt="", title="part 4", card2=False, long_form=False):
     """*PART_COMPOSITE 블록 — 층마다 (MID 1, 두께). 층 카드 한 줄에 둘(_LONG 은 하나)"""
     L = ["*PART_COMPOSITE" + opt, title] + (["OPTCARD   " + "%10d" % 103] if card2 else []) + [fields(pid, 2, "0.8", "0.0")]
     if "_CONTACT" in opt:
-        L += [fields("0.9", "0.9", "0.0", "0.0", "0.7")]
+        L += [fields(1, "0.9", "0.0", "0.0", 1, "0.7")]   # FS FD DC VC OPTT SFT — 층 카드로 읽으면 두께가 는다
     step = 1 if "_LONG" in opt else 2
     for k in range(0, len(thicks), step):
-        L += [fields(*[v for t in thicks[k:k + step] for v in (1, t, "0.0", None)])]
+        L += [fields(*[v for t in thicks[k:k + step] for v in (1, t, "0.0", None)] + LONG_TAIL * (step == 1))]
     return L
 
 
 def plied(plies, opt=""):
     """요소마다 층을 실은 셸 — *ELEMENT_SHELL_COMPOSITE(_LONG). plies 는 층 카드 줄들의 (MID, 두께) 목록"""
-    return lambda es: ["*ELEMENT_SHELL_COMPOSITE" + opt] + [l for e in elem_lines(es) for l in [e] + [fields(*[v for t in row for v in (1, t, "0.0", None)]) for row in plies]]
+    tail = LONG_TAIL * ("_LONG" in opt)
+    return lambda es: ["*ELEMENT_SHELL_COMPOSITE" + opt] + [l for e in elem_lines(es) for l in [e] + [fields(*[v for t in row for v in (1, t, "0.0", None)] + tail) for row in plies]]
 
 
-def morph_section(b, name, t_new, *new):
+def wide(lines):
+    """그 블록만 20 칸(키워드 끝의 +) — 제목 줄은 그대로"""
+    return [lines[0] + " +", lines[1]] + ["".join("%20s" % l[i:i + 10].strip() for i in range(0, len(l), 10)) for l in lines[2:]]
+
+
+def morph_section(b, name, t_new, *new, elem=None):
     """옛 셸 파트 4(y 3 · 섹션 5 · T1 0.2)의 두께를 t_new 로 바꾸는 계획(판 2 — 0 변위 모프 + 새 섹션 카드 20)"""
-    d = with_plate(["*SECTION_SHELL_TITLE", "sec five", fields(5, 2), fields(*["0.2"] * 4)], 3.0, places=((1, -9.0), (2, 20.0), (3, 30.0)))
+    d = with_plate(["*SECTION_SHELL_TITLE", "sec five", fields(5, 2), fields(*["0.2"] * 4)], 3.0, elem=elem, places=((1, -9.0), (2, 20.0), (3, 30.0)))
     text, ids = d.text(), list(range(500, 509))
     blob = struct.pack("<9I", *ids) + b"\0" * 4 + struct.pack("<27d", *([0.0] * 27)) + bytes([1] * 9)
     card = ("\n".join(["*KEYWORD", "*SECTION_SHELL_TITLE", "sec five", fields(20, 2), fields(*["%g" % t_new] * 4), "*END"]) + "\n").encode()
@@ -1307,7 +1316,8 @@ def part_p(b):
             ("P-21 요소 두께가 *PART_COMPOSITE 의 층을 덮는다", layup(4, ("0.1", "0.1")),
              lambda es: ["*ELEMENT_SHELL_THICKNESS"] + [l for e in elem_lines(es) for l in (e, "%16.4f" % 0.8 * 4)], []),
             ("P-22 요소 두께가 0 인 모서리는 층의 합", layup(4, ("0.3", "0.5")),
-             lambda es: ["*ELEMENT_SHELL_THICKNESS"] + [l for e in elem_lines(es) for l in (e, "%16.4f" % 0.8 * 2 + "%16.4f" % 0 * 2)], [])):
+             lambda es: ["*ELEMENT_SHELL_THICKNESS"] + [l for e in elem_lines(es) for l in (e, "%16.4f" % 0.8 * 2 + "%16.4f" % 0 * 2)], []),
+            ("P-42 이 블록만 20 칸(키워드 끝의 +)", wide(layup(4, ("0.3", "0.5"))), None, [])):
         r = gap4(tag[:4], part, elem, extra)
         check(tag + " — 층 합 0.8 의 절반을 뺀 거리 0.1", is1(r) and r[2] == [] and "touch_unmeasured" not in r[3], r)
 
@@ -1321,8 +1331,10 @@ def part_p(b):
     check("P-23 삼각 셸은 THIC1-3 의 평균(빈 THIC4 를 섹션 두께로 넣지 않는다)", is1(r), r)
 
     # 두께를 정말 모르는 셸 — 닿은 것으로 짚지도 넘기지도 않고 한 줄
-    for tag, part, extra in (("P-24 T1 0", P4, ["*SECTION_SHELL", fields(5, 2), fields("0.0")]), ("P-25 층 두께가 매개변수", layup(4, ("0.3", "&t")), []), ("P-26 섹션 카드가 없다", P4, [])):
-        r = gap4(tag[:4], part, None, extra, tie=[])
+    for tag, part, elem, extra in (("P-24 T1 0", P4, None, ["*SECTION_SHELL", fields(5, 2), fields("0.0")]), ("P-25 층 두께가 매개변수", layup(4, ("0.3", "&t")), None, []),
+                                   ("P-26 섹션 카드가 없다", P4, None, []), ("P-43 층의 재질이 매개변수(그 층을 빼고 더하지 않는다)", layup(4, ("0.3", "0.1"))[:-1] + [fields("&m", "0.3", "0.0", None, 1, "0.1")], None, []),
+                                   ("P-44 요소 층의 재질이 매개변수", P4, lambda es: ["*ELEMENT_SHELL_COMPOSITE"] + [l for e in elem_lines(es) for l in (e, fields("&m", "0.3", "0.0", None, 1, "0.1"))], shell_section(5, 0.01))):
+        r = gap4(tag[:4], part, elem, extra, tie=[])
         check(tag + " — touch_unmeasured 한 줄", r[0] == 0 and r[2] == [] and r[3] == ["touch_unmeasured"], r)
     zero = ["*SECTION_SHELL", fields(5, 2), fields("0.0")]
     rc, out, rep, o = go4(b, "p27", with_plate(zero, 3.0, places=away), far(gap=0.5))
@@ -1358,8 +1370,10 @@ def part_p(b):
     check("P-33 이 계획이 바꿔 넣는 셸의 두께를 몰라도 적는다", rc == 0 and whats(rep) == ["touch_unmeasured"] and "PID 4 " in why_of(rep, "touch_unmeasured")[0], (out[-300:], contacts_of(rep)))
 
     # 이 계획이 바꾼 섹션 두께 · 새 셸의 두께가 이웃 상자를 넓힌다
-    for tag, t, want in (("P-34 섹션 두께를 0.2 → 1.0 으로 바꾸는 계획 — 바뀐 두께로 닿는다", 1.0, [4]), ("P-35 0.2 → 0.6 이면 0.2 떨어졌다", 0.6, [])):
-        rc, out, rep, o = morph_section(b, tag[:4], t, far(gap=0.5))
+    beta0 = lambda es: ["*ELEMENT_SHELL_BETA"] + [l for e in elem_lines(es) for l in (e, "%16.4f" % 0 * 5)]
+    for tag, t, want, elem in (("P-34 섹션 두께를 0.2 → 1.0 으로 바꾸는 계획 — 바뀐 두께로 닿는다", 1.0, [4], None), ("P-35 0.2 → 0.6 이면 0.2 떨어졌다", 0.6, [], None),
+                               ("P-45 요소 두께 칸이 모두 0 이면 바뀐 섹션 두께를 따른다", 1.0, [4], beta0)):
+        rc, out, rep, o = morph_section(b, tag[:4], t, far(gap=0.5), elem=elem)
         check(tag, rc == 0 and touches(rep) == want, (out[-500:], contacts_of(rep)))
     ns, es = plate(10, 2.0, 1000, 1000)
     for tag, t, want in (("P-36 새 셸 t 2 · 중립면이 1.0 위", 2.0, [1, 2]), ("P-37 새 셸 t 1.8", 1.8, [])):

@@ -566,6 +566,9 @@ TEST(CarryoverContacts_plannedShellThickness) {
     ASSERT_NEAR(run({{4, 1.6}}).inheritable[0].gap, 0.2, 1e-9);
     ASSERT_EQ(run({{4, 1.4}}).inheritable.size(), static_cast<size_t>(0));   // 겉면 0.3
     ASSERT_TRUE(!run({{4, 2.0}}).inheritable.at(0).hasGap);                  // 닿았다
+    n.faces.clear();   // 겉면을 못 지은 새 파트 — 어느 옛 파트에 닿는지 모른다고 한 줄
+    const auto rows = run({});
+    ASSERT_EQ(std::count_if(rows.review.begin(), rows.review.end(), [](const auto& x) { return x.what == "touch_unmeasured"; }), 1);
 }
 
 // 조각의 겉면 — 이름 없는 꼴로 접힌 육면체도 여덟 칸의 면에서 겹친 절점을 하나로 보고 잰다(선분이 된 면은 버린다) · 좌표 없는 절점을 쓰면 비운다
@@ -590,7 +593,7 @@ TEST(CarryoverContacts_fragmentSurfaceOfCollapsedHex) {
     ASSERT_EQ(n7, static_cast<size_t>(6));
     ASSERT_EQ(q7, 4);
     ASSERT_TRUE(m7 > 1.0 && m7 < 1.1);                              // 모서리 열하나(접힌 것 하나 빠짐 · 비스듬한 것 하나)
-    const auto [n5, q5, m5] = surface({1, 2, 3, 4, 5, 6, 6, 5});   // 위 면이 선분으로 접혔다 — 그 면은 없다
+    const auto [n5, q5, m5] = surface({1, 2, 3, 4, 5, 5, 5, 8});   // 위 면이 선분으로 접혔다(절점 여섯 · 쐐기가 아니다) — 그 면은 없다
     ASSERT_EQ(n5, static_cast<size_t>(5));
     ASSERT_TRUE(q5 == 3 && m5 > 0);
     ASSERT_EQ(std::get<0>(surface({1, 2, 3, 4, 5, 6, 7, 99})), static_cast<size_t>(0));

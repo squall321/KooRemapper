@@ -265,6 +265,8 @@ public:
         double t = 0;
         if (const auto plies = shellElementPlies(*in_.mesh, eid); !plies.empty()) {
             for (const auto& ply : plies) t += ply.thick;
+            for (const auto& l : in_.mesh->variantOf(eid)->extra)
+                if (l.find('&') != std::string::npos) t = kUnknown;   // 매개변수 — 두께를 모른다
         } else {
             const auto& own = own_[after ? 1 : 0];
             const auto o = own.find(eid);
@@ -339,6 +341,7 @@ public:
 private:
     struct Bounds { Vector3D lo, hi; double half; };
     const Input& in_;
+    static constexpr double kUnknown = std::numeric_limits<double>::quiet_NaN();
     std::map<int, std::unique_ptr<FaceTree>> cache_[2];
     std::map<std::array<int, 4>, double> at_[2];
     std::map<int, Bounds> boxes_;
@@ -364,14 +367,14 @@ private:
         bool elemCards = false;
         for (const auto& b : cardcut::blocks(L)) {
             elemCards = elemCards || starts(b.kw, "*ELEMENT_SHELL_");
-            if (!starts(b.kw, "*PART_COMPOSITE") || has(b.kw, "SHELL")) continue;   // _TSHELL 은 절점이 두께다 · _IGA_SHELL 은 격자 요소가 아니다
+            if (!starts(b.kw, "*PART_COMPOSITE")) continue;   // _TSHELL · _IGA_SHELL 도 읽지만 그런 파트에는 격자 셸이 없어 쓰이지 않는다
             const int w = keywordFieldWidth(L[b.kwLine], in_.deckFw);
             size_t k = 1;
             if (k < b.data.size() && starts(L[b.data[k]], "OPTCARD")) ++k;
             if (k >= b.data.size()) continue;
             double& sum = layup_[deckscan::fieldInt(deckscan::cardFields(L[b.data[k]], w == 20 ? 20 : 10), 0)];
             for (k += has(b.kw, "_CONTACT") ? 2 : 1; k < b.data.size(); ++k) {
-                if (L[b.data[k]].find('&') != std::string::npos) sum = std::numeric_limits<double>::quiet_NaN();   // 매개변수 — 두께를 모른다
+                if (L[b.data[k]].find('&') != std::string::npos) sum = kUnknown;
                 for (const auto& ply : compositePlies(L[b.data[k]], w, has(b.kw, "_LONG"))) sum += ply.thick;
             }
         }
