@@ -196,3 +196,25 @@ async def test_refusals_before_the_queue(db, monkeypatch, tmp_path):
             assert (await c.get(f"/api/v1/sessions/{sid}/jobs", headers=auth(u))).json()["data"]["total"] == 0
     finally:
         await drop(u, other)
+
+
+def test_every_layer_offers_the_same_targets():
+    """REST 스키마 · 카탈로그 · 러너의 확장자 표 · MCP 도구가 같은 대상을 말한다."""
+    import ast
+    import json
+    import pathlib
+    from typing import get_args
+
+    from app.modules.jobs.schemas import ExportSolverCreate
+    from app.runner import export_solver as xs
+
+    platform = pathlib.Path(__file__).resolve().parents[2]
+    rest = set(get_args(ExportSolverCreate.model_fields["target"].annotation))
+    ops = json.loads((platform / "core/kooremapper_core/catalog_data.json").read_text(encoding="utf-8"))
+    ops = ops["operations"] if isinstance(ops, dict) else ops
+    op = next(o for o in ops if o["name"] == xs.OPERATION)
+    catalog = next(set(p["enum"]) for p in op["params"] if p["name"] == "target")
+    tree = ast.parse((platform / "mcp_server/server.py").read_text(encoding="utf-8"))
+    mcp = next(set(ast.literal_eval(n.value)) for n in tree.body
+               if isinstance(n, ast.Assign) and getattr(n.targets[0], "id", "") == "EXPORT_TARGETS")
+    assert rest == catalog == mcp == set(xs.EXTENSIONS)

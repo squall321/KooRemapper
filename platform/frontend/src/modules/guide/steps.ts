@@ -19,6 +19,7 @@ export const STEP_MAP: Record<string, ConsoleStep> = {
   list_operations: { what: '할 수 있는 일 보기', where: '오퍼레이션 목록 — 분류별 · 찾기', to: '/operations' },
   describe_operation: { what: '인자 · 옵션 알아보기', where: '오퍼레이션 목록에서 이름을 누르거나 세션의 실행 칸에서 고르십시오', to: '/operations' },
   run_operation: { what: '오퍼레이션 실행', where: '세션 화면의 「오퍼레이션 실행」 — 고르고 · 칸을 채우고(「예제 채우기」) · 실행', to: SESSION },
+  export_solver: { what: '다른 솔버 파일로 내보내기', where: '세션 화면의 「오퍼레이션 실행」 에서 export_solver — target 을 고르고 실행. 끝나면 산출 옆 「내보내기 보고 보기」', to: SESSION },
   get_job: { what: '작업 상태 보기', where: '작업 목록 · 작업 화면(끝나면 오른쪽 아래 알림)', to: '/jobs' },
   get_job_outputs: { what: '산출 보기', where: '작업 화면의 산출 — SVG 는 「그림 보기」', to: '/jobs' },
   download_result: { what: '결과 받기', where: '산출 파일 단추 · 「출력 모두 받기(zip)」', to: '/jobs' },

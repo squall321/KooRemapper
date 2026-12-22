@@ -32,6 +32,7 @@ export const OP_KO: Record<string, string> = {
   elform: '요소 정식(formulation) 변경',
   disconnect: '붙어있는 파트를 분리',
   convert: '요소·포맷 변환',
+  export_solver: 'Abaqus · ANSYS · Gmsh · OpenRadioss 파일로 내보내기 — 카드마다의 결과를 보고로',
   restack: '적층(스택) 구성 재정렬',
   wrap: '표면을 감싸는 메시 생성',
   update: '변경 사항을 모델에 반영·갱신',
