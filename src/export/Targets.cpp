@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cctype>
 #include <charconv>
+#include <cstdio>
 #include <map>
 #include <unordered_map>
 #include <unordered_set>
@@ -151,7 +152,12 @@ std::string real(double v) {
     char b[40];
     const auto r = std::to_chars(b, b + sizeof(b), v);
     std::string s(b, r.ptr);
-    if (s.find_first_of(".en") == std::string::npos) s += '.';   // 정수로 보이지 않게(고정폭이 아닌 리더의 실수 칸)
+    for (int digits = 16; s.size() > 20 && digits > 5; --digits) {   // 실수 칸을 20 글자까지만 읽는 솔버가 있다(ccx — f20.0). 자릿수를 줄여 지수가 잘리지 않게
+        std::snprintf(b, sizeof(b), "%.*E", digits, v);
+        s = b;
+    }
+    for (char& c : s) if (c == 'e') c = 'E';                         // Abaqus UG 1.2.1 — 지수는 E 나 D
+    if (s.find_first_of(".Ein") == std::string::npos) s += '.';      // 정수로 보이지 않게
     return s;
 }
 
@@ -205,7 +211,12 @@ Numbering numberFor(const Model& m, int maxNumber, Ledger& led, std::string& why
 std::string renumberJson(const Model& m, const Numbering& n) {
     std::string o = "{\"nodes\": [";
     if (n.nodesChanged)
-        for (size_t i = 0; i < m.nodes.size(); ++i) o += (i ? ", [" : "[") + std::to_string(m.nodes[i].id) + ", " + std::to_string(n.node[i]) + "]";
+        for (size_t i = 0; i < m.nodes.size();) {        // 이어진 번호는 한 줄로 — 큰 덱의 지도가 덱만큼 커지지 않게
+            size_t j = i + 1;
+            while (j < m.nodes.size() && m.nodes[j].id - m.nodes[i].id == static_cast<int>(j - i) && n.node[j] - n.node[i] == static_cast<int>(j - i)) ++j;
+            o += (i ? ", [" : "[") + std::to_string(m.nodes[i].id) + ", " + std::to_string(n.node[i]) + ", " + std::to_string(j - i) + "]";
+            i = j;
+        }
     o += "], \"elements\": [";
     bool first = true;
     for (size_t i = 0; i < m.elems.size(); ++i)

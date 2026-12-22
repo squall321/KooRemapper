@@ -94,7 +94,11 @@ TEST(SolverExport_Names) {
 TEST(SolverExport_Real_RoundTrip) {
     for (double v : {0.1, -1.0 / 3.0, 1e-300, 123456789.125, 3.0, 0.0, -2.5e21}) {
         ASSERT_TRUE(std::stod(real(v)) == v);
-        ASSERT_TRUE(real(v).find_first_of(".e") != std::string::npos);          // 정수로 보이지 않는다
+        ASSERT_TRUE(real(v).find_first_of(".E") != std::string::npos);          // 정수로 보이지 않는다
+    }
+    for (double v : {-1.2345678901234567e-5, 9.8765432109876543e-300, -0.0012345678901234567}) {   // 20 글자를 넘으면 자릿수를 줄인다(지수는 남는다)
+        ASSERT_TRUE(real(v).size() <= 20);
+        ASSERT_NEAR(std::stod(real(v)) / v, 1.0, 1e-11);
     }
 }
 
@@ -136,6 +140,7 @@ TEST(SolverExport_Numbering) {
     n = numberFor(m, 999, led, why);                                            // 상한 999 — 절점은 다시 매기고, 겹친 요소는 빈 번호를 아래에서 찾는다
     ASSERT_TRUE(why.empty() && n.nodesChanged == 9 && n.node.back() == 9);
     ASSERT_TRUE(n.elem == std::vector<int>({7, 999, 1, 8}));
+    ASSERT_EQ(renumberJson(m, n), std::string("{\"nodes\": [[10, 1, 8], [2000000000, 9, 1]], \"elements\": [[\"shell\", 7, 1]]}"));
     ASSERT_EQ(n.nodeOf(m, 2000000000), 9);
     ASSERT_EQ(n.nodeOf(m, 5), 0);
     numberFor(m, 3, led, why);

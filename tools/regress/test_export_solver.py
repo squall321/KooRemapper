@@ -526,9 +526,9 @@ def section_b(binary, wd):
         rc, out, m, rep = run(binary, wd, t)
         big = t == "gmsh"
         ok = rc == 3 and (min(m.nodes) == 1999999901 if big else sorted(m.nodes) == list(range(1, len(d.nodes) + 1)))
-        ren = dict(rep["target_detail"]["renumbered"]["nodes"]) if rc == 3 else {}
+        ren = rep["target_detail"]["renumbered"]["nodes"] if rc == 3 else None
         check("B-4 ★%s — 10 자리 절점 번호%s" % (t, "를 그대로 쓴다" if big else "는 1 부터 다시 매기고 지도를 낸다"),
-              ok and (not ren if big else ren.get(1999999901) == 1 and kws(rep)["*NODE"]["approx"] == 1) and
+              ok and (ren == [] if big else ren == [[1999999901, 1, len(d.nodes)]] and kws(rep)["*NODE"]["approx"] == 1) and
               abs(volume(m, want[7][2]) - 1) < 1e-9, out)
 
 
@@ -697,7 +697,10 @@ def section_f(binary, wd):
     rep = refuse("F-1 못 찾은 인클루드", txt.replace("*PART\n", "*INCLUDE\nnope.k\n*PART\n", 1), "nope.k")
     check("F-1b 거절도 보고를 쓴다", rep and rep["exit_code"] == 1 and "nope.k" in rep["error"], rep)
     refuse("F-2 *INCLUDE_TRANSFORM", txt.replace("*PART\n", "*INCLUDE_TRANSFORM\nd.k\n         0\n*PART\n", 1), "INCLUDE_TRANSFORM")
-    refuse("F-3 ★절점 줄의 &변수(리더는 0 으로 읽는다)", re.sub(r"(?m)^( {7}1) {5}.{11}", r"\1            &x0 ", txt, count=1), "&")
+    node1 = lambda x: re.sub(r"(\*NODE\n {7}1).{16}", lambda h: h.group(1) + "%16s" % x, txt, count=1)     # 첫 절점의 x 칸
+    refuse("F-3 ★절점 줄의 &변수(리더는 0 으로 읽는다)", node1("&x0"), "&")
+    refuse("F-3c 요소 줄의 &변수", txt.replace("*ELEMENT_SOLID\n       1", "*ELEMENT_SOLID\n      &e", 1), "&")
+    refuse("F-3b 유한하지 않은 좌표", node1("inf"), "유한")
     refuse("F-4 절점이 없다", "*KEYWORD\n*MAT_ELASTIC\n         1       1.0       1.0       0.3\n*END\n", "절점")
     refuse("F-5 요소가 없다", "*KEYWORD\n*NODE\n       1             0.0             0.0             0.0\n*END\n", "요소")
     refuse("F-6 모르는 target", txt, "nastran", target="nastran")
@@ -751,6 +754,17 @@ def section_h(binary, wd):
     check("H-3 *NODE 의 TC · RC 구속을 옮기지 않았다고 말한다", kws(rep)["*NODE"]["approx"] == 1 and "TC" in "".join(kws(rep)["*NODE"]["why"]), kws(rep)["*NODE"])
     P = {p["pid"]: p for p in rep["parts"]}
     check("H-4 보고 — 층 파트의 두께는 층의 합 · 재질 번호", P[2]["section"] == "*PART_COMPOSITE" and abs(P[2]["thickness"][0] - 0.4) < 1e-12 and P[2]["elform"] == 16, P[2])
+
+
+    hexes = "".join("%8d%16.6f%16.6f%16.6f\n" % (i + 8 * k, x + 2 * k, y, z) for k in range(3) for i, (x, y, z) in enumerate(HEX, 1))
+    body = "*KEYWORD\n*NODE\n" + hexes + "*ELEMENT_SOLID\n" + "".join(ints([k + 1, k + 1] + [i + 8 * k for i in range(1, 9)]) + "\n" for k in range(3))
+    for k, ef in enumerate(("", "0", "1"), 1):
+        body += "*PART\n\n" + c(k, k, 1) + "\n*SECTION_SOLID\n" + c(k, ef) + "\n"
+    write(os.path.join(wd, "d.k"), body + "*END\n")
+    rc, out, m, rep = run(binary, wd, "abaqus")
+    w = ["".join(x["why"]) for x in rep["cards"] if x["keyword"] == "*SECTION_SOLID"]
+    check("H-5 빈 ELFORM 은 기본 정식(솔리드 1) · 적힌 0 은 벌집 정식이라 같지 않다고 말한다", set(m.etype.values()) == {"C3D8R"} and
+          [("ELFORM 1 → C3D8R" in x, "같지는 않다" in x) for x in w] == [(True, False), (False, True), (True, False)], w)
 
 
 def section_g(binary, wd):

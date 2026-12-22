@@ -29,7 +29,7 @@ TypeName typeOf(const Elem& e, int elform) {
         case Shape::Hex8:
             if (tshell) return {"SC8R", elform == 1};
             switch (elform) {
-                case 0: case 1: return {"C3D8R", true};                           // 한 점 적분 + 모래시계 제어(ELFORM 빈 칸은 1)
+                case 0: case 1: return {"C3D8R", elform == 1};                    // 한 점 적분 + 모래시계 제어(0 은 벌집 정식 — 한 점이지만 같지 않다)
                 case 2: return {"C3D8", true};                                    // 선택 감차(부피 항) — UG 28.1.1
                 case 18: case -18: case 62: return {"C3D8I", false};              // 비적합 · 강화 변형률
                 case 19: case -19: case 20: return {"COH3D8", elform == 19};      // 응집 요소
@@ -43,7 +43,7 @@ TypeName typeOf(const Elem& e, int elform) {
         case Shape::Tet4:   return {"C3D4", elform == 10};
         case Shape::Tet10:  return elform == 17 ? TypeName{"C3D10M", false} : TypeName{"C3D10", false};
         case Shape::Hex20:  return {"C3D20", false};
-        case Shape::Quad4:  return elform == 16 || elform == -16 ? TypeName{"S4", false} : TypeName{"S4R", elform == 0 || elform == 2};
+        case Shape::Quad4:  return elform == 16 || elform == -16 ? TypeName{"S4", false} : TypeName{"S4R", elform == 2};
         case Shape::Tri3:   return {"S3R", false};
         case Shape::Quad8:  return {"S8R", false};
         case Shape::Tri6:   return {"STRI65", false};

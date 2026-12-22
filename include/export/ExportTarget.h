@@ -69,9 +69,9 @@ struct Numbering {
     int nodeOf(const Model& m, int deckId) const;    // 덱 번호 → 대상 번호(정의되지 않았으면 0)
 };
 Numbering numberFor(const Model& m, int maxNumber, Ledger& led, std::string& why);
-std::string renumberJson(const Model& m, const Numbering& n);   // {"nodes": […], "elements": […]} — 바뀐 것만 [덱, 대상] 짝
+std::string renumberJson(const Model& m, const Numbering& n);   // {"nodes": [[덱 첫 번호, 대상 첫 번호, 개수] …], "elements": [[족, 덱 번호, 대상 번호] …]} — 바뀐 것만
 
-std::string real(double v);      // 되읽어 같은 값이 되는 가장 짧은 글
+std::string real(double v);      // 되읽어 같은 값이 되는 가장 짧은 글(20 글자를 넘으면 자릿수를 줄여 20 글자까지)
 
 }  // namespace solver_export
 }  // namespace KooRemapper

@@ -8662,7 +8662,7 @@ LS-DYNA 가 읽지 않아 내보내지 않는다) · `target_detail`(대상만�
 
 | 꼴 | Abaqus | ANSYS | Gmsh | 절점 차례의 출처 |
 |---|---|---|---|---|
-| 육면체 8 | C3D8R(ELFORM 0 · 1) · C3D8(2 · 그 밖) · C3D8I(±18 · 62) · COH3D8(±19 · 20) | SOLID185 KEYOPT(2) 1 · 0 · 2 | 5 | UG 28.1.4 · 32.5.10(응집) 그림 · ER SOLID185 그림 · gmsh 10.2.1 |
+| 육면체 8 | C3D8R(ELFORM 1 · 빈 칸 · 0 은 벌집 정식이라 「같지 않다」) · C3D8(2 · 그 밖) · C3D8I(±18 · 62) · COH3D8(±19 · 20) | SOLID185 KEYOPT(2) 1 · 0 · 2 | 5 | UG 28.1.4 · 32.5.10(응집) 그림 · ER SOLID185 그림 · gmsh 10.2.1 |
 | 쐐기 6 | C3D6 · COH3D6(±21 · 22 — N1 N2 N3 N3 N5 N6 N7 N7, Vol_I *SECTION_SOLID 주석 8) | SOLID185 I J K K M N O O | 6 | UG 28.1.4 · 32.5.10 · ER SOLID185 「Prism Option」 · gmsh 10.2.1 |
 | 피라미드 5 | C3D5(Standard 만) | SOLID185 I J K L M M M M | 7 | 위와 같다 |
 | 사면체 4 | C3D4 | SOLID185 I J K K M M M M | 4 | 위와 같다 |
@@ -8686,7 +8686,7 @@ UG = Abaqus Analysis User's Guide 2016, ER = ANSYS Element Reference 18.2, gmsh 
 
 - 대상은 요소 번호를 족과 상관없이 하나로 쓴다. LS-DYNA 는 솔리드 1 과 셸 1 을 따로 받으므로 겹친 번호는 뒤 족(솔리드 · 두께 셸 · 셸은 덱 차례, 그 뒤 보 · 질량)의
   요소에 새 번호를 주고 지도를 싣는다.
-- 절점 번호가 상한(Abaqus 999999999 — UG 2.1.1 · ANSYS i9 칸)을 넘으면 절점을 1 부터 다시 매긴다. Gmsh 는 그대로 쓴다.
+- 절점 번호가 상한(Abaqus 999999999 — UG 2.1.1 · ANSYS i9 칸)을 넘으면 절점을 1 부터 다시 매긴다(지도는 `[덱 첫 번호, 새 첫 번호, 개수]`). Gmsh 는 그대로 쓴다.
 - 이름은 종류 머리 + 번호 + 제목의 영문자 · 숫자다 — `P12_battery_top` · `PSET3` · `NSET5_fix` · `SEG7` · `ESET_SOLID8`. 상한(Abaqus 80 · ANSYS 32 · Gmsh 127)에서
   자른다. 머리가 번호라 빈 제목 · 한글 제목 · 겹친 제목도 유일하고, 원래 제목은 보고에 있다.
 
@@ -8705,7 +8705,7 @@ UG = Abaqus Analysis User's Guide 2016, ER = ANSYS Element Reference 18.2, gmsh 
 ### 54.5 거절
 
 못 찾은 인클루드 · `*INCLUDE_TRANSFORM` 같은 따라가지 않는 변형 · 폭이 섞인 인클루드 · 절점이나 요소 줄의 `&변수`(리더가 0 으로 읽는다) · 정수 상한을 넘는 번호 ·
-절점이나 옮길 요소가 없는 덱 · 산출이 읽는 파일과 같은 파일이면 rc 1 이고 산출을 쓰지 않는다. 그 밖의 카드의 `&변수` 는 그 카드만 못 옮김으로 말한다.
+절점이나 옮길 요소가 없는 덱 · 유한하지 않은 좌표 · 산출이 읽는 파일과 같은 파일이면 rc 1 이고 산출을 쓰지 않는다. 그 밖의 카드의 `&변수` 는 그 카드만 못 옮김으로 말한다.
 
 ### 54.6 시험 · 확인
 

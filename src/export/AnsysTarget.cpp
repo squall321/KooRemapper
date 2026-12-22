@@ -34,7 +34,7 @@ EType etypeOf(const Elem& e, int elform) {
     switch (e.shape) {
         case Shape::Hex8:
             switch (elform) {
-                case 0: case 1: return {185, {{2, 1}}, true};        // 균일 감차 + 모래시계 제어(ELFORM 빈 칸은 1)
+                case 0: case 1: return {185, {{2, 1}}, elform == 1}; // 균일 감차 + 모래시계 제어(0 은 벌집 정식)
                 case 2: return {185, {{2, 0}}, true};                // B-bar 완전 적분
                 case 18: case -18: case 62: return {185, {{2, 2}}, false};   // 강화 변형률
                 default: return {185, {{2, 0}}, false};
@@ -43,7 +43,7 @@ EType etypeOf(const Elem& e, int elform) {
         case Shape::Tet10: return {187, {}, false};
         case Shape::Hex20: return {186, {{2, 1}}, false};            // 완전 적분
         case Shape::Quad4: case Shape::Tri3:
-            return elform == 16 || elform == -16 ? EType{181, {{3, 2}}, false} : EType{181, {{3, 0}}, elform == 0 || elform == 2};
+            return elform == 16 || elform == -16 ? EType{181, {{3, 2}}, false} : EType{181, {{3, 0}}, elform == 2};
         case Shape::Quad8: case Shape::Tri6: return {281, {}, false};
         case Shape::Line2: return {188, {}, false};
         case Shape::Point1: return {21, {{3, 2}}, true};

@@ -323,6 +323,8 @@ void Builder::readSections() {
             const int w = cardWidth(b);
             const auto f1 = cardcut::cut(L()[card1s[q]], w).f;
             s.elform = intAt(f1, 1);
+            // 빈 ELFORM 은 기본 정식이다 — 솔리드 1(Vol_I *SECTION_SOLID EQ.1) · 셸 2(*CONTROL_SHELL THEORY 의 기본). 적힌 0 은 그대로 둔다(솔리드 0 은 벌집 정식)
+            if (f1.size() < 2 || deckscan::trim(f1[1]).empty()) s.elform = s.keyword == "*SECTION_SHELL" ? 2 : 1;
             s.nip = intAt(f1, 3);
             size_t c2 = card1s[q] + 1;
             while (c2 < b.end && cardcut::isCommentLine(L()[c2])) ++c2;
@@ -379,7 +381,11 @@ bool Builder::readMesh(std::string& why) {
     auto meshOf = [&](ElemFamily f) -> Mesh& { return split ? meshes[f] : all; };
 
     m.nodes.reserve(all.nodes.size());
-    for (const auto& [id, n] : all.nodes) m.nodes.push_back({id, n.position.x, n.position.y, n.position.z});
+    for (const auto& [id, n] : all.nodes) {
+        const Vector3D& p = n.position;
+        if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z)) { why = "절점 " + std::to_string(id) + " 의 좌표가 유한한 수가 아니다"; return false; }
+        m.nodes.push_back({id, p.x, p.y, p.z});
+    }
     for (size_t bi = 0; bi < m.deck.blocks.size(); ++bi) {   // *NODE 블록마다 절점 수 · 겹친 번호 · TC/RC
         Block& b = m.deck.blocks[bi];
         if (b.keyword != "*NODE" || b.begin == b.end) continue;

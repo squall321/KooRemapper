@@ -148,6 +148,7 @@ std::vector<std::string> fileHead(const Target& t, const Model& m, const Ledger&
         if (!line.empty()) h.push_back(line);
     }
     h.push_back(std::string("checked with: ") + t.checked);
+    for (auto& l : h) if (l.size() > 200) l.resize(200);   // 긴 파일 이름 · 제목 — Abaqus 의 한 줄은 256 글자까지다
     return h;
 }
 
