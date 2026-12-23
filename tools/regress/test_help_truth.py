@@ -501,8 +501,8 @@ def main():
           "shell 층이 섞여" in out, f"rc={rc} {out[-300:]}")
 
     # help merge 사례는 rc=0 이어야 한다 — three_layer.k 의 *MAT_ADD_THERMAL_EXPANSION 이 죽은 PID 를
-    # 가리키지만 merge 는 스칼라 칸까지 옮기므로 못 옮긴 자리가 남지 않는다.
-    check("merge: 사례가 rc=0 이고 *MAT_ADD_THERMAL_EXPANSION 이 옮겨진다고 적음",
+    # 가리키지만 merge 는 그 계수를 합친 파트의 카드에 섞고 지우므로 못 옮긴 자리가 남지 않는다.
+    check("merge: 사례가 rc=0 이고 *MAT_ADD_THERMAL_EXPANSION 을 섞고 지운다고 적음",
           "못 옮긴 자리가 없어 rc=0 이다" in mrg and "MAT_ADD_THERMAL_EXPANSION" in mrg,
           [l for l in mrg.splitlines() if "rc=0" in l])
     mdir = os.path.join(tmp, "mg")
@@ -514,7 +514,7 @@ def main():
         'direction: z\nmethod: vrh\nmerge:\n  - pids: [1, 2, 3]\n    name: "Homogenized_Stack"\n')
     rc, out = run(binary, mdir, "merge", "merge.yaml")
     check("merge: help 사례가 실제로 rc=0 이고 '옮김' 으로 보고된다",
-          rc == 0 and "*MAT_ADD_THERMAL_EXPANSION_TITLE (moved)" in out and
+          rc == 0 and "*MAT_ADD_THERMAL_EXPANSION (moved)" in out and
           os.path.exists(os.path.join(mdir, "three_layer_merged.k")), f"rc={rc} {out[-400:]}")
 
     print("[restack 재질 카드 — 숫자 MID·빠진 제목 줄·강체 거부]")

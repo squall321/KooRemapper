@@ -5,11 +5,7 @@
 // Merge multiple stacked solid layers into one homogenized layer.
 // Supports Voigt/Reuss/VRH rule-of-mixtures for material properties.
 //
-// Material types handled:
-//   MAT_ELASTIC (001)                → direct E, nu, rho
-//   MAT_PIECEWISE_LINEAR (024)       → elastic E, nu, rho
-//   MAT_GENERAL_VISCOELASTIC (076)   → fully-relaxed G∞, K → E∞, nu∞
-//   MAT_RIGID (020)                  → E, nu, rho
+// Materials and *MAT_ADD_THERMAL_EXPANSION: include/assembly/MergeMaterial.h (shared with assemble).
 //
 // CTE: mixed via volume-weighted average if MAT_ADD_THERMAL_EXPANSION present.
 //

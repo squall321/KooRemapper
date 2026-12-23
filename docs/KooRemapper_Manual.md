@@ -2047,7 +2047,7 @@ restack 은 대상 파트를 층으로 나누면서 **층마다 새 PID·SECID·
 | tied 계열 접촉 — `*CONTACT_*TIED*`·`*TIEBREAK*`·`*SPOTWELD*`·`*CONTACT_CONSTRAINT_*` | 상대측(SURFB) 기하를 적층 축에 투영해 **층이 유일하게 정해질 때만** 그 층으로 옮깁니다. 애매하거나 shell 층이 섞이면 옮기지 않고 보고만 합니다(`left`) | 옮기지 않고 보고만 합니다(`left`) — 합쳐진 파트에서 원 파트의 면을 특정할 수 없습니다 |
 | 한 세트를 tied 와 체적 소비자가 함께 쓰는 경우 | 세트를 **복제해 가릅니다**(새 SID 를 발급해 tied 쪽만 그 층을 담습니다) | 해당 없음(새 PID 가 하나뿐입니다) |
 | 그 밖의 접촉 — AUTOMATIC·ERODING·SINGLE_SURFACE 등 | 모든 층이 solid 일 때 **층 전부를 담은 새 세트**로 바꾸고 STYP 를 3→2 로 고칩니다 | 합친 PID 로 바꿉니다 |
-| 스칼라 PID 칸 — `*DAMPING_PART_MASS`·`_STIFFNESS`, `*DATABASE_HISTORY_PART`, `*MAT_ADD_THERMAL_EXPANSION`, `*PART_MOVE`, `*BOUNDARY_PRESCRIBED_MOTION_RIGID`, `*DEFORMABLE_TO_RIGID`, `*INITIAL_VELOCITY_GENERATION` 의 PID 칸 | **`manual`(직접 고치세요)** — 칸 하나에 층 N 개를 담을 수 없습니다 | **옮깁니다** — 새 PID 가 하나뿐이라 칸에 그대로 들어갑니다 |
+| 스칼라 PID 칸 — `*DAMPING_PART_MASS`·`_STIFFNESS`, `*DATABASE_HISTORY_PART`, `*MAT_ADD_THERMAL_EXPANSION`, `*PART_MOVE`, `*BOUNDARY_PRESCRIBED_MOTION_RIGID`, `*DEFORMABLE_TO_RIGID`, `*INITIAL_VELOCITY_GENERATION` 의 PID 칸 | **`manual`(직접 고치세요)** — 칸 하나에 층 N 개를 담을 수 없습니다 | **옮깁니다** — 새 PID 가 하나뿐이라 칸에 그대로 들어갑니다. `*MAT_ADD_THERMAL_EXPANSION` 만은 계수를 섞은 새 카드를 쓰고 옛 카드를 지웁니다([§43.9](#439-merge--적층-파트-균질화-병합)) |
 | `*ELEMENT_MASS` | `manual` — `집중질량을 층에 나눌 수 없습니다 — 직접 배분하세요` | merge 에서도 옮기지 않고 `manual` 로 남깁니다. LS-DYNA `*ELEMENT_MASS` 는 `EID, 노드 ID, MASS, PID` 이고 `*ELEMENT_MASS_PART` 는 `PID, MASS` 라 변형마다 PID 칸 자리가 다릅니다 — 잘못 짚으면 노드 ID 를 덮어쓰므로 집중질량은 직접 배분하세요 |
 | `*CONSTRAINED_RIGID_BODIES` 의 두 칸이 모두 죽은 경우 | `manual` | 옮기지 않고 보고만 합니다(`left`) — 합치면 자기 자신을 가리키게 됩니다 |
 | `EID` 축 — `*SET_SOLID`·`_SHELL`·`_BEAM`·`_TSHELL`, `*INITIAL_STRESS_*`, `*INITIAL_STRAIN_SOLID`, `*DATABASE_HISTORY_SOLID` 등 | `manual` | `manual` |
@@ -7073,15 +7073,43 @@ operations:
     pid_refs: warn
 ```
 
-`assemble` 의 merge 는 따로 아는 재질(ELASTIC · 024 · 076 · 006 · RIGID) 밖의 `*MAT_*` 를 Card 1 = MID · RO · E · PR 로 읽어 본다
-(GENERIC). 열 재질(`*MAT_THERMAL_*` · 번호 이름 `*MAT_T01`~`*MAT_T18`)과 `*MAT_ADD_*`(열팽창은 CTE 로 따로 읽는다)는 그렇게 읽지 않는다
-(`[merge-mat] SKIP` 줄 · 2026-11-08) — 예전엔 번호 이름의 Card 1(TMID · TRO · TGRLC)을 읽어 같은 번호 구조 재질의 E 를 TGRLC 로
-덮었다(회귀 `test_thermal_mat_ids.py` E).
+#### 섞을 수 있는 재질 (2026-12-23 고침)
+
+단독 `merge` 와 `assemble` 의 merge 는 같은 자로 재질을 읽는다.
+
+| 재질 | 섞는 값 |
+|---|---|
+| 첫 카드에 밀도 · E · 푸아송비가 있는 등방 재질(`*MAT_ELASTIC` · `_PLASTIC_KINEMATIC` · `_PIECEWISE_LINEAR_PLASTICITY` · `_RIGID` …) | 그 칸. 칸의 자리는 내보내기와 같은 재질 표(§54.7)에서 찾는다 |
+| `*MAT_GENERAL_VISCOELASTIC`(076) | BULK 와 BETAI 가 0 인 GI 의 합 — 다 풀린 뒤의 E · 푸아송비 |
+| `*MAT_VISCOELASTIC`(006) | BULK 와 GI — 다 풀린 뒤의 E · 푸아송비 |
+
+그 밖의 재질(발포 · 허니컴 · 고무 …), 0 이하의 E, -1 ~ 0.5 밖의 푸아송비, 수가 아닌 칸은 합치지 않고 rc 1 과 까닭이다(산출 없음). 이 전의
+`assemble` 은 모르는 재질의 넷째 칸을 무조건 푸아송비로 읽어, `*MAT_LOW_DENSITY_FOAM` 의 넷째 칸(곡선 번호)이 푸아송비가 된 재질을 종료 코드 0 으로
+냈다. 이 전의 단독 merge 는 다섯 재질만 알았고 E 가 0 인 재질을 말없이 뺐다. 열 재질(`*MAT_THERMAL_*` · 번호 이름 `*MAT_T01`~`*MAT_T18`)은
+읽지 않는다(`[merge-mat] SKIP` 줄 · 2026-11-08 · 회귀 `test_thermal_mat_ids.py` E). 회귀 `test_merge_materials.py`.
+
+#### 열팽창 계수 (2026-12-23 고침)
+
+`*MAT_ADD_THERMAL_EXPANSION`(Vol_II 2-139)은 자료 카드가 한 장이고 첫 칸이 PID 다. LCID 가 0 이면 계수는 상수이고 그 값이 MULT 다. merge 는 합칠
+파트마다의 계수를 부피 몫으로 섞어 합친 파트의 카드 한 장으로 쓰고, 합친 파트들의 카드는 지운다.
+
+$$\alpha = \frac{\sum_i V_i\,\alpha_i}{\sum_i V_i}$$
+
+- 카드가 없는 파트의 계수는 0 이다. `examples/merge/three_layer.k` 는 (1.2e-5 + 0 + 2.3e-5) / 3 = 1.167e-5 다.
+- 이 평균은 쌓는 방향의 값이다. 층 안의 방향은 단단한 층 쪽으로 끌려 이 값과 다르다 — 합친 재질이 등방이라 한 값만 담는다.
+- LCID 가 다 같은 곡선이면 그 곡선을 두고 배율만 섞는다. 곡선이 갈리거나 곡선과 상수가 섞이면 rc 1, LCID 와 MULT 가 둘 다 0 이거나 비어도, 한 파트에 값이
+  다른 카드가 둘이어도 rc 1 이다.
+- 합칠 파트의 카드가 인클루드 안에 있으면 rc 1 이다(`flatten_includes: true` 로 펼친다).
+
+이 전의 merge 는 첫 칸에 MID 를, MULT 에 1.0 을, 계수를 매뉴얼에 없는 둘째 줄에 적어 **LS-DYNA 가 계수 1.0(1 도에 100 %)으로 읽는 덱**을 종료 코드 0 으로
+냈다. 읽을 때도 그 꼴만 알아, 매뉴얼 꼴로 적은 덱의 계수를 섞지 않았다. 그때 만든 덱을 다시 merge 에 넣으면 알아보고 `[WARN]` 을 낸 뒤 첫 칸을 MID 로,
+둘째 줄을 계수로 읽어 섞는다. 합치지 않는 파트의 옛 꼴 카드는 그대로 두니 첫 칸에 PID 를, MULT 에 계수를 적고 둘째 줄을 지워야 한다(합친 파트와 재질을 나눠 쓰면 `left` 로 적는다 — `strict` 면 rc 1).
+회귀 `test_merge_materials.py`.
 
 #### merge 도 원 파트를 비운다 — 그 참조를 다룬다 (2026-09-18)
 
 merge 는 합친 파트들을 **요소 0 개인 빈 파트**로 남기고 **새 PID 하나**를 만든다.
-그래서 원 PID 를 가리키던 세트·접촉·감쇠·이력·열팽창은 빈 파트를 가리키게 된다.
+그래서 원 PID 를 가리키던 세트·접촉·감쇠·이력은 빈 파트를 가리키게 된다(열팽창 카드는 위 — 섞고 지운다).
 이제 도구가 옮길 수 있는 것은 옮기고, **못 옮긴 것이 남으면 rc=1 로 끝낸다(덱은 쓴다).**
 
 restack 과 **같은 코드**로 처리하므로 훑는 세 축(`PID`·`EID`·`NODE`), 등급 다섯 개
@@ -7096,7 +7124,7 @@ restack 과 **같은 코드**로 처리하므로 훑는 세 축(`PID`·`EID`·`N
 **restack 과 다른 점은 두 가지다.**
 
 1. **스칼라 PID 칸도 옮긴다.** 새 PID 가 하나뿐이라 칸 하나에 들어간다 —
-   `*DAMPING_PART_MASS`/`_STIFFNESS`, `*DATABASE_HISTORY_PART`, `*MAT_ADD_THERMAL_EXPANSION`,
+   `*DAMPING_PART_MASS`/`_STIFFNESS`, `*DATABASE_HISTORY_PART`,
    `*PART_MOVE`, `*BOUNDARY_PRESCRIBED_MOTION_RIGID`, `*DEFORMABLE_TO_RIGID`,
    `*INITIAL_VELOCITY_GENERATION` 의 PID 칸.
    restack 은 칸 하나에 층 N 개를 담을 수 없어 이 칸들을 `manual`(직접 고치세요)로 남긴다.
@@ -7131,10 +7159,10 @@ restack 과 **같은 코드**로 처리하므로 훑는 세 축(`PID`·`EID`·`N
 
 ```
 [INFO]   [WARN] merge: PID 1,2,3 가 빈 파트가 됐습니다 — 지워진 PID·요소·노드를 가리키던 자리 5 건 — 옮긴 것 4 건, 못 옮긴 것 1 건 (새 층 PID: 4)
-[INFO]     [PID] line 36 *MAT_ADD_THERMAL_EXPANSION_TITLE (moved): 죽은 PID 를 합친 PID 4 로 바꿨습니다
-[INFO]         |          1         0    1.0000
-[INFO]     [PID] line 42 *MAT_ADD_THERMAL_EXPANSION_TITLE (moved): 죽은 PID 를 합친 PID 4 로 바꿨습니다
-[INFO]         |          3         0    1.0000
+[INFO]     [PID] line 36 *MAT_ADD_THERMAL_EXPANSION (moved): 열팽창 계수를 합친 파트의 새 카드에 섞고 이 카드는 지웠습니다
+[INFO]         |          1         0  1.20E-05
+[INFO]     [PID] line 39 *MAT_ADD_THERMAL_EXPANSION (moved): 열팽창 계수를 합친 파트의 새 카드에 섞고 이 카드는 지웠습니다
+[INFO]         |          3         0  2.30E-05
 [INFO]     [PID] line 131 *DAMPING_PART_MASS (moved): 죽은 PID 를 합친 PID 4 로 바꿨습니다
 [INFO]         |          1       0.0
 [INFO]     [PID] line 133 *DATABASE_HISTORY_PART (moved): 죽은 PID 를 합친 PID 4 로 바꿨습니다
@@ -7145,7 +7173,7 @@ restack 과 **같은 코드**로 처리하므로 훑는 세 축(`PID`·`EID`·`N
 ```
 
 `*CONSTRAINED_RIGID_BODIES` 줄을 빼면(= 저장소의 `examples/merge/three_layer.k` 를 손대지 않고 그대로 돌리면)
-`*MAT_ADD_THERMAL_EXPANSION_TITLE` 두 장만 옮겨지고 **rc=0** 이다.
+`*MAT_ADD_THERMAL_EXPANSION` 두 장만 섞여 지워지고 **rc=0** 이다.
 
 ```
 [INFO]     옮기지 못한 자리가 없습니다 — rc=0 으로 끝냅니다.
