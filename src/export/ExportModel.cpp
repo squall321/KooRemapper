@@ -87,6 +87,22 @@ const std::vector<std::vector<int>>& shapeFaces(Shape s) {
     }
 }
 
+// 면마다 사면체 둘(면의 두 삼각형과 첫 절점)의 부피를 더한다
+double signedVolume(const Model& m, const Elem& e) {
+    const int* n = m.nodesOf(e);
+    const Node& o = *m.node(n[0]);
+    auto from = [&](int k) { const Node& p = *m.node(n[k]); return std::array<double, 3>{{p.x - o.x, p.y - o.y, p.z - o.z}}; };
+    double v = 0;
+    for (const auto& f : shapeFaces(e.shape)) {
+        const auto a = from(f[0]);
+        for (size_t k = 1; k + 1 < f.size(); ++k) {
+            const auto b = from(f[k]), c = from(f[k + 1]);
+            v += (a[0] * (b[1] * c[2] - b[2] * c[1]) + a[1] * (b[2] * c[0] - b[0] * c[2]) + a[2] * (b[0] * c[1] - b[1] * c[0])) / 6;
+        }
+    }
+    return v;
+}
+
 const char* familyName(Family f) {
     switch (f) {
         case Family::Solid:    return "solid";

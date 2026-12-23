@@ -1348,11 +1348,82 @@ def section_q(binary, wd):
     check("Q-10 ★두 번 적은 좌표계도 그렇다", [r[0] for r in rows] == ["exact", "dropped", "dropped"] and "두 번 정의한다" in rows[1][1] and "두 번" not in rows[2][1], rows)
 
 
+def section_r(binary, wd):
+    print("[R 덱 자체의 탈 — 옛 차례 10 절점 사면체 · 부피가 음수인 요소. 네 대상이 같은 말을 하고 요소는 그대로 낸다(보고의 warnings)]")
+    c = lambda *v, w=10: "".join("%*s" % (w, x) for x in v)
+    path = lambda n: os.path.join(wd, n)
+    T = [(0, 0, 0), (1, 0, 0), (0, 1, 0), (0, 0, 1)]
+    PRISM = [(0, 0, 0), (1, 0, 0), (0, 1, 0), (0, 0, 1), (1, 0, 1), (0, 1, 1)]
+    card = {"hex": ("*ELEMENT_SOLID", HEX, lambda n: n), "wedge": ("*ELEMENT_SOLID", PRISM, lambda n: [n[3], n[4], n[1], n[0], n[5], n[5], n[2], n[2]]),
+            "pyramid": ("*ELEMENT_SOLID", HEX[:5], lambda n: n + [n[4]] * 3), "tet": ("*ELEMENT_SOLID", T, lambda n: n + [n[3]] * 4), "tshell": ("*ELEMENT_TSHELL", HEX, lambda n: n)}
+
+    def make(rows, tail="", flat=False):
+        """rows = [(EID, PID, 꼴, 뒤집나)] — 요소마다 제 절점. 뒤집은 것은 z 를 거울로(카드의 차례는 같다)"""
+        nodes, cards, k = "*NODE\n", "", 0
+        for eid, pid, kind, bad in rows:
+            kw, pts, order = card[kind]
+            ids = [k + i for i in range(1, len(pts) + 1)]
+            nodes += "".join("%8d%16.9g%16.9g%16.9g\n" % (i, x + 3 * eid, y, (0 if flat else -z if bad else z)) for i, (x, y, z) in zip(ids, pts))
+            k += len(pts)
+            cards += kw + "\n" + ints([eid, pid] + order(ids)) + "\n"
+        sec = lambda p: "TSHELL" if any(r[1] == p and r[2] == "tshell" for r in rows) else "SOLID"
+        cards += "".join("*PART\np%d\n" % p + c(p, p, 1) + "\n*SECTION_%s\n" % sec(p) + c(p, 1 if sec(p) == "TSHELL" else 1) + "\n" + ("\n" if sec(p) == "TSHELL" else "") for p in sorted({r[1] for r in rows}))
+        return nodes + cards + "*MAT_ELASTIC\n" + c(1, "7.85E-9", "210000.", 0.3) + "\n" + tail
+
+    four = ("abaqus", "ansys", "gmsh", "openradioss")
+    flat = lambda s: "".join(s.split())
+    kinds = [("hex", 11), ("wedge", 12), ("pyramid", 13), ("tet", 14)]
+    rows = [(e, 1, k, False) for k, e in kinds] + [(e + 10, 2, k, True) for k, e in kinds] + [(31, 3, "tshell", True), (32, 3, "tshell", False), (41, 5, "hex", True)]
+    write(path("d.k"), "*KEYWORD\n" + make(rows) + "*END\n")
+    want = [("파트 2", "4 개", "첫 EID 21"), ("파트 3", "1 개", "첫 EID 31"), ("파트 5", "1 개", "첫 EID 41")]
+    said = {}
+    for t in four:
+        rc, out, m, rep = run(binary, wd, t)
+        w = said[t] = rep.get("warnings")
+        check("R-1 ★%s — 부피가 음수인 요소를 파트마다 한 줄로 센다(바른 파트는 말하지 않는다)" % t, w is not None and len(w) == 3 and all(all(x in l for x in ws) and "부피가 음수" in l for l, ws in zip(w, want)), w)
+        check("R-2 ★%s — 콘솔도 같은 말을 한다" % t, bool(w) and all(flat(l) in flat(out) for l in w), out[-900:])
+        if m: check("R-3 %s — 요소는 덱의 차례 그대로다" % t, len(m.elems) == 11 and all((volume(m, e) < 0) == bad for e, _, _, bad in rows), {e: volume(m, e) for e, _, _, _ in rows})
+        if t == "gmsh": check("R-4 메시는 그대로 옮겼으므로 분류와 종료 코드는 그대로다", rc == 0 and kws(rep)["*ELEMENT_SOLID"]["exact"] == 9, (rc, rep["summary"]))
+    check("R-5 ★네 대상이 같은 말이다", said["abaqus"] and all(said[t] == said["abaqus"] for t in four), said)
+
+    # 두께가 0 인 요소(응집 층)는 뒤집힌 것이 아니다 — 부피 0 과 반올림
+    write(path("d.k"), "*KEYWORD\n" + make([(1, 1, "hex", False), (2, 1, "hex", True)], flat=True) + "*END\n")
+    rc, out, m, rep = run(binary, wd, "gmsh")
+    check("R-6 두께가 0 인 요소는 세지 않는다", rep.get("warnings") == [] and "음수" not in out, rep.get("warnings"))
+    z = 0.123456789
+    tilt = "*NODE\n" + "".join("%8d%16.9g%16.9g%16.9g\n" % (i + 1, 1000 + x + z * y, 700 + y - z * x, 300 + 0.3 * x + 0.7 * y) for i, (x, y, _) in enumerate(HEX))
+    for n in (list(range(1, 9)), [4, 3, 2, 1, 8, 7, 6, 5]):
+        write(path("d.k"), "*KEYWORD\n" + tilt + "*ELEMENT_SOLID\n" + ints([1, 1] + n) + "\n*PART\np\n" + c(1, 1, 1) + "\n*SECTION_SOLID\n" + c(1, 19) + "\n*END\n")
+        rc, out, m, rep = run(binary, wd, "gmsh")
+        check("R-7 기울어진 두께 0 층도 세지 않는다", rep.get("warnings") == [], rep.get("warnings"))
+
+    # 10 절점 사면체의 옛 차례 — 인클루드 안에서도, 파일을 쓰지 않을 때도 같은 말
+    for form, perm in (("매뉴얼", (0, 1, 2, 3, 4, 5)), ("옛 convert", (0, 1, 2, 5, 3, 4)), ("뒤섞은", (4, 2, 0, 5, 1, 3))):
+        M = [mid(T[a], T[b]) for a, b in DMID["tet10"]]
+        n = [1, 2, 3, 4] + [5 + k for k in perm]
+        mesh = "*NODE\n" + "".join("%8d%16.9g%16.9g%16.9g\n" % ((i,) + p) for i, p in enumerate(T + M, 1)) + "*ELEMENT_SOLID\n" + ints([7, 1]) + "\n" + ints(n) + "\n"
+        rest = "*PART\nt\n" + c(1, 1, 1) + "\n*SECTION_SOLID\n" + c(1, 16) + "\n"
+        said = {}
+        for name, text in (("d.k", "*KEYWORD\n" + mesh + rest + "*END\n"), ("inc.k", "*KEYWORD\n*INCLUDE\nsub.k\n" + rest + "*END\n")):
+            write(path("sub.k"), "*KEYWORD\n" + mesh + "*END\n")
+            write(path(name), text)
+            for t in four:
+                rc, out, m, rep = run(binary, wd, t, model=name)
+                said[name, t] = rep.get("warnings")
+                if perm[3] != 3: check("R-8 %s 차례 %s → %s — 콘솔에 한 번" % (form, name, t), out.count("첫 EID 7") == 1 and "매뉴얼 차례" in out, out[-600:])
+        one = said["d.k", "abaqus"]
+        check("R-9 ★%s 차례 — 네 대상 · 인클루드가 같은 말이다" % form, one is not None and all(v == one for v in said.values()) and
+              (one == [] if perm[3] == 3 else len(one) == 1 and all(x in one[0] for x in ("10 절점 사면체 1 개", "첫 EID 7", "convert" if form == "옛 convert" else "N5 ~ N7"))), said)
+    write(path("d.k"), "*KEYWORD\n" + make([(8, 1, "hex", True)]) + "*DAMPING_GLOBAL\n" + c(0, 1.0) + "\n*END\n")
+    rc, out, m, rep = run(binary, wd, "abaqus", strict="true")
+    check("R-10 파일을 쓰지 않을 때도 말한다(strict)", rc == 1 and len(rep.get("warnings") or []) == 1 and "부피가 음수" in out, (rc, rep.get("warnings")))
+
+
 def main():
     binary = os.path.abspath(sys.argv[1])
     root = tempfile.mkdtemp(prefix="export_solver_")
     try:
-        for name, fn in (("a", section_a), ("b", section_b), ("c", section_c), ("d", section_d), ("e", section_e), ("f", section_f), ("g", section_g), ("h", section_h), ("i", section_i), ("j", section_j), ("k", section_k), ("l", section_l), ("m", section_m), ("n", section_n), ("o", section_o), ("p", section_p), ("q", section_q)):
+        for name, fn in (("a", section_a), ("b", section_b), ("c", section_c), ("d", section_d), ("e", section_e), ("f", section_f), ("g", section_g), ("h", section_h), ("i", section_i), ("j", section_j), ("k", section_k), ("l", section_l), ("m", section_m), ("n", section_n), ("o", section_o), ("p", section_p), ("q", section_q), ("r", section_r)):
             wd = os.path.join(root, name)
             os.makedirs(wd)
             fn(binary, wd)

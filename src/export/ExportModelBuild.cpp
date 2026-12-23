@@ -261,6 +261,7 @@ struct Builder {
     std::vector<int> blockOfLine;   // 줄 → 블록 차례(블록 앞의 글은 -1)
     int deckFw = 8;
     bool asWritten = false;         // readAsWritten — 요소를 카드의 칸 그대로 남긴다
+    midorder::Tet10Order tets{};    // 매뉴얼 차례가 아닌 10 절점 사면체
 
     const std::vector<std::string>& L() const { return m.deck.lines; }
     int cardWidth(const Block& b) const { return keywordFieldWidth(L()[b.begin], deckFw) >= 20 ? 20 : 10; }
@@ -293,6 +294,7 @@ struct Builder {
         ++m.lostCards[bi];
     }
     void readSets();
+    void warn();
 };
 
 // 덱을 열어 인클루드를 펼치고 블록 표를 짓는다
@@ -744,6 +746,8 @@ bool Builder::readMesh(std::string& why) {
             std::array<size_t, 6> at{};
             const auto is = midorder::tet10Edges(p, at);
             if (is == midorder::Tet10At::Other) {
+                if (!tets.wrong++ || eid < tets.first) tets.first = eid;
+                tets.other += at[0] != 0 || at[1] != 1 || at[2] != 2;
                 int turned[6];
                 for (size_t k = 0; k < 6; ++k) turned[at[k]] = out[4 + k];
                 std::copy(turned, turned + 6, out + 4);
@@ -1009,6 +1013,25 @@ void Builder::readSets() {
         if (!s.resolved) for (int bi : s.blocks) mark(bi, Cls::Dropped, "세트의 멤버를 정하지 못했다 — " + (s.why.empty() ? std::string("까닭 모름") : s.why));
 }
 
+// 덱 자체의 탈 — 부피가 음수인 요소는 파트마다 한 줄. 두께가 0 인 응집 층은 반올림만큼 음수일 수 있어 요소 크기의 세제곱에 견준다
+void Builder::warn() {
+    if (const std::string w = midorder::tet10OrderWarning(tets); !w.empty()) m.warnings.push_back(w);
+    std::map<int, std::pair<size_t, int>> bad;               // PID → 요소 수 · 첫 EID
+    for (const Elem& e : m.elems) {
+        if (e.family != Family::Solid && e.family != Family::TShell) continue;
+        const int* n = m.nodesOf(e);
+        const Node& o = *m.node(n[0]);
+        double L = 0;
+        for (int k = 1; k < e.n; ++k) { const Node& q = *m.node(n[k]); L = std::max({L, std::fabs(q.x - o.x), std::fabs(q.y - o.y), std::fabs(q.z - o.z)}); }
+        if (!(signedVolume(m, e) < -1e-6 * L * L * L)) continue;
+        auto& [count, first] = bad[e.pid];
+        if (!count++ || e.id < first) first = e.id;
+    }
+    for (const auto& [pid, b] : bad)
+        m.warnings.push_back(std::string(kDeckFault) + "파트 " + std::to_string(pid) + " 의 솔리드 · 두께 셸 " + std::to_string(b.first) + " 개(첫 EID " + std::to_string(b.second) +
+                             ")의 부피가 음수다. 절점 차례가 뒤집혔다 — 덱에 적힌 차례 그대로 냈다. 솔버가 그 요소에서 멈출 수 있다");
+}
+
 }  // namespace
 
 bool buildModel(const std::string& deckPath, Model& out, std::string& why) {
@@ -1020,6 +1043,7 @@ bool buildModel(const std::string& deckPath, Model& out, std::string& why) {
     b.readSections();
     readMaterials(out);
     if (!b.readMesh(why)) return false;
+    b.warn();
     classifyParts(out);
     joinGlassNodes(out);
     return true;

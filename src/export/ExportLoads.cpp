@@ -1208,16 +1208,7 @@ Vec3 facetRing(const Model& m, const LoadPlan::Facet& f, std::vector<int>& ring)
     return z;
 }
 
-// 면마다 사면체 둘(면의 두 삼각형과 원점)의 부피를 더한다
-double solidVolume(const Model& m, const Elem& e) {
-    const int* n = m.nodesOf(e);
-    double v = 0;
-    for (const auto& f : shapeFaces(e.shape)) {
-        const Vec3 o = at(*m.node(n[0])), a = minus(at(*m.node(n[f[0]])), o);
-        for (size_t k = 1; k + 1 < f.size(); ++k) v += dot(a, cross(minus(at(*m.node(n[f[k]])), o), minus(at(*m.node(n[f[k + 1]])), o))) / 6;
-    }
-    return std::fabs(v);
-}
+double solidVolume(const Model& m, const Elem& e) { return std::fabs(signedVolume(m, e)); }
 
 LoadPlan planLoads(const Model& m, const Physics& ph, const Materials& mats, const LoadTarget& t, Ledger& led) {
     Planner p(m, ph, mats, t, led);

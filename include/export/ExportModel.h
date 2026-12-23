@@ -159,6 +159,7 @@ struct Model {
     std::map<size_t, std::string> reread;      // Deck::lines 의 줄 → 대신 읽은 글(TC · RC 가 수가 아닌 절점은 그 칸을 뺀 글). 빈 글이면 이 모델에 없는 줄(못 읽은 절점 · 내지 못하는 요소의 카드) — 덱의 글자를 남기는 대상은 그 줄을 뺀다
     std::map<int, size_t> lostCards;           // 블록 → 그렇게 빠진 요소 카드 수
     std::vector<Mark> marks;                   // 읽는 쪽이 알아낸 근사 · 누락 — 대장이 처음에 옮겨 받는다
+    std::vector<std::string> warnings;         // 덱 자체의 탈(옛 차례 10 절점 사면체 · 부피가 음수인 요소) — 그대로 옮기므로 분류에는 들지 않고, 어느 대상이든 같은 말을 콘솔과 보고에 적는다
 
     const int* nodesOf(const Elem& e) const { return conn.data() + e.first; }
     const Node* node(int id) const;                                       // 없으면 nullptr
@@ -166,6 +167,8 @@ struct Model {
     // 셸 하나의 두께 — 요소 카드 → 섹션 T1 ~ T4 → *PART_COMPOSITE 합. 못 정하면 false
     bool shellThicknessOf(uint32_t elemIndex, std::array<double, 4>& t) const;
 };
+
+double signedVolume(const Model& m, const Elem& e);      // 부피 요소의 부피 — 절점 차례가 뒤집혔으면 음수
 
 // 덱을 읽어 가운데 모델을 짓는다. 읽을 수 없으면(못 찾은 인클루드 · *INCLUDE_TRANSFORM · 절점/요소 줄의 변수 참조 …) false 와 까닭
 bool buildModel(const std::string& deckPath, Model& out, std::string& why);
