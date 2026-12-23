@@ -103,6 +103,10 @@ double signedVolume(const Model& m, const Elem& e) {
     return v;
 }
 
+bool meshDeck(const Model& m) {
+    return std::none_of(m.deck.blocks.begin(), m.deck.blocks.end(), [](const Block& b) { return b.keyword.rfind("*PART", 0) == 0 || b.keyword.rfind("*SECTION_", 0) == 0 || b.keyword.rfind("*MAT_", 0) == 0; });
+}
+
 const char* familyName(Family f) {
     switch (f) {
         case Family::Solid:    return "solid";

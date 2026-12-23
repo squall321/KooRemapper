@@ -416,7 +416,7 @@ bool Builder::refuseParameters(std::string& why) const {
         if (b.keyword != "*NODE" && b.keyword.rfind("*ELEMENT_", 0) != 0) continue;
         for (size_t i = b.begin + 1; i < b.end; ++i) {
             if (cardcut::isCommentLine(L()[i]) || !cards::hasParameterRef(L()[i].substr(0, L()[i].find('$')))) continue;
-            why = b.keyword + " 줄에 변수 참조(&)가 있다 — 이 판은 변수를 풀지 않는다(" +
+            why = b.keyword + " 줄에 값을 모르는 변수 참조(&)가 있다(" +
                   m.deck.files[static_cast<size_t>(m.deck.origin[i].first)] + ":" + std::to_string(m.deck.origin[i].second) + ")";
             return false;
         }
@@ -507,6 +507,7 @@ void Builder::readSections() {
             if (bi < 0) continue;
             Block& b = m.deck.blocks[static_cast<size_t>(bi)];
             ++b.items;
+            m.sectionCards.emplace(card1s[q], sid);
             if (q) { mark(bi, Cls::Approx, "같은 SECID 를 두 번 정의한다 — 앞 정의를 썼다", false, true); continue; }
             Section s;
             s.id = sid;
@@ -861,9 +862,9 @@ bool Builder::readMesh(std::string& why) {
     std::map<std::pair<int, int>, size_t> loose;              // (블록, PID) → *PART 카드가 없는 파트의 요소 수
     for (const Elem& e : m.elems) if (e.pid > 0 && carriesMaterial(e.family) && m.parts.at(e.pid).block < 0) ++loose[{e.block, e.pid}];
     // 메시뿐인 덱(파트 · 섹션 · 재질 카드가 하나도 없다)이면 잃은 것이 없다
-    const bool meshDeck = std::none_of(m.deck.blocks.begin(), m.deck.blocks.end(), [](const Block& b) { return b.keyword.rfind("*PART", 0) == 0 || b.keyword.rfind("*SECTION_", 0) == 0 || b.keyword.rfind("*MAT_", 0) == 0; });
+    const bool bareMesh = meshDeck(m);
     for (const auto& [at, n] : loose)
-        mark(at.first, meshDeck ? Cls::Exact : Cls::Dropped, (meshDeck ? "" : kDeckFault) + std::string("*PART 카드가 덱에 없는 요소 ") + std::to_string(n) + " 개(PID " + std::to_string(at.second) + ") — 재질과 섹션 없이 냈다", true, true);
+        mark(at.first, bareMesh ? Cls::Exact : Cls::Dropped, (bareMesh ? "" : kDeckFault) + std::string("*PART 카드가 덱에 없는 요소 ") + std::to_string(n) + " 개(PID " + std::to_string(at.second) + ") — 재질과 섹션 없이 냈다", true, true);
     return true;
 }
 

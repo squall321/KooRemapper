@@ -70,6 +70,7 @@ std::vector<std::vector<FaceHit>> segmentFaces(const Model& m, const std::vector
 // 매뉴얼에 없는 꼴로 적힌 카드의 까닭 머리 — 뜻을 짐작해 옮기지 않고 덱이 틀렸다고 말한다(사용자 결정 2026-12-22)
 inline constexpr const char* kDeckFault = "덱 결함 — ";
 inline constexpr const char* kAgain = " 를 두 번 정의한다 — 앞 정의를 썼다";   // 번호 하나를 두 번 정의한 카드의 뒤엣것
+inline constexpr const char* kLastWins = "뒤에 같은 카드가 또 있다 — 뒤의 것을 썼다(LS-DYNA 가 어느 쪽을 쓰는지는 매뉴얼에 없다)";   // 덱에 하나여야 하는 해석 카드의 앞엣것
 
 // 연속체 요소로는 그 뜻이 옮겨지지 않는 솔리드 섹션(ALE · 오일러 · 음향 · 무요소 · 페리다이나믹스)이면 그 말, 아니면 빈 글자 — 섹션 줄을 못 옮김으로 적는다
 std::string otherFormulation(const Section& s);

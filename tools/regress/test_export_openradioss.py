@@ -453,7 +453,7 @@ def laminate(run):
     check("★인클루드마다 다른 값인 지역 변수 — 저마다의 값으로 풀고 정의는 남기지 않는다", run.cls("*PARAMETER_LOCAL", 1) == "exact" and "*PARAMETER_LOCAL" not in o.keys() and "파트 5 " in run.why("*PART", 1) and "파트 6 " in run.why("*PART", 2), [run.why("*PART", i) for i in range(3)])
     rc, o, _ = run(BASE + ["*SECTION_SOLID", f10(6, 1), "*ELEMENT_SOLID", el(2, 6, *range(1, 9))] + inc("a3.k", 5) + inc("b3.k", 6))
     check("지역 변수는 그 파일의 값으로 읽는다 — 요소가 쓰는 파트 6 만 남는다", len(o.of("*PART")) == 2 and "파트 5 " in run.why("*PART", 1) and not run.why("*PART", 2), [run.why("*PART", i) for i in range(3)])
-    rc, o, _ = run(BASE + ["*PARAMETER", f10("Iq", 1), "*PART", "used", f10("&q", 1, 1)])
+    rc, o, _ = run(BASE + ["*PARAMETER", f10("Iq", 2), "*PART", "used", f10("&q", 1, 1), "*ELEMENT_SOLID", el(2, 2, *range(1, 9))])
     check("요소가 쓰는 파트는 변수로 적었어도 남긴다", len(o.of("*PART")) == 2, o.of("*PART"))
     sh = ["*PART", "p2", f10(2, 2, 1), "*SECTION_SHELL", f10(2, 16, 1.0, 3), f10(0.5), "*ELEMENT_SHELL", el(11, 2, 1, 2, 3, 4)]
     for n, want in ((1, "16"), (4, "-16")):
@@ -900,9 +900,8 @@ def pointers(run):
     check("★없는 좌표계를 쓰는 절점 강체만 뺀다", o.of(nrb) == [[f10(52, 0, 12)]] and "좌표계 77" in run.why(nrb), (o.of(nrb), run.why(nrb)))
     run(DECK + [nrb, f10(51, 0, 11), f10(52, 0, 12, 0, 0, 7)])
     check("한 블록의 둘째 강체에서도 읽지 않는 칸을 말한다", "DRFLAG 7" in run.why(nrb), run.why(nrb))
-    # 두 번 정의한 번호 — starter 가 멈춘다(오류 2000 · 79)
-    cs = ["*DEFINE_COORDINATE_SYSTEM", f10(7, 0.0, 0.0, 0.0, 1.0, 1.0, 0.0), f10(-1.0, 1.0, 0.0)]
-    for name, cards in (("세트", ["*SET_NODE_LIST", f10(21), f10(1, 2)]), ("곡선", ["*DEFINE_CURVE", f10(21), "%20g%20g" % (0, 1), "%20g%20g" % (2, 1)]), ("좌표계", cs), ("상자", ["*DEFINE_BOX", f10(9, -1.0, 4.0, -1.0, 9.0, 0.5, 9.0)]), ("강체", [nrb, f10(51, 0, 11)]),
+    # 두 번 정의한 번호 — 세트 · 절점 강체 · 벽은 둘 다 두고 말한다(starter 가 멈춘다 — 오류 2000 · 79)
+    for name, cards in (("세트", ["*SET_NODE_LIST", f10(21), f10(1, 2)]), ("강체", [nrb, f10(51, 0, 11)]),
                         ("강체 벽", ["*RIGIDWALL_PLANAR_ID", f10(4) + "w", f10(11), f10(0.0, 0.0, -5.0, 0.0, 0.0, 1.0)])):
         rc, o, _ = run(DECK + cards)
         n = len([c for c in run.rep["cards"] if c["keyword"] == cards[0]])
@@ -910,6 +909,29 @@ def pointers(run):
         rc, o, _ = run(DECK + cards + cards)
         check("★같은 번호의 %s 를 두 번 정의한 덱을 말한다" % name, ok and [run.cls(cards[0], n - 1), run.cls(cards[0], n)] == ["dropped"] * 2 and "두 번 넘게 정의했다" in run.why(cards[0], n) and "덱 결함" in run.why(cards[0], n), (ok, run.why(cards[0], n)))
 
+    # 그 밖의 카드는 앞의 것만 남긴다(그대로면 오류 79 이거나 말없이 하나만 쓴다)
+    cs = lambda i, x, *second: ["*DEFINE_COORDINATE_SYSTEM", f10(i, 0.0, 0.0, 0.0, *x), f10(*second)]
+    lc = lambda kw, i, v: [kw, f10(i), "%20g%20g" % (0, v), "%20g%20g" % (2, v)]
+    twice = [("LCID", lc("*DEFINE_CURVE", 21, 1), lc("*DEFINE_CURVE", 21, 3)), ("TBID", ["*DEFINE_TABLE", f10(21), "%20g" % 0], ["*DEFINE_TABLE", f10(21), "%20g" % 1]), ("CID", cs(7, (1.0, 1.0, 0.0), -1.0, 1.0, 0.0), cs(7, (1.0, 0.0, 0.0), 0.0, 1.0, 0.0)),
+             ("CID", ["*DEFINE_COORDINATE_VECTOR", f10(7, 1.0, 1.0, 0.0, -1.0, 1.0, 0.0)], ["*DEFINE_COORDINATE_VECTOR", f10(7, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0)]), ("BOXID", ["*DEFINE_BOX", f10(9, -1.0, 4.0, -1.0, 9.0, 0.5, 9.0)], ["*DEFINE_BOX", f10(9, 0, 1, 0, 1, 0, 1)]),
+             ("VID", ["*DEFINE_VECTOR", f10(5, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0)], ["*DEFINE_VECTOR", f10(5, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0)]), ("PID", ["*PART", "a", f10(8, 1, 1)], ["*PART", "b", f10(8, 1, 3)]),
+             ("SECID", ["*SECTION_SHELL", f10(8, 2), f10(1.0)], ["*SECTION_SHELL", f10(8, 16), f10(2.0)]), ("MID", ["*MAT_ELASTIC", f10(8, 7.8, 210.0, 0.3)], ["*MAT_ELASTIC", f10(8, 2.7, 70.0, 0.3)]),
+             ("MID", ["*MAT_VISCOELASTIC", f10(8, 1.0, 100.0, 10.0, 1.0, 5.0)], ["*MAT_ELASTIC", f10(8, 2.7, 70.0, 0.3)])]
+    for name, one, two in twice:
+        kw, kw2 = one[0], two[0]
+        rc, o, _ = run(DECK + one + two)
+        got = [c for c in run.rep["cards"] if c["keyword"] == kw2][-1]
+        first_ = [c for c in run.rep["cards"] if c["keyword"] == kw][-1 if kw != kw2 else -2]
+        check("★두 번 정의한 %s(%s) — 앞의 것만 파일에 남고 뒤의 것이 dropped 다" % (name, kw2), one[1:] in o.of(kw) and two[1:] not in o.of(kw2) and got["class"] == "dropped" and got["written"] == 0 and
+              "두 번 정의한다 — 앞 정의를 썼다" in " ".join(got["why"]) and "두 번" not in " ".join(first_["why"]) and "$ [export_solver] left out: %s (" % kw2 in o.raw, (got, first_, o.of(kw)))
+    for kw, rows, left, n in (("*PART", [["a", f10(8, 1, 1)], ["b", f10(9, 1, 1)], ["c", f10(8, 1, 3)]], (0, 1), (3, 2)), ("*SECTION_SHELL", [[f10(8, 2), f10(1.0)], [f10(8, 16), f10(2.0)], [f10(9, 2), f10(3.0)]], (0, 2), (3, 2)),
+                              ("*SECTION_SHELL_TITLE", [["a", f10(8, 2), f10(1.0)], ["b", f10(8, 16), f10(2.0)], ["c", f10(9, 2), f10(3.0)]], (0, 2), (3, 2)), ("*DEFINE_BOX", [[f10(8, 0, 1, 0, 1, 0, 1)], [f10(9, 0, 1, 0, 1, 0, 1)], [f10(8, 0, 2, 0, 2, 0, 2)]], (0, 1), (0, 0))):
+        rc, o, _ = run(DECK + [kw] + sum(rows, []))
+        c = [x for x in run.rep["cards"] if x["keyword"] == kw][-1]
+        check("★한 블록에 두 번 적은 %s — 뒤의 것만 뺀다" % kw, o.of(kw)[-1] == sum((rows[i] for i in left), []) and (c["class"], c["items"], c["written"]) == ("dropped",) + n and "두 번 정의한다" in " ".join(c["why"]), (o.of(kw)[-1], c))
+    rc, o, _ = run(DECK + cs(7, (1.0, 1.0, 0.0), 3.0, 1.0, 0.0) + cs(8, (1.0, 0.0, 0.0), 3.0, 0.0, 1.0) + ["*CONSTRAINED_NODAL_RIGID_BODY", f10(51, 8, 11), f10(52, 3, 12)])
+    check("★좌표계의 둘째 줄(방향)은 번호가 아니다 — 다른 두 좌표계를 두 번 정의했다고 하지 않고, 없는 좌표계 3 을 있다고 하지 않는다", [run.cls("*DEFINE_COORDINATE_SYSTEM", i) for i in (0, 1)] == ["exact"] * 2 and
+          "좌표계 3 " in run.why(nrb) and o.of(nrb) == [[f10(51, 8, 11)]], ([run.why("*DEFINE_COORDINATE_SYSTEM", i) for i in (0, 1)], run.why(nrb), o.of(nrb)))
 
     # LONG 덱의 강체 벽 — ID 줄은 열 칸 번호 뒤에 글이 붙는다
     wall = lambda i: ["*RIGIDWALL_PLANAR_ID", f10(i) + "w", "%20d" % 11, "".join("%20s" % x for x in (0.0, 0.0, -5.0, 0.0, 0.0, 1.0))]
@@ -960,10 +982,10 @@ def lost(run):
     # 옮긴 수는 파일에 있는 수다
     empty = ["*PART", "gone", f10(7, 98, 97), "gone too", f10(8, 98, 97), "kept", f10(9, 1, 1)]
     for name, cards, kw, n, left in (("요소도 섹션도 없는 파트", empty, "*PART", (3, 1), ["kept", f10(9, 1, 1)]), ("세트가 없는 질량", ["*SET_NODE_LIST", f10(5), f10(1, 2), "*ELEMENT_MASS_NODE_SET", mass(31, 5, "0.001"), mass(32, 6, "0.001")], "*ELEMENT_MASS_NODE_SET", (2, 1), [mass(31, 5, "0.001")]),
-                                     ("두 번 적은 절점", ["*NODE", node(201, 9, 9, 9), node(202, 9, 9, 8), node(201, 9, 9, 7)], "*NODE", (3, 2), [node(202, 9, 9, 8), node(201, 9, 9, 7)])):
+                                     ("두 번 적은 절점", ["*NODE", node(201, 9, 9, 9), node(202, 9, 9, 8), node(201, 9, 9, 7)], "*NODE", (3, 2), [node(202, 9, 9, 8), node(201, 9, 9, 7)])):       # 뒤 정의가 이긴 절점은 까닭을 말하고 뺐다 — 다른 대상처럼 approx 다
         rc, o, _ = run(BASE + cards)
         c = [x for x in run.rep["cards"] if x["keyword"] == kw][-1]
-        check("★%s — 파일에 남은 것만 옮긴 수로 센다" % name, (c["items"], c["written"]) == n and o.of(kw)[-1] == left and c["class"] == "dropped", (c, o.of(kw)[-1]))
+        check("★%s — 파일에 남은 것만 옮긴 수로 센다" % name, (c["items"], c["written"]) == n and o.of(kw)[-1] == left and c["class"] == ("approx" if kw == "*NODE" else "dropped") and "가운데" not in " ".join(c["why"]), (c, o.of(kw)[-1]))
     text = "%8d%16s%16.4f%16.4f"
     rc, o, _ = run(BASE + ["*NODE", text % (201, "1.x", 0, 0), node(202, 9, 9, 9)])
     check("★좌표가 수가 아닌 절점 줄 — 그 줄만 뺀다", o.of("*NODE")[1] == [node(202, 9, 9, 9)] and run.cls("*NODE", 1) == "dropped", o.of("*NODE"))

@@ -5,13 +5,14 @@
 //         쉼표로 적은 세트는 *SET_SEGMENT 가 멈추고(1903) *SET_NODE_GENERAL 도 멈추며(1906) _LIST_GENERATE · *SET_SEGMENT_GENERAL 은 다른 멤버가 된다
 //   세트  읽는 꼴은 그대로 두고, 읽지 못하거나 틀리게 읽는 꼴(*SET_PART_ADD · _GENERATE 는 강체 파트를 놓친다)은 푼 목록으로 적는다
 //   참조  뺀 세트 · 없는 파트 · 강체가 아닌 파트를 가리키는 속도 · 벽은 모델 전체에 걸리고 강제 운동 · 절점 강체는 사라진다 — 가리키는 카드까지 뺀다(더 뺄 것이 없을 때까지)
-//   겹침  같은 번호를 두 번 정의한 세트 · 곡선 · 좌표계 · 상자 · 강체 · 벽은 starter 가 멈추거나(오류 2000 · 79) 하나만 쓴다 — 글자는 두고 못 옮김으로 말한다
+//   겹침  같은 번호를 두 번 정의하면 앞의 것만 남긴다(laterCards). 세트 · 절점 강체 · 벽은 글자를 두고 못 옮김으로 말한다 — starter 가 멈추거나(오류 2000 · 79) 하나만 쓴다
 //   강체  구속 세트가 강체 절점의 일부만 담으면 그 구속이 사라지고, 강제 운동 세트는 강체를 움직이지 못한다
 #include "export/ExportLoads.h"
 #include "export/OpenRadiossWriter.h"
 
 #include "commands/contact_helpers.h"   // ct_parseContacts — 접촉 카드 자리의 정본
 #include "commands/kw_util.h"           // kw_setField — 칸 하나를 제자리에서
+#include "parser/MaterialIds.h"         // isStructuralKeyword
 #include "parser/NewNodeRefs.h"          // realField — 실수 하나를 칸에
 
 #include <algorithm>
@@ -471,6 +472,61 @@ void OrWriter::sets(Ledger& led) {
     }
 }
 
+// ── 두 번 정의한 번호 ───────────────────────────────────────────────────────
+
+std::pair<char, std::vector<OrWriter::Card>> OrWriter::definitions(size_t b) const {
+    const std::string kw = bareTitle(B(b).keyword);
+    const char k = starts(kw, "*DEFINE_CURVE") || starts(kw, "*DEFINE_TABLE") || starts(kw, "*DEFINE_FUNCTION") ? 'f'
+                   : starts(kw, "*DEFINE_COORDINATE_") ? 'c' : starts(kw, "*DEFINE_VECTOR") ? 'v' : starts(kw, "*DEFINE_SD_ORIENTATION") ? 'o' : starts(kw, "*DEFINE_BOX") ? 'b' : 0;
+    std::vector<Card> cards;
+    if (!k) return {k, cards};
+    const auto rows = cardsOf(b);
+    const size_t step = k == 'f' || (k == 'b' && kw != "*DEFINE_BOX") ? rows.size() : kw == "*DEFINE_COORDINATE_SYSTEM" ? 2 : 1;
+    for (size_t i = 0; i < rows.size(); i += step) cards.push_back({rows[i], {rows.begin() + static_cast<std::ptrdiff_t>(i), rows.begin() + static_cast<std::ptrdiff_t>(std::min(i + step, rows.size()))}});
+    return {k, cards};
+}
+
+// 앞에서 이미 정의한 번호의 카드(재질 · 섹션 · 파트 · 곡선 · 표 · 좌표계 · 벡터 · 상자)를 뺀다 — 어느 대상이든 앞 정의를 쓴다. 그대로면 starter 가 멈추거나(오류 79)
+// 말없이 하나만 쓴다(재질 · 섹션은 앞의 것 — 재 봄)
+void OrWriter::laterCards(Ledger& led) {
+    std::set<std::pair<char, int>> seen;
+    for (size_t b = 0; b < out_.size(); ++b) {
+        const std::string kw = bareTitle(B(b).keyword);
+        const auto d = dataOf(b);
+        if (d.empty()) continue;
+        auto [k, cards] = definitions(b);
+        if (kw == "*PART") {
+            k = 'P';
+            for (size_t i = 1; i < d.size(); i += 2) cards.push_back({d[i], {d[i - 1], d[i]}});
+        } else if (starts(kw, "*SECTION_")) {
+            k = 'S';
+            const size_t title = endsWith(B(b).keyword, "_TITLE") ? 1 : 0;
+            for (size_t i = title; i < d.size(); ++i) {
+                if (m_.sectionCards.count(d[i])) cards.push_back({d[i], title ? std::vector<size_t>{d[i - 1]} : std::vector<size_t>{}});
+                if (!cards.empty() && !(title && i + 1 < d.size() && m_.sectionCards.count(d[i + 1]))) cards.back().all.push_back(d[i]);
+            }
+        } else if (matids::isStructuralKeyword(kw)) {
+            k = 'M';
+            if (const auto rows = cardsOf(b); !rows.empty()) cards.push_back({rows[0], d});
+        }
+        const std::string name = starts(kw, "*DEFINE_TABLE") ? "TBID " : starts(kw, "*DEFINE_FUNCTION") ? "FID " : k == 'f' ? "LCID " : k == 'c' ? "CID " : k == 'b' ? "BOXID " :
+                                 k == 'P' ? "PID " : k == 'S' ? "SECID " : k == 'M' ? "MID " : "VID ";
+        for (const Card& c : cards) {
+            const int id = idOf(cut(b, c.line), 0);
+            if (id <= 0 || seen.insert({k, id}).second || !out_[b].keep) continue;
+            const std::string why = name + std::to_string(id) + kAgain;
+            if (cards.size() == 1) {
+                led.drop(static_cast<int>(b), why);
+                leaveOut(b, "an earlier card defines the same number");
+                break;
+            }
+            led.leave(static_cast<int>(b), Cls::Dropped, k == 'P' || k == 'S' ? "" : why, B(b).items ? 1 : 0);      // 파트 · 섹션은 읽는 쪽이 말했다
+            if (!out_[b].whole) cutLines(b, c.all);    // 새로 적은 섹션에는 앞 정의만 있다
+        }
+        if (out_[b].keep && !cards.empty() && !out_[b].whole && allCut(b)) leaveOut(b, "an earlier card defines the same number");
+    }
+}
+
 // ── 남긴 카드가 가리키는 것 ─────────────────────────────────────────────────
 
 void OrWriter::refs(Ledger& led) {
@@ -501,11 +557,8 @@ void OrWriter::refs(Ledger& led) {
                 if (endsWith(out_[b].changed ? out_[b].text[0] : kw, "_ID")) for (const size_t j : dataOf(b)) if (const auto r = cardsOf(b); std::find(r.begin(), r.end(), j) == r.end()) add(kw[1] == 'R' ? 'w' : 'l', b, j);
                 continue;
             }
-            const char k = starts(kw, "*DEFINE_CURVE") || starts(kw, "*DEFINE_TABLE") || starts(kw, "*DEFINE_FUNCTION") ? 'f'
-                           : starts(kw, "*DEFINE_COORDINATE_") ? 'c' : starts(kw, "*DEFINE_VECTOR") ? 'v' : starts(kw, "*DEFINE_SD_ORIENTATION") ? 'o' : starts(kw, "*DEFINE_BOX") ? 'b' : 0;
-            const auto rows = cardsOf(b);
-            if (!k || rows.empty()) continue;
-            for (size_t r = 0; r < (k == 'f' ? 1 : rows.size()); ++r) add(k, b, rows[r]);
+            const auto [k, cards] = definitions(b);
+            for (const Card& c : cards) add(k, b, c.line);
         }
     };
     // 가리키는 것이 낸 파일에 없으면 까닭, 있으면 빈 글자. 덱에 없는 번호인데 그 갈래에 번호를 풀지 못한 카드가 있으면 말만 하고 남긴다
@@ -599,8 +652,7 @@ void OrWriter::refs(Ledger& led) {
                         break;
                     }
                     cutLines(b, c.all);
-                    if (starts(kw, "*ELEMENT_")) ++left_[b];
-                    led.mark(bi, Cls::Dropped, why + " — 걸릴 데가 없는 줄이라 뺐다(그대로면 모델 전체에 걸리거나 starter 가 멈추거나 말없이 지나간다)");
+                    led.leave(bi, Cls::Dropped, why + " — 걸릴 데가 없는 줄이라 뺐다(그대로면 모델 전체에 걸리거나 starter 가 멈추거나 말없이 지나간다)", starts(kw, "*ELEMENT_") ? 1 : 0);
                 }
                 if (!out_[b].keep) break;
             }

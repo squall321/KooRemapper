@@ -1419,11 +1419,52 @@ def section_r(binary, wd):
     check("R-10 파일을 쓰지 않을 때도 말한다(strict)", rc == 1 and len(rep.get("warnings") or []) == 1 and "부피가 음수" in out, (rc, rep.get("warnings")))
 
 
+def section_s(binary, wd):
+    print("[S 네 대상의 같은 뜻 — 두 번 적은 번호 · *PART 없는 요소 · 옮긴 수 · 둘인 해석 카드]")
+    c = lambda *v, w=10: "".join("%*s" % (w, x) for x in v)
+    path = lambda n: os.path.join(wd, n)
+    say = lambda k: " ".join(k["why"])
+    grid = "*NODE\n" + "".join("%8d%16.9g%16.9g%16.9g\n" % ((i,) + tuple(p)) for i, p in enumerate(HEX, 1))
+    brick = lambda e, p: "*ELEMENT_SOLID\n" + ints([e, p] + list(range(1, 9))) + "\n"
+    part = lambda p, s, m: "*PART\np%d\n" % p + c(p, s, m) + "\n"
+    sec = lambda s, form: "*SECTION_SOLID\n" + c(s, form) + "\n"
+    mat = lambda m, e: "*MAT_ELASTIC\n" + c(m, "7.85E-9", e, 0.3) + "\n"
+    lc = lambda n, v: "*DEFINE_CURVE\n" + c(n) + "\n%20g%20g\n%20g%20g\n" % (0, 0, 1, v)
+    cs = lambda n, x: "*DEFINE_COORDINATE_VECTOR\n" + c(n, x, 1, 0, 0, 1, 0) + "\n"
+    end = lambda t: "*CONTROL_TERMINATION\n" + c(t) + "\n"
+    static = "*CONTROL_IMPLICIT_GENERAL\n" + c(1, 0.1) + "\n"
+    base = grid + brick(1, 1) + part(1, 1, 1) + sec(1, 1) + mat(1, 210000.0) + "*SET_NODE_LIST\n" + c(3) + "\n" + c(1, 2) + "\n*LOAD_NODE_POINT\n" + c(7, 1, 9, 5.0) + "\n*BOUNDARY_SPC_SET\n" + c(3, 2, 1) + "\n"
+    used = lc(9, 1.0) + cs(2, 1)
+    four = ("abaqus", "ansys", "gmsh", "openradioss")
+
+    def cards(text, kw, targets=four):
+        write(path("d.k"), "*KEYWORD\n" + text + "*END\n")
+        got = {}
+        for t in targets:
+            rc, out, m, rep = run(binary, wd, t)
+            got[t] = [(x["class"], x["items"], x["written"], say(x)) for x in rep["cards"] if x["keyword"] == kw]
+        return got
+
+    for name, kw, more in (("재질", "*MAT_ELASTIC", mat(1, 70000.0)), ("섹션", "*SECTION_SOLID", sec(1, 2)), ("파트", "*PART", part(1, 1, 1)), ("곡선", "*DEFINE_CURVE", lc(9, 3.0)), ("좌표계", "*DEFINE_COORDINATE_VECTOR", cs(2, 0))):
+        got = cards(base + used + more + static + end(1.0), kw, ("abaqus", "ansys", "openradioss"))
+        check("S-1 ★두 번 정의한 %s — 앞의 것을 옮기고, 뒤의 것은 못 옮김 · 옮긴 수 0 이며 앞 정의를 썼다고 한다" % name, all(len(r) == 2 and r[0][0] != "dropped" and "두 번" not in r[0][3] and r[1][0] == "dropped" and r[1][2] == 0 and
+              "두 번 정의한다 — 앞 정의를 썼다" in r[1][3] for r in got.values()), got)
+    got = cards(grid + "*NODE\n" + "%8d%16.9g%16.9g%16.9g\n" % (8, 0, 1, 1.5) + base[len(grid):] + used + static + end(1.0), "*NODE")
+    check("S-2 ★두 번 적은 절점 — 뒤 정의가 이기고, 네 대상이 같은 분류 · 수 · 말이다", all(r == got["abaqus"] for r in got.values()) and [r[:3] for r in got["abaqus"]] == [("approx", 8, 7), ("approx", 1, 1)] and "뒤 정의를 썼다" in got["abaqus"][0][3], got)
+    got = cards(base + brick(5, 7) + brick(6, 8) + used + static + end(1.0), "*ELEMENT_SOLID")
+    for i, pid in ((1, 7), (2, 8)):
+        want = "덱 결함 — *PART 카드가 덱에 없는 요소 1 개(PID %d)" % pid
+        check("S-3 ★*PART 카드가 덱에 없는 요소(PID %d) — 못 옮김이고 같은 말이다. 메시만 담는 gmsh 는 말만 한다" % pid, all(r[i][0] == ("exact" if t == "gmsh" else "dropped") and want in r[i][3] and r[i][1:3] == (1, 1) and r[0][0] == "exact" for t, r in got.items()), got)
+    got = cards(base + used + static + end(2.0) + end(1.0), "*CONTROL_TERMINATION", ("abaqus", "ansys"))
+    got.update(cards(base + used + end(2.0) + end(1.0), "*CONTROL_TERMINATION", ("openradioss",)))
+    check("S-4 ★끝 시각이 둘인 덱 — 뒤의 것을 쓰고 앞의 것을 같은 말로 알린다", all(r[0][0] == "approx" and r[0][3] == got["abaqus"][0][3] and "뒤의 것을 썼다" in r[0][3] and r[1][0] == "exact" for r in got.values()), got)
+
+
 def main():
     binary = os.path.abspath(sys.argv[1])
     root = tempfile.mkdtemp(prefix="export_solver_")
     try:
-        for name, fn in (("a", section_a), ("b", section_b), ("c", section_c), ("d", section_d), ("e", section_e), ("f", section_f), ("g", section_g), ("h", section_h), ("i", section_i), ("j", section_j), ("k", section_k), ("l", section_l), ("m", section_m), ("n", section_n), ("o", section_o), ("p", section_p), ("q", section_q), ("r", section_r)):
+        for name, fn in (("a", section_a), ("b", section_b), ("c", section_c), ("d", section_d), ("e", section_e), ("f", section_f), ("g", section_g), ("h", section_h), ("i", section_i), ("j", section_j), ("k", section_k), ("l", section_l), ("m", section_m), ("n", section_n), ("o", section_o), ("p", section_p), ("q", section_q), ("r", section_r), ("s", section_s)):
             wd = os.path.join(root, name)
             os.makedirs(wd)
             fn(binary, wd)

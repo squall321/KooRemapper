@@ -26,7 +26,7 @@ struct Row {
         const std::string t = i < f.size() ? deckscan::trim(f[i]) : std::string();
         double v = 0;
         if (!t.empty() && !carryover::realField(t, v)) {
-            if (bad && bad->empty()) *bad = "수가 아닌 칸이 있다(" + t + (t[0] == '&' ? " — 이 판은 변수를 풀지 않는다)" : ")");
+            if (bad && bad->empty()) *bad = "수가 아닌 칸이 있다(" + t + (t[0] == '&' ? " — 값을 모르는 변수다)" : ")");
             return 0;
         }
         return v;

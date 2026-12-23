@@ -148,6 +148,7 @@ struct Model {
     std::vector<int> conn;                     // 가운데 모델의 절점 차례
     std::map<int, Part> parts;                 // *PART 가 없는 파트(요소만 가리킨다)도 든다
     std::map<int, Section> sections;
+    std::map<size_t, int> sectionCards;        // 섹션 카드의 첫 줄(Deck::lines) → SECID — 두 번 정의한 번호의 뒤엣것까지
     std::map<int, Material> materials;
     std::vector<Set> sets;                     // 덱 차례
     std::vector<NodeFix> nodeFix;              // TC · RC 가 0 이 아닌 절점
@@ -171,6 +172,7 @@ struct Model {
 };
 
 double signedVolume(const Model& m, const Elem& e);      // 부피 요소의 부피 — 절점 차례가 뒤집혔으면 음수
+bool meshDeck(const Model& m);                           // 메시뿐인 덱(파트 · 섹션 · 재질 카드가 하나도 없다)인가
 
 // 덱을 읽어 가운데 모델을 짓는다. 읽을 수 없으면(못 찾은 인클루드 · *INCLUDE_TRANSFORM · 절점/요소 줄의 변수 참조 …) false 와 까닭
 // resolve 면 &변수를 먼저 값으로 적는다(resolveParameters) — 덱의 글자를 남기는 대상의 것이다

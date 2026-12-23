@@ -103,7 +103,7 @@ void readMaterials(Model& m) {
             const std::string t = static_cast<size_t>(c) < f.size() ? deckscan::trim(f[static_cast<size_t>(c)]) : std::string();
             double v = 0;
             if (!t.empty() && !carryover::realField(t, v) && k.noElastic.empty())
-                k.noElastic = std::string(what) + " 칸이 수가 아니다(" + t + (t[0] == '&' ? " — 이 판은 변수를 풀지 않는다)" : ")");
+                k.noElastic = std::string(what) + " 칸이 수가 아니다(" + t + (t[0] == '&' ? " — 값을 모르는 변수다)" : ")");
             return v;
         };
         if (!form || !form->ro) k.noElastic = "첫 카드에 밀도 · E · 푸아송비가 나란히 있는 재질이 아니다";

@@ -81,7 +81,6 @@ private:
     std::unordered_map<int, int> bodyOf_;  // 절점 → bodies_ 의 차례
     std::map<int, int> leadOf_;            // 강체 파트 · CNRB 의 PID → bodies_ 의 차례
     std::map<int, std::vector<uint32_t>> quad_;   // 블록 → 2차 셸 · 20 절점 육면체(Model::elems 차례)
-    std::map<size_t, size_t> left_;        // 블록 → 파일에서 뺀 것의 수(흐르는 파트의 요소 · 두 번 적은 절점의 앞 줄 · 파트 · 가리키는 것이 없는 질량)
     std::unordered_map<size_t, uint32_t> tri_;    // 삼각 셸 카드의 줄 → Model::elems 차례
     MaterialPlan mat_;                     // 탄성으로 대신할 재질 · 뺄 파트(흐르는 것)
     std::set<int> flow_;                   // 흐르는 파트 — 요소가 없는 것까지
@@ -116,6 +115,7 @@ private:
     std::vector<size_t> cardsOf(size_t b) const;
     std::vector<size_t> headsOf(size_t b, const std::vector<size_t>& rows, size_t period) const;   // 벌마다 첫 줄의 차례
     std::vector<Card> cardsWithId(size_t b) const;     // *BOUNDARY_SPC_* · *BOUNDARY_PRESCRIBED_MOTION_* · idPerCard — ID 줄이 벌마다 낄 수 있고 둘째 카드가 딸린다
+    std::pair<char, std::vector<Card>> definitions(size_t b) const;      // *DEFINE_* 의 갈래(rules/openradioss_refs.inc 의 글자)와 번호마다 한 벌
     std::vector<Card> nodalBodies(size_t b) const;     // *CONSTRAINED_NODAL_RIGID_BODY* — 강체마다 제목 · Card 1 · 옵션 카드
     std::vector<std::string>& textOf(size_t b) {
         Out& o = out_[b];
@@ -167,6 +167,7 @@ private:
     void shellPressure(Ledger& led);
     void substitute(size_t b, const Material& k, Ledger& led);
     void solidSection(size_t b, Ledger& led);
+    void laterCards(Ledger& led);
     void leaveOutFlow(Ledger& led);
     std::string checkParts(Ledger& led);
     void addNodeSet(int sid, const std::string& title, const std::vector<int>& ids);

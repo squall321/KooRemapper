@@ -314,8 +314,7 @@ void OrWriter::meshLines(size_t b, Ledger& led) {
         if (lost) rewrites_.push_back("*NODE 읽지 못한 절점 줄 " + std::to_string(lost) + " 개를 뺌");
         if (joined) rewrites_.push_back("*NODE 유리의 같은 자리 절점 " + std::to_string(joined) + " 개를 뺌");
         if (twice) {
-            left_[b] += twice;
-            led.mark(static_cast<int>(b), Cls::Exact, "두 번 적은 절점 " + std::to_string(twice) + " 개는 뒤의 것만 남겼다");
+            led.leave(static_cast<int>(b), Cls::Approx, "", twice);      // 까닭은 읽는 쪽이 붙였다
             rewrites_.push_back("*NODE 두 번 적은 번호 " + std::to_string(twice) + " 개를 뺌");
         }
         if (held) led.mark(static_cast<int>(b), Cls::Exact, "절점 카드의 구속 칸(TC · RC " + std::to_string(held) + " 절점)을 *BOUNDARY_SPC_SET 으로 옮겼다");
@@ -1079,8 +1078,7 @@ void OrWriter::leaveOutFlow(Ledger& led) {
         size_t sum = 0;
         std::string ids;
         for (const auto& [pid, k] : parts) { sum += k; ids += (ids.empty() ? "" : " · ") + std::to_string(pid); }
-        left_[static_cast<size_t>(b)] = sum;
-        led.mark(b, Cls::Dropped, "흐르는 파트 " + ids + " 의 요소 " + std::to_string(sum) + " 개를 파트째 뺐다");
+        led.leave(b, Cls::Dropped, "흐르는 파트 " + ids + " 의 요소 " + std::to_string(sum) + " 개를 파트째 뺐다", sum);
         if (sum + lostIn(static_cast<size_t>(b)) < B(static_cast<size_t>(b)).items) continue;
         out_[static_cast<size_t>(b)].keep = false;
         out_[static_cast<size_t>(b)].note = "$ [export_solver] left out: " + B(static_cast<size_t>(b)).keyword + " (" + std::to_string(B(static_cast<size_t>(b)).line) + ") - parts the material flows through";
@@ -1110,8 +1108,8 @@ void OrWriter::leaveOutFlow(Ledger& led) {
 
 // 재질 · 섹션이 파일에 없는 파트 — 요소가 없으면 뺀다. 요소가 있는데 받지 않는 섹션이면 까닭을 돌려준다. 덱에 카드가 아예 없는 파트는 적어 두기만 한다
 std::string OrWriter::checkParts(Ledger& led) {
-    std::map<int, std::set<int>> used;      // 파트 → 그 요소가 적힌 블록
-    for (const Elem& e : m_.elems) if (e.family != Family::Mass && e.family != Family::Plotel) used[e.pid].insert(e.block);
+    std::map<int, std::map<int, size_t>> used;      // 파트 → 그 요소가 적힌 블록 → 요소 수
+    for (const Elem& e : m_.elems) if (e.family != Family::Mass && e.family != Family::Plotel) ++used[e.pid][e.block];
     std::string bad;
     size_t n = 0;
     auto refuse = [&](int pid, const std::string& what) {
@@ -1131,11 +1129,12 @@ std::string OrWriter::checkParts(Ledger& led) {
     for (const auto& [pid, p] : m_.parts) {
         const bool has = used.count(pid) != 0;
         if (p.block < 0 && open_.count('P')) {
-            for (const int eb : used[pid]) led.mark(eb, Cls::Approx, "이 요소의 *PART 카드가 있는지 확인하지 못했다 — 번호를 풀지 못한 변수로 적은 *PART 가 있다");
+            for (const auto& [eb, k] : used[pid]) led.mark(eb, Cls::Approx, "이 요소의 *PART 카드가 있는지 확인하지 못했다 — 번호를 풀지 못한 변수로 적은 *PART 가 있다");
             continue;
         }
         if (p.block < 0) {                  // *PART 카드가 없는 요소
-            for (const int eb : used[pid]) led.mark(eb, Cls::Dropped, "이 요소의 *PART 카드가 덱에 없다 — starter 가 읽지 못한다(오류 402)");
+            for (const auto& [eb, k] : used[pid])
+                led.mark(eb, Cls::Dropped, (meshDeck(m_) ? "" : kDeckFault) + std::string("*PART 카드가 덱에 없는 요소 ") + std::to_string(k) + " 개(PID " + std::to_string(pid) + ") — starter 가 읽지 못한다(오류 402)");
             noMaterial_.push_back(pid);
             noSection_.push_back(pid);
             continue;
@@ -1177,29 +1176,19 @@ std::string OrWriter::checkParts(Ledger& led) {
     for (size_t b = 0; b < out_.size(); ++b) {
         if (!out_[b].keep || B(b).keyword != "*PART") continue;
         const auto d = dataOf(b);
-        std::set<size_t> cutLines;
         for (size_t i = 0; i + 1 < d.size(); i += 2) {
             const int pid = idOf(cut(b, d[i + 1]), 0);
+            if (isCut(b, d[i + 1])) continue;          // 두 번 적은 파트의 뒤엣것
             if (gone_.count(pid)) {
-                cutLines.insert(d[i]);
-                cutLines.insert(d[i + 1]);
-                ++left_[b];
-                led.mark(static_cast<int>(b), Cls::Dropped, flow_.count(pid) ? "재질이 메시를 지나 흐르는 파트(ALE · 오일러) " + std::to_string(pid) + " 를 요소째 뺐다 — starter 는 재질 없는 파트에서 멈춘다"
+                cutLines(b, {d[i], d[i + 1]});
+                led.leave(static_cast<int>(b), Cls::Dropped, flow_.count(pid) ? "재질이 메시를 지나 흐르는 파트(ALE · 오일러) " + std::to_string(pid) + " 를 요소째 뺐다 — starter 는 재질 없는 파트에서 멈춘다"
                                                                              : "요소가 없고 재질이나 섹션도 옮겨지지 않은 파트 " + std::to_string(pid) + " 를 뺐다");
             } else if (noEos.count(pid)) {
                 lineOf(b, d[i + 1]) = kw_setField(L()[d[i + 1]], 3 * width(b), width(b), "0");
                 led.mark(static_cast<int>(b), Cls::Exact, "파트 " + std::to_string(pid) + " 의 EOSID 를 0 으로 적었다 — 이 재질 · 요소는 상태식을 쓰지 않는다");
             }
         }
-        if (cutLines.empty()) continue;
-        std::vector<std::string>& t = textOf(b);
-        std::vector<std::string> left;
-        for (size_t j = 0; j < t.size(); ++j) if (!cutLines.count(B(b).begin + j)) left.push_back(t[j]);
-        t = left;
-        if (cutLines.size() >= d.size()) {
-            out_[b].keep = false;
-            out_[b].note = "$ [export_solver] left out: *PART (" + std::to_string(B(b).line) + ")";
-        }
+        if (allCut(b)) leaveOut(b, "no part in it could be used");
     }
     return std::string();
 }
@@ -1270,7 +1259,7 @@ std::string OrWriter::plan(Ledger& led) {
         if (r.empty()) continue;
         if (stop) { end_ = realOf(cut(b, r[0]), 0); stop_ = static_cast<int>(b); continue; }      // 둘이면 뒤의 것(Builder::readAnalysis 와 같다)
         nextCurve_ = std::max(nextCurve_, static_cast<int>(intOf(cut(b, r[0]), 0)));
-        if (starts(B(b).keyword, "*DEFINE_COORDINATE_")) for (const size_t j : r) coords_.insert(intOf(cut(b, j), 0));
+        if (const auto [k, cards] = definitions(b); k == 'c') for (const Card& c : cards) coords_.insert(intOf(cut(b, c.line), 0));
     }
     ++nextCurve_;
     nextMat_ = m_.materials.empty() ? 1 : m_.materials.rbegin()->first + 1;
@@ -1332,8 +1321,7 @@ std::string OrWriter::plan(Ledger& led) {
         if (modelOnly_ && (kw == "*CONTROL_TERMINATION" || kw == "*CONTROL_TIMESTEP")) o.keep = false;
         if (o.keep && kw == "*CONTROL_TERMINATION" && stop_ > static_cast<int>(b)) {      // starter 는 카드마다 /RUN 을 하나씩 쓴다(재 봄)
             leaveOut(b, "a later card sets the end time");
-            led.wrote(static_cast<int>(b));
-            led.mark(static_cast<int>(b), Cls::Approx, "뒤에 같은 카드가 또 있다 — 뒤의 것을 썼다(LS-DYNA 가 어느 쪽을 쓰는지는 매뉴얼에 없다)");
+            led.leave(static_cast<int>(b), Cls::Approx, kLastWins);
             continue;
         }
         if (const auto k = swap.find(b); k != swap.end()) { substitute(b, *k->second, led); continue; }
@@ -1359,6 +1347,7 @@ std::string OrWriter::plan(Ledger& led) {
         sectionNotes(b, led);
         otherNotes(b, led);
     }
+    laterCards(led);
     leaveOutFlow(led);
     const std::string refused = checkParts(led);
     refs(led);
@@ -1368,8 +1357,7 @@ std::string OrWriter::plan(Ledger& led) {
     rigidSets(led);
     for (const size_t b : carried) {
         if (led.entries()[b].cls == Cls::Dropped && !out_[b].keep) continue;      // 통째로 뺐다
-        const auto left = left_.find(b);
-        led.wrote(static_cast<int>(b), std::max<size_t>(B(b).items, 1) - lostIn(b) - (left == left_.end() ? 0 : left->second));
+        led.wrote(static_cast<int>(b), std::max<size_t>(B(b).items, 1) - lostIn(b) - led.entries()[b].left);
     }
     return refused;
 }
