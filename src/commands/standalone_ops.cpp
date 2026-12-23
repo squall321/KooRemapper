@@ -363,7 +363,7 @@ int runWrap(const std::string& yamlFile, ConsoleOutput& console) {
 
     WrapOperation op;
 
-    KooRemapper::YamlIn f(yamlFile);   // 논리 줄 — 여러 줄 값을 이어 읽는다(2026-12-04)
+    KooRemapper::YamlIn f(yamlFile, {}, {"target_pid", "center"});   // 논리 줄 — 여러 줄 값과 여러 줄 목록을 한 줄로 읽는다
     if (!f.is_open()) { console.error(f.error().empty() ? std::string("Cannot open: " + yamlFile) : f.error()); return 1; }
     KooRemapper::yamlSkipBOM(f);   // 윈도우 편집기가 붙인 BOM 이 첫 키를 망가뜨렸다
     auto keyGuard = standaloneKeys("wrap", {"target_pid", "axis", "tension", "center"});
@@ -1266,7 +1266,7 @@ int runIga(const std::string& yamlFile, ConsoleOutput& console) {
     y.resolveFiles(yamlFile);
     if (rejectMultiOperation(yamlFile, "iga", console)) return 1;
 
-    KooRemapper::YamlIn f(yamlFile);   // 논리 줄 — 여러 줄 값을 이어 읽는다(2026-12-04)
+    KooRemapper::YamlIn f(yamlFile, {}, {"targets/target_pids"});   // 논리 줄 — 여러 줄 값과 여러 줄 목록을 한 줄로 읽는다
     if (!f.is_open()) { console.error(f.error().empty() ? std::string("Cannot open: " + yamlFile) : f.error()); return 1; }
     KooRemapper::yamlSkipBOM(f);   // 윈도우 편집기가 붙인 BOM 이 첫 키를 망가뜨렸다
 

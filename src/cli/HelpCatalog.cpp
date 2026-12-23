@@ -122,6 +122,11 @@ void printOverview(std::ostream& os, const std::string& version) {
     os << "  - 수 목록 칸(load · boundary · rbe 의 direction 셋 · curve 항목 · wrap center · indent points 항목 둘)은 괄호 목록 꼴 [a, b(, c)] —\n";
     os << "    괄호가 아니거나 빈 목록 · 원소 수가 틀리면 「<키> 를 수 목록으로 읽지 못했다」 + 종료 코드 1(2026-12-13 — 전엔 말없이 버렸다).\n";
     os << "    YAML null(빈 값 key: · ~ · null)도 수 칸과 같이 종료 코드 1 — 주지 않으려면 키를 뺀다(2026-12-13)\n";
+    os << "  - 홑 값의 목록 칸(strip keywords · fillet faces · contact include/exclude · pids · mids · direction · center · parts · axis · pivot …)은\n";
+    os << "    한 줄 [a, b] 와 여러 줄 「- 값」(키보다 들여 써도 · 키와 같은 열에도)을 같은 뜻으로 읽는다(2026-12-23 — 전엔 칸에 따라 한 줄 꼴만\n";
+    os << "    읽어 여러 줄 목록을 말없이 버렸다). 「- 값」 자리가 홑 값이 아니면(빈 항목 · 키 · 겹친 목록) 줄 번호와 칸 이름을 말하고 종료 코드 1\n";
+    os << "    항목이 키 · 값 묶음인 목록(loads · boundaries · rbe · swaps · merge · layers …)도 대시를 키와 같은 열에 적어도 된다(PyYAML 의 기본\n";
+    os << "    꼴 — 전의 단독 boundary · rbe 는 그 목록을 통째로 버리고 종료 코드 0 이었다)\n";
     os << "  - 모르는 키는 키마다 [WARN] 한 줄 「[op] 모르는 키 X (비슷한 키: Y)」 — 종료 코드는 그대로(2026-12-03).\n";
     os << "    설정 오류로 멈출 때도 [ERROR] 보다 먼저 낸다(2026-12-04). assemble 항목 안에 둔 맨 위 키(strict_no_write …)도 경고한다(맨 위로 옮겨라).\n";
     os << "    id_floor · rebind_entities_after_remesh · cad_solid_merge_to_deck · apply_carryover_plan 은 거절(종료 코드 1)\n";

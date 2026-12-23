@@ -492,6 +492,22 @@ PyYAML(플랫폼 argbuild · pyKooCAE — 기본 폭 80)은 긴 값을 여러 �
 | 평문이 키보다 깊은 다음 줄로 | `expression: 0.5 * sin(…) +⏎      0.05 * x1/L1` | 공백 하나로 이음(빈 줄은 줄바꿈) |
 | 큰따옴표가 끝 `\` 로 | `output: "\uC544…\uB2C8\⏎  \uB2E4….k"` | `\` 뒤 줄바꿈은 지운다 · 다음 줄 앞 공백도 |
 | 따옴표가 그냥 다음 줄로 | `part_title: 'Adhesive … by the⏎      QA team, status: approved'` | 공백 하나로 이음 |
+| 홑 값의 목록을 여러 줄로(2026-12-23) | `keywords:⏎  - "*MAT_ELASTIC"⏎  - "*DEFINE_CURVE"` | `["*MAT_ELASTIC", "*DEFINE_CURVE"]` — 한 줄 꼴과 같다 |
+
+- **목록 칸은 한 줄 꼴과 여러 줄 꼴이 같은 뜻입니다(2026-12-23).** 대시는 키보다 들여 써도, 키와 같은 열에 두어도 됩니다(PyYAML 의 기본 꼴). 이 전
+  판은 칸마다 읽는 꼴이 달라, 한 줄 꼴만 아는 칸이 여러 줄 목록을 버렸습니다 — `assemble` 의 strip `keywords` 는 「strip 에는 keywords 목록이
+  필요하다」 며 멈췄고, 나머지는 **종료 코드 0** 이었습니다. fillet `faces` 는 모든 면을 둥글렸고, matswap `pids` · `mids` 는 번들을 덱 전체에
+  걸었고, load · boundary · rbe 의 `direction` 과 wrap `center` 는 준 값 대신 기본값을 썼습니다. 고친 칸은 `assemble` 의 `keywords` · `faces` ·
+  `pids` · `mids` · `center` · `direction` · `include` · `exclude` · iga 의 `targets[].target_pids` 와, 단독 strip · cclip 의 `keywords`, load ·
+  boundary · rbe 의 `direction`, wrap 의 `target_pid` · `center`, iga 의 `targets[].target_pids`, applyfold 묶음 파일의 `parts` · `axis` ·
+  `pivot` 입니다. 접촉의 `include` · `exclude` 는 목록이 아닌 한 낱말(`include: CLIP_1`)도 한 칸 목록으로 읽습니다 — 전의 `assemble` 은 그 줄을
+  버렸습니다.
+- **항목이 키 · 값 묶음인 목록**(`loads` · `boundaries` · `rbe` · `swaps` · `merge` · `layers` · `targets` · `material_cards` …)도 대시를 키와 같은
+  열에 적은 꼴(PyYAML 의 기본 꼴)을 들여 쓴 꼴과 같게 읽습니다 — 논리 줄 앞단이 그 목록을 두 칸 들여 쓴 꼴로 고쳐 넘깁니다. 이 전 판의 단독
+  `boundary` · `rbe` 는 그 꼴의 목록을 통째로 버리고 조건이 하나도 없는 덱을 냈고(종료 코드 0), 단독 `load` · `merge` · `matswap` 과 `assemble` 의
+  `layers` · `targets` 는 엉뚱한 글로 멈췄습니다. 플랫폼이 쓰는 설정은 늘 들여 쓴 꼴이라 걸리지 않았습니다.
+- 「- 값」 자리가 홑 값이 아니면(빈 항목 · `- a: 1` · `- [1, 2]`) `YAML N번째 줄: <키> 목록의 항목을 홑 값으로 읽지 못했다 …` 와 함께 종료 코드
+  1 이고 아무것도 쓰지 않습니다. 회귀 `test_yaml_block_lists.py`.
 
 - **블록 스칼라**(`|` · `>`) — 카드 키(`material_card` · `czm_material_card` · `material_cards` 항목)는 예전처럼 줄째 카드 규칙으로 읽습니다. 그
   밖의 키(`notes: |` 같은 메모)는 값을 YAML 대로 풀어 **한 값**으로 봅니다 — 안의 줄(`model: other.k` · `output: …`)을 키로 읽지 않습니다. 이 전
@@ -735,7 +751,7 @@ warpage · offset — 그 op 의 키와 공통 `E` · `nu`)의 수 칸은 값 **
     (종료 코드 0), `extract-surface --pid 1x` 는 파트 1 로 읽었습니다.
   - 회귀 `test_yaml_number_strict_ops.py`(사례 전수 × 변형 하나 S · 빈 값 N · extract-parts E · 받는 꼴 T · 범위 V).
 - **수 목록 칸**(2026-12-13 · 사용자 결정 Q5) — load · boundary · rbe 의 `direction`(수 셋) · load `curve` 항목 · wrap `center` · indent `points`
-  항목(수 둘)은 괄호 목록 꼴 `[a, b(, c)]` 에 수가 정해진 만큼 있어야 합니다. 괄호가 아니거나(`z` · `5` · `0.0 1.0` · `8, 6` · `(8, 6)`) 빈 목록 `[]` ·
+  항목(수 둘)은 괄호 목록 꼴 `[a, b(, c)]` 에 수가 정해진 만큼 있어야 합니다(`direction` · `center` 는 여러 줄 「- 값」 꼴도 — (p)). 괄호가 아니거나(`z` · `5` · `0.0 1.0` · `8, 6` · `(8, 6)`) 빈 목록 `[]` ·
   빈 칸(`[0, , 1]`) · 원소 수가 틀리면(`[0, 1]` · `[2, 9, 1]`) `<키> 를 수 목록으로 읽지 못했다 — '<값>'(괄호 목록 꼴로 수 N 개 — …)` 와 함께
   **종료 코드 1** · 산출 없음입니다(assemble · 단독 모두 — 단독 load · boundary · rbe 리더도). 원소가 수가 아니면(`[0, 0, 1x]`) 위의
   `<키> 를 수로 읽지 못했다` 입니다. 따옴표 원소와 YAML 흐름 목록의 끝 쉼표(`[0, 0, 1,]`)는 받습니다. 값이 YAML null(빈 값 `key:` · `~` ·
