@@ -32,8 +32,8 @@ void writeControlCards(std::ostream& out, const BatteryConfig& cfg) {
         out << "*CONTROL_DYNAMIC_RELAXATION\n"
             << "$#  nrcyck     drtol    drfctr    drterm    tssfdr    irelal     edttl    idrflg\n";
         snprintf(buf, sizeof(buf),
-                 "%10d%10.1E%10.4f%10.3f%10.4f%10d%10d%10d\n",
-                 cfg.drNrcyck, cfg.drTolerance, cfg.drFactor,
+                 "%10d%s%s%10.3f%10.4f%10d%10d%10d\n",
+                 cfg.drNrcyck, keepF(cfg.drTolerance, "%10.1E").c_str(), keepF(cfg.drFactor, "%10.4f").c_str(),
                  0.0, 0.0, 0, 0, 0);
         out << buf;
     }
@@ -51,8 +51,8 @@ void writeControlCards(std::ostream& out, const BatteryConfig& cfg) {
         << "$#  dtinit    tssfac      isdo    tslimt     dt2ms      lctm     erode     ms1st\n";
     double tslimt = 0.0;
     snprintf(buf, sizeof(buf),
-             "%10.3f%10.4f%10d%10.2E%10.2E%10d%10d%10d\n",
-             0.0, cfg.tssfac, 0, tslimt, cfg.dt2ms, 0, 1, 0);
+             "%10.3f%s%10d%10.2E%s%10d%10d%10d\n",
+             0.0, keepF(cfg.tssfac, "%10.4f").c_str(), 0, tslimt, keepF(cfg.dt2ms, "%10.2E").c_str(), 0, 1, 0);
     out << buf;
 
     // *CONTROL_SHELL  WRPANG ESORT IRNXX ISTUPD THEORY BWC MITER PROJ
@@ -137,9 +137,9 @@ void writeBoundaryCards(std::ostream& out, const BatteryConfig& cfg) {
             out << "$\n$ External pressure on pouch (LOAD_SEGMENT_SET)\n"
                 << "*LOAD_SEGMENT_SET\n"
                 << "$#    sid      lcid        sf        at        dt      ramp      stype     tmid\n";
-            snprintf(buf, sizeof(buf), "%10d%10d%10.4f%10.3f%10.4E%10d%10d%10d\n",
+            snprintf(buf, sizeof(buf), "%10d%10d%s%10.3f%10.4E%10d%10d%10d\n",
                      SID_SEG_POUCH_LOAD, LCID_INDENT_DISP,
-                     -cfg.externalPressure,
+                     keepF(-cfg.externalPressure, "%10.4f").c_str(),
                      0.0, 0.0, 0, 0, 0);
             out << buf;
         }

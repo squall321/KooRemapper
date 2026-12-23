@@ -402,16 +402,16 @@ static std::string ale_generateCLIS(const std::vector<int>& fsiPids,
             char buf[1024]; int n = 0;
             n += snprintf(buf+n, sizeof(buf)-n,
                 "*CONSTRAINED_LAGRANGE_IN_SOLID\n"
-                "$    SLAVE    MASTER     SSTYP    MSTYP    NQUAD    CTYPE    DIREC     MCOUP\n"
+                "$  LSTRSID    ALESID  LSTRSTYP   ALESTYP     NQUAD     CTYPE     DIREC     MCOUP\n"
                 "%10d%10d         1         1%10d%10d%10d         0\n",
                 fpid, apid, nquad, ctype, direc);
             n += snprintf(buf+n, sizeof(buf)-n,
-                "$      MC      NORM  NORMTYP     DAMP        K     HMIN     HMAX     PFAC\n"
-                "         0  0.000000         0  0.000000  0.000000  0.000000  0.000000%10.6f\n",
-                pfac);
+                "$    START       END      PFAC      FRIC    FRCMIN      NORM   NORMTYP      DAMP\n"
+                "       0.0       0.0%s       0.0       0.0         0         0       0.0\n",
+                kw_realKeep(pfac, "%10.6f").c_str());   // 예전엔 pfac 가 여덟째 칸(DAMP)에 들어갔다(2026-12-23)
             n += snprintf(buf+n, sizeof(buf)-n,
-                "$   ILEAK    PLEAK  LCIDPOR     NVENT   IBLOCK\n"
-                "         0  0.000000         0         0         0\n");
+                "$        K      HMIN      HMAX     ILEAK     PLEAK   LCIDPOR     NVENT    IBLOCK\n"
+                "       0.0       0.0       0.0         0       0.0         0         0         0\n");
             s += std::string(buf, n);
         }
     }
@@ -423,8 +423,8 @@ static std::string ale_generateDetonation(int pid, double x, double y, double z,
     n += snprintf(buf+n, sizeof(buf)-n,
         "*INITIAL_DETONATION\n"
         "$      PID         X         Y         Z        LT\n"
-        "%10d%10.4f%10.4f%10.4f%10.4f\n",
-        pid, x, y, z, lt);
+        "%10d%s%s%s%s\n",
+        pid, kw_realKeep(x, "%10.4f").c_str(), kw_realKeep(y, "%10.4f").c_str(), kw_realKeep(z, "%10.4f").c_str(), kw_realKeep(lt, "%10.4f").c_str());
     return std::string(buf, n);
 }
 

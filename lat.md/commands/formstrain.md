@@ -31,7 +31,7 @@ _Excerpted from [`KooRemapper_Manual.md`](../../docs/KooRemapper_Manual.md) §15
 ### 용도
 셸 메시의 **이면각(dihedral angle)**으로부터 굽힘 곡률을 계산하여
 등가 소성 변형률(EPS)을 `*INITIAL_STRESS_SHELL` 의 EPS 칸(응력 칸은 0 · 두께 점 T = ±1 둘)으로 출력합니다.
-재료 항복응력 sigy 는 `*MAT_024` 에서 읽어 EPS 스케일에 씁니다.
+재료 항복응력 sigy 는 `*MAT_024` 에서 읽어 EPS 스케일에 씁니다(인클루드까지. 재질을 못 찾은 파트는 `[WARN]` 뒤 건너뜁니다).
 
 ### 사용법
 

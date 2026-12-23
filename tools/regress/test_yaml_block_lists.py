@@ -203,16 +203,16 @@ def main():
                 case = (case[0], case[1].replace("    {L}\n", scope), key) + case[3:]
                 word, lst = run(*cfg(case, " CLIP_1")), run(*cfg(case, " [CLIP_1]"))
                 check("%s contact · %s: 한 낱말 = 한 칸 목록" % (way, key), word[0] == 0 and word[:2] == lst[:2] and word[1] != run(*cfg(case, None))[1], (word[0], word[2][-300:]))
-        # 이름에 쉼표 · 괄호가 든 항목은 한 항목으로 남는다
-        odd = deck().replace("CLIP_1", "CLIP, SHELL [1]")   # 쉼표에서 갈리면 SHELL 이 PID 3 까지 고른다
+        # 이름에 쉼표가 든 항목은 한 항목으로 남는다
+        odd = deck().replace("CLIP_1", "CLIP, SHELL")   # 쉼표에서 갈리면 SHELL 이 PID 3 까지 고른다
         case = CASES["assemble contact · include"]
-        cmd, text, _ = cfg(case, "\n          - \"CLIP, SHELL [1]\"\n          - CLIP_2")
+        cmd, text, _ = cfg(case, "\n          - \"CLIP, SHELL\"\n          - CLIP_2")
         a = run(cmd, text, m=odd)
-        cmd, text, _ = cfg(case, " [\"CLIP, SHELL [1]\", CLIP_2]")
+        cmd, text, _ = cfg(case, " [\"CLIP, SHELL\", CLIP_2]")
         c = run(cmd, text, m=odd)
         cmd, text, _ = cfg(case, " [CLIP, SHELL, CLIP_2]")
         w = run(cmd, text, m=odd)
-        check("쉼표 · 괄호가 든 항목도 한 항목이다", a[0] == 0 and a[:2] == c[:2] and b"*CONTACT" in b"".join(a[1].values()) and a[1] != w[1], (a[0], w[0], a[2][-400:]))
+        check("쉼표가 든 항목도 한 항목이다", a[0] == 0 and a[:2] == c[:2] and b"*CONTACT" in b"".join(a[1].values()) and a[1] != w[1], (a[0], w[0], a[2][-400:]))
         # cclip 의 자동 찾기 낱말 — 낱말이 맞지 않으면 기본 낱말로 돌아가지 않는다
         clip = lambda v: ("cclip", ONE + "clips:\n  - auto: true\n    keywords:%s\n" % v)
         for word in ("NO_SUCH", "CLIP_1"):

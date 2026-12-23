@@ -577,7 +577,7 @@ bool runOp(ModelAssembler& a, const std::string& yaml, const std::string& config
                 const bool sq = o.type == AssemblyOperation::SQUEEZE;
                 ok = sq ? a.applySqueeze(o.squeeze, cfg.E, cfg.nu) : a.applyIndent(o.indent, cfg.E, cfg.nu);
                 if (!ok) break;
-                if (cfg.operations.size() > 1) a.noteOpFinished(sq ? "squeeze" : "indent");
+                if (cfg.operations.size() > 1) a.noteOpFinished(sq ? "squeeze" : "indent", false);   // baseMesh_ 는 옮기기 전 기준이다
             }
             break;
         case AssemblyOperation::WRAP: ok = a.applyWrap(op.wrap, cfg.E, cfg.nu); break;

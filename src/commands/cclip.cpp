@@ -906,7 +906,7 @@ void cc_writeMatElastic(std::ostream& out, int mid, double rho, double E, double
     char buf[128];
     out << "*MAT_ELASTIC_TITLE\n" << name << "\n"
         << "$#   mid        ro         e        pr\n";
-    snprintf(buf, sizeof(buf), "%10d%10s%10.1f%10.4f\n", mid, bat::sciField(rho).c_str(), E, nu);
+    snprintf(buf, sizeof(buf), "%10d%10s%s%s\n", mid, bat::sciField(rho).c_str(), kw_realKeep(E, "%10.1f").c_str(), kw_realKeep(nu, "%10.4f").c_str());
     out << buf;
 }
 

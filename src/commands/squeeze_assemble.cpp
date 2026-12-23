@@ -6,6 +6,7 @@
 #include "parser/IncludeClosure.h" // 인클루드 절점을 옮겨야 하는지(B3)
 #include "util/YamlComment.h"
 #include "relax.h"
+#include "kw_util.h"   // kw_real — 값을 지키는 10 칸 글
 #include "core/Mesh.h"
 #include "parser/KFileReader.h"
 #include "parser/KFileWriter.h"
@@ -174,7 +175,21 @@ int runSqueeze(const std::string& meshFile, const std::string& configFile,
 
     // Determine material source
     bool hasYamlMaterial = config.hasMaterial();
-    bool hasKFileMaterial = (mesh.getMaterialCount() > 0);
+    // 파트의 재질 — 주 덱 · 인클루드(assemble 과 같은 읽기). 하나라도 못 찾으면 멈춘다(2026-12-23 — 예전엔 덱에 다른 재질이 있으면 그 파트의 응력을 말없이 뺐다)
+    std::map<int, MaterialData> partMats;
+    std::map<int, std::string> noMat;
+    if (!hasYamlMaterial && !config.strainMode) {
+        std::set<int> need;
+        for (const auto& pc : config.parts) if (!pc.hasSwelling()) need.insert(pc.pid);
+        std::vector<std::string> L;
+        {
+            std::ifstream mf(meshFile);
+            KooRemapper::yamlSkipBOM(mf);   // 맨 앞 BOM 은 건너뛴다(리더와 같다) — 안 떼면 `*KEYWORD LONG=Y` 를 못 알아봐 칸 폭이 틀린다
+            for (std::string l; std::getline(mf, l);) { if (!l.empty() && l.back() == '\r') l.pop_back(); L.push_back(l); }
+        }
+        partMats = ModelAssembler::partMaterialsIn(L, KooRemapper::include_closure::read(meshFile, L), {}, need, noMat);
+    }
+    bool hasKFileMaterial = (mesh.getMaterialCount() > 0 || !partMats.empty());
 
     if (hasYamlMaterial) {
         std::ostringstream oss;
@@ -190,6 +205,7 @@ int runSqueeze(const std::string& meshFile, const std::string& configFile,
         console.info("Add 'material:' section to YAML, include *MAT_ELASTIC in K-file, or set strain_mode: true");
         return 1;
     }
+    if (!noMat.empty()) { console.error(ModelAssembler::noMaterialText("squeeze", noMat)); return 1; }
 
     // Track shared nodes
     std::set<int> allSqueezeNodes;
@@ -351,7 +367,7 @@ int runSqueeze(const std::string& meshFile, const std::string& configFile,
         sf << "$ Source: " << configFile << "\n$\n";
         sf << "*INITIAL_STRAIN_SOLID\n";
         sf << "$#    eid    nint   nhisv   large\n";
-        sf << "$#       eps11        eps22        eps33        eps12        eps23        eps13\n";
+        sf << "$#   eps11     eps22     eps33     eps12     eps23     eps13\n";
         for (const auto& [eid, elem] : mesh.getElements()) {
             auto it = partConfigMap.find(elem.partId);
             if (it == partConfigMap.end()) continue;
@@ -363,14 +379,8 @@ int runSqueeze(const std::string& meshFile, const std::string& configFile,
                << std::setw(8)  << 1
                << std::setw(8)  << 0
                << std::setw(8)  << 0 << "\n";
-            // Card 2: reverse strain (eps_x/y/z negated, shear = 0)
-            sf << std::scientific << std::setprecision(4)
-               << std::setw(13) << -pc.eps_x
-               << std::setw(13) << -pc.eps_y
-               << std::setw(13) << -pc.eps_z
-               << std::setw(13) << 0.0
-               << std::setw(13) << 0.0
-               << std::setw(13) << 0.0 << "\n";
+            // Card 2: reverse strain (eps_x/y/z negated, shear = 0) — 10 칸 여섯(Vol_I). 예전엔 13 칸이라 읽으면 다른 값이었다(2026-12-23)
+            sf << kw_real(0.0 - pc.eps_x) << kw_real(0.0 - pc.eps_y) << kw_real(0.0 - pc.eps_z) << "       0.0       0.0       0.0\n";
             ++dynainElementCount;
         }
         sf << "*END\n";
@@ -394,12 +404,9 @@ int runSqueeze(const std::string& meshFile, const std::string& configFile,
             if (hasYamlMaterial) {
                 matE = config.E;
                 matNu = config.nu;
-            } else {
-                const MaterialData* matData = mesh.getElementMaterial(elem);
-                if (matData && matData->E > 0) {
-                    matE = matData->E;
-                    matNu = matData->nu;
-                }
+            } else if (const auto m = partMats.find(elem.partId); m != partMats.end()) {
+                matE = m->second.E;
+                matNu = m->second.nu;
             }
 
             if (matE <= 0) { results.invalidElements++; continue; }
@@ -825,6 +832,10 @@ int runAssemble(const std::string& configFile, const ConsoleOutput& console, boo
             ok = true;   // 아무것도 바꾸지 않는다 — 읽은 덱이 쓰기 경로를 그대로 지나간다
         }
 
+        // 이 처리가 지운 요소에 앞 처리의 초기 응력이 남으면 멈춘다(두 걸음과 같은 rc 1 · pid_refs: warn 이면 두 걸음처럼 경고만 — 2026-12-23)
+        const bool refsWarn = (op.type == AssemblyOperation::RESTACK && op.restack.pidRefs == "warn") ||
+                              (op.type == AssemblyOperation::MERGE && op.merge.pidRefs == "warn");
+        if (ok && assembler.resultsOnRemovedElements(asm_opLabel(op), refsWarn)) ok = false;
         if (!ok) return failRun((op.partNote.empty() ? "" : op.partNote + " — ") + assembler.getErrorMessage());
         // ★이 처리가 더한 요소 · 차수를 바꾼 요소에 이름을 단다 — 뒤 처리가 그것을 못 읽으면 그 이름으로 거절한다(사용자 결정 F2-2 · 2026-12-05)
         assembler.noteOpFinished(asm_opLabel(op));

@@ -186,7 +186,8 @@ KooRemapper는 LS-DYNA 메쉬 전처리 도구입니다.
     nu: <실수>                    # 포아송비
 
   * 파일 경로는 YAML 파일 기준 상대경로 또는 절대경로
-  * material 미지정 시 k파일 내 *MAT_ELASTIC 사용
+  * material 미지정 시 파트마다 제 재질(*MAT_ELASTIC · 024 · 020 · 006 · 027, 인클루드까지) 사용.
+    초기 응력을 셀 재질을 못 찾으면 종료 코드 1, 출력 없음
   * dynamic_relaxation: true 시 *CONTROL_DYNAMIC_RELAXATION(IDRFLG 1),
     *CONTROL_TERMINATION(endtim=0) 자동 삽입.
     기존 *CONTROL_TERMINATION이 있으면 endtim=0으로 교체됨.
@@ -343,7 +344,7 @@ KooRemapper는 LS-DYNA 메쉬 전처리 도구입니다.
     κ = -h''(d) (프로파일 곡률), ε = -d·κ (d: 중립면 거리).
     역방향 초기응력 → DR로 변형 유지.
     곡률 cap: 최대 변형률 5% (singularity 방지).
-    K파일 내 *MAT_ELASTIC 또는 YAML material 섹션 사용.
+    YAML material 섹션, 없으면 그 파트의 재질 사용 (둘 다 없으면 종료 코드 1).
 
   동작:
     1) plane → 면내 축, 법선 축 결정
@@ -379,7 +380,7 @@ KooRemapper는 LS-DYNA 메쉬 전처리 도구입니다.
     - 지정된 값 미만의 곡률은 무시 (노이즈 필터)
 
   * 재료 정보: K파일의 *MAT_024 (MAT_PIECEWISE_LINEAR_PLASTICITY)에서
-    항복 응력(sigy) 자동 조회
+    항복 응력(sigy) 자동 조회 (인클루드까지. 재질을 못 찾은 파트는 [WARN] 뒤 건너뜀)
   * NPLANE=1, NTHICK=2 (T=-1,+1)로 쉘 적분점 설정
 
 [tet10 / hex20 / quad8 / tria6]

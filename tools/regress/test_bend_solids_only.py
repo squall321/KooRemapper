@@ -59,12 +59,12 @@ def main():
     b = os.path.abspath(sys.argv[1])
     d = tempfile.mkdtemp(prefix="bso_")
 
-    def run(way, kinds, target, mode="stress", before=()):
+    def run(way, kinds, target, mode="stress", before=(), material=True):
         for f in os.listdir(d):
             os.remove(os.path.join(d, f))
         open(os.path.join(d, "m.k"), "w").write(deck(kinds))
         op = ["%s", "plane: xy", "mode: " + mode, "source: formula", 'expression: "0.02*x1*x1"'] + (["target_pid: " + target] if target else [])
-        mat = "material:\n  E: 1000\n  nu: 0.3\n"
+        mat = "material:\n  E: 1000\n  nu: 0.3\n" if material else ""
         if way == "assemble":
             y = "base_model: m.k\noutput: o\ndynain_embed: true\n" + mat + "operations:\n" + "".join("  - %s\n" % x if x.startswith("type") else "    %s\n" % x for x in before)
             y += "  - type: bend\n" + "".join("    %s\n" % x for x in op[1:])
@@ -126,6 +126,9 @@ def main():
         rc, out, made, L = run("assemble", {1: "solid", 2: "shell"}, "", before=off)
         has = [l for l in L if l.startswith("*ELEMENT_TSHELL")]
         check("assemble — 앞 단계가 더한 두께 셸에도 쓰지 않는다", rc == 0 and has and [e for _, e in stressed(L)] == [1, 2, 3, 4] and any("두께 셸 4 개" in x for x in warns(out)), (rc, bool(has), stressed(L), warns(out), out[-600:]))
+        # 응력을 셈하지 않는 셸의 재질은 묻지 않는다 — 더한 두께 셸의 재질에서 E 를 읽을 수 없다
+        rc, out, made, L = run("assemble", {1: "solid", 2: "shell"}, "", before=[x.replace("*MAT_ELASTIC", "*MAT_NULL") if "MAT_" in x else "  @MID@     7.8e-9" if "@MID@" in x else x for x in off], material=False)
+        check("assemble — 뛰는 두께 셸의 재질을 못 읽어도 솔리드의 응력은 쓴다", rc == 0 and [e for _, e in stressed(L)] == [1, 2, 3, 4], (rc, stressed(L), out[-500:]))
         # 앞 단계가 더한 솔리드 — 원래 덱에는 없는 파트다
         off = [x for x in off if not x.startswith("element_type")]
         rc, out, made, L = run("assemble", {1: "solid", 2: "shell"}, "9", before=off)

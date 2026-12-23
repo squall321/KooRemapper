@@ -214,7 +214,8 @@ def part_d(d):
     print("[D] matdb — 같은 읽개를 쓰는 자리")
     # 재료 DB 는 저장소의 것을 적는다 — 빼면 바이너리 옆 materials/ 에 기대어, 그 폴더가 없는 빌드 트리에서 거짓으로 빨갛다
     db = os.path.join(HERE, "..", "..", "materials", "material_db.json")
-    y = "model: m.k\noutput: o.k\ndatabase: \"%s\"\nmat_type: MAT_ELASTIC\nthermal: true\nmaterials:\n  - mid: 1\n    match: \"SUS304\"\n" % os.path.abspath(db)
+    # mid 만 적는다 — DB 1 번은 열 카드가 있다(match 를 함께 적으면 그 이름의 DB 재질이 들어가고 SUS304 에는 열 카드가 없다)
+    y = "model: m.k\noutput: o.k\ndatabase: \"%s\"\nmat_type: MAT_ELASTIC\nthermal: true\nmaterials:\n  - mid: 1\n" % os.path.abspath(db)
     base = None
     for form in FORMS:
         rc, B, log = run(d, ["matdb", "a.yaml"], {"m.k": deck(form), "a.yaml": y})

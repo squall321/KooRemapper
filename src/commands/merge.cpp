@@ -7,6 +7,7 @@
 #include "parser/IdAllocator.h"   // limitWhy — 정수 상한 까닭 글 · warnGaps
 #include "parser/MaterialIds.h"   // matids::maxId — 새 MID 의 바닥
 #include "merge.h"
+#include "kw_util.h"   // kw_realKeep · kw_realNear — 실수 칸의 값을 지킨다
 #include "util/YamlComment.h"
 #include "util/YamlUnknownKey.h"   // 모르는 키 경고 한 줄(D12)
 #include "cli/ConsoleOutput.h"
@@ -1495,8 +1496,8 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console, bool strictNoW
         gen << gr.name << "\n";
         char buf[256];
         // LS-DYNA 10-char fixed fields: MID, RO, E, PR
-        snprintf(buf, sizeof(buf), "%10d%10.3E%10.1f%10.4f       0.0       0.0       0.0",
-                 gr.mid, gr.matProps.rho, gr.matProps.E, gr.matProps.nu);
+        snprintf(buf, sizeof(buf), "%10d%10.3E%s%s       0.0       0.0       0.0",   // 섞은 값 — kg-m-s 의 E 2.1e11 은 열네 자, GPa 의 0.02 는 0.0 이었다
+                 gr.mid, gr.matProps.rho, kw_realNear(gr.matProps.E, "%10.1f").c_str(), kw_realNear(gr.matProps.nu, "%10.4f").c_str());
         gen << "$#     mid        ro         e        pr        da        db  not used\n";
         gen << buf << "\n";
 

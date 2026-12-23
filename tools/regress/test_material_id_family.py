@@ -457,8 +457,9 @@ def part_e(binary, tmp):
         open(p, "w", encoding="utf-8").write(edit(body))
         os.makedirs(os.path.join(d, "materials"))
         shutil.copy(os.path.join(REPO, "materials", "material_db.json"), os.path.join(d, "materials"))
+        # mid 만 적는다 — DB 1 번은 열 카드가 있다(match 를 함께 적으면 그 이름의 DB 재질이 들어가고 SUS304 에는 열 카드가 없다)
         open(os.path.join(d, "m.yaml"), "w").write("model: box.k\noutput: o.k\nmat_type: MAT_ELASTIC\n" + extra +
-                                                   "materials:\n  - mid: 1\n    match: \"SUS304\"\n")
+                                                   "materials:\n  - mid: 1\n")
         rc, out = run(binary, d, "matdb", "m.yaml")
         o = os.path.join(d, "o.k")
         cards = first_ids(o, kw) if tag != "3" else first_ids(o, "*MAT_THERMAL_ISOTROPIC")
@@ -494,8 +495,9 @@ def part_e(binary, tmp):
         box(binary, d, other)
         os.makedirs(os.path.join(d, "materials"))
         shutil.copy(os.path.join(REPO, "materials", "material_db.json"), os.path.join(d, "materials"))
+        # mid 만 적는다 — DB 1 번은 열 카드가 있다(match 를 함께 적으면 그 이름의 DB 재질이 들어가고 SUS304 에는 열 카드가 없다)
         open(os.path.join(d, "m.yaml"), "w").write("model: box.k\noutput: o.k\nmat_type: MAT_ELASTIC\n" + extra +
-                                                   "materials:\n  - mid: 1\n    match: \"SUS304\"\n")
+                                                   "materials:\n  - mid: 1\n")
         rc, out = run(binary, d, "matdb", "m.yaml")
         o = os.path.join(d, "o.k")
         t01, tm = first_ids(o, "*MAT_T01"), part_tmids(o)

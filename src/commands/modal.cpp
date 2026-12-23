@@ -52,8 +52,9 @@ static std::string modal_generateCards(int nmode, double fmin, double fmax,
     n += snprintf(buf+n, sizeof(buf)-n,
         "*CONTROL_IMPLICIT_EIGENVALUE\n"
         "$      NEIG    CENTER     LFLAG    LFTEND     RFLAG    RHTEND    EIGMTH    SHFSCL\n"
-        "%10d%10.4f%10d%10.4f%10d%10.4f%10d  0.000000\n",
-        nmode, center, lflag, fmin, rflag, fmax, eigmth);
+        "%10d%s%10d%s%10d%s%10d  0.000000\n",
+        nmode, kw_realKeep(center, "%10.4f").c_str(), lflag, kw_realKeep(fmin, "%10.4f").c_str(),
+        rflag, kw_realKeep(fmax, "%10.4f").c_str(), eigmth);   // 고정 소수면 fmax 100000 Hz 부터 열한 자다
     n += snprintf(buf+n, sizeof(buf)-n,
         "*CONTROL_IMPLICIT_SOLUTION\n"
         "$   NSOLVR    ILIMIT    MAXREF     DCTOL     ECTOL     RCTOL     LSTOL    ABSTOL\n"

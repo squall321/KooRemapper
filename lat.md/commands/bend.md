@@ -43,7 +43,7 @@ KooRemapper.exe bend <config.yaml>
 ```yaml
 base_model: flat.k
 output: bent
-material:                   # 선택 — 생략하면 대상 파트의 *MAT_ELASTIC
+material:                   # 선택 — 생략하면 파트마다 제 재질(인클루드까지 · 못 찾으면 종료 코드 1)
   E: 210000
   nu: 0.3
 operations:

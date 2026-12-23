@@ -67,7 +67,7 @@ boundaries:
 | 파라미터 | 설명 |
 |----------|------|
 | `part` | 경계 대상 파트 ID |
-| `dof` | 구속 자유도 — `all`(6 DOF 전체) / `x`·`y`·`z`(단일 병진) / `xy`·`xz`·`yz`·`xyz`(다중 병진) |
+| `dof` | 구속 자유도 — `all`(6 DOF 전체) / `x`·`y`·`z`(단일 병진) / `xy`·`xz`·`yz`·`xyz`(다중 병진 — 글자 차례는 상관없다) / `rx`·`ry`·`rz` / `custom`. 그 밖의 낱말은 종료 코드 1 |
 | `direction` | 면 선택 방향 벡터 (`select: direction` 에서만 쓰임) |
 | `select` | `direction`(방향 면) / `all`(파트 노출면 전체) / `set`(기존 `*SET_NODE`, `set_id` 필수) |
 | `angle` | 면 선택 각도 허용치(°) |
