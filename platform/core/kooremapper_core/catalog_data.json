@@ -13992,7 +13992,7 @@
           "type": "number",
           "required": false,
           "default": "69000",
-          "desc": "Young's modulus for Al foil (MPa)"
+          "desc": "Young's modulus for Al foil (MPa). Given E or nu also sets G = E / 2(1+nu) of *MAT_JOHNSON_COOK and the merge_cc composite (since 2026-12-23)"
         },
         {
           "path": "materials.al_cc.nu",
@@ -14020,7 +14020,7 @@
           "type": "number",
           "required": false,
           "default": "110000",
-          "desc": "Young's modulus for Cu foil (MPa)"
+          "desc": "Young's modulus for Cu foil (MPa). Given E or nu also sets G = E / 2(1+nu) of *MAT_JOHNSON_COOK and the merge_cc composite (since 2026-12-23)"
         },
         {
           "path": "materials.cu_cc.nu",

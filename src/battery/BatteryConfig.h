@@ -58,26 +58,7 @@ struct BatteryMatCC {
     double TR     = 298.15;    // room temp K
     double CP     = 903.0e6;   // specific heat mJ/ton·K
     double cond   = 237.0;     // W/m·K (thermal, Phase 2)
-};
-
-// ── Material: CuAl composite CC (MID=9, merge_cc mode) ───────
-// Weighted average: Cu 40% + Al 60% (by volume)
-struct BatteryMatCuAl : public BatteryMatCC {
-    BatteryMatCuAl() {
-        rho  = 0.4*8.96e-9 + 0.6*2.70e-9;  // ~5.206e-9 ton/mm³
-        E    = 0.4*110000.0 + 0.6*69000.0;  // 85400 MPa
-        nu   = 0.4*0.34     + 0.6*0.33;     // 0.334
-        G    = E / (2.0*(1.0+nu));
-        A    = 0.4*90.0  + 0.6*70.0;        // 78 MPa
-        B    = 0.4*292.0 + 0.6*110.0;       // 182.8 MPa
-        N    = 0.4*0.31  + 0.6*0.18;        // 0.232
-        C    = 0.4*0.025 + 0.6*0.014;       // 0.0184
-        M    = 0.4*1.09  + 0.6*1.0;         // 1.036
-        TM   = std::min(1357.0, 933.0);      // lower melt point (Al limited)
-        TR   = 298.15;
-        CP   = 0.4*385.0e6 + 0.6*903.0e6;   // 695.8e6 mJ/ton·K
-        cond = 0.4*401.0   + 0.6*237.0;     // 302.6 W/m·K
-    }
+    bool elasticGiven = false; // YAML 이 E 나 nu 를 주었다 — 그러면 G 는 E / 2(1 + nu) 다(설정을 다 읽은 뒤)
 };
 
 struct BatteryMatCu : public BatteryMatCC {
@@ -95,6 +76,27 @@ struct BatteryMatCu : public BatteryMatCC {
         TM   = 1357.0;
         CP   = 385.0e6;
         cond = 401.0;
+    }
+};
+
+// ── Material: CuAl composite CC (MID=9, merge_cc mode) ───────
+// Weighted average: Cu 40% + Al 60% (by volume)
+struct BatteryMatCuAl : public BatteryMatCC {
+    BatteryMatCuAl() { mix(BatteryMatCu(), BatteryMatCC()); }
+    // 설정을 다 읽은 뒤 준 물성으로 다시 섞는다 — 예전엔 materials.al_cc · cu_cc 의 값이 섞은 재질에 닿지 않았다(2026-12-23)
+    void mix(const BatteryMatCC& cu, const BatteryMatCC& al) {
+        rho  = 0.4*cu.rho  + 0.6*al.rho;    // ~5.206e-9 ton/mm³
+        E    = 0.4*cu.E    + 0.6*al.E;      // 85400 MPa
+        nu   = 0.4*cu.nu   + 0.6*al.nu;     // 0.334
+        G    = E / (2.0*(1.0+nu));
+        A    = 0.4*cu.A    + 0.6*al.A;      // 78 MPa
+        B    = 0.4*cu.B    + 0.6*al.B;      // 182.8 MPa
+        N    = 0.4*cu.N    + 0.6*al.N;      // 0.232
+        C    = 0.4*cu.C    + 0.6*al.C;      // 0.0184
+        M    = 0.4*cu.M    + 0.6*al.M;      // 1.036
+        TM   = std::min(cu.TM, al.TM);      // lower melt point (Al limited)
+        CP   = 0.4*cu.CP   + 0.6*al.CP;     // 695.8e6 mJ/ton·K
+        cond = 0.4*cu.cond + 0.6*al.cond;   // 302.6 W/m·K
     }
 };
 
