@@ -6,7 +6,7 @@
   입력 지문(input 파일)이 그대로라 자동 규칙이 헛돌지 않고, 같은 본문은 같은 자리다. 인클루드 덱이면 `flatten_includes: true`(후보 덱은 닫힘을
   펼친 한 파일 — VA op 꼴). 후보 하나라도 거절이면 op 은 rc 1 이지만 지은 덱은 남고 러너가 variant 로 올린다(VA 결정).
 - E1 — 자식 세션은 기준 세션의 주인 · 보이기 · task_key · dev_rev 를 물려받고 후보 덱 하나를 입력으로 두며, derived_from 은 {session_id: 기준 세션,
-  plan_key: 값 지문 12, step_forge_project: 기준 세션 linked_cad 의 과제, at, by, state: final}. 인클루드 덱 후보는 묶음 B 의 펼치기로 — 후보 덱과
+  plan_key: 값 지문 12, step_forge_project: 기준 세션 linked_cad 의 과제, at, by, state: final, kind: variant}. 인클루드 덱 후보는 묶음 B 의 펼치기로 — 후보 덱과
   기준 세션의 인클루드 파일을 carryover 로 두고 펼침 잡(strip flatten_includes — 잡 id 는 derived_from.flatten_job_id)이 한 파일로 펼치면 그
   덱이 입력이 된다. 같은 덱(같은 값 지문 · 같은 덱 sha256 — 일괄이 달라도)을 다시 올리면 처음 자식 세션을 돌려주고(사용자 결정 12-20 Q-A (나)),
   자식은 기준 세션의 linked_cad 도 물려받는다(검토 D1).
@@ -179,7 +179,7 @@ async def promote(db, user: User, session_id: str, file_id: int, *, name: str | 
                     task_key=base.task_key, dev_rev=base.dev_rev,
                     linked_cad=dict(cad) if cad.get("project_id") else None,          # 검토 D1 — 서비스 읽기 · links.step_forge 가 선다
                     derived_from={"session_id": base_id, "plan_key": fp, "step_forge_project": cad.get("project_id") or None,
-                                  "at": now_iso(), "by": user.email, "state": "final"})
+                                  "at": now_iso(), "by": user.email, "state": "final", "kind": "variant"})
     db.add(child)
     await db.flush()
     import asyncio

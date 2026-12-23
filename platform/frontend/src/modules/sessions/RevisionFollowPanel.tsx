@@ -53,6 +53,7 @@ function Summary({ data }: { data: SessionLineage }) {
   return (
     <div className="space-y-2">
       <div className="text-muted">계획 줄 — {counts || '없음'}{results && <> · 결과 — {results}</>}</div>
+      {!!s.left_out && <div className="text-warning">덱에 넣지 않은 새 파트 {s.left_out}개 — 파트마다의 까닭은 적용 보고의 새 파트 줄에 있습니다.</div>}
       {s.ok !== undefined && (
         <div className="flex flex-wrap gap-x-3">
           <span>보고 {s.ok ? '통과' : '거절'} · 덱 {s.output_written ? '씀' : '안 씀'}</span>

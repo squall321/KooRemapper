@@ -23,9 +23,12 @@
     mcp_server/venv/bin/python mcp_server/deckops_smoke.py
 """
 import asyncio
+import json
 import os
 import sys
 from pathlib import Path
+
+import httpx
 
 sys.path.insert(0, str(Path(__file__).parent))
 import smoke as S
@@ -84,6 +87,56 @@ def chk(name, cond, detail=""):
         print("      %s" % str(detail)[:400])
 
 
+async def _wait(s, jid):
+    """잡이 끝날 때까지(60초) — 마지막으로 읽은 잡."""
+    j = None
+    for _ in range(60):
+        j = S._data(await s.call_tool("get_job", {"job_id": jid}))
+        if not isinstance(j, dict) or j.get("status") in ("succeeded", "failed"):
+            break
+        await asyncio.sleep(1)
+    return j
+
+
+async def export_and_tables(s, pat):
+    """솔버 내보내기 넷과 덱 표(OData) — 전용 도구 · 전용 주소라 위 `CASES` 로는 닿지 않는다(12-23)."""
+    deck = REPO / "examples" / "export_solver" / "03_contact_tie.k"
+    sess = S._data(await s.call_tool("create_session", {"name": "deckop_export_solver"}))
+    sid = sess.get("id") if isinstance(sess, dict) else None
+    chk("export_solver: 세션 생성", bool(sid), sess)
+    if not sid:
+        return
+    up = S._data(await s.call_tool("upload_local_path", {"session_id": sid, "path": str(deck)}))
+    fid, report_fid = (up.get("id") if isinstance(up, dict) else None), None
+    for target, ext in (("abaqus", ".inp"), ("ansys", ".cdb"), ("gmsh", ".msh"), ("openradioss", ".k")):
+        job = S._data(await s.call_tool("export_solver", {"session_id": sid, "model": deck.name, "target": target}))
+        done = await _wait(s, job["id"]) if isinstance(job, dict) and job.get("id") else job
+        chk(f"export_solver {target}: succeeded", isinstance(done, dict) and done.get("status") == "succeeded", done)
+        want, files = (job.get("export") or {}, {}) if isinstance(job, dict) else ({}, {})
+        if want:
+            outs = await s.call_tool("get_job_outputs", {"job_id": job["id"]})
+            rows = [json.loads(b.text) for b in outs.content if getattr(b, "type", None) == "text"]   # 목록은 줄마다 글 하나로 온다
+            files = {f["filename"]: f["id"] for f in rows}
+        chk(f"export_solver {target}: {ext} 와 보고가 왔다", str(want.get("file", "")).endswith(ext) and {want.get("file"), want.get("report")} <= set(files), (want, files))
+        report_fid = files.get(want.get("report"), report_fid)
+    async with httpx.AsyncClient(base_url=S.API, timeout=60) as c:
+        bearer = {"Authorization": f"Bearer {pat}"}
+        root = f"/sessions/{sid}/files/{fid}/odata"
+        r = await c.get(root, headers=bearer)
+        names = {e["name"] for e in r.json().get("value", [])} if r.status_code == 200 else set()
+        chk("덱 표: 표 목록", {"Parts", "Materials", "Contacts", "Nodes", "Elements"} <= names, r.text[:300])
+        r = await c.get(f"{root}/Elements/$count", headers=bearer)
+        chk("덱 표: 요소 수", r.status_code == 200 and r.text.isdigit() and int(r.text) > 0, r.text[:300])
+        r = await c.get(f"{root}/Parts", headers=bearer, params={"$filter": "n_elems gt 0", "$select": "pid,mass"})
+        chk("덱 표: 걸러 읽기", r.status_code == 200 and len(r.json()["value"]) > 0, r.text[:300])
+        r = await c.get(f"/sessions/{sid}/files/{report_fid}/odata/ExportKeywords", headers=bearer)
+        chk("덱 표: 내보내기 보고", r.status_code == 200 and len(r.json()["value"]) > 0, r.text[:300])
+        if S.API.startswith("http://"):   # https 가 아니면 토큰을 되묻지 않고 끝낸다(사용자 결정 12-22) — 가짜 비밀번호로 잰다
+            r = await c.get(root, auth=("excel", "kr_smoke_not_a_token"))
+            chk("덱 표: http 의 Basic 로그인은 403 · 되묻지 않는다", r.status_code == 403 and "www-authenticate" not in r.headers, (r.status_code, r.text[:200]))
+    await s.call_tool("delete_session", {"session_id": sid})
+
+
 async def main():
     missing = [str(d) for _, d, _, _ in CASES if not d.exists()]
     if missing:
@@ -130,6 +183,9 @@ async def main():
                     outs = await s.call_tool("get_job_outputs", {"job_id": jid})
                     chk(f"{op}: 산출물이 왔다", len(outs.content) >= 1, len(outs.content))
                     await s.call_tool("delete_session", {"session_id": sid})
+                chk("export_solver 도구가 있다", "export_solver" in tools)
+                if "export_solver" in tools:
+                    await export_and_tables(s, pat)
     finally:
         if tid:
             S._revoke_token(tid)

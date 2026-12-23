@@ -145,7 +145,10 @@ async def test_k1_derive_builds_a_new_session_applies_the_plan_and_shows_in_auto
         # 잡 전 — 입력 덱이 없다(옛 덱이 자동 규칙에 잡히지 않는다)
         items = [i for i in (await auto.changes(db, u, since=None, limit=500))["items"] if i["subject"]["refs"]["dynaforge"] == new.id]
         assert len(items) == 1 and items[0]["inputs"] == [] and items[0]["ready"] == {"deck_ready": False, "final": True}
-        assert items[0]["lineage"] == {"derived_from": prior.id, "state": "final", "plan_key": pk}
+        assert items[0]["lineage"] == {"derived_from": prior.id, "state": "final", "plan_key": pk, "kind": "carryover"}
+        assert d["kind"] == lin["derived_from"]["kind"] == "carryover"
+        kids = (await _call(u, "GET", f"/sessions/{prior.id}/lineage?view=children")).json()["data"]["children"]["items"]
+        assert [(k["session_id"], k["kind"]) for k in kids] == [(new.id, "carryover")]
         # 적용 잡 — 실제 바이너리
         before_at = new.updated_at
         await _run_job(got["job_id"])
@@ -299,6 +302,61 @@ async def test_deck_must_be_in_the_prior_session_and_only_owner_or_service_may_d
         assert job.user_id == u.id
     finally:
         await _drop([u, other, svc_user])
+
+
+def _new_part(**over) -> dict:
+    return {"path": "/v2/BOSS", "name": "BOSS", "action": "add", "fragment": None, "why": "닮은 옛 파트가 덱에 없다",
+            "suggestion": {"like": "/v1/SCREW", "distance": 1.2, "deck_pid": None, "removed_in_deck": False}, **over}
+
+
+async def test_a_new_part_left_out_of_the_deck_makes_a_draft_unless_the_old_deck_removed_its_like():
+    """사용자 결정 12-23 — 덱에 넣지 않은 새 파트(fragment null)가 있으면 draft 다. 닮은 옛 파트를 앞 덱이 일부러 지운 줄(removed_in_deck 참)만 final.
+    left_out 은 까닭과 상관없이 덱에 넣지 않은 새 파트 전부의 수다."""
+    removed = _new_part(suggestion={"like": "/v1/SCREW", "distance": 1.2, "deck_pid": None, "removed_in_deck": True})
+    put = _new_part(pid=41, fragment={"ok": True, "file": "fragment_41.k"})
+    for added, state, left in (([], "final", None), ([put], "final", 0), ([removed], "final", 1), ([removed, put], "final", 1),
+                               ([_new_part()], "draft", 1), ([removed, _new_part()], "draft", 2), ([put, _new_part(suggestion=None)], "draft", 1),
+                               ([_new_part(suggestion={"like": None, "removed_in_deck": "true"})], "draft", 1), (None, "final", None),
+                               ([_new_part(fragment={"ok": False, "why": "못 지었다"})], "draft", 1)):
+        plan = {"parts": [{"pid": 1, "action": "keep"}], "added": added}
+        assert D.plan_state(plan) == state, added
+        for rep in (None, {**_report(0, 1), "ok": True, "output_written": True}):          # 적용 잡이 끝나기 전에도 말한다
+            assert D.summarize(rep, plan, plan_key="x" * 12).get("left_out") == left, (added, rep is None)
+    review = {"parts": [{"pid": 1, "action": "review"}], "added": [put]}
+    assert D.plan_state(review) == "draft" and D.summarize(None, review, plan_key="x" * 12)["left_out"] == 0
+
+
+async def test_a_derived_session_missing_a_new_part_is_not_ready_for_the_auto_pipeline(db):
+    u = await _user(db)
+    try:
+        prior = await _prior(db, u)
+        plan = json.loads((EX / "plan.json").read_bytes())
+        plan["added"][0]["suggestion"]["removed_in_deck"] = False
+        r = await _derive(u, prior.id, files=_bundle(plan=json.dumps(plan).encode()))
+        assert r.status_code == 201 and r.json()["data"]["state"] == "draft", r.text
+        sid = r.json()["data"]["session_id"]
+        items = [i for i in (await auto.changes(db, u, since=None, limit=500))["items"] if i["subject"]["refs"]["dynaforge"] == sid]
+        assert items[0]["ready"]["final"] is False and items[0]["lineage"]["state"] == "draft"
+        lin = (await _call(u, "GET", f"/sessions/{sid}/lineage")).json()["data"]
+        assert lin["summary"]["left_out"] == 1 and lin["summary"]["counts"]["add"] == 1, lin["summary"]
+    finally:
+        await _drop([u])
+
+
+async def test_sessions_derived_before_the_kind_field_have_no_kind(db):
+    """kind 칸이 생기기 전에 지은 파생에는 칸을 지어내지 않는다 — auto_changes · 계보 · 파생 목록 셋 다."""
+    u = await _user(db)
+    try:
+        prior = await _prior(db, u)
+        c = await _child(db, u, prior.id, plan_key="4" * 12)
+        sid = c if isinstance(c, str) else c.id
+        items = [i for i in (await auto.changes(db, u, since=None, limit=500))["items"] if i["subject"]["refs"]["dynaforge"] == sid]
+        assert set(items[0]["lineage"]) == {"derived_from", "state", "plan_key"}
+        assert "kind" not in (await _call(u, "GET", f"/sessions/{sid}/lineage")).json()["data"]["derived_from"]
+        kids = (await _call(u, "GET", f"/sessions/{prior.id}/lineage?view=children")).json()["data"]["children"]["items"]
+        assert [k["session_id"] for k in kids] == [sid] and "kind" not in kids[0]
+    finally:
+        await _drop([u])
 
 
 async def test_a_plan_with_review_rows_makes_a_draft_and_auto_changes_says_not_final(db):

@@ -73,3 +73,10 @@
 - 라이브 — 모프 기저 잡 morph_basis(기저 파일 꼴 = A2 표본) · 치수 고치기(shape_op dimension · design_variables) · 설계 공간 · 설계안 일괄 variant_batch(설계안마다 자동 이월).
 - 다음 착지(C + D)에 SF-RL6 중간 정책. 그쪽 적대 검토가 우리 바이너리(16cf0538)로 잡은 것 — 그쪽 summary.failed 가 내린 review 줄까지 세어 우리 crossCheckSummary 재셈과 갈려 plan_inconsistent 로 계획 전체 거절 → 그쪽이 summary.failed 를 줄의 재료(못 지은 변위장 · 조각 · 새 섹션)로만 세게 고침(우리 셈과 같음). 기억으로 정한 손대는 처리도 나눠 쓰는 절점 문을 지남(review 줄엔 shared_nodes 칸 없음) · 근사 줄의 근사 꼴은 조각의 mesh · check 객체 안에만(조각 칸 목록 그대로). 그쪽 픽스처 계획은 16cf0538 에서 모두 rc 0.
 - SP — 그쪽도 083d498 그대로(SP main 0.4.122 · 0.4.123 은 키트 · coreapi 차 0) · C + D 에도 안 올림. ★우리 CLAUDE.md 「SP 는 늘 최신판」 — 다음 물결 시작 때 SP main 을 확인하고 올리면 StepForge 와 같은 커밋을 맞춰 알린다(지금 혼자 올리면 두 앱이 갈린다).
+
+## 12-23 새 파트가 빠진 파생 · 파생 종류 칸(사용자 결정)
+- 포털이 세 앱을 이은 시험에서 찾았다. StepForge 가 새 파트의 조각을 짓지 못하면(`fragment: null`) 덱에 그 파트가 없는데 파생은 `final` 이었다.
+- `draft` 로 둔다. 닮은 옛 파트를 앞 덱이 일부러 지운 줄(`suggestion.removed_in_deck` 이 참)만 같은 간소화로 보고 `final` 이다. 이미 지은 파생의 상태는 바꾸지 않는다.
+- 요약에 `left_out` — 까닭과 상관없이 덱에 넣지 않은 새 파트 전부의 수. 새 파트가 없는 계획에는 싣지 않는다. 적용 잡이 끝나기 전에도 싣는다(계획에서 센다).
+- `kind`(carryover · variant) — `derived_from` · `auto_changes` 의 `lineage` · 파생 목록 줄. 이 칸이 생기기 전에 지은 파생에는 지어내지 않고 뺀다.
+- 남은 것 — 초안을 사람이 확정하는 길은 아직 없다(review 초안도 같다). StepForge 에서 새 파트를 「넣지 않는다」 고 적는 자리가 없어 계획을 다시 지어도 같은 초안이다. 이월 판정 기억의 몫이다.

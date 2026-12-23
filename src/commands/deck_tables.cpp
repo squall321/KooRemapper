@@ -29,6 +29,7 @@
 #include "util/StrictJson.h"
 #include "util/Utf8.h"
 #include "util/YamlComment.h"
+#include "util/YamlUnknownKey.h"       // 파트를 고르는 칸은 받지 않는다
 
 #include <algorithm>
 #include <cmath>
@@ -405,6 +406,7 @@ bool deckTablesConfig(const char* op, const std::string& path, std::string& mode
         if (t.empty() || t[0] == '#' || cp == std::string::npos) continue;
         const std::string key = deckscan::trim(t.substr(0, cp));
         const std::string val = yamlDecodeQuotedScalar(deckscan::trim(yamlStripComment(t.substr(cp + 1))));
+        yamlRefusePidKey(op, key);   // 파트를 고르는 칸은 받지 않는다 — rc 1(다른 단독 명령과 같은 규칙)
         if (key == "model") model = val;
         else if (key == "output") output = val;
         else console.warning("[" + std::string(op) + "] 모르는 키 " + key);

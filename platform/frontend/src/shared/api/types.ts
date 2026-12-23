@@ -68,6 +68,8 @@ export interface DerivedFrom {
   step_forge_project: string | null
   at: string
   state: 'final' | 'draft'
+  // 이월로 지었나 · 일괄 후보를 올렸나 — 이 칸이 생기기 전(12-23) 세션에는 없다
+  kind?: 'carryover' | 'variant'
   // 인클루드 덱이면 시스템이 건 펼침 잡 — 그 잡만 파생의 걸음이다(사용자 strip 은 닿지 않는다)
   flatten_job_id?: string
 }
@@ -91,6 +93,8 @@ export interface SessionLineage {
     output_written?: boolean
     deck?: { sha256_in: string | null; sha256_out: string | null }
     counts: Record<string, number>
+    // 덱에 넣지 않은 새 파트 수 — 새 파트가 있을 때만
+    left_out?: number
     results?: Record<string, number>
     refusals?: FoldedWords
     warnings?: FoldedWords

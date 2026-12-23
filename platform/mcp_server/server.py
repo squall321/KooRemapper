@@ -354,8 +354,8 @@ _CORE_SESSION_FIELDS = {
     "owner": "주인 {email, display_name}.",
     "task_key": "허브 과제명(자동 파이프라인의 과제 — 없으면 null).",
     "dev_rev": "개발 단계 — pre · dv1 … · pv1 … · pra · mp(없으면 null).",
-    "derived_from": "계보 — 이월 계획으로 지은 파생 세션이면 {session_id(앞 세션), plan_key, step_forge_project, at, state(final · draft), "
-                    "flatten_job_id(인클루드 덱이면 시스템이 건 펼침 잡)}, 아니면 null(session_lineage).",
+    "derived_from": "계보 — 파생 세션이면 {session_id(앞 세션), plan_key, step_forge_project, at, state(final · draft), kind(carryover 이월 · variant "
+                    "일괄 후보 — 이 칸이 생기기 전 세션에는 없다), flatten_job_id(인클루드 덱이면 시스템이 건 펼침 잡)}, 아니면 null(session_lineage).",
     "created_at": "만든 시각(ISO 8601).",
     "updated_at": "마지막으로 고친 시각(ISO 8601).",
     "file_count": "파일 수 — 목록 · 상세에서만 채운다(만들기 · 고치기 응답은 null).",
@@ -679,7 +679,8 @@ DERIVE_FILE_IDS_MAX = 1000                       # 묶음 파일 id 수 상한(D
 DeriveSessionOut = _shape("DeriveSessionOut", {
     "session_id": "파생 세션 id(같은 열쇠면 처음 지은 세션) — session_lineage · get_session 의 session_id.",
     "job_id": "적용 잡 id(apply_carryover_plan) — get_job 으로 상태를 본다.",
-    "state": "계보 상태 — final(review 줄 없음) · draft(review 가 남음 — 사람 판정이 남았다).",
+    "state": "계보 상태 — final · draft(사람 판정이 남았다 — review 줄이 있거나 새 파트가 덱에 안 들어갔다. 닮은 옛 파트를 앞 덱이 지운 "
+             "새 파트는 빠져도 final).",
     "plan_key": "계획 열쇠 — plan.json 바이트 sha256 앞 12 자.",
     "created": "새로 지었으면 true, 같은 열쇠(앞 세션 · 계획 sha256 · 옵션)의 세션을 돌려줬으면 false.",
     "job_state": "적용 잡 상태 — queued · running · done · failed.",
@@ -832,8 +833,8 @@ async def variant_candidates(
 LINEAGE_VIEWS = ("summary", "refusals", "children")      # 계보 보기(백엔드 GET /sessions/{id}/lineage 의 view 패턴과 같다)
 SessionLineageOut = _shape("SessionLineageOut", {
     "session_id": "이 세션 id.",
-    "derived_from": "이 세션의 계보 {session_id(앞 세션), plan_key, step_forge_project, at, state(final · draft), flatten_job_id(인클루드 덱이면 "
-                    "시스템이 건 펼침 잡)} — 파생이 아니면 null.",
+    "derived_from": "이 세션의 계보 {session_id(앞 세션), plan_key, step_forge_project, at, state(final · draft), kind(carryover 이월 · variant "
+                    "일괄 후보 — 이 칸이 생기기 전 세션에는 없다), flatten_job_id(인클루드 덱이면 시스템이 건 펼침 잡)} — 파생이 아니면 null.",
     "view": "쓴 보기 — summary · refusals · children.",
     "ancestors": "앞 세션 줄(가까운 것부터 다섯) [{session_id, plan_key, state}] — 볼 수 없거나 지운 앞 세션은 plan_key · state 가 null 이고 거기서 멈춘다. "
                  "summary 응답이 1,500 자를 넘으면 세션 id 글 목록(가까운 것만 남긴다).",
@@ -842,13 +843,14 @@ SessionLineageOut = _shape("SessionLineageOut", {
                        "부른 사람이 볼 수 없으면 null.",
     "job": "파생 세션의 지금 걸음 잡 {id, state(queued · running · done · failed), detail(실패 · 취소 까닭 한 줄)} — 적용 잡, 인클루드 덱이면 적용 뒤 "
            "펼침 잡(펼침까지 끝나야 done) · 파생이 아니면 null.",
-    "summary": "view=summary — 적용 요약 {plan_key, ok, output_written, deck{sha256_in, sha256_out}, counts(계획 줄 낱말별 수), results(줄 결과별 수), "
+    "summary": "view=summary — 적용 요약 {plan_key, ok, output_written, deck{sha256_in, sha256_out}, counts(계획 줄 낱말별 수), left_out(덱에 넣지 않은 "
+               "새 파트 수 — 새 파트가 있을 때만), results(줄 결과별 수), "
                "refusals{낱말: {count, pids(앞 다섯)}}, warnings(같은 접기), quality{inverted, flipped}, shift, touches_changed, 쓴 정책이 기본이 아니면 policy{rebind, "
                "shared_nodes, rebind_tol, new_part_contacts, new_part_velocity} · rebind{count, refused, max_mm} · shared{count, unchecked, min_ratio} · 새 파트가 있으면 "
                "contacts{inherited(물려받은 접촉 수), review(사람이 볼 것의 수 — 접촉 · 연결 · 접촉 없이 닿은 옛 파트 · 새 파트가 빠진 카드)}, truncated, next_cursor} — "
-               "잡이 끝나기 전에는 counts 와 report null · 파생이 아니면 null.",
+               "잡이 끝나기 전에는 counts · left_out 과 report null · 파생이 아니면 null.",
     "refusals": "view=refusals — 거절 줄 쪽 {items[{pid, kind, text(120 자 안)}], total, next_cursor}.",
-    "children": "view=children — 이 세션의 파생 쪽 {items[{session_id, name, plan_key, state, step_forge_project, at, job_state, head}], total, next_cursor}.",
+    "children": "view=children — 이 세션의 파생 쪽 {items[{session_id, name, plan_key, state, step_forge_project, at, kind, job_state, head}], total, next_cursor}.",
 })
 
 
@@ -869,7 +871,7 @@ async def session_lineage(
     요약이다 — 거절 · 경고는 낱말별 {count, pids(앞 다섯)} 로 접고, 1,500 자를 넘으면 적은 낱말부터 덜고 truncated=true. 거절 줄 전체는
     view=refusals 로 쪽마다 20 줄씩(next_cursor). 앞 세션의 파생 목록은 view=children.
 
-    한도 — 상태 낱말은 final · draft(review 가 남은 파생) · 잡은 queued · running · done · failed. 적용이 실패한 파생도 남는다(앞 세션은 그대로).
+    한도 — 상태 낱말은 final · draft(review 가 남았거나 새 파트가 덱에 안 들어간 파생) · 잡은 queued · running · done · failed. 적용이 실패한 파생도 남는다(앞 세션은 그대로).
     내 세션과 조직에 공개된 세션을 볼 수 있고, 게이트웨이 서비스 계정은 더해 StepForge 에 묶인 세션을 본다(없거나 볼 수 없으면 404 · 파생 목록도
     같은 범위). 응답 전체가 1,500 자를 넘으면 요약을 덜고 앞 세션 줄을 id 만으로 줄인다(truncated). 볼 수 없는 머리는 null.
     읽기 표지지만 부작용이 하나 있다 — 적용이 끝난 인클루드 덱 파생에 펼침 잡이 아직 없으면 그 세션 주인 이름으로 펼침 잡을 하나 건다(놓친
@@ -5822,8 +5824,8 @@ async def auto_changes(
 
     돌려주는 것 — items[] · next_since · complete. 항목마다 subject{project: 세션의 허브 과제명 | null, revision: 개발 단계 | null, refs:
     {dynaforge: 세션 id}} · links{step_forge?} · inputs[세션 입력 파일 — kind(deck · file) · ref(파일 id) · sha256 · at] ·
-    ready{deck_ready: 낼 덱이 정확히 하나 · final: 사람 판정이 남지 않은 모델(이월 파생이 review 를 남겼으면 false · 그 밖은 늘 true)} ·
-    lineage{derived_from, state(final · draft), plan_key}(이월 파생 세션만) · updated_at(세션 수정과 마지막 파일 가운데 늦은 때). 과제 ·
+    ready{deck_ready: 낼 덱이 정확히 하나 · final: 사람 판정이 남지 않은 모델(이월 파생이 review 를 남겼거나 새 파트가 덱에 안 들어갔으면 false · 그 밖은 늘 true)} ·
+    lineage{derived_from, state(final · draft), plan_key, kind(carryover · variant)}(파생 세션만) · updated_at(세션 수정과 마지막 파일 가운데 늦은 때). 과제 ·
     단계는 update_session 의 task_key · dev_rev 로 넣고, 비면 null 이다(짐작하지 않는다).
 
     한도 — 한 쪽은 limit(1~500 · 기본 200) 세션. complete 가 false 면 같은 next_since 로 다시 부른다. 게이트웨이 서비스 계정(설정)으로

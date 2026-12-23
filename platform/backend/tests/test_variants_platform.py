@@ -163,7 +163,10 @@ async def test_promote_builds_one_child_session_per_fingerprint(db):
             assert (child.user_id, child.visibility, child.task_key, child.dev_rev) == (u.id, "department", "과제-vp", "dv1")
             d = child.derived_from
             assert (d["session_id"], d["plan_key"], d["step_forge_project"], d["state"], d["by"]) == (base.id, FP, "p-base", "final", u.email)
+            assert d["kind"] == "variant"
             assert child.linked_cad == {"project_id": "p-base", "revision": "r1"}      # 기준 세션의 연결을 물려받는다(검토 D1)
+        kids = (await _call(u, "GET", f"/sessions/{base.id}/lineage?view=children")).json()["data"]["children"]["items"]
+        assert [(k["session_id"], k["kind"]) for k in kids] == [(got["session_id"], "variant")]
         cf = await _files(got["session_id"])
         assert list(cf) == [f"{FP}.k"] and cf[f"{FP}.k"].kind == "input" and cf[f"{FP}.k"].sha256 == fs[vname].sha256
         assert storage.abs_path(cf[f"{FP}.k"].rel_path).read_bytes() == DECK + b"$ v\n"

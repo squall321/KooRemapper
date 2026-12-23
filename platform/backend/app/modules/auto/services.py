@@ -11,8 +11,8 @@
   「auto_* 만 모두 읽기」).
 - 낸 사람의 읽기 — 자동 실행을 낸 사람(created_by)은 그 실행 세션의 리포트 · 잡 · 파일을 읽는다(`submitted_run_sessions` — 사용자 결정
   12-03 「낸 사람에게 그 리포트 읽기」). 실행 세션은 비공개 그대로다.
-- 계약 v1.2 — 준비 키 `final`(이월 파생 세션이 review 를 남겼으면 거짓 · 그 밖은 늘 참 — 칸을 비우지 않는다)과 선택 칸 `lineage`
-  {derived_from, state, plan_key}(파생 세션만 — 정보 칸). 파생 세션의 묶음 · 옛 덱은 종류 carryover 라 입력 지문에 들지 않는다(DF-RL1).
+- 계약 v1.2 — 준비 키 `final`(이월 파생 세션이 초안이면 거짓 — review 가 남았거나 새 파트가 빠졌다 · 그 밖은 늘 참 — 칸을 비우지
+  않는다)과 선택 칸 `lineage` {derived_from, state, plan_key, kind}(파생 세션만 — 정보 칸 · kind 는 carryover · variant). 파생 세션의 묶음 · 옛 덱은 종류 carryover 라 입력 지문에 들지 않는다(DF-RL1).
 """
 from __future__ import annotations
 
@@ -25,6 +25,7 @@ from sqlalchemy import func, select, tuple_
 
 from app.config import settings
 from app.models import AutoRun, Session, SessionFile, User
+from app.modules.sessions.schemas import kind_of
 from app.shared import storage, visibility
 
 DECK_SUFFIXES = (".k", ".key", ".dyn")   # 낼 수 있는 덱 — 인클루드 꼴(.inc · .dynain)은 뺀다
@@ -151,7 +152,8 @@ async def changes(db, user: User, *, since: str | None, limit: int) -> dict:
         if links(s):
             item["links"] = links(s)
         if d is not None:
-            item["lineage"] = {"derived_from": d.get("session_id"), "state": d.get("state"), "plan_key": d.get("plan_key")}
+            item["lineage"] = {"derived_from": d.get("session_id"), "state": d.get("state"), "plan_key": d.get("plan_key"),
+                               **kind_of(d)}
         items.append(item)
     await db.commit()                 # 처음 잰 sha256 을 남긴다 — 없으면 아무것도 안 바뀐다
     last = page[-1] if page else None
