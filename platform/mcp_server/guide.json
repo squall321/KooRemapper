@@ -25,7 +25,7 @@
         "upload_kfile",
         "run_operation"
       ],
-      "note": "큰 덱은 upload_kfile 대신 upload_local_path(같은 머신). *INCLUDE 가 빠지면 산출이 LS-DYNA 에서 깨집니다 — run_operation 전에 session_includes."
+      "note": "큰 덱은 upload_kfile 대신 upload_local_path(서버가 허용한 폴더의 파일만). *INCLUDE 가 빠지면 산출이 LS-DYNA 에서 깨집니다 — run_operation 전에 session_includes."
     },
     {
       "key": "report_review",

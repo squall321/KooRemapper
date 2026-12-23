@@ -47,6 +47,8 @@
 | `MCP_HOST` | `127.0.0.1` | MCP 바인드 호스트 |
 | `MCP_ALLOWED_HOSTS` | (빈값) | 비-localhost 바인드 시 허용 Host(쉼표). 빈값이면 DNS-rebind 보호가 외부 Host를 거부 |
 | `KOORM_MCP_API_TIMEOUT_S` | `540` | MCP → REST 한도(초) = 도구 호출 하나의 벽시계 기한(REST 를 여러 번 부르는 도구도 합쳐서). 게이트웨이 도구 호출 600초보다 작아야 한다(아니면 540). 걸리면 문구에 값과 이 이름이 실린다 |
+| `KOORM_MCP_READ_ROOTS` | (빈 값) | MCP 도구 `upload_local_path` · `attach_render` · `attach_cad` · `attach_cae_package` 가 읽을 수 있는 폴더(`:` 로 잇는 절대 경로 · 링크는 풀어서 본다 · 12-23). 밖이면 거절하고 **비우면 늘 거절한다**. 포털 챗의 덱 올리기는 포털 업로드 스테이징 폴더(포털 `UPLOAD_STAGING_HOST_DIR` · 기본 `~/.hwax/upload-staging`)를 여기 적어야 된다. 스모크 셋(`allops` · `deckops` · `figures`)과 `reports_smoke` 는 저장소의 `examples` 와 `build/scratch` 를 쓴다. 저장소 뿌리 · 홈 · 저장 루트는 적지 않는다 — 비밀과 남의 세션이 있다 |
+| `KOORM_MCP_WRITE_ROOTS` | (빈 값) | MCP 도구 `save_result_to_path` 가 쓸 수 있는 폴더(같은 꼴). 비우면 거절한다 — 웹 콘솔 · `download_result` 로 받는다 |
 | `KOORM_MCP_MAX_DOWNLOAD_BYTES` | `5242880` | download_result가 인라인 반환할 최대 바이트 |
 
 ## Apptainer / 운영
