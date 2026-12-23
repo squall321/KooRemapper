@@ -11,6 +11,7 @@
 #include "parser/KFileWriter.h"
 #include "parser/OrthoRotation.h"   // ortho_rot — `_ORTHO` A · D 를 형상과 함께 돌린다(2026-12-04)
 #include "parser/DynainWriter.h"
+#include "parser/InitialStressCard.h"
 #include "squeeze/SqueezeConfig.h"
 #include "squeeze/SqueezeConfigReader.h"
 #include "assembly/AssemblyConfig.h"
@@ -427,6 +428,9 @@ int runSqueeze(const std::string& meshFile, const std::string& configFile,
         }
         dynainElementCount = results.validElements;
         console.success("Dynain written: " + std::to_string(dynainElementCount) + " elements");
+        std::set<int> solids;   // 메시가 이미 가진 초기 응력과 겹친 요소를 말한다(덱은 그대로 · 2026-12-23)
+        for (const auto& er : results.elementResults) solids.insert(er.elementId);
+        if (const std::string w = KooRemapper::initial_stress::doubledInDeck(meshFile, solids, KooRemapper::initial_stress::oneRunHow()); !w.empty()) console.warning(w);
     }
 
     // Build swelling thermal expansion cards

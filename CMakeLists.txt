@@ -62,6 +62,7 @@ set(PARSER_SOURCES
     src/parser/NodeRefs.cpp
     src/parser/NewNodeRefs.cpp
     src/parser/IdRefs.cpp
+    src/parser/InitialStressCard.cpp
     src/parser/ElemRefScan.cpp
     src/parser/MaterialIds.cpp
     src/parser/KFileReader.cpp

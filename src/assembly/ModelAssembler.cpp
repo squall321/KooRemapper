@@ -8800,6 +8800,16 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
             }
         }
     }
+    if (!accumulatedResults_.empty()) {   // 입력 덱이 이미 가진 초기 응력과 겹친 요소를 말한다(덱은 그대로 · 2026-12-23)
+        std::set<int> solids, shells;
+        for (const auto& er : accumulatedResults_)
+            if (er.isValid) (er.isShell ? shells : solids).insert(er.elementId);
+        initial_stress::Carried had;
+        const int fw = deckFieldWidth(rawLines_);
+        had.add(rawLines_, fw);
+        for (const auto& f : incl_.files) had.add(f.lines, fw, f.path);
+        if (const std::string w = had.doubledWhy(solids, shells, initial_stress::oneRunHow()); !w.empty()) infoMessages.push_back("[WARN] " + w);
+    }
 
     // Write IGA .k include files
     for (const auto& igaf : igaFiles_) {
