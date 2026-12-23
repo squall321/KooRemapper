@@ -51,7 +51,7 @@ struct Reader {
     void generalViscoelastic(const std::string& name, const Rows& d, int w, Law& k, std::string& bad);
     void orientedCrack(const Rows& d, int w, Law& k, std::string& bad);
 
-    const Curve* curve(int block, Law& k, std::string& bad, const std::string& what);   // 블록으로 — 표는 곡선을 자리로 부른다
+    const Curve* curve(int block, Law& k, std::string& bad, const std::string& what, int lcid = 0);   // 블록으로 — 표는 곡선을 자리로 부른다. lcid 는 없을 때의 말에 쓴다
     int curveBlock(int id) const { const auto it = curveAt.find(id); return it == curveAt.end() ? -1 : it->second; }
     bool harden(Points p, int block, double rate, Law& k, std::string& bad);
     void bilinear(double sigy, double etan, Law& k, std::string& bad);
@@ -72,6 +72,10 @@ void Reader::readCurves() {
     for (size_t b = 0; b < blocks.size(); ++b) {
         const std::string kw = bareTitle(blocks[b].kw);
         const bool isCurve = kw == "*DEFINE_CURVE", pairs = kw == "*DEFINE_TABLE_2D";
+        if (starts(kw, "*DEFINE_CURVE_") || starts(kw, "*DEFINE_FUNCTION")) {
+            if (const int id = row(blocks[b].data, kw == blocks[b].kw ? 0 : 1, width(b), nullptr).id(0)) ph.formulas.emplace(id, kw);
+            continue;
+        }
         if (!isCurve && !pairs && kw != "*DEFINE_TABLE") continue;
         const auto& d = blocks[b].data;
         const size_t at = kw == blocks[b].kw ? 0 : 1;
@@ -111,7 +115,8 @@ void Reader::readCurves() {
         }
         if (sfa < 0) std::reverse(k.p.begin(), k.p.end());
         if (bad.empty() && k.p.empty()) bad = "점이 없다";
-        if (bad.empty() && (dattyp == 1 || dattyp == 6 || dattyp == -2 || dattyp == -100)) bad = "DATTYP " + str(dattyp) + " 은 응력 곡선이 아니다";
+        if (bad.empty() && (dattyp == 1 || dattyp == 6 || dattyp == -2 || dattyp == -100)) bad = "DATTYP " + str(dattyp) + " 은 함수로 읽는 곡선이 아니다 — " +
+            (dattyp == 1 ? "가로축이 늘지 않는 (x, y) 자료다" : dattyp == 6 ? "평면 위의 다각형 자료다" : dattyp == -2 ? "직물 재질(*MAT_FABRIC)의 자료다" : "화학 수축 계수를 재는 자료다");
         if (bad.empty() && sidr == 1) bad = "동적 이완에서만 쓰는 곡선이다(SIDR 1)";
         k.relaxes = sidr == 2;
         if (dattyp == 0) k.starts = sfa * offa;
@@ -135,16 +140,16 @@ void Reader::readCurves() {
             if (r.second > -2) continue;
             const auto it = curveAt.find(-r.second - 2);
             if (it != curveAt.end()) r.second = it->second;
-            else { if (t.bad.empty()) t.bad = "표가 부르는 곡선 " + str(-r.second - 2) + " 이 덱에 없다"; r.second = -1; }
+            else { if (t.bad.empty()) t.bad = "표가 부르는 " + (ph.formulas.count(-r.second - 2) ? ph.noCurve(-r.second - 2) : "곡선 " + str(-r.second - 2) + " 이 덱에 없다"); r.second = -1; }
         }
         if (t.bad.empty() && t.rows.empty()) t.bad = "표에 값이 없다";
     }
 }
 
-const Curve* Reader::curve(int block, Law& k, std::string& bad, const std::string& what) {
+const Curve* Reader::curve(int block, Law& k, std::string& bad, const std::string& what, int lcid) {
     const Curve* c = block < 0 ? nullptr : &curves.at(block);
     if (!c || !c->bad.empty()) {
-        if (bad.empty()) bad = what + (c ? " 곡선 " + str(c->id) + " 을 쓸 수 없다 — " + c->bad : " 곡선이 덱에 없다");
+        if (bad.empty()) bad = what + (c ? " 곡선 " + str(c->id) + " 을 쓸 수 없다 — " + c->bad : ph.formulas.count(lcid) ? " — " + ph.noCurve(lcid) : " 곡선이 덱에 없다");
         return nullptr;
     }
     k.curves.insert(block);
@@ -270,7 +275,7 @@ void Reader::piecewise(const std::string& name, const Rows& d, int w, Law& k, st
                 last = rate;
                 if (!cv || !harden(cv->p, cb, rate, k, bad)) return;
             }
-        } else if (const Curve* cv = curve(curveBlock(lcss), k, bad, "LCSS " + str(lcss))) harden(cv->p, curveBlock(lcss), 0, k, bad);
+        } else if (const Curve* cv = curve(curveBlock(lcss), k, bad, "LCSS " + str(lcss), lcss)) harden(cv->p, curveBlock(lcss), 0, k, bad);
     } else if (points >= 2) {
         Points q;
         for (size_t i = 0; i < points; ++i) q.push_back({x(i), y(i)});
@@ -280,7 +285,7 @@ void Reader::piecewise(const std::string& name, const Rows& d, int w, Law& k, st
     if (!table) {
         if (c > 0 && p > 0) { k.cowperC = c; k.cowperP = p; k.viscoplastic = vp == 1; }
         else lost(k, c != 0 || p != 0, Cls::Approx, "속도 상수 C · P 가운데 하나만 있다 — 둘 다 있어야 뜻이 있어 옮기지 않았다");
-        if (lcsr) if (const Curve* cv = curve(curveBlock(lcsr), k, bad, "LCSR " + str(lcsr))) k.rateFactor = cv->p;
+        if (lcsr) if (const Curve* cv = curve(curveBlock(lcsr), k, bad, "LCSR " + str(lcsr), lcsr)) k.rateFactor = cv->p;
         if (k.cowperC > 0 && !k.rateFactor.empty()) { k.cowperC = k.cowperP = 0; lost(k, true, Cls::Dropped, "C · P 와 LCSR 을 함께 준 카드다 — LCSR 만 옮겼다"); }
         lost(k, vp == 1 && k.cowperC > 0 && a(4) > 0, Cls::Approx, "VP 1 은 속도로 느는 몫을 SIGY 에만 곱한다(Vol_II 26746) — 여기서는 곡선 전체에 곱해진다");
     }
@@ -308,7 +313,7 @@ void Reader::kinematic(const Rows& d, int w, Law& k, std::string& bad) {
 
 // 단축 시험 곡선(힘 · 늘어난 길이) → 공칭 응력 · 변형률. SGL · SW · ST 0 은 1 로 본다
 bool Reader::specimen(const Row& c, int block, Law& k, std::string& bad) {
-    const Curve* cv = curve(block, k, bad, "시험");
+    const Curve* cv = curve(block, k, bad, "시험", c.id(3));
     if (!cv) return false;
     const double l = c(0) == 0 ? 1 : c(0), area = (c(1) == 0 ? 1 : c(1)) * (c(2) == 0 ? 1 : c(2));
     if (!(l > 0) || !(area > 0)) { if (bad.empty()) bad = "시편 치수(SGL · SW · ST)가 음수다"; return false; }
@@ -450,7 +455,7 @@ void Reader::lowDensityFoam(const Rows& d, int w, Law& k, std::string& bad) {
     k.ro = a(1);
     k.e = a(2);
     if (tables.count(a.id(3))) { if (bad.empty()) bad = "온도마다의 곡선(표 LCID " + str(a.id(3)) + ")은 옮기지 않는다"; return; }
-    const Curve* cv = curve(curveBlock(a.id(3)), k, bad, "LCID " + str(a.id(3)));
+    const Curve* cv = curve(curveBlock(a.id(3)), k, bad, "LCID " + str(a.id(3)), a.id(3));
     if (!cv) return;
     Points p = cv->p;
     while (p.size() > 1 && p[1].first <= 0) p.erase(p.begin());
@@ -535,10 +540,7 @@ void Reader::readLaws() {
         for (const auto& s : b.sets) {
             const auto it = m.materials.find(s.mid);
             const int block = static_cast<int>(blockAt.at(b.keyword));
-            if (it != m.materials.end() && it->second.block == block && &s == &b.sets.front()) setAt[static_cast<size_t>(block)] = &s;
-            else ph.notes.push_back({block, Cls::Dropped, it != m.materials.end() && it->second.block != block
-                                         ? "MID " + str(s.mid) + " 를 두 번 정의한다 — 앞 정의를 썼다"
-                                         : "한 키워드 아래 쌓인 재질 카드 가운데 MID " + str(s.mid) + " 는 읽지 않았다"});
+            if (it != m.materials.end() && it->second.block == block && &s == &b.sets.front()) setAt[static_cast<size_t>(block)] = &s;   // 나머지는 readMaterials 가 말한다
         }
     }
     for (const auto& [mid, mat] : m.materials) {
@@ -674,6 +676,12 @@ void Reader::readControls() {
 
 }  // namespace
 
+std::string Physics::noCurve(int lcid) const {
+    const auto f = formulas.find(lcid);
+    if (f == formulas.end()) return std::string(kDeckFault) + "곡선 " + str(lcid) + " 이 덱에 없다";
+    return "곡선 " + str(lcid) + " 은 " + f->second + " 로 정의했다 — 점으로 적은 *DEFINE_CURVE 만 옮긴다";
+}
+
 Physics readPhysics(const Model& m) {
     Physics ph;
     Reader r{m, ph, cardcut::blocks(m.deck.lines), {}, {}, {}};
@@ -707,10 +715,10 @@ Materials chooseMaterials(const Model& m, const Physics& ph, const std::function
     Materials k;
     for (const auto& [mid, why] : ph.unread) k.why[mid] = why;
     for (const auto& [mid, law] : ph.laws) if (const std::string w = cannot(law); !w.empty()) k.why[mid] = w;
-    k.plan = planMaterials(m, [&](int mid) { return ph.laws.count(mid) && !k.why.count(mid); });
+    k.plan = planMaterials(m, [&](int mid) { return ph.laws.count(mid) && !k.why.count(mid); }, false);
     std::set<int> plain, flow;                              // 요소가 있는 파트가 쓰는 재질 — 여느 파트 · 흐르는 파트
     std::set<int> pids;
-    for (const Elem& e : m.elems) if (e.family != Family::Mass && e.family != Family::Plotel) pids.insert(e.pid);
+    for (const Elem& e : m.elems) if (carriesMaterial(e.family)) pids.insert(e.pid);
     for (const int pid : pids) {
         const auto p = m.parts.find(pid);
         if (p == m.parts.end()) continue;
@@ -739,9 +747,14 @@ void ledgerMaterials(Ledger& led, const Model& m, const Physics& ph, const Mater
     std::set<int> used;                                      // 옮긴 재질이 쓴 곡선 블록
     std::set<int> read;                                      // 읽은 재질 블록
     std::map<int, std::set<int>> userOf;                     // MID → 요소가 있는 파트
-    for (const Elem& e : m.elems)
-        if (const auto p = m.parts.find(e.pid); p != m.parts.end() && e.family != Family::Mass && e.family != Family::Plotel)
-            for (const int mid : p->second.composite ? materialsOf(p->second) : std::set<int>{p->second.mid}) userOf[mid].insert(e.pid);
+    std::set<int> springs;                                   // 옮기지 않는 요소(이산 · 안전띠)의 파트가 쓰는 재질
+    for (const Elem& e : m.elems) {
+        const auto p = m.parts.find(e.pid);
+        if (p == m.parts.end()) continue;
+        if (e.family == Family::Discrete || e.family == Family::Seatbelt) springs.insert(p->second.mid);
+        if (!carriesMaterial(e.family)) continue;
+        for (const int mid : p->second.composite ? materialsOf(p->second) : std::set<int>{p->second.mid}) userOf[mid].insert(e.pid);
+    }
     auto plainUse = [&](int mid) {
         const auto& pids = userOf.at(mid);
         return std::any_of(pids.begin(), pids.end(), [&](int pid) { return m.parts.at(pid).kind != PartKind::Flow; });
@@ -756,7 +769,7 @@ void ledgerMaterials(Ledger& led, const Model& m, const Physics& ph, const Mater
         }
         if (const auto w = k.why.find(mid); w != k.why.end()) led.mark(mat.block, Cls::Dropped, w->second);
         if (k.elastic.count(mid)) led.mark(mat.block, Cls::Dropped, elasticNote(mat));
-        else if (!userOf.count(mid)) led.mark(mat.block, Cls::Dropped, "이 재질을 쓰는 요소가 없다");
+        else if (!userOf.count(mid)) led.mark(mat.block, Cls::Dropped, springs.count(mid) ? "이산 · 안전띠 요소만 쓰는 재질이다 — 그 요소를 옮기지 않아 재질도 적지 않았다" : "이 재질을 쓰는 요소가 없다");
         else led.mark(mat.block, Cls::Dropped, plainUse(mid) ? "대신 넣을 탄성 재질의 값도 읽지 못했다 — " + mat.noElastic : std::string(kFlowNote));
     }
     for (size_t b = 0; b < m.deck.blocks.size(); ++b) {

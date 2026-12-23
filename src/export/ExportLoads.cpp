@@ -59,6 +59,7 @@ Vec3 product(const Frame& a, const Vec3& v) { return {{dot(a[0], v), dot(a[1], v
 
 const char* const kRigidNode = "강체에 든 절점의 몫은 강체의 기준 절점에 걸었다 — LS-DYNA 는 강체 절점에 걸지 말라고 한다. 병진만 걸었으면 강체의 회전은 풀려 있다";
 const char* const kNoStep = "스텝을 쓰지 않는 덱이라(끝 시각이 없거나 이 대상이 풀지 못하는 해석이다) 시간에 따른 카드를 적을 자리가 없다";
+const char* const kHeldAndMoved = "SPC 로도 붙잡은 절점 자유도는 강제 운동만 걸었다 — LS-DYNA 가 어느 쪽을 따르는지는 확인하지 않았다";
 const char* const kSecondCard = "ID 카드가 붙은 블록의 둘째 카드부터는 읽지 않았다";
 
 struct Planner {
@@ -83,6 +84,8 @@ struct Planner {
     std::map<std::pair<int, int>, int> tiedBlock;
 
     bool history() const { return t.ansys || plan.step; }
+    // 해석이 끝나기 전의 시각인가 — 끝 시각을 모르면 그렇다고 본다(기본값인 1e20 · 1e28 은 아니다). 고유치는 시각 0 의 모형을 푼다
+    bool early(double time) const { return plan.kind != Analysis::Eigen && time != 0 && time < (plan.end > 0 ? plan.end : 1e19); }
 
     // ── 시간 곡선 ───────────────────────────────────────────────────────────
 
@@ -91,13 +94,16 @@ struct Planner {
         const auto key = std::make_tuple(lcid, shift, form);
         if (const auto it = tableAt.find(key); it != tableAt.end()) return it->second;
         const auto c = ph.curves.find(lcid);
-        if (c == ph.curves.end()) { why = std::string(kDeckFault) + "곡선 " + str(lcid) + " 이 덱에 없다"; return -1; }
+        if (c == ph.curves.end()) { why = ph.noCurve(lcid); return -1; }
         if (!c->second.bad.empty()) { why = "곡선 " + str(lcid) + " 을 쓸 수 없다 — " + c->second.bad; return -1; }
         for (const Note& n : c->second.notes) d.say(n.block, n.cls, n.why);
         if (c->second.relaxes) d.say(c->second.block, Cls::Dropped, "동적 이완에도 쓰는 곡선이다(SIDR 2) — 이완 단계는 옮기지 않았다");
         plan.curves.insert(c->second.block);
         Points p = c->second.p;
-        if (c->second.starts > 0) p.insert(p.begin(), {{0.0, 0.0}, {0.999 * c->second.starts, 0.0}});      // 130884
+        if (const double zero = 0.999 * c->second.starts; zero > 0) {                                      // LS-DYNA 가 0 인 점 둘을 앞에 만든다(130884)
+            if (p[0].first > zero) p.insert(p.begin(), {{0.0, 0.0}, {zero, 0.0}});
+            else d.say(c->second.block, Cls::Approx, "옮긴 첫 점(가로축 " + real(p[0].first) + ")이 0.999 × OFFA 보다 앞이라 LS-DYNA 가 만드는 0 점과 엇갈린다 — 덱의 점만 썼다");
+        }
         for (auto& q : p) q.first += shift;
         size_t from = 0;                                                                                   // 시각 0 앞은 잘라 낸다
         while (from + 1 < p.size() && p[from + 1].first <= 0) ++from;
@@ -116,6 +122,7 @@ struct Planner {
             if (p.back().first < plan.end) p.push_back({plan.end, 0.0});
         }
         if (form) {
+            if (plan.end <= 0) { why = "정적 해석의 속도 · 가속도인데 끝 시각을 몰라 변위로 적분하지 못했다"; return -1; }
             while (p.size() > 2 && p[p.size() - 2].first >= plan.end) p.pop_back();
             if (Points::value_type &z = p.back(), &y = p[p.size() - 2]; z.first > plan.end) z = {plan.end, y.second + (z.second - y.second) * (plan.end - y.first) / (z.first - y.first)};   // 끝 시각 뒤는 나누지 않는다
             Points q{{p[0].first, 0.0}};
@@ -142,12 +149,18 @@ struct Planner {
 
     // ── 해석 설정 ───────────────────────────────────────────────────────────
 
+    // 끝 시각을 먼저 읽는다 — 다른 카드가 그것으로 판단하니 카드의 차례를 타면 안 된다. 같은 카드가 둘이면 뒤의 것을 쓴다(Builder::readAnalysis 와 같다)
     void analysis() {
         const Analysis kind = m.deck.analysis;
         plan.kind = kind;
         plan.pairs = kind != Analysis::Explicit;
         plan.step = t.step && (kind == Analysis::Explicit || kind == Analysis::Static || kind == Analysis::Dynamic || kind == Analysis::Eigen);
         const bool implicit = kind == Analysis::Static || kind == Analysis::Dynamic || kind == Analysis::Eigen;
+        std::map<std::string, size_t> last;
+        for (size_t b = 0; b < d.cards.size(); ++b) if (!d.cards[b].data.empty()) last[d.cards[b].kw] = b;
+        std::string unread;
+        if (const auto e = last.find("*CONTROL_TERMINATION"); e != last.end()) plan.end = std::max(0.0, d.row(e->second, 0, &unread)(0));
+        if (kind != Analysis::Eigen && plan.end <= 0) plan.step = false;
         for (size_t b = 0; b < d.cards.size(); ++b) {
             const std::string& kw = d.cards[b].kw;
             const int bi = static_cast<int>(b);
@@ -157,9 +170,9 @@ struct Planner {
             std::string bad;
             const Row r = d.row(b, 0, &bad);
             const double first = r(0);
-            if (ending) plan.end = std::max(0.0, first);
             if (kind == Analysis::None || (kind == Analysis::Explicit && !ending)) continue;              // 규칙이 뜻 없음으로 말한다
-            if (!plan.step) { d.lost(bi, kind == Analysis::Thermal ? "열 해석은 옮기지 않는다" : kModelOnly); continue; }
+            if (last.at(kw) != b) { d.used(bi); d.near(bi, "뒤에 같은 카드가 또 있다 — 뒤의 것을 썼다(LS-DYNA 가 어느 쪽을 쓰는지는 매뉴얼에 없다)"); continue; }
+            if (!plan.step) { d.lost(bi, kind == Analysis::Thermal ? "열 해석은 옮기지 않는다" : t.step && !unread.empty() ? "끝 시각을 읽지 못해 스텝을 쓰지 않았다 — " + unread : kModelOnly); continue; }
             if (ending) {
                 if (kind == Analysis::Eigen && plan.end <= 0) { d.say(bi, Cls::Ignored, "고유치 해석이라 끝 시각이 쓰이지 않는다"); continue; }
                 d.used(bi);
@@ -193,7 +206,7 @@ struct Planner {
                 plan.gamma = r(1) == 0 ? 0.5 : r(1);
                 plan.beta = r(2) == 0 ? 0.25 : r(2);
                 if (plan.gamma < 0.5) { d.near(bi, "GAMMA " + real(plan.gamma) + " 를 0.5 로 올렸다 — 대상이 받는 아래 한계다"); plan.gamma = 0.5; }
-                if (r(3) > 0 || (r(4) != 0 && r(4) < plan.end) || (r(5) != 0 && r(5) < plan.end)) d.lost(bi, "도중에 동적 항을 켜고 끄는 시각(TDYBIR · TDYDTH · TDYBUR)은 옮기지 않았다");
+                if (r(3) > 0 || early(r(4)) || early(r(5))) d.lost(bi, "도중에 동적 항을 켜고 끄는 시각(TDYBIR · TDYDTH · TDYBUR)은 옮기지 않았다");
                 if (r(7) != 0) d.lost(bi, "ALPHA " + real(r(7)) + "(다른 적분법)은 옮기지 않았다 — 뉴마크로 적었다");
             } else {                                                                                      // *CONTROL_IMPLICIT_EIGENVALUE
                 if (kind != Analysis::Eigen) { d.lost(bi, "도중에 뽑는 고유치(NEIG " + str(r.id(0)) + ")는 옮기지 않았다"); continue; }
@@ -232,7 +245,7 @@ struct Planner {
     void rigids() {
         std::map<int, const Law*> law;                       // 강체 파트
         std::set<int> withElems;
-        for (const Elem& e : m.elems) if (e.family != Family::Mass && e.family != Family::Plotel) withElems.insert(e.pid);
+        for (const Elem& e : m.elems) if (carriesMaterial(e.family)) withElems.insert(e.pid);
         for (const auto& [pid, p] : m.parts) {
             const Law* k = mats.of(p.composite ? p.plies.front().mid : p.mid);
             if (k && k->kind == Law::Kind::Rigid && p.kind != PartKind::Flow && withElems.count(pid)) law[pid] = k;
@@ -273,7 +286,7 @@ struct Planner {
         for (const auto& [pid, k] : law) { (void)k; rigidId[pid] = rigidId.at(root(pid)); plan.rigids[static_cast<size_t>(rigidId.at(pid))].parts.push_back(pid); }
         std::map<int, size_t> twice;                         // *PART 블록 → 두 강체가 나눠 쓰는 절점 수
         for (const Elem& e : m.elems) {
-            if (!law.count(e.pid) || e.family == Family::Mass || e.family == Family::Plotel || e.family == Family::Discrete || e.family == Family::Seatbelt) continue;
+            if (!law.count(e.pid) || !carriesMaterial(e.family)) continue;
             for (int k = 0; k < e.n; ++k) {
                 const int n = m.nodesOf(e)[k], r = rigidId.at(e.pid);
                 const auto in = rigidOf.emplace(n, r);
@@ -282,6 +295,9 @@ struct Planner {
             }
         }
         for (const auto& [b, n] : twice) d.lost(b, "다른 강체 파트와 절점을 나눠 쓴다 — 합치지 않은 강체끼리는 나눠 쓸 수 없다(62657). 그 절점은 앞 강체에만 묶었다", n);
+        std::unordered_set<int> extra;
+        for (size_t b = 0; b < d.cards.size(); ++b)
+            if (d.cards[b].kw == "*CONSTRAINED_EXTRA_NODES_SET" || d.cards[b].kw == "*CONSTRAINED_EXTRA_NODES_NODE") extraNodes(b, d.cards[b].kw.back() == 'T', extra);
         for (size_t b = 0; b < d.cards.size(); ++b)
             if (starts(d.cards[b].kw, "*CONSTRAINED_NODAL_RIGID_BODY")) nodalRigid(b);
 
@@ -292,12 +308,35 @@ struct Planner {
                 const auto r = rigidOf.find(m.nodesOf(e)[k]);
                 if (r == rigidOf.end()) continue;
                 const auto& parts = plan.rigids[static_cast<size_t>(r->second)].parts;
-                if (!parts.empty() && e.family != Family::Mass && std::find(parts.begin(), parts.end(), e.pid) == parts.end()) continue;
+                if (!parts.empty() && e.family != Family::Mass && !extra.count(r->first) && std::find(parts.begin(), parts.end(), e.pid) == parts.end()) continue;
                 if (share < 0) share = massOf(i) / e.n;
                 lump[r->first] += share;
             }
         }
         for (const auto& r : plan.rigids) if (r.centre) plan.added[static_cast<size_t>(-r.ref - 1)] = centreOf(r);
+    }
+
+    // *CONSTRAINED_EXTRA_NODES_NODE|SET — PID NID/NSID IFLAG(52798). 자리를 가리지 않고 그 절점이 강체의 일부가 된다(52866) — 연성 요소의 절점이면 그 질량 몫까지
+    void extraNodes(size_t b, bool sets, std::unordered_set<int>& extra) {
+        const int bi = static_cast<int>(b);
+        for (size_t k = 0; k < d.cards[b].data.size(); ++k) {
+            std::string bad;
+            const Row r = d.row(b, k, &bad);
+            const auto body = rigidId.find(r.id(0));
+            if (bad.empty() && body == rigidId.end()) bad = "파트 " + str(r.id(0)) + " 가 요소가 있는 강체(*MAT_RIGID) 파트가 아니다";
+            std::vector<int> nodes;
+            if (bad.empty() && sets) { if (const Set* s = d.set(Set::Kind::Node, r.id(1), bad)) nodes = d.nodes(*s, bi); }
+            else if (bad.empty()) { if (const int n = d.node(r.id(1))) nodes.push_back(n); else bad = std::string(kDeckFault) + "덱에 없는 절점이다"; }
+            if (!bad.empty()) { d.lost(bi, bad); continue; }
+            LoadPlan::Rigid& to = plan.rigids[static_cast<size_t>(body->second)];
+            size_t taken = 0;
+            for (const int n : nodes) {
+                if (rigidOf.emplace(n, body->second).second) { to.nodes.push_back(n); to.extra.push_back(n); extra.insert(n); }
+                else if (rigidOf.at(n) != body->second) ++taken;
+            }
+            if (taken) d.lost(bi, "다른 강체에 이미 든 절점은 뺐다 — 한 절점이 강체 둘에 들 수 없다", taken);
+            d.used(bi);
+        }
     }
 
     int add(int id, bool centre, int inertia) {
@@ -428,7 +467,7 @@ struct Planner {
             if (bad.empty() && (vad < 0 || vad > 2)) bad = "VAD " + str(vad) + " 은 옮기지 않는다";
             if (bad.empty() && plan.kind == Analysis::Eigen) bad = "고유치 해석의 강제 운동은 옮기지 않는다";
             if (bad.empty() && !history()) bad = kNoStep;
-            if (bad.empty() && death != 0 && plan.end > 0 && death < plan.end) bad = "끝나기 전에 풀리는 강제 운동(DEATH " + real(death) + ")은 옮기지 않는다";
+            if (bad.empty() && early(death)) bad = plan.end > 0 ? "끝나기 전에 풀리는 강제 운동(DEATH " + real(death) + ")은 옮기지 않는다" : "풀리는 시각(DEATH " + real(death) + ")이 있는데 덱의 끝 시각을 몰라 옮기지 않았다";
             if (bad.empty() && birth > 0 && plan.end > 0 && birth >= plan.end) bad = "끝 시각 뒤에 켜지는 강제 운동이다(BIRTH " + real(birth) + ")";
             std::vector<int> nodes;
             if (bad.empty()) {
@@ -452,7 +491,7 @@ struct Planner {
                 if (!moved.insert({n, out.dof}).second) { d.lost(bi, "앞 카드가 이미 움직이는 절점 자유도는 뺐다"); continue; }
                 if (const auto f = plan.fixed.find(n); f != plan.fixed.end() && f->second[static_cast<size_t>(out.dof)]) {
                     f->second[static_cast<size_t>(out.dof)] = false;
-                    d.near(bi, "SPC 로도 붙잡은 절점 자유도는 강제 운동만 걸었다 — LS-DYNA 가 어느 쪽을 따르는지는 확인하지 않았다");
+                    d.near(bi, kHeldAndMoved);
                 }
                 out.nodes.push_back(n);
             }
@@ -648,7 +687,12 @@ struct Planner {
                 }
             }
             if (!bad.empty()) { d.lost(bi, bad); continue; }
-            if (r(6) != 0) d.near(bi, "IVATN 1(묶인 파트 · 절점에도 주기)은 걸지 않았다 — 적힌 파트의 절점에만 주었다");
+            if (r(6) != 0) {                                                                               // 묶인 파트 · 절점에도 준다(191907)
+                std::set<int> more(who.begin(), who.end());
+                for (const auto& q : plan.rigids) if (std::any_of(q.parts.begin(), q.parts.end(), [&](int p) { return pids.count(p) > 0; })) more.insert(q.nodes.begin(), q.nodes.end());
+                who.assign(more.begin(), more.end());
+                d.near(bi, "IVATN 1(묶인 파트 · 절점에도 주기)은 강체에 합친 파트와 더한 절점에만 걸었다");
+            }
             if (a(7) != 0) d.near(bi, "IRIGID(관성 카드가 준 속도를 덮는 칸)는 쓰지 않았다");
             const Vec3 w = omega == 0 ? Vec3{{0, 0, 0}} : Vec3{{omega * axis[0] / len, omega * axis[1] / len, omega * axis[2] / len}};
             if (std::any_of(d.cards.begin(), d.cards.end(), [](const cardcut::Block& c) { return (c.kw == "*INITIAL_VELOCITY" || c.kw == "*INITIAL_VELOCITY_NODE") && !c.data.empty(); }))
@@ -793,7 +837,7 @@ struct Planner {
         int partsBlock = -1;
         std::string noParts;
         std::set<int> withElems;
-        for (const Elem& e : m.elems) withElems.insert(e.pid);
+        for (const Elem& e : m.elems) if (carriesMaterial(e.family)) withElems.insert(e.pid);
         for (size_t b = 0; b < d.cards.size(); ++b) {
             if (d.cards[b].kw != "*LOAD_BODY_PARTS" || d.cards[b].data.empty()) continue;
             if (partsBlock >= 0) { d.lost(static_cast<int>(b), "한 덱에 하나만 쓰는 카드다 — 앞의 것을 썼다"); continue; }
@@ -856,7 +900,7 @@ struct Planner {
             const double until = failure ? 0 : r(2);
             if (bad.empty() && dof == 8) bad = "전위의 묶음(DOF 8)은 옮기지 않는다";
             if (bad.empty() && (dof < 1 || dof > 7)) bad = std::string(kDeckFault) + "DOF " + str(dof) + " 는 매뉴얼에 없는 값이다(1 ~ 8 — 4 = xy · 7 = xyz)";
-            if (bad.empty() && until > 0 && plan.end > 0 && until < plan.end) bad = "끝나기 전에 풀리는 묶음(TF " + real(until) + ")은 옮기지 않는다";
+            if (bad.empty() && until > 0 && early(until)) bad = plan.end > 0 ? "끝나기 전에 풀리는 묶음(TF " + real(until) + ")은 옮기지 않는다" : "풀리는 시각(TF " + real(until) + ")이 있는데 덱의 끝 시각을 몰라 옮기지 않았다";
             const Set* s = bad.empty() ? d.set(Set::Kind::Node, sid, bad) : nullptr;
             const std::vector<int> nodes = s ? d.nodes(*s, bi) : std::vector<int>();
             if (bad.empty() && nodes.size() < 2) bad = "묶을 절점이 둘이 안 된다";
@@ -982,6 +1026,7 @@ struct Planner {
                     e.block = alongBlock.at(n);
                     for (size_t k = 0; k < 3; ++k) if (r[k] != 0) e.e.push_back({n, static_cast<int>(k + 3 * g), r[k]});
                     if (e.e.size() > 1) place(e);
+                    else if (moved.count({n, e.e[0].dof})) d.near(e.block, kHeldAndMoved);
                     else plan.fixed[n][static_cast<size_t>(e.e[0].dof)] = true;
                 }
             }

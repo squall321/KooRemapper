@@ -19,6 +19,10 @@
   I 접촉 — 명시는 일반 접촉 · 암시는 접촉 쌍 · ANSYS 의 전체 접촉 · 마찰 · 두께
   J 해석 종류와 스텝 — 풀지 못하는 해석이면 모델만
   K ★칸 쓸기 — 말없이 빠지는 칸
+  L ANSYS 의 두 파일
+  M 카드의 차례와 끝 시각 · 겹친 구속 · 마찰의 식(적대적 검토 2026-12-22)
+  N 강체에 더한 절점
+  O 점으로 적지 않은 곡선 — 덱에 없는 것과 가려 말한다
 
 usage: test_export_loads.py <KooRemapper 바이너리>
 """
@@ -1210,6 +1214,8 @@ CELLS = {
     "*LOAD_BODY_VECTOR": (([1, 2.], [0., .6, .8]), dict({"1.4": TURN, "1.5": TURN, "1.6": TURN}, **blank(1, 8), **blank(2, 4, 5, 6, 7, 8))),
     "*CONSTRAINED_NODAL_RIGID_BODY": (([100, "", 4],), CNRB),
     "*CONSTRAINED_NODAL_RIGID_BODY_SPC": (([100, "", 4], [1, 2, 3]), dict({"2.%d" % c: "CMO 1 에서는 지정 점을 쓰지 않는다" for c in (4, 5, 6, 7)}, **CNRB, **blank(2, 8))),
+    "*CONSTRAINED_EXTRA_NODES_SET": (([2, 4],), dict({"1.3": "관성 카드가 있는 강체에서만 뜻이 있다 — 그 관성은 옮기지 않았다고 *PART_INERTIA 가 말한다"}, **blank(1, 4, 5, 6, 7, 8))),
+    "*CONSTRAINED_EXTRA_NODES_NODE": (([2, 7],), dict({"1.3": "관성 카드가 있는 강체에서만 뜻이 있다 — 그 관성은 옮기지 않았다고 *PART_INERTIA 가 말한다"}, **blank(1, 4, 5, 6, 7, 8))),
     "*CONSTRAINED_RIGID_BODIES": (([2, 5],), dict({"1.3": "이끄는 파트가 *PART_INERTIA 일 때만 뜻이 있다 — 그 관성은 옮기지 않았다고 *PART_INERTIA 가 말한다"}, **blank(1, 4, 5, 6, 7, 8))),
     "*CONSTRAINED_NODE_SET": (([4, 2],), blank(1, 4, 5, 6, 7, 8)),
     "*CONSTRAINED_TIED_NODES_FAILURE": (([4, .1],), dict({"1.3": "깨짐을 재는 요소의 종류 — 깨짐을 옮기지 않았다고 늘 말한다"}, **blank(1, 4, 5, 6, 7, 8))),
@@ -1357,6 +1363,142 @@ def section_l(binary, wd):
     check("L-10 ★보고가 Mechanical 로 오지 않는 것을 센다(마찰 감쇠 · 묶음의 찾는 거리 · 셸 두께)", miss == {"friction_decay": 1, "tie_search_distance": 1, "contact_shell_thickness": 1} | ({"tie_translation_only": 1} if not o.ties[0]["rotation"] else {}) and rep["target_detail"]["mechanical"]["checked"] is False, miss)
 
 
+def section_m(binary, wd):
+    print("[M 카드의 차례와 끝 시각 — 말없이 틀리던 자리]")
+    import itertools
+    m, g, bot, top = one()
+    body = m.text() + MATS + ONE + nset(1, bot) + nset(2, top)
+    pm, kw = rows("*BOUNDARY_PRESCRIBED_MOTION_SET", (2, 3, 2, 1)), "*BOUNDARY_PRESCRIBED_MOTION_SET"
+    said = lambda rep: sorted((c["keyword"], c["class"], tuple(c["why"])) for c in rep["cards"])
+
+    def step(t, o):
+        return [x for p, s in o.steps for x in [p] + [q for q in s if q[0] in ("DYNAMIC", "STATIC", "FREQUENCY")]] if t == "abaqus" else o.sol
+    # 해석 카드는 어느 차례로 적혀도 같은 모델과 같은 대장이다 — 끝 시각으로 판단하는 칸(DT0 0 · TDYDTH · TDYBUR)이 있는 카드까지
+    dyn = rows("*CONTROL_IMPLICIT_DYNAMICS", (1, .6, .38, 0., .5, .6))
+    groups = {"동적": (endtim(1.), rows("*CONTROL_IMPLICIT_GENERAL", (1,)), dyn, rows("*CONTROL_IMPLICIT_AUTO", (1,))),
+              "정적": (endtim(.01), rows("*CONTROL_IMPLICIT_GENERAL", (1,)), rows("*CONTROL_IMPLICIT_SOLUTION", (1,)), rows("*CONTROL_IMPLICIT_AUTO", (1,))),
+              "고유치": (endtim(1000.), rows("*CONTROL_IMPLICIT_GENERAL", (1,)), rows("*CONTROL_IMPLICIT_EIGENVALUE", (5,)))}
+    for t in BOTH:
+        for name, cards in groups.items():
+            got = []
+            for order in itertools.permutations(cards):
+                o, rep = read(binary, wd, t, body + "".join(order[:-1]) + (pm if name != "고유치" else "") + order[-1])
+                got.append((step(t, o), said(rep), {k: at(f, (0, .3, 1.)) for k, (_q, f) in o.motion.items()}))
+            check("M-1 ★%s — 해석 카드의 차례를 바꿔도 산출과 대장이 같다(%s · %d 가지)" % (t, name, len(got)), all(x == got[0] for x in got), [x[:2] for x in got if x != got[0]][:1] + [got[0][:2]])
+        o, rep = read(binary, wd, t, body + dyn + rows("*CONTROL_IMPLICIT_GENERAL", (1,)) + endtim(1000.))
+        k = card(rep, "*CONTROL_IMPLICIT_DYNAMICS")
+        dt = float(step(t, o)[1][2][0][0]) if t == "abaqus" else float(o.sol["DELTIM"][0])
+        check("M-2 ★%s — 끝 시각 카드가 뒤에 와도 동적 항을 끄는 시각을 말하고, 처음 간격은 말한 대로 끝 시각의 1/100 이다" % t, k["class"] == "dropped" and "TDYDTH" in " ".join(k["why"]) and close(dt, 10.) and "1/100" in why(rep, "*CONTROL_IMPLICIT_GENERAL"), (k, dt))
+        # 같은 카드가 둘이면 뒤의 것 하나로 한결같이
+        o, rep = read(binary, wd, t, body + endtim(5.) + rows("*CONTROL_IMPLICIT_SOLUTION", (1,)) + static(2., .25) + rows("*CONTROL_IMPLICIT_SOLUTION", (12,)) + pm)
+        lin = o.steps[0][0]["NLGEOM"] == "NO" if t == "abaqus" else o.sol["NLGEOM"] == ["OFF"]
+        end = step(t, o)[1][2][0][1] if t == "abaqus" else o.sol["TIME"][0]
+        check("M-3 ★%s — 해석 카드가 두 번이면 뒤의 것만 쓰고, 앞의 것은 근사로 말한다" % t, end == "2." and not lin and [card(rep, "*CONTROL_TERMINATION", q)["class"] for q in (0, 1)] == ["approx", "exact"] and "또 있다" in why(rep, "*CONTROL_TERMINATION") and "또 있다" in why(rep, "*CONTROL_IMPLICIT_SOLUTION"), (end, lin, [(c["keyword"], c["class"], c["why"]) for c in rep["cards"] if "CONTROL" in c["keyword"]]))
+        # 끝 시각을 모르는 덱 — 없는 덱과 읽지 못한 덱(&변수). 시각이 드는 칸은 말없이 버리지 않는다
+        for what, ctl in (("없는", ""), ("변수인", rows("*CONTROL_TERMINATION", ("&tend",))), ("변수인 정적", rows("*CONTROL_TERMINATION", ("&tend",)) + rows("*CONTROL_IMPLICIT_GENERAL", (1, .1)))):
+            for text, k, word in ((rows(kw, (2, 3, 2, 1, 1., 0, .5)), kw, "DEATH"), (rows("*CONSTRAINED_NODE_SET", (2, 7, .5)), "*CONSTRAINED_NODE_SET", "TF")):
+                o, rep = read(binary, wd, t, body + ctl + text)
+                check("M-4 ★%s — 끝 시각이 %s 덱의 %s 는 못 옮김으로 말한다" % (t, what, word), not o.motion and not o.eq and card(rep, k)["class"] == "dropped" and (word in why(rep, k) or "스텝" in why(rep, k)), (o.motion, o.eq, card(rep, k)))
+            o, rep = read(binary, wd, t, body + ctl + rows(kw, (2, 3, 2, 1, 1., 0, 1e28)) + rows("*CONSTRAINED_NODE_SET", (1, 7, 1e20)))
+            check("M-5 %s — 기본값(1e28 · 1e20)은 끝 시각이 %s 덱에서도 시각이 아니다" % (t, what), len(o.eq) == 9 and (t == "abaqus" or len(o.motion) == 4), (o.eq, card(rep, kw), card(rep, "*CONSTRAINED_NODE_SET")))
+            if ctl:
+                k = card(rep, "*CONTROL_TERMINATION")
+                check("M-6 ★%s — 끝 시각이 %s 덱은 스텝을 쓰지 않고 까닭을 말한다" % (t, what), not (o.steps if t == "abaqus" else o.sol) and k["class"] == "dropped" and ("&tend" in " ".join(k["why"]) or t == "ansys" and "정적" not in what), (step(t, o), k))
+        if t == "ansys":
+            o, rep = read(binary, wd, t, body + ctl + rows(kw, (2, 3, 0, 1)))
+            check("M-7 ★ansys — 끝 시각을 모르는 정적 덱의 속도는 적분하지 않고 못 옮김으로 말한다", not o.motion and card(rep, kw)["class"] == "dropped" and "적분" in why(rep, kw), (card(rep, kw), {k: at(f, (0, 1)) for k, (_q, f) in o.motion.items()}))
+        # OFFA — LS-DYNA 가 만드는 두 0 점은 옮긴 첫 점이 그 뒤일 때만 뜻이 있다
+        for offa, pts, want, cls in ((.25, [(-1, 0), (1, 4)], lambda x: 2 * (x + .75) if x < 1.25 else 0, "approx"), (.25, [(0, 1), (.5, 1)], lambda x: 1 if .25 <= x <= .75 else 0, "exact"), (.5, [(-.2, 1), (.3, 1)], lambda x: 1 if .3 <= x <= .8 else 0, "approx"),
+                                     (.25, [(.1, 1), (.5, 1)], lambda x: min(1, (x - .24975) / .10025) if .24975 <= x <= .75 else 0, "exact")):
+            o, rep = read(binary, wd, t, m.text() + MATS + endtim(2.) + curve(1, pts, 0, "", "", offa) + nset(2, top) + rows("*LOAD_NODE_SET", (2, 3, 1, 2.)))
+            f = [q for (_n, _d), q in o.force.items()][0][0]
+            tabs = list(o.amp.values())[0] if t == "abaqus" else [v for (k, c), v in sorted(o.tab["TAB1"].items()) if c == 0]
+            tabs = [x[0] for x in tabs] if t == "abaqus" else tabs
+            xs = (0, .1, .2, .28, .34, .4, .7, .78, 1.2, 1.3, 1.9)
+            check("M-8 ★%s — OFFA %g · 첫 점 %g — 시간이 거꾸로 가지 않고 값이 덱의 것이다" % (t, offa, pts[0][0]), tabs == sorted(set(tabs)) and vec(at(f, xs), [2 * want(x) for x in xs], 1e-5) and card(rep, "*DEFINE_CURVE")["class"] == cls, (tabs, at(f, xs), [2 * want(x) for x in xs], card(rep, "*DEFINE_CURVE")))
+        # 국소 좌표계의 구속도 강제 운동과 겹치면 전역 구속과 같은 말을 한다
+        cs = rows("*DEFINE_COORDINATE_VECTOR", (8, 1., 1., 0., -1., 1., 0.))
+        for spc in (rows("*BOUNDARY_SPC_NODE", (top[0], 0, 1, 1)), rows("*BOUNDARY_SPC_NODE", (top[0], 8, 1, 1))):
+            o, rep = read(binary, wd, t, m.text() + MATS + endtim(1.) + ONE + cs + spc + rows("*BOUNDARY_PRESCRIBED_MOTION_NODE", (top[0], 1, 2, 1)))
+            words = " ".join(why(rep, k) for k in ("*BOUNDARY_SPC_NODE", "*BOUNDARY_PRESCRIBED_MOTION_NODE"))
+            check("M-9 ★%s — SPC(%s)와 강제 운동이 같은 자유도에 겹치면 운동만 걸고 말한다" % (t, "국소" if spc.split()[2] == "8" else "전역"), o.fixed == {(top[0], 2)} and set(o.motion) == {(top[0], 1)} and "SPC 로도" in words, (o.fixed, set(o.motion), words))
+        # 마찰 — 말한 식과 산출이 다르면 말한다
+        q = Mesh()
+        q.box(1, (-1, -1, 0), (3, 3, 1), (3, 3, 1))
+        q.box(2, (.2, .2, 1.1), (.5, .5, 1))
+        con = "*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE"
+        for (fs, fd, dc), word in (((.3, 0., 5.), "FS 로 냈다"), ((0., .2, 5.), "FD 로 냈다"), ((.1, .2, 5.), "보다 크다"), ((.3, .2, 5.), ""), ((.3, .2, 0.), "")):
+            o, rep = read(binary, wd, t, q.text() + MATS + static() + rows(con, (2, 1, 3, 3), (fs, fd, dc), ()))
+            a, b, c = o.contacts[0]["mu"]
+            mu = lambda v, a=a, b=b, c=c: b + (a - b) * math.exp(-c * v)
+            true = lambda v: fd + (fs - fd) * math.exp(-dc * v)
+            same = vec([mu(v) for v in (0, .1, 1.)], [true(v) for v in (0, .1, 1.)])
+            # ANSYS 의 FACT 0 은 1 이다 — 되읽개는 0 을 없는 칸으로 읽는다
+            check("M-10 ★%s — 마찰 FS %g · FD %g · DC %g — 식이 같거나 다르다고 말한다" % (t, fs, fd, dc), (same and (word in why(rep, con) or t == "abaqus" and word != "보다 크다")) or (not same and t == "ansys" and word and word in why(rep, con)), ((a, b, c), why(rep, con)))
+        # 처음 속도 · 구속을 푸는 카드의 차례는 위의 순열이 본다. 동적 암시 해석의 표는 둥글리지 않는다
+    o, rep = read(binary, wd, "abaqus", body + static() + rows("*CONTROL_IMPLICIT_DYNAMICS", (1,)) + pm)
+    amps = [p for k, p, _r in o.cards if k == "AMPLITUDE"]
+    check("M-11 ★abaqus — 직접 적분 동적 해석의 시간 표는 SMOOTH=0 이다(기본 0.25 는 꼭대기를 깎는다)", amps and all(float(p.get("SMOOTH", .25)) == 0 for p in amps), amps)
+
+
+def section_n(binary, wd):
+    print("[N 강체에 더한 절점 — *CONSTRAINED_EXTRA_NODES]")
+    m = Mesh()
+    a, b, s = m.box(1, (0, 0, 0)), m.box(2, (3, 0, 0)), m.plate(3, (0, 3, 0))
+    far = m.node(9., 9., 9.)
+    base = m.text(rigid=(2,)) + MATS + mat_rigid() + endtim(1.)
+    kw = "*CONSTRAINED_EXTRA_NODES_"
+    hold = [a[1, 0, 0], a[1, 1, 0]]
+    turning = [s[0, 0], s[1, 0]]
+    for t in BOTH:
+        o, rep = read(binary, wd, t, base + nset(7, hold + turning) + rows(kw + "SET", (2, 7)) + rows(kw + "NODE", (2, far)))
+        want = set(b.values()) | set(hold) | set(turning) | {far}
+        r = o.rigid[0] if o.rigid else {"nodes": set()}
+        check("N-1 ★%s — 더한 절점이 강체 파트의 절점과 한 강체에 든다" % t, len(o.rigid) == 1 and r["nodes"] == want and card(rep, kw + "SET")["class"] == "exact" and card(rep, kw + "NODE")["class"] == "exact", (sorted(want - r["nodes"]), [(c["keyword"], c["class"], c["why"]) for c in rep["cards"]][-3:]))
+        if t == "abaqus" and o.rigid:
+            check("N-2 ★abaqus — 회전이 있는 절점은 TIE, 없는 절점은 PIN", r["tie"] == set(turning) and r["pin"] == set(hold) | {far}, r)
+        # 무게중심 — 강체 토막(질량 1) + 더한 절점에 모인 연성 요소의 몫(솔리드 1/8 씩 둘 · 셸 두께 .1 의 1/4 씩 둘)
+        w = [(1., (3.5, .5, .5))] + [(1 / 8, m.n[n]) for n in hold] + [(.1 / 4, m.n[n]) for n in turning]
+        c = [sum(k * x[i] for k, x in w) / sum(k for k, _x in w) for i in range(3)]
+        check("N-3 ★%s — 무게중심은 더한 절점의 질량까지 센다" % t, o.rigid and vec(o.nodes[r["ref"]], c), (o.rigid and o.nodes[r["ref"]], c))
+        o, rep = read(binary, wd, t, base + ONE + nset(7, hold) + rows(kw + "SET", (2, 7)) + rows("*BOUNDARY_SPC_NODE", (hold[0], 0, 1)) + rows("*LOAD_NODE_POINT", (hold[1], 3, 1, 5.)))
+        check("N-4 %s — 더한 절점에 건 구속은 기준 절점으로 · 힘은 그 절점에" % t, o.fixed == {(o.rigid[0]["ref"], 1)} and list(o.force) == [(hold[1], 3)], (o.fixed, o.force))
+        for r, word in (((1, 7), "강체(*MAT_RIGID) 파트가 아니다"), ((9, 7), "강체(*MAT_RIGID) 파트가 아니다"), ((2, 77), "세트 77")):
+            o, rep = read(binary, wd, t, base + nset(7, hold) + rows(kw + "SET", r))
+            check("N-5 %s — 읽을 수 없는 카드(%s)는 못 옮김으로 말한다" % (t, word), card(rep, kw + "SET")["class"] == "dropped" and word in why(rep, kw + "SET") and o.rigid[0]["nodes"] == set(b.values()), why(rep, kw + "SET"))
+        o, rep = read(binary, wd, t, base + nset(7, hold) + rows("*CONSTRAINED_NODAL_RIGID_BODY", (100, 0, 7)) + rows(kw + "SET", (2, 7)))
+        nodes = [n for q in o.rigid for n in q["nodes"]]
+        check("N-6 %s — 한 절점이 강체 둘에 들지 않고, 뺀 쪽이 말한다" % t, len(nodes) == len(set(nodes)) and "dropped" in (card(rep, kw + "SET")["class"], card(rep, "*CONSTRAINED_NODAL_RIGID_BODY")["class"]), o.rigid)
+        for iv, vz in ((0, None), (1, -4.)):
+            o, rep = read(binary, wd, t, base + nset(7, hold) + rows(kw + "SET", (2, 7)) + rows("*INITIAL_VELOCITY_GENERATION", (2, 2, 0., 0., 0., -4., iv), (0.,)))
+            got = o.v0.get((o.rigid[0]["ref"], 3), 0)
+            check("N-7 ★%s — 파트에 준 처음 속도(IVATN %d)는 %s" % (t, iv, "더한 절점까지 간다" if iv else "더한 절점에 가지 않아 운동량으로 줄고, 그렇게 말한다"), close(got, vz) if iv else -4 < got < -3 and "운동량" in why(rep, "*INITIAL_VELOCITY_GENERATION"), (got, why(rep, "*INITIAL_VELOCITY_GENERATION")))
+
+
+def section_o(binary, wd):
+    print("[O 점으로 적지 않은 곡선]")
+    m = Mesh()
+    m.box(1, (0, 0, 0))
+    base = m.text() + MATS + endtim(1.) + rows("*LOAD_NODE_POINT", (1, 1, 55, 1.))
+    steel = m.text() + rows("*MAT_PIECEWISE_LINEAR_PLASTICITY", (1, "7.85E-9", 2.1e5, .3), (0, 0, 55)) + "\n\n" + endtim(1.)
+    line = lambda *v: curve(55, [(0, 1), (1, 1)]).replace(c10(55), c10(55, *v), 1)
+    forms = {"*DEFINE_CURVE_SMOOTH": rows("*DEFINE_CURVE_SMOOTH", (55, 0, 1., 0, 1., .1)), "*DEFINE_CURVE_FUNCTION": rows("*DEFINE_CURVE_FUNCTION", (55,)) + "SIN(TIME)\n",
+             "*DEFINE_FUNCTION": rows("*DEFINE_FUNCTION", (55,)) + "f(t)=2.*t\n", "*DEFINE_CURVE_FUNCTION_TITLE": "*DEFINE_CURVE_FUNCTION_TITLE\nramp\n" + c10(55) + "\nTIME\n"}
+    for t in BOTH:
+        for kw, text in forms.items():
+            said = kw.replace("_TITLE", "")
+            o, rep = read(binary, wd, t, base + text)
+            w = why(rep, "*LOAD_NODE_POINT")
+            check("O-1 ★%s — %s 로 정의한 곡선은 「덱에 없다」 가 아니라 그 이름을 말한다" % (t, kw), not o.force and card(rep, "*LOAD_NODE_POINT")["class"] == "dropped" and said in w and "덱 결함" not in w and "덱에 없다" not in w, w)
+            w = why(read(binary, wd, t, steel + text)[1], "*MAT_PIECEWISE_LINEAR_PLASTICITY")
+            check("O-2 ★%s — 재질의 곡선도 같다(%s)" % (t, kw), said in w and "덱에 없다" not in w, w)
+        o, rep = read(binary, wd, t, base)
+        check("O-3 %s — 정말 없는 곡선은 덱 결함이다" % t, why(rep, "*LOAD_NODE_POINT").startswith("덱 결함") and "55" in why(rep, "*LOAD_NODE_POINT"), why(rep, "*LOAD_NODE_POINT"))
+        for d, word in ((1, "가로축이 늘지 않는"), (6, "다각형"), (-2, "직물")):
+            w = why(read(binary, wd, t, base + line(0, 0, 0, 0, 0, d))[1], "*LOAD_NODE_POINT")
+            check("O-4 %s — DATTYP %d 인 곡선의 까닭은 응력이 아니라 그 자료의 뜻을 말한다" % (t, d), word in w and "응력 곡선이 아니다" not in w, w)
+
+
 def main():
     if len(sys.argv) != 2:
         print("usage: test_export_loads.py <KooRemapper 바이너리>")
@@ -1364,7 +1506,7 @@ def main():
     binary = os.path.abspath(sys.argv[1])
     wd = tempfile.mkdtemp(prefix="expload_")
     try:
-        for f in (section_a, section_b, section_c, section_d, section_e, section_f, section_g, section_h, section_i, section_j, section_k, section_l):
+        for f in (section_a, section_b, section_c, section_d, section_e, section_f, section_g, section_h, section_i, section_j, section_k, section_l, section_m, section_n, section_o):
             try:
                 f(binary, wd)
             except Exception as e:

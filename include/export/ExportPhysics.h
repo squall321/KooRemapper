@@ -81,6 +81,8 @@ struct Hourglass { int block = -1, ihq = 0; double qm = 0, q1 = 0, q2 = 0; };
 
 struct Physics {
     std::map<int, Curve> curves;          // LCID → 곡선(두 번 정의하면 앞의 것)
+    std::map<int, std::string> formulas;  // LCID → 점으로 적지 않은 곡선 · 함수의 키워드(*DEFINE_CURVE_FUNCTION · _SMOOTH · *DEFINE_FUNCTION …)
+    std::string noCurve(int lcid) const;  // curves 에 없는 번호의 까닭 — 다른 꼴로 정의했거나 덱에 없다(덱 결함)
     std::map<int, Law> laws;              // MID → 거동
     std::map<int, std::string> unread;    // MID → 이 판이 아는 재질인데 이 카드는 옮길 수 없는 까닭
     std::map<int, ShellCard> shells;      // SECID → *SECTION_SHELL · *SECTION_TSHELL

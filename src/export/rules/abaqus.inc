@@ -87,6 +87,8 @@
 {"*LOAD_BODY_PARTS", Cls::Exact, "", "Vol_I 203626 · KW *DLOAD(요소 세트)"},
 {"*CONSTRAINED_*", Cls::Dropped, "이 구속 요소는 옮기지 않는다", "계획 solver-export-1222 §4 — 이 판이 짓지 않았다"},
 {"*CONSTRAINED_NODAL_RIGID_BODY*", Cls::Exact, "", "Vol_I 60988-61218 · KW *RIGID BODY PIN NSET · TIE NSET"},
+{"*CONSTRAINED_EXTRA_NODES_SET", Cls::Exact, "", "Vol_I 52796-52913 · KW *RIGID BODY(PIN NSET · TIE NSET)"},
+{"*CONSTRAINED_EXTRA_NODES_NODE", Cls::Exact, "", "Vol_I 52796-52913 · KW *RIGID BODY(PIN NSET · TIE NSET)"},
 {"*CONSTRAINED_RIGID_BODIES", Cls::Exact, "", "Vol_I 62570-62660 · KW *RIGID BODY(요소 세트 하나로)"},
 {"*CONSTRAINED_RIGID_BODIES_SET", Cls::Exact, "", "Vol_I 62570-62660 · KW *RIGID BODY(요소 세트 하나로)"},
 {"*CONSTRAINED_NODE_SET", Cls::Exact, "", "Vol_I 62102-62216 · KW *EQUATION"},

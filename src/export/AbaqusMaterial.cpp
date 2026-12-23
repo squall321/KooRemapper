@@ -27,8 +27,9 @@ void eight(const std::vector<double>& v, std::vector<std::string>& out) {
 void plastic(const Law& k, std::vector<std::string>& out, std::vector<Note>& notes) {
     auto say = [&](Cls c, const std::string& w) { notes.push_back({k.block, c, w}); };
     const Points& first = k.yield.front().p;
-    if (k.iso < 1 && k.iso > 0) {
-        // 섞인 경화 — 이동 몫 C = (1-BETA)Ep(γ 0) · 크기 몫 SIGY + BETA·Ep·εp (KW *PLASTIC 43705 · *CYCLIC HARDENING 15503)
+    if (k.iso < 1 && (k.iso > 0 || k.cowperC > 0)) {
+        // 섞인 경화 — 이동 몫 C = (1-BETA)Ep(γ 0) · 크기 몫 SIGY + BETA·Ep·εp (KW *PLASTIC 43705 · *CYCLIC HARDENING 15503).
+        // *RATE DEPENDENT 는 HARDENING=KINEMATIC 에 못 붙고 COMBINED 에 붙는다(KW 45826) — BETA 0 에 C · P 가 있으면 크기 몫 0 의 섞인 경화다
         const double ep = first[1].second - first[0].second;
         out.push_back("*PLASTIC, HARDENING=COMBINED, DATA TYPE=PARAMETERS, NUMBER BACKSTRESSES=1");
         out.push_back(row({first[0].second, (1 - k.iso) * ep, 0}));

@@ -100,7 +100,7 @@ async def submit_export(
     """덱을 다른 솔버의 파일로 내보내는 잡(export_solver)을 건다 — 산출은 변환 파일과 보고(카드마다 그대로 · 근사 · 못 옮김 · 뜻 없음).
     target 이 ansys 이고 덱에 시간 하중 · 초기 속도 · 해석 설정이 있으면 하중 파일 `<덱>_ansys_loads.inp` 가 하나 더 선다(.cdb 다음에 읽는다).
 
-    잡 검사는 `POST /sessions/{id}/jobs` 와 같다. 답은 그 잡에 `export` 를 더한 것이다 — {file, report(끝나면 세션에 서는 파일의 이름), loads_file(ansys 의
+    잡 검사는 `POST /sessions/{id}/jobs` 와 같다 — 빠진 인클루드는 `model` 이 끌어오는 것만 보고 422 로 막는다. 답은 그 잡에 `export` 를 더한 것이다 — {file, report(끝나면 세션에 서는 파일의 이름), loads_file(ansys 의
     하중 파일 이름 — 하중이 없는 덱이면 산출에 없다 · 다른 대상은 null), outputs(끝난 뒤 산출의 번호를 주는 길)}. 근사 · 못 옮김이 있으면 종료 코드 3 이고
     잡은 성공이며 수가 warnings 에 있다. strict 를 켜면 그때 파일을 쓰지 않고 잡이 실패한다(보고는 남는다)."""
     await _require_session(db, user, session_id)
@@ -110,7 +110,7 @@ async def submit_export(
     if taken:
         raise HTTPException(status.HTTP_409_CONFLICT, f"내보낸 파일이 덮을 입력 파일이 세션에 있습니다: {', '.join(taken)} — 이름을 바꾸거나 지우십시오.")
     args = {"model": body.model, "target": body.target, "strict": body.strict, "output": names[0], "report": names[1]}
-    job = await _submit(request, session_id, JobCreate(operation=export_solver.OPERATION, args=args), user, db)
+    job = await _submit(request, session_id, JobCreate(operation=export_solver.OPERATION, args=args, allow_missing_includes=body.allow_missing_includes), user, db)
     export = {"file": names[0], "report": names[1], "loads_file": names[2], "outputs": f"/api/v1/jobs/{job.id}/outputs"}
     return ok({**JobRead.model_validate(job).model_dump(), "export": export},
               message="내보내기 작업이 큐에 등록되었습니다.", status_code=201)
@@ -206,17 +206,22 @@ async def _submit(request: Request, session_id: str, body: JobCreate, user: User
     if not body.allow_missing_includes and body.operation != postprocess_return.OPERATION:
         from app.modules.sessions.services import include_status
 
-        inc = await include_status(db, session_id)
-        used = {body.args.get(p["name"]) for p in entry.get("params", []) if p.get("type") == "file"}
-        hit = {k: v for k, v in inc.items() if k in used} or inc
+        way = ("클러스터에 따로 두는 운용이면 잡 생성 요청 본문에 allow_missing_includes=true 를 주면 넘어갈 수 "
+               "있습니다(REST 전용 — MCP run_operation 에는 없습니다).")
+        if body.operation == export_solver.OPERATION:      # 산출에 인클루드 줄이 남지 않는다 — 내보낼 덱이 끌어오는 것만 본다
+            hit = await include_status(db, session_id, body.args["model"])
+            way = ("내보내기는 인클루드를 펼쳐 쓰므로 빠진 채로는 파일을 쓰지 못합니다 — allow_missing_includes=true 를 주면 "
+                   "잡은 걸리지만 그 까닭으로 실패합니다.")
+        else:
+            inc = await include_status(db, session_id)
+            used = {body.args.get(p["name"]) for p in entry.get("params", []) if p.get("type") == "file"}
+            hit = {k: v for k, v in inc.items() if k in used} or inc
         if hit:
             detail = "; ".join(f"{k} → {', '.join(v['missing'])}" for k, v in hit.items())
             raise HTTPException(
                 status.HTTP_422_UNPROCESSABLE_ENTITY,
                 "덱이 참조하는 *INCLUDE 가 세션에 없습니다: " + detail
-                + " — 그 파일도 올리십시오(하위 폴더면 경로째로). "
-                  "클러스터에 따로 두는 운용이면 잡 생성 요청 본문에 allow_missing_includes=true 를 주면 넘어갈 수 "
-                  "있습니다(REST 전용 — MCP run_operation 에는 없습니다).",
+                + " — 그 파일도 올리십시오(하위 폴더면 경로째로). " + way,
             )
     # 덱이 정의되지 않은 것을 가리키면 LS-DYNA 가 **키워드 단계에서** 죽는다 — 해석 시간을
     # 쓰기도 전에다. `info` 는 그것을 보고만 하고 rc=0 으로 끝내므로(그 rc 는 계약이다) 막는

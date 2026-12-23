@@ -37,8 +37,9 @@ export interface ExportReport {
   target: string
   output_written: boolean
   error: string | null
-  summary: ExportCounts & { blocks: number }
-  keywords: (ExportCounts & { keyword: string; why: string[] })[]
+  /** 덱을 읽다 거절한 보고(못 찾은 인클루드 …)에는 summary · keywords 가 없고 error 만 있다 */
+  summary?: ExportCounts & { blocks: number }
+  keywords?: (ExportCounts & { keyword: string; why: string[] })[]
   /** ANSYS 의 하중 파일 이름 — 시간 하중 · 초기 속도 · 해석 설정이 없는 덱과 다른 대상은 null(옛 보고에는 칸이 없다) */
   loads_file?: string | null
   /** mechanical — ANSYS Mechanical(External Model)로는 오지 않는 것 */

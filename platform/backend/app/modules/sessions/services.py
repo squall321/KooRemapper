@@ -259,23 +259,43 @@ async def _reinspect_includers(db: AsyncSession, session: Session, new_filename:
     return redone
 
 
-async def include_status(db: AsyncSession, session_id: str) -> dict:
+def _pulled_in(files, root: str) -> set[str]:
+    """덱 root 와, 그 덱이 인클루드로(여러 겹이어도) 끌어오는 세션 파일의 이름. 맞춤 — root 의 폴더에서 적힌 길(바이너리가 찾는 차례) → 세션의 길 → 이름."""
+    by_name = {f.filename: f for f in files}
+    folder = root.rpartition("/")[0]
+    seen: set[str] = set()
+    todo = [root]
+    while todo:
+        name = todo.pop()
+        if name in seen or name not in by_name:
+            continue
+        seen.add(name)
+        meta = by_name[name].meta
+        for raw in ((meta or {}).get("includes") or []) if isinstance(meta, dict) else []:
+            exact = [n for n in (_norm_include(f"{folder}/{raw}"), _norm_include(raw)) if n in by_name]
+            todo += exact[:1] or [n for n in by_name if n.rsplit("/", 1)[-1] == _norm_include(raw).rsplit("/", 1)[-1]]
+    return seen
+
+
+async def include_status(db: AsyncSession, session_id: str, root: str | None = None) -> dict:
     """세션 안의 덱들이 참조하는 `*INCLUDE` 가 실제로 올라와 있나.
 
     ⚠ 왜 필요한가 — 덱을 고쳐 쓰는 op 은 주 덱만 고치고 **출력 덱에 그 `*INCLUDE` 줄을 보존한다**(분석 op 은 함께 읽는다).
     그래서 인클루드가 빠져 있어도 그 op 은 **성공한다**. 깨진 것은 산출물이고, 그것을 LS-DYNA 에
     넣는 순간 드러난다 — 도구가 말해 주지 않으면 사람은 해석을 돌리고 나서야 안다.
 
-    반환: {"<덱 파일명>": {"missing": [...], "satisfied": [...]}} — 빠진 게 없으면 항목을 내지 않는다.
+    반환: {"<덱 파일명>": {"missing": [...], "satisfied": [...]}} — 빠진 게 없으면 항목을 내지 않는다. root 를 주면 그 덱과 그 덱이
+    끌어오는 파일만 본다.
     """
     files = await list_files(db, session_id)
+    scope = None if root is None else _pulled_in(files, root)
     have = {f.filename for f in files}
     # 하위 경로 없이 올라온 것도 이름으로 맞춰 본다(옛 세션은 평탄화돼 있다)
     have_basenames = {f.filename.rsplit("/", 1)[-1] for f in files}
     out: dict[str, dict] = {}
     for f in files:
         incs = ((f.meta or {}).get("includes") or []) if isinstance(f.meta, dict) else []
-        if not incs:
+        if not incs or (scope is not None and f.filename not in scope):
             continue
         missing, satisfied = [], []
         for raw in incs:

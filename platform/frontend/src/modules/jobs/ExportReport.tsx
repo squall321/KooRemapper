@@ -28,7 +28,8 @@ export function ExportReportView({ job }: { job: Job }) {
   const q = useQuery({ queryKey: ['exportreport', job.id], queryFn: () => load(job), enabled: applies && open, staleTime: Infinity })
   if (!applies) return null
   const r = q.data
-  const rows = r ? [...r.keywords].sort((a, b) => b.dropped - a.dropped || b.approx - a.approx) : []
+  const s = r?.summary
+  const rows = [...(r?.keywords ?? [])].sort((a, b) => b.dropped - a.dropped || b.approx - a.approx)
   return (
     <div className="mt-1.5">
       <Button size="sm" onClick={() => setOpen(!open)} aria-expanded={open}>
@@ -39,7 +40,7 @@ export function ExportReportView({ job }: { job: Job }) {
       {open && r && (
         <div className="mt-1.5 space-y-1">
           <div className="text-xs text-muted">
-            {r.target} · 카드 묶음 {r.summary.blocks}개 — {CLASSES.map(([k, l]) => `${l} ${r.summary[k]}`).join(' · ')}
+            {r.target}{s && ` · 카드 묶음 ${s.blocks}개 — ${CLASSES.map(([k, l]) => `${l} ${s[k]}`).join(' · ')}`}
             {!r.output_written && ' · 변환 파일은 쓰지 않았습니다'}
           </div>
           {r.error && <div className="text-xs text-danger whitespace-pre-line">{r.error}</div>}
@@ -56,7 +57,7 @@ export function ExportReportView({ job }: { job: Job }) {
               </ul>
             </details>
           )}
-          <div className="max-h-72 overflow-auto rounded border border-border">
+          {r.keywords && <div className="max-h-72 overflow-auto rounded border border-border">
             <table className="w-full text-xs" aria-label="내보내기 보고 표">
               <thead className="text-muted">
                 <tr className="text-left">
@@ -78,7 +79,7 @@ export function ExportReportView({ job }: { job: Job }) {
                 ))}
               </tbody>
             </table>
-          </div>
+          </div>}
         </div>
       )}
     </div>
