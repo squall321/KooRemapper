@@ -15534,7 +15534,7 @@
           "yaml_path": "report",
           "required": false,
           "default": null,
-          "description": "Report JSON. Defaults to <output>_export.json. Written on success and on refusal (error, output_written)."
+          "description": "Report JSON. Defaults to <output>_<target>_export.json (<output>_export.json when the output name already ends in _<target>). Written on success and on refusal (error, output_written)."
         },
         {
           "name": "strict",
