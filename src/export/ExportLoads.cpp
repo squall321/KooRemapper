@@ -689,9 +689,10 @@ struct Planner {
             if (!bad.empty()) { d.lost(bi, bad); continue; }
             if (r(6) != 0) {                                                                               // 묶인 파트 · 절점에도 준다(191907)
                 std::set<int> more(who.begin(), who.end());
+                const size_t own = more.size();
                 for (const auto& q : plan.rigids) if (std::any_of(q.parts.begin(), q.parts.end(), [&](int p) { return pids.count(p) > 0; })) more.insert(q.nodes.begin(), q.nodes.end());
                 who.assign(more.begin(), more.end());
-                d.near(bi, "IVATN 1(묶인 파트 · 절점에도 주기)은 강체에 합친 파트와 더한 절점에만 걸었다");
+                d.near(bi, more.size() > own ? "IVATN 1(묶인 파트 · 절점에도 주기)은 강체에 합친 파트와 더한 절점에만 걸었다" : "IVATN 1(묶인 파트 · 절점에도 주기)은 걸지 않았다 — 적힌 파트 · 세트의 절점에만 주었다");
             }
             if (a(7) != 0) d.near(bi, "IRIGID(관성 카드가 준 속도를 덮는 칸)는 쓰지 않았다");
             const Vec3 w = omega == 0 ? Vec3{{0, 0, 0}} : Vec3{{omega * axis[0] / len, omega * axis[1] / len, omega * axis[2] / len}};
