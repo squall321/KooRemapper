@@ -9,7 +9,7 @@
 
 무엇을 보나.
   A. 못 옮긴 절점이 있는 덱 — [WARN] 한 줄의 두 수가 산출에서 잰 수(자리가 평판과 같은 절점 · `info` 가 세는 음의 야코비안)와 같다 · 끝줄은 옮긴 수다 ·
-     assemble 의 replace(shell_bent)도 같은 줄을 낸다
+     assemble 의 replace(shell_bent)도 같은 줄을 낸다 · 평판에서 이미 뒤집혀 있던 요소는 세지 않는다
   B. 모두 옮긴 덱(examples/shellmap_arc) — 그 글이 없고 끝줄은 전체 수다
 
 usage: test_shellmap_unmapped.py <KooRemapper 바이너리>
@@ -68,6 +68,21 @@ def main():
         check("A [WARN] 한 줄 — 절점 전체 · 못 옮긴 수 · 음의 야코비안 수가 산출과 같다", rc == 0 and len(w) == 1 and neg and
               "절점 %d 개 가운데 %d 개가" % (len(a), same) in w[0] and "음의 야코비안이 된 요소 %s 개" % neg.group(1) in w[0], (rc, w, log))
         check("A 끝줄은 옮긴 절점 수다", done(log) == [str(len(a) - same)], done(log))
+        # 평판에서 이미 뒤집혀 있던 요소는 매핑이 뒤집은 것이 아니다 — 절점을 모두 옮긴 요소 하나를 뒤집어 넣어도 수가 그대로다
+        flat, kw, hit = open(os.path.join(d, "g_flat_fine.k"), encoding="utf-8").read().split("\n"), "", 0
+        for i, l in enumerate(flat):
+            if l[:1] == "*":
+                kw = l.strip()
+            elif kw == "*ELEMENT_SOLID" and not hit and l[:1] != "$" and l.strip():
+                e = [int(l[k:k + 8]) for k in range(0, 80, 8)]
+                if all(a[n] != b[n] for n in e[2:]):
+                    flat[i], hit = "".join("%8d" % v for v in e[:2] + e[6:] + e[2:6]), e[0]
+        with open(os.path.join(d, "inv.k"), "w", encoding="utf-8") as f:
+            f.write("\n".join(flat))
+        w2 = said(run("shellmap", "top.k", "inv.k", "o3.k")[1])
+        neg3 = re.search(r"Negative Jacobian elements: (\d+)", run("info", "o3.k")[1])
+        check("A 평판에서 이미 뒤집힌 요소(EID %d)는 세지 않는다" % hit, hit and neg and neg3 and int(neg3.group(1)) == int(neg.group(1)) + 1 and len(w2) == 1 and
+              w2[0].split("ShellMapper")[1] == w[0].split("ShellMapper")[1], (w2, neg3 and neg3.group(1)))
         with open(os.path.join(d, "r.yaml"), "w") as f:
             f.write("base_model: g_flat.k\noutput: r\noperations:\n  - type: replace\n    target_pid: 1\n    detail_flat: g_flat_fine.k\n    shell_bent: top.k\n")
         rc, log = run("assemble", "r.yaml")

@@ -50,7 +50,7 @@ def main():
                                 ("끝 --bbox_align", three + ["--bbox_align"], "--bbox_align"), ("끝 --bbox-align(값 없음)", three + ["--bbox-align"], "--bbox-align — 값이 없다"),
                                 ("끝 --bbox-align-max-drift(값 없음)", three + ["--bbox-align-max-drift"], "--bbox-align-max-drift — 값이 없다")):
             rc, log, out = run("map", *args)
-            check("A %s — rc 1 · 이름 · 산출 없음" % name, rc == 1 and "Unknown option: " + bad in log and not out, (rc, out, log))
+            check("A %s — rc 1 · 이름 · 산출 없음" % name, rc == 1 and any("[ERROR]" in l and "Unknown option: " + bad in l for l in log.splitlines()) and not out, (rc, out, log))
         shutil.copy(os.path.join(d, "a_flat.k"), os.path.join(d, "b_flat.k"))
         before = open(os.path.join(d, "b_flat.k"), "rb").read()
         rc, log, out = run("map", "a_bent.k", "a_flat.k", "b_flat.k", "o.k")
