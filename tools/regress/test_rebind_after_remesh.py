@@ -33,6 +33,9 @@ import sys
 import tempfile
 
 sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import test_long_readers as L  # noqa: E402 — 표준 → LONG
+
 FAILS, OKS = [], []
 OP = "rebind_entities_after_remesh"
 
@@ -360,6 +363,13 @@ def main():
         check("F-3 닫힘을 다 못 읽으면 거절한다(못 본 파일의 절점을 「없다」로 읽지 않는다)",
               rc == 1 and "닫힘을 다 읽지 못했다" in out and "nope.k" in out and not os.path.exists(os.path.join(d, "f2_out.k")),
               out[-300:])
+        body = open(os.path.join(d, "v1_body.k")).read()
+        write(os.path.join(d, "v1_long.k"), L.to_long(body))
+        write(os.path.join(d, "v1_plus.k"), "*KEYWORD\n*INCLUDE +\nv1_long.k\n*END\n")
+        write(os.path.join(d, "f4.yaml"), "old_deck: v1_plus.k\nnew_deck: v2_master.k\nentities: ours.k\noutput: f4_out.k\n")
+        rc, out = run(binary, d, OP, "f4.yaml")
+        check("F-4 `*INCLUDE +` 의 LONG 파일도 그 폭으로 읽는다 — 한 파일 덱과 산출이 같다(2026-12-23 — 예전엔 거절)",
+              rc == 0 and open(os.path.join(d, "f4_out.k")).read() == open(os.path.join(d, "ours_rebound.k")).read(), out[-300:])
 
         print("[G 파트 감쇠 · 초기응력 카드 — 칸 자리는 정본 IdRefs(2026-10-17)]")
         g_ours = ["*KEYWORD",
