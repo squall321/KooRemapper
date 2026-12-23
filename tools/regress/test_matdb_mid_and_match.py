@@ -28,7 +28,7 @@ REPO = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)),
 FAILS, N = [], [0]
 PARTS = [(1, "Alu Frame", 101), (2, "OCA film", 102), (3, "Glass GG5", 103), (4, "Alu Frame", 104), (5, "Alu Plate", 101), (6, "Blank", 106)]
 # DB — 열쇠 · 이름 · 태그 · 밀도(파트가 어느 항목을 받았는지 밀도로 읽는다)
-DB = {101: ("Tape", "", 1.01e-9), 103: ("GG5", "", 1.03e-9), 650: ("Steel plus", "", 6.5e-9), 700: ("Steel", "STS_TAG", 7.0e-9), 701: ("Steel two", "", 7.01e-9)}
+DB = {101: ("Tape", "", 1.01e-9), 103: ("GG5", "", 1.03e-9), 640: ("STS_TAG old", "", 6.4e-9), 650: ("Steel plus", "", 6.5e-9), 700: ("Steel", "STS_TAG", 7.0e-9), 701: ("Steel two", "", 7.01e-9)}
 
 
 def check(name, cond, detail=""):
@@ -102,7 +102,7 @@ def main():
     rows = [
         ("★M-1 mid 101 + 이름 그대로 — 101 을 쓰는 두 파트만 Steel(700)", [{"mid": 101, "match": "Steel"}], (), {**old, 1: (700, E), 5: (700, E)},
          ["mid: 101 · match: Steel → DB Steel (MID=700)"]),
-        ("★M-2 mid + 태그 그대로(대소문자 무시)", [{"mid": 101, "match": "sts_tag"}], (), {**old, 1: (700, E), 5: (700, E)}, []),
+        ("★M-2 mid + 태그 그대로(대소문자 무시) — 그 글을 품기만 한 앞 번호(640)보다 먼저", [{"mid": 101, "match": "sts_tag"}], (), {**old, 1: (700, E), 5: (700, E)}, []),
         ("★M-3 mid + 이름의 일부 — 번호가 가장 작은 것을 넣고 몇 개 가운데인지 말한다", [{"mid": 102, "match": "teel"}], (), {**old, 2: (650, E)},
          ["DB Steel plus (MID=650)", "재질 3 개 가운데 첫 것"]),
         ("★M-4 DB 에 그 번호가 없어도 이름으로 넣는다(덱의 102 는 DB 에 없다)", [{"mid": 102, "match": "GG5"}], (), {**old, 2: (103, E)}, []),
