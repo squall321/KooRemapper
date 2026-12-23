@@ -17882,6 +17882,11 @@ static bool md_globMatch(const std::string& pattern, const std::string& text) {
     return true;
 }
 
+// 나머지 재질에 거는 규칙인가 — `match: "*"`(all)만 적은 것. match_part · mid 와 함께 적은 `*` 는 그 파트 · 그 번호의 규칙이다
+static bool md_isRestRule(const MatdbMaterialRule& rule) {
+    return rule.matchPart.empty() && rule.mid <= 0 && (rule.match == "*" || rule.match == "all");
+}
+
 static int md_matchRule(const MdMatBlock& blk, const MatdbMaterialRule& rule,
                          const MdMaterialDatabase& db) {
     // match_part: check PART titles referencing this MID
@@ -17915,7 +17920,7 @@ static int md_matchRule(const MdMatBlock& blk, const MatdbMaterialRule& rule,
         }
         return 0;
     }
-    if (rule.match == "*" || rule.match == "all") {
+    if (md_isRestRule(rule)) {
         return md_autoMatchDb(blk.titleText, blk.mid, db);
     }
     // substring match: rule.match vs titleText
@@ -18878,12 +18883,17 @@ bool ModelAssembler::applyMatdb(const MatdbOperation& op, const std::string& con
 
         if (!op.rules.empty()) {
             // Apply rules in order — last match wins (allows override stacking)
-            for (auto& rule : op.rules) {
-                int m = md_matchRule(blk, rule, db);
-                if (m > 0) {
-                    dbMid = m;
-                    if (!rule.matType.empty()) matType = md_normalizeMatType(rule.matType);
-                    if (rule.thermalOverride >= 0) thermal = (rule.thermalOverride != 0);
+            // `match: "*"`(all)는 그 밖의 규칙이 고르지 않은 재질에만 — 적은 자리와 상관없다(사용자 결정 2026-12-23 · 예전엔 뒤에 적으면 앞에서 고른 것을 덮었다)
+            for (const bool rest : {false, true}) {
+                if (rest && dbMid > 0) break;
+                for (auto& rule : op.rules) {
+                    if (md_isRestRule(rule) != rest) continue;
+                    int m = md_matchRule(blk, rule, db);
+                    if (m > 0) {
+                        dbMid = m;
+                        if (!rule.matType.empty()) matType = md_normalizeMatType(rule.matType);
+                        if (rule.thermalOverride >= 0) thermal = (rule.thermalOverride != 0);
+                    }
                 }
             }
         } else {
