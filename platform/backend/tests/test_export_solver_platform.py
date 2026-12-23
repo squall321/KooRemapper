@@ -126,6 +126,38 @@ async def test_strict_writes_no_file_and_a_clean_deck_has_no_warning(db):
 
 @needs_bin
 @_aio
+async def test_only_the_includes_of_the_model_can_stop_an_export(db):
+    """빠진 인클루드는 내보낼 덱이 (여러 겹이어도) 쓰는 것만 막는다 — 세션의 다른 덱은 상관없다. 칸을 주면 걸리고, 그때의 까닭은 잡이 말한다."""
+    u = await make_user(db)
+    inc = lambda *names: ("*KEYWORD\n" + "".join(f"*INCLUDE\n{n}\n" for n in names) + "*END\n").encode()
+    try:
+        async with client() as c:
+            sid = await _session(c, u, {"a.k": _deck(), "other.k": inc("nope.k"), "top.k": inc("mid/one.k"), "mid/one.k": inc("mid/two.k"), "mid/two.k": inc("deep.k"),
+                                        "good.k": _deck(), "whole.k": inc("good.k"), "sub/m.k": inc("two.k"), "sub/two.k": _deck()})
+            jobs = f"/api/v1/sessions/{sid}/jobs"
+            for model in ("a.k", "whole.k", "sub/m.k"):                  # 인클루드는 덱의 폴더에서 먼저 찾는다(바이너리와 같다) — mid/two.k 가 아니라 sub/two.k
+                assert (await _export(c, u, sid, model=model, target="gmsh")).status_code == 201, model
+                r = await c.post(jobs, json={"operation": "export_solver", "args": {"model": model, "target": "gmsh"}}, headers=auth(u))
+                assert r.status_code == 201, r.text
+            for model, names in (("other.k", ["other.k → nope.k"]), ("top.k", ["mid/two.k → deep.k"])):
+                r = await _export(c, u, sid, model=model, target="gmsh")
+                assert r.status_code == 422 and all(n in r.text for n in names) and (model == "other.k") == ("nope.k" in r.text), r.text
+                assert "allow_missing_includes" in r.text and "실패" in r.text, r.text
+            r = await _export(c, u, sid, model="other.k", target="gmsh", allow_missing_includes=True)
+            assert r.status_code == 201, r.text
+            job = r.json()["data"]
+            await runner_loop._execute(job["id"])
+            done = (await c.get(f"/api/v1/jobs/{job['id']}", headers=auth(u))).json()["data"]
+            assert (done["status"], done["exit_code"]) == ("failed", 1) and "nope.k" in done["error_summary"], done
+            # 다른 op 은 예전 그대로 — 쓰는 덱에 빠진 것이 없어도 세션의 빠진 인클루드가 막는다
+            r = await c.post(jobs, json={"operation": "info", "args": {"mesh_file": "a.k"}}, headers=auth(u))
+            assert r.status_code == 422 and "nope.k" in r.text, r.text
+    finally:
+        await drop(u)
+
+
+@needs_bin
+@_aio
 async def test_ansys_loads_file_is_an_output_and_its_row_goes_with_it(db):
     """시간 하중이 있는 덱의 ANSYS 산출은 셋이고, 하중을 뺀 덱을 다시 내면 앞 실행의 하중 파일이 디스크에서도 목록에서도 사라진다."""
     u = await make_user(db)
