@@ -55,6 +55,7 @@ public:
         bool inTable = false;               // 규칙이 말한 키워드인가
         const Rule* rule = nullptr;
         size_t items = 0, wrote = 0;        // 블록이 정의한 수 · 옮긴 수
+        size_t left = 0;                    // 옮기지 않았고 그 까닭을 말한 수(leave)
         std::vector<std::string> why;       // 중복 없음 · 붙은 차례
     };
 
@@ -62,6 +63,7 @@ public:
 
     void mark(int block, Cls cls, const std::string& why);        // 나빠지기만 한다. Ignored 로 정한 블록에도 붙는다(그때는 준 분류가 되고 뜻이 없다던 까닭은 거둔다)
     void wrote(int block, size_t n = 1);                          // 이 블록의 것을 n 개 옮겼다
+    void leave(int block, Cls cls, const std::string& why, size_t n = 1);   // 이 블록의 것 n 개를 옮기지 않았고 까닭은 why 다 — close 가 모자란다고 다시 말하지 않는다
     void drop(int block, const std::string& why);                 // 규칙이 옮긴다고 한 카드를 이 덱에서는 뺀다 — 규칙의 까닭을 지우고 이 까닭만 남긴다
     void unused(int block, const std::string& why);               // 뜻 없음으로 둔 카드의 까닭이 이 덱에서는 다르다 — 규칙의 까닭을 이 까닭으로 바꾼다(다른 판정이 붙은 블록은 그대로다)
     void close();                                                 // 다 정했다 — 약속만 하고 옮기지 않은 블록을 Dropped 로 바꾼다(한 번 부른다)

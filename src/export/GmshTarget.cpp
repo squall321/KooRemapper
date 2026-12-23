@@ -93,8 +93,7 @@ std::string GmshWriter::plan(Ledger& led) {
     std::string why;
     num_ = numberFor(m_, std::numeric_limits<int>::max(), led, why);
     if (!why.empty()) return why;
-    for (size_t b = 0; b < m_.deck.blocks.size(); ++b)
-        if (m_.deck.blocks[b].keyword == "*NODE") led.wrote(static_cast<int>(b), m_.deck.blocks[b].items);
+    ledgerNodes(led, m_);
     std::map<int, size_t> held;                              // *NODE 블록 → TC · RC 를 쓴 절점 수
     for (const NodeFix& f : m_.nodeFix) ++held[f.block];
     for (const auto& [b, n] : held) led.mark(b, Cls::Ignored, "TC · RC 칸의 절점 구속 " + std::to_string(n) + " 개를 옮기지 않았다 — msh 는 메시만 담는다");
@@ -171,8 +170,8 @@ std::string GmshWriter::plan(Ledger& led) {
     }
     for (const auto& [pid, p] : m_.parts) {
         if (p.block < 0) continue;
-        led.wrote(p.block);
-        if (!pidsWithElems.count(pid)) led.mark(p.block, Cls::Approx, "요소가 없는 파트가 있다 — 물리 그룹을 짓지 않았다");
+        if (pidsWithElems.count(pid)) led.wrote(p.block);
+        else led.leave(p.block, Cls::Approx, "요소가 없는 파트가 있다 — 물리 그룹을 짓지 않았다");
     }
     // 파트 세트 — 요소가 있는 멤버만 그룹이 된다
     for (const Set& s : m_.sets)

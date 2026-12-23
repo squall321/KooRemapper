@@ -74,6 +74,7 @@ inline constexpr const char* kDeckFault = "덱 결함 — ";
 std::string otherFormulation(const Section& s);
 
 // 세트 하나를 옮긴 결과를 대장에 적는다 — 멤버가 다 없으면 못 옮김, 일부면 근사
+void ledgerNodes(Ledger& led, const Model& m);                       // *NODE 블록마다 파일에 나가는 절점 수를 적는다 — 메시를 다시 적는 대상이 부른다
 void ledgerSet(Ledger& led, const Set& s, size_t missing, size_t total, const std::string& missingWhat = "덱에 없는 멤버");
 
 // 번호 — 대상은 요소 번호를 족과 상관없이 하나로 쓰고 상한이 있다. 덱의 번호를 그대로 쓰되 (1) 상한을 넘는 절점 번호가 하나라도 있으면 절점을 1 부터 다시

@@ -173,7 +173,7 @@ struct Planner {
             const bool idle = kind == Analysis::None || (kind == Analysis::Explicit && !ending);
             // 규칙이 뜻 없음으로 말한다 — 뒤의 카드가 이겨서 그 해석이 된 덱이면 앞 카드(암시로 켜는 IMFLAG · 끝 시각)는 아래에서 말한다
             if (idle && (last.at(kw) == b || (first == 0 && bad.empty()) || (!ending && kw != "*CONTROL_IMPLICIT_GENERAL"))) continue;
-            if (last.at(kw) != b) { d.used(bi); d.near(bi, "뒤에 같은 카드가 또 있다 — 뒤의 것을 썼다(LS-DYNA 가 어느 쪽을 쓰는지는 매뉴얼에 없다)"); continue; }
+            if (last.at(kw) != b) { d.led.leave(bi, Cls::Approx, "뒤에 같은 카드가 또 있다 — 뒤의 것을 썼다(LS-DYNA 가 어느 쪽을 쓰는지는 매뉴얼에 없다)"); continue; }
             if (!plan.step) { d.lost(bi, kind == Analysis::Thermal ? "열 해석은 옮기지 않는다" : t.step && !unread.empty() ? "끝 시각을 읽지 못해 스텝을 쓰지 않았다 — " + unread : modelOnlyWhy(m)); continue; }
             if (ending) {
                 if (kind == Analysis::Eigen && plan.end <= 0) { d.led.unused(bi, "고유치 해석이라 끝 시각이 쓰이지 않는다"); continue; }

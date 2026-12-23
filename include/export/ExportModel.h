@@ -40,6 +40,7 @@ inline bool carriesMaterial(Family f) { return f == Family::Solid || f == Family
 
 struct Node {
     int id = 0;
+    int block = -1;         // 이 절점을 정의한 *NODE 블록(같은 번호를 두 번 적었으면 뒤의 것)
     double x = 0, y = 0, z = 0;
 };
 

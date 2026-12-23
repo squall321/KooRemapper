@@ -88,6 +88,18 @@ std::string otherFormulation(const Section& s) {
     return std::string(what) + "은 옮기지 않았다 — 요소는 여느 연속체 요소로 냈다(ELFORM " + std::to_string(s.elform) + ")";
 }
 
+void ledgerNodes(Ledger& led, const Model& m) {
+    std::map<int, size_t> kept;
+    for (const Node& n : m.nodes) ++kept[n.block];
+    for (size_t b = 0; b < m.deck.blocks.size(); ++b) {
+        if (m.deck.blocks[b].keyword != "*NODE") continue;
+        const int bi = static_cast<int>(b);
+        const size_t n = kept[bi];
+        led.wrote(bi, n);
+        if (m.deck.blocks[b].items > n) led.leave(bi, Cls::Approx, "", m.deck.blocks[b].items - n);   // 두 번 적은 번호의 앞 정의 — 까닭은 읽는 쪽이 붙였다
+    }
+}
+
 void ledgerSet(Ledger& led, const Set& s, size_t missing, size_t total, const std::string& missingWhat) {
     for (int b : s.blocks) {
         if (missing == total) { led.mark(b, Cls::Dropped, total ? missingWhat + " 뿐이다 — 세트를 짓지 않았다" : "멤버가 없는 세트다 — 짓지 않았다"); continue; }

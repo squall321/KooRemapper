@@ -625,8 +625,9 @@ bool Builder::readMesh(std::string& why) {
     for (const auto& [id, n] : all.nodes) {
         const Vector3D& p = n.position;
         if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z)) { why = "절점 " + std::to_string(id) + " 의 좌표가 유한한 수가 아니다"; return false; }
-        m.nodes.push_back({id, p.x, p.y, p.z});
+        m.nodes.push_back({id, -1, p.x, p.y, p.z});
     }
+    m.indexNodes();
     for (size_t bi = 0; bi < m.deck.blocks.size(); ++bi) {   // *NODE 블록마다 절점 수 · 겹친 번호 · TC/RC
         Block& b = m.deck.blocks[bi];
         if (b.keyword != "*NODE" || b.begin == b.end) continue;
@@ -643,6 +644,7 @@ bool Builder::readMesh(std::string& why) {
             if (it == all.nodes.end() && deckscan::readNodeLine(line, fw, nid, p)) it = all.nodes.find(nid);
             if (it == all.nodes.end()) { if (!bad++) firstBad = i; m.reread[i].clear(); continue; }
             ++b.items;
+            m.nodes[static_cast<size_t>(m.node(nid) - m.nodes.data())].block = static_cast<int>(bi);
             if (it->second.tc || it->second.rc) m.nodeFix.push_back({nid, it->second.tc, it->second.rc, static_cast<int>(bi)});
         }
         if (bad) mark(static_cast<int>(bi), Cls::Dropped, "읽지 못한 절점 줄 " + std::to_string(bad) + " 개(첫 줄 " + where(firstBad) + ")");
@@ -660,8 +662,6 @@ bool Builder::readMesh(std::string& why) {
         for (size_t bi = 0; bi < m.deck.blocks.size(); ++bi)
             if (m.deck.blocks[bi].keyword == "*NODE" && m.deck.blocks[bi].items)
                 mark(static_cast<int>(bi), Cls::Approx, "같은 번호의 절점이 두 번 이상 있다(덱 전체 " + std::to_string(nodeItems - m.nodes.size()) + " 개) — 뒤 정의를 썼다");
-
-    m.indexNodes();
 
     std::map<std::tuple<int, Cls, std::string, bool>, size_t> trouble;   // (블록, 분류, 까닭, 메시를 다시 적는 대상만) → 요소 수
     auto lost = [&](int bi, const std::string& w, Cls c = Cls::Dropped, bool mesh = false) { ++trouble[{bi, c, w, mesh}]; };
