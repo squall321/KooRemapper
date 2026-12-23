@@ -218,9 +218,5 @@
 {"*DATABASE_*", Cls::Ignored, "출력 요청이다 — starter 가 받는 것은 그대로 두었다", "d2r convertcards.cxx:79-140 · 412-1029 · converttimehistory.cxx:88-374"},
 {"*INTERFACE_SPRINGBACK_LSDYNA", Cls::Ignored, "스프링백 상태의 출력 요청이다 — 빼지 않으면 starter 가 이 카드로 빈 접촉을 하나 더 만들고, 둘이면 오류 117 로 멈춘다", "잼(말뭉치 21 덱)"},
 // ── 변수 ──
-{"*PARAMETER", Cls::Exact, "", "잼(재질의 실수 칸 하나 — 값이 들어간다)"},
-{"*PARAMETER_LOCAL", Cls::Exact, "", "잼(재질의 실수 칸 하나 — 값이 들어간다)"},
-{"*PARAMETER_EXPRESSION", Cls::Exact, "", "잼(식 하나 — 값이 들어간다)"},
-{"*PARAMETER_EXPRESSION_LOCAL", Cls::Exact, "", "잼(식 하나 — 값이 들어간다)"},
-{"*PARAMETER_DUPLICATION", Cls::Ignored, "같은 이름의 변수를 어떻게 말할지 정하는 카드다", "Vol_I *PARAMETER_DUPLICATION"},
-{"*PARAMETER_*", Cls::Dropped, "이 변수 꼴은 확인하지 않았다", "확인 안 함"},
+{"*PARAMETER_DUPLICATION", Cls::Ignored, "같은 이름의 변수를 두 번 정의했을 때 어느 값을 쓸지 정하는 카드다 — 값을 풀 때 따랐다", "Vol_I *PARAMETER_DUPLICATION"},
+{"*PARAMETER*", Cls::Exact, "", "Vol_I *PARAMETER · *PARAMETER_EXPRESSION — 값을 쓰인 자리에 적는다(DeckParameters.cpp). starter 가 거절하거나 다르게 읽는 꼴이 있다(잼)"},

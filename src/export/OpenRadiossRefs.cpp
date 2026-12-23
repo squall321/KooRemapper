@@ -4,7 +4,8 @@
 //   폭    그 카드만 20 칸이라는 `+` 를 읽지 못해 요소를 말없이 버린다. LONG · 쉼표로 적은 강제 운동(SET · NODE)은 DEATH 가 빈 칸이면 멈춘다(오류 137).
 //         쉼표로 적은 세트는 *SET_SEGMENT 가 멈추고(1903) *SET_NODE_GENERAL 도 멈추며(1906) _LIST_GENERATE · *SET_SEGMENT_GENERAL 은 다른 멤버가 된다
 //   세트  읽는 꼴은 그대로 두고, 읽지 못하거나 틀리게 읽는 꼴(*SET_PART_ADD · _GENERATE 는 강체 파트를 놓친다)은 푼 목록으로 적는다
-//   참조  뺀 세트를 가리키는 속도 · 벽은 모델 전체에 걸리고 강제 운동 · 절점 강체는 사라진다 — 가리키는 카드까지 뺀다
+//   참조  뺀 세트 · 없는 파트 · 강체가 아닌 파트를 가리키는 속도 · 벽은 모델 전체에 걸리고 강제 운동 · 절점 강체는 사라진다 — 가리키는 카드까지 뺀다(더 뺄 것이 없을 때까지)
+//   겹침  같은 번호를 두 번 정의한 세트 · 곡선 · 좌표계 · 상자 · 강체 · 벽은 starter 가 멈추거나(오류 2000 · 79) 하나만 쓴다 — 글자는 두고 못 옮김으로 말한다
 //   강체  구속 세트가 강체 절점의 일부만 담으면 그 구속이 사라지고, 강제 운동 세트는 강체를 움직이지 못한다
 #include "export/ExportLoads.h"
 #include "export/OpenRadiossWriter.h"
@@ -115,6 +116,7 @@ bool readableOption(Set::Kind k, const std::string& o) {      // _GENERAL 의 OP
     if (k == Set::Kind::Shell) return oneOf(o, {"ALL", "ELEM", "DELEM", "PART", "DPART", "BOX", "DBOX"});
     return oneOf(o, {"ALL", "SEG", "PART", "DPART", "PART_IO", "BOX_SHELL", "DBOX_SHELL", "SHELL", "SET_SHELL", "SET_SOLID"});    // BOX · BOX_SOLID 는 면이 0 개, SET_SLDIO 는 속 면을 빠뜨린다
 }
+std::string twice(const std::string& what) { return std::string(kDeckFault) + what + " 을 두 번 넘게 정의했다 — starter 가 멈추거나(오류 79 · 2000) 말없이 하나만 쓴다. 하나만 남긴다"; }
 bool removes(const std::string& o) { return oneOf(o, {"DNODE", "DPART", "DBOX", "DELEM", "DSEG", "DBOX_SHELL", "DSET_NODE"}); }
 
 }  // namespace
@@ -141,6 +143,8 @@ std::vector<size_t> OrWriter::cardsOf(size_t b) const {
     std::set<size_t> first;                            // 벌마다 첫 카드 — 그 앞 줄이 제목이다
     if (starts(kw, "*SECTION_")) for (const auto& [id, s] : m_.sections) { if (s.block == static_cast<int>(b)) first.insert(s.card1); }
     else if (kw == "*HOURGLASS_TITLE") for (size_t i = 1; i < d.size(); i += 2) first.insert(d[i]);
+    else if (starts(kw, "*CONSTRAINED_NODAL_RIGID_BODY")) { for (const Card& c : nodalBodies(b)) first.insert(c.line); }
+    else if (idPerCard(kw)) for (const Card& c : cardsWithId(b)) if (c.all.front() != c.line) first.insert(c.line);
     if (first.empty() && d.size() > 1) first.insert(d[1]);
     std::vector<size_t> r;
     for (size_t i = 0; i < d.size(); ++i) if (i + 1 < d.size() ? !first.count(d[i + 1]) : d.size() > 1) r.push_back(d[i]);
@@ -150,7 +154,7 @@ std::vector<size_t> OrWriter::cardsOf(size_t b) const {
 std::vector<OrWriter::Card> OrWriter::cardsWithId(size_t b) const {
     const auto d = dataOf(b);
     const std::string& kw = B(b).keyword;
-    const bool id = endsWith(kw, "_ID"), motion = starts(kw, "*BOUNDARY_PRESCRIBED_MOTION"), timed = kw.find("_BIRTH_DEATH") != std::string::npos;
+    const bool id = endsWith(kw, "_ID"), motion = starts(kw, "*BOUNDARY_PRESCRIBED_MOTION"), timed = kw.find("_BIRTH_DEATH") != std::string::npos, face = bare(kw) == "*LOAD_SEGMENT";
     std::vector<Card> v;
     for (size_t i = 0; i < d.size();) {
         Card c;
@@ -166,8 +170,27 @@ std::vector<OrWriter::Card> OrWriter::cardsWithId(size_t b) const {
         c.line = d[i];
         const auto f = cut(b, d[i]);
         const long long dof = std::llabs(intOf(f, 1));
-        const size_t span = timed || (motion && ((dof >= 9 && dof <= 11) || intOf(f, 2) == 4)) ? 2 : 1;       // 둘째 카드(Vol_I 43328)
+        const size_t span = timed || (motion && ((dof >= 9 && dof <= 11) || intOf(f, 2) == 4)) || (face && intOf(f, 7) != 0) ? 2 : 1;       // 둘째 카드(Vol_I 43328 · 208520)
         for (size_t k = 0; k < span && i < d.size(); ++k) c.all.push_back(d[i++]);
+        v.push_back(c);
+    }
+    return v;
+}
+
+// 한 블록에 강체가 여럿이면 카드가 강체마다 되풀이된다(starter 가 그렇게 읽는다 — 재 봄). 카드 수는 옵션이 정한다(Vol_I 61026)
+std::vector<OrWriter::Card> OrWriter::nodalBodies(size_t b) const {
+    const auto d = dataOf(b);
+    const std::string& kw = B(b).keyword;
+    const bool title = kw.find("_TITLE") != std::string::npos, spc = kw.find("_SPC") != std::string::npos, inertia = kw.find("_INERTIA") != std::string::npos;
+    std::vector<Card> v;
+    for (size_t i = 0; i < d.size();) {
+        Card c;
+        if (title) c.all.push_back(d[i++]);
+        if (i == d.size()) break;
+        c.line = d[i];
+        size_t n = 1 + (spc ? 1 : 0);
+        if (inertia) n += i + n < d.size() && intOf(cut(b, d[i + n]), 4) == 1 ? 4 : 3;      // IRCS 1 이면 Card 6 이 더 온다
+        while (n-- > 0 && i < d.size()) c.all.push_back(d[i++]);
         v.push_back(c);
     }
     return v;
@@ -282,16 +305,17 @@ bool OrWriter::resolveNodes(const std::vector<size_t>& blocks, std::vector<int>&
         std::string form;
         kindOf(B(b).keyword, form);
         const auto rows = cardsOf(b);
+        if (std::any_of(rows.begin(), rows.end(), [&](size_t j) { return L()[j].find('&') != std::string::npos; })) { why = "값을 풀지 못한 변수가 있다"; return false; }
         for (size_t r = 1; r < rows.size(); ++r) {
             const auto f = cut(b, rows[r]);
-            if (form == "_COLUMN") { if (const int n = idOf(f, 0, rows[r])) got.insert(n); continue; }
-            if (oneOf(form, {"", "_LIST", "_LIST_SMOOTH"})) { for (size_t k = 0; k < f.size(); ++k) if (const int n = idOf(f, k, rows[r])) got.insert(n); continue; }
+            if (form == "_COLUMN") { if (const int n = idOf(f, 0)) got.insert(n); continue; }
+            if (oneOf(form, {"", "_LIST", "_LIST_SMOOTH"})) { for (size_t k = 0; k < f.size(); ++k) if (const int n = idOf(f, k)) got.insert(n); continue; }
             if (form != "_GENERAL") { why = "세트의 멤버를 정하지 못했다"; return false; }
             std::string o = f.empty() ? std::string() : deckscan::upper(deckscan::trim(f[0]));
             const bool out = removes(o);
             if (out) o.erase(0, 1);
             std::vector<int> e;
-            for (size_t k = 1; k < f.size(); ++k) if (const int n = idOf(f, k, rows[r])) e.push_back(n);
+            for (size_t k = 1; k < f.size(); ++k) if (const int n = idOf(f, k)) e.push_back(n);
             const std::set<int> want(e.begin(), e.end());
             std::vector<int> hit;
             auto elements = [&](auto&& take) { for (const Elem& x : m_.elems) if (take(x)) hit.insert(hit.end(), m_.nodesOf(x), m_.nodesOf(x) + x.n); };
@@ -332,7 +356,17 @@ void OrWriter::sets(Ledger& led) {
         const Set::Kind k = kindOf(B(b).keyword, form);
         const auto rows = cardsOf(b);
         if (rows.empty()) continue;                    // 데이터 줄이 없다
-        const int sid = idOf(cut(b, rows[0]), 0, rows[0]);
+        const auto head = cut(b, rows[0]);
+        const int sid = idOf(head, 0);
+        if (std::any_of(rows.begin(), rows.end(), [&](size_t j) { return L()[j].find('&') != std::string::npos; }))
+            led.mark(static_cast<int>(b), Cls::Approx, "값을 풀지 못한 변수가 있어 세트의 번호와 멤버를 확인하지 못했다 — 글자 그대로 두었다");
+        if (unread(head, 0) && readable(k, form)) {    // 번호를 모르는 세트 — 빼지 않는다. 이 갈래를 가리키는 카드는 「덱에 없다」 고 하지 않는다
+            static const std::map<Set::Kind, char> kinds = {{Set::Kind::Node, 'n'}, {Set::Kind::Part, 'p'}, {Set::Kind::Segment, 's'}, {Set::Kind::Shell, 'e'}};
+            if (const auto c = kinds.find(k); c != kinds.end()) open_.insert(c->second);
+            out_[b].keep = true;
+            led.wrote(static_cast<int>(b), std::max<size_t>(B(b).items, 1));
+            continue;
+        }
         if (k == Set::Kind::Other || k == Set::Kind::TShell || sid <= 0) {
             led.drop(static_cast<int>(b), k == Set::Kind::Other || k == Set::Kind::TShell ? "이 세트 꼴은 옮기지 않는다" : "세트 번호를 읽지 못했다");
             leaveOut(b, "this kind of set is not read");
@@ -351,11 +385,11 @@ void OrWriter::sets(Ledger& led) {
                 took = took || removes(o);
                 std::string tail;
                 if (const Set::Kind u = starts(o, "SET_") ? kindOf("*" + o, tail) : Set::Kind::Other; u != Set::Kind::Other)
-                    for (size_t c = 1; c < f.size(); ++c) if (const int id = idOf(f, c, rows[r])) x.uses.push_back({u, id});
+                    for (size_t c = 1; c < f.size(); ++c) if (const int id = idOf(f, c)) x.uses.push_back({u, id});
             }
         }
         if (form == "_ADD" || form == "_INTERSECT")
-            for (size_t r = 1; r < rows.size(); ++r) { const auto f = cut(b, rows[r]); for (size_t c = 0; c < f.size(); ++c) if (const int id = idOf(f, c, rows[r])) x.uses.push_back({k, id}); }
+            for (size_t r = 1; r < rows.size(); ++r) { const auto f = cut(b, rows[r]); for (size_t c = 0; c < f.size(); ++c) if (const int id = idOf(f, c)) x.uses.push_back({k, id}); }
         if (!no.empty()) { x.way = Way::List; x.why = no; }
         if (form == "_COLUMN")
             for (size_t r = 1; r < rows.size(); ++r) {
@@ -406,6 +440,7 @@ void OrWriter::sets(Ledger& led) {
         }
         for (const size_t b : x.blocks) { out_[b].keep = true; led.wrote(static_cast<int>(b), std::max<size_t>(B(b).items, 1)); }
         if (x.way == Way::AsIs) {
+            if (x.blocks.size() > 1) for (const size_t b : x.blocks) led.mark(static_cast<int>(b), Cls::Dropped, twice("세트 " + id));
             std::string form;
             for (const size_t b : x.blocks)
                 if (kindOf(B(b).keyword, form) == Set::Kind::Solid && form == "_LIST") {      // starter 가 거절하는 이름 — 설명서 이름은 *SET_SOLID 다(자료 줄 꼴은 같다)
@@ -439,21 +474,44 @@ void OrWriter::sets(Ledger& led) {
 // ── 남긴 카드가 가리키는 것 ─────────────────────────────────────────────────
 
 void OrWriter::refs(Ledger& led) {
-    std::map<char, std::map<long long, bool>> have;   // 갈래(곡선 · 좌표계 · 벡터 · 스프링 방향 · 상자) → 번호 → 낸 파일에 있는가
-    for (size_t b = 0; b < out_.size(); ++b) {
-        const std::string& kw = B(b).keyword;
-        const char k = starts(kw, "*DEFINE_CURVE") || starts(kw, "*DEFINE_TABLE") || starts(kw, "*DEFINE_FUNCTION") ? 'f'
-                       : starts(kw, "*DEFINE_COORDINATE_") ? 'c' : starts(kw, "*DEFINE_VECTOR") ? 'v' : starts(kw, "*DEFINE_SD_ORIENTATION") ? 'o' : starts(kw, "*DEFINE_BOX") ? 'b' : 0;
-        const auto rows = cardsOf(b);
-        if (!k || rows.empty()) continue;
-        for (size_t r = 0; r < (k == 'f' ? 1 : rows.size()); ++r)
-            if (const int id = idOf(cut(b, rows[r]), 0, rows[r])) have[k][id] = have[k][id] || out_[b].keep;
-    }
-    // 가리키는 것이 낸 파일에 없으면 까닭, 있으면 빈 글자
-    auto lost = [&](char k, int id) -> std::string {
+    std::map<char, std::map<long long, bool>> have;   // 갈래(곡선 · 좌표계 · 벡터 · 스프링 방향 · 상자 · 파트 · 강체) → 번호 → 낸 파일에 있는가
+    std::map<std::pair<char, int>, std::vector<int>> defs;   // (갈래, 번호) → 낸 파일에서 그 번호를 정의한 블록들
+    static const std::map<char, const char*> names = {{'f', "곡선 "}, {'c', "좌표계 "}, {'v', "벡터 "}, {'o', "스프링 방향 "}, {'b', "상자 "}, {'P', "파트 "}, {'R', "강체 "}, {'w', "강체 벽 "}, {'l', "절점 묶음 "}};
+    auto collect = [&] {
+        have.clear();
+        defs.clear();
+        for (const auto& [pid, p] : m_.parts)
+            if (p.block >= 0) {
+                have['P'][pid] = out_[static_cast<size_t>(p.block)].keep && !flow_.count(pid) && !gone_.count(pid);
+                if (rigidPart(p) || !material(p.mid)) have['R'][pid] = have['P'][pid];      // 재질을 모르는 파트는 강체가 아니라고 하지 않는다
+            }
+        auto add = [&](char k, size_t b, size_t line) {
+            const auto f = cut(b, line);
+            if (unread(f, 0)) { open_.insert(k); return; }
+            const int id = k == 'w' || k == 'l' ? std::atoi(L()[line].c_str()) : idOf(f, 0);     // ID 줄 — 번호 뒤에 글이 붙는다
+            const bool in = out_[b].keep && !isCut(b, line);
+            if (!id) return;
+            have[k][id] = have[k][id] || in;
+            if (in) defs[{k, id}].push_back(static_cast<int>(b));
+        };
+        for (size_t b = 0; b < out_.size(); ++b) {
+            const std::string& kw = B(b).keyword;
+            if (starts(kw, "*CONSTRAINED_NODAL_RIGID_BODY")) { for (const Card& c : nodalBodies(b)) add('R', b, c.line); continue; }
+            if (endsWith(kw, "_ID") && (starts(kw, "*RIGIDWALL_") || starts(kw, "*CONSTRAINED_NODE_SET"))) {
+                if (endsWith(out_[b].changed ? out_[b].text[0] : kw, "_ID")) for (const size_t j : dataOf(b)) if (const auto r = cardsOf(b); std::find(r.begin(), r.end(), j) == r.end()) add(kw[1] == 'R' ? 'w' : 'l', b, j);
+                continue;
+            }
+            const char k = starts(kw, "*DEFINE_CURVE") || starts(kw, "*DEFINE_TABLE") || starts(kw, "*DEFINE_FUNCTION") ? 'f'
+                           : starts(kw, "*DEFINE_COORDINATE_") ? 'c' : starts(kw, "*DEFINE_VECTOR") ? 'v' : starts(kw, "*DEFINE_SD_ORIENTATION") ? 'o' : starts(kw, "*DEFINE_BOX") ? 'b' : 0;
+            const auto rows = cardsOf(b);
+            if (!k || rows.empty()) continue;
+            for (size_t r = 0; r < (k == 'f' ? 1 : rows.size()); ++r) add(k, b, rows[r]);
+        }
+    };
+    // 가리키는 것이 낸 파일에 없으면 까닭, 있으면 빈 글자. 덱에 없는 번호인데 그 갈래에 번호를 풀지 못한 카드가 있으면 말만 하고 남긴다
+    auto lost = [&](int at, char k, int id) -> std::string {
         if (k == 'k') return m_.node(id) || m_.joinedKept.count(id) ? std::string() : std::string(kDeckFault) + "절점 " + std::to_string(id) + " 이 덱에 없거나 읽지 못한 줄이다";
         static const std::map<char, std::pair<Set::Kind, const char*>> kinds = {{'n', {Set::Kind::Node, "세트 "}}, {'p', {Set::Kind::Part, "세트 "}}, {'s', {Set::Kind::Segment, "세트 "}}, {'e', {Set::Kind::Shell, "세트 "}}};
-        static const std::map<char, const char*> names = {{'f', "곡선 "}, {'c', "좌표계 "}, {'v', "벡터 "}, {'o', "스프링 방향 "}, {'b', "상자 "}};
         bool there = false, known = false;
         std::string name;
         if (const auto s = kinds.find(k); s != kinds.end()) {
@@ -469,68 +527,90 @@ void OrWriter::refs(Ledger& led) {
         }
         if (there) return {};
         name += std::to_string(id);
+        if (k == 'R' && !known && have['P'].count(id)) return std::string(kDeckFault) + "파트 " + std::to_string(id) + " 은 강체(*MAT_RIGID)가 아니다";
+        if (!known && open_.count(k)) {
+            led.mark(at, Cls::Approx, name + " 이 덱에 있는지 확인하지 못했다 — 번호를 풀지 못한 변수로 적은 카드가 있다");
+            return {};
+        }
         return known ? "옮기지 못한 " + name + " 을 가리킨다" : std::string(kDeckFault) + name + " 이 덱에 없다";
     };
-    for (size_t b = 0; b < out_.size(); ++b) {
-        if (!out_[b].keep || starts(B(b).keyword, "*SET_")) continue;
-        const int bi = static_cast<int>(b);
-        const std::string kw = bare(B(b).keyword);
-        if (starts(kw, "*CONTACT_")) {                 // SURFATYP — 0 세그먼트 세트 · 1 셸 세트 · 2 파트 세트 · 4 절점 세트 · 6 뺄 파트 세트
-            const auto c = contactOf(b, false);
-            if (c.empty()) continue;
-            for (const auto& [type, id] : {std::make_pair(c[0].sstyp, c[0].ssid), std::make_pair(c[0].mstyp, c[0].msid)}) {
-                const char k = type == 0 ? 's' : type == 1 ? 'e' : type == 2 || type == 6 ? 'p' : type == 4 ? 'n' : 0;
-                if (!k || id <= 0) continue;
-                const std::string why = lost(k, id);
-                if (why.empty()) continue;
-                led.drop(bi, why + " — 접촉을 뺐다");
-                leaveOut(b, "its set is not in this file");
-                break;
-            }
-            continue;
-        }
-        if (out_[b].whole) continue;
-        const auto rows = cardsOf(b);
-        const bool paired = starts(kw, "*BOUNDARY_SPC_") || starts(kw, "*BOUNDARY_PRESCRIBED_MOTION");
-        for (const Ref& f : kRefs) {
-            const size_t n = std::strlen(f.key);
-            if (f.key[n - 1] == '*' ? kw.compare(0, n - 1, f.key, n - 1) != 0 : kw != f.key) continue;
-            std::vector<Card> cards;
-            if (paired) cards = cardsWithId(b);
-            else
-                for (size_t i = 0; i < rows.size(); i += f.period ? static_cast<size_t>(f.period) : rows.size()) {
-                    Card c;
-                    if (i + static_cast<size_t>(f.row) >= rows.size()) break;
-                    c.line = rows[i + static_cast<size_t>(f.row)];
-                    c.all.assign(rows.begin() + static_cast<std::ptrdiff_t>(i), f.period ? rows.begin() + static_cast<std::ptrdiff_t>(std::min(i + static_cast<size_t>(f.period), rows.size())) : rows.end());
-                    cards.push_back(c);
-                }
-            for (const Card& c : cards) {
-                if (isCut(b, c.line)) continue;
-                const auto v = cut(b, c.line);
-                int id = idOf(v, static_cast<size_t>(f.col), c.line);
-                char k = f.kind;
-                if (k == 'g') k = idOf(v, 1, c.line) == 1 ? 'p' : idOf(v, 1, c.line) == 3 ? 'n' : 0;                          // STYP — 1 파트 세트 · 2 파트 · 3 절점 세트
-                if (k == 'n' && !id && starts(kw, "*CONSTRAINED_NODAL_RIGID_BODY")) id = idOf(v, 0, c.line);                    // NSID 0 은 PID 가 세트 번호다
-                if (k == 'v') { const long long dof = std::llabs(intOf(v, 1)); if (dof != 4 && dof != 8) k = 0; }                // VID 는 4 · 8 에만 쓴다
-                const bool only = k == 'F' || k == 'o';                                                                      // 카드는 남기고 말만 한다
-                if (k == 'F') { k = 'f'; id = std::abs(id); }
-                if (!k || (id <= 0 && k != 'f') || id == 0) continue;
-                const std::string why = id < 0 ? "LCID " + std::to_string(id) + " 은 곡선이 아니라 정해진 폭발 압력 식이다 — 옮기지 못한다" : lost(k, id);
-                if (why.empty()) continue;
-                if (only) { led.mark(bi, Cls::Dropped, why + (k == 'o' ? " — 스프링의 방향이 사라지고 두 절점을 잇는 방향이 된다" : "")); continue; }
-                if (!f.period && !paired) {
-                    led.drop(bi, why + " — 카드를 뺐다(그대로면 모델 전체에 걸리거나 starter 가 멈춘다)");
-                    leaveOut(b, "what it points to is not in this file");
+    // 한 번 — 뺀 것이 있으면 참. 뺀 절점 강체 · 좌표계를 가리키는 카드가 또 있을 수 있어 더 뺄 것이 없을 때까지 돈다
+    auto pass = [&] {
+        bool any = false;
+        for (size_t b = 0; b < out_.size(); ++b) {
+            if (!out_[b].keep || starts(B(b).keyword, "*SET_")) continue;
+            const int bi = static_cast<int>(b);
+            const std::string kw = bare(B(b).keyword);
+            if (starts(kw, "*CONTACT_")) {             // SURFATYP — 0 세그먼트 세트 · 1 셸 세트 · 2 파트 세트 · 3 파트 · 4 절점 세트 · 6 뺄 파트 세트
+                const auto c = contactOf(b, false);
+                if (c.empty()) continue;
+                for (const auto& [type, id] : {std::make_pair(c[0].sstyp, c[0].ssid), std::make_pair(c[0].mstyp, c[0].msid)}) {
+                    const char k = type == 0 ? 's' : type == 1 ? 'e' : type == 2 || type == 6 ? 'p' : type == 3 ? 'P' : type == 4 ? 'n' : 0;
+                    if (!k || id <= 0) continue;
+                    const std::string why = lost(bi, k, id);
+                    if (why.empty()) continue;
+                    led.drop(bi, why + " — 접촉을 뺐다");
+                    leaveOut(b, type == 3 ? "its part is not in this file" : "its set is not in this file");
+                    any = true;
                     break;
                 }
-                cutLines(b, c.all);
-                led.mark(bi, Cls::Dropped, why + " — 걸릴 데가 없는 줄이라 뺐다(그대로면 starter 가 멈추거나 말없이 지나간다)");
+                continue;
             }
-            if (!out_[b].keep) break;
+            if (out_[b].whole) continue;
+            const auto rows = cardsOf(b);
+            const bool paired = starts(kw, "*BOUNDARY_SPC_") || starts(kw, "*BOUNDARY_PRESCRIBED_MOTION") || idPerCard(kw), nodal = starts(kw, "*CONSTRAINED_NODAL_RIGID_BODY");
+            for (const Ref& f : kRefs) {
+                const size_t n = std::strlen(f.key);
+                if (f.key[n - 1] == '*' ? kw.compare(0, n - 1, f.key, n - 1) != 0 : kw != f.key) continue;
+                std::vector<Card> cards;
+                if (paired) cards = cardsWithId(b);
+                else if (nodal) cards = nodalBodies(b);
+                else
+                    for (size_t i = 0; i < rows.size(); i += f.period ? static_cast<size_t>(f.period) : rows.size()) {
+                        Card c;
+                        const size_t at = i + static_cast<size_t>(std::abs(f.row));
+                        if (at >= rows.size()) break;
+                        if (f.row < 0) for (size_t r = at + 1; r < rows.size(); ++r) cards.push_back({rows[r], {rows.begin(), rows.end()}});      // 첫 줄 뒤의 줄마다
+                        c.line = rows[at];
+                        c.all.assign(rows.begin() + static_cast<std::ptrdiff_t>(i), f.period ? rows.begin() + static_cast<std::ptrdiff_t>(std::min(i + static_cast<size_t>(f.period), rows.size())) : rows.end());
+                        cards.push_back(c);
+                    }
+                for (const Card& c : cards) {
+                    if (isCut(b, c.line)) continue;
+                    const auto v = cut(b, c.line);
+                    int id = idOf(v, static_cast<size_t>(f.col));
+                    char k = f.kind;
+                    if (k == 'g') k = idOf(v, 1) == 1 ? 'p' : idOf(v, 1) == 2 ? 'P' : idOf(v, 1) == 3 ? 'n' : 0;            // STYP — 1 파트 세트 · 2 파트 · 3 절점 세트
+                    if (k == 'n' && !id && nodal && !unread(v, static_cast<size_t>(f.col))) id = idOf(v, 0);                // NSID 0 은 PID 가 세트 번호다
+                    if (k == 'v' || k == 'm') { const long long dof = std::llabs(intOf(v, 1)); k = dof != 4 && dof != 8 ? 0 : k == 'm' ? 'k' : k; }     // VID · M1 ~ M3 은 DOF 4 · 8 에만 쓴다
+                    const bool only = k == 'F' || k == 'o';                                                                      // 카드는 남기고 말만 한다
+                    if (k == 'F') { k = 'f'; id = std::abs(id); }
+                    double x = 0;
+                    if (const size_t at = static_cast<size_t>(f.col); k && !id && !unread(v, at) && at < v.size() && !cardcut::isBlank(v[at]) && !numOf(v, at, x))
+                        led.mark(bi, Cls::Approx, "번호 칸의 「" + deckscan::trim(v[at]) + "」 을 읽지 못했다 — 이 카드가 가리키는 것을 확인하지 못했다");
+                    if (!k || (id <= 0 && k != 'f') || id == 0) continue;
+                    const std::string why = id < 0 ? "LCID " + std::to_string(id) + " 은 곡선이 아니라 정해진 폭발 압력 식이다 — 옮기지 못한다" : lost(bi, k, id);
+                    if (why.empty()) continue;
+                    if (only) { led.mark(bi, Cls::Dropped, why + (k == 'o' ? " — 스프링의 방향이 사라지고 두 절점을 잇는 방향이 된다" : "")); continue; }
+                    any = true;
+                    if (!f.period) {
+                        led.drop(bi, why + " — 카드를 뺐다(그대로면 모델 전체에 걸리거나 starter 가 멈춘다)");
+                        leaveOut(b, "what it points to is not in this file");
+                        break;
+                    }
+                    cutLines(b, c.all);
+                    if (starts(kw, "*ELEMENT_")) ++left_[b];
+                    led.mark(bi, Cls::Dropped, why + " — 걸릴 데가 없는 줄이라 뺐다(그대로면 모델 전체에 걸리거나 starter 가 멈추거나 말없이 지나간다)");
+                }
+                if (!out_[b].keep) break;
+            }
+            if (out_[b].keep && allCut(b)) leaveOut(b, "what it points to is not in this file");
         }
-        if (out_[b].keep && allCut(b)) leaveOut(b, "what it points to is not in this file");
-    }
+        return any;
+    };
+    do collect(); while (pass());
+    for (const auto& [key, blocks] : defs)
+        if (blocks.size() > 1) for (const int b : blocks) led.mark(b, Cls::Dropped, twice(names.at(key.first) + std::to_string(key.second)));
 }
 
 // ── 국소 축과 상자 ──────────────────────────────────────────────────────────
@@ -548,7 +628,7 @@ void OrWriter::localAxes(Ledger& led) {
         if (kw == "*INITIAL_VELOCITY_NODE") {
             for (const size_t r : rows) {
                 const auto f = cut(b, r);
-                const int cid = idOf(f, 7, r);
+                const int cid = idOf(f, 7);
                 if (!cid || isCut(b, r)) continue;
                 Frame a;
                 std::string why;
@@ -575,7 +655,7 @@ void OrWriter::localAxes(Ledger& led) {
         const bool wall = starts(kw, "*RIGIDWALL_");
         if (!wall && kw != "*INITIAL_VELOCITY") continue;
         const auto f = cut(b, rows[0]);
-        const int box = idOf(f, 2, rows[0]), nsid = idOf(f, 0, rows[0]), ex = idOf(f, 1, rows[0]);
+        const int box = idOf(f, 2), nsid = idOf(f, 0), ex = idOf(f, 1);
         if (!box) continue;
         std::array<double, 6> a{};
         std::string why;
@@ -612,7 +692,6 @@ void OrWriter::localAxes(Ledger& led) {
 void OrWriter::rigidBodies() {
     std::map<int, std::set<int>> nodes;                // PID → 절점
     std::map<int, int> up;                             // *CONSTRAINED_RIGID_BODIES — PIDC → PIDL
-    auto rigidPart = [&](const Part& p) { const Material* k = material(p.mid); return k && k->name == "*MAT_RIGID" && !mat_.elastic.count(p.mid); };
     for (const auto& [pid, p] : m_.parts) if (rigidPart(p)) nodes[pid];
     for (const Elem& e : m_.elems) if (const auto it = nodes.find(e.pid); it != nodes.end()) it->second.insert(m_.nodesOf(e), m_.nodesOf(e) + e.n);
     auto addSet = [&](int pid, int sid) {
@@ -624,16 +703,16 @@ void OrWriter::rigidBodies() {
     for (size_t b = 0; b < out_.size(); ++b) {
         if (!out_[b].keep) continue;
         const std::string kw = bare(B(b).keyword);
-        if (starts(kw, "*CONSTRAINED_NODAL_RIGID_BODY")) {
-            const auto r = cardsOf(b);
-            if (r.empty()) continue;
-            const auto f = cut(b, r[0]);
-            const int pid = idOf(f, 0, r[0]), sid = idOf(f, 2, r[0]);
-            addSet(pid, sid ? sid : pid);              // NSID 0 은 PID 를 세트 번호로 쓴다(Vol_I *CONSTRAINED_NODAL_RIGID_BODY)
-        } else if (kw == "*CONSTRAINED_EXTRA_NODES_SET" || kw == "*CONSTRAINED_EXTRA_NODES_NODE" || kw == "*CONSTRAINED_RIGID_BODIES")
+        if (starts(kw, "*CONSTRAINED_NODAL_RIGID_BODY"))
+            for (const Card& c : nodalBodies(b)) {
+                const auto f = cut(b, c.line);
+                const int pid = idOf(f, 0), sid = idOf(f, 2);
+                if (!isCut(b, c.line)) addSet(pid, sid ? sid : pid);              // NSID 0 은 PID 를 세트 번호로 쓴다(Vol_I *CONSTRAINED_NODAL_RIGID_BODY)
+            }
+        else if (kw == "*CONSTRAINED_EXTRA_NODES_SET" || kw == "*CONSTRAINED_EXTRA_NODES_NODE" || kw == "*CONSTRAINED_RIGID_BODIES")
             for (const size_t r : cardsOf(b)) {
                 const auto f = cut(b, r);
-                const int pid = idOf(f, 0, r), x = idOf(f, 1, r);
+                const int pid = idOf(f, 0), x = idOf(f, 1);
                 if (isCut(b, r) || !nodes.count(pid)) continue;
                 if (kw == "*CONSTRAINED_RIGID_BODIES") up[x] = pid;
                 else if (endsWith(kw, "_SET")) addSet(pid, x);
@@ -712,7 +791,7 @@ void OrWriter::rigidSets(Ledger& led) {
             for (const Card& c : cardsWithId(b)) {
                 if (isCut(b, c.line)) continue;
                 auto f = cardcut::cut(lineNow(b, c.line), w).f;
-                const int id = idOf(f, 0, c.line);
+                const int id = idOf(f, 0);
                 if (kw == "*BOUNDARY_PRESCRIBED_MOTION_RIGID") {                            // 합쳐진 쪽의 파트에 걸면 움직이지 않는다
                     const auto it = leadOf_.find(id);
                     if (it == leadOf_.end() || bodies_[static_cast<size_t>(it->second)].lead == id) continue;
@@ -721,7 +800,7 @@ void OrWriter::rigidSets(Ledger& led) {
                     continue;
                 }
                 const std::vector<int> one = {id}, *ids = set ? nodesOf(id) : &one;
-                if (!ids) { led.mark(bi, Cls::Approx, "세트 " + std::to_string(id) + " 의 멤버를 정하지 못해 강체 절점이 섞였는지 보지 못했다"); continue; }
+                if (!ids) { led.mark(bi, Cls::Approx, "세트" + (id ? " " + std::to_string(id) : std::string()) + " 의 멤버를 정하지 못해 강체 절점이 섞였는지 보지 못했다"); continue; }
                 std::vector<int> soft;
                 std::set<int> hard;
                 for (const int n : *ids) if (const auto it = bodyOf_.find(n); it == bodyOf_.end()) soft.push_back(n); else hard.insert(it->second);
@@ -763,7 +842,7 @@ void OrWriter::rigidSets(Ledger& led) {
             const auto rows = cardsOf(b);
             if (kw == "*INITIAL_VELOCITY_NODE") {
                 std::vector<int> ids;
-                for (const size_t r : rows) if (!isCut(b, r)) ids.push_back(idOf(cut(b, r), 0, r));
+                for (const size_t r : rows) if (!isCut(b, r)) ids.push_back(idOf(cut(b, r), 0));
                 std::sort(ids.begin(), ids.end());
                 ids.erase(std::unique(ids.begin(), ids.end()), ids.end());
                 pid = partly(ids);
@@ -771,12 +850,12 @@ void OrWriter::rigidSets(Ledger& led) {
                 for (size_t r = 0; r < rows.size() && !pid; r += kw == "*INITIAL_VELOCITY" ? rows.size() : 2) {
                     const auto f = cardcut::cut(lineNow(b, rows[r]), w).f;
                     if (kw == "*INITIAL_VELOCITY_GENERATION" && intOf(f, 1) != 3) continue;
-                    if (const auto* ids = nodesOf(idOf(f, 0, rows[r]))) pid = partly(*ids);
+                    if (const auto* ids = nodesOf(idOf(f, 0))) pid = partly(*ids);
                 }
             if (pid) led.mark(bi, Cls::Approx, "강체 " + std::to_string(pid) + " 의 절점 일부에만 준 속도가 강체 전체의 속도가 된다(재 봄) — LS-DYNA 는 준 절점의 운동량에서 강체의 속도를 셈한다(Vol_I *INITIAL_VELOCITY)");
         } else if (kw == "*LOAD_BODY_PARTS") {         // 고른 파트의 절점에만 걸려 강체의 대표 절점이 빠진다
             const auto rows = cardsOf(b);
-            const Set* s = rows.empty() ? nullptr : modelSet(Set::Kind::Part, idOf(cut(b, rows[0]), 0, rows[0]));
+            const Set* s = rows.empty() ? nullptr : modelSet(Set::Kind::Part, idOf(cut(b, rows[0]), 0));
             if (!s) continue;
             std::set<int> touched, all;
             for (const Elem& e : m_.elems) {

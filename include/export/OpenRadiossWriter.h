@@ -29,10 +29,15 @@ inline std::string bare(std::string kw) {
     for (const char* t : {"_TITLE", "_ID"}) if (endsWith(kw, t)) kw.resize(kw.size() - std::strlen(t));
     return materialName(kw);
 }
+inline bool idPerCard(const std::string& kw) {      // ID 줄 하나 뒤에 카드가 여럿이거나 ID 줄과 카드가 번갈아 오는 카드(구속 · 강제 운동 밖) — 벌은 cardsWithId 가 센다
+    return starts(kw, "*LOAD_S") || starts(kw, "*CONSTRAINED_NODE_SET") || starts(kw, "*CONSTRAINED_JOINT_");
+}
 inline long long intOf(const std::vector<std::string>& f, size_t i) {
     long long v = 0;
     return i < f.size() && carryover::integralField(f[i], v) ? v : 0;
 }
+inline int idOf(const std::vector<std::string>& f, size_t i) { return static_cast<int>(intOf(f, i)); }
+inline bool unread(const std::vector<std::string>& f, size_t i) { return i < f.size() && f[i].find_first_of("&<") != std::string::npos; }      // 값을 풀지 못한 &변수 · <식>(DeckParameters)
 inline bool numOf(const std::vector<std::string>& f, size_t i, double& v) { return i < f.size() && carryover::realField(deckscan::trim(f[i]), v); }
 inline double realOf(const std::vector<std::string>& f, size_t i) { double v = 0; return numOf(f, i, v) ? v : 0.0; }
 inline std::string i10(long long v) {
@@ -76,13 +81,15 @@ private:
     std::unordered_map<int, int> bodyOf_;  // 절점 → bodies_ 의 차례
     std::map<int, int> leadOf_;            // 강체 파트 · CNRB 의 PID → bodies_ 의 차례
     std::map<int, std::vector<uint32_t>> quad_;   // 블록 → 2차 셸 · 20 절점 육면체(Model::elems 차례)
-    std::map<size_t, size_t> flowCards_;   // 블록 → 흐르는 파트라 뺀 요소 수
+    std::map<size_t, size_t> left_;        // 블록 → 파일에서 뺀 것의 수(흐르는 파트의 요소 · 두 번 적은 절점의 앞 줄 · 파트 · 가리키는 것이 없는 질량)
     std::unordered_map<size_t, uint32_t> tri_;    // 삼각 셸 카드의 줄 → Model::elems 차례
     MaterialPlan mat_;                     // 탄성으로 대신할 재질 · 뺄 파트(흐르는 것)
     std::set<int> flow_;                   // 흐르는 파트 — 요소가 없는 것까지
     std::map<int, std::set<int>> plies_;   // *PART_COMPOSITE 블록 → 덱의 층 재질
     std::map<int, int> plastic_;           // 탄성 재질 → 적층의 층이 쓸 탄소성 사본
-    std::map<std::pair<int, std::string>, std::string> vars_;   // (파일 차례 — 전역은 -1, 변수 이름) → 값. *PARAMETER · *PARAMETER_LOCAL
+    std::set<char> open_;                  // 번호를 풀지 못한 카드가 있는 갈래(rules/openradioss_refs.inc 의 글자) — 덱에 없는 번호라고 단정하지 않는다
+    std::set<int> gone_;                   // 요소도 재질 · 섹션도 없어 뺀 파트
+    int stop_ = -1;                        // 끝 시각을 정하는 *CONTROL_TERMINATION 블록 — 뒤의 것
     int stiff_ = 0;                        // 터무니없이 단단한 재질(stiffMaterial)
     bool modelOnly_ = false;               // 명시로 푸는 덱이 아니다 — 해석 설정과 끝 시각을 뺀다
     bool onePoint_ = false;                // 셸 초기 응력이 면 안 한 점(NPLANE 1)이다
@@ -95,16 +102,8 @@ private:
     std::vector<ContactDef> contactOf(size_t b, bool now) const;
     std::vector<std::string> cut(size_t b, size_t line) const;   // 카드 줄을 칸으로 — 질량 · 스프링처럼 칸 폭이 고르지 않은 요소 카드까지
     const Material* material(int mid) const { const auto it = m_.materials.find(mid); return it == m_.materials.end() ? nullptr : &it->second; }
+    bool rigidPart(const Part& p) const { const Material* k = material(p.mid); return k && k->name == "*MAT_RIGID" && !mat_.elastic.count(p.mid); }
     bool elastic(int mid) const { const Material* k = material(mid); return k && (k->name == "*MAT_ELASTIC" || mat_.elastic.count(mid)); }   // 낸 파일에서 탄성 재질인가
-
-    // 정수 칸 — 수이거나 정수 변수(&이름). 못 읽으면 0
-    int idOf(const std::vector<std::string>& f, size_t i, size_t line) const {
-        const std::string t = i < f.size() ? deckscan::upper(deckscan::trim(f[i])) : std::string();
-        if (t.empty() || t[0] != '&') return static_cast<int>(intOf(f, i));
-        for (const int file : {m_.deck.origin[line].first, -1})
-            if (const auto it = vars_.find({file, t.substr(1)}); it != vars_.end()) return static_cast<int>(intOf({it->second}, 0));
-        return 0;
-    }
 
     // 자료 줄(주석 뺌 · 빈 줄은 카드 · 끝의 빈 줄 뺌)
     std::vector<size_t> dataOf(size_t b) const {
@@ -116,7 +115,8 @@ private:
     // 제목 · ID 줄을 뺀 카드 줄(한 블록에 여럿인 *SECTION_*_TITLE · *HOURGLASS_TITLE 은 벌마다의 제목까지)
     std::vector<size_t> cardsOf(size_t b) const;
     std::vector<size_t> headsOf(size_t b, const std::vector<size_t>& rows, size_t period) const;   // 벌마다 첫 줄의 차례
-    std::vector<Card> cardsWithId(size_t b) const;     // *BOUNDARY_SPC_* · *BOUNDARY_PRESCRIBED_MOTION_* — ID 줄이 벌마다 낄 수 있고 둘째 카드가 딸린다
+    std::vector<Card> cardsWithId(size_t b) const;     // *BOUNDARY_SPC_* · *BOUNDARY_PRESCRIBED_MOTION_* · idPerCard — ID 줄이 벌마다 낄 수 있고 둘째 카드가 딸린다
+    std::vector<Card> nodalBodies(size_t b) const;     // *CONSTRAINED_NODAL_RIGID_BODY* — 강체마다 제목 · Card 1 · 옵션 카드
     std::vector<std::string>& textOf(size_t b) {
         Out& o = out_[b];
         if (!o.changed) {
@@ -151,7 +151,7 @@ private:
     bool tet10Order(std::vector<std::string>& tok) const;
     const Node* nodeLine(const std::string& l, int iw, std::vector<std::string>& f, bool& same) const;
     void quadratic(size_t b, Ledger& led);
-    void variables(Ledger& led);
+    void parameters(Ledger& led);
     void composite(size_t b, Ledger& led);
     void prony(size_t b, Ledger& led);
     bool usedByShells(int mid) const;
