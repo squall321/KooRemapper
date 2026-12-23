@@ -281,7 +281,7 @@ struct Builder {
     }
 
     bool openDeck(const std::string& path, std::string& why);
-    bool refuseParameters(std::string& why) const;
+    bool refuseParameters(std::string& why, bool resolved = false) const;
     void readAnalysis();
     void readParts();
     void readSections();
@@ -410,14 +410,14 @@ bool Builder::openDeck(const std::string& path, std::string& why) {
     return true;
 }
 
-// 절점 · 요소 줄의 &변수 — 리더가 0 으로 읽어 좌표 · 연결이 조용히 틀린다. 읽기 전에 거절한다
-bool Builder::refuseParameters(std::string& why) const {
+// 절점 · 요소 줄의 &변수 — 리더가 0 으로 읽어 좌표 · 연결이 조용히 틀린다. 읽기 전에 거절한다. resolved 면 resolveParameters 가 값으로 적지 못하고 남긴 것이다
+bool Builder::refuseParameters(std::string& why, bool resolved) const {
     for (const auto& b : m.deck.blocks) {
         if (b.keyword != "*NODE" && b.keyword.rfind("*ELEMENT_", 0) != 0) continue;
         for (size_t i = b.begin + 1; i < b.end; ++i) {
             if (cardcut::isCommentLine(L()[i]) || !cards::hasParameterRef(L()[i].substr(0, L()[i].find('$')))) continue;
             const auto no = m.deck.undefined.find(i);
-            why = b.keyword + (no == m.deck.undefined.end() ? std::string(" 줄에 값을 모르는 변수 참조(&)가 있다(") : " 줄에 쓴 " + undefinedWhy(no->second) + "(") +
+            why = b.keyword + (no == m.deck.undefined.end() ? std::string(resolved ? " 줄의 변수 참조(&)를 값으로 적지 못했다 — 정의를 풀지 못했거나 값이 칸에 들지 않는다(" : " 줄에 값을 모르는 변수 참조(&)가 있다(") : " 줄에 쓴 " + undefinedWhy(no->second) + "(") +
                   m.deck.files[static_cast<size_t>(m.deck.origin[i].first)] + ":" + std::to_string(m.deck.origin[i].second) + ")";
             return false;
         }
@@ -1056,7 +1056,7 @@ bool buildModel(const std::string& deckPath, Model& out, std::string& why, bool 
     Builder b{out, {}, 8};
     if (!b.openDeck(deckPath, why)) return false;
     if (resolve) resolveParameters(out.deck, out.marks);
-    if (!b.refuseParameters(why)) return false;
+    if (!b.refuseParameters(why, resolve)) return false;
     b.readAnalysis();
     b.readParts();
     b.readSections();

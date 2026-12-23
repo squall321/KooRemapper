@@ -15502,7 +15502,7 @@
           "role": "yaml_field",
           "yaml_path": "model",
           "required": true,
-          "description": "Input LS-DYNA K-file (or 'input'). Plain *INCLUDE files are inlined; an include that cannot be found, *INCLUDE_TRANSFORM and other variants, or includes with a different field width are refused, and so are & parameter references on node or element lines (for openradioss only when the value cannot be found)."
+          "description": "Input LS-DYNA K-file (or 'input'). Plain *INCLUDE files are inlined; an include that cannot be found, *INCLUDE_TRANSFORM and other variants, or includes with a different field width are refused, and so are & parameter references on node or element lines (for openradioss only when the value cannot be found or does not fit its field)."
         },
         {
           "name": "target",

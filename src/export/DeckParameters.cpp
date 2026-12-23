@@ -325,7 +325,7 @@ void define(Table& t, int deckFw) {
     }
 }
 
-// 값을 w 칸에 들 글로. 들지 않으면 빈 글. rounded 는 자릿수가 준 것
+// 값을 w 칸에 들 글로. 들지 않거나 값이 1 % 넘게 달라지면 빈 글. rounded 는 자릿수가 준 것
 std::string written(const Value& v, bool minus, size_t w, bool& rounded) {
     if (v.type == 'C') return minus || v.text.size() > w ? std::string() : v.text;
     if (v.type == 'I') { const std::string s = std::to_string(minus ? -v.i : v.i); return s.size() > w ? std::string() : s; }
@@ -335,12 +335,22 @@ std::string written(const Value& v, bool minus, size_t w, bool& rounded) {
     if (!s.empty() && s.size() <= w) return s;
     s = deckscan::trim(newnoderefs::realField(x, static_cast<int>(std::min<size_t>(w, 20))));
     double back = 0;
-    if (s.empty() || !carryover::realField(s, back)) return std::string();
+    if (s.empty() || !carryover::realField(s, back) || std::fabs(back - x) > 0.01 * std::fabs(x)) return std::string();     // 좁은 칸의 1.5e-6 이 0.0 이 되지 않게
     rounded = std::fabs(back - x) > 1e-6 * std::fabs(x);
     return s;
 }
 
 }  // namespace
+
+// 칸 폭이 고르지 않은 절점 · 요소 카드 — i 정수 칸(표준 8 · I10 10 · LONG 20) · r 실수 칸(16 · 16 · 20)
+static const std::pair<const char*, const char*> kMeshCells[] = {
+    {"*NODE", "irrrii"},              {"*ELEMENT_MASS", "iiri"},      {"*ELEMENT_MASS_NODE_SET", "iiri"}, {"*ELEMENT_MASS_PART", "irrii"},
+    {"*ELEMENT_MASS_PART_SET", "irrii"}, {"*ELEMENT_DISCRETE", "iiiiirir"},
+};
+const char* meshCells(const std::string& kw) {
+    for (const auto& [k, p] : kMeshCells) if (kw == k) return p;
+    return nullptr;
+}
 
 std::string joined(const std::set<std::string>& names) {
     std::string o;
@@ -364,7 +374,7 @@ void resolveParameters(Deck& d, std::vector<Mark>& marks) {
         const std::string& kw = b.keyword;
         if (b.begin == b.end || starts(kw, "*PARAMETER") || kw == "*TITLE" || kw == "*COMMENT" || starts(kw, "*KEYWORD")) continue;
         const int iw = keywordFieldWidth(d.lines[b.begin], d.fieldWidth);
-        const bool mesh = kw == "*NODE" || starts(kw, "*ELEMENT_"), curve = starts(kw, "*DEFINE_CURVE") || starts(kw, "*DEFINE_TABLE"), text = starts(kw, "*DEFINE_FUNCTION") || starts(kw, "*DEFINE_CURVE_FUNCTION");
+        const bool element = starts(kw, "*ELEMENT_"), curve = starts(kw, "*DEFINE_CURVE") || starts(kw, "*DEFINE_TABLE"), text = starts(kw, "*DEFINE_FUNCTION") || starts(kw, "*DEFINE_CURVE_FUNCTION");
         std::set<std::string> unread, rounded;
         size_t row = 0;                                      // 자료 줄의 차례
         const size_t titles = cards::has(kw, "_TITLE") ? 1 : 0;
@@ -410,24 +420,37 @@ void resolveParameters(Deck& d, std::vector<Mark>& marks) {
                 }
                 put();
                 l = out + tail;
-            } else {                                          // 고정폭 — 칸은 *NODE 정수 · 실수 셋 · 정수, 요소는 정수 칸(실수 칸이 있는 줄은 칸이 고르지 않아 글자 자리 안에서만), 곡선의 점 20, 나머지는 카드 폭
+            } else {                                          // 고정폭
                 std::string out = body;
-                const size_t card = iw >= 20 ? 20 : 10, rw = static_cast<size_t>(realFieldWidth(iw));
-                for (size_t p = 0, k = 0; p < out.size(); ++k) {
-                    const size_t w = kw == "*NODE" ? (k >= 1 && k <= 3 ? rw : static_cast<size_t>(iw)) : mesh ? static_cast<size_t>(iw) : curve && r > titles ? 20 : card;
-                    std::string c = out.substr(p, w);
-                    if (c.find('&') != std::string::npos) {
-                        const std::string word = deckscan::trim(c);
-                        std::string v = valueOf(c, mesh && kw != "*NODE" ? word.size() : w, p);
-                        if (!v.empty()) {
-                            const size_t end = mesh && kw != "*NODE" ? c.find(word) + word.size() : w;
-                            c = std::string(end - v.size(), ' ') + v;
-                            if (p + end < out.size() && end < w) c += out.substr(p + end, w - end);
-                            out = out.substr(0, p) + c + (p + w < out.size() ? out.substr(p + w) : std::string());
-                        }
+                const size_t card = iw >= 20 ? 20 : 10, rw = static_cast<size_t>(realFieldWidth(iw)), num = static_cast<size_t>(iw);
+                // [p, p + w) 칸이 통째로 변수면 그 값을 적는다 — 요소 줄은 그 낱말의 끝에, 거기 들지 않으면(다른 줄은 늘) 칸의 끝에 맞춘다
+                auto fill = [&](size_t p, size_t w, bool narrow = false) {
+                    const std::string c = p < out.size() ? out.substr(p, w) : std::string();
+                    if (c.find('&') == std::string::npos) return false;
+                    const std::string word = deckscan::trim(c), v = valueOf(c, narrow ? word.size() : w, p);
+                    if (v.empty()) return false;
+                    size_t end = c.find(word) + word.size();
+                    if (!element || v.size() > end) end = w;
+                    out = out.substr(0, p) + std::string(end - v.size(), ' ') + v + (p + end < out.size() ? out.substr(p + end) : std::string());
+                    return true;
+                };
+                const char* cells = meshCells(kw);
+                if (cells || !element) {                      // 칸의 차례를 안다 — 절점 · 질량 · 스프링은 표, 곡선의 점 20, 나머지는 카드 폭
+                    const size_t n = cells ? std::strlen(cells) : 0;
+                    for (size_t p = 0, k = 0, w = 0; p < out.size(); p += w, ++k) {
+                        w = cells ? (k < n && cells[k] == 'r' ? rw : num) : curve && r > titles ? 20 : card;
+                        fill(p, w);
                     }
-                    p += w;
-                }
+                } else if (kw.find("_COMPOSITE") != std::string::npos || (kw != "*ELEMENT_BEAM" && !starts(kw, "*ELEMENT_SOLID") && !starts(kw, "*ELEMENT_SHELL") && !starts(kw, "*ELEMENT_TSHELL")))
+                    for (size_t p = 0; p < out.size(); p += num) fill(p, num, true);       // 칸을 모르는 줄(층 · 보의 옵션 카드)이 섞인다 — 낱말의 자리 안에서만
+                else                                          // 정수 칸의 줄과, 두께 · 각 · 축처럼 실수 칸만 있는 줄 — 실수 변수면 실수 칸부터 본다
+                    for (size_t a = 0; (a = out.find('&', a)) != std::string::npos; ++a) {
+                        size_t q = a + 1;
+                        while (q < out.size() && nameChar(out[q])) ++q;
+                        const bool real = t.find(out.substr(a + 1, q - a - 1), j).type == 'R';
+                        if (real && fill(a / rw * rw, rw)) continue;
+                        if (!fill(a / num * num, num) && q > (a / num + 1) * num) fill(a / rw * rw, rw);      // 정수 칸에 걸쳐 있으면 실수 칸이다
+                    }
                 l = out + tail;
             }
             // 남은 이름

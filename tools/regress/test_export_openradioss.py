@@ -828,6 +828,40 @@ def variables(run):
     check("번호를 모르는 파트가 있으면 파트를 가리키는 카드를 빼지 않는다", "*INITIAL_VELOCITY_RIGID_BODY" in o.keys() and run.cls("*INITIAL_VELOCITY_RIGID_BODY") == "approx" and "확인하지 못했다" in run.why("*ELEMENT_SOLID", 2), (run.why("*INITIAL_VELOCITY_RIGID_BODY"), run.why("*ELEMENT_SOLID", 2)))
     rc, o, _ = run(TWO + ["*PARAMETER", "%-10s%10s" % ("R x", "<foo(1)>")] + nset(11) + par(("R w", 5.0), kw="*PARAMETER_MUTABLE") + vel("&x", 0.0, "&w"))
     check("starter 가 거절하는 변수 꼴은 풀지 못한 참조가 남아도 뺀다(푼 값은 적는다)", "*PARAMETER_MUTABLE" not in o.keys() and "*PARAMETER" in o.keys() and run.cls("*PARAMETER_MUTABLE") == "dropped" and cells(first(o, "*INITIAL_VELOCITY")[1])[2] == "5.0", (o.keys(), o.of("*INITIAL_VELOCITY")))
+    # 요소 줄 — 칸은 정수 폭과 실수 폭이 섞인다. 값이 이름보다 길어도 제 칸 안에 적는다
+    row = lambda w, *v: "".join(("%%%ds" % n) % x for n, x in zip(w, v))
+    cut = lambda w, l: [l[sum(w[:k]):sum(w[:k + 1])].strip() for k in range(len(w))]
+    lets = par(("R mb", "1.5e-6"), ("I p", 101), ("R m", 9.5), ("I big", 123456789)) + ["*PARAMETER", "R mass_bat, 2.5e-6", "R t, 1.23456789012", "I thickness, 2"]
+    quad = lambda head, *r: ["*NODE"] + [node(i + 501, c[0], c[1], 9) for i, c in enumerate(CUBE[:4])] + ["*PART", "s", f10(8, 8, 1), "*SECTION_SHELL", f10(8, 2), f10(1.0, 1.0, 1.0, 1.0), head] + list(r)
+    MW, DW, TW, IW = (8, 8, 16, 8), (8, 8, 8, 8, 8, 16, 8, 16), (16,) * 5, (8,) * 10
+    disc = ["*PART", "d", f10(9, 9, 9), "*SECTION_DISCRETE", f10(9), f10(0.0), "*MAT_SPRING_ELASTIC", f10(9, 5.0)]
+    rows = [("질량 — 이름보다 긴 값", "*ELEMENT_MASS", MW, (901, 5, "&mb", ""), ("1.5e-6", 2), []), ("질량 — 두 정수 칸에 걸친 이름", "*ELEMENT_MASS", MW, (901, 5, "&mass_bat", ""), ("2.5e-6", 2), []),
+            ("질량 — 왼쪽 맞춤", "*ELEMENT_MASS", MW, (901, 5, "%-16s" % "&m", ""), ("9.5", 2), []), ("질량 — 가운데", "*ELEMENT_MASS", MW, (901, 5, "%-9s" % "&mass_bat", ""), ("2.5e-6", 2), []),
+            ("질량 — 뒤 칸에 파트", "*ELEMENT_MASS", MW, (901, 5, "&mb", 1), ("1.5e-6", 2), []), ("파트의 질량", "*ELEMENT_MASS_PART", (8, 16, 16, 8), (1, "&mb", "", ""), ("1.5e-6", 1), []),
+            ("스프링의 배율", "*ELEMENT_DISCRETE", DW, (801, 9, 1, 101, 0, "&mb", 0, "0.0"), ("1.5e-6", 5), disc), ("스프링의 어긋남", "*ELEMENT_DISCRETE", DW, (801, 9, 1, 101, 0, "1.0", 0, "&mass_bat"), ("2.5e-6", 7), disc),
+            ("솔리드의 PID", "*ELEMENT_SOLID", IW, (9, "&p", *range(1, 9)), ("101", 1), ["*PART", "p", f10(101, 1, 1)]), ("솔리드의 PID — 왼쪽 맞춤", "*ELEMENT_SOLID", IW, (9, "%-8s" % "&p", *range(1, 9)), ("101", 1), ["*PART", "p", f10(101, 1, 1)])]
+    for name, kw, w, cells_, (want, at), more in rows:
+        rc, o, _ = run(TWO + lets + more + [kw, row(w, *cells_)])
+        got = cut(w, o.of(kw)[-1][-1]) if o else []
+        check("★요소 줄의 변수 — %s" % name, rc in (0, 3) and got[:at] + got[at + 1:] == [str(x).strip() for k, x in enumerate(cells_) if k != at] and got[at] == want and "변수" not in run.why(kw), (rc, got, run.log[-200:]))
+    for name, kw, line, want in (("두께 — 짧은 이름", "THICKNESS", row(TW, "&t", "&t", 1.5, "&t", ""), ["1.23456789012", "1.23456789012", "1.5", "1.23456789012", ""]), ("두께 — 정수 칸에 걸친 정수 변수", "THICKNESS", row(TW, "%-16s" % "&thickness", "%-12s" % "&thickness", 1.5, 1.5, ""), ["2", "2", "1.5", "1.5", ""]),
+                                 ("각", "BETA", row(TW, 1.0, 1.0, 1.0, 1.0, "&t"), ["1.0", "1.0", "1.0", "1.0", "1.23456789012"])):
+        kw = "*ELEMENT_SHELL_" + kw
+        rc, o, _ = run(TWO + lets + quad(kw, row(IW[:6], 9, 8, 501, 502, 503, 504), line))
+        check("★요소 줄의 변수 — 셸의 %s" % name, rc in (0, 3) and [x for x in cut(TW, o.of(kw)[0][1])] == want and "줄여" not in run.why(kw), (rc, o and o.of(kw), run.log[-200:]))
+    for head, iw in (("*KEYWORD I10=Y", 10), ("*KEYWORD LONG=Y", 20)):
+        w, body = (iw, iw, 20 if iw == 20 else 16, iw), ["*NODE"] + [row((iw,) + ((20,) * 3 if iw == 20 else (16,) * 3), i + 1, *c) for i, c in enumerate(CUBE)]
+        body += ["*ELEMENT_SOLID", row((iw,) * 10, 1, 1, *range(1, 9)) if iw == 10 else row((20,) * 10, 1, 1, *range(1, 9))] + (longer if iw == 20 else list)(PART + SEC + MAT + END + par(("I n", 5))) + (["*PARAMETER", "%-20s%20s" % ("R mb", "1.5e-6")] if iw == 20 else par(("R mb", "1.5e-6")))
+        rc, o, _ = run(body + ["*ELEMENT_MASS", row(w, 901, "&n", "&mb", "")], head=head)
+        check("요소 줄의 변수 — %s" % head[9:], rc in (0, 3) and cut(w, first(o, "*ELEMENT_MASS")[0]) == ["901", "5", "1.5e-6", ""], (rc, o and o.of("*ELEMENT_MASS"), run.log[-200:]))
+    tri = quad("*ELEMENT_SHELL", row((8,) * 5, 9, 8, 501, 502, "&big"))
+    for name, cards in (("정수 칸", ["*ELEMENT_SOLID", row(IW, 9, "&big", *range(1, 9))]), ("빈 칸 앞의 정수 칸", tri), ("층 줄 — 칸을 모른다", ["*ELEMENT_TSHELL_COMPOSITE", el(9, 2, *range(101, 109)), row((10, 10), 1, "&t")]), ("층 줄 — 0.0 으로 줄지 않는다", ["*ELEMENT_TSHELL_COMPOSITE", el(9, 2, *range(101, 109)), row((10, 10), 1, "&mb")])):
+        rc, o, rep = run(TWO + lets + cards)
+        check("★값이 칸에 들지 않으면 옆 칸에 넘쳐 적지 않고 rc 1 · 까닭이 맞다 — %s" % name, rc == 1 and o is None and "값으로 적지 못했다" in rep["error"] and "칸에 들지 않는다" in rep["error"] and "m.k:" in rep["error"], (rc, rep.get("error")))
+    rc, o, _ = run(TWO + par(("R lay", 1.5)) + ["*ELEMENT_TSHELL_COMPOSITE", el(9, 2, *range(101, 109)), row((10, 10), 1, "&lay")])
+    check("층 줄 — 칸을 모르므로 낱말의 자리 안에서 오른쪽 끝에 맞춘다", o is not None and cut((10, 10, 10), o.of("*ELEMENT_TSHELL_COMPOSITE")[0][1]) == ["1", "1.5", ""], (rc, o and o.of("*ELEMENT_TSHELL_COMPOSITE")))
+    rc, o, rep = run(TWO + quad("*ELEMENT_SHELL_THICKNESS", row(IW[:6], 9, 8, 501, 502, 503, 504), row(TW, "%-16s" % "&thicknope", 1.5, 1.5, 1.5, "")))
+    check("정수 칸에 걸친 정의 없는 이름 — 자르지 않은 이름을 말한다(rc 1)", rc == 1 and o is None and "&thicknope" in rep["error"], (rc, rep.get("error")))
     rc, o, _ = run(["*NODE"] + NODES[:-1] + ["%8d%16s%16s%16s" % (8, 0, "&nope", 1)] + SOLID + PART + SEC + MAT + END)
     check("절점 좌표의 변수를 풀지 못하면 rc 1", rc == 1 and o is None and "&" in run.log, run.log[-300:])
 

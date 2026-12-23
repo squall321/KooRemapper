@@ -182,6 +182,7 @@ bool buildModel(const std::string& deckPath, Model& out, std::string& why, bool 
 // 펼친 덱의 카드에 적힌 &변수 · -&변수 · <식> 을 그 값으로 바꾼다(DeckParameters.cpp). 풀지 못한 것은 글자를 그대로 두고 marks 에 말한다. 정의가 어디에도 없는
 // 변수는 deck.undefined 에 적는다 — 그 카드를 어떻게 할지는 쓰는 쪽이 정한다
 void resolveParameters(Deck& deck, std::vector<Mark>& marks);
+const char* meshCells(const std::string& keyword);                   // 칸 폭이 고르지 않은 절점 · 요소 카드의 칸 차례(i 정수 · r 실수). 표에 없으면 nullptr
 std::string joined(const std::set<std::string>& names);              // 「&a · &b」
 std::string undefinedWhy(const std::set<std::string>& names);        // 「변수 &a · &b 의 정의가 덱과 끌어온 파일에 없다」
 
