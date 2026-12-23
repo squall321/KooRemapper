@@ -7732,7 +7732,6 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
                 elementsInserted = true;
             }
             dropCurrentCard = false;
-            h20Open = false;
             // 이 키워드가 여는 섹션의 칸 폭(접미사 '%','+','-' 가 덱 기본값을 덮어쓴다).
             // 위 삽입 블록은 '떠나는 섹션' 의 폭으로 이미 썼다 — 그래서 여기서 갱신한다.
             curSecFw = keywordFieldWidth(trimmed, deckFw);
