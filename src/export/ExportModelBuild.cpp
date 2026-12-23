@@ -945,6 +945,7 @@ void Builder::readOther() {
         m.elems.push_back(e);
         CardAt at;
         at.line = static_cast<int>(c.line);
+        at.lines = static_cast<uint8_t>(a.lines);
         at.skip = static_cast<uint8_t>(a.nodeSkip);
         at.count = static_cast<uint8_t>(e.family == Family::Beam ? 3 : want);
         at.width = static_cast<uint8_t>(keywordFieldWidth(L()[b.begin], deckFw));

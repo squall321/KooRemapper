@@ -1763,6 +1763,60 @@ def named_away(run):
     check("★절점을 옮기면 상자 안의 절점을 정하지 않는다(옮기기 앞의 좌표다)", not o.of("*RIGIDWALL_PLANAR") and "*NODE_TRANSFORM" in run.why("*RIGIDWALL_PLANAR"), run.why("*RIGIDWALL_PLANAR"))
 
 
+def beam_cards(run):
+    print("V 보의 옵션 카드 — 요소는 남기고, 읽히지 않는 것은 뜻을 가진 칸만 말한다")
+    E = "*ELEMENT_BEAM"
+    bar = BASE + ["*PART", "bar", f10(3, 3, 1), "*SECTION_BEAM", f10(3, 1, 1.0, 2, 0), f10(1.0, 1.0, 1.0, 1.0)]
+    def one(kw, *rows, head="*KEYWORD"):
+        rc, o, _ = run(bar + [kw] + list(rows), head=head)
+        return o.of(kw) if o else None, run.cls(kw), run.why(kw)
+    # Card 1 의 빈 칸 — 뒤 칸이 앞으로 당겨지면 LOCAL 이 끝 풀림이 된다
+    a, b = el(9, 3, 1, 2, 3), el(10, 3, 5, 6, 7)
+    local = a + " " * 32 + "%8d" % 2
+    got = one(E, local, b)
+    check("★풀림 칸이 비고 LOCAL 만 적은 보 — 글자 그대로 둔다", got[:2] == ([[local, b]], "exact"), got)
+    for name, r, n in (("RR2 만", a + " " * 24 + "%8d" % 1, 1), ("방향 절점이 비고 RT1 만", el(9, 3, 1, 2) + " " * 8 + "%8d" % 7, 1), ("방향 절점과 풀림이 비고 LOCAL 만", el(9, 3, 1, 2) + " " * 40 + "%8d" % 1, 0)):
+        got = one(E, r, b)
+        check("★%s 적은 보 — 글자 그대로 두고 풀림은 제 칸으로 센다" % name, got[0] == [[r, b]] and got[1] == ("dropped" if n else "exact") and ("보 1 개의 끝 풀림" in got[2]) == bool(n), got)
+
+    # 옵션 카드 — ORIENTATION 만 읽힌다(잼 2026-12-23: 나머지는 옵션 없는 보와 안쪽 값이 같다)
+    o1, o2 = el(9, 3, 1, 2), el(10, 3, 5, 6)
+    R16 = lambda *v: "".join("%16s" % x for x in v)
+    opt = {"THICKNESS": (R16(2.0, 2.0, 3.0, 3.0), R16(0.0, 0.0), "단면 치수"), "SECTION": ("SECTION_11" + f10(2.0, 2.0), " " * 10 + f10(0.0), "단면 치수"), "PID": (f10(1, 1), f10(0, 0), "용접이 잇는 파트"),
+           "OFFSET": (f10(0.0, 0.5, 0.0, 0.0, 0.5), f10(0.0, 0.0), "축의 옮김"), "ORIENTATION": (f10(0.0, 1.0, 0.0), f10(0.0, 0.0, 1.0), None)}
+    names = [(k,) for k in opt] + [("THICKNESS", "PID"), ("THICKNESS", "OFFSET"), ("THICKNESS", "ORIENTATION"), ("SECTION", "PID"), ("SECTION", "OFFSET"), ("SECTION", "ORIENTATION"), ("PID", "OFFSET"), ("PID", "ORIENTATION"),
+                                   ("THICKNESS", "PID", "OFFSET"), ("SECTION", "PID", "OFFSET")]
+    for ks in names:
+        kw, way = E + "_" + "_".join(ks), "ORIENTATION" in ks
+        c1, c2 = (o1, o2) if way else (a, b)
+        rows = [c1] + [opt[k][0] for k in ks] + [c2] + [opt[k][1] for k in ks]
+        said = [opt[k][2] for k in ks if opt[k][2]]
+        got = one(kw, *rows)
+        check("★%s — 요소와 옵션 카드를 그대로 두고 읽히지 않는 값을 말한다" % kw[13:], got[0] == [rows] and got[1] == ("approx" if said else "exact") and all(("보 1 개" in got[2], w in got[2]) == (True, True) for w in said) and "ORIENTATION" not in got[2], got)
+    rows = [a, R16(0.0, 0.0), f10(0.0), b, "", ""]
+    got = one(E + "_THICKNESS_OFFSET", *rows)
+    check("★옵션 카드의 값이 모두 0 이거나 비었으면 옮긴 것이다", got[1] == "exact", got)
+    raw = open(os.path.join(run.root, "c%03d" % run.n, "x.k"), encoding="utf-8").read()
+    check("★마지막 보의 옵션 카드는 비었어도 줄을 남긴다(없으면 starter 오류 100102)", "\n".join(rows) + "\n*" in raw, raw[-300:])
+    rc, o, _ = run(BASE + ["*PART", "skin", f10(4, 4, 1), "*SECTION_SHELL", f10(4, 2), f10(1.0, 1.0, 1.0, 1.0), "*ELEMENT_SHELL_THICKNESS", el(9, 4, 1, 2, 3, 4), "", "", "", "*SET_NODE_LIST", f10(3), f10(1, 2)])
+    check("★셸의 두께 카드도 — 그 뒤의 빈 줄은 뗀다", el(9, 4, 1, 2, 3, 4) + "\n\n*" in o.raw, o.raw[-300:])
+    bar[-1] = f10(0.0, 0.0)
+    got = one(E + "_THICKNESS", a, opt["THICKNESS"][0])
+    check("★섹션의 단면 치수가 0 이면 starter 가 멈춘다고 말한다", run.cls("*SECTION_BEAM") == "dropped" and "오류 2092" in run.why("*SECTION_BEAM"), run.why("*SECTION_BEAM"))
+    bar[-1] = f10(1.0, 1.0, 1.0, 1.0)
+    got = one(E + "_THICKNESS", a + "%8d" % 1, opt["THICKNESS"][0], b, opt["THICKNESS"][0])
+    check("★옵션이 붙은 보의 끝 풀림도 말한다 — 옵션 카드의 수를 풀림으로 세지 않는다", "보 1 개의 끝 풀림" in got[2] and "보 2 개" in got[2] and got[1] == "dropped", got)
+    got = one(E + "_ORIENTATION", el(9, 0, 1, 2), f10(0.0, 1.0, 0.0), o2, f10(0.0, 0.0, 1.0))
+    check("★PID 가 0 인 보는 옵션 카드째 뺀다", got[0] == [[o2, f10(0.0, 0.0, 1.0)]] and got[1] == "dropped" and "PID" in got[2], got)
+    L20 = lambda *v: "".join("%20s" % x for x in v)
+    got = one(E + "_ORIENTATION+", L20(9, 3, 1, 2), L20(0.0, 1.0, 0.0), L20(10, 3, 5, 6), L20(0.0, 0.0, 1.0))
+    rows = first(Out(os.path.join(run.root, "c%03d" % run.n, "x.k")), E + "_ORIENTATION")
+    check("★20 칸 꼴(+) — 방향 벡터를 카드의 열 칸으로 옮긴다", rows and rows[0] == o1 and [float(x) for x in cells(rows[1])[:3]] == [0.0, 1.0, 0.0] and [float(x) for x in cells(rows[3])[:3]] == [0.0, 0.0, 1.0], rows)
+    for kw, more in (("_WARPAGE", [f10(4, 5)]), ("_OFFSET_ORIENTATION", [f10(0.0), f10(0.0, 1.0)]), ("_SCALAR", [R16(1.0, 1.0)])):
+        got = one(E + kw, a, *more)
+        check("%s — starter 가 받지 않거나 뜻이 다른 보는 뺀다" % kw[1:], got[:2] == ([], "dropped"), got)
+
+
 def main():
     if len(sys.argv) != 2:
         print(__doc__)
@@ -1770,7 +1824,7 @@ def main():
     root = tempfile.mkdtemp(prefix="koorm_export_or_")
     try:
         run = Run(os.path.abspath(sys.argv[1]), root)
-        for f in (mesh, curve, rigid, contact, parts, laminate, substitutes, viscous, loads, refs, forms, variables, undefined, pointers, lost, unread, named, scoped, options, received, named_away, ledger):
+        for f in (mesh, curve, rigid, contact, parts, laminate, substitutes, viscous, loads, refs, forms, variables, undefined, pointers, lost, unread, named, scoped, options, received, named_away, beam_cards, ledger):
             f(run)
     finally:
         shutil.rmtree(root, ignore_errors=True)

@@ -201,6 +201,7 @@ void OrWriter::beamSection(size_t b, size_t card1, size_t card2, Ledger& led) {
         if (cst == 2) setCell(b, card1, 4, "0.0");
         led.mark(bi, Cls::Dropped, "사용자 적분 규칙(*INTEGRATION_BEAM)의 단면은 옮겨지지 않는다 — TS · TT 를 두 변으로 하는 네모(2 × 2 점)로 적었다");
     }
+    if (s <= 0) return led.mark(bi, Cls::Dropped, "단면 치수(TS1)가 0 이라 starter 가 오류 2092 로 멈춘다(보마다 적은 치수는 읽히지 않는다) — 섹션에 치수를 적는다");
     if (cst != 1 && t1 == 0) return led.mark(bi, Cls::Approx, "t 방향 두께(TT1)가 비어 있어 TS1 을 한 변으로 하는 정사각형이 된다");
     if (cst != 1) {
         setCell(b, card2, 0, newnoderefs::realField(s, w));
@@ -407,7 +408,7 @@ void OrWriter::meshLines(size_t b, Ledger& led) {
             rewrites_.push_back("*NODE 두 번 적은 번호 " + std::to_string(twice) + " 개를 뺌");
         }
         if (held) led.mark(static_cast<int>(b), Cls::Exact, "절점 카드의 구속 칸(TC · RC " + std::to_string(held) + " 절점)을 *BOUNDARY_SPC_SET 으로 옮겼다");
-    } else if (starts(kw, "*ELEMENT_SOLID") || starts(kw, "*ELEMENT_SHELL") || starts(kw, "*ELEMENT_TSHELL") || kw == "*ELEMENT_BEAM") {
+    } else if (starts(kw, "*ELEMENT_SOLID") || starts(kw, "*ELEMENT_SHELL") || starts(kw, "*ELEMENT_TSHELL")) {      // 보는 읽는 쪽도 표준 칸으로만 읽는다 — 다시 적으면 빈 칸 뒤의 LOCAL 이 끝 풀림이 된다
         size_t turned = 0, blank = 0, tets = 0, prev = 0;     // prev — 앞 자료 줄의 낱말 수(두 줄 꼴은 「번호 파트」 다음 줄이 연결이다)
         for (size_t j = B(b).begin + 1; j < B(b).end; ++j) {
             const std::string& l = L()[j];
@@ -459,6 +460,32 @@ void OrWriter::meshLines(size_t b, Ledger& led) {
         led.mark(static_cast<int>(b), Cls::Approx, "표준 칸(" + std::to_string(iw) + " 자)에 안 맞는 줄을 읽은 값대로 다시 적었다 — 덱 그대로는 starter 가 다른 값으로 읽거나 요소를 말없이 버린다");
         rewrites_.push_back(kw + " " + std::to_string(bad) + " 줄을 표준 칸으로");
     }
+}
+
+// 보의 끝 풀림과 옵션 카드 — starter 는 ORIENTATION 만 읽는다(재 봄 2026-12-23). 옵션 카드는 이름의 차례와 상관없이 설명서의 차례로 온다(Vol_I Card 2 ~ 10)
+void OrWriter::beamNotes(size_t b, Ledger& led) {
+    const std::string& kw = B(b).keyword;
+    const auto d = dataOf(b);
+    std::vector<std::pair<const char*, size_t>> opt;             // 읽히지 않는 옵션 카드 — 까닭 · 값을 적은 보의 수
+    for (const auto& [o, what] : {std::pair<const char*, const char*>{"_THICKNESS", "단면 치수(THICKNESS)는 읽히지 않는다 — 섹션에 적은 단면으로 선다"}, {"_SECTION", "단면 치수(SECTION)는 읽히지 않는다 — 섹션에 적은 단면으로 선다"},
+                                  {"_PID", "용접이 잇는 파트(PID)는 읽히지 않는다"}, {"_OFFSET", "축의 옮김(OFFSET)은 읽히지 않는다 — 두 절점을 잇는 축에 선다"}})
+        if (kw.find(o) != std::string::npos) opt.emplace_back(what, 0);
+    size_t freed = 0;
+    for (auto i = beam_.lower_bound(B(b).begin); i != beam_.end() && i->first < B(b).end; ++i) {
+        const auto f = beamCard(b, i->first);
+        freed += intOf(f, 5) || intOf(f, 6) || intOf(f, 7) || intOf(f, 8);
+        auto j = std::lower_bound(d.begin(), d.end(), i->first);
+        for (auto& o : opt)
+            if (++j < d.end()) {
+                std::string l = L()[*j];
+                std::replace(l.begin(), l.end(), ',', ' ');
+                const auto w = wordsOf(l);
+                double v = 0;
+                o.second += std::any_of(w.begin(), w.end(), [&](const auto& p) { return !carryover::realField(l.substr(p.first, p.second - p.first), v) || v != 0; });
+            }
+    }
+    if (freed) led.mark(static_cast<int>(b), Cls::Dropped, "보 " + std::to_string(freed) + " 개의 끝 풀림(RT1 · RR1 · RT2 · RR2)은 읽히지 않는다 — 힌지가 붙은 이음이 된다");
+    for (const auto& [what, n] : opt) if (n) led.mark(static_cast<int>(b), Cls::Approx, "보 " + std::to_string(n) + " 개에 따로 적은 " + what);
 }
 
 // 2차 셸 · 20 절점 육면체 — 꼭짓점 요소로 내려 적는다. starter 는 8 절점 셸의 중간절점을 떼어 놓고, 6 절점 셸은 앞 네 절점으로 사각형을 만들고(말 없음),
@@ -1132,9 +1159,8 @@ void OrWriter::otherNotes(size_t b, Ledger& led) {
     } else if (kw == "*MAT_HILL_3R") {
         led.mark(bi, Cls::Dropped, "셸의 두께 방향 적분점이 1 이 되어 굽힘 강성이 사라진다(convertprops.cxx:1656 · 재 봄) — 굽힘이 있으면 *MAT_037 로 바꿔 쓴다");
         if (realOf(cut(b, rows[0]), 4) == 2) led.mark(bi, Cls::Dropped, "HR 2(지수 경화)의 곡선을 변환기가 짓지 않는다(convertmats.cxx:6214)");
-    } else if (kw == "*ELEMENT_BEAM") {
-        const auto n = std::count_if(rows.begin(), rows.end(), [&](size_t r) { const auto f = cut(b, r); return intOf(f, 5) || intOf(f, 6) || intOf(f, 7) || intOf(f, 8); });
-        if (n) led.mark(bi, Cls::Dropped, "보 " + std::to_string(n) + " 개의 끝 풀림(RT1 · RR1 · RT2 · RR2)은 읽히지 않는다 — 힌지가 붙은 이음이 된다");
+    } else if (starts(kw, "*ELEMENT_BEAM")) {
+        beamNotes(b, led);
     } else if (kw == "*LOAD_BODY_RZ") {                    // 회전 중심은 CID 가 있으면 읽히지 않고, 벡터로 적은 좌표계는 축까지 잃는다(재 봄)
         const auto f = cut(b, rows[0]);
         const int cid = idOf(f, 6);
@@ -1637,6 +1663,15 @@ std::string OrWriter::plan(Ledger& led) {
     for (uint32_t i = 0; i < m_.elems.size(); ++i)
         if (const Shape sh = m_.elems[i].shape; sh == Shape::Tri6 || sh == Shape::Quad8 || sh == Shape::Hex20) quad_[m_.elems[i].block].push_back(i);
         else if (sh == Shape::Tri3 && m_.elems[i].family == Family::Shell && m_.cards[i].line >= 0) tri_.emplace(static_cast<size_t>(m_.cards[i].line), i);
+        else if (m_.elems[i].family == Family::Beam && m_.cards[i].line >= 0) beam_.emplace(static_cast<size_t>(m_.cards[i].line), i);
+
+    std::map<int, uint32_t> tail;                      // 블록 → 여러 줄 꼴의 마지막 요소
+    for (uint32_t i = 0; i < m_.elems.size(); ++i) if (m_.cards[i].lines > 1 && m_.cards[i].line >= 0) tail[m_.elems[i].block] = i;
+    for (const auto& [block, i] : tail) {
+        const size_t b = static_cast<size_t>(block);
+        size_t left = m_.cards[i].lines;
+        for (size_t j = static_cast<size_t>(m_.cards[i].line); j < B(b).end && left; ++j) if (!cardcut::isCommentLine(L()[j])) { out_[b].tail = j - B(b).begin; --left; }
+    }
 
     auto joinedLeft = [](size_t b, size_t n, Ledger& led) {
         led.mark(static_cast<int>(b), Cls::Approx, "유리에서 합친 절점을 가리키는 칸 " + std::to_string(n) + " 개를 고치지 못했다 — 그 절점을 요소에 붙지 않은 채 남겨 두었다. 이 카드를 확인한다");
@@ -1712,11 +1747,11 @@ void OrWriter::emit(std::ostream& out, const std::vector<std::string>& head) {
     for (size_t b = 0; b < out_.size(); ++b) {
         const Out& o = out_[b];
         if (!o.keep) { if (!o.note.empty()) out << o.note << '\n'; continue; }
-        // 마지막 카드 뒤의 빈 줄은 뗀다 — starter 는 빈 줄을 0 인 카드로 읽는다
+        // 마지막 카드 뒤의 빈 줄은 뗀다 — starter 는 빈 줄을 0 인 카드로 읽는다. 요소의 옵션 카드는 비었어도 제 줄이 있어야 한다(없으면 오류 100102)
         const std::string* first = o.changed ? o.text.data() : L().data() + B(b).begin;
         const size_t n = o.changed ? o.text.size() : B(b).end - B(b).begin;
-        size_t last = 0;
-        for (size_t j = 0; j < n; ++j) if (!cardcut::isBlank(first[j]) && !cardcut::isCommentLine(first[j])) last = j;
+        size_t last = o.whole ? 0 : o.tail;
+        for (size_t j = 0; j < n; ++j) if (!cardcut::isBlank(first[j]) && !cardcut::isCommentLine(first[j])) last = std::max(last, j);
         for (size_t j = 0; j < n; ++j) if ((j <= last || !cardcut::isBlank(first[j])) && (j >= o.cut.size() || !o.cut[j])) out << first[j] << '\n';
     }
     if (!added_.empty()) out << "$ [export_solver] added cards\n";

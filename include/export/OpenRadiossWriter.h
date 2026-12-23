@@ -63,6 +63,7 @@ private:
         std::vector<std::string> text;
         std::vector<char> cut;             // 참인 줄은 적지 않는다(비었으면 뺄 줄이 없다) — text 나 덱의 줄 차례
         std::string note;                  // 뺀 카드 자리에 남기는 주석
+        size_t tail = 0;                   // 비었어도 적는 줄의 끝(블록 머리에서 센 차례) — 마지막 요소의 옵션 카드
     };
     struct Card { size_t line = 0; std::vector<size_t> all; };       // 한 벌 — 첫 자료 줄 · 딸린 줄까지(ID 줄 · 둘째 카드)
     using SetKey = std::pair<Set::Kind, int>;
@@ -85,6 +86,7 @@ private:
     std::map<int, int> leadOf_;            // 강체 파트 · CNRB 의 PID → bodies_ 의 차례
     std::map<int, std::vector<uint32_t>> quad_;   // 블록 → 2차 셸 · 20 절점 육면체(Model::elems 차례)
     std::unordered_map<size_t, uint32_t> tri_;    // 삼각 셸 카드의 줄 → Model::elems 차례
+    std::map<size_t, uint32_t> beam_;             // 보의 Card 1 이 있는 줄 → Model::elems 차례
     MaterialPlan mat_;                     // 탄성으로 대신할 재질 · 뺄 파트(흐르는 것)
     std::set<int> flow_;                   // 흐르는 파트 — 요소가 없는 것까지
     std::map<int, std::set<int>> plies_;   // *PART_COMPOSITE 블록 → 덱의 층 재질
@@ -105,6 +107,7 @@ private:
     int width(size_t b) const { return keywordFieldWidth(L()[B(b).begin], m_.deck.fieldWidth) >= 20 ? 20 : 10; }
     std::vector<ContactDef> contactOf(size_t b, bool now) const;
     std::vector<std::string> cut(size_t b, size_t line) const;   // 카드 줄을 칸으로 — 질량 · 스프링처럼 칸 폭이 고르지 않은 요소 카드까지
+    std::vector<std::string> beamCard(size_t b, size_t line) const;       // 보의 Card 1 — 정수 칸 열(빈 칸이 있어도 뒤 칸이 당겨지지 않는다)
     const Material* material(int mid) const { const auto it = m_.materials.find(mid); return it == m_.materials.end() ? nullptr : &it->second; }
     bool rigidPart(const Part& p) const { const Material* k = material(p.mid); return k && k->name == "*MAT_RIGID" && !mat_.elastic.count(p.mid); }
     bool elastic(int mid) const { const Material* k = material(mid); return k && (k->name == "*MAT_ELASTIC" || mat_.elastic.count(mid)); }   // 낸 파일에서 탄성 재질인가
@@ -166,6 +169,7 @@ private:
     bool leaveOutLost(size_t b);
     bool tet10Order(std::vector<std::string>& tok) const;
     const Node* nodeLine(const std::string& l, int iw, std::vector<std::string>& f, bool& same) const;
+    void beamNotes(size_t b, Ledger& led);
     void quadratic(size_t b, Ledger& led);
     bool stays(size_t b, const Ledger& led) const;         // 규칙이 이 카드를 파일에 남기는가
     void undefinedCards(Ledger& led);

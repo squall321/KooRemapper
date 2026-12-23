@@ -129,6 +129,8 @@ std::vector<std::string> OrWriter::cut(size_t b, size_t line) const {
     return cardcut::cut(L()[line], width(b)).f;
 }
 
+std::vector<std::string> OrWriter::beamCard(size_t b, size_t line) const { return slice(L()[line], "iiiiiiiiii", keywordFieldWidth(L()[B(b).begin], m_.deck.fieldWidth)); }
+
 std::vector<size_t> OrWriter::cardsOf(size_t b) const {
     std::vector<size_t> d = dataOf(b);
     const std::string& kw = B(b).keyword;
@@ -295,7 +297,7 @@ void OrWriter::plainCards(Ledger& led) {
                     for (size_t k = 0; k < f.size(); ++k) s += cell(f[k], cells[k] == 'r' ? realFieldWidth(iw) : iw, ok, rounded);
                 } else {
                     const bool whole = mesh && (ints.empty() || ints.count(d[i]));
-                    for (size_t p = 0; p < l.size(); p += 20) s += cell(deckscan::trim(l.substr(p, 20)), !mesh ? cw : whole ? iw : realFieldWidth(iw), ok, rounded);
+                    for (size_t p = 0; p < l.size(); p += 20) s += cell(deckscan::trim(l.substr(p, 20)), !mesh ? cw : whole ? iw : starts(kw, "*ELEMENT_BEAM") ? cw : realFieldWidth(iw), ok, rounded);
                 }
                 v[d[i]] = s;
             }

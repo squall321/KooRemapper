@@ -9451,6 +9451,9 @@ UG = Abaqus Analysis User's Guide 2016, ER = ANSYS Element Reference 18.2, gmsh 
     카드와 함께 뺀다. 남긴 변환이 있으면 벽 · 초기 속도의 상자(BOXID)는 옮기기 앞의 좌표로 풀 수 없어 그 카드를 뺀다.
   - 점용접(`*CONSTRAINED_GENERALIZED_WELD_SPOT`)은 힘(SN · SS)으로 끊어지는 강체로, 요소를 지우는 시각(`*DEFINE_ELEMENT_DEATH_SOLID` · `_SHELL` 과 그 `_SET`)은 그대로 읽힌다. 읽지 않는 칸(TFAIL · EPSF · 상자 …)은
     `approx` 로 말한다. `*BOUNDARY_PRESCRIBED_MOTION_RIGID_LOCAL` 은 전역 축의 방향으로 읽히므로 뺀다.
+  - 보의 옵션 카드 가운데 방향 벡터(`_ORIENTATION`)는 읽힌다. 단면 치수(`_THICKNESS` · `_SECTION`) · 용접이 잇는 파트(`_PID`) · 축의 옮김(`_OFFSET`)은 읽히지 않는다 — 요소는 남기고, 0 이 아닌 값을 적은 보의
+    수를 `approx` 로 말한다. 그런 보의 섹션에 단면 치수가 0 이면 starter 가 멈추므로(오류 2092) 섹션을 `dropped` 로 말한다. starter 가 이름을 모르는 겹친 옵션(`_OFFSET_ORIENTATION` · 옵션 셋에 `_ORIENTATION`)과
+    `_WARPAGE` · `_SCALAR` · `_ELBOW` 는 요소째 뺀다.
   - 재질 · 섹션 · `*PART` 카드가 덱에 아예 없으면 파일은 쓰되 `dropped` 와 `target_detail.parts_without_material` · `parts_without_section` 으로 말한다 — starter 는
     그 파일에서 멈춘다.
 
