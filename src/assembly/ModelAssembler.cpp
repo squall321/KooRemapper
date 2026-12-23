@@ -20604,7 +20604,7 @@ static bool ca_mandatoryCards(const ContactAction& act, const std::string& keywo
 static std::string ca_generateContact(const std::string& contactType,
         const std::string& title,
         int ssid, int msid, int sstyp, int mstyp,
-        double friction, int cid) {
+        double fs, int cid) {
     std::ostringstream ss;
     // ⚠ **`*CONTACT_*` 에는 `_TITLE` 옵션이 없다** — `_ID`(CID 1~10칸 + HEADING 11~80칸)다.
     // 단독 `contact` 와 **같은 규약**이다(`ct_generateContact`). 예전엔 둘 다 `_TITLE` 을 붙여
@@ -20628,8 +20628,8 @@ static std::string ca_generateContact(const std::string& contactType,
     snprintf(buf, sizeof(buf), "%10d%10d%10d%10d%10d%10d%10d%10d",
              ssid, msid, sstyp, mstyp, 0, 0, 0, 0);
     ss << buf << "\n";
-    // Card 2 — 마찰은 반올림하지 않는다(단독 contact 와 같은 `ct_real` — 예전 `%10.2f` 는 0.125 를 0.13 으로 썼다)
-    double fs = (friction >= 0) ? friction : 0.0;
+    // Card 2 — 마찰은 반올림하지 않는다(단독 contact 와 같은 `ct_real` — 예전 `%10.2f` 는 0.125 를 0.13 으로 썼다).
+    //   음수도 그대로 적는다 — FS −1 은 *PART_CONTACT 의 마찰, −2 는 *DEFINE_FRICTION 표(Vol_I 11-27, 11-28 · 예전엔 말없이 0)
     ss << "$#      fs        fd        dc        vc       vdc    penchk        bt        dt\n";
     snprintf(buf, sizeof(buf), "%10.2f%10.2f%10.2f%10.2f%10d%10.2f%10.3E",
              0.0, 0.0, 0.0, 0.0, 0, 0.0, 1.0e20);
@@ -20856,7 +20856,7 @@ bool ModelAssembler::applyContact(const ContactOperation& op) {
                     title = "PID" + std::to_string(slavePids[0]) + "_to_PID" + std::to_string(masterPids[0]);
                 }
                 insertBlocks.push_back(ca_generateContact(contactKw, title,
-                    ssid, msid, sstyp, mstyp, act.friction, nextContactId++) + mandCards);
+                    ssid, msid, sstyp, mstyp, act.friction.value_or(0.0), nextContactId++) + mandCards);
                 contactCount++;
                 std::cout << "[contact] Created " << contactKw
                           << " (slave=" << ssid << " master=" << msid << ")\n";
@@ -20901,7 +20901,7 @@ bool ModelAssembler::applyContact(const ContactOperation& op) {
                         act.titlePrefix + "_PID" + std::to_string(act.slave.pid) +
                         "_PID" + std::to_string(act.master.pid);
                     insertBlocks.push_back(ca_generateContact(contactKw, title,
-                        sid1, sid2, 0, 0, act.friction, nextContactId++) + mandCards);
+                        sid1, sid2, 0, 0, act.friction.value_or(0.0), nextContactId++) + mandCards);
                     contactCount++;
                 }
                 continue;
@@ -20999,7 +20999,7 @@ bool ModelAssembler::applyContact(const ContactOperation& op) {
                         if (!act.titlePrefix.empty())
                             title = act.titlePrefix + "_PID" + std::to_string(pidA) + "_PID" + std::to_string(pidB);
                         insertBlocks.push_back(ca_generateContact(contactKw, title,
-                            sid1, sid2, 0, 0, act.friction, nextContactId++) + mandCards);
+                            sid1, sid2, 0, 0, act.friction.value_or(0.0), nextContactId++) + mandCards);
                         contactCount++;
                     }
                 }

@@ -11081,8 +11081,8 @@
           "path": "operations[].actions[].friction",
           "type": "number",
           "required": false,
-          "default": "-1.0",
-          "desc": "(contact action) Friction coefficient (-1 = not set, use default)."
+          "default": null,
+          "desc": "(contact action create · detect auto_create) Card 2 FS, written as given; 0.0 if not set. Negative values keep their LS-DYNA meaning (since 2026-12-23): -1 = use the friction of *PART_CONTACT, -2 = use the *DEFINE_FRICTION table (AUTOMATIC, SINGLE_SURFACE and ERODING_SINGLE_SURFACE types only). Before, every negative value was written as FS 0. With several friction tables the table ID goes in FD, which assemble does not take — use the standalone contact command."
         },
         {
           "path": "operations[].actions[].title",
@@ -13106,7 +13106,7 @@
           "type": "number",
           "required": false,
           "default": null,
-          "desc": "Static friction coefficient (Card 2, FS field). Default 0.0 if not set. Range typically 0.0-1.0+."
+          "desc": "Static friction coefficient (Card 2, FS field). Default 0.0 if not set. Range typically 0.0-1.0+. -1 = use the friction of *PART_CONTACT, -2 = use the *DEFINE_FRICTION table (its ID in fd when there are several)."
         },
         {
           "path": "contacts[].fd",

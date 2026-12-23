@@ -1596,6 +1596,8 @@ contacts:
           "카드 순서는 매뉴얼대로(2026-10-23) — ID → MPP → Card 1·2·3 → Card 4(TIEBREAK · ERODING) · THRM 1 → 선택 카드 A~G. "
           "빈 줄도 카드 · 쉼표 줄은 자유 형식 · tiebreak 는 option(1 = 영구 고착, 2+ = 파손 — nfls · sfls 도) 필수",
           "카드 칸 값은 준 것만 쓰고(음수도 그대로) 반올림하지 않는다. 숫자로 못 읽는 값은 rc=1",
+          "  friction: -1 은 *PART_CONTACT 의 마찰 · -2 는 *DEFINE_FRICTION 표(표가 여럿이면 번호를 fd 에)다. assemble 의 contact 도 그대로 적는다",
+          "  (2026-12-23 — 전엔 assemble 이 음수를 모두 FS 0 으로 적었다 · rc 0)",
           "전체 자동: action: detect, scope: all, tolerance: 0.1, auto_create: true",
           "세트를 가리키는 면(SET_PART·SET_SEGMENT)은 정본 해석기로 푼다(2026-10-23) — convert · detect 의 skip_existing ·",
           "  analyze 목록이 `_ADD`·`_INTERSECT`·`_COLLECT` 를 따라간다. 못 풀면(`_GENERAL` 등) 바꾸지 않고 까닭을 말한다",

@@ -4082,6 +4082,9 @@ FORMING_NODES_TO_SURFACE
 > `tied_thermal`/`thermal`(THRM 1) · `tiebreak`/`eroding`(Card 4) — 도 같은 키(`option` · `nfls` · `sfls` · … · `k` · `ftosa` · …)로
 > 같은 필수 카드를 같은 규칙으로 씁니다(2026-10-24 — 10-23 엔 rc=1 로 거절했고, 그 전엔 Card 1-3 만 써서 LS-DYNA 가 다음 줄을
 > 그 카드로 읽는 덱을 냈습니다). 선택 카드(Card A–G)는 `assemble` 에서 쓰지 않습니다 — 그런 칸은 단독 `contact` 로 주세요.
+> `friction` 의 음수도 단독처럼 그대로 적습니다(2026-12-23) — FS −1 은 `*PART_CONTACT` 의 마찰, −2 는 `*DEFINE_FRICTION` 표를 쓰라는 뜻입니다(Vol_I 11-27 · 11-28 ·
+> 받는 형은 AUTOMATIC · SINGLE_SURFACE · ERODING_SINGLE_SURFACE 계열). 이 전 판은 −1 을 「안 줌」 으로 써서 음수를 모두 FS 0 으로 적었습니다(마찰 없음 · 종료 코드 0). 표가
+> 여럿이면 표 번호를 FD 에 적어야 하는데 `assemble` 은 `fd` 를 받지 않습니다 — 단독 `contact` 로 주세요.
 >
 > `assemble` 의 contact 항목은 키 순서 · 인라인 `slave: { pid: 1 }` · 블록 `pids:` 목록과 상관없이 같게 읽고, 못 읽는 숫자 ·
 > 빠진 slave/master 는 **rc=1** 입니다(단일면 형은 slave 가 없으면 SURFA 0 = 모든 파트 — Vol_I). 2026-10-24 전에는 인라인 꼴 ·

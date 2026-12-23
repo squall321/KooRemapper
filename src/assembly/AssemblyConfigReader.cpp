@@ -963,7 +963,7 @@ void AssemblyConfigReader::readInto(const std::string& yamlContent, AssemblyConf
                         else if (inContactMaster) sideKey(cact.master, key, val);
                     } else if (key == "action") cact.action = val;
                     else if (key == "type" || key == "contact_type") cact.type = val;
-                    else if (key == "friction") num(cact.friction);
+                    else if (key == "friction") onum(cact.friction);
                     else if (key == "title") cact.title = val;
                     else if (key == "title_prefix") cact.titlePrefix = val;
                     else if (key == "scope") cact.scope = val;

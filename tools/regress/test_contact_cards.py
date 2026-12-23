@@ -337,6 +337,28 @@ def sections(d):
                                       "  - type: tied\n    action: create\n    slave: { pid: 2 }\n    master: { pid: 4 }\n")
     check("T-6 키 순서가 다른 두 항목 — 둘 다 만든다", rc == 0 and len(b) == 2, out[-300:])
 
+    # assemble 의 contact 은 friction 의 -1 을 「안 줌」 으로 써서 −1(*PART_CONTACT 의 마찰) · −2(*DEFINE_FRICTION 표)를 FS 0 으로 적었다(rc 0 · 2026-12-23)
+    print("[U assemble 의 contact 도 뜻 있는 음수를 단독처럼 적는다]")
+    deck(d)
+    for k, (tag, body) in enumerate((
+            ("create", "      - action: create\n        type: auto\n        slave: { pid: 1 }\n        master: { pid: 2 }\n"),
+            ("detect 한 쌍", "      - action: detect\n        contact_type: auto\n        auto_create: true\n        slave: { pid: 1 }\n        master: { pid: 2 }\n"),
+            ("detect 전부", "      - action: detect\n        contact_type: auto\n        auto_create: true\n        scope: all\n"))):
+        for fs in ("-1", "-2.0", "-0.3", "0.25", "0", None):
+            n = "u%d_%s" % (k, fs)
+            more = "        friction: %s\n" % fs if fs else ""
+            _, _, alone = contact_run(d, n + "s", (body + more).replace("\n    ", "\n")[4:])
+            open(os.path.join(d, n + ".yaml"), "w").write("base_model: m.k\noutput: %s.k\noperations:\n  - type: contact\n    contacts:\n%s" % (n, body + more))
+            rc, out = run(d, "assemble", n + ".yaml")
+            b = cblocks(os.path.join(d, n + ".k"))
+            got, want = [[[num(fld(c[2 if "_ID" in kw else 1], q)) for q in range(8)] for kw, c in x] for x in (b, alone)]
+            check("U %s friction %s — Card 2 가 단독과 같다" % (tag, "안 줌" if fs is None else fs), rc == 0 and got and got == want and got[0][0] == float(fs or 0), "%s / %s %s" % (got, want, out[-200:]))
+    neg = "        type: tiebreak\n        option: 2\n        nfls: -12\n        sfls: -13\n        slave: { pid: 1 }\n        master: { pid: 2 }\n"
+    open(os.path.join(d, "u9.yaml"), "w").write("base_model: m.k\noutput: u9.k\noperations:\n  - type: contact\n    contacts:\n      - action: create\n" + neg)
+    rc, out = run(d, "assemble", "u9.yaml")
+    b = cblocks(os.path.join(d, "u9.k"))
+    check("U Card 4 의 NFLS −12 · SFLS −13(대조 — 예전에도 그대로)", rc == 0 and [num(fld(card(b, 0, 4), q)) for q in (1, 2)] == [-12.0, -13.0], out[-200:])
+
 
 if __name__ == "__main__":
     sys.exit(main())
