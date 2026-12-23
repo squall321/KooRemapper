@@ -283,6 +283,19 @@ def main():
             check("T 윗면과 밑면이 함께 든 tied 세트 · 방향 %s — 그쪽 면 하나(예전엔 둘 — 합이 0)" % (w,), r[0] == 0 and picked(r[2], set())[0] == {frozenset(f)}, r[:2])
         r = go("load", T.text(segs(71, tri) + segs(72, [tuple(b2[:4])]) + tie(1)), body=OPS["load"] % (1, "0, 0, 1", 45.0) + "    select: tied\n")
         check("T 사변형 면을 세모 둘로 나눠 적은 세그먼트도 바깥을 안다", r[0] == 0 and picked(r[2], set())[0] == {frozenset(t) for t in tri}, r[:2])
+        r = go("load", T.text(segs(71, [(a[1], a[2], a[6], a[5])]) + segs(72, [tuple(b2[:4])]) + tie(1)), body=OPS["load"] % (1, "0, 0, 1", 45.0) + "    select: tied\n")
+        check("T 다른 파트 쪽 면도 바깥이 반대면 「다른 파트 쪽에만」 이라고 하지 않는다", r[0] == 1 and r[2] is None and NONE["load"] in r[1] and "다른 파트 쪽에만" not in r[1], r[:2])
+        L = Deck()                                                     # ㄴ자 파트 — 위로 어긋난 요소가 세모의 첫 절점만 나눠 쓴다. 그 요소의 바깥은 이 면의 바깥이 아니다
+        l = L.nodes([(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0), (0, 0, 1), (1, 0, 1), (1, 1, 1), (0, 1, 1)])
+        L.add(1, "*ELEMENT_SOLID", l)
+        up = L.nodes([(2, 0, 1), (2, 1, 1), (1, 0, 2), (2, 0, 2), (2, 1, 2), (1, 1, 2)])
+        L.add(1, "*ELEMENT_SOLID", [l[5], up[0], up[1], l[6]] + up[2:])
+        l2 = L.solid(2, HEX, range(8), shift=(0, 0, 5))
+        half = [(l[5], l[6], l[4]), (l[6], l[7], l[4])]
+        for w, ok in (((0, 0, 1), True), ((0, 0, -1), False)):
+            r = go("load", L.text(segs(71, half) + segs(72, [tuple(l2[:4])]) + tie(1)), body=OPS["load"] % (1, "%g, %g, %g" % w, 45.0) + "    select: tied\n")
+            check("T 옆 요소가 세모의 첫 절점만 나눠 쓰는 ㄴ자 파트 · 방향 %s — 그 면을 가진 요소만 바깥을 말한다" % (w,),
+                  (r[0] == 0 and picked(r[2], set())[0] == {frozenset(t) for t in half}) if ok else (r[0] == 1 and r[2] is None), r[:2])
         r = go("load", T.text(segs(71, tri) + segs(72, [tuple(b3[:4])]) + tie(1)), body=OPS["load"] % (1, "0, 0, -1", 45.0) + "    select: tied\n")
         check("T 부호를 거꾸로 적으면 rc 1 — 다른 파트 쪽에만 있다", r[0] == 1 and r[2] is None and "다른 파트 쪽에만" in r[1], r[:2])
         r = go("load", T.text(segs(71, [top]) + segs(72, [tuple(b2[:4])]) + tie(1)), body=OPS["load"] % (1, "1, 0, 0", 45.0) + "    select: tied\n")
@@ -326,6 +339,10 @@ def main():
         for ang in (10.0, 90.5, 180.0):
             r = go("load", D.text(), way=(0, 0, 1), angle=ang)
             check("C 각 %g° — 그 안의 면만(%d 개)" % (ang, len(D.want(1, (0, 0, 1), ang))), right("load", D, r, 1, (0, 0, 1), ang), r[:2])
+        K = Deck()                                                     # 비스듬한 면이 방향과 정반대 — 반올림이 코사인을 -1 아래로 내려도 180° 는 겉면 전부다
+        K.solid(1, ([(0, 0, 0), (1, 0, 0), (0, 1, 0), (0, 0, 1)], TET[1]), (0, 1, 2, 3, 3, 3, 3, 3))
+        r = go("load", K.text(), way=(-1, -1, -1), angle=180.0)
+        check("C 각 180° · 비스듬한 면이 정반대 — 겉면 전부", right("load", K, r, 1, (-1, -1, -1), 180.0), r[:2])
         r = go("load", D.text(), body="loads:\n  - part: 1\n    mode: force\n    value: 8.0\n    direction: [0, 0, 1]\n")
         area = sum(abs(n[2]) for f, n, _ in D.faces[1] if f in D.want(1, (0, 0, 1)))
         sf = picked(r[2], set())[2] if r[2] else 0
