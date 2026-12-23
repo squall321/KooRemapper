@@ -129,6 +129,9 @@ MOVE = {
     "bend": "  - type: bend\n    target_pid: %(p)d\n    plane: zx\n    mode: deform\n    source: formula\n    expression: \"0.3*x1*x1\"\n",
     "indent": "  - type: indent\n    target_pid: %(p)d\n    plane: xy\n    direction: -z\n    depth: 0.4\n    r1: 0.5\n    r2: 0.4\n    stress: false\n    shape:\n"
               "      type: polygon\n      points:\n        - [0, 0]\n        - [2, 0]\n        - [2, 2]\n        - [0, 2]\n"}
+# bend 는 솔리드만 받는다(2026-12-23) — 셸 판(PID 3)은 warpage 로 휜다. 격자는 x 의 제곱
+WARP = "  - type: warpage\n    target_pid: 3\n    dat_file: w.dat\n    plane: xy\n    deflection_axis: \"+z\"\n    unit: mm\n    mode: deform\n"
+GRID = "".join(" ".join("%.5f" % (0.3 * (0.4 * i) ** 2) for i in range(11)) + "\n" for _ in range(6))
 LOAD = "  - type: load\n    loads:\n      - part: %(p)d\n"
 RBE = "  - type: rbe\n    constraints:\n      - part: %(p)d\n"
 DETECT = "  - type: contact\n    contacts:\n      - action: detect\n%s        tolerance: 0.15\n        normal_angle: 20\n        auto_create: true\n        contact_type: tied\n"
@@ -185,6 +188,7 @@ def main():
         return r.returncode, r.stdout + r.stderr
 
     write("m.k", dk.text())
+    write("w.dat", GRID)
     write("u.k", "*KEYWORD\n*NODE\n" + "".join("%8d%16.8f%16.8f%16.8f\n" % ((n,) + moved(p)) for n, p in dk.nodes.items()) + "*END\n")
     one, two = os.path.join(d, "one.k"), os.path.join(d, "two.k")
     try:
@@ -196,7 +200,7 @@ def main():
                 for p in PARTS.get(rd, (1, 3, 5)):
                     if p == 3 and mv in ("squeeze", "indent"):
                         continue                                # 솔리드만 받는 op · 판이 얇다
-                    mv_y, rd_y = (my % {"p": p} if "%(" in my else my), (ry % {"p": p} if "%(" in ry else ry)
+                    mv_y, rd_y = (WARP if p == 3 and mv == "bend" else my % {"p": p} if "%(" in my else my), (ry % {"p": p} if "%(" in ry else ry)
                     rc1, l1 = run("m.k", "one", mv_y + rd_y)
                     rc0, l0 = run("m.k", "s1", mv_y)
                     rc2, l2 = run("s1.k", "two", rd_y) if rc0 == 0 else (99, l0)
@@ -208,7 +212,8 @@ def main():
                     else:
                         x, y = bag(one), bag(two)
                         if mv == "bend":                        # 휨의 응력 카드 — 셸 파트에서는 합치는 길이 갈린다(자리와 상관없다)
-                            x.pop("*INITIAL_STRESS_SOLID", None), y.pop("*INITIAL_STRESS_SOLID", None)
+                            for kw in ("*INITIAL_STRESS_SOLID", "*INITIAL_STRESS_SHELL"):
+                                x.pop(kw, None), y.pop(kw, None)
                         df = differ(x, y)
                         if df:
                             bad.append((mv, p, df[:2]))
