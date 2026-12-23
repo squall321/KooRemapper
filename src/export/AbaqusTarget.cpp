@@ -25,9 +25,10 @@ const Rule kRules[] = {
 constexpr int kMaxNumber = 999999999;   // UG 2.1.1 · 2.2.1
 constexpr size_t kMaxName = 80;         // UG 1.2.1
 
-// 요소 이름 — 꼴과 LS-DYNA 정식(ELFORM)으로 고른다. same 이 거짓이면 정식이 꼭 같지는 않다
+// 요소 이름 — 꼴과 LS-DYNA 정식(ELFORM)으로 고른다. same 이 거짓이면 정식이 꼭 같지는 않다.
+// 명시 해석이면 10 절점 사면체는 늘 C3D10M 이다 — C3D10 은 Abaqus/Standard 에만 있다(UG 28.1.4 의 (S) 표지)
 struct TypeName { const char* name; bool same; };
-TypeName typeOf(const Elem& e, int elform) {
+TypeName typeOf(const Elem& e, int elform, bool isExplicit) {
     const bool tshell = e.family == Family::TShell;
     switch (e.shape) {
         case Shape::Hex8:
@@ -46,7 +47,7 @@ TypeName typeOf(const Elem& e, int elform) {
             return {"C3D6", elform == 15};
         case Shape::Pyr5:   return {"C3D5", false};
         case Shape::Tet4:   return {"C3D4", elform == 10};
-        case Shape::Tet10:  return elform == 17 ? TypeName{"C3D10M", false} : TypeName{"C3D10", false};
+        case Shape::Tet10:  return elform == 17 || isExplicit ? TypeName{"C3D10M", false} : TypeName{"C3D10", false};
         case Shape::Hex20:  return {"C3D20", false};
         case Shape::Quad4:  return elform == 16 || elform == -16 ? TypeName{"S4", false} : TypeName{"S4R", elform == 2};
         case Shape::Tri3:   return {"S3R", false};
@@ -57,6 +58,13 @@ TypeName typeOf(const Elem& e, int elform) {
         case Shape::Other:  break;
     }
     return {"", false};
+}
+
+// 명시 해석이 받지 않는 요소 이름(UG 28.1.4 · 29.6.7 의 (S) 표지)이면 그 말, 아니면 빈 글자
+std::string standardOnly(const std::string& type) {
+    const bool quadratic = type == "C3D20" || type == "S8R" || type == "STRI65";
+    if (!quadratic && type != "C3D5") return std::string();
+    return type + " 은 Abaqus/Explicit 이 받지 않는다 — " + (quadratic ? "먼저 elform 으로 1차 요소로 내려 다시 낸다" : "피라미드가 없는 메시로 바꿔야 한다");
 }
 
 // 자료 줄 짜기 — 쉼표로 잇고 한 줄에 값 maxItems 개 · maxChars 글자까지. carry 면 이어지는 줄 앞을 쉼표로 끝낸다(*ELEMENT)
@@ -129,6 +137,7 @@ std::string AbaqusWriter::plan(Ledger& led) {
     std::map<double, size_t> massAt;                     // 질량 → 묶음
     std::map<int, std::set<std::string>> formulation;    // 섹션(층 파트는 *PART_COMPOSITE) 블록 → 「ELFORM n → 이름」 — 꼭 같지는 않은 것만
     std::set<int> pidsWritten;
+    const bool isExplicit = m_.deck.analysis == Analysis::Explicit;
     for (uint32_t i = 0; i < m_.elems.size(); ++i) {
         const Elem& e = m_.elems[i];
         if (e.family == Family::Discrete || e.family == Family::Seatbelt || e.family == Family::Plotel) continue;
@@ -141,7 +150,8 @@ std::string AbaqusWriter::plan(Ledger& led) {
             if (e.pid > 0) led.mark(e.block, Cls::Approx, "질량 요소의 PID 는 옮기지 않았다");
         } else {
             const int ef = elformOf(e.pid);
-            const TypeName t = typeOf(e, ef);
+            const TypeName t = typeOf(e, ef, isExplicit);
+            if (isExplicit) if (const std::string no = standardOnly(t.name); !no.empty()) led.mark(e.block, Cls::Dropped, no);
             const auto key = std::make_pair(e.pid, std::string(t.name));
             const auto it = at.find(key);
             const size_t g = it != at.end() ? it->second : groups_.size();
@@ -457,8 +467,8 @@ void AbaqusWriter::emit(std::ostream& o, const std::vector<std::string>& head) {
     for (const auto& n : bare_) o << "** " << n << '\n';
     writeSets("*ELSET, ELSET=", slices_);
     for (const auto& [name, form] : controls_) o << "*SECTION CONTROLS, NAME=" << name << ", HOURGLASS=" << form << "\n1.,\n";
-    for (const auto& l : materials_) o << l << '\n';
-    for (const auto& l : sections_) o << l << '\n';
+    for (const auto& l : materials_) o << abaqusLine(l) << '\n';
+    for (const auto& l : sections_) o << abaqusLine(l) << '\n';
     for (const auto& [name, parts] : partSets_) {
         o << "*ELSET, ELSET=" << name << '\n';
         DataLine d(o, false, 16, 250);

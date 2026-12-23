@@ -130,6 +130,7 @@ struct WriterContext {
     int type = 1, real = 1, mat = 1, maxNumber = 0;               // ANSYS — 아직 쓰지 않은 첫 번호 · 번호 칸의 상한
 };
 std::string abaqusFace(const Elem& e, int face);                 // Abaqus 의 면 이름 — S1 ~ S6 · 셸은 SPOS · SNEG(-1 이면 빈 글자 — 양면)
+std::string abaqusLine(const std::string& line);                 // 256 글자를 넘는 키워드 줄은 쉼표 뒤에서 잇는다(UG 1.2.1) — 자료 줄 · 짧은 줄은 그대로
 std::unique_ptr<LoadWriter> abaqusLoads(const WriterContext& c);
 
 // ANSYS(AnsysLoads.cpp) — 모형 자료는 .cdb 의 덩이(NBLOCK · EBLOCK · CMBLOCK · RLBLOCK …)마다 나눠 주고, 시간에 따른 것과 초기 속도는 하중 파일의 줄로 준다

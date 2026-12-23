@@ -22,6 +22,7 @@
     덱 결함 — 매뉴얼에 없는 이름은 짐작하지 않고 그렇게 말한다
   M 칸 규칙 — 절점 · 요소 줄의 빈 칸은 기본값이고 뒤 값이 당겨지지 않는다 · 끝까지 수가 아닌 칸 · PID 가 없는 요소는 덱 결함이다 · N4 를 비운 삼각 셸
   N 카드 표 — 인클루드의 *KEYWORD · *END 도 오른다 · 두 번 적은 인클루드는 순환이 아니다 · 들여 쓴 키워드 · 빈 카드만 있는 접촉 · 읽은 뒤 2차로 바꾸는 셸
+  O 명시 해석의 Abaqus — 10 절점 사면체는 C3D10M · Explicit 이 받지 않는 요소는 못 옮김 · 이름이 길어도 줄은 256 글자까지
   G gmsh 로 되읽기(KOOREMAPPER_GMSH 가 있을 때)
 
 usage: test_export_solver.py <KooRemapper 바이너리>
@@ -84,6 +85,10 @@ def read_inp(path):
             i += 1
             continue
         if l.startswith("*"):
+            while l.endswith(","):                                             # 쉼표로 끝난 키워드 줄은 다음 줄로 이어진다(UG 1.2.1)
+                i += 1
+                assert len(L[i]) <= 256 and L[i][:1] not in "*", L[i]
+                l += L[i]
             f = [x.strip() for x in l[1:].split(",")]
             kw = f[0].upper()
             par = {k.split("=")[0].strip().upper(): (k.split("=")[1].strip() if "=" in k else "") for k in f[1:]}
@@ -1115,11 +1120,63 @@ def section_n(binary, wd):
         check("N-9 ★%s — LS-DYNA 가 읽은 뒤 2차 셸로 바꾸는 카드(SHL4_TO_SHL8)는 근사라고 말한다" % t, rc == 3 and k["approx"] == 1 and "2차" in " ".join(k["why"]), (rc, k))
 
 
+def section_o(binary, wd):
+    print("[O 명시 해석의 Abaqus 요소 · 줄 길이]")
+    c = lambda *v: "".join("%10s" % x for x in v)
+    end, imp = "*CONTROL_TERMINATION\n" + c(0.001) + "\n", "*CONTROL_IMPLICIT_GENERAL\n" + c(1, 0.001) + "\n"
+    d, want = zoo()
+    quad = {6: "C3D10", 3: "C3D5", 7: "C3D20", 42: "S8R", 43: "STRI65"}
+    says = lambda k: " ".join(k["why"])
+    for name, tail in (("스텝 없음", ""), ("암시", end + imp)):
+        write(os.path.join(wd, "d.k"), d.text(tail))
+        rc, out, m, rep = run(binary, wd, "abaqus")
+        k = kws(rep)
+        check("O-1 %s — 2차 요소의 이름은 그대로이고 Explicit 말이 없다" % name, {p: m.etype[want[p][2]] for p in quad} == quad and "Abaqus/Explicit" not in says(k["*ELEMENT_SOLID"]) + says(k["*ELEMENT_SHELL"]) and
+              k["*ELEMENT_SOLID"]["dropped"] == k["*ELEMENT_SHELL"]["dropped"] == 0, (rc, {p: m.etype[want[p][2]] for p in quad}))
+    write(os.path.join(wd, "d.k"), d.text(end))
+    rc, out, m, rep = run(binary, wd, "abaqus")
+    k = kws(rep)
+    check("O-2 ★명시 — 10 절점 사면체는 ELFORM 16 도 C3D10M 이다(C3D10 은 Standard 에만 있다)", m.etype[want[6][2]] == "C3D10M" and mids_ok(m, want[6][2]), m.etype[want[6][2]])
+    check("O-3 ★명시 — C3D5 · C3D20 · S8R · STRI65 는 요소를 그대로 적고 못 옮김이라 말한다(이름마다)", rc == 3 and all(m.etype[want[p][2]] == quad[p] for p in (3, 7, 42, 43)) and
+          k["*ELEMENT_SOLID"]["dropped"] == k["*ELEMENT_SHELL"]["dropped"] == 1 and all(x in says(k["*ELEMENT_SOLID"]) for x in ("C3D5", "C3D20", "Abaqus/Explicit")) and
+          all(x in says(k["*ELEMENT_SHELL"]) for x in ("S8R", "STRI65", "Abaqus/Explicit")) and "C3D10" not in says(k["*ELEMENT_SOLID"]), (k["*ELEMENT_SOLID"], k["*ELEMENT_SHELL"]))
+    check("O-4 명시 — 두께 셸 · 보 · 질량 카드에는 그 말이 없다", not any("Abaqus/Explicit" in says(k[x]) for x in ("*ELEMENT_TSHELL", "*ELEMENT_BEAM", "*ELEMENT_MASS")))
+    T = [(0, 0, 0), (1, 0, 0), (0, 1, 0), (0, 0, 1)]
+    for ef in (16, 17):
+        t = Deck()
+        t.order["*ELEMENT_SOLID"].append(solid(1, 1, t.add(T + [mid(T[a], T[b]) for a, b in DMID["tet10"]])))
+        t.parts[1] = ("tet", "SOLID", ((ef,),))
+        write(os.path.join(wd, "d.k"), t.text(end))
+        rc, out, m, rep = run(binary, wd, "abaqus")
+        check("O-5 ★10 절점 사면체뿐인 명시 덱(ELFORM %d) — 못 옮김이 없다" % ef, rep["summary"]["dropped"] == 0 and m.etype[1] == "C3D10M" and "C3D10M" in says(kws(rep)["*SECTION_SOLID"]), rep["summary"])
+
+    # 줄 길이 — 파트 · 재질 제목이 80 글자인 셸 · 솔리드 · 응집 · 강체 · 묶음
+    L = lambda ch: (ch + "ong_name_") * 9
+    nodes = "".join("%8d%16.6f%16.6f%16.6f\n" % ((i,) + p) for i, p in enumerate(HEX + [(x + 3, y, z) for x, y, z in HEX] + [(x + 6, y, z) for x, y, z in HEX], 1))
+    deck = "*KEYWORD\n*NODE\n" + nodes + "*ELEMENT_SHELL\n" + ints([1, 1, 1, 2, 3, 4]) + "\n*ELEMENT_SOLID\n" + ints([2, 2] + list(range(9, 17))) + "\n" + ints([3, 3] + list(range(17, 25))) + "\n"
+    deck += "*PART\n%s\n%s\n*PART\n%s\n%s\n*PART\n%s\n%s\n" % (L("L"), c(1, 1, 1, 0, 1), L("M"), c(2, 2, 2, 0, 1), L("N"), c(3, 2, 3))
+    deck += "*SECTION_SHELL\n" + c(1, 2, 0.8333, 5) + "\n" + c(*[".12345678"] * 4, ".7654321", "1.2345E-9") + "\n*SECTION_SOLID\n" + c(2, 1) + "\n*HOURGLASS\n" + c(1, 4, 0.05) + "\n"
+    for mid_, ch in ((1, "R"), (2, "S")):
+        deck += "*MAT_ELASTIC_TITLE\n%s\n%s\n" % (L(ch), c(mid_, "7.85E-9", "210000.", 0.3))
+    deck += "*MAT_RIGID_TITLE\n%s\n%s\n%s\n\n" % (L("T"), c(3, "7.85E-9", "210000.", 0.3), c(1, 1, 1))
+    deck += "*CONSTRAINED_EXTRA_NODES_SET\n" + c(3, 7) + "\n*SET_NODE_LIST_TITLE\n%s\n%s\n%s\n" % (L("X"), c(7), c(9, 10, 11, 12))
+    write(os.path.join(wd, "d.k"), deck + end + "*END\n")
+    subprocess.run([binary, "export_solver", "abaqus.yaml"], cwd=wd, capture_output=True, timeout=600)
+    text = open(os.path.join(wd, "abaqus.inp")).read()
+    check("O-6 ★이름이 길어도 256 글자를 넘는 줄이 없다(UG 1.2.1)", max(map(len, text.split("\n"))) <= 256, [(len(l), l) for l in text.split("\n") if len(l) > 256])
+    joined = re.sub(r"(?m)^(\*[^*].*),\n", r"\1, ", text)                    # 쉼표로 끝난 키워드 줄은 다음 줄로 이어진다
+    line = lambda kw: [l for l in joined.split("\n") if l.startswith(kw + ",")]
+    shell = {k.split("=")[0].strip(): k.split("=")[-1].strip() for k in line("*SHELL SECTION")[0].split(",")[1:]} if line("*SHELL SECTION") else {}
+    check("O-7 ★셸 섹션 — 이은 줄에 인자가 다 있다(요소 세트 · 재질 · 적분 · 기준면 · 덧질량 · 제어)", set(shell) == {"ELSET", "MATERIAL", "SECTION INTEGRATION", "OFFSET", "DENSITY", "CONTROLS"} and
+          len(shell["ELSET"]) == len(shell["MATERIAL"]) == 80 and shell["OFFSET"] == "0.38271605" and shell["CONTROLS"] == "HG_STIFFNESS", (shell, line("*SHELL SECTION")))
+    check("O-8 강체 — 이은 줄에 요소 세트와 더한 절점이 다 있다", line("*RIGID BODY") and "ELSET=P3_" in line("*RIGID BODY")[0] and "NSET=" in line("*RIGID BODY")[0], line("*RIGID BODY"))
+
+
 def main():
     binary = os.path.abspath(sys.argv[1])
     root = tempfile.mkdtemp(prefix="export_solver_")
     try:
-        for name, fn in (("a", section_a), ("b", section_b), ("c", section_c), ("d", section_d), ("e", section_e), ("f", section_f), ("g", section_g), ("h", section_h), ("i", section_i), ("j", section_j), ("k", section_k), ("l", section_l), ("m", section_m), ("n", section_n)):
+        for name, fn in (("a", section_a), ("b", section_b), ("c", section_c), ("d", section_d), ("e", section_e), ("f", section_f), ("g", section_g), ("h", section_h), ("i", section_i), ("j", section_j), ("k", section_k), ("l", section_l), ("m", section_m), ("n", section_n), ("o", section_o)):
             wd = os.path.join(root, name)
             os.makedirs(wd)
             fn(binary, wd)

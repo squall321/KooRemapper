@@ -23,6 +23,18 @@ std::string abaqusFace(const Elem& e, int face) {
     return "S" + std::to_string(std::find(t.begin(), t.end(), std::set<int>(corners.begin(), corners.end())) - t.begin() + 1);
 }
 
+std::string abaqusLine(const std::string& line) {
+    constexpr size_t kMax = 256;
+    std::string out, rest = line;
+    while (line[0] == '*' && rest.size() > kMax) {
+        const size_t cut = rest.rfind(", ", kMax - 1);
+        if (cut == std::string::npos) break;
+        out += rest.substr(0, cut) + ",\n";
+        rest.erase(0, cut + 2);
+    }
+    return out + rest;
+}
+
 namespace {
 
 class AbaqusLoads : public LoadWriter {
@@ -52,8 +64,8 @@ public:
         }
         if (p_.step) history(c);
     }
-    void model(std::ostream& o) const override { for (const auto& l : model_) o << l << '\n'; }
-    void step(std::ostream& o) const override { for (const auto& l : step_) o << l << '\n'; }
+    void model(std::ostream& o) const override { for (const auto& l : model_) o << abaqusLine(l) << '\n'; }
+    void step(std::ostream& o) const override { for (const auto& l : step_) o << abaqusLine(l) << '\n'; }
 
 private:
     using Lines = std::vector<std::string>;
