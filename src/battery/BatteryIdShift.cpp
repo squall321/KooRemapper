@@ -45,12 +45,20 @@ struct Walker {
     ShiftResult& res;
     std::string& err;
     std::string kw;
+    // 읽기만(`curveCells`) — 카드의 칸 글(열 / 10 번째)에서 곡선 번호 칸만 모은다. 옮기기가 거절하는 칸(음수 · 뜻 모를 번호)도 지나간다
+    const std::vector<std::vector<std::string>>* cards = nullptr;
+    std::vector<std::string>* curves = nullptr;
 
     bool fail(size_t li, const std::string& why) {
         err = "battery 덱 " + std::to_string(li + 1) + "째 줄(" + kw + ") — " + why;
         return false;
     }
     std::string cell(size_t li, int col, int w) const {
+        if (cards) {
+            const auto& f = (*cards)[li];
+            const size_t n = static_cast<size_t>(col / 10);
+            return n < f.size() ? f[n] : std::string();
+        }
         const std::string& l = L[li];
         if (static_cast<int>(l.size()) <= col) return std::string();
         return l.substr(static_cast<size_t>(col), static_cast<size_t>(w));
@@ -63,6 +71,7 @@ struct Walker {
         const size_t k = (t[0] == '-' || t[0] == '+') ? 1 : 0;
         bool digits = k < t.size();
         for (size_t j = k; j < t.size(); ++j) digits = digits && std::isdigit(static_cast<unsigned char>(t[j]));
+        if (!digits && curves) return true;   // 읽기만 — 매개변수(&이름) 칸은 0 으로 본다
         if (!digits) return fail(li, std::string(what) + " 칸 「" + t + "」 을 정수로 읽지 못했다");
         v = std::strtoll(t.c_str(), nullptr, 10);
         return true;
@@ -70,6 +79,11 @@ struct Walker {
     // 번호 칸 하나를 옮긴다 — 빈 칸 · 0 은 그대로(가리키는 것이 없다), 음수는 뜻이 따로 있어 거절한다.
     // def 면 그 족의 정의 범위에 넣는다(옮기기 전 값)
     bool shift(size_t li, int col, int w, int fam, bool def, const char* what) {
+        if (curves) {
+            const std::string t = fam == FAM_CURVE && !def ? trimmed(cell(li, col, w)) : std::string();
+            if (!t.empty()) curves->push_back(t);
+            return true;
+        }
         long long v = 0;
         if (!readInt(li, col, w, v, what)) return false;
         if (v == 0) return true;
@@ -95,6 +109,7 @@ struct Walker {
     }
     // 뜻을 모르는 번호 칸 — 0(빈 칸)이어야 한다
     bool zero(size_t li, int col, int w, const char* what) {
+        if (curves) return true;
         long long v = 0;
         if (!readInt(li, col, w, v, what)) return false;
         if (v != 0) return fail(li, std::string(what) + " 이 0 이 아니다(" + std::to_string(v) + ") — 옮기는 규칙을 모르는 칸이다");
@@ -102,6 +117,7 @@ struct Walker {
     }
     // 실수 꼴로 적히는 번호 · 깃발 칸(TGRLC · CMO …) — 수로 읽어 0 이어야 한다
     bool zeroReal(size_t li, int col, int w, const char* what) {
+        if (curves) return true;
         const std::string t = trimmed(cell(li, col, w));
         if (t.empty()) return true;
         char* end = nullptr;
@@ -111,7 +127,7 @@ struct Walker {
         return true;
     }
     bool count(size_t li, const std::vector<size_t>& c, size_t lo, size_t hi) {
-        if (c.size() < lo || c.size() > hi)
+        if (c.size() < lo || (c.size() > hi && !curves))   // 읽기만이면 뒤에 붙은 선택 카드가 있어도 앞 카드를 읽는다
             return fail(li, "데이터 카드 " + std::to_string(c.size()) + "장 — battery 쓰개는 " + std::to_string(lo) +
                                 (lo == hi ? "" : "~" + std::to_string(hi)) + "장을 쓴다(꼴을 모른다)");
         return true;
@@ -393,7 +409,7 @@ bool walkBatteryIds(const std::string& deck, const IdShift& by, std::string* out
         std::string l;
         while (std::getline(in, l)) lines.push_back(l);
     }
-    Walker w{lines, by, res, err, std::string()};
+    Walker w{lines, by, res, err, std::string(), nullptr, nullptr};
     if (!w.run()) return false;
     if (!out) return true;
     std::string o;
@@ -405,6 +421,77 @@ bool walkBatteryIds(const std::string& deck, const IdShift& by, std::string* out
 }
 
 }  // namespace
+
+// 곡선을 가리키는 카드 가운데 battery 쓰개가 내지 않는 것 — 번호 옮기기는 이 표를 보지 않는다(모르는 키워드로 거절한다)
+namespace {
+struct CurveRow { const char* kw; size_t step; std::vector<size_t> cells; };   // 한 묶음의 카드 수 · 첫 카드에서 곡선 번호 칸(0 부터)
+const std::vector<CurveRow>& curveRows() {
+    static const std::vector<CurveRow> rows = {
+        {"*LOAD_BODY_X", 1, {0, 2}}, {"*LOAD_BODY_Y", 1, {0, 2}}, {"*LOAD_BODY_Z", 1, {0, 2}},   // LCID SF LCIDDR
+        {"*LOAD_BODY_RX", 1, {0, 2}}, {"*LOAD_BODY_RY", 1, {0, 2}}, {"*LOAD_BODY_RZ", 1, {0, 2}},
+        {"*LOAD_BODY_VECTOR", 2, {0, 2}}, {"*LOAD_BODY_PARTS", 1, {}},
+        {"*LOAD_BODY_GENERALIZED", 2, {2, 3}}, {"*LOAD_BODY_GENERALIZED_SET_NODE", 2, {2, 3}},   // N1 N2 LCID DRLCID
+        {"*LOAD_BODY_GENERALIZED_SET_PART", 2, {2, 3}},
+        {"*LOAD_GRAVITY_PART", 1, {2, 4}}, {"*LOAD_GRAVITY_PART_SET", 1, {2, 4}},                // PID DOF LC ACCEL LCDR
+        {"*LOAD_THERMAL_LOAD_CURVE", 1, {0, 1}},                                                 // LCID LCIDDR
+        {"*LOAD_NODE_POINT", 1, {2}}, {"*LOAD_NODE_SET", 1, {2}}, {"*LOAD_RIGID_BODY", 1, {2}},  // ID DOF LCID
+        {"*LOAD_SEGMENT", 1, {0}}, {"*LOAD_SEGMENT_SET", 1, {1}},
+        {"*LOAD_SHELL_ELEMENT", 1, {1}}, {"*LOAD_SHELL_SET", 1, {1}},
+        {"*LOAD_BEAM_ELEMENT", 1, {2}}, {"*LOAD_BEAM_SET", 1, {2}},
+        {"*BOUNDARY_PRESCRIBED_MOTION_NODE", 1, {3}}, {"*BOUNDARY_PRESCRIBED_MOTION_SET", 1, {3}},   // TYPEID DOF VAD LCID
+        {"*BOUNDARY_PRESCRIBED_MOTION_RIGID", 1, {3}}, {"*BOUNDARY_PRESCRIBED_MOTION_RIGID_LOCAL", 1, {3}},
+        {"*INITIAL_STRESS_SECTION", 1, {2, 6}}, {"*INITIAL_AXIAL_FORCE_BEAM", 1, {1}},            // ISSID CSID LCID … ISTIFF · BSID LCID
+        {"*DAMPING_GLOBAL", 1, {0}}, {"*DAMPING_PART_MASS", 1, {1}}, {"*DAMPING_PART_MASS_SET", 1, {1}},
+        {"*DEFINE_CURVE_DUPLICATE", 1, {1}}, {"*DEFINE_TABLE_2D", 1, {1}}, {"*DEFINE_TABLE_3D", 1, {1}},
+        {"*DATABASE_BINARY_D3THDT", 1, {1}}, {"*DATABASE_BINARY_INTFOR", 1, {1}},                // DT LCDT
+    };
+    return rows;
+}
+// DT BINARY LCUR IOOPT — 맨 이름의 글 파일(ASCII) 출력 카드
+bool asciiDatabase(const std::string& k) {
+    static const char* const names[] = {"ABSTAT", "BNDOUT", "DCFAIL", "DEFORC", "DISBOUT", "ELOUT", "GCEOUT", "GLSTAT", "JNTFORC", "MATSUM",
+                                        "NCFORC", "NODFOR", "NODOUT", "RBDOUT", "RCFORC", "RWFORC", "SBTOUT", "SECFORC", "SLEOUT", "SPCFORC",
+                                        "SPHOUT", "SSSTAT", "SWFORC", "TPRINT"};
+    for (const char* n : names) if (k == std::string("*DATABASE_") + n) return true;
+    return false;
+}
+}  // namespace
+
+bool curveCells(const std::string& keyword, const std::vector<std::vector<std::string>>& cards, std::vector<std::string>& out) {
+    std::string k = keyword;
+    size_t first = 0;
+    if (endsWith(k, "_TITLE") && k.rfind("*DEFINE_", 0) == 0) { k.resize(k.size() - 6); first = 1; }
+    else if (endsWith(k, "_ID") && (k.rfind("*LOAD_", 0) == 0 || k.rfind("*BOUNDARY_", 0) == 0)) { k.resize(k.size() - 3); first = 1; }
+    auto at = [&](size_t li, size_t n) { return n < cards[li].size() ? trimmed(cards[li][n]) : std::string(); };
+    auto num = [&](size_t li, size_t n) { return std::abs(std::atoi(at(li, n).c_str())); };
+    auto take = [&](size_t li, size_t n) { const std::string t = at(li, n); if (!t.empty()) out.push_back(t); };
+    if (asciiDatabase(k)) {
+        if (!cards.empty()) take(0, 2);
+        return true;
+    }
+    for (const CurveRow& r : curveRows()) {
+        if (k != r.kw) continue;
+        const bool motion = k.rfind("*BOUNDARY_PRESCRIBED_MOTION", 0) == 0;
+        if (k.rfind("*DEFINE_TABLE_", 0) == 0) ++first;   // Card 1(TBID) 다음의 점 카드 — VALUE · 번호(20칸)
+        for (size_t li = first; li < cards.size(); li += r.step) {
+            for (size_t n : r.cells) take(li, n);
+            // 덧카드 — 세그먼트의 N5 가 있으면 N6 ~ N8 · DOF 9 ~ 11 이나 VAD 4 면 OFFSET1 … · FLAG 1 이면 방향마다의 배율
+            if ((k == "*LOAD_SEGMENT" && num(li, 7) > 0) || (motion && ((num(li, 1) >= 9 && num(li, 1) <= 11) || num(li, 2) == 4)) ||
+                (k.rfind("*DAMPING_PART_MASS", 0) == 0 && num(li, 3) == 1))
+                ++li;
+        }
+        return true;
+    }
+    if (k.rfind("*NODE", 0) == 0 || k.rfind("*ELEMENT", 0) == 0) return false;   // 칸이 10 열이 아니다
+    std::vector<std::string> none;
+    std::vector<size_t> c(cards.size());
+    for (size_t i = 0; i < c.size(); ++i) c[i] = i;
+    ShiftResult res;
+    std::string err;
+    const IdShift by{};
+    Walker w{none, by, res, err, keyword, &cards, &out};
+    return w.block(0, c);
+}
 
 const char* idFamName(int fam) { return (fam >= 0 && fam < FAM_COUNT) ? kFamNames[fam] : "?"; }
 

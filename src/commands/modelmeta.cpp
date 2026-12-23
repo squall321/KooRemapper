@@ -16,7 +16,7 @@
 #include "parser/DeckScan.h"   // isKeywordLine — 리더와 같은 1열 키워드 규칙(들여 쓴 `*` 줄은 데이터 · 3차 6판)
 #include "parser/IncludeClosure.h"   // 인클루드 닫힘 — 정본
 #include "parser/DeckWriter.h"   // 쓰기 실패를 공용 기록에(3차 4판 L-18)
-#include "parser/GridCardWalk.h"   // 셸 요소 두께 카드(*ELEMENT_SHELL_THICKNESS · _BETA · _MCID)
+#include "parser/GridCardWalk.h"   // 셸 요소 두께(*ELEMENT_SHELL_THICKNESS · _BETA · _MCID · _COMPOSITE)
 #include "parser/OutputGuard.h"   // 쓸 파일이 읽는 파일을 덮는지(2026-11-07)
 #include "modelmeta.h"
 #include "contact_helpers.h"
@@ -718,34 +718,17 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
         console.warning("[modelmeta] material_db.json not found — db lookup skipped");
     }
 
-    // 요소가 제 두께를 가진 셸(*ELEMENT_SHELL_THICKNESS · _BETA · _MCID — 섹션 T1 보다 앞선다) — EID → 코너 두께의 평균(NaN = 못 읽음 ·
-    // 0 = 섹션 T1 이 필요한데 없다). 예전엔 보지 않아 셸 질량을 섹션 T1 하나로 셌다(말뭉치 덱에서 2.5 배까지 틀림 — 2026-12-22)
+    // 요소가 제 두께를 가진 셸(섹션 T1 보다 앞선다) — EID → 두께(NaN = 못 읽음 · 0 = 섹션 T1 이 필요한데 없다 · COMPOSITE 는 아래 층마다). 예전엔
+    // 보지 않아 셸 질량을 섹션 T1 하나로 셌다(말뭉치 덱에서 2.5 배까지 틀림 — 2026-12-22)
     auto sectionT = [&](int pid) {
         auto p = mesh.getParts().find(pid);
         if (p == mesh.getParts().end()) return 0.0;
         auto s = mesh.shellSections.find(p->second.sectionId);
         return s == mesh.shellSections.end() ? 0.0 : s->second.thickness;
     };
-    std::map<int, double> elemT;
-    if (std::any_of(rawLines.begin(), rawLines.end(), [](const std::string& l) {   // 옵션 셸 블록이 없으면 요소 카드를 걷지 않는다
-            return !l.empty() && l[0] == '*' && KooRemapper::deckscan::keywordToken(l).rfind("*ELEMENT_SHELL_", 0) == 0; }))
-        KooRemapper::forEachGridCard(rawLines, mesh, [&](const KooRemapper::GridCard& c) {
-            if (c.family != KooRemapper::ElemFamily::SHELL) return;
-            const int eid = KooRemapper::deckscan::fieldInt(c.f, 0);
-            if (c.thicknessCard) elemT[eid] = KooRemapper::shellCardMeanThickness(rawLines, c, sectionT(KooRemapper::deckscan::fieldInt(c.f, 1)));
-            else elemT.erase(eid);   // 같은 번호는 뒤 정의가 이긴다(리더와 같다)
-        });
+    const std::map<int, double> elemT = KooRemapper::shellElementThickness(rawLines, mesh);
     // COMPOSITE 셸(*ELEMENT_SHELL_COMPOSITE · _LONG)의 층 카드 — 층 두께 · 층 MID 가 섹션 두께 · 파트 MID 를 덮는다(Vol_I)
-    auto shellPlies = [&](const KooRemapper::Element& e) {
-        std::vector<KooRemapper::CompositePly> out;
-        const auto* v = mesh.variantOf(e.id);
-        if (!v || v->kw < 0) return out;
-        const std::string& kw = mesh.variantKeywords[static_cast<size_t>(v->kw)];
-        if (kw.rfind("*ELEMENT_SHELL", 0) != 0 || kw.find("COMPOSITE") == std::string::npos) return out;
-        for (const auto& l : v->extra)
-            for (const auto& ply : KooRemapper::compositePlies(l, v->fw, kw.find("_LONG") != std::string::npos)) out.push_back(ply);
-        return out;
-    };
+    auto shellPlies = [&](const KooRemapper::Element& e) { return KooRemapper::shellElementPlies(mesh, e.id); };
 
     // ── 파트별 메트릭 ──
     struct PartOut {

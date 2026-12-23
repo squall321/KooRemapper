@@ -210,7 +210,7 @@ def test_second_order_nulls_pass_through_with_reasons(tmp_path, monkeypatch):
     why_o = "절점 칸이 모자란 2차 카드가 있어 못 읽은 칸의 절점을 고아로 센다 — 센 값은 상한일 뿐이다(2개)"
     why_g = "2차 솔리드(ELFORM 16) — 절점 칸이 모자란 2차 요소 2개(그 기하로 잰 값은 믿을 수 없다)"
 
-    def fake(args, *, cwd=None, timeout=None):
+    def fake(args, *, cwd=None, decks=(), timeout=None):
         (Path(cwd) / ".mm_t10_modelmeta.json").write_text(json.dumps({
             "model": {"orphan_nodes": None, "orphan_nodes_reason": why_o,
                       "second_order_solid_pids": [{"pid": 1, "elform": 16}]},

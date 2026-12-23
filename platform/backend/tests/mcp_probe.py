@@ -10,6 +10,7 @@ pytest 는 이 파일을 모으지 않는다(이름이 test_ 로 시작하지 �
     scenario          — ingest_report 에 scenario.json 글(JSON 객체 글)을 주고 백엔드가 받은 multipart 의 scenario 부분을 낸다
     compare           — report_compare 의 지표 표를 케이스 응답(CaseRead 꼴) 가짜 백엔드로 — 칸이 「—」 가 아니라 값인지
     contract          — 도구 전부의 설명 · inputSchema · outputSchema · 표지(공통 계약 C1 ~ C8 전수 시험)
+    local <폴더>      — 이 머신의 경로를 받는 도구 다섯이 허용 폴더 안팎에서 무엇을 보내고 거절하나
     stateless         — 실제 streamable-http 앱(ASGI)에 JSON-RPC 를 보내 세션 번호 · initialize 없는 호출 · 옛 세션 번호 · 머리 나르기를 잰다
 """
 from __future__ import annotations
@@ -271,6 +272,80 @@ def paths(values: list[str]) -> dict:
             "seg_key": {v: enc(server._seg_key, v) for v in values}}
 
 
+class _Files(BaseHTTPRequestHandler):
+    """로컬 경로 도구의 가짜 백엔드 — `/me` 는 토큰이 `good` 일 때만 200, 그 밖의 GET 은 산출 바이트, POST 는 받은 본문을 적는다."""
+
+    def log_message(self, *a):
+        pass
+
+    def _send(self, code: int, raw: bytes, ctype: str = "application/json"):
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def do_GET(self):
+        if self.headers.get("authorization") != "good":
+            self._send(401, b'{"success": false, "data": null, "message": "who"}')
+        elif self.path.endswith("/download"):
+            self._send(200, b"RESULT", "application/octet-stream")
+        else:
+            self._send(200, b'{"success": true, "data": {}, "message": null}')
+
+    def do_POST(self):
+        raw = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        self.server.got.append((self.path, raw))
+        self._send(200, b'{"success": true, "data": {}, "message": null}')
+
+
+def local(root: str) -> dict:
+    """로컬 경로 도구 다섯을 폴더 셋(read · write · out)에 대고 부른다 — 무엇을 보냈고 어떻게 거절했나."""
+    base = Path(root)
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), _Files)
+    srv.got = []
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    server = _load(f"http://127.0.0.1:{srv.server_address[1]}")
+    token = {"authorization": "good"}
+    server._forward_headers = lambda ctx: dict(token)
+
+    def call(name, **args):
+        srv.got.clear()
+        err = None
+        try:
+            fn = server.mcp._tool_manager._tools[name].fn
+            asyncio.run(fn(ctx=None, **args))
+        except Exception as exc:  # noqa: BLE001 — 시험이 글을 본다
+            err = str(exc)
+        return {"sent": [[p, raw.decode("latin-1")] for p, raw in srv.got], "error": err}
+
+    up = lambda path: call("upload_local_path", session_id="S", path=path)
+    save = lambda path: call("save_result_to_path", session_id="S", file_id=1, dest_path=path)
+    r, w, o = str(base / "read"), str(base / "write"), str(base / "out")
+    out = {"upload_in": up(f"{r}/a.k"), "upload_out": up(f"{o}/s.k"), "upload_out_missing": up(f"{o}/none.k"),
+           "upload_link": up(f"{r}/link.k"), "upload_dots": up(f"{r}/../out/s.k"), "upload_prefix": up(f"{r}er/s.k"),
+           "upload_write_root": up(f"{w}/w.k"), "upload_missing": up(f"{r}/none.k"),
+           "upload_slash": up(f"{r}/a.k/"),
+           "save_in": save(f"{w}/new/o.k"), "save_folder": save(f"{w}/new"), "save_slash": save(f"{w}/d/"), "save_out": save(f"{o}/o.k"), "save_read_root": save(f"{r}/a.k")}
+    for name, id_ in (("attach_render", "report_id"), ("attach_cad", "report_id"), ("attach_cae_package", "report_id")):
+        out[name + "_in"] = call(name, **{id_: "R", "path": f"{r}/a.k"})
+        out[name + "_out"] = call(name, **{id_: "R", "path": f"{o}/s.k"})
+        if name != "attach_cae_package":
+            out[name + "_folder"] = call(name, **{id_: "R", "path": f"{r}/dir"})
+            out[name + "_folder_link"] = call(name, **{id_: "R", "path": f"{r}/dirlink"})
+    token.clear()
+    out["no_token"] = up(f"{r}/a.k")
+    out["no_token_missing"] = up(f"{r}/none.k")
+    token["authorization"] = "good"
+    os.environ[server.LOCAL_READ_KNOB] = os.environ[server.LOCAL_WRITE_KNOB] = ""
+    out["unset_read"], out["unset_write"] = up(f"{r}/a.k"), save(f"{w}/x.k")
+    for name, value in (("root", "/"), ("relative", "."), ("spaced", f" {o} : {r} ")):
+        os.environ[server.LOCAL_READ_KNOB] = value
+        out["knob_" + name] = up(f"{r}/a.k")
+    srv.shutdown()
+    return out
+
+
 class _Who(BaseHTTPRequestHandler):
     """받은 머리를 그대로 돌려주는 가짜 백엔드 — 도구가 들어온 MCP 요청의 머리를 나르는지(_forward_headers) 본다."""
     def log_message(self, *a):
@@ -409,6 +484,8 @@ if __name__ == "__main__":
         result = scenario()
     elif mode == "auto":
         result = auto()
+    elif mode == "local":
+        result = local(sys.argv[2])
     elif mode == "wrapped":
         result = wrapped()
     else:

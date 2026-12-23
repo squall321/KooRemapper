@@ -398,6 +398,7 @@ std::vector<SetDef> ct_parseSets(const std::vector<std::string>& lines, int inhe
                     if (toks.size() >= 5) try { s.da4 = std::stod(toks[4]); } catch(...){}
                 }
                 headerRead = true;
+                s.headerLine = k;
                 continue;
             }
 

@@ -26,6 +26,7 @@ inline bool parsePidRefPolicy(const std::string& val, PidRefPolicy& out) {
 
 struct ReplaceOperation {
     int targetPid = 0;
+    std::vector<int> targetPids;     // 여럿을 적으면 적은 차례대로 파트마다 돈다(AssemblyConfigReader::perPart 가 편다 · 2026-12-22)
     std::string detailFlat;    // flat detail mesh path
     std::string shellBent;     // bent shell reference path (QUAD4)
     std::string simpleBent;    // 3D HEX8 bent reference; auto-extract top free faces → shell
@@ -34,18 +35,19 @@ struct ReplaceOperation {
     // Pre-map mirror of the detail flat (about its bbox center). Use when
     // detail's thickness/normal is oriented opposite to what the bent shell
     // expects (e.g. cover-glass face of detail should match outer face of
-    // bent but currently matches inner). HEX8 connectivity is swapped on
-    // odd-parity flips to keep Jacobians positive.
+    // bent but currently matches inner). Solid connectivity is swapped on
+    // odd-parity flips to keep Jacobians positive (winding::flipAll).
     bool flipInputX = false, flipInputY = false, flipInputZ = false;
 
     // Post-map mirror of the result (about origin). Use when the entire
     // bent result must be mirrored about a global axis (e.g. mirror-image
-    // half of an assembly). Same odd-parity HEX8 swap rule applies.
+    // half of an assembly). Same odd-parity swap rule applies.
     bool flipX = false, flipY = false, flipZ = false;
 };
 
 struct SqueezeOperation {
     int targetPid = 0;
+    std::vector<int> targetPids;     // 여럿을 적으면 적은 차례대로 파트마다 돈다(AssemblyConfigReader::perPart 가 편다 · 2026-12-22)
     double eps_x = 0.0;
     double eps_y = 0.0;
     double eps_z = 0.0;
@@ -64,6 +66,7 @@ struct RestackLayer {
 
 struct RestackOperation {
     int targetPid = 0;
+    std::vector<int> targetPids;     // 여럿을 적으면 적은 차례대로 파트마다 돈다(AssemblyConfigReader::perPart 가 편다 · 2026-12-22)
     std::string direction = "auto";     // auto | x | y | z
     std::string elementType = "solid";  // solid | tshell | shell
     double elementSize = 0.0;          // auto numElements = max(1, round(t/elementSize)); 0=off
@@ -86,6 +89,7 @@ struct IndentShapePoint {
 
 struct IndentOperation {
     int targetPid = 0;
+    std::vector<int> targetPids;     // 여럿을 적으면 적은 차례대로 파트마다 돈다(AssemblyConfigReader::perPart 가 편다 · 2026-12-22)
     std::string plane = "xy";        // xy | yz | zx
     std::string direction = "-z";    // +z/-z, +x/-x, +y/-y
     double depth = 0.0;
@@ -152,6 +156,7 @@ struct CadSolidMergeOperation {
 
 struct DisconnectOperation {
     int targetPid = 0;           // 0 = all parts
+    std::vector<int> targetPids;     // 여럿을 적으면 적은 차례대로 파트마다 돈다(AssemblyConfigReader::perPart 가 편다 · 2026-12-22)
     std::string mode = "full";   // full | czm | mefem
     int cohesivePartId = 0;      // CZM: cohesive part ID (0 = auto)
     double failureStrain = 0.0;  // MEFEM: EPPF value
@@ -179,6 +184,9 @@ struct IGATargetConfig {
 };
 
 struct IGAOperation {
+    // 항목 바로 아래의 target_pid(s) — 제 파트를 안 적은 targets[] 항목이 받는다(-1 = 안 줌 · 0 = all · 2026-12-22 — 예전엔 말없이 버렸다)
+    int targetPid = -1;
+    std::vector<int> targetPids;
     std::vector<IGATargetConfig> targets;
 };
 
@@ -228,7 +236,8 @@ struct RegionSelection {
 
 struct OffsetOperation {
     // Source
-    int sourcePid = 0;
+    int sourcePid = 0;               // source_pid · target_pid(같은 뜻)
+    std::vector<int> sourcePids;     // 여럿을 적으면 적은 차례대로 파트마다 돈다(AssemblyConfigReader::perPart 가 편다 · 2026-12-22)
 
     // Region selection (optional)
     RegionSelection region;
@@ -271,7 +280,7 @@ struct OffsetOperation {
 
 struct MatswapOperation {
     std::string bundleFile;    // path to bundle .k file
-    std::vector<int> pids;    // specific PIDs (empty = swapAll)
+    std::vector<int> pids;    // specific PIDs — swap_all · mids 와 함께 적으면 그 파트로 좁힌다(2026-12-22)
     std::vector<int> mids;    // target by MID: swap MAT+HOURGLASS only (no SECTION)
     bool swapAll = false;     // true = swap all parts in model
 };
@@ -285,6 +294,7 @@ struct MatdbMaterialRule {
 };
 
 struct MatdbOperation {
+    std::vector<int> targetPids;               // 이 파트들만 바꾼다(빈 것 = 모든 파트 · 2026-12-22 — 예전엔 말없이 버렸다)
     std::string databasePath;                  // path to material_db.json (empty = default)
     std::string globalMatType = "MAT_ELASTIC"; // default structural card type
     bool globalThermal = false;                // global thermal toggle
@@ -502,6 +512,7 @@ struct FilletOperation {
 };
 
 struct HFDampOperation {
+    std::vector<int> targetPids;   // 이 파트들만 감쇠를 건다(빈 것 = 모든 파트 · 2026-12-22 — 예전엔 말없이 버렸다)
     double dtTarget    = 0.0;      // REQUIRED: target timestep
     double cdamp       = 0.99;     // fraction of critical damping
     double fhighRatio  = 100.0;    // FHIGH = FLOW * fhigh_ratio
@@ -555,6 +566,7 @@ struct StripOperation {
 // shells directly into the assembled model (addedShellElements_ / addedNodes_).
 struct ExtractSurfaceOperation {
     int targetPid = 0;          // 0 = all parts (source solids)
+    std::vector<int> targetPids;     // 여럿을 적으면 적은 차례대로 파트마다 돈다(AssemblyConfigReader::perPart 가 편다 · 2026-12-22)
     std::string face = "all";   // top | bottom | all  (ignored when midSurface=true)
     int outputPid = 0;          // PID for the new shell part (0 = auto = ++maxPartId_) — 이미 있는 번호면 rc 1(2026-11-22)
     bool midSurface = false;    // average top↔bottom node positions → midsurface shells
@@ -604,6 +616,10 @@ struct AssemblyOperation {
     // YAML 원문. 비어 있으면 키를 안 준 것이다(= strict). 허용값 밖 값도 그대로 담아
     // validateOperation 이 값을 찍어 거부한다 — assemble·단독이 같은 규칙을 쓰게 하는 자리다.
     std::string pidRefsRaw;
+    // 설정 operations[] 의 차례(1 부터 · 0 = 읽어 지은 처리가 아니다). 파트 하나만 받는 처리에 파트를 여럿 적으면 파트마다 하나씩 펴는데
+    // (AssemblyConfigReader::perPart · 2026-12-22), 편 것끼리는 차례가 같고 partNote 가 「PID 3(목록 2/2)」 을 든다
+    size_t item = 0;
+    std::string partNote;
 };
 
 struct AssemblyConfig {

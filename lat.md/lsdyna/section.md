@@ -5,7 +5,7 @@ Stub.
 | Section | Linked from |
 |---------|-------------|
 | `*SECTION_SOLID` | parsed by [KFileReader.cpp](../../src/parser/KFileReader.cpp); ELFORM read into `solidSectionElforms_` map in [ModelAssembler.cpp](../../src/assembly/ModelAssembler.cpp) |
-| `*SECTION_SHELL` | parsed + thickness (T1) stored in `shellSectionElforms_`; thickness priority — YAML `shell_thickness` overrides K-file value |
+| `*SECTION_SHELL` | parsed + thickness (T1) stored in `shellSectionElforms_`; thickness priority — YAML `shell_thickness` > element thickness (`*ELEMENT_SHELL_THICKNESS` · `_COMPOSITE`, `shellElementThickness` in GridCardWalk) > T1 |
 | `*SECTION_SOLID_PERI` | emitted by [[commands/disconnect#disconnect — node duplication — full / czm / mefem (§19)]] full mode (ELFORM=48, DR=1.01) |
 
 ## ELFORM aliases

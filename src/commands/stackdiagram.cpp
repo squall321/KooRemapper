@@ -12,9 +12,11 @@
 #include "parser/OutputGuard.h"   // 쓸 파일이 읽는 파일을 덮는지(2026-11-07)
 
 #include "cli/ConsoleOutput.h"
+#include "util/MidNodeOrder.h"   // 옛 차례 10 절점 사면체 경고
 #include "commands/neutralaxis.h"
 #include "core/Mesh.h"
 #include "core/Platform.h"
+#include "parser/GridCardWalk.h"
 #include "parser/KFileReader.h"
 #include "util/FigureSvg.h"
 #include "util/YamlComment.h"
@@ -159,6 +161,7 @@ int runStackDiagram(const std::string& yamlFile, ConsoleOutput& console) {
         console.error("Failed to load mesh: " + std::string(e.what()));
         return 1;
     }
+    if (const std::string w = KooRemapper::midorder::tet10OrderWarning(mesh); !w.empty()) console.warning(w);
     if (mesh.elements.empty()) {
         console.error("요소가 없다 — 이 덱에는 기하가 없다. 빈 그림을 내지 않는다.");
         if (!closureNote.empty()) console.info("  " + closureNote);
@@ -183,7 +186,8 @@ int runStackDiagram(const std::string& yamlFile, ConsoleOutput& console) {
     console.keyValue("Axis", std::string(1, AX[c.axis]));
 
     // 층 목록·중립축은 `neutralaxis` 와 **같은 계산**을 쓴다 — 둘이 갈리면 안 된다.
-    const NaResult na = computeNeutralAxis(mesh, c.axis);
+    const NaResult na = computeNeutralAxis(mesh, c.axis, KooRemapper::shellElementThicknessOfDeck(c.model, mesh, true));
+    for (const auto& s : na.notes) console.warning(s);
     // ★제외 사유를 다 찍지 않는다 — 실측 배터리 덱은 `*MAT` 가 포함 파일에 있어 60줄이 쏟아진다.
     //   몇 개인지와 처음 몇 줄만 말하고, 나머지는 `neutralaxis` 가 보여 준다.
     {

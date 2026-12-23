@@ -11,6 +11,7 @@
 #include "parser/IncludeClosure.h"   // 충돌 코퍼스 — 인클루드 닫힘(정본)
 #include "parser/DeckWriter.h"
 #include "cli/ConsoleOutput.h"
+#include "util/MidNodeOrder.h"   // 옛 차례 10 절점 사면체 경고
 #include "parser/KFileReader.h"
 #include "core/Mesh.h"
 #include "battery/BatteryWriter.h"
@@ -1024,6 +1025,7 @@ int runCclip(const std::string& yamlFile, ConsoleOutput& console) {
     Mesh mesh;
     try { mesh = reader.readFile(modelPath); }
     catch (const std::exception& e) { console.error("[cclip] read failed: " + std::string(e.what())); return 1; }
+    if (const std::string w = KooRemapper::midorder::tet10OrderWarning(mesh); !w.empty()) console.warning("[cclip] " + w);
     console.info("[cclip] Parsed: " + std::to_string(mesh.getNodes().size()) + " nodes, " +
                  std::to_string(mesh.getElements().size()) + " elements, " +
                  std::to_string(mesh.getPartCount()) + " parts");

@@ -34,6 +34,7 @@
 #include "cleanup_nodes.h"
 
 #include "cli/ConsoleOutput.h"
+#include "util/MidNodeOrder.h"   // 옛 차례 10 절점 사면체 경고
 #include "parser/CardFields.h"
 #include "parser/DeckScan.h"
 #include "parser/DeckWriter.h"
@@ -966,6 +967,7 @@ int runCleanupNodes(const std::string& yamlFile, ConsoleOutput& console) {
     for (const auto& f : files) scanSections(f, sm);
     const std::map<int, int> pidNodes = buildPidNodes(sm);
 
+    if (const std::string w = KooRemapper::midorder::tet10OrderWarning(o.model); !w.empty()) console.warning(w);
     Scan sc;
     long long paramRefLines = 0;
     scanRefsClosure(files, o, pidNodes, sc, paramRefLines);

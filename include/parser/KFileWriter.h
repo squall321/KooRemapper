@@ -3,6 +3,7 @@
 #include "core/Mesh.h"
 #include "parser/DeckWriter.h"
 #include <string>
+#include <functional>
 #include <fstream>
 #include <unordered_map>
 #include <vector>
@@ -121,7 +122,15 @@ public:
      */
     void setVariantExtraOverride(const std::unordered_map<int, std::vector<std::string>>* m) { variantExtraOverride_ = m; }
 
+    /**
+     * `writeFileWithSource` 가 원본에서 줄째 베끼는 카드의 줄을 바꿔 쓴다(2026-12-22 — map 이 뒤집은 요소의 면 묶음 절점 차례). 산출을 열기
+     * **전에** 원본 줄(첫 `*END` 앞)로 부르고, 채워 준 줄(0-기반 줄 번호 → 새 줄)을 원문 대신 쓴다. false 면 `why` 를 까닭으로 쓰지 않는다
+     */
+    using SourceEdit = std::function<bool(const std::vector<std::string>& lines, std::unordered_map<size_t, std::string>& newLine, std::string& why)>;
+    void setSourceEdit(SourceEdit f) { sourceEdit_ = std::move(f); }
+
 private:
+    SourceEdit sourceEdit_;
     const std::unordered_map<int, std::vector<std::string>>* variantExtraOverride_ = nullptr;
     std::string errorMessage_;
     int precision_;

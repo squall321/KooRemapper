@@ -7,6 +7,7 @@
 #include "contact_helpers.h"
 #include "kw_util.h"
 #include "cli/ConsoleOutput.h"
+#include "util/MidNodeOrder.h"   // 옛 차례 10 절점 사면체 경고
 
 #include <string>
 #include <fstream>
@@ -36,84 +37,18 @@ static bool stab_hasShellElements(const std::vector<std::string>& lines) {
     return false;
 }
 
-// Like kw_patchControlField but can target card N (0=first data card)
-static int stab_patchControlFieldN(std::vector<std::string>& lines,
-                                    const std::string& keyword, int cardIdx,
-                                    int stdPos, int stdWidth,
-                                    const std::string& newVal) {
-    bool inBlock = false, hasTitle = false, titleDone = false;
-    const int deckFw = KooRemapper::deckFieldWidth(lines);
-    int fieldPos = stdPos, fieldWidth = stdWidth;
-    int dataCardSeen = 0;
-    for (auto& ln : lines) {
-        std::string tr = kw_trim(ln);
-        if (tr.empty()) continue;
-        if (KooRemapper::deckscan::isKeywordLine(ln)) {
-            std::string up = kw_upper(tr);
-            inBlock    = (up.rfind(keyword, 0) == 0);
-            hasTitle   = (up.find("_TITLE") != std::string::npos);
-            titleDone  = false;
-            dataCardSeen = 0;
-            const int w = kw_cardWidth(ln, deckFw);
-            fieldPos = stdPos / 10 * w;
-            fieldWidth = stdWidth / 10 * w;
-            continue;
-        }
-        if (!inBlock || tr[0] == '$') continue;
-        if (hasTitle && !titleDone) { titleDone = true; continue; }
-        if (dataCardSeen < cardIdx) { ++dataCardSeen; continue; }
-        std::string curVal;
-        if ((int)ln.size() > fieldPos) {
-            int end = std::min((int)ln.size(), fieldPos + fieldWidth);
-            curVal = kw_trim(ln.substr(fieldPos, end - fieldPos));
-        }
-        if (curVal == kw_trim(newVal)) return 1;
-        ln = kw_setField(ln, fieldPos, fieldWidth, newVal);
-        return 2;
-    }
-    return 0;
-}
-
-// If *CONTROL_CONTACT exists with only Card 1, insert card2 after it. Returns true if inserted.
+// *CONTROL_CONTACT 의 Card 2 가 없거나 빈 줄이면 card2 를 그 자리에 놓는다. Returns true if inserted.
 // 예전엔 빈 줄을 넣었는데 패치가 빈 줄을 건너뛰어 NSBCS·XPENE 가 조용히 빠지고 로그는 OK 였다
 static bool stab_ensureControlContactCard2(std::vector<std::string>& lines, const std::string& card2) {
-    bool inBlock = false, hasTitle = false, titleDone = false;
-    int dataCardSeen = 0, card1Idx = -1, w = 10;
-    const int deckFw = KooRemapper::deckFieldWidth(lines);
-    auto insertCard2 = [&] {   // card2 는 10 칸 카드로 지었다 — LONG 블록이면 20 칸으로
-        std::vector<std::string> c{card2};
-        KooRemapper::widenGeneratedCards(c, w);
-        lines.insert(lines.begin() + card1Idx + 1, c[0]);
-    };
-    for (int i = 0; i < (int)lines.size(); ++i) {
-        std::string tr = kw_trim(lines[i]);
-        if (tr.empty()) continue;
-        if (KooRemapper::deckscan::isKeywordLine(lines[i])) {
-            std::string up = kw_upper(tr);
-            bool isCC = (up.rfind("*CONTROL_CONTACT", 0) == 0);
-            if (inBlock && card1Idx >= 0 && dataCardSeen == 1) {
-                insertCard2();
-                return true;
-            }
-            inBlock      = isCC;
-            hasTitle     = isCC && (up.find("_TITLE") != std::string::npos);
-            titleDone    = false;
-            dataCardSeen = 0;
-            card1Idx     = -1;
-            w            = kw_cardWidth(lines[i], deckFw);
-            continue;
-        }
-        if (!inBlock || tr[0] == '$') continue;
-        if (hasTitle && !titleDone) { titleDone = true; continue; }
-        if (dataCardSeen == 0) card1Idx = i;
-        else if (dataCardSeen == 1) return false;
-        ++dataCardSeen;
-    }
-    if (inBlock && card1Idx >= 0 && dataCardSeen == 1) {
-        insertCard2();
-        return true;
-    }
-    return false;
+    const kw_CardSlot s = kw_findCard(lines, "*CONTROL_CONTACT", 1);
+    if (s.kwLine < 0 || (s.line >= 0 && !kw_trim(lines[s.line]).empty())) return false;
+    int w = 10;
+    if (s.line < 0) kw_ensureCard(lines, "*CONTROL_CONTACT", w, 1);
+    const kw_CardSlot c = kw_findCard(lines, "*CONTROL_CONTACT", 1);
+    std::vector<std::string> one{card2};   // card2 는 10 칸 카드로 지었다 — LONG 블록이면 20 칸으로
+    KooRemapper::widenGeneratedCards(one, c.w);
+    lines[c.line] = one[0];
+    return true;
 }
 
 static void stab_resolveLevel(StabilizeConfig& cfg) {
@@ -376,10 +311,10 @@ std::vector<std::string> stab_applyExplicit(
             if (needCC2 && stab_ensureControlContactCard2(lines, c2)) {
                 anyMod = true;
             } else if (needCC2) {
-                if (cfg.nsbcs >= 0 && stab_patchControlFieldN(lines, "*CONTROL_CONTACT", 1, 20, 10, std::to_string(cfg.nsbcs)) == 2) anyMod = true;
+                if (cfg.nsbcs >= 0 && kw_patchControlField(lines, "*CONTROL_CONTACT", 20, 10, std::to_string(cfg.nsbcs), 1) == 2) anyMod = true;
                 if (cfg.xpene >= 0) {
                     char buf[16]; snprintf(buf, sizeof(buf), "%10.4f", cfg.xpene);
-                    if (stab_patchControlFieldN(lines, "*CONTROL_CONTACT", 1, 40, 10, std::string(buf)) == 2) anyMod = true;
+                    if (kw_patchControlField(lines, "*CONTROL_CONTACT", 40, 10, std::string(buf), 1) == 2) anyMod = true;
                 }
             }
             msgs.push_back(tag(std::string("*CONTROL_CONTACT: ") + (anyMod ? "modified" : "OK")));
@@ -568,6 +503,7 @@ int runStabilize(const std::string& yamlFile, ConsoleOutput& console) {
             lines.push_back(l);
         }
     }
+    if (const std::string w = KooRemapper::midorder::tet10OrderWarning(modelPath); !w.empty()) console.warning("[stabilize] " + w);
 
     if (cfg.mode != "explicit") {
         console.error("Unknown stabilize mode: " + cfg.mode + " (only 'explicit' supported)");

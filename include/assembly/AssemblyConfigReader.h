@@ -30,6 +30,15 @@ public:
     static void parsePidValue(const std::string& val, const std::function<void(int)>& setSingle,
                               const std::function<void(int)>& pushMulti);
 
+    // 파트 하나만 받는 처리(replace · squeeze · restack · indent · disconnect · extract_surface · offset · formstrain · refine · split)에 파트를
+    //   여럿 적으면 적은 차례대로 파트마다 하나씩 편다 — 그 처리를 그 수만큼 적은 것과 같다(사용자 결정 2026-12-22 「모두 파트마다
+    //   돌린다」 — 예전엔 앞 일곱이 목록의 마지막 파트만 고쳤다). 되풀이된 번호는 한 번 · 1 보다 작은 번호는 std::runtime_error.
+    //   목록이 아니거나 목록을 한 번에 받는 처리면 그 처리 하나 그대로
+    static std::vector<AssemblyOperation> perPart(const AssemblyOperation& op);
+
+    // 그 처리가 적은 파트 번호 — 비면(또는 0) 모두거나 파트로 고르지 않는 형이다(load · boundary · rbe · contact 는 항목마다 따로 든다)
+    static std::vector<int> pidsOf(const AssemblyOperation& op);
+
 private:
     std::string errorMessage_;
     std::vector<std::string> lastWarnings_;

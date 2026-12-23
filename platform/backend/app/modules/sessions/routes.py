@@ -368,9 +368,10 @@ async def session_lineage(
 
 @router.get("/sessions/{session_id}/owner")
 async def session_owner(session_id: str, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
-    """세션 주인의 이메일 — 자동 서비스 계정만, StepForge 과제에 묶인 세션(linked_cad.project_id)만. 그 밖은 까닭을
+    """세션 주인의 이메일과 공개 범위(visibility) — 자동 서비스 계정만, StepForge 과제에 묶인 세션(linked_cad.project_id)만. 그 밖은 까닭을
     가르지 않고 404(사용자 결정 12-22 「좁게 연다」 — 포털이 덱을 자동 등록하기 전에 주인의 StepForge 권한을 보려고 읽는다). 목록 · 계보 · MCP 에는
-    싣지 않는다. 읽을 때마다 로그에 부른 계정과 세션 id 를 남긴다(주인 이메일은 남기지 않는다)."""
+    싣지 않는다. 읽을 때마다 로그에 부른 계정과 세션 id 를 남긴다(주인 이메일은 남기지 않는다).
+    공개 범위는 포털이 비공개 세션의 덱을 저절로 등록하지 않으려고 같은 때의 값으로 함께 본다(사용자 결정 12-22 「더한다」)."""
     from app.modules.auto.services import is_service
     from app.modules.sessions import derive as D
     s = await db.get(Session, session_id) if is_service(user) else None
@@ -378,7 +379,7 @@ async def session_owner(session_id: str, user: User = Depends(get_current_user),
     if owner is None:
         raise HTTPException(status_code=404, detail="세션을 찾을 수 없습니다.")
     log.info("session owner read — by=%s session=%s", user.email, session_id)
-    return ok({"session_id": s.id, "owner": {"email": owner.email}})
+    return ok({"session_id": s.id, "owner": {"email": owner.email}, "visibility": s.visibility})
 
 
 # ── 일괄 덱(DF-RL4 · 5 플랫폼 몫 — 사용자 결정 12-19 E1 · E2 · E3) ──────────────────────

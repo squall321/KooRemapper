@@ -49,6 +49,11 @@ bool shiftBatteryIds(const std::string& deck, const IdShift& by, std::string& ou
 // 옮기지 않고 범위 · 거절만 본다(위와 같은 걸음 — 옮긴 글자를 짓지 않아 덱 크기만큼의 사본이 없다 · 2026-11-08)
 bool scanBatteryIds(const std::string& deck, ShiftResult& res, std::string& err);
 
+// 키워드 블록 하나가 가리키는 곡선 번호 칸의 글(부호 · &이름 그대로)을 out 에 더한다 — 위 걸음이 아는 카드에, 곡선을 가리키는 하중 · 경계 · 출력 카드를
+// 읽기만으로 더 안다(implicit · modal · explicit 의 이완 곡선 지우기 · 2026-12-22). keyword 는 대문자 · 칸폭 접미사 없이, cards 는 주석을 뺀
+// 카드마다의 칸 글(쉼표 · LONG 을 가른 뒤 · 제목 줄도 한 장)이다. 표가 모르는 카드면 false. 접촉은 여기서 읽지 않는다(`ct_parseContacts` 가 정본)
+bool curveCells(const std::string& keyword, const std::vector<std::vector<std::string>>& cards, std::vector<std::string>& out);
+
 // ── 어디에 놓나 (2026-11-08 · 6차 검토 G3) ──────────────────────────────────────────────────────────────────────────────
 // 예전엔 족마다 기존 최대값만큼 늘 옮겨, 범위가 겹치지 않아도 8칸 상한을 넘었다(실측: 절점 90000001~ · 요소 99990001 인 덱 →
 // rc 1 · 운영은 rc 0 에 겹침 없음). 준 오프셋도 기존 최대값 아래로 걸치면 겹치지 않아도 거절했다. 이제 **실제로 겹칠 때만** 옮긴다.

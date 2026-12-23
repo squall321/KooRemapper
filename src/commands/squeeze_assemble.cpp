@@ -17,6 +17,7 @@
 #include "assembly/AssemblyConfigReader.h"
 #include "assembly/ModelAssembler.h"
 #include "cli/ConsoleOutput.h"
+#include "util/MidNodeOrder.h"   // 옛 차례 10 절점 사면체 경고
 #include "util/Timer.h"
 #include <iostream>
 #include <fstream>
@@ -74,6 +75,7 @@ int runSqueeze(const std::string& meshFile, const std::string& configFile,
     console.success("Loaded " + std::to_string(mesh.getNodeCount()) + " nodes, " +
                    std::to_string(mesh.getElementCount()) + " elements, " +
                    std::to_string(mesh.getPartCount()) + " parts");
+    if (const std::string w = KooRemapper::midorder::tet10OrderWarning(mesh); !w.empty()) console.warning(w);
     // 빈 메시는 누를 것이 없다 — 예전엔 rc 0 으로 메시 없는 `.k` · 요소 0 인 `.dynain` 을 썼다(주 덱이 `*INCLUDE` 뿐일 때 · 2026-11-21)
     if (const std::string why = KooRemapper::include_scan::emptyMeshWhy(meshFile, mesh.getNodeCount(), mesh.getElementCount());
         !why.empty()) {
@@ -95,10 +97,16 @@ int runSqueeze(const std::string& meshFile, const std::string& configFile,
     }
     console.success("Config: " + std::to_string(config.parts.size()) + " part(s) to squeeze");
     for (const auto& w : config.warnings) console.warning(w);   // D12 — 모르는 키(rc 그대로)
+    {   // ★없는 파트 번호면 멈춘다(2026-12-22 · 사용자 결정 「모두 멈춘다」 — 예전엔 「not found in mesh, skipping」 경고 뒤 rc 0)
+        std::vector<int> pids;
+        for (const auto& pc : config.parts) pids.push_back(pc.pid);
+        const std::string why = ModelAssembler::missingPartsWhy("squeeze", pids, meshFile, &mesh);
+        if (!why.empty()) { console.error(why); return 1; }
+    }
 
     // ★squeeze 는 솔리드만(2026-12-03 D16 ② 사용자 결정) — 요소가 있는 대상 파트에 솔리드가 하나도 없으면(셸 · 두께 셸뿐) 아무것도 쓰지
     //   않고 rc 1. 예전엔 셸 번호에 *INITIAL_STRESS_SOLID 를 rc 0 으로 썼다(셸뿐인 덱 · 3차 1판 적기만 한 것). 두께 셸
-    //   (`*ELEMENT_TSHELL` — 메시엔 육면체로 담긴다)도 솔리드가 아니다. 없는 파트는 예전처럼 경고하고 건너뛴다
+    //   (`*ELEMENT_TSHELL` — 메시엔 육면체로 담긴다)도 솔리드가 아니다. *PART 카드만 있고 요소가 없는 파트는 경고하고 건너뛴다
     //   ★솔리드와 셸 · 두께 셸이 섞인 파트는 솔리드에만 초기 응력을 쓰고 뛴 셸 · 두께 셸 수를 경고 한 줄로(2026-12-03 · 사용자 결정
     //   「솔리드만 쓰고 경고」) — 예전엔 셸 번호에도 *INITIAL_STRESS_SOLID(strain_mode 면 _STRAIN_SOLID)를 썼다. 절점 이동(압축)은 그
     //   파트의 절점 전부 그대로다(셸이 솔리드와 절점을 나누면 따로 움직이면 찢어진다). swelling 파트는 초기 응력을 쓰지 않아 해당 없다
@@ -204,7 +212,7 @@ int runSqueeze(const std::string& meshFile, const std::string& configFile,
             }
         }
         if (!partFound) {
-            console.warning("Part " + std::to_string(partConfig.pid) + " not found in mesh, skipping");
+            console.warning("Part " + std::to_string(partConfig.pid) + " has no elements in mesh, skipping");
             continue;
         }
 
@@ -590,6 +598,11 @@ static std::string asm_opLabel(const AssemblyOperation& op) {
         case AssemblyOperation::SPLIT: return "split";
         case AssemblyOperation::MERGE: return "merge";
         case AssemblyOperation::EXTRACT_SURFACE: return "extract_surface";
+        case AssemblyOperation::LOAD: return "load";
+        case AssemblyOperation::CONTACT: return "contact";
+        case AssemblyOperation::BOUNDARY: return "boundary";
+        case AssemblyOperation::RBE: return "rbe";
+        case AssemblyOperation::STRIP: return "strip";
         default: return "앞 처리";
     }
 }
@@ -624,7 +637,8 @@ int runAssemble(const std::string& configFile, const ConsoleOutput& console, boo
         console.error("Failed to read config: " + std::string(e.what()));
         return 1;
     }
-    console.success("Config: " + std::to_string(config.operations.size()) + " operation(s)");
+    const size_t itemCount = config.operations.empty() ? 0 : config.operations.back().item;   // 설정에 적은 항목 수(파트마다 편 처리는 한 항목)
+    console.success("Config: " + std::to_string(itemCount) + " operation(s)");
     for (const auto& w : config.warnings) console.warning(w);   // D12 — 모르는 키(rc 그대로)
 
     // Resolve base model path relative to config
@@ -718,11 +732,13 @@ int runAssemble(const std::string& configFile, const ConsoleOutput& console, boo
     for (size_t i = 0; i < config.operations.size(); ++i) {
         const auto& op = config.operations[i];
 
-        console.info("Operation " + std::to_string(i + 1) + "/" +
-                    std::to_string(config.operations.size()) + ":");
+        console.info("Operation " + std::to_string(op.item) + "/" + std::to_string(itemCount) + ":" +
+                     (op.partNote.empty() ? "" : " " + op.partNote));
 
         bool ok = false;
-        if (op.type == AssemblyOperation::REPLACE) {
+        if (assembler.splitChainRefused(asm_opLabel(op), op)) {
+            // 앞 disconnect 가 나눈 연결을 이 처리가 읽지 못한다(사용자 결정 12-22 · B1) — 판정은 이 한 곳 · 아래 !ok 가 멈춘다
+        } else if (op.type == AssemblyOperation::REPLACE) {
             ok = assembler.applyReplace(op.replace, matE, matNu, configDir);
         } else if (op.type == AssemblyOperation::SQUEEZE) {
             ok = assembler.applySqueeze(op.squeeze, matE, matNu);
@@ -733,28 +749,12 @@ int runAssemble(const std::string& configFile, const ConsoleOutput& console, boo
         } else if (op.type == AssemblyOperation::INDENT) {
             ok = assembler.applyIndent(op.indent, matE, matNu);
         } else if (op.type == AssemblyOperation::FORMSTRAIN) {
-            if (!op.formstrain.targetPids.empty()) {
-                for (int pid : op.formstrain.targetPids) {
-                    FormStrainOperation fs = op.formstrain; fs.targetPid = pid; fs.targetPids = {};
-                    ok = assembler.applyFormStrain(fs);
-                    if (!ok) break;
-                }
-            } else {
-                ok = assembler.applyFormStrain(op.formstrain);
-            }
+            ok = assembler.applyFormStrain(op.formstrain);
         } else if (op.type == AssemblyOperation::TET10_CONVERT) {
             // target_pids 는 한 처리로(2026-12-06 · G2 — 나눠 쓰는 섹션의 「그 섹션을 쓰는 파트가 모두 바뀐다」 를 보려면 대상 전체가 한 번이어야 한다)
             ok = assembler.applyTet10Convert(op.tet10);
         } else if (op.type == AssemblyOperation::REFINE) {
-            if (!op.refine.targetPids.empty()) {
-                for (int pid : op.refine.targetPids) {
-                    RefineOperation r = op.refine; r.targetPid = pid; r.targetPids = {};
-                    ok = assembler.applyRefine(r);
-                    if (!ok) break;
-                }
-            } else {
-                ok = assembler.applyRefine(op.refine);
-            }
+            ok = assembler.applyRefine(op.refine);
         } else if (op.type == AssemblyOperation::ELFORM) {
             ok = assembler.applyElform(op.elform);   // target_pids 는 한 처리로(convert 와 같은 까닭 · G2)
         } else if (op.type == AssemblyOperation::DISCONNECT) {
@@ -807,15 +807,7 @@ int runAssemble(const std::string& configFile, const ConsoleOutput& console, boo
         } else if (op.type == AssemblyOperation::BATTERY) {
             ok = assembler.applyBattery(op.battery, configDir, outputPrefix);
         } else if (op.type == AssemblyOperation::SPLIT) {
-            if (!op.split.targetPids.empty()) {
-                for (int pid : op.split.targetPids) {
-                    SplitOperation s = op.split; s.targetPid = pid; s.targetPids = {};
-                    ok = assembler.applySplit(s);
-                    if (!ok) break;
-                }
-            } else {
-                ok = assembler.applySplit(op.split);
-            }
+            ok = assembler.applySplit(op.split);
         } else if (op.type == AssemblyOperation::MERGE) {
             ok = assembler.applyMerge(op.merge);
         } else if (op.type == AssemblyOperation::STRIP) {
@@ -826,7 +818,7 @@ int runAssemble(const std::string& configFile, const ConsoleOutput& console, boo
             ok = true;   // 아무것도 바꾸지 않는다 — 읽은 덱이 쓰기 경로를 그대로 지나간다
         }
 
-        if (!ok) return failRun(assembler.getErrorMessage());
+        if (!ok) return failRun((op.partNote.empty() ? "" : op.partNote + " — ") + assembler.getErrorMessage());
         // ★이 처리가 더한 요소 · 차수를 바꾼 요소에 이름을 단다 — 뒤 처리가 그것을 못 읽으면 그 이름으로 거절한다(사용자 결정 F2-2 · 2026-12-05)
         assembler.noteOpFinished(asm_opLabel(op));
 

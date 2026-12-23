@@ -40,6 +40,7 @@ from sqlalchemy import delete, func, select
 from app.config import settings
 from app.database import SessionLocal
 from app.models import Job, Session, SessionFile, User
+from app.runner import confine
 from app.shared import security, storage
 from app.worker import runner_loop as rl
 
@@ -58,6 +59,12 @@ _DECK = (
 )
 _DB_ARGS = {"config": {"model": "model.k", "output": "model_db.k",
                        "preset": "all", "dt": 0.001, "dt_plot": 0.01}}
+
+
+@pytest.fixture(autouse=True)
+def _fakes_are_readable(monkeypatch):
+    """대역 바이너리는 시험 폴더의 스크립트를 이 파이썬으로 부른다 — 가둔 채로도(`runner/confine.py`) 그 둘은 읽히게 한다."""
+    monkeypatch.setattr(settings, "confine_read_roots", ":".join([str(LAUNCH), sys.prefix, sys.base_prefix]))
 
 
 # ── 도우미 ─────────────────────────────────────────────────────────────────────
@@ -186,10 +193,8 @@ class _FakeProc:
         return w
 
 
-def test_v1_empty_setting_runs_the_binary_exactly_as_before(tmp_path, monkeypatch):
+def test_v1_empty_setting_runs_the_binary_directly_but_confined(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "job_launcher", "")
-    # 운영자가 스레드 수를 준 꼴 — 그때는 환경을 정말 건드리지 않는다(값이 없을 때는 4B 시험이 본다).
-    monkeypatch.setenv("OMP_NUM_THREADS", "3")
     seen = {}
 
     def fake_popen(cmd, **kw):
@@ -198,8 +203,10 @@ def test_v1_empty_setting_runs_the_binary_exactly_as_before(tmp_path, monkeypatc
 
     monkeypatch.setattr(rl.subprocess, "Popen", fake_popen)
     assert rl._run_blocking("J1", ["info", "m.k"], tmp_path, tmp_path / "o", tmp_path / "e") == 0
-    assert seen["cmd"] == [str(settings.kooremapper_bin), "info", "m.k"]
-    assert "env" not in seen["kw"], "설정이 비면 환경을 건드리지 않는다 — API 환경을 그대로 물려준다"
+    at = seen["cmd"].index("--")
+    assert seen["cmd"][at + 1:] == [str(settings.kooremapper_bin), "info", "m.k"], "가둔 뒤 도는 것은 원래 명령 그대로다"
+    assert seen["cmd"][:4] == [sys.executable, "-I", "-S", confine.confine_main.__file__]
+    assert seen["kw"]["stdin"] is subprocess.DEVNULL
     assert seen["kw"]["cwd"] == str(tmp_path)
     assert seen["kw"]["start_new_session"] is True and seen["kw"]["text"] is True
 
@@ -237,9 +244,12 @@ def test_k1_the_launcher_prefixes_the_original_command(tmp_path, monkeypatch):
     rl._run_blocking("J7", ["database", "/w/config.yaml"], tmp_path, tmp_path / "o", tmp_path / "e")
     assert seen["cmd"] == [
         "/opt/hw/forge-launch", "--app", "kooremapper prod",          # shlex.split — 따옴표가 산다
-        "--job-id", "J7", "--kind", "database",
-        "--", str(settings.kooremapper_bin), "database", "/w/config.yaml",
-    ]
+        "--job-id", "J7", "--kind", "database", "--",
+    ] + seen["cmd"][8:]
+    assert seen["cmd"][8:11] == [sys.executable, "-I", "-S"], "실행기가 띄우는 것은 가두는 기동기다(같은 이미지의 파이썬)"
+    assert seen["cmd"][-4:] == ["--", str(settings.kooremapper_bin), "database", "/w/config.yaml"]
+    tmp = seen["cmd"][seen["cmd"].index("--tmp") + 1]
+    assert Path(tmp).parent == settings.storage_dir / ".tmp", "임시 폴더는 다른 노드에서도 보이는 저장 루트 아래다"
     assert seen["kw"]["cwd"] == str(tmp_path) and seen["kw"]["start_new_session"] is True
 
 
@@ -287,8 +297,7 @@ def test_4b_without_a_launcher_the_job_gets_cores_over_slots(tmp_path, monkeypat
     rl._run_blocking("J4", ["map", "b.k", "f.k", "o.k"], tmp_path, tmp_path / "o", tmp_path / "e")
     env = seen["kw"]["env"]
     assert env["OMP_NUM_THREADS"] == "8", env.get("OMP_NUM_THREADS")
-    assert {k: v for k, v in env.items() if k != "OMP_NUM_THREADS"} == dict(os.environ), \
-        "더하는 것은 이 한 이름뿐이다 — 나머지는 API 환경을 그대로 물려준다"
+    assert {k: v for k, v in env.items() if k != "OMP_NUM_THREADS"} == confine.clean_env()
     assert rl._env_snapshot()["omp_num_threads"] == 8, "잡 진단에 실제로 준 값이 남는다"
 
 
@@ -304,7 +313,7 @@ def test_4b_an_operator_value_is_left_alone(tmp_path, monkeypatch):
     monkeypatch.setenv("OMP_NUM_THREADS", "3")
     seen = _capture_popen(monkeypatch)
     rl._run_blocking("J5", ["map", "b.k", "f.k", "o.k"], tmp_path, tmp_path / "o", tmp_path / "e")
-    assert "env" not in seen["kw"], "운영자가 준 값이 있으면 환경을 건드리지 않는다"
+    assert seen["kw"]["env"]["OMP_NUM_THREADS"] == "3", "운영자가 준 값이 있으면 그 값 그대로다"
     assert rl._env_snapshot()["omp_num_threads"] == "3"
 
 

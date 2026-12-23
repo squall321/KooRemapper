@@ -6,6 +6,7 @@
 #include "core/Element.h"
 #include "core/Vector3D.h"
 #include "cli/ConsoleOutput.h"
+#include "util/MidNodeOrder.h"   // 옛 차례 10 절점 사면체 경고
 #include "parser/DeckScan.h"           // 파트 · 섹션 번호 훑기(칸 폭 · 키워드)
 #include "parser/ElementCardLayout.h"  // deckFieldWidth · keywordFieldWidth · formatRealField
 #include "parser/IdAllocator.h"        // ids::limitWhy — 새 SECID 가 정수 상한을 넘을 때
@@ -222,6 +223,7 @@ int runExtractSurface(const std::string& solidFile,
     console.info("Loaded " + std::to_string(mesh.nodes.size()) + " nodes, " +
                  std::to_string(mesh.elements.size()) + " elements, " +
                  std::to_string(mesh.parts.size()) + " parts");
+    if (const std::string w = KooRemapper::midorder::tet10OrderWarning(mesh); !w.empty()) console.warning(w);
 
     // ★새 셸 파트(2026-11-22 · 사용자 결정 「셸 섹션까지 지어 넣는다」 · 「thickness · --thickness · 새 번호면 필수」) — --output-pid 가 솔리드
     //   덱(인클루드까지)에 이미 있는 파트 번호면 멈춘다(예전엔 rc 0 으로 그 번호의 *PART 를 하나 더 썼다). 새 번호에는 *PART 와

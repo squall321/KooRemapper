@@ -30,7 +30,8 @@ def _run(deck_a: Path, deck_b: Path | None, out: Path, p: dict) -> dict:
     if deck_b is not None:
         lines.append(f"compare: {surfmesh.yaml_path(deck_b)}")
     (out / "section.yaml").write_text("\n".join(lines) + "\n", encoding="utf-8")
-    res = run_kooremapper(["section", str(out / "section.yaml")], cwd=out, timeout=settings.surface_mesh_timeout_s)
+    res = run_kooremapper(["section", str(out / "section.yaml")], cwd=out, decks=[d for d in (deck_a, deck_b) if d],
+                          timeout=settings.surface_mesh_timeout_s)
     text = (res.stdout or "") + "\n" + (res.stderr or "")
     js, svg = out / "s_section.json", out / "s_section.svg"
     if res.exit_code == 0 and js.exists() and svg.exists():

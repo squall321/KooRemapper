@@ -5,6 +5,7 @@
 #include "util/YamlComment.h"
 #include "util/YamlUnknownKey.h"   // 모르는 키 경고 한 줄(D12)
 #include "cli/ConsoleOutput.h"
+#include "util/MidNodeOrder.h"   // 옛 차례 10 절점 사면체 경고
 
 #include <string>
 #include <vector>
@@ -344,6 +345,7 @@ int runDatabase(const std::string& yamlFile, ConsoleOutput& console) {
         }
     }
     modelFile.close();
+    if (const std::string w = KooRemapper::midorder::tet10OrderWarning(modelPath); !w.empty()) console.warning(w);
 
     std::set<std::string> existingKeywords;
     for (const auto& ln : rawLines) {

@@ -11,7 +11,7 @@ $#   nid               x               y               z
 *ELEMENT_SOLID
 $#   eid     pid      n1      n2      n3      n4      n5      n6      n7      n8
        1       1       1       2       3       4       4       4       4       4
-       2       1       1       2       3       5       5       5       5       5
+       2       1       1       3       2       5       5       5       5       5
 *PART
 TET part
 $#     pid     secid       mid

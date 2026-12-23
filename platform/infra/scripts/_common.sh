@@ -147,7 +147,9 @@ koorm_mcp_args() {
     --env "KOORM_MCP_PORT=${KOORM_MCP_PORT}"
     --env "MCP_HOST=${MCP_HOST:-127.0.0.1}"
     --env "MCP_ALLOWED_HOSTS=${MCP_ALLOWED_HOSTS:-}"
-    --env "KOORM_MCP_API_TIMEOUT_S=${KOORM_MCP_API_TIMEOUT_S:-}")
+    --env "KOORM_MCP_API_TIMEOUT_S=${KOORM_MCP_API_TIMEOUT_S:-}"
+    --env "KOORM_MCP_READ_ROOTS=${KOORM_MCP_READ_ROOTS:-}"
+    --env "KOORM_MCP_WRITE_ROOTS=${KOORM_MCP_WRITE_ROOTS:-}")
 }
 
 # 인스턴스가 떠 있는가 — **0 있음 · 1 없음 · 2 알 수 없음**(목록 조회 자체가 실패했다).

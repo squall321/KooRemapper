@@ -36,6 +36,8 @@
 #include "analysis/MaterialModel.h"
 #include "cli/ConsoleOutput.h"
 #include "util/Timer.h"
+#include "util/SolidWinding.h"       // 거울 · 매핑 부호 맞추기의 절점 차례 바꿈
+#include "mapper/SegmentFlip.h"      // 비친 솔리드의 면 묶음 절점 차례
 #include "util/Validator.h"
 #include <iostream>
 #include <filesystem>
@@ -271,6 +273,12 @@ int runMapping(const std::string& bentFile, const std::string& flatFile,
     console.success("Loaded " + std::to_string(flatMesh.getNodeCount()) + " nodes, " +
                    std::to_string(flatMesh.getElementCount()) + " elements");
 
+    // ★없는 파트 번호면 멈춘다(2026-12-22 · 사용자 결정 「모두 멈춘다」 — 예전엔 옮긴 절점 0 개로 rc 0 이거나 섞인 번호를 말없이 건너뛰었다)
+    if (const std::string why = ModelAssembler::missingPartsWhy("map", std::vector<int>(targetPids.begin(), targetPids.end()), flatFile, &flatMesh); !why.empty()) {
+        console.error(why);
+        return 1;
+    }
+
     // Validate flat mesh
     auto flatValidation = Validator::validateFlatMesh(flatMesh);
     if (!flatValidation.isValid) {
@@ -366,10 +374,10 @@ int runMapping(const std::string& bentFile, const std::string& flatFile,
     //     face of the bent target (e.g. inner vs outer surface swap)
     //   * detail handedness needs adjusting independent of bent location
     //
-    // HEX8 connectivity is also swapped on odd-parity flips so the
-    // detail's Jacobian sign is preserved through the mirror; the
-    // mapper's downstream sign-preservation logic then matches the
-    // mirrored-detail's signs to the bent's Jacobian as usual.
+    // The node order of every solid is also rewound on odd-parity flips
+    // (winding::flipAll) so the detail's Jacobian sign is preserved
+    // through the mirror; the mapper's downstream sign-preservation logic
+    // then matches the mirrored-detail's signs to the bent's Jacobian.
     //
     // Composition with bbox_align=source: BOTH transforms write into the
     // same temp .k file (path stored in scaledFlatTmpPath -- name kept
@@ -382,6 +390,7 @@ int runMapping(const std::string& bentFile, const std::string& flatFile,
     // Both can be combined; main.cpp's chain prestress wraps the second
     // step's mirror around the same flat ref.
     // -----------------------------------------------------------------
+    std::unordered_map<int, std::vector<std::string>> orthoExtra;   // `_ORTHO` 의 고친 덧카드(A · D) — 산출을 쓸 때 원문 대신 쓴다
     if (flipInputX || flipInputY || flipInputZ) {
         Vector3D fMin, fMax;
         flatMesh.calculateBoundingBox(fMin, fMax);
@@ -394,28 +403,28 @@ int runMapping(const std::string& bentFile, const std::string& flatFile,
             if (flipInputY) p.y = 2.0 * cy - p.y;
             if (flipInputZ) p.z = 2.0 * cz - p.z;
         }
-        // Odd-parity mirror inverts every HEX8 Jacobian. Swap
-        // bottom/top to restore positive winding so the source mesh
-        // analyzer sees a clean right-handed input.
+        // 홀수 축 거울은 모든 솔리드의 감김을 뒤집는다 — 절점 차례를 바꿔 되돌린다(2026-12-22 전엔 8 절점 육면체만)
         int parity = (flipInputX ? 1 : 0) + (flipInputY ? 1 : 0) + (flipInputZ ? 1 : 0);
         if ((parity % 2) != 0) {
-            for (auto& kv : flatMesh.elements) {
-                Element& e = kv.second;
-                if (e.type != ElementType::HEX8) continue;
-                std::array<int, 8> orig = e.nodeIds;
-                e.nodeIds[0] = orig[4]; e.nodeIds[1] = orig[5];
-                e.nodeIds[2] = orig[6]; e.nodeIds[3] = orig[7];
-                e.nodeIds[4] = orig[0]; e.nodeIds[5] = orig[1];
-                e.nodeIds[6] = orig[2]; e.nodeIds[7] = orig[3];
+            const std::string why = winding::flipAll(flatMesh);
+            if (!why.empty()) {
+                console.error("flip_input: " + why + " — 출력 파일을 쓰지 않았습니다");
+                return 1;
             }
         }
+        // `_ORTHO` 의 A · D(전역 벡터)도 거울 — 매핑이 잰 국소 회전은 뒤집은 평판부터라 이 거울을 모른다(2026-12-22)
+        const double R[3][3] = {{flipInputX ? -1.0 : 1.0, 0, 0}, {0, flipInputY ? -1.0 : 1.0, 0}, {0, 0, flipInputZ ? -1.0 : 1.0}};
+        for (auto& [eid, v] : flatMesh.elementVariants)
+            if (v.kw >= 0 && v.extra.size() >= 2 && ortho_rot::isOrthoKeyword(flatMesh.variantKeywords[static_cast<size_t>(v.kw)]) &&
+                ortho_rot::rotatePair(v.extra[0], v.extra[1], R, v.fw))
+                orthoExtra[eid] = v.extra;
         std::string axes;
         if (flipInputX) axes += "X";
         if (flipInputY) axes += "Y";
         if (flipInputZ) axes += "Z";
         console.info("Input mirror: detail flat " + axes +
                      " axis flipped before mapping" +
-                     ((parity % 2) != 0 ? " (HEX8 connectivity swapped, parity restored)" : ""));
+                     ((parity % 2) != 0 ? " (solid connectivity swapped, parity restored)" : ""));
     }
 
     // If detail flat got pre-processed (bbox_align=source and/or
@@ -434,7 +443,7 @@ int runMapping(const std::string& bentFile, const std::string& flatFile,
         KFileWriter w;
         // 앞처리한 기준은 평판의 카드(*PART · *SECTION · *MAT …)를 그대로 옮긴다 — 고리가 원래 평판과 같은 K-파일 재료를 본다.
         // ★뒤집어도(flip_input) 싣는다(2026-11-07 · 사용자 결정 「뒤집어도 재질을 싣는다」) — 예전엔 메시만 써서 E · nu 를 주지 않은
-        //   고리가 조용히 변형률만 냈다. 절점 · 솔리드 요소는 뒤집은 메시에서(HEX8 차례 바꿈 포함), 나머지 카드는 평판 그대로다
+        //   고리가 조용히 변형률만 냈다. 절점 · 솔리드 요소는 뒤집은 메시에서(절점 차례 바꿈 포함), 나머지 카드는 평판 그대로다
         std::error_code tec;
         const bool tempExisted = std::filesystem::exists(scaledFlatTmpPath, tec);
         // 쓰기 실패는 아래 [WARN] 으로 견딘다(고리 prestress 가 원래 평판을 쓴다 · 산출과 무관) — 공용 쓰기 실패 기록에 남기지 않는다
@@ -462,7 +471,7 @@ int runMapping(const std::string& bentFile, const std::string& flatFile,
     remapper.setFlatMesh(&flatMesh);
     remapper.setForcePositive(forcePositive);
     if (forcePositive) {
-        console.info("Force-positive mode: result HEX8 Jacobians will be made positive "
+        console.info("Force-positive mode: result solid Jacobians will be made positive "
                      "regardless of source winding.");
     }
     remapper.setOutputFlip(flipX, flipY, flipZ);
@@ -472,7 +481,7 @@ int runMapping(const std::string& bentFile, const std::string& flatFile,
         if (flipY) axes += "Y";
         if (flipZ) axes += "Z";
         console.info("Output mirror: " + axes +
-                     " axis flipped (HEX8 connectivity swapped to preserve handedness if needed).");
+                     " axis flipped (solid connectivity swapped to preserve handedness if needed).");
     }
     if (!targetPids.empty()) {
         remapper.setTargetPids(targetPids);
@@ -626,7 +635,7 @@ int runMapping(const std::string& bentFile, const std::string& flatFile,
     // ★`_ORTHO` 의 재질 방향(A · D — 전역 벡터)을 형상과 함께 돌린다(2026-12-04 · 사용자 결정 「형상과 함께 돌린다」) — 요소마다 평판 · 굽은
     //   요소 틀(평판 요소의 절점 1 · 2 · 4 — 같은 절점 번호)로 국소 회전 R = T_후 · T_전ᵀ 을 재 덧카드의 A · D 줄만 R 로. d 가 0(A1 = BETA)
     //   이면 그대로. 예전엔 원문 그대로 두어 굽은 판의 재질 축이 평판의 전역 방향에 남았다
-    std::unordered_map<int, std::vector<std::string>> orthoExtra;
+    //   거울(뒤집기)이 끼면 R 에 거울도 담긴다(2026-12-22) — 입력 거울만으로 바뀐 A · D 는 위에서 이미 담았다
     {
         const Mesh& res = remapper.getResult();
         std::vector<int> failed;
@@ -640,10 +649,21 @@ int runMapping(const std::string& bentFile, const std::string& flatFile,
                             ")는 요소 틀(절점 1 · 2 · 4)을 세울 수 없어 A · D 를 그대로 두었다");
         writer.setVariantExtraOverride(&orthoExtra);
     }
+    // ★형상이 비친 솔리드의 면(`*SET_SEGMENT` · `*LOAD_SEGMENT` …)은 절점 차례도 뒤집어 법선이 요소의 바깥(안)을 그대로 보게 한다(2026-12-22 ·
+    //   사용자 결정 「면 차례도 같이 뒤집는다」) — 예전엔 그 면에 건 압력이 반대로 작용했다
+    SegmentFlip segments;
+    writer.setSourceEdit([&](const std::vector<std::string>& lines, std::unordered_map<size_t, std::string>& newLine, std::string& why) {
+        const bool inputMirrored = ((flipInputX ? 1 : 0) + (flipInputY ? 1 : 0) + (flipInputZ ? 1 : 0)) % 2 == 1;
+        segments = flipSegments(flatFile, lines, flatMesh, remapper.getResult(), inputMirrored, newLine);
+        why = segments.refusal;
+        return why.empty();
+    });
     if (!writer.writeFileWithSource(outputFile, remapper.getResult(), flatFile, true)) {
         console.error("Failed to write output: " + writer.getErrorMessage());
         return 1;
     }
+    if (!segments.reversed.empty()) console.info(segments.reversed);
+    if (!segments.warning.empty()) console.warning(segments.warning);
     console.success("Output written successfully");
 
     timer.stop();
@@ -1002,6 +1022,8 @@ int runStrain(const std::string& refFile, const std::string& defFile,
     }
     console.success("Loaded " + std::to_string(defMesh.getNodeCount()) + " nodes, " +
                    std::to_string(defMesh.getElementCount()) + " elements");
+    for (const auto& [name, m] : {std::make_pair(refFile, &refMesh), std::make_pair(defFile, &defMesh)})
+        if (const std::string w = KooRemapper::midorder::tet10OrderWarning(*m); !w.empty()) console.warning(name + " — " + w);
     // 빈 메시는 잴 것이 없다 — 예전엔 rc 0 으로 머리 한 줄뿐인 CSV 를 썼다(주 덱이 `*INCLUDE` 뿐일 때 · 2026-11-21)
     for (const auto& why : {KooRemapper::include_scan::emptyMeshWhy(refFile, refMesh.getNodeCount(), refMesh.getElementCount()),
                             KooRemapper::include_scan::emptyMeshWhy(defFile, defMesh.getNodeCount(), defMesh.getElementCount())}) {
@@ -1344,6 +1366,8 @@ int runPrestress(const std::string& refFile, const std::string& defFile,
     }
     console.success("Loaded " + std::to_string(defMesh.getNodeCount()) + " nodes, " +
                    std::to_string(defMesh.getElementCount()) + " elements");
+    for (const auto& [name, m] : {std::make_pair(refFile, &refMesh), std::make_pair(defFile, &defMesh)})
+        if (const std::string w = KooRemapper::midorder::tet10OrderWarning(*m); !w.empty()) console.warning(name + " — " + w);
 
     // Validate mesh pair
     std::string validationError;

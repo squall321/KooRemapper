@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.models import User
-from app.runner import catalog
+from app.runner import catalog, confine
 from app.shared.auth import get_current_user
 from app.shared.responses import ok
 
@@ -39,12 +39,15 @@ class ValidateBody(BaseModel):
 @router.post("/operations/{op}/validate")
 async def validate_operation(op: str, body: ValidateBody, _user: User = Depends(get_current_user)):
     """인자를 내기 전에 서버 검사만 돌린다 — 잡 생성이 422 로 거절하는 인자 검사(`kooremapper_core.catalog.validate_args` — 꼴 ·
-    필수 · enum · pattern · 모르는 인자)와 같은 한 자리다. 콘솔의 키를 아는 편집기가 제출 전에 부른다(편집기의 모르는 키 · 꼴 의심은 경고일
+    필수 · enum · pattern · 모르는 인자)와 세션 폴더 밖 경로 검사(`confine.outside_args`)다. 콘솔의 키를 아는 편집기가 제출 전에 부른다(편집기의 모르는 키 · 꼴 의심은 경고일
     뿐이고, 막는 것은 여기서 나온 오류뿐이다). 세션 · 파일 · gmsh · 인클루드 검사는 잡 생성 때 그대로 한다. 읽기만 한다 — MCP 도구는 없다
     (run_operation 이 같은 검사를 거친다)."""
-    if catalog.get_operation(op) is None:
+    entry = catalog.get_operation(op)
+    if entry is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"알 수 없는 오퍼레이션: {op}")
     errs = catalog.validate_args(op, body.args)
+    if entry.get("invocation") != "external":
+        errs = [*errs, *(f"세션 폴더 밖을 가리킵니다: {b} — {confine.RULE}" for b in confine.outside_args(body.args))]
     return ok({"operation": op, "valid": not errs, "errors": errs},
               message="인자 검사 통과" if not errs else f"인자 검증 실패 {len(errs)}건")
 
