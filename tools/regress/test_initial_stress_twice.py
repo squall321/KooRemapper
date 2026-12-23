@@ -102,6 +102,7 @@ def stresses(path, seen=None):
         kw, rows, fw = "", [], w
 
         def close():
+            nonlocal w
             k = kw.rstrip("+%-")
             if k in (SOL, SHL):
                 i = 0
@@ -115,11 +116,13 @@ def stresses(path, seen=None):
                         n = np * nt * (1 + math.ceil(nh / 8))
                     got[k == SOL, eid].append([float(x or 0) for x in cut(rows[i + 1], fw, 7)])
                     i += 1 + n
-            elif k == "*INCLUDE":
+            elif k == "*INCLUDE":                                  # 이름 끝의 + — 그 파일은 모두 20 칸이다
+                was, w = w, fw
                 for r in rows:
                     walk(os.path.join(os.path.dirname(path), r.strip()))
+                w = was
 
-        for l in open(p, encoding="utf-8", errors="replace"):
+        for l in open(p, encoding="utf-8-sig", errors="replace"):
             l = l.rstrip("\r\n")
             if l[:1] == "*":
                 close()
@@ -208,6 +211,7 @@ def main():
         d = room({"m.k": deck(have), "w.dat": DAT})
         rc, out = asm(d, "m.k", OP["squeeze"] + OP["formstrain"])
         check("A 솔리드와 셸을 함께 쓰는 실행 — 둘을 갈라 센다(26 · 20 · 6)", rc == 0 and warned(out) == doubled(d + "/o.k") == (26, 20, 6), (rc, warned(out), doubled(d + "/o.k"), out[-300:]))
+        check("A 첫 요소는 솔리드의 가장 작은 번호", "첫 요소 1)" in out, out[-300:])
         fine = "  - type: offset\n    source_pid: 3\n    element_type: solid\n    offset_direction: +normal\n    prestress_mode: dual_offset\n    inner_offset: -0.5\n    outer_offset: 0.5\n    new_pid: 10\n" \
                "    material_card: |\n      *MAT_ELASTIC\n           @MID@  7.85E-09    210000       0.3\n"
         rc, out = asm(d, "m.k", fine, "f")
@@ -283,6 +287,16 @@ def main():
         d = room({"m.k": deck(["*INCLUDE", "i.k"]), "i.k": inc, "sq.yaml": "parts:\n  - pid: 1\n    eps_x: -0.02\n    eps_y: 0.0\n    eps_z: 0.0\n" + MAT})
         rc, out = run(d, "squeeze", "m.k", "sq.yaml", "o")
         check("E squeeze · 기존 카드가 인클루드에 — 3 요소", rc == 0 and warned(out) == (3, 3, 0) == doubled(d + "/o.k") and "i.k" in out, (rc, out[-400:]))
+        sq = "parts:\n  - pid: 1\n    eps_x: -0.02\n    eps_y: 0.0\n    eps_z: 0.0\n" + MAT
+        for name, files, known in (
+                ("첫 *END 뒤의 카드", {"m.k": deck() + "\n".join(solid_cards(range(1, 9)) + ["*END"]) + "\n"}, None),
+                ("LONG 덱", {"m.k": deck(solid_cards((5, 6), 20), 20, "*KEYWORD LONG=Y")}, (2, 2, 0)),
+                ("`*INCLUDE +` 가 끌어온 20 칸 카드", {"m.k": deck(["*INCLUDE +", "i.k"]), "i.k": "\n".join(solid_cards((9, 10), 20) + ["*END"]) + "\n"}, (2, 2, 0)),
+                ("BOM 으로 시작하는 인클루드", {"m.k": deck(["*INCLUDE", "i.k"]), "i.k": "\ufeff" + "\n".join(solid_cards((9, 10)) + ["*END"]) + "\n"}, (2, 2, 0))):
+            d = room(dict(files, **{"sq.yaml": sq}))
+            rc, out = run(d, "squeeze", "m.k", "sq.yaml", "o")
+            check("E squeeze · %s — 경고의 수 = 산출에서 센 수(%s)" % (name, known and known[0]), rc == 0 and warned(out) == known == doubled(d + "/o.k") and
+                  ("두 벌" in out) == bool(known) and "읽지 못했다" not in out, (rc, warned(out), doubled(d + "/o.k"), out[-400:]))
         d = room({"m.k": deck(have), "sq.yaml": "strain_mode: true\nparts:\n  - pid: 1\n    eps_x: -0.02\n    eps_y: 0.0\n    eps_z: 0.0\n"})
         rc, out = run(d, "squeeze", "m.k", "sq.yaml", "o")
         check("E squeeze strain_mode — 응력을 쓰지 않으므로 경고 없음", rc == 0 and "두 벌" not in out, (rc, out[-300:]))
@@ -292,6 +306,11 @@ def main():
         rc, out = run(d, "prestress", "ref.k", "def.k", "o.dynain")
         check("E prestress — 변형 메시의 카드(주 덱 5 · 인클루드 3)와 겹친 8 요소 · strip 을 권한다", rc == 0 and warned(out) == (8, 8, 0) == doubled(d + "/o.k") and
               "strip 으로 지우고" in out and "flatten_includes: true" in out, (rc, warned(out), out[-400:]))
+        thin = box((), 0.0).replace("0.500000", "0.250000")     # 위층 16 요소의 두께가 0 — 셈하지 못해 카드를 쓰지 않는다
+        d2 = room({"ref.k": thin, "def.k": box(solid_cards(range(1, 21)), 0.01)})
+        rc, out = run(d2, "prestress", "ref.k", "def.k", "o.dynain")
+        check("E prestress — 셈하지 못해 카드를 안 쓴 요소는 세지 않는다(20 가운데 16)", rc == 0 and warned(out) == (16, 16, 0) == doubled(d2 + "/o.k"),
+              (rc, warned(out), doubled(d2 + "/o.k"), out[-300:]))
         rs, os_ = run(d, "strip", "s.yaml")
         r2, o2 = run(d, "prestress", "ref.k", "stripped.k", "p.dynain")
         r3, o3 = run(d, "prestress", "ref.k", "clean.k", "q.dynain")

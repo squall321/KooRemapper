@@ -273,6 +273,11 @@ def main():
         r = strict(o) if rc == 0 else (9, 0, "")
         check("★C-4 첫 솔리드 블록이 `%%` 인 8 칸 덱 — 그 뒤에 여는 `_H20` 블록은 덱 폭(8 칸)으로(예전엔 접미사 없이 열 칸)" % (), rc == 0 and h == [S + " %", H, S] and
               len(add) == 1 and mids_ok(add[0], n) and r[:2] == (0, 5), (h, r[2][-300:]))
+        rc, out, o = asm(Deck(second=(1,), w=10).text(head="*KEYWORD I10=Y"), OFF % 1)
+        c, n, s, h = parse(o)
+        add = [v for v in c if v[3] not in (1, 2)]
+        check("C-4 I10 덱의 2차 offset — 새 층의 `_H20` 블록도 열 칸", rc == 0 and h == [S, H] and len(add) == 1 and mids_ok(add[0], n) and strict(o)[:2] == (0, 5),
+              (rc, h, out[-300:]))
         conv = Deck().text(blocks=[("*ELEMENT_SOLID_H8TOH20", [1, 3], 8, []), (S, [2, 4], 8, [])], elform={1: 23})
         rc, out, o = asm(conv, HEX % 1)
         c, n, s, h = parse(o)
@@ -412,6 +417,12 @@ def main():
             o = os.path.join(d, "t20_sq.k" if tag == "squeeze" else "t20_map.k")
             check("G-4 %s — ELFORM 27 의 20 절점 사면체는 `_H20` 이 아니다(맨 블록 그대로)" % tag, rc == 0 and H not in read(o) and
                   read(o).count(S + "\n") == 1 and "".join("%8d" % v for v in range(11, 21)) in read(o), (rc, out[-300:]))
+        g.co = [(i % 4 * 0.5, i // 4 * 0.5, 0.1 * i) for i in range(27)] + g.co[20:]
+        g.el = [(1, 1, list(range(1, 28))), (2, 2, list(range(28, 36)))]
+        write(os.path.join(d, "h27.k"), g.text(blocks=[(S, [1, 2], 8, [])], elform={1: 24, 2: 1}))
+        rc, out = run(binary, d, "squeeze", "h27.k", "t20.yaml", "h27_sq")
+        check("G-6 27 절점 육면체(ELFORM 24)는 맨 블록 그대로 — `_H20` 이 아니다", rc == 0 and H not in read(os.path.join(d, "h27_sq.k")) and
+              "".join("%8d" % v for v in range(21, 28)) in read(os.path.join(d, "h27_sq.k")), (rc, out[-300:]))
 
         # ── H
         oldt, newt = [q.text(blocks=[(k, [1], 8, []), (S, [2], 8, []), (k, [3], 8, []), (S, [4], 8, [])]) for k in (S, H)]

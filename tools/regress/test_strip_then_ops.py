@@ -202,8 +202,7 @@ def main():
         check("D-13 절점 칸이 모자란 카드가 남으면 거절 — rc 1 · 옛 산출 그대로", rc == 1 and sh is None and "모자란 요소 카드 1개" in out, (rc, out[-300:]))
         nopart = deck(1).replace("*PART\np1\n" + I10(1, 1, 1) + "\n", "")      # 솔리드 넷이 *PART 카드가 없는 PID 4 를 쓴다
         nopart = "\n".join(l[:8] + I8(4) + l[16:] if len(l) == 80 and l[8:16] == I8(1) else l for l in nopart.split("\n"))
-        OPS["restack2"] = OPS["restack"].replace("target_pid: 1", "target_pid: 2")
-        rc, sh, out = chain(b, d + "/w", nopart, ["*ELEMENT_SHELL", "restack2"])
+        rc, sh, out = chain(b, d + "/w", nopart, ["*ELEMENT_SHELL", "offset"])
         check("D-14 겹쳐 가려졌던 요소의 PID(카드 없는 4)를 새 파트에 다시 내지 않는다",
               rc == 0 and sh and sh[1]["SOLID", 4] == 4 and max(p for _, p in sh[1]) > 4, (rc, sh and dict(sh[1]), out[-300:]))
     finally:

@@ -329,8 +329,10 @@ def sec_f(d):
     check("F 파트 2 의 아랫면(안쪽으로 감았다) — 합 +10", rc == 0 and got == (1, 10.0, 10.0), (rc, got, out[-300:]))
     rc, got, out, _ = go([(5, 6, 7, 7), (5, 8, 7, 7)], P10)
     check("F 세모 둘 가운데 하나만 거꾸로 — 면 2 · 합 -10(전엔 0)", rc == 0 and got == (2, -10.0, 10.0), (rc, got, out[-300:]))
-    rc, got, out, _ = go([(5, 7, 6, 0), (5, 8, 7, 0)], P10)
-    check("F 넷째 칸이 0 인 세모 둘을 거꾸로 — 면 2 · 합 -10", rc == 0 and got == (2, -10.0, 10.0), (rc, got, out[-300:]))
+    rc, got, out, t = go([(5, 7, 6, 0), (5, 8, 7, 0)], P10)
+    zero = [l for l in t.split("Load_PID")[1].split("\n") if l[:1] == " "][1:3] if t else []
+    check("F 넷째 칸이 0 인 세모 둘을 거꾸로 — 면 2 · 합 -10 · 넷째 칸은 0 그대로", rc == 0 and got == (2, -10.0, 10.0) and
+          zero == [f.card(5, 6, 7, 0), f.card(5, 7, 8, 0)], (rc, got, zero, out[-300:]))
     # 음의 야코비안(절점 차례가 뒤집힌) 육면체 — 바깥은 요소 중심에서 먼 쪽이다
     flip = [l.replace("".join("%8d" % n for n in range(1, 9)), "".join("%8d" % n for n in (5, 6, 7, 8, 1, 2, 3, 4))) for l in f.mesh()]
     rc, got, out, _ = go([IN1], P10, mesh=flip)
@@ -351,6 +353,13 @@ def sec_f(d):
     for q, want in ((OUT1, -10.0), (IN1, 10.0)):
         rc, got, out, _ = go([q], P10, mesh=two)
         check("F 제 파트의 요소가 양쪽에 있는 면은 적힌 감김 그대로(합 %+g)" % want, rc == 0 and got == (1, want, 10.0), (rc, got, out[-300:]))
+    # 요소가 주 덱과 인클루드에 나뉜 파트 — 그 면의 요소가 인클루드에 있어도 바깥을 안다
+    part = f.mesh()
+    at = part.index("*ELEMENT_SOLID") + 1
+    write(d, "i.k", ["*KEYWORD", "*ELEMENT_SOLID", part[at], "*END"])
+    part[at] = "".join("%8d" % v for v in (9, 1, 17, 18, 19, 20, 21, 22, 23, 24))
+    rc, got, out, _ = go([IN1], P10, mesh=part + ["*INCLUDE", "i.k"])
+    check("F 그 면의 요소가 인클루드에 있는 파트 — 합 -10", rc == 0 and got == (1, -10.0, 10.0) and "나뉘어 있어" in out, (rc, got, out[-300:]))
     # assemble — 같은 실행의 contact create 가 낸 세그먼트
     write(d, "m.k", f.mesh() + ["*END"])
     for part, want in ((1, -10.0), (2, 10.0)):
