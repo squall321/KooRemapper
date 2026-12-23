@@ -831,7 +831,7 @@ int runAle(const std::string& yamlFile, ConsoleOutput& console) {
     {
         size_t before = lines.size();
         lines = kw_removeKeyword(lines, "*CONTROL_ALE");
-        if (lines.size() < before) console.println("[WARNING]  Existing *CONTROL_ALE replaced.");
+        if (lines.size() < before) console.warning("[ale] Existing *CONTROL_ALE replaced.");
     }
     insertCards += ale_generateControlALE(dct, nadv, meth);
     console.println("[ale] Inserted : *CONTROL_ALE (DCT=" + std::to_string(dct) +
@@ -840,7 +840,7 @@ int runAle(const std::string& yamlFile, ConsoleOutput& console) {
     {
         size_t before = lines.size();
         lines = kw_removeKeyword(lines, "*ALE_MULTI-MATERIAL_GROUP");
-        if (lines.size() < before) console.println("[WARNING]  Existing *ALE_MULTI-MATERIAL_GROUP replaced.");
+        if (lines.size() < before) console.warning("[ale] Existing *ALE_MULTI-MATERIAL_GROUP replaced.");
     }
     insertCards += ale_generateAMMG(alePids);
     console.println("[ale] Inserted : *ALE_MULTI-MATERIAL_GROUP (" +
@@ -849,7 +849,7 @@ int runAle(const std::string& yamlFile, ConsoleOutput& console) {
     {
         size_t before = lines.size();
         lines = kw_removeKeyword(lines, "*ALE_REFERENCE_SYSTEM_GROUP");
-        if (lines.size() < before) console.println("[WARNING]  Existing *ALE_REFERENCE_SYSTEM_GROUP replaced.");
+        if (lines.size() < before) console.warning("[ale] Existing *ALE_REFERENCE_SYSTEM_GROUP replaced.");
     }
     insertCards += ale_generateRefSystem();
     console.println("[ale] Inserted : *ALE_REFERENCE_SYSTEM_GROUP (PRTYPE=4)");
@@ -886,7 +886,7 @@ int runAle(const std::string& yamlFile, ConsoleOutput& console) {
         console.println("[ale] Inserted : *INITIAL_DETONATION (PID=" +
             std::to_string(detPid) + ")");
     } else if (hasHe && !hasDet) {
-        console.println("[WARNING]  HE preset used but no 'detonation:' section in YAML");
+        console.warning("[ale] HE preset used but no 'detonation:' section in YAML");
     }
 
     // 지은 카드는 LONG 덱이면 20 칸으로 넓히고, 베낀 섹션은 그대로 — 둘을 넓히지 않는 길로 넣는다(베낀 줄을 다시 넓히면 깨진다)

@@ -468,6 +468,8 @@ op 이 읽지 않는 키를 YAML 에 적으면 키마다 `[WARN]` 한 줄을 내
 - 회귀 `test_yaml_unknown_keys.py`(도움말 사례 전부가 「모르는 키」 줄 없이 돈다 · op 마다 오타 한 줄).
 - **플랫폼에서는 `[WARN]` 줄이 작업의 경고 목록(`warnings`)에도 실립니다**(2026-12-23 · 사용자 결정 · 모든 op 공통) — 앞의 20줄까지이고, 넘으면 남은 수를 한 줄로 적습니다(같은 글은 한 번 ·
   한 줄 400자까지 · 세션 폴더의 경로는 세션 기준 이름). 작업의 상태와 종료 코드는 그대로이고, 실패한 작업에도 실립니다. 예전에는 로그를 열어야 보였습니다.
+  경고의 글머리는 모든 op 에서 `[WARN]` 하나입니다(2026-12-23 — 전엔 약 30 곳이 `[WARNING]` · `[matdb] WARNING:` 꼴이라 여기에 실리지 않았습니다 · 회귀 `test_warn_tag.py`).
+  절점이나 재질마다 한 줄씩 내던 두 경고(두께 식이 0 이하인 절점 · DB 에 짝이 없는 재질)는 한 줄로 모았습니다.
 - 플랫폼 카탈로그(콘솔 op 편집기 · MCP 가 읽는 키 표)는 이 아는 키 표와 견준다(2026-12-04 · 회귀 `test_catalog_key_tables.py` —
   표에 있는 키가 카탈로그에 없으면 빨갛다). 단독 명령의 공통 머리 · `assemble` 의 `operations[]` 항목 키 · `meshfix` 구역 · `matswap` 맨 위
   키 … 148 개를 그때 채웠다.
@@ -3645,7 +3647,7 @@ materials:                # 개별 규칙 (선택)
 | 5 | 그래도 없음 | — | **3 에서 푼 경로**를 찍고 종료 코드 1 |
 
 - 4 번은 `database: material_db.json` 처럼 **번들 DB 이름만 적던 예전 사용법을 보존**하려고 둔 단계입니다.
-  폴백이 일어나면 그 사실을 로그로 남깁니다 — `[matdb] WARNING: '<YAML폴더>/material_db.json' not found - using bundled '<번들경로>'`.
+  폴백이 일어나면 그 사실을 로그로 남깁니다 — `[WARN] [matdb] '<YAML폴더>/material_db.json' not found - using bundled '<번들경로>'`.
 - **폴더가 붙은 상대 경로는 4 번을 거치지 않습니다.** `database: nope/material_db.json` 처럼 오타가 난 경로를
   조용히 다른 DB 로 바꿔치기하지 않고 `[ERROR] [matdb] ERROR: Cannot load database from: <YAML폴더>/nope/material_db.json` 으로 죽습니다.
   예전에는 이 값이 작업 폴더 기준으로 풀려 종종 rc=0 으로 **엉뚱한 DB** 를 읽었습니다.
@@ -3914,7 +3916,7 @@ FORMING_NODES_TO_SURFACE
 > 시작해야 해서 플랫폼(키를 `type` 부터 씁니다)에서 type 을 준 create 가 늘 「YAML has no contact actions」 였습니다) · 모르는 action ·
 > 빠진 action 은 덱을 건드리기 전에 rc=1 입니다(예전엔 경고만 하고 rc 0).
 
-`assemble` 도 같은 문구를 찍습니다(그 파일 관례대로 접두어는 `[WARNING] `). 즉 **오타는 LS-DYNA 가 잡습니다.**
+`assemble` 도 같은 문구를 찍습니다. 즉 **오타는 LS-DYNA 가 잡습니다.**
 
 > **`assemble` 의 contact 도 단독 `contact` 와 같은 카드를 씁니다**: 약칭 표가 같고(2026-09-18 — 예전엔 `assemble` 에만
 > `tied_thermal`/`thermal`/`tiebreak` 가 없어 `*CONTACT_THERMAL` 이 나갔습니다), Card 3 뒤에 필수 카드가 있는 형 —

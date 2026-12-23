@@ -39,12 +39,12 @@ bool WarpageGrid::loadFromFile(const std::string& filepath, double maskValue, do
         int maskedCount = countMaskedCells(maskValue);
         double maskedRatio = static_cast<double>(maskedCount) / (nRows_ * nCols_);
         if (maskedRatio > 0.5) {
-            std::cerr << "[WARNING] Warpage: " << (maskedRatio * 100) << "% of data is masked\n";
+            std::cerr << "[WARN] Warpage: " << (maskedRatio * 100) << "% of data is masked\n";
         }
 
         // 5. 격리된 마스킹 영역 감지
         if (detectIsolatedMaskedRegions(maskValue)) {
-            std::cerr << "[WARNING] Isolated masked regions detected - interpolation may fail\n";
+            std::cerr << "[WARN] Isolated masked regions detected - interpolation may fail\n";
         }
 
         // 6. 마스킹 보간
@@ -63,7 +63,7 @@ bool WarpageGrid::loadFromFile(const std::string& filepath, double maskValue, do
         auto [minVal, maxVal] = getDataRange();
         std::cout << "[INFO] Warpage data range: [" << minVal << ", " << maxVal << "]\n";
         if (std::abs(maxVal - minVal) < 1e-12) {
-            std::cerr << "[WARNING] Warpage data is nearly constant (no variation)\n";
+            std::cerr << "[WARN] Warpage data is nearly constant (no variation)\n";
         }
 
         return true;

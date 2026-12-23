@@ -28,7 +28,7 @@
        <exe>/../materials/)에서 같은 이름을 찾는다. 절대 경로는 그대로, 키를 생략하면 예전처럼 번들.**
        폴백을 경로 모양 없이 허용하면 '../matz/material_db.json' 같은 오타가 조용히 번들 DB 로
        바꿔치기되어 틀린 재질로 계산이 끝났다 — 폴더가 붙은 상대 경로는 예전처럼 rc=1 이고,
-       폴백이 일어나면 WARNING 을, 성공하면 읽은 파일 경로를 반드시 찍는다.
+       폴백이 일어나면 [WARN] 을, 성공하면 읽은 파일 경로를 반드시 찍는다.
   [H5] rbe 의 mode 에 D1 검증이 없어 'mode: bogus' 가 조용히 face 모드로 돌며 rc=0 이었다
        (아래 분기가 'spider' 만 갈라내고 나머지를 전부 face 로 흘린다). select 와 같은 규칙으로 거절한다.
   [H6] assemble 의 contact create 에 단독 contact 가 가진 별칭 tied_thermal / thermal / tiebreak 가
@@ -331,8 +331,8 @@ def body(binary, gmsh, tmp):
         check("matdb: YAML 폴더에 없으면 번들(materials/) 에서 같은 이름을 찾는다",
               rc == 0 and os.path.exists(os.path.join(data, "md_bundle.k")), f"rc={rc} {out[-250:]}")
         # (5a) 폴백은 조용히 일어나면 안 된다 — 어느 파일을 읽었는지 로그에 남아야 한다
-        check("matdb: 번들 폴백이 WARNING 으로 찍힌다 (적은 자리에 없었다는 단서)",
-              "[matdb] WARNING:" in out and "using bundled" in out
+        check("matdb: 번들 폴백이 [WARN] 으로 찍힌다 (적은 자리에 없었다는 단서)",
+              "[WARN] [matdb] '" in out and "using bundled" in out
               and "cfg/material_db.json" in out, out[-400:])
         check("matdb: 성공 로그가 실제로 읽은 파일 경로를 남긴다",
               "materials from materials/material_db.json" in out, out[-400:])
@@ -342,7 +342,7 @@ def body(binary, gmsh, tmp):
         check("matdb: 'database: ../matz/material_db.json' (없는 폴더) 는 번들 폴백 없이 rc=1",
               rc == 1 and "Cannot load database from: cfg/../matz/material_db.json" in out
               and not os.path.exists(os.path.join(data, "md_typo.k")), f"rc={rc} {out[-300:]}")
-        check("matdb: 폴더 붙은 오타에 폴백 WARNING 도 'Loaded' 도 찍히지 않는다",
+        check("matdb: 폴더 붙은 오타에 폴백 [WARN] 도 'Loaded' 도 찍히지 않는다",
               "using bundled" not in out and "Loaded" not in out, out[-300:])
         # (6) 키를 생략하면 예전처럼 번들
         write(os.path.join(cfg, "md6.yaml"),

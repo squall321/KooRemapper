@@ -506,7 +506,7 @@ static bool cs_convertOneCnrb(
     // --- 1. Gather hole nodes ---
     auto sit = nodeSets.find(cnrb.nsid);
     if (sit == nodeSets.end() || sit->second.empty()) {
-        console.println("[cnrb2solid] WARNING: NSID=" + std::to_string(cnrb.nsid) +
+        console.warning("[cnrb2solid] NSID=" + std::to_string(cnrb.nsid) +
                         " not found or empty, skipping PID=" + std::to_string(cnrb.pid));
         return false;
     }
@@ -518,7 +518,7 @@ static bool cs_convertOneCnrb(
         if (nit != allNodes.end()) pts.push_back(nit->second);
     }
     if (pts.size() < 4) {
-        console.println("[cnrb2solid] WARNING: PID=" + std::to_string(cnrb.pid) +
+        console.warning("[cnrb2solid] PID=" + std::to_string(cnrb.pid) +
                         " has too few nodes (" + std::to_string(pts.size()) + "), skipping");
         return false;
     }
@@ -571,7 +571,7 @@ static bool cs_convertOneCnrb(
     std::sort(zLevels.begin(), zLevels.end());
 
     if (zLevels.size() < 2) {
-        console.println("[cnrb2solid] WARNING: PID=" + std::to_string(cnrb.pid) +
+        console.warning("[cnrb2solid] PID=" + std::to_string(cnrb.pid) +
                         " has only 1 Z-level, skipping");
         return false;
     }

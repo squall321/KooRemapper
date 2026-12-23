@@ -274,7 +274,7 @@ inline void kw_checkShellElform(std::vector<std::string>& lines, bool fix,
             int elform = -1;
             try { elform = std::stoi(toks[1]); } catch(...) {}
             if (elform == 16) {
-                warnings.push_back("[WARNING]  *SECTION_SHELL SECID=" + toks[0] +
+                warnings.push_back("[WARN] *SECTION_SHELL SECID=" + toks[0] +
                     ": ELFORM=16 not supported in implicit"
                     " (set fix_shell_elform: true to auto-fix)");
                 if (fix) ln = kw_setField(ln, w, w, "2");

@@ -473,7 +473,7 @@ int runStabilize(const std::string& yamlFile, ConsoleOutput& console) {
     stab_resolveLevel(cfg);
 
     if (cfg.erode >= 0 && !cfg.confirmErosion) {
-        console.println("[stabilize] WARNING: ERODE=" + std::to_string(cfg.erode) +
+        console.warning("[stabilize] ERODE=" + std::to_string(cfg.erode) +
                         " will allow element deletion during the simulation.");
         console.println("[stabilize] Add 'confirm_erosion: true' to YAML to skip this prompt.");
         std::cout << "Apply ERODE? [y/N]: " << std::flush;

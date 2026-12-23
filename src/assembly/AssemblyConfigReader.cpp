@@ -2224,7 +2224,7 @@ void AssemblyConfigReader::validateOperation(const AssemblyOperation& op, size_t
 
             // Print warnings
             for (const auto& warning : result.warnings) {
-                std::cout << "[WARNING] " << pfx << "material_card: " << warning << "\n";
+                std::cout << "[WARN] " << pfx << "material_card: " << warning << "\n";
             }
 
             // Errors are fatal
@@ -2244,7 +2244,7 @@ void AssemblyConfigReader::validateOperation(const AssemblyOperation& op, size_t
 
             // Print warnings
             for (const auto& warning : result.warnings) {
-                std::cout << "[WARNING] " << pfx << "czm_material_card: " << warning << "\n";
+                std::cout << "[WARN] " << pfx << "czm_material_card: " << warning << "\n";
             }
 
             // Errors are fatal

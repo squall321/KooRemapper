@@ -239,7 +239,7 @@ int runModal(const std::string& yamlFile, ConsoleOutput& console) {
             if (KooRemapper::deckscan::isKeywordLine(ln) && up.rfind("*CONTROL_IMPLICIT_", 0) == 0) { hadImplicit = true; break; }
         }
         if (hadImplicit) {
-            console.println("[WARNING]  *CONTROL_IMPLICIT_* already exists. Replacing...");
+            console.warning("[modal] *CONTROL_IMPLICIT_* already exists. Replacing...");
             for (const auto& kw : replaced) lines = kw_removeKeyword(lines, kw);
         }
     }

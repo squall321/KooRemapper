@@ -410,10 +410,10 @@ int runImplicit(const std::string& yamlFile, ConsoleOutput& console) {
         if (modelEnd > 0.0) {
             endtime = modelEnd; endtimeSource = "from model";
         } else if (modelEnd == 0.0) {
-            console.println("[WARNING]  endtim=0 detected (DR mode). Add 'endtime:' to YAML. Using 1.0 as fallback.");
+            console.warning("[implicit] endtim=0 detected (DR mode). Add 'endtime:' to YAML. Using 1.0 as fallback.");
             endtime = 1.0; endtimeSource = "fallback=1.0";
         } else {
-            console.println("[WARNING]  *CONTROL_TERMINATION not found. Add 'endtime:' to YAML. Using 1.0 as fallback.");
+            console.warning("[implicit] *CONTROL_TERMINATION not found. Add 'endtime:' to YAML. Using 1.0 as fallback.");
             endtime = 1.0; endtimeSource = "fallback=1.0";
         }
     } else {
@@ -487,7 +487,7 @@ int runImplicit(const std::string& yamlFile, ConsoleOutput& console) {
         for (const auto& l : lines)
             if (kw_upper(kw_trim(l)).rfind("*CONTROL_IMPLICIT",0)==0) { hadImplicit=true; break; }
         if (hadImplicit) {
-            console.println("[WARNING]  *CONTROL_IMPLICIT_* already exists. Replacing...");
+            console.warning("[implicit] *CONTROL_IMPLICIT_* already exists. Replacing...");
             for (const auto& kw : replaced) lines = kw_removeKeyword(lines, kw);
         }
     }

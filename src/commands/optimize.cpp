@@ -155,7 +155,7 @@ std::vector<std::string> opt_applyRubber(std::vector<std::string>& lines,
             double dt2msVal = 0;
             try { dt2msVal = std::stod(dt2ms); } catch(...) {}
             if (dt2msVal != 0.0)
-                msgs.push_back("[optimize] WARNING: DT2MS=" + dt2ms + " (dynamic impact requires DT2MS=0)");
+                msgs.push_back("[WARN] [optimize] DT2MS=" + dt2ms + " (dynamic impact requires DT2MS=0)");
         }
     } else {
         msgs.push_back("[optimize] *CONTROL_TIMESTEP: TSSFAC skipped (implicit — use CONTROL_IMPLICIT_AUTO dt0/dtmax)");
@@ -174,7 +174,7 @@ std::vector<std::string> opt_applyRubber(std::vector<std::string>& lines,
             } else {
                 char wbuf[128];
                 snprintf(wbuf, sizeof(wbuf),
-                    "[optimize] WARNING: *CONTROL_BULK_VISCOSITY Q1=%.2f Q2=%.3f (recommended: Q1=1.5, Q2=0.06)", q1v, q2v);
+                    "[WARN] [optimize] *CONTROL_BULK_VISCOSITY Q1=%.2f Q2=%.3f (recommended: Q1=1.5, Q2=0.06)", q1v, q2v);
                 msgs.push_back(std::string(wbuf));
             }
         } else {
@@ -248,7 +248,7 @@ std::vector<std::string> opt_applyRubber(std::vector<std::string>& lines,
             if (ct.mstyp == 3 && targetPids.count(ct.msid)) hasPid = true;
             if (!hasPid) continue;
             if (ct.sstyp == 0 || ct.mstyp == 0)
-                msgs.push_back("[optimize] WARNING: CONTACT #" + std::to_string(ct.index) +
+                msgs.push_back("[WARN] [optimize] CONTACT #" + std::to_string(ct.index) +
                                " has SSTYP=0 side - SOFT/SBOPT not verified");
         }
 

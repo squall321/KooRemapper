@@ -9498,7 +9498,7 @@ bool ModelAssembler::applyFormStrain(const FormStrainOperation& op) {
         auto results = curvCalc.compute(baseMesh_, op.targetPid, thickness, sigy, E, op.minCurvature, ownT);
 
         if (curvCalc.getNormalWarnings() > 0) {
-            infoMessages.push_back("  FormStrain: WARNING - " +
+            infoMessages.push_back("  [WARN] FormStrain: " +
                 std::to_string(curvCalc.getNormalWarnings()) +
                 " inconsistent normal pairs detected in PID " + std::to_string(op.targetPid));
         }
@@ -9551,7 +9551,7 @@ bool ModelAssembler::applyFormStrain(const FormStrainOperation& op) {
             auto results = curvCalc.compute(baseMesh_, pid, thickness, sigy, E, op.minCurvature, ownT);
 
             if (curvCalc.getNormalWarnings() > 0) {
-                infoMessages.push_back("  FormStrain: WARNING - " +
+                infoMessages.push_back("  [WARN] FormStrain: " +
                     std::to_string(curvCalc.getNormalWarnings()) +
                     " inconsistent normal pairs in PID " + std::to_string(pid));
             }
@@ -13242,7 +13242,7 @@ bool ModelAssembler::applyWarpageImpl(const WarpageOperation& op, double E, doub
                     w = grid.interpolate(u, v) * unitScale * op.morphFactor;
                 } else if (op.outsideBehavior == "extrapolate") {
                     if (!warnedExtrapolation_) {
-                        std::cout << "[WARNING] Warpage: extrapolating outside data_bbox\n";
+                        std::cout << "[WARN] Warpage: extrapolating outside data_bbox\n";
                         warnedExtrapolation_ = true;
                     }
                     w = grid.interpolate(u, v) * unitScale * op.morphFactor;
@@ -13351,7 +13351,7 @@ bool ModelAssembler::validateWarpageOperation(const WarpageOperation& op, const 
         errors.push_back("morph_factor must be > 0");
     }
     if (op.morphFactor > 10.0) {
-        std::cout << "[WARNING] morph_factor > 10.0 may cause excessive warpage\n";
+        std::cout << "[WARN] morph_factor > 10.0 may cause excessive warpage\n";
     }
 
     // mode validation
@@ -14059,7 +14059,7 @@ double ModelAssembler::getUnitScale(const std::string& unit) const {
 
     auto it = scaleMap.find(unit);
     if (it == scaleMap.end()) {
-        std::cout << "[WARNING] Unknown unit '" << unit << "', using um\n";
+        std::cout << "[WARN] Unknown unit '" << unit << "', using um\n";
         return 1.0e-3;
     }
 
@@ -14114,7 +14114,7 @@ void ModelAssembler::validateWarpageResults(const WarpageOperation& op, const Wa
     std::cout << "[INFO] Average curvature: " << avgK << "\n";
 
     if (std::abs(maxK) > 1e6) {
-        std::cout << "[WARNING] Extremely high curvature detected (κ_max = " << maxK << ")\n";
+        std::cout << "[WARN] Extremely high curvature detected (κ_max = " << maxK << ")\n";
         std::cout << "          This may indicate data issues or very sharp warpage.\n";
     }
 
@@ -14812,7 +14812,7 @@ bool ModelAssembler::applyOffsetImpl(const OffsetOperation& op, double E, double
             std::cout << "[INFO] 셸 층을 원본 면에 묶었다 — *CONTACT_TIED_SURFACE_TO_SURFACE_OFFSET (slave SET_SEGMENT " << ssid
                       << " · 세그먼트 " << slave.size() << " / master SET_SEGMENT " << msid << " · 세그먼트 " << master.size() << ")\n";
         } else if (op.connectionMode == "tied") {
-            std::cout << "[WARNING] offset: offset_direction: both 의 셸 층은 묶지 않는다 — 원본 면 절점을 옮긴 뒤 짓는 모드라 "
+            std::cout << "[WARN] offset: offset_direction: both 의 셸 층은 묶지 않는다 — 원본 면 절점을 옮긴 뒤 짓는 모드라 "
                          "붙일 면이 없다. 묶으려면 tied 접촉 카드를 따로 더하라\n";
         }
 
@@ -14921,10 +14921,10 @@ bool ModelAssembler::applyOffsetImpl(const OffsetOperation& op, double E, double
         }
 
         if (summary.veryPoorAspectRatio > 0) {
-            std::cout << "[WARNING] " << summary.veryPoorAspectRatio << " elements with aspect ratio > "
+            std::cout << "[WARN] " << summary.veryPoorAspectRatio << " elements with aspect ratio > "
                       << ElementQualityChecker::ASPECT_RATIO_ERROR << "\n";
         } else if (summary.poorAspectRatio > 0) {
-            std::cout << "[WARNING] " << summary.poorAspectRatio << " elements with aspect ratio > "
+            std::cout << "[WARN] " << summary.poorAspectRatio << " elements with aspect ratio > "
                       << ElementQualityChecker::ASPECT_RATIO_WARN << "\n";
         }
         if (summary.maxAspectRatio > 1.0) {
@@ -14933,10 +14933,10 @@ bool ModelAssembler::applyOffsetImpl(const OffsetOperation& op, double E, double
         }
 
         if (summary.severeWarping > 0) {
-            std::cout << "[WARNING] " << summary.severeWarping << " elements with warping > "
+            std::cout << "[WARN] " << summary.severeWarping << " elements with warping > "
                       << ElementQualityChecker::MAX_WARPING_ERROR << "°\n";
         } else if (summary.poorWarping > 0) {
-            std::cout << "[WARNING] " << summary.poorWarping << " elements with warping > "
+            std::cout << "[WARN] " << summary.poorWarping << " elements with warping > "
                       << ElementQualityChecker::MAX_WARPING_WARN << "°\n";
         }
         if (summary.maxWarping > 0.1) {
@@ -14972,7 +14972,7 @@ bool ModelAssembler::applyOffsetImpl(const OffsetOperation& op, double E, double
                 elementGeometries, op.thickness * 0.01);
 
             if (potentialIntersections > 0) {
-                std::cout << "[WARNING] Potential self-intersections detected: "
+                std::cout << "[WARN] Potential self-intersections detected: "
                           << potentialIntersections << " overlapping element pairs\n";
                 std::cout << "          This may occur with concave surfaces and +normal offset\n";
                 std::cout << "          Suggestions:\n";
@@ -15536,6 +15536,8 @@ std::map<int, double> ModelAssembler::computePerNodeThickness(
     }
 
     // Evaluate thickness formula for each node position
+    int nonPositive = 0;           // 식이 0 이하인 절점 — 절점마다 한 줄이면 작업 경고(앞 20 줄까지)를 다 채운다
+    std::string nonPositiveNodes;
     for (int nid : uniqueNodes) {
         Vector3D pos = getNodePosition(nid);
 
@@ -15547,8 +15549,7 @@ std::map<int, double> ModelAssembler::computePerNodeThickness(
         try {
             double t = evaluator.evaluate(formula);
             if (t <= 0.0) {
-                std::cout << "[WARNING] Node " << nid << " thickness formula gave "
-                          << t << " ≤ 0, using base thickness " << baseThickness << "\n";
+                if (++nonPositive <= 10) nonPositiveNodes += (nonPositiveNodes.empty() ? "" : ", ") + std::to_string(nid);
                 t = baseThickness;
             }
             perNodeThickness[nid] = t;
@@ -15558,6 +15559,9 @@ std::map<int, double> ModelAssembler::computePerNodeThickness(
             perNodeThickness[nid] = baseThickness;
         }
     }
+    if (nonPositive > 0)
+        std::cout << "[WARN] offset: thickness formula gave a value ≤ 0 at " << nonPositive << " node(s) ("
+                  << nonPositiveNodes << (nonPositive > 10 ? ", …" : "") << "), using base thickness " << baseThickness << "\n";
 
     return perNodeThickness;
 }
@@ -17451,7 +17455,7 @@ bool ModelAssembler::applyMatswap(const MatswapOperation& op, const std::string&
         const bool inIncl = inclMax([mid](const std::vector<std::string>& L) { return matids::inUse(L).count(mid) ? 1 : 0; }) > 0;
         if (!rm.stillUsed && !inIncl) freedMids.insert(mid);
         else
-            infoMessages.push_back("[matswap] WARNING: MID " + std::to_string(mid) + " 이 지운 뒤에도 쓰인다(" +
+            infoMessages.push_back("[WARN] [matswap] MID " + std::to_string(mid) + " 이 지운 뒤에도 쓰인다(" +
                                    (inIncl ? std::string("인클루드") : std::string("묶음을 못 가른 재질 블록")) + ") — 그 번호를 다시 주지 않는다");
         infoMessages.push_back("[matswap] Removed *MAT_ MID=" + std::to_string(mid) + " (구조 재질 정의 " + std::to_string(rm.sets) +
                                " — 열 재질 · 덧붙임 카드 · 쌓인 다른 재질은 둔다)");
@@ -18558,7 +18562,7 @@ bool ModelAssembler::applyMatdb(const MatdbOperation& op, const std::string& con
                    !std::ifstream(resolved).good()) {
             std::string bundled = md_findBundledDb(dbPath);
             if (!bundled.empty()) {
-                infoMessages.push_back("[matdb] WARNING: '" + resolved +
+                infoMessages.push_back("[WARN] [matdb] '" + resolved +
                                        "' not found - using bundled '" + bundled + "'");
                 resolved = bundled;
             }
@@ -18818,6 +18822,8 @@ bool ModelAssembler::applyMatdb(const MatdbOperation& op, const std::string& con
     std::vector<MatchInfo> matches;
     std::set<int> matchedMids;
     std::set<int> orphanMids;   // 모든 파트가 새 MID 로 옮겨 지우기만 하는 재질(DB 카드로 바꿔 넣지 않는다)
+    std::string noMatch;        // DB 에 짝이 없어 그대로 둔 재질
+    int noMatchCount = 0;
     // COMPOSITE 층이 가리키는 MID 는 파트가 없어도 고아가 아니다 — 지우면 층 카드가 없는 재질을 가리킨다(D17 · 2026-12-04)
     const std::set<int> plyMids = compositePlyMids(rawLines_);
     // ★어느 *PART 묶음(옵션 *PART_CONTACT · *PART_INERTIA … 포함 · 주 덱 · 인클루드)이든 쓰는 MID 는 고아가 아니다(2026-12-19 · deck_variants 적대적 검토 #1 —
@@ -18863,7 +18869,7 @@ bool ModelAssembler::applyMatdb(const MatdbOperation& op, const std::string& con
                     return false;
                 }
             for (const auto& p : ps)
-                infoMessages.push_back("[matdb] WARNING: PID " + std::to_string(p.pid) + " 의 MID " + std::to_string(mid) +
+                infoMessages.push_back("[WARN] [matdb] PID " + std::to_string(p.pid) + " 의 MID " + std::to_string(mid) +
                                        " 을 정의한 재질이 덱에 없다 — 바꾸지 않았다");
         }
     }
@@ -18908,8 +18914,8 @@ bool ModelAssembler::applyMatdb(const MatdbOperation& op, const std::string& con
                 matchedMids.insert(blk.mid);
                 orphanMids.insert(blk.mid);
             } else {
-                infoMessages.push_back("[matdb] WARNING: No DB match for MID=" +
-                    std::to_string(blk.mid) + " (" + blk.titleText + ")");
+                noMatch += (noMatch.empty() ? "" : ", ") + std::to_string(blk.mid) + " (" + blk.titleText + ")";
+                ++noMatchCount;
             }
             continue;
         }
@@ -18931,7 +18937,7 @@ bool ModelAssembler::applyMatdb(const MatdbOperation& op, const std::string& con
 
         // Check thermal card availability
         if (thermal && dit->second.cardThermal.empty()) {
-            infoMessages.push_back("[matdb] WARNING: No thermal card for DB MID=" +
+            infoMessages.push_back("[WARN] [matdb] No thermal card for DB MID=" +
                 std::to_string(dbMid) + ", skipping thermal for this material");
             thermal = false;
         }
@@ -18949,15 +18955,19 @@ bool ModelAssembler::applyMatdb(const MatdbOperation& op, const std::string& con
             int addOns = 0;
             matids::midAddOnMask(rawLines_, blk.mid, addOns);
             if (addOns > 0)
-                infoMessages.push_back("[matdb] WARNING: MID=" + std::to_string(blk.mid) + " 의 *MAT_ADD_* 카드 " + std::to_string(addOns) +
+                infoMessages.push_back("[WARN] [matdb] MID=" + std::to_string(blk.mid) + " 의 *MAT_ADD_* 카드 " + std::to_string(addOns) +
                                        " 장은 새 MID 로 베끼지 않았다 — 새 재질에도 있어야 하면 손으로 더하라");
         }
         matches.push_back({outMid, dbMid, matType, thermal, bi});
         matchedMids.insert(outMid);
     }
 
+    // 재질마다 한 줄이면 파트 하나만 고른 큰 덱에서 작업 경고(앞 20 줄까지)를 다 채운다 — 한 줄로 모은다
+    if (noMatchCount > 0)
+        infoMessages.push_back("[WARN] [matdb] No DB match for " + std::to_string(noMatchCount) + " material(s), left as they are: MID=" + noMatch);
+
     if (matches.empty()) {
-        infoMessages.push_back("[matdb] WARNING: No materials matched");
+        infoMessages.push_back("[WARN] [matdb] No materials matched");
         if (merged) unmerge();   // 3c 가 고친 파트 MID 를 제 자리로
         return true;
     }
@@ -19900,7 +19910,7 @@ bool ModelAssembler::applyLoad(const LoadOperation& op) {
                 errorMessage_ = "load: select: tied — " + tied.why + ". 하중을 걸 면이 없어 출력 파일을 쓰지 않았습니다";
                 return false;
             } else {
-                std::cout << "[load] WARNING: No tied contacts found for PID=" << pid
+                std::cout << "[WARN] [load] No tied contacts found for PID=" << pid
                           << ", extracting surface directly\n";
                 selectedFaces = ld_extractSurface(*faces, pid);
             }
@@ -20249,7 +20259,7 @@ static std::string ca_getContactKeyword(const std::string& type) {
     // 아는 접촉 키워드 목록에 없으면 알린다 — 단독 contact 와 같은 목록·같은 문구다.
     // 예전엔 assemble 만 아무 말 없이 'type: bogus' 를 *CONTACT_BOGUS 로 내보냈다.
     if (!KooRemapper::ctKnownContactKeyword(keyword))
-        std::cout << "[WARNING] " << KooRemapper::ctUnknownContactKeywordWarning(type, keyword) << "\n";
+        std::cout << "[WARN] " << KooRemapper::ctUnknownContactKeywordWarning(type, keyword) << "\n";
     return keyword;
 }
 
@@ -20459,13 +20469,13 @@ bool ModelAssembler::applyContact(const ContactOperation& op) {
                 auto sFacesAll = ld_extractSurface(baseMesh_, slavePids[0]);
                 auto mFacesAll = ld_extractSurface(baseMesh_, masterPids[0]);
                 if (sFacesAll.empty() || mFacesAll.empty()) {
-                    std::cout << "[contact] WARNING: No surface for facing filter (slave:"
+                    std::cout << "[WARN] [contact] No surface for facing filter (slave:"
                               << slavePids[0] << " master:" << masterPids[0] << ")\n";
                 } else {
                     auto pairs = ca_detectContacting(sFacesAll, mFacesAll, baseMesh_,
                         slavePids[0], masterPids[0], act.tolerance, act.normalAngle);
                     if (pairs.empty()) {
-                        std::cout << "[contact] WARNING: No facing segments between PID "
+                        std::cout << "[WARN] [contact] No facing segments between PID "
                                   << slavePids[0] << " and PID " << masterPids[0] << "\n";
                     } else {
                         std::set<int> sIdxSet, mIdxSet;
@@ -20579,7 +20589,7 @@ bool ModelAssembler::applyContact(const ContactOperation& op) {
             }
 
             if (targetPids.size() < 2) {
-                std::cout << "[contact] WARNING: Less than 2 parts for detection, skipping\n";
+                std::cout << "[WARN] [contact] Less than 2 parts for detection, skipping\n";
                 continue;
             }
 
@@ -21010,7 +21020,7 @@ bool ModelAssembler::applyBoundary(const BoundaryOperation& op) {
             }
             nodeIds = bc_collectNodes(selectedFaces);
             if (nodeIds.empty()) {
-                std::cout << "[boundary] WARNING: No nodes collected for PID=" << pid << ", skipping\n";
+                std::cout << "[WARN] [boundary] No nodes collected for PID=" << pid << ", skipping\n";
                 continue;
             }
             if (tet10OrderRefused("boundary", {pid}, faces)) return false;   // 옛 차례 10 절점 사면체(사용자 결정 12-22 (라))
@@ -21502,7 +21512,7 @@ bool ModelAssembler::applyWrap(const WrapOperation& op, double E, double nu) {
     for (size_t i = 1; i < layers.size(); ++i) {
         if (layers[i].elemIds.empty() || layers[i-1].elemIds.empty()) continue;   // 요소가 없는 파트의 반지름은 잰 값이 아니다(warnIdleTargets 가 말한다)
         if (layers[i].avgRadius < layers[i-1].avgRadius) {
-            infoMessages.push_back("[wrap] WARNING: PID " + std::to_string(layers[i].pid)
+            infoMessages.push_back("[WARN] [wrap] PID " + std::to_string(layers[i].pid)
                 + " (R=" + std::to_string(layers[i].avgRadius)
                 + ") has smaller radius than PID " + std::to_string(layers[i-1].pid)
                 + " (R=" + std::to_string(layers[i-1].avgRadius) + "). Check layer order.");
@@ -25172,7 +25182,7 @@ static std::map<int, mg_MatInfo> mg_parseMaterials(const std::vector<std::string
                     matType.c_str(), matMid, t[1].c_str(), E, PR, (int)t.size(), line.c_str());
                 logMsg(b);
                 if (E > 0) mats[matMid] = {matType, E, PR, mg_d(t[1]), 0, false};
-                else logMsg("[merge-mat] WARNING: E<=0 for MID=" + std::to_string(matMid) + ", NOT stored");
+                else logMsg("[merge-mat] SKIP: E<=0 for MID=" + std::to_string(matMid) + ", NOT stored");
                 inMat = false;
             } else if (matType == "VE006" && matCard == 1 && t.size() >= 6) {
                 // MAT_VISCOELASTIC (006): MID, RO, BULK, G0, GI, BETA

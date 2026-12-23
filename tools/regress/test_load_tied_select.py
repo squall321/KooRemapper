@@ -152,7 +152,7 @@ def sec_a(d):
             for cid in (0, 7):
                 rc, got, out, _ = load(d, f, f.contact(kind, 7, title), cid)
                 check("A %s · %s · contact_id %s — 면 %d" % (kind, name, cid or "없음", len(want)), rc == 0 and set(got) == want and len(got) == len(want) and
-                      "WARNING" not in out, (rc, got, out[-400:]))
+                      "[WARN]" not in out, (rc, got, out[-400:]))
 
 
 def sec_b(d):
@@ -194,12 +194,12 @@ def sec_c(d):
     print("[C 제목의 PID · 접촉 없음]")
     f = Form("std")
     rc, got, out, _ = load(d, f, f.contact("seg", 7, "AUTO_PID10_PID2"))
-    check("C 파트 1 은 PID10 에 걸리지 않는다 — 경고 뒤 겉면 6", rc == 0 and set(got) == surface(0) and "No tied contacts found" in out, (rc, got, out[-300:]))
+    check("C 파트 1 은 PID10 에 걸리지 않는다 — 경고 뒤 겉면 6", rc == 0 and set(got) == surface(0) and "[WARN] [load] No tied contacts found" in out, (rc, got, out[-300:]))
     rc, got, out, ex = load(d, f, f.contact("seg", 7, "AUTO_PID10_PID2"), 0, 10)
     check("C 파트 10 은 PID10 에 걸리지만 두 세트에 그 파트의 면이 없다 — rc 1 · 출력 없음 · 두 세트를 말한다",
           rc == 1 and not ex and "세그먼트 세트 41 에 파트 10 의 면이 없다" in out and "세그먼트 세트 42 에 파트 10 의 면이 없다" in out, (rc, got, out[-300:]))
     rc, got, out, _ = load(d, f, [])
-    check("C 접촉이 없다 — 경고 뒤 겉면 6(예전 그대로)", rc == 0 and set(got) == surface(0) and "No tied contacts found" in out, (rc, got, out[-300:]))
+    check("C 접촉이 없다 — 경고 뒤 겉면 6(예전 그대로)", rc == 0 and set(got) == surface(0) and "[WARN] [load] No tied contacts found" in out, (rc, got, out[-300:]))
 
 
 def sec_d(d):
