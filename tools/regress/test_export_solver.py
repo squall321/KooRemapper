@@ -185,6 +185,8 @@ def read_cdb(path):
                     else:
                         assert v[2] == v[3] and v[6] == v[7], v
                         sh, v = "wedge6", v[:3] + v[4:7]
+                elif t == 205 and v[2] == v[3] and v[6] == v[7]:
+                    sh, v = "wedge6", v[:3] + v[4:7]
                 elif t in (186, 187, 205, 285):
                     sh = {186: "hex20", 187: "tet10", 205: "hex8", 285: "tet4"}[t]
                 elif t == 181:
@@ -798,6 +800,19 @@ def section_h(binary, wd):
           ["같지는 않다" in x for x in w[:3]] == [False, True, False], (m.etype, w))
     rc, out, m, rep2 = run(binary, wd, "ansys")
     check("H-6 .cdb — 응집은 INTER205 · -2 는 강화 변형률", [m.etype[e] for e in (1, 4, 5)] == [185, 185, 205], m.etype)
+    # 응집 쐐기 — 정식 ±19 · 20 의 쐐기는 LS-DYNA 가 ±21 · 22 로 고른다(Vol_I *CONTROL_SOLID ESORT). 카드의 절점은 바닥 셋 · 위 셋(N3 = N4 · N7 = N8)
+    efs, tri = (19, -19, 20, 21, -21, 22, 15), [HEX[k] for k in (0, 1, 2, 4, 5, 6)]
+    body = "*KEYWORD\n*NODE\n" + "".join("%8d%16.6f%16.6f%16.6f\n" % (i + 6 * k, x + 2 * k, y, z) for k in range(len(efs)) for i, (x, y, z) in enumerate(tri, 1))
+    body += "*ELEMENT_SOLID\n" + "".join(ints([k + 1, k + 1] + [6 * k + i for i in (1, 2, 3, 3, 4, 5, 6, 6)]) + "\n" for k in range(len(efs)))
+    for k, ef in enumerate(efs, 1):
+        body += "*PART\n\n" + c(k, k, 1) + "\n*SECTION_SOLID\n" + c(k, ef) + "\n"
+    write(os.path.join(wd, "d.k"), body + "*MAT_ELASTIC\n" + c(1, 1.0, 1.0, 0.3) + "\n*END\n")
+    for t, want, kind in (("abaqus", ["COH3D6"] * 6 + ["C3D6"], "COHESIVE"), ("ansys", [205] * 6 + [185], "INTER205")):
+        rc, out, m, r = run(binary, wd, t)
+        parts = [x for x in r["cards"] if x["keyword"] == "*PART"]
+        check("H-8 ★%s — 응집 쐐기도 응집 요소다(바닥 · 위의 차례 그대로) · 재질이 없으니 못 옮김으로 말한다 · 정식 15 는 그대로" % t, rc == 3 and
+              [m.etype[e] for e in range(1, 8)] == want and all(m.elems[k + 1] == ("wedge6", tuple(range(6 * k + 1, 6 * k + 7))) for k in range(7)) and
+              (t == "abaqus" or [x["class"] for x in parts] == ["dropped"] * 6 + ["exact"] and all("응집" in "".join(x["why"]) for x in parts[:6])), (m.etype, m.elems, parts))
     for r in (rep, rep2):
         cls = [x["class"] for x in r["cards"] if x["keyword"] == "*SECTION_SOLID"]
         check("H-7 ★%s — ALE(11) · 페리다이나믹스(48) 정식은 못 옮김으로 말한다(요소는 낸다)" % r["target"], cls == ["approx"] * 5 + ["dropped"] * 2, cls)

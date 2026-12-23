@@ -75,6 +75,7 @@ inline constexpr const char* kLastWins = "뒤에 같은 카드가 또 있다 —
 
 // 연속체 요소로는 그 뜻이 옮겨지지 않는 솔리드 섹션(ALE · 오일러 · 음향 · 무요소 · 페리다이나믹스)이면 그 말, 아니면 빈 글자 — 섹션 줄을 못 옮김으로 적는다
 std::string otherFormulation(const Section& s);
+inline bool cohesiveForm(int elform) { const int k = elform < 0 ? -elform : elform; return k >= 19 && k <= 22; }   // 응집 솔리드의 정식 ±19 · 20 · ±21 · 22(Vol_I *SECTION_SOLID)
 
 // 세트 하나를 옮긴 결과를 대장에 적는다 — 멤버가 다 없으면 못 옮김, 일부면 근사
 void ledgerNodes(Ledger& led, const Model& m);                       // *NODE 블록마다 파일에 나가는 절점 수를 적는다 — 메시를 다시 적는 대상이 부른다
