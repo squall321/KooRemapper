@@ -76,11 +76,16 @@ public:
     // 같은 규칙을 단독 명령에서 — 조립기를 거치지 않는 squeeze · contact · optimize · tetremesh · ale · merge · map 이 쓴다. 없는 번호(0 이하 포함)가 있으면 멈출
     //   까닭 글, 다 있으면 빈 글. mesh 는 그 명령이 이미 읽은 메시(없으면 필요할 때만 읽는다)
     // 파트의 재질 값(E · nu · SIGY) — 같은 실행의 앞 단계가 더한 블록(added) · 주 덱 · 인클루드의 *PART 와 *MAT 에서 이 차례로 찾는다. 값은 리더가 읽는 다섯
-    //   종류뿐이다. 못 찾은 파트는 돌려주는 표에 없고 why 에 까닭이 있다(단독 squeeze 도 쓴다 · 2026-12-23)
+    //   종류와, elasticCard 면 카드 1 의 E · PR 자리가 *MAT_ELASTIC 과 같은 003 · 017 까지다(E · nu 만 · SIGY 는 싣지 않는다). 못 찾은 파트는 돌려주는
+    //   표에 없고 why 에 까닭이 있다(2026-12-23)
     static std::map<int, MaterialData> partMaterialsIn(const std::vector<std::string>& mainLines, const include_closure::Closure& incl,
-                                                       const std::vector<std::string>& added, const std::set<int>& pids, std::map<int, std::string>& why);
-    // why(위)를 op 의 오류 글로 — 「<op>: 초기 응력을 셀 재질을 찾지 못했다 — …」
-    static std::string noMaterialText(const std::string& opName, const std::map<int, std::string>& why);
+                                                       const std::vector<std::string>& added, const std::set<int>& pids, std::map<int, std::string>& why,
+                                                       bool elasticCard = true);
+    // 같은 것을 덱 파일에서 — 조립기를 거치지 않는 단독 squeeze · prestress 가 쓴다. anyMat — 덱에도 인클루드에도 *MAT 가 하나라도 있나(못 읽은 인클루드가
+    //   있으면 있다고 본다)
+    static std::map<int, MaterialData> partMaterialsOf(const std::string& deckFile, const std::set<int>& pids, std::map<int, std::string>& why, bool& anyMat);
+    // why(위)를 op 의 오류 글로 — 「<op>: 초기 응력을 셀 재질을 찾지 못했다 — …」. how — E · nu 를 주는 길(비면 맨 위 `material:`)
+    static std::string noMaterialText(const std::string& opName, const std::map<int, std::string>& why, const std::string& how = "");
     static std::string missingPartsWhy(const std::string& opName, const std::vector<int>& pids, const std::string& modelPath, const Mesh* mesh,
                                        bool refOnly = false);
     // ★한 실행의 잇기(사용자 결정 F2-2 · 2026-12-05) — assemble 실행기가 처리 하나가 끝날 때마다 부른다. 그 처리가 더한 요소(솔리드 · 셸)와 차수를
@@ -88,8 +93,12 @@ public:
     //   settleNodes — 옮긴 주 덱 절점의 자리를 baseMesh_ 에도 적는다(뒤 처리가 메시로 자리를 읽어도 두 걸음과 같다 · 2026-12-23). deck_variants 는 baseMesh_
     //   를 옮기기 전 기준으로 쓰므로 끈다
     void noteOpFinished(const std::string& label, bool settleNodes = true);
+    // assemble 실행기가 처리마다 앞에서 부른다 — no 는 「Operation n/N」 의 그 번호. 앞 처리들이 지운 요소에 지운 단계를 적어 둔다(아래 resultsOnRemovedElements
+    //   의 글이 쓴다 · 처리가 하나면 하는 일이 없다)
+    void beginStep(int no, const std::string& label);
     // ★지금 끝난 처리(opName)가 지운 요소에 앞 처리의 초기 응력이 있으면 errorMessage_ · true(rc 1 — 2026-12-23). 두 걸음이면 뒤 걸음이 그 응력 카드를
     //   보고 멈추는데 한 번에 돌리면 결과가 덱 줄이 아니라 accumulatedResults_ 에 있어 없는 요소를 가리키는 dynain 을 냈다. 응력을 자식에게 나눠 주지는 않는다.
+    //   앞 처리가 이미 지운 요소에 이 처리가 응력을 낸 것(formstrain)도 같다 — 글은 지운 단계를 댄다
     //   warnOnly — 그 처리가 pid_refs: warn(restack · merge)이면 두 걸음과 같게 [WARN] 만 내고 false
     bool resultsOnRemovedElements(const std::string& opName, bool warnOnly);
     // 단독 op 이 쓰기 전에 제 이름을 단다 — 옮기는 op 관문(B3 · includeMovesRefused)이 noteOpFinished 가 이름 붙이지 않은 옮김을 이 이름으로 말한다
@@ -513,6 +522,9 @@ private:
     std::vector<ElementResult> accumulatedResults_;
     std::vector<std::pair<size_t, std::string>> resultsBy_;   // (그 처리가 끝난 때의 결과 수, 처리 이름) — 결과를 낸 처리(noteOpFinished)
     std::set<int> resultsLeft_;                               // pid_refs: warn 으로 말하고 둔 결과의 지운 요소 — 뒤 처리의 이름으로 다시 말하지 않는다
+    std::vector<std::string> steps_;                          // 단계의 이름(「2 단계 restack」) — 끝이 지금 단계(beginStep)
+    std::unordered_map<int, size_t> removedBy_;               // 지운 요소 EID → steps_ 자리(지금 단계가 지운 것은 없다)
+    size_t removedSeen_ = 0;                                  // 위를 적은 때의 removedElementIds_ 크기
 
     // ID management
     int maxNodeId_;

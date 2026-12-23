@@ -1096,7 +1096,7 @@ $$N_i = \frac{1}{8}(1 + \xi_i\xi)(1 + \eta_i\eta)(1 + \zeta_i\zeta)$$
 - `info` 명령으로 Jacobian 통계 확인 가능
 - `output` 과 YAML 의 `prestress.output` 이 낼 파일(dynain · 메시 사본 · CSV)이 `bent` · `flat`(그 인클루드까지) · 설정과 같은
   파일이거나 서로 겹치면 아무것도 쓰지 않고 **종료 코드 1** 입니다([§3.1(j)](#31-yaml-공통-규칙-모든-op)). 고리가 무엇을 쓸지는
-  재료에 달렸다 — `prestress.E`·`nu` 가 있거나 평판에 K-파일 재료가 있으면(앞처리 · 뒤집은 기준도 평판의 카드를 싣는다) dynain · 메시 사본, 없으면
+  재료에 달렸다 — `prestress.E`·`nu` 가 있거나 평판(그 인클루드까지)에 `*MAT` 가 있으면(앞처리 · 뒤집은 기준도 평판의 카드를 싣는다) dynain · 메시 사본, 하나도 없으면
   `prestress.output` 자리에 CSV 만 — 이 판정을 map 이 **쓰기 전에** 한다(2026-11-07 전엔 재료가 없을 때 CSV 가 map 산출을 덮는
   것을 map 이 산출을 쓴 뒤에야 보았다). 예전에는 `prestress.output` 이
   flat 이면 메시 사본이 기준 메시를 덮었고, `output` 이 flat 이면 고리가 덮인 flat 을 기준으로 **0 응력**을 종료 코드 0 으로 냈습니다.
@@ -1129,7 +1129,8 @@ $$N_i = \frac{1}{8}(1 + \xi_i\xi)(1 + \eta_i\eta)(1 + \zeta_i\zeta)$$
     부호였습니다(8 절점 육면체도). 회귀 `tools/regress/test_map_flip_winding.py`.
 - prestress 고리의 기준 — 앞처리한 평판(`bbox_align: source` · `flip_input_*`)과 뒤집은 기준(`flip_x/y/z`)도 평판의 `*PART` ·
   `*SECTION` · `*MAT` 카드를 그대로 싣습니다. 그래서 `prestress.E`·`nu` 없이도 뒤집든 말든 평판의 K-파일 재료로 응력을 냅니다
-  (2026-11-07 · 사용자 결정 「뒤집어도 재질을 싣는다」 — 예전엔 뒤집은 기준이 메시만 실어 고리가 조용히 변형률만 냈습니다).
+  (2026-11-07 · 사용자 결정 「뒤집어도 재질을 싣는다」 — 예전엔 뒤집은 기준이 메시만 실어 고리가 조용히 변형률만 냈습니다). 평판의 인클루드에 있는
+  재질도 읽고, 솔리드 파트의 재질을 하나라도 못 찾으면 고리가 종료 코드 1 로 멈춥니다(map 산출은 이미 쓴 뒤입니다 · 2026-12-23 · [§6](#6-prestress--초기-응력변형률-계산) 의 「재료 우선순위」).
 - 이 실행이 만든 임시 파일 — 앞처리 평판(`<output>.kr_tmp_preproc_flat.k` · `flip_input_*` 나 `bbox_align: source` 가 평판을 바꿀 때)과
   뒤집은 기준(`<output>.kr_tmp_flipped_ref.k` · prestress 고리의 `flip_x/y/z`) — 은 성공이든 실패든 끝에 지웁니다(2026-11-07 전에는 앞처리
   평판을 쓴 뒤 산출 쓰기가 실패하거나 고리가 map 뒤에 멈추면 남았습니다). 그래서 고리가 쓴 dynain 의 머리줄(`$ Reference mesh:`)은
@@ -1216,7 +1217,7 @@ Options:
 > **확인(2026-09-18)**: `--strain` 은 **`engineering` / `green` 두 값만** 받으며 기본값은 `green`(Green-Lagrange)입니다.
 > `--strain log` 는 `[ERROR] Unknown --strain 'log' (allowed: engineering, green)` 와 함께 **종료 코드 1** 입니다.
 > 로그(진) 변형률이 필요하면 `strain` 명령의 `--type log` 를 쓰세요([§10](#10-strain--변형률-계산)).
-> `--E`/`--nu` 를 생략하면 K-파일 재료값이 쓰입니다.
+> `--E`/`--nu` 를 생략하면 K-파일 재료값이 쓰입니다(인클루드까지 · 아래 「재료 우선순위」).
 
 ### 변형률 계산
 
@@ -1249,7 +1250,7 @@ $$\sigma_{ij} = \lambda \varepsilon_{kk} \delta_{ij} + 2\mu \varepsilon_{ij}$$
 세 번째 인자 `<output>` 은 dynain 파일 경로입니다.
 - `<output>`: `*INITIAL_STRESS_SOLID` 카드(dynain). `pre.k` 처럼 `.k` 로 끝나면 아래 메시 사본과 겹치지 않게 `pre.dynain` 으로 씁니다.
 - `<output 에서 확장자를 뗀 이름>.k`: 변형 메시 사본 + 위 dynain `*INCLUDE`
-- `<output 에서 확장자를 뗀 이름>.csv` (`--csv`): 요소별 변형률/응력 CSV. 재료(E·ν)를 찾지 못하면 dynain 대신 `<output>` 에 CSV 만 씁니다.
+- `<output 에서 확장자를 뗀 이름>.csv` (`--csv`): 요소별 변형률/응력 CSV. 기준 메시와 그 인클루드에 `*MAT` 카드가 하나도 없고 `--E`/`--nu` 도 없으면 dynain 대신 `<output>` 에 변형률 CSV 만 씁니다.
 - 확장자는 **파일 이름의 것만** 뗍니다 — `./pre` → `./pre.k`, `a.d/pre` → `a.d/pre.k`, `.pre` → `.pre.k`(이름 첫 글자의 점은 확장자가
   아닙니다). 2026-11-07 전에는 경로 전체의 마지막 점을 잘라 `./pre` 가 `.k`, `a.d/pre` 가 `a.k` 를 썼습니다.
 
@@ -1265,7 +1266,11 @@ $$\sigma_{ij} = \lambda \varepsilon_{kk} \delta_{ij} + 2\mu \varepsilon_{ij}$$
 
 ### 재료 우선순위
 1. 명령행 `--E`, `--nu` 인자 (전체 오버라이드)
-2. K-파일 내 `*MAT_ELASTIC` (파트별 자동 인식)
+2. 기준 메시에서 솔리드가 있는 파트마다 제 재질 — `*MAT_ELASTIC` · 003 · 006 · 017 · 020 · 024 · 027 의 E · nu. 인클루드에 있는 재질도 읽습니다(2026-12-23)
+
+`*MAT` 카드가 있는 덱에서 솔리드 파트 하나라도 재질을 못 찾으면(정의가 없다 · 값을 읽지 않는 종류 · E · PR 칸이 값이 아니다 · 0 <= nu < 0.5 가 아니다. 빈 PR 칸은 0) 종료 코드 1 이고 아무것도 쓰지
+않으며, 글이 PID · MID · 까닭과 `--E` · `--nu` 를 말합니다(2026-12-23). 이 전 판은 인클루드의 재질을 읽지 않아 그런 덱에서 변형률 CSV 만 내거나, 그 파트의 응력을 0 으로
+쓰고 `[WARN]` 만 냈습니다(종료 코드 0). `map` 의 prestress 고리도 같습니다. 회귀 `test_stress_material_lookup.py`.
 
 ---
 
@@ -1306,7 +1311,7 @@ material:           # 전역 재료 — 있으면 파트의 재질보다 앞선�
 > 재질은 `material:` 아래 `E` · `nu` 만 읽습니다. 이 전 판은 경고를 내고도 그 줄을 `material` 구역으로 또 읽어 E 를 1.0 으로 썼습니다.
 > 열 0 의 `- pid: …` 항목은 예전처럼 `parts:` 아래 항목입니다.
 
-> **재질을 못 찾으면 멈춥니다**(2026-12-23): `material:` 이 없으면 `eps_x/y/z` 를 준 파트마다 제 재질(`*MAT_ELASTIC` · 024 · 020 · 006 · 027 — 인클루드에
+> **재질을 못 찾으면 멈춥니다**(2026-12-23): `material:` 이 없으면 `eps_x/y/z` 를 준 파트마다 제 재질(`*MAT_ELASTIC` · 003 · 006 · 017 · 020 · 024 · 027 — 인클루드에
 > 있어도 읽습니다)의 E · nu 를 씁니다. 한 파트라도 못 찾으면 종료 코드 1 이고 파일을 쓰지 않으며, 글이 PID · MID · 까닭을 말합니다. 이 전 판은 다른 파트의 재질이
 > 하나라도 있으면 그 파트의 초기 응력만 말없이 빠진 dynain 을 종료 코드 0 으로 냈습니다. `strain_mode` 와 `swelling` 은 재질을 묻지 않습니다.
 
@@ -3602,6 +3607,14 @@ operations:
   0°, 겹친 절점으로 삼각형이 된 면(쐐기 · 사면체)도 0° 입니다(2026-12-04 — 이 전 판은 둘째 삼각형을 거꾸로 감아 평평한 면이 180° 로 재져
   완벽한 육면체 offset 도 「warping > 45° · Max warping: 180.0°」 를 냈습니다 · 회귀 `test_offset_quality_warping.py`).
 
+### dual_offset 의 초기 응력 — 0 인 자리가 있다 (2026-12-23)
+
+`prestress_mode: dual_offset`(`inner_offset` · `outer_offset`)의 초기 응력은 **식이 정해지지 않았습니다**. 지금 식은 바깥 면이 안쪽 면과 같은 만큼 움직인다고 보아,
+평면 원천이면 층이 통째로 옮겨 갈 뿐 늘어나지 않아 응력이 0 입니다. `czm` · `contact` 는 새 안쪽 면이 이미 움직인 자리에서 시작해 늘 0 이고, 휜 원천의 `tied` 도 0 인
+요소가 섞입니다. 층은 그대로 짓되, 응력이 0 인 요소가 있으면 `[WARN] offset: prestress_mode: dual_offset 의 초기 응력이 새 요소 N 개 가운데 M 개에서 0 이다 — …` 한 줄로
+말합니다. 이 전 판은 0 을 쓰고도 초기 응력을 줬다고만 했습니다(종료 코드 0). 층이 원천을 조이는 응력이 필요하면 층을 지은 뒤 [squeeze](#7-squeeze--간섭-끼워맞춤) 로
+주십시오. 회귀 `test_offset_dual_stress.py`.
+
 ### 2차 원천 — 중간절점까지 잇는다 (2026-12-04)
 사용자 결정 「중간절점까지 잇는다」 — 원천이 **20 절점 육면체**(ELFORM 23 맨 두 카드 · `*ELEMENT_SOLID_H20`)면 돋는 층도 20 절점
 (`*SECTION_SOLID` ELFORM 23 · `EID PID` / N1-N10 / N11-N20 — 새 `*ELEMENT_SOLID_H20` 블록 · 2026-12-23 전엔 맨 `*ELEMENT_SOLID`)으로 짓고 **붙는 면의 중간절점을 나눠
@@ -3743,7 +3756,7 @@ quad8 …)와 더한 요소도 셉니다(두 걸음과 같다).
 
 ### 용도
 JSON 재료 데이터베이스(`material_db.json`)를 기반으로 모델의 `*MAT` 카드를 일괄 교체합니다.
-파트 이름 자동 매칭 또는 직접 MID 지정을 지원합니다.
+재질 제목 자동 매칭, 파트 제목(`match_part`), 직접 MID 지정을 지원합니다.
 
 ### 사용법
 
@@ -3763,7 +3776,7 @@ damping_preset: smartphone_drop   # 선택. smartphone_drop | smartphone_drop_ag
 target_pids: [1, 3]       # 선택. 이 파트들의 재질만 바꾼다(target_pid: 1 도 · 생략 = 덱 전체 · §39 「파트 고르기」)
 
 materials:                # 개별 규칙 (선택)
-  - match: "steel*"       # 파트 이름 패턴 매칭
+  - match: "steel"        # 재질(*MAT) 제목의 일부 (글롭이 아니다 · 파트 제목은 match_part)
     mat_type: MAT_024     # 규칙별 오버라이드
   - mid: 1                # 덱의 재질 번호
     match: "SUS304"       # 넣을 DB 재질의 이름
@@ -3825,18 +3838,23 @@ materials:                # 개별 규칙 (선택)
 > 이 검증은 단독 `matdb` 와 `assemble` 의 `- type: matdb` 양쪽에 걸립니다.
 
 ### 매칭 규칙
-- `match`: 파트 title과 DB의 name/tag 부분 문자열 매칭 (대소문자 무시)
+- `match`: **재질(`*MAT`)의 제목**에 그 글이 들어 있으면, 이름이나 태그에 그 글이 들어 있는 첫 DB 재질(번호 차례)로 바꿉니다(대소문자 무시). **파트 제목은 보지
+  않습니다** — 파트 제목으로 고르려면 `match_part` 를 씁니다. 글롭이 아니라 글자 그대로의 일부라 `steel*` 은 제목 「steel plate」 와 맞지 않습니다(2026-12-23 바로잡음 — 예전 글은 파트
+  제목과 견준다고 적었습니다)
 - `match` 가 DB 항목의 **이름이나 태그와 글자 그대로 같으면**(대소문자 무시) 제목 있는 재질 **전부**를 그 DB 재질로 바꿉니다 — 태그가 있든
   없든 같습니다. 제목 없는 재질은 MID 가 그 DB 열쇠일 때만입니다(2026-12-05 · 사용자 결정 — 예전엔 태그가 빈 항목만 「전부」 였고 태그가
   있는 항목은 제목이 그 이름 · 태그를 품을 때만이었다). 제목 일부로 고르려면 DB 이름 · 태그와 다른 글(이름의 일부 등)을 씁니다
 - `mid` 만: 덱의 그 번호 재질에 DB 의 **같은 번호** 재질을 넣습니다. DB 에 그 번호가 없으면 그대로 둡니다
+- `mid` 가 덱에 없는 번호면 그 규칙은 아무것도 바꾸지 않고, 다른 규칙이 맞았어도 `[WARN] [matdb] materials 규칙의 mid: 999 — 덱에 없는 재질 번호다. 그 규칙은 아무것도 바꾸지 않았다`
+  한 줄을 냅니다(2026-12-23 — 예전엔 다른 규칙이 하나라도 맞으면 말이 없었습니다). `match_part` 와 `mid` 만 적은 규칙의 `mid` 는 DB 의 번호라 이 경고에 들지 않습니다
 - `mid` 와 `match` 를 함께(2026-12-23 · 사용자 결정): `mid` 는 **덱의 재질 번호**, `match` 는 **넣을 DB 재질의 이름**입니다 — `mid: 1` · `match: "SUS304"` 는 덱의
   1 번 재질을 DB 의 SUS304 로 바꿉니다. 이름은 DB 의 이름이나 태그와 글자 그대로 같은 것(대소문자 무시)이 먼저이고, 없으면 그 글을 품은 첫 재질(DB 번호
   차례)입니다. 고른 재질은 `[matdb] mid: 1 · match: SUS304 → DB … (MID=…)` 로 말하고, 품은 재질이 여럿이면 몇 개 가운데 첫 것인지도 말합니다 — 다른 것을 원하면
   이름을 끝까지 적으십시오. DB 에 없는 이름이면 종료 코드 1 이고 파일을 쓰지 않습니다. `match_part` 까지 적으면 그 제목이면서 덱의 번호가 `mid` 인 파트에만 듭니다.
   이 전 판은 `mid` 가 있으면 `match` 를 버리고 DB 의 그 번호를 넣었습니다(위 사례의 강판이 DB 1 번 테이프가 됐습니다 · 종료 코드 0). **둘을 같이 적던 설정은
   결과가 달라집니다.** 회귀 `test_matdb_mid_and_match.py`
-- `match_part`: `*PART` 제목의 글롭 — 맞는 파트를 **모두** 새 MID 로 옮깁니다. 제목이 같은 파트가 여럿이어도 모두입니다(2026-12-23 — 예전엔
+- `match_part`: `*PART` 제목의 글롭 — 빈칸으로 나눈 토막을 모두 만족하는 제목이거나(`"*E100* *CAM*"`), 적은 글이 제목 그대로면(`"Alu Frame"` · 대소문자 무시 · 2026-12-23 — 예전엔
+  빈칸이 든 제목을 그대로 적으면 맞지 않았습니다) 맞습니다. 맞는 파트를 **모두** 새 MID 로 옮깁니다. 제목이 같은 파트가 여럿이어도 모두입니다(2026-12-23 — 예전엔
   그중 덱에서 마지막 파트 하나만 옮겼습니다 · 종료 코드 0). 제목이 빈 파트는 고르지 않고 `[WARN]` 한 줄로 PID 를 말합니다(제목을 적거나
   `target_pid(s)` 로 고르십시오). 회귀 `test_pid_selection.py` C
 - 이름 · `mid` · `match_part` 규칙이 한 재질에 여럿 맞으면 **뒤에 적은 것이 이깁니다**
@@ -4417,6 +4435,7 @@ boundaries:
 |----------|------|
 | `part` | 경계 대상 파트 ID |
 | `dof` | 구속 자유도 — `all`(6 DOF 전체) / `x`·`y`·`z`(단일 병진) / `xy`·`xz`·`yz`·`xyz`(다중 병진 — 글자 차례는 상관없다, `zx` = `xz`) / `rx`·`ry`·`rz`(단일 회전) / `custom`(`dofx` ~ `dofrz` 를 1 · 0 으로). 그 밖의 낱말은 종료 코드 1 · 출력 없음(2026-12-23 — 예전에는 모르는 낱말이 여섯 자유도를 모두 고정했습니다) |
+| `dofx` ~ `dofrz` | 자유도마다 1(고정) · 0(자유). `dof` 를 적지 않고 이 칸만 적으면 적은 대로만 고정합니다(`dof: custom` 과 같다 · 2026-12-23 — 예전에는 칸을 버리고 여섯을 모두 고정했습니다). `dof` 도 칸도 없으면 `all` 입니다. `dof: xyz` 처럼 다른 낱말과 어긋나는 칸은 쓰지 않고 `[WARN]` 한 줄로 말하며, 고정하는 자유도가 하나도 없어도 `[WARN]` 입니다 |
 | `direction` | 면 선택 방향 벡터 (`select: direction` 에서만 쓰임) — 솔리드는 바깥 법선이 이쪽을 향하는 면만 · 맞는 면이 없으면 종료 코드 1(2026-12-23 · [§26](#26-load--하중-적용)). 괄호 목록 꼴로 수 셋이 아니면 종료 코드 1(2026-12-13 · [§3.1 (t)](#t-수-칸은-값-전체가-수--정수-칸은-정수-전체-2026-12-12--사용자-결정-q3)) |
 | `select` | `direction`(방향 면) / `all`(파트 노출면 전체) / `set`(기존 `*SET_NODE`, `set_id` 필수) |
 | `angle` | 면 선택 각도 허용치(°) |
@@ -4430,6 +4449,7 @@ boundaries:
 >   (예: 20×10×2 박스 PID 1 → `direction` 66 노드 vs `all` 162 노드 — 2026-12-23 전에는 반대쪽 면까지 골라 132 노드였습니다).
 > - **`boundary` 와 `rbe` 의 `select` 허용값이 다릅니다** — `boundary` 는 `direction|all|set`, `rbe` 는 `direction|all`(`set` 없음),
 >   `load` 는 `direction|tied|set`(`all` 없음). 바이너리의 `boundary` help 가 아직 `# direction | all` 만 찍는 것은 낡은 표기입니다.
+> - 단독 명령의 `boundaries` 가 없거나 비면 종료 코드 1 입니다(`load` 와 같다 · 2026-12-23 — 예전에는 덱을 그대로 쓰고 종료 코드 0 이었습니다).
 > - 항목의 키는 어느 줄에 두어도 같게 읽습니다 — 대시 줄의 `direction` · `angle` · `set_id` · `dofx` … 도(2026-12-13 · [§26](#26-load--하중-적용) 의 N3).
 >
 > **v1.8.0 정정**: 구버전이 보이던 `type: spc/prescribed_motion` + `nid` + `dofx~dofrz` 노드 ID 직접지정 스키마 대신, v1.8.0 은 위 `part`/`dof`/`select`/`direction` **면-선택 스키마**를 씁니다(help·`examples/boundary`). `dof` 목록은 표 27-1 입니다.
@@ -4503,6 +4523,7 @@ rbe:
 > **종료 코드 1** 입니다(예전에는 조용히 `all` 로 떨어져 면 전체를 잡았습니다).
 > **`boundary` 에는 `set` 이 있고 `rbe` 에는 없습니다** — 두 op 의 help 가 오랫동안 같은 `direction | all` 을 찍어 혼동을 키웠으니 주의하세요.
 > 이 검증은 단독 `rbe` 와 `assemble` 양쪽에 걸립니다.
+> 단독 명령의 `rbe:` 목록이 없거나 비면 종료 코드 1 입니다(`load` 와 같다 · 2026-12-23 — 예전에는 덱을 그대로 쓰고 종료 코드 0 이었습니다).
 > 항목의 키는 어느 줄에 두어도 같게 읽습니다 — 대시 줄의 `direction` · `angle` 도(2026-12-13 · [§26](#26-load--하중-적용) 의 N3).
 >
 > **v1.8.0 정정**: 구버전이 보이던 `type: rbe2/rbe3` + `master_nid`/`slave_nids`/`dof`/`weights` 노드 ID 직접지정 스키마 대신, v1.8.0 은 위 `part`/`select`/`mode` **면-선택 스키마**를 씁니다(help·`examples/boundary` 의 rbe_spider/rbe_face). 최상위 키는 `rbe:` 입니다.
@@ -4848,7 +4869,7 @@ KooRemapper.exe wrap <config.yaml>
 model: cylinder.k
 output: cylinder_wrapped
 target_pid: [1, 2]      # 하나 이상의 파트 ID (리스트)
-axis: z                 # 와인딩 축 (x/y/z)
+axis: z                 # 와인딩 축 (x/y/z — 그 밖의 낱말은 종료 코드 1 · 2026-12-23 — 예전엔 모르는 낱말을 z 로 셈했다)
 tension: 100.0          # 와인딩 인장력 [force/length]
 center: [0.0, 0.0]      # 축 중심 좌표 [c1, c2] (선택, 자동 감지 — 주면 괄호 목록 꼴로 수 둘, 그 밖은 종료 코드 1 · 2026-12-13 Q5)
 material:
@@ -5293,19 +5314,24 @@ operations:
   이고 2 덱은 목록을 자식 번호로 바꿉니다. 회귀 `test_split_fillet_removed_refs.py`(Q · 19 항 — Q-14 는 결정 Q1 밖의 보수 규칙).
 - **초기 응력을 낸 요소를 뒤 단계가 지우면(2026-12-23)**: 같은 `assemble` 안에서 squeeze · bend · indent · warpage · formstrain · wrap · replace 가
   초기 응력을 낸 요소를 뒤의 refine · split · fillet(야코비안 고침) · restack · merge · replace · strip(`*ELEMENT_*`)이 지우면 종료 코드 1 입니다(덱도
-  dynain 도 쓰지 않습니다) — `refine: 이 단계가 지운 요소 8 개(첫 EID 1)에 같은 실행의 앞 단계(squeeze)가 낸 초기 응력이 있다 — …`. 응력을 새
+  dynain 도 쓰지 않습니다) — `refine: 이 단계가 지운 요소 8 개(첫 EID 1)에 같은 실행의 앞 단계(1 단계 squeeze)가 낸 초기 응력이 있다 — …`. 응력을 새
   요소에 나눠 주지는 않으므로 **나누는(지우는) 단계를 응력을 내는 단계보다 앞에** 두십시오. 이 전 판은 `*INITIAL_STRESS_*` 가 지운 요소 번호를 그대로
   가리키는 dynain 을 종료 코드 0 으로 냈습니다(두 걸음이면 refine · split 은 그 카드를 보고 종료 코드 1). restack · merge 에 `pid_refs: warn` 을 주면
   두 걸음과 같게 `[WARN]` 한 줄만 내고 그 응력을 그대로 씁니다(덱에서 손으로 고칠 것). 요소 번호를 그대로 두는 disconnect · convert · elform 과, 응력이
-  없는 파트를 나누는 것은 막지 않습니다. 회귀 `test_results_on_removed_elements.py`.
+  없는 파트를 나누는 것은 막지 않습니다. 거꾸로 앞 단계가 지운 요소에 뒤 단계가 응력을 내도(셸 파트를 restack 한 뒤 대상을 안 적은 formstrain) 종료 코드 1 이고
+  지운 단계를 댑니다 — `formstrain: 이 단계가 초기 응력을 낸 요소 8 개(첫 EID 25 · PID 3)는 같은 실행의 앞 단계(1 단계 restack)가 지운 것이다 — …`. 대상에서
+  그 파트를 빼거나, 지운 단계까지의 산출을 다음 실행의 `base_model` 로 주십시오. 회귀 `test_results_on_removed_elements.py`.
 - **초기 응력을 셀 재질(2026-12-23)**: 응력을 내는 단계는 먼저 맨 위 `material:` 의 E · nu 를 쓰고, 없으면 그 파트의 재질을 찾습니다 —
-  앞 단계가 더하거나 바꾼 재질(restack 의 층 · matswap · matdb), 주 덱, 인클루드의 차례입니다. 값을 읽는 재질은 `*MAT_ELASTIC` · 024 · 020 · 006 · 027
-  입니다. squeeze · bend(두 `mode` 모두) · indent(`stress: true`) · replace(`prestress: true`)는 고른 파트 가운데 하나라도 재질을 못 찾으면 종료 코드 1 이고
+  앞 단계가 더하거나 바꾼 재질(restack 의 층 · matswap · matdb), 주 덱, 인클루드의 차례입니다. 값을 읽는 재질은 `*MAT_ELASTIC` · 003
+  (`*MAT_PLASTIC_KINEMATIC`) · 006 · 017(`*MAT_ORIENTED_CRACK`) · 020 · 024 · 027 입니다. 003 · 017 은 카드 1 의 E · PR 자리가 `*MAT_ELASTIC` 과 같습니다.
+  `*PART_CONTACT` · `*PART_INERTIA` 처럼 옵션이 붙은 `*PART` 의 파트도, 쉼표로 적은 재질 카드도 읽습니다. PR 칸이 비면 0 으로 셉니다(Vol II `*MAT_ELASTIC` 의 기본값).
+  E 가 비었거나 0 · 음수이거나, E · PR 칸이 매개변수(`&이름`)이거나 수가 아니면(`2.1+5`) 못 찾은 것으로 봅니다. squeeze · bend(두 `mode` 모두) · indent(`stress: true`) · replace(`prestress: true`)는 고른 파트 가운데 하나라도 재질을 못 찾으면 종료 코드 1 이고
   파일을 쓰지 않습니다 — `squeeze: 초기 응력을 셀 재질을 찾지 못했다 — PID 1: MID 1 을 정의한 *MAT 카드가 덱에도 인클루드에도 없다. …`. warpage 의
-  prestress 는 예전부터 맨 위 `material:` 만 읽고 없으면 종료 코드 1 입니다. formstrain 은 재질을 못 찾은 파트를 `[WARN]` 한 줄로 말하고 건너뜁니다.
+  prestress 는 예전부터 맨 위 `material:` 만 읽고 없으면 종료 코드 1 입니다. 단독 prestress 와 map 의 prestress 고리도 같은 자리에서 찾습니다([§6](#6-prestress--초기-응력변형률-계산)).
+  formstrain 은 재질을 못 찾은 파트를 `[WARN]` 한 줄로 말하고 건너뛰며, 항복응력을 못 읽는 003 · 017 도 그렇습니다.
   이 전 판은 재질이 인클루드에만 있거나 값을 읽지 않는 종류면 응력이 없는 덱을, 상세 메시로 바꾼 파트는 0 인 응력을 종료 코드 0 으로 냈습니다. 여러 파트의
   bend 는 재질을 못 찾은 파트를 첫 파트의 재질로 셈했고, matswap 뒤의 squeeze 는 바꾸기 전 재질의 E 로 셈했습니다. replace 만은 파트의 재질이 맨 위
-  `material:` 보다 앞섭니다(예전 그대로). 회귀 `test_stress_material_lookup.py`.
+  `material:` 보다 앞섭니다(예전 그대로). 쉼표로 적은 `*MAT_024` 는 E 를 엉뚱한 칸에서 읽어 응력을 1e-9 배로 냈습니다(종료 코드 0). 회귀 `test_stress_material_lookup.py`.
 - **정의되지 않은 절점(2026-12-14 · 11차 검토 D2)**: split · refine · convert(hex20 · tet10 · quad8 · tria6) · elform 올림(16 · 17 · 23 · 셸 23 · 24)은
   대상 요소의 절점 자리(지금 자리 — 앞 op 이 더하거나 옮긴 절점 포함)에서 새 절점(자식 · 중간절점)의 자리를 셈합니다. 대상 요소가 덱에 정의되지
   않은 절점을 가리키면 짐작하지 않고 종료 코드 1 입니다(출력 없음) — `` [ERROR] refine: 대상 요소가 정의되지 않은 절점 8 개를 가리킨다(첫째 절점 9 ·

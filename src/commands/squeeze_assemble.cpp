@@ -227,13 +227,8 @@ int runSqueeze(const std::string& meshFile, const std::string& configFile,
     if (!hasYamlMaterial && !config.strainMode) {
         std::set<int> need;
         for (const auto& pc : config.parts) if (!pc.hasSwelling()) need.insert(pc.pid);
-        std::vector<std::string> L;
-        {
-            std::ifstream mf(meshFile);
-            KooRemapper::yamlSkipBOM(mf);   // 맨 앞 BOM 은 건너뛴다(리더와 같다) — 안 떼면 `*KEYWORD LONG=Y` 를 못 알아봐 칸 폭이 틀린다
-            for (std::string l; std::getline(mf, l);) { if (!l.empty() && l.back() == '\r') l.pop_back(); L.push_back(l); }
-        }
-        partMats = ModelAssembler::partMaterialsIn(L, KooRemapper::include_closure::read(meshFile, L), {}, need, noMat);
+        bool anyMat = false;
+        partMats = ModelAssembler::partMaterialsOf(meshFile, need, noMat, anyMat);
     }
     bool hasKFileMaterial = (mesh.getMaterialCount() > 0 || !partMats.empty());
 
@@ -808,6 +803,7 @@ int runAssemble(const std::string& configFile, const ConsoleOutput& console, boo
         console.info("Operation " + std::to_string(op.item) + "/" + std::to_string(itemCount) + ":" +
                      (op.partNote.empty() ? "" : " " + op.partNote));
 
+        assembler.beginStep(op.item, asm_opLabel(op));
         bool ok = false;
         if (assembler.splitChainRefused(asm_opLabel(op), op)) {
             // 앞 disconnect 가 나눈 연결을 이 처리가 읽지 못한다(사용자 결정 12-22 · B1) — 판정은 이 한 곳 · 아래 !ok 가 멈춘다

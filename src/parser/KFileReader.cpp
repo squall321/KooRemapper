@@ -2163,6 +2163,9 @@ std::vector<std::string> KFileReader::tokenize(const std::string& line) const {
 }
 
 std::vector<std::string> KFileReader::tokenizeFixed(const std::string& line, int fieldWidth) const {
+    // 쉼표 줄은 자유 형식(Vol_I) — 재질 카드가 이 길로 온다. 첫 쉼표 앞에 칸이 둘 이상이면 고정 칸 카드 뒤에 붙은 글(`… 0.3  $ steel, mild`)의 쉼표다
+    if (const size_t c = line.find(','); c != std::string::npos && trim(line.substr(0, c)).find_first_of(" \t") == std::string::npos)
+        return deckscan::cardFields(line, fieldWidth);
     std::vector<std::string> tokens;
 
     for (size_t i = 0; i < line.length(); i += fieldWidth) {
