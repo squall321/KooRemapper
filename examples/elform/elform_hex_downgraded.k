@@ -23,9 +23,8 @@ $#   nid               x               y               z
       18 1.000000000e+00 0.000000000e+00 5.000000000e-01
       19 1.000000000e+00 1.000000000e+00 5.000000000e-01
       20 0.000000000e+00 1.000000000e+00 5.000000000e-01
-*ELEMENT_SOLID
+*ELEMENT_SOLID_H20
 $#   eid     pid      n1      n2      n3      n4      n5      n6      n7      n8
-       1       1       1       2       3       4       5       6       7       8
 *PART
 HEX8 part
 $#     pid     secid       mid
@@ -36,4 +35,7 @@ $#  secid    elform
 *MAT_ELASTIC
 $#     mid        ro         e        pr
          1  7.85E-09    210000       0.3
+*ELEMENT_SOLID
+       1       1
+       1       2       3       4       5       6       7       8
 *END
