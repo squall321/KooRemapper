@@ -97,6 +97,22 @@ def test_ale(binary):
           rc == 0 and "*INITIAL_DETONATION (PID=5)" in out, f"rc={rc} {out[-300:]}")
     check("detonation: 기폭점이 있으면 HE 경고가 나오지 않음",
           "no 'detonation:' section" not in out, out[-300:])
+
+    print("[ale: 겹친 파트 번호 — 예전엔 rc 0 으로 커플링 없는 덱 · 겹친 그룹이 나갔다]")
+    A34 = "ale_parts:\n  - pid: 3\n    material: air\n  - pid: 4\n    material: water\n"
+    for tag, body, say in (("ov1", A34 + "fsi_pids: [1, 3]\n", "PID 3 이 ale_parts 와 fsi_pids 에"),
+                           ("ov2", A34 + "fsi_pids: [4, 3]\n", "PID 4 · 3 이 ale_parts 와 fsi_pids 에"),
+                           ("tw1", "ale_parts:\n  - pid: 3\n    material: air\n  - pid: 3\n    material: water\n", "ale_parts 에 PID 3 이 두 번"),
+                           ("tw2", "ale_parts:\n  - pid: 3\n    material: air\n  - pid: 3\n    material: air\nfsi_pids: [1]\n", "ale_parts 에 PID 3 이 두 번")):
+        rc, out = ale_run(binary, d, tag, "model: explicit.k\noutput: %s_out.k\n%s" % (tag, body))
+        check("겹침 %s — rc 1 · 산출 없음 · 그 번호를 말한다" % tag, rc == 1 and say in out and not os.path.exists(os.path.join(d, tag + "_out.k")),
+              f"rc={rc} {out[-300:]}")
+    ks = []
+    for tag, pids in (("f1", "[1, 2]"), ("f2", "[1, 2, 1]")):
+        rc, out = ale_run(binary, d, tag, "model: explicit.k\noutput: %s_out.k\n%sfsi_pids: %s\n" % (tag, A34, pids))
+        ks.append((rc, open(os.path.join(d, tag + "_out.k")).read(), "fsi_pids 에 PID 1 이 두 번 있다" in out))
+    check("fsi_pids 에 두 번 적은 파트 — 경고 한 줄 · 한 번만 적은 산출과 같다", ks[0][0] == ks[1][0] == 0 and ks[0][1] == ks[1][1] and [k[2] for k in ks] == [False, True],
+          str([(k[0], k[1].count("*CONSTRAINED_LAGRANGE_IN_SOLID"), k[2]) for k in ks]))
     shutil.rmtree(d, ignore_errors=True)
 
 

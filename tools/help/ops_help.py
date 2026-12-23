@@ -1557,6 +1557,7 @@ ale_parts:
    cmds=[BOX_CMD, "KooRemapper ale ale.yaml"], outputs=["box_ale.k"],
    notes=["ale_parts · fsi_pids · detonation.pid 에 덱에 없는 파트 번호가 하나라도 있으면 rc 1 · 출력 없음(2026-12-22 — 전엔 「Skipping」 뒤 나머지만 바꾸고 rc 0)",
           "  못 읽은 인클루드가 있는 덱의 fsi_pids · detonation.pid 는 그 안의 파트일 수 있어 멈추지 않고 [WARN] 을 남긴다",
+          "같은 PID 가 ale_parts 와 fsi_pids 에 함께 있거나 ale_parts 에 두 번 있으면 rc 1 · 출력 없음(2026-12-23 — 전엔 커플링이 빠지거나 그룹이 겹친 채 rc 0)",
           "fsi_pids: [..] 로 구조 파트와 커플링. 폭발은 detonation: {pid, x, y, z, lt}",
           "사용자 재질 파일의 *EOS_…_TITLE 은 제목 줄을 그대로 두고 Card 1 의 EOSID 칸을 새 번호로 쓴다(2026-11-23 — 전엔 제목 줄에 썼다)",
           "*PART · *SECTION_SOLID 는 한 블록에 쌓인 것까지 · 그 키워드의 칸 폭으로 읽는다(2026-12-22). 섹션을 다른 파트가 같이 쓰면 사본을 만든다 —",

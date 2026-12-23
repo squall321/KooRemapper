@@ -9,7 +9,7 @@
 - [ ] `merge` 가 사면체 파트에서 음수 부피 요소를 rc 0 으로 낸다(StepForge 덱에서 443 개).
 - [ ] 단독 `merge` 의 `pids` 에 든 두께 셸 파트를 말없이 뺀다.
 - [ ] `refine` 뒤에 솔리드 겉면에 붙은 셸이 떨어진다.
-- [ ] `ale` 에서 FSI 파트와 ALE 파트가 겹쳐도 rc 0 이다.
+- [x] `ale` 에서 FSI 파트와 ALE 파트가 겹쳐도 rc 0 이다. 겹치면 rc 1 이고, `ale_parts` 에 두 번 적은 파트도 같다.
 - [ ] `strip` 으로 `ELEMENT` 를 지운 뒤 `refine` 을 걸면 지운 요소가 셈에 남는다.
 - [x] `*CONSTRAINED_NODAL_RIGID_BODY_SPC` 의 CMO 를 실수(2.0)로 적으면 SPC 절점을 놓친다. 절점 표의 갈래 칸(CMO · DOF · IOP · IRCS …)을 한 함수로 읽는다. `restack` 이 DOF 9.0 · -9 의 Card 1 만 빼던 것도 함께 고쳤다.
 - [x] `*SET_SEGMENT_GENERAL` 의 SEG 줄을 `info --strict` 와 `meshfix` 가 읽지 않는다. 정본 표에 넣어 절점을 지우는 op 과 이월 적용도 함께 본다(DSEG 줄도).

@@ -679,16 +679,26 @@ int runAle(const std::string& yamlFile, ConsoleOutput& console) {
             return 1;
         }
     }
-    {
-        std::vector<int> validFsi;
-        for (int fp : fsiPids) {
-            if (alePidSet.count(fp)) {
-                console.error("[ale] FSI PID " + std::to_string(fp) + " overlaps with ALE PID. Self-coupling not allowed.");
-            } else {
-                validFsi.push_back(fp);
-            }
+    {   // ★겹친 파트 번호면 멈춘다 — 예전엔 fsi_pids 의 ALE 파트를 `[ERROR]` 한 줄로 빼고 커플링 없이 rc 0, ale_parts 에 두 번 적은 파트는 쓰지 않는
+        // 재질과 겹친 다물질 그룹을 남긴 채 뒤 것으로 rc 0 이었다. 두 번 적은 fsi_pids 는 뜻이 하나라 한 번만 쓴다
+        std::string both, twice, again;
+        auto add = [](std::string& s, int p) { s += (s.empty() ? "" : " · ") + std::to_string(p); };
+        std::map<int, int> nAle;
+        for (int p : alePids) if (++nAle[p] == 2) add(twice, p);
+        std::vector<int> once;
+        std::set<int> seen;
+        for (int p : fsiPids) {
+            if (!seen.insert(p).second) { add(again, p); continue; }
+            once.push_back(p);
+            if (alePidSet.count(p)) add(both, p);
         }
-        fsiPids = validFsi;
+        if (!twice.empty()) { console.error("[ale] ale_parts 에 PID " + twice + " 이 두 번 있다 — 파트 하나에 재질 하나다. 출력 파일을 쓰지 않았습니다"); return 1; }
+        if (!both.empty()) {
+            console.error("[ale] PID " + both + " 이 ale_parts 와 fsi_pids 에 함께 있다 — 파트를 제 몸과 커플링하지 못한다. 한쪽에서 빼십시오. 출력 파일을 쓰지 않았습니다");
+            return 1;
+        }
+        if (!again.empty()) console.warning("[ale] fsi_pids 에 PID " + again + " 이 두 번 있다 — 커플링 카드는 한 번만 쓴다");
+        fsiPids = once;
     }
 
     int maxMid = 0, maxEosid = 0, maxSecid = 0, maxHgid = 0;
