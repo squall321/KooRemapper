@@ -12,6 +12,7 @@
 #include <vector>
 
 namespace KooRemapper {
+class Mesh;
 namespace include_closure {
 
 // 왜 이 단위가 있나 (2026-10-15).
@@ -246,6 +247,8 @@ struct IncludeNodes {
     std::unordered_map<int, uint32_t> dupFile;                  // 인클루드 둘에 겹친 번호 → 둘째 파일 색인(첫째는 pos 의 file)
     std::vector<std::pair<std::string, std::string>> skipped;   // 절점을 쓰지 않은 파일과 까닭
 };
+// 인클루드 파일 하나를 주 덱과 같은 리더로 읽은 메시(readerMax 가 파일마다 읽는 그 길 — 못 읽으면 던진다). width 를 주면 읽은 칸 폭을 담는다
+Mesh fileMesh(const std::vector<std::string>& mainLines, const File& f, int* width = nullptr);
 // nodes 를 주면 같은 걸음에서 절점 자리도 모은다(ModelAssembler — 펼치지 않은 닫힘일 때만)
 ReaderMax readerMax(const std::vector<std::string>& mainLines, const Closure& c, IncludeNodes* nodes = nullptr);
 

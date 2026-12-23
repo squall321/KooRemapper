@@ -136,7 +136,7 @@ public:
     bool mixedSolidRefused(const std::string& opName, const std::set<int>& pids, bool hexTarget);
     // ★중간절점을 고르는 op(disconnect czm · mefem · boundary · rbe2)의 관문 — 대상 파트(비면 모두)에 중간절점이 매뉴얼 차례가 아닌 10 절점 사면체가
     //   있으면 errorMessage_ · true(사용자 결정 12-22 (라) — 엉뚱한 모서리의 절점을 골라 rc 0 이었다). 좌표로 못 가리는 요소는 경고 한 줄
-    bool tet10OrderRefused(const std::string& opName, const std::set<int>& pids);
+    bool tet10OrderRefused(const std::string& opName, const std::set<int>& pids, const Mesh* mesh = nullptr);   // mesh 를 안 주면 주 덱
     // convert tet10 · elform 16/17 — 대상 파트(비면 모두)의 이미 10 절점인 사면체 가운데 N8 ~ N10 만 어긋난 것을 매뉴얼 차례로 바로잡고 수를 말한다
     void fixTet10Order(const std::string& opName, const std::set<int>& pids);
     // ★대상 요소가 정의되지 않은 절점을 가리키면 errorMessage_ 와 참(2026-12-14 · 11차 검토 D2 — split · refine · 차수 올림) — (EID, 절점들)
@@ -155,6 +155,9 @@ public:
     void markDupReads(const std::vector<int>& pids) const;
     bool targetNodesOutsideMainRefused(const std::string& opName, const std::vector<int>& pids,
                                        const char* why = "주 덱 절점으로 면 · 절점을 고르므로");
+    // ★면 · 절점을 고를 메시(load · boundary · rbe · 2026-12-23) — pids 가운데 요소가 주 덱과 인클루드에 나뉜 파트가 있으면 인클루드 쪽 요소와 그
+    //   절점을 얹은 사본(own)을, 없으면 baseMesh_ 를 준다. 얹을 수 없으면(파일을 못 읽음 · 폭이 다름 · 겹친 EID · 없는 절점) errorMessage_ 와 nullptr
+    const Mesh* faceMesh(const std::string& opName, const std::vector<int>& pids, Mesh& own);
     // ★옮기는 op 관문(2026-12-19 · 사용자 결정 B3 (가) · B4 (가)) — 쓰기 직전에 옮긴 절점을 한 번에 본다. 인클루드에만 정의된 절점을 옮겼거나(주 덱만
     //   고쳐 쓰므로 옮기지 못한다) 옮긴 절점이 주 덱과 인클루드(또는 인클루드 둘)에 겹치면 errorMessage_ 와 참
     bool includeMovesRefused();
@@ -587,7 +590,7 @@ private:
     void warnNewGeometry(const std::string& opName, size_t newNodes, const newnoderefs::SourceRefs& before);
     // ★고른 면(코너 넷 — 파트 pid 의 겉면)마다 그 면 모서리의 2차 중간절점(사용자 결정 D1 · 12-19) — 같은 실행의 앞 op 이 올린 요소(edgeMidNodeMap_)와
     //   덱의 2차 카드(20 절점 육면체 · 10 절점 사면체 · 8 · 6 절점 셸) 모두 — 두 걸음과 같다. 27 · 64 절점처럼 모서리 절점이 하나가 아닌 꼴은 넣지 않는다
-    std::vector<std::vector<int>> faceMidNodes(int pid, const std::vector<std::array<int, 4>>& faces) const;
+    std::vector<std::vector<int>> faceMidNodes(const Mesh& mesh, int pid, const std::vector<std::array<int, 4>>& faces) const;
 
     // Refine dedup maps
     std::map<std::tuple<int,int,int,int>, int> faceCenterNodeMap_;  // sorted 4-tuple → nodeId

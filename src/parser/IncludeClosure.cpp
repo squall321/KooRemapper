@@ -586,42 +586,44 @@ bool FlatDeck::make(const std::string& mainPath, std::string& why) {
     return true;
 }
 
-ReaderMax readerMax(const std::vector<std::string>& mainLines, const Closure& c, IncludeNodes* nodes) {
-    ReaderMax r;
+Mesh fileMesh(const std::vector<std::string>& mainLines, const File& f, int* width) {
     const int mainFw = deckFieldWidth(mainLines);
-    if (c.files.empty()) return r;
     // ★제 `*KEYWORD` 가 없는 인클루드는 주 덱 폭을 물려받는다(2026-12-19 · 12차 RD 검토 결정 Q2 (가) — FlatDeck(`inlined` · `widthMixWhy`)와 한 규칙 ·
     //   LS-DYNA 는 폭을 주 덱 `*KEYWORD` 로 전체에 정한다). 리더는 파일마다 제 `*KEYWORD` 를 보므로 그런 파일은 주 덱의 `*KEYWORD` 줄을 앞에 붙인
     //   임시 사본으로 읽는다(주 덱이 표준 폭이면 그대로). 예전엔 표준 폭으로 읽어 I10 · LONG 주 덱 아래에서 「폭이 다르다」 로 건너뛰었다
     std::string mainKw;
     for (const auto& l : mainLines)
         if (isKeywordCardLine(l)) { mainKw = l; break; }
+    const bool ownKw = hasKeywordCard(f.lines);
+    if (width) *width = ownKw && !f.sign ? deckFieldWidth(f.lines) : mainFw;   // 부호를 받은 파일은 키워드 줄마다 폭이 적혀 있다
+    KFileReader reader;
+    if (!f.sign && (ownKw || mainFw == 8 || mainKw.empty())) return reader.readFile(f.path);
+    // 임시 사본은 나만 읽게 만든다(2026-12-20 · 12차 RD 고침 RD-2 — 예전엔 공용 temp 에 0644 로 덱 본문을 썼다)
+    const fs::path tmp = reserveTempDeck("incw");
+    if (tmp.empty()) throw std::runtime_error("폭을 물려받아 읽을 임시 사본을 만들 수 없다");
+    struct Gone { fs::path p; ~Gone() { std::error_code ec; fs::remove(p, ec); } } gone{tmp};
+    {
+        std::ofstream o(tmp, std::ios::binary | std::ios::trunc);
+        o << mainKw << "\n";
+        for (const auto& l : f.lines) o << l << "\n";
+        o << "*END\n";
+        if (!o) throw std::runtime_error("폭을 물려받아 읽을 임시 사본을 쓸 수 없다: " + tmp.string());
+    }
+    return reader.readFile(tmp.string());
+}
+
+ReaderMax readerMax(const std::vector<std::string>& mainLines, const Closure& c, IncludeNodes* nodes) {
+    ReaderMax r;
+    const int mainFw = deckFieldWidth(mainLines);
+    if (c.files.empty()) return r;
     for (size_t fi = 0; fi < c.files.size(); ++fi) {
         const auto& f = c.files[fi];
-        const bool ownKw = hasKeywordCard(f.lines);
-        const int fw = ownKw && !f.sign ? deckFieldWidth(f.lines) : mainFw;   // 부호를 받은 파일은 키워드 줄마다 폭이 적혀 있다
+        const int fw = hasKeywordCard(f.lines) && !f.sign ? deckFieldWidth(f.lines) : mainFw;   // `fileMesh` 가 읽는 폭
         if (fw != mainFw)
             r.unsure.push_back(f.path + " — `*KEYWORD` 의 폭(" + std::to_string(fw) + ")이 주 덱(" +
                                std::to_string(mainFw) + ")과 다르다");
         try {
-            KFileReader reader;
-            Mesh m;
-            if (!f.sign && (ownKw || mainFw == 8 || mainKw.empty())) {
-                m = reader.readFile(f.path);
-            } else {
-                // 임시 사본은 나만 읽게 만든다(2026-12-20 · 12차 RD 고침 RD-2 — 예전엔 공용 temp 에 0644 로 덱 본문을 썼다)
-                const fs::path tmp = reserveTempDeck("incw");
-                if (tmp.empty()) throw std::runtime_error("폭을 물려받아 읽을 임시 사본을 만들 수 없다");
-                struct Gone { fs::path p; ~Gone() { std::error_code ec; fs::remove(p, ec); } } gone{tmp};
-                {
-                    std::ofstream o(tmp, std::ios::binary | std::ios::trunc);
-                    o << mainKw << "\n";
-                    for (const auto& l : f.lines) o << l << "\n";
-                    o << "*END\n";
-                    if (!o) throw std::runtime_error("폭을 물려받아 읽을 임시 사본을 쓸 수 없다: " + tmp.string());
-                }
-                m = reader.readFile(tmp.string());
-            }
+            const Mesh m = fileMesh(mainLines, f);
             if (nodes) {   // 절점 자리(B1 · B2 · B4) — 폭을 단정할 수 있는 파일만
                 if (fw != mainFw) nodes->skipped.push_back({f.path, "폭이 주 덱과 달라 읽지 않는다"});
                 else

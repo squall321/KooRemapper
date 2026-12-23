@@ -9434,14 +9434,15 @@ bool ModelAssembler::applyFormStrain(const FormStrainOperation& op) {
     return true;
 }
 
-bool ModelAssembler::tet10OrderRefused(const std::string& opName, const std::set<int>& pids) {
-    const auto r = midorder::tet10Order(baseMesh_, [&](const Element& e) {
+bool ModelAssembler::tet10OrderRefused(const std::string& opName, const std::set<int>& pids, const Mesh* mesh) {
+    const Mesh& in = mesh ? *mesh : baseMesh_;
+    const auto r = midorder::tet10Order(in, [&](const Element& e) {
         return (pids.empty() || pids.count(e.partId)) && !removedElementIds_.count(e.id) && !downgradeElementIds_.count(e.id);
     });
     if (r.wrong > 0) {
         errorMessage_ = opName + ": 대상에 중간절점이 매뉴얼 차례(N8 = 2-4 · N9 = 3-4 · N10 = 1-4 모서리의 가운데)가 아닌 10 절점 사면체가 " +
                         std::to_string(r.wrong) + " 개 있다(첫 EID " + std::to_string(r.first) + " · PID " +
-                        std::to_string(baseMesh_.elements.at(r.first).partId) + ") — 고른 면의 중간절점을 잘못 짚으므로 멈춘다. " +
+                        std::to_string(in.elements.at(r.first).partId) + ") — 고른 면의 중간절점을 잘못 짚으므로 멈춘다. " +
                         midorder::tet10OrderCure(r) + " — 출력 파일을 쓰지 않았습니다";
         return true;
     }
@@ -13802,6 +13803,61 @@ bool ModelAssembler::targetNodesOutsideMainRefused(const std::string& opName, co
                     " 개가 주 덱에 없다(첫째 절점 " + std::to_string(first) + (f.empty() ? std::string(" — 정의되지 않았다") : " — 인클루드 「" + f + "」 안") +
                     ") — " + why + " 그 파트를 다룰 수 없다" + ma_flattenHint();
     return true;
+}
+
+const Mesh* ModelAssembler::faceMesh(const std::string& opName, const std::vector<int>& pids, Mesh& own) {
+    std::map<int, std::pair<size_t, size_t>> split;   // 요소가 주 덱에도 인클루드에도 있는 대상 PID → 주 덱 · 인클루드의 요소 수
+    if (!includeElemPidFile_.empty()) {
+        const std::set<int> want(pids.begin(), pids.end());
+        for (const auto& [eid, e] : baseMesh_.elements)
+            if (want.count(e.partId) && includeElemPidFile_.count(e.partId) && !removedElementIds_.count(eid)) ++split[e.partId].first;
+    }
+    if (split.empty()) return &baseMesh_;
+    own = baseMesh_;
+    const auto refuse = [&](int pid, const std::string& file, const std::string& why) {
+        errorMessage_ = opName + ": PID " + std::to_string(pid) + " 의 요소가 주 덱과 인클루드 「" + file + "」 에 나뉘어 있는데 " + why +
+                        " — 파트의 겉면을 정하지 못한다 — 출력 파일을 쓰지 않았습니다";
+        return nullptr;
+    };
+    const int mainFw = deckFieldWidth(rawLines_);
+    for (const auto& f : incl_.files) {
+        Mesh m;
+        int fw = mainFw;
+        try {
+            m = include_closure::fileMesh(rawLines_, f, &fw);
+        } catch (const std::exception&) {
+            continue;   // 메시로 못 읽는 파일은 덱을 읽을 때 말했다(readerMax 의 unsure) — 그 안의 요소는 includeElemPidFile_ 에도 없다
+        }
+        for (const auto& [eid, e] : m.getElements()) {
+            const auto it = split.find(e.partId);
+            if (it == split.end()) continue;
+            if (fw != mainFw) return refuse(e.partId, f.path, "그 파일 `*KEYWORD` 의 폭(" + std::to_string(fw) + ")이 주 덱(" + std::to_string(mainFw) + ")과 다르다");
+            if (!own.elements.emplace(eid, e).second) return refuse(e.partId, f.path, "요소 번호 " + std::to_string(eid) + " 이 둘 다에 있다");
+            if (const auto* all = m.allNodesOf(eid)) own.solidAllNodes[eid] = *all;
+            if (const auto mid = m.shellMidNodes.find(eid); mid != m.shellMidNodes.end()) own.shellMidNodes[eid] = mid->second;
+            ++it->second.second;
+            int missing = 0;
+            m.forEachElementNode(e, [&](int nid) {
+                if (nid <= 0) return;
+                const auto p = inclNodes_.pos.find(nid);
+                if (p == inclNodes_.pos.end()) {
+                    if (baseMesh_.getNode(nid) == nullptr && missing == 0) missing = nid;
+                    return;
+                }
+                if (baseMesh_.getNode(nid) != nullptr || inclNodes_.dupFile.count(nid)) dupRead_.insert(nid);   // 겹친 번호 — 쓰기 앞에 rc 1(Q4)
+                else own.nodes.try_emplace(nid, Node(nid, p->second.x, p->second.y, p->second.z));
+            });
+            if (missing > 0) {
+                const std::string gap = include_closure::unreadText(incl_, &inclNodes_);
+                return refuse(e.partId, f.path, "그 요소 " + std::to_string(eid) + " 의 절점 " + std::to_string(missing) + " 을 찾지 못했다" +
+                                                    (gap.empty() ? std::string() : "(" + gap + ")"));
+            }
+        }
+    }
+    for (const auto& [pid, n] : split)
+        infoMessages.push_back("[" + opName + "] PID " + std::to_string(pid) + " 의 요소가 주 덱(" + std::to_string(n.first) + "개)과 인클루드(「" +
+                               includeElemPidFile_.at(pid) + "」 등 · " + std::to_string(n.second) + "개)에 나뉘어 있어 둘을 모아 겉면을 정했다");
+    return &own;
 }
 
 void ModelAssembler::markDupReads(const std::vector<int>& pids) const {
@@ -19074,6 +19130,13 @@ bool ModelAssembler::applyLoad(const LoadOperation& op) {
         return true;
     }
 
+    // 나뉜 파트는 인클루드 쪽 요소까지 얹은 메시에서 면을 고른다(2026-12-23 — 예전엔 주 덱의 것만 봐 자른 자리의 안쪽 면을 겉면으로 골랐다 · rc 0)
+    Mesh ownFaces;
+    std::vector<int> facePids;
+    for (const auto& c : op.loads) facePids.push_back(ld_resolvePid(rawLines_, c.pid, c.partName));
+    const Mesh* faces = faceMesh("load", facePids, ownFaces);
+    if (!faces) return false;
+
     // 인클루드 파일도 같은 스캐너로 센다(`inclMax`) — 이미 있는 번호를 다시 내지 않게
     // 세트 커서는 마지막으로 낸 번호를 든다 — 새 번호는 bumpId(정수 상한에서 멈추고 writeOutput 이 거절 · 2026-11-22)
     int setCursor = std::max({ld_findMaxSetSegmentId(rawLines_), inclMax(ld_findMaxSetSegmentId), addedMax(ld_findMaxSetSegmentId)});   // 앞 op 의 덧붙인 세트도(M16)
@@ -19148,7 +19211,7 @@ bool ModelAssembler::applyLoad(const LoadOperation& op) {
                     errorMessage_ = "load: select: set — " + why + ". 총 힘을 나눌 면이 없어 출력 파일을 쓰지 않았습니다";
                     return false;
                 }
-                selectedFaceInfos = ld_buildFaceInfo(selectedFaces, baseMesh_);
+                selectedFaceInfos = ld_buildFaceInfo(selectedFaces, *faces);
             }
 
         } else if (lc.select == "tied") {
@@ -19163,21 +19226,21 @@ bool ModelAssembler::applyLoad(const LoadOperation& op) {
                 selectedFaces = std::move(tied.faces);
             } else if (tied.partBased) {
                 // Part-based tied (SSTYP=3 · 파트 세트 · 전체): extract surface of this PID
-                selectedFaces = ld_extractSurface(baseMesh_, pid);
+                selectedFaces = ld_extractSurface(*faces, pid);
             } else if (lc.contactId > 0 || !tied.why.empty()) {
                 errorMessage_ = "load: select: tied — " + tied.why + ". 하중을 걸 면이 없어 출력 파일을 쓰지 않았습니다";
                 return false;
             } else {
                 std::cout << "[load] WARNING: No tied contacts found for PID=" << pid
                           << ", extracting surface directly\n";
-                selectedFaces = ld_extractSurface(baseMesh_, pid);
+                selectedFaces = ld_extractSurface(*faces, pid);
             }
             if (selectedFaces.empty()) {
                 errorMessage_ = "load: select: tied — 파트 " + std::to_string(pid) + " 의 겉면을 찾지 못했다. 하중을 걸 면이 없어 출력 파일을 쓰지 않았습니다";
                 return false;
             }
             // Apply direction+angle filter on tied segments
-            selectedFaceInfos = ld_buildFaceInfo(selectedFaces, baseMesh_);
+            selectedFaceInfos = ld_buildFaceInfo(selectedFaces, *faces);
             if (hasDirection) {
                 auto indices = ld_filterByDirection(selectedFaceInfos, dir, lc.angle);
                 if (indices.empty()) {
@@ -19197,12 +19260,12 @@ bool ModelAssembler::applyLoad(const LoadOperation& op) {
 
         } else {
             // direction mode (default)
-            auto allFaces = ld_extractSurface(baseMesh_, pid);
+            auto allFaces = ld_extractSurface(*faces, pid);
             if (allFaces.empty()) {
                 std::cout << "[load] WARNING: No surface faces found for PID=" << pid << "\n";
                 continue;
             }
-            auto allInfos = ld_buildFaceInfo(allFaces, baseMesh_);
+            auto allInfos = ld_buildFaceInfo(allFaces, *faces);
             if (hasDirection) {
                 auto indices = ld_filterByDirection(allInfos, dir, lc.angle);
                 if (indices.empty()) {
@@ -20127,11 +20190,11 @@ void ModelAssembler::attachParentFaces(std::vector<newnoderefs::Born>& born, std
     }
 }
 
-std::vector<std::vector<int>> ModelAssembler::faceMidNodes(int pid, const std::vector<std::array<int, 4>>& faces) const {
+std::vector<std::vector<int>> ModelAssembler::faceMidNodes(const Mesh& mesh, int pid, const std::vector<std::array<int, 4>>& faces) const {
     std::vector<std::vector<int>> out(faces.size());
     // 면(겹친 꼭짓점을 걷은 열쇠) → 그 면을 가진 요소 — ld_extractSurface 와 같은 걸음(겉면은 요소 하나에만 있다)
     std::map<std::array<int, 4>, int> faceElem;
-    for (const auto& [eid, elem] : baseMesh_.getElements()) {
+    for (const auto& [eid, elem] : mesh.getElements()) {
         if (elem.partId != pid) continue;
         for (int fi : elem.getValidFaceIndices()) faceElem.emplace(topo::faceKey(elem.getFaceNodeIds(fi)), eid);   // ld_extractSurface 와 같은 열쇠
     }
@@ -20142,7 +20205,7 @@ std::vector<std::vector<int>> ModelAssembler::faceMidNodes(int pid, const std::v
             auto it = edgeMidNodeMap_.find(key);   // 같은 실행의 앞 op 이 올린 요소 — 모서리로 바로 찾는다
             return it == edgeMidNodeMap_.end() ? 0 : it->second;
         }
-        if (const auto* all = baseMesh_.allNodesOf(eid)) {   // 덱의 2차 솔리드 카드 — 중간절점 차례는 정본(topo::midEdgesOf)
+        if (const auto* all = mesh.allNodesOf(eid)) {   // 덱의 2차 솔리드 카드 — 중간절점 차례는 정본(topo::midEdgesOf)
             const auto& v = *all;
             if (v.size() == 20 || v.size() == 10) {
                 const size_t nc = v.size() == 20 ? 8u : 4u;
@@ -20152,9 +20215,9 @@ std::vector<std::vector<int>> ModelAssembler::faceMidNodes(int pid, const std::v
             }
             return 0;   // 27 · 64 절점 — 모서리 절점이 하나가 아니다
         }
-        auto sm = baseMesh_.shellMidNodes.find(eid);   // 덱의 2차 셸(N5-N8 — 삼각은 m12 m23 m31 m31)
-        if (sm != baseMesh_.shellMidNodes.end()) {
-            const auto& c = baseMesh_.getElements().at(eid).nodeIds;
+        auto sm = mesh.shellMidNodes.find(eid);   // 덱의 2차 셸(N5-N8 — 삼각은 m12 m23 m31 m31)
+        if (sm != mesh.shellMidNodes.end()) {
+            const auto& c = mesh.getElements().at(eid).nodeIds;
             const bool tri = c[3] == c[2] || c[3] == 0;
             const int nc = tri ? 3 : 4;
             for (int k = 0; k < nc; ++k)
@@ -20209,6 +20272,13 @@ bool ModelAssembler::applyBoundary(const BoundaryOperation& op) {
         }
     }
 
+    // 나뉜 파트는 인클루드 쪽 요소까지 얹은 메시에서 면을 고른다(2026-12-23 — 예전엔 주 덱의 것만 봐 자른 자리의 안쪽 면을 겉면으로 골랐다 · rc 0)
+    Mesh ownFaces;
+    std::vector<int> facePids;
+    for (const auto& c : op.boundaries) facePids.push_back(ld_resolvePid(rawLines_, c.pid, c.partName));
+    const Mesh* faces = faceMesh("boundary", facePids, ownFaces);
+    if (!faces) return false;
+
     // 인클루드 파일도 같은 스캐너로 센다(`inclMax`) — 이미 있는 번호를 다시 내지 않게
     int maxSetNodeId = std::max({bc_findMaxSetNodeId(rawLines_), inclMax(bc_findMaxSetNodeId), addedMax(bc_findMaxSetNodeId)});   // 앞 op 의 덧붙인 세트도(M16)
     // 세트 커서는 마지막으로 낸 번호를 든다 — 새 번호는 bumpId(정수 상한에서 멈추고 writeOutput 이 거절 · 2026-11-22)
@@ -20245,7 +20315,7 @@ bool ModelAssembler::applyBoundary(const BoundaryOperation& op) {
 
         } else {
             // direction mode (default)
-            auto allFaces = ld_extractSurface(baseMesh_, pid);
+            auto allFaces = ld_extractSurface(*faces, pid);
             if (allFaces.empty()) {
                 std::cout << "[boundary] WARNING: No surface faces for PID=" << pid << ", skipping\n";
                 continue;
@@ -20253,7 +20323,7 @@ bool ModelAssembler::applyBoundary(const BoundaryOperation& op) {
             std::vector<std::array<int,4>> selectedFaces;
             // select: all 은 '파트 노출면 전체' 다 — direction 이 함께 적혀 있어도 방향으로 걸러내지 않는다.
             if (hasDirection && bc.select != "all") {
-                auto faceInfos = ld_buildFaceInfo(allFaces, baseMesh_);
+                auto faceInfos = ld_buildFaceInfo(allFaces, *faces);
                 auto indices = ld_filterByDirection(faceInfos, dir, bc.angle);
                 if (indices.empty()) {
                     std::cout << "[boundary] WARNING: No faces match direction filter for PID="
@@ -20269,11 +20339,11 @@ bool ModelAssembler::applyBoundary(const BoundaryOperation& op) {
                 std::cout << "[boundary] WARNING: No nodes collected for PID=" << pid << ", skipping\n";
                 continue;
             }
-            if (tet10OrderRefused("boundary", {pid})) return false;   // 옛 차례 10 절점 사면체(사용자 결정 12-22 (라))
+            if (tet10OrderRefused("boundary", {pid}, faces)) return false;   // 옛 차례 10 절점 사면체(사용자 결정 12-22 (라))
             // ★고른 면의 2차 중간절점도 SPC 세트에(사용자 결정 D1 · 12-19 — 예전엔 코너만 넣어 2차 덱의 고정 면 중간절점이 풀렸다 · rc 0)
             {
                 std::set<int> all(nodeIds.begin(), nodeIds.end());
-                for (const auto& mids : faceMidNodes(pid, selectedFaces)) for (int m : mids) if (all.insert(m).second) ++midAdded;
+                for (const auto& mids : faceMidNodes(*faces, pid, selectedFaces)) for (int m : mids) if (all.insert(m).second) ++midAdded;
                 nodeIds.assign(all.begin(), all.end());
             }
 
@@ -20456,6 +20526,13 @@ bool ModelAssembler::applyRbe(const RbeOperation& op) {
         }
     }
 
+    // 나뉜 파트는 인클루드 쪽 요소까지 얹은 메시에서 면을 고른다(2026-12-23 — 예전엔 주 덱의 것만 봐 자른 자리의 안쪽 면을 겉면으로 골랐다 · rc 0)
+    Mesh ownFaces;
+    std::vector<int> facePids;
+    for (const auto& c : op.constraints) facePids.push_back(ld_resolvePid(rawLines_, c.pid, c.partName));
+    const Mesh* faces = faceMesh("rbe", facePids, ownFaces);
+    if (!faces) return false;
+
     // 인클루드 파일도 같은 스캐너로 센다(`inclMax`) — 이미 있는 번호를 다시 내지 않게
     int maxSetNodeId = std::max({bc_findMaxSetNodeId(rawLines_), inclMax(bc_findMaxSetNodeId), addedMax(bc_findMaxSetNodeId)});   // 앞 op 의 덧붙인 세트도(M16)
     // 세트 커서는 마지막으로 낸 번호를 든다 — 새 번호는 bumpId(정수 상한에서 멈추고 writeOutput 이 거절 · 2026-11-22)
@@ -20477,7 +20554,7 @@ bool ModelAssembler::applyRbe(const RbeOperation& op) {
         }
 
         // Extract surface faces
-        auto allFaces = ld_extractSurface(baseMesh_, pid);
+        auto allFaces = ld_extractSurface(*faces, pid);
         if (allFaces.empty()) {
             std::cout << "[rbe] WARNING: No surface faces for PID=" << pid << ", skipping\n";
             continue;
@@ -20496,7 +20573,7 @@ bool ModelAssembler::applyRbe(const RbeOperation& op) {
             }
             dir[0] /= dirMag; dir[1] /= dirMag; dir[2] /= dirMag;
 
-            auto faceInfos = ld_buildFaceInfo(allFaces, baseMesh_);
+            auto faceInfos = ld_buildFaceInfo(allFaces, *faces);
             auto indices = ld_filterByDirection(faceInfos, dir, rc.angle);
             if (indices.empty()) {
                 std::cout << "[rbe] WARNING: No faces match direction filter for PID="
@@ -20510,12 +20587,12 @@ bool ModelAssembler::applyRbe(const RbeOperation& op) {
         } else {
             // select == "all"
             selectedFaces = allFaces;
-            selectedFaceInfos = ld_buildFaceInfo(allFaces, baseMesh_);
+            selectedFaceInfos = ld_buildFaceInfo(allFaces, *faces);
         }
 
         // ★2차 면의 중간절점(사용자 결정 D1) — rbe2(CNRB) 세트에 넣고 rbe3 은 그대로 두고 경고(독립 절점의 가중이 바뀐다). 주 절점 자리는 코너로 셈한다
-        if (rc.type != "rbe3" && tet10OrderRefused("rbe", {pid})) return false;   // 옛 차례 10 절점 사면체(사용자 결정 12-22 (라)) — rbe3 은 중간절점을 안 쓴다
-        const auto faceMids = faceMidNodes(pid, selectedFaces);
+        if (rc.type != "rbe3" && tet10OrderRefused("rbe", {pid}, faces)) return false;   // 옛 차례 10 절점 사면체(사용자 결정 12-22 (라)) — rbe3 은 중간절점을 안 쓴다
+        const auto faceMids = faceMidNodes(*faces, pid, selectedFaces);
         size_t midCount = 0;
         {
             std::set<int> u;
