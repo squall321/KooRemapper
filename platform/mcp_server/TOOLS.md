@@ -39,7 +39,7 @@ MCP 서버는 streamable-http로 뜨고, 들어온 `Authorization: Bearer kr_...
 | `upload_local_path` | session_id, path, filename? | POST /sessions/{id}/files | 로컬 디스크 파일 업로드(대형 메쉬, 같은 머신) |
 | `list_session_files` | session_id | GET /sessions/{id}/files | 파일 목록 + meta(노드/요소/bbox/*INCLUDE — `includes` 는 덱이 읽는 인클루드 이름, `includes_source` 는 그 출처: modelmeta = 바이너리의 인클루드 닫힘 · scan = 옛 바이너리 · 실패 때 앞 8 MB 훑기) |
 | `import_session_files` | session_id, from_session_id, file_ids[] | POST /sessions/{id}/files/import | 보이는 남의 세션의 파일을 내 세션으로 복사(상대 경로 그대로 · `meta.imported_from` 출처 · 하나라도 없으면 아무것도 안 가져옴) |
-| `session_includes` | session_id | GET /sessions/{id}/includes | 참조된 *INCLUDE 가 세션에 다 있나 — **op 전에 확인**(빠지면 산출물이 LS-DYNA 에서 깨진다) |
+| `session_includes` | session_id | GET /sessions/{id}/includes | 참조된 *INCLUDE 가 세션에 다 있나 — **op 전에 확인**(빠지면 산출물이 LS-DYNA 에서 깨진다). 세션 폴더 밖을 가리키는 이름은 `run_operation` 이 늘 422 로 거절한다 — 파일을 올리고 덱의 이름을 고친다 |
 | `inspect_file` | session_id, file_id | GET …/files/{id}/inspect | 단일 파일 상세 메타 — 닫힘 자체는 `meta.modelmeta.include_closure`(modelmeta JSON 의 `model.include_closure`): 이름별 항목은 `names[]` 배열(항목마다 name · file(적은 파일 · 주 덱 폴더 기준) · line · found · what(followed · unresolved · cycle · depth_cut) · why), 따라가지 않은 카드는 `not_followed[]` 배열, `complete` · `depth_cut` |
 | `delete_file` | session_id, file_id | DELETE …/files/{id} | 파일 1건 삭제 |
 | `download_result` | session_id, file_id, as_base64? | GET …/files/{id}/download | 파일 내용 회수(5MB 상한, base64/미리보기) |

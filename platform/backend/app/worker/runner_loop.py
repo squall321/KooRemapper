@@ -28,7 +28,7 @@ from sqlalchemy.orm.exc import StaleDataError
 from app.config import settings
 from app.database import SessionLocal
 from app.models import Job, Session, SessionFile
-from app.runner import catalog
+from app.runner import catalog, confine
 from app.runner.argbuild import build_command
 from app.runner.gmsh_probe import probe as gmsh_probe
 from app.runner.kfile_inspect import inspect_kfile
@@ -234,41 +234,22 @@ def _kill_proc_group(proc: subprocess.Popen, sig: int) -> None:
             pass
 
 
-# 실행기에 넘기는 환경의 허용 목록. 바이너리가 읽는 이름은 `KOOREMAPPER_GMSH`·`PATH`(meshfix)와 `KOO_*_DEBUG`
-# 뿐이고 `OMP_*` 는 OpenMP 런타임이 읽는다. API 환경에는 DB 주소 · JWT 비밀 · 게이트웨이 토큰이 있다 — 다른
-# 노드로 가지 않게 한다. 실행기도 거르므로(계약 L2) 겹 방어다. 실행기가 없으면 쓰지 않는다(지금처럼 물려준다).
-_LAUNCH_ENV_NAMES = frozenset({"PATH", "LANG", "HOME", "TMPDIR", "KOOREMAPPER_GMSH"})
-_LAUNCH_ENV_PREFIXES = ("LC_", "OMP_")
-
-
-def _launcher_env() -> dict[str, str]:
-    return {
-        k: v for k, v in os.environ.items()
-        if k in _LAUNCH_ENV_NAMES or k.startswith(_LAUNCH_ENV_PREFIXES)
-        or (k.startswith("KOO_") and k.endswith("_DEBUG"))
-    }
-
-
 def _run_blocking(job_id: str, argv: list[str], cwd: Path, out_path: Path, err_path: Path) -> int:
-    """Run the binary synchronously (called via asyncio.to_thread)."""
-    cmd = [str(settings.kooremapper_bin), *argv]
+    """Run the binary synchronously (called via asyncio.to_thread) — 세션 폴더에 가둔 채로(`runner/confine.py`)."""
     launcher = settings.job_launcher
-    extra: dict = {}
-    if launcher:
-        # 실행기가 노드를 골라 같은 이미지 · 같은 cwd 로 원래 명령을 띄운다. 앱은 노드를 모른다.
-        # cwd · 로그 파일 · 프로세스 그룹은 그대로 준다 — 실행기가 그룹 리더가 된다.
-        cmd = [*shlex.split(launcher), "--job-id", job_id, "--kind", argv[0], "--", *cmd]
-        extra["env"] = _launcher_env()
-    else:
-        threads = _omp_threads()
-        if threads is not None:
-            # 나머지 환경은 그대로 물려준다 — 더하는 것은 이 한 이름뿐이다(`_omp_threads`).
-            extra["env"] = {**os.environ, "OMP_NUM_THREADS": str(threads)}
-    with out_path.open("w") as out, err_path.open("w") as err:
+    env = confine.clean_env()
+    with confine.private_tmp() as tmp, out_path.open("w") as out, err_path.open("w") as err:
+        cmd = confine.command(argv, tmp=tmp, rw=[cwd])
+        if launcher:
+            # 실행기가 노드를 골라 같은 이미지 · 같은 cwd 로 원래 명령을 띄운다. 앱은 노드를 모른다.
+            # cwd · 로그 파일 · 프로세스 그룹은 그대로 준다 — 실행기가 그룹 리더가 된다.
+            cmd = [*shlex.split(launcher), "--job-id", job_id, "--kind", argv[0], "--", *cmd]
+        elif (threads := _omp_threads()) is not None:
+            env["OMP_NUM_THREADS"] = str(threads)
         # start_new_session=True → the binary leads its own process group, so a
         # timeout/cancel can kill the whole group (incl. gmsh grandchildren).
         proc = subprocess.Popen(
-            cmd, cwd=str(cwd), stdout=out, stderr=err, text=True, start_new_session=True, **extra
+            cmd, cwd=str(cwd), env=env, stdin=subprocess.DEVNULL, stdout=out, stderr=err, text=True, start_new_session=True
         )
         _running[job_id] = proc
         try:
@@ -778,6 +759,15 @@ async def _execute(job_id: str) -> None:
             await db.commit()
             return
 
+        # 접수 때 본 것을 돌리기 직전에 한 번 더 본다 — 그사이 파일이 바뀌었거나, 접수를 거치지 않은 잡(자동 반입)일 수 있다.
+        refused = await asyncio.to_thread(confine.refusal, work_dir, job.args or {})
+        if refused:
+            job.status = "failed"
+            job.error_summary = refused
+            job.finished_at = func.clock_timestamp()
+            await db.commit()
+            return
+
         job.resolved_cmd = {"argv": built.argv, "written_files": list(built.written_files)}
         out_path = work_dir / f".job_{job_id}.out"
         err_path = work_dir / f".job_{job_id}.err"
@@ -990,7 +980,7 @@ def _reap(job_id: str) -> None:
     cmd = [*shlex.split(settings.job_launcher), "--reap", job_id]
     try:
         r = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True,
-                           timeout=_REAP_TIMEOUT_SEC, env=_launcher_env())
+                           timeout=_REAP_TIMEOUT_SEC, env=confine.clean_env())
     except (OSError, subprocess.SubprocessError) as exc:
         logger.warning("job %s: 실행기 --reap 실패(%s) — 그대로 회수한다",
                        job_id, type(exc).__name__)

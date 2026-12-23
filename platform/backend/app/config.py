@@ -92,6 +92,9 @@ class Settings(BaseSettings):
     # 실행기를 쓸 때, 시간 초과에 SIGTERM 을 보낸 뒤 SIGKILL 까지 기다리는 초. 실행기가 원격 job 을 끝내고
     # 나올 틈이다 — 바로 죽이면 원격이 아직 쓰는 파일을 출력으로 등록한다(KOORM_JOB_TERM_GRACE_SEC).
     job_term_grace_sec: int = 5
+    # 작업 프로그램은 제 세션 폴더만 쓰고, 세션 폴더 · 프로그램 폴더 · 시스템 라이브러리만 읽는다(`runner/confine.py`). 그 밖에 읽혀야 하는
+    # 폴더가 있으면 `:` 로 이어 적는다 — 예: KOOREMAPPER_GMSH 래퍼가 부르는 gmsh 의 설치 폴더(KOORM_CONFINE_READ_ROOTS).
+    confine_read_roots: str = ""
     # Max single-file upload size (MB) — 전송(멀티파트) 상한. .gz 는 이 압축 크기에 걸린다.
     max_upload_mb: int = 512
     # 리포트 HTML 압축 해제 후 상한 (MB) — .gz 를 서버가 풀 때의 크기 가드(zip-bomb·메모리 보호).

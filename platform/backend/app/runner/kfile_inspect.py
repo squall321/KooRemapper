@@ -166,7 +166,7 @@ def inspect_kfile(path: Path) -> dict:
     # Mesh stats via the binary (only meaningful for keyword decks).
     if suffix in (".k", ".key", ".dyn", ".dynain", ".inc"):
         try:
-            res = run_kooremapper(["info", str(path)], cwd=path.parent, timeout=120)
+            res = run_kooremapper(["info", str(path)], cwd=path.parent, decks=[path], timeout=120)
             meta.update(_parse_info_stdout(res.stdout))
             if res.exit_code != 0 and not meta.get("nodes"):
                 meta["info_error"] = (res.stderr or res.stdout)[-500:]

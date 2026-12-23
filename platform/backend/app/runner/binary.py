@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from app.config import settings
+from app.runner import confine
 
 
 @dataclass
@@ -23,23 +24,31 @@ class RunResult:
 def run_kooremapper(
     args: list[str],
     *,
-    cwd: Path | None = None,
+    cwd: Path,
+    decks: list[Path],
     timeout: int | None = None,
 ) -> RunResult:
     """Run `KooRemapper <args...>`. Returns captured output (never raises on
-    non-zero exit; raises FileNotFoundError only if the binary is missing)."""
-    binary = settings.kooremapper_bin
-    if not binary.exists():
-        raise FileNotFoundError(f"KooRemapper binary not found: {binary}")
-    cmd = [str(binary), *args]
+    non-zero exit; raises FileNotFoundError only if the binary is missing).
+
+    바이너리는 `cwd` 만 쓰고 `decks` 의 세션 폴더만 읽는다(`runner/confine.py`)."""
+    roots = [confine.session_root(d) for d in decks]
+    if not confine.kernel_abi():       # 커널이 막아 주지 못하는 박스 — 세션 밖을 가리키는 덱은 열지 않는다
+        for deck, root in zip(decks, roots):
+            bad = confine.outside_refs(root, {"deck": deck.resolve().relative_to(root).as_posix()})
+            if bad:
+                return RunResult(1, "", "[ERROR] 덱이 세션 폴더 밖의 파일을 가리킵니다: " + "; ".join(bad[:5]))
     try:
-        proc = subprocess.run(
-            cmd,
-            cwd=str(cwd) if cwd else None,
-            capture_output=True,
-            text=True,
-            timeout=timeout or settings.job_timeout_sec,
-        )
+        with confine.private_tmp() as tmp:
+            proc = subprocess.run(
+                confine.command(args, tmp=tmp, rw=[cwd], ro=roots),
+                cwd=str(cwd),
+                env=confine.clean_env(),
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                timeout=timeout or settings.job_timeout_sec,
+            )
         return RunResult(proc.returncode, proc.stdout, proc.stderr)
     except subprocess.TimeoutExpired as exc:
         return RunResult(

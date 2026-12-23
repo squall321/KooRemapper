@@ -980,7 +980,8 @@ async def session_includes(
     덱을 고쳐 쓰는 오퍼레이션은 주 덱만 고치므로 인클루드가 빠져도 성공할 수 있다. 대신 산출물에 그 `*INCLUDE` 줄이 그대로 남고,
     LS-DYNA 는 인클루드를 따라가므로 해석 단계에서 깨진다(분석 오퍼레이션 — info · modelmeta · 그림 셋 — 은 인클루드를 함께 읽고,
     빠진 파일은 못 읽었다고 말한다). 빠진 게 있으면 run_operation 이 422 로 막는다 — 그 파일을 upload_kfile · upload_local_path 로
-    올려라(하위 폴더면 경로째로). 대상 파트가 인클루드 안에만 있으면 오퍼레이션이 rc 1 로 멈추고 `flatten_includes` 를 안내한다 —
+    올려라(하위 폴더면 경로째로). 세션 폴더 밖을 가리키는 이름(절대 경로 · 밖으로 나가는 `..`)은 늘 422 다 — 그 파일을 올리고 덱의
+    `*INCLUDE` 를 올린 이름으로 고쳐라. 대상 파트가 인클루드 안에만 있으면 오퍼레이션이 rc 1 로 멈추고 `flatten_includes` 를 안내한다 —
     사용자가 원하면 config 에 `flatten_includes: true` 를 넣어 다시 돌린다(닫힘을 펼쳐 `*INCLUDE` 없는 한 덱으로 고친다). 넘김값
     `allow_missing_includes` 는 REST(`POST /sessions/{id}/jobs` 본문)에만 있고 이 MCP 도구로는 줄 수 없다.
 

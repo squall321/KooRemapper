@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 
 import ulid
@@ -13,7 +14,7 @@ from app.models import Job, Session, SessionFile, User
 from app.modules.jobs.access import viewable_job
 from app.modules.jobs.schemas import JobCreate, JobRead
 from app.modules.sessions.services import get_owned_session, get_viewable_session
-from app.runner import catalog
+from app.runner import catalog, confine
 from app.config import settings
 from app.shared import diagnostics, storage, visibility
 from app.shared.affiliation import verified_affiliation
@@ -152,6 +153,14 @@ async def create_job(
             status.HTTP_422_UNPROCESSABLE_ENTITY,
             "세션에 없는 입력 파일: " + ", ".join(missing) + " (먼저 업로드하십시오)",
         )
+
+    # 세션 폴더 밖을 가리키는 인자 · `*INCLUDE` 는 까닭을 적어 거절한다(사용자 결정 12-22) — `allow_missing_includes` 로도 넘지 못한다.
+    # 그 스위치는 이름만 적은 인클루드가 아직 없을 때의 것이다. 덱을 읽는 동안 트랜잭션을 열어 두지 않는다.
+    if entry.get("invocation") != "external":
+        await db.commit()
+        refused = await asyncio.to_thread(confine.refusal, storage.session_abs_dir(user.id, session_id), body.args)
+        if refused:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, refused)
 
     # 참조된 `*INCLUDE` 가 세션에 있는지 — **여기서 막지 않으면 아무도 못 막는다.**
     # 덱을 고쳐 쓰는 op 은 주 덱만 고치므로(분석 op 은 2026-10-16 부터 함께 읽는다) 그대로 성공하고, 산출물에는 그 `*INCLUDE` 줄이

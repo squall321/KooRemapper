@@ -112,7 +112,7 @@ def _run_once(deck: Path, out_dir: Path, *, outer: bool, pids: list[int] | None,
     if pids:
         lines.append("pids: [" + ", ".join(str(int(p)) for p in pids) + "]")
     cfg.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    res = run_kooremapper(["surfmesh", str(cfg)], cwd=out_dir, timeout=timeout)
+    res = run_kooremapper(["surfmesh", str(cfg)], cwd=out_dir, decks=[deck], timeout=timeout)
     text = (res.stdout or "") + "\n" + (res.stderr or "")
     js, bn = out_dir / "m_surfmesh.json", out_dir / "m_surfmesh.bin"
     if res.exit_code == 0 and js.exists() and bn.exists():

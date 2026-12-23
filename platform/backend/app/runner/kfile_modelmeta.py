@@ -33,7 +33,7 @@ def run_modelmeta(path: Path, *, detect: bool = False, timeout: int = 120) -> di
         f"detect: {'true' if detect else 'false'}\ngap_tol: 0.05\n"
     )
     try:
-        res = run_kooremapper(["modelmeta", cfg.name], cwd=path.parent, timeout=timeout)
+        res = run_kooremapper(["modelmeta", cfg.name], cwd=path.parent, decks=[path], timeout=timeout)
         if out_json.exists():
             try:
                 data = json.loads(out_json.read_text())
