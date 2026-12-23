@@ -24876,6 +24876,7 @@ bool ModelAssembler::applyMerge(const MergeOperation& op) {
     int newPid = (op.newPid > 0) ? op.newPid : (bumpId(maxPartId_, "파트 번호"));
     int newMid = (op.newMid > 0) ? op.newMid : (bumpId(maxMaterialId_, "재질 번호"));
     int newSec = bumpId(maxSectionId_, "섹션 번호");
+    maxElementId_ = std::max(maxElementId_, maxAuxElementId_);   // 새 요소 번호는 보 · 이산 · 질량의 번호도 피한다(단독 merge 와 같다 · 2026-12-23)
 
     // Create merged elements — split each column into op.layers groups
     int nLayers = std::max(1, op.layers);

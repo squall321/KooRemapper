@@ -4,7 +4,8 @@
 #include "parser/IncludeScan.h"      // 덱이 쪼개져 있나 — 안내·거절
 #include "parser/DeckScan.h"            // cardFields · fieldInt — 칸 읽기 정본
 #include "parser/DeckWriter.h"
-#include "parser/IdAllocator.h"   // limitWhy — 정수 상한 까닭 글
+#include "parser/IdAllocator.h"   // limitWhy — 정수 상한 까닭 글 · warnGaps
+#include "parser/MaterialIds.h"   // matids::maxId — 새 MID 의 바닥
 #include "merge.h"
 #include "util/YamlComment.h"
 #include "util/YamlUnknownKey.h"   // 모르는 키 경고 한 줄(D12)
@@ -973,6 +974,23 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console, bool strictNoW
         const std::string why = KooRemapper::ModelAssembler::missingPartsWhy("merge", pids, modelPathRun, nullptr);
         if (!why.empty()) { console.error(why); return 1; }
     }
+    // ★한 파트가 두 묶음에 들면 멈춘다(2026-12-23) — 예전엔 두 묶음이 저마다 합쳐, 같은 자리에 겹친 두 파트를 rc 0 으로 냈다
+    {
+        std::map<int, std::set<size_t>> in;
+        for (size_t g = 0; g < cfg.groups.size(); ++g) for (int pid : cfg.groups[g].pids) in[pid].insert(g + 1);
+        std::string twice;
+        for (const auto& [pid, gs] : in) {
+            if (gs.size() < 2) continue;
+            twice += (twice.empty() ? "PID " : " · PID ") + std::to_string(pid) + "(";
+            for (size_t g : gs) twice += (g == *gs.begin() ? "" : ", ") + std::to_string(g);
+            twice += " 번째)";
+        }
+        if (!twice.empty()) {
+            console.error("merge: 한 파트가 여러 묶음에 들어 있다 — " + twice + ". 두 묶음이 저마다 합치면 같은 자리에 요소가 겹친다. 한 묶음으로 모으거나 "
+                          "한쪽에서 빼십시오 — 출력 파일을 쓰지 않았습니다");
+            return 1;
+        }
+    }
 
     // ★합칠 파트의 두께 셸 · 셸(2026-12-23) — 솔리드 리더는 `*ELEMENT_SOLID` 만 담아, 예전엔 pids 에 든 그 파트를 말없이 뺐다. 두께 셸은 assemble 의
     //   merge 처럼 육면체로 합치고, 셸은 두 면이 없어 아래에서 거절한다. 카드 경계는 정본 걸음이 정한다(COMPOSITE 의 층 줄까지)
@@ -983,6 +1001,8 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console, bool strictNoW
         for (const auto& g : cfg.groups) want.insert(g.pids.begin(), g.pids.end());
         KooRemapper::mergeshape::Tally clash;
         KooRemapper::forEachElementCard(mdl.rawLines, [&](const KooRemapper::ElementCardView& c) {
+            mdl.maxElemId = std::max(mdl.maxElemId, c.eid);
+            mdl.maxPartId = std::max(mdl.maxPartId, c.pid);
             if (!want.count(c.pid)) return;
             if (c.family == KooRemapper::ElemFamily::SHELL) shellsOf[c.pid].push_back(c.eid);
             if (c.family != KooRemapper::ElemFamily::TSHELL) return;
@@ -992,7 +1012,6 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console, bool strictNoW
             e.variant = KooRemapper::gridVariantKeyword(*c.keyword);
             e.vkw = *c.keyword;
             mdl.elems[c.eid] = e;
-            mdl.maxElemId = std::max(mdl.maxElemId, c.eid);
             thickLines[c.eid] = *c.own;
         });
         if (clash.n > 0) {   // 요소 표가 번호 하나에 하나라 어느 쪽인지 가를 수 없다
@@ -1003,6 +1022,26 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console, bool strictNoW
 
     // --- Phase 2: Process each merge group ---
     // 커서는 long long — 최대값이 정수 상한이면 `+ 1` 이 넘쳐 음수 MID 의 재질 카드를 냈다(2026-11-22). 끝 번호는 쓰기 전에 본다
+    {   // 새 번호의 바닥 — 솔리드 · `*PART` 만이 아니라 덱의 모든 요소 족 · 모르는 재질 · 인클루드 안의 번호까지 본다(2026-12-23 · assemble 의 merge 와 같다).
+        // 예전엔 셸 · 보 · 인클루드의 번호를 새 요소 · 파트 · 재질이 다시 냈다(rc 0)
+        const auto incl = KooRemapper::include_closure::read(modelPathRun, mdl.rawLines);
+        KooRemapper::ids::warnGaps(console, incl, "그 안의 요소·파트·섹션·재질 번호와 겹칠 수 있습니다");
+        const auto rm = KooRemapper::include_closure::readerMax(mdl.rawLines, incl);
+        KooRemapper::ids::warnUnsure(console, rm.unsure);
+        mdl.maxElemId = std::max(mdl.maxElemId, rm.elem);
+        mdl.maxPartId = std::max(mdl.maxPartId, rm.part);
+        mdl.maxSecId = std::max(mdl.maxSecId, rm.partSection);
+        mdl.maxMatId = std::max(mdl.maxMatId, rm.material);
+        auto raise = [&mdl](const std::vector<std::string>& L) {
+            mdl.maxElemId = std::max(mdl.maxElemId, KooRemapper::nonGridElementMaxId(L));
+            mdl.maxPartId = std::max(mdl.maxPartId, KooRemapper::nonGridElementMaxPid(L));
+            for (int pid : KooRemapper::ModelAssembler::partCardPids(L)) mdl.maxPartId = std::max(mdl.maxPartId, pid);
+            mdl.maxSecId = std::max(mdl.maxSecId, KooRemapper::ModelAssembler::sectionIdTop(L));
+            mdl.maxMatId = std::max(mdl.maxMatId, KooRemapper::matids::maxId(L));
+        };
+        raise(mdl.rawLines);
+        for (const auto& f : incl.files) raise(f.lines);
+    }
     long long newPid = (long long)mdl.maxPartId + 1;
     long long newMid = (long long)mdl.maxMatId + 1;
     long long newSecId = (long long)mdl.maxSecId + 1;
