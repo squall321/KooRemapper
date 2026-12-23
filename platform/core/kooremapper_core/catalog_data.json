@@ -9447,7 +9447,7 @@
             "tied"
           ],
           "default": "direction",
-          "desc": "Surface selection mode: direction (faces whose outward normal lies within angle of the direction vector; shells: either side), set (use existing SET_SEGMENT ID), tied (faces of this part in its tied CONTACT; faces of the other part are never loaded)"
+          "desc": "Surface selection mode: direction (faces whose outward normal lies within angle of the direction vector; shells: either side), set (use existing SET_SEGMENT ID), tied (faces of this part in its tied CONTACT; faces of the other part are never loaded; solid faces are written with the outward normal whatever the winding of the contact segments, so a positive pressure pushes into the part — shell faces keep the winding of the segment)"
         },
         {
           "path": "loads[].angle",

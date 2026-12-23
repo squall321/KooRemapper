@@ -19952,8 +19952,23 @@ bool ModelAssembler::applyLoad(const LoadOperation& op) {
                 errorMessage_ = "load: select: tied — 파트 " + std::to_string(pid) + " 의 겉면을 찾지 못했다. 하중을 걸 면이 없어 출력 파일을 쓰지 않았습니다";
                 return false;
             }
-            // Apply direction+angle filter on tied segments
+            // 압력은 감김의 법선 반대로 민다 — 접촉의 세그먼트는 어느 쪽으로 감아도 되므로 솔리드의 면은 바깥 법선으로 맞춘다(2026-12-23 — 예전엔 감김을
+            //   그대로 옮겨 안쪽으로 감은 면이 당겨졌다). 바깥을 모르는 면(셸 · 안쪽 면)은 적힌 그대로다
             selectedFaceInfos = ld_buildFaceInfo(selectedFaces, *faces);
+            const auto outward = ld_outwardSigns(selectedFaceInfos, *faces, pid);
+            std::set<std::array<int,4>> inward;
+            for (size_t i = 0; i < outward.size(); ++i)
+                if (outward[i] < 0) inward.insert(selectedFaceInfos[i].nodeIds);
+            if (!inward.empty()) {
+                for (auto& f : selectedFaces) {
+                    if (!inward.count(f)) continue;
+                    const bool tri = f[3] == f[2];
+                    std::swap(f[1], f[f[3] == 0 || tri ? 2 : 3]);
+                    if (tri) f[3] = f[2];
+                }
+                selectedFaceInfos = ld_buildFaceInfo(selectedFaces, *faces);
+            }
+            // Apply direction+angle filter on tied segments
             if (hasDirection) {
                 auto indices = ld_filterByDirection(selectedFaceInfos, dir, lc.angle, *faces, pid);
                 if (indices.empty() && !ld_filterByDirection(ld_buildFaceInfo(tied.others, *faces), dir, lc.angle, *faces, 0).empty()) {

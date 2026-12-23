@@ -326,6 +326,33 @@ def main():
             check("T 두께 0 인 응집 요소의 윗면을 거꾸로 감은 세그먼트 · 방향 %s — 요소 면의 바깥을 따른다" % (w,),
                   (r[0] == 0 and picked(r[2], set())[0] == {frozenset(z[4:])}) if ok else (r[0] == 1 and r[2] is None), r[:2])
 
+        print("[W select: tied 의 감김 — 솔리드는 바깥 법선으로 맞춘다]")
+        def rows(path):                                                # op 이 낸 세트의 면 — 적힌 차례 그대로
+            out, kw, k = [], "", 0
+            for l in open(path):
+                kw, k = (l.split()[0], 0) if l[:1] == "*" else (kw, k + (l[:1] != "$" and bool(l.strip())))
+                if kw == "*SET_SEGMENT_TITLE" and l[:1] not in "*$" and k > 2:
+                    q = [int(l[i:i + 10]) for i in range(0, 40, 10)]
+                    out.append(q[:3] if q[3] in (0, q[2]) else q)
+            return out
+        for name, body, order, kw in kinds:
+            kw = dict(kw)
+            ef = kw.pop("elform", 1)
+            bad = []
+            for back in (False, True):                                 # 면마다 한 바퀴 · 거꾸로 한 바퀴
+                D = Deck()
+                n = D.solid(1, body, list(order), **kw)
+                far = D.solid(2, HEX, range(8), shift=(0, 0, 9))
+                fs = [[n[i] for i in f] for f in body[1]]
+                r = go("load", D.text(segs(71, [f[::-1] if back else f for f in fs]) + segs(72, [tuple(far[:4])]) + tie(1), elform=ef),
+                       body="loads:\n  - part: 1\n    mode: normal_pressure\n    value: 10.0\n    select: tied\n")
+                got = rows(r[2]) if r[2] else []
+                want = {f: o for f, o, _ in D.faces[1]}
+                off = [q for q in got if frozenset(q) not in want or dot(normal([D.xyz[i - 1] for i in q]), want[frozenset(q)]) <= 0]
+                if r[0] or len(got) != len(fs) or off:
+                    bad.append((back, r[0], got, off, r[1][-200:]))
+            check("W %s — 어느 쪽으로 감아 적은 세그먼트든 바깥 법선으로 나간다" % name, not bad, bad)
+
         print("[C 각 · 힘 · 맞는 면이 없을 때]")
         D = Deck()
         D.solid(1, HEX, range(8))
