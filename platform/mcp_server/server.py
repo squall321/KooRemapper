@@ -679,8 +679,8 @@ DERIVE_FILE_IDS_MAX = 1000                       # 묶음 파일 id 수 상한(D
 DeriveSessionOut = _shape("DeriveSessionOut", {
     "session_id": "파생 세션 id(같은 열쇠면 처음 지은 세션) — session_lineage · get_session 의 session_id.",
     "job_id": "적용 잡 id(apply_carryover_plan) — get_job 으로 상태를 본다.",
-    "state": "계보 상태 — final · draft(사람 판정이 남았다 — review 줄이 있거나 새 파트가 덱에 안 들어갔다. 닮은 옛 파트를 앞 덱이 지운 "
-             "새 파트는 빠져도 final).",
+    "state": "계보 상태 — final · draft(사람 판정이 남았다 — review 줄이 있거나 새 파트가 덱에 안 들어갔다. 닮은 옛 파트를 앞 덱이 지웠거나 "
+             "사람이 넣지 않는다고 정한 새 파트는 빠져도 final).",
     "plan_key": "계획 열쇠 — plan.json 바이트 sha256 앞 12 자.",
     "created": "새로 지었으면 true, 같은 열쇠(앞 세션 · 계획 sha256 · 옵션)의 세션을 돌려줬으면 false.",
     "job_state": "적용 잡 상태 — queued · running · done · failed.",

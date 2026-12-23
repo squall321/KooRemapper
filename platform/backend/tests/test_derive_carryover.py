@@ -326,6 +326,18 @@ async def test_a_new_part_left_out_of_the_deck_makes_a_draft_unless_the_old_deck
     assert D.plan_state(review) == "draft" and D.summarize(None, review, plan_key="x" * 12)["left_out"] == 0
 
 
+async def test_a_new_part_a_person_decided_to_leave_out_is_final_but_not_one_a_model_or_a_rule_decided():
+    """StepForge 확정 12-23 — suggestion.decided {action: leave_out, by, reason}. 사람이 정한 줄만 빠져도 final 이다(「사람이 보기 전에는 자동 해석에
+    들어가지 않게」 — 사용자 결정). llm · rule 은 초안이다. left_out 은 어느 경우나 센다."""
+    said = lambda **d: _new_part(suggestion={"decided": {"action": "leave_out", "by": "human", "reason": "같은 간소화", **d}})
+    for added, state in (([said()], "final"), ([said(by="llm")], "draft"), ([said(by="rule")], "draft"), ([said(by=None)], "draft"),
+                         ([said(action="insert")], "draft"), ([said(), said(by="llm")], "draft"), ([said(), _new_part()], "draft"),
+                         ([_new_part(suggestion={"decided": "leave_out"})], "draft"), ([_new_part(suggestion={"decided": None})], "draft")):
+        plan = {"parts": [{"pid": 1, "action": "keep"}], "added": added}
+        assert D.plan_state(plan) == state, added
+        assert D.summarize(None, plan, plan_key="x" * 12)["left_out"] == len(added)
+
+
 async def test_a_derived_session_missing_a_new_part_is_not_ready_for_the_auto_pipeline(db):
     u = await _user(db)
     try:
@@ -339,6 +351,14 @@ async def test_a_derived_session_missing_a_new_part_is_not_ready_for_the_auto_pi
         assert items[0]["ready"]["final"] is False and items[0]["lineage"]["state"] == "draft"
         lin = (await _call(u, "GET", f"/sessions/{sid}/lineage")).json()["data"]
         assert lin["summary"]["left_out"] == 1 and lin["summary"]["counts"]["add"] == 1, lin["summary"]
+        # 사람이 넣지 않는다고 정한 계획 — 확정이고, 바이너리가 그 칸을 받아 덱을 쓴다(suggestion 안이라 모르는 칸 거절에 걸리지 않는다)
+        plan["added"][0]["suggestion"] = {"decided": {"action": "leave_out", "by": "human", "reason": "같은 간소화"}}
+        r = await _derive(u, prior.id, files=_bundle(plan=json.dumps(plan).encode()))
+        got = r.json()["data"]
+        assert r.status_code == 201 and got["state"] == "final" and got["created"] is True, r.text
+        await _run_job(got["job_id"])
+        lin = (await _call(u, "GET", f"/sessions/{got['session_id']}/lineage")).json()["data"]
+        assert lin["summary"]["ok"] is True and lin["summary"]["output_written"] is True and lin["summary"]["left_out"] == 1, lin["summary"]
     finally:
         await _drop([u])
 

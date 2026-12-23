@@ -79,4 +79,6 @@
 - `draft` 로 둔다. 닮은 옛 파트를 앞 덱이 일부러 지운 줄(`suggestion.removed_in_deck` 이 참)만 같은 간소화로 보고 `final` 이다. 이미 지은 파생의 상태는 바꾸지 않는다.
 - 요약에 `left_out` — 까닭과 상관없이 덱에 넣지 않은 새 파트 전부의 수. 새 파트가 없는 계획에는 싣지 않는다. 적용 잡이 끝나기 전에도 싣는다(계획에서 센다).
 - `kind`(carryover · variant) — `derived_from` · `auto_changes` 의 `lineage` · 파생 목록 줄. 이 칸이 생기기 전에 지은 파생에는 지어내지 않고 뺀다.
-- 남은 것 — 초안을 사람이 확정하는 길은 아직 없다(review 초안도 같다). StepForge 에서 새 파트를 「넣지 않는다」 고 적는 자리가 없어 계획을 다시 지어도 같은 초안이다. 이월 판정 기억의 몫이다.
+- 사람이 정하는 길 — StepForge 가 `added[].suggestion.decided{action: leave_out, by: human | llm | rule, reason}` 를 낸다(이름 확정 12-23 · 계획 판은 그대로 2 · 그쪽은 짓는 중).
+  `by: human` 만 확정으로 센다. 자리가 `suggestion` 안인 까닭 — 우리 계획 리더는 `added[]` 바로 아래의 모르는 칸을 거절해, 그쪽이 먼저 내면 이월이 통째로 멈춘다.
+- 남은 것 — review 줄이 남은 초안을 사람이 확정하는 길과, LLM 이 정한 것을 바로 쓸지는 이월 판정 기억에서 정한다.

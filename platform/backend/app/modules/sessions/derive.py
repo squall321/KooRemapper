@@ -9,7 +9,7 @@
   task_key 는 앞 세션 것을, dev_rev 는 부른 쪽이 준 값이 있으면 그것을 없으면 앞 세션 것을 물려받으며, 인클루드 덱은 적용 뒤 펼친 한 파일을
   입력 덱으로 두고 원래 닫힘은 carryover 종류로 남긴다. review 가 남은 파생은 derived_from.state = draft 로 표시하고 auto_changes 줄에 그 표시를
   싣는다 · 같은 개정에 파생 세션이 여럿이면 계보의 머리(가장 늦은 final)를 다음 판의 원천으로 알려 준다. 새 파트가 덱에 안 들어간 파생도
-  draft 다 — 닮은 옛 파트를 앞 덱이 일부러 지운 것만 final 이다(사용자 결정 12-23 — plan_state).
+  draft 다 — 닮은 옛 파트를 앞 덱이 일부러 지웠거나 사람이 넣지 않는다고 정한 것만 final 이다(사용자 결정 12-23 — plan_state).
 - 8 — 요약은 1,500 자를 지키고 거절은 낱말별로 접는다({낱말: {수, 앞 PID 다섯}}) — 줄 목록은 view="refusals" 쪽 보기(20 줄 + next_cursor ·
   한 줄 120 자)로 따로 준다.
 
@@ -135,12 +135,19 @@ def left_out(plan: dict) -> list[dict]:
 
 def plan_state(plan: dict) -> str:
     """review 줄이 하나라도 있거나 새 파트가 덱에 안 들어갔으면 draft · 없으면 final(결정 6 · 계약 v1.7 §1 — forks A1 (가) · 새 파트는 사용자
-    결정 12-23). 닮은 옛 파트를 앞 덱이 일부러 지운 새 파트(suggestion.removed_in_deck)는 같은 간소화라 빠져도 final 이다."""
+    결정 12-23 「사람이 보기 전에는 자동 해석에 들어가지 않게」)."""
     rows = plan.get("parts") if isinstance(plan.get("parts"), list) else []
     if any(isinstance(r, dict) and r.get("action") == "review" for r in rows):
         return "draft"
-    same = lambda a: isinstance(a.get("suggestion"), dict) and a["suggestion"].get("removed_in_deck") is True
-    return "final" if all(same(a) for a in left_out(plan)) else "draft"
+    return "final" if all(_may_stay_out(a) for a in left_out(plan)) else "draft"
+
+
+def _may_stay_out(row: dict) -> bool:
+    """덱에 없어도 되는 새 파트인가 — 닮은 옛 파트를 앞 덱이 일부러 지웠거나(removed_in_deck — 같은 간소화), 사람이 넣지 않는다고 정했다
+    (decided {action: leave_out, by: human}). llm · rule 이 정한 것은 사람이 볼 때까지 초안이다."""
+    sug = row.get("suggestion") if isinstance(row.get("suggestion"), dict) else {}
+    said = sug.get("decided") if isinstance(sug.get("decided"), dict) else {}
+    return sug.get("removed_in_deck") is True or (said.get("action") == "leave_out" and said.get("by") == "human")
 
 
 def plan_includes(plan: dict) -> list[dict]:
