@@ -1268,7 +1268,8 @@ swaps:
     pid: 1
 """},
    cmds=["KooRemapper matswap swap.yaml"], outputs=["two_cubes_rubber.k"],
-   notes=["번들은 *PARAMETER 로 &PID1 &MID1 &SECID1 &HGID1 &LCID1 자리표시를 쓰는 k 파일 (examples/matswap/rubber.k 형식). ID 는 충돌 없게 자동 부여",
+   notes=["★번들의 곡선이 받는 번호는 덱(인클루드까지)의 곡선 · 표 · 함수 가운데 가장 큰 번호 다음이다(2026-12-23 — 셋은 번호를 나눠 쓴다 Vol_I 17-98. 전엔 곡선만 세어 표 8 번이 있는 덱에 곡선 8 번을 냈다 · rc 0)",
+          "번들은 *PARAMETER 로 &PID1 &MID1 &SECID1 &HGID1 &LCID1 자리표시를 쓰는 k 파일 (examples/matswap/rubber.k 형식). ID 는 충돌 없게 자동 부여",
           "  새 MID 는 공용 재질 훑기 위로(2026-11-08) — 열 재질 TMID · *MAT_ADD_* 는 세지 않고 쌓인 재질 묶음은 센다. assemble 안이면 앞 op 이 낸 MID · SECID 도 피한다",
           "옛 MID 를 다른 파트가 안 쓰면 그 MID 의 구조 재질 정의만 지운다(2026-11-08) — 같은 번호 TMID 의 열 재질 · PID 꼴 덧붙임(*MAT_ADD_THERMAL_EXPANSION 등) ·",
           "  쌓인 다른 재질은 둔다(예전엔 첫 칸이 그 MID 인 *MAT_ 블록을 다 지웠다). 번들이 그 번호를 다시 받고 MID 꼴 덧붙임(*MAT_ADD_EROSION 등)은 새 재질에 붙는다",
@@ -1446,7 +1447,8 @@ loads:
 """}),
    cmds=[BOX_CMD, "KooRemapper load load.yaml"], outputs=["box_loaded.k"],
    invariants={"box_loaded.k": {"keywords": ["*LOAD_SEGMENT_SET", "*DEFINE_CURVE"]}},
-   notes=["part 에 덱에 없는 파트 번호를 적으면 rc 1 · 출력 없음(2026-12-22 — 전엔 면이 없다는 경고 뒤 하중 없는 덱을 rc 0 으로 냈다)",
+   notes=["★새 곡선 번호는 덱(인클루드까지)의 곡선 · 표 · 함수 가운데 가장 큰 번호 다음이다(2026-12-23 — 셋은 번호를 나눠 쓴다 Vol_I 17-98. 전엔 곡선만 세어 표 8 번이 있는 덱에 곡선 8 번을 냈다 · rc 0)",
+          "part 에 덱에 없는 파트 번호를 적으면 rc 1 · 출력 없음(2026-12-22 — 전엔 면이 없다는 경고 뒤 하중 없는 덱을 rc 0 으로 냈다)",
           "mode: pressure | normal_pressure(direction 없이 노출면 전체) | force(총 힘 N 을 투영면적으로 나눠 압력화)",
           "★작은 압력도 그대로 적는다(2026-12-23 — 전엔 소수 네 자리라 0.5 N ÷ 10500 mm2 가 0.0000 이 됐고, SF 의 0 은 기본값 1.0 이라 압력 1.0 이 걸렸다)",
           "★적은 방향의 면만(2026-12-23 · 사용자 결정) — 솔리드 · 두께 셸은 바깥 법선이 direction 과 angle 안인 면만 고른다([0, 0, 1] 은 윗면 · [0, 0, -1] 은 아랫면). 셸은 감김에 따라 법선이 뒤집힐 수 있어 양쪽을 본다. 맞는 면이 없으면 rc 1 · 출력 없음 — 반대 방향의 면 수도 말한다(전엔 마주 보는 두 면을 다 골라 압력의 합이 0 이었고 총 힘은 절반만 걸렸다 · 맞는 면이 없으면 하중 없는 덱을 rc 0). 솔리드 · 두께 셸에서 양의 압력은 고른 면을 안쪽 — direction 의 반대쪽 — 으로 누른다",
@@ -1555,7 +1557,8 @@ pid_refs: strict
    invariants={"two_plate_bolt_spring.k": {"keywords": ["*ELEMENT_BEAM", "*SECTION_BEAM",
                                                         "*MAT_NONLINEAR_ELASTIC_DISCRETE_BEAM",
                                                         "*DEFINE_COORDINATE_SYSTEM", "*DEFINE_CURVE"]}},
-   notes=["CNRB 하나를 Side A/B 두 강체로 쪼개고 같은 자리에 둔 팬텀 노드 2개를 제로길이 discrete beam"
+   notes=["★곡선이 쓸 번호대(card_id_start)가 덱의 표(*DEFINE_TABLE*) · 함수(*DEFINE_FUNCTION*) 번호와 겹쳐도 rc 1 · 출력 없음(2026-12-23 — 셋은 번호를 나눠 쓴다 Vol_I 17-98. 전엔 곡선끼리만 견줬다)",
+          "CNRB 하나를 Side A/B 두 강체로 쪼개고 같은 자리에 둔 팬텀 노드 2개를 제로길이 discrete beam"
           "(*SECTION_BEAM ELFORM=6 + *MAT_NONLINEAR_ELASTIC_DISCRETE_BEAM) 하나로 잇는다."
           " 원 CNRB 와 그 *SET_NODE_LIST 는 통째로 지운다.",
           "축 분리는 *DEFINE_COORDINATE_SYSTEM 이 세운다 — 로컬 r=axis(k_axial), s·t=전단(±gap 유격)."
