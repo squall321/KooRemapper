@@ -8957,22 +8957,19 @@ std::set<int> ModelAssembler::getPartNodeIds(int pid) const {
 }
 
 std::set<int> ModelAssembler::getPartExclusiveNodeIds(int pid) const {
-    // Get all nodes used by this part
-    std::set<int> partNodes = getPartNodeIds(pid);
-
-    // Get all nodes used by OTHER parts
-    std::set<int> otherNodes;
+    // 이 파트의 절점에서, 지금 덱의 다른 요소가 쓰는 절점을 뺀다 — 앞 단계가 지운 요소는 세지 않고 앞 단계가 더한 요소는 센다(파트를 가리지
+    // 않는다 — replace · restack 은 덱의 요소만 지운다). 예전엔 읽은 메시의 요소만 보아 extract_surface · offset 의 새 셸 · 층이 쓰는 절점을
+    // 지웠다 — 산출의 요소가 없는 절점을 가리켰다(rc 0 · 두 걸음은 온전하다 · 2026-12-23)
+    std::set<int> exclusive = getPartNodeIds(pid);
     for (const auto& [eid, elem] : baseMesh_.getElements()) {
-        if (elem.partId != pid) baseMesh_.forEachElementNode(elem, [&](int nid) { otherNodes.insert(nid); });
+        if (elem.partId != pid && !removedElementIds_.count(eid)) baseMesh_.forEachElementNode(elem, [&](int nid) { exclusive.erase(nid); });
     }
-
-    // Exclusive = partNodes - otherNodes
-    std::set<int> exclusive;
-    for (int nid : partNodes) {
-        if (otherNodes.count(nid) == 0) {
-            exclusive.insert(nid);
-        }
-    }
+    for (const auto& ae : addedElements_)
+        for (int nid : ae.nodeIds) exclusive.erase(nid);
+    for (const auto& se : addedShellElements_)
+        for (size_t k = 0; k < 4; ++k) exclusive.erase(se.nodeIds[k]);
+    for (const auto& [eid, all] : addedSolidAllNodes_)
+        for (int nid : all) exclusive.erase(nid);
     return exclusive;
 }
 
