@@ -92,7 +92,10 @@ async def test_partial_export_succeeds_with_the_counts_as_a_warning(db):
                     continue
                 assert n["approx"] + n["dropped"] > 0
                 assert done["warnings"][0].startswith(f"근사 {n['approx']} · 못 옮김 {n['dropped']} — {target} "), done["warnings"]
-                assert job["export"]["report"] in done["warnings"][0] and len(done["warnings"]) == 1
+                assert job["export"]["report"] in done["warnings"][0]
+                # 요약 뒤에는 바이너리의 [WARN] 줄(키워드마다)이 이어진다 — 요약은 한 번만(사용자 결정 12-23 「작업 경고로 올린다」)
+                assert any(w.startswith("*") and ("approx" in w or "dropped" in w) for w in done["warnings"][1:]), done["warnings"]
+                assert sum(w.startswith("근사 ") for w in done["warnings"]) == 1, done["warnings"]
             rows = (await c.get(f"/api/v1/sessions/{sid}/jobs", headers=auth(u))).json()["data"]["items"]                      # 이력
             assert len(rows) == 4 and sorted((x["status"], x["exit_code"], bool(x["warnings"])) for x in rows) == [("succeeded", 0, False)] + [("succeeded", 3, True)] * 3
             # 보고는 그대로 덱 표 주소로도 읽힌다
@@ -113,7 +116,8 @@ async def test_strict_writes_no_file_and_a_clean_deck_has_no_warning(db):
             job = (await _export(c, u, sid, model="a.k", target="abaqus", strict=True)).json()["data"]
             await runner_loop._execute(job["id"])
             done = (await c.get(f"/api/v1/jobs/{job['id']}", headers=auth(u))).json()["data"]
-            assert (done["status"], done["exit_code"], done["warnings"]) == ("failed", 1, None) and "strict" in done["error_summary"], done
+            assert (done["status"], done["exit_code"]) == ("failed", 1) and "strict" in done["error_summary"], done
+            assert done["warnings"] and not any(w.startswith("근사 ") for w in done["warnings"]), done      # 멈춘 까닭의 키워드 줄만 — 「파일을 썼다」 는 요약은 없다
             assert not (root / "a_abaqus.inp").exists() and (root / "a_abaqus_export.json").exists()
             job = (await _export(c, u, sid, model="mesh.k", target="gmsh", strict=True)).json()["data"]
             await runner_loop._execute(job["id"])
