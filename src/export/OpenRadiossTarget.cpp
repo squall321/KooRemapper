@@ -87,7 +87,9 @@ const char* const kKeep[] = {
     "*DATABASE_ABSTAT", "*DATABASE_BNDOUT", "*DATABASE_ELOUT", "*DATABASE_GLSTAT", "*DATABASE_JNTFORC", "*DATABASE_MATSUM", "*DATABASE_NCFORC",
     "*DATABASE_NODFOR", "*DATABASE_NODOUT", "*DATABASE_RBDOUT", "*DATABASE_RCFORC", "*DATABASE_RWFORC", "*DATABASE_SECFORC", "*DATABASE_SPCFORC",
     "*DATABASE_SWFORC", "*DATABASE_TPRINT", "*DATABASE_BINARY_D3PLOT", "*DATABASE_BINARY_D3DUMP", "*DATABASE_BINARY_INTFOR", "*DATABASE_EXTENT_BINARY",
-    "*DATABASE_HISTORY_NODE", "*DATABASE_HISTORY_NODE_SET", "*DATABASE_NODAL_FORCE_GROUP", "*TITLE",
+    "*DATABASE_HISTORY_NODE", "*DATABASE_HISTORY_NODE_ID", "*DATABASE_HISTORY_NODE_SET", "*DATABASE_HISTORY_SOLID", "*DATABASE_HISTORY_SOLID_ID", "*DATABASE_HISTORY_SHELL",
+    "*DATABASE_HISTORY_SHELL_ID", "*DATABASE_HISTORY_BEAM", "*DATABASE_HISTORY_BEAM_ID", "*DATABASE_CROSS_SECTION_SET", "*DATABASE_CROSS_SECTION_SET_ID",
+    "*DATABASE_CROSS_SECTION_PLANE", "*DATABASE_CROSS_SECTION_PLANE_ID", "*DATABASE_NODAL_FORCE_GROUP", "*TITLE",
 };
 
 }  // namespace
@@ -1395,6 +1397,7 @@ std::string OrWriter::plan(Ledger& led) {
         if (!o.keep && starts(kw, "*SECTION_SOLID_")) solidSection(b, led);
         if (!o.keep) {
             if (e.cls == Cls::Dropped) o.note = "$ [export_solver] left out: " + kw + " (" + std::to_string(B(b).line) + ")";
+            if (starts(kw, "*DATABASE_")) led.unused(static_cast<int>(b), "출력 요청이다 — 뺐다(starter 가 멈추거나 쓰지 않는 요청이거나, 이 판이 남기지 않는 꼴이다)");
             continue;
         }
         if (o.whole) continue;                         // 섹션을 새로 적었다
@@ -1419,6 +1422,7 @@ std::string OrWriter::plan(Ledger& led) {
     const std::string refused = checkParts(led);
     definedAxes(led);
     refs(led);
+    histories(led);
     localAxes(led);
     timeCurves(led);
     shellPressure(led);

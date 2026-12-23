@@ -180,6 +180,7 @@ private:
     void sets(Ledger& led);
     void refs(Ledger& led);
     void definedAxes(Ledger& led);
+    void histories(Ledger& led);
     void localAxes(Ledger& led);
     void rigidBodies();
     void rigidSets(Ledger& led);

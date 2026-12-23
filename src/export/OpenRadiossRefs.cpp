@@ -309,9 +309,24 @@ void OrWriter::plainCards(Ledger& led) {
                 own(c.line) = rowOf(f, cw);
                 ++n;
             }
-        if (starts(kw, "*SET_"))
-            for (const size_t j : cardsOf(b))
-                if (L()[j].find(',') != std::string::npos) { own(j) = rowOf(cut(b, j), cw); ++n; }
+        if (starts(kw, "*SET_")) {
+            const auto rows = cardsOf(b);
+            size_t names = 0;
+            for (size_t r = 0; r < rows.size(); ++r) {
+                const size_t j = rows[r];
+                auto f = cut(b, j);
+                const bool comma = L()[j].find(',') != std::string::npos;
+                // _GENERAL 의 옵션 이름 — 칸의 왼쪽 끝에서 대문자로 시작하지 않으면 starter 가 멈춘다(오류 1906 — 재 봄)
+                const std::string name = r && !f.empty() && kw.find("_GENERAL") != std::string::npos ? deckscan::upper(deckscan::trim(f[0])) : std::string();
+                const bool move = !name.empty() && (f[0] != name || L()[j].compare(0, name.size(), name) != 0);
+                if (!comma && !move) continue;
+                if (move) f[0] = name;
+                if (comma) { own(j) = rowOf(f, cw); ++n; continue; }
+                own(j) = name + std::string(static_cast<size_t>(cw) - std::min(name.size(), static_cast<size_t>(cw)), ' ') + (L()[j].size() > static_cast<size_t>(cw) ? L()[j].substr(static_cast<size_t>(cw)) : std::string());
+                ++names;
+            }
+            if (names) rewrites_.push_back(kw + " " + std::to_string(names) + " 줄의 옵션 이름을 칸의 왼쪽 끝에 대문자로(그대로면 starter 가 멈춘다)");
+        }
         if (n) rewrites_.push_back(kw + " " + std::to_string(n) + " 줄을 칸에 맞춰(빈 VID · DEATH 와 쉼표를 starter 가 잘못 읽는다)");
     }
 }
@@ -369,7 +384,7 @@ bool OrWriter::resolveNodes(const std::vector<size_t>& blocks, std::vector<int>&
 
 void OrWriter::sets(Ledger& led) {
     enum class Way { AsIs, List, Gone };
-    struct Group { std::vector<size_t> blocks; Way way = Way::AsIs; std::string why; const Set* set = nullptr; std::vector<SetKey> uses; };
+    struct Group { std::vector<size_t> blocks; Way way = Way::AsIs; std::string why; const Set* set = nullptr; std::vector<SetKey> uses; bool again = false; };
     std::map<SetKey, Group> g;
     for (size_t b = 0; b < out_.size(); ++b) {
         if (!starts(B(b).keyword, "*SET_") || B(b).begin == B(b).end || !out_[b].note.empty()) continue;
@@ -418,6 +433,16 @@ void OrWriter::sets(Ledger& led) {
                 if (realOf(f, 1) != 0 || realOf(f, 2) != 0 || realOf(f, 3) != 0 || realOf(f, 4) != 0) { led.mark(static_cast<int>(b), Cls::Approx, "멤버마다 적은 값(A1 ~ A4)은 옮겨지지 않는다"); break; }
             }
     }
+    // 번호가 같은 카드 여럿 — 모두 _COLLECT 면 한 세트고 아니면 LS-DYNA 가 멈춘다(Vol_I 232128). starter 는 이름이 글자까지 같은 _COLLECT 만 합치고
+    // 세그먼트 세트는 그래도 첫 카드만 읽는다(재 봄)
+    for (auto& [key, x] : g) {
+        if (x.blocks.size() < 2) continue;
+        const std::string& first = B(x.blocks[0]).keyword;
+        x.again = std::any_of(x.blocks.begin(), x.blocks.end(), [&](size_t b) { return !endsWith(bareTitle(B(b).keyword), "_COLLECT"); });
+        if (x.again && x.way == Way::List) x.why = std::string(kDeckFault) + "세트 " + std::to_string(key.second) + " 을 _COLLECT 없이 두 번 넘게 정의했다 — LS-DYNA 도 멈춘다. 하나만 남긴다";
+        if (x.again || x.way == Way::List) continue;
+        if (key.first == Set::Kind::Segment || std::any_of(x.blocks.begin(), x.blocks.end(), [&](size_t b) { return B(b).keyword != first; })) { x.way = Way::List; x.why = "_COLLECT"; }
+    }
     // 멤버 — 가운데 모델이 풀었거나 여기서 푼 것. 푼 목록이 있어야 고쳐 적을 수 있다
     auto count = [&](const SetKey& key, const Group& x) -> size_t {
         if (key.first == Set::Kind::Segment) return x.set ? x.set->segments.size() : 0;
@@ -426,7 +451,7 @@ void OrWriter::sets(Ledger& led) {
     };
     for (auto& [key, x] : g) {
         x.set = modelSet(key.first, key.second);
-        if (x.set || key.first != Set::Kind::Node) continue;
+        if (x.set || key.first != Set::Kind::Node || x.again) continue;
         std::vector<int> ids;
         std::string why;
         if (resolveNodes(x.blocks, ids, why, led)) nodeSets_[key.second] = ids;
@@ -461,7 +486,7 @@ void OrWriter::sets(Ledger& led) {
         }
         for (const size_t b : x.blocks) { out_[b].keep = true; led.wrote(static_cast<int>(b), std::max<size_t>(B(b).items, 1)); }
         if (x.way == Way::AsIs) {
-            if (x.blocks.size() > 1) for (const size_t b : x.blocks) led.mark(static_cast<int>(b), Cls::Dropped, twice("세트 " + id));
+            if (x.again) for (const size_t b : x.blocks) led.mark(static_cast<int>(b), Cls::Dropped, twice("세트 " + id));
             std::string form;
             for (const size_t b : x.blocks)
                 if (kindOf(B(b).keyword, form) == Set::Kind::Solid && form == "_LIST") {      // starter 가 거절하는 이름 — 설명서 이름은 *SET_SOLID 다(자료 줄 꼴은 같다)
@@ -677,6 +702,7 @@ void OrWriter::refs(Ledger& led) {
                     int id = idOf(v, static_cast<size_t>(f.col));
                     char k = f.kind;
                     if (k == 'g') k = idOf(v, 1) == 1 ? 'p' : idOf(v, 1) == 2 ? 'P' : idOf(v, 1) == 3 ? 'n' : 0;            // STYP — 1 파트 세트 · 2 파트 · 3 절점 세트
+                    if (k == 'i') k = unread(cut(b, c.all[0]), 4) ? 0 : idOf(cut(b, c.all[0]), 4) == 1 ? 'n' : 'k';           // INID — ITYP 1 이면 절점 세트(Vol_I 54080)
                     if (k == 'n' && !id && nodal && !unread(v, static_cast<size_t>(f.col))) id = idOf(v, 0);                // NSID 0 은 PID 가 세트 번호다
                     if (k == 'v' || k == 'm') { const long long dof = std::llabs(intOf(v, 1)); k = dof != 4 && dof != 8 ? 0 : k == 'm' ? 'k' : k; }     // VID · M1 ~ M3 은 DOF 4 · 8 에만 쓴다
                     const bool only = k == 'F' || k == 'o';                                                                      // 카드는 남기고 말만 한다
@@ -706,6 +732,38 @@ void OrWriter::refs(Ledger& led) {
     do collect(); while (pass());
     for (const auto& [key, blocks] : defs)
         if (blocks.size() > 1) for (const int b : blocks) led.mark(b, Cls::Dropped, twice(names.at(key.first) + std::to_string(key.second)));
+}
+
+// 남기는 *DATABASE_HISTORY_NODE · _SOLID 의 번호가 낸 파일에 없으면 starter 가 멈춘다(오류 78 · 69 — 셸 · 보는 지나간다. 재 봄). 그 칸을 0 으로, ID 줄마다의 꼴은 줄째 뺀다
+void OrWriter::histories(Ledger& led) {
+    std::unordered_set<int> solids;
+    for (size_t b = 0; b < out_.size(); ++b) {
+        const std::string& kw = B(b).keyword;
+        const bool id = endsWith(kw, "_ID"), node = starts(kw, "*DATABASE_HISTORY_NODE");
+        if (!out_[b].keep || (!node && !starts(kw, "*DATABASE_HISTORY_SOLID")) || kw.find("_SET") != std::string::npos) continue;
+        if (!node && solids.empty())
+            for (size_t i = 0; i < m_.elems.size(); ++i)
+                if (const Elem& e = m_.elems[i]; e.family == Family::Solid && !flow_.count(e.pid) && !(m_.cards[i].line >= 0 && isCut(static_cast<size_t>(e.block), static_cast<size_t>(m_.cards[i].line)))) solids.insert(e.id);
+        size_t gone = 0, left = 0;
+        int first = 0;
+        for (const size_t j : dataOf(b)) {
+            const auto f = cut(b, j);
+            size_t here = 0;
+            for (size_t k = 0; k < (id ? std::min<size_t>(f.size(), 1) : f.size()); ++k) {
+                const int n = idOf(f, k);
+                if (n <= 0) continue;
+                if (node ? m_.node(n) || m_.joinedKept.count(n) : solids.count(n) != 0) { ++here; continue; }
+                if (!gone++) first = n;
+                if (!id) setCell(b, j, k, "0");
+            }
+            left += here;
+            if (!here && gone) cutLines(b, {j});
+        }
+        if (!gone) continue;
+        const std::string why = std::string("낸 파일에 없는 ") + (node ? "절점 " : "요소 ") + std::to_string(first) + " 등 " + std::to_string(gone) + " 개";
+        led.unused(static_cast<int>(b), "출력 요청이다 — " + (left ? why + "를 뺀 나머지는 그대로 두었다" : why + "만 가리켜 뺐다"));
+        if (!left) leaveOut(b, "what it asks for is not in this file");
+    }
 }
 
 // ── 국소 축과 상자 ──────────────────────────────────────────────────────────

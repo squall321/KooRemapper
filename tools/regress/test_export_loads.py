@@ -1504,6 +1504,11 @@ def section_o(binary, wd):
             check("O-2 ★%s — 재질의 곡선도 같다(%s)" % (t, kw), said in w and "덱에 없다" not in w, w)
         o, rep = read(binary, wd, t, base)
         check("O-3 %s — 정말 없는 곡선은 덱 결함이다" % t, why(rep, "*LOAD_NODE_POINT").startswith("덱 결함") and "55" in why(rep, "*LOAD_NODE_POINT"), why(rep, "*LOAD_NODE_POINT"))
+        smooth = rows("*SET_NODE_LIST_SMOOTH", (77,), (1, 2, 3)) + rows("*BOUNDARY_SPC_SET", (77, 0, 1, 1, 1))
+        w = why(read(binary, wd, t, base + smooth)[1], "*BOUNDARY_SPC_SET")
+        check("O-5 ★%s — *SET_NODE_LIST_SMOOTH 의 세트는 「덱에 없다」 가 아니라 읽지 않는 꼴이라고 말한다" % t, "77" in w and "_SMOOTH" in w and "덱에 없다" not in w and "덱 결함" not in w, w)
+        w = why(read(binary, wd, t, base + smooth.replace(c10(77), c10(78), 1))[1], "*BOUNDARY_SPC_SET")
+        check("O-6 %s — 정말 없는 세트는 덱 결함이다" % t, "세트 77 이 덱에 없다" in w and w.startswith("덱 결함"), w)
         for d, word in ((1, "가로축이 늘지 않는"), (6, "다각형"), (-2, "직물")):
             w = why(read(binary, wd, t, base + line(0, 0, 0, 0, 0, d))[1], "*LOAD_NODE_POINT")
             check("O-4 %s — DATTYP %d 인 곡선의 까닭은 응력이 아니라 그 자료의 뜻을 말한다" % (t, d), word in w and "응력 곡선이 아니다" not in w, w)

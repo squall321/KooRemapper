@@ -22,6 +22,7 @@
   M 변수 — *PARAMETER · _EXPRESSION 의 값을 쓰인 자리에 적는다(가리키는 카드 · 새 번호 · 정수 셈 · 지역 변수 · 풀지 못한 이름)
   N 가리키는 것 — 파트 · 강체 · 절점 갈래 · _ID 하나에 카드가 여럿 · 한 블록에 강체가 여럿 · 두 번 정의한 번호
   O 읽지 않는 칸 — 보의 끝 풀림 · 좌표계 위의 좌표계 · 용접 벽 · 한 블록의 둘째 벽 · 보 단면(t 방향 두께 · 관 · 단위 길이 질량)
+  P 세트의 글자 · _COLLECT · 보간 구속의 세트 · 출력 요청(남기는 것 · 뺀 것 · 없는 번호)
 
 usage: test_export_openradioss.py <KooRemapper 바이너리>
 """
@@ -1137,6 +1138,67 @@ def unread(run):
         check("%sLCSR — %s" % ("★" if cls == "dropped" else "", name), run.cls(P) == cls and ("LCSR 3" in run.why(P)) == (cls == "dropped"), run.why(P))
 
 
+def named(run):
+    """이름 · 세트 · 출력 요청 — starter 로 하나씩 쟀다(2026-12-23). 세트의 멤버 수는 DO_QA 덤프의 GRNOD_NB_NODE · SURFACE_NB_SEG 다."""
+    print("P 세트의 글자 · 합치는 세트 · 출력 요청")
+    SPC = ["*BOUNDARY_SPC_SET", f10(9, 0, 1, 1, 1)]
+    G = "*SET_NODE_GENERAL"
+    for name, w, head in (("10 칸", 10, "*KEYWORD"), ("20 칸", 20, "*KEYWORD LONG=Y")):
+        wide = lambda *v: "".join("%*s" % (w, x) for x in v)
+        body = [node(i + 1, *c) for i, c in enumerate(CUBE)] if w == 10 else ["%20d%20.7e%20.7e%20.7e" % (i + 1, *c) for i, c in enumerate(CUBE)]
+        deck = BASE if w == 10 else ["*NODE"] + body + ["*ELEMENT_SOLID", wide(1, 1), wide(*range(1, 9)), "*PART", "block", wide(1, 1, 1), "*SECTION_SOLID", wide(1, 1), "*MAT_ELASTIC", wide(1, "7.85E-09", "2.10E+05", 0.3), "*CONTROL_TERMINATION", wide(1.0)]
+        for cell in ("%*s" % (w, "NODE"), "  NODE".ljust(w), "node".ljust(w), "%*s" % (w, "Node")):
+            rc, o, _ = run(deck + [G, wide(9), cell + wide(1, 2, 3)] + [SPC[0], wide(9, 0, 1, 1, 1)], head)
+            got = o.of(G)[0] if o and o.of(G) else []
+            check("★%s — 옵션 이름 「%s」 를 칸의 왼쪽 끝에 대문자로" % (name, cell), got == [wide(9), "NODE".ljust(w) + wide(1, 2, 3)] and run.cls(G) == "exact", (got, run.why(G)))
+    rc, o, _ = run(BASE + [G, f10(9), "ALL", "    DNODE " + f10(1, 2)] + SPC)
+    check("이름만 있는 줄은 그대로 · 빼는 이름도 왼쪽으로", o.of(G) == [[f10(9), "ALL", "DNODE     " + f10(1, 2)]], o.of(G))
+    rc, o, _ = run(BASE + [G, "9", "node,1,2,3"] + SPC)
+    check("쉼표로 적은 이름도 대문자로", [cells(l) for l in o.of(G)[0]] == [["9"], ["NODE", "1", "2", "3"]], o.of(G))
+    # 합치는 세트
+    two = lambda kw, a, b, kw2=None: [kw] + a + [kw2 or kw] + b
+    LC, L_ = "*SET_NODE_LIST_COLLECT", "*SET_NODE_LIST"
+    rc, o, _ = run(BASE + two(LC, [f10(9), f10(1, 2)], [f10(9), f10(3, 4)]) + SPC)
+    check("★같은 이름의 _COLLECT 둘 — 그대로 두고(starter 가 합친다) 겹친 정의라고 하지 않는다", o.of(LC) == [[f10(9), f10(1, 2)], [f10(9), f10(3, 4)]] and [run.cls(LC, i) for i in (0, 1)] == ["exact"] * 2, run.why(LC))
+    for name, cards in (("이름이 다르다", two(LC, [f10(9), f10(1, 2)], [f10(9), f10(3, 4)], "*SET_NODE_LIST_GENERATE_COLLECT")), ("제목이 하나만 있다", two(LC, [f10(9), f10(1, 2)], ["b", f10(9), f10(3, 4)], LC + "_TITLE"))):
+        rc, o, _ = run(BASE + cards + SPC)
+        check("★_COLLECT 둘의 %s — starter 는 하나만 읽으므로 한 목록으로" % name, sets(o, L_).get(9) == {1, 2, 3, 4} and not [k for k in o.keys() if "COLLECT" in k] and run.cls(LC) == "exact", (o.keys(), run.why(LC)))
+    SC = "*SET_SEGMENT_COLLECT"
+    press = ["*LOAD_SEGMENT_SET", f10(9, 3, 1.0)]
+    rc, o, _ = run(BASE + CV + two(SC, [f10(9), f10(1, 2, 3, 4)], [f10(9), f10(5, 6, 7, 8)]) + press)
+    check("★세그먼트 세트의 _COLLECT 둘 — starter 는 첫 카드만 읽으므로 한 목록으로", [cells(l)[:4] for l in (o.of("*SET_SEGMENT") or [[]])[0][1:]] == [["1", "2", "3", "4"], ["5", "6", "7", "8"]] and run.cls(SC) == "exact", (o.keys(), run.why(SC)))
+    rc, o, _ = run(BASE + CV + [SC, f10(9), f10(1, 2, 3, 4)] + press)
+    check("하나뿐인 세그먼트 _COLLECT 는 그대로", o.of(SC) == [[f10(9), f10(1, 2, 3, 4)]] and run.cls(SC) == "exact", o.keys())
+    for name, a, b in (("둘 다 없다", L_, L_), ("하나만 있다", LC, L_)):
+        rc, o, _ = run(BASE + two(a, [f10(9), f10(1, 2)], [f10(9), f10(3, 4)], b) + SPC)
+        check("_COLLECT 가 %s — 두 번 정의한 덱이라고 말한다" % name, run.cls(a) == "dropped" and "두 번 넘게 정의했다" in run.why(a) and "덱 결함" in run.why(a), run.why(a))
+    PG = "*SET_PART_LIST_GENERATE"
+    rc, o, _ = run(BASE + two(PG, [f10(9), f10(1, 1)], [f10(9), f10(1, 1)]) + ["*CONTACT_AUTOMATIC_SINGLE_SURFACE", f10(9, 0, 2), f10(0.1), f10(0.0)])
+    check("★푼 목록으로 합쳐 적는 세트도 _COLLECT 없이 겹치면 말한다", "_COLLECT 없이" in run.why(PG) and run.cls(PG) != "exact", run.why(PG))
+    # 보간 구속의 INID — ITYP 1 이면 절점 세트(Vol_I 54080)
+    CI = "*CONSTRAINED_INTERPOLATION"
+    free = ["*NODE", node(60, 9, 9, 9)]
+    rc, o, _ = run(BASE + free + [L_, f10(77), f10(1, 2, 3, 4), CI, f10(1, 60, 123456, 0, 1), f10(77, 123, 1.0)])
+    check("★ITYP 1 의 INID 는 절점 세트다 — 카드를 남긴다", o.of(CI) == [[f10(1, 60, 123456, 0, 1), f10(77, 123, 1.0)]] and run.cls(CI) == "exact", (o.keys(), run.why(CI)))
+    rc, o, _ = run(BASE + free + [CI, f10(1, 60, 123456, 0, 1), f10(4, 123, 1.0)])
+    check("★ITYP 1 인데 그 번호의 세트가 없다 — 절점 4 가 있어도 뺀다", CI not in o.keys() and run.cls(CI) == "dropped" and "세트 4 이 덱에 없다" in run.why(CI), (o.keys(), run.why(CI)))
+    rc, o, _ = run(BASE + free + [CI, f10(1, 60, 123456), f10(77, 123, 1.0)])
+    check("ITYP 0 의 INID 는 절점이다", CI not in o.keys() and "절점 77" in run.why(CI), run.why(CI))
+    # 출력 요청
+    CSS, CSP, HN, HS = "*DATABASE_CROSS_SECTION_SET", "*DATABASE_CROSS_SECTION_PLANE", "*DATABASE_HISTORY_NODE", "*DATABASE_HISTORY_SOLID"
+    keep = {CSS: [f10(9, 8)], CSS + "_ID": [f10(2) + "cut", f10(9, 8)], CSP: [f10(0, 0.0, 0.0, 0.5, 0.0, 0.0, 1.0), f10(1.0, 0.0, 0.5, 1.0, 1.0)],
+            CSP + "_ID": [f10(3) + "cut", f10(0, 0.0, 0.0, 0.5, 0.0, 0.0, 1.0), f10(1.0, 0.0, 0.5, 1.0, 1.0)], HN: [f10(1, 2)], HN + "_ID": [f10(1) + "corner"], HS: [f10(1)], HS + "_ID": [f10(1) + "block"]}
+    rc, o, _ = run(BASE + [L_, f10(9), f10(1, 2, 3, 4), "*SET_SOLID", f10(8), f10(1)] + [l for k, v in keep.items() for l in [k] + v])
+    for k, v in keep.items():
+        check("%s%s — starter 가 읽으므로 그대로 둔다" % ("" if k == HN else "★", k), o.of(k) == [v] and run.cls(k) == "ignored" and "그대로 두었다" in run.why(k), (o.of(k), run.why(k)))
+    for k in ("*DATABASE_EXTENT_INTFOR", "*DATABASE_CURVOUT", "*DATABASE_HISTORY_SOLID_SET"):
+        rc, o, _ = run(BASE + [k, f10(1)])
+        check("★%s — 뺐고, 보고도 뺐다고 한다" % k, k not in o.keys() and run.cls(k) == "ignored" and "뺐다" in run.why(k) and "그대로 두었다" not in run.why(k), run.why(k))
+    for k, rows, want in ((HN, [f10(1, 99, 2), f10(98)], [f10(1, 0, 2)]), (HN + "_ID", [f10(99) + "a", f10(2) + "b"], [f10(2) + "b"]), (HS, [f10(99, 1)], [f10(0, 1)]), (HN, [f10(99)], None), (HS + "_ID", [f10(7) + "a"], None)):
+        rc, o, _ = run(BASE + [k] + rows)
+        check("★%s 의 없는 번호를 지운다(그대로면 오류 78 · 69) — %s" % (k, rows[0].split()), o.of(k) == ([want] if want else []) and run.cls(k) == "ignored" and "낸 파일에 없는" in run.why(k) and ("뺐다" in run.why(k)) == (not want), (o.of(k), run.why(k)))
+
+
 def ledger(run):
     print("H 대장 · 종료 코드")
     ctl = ["*CONTROL_CONTACT", f10(0.1), "*CONTROL_IMPLICIT_GENERAL", f10(1, 0.1), "*DATABASE_GLSTAT", f10(0.01), "*DATABASE_EXTENT_INTFOR", f10(1), "*INITIAL_STRAIN_SOLID", f10(1),
@@ -1177,7 +1239,7 @@ def main():
     root = tempfile.mkdtemp(prefix="koorm_export_or_")
     try:
         run = Run(os.path.abspath(sys.argv[1]), root)
-        for f in (mesh, curve, rigid, contact, parts, laminate, substitutes, viscous, loads, refs, forms, variables, pointers, lost, unread, ledger):
+        for f in (mesh, curve, rigid, contact, parts, laminate, substitutes, viscous, loads, refs, forms, variables, pointers, lost, unread, named, ledger):
             f(run)
     finally:
         shutil.rmtree(root, ignore_errors=True)
