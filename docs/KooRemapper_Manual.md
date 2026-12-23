@@ -9021,19 +9021,22 @@ strict: false            # (선택) true = 근사 · 못 옮김이 하나라도 
 - 규칙은 자료 표다 — `src/export/rules/<대상>.inc` 와 공용 `common.inc` 의 한 줄이 키워드 → 분류 · 까닭 · 출처다. 끝의 `*` 는 머리 맞춤이고 가장 긴 규칙이
   이긴다(같은 길이면 대상의 것). 아무 규칙에도 안 맞으면 `dropped` 이고 보고의 `in_table` 이 거짓이다.
 - `exact` · `approx` 는 「쓰는 쪽이 옮긴다」 는 약속이다. 쓰는 쪽이 옮긴 수를 적지 않거나 덱의 수보다 모자라면 대장이 `dropped` 로 바꾼다 — 말없이 빠지는
-  길을 막는다.
+  길을 막는다. 까닭을 말하고 뺀 것(뒤 정의가 이긴 절점 · 요소가 없는 파트 · 쓰지 않는 섹션)은 분류를 그대로 두고 `written` 에서만 뺀다 — `items` 는 덱의 수, `written` 은 파일에 있는 수다.
+- 같은 번호를 두 번 정의한 카드 — 재질 · 섹션 · 파트 · 곡선 · 표 · 좌표계 · 상자는 앞 정의를 쓰고 뒤의 것을 `dropped` 로, 절점과 요소는 뒤 정의를 쓰고 그렇게 말한다. `_COLLECT` 가 아닌 세트는 둘 다 `dropped` 다.
+- `*PART` 카드가 덱에 없는 요소는 재질과 섹션 없이 내고 그 요소 카드를 `dropped` 로 말한다(PID 와 수를 적는다). 파트 · 섹션 · 재질 카드가 하나도 없는 덱(메시뿐)과 Gmsh 에서는 잃은 것이 없어 까닭만 적는다.
 - 매뉴얼에 없는 꼴로 적힌 카드는 뜻을 짐작해 옮기지 않는다(사용자 결정 2026-12-22) — `dropped` 이고 까닭이 「덱 결함」 으로 시작하며 매뉴얼의 맞는 꼴을 적는다. 이름이 없는
   `*CONSTRAINED_RIGID_BODY`(맞는 이름은 `_BODIES`) · DOF 가 1 ~ 8 밖인 `*CONSTRAINED_NODE_SET` · CID 를 빠뜨려 한 칸 밀린 `*BOUNDARY_SPC_*` · 덱에 없는 세트에 건 하중과
   구속이 그렇다. 이름 말고 칸을 보는 것은 그 카드를 옮기는 대상(OpenRadioss · Abaqus · ANSYS)만 말한다.
 - 칸은 매뉴얼의 자리대로 읽는다 — 빈 칸은 기본값이고, 끝까지 수가 아닌 칸(`1.x` · `150-2` 같은 정수 칸)은 0 이나 앞머리로 읽지 않고 「덱 결함」 으로 말한다. 절점 줄이면 그 절점을, PID 가 비었거나 0 이하인
-  요소와 N1 ~ N3 을 비운 셸은 그 요소를 뺀다. 칸 폭을 다르게 써 띄어쓰기로만 읽히는 `*NODE` 줄은 그 값대로 내되 LS-DYNA 와 다르게 읽힌다고 말한다(`approx`). 1 열에서 시작하지 않은 키워드는 앞 카드의
+  요소와 N1 ~ N3 을 비운 셸은 그 요소를 뺀다. `*NODE` 줄은 낱말이 제 칸 안에만 있으면 왼쪽 · 가운데 맞춤이어도 칸의 자리대로다(TC 를 비우고 RC 만 적은 줄). 낱말 하나가 두 칸에 걸친 줄은 띄어쓰기로 읽은
+  값대로 내되 LS-DYNA 와 다르게 읽힌다고 말한다(`approx`). 못 읽은 절점 줄은 수와 첫 줄(파일:줄)을 적는다. 1 열에서 시작하지 않은 키워드는 앞 카드의
   자료라 LS-DYNA 도 읽지 않는다 — 앞 카드의 까닭에 그 이름을 적는다.
 - 종료 코드 — **0** 모두 옮겼거나 뜻이 없는 카드뿐 · **3** 파일을 썼지만 `approx` 나 `dropped` 가 있다 · **1** 쓰지 않았다. `strict: true` 면 3 자리가 1 이고
   산출 파일을 쓰지 않는다(그 자리의 앞 파일도 그대로다 · 보고는 쓴다).
 - 산출 파일의 머리 주석에 분류 수와 `approx` · `dropped` 키워드, 무엇으로 확인했는지를 적는다. 주석은 7 비트 ASCII 다(Abaqus UG 1.2.1 — ASCII 만 받는다).
 
 보고 JSON — `analysis`(덱의 해석 종류 · 모델만 옮겼나 — §54.4) · `summary`(분류마다 블록 수 · `outside_table`) · `keywords[]`(키워드마다 blocks · 분류마다 수 · items · written · in_table · why · source) ·
-`cards[]`(블록마다 파일 · 줄 · 분류 · 까닭) · `mesh` · `parts[]`(제목 그대로 · 섹션 · ELFORM · 두께 · 기준면 · 요소 수) · `keywords_after_end`(`*END` 뒤 —
+`cards[]`(블록마다 파일 · 줄 · 분류 · 까닭) · `mesh` · `parts[]`(제목 그대로 · 섹션 · ELFORM · 두께 · 기준면 · 요소 수) · `warnings`(덱 자체의 탈 — 54.2) · `keywords_after_end`(`*END` 뒤 —
 LS-DYNA 가 읽지 않아 내보내지 않는다) · `target_detail`(대상만의 칸 · 바뀐 번호의 지도 `renumbered` · ANSYS 는 `mechanical` — 54.9) · `loads_file`(ANSYS 하중 파일의 이름 · 없으면 null) · `error` · `output_written` · `exit_code`.
 
 ### 54.2 요소 — 꼴과 절점 차례
@@ -9044,7 +9047,7 @@ LS-DYNA 가 읽지 않아 내보내지 않는다) · `target_detail`(대상만�
 | 꼴 | Abaqus | ANSYS | Gmsh | 절점 차례의 출처 |
 |---|---|---|---|---|
 | 육면체 8 | C3D8R(ELFORM 1 · 빈 칸 · 0 은 벌집 정식이라 「같지 않다」) · C3D8(2 · 그 밖) · C3D8I(−1 · −2 · ±18 · 62) · COH3D8(±19 · 20) | SOLID185 KEYOPT(2) 1 · 0 · 2 · INTER205(응집) | 5 | UG 28.1.4 · 32.5.10(응집) 그림 · ER SOLID185 · INTER205 그림 · gmsh 10.2.1 |
-| 쐐기 6 | C3D6 · COH3D6(±21 · 22 — N1 N2 N3 N3 N5 N6 N7 N7, Vol_I *SECTION_SOLID 주석 8) | SOLID185 I J K K M N O O | 6 | UG 28.1.4 · 32.5.10 · ER SOLID185 「Prism Option」 · gmsh 10.2.1 |
+| 쐐기 6 | C3D6(명시 덱이면 ELFORM 15 도 「같지 않다」 — Abaqus/Explicit 의 C3D6 은 한 점 적분이다) · COH3D6(±21 · 22 — N1 N2 N3 N3 N5 N6 N7 N7, Vol_I *SECTION_SOLID 주석 8) | SOLID185 I J K K M N O O | 6 | UG 28.1.4 · 32.5.10 · ER SOLID185 「Prism Option」 · gmsh 10.2.1 |
 | 피라미드 5 | C3D5(Standard 만 — 명시 덱이면 `dropped`) | SOLID185 I J K L M M M M | 7 | 위와 같다 |
 | 사면체 4 | C3D4 | SOLID285 | 4 | UG 28.1.4 · ER SOLID285 그림 · gmsh 10.2.1 |
 | 사면체 10 | C3D10 · C3D10M(ELFORM 17 · 명시 덱은 ELFORM 과 상관없이) | SOLID187 | 11 | UG 28.1.4 · ER SOLID187 그림 · gmsh 10.2.2 변 표 |
@@ -9060,6 +9063,8 @@ UG = Abaqus Analysis User's Guide 2016, ER = ANSYS Element Reference 18.2, gmsh 
 - LS-DYNA 쪽 중간절점 — 사면체 10 의 N5 ~ N10 은 1-2 · 2-3 · 3-1 · **2-4 · 3-4 · 1-4**(Vol_I R16 그림 19-31), 육면체 20 의 N9 ~ N20 은 바닥 변 · 위 변 · 세로 변
   차례다 — 정본 표 `topo::midEdgesOf` 하나를 쓴다. 대상의 사면체는 1-2 · 2-3 · 3-1 · 1-4 · 2-4 · 3-4(Abaqus · ANSYS), Gmsh 는 1-2 · 2-3 · 3-1 · 4-1 · 4-3 · 4-2 라
   대상마다 제 차례로 바꿔 적는다. 15 절점 사면체 · 21 · 40 절점 쐐기 · 27 · 64 절점 육면체는 차례를 확인하지 못해 `dropped` 다.
+- 덱 자체의 탈은 보고의 `warnings` 와 콘솔이 네 대상에서 같은 말로 알린다 — 옛 차례로 적힌 10 절점 사면체(수 · 첫 EID · 고치는 길)와 부피가 음수인 솔리드 · 두께 셸(파트마다 수와 첫 EID 한 줄). 뒤집힌 요소는
+  덱에 적힌 차례 그대로 내므로 분류와 종료 코드는 달라지지 않는다. 솔버는 그 요소에서 멈출 수 있다. 두께가 0 인 응집 층은 뒤집힌 것이 아니다(요소 크기 세제곱의 1e-6 배까지는 0 으로 본다).
 - 중간절점이 매뉴얼 차례가 아닌 10 절점 사면체(2026-12-22 앞 판의 convert · elform 이 쓴 덱 · gmsh 가 쓴 LS-DYNA 덱)는 좌표로 가려 바로잡고 `approx` 로 말한다 — 덱도
   고쳐야 한다. 납작하거나 휘어 어느 변의 것인지 가르지 못하면 매뉴얼 차례로 읽고 그렇게 말한다.
 - 중간절점이 제 변의 가운데에서 변 길이의 절반보다 멀면 덱에 적힌 대로 내고 `approx` 로 말한다.
@@ -9147,10 +9152,10 @@ UG = Abaqus Analysis User's Guide 2016, ER = ANSYS Element Reference 18.2, gmsh 
 | `implicit static` · `implicit dynamic` | IMFLAG 1 · `*CONTROL_IMPLICIT_DYNAMICS` 의 IMASS 가 0 이 아니면 동적 | 모델만 | 푼다 | 푼다 |
 | `eigenvalue` | IMFLAG 1 이고 `*CONTROL_IMPLICIT_EIGENVALUE` 의 NEIG 가 양수(끝 시각 0 이어도) | 모델만 | 푼다 | 푼다 |
 | `thermal` | `*CONTROL_SOLUTION` 의 SOLN 1 | 모델만 | 푼다 | 푼다 |
-| `explicit-implicit mixed` | IMFLAG 2 · 4 · 5 · 6 · 곡선 · 읽지 못한 값 | 모델만 | 모델만 | 모델만 |
+| `explicit-implicit mixed` | IMFLAG 2 · 4 · 5 · 6 · 곡선 · 읽지 못한 IMFLAG 나 NEIG(`&변수`) | 모델만 | 모델만 | 모델만 |
 
 - 보고의 첫 칸 `analysis` 가 종류(`type`) · 모델만 옮겼나(`model_only`) · 그 말(`note`)이다. 파일 머리의 첫 줄은 같은 말의 영문(`MODEL ONLY - …` — 머리는 ASCII 다)이고, Gmsh 는
-  솔버가 아니라 말하지 않는다.
+  솔버가 아니라 말하지 않는다. IMFLAG 나 NEIG 가 `&변수` 라 종류를 모르는 덱은 「해석 종류를 정하는 칸(IMFLAG &imf)을 읽지 못했다. 모델만 옮겼다」 로 말한다.
 - OpenRadioss 에서는 `*CONTROL_TERMINATION` 과 `*CONTROL_TIMESTEP` 을 뺀다. 하중 · 감쇠 · 출력 요청은 모델과 함께 남는다. 끝 시각이 없으면 starter 가 짓는 engine 파일에 `/RUN` 이
   없어 engine 이 멈추므로(재 봄) 끝 시각을 스스로 적어야 돈다.
 - 「푼다」 는 그 솔버가 그 종류를 풀 수 있다는 뜻이다 — Abaqus · ANSYS 로 가는 해석 설정은 54.8 이다. 열 해석의 설정은 옮기지 않는다(`dropped`).
@@ -9160,8 +9165,14 @@ UG = Abaqus Analysis User's Guide 2016, ER = ANSYS Element Reference 18.2, gmsh 
 
 - 대신 넣기 — OpenRadioss 는 같은 번호 · 같은 제목의 `*MAT_ELASTIC` 을 그 자리에 넣고 넣은 값을 `target_detail.elastic_substitutes` 에 적는다. Abaqus · ANSYS 는 그 값의
   `*ELASTIC` · `MP` 를 쓰고 `target_detail.materials[].as` 에 `substitute_elastic` 이라 적는다. 원래 카드는 어느 쪽이든 `dropped` 다(Gmsh 에는 재질이 없다). 세 값이 어느 칸에 있는지는 재질마다의 표(`src/export/rules/materials.inc` — Vol_II 줄 번호가 출처)로 읽고, 표에
-  없는 재질 · 곡선으로 준 값 · E 가 없는 재질(`*MAT_ANISOTROPIC_ELASTIC` …)이면 까닭과 함께 rc 1 이다. 거절당하는 솔리드 섹션(PERI · EFG · SPG)은 여느
+  없는 재질 · 곡선으로 준 값 · E 가 없는 재질(`*MAT_ANISOTROPIC_ELASTIC` …)이면 까닭과 함께 rc 1 이다(ANSYS 의 181 · 057 은 다음 줄). 거절당하는 솔리드 섹션(PERI · EFG · SPG)은 여느
   솔리드(ELFORM 1)로 바꾼다.
+- ANSYS 의 시험 곡선 고무(181) · 폼(057 · 181 의 0 < PR < 0.49)(사용자 결정 2026-12-23) — 「탄성으로 대신 넣는다 — 응력-변형률 곡선의 처음 기울기나 카드의 값에서 셈한 탄성을
+  넣어 파일을 쓰고, 보고에 「못 옮김」 으로 세며 셈한 값과 까닭을 적는다. 큰 변형 거동은 달라지므로 재질은 ANSYS 에서 직접 넣어야 한다.」 셈은 이렇다(근거는 Vol_II).
+  - 181 고무 — 시편 치수로 나눈 시험 곡선의 처음 기울기 S 로 G = S/3, 부피 탄성은 KM(선형 부피 탄성 계수)이다. E = 9·KM·G/(3·KM+G), 푸아송비 = (3·KM−2·G)/(2·(3·KM+G)). 속도마다의 표는 가장 느린 곡선이다.
+  - 181 폼 — E = S, 푸아송비 = 카드의 PR(KM 은 시간 간격과 접촉에만 쓰인다).
+  - 057 — E = 압축 곡선의 처음 기울기(LS-DYNA 가 음해법에서 E 로 쓰는 값)이고, 그 기울기를 구하지 못하면(온도마다의 표 · 덱에 없는 곡선 · 처음이 평평함) 카드의 E(인장의 탄성 계수)다. 눌러도 옆으로 퍼지지 않아 푸아송비는 0 이다.
+  - 셈할 수 없으면(181 의 곡선이 덱에 없음 · 기울기 0 이하 · 고무의 KM 0 · 밀도 0 · 그 칸이 `&변수`) 지금처럼 rc 1 이다. 셈에만 쓴 곡선도 `dropped` 로 말한다.
 - 유리 — `*SECTION_SOLID_PERI` · ELFORM 48 · `*MAT_ELASTIC_PERI` 의 파트. 페리다이나믹스는 요소마다 절점이 따로라 그대로 내면 조각조각 떨어진 메시가 된다. 네 대상 모두
   그 파트 안에서만 같은 자리 절점을 작은 번호 하나로 합친다. 문턱은 그 파트의 가장 짧은 변의 0.001 배이고, 한 요소의 두 절점이 겹치게 되는 절점은 합치지 않는다. 세트 ·
   구속이 가리키던 번호도 남은 절점으로 바꾼다. 합친 수와 문턱은 `parts[].joined_nodes` · `join_tolerance` 에 있다.
@@ -9173,7 +9184,8 @@ UG = Abaqus Analysis User's Guide 2016, ER = ANSYS Element Reference 18.2, gmsh 
 
 못 찾은 인클루드 · `*INCLUDE_TRANSFORM` 같은 따라가지 않는 변형 · 폭이 섞인 인클루드 · 절점이나 요소 줄의 `&변수`(리더가 0 으로 읽는다 — OpenRadioss 는 값을 풀지 못했을 때만) · 정수 상한을 넘는 번호 ·
 절점이나 옮길 요소가 없는 덱 · 유한하지 않은 좌표 · 산출이 읽는 파일과 같은 파일 · ANSYS 하중 파일의 자리(`<산출>_loads.inp`)에
-이 명령이 쓰지 않은 파일(첫 줄에 표지가 없다)이 있으면 rc 1 이고 산출을 쓰지 않는다. 그 밖의 카드의 `&변수` 는 그 카드만 못 옮김으로 말한다.
+이 명령이 쓰지 않은 파일(첫 줄에 표지가 없다)이 있으면 rc 1 이고 산출을 쓰지 않는다. 못 읽은 절점 · 요소 때문에 옮길 것이 없는 덱이면 까닭에 그 수와 첫 줄(파일:줄)을 붙인다. 그 밖의 카드의 `&변수` 는 그 카드만
+못 옮김으로 말한다(Abaqus · ANSYS — 풀지 않은 칸을 기본값으로 읽은 카드를 `exact` 라 하지 않는다. 제목의 `&` 는 변수가 아니다).
 
 ### 54.6 시험 · 확인
 
@@ -9181,8 +9193,8 @@ UG = Abaqus Analysis User's Guide 2016, ER = ANSYS Element Reference 18.2, gmsh 
   gmsh 되읽기) · `tools/regress/test_export_materials.py`(54.7) · `tools/regress/test_export_loads.py`(54.8) · `tools/regress/test_export_openradioss.py`(OpenRadioss 가 다르게 읽는 자리마다 고쳐 적은 글자) · `tools/regress/test_export_examples.py`(확인용 예제의 확인표 — 기대값마다 `.inp` · `.cdb` 를 되읽은 값과 견준다) · 단위 `tests/test_SolverExport.cpp`(규칙 찾기 · 약속 · 규칙표의 출처 · 번호 · 이름 · 면 찾기).
 - 말뭉치(2026-12-22) — 894 덱(내용이 다른 것 534) × 세 대상. 죽음 0 · 대장 밖 키워드 0. 542 덱을 옮겼고(Abaqus 는 66 덱이 종료 코드 0), 거절 352 는 절점이 없는
   조각 349 와 못 찾은 인클루드 3 이다. 세 파일을 되읽어 절점 · 연결 · 파트 · 세트가 서로 같고, 파트마다 부피가 `modelmeta` 와 같다.
-  내용이 다른 526 덱의 종료 코드(0 · 3 · 1)는 Gmsh 372 · 84 · 70, Abaqus 71 · 367 · 88, ANSYS 71 · 325 · 130(재질까지 옮기는 판 — 대신할 값을 못 읽으면 1 이다, 54.7), OpenRadioss 0 · 451 · 75 다. Gmsh 의 84 는 메시가 달라진 덱이다(옮기지 못하는
-  꼴의 요소 · 바로잡은 중간절점 · 합친 유리 절점 · 겹친 요소 번호 · 요소 없는 파트 · 칸 자리와 띄어쓰기가 다른 절점 줄). 2026-12-23 에 다시 셌다.
+  내용이 다른 526 덱의 종료 코드(0 · 3 · 1)는 Gmsh 372 · 84 · 70, Abaqus 71 · 367 · 88, ANSYS 71 · 366 · 89(재질까지 옮기는 판 — 대신할 값을 못 읽으면 1 이다, 54.7. 시험 곡선 고무 · 폼 41 덱이 1 에서 3 이 됐다, 54.4), OpenRadioss 0 · 451 · 75 다. Gmsh 의 84 는 메시가 달라진 덱이다(옮기지 못하는
+  꼴의 요소 · 바로잡은 중간절점 · 합친 유리 절점 · 겹친 요소 번호 · 요소 없는 파트 · 칸 자리와 띄어쓰기가 다른 절점 줄). 부피가 음수인 요소가 든 덱은 17 이고(그 수를 따로 짠 리더로 셈한 것과 같다) 그 가운데 12 는 Gmsh 로 rc 0 이다. 2026-12-23 에 다시 셌다.
 - CalculiX 2.17 — `.inp` 를 읽어 파트 스물넷(쐐기 축퇴 열두 꼴 포함)의 부피와 표면 열다섯의 넓이 · 바깥 법선이 닫힌식과 같고, 육면체 · 쐐기 · 사면체 · 셸 토막의 강체
   모드가 여섯이다. 실제 덱 다섯(솔리드 파트 39)의 부피가 `modelmeta` 와 같다. ccx 에 없는 이름(S3R · STRI65 · SC8R · SC6R)은 시험에서만 바꾸고 재질 · 섹션을
   덧붙였다. C3D5 · B31 은 재지 않았다.
@@ -9212,9 +9224,9 @@ UG = Abaqus Analysis User's Guide 2016, ER = ANSYS Element Reference 18.2, gmsh 
 | `*MAT_003` | BETA 1 `*PLASTIC` · 0 `HARDENING=KINEMATIC` · 그 사이 COMBINED(C = (1−BETA)·Ep). BETA 0 에 C · P 가 있으면 COMBINED(크기 몫 0) + `*RATE DEPENDENT` — KINEMATIC 에는 붙일 수 없다 | MISO · KINH · CHABOCHE + MISO(근사). BETA 0 에 C · P 가 있으면 CHABOCHE + 평평한 MISO + `TB,RATE,,,,PERZYNA` — KINH 와는 짝이 없다 |
 | `*MAT_027` | `*HYPERELASTIC, MOONEY-RIVLIN`(부피 식이 달라 근사) | `TB,HYPER,,,2,MOONEY`(같다) |
 | `*MAT_077_H` · `077_O` | POLYNOMIAL(C11 · C20 차례를 바꾼다) · OGDEN(μ = MU·ALPHA/2) · 이완은 `MODULI=LONG TERM` + PRONY(근사) | MOONEY 5 · 9 항 · OGDEN(MU 그대로) · 이완은 상수를 t = 0 의 값으로 키워 PRONY(근사) |
-| `*MAT_181`(PR 0 또는 0.49 이상) | `*HYPERELASTIC, MARLOW` + `*UNIAXIAL TEST DATA` 의 인장 쪽 + `*VOLUMETRIC TEST DATA`(근사) | `dropped` — 카드에 E 가 없어 rc 1 |
-| `*MAT_181`(0 < PR < 0.49 — 폼) | `*HYPERFOAM, TEST DATA INPUT, POISSON=PR` + 시험 곡선 전체(근사) | 같다 |
-| `*MAT_057` | 명시 덱 `*LOW DENSITY FOAM` + 압축 곡선 · 인장은 E 의 직선 · TC 는 `TENSION CUTOFF`(근사). 암시 덱 `*HYPERFOAM, TEST DATA INPUT` 에 압축만(근사). HU < 1 · ED · REF 는 `dropped` | `dropped` — 카드에 푸아송비가 없어 rc 1 |
+| `*MAT_181`(PR 0 또는 0.49 이상) | `*HYPERELASTIC, MARLOW` + `*UNIAXIAL TEST DATA` 의 인장 쪽 + `*VOLUMETRIC TEST DATA`(근사) | `dropped` — 곡선의 처음 기울기와 KM 으로 셈한 탄성(§54.4) |
+| `*MAT_181`(0 < PR < 0.49 — 폼) | `*HYPERFOAM, TEST DATA INPUT, POISSON=PR` + 시험 곡선 전체(근사) | `dropped` — 곡선의 처음 기울기와 PR 의 탄성(§54.4) |
+| `*MAT_057` | 명시 덱 `*LOW DENSITY FOAM` + 압축 곡선 · 인장은 E 의 직선 · TC 는 `TENSION CUTOFF`(근사). 암시 덱 `*HYPERFOAM, TEST DATA INPUT` 에 압축만(근사). HU < 1 · ED · REF 는 `dropped` | `dropped` — 압축 곡선의 처음 기울기(없으면 카드의 E) · 푸아송비 0 의 탄성(§54.4) |
 | `*MAT_006` · `*MAT_076`(Gi · BETAi 줄) | `*ELASTIC, MODULI=INSTANTANEOUS` + `*VISCOELASTIC, TIME=PRONY` | 탄성 + `TB,PRONY` |
 | `*MAT_017` | `*BRITTLE CRACKING` · `*BRITTLE SHEAR`(근사). 암시 덱은 탄성으로 | 탄성으로 |
 | 그 밖의 재질 | 그 카드의 밀도 · E · 푸아송비로 탄성(§54.4 「못 옮기는 재질」) | 같다 |
@@ -9261,7 +9273,7 @@ UG = Abaqus Analysis User's Guide 2016, ER = ANSYS Element Reference 18.2, gmsh 
 | `*LOAD_BODY_X` · `Y` · `Z` · `VECTOR` · `PARTS` | `*DLOAD, GRAV`(방향을 뒤집는다 — LS-DYNA 는 기준틀의 가속이다) | 하중 파일의 `ACEL`(부호 그대로) · `CMACEL` |
 | `*MAT_RIGID` 파트 · `*CONSTRAINED_RIGID_BODIES`(`_SET`) | `*RIGID BODY, ELSET=` + 새 기준 절점(근사) | 새 파일럿 절점(TARGE170) + CONTA175 다점 구속(근사) |
 | `*CONSTRAINED_NODAL_RIGID_BODY`(`_SPC` · `_TITLE`) | `*RIGID BODY, PIN NSET= · TIE NSET=`(회전이 있는 절점은 TIE) | 같은 파일럿 구속 |
-| `*CONSTRAINED_EXTRA_NODES_SET` · `_NODE` | 그 강체의 `PIN NSET` · `TIE NSET` 에 더한다 | 그 강체의 파일럿 구속에 더한다 |
+| `*CONSTRAINED_EXTRA_NODES_SET` · `_NODE` | 그 강체의 `PIN NSET` · `TIE NSET` 에 더하고 `POSITION=INPUT` 으로 둔다(Abaqus 가 다시 셈하는 무게중심에는 더한 절점의 질량 몫이 들지 않는다 — UG 2.4.1) | 그 강체의 파일럿 구속에 더한다 |
 | `*CONSTRAINED_NODE_SET` · `*CONSTRAINED_TIED_NODES_FAILURE`(깨짐은 버린다 — 근사) | `*EQUATION` | `CE` |
 | `*CONSTRAINED_INTERPOLATION`(병진 셋을 쓰는 독립 절점) | `*EQUATION` — 무게 최소 제곱의 강체 운동(작은 회전 · 근사) | `CE` |
 | `*CONTACT_TIED_NODES_TO_SURFACE` · `_SURFACE_TO_SURFACE` · `_SHELL_EDGE_TO_SURFACE` 와 `_OFFSET` 갈래 | `*TIE, TIED NSET=` — 우리가 고른 절점만 | CONTA175 다점 구속(MPC) + TARGE170 |
@@ -9273,7 +9285,8 @@ UG = Abaqus Analysis User's Guide 2016, ER = ANSYS Element Reference 18.2, gmsh 
 
 - 시간 곡선 — LS-DYNA 는 곡선 밖이 0 이고 Abaqus 는 마지막 값을 이어 간다. 끝 시각보다 먼저 끝나는 곡선의 뒤와 0 보다 늦게 시작하는 곡선의 앞에 0 점을 붙인다. BIRTH · AT 은 그만큼 민 곡선이다
   (BIRTH 앞에는 0 으로 붙잡혀 근사). 정적 해석의 속도 · 가속도는 적분한 변위로 적는다. ANSYS 의 표는 곡선에 배율을 먹인 값이다.
-  끝 시각(`*CONTROL_TERMINATION`)은 카드 차례와 상관없이 먼저 읽고, 같은 해석 카드가 둘이면 뒤의 것만 쓴다. 끝 시각을 모르거나 `&변수` 면 DEATH · TF 가 있는 카드를 「끝까지 켜져 있다」 고 짐작하지 않고
+  끝 시각(`*CONTROL_TERMINATION`)은 카드 차례와 상관없이 먼저 읽고, 같은 해석 카드가 둘이면 뒤의 것만 쓰고 앞의 것을 `approx` 로 말한다 — 뒤의 IMFLAG 0 이나 끝 시각 0 이
+  이긴 덱도 그렇다. 데이터 줄이 없는 카드는 겹친 것으로 세지 않는다. 끝 시각을 모르거나 `&변수` 면 DEATH · TF 가 있는 카드를 「끝까지 켜져 있다」 고 짐작하지 않고
   `dropped` 로 말하며 스텝을 쓰지 않는다. 동적 암시 덱의 `*AMPLITUDE` 에는 `SMOOTH=0.` 을 적는다 — Abaqus 의 기본(0.25)은 꺾인 점을 둥글린다.
 - 초기 속도 — 절점마다 마지막 카드가 이기고 `_NODE` 가 늘 이긴다. 강체는 절점의 운동량에서 무게중심의 속도와 각속도를 셈한다(LS-DYNA 와 같은 길). 정적 · 고유치 덱에서는 `ignored` 다.
 - 압력 — 세그먼트의 감김이 요소의 바깥 법선과 반대면 부호를 뒤집는다(Abaqus — 표면 이름 끝의 R). 옮긴 요소의 면이 아닌 세그먼트는 빼고 수를 말한다.

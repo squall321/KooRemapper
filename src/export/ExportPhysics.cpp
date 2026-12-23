@@ -56,6 +56,9 @@ struct Reader {
     bool harden(Points p, int block, double rate, Law& k, std::string& bad);
     void bilinear(double sigy, double etan, Law& k, std::string& bad);
     bool specimen(const Row& c, int block, Law& k, std::string& bad);
+    double testCurve(const Row& a, const Row& s, Law& k, std::string& bad, std::string& of);
+    SmallStrain smallRubber(const Rows& d, int w);
+    SmallStrain smallFoam(const Rows& d, int w);
     void setBulk(double g, double pr, Law& k, std::string& bad);
     void smallStrain(double g, Law& k);
     void relax(const Row& t, Law& k) const {                 // 고무 위에 얹는 이완 항 Gi · BETAi
@@ -101,7 +104,7 @@ void Reader::readCurves() {
                 t.rows.push_back({sf * (r(0) + off), curveBlock});
             }
             t.bad = bad;
-            tables.emplace(id, std::move(t));
+            if (!tables.emplace(id, std::move(t)).second) ph.again[block] = "TBID " + str(id) + kAgain;
             continue;
         }
         Curve k;
@@ -131,7 +134,7 @@ void Reader::readCurves() {
         if (nudged) k.notes.push_back({block, Cls::Approx, "가로축이 늘지 않는 점 " + std::to_string(nudged) + " 개를 구간의 1e-6 배 밀었다"});
         if (lcint) k.notes.push_back({block, Cls::Approx, "LCINT " + str(lcint) + " 는 옮기지 않았다 — LS-DYNA 는 곡선을 그 수로 다시 나눠 쓰고, 여기서는 덱의 점을 그대로 적었다"});
         k.bad = bad;
-        curveAt.emplace(id, block);
+        if (!curveAt.emplace(id, block).second) ph.again[block] = "LCID " + str(id) + kAgain;
         curves.emplace(block, std::move(k));
     }
     for (auto& [id, t] : tables) {
@@ -406,37 +409,47 @@ void Reader::rubber77(bool ogden, const Rows& d, int w, Law& k, std::string& bad
 
 // *MAT_SIMPLIFIED_RUBBER/FOAM (181) — Card 1 MID RO KM MU G SIGF REF PRTEN · Card 2 SGL SW ST LC/TBID TENSION RTYPE AVGOPT PR · (_WITH_FAILURE Card 3) ·
 // Card 4 LCUNLD HU SHAPE STOL VISCO HISOUT · Card 5 … Gi BETAi VFLAG (Vol_II 95433 ~ 95777)
-void Reader::simplified(const std::string& name, const Rows& d, int w, Law& k, std::string& bad) {
+//
+// 곧 첫 두 줄 — 작은 변형의 탄성과 시험 곡선. 돌려주는 것은 그 곡선의 처음 기울기(0 이면 bad)이고 of 는 그 곡선의 말이다
+double Reader::testCurve(const Row& a, const Row& s, Law& k, std::string& bad, std::string& of) {
     k.kind = Law::Kind::Rubber;
-    const Row a = row(d, 0, w, &bad), s = row(d, 1, w, &bad);
     k.ro = a(1);
     const double pr = s(7);
     const bool foam = pr > 0 && pr < 0.49;                  // 힐의 폼 식 — KM 은 시간 간격과 접촉에만 쓴다(Vol_II 95570)
     if (foam) k.kind = Law::Kind::Foam;
-    else if (!(a(2) > 0)) { if (bad.empty()) bad = "부피 탄성 계수(KM)가 0 이하다"; return; }
+    else if (!(a(2) > 0)) { if (bad.empty()) bad = "부피 탄성 계수(KM)가 0 이하다"; return 0; }
     k.bulk = a(2);
     int block = curveBlock(s.id(3));
+    of = "시험 곡선 " + str(s.id(3));
     if (const auto t = tables.find(s.id(3)); t != tables.end()) {
-        if (!t->second.bad.empty()) { if (bad.empty()) bad = "표 " + str(s.id(3)) + " — " + t->second.bad; return; }
+        if (!t->second.bad.empty()) { if (bad.empty()) bad = "표 " + str(s.id(3)) + " — " + t->second.bad; return 0; }
         auto r = t->second.rows.begin();
         while (r + 1 != t->second.rows.end() && r->first < 0) ++r;
         k.curves.insert(t->second.block);
         block = r->second;
         lost(k, true, Cls::Approx, "속도마다의 곡선 가운데 가장 느린 것(" + real(r->first) + ") 하나만 옮겼다");
+        of = "표 " + str(s.id(3)) + " 의 가장 느린(" + real(r->first) + ") 곡선";
     }
-    if (!specimen(s, block, k, bad)) return;
+    if (!specimen(s, block, k, bad)) return 0;
     double slope = 0;
     for (size_t i = 1; i < k.test.size(); ++i) if (k.test[i].first > 0 || i + 1 == k.test.size()) { slope = (k.test[i].second - k.test[i - 1].second) / (k.test[i].first - k.test[i - 1].first); break; }
-    if (!(slope > 0)) { bad = "시험 곡선의 처음 기울기가 0 이하다"; return; }
+    if (!(slope > 0)) { bad = "시험 곡선의 처음 기울기가 0 이하다"; return 0; }
     if (foam) { k.e = slope; k.nu = pr; }
     else smallStrain(slope / 3, k);
+    return slope;
+}
+
+void Reader::simplified(const std::string& name, const Rows& d, int w, Law& k, std::string& bad) {
+    const Row a = row(d, 0, w, &bad), s = row(d, 1, w, &bad);
+    std::string of;
+    if (!(testCurve(a, s, k, bad, of) > 0)) return;
     const std::string option = name.substr(std::string("*MAT_SIMPLIFIED_RUBBER/FOAM").size());
     lost(k, !option.empty(), Cls::Dropped, "옵션 " + option + " 은 옮기지 않았다 — 본체만 옮겼다");
     lost(k, a(3) != 0, Cls::Approx, "감쇠 계수(MU)는 옮기지 않았다");
     lost(k, a(4) != 0 || a(5) != 0, Cls::Dropped, "주파수와 무관한 마찰 감쇠(G · SIGF)는 옮기지 않았다");
     lost(k, a(6) != 0, Cls::Dropped, "기준 형상(REF)은 옮기지 않았다");
     lost(k, a(7) != 0, Cls::Approx, "셸의 인장 푸아송비(PRTEN)는 옮기지 않았다");
-    lost(k, pr < 0, Cls::Dropped, "부피 점성(PR < 0)은 옮기지 않았다");
+    lost(k, s(7) < 0, Cls::Dropped, "부피 점성(PR < 0)은 옮기지 않았다");
     size_t at = 2 + (cards::has(name, "_WITH_FAILURE") ? 1 : 0);
     const Row u = row(d, at++, w, &bad);
     lost(k, u(0) != 0 || (u(1) > 0 && u(1) < 1), Cls::Dropped, "이력 제하(LCUNLD · HU)는 옮기지 않았다 — 같은 곡선으로 되돌아간다");
@@ -471,6 +484,52 @@ void Reader::lowDensityFoam(const Rows& d, int w, Law& k, std::string& bad) {
     lost(k, b(3) != 0, Cls::Dropped, "속도 효과(ED · BETA1)는 옮기지 않았다");
     lost(k, b(5) != 0, Cls::Approx, "접촉 강성 값(KCON)은 옮기지 않았다");
     lost(k, b(6) != 0, Cls::Dropped, "기준 형상(REF)은 옮기지 않았다");
+}
+
+namespace {
+const char* const kByHand = ". 큰 변형 거동은 달라지므로(되돌아가는 길 · 속도 · 이완도) 재질은 ANSYS 에서 직접 넣어야 한다";
+}
+
+// 181 을 대신할 탄성 — 시험 곡선은 공칭 값이라(Vol_II 95500) 처음 기울기 S 가 작은 변형의 E 다. 고무는 G = S/3 과 KM(선형 부피 탄성 계수)으로 E · ν 를 셈하고,
+// 폼(0 < PR < 0.49)은 KM 이 응력에 들지 않아(95570) E = S · ν = PR 이다. 그 값에 드는 칸만 읽는다
+SmallStrain Reader::smallRubber(const Rows& d, int w) {
+    SmallStrain r;
+    Law k;
+    std::string of;
+    const double slope = testCurve(row(d, 0, w, &r.as.noElastic), row(d, 1, w, &r.as.noElastic), k, r.as.noElastic, of);
+    if (r.as.noElastic.empty() && !(k.ro > 0)) r.as.noElastic = "밀도(RO)가 0 이하다";
+    r.as.ro = k.ro;
+    r.as.e = k.e;
+    r.as.pr = k.nu;
+    r.curves = k.curves;
+    r.as.how = (k.kind == Law::Kind::Foam ? "E 는 " + of + " 의 처음 기울기 " + sixDigits(slope) + " 이고 푸아송비는 카드의 PR 이다"
+                                          : "E 와 푸아송비는 " + of + " 의 처음 기울기 " + sixDigits(slope) + "(전단 탄성 계수의 세 배)와 부피 탄성 계수 KM " + sixDigits(k.bulk) + " 에서 셈했다") + kByHand;
+    return r;
+}
+
+// 057 을 대신할 탄성 — 압축 곡선의 처음 기울기(음해법에서 LS-DYNA 가 E 로 쓰는 값, Vol_II 39062)이고, 그 기울기를 구하지 못하면 카드의 E(인장의 탄성 계수)다.
+// 압축해도 옆으로 퍼지지 않아(39155) 푸아송비는 0 이다
+SmallStrain Reader::smallFoam(const Rows& d, int w) {
+    SmallStrain r;
+    std::string no;                                         // 기울기를 구하지 못한 까닭
+    const Row a = row(d, 0, w, &r.as.noElastic);
+    const int lc = row(d, 0, w, &no).id(3);
+    r.as.ro = a(1);
+    Law k;
+    double slope = 0;
+    if (tables.count(lc)) no = "온도마다의 곡선(표)이다";
+    else if (const Curve* c = curve(curveBlock(lc), k, no, "LCID " + str(lc), lc)) {
+        if (c->p.size() > 1) slope = (c->p[1].second - c->p[0].second) / (c->p[1].first - c->p[0].first);
+        if (!(slope > 0)) no = "압축 곡선 " + str(lc) + " 의 처음 기울기가 0 이하다";
+    }
+    if (slope > 0) r.curves = k.curves;
+    const double e = row(d, 0, w, slope > 0 ? &no : &r.as.noElastic)(2);      // 곡선이 있으면 말에만 든다
+    r.as.e = slope > 0 ? slope : e;
+    if (r.as.noElastic.empty() && !(r.as.ro > 0)) r.as.noElastic = "밀도(RO)가 0 이하다";
+    if (r.as.noElastic.empty() && !(r.as.e > 0)) r.as.noElastic = no + " · 카드의 E 도 0 이하다";
+    r.as.how = (slope > 0 ? "E 는 압축 곡선 " + str(lc) + " 의 처음 기울기 " + sixDigits(slope) + " 이다(카드의 E " + sixDigits(e) + " 는 인장에만 쓴다)"
+                          : "E 는 카드의 E(인장의 탄성 계수)다 — 압축 곡선의 처음 기울기를 구하지 못했다(" + no + ")") + ". 압축해도 옆으로 퍼지지 않는 폼이라 푸아송비 0 이다" + kByHand;
+    return r;
 }
 
 // *MAT_VISCOELASTIC (006) — MID RO BULK G0 GI BETA · G(t) = GI + (G0-GI)e^(-βt) (Vol_II 20431 ~ 20452)
@@ -562,8 +621,8 @@ void Reader::readLaws() {
         else if (n == "*MAT_MOONEY-RIVLIN_RUBBER") mooney(d, w, k, bad);
         else if (n == "*MAT_HYPERELASTIC_RUBBER") rubber77(false, d, w, k, bad);
         else if (n == "*MAT_OGDEN_RUBBER") rubber77(true, d, w, k, bad);
-        else if (starts(n, "*MAT_SIMPLIFIED_RUBBER/FOAM")) simplified(n, d, w, k, bad);
-        else if (n == "*MAT_LOW_DENSITY_FOAM") lowDensityFoam(d, w, k, bad);
+        else if (starts(n, "*MAT_SIMPLIFIED_RUBBER/FOAM")) { simplified(n, d, w, k, bad); ph.small.emplace(mid, smallRubber(d, w)); }
+        else if (n == "*MAT_LOW_DENSITY_FOAM") { lowDensityFoam(d, w, k, bad); ph.small.emplace(mid, smallFoam(d, w)); }
         else if (n == "*MAT_VISCOELASTIC") viscoelastic(d, w, k, bad);
         else if (starts(n, "*MAT_GENERAL_VISCOELASTIC")) generalViscoelastic(n, d, w, k, bad);
         else if (n == "*MAT_ORIENTED_CRACK") orientedCrack(d, w, k, bad);
@@ -711,11 +770,17 @@ const Law* Materials::of(int mid) const {
     return it == elastic.end() ? nullptr : &it->second;
 }
 
-Materials chooseMaterials(const Model& m, const Physics& ph, const std::function<std::string(const Law&)>& cannot) {
+const Material& Materials::substitute(const Model& m, int mid) const {
+    const auto it = small.find(mid);
+    return it == small.end() ? m.materials.at(mid) : it->second->as;
+}
+
+Materials chooseMaterials(const Model& m, const Physics& ph, const std::function<std::string(const Law&)>& cannot, bool small) {
     Materials k;
     for (const auto& [mid, why] : ph.unread) k.why[mid] = why;
     for (const auto& [mid, law] : ph.laws) if (const std::string w = cannot(law); !w.empty()) k.why[mid] = w;
-    k.plan = planMaterials(m, [&](int mid) { return ph.laws.count(mid) && !k.why.count(mid); }, false);
+    if (small) for (const auto& [mid, s] : ph.small) if (k.why.count(mid)) k.small[mid] = &s;
+    k.plan = planMaterials(m, [&](int mid) { return ph.laws.count(mid) && !k.why.count(mid); }, false, [&](int mid) { return k.substitute(m, mid).noElastic; });
     std::set<int> plain, flow;                              // 요소가 있는 파트가 쓰는 재질 — 여느 파트 · 흐르는 파트
     std::set<int> pids;
     for (const Elem& e : m.elems) if (carriesMaterial(e.family)) pids.insert(e.pid);
@@ -729,9 +794,9 @@ Materials chooseMaterials(const Model& m, const Physics& ph, const std::function
     }
     for (const auto& [mid, law] : ph.laws) if (!k.why.count(mid) && (plain.count(mid) || !flow.count(mid))) k.written[mid] = &law;
     for (const int mid : k.plan.elastic) {
-        const Material& mat = m.materials.at(mid);
+        const Material& mat = k.substitute(m, mid);
         Law e;
-        e.block = mat.block;
+        e.block = m.materials.at(mid).block;
         e.ro = mat.ro;
         e.e = mat.e;
         e.nu = mat.pr;
@@ -745,6 +810,7 @@ void ledgerMaterials(Ledger& led, const Model& m, const Physics& ph, const Mater
     for (const Note& n : ph.notes) say(n);
     for (const Note& n : targetNotes) say(n);
     std::set<int> used;                                      // 옮긴 재질이 쓴 곡선 블록
+    std::set<int> sampled;                                   // 대신 넣은 탄성을 셈하는 데만 쓴 곡선 블록
     std::set<int> read;                                      // 읽은 재질 블록
     std::map<int, std::set<int>> userOf;                     // MID → 요소가 있는 파트
     std::set<int> springs;                                   // 옮기지 않는 요소(이산 · 안전띠)의 파트가 쓰는 재질
@@ -768,9 +834,12 @@ void ledgerMaterials(Ledger& led, const Model& m, const Physics& ph, const Mater
             continue;
         }
         if (const auto w = k.why.find(mid); w != k.why.end()) led.mark(mat.block, Cls::Dropped, w->second);
-        if (k.elastic.count(mid)) led.mark(mat.block, Cls::Dropped, elasticNote(mat));
+        if (k.elastic.count(mid)) {
+            led.mark(mat.block, Cls::Dropped, elasticNote(k.substitute(m, mid)));
+            if (const auto s = k.small.find(mid); s != k.small.end()) sampled.insert(s->second->curves.begin(), s->second->curves.end());
+        }
         else if (!userOf.count(mid)) led.mark(mat.block, Cls::Dropped, springs.count(mid) ? "이산 · 안전띠 요소만 쓰는 재질이다 — 그 요소를 옮기지 않아 재질도 적지 않았다" : "이 재질을 쓰는 요소가 없다");
-        else led.mark(mat.block, Cls::Dropped, plainUse(mid) ? "대신 넣을 탄성 재질의 값도 읽지 못했다 — " + mat.noElastic : std::string(kFlowNote));
+        else led.mark(mat.block, Cls::Dropped, plainUse(mid) ? "대신 넣을 탄성 재질의 값도 읽지 못했다 — " + k.substitute(m, mid).noElastic : std::string(kFlowNote));
     }
     for (size_t b = 0; b < m.deck.blocks.size(); ++b) {
         const Block& bl = m.deck.blocks[b];
@@ -778,7 +847,7 @@ void ledgerMaterials(Ledger& led, const Model& m, const Physics& ph, const Mater
         if (matids::isStructuralKeyword(bareTitle(bl.keyword)) && !bl.empty && !read.count(i)) led.mark(i, Cls::Dropped, "이 재질 카드는 읽지 않았다");
         if (!starts(bl.keyword, "*DEFINE_CURVE") && !starts(bl.keyword, "*DEFINE_TABLE")) continue;
         if (used.count(i) || otherCurves.count(i)) led.wrote(i);
-        else if (!bl.empty) led.mark(i, Cls::Dropped, "옮긴 카드가 쓰지 않는 곡선이다 — 적지 않았다");
+        else if (!bl.empty) led.mark(i, Cls::Dropped, ph.again.count(i) ? ph.again.at(i) : sampled.count(i) ? "처음 기울기로 대신 넣은 탄성을 셈하는 데만 썼다 — 곡선은 적지 않았다" : "옮긴 카드가 쓰지 않는 곡선이다 — 적지 않았다");
     }
     // 상태식 — 그것으로 압력을 구하는 재질에서만 뜻이 있다(Vol_I 216187). 017 은 C1 하나뿐이고 E · PR 의 부피 탄성과 같으면 탄성에 이미 들었다
     std::map<int, int> eosAt;

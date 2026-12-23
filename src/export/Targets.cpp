@@ -25,7 +25,10 @@ const Target* findTarget(const std::string& name) {
     return nullptr;
 }
 
-const char* const kModelOnly = "이 대상은 이 해석 종류를 풀지 못한다. 모델만 옮겼다";
+std::string modelOnlyWhy(const Model& m) {
+    if (!m.deck.analysisUnread.empty()) return "해석 종류를 정하는 칸(" + m.deck.analysisUnread + ")을 읽지 못했다. 모델만 옮겼다";
+    return "이 대상은 이 해석 종류를 풀지 못한다. 모델만 옮겼다";
+}
 
 bool modelOnly(const Target& t, const Model& m) { return std::find(t.cannot.begin(), t.cannot.end(), m.deck.analysis) != t.cannot.end(); }
 
@@ -83,6 +86,18 @@ std::string otherFormulation(const Section& s) {
         default: return std::string();
     }
     return std::string(what) + "은 옮기지 않았다 — 요소는 여느 연속체 요소로 냈다(ELFORM " + std::to_string(s.elform) + ")";
+}
+
+void ledgerNodes(Ledger& led, const Model& m) {
+    std::map<int, size_t> kept;
+    for (const Node& n : m.nodes) ++kept[n.block];
+    for (size_t b = 0; b < m.deck.blocks.size(); ++b) {
+        if (m.deck.blocks[b].keyword != "*NODE") continue;
+        const int bi = static_cast<int>(b);
+        const size_t n = kept[bi];
+        led.wrote(bi, n);
+        if (m.deck.blocks[b].items > n) led.leave(bi, Cls::Approx, "", m.deck.blocks[b].items - n);   // 두 번 적은 번호의 앞 정의 — 까닭은 읽는 쪽이 붙였다
+    }
 }
 
 void ledgerSet(Ledger& led, const Set& s, size_t missing, size_t total, const std::string& missingWhat) {
@@ -170,6 +185,12 @@ std::vector<std::vector<FaceHit>> facesOfSegments(const Model& m, const std::vec
         }
     }
     return out;
+}
+
+std::string sixDigits(double v) {
+    char b[32];
+    std::snprintf(b, sizeof(b), "%.6g", v);
+    return b;
 }
 
 std::string real(double v) {

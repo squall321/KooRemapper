@@ -44,7 +44,7 @@ TypeName typeOf(const Elem& e, int elform, bool isExplicit) {
         case Shape::Wedge6:
             if (tshell) return {"SC6R", elform == 1};
             if (elform == 21 || elform == -21 || elform == 22 || elform == 19 || elform == 20) return {"COH3D6", elform == 21};
-            return {"C3D6", elform == 15};
+            return {"C3D6", elform == 15 && !isExplicit};                     // 두 점 적분(Vol_I 3509) — Abaqus/Explicit 의 C3D6 은 한 점 + 모래시계 제어다(UG 28.1.4)
         case Shape::Pyr5:   return {"C3D5", false};
         case Shape::Tet4:   return {"C3D4", elform == 10};
         case Shape::Tet10:  return elform == 17 || isExplicit ? TypeName{"C3D10M", false} : TypeName{"C3D10", false};
@@ -123,8 +123,7 @@ std::string AbaqusWriter::plan(Ledger& led) {
     std::string why;
     num_ = numberFor(m_, kMaxNumber, led, why);
     if (!why.empty()) return why;
-    for (size_t b = 0; b < m_.deck.blocks.size(); ++b)
-        if (m_.deck.blocks[b].keyword == "*NODE") led.wrote(static_cast<int>(b), m_.deck.blocks[b].items);
+    ledgerNodes(led, m_);
 
     auto elformOf = [&](int pid) {
         const auto p = m_.parts.find(pid);
@@ -172,15 +171,13 @@ std::string AbaqusWriter::plan(Ledger& led) {
     for (const auto& [block, words] : formulation) for (const auto& w : words) led.mark(block, Cls::Approx, w);
     for (const auto& [sid, s] : m_.sections) {
         (void)sid;
-        led.wrote(s.block);
         if (const std::string w = otherFormulation(s); !w.empty()) led.mark(s.block, Cls::Dropped, w);
     }
 
     for (const auto& [pid, p] : m_.parts) {
-        if (p.block >= 0) {
-            led.wrote(p.block);
-            if (!pidsWritten.count(pid)) led.mark(p.block, Cls::Approx, "옮긴 요소가 없는 파트가 있다 — 요소 세트를 짓지 않았다");
-        }
+        if (p.block < 0) continue;
+        if (pidsWritten.count(pid)) led.wrote(p.block);
+        else led.leave(p.block, Cls::Approx, "옮긴 요소가 없는 파트가 있다 — 요소 세트를 짓지 않았다");
     }
     physics(led);
 
@@ -327,8 +324,9 @@ void AbaqusWriter::physics(Ledger& led) {
         }
     }
     for (const auto& [sid, s] : m_.sections) {
-        if (!used.count(sid)) led.mark(s.block, Cls::Approx, "옮긴 요소가 쓰지 않는 섹션이 있다 — 쓰지 않았다");
-        else if (!withSection.count(sid)) led.mark(s.block, Cls::Dropped, "이 섹션을 쓰는 파트에 섹션을 걸지 않았다 — 까닭은 그 *PART 에 있다");
+        if (withSection.count(sid)) led.wrote(s.block);
+        else if (used.count(sid)) led.leave(s.block, Cls::Dropped, "이 섹션을 쓰는 파트에 섹션을 걸지 않았다 — 까닭은 그 *PART 에 있다");
+        else led.leave(s.block, Cls::Approx, "옮긴 요소가 쓰지 않는 섹션이 있다 — 쓰지 않았다");
     }
 }
 

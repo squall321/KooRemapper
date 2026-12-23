@@ -166,15 +166,17 @@ struct Planner {
             const int bi = static_cast<int>(b);
             const bool ending = kw == "*CONTROL_TERMINATION", solution = kw == "*CONTROL_IMPLICIT_SOLUTION";
             if (!ending && !solution && kw != "*CONTROL_IMPLICIT_GENERAL" && kw != "*CONTROL_IMPLICIT_AUTO" && kw != "*CONTROL_IMPLICIT_DYNAMICS" && kw != "*CONTROL_IMPLICIT_EIGENVALUE") continue;
-            if (d.cards[b].data.empty()) continue;
+            if (d.cards[b].data.empty()) { if (last.count(kw)) d.led.unused(bi, "데이터 줄이 없는 카드라 쓰지 않았다 — 데이터가 있는 같은 카드를 썼다"); continue; }
             std::string bad;
             const Row r = d.row(b, 0, &bad);
             const double first = r(0);
-            if (kind == Analysis::None || (kind == Analysis::Explicit && !ending)) continue;              // 규칙이 뜻 없음으로 말한다
-            if (last.at(kw) != b) { d.used(bi); d.near(bi, "뒤에 같은 카드가 또 있다 — 뒤의 것을 썼다(LS-DYNA 가 어느 쪽을 쓰는지는 매뉴얼에 없다)"); continue; }
-            if (!plan.step) { d.lost(bi, kind == Analysis::Thermal ? "열 해석은 옮기지 않는다" : t.step && !unread.empty() ? "끝 시각을 읽지 못해 스텝을 쓰지 않았다 — " + unread : kModelOnly); continue; }
+            const bool idle = kind == Analysis::None || (kind == Analysis::Explicit && !ending);
+            // 규칙이 뜻 없음으로 말한다 — 뒤의 카드가 이겨서 그 해석이 된 덱이면 앞 카드(암시로 켜는 IMFLAG · 끝 시각)는 아래에서 말한다
+            if (idle && (last.at(kw) == b || (first == 0 && bad.empty()) || (!ending && kw != "*CONTROL_IMPLICIT_GENERAL"))) continue;
+            if (last.at(kw) != b) { d.led.leave(bi, Cls::Approx, "뒤에 같은 카드가 또 있다 — 뒤의 것을 썼다(LS-DYNA 가 어느 쪽을 쓰는지는 매뉴얼에 없다)"); continue; }
+            if (!plan.step) { d.lost(bi, kind == Analysis::Thermal ? "열 해석은 옮기지 않는다" : t.step && !unread.empty() ? "끝 시각을 읽지 못해 스텝을 쓰지 않았다 — " + unread : modelOnlyWhy(m)); continue; }
             if (ending) {
-                if (kind == Analysis::Eigen && plan.end <= 0) { d.say(bi, Cls::Ignored, "고유치 해석이라 끝 시각이 쓰이지 않는다"); continue; }
+                if (kind == Analysis::Eigen && plan.end <= 0) { d.led.unused(bi, "고유치 해석이라 끝 시각이 쓰이지 않는다"); continue; }
                 d.used(bi);
                 if (r(1) != 0 || r(2) != 0 || r(3) != 0 || (r(4) != 0 && r(4) != 1e8)) d.near(bi, "안전 멈춤(ENDCYC · DTMIN · ENDENG · ENDMAS)은 옮기지 않았다 — 걸리는 해석이면 LS-DYNA 가 더 일찍 멈춘다");
                 if (r(5) != 0) d.near(bi, "풀지 않고 끝내는 스위치(NOSOL " + real(r(5)) + ")는 옮기지 않았다");
@@ -689,9 +691,10 @@ struct Planner {
             if (!bad.empty()) { d.lost(bi, bad); continue; }
             if (r(6) != 0) {                                                                               // 묶인 파트 · 절점에도 준다(191907)
                 std::set<int> more(who.begin(), who.end());
+                const size_t own = more.size();
                 for (const auto& q : plan.rigids) if (std::any_of(q.parts.begin(), q.parts.end(), [&](int p) { return pids.count(p) > 0; })) more.insert(q.nodes.begin(), q.nodes.end());
                 who.assign(more.begin(), more.end());
-                d.near(bi, "IVATN 1(묶인 파트 · 절점에도 주기)은 강체에 합친 파트와 더한 절점에만 걸었다");
+                d.near(bi, more.size() > own ? "IVATN 1(묶인 파트 · 절점에도 주기)은 강체에 합친 파트와 더한 절점에만 걸었다" : "IVATN 1(묶인 파트 · 절점에도 주기)은 걸지 않았다 — 적힌 파트 · 세트의 절점에만 주었다");
             }
             if (a(7) != 0) d.near(bi, "IRIGID(관성 카드가 준 속도를 덮는 칸)는 쓰지 않았다");
             const Vec3 w = omega == 0 ? Vec3{{0, 0, 0}} : Vec3{{omega * axis[0] / len, omega * axis[1] / len, omega * axis[2] / len}};
@@ -1179,9 +1182,15 @@ void DeckRefs::used(int block) {
 void DeckRefs::flush() {
     for (const auto& [key, n] : tally_) led.mark(std::get<0>(key), std::get<1>(key), std::get<2>(key) + (n > 1 ? " — " + std::to_string(n) + " 곳" : ""));
     tally_.clear();
-    for (size_t b = 0; b < cards.size(); ++b)
-        if ((starts(cards[b].kw, "*DEFINE_COORDINATE_") || starts(cards[b].kw, "*DEFINE_BOX")) && !cards[b].data.empty() && !used_.count(static_cast<int>(b)))
-            led.mark(static_cast<int>(b), Cls::Dropped, "옮긴 카드가 쓰지 않는다 — 적지 않았다");
+    std::set<std::pair<bool, int>> seen;                         // (상자인가, 번호) — 앞에서 정의한 것
+    for (size_t b = 0; b < cards.size(); ++b) {
+        const std::string kw = bareTitle(cards[b].kw);
+        const bool box = starts(kw, "*DEFINE_BOX");
+        if ((!box && !starts(kw, "*DEFINE_COORDINATE_")) || cards[b].data.empty()) continue;
+        const int id = row(b, kw == cards[b].kw ? 0 : 1, nullptr).id(0);
+        const bool again = !seen.insert({box, id}).second;
+        if (!used_.count(static_cast<int>(b))) led.mark(static_cast<int>(b), Cls::Dropped, again ? (box ? "BOXID " : "CID ") + str(id) + kAgain : "옮긴 카드가 쓰지 않는다 — 적지 않았다");
+    }
 }
 
 Vec3 facetRing(const Model& m, const LoadPlan::Facet& f, std::vector<int>& ring) {
@@ -1199,16 +1208,7 @@ Vec3 facetRing(const Model& m, const LoadPlan::Facet& f, std::vector<int>& ring)
     return z;
 }
 
-// 면마다 사면체 둘(면의 두 삼각형과 원점)의 부피를 더한다
-double solidVolume(const Model& m, const Elem& e) {
-    const int* n = m.nodesOf(e);
-    double v = 0;
-    for (const auto& f : shapeFaces(e.shape)) {
-        const Vec3 o = at(*m.node(n[0])), a = minus(at(*m.node(n[f[0]])), o);
-        for (size_t k = 1; k + 1 < f.size(); ++k) v += dot(a, cross(minus(at(*m.node(n[f[k]])), o), minus(at(*m.node(n[f[k + 1]])), o))) / 6;
-    }
-    return std::fabs(v);
-}
+double solidVolume(const Model& m, const Elem& e) { return std::fabs(signedVolume(m, e)); }
 
 LoadPlan planLoads(const Model& m, const Physics& ph, const Materials& mats, const LoadTarget& t, Ledger& led) {
     Planner p(m, ph, mats, t, led);

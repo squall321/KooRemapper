@@ -40,7 +40,7 @@ struct Target {
 };
 inline constexpr const char* kSecondMark = "! KooRemapper export_solver load file";      // 둘째 파일의 첫 줄 — 하중이 없어진 덱을 다시 낼 때 앞 실행이 남긴 것을 이 줄로 알아보고 지운다
 bool modelOnly(const Target& t, const Model& m);     // 덱의 해석이 t.cannot 에 드는가
-extern const char* const kModelOnly;                 // 그때 보고와 화면에 적는 말(사용자 결정 2026-12-22 의 글)
+std::string modelOnlyWhy(const Model& m);            // 그때 보고와 화면에 적는 말(사용자 결정 2026-12-22 의 글) — 종류를 읽지 못한 덱이면 그 칸을 말한다
 
 const Target& abaqusTarget();        // AbaqusTarget.cpp
 const Target& ansysTarget();         // AnsysTarget.cpp
@@ -69,11 +69,13 @@ std::vector<std::vector<FaceHit>> segmentFaces(const Model& m, const std::vector
 
 // 매뉴얼에 없는 꼴로 적힌 카드의 까닭 머리 — 뜻을 짐작해 옮기지 않고 덱이 틀렸다고 말한다(사용자 결정 2026-12-22)
 inline constexpr const char* kDeckFault = "덱 결함 — ";
+inline constexpr const char* kAgain = " 를 두 번 정의한다 — 앞 정의를 썼다";   // 번호 하나를 두 번 정의한 카드의 뒤엣것
 
 // 연속체 요소로는 그 뜻이 옮겨지지 않는 솔리드 섹션(ALE · 오일러 · 음향 · 무요소 · 페리다이나믹스)이면 그 말, 아니면 빈 글자 — 섹션 줄을 못 옮김으로 적는다
 std::string otherFormulation(const Section& s);
 
 // 세트 하나를 옮긴 결과를 대장에 적는다 — 멤버가 다 없으면 못 옮김, 일부면 근사
+void ledgerNodes(Ledger& led, const Model& m);                       // *NODE 블록마다 파일에 나가는 절점 수를 적는다 — 메시를 다시 적는 대상이 부른다
 void ledgerSet(Ledger& led, const Set& s, size_t missing, size_t total, const std::string& missingWhat = "덱에 없는 멤버");
 
 // 번호 — 대상은 요소 번호를 족과 상관없이 하나로 쓰고 상한이 있다. 덱의 번호를 그대로 쓰되 (1) 상한을 넘는 절점 번호가 하나라도 있으면 절점을 1 부터 다시
@@ -88,6 +90,7 @@ struct Numbering {
 Numbering numberFor(const Model& m, int maxNumber, Ledger& led, std::string& why);
 std::string renumberJson(const Model& m, const Numbering& n);   // {"nodes": [[덱 첫 번호, 대상 첫 번호, 개수] …], "elements": [[족, 덱 번호, 대상 번호] …]} — 바뀐 것만
 
+std::string sixDigits(double v); // 말에 적는 셈한 값 — 유효숫자 여섯 자리
 std::string real(double v);      // 되읽어 같은 값이 되는 가장 짧은 글(20 글자를 넘으면 자릿수를 줄여 20 글자까지)
 
 }  // namespace solver_export

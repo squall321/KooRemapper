@@ -12,7 +12,6 @@
 #include "export/ExportTarget.h"
 #include "parser/DeckWriter.h"
 #include "parser/OutputGuard.h"
-#include "util/MidNodeOrder.h"          // 옛 차례 10 절점 사면체 경고 한 줄
 #include "util/StagedWrite.h"
 #include "util/StrictJson.h"
 #include "util/Utf8.h"
@@ -21,6 +20,7 @@
 #include "util/YamlUnknownKey.h"   // 모르는 키 경고 한 줄(D12)
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <fstream>
@@ -131,6 +131,19 @@ std::string brief(const std::vector<std::string>& why) {
     return why.size() > 3 ? o + " / … (보고에 " + std::to_string(why.size()) + " 가지)" : o;
 }
 
+// 카드의 첫 &변수 — 없으면 빈 글. 낱말이 & 로 시작할 때만 변수다(제목의 「R&D」 · 「A & B」 는 아니다)
+std::string variableIn(const Deck& d, const Block& b) {
+    for (size_t i = b.begin + 1; i < b.end; ++i) {
+        const std::string l = d.lines[i].substr(0, d.lines[i].find('$'));
+        for (size_t p = l.find('&'); p != std::string::npos; p = l.find('&', p + 1)) {
+            size_t z = p + 1;
+            while (z < l.size() && (std::isalnum(static_cast<unsigned char>(l[z])) || l[z] == '_')) ++z;
+            if (z > p + 1 && !std::isdigit(static_cast<unsigned char>(l[p + 1])) && (p == 0 || !std::isalpha(static_cast<unsigned char>(l[p - 1])))) return l.substr(p, z - p);
+        }
+    }
+    return std::string();
+}
+
 // 이 명령이 쓴 하중 파일인가 — 첫 줄의 표지로 안다
 bool ourLoads(const std::string& path) {
     std::ifstream in(path);
@@ -141,7 +154,8 @@ bool ourLoads(const std::string& path) {
 std::vector<std::string> fileHead(const Target& t, const Model& m, const Ledger& led) {
     std::vector<std::string> h;
     if (modelOnly(t, m))
-        h.push_back(std::string("MODEL ONLY - ") + t.label + " cannot solve this deck's analysis type (" + analysisName(m.deck.analysis) + "): the analysis settings and the end time were left out");
+        h.push_back(std::string("MODEL ONLY - ") + (m.deck.analysisUnread.empty() ? t.label + std::string(" cannot solve this deck's analysis type (") + analysisName(m.deck.analysis) + ")" : "the field that sets this deck's analysis type could not be read (" + ascii(m.deck.analysisUnread) + ")") +
+                    ": the analysis settings and the end time were left out");
     h.push_back(std::string("KooRemapper ") + kVersion + " " + kExportSolverOp + " - LS-DYNA deck exported for " + t.label);
     h.push_back("source deck: " + ascii(Platform::getFilename(m.deck.path)) + (m.deck.title.empty() ? "" : " - title: " + ascii(m.deck.title)));
     h.push_back("units: unchanged (the deck's own consistent units)");
@@ -169,7 +183,7 @@ std::string reportJson(const Config& c, const Target* t, const Model* m, const L
     o << "{\n";
     if (m && t) {      // 맨 앞에 — 풀지 못하는 해석이면 이 파일로는 그 결과를 얻지 못한다
         const bool only = modelOnly(*t, *m);
-        o << "  \"analysis\": {\"type\": " << q(analysisName(m->deck.analysis)) << ", \"model_only\": " << (only ? "true" : "false") << ", \"note\": " << (only ? q(kModelOnly) : std::string("null")) << "},\n";
+        o << "  \"analysis\": {\"type\": " << q(analysisName(m->deck.analysis)) << ", \"model_only\": " << (only ? "true" : "false") << ", \"note\": " << (only ? q(modelOnlyWhy(*m)) : std::string("null")) << "},\n";
     }
     o << "  \"format\": \"kooremapper." << kExportSolverOp << "\",\n  \"version\": 1,\n  \"by\": " << q(std::string("KooRemapper ") + kVersion + "+" + buildCommit())
       << ",\n  \"model\": " << q(Platform::getFilename(c.model)) << ",\n  \"target\": " << q(c.target) << ",\n  \"output\": " << q(Platform::getFilename(c.output))
@@ -224,7 +238,7 @@ std::string reportJson(const Config& c, const Target* t, const Model* m, const L
             o << ", \"elements\": " << counts(perPart[pid]) << "}";
             first = false;
         }
-        o << "\n  ],\n  \"keywords_after_end\": " << m->deck.afterEndBlocks;
+        o << "\n  ],\n  \"warnings\": " << qList(m->warnings) << ",\n  \"keywords_after_end\": " << m->deck.afterEndBlocks;
     }
     const std::string detail = w ? w->detailJson() : std::string();
     o << ",\n  \"target_detail\": " << (detail.empty() ? std::string("null") : detail) << "\n}\n";
@@ -285,7 +299,12 @@ int runExportSolver(const std::string& yamlFile, ConsoleOutput& console) {
 
     std::string why;
     if (!buildModel(c.model, model, why, target->keepsCards)) return refuse(why);
-    if (model.nodes.empty() || model.elems.empty()) return refuse(model.nodes.empty() ? "절점이 없다 — 옮길 메시가 없다" : "옮길 수 있는 요소가 없다");
+    if (model.nodes.empty() || model.elems.empty()) {
+        std::vector<std::string> lost;         // 읽는 쪽이 못 읽었다고 한 절점 · 요소 줄 — 대장을 짓기 전이라 보고의 카드 표에는 없다
+        for (const Mark& k : model.marks)
+            if (const std::string& kw = model.deck.blocks[static_cast<size_t>(k.block)].keyword; k.cls == Cls::Dropped && (kw == "*NODE" || kw.rfind("*ELEMENT_", 0) == 0)) lost.push_back(k.why);
+        return refuse((model.nodes.empty() ? "절점이 없다 — 옮길 메시가 없다" : "옮길 수 있는 요소가 없다") + (lost.empty() ? std::string() : " — " + brief(lost)));
+    }
     writer = target->make(model);
     if (target->keepsCards)                 // 덱의 카드를 그대로 남기는 대상 — 메시와 세트는 제 규칙이 말한다(가운데 모델이 풀지 못한 세트도 그대로 읽힐 수 있다)
         model.marks.erase(std::remove_if(model.marks.begin(), model.marks.end(), [&](const Mark& k) { return k.mesh || (k.block >= 0 && model.deck.blocks[static_cast<size_t>(k.block)].keyword.rfind("*SET_", 0) == 0); }), model.marks.end());
@@ -293,13 +312,18 @@ int runExportSolver(const std::string& yamlFile, ConsoleOutput& console) {
     led = std::make_unique<Ledger>(model.deck.blocks, target->rules, model.marks);
     if (modelOnly(*target, model))
         for (size_t b = 0; b < model.deck.blocks.size(); ++b)
-            if (model.deck.blocks[b].keyword == "*CONTROL_TERMINATION" || model.deck.blocks[b].keyword == "*CONTROL_TIMESTEP") led->drop(static_cast<int>(b), kModelOnly);
+            if (model.deck.blocks[b].keyword == "*CONTROL_TERMINATION" || model.deck.blocks[b].keyword == "*CONTROL_TIMESTEP") led->drop(static_cast<int>(b), modelOnlyWhy(model));
     why = writer->plan(*led);
+    if (!target->keepsCards && !target->meshOnly)      // 옮긴 카드에 변수가 있으면 그 칸은 읽지 못했다(이 판은 *PARAMETER 를 풀지 않는다)
+        for (size_t b = 0; b < model.deck.blocks.size(); ++b)
+            if (const auto& e = led->entries()[b]; e.wrote && (e.cls == Cls::Exact || e.cls == Cls::Approx))
+                if (const std::string v = variableIn(model.deck, model.deck.blocks[b]); !v.empty()) led->mark(static_cast<int>(b), Cls::Dropped, "변수 참조(" + v + ")가 있는 카드다 — 이 판은 변수를 풀지 않아 그 칸을 읽지 못했다");
     led->close();
     console.header(std::string("Export for ") + target->label + ": " + Platform::getFilename(c.model));
     console.info(std::to_string(model.nodes.size()) + " nodes, " + std::to_string(model.elems.size()) + " elements, " + std::to_string(model.parts.size()) +
                  " parts, " + std::to_string(model.sets.size()) + " sets");
-    if (modelOnly(*target, model)) console.warning(std::string(kModelOnly) + "(" + target->label + " · 덱은 " + analysisName(model.deck.analysis) + ") — 해석 설정과 끝 시각을 뺐다");
+    if (modelOnly(*target, model)) console.warning(modelOnlyWhy(model) + "(" + target->label + (model.deck.analysisUnread.empty() ? std::string(" · 덱은 ") + analysisName(model.deck.analysis) : std::string()) + ") — 해석 설정과 끝 시각을 뺐다");
+    for (const std::string& w : model.warnings) console.warning(w);
     std::string sum;
     for (const Cls k : {Cls::Exact, Cls::Approx, Cls::Dropped, Cls::Ignored}) sum += (sum.empty() ? "" : " · ") + std::string(clsName(k)) + " " + std::to_string(led->count(k));
     console.info("카드 블록 " + std::to_string(led->entries().size()) + " — " + sum);
@@ -348,7 +372,6 @@ int runExportSolver(const std::string& yamlFile, ConsoleOutput& console) {
         if (ours && std::remove(second.c_str()) == 0) console.info("앞 실행의 하중 파일을 지웠다(이 덱에는 하중이 없다): " + second);
         else if (ours) console.warning("앞 실행의 하중 파일을 지우지 못했다 — 이 덱의 것이 아니다: " + second);
     }
-    if (const std::string w = midorder::tet10OrderWarning(c.model); !w.empty()) console.warning("[export_solver] " + w);
     console.success("Output: " + c.output);
     if (!loads.empty()) console.info("하중 파일: " + second + " — .cdb 다음에 읽는다(ANSYS Mechanical 에서는 명령 개체에 붙인다)");
     console.info("Report: " + c.report);

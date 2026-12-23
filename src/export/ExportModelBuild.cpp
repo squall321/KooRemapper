@@ -6,6 +6,7 @@
 #include "assembly/ModelAssembler.h"   // sectionDefinitionLines — 섹션 카드 묶음 셈의 정본
 #include "commands/contact_helpers.h"  // ct_parseSets · ct_resolveSetRanges · ct_setMembers
 #include "core/Mesh.h"
+#include "core/Platform.h"
 #include "parser/CardCut.h"
 #include "parser/CarryoverPlan.h"      // integralField · realField — 덱 정수 · 실수 칸 한 규칙
 #include "parser/DeckScan.h"
@@ -168,7 +169,7 @@ bool wholeNumber(std::string_view s) {
 
 enum class NodeAs { Same, Cells, Odd, NoHold, Bad };   // 그대로 먹인다 · 칸대로 다시 적는다 · 그대로 먹이고 말한다(칸 자리로는 다른 값) · TC/RC 칸이 수가 아니다 · 번호나 좌표가 수가 아니다
 
-// *NODE 한 줄 — NID X Y Z TC RC. 칸이 모두 수이거나 비었으면 칸이 이긴다. 칸에 맞춰 쓰지 않은 줄(낱말 끝이 칸 끝과 다르다)은 리더처럼 띄어쓰기로 본다
+// *NODE 한 줄 — NID X Y Z TC RC. 칸이 모두 수이거나 비었으면 칸이 이긴다(왼쪽 · 가운데 맞춤도). 칸에 맞춰 쓰지 않은 줄(낱말 하나가 두 칸에 걸친다)은 리더처럼 띄어쓰기로 본다
 NodeAs nodeByCells(const std::string& line, int fw, std::string& out) {
     using sv = std::string_view;
     sv body(line);
@@ -177,7 +178,7 @@ NodeAs nodeByCells(const std::string& line, int fw, std::string& out) {
     auto trimmed = [&](sv s) { while (!s.empty() && gap(s.front())) s.remove_prefix(1); while (!s.empty() && gap(s.back())) s.remove_suffix(1); return s; };
     std::array<sv, 6> cell{}, word{};
     size_t words = 0;
-    bool comma = false, aligned = true;                      // aligned — 낱말마다 칸의 오른쪽 끝에서 끝난다
+    bool comma = false;
     for (size_t i = 0; i < body.size();) {
         if (gap(body[i]) || body[i] == ',') { comma = comma || body[i] == ','; ++i; continue; }
         size_t j = i;
@@ -190,7 +191,6 @@ NodeAs nodeByCells(const std::string& line, int fw, std::string& out) {
         const size_t edge = at + static_cast<size_t>(k >= 1 && k <= 3 ? realFieldWidth(fw) : fw);
         const size_t end = std::min(comma ? body.find(',', at) : edge, body.size());
         cell[k] = trimmed(body.substr(at, end - at));
-        aligned = aligned && (comma || cell[k].empty() || cell[k].data() + cell[k].size() == body.data() + edge);
         at = end + (comma ? 1 : 0);
         if (!comma && at == body.size()) break;
     }
@@ -205,7 +205,7 @@ NodeAs nodeByCells(const std::string& line, int fw, std::string& out) {
     if (coords && good(cell, 4, 6)) {
         if (cell == word && words >= 4) return NodeAs::Same;
         const size_t filled = static_cast<size_t>(std::count_if(cell.begin(), cell.end(), [](sv s) { return !s.empty(); }));
-        if (free && good(word, 4, 6) && !(aligned && filled == words)) return NodeAs::Odd;          // 낱말 하나가 두 칸에 걸쳤거나 칸 끝에서 끝나지 않는다
+        if (free && good(word, 4, 6) && filled != words) return NodeAs::Odd;                        // 찬 칸과 낱말의 수가 다르다 — 낱말 하나가 두 칸에 걸쳤다
         return put(cell, 6) ? NodeAs::Cells : NodeAs::Bad;
     }
     if (free && good(word, 4, 6)) return NodeAs::Same;
@@ -261,9 +261,15 @@ struct Builder {
     std::vector<int> blockOfLine;   // 줄 → 블록 차례(블록 앞의 글은 -1)
     int deckFw = 8;
     bool asWritten = false;         // readAsWritten — 요소를 카드의 칸 그대로 남긴다
+    midorder::Tet10Order tets{};    // 매뉴얼 차례가 아닌 10 절점 사면체
 
     const std::vector<std::string>& L() const { return m.deck.lines; }
     int cardWidth(const Block& b) const { return keywordFieldWidth(L()[b.begin], deckFw) >= 20 ? 20 : 10; }
+    // 덱의 줄이 적힌 자리 — 「sub.k:12」
+    std::string where(size_t line) const {
+        const auto& [file, at] = m.deck.origin[line];
+        return Platform::getFilename(m.deck.files[static_cast<size_t>(file)]) + ":" + std::to_string(at);
+    }
     void mark(int block, Cls c, const std::string& why, bool mesh = false, bool value = false) { m.marks.push_back({block, c, why, mesh, value}); }
 
     // 블록의 데이터 줄(주석 뺌 · 빈 줄은 카드 · 끝 빈 줄 뺌)
@@ -288,6 +294,7 @@ struct Builder {
         ++m.lostCards[bi];
     }
     void readSets();
+    void warn();
 };
 
 // 덱을 열어 인클루드를 펼치고 블록 표를 짓는다
@@ -551,6 +558,7 @@ bool Builder::readMesh(std::string& why) {
     };
     std::unordered_map<size_t, std::string> feed;             // 줄 → 리더에 대신 먹일 글(빈 글이면 그 줄을 건너뛴다)
     std::map<int, std::array<size_t, 3>> nodeTrouble;         // *NODE 블록 → 못 읽은 줄 · 칸 자리로는 다른 값인 줄 · TC/RC 를 못 읽은 줄
+    std::map<std::pair<int, size_t>, size_t> firstTrouble;    // (블록, 그 셋의 차례) → 첫 줄
     bool gaps = false;                                        // 요소 카드에 빈 칸이 있을지 모른다
     for (size_t bi = 0; bi < m.deck.blocks.size(); ++bi) {
         const Block& b = m.deck.blocks[bi];
@@ -564,7 +572,10 @@ bool Builder::readMesh(std::string& why) {
                 if (as == NodeAs::Same) continue;
                 if (as != NodeAs::Odd) feed[i] = as == NodeAs::Bad ? std::string() : text;
                 if (as == NodeAs::NoHold) m.reread[i] = text;
-                if (as != NodeAs::Cells) ++nodeTrouble[static_cast<int>(bi)][as == NodeAs::Bad ? 0 : as == NodeAs::Odd ? 1 : 2];
+                if (as == NodeAs::Cells) continue;
+                const size_t what = as == NodeAs::Bad ? 0 : as == NodeAs::Odd ? 1 : 2;
+                ++nodeTrouble[static_cast<int>(bi)][what];
+                firstTrouble.emplace(std::make_pair(static_cast<int>(bi), what), i);
             }
         } else if (!gaps && b.keyword.rfind("*ELEMENT_", 0) == 0 && gridReaderReadsKeyword(L()[b.begin])) {
             const bool shell = parseElementKeyword(L()[b.begin]).family == ElemFamily::SHELL;
@@ -618,13 +629,14 @@ bool Builder::readMesh(std::string& why) {
     for (const auto& [id, n] : all.nodes) {
         const Vector3D& p = n.position;
         if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z)) { why = "절점 " + std::to_string(id) + " 의 좌표가 유한한 수가 아니다"; return false; }
-        m.nodes.push_back({id, p.x, p.y, p.z});
+        m.nodes.push_back({id, -1, p.x, p.y, p.z});
     }
+    m.indexNodes();
     for (size_t bi = 0; bi < m.deck.blocks.size(); ++bi) {   // *NODE 블록마다 절점 수 · 겹친 번호 · TC/RC
         Block& b = m.deck.blocks[bi];
         if (b.keyword != "*NODE" || b.begin == b.end) continue;
         const int fw = keywordFieldWidth(L()[b.begin], deckFw);
-        size_t bad = 0;
+        size_t bad = 0, firstBad = 0;
         for (size_t i = b.begin + 1; i < b.end; ++i) {
             if (!deckscan::isDataLine(L()[i])) continue;
             int nid = 0;
@@ -634,16 +646,19 @@ bool Builder::readMesh(std::string& why) {
             const std::string& line = as == feed.end() ? L()[i] : as->second;
             auto it = all.nodes.find(nid = firstWord(line));                  // 칸을 넘는 번호(300 → 칸으로는 3)는 다른 절점이 된다
             if (it == all.nodes.end() && deckscan::readNodeLine(line, fw, nid, p)) it = all.nodes.find(nid);
-            if (it == all.nodes.end()) { ++bad; m.reread[i].clear(); continue; }
+            if (it == all.nodes.end()) { if (!bad++) firstBad = i; m.reread[i].clear(); continue; }
             ++b.items;
+            m.nodes[static_cast<size_t>(m.node(nid) - m.nodes.data())].block = static_cast<int>(bi);
             if (it->second.tc || it->second.rc) m.nodeFix.push_back({nid, it->second.tc, it->second.rc, static_cast<int>(bi)});
         }
-        if (bad) mark(static_cast<int>(bi), Cls::Dropped, "읽지 못한 절점 줄 " + std::to_string(bad) + " 개");
+        if (bad) mark(static_cast<int>(bi), Cls::Dropped, "읽지 못한 절점 줄 " + std::to_string(bad) + " 개(첫 줄 " + where(firstBad) + ")");
     }
-    for (const auto& [bi, n] : nodeTrouble) {
-        if (n[0]) mark(bi, Cls::Dropped, std::string(kDeckFault) + "번호나 좌표가 수가 아닌 칸이 있어 읽지 못한 절점 줄 " + std::to_string(n[0]) + " 개");
-        if (n[1]) mark(bi, Cls::Approx, std::string(kDeckFault) + "칸 자리와 띄어쓰기가 서로 다른 값인 절점 줄 " + std::to_string(n[1]) + " 개 — 띄어쓰기대로 읽었다. LS-DYNA 는 칸 자리로 읽어 다른 절점이 된다");
-        if (n[2]) mark(bi, Cls::Dropped, std::string(kDeckFault) + "TC · RC 칸이 수가 아닌 절점 줄 " + std::to_string(n[2]) + " 개 — 구속을 읽지 못했다");
+    for (const auto& [b, n] : nodeTrouble) {
+        const int bi = b;
+        auto count = [&, &n = n](size_t k) { return std::to_string(n[k]) + " 개(첫 줄 " + where(firstTrouble.at({bi, k})) + ")"; };
+        if (n[0]) mark(bi, Cls::Dropped, std::string(kDeckFault) + "번호나 좌표가 수가 아닌 칸이 있어 읽지 못한 절점 줄 " + count(0));
+        if (n[1]) mark(bi, Cls::Approx, std::string(kDeckFault) + "칸 자리와 띄어쓰기가 서로 다른 값인 절점 줄 " + count(1) + " — 띄어쓰기대로 읽었다. LS-DYNA 는 칸 자리로 읽어 다른 절점이 된다");
+        if (n[2]) mark(bi, Cls::Dropped, std::string(kDeckFault) + "TC · RC 칸이 수가 아닌 절점 줄 " + count(2) + " — 구속을 읽지 못했다");
     }
     size_t nodeItems = 0;
     for (const auto& b : m.deck.blocks) if (b.keyword == "*NODE") nodeItems += b.items;
@@ -651,8 +666,6 @@ bool Builder::readMesh(std::string& why) {
         for (size_t bi = 0; bi < m.deck.blocks.size(); ++bi)
             if (m.deck.blocks[bi].keyword == "*NODE" && m.deck.blocks[bi].items)
                 mark(static_cast<int>(bi), Cls::Approx, "같은 번호의 절점이 두 번 이상 있다(덱 전체 " + std::to_string(nodeItems - m.nodes.size()) + " 개) — 뒤 정의를 썼다");
-
-    m.indexNodes();
 
     std::map<std::tuple<int, Cls, std::string, bool>, size_t> trouble;   // (블록, 분류, 까닭, 메시를 다시 적는 대상만) → 요소 수
     auto lost = [&](int bi, const std::string& w, Cls c = Cls::Dropped, bool mesh = false) { ++trouble[{bi, c, w, mesh}]; };
@@ -735,6 +748,8 @@ bool Builder::readMesh(std::string& why) {
             std::array<size_t, 6> at{};
             const auto is = midorder::tet10Edges(p, at);
             if (is == midorder::Tet10At::Other) {
+                if (!tets.wrong++ || eid < tets.first) tets.first = eid;
+                tets.other += at[0] != 0 || at[1] != 1 || at[2] != 2;
                 int turned[6];
                 for (size_t k = 0; k < 6; ++k) turned[at[k]] = out[4 + k];
                 std::copy(turned, turned + 6, out + 4);
@@ -843,28 +858,41 @@ bool Builder::readMesh(std::string& why) {
     for (const Elem& e : m.elems) if (e.pid > 0 && !m.parts.count(e.pid)) { Part p; p.id = e.pid; m.parts.emplace(e.pid, p); }
     readOther();
     readSets();
+    std::map<std::pair<int, int>, size_t> loose;              // (블록, PID) → *PART 카드가 없는 파트의 요소 수
+    for (const Elem& e : m.elems) if (e.pid > 0 && carriesMaterial(e.family) && m.parts.at(e.pid).block < 0) ++loose[{e.block, e.pid}];
+    // 메시뿐인 덱(파트 · 섹션 · 재질 카드가 하나도 없다)이면 잃은 것이 없다
+    const bool meshDeck = std::none_of(m.deck.blocks.begin(), m.deck.blocks.end(), [](const Block& b) { return b.keyword.rfind("*PART", 0) == 0 || b.keyword.rfind("*SECTION_", 0) == 0 || b.keyword.rfind("*MAT_", 0) == 0; });
+    for (const auto& [at, n] : loose)
+        mark(at.first, meshDeck ? Cls::Exact : Cls::Dropped, (meshDeck ? "" : kDeckFault) + std::string("*PART 카드가 덱에 없는 요소 ") + std::to_string(n) + " 개(PID " + std::to_string(at.second) + ") — 재질과 섹션 없이 냈다", true, true);
     return true;
 }
 
 // 덱이 시키는 해석의 종류. 근거는 Vol_I — ENDTIM 110603 · IMFLAG 97379-97391 · IMASS 95446-95469 · NEIG 96347(양수면 시각 0 에서 고유치를 세고 끝난다) · SOLN 109113
 void Builder::readAnalysis() {
-    // 그 카드의 field 째 값 — 카드가 없으면 none, 읽을 수 없으면(&변수 …) unread
-    auto value = [&](const char* kw, size_t field, double none, double unread) {
+    // 그 카드의 field 째 값 — 카드가 없으면 none, 읽을 수 없으면(&변수 …) unread. said 는 읽지 못한 글(읽었으면 빈 글)
+    auto value = [&](const char* kw, size_t field, double none, double unread, std::string* said = nullptr) {
         double v = none;
         for (const Block& b : m.deck.blocks)
             if (b.keyword == kw && b.begin != b.end)
                 if (const auto d = dataOf(b); !d.empty()) {
                     const auto f = cardcut::cut(L()[d[0]], cardWidth(b)).f;
                     const std::string t = field < f.size() ? deckscan::trim(f[field]) : std::string();
-                    if (t.empty()) v = 0;
-                    else if (!carryover::realField(t, v)) v = unread;
+                    const bool read = t.empty() || carryover::realField(t, v);
+                    if (!read) v = unread;
+                    else if (t.empty()) v = 0;
+                    if (said) *said = read ? std::string() : t;
                 }
         return v;
     };
-    const double end = value("*CONTROL_TERMINATION", 0, -1, 1), flag = value("*CONTROL_IMPLICIT_GENERAL", 0, 0, 2);
+    std::string imflag, neig;
+    const double end = value("*CONTROL_TERMINATION", 0, -1, 1), flag = value("*CONTROL_IMPLICIT_GENERAL", 0, 0, 2, &imflag);
+    const double modes = flag == 1 ? value("*CONTROL_IMPLICIT_EIGENVALUE", 0, 0, 0, &neig) : 0;
     Analysis& a = m.deck.analysis;
     if (end < 0) return;
-    if (flag == 1 && value("*CONTROL_IMPLICIT_EIGENVALUE", 0, 0, 0) > 0) a = Analysis::Eigen;
+    if (!imflag.empty() || !neig.empty()) {                  // 종류를 모른다 — 모델만 옮기고 그 칸을 말한다
+        a = Analysis::Mixed;
+        m.deck.analysisUnread = imflag.empty() ? "NEIG " + neig : "IMFLAG " + imflag;
+    } else if (modes > 0) a = Analysis::Eigen;
     else if (end == 0) return;
     else if (value("*CONTROL_SOLUTION", 0, 0, 0) == 1) a = Analysis::Thermal;
     else if (flag == 0) a = Analysis::Explicit;
@@ -1000,6 +1028,25 @@ void Builder::readSets() {
         if (!s.resolved) for (int bi : s.blocks) mark(bi, Cls::Dropped, "세트의 멤버를 정하지 못했다 — " + (s.why.empty() ? std::string("까닭 모름") : s.why));
 }
 
+// 덱 자체의 탈 — 부피가 음수인 요소는 파트마다 한 줄. 두께가 0 인 응집 층은 반올림만큼 음수일 수 있어 요소 크기의 세제곱에 견준다
+void Builder::warn() {
+    if (const std::string w = midorder::tet10OrderWarning(tets); !w.empty()) m.warnings.push_back(w);
+    std::map<int, std::pair<size_t, int>> bad;               // PID → 요소 수 · 첫 EID
+    for (const Elem& e : m.elems) {
+        if (e.family != Family::Solid && e.family != Family::TShell) continue;
+        const int* n = m.nodesOf(e);
+        const Node& o = *m.node(n[0]);
+        double L = 0;
+        for (int k = 1; k < e.n; ++k) { const Node& q = *m.node(n[k]); L = std::max({L, std::fabs(q.x - o.x), std::fabs(q.y - o.y), std::fabs(q.z - o.z)}); }
+        if (!(signedVolume(m, e) < -1e-6 * L * L * L)) continue;
+        auto& [count, first] = bad[e.pid];
+        if (!count++ || e.id < first) first = e.id;
+    }
+    for (const auto& [pid, b] : bad)
+        m.warnings.push_back(std::string(kDeckFault) + "파트 " + std::to_string(pid) + " 의 솔리드 · 두께 셸 " + std::to_string(b.first) + " 개(첫 EID " + std::to_string(b.second) +
+                             ")의 부피가 음수다. 절점 차례가 뒤집혔거나 요소가 꼬였다 — 덱에 적힌 차례 그대로 냈다. 솔버가 그 요소에서 멈출 수 있다");
+}
+
 }  // namespace
 
 bool buildModel(const std::string& deckPath, Model& out, std::string& why, bool resolve) {
@@ -1013,6 +1060,7 @@ bool buildModel(const std::string& deckPath, Model& out, std::string& why, bool 
     b.readSections();
     readMaterials(out);
     if (!b.readMesh(why)) return false;
+    b.warn();
     classifyParts(out);
     joinGlassNodes(out);
     return true;

@@ -133,15 +133,14 @@ std::string AnsysWriter::plan(Ledger& led) {
     std::string why;
     num_ = numberFor(m_, kMaxNumber, led, why);
     if (!why.empty()) return why;
-    for (size_t b = 0; b < m_.deck.blocks.size(); ++b)
-        if (m_.deck.blocks[b].keyword == "*NODE") led.wrote(static_cast<int>(b), m_.deck.blocks[b].items);
+    ledgerNodes(led, m_);
 
     std::map<int, std::vector<int>> partElems;
     std::map<double, int> massReal;
     std::map<std::tuple<char, double, int, int>, int> ownSection;   // (갈래, 두께, SECID, MID — 층 파트는 -PID) → 섹션 번호
     std::set<int> deckSection, joined, beams;     // 번호를 이미 준 SECID · 응집 요소의 파트 · 보 파트
     ph_ = readPhysics(m_);
-    mats_ = chooseMaterials(m_, ph_, ansysCannot);
+    mats_ = chooseMaterials(m_, ph_, ansysCannot, true);
     std::map<int, std::set<std::string>> formulation;
     // 섹션 번호는 9 자리 칸, 재질 번호는 99999 까지다 — 넘는 번호가 있으면 차례대로 1 부터 매긴다(대장에 적는다)
     int nextSection = 1;
@@ -233,14 +232,14 @@ std::string AnsysWriter::plan(Ledger& led) {
     std::set<int> sectionUsed;
     for (const auto& [pid, p] : m_.parts) { if (partElems.count(pid)) sectionUsed.insert(p.secid); }
     for (const auto& [sid, s] : m_.sections) {
-        led.wrote(s.block);
         if (const std::string w = otherFormulation(s); !w.empty()) led.mark(s.block, Cls::Dropped, w);
-        if (!sectionUsed.count(sid)) led.mark(s.block, Cls::Approx, "옮긴 요소가 쓰지 않는 섹션이 있다 — 쓰지 않았다");
+        if (sectionUsed.count(sid)) led.wrote(s.block);
+        else led.leave(s.block, Cls::Approx, "옮긴 요소가 쓰지 않는 섹션이 있다 — 쓰지 않았다");
     }
     for (const auto& [pid, p] : m_.parts) {
         if (p.block >= 0) {
-            led.wrote(p.block);
-            if (!partElems.count(pid)) led.mark(p.block, Cls::Approx, "옮긴 요소가 없는 파트가 있다 — 컴포넌트를 짓지 않았다");
+            if (partElems.count(pid)) led.wrote(p.block);
+            else led.leave(p.block, Cls::Approx, "옮긴 요소가 없는 파트가 있다 — 컴포넌트를 짓지 않았다");
             if (beams.count(pid)) led.mark(p.block, Cls::Dropped, "보 파트에는 단면을 걸지 않았다 — SECTYPE,,BEAM 을 더해야 풀린다");
             if (joined.count(pid)) led.mark(p.block, Cls::Dropped, "응집 요소(INTER205)의 파트다 — 떨어지는 법칙(TB,CZM)을 옮기지 않아 재질을 더해야 풀린다");
         }

@@ -40,6 +40,7 @@ inline bool carriesMaterial(Family f) { return f == Family::Solid || f == Family
 
 struct Node {
     int id = 0;
+    int block = -1;         // 이 절점을 정의한 *NODE 블록(같은 번호를 두 번 적었으면 뒤의 것)
     double x = 0, y = 0, z = 0;
 };
 
@@ -88,6 +89,7 @@ struct Material {
     int block = -1;
     double ro = 0, e = 0, pr = 0;
     std::string noElastic;  // 빈 글자가 아니면 그 값을 읽지 못한 까닭 — 이 재질은 탄성으로 대신할 수 없다
+    std::string how;        // 그 값을 셈한 말(시험 곡선으로 준 고무 · 폼) — 카드에서 그대로 읽었으면 빈 글자
 };
 
 struct Section {
@@ -125,6 +127,7 @@ struct Deck {
     bool parametersLeft = false;               // resolveParameters 뒤 — 값으로 적지 못한 &변수가 남았다(*PARAMETER 카드가 아직 쓰인다)
     std::string title;                         // *TITLE 줄
     Analysis analysis = Analysis::None;
+    std::string analysisUnread;                // 해석 종류를 정하는 칸인데 읽지 못한 것(「IMFLAG &imf」) — 비어 있지 않으면 analysis 는 Mixed 다
 };
 
 // *NODE 의 TC · RC 칸 — 구속한 병진 · 회전(1 x · 2 y · 3 z · 4 xy · 5 yz · 6 zx · 7 모두)
@@ -158,6 +161,7 @@ struct Model {
     std::map<size_t, std::string> reread;      // Deck::lines 의 줄 → 대신 읽은 글(TC · RC 가 수가 아닌 절점은 그 칸을 뺀 글). 빈 글이면 이 모델에 없는 줄(못 읽은 절점 · 내지 못하는 요소의 카드) — 덱의 글자를 남기는 대상은 그 줄을 뺀다
     std::map<int, size_t> lostCards;           // 블록 → 그렇게 빠진 요소 카드 수
     std::vector<Mark> marks;                   // 읽는 쪽이 알아낸 근사 · 누락 — 대장이 처음에 옮겨 받는다
+    std::vector<std::string> warnings;         // 덱 자체의 탈(옛 차례 10 절점 사면체 · 부피가 음수인 요소) — 그대로 옮기므로 분류에는 들지 않고, 어느 대상이든 같은 말을 콘솔과 보고에 적는다
 
     const int* nodesOf(const Elem& e) const { return conn.data() + e.first; }
     const Node* node(int id) const;                                       // 없으면 nullptr
@@ -165,6 +169,8 @@ struct Model {
     // 셸 하나의 두께 — 요소 카드 → 섹션 T1 ~ T4 → *PART_COMPOSITE 합. 못 정하면 false
     bool shellThicknessOf(uint32_t elemIndex, std::array<double, 4>& t) const;
 };
+
+double signedVolume(const Model& m, const Elem& e);      // 부피 요소의 부피 — 절점 차례가 뒤집혔으면 음수
 
 // 덱을 읽어 가운데 모델을 짓는다. 읽을 수 없으면(못 찾은 인클루드 · *INCLUDE_TRANSFORM · 절점/요소 줄의 변수 참조 …) false 와 까닭
 // resolve 면 &변수를 먼저 값으로 적는다(resolveParameters) — 덱의 글자를 남기는 대상의 것이다

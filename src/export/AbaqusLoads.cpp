@@ -116,7 +116,8 @@ private:
                     model_.push_back("*ELSET, ELSET=" + who);
                     for (const int p : r.parts) model_.push_back(c.partName(p));
                 }
-                line += ", ELSET=" + who + (r.centre ? ", POSITION=CENTER OF MASS" : ", POSITION=INPUT");
+                // 더한 절점의 질량 몫은 Abaqus 가 무게중심을 다시 셈할 때 들지 않는다(UG 2.4.1 — 강체의 요소와 점 질량만). 기준 절점을 우리가 셈한 자리에 그대로 둔다
+                line += ", ELSET=" + who + (r.centre && r.extra.empty() ? ", POSITION=CENTER OF MASS" : ", POSITION=INPUT");
             } else line += ", POSITION=INPUT";
             // 요소 밖의 절점(CNRB · 더한 절점) — 회전이 있는 절점은 회전까지, 없는 절점은 병진만 묶는다
             const std::string head = (r.parts.empty() ? "CNRB" : "RB") + std::to_string(r.id);

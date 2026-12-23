@@ -77,14 +77,19 @@ struct ShellCard {
     std::vector<std::string> lost;        // 옮길 자리가 없는 칸
 };
 
+// 시험 곡선으로 준 고무(181) · 폼(057 · 181)을 대신할 작은 변형의 탄성(사용자 결정 2026-12-23) — as 의 ro · e · pr · noElastic · how 와 그 셈이 쓴 곡선 · 표의 블록
+struct SmallStrain { Material as; std::set<int> curves; };
+
 struct Hourglass { int block = -1, ihq = 0; double qm = 0, q1 = 0, q2 = 0; };
 
 struct Physics {
     std::map<int, Curve> curves;          // LCID → 곡선(두 번 정의하면 앞의 것)
+    std::map<int, std::string> again;     // 앞에서 이미 정의한 번호의 곡선 · 표 블록 → 그 말(앞의 것을 쓴다)
     std::map<int, std::string> formulas;  // LCID → 점으로 적지 않은 곡선 · 함수의 키워드(*DEFINE_CURVE_FUNCTION · _SMOOTH · *DEFINE_FUNCTION …)
     std::string noCurve(int lcid) const;  // curves 에 없는 번호의 까닭 — 다른 꼴로 정의했거나 덱에 없다(덱 결함)
     std::map<int, Law> laws;              // MID → 거동
     std::map<int, std::string> unread;    // MID → 이 판이 아는 재질인데 이 카드는 옮길 수 없는 까닭
+    std::map<int, SmallStrain> small;     // MID → 181 · 057 을 대신할 탄성(거동을 읽지 못한 카드도)
     std::map<int, ShellCard> shells;      // SECID → *SECTION_SHELL · *SECTION_TSHELL
     std::map<int, ShellCard> composites;  // PID → *PART_COMPOSITE
     std::map<int, Hourglass> hourglass;   // HGID
@@ -97,13 +102,16 @@ Physics readPhysics(const Model& m);
 // 대상 하나가 재질마다 어떻게 냈나. cannot 은 거동을 읽었어도 그 대상에 자리가 없는 까닭(빈 글자 = 있다)
 struct Materials {
     std::map<int, const Law*> written;            // MID → 제 카드로 쓴 거동
-    std::map<int, Law> elastic;                   // MID → 대신 넣은 탄성(사용자 결정 2026-12-22)
+    std::map<int, Law> elastic;                   // MID → 대신 넣은 탄성(사용자 결정 2026-12-22 · 23)
+    std::map<int, const SmallStrain*> small;      // 쓰지 못한 MID → 카드 대신 이 값을 쓴다
     std::map<int, std::string> why;               // 쓰지 못한 MID → 까닭
     MaterialPlan plan;
     std::set<int> bare;                           // 재질 카드가 덱에 없어 재질 없이 낸 파트
     const Law* of(int mid) const;                 // 쓴 거동(대신 넣은 탄성도) — 없으면 nullptr
+    const Material& substitute(const Model& m, int mid) const;   // 대신할 탄성의 값
 };
-Materials chooseMaterials(const Model& m, const Physics& ph, const std::function<std::string(const Law&)>& cannot);
+// small 은 시험 곡선으로 준 고무 · 폼을 받지 못하는 대상이 Physics::small 로 대신하는가
+Materials chooseMaterials(const Model& m, const Physics& ph, const std::function<std::string(const Law&)>& cannot, bool small = false);
 // 재질 · 곡선 · 상태식 · 파트 카드의 판정을 적는다. targetNotes 는 쓰는 쪽이 재질마다 낸 말이고 otherCurves 는 재질 밖의 카드(하중 · 구속)가 옮겨 쓴 곡선 블록이다
 void ledgerMaterials(Ledger& led, const Model& m, const Physics& ph, const Materials& k, const std::vector<Note>& targetNotes, const std::set<int>& otherCurves);
 std::string materialsJson(const Model& m, const Materials& k);   // [{"mid": 1, "card": "*MAT_ELASTIC", "as": "elastic"} …]

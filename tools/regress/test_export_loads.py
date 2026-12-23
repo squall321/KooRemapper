@@ -23,6 +23,7 @@
   M 카드의 차례와 끝 시각 · 겹친 구속 · 마찰의 식(적대적 검토 2026-12-22)
   N 강체에 더한 절점
   O 점으로 적지 않은 곡선 — 덱에 없는 것과 가려 말한다
+  P 재검토 2026-12-23 — 강체의 기준점 · 겹친 해석 카드 · 빈 카드 · IVATN · 해석 종류 칸의 변수
 
 usage: test_export_loads.py <KooRemapper 바이너리>
 """
@@ -1499,6 +1500,60 @@ def section_o(binary, wd):
             check("O-4 %s — DATTYP %d 인 곡선의 까닭은 응력이 아니라 그 자료의 뜻을 말한다" % (t, d), word in w and "응력 곡선이 아니다" not in w, w)
 
 
+def section_p(binary, wd):
+    print("[P 재검토 2026-12-23]")
+    m = Mesh()
+    a, b = m.box(1, (0, 0, 0), (10, 10, 10)), m.box(2, (0, 0, 20), (10, 10, 10))
+    base = m.text(rigid=(2,)) + MATS + mat_rigid() + endtim(1.)
+    top = [a[i, j, 1] for i in (0, 1) for j in (0, 1)]
+    spin = rows("*INITIAL_VELOCITY_GENERATION", (2, 2, 100., 0., 0., 0., 1), (0., 5., 25., 1., 0., 0.))          # 강체 토막의 가운데를 지나는 x 축 둘레
+    for name, extra, pos in (("없는", "", "CENTER OF MASS"), ("_SET", nset(7, top) + rows("*CONSTRAINED_EXTRA_NODES_SET", (2, 7)), "INPUT"),
+                             ("_NODE", "".join(rows("*CONSTRAINED_EXTRA_NODES_NODE", (2, n)) for n in top), "INPUT")):
+        o, rep = read(binary, wd, "abaqus", base + extra + spin)
+        r = o.rigid[0]
+        # Abaqus 가 기준 절점을 두는 자리(UG 2.4.1) — CENTER OF MASS 면 강체의 요소만으로 셈한 무게중심(토막의 가운데), INPUT 이면 적힌 좌표
+        at_ref = (5., 5., 25.) if r["pos"] == "CENTER OF MASS" else o.nodes[r["ref"]]
+        v, w = [[o.v0.get((r["ref"], d), 0) for d in k] for k in ((1, 2, 3), (4, 5, 6))]
+        got = [[x + y for x, y in zip(v, cross(w, sub(p, at_ref)))] for p in ((5., 5., 25.), (5., 5., 30.), (0., 0., 20.))]
+        check("P-1 ★abaqus — 더한 절점이 %s 강체의 점마다 처음 속도가 덱의 것이다(기준 절점이 놓이는 자리에서 셈한다)" % name, r["pos"] == pos and all(vec(x, y, 1e-9) for x, y in zip(got, ((0, 0, 0), (0, -500, 0), (0, 500, -500)))), (r["pos"], at_ref, v, w, got))
+    gen, sol = "*CONTROL_IMPLICIT_GENERAL", "*CONTROL_IMPLICIT_SOLUTION"
+    one_box = Mesh()
+    one_box.box(1, (0, 0, 0))
+    body = one_box.text() + MATS
+    for t in BOTH:
+        cls = lambda rep, kw: [c["class"] for c in rep["cards"] if c["keyword"] == kw]
+        for first, want in ((1, "approx"), ("&imf", "approx"), (0, "ignored")):
+            o, rep = read(binary, wd, t, body + endtim(1.) + rows(gen, (first, .1)) + rows(gen, (0,)))
+            check("P-2 ★%s — 뒤의 IMFLAG 0 이 이긴 덱은 앞 카드(IMFLAG %s)를 %s" % (t, first, "썼다고 하지 않고 말한다" if want == "approx" else "뜻 없음으로 둔다"), cls(rep, gen) == [want, "ignored"] and ("또 있다" in why(rep, gen)) == (want == "approx") and rep["analysis"]["type"] == "explicit", (rep["analysis"], [(c["keyword"], c["class"], c["why"]) for c in rep["cards"] if "CONTROL" in c["keyword"]]))
+        o, rep = read(binary, wd, t, body + endtim(1.) + endtim(0.))
+        check("P-3 ★%s — 뒤의 끝 시각 0 이 이긴 덱도 앞 카드를 말한다" % t, cls(rep, "*CONTROL_TERMINATION") == ["approx", "ignored"] and "또 있다" in why(rep, "*CONTROL_TERMINATION") and not (o.steps if t == "abaqus" else o.sol), [(c["keyword"], c["class"], c["why"]) for c in rep["cards"] if "CONTROL" in c["keyword"]])
+        for form, blank in (("빈 줄", "\n"), ("데이터 없는", "")):
+            for kw in ("*CONTROL_TERMINATION", gen, "*CONTROL_IMPLICIT_AUTO", "*CONTROL_IMPLICIT_DYNAMICS"):
+                o, rep = read(binary, wd, t, body + static(1., .1) + rows("*CONTROL_IMPLICIT_AUTO", (1,)) + rows("*CONTROL_IMPLICIT_DYNAMICS", (1,)) + kw + "\n" + blank)
+                w = why(rep, kw, 1)
+                check("P-4 ★%s — 뒤에 붙은 %s %s 는 쓰지 않았다고만 말한다(스텝은 앞 카드의 것이다)" % (t, form, kw), (o.steps if t == "abaqus" else o.sol) and cls(rep, kw)[1] == "ignored" and "데이터 줄이 없" in w and "스텝을 쓰지 않았다" not in w and "푸는 덱이 아니" not in w, (w, cls(rep, kw)))
+        o, rep = read(binary, wd, t, body + "*CONTROL_TERMINATION\n")
+        check("P-5 %s — 끝 시각 카드가 데이터 없는 하나뿐이면 스텝을 쓰지 않는다" % t, not (o.steps if t == "abaqus" else o.sol) and "스텝을 쓰지 않았다" in why(rep, "*CONTROL_TERMINATION"), why(rep, "*CONTROL_TERMINATION"))
+        o, rep = read(binary, wd, t, body + endtim(0.) + rows(gen, (1,)) + rows("*CONTROL_IMPLICIT_EIGENVALUE", (5,)))
+        w = why(rep, "*CONTROL_TERMINATION")
+        check("P-6 ★%s — 고유치 덱의 끝 시각 0 은 「스텝을 쓰지 않았다」 가 아니다" % t, (o.steps if t == "abaqus" else o.sol) and "고유치" in w and "스텝을 쓰지 않았다" not in w, w)
+        # IVATN 1 — 실제로 더해진 절점이 있을 때만 걸었다고 한다
+        vel = lambda pid, styp: rows("*INITIAL_VELOCITY_GENERATION", (pid, styp, 0., 0., 0., -4., 1), (0.,))
+        extra = nset(7, top) + rows("*CONSTRAINED_EXTRA_NODES_SET", (2, 7))
+        for name, text, more in (("강체가 없는 덱", body + endtim(1.) + vel(1, 2), False), ("절점 세트(STYP 3)", base + extra + nset(8, b.values()) + vel(8, 3), False),
+                                 ("묶인 것이 없는 강체", base + vel(2, 2), False), ("절점을 더한 강체", base + extra + vel(2, 2), True)):
+            o, rep = read(binary, wd, t, text)
+            w = why(rep, "*INITIAL_VELOCITY_GENERATION")
+            check("P-7 ★%s — IVATN 1 의 말(%s)" % (t, name), ("더한 절점에만 걸었다" in w) == more and ("걸지 않았다" in w) != more and "IVATN" in w, w)
+        # 해석 종류를 정하는 칸이 변수면 까닭은 「풀지 못하는 해석」 이 아니다
+        for kw, cards in ((gen, rows(gen, ("&imf", .1))), ("*CONTROL_IMPLICIT_EIGENVALUE", rows(gen, (1, .1)) + rows("*CONTROL_IMPLICIT_EIGENVALUE", ("&neig",)))):
+            var = "&imf" if kw == gen else "&neig"
+            for end in (1., 0.):
+                o, rep = read(binary, wd, t, body + endtim(end) + cards)
+                w = [why(rep, k) for k in (kw, "*CONTROL_TERMINATION")] + [rep["analysis"]["note"] or ""]
+                check("P-8 ★%s — %s 의 %s 를 읽지 못한 덱(끝 시각 %g)은 모델만 옮기고 까닭이 그 변수다" % (t, kw, var, end), rep["analysis"]["model_only"] is True and not (o.steps if t == "abaqus" else o.sol) and all(var in x and "풀지 못한다" not in x for x in w) and cls(rep, kw) == ["dropped"], (rep["analysis"], w))
+
+
 def main():
     if len(sys.argv) != 2:
         print("usage: test_export_loads.py <KooRemapper 바이너리>")
@@ -1506,7 +1561,7 @@ def main():
     binary = os.path.abspath(sys.argv[1])
     wd = tempfile.mkdtemp(prefix="expload_")
     try:
-        for f in (section_a, section_b, section_c, section_d, section_e, section_f, section_g, section_h, section_i, section_j, section_k, section_l, section_m, section_n, section_o):
+        for f in (section_a, section_b, section_c, section_d, section_e, section_f, section_g, section_h, section_i, section_j, section_k, section_l, section_m, section_n, section_o, section_p):
             try:
                 f(binary, wd)
             except Exception as e:

@@ -87,8 +87,18 @@ void Ledger::drop(int block, const std::string& why) {
     entries_[static_cast<size_t>(block)].why = {why};
 }
 
+void Ledger::unused(int block, const std::string& why) {
+    if (block < 0 || static_cast<size_t>(block) >= entries_.size()) return;
+    if (Entry& e = entries_[static_cast<size_t>(block)]; e.cls == Cls::Ignored) e.why = {why};
+}
+
 void Ledger::wrote(int block, size_t n) {
     if (block >= 0 && static_cast<size_t>(block) < entries_.size()) entries_[static_cast<size_t>(block)].wrote += n;
+}
+
+void Ledger::leave(int block, Cls cls, const std::string& why, size_t n) {
+    mark(block, cls, why);
+    if (block >= 0 && static_cast<size_t>(block) < entries_.size()) entries_[static_cast<size_t>(block)].left += n;
 }
 
 void Ledger::close() {
@@ -96,7 +106,7 @@ void Ledger::close() {
         Entry& e = entries_[i];
         if (e.cls != Cls::Exact && e.cls != Cls::Approx) continue;
         const size_t want = e.items ? e.items : 1;
-        if (e.wrote >= want) continue;
+        if (e.wrote + e.left >= want) continue;
         if (blocks_[i].empty && !e.items) {              // 약속한 키워드지만 데이터 줄이 없는 블록 — 잃은 것이 없다
             e.cls = Cls::Ignored;
             e.why = {"데이터 줄이 없는 블록이다"};

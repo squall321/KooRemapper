@@ -97,13 +97,13 @@ inline std::string tet10OrderCure(const Tet10Order& r) {
 }
 
 // 경고 글 — 매뉴얼 차례가 아닌 요소가 없으면 빈 글. 셈은 그대로 매뉴얼 차례로 한다(2026-12-22)
-inline std::string tet10OrderWarning(const Mesh& mesh) {
-    const Tet10Order r = tet10Order(mesh);
+inline std::string tet10OrderWarning(const Tet10Order& r) {
     if (r.wrong == 0) return std::string();
     return "10 절점 사면체 " + std::to_string(r.wrong) + " 개(첫 EID " + std::to_string(r.first) + ")의 중간절점이 매뉴얼 차례(N8 = 2-4 · N9 = 3-4 · "
            "N10 = 1-4 모서리의 가운데)가 아니다 — LS-DYNA 가 음수 부피로 멈추거나 부피 · 질량을 30 % 적게 잡을 수 있다. 2026-12-22 앞 판의 "
            "convert · elform 이 이렇게 썼다. " + tet10OrderCure(r);
 }
+inline std::string tet10OrderWarning(const Mesh& mesh) { return tet10OrderWarning(tet10Order(mesh)); }
 // 덱 파일(인클루드 닫힘까지)로 — 메시를 들지 않고 덱을 글로 고치는 단독 명령이 부른다. 못 읽는 덱은 빈 글(부른 명령이 제 말로 다룬다)
 std::string tet10OrderWarning(const std::string& deckPath);
 
