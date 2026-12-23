@@ -91,8 +91,8 @@ static void writeJohnsonCook(std::ostream& out, int mid,
     out << "*MAT_JOHNSON_COOK_TITLE\n" << name << "\n"
         << "$#   mid        ro         g         e        pr       dtf        vp    rateop\n";
     snprintf(buf, sizeof(buf),
-             "%10d%10s%s%s%s%10d%10d%10d\n",
-             mid, sciField(m.rho).c_str(), kw_realNear(m.G, "%10.1f").c_str(), keepF(m.E, "%10.1f").c_str(), keepF(m.nu, "%10.4f").c_str(), 0, 0, 0);
+             "%10d%10s%10.1f%s%s%10d%10d%10d\n",
+             mid, sciField(m.rho).c_str(), m.G, keepF(m.E, "%10.1f").c_str(), keepF(m.nu, "%10.4f").c_str(), 0, 0, 0);
     out << buf;
 
     out << "$#       a         b         n         c         m        tm        tr      epso\n";
@@ -138,7 +138,7 @@ static void writeElastic(std::ostream& out, int mid, double rho,
         << "$#   mid        ro         e        pr\n";
     snprintf(buf, sizeof(buf),
              "%10d%10s%s%s\n",
-             mid, sciField(rho).c_str(), kw_realNear(E, "%10.1f").c_str(), keepF(nu, "%10.4f").c_str());
+             mid, sciField(rho).c_str(), keepF(E, "%10.1f").c_str(), keepF(nu, "%10.4f").c_str());
     out << buf;
 }
 

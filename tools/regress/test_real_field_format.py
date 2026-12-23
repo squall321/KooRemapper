@@ -195,6 +195,11 @@ def t_implicit():
     has("평범한 값 implicit level 2 — DT0 줄이 예전 글자 그대로", t, "         1  0.002000         2         1         2         0         0         0")
     has("평범한 값 implicit level 2 — SOLUTION 줄이 예전 글자 그대로", t, "        12        11        15  0.001000  0.010000 1.000E+10  0.900000 1.000E-10")
     has("평범한 값 implicit endtime 1.0 — ENDTIM 이 예전 글자 그대로", t, "         1")
+    t = go("level: 5\nendtime: 1.0\ndt0: 0.25\nstab: true\nstab_scale: 0.5\n")
+    has("평범한 값 implicit dt0 0.25(준 값) — 예전 글자 그대로", t, "         1  0.250000         2         1         2         0         0         0")
+    has("평범한 값 implicit stab_scale 0.5 — 예전 글자 그대로", t, "         1  0.500000       0.0 1.000E+28")
+    has("셈한 DT0 0.7777 / 500 = 0.0015554 — 상대 1e-3 안이라 예전 글자 그대로", go("level: 2\nendtime: 0.7777\n"),
+        "         1  0.001555         2         1         2         0         0         0")
     has("셈한 DT0 0.001 / 500 = 2e-6 — 예전 글자 그대로", go("level: 2\nendtime: 0.001\n"),
         "         1  0.000002         2         1         2         0         0         0")
 
@@ -247,10 +252,16 @@ def t_controls():
     t = go("stabilize", "stabilize: explicit\nlevel: 0\nqh: 0.05\ntssfac: 0.5\nbulk_q1: 2.0\nbulk_q2: 0.1\n")
     for ln in ("         1    0.0500", "       0.0  0.500000         0       0.0       0.0         0         0         0", "    2.0000    0.1000"):
         has("평범한 값 stabilize — 예전 글자 「%s」 그대로" % ln.strip(), t, ln)
+    t = go("stabilize", "stabilize: explicit\nlevel: 0\nqh: 0.05\nxpene: 5.0\ntssfac: 0.5\nbulk_q1: 2.0\nbulk_q2: 0.1\n", TWO.replace("*END\n", C5 + "*END\n"))
+    for ln in ("         1    0.0500", "       0.0  0.500000         0       0.0       0.0", "         0         0         0         0    5.0000", "    2.0000    0.1000"):
+        has("평범한 값 stabilize 고친 카드 — 예전 글자 「%s」 그대로" % ln.strip(), t, ln)
+    has("평범한 값 stabilize 끼운 *CONTROL_CONTACT 카드 2 — XPENE 5 가 예전 글자 그대로", "\n".join(l[40:50] for l in cards(go("stabilize", "stabilize: explicit\nlevel: 0\nxpene: 5.0\n") or "", "*CONTROL_CONTACT")), "    5.0000")
     SHELL = re.sub(r"\*END\n$", "*PART\nshell\n" + i10(9, 9, 1) + "\n*SECTION_SHELL\n" + i10(9, 2) + "\n" + i10(*["0.1"] * 4)
                    + "\n*ELEMENT_SHELL\n" + "".join("%8d" % v for v in (900, 9, 1, 2, 5, 4)) + "\n*END\n", TWO)
     for what, m in (("끼운", SHELL), ("고친", SHELL.replace("*END\n", "*CONTROL_SHELL\n" + i10("20.0", 0, -1) + "\n*END\n"))):
         expect("stabilize wrpang 1e-5 — %s 카드(예전 0.0000)" % what, go("stabilize", "stabilize: explicit\nlevel: 0\nwrpang: 1.0e-5\n", m), "*CONTROL_SHELL", 0, {0: 1e-5})
+        r = cards(go("stabilize", "stabilize: explicit\nlevel: 0\nwrpang: 10.0\n", m) or "", "*CONTROL_SHELL")
+        check("평범한 값 stabilize wrpang 10 — %s 카드가 예전 글자 그대로" % what, bool(r) and r[0][:10] == "   10.0000", r)
     for what, m in (("끼운", TWO), ("고친", TWO.replace("*END\n", C5 + "*END\n"))):
         expect("optimize tssfac 1.5e-7 — %s 카드(예전 0.000000)" % what, go("optimize", "optimize: rubber\npids: [1]\ntssfac: 1.5e-7\n", m), "*CONTROL_TIMESTEP", 0, {0: 0, 1: 1.5e-7, 2: 0})
     has("평범한 값 optimize tssfac 0.6 — 예전 글자 그대로", go("optimize", "optimize: rubber\npids: [1]\ntssfac: 0.6\n"),
@@ -268,7 +279,11 @@ def t_merge():
             rc, log, out = run(op, y, {"m.k": m})
             expect("merge %s — %s" % (how, name), out.get("o.k") if rc == 0 else None, "*MAT_ELASTIC_TITLE", 0,
                    {1: float(r), 2: float(e), 3: float(nu)}, 1e-3)
+    MIX = deck(2, 2, 2, (1, 1, 1), [1, 2], {1: STEEL, 2: ("2.7e-9", "7.03e4", "0.3333")})
     for how, op, y in (("단독", "merge", SOLO), ("assemble", "assemble", ASM)):
+        rc, log, out = run(op, y, {"m.k": MIX})
+        rows = cards(out.get("o.k", ""), "*MAT_ELASTIC_TITLE")
+        check("셈한 값 merge %s — 강철과 알루미늄을 섞은 E · PR 이 예전 글자 그대로" % how, bool(rows) and rows[0][20:40] == "  122743.6    0.3166", rows)
         rc, log, out = run(op, y, {"m.k": TWO})
         rows = cards(out.get("o.k", ""), "*MAT_ELASTIC_TITLE")
         check("평범한 값 merge %s — t-mm-s 강철은 예전 글자 그대로" % how, bool(rows) and rows[0][10:] == " 7.850E-09  210000.0    0.3000       0.0       0.0       0.0", rows)
@@ -293,6 +308,9 @@ def t_ale():
     check("ale 머리글 셋이 매뉴얼 이름으로 값 위에 선다", [[c.strip(" $#").lower() for c in cells(h)] for h in L[k + 1:k + 6:2]] == NAMES, L[k:k + 7])
     t = go(Y % ("123456.75", "2.0e-5"))
     expect("ale 점화 x 123456.75 · lt 2e-5(예전 칸 밀림 · 0.0000)", t, "*INITIAL_DETONATION", 0, {0: 2, 1: 123456.75, 2: 0.5, 3: 1.5, 4: 2e-5})
+    t = go(Y.replace("y: 0.5", "y: 123456.75").replace("z: 1.5", "z: 2.0e-5") % ("0.5", "0.0"))
+    expect("ale 점화 y 123456.75 · z 2e-5", t, "*INITIAL_DETONATION", 0, {0: 2, 1: 0.5, 2: 123456.75, 3: 2e-5, 4: 0})
+    has("ale pfac 0.1 — 글자는 예전 「0.100000」 그대로이고 칸만 옮겼다", t, "       0.0       0.0  0.100000       0.0       0.0         0         0       0.0")
     has("평범한 값 ale 점화 — 예전 글자 그대로", go(Y % ("0.5", "0.001")), "         2    0.5000    0.5000    1.5000    0.0010")
 
 
@@ -321,6 +339,15 @@ def t_restack():
     rc, log, out = run("assemble", Y % ("solid", "      - thickness: 8.016\n" + MAT), {"m.k": PLATE})
     expect("restack 두께 8 → 8.016 — EPSZZ -0.00199601(예전 열한 자라 끝 글자가 EPSXY 칸으로)", out.get("o.k") if rc == 0 else None, "*INITIAL_STRAIN_SOLID", 1,
            {0: 0, 1: 0, 2: 8 / 8.016 - 1, 3: 0, 4: 0, 5: 0}, 1e-4)
+    for i, (ax, T) in enumerate((("x", 150.3), ("y", 70.14))):
+        rc, log, out = run("assemble", Y.replace("direction: z", "direction: " + ax) % ("solid", "      - thickness: %s\n" % T + MAT), {"m.k": PLATE})
+        expect("restack %s 로 — 같은 변형률이 칸 %d 에(열한 자였다)" % (ax, i + 1), out.get("o.k") if rc == 0 else None, "*INITIAL_STRAIN_SOLID", 1,
+               {k: (150 / 150.3 - 1 if k == i else 0) for k in range(6)}, 1e-4)
+    for ax, T, ln in (("x", 170.0, " -0.117647         0         0"), ("y", 90.0, "         0 -0.222222         0"), ("z", 9.0, "         0         0 -0.111111")):
+        rc, log, out = run("assemble", Y.replace("direction: z", "direction: " + ax) % ("solid", "      - thickness: %s\n" % T + MAT), {"m.k": PLATE})
+        has("셈한 값 restack %s 로 %g — 변형률이 예전 글자 그대로" % (ax, T), out.get("o.k"), ln + "       0.0       0.0       0.0")
+    rc, log, out = run("assemble", Y % ("solid", "      - thickness: 4.0\n" + MAT), {"m.k": PLATE})
+    has("평범한 값 restack 두께 8 → 4 — 변형률 1 이 예전 글자 그대로", out.get("o.k"), "         0         0         1       0.0       0.0       0.0")
     rc, log, out = run("assemble", Y % ("solid", "      - thickness: 10.0\n" + MAT), {"m.k": PLATE})
     has("평범한 값 restack 두께 8 → 10 — 변형률 -0.2 가 예전 글자 그대로", out.get("o.k"), "         0         0      -0.2       0.0       0.0       0.0")
 
@@ -334,6 +361,8 @@ def t_others():
     expect("refshell E 123456.789", out.get("o.k") if rc == 0 else None, "*MAT_ELASTIC", 0, {1: 7.85e-9, 2: 123456.789, 3: 0.3}, 1e-9)
     rc, log, out = run("refshell", Y % ("0.1", "210000"), {"l.csv": rows})
     has("평범한 값 refshell 두께 0.1 — 예전 글자 그대로", out.get("o.k"), "       0.1       0.1       0.1       0.1")
+    rc, log, out = run("refshell", Y % ("1.0", "210000"), {"l.csv": rows})
+    has("평범한 값 refshell 두께 1 — 예전 글자 그대로", out.get("o.k"), "         1         1         1         1")
     has("평범한 값 refshell 물성 — 예전 글자 그대로", out.get("o.k"), "         1  7.85e-09    210000       0.3")
 
     BOX = "output: b.k\nlx: 3.0\nly: 1.5\nlz: 0.5\nnx: 6\nny: 3\nnz: 1\nrho: 8.36e-9\nE: 131000.0\nnu: 0.3\nmid: 2\nsecid: 2\npid: 2\n"
@@ -365,8 +394,11 @@ def t_others():
     check("iga *PARAMETER_LOCAL — 값마다 10 칸 안(예전 -0.01234568 열한 자)", v and all(len(x) == 10 for x in v.values()), {k: x for k, x in v.items() if len(x) != 10} or (rc, log[-300:]))
     for ln in ("       &id     &styp                                  &tollg", "      &id        0      &ir", "   &fepid"):
         has("평범한 값 iga — 매개변수 뒤의 카드도 예전 맞춤 그대로 「%s」" % ln.strip(), t, ln)
+    has("평범한 값 iga ymax 8 — 예전 글자 그대로", t, "Rymax              8")
     lo = v.get("Rxmin", "")
     check("iga 의 xmin 이 상자의 왼쪽 끝(-0.0123457)", lo and abs(float(lo) + 0.0123456789) < 1e-6 * 8, (lo, sorted(v)[:20]))
+    rc, log, o2 = run("assemble", IG % "1.0333777", {"m.k": m})
+    has("셈한 값 iga 늘린 상자의 끝 4 + 4 × 1.0333777 — 예전 글자(유효 일곱 자리) 그대로", next((x for n, x in o2.items() if "iga" in n), ""), "Rrymaxx     8.133511")
 
 
 def t_battery():
@@ -374,21 +406,23 @@ def t_battery():
     src = open(os.path.join(REPO, "examples", "battery", "swell", "stacked", "stacked_swell.yaml"), encoding="utf-8").read()
     src = re.sub(r"(?m)^output:.*$", "output: b", src).replace("n_unit_cells: 11", "n_unit_cells: 1").replace("tier: 0", "tier: -1")
     go = lambda y: (lambda r: (next((t for n, t in r[2].items() if n.endswith(".k")), None) if r[0] == 0 else None))(run("battery", y, {}))
-    mats = "materials:\n  al_cc:\n    E: 69.0e9\n  separator:\n    E: 0.03\n  nmc_cathode:\n    E_elastic: 0.02\n"
+    mats = "materials:\n  al_cc:\n    E: 69.0e9\n    nu: 0.33333\n  separator:\n    E: 0.03\n    nu: 0.31234\n  nmc_cathode:\n    E_elastic: 0.02\n    nu_elastic: 0.21234\n" \
+           "  graphite_anode:\n    E_elastic: 512.345\n  nmc_cathode:\n    bulk: 0.04\n    G0: 0.03\n    G_inf: 0.02\n    beta: 0.0004\n"
     t = go(src.replace("dr_tolerance:   1.0e-3", "dr_tolerance:   1.25e-3").replace("dr_factor:      0.995", "dr_factor:      0.99995")
-           .replace("nmc_cte:      0.04 ", "nmc_cte:      0.0002 ") + "\ndt2ms: -1.234e-8\ncontact:\n  sst_external: 0.00002\n  sst_self: 0.00003\n  sofscl_base: 0.00001\n" + mats)
+           .replace("nmc_cte:      0.04 ", "nmc_cte:      0.0002 ").replace("timestep_safety:   0.67", "timestep_safety:   0.66667") + "\ndt2ms: -1.234e-8\ncontact:\n  sst_external: 0.00002\n  sst_self: 0.00003\n  sofscl_base: 0.00001\n" + mats)
     if t is None:
         return check("battery 덱을 짓는다", False, "rc 가 0 이 아니다")
     expect("battery dr_tolerance 1.25e-3 · dr_factor 0.99995(예전 1.2E-03 · 1.0000 = 기본)", t, "*CONTROL_DYNAMIC_RELAXATION", 0, {0: 250, 1: 1.25e-3, 2: 0.99995})
-    expect("battery dt2ms -1.234e-8(예전 -1.23E-08)", t, "*CONTROL_TIMESTEP", 0, {1: 0.67, 4: -1.234e-8})
+    expect("battery dt2ms -1.234e-8(예전 -1.23E-08)", t, "*CONTROL_TIMESTEP", 0, {1: 0.66667, 4: -1.234e-8})
     names = {}
     for blk in re.split(r"(?m)^(?=\*)", t):
         L = [l for l in blk.splitlines() if not l.startswith("$")]
         if L and L[0].startswith("*MAT_") and L[0].endswith("_TITLE"):
             names[L[1]] = (L[0], L[2:])
     get = lambda n, c, i: num(names[n][1][c], i) if n in names else None
-    for n, i, v, why in (("Al1050", 3, 69.0e9, "예전 열세 자"), ("PE_Separator", 2, 0.03, "예전 0.0"), ("NMC_Cathode", 2, 0.02, "예전 0.0")):
-        check("battery %s 의 E %g(%s)" % (n, v, why), isinstance(get(n, 0, i), float) and same(get(n, 0, i), v, 1e-6), names.get(n))
+    for n, i, v, why in (("Al1050", 3, 69.0e9, "E · 예전 열세 자"), ("Al1050", 4, 0.33333, "PR · 예전 0.3333"), ("PE_Separator", 2, 0.03, "E · 예전 0.0"), ("PE_Separator", 3, 0.31234, "PR"),
+                         ("NMC_Cathode", 2, 0.02, "E · 예전 0.0"), ("NMC_Cathode", 3, 0.21234, "PR"), ("Graphite_Anode", 2, 512.345, "E · 예전 512.3")):
+        check("battery %s 의 칸 %d = %g(%s)" % (n, i + 1, v, why), isinstance(get(n, 0, i), float) and same(get(n, 0, i), v, 1e-6), names.get(n))
     self_ = cards(t, "*CONTACT_AUTOMATIC_SINGLE_SURFACE_ID")
     check("battery sst_self 3e-5 — 자기 접촉 카드 3 의 SST · MST(예전 0.0000)", len(self_) > 4 and num(self_[3], 2) == 3e-5 and num(self_[3], 3) == 3e-5, self_[:6])
     check("battery sofscl_base 1e-5 — Card A 의 SOFSCL 이 0 이 아니다(예전 0.0000 = 기본 0.1)", len(self_) > 4 and same(num(self_[4], 1), 1e-5, 1e-6), self_[:6])
@@ -397,10 +431,11 @@ def t_battery():
     # 접촉 카드를 짓는 자리가 넷(적층 · 권취 × 압입 · 자기) — dent 덱마다 카드 3 의 SST · MST 와 Card A 의 SOFSCL 을 본다. bare 는 바깥 압력(음의 SF)
     wound = open(os.path.join(REPO, "examples", "battery", "swell", "wound", "wound_swell_small.yaml"), encoding="utf-8").read()
     wound = re.sub(r"(?m)^output:.*$", "output: b", wound).replace("tier: 0", "tier: -1")
-    dent = lambda y: re.sub(r"(?m)^mode:.*$", "mode: dent", y).replace("no_pcm:          true", "no_pcm:          true\nground_plate:\n  gap: 0.05") + \
-        "\ncontact:\n  sst_external: 0.00002\n  sst_self: 0.00003\n  sofscl_base: 0.00001\n"
+    dent0 = lambda y: re.sub(r"(?m)^mode:.*$", "mode: dent", y).replace("no_pcm:          true", "no_pcm:          true\nground_plate:\n  gap: 0.05")
+    dent = lambda y: dent0(y) + "\ncontact:\n  sst_external: 0.00002\n  sst_self: 0.00003\n  sofscl_base: 0.00001\n"
     for name, y in (("적층", src), ("권취", wound)):
-        td = go(dent(y)) or ""
+        td = go(dent(y) + mats) or ""
+        expect("battery %s dent — *MAT_VISCOELASTIC 의 BULK G0 GI BETA(예전 모두 0.0)" % name, td, "*MAT_VISCOELASTIC_TITLE", 0, {2: 0.04, 3: 0.03, 4: 0.02, 5: 0.0004}, 1e-6)
         for kw, s in (("*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE_ID", 2e-5), ("*CONTACT_AUTOMATIC_SINGLE_SURFACE_ID", 3e-5)):
             c = cards(td, kw)
             check("battery %s dent %s — SST · MST %g · SOFSCL 1e-5" % (name, kw[19:], s), len(c) > 4 and num(c[3], 2) == s and num(c[3], 3) == s and num(c[4], 1) == 1e-5, c[:5])
@@ -410,13 +445,39 @@ def t_battery():
             has("평범한 값 battery 바깥 압력 0.1 — 예전 글자 그대로", tb, next((l for l in (tb or "").splitlines() if l[20:30] == "   -0.1000"), "(없음)"))
         else:
             expect("battery bare external_pressure 2e-5 — SF -2e-5(예전 -0.0000 = 기본 1.0)", tb, "*LOAD_SEGMENT_SET", 0, {2: want, 3: 0})
-    t2 = go(src.replace("nmc_cte:      0.04 ", "nmc_cte:      0.00000025 "))
+    t2 = go(src.replace("nmc_cte:      0.04 ", "nmc_cte:      0.00000025 ").replace("graphite_cte: 0.10", "graphite_cte: 0.0000035"))
     sw = [l for b in re.findall(r"(?ms)^\*MAT_ADD_THERMAL_EXPANSION\n(.*?)(?=^\*)", t2 or "") for l in b.splitlines() if not l.startswith("$")]
     check("battery nmc_cte 2.5e-7 — 열팽창 MULT 이 2.5e-7(예전 0.000000)", any(same(num(l, 2), 2.5e-7, 1e-6) for l in sw), sw[:4])
+    check("battery graphite_cte 3.5e-6 — 열팽창 MULT 이 3.5e-6(예전 0.000003)", any(same(num(l, 2), 3.5e-6, 1e-6) for l in sw), sw[-4:])
+    tp = go(src + "\npouch_expand_ratio: 0.0000005\n") or ""
+    r = cards(tp, "*INITIAL_STRESS_SHELL")
+    check("battery pouch_expand_ratio 5e-7 — 초기 응력 0.035 가 0 이 아니다(예전 0.0)", len(r) > 1 and same(num(r[1], 0), 0.035, 1e-6) and same(num(r[1], 1), 0.035, 1e-6), r[:2])
     t3 = go(re.sub(r"(?m)^phase: 1", "phase: 2", src).replace("nmc_cte:      0.04 ", "nmc_cte:      0.00000025 "))
     ez = {num(b[k], 2) for kw in ("*INITIAL_STRAIN_SOLID", "*INITIAL_STRAIN_TSHELL", "*INITIAL_STRAIN_SHELL") for n in range(100000)
           for b in [cards(t3 or "", kw, n) if n < 3 else []] for k in range(1, len(b))}
     check("battery phase 2 · nmc_cte 2.5e-7 — 초기 변형률 EPSZZ 가 0 이 아니다", ez and 0.0 not in ez, sorted(ez, key=str)[:6])
+    # 평범한 덱 — 기대 줄은 바탕 판(4d6cfc00)이 쓴 글자 그대로다
+    p2 = lambda y: re.sub(r"(?m)^phase: 1", "phase: 2", y)
+    CONTACT = "     1.000     1.000    0.0%d00    0.0%d00     1.000     1.000     1.000     1.000"
+    DENT = ("         12.7000E-09   26923.0   69000.0    0.3300         0         0         0", "         22.5000E-09     666.0     307.7     269.2    1000.0",
+            "         39.0000E-10    3000.0    0.3500     100.0       0.0     0.000     0.000", "     0.000    0.6700         0  0.00E+00  0.00E+00         0         1         0",
+            CONTACT % (5, 5), CONTACT % (1, 1), "         1    0.0010         0    1.3750         3         5         0         1", "         2    0.0010         0    1.3750         3         5         0         1")
+    for name, y, want in (("적층 swell", src, ("         22.5000E-09     800.0    0.3000", "       250   1.0E-03    0.9950     0.000    0.0000         0         0         0",
+                                              "      1002         0  0.040000", "      1004         0  0.100000")),
+                          ("적층 dent", dent0(src), DENT), ("권취 dent", dent0(wound), DENT),
+                          ("적층 dent · G0 300 · G_inf 200", dent0(src) + "\nmaterials:\n  nmc_cathode:\n    G0: 300\n    G_inf: 200\n", ("         22.5000E-09     666.0     300.0     200.0    1000.0",)),
+                          ("적층 dent · sofscl_base 0.0111111", dent0(src) + "\ncontact:\n  sofscl_base: 0.0111111\n", ("         1    0.0111         0    1.3750         3         5         0         1", "         2    0.0111         0    1.3750         3         5         0         1")),
+                          ("권취 dent · sofscl_base 0.0111111", dent0(wound) + "\ncontact:\n  sofscl_base: 0.0111111\n", ("         1    0.0111         0    1.3750         3         5         0         1", "         2    0.0111         0    1.3750         3         5         0         1")),
+                          ("섞은 집전체", src + "\nmerge_cc: true\n", ("         95.2040E-09   32009.0   85400.0    0.3340         0         0         0",)),
+                          ("셈한 열팽창 0.04137 · 0.10137 × 0.37", src.replace("nmc_cte:      0.04 ", "nmc_cte:      0.04137 ").replace("graphite_cte: 0.10", "graphite_cte: 0.10137").replace("soc:          1.0", "soc:          0.37"),
+                           ("      1002         0  0.015307", "      1004         0  0.037507")),
+                          ("셈한 파우치 응력 70000 × 0.0012345", src + "\npouch_expand_ratio: 0.0012345\n", ("      86.4      86.4       0.0       0.0       0.0       0.0       0.0",)),
+                          ("적층 phase 2 · nmc_cte 0.0004321234", p2(src).replace("nmc_cte:      0.04 ", "nmc_cte:      0.0004321234 "), ("  0.000000  0.000000 -0.000432  0.000000  0.000000  0.000000",)),
+                          ("파우치 초기 응력", src + "\npouch_expand_ratio: 0.002\n", ("     140.0     140.0       0.0       0.0       0.0       0.0       0.0",)),
+                          ("권취 phase 2 · nmc_cte 0.0137", p2(wound).replace("nmc_cte:      0.04", "nmc_cte:      0.0137"), (" -0.013467  0.000000 -0.000233  0.000000  0.000000 -0.001773",)),
+                          ("적층 phase 2 · nmc_cte 0.0001", p2(src).replace("nmc_cte:      0.04 ", "nmc_cte:      0.0001 "), ("  0.000000  0.000000 -0.000100  0.000000  0.000000  0.000000",))):
+        L = set((go(y) or "").splitlines())
+        check("평범한 값 battery %s — 예전 글자의 줄 %d 개가 그대로" % (name, len(want)), all(l in L for l in want), [l for l in want if l not in L])
 
 
 def main():
