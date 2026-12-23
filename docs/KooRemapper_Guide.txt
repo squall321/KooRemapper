@@ -187,7 +187,7 @@ KooRemapper는 LS-DYNA 메쉬 전처리 도구입니다.
 
   * 파일 경로는 YAML 파일 기준 상대경로 또는 절대경로
   * material 미지정 시 k파일 내 *MAT_ELASTIC 사용
-  * dynamic_relaxation: true 시 *CONTROL_DYNAMIC_RELAXATION,
+  * dynamic_relaxation: true 시 *CONTROL_DYNAMIC_RELAXATION(IDRFLG 1),
     *CONTROL_TERMINATION(endtim=0) 자동 삽입.
     기존 *CONTROL_TERMINATION이 있으면 endtim=0으로 교체됨.
 

@@ -47,7 +47,7 @@ Each operation is a `ModelAssembler` method (e.g. `applyReplace`, `applyBend`,
 ## Dynamic relaxation insertion
 
 `dynamic_relaxation: true` in the YAML triggers automatic insertion of
-`*CONTROL_DYNAMIC_RELAXATION` + `*CONTROL_TERMINATION` (endtim=0). An existing
+`*CONTROL_DYNAMIC_RELAXATION` (IDRFLG 1 = active; 0 until 2026-12-23) + `*CONTROL_TERMINATION` (endtim=0). An existing
 `*CONTROL_TERMINATION` is replaced via the standard "skip until next keyword"
 mechanism — see [[lsdyna/control#LS-DYNA CONTROL cards in KooRemapper]].
 

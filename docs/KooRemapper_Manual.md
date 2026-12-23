@@ -4883,6 +4883,9 @@ operations:
 
 ### 공통 특성
 - **원본 키워드 보존**: `*CONTACT`, `*BOUNDARY`, `*LOAD` 등 미파싱 키워드 그대로 유지
+- **`dynamic_relaxation: true`**: `*CONTROL_DYNAMIC_RELAXATION`(NRCYCK 250 · DRTOL 0.001 · IDRFLG 1)을 `*END` 앞에 적고 `*CONTROL_TERMINATION` 의 ENDTIM 을 0 으로
+  둡니다(이완만 도는 덱). 덱에 이미 이완 카드가 있으면 그 카드를 그대로 둡니다. 2026-12-23 전에는 IDRFLG 0(Vol_I — Not active)으로 적어 SIDR 1 · 2 곡선이 없는 덱은
+  이완이 돌지 않았습니다(종료 코드 0).
 - **응력 누적**: 동일 요소에 여러 오퍼레이션 적용 시 응력 합산(`std::map` 기반)
 - **앞 op 이 옮긴 절점 자리(2026-12-05 · δ8a M7)**: 뒤 op 은 절점 자리를 늘 **지금 자리**(앞 op 이 옮긴 자리)로 읽습니다 — squeeze · bend ·
   indent · fillet · warpage(deform) · update 가 옮긴 뒤의 split · refine · convert(중간절점) · disconnect(사본) · restack · wrap · rbe · IGA · 다음

@@ -9860,7 +9860,7 @@
           "type": "boolean",
           "required": false,
           "default": "false",
-          "desc": "Enable Dynamic Relaxation *CONTROL_DYNAMIC_RELAXATION insertion. Read from global config.relax settings if present."
+          "desc": "Insert *CONTROL_DYNAMIC_RELAXATION (NRCYCK 250, DRTOL 0.001, IDRFLG 1 = active) unless the deck already has that card, and set *CONTROL_TERMINATION ENDTIM to 0 (DR only). Until 2026-12-23 the card was written with IDRFLG 0 (Not active), so no DR phase ran."
         },
         {
           "path": "dynain_embed",

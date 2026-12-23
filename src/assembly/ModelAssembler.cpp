@@ -7746,7 +7746,8 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
                     if (!hasDR) {
                         dr.push_back("*CONTROL_DYNAMIC_RELAXATION");
                         dr.push_back("$#  nrcyck    drtol   drfctr   drterm   tssfdr   irelal    edttl    idrflg");
-                        dr.push_back("       250 0.001000       0.0       0.0       0.0         0       0.0         0");
+                        // IDRFLG 1 — 이완을 켠다. 0 은 「Not active」(Vol_I *CONTROL_DYNAMIC_RELAXATION)라 응력만 적고 이완이 돌지 않는 덱이었다(2026-12-23)
+                        dr.push_back("       250 0.001000       0.0       0.0       0.0         0       0.0         1");
                     }
                     if (!hasTermination) {
                         dr.push_back("*CONTROL_TERMINATION");
