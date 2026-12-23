@@ -478,6 +478,10 @@ int runSqueeze(const std::string& meshFile, const std::string& configFile,
                           std::to_string(partNodeIds.size()) + " nodes, alpha=" +
                           std::to_string(partConfig.swelling));
         }
+        // 이 카드만으로는 부풀지 않는다 — 처음 온도는 열 해석(단독 · 연성)만 읽고(Vol_I 28-115), 팽창은 α · dT/dt 라 온도가 바뀐 만큼만 생긴다(Vol_II 2-140)
+        if (hasSwelling)
+            console.warning("swelling: 이 덱만 구조 해석으로 돌리면 부풀지 않는다 — *INITIAL_TEMPERATURE_NODE 는 열 해석만 읽고, 팽창은 온도가 바뀐 만큼 생긴다. "
+                            "온도를 0 에서 1 로 올리는 *LOAD_THERMAL_VARIABLE 을 그 파트의 절점에 함께 건다");
     }
 
     // Append *INCLUDE (dynain) + swelling cards to compressed mesh

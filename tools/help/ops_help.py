@@ -1004,6 +1004,8 @@ material:
    notes=["material 이 없으면 파트마다 제 재질(*MAT_ELASTIC · 024 · 020 · 006 · 027)의 E · nu 를 쓴다 — 인클루드에 있는 재질도 읽는다. 한 파트라도 못 찾으면",
           "  rc 1 · 출력 없음 · 글이 PID · MID · 까닭을 말한다(2026-12-23 — 전엔 그 파트의 초기 응력만 말없이 빠졌다 · rc 0). strain_mode · swelling 은 묻지 않는다",
           "등방 팽윤은 parts[].swelling",
+          "★swelling 이 내는 카드만으로는 구조 해석에서 부풀지 않는다([WARN]) — 온도를 0 에서 1 로 올리는 *LOAD_THERMAL_VARIABLE 을 그 파트의 절점에 함께 건다",
+          "  (*INITIAL_TEMPERATURE 는 열 해석만 읽는다 Vol_I 28-115 · 팽창은 온도가 바뀐 만큼이다 Vol_II 2-140)",
           "swelling 의 *MAT_ADD_THERMAL_EXPANSION 첫 칸은 그 파트의 PID 다(2026-12-23 — 전엔 MID 를 적어 PID ≠ MID 인 덱에서 다른 파트에 걸렸다 · rc 0)",
           "★strain_mode: true 의 *INITIAL_STRAIN_SOLID 는 LS-DYNA 가 후처리에만 쓴다(Vol_I 28-73 — 응력은 생기지 않는다). 눌린 응력이 필요하면",
           "  strain_mode 를 빼고 E · nu 를 준다(*INITIAL_STRESS_SOLID)",

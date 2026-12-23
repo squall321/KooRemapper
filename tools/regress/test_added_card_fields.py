@@ -81,6 +81,10 @@ def main():
             ex = blocks(t, "*MAT_ADD_THERMAL_EXPANSION")
             c = cells(ex[0][0], 20 if long else 10) if ex else []
             check("A squeeze swelling%s — 첫 칸 PID 5(MID 7 이 아니다) · LCID 0 · MULT 0.05 · 카드 한 장" % (" · LONG" if long else ""), rc == 0 and len(ex) == 1 and len(ex[0]) == 1 and c[:2] == ["5", "0"] and float(c[2]) == 0.05, (rc, ex, out[-300:]))
+            # *INITIAL_TEMPERATURE 는 열 해석만 읽고(Vol_I 28-115) 팽창은 온도가 바뀐 만큼이다(Vol_II 2-140) — 카드만으로는 부풀지 않는다고 말한다
+            w = [l for l in out.splitlines() if "[WARN]" in l and "swelling" in l]
+            check("A squeeze swelling%s — 구조 해석만으로는 부풀지 않는다는 [WARN] 한 줄 · *LOAD_THERMAL_VARIABLE 을 말한다" % (" · LONG" if long else ""),
+                  len(w) == 1 and "*LOAD_THERMAL_VARIABLE" in w[0], out[-400:])
 
         src = open(os.path.join(REPO, "examples", "battery", "swell", "stacked", "stacked_swell.yaml"), encoding="utf-8").read()
         src = re.sub(r"(?m)^output:.*$", "output: o", src).replace("n_unit_cells: 11", "n_unit_cells: 1").replace("tier: 0", "tier: -1")
