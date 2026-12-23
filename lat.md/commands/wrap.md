@@ -43,7 +43,7 @@ KooRemapper.exe wrap <config.yaml>
 model: cylinder.k
 output: cylinder_wrapped
 target_pid: [1, 2]      # 하나 이상의 파트 ID (리스트)
-axis: z                 # 와인딩 축 (x/y/z)
+axis: z                 # 와인딩 축 (x/y/z — 그 밖의 낱말은 종료 코드 1)
 tension: 100.0          # 와인딩 인장력 [force/length]
 center: [0.0, 0.0]      # 축 중심 좌표 [c1, c2] (선택, 자동 감지)
 material:

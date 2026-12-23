@@ -3659,7 +3659,7 @@
           "type": "enum",
           "required": false,
           "default": "z",
-          "desc": "Winding axis (cylindrical coordinate z-axis direction): x | y | z. Defines the axial direction perpendicular to hoop stress plane",
+          "desc": "Winding axis (cylindrical coordinate z-axis direction): x | y | z (upper case too). Any other word exits 1 and writes nothing (since 2026-12-23; before, an unknown word was computed as z with exit 0). Defines the axial direction perpendicular to hoop stress plane",
           "values": [
             "x",
             "y",
@@ -11424,7 +11424,7 @@
             "y",
             "z"
           ],
-          "desc": "(wrap) Winding axis (helix/coil centerline direction)."
+          "desc": "(wrap) Winding axis (helix/coil centerline direction). Any other word exits 1."
         },
         {
           "path": "operations[].center",

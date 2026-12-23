@@ -603,6 +603,7 @@ tension: 100.0
    cmds=["KooRemapper wrap wrap.yaml"], outputs=["cylinder_wrapped.k"],
    notes=["덱에 없는 파트 번호가 하나라도 있으면 rc 1 「PID N not found in model」 · 출력 없음(2026-12-22 — 전엔 아무것도 안 바꾸고 rc 0)",
           "입력은 축 방향 원통 솔리드 파트. tension 단위는 [힘/길이]",
+          "axis: x | y | z(대문자도 같다 · 기본 z) — 그 밖의 낱말은 rc 1 · 출력 없음이고 받는 낱말을 말한다(2026-12-23 — 전엔 모르는 낱말을 z 로 셈했다 · rc 0)",
           "dynain_embed: true 면 초기응력 카드(*INITIAL_STRESS_SOLID)를 <output>.k 안에 넣고 .dynain 을 따로 쓰지 않는다 — assemble 과 같다",
           "  (2026-12-03 — 전엔 단독 명령이 이 키를 버려 늘 <output>.dynain 을 따로 썼다)",
           "★assemble 의 「- type: wrap」 도 target_pid(하나 · [층 목록 안 → 밖]) · target_pids · 블록 목록을 읽는다(2026-12-12 · δ8a M13 — 전엔",

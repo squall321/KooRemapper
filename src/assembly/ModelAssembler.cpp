@@ -21598,11 +21598,15 @@ bool ModelAssembler::applyWrap(const WrapOperation& op, double E, double nu) {
         return false;
     }
 
-    // Axis mapping
+    // Axis mapping — 받는 낱말은 셋(대소문자 무시). 예전엔 x · y 가 아니면 모두 z 로 돌아 `X` 나 오타가 다른 축의 응력을 냈다(rc 0 · 2026-12-23)
     int axisMain, axis1, axis2;
-    if (op.axis == "x") { axisMain = 0; axis1 = 1; axis2 = 2; }
-    else if (op.axis == "y") { axisMain = 1; axis1 = 0; axis2 = 2; }
-    else { axisMain = 2; axis1 = 0; axis2 = 1; } // z default
+    if (op.axis == "x" || op.axis == "X") { axisMain = 0; axis1 = 1; axis2 = 2; }
+    else if (op.axis == "y" || op.axis == "Y") { axisMain = 1; axis1 = 0; axis2 = 2; }
+    else if (op.axis == "z" || op.axis == "Z") { axisMain = 2; axis1 = 0; axis2 = 1; }
+    else {
+        errorMessage_ = "wrap: unsupported axis '" + op.axis + "' (allowed: x, y, z) — 출력 파일을 쓰지 않았습니다";
+        return false;
+    }
 
     auto getNodePos = [&](int nid, double& x, double& y, double& z) -> bool {
         // 지금 자리 — 더한 절점 · 앞 op 이 옮긴 주 덱 절점 · 원 자리 차례(curNodePos · δ8a M7)
