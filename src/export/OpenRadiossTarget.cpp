@@ -1100,6 +1100,7 @@ void OrWriter::leaveOutFlow(Ledger& led) {
         size_t sum = 0;
         std::string ids;
         for (const auto& [pid, k] : parts) { sum += k; ids += (ids.empty() ? "" : " · ") + std::to_string(pid); }
+        flowCards_[static_cast<size_t>(b)] = sum;
         led.mark(b, Cls::Dropped, "흐르는 파트 " + ids + " 의 요소 " + std::to_string(sum) + " 개를 파트째 뺐다");
         if (sum + lostIn(static_cast<size_t>(b)) < B(static_cast<size_t>(b)).items) continue;
         out_[static_cast<size_t>(b)].keep = false;
@@ -1343,6 +1344,7 @@ std::string OrWriter::plan(Ledger& led) {
     auto joinedLeft = [](size_t b, size_t n, Ledger& led) {
         led.mark(static_cast<int>(b), Cls::Approx, "유리에서 합친 절점을 가리키는 칸 " + std::to_string(n) + " 개를 고치지 못했다 — 그 절점을 요소에 붙지 않은 채 남겨 두었다. 이 카드를 확인한다");
     };
+    std::vector<size_t> carried;                       // 옮긴 블록 — 몇 개를 옮겼는지는 뺄 것을 다 뺀 뒤에 센다
     // 묶임이 사라지는 접촉은 못 옮김이지만 접촉 자체는 남긴다(rules 의 까닭)
     auto weakened = [](const std::string& kw) { return starts(kw, "*CONTACT_AUTOMATIC_") && kw.find("_TIE") != std::string::npos; };
     for (size_t b = 0; b < out_.size(); ++b) {
@@ -1364,7 +1366,7 @@ std::string OrWriter::plan(Ledger& led) {
             continue;
         }
         if (o.whole) continue;                         // 섹션을 새로 적었다
-        led.wrote(static_cast<int>(b), std::max<size_t>(B(b).items, 1));
+        carried.push_back(b);
         if (leaveOutLost(b)) continue;
         if (const auto left = m_.joinedLeft.find(static_cast<int>(b)); left != m_.joinedLeft.end())
             joinedLeft(b, left->second, led);
@@ -1386,7 +1388,13 @@ std::string OrWriter::plan(Ledger& led) {
     timeCurves(led);
     shellPressure(led);
     rigidSets(led);
-    return checkParts(led);
+    const std::string refused = checkParts(led);
+    for (const size_t b : carried) {
+        if (led.entries()[b].cls == Cls::Dropped && !out_[b].keep) continue;      // 통째로 뺐다
+        const auto flow = flowCards_.find(b);
+        led.wrote(static_cast<int>(b), std::max<size_t>(B(b).items, 1) - lostIn(b) - (flow == flowCards_.end() ? 0 : flow->second));
+    }
+    return refused;
 }
 
 void OrWriter::emit(std::ostream& out, const std::vector<std::string>& head) {

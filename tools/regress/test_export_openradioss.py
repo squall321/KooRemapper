@@ -748,10 +748,12 @@ def lost(run):
             ("질량 칸이 수가 아닌 질량", "*ELEMENT_MASS", [], [mass(32, 102, "2.00e-05       0")], [mass(31, 101, "0.001")], "질량 칸")):
         rc, o, _ = run(BASE + far + extra + [kw] + bad + good)
         got = o.of(kw)[-1] if o and o.of(kw) else None
+        n = [(x["items"], x["written"]) for x in run.rep["cards"] if x["keyword"] == kw][-1]
+        check("★%s — 옮긴 수에서 뺀다" % name, n == (len(good) + 1 - (len(good[0]) == 16), n[0] - 1), n)
         check("★%s — 그 카드만 빼고 dropped" % name, got == good and rc == 3 and "dropped" in (run.cls(kw), run.cls(kw, 1)) and word in run.why(kw) + run.why(kw, 1), (got, run.why(kw, 0)))
         if kw == "*ELEMENT_MASS":
             rc, o, _ = run(BASE + far + extra + [kw] + bad)
-            check("★%s 뿐인 블록 — 블록째 빼고 주석을 남긴다" % name, kw not in o.keys() and "$ [export_solver] left out: %s (" % kw in o.raw, o.of(kw))
+            check("★%s 뿐인 블록 — 블록째 빼고 주석을 남긴다" % name, kw not in o.keys() and [x["written"] for x in run.rep["cards"] if x["keyword"] == kw] == [0] and "$ [export_solver] left out: %s (" % kw in o.raw, o.of(kw))
     text = "%8d%16s%16.4f%16.4f"
     rc, o, _ = run(BASE + ["*NODE", text % (201, "1.x", 0, 0), node(202, 9, 9, 9)])
     check("★좌표가 수가 아닌 절점 줄 — 그 줄만 뺀다", o.of("*NODE")[1] == [node(202, 9, 9, 9)] and run.cls("*NODE", 1) == "dropped", o.of("*NODE"))

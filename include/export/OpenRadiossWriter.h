@@ -76,6 +76,7 @@ private:
     std::unordered_map<int, int> bodyOf_;  // 절점 → bodies_ 의 차례
     std::map<int, int> leadOf_;            // 강체 파트 · CNRB 의 PID → bodies_ 의 차례
     std::map<int, std::vector<uint32_t>> quad_;   // 블록 → 2차 셸 · 20 절점 육면체(Model::elems 차례)
+    std::map<size_t, size_t> flowCards_;   // 블록 → 흐르는 파트라 뺀 요소 수
     std::unordered_map<size_t, uint32_t> tri_;    // 삼각 셸 카드의 줄 → Model::elems 차례
     MaterialPlan mat_;                     // 탄성으로 대신할 재질 · 뺄 파트(흐르는 것)
     std::set<int> flow_;                   // 흐르는 파트 — 요소가 없는 것까지
