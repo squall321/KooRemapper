@@ -752,6 +752,11 @@ static std::vector<std::string> ma_definitionHeaders(const std::string& text) {
 }
 
 // ★대상이 인클루드 안에만 있는가(헤더의 주석 참조). 판정 자료는 `raiseMaxIdsOverIncludes` 가 같은 리더로 센 것이다.
+// refine 의 거절이 권하는 「그 파트를 빼고」 의 결과(2026-12-23) — 끝난 덱에서는 warnRefineResult 가 PID 와 수를 말한다
+static std::string ma_refineHang() {
+    return "(뺀 파트가 쪼갠 이웃과 면 · 모서리를 나눠 쓰면 그 자리의 새 절점은 뺀 파트에 이어지지 않는다 — 매달린 절점)";
+}
+
 static std::string ma_flattenHint() {
     return " — 고쳐 쓰는 op 은 주 덱만 고친다. `flatten_includes: true` 를 주면 인클루드 닫힘을 펼쳐 홀로 서는 한 덱으로 "
            "고친다. 아니면 그 파일을 model 로 직접 주라";
@@ -854,8 +859,8 @@ bool ModelAssembler::variantInheritRefused(const std::vector<int>& pids, const s
     std::string list;
     for (const auto& [w, n] : why) list += (list.empty() ? "" : " · ") + w + " " + std::to_string(n) + "개";
     errorMessage_ = opName + ": 대상에 옵션 변형 요소가 있다(" + list + " — 첫 요소 " + std::to_string(firstEid) + " · PID " + std::to_string(firstPid) +
-                    "). 물려줄 뜻이 정해지지 않아 바꾸지 않는다 — target_pid(s) 로 그 파트를 빼고 돌린다(2026-12-04 · 변형 요소 물려주기 규칙)"
-                    " — 출력 파일을 쓰지 않았습니다";
+                    "). 물려줄 뜻이 정해지지 않아 바꾸지 않는다 — target_pid(s) 로 그 파트를 빼고 돌린다(2026-12-04 · 변형 요소 물려주기 규칙)" +
+                    (opName == "refine" ? ma_refineHang() : std::string()) + " — 출력 파일을 쓰지 않았습니다";
     return true;
 }
 
@@ -7244,6 +7249,7 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
     // ★새 절점의 부모 절점 규칙(사용자 결정 K23 · 2026-12-14) — 단독 op(convert · refine · elform)은 쓰기 앞에 여기서 한 번(assemble 은 처리마다
     //   noteOpFinished 가 이미 넣었다) — rawLines_ · 덧붙인 블록에 줄을 넣는다(아래 색인들이 그 뒤에 지어진다)
     applyNewNodeRefs();
+    warnRefineResult();   // 쪼갠 뒤 남은 매달린 절점 · 재질축(refine 이 있을 때만)
 
     // Get dynain basename for *INCLUDE
     std::string dynainBasename = dynainFile;
@@ -8788,7 +8794,7 @@ std::string ModelAssembler::formatElementLine(const AddedElement& elem, int fw) 
         for (int i = 0; i < 4; ++i) oss << std::setw(fw) << elem.nodeIds[3];
     } else {
         for (int i = 0; i < 8; ++i) {
-            oss << std::setw(fw) << elem.nodeIds[i];
+            oss << std::setw(fw) << elem.nodeIds[static_cast<size_t>(i - i % 4 + (i % 4 + 4 - elem.turn) % 4)];   // 돌려 담은 쐐기는 카드 차례로
         }
     }
     return oss.str();
@@ -9994,6 +10000,130 @@ bool ModelAssembler::remapRefsToChildren(const std::map<int, std::vector<int>>& 
     return false;
 }
 
+void ModelAssembler::warnRefineResult() {
+    if (!refinedParents_.empty()) {
+        using Edge = std::pair<int, int>;
+        auto edgesOf = [&](const Element& e) {
+            if (e.type != ElementType::QUAD4) return refineforms::cornerEdges(baseMesh_.cardNodes(e));
+            std::vector<Edge> out;
+            const int m = e.nodeIds[3] == 0 ? 3 : 4;
+            for (int k = 0; k < m; ++k) {
+                const int a = e.nodeIds[static_cast<size_t>(k)], b = e.nodeIds[static_cast<size_t>((k + 1) % m)];
+                if (a > 0 && b > 0 && a != b) out.push_back({std::min(a, b), std::max(a, b)});
+            }
+            return out;
+        };
+        std::unordered_set<int> cut;   // 쪼갠 요소의 코너 절점
+        bool both = false;
+        for (const auto& [eid, ratio] : refinedParents_) {
+            const Element& e = baseMesh_.elements.at(eid);
+            cut.insert(e.nodeIds.begin(), e.nodeIds.end());
+            both = both || ratio != refinedParents_.begin()->second;
+        }
+        cut.erase(0);
+        // 쪼개지 않은 요소 가운데 모서리의 두 끝이 모두 쪼갠 요소의 코너인 것
+        std::vector<std::pair<int, std::vector<Edge>>> rest;   // PID · 모서리
+        std::set<Edge> restEdges;
+        auto see = [&](int pid, const Element& e) {
+            std::vector<Edge> ed;
+            for (const auto& x : edgesOf(e)) if (cut.count(x.first) && cut.count(x.second)) ed.push_back(x);
+            if (ed.empty()) return;
+            restEdges.insert(ed.begin(), ed.end());
+            rest.push_back({pid, std::move(ed)});
+        };
+        auto touches = [&](const std::array<int, 8>& n) {
+            size_t k = 0;
+            for (int v : n) k += cut.count(v);
+            return k >= 2;
+        };
+        for (const auto& [eid, e] : baseMesh_.elements) {
+            if (removedElementIds_.count(eid)) continue;
+            Element x = e;
+            if (auto it = modifiedElementNodes_.find(eid); it != modifiedElementNodes_.end()) x.nodeIds = it->second;   // disconnect 가 바꾼 연결
+            if (auto it = modifiedShellElementNodes_.find(eid); it != modifiedShellElementNodes_.end())
+                std::copy(it->second.begin(), it->second.end(), x.nodeIds.begin());
+            if (touches(x.nodeIds)) see(e.partId, x);
+        }
+        auto made = [](int pid, const std::array<int, 8>& n, ElementType type) {
+            Element x(0, pid, n);
+            x.type = type;
+            return x;
+        };
+        // 쪼갠 자식은 부모의 코너를 하나까지만 들어 저절로 빠진다
+        for (const auto& ae : addedElements_)
+            if (!removedElementIds_.count(ae.id) && touches(ae.nodeIds)) see(ae.pid, made(ae.pid, ae.nodeIds, ae.type));
+        for (const auto& se : addedShellElements_)
+            if (!removedElementIds_.count(se.id) && touches(se.nodeIds)) see(se.pid, made(se.pid, se.nodeIds, ElementType::QUAD4));
+        if (!flattenIncludes_ && !includeElemPidFile_.empty()) {   // 펼치지 않은 인클루드의 요소 — 폭을 주 덱에서 물려받는 파일은 보지 않는다
+            const int fw = deckFieldWidth(rawLines_);
+            for (const auto& f : incl_.files) {
+                const int own = deckFieldWidth(f.lines);
+                if (own != fw) continue;
+                try {
+                    KFileReader reader;
+                    const Mesh m = reader.readFile(f.path);
+                    for (const auto& [eid, e] : m.getElements()) {
+                        (void)eid;
+                        if (touches(e.nodeIds)) see(e.partId, e);
+                    }
+                } catch (const std::exception&) {
+                    continue;   // 못 읽은 인클루드 — 불러올 때 이미 말했다
+                }
+            }
+        }
+        std::set<Edge> hung;             // 쪼갠 모서리 가운데 남은 요소의 것
+        std::map<Edge, unsigned> seen;   // 두 ratio 가 만난 것(비트 1 — 1:2 · 2 — 1:3)
+        if (both || !restEdges.empty())
+            for (const auto& [eid, ratio] : refinedParents_)
+                for (const auto& x : edgesOf(baseMesh_.elements.at(eid))) {
+                    if (restEdges.count(x)) hung.insert(x);
+                    if (both) seen[x] |= ratio == 2 ? 1u : 2u;
+                }
+        std::map<int, size_t> byPid;
+        size_t n = 0;
+        for (const auto& [pid, ed] : rest)
+            if (std::any_of(ed.begin(), ed.end(), [&](const Edge& x) { return hung.count(x) > 0; })) { ++byPid[pid]; ++n; }
+        if (n > 0) {
+            std::string list;
+            size_t shown = 0;
+            for (const auto& [pid, k] : byPid) if (shown++ < 8) list += (list.empty() ? "PID " : " · PID ") + std::to_string(pid) + " " + std::to_string(k) + "개";
+            if (byPid.size() > 8) list += " · 외 파트 " + std::to_string(byPid.size() - 8) + "개";
+            infoMessages.push_back("  [WARN] refine: 쪼갠 면 · 모서리를 나눠 쓰는 요소 " + std::to_string(n) + "개(" + list + ")는 쪼개지 않았다 — 그 자리의 새 "
+                                   "절점은 그 요소에 이어지지 않는다(매달린 절점 — 틈이 벌어진다). 그 파트도 같은 ratio 로 쪼개거나 타이드 접촉으로 묶는다");
+        }
+        size_t mixed = 0;
+        for (const auto& kv : seen) mixed += kv.second == 3u;
+        if (mixed > 0)
+            infoMessages.push_back("  [WARN] refine: 1:2 로 쪼갠 요소와 1:3 으로 쪼갠 요소가 모서리 " + std::to_string(mixed) + "개를 나눠 쓴다 — 두 쪽의 새 "
+                                   "절점이 서로 다른 자리라 이어지지 않는다(매달린 절점). 나눠 쓰는 파트는 같은 ratio 로 쪼갠다");
+        refinedParents_.clear();
+    }
+    if (!refinedTetPids_.empty()) {
+        std::vector<const std::vector<std::string>*> files{&rawLines_};
+        for (const auto& f : incl_.files) files.push_back(&f.lines);
+        std::map<int, std::string> zero;   // MID → 재질 키워드(요소 좌표계를 쓰는 것)
+        std::string list;
+        size_t n = 0;
+        for (int pid : refinedTetPids_) {
+            const auto it = baseMesh_.parts.find(pid);
+            if (it == baseMesh_.parts.end()) continue;
+            const int mid = it->second.materialId;
+            if (!zero.count(mid)) {
+                std::string& kw = zero[mid];
+                for (const auto* f : files) if (kw.empty()) kw = matids::elementAxesMaterial(*f, mid);
+            }
+            if (zero[mid].empty()) continue;
+            if (n++ < 6) list += (list.empty() ? "PID " : " · PID ") + std::to_string(pid) + "(MID " + std::to_string(mid) + " " + zero[mid] + ")";
+        }
+        if (n > 6) list += " · 외 " + std::to_string(n - 6) + "개";
+        if (n > 0)
+            infoMessages.push_back("  [WARN] refine: " + list + " — 재질축을 요소 절점 차례로 잡는 이방성 재질(AOPT 0)의 사면체 · 피라미드를 쪼갰다. 사면체 "
+                                   "자식의 절점 차례는 부모와 같은 축을 낼 수 없어 그 요소의 재질축이 바뀐다 — 축을 재질 카드의 벡터 · 좌표계(AOPT 2 · 음수)나 "
+                                   "*ELEMENT_SOLID_ORTHO 로 준 덱에서 쪼갠다");
+        refinedTetPids_.clear();
+    }
+}
+
 bool ModelAssembler::applyRefine(const RefineOperation& op) {
     // 대상이 인클루드 안에만 있으면 멈춘다 — 주 덱만 고쳐 아무것도 안 바뀐 덱을 내지 않는다(`targetsReachable` · 2026-10-17)
     if (!targetsReachable(op.targetPid > 0 ? std::vector<int>{op.targetPid} : op.targetPids, "refine")) return false;
@@ -10008,8 +10138,8 @@ bool ModelAssembler::applyRefine(const RefineOperation& op) {
         const std::string w = ma_secondOrderSplitWhy(baseMesh_, removedElementIds_, op.targetPid > 0 ? std::vector<int>{op.targetPid} : op.targetPids, true, true, fe, fp);
         if (!w.empty()) {
             errorMessage_ = "refine: 대상에 2차 요소가 있다(" + w + " — 2차 요소를 쪼개 2차 자식을 짓지 않는다 — 첫 요소 " + std::to_string(fe) + " · PID " +
-                            std::to_string(fp) + "). target_pid(s) 로 그 파트를 빼거나 먼저 1차로 내린다(elform 1차 ELFORM · 사용자 결정 G4)"
-                            " — 출력 파일을 쓰지 않았습니다";
+                            std::to_string(fp) + "). target_pid(s) 로 그 파트를 빼거나 먼저 1차로 내린다(elform 1차 ELFORM · 사용자 결정 G4)" +
+                            ma_refineHang() + " — 출력 파일을 쓰지 않았습니다";
             return false;
         }
     }
@@ -10170,12 +10300,13 @@ bool ModelAssembler::applyRefine(const RefineOperation& op) {
     // Helper: add a sub-wedge · pyramid · tet — 카드의 여덟 칸은 부모의 접힘 꼴(slot — 칸마다 코너 번호) 그대로(12-22). 종류는 리더가 담는 것과 같다
     //   (표준 꼴 사면체 TET4 · 쐐기 PENTA6 · 피라미드와 그 밖의 접힌 사면체 HEX8)
     static const std::array<int, 8> kTetSlot = {0, 1, 2, 3, 3, 3, 3, 3};
-    auto addForm = [&](int pid, rebind::Form form, const std::vector<int>& c, const std::array<int, 8>& slot) {
+    //   turn — 리더가 돌려 담은 부모의 돌린 칸 수. 자식도 같은 꼴로 담고 카드는 부모와 같은 칸 차례로 나간다(formatElementLine · 2026-12-23)
+    auto addForm = [&](int pid, rebind::Form form, const std::vector<int>& c, const std::array<int, 8>& slot, int turn) {
         int eid = bumpId(maxElementId_, "요소 번호");
         std::array<int, 8> nn{};
-        for (size_t k = 0; k < 8; ++k) nn[k] = c[static_cast<size_t>(slot[k])];
+        for (size_t k = 0; k < 8; ++k) nn[k] = c[static_cast<size_t>(slot[k - k % 4 + (k % 4 + static_cast<size_t>(turn)) % 4])];
         const ElementType type = form == rebind::Form::Wedge ? ElementType::PENTA6 : slot == kTetSlot ? ElementType::TET4 : ElementType::HEX8;
-        addedElements_.push_back({eid, pid, nn, type, curTshell});
+        addedElements_.push_back({eid, pid, nn, type, curTshell, turn});
         if (curParent) addedVariantFrom_[eid] = curParent;
     };
 
@@ -10275,6 +10406,15 @@ bool ModelAssembler::applyRefine(const RefineOperation& op) {
     struct TargetElem { int eid; const Element* elem; std::array<int, 4> slot = {0, 1, 2, 3}; };   // slot — 삼각 셸의 코너 셋이 카드의 몇째 칸인가(앞 셋)
     std::vector<TargetElem> quadTargets, triTargets, hexTargets;
     struct FormTarget { int eid; const Element* elem; refineforms::Shape shape; };
+    struct BadShell { int eid; const Element* elem; std::string why; };
+    std::vector<BadShell> shellWhy;        // 나눌 법이 없는 셸
+    // 「절점 칸이 비었다(N8)」 — 카드의 칸 번호(count — 볼 칸 수)
+    auto blankText = [](const std::array<int, 8>& n, size_t count) {
+        std::string s;
+        for (size_t k = 0; k < count; ++k)
+            if (n[k] <= 0) s += (s.empty() ? "N" : " · N") + std::to_string(k + 1);
+        return s.empty() ? s : "절점 칸이 비었다(" + s + ")";
+    };
     std::vector<FormTarget> formTargets;   // 쐐기 · 피라미드 · 사면체(12-22 — 전엔 쐐기와 사면체 1:3 을 말 없이 건너뛰고 피라미드는 육면체로 쪼갰다)
 
     for (const auto& [eid, elem] : baseMesh_.elements) {
@@ -10284,6 +10424,13 @@ bool ModelAssembler::applyRefine(const RefineOperation& op) {
         if (elem.type == ElementType::QUAD4) {
             const auto& n = elem.nodeIds;
             bool isTri = (n[3] == n[2] || n[3] == 0);
+            // 고유 절점이 셋보다 적거나 마주 보는 절점이 같은 셸(12-23 — 전엔 겹친 절점을 만들었다) · 빈 칸
+            const std::set<int> uniq(n.begin(), n.begin() + (n[3] == 0 ? 3 : 4));
+            if (uniq.count(0) || uniq.size() < 3 || n[0] == n[2] || n[1] == n[3]) {
+                shellWhy.push_back({eid, &elem, uniq.count(0) ? blankText(n, 3)
+                                                              : "고유 절점 " + std::to_string(uniq.size()) + " 개로 접힌 셸(사각형 · 삼각형이 아니다)"});
+                continue;
+            }
             if (isTri)
                 triTargets.push_back({eid, &elem});
             else if (n[3] == n[0])   // 다른 변이 접힌 삼각형(12-22 — 전엔 사각으로 쪼개 겹친 절점을 만들었다)
@@ -10293,7 +10440,7 @@ bool ModelAssembler::applyRefine(const RefineOperation& op) {
             else
                 quadTargets.push_back({eid, &elem});
         } else if (elem.type == ElementType::HEX8 || elem.type == ElementType::PENTA6 || elem.type == ElementType::TET4) {
-            auto shape = refineforms::classify(elem.nodeIds);
+            auto shape = refineforms::classify(baseMesh_.cardNodes(elem));   // 카드의 칸 차례로 — 자식의 요소 좌표계가 부모와 같다(12-23)
             if (shape.form == rebind::Form::Hex) hexTargets.push_back({eid, &elem});
             else formTargets.push_back({eid, &elem, std::move(shape)});
         }
@@ -10307,28 +10454,35 @@ bool ModelAssembler::applyRefine(const RefineOperation& op) {
     }
     {   // 나눌 법이 없는 꼴은 rc 1(12-22 — 전엔 육면체로 쪼개 겹친 절점을 만들었다 · rc 0)
         std::map<std::string, size_t> why;
-        const FormTarget* first = nullptr;
+        int firstEid = 0, firstPid = 0;
+        auto note = [&](const std::string& w, int eid, int pid) {
+            ++why[w];
+            if (firstEid == 0 || eid < firstEid) { firstEid = eid; firstPid = pid; }
+        };
+        for (const auto& t : shellWhy) note(t.why, t.eid, t.elem->partId);
         for (const auto& t : formTargets) {
             const rebind::Form f = t.shape.form;
             const bool tshell = baseMesh_.thickShellIds.count(t.eid) > 0;
             const auto* v = baseMesh_.variantOf(t.eid);
             std::string w;
-            if (f == rebind::Form::Unknown)
+            const std::string blank = blankText(baseMesh_.cardNodes(*t.elem), 8);
+            if (!blank.empty())
+                w = blank;
+            else if (f == rebind::Form::Unknown)
                 w = "고유 절점 " + std::to_string(std::set<int>(t.elem->nodeIds.begin(), t.elem->nodeIds.end()).size()) +
                     " 개로 접힌 육면체(육면체 · 쐐기 · 피라미드 · 사면체가 아니다)";
             else if (tshell && f != rebind::Form::Wedge)
                 w = "*ELEMENT_TSHELL 의 사면체 · 피라미드 꼴(매뉴얼에 없는 꼴)";
             else if (v && f == rebind::Form::Pyramid && parseElementKeyword(baseMesh_.variantKeywords[static_cast<size_t>(v->kw)]).conversion)
                 w = "변환 옵션을 단 피라미드(사면체 자식이 섞이는데 2차 육면체와 2차 사면체는 한 섹션에 담지 못한다)";
-            if (w.empty()) continue;
-            ++why[w];
-            if (!first) first = &t;
+            if (!w.empty()) note(w, t.eid, t.elem->partId);
         }
-        if (first) {
+        if (firstEid) {
             std::string list;
             for (const auto& [w, n] : why) list += (list.empty() ? "" : " · ") + w + " " + std::to_string(n) + "개";
-            errorMessage_ = "refine: 대상에 나눌 법이 없는 꼴의 요소가 있다(" + list + " — 첫 요소 " + std::to_string(first->eid) + " · PID " +
-                            std::to_string(first->elem->partId) + "). target_pid(s) 로 그 파트를 빼고 돌린다 — 출력 파일을 쓰지 않았습니다";
+            errorMessage_ = "refine: 대상에 나눌 법이 없는 꼴의 요소가 있다(" + list + " — 첫 요소 " + std::to_string(firstEid) + " · PID " +
+                            std::to_string(firstPid) + "). target_pid(s) 로 그 파트를 빼고 돌린다" + ma_refineHang() +
+                            " — 출력 파일을 쓰지 않았습니다";
             return false;
         }
     }
@@ -10349,6 +10503,13 @@ bool ModelAssembler::applyRefine(const RefineOperation& op) {
             removedElementIds_.insert(t.eid);
             curParent = baseMesh_.variantOf(t.eid) ? t.eid : 0;
             curTshell = baseMesh_.thickShellIds.count(t.eid) > 0;
+            const auto tit = t.shape.form == rebind::Form::Wedge ? baseMesh_.wedgeTurns.find(t.eid) : baseMesh_.wedgeTurns.end();
+            const int turn = tit == baseMesh_.wedgeTurns.end() ? 0 : tit->second;
+            // 사면체 자식의 N1 · N2 · N4 는 부모와 나란할 수 없다 — 요소 좌표계를 쓰는 재질이면 끝에 말한다(warnRefineResult)
+            if (t.shape.form != rebind::Form::Wedge) {
+                const auto* v = baseMesh_.variantOf(t.eid);
+                if (!v || baseMesh_.variantKeywords[static_cast<size_t>(v->kw)].find("_ORTHO") == std::string::npos) refinedTetPids_.insert(t.elem->partId);
+            }
             std::vector<int> id;
             for (const auto& pt : pat.points) {
                 auto n = [&](size_t k) { return c[static_cast<size_t>(pt[k].first)]; };
@@ -10375,7 +10536,8 @@ bool ModelAssembler::applyRefine(const RefineOperation& op) {
             for (const auto& ch : pat.children) {
                 std::vector<int> cc;
                 for (int q : ch.pts) cc.push_back(id[static_cast<size_t>(q)]);
-                addForm(t.elem->partId, ch.form, cc, ch.form == t.shape.form ? t.shape.slot : kTetSlot);   // 피라미드의 사면체 자식은 표준 꼴
+                const bool same = ch.form == t.shape.form;   // 피라미드의 사면체 자식은 표준 꼴
+                addForm(t.elem->partId, ch.form, cc, same ? t.shape.slot : kTetSlot, same ? turn : 0);
                 ++cnt.second[ch.form];
             }
             totalRefined++;
@@ -10422,7 +10584,8 @@ bool ModelAssembler::applyRefine(const RefineOperation& op) {
             addTri(pid, n[0], m01, m20);
             addTri(pid, m01, n[1], m12);
             addTri(pid, m20, m12, n[2]);
-            addTri(pid, m01, m12, m20);
+            // 뒤집힌 가운데 칸 — 법선을 지키며 N1 → N2 를 부모와 나란하게(부호만 반대 — `_BETA` · AOPT 0 의 축은 선이라 같다 · 2026-12-23)
+            addTri(pid, m12, m20, m01);
             totalRefined++;
         }
 
@@ -10544,13 +10707,13 @@ bool ModelAssembler::applyRefine(const RefineOperation& op) {
             addTri(pid, t01b, n[1],  t12a);
             addTri(pid, t20a, t12b, n[2]);
 
-            // 6 inner tris (fan around centroid)
+            // 6 inner tris (fan around centroid) — 저마다 부모의 N1 → N2 와 나란한 변을 앞에(2026-12-23)
             addTri(pid, t01a, t01b, ctr);
-            addTri(pid, t01b, t12a, ctr);
-            addTri(pid, t12a, t12b, ctr);
+            addTri(pid, t12a, ctr,  t01b);
+            addTri(pid, ctr,  t12a, t12b);
             addTri(pid, t12b, t20a, ctr);
-            addTri(pid, t20a, t20b, ctr);
-            addTri(pid, t20b, t01a, ctr);
+            addTri(pid, t20b, ctr,  t20a);
+            addTri(pid, ctr,  t20b, t01a);
             totalRefined++;
         }
 
@@ -10678,6 +10841,9 @@ bool ModelAssembler::applyRefine(const RefineOperation& op) {
         return true;
     }
     if (refusedRefsToRemoved(removedBefore, "refine")) return false;
+    for (const auto* v : {&quadTargets, &triTargets, &hexTargets})
+        for (const auto& t : *v) refinedParents_[t.eid] = op.ratio;
+    for (const auto& t : formTargets) refinedParents_[t.eid] = op.ratio;
 
     size_t nodesAdded = addedNodes_.size() - nodesBefore;
     infoMessages.push_back("  Refine 1:" + std::to_string(op.ratio) +

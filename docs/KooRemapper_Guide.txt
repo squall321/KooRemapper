@@ -420,8 +420,10 @@ KooRemapper는 LS-DYNA 메쉬 전처리 도구입니다.
     ├──────────┼───────────────────────┼───────────────────────┤
     │ QUAD4    │ → 4 sub-quads         │ → 9 sub-quads         │
     │ TRIA3    │ → 4 sub-tris          │ → 9 sub-tris          │
-    │ TET4     │ → 8 sub-tets          │ (미지원)              │
+    │ TET4     │ → 8 sub-tets          │ → 27 sub-tets         │
     │ HEX8     │ → 8 sub-hexes         │ → 27 sub-hexes        │
+    │ PENTA6   │ → 8 sub-wedges        │ → 27 sub-wedges       │
+    │ PYRAMID  │ → 6 pyramids + 4 tets │ → 19 pyr. + 16 tets   │
     └──────────┴───────────────────────┴───────────────────────┘
 
   ratio: 2 (기본)
@@ -2752,7 +2754,16 @@ ratio: 3 — 엣지 삼등분
     총 4³ = 64 노드 격자
     요소 수: 1 → 27
 
-  TET4 1:3 → 미지원
+  TET4 1:3 → 27 sub-TET4
+    각 엣지: 2개 삼등분점 (12개)
+    각 면 중심: 1개 (4개)
+    총 16 신규 노드 (per element)
+
+  PENTA6 1:3 → 27 sub-PENTA6 (삼각 9 × 축 3)
+    총 34 신규 노드 (per element)
+
+  PYRAMID 1:3 → 19 sub-pyramid + 16 sub-TET4
+    총 25 신규 노드 (per element)
 
 ----------------------------------------------------------------
 노드 공유 (deduplication)

@@ -408,6 +408,7 @@ private:
         std::array<int, 8> nodeIds;
         ElementType type;
         bool isTshell = false;
+        int turn = 0;   // 리더처럼 표준 꼴로 돌려 담은 쐐기의 돌린 칸 수(`Mesh::wedgeTurns`) — 카드는 되돌린 차례로 쓴다
     };
     struct AddedShellElement {
         int id; int pid;
@@ -600,6 +601,12 @@ private:
     //   절점이 하나다(전엔 사각 면 표가 applyRefine 지역 변수라 그 면에 겹친 절점 넷 — 두 파트가 그 자리에서 떨어졌다)
     std::map<std::pair<std::tuple<int,int,int,int>, int>, int> faceInteriorNodeMap_;  // (sorted 4-tuple, 정본 차례의 자리) → nodeId
     std::map<std::array<int,3>, int> triCenterNodeMap_;  // sorted 3 → nodeId
+    // refine 이 끝난 덱에서 할 말(2026-12-23) — PID · op 마다 나눠 부르므로 쓰기 앞에 한 번(warnRefineResult). 쪼갠 부모 → ratio ·
+    //   사면체 자식이 생긴 PID(재질축 — `_ORTHO` 요소는 뺀다)
+    std::unordered_map<int, int> refinedParents_;
+    std::set<int> refinedTetPids_;
+    // 쪼개지 않은 요소(다른 ratio 로 쪼갠 이웃까지)가 쪼갠 모서리를 나눠 쓰면 — 매달린 절점 — [WARN] 한 줄 · AOPT 0 인 이방성 재질의 사면체 자식이면 한 줄
+    void warnRefineResult();
 
     // Elform downgrade tracking
     std::set<int> downgradeElementIds_;  // Element IDs that need downgrade (quadratic→linear)

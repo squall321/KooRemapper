@@ -149,7 +149,7 @@ def read(path):
                 head = v
                 continue
             E.append((k, (head or v)[1], tuple(v if head else v[2:]), []))
-            head, rows = None, 2 if k.endswith("_ORTHO") else 1 if k.endswith("_THICKNESS") else 0
+            head, rows = None, 2 if k.endswith("_ORTHO") else 1 if k.endswith(("_THICKNESS", "_BETA")) else 0
         blocks[-1][1].append(ln)
     return N, E, blocks
 
@@ -401,9 +401,8 @@ def part_d(box):
                     abs(sum(volume(q, N1) for q in k) - volume(e, X)) > 1e-5:
                 bad.append(e)
         check("접힘 꼴 %d 가지 1:%d — 자식 수 · 꼴 · 양수 · 부피 합" % (len(F), ratio), not bad, bad[:4])
-        turned = lambda e: slots(e) if form(e) != "쐐기" or not (e[2] == e[1] and e[6] == e[5] or e[3] == e[0] and e[7] == e[4] or e[1] == e[0] and e[5] == e[4]) else (0, 1, 2, 2, 4, 5, 6, 6)
-        bad = [e for i, (e, f, X) in enumerate(F) for q in kids[i] if form(q) == f and slots(q) != turned(e)]
-        check("접힘 꼴 1:%d — 자식이 부모의 접힘 꼴 그대로(밑 · 윗면의 같은 변이 접힌 쐐기 셋은 리더가 정규 꼴로 돌린다)" % ratio, not bad, sorted(set(bad))[:4])
+        bad = [e for i, (e, f, X) in enumerate(F) for q in kids[i] if form(q) == f and slots(q) != slots(e)]
+        check("접힘 꼴 1:%d — 자식이 카드의 접힘 꼴 그대로(리더가 정규 꼴로 돌려 담는 쐐기 셋도 — 2026-12-23)" % ratio, not bad, sorted(set(bad))[:4])
 
 
 def part_e(box):

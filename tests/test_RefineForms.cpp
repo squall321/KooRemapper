@@ -153,3 +153,15 @@ TEST(RefineForms_quadPointsAreBilinearInRingOrder) {
             for (const auto& r : rings) ASSERT_TRUE(st.count(r) && st[r].size() == static_cast<size_t>((ratio - 1) * (ratio - 1)));
         }
 }
+
+// 매달린 절점을 세는 모서리 — 접혀 없어진 모서리는 없고, 같은 꼴은 접은 칸이 달라도 같은 모서리다(2026-12-23)
+TEST(RefineForms_cornerEdges_꼴마다) {
+    using E = std::pair<int, int>;
+    ASSERT_TRUE(rf::cornerEdges({1, 2, 3, 4, 5, 6, 7, 8}).size() == 12);
+    ASSERT_TRUE(rf::cornerEdges({1, 2, 3, 4, 4, 4, 4, 4}).size() == 6);
+    const auto pyr = rf::cornerEdges({1, 2, 3, 4, 5, 5, 5, 5});
+    ASSERT_TRUE(pyr.size() == 8 && std::count(pyr.begin(), pyr.end(), E(1, 3)) == 0 && std::count(pyr.begin(), pyr.end(), E(3, 5)) == 1);
+    const auto a = rf::cornerEdges({1, 2, 3, 3, 4, 5, 6, 6}), b = rf::cornerEdges({1, 2, 2, 3, 4, 5, 5, 6});
+    ASSERT_TRUE(a.size() == 9 && a == b);
+    ASSERT_TRUE(std::count(a.begin(), a.end(), E(3, 6)) == 1 && std::count(a.begin(), a.end(), E(3, 5)) == 0);
+}

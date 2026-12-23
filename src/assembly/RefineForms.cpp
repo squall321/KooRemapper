@@ -263,6 +263,25 @@ Shape classify(const std::array<int, 8>& n) {
     return s;
 }
 
+std::vector<std::pair<int, int>> cornerEdges(const std::array<int, 8>& n) {
+    using E = std::pair<size_t, size_t>;
+    static const std::vector<E> kHex = {{0, 1}, {1, 2}, {2, 3}, {3, 0}, {4, 5}, {5, 6}, {6, 7}, {7, 4}, {0, 4}, {1, 5}, {2, 6}, {3, 7}};
+    static const std::map<Form, std::vector<E>> kForm = {
+        {Form::Tet, {{0, 1}, {0, 2}, {0, 3}, {1, 2}, {1, 3}, {2, 3}}},
+        {Form::Pyramid, {{0, 1}, {1, 2}, {2, 3}, {3, 0}, {0, 4}, {1, 4}, {2, 4}, {3, 4}}},
+        {Form::Wedge, {{0, 1}, {1, 2}, {2, 0}, {3, 4}, {4, 5}, {5, 3}, {0, 3}, {1, 4}, {2, 5}}}};
+    const Shape s = classify(n);
+    const auto it = kForm.find(s.form);
+    std::vector<std::pair<int, int>> out;
+    for (const auto& e : it == kForm.end() ? kHex : it->second) {
+        const int a = it == kForm.end() ? n[e.first] : s.corner[e.first], b = it == kForm.end() ? n[e.second] : s.corner[e.second];
+        if (a > 0 && b > 0 && a != b) out.push_back({std::min(a, b), std::max(a, b)});
+    }
+    std::sort(out.begin(), out.end());
+    out.erase(std::unique(out.begin(), out.end()), out.end());
+    return out;
+}
+
 Pattern pattern(Form form, int ratio) {
     if (ratio < 2) return Pattern();
     switch (form) {
