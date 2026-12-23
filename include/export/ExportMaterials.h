@@ -19,6 +19,8 @@ constexpr double kGlassPoisson = 0.25;
 
 // 재질 이름 하나로 — 숫자 이름(*MAT_024 · *MAT_024_TITLE)을 이름(*MAT_PIECEWISE_LINEAR_PLASTICITY · …_TITLE)으로. 표에 없거나 재질이 아니면 그대로
 std::string materialName(const std::string& keyword);
+// 그 재질(이름 · _TITLE 뗌)의 첫 카드에서 밀도 · E · 푸아송비가 있는 칸(0 부터) — 셋 중 하나라도 첫 카드에 없거나 표에 없는 재질이면 거짓
+bool elasticCells(const std::string& name, int& ro, int& e, int& pr);
 // 흐르는 것으로만 쓰는 재질인가 — *MAT_NULL · HIGH_EXPLOSIVE_BURN · VACUUM · GAS_MIXTURE · ALE_*(이름으로 준다)
 bool fluidMaterial(const std::string& name);
 

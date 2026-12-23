@@ -11,8 +11,8 @@
 #   - LS-DYNA가 ΔT=1 × CTE = swelling만큼 열변형 적용
 #
 # 제약:
-#   - K-파일에 해당 파트의 *MAT_* 카드 필수
-#     (MID를 *PART에서 읽어 *MAT_ADD_THERMAL_EXPANSION에 연결)
+#   - LS-DYNA 해석에는 해당 파트의 *MAT_* 카드가 있어야 한다
+#     (*MAT_ADD_THERMAL_EXPANSION 은 첫 칸의 PID 로 그 파트에 걸린다)
 #   - swelling과 eps_x/y/z는 같은 파트에 동시 사용 불가
 #
 # 출력:
@@ -26,4 +26,4 @@ parts:
     swelling: 0.05    # 5% 팽윤
 
 # material: 섹션은 swelling에 사용되지 않음
-# K-파일의 *MAT_* 카드가 반드시 필요
+# LS-DYNA 해석에는 K-파일의 *MAT_* 카드가 필요

@@ -1302,8 +1302,13 @@ $$\mathbf{x}' = \mathbf{c} + \begin{pmatrix} 1+\varepsilon_x & 0 & 0 \\ 0 & 1+\v
 
 $$\sigma_{xx} = -(\lambda + 2\mu)\varepsilon_x - \lambda(\varepsilon_y + \varepsilon_z)$$
 
+**`strain_mode: true`** 는 역방향 변형률을 `*INITIAL_STRAIN_SOLID` 로 적습니다. LS-DYNA 는 이 카드를 **후처리에만** 씁니다(Vol_I 28-73 「are used for
+post-processing only」). 재질 모델이 이 변형률로 응력을 셈하지 않으므로 눌린 응력이 필요하면 `strain_mode` 를 빼고 E · nu 를 주십시오.
+
 **방법 2 (swelling):** 노드를 이동하지 않고 LS-DYNA 열팽창 카드를 삽입합니다.
-- `*MAT_ADD_THERMAL_EXPANSION` (LCID=0, 등방 ALPHA = `swelling` 값 그대로)
+- `*MAT_ADD_THERMAL_EXPANSION` (PID = 그 파트, LCID = 0, MULT = `swelling` 값 그대로) — 이 카드의 첫 칸은 PID 입니다(Vol_II 2-139).
+  2026-12-23 전에는 재질 번호를 적어, PID 와 MID 가 다른 덱에서 다른 파트에(그 번호의 파트가 없으면 아무 데도) 걸렸습니다(종료 코드 0). 회귀
+  `test_added_card_fields.py`
 - `*INITIAL_TEMPERATURE_NODE` (해당 파트의 노드, T=1.0)
 - 해석 시 LS-DYNA가 자동으로 열팽창을 적용
 
@@ -2010,7 +2015,8 @@ layers:
   **두 층이 서로 다른 재질을 제대로 받습니다** — 두 층이 같은 라벨 `MID001` 을 써도 카드 내용이 다르므로 MID 를 따로 발급합니다
   (예전에는 둘째 층 재질이 사라졌습니다).
 - `layers` 두께 합(0.3 + 0.5 = 0.8)이 원본 두께(2.0)와 다르면 그 차이를 초기 변형률로 넣어
-  `*INITIAL_STRAIN_SOLID` 를 함께 씁니다. **두께를 그대로 유지하고 싶으면 `layers` 두께 합을 원본 두께에 맞추세요.**
+  `*INITIAL_STRAIN_SOLID` 를 함께 씁니다. **두께를 그대로 유지하고 싶으면 `layers` 두께 합을 원본 두께에 맞추세요.** LS-DYNA 는 이 카드를
+  후처리에만 씁니다(Vol_I 28-73) — 두께 차이가 응력으로 들어가지 않습니다.
 
 ### 층으로 나누면 원 파트가 빈 파트가 된다 — 그 참조를 이제 도구가 다룬다 (2026-09-18)
 
@@ -2051,7 +2057,7 @@ restack 은 대상 파트를 층으로 나누면서 **층마다 새 PID·SECID·
 | tied 계열 접촉 — `*CONTACT_*TIED*`·`*TIEBREAK*`·`*SPOTWELD*`·`*CONTACT_CONSTRAINT_*` | 상대측(SURFB) 기하를 적층 축에 투영해 **층이 유일하게 정해질 때만** 그 층으로 옮깁니다. 애매하거나 shell 층이 섞이면 옮기지 않고 보고만 합니다(`left`) | 옮기지 않고 보고만 합니다(`left`) — 합쳐진 파트에서 원 파트의 면을 특정할 수 없습니다 |
 | 한 세트를 tied 와 체적 소비자가 함께 쓰는 경우 | 세트를 **복제해 가릅니다**(새 SID 를 발급해 tied 쪽만 그 층을 담습니다) | 해당 없음(새 PID 가 하나뿐입니다) |
 | 그 밖의 접촉 — AUTOMATIC·ERODING·SINGLE_SURFACE 등 | 모든 층이 solid 일 때 **층 전부를 담은 새 세트**로 바꾸고 STYP 를 3→2 로 고칩니다 | 합친 PID 로 바꿉니다 |
-| 스칼라 PID 칸 — `*DAMPING_PART_MASS`·`_STIFFNESS`, `*DATABASE_HISTORY_PART`, `*MAT_ADD_THERMAL_EXPANSION`, `*PART_MOVE`, `*BOUNDARY_PRESCRIBED_MOTION_RIGID`, `*DEFORMABLE_TO_RIGID`, `*INITIAL_VELOCITY_GENERATION` 의 PID 칸 | **`manual`(직접 고치세요)** — 칸 하나에 층 N 개를 담을 수 없습니다 | **옮깁니다** — 새 PID 가 하나뿐이라 칸에 그대로 들어갑니다 |
+| 스칼라 PID 칸 — `*DAMPING_PART_MASS`·`_STIFFNESS`, `*DATABASE_HISTORY_PART`, `*MAT_ADD_THERMAL_EXPANSION`, `*PART_MOVE`, `*BOUNDARY_PRESCRIBED_MOTION_RIGID`, `*DEFORMABLE_TO_RIGID`, `*INITIAL_VELOCITY_GENERATION` 의 PID 칸 | **`manual`(직접 고치세요)** — 칸 하나에 층 N 개를 담을 수 없습니다 | **옮깁니다** — 새 PID 가 하나뿐이라 칸에 그대로 들어갑니다. `*MAT_ADD_THERMAL_EXPANSION` 만은 계수를 섞은 새 카드를 쓰고 옛 카드를 지웁니다([§43.9](#439-merge--적층-파트-균질화-병합)) |
 | `*ELEMENT_MASS` | `manual` — `집중질량을 층에 나눌 수 없습니다 — 직접 배분하세요` | merge 에서도 옮기지 않고 `manual` 로 남깁니다. LS-DYNA `*ELEMENT_MASS` 는 `EID, 노드 ID, MASS, PID` 이고 `*ELEMENT_MASS_PART` 는 `PID, MASS` 라 변형마다 PID 칸 자리가 다릅니다 — 잘못 짚으면 노드 ID 를 덮어쓰므로 집중질량은 직접 배분하세요 |
 | `*CONSTRAINED_RIGID_BODIES` 의 두 칸이 모두 죽은 경우 | `manual` | 옮기지 않고 보고만 합니다(`left`) — 합치면 자기 자신을 가리키게 됩니다 |
 | `EID` 축 — `*SET_SOLID`·`_SHELL`·`_BEAM`·`_TSHELL`, `*INITIAL_STRESS_*`, `*INITIAL_STRAIN_SOLID`, `*DATABASE_HISTORY_SOLID` 등 | `manual` | `manual` |
@@ -3220,6 +3226,10 @@ targets:
 > 고르지 않고, `_TITLE` 재질은 제목 줄을 건너 찾고, 주 덱에 없으면 인클루드 파일에서 찾습니다. 예전엔 첫 칸이 그 MID 인 **첫** `*MAT` 블록을
 > 베껴 열 카드 · 덧붙임 카드가 앞이면 그것을 IGA 재질로 냈고, `_TITLE` 재질은 못 찾아 0 물성의 빈 재질(「Source material not found」)을
 > 냈고, 자리가 늘어난 MID(9 → 10)는 칸을 한 글자 밀어 RO 칸을 깨뜨렸습니다. 회귀 `test_material_id_family.py` C.
+
+> **절점을 못 찾는 파트(2026-12-23 고침)** — 상자는 대상 파트의 절점 자리로 잡습니다. 그 절점을 주 덱과 따라간 인클루드 어디에서도 못 찾으면(정의되지 않은
+> 번호 · 못 읽은 인클루드 안) 종료 코드 1 이고 산출이 없습니다. 까닭 글은 첫 절점 번호와 못 읽은 인클루드 이름을 댑니다. 이 전 판은 그 절점을 건너뛰어
+> 상자가 1.8e+308, 매개변수가 -nan 인 덱을 종료 코드 0 으로 냈습니다. 회귀 `test_iga_target_pids.py`.
 
 ---
 
@@ -6299,6 +6309,8 @@ KooRemapper battery <config.yaml>
 | `pouch.*` | 필렛·버퍼·돔캡 파라미터 |
 | `wound.flat` / `.flat_ratio` / `.n_winds` | (wound) 편평·비율·권취 수 |
 | `wound.layer_gap_frac` (또는 맨 위 `layer_gap_frac`) | (wound · 편평) 감은 층 사이 틈 = 단위셀 두께 × 이 값. 두 자리 다 받는다 — 둘 다 적으면 `wound:` 아래 값이 이기고, 값이 다르면 경고 한 줄(2026-12-03 · 사용자 결정 「모두 읽게 고친다」). 전엔 맨 위만 읽어 `wound:` 아래에 적은 권취 스웰 예제 아홉(`examples/battery/swell/wound/`)의 0.1 이 말없이 0 이었다 — 이제 그 예제 덱은 감은 층 사이가 벌어져 셀이 두꺼워진다(`wound_swell_small` tier -1 에서 2.543 → 2.683 mm) |
+| `materials.al_cc` / `.cu_cc` 의 `E` · `nu` · `rho` | 집전체 재질(`*MAT_JOHNSON_COOK`). E 나 nu 를 주면 G 를 E / 2(1 + nu) 로 셈한다. `merge_cc: true` 의 섞은 집전체(구리 0.4 · 알루미늄 0.6)도 준 값으로 섞는다(2026-12-23 고침 — 전엔 G 와 섞은 집전체가 프리셋 그대로여서 E 와 G 가 어긋난 카드였다). 주지 않으면 프리셋 그대로다. 회귀 `test_added_card_fields.py` |
+| `pouch_expand_ratio` | (stacked) 파우치의 처음 두 축 인장 변형률. `*INITIAL_STRESS_SHELL` 을 두께 점 다섯마다 T(-1 ~ 1) · SIGXX · SIGYY … 차례로 쓴다(Vol_I 28-95 · 2026-12-23 고침 — 전엔 T 칸을 빼고 적어 한 칸씩 밀린 한 방향 응력으로 읽혔다). 회귀 `test_added_card_fields.py` |
 | `swelling.enabled` | 스웰링 카드를 쓸지 — 생략하면 `phase: 2` · `mode: swell` 덱에서 켠다(예전과 같다). **적으면 그 값이 이긴다**(2026-12-03 · 사용자 결정 「모두 읽게 고친다」): `false` 면 `mode: swell` 덱에 열팽창 카드(`*MAT_ADD_THERMAL_EXPANSION` · `*LOAD_THERMAL_*`)를, `phase: 2` 덱에 초기 변형률(`*INITIAL_STRAIN_*`)을 쓰지 않는다. `true` 는 스웰링 덱(`phase: 2` · `mode: swell` — batch 면 그 조합)에서만 쓰이고, 그런 덱이 하나도 없는 설정이면 경고 한 줄. 전엔 이 키를 읽지 않아(D12 경고 「모르는 키 enabled」 만) `false` 를 적어도 늘 켰다 |
 | `swelling.soc` / `.nmc_cte` / `.graphite_cte` | SOC·양극/음극 팽창률. (stacked) `phase: 2` 덱은 지은 덱에서 양극 · 음극 파트의 요소를 꼴째 모아 요소마다 ε_z = −CTE · SOC 를 그 꼴의 키워드로 씁니다 — 솔리드 `*INITIAL_STRAIN_SOLID` · 셸 `*INITIAL_STRAIN_SHELL`(T = −1 · +1 두 장) · 두께 셸 `*INITIAL_STRAIN_TSHELL`(안 층 · 바깥 층 두 장, Vol_I §28). 2026-12-04 전엔 요소 번호를 메시 차례로 짐작해 tier −1(전극이 두께 셸)의 `*INITIAL_STRAIN_SOLID` 5148 개가 셸 · 두께 셸 번호를 가리켰습니다(솔리드 0 · 종료 코드 0). **(wound)** 같은 규칙으로 `Wound_Cathode` · `Wound_Anode` 요소에 꼴마다 그 키워드로 씁니다(2026-12-04 사용자 결정 「권취도 쓴다」 · 켜는 조건은 적층과 같다 — `phase: 2` 덱(dynain 사슬이 아닐 때)은 초기 변형률만, 그 밖의 `mode: swell` 덱은 열팽창만 · 같은 날 사용자 결정 「적층과 맞춘다」. 이 전 판의 권취는 `phase: 2` 이거나 `mode: swell` 이면 초기 변형률을, `mode: swell` 이면 열팽창도 써서 phase 1 swell 덱에 초기 변형률이 · phase 2 swell 덱에 둘 다 실렸습니다). 권취 전극의 두께 방향은 곧은 구간 ±z · 호는 지름 방향이라 요소마다 덱 좌표로 잽니다(솔리드 · 두께 셸 N1-N4 면 중심 → N5-N8 면 중심 · 셸 (N3 − N1) × (N4 − N2)) — 두께 방향 ε_t = −CTE · SOC 를 전역 텐서 ε_ij = ε_t · d_i · d_j 로 씁니다(세 키워드 모두 전역 직교 좌표의 변형률 텐서 · 두께 셸은 두께 방향 성분을 그 요소의 지역 두께 축에서 잡는다). 이 전 판은 솔리드 전극(`solid_electrode: true`)만 전역 ε_z 로 썼고(호에서는 두께 방향이 아니다) 두께 셸(기본) · 셸(`all_shell`)은 하나도 쓰지 않았습니다. **솔버로 못 쟀습니다**(라이선스 만료 · `*INITIAL_STRAIN_*` 은 후처리용이라 변형을 몰지 않는다). 회귀 `test_battery_swell_strain_types.py`(W-1 ~ W-4 · 곧은 셋 · 나선) |
 | `dr_endtim` | `swell` · `bare` 데크의 끝 시간(`*CONTROL_TERMINATION` 의 `ENDTIM` · 기본 100.0). `bare` 의 외압은 이 시간의 절반까지 오른다 |
@@ -7128,15 +7140,43 @@ operations:
     pid_refs: warn
 ```
 
-`assemble` 의 merge 는 따로 아는 재질(ELASTIC · 024 · 076 · 006 · RIGID) 밖의 `*MAT_*` 를 Card 1 = MID · RO · E · PR 로 읽어 본다
-(GENERIC). 열 재질(`*MAT_THERMAL_*` · 번호 이름 `*MAT_T01`~`*MAT_T18`)과 `*MAT_ADD_*`(열팽창은 CTE 로 따로 읽는다)는 그렇게 읽지 않는다
-(`[merge-mat] SKIP` 줄 · 2026-11-08) — 예전엔 번호 이름의 Card 1(TMID · TRO · TGRLC)을 읽어 같은 번호 구조 재질의 E 를 TGRLC 로
-덮었다(회귀 `test_thermal_mat_ids.py` E).
+#### 섞을 수 있는 재질 (2026-12-23 고침)
+
+단독 `merge` 와 `assemble` 의 merge 는 같은 자로 재질을 읽는다.
+
+| 재질 | 섞는 값 |
+|---|---|
+| 첫 카드에 밀도 · E · 푸아송비가 있는 등방 재질(`*MAT_ELASTIC` · `_PLASTIC_KINEMATIC` · `_PIECEWISE_LINEAR_PLASTICITY` · `_RIGID` …) | 그 칸. 칸의 자리는 내보내기와 같은 재질 표(§54.7)에서 찾는다 |
+| `*MAT_GENERAL_VISCOELASTIC`(076) | BULK 와 BETAI 가 0 인 GI 의 합 — 다 풀린 뒤의 E · 푸아송비 |
+| `*MAT_VISCOELASTIC`(006) | BULK 와 GI — 다 풀린 뒤의 E · 푸아송비 |
+
+그 밖의 재질(발포 · 허니컴 · 고무 …), 0 이하의 E, -1 ~ 0.5 밖의 푸아송비, 수가 아닌 칸은 합치지 않고 rc 1 과 까닭이다(산출 없음). 이 전의
+`assemble` 은 모르는 재질의 넷째 칸을 무조건 푸아송비로 읽어, `*MAT_LOW_DENSITY_FOAM` 의 넷째 칸(곡선 번호)이 푸아송비가 된 재질을 종료 코드 0 으로
+냈다. 이 전의 단독 merge 는 다섯 재질만 알았고 E 가 0 인 재질을 말없이 뺐다. 열 재질(`*MAT_THERMAL_*` · 번호 이름 `*MAT_T01`~`*MAT_T18`)은
+읽지 않는다(`[merge-mat] SKIP` 줄 · 2026-11-08 · 회귀 `test_thermal_mat_ids.py` E). 회귀 `test_merge_materials.py`.
+
+#### 열팽창 계수 (2026-12-23 고침)
+
+`*MAT_ADD_THERMAL_EXPANSION`(Vol_II 2-139)은 자료 카드가 한 장이고 첫 칸이 PID 다. LCID 가 0 이면 계수는 상수이고 그 값이 MULT 다. merge 는 합칠
+파트마다의 계수를 부피 몫으로 섞어 합친 파트의 카드 한 장으로 쓰고, 합친 파트들의 카드는 지운다.
+
+$$\alpha = \frac{\sum_i V_i\,\alpha_i}{\sum_i V_i}$$
+
+- 카드가 없는 파트의 계수는 0 이다. `examples/merge/three_layer.k` 는 (1.2e-5 + 0 + 2.3e-5) / 3 = 1.167e-5 다.
+- 이 평균은 쌓는 방향의 값이다. 층 안의 방향은 단단한 층 쪽으로 끌려 이 값과 다르다 — 합친 재질이 등방이라 한 값만 담는다.
+- LCID 가 다 같은 곡선이면 그 곡선을 두고 배율만 섞는다. 곡선이 갈리거나 곡선과 상수가 섞이면 rc 1, LCID 와 MULT 가 둘 다 0 이거나 비어도, 한 파트에 값이
+  다른 카드가 둘이어도 rc 1 이다.
+- 합칠 파트의 카드가 인클루드 안에 있으면 rc 1 이다(`flatten_includes: true` 로 펼친다).
+
+이 전의 merge 는 첫 칸에 MID 를, MULT 에 1.0 을, 계수를 매뉴얼에 없는 둘째 줄에 적어 **LS-DYNA 가 계수 1.0(1 도에 100 %)으로 읽는 덱**을 종료 코드 0 으로
+냈다. 읽을 때도 그 꼴만 알아, 매뉴얼 꼴로 적은 덱의 계수를 섞지 않았다. 그때 만든 덱을 다시 merge 에 넣으면 알아보고 `[WARN]` 을 낸 뒤 첫 칸을 MID 로,
+둘째 줄을 계수로 읽어 섞는다. 합치지 않는 파트의 옛 꼴 카드는 그대로 두니 첫 칸에 PID 를, MULT 에 계수를 적고 둘째 줄을 지워야 한다(합친 파트와 재질을 나눠 쓰면 `left` 로 적는다 — `strict` 면 rc 1).
+회귀 `test_merge_materials.py`.
 
 #### merge 도 원 파트를 비운다 — 그 참조를 다룬다 (2026-09-18)
 
 merge 는 합친 파트들을 **요소 0 개인 빈 파트**로 남기고 **새 PID 하나**를 만든다.
-그래서 원 PID 를 가리키던 세트·접촉·감쇠·이력·열팽창은 빈 파트를 가리키게 된다.
+그래서 원 PID 를 가리키던 세트·접촉·감쇠·이력은 빈 파트를 가리키게 된다(열팽창 카드는 위 — 섞고 지운다).
 이제 도구가 옮길 수 있는 것은 옮기고, **못 옮긴 것이 남으면 rc=1 로 끝낸다(덱은 쓴다).**
 
 restack 과 **같은 코드**로 처리하므로 훑는 세 축(`PID`·`EID`·`NODE`), 등급 다섯 개
@@ -7151,7 +7191,7 @@ restack 과 **같은 코드**로 처리하므로 훑는 세 축(`PID`·`EID`·`N
 **restack 과 다른 점은 두 가지다.**
 
 1. **스칼라 PID 칸도 옮긴다.** 새 PID 가 하나뿐이라 칸 하나에 들어간다 —
-   `*DAMPING_PART_MASS`/`_STIFFNESS`, `*DATABASE_HISTORY_PART`, `*MAT_ADD_THERMAL_EXPANSION`,
+   `*DAMPING_PART_MASS`/`_STIFFNESS`, `*DATABASE_HISTORY_PART`,
    `*PART_MOVE`, `*BOUNDARY_PRESCRIBED_MOTION_RIGID`, `*DEFORMABLE_TO_RIGID`,
    `*INITIAL_VELOCITY_GENERATION` 의 PID 칸.
    restack 은 칸 하나에 층 N 개를 담을 수 없어 이 칸들을 `manual`(직접 고치세요)로 남긴다.
@@ -7186,10 +7226,10 @@ restack 과 **같은 코드**로 처리하므로 훑는 세 축(`PID`·`EID`·`N
 
 ```
 [INFO]   [WARN] merge: PID 1,2,3 가 빈 파트가 됐습니다 — 지워진 PID·요소·노드를 가리키던 자리 5 건 — 옮긴 것 4 건, 못 옮긴 것 1 건 (새 층 PID: 4)
-[INFO]     [PID] line 36 *MAT_ADD_THERMAL_EXPANSION_TITLE (moved): 죽은 PID 를 합친 PID 4 로 바꿨습니다
-[INFO]         |          1         0    1.0000
-[INFO]     [PID] line 42 *MAT_ADD_THERMAL_EXPANSION_TITLE (moved): 죽은 PID 를 합친 PID 4 로 바꿨습니다
-[INFO]         |          3         0    1.0000
+[INFO]     [PID] line 36 *MAT_ADD_THERMAL_EXPANSION (moved): 열팽창 계수를 합친 파트의 새 카드에 섞고 이 카드는 지웠습니다
+[INFO]         |          1         0  1.20E-05
+[INFO]     [PID] line 39 *MAT_ADD_THERMAL_EXPANSION (moved): 열팽창 계수를 합친 파트의 새 카드에 섞고 이 카드는 지웠습니다
+[INFO]         |          3         0  2.30E-05
 [INFO]     [PID] line 131 *DAMPING_PART_MASS (moved): 죽은 PID 를 합친 PID 4 로 바꿨습니다
 [INFO]         |          1       0.0
 [INFO]     [PID] line 133 *DATABASE_HISTORY_PART (moved): 죽은 PID 를 합친 PID 4 로 바꿨습니다
@@ -7200,7 +7240,7 @@ restack 과 **같은 코드**로 처리하므로 훑는 세 축(`PID`·`EID`·`N
 ```
 
 `*CONSTRAINED_RIGID_BODIES` 줄을 빼면(= 저장소의 `examples/merge/three_layer.k` 를 손대지 않고 그대로 돌리면)
-`*MAT_ADD_THERMAL_EXPANSION_TITLE` 두 장만 옮겨지고 **rc=0** 이다.
+`*MAT_ADD_THERMAL_EXPANSION` 두 장만 섞여 지워지고 **rc=0** 이다.
 
 ```
 [INFO]     옮기지 못한 자리가 없습니다 — rc=0 으로 끝냅니다.
