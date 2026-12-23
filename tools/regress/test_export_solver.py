@@ -1455,6 +1455,8 @@ def section_s(binary, wd):
     for i, pid in ((1, 7), (2, 8)):
         want = "덱 결함 — *PART 카드가 덱에 없는 요소 1 개(PID %d)" % pid
         check("S-3 ★*PART 카드가 덱에 없는 요소(PID %d) — 못 옮김이고 같은 말이다. 메시만 담는 gmsh 는 말만 한다" % pid, all(r[i][0] == ("exact" if t == "gmsh" else "dropped") and want in r[i][3] and r[i][1:3] == (1, 1) and r[0][0] == "exact" for t, r in got.items()), got)
+    got = cards(grid + brick(1, 7), "*ELEMENT_SOLID")
+    check("S-3b 파트 · 섹션 · 재질 카드가 하나도 없는 덱(메시뿐)은 덱 결함이 아니다 — starter 가 멈추는 openradioss 만 못 옮김이다", all(len(r) == 1 and r[0][0] == ("dropped" if t == "openradioss" else "exact") and r[0][3].startswith("*PART 카드가 덱에 없는 요소 1 개(PID 7)") for t, r in got.items()), got)
     got = cards(base + used + static + end(2.0) + end(1.0), "*CONTROL_TERMINATION", ("abaqus", "ansys"))
     got.update(cards(base + used + end(2.0) + end(1.0), "*CONTROL_TERMINATION", ("openradioss",)))
     check("S-4 ★끝 시각이 둘인 덱 — 뒤의 것을 쓰고 앞의 것을 같은 말로 알린다", all(r[0][0] == "approx" and r[0][3] == got["abaqus"][0][3] and "뒤의 것을 썼다" in r[0][3] and r[1][0] == "exact" for r in got.values()), got)

@@ -521,9 +521,9 @@ void OrWriter::laterCards(Ledger& led) {
                 break;
             }
             led.leave(static_cast<int>(b), Cls::Dropped, k == 'P' || k == 'S' ? "" : why, B(b).items ? 1 : 0);      // 파트 · 섹션은 읽는 쪽이 말했다
-            if (!out_[b].whole) cutLines(b, c.all);    // 새로 적은 섹션에는 앞 정의만 있다
+            cutLines(b, c.all);
         }
-        if (out_[b].keep && !cards.empty() && !out_[b].whole && allCut(b)) leaveOut(b, "an earlier card defines the same number");
+        if (out_[b].keep && !cards.empty() && allCut(b)) leaveOut(b, "an earlier card defines the same number");
     }
 }
 

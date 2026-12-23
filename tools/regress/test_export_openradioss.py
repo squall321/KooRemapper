@@ -527,6 +527,8 @@ def substitutes(run):
     check("한 쪽이 뺀 파트뿐인 접촉(빈 세트 · 파트 · 세그먼트 · 절점 세트)은 뺀다 — 일부 빠진 세트의 접촉은 남긴다", [cells(b[0])[1:4] for b in o.of("*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE")] == [["2", "3", "2"], ["3", "3", "3"], ["3", "4", "3"]], o.of("*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE"))
     check("파트 · 요소 · 접촉에 뺐다고 말한다", run.cls("*PART", 1) == "dropped" and run.cls("*PART") == "exact" and "파트째" in run.why("*ELEMENT_SOLID") and run.cls("*ELEMENT_SOLID") == "dropped" and
           run.cls("*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE") == "dropped", run.why("*PART", 1))
+    n = [(c["items"], c["written"]) for c in rep["cards"] if c["keyword"] in ("*ELEMENT_SOLID", "*PART")]
+    check("★뺀 요소와 파트는 옮긴 수에 들지 않는다", n == [(2, 1), (1, 1), (1, 0)] and "가운데" not in run.why("*ELEMENT_SOLID"), (n, run.why("*ELEMENT_SOLID")))
     rc, o, rep = run([l.replace(f10(2, 11), f10(2, 5)) for l in ale])
     check("1 점 ALE(5)는 재질이 흐르는 것(널 재질)이면 뺀다", rep["target_detail"]["parts_left_out"] == [2], rep["target_detail"])
     rc, o, rep = run([l.replace(f10(2, 11), f10(2, 5)).replace(f10(2, 2, 2, 2), f10(2, 2, 1)) for l in ale])
@@ -929,6 +931,11 @@ def pointers(run):
         rc, o, _ = run(DECK + [kw] + sum(rows, []))
         c = [x for x in run.rep["cards"] if x["keyword"] == kw][-1]
         check("★한 블록에 두 번 적은 %s — 뒤의 것만 뺀다" % kw, o.of(kw)[-1] == sum((rows[i] for i in left), []) and (c["class"], c["items"], c["written"]) == ("dropped",) + n and "두 번 정의한다" in " ".join(c["why"]), (o.of(kw)[-1], c))
+    box = lambda i, x: f10(i, 0, x, 0, x, 0, x)
+    rc, o, _ = run(DECK + ["*DEFINE_BOX", box(8, 1), box(9, 1), "*DEFINE_BOX", box(9, 2), box(8, 2)])
+    check("★두 줄 다 앞에서 정의한 블록은 블록째 뺀다", o.of("*DEFINE_BOX") == [[box(8, 1), box(9, 1)]] and "$ [export_solver] left out: *DEFINE_BOX (" in o.raw and run.cls("*DEFINE_BOX", 1) == "dropped", o.of("*DEFINE_BOX"))
+    rc, o, _ = run(DECK + ["*MAT_ANISOTROPIC_ELASTIC", f10(8, 7.8), "", "", "*MAT_ELASTIC", f10(8, 2.7, 70.0, 0.3)])
+    check("★옮기지 못한 카드도 앞 정의다 — 뒤의 것으로 바꿔 쓰지 않는다", all(not b or cells(b[0])[0] != "8" for b in o.of("*MAT_ELASTIC")) and "두 번 정의한다" in run.why("*MAT_ELASTIC", 1), (o.of("*MAT_ELASTIC"), run.why("*MAT_ELASTIC", 1)))
     rc, o, _ = run(DECK + cs(7, (1.0, 1.0, 0.0), 3.0, 1.0, 0.0) + cs(8, (1.0, 0.0, 0.0), 3.0, 0.0, 1.0) + ["*CONSTRAINED_NODAL_RIGID_BODY", f10(51, 8, 11), f10(52, 3, 12)])
     check("★좌표계의 둘째 줄(방향)은 번호가 아니다 — 다른 두 좌표계를 두 번 정의했다고 하지 않고, 없는 좌표계 3 을 있다고 하지 않는다", [run.cls("*DEFINE_COORDINATE_SYSTEM", i) for i in (0, 1)] == ["exact"] * 2 and
           "좌표계 3 " in run.why(nrb) and o.of(nrb) == [[f10(51, 8, 11)]], ([run.why("*DEFINE_COORDINATE_SYSTEM", i) for i in (0, 1)], run.why(nrb), o.of(nrb)))
@@ -981,7 +988,9 @@ def lost(run):
             check("★%s — 앞뒤의 제대로 적은 요소는 남는다(%d 째)" % (name, order + 1), o.of("*ELEMENT_SOLID")[-1] == good and (c["items"], c["written"], c["class"]) == (3, 2, "dropped") and [x["written"] for x in run.rep["cards"] if x["keyword"] == "*ELEMENT_SOLID"] == [1, 2], (o.of("*ELEMENT_SOLID")[-1], c))
     # 옮긴 수는 파일에 있는 수다
     empty = ["*PART", "gone", f10(7, 98, 97), "gone too", f10(8, 98, 97), "kept", f10(9, 1, 1)]
-    for name, cards, kw, n, left in (("요소도 섹션도 없는 파트", empty, "*PART", (3, 1), ["kept", f10(9, 1, 1)]), ("세트가 없는 질량", ["*SET_NODE_LIST", f10(5), f10(1, 2), "*ELEMENT_MASS_NODE_SET", mass(31, 5, "0.001"), mass(32, 6, "0.001")], "*ELEMENT_MASS_NODE_SET", (2, 1), [mass(31, 5, "0.001")]),
+    rc, o, _ = run(BASE + empty[:5])
+    check("★요소도 섹션도 없는 파트뿐인 *PART 는 블록째 뺀다", len(o.of("*PART")) == 1 and "$ [export_solver] left out: *PART (" in o.raw and "no part in it could be used" in o.raw, o.of("*PART"))
+    for name, cards, kw, n, left in (("요소도 섹션도 없는 파트를 두 번", empty[:3] + ["again", f10(7, 98, 97)] + empty[5:], "*PART", (3, 1), ["kept", f10(9, 1, 1)]), ("요소도 섹션도 없는 파트", empty, "*PART", (3, 1), ["kept", f10(9, 1, 1)]), ("세트가 없는 질량", ["*SET_NODE_LIST", f10(5), f10(1, 2), "*ELEMENT_MASS_NODE_SET", mass(31, 5, "0.001"), mass(32, 6, "0.001")], "*ELEMENT_MASS_NODE_SET", (2, 1), [mass(31, 5, "0.001")]),
                                      ("두 번 적은 절점", ["*NODE", node(201, 9, 9, 9), node(202, 9, 9, 8), node(201, 9, 9, 7)], "*NODE", (3, 2), [node(202, 9, 9, 8), node(201, 9, 9, 7)])):       # 뒤 정의가 이긴 절점은 까닭을 말하고 뺐다 — 다른 대상처럼 approx 다
         rc, o, _ = run(BASE + cards)
         c = [x for x in run.rep["cards"] if x["keyword"] == kw][-1]
