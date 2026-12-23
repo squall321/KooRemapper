@@ -348,15 +348,21 @@ def part_f(b, d):
     bad = []
     for k in every:
         add = cards([(k, 67, 1)])
-        rc, out, o = restack("r3", add, 3)
+        rc, out, o = restack("r3_%d" % k, add, 3)
+        if "INTERPOLATION" in CARDS[k][0]:      # 보간 구속의 절점 칸은 파일을 쓰지 않는다(2026-12-23)
+            good = rc == 1 and not os.path.exists(o) and re.search(r"%s\(line \d+\): 지운 절점 67\b" % re.escape(CARDS[k][0]), out)
+            if not good: bad.append((CARDS[k][0], rc, out[-300:]))
+            continue
         if not (rc == 1 and holds(o, add) and re.search(r"\[NODE\] line \d+ %s \(manual\): 지운 노드 67 " % re.escape(CARDS[k][0]), out)):
             bad.append((CARDS[k][0], rc, out[-300:]))
     rc, out, o = restack("r3p", cards([(9, 1, 67)], 20, "+"), 3)
     check("F-4b `+`(칸 20) 점용접의 둘째 칸도 읽는다(rc 1)", rc == 1 and "*CONSTRAINED_SPOTWELD (manual): 지운 노드 67 " in out, out[-300:])
-    check("F-4 ★restack 셋으로(옮길 자리 없음) — 카드마다 줄을 빼지 않고 rc 1 · 카드 · 줄 · 절점을 말한다", not bad, bad[:2])
-    rc, out, o = restack("r3w", cards([(14, 67, 1)]), 3, warn=True)
-    check("F-5 pid_refs: warn 이면 같은 목록 · rc 0 · 줄 그대로", rc == 0 and "지운 노드 67 을(를)" in out and holds(o, cards([(14, 67, 1)])), out[-300:])
-    rc, out, o = restack("r3s", cards([(14, 67, 1)]), 3, flags=("--strict-no-write",))
+    check("F-4 ★restack 셋으로(옮길 자리 없음) — 카드마다 줄을 빼지 않고 rc 1 · 카드 · 줄 · 절점을 말한다(보간 구속은 파일도 쓰지 않는다)", not bad, bad[:2])
+    rc, out, o = restack("r3w", cards([(7, 67, 1)]), 3, warn=True)
+    check("F-5 pid_refs: warn 이면 같은 목록 · rc 0 · 줄 그대로", rc == 0 and "지운 노드 67 을(를)" in out and holds(o, cards([(7, 67, 1)])), out[-300:])
+    rc, out, o = restack("r3v", cards([(14, 67, 1)]), 3, warn=True)
+    check("F-5b ★보간 구속은 pid_refs: warn 이어도 rc 1 · 파일을 쓰지 않는다", rc == 1 and not os.path.exists(o) and "지운 절점 67" in out, out[-300:])
+    rc, out, o = restack("r3s", cards([(7, 67, 1)]), 3, flags=("--strict-no-write",))
     check("F-6 --strict-no-write 면 산출이 없다", rc == 1 and not os.path.exists(o), out[-300:])
     rc, out, o = restack("r2m", ["*CONSTRAINED_SPOTWELD"] + rows([["M", "N"]], 67, 1), 2)
     check("F-7 한 줄에 남는 절점과 지운 절점 — 지운 칸만 바뀐다", rc == 0 and (block(o, "*CONSTRAINED_SPOTWELD") or [""])[0][:10] == "%10d" % 1, out[-300:])
@@ -392,8 +398,8 @@ def part_f(b, d):
         has = os.path.exists(o) and block(o, "*CONSTRAINED_INTERPOLATION")
         rc2, out2 = RL.run(b, d, "info", "rr%d.k" % nl, "--strict")
         if nl == 3:
-            check("F-10 ★rbe3 → restack %s — 앞 op 이 지은 보간 구속의 지운 절점을 말하고 rc 1" % tag,
-                  bool(has) and rc == 1 and "*CONSTRAINED_INTERPOLATION (manual): 지운 노드 67" in out, (rc, out[-500:]))
+            check("F-10 ★rbe3 → restack %s — 앞 op 이 지은 보간 구속의 지운 절점을 말하고 rc 1 · 파일을 쓰지 않는다(2026-12-23)" % tag,
+                  not os.path.exists(o) and rc == 1 and "보간 구속" in out and "절점 67" in out, (rc, out[-500:]))
         else:
             check("F-11 rbe3 → restack %s — 같은 자리 새 절점으로 바뀌어 rc 0 · 산출이 --strict 를 지난다" % tag, bool(has) and rc == 0 and rc2 == 0,
                   (rc, rc2, out[-300:], out2[-300:]))

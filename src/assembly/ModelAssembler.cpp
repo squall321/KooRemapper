@@ -4166,7 +4166,8 @@ void ModelAssembler::migrateDeadNodeSets(const std::map<int, int>& subst,
     }
 }
 
-// ── 보간 구속(ITYP 1)의 독립 절점 세트 — 절점을 빼면 독립 절점과 가중이 바뀐다(RBE3 · Vol_I 54076) ─────────────
+// ── 보간 구속의 절점 칸(ITYP 0 의 INID · DNID)과 독립 절점 세트(ITYP 1) — 절점을 빼면 독립 절점과 가중이 바뀐다(RBE3 · Vol_I 54076) ────
+// 칸 — 지운 절점을 가리키고 같은 자리의 새 절점으로 옮길 수 없으면 센다(2026-12-23 — 예전엔 rc 1 이어도 없는 절점을 가리키는 덱을 썼다).
 // 세트마다 이 op 이 **잃을** 절점만 센다 — 주 덱의 고정 폭 칸은 같은 자리의 새 절점으로 옮기므로(아래 이관 · trySubst) 잃지 않고, 범위 꼴 · 콤마 줄 ·
 // 인클루드 안의 세트는 옮기지 못해 잃는다. 세트가 품은 세트(`_ADD` · `_INTERSECT`)는 정본(`ct_setMembers`)이 푼다. 풀지 못한 세트(`_GENERAL` 의
 // PART · BOX … · `&` 칸)는 그 안에서 잃을 절점이 보이면 멈추고, 보이지 않으면 [WARN] 한 줄이다.
@@ -4177,19 +4178,26 @@ bool ModelAssembler::interpolationSetsKept(const std::string& opName, const std:
     const int fw = deckFieldWidth(rawLines_);
     struct Use { size_t src, line; std::string kw; int sid; };
     std::vector<Use> uses;
+    std::map<std::pair<size_t, size_t>, std::set<int>> cells;   // (원천 · 키워드 줄) → 칸이 가리키는 잃을 절점
     for (size_t s = 0; s < src.size(); ++s) {
         const auto& L = *src[s].lines;
+        bool any = false;
         for (size_t i = 0; i < L.size(); ++i) {
             if (!cardcut::isKeywordLine(L[i])) continue;
             const std::string kw = deckscan::kwBare(deckscan::keywordToken(L[i]));
             if (kw.rfind("*CONSTRAINED_INTERPOLATION", 0) != 0) continue;
+            any = true;
             std::vector<size_t> data;
             for (size_t d = i + 1; d < L.size() && !cardcut::isKeywordLine(L[d]); ++d)
                 if (!cardcut::isCommentLine(L[d])) data.push_back(d);
             for (const auto& x : noderefs::interpolationSets(L, kw, data, keywordFieldWidth(L[i], fw) >= 20 ? 20 : 10)) uses.push_back({s, x.line, kw, x.sid});
         }
+        if (!any) continue;
+        for (const auto& r : noderefs::find(L, fw, [&](int v) { return deadNodes.count(v) > 0; }).refs)
+            if (noderefs::keywordOf(L, r).rfind("*CONSTRAINED_INTERPOLATION", 0) == 0 && !(s == 0 && r.col >= 0 && subst.count(r.value)))
+                cells[{s, r.kwLine}].insert(r.value);
     }
-    if (uses.empty()) return true;
+    if (uses.empty() && cells.empty()) return true;
 
     // 세트마다 잃을 절점
     std::map<int, std::set<int>> lost;
@@ -4243,16 +4251,33 @@ bool ModelAssembler::interpolationSetsKept(const std::string& opName, const std:
     };
     std::string list, unread;
     size_t n = 0;
+    auto place = [&](size_t s, size_t line) {
+        std::string at = "line " + std::to_string(line + 1);
+        if (s > 0) at += " — " + src[s].label;
+        else if (flattenIncludes_) {
+            const auto p = include_closure::flatPlaces(baseModelPath_, rawLines_, {line});
+            at = p.empty() ? at + " — 펼친 덱의 줄 번호" : "line " + std::to_string(p[0].second) + " — " + p[0].first;
+        }
+        return at;
+    };
+    auto addNodes = [&](const std::set<int>& gone) {
+        list += "지운 절점 ";
+        size_t k = 0;
+        for (int v : gone) {
+            if (++k > 20) break;
+            list += (k > 1 ? ", " : "") + std::to_string(v);
+        }
+        if (gone.size() > 20) list += " … 외 " + std::to_string(gone.size() - 20) + " 개";
+    };
+    for (const auto& [key, gone] : cells) {
+        list += "\n  " + deckscan::kwBare(deckscan::keywordToken((*src[key.first].lines)[key.second])) + "(" + place(key.first, key.second) + "): ";
+        addNodes(gone);
+    }
     for (const auto& u : uses) {
         std::string why = "INID 칸을 읽지 못했다";
         std::set<int> gone;
         if (u.sid > 0) { why.clear(); gone = lostIn(u.sid, why); }
-        std::string at = "line " + std::to_string(u.line + 1);
-        if (u.src > 0) at += " — " + src[u.src].label;
-        else if (flattenIncludes_) {
-            const auto p = include_closure::flatPlaces(baseModelPath_, rawLines_, {u.line});
-            at = p.empty() ? at + " — 펼친 덱의 줄 번호" : "line " + std::to_string(p[0].second) + " — " + p[0].first;
-        }
+        const std::string at = place(u.src, u.line);
         if (gone.empty()) {
             if (!why.empty())
                 unread += "  [WARN] " + opName + ": " + u.kw + "(" + at + ")의 독립 절점 세트" + (u.sid > 0 ? " " + std::to_string(u.sid) : std::string()) +
@@ -4260,18 +4285,16 @@ bool ModelAssembler::interpolationSetsKept(const std::string& opName, const std:
             continue;
         }
         ++n;
-        list += "\n  " + u.kw + "(" + at + "): 절점 세트 " + std::to_string(u.sid) + " — 지운 절점 ";
-        size_t k = 0;
-        for (int v : gone) {
-            if (++k > 20) break;
-            list += (k > 1 ? ", " : "") + std::to_string(v);
-        }
-        if (gone.size() > 20) list += " … 외 " + std::to_string(gone.size() - 20) + " 개";
+        list += "\n  " + u.kw + "(" + at + "): 절점 세트 " + std::to_string(u.sid) + " — ";
+        addNodes(gone);
     }
     if (!unread.empty()) { unread.pop_back(); infoMessages.push_back(unread); }
-    if (n == 0) return true;
-    errorMessage_ = opName + ": 보간 구속(ITYP 1) " + std::to_string(n) + " 곳의 독립 절점 세트가 지운 중간면 절점을 담는다 — 절점을 빼면 독립 절점과 가중이 바뀌어 "
-                    "자동으로 고치지 않는다. 그 세트를 남는 절점으로 다시 지정한 뒤 돌리십시오 — 출력 파일을 쓰지 않았습니다" + list;
+    if (n == 0 && cells.empty()) return true;
+    std::string who;
+    if (!cells.empty()) who = "보간 구속 " + std::to_string(cells.size()) + " 곳의 절점 칸이 지운 중간면 절점을 가리킨다";
+    if (n > 0) who += (who.empty() ? "" : " · ") + ("보간 구속(ITYP 1) " + std::to_string(n) + " 곳의 독립 절점 세트가 지운 중간면 절점을 담는다");
+    errorMessage_ = opName + ": " + who + " — 절점을 빼면 독립 절점과 가중이 바뀌어 자동으로 고치지 않는다. 그 " + (n > 0 ? (cells.empty() ? "세트를" : "카드와 세트를") : "카드를") +
+                    " 남는 절점으로 다시 지정한 뒤 돌리십시오 — 출력 파일을 쓰지 않았습니다" + list;
     return false;
 }
 

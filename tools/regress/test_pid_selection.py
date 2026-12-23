@@ -516,6 +516,37 @@ def part_g(bx):
     r = bx.run("restack", "model: m.k\noutput: o.k\ntarget_pid: 1\n" + textwrap.dedent(layers(3)), "\n".join(base + lst + itp(91) + ["*END"]) + "\n")
     check("단독 restack 도 같다", r.rc == 1 and not r.files and "절점 세트 91" in r.text, (r.rc, r.text[-300:]))
 
+    print("[G-2 restack × 보간 구속의 절점 칸(ITYP 0 의 INID · DNID) — 세트와 같이 막는다]")
+
+    def row(nodes, dnid=20, kw="*CONSTRAINED_INTERPOLATION", ityp=0):
+        out = [kw, f10(1, dnid, 123456, 0, ityp)]
+        for n in nodes:
+            out += [f10(n, 123456, "1.0")] + ([f10(0)] if kw.endswith("_LOCAL") else [])
+        return out
+    r = go(row([1, 5, 6]))
+    check("★ITYP 0 — rc 1 · 산출 없음 · 카드 줄 · 지운 절점 5, 6(예전엔 rc 1 이어도 없는 절점을 가리키는 덱을 썼다)", r.rc == 1 and not r.files and
+          "*CONSTRAINED_INTERPOLATION(line " in r.text and "지운 절점 5, 6" in r.text and "출력 파일을 쓰지 않았습니다" in r.text, (r.rc, sorted(r.files), r.text[-500:]))
+    bad = []
+    for tag, extra, mode, want in (
+            ("DNID 가 지운 절점(ITYP 0)", row([1, 2], 7), "", "지운 절점 7"), ("DNID 가 지운 절점(ITYP 1)", lst[:2] + [f10(1, 2)] + row([91], 7, ityp=1), "", "지운 절점 7"),
+            ("_LOCAL", row([1, 5], kw="*CONSTRAINED_INTERPOLATION_LOCAL"), "", "지운 절점 5"), ("쉼표 줄", row([1])[:2] + ["5,123456,1.0"], "", "지운 절점 5"),
+            ("pid_refs: warn", row([1, 5]), "    pid_refs: warn\n", "지운 절점 5"), ("한 덱에 둘", row([1, 5]) + row([6, 7]), "", "지운 절점 6, 7")):
+        r = go(extra, mode=mode)
+        if not (r.rc == 1 and not r.files and want in r.text and "출력 파일을 쓰지 않았습니다" in r.text):
+            bad.append((tag, r.rc, sorted(r.files), r.text[-300:]))
+    check("★꼴마다 같다 — DNID · _LOCAL · 쉼표 줄 · pid_refs: warn · 구속 둘", not bad, bad[:3])
+    r = go(["*INCLUDE", "s.k"], files={"s.k": "*KEYWORD\n" + "\n".join(row([1, 5])) + "\n*END\n"})
+    check("구속이 인클루드에 있어도 같다 — 파일 이름", r.rc == 1 and not r.files and "s.k" in r.text and "지운 절점 5" in r.text, (r.rc, r.text[-300:]))
+    r = go(lst + itp(91) + row([1, 5]))
+    check("세트로 적은 것과 칸으로 적은 것이 함께 있으면 한 글에 둘 다", r.rc == 1 and not r.files and "절점 세트 91 — 지운 절점 5, 6, 7" in r.text and
+          r.text.count("*CONSTRAINED_INTERPOLATION(line ") == 2, (r.rc, r.text[-500:]))
+    r = go(row([1, 2, 17]))
+    check("지운 절점이 없으면 rc 0 · 카드 그대로", r.rc == 0 and "\n".join(row([1, 2, 17])) in r.k, (r.rc, r.text[-300:]))
+    r = go(row([1, 5, 6]), n=2)
+    got = [x for kw, x in blocks(r.k or "") if kw == "*CONSTRAINED_INTERPOLATION"]
+    ids = [int(x[:10]) for x in got[0][1:]] if got else []
+    check("같은 자리의 새 절점이 있으면(2 층) 번호만 바꾸고 rc 0", r.rc == 0 and len(ids) == 3 and ids[0] == 1 and not set(ids) & {5, 6, 7, 8}, (r.rc, ids, r.text[-300:]))
+
 
 # 파트를 고르는 단계 — type 글자 → 본문. 고르지 않는 단계 — type 글자 → (본문, 거절 글이 알려 줄 자리). 둘을 합치면 assemble 의 단계 전부여야 한다
 def uses():
