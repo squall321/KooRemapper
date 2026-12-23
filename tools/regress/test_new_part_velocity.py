@@ -210,7 +210,7 @@ def part_d(b):
                              ("D-3 _GENERATION ID 0", ["*INITIAL_VELOCITY_GENERATION", fields(0, 0, 0, "1.0"), Z], "이미"),
                              ("D-8 범위 파트 세트가 새 파트 번호까지 담는다", ["*SET_PART_LIST_GENERATE", fields(54), fields(1, 99), "*INITIAL_VELOCITY_GENERATION", fields(54, 1, 0, "1.0"), Z], "이미"),
                              ("D-9 _NODE 카드가 새 파트의 절점을 적었다", [A + "_NODE", fields(1001, "1.0")], "이미"),
-                             ("D-4 초기 속도 카드가 없는 덱", [], "없다"),
+                             ("D-4 초기 속도 카드가 없는 덱", [], "덱에 초기 속도 카드가 없다"),
                              ("D-5 이웃이 멈춰 있다(다른 파트만 움직인다)", [A, fields(23), V], "없다"),
                              ("D-6 이웃에 0 을 적었다", [A, fields(22), fields("0.0", 0, "0")], "없다")):
         rep, add, same, o, out, rc = case(b, tag[:3].lower().replace("-", ""), extra)
@@ -272,11 +272,12 @@ def part_f(b):
             ("F-5 IRIGID 파트 세트가 그 파트를 담으면 절점의 것", ["1.0"], ["*SET_PART_LIST", fields(53), fields(3), A, fields(23, 0, 0, 53), V], want),
             ("F-6 IRIGID 파트 세트에 그 파트가 없으면 *PART_INERTIA", want, [A, fields(23, 0, 0, 51), fields("1.0")], want),
             ("F-7 *PART_INERTIA 가 0 이면 멈춘 이웃이다", ["0.0"], [A, fields(23), V], None),
+            ("F-14 초기 속도가 *PART_INERTIA 에만 있다(첫 칸만 0 이 아니다)", ["1.0"], [], ["1.0"]),
             ("F-9 IRIGID -1 이면 절점의 것이 이긴다", ["1.0"], [A, fields(23, 0, 0, -1), V], want),
             ("F-8 덮는 카드와 아닌 카드가 함께 걸리면 모른다", ["1.0"], [A, fields(23), V, A, fields(23, 0, 0, -2), fields("2.0")], "PID 3")):
         d = Inert()
         d.extra, d.inert = CONTACT_ALL + SETS + extra, inertia(3, *v)
-        name = tag[:3].lower().replace("-", "")
+        name = tag[:4].strip().lower().replace("-", "")
         r0 = go(b, name + "r", d, on_r, opt="")
         rc, out, rep, o = go(b, name, d, on_r, opt=INH)
         add, same = fresh(o, r0[3] or [])
