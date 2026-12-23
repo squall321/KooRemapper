@@ -156,7 +156,7 @@ TEST(listCardOf_세트_ID_와_범위는_목록이_아니다) {
     ASSERT_TRUE(noderefs::listCardOf("*SET_NODE_LIST_GENERATE") == ListCard::None);
     ASSERT_TRUE(noderefs::listCardOf("*SET_SEGMENT") == ListCard::SetSegment);
     ASSERT_TRUE(noderefs::listCardOf("*SET_SEGMENT_INTERSECT") == ListCard::None);
-    ASSERT_TRUE(noderefs::listCardOf("*SET_SEGMENT_GENERAL") == ListCard::None);
+    ASSERT_TRUE(noderefs::listCardOf("*SET_SEGMENT_GENERAL") == ListCard::SetSegmentGeneral);   // SEG · DSEG 줄의 절점(2026-12-23)
     ASSERT_TRUE(noderefs::listCardOf("*DATABASE_HISTORY_NODE") == ListCard::HistoryNode);
     ASSERT_TRUE(noderefs::listCardOf("*DATABASE_HISTORY_NODE_SET") == ListCard::None);
 }
@@ -167,6 +167,8 @@ TEST(listCardFields_는_매뉴얼_칸_범위다) {
     ASSERT_EQ(noderefs::listCardFields(ListCard::SetNodeColumn).size(), (size_t)1);    // 칸 1
     ASSERT_EQ(noderefs::listCardFields(ListCard::SetNodeGeneral).front(), 1);          // 칸 2-8 (칸 1 은 OPTION)
     ASSERT_EQ(noderefs::listCardFields(ListCard::SetNodeGeneral).size(), (size_t)7);
+    ASSERT_EQ(noderefs::listCardFields(ListCard::SetSegmentGeneral).front(), 1);       // 칸 2-5 (칸 1 은 OPTION)
+    ASSERT_EQ(noderefs::listCardFields(ListCard::SetSegmentGeneral).size(), (size_t)4);
     ASSERT_EQ(noderefs::listCardFields(ListCard::SetSegment).size(), (size_t)4);       // N1..N4
     ASSERT_EQ(noderefs::listCardFields(ListCard::HistoryNode).size(), (size_t)8);
     ASSERT_EQ(noderefs::listCardHeader(ListCard::SetNodeList, "*SET_NODE_LIST_TITLE"), (size_t)2);
