@@ -1009,7 +1009,7 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
         } else if (po.elemClass == "mixed") {
             po.massWhy = "솔리드와 셸이 섞인 파트다 — 한 기준으로 낼 수 없다";
         } else if (po.elemClass == "shell") {
-            po.massWhy = "셸인데 두께를 모른다(" + po.thicknessWhy + ")";
+            po.massWhy = po.hasThickness ? "셸의 넓이가 0 이다" : "셸인데 두께를 모른다(" + po.thicknessWhy + ")";   // 0 — 절점 차례가 꼬인(나비꼴) 사각
         } else {
             po.massWhy = "부피가 0 이다(제로두께 코히시브 등)";
         }

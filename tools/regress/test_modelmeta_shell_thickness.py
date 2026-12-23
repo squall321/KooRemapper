@@ -149,6 +149,7 @@ def main():
         p, _ = meta({"m.k": deck([("*ELEMENT_SHELL", [((1, 1) + n, None)])], nodes=pts)})
         check("F %s — 넓이 %.6g 그대로 · 질량 = 넓이 × 두께 × 밀도" % (name, a), abs((p.get("area_ext") or 0) - a) < 1e-5 and abs((p.get("mass") or 0) - a) < 1e-5,
               {k: p.get(k) for k in ("mass", "area_ext")})
+    null("F 절점 차례가 꼬인(나비꼴) 사각은 LS-DYNA 의 넓이가 0 이다", deck([("*ELEMENT_SHELL", [((1, 1, 1, 2, 4, 3), None)])], nodes=[(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)]), "셸의 넓이가 0 이다")
     _, out = meta({"m.k": deck([("*ELEMENT_SHELL", [(q1, None)])], nodes=warp)})
     check("F conventions 가 굽은 셸의 넓이를 말한다", all("굽은" in (out.get("conventions") or {}).get(k, "") for k in ("mass", "area_ext")), "")
 
