@@ -41,7 +41,8 @@ def _deck(title: str = "MINE", extra: str = "") -> str:
     ("part.k", "", False), ("sub/part.k", "", False), ("../inc/part.k", "sub", False), ("a/../part.k", "", False),
     ("..part.k", "", False), ("N/mm", "", False), ("", "", False),
     ("../part.k", "", True), ("a/../../part.k", "", True), ("../../part.k", "sub", True), ("/data/part.k", "", True),
-    ("..", "", True), ("..\\part.k", "", True), ("C:\\data\\part.k", "", True), (" '/data/part.k' ", "", True),
+    ("..", "", True), ("..\\part.k", "", True), ("C:\\data\\part.k", "", True), ("a\\b/../../part.k", "", True),
+    ("a\\..\\part.k", "", False), (" '/data/part.k' ", "", True),
 ])
 def test_what_counts_as_outside(name, base, out):
     assert confine.escapes(name, base) is out
@@ -142,22 +143,101 @@ def test_file_fields_inside_uploaded_yaml_and_json(tmp_path):
     assert refs(a="good.yml", b="good.json") == []
 
 
-@pytest.mark.parametrize("kernel", [0, 1])
-def test_the_look_has_a_ceiling(tmp_path, monkeypatch, kernel):
-    """이름 × 찾는 폴더 · 이름 수 · 통째로 읽는 파일의 크기를 묶는다 — 넘으면 커널이 막아 주는 박스는 돌리고 아니면 거절한다."""
+def test_names_inside_a_json_are_read_from_where_the_binary_reads_them(tmp_path):
+    """덱 변수 JSON 의 파일 칸은 그 JSON 의 폴더가 아니라 세션 뿌리에서 풀린다. 이월 계획의 짝 파일은 계획의 폴더에 있다."""
+    (tmp_path / "a" / "b").mkdir(parents=True)
+    (tmp_path / "a" / "b" / "v.json").write_text('[{"op": {"dat_file": "../../x.dat"}}]')
+    (tmp_path / "a" / "b" / "plan.json").write_text('{"parts": [{"fragment": {"file": "f.k"}}]}')
+    (tmp_path / "a" / "b" / "f.k").write_text("*INCLUDE\n/x/y.k\n")
+    assert confine.outside_refs(tmp_path, {"variables": "a/b/v.json"}) == ["a/b/v.json → ../../x.dat (dat_file)"]
+    assert confine.outside_refs(tmp_path, {"plan": "a/b/plan.json"}) == ["a/b/f.k → /x/y.k (*INCLUDE)"]
+
+
+@pytest.mark.parametrize("line,out", [
+    ("thickness: 1.0   # 출처 [1], /home/kim/notes", []), ("model: a.k  # ../b, /x/c", []), ("# output: /x/y", []),
+    ('output: "a # b"', []), ("output: 'it''s/a.k'", []), ('output: "a\\u002fb.k"', []), ("title: '/TOP # 1'", []),
+    ('output: "a #/../../b"', ["a #/../../b"]), ("output: 'a #/../../b'", ["a #/../../b"]),
+    ('output: "a\\u002f..\\u002f..\\x2fb"', ["a/../../b"]), ('files: ["a,b\\u002f..\\u002f..\\u002fc"]', ["b/../../c"]),
+])
+def test_yaml_values_are_read_like_the_binary(tmp_path, line, out):
+    """주석은 값이 아니고, 따옴표 안의 ` #` 와 이스케이프는 값이다."""
+    (tmp_path / "c.yaml").write_text(line + "\n")
+    bad = confine.outside_refs(tmp_path, {"config": "c.yaml"})
+    assert bool(bad) == bool(out) and all(f"c.yaml → {x} (" in "\n".join(bad) for x in out), bad
+
+
+@pytest.mark.parametrize("kernel,launcher", [(0, ""), (1, ""), (1, "/bin/launch")])
+def test_the_look_has_a_ceiling(tmp_path, monkeypatch, kernel, launcher):
+    """이름 × 찾는 폴더 · 이름 수 · 통째로 읽는 글의 크기를 묶는다 — 넘으면 커널이 막아 주는 박스는 돌리고 아니면 거절한다. 실행기가 고른 노드의
+    커널은 모르므로 그때도 거절한다."""
     import time
     monkeypatch.setattr(confine, "kernel_abi", lambda: kernel)
+    monkeypatch.setattr(settings, "job_launcher", launcher)
+    monkeypatch.setattr(confine, "_MAX_LINE", 5 << 20)
     (tmp_path / "wide.k").write_text("*INCLUDE_PATH\n" + "".join(f"d{i}\n" for i in range(3000))
                                      + "*INCLUDE\n" + "".join(f"p{i}.k\n" for i in range(3000)))
     (tmp_path / "many.k").write_text("*INCLUDE\n" + "p.k\n" * 1_000_000)
-    monkeypatch.setattr(confine, "_MAX_TEXT", 1 << 20)
-    (tmp_path / "big.json").write_text('{"a": "' + "x" * (1 << 20) + '"}')
+    (tmp_path / "blank.k").write_text("*INCLUDE\n" + "\n" * 8_000_000)
+    (tmp_path / "long.json").write_text('{"file": "' + "\\u0061" * 2000 + '"}')
+    (tmp_path / "big.yaml").write_text("a: b\n" * 1_000_000)
     (tmp_path / "line.k").write_text("$" * (6 << 20))
-    for name in ("wide.k", "many.k", "big.json", "line.k"):
+    for name in ("wide.k", "many.k", "blank.k", "long.json", "big.yaml", "line.k"):
         t = time.time()
         r = confine.refusal(tmp_path, {"model": name})
-        assert (r is None) if kernel else ("다 살피지 못했습니다" in r), (name, r)
-        assert time.time() - t < 8, name
+        assert (r is None) if kernel and not launcher else ("다 살피지 못했습니다" in r), (name, r)
+        assert time.time() - t < 4, name
+
+
+def test_one_file_named_by_many_decks_is_counted_each_time(tmp_path, monkeypatch):
+    """밖을 가리키는 이름이 많은 파일 하나를 여러 덱이 부르면 그 이름 수가 덱 수만큼 곱해진다 — 상한이 그 곱에 걸린다. 넘어도 앞에서 찾은 것은 남는다."""
+    (tmp_path / "big.k").write_text("*INCLUDE\n" + "/x\n" * 30_000)
+    names = [f"a{i}.k" for i in range(60)]
+    for n in names:
+        (tmp_path / n).write_text("*INCLUDE\nbig.k\n")
+    n, real = [0], confine.escapes
+
+    def counted(*a):
+        n[0] += 1
+        return real(*a)
+    monkeypatch.setattr(confine, "escapes", counted)
+    assert confine.outside_refs(tmp_path, {"files": names})[0] == "big.k → /x (*INCLUDE)"
+    assert n[0] <= confine._MAX_LOOKS + 100
+
+
+def test_names_in_a_json_are_counted_as_they_are_read(tmp_path):
+    """다 읽은 뒤에 세면 이름 수백만 개가 먼저 메모리에 담긴다."""
+    (tmp_path / "n.json").write_text("[" + '{"file": "a"},' * 1000 + "0]")
+    looks = []
+
+    def look(n=1):
+        looks.append(n)
+        if len(looks) > 50:
+            raise confine._TooMuch
+    with pytest.raises(confine._TooMuch):
+        list(confine._names_in(str(tmp_path / "n.json"), "m", look))
+
+
+def test_a_large_json_does_not_stop_the_others(tmp_path):
+    """정규식 한 번이 도는 동안은 같은 프로세스의 다른 스레드(이벤트 루프)가 멎는다 — 나눠 훑는다."""
+    import threading
+    import time
+    (tmp_path / "q.json").write_bytes(b'{"a": ' + b'"' * (16 << 20))
+    done, gaps = threading.Event(), []
+
+    def beat():
+        last = time.perf_counter()
+        while not done.is_set():
+            time.sleep(0.005)
+            now = time.perf_counter()
+            gaps.append(now - last)
+            last = now
+    th = threading.Thread(target=beat)
+    th.start()
+    try:
+        confine.outside_refs(tmp_path, {"m": "q.json"})
+    finally:
+        done.set(), th.join()
+    assert max(gaps) < 0.8, max(gaps)
 
 
 def test_a_large_json_is_scanned_without_unfolding_it(tmp_path):
@@ -333,6 +413,23 @@ def test_reading_a_deck_does_not_reach_another_folder(tmp_path, monkeypatch, ker
         run_kooremapper(["modelmeta", str(mine / "c.yaml")], cwd=mine, decks=[mine / f"m{i}.k"], timeout=60)
         assert all("THEIRS" not in p.read_text() for p in mine.glob("o*"))
     assert inspect_kfile(mine / "ok.k")["nodes"] == 8
+
+
+@_needs_bin
+@_needs_kernel
+def test_the_size_of_a_file_elsewhere_is_not_told(tmp_path, monkeypatch):
+    """크기 관문은 파일을 열기 전에 크기를 본다 — 세션 안의 큰 파일이면 그 말을 그대로 두고, 밖이면 까닭만 말한다."""
+    monkeypatch.setattr(settings, "storage_dir", tmp_path)
+    mine, other = tmp_path / "1" / "A", tmp_path / "2" / "B"
+    mine.mkdir(parents=True), other.mkdir(parents=True)
+    for d in (mine, other):
+        with (d / "huge.k").open("wb") as fh:
+            fh.truncate(1 << 40)                 # 희소 파일 — 디스크를 쓰지 않는다
+    (mine / "in.k").write_text(_deck(extra="*INCLUDE\nhuge.k\n"))
+    (mine / "out.k").write_text(_deck(extra="*INCLUDE\n../../2/B/huge.k\n"))
+    assert "GB" in str(inspect_kfile(mine / "in.k"))
+    meta = str(inspect_kfile(mine / "out.k"))
+    assert "GB" not in meta and "세션 폴더 밖" in meta, meta
 
 
 # ── 접수 · 실행 직전 ─────────────────────────────────────────────────────────

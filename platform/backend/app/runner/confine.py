@@ -12,6 +12,7 @@
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import posixpath
@@ -20,10 +21,7 @@ import shutil
 import sys
 import tempfile
 import time
-from contextlib import contextmanager
 from pathlib import Path
-
-import yaml
 
 from app.config import settings
 from app.runner import confine_main
@@ -84,7 +82,7 @@ def _tmp_base() -> Path | None:
     return settings.storage_dir / ".tmp" if settings.job_launcher else None
 
 
-@contextmanager
+@contextlib.contextmanager
 def private_tmp():
     """이 실행만 쓰는 임시 폴더."""
     base = _tmp_base()
@@ -99,7 +97,7 @@ def private_tmp():
 
 def sweep_tmp() -> int:
     """API 가 잡 도중에 죽어 남은 임시 폴더를 치운다(기동 때 한 번). 같은 자리를 쓰는 다른 API 의 도는 잡은 건드리지 않게 잡 시간 상한의
-    두 배보다 오래된 것만 지운다."""
+    두 배보다 오래된 것만 지운다 — 죽은 직후에 다시 뜬 API 는 두고, 그 뒤의 기동이 치운다."""
     n, old = 0, time.time() - 2 * settings.job_timeout_sec
     for d in Path(_tmp_base() or tempfile.gettempdir()).glob(_TMP_PREFIX + "*"):
         try:
@@ -137,15 +135,16 @@ _LABEL_KEYS = re.compile(r"(^|_)(titles?|names?)$|^(title_prefix|part|match|matc
 # (StepForge 가 낸 JSON 에는 저쪽 서버의 경로 · CAD 나무의 이름이 글로 실린다).
 _JSON_KEYS = ("file", "dat", "dat_file", "dat_top", "dat_bottom", "detail_flat", "shell_bent", "simple_bent", "bundle", "database",
               "dynain", "dynain_file", "config", "debug_prefix", "output")
-_JSON_FILE = re.compile(          # 칸 이름은 `\u0066ile` 로도 적을 수 있다. 값의 길이를 묶어 어떤 글에도 한 번 훑기로 끝난다
-    ('("(?:%s)")' % "|".join("".join(r"(?:%s|\\u00%02x)" % (c, ord(c)) for c in k) for k in _JSON_KEYS)
-     + r'\s*:\s*("(?:[^"\\]|\\.){0,8192}")').encode(), re.I | re.S)
+_JSON_KEY = re.compile(           # 칸 이름은 `\u0066ile` 로도 적을 수 있다
+    ('"(?:%s)"' % "|".join("".join(r"(?:%s|\\u00%02x)" % (c, ord(c)) for c in k) for k in _JSON_KEYS)).encode(), re.I)
+_JSON_OPEN, _JSON_REST = re.compile(rb'\s*:\s*"'), re.compile(rb'(?:[^"\\]|\\.)*"', re.S)
 RULE = ("작업은 그 세션 폴더 안의 파일만 읽고 씁니다 — 파일은 세션에 올리고, 경로는 폴더 이름부터(예: sub/part.k) 적으십시오")
 
-# 살피는 품의 상한 — 이름 하나와 찾아볼 자리 하나를 1 로 센다(실물 덱은 수천 안이다). 넘으면 커널 규칙이 서는 박스는 여기까지만 보고
-# 돌리고(규칙이 막는다), 커널이 막아 주지 못하는 박스는 거절한다. YAML · JSON 은 통째로 읽으므로 크기도 묶는다.
+# 살피는 품의 상한 — 이름 하나 · 찾아볼 자리 하나 · 인클루드 카드의 줄 하나를 1 로, 통째로 읽는 글은 YAML 16 바이트 · JSON 512 바이트를 1 로 센다
+# (실물 덱은 수천 안이다). 넘으면 커널 규칙이 서는 박스는 여기까지만 보고 돌리고(규칙이 막는다), 커널이 막아 주지 못하는 박스는 거절한다.
 _MAX_LOOKS = 100_000
-_MAX_TEXT = 64 << 20
+_MAX_LINE = 64 << 20         # 덱의 한 줄
+_MAX_VALUE = 8192            # JSON 의 파일 칸 값(적힌 바이트)
 
 
 class _TooMuch(Exception):
@@ -154,11 +153,12 @@ class _TooMuch(Exception):
 
 def escapes(name: str, base: str = "") -> bool:
     """`base`(세션 폴더 기준 상대 폴더)에서 푼 `name` 이 세션 폴더 밖을 가리키나 — 절대 경로 · 드라이브 문자 · 벗어나는 `..`."""
-    s = name.strip(" \t\r\n\"'").replace("\\", "/")
-    if s.startswith("/") or re.match(r"[A-Za-z]:/", s):
-        return True
-    n = posixpath.normpath(posixpath.join(base, s))
-    return n == ".." or n.startswith("../")
+    s = name.strip(" \t\r\n\"'")
+    for s in {s, s.replace("\\", "/")}:         # 역슬래시는 이 박스에서 이름의 글자이고 윈도우 덱에서는 폴더다 — 두 뜻 다 본다
+        n = posixpath.normpath(posixpath.join(base, s))
+        if s.startswith("/") or re.match(r"[A-Za-z]:/", s) or n == ".." or n.startswith("../"):
+            return True
+    return False
 
 
 def _strings(value) -> list[tuple[str, str, str]]:
@@ -175,21 +175,34 @@ def _strings(value) -> list[tuple[str, str, str]]:
     return out
 
 
+_YAML_ESCAPE = re.compile(r"\\(?:x([0-9A-Fa-f]{2})|u([0-9A-Fa-f]{4})|U([0-9A-Fa-f]{8})|([^xuU]))")
+
+
+def _yaml_unescape(s: str) -> str:
+    """큰따옴표 안의 이스케이프를 바이너리처럼 푼다(`util/YamlComment.h`) — 제어 글자는 폴더를 가르지 않으므로 `_` 로 둔다."""
+    return _YAML_ESCAPE.sub(lambda m: chr(int(h, 16) % 0x110000) if (h := m[1] or m[2] or m[3])
+                            else m[4] if m[4] in "\"\\/ \t" else "_", s)
+
+
 def _yaml_names(text: str):
-    """YAML 글에서 파일일 수 있는 (칸, 값) — 바이너리의 리더처럼 줄 단위로 본다(흐름 목록 · 흐름 묶음 · 다음 줄로 이은 값까지)."""
-    key = ""
-    for line in re.sub(r"\\\n\s*", "", text.replace("\r\n", "\n").replace("\r", "\n")).split("\n"):
-        for piece in re.split(r"[\[\]{},]", line):
-            if m := re.match(r"""[\s-]*["']?([A-Za-z_]\w*)["']?\s*:(.*)""", piece):
-                key, piece = m.groups()
-            v = re.sub(r"(^|\s)#.*", "", piece).strip().removeprefix("- ").strip()
-            if v.startswith('"') and "\\" in v:          # 큰따옴표 안의 역슬래시는 이스케이프로 풀린다
-                try:
-                    v = str(yaml.safe_load(v))
-                except yaml.YAMLError:
-                    pass
-            if v and key and not _LABEL_KEYS.search(key):
-                yield key, v.strip("\"'")
+    """YAML 글에서 파일일 수 있는 (칸, 값) — 바이너리의 리더처럼 줄 단위로 본다(흐름 목록 · 흐름 묶음 · 다음 줄로 이은 값까지).
+
+    따옴표가 든 줄은 ` #` 뒤와 이스케이프를 푼 꼴까지 본다 — 어디까지가 따옴표 안인지를 여기서 다시 가르지 않고 넓게 본다."""
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    seen = set()
+    for whole in dict.fromkeys((text, re.sub(r"\\\n\s*", "", text))):
+        key = ""
+        for line in whole.split("\n"):
+            looks = [re.sub(r"(^|\s)#.*", "", line)]
+            if '"' in line or "'" in line:
+                looks += [line, _yaml_unescape(line)]
+            for piece in (p for look in dict.fromkeys(looks) for p in re.split(r"[\[\]{},]", look)):
+                if m := re.match(r"""[\s-]*["']?([A-Za-z_]\w*)["']?\s*:(.*)""", piece, re.S):
+                    key, piece = m.groups()
+                v = piece.strip().removeprefix("- ").strip().strip("\"'")
+                if v and key and (key, v) not in seen and not _LABEL_KEYS.search(key):
+                    seen.add((key, v))
+                    yield key, v
 
 
 def outside_args(args: dict) -> list[str]:
@@ -210,12 +223,12 @@ def _blocks(fh, size: int = 4 << 20):
     while buf := fh.read(size):
         while not buf.endswith(b"\n") and (more := fh.readline(size)):
             buf += more
-            if len(buf) > _MAX_TEXT:            # 줄바꿈이 없는 파일
+            if len(buf) > _MAX_LINE:            # 줄바꿈이 없는 파일
                 raise _TooMuch
         yield buf
 
 
-def _include_names(blocks):
+def _include_names(blocks, look=lambda: None):
     """덱 바이트에서 `*INCLUDE` 계열 카드의 (카드, 이름) — 이름 줄의 ` +` 이음(세 줄까지) · `$` 주석은 바이너리의 규칙 그대로이고
     (`include_closure::namesFrom`), `*END` 뒤와 들여쓴 카드 · `_TRANSFORM` 의 뒤 줄까지 넓게 본다(넓게 보는 쪽이 안전하다)."""
     card, held, joins = None, "", 0
@@ -242,6 +255,7 @@ def _include_names(blocks):
                 card, held, joins = None, "", 0
                 continue
             pos = end + 1
+            look()
             t = line.strip().decode("utf-8", "replace")
             if not joins and (not t or t.startswith("$")):
                 continue
@@ -254,37 +268,57 @@ def _include_names(blocks):
         yield card, held
 
 
-def _names_in(path: Path, key: str):
-    """파일 하나가 가리키는 (자리, 이름) — 덱의 `*INCLUDE` 이름, YAML(assemble battery 의 `config` 등)의 칸 값, JSON 의 파일 칸."""
-    with path.open("rb") as fh:
+def _kind(path: str, key: str) -> str:
+    """덱 말고도 읽을 꼴 — "yaml" · "json" · "" (확장자가 달라도 바이너리는 칸이 가리키는 대로 읽는다)."""
+    if key == "config" or path.lower().endswith((".yaml", ".yml")):
+        return "yaml"
+    head = b""
+    with contextlib.suppress(OSError), open(path, "rb") as fh:
         head = fh.read(4096).lstrip(b"\xef\xbb\xbf \t\r\n")
-        fh.seek(0)
-        yield from _include_names(_blocks(fh))
-        ext = path.suffix.lower()
-        is_yaml = ext in (".yaml", ".yml") or key == "config"
-        if not is_yaml and ext != ".json" and head[:1] not in (b"{", b"["):
+    return "json" if path.lower().endswith(".json") or head[:1] in (b"{", b"[") else ""
+
+
+def _names_in(path: str, key: str, look):
+    """파일 하나가 가리키는 (자리, 이름) — 덱의 `*INCLUDE` 이름, YAML(assemble battery 의 `config` 등)의 칸 값, JSON 의 파일 칸."""
+    kind = _kind(path, key)
+    with open(path, "rb") as fh:
+        yield from _include_names(_blocks(fh), look)
+        if not kind:
             return
-        if path.stat().st_size > _MAX_TEXT:
-            raise _TooMuch
+        size = fh.tell()
+        look(size // (16 if kind == "yaml" else 512))
         fh.seek(0)
-        raw = fh.read()
-    if is_yaml:
+        raw = fh.read(size)
+    if kind == "yaml":
         yield from _yaml_names(raw.decode("utf-8-sig", "replace"))
-    else:
-        for m in _JSON_FILE.finditer(raw):
+        return
+    step = 1 << 18                                # 나눠 훑는다 — 정규식 한 번이 도는 동안은 이벤트 루프가 멎는다
+    for at in range(0, len(raw), step):
+        for m in _JSON_KEY.finditer(raw, at, at + step + 128):
+            if m.start() >= at + step or not (o := _JSON_OPEN.match(raw, m.end())):
+                continue                          # 다음 조각의 몫이거나, 값이 글이 아니다
+            v = _JSON_REST.match(raw, o.end(), o.end() + _MAX_VALUE)
+            if not v:
+                raise _TooMuch
+            look()
             try:
-                yield json.loads(m[1]), json.loads(m[2], strict=False)
+                yield json.loads(m[0]), json.loads(b'"' + v[0], strict=False)
             except ValueError:
-                yield "JSON", m[2][1:-1].decode("utf-8", "replace")
+                yield "JSON", v[0][:-1].decode("utf-8", "replace")
 
 
-def _walk(root: str, top: str, key: str, parsed: dict, look) -> list[str]:
-    """`top` 에서 시작해 인클루드 닫힘을 따라가며 세션 밖을 가리키는 자리를 모은다.
+def _walk(root: str, top: str, key: str, parsed: dict, look, bad: list[str]) -> None:
+    """`top` 에서 시작해 인클루드 닫힘을 따라가며 세션 밖을 가리키는 자리를 `bad` 에 모은다.
 
     상대 이름은 바이너리의 규칙대로(`include_closure::resolvePath`) **주 덱의 폴더**에서 풀고, 경로 없는 이름은 `*INCLUDE_PATH` 폴더에서도
-    찾는다. 그 폴더가 이름보다 뒤에 나와도 앞의 이름을 다시 찾는다 — 어느 차례로 읽어도 빠지지 않게."""
+    찾는다. 그 폴더가 이름보다 뒤에 나와도 앞의 이름을 다시 찾는다 — 어느 차례로 읽어도 빠지지 않게. JSON 이 적은 이름은 그 JSON 의 폴더가
+    아니라 설정 YAML 의 폴더(세션 뿌리)에서 풀린다(덱 변수). 이월 계획의 짝 파일은 계획의 폴더에 있으므로 거기서도 찾는다."""
+    if not os.path.isfile(os.path.join(root, top)):
+        return
     base = posixpath.dirname(top)
-    bad: list[str] = []
+    homes = [base]                             # 이름을 찾아볼 폴더(벗어났는지는 base 에서 잰다)
+    if _kind(os.path.join(root, top), key) == "json":
+        base, homes = "", ["", base]
     dirs: list[str] = []
     bare: list[tuple[str, str]] = []           # 경로 없는 이름과 그 칸
     todo, seen = [(top, key)], set()
@@ -300,13 +334,10 @@ def _walk(root: str, top: str, key: str, parsed: dict, look) -> list[str]:
             continue
         if me not in parsed:
             parsed[me] = []
-            try:
-                for pair in _names_in(Path(real), key):
-                    look()
-                    parsed[me].append(pair)
-            except OSError:
-                pass
+            with contextlib.suppress(OSError):
+                parsed[me] += _names_in(real, key, look)
         for card, name in parsed[me]:
+            look()                             # 한 파일을 여러 덱이 부르면 부를 때마다 센다
             if escapes(name, base):
                 bad.append(f"{os.path.relpath(real, root)} → {name[:200]} ({card})")
                 continue
@@ -314,7 +345,7 @@ def _walk(root: str, top: str, key: str, parsed: dict, look) -> list[str]:
                 dirs.append(posixpath.join(base, name))
                 spots = [(dirs[-1], *b) for b in bare]
             else:
-                spots = [(base, name, card)]
+                spots = [(h, name, card) for h in homes]
                 if "/" not in name:
                     bare.append((name, card))
                     spots += [(d, name, card) for d in dirs]
@@ -322,16 +353,15 @@ def _walk(root: str, top: str, key: str, parsed: dict, look) -> list[str]:
                 look()
                 if os.path.isfile(os.path.join(root, d, n)):
                     todo.append((posixpath.join(d, n), c))
-    return bad
 
 
 def outside_refs(root: Path, args: dict) -> list[str]:
     """인자가 가리키는 세션 파일(과 그 인클루드 닫힘)이 세션 밖을 가리키는 자리 — 「파일 → 이름(카드)」 목록."""
     left = _MAX_LOOKS
 
-    def look():
+    def look(n: int = 1):
         nonlocal left
-        left -= 1
+        left -= n
         if left < 0:
             raise _TooMuch
 
@@ -341,12 +371,12 @@ def outside_refs(root: Path, args: dict) -> list[str]:
             if "\n" not in s and "\0" not in s and not escapes(s)}
     for (top, _), key in tops.items():
         try:
-            bad += _walk(os.path.realpath(root), top, key, parsed, look)
+            _walk(os.path.realpath(root), top, key, parsed, look, bad)
         except _TooMuch:
-            if not kernel_abi():
+            if settings.job_launcher or not kernel_abi():       # 실행기가 고른 노드의 커널은 여기서 모른다
                 bad.append(f"{top} → 인클루드가 너무 많거나 파일이 너무 커서 다 살피지 못했습니다")
             break
-    return bad
+    return list(dict.fromkeys(bad))            # 한 파일을 여러 덱이 부르면 같은 말이 되풀이된다
 
 
 def refusal(root: Path, args: dict) -> str | None:
