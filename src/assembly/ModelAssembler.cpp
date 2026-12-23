@@ -2207,6 +2207,22 @@ bool ModelAssembler::applyReplaceImpl(const ReplaceOperation& op, double E, doub
         for (const auto& [mid, mat] : baseMesh_.materials) {
             flatMesh.addMaterial(mat);
         }
+        // 대상 파트의 재질 — 인클루드 · 앞 단계가 더한 블록까지. 어디에도 없으면 멈춘다(2026-12-23 — 예전엔 다른 재질이 하나라도 있으면 0 응력을 썼다)
+        std::map<int, std::string> why;
+        const auto mats = partMaterialsIn(rawLines_, incl_, addedKeywordBlocks_, {op.targetPid}, why);
+        if (const auto m = mats.find(op.targetPid); m != mats.end()) {
+            for (Mesh* mesh : {&flatMesh, &defMesh}) {
+                mesh->materials[m->second.id] = m->second;
+                mesh->parts[op.targetPid].materialId = m->second.id;
+            }
+        }
+        const auto tp = flatMesh.parts.find(op.targetPid);
+        const MaterialData* used = tp == flatMesh.parts.end() ? nullptr : flatMesh.getMaterial(tp->second.materialId);
+        if (!(used && used->isValid()) && !(E > 0 && nu > 0)) {
+            if (why.empty()) why[op.targetPid] = "재질의 E · nu 로 응력을 셀 수 없다(E > 0 · 0 < nu < 0.5)";
+            errorMessage_ = noMaterialText("replace", why);
+            return false;
+        }
         // Set all elements to target PID for material lookup
         for (auto& [id, elem] : flatMesh.elements) {
             elem.partId = op.targetPid;
@@ -2393,44 +2409,16 @@ bool ModelAssembler::applySqueezeImpl(const SqueezeOperation& op, double E, doub
         }
     }
 
-    // 4. Compute reverse stress for dynain
-    bool hasYamlMat = (E > 0 && nu > 0 && nu < 0.5);
-    bool hasKFileMat = (baseMesh_.getMaterialCount() > 0);
-
-    // Helper: resolve material for this part
-    auto getPartMaterial = [&](double& matE, double& matNu) {
-        matE = 0; matNu = 0;
-        if (hasYamlMat) {
-            matE = E; matNu = nu;
-        } else if (hasKFileMat) {
-            auto partIt = baseMesh_.parts.find(op.targetPid);
-            if (partIt != baseMesh_.parts.end()) {
-                const MaterialData* matData = baseMesh_.getMaterial(partIt->second.materialId);
-                if (matData && matData->E > 0) {
-                    matE = matData->E;
-                    matNu = matData->nu;
-                }
-            }
-        }
-    };
+    // 4. Compute reverse stress for dynain — 재질을 못 찾으면 멈춘다(단독 squeeze 와 같은 rc 1 · 2026-12-23 — 예전엔 말없이 응력 없는 덱을 냈다)
+    std::map<int, MaterialData> mats;
+    if (!stressMaterials("squeeze", {op.targetPid}, E, nu, mats)) return false;
+    const double matE = mats.at(op.targetPid).E, matNu = mats.at(op.targetPid).nu;
 
     // 4a. Base model elements — 솔리드만(셸 · 두께 셸은 위에서 센 대로 뛴다)
     for (int eid : basePartElemIds) {
         const auto* elem = baseMesh_.getElement(eid);
         if (!elem) continue;
         if (elem->type == ElementType::QUAD4 || baseMesh_.thickShellIds.count(eid)) continue;
-
-        double matE = 0, matNu = 0;
-        if (hasYamlMat) {
-            matE = E; matNu = nu;
-        } else if (hasKFileMat) {
-            const MaterialData* matData = baseMesh_.getElementMaterial(*elem);
-            if (matData && matData->E > 0) {
-                matE = matData->E;
-                matNu = matData->nu;
-            }
-        }
-        if (matE <= 0) continue;
 
         StrainTensor reverseStrain(-op.eps_x, -op.eps_y, -op.eps_z, 0.0, 0.0, 0.0);
         StressTensor stress = StressTensor::fromStrain(reverseStrain, matE, matNu);
@@ -2451,9 +2439,6 @@ bool ModelAssembler::applySqueezeImpl(const SqueezeOperation& op, double E, doub
         if (ae.pid == op.targetPid && (ae.type == ElementType::QUAD4 || ae.isTshell)) addedNonSolid.insert(ae.id);
     for (int eid : addedPartElemIds) {
         if (addedNonSolid.count(eid)) continue;
-        double matE = 0, matNu = 0;
-        getPartMaterial(matE, matNu);
-        if (matE <= 0) continue;
 
         StrainTensor reverseStrain(-op.eps_x, -op.eps_y, -op.eps_z, 0.0, 0.0, 0.0);
         StressTensor stress = StressTensor::fromStrain(reverseStrain, matE, matNu);
@@ -6913,27 +6898,14 @@ bool ModelAssembler::applyBendImpl(const BendOperation& op, double E, double nu,
     }
 
     // 5. Compute bending stress BEFORE deformation (use original positions)
-    bool hasYamlMat = (E > 0 && nu > 0 && nu < 0.5);
+    // 재질 — 파트마다 제 것. 하나라도 못 찾으면 멈춘다(2026-12-23 — 예전엔 말없이 응력 없는 덱을 냈고, 여러 파트면 첫 파트의 재질로 셈했다)
+    std::set<int> stressPids;
+    for (int eid : basePartElemIds) if (const auto* e = baseMesh_.getElement(eid)) stressPids.insert(e->partId);
+    for (const auto& ae : addedElements_) if (isTargetPid(ae.pid)) stressPids.insert(ae.pid);
+    std::map<int, MaterialData> mats;
+    if (!stressMaterials("bend", stressPids, E, nu, mats)) return false;
 
-    auto getPartMaterial = [&](double& matE, double& matNu) {
-        matE = 0; matNu = 0;
-        if (hasYamlMat) {
-            matE = E; matNu = nu;
-        } else {
-            // Use first target PID for material fallback
-            int lookupPid = targetPidSet.empty() ? 0 : *targetPidSet.begin();
-            auto partIt = baseMesh_.parts.find(lookupPid);
-            if (partIt != baseMesh_.parts.end()) {
-                const MaterialData* matData = baseMesh_.getMaterial(partIt->second.materialId);
-                if (matData && matData->E > 0) {
-                    matE = matData->E;
-                    matNu = matData->nu;
-                }
-            }
-        }
-    };
-
-    auto computeBendStress = [&](int eid, const int* nodeIds, int numNodes) {
+    auto computeBendStress = [&](int eid, int pid, const int* nodeIds, int numNodes) {
         // Compute element centroid from ORIGINAL (pre-bend) positions
         double cx = 0, cy = 0, cz = 0;
         int validNodes = 0;
@@ -6989,26 +6961,7 @@ bool ModelAssembler::applyBendImpl(const BendOperation& op, double E, double nu,
 
         StrainTensor strain(eps[0], eps[1], eps[2], eps[3], eps[4], eps[5]);
 
-        // Material
-        double matE, matNu;
-        if (hasYamlMat) {
-            matE = E; matNu = nu;
-        } else {
-            // Try element-specific material from base mesh
-            const auto* elem = baseMesh_.getElement(eid);
-            if (elem) {
-                const MaterialData* matData = baseMesh_.getElementMaterial(*elem);
-                if (matData && matData->E > 0) {
-                    matE = matData->E;
-                    matNu = matData->nu;
-                } else {
-                    getPartMaterial(matE, matNu);
-                }
-            } else {
-                getPartMaterial(matE, matNu);
-            }
-        }
-        if (matE <= 0) return;
+        const double matE = mats.at(pid).E, matNu = mats.at(pid).nu;
 
         // Stress sign convention
         StressTensor stress;
@@ -7035,13 +6988,13 @@ bool ModelAssembler::applyBendImpl(const BendOperation& op, double E, double nu,
     for (int eid : basePartElemIds) {
         const auto* elem = baseMesh_.getElement(eid);
         if (!elem) continue;
-        computeBendStress(eid, elem->nodeIds.data(), Element::NUM_NODES);
+        computeBendStress(eid, elem->partId, elem->nodeIds.data(), Element::NUM_NODES);
     }
 
     // 5b. Added elements
     for (const auto& ae : addedElements_) {
         if (isTargetPid(ae.pid)) {
-            computeBendStress(ae.id, ae.nodeIds.data(), 8);
+            computeBendStress(ae.id, ae.pid, ae.nodeIds.data(), 8);
         }
     }
 
@@ -9198,25 +9151,12 @@ bool ModelAssembler::applyIndentImpl(const IndentOperation& op, double E, double
     bool doStress = op.stress && (thickness > 1e-12 || (isShellPart && (shellThk > 0 || !ownT.empty())));
     if (doStress) {
         double nMid = (nMin + nMax) * 0.5;  // neutral surface
-        bool hasYamlMat = (E > 0 && nu > 0 && nu < 0.5);
+        // 재질을 못 찾으면 멈춘다(2026-12-23 — 예전엔 말없이 응력 없는 덱을 냈다). 응력이 필요 없으면 stress: false
+        std::map<int, MaterialData> mats;
+        if (!stressMaterials("indent", {op.targetPid}, E, nu, mats)) return false;
+        const double matE = mats.at(op.targetPid).E, matNu = mats.at(op.targetPid).nu;
         // For shell: effective half-thickness for curvature capping (셸은 요소마다 — 아래)
         const double partHalfThk = isShellPart && shellThk > 0 ? (shellThk * 0.5) : (thickness * 0.5);
-
-        auto getPartMaterial = [&](double& matE, double& matNu) {
-            matE = 0; matNu = 0;
-            if (hasYamlMat) {
-                matE = E; matNu = nu;
-            } else {
-                auto partIt = baseMesh_.parts.find(op.targetPid);
-                if (partIt != baseMesh_.parts.end()) {
-                    const MaterialData* matData = baseMesh_.getMaterial(partIt->second.materialId);
-                    if (matData && matData->E > 0) {
-                        matE = matData->E;
-                        matNu = matData->nu;
-                    }
-                }
-            }
-        };
 
         // Helper: compute kappa decomposition and strain from d_neutral
         auto computeStrainFromCurvature = [&](double hpp, const Vec2& gradient,
@@ -9288,26 +9228,6 @@ bool ModelAssembler::applyIndentImpl(const IndentOperation& op, double E, double
             double hppMax = strainLimit / halfThk;
             if (hpp > hppMax) hpp = hppMax;
             else if (hpp < -hppMax) hpp = -hppMax;
-
-            // Material
-            double matE, matNu;
-            if (hasYamlMat) {
-                matE = E; matNu = nu;
-            } else {
-                const auto* elem = baseMesh_.getElement(eid);
-                if (elem) {
-                    const MaterialData* matData = baseMesh_.getElementMaterial(*elem);
-                    if (matData && matData->E > 0) {
-                        matE = matData->E;
-                        matNu = matData->nu;
-                    } else {
-                        getPartMaterial(matE, matNu);
-                    }
-                } else {
-                    getPartMaterial(matE, matNu);
-                }
-            }
-            if (matE <= 0) return;
 
             if (elemIsShell) {
                 // Shell: compute top (T=+1, d=+thk/2) and bottom (T=-1, d=-thk/2)
@@ -9494,6 +9414,13 @@ bool ModelAssembler::applyFormStrain(const FormStrainOperation& op) {
                std::to_string(o->second.n) + " 개" + (secT > 0 ? " · 나머지는 섹션 T1 " + std::to_string(secT) : std::string()) + ")";
     };
 
+    // 재질은 주 덱 · 앞 단계가 더한 블록 · 인클루드에서 찾는다(2026-12-23 — 예전엔 인클루드의 *MAT_024 를 항복 응력이 없는 것으로 보았다)
+    std::map<int, std::string> noMat;
+    std::set<int> matPids;
+    for (const auto& [pid, part] : baseMesh_.parts)
+        if (op.targetPid > 0 ? pid == op.targetPid : baseMesh_.shellSections.count(part.sectionId) || own.count(pid)) matPids.insert(pid);
+    const auto partMats = partMaterialsIn(rawLines_, incl_, addedKeywordBlocks_, matPids, noMat);
+
     if (op.targetPid > 0) {
         // Single part mode
         auto partIt = baseMesh_.parts.find(op.targetPid);
@@ -9505,8 +9432,12 @@ bool ModelAssembler::applyFormStrain(const FormStrainOperation& op) {
         const auto& part = partIt->second;
 
         // Get material for SIGY
-        auto matIt = baseMesh_.materials.find(part.materialId);
-        if (matIt == baseMesh_.materials.end() || matIt->second.sigy <= 0) {
+        auto matIt = partMats.find(op.targetPid);
+        if (matIt == partMats.end()) {
+            infoMessages.push_back("  [WARN] FormStrain: PID " + std::to_string(op.targetPid) + " - skipped — " + noMat.at(op.targetPid));
+            return true;
+        }
+        if (matIt->second.sigy <= 0) {
             infoMessages.push_back("  FormStrain: PID " + std::to_string(op.targetPid) +
                 " has no yield stress (SIGY) - skipped");
             return true;
@@ -9577,8 +9508,11 @@ bool ModelAssembler::applyFormStrain(const FormStrainOperation& op) {
             if (thickness <= 0 && !own.count(pid)) continue;
 
             // Check: material with SIGY?
-            auto matIt = baseMesh_.materials.find(part.materialId);
-            if (matIt == baseMesh_.materials.end()) continue;
+            auto matIt = partMats.find(pid);
+            if (matIt == partMats.end()) {
+                infoMessages.push_back("  [WARN] FormStrain: PID " + std::to_string(pid) + " - skipped — " + noMat.at(pid));
+                continue;
+            }
             if (matIt->second.sigy <= 0) continue;
             if (ownBadRefused(pid)) return false;
 
@@ -23672,6 +23606,94 @@ std::map<int, int> ModelAssembler::addedPartSections() const {
         });
     }
     return out;
+}
+
+std::map<int, MaterialData> ModelAssembler::partMaterialsIn(const std::vector<std::string>& mainLines, const include_closure::Closure& incl,
+                                                            const std::vector<std::string>& added, const std::set<int>& pids, std::map<int, std::string>& why) {
+    // *PART · *MAT 블록만 추려 리더로 읽는다(값을 읽는 규칙은 리더 하나) — 앞 단계가 바꾼 재질(matswap · matdb)도 지금 줄에서 보인다
+    std::vector<std::string> head;
+    for (const auto& l : mainLines)
+        if (isKeywordCardLine(l)) { head.push_back(l); break; }
+    const auto cards = [](const std::vector<std::string>& L, std::vector<std::string>& out) {
+        bool on = false;
+        const size_t end = deckscan::firstEndLine(L);
+        for (size_t i = 0; i < end && i < L.size(); ++i) {
+            if (deckscan::isKeywordLine(L[i])) {
+                const std::string u = mw_upper(L[i]);
+                on = u.rfind("*PART", 0) == 0 || u.rfind("*MAT", 0) == 0;
+            }
+            if (on) out.push_back(L[i]);
+        }
+    };
+    const auto read = [](const std::vector<std::string>& L) {
+        try { return KFileReader().readLines(L, "*PART · *MAT"); } catch (const std::exception&) { return Mesh(); }
+    };
+    std::vector<std::vector<std::string>> texts(1, {"*KEYWORD"});   // 더한 블록(늘 표준 폭) · 주 덱 · 인클루드 — 앞의 것이 이긴다
+    for (const auto& b : added) cards(ma_blockLines(b), texts[0]);
+    texts.push_back(head);
+    cards(mainLines, texts[1]);
+    std::vector<Mesh> src{read(texts[0]), read(texts[1])};
+    std::string skipped;
+    const auto find = [&](int pid, int& mid) -> const MaterialData* {
+        mid = 0;
+        for (const auto& m : src)
+            if (const auto p = m.parts.find(pid); p != m.parts.end()) { mid = p->second.materialId; break; }
+        for (const auto& m : src)
+            if (const MaterialData* d = mid > 0 ? m.getMaterial(mid) : nullptr) return d;
+        return nullptr;
+    };
+    std::map<int, MaterialData> out;
+    for (int pid : pids) {
+        int mid = 0;
+        const MaterialData* d = find(pid, mid);
+        if (!(d && d->E > 0) && src.size() == 2 && !incl.files.empty()) {   // 인클루드는 주 덱에 없을 때만 읽는다
+            std::vector<std::string> far = head;
+            const int fw = deckFieldWidth(mainLines);
+            for (const auto& f : incl.files) {
+                if (!f.sign && hasKeywordCard(f.lines) && deckFieldWidth(f.lines) != fw) {   // 칸 자리를 단정할 수 없다(faceMesh · 절점 읽기와 같다)
+                    skipped += (skipped.empty() ? "" : " · ") + ("「" + f.path + "」");
+                    continue;
+                }
+                cards(f.lines, far);
+            }
+            src.push_back(read(far));
+            texts.push_back(far);
+            d = find(pid, mid);
+        }
+        if (d && d->E > 0) { out.emplace(pid, *d); continue; }
+        std::string kw;   // 정의한 카드 — 리더가 값을 읽지 않는 종류인가
+        for (const auto& T : texts)
+            for (const auto& b : matids::scan(T).blocks)
+                for (const auto& s : b.sets)
+                    if (kw.empty() && s.mid == mid) kw = mw_trim(T[b.keyword]);
+        why[pid] = mid <= 0      ? "*PART 카드에서 재질 번호를 읽지 못했다(카드가 없거나 *PART_COMPOSITE 다)"
+                   : kw.empty()  ? "MID " + std::to_string(mid) + " 을 정의한 *MAT 카드가 덱에도 인클루드에도 없다"
+                   : d != nullptr ? "MID " + std::to_string(mid) + "(" + kw + ")의 E 가 0 이다"
+                                  : "MID " + std::to_string(mid) + "(" + kw + ")의 탄성 계수를 읽지 못했다";
+        if (!skipped.empty()) why[pid] += " · 칸 폭이 주 덱과 다른 인클루드 " + skipped + " 는 읽지 않았다";
+        if (const std::string gap = include_closure::unreadText(incl, nullptr); !gap.empty()) why[pid] += " · " + gap;
+    }
+    return out;
+}
+
+std::string ModelAssembler::noMaterialText(const std::string& opName, const std::map<int, std::string>& why) {
+    std::string s;
+    for (const auto& [pid, w] : why) s += (s.empty() ? "" : " / ") + ("PID " + std::to_string(pid) + ": " + w);
+    return opName + ": 초기 응력을 셀 재질을 찾지 못했다 — " + s +
+           ". 맨 위 `material:` 아래 E · nu(0 보다 크고 0.5 보다 작다)를 주거나 그 파트의 재질을 *MAT_ELASTIC(· 024 · 020 · 006 · 027)으로 적으십시오 — "
+           "출력 파일을 쓰지 않았습니다";
+}
+
+bool ModelAssembler::stressMaterials(const std::string& opName, const std::set<int>& pids, double E, double nu, std::map<int, MaterialData>& out) {
+    if (E > 0 && nu > 0 && nu < 0.5) {
+        for (int p : pids) out.emplace(p, MaterialData(0, E, nu));
+        return true;
+    }
+    std::map<int, std::string> why;
+    out = partMaterialsIn(rawLines_, incl_, addedKeywordBlocks_, pids, why);
+    if (why.empty()) return true;
+    errorMessage_ = noMaterialText(opName, why);
+    return false;
 }
 
 bool ModelAssembler::setAddedPartSection(int pid, int newSec) {

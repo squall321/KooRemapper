@@ -72,6 +72,12 @@ public:
     bool partsPresent(const std::vector<int>& pids, const std::string& opName, bool refOnly = false);
     // 같은 규칙을 단독 명령에서 — 조립기를 거치지 않는 squeeze · contact · optimize · tetremesh · ale · merge · map 이 쓴다. 없는 번호(0 이하 포함)가 있으면 멈출
     //   까닭 글, 다 있으면 빈 글. mesh 는 그 명령이 이미 읽은 메시(없으면 필요할 때만 읽는다)
+    // 파트의 재질 값(E · nu · SIGY) — 같은 실행의 앞 단계가 더한 블록(added) · 주 덱 · 인클루드의 *PART 와 *MAT 에서 이 차례로 찾는다. 값은 리더가 읽는 다섯
+    //   종류뿐이다. 못 찾은 파트는 돌려주는 표에 없고 why 에 까닭이 있다(단독 squeeze 도 쓴다 · 2026-12-23)
+    static std::map<int, MaterialData> partMaterialsIn(const std::vector<std::string>& mainLines, const include_closure::Closure& incl,
+                                                       const std::vector<std::string>& added, const std::set<int>& pids, std::map<int, std::string>& why);
+    // why(위)를 op 의 오류 글로 — 「<op>: 초기 응력을 셀 재질을 찾지 못했다 — …」
+    static std::string noMaterialText(const std::string& opName, const std::map<int, std::string>& why);
     static std::string missingPartsWhy(const std::string& opName, const std::vector<int>& pids, const std::string& modelPath, const Mesh* mesh,
                                        bool refOnly = false);
     // ★한 실행의 잇기(사용자 결정 F2-2 · 2026-12-05) — assemble 실행기가 처리 하나가 끝날 때마다 부른다. 그 처리가 더한 요소(솔리드 · 셸)와 차수를
@@ -191,6 +197,8 @@ public:
     // ★같은 실행의 앞 op 이 지은 새 파트(주 덱 *PART 에 없다 — 그 *PART · 섹션은 덧붙인 블록 addedKeywordBlocks_ 에 있다)의 SECID — 덧붙인 블록의
     //   *PART 묶음이 정한 PID → SECID(R4 · R7 · 2026-12-12). setAddedPartSection 은 그 *PART 카드의 SECID 칸을 newSec 으로 고쳐 쓴다(못 찾으면 false)
     std::map<int, int> addedPartSections() const;
+    // 응력을 셀 파트마다의 재질 — 맨 위 material: 이 있으면(E > 0 · 0 < nu < 0.5) 모두 그것, 없으면 파트의 재질. 하나라도 못 찾으면 까닭 글로 false
+    bool stressMaterials(const std::string& opName, const std::set<int>& pids, double E, double nu, std::map<int, MaterialData>& out);
     bool setAddedPartSection(int pid, int newSec);
     // 같은 규칙의 재질 축 — 대상 MID 가 인클루드에만 정의돼 있으면 멈춘다(matdb · matswap).
     bool materialsReachable(const std::vector<int>& mids, const std::string& opName);

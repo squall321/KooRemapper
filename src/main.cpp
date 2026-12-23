@@ -1255,7 +1255,7 @@ static bool printLegacyHelp(ConsoleOutput& console, const std::string& helpCmd) 
         console.println("YAML Config Format:");
         console.println("  base_model: flat.k");
         console.println("  output: bent");
-        console.println("  material:                  # optional E, nu (default: the part's *MAT_ELASTIC)");
+        console.println("  material:                  # optional E, nu (default: each part's own *MAT; exit 1 when none)");
         console.println("    E: 210000");
         console.println("    nu: 0.3");
         console.println("  operations:");

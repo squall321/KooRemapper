@@ -173,7 +173,21 @@ int runSqueeze(const std::string& meshFile, const std::string& configFile,
 
     // Determine material source
     bool hasYamlMaterial = config.hasMaterial();
-    bool hasKFileMaterial = (mesh.getMaterialCount() > 0);
+    // 파트의 재질 — 주 덱 · 인클루드(assemble 과 같은 읽기). 하나라도 못 찾으면 멈춘다(2026-12-23 — 예전엔 덱에 다른 재질이 있으면 그 파트의 응력을 말없이 뺐다)
+    std::map<int, MaterialData> partMats;
+    std::map<int, std::string> noMat;
+    if (!hasYamlMaterial && !config.strainMode) {
+        std::set<int> need;
+        for (const auto& pc : config.parts) if (!pc.hasSwelling()) need.insert(pc.pid);
+        std::vector<std::string> L;
+        {
+            std::ifstream mf(meshFile);
+            KooRemapper::yamlSkipBOM(mf);   // 맨 앞 BOM 은 건너뛴다(리더와 같다) — 안 떼면 `*KEYWORD LONG=Y` 를 못 알아봐 칸 폭이 틀린다
+            for (std::string l; std::getline(mf, l);) { if (!l.empty() && l.back() == '\r') l.pop_back(); L.push_back(l); }
+        }
+        partMats = ModelAssembler::partMaterialsIn(L, KooRemapper::include_closure::read(meshFile, L), {}, need, noMat);
+    }
+    bool hasKFileMaterial = (mesh.getMaterialCount() > 0 || !partMats.empty());
 
     if (hasYamlMaterial) {
         std::ostringstream oss;
@@ -189,6 +203,7 @@ int runSqueeze(const std::string& meshFile, const std::string& configFile,
         console.info("Add 'material:' section to YAML, include *MAT_ELASTIC in K-file, or set strain_mode: true");
         return 1;
     }
+    if (!noMat.empty()) { console.error(ModelAssembler::noMaterialText("squeeze", noMat)); return 1; }
 
     // Track shared nodes
     std::set<int> allSqueezeNodes;
@@ -393,12 +408,9 @@ int runSqueeze(const std::string& meshFile, const std::string& configFile,
             if (hasYamlMaterial) {
                 matE = config.E;
                 matNu = config.nu;
-            } else {
-                const MaterialData* matData = mesh.getElementMaterial(elem);
-                if (matData && matData->E > 0) {
-                    matE = matData->E;
-                    matNu = matData->nu;
-                }
+            } else if (const auto m = partMats.find(elem.partId); m != partMats.end()) {
+                matE = m->second.E;
+                matNu = m->second.nu;
             }
 
             if (matE <= 0) { results.invalidElements++; continue; }
