@@ -77,7 +77,7 @@ struct ShellCard {
     std::vector<std::string> lost;        // 옮길 자리가 없는 칸
 };
 
-// 시험 곡선으로 준 고무(181) · 폼(057 · 181)을 대신할 작은 변형의 탄성(사용자 결정 2026-12-23) — as 의 ro · e · pr · noElastic · how 와 그 셈이 쓴 곡선 · 표의 블록
+// 시험 곡선으로 준 고무(027 · 077 · 181) · 폼(057 · 181)을 대신할 작은 변형의 탄성(사용자 결정 2026-12-23) — as 의 ro · e · pr · noElastic · how 와 그 셈이 쓴 곡선 · 표의 블록
 struct SmallStrain { Material as; std::set<int> curves; };
 
 struct Hourglass { int block = -1, ihq = 0; double qm = 0, q1 = 0, q2 = 0; };
@@ -89,7 +89,7 @@ struct Physics {
     std::string noCurve(int lcid) const;  // curves 에 없는 번호의 까닭 — 다른 꼴로 정의했거나 덱에 없다(덱 결함)
     std::map<int, Law> laws;              // MID → 거동
     std::map<int, std::string> unread;    // MID → 이 판이 아는 재질인데 이 카드는 옮길 수 없는 까닭
-    std::map<int, SmallStrain> small;     // MID → 181 · 057 을 대신할 탄성(거동을 읽지 못한 카드도)
+    std::map<int, SmallStrain> small;     // MID → 그 고무 · 폼을 대신할 탄성(거동을 읽지 못한 카드도)
     std::map<int, ShellCard> shells;      // SECID → *SECTION_SHELL · *SECTION_TSHELL
     std::map<int, ShellCard> composites;  // PID → *PART_COMPOSITE
     std::map<int, Hourglass> hourglass;   // HGID

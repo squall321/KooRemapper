@@ -9168,14 +9168,19 @@ UG = Abaqus Analysis User's Guide 2016, ER = ANSYS Element Reference 18.2, gmsh 
 
 - 대신 넣기 — OpenRadioss 는 같은 번호 · 같은 제목의 `*MAT_ELASTIC` 을 그 자리에 넣고 넣은 값을 `target_detail.elastic_substitutes` 에 적는다. Abaqus · ANSYS 는 그 값의
   `*ELASTIC` · `MP` 를 쓰고 `target_detail.materials[].as` 에 `substitute_elastic` 이라 적는다. 원래 카드는 어느 쪽이든 `dropped` 다(Gmsh 에는 재질이 없다). 세 값이 어느 칸에 있는지는 재질마다의 표(`src/export/rules/materials.inc` — Vol_II 줄 번호가 출처)로 읽고, 표에
-  없는 재질 · 곡선으로 준 값 · E 가 없는 재질(`*MAT_ANISOTROPIC_ELASTIC` …)이면 까닭과 함께 rc 1 이다(ANSYS 의 181 · 057 은 다음 줄). 거절당하는 솔리드 섹션(PERI · EFG · SPG)은 여느
+  없는 재질 · 곡선으로 준 값 · E 가 없는 재질(`*MAT_ANISOTROPIC_ELASTIC` …)이면 까닭과 함께 rc 1 이다(ANSYS 의 시험 곡선 고무 · 폼은 다음 줄). 거절당하는 솔리드 섹션(PERI · EFG · SPG)은 여느
   솔리드(ELFORM 1)로 바꾼다.
-- ANSYS 의 시험 곡선 고무(181) · 폼(057 · 181 의 0 < PR < 0.49)(사용자 결정 2026-12-23) — 「탄성으로 대신 넣는다 — 응력-변형률 곡선의 처음 기울기나 카드의 값에서 셈한 탄성을
+- ANSYS 의 시험 곡선 고무(027 · 077 · 181) · 폼(057 · 181 의 0 < PR < 0.49)(사용자 결정 2026-12-23) — 「탄성으로 대신 넣는다 — 응력-변형률 곡선의 처음 기울기나 카드의 값에서 셈한 탄성을
   넣어 파일을 쓰고, 보고에 「못 옮김」 으로 세며 셈한 값과 까닭을 적는다. 큰 변형 거동은 달라지므로 재질은 ANSYS 에서 직접 넣어야 한다.」 셈은 이렇다(근거는 Vol_II).
   - 181 고무 — 시편 치수로 나눈 시험 곡선의 처음 기울기 S 로 G = S/3, 부피 탄성은 KM(선형 부피 탄성 계수)이다. E = 9·KM·G/(3·KM+G), 푸아송비 = (3·KM−2·G)/(2·(3·KM+G)). 속도마다의 표는 가장 느린 곡선이다.
   - 181 폼 — E = S, 푸아송비 = 카드의 PR(KM 은 시간 간격과 접촉에만 쓰인다).
+  - 027 · 077 — 상수를 시험 곡선에 맞추는 꼴(027 의 LCID · 077 의 N > 0)만이다. 상수를 카드에 적은 꼴은 제 카드로 옮긴다(54.7). 시편 치수로 나눈 곡선의 처음 기울기 S 로
+    단축은 G = S/3, 077_O 의 DATA 2(이축)는 G = S/6, DATA 3(순수 전단)은 G = S/4 다 — 비압축 고무의 작은 변형에서 나오는 비다. 이축 · 평면 곡선(LCBI · LCPL)을 비중과 함께 주면 LCID1 은
+    단축이다. 푸아송비 = 카드의 PR(음수면 절댓값), E = 2·G·(1+PR) 이고, 077 의 D1 > 0 이면 PR 대신 부피 탄성 2/D1 로 181 처럼 셈한다. LS-DYNA 는 곡선 전체에 상수를 맞추므로 그 G 는
+    여기의 값과 다를 수 있다 — 맞춘 상수는 d3hsp 에 있다.
   - 057 — E = 압축 곡선의 처음 기울기(LS-DYNA 가 음해법에서 E 로 쓰는 값)이고, 그 기울기를 구하지 못하면(온도마다의 표 · 덱에 없는 곡선 · 처음이 평평함) 카드의 E(인장의 탄성 계수)다. 눌러도 옆으로 퍼지지 않아 푸아송비는 0 이다.
-  - 셈할 수 없으면(181 의 곡선이 덱에 없음 · 기울기 0 이하 · 고무의 KM 0 · 밀도 0 · 그 칸이 `&변수`) 지금처럼 rc 1 이다. 셈에만 쓴 곡선도 `dropped` 로 말한다.
+  - 셈할 수 없으면(고무의 곡선이 덱에 없음 · 곡선 번호 칸이 정수가 아님 · 기울기 0 이하 · 181 의 KM 0 · 027 · 077 의 PR 이 0 이하이거나 0.5 이상 · 시험 종류를 알 수 없음 · 밀도 0 · 그 칸이
+    `&변수`) 추측하지 않고 rc 1 이다. 셈에만 쓴 곡선도 `dropped` 로 말한다.
 - 유리 — `*SECTION_SOLID_PERI` · ELFORM 48 · `*MAT_ELASTIC_PERI` 의 파트. 페리다이나믹스는 요소마다 절점이 따로라 그대로 내면 조각조각 떨어진 메시가 된다. 네 대상 모두
   그 파트 안에서만 같은 자리 절점을 작은 번호 하나로 합친다. 문턱은 그 파트의 가장 짧은 변의 0.001 배이고, 한 요소의 두 절점이 겹치게 되는 절점은 합치지 않는다. 세트 ·
   구속이 가리키던 번호도 남은 절점으로 바꾼다. 합친 수와 문턱은 `parts[].joined_nodes` · `join_tolerance` 에 있다.
@@ -9226,8 +9231,8 @@ OpenRadioss 는 값을 풀어 그 자리에 적고(§54.4) 풀지 못한 카드�
 | `*MAT_RIGID` | `*RIGID BODY` + 새 기준 절점 + `*BOUNDARY`(근사) | 탄성 + 새 파일럿 절점의 다점 구속 + `D`(근사 — 54.8) |
 | `*MAT_024`(LCSS 곡선 · 표 · EPS/ES · SIGY/ETAN · C/P · LCSR · FAIL) | `*PLASTIC`(RATE) · `*RATE DEPENDENT` · `*DAMAGE INITIATION` | `TB,PLASTIC,,,,MISO` · `TB,RATE,,,,PERZYNA`. 표는 가장 느린 곡선만, LCSR · FAIL 은 `dropped` |
 | `*MAT_003` | BETA 1 `*PLASTIC` · 0 `HARDENING=KINEMATIC` · 그 사이 COMBINED(C = (1−BETA)·Ep). BETA 0 에 C · P 가 있으면 COMBINED(크기 몫 0) + `*RATE DEPENDENT` — KINEMATIC 에는 붙일 수 없다 | MISO · KINH · CHABOCHE + MISO(근사). BETA 0 에 C · P 가 있으면 CHABOCHE + 평평한 MISO + `TB,RATE,,,,PERZYNA` — KINH 와는 짝이 없다 |
-| `*MAT_027` | `*HYPERELASTIC, MOONEY-RIVLIN`(부피 식이 달라 근사) | `TB,HYPER,,,2,MOONEY`(같다) |
-| `*MAT_077_H` · `077_O` | POLYNOMIAL(C11 · C20 차례를 바꾼다) · OGDEN(μ = MU·ALPHA/2) · 이완은 `MODULI=LONG TERM` + PRONY(근사) | MOONEY 5 · 9 항 · OGDEN(MU 그대로) · 이완은 상수를 t = 0 의 값으로 키워 PRONY(근사) |
+| `*MAT_027` | `*HYPERELASTIC, MOONEY-RIVLIN`(부피 식이 달라 근사) | `TB,HYPER,,,2,MOONEY`(같다). LCID 로 상수를 맞추는 꼴은 `dropped` — 곡선의 처음 기울기와 PR 의 탄성(§54.4) |
+| `*MAT_077_H` · `077_O` | POLYNOMIAL(C11 · C20 차례를 바꾼다) · OGDEN(μ = MU·ALPHA/2) · 이완은 `MODULI=LONG TERM` + PRONY(근사) | MOONEY 5 · 9 항 · OGDEN(MU 그대로) · 이완은 상수를 t = 0 의 값으로 키워 PRONY(근사). N > 0 으로 상수를 맞추는 꼴은 `dropped` — 곡선의 처음 기울기와 PR(또는 D1)의 탄성(§54.4) |
 | `*MAT_181`(PR 0 또는 0.49 이상) | `*HYPERELASTIC, MARLOW` + `*UNIAXIAL TEST DATA` 의 인장 쪽 + `*VOLUMETRIC TEST DATA`(근사) | `dropped` — 곡선의 처음 기울기와 KM 으로 셈한 탄성(§54.4) |
 | `*MAT_181`(0 < PR < 0.49 — 폼) | `*HYPERFOAM, TEST DATA INPUT, POISSON=PR` + 시험 곡선 전체(근사) | `dropped` — 곡선의 처음 기울기와 PR 의 탄성(§54.4) |
 | `*MAT_057` | 명시 덱 `*LOW DENSITY FOAM` + 압축 곡선 · 인장은 E 의 직선 · TC 는 `TENSION CUTOFF`(근사). 암시 덱 `*HYPERFOAM, TEST DATA INPUT` 에 압축만(근사). HU < 1 · ED · REF 는 `dropped` | `dropped` — 압축 곡선의 처음 기울기(없으면 카드의 E) · 푸아송비 0 의 탄성(§54.4) |

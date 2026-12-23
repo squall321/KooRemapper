@@ -596,7 +596,7 @@ def section_h(binary, wd):
 
 
 def section_j(binary, wd):
-    print("[J ANSYS — 시험 곡선으로 준 고무(181) · 폼(57 · 181)은 셈한 탄성으로 대신한다(사용자 결정 2026-12-23)]")
+    print("[J ANSYS — 시험 곡선으로 준 고무(27 · 77 · 181) · 폼(57 · 181)은 셈한 탄성으로 대신한다(사용자 결정 2026-12-23)]")
     one = [("SOLID", 1, 1)]
     test = [(-.4, -4.0), (-.1, -.65), (0, 0), (.1, .55), (.6, 2.3), (1.5, 5.0)]      # 처음 기울기 5.5
     r181 = lambda km=2000.0, pr="", ro=1e-9, sp=(2.0, 4.0, .5), lc=9, kw="*MAT_SIMPLIFIED_RUBBER/FOAM\n", tail="": \
@@ -608,6 +608,13 @@ def section_j(binary, wd):
     push = curve(9, squeeze, sfo=2.0)                                                 # 처음 기울기 1.0
     table = lambda pts: "*DEFINE_TABLE\n" + c10(9) + "\n%20.6g\n%20.6g\n" % (.01, 10) + curve(11, pts) + curve(12, [(x, 3 * y) for x, y in pts])
     away, c20 = "&hu", lambda *v: "".join("%20s" % x for x in v)
+    M27, M77H, M77O = "*MAT_MOONEY-RIVLIN_RUBBER\n", "*MAT_HYPERELASTIC_RUBBER\n", "*MAT_OGDEN_RUBBER\n"
+    # 상수를 시험 곡선에 맞추는 꼴 — 27 은 LCID · 77 은 N > 0(PR < 0 이면 Card 2 가 먼저다)
+    r27 = lambda pr=.495, sp=(2.0, 4.0, .5), lc=9, ro=1e-9, kw=M27, ab=("", ""): SOLID + kw + c10(1, ro, pr, *ab) + "\n" + c10(*sp, lc) + "\n"
+    r77 = lambda kw, pr=.495, sp=(2.0, 4.0, .5), lc=9, data="", two=None, n=2, ro=1e-9, more=(): \
+        SOLID + kw + c10(1, ro, pr, n, *more) + "\n" + (c10(*two) + "\n" if two else "") + c10(*sp, lc, data) + "\n"
+    byPr = lambda s=5.5, nu=.495, times=3: (2 * s / times * (1 + nu), nu, 1e-9)       # G = S/3(단축) · S/6(이축) · S/4(순수 전단)
+    byD1 = lambda d1, s=5.5: rubber(2 / d1, s) + (1e-9,)                              # K = 2/D1
 
     cases = [("181 고무 — 시편 치수로 나눈 처음 기울기와 KM", r181() + bent, rubber(2000.0) + (1e-9,), ("처음 기울기 5.5", "KM 2000", "곡선 9")),
              ("181 고무 — 번호 이름 · 제목 · 배율", r181(km=30.0, sp=(1.0, 1.0, 1.0), kw="*MAT_181_TITLE\nseal\n") + curve(9, test, sfo=2.0), rubber(30.0, 11.0) + (1e-9,), ("처음 기울기 11",)),
@@ -626,25 +633,51 @@ def section_j(binary, wd):
              ("181 — _WITH_FAILURE 의 첫 두 줄도 같다", r181(kw="*MAT_SIMPLIFIED_RUBBER/FOAM_WITH_FAILURE\n", tail=c10(1.0, 2.0) + "\n") + bent, rubber(2000.0) + (1e-9,), ("처음 기울기 5.5",)),
              ("181 — 키워드의 + (LONG 줄)", SOLID + "*MAT_SIMPLIFIED_RUBBER/FOAM +\n" + c20(1, 1e-9, 2000.0) + "\n" + c20(2.0, 4.0, .5, 9) + "\n" + bent, rubber(2000.0) + (1e-9,), ("처음 기울기 5.5",)),
              ("57 — 제목 · 카드의 E 가 변수여도 곡선으로 셈한다", f57(e=away, kw="*MAT_LOW_DENSITY_FOAM_TITLE\nfoam\n") + push, (1.0, 0, 6e-11), ("처음 기울기",)),
-             ("57 — 다른 칸이 변수여도 E 는 셈한다", f57(more=("", away)) + push, (1.0, 0, 6e-11), ("처음 기울기",))]
+             ("57 — 다른 칸이 변수여도 E 는 셈한다", f57(more=("", away)) + push, (1.0, 0, 6e-11), ("처음 기울기",)),
+             ("27 — 시편 치수로 나눈 처음 기울기와 카드의 PR", r27() + bent, byPr(), ("단축 시험 곡선 9", "처음 기울기 5.5", "세 배", "카드의 PR")),
+             ("27 — 번호 이름 · 제목 · 배율 · 치수 0 은 1", r27(pr=.4997, sp=("", "", ""), kw="*MAT_027_TITLE\nseal\n") + curve(9, test, sfo=2.0), byPr(11.0, .4997), ("처음 기울기 11",)),
+             ("27 — A · B 가 함께 적혀 있어도(변수여도) 곡선이 이긴다", r27(ab=(away, 9.0)) + bent, byPr(), ("처음 기울기 5.5",)),
+             ("27 — 키워드의 + (LONG 줄)", SOLID + M27[:-1] + " +\n" + c20(1, 1e-9, .495) + "\n" + c20(2.0, 4.0, .5, 9) + "\n" + bent, byPr(), ("처음 기울기 5.5",)),
+             ("27 — 압축만 잰 곡선", r27(sp=(1.0, 1.0, 1.0)) + curve(9, [(-.4, -4.0), (-.1, -.65), (0, 0)]), byPr(6.5), ("처음 기울기 6.5",)),
+             ("77_H — 단축(DATA 0) · 다른 칸이 변수여도", r77(M77H, more=("", away)) + bent, byPr(), ("단축 시험 곡선 9", "처음 기울기 5.5", "세 배", "카드의 PR")),
+             ("77_H — 번호 이름 · 제목 · DATA 1", r77("*MAT_077_H_TITLE\nseal\n", data=1) + bent, byPr(), ("단축",)),
+             ("77_H — 쉼표 줄", SOLID + "*MAT_077_H\n1,1.0E-9,0.495,1\n2.0,4.0,0.5,9\n" + bent, byPr(), ("처음 기울기 5.5",)),
+             ("77_O — 단축(DATA 빈 칸)", r77(M77O) + bent, byPr(), ("단축 시험 곡선 9", "세 배")),
+             ("77_O — 이축(DATA 2)은 여섯 배", r77(M77O, data=2) + bent, byPr(times=6), ("등이축 시험 곡선 9", "여섯 배")),
+             ("77_O — 순수 전단(DATA 3)은 네 배", r77("*MAT_077_O\n", data=3) + bent, byPr(times=4), ("순수 전단 시험 곡선 9", "네 배")),
+             ("77_O — PR 이 음수면 둘째 줄은 Card 2 이고 PR 은 절댓값", r77(M77O, pr=-.495, data=3, two=(7, 0, 0, 0, 0)) + bent, byPr(times=4), ("네 배", "카드의 PR")),
+             ("77_O — 이축 곡선과 함께 맞추면 LCID1 은 단축이다(DATA 는 쓰이지 않는다)", r77(M77O, pr=-.495, data=2, two=(0, 9, 0, 1.0)) + bent, byPr(), ("단축 시험 곡선 9", "세 배")),
+             ("77_H — 평면 곡선과 함께 맞춰도 같다", r77(M77H, pr=-.495, data=3, two=(0, 0, 9, 0, .5)) + bent, byPr(), ("단축 시험 곡선 9", "세 배")),
+             ("77_H — D1 이 있으면 PR 대신 부피 탄성 계수 2/D1", r77(M77H, pr=-.4, two=(0, 0, 0, 0, 0, .1)) + bent, byD1(.1), ("2/D1", "20 ", "처음 기울기 5.5")),
+             ("77_O — D1 이 있으면 PR 은 쓰지 않아 0.5 밖이어도 된다", r77(M77O, pr=-1.0, two=(0, 0, 0, 0, 0, .1)) + bent, byD1(.1), ("2/D1",))]
     for name, cards, (e, nu, ro), words in cases:
         rc, text, rep = run(binary, wd, "ansys", deck(one, cards))
         kw = [x["keyword"] for x in rep["cards"] if x["keyword"].startswith("*MAT_")][0]
         b, w = Cdb(text) if text else None, why(rep, kw)
         check("J-1 ★%s" % name, rc == 3 and b and close(b.mp["EX", 1], e) and close(b.mp.get(("PRXY", 1), -9), nu) and close(b.mp["DENS", 1], ro) and not b.tb and card(rep, kw)["class"] == "dropped", (rc, rep["error"], b and b.mp, e, nu))
         check("J-2 ★%s — 셈한 값과 까닭, 재질을 직접 넣어야 한다는 말" % name, all(x in w for x in words + ("대신 탄성 재질(", "E %.6g " % e, "푸아송비 %.6g)" % nu, "큰 변형", "ANSYS 에서 직접")), w)
-    rc, text, rep = run(binary, wd, "ansys", deck(one, r181() + bent))
-    c = [x for x in rep["cards"] if x["keyword"] == "*DEFINE_CURVE"][0]
-    check("J-3 ★그 곡선은 탄성을 셈하는 데만 썼다고 말한다", c["class"] == "dropped" and "셈하는 데만" in " ".join(c["why"]) and "쓰지 않는 곡선" not in " ".join(c["why"]), c)
+    for name, cards in (("27", r27()), ("181", r181())):
+        rc, text, rep = run(binary, wd, "ansys", deck(one, cards + bent))
+        c = [x for x in rep["cards"] if x["keyword"] == "*DEFINE_CURVE"][0]
+        check("J-3 ★%s — 그 곡선은 탄성을 셈하는 데만 썼다고 말한다" % name, c["class"] == "dropped" and "셈하는 데만" in " ".join(c["why"]) and "쓰지 않는 곡선" not in " ".join(c["why"]), c)
     check("J-4 보고의 재질 줄은 substitute_elastic 이고 파트는 재질을 갖는다", rep["target_detail"]["materials"][0]["as"] == "substitute_elastic" and rep["target_detail"]["parts_without_material"] == [] and card(rep, "*PART")["class"] == "exact", rep["target_detail"]["materials"])
     for name, cards, word in (("181 — 곡선이 덱에 없다", r181(lc=77), "곡선"), ("181 — 처음 기울기가 0", r181(sp=(1.0, 1.0, 1.0)) + curve(9, [(0, 0), (.1, 0), (.6, 2.3)]), "기울기"), ("181 — 고무인데 KM 이 0", r181(km=0) + bent, "KM"),
-                              ("181 — 시편 길이가 변수", r181(sp=("&sgl", 1.0, 1.0)) + bent, "변수"), ("181 — 밀도가 없다", r181(ro=0) + bent, "밀도"), ("57 — 곡선도 E 도 없다", f57(e=0, lc=77), "E"), ("57 — 밀도가 없다", f57(ro=0) + push, "밀도")):
+                              ("181 — 시편 길이가 변수", r181(sp=("&sgl", 1.0, 1.0)) + bent, "변수"), ("181 — 밀도가 없다", r181(ro=0) + bent, "밀도"), ("57 — 곡선도 E 도 없다", f57(e=0, lc=77), "E"), ("57 — 밀도가 없다", f57(ro=0) + push, "밀도"),
+                              ("27 — 곡선이 덱에 없다", r27(lc=77), "곡선"), ("27 — 처음 기울기가 0", r27(sp=(1.0, 1.0, 1.0)) + curve(9, [(0, 0), (.1, 0), (.6, 2.3)]), "기울기"), ("27 — 밀도가 없다", r27(ro=0) + bent, "밀도(RO)"),
+                              ("27 — PR 0.5(비압축)", r27(pr=.5) + bent, "PR 0.5"), ("27 — PR 이 없다", r27(pr="") + bent, "PR"), ("27 — PR 이 변수", r27(pr=away) + bent, "변수"), ("27 — 시편 폭이 변수", r27(sp=(1.0, away, 1.0)) + bent, "변수"),
+                              ("77_H — 곡선 번호가 없다", r77(M77H, lc="") + bent, "LCID1"), ("77_H — 곡선 번호 칸이 정수가 아니다", r77(M77H, lc=8.6457) + bent, "8.6457"), ("77_H — 이축 자료는 이 카드에 없다", r77(M77H, data=2) + bent, "DATA 2"),
+                              ("77_O — 모르는 시험 종류", r77(M77O, data=4) + bent, "DATA 4"), ("77_O — 시험 종류가 변수", r77(M77O, data=away) + bent, "변수"),
+                              ("77_O — 이축 곡선은 있는데 비중이 0 이라 어느 말이 맞는지 모른다", r77(M77O, pr=-.495, data=2, two=(0, 9)) + bent, "DATA 2"), ("77_O — D1 이 변수", r77(M77O, pr=-.495, two=(0, 0, 0, 0, 0, away)) + bent, "변수")):
         rc, text, rep = run(binary, wd, "ansys", deck(one, cards))
-        check("J-5 ★%s: 셈할 수 없어 파일을 쓰지 않고 까닭을 말한다" % name, rc == 1 and not text and "FOAM 1" in (rep["error"] or "") and word in rep["error"].split("FOAM 1", 1)[-1], (rc, rep["error"]))
-    for name, cards in (("27", SOLID + "*MAT_MOONEY-RIVLIN_RUBBER\n" + c10(1, 1e-9, .495) + "\n" + c10(1.0, 1.0, 1.0, 9) + "\n" + curve(9, test)),
-                        ("77_O", SOLID + "*MAT_OGDEN_RUBBER\n" + c10(1, 1e-9, .495, 1) + "\n" + c10(1.0, 1.0, 1.0, 9) + "\n" + curve(9, test))):
-        rc, text, rep = run(binary, wd, "ansys", deck(one, cards))
-        check("J-6 %s 의 시험 곡선 꼴은 정한 것이 아니다 — 전처럼 파일을 쓰지 않는다" % name, rc == 1 and not text, (rc, rep["error"]))
+        check("J-5 ★%s: 셈할 수 없어 파일을 쓰지 않고 까닭을 말한다" % name, rc == 1 and not text and " 1 — " in (rep["error"] or "") and word in rep["error"].split(" 1 — ", 1)[-1], (rc, rep["error"]))
+    for name, kw, cards in (("27", M27, c10(1, 1e-9, .495, .75, .25) + "\n" + c10(1.0, 1.0, 1.0) + "\n"), ("77_H", M77H, c10(1, 1e-9, .495) + "\n" + c10(.75, .25) + "\n"),
+                            ("77_O", M77O, c10(1, 1e-9, .495) + "\n" + c10(2.0) + "\n" + c10(2.0) + "\n")):
+        rc, text, rep = run(binary, wd, "ansys", deck(one, SOLID + kw + cards + bent))
+        b = Cdb(text) if text else None
+        check("J-6 상수를 적은 %s 는 제 카드(TB,HYPER)로 옮긴다 — 탄성으로 바꾸지 않는다" % name, rc == 3 and b and ("HYPER", 1) in b.tb and ("EX", 1) not in b.mp and card(rep, kw[:-1])["class"] != "dropped" and
+              rep["target_detail"]["materials"][0]["as"] != "substitute_elastic", (rc, rep["error"], b and (b.tb, b.mp)))
+        rc, text, rep = run(binary, wd, "ansys", deck(one, SOLID + kw + cards.replace("0.495", "&pr  ") + bent))
+        check("J-7 상수를 적은 %s 를 읽지 못하면 전처럼 파일을 쓰지 않는다" % name, rc == 1 and not text and "나란히" in rep["error"], (rc, rep["error"]))
 
 
 def section_i(binary, wd):

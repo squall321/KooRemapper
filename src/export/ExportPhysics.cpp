@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
 
 namespace KooRemapper {
 namespace solver_export {
@@ -59,6 +60,7 @@ struct Reader {
     double testCurve(const Row& a, const Row& s, Law& k, std::string& bad, std::string& of);
     SmallStrain smallRubber(const Rows& d, int w);
     SmallStrain smallFoam(const Rows& d, int w);
+    std::optional<SmallStrain> smallFitted(const std::string& name, const Rows& d, int w);
     void setBulk(double g, double pr, Law& k, std::string& bad);
     void smallStrain(double g, Law& k);
     void relax(const Row& t, Law& k) const {                 // 고무 위에 얹는 이완 항 Gi · BETAi
@@ -407,6 +409,14 @@ void Reader::rubber77(bool ogden, const Rows& d, int w, Law& k, std::string& bad
     lost(k, ogden && k.bulk > 0, Cls::Exact, "부피 식이 K(J-1-lnJ) 에서 K/2·(J-1)² 로 바뀐다 — 부피가 거의 그대로(J 가 1 근처)면 같다");
 }
 
+namespace {
+// 공칭 응력 – 공칭 변형률 곡선의 처음 기울기 — 변형률 0 다음 구간이고, 압축만 있으면 마지막 구간이다
+double firstSlope(const Points& p) {
+    for (size_t i = 1; i < p.size(); ++i) if (p[i].first > 0 || i + 1 == p.size()) return (p[i].second - p[i - 1].second) / (p[i].first - p[i - 1].first);
+    return 0;
+}
+}
+
 // *MAT_SIMPLIFIED_RUBBER/FOAM (181) — Card 1 MID RO KM MU G SIGF REF PRTEN · Card 2 SGL SW ST LC/TBID TENSION RTYPE AVGOPT PR · (_WITH_FAILURE Card 3) ·
 // Card 4 LCUNLD HU SHAPE STOL VISCO HISOUT · Card 5 … Gi BETAi VFLAG (Vol_II 95433 ~ 95777)
 //
@@ -431,8 +441,7 @@ double Reader::testCurve(const Row& a, const Row& s, Law& k, std::string& bad, s
         of = "표 " + str(s.id(3)) + " 의 가장 느린(" + real(r->first) + ") 곡선";
     }
     if (!specimen(s, block, k, bad)) return 0;
-    double slope = 0;
-    for (size_t i = 1; i < k.test.size(); ++i) if (k.test[i].first > 0 || i + 1 == k.test.size()) { slope = (k.test[i].second - k.test[i - 1].second) / (k.test[i].first - k.test[i - 1].first); break; }
+    const double slope = firstSlope(k.test);
     if (!(slope > 0)) { bad = "시험 곡선의 처음 기울기가 0 이하다"; return 0; }
     if (foam) { k.e = slope; k.nu = pr; }
     else smallStrain(slope / 3, k);
@@ -504,6 +513,51 @@ SmallStrain Reader::smallRubber(const Rows& d, int w) {
     r.curves = k.curves;
     r.as.how = (k.kind == Law::Kind::Foam ? "E 는 " + of + " 의 처음 기울기 " + sixDigits(slope) + " 이고 푸아송비는 카드의 PR 이다"
                                           : "E 와 푸아송비는 " + of + " 의 처음 기울기 " + sixDigits(slope) + "(전단 탄성 계수의 세 배)와 부피 탄성 계수 KM " + sixDigits(k.bulk) + " 에서 셈했다") + kByHand;
+    return r;
+}
+
+// 상수를 시험 곡선에 맞추는 027(LCID) · 077(N > 0)을 대신할 탄성 — 상수를 카드에 적은 꼴이면 없다. 곡선은 힘 – 게이지 길이의 변화이고 SGL · SW · ST 로 나누면 공칭 값이다
+// (Vol_II 27859 · 48115). 비압축 고무의 작은 변형에서 그 처음 기울기는 단축 3G · 이축 6G · 순수 전단(평면 인장) 4G 다. 시험 종류는 027 과 077_H 가 단축뿐이고(47277) 077_O 가
+// DATA 로 고르며(48121), 이축 · 평면 곡선을 비중(WBI · WPL)과 함께 주면 LCID1 은 단축이다(47765). 부피는 카드의 PR, 077 의 D1 > 0 이면 K = 2/D1 이다(48055). 그 값에 드는 칸만 읽는다
+std::optional<SmallStrain> Reader::smallFitted(const std::string& name, const Rows& d, int w) {
+    const bool mooney = name == "*MAT_MOONEY-RIVLIN_RUBBER";
+    SmallStrain r;
+    std::string& bad = r.as.noElastic;
+    const Row a = row(d, 0, w, &bad);
+    if (!mooney && a.id(3) <= 0) return std::nullopt;
+    const bool extra = !mooney && a(2) < 0;
+    const Row h = row(d, 1, w, &bad), s = row(d, extra ? 2 : 1, w, &bad);
+    if (mooney && !s.id(3)) return std::nullopt;
+    const double lc = s(3);
+    if (bad.empty() && (lc < 1 || lc != std::floor(lc))) bad = std::string("시험 곡선의 번호 칸(") + (mooney ? "LCID " : "LCID1 ") + sixDigits(lc) + ")이 곡선 번호가 아니다";
+    double times = 3;
+    std::string of = "단축", ratio = "세 배";
+    const double data = mooney || !bad.empty() ? 0 : s(4);
+    if (data != 0 && data != 1 && !(extra && ((h(1) != 0 && h(3) > 0) || (h(2) != 0 && h(4) > 0)))) {
+        const bool chosen = name == "*MAT_OGDEN_RUBBER" && !(extra && (h(1) != 0 || h(2) != 0 || h(3) != 0 || h(4) != 0));
+        if (chosen && data == 2) { times = 6; of = "등이축"; ratio = "여섯 배"; }
+        else if (chosen && data == 3) { times = 4; of = "순수 전단"; ratio = "네 배"; }
+        else if (bad.empty()) bad = "시험 곡선이 어떤 시험의 것인지 알 수 없다(DATA " + sixDigits(data) + ")";
+    }
+    Law k;
+    double slope = 0;
+    if (bad.empty() && specimen(s, curveBlock(s.id(3)), k, bad) && bad.empty()) {
+        slope = firstSlope(k.test);
+        if (!(slope > 0)) bad = "시험 곡선의 처음 기울기가 0 이하다";
+    }
+    if (extra && h(5) > 0) { k.bulk = 2 / h(5); smallStrain(slope / times, k); }
+    else {
+        k.nu = std::fabs(a(2));
+        k.e = 2 * slope / times * (1 + k.nu);
+        if (bad.empty() && !(k.nu > 0 && k.nu < 0.5)) bad = "고무의 푸아송비(PR " + sixDigits(a(2)) + ")가 탄성 재질이 받는 0 ~ 0.5 안이 아니다" + (k.nu == 0.5 ? " — 비압축이다" : "");
+    }
+    r.as.ro = a(1);
+    if (bad.empty() && !(r.as.ro > 0)) bad = "밀도(RO)가 0 이하다";
+    r.as.e = k.e;
+    r.as.pr = k.nu;
+    r.curves = k.curves;
+    of += " 시험 곡선 " + str(s.id(3)) + " 의 처음 기울기 " + sixDigits(slope) + "(전단 탄성 계수의 " + ratio + ")";
+    r.as.how = (k.bulk > 0 ? "E 와 푸아송비는 " + of + "와 부피 탄성 계수 2/D1 = " + sixDigits(k.bulk) + " 에서 셈했다" : "E 는 " + of + "에서 셈했고 푸아송비는 카드의 PR 이다") + kByHand;
     return r;
 }
 
@@ -614,13 +668,14 @@ void Reader::readLaws() {
         k.block = mat.block;
         std::string bad;
         const std::string& n = mat.name;
+        auto fitted = [&] { if (auto fit = smallFitted(n, d, w)) ph.small.emplace(mid, std::move(*fit)); };
         if (n == "*MAT_ELASTIC") elastic(d, w, k, bad);
         else if (n == "*MAT_RIGID") { k.kind = Law::Kind::Rigid; rigid(d, w, k, bad); }
         else if (starts(n, "*MAT_PIECEWISE_LINEAR_PLASTICITY")) piecewise(n, d, w, k, bad);
         else if (n == "*MAT_PLASTIC_KINEMATIC") kinematic(d, w, k, bad);
-        else if (n == "*MAT_MOONEY-RIVLIN_RUBBER") mooney(d, w, k, bad);
-        else if (n == "*MAT_HYPERELASTIC_RUBBER") rubber77(false, d, w, k, bad);
-        else if (n == "*MAT_OGDEN_RUBBER") rubber77(true, d, w, k, bad);
+        else if (n == "*MAT_MOONEY-RIVLIN_RUBBER") { mooney(d, w, k, bad); fitted(); }
+        else if (n == "*MAT_HYPERELASTIC_RUBBER") { rubber77(false, d, w, k, bad); fitted(); }
+        else if (n == "*MAT_OGDEN_RUBBER") { rubber77(true, d, w, k, bad); fitted(); }
         else if (starts(n, "*MAT_SIMPLIFIED_RUBBER/FOAM")) { simplified(n, d, w, k, bad); ph.small.emplace(mid, smallRubber(d, w)); }
         else if (n == "*MAT_LOW_DENSITY_FOAM") { lowDensityFoam(d, w, k, bad); ph.small.emplace(mid, smallFoam(d, w)); }
         else if (n == "*MAT_VISCOELASTIC") viscoelastic(d, w, k, bad);
