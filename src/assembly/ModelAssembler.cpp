@@ -17988,7 +17988,7 @@ bool ModelAssembler::applyMatdb(const MatdbOperation& op, const std::string& con
     // 3b. Build MID → part titles map from *PART blocks
     //     Supports HyperWorks-style consecutive parts under one *PART keyword.
     //     Also builds partDataLineByTitle for step 3c.
-    std::multimap<std::string, size_t> partDataLineByTitle; // title → data line index(고른 파트가 있으면 그 파트만 · 제목이 같아도 모두)
+    std::multimap<std::string, size_t> partDataLineByTitle; // title → data line index(고른 파트가 있으면 그 파트만)
     std::map<size_t, MdPartAt> pickedAt;                    // 고른 파트의 카드 줄 → 그 파트
     {
         std::map<int, std::vector<std::string>> midPartNames;
@@ -18030,8 +18030,7 @@ bool ModelAssembler::applyMatdb(const MatdbOperation& op, const std::string& con
                     if (!title.empty()) {
                         if (partMid > 0)
                             midPartNames[partMid].push_back(title);
-                        partDataLineByTitle.erase(title);
-                        partDataLineByTitle.emplace(title, j);
+                        partDataLineByTitle.emplace(title, j);   // 제목이 같아도 모두(2026-12-23 — 예전엔 마지막 파트만 남겨 앞 파트가 옛 재질로 남았다)
                     }
                 }
                 ++j;

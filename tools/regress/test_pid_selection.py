@@ -300,6 +300,17 @@ def part_c(bx):
     m = mids(r.k) if r.k else {}
     check("match_part — 떠난 옛 재질을 아무도 안 쓰면 지우고, 그 밖의 재질(MID 10)은 둔다", r.rc == 0 and m.get(1) == 10 and 10 in mat_cards(r.k) and
           "Rubber" not in mat_cards(r.k).values() and m[3] in mat_cards(r.k), (r.rc, m, r.k and mat_cards(r.k)))
+    # 덱 전체의 match_part — 제목이 같은 파트가 여럿이면 모두 옮긴다(2026-12-23 — 예전엔 마지막 하나만 옮기고 나머지는 옛 재질로 남았다 · rc 0)
+    steel = "    mat_type: MAT_ELASTIC\n    materials:\n      - match_part: \"Steel*\"\n        match: \"Glass\"\n"
+    bad = []
+    for tag, parts, hit in (("같은 MID 둘", None, {1, 2}), ("셋 · 떨어져 있다", ((1, "Steel plate", 10), (2, "Rubber", 30), (3, "Steel plate", 10), (4, "Steel plate", 10)), {1, 3, 4}),
+                            ("MID 가 다르다", ((1, "Steel plate", 10), (2, "Steel plate", 30), (3, "Rubber", 30), (4, "Frame", 10)), {1, 2})):
+        old = {p: m for p, _, m in parts or ((1, 0, 10), (2, 0, 10), (3, 0, 30), (4, 0, 10))}
+        r = go("", mat_deck(parts=parts), steel)
+        m, c = (mids(r.k), mat_cards(r.k)) if r.k else ({}, {})
+        if not (r.rc == 0 and all(c.get(m.get(p)) == "Glass" for p in hit) and all(m.get(p) == old[p] and c.get(old[p]) != "Glass" for p in set(old) - hit)):
+            bad.append((tag, r.rc, m, c, r.text[-200:]))
+    check("★match_part(덱 전체) — 제목이 같은 파트가 모두 Glass · 다른 파트와 그 재질은 그대로", not bad, bad)
     # 열 재질 · 열팽창은 고른 파트에만
     r = go(one(1), mat_deck(), GLASS.replace("    materials", "    thermal: true\n    materials"))
     ex = [int(x[0][:10]) for kw, x in blocks(r.k or "") if kw == "*MAT_ADD_THERMAL_EXPANSION"]

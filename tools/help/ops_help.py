@@ -1126,6 +1126,7 @@ materials:
           "사례처럼 database 를 생략하는 편이 이식성 있다 — 작업 폴더 materials/material_db.json → 실행 파일 기준 materials/·../materials/ 순으로 번들 DB 를 찾는다 (SIF 도 /opt/kooremapper/bin + /opt/kooremapper/materials 로 이 규칙에 걸린다)",
           "database 를 적으면 폴더가 붙은 값은 작업 폴더 기준, 폴더 없는 홑이름은 YAML 폴더 기준이다 — 번들 이름만 주는 형태는 없으니 절대 경로나 생략을 쓸 것",
           "match: 파트/재질 제목 부분일치, \"*\" 는 나머지 전부. mid: 로 MID 직접 지정",
+          "match_part: *PART 제목 글롭 — 맞는 파트를 모두 새 MID 로 옮긴다(제목이 같은 파트들도 · 2026-12-23 — 전엔 그중 마지막 하나만)",
           "match 가 DB 이름 · 태그와 글자 그대로 같으면(대소문자 무시) 제목 있는 재질 전부를 그 재질로 바꾼다 — 태그 유무와 상관없이 ·",
           "  제목 없는 재질은 MID 가 그 DB 열쇠일 때만(2026-12-05 · 사용자 결정 — 예전엔 태그가 빈 항목만 전부였다)",
           "damping_preset: smartphone_drop | smartphone_drop_aggressive | quasi_static | off (모르는 값은 rc=1)",
