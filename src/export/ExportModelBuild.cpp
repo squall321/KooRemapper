@@ -1029,7 +1029,7 @@ void Builder::warn() {
     }
     for (const auto& [pid, b] : bad)
         m.warnings.push_back(std::string(kDeckFault) + "파트 " + std::to_string(pid) + " 의 솔리드 · 두께 셸 " + std::to_string(b.first) + " 개(첫 EID " + std::to_string(b.second) +
-                             ")의 부피가 음수다. 절점 차례가 뒤집혔다 — 덱에 적힌 차례 그대로 냈다. 솔버가 그 요소에서 멈출 수 있다");
+                             ")의 부피가 음수다. 절점 차례가 뒤집혔거나 요소가 꼬였다 — 덱에 적힌 차례 그대로 냈다. 솔버가 그 요소에서 멈출 수 있다");
 }
 
 }  // namespace
