@@ -198,7 +198,8 @@ int runModal(const std::string& yamlFile, ConsoleOutput& console) {
     console.println("[modal] Solver  : " + std::to_string(lsolvr) + (lsolvr == 30 ? " (MUMPS)" : " (default)"));
 
     // 3. Remove explicit-only blocks — 이완을 꺼 둔 덱(IDRFLG -999)은 이완 카드 · 곡선을 그대로 둔다
-    const bool drOff = drSwitchedOff(lines, modelFullPath, "modal", console);
+    const DrCards dr = readDrCards(lines, modelFullPath, "modal", console);
+    const bool drOff = dr.off;
     size_t before;
     before = lines.size();
     if (!drOff) lines = kw_removeKeyword(lines, "*CONTROL_DYNAMIC_RELAXATION");
@@ -214,6 +215,7 @@ int runModal(const std::string& yamlFile, ConsoleOutput& console) {
 
     // 4. Remove DR curves (SIDR=1) unless keep_dr_curves — 가리키는 카드가 있는 곡선은 남긴다
     if (!keepDrCurves && !drOff) dropDrCurves(lines, modelFullPath, "modal", console);
+    if (!drOff) warnDrLeft(lines, modelFullPath, "modal", dr, keepDrCurves ? 0 : 1, console);
 
     // 5. Modify CONTROL_TIMESTEP (DT2MS=0, TSSFAC=0.9)
     if (kw_modifyTimestep(lines))

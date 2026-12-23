@@ -4313,7 +4313,17 @@ strip: false          # true: 키워드 제거만 (삽입 없음)
 > 이완을 거는 덱이 이 꼴입니다. 재시작의 이완은 덱에 있는 SIDR 곡선을 씁니다(Vol_I RESTART `*CONTROL_DYNAMIC_RELAXATION` Remark 2). `*CONTROL_DYNAMIC_RELAXATION` ·
 > `*DATABASE_BINARY_D3DRLF` · `SIDR = 1` 곡선을 지우지 않고 `[explicit] Kept    : *CONTROL_DYNAMIC_RELAXATION (IDRFLG -999 …)` 한 줄로 말합니다. 끄는 카드가 인클루드 안에 있어도 같습니다. 예전에는
 > 그 카드를 지워, 남은 `SIDR = 1` · `2` 곡선이 해석 앞의 이완을 켰습니다(종료 코드 0).
-> - IDRFLG 가 다른 값이면 예전처럼 지웁니다. **해석 종류를 바꾼 뒤에도 이완을 쓰려면 `relax` 를 마지막에** 거십시오 — 가리키는 카드가 있는 SIDR 곡선은 남아 있습니다.
+> - IDRFLG 가 다른 값이면 예전처럼 지웁니다.
+
+> **켜진 이완을 지우면 경고합니다**(2026-12-23 · 사용자 결정 · implicit · modal · explicit 공통) — 지우는 동작은 그대로입니다. IDRFLG 가 0 · 빈 칸(돌지 않음) · -999 가 아닌
+> `*CONTROL_DYNAMIC_RELAXATION` 을 지우면 `[WARN] implicit: 켜진 동적 이완(*CONTROL_DYNAMIC_RELAXATION, IDRFLG 1)을 지웠다 — …` 한 줄로 그 사실과 다시 넣는 법을 말합니다. 예전에는
+> `Removed` 안내뿐이었습니다.
+> - 다시 넣는 법 — 원본의 그 카드를 산출의 `*END` 앞에 옮겨 적습니다. `explicit` 의 산출에는 IDRFLG 1 이면 `relax` 를 걸어도 됩니다. **`implicit` · `modal` 의 산출에는 `relax` 가 맞지
+>   않습니다** — `relax` 는 `*CONTROL_IMPLICIT_*` 를 지웁니다(고유값 카드만 남습니다).
+> - 지운 뒤에도 이완 단계를 켜는 곡선(주 덱의 SIDR 2 · 인클루드의 SIDR 1 · 2)이 남으면 `[WARN] … 이완 단계를 켜는 곡선이 남는다 — 곡선 6(SIDR 2) …` 로 곡선 번호와 끄는 설정(IDRFLG -999)을
+>   말합니다. 남은 카드가 이완을 끄거나 `keep_dr_curves: true` 면 말하지 않습니다. relax `strip: true` 는 곡선을 지우지 않으므로 주 덱의 SIDR 1 도 말합니다.
+> - 이완 카드 · `*DATABASE_BINARY_D3DRLF` 가 인클루드 안에 있으면 네 자리가 같은 말을 합니다 — `지울 카드 … 가 인클루드 「dr.k」 안에 남아 있다 — 주 덱만 고친다(인클루드 파일은 고치지
+>   않는다)`. implicit · modal · relax `strip: true` 는 경고(rc 0)이고, `explicit` 은 전처럼 멈춥니다(rc 1 · `flatten_includes: true` 면 펼쳐 지웁니다). 회귀 `test_dr_curve_refs.py`.
 
 > **빈 카드(2026-12-22)**: 키워드 아래의 주석 아닌 첫 줄이 그 카드이고 **빈 줄도 카드**입니다(칸이 모두 기본값). 있는 `*CONTROL_*` 이 빈 줄이거나 카드 없이
 > 다음 키워드가 오면 그 자리에 카드를 채웁니다(implicit · relax · modal · optimize · stabilize · assemble 의 `type: control` 공통). 예전에는 빈 줄을
@@ -4448,7 +4458,7 @@ strip: false            # true: 키워드 제거만
 
 ### strip 모드 (`strip: true`)
 
-`*CONTROL_DYNAMIC_RELAXATION`, `*DATABASE_BINARY_D3DRLF`를 제거합니다. IDRFLG 가 -999(이완을 꺼 둔 덱)면 둘 다 남깁니다 — 지우면 SIDR 1 · 2 곡선이 이완을 켭니다(§29).
+`*CONTROL_DYNAMIC_RELAXATION`, `*DATABASE_BINARY_D3DRLF`를 제거합니다. IDRFLG 가 -999(이완을 꺼 둔 덱)면 둘 다 남깁니다 — 지우면 SIDR 1 · 2 곡선이 이완을 켭니다(§29). 곡선은 지우지 않으므로 이완 단계를 켜는 SIDR 1 · 2 곡선이 남으면 경고 한 줄로 말합니다(2026-12-23).
 
 ---
 
@@ -4482,7 +4492,7 @@ keep_dr_curves: false    # false: 가리키는 카드가 없는 SIDR=1 DEFINE_CU
 
 | 키워드 | 원래 소속 |
 |--------|----------|
-| `*CONTROL_DYNAMIC_RELAXATION`(IDRFLG -999 면 남긴다 — §29) | relax |
+| `*CONTROL_DYNAMIC_RELAXATION`(IDRFLG -999 면 남긴다 · 켜진 카드를 지우면 경고 한 줄 — §29) | relax |
 | `*DATABASE_BINARY_D3DRLF`(위와 같다) | relax |
 | `*CONTROL_IMPLICIT_GENERAL` | implicit |
 | `*CONTROL_IMPLICIT_DYNAMICS` | implicit |

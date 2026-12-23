@@ -14,6 +14,8 @@
   W. 칸 폭(LONG 20 · `+` · 쉼표) · `&이름` · 인클루드 안의 카드 · *END 뒤의 카드
   U. 표가 모르는 카드 — 곡선은 지우고, 같은 수가 있으면 그 카드를 경고 한 줄로 말한다 · 못 읽은 인클루드 · 값을 풀지 않는 &이름
   S. 이완을 꺼 둔 덱(IDRFLG -999) — 그 카드를 지우면 남은 SIDR 1 · 2 곡선이 이완을 켠다. 이완 카드 · D3DRLF · 곡선을 그대로 둔다(relax 의 strip 도)
+  R. 켜진 이완 카드를 지우면 경고 한 줄 — 지웠다는 사실 · IDRFLG · 다시 넣는 법(2026-12-23 · 사용자 결정). 지우는 동작은 그대로. IDRFLG 0(돌지 않음) · -999(남긴다) 는 글 없음
+  L. 지운 뒤에도 이완이 도는 덱 — 남은 SIDR 2 곡선 · 인클루드의 SIDR 1 · 2 곡선은 끄는 설정(IDRFLG -999)과 함께 경고 한 줄, 인클루드의 이완 카드는 세 op 이 같은 말
   O. 쓰이지 않는 곡선은 지금처럼 지운다(글 하나 · 경고 없음) · keep_dr_curves: true 는 그대로 · 세 op 이 같다
 
 usage: test_dr_curve_refs.py <KooRemapper 바이너리>
@@ -243,6 +245,71 @@ def main():
             check("S relax strip — IDRFLG %d 면 이완 카드 %d 장" % (flag, n), rc == 0 and len(kw(out)) == n and left == ["1", "5", "9"], (rc, left, kw(out), log))
         rc, left, warn, log, out = run(d, "relax", deck(two + load + dr(-999)))
         check("S relax — 이완을 걸라는 말이므로 -999 를 새 카드로 갈음한다", rc == 0 and len(kw(out)) == 2 and "-999" not in out, (rc, left, kw(out), log))
+
+        print("== R. 켜진 이완을 지운 사실")
+        gone = lambda log: [l for l in log.splitlines() if "WARN" in l and "켜진 동적 이완" in l]
+        for op in OPS:
+            back = "relax 를 걸어도 된다" if op == "explicit" else "relax 는 *CONTROL_IMPLICIT_* 를 지우므로"
+            for flag in (1, 5, -1, 2, 3):
+                rc, left, warn, log, out = run(d, op, deck(base + dr(flag)))
+                g = gone(log)
+                check("R %s — IDRFLG %d 를 지우면 경고 한 줄(값 · 다시 넣는 법) · rc 0 · 카드는 없다" % (op, flag),
+                      rc == 0 and not kw(out) and len(g) == 1 and "IDRFLG %d)" % flag in g[0] and "*END 앞에 옮겨 적으" in g[0] and back in g[0] and not warn, (rc, kw(out), log))
+            for flag, n in ((0, 0), (-999, 2)):
+                rc, left, warn, log, out = run(d, op, deck(base + dr(flag)))
+                check("R %s — IDRFLG %d 는 글 없음" % (op, flag), rc == 0 and len(kw(out)) == n and not gone(log) and not warn, (rc, kw(out), log))
+            rc, left, warn, log, out = run(d, op, deck(base + STD.block("*CONTROL_DYNAMIC_RELAXATION")))
+            check("R %s — 데이터가 빈 이완 카드(IDRFLG 기본 0)는 글 없음" % op, rc == 0 and not kw(out) and not gone(log), (rc, kw(out), log))
+            rc, left, warn, log, out = run(d, op, deck(base + STD.block("*PARAMETER", "I     idr         1") + dr("&idr")))
+            check("R %s — IDRFLG 가 &이름 이면 그 이름을 적는다" % op, rc == 0 and len(gone(log)) == 1 and "IDRFLG &idr)" in gone(log)[0], (rc, log))
+            rc, left, warn, log, out = run(d, op, deck(base + dr(1)), "keep_dr_curves: true\n")
+            check("R %s — keep_dr_curves: true 여도 카드는 지우므로 말한다" % op, rc == 0 and not kw(out) and len(gone(log)) == 1, (rc, kw(out), log))
+            rc, left, warn, log, out = run(d, op, deck(base).replace("*END\n", "*END\n" + dr(1)))
+            check("R %s — *END 뒤의 카드는 덱이 아니다 · 글 없음" % op, rc == 0 and not gone(log), (rc, log))
+        for name in ("long", "plus", "comma"):
+            f = Form(name)
+            rc, left, warn, log, out = run(d, "implicit", deck(f.curve(1, 0) + dr(5, f), f))
+            check("R 칸 폭 %s — IDRFLG 5 를 제 칸에서 읽는다" % name, rc == 0 and len(gone(log)) == 1 and "IDRFLG 5)" in gone(log)[0], (rc, log))
+        rc, left, warn, log, out = run(d, "relax", deck(base + dr(1)), "strip: true\n")
+        check("R relax strip — 지우라는 말이므로 글 없음", rc == 0 and not kw(out) and not gone(log), (rc, log))
+        rc, left, warn, log, out = run(d, "relax", deck(base + dr(1)))
+        check("R relax — 갈음하므로 글 없음", rc == 0 and len(kw(out)) == 2 and not gone(log), (rc, log))
+
+        print("== L. 지운 뒤에도 이완이 도는 덱")
+        STAY, INC = "이완 단계를 켜는 곡선이 남는다", "안에 남아 있다 — 주 덱만 고친다(인클루드 파일은 고치지 않는다)"
+        stay = lambda log: [l for l in log.splitlines() if "WARN" in l and STAY in l]
+        two2 = base + STD.curve(6, 2) + STD.curve(7, 2)
+        wrap = lambda body: "*KEYWORD\n" + body + "*END\n"
+        for op in list(OPS) + ["relax"]:
+            y = "strip: true\n" if op == "relax" else ""
+            for tag, extra in (("이완 카드 IDRFLG 1", dr(1)), ("이완 카드 없음", "")):
+                rc, left, warn, log, out = run(d, op, deck(two2 + extra), y)
+                s = stay(log)
+                check("L %s — SIDR 2 곡선 · %s — 곡선 둘과 끄는 설정을 한 줄로 · 곡선은 그대로" % (op, tag),
+                      rc == 0 and left == ["1", "6", "7"] and len(s) == 1 and "6(SIDR 2) · 7(SIDR 2)" in s[0] and "IDRFLG 를 -999" in s[0], (rc, left, log))
+            rc, left, warn, log, out = run(d, op, deck(two2 + dr(-999)), y)
+            check("L %s — 꺼 둔 덱은 글 없음" % op, rc == 0 and not stay(log), (rc, log))
+            rc, left, warn, log, out = run(d, op, deck(base), y)
+            check("L %s — SIDR 0 곡선만 남으면 글 없음" % op, rc == 0 and left == ["1"] and not stay(log), (rc, log))
+            if op != "relax":
+                rc, left, warn, log, out = run(d, op, deck(two2), "keep_dr_curves: true\n")
+                check("L %s — keep_dr_curves: true(곡선을 남기라는 말)는 글 없음" % op, rc == 0 and not stay(log), (rc, log))
+            else:
+                rc, left, warn, log, out = run(d, op, deck(two + dr(1)), y)
+                check("L relax strip — 지우지 않은 SIDR 1 곡선도 말한다", rc == 0 and len(stay(log)) == 1 and "5(SIDR 1) · 9(SIDR 1)" in stay(log)[0], (rc, log))
+            inc = {"cv.k": wrap(STD.curve(20, 1) + STD.curve(21, 2) + STD.curve(22, 0))}
+            rc, left, warn, log, out = run(d, op, deck(base + STD.block("*INCLUDE", "cv.k")), y, files=inc)
+            check("L %s — 인클루드의 SIDR 1 · 2 곡선을 말한다" % op, rc == 0 and len(stay(log)) == 1 and "인클루드의 20(SIDR 1) · 인클루드의 21(SIDR 2)" in stay(log)[0] and "22" not in stay(log)[0], (rc, log))
+            inc = {"dr.k": wrap(dr(1))}
+            rc, left, warn, log, out = run(d, op, deck(base + STD.block("*INCLUDE", "dr.k")), y, files=inc)
+            says = [l for l in log.splitlines() if INC in l]
+            check("L %s — 인클루드의 이완 카드 — 같은 말(카드 · 파일) · %s" % (op, "rc 1" if op == "explicit" else "경고 · rc 0"),
+                  rc == (1 if op == "explicit" else 0) and len(says) == 1 and "*CONTROL_DYNAMIC_RELAXATION · *DATABASE_BINARY_D3DRLF 가 인클루드 「dr.k」" in says[0]
+                  and ("ERROR" if op == "explicit" else "WARN") in says[0], (rc, log))
+            rc, left, warn, log, out = run(d, op, deck(base + STD.block("*INCLUDE", "dr.k")), y, files={"dr.k": wrap(dr(-999))})
+            check("L %s — 인클루드가 이완을 끄면 글 없음" % op, rc == 0 and not [l for l in log.splitlines() if INC in l], (rc, log))
+        rc, left, warn, log, out = run(d, "implicit", deck(two2 + dr(1) + STD.block("*INCLUDE", "dr.k")), files={"dr.k": wrap(dr(-999))})
+        check("L implicit — 남은 카드(인클루드)가 이완을 끄면 곡선 글은 없다", rc == 0 and not stay(log), (rc, log))
 
         print("== O. 지금처럼 · 세 op")
         for op in OPS:

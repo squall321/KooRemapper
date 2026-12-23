@@ -1510,7 +1510,12 @@ DR_CURVES = [
           "  (*DEFINE_TABLE 뒤의 곡선 · _2D · _3D 점 카드 · 남는 곡선 함수의 LCn). 목록에 없는 카드는 곡선 칸을 모른다 — 곡선은 지우고 같은 수가 있으면",
           "  [WARN] 한 줄(그 칸이 곡선 번호면 keep_dr_curves: true). SIDR 1 곡선이 남으면 LS-DYNA 는 해석 앞에 동적 이완 단계를 돈다",
           "★이완을 꺼 둔 덱(*CONTROL_DYNAMIC_RELAXATION 의 IDRFLG -999)은 그 카드 · D3DRLF · SIDR 1 곡선을 그대로 둔다(2026-12-22 · relax strip 도) — 해석 뒤 재시작에서",
-          "  이완을 거는 덱이 이 꼴이다. 전엔 끄는 카드를 지워 남은 SIDR 곡선이 이완을 켰다(rc 0). 해석 종류를 바꾼 뒤 이완을 쓰려면 relax 를 마지막에 건다"]
+          "  이완을 거는 덱이 이 꼴이다. 전엔 끄는 카드를 지워 남은 SIDR 곡선이 이완을 켰다(rc 0)",
+          "★켜진 이완(IDRFLG 가 0 · 빈 칸 · -999 가 아닌 카드)을 지우면 [WARN] 한 줄 — 지웠다는 사실과 다시 넣는 법(2026-12-23 · 사용자 결정 · 지우는 동작은 그대로).",
+          "  원본의 그 카드를 산출의 *END 앞에 옮겨 적는다. explicit 의 산출에는 IDRFLG 1 이면 relax 도 되지만 implicit · modal 의 산출에는 맞지 않는다",
+          "  (relax 는 *CONTROL_IMPLICIT_* 를 지운다)",
+          "★지운 뒤에도 이완 단계를 켜는 곡선(주 덱의 SIDR 2 · 인클루드의 SIDR 1 · 2)이 남으면 [WARN] 한 줄(곡선 번호 · 끄는 설정 IDRFLG -999). 인클루드 안의",
+          "  이완 카드 · D3DRLF 는 「주 덱만 고친다」 고 말한다 — implicit · modal · relax strip 은 경고, explicit 은 rc 1(flatten_includes: true 면 펼쳐 지운다)"]
 op("implicit", "솔버 설정", "explicit 덱을 implicit(정적·동적) 설정으로 변환", "암시적 static 정적",
    "KooRemapper implicit <config.yaml>",
    files=boxed({"imp.yaml": """model: box.k

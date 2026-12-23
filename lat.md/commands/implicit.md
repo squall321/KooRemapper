@@ -86,7 +86,7 @@ strip: false          # true: 키워드 제거만 (삽입 없음)
 ### 처리 파이프라인
 
 #### 제거 (항상)
-- `*CONTROL_DYNAMIC_RELAXATION`(IDRFLG 가 -999 면 남긴다 — `drSwitchedOff` · explicit · modal · relax strip 도 같다)
+- `*CONTROL_DYNAMIC_RELAXATION`(IDRFLG 가 -999 면 남긴다 — `readDrCards` · explicit · modal · relax strip 도 같다. 켜진 카드를 지우면 경고 한 줄 · 남은 곡선과 인클루드의 카드도 말한다 — `warnDrLeft`, 2026-12-23)
 - `*CONTROL_BULK_VISCOSITY`
 - `*DATABASE_BINARY_D3DRLF`(위와 같다)
 

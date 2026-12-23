@@ -243,20 +243,97 @@ void dropDrCurves(std::vector<std::string>& lines, const std::string& modelPath,
                         "(매개변수 값은 풀지 않는다). 가리키면 `keep_dr_curves: true` 로 남기고 다시 돌리십시오");
 }
 
-bool drSwitchedOff(const std::vector<std::string>& lines, const std::string& modelPath, const std::string& op, const KooRemapper::ConsoleOutput& console) {
+namespace {
+
+// 덱 줄의 이완 카드마다 IDRFLG 칸의 글(카드가 비면 빈 글) — 첫 *END 까지
+std::vector<std::string> drFlags(const std::vector<std::string>& lines, int deckFw) {
+    using namespace KooRemapper;
+    std::vector<std::string> out;
+    const size_t end = deckscan::firstEndLine(lines);
+    for (const Block& b : cardcut::blocks(lines)) {
+        if (b.kwLine >= end) break;
+        if (b.kw != "*CONTROL_DYNAMIC_RELAXATION") continue;
+        const auto f = b.data.empty() ? std::vector<std::string>() : cardcut::cut(lines[b.data[0]], kw_cardWidth(lines[b.kwLine], deckFw)).f;
+        out.push_back(f.size() < 8 ? std::string() : f[7]);
+    }
+    return out;
+}
+
+bool isOff(const std::string& flag) { return std::atoi(flag.c_str()) == -999; }
+
+// 첫 *END 까지의 SIDR 1 · 2 곡선 — (곡선 번호 글, SIDR)
+std::vector<std::pair<std::string, int>> drCurveIds(const std::vector<std::string>& lines, int deckFw) {
+    using namespace KooRemapper;
+    std::vector<std::pair<std::string, int>> out;
+    const size_t end = deckscan::firstEndLine(lines);
+    for (const Block& b : cardcut::blocks(lines)) {
+        if (b.kwLine >= end) break;
+        bool title = false;
+        if (!hasSidr(b.kw, title) || b.data.size() <= static_cast<size_t>(title)) continue;
+        const auto f = cardcut::cut(lines[b.data[title]], kw_cardWidth(lines[b.kwLine], deckFw)).f;
+        const int sidr = f.size() < 2 ? 0 : std::atoi(f[1].c_str());
+        if (sidr == 1 || sidr == 2) out.emplace_back(idKey(f[0]), sidr);
+    }
+    return out;
+}
+
+// 닫힘의 인클루드 파일에 있는 이완 카드를 말하는 글(없으면 빈 글)
+std::string leftIn(const KooRemapper::include_closure::Closure& closure) {
+    using namespace KooRemapper;
+    std::vector<std::string> at;
+    for (const auto& f : closure.files) {
+        std::vector<std::string> kws;
+        for (const auto& l : f.lines) {
+            if (!deckscan::isKeywordLine(l)) continue;
+            const std::string kw = deckscan::kwBare(deckscan::keywordToken(l));
+            if (kw == "*CONTROL_DYNAMIC_RELAXATION" || kw == "*DATABASE_BINARY_D3DRLF") addOnce(kws, kw);
+        }
+        if (!kws.empty()) at.push_back(joined(kws, 2) + " 가 인클루드 「" + f.path + "」 안에");
+    }
+    return at.empty() ? std::string() : "지울 카드 " + joined(at, 5) + " 남아 있다 — 주 덱만 고친다(인클루드 파일은 고치지 않는다)";
+}
+
+}  // namespace
+
+DrCards readDrCards(const std::vector<std::string>& lines, const std::string& modelPath, const std::string& op, const KooRemapper::ConsoleOutput& console) {
     using namespace KooRemapper;
     const auto closure = include_closure::read(modelPath, lines);
-    std::vector<std::string> all = closure.files.empty() ? lines : include_closure::flatten(lines, modelPath, closure);
-    all.resize(deckscan::firstEndLine(all));
-    const int deckFw = deckFieldWidth(all);
-    bool off = false;
-    for (const Block& b : cardcut::blocks(all)) {
-        if (b.kw != "*CONTROL_DYNAMIC_RELAXATION") continue;
-        const auto f = b.data.empty() ? std::vector<std::string>() : cardcut::cut(all[b.data[0]], kw_cardWidth(all[b.kwLine], deckFw)).f;
-        if (f.size() < 8 || std::atoi(f[7].c_str()) != -999) return false;
-        off = true;
-    }
-    if (off)
+    const std::vector<std::string> flat = closure.files.empty() ? std::vector<std::string>() : include_closure::flatten(lines, modelPath, closure);
+    const int deckFw = deckFieldWidth(flat.empty() ? lines : flat);
+    const auto all = drFlags(flat.empty() ? lines : flat, deckFw);
+    DrCards c;
+    c.off = !all.empty() && std::all_of(all.begin(), all.end(), isOff);
+    for (const auto& f : flat.empty() ? all : drFlags(lines, deckFw))
+        if (f[0] == '&' || (std::atoi(f.c_str()) != 0 && !isOff(f))) addOnce(c.on, f);
+    if (c.off)
         console.println("[" + op + "] Kept    : *CONTROL_DYNAMIC_RELAXATION (IDRFLG -999 — 이완 단계를 꺼 둔 덱이라 이완 카드와 SIDR 1 곡선을 그대로 둔다)");
-    return off;
+    return c;
+}
+
+std::string drLeftInIncludes(const std::vector<std::string>& lines, const std::string& modelPath) {
+    return leftIn(KooRemapper::include_closure::read(modelPath, lines));
+}
+
+void warnDrLeft(const std::vector<std::string>& lines, const std::string& modelPath, const std::string& op, const DrCards& cards, int curves,
+                const KooRemapper::ConsoleOutput& console) {
+    using namespace KooRemapper;
+    if (!cards.on.empty())
+        console.warning(op + ": 켜진 동적 이완(*CONTROL_DYNAMIC_RELAXATION, IDRFLG " + joined(cards.on, 5) + ")을 지웠다 — 다시 넣으려면 원본의 그 카드를 산출의 *END 앞에 옮겨 적으십시오" +
+                        (op == "explicit" ? "(IDRFLG 1 이면 산출에 relax 를 걸어도 된다)" : "(relax 는 *CONTROL_IMPLICIT_* 를 지우므로 이 산출에는 맞지 않는다)"));
+    const auto closure = include_closure::read(modelPath, lines);
+    if (const std::string left = leftIn(closure); !left.empty()) console.warning(op + ": " + left);
+    if (curves == 0) return;
+    const std::vector<std::string> flat = closure.files.empty() ? std::vector<std::string>() : include_closure::flatten(lines, modelPath, closure);
+    const int deckFw = deckFieldWidth(flat.empty() ? lines : flat);
+    const auto flags = drFlags(flat.empty() ? lines : flat, deckFw);
+    if (!flags.empty() && std::all_of(flags.begin(), flags.end(), isOff)) return;   // 남은 카드가 이완을 끈다
+    const auto mine = drCurveIds(lines, deckFw);
+    std::vector<std::string> names;
+    for (const auto& c : mine) if (c.second == 2 || curves == 2) addOnce(names, c.first + "(SIDR " + std::to_string(c.second) + ")");
+    if (!flat.empty())
+        for (const auto& c : drCurveIds(flat, deckFw))
+            if (std::find(mine.begin(), mine.end(), c) == mine.end()) addOnce(names, "인클루드의 " + c.first + "(SIDR " + std::to_string(c.second) + ")");
+    if (!names.empty())
+        console.warning(op + ": 이완 단계를 켜는 곡선이 남는다 — 곡선 " + joined(names, 20) +
+                        ". SIDR 1 · 2 곡선이 있으면 LS-DYNA 는 해석 앞에 동적 이완 단계를 돈다 — 돌지 않게 하려면 *CONTROL_DYNAMIC_RELAXATION 의 IDRFLG 를 -999 로 적는다");
 }
