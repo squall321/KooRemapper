@@ -277,6 +277,12 @@ bool parseCclipYaml(const std::string& yamlFile, CcConfig& cfg, ConsoleOutput& c
     auto warnInline = [&](KooRemapper::YamlKeyGuard& g, const std::string& v, const std::string& where) {
         for (const auto& kv : cc_parseInlineMap(v)) warnKey(g, kv.first, where);
     };
+    // 묶음 칸(profile · material · calibration)에 낱말을 적으면 멈춘다 — 예전엔 그 칸을 말없이 버렸다(2026-12-23)
+    auto isMap = [&](const std::string& at, const std::string& v) {
+        if (v.empty() || (v.front() == '{' && v.back() == '}')) return true;
+        console.error("[cclip] " + at + " must be a map — { key: value, ... } or indented keys (got '" + v + "')");
+        return false;
+    };
 
     std::string ln;
     while (std::getline(f, ln)) {
@@ -338,11 +344,13 @@ bool parseCclipYaml(const std::string& yamlFile, CcConfig& cfg, ConsoleOutput& c
             else if (key == "report")        cfg.report = cc_toBool(val);
             else if (key == "free_output")   cfg.freeOutput = cc_toBool(val);
             else if (key == "material") {
+                if (!isMap(key, val)) return false;
                 if (!val.empty()) { warnInline(matG, val, "material 아래"); for (const auto& kv : cc_parseInlineMap(val))
                     cc_applyMaterialKey(cfg.material, kv.first, kv.second); }
                 else { topBlock = 1; topBlockIndent = indent; }
             }
             else if (key == "calibration") {
+                if (!isMap(key, val)) return false;
                 if (!val.empty() && val[0]=='{') { warnInline(calibG, val, "calibration 아래"); for (const auto& kv : cc_parseInlineMap(val))
                     cc_applyCalibKey(cfg.calib, kv.first, kv.second); }
                 else { topBlock = 2; topBlockIndent = indent; }
@@ -370,6 +378,7 @@ bool parseCclipYaml(const std::string& yamlFile, CcConfig& cfg, ConsoleOutput& c
         }
 
         CcRule& r = cfg.clips.back();
+        const std::string at = "clips[" + std::to_string(cfg.clips.size() - 1) + "].";
         if (clipBlock == 1) {   // profile
             if      (key == "flat_bottom") r.profile.flatBottom = cc_toD(key, val);
             else if (key == "flat_top")    r.profile.flatTop = cc_toD(key, val);
@@ -405,6 +414,7 @@ bool parseCclipYaml(const std::string& yamlFile, CcConfig& cfg, ConsoleOutput& c
         else if (key == "axis")        r.axis = val;
         else if (key == "open")        r.open = val;
         else if (key == "profile") {
+            if (!isMap(at + key, val)) return false;
             if (!val.empty() && val[0]=='{') warnInline(profileG, val, "clips[].profile 아래");
             if (!val.empty() && val[0]=='{') for (const auto& kv : cc_parseInlineMap(val)) {
                 if      (kv.first == "flat_bottom") r.profile.flatBottom = cc_toD(kv.first, kv.second);
@@ -415,11 +425,13 @@ bool parseCclipYaml(const std::string& yamlFile, CcConfig& cfg, ConsoleOutput& c
             else { clipBlock = 1; clipBlockIndent = keyIndent; }
         }
         else if (key == "material") {
+            if (!isMap(at + key, val)) return false;
             if (!val.empty() && val[0]=='{') { warnInline(matG, val, "clips[].material 아래"); for (const auto& kv : cc_parseInlineMap(val))
                 cc_applyMaterialKey(r.material, kv.first, kv.second); }
             else { clipBlock = 2; clipBlockIndent = keyIndent; }
         }
         else if (key == "calibration") {
+            if (!isMap(at + key, val)) return false;
             if (!val.empty() && val[0]=='{') { warnInline(calibG, val, "clips[].calibration 아래"); for (const auto& kv : cc_parseInlineMap(val))
                 cc_applyCalibKey(r.calib, kv.first, kv.second); }
             else { clipBlock = 3; clipBlockIndent = keyIndent; }
@@ -994,6 +1006,22 @@ int runCclip(const std::string& yamlFile, ConsoleOutput& console) {
     if (cfg.mode != "analytic" && cfg.mode != "deck") { console.error("[cclip] mode must be analytic|deck"); return 1; }
     if (cfg.stressOutput != "embed" && cfg.stressOutput != "include") { console.error("[cclip] stress_output must be embed|include"); return 1; }
     if (cfg.element != "shell" && cfg.element != "solid") { console.error("[cclip] element must be shell|solid"); return 1; }
+    // attach · open · calibrate 도 모르는 낱말이면 멈춘다(사용자 결정 2026-12-23) — 예전엔 발을 안 붙인 클립 · + 쪽으로 벌어진 클립 · 두께 맞춤을 rc 0 으로 냈다
+    {
+        auto word = [&](const std::string& at, const std::string& v, const char* a, const char* b) {
+            if (v == a || v == b) return true;
+            console.error("[cclip] " + at + " must be " + a + "|" + b + " (got '" + v + "')");
+            return false;
+        };
+        if (!word("attach", cfg.attach, "none", "cnrb") || !word("open", cfg.open, "+", "-") ||
+            !word("calibration.calibrate", cfg.calib.calibrate, "thickness", "modulus")) return 1;
+        for (size_t i = 0; i < cfg.clips.size(); ++i) {
+            const std::string at = "clips[" + std::to_string(i) + "].";
+            const CcRule& r = cfg.clips[i];
+            if (!r.open.empty() && !word(at + "open", r.open, "+", "-")) return 1;   // 빈 글은 전역을 따른다
+            if (!word(at + "calibration.calibrate", r.calib.calibrate, "thickness", "modulus")) return 1;
+        }
+    }
 
     auto resolvePath = [&](const std::string& p) -> std::string {
         return KooRemapper::yamlResolvePath(cfg.configDir, p);   // YAML 폴더 기준(절대 경로는 그대로)

@@ -6332,20 +6332,26 @@ KooRemapper cclip <config.yaml>
 |---|---|
 | `model` / `output` | 입력 .k / 출력 접두(`.k` + `_cclip_report.json` 생성) |
 | `mode` | `analytic` 또는 `deck`(LS-DYNA press deck) |
-| `attach` | `none` 또는 `cnrb`(foot tied to board) |
+| `attach` | `none` 또는 `cnrb`(foot tied to board). 그 밖의 값은 종료 코드 1 |
 | `stress_output` | `embed` 또는 `include`(.dynain + `*INCLUDE`) |
 | `free_output` | true 시 `<output>_free.k`(눌리지 않은 원안)도 출력 |
 | `element` | `shell` 또는 `solid`(through-thickness HEX8) |
 | `axis` | `auto` 또는 `[+\|-]x\|y\|z`(press-from side) |
-| `open` | C 벌징 방향(길이축 기준, 예: `"+"`) |
+| `open` | C 벌징 방향(길이축 기준) — `"+"`(기본) 또는 `"-"`. 그 밖의 값은 종료 코드 1 |
 | `calibration.point` | `{deflection, force}` 단일 작동점(analytic) |
 | `calibration.curve` | `[[d,F], ...]` F-δ 곡선(deck) |
 | `calibration.operating_deflection` | 곡선 모드 필수(설치 눌림량) |
 | `calibration.tolerance` | 캘리브레이션 허용오차 |
+| `calibration.calibrate` | `thickness`(기본) 또는 `modulus`. 그 밖의 값은 종료 코드 1 |
 | `clips[].pid` | 대상 파트 ID(또는 `match_part: "CCLIP_*"`, `auto: true`) |
 | `clips[].overtravel` | free height = installed + overtravel |
 
 **근거**: help(`Usage:`), pyKooCAE `mesh_generate.md`, `examples/cclip/cclip.yaml`(analytic)·`cclip_deck.yaml`(deck). 원본 PID 를 유지해 기존 SET/CONTACT 참조가 살아남으며, 출력 검증은 `tools/cclip_check.py` 로 한다(솔버 불필요).
+
+**모르는 낱말은 멈춥니다(2026-12-23 · 사용자 결정).** `attach` · `open` · `calibration.calibrate` 의 모르는 값과, 묶음 칸 `profile` · `material` · `calibration` 에 적은
+낱말(`profile: wide`)은 종료 코드 1 이고 산출을 쓰지 않습니다. `clips[]` 안의 같은 칸도 같습니다. 글은 자리 · 받는 값 · 적은 값을 말합니다 —
+`[ERROR] [cclip] clips[0].open must be +|- (got 'left')`. `mode` · `stress_output` · `element` · `axis` 는 전부터 이랬습니다. 예전엔 `attach: rigid` 가 발을 붙이지 않은
+클립을, `open: left` 가 `+` 쪽으로 벌어진 클립을 냈고, 묶음 칸의 낱말은 말없이 버렸습니다(종료 코드 0). 회귀 `test_cclip_words.py`.
 
 **옛 재질 지우기(2026-11-08).** 클립 파트는 새 MID 를 받고, 옛 MID 를 다른 파트가 쓰지 않으면 그 MID 의 **구조 재질 정의만** 지운다 — 같은 번호
 TMID 의 열 재질 · PID 꼴 덧붙임(`*MAT_ADD_THERMAL_EXPANSION` 등 — 파트는 남는다) · 한 키워드 아래 쌓인 다른 재질은 둔다(§23 의 matswap 과
