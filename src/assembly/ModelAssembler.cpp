@@ -22417,7 +22417,15 @@ bool ModelAssembler::applyFillet(const FilletOperation& op) {
 void ModelAssembler::laplacianSmoothInterior(const std::vector<int>& pids, int iterations) {
     if (iterations <= 0) return;
 
-    std::set<int> pidSet(pids.begin(), pids.end());
+    // ★섞인 파트의 쐐기 · 사면체도 함께 센다(2026-12-23 — 예전엔 육면체만 세어, 쐐기 · 사면체와 맞닿은 몸 안의 면을 겉면으로 보아 그 절점을 붙들고 쐐기 ·
+    //   사면체 쪽 안쪽 절점은 옮기지 않았다). 사면체뿐인 파트는 fillet 이 둥글리지 않으므로 여기서도 뺀다
+    const std::set<int> asked(pids.begin(), pids.end());
+    std::set<int> pidSet;
+    auto blends = [](ElementType t) { return t == ElementType::HEX8 || t == ElementType::PENTA6; };
+    for (const auto& [eid, elem] : baseMesh_.elements)
+        if (asked.count(elem.partId) && blends(elem.type) && !removedElementIds_.count(eid)) pidSet.insert(elem.partId);
+    for (const auto& elem : addedElements_)
+        if (asked.count(elem.pid) && blends(elem.type)) pidSet.insert(elem.pid);
 
     // Build addedNodes index for O(1) lookup
     std::unordered_map<int, int> addedNodeIdx;
@@ -22445,69 +22453,44 @@ void ModelAssembler::laplacianSmoothInterior(const std::vector<int>& pids, int i
     // face count per sorted face key → detect exterior faces (count == 1)
     std::map<std::array<int, 4>, int> faceCount;
 
-    auto sortedFace = [](int a, int b, int c, int d) -> std::array<int, 4> {
-        std::array<int, 4> f = {a, b, c, d};
-        std::sort(f.begin(), f.end());
-        return f;
-    };
-
     // Adjacency: node → set of neighbor nodes (from element edges)
     std::unordered_map<int, std::vector<int>> adj;
 
-    // Process baseMesh_ elements
-    for (auto& [eid, elem] : baseMesh_.elements) {
-        if (removedElementIds_.count(eid)) continue;
-        if (!pidSet.count(elem.partId)) continue;
-        if (elem.type != ElementType::HEX8) continue;
+    // 옮긴 자리에서 뒤집히는지 볼 요소 — 쐐기 · 사면체(뒤집힌 육면체는 fix_jacobian 이 고친다)
+    struct Guarded { std::array<int, 8> n; bool tet; };
+    std::vector<Guarded> guarded;
+    std::unordered_map<int, std::vector<size_t>> guardedOf;
 
-        for (int i = 0; i < 8; ++i) allNodes.insert(elem.nodeIds[i]);
-
-        // 12 edges → adjacency
-        // 모서리·면 표는 **위상 정본**(`topo::`)을 쓴다. 여기 사본이 있었다(이 함수에 두 벌,
-        // 모서리까지 네 벌). 이 블록은 HEX8 만 다루고 면 키를 **정렬**해 쓰므로 감김은 무관하다 —
-        // 정본과 바이트까지 같은 결과가 나온다. 사본을 두면 언젠가 갈린다.
-        for (const auto& e : topo::edgesOf(ElementType::HEX8)) {
-            int a = elem.nodeIds[e.first], b = elem.nodeIds[e.second];
+    // 모서리·면 표는 **위상 정본**(`topo::`)을 쓴다. 쐐기는 접힌 육면체로 담겨 육면체 표에서 겹친 절점을 빼면 같은 모서리 · 면이다
+    auto collect = [&](const std::array<int, 8>& n, ElementType type) {
+        const bool tet = type == ElementType::TET4;
+        if (!tet && !blends(type)) return;
+        const ElementType shape = tet ? ElementType::TET4 : ElementType::HEX8;
+        for (int i = 0; i < (tet ? 4 : 8); ++i) allNodes.insert(n[i]);
+        for (const auto& e : topo::edgesOf(shape)) {
+            const int a = n[e.first], b = n[e.second];
+            if (a == b) continue;
             adj[a].push_back(b);
             adj[b].push_back(a);
         }
-
-        // 6 faces → face count for exterior detection (키를 정렬하므로 감김 무관)
-        for (const auto& f : topo::facesOf(ElementType::HEX8)) {
-            auto key = sortedFace(elem.nodeIds[f.v[0]], elem.nodeIds[f.v[1]],
-                                   elem.nodeIds[f.v[2]], elem.nodeIds[f.v[3]]);
-            faceCount[key]++;
+        for (const auto& f : topo::facesOf(shape)) {
+            const auto key = topo::faceKey({n[f.v[0]], n[f.v[1]], n[f.v[2]], n[f.v[f.n == 3 ? 2 : 3]]});
+            if (key[2] != 0) faceCount[key]++;   // 모서리로 접힌 면은 면이 아니다
         }
-    }
-
-    // Process addedElements_
-    for (auto& elem : addedElements_) {
-        if (!pidSet.count(elem.pid)) continue;
-        if (elem.type != ElementType::HEX8) continue;
-
-        for (int i = 0; i < 8; ++i) allNodes.insert(elem.nodeIds[i]);
-
-        // 모서리·면 표는 **위상 정본**(`topo::`)을 쓴다. 여기 사본이 있었다(이 함수에 두 벌,
-        // 모서리까지 네 벌). 이 블록은 HEX8 만 다루고 면 키를 **정렬**해 쓰므로 감김은 무관하다 —
-        // 정본과 바이트까지 같은 결과가 나온다. 사본을 두면 언젠가 갈린다.
-        for (const auto& e : topo::edgesOf(ElementType::HEX8)) {
-            int a = elem.nodeIds[e.first], b = elem.nodeIds[e.second];
-            adj[a].push_back(b);
-            adj[b].push_back(a);
-        }
-
-        for (const auto& f : topo::facesOf(ElementType::HEX8)) {
-            auto key = sortedFace(elem.nodeIds[f.v[0]], elem.nodeIds[f.v[1]],
-                                   elem.nodeIds[f.v[2]], elem.nodeIds[f.v[3]]);
-            faceCount[key]++;
-        }
-    }
+        if (std::set<int>(n.begin(), n.end()).size() == 8) return;
+        for (int nid : std::set<int>(n.begin(), n.begin() + (tet ? 4 : 8))) guardedOf[nid].push_back(guarded.size());
+        guarded.push_back({n, tet});
+    };
+    for (const auto& [eid, elem] : baseMesh_.elements)
+        if (pidSet.count(elem.partId) && !removedElementIds_.count(eid)) collect(elem.nodeIds, elem.type);
+    for (const auto& elem : addedElements_)
+        if (pidSet.count(elem.pid)) collect(elem.nodeIds, elem.type);
 
     // 2. Identify exterior (surface) nodes — nodes on any face with count == 1
     std::set<int> surfaceNodes;
     for (auto& [fkey, cnt] : faceCount) {
         if (cnt == 1) {  // Exterior face
-            for (int nid : fkey) surfaceNodes.insert(nid);
+            for (int nid : fkey) if (nid > 0) surfaceNodes.insert(nid);
         }
     }
 
@@ -22526,8 +22509,21 @@ void ModelAssembler::laplacianSmoothInterior(const std::vector<int>& pids, int i
         neighbors.erase(std::unique(neighbors.begin(), neighbors.end()), neighbors.end());
     }
 
+    // 요소의 앞뒤 — 1 바로 · -1 거꾸로 · 0 납작하거나 꼬였다
+    auto sideOf = [&](const Guarded& g) {
+        if (g.tet) {
+            const Vector3D o = getPos(g.n[0]), x = getPos(g.n[1]) - o, y = getPos(g.n[2]) - o, z = getPos(g.n[3]) - o;
+            const double v = x.dot(y.cross(z));
+            return v > 0 ? 1 : v < 0 ? -1 : 0;
+        }
+        auto at = [&](int nid, int k) { const Vector3D q = getPos(nid); return k == 0 ? q.x : k == 1 ? q.y : q.z; };
+        const auto j = mergeshape::gaussJacobian({g.n[0], g.n[1], g.n[2], g.n[3]}, {g.n[4], g.n[5], g.n[6], g.n[7]}, at);
+        return j.least > 0 ? 1 : j.most < 0 ? -1 : 0;
+    };
+
     // 3. Iterate: move each interior node to average of neighbors
     int totalMoved = 0;
+    std::set<int> held;   // 옮기면 쐐기 · 사면체가 뒤집혀 그 자리에 둔 절점
     for (int iter = 0; iter < iterations; ++iter) {
         for (int nid : interiorNodes) {
             auto ait = adj.find(nid);
@@ -22542,7 +22538,22 @@ void ModelAssembler::laplacianSmoothInterior(const std::vector<int>& pids, int i
             }
             if (count > 0) {
                 avg.x /= count; avg.y /= count; avg.z /= count;
-                setPos(nid, avg);
+                const auto git = guardedOf.find(nid);
+                if (git == guardedOf.end()) {
+                    setPos(nid, avg);
+                } else {
+                    const Vector3D was = getPos(nid);
+                    std::vector<int> side;
+                    for (size_t g : git->second) side.push_back(sideOf(guarded[g]));
+                    setPos(nid, avg);
+                    bool turned = false;
+                    for (size_t k = 0; k < side.size(); ++k) turned = turned || (side[k] != 0 && sideOf(guarded[git->second[k]]) != side[k]);
+                    if (turned) {
+                        setPos(nid, was);
+                        held.insert(nid);
+                        continue;
+                    }
+                }
                 if (iter == 0) totalMoved++;
             }
         }
@@ -22552,6 +22563,7 @@ void ModelAssembler::laplacianSmoothInterior(const std::vector<int>& pids, int i
         std::ostringstream msg;
         msg << "[fillet] Laplacian smooth: " << totalMoved << " interior nodes, "
             << iterations << " iterations";
+        if (!held.empty()) msg << " (" << held.size() << " 절점은 옮기면 쐐기 · 사면체가 뒤집혀 그 걸음에 두었다)";
         infoMessages.push_back(msg.str());
     }
 }
