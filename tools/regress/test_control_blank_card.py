@@ -18,7 +18,8 @@
   B. 단독 op 다섯 — 고친 값 · 다른 카드는 그대로 · 키워드마다 블록 하나
   C. 한 실행의 control 두 번 — 카드 하나에 값이 다 든다
   D. optimize 의 DT2MS · BULK 경고가 칸 꼴마다 같다
-  E. dynamic_relaxation: true — 접미사 · 꼬리글이 붙은 *CONTROL_TERMINATION 을 알아본다(둘째 카드를 내지 않는다) · 이완 카드는 켠 것(IDRFLG 1)이다
+  E. dynamic_relaxation: true — 접미사 · 꼬리글이 붙은 *CONTROL_TERMINATION 을 알아본다(둘째 카드를 내지 않는다) · 이완 카드는 켠 것(IDRFLG 1)이다.
+     덱에 이완을 끈 카드(IDRFLG 0 · 빈 칸 · -999)가 있으면 그 칸만 1 로 바꾸고 [WARN] 한 줄, 켠 카드(1 · 5) · &이름은 그대로다(2026-12-23)
 
 usage: test_control_blank_card.py <KooRemapper 바이너리>
 """
@@ -159,6 +160,19 @@ def sec_e(d):
         at = text[text.find("\n*CONTROL_DYNAMIC_RELAXATION"):].split("\n")
         flag = next((l for l in at[2:4] if l and l[0] not in "$*"), "")[70:80].strip()
         check("E %s — 이완 카드의 IDRFLG 1(켠 이완 — 0 은 Not active)" % tag, flag == "1", at[:5])
+    for form, sfx, w in (("표준", "", 10), ("+", "+", 20), ("콤마", "", 0)):
+        row = lambda flag: ",".join(["300", "2.0E-4", "", "", "", "", "", flag]) if w == 0 else "300".rjust(w) + "2.0E-4".rjust(w) + " " * 5 * w + flag.rjust(w)
+        for flag, want in (("0", "1"), ("", "1"), ("-999", "1"), ("1", "1"), ("5", "5"), ("&idr", "&idr")):
+            src = bent.replace("*NODE", "*CONTROL_DYNAMIC_RELAXATION" + sfx + "\n" + row(flag) + "\n*NODE", 1)
+            rc, got, text, log = run(d, ["assemble", "a.yaml"], {"m.k": src, "a.yaml": y})
+            L = text.split("\n")
+            at = [i for i, l in enumerate(L) if l.startswith("*CONTROL_DYNAMIC_RELAXATION")]
+            c = L[at[0] + 1] if at else ""
+            cell = [x.strip() for x in (c.split(",") if "," in c else [c[k:k + (w or 10)] for k in range(0, 8 * (w or 10), w or 10)])]
+            warn = [l for l in log.split("\n") if "[WARN]" in l and "이완을 끄고 있어" in l]
+            say = "IDRFLG %s)" % (flag or "빈 칸")
+            check("E 덱의 이완 카드 %s · IDRFLG 「%s」 → %s · 다른 칸 그대로 · 경고 %d 줄" % (form, flag, want, flag != want), rc == 0 and len(at) == 1 and cell[7:8] == [want] and
+                  cell[:2] == ["300", "2.0E-4"] and len(warn) == (flag != want) and all(say in x for x in warn), (rc, at, c, warn, log[-200:]))
 
 
 def main():

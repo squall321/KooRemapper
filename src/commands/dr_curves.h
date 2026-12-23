@@ -32,6 +32,11 @@ DrCards readDrCards(const std::vector<std::string>& lines, const std::string& mo
 // 고친다(인클루드 파일은 고치지 않는다)」. 없으면 빈 글. explicit 은 이 글로 멈추고(펼쳐 지우는 길이 있다) implicit · modal · relax strip 은 경고한다
 std::string drLeftInIncludes(const std::vector<std::string>& lines, const std::string& modelPath);
 
+// implicit · modal 이 주 덱에서 지우고 다시 넣는 *CONTROL_IMPLICIT_* 가 인클루드에 남아 있으면 경고 한 줄로 말한다(2026-12-23) — 새 카드와 두 벌이 된 덱을 말없이 냈다.
+// kws 는 그 op 이 지우는 키워드(앞머리)
+void warnImplicitLeft(const std::vector<std::string>& lines, const std::string& modelPath, const std::string& op, const std::vector<std::string>& kws,
+                      const KooRemapper::ConsoleOutput& console);
+
 // 이완 카드와 곡선을 지운 뒤에 부른다(꺼 둔 덱이면 부르지 않는다) — 켜진 이완을 지웠다는 사실(2026-12-23 · 사용자 결정 「경고를 낸다」)과 다시 넣는 법 ·
 // 인클루드에 남은 이완 카드 · 남아서 이완 단계를 돌리는 SIDR 곡선을 경고로 말한다. lines 는 지운 뒤의 주 덱
 //   curves — 남은 곡선 가운데 말할 것: 0 없음(keep_dr_curves: true — 남기라고 한 덱) · 1 주 덱의 SIDR 2 와 인클루드의 SIDR 1 · 2(주 덱의 SIDR 1 은 dropDrCurves 가 말했다) ·

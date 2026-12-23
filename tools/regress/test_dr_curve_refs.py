@@ -16,6 +16,8 @@
   S. 이완을 꺼 둔 덱(IDRFLG -999) — 그 카드를 지우면 남은 SIDR 1 · 2 곡선이 이완을 켠다. 이완 카드 · D3DRLF · 곡선을 그대로 둔다(relax 의 strip 도)
   R. 켜진 이완 카드를 지우면 경고 한 줄 — 지웠다는 사실 · IDRFLG · 다시 넣는 법(2026-12-23 · 사용자 결정). 지우는 동작은 그대로. IDRFLG 0(돌지 않음) · -999(남긴다) 는 글 없음
   L. 지운 뒤에도 이완이 도는 덱 — 남은 SIDR 2 곡선 · 인클루드의 SIDR 1 · 2 곡선은 끄는 설정(IDRFLG -999)과 함께 경고 한 줄, 인클루드의 이완 카드는 세 op 이 같은 말
+  I. relax mode: implicit 은 IMFLAG 0(음해법 이완 뒤 본 해석은 양해법 — Vol_I Remark 6) · implicit · modal(strip 도)이 지울 *CONTROL_IMPLICIT_* 가 인클루드에
+     남으면 경고 한 줄(파일 · 카드 — 전엔 새 카드와 두 벌이 된 덱을 말없이 냈다)
   O. 쓰이지 않는 곡선은 지금처럼 지운다(글 하나 · 경고 없음) · keep_dr_curves: true 는 그대로 · 세 op 이 같다
 
 usage: test_dr_curve_refs.py <KooRemapper 바이너리>
@@ -311,6 +313,29 @@ def main():
             check("L %s — 인클루드가 이완을 끄면 글 없음" % op, rc == 0 and not [l for l in log.splitlines() if INC in l], (rc, log))
         rc, left, warn, log, out = run(d, "implicit", deck(two2 + dr(1) + STD.block("*INCLUDE", "dr.k")), files={"dr.k": wrap(dr(-999))})
         check("L implicit — 남은 카드(인클루드)가 이완을 끄면 곡선 글은 없다", rc == 0 and not stay(log), (rc, log))
+
+        print("== I. 음해법 카드")
+        gen = lambda out: [l[:10].strip() for l in out.split("*CONTROL_IMPLICIT_GENERAL\n", 1)[-1].splitlines() if l[:1] != "$"][:1]
+        rc, left, warn, log, out = run(d, "relax", deck(base), "mode: implicit\n")
+        check("I relax mode: implicit — IDRFLG 5 와 IMFLAG 0(본 해석은 양해법)", rc == 0 and out.count("*CONTROL_IMPLICIT_GENERAL") == 1 and gen(out) == ["0"] and
+              re.search(r"(?m)^\*CONTROL_DYNAMIC_RELAXATION\n(\$.*\n)*.{70} {9}5$", out), (rc, gen(out), log))
+        rc, left, warn, log, out = run(d, "relax", deck(base))
+        check("I relax mode: explicit — 음해법 카드가 없다", rc == 0 and "*CONTROL_IMPLICIT" not in out, (rc, log))
+        rc, left, warn, log, out = run(d, "implicit", deck(base))
+        check("I implicit — IMFLAG 1 그대로", rc == 0 and gen(out) == ["1"], (rc, gen(out), log))
+        im = lambda *ks: {"im.k": wrap("".join(STD.block("*CONTROL_IMPLICIT_" + k, (1, 0.01)) for k in ks))}
+        says = lambda log: [l for l in log.splitlines() if "WARN" in l and INC in l]
+        inc = STD.block("*INCLUDE", "im.k")
+        for op, y, name in (("implicit", "", "implicit"), ("modal", "", "modal"), ("modal", "strip: true\n", "modal")):
+            rc, left, warn, log, out = run(d, op, deck(base + inc), y, files=im("GENERAL", "SOLUTION"))
+            s = says(log)
+            check("I %s %s— 인클루드의 GENERAL · SOLUTION 을 한 줄로 · rc 0" % (op, y.strip() and "strip "), rc == 0 and len(s) == 1 and
+                  "%s: 지울 카드 *CONTROL_IMPLICIT_GENERAL · *CONTROL_IMPLICIT_SOLUTION 가 인클루드 「im.k」" % name in s[0], (rc, log))
+            rc, left, warn, log, out = run(d, op, deck(base + inc), y, files=im("EIGENVALUE"))
+            check("I %s %s— 인클루드의 EIGENVALUE 는 %s" % (op, y.strip() and "strip ", "말한다" if op == "modal" else "지우지 않는 카드라 말하지 않는다"),
+                  rc == 0 and len(says(log)) == (op == "modal"), (rc, log))
+            rc, left, warn, log, out = run(d, op, deck(base + STD.block("*CONTROL_IMPLICIT_GENERAL", (1, 0.01))), y)
+            check("I %s %s— 주 덱에만 있으면 글 없음" % (op, y.strip() and "strip "), rc == 0 and not says(log), (rc, log))
 
         print("== O. 지금처럼 · 세 op")
         for op in OPS:

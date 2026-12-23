@@ -171,10 +171,9 @@ int runModal(const std::string& yamlFile, ConsoleOutput& console) {
             lines = kw_removeKeyword(lines, kw);
             if (lines.size() < before) console.println("[modal] Removed : " + kw);
         };
-        removeAndLog("*CONTROL_IMPLICIT_EIGENVALUE");
-        removeAndLog("*CONTROL_IMPLICIT_GENERAL");
-        removeAndLog("*CONTROL_IMPLICIT_SOLUTION");
-        removeAndLog("*CONTROL_IMPLICIT_SOLVER");
+        const std::vector<std::string> strip = {"*CONTROL_IMPLICIT_EIGENVALUE", "*CONTROL_IMPLICIT_GENERAL", "*CONTROL_IMPLICIT_SOLUTION", "*CONTROL_IMPLICIT_SOLVER"};
+        for (const auto& kw : strip) removeAndLog(kw);
+        warnImplicitLeft(lines, modelFullPath, "modal", strip, console);
 
         KooRemapper::DeckWriter out_w(outFullPath, KooRemapper::deck_newline::detect(modelFullPath));
         if (!out_w.ok()) { console.error("Cannot write output: " + outFullPath); return 1; }
@@ -230,6 +229,10 @@ int runModal(const std::string& yamlFile, ConsoleOutput& console) {
 
     // 7. Remove existing CONTROL_IMPLICIT_* blocks, then re-insert fresh ones
     {
+        static const std::vector<std::string> replaced = {"*CONTROL_IMPLICIT_GENERAL", "*CONTROL_IMPLICIT_DYNAMICS", "*CONTROL_IMPLICIT_SOLUTION",
+            "*CONTROL_IMPLICIT_AUTO", "*CONTROL_IMPLICIT_STABILIZATION", "*CONTROL_IMPLICIT_SOLVER", "*CONTROL_IMPLICIT_EIGENVALUE", "*CONTROL_IMPLICIT_BUCKLE", "*CONTROL_IMPLICIT_FORMING",
+            "*CONTROL_IMPLICIT_ROTATIONAL_DYNAMICS"};
+        warnImplicitLeft(lines, modelFullPath, "modal", replaced, console);
         bool hadImplicit = false;
         for (const auto& ln : lines) {
             std::string up = kw_upper(kw_trim(ln));
@@ -237,16 +240,7 @@ int runModal(const std::string& yamlFile, ConsoleOutput& console) {
         }
         if (hadImplicit) {
             console.println("[WARNING]  *CONTROL_IMPLICIT_* already exists. Replacing...");
-            lines = kw_removeKeyword(lines, "*CONTROL_IMPLICIT_GENERAL");
-            lines = kw_removeKeyword(lines, "*CONTROL_IMPLICIT_DYNAMICS");
-            lines = kw_removeKeyword(lines, "*CONTROL_IMPLICIT_SOLUTION");
-            lines = kw_removeKeyword(lines, "*CONTROL_IMPLICIT_AUTO");
-            lines = kw_removeKeyword(lines, "*CONTROL_IMPLICIT_STABILIZATION");
-            lines = kw_removeKeyword(lines, "*CONTROL_IMPLICIT_SOLVER");
-            lines = kw_removeKeyword(lines, "*CONTROL_IMPLICIT_EIGENVALUE");
-            lines = kw_removeKeyword(lines, "*CONTROL_IMPLICIT_BUCKLE");
-            lines = kw_removeKeyword(lines, "*CONTROL_IMPLICIT_FORMING");
-            lines = kw_removeKeyword(lines, "*CONTROL_IMPLICIT_ROTATIONAL_DYNAMICS");
+            for (const auto& kw : replaced) lines = kw_removeKeyword(lines, kw);
         }
     }
 

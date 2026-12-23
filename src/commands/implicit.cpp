@@ -479,20 +479,16 @@ int runImplicit(const std::string& yamlFile, ConsoleOutput& console) {
         console.println("[implicit] Fixed   : ELFORM=16 -> 2 in *SECTION_SHELL");
 
     {
+        static const std::vector<std::string> replaced = {"*CONTROL_IMPLICIT_GENERAL", "*CONTROL_IMPLICIT_DYNAMICS", "*CONTROL_IMPLICIT_SOLUTION",
+            "*CONTROL_IMPLICIT_AUTO", "*CONTROL_IMPLICIT_STABILIZATION", "*CONTROL_IMPLICIT_SOLVER", "*CONTROL_IMPLICIT_BUCKLE", "*CONTROL_IMPLICIT_FORMING",
+            "*CONTROL_IMPLICIT_ROTATIONAL_DYNAMICS"};
+        warnImplicitLeft(lines, modelPath, "implicit", replaced, console);
         bool hadImplicit = false;
         for (const auto& l : lines)
             if (kw_upper(kw_trim(l)).rfind("*CONTROL_IMPLICIT",0)==0) { hadImplicit=true; break; }
         if (hadImplicit) {
             console.println("[WARNING]  *CONTROL_IMPLICIT_* already exists. Replacing...");
-            lines = kw_removeKeyword(lines, "*CONTROL_IMPLICIT_GENERAL");
-            lines = kw_removeKeyword(lines, "*CONTROL_IMPLICIT_DYNAMICS");
-            lines = kw_removeKeyword(lines, "*CONTROL_IMPLICIT_SOLUTION");
-            lines = kw_removeKeyword(lines, "*CONTROL_IMPLICIT_AUTO");
-            lines = kw_removeKeyword(lines, "*CONTROL_IMPLICIT_STABILIZATION");
-            lines = kw_removeKeyword(lines, "*CONTROL_IMPLICIT_SOLVER");
-            lines = kw_removeKeyword(lines, "*CONTROL_IMPLICIT_BUCKLE");
-            lines = kw_removeKeyword(lines, "*CONTROL_IMPLICIT_FORMING");
-            lines = kw_removeKeyword(lines, "*CONTROL_IMPLICIT_ROTATIONAL_DYNAMICS");
+            for (const auto& kw : replaced) lines = kw_removeKeyword(lines, kw);
         }
     }
 

@@ -418,7 +418,7 @@ static bool printLegacyHelp(ConsoleOutput& console, const std::string& helpCmd) 
         console.println("YAML Top-level Keys:");
         console.println("  base_model: model.k          # Input K-file");
         console.println("  output: result               # Output prefix (no extension)");
-        console.println("  dynamic_relaxation: true     # Insert *CONTROL_DYNAMIC_RELAXATION");
+        console.println("  dynamic_relaxation: true     # Insert *CONTROL_DYNAMIC_RELAXATION (a deck card with DR off gets IDRFLG 1)");
         console.println("  dynain_embed: true           # Embed dynain inline (no .dynain file)");
         console.println("  strict_no_write: true        # = --strict-no-write: leftover restack/merge refs (pid_refs: strict)");
         console.println("                               #   -> write nothing (deck/.dynain/IGA), list to console, exit 1");
@@ -581,7 +581,7 @@ static bool printLegacyHelp(ConsoleOutput& console, const std::string& helpCmd) 
         console.println("  model: wrapped_model.k");
         console.println("  output: relaxed_model.k");
         console.println("  level: 2               # 1(fast)~5(max conservative), default=2");
-        console.println("  mode: explicit         # explicit(IDRFLG=1) | implicit(IDRFLG=5), default=explicit");
+        console.println("  mode: explicit         # explicit(IDRFLG=1) | implicit(IDRFLG=5, then an explicit run), default=explicit");
         console.println("  drterm: 100.0          # DR termination time (0=convergence only)");
         console.println("  endtime: 1.0           # Post-DR analysis endtime (optional)");
         console.println("");

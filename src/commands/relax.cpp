@@ -67,10 +67,12 @@ std::string relax_generateCards(int level, const std::string& mode,
     }
 
     // mode=implicit: add CONTROL_IMPLICIT_GENERAL + SOLUTION for IDRFLG=5
+    // IMFLAG 0 — 이완(음해법 예하중) 뒤의 본 해석은 양해법이다(Vol_I *CONTROL_DYNAMIC_RELAXATION Remark 6 「IDRFLG 5 · IMFLAG 0」). 예전엔 1 이라 본 해석까지
+    // 음해법으로 돌았다(2026-12-23)
     if (mode == "implicit") {
         ss << "*CONTROL_IMPLICIT_GENERAL\n";
         ss << "$#  imflag       dt0    imform      nsbs       igs     cnstn      form  zero_v\n";
-        ss << "         1       1.0         2         1         2         0         0         0\n";
+        ss << "         0       1.0         2         1         2         0         0         0\n";
         ss << "*CONTROL_IMPLICIT_SOLUTION\n";
         ss << "$#  nsolvr    ilimit    maxref    dctol     ectol     rctol     lstol    abstol\n";
         ss << "        12        11        15 0.001000 0.010000 1.000e+10 0.900000       0.0\n";

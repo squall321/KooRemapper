@@ -1470,7 +1470,9 @@ mode: explicit
 drterm: 100.0
 endtime: 1.0
 """}),
-   cmds=[BOX_CMD, "KooRemapper relax relax.yaml"], outputs=["box_relaxed.k"])
+   cmds=[BOX_CMD, "KooRemapper relax relax.yaml"], outputs=["box_relaxed.k"],
+   notes=["mode: implicit 은 예하중만 음해법(IDRFLG 5)으로 풀고 본 해석은 양해법이다 — *CONTROL_IMPLICIT_GENERAL 의 IMFLAG 0(2026-12-23 — 전엔 1 이라 "
+          "본 해석까지 음해법으로 돌았다)"])
 op("stabilize", "하중·경계·접촉", "explicit 발산 대응 안정화 조치 12 단계 누적 적용", "안정화 발산 hourglass 호글래스",
    "KooRemapper stabilize <config.yaml>",
    files=boxed({"stab.yaml": """model: box.k
@@ -1529,7 +1531,8 @@ DR_CURVES = [
           "  원본의 그 카드를 산출의 *END 앞에 옮겨 적는다. explicit 의 산출에는 IDRFLG 1 이면 relax 도 되지만 implicit · modal 의 산출에는 맞지 않는다",
           "  (relax 는 *CONTROL_IMPLICIT_* 를 지운다)",
           "★지운 뒤에도 이완 단계를 켜는 곡선(주 덱의 SIDR 2 · 인클루드의 SIDR 1 · 2)이 남으면 [WARN] 한 줄(곡선 번호 · 끄는 설정 IDRFLG -999). 인클루드 안의",
-          "  이완 카드 · D3DRLF 는 「주 덱만 고친다」 고 말한다 — implicit · modal · relax strip 은 경고, explicit 은 rc 1(flatten_includes: true 면 펼쳐 지운다)"]
+          "  이완 카드 · D3DRLF 는 「주 덱만 고친다」 고 말한다 — implicit · modal · relax strip 은 경고, explicit 은 rc 1(flatten_includes: true 면 펼쳐 지운다)",
+          "인클루드 안의 *CONTROL_IMPLICIT_* 도 implicit · modal 이 지우지 못하면 같은 경고(2026-12-23)"]
 op("implicit", "솔버 설정", "explicit 덱을 implicit(정적·동적) 설정으로 변환", "암시적 static 정적",
    "KooRemapper implicit <config.yaml>",
    files=boxed({"imp.yaml": """model: box.k

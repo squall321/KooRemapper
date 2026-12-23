@@ -7239,6 +7239,16 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
             if (kw == "*CONTROL_DYNAMIC_RELAXATION") hasDR = true;
             if (kw == "*CONTROL_TERMINATION") hasTermination = true;
         }
+        if (hasDR) {   // 이완을 끄는 카드면 켠다 — ENDTIM 0 인 덱이라 그대로 두면 아무것도 돌지 않는다(2026-12-23 — 예전엔 그대로 뒀다). 다른 칸은 그대로다
+            int w = 10;
+            const int c = kw_ensureCard(rawLines_, "*CONTROL_DYNAMIC_RELAXATION", w);
+            const std::string flag = c < 0 ? std::string("1") : kw_trim(kw_cardCell(rawLines_[c], w, 7));
+            const int v = flag.empty() || flag[0] == '&' ? 0 : std::atoi(flag.c_str());
+            if (flag[0] != '&' && (v == 0 || v == -999)) {
+                rawLines_[c] = kw_setField(rawLines_[c], 7 * w, w, "1");
+                infoMessages.push_back("[WARN] dynamic_relaxation: 덱의 *CONTROL_DYNAMIC_RELAXATION 이 이완을 끄고 있어(IDRFLG " + (flag.empty() ? "빈 칸" : flag) + ") 1 로 바꿨다");
+            }
+        }
     }
 
     // Merge stress results: same element from multiple operations → sum stresses

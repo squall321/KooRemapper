@@ -4356,6 +4356,8 @@ strip: false          # true: 키워드 제거만 (삽입 없음)
 >   말합니다. 남은 카드가 이완을 끄거나 `keep_dr_curves: true` 면 말하지 않습니다. relax `strip: true` 는 곡선을 지우지 않으므로 주 덱의 SIDR 1 도 말합니다.
 > - 이완 카드 · `*DATABASE_BINARY_D3DRLF` 가 인클루드 안에 있으면 네 자리가 같은 말을 합니다 — `지울 카드 … 가 인클루드 「dr.k」 안에 남아 있다 — 주 덱만 고친다(인클루드 파일은 고치지
 >   않는다)`. implicit · modal · relax `strip: true` 는 경고(rc 0)이고, `explicit` 은 전처럼 멈춥니다(rc 1 · `flatten_includes: true` 면 펼쳐 지웁니다). 회귀 `test_dr_curve_refs.py`.
+> - implicit · modal(`strip: true` 도)이 지울 `*CONTROL_IMPLICIT_*` 가 인클루드 안에 있어도 같은 말로 경고합니다(2026-12-23). 예전에는 새 카드와 인클루드의 카드가 두 벌이 된 덱을 말없이
+>   냈습니다(종료 코드 0).
 
 > **빈 카드(2026-12-22)**: 키워드 아래의 주석 아닌 첫 줄이 그 카드이고 **빈 줄도 카드**입니다(칸이 모두 기본값). 있는 `*CONTROL_*` 이 빈 줄이거나 카드 없이
 > 다음 키워드가 오면 그 자리에 카드를 채웁니다(implicit · relax · modal · optimize · stabilize · assemble 의 `type: control` 공통). 예전에는 빈 줄을
@@ -4487,6 +4489,9 @@ strip: false            # true: 키워드 제거만
 |------|--------|------|
 | explicit | 1 | 명시적 DR — 속도 감쇠로 운동에너지 소산 |
 | implicit | 5 | 암시적 초기화 — 암시적 솔버로 평형 도달 |
+
+`implicit` 은 `*CONTROL_IMPLICIT_GENERAL` 을 IMFLAG 0 으로 적습니다(2026-12-23) — 예하중만 음해법으로 풀고 이어지는 본 해석은 양해법입니다(Vol_I
+`*CONTROL_DYNAMIC_RELAXATION` Remark 6). 예전에는 IMFLAG 1 이라 본 해석까지 음해법으로 돌았습니다. 회귀 `test_dr_curve_refs.py`.
 
 ### strip 모드 (`strip: true`)
 
@@ -4921,8 +4926,9 @@ operations:
 ### 공통 특성
 - **원본 키워드 보존**: `*CONTACT`, `*BOUNDARY`, `*LOAD` 등 미파싱 키워드 그대로 유지
 - **`dynamic_relaxation: true`**: `*CONTROL_DYNAMIC_RELAXATION`(NRCYCK 250 · DRTOL 0.001 · IDRFLG 1)을 `*END` 앞에 적고 `*CONTROL_TERMINATION` 의 ENDTIM 을 0 으로
-  둡니다(이완만 도는 덱). 덱에 이미 이완 카드가 있으면 그 카드를 그대로 둡니다. 2026-12-23 전에는 IDRFLG 0(Vol_I — Not active)으로 적어 SIDR 1 · 2 곡선이 없는 덱은
-  이완이 돌지 않았습니다(종료 코드 0).
+  둡니다(이완만 도는 덱). 덱에 이미 이완 카드가 있으면 그 카드를 쓰되, 이완을 끄는 값(IDRFLG 0 · 빈 칸 · -999)이면 그 칸만 1 로 바꾸고 경고 한 줄을 냅니다.
+  2026-12-23 전에는 IDRFLG 0(Vol_I — Not active)으로 적고 덱의 꺼진 카드도 그대로 두어, SIDR 1 · 2 곡선이 없는 덱은 이완이 돌지 않았습니다(종료 코드 0).
+  회귀 `test_control_blank_card.py`.
 - **응력 누적**: 동일 요소에 여러 오퍼레이션 적용 시 응력 합산(`std::map` 기반)
 - **앞 op 이 옮긴 절점 자리(2026-12-05 · δ8a M7)**: 뒤 op 은 절점 자리를 늘 **지금 자리**(앞 op 이 옮긴 자리)로 읽습니다 — squeeze · bend ·
   indent · fillet · warpage(deform) · update 가 옮긴 뒤의 split · refine · convert(중간절점) · disconnect(사본) · restack · wrap · rbe · IGA · 다음
