@@ -4,6 +4,14 @@ $ Layer 1 (z=0~1): PID=1, Steel MAT_ELASTIC
 $ Layer 2 (z=1~2): PID=2, Polymer MAT_GENERAL_VISCOELASTIC
 $ Layer 3 (z=2~3): PID=3, Aluminum MAT_024
 *KEYWORD
+$ KOOREMAPPER-PIDREF: 2 reference(s) — restack/merge 가 비운 PID·지운 요소·지운 노드를 가리키던 자리입니다 (옮김 2, 못 옮김 0, 확인 안 함 0)
+$ KOOREMAPPER-PIDREF: 등급 moved=이 덱에서 옮겼습니다, left=옮기지 못했습니다(이유가 붙습니다), manual=직접 고치세요, unknown=칸 자리 미확정, maybe=화이트리스트 밖(칸 뜻 미확인 — rc 에는 넣지 않습니다)
+$ KOOREMAPPER-PIDREF: 줄 번호는 이 op 가 읽은 입력 덱 기준입니다(이 블록과 이관으로 늘어난 줄만큼 아래로 밀려 있습니다)
+$ KOOREMAPPER-PIDREF [PID] line 36 *MAT_ADD_THERMAL_EXPANSION (moved): 열팽창 계수를 합친 파트의 새 카드에 섞고 이 카드는 지웠습니다
+$ KOOREMAPPER-PIDREF   |          1         0  1.20E-05
+$ KOOREMAPPER-PIDREF [PID] line 39 *MAT_ADD_THERMAL_EXPANSION (moved): 열팽창 계수를 합친 파트의 새 카드에 섞고 이 카드는 지웠습니다
+$ KOOREMAPPER-PIDREF   |          3         0  2.30E-05
+$ KOOREMAPPER-PIDREF-END
 $
 $ ==================== MATERIALS ====================
 $
@@ -30,18 +38,7 @@ $#      c         p      lcss      lcsr        vp     lcf    unused
 $
 $ ==================== CTE ====================
 $
-*MAT_ADD_THERMAL_EXPANSION_TITLE
-Steel_CTE
-$#     pid      lcid      mult
-         1         0    1.0000
-$#                                   alpha
-  1.20E-05
-*MAT_ADD_THERMAL_EXPANSION_TITLE
-Aluminum_CTE
-$#     pid      lcid      mult
-         3         0    1.0000
-$#                                   alpha
-  2.30E-05
+$ PID LCID MULT — LCID 0 이면 MULT 가 열팽창 계수다(Vol_II 2-139). Steel 1.2E-05 · Aluminum 2.3E-05
 $
 $ ==================== SECTIONS ====================
 $
@@ -104,12 +101,9 @@ $
 Homogenized_Stack
 $#     mid        ro         e        pr        da        db  not used
          4 3.917E-09   47635.2    0.3658       0.0       0.0       0.0
-*MAT_ADD_THERMAL_EXPANSION_TITLE
-Homogenized_Stack_CTE
+*MAT_ADD_THERMAL_EXPANSION
 $#     pid      lcid      mult
-         4         0 1.000E+00
-$#                                   alpha
- 1.167E-05
+         4         0 1.167E-05
 *SECTION_SOLID
 $#   secid    elform
          4         1

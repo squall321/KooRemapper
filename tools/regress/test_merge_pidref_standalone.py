@@ -122,10 +122,14 @@ def main():
         hist = card_after(deck, "*DATABASE_HISTORY_PART")
         check("*DATABASE_HISTORY_PART 의 PID 칸이 합친 PID 로 바뀐다",
               hist is not None and field(hist, 0) == merged, repr(hist))
-        thex = card_after(deck, "*MAT_ADD_THERMAL_EXPANSION", nth=1)   # 0 은 제목 줄
-        if thex is not None:
-            check("*MAT_ADD_THERMAL_EXPANSION 의 PID 칸도 옮긴다",
-                  field(thex, 0) == merged, repr(thex))
+        # 죽은 PID 1 의 열팽창 카드(1.2e-5)는 부피 반의 몫으로 섞여 합친 파트의 한 장이 되고, 합치지 않은 PID 3 의 것은 그대로다
+        # (2026-12-23 — 전엔 PID 1 의 카드가 섞이지 않은 값으로 합친 PID 를 달고 남았다)
+        ls = deck.splitlines()
+        rows = [next(x for x in ls[i + 1:] if not x.startswith("$"))
+                for i, ln in enumerate(ls) if ln.upper().startswith("*MAT_ADD_THERMAL_EXPANSION")]
+        cte = {field(r, 0): float(r[20:30]) for r in rows}
+        check("*MAT_ADD_THERMAL_EXPANSION 은 합친 파트(0.6e-5)와 PID 3(2.3e-5)의 한 장씩이다",
+              len(rows) == 2 and cte == {merged: 6.0e-6, 3: 2.3e-5}, rows)
 
     print("[assemble 과 같은 결과를 낸다]")
     open(os.path.join(d, "asm.yaml"), "w").write(

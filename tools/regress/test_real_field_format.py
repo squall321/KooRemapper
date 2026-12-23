@@ -451,12 +451,12 @@ def t_battery():
     check("battery graphite_cte 3.5e-6 — 열팽창 MULT 이 3.5e-6(예전 0.000003)", any(same(num(l, 2), 3.5e-6, 1e-6) for l in sw), sw[-4:])
     tp = go(src + "\npouch_expand_ratio: 0.0000005\n") or ""
     r = cards(tp, "*INITIAL_STRESS_SHELL")
-    check("battery pouch_expand_ratio 5e-7 — 초기 응력 0.035 가 0 이 아니다(예전 0.0)", len(r) > 1 and same(num(r[1], 0), 0.035, 1e-6) and same(num(r[1], 1), 0.035, 1e-6), r[:2])
+    check("battery pouch_expand_ratio 5e-7 — 초기 응력 0.035 가 0 이 아니다(예전 0.0)", len(r) > 1 and num(r[1], 0) == -1.0 and same(num(r[1], 1), 0.035, 1e-6) and same(num(r[1], 2), 0.035, 1e-6), r[:2])
     t3 = go(re.sub(r"(?m)^phase: 1", "phase: 2", src).replace("nmc_cte:      0.04 ", "nmc_cte:      0.00000025 "))
     ez = {num(b[k], 2) for kw in ("*INITIAL_STRAIN_SOLID", "*INITIAL_STRAIN_TSHELL", "*INITIAL_STRAIN_SHELL") for n in range(100000)
           for b in [cards(t3 or "", kw, n) if n < 3 else []] for k in range(1, len(b))}
     check("battery phase 2 · nmc_cte 2.5e-7 — 초기 변형률 EPSZZ 가 0 이 아니다", ez and 0.0 not in ez, sorted(ez, key=str)[:6])
-    # 평범한 덱 — 기대 줄은 바탕 판(4d6cfc00)이 쓴 글자 그대로다
+    # 평범한 덱 — 기대 줄은 바탕 판(4d6cfc00)이 쓴 글자 그대로다(파우치 초기 응력 줄만 2026-12-23 에 맨 앞 T 칸이 더해졌다)
     p2 = lambda y: re.sub(r"(?m)^phase: 1", "phase: 2", y)
     CONTACT = "     1.000     1.000    0.0%d00    0.0%d00     1.000     1.000     1.000     1.000"
     DENT = ("         12.7000E-09   26923.0   69000.0    0.3300         0         0         0", "         22.5000E-09     666.0     307.7     269.2    1000.0",
@@ -471,9 +471,9 @@ def t_battery():
                           ("섞은 집전체", src + "\nmerge_cc: true\n", ("         95.2040E-09   32009.0   85400.0    0.3340         0         0         0",)),
                           ("셈한 열팽창 0.04137 · 0.10137 × 0.37", src.replace("nmc_cte:      0.04 ", "nmc_cte:      0.04137 ").replace("graphite_cte: 0.10", "graphite_cte: 0.10137").replace("soc:          1.0", "soc:          0.37"),
                            ("      1002         0  0.015307", "      1004         0  0.037507")),
-                          ("셈한 파우치 응력 70000 × 0.0012345", src + "\npouch_expand_ratio: 0.0012345\n", ("      86.4      86.4       0.0       0.0       0.0       0.0       0.0",)),
+                          ("셈한 파우치 응력 70000 × 0.0012345", src + "\npouch_expand_ratio: 0.0012345\n", ("      -1.0      86.4      86.4       0.0       0.0       0.0       0.0       0.0",)),
                           ("적층 phase 2 · nmc_cte 0.0004321234", p2(src).replace("nmc_cte:      0.04 ", "nmc_cte:      0.0004321234 "), ("  0.000000  0.000000 -0.000432  0.000000  0.000000  0.000000",)),
-                          ("파우치 초기 응력", src + "\npouch_expand_ratio: 0.002\n", ("     140.0     140.0       0.0       0.0       0.0       0.0       0.0",)),
+                          ("파우치 초기 응력", src + "\npouch_expand_ratio: 0.002\n", ("      -1.0     140.0     140.0       0.0       0.0       0.0       0.0       0.0",)),
                           ("권취 phase 2 · nmc_cte 0.0137", p2(wound).replace("nmc_cte:      0.04", "nmc_cte:      0.0137"), (" -0.013467  0.000000 -0.000233  0.000000  0.000000 -0.001773",)),
                           ("적층 phase 2 · nmc_cte 0.0001", p2(src).replace("nmc_cte:      0.04 ", "nmc_cte:      0.0001 "), ("  0.000000  0.000000 -0.000100  0.000000  0.000000  0.000000",))):
         L = set((go(y) or "").splitlines())

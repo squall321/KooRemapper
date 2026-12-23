@@ -68,14 +68,14 @@ $$\mathbf{x}' = \mathbf{c} + \begin{pmatrix} 1+\varepsilon_x & 0 & 0 \\ 0 & 1+\v
 $$\sigma_{xx} = -(\lambda + 2\mu)\varepsilon_x - \lambda(\varepsilon_y + \varepsilon_z)$$
 
 **방법 2 (swelling):** 노드를 이동하지 않고 LS-DYNA 열팽창 카드를 삽입합니다.
-- `*MAT_ADD_THERMAL_EXPANSION` (LCID=0, 등방 ALPHA = `swelling` 값 그대로)
+- `*MAT_ADD_THERMAL_EXPANSION` (첫 칸 = 파트의 PID, LCID=0, 등방 ALPHA = `swelling` 값 그대로)
 - `*INITIAL_TEMPERATURE_NODE` (해당 파트의 노드, T=1.0)
-- 해석 시 LS-DYNA가 자동으로 열팽창을 적용
+- 이 두 카드만으로는 구조 해석에서 부풀지 않습니다([WARN]) — `*INITIAL_TEMPERATURE` 는 열 해석만 읽고(Vol_I 28-115) 팽창은 온도가 바뀐 만큼입니다(Vol_II 2-140).
+  온도를 0 에서 1 로 올리는 `*LOAD_THERMAL_VARIABLE` 을 그 파트의 절점에 함께 겁니다.
 
 > **확인(2026-09-18)**: `squeeze` 가 내는 스웰링 카드는 위 **두 종류뿐**입니다.
 > 예전 판이 적었던 `*LOAD_THERMAL_VARIABLE` 은 `squeeze` 가 **내지 않습니다**
 > (그 카드는 `battery` 명령의 스웰링 DR 덱에만 있습니다).
-> 온도는 `*INITIAL_TEMPERATURE_NODE` 로 T=1.0 을 직접 주므로 온도 커브가 필요 없습니다.
 
 swelling 파트는 dynain에 포함되지 않습니다.
 

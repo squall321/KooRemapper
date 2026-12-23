@@ -1,13 +1,12 @@
 # ex03_strain_no_material.yaml
 # 모드: 변형률 (strain_mode: true) — 재료 불필요
 #
-# 상황: 재료가 없거나 불분명할 때, 또는
-#       LS-DYNA가 재료 모델로 직접 응력을 계산하게 하고 싶을 때
+# 상황: 재료가 없거나 불분명할 때 변형률만 남긴다
 #
 # 동작:
 #   - 노드 좌표는 동일하게 스케일 적용 (압착)
 #   - 응력 계산 없이 eps 값을 *INITIAL_STRAIN_SOLID에 직접 기록
-#   - LS-DYNA가 해석 중 재료 모델로 응력 자동 계산
+#   - LS-DYNA 는 이 카드를 후처리에만 쓴다(Vol_I 28-73) — 응력은 생기지 않는다
 #
 # 출력:
 #   output_s3.k      압착된 메시 + *INCLUDE output_s3.dynain

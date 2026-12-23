@@ -301,13 +301,13 @@ BatteryConfig parseBatteryConfig(const std::string& yamlFile) {
             // Material sub-properties
             if (subsect == "al_cc") {
                 if      (key == "name") cfg.matAl.name = val;
-                else if (key == "E")   cfg.matAl.E   = KooRemapper::yamlReal("E", val);
-                else if (key == "nu")  cfg.matAl.nu  = KooRemapper::yamlReal("nu", val);
+                else if (key == "E")   { cfg.matAl.E  = KooRemapper::yamlReal("E", val);  cfg.matAl.elasticGiven = true; }
+                else if (key == "nu")  { cfg.matAl.nu = KooRemapper::yamlReal("nu", val); cfg.matAl.elasticGiven = true; }
                 else if (key == "rho") cfg.matAl.rho = KooRemapper::yamlReal("rho", val);
             } else if (subsect == "cu_cc") {
                 if      (key == "name") cfg.matCu.name = val;
-                else if (key == "E")   cfg.matCu.E   = KooRemapper::yamlReal("E", val);
-                else if (key == "nu")  cfg.matCu.nu  = KooRemapper::yamlReal("nu", val);
+                else if (key == "E")   { cfg.matCu.E  = KooRemapper::yamlReal("E", val);  cfg.matCu.elasticGiven = true; }
+                else if (key == "nu")  { cfg.matCu.nu = KooRemapper::yamlReal("nu", val); cfg.matCu.elasticGiven = true; }
                 else if (key == "rho") cfg.matCu.rho = KooRemapper::yamlReal("rho", val);
             } else if (subsect == "nmc_cathode") {
                 if      (key == "name")  cfg.matCat.name   = val;
@@ -390,6 +390,12 @@ BatteryConfig parseBatteryConfig(const std::string& yamlFile) {
     }
 
     closeBatch();   // 파일 끝의 블록 목록(Q6)
+
+    // 집전체 — 준 E · nu 를 *MAT_JOHNSON_COOK 의 G 와 merge_cc 의 섞은 재질에도 쓴다(2026-12-23 — 예전엔 E 칸만 바뀌고 G 는 프리셋이라 등방
+    // 관계가 깨진 카드였다). 주지 않으면 G 는 프리셋 그대로고 섞은 값도 예전과 같다
+    for (BatteryMatCC* m : {&cfg.matAl, static_cast<BatteryMatCC*>(&cfg.matCu)})
+        if (m->elasticGiven) m->G = m->E / (2.0 * (1.0 + m->nu));
+    cfg.matCuAl.mix(cfg.matCu, cfg.matAl);
 
     // layer_gap_frac — wound: 아래 값이 이긴다. 둘 다 적었고 값이 다르면 어느 쪽을 썼는지 알린다(rc 그대로)
     if (gapWoundSet) {

@@ -12,7 +12,7 @@
   A 소스의 글(문자열)에 `WARNING` 이 없다 — 덱에 쓰는 주석 카드(`$ WARNING: …`) 하나는 뺀다
   B 돌려서 잰다 — 같은 경고가 글머리 `[WARN]` 한 줄로 **한 번** 나오고 `WARNING` 이라는 낱말은 없다
   C 두께 식이 0 이하인 절점은 절점마다 한 줄이 아니라 한 줄로 모아 말한다(작업 경고는 앞 20 줄까지만 싣는다)
-  D merge 가 읽어 본 다른 재질(E 칸이 0)은 경고가 아니라 훑은 기록이다 — 합치는 재질을 못 읽으면 rc 1 이 말한다
+  D 합치지 않는 파트의 재질(E 칸이 0)은 경고가 아니다 — 합치는 재질을 못 읽으면 rc 1 이 말한다
 
 usage: test_warn_tag.py <KooRemapper 바이너리>
 """
@@ -205,7 +205,7 @@ def main():
         print("[D merge 가 훑은 재질]")
         rc, out = run(91, "assemble", ASM + "  - type: merge\n    target_pids: [1, 2]\n    direction: z\n", solids(mats=MAT(1) + MAT(2) + MAT(9, "", "0.0")), {})
         warns = [m.group(1) for m in map(HEAD.match, out.splitlines()) if m]
-        check("D 합치지 않는 재질 9(E 0)는 경고가 아니다 — 훑은 기록에는 남는다", rc == 0 and "MID=9" in out and not any("MID=9" in w for w in warns) and "WARNING" not in out, (rc, warns, out[-600:]))
+        check("D 합치지 않는 재질 9(E 0)는 경고가 아니다", rc == 0 and not any("9" in w for w in warns) and "WARNING" not in out, (rc, warns, out[-600:]))
     finally:
         shutil.rmtree(root, ignore_errors=True)
 
