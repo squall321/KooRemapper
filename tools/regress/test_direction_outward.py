@@ -133,7 +133,7 @@ class Deck:
 
 
 OPS = {"load": "loads:\n  - part: %s\n    mode: pressure\n    value: 10.0\n    direction: [%s]\n    angle: %s\n",
-       "boundary": "boundaries:\n  - part: %s\n    dof: fixed\n    direction: [%s]\n    angle: %s\n",
+       "boundary": "boundaries:\n  - part: %s\n    dof: all\n    direction: [%s]\n    angle: %s\n",
        "rbe": "rbe:\n  - part: %s\n    type: rbe2\n    mode: spider\n    select: direction\n    direction: [%s]\n    angle: %s\n"}
 NONE = {"load": "하중을 걸 면이 없어", "boundary": "구속할 면이 없어", "rbe": "묶을 면이 없어"}
 
@@ -377,7 +377,7 @@ def main():
         r = go("load", D.text(), body="loads:\n  - part: 1\n    mode: normal_pressure\n    value: 1.0\n")
         check("C normal_pressure 에 방향이 없으면 겉면 전부(그대로)", r[0] == 0 and len(picked(r[2], set())[0]) == 6, r[:2])
         for op in ("boundary", "rbe"):
-            y = ("boundaries" if op == "boundary" else "rbe") + ":\n  - part: 1\n    select: all\n" + ("    dof: fixed\n" if op == "boundary" else "    type: rbe2\n    mode: spider\n")
+            y = ("boundaries" if op == "boundary" else "rbe") + ":\n  - part: 1\n    select: all\n" + ("    dof: all\n" if op == "boundary" else "    type: rbe2\n    mode: spider\n")
             r = go(op, D.text(), body=y)
             check("C %s select: all 은 겉면 전부(그대로)" % op, r[0] == 0 and len(picked(r[2], set(range(1, 9)))[1]) == 8, r[:2])
         P = Deck()                                                     # 윗면이 없는 피라미드 — +z 10° 안에 면이 없고 -z 에는 밑면이 있다

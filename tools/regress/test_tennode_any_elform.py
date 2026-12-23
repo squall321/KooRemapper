@@ -115,7 +115,7 @@ def main():
 
         print("[B 고친 덱 — 섹션 줄만 다르다]")
         A = "base_model: m.k\noutput: o.k\noperations:\n"
-        cases = (("boundary", "boundary", "model: m.k\noutput: o.k\nboundaries:\n  - part: 1\n    dof: fixed\n    direction: [0, 0, -1]\n", 0),
+        cases = (("boundary", "boundary", "model: m.k\noutput: o.k\nboundaries:\n  - part: 1\n    dof: all\n    direction: [0, 0, -1]\n", 0),
                  ("load", "load", "model: m.k\noutput: o.k\nloads:\n  - part: 1\n    mode: force\n    value: 8.0\n    direction: [0, 0, 1]\n", 0),
                  ("split", "assemble", A + "  - type: split\n    target_pid: 1\n", 0),
                  ("hex20", "assemble", A + "  - type: hex20\n    target_pid: 1\n", 0),

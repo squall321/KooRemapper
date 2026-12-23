@@ -727,6 +727,16 @@ def body(binary, tmp):
             zs.append(max(c[2] for c in got.values()) - min(c[2] for c in got.values()))
         ok = ok and len(zs) == 2 and zs[0] > zs[1] and abs(zs[0] - 1.0) > 1e-6
     check("K-1 squeeze eps_z −0.02 · −0.04 → 덱 둘(번호 그대로 · 초기응력은 덱 안 · 높이가 차례로 준다)", ok, out[-600:])
+    # K-1b 파트 여럿 — 보고의 옮긴 절점 · 최대 변위 · min_ratio 는 옮기기 전 자리가 기준이다(assemble 은 처리마다 메시에 옮긴 자리를 적는다 — 후보 덱은 아니다)
+    sq2 = dict(sq, op={"type": "squeeze", "target_pids": [1, 2], "eps_x": 0.0, "eps_y": 0.0, "eps_z": 0.0})
+    d, nodes, rc, out, rep = gap_case(binary, tmp, "k1b", [(1, 0, 1, 0, 1, 0, 1, 2), (2, 0, 1, 0, 1, 2, 3, 2)], sq2, [-0.04])
+    row = rep["candidates"][0] if rc == 0 and rep and rep["counts"]["built"] == 1 else None
+    far = -1.0
+    if row:
+        got, _ = read_deck(os.path.join(d, "variants", rep["batch_key"], row["file"]))
+        far = max(sum((a - b) ** 2 for a, b in zip(got[n], nodes[n])) ** 0.5 for n in nodes)
+    check("K-1b 파트 둘을 누른다 — 옮긴 절점 · 최대 변위 · min_ratio 가 옮기기 전 자리와 견준 값이다", row is not None and row["nodes_moved"] > 0 and
+          far > 1e-3 and abs(row["max_disp"] - far) < 1e-6 and row["quality"]["min_ratio"] < 0.99, (row, far, out[-400:]))
     bad1 = dict(sq, op={"type": "refine", "target_pid": 1}, field="ratio", bounds=[2, 3], integer=True)
     d, nodes, rc, out, rep = gap_case(binary, tmp, "k2", [(1, 0, 1, 0, 1, 0, 1, 2)], bad1, [2])
     refused_pre("K-2 번호가 바뀌는 처리(refine) → op_refused(계약 §7 목록)", rc, out, rep, d, "op_refused")

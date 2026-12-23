@@ -50,7 +50,9 @@ damping_preset: smartphone_drop   # 선택. smartphone_drop | smartphone_drop_ag
 materials:                # 개별 규칙 (선택)
   - match: "steel*"       # 파트 이름 패턴 매칭
     mat_type: MAT_024     # 규칙별 오버라이드
-  - mid: 5                # 직접 MID 지정
+  - mid: 1                # 덱의 재질 번호
+    match: "SUS304"       # 넣을 DB 재질의 이름
+  - mid: 5                # 번호만 — 덱의 5 번에 DB 의 5 번을 넣는다
     thermal: true
   - match: "*"            # catch-all 자동 매칭
 ```
@@ -107,7 +109,8 @@ materials:                # 개별 규칙 (선택)
 
 ### 매칭 규칙
 - `match`: 파트 title과 DB의 name/tag 부분 문자열 매칭 (대소문자 무시)
-- `mid`: 직접 재료 ID 지정
+- `mid` 만: 덱의 그 번호 재질에 DB 의 같은 번호 재질을 넣는다
+- `mid` + `match`: `mid` 는 덱의 재질 번호, `match` 는 넣을 DB 재질의 이름(글자 그대로가 먼저, 없으면 그 글을 품은 첫 것). 없는 이름이면 종료 코드 1 (2026-12-23 · `md_dbByName`)
 - `match: "*"`: 모든 미매칭 재료에 자동 매칭 시도
 
 ### 열 재료 삽입 (`thermal: true`)

@@ -1118,8 +1118,9 @@ static bool printLegacyHelp(ConsoleOutput& console, const std::string& helpCmd) 
         console.println("    - match: \"steel\"          # Match by title substring");
         console.println("      mat_type: MAT_024        # Override per-material");
         console.println("      thermal: true");
-        console.println("    - mid: 3                   # Match by MID directly");
-        console.println("      match: \"rubber\"");
+        console.println("    - mid: 3                   # Deck MID 3 ...");
+        console.println("      match: \"rubber\"         # ... takes the DB material of this name (exit 1 when the DB has none)");
+        console.println("    - mid: 5                   # Without match: deck MID 5 takes DB material 5");
         console.println("    - match: \"*\"              # Catch-all auto-match");
         std::cout << "\n";
         console.println("Notes:");
@@ -1255,7 +1256,7 @@ static bool printLegacyHelp(ConsoleOutput& console, const std::string& helpCmd) 
         console.println("YAML Config Format:");
         console.println("  base_model: flat.k");
         console.println("  output: bent");
-        console.println("  material:                  # optional E, nu (default: the part's *MAT_ELASTIC)");
+        console.println("  material:                  # optional E, nu (default: each part's own *MAT; exit 1 when none)");
         console.println("    E: 210000");
         console.println("    nu: 0.3");
         console.println("  operations:");

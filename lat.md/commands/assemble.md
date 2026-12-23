@@ -55,8 +55,11 @@ operations:
 
 ### 공통 특성
 - **원본 키워드 보존**: `*CONTACT`, `*BOUNDARY`, `*LOAD` 등 미파싱 키워드 그대로 유지
-- **응력 누적**: 동일 요소에 여러 오퍼레이션 적용 시 응력 합산(`std::map` 기반)
+- **응력 누적**: 동일 요소에 여러 오퍼레이션 적용 시 응력 합산(`std::map` 기반). 응력을 낸 요소를 뒤 단계(refine · split · fillet · restack · merge ·
+  replace · strip)가 지우면 rc 1 — 지우는 단계를 응력을 내는 단계보다 앞에 둔다(restack · merge 의 `pid_refs: warn` 은 경고만 — 2026-12-23)
 - **ID 자동 관리**: 파트/섹션/노드/요소 ID 자동 발급 (충돌 방지)
+- **초기 응력을 셀 재질**: 맨 위 `material:`, 없으면 그 파트의 재질(앞 단계 · 주 덱 · 인클루드). squeeze · bend · indent(`stress: true`) · replace(`prestress: true`)는
+  못 찾으면 종료 코드 1 이고 파일을 쓰지 않습니다(`ModelAssembler::partMaterialsIn` · `stressMaterials` · 2026-12-23).
 - **파트 고르기**: `target_pid` · `target_pids` 에 여럿을 적으면 replace · squeeze · restack · indent · disconnect · offset · extract_surface · refine · split ·
   formstrain · iga 는 적은 차례로 파트마다 돌고(뒤 파트가 앞 파트의 메시를 읽는다), 나머지 op 은 고른 파트를 한 번에 다룹니다(2026-12-22).
   그 단계 시점의 덱에 없는 파트 번호가 하나라도 있으면 모든 op 이 종료 코드 1 이고 파일을 쓰지 않습니다. 파트를 고르지 않는 단계(control · database · update ·

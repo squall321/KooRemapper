@@ -75,11 +75,23 @@ public:
     bool partsPresent(const std::vector<int>& pids, const std::string& opName, bool refOnly = false);
     // 같은 규칙을 단독 명령에서 — 조립기를 거치지 않는 squeeze · contact · optimize · tetremesh · ale · merge · map 이 쓴다. 없는 번호(0 이하 포함)가 있으면 멈출
     //   까닭 글, 다 있으면 빈 글. mesh 는 그 명령이 이미 읽은 메시(없으면 필요할 때만 읽는다)
+    // 파트의 재질 값(E · nu · SIGY) — 같은 실행의 앞 단계가 더한 블록(added) · 주 덱 · 인클루드의 *PART 와 *MAT 에서 이 차례로 찾는다. 값은 리더가 읽는 다섯
+    //   종류뿐이다. 못 찾은 파트는 돌려주는 표에 없고 why 에 까닭이 있다(단독 squeeze 도 쓴다 · 2026-12-23)
+    static std::map<int, MaterialData> partMaterialsIn(const std::vector<std::string>& mainLines, const include_closure::Closure& incl,
+                                                       const std::vector<std::string>& added, const std::set<int>& pids, std::map<int, std::string>& why);
+    // why(위)를 op 의 오류 글로 — 「<op>: 초기 응력을 셀 재질을 찾지 못했다 — …」
+    static std::string noMaterialText(const std::string& opName, const std::map<int, std::string>& why);
     static std::string missingPartsWhy(const std::string& opName, const std::vector<int>& pids, const std::string& modelPath, const Mesh* mesh,
                                        bool refOnly = false);
     // ★한 실행의 잇기(사용자 결정 F2-2 · 2026-12-05) — assemble 실행기가 처리 하나가 끝날 때마다 부른다. 그 처리가 더한 요소(솔리드 · 셸)와 차수를
     //   바꾼 주 덱 요소에 처리 이름을 단다 — 뒤 처리가 그 요소를 읽지 못하면 chainRefused 가 그 이름으로 거절한다
-    void noteOpFinished(const std::string& label);
+    //   settleNodes — 옮긴 주 덱 절점의 자리를 baseMesh_ 에도 적는다(뒤 처리가 메시로 자리를 읽어도 두 걸음과 같다 · 2026-12-23). deck_variants 는 baseMesh_
+    //   를 옮기기 전 기준으로 쓰므로 끈다
+    void noteOpFinished(const std::string& label, bool settleNodes = true);
+    // ★지금 끝난 처리(opName)가 지운 요소에 앞 처리의 초기 응력이 있으면 errorMessage_ · true(rc 1 — 2026-12-23). 두 걸음이면 뒤 걸음이 그 응력 카드를
+    //   보고 멈추는데 한 번에 돌리면 결과가 덱 줄이 아니라 accumulatedResults_ 에 있어 없는 요소를 가리키는 dynain 을 냈다. 응력을 자식에게 나눠 주지는 않는다.
+    //   warnOnly — 그 처리가 pid_refs: warn(restack · merge)이면 두 걸음과 같게 [WARN] 만 내고 false
+    bool resultsOnRemovedElements(const std::string& opName, bool warnOnly);
     // 단독 op 이 쓰기 전에 제 이름을 단다 — 옮기는 op 관문(B3 · includeMovesRefused)이 noteOpFinished 가 이름 붙이지 않은 옮김을 이 이름으로 말한다
     void setOpLabel(const std::string& label) { opLabel_ = label; }
     // flatten_includes 키가 없는 단독 op(stackwrap) — B3 · B2 글 꼬리를 「닫힘을 펼친 한 파일을 주십시오(strip 의 flatten_includes: true 로 펼친다)」 로(12차 RD C3)
@@ -173,7 +185,10 @@ public:
     //   고쳐 쓰므로 옮기지 못한다) 옮긴 절점이 주 덱과 인클루드(또는 인클루드 둘)에 겹치면 errorMessage_ 와 참
     bool includeMovesRefused();
     // 파트들의 섹션 ELFORM 을 정한다(kind 0 = *SECTION_SOLID · 1 = *SECTION_SHELL · 2 = *SECTION_TSHELL) — convert 네 종류 · elform 이 같이 쓴다
-    bool setPartsSectionElform(const std::set<int>& pids, int kind, int elform, const std::string& opName);
+    //   ★고쳐 쓸 수 없는 섹션이면 rc 1(2026-12-23) — *PART · 섹션이 인클루드에만 있거나(파일 이름 · 두 길) 옵션 섹션 · *PART_COMPOSITE 라 ELFORM 을 못
+    //   바꾸면 요소만 올라간 덱이 된다. 덱 어디에도 그 카드가 없는 조각 덱은 [WARN]. said — 바꾼 섹션이 있으면 「, ELFORM -> N」(없으면 빈 글)
+    bool setPartsSectionElform(const std::set<int>& pids, int kind, int elform, const std::string& opName, std::string* said = nullptr);
+    std::map<int, std::string> includePartFiles() const;   // *PART 카드가 인클루드에 있는 PID → 그 파일
     // ★G2(사용자 결정 2026-12-06) — 대상 파트 가운데 대상 밖 파트와 섹션을 나눠 쓰는 것을 새 SECID(인클루드까지 본 가장 큰 번호 다음 · 원 SECID
     //   차례)로 옮긴다. copyBlock 이면 원 묶음(키워드 · 제목 · 나머지 칸 그대로 · SECID 만 새 번호)을 사본으로 짓는다(disconnect full 은 PERI 를
     //   따로 짓는다). 그 섹션을 쓰는 파트가 모두 대상이면 그대로. 사본 · 파트 카드를 못 지으면 errorMessage_ · false
@@ -185,6 +200,8 @@ public:
     // ★같은 실행의 앞 op 이 지은 새 파트(주 덱 *PART 에 없다 — 그 *PART · 섹션은 덧붙인 블록 addedKeywordBlocks_ 에 있다)의 SECID — 덧붙인 블록의
     //   *PART 묶음이 정한 PID → SECID(R4 · R7 · 2026-12-12). setAddedPartSection 은 그 *PART 카드의 SECID 칸을 newSec 으로 고쳐 쓴다(못 찾으면 false)
     std::map<int, int> addedPartSections() const;
+    // 응력을 셀 파트마다의 재질 — 맨 위 material: 이 있으면(E > 0 · 0 < nu < 0.5) 모두 그것, 없으면 파트의 재질. 하나라도 못 찾으면 까닭 글로 false
+    bool stressMaterials(const std::string& opName, const std::set<int>& pids, double E, double nu, std::map<int, MaterialData>& out);
     bool setAddedPartSection(int pid, int newSec);
     // 같은 규칙의 재질 축 — 대상 MID 가 인클루드에만 정의돼 있으면 멈춘다(matdb · matswap).
     bool materialsReachable(const std::vector<int>& mids, const std::string& opName);
@@ -492,6 +509,8 @@ private:
 
     // Dynain accumulation
     std::vector<ElementResult> accumulatedResults_;
+    std::vector<std::pair<size_t, std::string>> resultsBy_;   // (그 처리가 끝난 때의 결과 수, 처리 이름) — 결과를 낸 처리(noteOpFinished)
+    std::set<int> resultsLeft_;                               // pid_refs: warn 으로 말하고 둔 결과의 지운 요소 — 뒤 처리의 이름으로 다시 말하지 않는다
 
     // ID management
     int maxNodeId_;

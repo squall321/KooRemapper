@@ -941,7 +941,7 @@ void ModelAssembler::eraseAddedElements(std::vector<int> idx) {
     addedElements_.swap(keep);
 }
 
-void ModelAssembler::noteOpFinished(const std::string& label) {
+void ModelAssembler::noteOpFinished(const std::string& label, bool settleNodes) {
     // ★새 절점의 부모 절점 규칙(K23)은 처리가 끝날 때 — 그때 덱에 있는 세트(앞 op 이 덧붙인 블록까지)만 넓힌다. 뒤 op 이 지을 세트(boundary · rbe 의
     //   절점 세트)는 보지 않는다 — 앞 산출을 다음 base_model 로 돌린 두 걸음과 같다(사용자 결정 F3-2 · test_chain_more_ops S-8)
     applyNewNodeRefs();
@@ -960,6 +960,45 @@ void ModelAssembler::noteOpFinished(const std::string& label) {
             if (inclNodes_.pos.count(nid)) movedBy_.emplace(nid, label);
         }
     for (int nid : dupRead_) movedBy_.emplace(nid, label);   // 겹친 번호를 읽은 처리(Q4)
+    if (accumulatedResults_.size() > (resultsBy_.empty() ? 0 : resultsBy_.back().first)) resultsBy_.push_back({accumulatedResults_.size(), label});
+    // ★옮긴 자리를 메시에도(2026-12-23) — 면 고르기(load · boundary · rbe) · contact 의 맞닿음 찾기 · formstrain 의 곡률은 baseMesh_ 의 절점을 바로 읽어,
+    //   squeeze · bend 뒤에 옮기기 전 넓이 · 법선 · 거리로 셈했다(rc 0). 이제 어느 op 이 어느 길로 읽어도 앞 산출을 다음 base_model 로 준 것과 같다
+    if (settleNodes)
+        for (const auto& [nid, pos] : modifiedNodePositions_)
+            if (Node* n = baseMesh_.getNode(nid)) n->position = pos;
+}
+
+bool ModelAssembler::resultsOnRemovedElements(const std::string& opName, bool warnOnly) {
+    // 있는 요소 — 덱의 지우지 않은 요소와 앞 처리가 더한 요소(살아 있는 것뿐). disconnect full 은 지우고 같은 번호로 다시 넣으므로 지운 목록만 보면 안 된다
+    std::unordered_set<int> added;
+    bool built = false;
+    std::set<int> gone;
+    std::set<std::string> ops;
+    for (size_t i = 0; i < accumulatedResults_.size(); ++i) {
+        const int eid = accumulatedResults_[i].elementId;
+        if (!accumulatedResults_[i].isValid || (baseMesh_.elements.count(eid) && !removedElementIds_.count(eid)) || resultsLeft_.count(eid)) continue;
+        if (!built) {
+            for (const auto& ae : addedElements_) added.insert(ae.id);
+            for (const auto& se : addedShellElements_) added.insert(se.id);
+            built = true;
+        }
+        if (added.count(eid)) continue;
+        gone.insert(eid);
+        for (const auto& [end, by] : resultsBy_) if (i < end) { ops.insert(by); break; }
+    }
+    if (gone.empty()) return false;
+    std::string by;
+    for (const auto& o : ops) by += (by.empty() ? "" : " · ") + o;
+    const std::string what = opName + ": 이 단계가 지운 요소 " + std::to_string(gone.size()) + " 개(첫 EID " + std::to_string(*gone.begin()) +
+                             ")에 같은 실행의 앞 단계(" + by + ")가 낸 초기 응력이 있다 — 그대로 쓰면 *INITIAL_STRESS 가 없는 요소를 가리킨다. 그 응력을 새 요소에 나눠"
+                             " 주지는 않으니 " + opName + " 단계를 응력을 내는 단계(" + by + ")보다 앞에 두십시오";
+    if (warnOnly) {
+        infoMessages.push_back("  [WARN] " + what + " — pid_refs: warn 이라 멈추지 않고 그 응력을 그대로 씁니다");
+        resultsLeft_.insert(gone.begin(), gone.end());
+        return false;
+    }
+    errorMessage_ = what + " — 출력 파일을 쓰지 않았습니다";
+    return true;
 }
 
 bool ModelAssembler::chainRefused(const std::string& opName, const std::vector<int>& pids, unsigned addedKinds, unsigned orderKinds) {
@@ -2175,6 +2214,22 @@ bool ModelAssembler::applyReplaceImpl(const ReplaceOperation& op, double E, doub
         for (const auto& [mid, mat] : baseMesh_.materials) {
             flatMesh.addMaterial(mat);
         }
+        // 대상 파트의 재질 — 인클루드 · 앞 단계가 더한 블록까지. 어디에도 없으면 멈춘다(2026-12-23 — 예전엔 다른 재질이 하나라도 있으면 0 응력을 썼다)
+        std::map<int, std::string> why;
+        const auto mats = partMaterialsIn(rawLines_, incl_, addedKeywordBlocks_, {op.targetPid}, why);
+        if (const auto m = mats.find(op.targetPid); m != mats.end()) {
+            for (Mesh* mesh : {&flatMesh, &defMesh}) {
+                mesh->materials[m->second.id] = m->second;
+                mesh->parts[op.targetPid].materialId = m->second.id;
+            }
+        }
+        const auto tp = flatMesh.parts.find(op.targetPid);
+        const MaterialData* used = tp == flatMesh.parts.end() ? nullptr : flatMesh.getMaterial(tp->second.materialId);
+        if (!(used && used->isValid()) && !(E > 0 && nu > 0)) {
+            if (why.empty()) why[op.targetPid] = "재질의 E · nu 로 응력을 셀 수 없다(E > 0 · 0 < nu < 0.5)";
+            errorMessage_ = noMaterialText("replace", why);
+            return false;
+        }
         // Set all elements to target PID for material lookup
         for (auto& [id, elem] : flatMesh.elements) {
             elem.partId = op.targetPid;
@@ -2361,44 +2416,16 @@ bool ModelAssembler::applySqueezeImpl(const SqueezeOperation& op, double E, doub
         }
     }
 
-    // 4. Compute reverse stress for dynain
-    bool hasYamlMat = (E > 0 && nu > 0 && nu < 0.5);
-    bool hasKFileMat = (baseMesh_.getMaterialCount() > 0);
-
-    // Helper: resolve material for this part
-    auto getPartMaterial = [&](double& matE, double& matNu) {
-        matE = 0; matNu = 0;
-        if (hasYamlMat) {
-            matE = E; matNu = nu;
-        } else if (hasKFileMat) {
-            auto partIt = baseMesh_.parts.find(op.targetPid);
-            if (partIt != baseMesh_.parts.end()) {
-                const MaterialData* matData = baseMesh_.getMaterial(partIt->second.materialId);
-                if (matData && matData->E > 0) {
-                    matE = matData->E;
-                    matNu = matData->nu;
-                }
-            }
-        }
-    };
+    // 4. Compute reverse stress for dynain — 재질을 못 찾으면 멈춘다(단독 squeeze 와 같은 rc 1 · 2026-12-23 — 예전엔 말없이 응력 없는 덱을 냈다)
+    std::map<int, MaterialData> mats;
+    if (!stressMaterials("squeeze", {op.targetPid}, E, nu, mats)) return false;
+    const double matE = mats.at(op.targetPid).E, matNu = mats.at(op.targetPid).nu;
 
     // 4a. Base model elements — 솔리드만(셸 · 두께 셸은 위에서 센 대로 뛴다)
     for (int eid : basePartElemIds) {
         const auto* elem = baseMesh_.getElement(eid);
         if (!elem) continue;
         if (elem->type == ElementType::QUAD4 || baseMesh_.thickShellIds.count(eid)) continue;
-
-        double matE = 0, matNu = 0;
-        if (hasYamlMat) {
-            matE = E; matNu = nu;
-        } else if (hasKFileMat) {
-            const MaterialData* matData = baseMesh_.getElementMaterial(*elem);
-            if (matData && matData->E > 0) {
-                matE = matData->E;
-                matNu = matData->nu;
-            }
-        }
-        if (matE <= 0) continue;
 
         StrainTensor reverseStrain(-op.eps_x, -op.eps_y, -op.eps_z, 0.0, 0.0, 0.0);
         StressTensor stress = StressTensor::fromStrain(reverseStrain, matE, matNu);
@@ -2419,9 +2446,6 @@ bool ModelAssembler::applySqueezeImpl(const SqueezeOperation& op, double E, doub
         if (ae.pid == op.targetPid && (ae.type == ElementType::QUAD4 || ae.isTshell)) addedNonSolid.insert(ae.id);
     for (int eid : addedPartElemIds) {
         if (addedNonSolid.count(eid)) continue;
-        double matE = 0, matNu = 0;
-        getPartMaterial(matE, matNu);
-        if (matE <= 0) continue;
 
         StrainTensor reverseStrain(-op.eps_x, -op.eps_y, -op.eps_z, 0.0, 0.0, 0.0);
         StressTensor stress = StressTensor::fromStrain(reverseStrain, matE, matNu);
@@ -6877,27 +6901,14 @@ bool ModelAssembler::applyBendImpl(const BendOperation& op, double E, double nu,
     }
 
     // 5. Compute bending stress BEFORE deformation (use original positions)
-    bool hasYamlMat = (E > 0 && nu > 0 && nu < 0.5);
+    // 재질 — 파트마다 제 것. 하나라도 못 찾으면 멈춘다(2026-12-23 — 예전엔 말없이 응력 없는 덱을 냈고, 여러 파트면 첫 파트의 재질로 셈했다)
+    std::set<int> stressPids;
+    for (int eid : basePartElemIds) if (const auto* e = baseMesh_.getElement(eid)) stressPids.insert(e->partId);
+    for (const auto& ae : addedElements_) if (isTargetPid(ae.pid)) stressPids.insert(ae.pid);
+    std::map<int, MaterialData> mats;
+    if (!stressMaterials("bend", stressPids, E, nu, mats)) return false;
 
-    auto getPartMaterial = [&](double& matE, double& matNu) {
-        matE = 0; matNu = 0;
-        if (hasYamlMat) {
-            matE = E; matNu = nu;
-        } else {
-            // Use first target PID for material fallback
-            int lookupPid = targetPidSet.empty() ? 0 : *targetPidSet.begin();
-            auto partIt = baseMesh_.parts.find(lookupPid);
-            if (partIt != baseMesh_.parts.end()) {
-                const MaterialData* matData = baseMesh_.getMaterial(partIt->second.materialId);
-                if (matData && matData->E > 0) {
-                    matE = matData->E;
-                    matNu = matData->nu;
-                }
-            }
-        }
-    };
-
-    auto computeBendStress = [&](int eid, const int* nodeIds, int numNodes) {
+    auto computeBendStress = [&](int eid, int pid, const int* nodeIds, int numNodes) {
         // Compute element centroid from ORIGINAL (pre-bend) positions
         double cx = 0, cy = 0, cz = 0;
         int validNodes = 0;
@@ -6953,26 +6964,7 @@ bool ModelAssembler::applyBendImpl(const BendOperation& op, double E, double nu,
 
         StrainTensor strain(eps[0], eps[1], eps[2], eps[3], eps[4], eps[5]);
 
-        // Material
-        double matE, matNu;
-        if (hasYamlMat) {
-            matE = E; matNu = nu;
-        } else {
-            // Try element-specific material from base mesh
-            const auto* elem = baseMesh_.getElement(eid);
-            if (elem) {
-                const MaterialData* matData = baseMesh_.getElementMaterial(*elem);
-                if (matData && matData->E > 0) {
-                    matE = matData->E;
-                    matNu = matData->nu;
-                } else {
-                    getPartMaterial(matE, matNu);
-                }
-            } else {
-                getPartMaterial(matE, matNu);
-            }
-        }
-        if (matE <= 0) return;
+        const double matE = mats.at(pid).E, matNu = mats.at(pid).nu;
 
         // Stress sign convention
         StressTensor stress;
@@ -6999,13 +6991,13 @@ bool ModelAssembler::applyBendImpl(const BendOperation& op, double E, double nu,
     for (int eid : basePartElemIds) {
         const auto* elem = baseMesh_.getElement(eid);
         if (!elem) continue;
-        computeBendStress(eid, elem->nodeIds.data(), Element::NUM_NODES);
+        computeBendStress(eid, elem->partId, elem->nodeIds.data(), Element::NUM_NODES);
     }
 
     // 5b. Added elements
     for (const auto& ae : addedElements_) {
         if (isTargetPid(ae.pid)) {
-            computeBendStress(ae.id, ae.nodeIds.data(), 8);
+            computeBendStress(ae.id, ae.pid, ae.nodeIds.data(), 8);
         }
     }
 
@@ -9198,25 +9190,12 @@ bool ModelAssembler::applyIndentImpl(const IndentOperation& op, double E, double
     bool doStress = op.stress && (thickness > 1e-12 || (isShellPart && (shellThk > 0 || !ownT.empty())));
     if (doStress) {
         double nMid = (nMin + nMax) * 0.5;  // neutral surface
-        bool hasYamlMat = (E > 0 && nu > 0 && nu < 0.5);
+        // 재질을 못 찾으면 멈춘다(2026-12-23 — 예전엔 말없이 응력 없는 덱을 냈다). 응력이 필요 없으면 stress: false
+        std::map<int, MaterialData> mats;
+        if (!stressMaterials("indent", {op.targetPid}, E, nu, mats)) return false;
+        const double matE = mats.at(op.targetPid).E, matNu = mats.at(op.targetPid).nu;
         // For shell: effective half-thickness for curvature capping (셸은 요소마다 — 아래)
         const double partHalfThk = isShellPart && shellThk > 0 ? (shellThk * 0.5) : (thickness * 0.5);
-
-        auto getPartMaterial = [&](double& matE, double& matNu) {
-            matE = 0; matNu = 0;
-            if (hasYamlMat) {
-                matE = E; matNu = nu;
-            } else {
-                auto partIt = baseMesh_.parts.find(op.targetPid);
-                if (partIt != baseMesh_.parts.end()) {
-                    const MaterialData* matData = baseMesh_.getMaterial(partIt->second.materialId);
-                    if (matData && matData->E > 0) {
-                        matE = matData->E;
-                        matNu = matData->nu;
-                    }
-                }
-            }
-        };
 
         // Helper: compute kappa decomposition and strain from d_neutral
         auto computeStrainFromCurvature = [&](double hpp, const Vec2& gradient,
@@ -9288,26 +9267,6 @@ bool ModelAssembler::applyIndentImpl(const IndentOperation& op, double E, double
             double hppMax = strainLimit / halfThk;
             if (hpp > hppMax) hpp = hppMax;
             else if (hpp < -hppMax) hpp = -hppMax;
-
-            // Material
-            double matE, matNu;
-            if (hasYamlMat) {
-                matE = E; matNu = nu;
-            } else {
-                const auto* elem = baseMesh_.getElement(eid);
-                if (elem) {
-                    const MaterialData* matData = baseMesh_.getElementMaterial(*elem);
-                    if (matData && matData->E > 0) {
-                        matE = matData->E;
-                        matNu = matData->nu;
-                    } else {
-                        getPartMaterial(matE, matNu);
-                    }
-                } else {
-                    getPartMaterial(matE, matNu);
-                }
-            }
-            if (matE <= 0) return;
 
             if (elemIsShell) {
                 // Shell: compute top (T=+1, d=+thk/2) and bottom (T=-1, d=-thk/2)
@@ -9494,6 +9453,13 @@ bool ModelAssembler::applyFormStrain(const FormStrainOperation& op) {
                std::to_string(o->second.n) + " 개" + (secT > 0 ? " · 나머지는 섹션 T1 " + std::to_string(secT) : std::string()) + ")";
     };
 
+    // 재질은 주 덱 · 앞 단계가 더한 블록 · 인클루드에서 찾는다(2026-12-23 — 예전엔 인클루드의 *MAT_024 를 항복 응력이 없는 것으로 보았다)
+    std::map<int, std::string> noMat;
+    std::set<int> matPids;
+    for (const auto& [pid, part] : baseMesh_.parts)
+        if (op.targetPid > 0 ? pid == op.targetPid : baseMesh_.shellSections.count(part.sectionId) || own.count(pid)) matPids.insert(pid);
+    const auto partMats = partMaterialsIn(rawLines_, incl_, addedKeywordBlocks_, matPids, noMat);
+
     if (op.targetPid > 0) {
         // Single part mode
         auto partIt = baseMesh_.parts.find(op.targetPid);
@@ -9505,8 +9471,12 @@ bool ModelAssembler::applyFormStrain(const FormStrainOperation& op) {
         const auto& part = partIt->second;
 
         // Get material for SIGY
-        auto matIt = baseMesh_.materials.find(part.materialId);
-        if (matIt == baseMesh_.materials.end() || matIt->second.sigy <= 0) {
+        auto matIt = partMats.find(op.targetPid);
+        if (matIt == partMats.end()) {
+            infoMessages.push_back("  [WARN] FormStrain: PID " + std::to_string(op.targetPid) + " - skipped — " + noMat.at(op.targetPid));
+            return true;
+        }
+        if (matIt->second.sigy <= 0) {
             infoMessages.push_back("  FormStrain: PID " + std::to_string(op.targetPid) +
                 " has no yield stress (SIGY) - skipped");
             return true;
@@ -9577,8 +9547,11 @@ bool ModelAssembler::applyFormStrain(const FormStrainOperation& op) {
             if (thickness <= 0 && !own.count(pid)) continue;
 
             // Check: material with SIGY?
-            auto matIt = baseMesh_.materials.find(part.materialId);
-            if (matIt == baseMesh_.materials.end()) continue;
+            auto matIt = partMats.find(pid);
+            if (matIt == partMats.end()) {
+                infoMessages.push_back("  [WARN] FormStrain: PID " + std::to_string(pid) + " - skipped — " + noMat.at(pid));
+                continue;
+            }
             if (matIt->second.sigy <= 0) continue;
             if (ownBadRefused(pid)) return false;
 
@@ -9747,6 +9720,7 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
         return newId;
     };
     size_t midNodesBefore = edgeMidNodeMap_.size();
+    std::string elformSaid;   // 섹션을 실제로 바꿨을 때만 「, ELFORM -> N」(elform 의 올림은 elform 이 따로 말한다)
 
     // --- TET4 → TET10 ---
     if (op.convertType == "tet10") {
@@ -9787,11 +9761,11 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
                 t[4 + k] = getOrCreateMidNode(n[static_cast<size_t>(E[k].first)], n[static_cast<size_t>(E[k].second)]);
             tet10Elements_[eid] = t;
         }
-        if (!convertKeepSection_ && !setPartsSectionElform(targetParts, 0, elform, convertWho)) return false;   // elform 의 올림이면 elform 이 파트마다 정한다(G1-1)
+        if (!convertKeepSection_ && !setPartsSectionElform(targetParts, 0, elform, convertWho, &elformSaid)) return false;   // elform 의 올림이면 elform 이 파트마다 정한다(G1-1)
         tet10ConvertedCount_ = static_cast<int>(targets.size());
         infoMessages.push_back("  TET10: converted " + std::to_string(tet10ConvertedCount_) +
             " elements, added " + std::to_string(edgeMidNodeMap_.size() - midNodesBefore) +
-            " mid-edge nodes, ELFORM -> " + std::to_string(elform) + alreadyNote);
+            " mid-edge nodes" + elformSaid + alreadyNote);
     }
     // --- HEX8 → HEX20 ---
     else if (op.convertType == "hex20") {
@@ -9848,11 +9822,11 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
                 h[8 + k] = getOrCreateMidNode(n[static_cast<size_t>(E[k].first)], n[static_cast<size_t>(E[k].second)]);
             hex20Elements_[eid] = h;
         }
-        if (!convertKeepSection_ && !setPartsSectionElform(targetParts, 0, elform, convertWho)) return false;   // elform 의 올림이면 elform 이 파트마다 정한다(G1-1)
+        if (!convertKeepSection_ && !setPartsSectionElform(targetParts, 0, elform, convertWho, &elformSaid)) return false;   // elform 의 올림이면 elform 이 파트마다 정한다(G1-1)
         hex20ConvertedCount_ = static_cast<int>(targets.size());
         infoMessages.push_back("  HEX20: converted " + std::to_string(hex20ConvertedCount_) +
             " elements, added " + std::to_string(edgeMidNodeMap_.size() - midNodesBefore) +
-            " mid-edge nodes, ELFORM -> " + std::to_string(elform) + alreadyNote);
+            " mid-edge nodes" + elformSaid + alreadyNote);
     }
     // --- QUAD4 → QUAD8 · TRIA3 → TRIA6 ---
     // ★사각 · 삼각이 섞인 파트는 둘 다 올린다(사용자 결정 F4-1 (가) · 2026-12-09 — elform 23 · 24 와 같다 · Vol_I 「Shell formulations 23 (quad)
@@ -9931,11 +9905,11 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
         }
         std::set<int> secParts = targetParts;
         secParts.insert(otherParts.begin(), otherParts.end());
-        if (!convertKeepSection_ && !setPartsSectionElform(secParts, 1, elform, convertWho)) return false;   // elform 의 올림이면 elform 이 파트마다 정한다(G1-1)
+        if (!convertKeepSection_ && !setPartsSectionElform(secParts, 1, elform, convertWho, &elformSaid)) return false;   // elform 의 올림이면 elform 이 파트마다 정한다(G1-1)
         (quadFirst ? quad8ConvertedCount_ : tria6ConvertedCount_) = static_cast<int>(prim.size());
         infoMessages.push_back("  " + tag + ": converted " + std::to_string(prim.size()) +
             " elements, added " + std::to_string(edgeMidNodeMap_.size() - midNodesBefore) +
-            " mid-edge nodes, ELFORM -> " + std::to_string(elform) + alreadyNote);
+            " mid-edge nodes" + elformSaid + alreadyNote);
         if (!other.empty()) {
             std::set<int> mixed;
             for (const auto& [eid, elem] : other) { (void)eid; mixed.insert(elem->partId); }
@@ -9954,15 +9928,69 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
     return true;
 }
 
-bool ModelAssembler::setPartsSectionElform(const std::set<int>& pids, int kind, int elform, const std::string& opName) {
+std::map<int, std::string> ModelAssembler::includePartFiles() const {
+    std::map<int, std::string> out;
+    for (const auto& f : incl_.files) for (int p : partCardPids(f.lines)) out.emplace(p, f.path);
+    return out;
+}
+
+bool ModelAssembler::setPartsSectionElform(const std::set<int>& pids, int kind, int elform, const std::string& opName, std::string* said) {
     // 대상 밖 파트와 나눠 쓰는 섹션이면 대상 파트만 사본으로 옮긴다(사용자 결정 G2 · 2026-12-06 — 예전엔 나눠 쓰는 대상 밖 파트도 함께 바뀌었다:
     //   convert 는 그 파트의 1차 요소를 2차 ELFORM 아래 두었다)
     if (!moveToSectionCopies(pids, opName, true)) return false;
     auto& mp = kind == 0 ? solidSectionElforms_ : kind == 1 ? shellSectionElforms_ : tshellSectionElforms_;
+    // 쓰기가 고치는 섹션 — 주 덱의 맨 섹션과 이 실행이 지은 사본. 그 밖이면 요소만 바뀌므로 까닭을 모아 멈춘다(2026-12-23 — 예전엔 「ELFORM -> 23」 이라
+    //   말하고 섹션은 그대로 둔 덱을 rc 0 으로 냈다)
+    std::set<int> editable;
+    for (const auto& es : cur_elformSections(rawLines_)) if (es.kind == kind) editable.insert(es.secid);
+    for (const auto& cp : sectionCopies_) if (cp.kind == kind) editable.insert(cp.secid);
+    const auto inclPart = includePartFiles();
+    const auto mainSecs = cur_scanSectionIds(rawLines_);
+    const auto mainPids = partCardPids(rawLines_);
+    std::string away, locked, none;   // 인클루드에만 있다 · 고쳐 쓰는 꼴이 아니다 · 덱에 없다
+    bool set = false;
     for (int pid : pids) {
+        const std::string who = "PID " + std::to_string(pid);
         auto it = baseMesh_.parts.find(pid);
-        if (it != baseMesh_.parts.end() && it->second.sectionId > 0) mp[it->second.sectionId] = elform;
+        const int sec = it == baseMesh_.parts.end() ? 0 : it->second.sectionId;
+        if (sec > 0 && editable.count(sec)) { mp[sec] = elform; set = true; continue; }
+        std::string file, kw;
+        bool already = false;
+        if (sec > 0) {
+            if (auto m = mainSecs.find(sec); m != mainSecs.end()) kw = m->second;
+            for (const auto& b : addedKeywordBlocks_)   // 같은 실행의 앞 op 이 지은 섹션(disconnect full 의 PERI)
+                if (kw.empty()) if (const auto ids = cur_scanSectionIds(ma_blockLines(b)); ids.count(sec)) kw = ids.at(sec);
+            for (const auto& f : incl_.files) {
+                if (!kw.empty() || !file.empty()) break;
+                if (!cur_scanSectionIds(f.lines).count(sec)) continue;
+                file = f.path;
+                for (const auto& es : cur_elformSections(f.lines)) already = already || (es.secid == sec && es.kind == kind && es.ef == elform);
+            }
+            if (already) { set = true; continue; }   // 인클루드의 섹션이 이미 그 ELFORM 이다 — 고칠 것이 없다
+        } else if (it == baseMesh_.parts.end() && std::find(mainPids.begin(), mainPids.end(), pid) != mainPids.end()) {
+            kw = "*PART_COMPOSITE";                  // 섹션 번호 없이 *PART 카드가 ELFORM 을 든다(리더의 파트 표에 없다)
+        } else if (auto f = inclPart.find(pid); f != inclPart.end()) {
+            file = f->second;
+        }
+        const std::string what = who + (sec > 0 ? " 의 섹션(SECID " + std::to_string(sec) + ")" : " 의 *PART 카드");
+        if (!file.empty()) away += (away.empty() ? "" : " · ") + what + " 「" + file + "」";
+        else if (!kw.empty()) locked += (locked.empty() ? "" : " · ") + (sec > 0 ? what + " — " + kw : who + " — " + kw);
+        else none += (none.empty() ? "" : ", ") + std::to_string(pid);
     }
+    if (!away.empty() || !locked.empty()) {
+        errorMessage_ = opName + ": ELFORM 을 " + std::to_string(elform) + " 으로 바꿀 수 없는 파트가 있다 — ";
+        if (!away.empty())
+            errorMessage_ += "인클루드에만 있다: " + away + " (고쳐 쓰는 op 은 주 덱만 고친다). 두 길이 있다 — `flatten_includes: true` 로 펼치거나, 그 *PART 와 섹션 카드를 주 덱으로 옮긴다";
+        if (!locked.empty())
+            errorMessage_ += std::string(away.empty() ? "" : " / ") + "고쳐 쓰는 섹션(맨 *SECTION_SOLID · *SECTION_SHELL · *SECTION_TSHELL)이 아니다: " + locked +
+                             ". 그 파트를 빼고(target_pid) 돌리거나 맨 섹션으로 바꾼 덱으로 돌리십시오";
+        errorMessage_ += ". 그대로 쓰면 요소만 바뀌고 섹션은 옛 ELFORM 이다 — 출력 파일을 쓰지 않았습니다";
+        return false;
+    }
+    if (!none.empty())
+        infoMessages.push_back("  [WARN] " + opName + ": PID " + none + " 의 *PART · 섹션 카드가 덱에 없어 ELFORM 을 적지 못했다 — 이 조각을 담는 덱의 섹션을 ELFORM " +
+                               std::to_string(elform) + " 으로 두십시오");
+    if (said) *said = set ? ", ELFORM -> " + std::to_string(elform) : std::string();
     return true;
 }
 
@@ -11308,18 +11336,24 @@ bool ModelAssembler::applyElform(const ElformOperation& op) {
 
     // Collect target parts — target_pids 목록은 한 번에 받는다(2026-12-06 · G2 — 나눠 쓰는 섹션의 「모두 바뀐다」 를 보려면 대상 전체가 한 처리여야 한다)
     std::vector<int> targetParts;
+    std::set<int> cardless;   // 요소는 주 덱에 있는데 *PART 카드를 주 덱에서 못 읽은 파트(인클루드 안 · *PART_COMPOSITE · 조각 덱) — 건너뛴다고 말한다
+    const auto inclPart = includePartFiles();
     if (op.targetPid == 0 && op.targetPids.empty()) {
         for (const auto& [pid, part] : baseMesh_.parts) {
             targetParts.push_back(pid);
         }
         targetParts.insert(targetParts.end(), newParts.begin(), newParts.end());
         std::sort(targetParts.begin(), targetParts.end());   // 두 걸음의 파트 차례(PID 차례)
+        for (const auto& [eid, e] : baseMesh_.elements)
+            if (!removedElementIds_.count(eid) && !baseMesh_.parts.count(e.partId)) cardless.insert(e.partId);
     } else {
         std::set<int> seen;
         for (int pid : op.targetPid > 0 ? std::vector<int>{op.targetPid} : op.targetPids) {
             if (pid <= 0 || !seen.insert(pid).second) continue;
             if (baseMesh_.parts.find(pid) == baseMesh_.parts.end() && !newParts.count(pid)) {
-                errorMessage_ = "elform: part " + std::to_string(pid) + " not found";
+                errorMessage_ = inclPart.count(pid) ? "elform: PID " + std::to_string(pid) + " 의 *PART 카드가 인클루드 「" + inclPart.at(pid) + "」 안에 있다" +
+                                                          ma_flattenHint() + " — 출력 파일을 쓰지 않았습니다"
+                                                    : "elform: part " + std::to_string(pid) + " not found";
                 return false;
             }
             targetParts.push_back(pid);
@@ -11388,6 +11422,8 @@ bool ModelAssembler::applyElform(const ElformOperation& op) {
         if (!skipWhy.count(why)) skipOrder.push_back(why);
         skipWhy[why].push_back(pid);
     };
+    for (int pid : cardless)
+        skip(pid, inclPart.count(pid) ? "*PART 카드가 인클루드 「" + inclPart.at(pid) + "」 안에 있다" : std::string("*PART 카드에서 섹션 번호를 읽지 못했다(*PART_COMPOSITE 이거나 카드가 없다)"));
     for (int pid : targetParts) {
         const bool fresh = newParts.count(pid) > 0;   // 앞 op 이 지은 새 파트(R4) — 섹션은 덧붙인 블록에서 찾는다
         const std::map<int, int>& kindOf = fresh ? newKind : secKind;
@@ -12052,6 +12088,26 @@ bool ModelAssembler::applyDisconnect(const DisconnectOperation& op) {
         {
             std::set<int> pp;
             for (int eid : targetElems) pp.insert(activeElems.at(eid).pid);
+            // ★*PART 카드가 인클루드에만 있으면 새 섹션을 가리키게 할 수 없다(2026-12-23 — 예전엔 요소만 떼고 페리다이나믹 섹션 없이 rc 0)
+            {
+                const auto inclPart = includePartFiles();
+                const auto fresh = addedPartSections();
+                std::string away, none;
+                for (int p : pp) {
+                    if (baseMesh_.parts.count(p) || fresh.count(p)) continue;
+                    if (auto f = inclPart.find(p); f != inclPart.end()) away += (away.empty() ? "" : " · ") + ("PID " + std::to_string(p)) + " 의 *PART 카드 「" + f->second + "」";
+                    else none += (none.empty() ? "" : ", ") + std::to_string(p);
+                }
+                if (!away.empty()) {
+                    errorMessage_ = "disconnect full: 페리다이나믹 섹션으로 옮길 수 없는 파트가 있다 — 인클루드에만 있다: " + away +
+                                    " (고쳐 쓰는 op 은 주 덱만 고친다). 두 길이 있다 — `flatten_includes: true` 로 펼치거나, 그 *PART 카드를 주 덱으로 옮긴다."
+                                    " 그대로 쓰면 요소만 떼이고 섹션은 옛 것이다 — 출력 파일을 쓰지 않았습니다";
+                    return false;
+                }
+                if (!none.empty())
+                    infoMessages.push_back("  [WARN] disconnect full: PID " + none + " 의 *PART 카드가 덱에 없어 페리다이나믹 섹션(*SECTION_SOLID_PERI)을 짓지 못했다 — "
+                                           "이 조각을 담는 덱에서 그 섹션을 쓰십시오");
+            }
             std::map<int, int> secBefore;
             for (int p : pp) if (auto it = baseMesh_.parts.find(p); it != baseMesh_.parts.end()) secBefore[p] = it->second.sectionId;
             if (!moveToSectionCopies(pp, "disconnect full", false)) return false;
@@ -17803,6 +17859,7 @@ struct MdMatBlock {
     std::string keyword;      // e.g. "*MAT_ELASTIC_TITLE"
     std::string titleText;    // title line (for name matching)
     std::vector<std::string> partTitles; // PART titles referencing this MID
+    int fromMid = 0;          // match_part 가 새 MID 로 옮긴 파트의 옛 MID(그 밖은 0)
     int startLine = 0;
     int endLine = 0;
 };
@@ -17928,8 +17985,30 @@ static bool md_isRestRule(const MatdbMaterialRule& rule) {
     return rule.matchPart.empty() && rule.mid <= 0 && (rule.match == "*" || rule.match == "all");
 }
 
+// mid 와 match 를 함께 적은 규칙인가 — mid 는 덱의 재질 번호, match 는 넣을 DB 재질의 이름이다(사용자 결정 A4 · 2026-12-23 — 예전엔 match 를 버리고 DB 의 그 번호를
+//   넣었다: 도움말 사례의 `mid: 1` · `match: "SUS304"` 가 강판을 DB 1 번 테이프로 바꿨다). `*` · all 은 이름이 아니라 mid 만 적은 것과 같다
+static bool md_isNamedRule(const MatdbMaterialRule& rule) {
+    return rule.mid > 0 && !rule.match.empty() && rule.match != "*" && rule.match != "all";
+}
+
+// 그 이름의 DB 재질(없으면 0) — 이름이나 태그가 글자 그대로 같은 것, 없으면 그 글을 품은 첫 것(DB 번호 차례 · match 만 적은 규칙의 견줌과 같다 · 대소문자
+//   무시). same 은 뒤의 길에서 그 글을 품은 재질 수
+static int md_dbByName(const std::string& name, const MdMaterialDatabase& db, int& same) {
+    const std::string ml = md_lowerStr(name);
+    int first = 0;
+    same = 0;
+    for (const auto& kv : db.materials)
+        if (md_lowerStr(kv.second.name) == ml || md_lowerStr(kv.second.tag) == ml) { same = 1; return kv.first; }
+    for (const auto& kv : db.materials)
+        if (md_lowerStr(kv.second.name).find(ml) != std::string::npos || md_lowerStr(kv.second.tag).find(ml) != std::string::npos) {
+            if (same++ == 0) first = kv.first;
+        }
+    return first;
+}
+
+// named — mid 와 match 를 함께 적은 규칙이 넣을 DB 재질(md_dbByName · 그 밖의 규칙이면 0)
 static int md_matchRule(const MdMatBlock& blk, const MatdbMaterialRule& rule,
-                         const MdMaterialDatabase& db) {
+                         const MdMaterialDatabase& db, int named) {
     // match_part: check PART titles referencing this MID
     if (!rule.matchPart.empty()) {
         bool partMatched = false;
@@ -17937,6 +18016,7 @@ static int md_matchRule(const MdMatBlock& blk, const MatdbMaterialRule& rule,
             if (md_globMatch(rule.matchPart, pt)) { partMatched = true; break; }
         }
         if (!partMatched) return 0;
+        if (named > 0) return (blk.fromMid > 0 ? blk.fromMid : blk.mid) == rule.mid ? named : 0;
         // Part matched — use rule.mid if specified directly
         if (rule.mid > 0) {
             auto it = db.materials.find(rule.mid);
@@ -17954,6 +18034,7 @@ static int md_matchRule(const MdMatBlock& blk, const MatdbMaterialRule& rule,
         return md_autoMatchDb(blk.titleText, blk.mid, db);
     }
     if (rule.match.empty() && rule.mid <= 0) return 0;  // empty rule → no match
+    if (named > 0) return blk.mid == rule.mid ? named : 0;
     if (rule.mid > 0) {
         if (blk.mid == rule.mid) {
             auto it = db.materials.find(rule.mid);
@@ -18620,6 +18701,22 @@ bool ModelAssembler::applyMatdb(const MatdbOperation& op, const std::string& con
     // 어느 파일을 실제로 읽었는지 항상 남긴다 — 폴백이 끼어들 수 있어 경로 없이는 추적이 안 된다.
     infoMessages.push_back("[matdb] Loaded " + std::to_string(db.materials.size()) +
                            " materials from " + dbPath);
+    // mid 와 match 를 함께 적은 규칙마다 넣을 DB 재질 — 그 이름이 DB 에 없으면 멈춘다(사용자 결정 A4)
+    std::map<const MatdbMaterialRule*, int> named;
+    for (const auto& r : op.rules) {
+        if (!md_isNamedRule(r)) continue;
+        int same = 0;
+        const int key = md_dbByName(r.match, db, same);
+        if (key <= 0) {
+            errorMessage_ = "matdb: 재질 DB 에 「" + r.match + "」 이라는 이름의 재질이 없다(materials 규칙 mid: " + std::to_string(r.mid) + " · match: " + r.match +
+                            ") — mid 와 match 를 함께 적으면 match 는 넣을 DB 재질의 이름(이름 · 태그의 일부도 된다)이다. 읽은 DB: " + dbPath +
+                            " — 출력 파일을 쓰지 않았습니다";
+            return false;
+        }
+        named[&r] = key;
+        infoMessages.push_back("[matdb] mid: " + std::to_string(r.mid) + " · match: " + r.match + " → DB " + db.materials[key].name + " (MID=" +
+                               std::to_string(key) + ")" + (same > 1 ? " — 그 이름을 품은 재질 " + std::to_string(same) + " 개 가운데 첫 것" : ""));
+    }
 
     // 2b. Resolve damping rescaling (preset + explicit fields).
     MdResolvedDamping dampCfg = md_resolveDamping(op);
@@ -18790,9 +18887,11 @@ bool ModelAssembler::applyMatdb(const MatdbOperation& op, const std::string& con
                 if (rule.matchPart.empty()) continue;
                 if (!md_globMatch(rule.matchPart, title)) continue;
 
-                // Find DB material: direct mid > match keyword > auto-match
+                // Find DB material: direct mid > match keyword > auto-match(mid 와 match 를 함께 적었으면 그 MID 의 파트만 · match 의 DB 재질)
                 int dbMid = 0;
-                if (rule.mid > 0) {
+                if (const auto nm = named.find(&rule); nm != named.end()) {
+                    if (partMid == rule.mid) dbMid = nm->second;
+                } else if (rule.mid > 0) {
                     auto it = db.materials.find(rule.mid);
                     if (it != db.materials.end()) dbMid = rule.mid;
                 } else if (!rule.match.empty() && rule.match != "*") {
@@ -18829,6 +18928,7 @@ bool ModelAssembler::applyMatdb(const MatdbOperation& op, const std::string& con
                 // Create a virtual MAT block for this new MID
                 MdMatBlock vblk;
                 vblk.mid = newMid;
+                vblk.fromMid = partMid;
                 vblk.titleText = title;
                 vblk.partTitles.push_back(title);
                 vblk.startLine = -1; // no existing MAT lines to remove
@@ -18931,7 +19031,8 @@ bool ModelAssembler::applyMatdb(const MatdbOperation& op, const std::string& con
                 if (rest && dbMid > 0) break;
                 for (auto& rule : op.rules) {
                     if (md_isRestRule(rule) != rest) continue;
-                    int m = md_matchRule(blk, rule, db);
+                    const auto nm = named.find(&rule);
+                    int m = md_matchRule(blk, rule, db, nm == named.end() ? 0 : nm->second);
                     if (m > 0) {
                         dbMid = m;
                         if (!rule.matType.empty()) matType = md_normalizeMatType(rule.matType);
@@ -20758,10 +20859,12 @@ bool ModelAssembler::applyContact(const ContactOperation& op) {
 // ═══════════════════════════════════════════════════════════
 namespace {
 
-// Resolve DOF preset string → 6 DOF values
-static void bc_resolveDof(const BoundaryCase& bc, int dof[6]) {
+// Resolve DOF preset string → 6 DOF values. x · y · z 의 글자 모음은 차례와 상관없이 같은 뜻이다(`zx` = `xz`). 받지 않는 낱말은 false — 예전엔 여섯 자유도를
+// 모두 고정했다(rc 0 · 2026-12-23)
+static bool bc_resolveDof(const BoundaryCase& bc, int dof[6]) {
     std::string d = bc.dof;
     for (auto& c : d) c = (char)std::tolower((unsigned char)c);
+    if (d.find_first_not_of("xyz") == std::string::npos) std::sort(d.begin(), d.end());
     if      (d == "all")     { dof[0]=1; dof[1]=1; dof[2]=1; dof[3]=1; dof[4]=1; dof[5]=1; }
     else if (d == "xyz")     { dof[0]=1; dof[1]=1; dof[2]=1; dof[3]=0; dof[4]=0; dof[5]=0; }
     else if (d == "x")       { dof[0]=1; dof[1]=0; dof[2]=0; dof[3]=0; dof[4]=0; dof[5]=0; }
@@ -20775,7 +20878,8 @@ static void bc_resolveDof(const BoundaryCase& bc, int dof[6]) {
     else if (d == "rz")      { dof[0]=0; dof[1]=0; dof[2]=0; dof[3]=0; dof[4]=0; dof[5]=1; }
     else if (d == "custom")  { dof[0]=bc.dofx; dof[1]=bc.dofy; dof[2]=bc.dofz;
                                dof[3]=bc.dofrx; dof[4]=bc.dofry; dof[5]=bc.dofrz; }
-    else                     { dof[0]=1; dof[1]=1; dof[2]=1; dof[3]=1; dof[4]=1; dof[5]=1; }
+    else return false;
+    return true;
 }
 
 // Collect unique node IDs from face quads
@@ -21005,6 +21109,12 @@ bool ModelAssembler::applyBoundary(const BoundaryOperation& op) {
         if (sel != "direction" && sel != "all" && sel != "set") {
             errorMessage_ = "boundary: boundaries[" + std::to_string(i) +
                             "]: unsupported select '" + sel + "' (allowed: direction, all, set)";
+            return false;
+        }
+        int dof[6];
+        if (!bc_resolveDof(op.boundaries[i], dof)) {
+            errorMessage_ = "boundary: boundaries[" + std::to_string(i) + "]: unsupported dof '" + op.boundaries[i].dof +
+                            "' (allowed: all, xyz, xy, xz, yz, x, y, z, rx, ry, rz, custom) — 출력 파일을 쓰지 않았습니다";
             return false;
         }
     }
@@ -21259,6 +21369,12 @@ bool ModelAssembler::applyRbe(const RbeOperation& op) {
         if (md != "spider" && md != "face") {
             errorMessage_ = "rbe: constraints[" + std::to_string(i) +
                             "]: unsupported mode '" + md + "' (allowed: spider, face)";
+            return false;
+        }
+        // type 도 두 값뿐이다 — 아래가 'rbe3' 만 갈라내고 나머지를 전부 rbe2(강체 묶음)로 흘렸다(rc 0 · 2026-12-23)
+        const std::string& ty = op.constraints[i].type;
+        if (ty != "rbe2" && ty != "rbe3") {
+            errorMessage_ = "rbe: constraints[" + std::to_string(i) + "]: unsupported type '" + ty + "' (allowed: rbe2, rbe3) — 출력 파일을 쓰지 않았습니다";
             return false;
         }
     }
@@ -23588,6 +23704,94 @@ std::map<int, int> ModelAssembler::addedPartSections() const {
         });
     }
     return out;
+}
+
+std::map<int, MaterialData> ModelAssembler::partMaterialsIn(const std::vector<std::string>& mainLines, const include_closure::Closure& incl,
+                                                            const std::vector<std::string>& added, const std::set<int>& pids, std::map<int, std::string>& why) {
+    // *PART · *MAT 블록만 추려 리더로 읽는다(값을 읽는 규칙은 리더 하나) — 앞 단계가 바꾼 재질(matswap · matdb)도 지금 줄에서 보인다
+    std::vector<std::string> head;
+    for (const auto& l : mainLines)
+        if (isKeywordCardLine(l)) { head.push_back(l); break; }
+    const auto cards = [](const std::vector<std::string>& L, std::vector<std::string>& out) {
+        bool on = false;
+        const size_t end = deckscan::firstEndLine(L);
+        for (size_t i = 0; i < end && i < L.size(); ++i) {
+            if (deckscan::isKeywordLine(L[i])) {
+                const std::string u = mw_upper(L[i]);
+                on = u.rfind("*PART", 0) == 0 || u.rfind("*MAT", 0) == 0;
+            }
+            if (on) out.push_back(L[i]);
+        }
+    };
+    const auto read = [](const std::vector<std::string>& L) {
+        try { return KFileReader().readLines(L, "*PART · *MAT"); } catch (const std::exception&) { return Mesh(); }
+    };
+    std::vector<std::vector<std::string>> texts(1, {"*KEYWORD"});   // 더한 블록(늘 표준 폭) · 주 덱 · 인클루드 — 앞의 것이 이긴다
+    for (const auto& b : added) cards(ma_blockLines(b), texts[0]);
+    texts.push_back(head);
+    cards(mainLines, texts[1]);
+    std::vector<Mesh> src{read(texts[0]), read(texts[1])};
+    std::string skipped;
+    const auto find = [&](int pid, int& mid) -> const MaterialData* {
+        mid = 0;
+        for (const auto& m : src)
+            if (const auto p = m.parts.find(pid); p != m.parts.end()) { mid = p->second.materialId; break; }
+        for (const auto& m : src)
+            if (const MaterialData* d = mid > 0 ? m.getMaterial(mid) : nullptr) return d;
+        return nullptr;
+    };
+    std::map<int, MaterialData> out;
+    for (int pid : pids) {
+        int mid = 0;
+        const MaterialData* d = find(pid, mid);
+        if (!(d && d->E > 0) && src.size() == 2 && !incl.files.empty()) {   // 인클루드는 주 덱에 없을 때만 읽는다
+            std::vector<std::string> far = head;
+            const int fw = deckFieldWidth(mainLines);
+            for (const auto& f : incl.files) {
+                if (!f.sign && hasKeywordCard(f.lines) && deckFieldWidth(f.lines) != fw) {   // 칸 자리를 단정할 수 없다(faceMesh · 절점 읽기와 같다)
+                    skipped += (skipped.empty() ? "" : " · ") + ("「" + f.path + "」");
+                    continue;
+                }
+                cards(f.lines, far);
+            }
+            src.push_back(read(far));
+            texts.push_back(far);
+            d = find(pid, mid);
+        }
+        if (d && d->E > 0) { out.emplace(pid, *d); continue; }
+        std::string kw;   // 정의한 카드 — 리더가 값을 읽지 않는 종류인가
+        for (const auto& T : texts)
+            for (const auto& b : matids::scan(T).blocks)
+                for (const auto& s : b.sets)
+                    if (kw.empty() && s.mid == mid) kw = mw_trim(T[b.keyword]);
+        why[pid] = mid <= 0      ? "*PART 카드에서 재질 번호를 읽지 못했다(카드가 없거나 *PART_COMPOSITE 다)"
+                   : kw.empty()  ? "MID " + std::to_string(mid) + " 을 정의한 *MAT 카드가 덱에도 인클루드에도 없다"
+                   : d != nullptr ? "MID " + std::to_string(mid) + "(" + kw + ")의 E 가 0 이다"
+                                  : "MID " + std::to_string(mid) + "(" + kw + ")의 탄성 계수를 읽지 못했다";
+        if (!skipped.empty()) why[pid] += " · 칸 폭이 주 덱과 다른 인클루드 " + skipped + " 는 읽지 않았다";
+        if (const std::string gap = include_closure::unreadText(incl, nullptr); !gap.empty()) why[pid] += " · " + gap;
+    }
+    return out;
+}
+
+std::string ModelAssembler::noMaterialText(const std::string& opName, const std::map<int, std::string>& why) {
+    std::string s;
+    for (const auto& [pid, w] : why) s += (s.empty() ? "" : " / ") + ("PID " + std::to_string(pid) + ": " + w);
+    return opName + ": 초기 응력을 셀 재질을 찾지 못했다 — " + s +
+           ". 맨 위 `material:` 아래 E · nu(0 보다 크고 0.5 보다 작다)를 주거나 그 파트의 재질을 *MAT_ELASTIC(· 024 · 020 · 006 · 027)으로 적으십시오 — "
+           "출력 파일을 쓰지 않았습니다";
+}
+
+bool ModelAssembler::stressMaterials(const std::string& opName, const std::set<int>& pids, double E, double nu, std::map<int, MaterialData>& out) {
+    if (E > 0 && nu > 0 && nu < 0.5) {
+        for (int p : pids) out.emplace(p, MaterialData(0, E, nu));
+        return true;
+    }
+    std::map<int, std::string> why;
+    out = partMaterialsIn(rawLines_, incl_, addedKeywordBlocks_, pids, why);
+    if (why.empty()) return true;
+    errorMessage_ = noMaterialText(opName, why);
+    return false;
 }
 
 bool ModelAssembler::setAddedPartSection(int pid, int newSec) {
