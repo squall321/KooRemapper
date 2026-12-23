@@ -7,6 +7,8 @@
   `*ELEMENT_SOLID_ORTHO` 의 A · D 는 전역 벡터라 옮기는 op 이 요소의 국소 회전으로 돌린다. 그 돌린 값이 읽은 메시의 덧카드에 적혀 있었다.
     · 옮긴 뒤 strip 이 메시 카드를 지우면 메시를 다시 읽어 돌린 A · D 가 원문으로 돌아갔다(rc 0 · 두 걸음은 돌린 값)
     · refine · split 이 더한 자식은 그 메시에 없어, 뒤에 옮겨도 A · D 가 돌지 않았다(rc 0)
+    · 20 · 10 절점으로 올린 `_ORTHO` · `_DOF` 요소의 disconnect full 은 한 번에는 20 절점 카드 그대로 나뉘지 않았고, 덱에 2차로 적힌 것은 맨
+      *ELEMENT_SOLID 로 나가 A · D · NS 를 잃었다(둘 다 rc 0)
   이제 지금의 A · D 는 한 표(ModelAssembler::orthoNow_)에 살고, 새 요소는 부모의 지금 값을 물려받아 저마다 돈다.
 
 신탁 — 요소 틀(절점 1 · 2 · 4: x = n1→n2 · z = x × (n1→n4) · y = z × x)에서 잰 A · D 의 성분은 옮기기 전후로 같다(부모의 성분은 덱에서, 자식의 성분은
@@ -14,6 +16,7 @@
   A 옮기고 strip — squeeze · bend · warpage · indent × 지우는 카드 둘. 돌린 값이 남는다 · 두 걸음과 같다 · 안 옮긴 파트의 원문은 그대로
   B 쪼개고 옮긴다 — refine · split × squeeze · bend · indent × 육면체 · 사면체 · 쐐기. 자식마다 돈다
   C 옮기고 쪼개고 또 옮긴다 — 자식은 부모의 돌린 값에서 이어 돈다 · 쪼갠 것을 또 쪼개도 같다 · 가운데 strip 이 들어도 같다
+  D 올리고(hex20 · tet10 · elform 23) disconnect full — 한 번에와 두 걸음 모두 여덟 절점 `_ORTHO` · `_DOF` 카드로 나뉘고 A · D · NS 가 남는다
   E 뒤집힌 자식을 fillet 이 사면체로 나눈다 — 사면체도 부모의 돌린 값을 받는다
   F fillet 의 `_TET4TOTET10` 자식 뒤의 strip — 자식의 키워드가 그대로다
   G 딸린 값이 요소 틀 · 절점 기준인 카드(셸 _THICKNESS · _BETA · _MCID · 두께 셸 _BETA · 솔리드 _DOF)는 같은 차례에서 두 걸음과 같다
@@ -123,6 +126,12 @@ CUT = {
     "refine": lambda p: "  - type: refine\n    target_pid: %d\n    ratio: 2\n" % p,
     "split": lambda p: "  - type: split\n    target_pid: %d\n    divisions: 2\n    direction: z\n" % p,
 }
+UP = {
+    "hex20": lambda p: "  - type: hex20\n    target_pid: %d\n" % p,
+    "tet10": lambda p: "  - type: tet10\n    target_pid: %d\n" % p,
+    "elform 23": lambda p: "  - type: elform\n    target_pid: %d\n    target_elform: 23\n" % p,
+}
+FULL = lambda p: "  - type: disconnect\n    target_pid: %d\n    mode: full\n" % p
 FILLET = lambda p: "  - type: fillet\n    target_pid: %d\n    radius: 0.001\n    smooth_iter: 0\n    fix_jacobian: true\n" % p
 STRIP = lambda kw: "  - type: strip\n    keywords: [\"%s\"]\n" % kw
 
@@ -261,6 +270,18 @@ def main():
         rc2, b, _ = x.chain([ind, spl, ind], src)
         n, bad, turn = worst(a, b, HEX) if not rc and not rc2 else (0, 9, 0)
         check("C indent → split → indent — 자식의 A · D 가 부모의 돌린 값에서 이어 돈다", n == 24 and bad < 3e-5 and turn > 1e-2, (n, bad, turn))
+        print("[D] 올리고 disconnect full")
+        for up, p, kw in (("hex20", HEX, "ORTHO"), ("elform 23", HEX, "ORTHO"), ("hex20", DOF, "DOF"), ("elform 23", DOF, "DOF"), ("tet10", TET, "ORTHO")):
+            outs = x.both("D %s → disconnect full PID %d" % (up, p), [UP[up](p), FULL(p)], src, (p,))
+            for how, o in zip(("한 번에", "두 걸음"), outs):
+                rows = [(e, r[0]) for e, r in (o or ({}, {}))[1].items() if r[0][1] == p]
+                used = [n for _, r in rows for n in set(r[2])]
+                check("D %s → disconnect full PID %d %s — 여덟 칸 _%s 카드로 나뉜다" % (up, p, how, kw),
+                      len(rows) == 12 and all(r[0] == "*ELEMENT_SOLID_" + kw and len(r[2]) == 8 for _, r in rows) and len(used) == len(set(used)), rows[:1])
+                check("D %s → disconnect full PID %d %s — 덧카드가 원문 그대로" % (up, p, how), rows and all(r[3] == ref[1][e][0][3] for e, r in rows), rows[:1])
+        o1, _ = x.both("D indent → hex20 → disconnect full", [ind, UP["hex20"](HEX), FULL(HEX)], src, (HEX,))
+        n, bad, turn = worst(ref, o1, HEX) if o1 else (0, 9, 0)
+        check("D indent → hex20 → disconnect full — 돌린 A · D 가 남는다", n == 12 and bad < 2e-5 and turn > 1e-2, (n, bad, turn))
         print("[E] 뒤집힌 자식 → 사면체")
         o1, _ = x.both("E split → indent → fillet", [CUT["split"](INV), MOVE["indent"](INV), FILLET(INV)], src, (INV,))
         rc, a, _ = x.chain([CUT["split"](INV), MOVE["indent"](INV)], src)

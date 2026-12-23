@@ -7611,7 +7611,7 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
             const auto ko = addedVariantKw_.find(child);   // 자식의 키워드가 부모와 다르다(fillet 의 변환 옵션 사면체 — 2026-12-04)
             groups[{ko != addedVariantKw_.end() ? ko->second : v->kw, v->fw}].push_back(child);
         };
-        for (const auto& ae : addedElements_) if (!removedElementIds_.count(ae.id)) collect(ae.id);
+        for (const auto& ae : addedElements_) collect(ae.id);   // 살아 있는 것뿐이다(eraseAddedElements) — disconnect full 이 같은 EID 로 다시 넣은 것도
         for (const auto& se : addedShellElements_) if (!removedElementIds_.count(se.id)) collect(se.id);
         std::unordered_map<int, const AddedElement*> solidOf;
         std::unordered_map<int, const AddedShellElement*> shellOf;
@@ -12176,10 +12176,14 @@ bool ModelAssembler::applyDisconnect(const DisconnectOperation& op) {
                 const auto* v = baseMesh_.variantOf(vsrc);
                 if (v && v->kw >= 0 && static_cast<size_t>(v->kw) < baseMesh_.variantKeywords.size()) {
                     const ElementKeywordInfo vi = parseElementKeyword(baseMesh_.variantKeywords[static_cast<size_t>(v->kw)]);
-                    keepVariant = vi.family == ElemFamily::SOLID && vi.optionNodes == 0 && !vi.conversion && !baseMesh_.allNodesOf(vsrc);
+                    keepVariant = vi.family == ElemFamily::SOLID && vi.optionNodes == 0 && !vi.conversion;
                 }
             }
-            if (keepVariant) { updateElemNodes(eid, newNodeIds); continue; }
+            // 2차로 적힌 카드(덱의 10 · 20 절점 · 같은 실행의 앞 op 이 올린 것)는 절점 줄을 바꾸는 길로 코너 여덟이 되지 않는다 — 맨 2차 솔리드처럼 지우고
+            //   같은 EID 로 다시 넣되 키워드 · 덧카드를 물려준다(2026-12-23 — 예전엔 올린 것은 20 절점 카드 그대로 나뉘지 않았고, 덱의 것은 맨
+            //   *ELEMENT_SOLID 로 나가 A · D 를 잃었다 · 둘 다 rc 0)
+            const bool second = !ed.fromAdded && (baseMesh_.allNodesOf(eid) || hex20Elements_.count(eid) || tet10Elements_.count(eid));
+            if (keepVariant && !second) { updateElemNodes(eid, newNodeIds); continue; }
             ElementType etype = ed.isTet ? ElementType::TET4 : (ed.isPenta ? ElementType::PENTA6 : ElementType::HEX8);
             // 앞 op 이 더한 요소는 제자리에서 절점만 바꾼다(δ8a M2 · 2026-12-05) — 예전엔 같은 EID 로 addedElements_ 에 한 번 더 넣어 옛 것과
             //   새 것이 함께 쓰였다(같은 EID 두 번 · rc 0). 주 덱 요소와 같게 맨 페리다이나믹 요소가 된다 — 물려줄 수 없는 변형(변환 옵션)의
@@ -12195,6 +12199,7 @@ bool ModelAssembler::applyDisconnect(const DisconnectOperation& op) {
             }
             removedElementIds_.insert(eid);
             addedElements_.push_back({eid, ed.pid, newNodeIds, etype, false});
+            if (keepVariant) inheritVariant(eid, eid);
         }
 
         // ★대상 밖 파트와 나눠 쓰는 섹션이면 대상 파트만 새 SECID 로 옮겨 그 번호를 PERI 로 짓는다(사용자 결정 G2 · 2026-12-06 — 예전엔 원 섹션을
