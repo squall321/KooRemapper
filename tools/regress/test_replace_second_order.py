@@ -18,7 +18,8 @@
   E. 파트 둘을 함께 갈아 끼워 하나만 2차면 — 옆 파트의 줄까지 먹혀 수가 어긋나도 — 까닭은 2차 파트만 말한다
   F. 덱의 섹션은 1차인데 같은 실행의 앞 elform 이 23 으로 바꿨으면, 바뀐 ELFORM 으로 까닭을 말한다
   G. 상세 메시의 번호가 띄엄띄엄하면 — 뒤 replace 가 앞 replace 가 낸 절점 · 요소 번호를 다시 내지 않는다(예전엔 개수만큼만 올려 같은 번호를 두 번 냈다 · rc 0)
-  H. 상세 메시에 그 파트의 *SECTION_SOLID 가 없고 절점이 여덟보다 많은 두 줄 카드가 있으면 rc 1 · 까닭(예전엔 여덟 절점 육면체로 읽어 뒤집힌 요소를 넣었다 · rc 0).
+  H. 상세 메시에 그 파트의 *SECTION_SOLID 가 없고 절점이 열보다 많은 두 줄 카드가 있으면 rc 1 · 까닭(예전엔 여덟 절점 육면체로 읽어 뒤집힌 요소를 넣었다 · rc 0). 열 절점은
+     섹션이 없어도 사면체로 읽어 섹션이 있는 것과 같다.
      여덟 절점 카드(두 줄 · 한 줄) · 섹션이 있는 덱은 그대로다
 
 usage: test_replace_second_order.py <KooRemapper 바이너리>
@@ -281,6 +282,12 @@ def part_h(d):
             with open(os.path.join(d, "h.k"), "w") as f:
                 f.write(cut(deck(kind, ef), *kws))
             rc, log, out = assemble(d, "base.k", "h.k")
+            if kind == "tet10":   # 절점 줄의 N9 · N10 이 찬 솔리드는 섹션이 없어도 10 절점 사면체로 읽는다(2026-12-23) — 섹션이 있는 상세 메시와 같은 산출
+                got = read(out) if rc == 0 and out else None
+                rc2, _, out2 = assemble(d, "base.k", "tet10.k")
+                check("tet10 · %s : 섹션이 있는 것과 같은 요소 %d 개 · 2차 솔리드를 코너만 넣었다고 말한다" % (tag, count), rc2 == 0 and got is not None and
+                      got[1] == read(out2)[1] and len(got[1]) == count and "2차 솔리드 %d 개를 코너 절점만으로 넣었다" % count in log, log)
+                continue
             err = " ".join(l for l in log.split("\n") if "[ERROR]" in l)
             check("%s · %s : rc 1 · 파일 없음 · 카드 %d 장(첫 EID 1) · PID 1 · 넣을 카드를 말한다" % (kind, tag, count), rc == 1 and out is None and
                   "카드가 %d 장(첫 EID 1)" % count in err and "PID 1 의 *SECTION_SOLID 가 그 파일에 없어" in err and "ELFORM 16" in err, err or log)
