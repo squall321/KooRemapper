@@ -734,6 +734,41 @@ static void ma_definedIdsIn(const std::vector<std::string>& lines, int fam, std:
     }
 }
 
+// 곡선 이름공간의 가장 큰 번호 — 곡선 · 표 · 함수가 번호를 나눈다(Vol_I 17-98 · 17-116). 새 곡선을 내는 op 이 다 이것을 쓴다(2026-12-23 — 예전엔
+// `*DEFINE_CURVE*` 만 세어 표 8 번이 있는 덱에 곡선 8 번을 냈다 · rc 0). 첫 칸을 빈칸으로 갈라 읽어 칸 폭(10 · 20)을 묻지 않는다
+// ⚠ **`_TITLE` 을 건너뛰어야 한다**(`ld_findMaxSetSegmentId` 와 같은 맹점이었다, 2026-10-16). 제목줄을
+// LCID 줄로 읽어 `*DEFINE_CURVE_TITLE` 의 LCID 를 못 셌다 — 새 곡선이 그 번호를 **다시** 냈다(재현: 덱의
+// `*DEFINE_CURVE_TITLE` LCID 1 옆에 load 가 LCID 1 을 또 냈다, rc 0). 같은 파일의 `mw_scanMaxId` 는 이미 건넌다.
+int ModelAssembler::curveIdTop(const std::vector<std::string>& rawLines) {
+    int maxId = 0;
+    bool inCurve = false;
+    bool needData = false;
+    bool needTitle = false;
+    for (const auto& line : rawLines) {
+        if (!line.empty() && line[0] == '*') {
+            std::string up = line;
+            for (auto& c : up) c = (char)std::toupper((unsigned char)c);
+            if (up.rfind("*DEFINE_CURVE", 0) == 0 || up.rfind("*DEFINE_TABLE", 0) == 0 || up.rfind("*DEFINE_FUNCTION", 0) == 0) {
+                inCurve = true;
+                needData = true;
+                needTitle = (up.find("_TITLE") != std::string::npos);
+                continue;
+            }
+            inCurve = false;
+            continue;
+        }
+        if (!inCurve || !needData) continue;
+        if (!line.empty() && line[0] == '$') continue;
+        if (needTitle) { needTitle = false; continue; }
+        needData = false;
+        inCurve = false;
+        std::istringstream iss(line);
+        int id = 0;
+        if (iss >> id && id > maxId) maxId = id;
+    }
+    return maxId;
+}
+
 // 덱 글자에서 번호 발급이 보는 **정의 카드 머리**만 남긴다(2026-11-08 · `addedDecks_`) — 키워드 줄마다 그 블록의 주석 아닌 첫
 // 데이터 줄 셋(제목 · Card 1 · Card 2). `inclMax` 의 훑기들(세트 · 곡선 · 접촉 · CNRB · ICID · 재질 · 모래시계 · 열 재질)은 모두 제목
 // 다음 첫 카드만 읽는다 — `*HOURGLASS` 는 카드마다 정의라 다 둔다. 번호가 커서로 지켜지는 큰 블록(`*NODE` · `*ELEMENT_*` ·
@@ -17691,7 +17726,7 @@ bool ModelAssembler::applyMatswap(const MatswapOperation& op, const std::string&
     int maxHGID  = std::max({scanMax("*HOURGLASS"), hourglassIdTop(rawLines_),
                              inclMax([](const std::vector<std::string>& L) { return hourglassIdTop(L); }),
                              addedMax([](const std::vector<std::string>& L) { return hourglassIdTop(L); })});
-    int maxLCID  = scanMax("*DEFINE_CURVE");
+    int maxLCID  = std::max({curveIdTop(rawLines_), inclMax(curveIdTop), addedMax(curveIdTop)});   // 표 · 함수까지
     // SECID · MID 는 공용 커서(`maxSectionId_` · `maxMaterialId_` — 쌓인 섹션 · 재질 묶음까지 센 값 + 같은 assemble 의 앞 op 이 낸 번호)와
     // 견준다 — 앞 op 이 덧붙인 카드(새 재질 · 섹션)는 아직 rawLines_ 에 없어 이 훑기가 못 본다. 예전엔 offset 이 낸 MID 2 · SECID 2 를 뒤의
     // matswap 이 또 냈다(망가진 카드 2건 · 11-08 (d)). MID 는 공용 재질 훑기로 센다(열 재질 TMID · `*MAT_ADD_*` 는 MID 가 아니다)
@@ -19858,40 +19893,6 @@ static int ld_resolvePid(const std::vector<std::string>& rawLines,
     return 0;
 }
 
-// Find max *DEFINE_CURVE ID
-// ⚠ **`_TITLE` 을 건너뛰어야 한다**(`ld_findMaxSetSegmentId` 와 같은 맹점이었다, 2026-10-16). 제목줄을
-// LCID 줄로 읽어 `*DEFINE_CURVE_TITLE` 의 LCID 를 못 셌다 — 새 곡선이 그 번호를 **다시** 냈다(재현: 덱의
-// `*DEFINE_CURVE_TITLE` LCID 1 옆에 load 가 LCID 1 을 또 냈다, rc 0). 같은 파일의 `mw_scanMaxId` 는 이미 건넌다.
-static int ld_findMaxCurveId(const std::vector<std::string>& rawLines) {
-    int maxId = 0;
-    bool inCurve = false;
-    bool needData = false;
-    bool needTitle = false;
-    for (const auto& line : rawLines) {
-        if (!line.empty() && line[0] == '*') {
-            std::string up = line;
-            for (auto& c : up) c = (char)std::toupper((unsigned char)c);
-            if (up.find("*DEFINE_CURVE") == 0) {
-                inCurve = true;
-                needData = true;
-                needTitle = (up.find("_TITLE") != std::string::npos);
-                continue;
-            }
-            inCurve = false;
-            continue;
-        }
-        if (!inCurve || !needData) continue;
-        if (!line.empty() && line[0] == '$') continue;
-        if (needTitle) { needTitle = false; continue; }
-        needData = false;
-        inCurve = false;
-        std::istringstream iss(line);
-        int id = 0;
-        if (iss >> id && id > maxId) maxId = id;
-    }
-    return maxId;
-}
-
 // Find max *SET_SEGMENT ID
 // 기존 `*SET_SEGMENT` 의 최대 SID. 새 세그먼트 세트를 그 다음 번호부터 발행한다.
 //
@@ -20125,7 +20126,7 @@ bool ModelAssembler::applyLoad(const LoadOperation& op) {
     // 인클루드 파일도 같은 스캐너로 센다(`inclMax`) — 이미 있는 번호를 다시 내지 않게
     // 세트 커서는 마지막으로 낸 번호를 든다 — 새 번호는 bumpId(정수 상한에서 멈추고 writeOutput 이 거절 · 2026-11-22)
     int setCursor = std::max({ld_findMaxSetSegmentId(rawLines_), inclMax(ld_findMaxSetSegmentId), addedMax(ld_findMaxSetSegmentId)});   // 앞 op 의 덧붙인 세트도(M16)
-    int nextCurveId = std::max({ld_findMaxCurveId(rawLines_), inclMax(ld_findMaxCurveId), addedMax(ld_findMaxCurveId)}) + 1;
+    int nextCurveId = std::max({curveIdTop(rawLines_), inclMax(curveIdTop), addedMax(curveIdTop)}) + 1;
     std::vector<std::string> insertBlocks;
     int loadCount = 0;
 

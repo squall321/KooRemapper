@@ -13,6 +13,7 @@
 - [x] `select: direction` · pyKooCAE 가 찾은 셋(`matdb "*"` · `cclip` · `generate-var`)
 - [x] `*ELEMENT_SOLID_H20` · 초기 응력 두 벌 경고 · 맨 앞 `strip` 과 거절의 차례 · `select: tied` 의 압력 부호
 - [x] OpenRadioss — 정의가 없는 변수를 쓰는 카드를 뺀다(가지 export-int-1222 · 전체 회귀는 합친 뒤에)
+- [x] `squeeze` `swelling` 의 온도 하중(`swelling_time`) · 새 곡선 번호가 표 · 함수와 겹치던 것 · `ready.main_deck` · `merge` 의 이름 붙인 묶음
 
 ## 검토와 올리기
 - [ ] 통합 가지에 모두 합치기 · 도움말 · 카탈로그 · 설명서

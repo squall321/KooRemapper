@@ -14,7 +14,7 @@
     · hfdamp(assemble 도 같은 함수) · 단독 contact — **마지막** `*END` 앞에 넣었다.
     · map · shellmap · squeeze 의 메시 쓰기(KFileWriter) — 원본의 `*END` 를 모두 지우고 끝에 하나만 써 첫 `*END` 뒤의(읽히지 않던) 카드가
       산출에서 살아났다. 이제 첫 `*END` 에서 끝내고 남은 원본 줄은 그 뒤에 그대로 둔다.
-    · 단독 squeeze 의 덧붙임(dynain `*INCLUDE` · `*MAT_ADD_THERMAL_EXPANSION` · `*INITIAL_TEMPERATURE_NODE` · DR · `*CONTROL_TERMINATION` ·
+    · 단독 squeeze 의 덧붙임(dynain `*INCLUDE` · `*MAT_ADD_THERMAL_EXPANSION` · 온도 하중(`*DEFINE_CURVE` · `*LOAD_THERMAL_VARIABLE_NODE`) · DR · `*CONTROL_TERMINATION` ·
       `*DATABASE_BINARY_D3DRLF`) · map 의 prestress 훅(`*INCLUDE <dynain>`) — `*END` 마다 넣었다. 메시 쓰기가 첫 `*END` 뒤를 남기게 된 뒤로
       `*END` 가 둘인 덱에 두 벌이 나갔다(2026-11-08 재검토). 이제 공용 `deckscan` 으로 첫 `*END` 앞에 한 번.
     · cnrb2solid — 덱 전체를 읽어 첫 `*END` 뒤의(읽히지 않는) CNRB 를 산 솔리드로 바꿨다(그 PNODE 도 지웠다). 이제 첫 `*END` 앞만 읽는다.
@@ -175,7 +175,7 @@ def main():
                             "relax:\n  level: 2\n  mode: explicit\n  drterm: 0.0\n  endtime: 1.0\n  d3drlf: true\n",
              ("*INCLUDE", "*CONTROL_TERMINATION", "*CONTROL_DYNAMIC_RELAXATION", "*DATABASE_BINARY_D3DRLF")),
             ("squeeze-swell", "parts:\n  - pid: 1\n    swelling: 0.04\nrelax:\n  level: 2\n  mode: explicit\n  endtime: 1.0\n",
-             ("*MAT_ADD_THERMAL_EXPANSION", "*INITIAL_TEMPERATURE_NODE", "*CONTROL_DYNAMIC_RELAXATION")),
+             ("*MAT_ADD_THERMAL_EXPANSION", "*DEFINE_CURVE", "*LOAD_THERMAL_VARIABLE_NODE", "*CONTROL_DYNAMIC_RELAXATION")),
         )
         for name, ycfg, kws in sq_cases:
             print("[%s]" % name)

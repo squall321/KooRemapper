@@ -313,7 +313,7 @@ def create_squeeze_guide():
             ["응력 (기본)",       "eps_x/y/z",                  "필수",         "O", "*INITIAL_STRESS_SOLID"],
             ["변형률",            "eps_x/y/z + strain_mode: true", "불필요",    "O", "*INITIAL_STRAIN_SOLID"],
             ["열팽창 (swelling)", "swelling",                    "K-파일 *MAT 필수", "X",
-             "*MAT_ADD_THERMAL_EXPANSION\n+ *INITIAL_TEMPERATURE_NODE"],
+             "*MAT_ADD_THERMAL_EXPANSION\n+ *LOAD_THERMAL_VARIABLE_NODE"],
         ],
         col_widths=[2.8, 4.5, 3.2, 1.5, 4.0]
     )
@@ -480,20 +480,22 @@ def create_squeeze_guide():
         "      │\n"
         "      ▼  노드 이동 없음 (기하 형상 유지)\n"
         "   *MAT_ADD_THERMAL_EXPANSION  (CTE = swelling값, 첫 칸 = 파트의 PID)\n"
-        "   *INITIAL_TEMPERATURE_NODE  (T = 1.0, 모든 파트 노드)\n"
+        "   *LOAD_THERMAL_VARIABLE_NODE  (온도 0 → 1, 시간 = swelling_time 또는 해석 끝 시간)\n"
         "      │\n"
         "      ▼  LS-DYNA 해석\n"
-        "   ΔT=1 × CTE=0.03 → 3% 열팽창 자동 적용")
+        "   ΔT=1 × CTE=0.03 → 축마다 3 % 팽창(부피로는 약 9.3 %)")
 
     add_heading2(doc, "5.3 YAML 예제 (ex04)")
 
     add_code_block(doc,
         "parts:\n"
         "  - pid: 1\n"
-        "    swelling: 0.03    # 3% 등방 팽윤\n"
+        "    swelling: 0.03    # 축마다 3 % 팽윤\n"
         "\n"
         "  - pid: 2\n"
-        "    swelling: 0.05    # 5% 팽윤\n"
+        "    swelling: 0.05    # 축마다 5 % 팽윤\n"
+        "\n"
+        "swelling_time: 1.0    # 온도를 0 에서 1 로 올리는 시간 — 없으면 덱의 해석 끝 시간\n"
         "\n"
         "# K-파일에 *MAT_* 카드 필수")
 
@@ -503,16 +505,23 @@ def create_squeeze_guide():
         "*MAT_ADD_THERMAL_EXPANSION\n"
         "$#     pid      lcid      mult     lcidy     multy\n"
         "         1         0      0.03         0         0\n"
-        "*INITIAL_TEMPERATURE_NODE\n"
-        "$#     nid      temp       loc\n"
-        "      1001       1.0         0\n"
-        "      1002       1.0         0\n"
+        "*DEFINE_CURVE\n"
+        "$#    lcid      sidr       sfa       sfo      offa      offo    dattyp\n"
+        "         1         0       1.0       1.0       0.0       0.0         0\n"
+        "    0.0000000000E+00    0.0000000000E+00\n"
+        "    1.0000000000E+00    1.0000000000E+00\n"
+        "    1.0000000000E+01    1.0000000000E+00\n"
+        "*LOAD_THERMAL_VARIABLE_NODE\n"
+        "$#     nid        ts        tb      lcid\n"
+        "      1001       1.0       0.0         1\n"
+        "      1002       1.0       0.0         1\n"
         "      ...")
 
     add_heading2(doc, "5.5 제약사항")
 
     add_bullet(doc, "한 파트에 swelling과 eps_x/y/z 동시 사용 불가")
     add_bullet(doc, "LS-DYNA 해석에는 그 파트의 *MAT 카드가 있어야 한다 (열팽창 카드는 PID 로 걸려 MID 를 쓰지 않는다)")
+    add_bullet(doc, "swelling_time 도 해석 끝 시간도 없거나 덱에 *LOAD_THERMAL_… 이 이미 있으면 온도 하중을 쓰지 않는다 — [WARN] 이 까닭을 말하고 그 덱은 부풀지 않는다")
     add_bullet(doc, "dynain 파일에 포함되지 않음 — 카드가 직접 .k 파일에 삽입")
 
     # ──────────────────────────────────────────
@@ -605,7 +614,8 @@ def create_squeeze_guide():
             ["parts[].eps_x", "0.0",       "x방향 공학 변형률 (음수=압축, 양수=인장)"],
             ["parts[].eps_y", "0.0",       "y방향 공학 변형률"],
             ["parts[].eps_z", "0.0",       "z방향 공학 변형률"],
-            ["parts[].swelling", "0.0",    "등방 팽윤율 (eps와 동시 사용 불가)"],
+            ["parts[].swelling", "0.0",    "등방 팽윤율 — 축마다 늘어나는 비율 (eps와 동시 사용 불가)"],
+            ["swelling_time", "(해석 끝 시간)", "swelling 온도를 0 에서 1 로 올리는 시간"],
             ["material.E",    "(없음)",    "Young's modulus [MPa] (생략 시 K-파일 *MAT 사용)"],
             ["material.nu",   "(없음)",    "Poisson's ratio"],
             ["relax.level",   "2",         "DR 강도 레벨 (1~5)"],
@@ -661,7 +671,7 @@ def create_squeeze_guide():
 
     add_code_block(doc,
         "KooRemapper squeeze battery.k battery_swell.yaml battery_out\n"
-        "# → battery_out.k (MAT_ADD_THERMAL_EXPANSION + INITIAL_TEMPERATURE_NODE)\n"
+        "# → battery_out.k (MAT_ADD_THERMAL_EXPANSION + LOAD_THERMAL_VARIABLE_NODE)\n"
         "# LS-DYNA 해석 시 팽윤 자동 적용")
 
     add_heading2(doc, "시나리오 C: 비선형 재료 초기 변형")

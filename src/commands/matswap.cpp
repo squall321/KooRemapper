@@ -347,7 +347,8 @@ int runMatswap(const std::string& modelFile, const std::string& bundleFile,
     // 다시 받았다(옛 블록을 통째로 지운 뒤 다른 파트가 그 번호로 번들 섹션을 조용히 가리켰다)
     int maxHGID  = std::max(scanMax("*HOURGLASS"), KooRemapper::ids::maxOverClosure(modelLines, inclClosure,
         [](const std::vector<std::string>& L) { return KooRemapper::ModelAssembler::hourglassIdTop(L); }));
-    int maxLCID  = scanMax("*DEFINE_CURVE");
+    int maxLCID  = KooRemapper::ids::maxOverClosure(modelLines, inclClosure,
+        [](const std::vector<std::string>& L) { return KooRemapper::ModelAssembler::curveIdTop(L); });   // 표 · 함수까지
     int maxSECID = std::max(scanMax("*SECTION"), KooRemapper::ids::maxOverClosure(modelLines, inclClosure,
         [](const std::vector<std::string>& L) { return KooRemapper::ModelAssembler::sectionIdTop(L); }));
     // MID 는 공용 재질 훑기로 센다 — 열 재질의 TMID · `*MAT_ADD_*` 의 첫 칸(MID · PID)은 MID 가 아니고, 쌓인 재질 묶음은 센다(11-08 (d) ·
