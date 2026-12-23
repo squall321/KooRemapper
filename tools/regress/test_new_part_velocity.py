@@ -183,9 +183,15 @@ def part_c(b):
             ("C-7 세트 번호가 매개변수", [A, fields("&ns"), V], ("*INITIAL_VELOCITY",)),
             ("C-8 두 갈래를 섞은 덱", [A, fields(22), V, "*INITIAL_VELOCITY_GENERATION", fields(3, 2, 0, "1.0"), Z], ("*INITIAL_VELOCITY_GENERATION",)),
             ("C-9 읽지 못하는 값", [A, fields(22), fields(0, 0, "abc")], ("PID 2",)),
-            ("C-10 모든 절점 가운데 상자 안의 것 — 새 파트가 드는지 모른다", [A, fields(0, 0, 3), V], ("상자",))):
+            ("C-10 모든 절점 가운데 상자 안의 것 — 새 파트가 드는지 모른다", [A, fields(0, 0, 3), V], ("상자",)),
+            ("C-12 읽지 않는 꼴의 카드", [A + "_SET", fields(22), V], ("*INITIAL_VELOCITY_SET", "읽지 않는 꼴")),
+            ("C-13 PHASE 가 매개변수", ["*INITIAL_VELOCITY_GENERATION", fields(2, 2, 0, "1.0"), fields(0, 0, 0, 0, 0, 0, "&ph")], ("PHASE",)),
+            ("C-14 빼는 세트를 풀지 못한다", [A, fields(22, 24), V, fields("1.0"), "*SET_NODE_GENERAL", fields(24), fields("PART", 2)], ("PID 2", "세트 24")),
+            ("C-16 두 갈래를 섞은 덱은 NSID 0 이 있어도 모른다", [A, fields(0), V, "*INITIAL_VELOCITY_GENERATION", fields(3, 2, 0, "1.0"), Z], ("섞은",))):
         rep, add, same, o, out, rc = case(b, tag[:4].strip().lower().replace("-", ""), extra)
         check(tag, none(rep, add, same, rc, *words), (out[-300:], add, vel(rep), warned(rep, KIND)))
+    rep, add, same, o, out, rc = case(b, "c15", ["*INITIAL_VELOCITY_GENERATION", fields(1, 2, 0, "1.0"), Z, fields(2, 2, 0, "1.0"), fields(0, 0, 0, 0, 0, 0, 1)], both)
+    check("C-15 두 이웃의 값은 같고 거는 때(PHASE)가 다르다", none(rep, add, same, rc, B, "PID 2", "다르"), (out[-300:], add, vel(rep)))
     rep, add, same, o, out, rc = case(b, "c11", [A, fields(22), V], far())
     check("C-11 맞닿은 이웃이 없다", none(rep, add, same, rc, "맞닿은") and vel(rep)["from"] == [], (out[-300:], add, vel(rep)))
 
@@ -202,6 +208,8 @@ def part_d(b):
     for tag, extra, word in (("D-1 NSID 0 은 새 파트도 담는다", [A, fields(0), V], "이미"),
                              ("D-2 범위 세트가 새 절점까지 담는다", ["*SET_NODE_LIST_GENERATE", fields(25), fields(1, 99999), A, fields(25), V], "이미"),
                              ("D-3 _GENERATION ID 0", ["*INITIAL_VELOCITY_GENERATION", fields(0, 0, 0, "1.0"), Z], "이미"),
+                             ("D-8 범위 파트 세트가 새 파트 번호까지 담는다", ["*SET_PART_LIST_GENERATE", fields(54), fields(1, 99), "*INITIAL_VELOCITY_GENERATION", fields(54, 1, 0, "1.0"), Z], "이미"),
+                             ("D-9 _NODE 카드가 새 파트의 절점을 적었다", [A + "_NODE", fields(1001, "1.0")], "이미"),
                              ("D-4 초기 속도 카드가 없는 덱", [], "없다"),
                              ("D-5 이웃이 멈춰 있다(다른 파트만 움직인다)", [A, fields(23), V], "없다"),
                              ("D-6 이웃에 0 을 적었다", [A, fields(22), fields("0.0", 0, "0")], "없다")):
@@ -264,6 +272,7 @@ def part_f(b):
             ("F-5 IRIGID 파트 세트가 그 파트를 담으면 절점의 것", ["1.0"], ["*SET_PART_LIST", fields(53), fields(3), A, fields(23, 0, 0, 53), V], want),
             ("F-6 IRIGID 파트 세트에 그 파트가 없으면 *PART_INERTIA", want, [A, fields(23, 0, 0, 51), fields("1.0")], want),
             ("F-7 *PART_INERTIA 가 0 이면 멈춘 이웃이다", ["0.0"], [A, fields(23), V], None),
+            ("F-9 IRIGID -1 이면 절점의 것이 이긴다", ["1.0"], [A, fields(23, 0, 0, -1), V], want),
             ("F-8 덮는 카드와 아닌 카드가 함께 걸리면 모른다", ["1.0"], [A, fields(23), V, A, fields(23, 0, 0, -2), fields("2.0")], "PID 3")):
         d = Inert()
         d.extra, d.inert = CONTACT_ALL + SETS + extra, inertia(3, *v)
@@ -273,6 +282,23 @@ def part_f(b):
         add, same = fresh(o, r0[3] or [])
         sid = 54 if "53" in "".join(extra) else 52
         good = (std_ok(add, o, ok, sid=sid) if isinstance(ok, list) else none(rep, add, same, rc, ok) if ok else add == [] and "없다" in (vel(rep) or {}).get("why", ""))
+        check(tag, rc == 0 and same and good, (out[-300:], add, vel(rep), warned(rep, KIND)))
+
+
+    G = "*INITIAL_VELOCITY_GENERATION"
+    row = lambda k: [G, fields(3, 2, 0, "2.0"), fields(0, 0, 0, 0, 0, 0, 0, k)]
+    for tag, extra, head, ok in (("F-10 _GENERATION 의 IRIGID 1 — 카드의 것이 이긴다", row(1), None, "2.0"), ("F-11 _GENERATION 의 IRIGID 0 — *PART_INERTIA 의 것", row(0), None, "1.0"),
+                                 ("F-12 _GENERATION 의 다른 IRIGID 는 모른다", row(2), None, None),
+                                 ("F-13 *PART_INERTIA 의 다른 꼴은 읽지 않는다", [A, fields(23), V], "*PART_INERTIA_CONTACT", None)):
+        d = Inert()
+        d.extra, d.inert = CONTACT_ALL + SETS + extra, inertia(3, "1.0")
+        if head:
+            d.inert = [head] + d.inert[1:] + [fields("0.2")]
+        name = tag[:4].strip().lower().replace("-", "")
+        r0 = go(b, name + "r", d, on_r, opt="")
+        rc, out, rep, o = go(b, name, d, on_r, opt=INH)
+        add, same = fresh(o, r0[3] or [])
+        good = (add and add[0] == G and toks(add[1])[:4] == ["10", "2", "0", ok] and len(add) == 3 and vel(rep)["inherited"] is True) if ok else none(rep, add, same, rc, "PID 3")
         check(tag, rc == 0 and same and good, (out[-300:], add, vel(rep), warned(rep, KIND)))
 
 
@@ -290,6 +316,10 @@ def part_g(b):
     r0 = include_case(b, "g2r", [], ["*PARAMETER_LOCAL", "R       vz   -5000.0"] + b_too + [A, fields(27), fields(0, 0, "&vz")], opt="")
     add, rest = fresh(o, r0[3] or [])
     check("G-2 인클루드의 지역 매개변수를 쓰는 값은 주 덱으로 옮기지 않는다", none(rep, add, rest and same, rc, "매개변수"), (out[-300:], add, vel(rep)))
+    axis = ["*PARAMETER_LOCAL", "R       xc       0.5"] + ["*INITIAL_VELOCITY_GENERATION", fields(1, 2, "3.0"), fields("&xc", 0, 0, 0, 0, "1.0"), fields(2, 2, "3.0"), fields("&xc", 0, 0, 0, 0, "1.0")]
+    r = [include_case(b, "g10" + k, [], axis, opt=o) for k, o in (("", INH), ("r", ""))]
+    add, rest = fresh(r[0][3], r[1][3] or [])
+    check("G-10 회전축이 인클루드의 지역 매개변수여도 옮기지 않는다", none(r[0][2], add, rest and r[0][5], r[0][0], "회전축", "*PARAMETER_LOCAL"), (r[0][1][-300:], add, vel(r[0][2])))
 
     pair = contact("AUTOMATIC_SURFACE_TO_SURFACE", 51, 3, 2, 3, cid=5) + ["*DAMPING_PART_MASS_SET", fields(51, 0)]
     d = Deck_with(sets_of() + pair + [A, fields(21), V, A, fields(22), V])
