@@ -38,7 +38,8 @@ public:
         interactions();
         for (const auto& t : p_.tables) {
             if (!p_.step) break;
-            model_.push_back("*AMPLITUDE, NAME=" + t.name + ", DEFINITION=TABULAR, TIME=TOTAL TIME");
+            // SMOOTH — 직접 적분 동적 해석(Standard)은 변위 · 속도 경계의 곡선을 점마다 앞뒤 1/4 구간씩 둥글린다(KW *AMPLITUDE). LS-DYNA 는 꺾인 그대로다
+            model_.push_back("*AMPLITUDE, NAME=" + t.name + ", DEFINITION=TABULAR, TIME=TOTAL TIME" + (p_.kind == Analysis::Dynamic ? ", SMOOTH=0." : ""));
             std::vector<std::string> v;
             for (const auto& [x, y] : t.p) { v.push_back(real(x)); v.push_back(real(y)); }
             list(model_, v, 8);
@@ -104,13 +105,13 @@ private:
                     for (const int p : r.parts) model_.push_back(c.partName(p));
                 }
                 line += ", ELSET=" + who + (r.centre ? ", POSITION=CENTER OF MASS" : ", POSITION=INPUT");
-            } else {                                             // CNRB — 회전이 있는 절점은 회전까지, 없는 절점은 병진만 묶는다
-                std::vector<int> turning, plain;
-                for (const int n : r.nodes) (p_.hasRotation(n) ? turning : plain).push_back(n);
-                if (!plain.empty()) line += ", PIN NSET=" + set(plain, "CNRB" + std::to_string(r.id) + "_PIN", true);
-                if (!turning.empty()) line += ", TIE NSET=" + set(turning, "CNRB" + std::to_string(r.id) + "_TIE", true);
-                line += ", POSITION=INPUT";
-            }
+            } else line += ", POSITION=INPUT";
+            // 요소 밖의 절점(CNRB · 더한 절점) — 회전이 있는 절점은 회전까지, 없는 절점은 병진만 묶는다
+            const std::string head = (r.parts.empty() ? "CNRB" : "RB") + std::to_string(r.id);
+            std::vector<int> turning, plain;
+            for (const int n : r.parts.empty() ? r.nodes : r.extra) (p_.hasRotation(n) ? turning : plain).push_back(n);
+            if (!plain.empty()) line += ", PIN NSET=" + set(plain, head + "_PIN", true);
+            if (!turning.empty()) line += ", TIE NSET=" + set(turning, head + "_TIE", true);
             model_.push_back(line);
         }
     }

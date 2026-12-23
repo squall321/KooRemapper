@@ -407,7 +407,13 @@ struct Contacts {
         if (fs == 2 || fs < 0) d.lost(block, "마찰을 파트 · 마찰표에서 읽는 칸(FS " + real(fs) + ")은 옮기지 않았다 — 마찰 없이 냈다");
         else {
             out.fs = out.fd = fs * fsf;
-            if (two(2) != 0) { out.fd = two(1) * fsf; out.dc = two(2); }                                   // DC 0 이면 늘 FS 다(67729)
+            if (two(2) != 0) {                                                                             // DC 0 이면 늘 FS 다(67729)
+                out.fd = two(1) * fsf;
+                out.dc = two(2);
+                if (t.ansys && out.fs > 0 && !(out.fd > 0)) d.near(block, "움직이면 마찰이 0 으로 줄지만(FD 0 · DC " + real(out.dc) + ") ANSYS 의 MU 는 FD 이고 FACT(FS/FD)를 적을 수 없다 — 줄지 않는 FS 로 냈다");
+                else if (t.ansys && !(out.fs > 0) && out.fd > 0) d.near(block, "멈춘 마찰(FS)이 0 인데 ANSYS 는 FACT(FS/FD) 0 을 1 로 읽는다 — 처음부터 FD 로 냈다");
+                else if (out.fd > out.fs) d.near(block, "움직이는 마찰(FD)이 멈춘 마찰(FS)보다 크다 — 매뉴얼의 식대로 적었고 대상이 받는지는 확인하지 않았다");
+            }
         }
         if (two(3) != 0) d.lost(block, "점성 마찰의 위 한계(VC " + real(two(3)) + ")는 옮기지 않았다");
         if (f.heat) d.lost(block, "열 칸(THRM)은 옮기지 않았다");

@@ -41,7 +41,7 @@ struct LoadPlan {
     struct Push { Facet at; bool inward = false; std::array<int, 4> ring{{0, 0, 0, 0}}; };              // inward — 세그먼트의 감김이 면의 바깥 법선과 반대다. ring 은 덱의 감김
     struct Pressure { std::string name; std::vector<Push> faces; double size = 0; int table = -1; };    // + 는 세그먼트 법선의 반대쪽으로 민다
     struct Gravity { Vec3 accel{{0, 0, 0}}; int table = -1; bool whole = true; std::vector<int> parts; };   // 기준틀의 가속(LS-DYNA 의 부호)
-    struct Rigid { int id = 0, ref = 0; std::vector<int> parts, nodes; bool centre = true; };           // parts 가 있으면 *MAT_RIGID(합친 것 모두), 없으면 CNRB. nodes 는 그 절점 모두
+    struct Rigid { int id = 0, ref = 0; std::vector<int> parts, nodes, extra; bool centre = true; };    // parts 가 있으면 *MAT_RIGID(합친 것 모두), 없으면 CNRB. nodes 는 그 절점 모두 · extra 는 그 가운데 요소 밖에서 더한 것(*CONSTRAINED_EXTRA_NODES)
     // 묶음 — nodes 는 LS-DYNA 의 거리 규칙으로 고른 묶일 절점, master 는 주 면, slave 는 절점이 모두 묶인 종속 쪽 면(surfaces 의 차례 · -1 없음), reach 는 묶인 가장 먼 거리, body 는 주 면이 모두 한 강체의 것이면 그 차례
     struct Tie { std::string name; std::vector<int> nodes; int master = -1, slave = -1; bool move = false, rotation = false; double reach = 0; size_t asked = 0; int body = -1; };
     // 접촉 — b 가 -1 이면 제 안의 접촉, a 가 -1 이면 모형 전체의 면이다(surfaces 의 차례)
