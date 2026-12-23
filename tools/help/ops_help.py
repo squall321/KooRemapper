@@ -29,6 +29,7 @@ part_title: PLATE
 
 BOX_CMD = "KooRemapper generate box box.yaml"
 # 초기 응력을 쓰는 op 이 함께 쓰는 글(2026-12-23 · 사용자 결정 「경고한다」)
+MAT_CELLS = ("  옵션 *PART(_CONTACT · _INERTIA …)의 파트 · 쉼표로 적은 재질 카드도 읽는다. PR 칸이 비면 0(Vol II). E 가 비었거나 0 · 음수, E · PR 칸이 &이름이거나 수가 아니면 못 찾은 것이다")
 STRESS_TWICE = ("★초기 응력 카드가 이미 있는 덱에 또 돌리면 같은 요소에 카드가 두 벌이 된다. 덱은 그대로 쓰고(rc 0) 「초기 응력 카드가 두 벌인 요소 N 개 …」 [WARN] 한 줄로 "
                 "수와 한 벌로 쓰는 법을 알린다(인클루드 안의 카드도 센다 · 세트로 적은 카드는 읽지 못한 블록으로 말한다 · 2026-12-23 — 전엔 말이 없었다). ")
 STRESS_ONE_RUN = STRESS_TWICE + "한 벌로 쓰려면 앞 단계와 이번 단계를 한 assemble 의 operations 에 차례로 적어 초기 응력이 없던 처음 덱에서 한 번에 돌린다"
@@ -992,6 +993,7 @@ op("prestress", "변형·초기응력", "기준·변형 메시 쌍에서 Hooke �
           "★재질 — --E · --nu(메시 전체) > 솔리드가 있는 파트마다 기준 메시의 제 재질(*MAT_ELASTIC · 003 · 006 · 017 · 020 · 024 · 027 — 인클루드에 있어도 읽는다).",
           "  *MAT 가 있는 덱에서 한 파트라도 못 찾으면 rc 1 · 출력 없음 · 글이 PID · MID · 까닭을 말한다(2026-12-23 — 전엔 인클루드의 재질을 못 읽어 CSV 만",
           "  쓰거나 그 파트의 응력을 0 으로 냈다 · rc 0). map 의 prestress: 고리도 같다",
+          MAT_CELLS,
           STRESS_TWICE + "한 벌로 쓰려면 변형 메시의 옛 카드를 strip 으로 지우고 다시 돌린다"])
 op("squeeze", "변형·초기응력", "파트를 지정 변형률로 압축하고 역방향 초기응력 출력 (억지 끼움)", "압축 억지끼움 interference swelling",
    "KooRemapper squeeze <mesh.k> <config.yaml> <output_prefix>",
@@ -1009,6 +1011,7 @@ material:
                "box_sq.dynain": {"keywords": ["*INITIAL_STRESS_SOLID"]}},
    notes=["material 이 없으면 파트마다 제 재질(*MAT_ELASTIC · 003 · 006 · 017 · 020 · 024 · 027)의 E · nu 를 쓴다 — 인클루드에 있는 재질도 읽는다. 한 파트라도 못 찾으면",
           "  rc 1 · 출력 없음 · 글이 PID · MID · 까닭을 말한다(2026-12-23 — 전엔 그 파트의 초기 응력만 말없이 빠졌다 · rc 0). strain_mode · swelling 은 묻지 않는다",
+          MAT_CELLS,
           "등방 팽윤은 parts[].swelling",
           "★swelling 이 내는 카드만으로는 구조 해석에서 부풀지 않는다([WARN]) — 온도를 0 에서 1 로 올리는 *LOAD_THERMAL_VARIABLE 을 그 파트의 절점에 함께 건다",
           "  (*INITIAL_TEMPERATURE 는 열 해석만 읽는다 Vol_I 28-115 · 팽창은 온도가 바뀐 만큼이다 Vol_II 2-140)",
@@ -1151,6 +1154,7 @@ operations:
           "mode: deform(노드 이동 + 역응력) | stress(응력만), source: formula | dat | dat_pair — 모두 필수 값 검사",
           "★재질 — 맨 위 material:(E · nu) > 파트마다 제 재질(*MAT_ELASTIC · 003 · 006 · 017 · 020 · 024 · 027 · 인클루드까지). 한 파트라도 못 찾으면 두 mode 모두 rc 1 ·",
           "  출력 없음 · 글이 PID · MID · 까닭을 말한다(2026-12-23 — 전엔 응력 없는 덱을 rc 0 으로 냈고, 여러 파트면 첫 파트의 재질로 셈했다)",
+          MAT_CELLS,
           "dynain_embed: true 면 초기응력(*INITIAL_STRESS_SOLID)을 <output>.k 안에 넣고 .dynain 을 따로 쓰지 않는다 — assemble 과 같다",
           "  (2026-12-03 — 전엔 단독 명령이 이 키를 버려 늘 <output>.dynain 을 따로 썼다)",
           "target_pid · target_pids 는 assemble 항목과 같은 규칙으로 읽는다 — all · N · N-M · [1, 3] (생략 · 0 = 모든 파트). 목록이면 PID 마다",
@@ -1195,6 +1199,7 @@ operations:
           "  (2026-12-03 — 전엔 단독 명령이 이 키를 버려 늘 <output>.dynain 을 따로 썼다)",
           "★stress: true 의 재질 — 맨 위 material:(E · nu) > 그 파트의 재질(*MAT_ELASTIC · 003 · 006 · 017 · 020 · 024 · 027 · 인클루드까지). 못 찾으면 rc 1 · 출력 없음 ·",
           "  글이 PID · MID · 까닭을 말한다(2026-12-23 — 전엔 응력 없는 덱을 rc 0 으로 냈다). stress: false 면 재질을 묻지 않는다",
+          MAT_CELLS,
           "★셸 응력의 두께는 shell_thickness > 요소 두께(*ELEMENT_SHELL_THICKNESS · _BETA · _MCID · _COMPOSITE) > *SECTION_SHELL T1 의 차례 · 요소마다 제 두께로 ·",
           "  못 읽는 THIC 칸은 rc 1(2026-12-22 — 전엔 섹션 T1 하나만 읽었다)",
           "★2차 솔리드(_H20 변형 · ELFORM 23 맨 카드)의 중간절점도 같은 변형으로 옮긴다(2026-12-04 — 예전엔 코너만 모아 중간절점이 제자리에 남았다)",

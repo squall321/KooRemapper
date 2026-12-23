@@ -1287,7 +1287,7 @@ int runPrestress(const std::string& refFile, const std::string& defFile,
                    std::to_string(refMesh.getElementCount()) + " elements");
     
     // 파트의 재질 — 주 덱 · 인클루드(assemble · squeeze 와 같은 읽기). 솔리드가 있는 파트 하나라도 못 찾으면 멈춘다(2026-12-23 — 예전엔 인클루드의 재질을
-    //   안 읽고 그 파트에 0 응력을 썼다 · [WARN] · rc 0). 응력은 0 < nu < 0.5 일 때만 센다(ElementAnalyzer)
+    //   안 읽고 그 파트에 0 응력을 썼다 · [WARN] · rc 0). 응력은 0 <= nu < 0.5 일 때만 센다(ElementAnalyzer)
     const bool hasCmdLineMaterial = (E > 0 && nu > 0 && nu < 0.5);
     bool hasKFileMaterial = (refMesh.getMaterialCount() > 0);
     if (!hasCmdLineMaterial) {
@@ -1296,7 +1296,7 @@ int runPrestress(const std::string& refFile, const std::string& defFile,
         std::map<int, std::string> why;
         const auto found = ModelAssembler::partMaterialsOf(materialDeck.empty() ? refFile : materialDeck, need, why, hasKFileMaterial);
         for (const auto& [pid, m] : found) {
-            if (!m.isValid()) { why[pid] = "MID " + std::to_string(m.id) + " 의 E · nu 로 응력을 셀 수 없다(0 < nu < 0.5)"; continue; }
+            if (!m.isValid()) { why[pid] = "MID " + std::to_string(m.id) + " 의 E · nu 로 응력을 셀 수 없다(0 <= nu < 0.5)"; continue; }
             refMesh.materials[m.id] = m;
             refMesh.parts[pid].id = pid;
             refMesh.parts[pid].materialId = m.id;

@@ -13,6 +13,9 @@
   8. *MAT_PLASTIC_KINEMATIC(003) · *MAT_ORIENTED_CRACK(017)은 카드 1 의 E · PR 자리가 *MAT_ELASTIC 과 같은 등방 재질이라 그 값으로 센다(Vol II) — 같은 E · PR 의
      *MAT_ELASTIC 과 같은 응력이다. PR 자리에 다른 값이 오는 종류(*MAT_ELASTIC_PERI)는 rc 1 그대로. formstrain 이 읽는 종류는 그대로.
   9. 단독 prestress — 7 과 같다. 예전엔 인클루드의 재질을 안 읽고 0 응력을 썼다([WARN] · rc 0). 닫힘에 *MAT 가 하나도 없을 때만 변형률 CSV 다. map 의 고리도 같다.
+  10. 옵션 *PART(*PART_CONTACT · *PART_INERTIA …)의 파트도 그 재질로 센다 — 카드 차례는 Vol_I *PART(INERTIA 셋 · IRCS = 1 이면 넷, 나머지 하나씩). 한 블록의 둘째 묶음도.
+  11. PR 칸이 비면 0 으로 센다(Vol II *MAT_ELASTIC 의 기본값 0.0 — PR 에 0 을 적은 덱과 같다). E 가 비었거나 0 · 음수 · 매개변수, PR 이 수가 아니면 rc 1 이고 그 칸을 말한다.
+  12. 쉼표로 적은 재질 카드는 고정 칸 카드와 같은 응력이다 — 예전엔 칸 자리로 잘라 *MAT_024 의 E 를 엉뚱한 칸에서 읽었다(rc 0 · 응력 1e-9 배).
 사용: python3 -B tools/regress/test_stress_material_lookup.py <KooRemapper 바이너리>
 """
 import os
@@ -83,6 +86,14 @@ def main():
     def err(log):
         return " ".join(l for l in log.splitlines() if "[ERROR]" in l)
 
+    def sq(deck, extra=""):
+        write("o.yaml", "parts:\n  - pid: 1\n    eps_x: 0.1\n    eps_z: -0.2\n" + extra)
+        for f in ("a.k", "a.dynain"):
+            if os.path.exists(os.path.join(d, f)):
+                os.remove(os.path.join(d, f))
+        r = subprocess.run([b, "squeeze", deck, "o.yaml", "a"], cwd=d, capture_output=True, text=True, errors="replace", timeout=120)
+        return r.returncode, r.stdout + r.stderr, [f for f in ("a.k", "a.dynain") if os.path.exists(os.path.join(d, f))], stress(os.path.join(d, "a.k")) if r.returncode == 0 else []
+
     base = T.deck(BOXES, plate=3)
     m1 = el(1)
     i = base.index("*MAT_PIECEWISE")
@@ -138,6 +149,84 @@ def main():
         rc, log, _, got = asm(ops["indent"].replace("stress: true", "stress: false"), "none.k")
         check("indent stress: false — 재질이 필요 없다(rc 0 · 응력 없음)", rc == 0 and not got, (rc, len(got), log[-300:]))
 
+        want = want_squeeze = asm(ops["squeeze"])[3]
+        # 옵션 *PART — 차례를 바꿔 적어도 카드 차례는 같다(Vol_I) · 한 블록에 두 묶음
+        opt = {"INERTIA": [T.g(0, 0, 0, 1.0, 0, 0), T.g(1, 0, 0, 1, 0, 1), T.g(0, 0, 0, 0, 0, 0)], "REPOSITION": [T.g(0, 0, 0)], "CONTACT": [T.g(0.1, 0.1)],
+               "PRINT": [T.g(0)], "ATTACHMENT_NODES": [T.g(0)], "AVERAGED": [], "FIELD": [T.g(0)]}
+        p2 = "*PART\np2\n" + T.g(2, 2, 2) + "\n"
+        assert p2 in base
+        soft = base.replace(el(2), el(2, 70000.0))             # 두 파트의 재질이 다르다 — 둘째 묶음을 첫 묶음의 재질로 세면 드러난다
+        nopart = soft.replace("*PART\np1\n" + T.g(1, 1, 1) + "\n", "").replace(p2, "")
+        write("soft2.k", soft)
+        sq2 = ops["squeeze"].replace("target_pid: 1", "target_pid: 2")
+        want1, want2 = asm(ops["squeeze"], "soft2.k")[3], asm(sq2, "soft2.k")[3]
+        bad = []
+        forms = list(opt.items()) + [("CONTACT_INERTIA", opt["INERTIA"] + opt["CONTACT"]), ("PRINT_CONTACT", opt["CONTACT"] + opt["PRINT"]),
+                 ("INERTIA", [T.g(0, 0, 0, 1.0, 1, 0)] + opt["INERTIA"][1:] + [T.g(1, 0, 0, 0, 1, 0, 0)])]
+        for w, rows in forms:
+            card = "*PART_" + w + "\n" + "".join(title + "\n" + T.g(p, p, p) + "\n" + "".join(r + "\n" for r in rows) for p, title in ((1, "p1"), (2, "")))
+            write("opt.k", nopart.replace("*END", card + "*END"))
+            for y, want_, p in ((ops["squeeze"], want1, 1), (sq2, want2, 2)):
+                rc, log, _, got = asm(y, "opt.k")
+                if rc != 0 or got != want_ or not got:
+                    bad.append((w, len(rows), p, rc, err(log)[:200]))
+        check("★옵션 *PART %d 꼴 — 두 묶음 다 제 재질로 센다(맨 *PART 와 같은 응력)" % len(forms), want1 != want2 and not bad, bad[:4])
+        card = "*PART_CONTACT\np1\n" + T.g(1, 1, 1) + "\n" + T.g(0.1) + "\n"
+        write("optc.k", base.replace("*PART\np1\n" + T.g(1, 1, 1) + "\n", card))
+        for name in ("bend", "indent"):
+            rc, log, _, got = asm(ops[name], "optc.k")
+            check("★%s — *PART_CONTACT 의 파트도 센다" % name, rc == 0 and got == asm(ops[name])[3] and got, (rc, len(got), log[-300:]))
+        for what, part, says in (("*PART 카드가 없으면", "", "*PART 카드가 덱에도 인클루드에도 없다"),
+                                 ("*PART_COMPOSITE 면", "*PART_COMPOSITE\nc\n" + T.g(1, 2) + "\n" + T.g(1, 0.1, 0, 0, 1, 0.1) + "\n", "*PART_COMPOSITE 는 층마다"),
+                                 ("*PART_CONTACT 의 MID 칸이 비면", "*PART_CONTACT\np1\n" + T.g(1, 1) + "\n" + T.g(0.1) + "\n", "*PART_CONTACT 카드의 MID 칸")):
+            write("why.k", base.replace("*PART\np1\n" + T.g(1, 1, 1) + "\n", part))
+            rc, log, made, _ = asm(ops["squeeze"], "why.k")
+            check("%s rc 1 이고 그렇다고 말한다" % what, rc == 1 and not made and says in err(log) and "PID 1" in err(log), (rc, made, err(log)))
+
+        # PR 칸이 비면 0 · E · PR 칸이 값이 아니면 그 칸을 말한다
+        def m_of(kw, *cells, more=0):
+            return base.replace(m1, kw + "\n" + T.g(*cells) + "\n" + "\n" * more)
+        write("pr0.k", m_of("*MAT_ELASTIC", 1, 7.85e-9, 2.1e5, "0.0"))
+        rc, _, _, zero = asm(ops["squeeze"], "pr0.k")
+        assert rc == 0 and zero and zero != want
+        bad = []
+        cards = {"*MAT_ELASTIC": 0, "*MAT_PLASTIC_KINEMATIC": 1, "*MAT_017": 0, "*MAT_RIGID": 2, "*MAT_024": 3}
+        for kw, more in cards.items():
+            for cells in ((1, 7.85e-9, 2.1e5), (1, 7.85e-9, 2.1e5, "", 0.0)):
+                write("prb.k", m_of(kw, *cells, more=more))
+                rc, log, _, got = asm(ops["squeeze"], "prb.k")
+                if rc != 0 or got != zero:
+                    bad.append((kw, len(cells), rc, got[1:2], err(log)[:200]))
+        check("★PR 칸이 비면 0 으로 센다(재질 %d 종류 × 짧은 줄 · 빈 칸)" % len(cards), not bad, bad[:4])
+        bad = []
+        for kw, more in cards.items():
+            for e, pr, says in (("", 0.3, "의 E 칸이 비었다"), (0.0, 0.3, "의 E 가 0 이다"), (-5.0, 0.3, "의 E 가 음수(-5.0)다"), ("&ee", 0.3, "의 E 칸이 매개변수(&ee)다"),
+                                ("2.1+5", 0.3, "의 E 칸이 수가 아니다(2.1+5)"), (2.1e5, "&pr", "의 PR 칸이 매개변수(&pr)다"), (2.1e5, "x3", "의 PR 칸이 수가 아니다(x3)")):
+                write("cell.k", m_of(kw, 1, 7.85e-9, e, pr, more=more + (e == -5.0 and kw == "*MAT_ELASTIC")))
+                rc, log, made, _ = asm(ops["squeeze"], "cell.k")
+                if rc != 1 or made or "MID 1(%s)%s" % (kw, says) not in err(log):
+                    bad.append((kw, e, pr, rc, made, err(log)[:260]))
+        check("★E · PR 칸이 값이 아니면 rc 1 이고 그 칸을 말한다(%d 가지)" % (len(cards) * 7), not bad, bad[:4])
+        write("dexp.k", m_of("*MAT_003", 1, 7.85e-9, "2.1D+05", 0.3, more=1))
+        rc, log, _, got = asm(ops["squeeze"], "dexp.k")
+        check("D 지수(2.1D+05)는 값이다", rc == 0 and got == want_squeeze and got, (rc, got[1:2], err(log)))
+
+        # 쉼표로 적은 재질 카드
+        rows = {"*MAT_ELASTIC": [(1, 7.85e-9, 2.1e5, 0.3)], "*MAT_024": [(1, 7.85e-9, 2.1e5, 0.3, 200.0, 1000.0), (0, 0), (0.0, 0.0), (0.0, 0.0)],
+                "*MAT_RIGID": [(1, 7.85e-9, 2.1e5, 0.3), (0, 0, 0), (0, 0)], "*MAT_VISCOELASTIC": [(1, 1e-9, 2000.0, 100.0, 10.0, 50.0)],
+                "*MAT_MOONEY-RIVLIN_RUBBER": [(1, 1e-9, 0.49, 1.0, 0.5, 0.0), (0, 0)], "*MAT_PLASTIC_KINEMATIC": [(1, 7.85e-9, 2.1e5, 0.3, 200.0, 100.0), (0, 0)]}
+        bad = []
+        for kw, rr in rows.items():
+            res = []
+            for how in (lambda r: T.g(*r), lambda r: ",".join(map(str, r)), lambda r: ", ".join(map(str, r)) + "  $ 글"):
+                write("comma.k", base.replace(m1, kw + "\n" + "".join(how(r) + "\n" for r in rr)))
+                rc, log, _, got = asm(ops["squeeze"], "comma.k")
+                rc2, log2, _, got2 = sq("comma.k")
+                res.append((rc, got, rc2, got2))
+            if res[0][0] or res[0][2] or not res[0][1] or not res[0][3] or res[1] != res[0] or res[2] != res[0]:
+                bad.append((kw, [(r[0], r[1][1:2], r[2], r[3][1:2]) for r in res], err(log)[:200]))
+        check("★쉼표로 적은 재질 카드 %d 종류 — 고정 칸과 같은 응력(assemble · 단독 squeeze)" % len(rows), not bad, bad[:3])
+
         # formstrain — 건너뛰는 규칙(MAT_024 · SIGY)은 그대로 · 인클루드의 재질을 읽고 · 못 찾은 까닭을 말한다
         y = T.STRESS["formstrain"]
         rc0, _, _, want = asm(y)
@@ -158,10 +247,10 @@ def main():
         pre = {"restack 이 지은 새 파트": (T.REMOVE["restack"].replace("210000", " 50000") % 1, 4),
                "matswap 이 바꾼 재질": ("  - type: matswap\n    target_pid: 1\n    bundle: steel.k\n    pid_refs: warn\n", 1)}
         for what, (y, pid) in pre.items():
-            sq = T.STRESS["squeeze"].replace("target_pid: 1", "target_pid: %d" % pid)
-            rc, log, _, got = asm(y + sq)
+            ysq = T.STRESS["squeeze"].replace("target_pid: 1", "target_pid: %d" % pid)
+            rc, log, _, got = asm(y + ysq)
             rc1, l1, _, _ = asm(y, out="s1")
-            rc2, l2, _, want = asm(sq, "s1.k", "s2")
+            rc2, l2, _, want = asm(ysq, "s1.k", "s2")
             check("%s — 뒤의 squeeze 가 그 재질로 센다(두 걸음과 같다)" % what, rc == rc1 == rc2 == 0 and got == want and got, (rc, rc1, rc2, got[:2], want[:2], (log + l1 + l2)[-300:]))
 
         # bend 여러 파트 — 저마다 제 재질
@@ -207,14 +296,6 @@ def main():
         check("squeeze — 재질이 폭이 다른 인클루드에 있으면 rc 1 · 그 파일을 말한다", rc == 1 and not made and "wide.k" in err(log), (rc, made, log[-400:]))
 
         # 단독 squeeze
-        def sq(deck, extra=""):
-            write("o.yaml", "parts:\n  - pid: 1\n    eps_x: 0.1\n    eps_z: -0.2\n" + extra)
-            for f in ("a.k", "a.dynain"):
-                if os.path.exists(os.path.join(d, f)):
-                    os.remove(os.path.join(d, f))
-            r = subprocess.run([b, "squeeze", deck, "o.yaml", "a"], cwd=d, capture_output=True, text=True, errors="replace", timeout=120)
-            return r.returncode, r.stdout + r.stderr, [f for f in ("a.k", "a.dynain") if os.path.exists(os.path.join(d, f))], stress(os.path.join(d, "a.k")) if r.returncode == 0 else []
-
         rc0, l0, _, want = sq("m.k")
         for what, deck in (("*MAT 가", "mi.k"), ("*PART 째", "mp.k")):
             rc, log, _, got = sq(deck)
@@ -228,6 +309,8 @@ def main():
         rc, log, made, _ = sq("one_missing.k", "strain_mode: true\n")
         check("단독 squeeze strain_mode — 재질이 필요 없다(rc 0)", rc == 0 and len(made) == 2, (rc, made, log[-300:]))
 
+        rc, log, _, got = sq("optc.k")
+        check("★단독 squeeze — *PART_CONTACT 의 파트도 센다", rc == 0 and got == want and got, (rc, len(got), log[-300:]))
         rc, log, _, got = sq("same0.k")
         check("★단독 squeeze — *MAT_PLASTIC_KINEMATIC 도 *MAT_ELASTIC 과 같은 응력", rc == 0 and got == want and got, (rc, len(got), log[-300:]))
 
@@ -266,8 +349,15 @@ def main():
             e = err(log)
             check("★단독 prestress — %s rc 1 · 산출 없음 · --E · --nu 안내" % what, rc == 1 and not made and "prestress:" in e and "PID 1" in e and says in e and "--E" in e and "`material:`" not in e, (rc, made, log[-500:]))
         write("nu0.k", base.replace(m1, "*MAT_ELASTIC\n" + T.g(1, 7.85e-9, 2.1e5, 0.0) + "\n"))
-        rc, log, made, _ = pre("nu0.k")
-        check("★단독 prestress — nu 가 0 이라 응력을 못 세면 rc 1(예전엔 0 응력)", rc == 1 and not made and "PID 1" in err(log) and "nu" in err(log), (rc, made, log[-400:]))
+        write("nub.k", base.replace(m1, "*MAT_ELASTIC\n" + T.g(1, 7.85e-9, 2.1e5) + "\n"))
+        write("nup.k", base.replace(m1, "*MAT_ELASTIC\n" + T.g(1, 7.85e-9, 2.1e5, "&pr") + "\n"))
+        rc, log, _, got = pre("nu0.k")
+        rc2, log2, _, got2 = pre("nub.k")
+        check("★단독 prestress — PR 이 0 이거나 비면 0 으로 센다(예전엔 0 응력이나 rc 1)", rc == rc2 == 0 and got == got2 and got != want and abs(float(got[1][:10])) > 1000, (rc, rc2, got[1:2], got2[1:2], (log + log2)[-400:]))
+        rc, log, made, _ = pre("nup.k")
+        check("★단독 prestress — PR 칸이 매개변수면 rc 1(0 으로 세지 않는다)", rc == 1 and not made and "&pr" in err(log), (rc, made, log[-400:]))
+        rc, log, _, got = pre("optc.k")
+        check("★단독 prestress — *PART_CONTACT 의 파트도 센다", rc == 0 and got == want, (rc, len(got), log[-400:]))
         write("away.k", bare.replace(el(2), "").replace("*END", "*INCLUDE\nnowhere.k\n*END"))
         rc, log, made, _ = pre("away.k")
         check("★단독 prestress — 못 찾은 인클루드가 있으면 재질이 없다고 단정하지 않는다(rc 1 · 그 파일을 말한다)", rc == 1 and not made and "nowhere.k" in err(log), (rc, made, log[-400:]))

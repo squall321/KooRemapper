@@ -89,7 +89,7 @@ $$\sigma_{ij} = \lambda \varepsilon_{kk} \delta_{ij} + 2\mu \varepsilon_{ij}$$
 
 ### 재료 우선순위
 1. 명령행 `--E`, `--nu` 인자 (전체 오버라이드)
-2. 솔리드 파트마다 제 재질(`*MAT_ELASTIC` · 003 · 006 · 017 · 020 · 024 · 027 · 인클루드까지) — 하나라도 못 찾으면 종료 코드 1 (2026-12-23 · `ModelAssembler::partMaterialsOf`)
+2. 솔리드 파트마다 제 재질(`*MAT_ELASTIC` · 003 · 006 · 017 · 020 · 024 · 027 · 인클루드까지) — 하나라도 못 찾으면 종료 코드 1 (2026-12-23 · `ModelAssembler::partMaterialsOf`). 옵션 `*PART` 의 파트와 쉼표로 적은 재질 카드도 읽고, 빈 PR 칸은 0 입니다
 
 ---
 

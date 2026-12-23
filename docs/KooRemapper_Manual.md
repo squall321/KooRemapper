@@ -1252,7 +1252,7 @@ $$\sigma_{ij} = \lambda \varepsilon_{kk} \delta_{ij} + 2\mu \varepsilon_{ij}$$
 1. 명령행 `--E`, `--nu` 인자 (전체 오버라이드)
 2. 기준 메시에서 솔리드가 있는 파트마다 제 재질 — `*MAT_ELASTIC` · 003 · 006 · 017 · 020 · 024 · 027 의 E · nu. 인클루드에 있는 재질도 읽습니다(2026-12-23)
 
-`*MAT` 카드가 있는 덱에서 솔리드 파트 하나라도 재질을 못 찾으면(정의가 없다 · 값을 읽지 않는 종류 · 0 < nu < 0.5 가 아니다) 종료 코드 1 이고 아무것도 쓰지
+`*MAT` 카드가 있는 덱에서 솔리드 파트 하나라도 재질을 못 찾으면(정의가 없다 · 값을 읽지 않는 종류 · E · PR 칸이 값이 아니다 · 0 <= nu < 0.5 가 아니다. 빈 PR 칸은 0) 종료 코드 1 이고 아무것도 쓰지
 않으며, 글이 PID · MID · 까닭과 `--E` · `--nu` 를 말합니다(2026-12-23). 이 전 판은 인클루드의 재질을 읽지 않아 그런 덱에서 변형률 CSV 만 내거나, 그 파트의 응력을 0 으로
 쓰고 `[WARN]` 만 냈습니다(종료 코드 0). `map` 의 prestress 고리도 같습니다. 회귀 `test_stress_material_lookup.py`.
 
@@ -5241,13 +5241,15 @@ operations:
   그 파트를 빼거나, 지운 단계까지의 산출을 다음 실행의 `base_model` 로 주십시오. 회귀 `test_results_on_removed_elements.py`.
 - **초기 응력을 셀 재질(2026-12-23)**: 응력을 내는 단계는 먼저 맨 위 `material:` 의 E · nu 를 쓰고, 없으면 그 파트의 재질을 찾습니다 —
   앞 단계가 더하거나 바꾼 재질(restack 의 층 · matswap · matdb), 주 덱, 인클루드의 차례입니다. 값을 읽는 재질은 `*MAT_ELASTIC` · 003
-  (`*MAT_PLASTIC_KINEMATIC`) · 006 · 017(`*MAT_ORIENTED_CRACK`) · 020 · 024 · 027 입니다. 003 · 017 은 카드 1 의 E · PR 자리가 `*MAT_ELASTIC` 과 같습니다. squeeze · bend(두 `mode` 모두) · indent(`stress: true`) · replace(`prestress: true`)는 고른 파트 가운데 하나라도 재질을 못 찾으면 종료 코드 1 이고
+  (`*MAT_PLASTIC_KINEMATIC`) · 006 · 017(`*MAT_ORIENTED_CRACK`) · 020 · 024 · 027 입니다. 003 · 017 은 카드 1 의 E · PR 자리가 `*MAT_ELASTIC` 과 같습니다.
+  `*PART_CONTACT` · `*PART_INERTIA` 처럼 옵션이 붙은 `*PART` 의 파트도, 쉼표로 적은 재질 카드도 읽습니다. PR 칸이 비면 0 으로 셉니다(Vol II `*MAT_ELASTIC` 의 기본값).
+  E 가 비었거나 0 · 음수이거나, E · PR 칸이 매개변수(`&이름`)이거나 수가 아니면(`2.1+5`) 못 찾은 것으로 봅니다. squeeze · bend(두 `mode` 모두) · indent(`stress: true`) · replace(`prestress: true`)는 고른 파트 가운데 하나라도 재질을 못 찾으면 종료 코드 1 이고
   파일을 쓰지 않습니다 — `squeeze: 초기 응력을 셀 재질을 찾지 못했다 — PID 1: MID 1 을 정의한 *MAT 카드가 덱에도 인클루드에도 없다. …`. warpage 의
   prestress 는 예전부터 맨 위 `material:` 만 읽고 없으면 종료 코드 1 입니다. 단독 prestress 와 map 의 prestress 고리도 같은 자리에서 찾습니다([§6](#6-prestress--초기-응력변형률-계산)).
   formstrain 은 재질을 못 찾은 파트를 `[WARN]` 한 줄로 말하고 건너뛰며, 항복응력을 못 읽는 003 · 017 도 그렇습니다.
   이 전 판은 재질이 인클루드에만 있거나 값을 읽지 않는 종류면 응력이 없는 덱을, 상세 메시로 바꾼 파트는 0 인 응력을 종료 코드 0 으로 냈습니다. 여러 파트의
   bend 는 재질을 못 찾은 파트를 첫 파트의 재질로 셈했고, matswap 뒤의 squeeze 는 바꾸기 전 재질의 E 로 셈했습니다. replace 만은 파트의 재질이 맨 위
-  `material:` 보다 앞섭니다(예전 그대로). 회귀 `test_stress_material_lookup.py`.
+  `material:` 보다 앞섭니다(예전 그대로). 쉼표로 적은 `*MAT_024` 는 E 를 엉뚱한 칸에서 읽어 응력을 1e-9 배로 냈습니다(종료 코드 0). 회귀 `test_stress_material_lookup.py`.
 - **정의되지 않은 절점(2026-12-14 · 11차 검토 D2)**: split · refine · convert(hex20 · tet10 · quad8 · tria6) · elform 올림(16 · 17 · 23 · 셸 23 · 24)은
   대상 요소의 절점 자리(지금 자리 — 앞 op 이 더하거나 옮긴 절점 포함)에서 새 절점(자식 · 중간절점)의 자리를 셈합니다. 대상 요소가 덱에 정의되지
   않은 절점을 가리키면 짐작하지 않고 종료 코드 1 입니다(출력 없음) — `` [ERROR] refine: 대상 요소가 정의되지 않은 절점 8 개를 가리킨다(첫째 절점 9 ·

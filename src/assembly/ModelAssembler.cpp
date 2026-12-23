@@ -2258,7 +2258,7 @@ bool ModelAssembler::applyReplaceImpl(const ReplaceOperation& op, double E, doub
         const auto tp = flatMesh.parts.find(op.targetPid);
         const MaterialData* used = tp == flatMesh.parts.end() ? nullptr : flatMesh.getMaterial(tp->second.materialId);
         if (!(used && used->isValid()) && !(E > 0 && nu > 0)) {
-            if (why.empty()) why[op.targetPid] = "재질의 E · nu 로 응력을 셀 수 없다(E > 0 · 0 < nu < 0.5)";
+            if (why.empty()) why[op.targetPid] = "재질의 E · nu 로 응력을 셀 수 없다(E > 0 · 0 <= nu < 0.5)";
             errorMessage_ = noMaterialText("replace", why);
             return false;
         }
@@ -23689,8 +23689,8 @@ bool ModelAssembler::fixNegativeJacobianElements(const std::vector<int>& pids) {
 // 원 *PART 묶음(제목 · Card 2 · 옵션 덧카드)을 줄들에서 찾는다. 옵션 덧카드 수 — CONTACT · PRINT · REPOSITION · FIELD · ATTACHMENT_NODES 1 ·
 // AVERAGED 0(Vol_I *PART 215905 ~). INERTIA(덧카드 3 · 4 — Card 6 은 IRCS 에 달렸다) · COMPOSITE · STACKED 같은 꼴은 묶음을 가르지 않고 why 에
 struct FtPartGroup { bool found = false; std::string kw; int fw = 10; std::vector<std::string> cards; std::vector<size_t> rows; std::string why; };
-// *PART 블록의 묶음마다 fn(kw, fw, known, cards, rows) — known 이면 옵션 덧카드까지 센 한 묶음, 아니면(INERTIA · COMPOSITE …) 블록의 첫 두 카드만
-// 한 번(그 꼴은 묶음을 가르지 않는다). rows 는 카드의 줄 자리. fn 이 true 면 멈춘다(G2 · 2026-12-06 — ft_findPartGroup 과 나눠 쓰는 섹션의 쓰는 파트 훑기가 같이 쓴다)
+// *PART 블록의 묶음마다 fn(kw, fw, known, cards, rows) — known 이면 옵션 덧카드까지 센 한 묶음, 아니면(INERTIA · COMPOSITE …) 묶음의 첫 두 카드만.
+// INERTIA 는 묶음마다(덧카드 셋 · IRCS = 1 이면 넷 — Vol_I *PART Card 3 ~ 6 · 2026-12-23 전에는 첫 파트만), 나머지 꼴은 블록에 한 번. rows 는 카드의 줄 자리. fn 이 true 면 멈춘다(G2 · 2026-12-06 — ft_findPartGroup 과 나눠 쓰는 섹션의 쓰는 파트 훑기가 같이 쓴다)
 template <class Fn>
 static void ft_forEachPartGroup(const std::vector<std::string>& L, Fn fn) {
     const int deckFw = deckFieldWidth(L);
@@ -23699,7 +23699,7 @@ static void ft_forEachPartGroup(const std::vector<std::string>& L, Fn fn) {
         const std::string kw = deckscan::kwBare(deckscan::keywordToken(L[i]));
         if (kw != "*PART" && kw.rfind("*PART_", 0) != 0) continue;
         int extra = 0;
-        bool known = true;
+        bool known = true, inertia = false, other = false;   // other — 줄 수를 모르는 꼴
         if (kw != "*PART" && kw != "*PART_TITLE") {
             std::istringstream ss(kw.substr(6));
             std::string tok;
@@ -23708,9 +23708,11 @@ static void ft_forEachPartGroup(const std::vector<std::string>& L, Fn fn) {
                 if (tok == "CONTACT" || tok == "PRINT" || tok == "REPOSITION" || tok == "FIELD") ++extra;
                 else if (tok == "ATTACHMENT") att = true;
                 else if (tok == "NODES" && att) { ++extra; att = false; }
-                else if (tok != "AVERAGED") known = false;
+                else if (tok == "INERTIA") inertia = true;
+                else if (tok != "AVERAGED") other = true;
             }
-            if (att) known = false;
+            if (att) other = true;
+            known = !inertia && !other;
         }
         const int fw = keywordFieldWidth(L[i], deckFw) == 20 ? 20 : 10;
         std::vector<std::string> cards;   // 주석이 아닌 줄(빈 줄도 카드 — 빈 제목)
@@ -23722,9 +23724,15 @@ static void ft_forEachPartGroup(const std::vector<std::string>& L, Fn fn) {
             rows.push_back(j);
         }
         if (!known) {   // 첫 두 카드만(cur_scanPartVariantIds 와 같은 자리)
-            if (cards.size() >= 2 && fn(kw, fw, false, std::vector<std::string>(cards.begin(), cards.begin() + 2),
-                                        std::vector<size_t>(rows.begin(), rows.begin() + 2)))
-                return;
+            for (size_t a = 0; a + 2 <= cards.size();) {
+                if (fn(kw, fw, false, std::vector<std::string>(cards.begin() + static_cast<std::ptrdiff_t>(a), cards.begin() + static_cast<std::ptrdiff_t>(a + 2)),
+                       std::vector<size_t>(rows.begin() + static_cast<std::ptrdiff_t>(a), rows.begin() + static_cast<std::ptrdiff_t>(a + 2))))
+                    return;
+                if (other || a + 2 >= cards.size()) break;
+                const auto c3 = deckscan::cardFields(cards[a + 2], fw);
+                if (c3.size() > 4 && c3[4].find('&') != std::string::npos) break;   // IRCS 가 변수 — 다음 묶음의 자리를 모른다
+                a += 5 + static_cast<size_t>(extra) + (deckscan::fieldInt(c3, 4) == 1 ? 1 : 0);
+            }
             continue;
         }
         const size_t n = 2 + static_cast<size_t>(extra);
@@ -23804,6 +23812,38 @@ std::map<int, int> ModelAssembler::addedPartSections() const {
     return out;
 }
 
+// PID 를 정의하지 않는 *PART_ 카드 — 첫 칸이 번호여도 파트의 재질이 아니다
+static bool ma_notPartCard(const std::string& kw) {
+    static const std::set<std::string> k = {"MODES", "MOVE", "SENSOR", "ANNEAL", "DUPLICATE", "ADAPTIVE"};
+    return kw.size() > 6 && k.count(kw.substr(6, kw.find('_', 6) - 6)) > 0;
+}
+// 카드 1 이 MID RO E PR … 인 등방 재질의 키워드 줄인가(Vol II — 001 · 003 · 017 · 020 · 024)
+static bool ma_elasticFirstCard(const std::string& line) {
+    static const std::set<std::string> k = {"*MAT_ELASTIC", "*MAT_001", "*MAT_PLASTIC_KINEMATIC", "*MAT_003", "*MAT_ORIENTED_CRACK", "*MAT_017",
+                                            "*MAT_RIGID", "*MAT_020", "*MAT_PIECEWISE_LINEAR_PLASTICITY", "*MAT_024"};
+    std::string kw = deckscan::kwBare(deckscan::keywordToken(line));
+    if (kw.size() > 6 && kw.compare(kw.size() - 6, 6, "_TITLE") == 0) kw.resize(kw.size() - 6);
+    return k.count(kw) > 0;
+}
+// 그 카드의 E(셋째 칸) · PR(넷째 칸 — 비면 0). 돌려주는 것은 값으로 쓰지 못하는 까닭(없으면 빈 글). D 지수(`2.1D+05`)는 리더처럼 받는다
+static std::string ma_elasticCells(const std::string& card, int fw, double& e, double& pr) {
+    const auto f = cardcut::cut(card, fw).f;
+    e = pr = 0;
+    for (const auto& [i, name] : {std::make_pair(size_t{2}, "E"), std::make_pair(size_t{3}, "PR")}) {
+        const std::string t = i < f.size() ? deckscan::trim(f[i]) : std::string(), at = std::string("의 ") + name;
+        if (t.empty() && i == 2) return at + " 칸이 비었다";
+        if (t.empty()) continue;
+        std::string x = t;
+        for (char& c : x) if (c == 'D' || c == 'd') c = 'E';
+        double& v = i == 2 ? e : pr;
+        if (t.find('&') != std::string::npos) return at + " 칸이 매개변수(" + t + ")다 — 값을 풀어 읽지 않는다";
+        if (!carryover::realField(x, v)) return at + " 칸이 수가 아니다(" + t + ")";
+        if (i == 2 && v < 0) return at + " 가 음수(" + t + ")다 — 곡선 번호라 E 하나로 셀 수 없다";
+        if (i == 2 && v == 0) return at + " 가 0 이다";
+    }
+    return "";
+}
+
 std::map<int, MaterialData> ModelAssembler::partMaterialsIn(const std::vector<std::string>& mainLines, const include_closure::Closure& incl,
                                                             const std::vector<std::string>& added, const std::set<int>& pids, std::map<int, std::string>& why,
                                                             bool elasticCard) {
@@ -23825,19 +23865,23 @@ std::map<int, MaterialData> ModelAssembler::partMaterialsIn(const std::vector<st
     const auto read = [elasticCard](const std::vector<std::string>& L) {
         Mesh m;
         try { m = KFileReader().readLines(L, "*PART · *MAT"); } catch (const std::exception&) { m = Mesh(); }
-        // 리더가 값을 읽지 않는 종류 가운데 등방 탄소성이고 카드 1 이 MID RO E PR … 인 둘(Vol II 2-164 · 2-220). 리더에 넣지 않는다 — 메시의 재질을 보는
-        //   다른 op 의 산출이 바뀐다
+        // 리더는 맨 *PART 만 읽는다 — 옵션 꼴(INERTIA · CONTACT …)도 PID · SECID · MID 의 자리가 같다(Vol_I *PART Card 2)
+        ft_forEachPartGroup(L, [&](const std::string& kw, int fw, bool, const std::vector<std::string>& c, const std::vector<size_t>&) {
+            const auto f = deckscan::cardFields(c[1], fw);
+            const int pid = deckscan::fieldInt(f, 0), mid = deckscan::fieldInt(f, 2);
+            if (pid > 0 && mid > 0 && !md_layeredPart(kw) && !ma_notPartCard(kw) && !m.parts.count(pid)) m.addPart(pid, deckscan::fieldInt(f, 1), mid);
+            return false;
+        });
+        // 리더가 싣지 않은 것 — 등방 탄소성이고 카드 1 이 MID RO E PR … 인 003 · 017(Vol II 2-164 · 2-220)과, PR 칸을 비운 짧은 줄. 빈 PR 은 0 이다
+        //   (*MAT_ELASTIC 의 기본값 0.0 — Vol II 2-146). 리더에 넣지 않는다 — 메시의 재질을 보는 다른 op 의 산출이 바뀐다. 거꾸로 E · PR 칸이 수가 아니면
+        //   리더가 앞머리만 읽은 값(`&pr` 은 0 · `2.1+5` 는 2.1)으로 세지 않는다
         if (elasticCard)
             for (const auto& b : matids::scan(L).blocks) {
-                std::string kw = deckscan::kwBare(deckscan::keywordToken(L[b.keyword]));
-                if (kw.size() > 6 && kw.compare(kw.size() - 6, 6, "_TITLE") == 0) kw.resize(kw.size() - 6);
-                if (kw != "*MAT_PLASTIC_KINEMATIC" && kw != "*MAT_003" && kw != "*MAT_ORIENTED_CRACK" && kw != "*MAT_017") continue;
+                if (!ma_elasticFirstCard(L[b.keyword])) continue;
                 for (const auto& s : b.sets) {
-                    const auto f = deckscan::cardFields(L[s.card1], b.width);
-                    double ro = 0, e = 0, pr = 0;
-                    if (f.size() < 4 || !carryover::realField(deckscan::trim(f[2]), e) || !carryover::realField(deckscan::trim(f[3]), pr) || !(e > 0)) continue;
-                    if (!carryover::realField(deckscan::trim(f[1]), ro)) ro = 0;
-                    if (!m.getMaterial(s.mid)) m.addMaterial(s.mid, e, pr, ro);
+                    double e = 0, pr = 0;
+                    if (!ma_elasticCells(L[s.card1], b.width, e, pr).empty()) m.materials.erase(s.mid);
+                    else if (!m.getMaterial(s.mid)) m.addMaterial(s.mid, e, pr);
                 }
             }
         return m;
@@ -23875,15 +23919,24 @@ std::map<int, MaterialData> ModelAssembler::partMaterialsIn(const std::vector<st
             d = find(pid, mid);
         }
         if (d && d->E > 0) { out.emplace(pid, *d); continue; }
-        std::string kw;   // 정의한 카드 — 리더가 값을 읽지 않는 종류인가
-        for (const auto& T : texts)
+        std::string kw, cell, partKw;   // 정의한 카드 · 그 E · PR 칸 · 파트를 정의한 키워드
+        for (const auto& T : texts) {
             for (const auto& b : matids::scan(T).blocks)
                 for (const auto& s : b.sets)
-                    if (kw.empty() && s.mid == mid) kw = mw_trim(T[b.keyword]);
-        why[pid] = mid <= 0      ? "*PART 카드에서 재질 번호를 읽지 못했다(카드가 없거나 *PART_COMPOSITE 다)"
-                   : kw.empty()  ? "MID " + std::to_string(mid) + " 을 정의한 *MAT 카드가 덱에도 인클루드에도 없다"
-                   : d != nullptr ? "MID " + std::to_string(mid) + "(" + kw + ")의 E 가 0 이다"
-                                  : "MID " + std::to_string(mid) + "(" + kw + ")의 탄성 계수를 읽지 못했다";
+                    if (kw.empty() && s.mid == mid) {
+                        kw = mw_trim(T[b.keyword]);
+                        double e = 0, pr = 0;
+                        if (ma_elasticFirstCard(kw)) cell = ma_elasticCells(T[s.card1], b.width, e, pr);
+                    }
+            if (const auto v = cur_scanPartVariantIds(T); partKw.empty() && v.count(pid)) partKw = v.at(pid);
+            const auto plain = partCardPids(T);
+            if (partKw.empty() && std::count(plain.begin(), plain.end(), pid)) partKw = "*PART";
+        }
+        why[pid] = mid <= 0 ? (partKw.empty()            ? std::string("이 파트의 *PART 카드가 덱에도 인클루드에도 없다")
+                               : md_layeredPart(partKw) ? partKw + " 는 층마다 재질이 달라 파트의 재질이 하나가 아니다"
+                                                        : partKw + " 카드의 MID 칸에서 재질 번호를 읽지 못했다(비었거나 번호가 아니다)")
+                   : kw.empty() ? "MID " + std::to_string(mid) + " 을 정의한 *MAT 카드가 덱에도 인클루드에도 없다"
+                                : "MID " + std::to_string(mid) + "(" + kw + ")" + (cell.empty() ? std::string("의 탄성 계수를 읽지 못했다") : cell);
         if (!skipped.empty()) why[pid] += " · 칸 폭이 주 덱과 다른 인클루드 " + skipped + " 는 읽지 않았다";
         if (const std::string gap = include_closure::unreadText(incl, nullptr); !gap.empty()) why[pid] += " · " + gap;
     }
@@ -23918,7 +23971,7 @@ std::string ModelAssembler::noMaterialText(const std::string& opName, const std:
     for (const auto& [pid, w] : why) s += (s.empty() ? "" : " / ") + ("PID " + std::to_string(pid) + ": " + w);
     return opName + ": 초기 응력을 셀 재질을 찾지 못했다 — " + s +
            ". " + (how.empty() ? "맨 위 `material:` 아래 E · nu(0 보다 크고 0.5 보다 작다)를 주거나" : how) +
-           " 그 파트의 재질을 *MAT_ELASTIC(· 003 · 006 · 017 · 020 · 024 · 027)으로 적으십시오 — 출력 파일을 쓰지 않았습니다";
+           " 그 파트의 재질 카드를 E 가 적힌 *MAT_ELASTIC(· 003 · 006 · 017 · 020 · 024 · 027)으로 하십시오 — 출력 파일을 쓰지 않았습니다";
 }
 
 bool ModelAssembler::stressMaterials(const std::string& opName, const std::set<int>& pids, double E, double nu, std::map<int, MaterialData>& out) {
@@ -24862,10 +24915,9 @@ bool ModelAssembler::partIdInUse(int pid) const {
 }
 
 std::vector<int> ModelAssembler::partCardPids(const std::vector<std::string>& lines) {
-    static const std::set<std::string> kNotPart = {"MODES", "MOVE", "SENSOR", "ANNEAL", "DUPLICATE", "ADAPTIVE"};
     std::vector<int> out;
     ft_forEachPartGroup(lines, [&](const std::string& kw, int fw, bool, const std::vector<std::string>& cards, const std::vector<size_t>&) {
-        if (kw.size() > 6 && kNotPart.count(kw.substr(6, kw.find('_', 6) - 6))) return false;
+        if (ma_notPartCard(kw)) return false;
         const int pid = deckscan::fieldInt(deckscan::cardFields(cards[1], fw), 0);
         if (pid > 0) out.push_back(pid);
         return false;
