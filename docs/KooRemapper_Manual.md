@@ -1298,6 +1298,9 @@ $$\mathbf{x}' = \mathbf{c} + \begin{pmatrix} 1+\varepsilon_x & 0 & 0 \\ 0 & 1+\v
 
 $$\sigma_{xx} = -(\lambda + 2\mu)\varepsilon_x - \lambda(\varepsilon_y + \varepsilon_z)$$
 
+**`strain_mode: true`** 는 역방향 변형률을 `*INITIAL_STRAIN_SOLID` 로 적습니다. LS-DYNA 는 이 카드를 **후처리에만** 씁니다(Vol_I 28-73 「are used for
+post-processing only」). 재질 모델이 이 변형률로 응력을 셈하지 않으므로 눌린 응력이 필요하면 `strain_mode` 를 빼고 E · nu 를 주십시오.
+
 **방법 2 (swelling):** 노드를 이동하지 않고 LS-DYNA 열팽창 카드를 삽입합니다.
 - `*MAT_ADD_THERMAL_EXPANSION` (PID = 그 파트, LCID = 0, MULT = `swelling` 값 그대로) — 이 카드의 첫 칸은 PID 입니다(Vol_II 2-139).
   2026-12-23 전에는 재질 번호를 적어, PID 와 MID 가 다른 덱에서 다른 파트에(그 번호의 파트가 없으면 아무 데도) 걸렸습니다(종료 코드 0). 회귀
@@ -2008,7 +2011,8 @@ layers:
   **두 층이 서로 다른 재질을 제대로 받습니다** — 두 층이 같은 라벨 `MID001` 을 써도 카드 내용이 다르므로 MID 를 따로 발급합니다
   (예전에는 둘째 층 재질이 사라졌습니다).
 - `layers` 두께 합(0.3 + 0.5 = 0.8)이 원본 두께(2.0)와 다르면 그 차이를 초기 변형률로 넣어
-  `*INITIAL_STRAIN_SOLID` 를 함께 씁니다. **두께를 그대로 유지하고 싶으면 `layers` 두께 합을 원본 두께에 맞추세요.**
+  `*INITIAL_STRAIN_SOLID` 를 함께 씁니다. **두께를 그대로 유지하고 싶으면 `layers` 두께 합을 원본 두께에 맞추세요.** LS-DYNA 는 이 카드를
+  후처리에만 씁니다(Vol_I 28-73) — 두께 차이가 응력으로 들어가지 않습니다.
 
 ### 층으로 나누면 원 파트가 빈 파트가 된다 — 그 참조를 이제 도구가 다룬다 (2026-09-18)
 

@@ -403,7 +403,7 @@ def create_squeeze_guide():
 
     add_bullet(doc, "재료의 E, nu를 모를 때")
     add_bullet(doc, "재료가 비선형(소성, 초탄성)이어서 Hooke's law를 쓸 수 없을 때")
-    add_bullet(doc, "LS-DYNA 재료 모델이 직접 응력을 계산하게 하고 싶을 때")
+    add_bullet(doc, "주의: LS-DYNA 는 *INITIAL_STRAIN_SOLID 를 후처리에만 쓴다(Vol_I 28-73) — 눌린 응력이 필요하면 응력 모드를 쓴다")
 
     add_heading2(doc, "4.2 동작 흐름")
 
@@ -416,8 +416,8 @@ def create_squeeze_guide():
         "      ▼  역변형률 (-eps) 그대로 기록 (Hooke's law 없음)\n"
         "   *INITIAL_STRAIN_SOLID\n"
         "      │\n"
-        "      ▼  LS-DYNA 해석 (재료 모델이 응력 자동 계산)\n"
-        "   응력과 기하가 평형 상태로 수렴")
+        "      ▼  LS-DYNA 해석\n"
+        "   변형률은 후처리에만 쓰인다 (응력은 생기지 않는다)")
 
     add_heading2(doc, "4.3 YAML 예제 (ex03)")
 
@@ -671,7 +671,7 @@ def create_squeeze_guide():
     add_code_block(doc,
         "KooRemapper squeeze part.k squeeze_strain.yaml part_out\n"
         "# → part_out.k (INITIAL_STRAIN_SOLID)\n"
-        "# LS-DYNA 재료 모델이 직접 응력 결정")
+        "# 변형률은 후처리에만 쓰인다 (응력은 생기지 않는다)")
 
     # ──────────────────────────────────────────
     # 11. 자주 하는 실수
