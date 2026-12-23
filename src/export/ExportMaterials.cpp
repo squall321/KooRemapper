@@ -24,7 +24,7 @@ namespace {
 struct MaterialForm {
     const char* number;     // 024
     const char* name;       // PIECEWISE_LINEAR_PLASTICITY
-    int ro, e, pr;          // 첫 카드의 칸(0 부터) — 셋 다 0 이면 그 셋이 첫 카드에 없다
+    int ro, e, pr;          // 첫 카드의 칸(0 부터) — 셋 다 0 이면 그 셋이 첫 카드에 다 있지 않다
     bool options;           // 이름 뒤에 옵션(_LOG_INTERPOLATION …)이 붙어도 첫 카드가 같다
     int line;               // Vol_II 줄
 };
@@ -58,7 +58,8 @@ std::vector<size_t> dataLines(const Model& m, const Block& b) {
 const char* const kFlowNote = "재질이 메시를 지나 흐르는 파트(ALE · 오일러)다 — 메시만 남기고 재질 · 상태식은 걸지 않았다";
 
 std::string materialName(const std::string& keyword) {
-    if (keyword.size() < 8 || keyword.compare(0, 5, "*MAT_") != 0 || keyword[5] < '0' || keyword[5] > '9') return keyword;
+    auto digit = [&](size_t i) { return keyword[i] >= '0' && keyword[i] <= '9'; };
+    if (keyword.size() < 8 || keyword.compare(0, 5, "*MAT_") != 0 || !(digit(5) || ((keyword[5] == 'S' || keyword[5] == 'B') && digit(6)))) return keyword;
     const MaterialForm* best = nullptr;
     size_t len = 0;
     for (const MaterialForm& f : kForms) {
@@ -106,7 +107,8 @@ void readMaterials(Model& m) {
                 k.noElastic = std::string(what) + " 칸이 수가 아니다(" + t + (t[0] != '&' ? std::string() : m.deck.parametersLeft ? std::string(" — 값을 풀지 못한 변수다") : std::string(" — 변수다. ") + kNoVariables) + ")";
             return v;
         };
-        if (!form || !form->ro) k.noElastic = "첫 카드에 밀도 · E · 푸아송비가 나란히 있는 재질이 아니다";
+        if (!form) k.noElastic = "밀도 · E · 푸아송비의 자리를 모르는 재질이다";
+        else if (!form->ro) k.noElastic = "첫 카드에 밀도 · E · 푸아송비가 나란히 있는 재질이 아니다";
         else {
             k.ro = value(form->ro, "밀도(RO)");
             k.e = value(form->e, "탄성 계수(E)");

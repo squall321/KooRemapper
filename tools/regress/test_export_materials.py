@@ -476,6 +476,15 @@ def section_d(binary, wd):
         ela = [x for x in (Inp(text).get(1, "ELASTIC")[0][1][0] if t == "abaqus" else [Cdb(text).mp["EX", 1]])][0]
         check("D-8 %s — 같은 MID 를 두 번 정의하면 앞 카드를 쓰고 뒤 카드를 못 옮김으로 · 밀도가 없으면 그렇게 말한다" % t, ela == 210000.0 and card(rep, "*MAT_ELASTIC", 1)["class"] == "dropped" and
               "두 번 정의" in why(rep, "*MAT_ELASTIC", 1) and "밀도가 없는" in why(rep, "*MAT_ELASTIC"), (ela, [c for c in rep["cards"] if c["keyword"][:4] == "*MAT"]))
+        # 재질 표에 빠져 있던 이름 — 첫 카드에 밀도 · E · 푸아송비가 있으면 탄성으로(Vol_II), 없으면 까닭이 사실이어야 한다
+        for kw, row in [("*MAT_" + x, c10(1, "7.8E-9", 210000.0, .3, 300.0, 1000.0)) for x in ("081", "PLASTICITY_WITH_DAMAGE", "PLASTICITY_WITH_DAMAGE_STOCHASTIC", "082", "PLASTICITY_WITH_DAMAGE_ORTHO", "082_RCDC", "PLASTICITY_WITH_DAMAGE_ORTHO_RCDC", "120_JC", "GURSON_RCDC",
+                        "122_TAB", "HILL_3R_TABULATED", "216", "ELASTIC_PHASE_CHANGE", "238", "PERT_PIECEWISE_LINEAR_PLASTICITY", "001_FLUID")] + [("*MAT_" + x, c10(1, "7.8E-9", 9.0, 9.0, 210000.0, .3)) for x in ("187", "SAMP-1")]:
+            rc, text, rep = run(binary, wd, t, deck([("SOLID", 1, 1)], SOLID + kw + "\n" + row + "\n" + "\n".join([c10(0.0)] * 6) + "\n"))
+            ela = (Inp(text).get(1, "ELASTIC")[0][1][0] if t == "abaqus" else [Cdb(text).mp["EX", 1], Cdb(text).mp["PRXY", 1]]) if text else None
+            check("D-9 ★%s %s — 그 값의 탄성으로 대신하고 못 옮김으로 말한다" % (t, kw), rc == 3 and ela == [210000.0, .3] and card(rep, kw)["class"] == "dropped" and "대신 탄성 재질" in why(rep, kw), (rc, ela, rep["error"]))
+        for kw, word in (("*MAT_012", "나란히 있는 재질이 아니다"), ("*MAT_FABRIC", "나란히 있는 재질이 아니다"), ("*MAT_054", "나란히 있는 재질이 아니다"), ("*MAT_MADE_UP_THING", "자리를 모르는 재질")):
+            rc, text, rep = run(binary, wd, t, deck([("SOLID", 1, 1)], SOLID + kw + "\n" + c10(1, "7.8E-9", 210000.0, .3) + "\n" + "\n".join([c10(0.0)] * 6) + "\n"))
+            check("D-10 ★%s %s — 탄성으로 바꿀 값을 모르면 쓰지 않고, 표에 없는 재질을 「없다」 고 단정하지 않는다" % (t, kw), rc == 1 and not text and word in rep["error"], (rc, rep["error"]))
 
 
 def section_e(binary, wd):
