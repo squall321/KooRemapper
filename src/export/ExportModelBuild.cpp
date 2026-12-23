@@ -213,6 +213,13 @@ NodeAs nodeByCells(const std::string& line, int fw, std::string& out) {
     return put(coords ? cell : word, 4) ? NodeAs::NoHold : NodeAs::Bad;
 }
 
+// 칸에 맞춰 쓰지 않은 줄의 번호 — 리더는 빈칸으로 가른 첫 글자를 번호로 읽는다. 정수가 아니면 0
+int firstWord(const std::string& line) {
+    const size_t a = line.find_first_not_of(" \t");
+    int v = 0;
+    return a != std::string::npos && cards::toInt(line.substr(a, line.find_first_of(" \t,", a) - a), v) ? v : 0;
+}
+
 // 요소 카드 한 줄 — 뒤에 값이 있는 빈 칸을 0 으로 채운 글. 채울 것이 없으면 빈 글. least 는 있어야 할 칸 수(셸은 N4 까지 여섯)
 std::string filledCard(const std::string& line, int fw, size_t least) {
     std::vector<std::string> f = cardcut::cut(line, fw).f;
@@ -274,6 +281,12 @@ struct Builder {
     void readSections();
     bool readMesh(std::string& why);
     void readOther();
+    // 모델에 담지 못한 요소 카드의 줄(자료 줄 rows 개)
+    void leaveOut(int bi, size_t line, int rows) {
+        for (size_t i = line; rows > 0 && i < m.deck.blocks[static_cast<size_t>(bi)].end; ++i)
+            if (!cardcut::isCommentLine(L()[i])) { m.reread[i].clear(); --rows; }
+        ++m.lostCards[bi];
+    }
     void readSets();
 };
 
@@ -548,6 +561,7 @@ bool Builder::readMesh(std::string& why) {
                 const NodeAs as = nodeByCells(L()[i], fw, text);
                 if (as == NodeAs::Same) continue;
                 if (as != NodeAs::Odd) feed[i] = as == NodeAs::Bad ? std::string() : text;
+                if (as == NodeAs::NoHold) m.reread[i] = text;
                 if (as != NodeAs::Cells) ++nodeTrouble[static_cast<int>(bi)][as == NodeAs::Bad ? 0 : as == NodeAs::Odd ? 1 : 2];
             }
         } else if (!gaps && b.keyword.rfind("*ELEMENT_", 0) == 0 && gridReaderReadsKeyword(L()[b.begin])) {
@@ -614,10 +628,11 @@ bool Builder::readMesh(std::string& why) {
             int nid = 0;
             double p[3];
             const auto as = feed.find(i);
-            if (as != feed.end() && as->second.empty()) continue;            // 아래에서 센다
-            if (!deckscan::readNodeLine(as == feed.end() ? L()[i] : as->second, fw, nid, p)) { ++bad; continue; }
-            const auto it = all.nodes.find(nid);
-            if (it == all.nodes.end()) { ++bad; continue; }
+            if (as != feed.end() && as->second.empty()) { m.reread[i].clear(); continue; }            // 아래에서 센다
+            const std::string& line = as == feed.end() ? L()[i] : as->second;
+            auto it = all.nodes.find(nid = firstWord(line));                  // 칸을 넘는 번호(300 → 칸으로는 3)는 다른 절점이 된다
+            if (it == all.nodes.end() && deckscan::readNodeLine(line, fw, nid, p)) it = all.nodes.find(nid);
+            if (it == all.nodes.end()) { ++bad; m.reread[i].clear(); continue; }
             ++b.items;
             if (it->second.tc || it->second.rc) m.nodeFix.push_back({nid, it->second.tc, it->second.rc, static_cast<int>(bi)});
         }
@@ -772,16 +787,23 @@ bool Builder::readMesh(std::string& why) {
         }
     };
     std::map<ElemFamily, int> familyBlock;                    // 족의 첫 블록
+    auto idOf = [&](const GridCard& c) {
+        const int eid = deckscan::fieldInt(c.f, 0), word = inFamily(c.family, eid) ? 0 : firstWord(L()[c.line]);
+        return word ? word : eid;
+    };
+    auto rowsOf = [&](const GridCard& c) {                    // 그 카드의 자료 줄 수
+        const auto elform = all.partSolidElform.find(deckscan::fieldInt(c.f, 1));
+        return elementCardSpan(parseElementKeyword(*c.keyword), c.f, elform == all.partSolidElform.end() ? 0 : solidNodesFromElform(elform->second)).lines;
+    };
+    std::map<ElemFamily, std::unordered_map<int, size_t>> last;   // 겹친 번호가 있는 덱 — (족, 번호) → 마지막 카드의 줄
+    if (!all.readerLostElements.empty()) forEachGridCard(L(), all, [&](const GridCard& c) { last[c.family][idOf(c)] = c.line; });
     forEachGridCard(L(), all, [&](const GridCard& c) {
-        familyBlock.emplace(c.family, blockOfLine[c.line]);
-        int eid = deckscan::fieldInt(c.f, 0);
-        if (!inFamily(c.family, eid)) {                       // 칸에 맞춰 쓰지 않은 줄 — 리더는 빈칸으로 가른 첫 글자를 번호로 읽는다
-            const std::string& line = L()[c.line];
-            const size_t a = line.find_first_not_of(" \t");
-            int v = 0;
-            if (a != std::string::npos && cards::toInt(line.substr(a, line.find_first_of(" \t,", a) - a), v)) eid = v;
-        }
-        add(c.family, eid, blockOfLine[c.line], &c);
+        const int bi = blockOfLine[c.line], eid = idOf(c);
+        familyBlock.emplace(c.family, bi);
+        const size_t before = m.elems.size();
+        if (!last.empty() && last[c.family][eid] != c.line) { ++m.deck.blocks[static_cast<size_t>(bi)].items; lost(bi, "같은 족 안에서 겹친 요소 번호(뒤 정의 하나만 썼다)"); }
+        else add(c.family, eid, bi, &c);
+        if (m.elems.size() == before) leaveOut(bi, c.line, rowsOf(c));
     });
     // 카드 걸음이 놓친 요소(리더만 읽은 줄)도 옮긴다 — 어느 줄인지는 모르니 그 족의 첫 블록에 센다
     for (const auto& [fam, bi] : familyBlock) {
@@ -843,8 +865,9 @@ void Builder::readOther() {
         ++b.items;
         const AuxElementCard a = auxElementCard(c.keyword);
         if (!c.known || a.family == AuxFamily::NONE || !a.supported) return;   // 규칙표가 못 옮김으로 말한다
+        auto drop = [&](const std::string& w) { mark(bi, Cls::Dropped, w); leaveOut(bi, c.line, a.lines); };
         const auto r = auxCardReadings(a, L()[c.line], keywordFieldWidth(L()[b.begin], deckFw));
-        if (auxLineUnreadable(r)) { mark(bi, Cls::Dropped, "칸으로 읽지 못한 카드가 있다"); return; }
+        if (auxLineUnreadable(r)) { drop("칸으로 읽지 못한 카드가 있다"); return; }
         const auto& f = auxPrimaryFields(r);
         Elem e;
         e.id = intAt(f, 0);
@@ -858,15 +881,17 @@ void Builder::readOther() {
             case AuxFamily::SEATBELT: e.family = Family::Seatbelt; break;
             default:                  e.family = Family::Plotel; break;
         }
-        if (e.pid <= 0 && !asWritten && e.family != Family::Mass && e.family != Family::Plotel) { mark(bi, Cls::Dropped, std::string(kDeckFault) + "파트 번호(PID)가 비었거나 0 이하인 카드가 있다"); return; }
+        if (e.pid <= 0 && !asWritten && e.family != Family::Mass && e.family != Family::Plotel) { drop(std::string(kDeckFault) + "파트 번호(PID)가 비었거나 0 이하인 카드가 있다"); return; }
         double mass = 0;
-        if (e.family == Family::Mass && !realCell(f, 2, mass)) { mark(bi, Cls::Dropped, kDeckFault + std::string("질량 칸이 수가 아닌 카드가 있다")); return; }
+        if (e.family == Family::Mass && !realCell(f, 2, mass)) { drop(kDeckFault + std::string("질량 칸이 수가 아닌 카드가 있다")); return; }
         const int want = e.family == Family::Mass ? 1 : 2;
         e.shape = want == 1 ? Shape::Point1 : Shape::Line2;
         e.n = static_cast<uint8_t>(want);
         int nd[2] = {intAt(f, static_cast<size_t>(a.nodeSkip)), want == 2 ? intAt(f, static_cast<size_t>(a.nodeSkip) + 1) : 0};
         for (int k = 0; k < want; ++k)
-            if (!asWritten && (nd[k] <= 0 || !m.node(nd[k]))) { mark(bi, Cls::Dropped, "절점이 비었거나 정의되지 않은 카드가 있다"); return; }
+            if (!asWritten && (nd[k] <= 0 || !m.node(nd[k]))) { drop("절점이 비었거나 정의되지 않은 카드가 있다"); return; }
+        const int n3 = e.family == Family::Beam ? intAt(f, static_cast<size_t>(a.nodeSkip) + 2) : 0;       // 방향 절점
+        if (!asWritten && n3 > 0 && !m.node(n3)) { drop("절점이 비었거나 정의되지 않은 카드가 있다"); return; }
         m.conn.insert(m.conn.end(), nd, nd + want);
         const uint32_t ei = static_cast<uint32_t>(m.elems.size());
         m.elems.push_back(e);
@@ -878,7 +903,7 @@ void Builder::readOther() {
         m.cards.push_back(at);
         if (e.family == Family::Mass) m.mass.emplace(ei, mass);
         if (e.family == Family::Beam) {
-            if (const int n3 = intAt(f, static_cast<size_t>(a.nodeSkip) + 2); n3 > 0) m.beamNode3.emplace(ei, n3);
+            if (n3 > 0) m.beamNode3.emplace(ei, n3);
             if (b.keyword != "*ELEMENT_BEAM") mark(bi, Cls::Approx, "보 옵션 카드의 값을 옮기지 않았다", true, true);
         }
         if (e.pid > 0 && !m.parts.count(e.pid)) { Part p; p.id = e.pid; m.parts.emplace(e.pid, p); }

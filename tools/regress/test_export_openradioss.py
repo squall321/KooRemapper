@@ -17,6 +17,7 @@
   I 못 받는 재질은 그 값의 탄성으로 · 유리의 같은 자리 절점(덱의 글자까지) · 흐르는 파트와 그 접촉은 뺌 · 값을 못 읽으면 rc 1
   G 대장 — 뺀 카드는 파일에 없고 남긴 카드는 있다 · 종료 코드 · strict
   J 세트와 그것을 가리키는 카드 — 읽히는 꼴은 그대로, 못 읽는 꼴은 푼 목록, 뺀 세트를 가리키는 카드까지 뺌 · 이완 전용 곡선 · 국소 좌표계 · 상자
+  L 못 내는 줄 — 파트 번호 없는 요소 · 없는 절점 · 못 읽은 절점 줄 · 앞의 겹친 정의는 대장만이 아니라 파일에서도 뺀다 · 넷째 절점이 빈 삼각 셸
   K 글자 꼴 — 20 칸 카드(+) · 쉼표 세트 · LONG 강제 운동 · 한 블록에 제목이 여럿 · 상대 쪽 두께
 
 usage: test_export_openradioss.py <KooRemapper 바이너리>
@@ -722,6 +723,61 @@ def forms(run):
     check("★LONG 덱에서도 흐르는 파트의 접촉만 뺀다", run.rep["target_detail"]["parts_left_out"] == [4] and r == [["1", "2", "3", "3"]], (r, run.rep["target_detail"]))
 
 
+def lost(run):
+    print("L 모델에 담지 못한 줄은 파일에도 없다")
+    far = ["*NODE"] + [node(i + 101, c[0] + 5, c[1], c[2]) for i, c in enumerate(CUBE)]
+    h = list(range(101, 109))
+    keep = el(2, 1, *h)
+    shell = ["*PART", "skin", f10(3, 3, 1), "*SECTION_SHELL", f10(3, 2), f10(0.5)]
+    beam = ["*PART", "bar", f10(4, 4, 1), "*SECTION_BEAM", f10(4, 1), f10(1.0, 1.0)]
+    mass = lambda e, n, m: "%8d%8d%16s%8d" % (e, n, m, 0)
+    # 이름 · 키워드 · 딸린 카드 · 뺄 줄 · 남을 줄 · 까닭의 낱말
+    for name, kw, extra, bad, good, word in (
+            ("PID 가 0 인 솔리드", "*ELEMENT_SOLID", [], [el(3, 0, *h)], [keep], "PID"),
+            ("PID 칸이 빈 솔리드", "*ELEMENT_SOLID", [], ["%8d%8s" % (3, "") + el(*h)], [keep], "PID"),
+            ("PID 가 음수인 솔리드", "*ELEMENT_SOLID", [], [el(3, -1, *h)], [keep], "PID"),
+            ("PID 가 0 인 솔리드(두 줄 꼴)", "*ELEMENT_SOLID", [], [el(3, 0), el(*h[::-1])], [el(2, 1), el(*h)], "PID"),
+            ("없는 절점을 쓰는 솔리드", "*ELEMENT_SOLID", [], [el(3, 1, *(h[:7] + [999]))], [keep], "정의되지 않은 절점"),
+            ("절점 칸이 빈 솔리드", "*ELEMENT_SOLID", [], [el(3, 1, *h[:3]) + "%8s" % "" + el(*h[4:])], [keep], "빈 요소"),
+            ("같은 번호를 두 번 적은 솔리드의 앞 정의", "*ELEMENT_SOLID", [], [el(2, 1, *(h[1:4] + h[:1] + h[5:] + h[4:5]))], [keep], "겹친 요소 번호"),
+            ("PID 가 0 인 셸", "*ELEMENT_SHELL", shell, [el(12, 0, *h[:4])], [el(11, 3, *h[:4])], "PID"),
+            ("첫 절점이 빈 셸", "*ELEMENT_SHELL", shell, [el(12, 3) + "%8s" % "" + el(*h[1:4])], [el(11, 3, *h[:4])], "빈 요소"),
+            ("PID 가 0 인 보", "*ELEMENT_BEAM", beam, [el(22, 0, 101, 102, 104)], [el(21, 4, 101, 102, 104)], "PID"),
+            ("없는 방향 절점을 쓰는 보", "*ELEMENT_BEAM", beam, [el(22, 4, 101, 102, 999)], [el(21, 4, 101, 102, 104)], "정의되지 않은"),
+            ("없는 절점의 질량", "*ELEMENT_MASS", [], [mass(32, 999, "0.002")], [mass(31, 101, "0.001")], "정의되지 않은"),
+            ("질량 칸이 수가 아닌 질량", "*ELEMENT_MASS", [], [mass(32, 102, "2.00e-05       0")], [mass(31, 101, "0.001")], "질량 칸")):
+        rc, o, _ = run(BASE + far + extra + [kw] + bad + good)
+        got = o.of(kw)[-1] if o and o.of(kw) else None
+        check("★%s — 그 카드만 빼고 dropped" % name, got == good and rc == 3 and "dropped" in (run.cls(kw), run.cls(kw, 1)) and word in run.why(kw) + run.why(kw, 1), (got, run.why(kw, 0)))
+        if kw == "*ELEMENT_MASS":
+            rc, o, _ = run(BASE + far + extra + [kw] + bad)
+            check("★%s 뿐인 블록 — 블록째 빼고 주석을 남긴다" % name, kw not in o.keys() and "$ [export_solver] left out: %s (" % kw in o.raw, o.of(kw))
+    text = "%8d%16s%16.4f%16.4f"
+    rc, o, _ = run(BASE + ["*NODE", text % (201, "1.x", 0, 0), node(202, 9, 9, 9)])
+    check("★좌표가 수가 아닌 절점 줄 — 그 줄만 뺀다", o.of("*NODE")[1] == [node(202, 9, 9, 9)] and run.cls("*NODE", 1) == "dropped", o.of("*NODE"))
+    rc, o, _ = run(BASE + ["*NODE", text % (201, "1.x", 0, 0)])
+    check("★못 읽은 줄뿐인 *NODE 는 블록째 뺀다", len(o.of("*NODE")) == 1 and "$ [export_solver] left out: *NODE (" in o.raw, o.of("*NODE"))
+    rc, o, _ = run(BASE + ["*NODE", text % (201, "1.5", 2, 3) + "%8s%8s" % ("x", "")])
+    r = o.of("*NODE")[1]
+    check("★TC 칸이 글자인 절점 — 구속 칸 없이 좌표만 적고 말한다", len(r) == 1 and len(r[0]) == 56 and [float(r[0][:8])] + [float(x) for x in cells(r[0][8:], 16)] == [201, 1.5, 2, 3] and run.cls("*NODE", 1) == "dropped" and "구속을 읽지" in run.why("*NODE", 1), r)
+    # 삼각 셸 — 넷째 칸이 비었거나 0 이거나, 겹친 절점이 셋째 · 넷째가 아니다
+    a, b, c = h[:3]
+    for name, kw, row, more in (("넷째 칸이 없는", "*ELEMENT_SHELL", el(12, 3, a, b, c), []), ("넷째 칸이 0 인", "*ELEMENT_SHELL", el(12, 3, a, b, c, 0), []), ("뒤의 여덟 칸이 모두 0 인", "*ELEMENT_SHELL", el(12, 3, a, b, c, 0, 0, 0, 0, 0), []),
+                                ("첫 절점을 넷째에 되풀이한(중간절점 칸이 0)", "*ELEMENT_SHELL", el(12, 3, a, b, c, a, 0, 0, 0, 0), []), ("넷째 칸이 0 인(두께 카드)", "*ELEMENT_SHELL_THICKNESS", el(12, 3, a, b, c, 0), ["%16.7e" % .4 * 4])):
+        rc, o, _ = run(BASE + far + shell + [kw, row] + more)
+        r = o.of(kw)[0]
+        check("★%s 삼각 셸 — 셋째 절점을 넷째에 적는다" % name, [int(x) for x in cells(r[0], 8)][:6] == [12, 3, a, b, c, c] and r[1:] == more and run.cls(kw) == "exact", (r, run.why(kw)))
+    # 2차 요소와 섞인 못 내는 카드
+    hexa = [(x, y, z) for x, y, z in CUBE]
+    mids = [((hexa[i][0] + hexa[j][0]) / 2, (hexa[i][1] + hexa[j][1]) / 2, (hexa[i][2] + hexa[j][2]) / 2)
+            for i, j in ((0, 1), (1, 2), (2, 3), (3, 0), (0, 4), (1, 5), (2, 6), (3, 7), (4, 5), (5, 6), (6, 7), (7, 4))]
+    q = ["*NODE"] + [node(301 + i, c[0] + 9, c[1], c[2]) for i, c in enumerate(hexa + mids)]
+    n20 = list(range(301, 321))
+    rc, o, _ = run(BASE + q + ["*ELEMENT_SOLID_H20", el(6, 0), el(*n20[:10]), el(*n20[10:]), el(5, 1), el(*n20[:10]), el(*n20[10:])])
+    r = o.of("*ELEMENT_SOLID")
+    check("★20 절점 육면체 블록의 PID 없는 요소 — 남은 요소만 꼭짓점으로 내려 적는다", len(r) == 2 and [[int(x) for x in cells(l, 8)] for l in r[1]] == [[5, 1] + n20[:8]] and "2차 요소 1 개" in run.why("*ELEMENT_SOLID_H20"), (r[1:], run.why("*ELEMENT_SOLID_H20")))
+
+
 def ledger(run):
     print("H 대장 · 종료 코드")
     ctl = ["*CONTROL_CONTACT", f10(0.1), "*CONTROL_IMPLICIT_GENERAL", f10(1, 0.1), "*DATABASE_GLSTAT", f10(0.01), "*DATABASE_EXTENT_INTFOR", f10(1), "*INITIAL_STRAIN_SOLID", f10(1),
@@ -758,7 +814,7 @@ def main():
     root = tempfile.mkdtemp(prefix="koorm_export_or_")
     try:
         run = Run(os.path.abspath(sys.argv[1]), root)
-        for f in (mesh, curve, rigid, contact, parts, laminate, substitutes, viscous, loads, refs, forms, ledger):
+        for f in (mesh, curve, rigid, contact, parts, laminate, substitutes, viscous, loads, refs, forms, lost, ledger):
             f(run)
     finally:
         shutil.rmtree(root, ignore_errors=True)

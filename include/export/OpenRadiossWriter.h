@@ -76,6 +76,7 @@ private:
     std::unordered_map<int, int> bodyOf_;  // 절점 → bodies_ 의 차례
     std::map<int, int> leadOf_;            // 강체 파트 · CNRB 의 PID → bodies_ 의 차례
     std::map<int, std::vector<uint32_t>> quad_;   // 블록 → 2차 셸 · 20 절점 육면체(Model::elems 차례)
+    std::unordered_map<size_t, uint32_t> tri_;    // 삼각 셸 카드의 줄 → Model::elems 차례
     MaterialPlan mat_;                     // 탄성으로 대신할 재질 · 뺄 파트(흐르는 것)
     std::set<int> flow_;                   // 흐르는 파트 — 요소가 없는 것까지
     std::map<int, std::set<int>> plies_;   // *PART_COMPOSITE 블록 → 덱의 층 재질
@@ -144,6 +145,8 @@ private:
     void lostFields(size_t b, Ledger& led);
     void sectionNotes(size_t b, Ledger& led);
     void meshLines(size_t b, Ledger& led);
+    size_t lostIn(size_t b) const { const auto n = m_.lostCards.find(static_cast<int>(b)); return n == m_.lostCards.end() ? 0 : n->second; }   // 모델에 담지 못한 요소 카드 수
+    bool leaveOutLost(size_t b);
     bool tet10Order(std::vector<std::string>& tok) const;
     const Node* nodeLine(const std::string& l, int iw, std::vector<std::string>& f, bool& same) const;
     void quadratic(size_t b, Ledger& led);

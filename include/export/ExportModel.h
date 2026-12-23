@@ -153,6 +153,8 @@ struct Model {
     std::unordered_map<uint32_t, std::array<double, 4>> shellThickness;   // elems 차례 → 요소 카드의 절점 두께(섹션 두께를 덮는다)
     std::unordered_map<uint32_t, double> mass;                            // elems 차례 → 질량 요소의 질량
     std::unordered_map<uint32_t, int> beamNode3;                          // elems 차례 → 보의 방향 절점 N3
+    std::map<size_t, std::string> reread;      // Deck::lines 의 줄 → 대신 읽은 글(TC · RC 가 수가 아닌 절점은 그 칸을 뺀 글). 빈 글이면 이 모델에 없는 줄(못 읽은 절점 · 내지 못하는 요소의 카드) — 덱의 글자를 남기는 대상은 그 줄을 뺀다
+    std::map<int, size_t> lostCards;           // 블록 → 그렇게 빠진 요소 카드 수
     std::vector<Mark> marks;                   // 읽는 쪽이 알아낸 근사 · 누락 — 대장이 처음에 옮겨 받는다
 
     const int* nodesOf(const Elem& e) const { return conn.data() + e.first; }

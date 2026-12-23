@@ -258,6 +258,16 @@ bool OrWriter::tet10Order(std::vector<std::string>& tok) const {
     return true;
 }
 
+// 모델에 담지 못한 요소(PID 없음 · 없는 절점 · 못 읽은 칸 · 겹친 번호)의 카드를 뺀다 — 까닭은 읽는 쪽이 대장에 적었다. 그대로 두면 starter 가 멈추거나
+// (오류 402 · 78 · 79) 말없이 다른 값으로 읽는다. 남는 카드가 없으면 블록째 빼고 참
+bool OrWriter::leaveOutLost(size_t b) {
+    if (!lostIn(b)) return false;
+    for (auto it = m_.reread.lower_bound(B(b).begin); it != m_.reread.end() && it->first < B(b).end; ++it) if (it->second.empty()) cutLines(b, {it->first});
+    if (allCut(b)) { leaveOut(b, "none of its cards could be used"); return true; }
+    rewrites_.push_back(B(b).keyword + " 옮길 수 없는 요소 카드 " + std::to_string(lostIn(b)) + " 개를 뺌");
+    return false;
+}
+
 void OrWriter::meshLines(size_t b, Ledger& led) {
     const std::string& kw = B(b).keyword;
     const int iw = keywordFieldWidth(L()[B(b).begin], m_.deck.fieldWidth), rw = realFieldWidth(iw);
@@ -265,10 +275,13 @@ void OrWriter::meshLines(size_t b, Ledger& led) {
     size_t bad = 0;
     if (kw == "*NODE") {
         // 리더가 읽은 절점이 정본이다 — 표준 칸으로 읽은 값이 그것과 다르면 읽은 값으로 다시 적는다. 두 번 적은 번호는 뒤의 것만 남긴다(starter 오류 56)
-        size_t held = 0, twice = 0, joined = 0;
+        size_t held = 0, twice = 0, joined = 0, lost = 0, left = 0;
         for (size_t j = B(b).begin + 1; j < B(b).end; ++j) {
-            const std::string& l = L()[j];
+            const auto re = m_.reread.find(j);
+            const std::string& l = re == m_.reread.end() ? L()[j] : re->second;
+            if (re != m_.reread.end() && l.empty()) { lineOf(b, j).clear(); ++lost; continue; }      // 못 읽은 줄
             if (cardcut::isCommentLine(l) || cardcut::isBlank(l)) continue;
+            ++left;
             std::vector<std::string> f;
             bool same = false;
             const Node* n = nodeLine(l, iw, f, same);
@@ -289,11 +302,13 @@ void OrWriter::meshLines(size_t b, Ledger& led) {
             lineOf(b, j) = pad(std::to_string(n->id), iw) + newnoderefs::realField(n->x, rw) + newnoderefs::realField(n->y, rw) + newnoderefs::realField(n->z, rw);
             ++bad;
         }
-        if (twice || joined) {
+        if (lost && !left) return leaveOut(b, "none of its lines could be read");
+        if (twice || joined || lost) {
             std::vector<std::string>& t = textOf(b);
             t.erase(std::remove(t.begin() + 1, t.end(), std::string()), t.end());
             out_[b].whole = true;                      // 줄 자리가 밀렸다
         }
+        if (lost) rewrites_.push_back("*NODE 읽지 못한 절점 줄 " + std::to_string(lost) + " 개를 뺌");
         if (joined) rewrites_.push_back("*NODE 유리의 같은 자리 절점 " + std::to_string(joined) + " 개를 뺌");
         if (twice) {
             led.mark(static_cast<int>(b), Cls::Exact, "두 번 적은 절점 " + std::to_string(twice) + " 개는 뒤의 것만 남겼다");
@@ -301,10 +316,10 @@ void OrWriter::meshLines(size_t b, Ledger& led) {
         }
         if (held) led.mark(static_cast<int>(b), Cls::Exact, "절점 카드의 구속 칸(TC · RC " + std::to_string(held) + " 절점)을 *BOUNDARY_SPC_SET 으로 옮겼다");
     } else if (starts(kw, "*ELEMENT_SOLID") || starts(kw, "*ELEMENT_SHELL") || starts(kw, "*ELEMENT_TSHELL") || kw == "*ELEMENT_BEAM") {
-        size_t turned = 0, tets = 0, prev = 0;     // prev — 앞 자료 줄의 낱말 수(두 줄 꼴은 「번호 파트」 다음 줄이 연결이다)
+        size_t turned = 0, blank = 0, tets = 0, prev = 0;     // prev — 앞 자료 줄의 낱말 수(두 줄 꼴은 「번호 파트」 다음 줄이 연결이다)
         for (size_t j = B(b).begin + 1; j < B(b).end; ++j) {
             const std::string& l = L()[j];
-            if (cardcut::isCommentLine(l) || cardcut::isBlank(l) || l.find(',') != std::string::npos) continue;
+            if (cardcut::isCommentLine(l) || cardcut::isBlank(l) || l.find(',') != std::string::npos || isCut(b, j)) continue;
             const bool reals = l.find('.') != std::string::npos;       // 두께 · 각 줄은 실수 칸이고 빈 칸이 있을 수 있다
             const int w = reals ? rw : iw;
             const auto word = wordsOf(l);
@@ -316,12 +331,13 @@ void OrWriter::meshLines(size_t b, Ledger& led) {
             bool turn = false;
             if (kw == "*ELEMENT_SOLID" && !reals && prev == 2 && tok.size() == 10 && tet10Order(tok)) { turn = true; ++tets; }
             prev = tok.size();
-            if (kw == "*ELEMENT_SHELL" && !reals && tok.size() == 6 && (tok[2] == tok[5] || tok[2] == tok[3] || tok[3] == tok[4])) {   // 겹친 절점을 셋째 · 넷째로(감김은 그대로)
-                const std::vector<std::string> n = tok[2] == tok[5]   ? std::vector<std::string>{tok[2], tok[3], tok[4], tok[4]}
-                                                   : tok[2] == tok[3] ? std::vector<std::string>{tok[3], tok[4], tok[5], tok[5]}
-                                                                      : std::vector<std::string>{tok[2], tok[3], tok[5], tok[5]};
-                std::copy(n.begin(), n.end(), tok.begin() + 2);
-                turn = true;
+            if (const auto t = tri_.find(j); t != tri_.end()) {       // starter 의 삼각은 넷째 = 셋째뿐이다 — 겹친 절점을 셋째 · 넷째로(감김은 그대로) · 빈 넷째는 셋째로(빈 칸이면 starter 가 죽는다)
+                const int* q = m_.nodesOf(m_.elems[t->second]);
+                tok.resize(std::max<size_t>(tok.size(), 6));
+                const bool gone = intOf(tok, 5) <= 0;
+                for (size_t k = 0; k < 4; ++k) if (const int v = q[std::min<size_t>(k, 2)]; intOf(tok, 2 + k) != v) { tok[2 + k] = std::to_string(v); turn = true; }
+                blank += gone;
+                turned -= gone;                                       // 아래에서 turn 으로 센다
             }
             if (!off && !turn) continue;
             std::string s;
@@ -337,6 +353,10 @@ void OrWriter::meshLines(size_t b, Ledger& led) {
             turned -= tets;
             led.mark(static_cast<int>(b), Cls::Approx, "10 절점 사면체 " + std::to_string(tets) + " 개의 중간절점이 LS-DYNA 의 차례(N8 ~ N10 = 변 2-4 · 3-4 · 1-4 — Vol_I 그림 19-31)가 아니라 좌표대로 바로잡았다 — 덱도 고쳐야 한다. LS-DYNA 도 같은 차례로 읽는다");
             rewrites_.push_back(kw + " 10 절점 사면체 " + std::to_string(tets) + " 개의 중간절점 차례를 바꿈");
+        }
+        if (blank) {
+            led.mark(static_cast<int>(b), Cls::Exact, "넷째 절점 칸이 비었거나 0 인 삼각 셸 " + std::to_string(blank) + " 개는 셋째 절점을 넷째에도 적었다");
+            rewrites_.push_back(kw + " 삼각 셸 " + std::to_string(blank) + " 개의 넷째 절점을 채움");
         }
         if (turned) {
             led.mark(static_cast<int>(b), Cls::Exact, "겹친 절점이 셋째 · 넷째가 아닌 삼각 셸 " + std::to_string(turned) + " 개를 돌려 적었다");
@@ -374,12 +394,13 @@ void OrWriter::quadratic(size_t b, Ledger& led) {
         std::unordered_map<int, uint32_t> second;
         for (const uint32_t i : it->second) second.emplace(m_.elems[i].id, i);
         for (const size_t j : dataOf(b))
-            if (const auto e = second.find(static_cast<int>(intOf(cardcut::cut(L()[j], iw).f, 0))); e != second.end()) { lineOf(b, j) = corner(e->second); ++done; }
-    } else if (it != quad_.end() && it->second.size() == B(b).items && (kw == "*ELEMENT_SOLID" || h20)) {
+            if (const auto e = isCut(b, j) ? second.end() : second.find(static_cast<int>(intOf(cardcut::cut(L()[j], iw).f, 0))); e != second.end()) { lineOf(b, j) = corner(e->second); ++done; }
+    } else if (it != quad_.end() && it->second.size() + lostIn(b) == B(b).items && (kw == "*ELEMENT_SOLID" || h20)) {
         std::vector<std::string> v = {"*ELEMENT_SOLID"};
         if (m_.deck.fieldWidth == 8 && iw == 10) v[0] += "%";
-        for (const uint32_t i : it->second) v.push_back(corner(i));
+        for (const uint32_t i : it->second) if (!flow_.count(m_.elems[i].pid)) v.push_back(corner(i));      // 흐르는 파트는 leaveOutFlow 가 말한다
         out_[b].changed = out_[b].whole = true;
+        out_[b].cut.clear();
         out_[b].text = v;
         done = it->second.size();
     }
@@ -1069,7 +1090,7 @@ void OrWriter::leaveOutFlow(Ledger& led) {
         Out& o = out_[static_cast<size_t>(e.block)];
         const CardAt& c = m_.cards[i];
         const size_t begin = B(static_cast<size_t>(e.block)).begin, end = B(static_cast<size_t>(e.block)).end;
-        if (c.line < 0) continue;
+        if (c.line < 0 || o.whole) continue;
         if (o.cut.empty()) o.cut.assign(end - begin, 0);
         size_t left = c.lines;
         for (size_t j = static_cast<size_t>(c.line); j < end && left; ++j)
@@ -1080,7 +1101,7 @@ void OrWriter::leaveOutFlow(Ledger& led) {
         std::string ids;
         for (const auto& [pid, k] : parts) { sum += k; ids += (ids.empty() ? "" : " · ") + std::to_string(pid); }
         led.mark(b, Cls::Dropped, "흐르는 파트 " + ids + " 의 요소 " + std::to_string(sum) + " 개를 파트째 뺐다");
-        if (sum < B(static_cast<size_t>(b)).items) continue;
+        if (sum + lostIn(static_cast<size_t>(b)) < B(static_cast<size_t>(b)).items) continue;
         out_[static_cast<size_t>(b)].keep = false;
         out_[static_cast<size_t>(b)].note = "$ [export_solver] left out: " + B(static_cast<size_t>(b)).keyword + " (" + std::to_string(B(static_cast<size_t>(b)).line) + ") - parts the material flows through";
     }
@@ -1317,6 +1338,7 @@ std::string OrWriter::plan(Ledger& led) {
                 }
     for (uint32_t i = 0; i < m_.elems.size(); ++i)
         if (const Shape sh = m_.elems[i].shape; sh == Shape::Tri6 || sh == Shape::Quad8 || sh == Shape::Hex20) quad_[m_.elems[i].block].push_back(i);
+        else if (sh == Shape::Tri3 && m_.elems[i].family == Family::Shell && m_.cards[i].line >= 0) tri_.emplace(static_cast<size_t>(m_.cards[i].line), i);
 
     auto joinedLeft = [](size_t b, size_t n, Ledger& led) {
         led.mark(static_cast<int>(b), Cls::Approx, "유리에서 합친 절점을 가리키는 칸 " + std::to_string(n) + " 개를 고치지 못했다 — 그 절점을 요소에 붙지 않은 채 남겨 두었다. 이 카드를 확인한다");
@@ -1343,6 +1365,7 @@ std::string OrWriter::plan(Ledger& led) {
         }
         if (o.whole) continue;                         // 섹션을 새로 적었다
         led.wrote(static_cast<int>(b), std::max<size_t>(B(b).items, 1));
+        if (leaveOutLost(b)) continue;
         if (const auto left = m_.joinedLeft.find(static_cast<int>(b)); left != m_.joinedLeft.end())
             joinedLeft(b, left->second, led);
         meshLines(b, led);

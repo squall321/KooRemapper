@@ -1001,13 +1001,14 @@ def section_m(binary, wd):
     # 절점 줄 — 칸 값이 이긴다(Vol_I 19252 — 빈 칸은 기본값)
     good = [("고정폭 x · y 를 비움", 5, n8(5, "", "", 1.0, 7, 7), (0, 0, 1)), ("고정폭 y 를 비움(TC/RC 없음)", 2, n8(2, 1.0, "", 0.0), (1, 0, 0)), ("쉼표 y · z 를 비움", 2, "2,1.5,,,7,7", (1.5, 0, 0)),
             ("쉼표 x · y 를 비움", 5, "5,,,1.0", (0, 0, 1)), ("쉼표 뒤를 안 적음", 1, "1", (0, 0, 0)), ("D 지수", 2, "2,1.0D0,0.,0.", (1, 0, 0)), ("칸이 꽉 차 붙은 좌표", 7, "%8d%16.9E%16.9E%16.9E%8d%8d" % (7, 1.0, -1.0, 1.0, 0, 0), (1, -1, 1)),
-            ("칸에 맞지 않는 띄어쓰기", 3, "3 1.0 1.0 0.0", (1, 1, 0)), ("줄 끝 주석", 3, n8(3, 1.0, 1.0, "") + " $ 0.7 8 9", (1, 1, 0))]
+            ("칸에 맞지 않는 띄어쓰기", 3, "3 1.0 1.0 0.0", (1, 1, 0)), ("줄 끝 주석", 3, n8(3, 1.0, 1.0, "") + " $ 0.7 8 9", (1, 1, 0)),
+            ("번호가 칸을 넘는 띄어쓰기", 900, "%10d%16.7e%16.7e%16.7e" % (900, 1.0, 1.0, 0.5), (1, 1, 0.5))]
     for name, i, row, want in good:
         for t in ("abaqus", "ansys", "gmsh"):
             deck({i: row})
             rc, out, m, rep = run(binary, wd, t)
             got = m.nodes.get(i) if m else None
-            check("M-1 ★%s — 절점 줄 · %s: 좌표가 칸 자리대로다" % (t, name), got is not None and all(abs(a - b) < 1e-12 for a, b in zip(got, want)) and kws(rep)["*NODE"]["exact"] == 1 and len(m.nodes) == 8, (rc, got, want, out[-400:]))
+            check("M-1 ★%s — 절점 줄 · %s: 좌표가 칸 자리대로다" % (t, name), got is not None and all(abs(a - b) < 1e-12 for a, b in zip(got, want)) and kws(rep)["*NODE"]["exact"] == 1 and len(m.nodes) == 8 + (i > 8), (rc, got, want, out[-400:]))
     deck({1: n8(1, 0.0, 0.0, 0.0, "", 7)})
     run(binary, wd, "abaqus")
     inp = open(os.path.join(wd, "abaqus.inp")).read()
@@ -1028,6 +1029,18 @@ def section_m(binary, wd):
     deck({i: "%8d%32.16f%32.16f%32.16f" % ((i,) + p) for i, p in enumerate(HEX, 1)})
     rc, out, m, rep = run(binary, wd, "gmsh")
     check("M-5 ★칸 자리와 띄어쓰기가 다른 값인 줄(칸 폭을 넓게 쓴 덱)은 띄어쓰기로 읽고 덱 결함으로 말한다", rc == 3 and m.nodes == dict(enumerate(HEX, 1)) and "칸 자리" in " ".join(kws(rep)["*NODE"]["why"]), (rc, kws(rep)["*NODE"]))
+
+    # 같은 번호를 두 번 적은 요소는 뒤의 카드가 이긴다 — 두께도 뒤의 것이고, 못 옮긴 것은 앞의 카드다. 방향 절점이 없는 보는 요소째 뺀다
+    shell = "*PART\nskin\n" + c(3, 3, 1) + "\n*SECTION_SHELL\n" + c(3, 2) + "\n" + c(0.5) + "\n*ELEMENT_SHELL_THICKNESS\n"
+    quad = lambda n, t: ints([11, 3] + n) + "\n" + "%16.4f" * 4 % ((t,) * 4) + "\n"
+    deck(elems=hexa, tail=rest + shell + quad([1, 2, 3, 4], 0.7) + "*ELEMENT_SHELL_THICKNESS\n" + quad([5, 6, 7, 8], 0.2))
+    rc, out, m, rep = run(binary, wd, "ansys")
+    two = [x["class"] for x in rep["cards"] if x["keyword"] == "*ELEMENT_SHELL_THICKNESS"]
+    check("M-5b ★겹친 셸 번호 — 뒤 카드의 절점 · 두께이고 앞 카드가 dropped 다", m.elems[11][1] == (5, 6, 7, 8) and abs(m.thick[m.sec_of[11]] - 0.2) < 1e-12 and two == ["dropped", "exact"], (m.elems[11], m.thick, two))
+    beam = "*PART\nbar\n" + c(4, 4, 1) + "\n*SECTION_BEAM\n" + c(4, 1) + "\n" + c(1.0, 1.0) + "\n*ELEMENT_BEAM\n" + ints([21, 4, 1, 2, 4]) + "\n" + ints([22, 4, 1, 2, 999]) + "\n"
+    deck(elems=hexa, tail=rest + beam)
+    rc, out, m, rep = run(binary, wd, "abaqus")
+    check("M-5c ★방향 절점(N3)이 정의되지 않은 보는 빼고 dropped 로 말한다", 21 in m.elems and 22 not in m.elems and "정의되지 않은" in " ".join(kws(rep)["*ELEMENT_BEAM"]["why"]), (list(m.elems), kws(rep)["*ELEMENT_BEAM"]))
 
     # 요소 줄 — PID 가 없으면 그 요소만 뺀다. 보고는 늘 쓴다
     solid2 = lambda pid: hexa + "%8d%8s" % (2, pid) + ints([2, 3, 4, 1, 6, 7, 8, 5]) + "\n"
