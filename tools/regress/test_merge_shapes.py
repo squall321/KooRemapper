@@ -83,8 +83,10 @@ def cells(kind, q):
     return [tuple(q)]
 
 
-def deck(kinds, n=2, warp=None, beta=False, same_eid=False, ten=False):
-    """z 로 쌓은 파트 — 층마다 한 꼴(S 육면체 · T 두께 셸 · W 선 쐐기 · X 누운 쐐기 · P 피라미드 · V 사면체 · Q 셸 · E 요소 없는 파트)"""
+def deck(kinds, n=2, warp=None, beta=False, same_eid=False, ten=False, turn=None, twice=False):
+    """z 로 쌓은 파트 — 층마다 한 꼴(S 육면체 · T 두께 셸 · W 선 쐐기 · X 누운 쐐기 · P 피라미드 · V 사면체 · Q 셸 · E 요소 없는 파트)
+
+    turn — 층마다 요소 안의 절점 차례(같은 육면체의 다른 이름 붙이기) · twice — 맨 위 층의 첫 요소를 다른 번호로 한 번 더"""
     L, nid, xyz = ["*KEYWORD", "*NODE"], {}, {}
     for z in range(len(kinds) + 1):
         for y in range(n + 1):
@@ -101,6 +103,10 @@ def deck(kinds, n=2, warp=None, beta=False, same_eid=False, ten=False):
         for y, x in itertools.product(range(n), repeat=2):
             for r in cells(kind, [nid[x + a, y + b, k + t] for t in (0, 1) for a, b in ((0, 0), (1, 0), (1, 1), (0, 1))]):
                 eid += 1
+                if turn:
+                    r = [r[i] for i in turn[k]]
+                if twice and k == len(kinds) - 1 and x == y == 0:
+                    body.append(I8(900, k + 1, *r))
                 if ten and kind == "V":
                     c = list(r[:4])
                     for i, j in ((0, 1), (1, 2), (2, 0), (0, 3), (1, 3), (2, 3)):
@@ -178,6 +184,19 @@ def hook(x, y, z):
     return (cx + (x - 0.5) * math.cos(t), float(y), cz + (x - 0.5) * math.sin(t))
 
 
+def sheared(x, y, z):
+    """아래 면이 쌓는 방향에서 선으로 보이는 기운 기둥(칸 부피 0.4)"""
+    return (float(x), -float(z), 0.4 * y + 0.5 * z)
+
+
+def dented(x, y, z):
+    """맨 위 층의 한 꼭짓점이 안으로 들어와 그 요소가 처음부터 꼬였다"""
+    return (-0.2, -0.2, 2.0) if (x, y, z) == (1, 1, 2) else (float(x), float(y), float(z))
+
+
+SAME, QUARTER, ROLL = (0, 1, 2, 3, 4, 5, 6, 7), (1, 2, 3, 0, 5, 6, 7, 4), (3, 2, 6, 7, 0, 1, 5, 4)   # 육면체 하나의 절점 차례 셋
+
+
 def main():
     if len(sys.argv) < 2:
         print(__doc__.strip().splitlines()[-1])
@@ -242,6 +261,18 @@ def main():
             check("E %s — 두 길 다 음수 없음 · 부피가 5 %% 안" % name,
                   all(rc == 0 for rc, _, _ in r) and all(e and min(m for _, m in e) > 0 and abs(sum(v for v, _ in e) / want - 1) < 0.05 for e in el),
                   [(rc, e, round(want, 4), out[-200:] if rc else "") for (rc, out, _), e in zip(r, el)])
+        for name, warp, turn, want in (("층마다 요소 안의 절점 차례가 다른 기둥", None, (SAME, QUARTER, ROLL), 12.0),
+                                       ("아래 면이 선으로 보이는 기둥", sheared, (SAME,) * 3, 4.8), ("그 기둥 · 다른 절점 차례", sheared, (ROLL,) * 3, 4.8)):
+            r = both(b, d, deck("SSS", warp=warp, turn=turn), [1, 2, 3])
+            el = [[x for v in read(o).values() for x in v] if o else [] for _, _, o in r]
+            check("E %s — 두 길 다 요소 4 개 · 부피 %g · 음수 없음" % (name, want),
+                  all(len(e) == 4 and min(m for _, m in e) > 0 and abs(sum(v for v, _ in e) - want) < 1e-6 for e in el),
+                  [(rc, e, out[-200:] if rc else "") for (rc, out, _), e in zip(r, el)])
+        r = both(b, d, deck("SS", n=1, warp=dented), [1, 2])
+        check("E 부모 요소가 이미 꼬인 기둥은 막지 않는다 — rc 0", all(rc == 0 and o for rc, out, o in r), [(x[0], x[1][-260:]) for x in r])
+        r = both(b, d, deck("SS", twice=True), [1, 2])
+        check("E 같은 자리에 요소가 겹쳐 하나가 남는다 — 두 길 다 rc 1 · 산출 없음", all(rc == 1 and o is None and "어느 기둥에도 들지 않은 요소" in out for rc, out, o in r),
+              [(rc, o, out[-260:]) for rc, out, o in r])
         r = both(b, d, deck("SSS", n=1, warp=hook), [1, 2, 3])
         check("E 접히는 기둥을 하나로 — 뒤집힌다 · rc 1 · 산출 없음", all(rc == 1 and o is None and "뒤집히거나 꼬이는 기둥" in out for rc, out, o in r),
               [(rc, o and [m for v in read(o).values() for _, m in v], out[-260:]) for rc, out, o in r])
