@@ -178,6 +178,73 @@ async def test_inputs_carry_sha256_and_deck_ready_needs_exactly_one_deck(db):
         await _drop([u])
 
 
+async def _since_now(db, u) -> str | None:
+    return (await _all_pages(db, u))[1]
+
+
+async def _back(db, u, since, sid) -> dict | None:
+    """커서 뒤에 이 세션이 다시 오면 그 항목."""
+    while True:
+        got = await auto.changes(db, u, since=since, limit=50)
+        mine = _mine(got["items"], {sid})
+        if mine or got["complete"]:
+            return mine[0] if mine else None
+        since = got["next_since"]
+
+
+async def test_deleting_an_input_file_brings_the_session_back_after_the_cursor(db):
+    """포털 신고 12-23 — 옛 덱과 고친 덱이 함께 있어 막힌 세션에서 옛 덱을 지워도 소식이 없었다(남은 파일이 더 새것이라 바뀐 때가 그대로)."""
+    from app.main import create_app
+    u = await _user(db)
+    try:
+        s = await _session(db, u, files=[("model.k", b"*KEYWORD\n", "aa" * 32), ("model_1.k", b"*KEYWORD\n$\n", "bb" * 32)])
+        out = SessionFile(session_id=s.id, filename="made.k", rel_path=f"{s.storage_path}/made.k", kind="output", size_bytes=1, sha256="cc" * 32)
+        db.add(out)
+        await db.commit()
+        old = (await db.execute(select(SessionFile.id).where(SessionFile.session_id == s.id, SessionFile.filename == "model.k"))).scalar_one()
+        since = await _since_now(db, u)
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=create_app(), raise_app_exceptions=False), base_url="http://t") as c:
+            h = {"authorization": f"Bearer {security.create_access_token(u.id)}"}
+            assert (await c.delete(f"/api/v1/sessions/{s.id}/files/{out.id}", headers=h)).status_code == 200
+            assert await _back(db, u, since, s.id) is None, "입력이 아닌 파일을 지웠는데 바뀌었다고 했다"
+            assert (await c.delete(f"/api/v1/sessions/{s.id}/files/{old}", headers=h)).status_code == 200
+        item = await _back(db, u, since, s.id)
+        assert item is not None, "입력 덱을 지웠는데 아무 소식이 없다"
+        assert [i["name"] for i in item["inputs"]] == ["model_1.k"] and item["ready"]["deck_ready"] is True
+    finally:
+        await _drop([u])
+
+
+async def test_a_job_that_overwrites_another_input_brings_the_session_back(db):
+    """산출 이름이 세션의 다른 입력 파일과 같으면 그 파일이 산출로 바뀐다 — 입력에서 빠졌으니 다시 온다. 입력을 건드리지 않은 잡은 아니다."""
+    import ulid as _ulid
+    from app.models import Job
+    from app.worker.runner_loop import _execute
+    deck = b"*KEYWORD\n*NODE\n       1             0.0             0.0             0.0\n*MAT_ELASTIC\n         1   7.8E-9  210000.0       0.3\n*END\n"
+    u = await _user(db)
+    try:
+        s = await _session(db, u, files=[("a.k", deck, "aa" * 32), ("b.k", deck, "bb" * 32)])
+        async def run(out: str):
+            j = Job(id=_ulid.new().str, session_id=s.id, user_id=u.id, operation="strip", status="queued",
+                    args={"model": "a.k", "output": out, "keywords": ["MAT_ELASTIC"]})
+            db.add(j)
+            await db.commit()
+            await _execute(j.id)
+            await db.refresh(j)
+            assert j.status == "succeeded", j.error_summary
+        since = await _since_now(db, u)
+        await run("c.k")
+        assert await _back(db, u, since, s.id) is None, "입력이 그대로인데 바뀌었다고 했다"
+        await run("b.k")
+        item = await _back(db, u, since, s.id)
+        assert item is not None and [i["name"] for i in item["inputs"]] == ["a.k"], item
+    finally:
+        async with SessionLocal() as d2:
+            await d2.execute(delete(Job).where(Job.user_id == u.id))
+            await d2.commit()
+        await _drop([u])
+
+
 async def test_a_new_file_brings_the_session_back_after_the_cursor(db):
     u = await _user(db)
     try:
