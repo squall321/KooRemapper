@@ -408,6 +408,8 @@ public:
     // **묶음만** 지우기(블록이 비면 블록째 · 줄 수를 모르는 묶음은 두고 kept 를 올린다 — 지운 묶음 수). 단독 matswap · cclip · ale 도 쓴다
     static int sectionIdTop(const std::vector<std::string>& lines);
     static int hourglassIdTop(const std::vector<std::string>& lines);
+    // 가장 큰 곡선 번호 — 곡선 · 표 · 함수(`*DEFINE_CURVE*` · `_TABLE*` · `_FUNCTION*`)는 번호를 나눈다(Vol_I 17-98)
+    static int curveIdTop(const std::vector<std::string>& lines);
     static int removeSectionSets(std::vector<std::string>& lines, int secid, int& kept);
     static int removeHourglassSets(std::vector<std::string>& lines, int hgid, int& kept);
     // 같은 묶음 셈으로 SECID 마다 정의한 묶음의 Card 1 줄 전부(나온 차례) — 둘 이상이면 두 번 정의됐다(StepForge 권고 D-681 · 이월 적용 ·

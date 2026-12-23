@@ -4,6 +4,7 @@
 #include "parser/DeckWriter.h"
 #include "parser/IncludeScan.h"   // emptyMeshWhy — 빈 메시를 거절하는 까닭 글
 #include "parser/IncludeClosure.h" // 인클루드 절점을 옮겨야 하는지(B3)
+#include "parser/IdAllocator.h"   // maxOverClosure — 새 곡선 번호는 인클루드까지 센다
 #include "util/YamlComment.h"
 #include "relax.h"
 #include "kw_util.h"   // kw_real — 값을 지키는 10 칸 글
@@ -28,6 +29,7 @@
 #include <vector>
 #include <memory>
 #include <limits>
+#include <algorithm>
 #include <set>
 #include <unordered_map>
 #include <iomanip>
@@ -39,6 +41,50 @@
 //   @lat: [[commands/squeeze]]
 
 using namespace KooRemapper;
+
+// swelling 의 온도 하중(2026-12-23 · 사용자 결정) — 팽창은 온도가 바뀐 만큼만 생기고(α · dT/dt, Vol_II 2-140) 구조 해석은 처음 온도 카드를 읽지
+// 않는다(Vol_I 28-115). T = TB + TS · f(t) 이고 기준 온도가 f(0) 이라(33-174) 곡선은 0 에서 시작해야 한다. 쓰지 않으면 why 가 까닭이다
+struct sq_SwellRamp { double time = 0.0, hold = 0.0; int lcid = 0; std::string why; };
+static sq_SwellRamp sq_swellRamp(const SqueezeConfig& config, const std::string& meshFile, const ConsoleOutput& console) {
+    std::vector<std::string> lines;
+    {
+        std::ifstream f(meshFile);
+        KooRemapper::yamlSkipBOM(f);
+        for (std::string l; std::getline(f, l);) {
+            if (!l.empty() && l.back() == '\r') l.pop_back();
+            lines.push_back(l);
+        }
+    }
+    const auto closure = KooRemapper::include_closure::read(meshFile, lines);
+    lines.resize(KooRemapper::deckscan::firstEndLine(lines));
+    std::vector<const std::vector<std::string>*> all{&lines};
+    for (const auto& f : closure.files) all.push_back(&f.lines);
+
+    sq_SwellRamp r;
+    double endtim = config.relax.enabled && config.relax.endtime > 0 ? config.relax.endtime : 0.0;   // 산출에 이 값의 *CONTROL_TERMINATION 을 쓴다
+    for (const auto* L : all) {
+        if (const kw_CardSlot s = kw_findCard(*L, "*CONTROL_SOLUTION"); s.line >= 0 && r.why.empty()) {
+            const std::string soln = kw_cardCell((*L)[s.line], s.w, 0);
+            if (soln == "1" || soln == "2") r.why = "열 해석을 켠 덱이라(*CONTROL_SOLUTION SOLN " + soln + ") 온도는 그 해석이 정한다";
+        }
+        for (const auto& l : *L) {
+            if (!r.why.empty() || !KooRemapper::deckscan::isKeywordLine(l)) continue;
+            const std::string kw = KooRemapper::deckscan::kwBare(KooRemapper::deckscan::keywordToken(l));
+            if (kw.rfind("*LOAD_THERMAL_", 0) == 0) r.why = "덱에 온도 하중(" + kw + ")이 이미 있다";
+        }
+        if (endtim <= 0) endtim = std::max(0.0, kw_readEndtime(*L));
+    }
+    if (!r.why.empty()) return r;
+    r.time = config.swellingTime > 0 ? config.swellingTime : endtim;
+    if (r.time <= 0) {
+        r.why = "온도를 올릴 시간을 모른다 — swelling_time 을 적거나 덱에 *CONTROL_TERMINATION 의 ENDTIM 을 둔다";
+        return r;
+    }
+    r.hold = std::max(10.0 * r.time, endtim);   // 해석이 끝날 때까지 곡선 안에 있게 한다
+    KooRemapper::ids::warnGaps(console, closure, "그 안의 곡선 번호와 겹칠 수 있습니다");
+    r.lcid = KooRemapper::ids::maxOverClosure(lines, closure, [](const std::vector<std::string>& L) { return ModelAssembler::curveIdTop(L); }) + 1;
+    return r;
+}
 
 int runSqueeze(const std::string& meshFile, const std::string& configFile,
                const std::string& outputPrefixArg, const ConsoleOutput& console) {
@@ -438,10 +484,13 @@ int runSqueeze(const std::string& meshFile, const std::string& configFile,
     // Build swelling thermal expansion cards
     std::string swellingCards;
     {
-        bool hasSwelling = false;
+        const bool hasSwelling = std::any_of(config.parts.begin(), config.parts.end(), [](const PartSqueezeConfig& p) { return p.hasSwelling(); });
+        sq_SwellRamp ramp;
+        if (hasSwelling) ramp = sq_swellRamp(config, meshFile, console);
+        else if (config.swellingTime > 0) console.warning("swelling_time 은 쓰지 않았다 — swelling 을 적은 파트가 없다");
+        std::set<int> rampNodes;   // 파트가 나눠 쓰는 절점도 한 번만
         for (const auto& partConfig : config.parts) {
             if (!partConfig.hasSwelling()) continue;
-            hasSwelling = true;
 
             // *MAT_ADD_THERMAL_EXPANSION: CTE = swelling, will use DT=1.0. 첫 칸은 PID 다(Vol_II 2-139) — 예전엔 MID 를 적어 PID ≠ MID 인 덱에서
             // 다른 파트에(그 번호의 파트가 없으면 아무 데도) 걸렸다(2026-12-23)
@@ -461,11 +510,15 @@ int runSqueeze(const std::string& meshFile, const std::string& configFile,
             for (const auto& [eid, elem] : mesh.getElements()) {
                 if (elem.partId == partConfig.pid) mesh.forEachElementNode(elem, [&](int nid) { partNodeIds.insert(nid); });
             }
-            swellingCards += "*INITIAL_TEMPERATURE_NODE\n";
-            swellingCards += "$#     nid      temp       loc\n";
-            for (int nid : partNodeIds) {
-                snprintf(buf, sizeof(buf), "%10d%10.4g%10d\n", nid, 1.0, 0);
-                swellingCards += buf;
+            if (ramp.lcid > 0) {
+                rampNodes.insert(partNodeIds.begin(), partNodeIds.end());   // 처음 온도 1 은 0 에서 시작하는 곡선과 어긋나 쓰지 않는다
+            } else {
+                swellingCards += "*INITIAL_TEMPERATURE_NODE\n";
+                swellingCards += "$#     nid      temp       loc\n";
+                for (int nid : partNodeIds) {
+                    snprintf(buf, sizeof(buf), "%10d%10.4g%10d\n", nid, 1.0, 0);
+                    swellingCards += buf;
+                }
             }
 
             console.success("Swelling cards generated for Part " +
@@ -473,10 +526,27 @@ int runSqueeze(const std::string& meshFile, const std::string& configFile,
                           std::to_string(partNodeIds.size()) + " nodes, alpha=" +
                           std::to_string(partConfig.swelling));
         }
-        // 이 카드만으로는 부풀지 않는다 — 처음 온도는 열 해석(단독 · 연성)만 읽고(Vol_I 28-115), 팽창은 α · dT/dt 라 온도가 바뀐 만큼만 생긴다(Vol_II 2-140)
-        if (hasSwelling)
-            console.warning("swelling: 이 덱만 구조 해석으로 돌리면 부풀지 않는다 — *INITIAL_TEMPERATURE_NODE 는 열 해석만 읽고, 팽창은 온도가 바뀐 만큼 생긴다. "
-                            "온도를 0 에서 1 로 올리는 *LOAD_THERMAL_VARIABLE 을 그 파트의 절점에 함께 건다");
+        if (ramp.lcid > 0) {
+            char buf[256];
+            snprintf(buf, sizeof(buf), "$\n$ Swelling temperature 0 -> 1 over time\n$\n*DEFINE_CURVE\n$#    lcid      sidr       sfa       sfo      offa      offo    dattyp\n%10d%10d%10s%10s%10s%10s%10d\n",
+                     ramp.lcid, 0, "1.0", "1.0", "0.0", "0.0", 0);
+            swellingCards += buf;
+            for (const auto& [t, v] : {std::pair<double, double>{0.0, 0.0}, {ramp.time, 1.0}, {ramp.hold, 1.0}}) {
+                snprintf(buf, sizeof(buf), "%20.10E%20.10E\n", t, v);
+                swellingCards += buf;
+            }
+            swellingCards += "*LOAD_THERMAL_VARIABLE_NODE\n$#     nid        ts        tb      lcid\n";
+            for (int nid : rampNodes) {
+                snprintf(buf, sizeof(buf), "%10d%10s%10s%10d\n", nid, "1.0", "0.0", ramp.lcid);
+                swellingCards += buf;
+            }
+            snprintf(buf, sizeof(buf), "Swelling temperature: 0 -> 1 over %g (*LOAD_THERMAL_VARIABLE_NODE, %zu nodes, LCID %d)%s", ramp.time, rampNodes.size(), ramp.lcid,
+                     config.relax.enabled ? " — 이완 단계에는 걸리지 않고 본 해석에서 오른다" : "");
+            console.success(buf);
+        } else if (hasSwelling) {
+            // 예전 산출 그대로 — 이 카드만으로는 부풀지 않는다
+            console.warning("swelling: 온도 하중(*LOAD_THERMAL_VARIABLE)을 쓰지 않았다 — " + ramp.why + ". 이 산출의 *INITIAL_TEMPERATURE_NODE 만으로는 부풀지 않는다(열 해석만 읽고, 팽창은 온도가 바뀐 만큼 생긴다)");
+        }
     }
 
     // Append *INCLUDE (dynain) + swelling cards to compressed mesh
