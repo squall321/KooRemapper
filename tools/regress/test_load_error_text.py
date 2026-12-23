@@ -50,7 +50,8 @@ def main():
                 with open(os.path.join(d, "c.yaml"), "w") as f:
                     f.write(head + "".join(ind + l + "\n" for l in item))
                 p = subprocess.run([binary, way, "c.yaml"], cwd=d, stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300)
-                err = [l for l in (p.stdout + p.stderr).splitlines() if "[ERROR]" in l and why in l and "출력 파일을 쓰지 않았습니다" in l]
+                tail = [l.partition("[ERROR]")[2] for l in (p.stdout + p.stderr).splitlines()]   # 표지 뒤의 글 — 까닭을 화면에 따로 찍은 것은 세지 않는다
+                err = [l for l in tail if why in l and "출력 파일을 쓰지 않았습니다" in l]
                 check("%s · %s" % (way, name), p.returncode == 1 and len(err) == 1 and not os.path.exists(os.path.join(d, "o.k")), (p.returncode, p.stdout + p.stderr))
     finally:
         shutil.rmtree(d, ignore_errors=True)
