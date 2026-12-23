@@ -97,6 +97,20 @@ std::string sidList(const std::vector<std::pair<int, size_t>>& v) {
 
 }  // namespace
 
+NodeDofs commonDofs(const std::vector<int>& parents, const std::function<NodeDofs(int)>& of) {
+    static const std::array<unsigned, 8> kMask = {0, 1, 2, 4, 3, 6, 5, 7};   // 코드 → x 1 · y 2 · z 4
+    auto mask = [](int code) { return code > 0 && code < 8 ? kMask[static_cast<size_t>(code)] : 0u; };
+    auto code = [](unsigned m) { return static_cast<int>(std::find(kMask.begin(), kMask.end(), m) - kMask.begin()); };
+    unsigned t = parents.empty() ? 0u : 7u, r = t;
+    for (int p : parents) {
+        const NodeDofs d = of(p);
+        t &= mask(d.tc);
+        r &= mask(d.rc);
+        if (!t && !r) break;
+    }
+    return {code(t), code(r)};
+}
+
 std::string realField(double v, int width) {
     if (v == 0.0) v = 0.0;   // -0 을 0 으로
     // 후보 — 가장 짧게 되살아나는 글 · 고정 소수(자릿수를 줄여 가며) · 지수 꼴. 칸에 드는 것 가운데 되읽은 값이 가장 가까운 것(같으면 앞 후보)

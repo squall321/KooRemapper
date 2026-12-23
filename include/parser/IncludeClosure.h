@@ -229,7 +229,7 @@ struct ReaderMax {
 //   폭이 주 덱과 다른 파일 · `*INCLUDE ±` 가 있는 닫힘 · 메시로 못 읽은 파일의 절점은 믿지 않는다(skipped — 번호 커서의 「단정 못 함」 과 같은
 //   까닭 · 결정 B2 (가) 「폭이 주 덱과 달라 읽지 않는다」). 같은 번호가 인클루드 둘에 있으면 첫 정의를 두고 겹침에 적는다(결정 B4 (가))
 struct IncludeNodes {
-    struct P { double x = 0, y = 0, z = 0; uint32_t file = 0; };   // file — Closure::files 색인
+    struct P { double x = 0, y = 0, z = 0; uint32_t file = 0; int8_t tc = 0, rc = 0; };   // file — Closure::files 색인 · tc · rc — *NODE 의 구속 코드(0-7)
     std::unordered_map<int, P> pos;
     std::unordered_map<int, uint32_t> dupFile;                  // 인클루드 둘에 겹친 번호 → 둘째 파일 색인(첫째는 pos 의 file)
     std::vector<std::pair<std::string, std::string>> skipped;   // 절점을 쓰지 않은 파일과 까닭

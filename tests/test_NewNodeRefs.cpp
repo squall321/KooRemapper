@@ -188,3 +188,17 @@ TEST(NewNodeRefs_원천_절점_참조_셈과_새_형상_경고) {
     ASSERT_TRUE(newnoderefs::newGeometryWarning("offset", 0, r).empty());
     ASSERT_TRUE(newnoderefs::newGeometryWarning("offset", 5, newnoderefs::sourceRefs(src, 8, {99})).empty());
 }
+
+// *NODE 의 TC · RC — 새 절점은 부모가 함께 막은 자유도만 받는다(2026-12-23). 코드 — 1 x · 2 y · 3 z · 4 xy · 5 yz · 6 zx · 7 xyz
+TEST(NewNodeRefs_TC_RC_는_부모가_함께_막은_것) {
+    const std::vector<newnoderefs::NodeDofs> d = {{0, 0}, {4, 7}, {6, 3}, {7, 5}, {3, 0}, {9, -1}};
+    auto of = [&](int id) { return d[static_cast<size_t>(id)]; };
+    auto is = [&](const std::vector<int>& p, int tc, int rc) { const auto r = newnoderefs::commonDofs(p, of); return r.tc == tc && r.rc == rc; };
+    ASSERT_TRUE(is({1, 2}, 1, 3));      // xy ∩ zx = x · xyz ∩ z = z
+    ASSERT_TRUE(is({1, 3}, 4, 5));      // xy ∩ xyz = xy · xyz ∩ yz = yz
+    ASSERT_TRUE(is({2, 3}, 6, 3));      // zx ∩ xyz = zx · z ∩ yz = z
+    ASSERT_TRUE(is({1, 4}, 0, 0));      // xy ∩ z = 없음
+    ASSERT_TRUE(is({1, 2, 3, 0}, 0, 0));
+    ASSERT_TRUE(is({3, 5}, 0, 0));      // 0-7 밖의 값은 막은 것으로 보지 않는다
+    ASSERT_TRUE(is({}, 0, 0));
+}

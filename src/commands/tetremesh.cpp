@@ -650,6 +650,17 @@ int runTetRemesh(const std::string& configPath,
                 }
             }
         }
+        // 나눔 절점의 *NODE TC · RC — 부모(모서리 두 끝)가 함께 막은 자유도(ModelAssembler 의 새 절점과 같은 규칙 · 2026-12-23)
+        for (const auto& sn : summary.splitNodes) {
+            KooRemapper::Node* n = mesh.getNode(sn[0]);
+            if (!n) continue;
+            const auto d = KooRemapper::newnoderefs::commonDofs({sn[1], sn[2]}, [&](int id) -> KooRemapper::newnoderefs::NodeDofs {
+                const KooRemapper::Node* p = mesh.getNode(id);
+                return p ? KooRemapper::newnoderefs::NodeDofs{p->tc, p->rc} : KooRemapper::newnoderefs::NodeDofs{};
+            });
+            n->tc = d.tc;
+            n->rc = d.rc;
+        }
         KFileWriter writer;
         writer.setNewline(KooRemapper::deck_newline::detect(modelOrig));   // 원본 덱의 개행
         writer.setIdFieldWidth(reader.deckFieldWidth());   // 덱이 선언한 칸 폭으로(`*KEYWORD` 도 그 폭을 선언한다)

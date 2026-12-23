@@ -5001,6 +5001,7 @@ operations:
   | 목록 절점 세트(`*SET_NODE` · `_LIST` · `_LIST_SMOOTH` · `_TITLE`) | 부모가 모두 든 세트에 넣는다 — 블록 끝에 새 줄(줄마다 여덟 칸 · 그 블록의 칸 폭). 그 세트를 쓰는 `*BOUNDARY_SPC_SET` · `*INITIAL_VELOCITY` · `*CONSTRAINED_NODAL_RIGID_BODY` · `*DATABASE_HISTORY_NODE_SET` … 이 새 절점에도 걸린다 |
   | `*INITIAL_VELOCITY_NODE` | 부모 모두에 줄이 있고 ICID 가 같으면 부모 값(VX · VY · VZ · VXR · VYR · VZR)을 부모 안 보간으로 셈해 줄을 더한다(사용자 결정 B4 — 모서리는 선형 · 면은 쌍선형 · 요소는 삼선형 가중 · 가운데 절점은 산술 평균과 같고 1/3 자리에서 강체 회전도 맞는다) — 그 카드의 마지막 블록 끝. 부모 일부에만 줄이 있거나 ICID 가 다르면 줄 없이 경고(결정 B1) |
   | `*BOUNDARY_SPC_NODE` | 부모가 함께 막은 자유도(절점마다 줄의 합 → 부모끼리 교집합)가 하나라도 있고 CID 가 같으면 그 자유도로 줄을 더한다. 부모 일부에만 줄이 있으면 함께 막은 자유도가 없어 줄을 더하지 않는다(고정 면에서 나가는 모서리의 가운데 절점) |
+  | `*NODE` 의 TC · RC | 부모가 **모두** 막은 자유도를 새 절점 줄의 TC · RC 에 적는다(2026-12-23 — 코드를 x · y · z 로 풀어 교집합: `4`(xy) 와 `6`(zx) 이면 `1`(x)). 콘솔은 `<op>: 새 절점 N 개의 *NODE 줄에 부모가 함께 막은 자유도(TC · RC)를 적었다`. TC 로 막은 부모와 SPC 로 막은 부모는 합치지 않는다(각 카드의 자유도만 견준다). 이 전 판은 고정 면의 새 절점이 풀렸다(종료 코드 0) |
   | `*LOAD_NODE_SET` · `_ONCE` 이 쓰는 세트(`*SET_NODE_ADD` · `_INTERSECT` · GENERAL `SET_NODE` 로 품은 세트 포함) | 그대로 · 경고 — 넣으면 총 힘이 커진다(Vol_I `*LOAD_NODE` 「each node in a set」). SPC · 초기 속도가 같은 세트를 써도 그대로 |
   | 그 밖의 절점 줄 카드 — `*LOAD_NODE_POINT` · `*DATABASE_HISTORY_NODE` · `_ID` · `_LOCAL` · `*CONSTRAINED_EXTRA_NODES_NODE` · `*BOUNDARY_PRESCRIBED_MOTION_NODE` · `*ELEMENT_MASS` · `*BOUNDARY_SPC_NODE_ID` · `_BIRTH_DEATH` · `*CONSTRAINED_INTERPOLATION`(ITYP 0 의 독립 절점 · 종속 절점) · `*INITIAL_TEMPERATURE_NODE` · `*BOUNDARY_TEMPERATURE_NODE` · `*LOAD_THERMAL_CONSTANT_NODE` · `_VARIABLE_NODE` · `*CONSTRAINED_LINEAR_GLOBAL` · `_LOCAL` · `*CONSTRAINED_SPOTWELD` | 그대로 · 부모 모두를 가리키면 경고 한 줄(2026-12-20 넓힘 — 온도 절점 카드는 경고만 · 결정 Q3. 칸 자리는 정본 `noderefs::find` — 이 전 판은 앞의 일곱만 보고 보간 구속 · 온도 카드는 말 없이 지나갔다) |
   | `*CONSTRAINED_INTERPOLATION` ITYP 1 의 독립 절점 세트(`_ADD` · `_INTERSECT` · GENERAL `SET_NODE` 로 품은 세트 포함) | 그대로 · 경고 — 넣으면 독립 절점의 가중이 바뀐다(RBE3 · 2026-12-20 · 사용자 결정 Q2 — 이 전 판은 말 없이 넓혔다) |
@@ -5032,7 +5033,7 @@ operations:
   에 있을 때 `[WARN] fillet: 변환 옵션 부모(_H8TOH*) N 개를 _TET4TOTET10 사면체로 나눴다 — …` 한 줄을 냅니다 — LS-DYNA 는 `_TET4TOTET10` 이 지을
   중간절점을 세트에 넣지 않는다(Vol_I *ELEMENT_SOLID Remark 1 — `_H8TOH20` 의 것은 넣는다 · 결정 A5). tetremesh localimprove 의 나눔 절점은 산출이 메시만이라
   같은 규칙으로 셈만 해 원본 카드에 더할 것(세트 SID · 새 절점 수 · IV · SPC 줄 수)을 `[WARN]` 목록으로 말합니다(결정 A3-2 · §43.8). 회귀
-  `test_new_node_refs.py`(K) · 단위 `test_NewNodeRefs.cpp`.
+  `test_new_node_refs.py`(K) · `test_refine_review_1223.py`(C — TC · RC) · 단위 `test_NewNodeRefs.cpp`.
 - **앞 op 이 더한 요소를 뒤 op 이 다시 고칠 때(2026-12-05 · δ8a M1 · M2)**: split · fillet 의 야코비안 고침 · disconnect(full · czm · mefem)는
   같은 실행의 앞 op 이 더한 요소(쪼갠 자식 · 사면체 자식 · 맨 두께 셸의 자식 · disconnect full 이 같은 EID 로 다시 넣은 요소)도 주 덱 요소처럼
   대상으로 보고, 앞 산출 덱에 그 op 을 돌린 것(두 걸음)과 같은 산출을 냅니다 — 앞 세대는 덱에 남지 않고, 손자도 부모의 변형(`_ORTHO` 의 A · D ·

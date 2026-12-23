@@ -7103,6 +7103,29 @@ void ModelAssembler::warnNewGeometry(const std::string& opName, size_t newNodes,
 
 void ModelAssembler::applyNewNodeRefs() {
     if (born_.empty()) return;
+    // *NODE 의 TC · RC(2026-12-23) — 부모가 함께 막은 자유도를 새 절점 줄에도. 지은 차례라 부모가 앞의 새 절점이어도 그 값이 이미 정해졌다
+    {
+        Vector3D p;
+        std::vector<std::pair<std::string, size_t>> held;   // op → 받은 새 절점 수(나온 차례)
+        for (const auto& b : born_) {
+            curNodePos(b.id, p);   // 더한 절점의 색인을 채운다
+            const auto me = addedNodeIdx_.find(b.id);
+            if (me == addedNodeIdx_.end()) continue;
+            const auto d = newnoderefs::commonDofs(b.parents, [&](int nid) -> newnoderefs::NodeDofs {
+                if (auto it = addedNodeIdx_.find(nid); it != addedNodeIdx_.end()) return {addedNodes_[it->second].tc, addedNodes_[it->second].rc};
+                if (const Node* n = baseMesh_.getNode(nid)) return {n->tc, n->rc};
+                if (auto it = inclNodes_.pos.find(nid); it != inclNodes_.pos.end()) return {it->second.tc, it->second.rc};
+                return {};
+            });
+            if (d.tc == 0 && d.rc == 0) continue;
+            addedNodes_[me->second].tc = d.tc;
+            addedNodes_[me->second].rc = d.rc;
+            if (held.empty() || held.back().first != b.op) held.push_back({b.op, 0});
+            ++held.back().second;
+        }
+        for (const auto& [op, n] : held)
+            infoMessages.push_back("  " + op + ": 새 절점 " + std::to_string(n) + " 개의 *NODE 줄에 부모가 함께 막은 자유도(TC · RC)를 적었다");
+    }
     std::vector<std::vector<std::string>> added;
     const auto src = refSources(added);
     // 덱에 절점 세트가 있을 때만 부모 꼴의 겉면을 붙인다(Q1 — 겉면 뽑기는 파트마다 한 번)
@@ -7499,7 +7522,7 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
             // Before leaving current section, insert added content
             if (currentSection == Section::NODE && !nodesInserted) {
                 for (const auto& an : addedNodes_) {
-                    output << formatNodeLine(an.id, an.x, an.y, an.z, curSecFw) << "\n";
+                    output << formatAddedNode(an, curSecFw) << "\n";
                 }
                 nodesInserted = true;
             }
@@ -7577,7 +7600,7 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
                     if (!addedNodes_.empty()) {
                         output << "*NODE\n";
                         for (const auto& an : addedNodes_) {
-                            output << formatNodeLine(an.id, an.x, an.y, an.z, curSecFw) << "\n";
+                            output << formatAddedNode(an, curSecFw) << "\n";
                         }
                     }
                     nodesInserted = true;
@@ -8704,6 +8727,13 @@ std::string ModelAssembler::formatNodeLine(int id, double x, double y, double z,
     std::ostringstream oss;
     // 좌표는 칸에 들게 자릿수를 줄인다 — 음수 · 세 자리 지수가 9 자리면 16 칸을 넘었다(2026-11-22)
     oss << std::setw(fw) << id << formatRealField(x, rw) << formatRealField(y, rw) << formatRealField(z, rw);
+    return oss.str();
+}
+
+std::string ModelAssembler::formatAddedNode(const AddedNode& an, int fw) const {
+    std::ostringstream oss;
+    oss << formatNodeLine(an.id, an.x, an.y, an.z, fw);
+    if (an.tc != 0 || an.rc != 0) oss << std::setw(fw) << an.tc << std::setw(fw) << an.rc;
     return oss.str();
 }
 

@@ -400,7 +400,7 @@ private:
     std::string variantPartWhy(int pid) const;
     std::set<int> partGroupMids(const std::vector<std::string>& L) const;
     std::string partKeywordOf(int pid) const;
-    struct AddedNode { int id; double x, y, z; };
+    struct AddedNode { int id; double x, y, z; int tc = 0, rc = 0; };   // tc · rc — 부모가 함께 막은 자유도(applyNewNodeRefs)
     struct AddedElement {
         int id; int pid;
         std::array<int, 8> nodeIds;
@@ -901,6 +901,8 @@ private:
     std::string formatNodeLine(int id, double x, double y, double z, int fw) const;
     // 옮긴 절점을 다시 쓸 때 붙일 TC · RC 칸 — 리더가 그 줄에서 읽어 둔 값을 섹션 칸 폭으로(둘 다 0 이면 빈 문자열, 11-07).
     std::string nodeConstraintTail(int nodeId, int fw) const;
+    // 더한 절점의 *NODE 줄 — TC · RC 가 있으면 뒤 두 칸까지
+    std::string formatAddedNode(const AddedNode& an, int fw) const;
     std::string formatElementLine(const AddedElement& elem, int fw) const;
     std::string formatShellElementLine(const AddedShellElement& elem, int fw) const;
     bool isCommentLine(const std::string& line) const;
