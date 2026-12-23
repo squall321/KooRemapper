@@ -77,7 +77,7 @@ strip: false            # true: 키워드 제거만
 
 ### strip 모드 (`strip: true`)
 
-`*CONTROL_DYNAMIC_RELAXATION`, `*DATABASE_BINARY_D3DRLF`를 제거합니다. IDRFLG 가 -999(이완을 꺼 둔 덱)면 둘 다 남깁니다.
+`*CONTROL_DYNAMIC_RELAXATION`, `*DATABASE_BINARY_D3DRLF`를 제거합니다. IDRFLG 가 -999(이완을 꺼 둔 덱)면 둘 다 남깁니다. 곡선은 지우지 않으므로 이완 단계를 켜는 SIDR 1 · 2 곡선이 남으면 경고 한 줄로 말합니다(2026-12-23).
 
 ---
 

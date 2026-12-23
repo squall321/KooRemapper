@@ -1709,6 +1709,9 @@ int runInfo(const std::string& meshFile, const ConsoleOutput& console, bool stri
                 rawLines.push_back(ln);
             }
         }
+        // 첫 `*END` 뒤는 LS-DYNA 가 읽지 않는다(Vol_I 179654) — 어느 축도 보지 않는다(2026-12-23 — 예전엔 그 뒤 카드의 참조 · 겹침으로 멈추고, 그
+        //   뒤에서만 정의한 것을 정의로 쳤다). 닫힘은 인클루드 파일도 이 규칙으로 읽는다
+        rawLines.resize(std::min(rawLines.size(), KooRemapper::deckscan::firstEndLine(rawLines) + 1));
         // ★인클루드 닫힘을 읽는다 — 주 덱을 **실제로** 판정하려고(2026-10-15).
         //   예전에는 `*INCLUDE` 가 하나라도 있으면 「단정 불가」로 끝냈다. 그래서 `--strict` 가 인클루드
         //   조각은 막으면서 **주 덱은 한 장도 안 봤다**(실사용 study 덱 1,683장 실측 — 인클루드를 가진

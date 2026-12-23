@@ -40,6 +40,7 @@
 #include "parser/DeckWriter.h"
 #include "parser/ElementCardLayout.h"
 #include "util/YamlComment.h"
+#include "util/YamlUnknownKey.h"
 
 #include <algorithm>
 #include <cmath>
@@ -891,6 +892,7 @@ int runCleanupNodes(const std::string& yamlFile, ConsoleOutput& console) {
         size_t c = tr.find(':');
         if (c == std::string::npos) continue;
         std::string key = trim(tr.substr(0, c));
+        KooRemapper::yamlRefusePidKey("cleanup-nodes", key);   // 파트를 고르는 칸은 받지 않는다 — rc 1(2026-12-23)
         std::string val = yamlValue(full.substr(c + 1));
         if (key == "model" || key == "input") o.model = val;
         else if (key == "output") o.output = val;

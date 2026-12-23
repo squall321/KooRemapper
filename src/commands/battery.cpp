@@ -111,6 +111,7 @@ BatteryConfig parseBatteryConfig(const std::string& yamlFile) {
         const auto& known = batteryKnownKeys();
         auto it = known.find(where);
         if (it == known.end() || KooRemapper::yamlKnownKey(key, it->second)) return;
+        KooRemapper::yamlRefusePidKey("battery", key, it->second, where.empty() ? "" : where + " 아래");   // 파트를 고르는 칸 — rc 1
         if (!warned.insert(where + "\x1f" + key).second) return;
         cfg.warnings.push_back(KooRemapper::yamlUnknownKeyMessage("battery", key, it->second,
                                                                   where.empty() ? "" : where + " 아래"));

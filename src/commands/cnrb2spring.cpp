@@ -10,6 +10,7 @@
 #include "cli/ConsoleOutput.h"
 #include "util/MidNodeOrder.h"   // 옛 차례 10 절점 사면체 경고
 #include "util/YamlComment.h"
+#include "util/YamlUnknownKey.h"
 #include "assembly/ModelAssembler.h"  // 죽은 PID 참조 처리를 restack/merge 와 같은 코드로 한다
 #include "commands/contact_helpers.h"  // 접촉 Card 1 자리(ct_parseContacts)
 
@@ -1348,6 +1349,7 @@ int runCnrb2Spring(const std::string& yamlFile, ConsoleOutput& console, bool str
         }
         bool known = false;
         for (const char* k : CG_KEYS) if (key == k) { known = true; break; }
+        if (!known) KooRemapper::yamlRefusePidKey("cnrb2spring", key, {"target_pids"});   // 짝 이름(target_pid · pid · pids) — rc 1(2026-12-23)
         if (!known) { console.warning("[cnrb2spring] 알 수 없는 키 '" + key + "' 를 무시합니다"); continue; }
         seen.insert(key);
         double d = 0; int i = 0;

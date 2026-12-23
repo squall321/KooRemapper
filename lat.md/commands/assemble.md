@@ -60,7 +60,7 @@ operations:
 - **파트 고르기**: `target_pid` · `target_pids` 에 여럿을 적으면 replace · squeeze · restack · indent · disconnect · offset · extract_surface · refine · split ·
   formstrain · iga 는 적은 차례로 파트마다 돌고(뒤 파트가 앞 파트의 메시를 읽는다), 나머지 op 은 고른 파트를 한 번에 다룹니다(2026-12-22).
   그 단계 시점의 덱에 없는 파트 번호가 하나라도 있으면 모든 op 이 종료 코드 1 이고 파일을 쓰지 않습니다. 파트를 고르지 않는 단계(control · database · update ·
-  identity · strip · generate · battery · load · boundary · rbe · contact)에 적은 `target_pid(s)` 도 종료 코드 1 입니다 — 뒤 넷은 제 칸(`part` · `slave` · `master`)에 적습니다.
+  identity · strip · generate · battery · load · boundary · rbe · contact)에 적은 `target_pid(s)` 도 종료 코드 1 입니다 — 뒤 넷은 제 칸(`part` · `slave` · `master`)에 적습니다. 다른 이름 `pid` · `pids` 와 단독 명령도 같습니다(2026-12-23 · `yamlRefusePidKey`).
   못 읽은 인클루드가 있는 덱에서 번호만 적는 contact 은 멈추지 않고 `[WARN]` 을 남깁니다.
   번호는 있는데 그 단계가 바꿀 꼴의 요소가 없는 파트는 `[WARN]` 한 줄이고 종료 코드는 그대로입니다(`ModelAssembler::warnIdleTargets`).
 - **disconnect 뒤에 이어 도는 op**: 나눈 요소의 연결을 읽어야 하는 op(squeeze · refine · load · contact 의 면 고르기 …)은 종료 코드 1 로 멈추고
@@ -103,6 +103,7 @@ operations:
 ```
 
 모델 내 특정 파트를 상세 메시로 교체. `prestress: true` 시 굽힘 초기 응력 자동 계산.
+상세 메시는 1차 요소로 들어간다 — 대상 섹션이 2차 ELFORM 이면 rc 1 과 더할 `elform` 단계, 상세 메시가 2차면 남는 중간절점을 `[WARN]` 한 줄로 센다(2026-12-23).
 
 ---
 

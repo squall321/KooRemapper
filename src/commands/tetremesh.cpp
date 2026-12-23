@@ -206,6 +206,7 @@ bool readConfig(const std::string& path, Cfg& cfg, std::string& err) {
         if (section.empty()) {
             if (auto m = topG.check(key); !m.empty()) cfg.warnings.push_back(m);
         } else if (auto it = secKeys.find(section); it != secKeys.end() && !KooRemapper::yamlKnownKey(key, it->second)) {
+            KooRemapper::yamlRefusePidKey("tetremesh", key, it->second, section + " 아래");   // 파트를 고르는 칸 — rc 1
             const std::string id = section + "." + key;
             if (!KooRemapper::yamlKnownKey(id, warned)) {
                 warned.push_back(id);

@@ -43,6 +43,7 @@
 #include "parser/KFileReader.h"
 #include "util/FigureSvg.h"
 #include "util/YamlComment.h"
+#include "util/YamlUnknownKey.h"
 
 #include <algorithm>
 #include <cctype>
@@ -120,6 +121,7 @@ bool parseYaml(const std::string& path, Config& c, ConsoleOutput& console) {
         const size_t cp = t.find(':');
         if (cp == std::string::npos) continue;
         const std::string key = trim(t.substr(0, cp));
+        KooRemapper::yamlRefusePidKey("surfmesh", key, {"pids"});   // 파트를 고르는 칸은 받지 않는다 — rc 1(2026-12-23)
         // 값을 감싼 따옴표는 벗긴다(공통 규칙 — 플랫폼이 쓰는 YAML 은 공백 든 이름을 따옴표로 싼다)
         const std::string val = yamlDecodeQuotedScalar(trim(yamlStripComment(t.substr(cp + 1))));
         if (key == "pids") {

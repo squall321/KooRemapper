@@ -287,7 +287,8 @@ bool mm_nodePos(const KooRemapper::Mesh& mesh, int nid, V3& out) {
 }
 
 // 면(tri/quad)을 삼각형으로 분해해 (면적벡터 합, 중심) 반환. 면적 = |면적벡터 합| 아님에
-// 주의 — 평면 면에서만 일치. 면적 스칼라는 삼각형 면적 합으로 별도 계산한다.
+// 주의 — 평면 면에서만 일치. 면적 스칼라는 삼각형 면적 합으로 별도 계산한다 — 사각은 면 중심 4 분할이다(2026-12-23 · 부피와
+// 같은 까닭: 대각 2 분할은 굽은 면에서 어느 절점부터 적혔는지에 따라 값이 갈린다).
 struct MmFaceGeom {
     double area = 0;      // 삼각형 면적 합
     V3 areaVec;           // 면적벡터(방향 포함) 합
@@ -315,9 +316,30 @@ bool mm_faceGeom(const KooRemapper::Mesh& mesh, const std::array<int, 4>& f, MmF
         const V3& c = v[t + 2];
         V3 av = mm_cross(mm_sub(b, a), mm_sub(c, a));
         out.areaVec.x += 0.5 * av.x; out.areaVec.y += 0.5 * av.y; out.areaVec.z += 0.5 * av.z;
+        if (n == 3) out.area += 0.5 * std::sqrt(mm_dot(av, av));
+    }
+    for (int k = 0; n == 4 && k < 4; ++k) {
+        const V3 av = mm_cross(mm_sub(v[k], out.centroid), mm_sub(v[(k + 1) % 4], out.centroid));
         out.area += 0.5 * std::sqrt(mm_dot(av, av));
     }
     return true;
+}
+
+// LS-DYNA 가 셸 질량에 쓰는 넓이 — 면적벡터(½ d13×d24)를 네 코너의 법선에 정사영한 값의 평균. 평평한 볼록 사각과 삼각은 넓이 그대로다.
+// 매뉴얼에 식이 없어 굽은 셸이 든 성형 덱 넷(ELFORM 16 · 굽은 요소 90 ~ 824 / 1840)의 d3hsp 파트 질량으로 찾았다 — 넷 다 여섯 자리가 같다.
+// ½|d13×d24| 는 +0.09 ~ +8.5 %, 면 중심 4 분할은 +0.12 ~ +14 % 였다. 다른 ELFORM 은 굽은 덱이 없어 재지 못했다.
+double mm_shellMassArea(const KooRemapper::Mesh& mesh, const std::array<int, 4>& f, const MmFaceGeom& fg) {
+    if (fg.nVerts != 4) return fg.area;
+    V3 v[4];
+    for (int k = 0; k < 4; ++k)
+        if (!mm_nodePos(mesh, f[k], v[k])) return 0.0;
+    double sum = 0;
+    for (int k = 0; k < 4; ++k) {
+        const V3 nv = mm_cross(mm_sub(v[(k + 1) % 4], v[k]), mm_sub(v[(k + 3) % 4], v[k]));
+        const double len = std::sqrt(mm_dot(nv, nv));
+        sum += len > 0 ? mm_dot(fg.areaVec, nv) / len : std::sqrt(mm_dot(fg.areaVec, fg.areaVec));   // 두 절점이 한 자리면 그 코너엔 법선이 없다
+    }
+    return 0.25 * sum;
 }
 
 // 요소 부피 — 셀 중심 피라미드 분해(각 삼각형 피라미드 |부호부피| 합; 와인딩 무관).
@@ -738,6 +760,7 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
         int nElems = 0;
         double bbox[6] = {0, 0, 0, 0, 0, 0};
         double areaExt = 0, volume = 0;
+        double massArea = 0;                // 셸 — LS-DYNA 가 질량에 쓰는 넓이(mm_shellMassArea)
         double proj[3] = {0, 0, 0};
         int mid = 0;
         MmMatKfile kf;
@@ -884,6 +907,7 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
                 MmFaceGeom fg;
                 if (!mm_faceGeom(mesh, f, fg)) continue;
                 po.areaExt += fg.area;
+                po.massArea += mm_shellMassArea(mesh, f, fg);
                 po.proj[0] += std::fabs(fg.areaVec.x);
                 po.proj[1] += std::fabs(fg.areaVec.y);
                 po.proj[2] += std::fabs(fg.areaVec.z);
@@ -938,7 +962,7 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
                 const std::string at = "셸 요소 " + std::to_string(e->id);
                 const std::array<int, 4> f = {e->nodeIds[0], e->nodeIds[1], e->nodeIds[2], e->nodeIds[3]};
                 MmFaceGeom fg;
-                const double area = mm_faceGeom(mesh, f, fg) ? fg.area : 0.0;
+                const double area = mm_faceGeom(mesh, f, fg) ? mm_shellMassArea(mesh, f, fg) : 0.0;
                 const auto plies = shellPlies(*e);
                 if (!plies.empty()) {
                     ownT = true;
@@ -978,14 +1002,14 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
             po.hasMass = true;
             po.mass = po.volume * po.kf.rho;
             po.massBasis = "volume*rho";
-        } else if (po.elemClass == "shell" && po.hasThickness && po.areaExt > 0) {
+        } else if (po.elemClass == "shell" && po.hasThickness && po.massArea > 0) {
             po.hasMass = true;
-            po.mass = po.areaExt * po.thickness * po.kf.rho;
+            po.mass = po.massArea * po.thickness * po.kf.rho;
             po.massBasis = "area*t*rho";
         } else if (po.elemClass == "mixed") {
             po.massWhy = "솔리드와 셸이 섞인 파트다 — 한 기준으로 낼 수 없다";
         } else if (po.elemClass == "shell") {
-            po.massWhy = "셸인데 두께를 모른다(" + po.thicknessWhy + ")";
+            po.massWhy = po.hasThickness ? "셸의 넓이가 0 이다" : "셸인데 두께를 모른다(" + po.thicknessWhy + ")";   // 0 — 절점 차례가 꼬인(나비꼴) 사각
         } else {
             po.massWhy = "부피가 0 이다(제로두께 코히시브 등)";
         }
@@ -1212,7 +1236,8 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
     }
     rf << "  },\n";
     rf << "  \"conventions\": {\n"
-       << "    \"area_ext\": \"solid: free-face sum; shell: one-sided element area\",\n"
+       << "    \"area_ext\": \"solid: free-face sum; shell: one-sided element area. 굽은(네 절점이 한 평면에 없는) 사각은 면 중심 4 분할의 합이다 — "
+          "어느 절점부터 적혔는지와 무관하다(2026-12-23 — 그 전엔 v0-v2 대각으로 나눴다)\",\n"
        << "    \"proj\": \"solid: sum(area*|n.axis|)/2 (closed); shell: no /2 (open)\",\n"
        << "    \"volume\": \"solid cell face-pyramid decomposition; shell: 0\",\n"
        // 아래는 P1-7 에서 더한 관례들. 값이 아니라 **무슨 기준으로 낸 값인가**를 적는다 —
@@ -1243,7 +1268,8 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
           "*SECTION_TSHELL 에는 두께 칸이 **없어** TSHELL 은 null 이다\",\n"
        << "    \"mass\": \"유도할 수 없으면 **0 이 아니라 null + reason** 이다. solid: volume*rho, shell: area*t*rho(섹션 T1), "
           "요소가 제 두께를 가진 셸 파트: area*t_elem*rho — 요소마다 *ELEMENT_SHELL_THICKNESS 의 코너 두께 평균(0 은 섹션 T1) · "
-          "COMPOSITE 는 층마다 두께 × 그 층 MID 의 밀도(2026-12-22 — 그 전엔 섹션 T1 하나로 셌다)\",\n"
+          "COMPOSITE 는 층마다 두께 × 그 층 MID 의 밀도(2026-12-22 — 그 전엔 섹션 T1 하나로 셌다). 셸의 넓이는 LS-DYNA 가 질량에 쓰는 "
+          "값이다 — 굽은 사각은 면적벡터를 네 코너의 법선에 정사영한 값의 평균이라 area_ext 보다 작다(2026-12-23)\",\n"
        << "    \"edge_len\": \"min/max 는 정확값, p50 은 버킷 2048개 히스토그램(오차 (max-min)/2048 "
           "이하). 축퇴 에지는 빼고 센다\",\n"
        << "    \"element_kinds\": \"BEAM/DISCRETE/SEATBELT 는 세지 않는다 — 추적 489장·실사용 "

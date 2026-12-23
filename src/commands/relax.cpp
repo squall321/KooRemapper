@@ -1,7 +1,7 @@
 #include "parser/DeckWriter.h"
 #include "parser/OutputGuard.h"   // 쓸 파일이 읽는 파일을 덮는지(2026-11-07)
 #include "relax.h"
-#include "dr_curves.h"   // drSwitchedOff — 이완을 꺼 둔 덱(IDRFLG -999)
+#include "dr_curves.h"   // readDrCards — 이완을 꺼 둔 덱(IDRFLG -999) · 지운 뒤에 남는 이완
 #include "kw_util.h"
 #include "cli/ConsoleOutput.h"
 #include "util/MidNodeOrder.h"   // 옛 차례 10 절점 사면체 경고
@@ -187,9 +187,10 @@ int runRelax(const std::string& yamlFile, ConsoleOutput& console) {
             lines = kw_removeKeyword(lines, kw);
             if (lines.size() < before) console.println("[relax] Removed  : " + kw);
         };
-        if (!drSwitchedOff(lines, modelPath, "relax", console)) {
+        if (!readDrCards(lines, modelPath, "relax", console).off) {
             removeAndLog("*CONTROL_DYNAMIC_RELAXATION");
             removeAndLog("*DATABASE_BINARY_D3DRLF");
+            warnDrLeft(lines, modelPath, "relax", DrCards(), 2, console);   // 이완을 지우라는 말이므로 지웠다는 경고는 없다 — 남아서 이완을 돌리는 것만
         }
 
         // 원본 덱의 개행을 따른다 — 안 그러면 CRLF 덱이 조용히 LF 로 바뀌거나,

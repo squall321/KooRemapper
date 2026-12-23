@@ -6,6 +6,7 @@
 #include "parser/KFileReader.h"         // 주 덱과 같은 리더로 센다
 #include "parser/DeckNewline.h"         // 펼친 덱은 주 덱의 개행을 따른다
 #include "parser/DeckWriter.h"
+#include "util/TempDeck.h"
 
 #include <algorithm>
 #include <cctype>
@@ -16,13 +17,6 @@
 #include <cstdint>
 #include <cstdio>
 #include <system_error>
-#ifdef _WIN32
-#include <process.h>
-#define getpid _getpid
-#else
-#include <fcntl.h>
-#include <unistd.h>
-#endif
 
 namespace KooRemapper {
 namespace include_closure {
@@ -615,19 +609,9 @@ ReaderMax readerMax(const std::vector<std::string>& mainLines, const Closure& c,
             if (!f.sign && (ownKw || mainFw == 8 || mainKw.empty())) {
                 m = reader.readFile(f.path);
             } else {
-                // 임시 사본은 나만 읽게(0600) O_EXCL 로 먼저 만든다(2026-12-20 · 12차 RD 고침 RD-2 — 예전엔 공용 temp 에 0644 로 덱 본문을 썼다 ·
-                //   StagedWrite 의 0600 관례). 이름에 프로세스 번호를 넣어 동시 실행이 겹치지 않는다. `.kr_tmp_` 표지 — 죽은 잡이 남겨도 산출로 올리지 않는다
-                const auto tick = static_cast<unsigned long long>(std::chrono::steady_clock::now().time_since_epoch().count());
-                const fs::path tmp = fs::temp_directory_path() /
-                    (".kr_tmp_incw_" + std::to_string(static_cast<long long>(::getpid())) + "_" + std::to_string(tick % 1000000007ULL) + "_" +
-                     std::to_string(fi) + ".k");
-#ifndef _WIN32
-                {
-                    const int fd = ::open(tmp.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
-                    if (fd < 0) throw std::runtime_error("폭을 물려받아 읽을 임시 사본을 만들 수 없다: " + tmp.string());
-                    ::close(fd);
-                }
-#endif
+                // 임시 사본은 나만 읽게 만든다(2026-12-20 · 12차 RD 고침 RD-2 — 예전엔 공용 temp 에 0644 로 덱 본문을 썼다)
+                const fs::path tmp = reserveTempDeck("incw");
+                if (tmp.empty()) throw std::runtime_error("폭을 물려받아 읽을 임시 사본을 만들 수 없다");
                 struct Gone { fs::path p; ~Gone() { std::error_code ec; fs::remove(p, ec); } } gone{tmp};
                 {
                     std::ofstream o(tmp, std::ios::binary | std::ios::trunc);

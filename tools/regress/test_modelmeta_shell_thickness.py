@@ -14,6 +14,9 @@
   C. 못 세면 null + 까닭 — 못 읽은 칸 · 섹션도 없는 0 칸 · 밀도 없음
   D. COMPOSITE — 층마다 두께 × 그 층 MID 의 밀도
   E. 맨 셸만 든 파트는 예전 그대로(area*t*rho) · `thickness` 칸은 어느 쪽이든 섹션 T1
+  F. 굽은(네 절점이 한 평면에 없는) 사각 셸(2026-12-23) — 질량의 넓이는 LS-DYNA 의 것(½ d13×d24 를 네 코너의 법선에 정사영한 값의 평균)이고
+     area_ext 는 면 중심 4 분할이다. 둘 다 카드가 어느 절점부터 적혔는지와 무관하다. 예전엔 둘 다 v0-v2 대각으로 나눈 넓이라 같은
+     요소가 적는 차례에 따라 1.41421 · 1.36603 으로 갈렸다. 식은 성형 덱 넷의 d3hsp 파트 질량(0.33800937E-03 …)과 여섯 자리가 같다(ELFORM 16)
 
 usage: test_modelmeta_shell_thickness.py <KooRemapper 바이너리>
 """
@@ -36,13 +39,13 @@ def check(name, ok, detail=""):
         FAILS.append("%s   %s" % (name, detail))
 
 
-def deck(blocks, t1="0.5", rho="2.0", fmt="std", mats=()):
+def deck(blocks, t1="0.5", rho="2.0", fmt="std", mats=(), nodes=None):
     """fmt — std(8 · 16) · i10(10 · 16) · long(20 · 20). blocks 는 (키워드, [(정수 칸들, 실수 칸들 | None)…])."""
     iw, rw, cw = {"std": (8, 16, 10), "i10": (10, 16, 10), "long": (20, 20, 20)}[fmt]
     ints = lambda *v: "".join(("%%%ds" % iw) % x for x in v)
     card = lambda *v: "".join(("%%%ds" % cw) % x for x in v)
     L = [{"std": "*KEYWORD", "i10": "*KEYWORD I10=Y", "long": "*KEYWORD LONG=Y"}[fmt], "*NODE"]
-    L += [ints(i + 1) + "".join(("%%%d.4f" % rw) % v for v in (x, y, 0.0)) for i, (x, y) in enumerate(NODES)]
+    L += [ints(i + 1) + "".join(("%%%d.4f" % rw) % v for v in p) for i, p in enumerate(nodes or [(x, y, 0.0) for x, y in NODES])]
     for kw, cards in blocks:
         L.append(kw)
         for c, r in cards:
@@ -128,6 +131,27 @@ def main():
     mass("E 맨 셸", deck([("*ELEMENT_SHELL", [(q1, None), (q2, None)])]), 4.0, basis="area*t*rho")
     _, out = meta({"m.k": deck(var)})
     check("E conventions.mass 가 요소 두께를 말한다", "area*t_elem*rho" in (out.get("conventions") or {}).get("mass", ""), (out.get("conventions") or {}).get("mass"))
+
+    print("[F 굽은 사각 셸]")
+    warp = [(0, 0, 0), (1, 0, 0), (1, 1, 1), (0, 1, 0)]                      # 코너마다 1 · 1.5/√2 · 2/√3 · 1.5/√2
+    solver = (1 + 2 * 1.5 / 2 ** 0.5 + 2 / 3 ** 0.5) / 4                      # 1.069005
+    patch = 1.309017                                                          # 면 중심(0.5, 0.5, 0.25)으로 나눈 네 삼각형
+    for start in range(4):
+        n = [(k + start) % 4 + 1 for k in range(4)]
+        p, _ = meta({"m.k": deck([("*ELEMENT_SHELL", [((1, 1) + tuple(n), None)])], nodes=warp)})
+        check("F ★%d 번 절점부터 — 질량 %.6g · area_ext %.6g" % (n[0], solver, patch),
+              abs((p.get("mass") or 0) - solver) < 1e-5 and abs((p.get("area_ext") or 0) - patch) < 1e-5, {k: p.get(k) for k in ("mass", "area_ext")})
+    mass("F ★요소 두께 셸도 같은 넓이", deck([(TH, [(q1, ("1.0", "1.0", "1.0", "1.0"))])], nodes=warp), 2 * solver)
+    mass("F ★COMPOSITE 도 같은 넓이", deck([("*ELEMENT_SHELL_COMPOSITE", [(q1, "%10d%10.2f%10.1f" % (1, 1.0, 0.0))])], nodes=warp), 2 * solver)
+    for name, pts, n, a in (("비뚤어진 평면 사각", [(0, 0, 0), (3, 0, 0), (2, 2, 2), (0, 1, 1)], (1, 2, 3, 4), 4 * 2 ** 0.5),
+                            ("삼각", [(0, 0, 0), (1, 0, 0), (0, 1, 1)], (1, 2, 3, 3), 2 ** 0.5 / 2),
+                            ("두 절점이 한 자리인 사각", [(0, 0, 0), (0, 0, 0), (1, 0, 0), (0, 1, 1)], (1, 2, 3, 4), 2 ** 0.5 / 2)):
+        p, _ = meta({"m.k": deck([("*ELEMENT_SHELL", [((1, 1) + n, None)])], nodes=pts)})
+        check("F %s — 넓이 %.6g 그대로 · 질량 = 넓이 × 두께 × 밀도" % (name, a), abs((p.get("area_ext") or 0) - a) < 1e-5 and abs((p.get("mass") or 0) - a) < 1e-5,
+              {k: p.get(k) for k in ("mass", "area_ext")})
+    null("F 절점 차례가 꼬인(나비꼴) 사각은 LS-DYNA 의 넓이가 0 이다", deck([("*ELEMENT_SHELL", [((1, 1, 1, 2, 4, 3), None)])], nodes=[(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)]), "셸의 넓이가 0 이다")
+    _, out = meta({"m.k": deck([("*ELEMENT_SHELL", [(q1, None)])], nodes=warp)})
+    check("F conventions 가 굽은 셸의 넓이를 말한다", all("굽은" in (out.get("conventions") or {}).get(k, "") for k in ("mass", "area_ext")), "")
 
     print()
     if FAILS:

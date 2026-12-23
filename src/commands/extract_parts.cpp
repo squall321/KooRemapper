@@ -32,6 +32,7 @@
 #include "util/StagedWrite.h"       // 임시 파일 + 바꿔 넣기(apply_carryover_plan 과 같은 도우미)
 #include "util/Utf8.h"              // 보고 글자를 바른 UTF-8 로(apply_carryover_plan 보고와 같은 함수)
 #include "util/YamlComment.h"
+#include "util/YamlUnknownKey.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -1603,6 +1604,8 @@ int runExtractParts(const std::string& yamlFile, ConsoleOutput& console) {
         size_t c = tr.find(':');
         if (c == std::string::npos) continue;
         std::string key = trim(tr.substr(0, c));
+        try { KooRemapper::yamlRefusePidKey("extract-parts", key); }   // 파트를 고르는 칸은 받지 않는다 — rc 1(2026-12-23)
+        catch (const KooRemapper::YamlNumberError& e) { if (partsErr.empty()) partsErr = e.what(); continue; }
         std::string val = yamlValue(full.substr(c + 1));
         if (inInclude && indent > 0) {
             if (key == "nodes") o.incNodes = boolOf(val);

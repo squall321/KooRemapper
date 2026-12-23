@@ -148,6 +148,37 @@ def main():
     rc, out = run(binary, p, True, d)
     check("C-2 없는 노드 + 인클루드 → rc=0", rc == 0, "rc=%d / %s" % (rc, out[-260:]))
 
+    print("[F 첫 `*END` 뒤 — LS-DYNA 가 읽지 않는 카드는 어느 축도 보지 않는다(2026-12-23)]")
+    after = {
+        "없는 절점을 가리키는 SPC": "*BOUNDARY_SPC_NODE\n       999         0         1\n",
+        "없는 파트를 담은 세트를 쓰는 접촉": "*CONTACT_AUTOMATIC_SINGLE_SURFACE\n       777         0         2         0\n\n\n",
+        "없는 요소를 담은 세트": "*SET_SOLID\n         5\n      9999\n",
+        "없는 파트의 요소": "*ELEMENT_SOLID\n       2      77       1       2       3       4       5       6       7       8\n",
+        "없는 섹션을 가리키는 파트": "*PART\nx\n         8        55         1\n",
+        "겹친 절점 · 요소 번호": "*NODE\n       1     9.0     9.0     9.0\n*ELEMENT_SOLID\n" + ELEM + "\n",
+        "겹친 섹션 · 재질 번호": "*SECTION_SOLID\n         1         1\n*MAT_ELASTIC\n         1 7.85E-9  210000     0.3\n",
+    }
+    inc = "*SET_NODE_LIST\n         3\n         1         2\n"
+    for name, cards in after.items():
+        with open(p, "w") as f:
+            f.write(CLEAN.replace("*END\n", cards + "*END\n"))
+        rc, out = run(binary, p, True, d)
+        check("F 대조 — `*END` 앞의 %s → 막는다" % name, rc == 1, "rc=%d / %s" % (rc, out[-300:]))
+        with open(p, "w") as f:
+            f.write(CLEAN + cards)
+        rc, out = run(binary, p, True, d)
+        check("F ★`*END` 뒤의 %s → 통과" % name, rc == 0 and "못 찾았습니다" not in out and "망가진 카드" not in out, "rc=%d / %s" % (rc, out[-300:]))
+        with open(os.path.join(d, "f_inc.k"), "w") as f:
+            f.write(inc)
+        with open(p, "w") as f:
+            f.write(CLEAN.replace("*PART\n", "*INCLUDE\nf_inc.k\n*PART\n") + cards)
+        rc, out = run(binary, p, True, d)
+        check("   F 인클루드가 있어도 같다", rc == 0, "rc=%d / %s" % (rc, out[-300:]))
+    with open(p, "w") as f:
+        f.write(CLEAN.replace("*END\n", "*BOUNDARY_SPC_NODE\n        99         0         1\n*END\n") + "*NODE\n      99     0.0     0.0     0.0\n")
+    rc, out = run(binary, p, True, d)
+    check("F ★`*END` 뒤에서만 정의한 절점은 정의가 아니다 → 막는다", rc == 1 and "99" in out, "rc=%d / %s" % (rc, out[-300:]))
+
     print("[D 비-strict 에서도 **그 길이 있다고 말한다** — 안 말하면 자동화만 모른다]")
     # ⚠ 기본 rc 는 0 이 계약이다(A 절). 그러면 화면을 보는 사람은 결함을 알지만 스크립트는
     #   모른다 — `--strict` 라는 길이 있다는 사실 자체가 전해지지 않기 때문이다. 그래서

@@ -18,7 +18,7 @@
   B. 단독 op 다섯 — 고친 값 · 다른 카드는 그대로 · 키워드마다 블록 하나
   C. 한 실행의 control 두 번 — 카드 하나에 값이 다 든다
   D. optimize 의 DT2MS · BULK 경고가 칸 꼴마다 같다
-  E. dynamic_relaxation: true — 접미사 · 꼬리글이 붙은 *CONTROL_TERMINATION 을 알아본다(둘째 카드를 내지 않는다)
+  E. dynamic_relaxation: true — 접미사 · 꼬리글이 붙은 *CONTROL_TERMINATION 을 알아본다(둘째 카드를 내지 않는다) · 이완 카드는 켠 것(IDRFLG 1)이다
 
 usage: test_control_blank_card.py <KooRemapper 바이너리>
 """
@@ -156,6 +156,9 @@ def sec_e(d):
         n = len([l for l in text.split("\n") if l.startswith("*CONTROL_TERMINATION")])
         check("E %s — *CONTROL_TERMINATION 하나 · ENDTIM 0(DR 만)" % tag, rc == 0 and n == 1 and "*CONTROL_DYNAMIC_RELAXATION" in text and
               (got.get("*CONTROL_TERMINATION") or [[0.5]])[0][:1] in ([0], [0.0], []), (rc, n, got.get("*CONTROL_TERMINATION"), log[-300:]))
+        at = text[text.find("\n*CONTROL_DYNAMIC_RELAXATION"):].split("\n")
+        flag = next((l for l in at[2:4] if l and l[0] not in "$*"), "")[70:80].strip()
+        check("E %s — 이완 카드의 IDRFLG 1(켠 이완 — 0 은 Not active)" % tag, flag == "1", at[:5])
 
 
 def main():

@@ -201,7 +201,8 @@ int runExplicit(const std::string& yamlFile, ConsoleOutput& console) {
         }
     }
     if (const std::string w = KooRemapper::midorder::tet10OrderWarning(modelPath); !w.empty()) console.warning("[explicit] " + w);
-    const bool drOff = drSwitchedOff(lines, modelPath, "explicit", console);   // 이완을 꺼 둔 덱(IDRFLG -999)은 이완 카드 · 곡선을 그대로 둔다
+    const DrCards dr = readDrCards(lines, modelPath, "explicit", console);
+    const bool drOff = dr.off;   // 이완을 꺼 둔 덱(IDRFLG -999)은 이완 카드 · 곡선을 그대로 둔다
     // ★지울 카드가 인클루드 안에 있으면 주 덱만 지운 덱이 「explicit 덱」이 아니다(2026-10-17 실측 — 인클루드의
     //   *CONTROL_IMPLICIT_* 다섯 장이 그대로 남았다). 펼치지 않았으면 그 카드를 찾아 멈춘다.
     if (!flat.active()) {
@@ -211,13 +212,17 @@ int runExplicit(const std::string& yamlFile, ConsoleOutput& console) {
                 if (l.empty() || l[0] != '*') continue;
                 std::string up = kw_trim(l);
                 for (auto& c : up) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-                if (up.rfind("*CONTROL_IMPLICIT", 0) == 0 ||
-                    (!drOff && (up.rfind("*CONTROL_DYNAMIC_RELAXATION", 0) == 0 || up.rfind("*DATABASE_BINARY_D3DRLF", 0) == 0))) {
+                if (up.rfind("*CONTROL_IMPLICIT", 0) == 0) {
                     console.error("[explicit] 지울 카드 " + up + " 가 인클루드 「" + fl.path + "」 안에 있다 — 주 덱만 "
                                   "고치면 그대로 남는다. `flatten_includes: true` 를 주면 닫힘을 펼쳐 한 덱에서 지운다");
                     return 1;
                 }
             }
+        // 이완 카드는 implicit · modal 과 같은 글로 말한다(2026-12-23)
+        if (const std::string left = drOff ? std::string() : drLeftInIncludes(lines, modelPath); !left.empty()) {
+            console.error("[explicit] " + left + ". `flatten_includes: true` 를 주면 닫힘을 펼쳐 한 덱에서 지운다");
+            return 1;
+        }
     }
 
     console.println("[explicit] Model   : " + modelPath);
@@ -246,6 +251,7 @@ int runExplicit(const std::string& yamlFile, ConsoleOutput& console) {
     removeAndLog("*CONTROL_IMPLICIT_EIGENVALUE");
 
     if (!keepDrCurves && !drOff) dropDrCurves(lines, modelPath, "explicit", console);
+    if (!drOff) warnDrLeft(lines, modelPath, "explicit", dr, keepDrCurves ? 0 : 1, console);
 
     KooRemapper::DeckWriter out_w(outPath, KooRemapper::deck_newline::detect(modelOrig));
     if (!out_w.ok()) { console.error("Cannot write output: " + outPath); return 1; }
@@ -443,13 +449,15 @@ int runImplicit(const std::string& yamlFile, ConsoleOutput& console) {
         lines = kw_removeKeyword(lines, kw);
         if (lines.size() < before) console.println("[implicit] Removed : " + kw);
     };
-    const bool drOff = drSwitchedOff(lines, modelPath, "implicit", console);   // 이완을 꺼 둔 덱(IDRFLG -999)은 이완 카드 · 곡선을 그대로 둔다
+    const DrCards dr = readDrCards(lines, modelPath, "implicit", console);
+    const bool drOff = dr.off;   // 이완을 꺼 둔 덱(IDRFLG -999)은 이완 카드 · 곡선을 그대로 둔다
     if (!drOff) removeAndLog("*CONTROL_DYNAMIC_RELAXATION");
     removeAndLog("*CONTROL_BULK_VISCOSITY");
     if (!drOff) removeAndLog("*DATABASE_BINARY_D3DRLF");
     removeAndLog("*CONTROL_DYNAMICS");
 
     if (!keepDrCurves && !drOff) dropDrCurves(lines, modelPath, "implicit", console);
+    if (!drOff) warnDrLeft(lines, modelPath, "implicit", dr, keepDrCurves ? 0 : 1, console);
 
     if (kw_modifyTimestep(lines))
         console.println("[implicit] Modified: *CONTROL_TIMESTEP (DT2MS=0.0, TSSFAC=0.90)");

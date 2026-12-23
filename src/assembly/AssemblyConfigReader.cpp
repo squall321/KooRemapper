@@ -117,10 +117,7 @@ std::vector<int> AssemblyConfigReader::pidsOf(const AssemblyOperation& op) {
 //   번호만 남았다(2026-12-22)
 static void readOpPidValue(AssemblyOperation& op, const std::string& val) {
     const PidSlots at = pidSlots(op);
-    if (!at.list) {   // 파트로 고르지 않는 형의 pid · pids — 값이 파트 번호로 읽히는지만 본다(target_pid(s) 는 부르는 쪽이 먼저 거절한다)
-        AssemblyConfigReader::parsePidValue(val, [](int) {}, [](int) {});
-        return;
-    }
+    if (!at.list) return;   // 파트로 고르지 않는 형 — 부르는 쪽이 먼저 거절한다(refuseTargetPid)
     auto& list = *at.list;
     AssemblyConfigReader::parsePidValue(val,
         [&](int pid) {
@@ -353,8 +350,10 @@ void AssemblyConfigReader::readInto(const std::string& yamlContent, AssemblyConf
         opPidBlockIndent = -1;
     };
     std::string opTypeText;   // 지금 항목의 type 글자
-    auto refuseTargetPid = [&](const std::string& key) {   // 파트로 고르지 않는 단계의 target_pid(s) — 항목 바로 아래 · 그 단계의 하위 목록
-        if (key != "target_pid" && key != "target_pids") return;
+    auto refuseTargetPid = [&](const std::string& key, bool item = false) {   // 파트로 고르지 않는 단계의 target_pid(s) — 항목 바로 아래 · 그 단계의 하위 목록
+        // 항목 바로 아래(item)는 다른 이름 pid · pids 도 같다(2026-12-23 — 예전엔 말없이 버렸다). generate 의 pid 는 만들 파트의 번호다
+        const bool alias = item && (key == "pids" || (key == "pid" && config.operations.back().type != AssemblyOperation::GENERATE));
+        if (key != "target_pid" && key != "target_pids" && !alias) return;
         throw std::runtime_error("Operation " + std::to_string(config.operations.size()) + " (" + opTypeText + "): 이 단계는 " + key +
                                  " 를 쓰지 않는다 — " + ownPartKey(config.operations.back().type));
     };
@@ -1339,7 +1338,7 @@ void AssemblyConfigReader::readInto(const std::string& yamlContent, AssemblyConf
                     std::string opRawVal = trim(trimmed.substr(colonPos + 1));
 
                     auto& op = config.operations.back();
-                    if (!pidSlots(op).list) refuseTargetPid(key);
+                    if (!pidSlots(op).list) refuseTargetPid(key, true);
                     warnKey(opGuard, key, "operations[] 항목");   // D12 — 어느 형에도 없는 키
                     // ★맨 위에서만 읽는 키(2026-12-04 · 리뷰 — `strict_no_write: true` 를 항목 안에 두면 아는 키라 경고도 없이 버려졌다).
                     //   항목 안에서는 읽지 않는다 — D12 처럼 경고 한 줄(rc 그대로 · 사용자 결정 2026-12-04 「경고만」 — 글에 「맨 위로 옮겨라」).
@@ -1365,12 +1364,10 @@ void AssemblyConfigReader::readInto(const std::string& yamlContent, AssemblyConf
                         if (key == "target_pid" ||
                             key == "target_pids" ||
                             (key == "pids" &&
-                             op.type != AssemblyOperation::MATSWAP &&
-                             op.type != AssemblyOperation::CONTROL) ||
+                             op.type != AssemblyOperation::MATSWAP) ||
                             // generate 의 pid 는 만들 파트 번호 — 예전엔 target_pid 로 보내 무시돼 늘 PID 1 이 됐다
                             (key == "pid" &&
                              op.type != AssemblyOperation::MATSWAP &&
-                             op.type != AssemblyOperation::CONTROL &&
                              op.type != AssemblyOperation::GENERATE)) {
                             // 값 규칙(all · N · N-M · [목록])은 단독 명령과 같은 함수 — parsePidValue(readOpPidValue).
                             // ★못 읽는 값은 rc 1(2026-12-04 · 리뷰 6) — 예전엔 둘레의 catch(...) 가 먹어 목록이 빈 채 모든 파트였다.

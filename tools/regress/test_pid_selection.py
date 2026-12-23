@@ -25,6 +25,7 @@ import textwrap
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import test_battery_deck_width as B  # noqa: E402 — battery 설정
+import test_yaml_unknown_keys as YK  # noqa: E402 — 도움말 사례(명령마다 돌아가는 설정 하나)
 
 KR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 EX = os.path.join(KR, "examples")
@@ -299,6 +300,17 @@ def part_c(bx):
     m = mids(r.k) if r.k else {}
     check("match_part — 떠난 옛 재질을 아무도 안 쓰면 지우고, 그 밖의 재질(MID 10)은 둔다", r.rc == 0 and m.get(1) == 10 and 10 in mat_cards(r.k) and
           "Rubber" not in mat_cards(r.k).values() and m[3] in mat_cards(r.k), (r.rc, m, r.k and mat_cards(r.k)))
+    # 덱 전체의 match_part — 제목이 같은 파트가 여럿이면 모두 옮긴다(2026-12-23 — 예전엔 마지막 하나만 옮기고 나머지는 옛 재질로 남았다 · rc 0)
+    steel = "    mat_type: MAT_ELASTIC\n    materials:\n      - match_part: \"Steel*\"\n        match: \"Glass\"\n"
+    bad = []
+    for tag, parts, hit in (("같은 MID 둘", None, {1, 2}), ("셋 · 떨어져 있다", ((1, "Steel plate", 10), (2, "Rubber", 30), (3, "Steel plate", 10), (4, "Steel plate", 10)), {1, 3, 4}),
+                            ("MID 가 다르다", ((1, "Steel plate", 10), (2, "Steel plate", 30), (3, "Rubber", 30), (4, "Frame", 10)), {1, 2})):
+        old = {p: m for p, _, m in parts or ((1, 0, 10), (2, 0, 10), (3, 0, 30), (4, 0, 10))}
+        r = go("", mat_deck(parts=parts), steel)
+        m, c = (mids(r.k), mat_cards(r.k)) if r.k else ({}, {})
+        if not (r.rc == 0 and all(c.get(m.get(p)) == "Glass" for p in hit) and all(m.get(p) == old[p] and c.get(old[p]) != "Glass" for p in set(old) - hit)):
+            bad.append((tag, r.rc, m, c, r.text[-200:]))
+    check("★match_part(덱 전체) — 제목이 같은 파트가 모두 Glass · 다른 파트와 그 재질은 그대로", not bad, bad)
     # 열 재질 · 열팽창은 고른 파트에만
     r = go(one(1), mat_deck(), GLASS.replace("    materials", "    thermal: true\n    materials"))
     ex = [int(x[0][:10]) for kw, x in blocks(r.k or "") if kw == "*MAT_ADD_THERMAL_EXPANSION"]
@@ -504,6 +516,45 @@ def part_g(bx):
     r = bx.run("restack", "model: m.k\noutput: o.k\ntarget_pid: 1\n" + textwrap.dedent(layers(3)), "\n".join(base + lst + itp(91) + ["*END"]) + "\n")
     check("단독 restack 도 같다", r.rc == 1 and not r.files and "절점 세트 91" in r.text, (r.rc, r.text[-300:]))
 
+    print("[G-2 restack × 보간 구속의 절점 칸(ITYP 0 의 INID · DNID) — 세트와 같이 막는다]")
+
+    def row(nodes, dnid=20, kw="*CONSTRAINED_INTERPOLATION", ityp=0):
+        out = [kw, f10(1, dnid, 123456, 0, ityp)]
+        for n in nodes:
+            out += [f10(n, 123456, "1.0")] + ([f10(0)] if kw.endswith("_LOCAL") else [])
+        return out
+    r = go(row([1, 5, 6]))
+    check("★ITYP 0 — rc 1 · 산출 없음 · 카드 줄 · 지운 절점 5, 6(예전엔 rc 1 이어도 없는 절점을 가리키는 덱을 썼다)", r.rc == 1 and not r.files and
+          "*CONSTRAINED_INTERPOLATION(line " in r.text and "지운 절점 5, 6" in r.text and "출력 파일을 쓰지 않았습니다" in r.text, (r.rc, sorted(r.files), r.text[-500:]))
+    bad = []
+    for tag, extra, mode, want in (
+            ("DNID 가 지운 절점(ITYP 0)", row([1, 2], 7), "", "지운 절점 7"), ("DNID 가 지운 절점(ITYP 1)", lst[:2] + [f10(1, 2)] + row([91], 7, ityp=1), "", "지운 절점 7"),
+            ("_LOCAL", row([1, 5], kw="*CONSTRAINED_INTERPOLATION_LOCAL"), "", "지운 절점 5"), ("쉼표 줄", row([1])[:2] + ["5,123456,1.0"], "", "지운 절점 5"),
+            ("pid_refs: warn", row([1, 5]), "    pid_refs: warn\n", "지운 절점 5"), ("한 덱에 둘", row([1, 5]) + row([6, 7]), "", "지운 절점 6, 7")):
+        r = go(extra, mode=mode)
+        if not (r.rc == 1 and not r.files and want in r.text and "출력 파일을 쓰지 않았습니다" in r.text):
+            bad.append((tag, r.rc, sorted(r.files), r.text[-300:]))
+    check("★꼴마다 같다 — DNID · _LOCAL · 쉼표 줄 · pid_refs: warn · 구속 둘", not bad, bad[:3])
+    r = go(["*INCLUDE", "s.k"], files={"s.k": "*KEYWORD\n" + "\n".join(row([1, 5])) + "\n*END\n"})
+    check("구속이 인클루드에 있어도 같다 — 파일 이름", r.rc == 1 and not r.files and "s.k" in r.text and "지운 절점 5" in r.text, (r.rc, r.text[-300:]))
+    r = go(lst + itp(91) + row([1, 5]))
+    check("세트로 적은 것과 칸으로 적은 것이 함께 있으면 한 글에 둘 다", r.rc == 1 and not r.files and "절점 세트 91 — 지운 절점 5, 6, 7" in r.text and
+          r.text.count("*CONSTRAINED_INTERPOLATION(line ") == 2, (r.rc, r.text[-500:]))
+    r = go(row([1, 2, 17]))
+    check("지운 절점이 없으면 rc 0 · 카드 그대로", r.rc == 0 and "\n".join(row([1, 2, 17])) in r.k, (r.rc, r.text[-300:]))
+    r = go(row([1, 5, 6]), n=2)
+    got = [x for kw, x in blocks(r.k or "") if kw == "*CONSTRAINED_INTERPOLATION"]
+    ids = [int(x[:10]) for x in got[0][1:]] if got else []
+    check("같은 자리의 새 절점이 있으면(2 층) 번호만 바꾸고 rc 0", r.rc == 0 and len(ids) == 3 and ids[0] == 1 and not set(ids) & {5, 6, 7, 8}, (r.rc, ids, r.text[-300:]))
+    bad = []
+    for tag, extra, files in (("인클루드", ["*INCLUDE", "s.k"], {"s.k": "*KEYWORD\n" + "\n".join(row([1, 5])) + "\n*END\n"}), ("쉼표 줄", row([1])[:2] + ["5,123456,1.0"], None)):
+        r = go(extra, n=2, files=files)
+        if not (r.rc == 1 and not r.files and "지운 절점 5" in r.text and "출력 파일을 쓰지 않았습니다" in r.text):
+            bad.append((tag, r.rc, sorted(r.files), r.text[-300:]))
+    check("같은 자리의 새 절점이 있어도 옮기지 못하는 줄(인클루드 · 쉼표 줄)은 막는다", not bad, bad)
+    r = go(row([1, 2]) + ["*LOAD_NODE_POINT", f10(5, 3, 0, "1.0")], mode="    pid_refs: warn\n")
+    check("보간 구속이 성하면 다른 카드가 가리키는 지운 절점은 보간 구속의 글로 막지 않는다", "*LOAD_NODE_POINT(line " not in r.text and bool(r.k), (r.rc, sorted(r.files), r.text[-500:]))
+
 
 # 파트를 고르는 단계 — type 글자 → 본문. 고르지 않는 단계 — type 글자 → (본문, 거절 글이 알려 줄 자리). 둘을 합치면 assemble 의 단계 전부여야 한다
 def uses():
@@ -559,6 +610,15 @@ def part_h(bx):
                 bad.append((n, r.rc, sorted(r.files), r.text[-300:]))
         check("★%s 에 적은 target_pid · target_pids — rc 1 · 산출 없음 · 단계 이름과 「%s」(적지 않으면 그대로 돈다)" % (op, hint), not bad and (plain.rc == 0 or op == "battery"),
               (plain.rc, bad[:2]))
+    bad = []
+    for op, (body, hint) in NOT_USES.items():   # 다른 이름 pid · pids — 예전엔 말없이 버렸다(2026-12-23). generate 의 pid 는 제 칸이다
+        for key, v in (("pid", "1"), ("pids", "[1, 2]"), ("pids", "")):
+            if (op, key) == ("generate", "pid"):
+                continue
+            r = bx.asm([item(op, "", body) + "    %s: %s\n" % (key, v)], THREE, f)
+            if r.rc != 1 or r.files or "Operation 1 (%s): 이 단계는 %s 를 쓰지 않는다 — " % (op, key) not in r.text or hint not in r.text:
+                bad.append((op, key, v, r.rc, r.text[-300:]))
+    check("★다른 이름 pid · pids 도 같다(generate 의 pid 는 제 칸)", not bad, (len(bad), bad[:2]))
     bad = []
     for op, body in (("load", LOAD.replace("part: 1\n", "part: 1\n        target_pid: 2\n")), ("boundary", SPC.replace("part: 1\n", "part: 1\n        target_pids: [2]\n")),
                      ("rbe", RBE.replace("part: 1\n", "part: 1\n        target_pid: 2\n")), ("contact", CONT.replace("slave: 1\n", "slave: 1\n        target_pid: 2\n")),
@@ -832,13 +892,130 @@ def part_l(bx):
     check("wrap — 요소 없는 파트의 반지름(1.0)을 층 차례와 견주지 않는다", r.rc == 0 and "has smaller radius" not in r.text, r.text[-300:])
 
 
+# 단독 명령마다 맨 위에서 읽는 파트 칸(없으면 {}) · 받지 않는 target_pid(s) 에 답하는 말 — 도움말 사례가 있는 명령 전부가 여기 있어야 한다
+PICK2 = ("target_pid", "target_pids")
+OWN = {op: PICK2 for op in ("convert", "refine", "elform", "disconnect", "offset", "restack", "formstrain", "warpage", "bend", "indent", "matdb", "hfdamp")}
+OWN.update({"wrap": ("target_pid",), "tetremesh": ("target_pids",), "cnrb2spring": ("target_pids",), "matswap": ("pid", "pids"), "optimize": ("pid", "pids"),
+            "generate": ("pid",), "refshell": ("pid",), "meshfix": ("pid",), "surfmesh": ("pids",)})
+NOCMD = "파트를 고르지 않는 명령이다"
+HINT = {"wrap": "대상 파트는 target_pid 에", "tetremesh": "대상 파트는 target_pids 에", "cnrb2spring": "대상 파트는 target_pids 에", "matswap": "pid · pids 에", "optimize": "pid · pids 에",
+        "generate": "만들 파트의 번호는 pid 에", "refshell": "만들 파트의 번호는 pid 에", "meshfix": "대상 파트는 pid 에", "surfmesh": "대상 파트는 pids 에",
+        "squeeze": "parts[] 항목의 pid 에", "iga": "targets[] 항목의 target_pid", "merge": "merge[] 항목의 pids 에", "ale": "ale_parts[] 항목의 pid 에", "cclip": "clips[] 항목의 pid 에",
+        "load": "loads[] 항목의 part 에", "boundary": "boundaries[] 항목의 part 에", "rbe": "constraints[] · rbe[] 항목의 part 에", "contact": "contacts[] 항목의 slave · master 에",
+        "assemble": "operations[] 항목 바로 아래에", "cnrb2solid": "이 명령은 모든 CNRB 를 바꾼다", "applyfold": "groups 파일의 parts 에", "extract-parts": "parts · part_titles 에"}
+STRICT = ("id_floor", "rebind_entities_after_remesh", "cad_solid_merge_to_deck", "apply_carryover_plan", "deck_variants")   # 모르는 키를 늘 거절한다
+FREE = ("generate-var", "battery", "update", "strip", "relax", "stabilize", "database", "implicit", "explicit", "modal", "modelmeta", "foldsurface", "stackwrap",
+        "linkage-fit", "section", "surfview", "stackdiagram", "cleanup-nodes")
+
+
+def part_m(bx):
+    print("[M 단독 명령 — 받지 않는 파트 칸은 rc 1 · 산출 없음 · 제 칸 이름(예전엔 모르는 키 경고 뒤 덱 전체 · rc 0)]")
+    specs = [s for s in YK.OPS if s["cmds"] and YK.target_of(s)]
+    names = {s["name"] for s in specs}
+    known = set(OWN) | set(HINT) | set(STRICT) | set(FREE)
+    check("★설정 파일을 읽는 명령 전부가 표에 있다 — 새 명령은 파트를 고르는지 정해 표에 넣는다", len(names) >= 45 and names <= known and not set(FREE) & (set(OWN) | set(HINT)), sorted(names - known))
+    for spec in specs:
+        op, tgt = spec["name"], YK.target_of(spec)
+        base = tempfile.mkdtemp(dir=bx.top)
+        for need in spec["needs"]:
+            os.makedirs(os.path.dirname(os.path.join(base, need)), exist_ok=True)
+            shutil.copy(os.path.join(KR, need), os.path.join(base, need))
+        for n, t in spec["files"].items():
+            os.makedirs(os.path.dirname(os.path.join(base, n)) or base, exist_ok=True)
+            open(os.path.join(base, n), "w", encoding="utf-8").write(t)
+        go = lambda d, c: subprocess.run([bx.b] + c.split()[1:], cwd=d, capture_output=True, text=True, timeout=900, env=YK.ENV, encoding="utf-8", errors="replace")
+        for c in spec["cmds"][:-1]:
+            go(base, c)
+        tree = lambda d: sorted(os.path.relpath(os.path.join(r, x), d) for r, _, fs in os.walk(d) for x in fs)
+        before, bad, quiet = tree(base), [], []
+        own = OWN.get(op, ())
+        for key in ("target_pid", "target_pids", "pid", "pids"):
+            if key in own:
+                continue
+            many = key.endswith("s")
+            for tag, line in (("값", "%s: %s\n" % (key, "[1]" if many else "1")), ("빈 값", key + ":\n"), ("블록", key + ":\n  - 1\n"), ("끝 줄", None)):
+                d = tempfile.mkdtemp(dir=bx.top)
+                shutil.copytree(base, d, dirs_exist_ok=True)
+                y = os.path.join(d, tgt)
+                text = open(y, encoding="utf-8").read()
+                open(y, "w", encoding="utf-8").write(line + text if line else text + ("" if text.endswith("\n") else "\n") + "%s: 1\n" % key)
+                p = go(d, spec["cmds"][-1])
+                out = p.stdout + p.stderr
+                if key.startswith("target") or "target_pid" in own or "target_pids" in own:
+                    want = "%s 를 쓰지 않는다 — " % key
+                    if p.returncode != 1 or [x for x in tree(d) if x != "extract_report.json"] != before or (op not in STRICT and (want not in out or HINT.get(op, NOCMD if not own else "대상 파트는 target_pid") not in out)):
+                        bad.append((key, tag, p.returncode, [x for x in tree(d) if x not in before][:3], out[-300:]))
+                elif tag == "값" and op not in STRICT and "쓰지 않는다 — " in out:
+                    quiet.append((key, p.returncode, out[-300:]))
+                shutil.rmtree(d, ignore_errors=True)
+        check("★%s — %s" % (op, "파트 칸은 %s 뿐이다" % " · ".join(own) if own else "맨 위에서 파트 칸을 받지 않는다"), not bad and not quiet, (len(bad), bad[:2], quiet[:2]))
+        shutil.rmtree(base, ignore_errors=True)
+    f = side_files()
+    head, bad = "model: m.k\noutput: o.k\n", []
+    for op, text, says in (("load", head + textwrap.dedent(LOAD).replace("part: 1\n", "part: 1\n    target_pid: 2\n"), "loads[] 항목에서는 target_pid 를 쓰지 않는다 — 대상 파트는 part 에"),
+                           ("boundary", head + textwrap.dedent(SPC).replace("part: 1\n", "part: 1\n    target_pids: [2]\n"), "boundaries[] 항목에서는 target_pids 를 쓰지 않는다 — 대상 파트는 part 에"),
+                           ("rbe", head + textwrap.dedent(RBE).replace("constraints:", "rbe:").replace("part: 1\n", "part: 1\n    target_pid: 2\n"), "rbe[] 항목에서는 target_pid 를 쓰지 않는다 — 대상 파트는 part 에"),
+                           ("contact", head + textwrap.dedent(CONT).replace("slave: 1\n", "slave: 1\n    target_pid: 2\n"), "contacts[] 항목에서는 target_pid 를 쓰지 않는다 — 두 쪽 파트는"),
+                           ("matdb", head + textwrap.dedent(GLASS) + "    target_pid: 2\n", "materials[] 항목에서는 target_pid 를 쓰지 않는다 — 대상 파트는 맨 위의"),
+                           ("matswap", head + "swaps:\n  - bundle: b.k\n    target_pids: [1]\n", "swaps[] 항목에서는 target_pids 를 쓰지 않는다 — 대상 파트는 pid · pids 에"),
+                           ("restack", head + "target_pid: 1\n" + textwrap.dedent(uses()["restack"]) + "    target_pid: 2\n", "layers[] 항목에서는 target_pid 를 쓰지 않는다 — 대상 파트는 맨 위의"),
+                           ("merge", head + "direction: z\nmethod: vrh\nmerge:\n  - target_pids: [1, 2]\n    name: H\n", "대상 파트는 merge[] 항목의 pids 에"),
+                           ("tetremesh", head + "backend: localimprove\nquality:\n  target_pid: 1\n", "quality 아래에서는 target_pid 를 쓰지 않는다"),
+                           ("battery", "output: o\ngeometry:\n  target_pid: 1\n", "geometry 아래에서는 target_pid 를 쓰지 않는다 — 파트를 고르지 않는 명령이다")):
+        r = bx.run(op, text, THREE, f)
+        if r.rc != 1 or r.files or says not in r.text:
+            bad.append((op, r.rc, sorted(r.files), r.text[-400:]))
+    check("★하위 목록 항목에 적어도 같다 — 그 목록과 제 칸 이름", not bad, bad[:3])
+    plain = bx.run("load", head + textwrap.dedent(LOAD), THREE, f)
+    r = bx.run("load", head + textwrap.dedent(LOAD).replace("part: 1\n", "part: 1\n    pid: 2\n"), THREE, f)
+    check("part 를 받는 항목의 pid 는 모르는 키 경고 그대로다 — rc 0 · 산출은 pid 없는 것과 같다",
+          plain.rc == 0 and plain.files and r.rc == 0 and r.files == plain.files and "모르는 키 pid" in r.text, (plain.rc, r.rc, r.text[-300:]))
+
+
+def part_n(bx):
+    print("[N 명령 인자의 파트 번호 — 값 전체가 정수여야 한다(예전엔 못 읽는 칸을 버리고 모든 파트 · 앞머리 수만)]")
+    def argv(args):
+        d = tempfile.mkdtemp(dir=bx.top)
+        for nm, tx in (("m.k", THREE), ("b.k", side_files()["b.k"]), ("c.yaml", "bent: %s\nflat: %s\noutput: o.k\n" % (bent, flat)),
+                       ("t.yaml", "bent: %s\nflat: %s\noutput: o.k\ntarget_pids: [1]\n" % (bent, flat))):
+            open(os.path.join(d, nm), "w", encoding="utf-8").write(tx)
+        p = subprocess.run([bx.b] + args, cwd=d, capture_output=True, text=True, timeout=600, encoding="utf-8", errors="replace")
+        return Out(p.returncode, p.stdout + p.stderr, {n: DATE.sub(b"D", open(os.path.join(d, n), "rb").read()) for n in os.listdir(d) if n.startswith("o")})
+    bent, flat = (os.path.join(EX, "teardrop", "teardrop_%s.k" % x) for x in ("bent", "flat"))
+    good = argv(["map", "--target-pids", "1", bent, flat, "o.k"])
+    same = [argv(["map"] + a) for a in (["--target-pid", "1", bent, flat, "o.k"], [bent, flat, "o.k", "--target-pids", " 1 "], ["--target-pids", "1,", bent, flat, "o.k"], ["--target-pids", "1", "c.yaml"])]
+    check("map — 있는 번호 꼴 다섯(빈칸 · 끝 쉼표 · 설정 파일과 함께)은 그대로 돈다", good.rc == 0 and good.files and all(r.rc == 0 and r.files == good.files for r in same), [(r.rc, r.text[-200:]) for r in same if r.rc])
+    bad = []
+    for v in ("x", "1,x", "1-3", "1.5", "1x", "", ",", "all", "99999999999"):
+        for a in (["--target-pids", v, bent, flat, "o.k"], ["--target-pid", v, "c.yaml"]):
+            r = argv(["map"] + a)
+            if r.rc != 1 or r.files or "--target-pids" not in r.text or "Unhandled" in r.text:
+                bad.append((a[:2], r.rc, sorted(r.files), r.text[-300:]))
+    for a in ([bent, flat, "o.k", "--target-pids"], ["--target-pids=1", bent, flat, "o.k"], [bent, flat, "o.k", "--target-pid=1"]):
+        r = argv(["map"] + a)
+        if r.rc != 1 or r.files or "한 칸 띄어" not in r.text:
+            bad.append((a[-1], r.rc, sorted(r.files), r.text[-300:]))
+    check("★map --target-pid(s) — 수가 아닌 값 · 빈 값 · 값 없음 · `=` 꼴은 rc 1 · 산출 없음", not bad, (len(bad), bad[:3]))
+    r = argv(["map", "t.yaml"])
+    check("★map 설정 파일의 target_pids — rc 1 · 산출 없음 · 명령 인자를 알려 준다", r.rc == 1 and not r.files and "명령 인자 --target-pids" in r.text, (r.rc, sorted(r.files), r.text[-300:]))
+    bad = []
+    for args, key in ((["extract-surface", "m.k", "o.k", "--pid", "%s", "--output-pid", "500", "--thickness", "0.1"], "--pid"), (["extract-surface", "m.k", "o.k", "--pid", "1", "--output-pid", "%s", "--thickness", "0.1"], "--output-pid"),
+                      (["matswap", "m.k", "b.k", "%s", "o.k"], "target_pid")):
+        ok = argv([x.replace("%s", "500" if key == "--output-pid" else "2") for x in args])
+        for v in ("x", "1x", "1.5", "1-3", ""):
+            r = argv([x.replace("%s", v) for x in args])
+            if ok.rc != 0 or not ok.files or r.rc != 1 or r.files or "%s 를 수로 읽지 못했다" % key not in r.text:
+                bad.append((args[0], key, v, ok.rc, r.rc, sorted(r.files), r.text[-300:]))
+    check("★extract-surface --pid · --output-pid · matswap 의 파트 인자 — 값 전체가 정수가 아니면 rc 1 · 산출 없음", not bad, (len(bad), bad[:3]))
+
+
 def main():
     if len(sys.argv) != 2:
         print(__doc__)
         return 2
     bx = Box(os.path.abspath(sys.argv[1]))
     try:
-        for f in (part_a, part_b, part_c, part_d, part_e, part_f, part_g, part_h, part_i, part_j, part_k, part_l):
+        for f in (part_a, part_b, part_c, part_d, part_e, part_f, part_g, part_h, part_i, part_j, part_k, part_l, part_m, part_n):
             f(bx)
     finally:
         shutil.rmtree(bx.top, ignore_errors=True)
