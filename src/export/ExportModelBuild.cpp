@@ -791,9 +791,22 @@ bool Builder::readMesh(std::string& why) {
         const int eid = deckscan::fieldInt(c.f, 0), word = inFamily(c.family, eid) ? 0 : firstWord(L()[c.line]);
         return word ? word : eid;
     };
-    auto rowsOf = [&](const GridCard& c) {                    // 그 카드의 자료 줄 수
+    std::map<std::pair<ElemFamily, int>, int> passed;         // 카드 걸음이 앞 줄의 둘째 줄로 보고 지나간 요소 → 그 블록
+    auto rowsOf = [&](const GridCard& c) {                    // 그 카드의 자료 줄 수 — PID 가 빈 카드는 두 줄 꼴로 보이지만, 둘째 줄이 리더가 따로 읽은 요소면 그 앞까지다
         const auto elform = all.partSolidElform.find(deckscan::fieldInt(c.f, 1));
-        return elementCardSpan(parseElementKeyword(*c.keyword), c.f, elform == all.partSolidElform.end() ? 0 : solidNodesFromElform(elform->second)).lines;
+        const int span = elementCardSpan(parseElementKeyword(*c.keyword), c.f, elform == all.partSolidElform.end() ? 0 : solidNodesFromElform(elform->second)).lines;
+        int rows = 1;
+        for (size_t i = c.line + 1; rows < span && i < m.deck.blocks[static_cast<size_t>(blockOfLine[c.line])].end; ++i) {
+            if (cardcut::isCommentLine(L()[i])) continue;
+            const auto f = cardcut::cut(L()[i], c.fw).f;
+            const int eid = deckscan::fieldInt(f, 0);
+            if (eid != idOf(c) && inFamily(c.family, eid)) {
+                const Element& e = *meshOf(c.family).getElement(eid);
+                if (e.partId == deckscan::fieldInt(f, 1) && e.nodeIds[0] == deckscan::fieldInt(f, 2) && e.nodeIds[1] == deckscan::fieldInt(f, 3)) { passed[{c.family, eid}] = blockOfLine[c.line]; break; }
+            }
+            ++rows;
+        }
+        return rows;
     };
     std::map<ElemFamily, std::unordered_map<int, size_t>> last;   // 겹친 번호가 있는 덱 — (족, 번호) → 마지막 카드의 줄
     if (!all.readerLostElements.empty()) forEachGridCard(L(), all, [&](const GridCard& c) { last[c.family][idOf(c)] = c.line; });
@@ -805,11 +818,11 @@ bool Builder::readMesh(std::string& why) {
         else add(c.family, eid, bi, &c);
         if (m.elems.size() == before) leaveOut(bi, c.line, rowsOf(c));
     });
-    // 카드 걸음이 놓친 요소(리더만 읽은 줄)도 옮긴다 — 어느 줄인지는 모르니 그 족의 첫 블록에 센다
+    // 카드 걸음이 놓친 요소(리더만 읽은 줄)도 옮긴다 — 어느 줄인지 모르면 그 족의 첫 블록에 센다
     for (const auto& [fam, bi] : familyBlock) {
         std::vector<int> left;
         for (const auto& [eid, e] : meshOf(fam).elements) if (!e.indexAssigned && inFamily(fam, eid)) left.push_back(eid);
-        for (int eid : left) add(fam, eid, bi, nullptr);
+        for (int eid : left) { const auto p = passed.find({fam, eid}); add(fam, eid, p == passed.end() ? bi : p->second, nullptr); }
     }
     for (const auto& [k, cnt] : trouble) mark(std::get<0>(k), std::get<1>(k), std::get<2>(k) + " " + std::to_string(cnt) + " 개", std::get<3>(k));
     for (size_t bi = 0; bi < m.deck.blocks.size(); ++bi) {   // 연결은 옮겼지만 싣지 못한 옵션 카드(카드를 그대로 남기는 대상은 제 규칙이 말한다)
