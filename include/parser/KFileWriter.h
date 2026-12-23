@@ -144,6 +144,8 @@ private:
     void writeHeader(std::ostream& file);
     void writeNodeSection(std::ostream& file, const Mesh& mesh, bool useMappedPositions);
     void writeElementSection(std::ostream& file, const Mesh& mesh);
+    void writeSolidBlock(std::ostream& file, const Mesh& mesh, const std::vector<std::pair<int, const Element*>>& sortedElements,
+                         const char* keyword);
     void writeEnd(std::ostream& file);
     // 원본 없는 쓰기(`writeFile`)에서만 — 셸(QUAD4)은 `*ELEMENT_SHELL`(EID PID N1-N4), 두께 셸(`Mesh::thickShellIds`)은 `*ELEMENT_TSHELL`
     // (EID PID N1-N8). `writeElementSection` 은 둘 다 `*ELEMENT_SOLID` 로 쓰지 않는다(2026-11-08 — 셸이 겹친 육면체 · 두께 셸이 솔리드가 됐다)

@@ -21,6 +21,7 @@
 #include "parser/NodeRefs.h"           // 세트·경계조건이 가리키는 절점 — 칸 자리 정본
 #include "parser/DeckScan.h"
 #include "parser/DynainWriter.h"
+#include "parser/InitialStressCard.h"
 #include "parser/ShellReader.h"
 #include "mapper/MeshRemapper.h"
 #include "mapper/FlatMeshGenerator.h"
@@ -1481,6 +1482,14 @@ int runPrestress(const std::string& refFile, const std::string& defFile,
             return 1;
         }
         console.success("Dynain file written successfully");
+        {   // 변형 메시가 이미 가진 초기 응력과 겹친 요소를 말한다(덱은 그대로 · 2026-12-23)
+            std::set<int> solids;
+            for (const auto& er : results.elementResults) if (er.isValid) solids.insert(er.elementId);
+            const std::string w = KooRemapper::initial_stress::doubledInDeck(defFile, solids,
+                "한 벌로 쓰려면 변형 메시의 옛 카드를 strip 으로 지우고(keywords: [\"*INITIAL_STRESS_SOLID\"] · 인클루드에 있으면 flatten_includes: true) 다시 돌린다 — "
+                "prestress 는 ref 에서 def 까지의 변형만 셈하므로, 앞 단계의 변형까지 담으려면 그 앞의 메시를 ref 로 준다");
+            if (!w.empty()) console.warning(w);
+        }
 
         // Create a copy of deformed mesh with *INCLUDE for dynain
         // The dynain contains stress-only data, meant to be used with deformed mesh

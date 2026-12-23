@@ -120,8 +120,9 @@ def blocks(path):
 
 
 def solids(path):
-    """[(PID, 절점 수)] — 한 줄 꼴(eid pid n1..n8)과 머리 줄(eid pid) + 절점 두 줄 꼴(HEX20)을 차례로 읽는다."""
-    out, rows, i = [], blocks(path).get("*ELEMENT_SOLID", []), 0
+    """[(PID, 절점 수)] — 한 줄 꼴(eid pid n1..n8)과 머리 줄(eid pid) + 절점 두 줄 꼴(HEX20 — `_H20` 블록 · 2026-12-23)을 읽는다."""
+    b = blocks(path)
+    out, rows, i = [], b.get("*ELEMENT_SOLID", []) + b.get("*ELEMENT_SOLID_H20", []), 0
     while i < len(rows):
         t = rows[i].split()
         if len(t) == 2:

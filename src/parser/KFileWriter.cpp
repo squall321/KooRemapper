@@ -453,7 +453,22 @@ void KFileWriter::writeElementSection(std::ostream& file, const Mesh& mesh) {
     std::sort(sortedElements.begin(), sortedElements.end(),
               [](const auto& a, const auto& b) { return a.first < b.first; });
 
-    file << "*ELEMENT_SOLID" << '\n';
+    // ★20 절점 육면체는 `*ELEMENT_SOLID_H20` 블록으로 가른다(2026-12-23 · 사용자 결정 — Vol_I 의 옵션 이름 · 카드 줄은 아래 두 카드 꼴과 같다).
+    //   20 절점 사면체(ELFORM 27)는 육면체가 아니라 맨 블록에 남는다
+    std::vector<std::pair<int, const Element*>> plain, hex20;
+    for (const auto& se : sortedElements) {
+        const auto* all = mesh.allNodesOf(se.first);
+        const auto ef = mesh.partSolidElform.find(se.second->partId);
+        const bool cubicTet = ef != mesh.partSolidElform.end() && ef->second == 27;
+        (all && all->size() == 20 && !cubicTet ? hex20 : plain).push_back(se);
+    }
+    if (!plain.empty()) writeSolidBlock(file, mesh, plain, "*ELEMENT_SOLID");
+    if (!hex20.empty()) writeSolidBlock(file, mesh, hex20, "*ELEMENT_SOLID_H20");
+}
+
+void KFileWriter::writeSolidBlock(std::ostream& file, const Mesh& mesh, const std::vector<std::pair<int, const Element*>>& sortedElements,
+                                  const char* keyword) {
+    file << keyword << '\n';
 
     // ★2차 솔리드가 하나라도 있으면 블록 전체를 **표준 두 카드 꼴**로 쓴다 — Card 1 = EID PID · Card 2 이후 = 절점 열 칸씩
     //   (Vol_I 163572-163667). 아래 한 줄 꼴(EID PID N1..N8)은 4-8절점 요소만 받는 옛 꼴이다(Remark 4) — 2차 요소를 그

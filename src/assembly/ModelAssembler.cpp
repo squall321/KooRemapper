@@ -505,7 +505,16 @@ int cur_scanMaxSetId(const std::vector<std::string>& lines) {
 }
 }  // namespace
 
-bool ModelAssembler::loadBaseModel(const std::string& filename, bool ownEidCheck) {
+// ★리더가 잃은 요소가 있는 덱은 고치지 않는다(DF-14 · 「감지 · 경고 · 쓰기 거절」 — 2026-12-23). 예전엔 `KFileWriter` 의 길에서만 거절해 assemble 과
+//   단독 op 이 잃은 요소를 산출에서 빼고 rc 0 을 냈다
+bool ModelAssembler::readerLossRefused(const std::string& what) {
+    if (baseMesh_.readerLostElements.empty()) return false;
+    errorMessage_ = what + " " + baseMesh_.readerLossText() + " — 이대로 고치면 그 요소가 산출 덱에서 빠진다. " + baseMesh_.readerLossAdvice() +
+                    " — 출력 파일을 쓰지 않았습니다: " + baseModelPath_;
+    return true;
+}
+
+bool ModelAssembler::loadBaseModel(const std::string& filename, bool ownEidCheck, bool stripFirst) {
     // 0. `flatten_includes` — 닫힘을 펼친 덱(주 덱 옆 임시 파일)을 읽는다. 경로 기준(baseModelPath_)과 개행은 원본이다.
     include_closure::FlatDeck flat;
     if (flattenIncludes_) {
@@ -526,17 +535,13 @@ bool ModelAssembler::loadBaseModel(const std::string& filename, bool ownEidCheck
         errorMessage_ = "Failed to load base model: " + std::string(e.what());
         return false;
     }
-    // ★리더가 잃은 요소가 있는 덱은 고치지 않는다(DF-14 · 「감지 · 경고 · 쓰기 거절」 — 2026-12-23). 이 클래스는 읽은 덱을 고쳐 쓰는 데만 쓰여 읽은
-    //   자리에서 멈춘다(곁 파일을 쓰는 단계보다 앞). 예전엔 `KFileWriter` 의 길에서만 거절해 assemble 과 단독 op 이 잃은 요소를 산출에서 빼고 rc 0 을 냈다
-    if (!baseMesh_.readerLostElements.empty() && !(ownEidCheck && baseMesh_.readerShortElements == 0)) {
-        errorMessage_ = "입력 덱의 " + baseMesh_.readerLossText() + " — 이대로 고치면 그 요소가 산출 덱에서 빠진다. " + baseMesh_.readerLossAdvice() +
-                        " — 출력 파일을 쓰지 않았습니다: " + filename;
-        return false;
-    }
+    // ★잃은 요소는 읽은 자리에서 거절한다 — 이 클래스는 읽은 덱을 고쳐 쓰는 데만 쓰인다(곁 파일을 쓰는 단계보다 앞). 맨 앞이 strip 이면 부르는 쪽이
+    //   strip 들이 끝난 뒤에 판정한다(2026-12-23 · 그 strip 이 겹친 요소를 지울 수 있다)
+    baseModelPath_ = filename;
+    if (!stripFirst && !(ownEidCheck && baseMesh_.readerShortElements == 0) && readerLossRefused("입력 덱의")) return false;
 
     // 2. Read raw lines for text preservation
     rawLines_.clear();
-    baseModelPath_ = filename;
     std::ifstream file(src);
     if (!file.is_open()) {
         errorMessage_ = "Cannot open base model for raw read: " + filename;
@@ -773,7 +778,8 @@ static std::string ma_flattenHint() {
 //     셸 COMPOSITE 층(refine 의 면내 쪼갬 — 층 두께 · 각 그대로). fillet 이 변환 옵션 육면체를 사면체로 나누면 자식은 `_TET4TOTET10`(12-04)
 //   · 차수를 바꾸는 op(convert · elform 올림 · 내림) — 같은 요소다: `_ORTHO` · `_DOF` 는 키워드 · 덧카드 그대로 절점 줄만 10 · 20 · 8 절점으로.
 //     변환 옵션은 convert 가 그 차수로 바꾸면 할 일을 마쳐 옵션을 뗀다(`_TET4TOTET10` + tet10 · `_H8TOH20` + hex20 — 다른 차수(`_H8TOH27` …)면
-//     거절). 절점 수 옵션(`_H20` …)은 elform 내림이 떼고 8 절점으로(convert · 올림은 이미 2차라 거절)
+//     거절). 절점 수 옵션(`_H20` …)은 elform 내림이 떼고 8 절점으로(convert 는 이미 2차라 거절 — 옵션이 `_H20` 하나뿐인 카드는 우리가 쓰는
+//     20 절점 육면체라 옛 꼴처럼 「이미 2차」 로 세고 그대로 둔다 · 2026-12-23)
 //   · 뜻이 정해지지 않은 것(거절 — 결정 거리) — `_DOF` 의 스칼라 절점(NS)을 쪼갠 자식에 나누기 · 2차(절점 수 옵션) 요소 쪼개기 · 두께 셸
 //     변형(`_BETA` · `_COMPOSITE`) · 여러 옵션을 쌓은 꼴의 옵션 떼기(셸 COMPOSITE 의 차수 바꾸기는 12-04 부터 층 그대로 받는다). restack · merge · tetremesh · meshfix 는
 //     새 요소가 한 부모 안에 놓이지 않는다(층 경계 · 다시 나눈 사면체) — 부모가 모두 같은 키워드 · 덧카드일 때만 물려준다(uniformVariantParent · 12-04)
@@ -818,6 +824,7 @@ std::string ModelAssembler::inheritBlock(int eid, InheritOp op, const std::strin
         return std::string();
     }
     // Convert · ElformUp
+    if (kw == "*ELEMENT_SOLID_H20") return std::string();   // 우리가 쓰는 20 절점 육면체(2026-12-23) — convert 가 「이미 2차」 로 지나간다
     if (nodeCount) return kw + " — 이미 2차 요소다(절점 수 옵션)";
     if (conversion) {
         const bool tet = has("TET4TOTET10"), h20 = has("H8TOH20");
@@ -7501,15 +7508,20 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
     std::unordered_set<size_t> variantLineDrop;                    // 차수를 내린 변형 카드의 남는 절점 줄(2026-12-04)
     struct MovedCard { int eid, pid; std::vector<int> nodes; };
     std::vector<MovedCard> orderMoved;   // 키워드가 바뀐 변형 카드(변환 옵션 · 절점 수 옵션을 뗐다) — 끝에서 맨 *ELEMENT_SOLID 로
-    // ★지은 2차 솔리드(2차 offset — addedSolidAllNodes_ · 2026-12-04)는 제 *ELEMENT_SOLID 블록에 두 줄 꼴(EID PID / N1-N10 / N11-N20)로 —
-    //   한 줄 꼴 블록에 섞지 않는다(카드 줄 수는 그 PID 의 ELFORM 23 이 정한다)
+    // ★20 절점 육면체는 `*ELEMENT_SOLID_H20` 으로 쓴다(2026-12-23 · 사용자 결정 — Vol_I *ELEMENT_SOLID 의 옵션 목록에 있는 이름 · 카드 줄은 옵션 없는
+    //   옛 꼴과 같다: EID PID / N1-N10 / N11-N20). 지은 것(2차 offset — addedSolidAllNodes_ · 2026-12-04)은 제 블록에, convert · elform 이 올린 것은
+    //   그 자리에서 `_H20` 을 열고 안 바꾼 요소가 나오면 원래 키워드 줄을 다시 연다(요소 차례 그대로). 손대지 않은 옛 꼴 카드는 그대로 둔다
     // ★쪼갠 자식이 물려받은 변형(addedVariantFrom_ — 2026-12-04 · 변형 요소 물려주기 규칙) — 부모의 키워드 블록에 부모의 덧카드째. 솔리드는
     //   Card 1(EID PID) + 절점 줄(여덟 칸 — 사면체는 N4 를 겹친다) · 셸은 Card 1(EID PID N1-N4) 뒤에 덧카드(ORTHO 의 A · D · COMPOSITE 층)
     const int variantDeckFw = deckFieldWidth(rawLines_);
     auto writeAddedVariants = [&]() {
-        if (!orderMoved.empty()) {   // 차수를 바꾸며 키워드를 뗀 변형 카드 — 두 줄 꼴(EID PID / 절점 열 칸씩)
-            output << "*ELEMENT_SOLID\n";
+        // 차수를 바꾸며 키워드를 뗀 변형 카드 — 두 줄 꼴(EID PID / 절점 열 칸씩). 20 절점으로 올린 것은 `_H20` 블록, 나머지는 맨 블록에
+        for (const bool h20 : {false, true}) {
+            bool opened = false;
             for (const auto& m : orderMoved) {
+                if ((m.nodes.size() == 20) != h20) continue;
+                if (!opened) output << (h20 ? "*ELEMENT_SOLID_H20\n" : "*ELEMENT_SOLID\n");
+                opened = true;
                 output << std::setw(variantDeckFw) << m.eid << std::setw(variantDeckFw) << m.pid << "\n";
                 for (size_t k = 0; k < m.nodes.size(); ++k) {
                     output << std::setw(variantDeckFw) << m.nodes[k];
@@ -7624,15 +7636,15 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
             }
         }
     };
-    auto writeAddedSecondOrder = [&](int fw) {
+    auto writeAddedSecondOrder = [&]() {
         bool opened = false;
         for (const auto& ae : addedElements_) {
             auto it = addedSolidAllNodes_.find(ae.id);
             if (ae.isTshell || it == addedSolidAllNodes_.end() || it->second.size() != 20) continue;
-            if (!opened) { output << "*ELEMENT_SOLID\n"; opened = true; }
+            if (!opened) { output << "*ELEMENT_SOLID_H20\n"; opened = true; }
             std::array<int, 20> n20{};
             for (size_t k = 0; k < 20; ++k) n20[k] = it->second[k];
-            output << formatHex20ElementLine(ae.id, ae.pid, n20, fw) << "\n";
+            output << formatHex20ElementLine(ae.id, ae.pid, n20, variantDeckFw) << "\n";   // 접미사 없는 블록 — 덱 폭
         }
     };
 
@@ -7640,6 +7652,12 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
     // 통째로 다른 값으로 읽힌다(Vol_I 19342-19360) — 현장 사고와 같은 모양이다.
     const int deckFw = deckFieldWidth(rawLines_);
     int curSecFw = deckFw;                 // 지금 섹션의 칸 폭(키워드 접미사가 덮어쓴다)
+    std::string solidHead;                 // 지금 솔리드 블록의 원래 키워드 줄
+    bool h20Open = false;                  // 그 블록 안에서 `_H20` 을 열어 두었나
+    auto becomesH20 = [&](int eid) { return hex20Elements_.count(eid) > 0 && !baseMesh_.variantOf(eid); };   // 변형 카드는 제 갈래가 쓴다
+    auto h20Head = [&]() {
+        return std::string("*ELEMENT_SOLID_H20") + (curSecFw == deckFw ? "" : curSecFw >= 20 ? " +" : curSecFw == 10 ? " %" : " -");
+    };
     if (deckFw >= 20 && (!addedNodes_.empty() || !addedElements_.empty() ||
                          !addedShellElements_.empty() || !removedElementIds_.empty())) {
         // long 포맷(20 칸)은 *PART·*SECTION·*MAT 카드도 20 칸이라 이 쓰기 경로 전체가
@@ -7704,12 +7722,13 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
                 for (const auto& ae : addedElements_)
                     if (!ae.isTshell && !addedSolidAllNodes_.count(ae.id) && !addedVariantFrom_.count(ae.id)) { anySolidAdded = true; break; }
                 // 새로 여는 섹션은 접미사가 없다 → 덱 기본 폭으로 쓴다.
-                const int addFw = (anySolidAdded && elementTwoLineFormat) ? deckFw : curSecFw;
-                if (anySolidAdded && elementTwoLineFormat) output << "*ELEMENT_SOLID\n";
+                const bool newBlock = anySolidAdded && (elementTwoLineFormat || h20Open);
+                const int addFw = newBlock ? deckFw : curSecFw;
+                if (newBlock) output << "*ELEMENT_SOLID\n";
                 for (const auto& ae : addedElements_) {
                     if (!ae.isTshell && !addedSolidAllNodes_.count(ae.id) && !addedVariantFrom_.count(ae.id)) output << formatElementLine(ae, addFw) << "\n";
                 }
-                writeAddedSecondOrder(addFw);
+                writeAddedSecondOrder();
                 elementsInserted = true;
             }
             dropCurrentCard = false;
@@ -7742,6 +7761,16 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
                 // 헤더 꼬리글("(ten nodes format)")은 매뉴얼에 없는 관행이라 힌트로만 쓴다 —
                 // 실제 판정은 색인이 한 카드 줄 수다(아래에서 span>1 이면 두 줄 이상으로 본다).
                 elementTwoLineFormat = (upper.find("TEN NODE") != std::string::npos);
+                // 첫 카드부터 20 절점으로 올렸으면 원래 키워드 줄 자리에 `_H20` 을 쓴다(카드 없는 블록을 남기지 않는다)
+                solidHead = line;
+                size_t j = i + 1;
+                while (j < nRaw && !deckscan::isKeywordLine(rawLines_[j]) &&
+                       !(eidx.owner[j] == static_cast<int>(j) && !removedElementIds_.count(eidx.eidOf[j]))) ++j;
+                h20Open = j < nRaw && eidx.owner[j] == static_cast<int>(j) && becomesH20(eidx.eidOf[j]);
+                if (h20Open) {
+                    output << h20Head() << "\n";
+                    continue;
+                }
             } else if (upper.find("*ELEMENT_TSHELL") == 0) {
                 // 리더는 *ELEMENT_TSHELL 을 솔리드와 같은 칸(두 줄 포맷 포함)으로 읽는데
                 // 출력에서는 어느 섹션도 아니어서 지운 요소가 그대로 남아 있었다 —
@@ -7791,7 +7820,7 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
                             if (!ae.isTshell && !addedSolidAllNodes_.count(ae.id) && !addedVariantFrom_.count(ae.id))
                                 output << formatElementLine(ae, curSecFw) << "\n";
                         }
-                        writeAddedSecondOrder(curSecFw);
+                        writeAddedSecondOrder();
                     }
                     if (hasTshell && !tshellElementsInserted) {
                         output << "*ELEMENT_TSHELL\n";
@@ -8017,6 +8046,10 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
                 dropCurrentCard = true;   // 카드의 나머지 줄도 함께 지운다
                 continue;  // Skip removed element
             }
+            if (elemId > 0 && becomesH20(elemId) != h20Open) {   // 20 절점으로 올린 카드 ↔ 안 바꾼 카드 — 키워드를 바꿔 연다
+                h20Open = !h20Open;
+                output << (h20Open ? h20Head() : solidHead) << "\n";
+            }
             // ★`_ORTHO` 의 A · D 를 돌린 요소(bend · warpage — 「형상과 함께 돌린다」 · 2026-12-04) — 그 카드의 덧카드 앞 두 줄(A · D)만 돌린
             //   줄로. 덧카드는 카드의 끝 extraCards 줄이다(Card 4 · 5 · DOF 면 그 뒤 Card 6)
             if (elemId > 0 && eidx.owner[i] == (int)i && orthoRewritten_.count(elemId)) {
@@ -8128,7 +8161,7 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
                 dropCurrentCard = true;   // 옛 카드의 나머지 줄을 버린다
                 continue;
             }
-            // HEX20 conversion: replace single-line HEX8 with 3-line HEX20
+            // HEX20 conversion: replace single-line HEX8 with 3-line HEX20(위에서 연 `_H20` 블록)
             if (elemId > 0 && hex20Elements_.count(elemId)) {
                 int pid = partIdForCard(line, curSecFw, elemId);
                 output << formatHex20ElementLine(elemId, pid, hex20Elements_[elemId], curSecFw) << "\n";
@@ -8765,6 +8798,16 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
                 return false;
             }
         }
+    }
+    if (!accumulatedResults_.empty()) {   // 입력 덱이 이미 가진 초기 응력과 겹친 요소를 말한다(덱은 그대로 · 2026-12-23)
+        std::set<int> solids, shells;
+        for (const auto& er : accumulatedResults_)
+            if (er.isValid) (er.isShell ? shells : solids).insert(er.elementId);
+        initial_stress::Carried had;
+        const int fw = deckFieldWidth(rawLines_);
+        had.add(rawLines_, fw);
+        for (const auto& f : incl_.files) had.add(f.lines, fw, f.path);
+        if (const std::string w = had.doubledWhy(solids, shells, initial_stress::oneRunHow()); !w.empty()) infoMessages.push_back("[WARN] " + w);
     }
 
     // Write IGA .k include files
@@ -19918,8 +19961,23 @@ bool ModelAssembler::applyLoad(const LoadOperation& op) {
                 errorMessage_ = "load: select: tied — 파트 " + std::to_string(pid) + " 의 겉면을 찾지 못했다. 하중을 걸 면이 없어 출력 파일을 쓰지 않았습니다";
                 return false;
             }
-            // Apply direction+angle filter on tied segments
+            // 압력은 감김의 법선 반대로 민다 — 접촉의 세그먼트는 어느 쪽으로 감아도 되므로 솔리드의 면은 바깥 법선으로 맞춘다(2026-12-23 — 예전엔 감김을
+            //   그대로 옮겨 안쪽으로 감은 면이 당겨졌다). 바깥을 모르는 면(셸 · 안쪽 면)은 적힌 그대로다
             selectedFaceInfos = ld_buildFaceInfo(selectedFaces, *faces);
+            const auto outward = ld_outwardSigns(selectedFaceInfos, *faces, pid);
+            std::set<std::array<int,4>> inward;
+            for (size_t i = 0; i < outward.size(); ++i)
+                if (outward[i] < 0) inward.insert(selectedFaceInfos[i].nodeIds);
+            if (!inward.empty()) {
+                for (auto& f : selectedFaces) {
+                    if (!inward.count(f)) continue;
+                    const bool tri = f[3] == f[2];
+                    std::swap(f[1], f[f[3] == 0 || tri ? 2 : 3]);
+                    if (tri) f[3] = f[2];
+                }
+                selectedFaceInfos = ld_buildFaceInfo(selectedFaces, *faces);
+            }
+            // Apply direction+angle filter on tied segments
             if (hasDirection) {
                 auto indices = ld_filterByDirection(selectedFaceInfos, dir, lc.angle, *faces, pid);
                 if (indices.empty() && !ld_filterByDirection(ld_buildFaceInfo(tied.others, *faces), dir, lc.angle, *faces, 0).empty()) {
@@ -25886,6 +25944,8 @@ bool ModelAssembler::applyStrip(const StripOperation& op) {
             errorMessage_ = "strip: 남은 카드를 다시 읽지 못했다 — " + std::string(e.what());
             return false;
         }
+        // 겹쳐 잃었던 요소가 이제 보인다 — `*PART` 카드가 없는 그 PID 도 차지한 번호다(loadBaseModel 과 같은 규칙)
+        for (const auto& [eid, e] : baseMesh_.elements) { (void)eid; maxPartId_ = std::max(maxPartId_, e.partId); }
     }
 
     char buf[256];

@@ -2,7 +2,9 @@
 #pragma once
 
 #include <cstdio>
+#include <set>
 #include <string>
+#include <vector>
 
 namespace KooRemapper {
 namespace initial_stress {
@@ -37,6 +39,27 @@ inline std::string shellCard1(long long eid) {
     std::snprintf(buf, sizeof(buf), "%10lld%10d%10d%10d%10d%10d%10d%10d", eid, 1, 2, 0, 0, 0, 0, 0);
     return buf;
 }
+
+// 응력을 한 벌로 쓰는 법 — 응력을 더해 쓰는 op 들이 함께 쓰는 글
+inline const char* oneRunHow() {
+    return "한 벌로 쓰려면 앞 단계와 이번 단계를 한 assemble 의 operations 에 차례로 적어, 초기 응력이 없던 처음 덱에서 한 번에 돌린다"
+           "(요소마다 두 응력을 더한 카드 한 장이 나온다)";
+}
+
+// ★한 요소에 초기 응력 카드가 두 벌(2026-12-23 · 사용자 결정 「경고한다」) — 이미 카드를 가진 덱에 응력을 쓰는 op 을 또 돌리면 새 카드가 더해진다. 덱은 그대로 쓰고
+// 몇 개 요소가 그런지와 한 번에 돌리는 법을 말한다(솔버가 둘을 더하는지 하나만 쓰는지는 재지 않았다). 응력을 쓰는 길이 모두 이 표를 쓴다
+struct Carried {
+    std::set<int> solid, shell;   // 덱에 이미 있는 카드의 요소(솔리드 1 과 셸 1 은 다른 요소다)
+    int unread = 0;               // 요소를 읽지 못한 블록 — 세트로 적은 카드(`_SET`) · 길이가 맞지 않는 블록
+    std::string file;             // 그런 카드가 든 첫 인클루드(없으면 빈 글)
+    // 덱 줄(첫 *END 앞)을 훑어 더한다. file 은 인클루드의 이름(주 덱이면 빈 글)
+    void add(const std::vector<std::string>& lines, int deckFw, const std::string& file = std::string());
+    // 이번에 쓴 요소와 겹치면 경고 글, 아니면 빈 글. how 는 한 벌로 쓰는 법
+    std::string doubledWhy(const std::set<int>& solids, const std::set<int>& shells, const std::string& how) const;
+};
+
+// 덱 파일(과 그 인클루드 닫힘)을 읽어 같은 것을 답한다 — 덱 줄을 들고 있지 않은 단독 op(squeeze · prestress)이 쓴다. 솔리드만 쓴다
+std::string doubledInDeck(const std::string& deckPath, const std::set<int>& solids, const std::string& how);
 
 }  // namespace initial_stress
 }  // namespace KooRemapper

@@ -293,7 +293,8 @@ def flips(binary, d):
             # 출력 거울은 부피를 바꾸지 않는다(입력 거울은 요소가 다른 자리로 간다 — 온 부피만)
             v = vols(P, E)
             ok = ok and (same(v, ref) if not any("input" in x for x in f) else abs(sum(v.values()) - sum(ref.values())) < 1e-3 * abs(sum(ref.values())))
-            ok = ok and all(E[e][0] == E0[e][0] and sorted(E[e][1]) == sorted(E0[e][1]) for e in E)
+            kw_ok = lambda a, b: a == b or (s == "hex20" and a == "*ELEMENT_SOLID_H20")   # 메시에서 새로 쓰는 20 절점 육면체(2026-12-23)
+            ok = ok and all(kw_ok(E[e][0], E0[e][0]) and sorted(E[e][1]) == sorted(E0[e][1]) for e in E)
             check("A ★%s · %s — 부호 있는 부피 양수 · 중간절점 제자리 · 부피 같음" % (s, label), ok,
                   "rc %d · 음수 %d · 중간 %d / %d\n%s" % (rc, len(neg), len(bad), len(E), out[-200:]))
             if s in ("hex", "hex20", "hex20_kw", "ortho"):
