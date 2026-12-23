@@ -13,6 +13,7 @@
 #include "export/ExportModel.h"
 #include "parser/DeckWriter.h"
 #include "parser/OutputGuard.h"
+#include "util/MidNodeOrder.h"          // 옛 차례 10 절점 사면체 경고 한 줄
 
 #include <charconv>
 #include <fstream>
@@ -88,7 +89,7 @@ const char* typeWord(Set::Kind k) {
 void writeNodes(const Model& m, Tsv& t) {
     std::unordered_map<int, const NodeFix*> fixed;
     for (const NodeFix& f : m.nodeFix) fixed.emplace(f.node, &f);
-    for (const Node& n : m.nodes) {
+    for (const auto& n : m.nodes) {
         const auto it = fixed.find(n.id);
         const int tc = it == fixed.end() ? 0 : it->second->tc, rc = it == fixed.end() ? 0 : it->second->rc;
         t.row(static_cast<size_t>(n.id));
@@ -215,6 +216,7 @@ int runMeshTables(const std::string& yamlFile, ConsoleOutput& console) {
     o << "]}\n";
     if (!deck_write::finish(o, js, &why)) { console.error("[meshtables] JSON 쓰기가 멈췄다: " + why); return 1; }
     for (const auto& n : notes) console.warning("[meshtables] " + n.second);
+    if (const std::string w = midorder::tet10OrderWarning(model); !w.empty()) console.warning("[meshtables] " + w);
     console.info("[meshtables] nodes " + std::to_string(counts[0]) + " · elements " + std::to_string(counts[1]) + " · set_members " + std::to_string(counts[2]));
     console.success("[meshtables] Tables -> " + output + "_nodes.tsv · _elements.tsv · _set_members.tsv");
     return 0;

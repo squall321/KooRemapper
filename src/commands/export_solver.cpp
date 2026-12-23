@@ -12,6 +12,7 @@
 #include "export/ExportTarget.h"
 #include "parser/DeckWriter.h"
 #include "parser/OutputGuard.h"
+#include "util/MidNodeOrder.h"          // 옛 차례 10 절점 사면체 경고 한 줄
 #include "util/StagedWrite.h"
 #include "util/StrictJson.h"
 #include "util/Utf8.h"
@@ -336,6 +337,7 @@ int runExportSolver(const std::string& yamlFile, ConsoleOutput& console) {
         if (ours && std::remove(second.c_str()) == 0) console.info("앞 실행의 하중 파일을 지웠다(이 덱에는 하중이 없다): " + second);
         else if (ours) console.warning("앞 실행의 하중 파일을 지우지 못했다 — 이 덱의 것이 아니다: " + second);
     }
+    if (const std::string w = midorder::tet10OrderWarning(c.model); !w.empty()) console.warning("[export_solver] " + w);
     console.success("Output: " + c.output);
     if (!loads.empty()) console.info("하중 파일: " + second + " — .cdb 다음에 읽는다(ANSYS Mechanical 에서는 명령 개체에 붙인다)");
     console.info("Report: " + c.report);

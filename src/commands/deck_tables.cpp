@@ -25,6 +25,7 @@
 #include "parser/KFileReader.h"
 #include "parser/MaterialIds.h"
 #include "parser/OutputGuard.h"
+#include "util/MidNodeOrder.h"          // 옛 차례 10 절점 사면체 경고 한 줄
 #include "util/StrictJson.h"
 #include "util/Utf8.h"
 #include "util/YamlComment.h"
@@ -478,6 +479,7 @@ int runDeckTables(const std::string& yamlFile, ConsoleOutput& console) {
         return 1;
     }
     if (!closure.complete()) console.warning("[decktables] 인클루드를 다 읽지 못했다 — 그 안의 카드는 표에 없다(notes)");
+    if (const std::string w = midorder::tet10OrderWarning(model); !w.empty()) console.warning("[decktables] " + w);
     console.info("[decktables] " + counts);
     console.success("[decktables] Tables -> " + outPath);
     return 0;
