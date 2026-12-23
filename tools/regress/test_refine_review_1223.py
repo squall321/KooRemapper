@@ -145,7 +145,8 @@ def part_b(box):
     check("그 블록의 모자란 카드는 센다 — rc 1 · 1개 · 첫 요소 2", rc == 1 and not o and "요소 카드 1개" in log and "첫 요소 2" in log, (rc, last(log, "ERROR")))
     two = good.replace("*END", "*ELEMENT_TSHELL\n%8d%8d\n" % (7, 1) + "".join("%8d" % v for v in range(9, 17)) + "\n*END")
     rc, o, log = box.run(two, refine())
-    check("두께 셸을 두 줄로 적은 꼴은 세지 않는다(예전 그대로 rc 0)", "ELEMENT_TSHELL" in two and rc == 0 and o and "모자란" not in log, (rc, last(log, "ERROR")))
+    check("두께 셸을 두 줄로 적은 꼴도 센다(2026-12-23 · 사용자 결정 「멈추고 말한다」) — rc 1 · 1개 · 첫 요소 7 · 까닭",
+          "ELEMENT_TSHELL" in two and rc == 1 and not o and "요소 카드 1개" in log and "첫 요소 7" in log and "*ELEMENT_TSHELL 을 두 줄" in log, (rc, last(log, "ERROR")))
     zero = "\n" + "%8d" % 0 * 12
     three = good.replace("%8d%8d" % (1, 1) + "".join("%8d" % v for v in HEX), "%8d%8d\n" % (1, 1) + "".join("%8d" % v for v in HEX + (0, 0)) + zero)
     three = three.replace(line, "%8d%8d\n" % (2, 1) + "".join("%8d" % v for v in range(9, 17)) + "%8d%8d" % (0, 0) + zero)

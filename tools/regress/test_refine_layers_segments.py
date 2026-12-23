@@ -558,6 +558,37 @@ def part_c(box):
     check("단독 refine 도 rc 1", rc == 1 and not o and "PID 7" in log, (rc, last(log, "ERROR")))
 
 
+# ── [D] 두 줄로 적은 *ELEMENT_TSHELL ──
+def part_d(box):
+    print("\n[D] 두 줄로 적은 *ELEMENT_TSHELL — rc 1 · 줄 수 · info 는 [WARN]")
+    N = {**CUBE, **{8 + i: (x + 3, y, z) for i, (x, y, z) in CUBE.items()}, **{16 + i: (x + 6, y, z) for i, (x, y, z) in CUBE.items()}}
+    good = deck(N, [("*ELEMENT_SOLID", 1, [HEX]), ("*ELEMENT_TSHELL", 3, [tuple(range(9, 17)), tuple(range(17, 25))])])
+    a, b = ("%8d%8d" % (k, 3) + "".join("%8d" % v for v in r) for k, r in ((2, range(9, 17)), (3, range(17, 25))))
+    assert a in good and b in good
+    split = lambda s: s[:16] + "\n" + s[16:]
+    cases = [("둘 다 두 줄", good.replace(a, split(a)).replace(b, split(b)), 2, 2), ("하나만 두 줄", good.replace(b, split(b)), 1, 3),
+             ("절점 줄이 열 칸(끝의 두 칸 0)", good.replace(b, split(b) + "%8d%8d" % (0, 0)), 1, 3),
+             ("쉼표로 적은 두 줄", good.replace(b, "3,3\n17,18,19,20,21,22,23,24"), 1, 3)]
+    for name, text, n, first in cases:
+        for op, y in (("refine", refine()), ("split", "  - type: split\n    direction: z\n    divisions: 2\n")):
+            rc, o, log = box.run(text, y)
+            e = " ".join(x for x in log.splitlines() if "ERROR" in x)
+            check("%s · %s — rc 1 · 산출 없음 · 요소 카드 %d개 · 첫 요소 %d · PID 3 · 두 줄 꼴 %d개" % (name, op, n, first, n),
+                  rc == 1 and not o and all(w in e for w in ("요소 카드 %d개" % n, "첫 요소 %d" % first, "PID 3", "*ELEMENT_TSHELL 을 두 줄", "것 %d개" % n, "한 줄")), (rc, e[:400]))
+        for cmd, arg in (("info", "m.k"), ("modelmeta", "c.yaml")):
+            rc, log = box.cmd(text, cmd, arg, conf="model: m.k\noutput: mm\ndetect: false\n")
+            w = [x for x in log.splitlines() if "[WARN]" in x and "두 줄" in x and "것 %d개" % n in x]
+            check("%s · %s — rc 0 · [WARN] 한 줄" % (name, cmd), rc == 0 and len(w) == 1, (rc, last(log, "WARN")))
+    rc, o, log = box.run(good, refine())
+    check("한 줄로 적은 덱은 그대로 rc 0 · 두께 셸 자식 16", rc == 0 and o and sum(e[0] == "*ELEMENT_TSHELL" for e in read(o)[1]) == 16 and "모자란" not in log, (rc, last(log, "ERROR")))
+    short = good.replace(b, b[:-16])   # 절점 여섯만 — 두 줄 꼴이 아니라 그냥 모자란 카드
+    rc, o, log = box.run(short, refine())
+    check("절점이 모자란 한 줄짜리 두께 셸 — rc 1 · 두 줄 꼴이라 말하지 않는다", rc == 1 and not o and "요소 카드 1개" in log and "두 줄" not in log, (rc, last(log, "ERROR")))
+    solid = good.replace("%8d%8d" % (1, 1) + "".join("%8d" % v for v in HEX), "%8d%8d\n" % (1, 1) + "".join("%8d" % v for v in HEX))
+    rc, o, log = box.run(solid, refine())
+    check("두 줄로 적은 *ELEMENT_SOLID 는 전과 같이 읽는다(rc 0 · 솔리드 8)", solid != good and rc == 0 and o and sum(e[0] == "*ELEMENT_SOLID" for e in read(o)[1]) == 8, (rc, last(log, "ERROR")))
+
+
 def bary(p, v):
     e1, e2, r = sub(v[1], v[0]), sub(v[2], v[0]), sub(p, v[0])
     a, b, c, d, e = dot(e1, e1), dot(e1, e2), dot(e2, e2), dot(e1, r), dot(e2, r)
@@ -588,7 +619,7 @@ def main():
         return 2
     box = Box(os.path.abspath(sys.argv[1]))
     try:
-        for part in (part_a, part_b, part_c,):
+        for part in (part_a, part_b, part_c, part_d):
             part(box)
     finally:
         shutil.rmtree(box.d, ignore_errors=True)

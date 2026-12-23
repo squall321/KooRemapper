@@ -1125,7 +1125,7 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
     mmLostElements -= mesh.readerShortElements;
     if (mesh.readerShortElements > 0)
         console.warning("[modelmeta] 절점 칸이 모자란 요소 카드 " + std::to_string(mesh.readerShortElements) + "개를 리더가 담지 못했다(첫 요소 " +
-                        std::to_string(mesh.readerShortFirstEid) + ") — 요소 수와 파트 값에서 그 요소가 빠진다");
+                        std::to_string(mesh.readerShortFirstEid) + ")" + mesh.twoLineTshellText() + " — 요소 수와 파트 값에서 그 요소가 빠진다");
     if (mmLostElements > 0)
         console.warning("[modelmeta] 요소 번호가 겹쳐 리더가 앞 정의 " + std::to_string(mmLostElements) + "개를 잃었다 — 요소가 하나도 남지 "
                         "않은 파트 " + std::to_string(mmPartsMissing) + "개는 parts 목록에 없다. 솔리드 · 셸처럼 족을 건넌 겹침은 LS-DYNA 는 "

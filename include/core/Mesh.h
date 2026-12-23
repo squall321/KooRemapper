@@ -142,6 +142,9 @@ public:
     // 버려 그 요소가 산출에서 빠지고, op 이 그 번호를 새 요소에 다시 썼다
     size_t readerShortElements = 0;
     int readerShortFirstEid = 0;
+    // 위 수에 든 것 가운데 두 줄(「EID PID」 · 절점 줄)로 적은 `*ELEMENT_TSHELL`(2026-12-23 · 사용자 결정) — 두께 셸은 두 줄 꼴이 없다(LS-DYNA 도 둘째
+    // 줄을 다음 카드로 읽는다)
+    size_t readerTwoLineTshells = 0;
     // ★리더가 표준 꼴(N3 = N4 · N7 = N8)로 돌려 담은 쐐기 — 요소 번호 → 돌린 칸 수(카드의 k 째 칸 = 담은 (k + 4 − 돌린 칸) % 4 째). 카드의 칸
     // 차례가 요소 좌표계(N1 → N2 · 재질축 AOPT 0)를 정하므로 자식을 짓는 refine 이 `cardNodes` 로 되돌려 읽는다(2026-12-23). 안 돌린 쐐기는 없다
     std::unordered_map<int, int> wedgeTurns;
@@ -484,6 +487,7 @@ public:
         for (const auto& [pid, n] : src.readerLostElements) readerLostElements[pid] += n;
         if (readerShortElements == 0) readerShortFirstEid = src.readerShortFirstEid;
         readerShortElements += src.readerShortElements;
+        readerTwoLineTshells += src.readerTwoLineTshells;
     }
 
     // 리더가 잃은 요소를 말하는 글(DF-14) — 없으면 빈 글. 거절 · 경고가 이 글을 함께 쓴다(덱을 쓰는 KFileWriter · assemble · rebind · 그림)
@@ -499,10 +503,14 @@ public:
         std::string text, first;
         if (total > readerShortElements) text = "요소 번호가 겹쳐 리더가 앞 정의 " + std::to_string(total - readerShortElements) + "개를 잃었다";
         if (readerShortElements > 0) {
-            text += (text.empty() ? "" : " · ") + ("절점 칸이 모자란 요소 카드 " + std::to_string(readerShortElements) + "개를 리더가 담지 못했다");
+            text += (text.empty() ? "" : " · ") + ("절점 칸이 모자란 요소 카드 " + std::to_string(readerShortElements) + "개를 리더가 담지 못했다") + twoLineTshellText();
             first = "모자란 카드의 첫 요소 " + std::to_string(readerShortFirstEid) + " · ";
         }
         return text + "(" + first + "잃은 요소의 PID " + pids + ")";
+    }
+    // 두 줄로 적은 두께 셸의 수 — 위 글과 info · modelmeta 의 경고가 나눠 쓴다(없으면 빈 글)
+    std::string twoLineTshellText() const {
+        return readerTwoLineTshells == 0 ? "" : " — 그 가운데 *ELEMENT_TSHELL 을 두 줄(「EID PID」 와 절점 줄)로 적은 것 " + std::to_string(readerTwoLineTshells) + "개";
     }
     // 그 잃음을 푸는 법 — 위 글 뒤에 붙인다
     std::string readerLossAdvice() const {
@@ -511,7 +519,9 @@ public:
         std::string s;
         if (total > readerShortElements)
             s = "솔리드 · 셸처럼 족을 건넌 겹침은 LS-DYNA 는 받지만 이 도구는 한 표로 읽는다 — 겹친 번호를 옮긴 덱으로 다시 돌린다(info 가 겹친 블록을 짚는다)";
-        if (readerShortElements > 0) s += std::string(s.empty() ? "" : " · ") + "모자란 카드는 절점 칸을 다 채운 덱으로 다시 돌린다";
+        if (readerShortElements > readerTwoLineTshells) s += std::string(s.empty() ? "" : " · ") + "모자란 카드는 절점 칸을 다 채운 덱으로 다시 돌린다";
+        if (readerTwoLineTshells > 0)
+            s += std::string(s.empty() ? "" : " · ") + "두께 셸은 두 줄 꼴이 없다(LS-DYNA 도 둘째 줄을 다음 카드로 읽는다) — 한 줄(EID PID N1 … N8)로 적은 덱으로 다시 돌린다";
         return s;
     }
 
@@ -553,6 +563,7 @@ public:
         readerLostElements.clear();
         readerShortElements = 0;
         readerShortFirstEid = 0;
+        readerTwoLineTshells = 0;
         wedgeTurns.clear();
         elementVariants.clear();
         elementScalarNodes.clear();

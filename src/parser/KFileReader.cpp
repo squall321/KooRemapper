@@ -47,17 +47,19 @@ static void addReadElement(Mesh& mesh, const Element& e, int turn = 0) {
 
 // ★절점 칸이 모자라 담지 못하는 요소 카드(2026-12-23) — 잃은 요소로 센다(`Mesh::readerLostElements` — 덱을 쓰는 op 은 거절한다). 예전엔 말없이
 //   버려 그 요소가 산출에서 빠지고, 새 요소가 그 번호를 다시 썼다. 첫 두 칸이 번호(숫자뿐)인 줄만 센다 — 제목 줄 · 두께 같은 실수 줄은 요소가 아니다
-//   uncounted — `_TITLE` 블록의 첫 줄(제목이 숫자로 시작해도 카드가 아니다) · 두 줄로 적은 두께 셸의 둘째 줄(아래 F4 — 아직 예전대로 말없이 건넌다)
-static void countShortElement(Mesh& mesh, const std::vector<std::string>& tokens, bool uncounted) {
-    if (uncounted) return;
+//   uncounted — `_TITLE` 블록의 첫 줄(제목이 숫자로 시작해도 카드가 아니다) · 두 줄로 적은 두께 셸의 둘째 줄(첫 줄에서 이미 셌다 — 아래 F4)
+//   센 줄이면 참
+static bool countShortElement(Mesh& mesh, const std::vector<std::string>& tokens, bool uncounted) {
+    if (uncounted) return false;
     auto id = [](const std::string& t) {
         return !t.empty() && t.size() <= 10 && t.find_first_not_of("0123456789") == std::string::npos ? std::stoll(t) : 0LL;
     };
-    if (tokens.size() < 2) return;
+    if (tokens.size() < 2) return false;
     const long long eid = id(tokens[0]), pid = id(tokens[1]);
-    if (eid <= 0 || pid <= 0 || eid > INT_MAX || pid > INT_MAX) return;
+    if (eid <= 0 || pid <= 0 || eid > INT_MAX || pid > INT_MAX) return false;
     if (mesh.readerShortElements++ == 0) mesh.readerShortFirstEid = static_cast<int>(eid);
     ++mesh.readerLostElements[static_cast<int>(pid)];
+    return true;
 }
 
 // ★6 절점 삼각형 셸의 옛 꼴(2026-12-05 · 사용자 결정 G3) — 이 도구가 2026-12-05 전에 쓴 「N1 N2 N3 m12 m23 m31 0 0」(N4 ≠ N3 이고 N5 · N6 은 양수 ·
@@ -817,7 +819,7 @@ bool KFileReader::parseElementSolidSection(std::ifstream& file) {
     std::streamoff pos = file.tellg();   // 다음 줄의 자리 — 줄마다 tellg 하지 않는다(getlineTracked)
     int elementCount = 0;
     bool uncountedNext = currentKeyword_.find("_TITLE") != std::string::npos;   // 다음 줄은 모자란 카드로 세지 않는다
-
+    bool tshellIds = false;   // 앞 줄이 「EID PID」 뿐인 두께 셸 카드였다
 
     while (true) {
         lastPos = pos;  // Save position BEFORE reading line
@@ -846,6 +848,13 @@ bool KFileReader::parseElementSolidSection(std::ifstream& file) {
 
         const bool uncounted = uncountedNext;
         uncountedNext = false;
+        const bool afterIds = tshellIds;
+        tshellIds = false;
+        if (afterIds) {   // 앞 줄이 「EID PID」 — 이 줄이 절점 줄(「N1 … N8」 · 뒤에 0 둘을 단 솔리드의 둘째 줄 꼴)이면 두 줄로 적은 두께 셸이다
+            const auto t = tokenize(line);
+            if (t.size() < 4 ? line.size() > static_cast<size_t>(sectionFieldWidth()) * 7 : t.size() < 10 || (t[8] == "0" && t[9] == "0"))
+                ++mesh_.readerTwoLineTshells;
+        }
 
         // Parse element data
         // LS-DYNA supports two formats:
@@ -938,7 +947,10 @@ bool KFileReader::parseElementSolidSection(std::ifstream& file) {
             //   카드다 — LS-DYNA 와 정본 카드 걸음(elementCardSpan)이 그렇게 읽는다). 예전엔 솔리드처럼 두 줄로 읽어 리더만 요소를 보고
             //   걸음 · LS-DYNA 와 갈렸다(2026-12-04 · 사용자 결정 「열셋 모두 고친다」 F4 — info --strict 는 그 줄을 「파트 N 이 정의되지
             //   않았다」 로 냈는데 op 은 그 요소를 고쳐 썼다)
+            //   ★그 요소는 잃은 요소로 센다(2026-12-23 · 사용자 결정 「멈추고 말한다 — 다른 『못 읽은 요소』 와 같이 종료 코드 1로 멈추고, 몇 줄이
+            //   그런 꼴인지 말합니다. info는 경고만 냅니다」) — 전엔 12-04 부터 말없이 버렸다. 뒤에 절점 줄(네 칸에서 아홉 칸)이 오면 「두 줄로 적은 꼴」 이다
             else if (tshell && tokens.size() >= 2 && tokens.size() <= 3) {
+                tshellIds = countShortElement(mesh_, tokens, uncounted && !afterIds);
                 uncountedNext = true;
                 continue;
             }

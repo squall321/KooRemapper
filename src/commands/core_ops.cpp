@@ -1889,7 +1889,7 @@ int runInfo(const std::string& meshFile, const ConsoleOutput& console, bool stri
         // 절점 칸이 모자란 요소 카드(2026-12-23) — 리더가 담지 못한다. 위 Elements 에서 빠지고, 덱을 쓰는 op 은 이 덱을 거절한다(DF-14)
         if (mesh.readerShortElements > 0)
             console.warning("절점 칸이 모자란 요소 카드 " + std::to_string(mesh.readerShortElements) + "개를 리더가 담지 못했다(첫 요소 " +
-                            std::to_string(mesh.readerShortFirstEid) + ") — 위 Elements 에서 빠진 수다 · 덱을 쓰는 op 은 이 덱을 거절한다");
+                            std::to_string(mesh.readerShortFirstEid) + ")" + mesh.twoLineTshellText() + " — 위 Elements 에서 빠진 수다 · 덱을 쓰는 op 은 이 덱을 거절한다");
         // 족을 건너 같은 요소 번호(셸 1 · 솔리드 1) — LS-DYNA 는 족마다 번호를 따로 두어 받으므로 단정하지 않는다(rc · --strict 와 무관).
         // 이 도구의 리더는 한 표로 합쳐 뒤 정의만 남긴다 — 위 Elements 가 적고, 덱을 쓰는 op 은 이 덱을 거절한다(DF-14). ⚠ 항목 줄은 플랫폼이 미정의
         // 참조로 집어 가지 않게 `  알림 line N …` 꼴이다(`kfile_inspect._RE_REF_ITEM` 은 `  line` 으로 시작하는 줄을 읽는다)
