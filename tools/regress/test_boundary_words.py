@@ -126,7 +126,7 @@ def main():
                 return rc, "".join(got[0][k:k + 10].strip() or "0" for k in range(20, 80, 10)) if len(got) == 1 else None, [l for l in log.splitlines() if "[WARN]" in l], text, log
 
             bad = []
-            for cells, want in (({"dofx": 1}, "100000"), ({"dofz": 1, "dofrx": 1}, "001100"), ({"dofx": 1, "dofy": 1, "dofz": 1, "dofrx": 0}, "111000"), ({"dofrz": 1}, "000001")):
+            for cells, want in (({"dofx": 1}, "100000"), ({"dofz": 1, "dofrx": 1}, "001100"), ({"dofx": 1, "dofy": 1, "dofz": 1, "dofrx": 0}, "111000"), ({"dofry": 1}, "000010"), ({"dofrz": 1}, "000001")):
                 for sel in ({}, {"select": "all"}):
                     rc, flags, warn, text, log = spc(dict(face, **cells, **sel))
                     if (rc, flags) != (0, want) or warn or text != spc(dict(face, dof="custom", **cells, **sel))[3]:

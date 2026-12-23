@@ -289,17 +289,19 @@ def main():
         write("fmat.k", "*KEYWORD\n" + el(1) + "*END\n")
         write("fn.k", fm.replace(el(1), el(9)))
 
-        def chain(flat, extra=""):
-            for f in ("c.k", "c.dynain"):
+        os.makedirs(os.path.join(d, "sub"), exist_ok=True)
+
+        def chain(flat, extra="", at=""):
+            for f in (at + "c.k", at + "c.dynain"):
                 if os.path.exists(os.path.join(d, f)):
                     os.remove(os.path.join(d, f))
-            write("c.yaml", "bent: demo_bent.k\nflat: %s\noutput: c.k\n%sprestress:\n  enabled: true\n  output: c.dynain\n" % (flat, extra))
+            write("c.yaml", "bent: demo_bent.k\nflat: %s\noutput: %sc.k\n%sprestress:\n  enabled: true\n  output: %sc.dynain\n" % (flat, at, extra, at))
             r = subprocess.run([b, "map", "c.yaml"], cwd=d, capture_output=True, text=True, errors="replace", timeout=120)
-            return r.returncode, r.stdout + r.stderr, stress(os.path.join(d, "c.k")) if os.path.exists(os.path.join(d, "c.dynain")) else []
+            return r.returncode, r.stdout + r.stderr, stress(os.path.join(d, at + "c.k")) if os.path.exists(os.path.join(d, at + "c.dynain")) else []
 
-        for what, extra in (("평판이 기준", ""), ("뒤집은 임시 사본이 기준", "flip_x: true\n")):
-            rc0, l0, want2 = chain("fm.k", extra)
-            rc, log, got = chain("fi.k", extra)
+        for what, extra, at in (("평판이 기준", "", ""), ("뒤집은 임시 사본이 기준", "flip_x: true\n", ""), ("임시 사본이 평판과 다른 폴더에 — 인클루드는 평판의 자리에서", "flip_x: true\n", "sub/")):
+            rc0, l0, want2 = chain("fm.k", extra, at)
+            rc, log, got = chain("fi.k", extra, at)
             check("★map 고리(%s) — 평판의 인클루드에 있는 재질을 읽는다" % what, r.returncode == rc0 == rc == 0 and got == want2 and got, (rc0, rc, len(got), len(want2), (l0 + log)[-400:]))
         rc, log, got = chain("fn.k")
         check("★map 고리 — 파트의 재질이 없으면 rc 1 · `prestress:` 아래 E · nu 안내 · dynain 없음", rc == 1 and not got and "`prestress:`" in err(log), (rc, len(got), log[-400:]))
