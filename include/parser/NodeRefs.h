@@ -91,13 +91,16 @@ std::vector<SetLine> interpolationSets(const std::vector<std::string>& lines, co
 //   SetNodeColumn  — `*SET_NODE_COLUMN` Card 2b 칸 1                                        234448-234512
 //   SetNodeGeneral — `*SET_NODE_GENERAL` 의 OPTION 이 NODE·DNODE 인 줄의 E1..E7(칸 2-8)          234634-234779
 //   SetSegment     — `*SET_SEGMENT` 멤버 줄 칸 1-4 = N1..N4                                    235953-236060
+//   SetSegmentGeneral — `*SET_SEGMENT_GENERAL` 의 OPTION 이 SEG·DSEG 인 줄의 E1..E4(칸 2-5)       236199-236330
 //   HistoryNode    — `*DATABASE_HISTORY_NODE` Card 1a 칸 1-8                                  122112-122180
-//   None           — 목록이 아니다. `_ADD`·`_INTERSECT`(멤버가 세트 ID) · `_GENERATE`(범위) · `_GENERAL` 세그먼트(옵션 줄) …
-enum class ListCard { None, SetNodeList, SetNodeColumn, SetNodeGeneral, SetSegment, HistoryNode };
+//   None           — 목록이 아니다. `_ADD`·`_INTERSECT`(멤버가 세트 ID) · `_GENERATE`(범위) …
+enum class ListCard { None, SetNodeList, SetNodeColumn, SetNodeGeneral, SetSegment, SetSegmentGeneral, HistoryNode };
 // 이 키워드(대문자 · 칸폭 접미사 뗌)가 어느 목록 카드인가 — 세트 분류는 `deckscan::classifySetNode` 를 따른다.
 ListCard listCardOf(const std::string& kw);
 // 그 목록 카드의 멤버 줄에서 절점인 칸(0-기반).
 const std::vector<int>& listCardFields(ListCard c);
+// `_GENERAL` 세트의 그 멤버 줄(칸 1 = OPTION)이 절점을 적은 줄인가 — 나머지 목록 카드는 늘 참이다.
+bool generalNodeRow(ListCard c, const std::vector<std::string>& fields);
 // 첫 멤버 줄 앞에 오는 데이터 줄 수 — 세트·세그먼트는 [제목] + Card 1(SID …), 이력은 0.
 size_t listCardHeader(ListCard c, const std::string& kw);
 

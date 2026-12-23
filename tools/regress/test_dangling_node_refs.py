@@ -96,6 +96,8 @@ FAMILIES = [
     ("DATABASE_HISTORY_NODE", "*DATABASE_HISTORY_NODE", ["%10d%10s" % (1, "N")]),
     ("CONSTRAINED_NODAL_RIGID_BODY(PNODE)", "*CONSTRAINED_NODAL_RIGID_BODY", ["%10d%10d%10d%10s" % (90, 0, 50, "N")]),
     ("DEFINE_COORDINATE_NODES", "*DEFINE_COORDINATE_NODES", ["%10d%10d%10d%10s" % (7, 1, 2, "N")]),
+    ("SET_SEGMENT_GENERAL(SEG)", "*SET_SEGMENT_GENERAL", ["%10d" % 65, "%10s%10d%10d%10d%10s" % ("SEG", 1, 2, 5, "N")]),
+    ("SET_SEGMENT_GENERAL(DSEG)", "*SET_SEGMENT_GENERAL", ["%10d" % 66, "%10s%10d" % ("PART", 1), "%10s%10d%10d%10d%10s" % ("DSEG", 1, 2, 5, "N")]),
 ]
 
 
@@ -214,7 +216,8 @@ def main():
             L = list(src)
             L[endi:endi] = ["*SET_NODE_LIST", "%10d" % 77, "".join("%10d" % n for n in ids[:8]),
                             "*BOUNDARY_SPC_NODE", "%10d%10d%10d%10d%10d" % (ids[0], 0, 1, 1, 1),
-                            "*DATABASE_HISTORY_NODE", "".join("%10d" % n for n in ids[:2])]
+                            "*DATABASE_HISTORY_NODE", "".join("%10d" % n for n in ids[:2]),
+                            "*SET_SEGMENT_GENERAL", "%10d" % 78, "%10s" % "SEG" + "".join("%10d" % n for n in ids[:4])]
             write(os.path.join(d, name), "\n".join(L) + "\n")
 
         with_refs("mf_free.k", corners)
@@ -237,7 +240,7 @@ def main():
                     on = (l.strip().upper() == kw)
                     continue
                 if on and l.strip() and not l.startswith("$"):
-                    out.append([int(x) for x in l.split()])
+                    out.append([int(x) for x in l.split() if x != "SEG"])
             return out
 
         # ★재결속(2026-10-16) — 지울 절점을 가리키는 칸은 **같은 자리의 새 절점**으로 바꿔 쓴다. 판 꼭짓점은 gmsh 가
@@ -254,6 +257,9 @@ def main():
                   len(old_set) == len(new_set) and all(src_xyz[o] == dst_xyz[n] for o, n in zip(old_set, new_set)) and
                   not any(o in dst_xyz for o in old_set), (old_set, new_set))
             spc = members(os.path.join(d, "mf_free_out.k"), "*BOUNDARY_SPC_NODE")[0][0]
+            old_seg, new_seg = [members(os.path.join(d, f), "*SET_SEGMENT_GENERAL")[1] for f in ("mf_free.k", "mf_free_out.k")]
+            check("D-2b ★*SET_SEGMENT_GENERAL 의 SEG 줄도 같은 자리 새 절점으로(예전엔 지운 번호가 남았다)",
+                  len(new_seg) == 4 and [src_xyz[o] for o in old_seg] == [dst_xyz.get(n) for n in new_seg], (old_seg, new_seg))
             check("D-3 SPC 도 같은 자리 새 절점으로", dst_xyz.get(spc) == src_xyz[corners[0]], (spc, corners[0]))
             rc2, out2 = run(binary, d, "info", "mf_free_out.k", "--strict")
             check("D-4 그 산출이 `info --strict` 를 통과한다", rc2 == 0 and not node_items(out2), (rc2, out2[-300:]))

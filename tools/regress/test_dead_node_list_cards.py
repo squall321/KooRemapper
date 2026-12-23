@@ -19,6 +19,8 @@
   C 절 — 보 `_WARPAGE` · `_ELBOW` 는 칸 자리를 몰라 그 블록의 정수를 다 보았다(EID 가 지운 절점 번호와 같으면 거짓으로 적었다).
   이제 Card 1 의 절점과 옵션 카드의 절점(SN1 · SN2 · MN)만 본다(셋째 묶음).
 
+  D 절 — `*SET_SEGMENT_GENERAL` 의 SEG · DSEG 줄은 E1 ~ E4 가 절점이다. 예전엔 그 줄을 아예 읽지 않아 지운 절점이 말없이 남았다(2026-12-23).
+
 usage: test_dead_node_list_cards.py <KooRemapper 바이너리>
 """
 import os

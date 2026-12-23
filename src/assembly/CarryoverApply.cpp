@@ -2105,6 +2105,7 @@ bool ModelAssembler::applyCarryoverPlan(const std::string& planPath, const std::
                     refusedBlocks.emplace(std::make_pair(r.kwLine, pid), "_COLUMN 세트는 멤버마다 칸 값(A1 ~ A4)이 있어 새 멤버에 물려줄 규칙이 없다");
                     break;
                 case noderefs::ListCard::SetNodeGeneral:
+                case noderefs::ListCard::SetSegmentGeneral:
                     refusedBlocks.emplace(std::make_pair(r.kwLine, pid), "_GENERAL 세트는 옵션 줄로 멤버를 고른다 — 멤버 목록으로 다시 쓰지 않는다");
                     break;
                 default:

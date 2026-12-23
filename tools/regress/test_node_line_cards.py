@@ -610,9 +610,9 @@ def part_h(b, d):
         """DN.FAMILIES 의 카드 — 재는 절점 n · 늘 있는 절점(1 · 2 · 5)은 m 으로"""
         k, ls = fam[1], fam[2]
         out = [l.replace("         N", "%10d" % n).replace("       N", "%8d" % n) for l in ls]
-        if k in ("*SET_NODE_GENERAL", "*SET_NODE_LIST", "*SET_NODE_LIST_TITLE", "*DATABASE_HISTORY_NODE", "*DEFINE_COORDINATE_NODES", "*SET_SEGMENT"):
-            skip = {"*SET_NODE_LIST_TITLE": 2, "*DATABASE_HISTORY_NODE": 0, "*DEFINE_COORDINATE_NODES": 0}.get(k, 1)
-            keep = 10 if k in ("*SET_NODE_GENERAL", "*DEFINE_COORDINATE_NODES") else 0
+        if k in ("*SET_NODE_GENERAL", "*SET_NODE_LIST", "*SET_NODE_LIST_TITLE", "*DATABASE_HISTORY_NODE", "*DEFINE_COORDINATE_NODES", "*SET_SEGMENT", "*SET_SEGMENT_GENERAL"):
+            skip = {"*SET_NODE_LIST_TITLE": 2, "*DATABASE_HISTORY_NODE": 0, "*DEFINE_COORDINATE_NODES": 0}.get(k, len(ls) - 1)
+            keep = 10 if k in ("*SET_NODE_GENERAL", "*DEFINE_COORDINATE_NODES", "*SET_SEGMENT_GENERAL") else 0
             out[skip:] = [l[:keep] + "".join("%10d" % (n if int(l[i:i + 10]) == n else m) for i in range(keep, len(l), 10)) for l in out[skip:]]
         return [k] + out
     ex, cases, o = os.path.join(REPO, "examples"), delete_cases(), os.path.join(d, "x_o.k")
@@ -634,7 +634,7 @@ def part_h(b, d):
             rc, out = go(cmd, y, src, card(fam, live, live))
             if rc != 0 or not os.path.exists(o):
                 over.append((fam[0], rc, out[-300:]))
-        check("H-1 ★%s — 지운 절점 %d 을 가리키는 기존 카드 열네 꼴마다 rc 1 과 그 카드 · 줄" % (name, dead), not bad, bad[:3])
+        check("H-1 ★%s — 지운 절점 %d 을 가리키는 기존 카드 열여섯 꼴마다 rc 1 과 그 카드 · 줄" % (name, dead), not bad, bad[:3])
         check("H-2 %s — 같은 카드가 남는 절점 %d 만 가리키면 rc 0" % (name, live), not over, over[:3])
     src = open(os.path.join(ex, "merge", "three_layer.k")).read()
     rc, out = go("merge", my + ("" if my.endswith("\n") else "\n") + "pid_refs: warn\n", src, card(DN.FAMILIES[6], 10, 1))

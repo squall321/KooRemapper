@@ -132,12 +132,7 @@ Scan find(const std::vector<std::string>& L, int deckFw, const std::function<boo
             if (lc == ListCard::None) continue;
             const size_t first = listCardHeader(lc, kw);
             for (size_t m = first; m < data.size(); ++m) {
-                if (lc == ListCard::SetNodeGeneral) {
-                    const Cut c = cut(L[data[m]], w10);
-                    if (c.f.empty()) continue;
-                    const std::string opt = cards::upper(c.f[0]);
-                    if (opt != "NODE" && opt != "DNODE") continue;
-                }
+                if (!generalNodeRow(lc, cut(L[data[m]], w10).f)) continue;
                 w.take(data[m], kw, listCardFields(lc), w10);
             }
             continue;
@@ -659,7 +654,8 @@ ListCard listCardOf(const std::string& kw) {
         }
     }
     if (starts(kw, "*SET_SEGMENT")) {
-        if (has(kw, "_GENERAL") || has(kw, "_ADD") || has(kw, "_INTERSECT")) return ListCard::None;
+        if (has(kw, "_GENERAL")) return ListCard::SetSegmentGeneral;   // 줄마다 OPTION 을 본다(`generalNodeRow`)
+        if (has(kw, "_ADD") || has(kw, "_INTERSECT")) return ListCard::None;
         return ListCard::SetSegment;
     }
     if (kw == "*DATABASE_HISTORY_NODE") return ListCard::HistoryNode;
@@ -672,18 +668,27 @@ const std::vector<int>& listCardFields(ListCard c) {
     static const std::vector<int> general = {1, 2, 3, 4, 5, 6, 7};
     static const std::vector<int> segment = {0, 1, 2, 3};
     static const std::vector<int> none = {};
+    static const std::vector<int> generalSegment = {1, 2, 3, 4};
     switch (c) {
         case ListCard::SetNodeList:    return eight;
         case ListCard::SetNodeColumn:  return one;
         case ListCard::SetNodeGeneral: return general;
         case ListCard::SetSegment:     return segment;
         case ListCard::HistoryNode:    return eight;
+        case ListCard::SetSegmentGeneral: return generalSegment;
         case ListCard::None:           return none;
     }
     return none;
 }
 
 size_t listCardHeader(ListCard c, const std::string& kw) {
+bool generalNodeRow(ListCard c, const std::vector<std::string>& fields) {
+    if (c != ListCard::SetNodeGeneral && c != ListCard::SetSegmentGeneral) return true;
+    if (fields.empty()) return false;
+    const std::string opt = cards::upper(fields[0]);
+    return c == ListCard::SetNodeGeneral ? opt == "NODE" || opt == "DNODE" : opt == "SEG" || opt == "DSEG";
+}
+
     if (c == ListCard::HistoryNode || c == ListCard::None) return 0;
     return static_cast<size_t>(cards::titleLines(kw)) + 1;
 }

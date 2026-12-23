@@ -4515,9 +4515,8 @@ void ModelAssembler::cleanupDeadNodeRefs(const std::set<int>& deadNodes,
                     if (eff.empty()) continue;
                     auto f = rsCardFields(eff);
                     if (f.empty()) continue;
-                    std::string opt = f[0];
-                    for (auto& c : opt) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-                    if (opt != "NODE" && opt != "DNODE") continue;
+                    if (!noderefs::generalNodeRow(lc, f)) continue;
+                    const std::string opt = cards::upper(f[0]);
                     if (trySubst(kw, li, F, cw)) continue;
                     bool any = false;
                     for (int q : F) if (dead(rsIntField(f, (size_t)q))) any = true;
@@ -4583,16 +4582,18 @@ void ModelAssembler::cleanupDeadNodeRefs(const std::set<int>& deadNodes,
         }
 
         // ── 2. *SET_SEGMENT — 세그먼트 한 줄이 노드 4 개를 한 덩어리로 쓴다(칸은 정본 표) ───
-        //   `_INTERSECT`·`_ADD`(세트 ID) · `_GENERAL`(옵션 줄)은 목록이 아니다 — 예전에는 `_INTERSECT` 를 빼지 않아 세트 ID 가
-        //   지운 절점과 번호가 같으면 그 줄을 통째로 뺐다(2026-10-17 실측).
-        if (noderefs::listCardOf(kw) == noderefs::ListCard::SetSegment) {
-            const std::vector<int>& F = noderefs::listCardFields(noderefs::ListCard::SetSegment);
+        //   `_INTERSECT`·`_ADD`(세트 ID)는 목록이 아니다 — 예전에는 `_INTERSECT` 를 빼지 않아 세트 ID 가
+        //   지운 절점과 번호가 같으면 그 줄을 통째로 뺐다(2026-10-17 실측). `_GENERAL` 은 SEG · DSEG 줄만 절점이다.
+        const noderefs::ListCard segCard = noderefs::listCardOf(kw);
+        if (segCard == noderefs::ListCard::SetSegment || segCard == noderefs::ListCard::SetSegmentGeneral) {
+            const std::vector<int>& F = noderefs::listCardFields(segCard);
             size_t k = rsHas(kw, "_TITLE") ? 1u : 0u;
             int sid = 0;
             if (k < b.data.size()) sid = rsIntField(rsCardFields(rawLines_[b.data[k]]), 0);
             for (size_t m = k + 1; m < b.data.size(); ++m) {
                 size_t li = b.data[m];
                 auto f = rsCardFields(effLine(li));
+                if (!noderefs::generalNodeRow(segCard, f)) continue;
                 bool any = false;
                 for (int q : F) if ((size_t)q < f.size() && dead(rsIntField(f, (size_t)q))) any = true;
                 if (!any) continue;
@@ -5001,12 +5002,12 @@ void ModelAssembler::scanDeadReferences(const std::string& opName,
         const auto& b = blocks[bi];
         g_rsCw = b.w;
         // 어느 블록이 목록이고 어느 칸이 절점인가는 정본(`noderefs::listCardOf`·`listCardFields`)이다. `_ADD`·`_INTERSECT` 는
-        // 구성원이 세트 ID 고(Vol_I 234873-234875), `_GENERAL` 은 칸 1 이 문자 OPTION 이며 E1..E7 의 뜻이 OPTION 마다
-        // 다르다(234701-234779) — 노드로 훑으면 오탐이다. 예전 사본은 `_INTERSECT` 를 빼지 않아 교집합의 세트 ID 를
+        // 구성원이 세트 ID 고(Vol_I 234873-234875), 노드 세트의 `_GENERAL` 은 칸 1 이 문자 OPTION 이며 E1..E7 의 뜻이 OPTION 마다
+        // 다르다(234701-234779) — 노드로 훑으면 오탐이다. 세그먼트의 `_GENERAL` 은 SEG · DSEG 줄만 본다. 예전 사본은 `_INTERSECT` 를 빼지 않아 교집합의 세트 ID 를
         // 「지운 중간면 노드」로 보고했다(2026-10-17 실측).
         const noderefs::ListCard lc = noderefs::listCardOf(b.kw);
         bool setNode = lc == noderefs::ListCard::SetNodeList || lc == noderefs::ListCard::SetNodeColumn;
-        bool setSeg  = lc == noderefs::ListCard::SetSegment;
+        bool setSeg  = lc == noderefs::ListCard::SetSegment || lc == noderefs::ListCard::SetSegmentGeneral;
         bool spc     = rsStarts(b.kw, "*BOUNDARY_SPC_NODE");
         if (!setNode && !setSeg && !spc) continue;
         handled[bi] = true;
@@ -5024,6 +5025,7 @@ void ModelAssembler::scanDeadReferences(const std::string& opName,
             auto f = rsCardFields(rawLines_[b.data[m]]);
             for (int qi : F) {
                 const size_t q = static_cast<size_t>(qi);
+            if (!noderefs::generalNodeRow(lc, f)) continue;
                 if (q >= f.size()) break;
                 if (!isDead(deadNodes, rsIntField(f, q))) continue;
                 if (setNode && sid > 0) deadNodeSets.insert(sid);

@@ -1689,7 +1689,7 @@ modelmeta 의 그 파트 MID 가 0, 파트 표를 쓰는 op 이 그 PID 의 SECI
 | 보는 갈래 | 칸(매뉴얼 Vol_I) |
 |---|---|
 | `*SET_NODE`·`_LIST`·`_LIST_SMOOTH` / `_COLUMN` / `_GENERAL` 의 `NODE`·`DNODE` 줄 | 멤버 칸 1-8 / 칸 1 / E1..E7 (234448-234779) |
-| `*SET_SEGMENT` | N1..N4 (235953-236060) |
+| `*SET_SEGMENT` / `_GENERAL` 의 `SEG`·`DSEG` 줄(2026-12-23 부터) | N1..N4 (235953-236060) / E1..E4 (236199-236330) |
 | `*BOUNDARY_SPC_NODE` · `*LOAD_NODE_POINT` · `*INITIAL_VELOCITY_NODE` · `*BOUNDARY_PRESCRIBED_MOTION_NODE` | 칸 1 |
 | `*CONSTRAINED_EXTRA_NODES_NODE` · `*ELEMENT_MASS` | 칸 2 |
 | `*DATABASE_HISTORY_NODE` | 칸 1-8 |
@@ -1977,7 +1977,7 @@ restack 은 대상 파트를 층으로 나누면서 **층마다 새 PID·SECID·
 | `*CONSTRAINED_RIGID_BODIES` 의 두 칸이 모두 죽은 경우 | `manual` | 옮기지 않고 보고만 합니다(`left`) — 합치면 자기 자신을 가리키게 됩니다 |
 | `EID` 축 — `*SET_SOLID`·`_SHELL`·`_BEAM`·`_TSHELL`, `*INITIAL_STRESS_*`, `*INITIAL_STRAIN_SOLID`, `*DATABASE_HISTORY_SOLID` 등 | `manual` | `manual` |
 | `NODE` 축 — `*SET_NODE_LIST`(`_TITLE` 포함) 의 구성원 | 지운 중간면 노드와 **좌표가 똑같은 새 층 노드가 딱 하나** 있을 때만 그 노드로 바꿉니다(`moved`). 그 밖에는 `manual` | `manual` |
-| `NODE` 축 — `*SET_SEGMENT`, `*BOUNDARY_SPC_NODE`, `*SET_NODE_LIST_GENERATE`, 그 세트를 쓰는 `*CONSTRAINED_NODAL_RIGID_BODY` | `manual` | `manual` |
+| `NODE` 축 — `*SET_SEGMENT`(`_GENERAL` 의 SEG · DSEG 줄도 · 2026-12-23), `*BOUNDARY_SPC_NODE`, `*SET_NODE_LIST_GENERATE`, 그 세트를 쓰는 `*CONSTRAINED_NODAL_RIGID_BODY` | `manual` | `manual` |
 | `NODE` 축 — 온도 · 열 하중 · 이력 `_ID` · `_LOCAL` · 선형 구속 · 점용접 · 보간 구속의 절점(2026-12-21) | 같은 자리의 새 층 노드가 있으면 번호만 바꾸고(`moved`), 아니면 줄을 그대로 두고 `manual` | `manual` |
 | `NODE` 축 — `*LOAD_NODE_POINT` · `*INITIAL_VELOCITY_NODE` · `*CONSTRAINED_EXTRA_NODES_NODE` · `*BOUNDARY_PRESCRIBED_MOTION_NODE` · `*DATABASE_HISTORY_NODE` · `*SET_NODE_GENERAL` 의 NODE 줄 · CNRB 의 PNODE · `*DEFINE_COORDINATE_NODES` | 위 「지운 노드를 가리키는 자리 정리」 대로 옮기거나 치웁니다(PNODE · 좌표계는 `manual`) · `*LOAD_NODE_POINT` 의 M1 … M3 은 NID 와 함께 옮기고, 옮길 자리가 없으면 줄을 두고 `manual` 입니다(NID 가 옮겨지지 않으면 줄을 뺍니다) | `manual`(2026-12-22 — 이 전 판은 말이 없었다) |
 | `NODE` 축 — 이름이 갈린 변종(`_ID` · `_BIRTH_DEATH` …) · 조인트 · 보 · 이산 · 안전띠 요소 · 세그먼트 하중 · 열 경계 · 리벳 · 일반 용접 · 센서 · 강체의 INERTIA NODEID …(2026-12-22) | 한 칸 카드의 변종과 보 · 이산 · 안전띠 요소는 `manual`, 나머지는 같은 자리의 새 층 노드가 있으면 번호만(`moved`) 없으면 `manual` | `manual`(이 전 판은 말이 없었다) |
@@ -5787,7 +5787,7 @@ $$J_{s,min}^{corner} \approx 0.03 \sim 0.07 \quad \text{(기하 구속, 요소 �
 파트의 옛 절점 가운데 다른 파트가 안 쓰는 것은 지워진다(`fixed` 면 짝을 찾은 표면 절점은 남는다). 그 절점을
 `*SET_NODE_LIST`·`*BOUNDARY_SPC_NODE`·`*DATABASE_HISTORY_NODE` 등이 가리키면, 예전에는 그대로 둔 덱을 rc 0 으로 냈다 —
 LS-DYNA 가 키워드 단계에서 멈추는 덱이다. 지금은 주 덱과 인클루드 닫힘을 `info --strict` 와 **같은 칸 표**로 보고(2026-12-21 부터 온도 · 열 하중 ·
-이력 `_ID` · `_LOCAL` · 선형 구속 · 점용접 · 보간 구속의 절점 줄까지 — 이 전 판은 그 줄을 못 보고 rc 0 으로 냈다),
+이력 `_ID` · `_LOCAL` · 선형 구속 · 점용접 · 보간 구속의 절점 줄까지, 2026-12-23 부터 `*SET_SEGMENT_GENERAL` 의 SEG · DSEG 줄까지 — 이 전 판은 그 줄을 못 보고 rc 0 으로 냈다),
 그 칸을 **그 파트의 새 절점 가운데 옛 자리에서 `snap_tolerance`(기본 0.001) 안의 가장 가까운 것**으로 바꿔 쓴다
 (재결속 — plan2 P2-6). 이웃 파트의 절점으로는 옮기지 않는다(다른 물체로 옮겨 가면 안 된다). 하나라도 못 풀면 그 줄을
 짚고 rc 1 로 끝내며 덱을 남기지 않는다. 쓴 뒤 같은 표로 다시 보아 지운 절점을 가리키는 칸이 없음을 확인한다.
