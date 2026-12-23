@@ -11283,7 +11283,7 @@
             "yz",
             "custom"
           ],
-          "desc": "(boundary case) DOF shorthand: 'all'=123456, 'xyz'=123, 'x'=1, etc. 'custom' = use explicit dofx/dofy/dofz/dofrx/dofry/dofrz."
+          "desc": "(boundary case) DOF word: 'all' = all six fixed, any mix of the letters x y z = those translations ('zx' = 'xz'), 'rx'/'ry'/'rz' = one rotation, 'custom' = use explicit dofx/dofy/dofz/dofrx/dofry/dofrz. Any other word (digits such as 123 too) exits 1."
         },
         {
           "path": "operations[].boundaries[].dofx",
