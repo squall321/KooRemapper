@@ -1644,6 +1644,7 @@ ale_parts:
           "  재질과 그룹만 ALE 이고 ELFORM 은 그대로인 덱을 rc 0 으로 냈다). 인클루드 안이면 flatten_includes: true",
           "fsi_pids 를 주면 덱에 있던 *CONSTRAINED_LAGRANGE_IN_SOLID 를 갈아 넣는다 — 지운 수와 번호를 [WARN] 으로 말한다(2026-12-23 — 전엔 말없이 지웠다)",
           "fsi_pids: [..] 로 구조 파트와 커플링. 폭발은 detonation: {pid, x, y, z, lt}",
+          "★pfac 는 *CONSTRAINED_LAGRANGE_IN_SOLID 카드 2 의 셋째 칸(PFAC)에 적는다(2026-12-23 — 전엔 여덟째 칸 DAMP 에 적어, pfac 를 안 줘도 DAMP 0.1 이었다 · rc 0)",
           "사용자 재질 파일의 *EOS_…_TITLE 은 제목 줄을 그대로 두고 Card 1 의 EOSID 칸을 새 번호로 쓴다(2026-11-23 — 전엔 제목 줄에 썼다)",
           "*PART · *SECTION_SOLID 는 한 블록에 쌓인 것까지 · 그 키워드의 칸 폭으로 읽는다(2026-12-22). 섹션을 다른 파트가 같이 쓰면 사본을 만든다 —",
           "  전엔 블록의 첫 파트만 보아 쌓인 이웃 파트의 섹션까지 ALE 로 바꿨다(rc 0)"])

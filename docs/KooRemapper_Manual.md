@@ -4840,6 +4840,11 @@ elform: 11                 # ALE ELFORM (11=multi-mat, 12=single, 기본 11)
 - `*CONSTRAINED_LAGRANGE_IN_SOLID` (FSI)
 - `*INITIAL_DETONATION` (폭발물 전용)
 
+`*CONSTRAINED_LAGRANGE_IN_SOLID` 의 카드 2 는 START · END · PFAC · FRIC · FRCMIN · NORM · NORMTYP · DAMP 차례입니다(Vol_I). `pfac` 는 셋째 칸(PFAC)에 들어가고
+나머지는 0(기본값)입니다. 이 전 판은 `pfac` 를 여덟째 칸(DAMP)에 적었습니다. 그래서 `pfac` 를 주지 않은 덱에도 DAMP 0.1 이 적혔고 PFAC 는 늘 기본값이었습니다
+(2026-12-23 고침 · 종료 코드 0). PFAC 와 DAMP 는 페널티 커플링(`ctype` 4 이상)에서 쓰는 값이고, 이 op 의 기본 `ctype` 2 는 구속 방식입니다. 점화 시각 `lt` 도
+작은 값(2e-5)을 그대로 적습니다(예전에는 0.0000). 회귀 `test_real_field_format.py`.
+
 ### 파트 · 섹션 읽기 (2026-12-22)
 `*PART` · `*SECTION_SOLID` 는 한 블록에 쌓인 것까지, 그 키워드의 칸 폭(`LONG=Y` · 끝의 `+` · `-` · 콤마)으로 읽고 고칩니다. 대상 파트의 섹션을 다른
 파트가 같이 쓰면 사본을 만들고(원래 섹션은 그대로), 혼자 쓰면 그 자리에서 ELFORM 을 바꿉니다. 이 전 판은 블록의 첫 파트만 보아, 쌓인 둘째 파트와
