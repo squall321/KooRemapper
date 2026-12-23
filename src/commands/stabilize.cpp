@@ -7,6 +7,7 @@
 #include "contact_helpers.h"
 #include "kw_util.h"
 #include "cli/ConsoleOutput.h"
+#include "core/Platform.h"   // stdinIsTerminal — 물을 사람이 있는지
 #include "util/MidNodeOrder.h"   // 옛 차례 10 절점 사면체 경고
 
 #include <string>
@@ -475,10 +476,14 @@ int runStabilize(const std::string& yamlFile, ConsoleOutput& console) {
     if (cfg.erode >= 0 && !cfg.confirmErosion) {
         console.warning("[stabilize] ERODE=" + std::to_string(cfg.erode) +
                         " will allow element deletion during the simulation.");
-        console.println("[stabilize] Add 'confirm_erosion: true' to YAML to skip this prompt.");
-        std::cout << "Apply ERODE? [y/N]: " << std::flush;
         std::string answer;
-        std::getline(std::cin, answer);
+        if (KooRemapper::Platform::stdinIsTerminal()) {
+            console.println("[stabilize] Add 'confirm_erosion: true' to YAML to skip this prompt.");
+            std::cout << "Apply ERODE? [y/N]: " << std::flush;
+            std::getline(std::cin, answer);
+        } else {   // ★터미널이 아니면 묻지 않는다(2026-12-23) — 예전엔 열어 둔 파이프에서 답을 끝없이 기다렸다. 물음의 기본값(N)으로 간다
+            console.warning("[stabilize] 표준 입력이 터미널이 아니라 묻지 않고 기본값(N)으로 간다 — ERODE 를 넣지 않는다. 넣으려면 YAML 에 confirm_erosion: true 를 적으십시오");
+        }
         for (auto& c : answer) c = (char)std::tolower((unsigned char)c);
         if (answer != "y" && answer != "yes") {
             cfg.erode = -1;

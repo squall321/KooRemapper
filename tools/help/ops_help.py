@@ -1569,7 +1569,10 @@ level: 3
 """}),
    cmds=[BOX_CMD, "KooRemapper stabilize stab.yaml"], outputs=["box_lv03.k"],
    notes=["level 은 0~12 (0 = manual, 그 밖의 값은 rc=1)",
-          "level 1 에너지 진단 → 3 TSSFAC → 4+ 호글래스 → 6+ 접촉 soft ... (상위가 하위 포함)"])
+          "level 1 에너지 진단 → 3 TSSFAC → 4+ 호글래스 → 6+ 접촉 soft ... (상위가 하위 포함)",
+          "level 11 · 12 와 erode: 는 요소를 지우는 ERODE 를 넣기 전에 「Apply ERODE? [y/N]」 를 묻는다. confirm_erosion: true 면 묻지 않고 넣는다 ·",
+          "  표준 입력이 터미널이 아니면(파이프 · 플랫폼 잡) 묻지 않고 기본값 N — ERODE 만 빼고 rc 0 · [WARN](2026-12-23 — 전엔 열어 둔 파이프에서",
+          "  답을 끝없이 기다렸다 · 파이프로 넣던 y 는 이제 읽지 않는다)"])
 op("database", "하중·경계·접촉", "*DATABASE 출력 카드 삽입 (프리셋·개별 토글)", "출력 d3plot database glstat",
    "KooRemapper database <config.yaml>",
    files=boxed({"db.yaml": """model: box.k
