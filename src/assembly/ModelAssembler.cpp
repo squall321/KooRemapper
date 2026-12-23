@@ -21627,31 +21627,23 @@ bool ModelAssembler::applyFillet(const FilletOperation& op) {
                 std::cout << "\r  [fillet] PID " << pid << " (" << pidIdx << "/" << pidsToProcess.size()
                           << ") collecting elements..." << std::flush;
             }
-            // 1. Collect elements of this part
-            struct EInfo { int eid; std::array<int,8> n; bool isPenta; };
+            // 1. Collect elements of this part — 섞인 파트의 사면체까지 다 모은다(2026-12-23 — 예전엔 육면체 · 쐐기만 모아 사면체와 맞닿은 몸 안의
+            //    면을 겉면으로 세고 그 절점을 겉 모서리로 보아 옮겼다). 사면체뿐인 파트는 예전 그대로 건너뛴다
+            struct EInfo { int eid; std::array<int,8> n; bool tet; };
             std::vector<EInfo> elems;
-            for (auto& [eid, elem] : baseMesh_.elements) {
-                if (removedElementIds_.count(eid)) continue;
-                if (elem.partId != pid) continue;
-                if (elem.type != ElementType::HEX8 && elem.type != ElementType::PENTA6) continue;
-                EInfo ei;
-                ei.eid = eid;
-                for (int i = 0; i < 8; i++) ei.n[i] = elem.nodeIds[i];
-                ei.isPenta = (elem.type == ElementType::PENTA6) ||
-                             (ei.n[2] == ei.n[3] && ei.n[6] == ei.n[7] && ei.n[2] != ei.n[1]);
-                elems.push_back(ei);
-            }
-            for (auto& elem : addedElements_) {
-                if (elem.pid != pid) continue;
-                if (elem.type != ElementType::HEX8 && elem.type != ElementType::PENTA6) continue;
-                EInfo ei;
-                ei.eid = elem.id;
-                ei.n = elem.nodeIds;
-                ei.isPenta = (elem.type == ElementType::PENTA6) ||
-                             (ei.n[2] == ei.n[3] && ei.n[6] == ei.n[7] && ei.n[2] != ei.n[1]);
-                elems.push_back(ei);
-            }
-            if (elems.empty()) continue;
+            bool blended = false;   // 육면체 · 쐐기가 있다
+            auto collect = [&](int eid, const std::array<int, 8>& n, ElementType type) {
+                if (type != ElementType::HEX8 && type != ElementType::PENTA6 && type != ElementType::TET4) return;
+                blended = blended || type != ElementType::TET4;
+                elems.push_back({eid, n, type == ElementType::TET4});
+            };
+            for (auto& [eid, elem] : baseMesh_.elements)
+                if (elem.partId == pid && !removedElementIds_.count(eid)) collect(eid, elem.nodeIds, elem.type);
+            for (auto& elem : addedElements_)
+                if (elem.pid == pid) collect(elem.id, elem.nodeIds, elem.type);
+            if (!blended) continue;
+            // 면 · 모서리는 위상 정본(`topo`) — 쐐기는 접힌 육면체로 담겨 육면체 표에서 겹친 절점을 빼면 같은 면이다(면의 차례도 예전 그대로)
+            auto shapeOf = [](const EInfo& ei) { return ei.tet ? ElementType::TET4 : ElementType::HEX8; };
 
             // Pre-build node→element adjacency and edge→element adjacency
             std::unordered_map<int, std::vector<int>> nodeElemAdj;  // nid → list of elem indices
@@ -21665,24 +21657,15 @@ bool ModelAssembler::applyFillet(const FilletOperation& op) {
                 }
             };
             std::unordered_map<EdgeKey2, std::vector<int>, EdgeKey2Hash> edgeElemAdj;
-            static const int hexEdges[12][2] = {
-                {0,1},{1,2},{2,3},{3,0}, {4,5},{5,6},{6,7},{7,4},
-                {0,4},{1,5},{2,6},{3,7}
-            };
             for (int ei = 0; ei < (int)elems.size(); ++ei) {
                 std::set<int> uniq;
                 for (int i = 0; i < 8; ++i) uniq.insert(elems[ei].n[i]);
                 for (int nid : uniq) nodeElemAdj[nid].push_back(ei);
-                for (auto& he : hexEdges) {
-                    int a = elems[ei].n[he[0]], b = elems[ei].n[he[1]];
+                for (const auto& he : topo::edgesOf(shapeOf(elems[ei]))) {
+                    int a = elems[ei].n[he.first], b = elems[ei].n[he.second];
                     if (a != b) edgeElemAdj[makeEdge2(a, b)].push_back(ei);
                 }
             }
-
-            // HEX8 face indices: {n0,n1,n2,n3} with outward-consistent winding
-            static const int hexFaceIdx[6][4] = {
-                {0,4,7,3}, {1,2,6,5}, {0,1,5,4}, {3,7,6,2}, {0,3,2,1}, {4,5,6,7}
-            };
 
             std::cout << "\r  [fillet] PID " << pid << ": " << elems.size()
                       << " elements, building exterior faces..." << std::flush;
@@ -21718,10 +21701,10 @@ bool ModelAssembler::applyFillet(const FilletOperation& op) {
             faceCount.reserve(elems.size() * 3); // ~half of 6 faces are shared
 
             for (auto& ei : elems) {
-                for (int fi = 0; fi < 6; fi++) {
+                for (const auto& face : topo::facesOf(shapeOf(ei))) {
                     int raw[4];
                     for (int vi = 0; vi < 4; vi++)
-                        raw[vi] = ei.n[hexFaceIdx[fi][vi]];
+                        raw[vi] = ei.n[face.v[face.n == 3 && vi == 3 ? 2 : vi]];
                     // Deduplicate (PENTA6: two nodes may be same)
                     int fn[4] = {raw[0], 0, 0, 0};
                     int nc = 1;
