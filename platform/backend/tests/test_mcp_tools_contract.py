@@ -761,6 +761,7 @@ def test_closed_vocabularies_and_bounds_are_the_backend_constraints():
     assert c["DERIVE_REBIND"] == get_args(get_args(dr["rebind"].annotation)[0])
     assert c["DERIVE_SHARED_NODES"] == get_args(get_args(dr["shared_nodes"].annotation)[0])
     assert c["DERIVE_NEW_PART_CONTACTS"] == get_args(get_args(dr["new_part_contacts"].annotation)[0])
+    assert c["DERIVE_NEW_PART_VELOCITY"] == get_args(get_args(dr["new_part_velocity"].annotation)[0])
     assert _mx(dr["bundle_file_ids"], "max_length") == c["DERIVE_FILE_IDS_MAX"]
     from app.modules.sessions.schemas import VariantsSubmit
     vs = VariantsSubmit.model_fields

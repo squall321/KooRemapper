@@ -78,6 +78,7 @@ class DeriveRefs(BaseModel):
     rebind_tol: float | None = Field(default=None, gt=0)
     shared_nodes: Literal["refuse", "follow"] | None = None
     new_part_contacts: Literal["report", "inherit"] | None = None
+    new_part_velocity: Literal["report", "inherit"] | None = None
 
 
 class VariantsSubmit(BaseModel):

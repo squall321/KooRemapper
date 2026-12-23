@@ -456,8 +456,9 @@ async def test_options_are_passed_through_and_are_part_of_the_key(db):
         await _drop([u])
 
 
-async def test_new_part_contacts_is_an_option_whose_default_is_not_sent_to_an_old_binary(db):
-    """new_part_contacts(DF-RL3 (e)) — inherit 은 잡 인자로 가고 다른 열쇠다. 기본값 report 는 준 것이든 안 준 것이든 잡 인자에 없고(옛 바이너리는
+@pytest.mark.parametrize("key", ["new_part_contacts", "new_part_velocity"])
+async def test_new_part_options_do_not_send_their_default_to_an_old_binary(db, key):
+    """new_part_contacts(DF-RL3 (e)) · new_part_velocity(12-23) — inherit 은 잡 인자로 가고 다른 열쇠다. 기본값 report 는 준 것이든 안 준 것이든 잡 인자에 없고(옛 바이너리는
     모르는 키로 거절한다) 옵션 칸이 없던 때 지은 파생과 같은 열쇠다. multipart · JSON 두 꼴이 같다."""
     u = await _user(db)
     try:
@@ -465,20 +466,20 @@ async def test_new_part_contacts_is_an_option_whose_default_is_not_sent_to_an_ol
         old = await _derive(u, prior.id)                              # 칸을 주지 않은 파생 = 옛 세션의 꼴
         assert old.status_code == 201, old.text
         job = await db.get(Job, old.json()["data"]["job_id"])
-        assert "new_part_contacts" not in job.args
-        same = await _derive(u, prior.id, data={"new_part_contacts": "report"})
+        assert key not in job.args
+        same = await _derive(u, prior.id, data={key: "report"})
         assert same.status_code == 200 and same.json()["data"]["session_id"] == old.json()["data"]["session_id"], same.text
-        inh = await _derive(u, prior.id, data={"new_part_contacts": "inherit"})
+        inh = await _derive(u, prior.id, data={key: "inherit"})
         assert inh.status_code == 201 and inh.json()["data"]["session_id"] != old.json()["data"]["session_id"], inh.text
         job = await db.get(Job, inh.json()["data"]["job_id"])
-        assert job.args["new_part_contacts"] == "inherit"
-        first = await _derive(u, prior.id, data={"new_part_contacts": "report", "rebind": "geometric"})   # 새로 지을 때도 기본값은 넘기지 않는다
+        assert job.args[key] == "inherit"
+        first = await _derive(u, prior.id, data={key: "report", "rebind": "geometric"})   # 새로 지을 때도 기본값은 넘기지 않는다
         job = await db.get(Job, first.json()["data"]["job_id"])
-        assert first.status_code == 201 and "new_part_contacts" not in job.args, job.args
-        assert (await _derive(u, prior.id, data={"new_part_contacts": "all"})).status_code == 422
+        assert first.status_code == 201 and key not in job.args, job.args
+        assert (await _derive(u, prior.id, data={key: "all"})).status_code == 422
         await _run_job(inh.json()["data"]["job_id"])                  # 진짜 바이너리가 그 키를 받는다
         lin = (await _call(u, "GET", f"/sessions/{inh.json()['data']['session_id']}/lineage")).json()["data"]
-        assert lin["summary"]["ok"] is True and lin["summary"]["policy"]["new_part_contacts"] == "inherit", lin
+        assert lin["summary"]["ok"] is True and lin["summary"]["policy"][key] == "inherit", lin
     finally:
         await _drop([u])
 
@@ -540,6 +541,13 @@ async def test_json_refs_derive_like_multipart_and_share_the_same_key(db):
         # 같은 묶음을 multipart 로 — 같은 열쇠라 그 세션
         r2 = await _derive(u, prior.id)
         assert r2.status_code == 200 and r2.json()["data"]["session_id"] == got["session_id"]
+        # 옵션도 JSON 꼴로 간다 — multipart 와 같은 열쇠
+        opts = {"new_part_contacts": "inherit", "new_part_velocity": "inherit"}
+        r3 = await _call(u, "POST", f"/sessions/{prior.id}/derive", json={"bundle_session_id": b.id, "bundle_file_ids": list(ids.values()), **opts})
+        r4 = await _derive(u, prior.id, data=opts)
+        assert r3.status_code == 201 and r4.status_code == 200 and r4.json()["data"]["session_id"] == r3.json()["data"]["session_id"], (r3.text, r4.text)
+        job = await db.get(Job, r3.json()["data"]["job_id"])
+        assert {k: job.args[k] for k in opts} == opts
         # 묶음 세션은 그대로
         assert set(await _files(db, b.id)) == {f"carryover/x/{n}" for n in ("plan.json", *COMPANIONS)}
     finally:
@@ -1004,6 +1012,8 @@ async def test_summary_counts_the_inherited_contacts_and_reviews_of_new_parts():
     assert "contacts" not in D.summarize({**base, "added": rows[2:]}, plan, plan_key="x" * 12)
     on = D.summarize({**base, "policy": {**pol, "new_part_contacts": "inherit"}, "added": rows}, plan, plan_key="x" * 12)
     assert on["policy"]["new_part_contacts"] == "inherit"
+    on = D.summarize({**base, "policy": {**pol, "new_part_velocity": "inherit"}, "added": rows}, plan, plan_key="x" * 12)
+    assert on["policy"]["new_part_velocity"] == "inherit"
     tight = D.summarize({**base, "added": rows}, plan, plan_key="x" * 12, budget=400)
     assert "contacts" not in tight and tight["truncated"] is True
 

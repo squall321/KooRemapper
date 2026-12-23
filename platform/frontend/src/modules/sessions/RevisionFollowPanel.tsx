@@ -76,8 +76,9 @@ type ContactCarry = { from: number | null; to: number | null; type: string; othe
                       gap_mm?: number | null; line: number; file: string | null }
 type AddedRow = { name: string; pid?: number; result: string; why?: string;
                   contacts?: { like_pid: number | null; distance: number | null; covered_by_all: boolean; inherited: ContactCarry[]; inheritable: ContactCarry[];
-                               review: { what: string; id: number | null; line: number | null; file: string | null; keyword?: string | null; why: string }[] } }
-type ApplyReport = { policy?: { rebind: string; shared_nodes: string; rebind_tol: number | null; new_part_contacts?: string }; rebind?: RebindRow[]; shared?: SharedRow[]; added?: AddedRow[] }
+                               review: { what: string; id: number | null; line: number | null; file: string | null; keyword?: string | null; why: string }[] }
+                  velocity?: { inherited: boolean; from: number[]; keyword: string | null; set: number | null; why: string | null } }
+type ApplyReport = { policy?: { rebind: string; shared_nodes: string; rebind_tol: number | null; new_part_contacts?: string; new_part_velocity?: string }; rebind?: RebindRow[]; shared?: SharedRow[]; added?: AddedRow[] }
 
 const HOW_LABEL: Record<string, string> = { copy: '접촉을 베낌', set_add: '파트 세트에 더함', set_copy: '파트 세트를 베낌' }
 const OTHER_LABEL: Record<string, string> = { part: 'PID', part_set: '파트 세트', part_set_exempt: '뺀 파트 세트', segment_set: '세그먼트 세트', shell_set: '셸 세트', node_set: '절점 세트', all: '모든 파트' }
@@ -112,6 +113,9 @@ function NewParts({ rows, inherit }: { rows: AddedRow[]; inherit: boolean }) {
           {a.contacts?.covered_by_all && <div className="text-muted">전체 접촉이 이미 품습니다 — 일반 접촉은 물려주지 않고, 묶음은 상대에 닿으면 물려줍니다.</div>}
           {a.contacts && <CarryList title="물려받은 접촉" rows={a.contacts.inherited} />}
           {a.contacts && <CarryList title={inherit ? '물려받지 못한 접촉(덱을 쓰지 않았습니다)' : '물려받을 수 있는 접촉(덱에는 넣지 않았습니다)'} rows={a.contacts.inheritable} />}
+          {a.velocity && (a.velocity.inherited
+            ? <div>초기 속도 — 맞닿은 이웃 PID {a.velocity.from.join(' · ')} 의 것을 <span className="font-mono">{a.velocity.keyword}</span>{a.velocity.set !== null ? ` (절점 세트 ${a.velocity.set})` : ''} 로 걸었습니다</div>
+            : <div className="text-muted">초기 속도 — 걸지 않았습니다. {a.velocity.why}</div>)}
           {(a.contacts?.review.length ?? 0) > 0 && (
             <div className="text-warning">사람이 볼 것 {a.contacts!.review.length}개
               <ul className="pl-3">
@@ -133,7 +137,7 @@ function RebindTable({ sessionId, report }: { sessionId: string; report: Session
   if (!r?.policy && !r?.rebind?.length && !r?.shared?.length && !r?.added?.length) return null
   return (
     <div className="space-y-1">
-      {r.policy && <div className="text-muted">쓴 정책 — 다시 잇기 {r.policy.rebind} · 나눠 쓰는 절점 {r.policy.shared_nodes}{r.policy.rebind_tol !== null ? ` · 허용 배수 ${r.policy.rebind_tol}` : ''}{r.policy.new_part_contacts ? ` · 새 파트의 접촉 ${r.policy.new_part_contacts}` : ''}</div>}
+      {r.policy && <div className="text-muted">쓴 정책 — 다시 잇기 {r.policy.rebind} · 나눠 쓰는 절점 {r.policy.shared_nodes}{r.policy.rebind_tol !== null ? ` · 허용 배수 ${r.policy.rebind_tol}` : ''}{r.policy.new_part_contacts ? ` · 새 파트의 접촉 ${r.policy.new_part_contacts}` : ''}{r.policy.new_part_velocity ? ` · 새 파트의 초기 속도 ${r.policy.new_part_velocity}` : ''}</div>}
       {(r.added?.length ?? 0) > 0 && <NewParts rows={r.added!} inherit={r.policy?.new_part_contacts === 'inherit'} />}
       {(r.rebind?.length ?? 0) > 0 && (
         <table className="w-full text-[11px]" aria-label="다시 이은 엔티티">
@@ -229,7 +233,7 @@ function DeriveForm({ session }: { session: SessionSummary }) {
   const qc = useQueryClient()
   const input = useRef<HTMLInputElement>(null)
   const [picked, setPicked] = useState<File[]>([])
-  const [opts, setOpts] = useState<DeriveOpts>({ rebind: 'refuse', shared_nodes: 'refuse', new_part_contacts: 'report' })
+  const [opts, setOpts] = useState<DeriveOpts>({ rebind: 'refuse', shared_nodes: 'refuse', new_part_contacts: 'report', new_part_velocity: 'report' })
   const [err, setErr] = useState<string | null>(null)
   const plan = picked.find((f) => f.name === 'plan.json') ?? picked.find((f) => f.name.toLowerCase().endsWith('.json'))
   const companions = picked.filter((f) => f !== plan)
@@ -240,6 +244,7 @@ function DeriveForm({ session }: { session: SessionSummary }) {
       rebind: opts.rebind === 'refuse' ? undefined : opts.rebind,
       shared_nodes: opts.shared_nodes === 'refuse' ? undefined : opts.shared_nodes,
       new_part_contacts: opts.new_part_contacts === 'report' ? undefined : opts.new_part_contacts,
+      new_part_velocity: opts.new_part_velocity === 'report' ? undefined : opts.new_part_velocity,
     }),
     onSuccess: (r) => {
       setErr(null)
@@ -285,9 +290,16 @@ function DeriveForm({ session }: { session: SessionSummary }) {
             <option value="inherit">닮은 옛 파트에서 물려받기</option>
           </Select>
         </label>
+        <label className="flex items-center gap-1">새 파트의 초기 속도
+          <Select value={opts.new_part_velocity} onChange={(e) => setOpts({ ...opts, new_part_velocity: e.target.value as DeriveOpts['new_part_velocity'] })} className="w-auto text-xs" aria-label="새 파트의 초기 속도 정책">
+            <option value="report">알리기만(기본)</option>
+            <option value="inherit">맞닿은 이웃에서 물려받기</option>
+          </Select>
+        </label>
         <Input value={opts.dev_rev ?? ''} onChange={(e) => setOpts({ ...opts, dev_rev: e.target.value || undefined })} placeholder={`단계(비우면 ${session.dev_rev ?? '앞 세션 것'})`} aria-label="파생 세션 단계" className="w-36 text-xs" />
       </div>
       {opts.new_part_contacts === 'inherit' && <div className="text-warning">닮은 옛 파트는 판정이 아니라 후보입니다 — 파생을 지은 뒤 새 파트 줄의 물려받은 접촉을 확인하십시오. 점용접 · 볼트 · 강체 묶음, 닿았는데 접촉이 없는 옛 파트, 새 파트가 빠진 카드(초기 속도 등)는 짓지 않고 목록으로 알립니다.</div>}
+      {opts.new_part_velocity === 'inherit' && <div className="text-muted">이웃들의 초기 속도가 서로 다르거나 정할 수 없으면 걸지 않고 새 파트 줄에 까닭을 적습니다.</div>}
       {opts.rebind === 'geometric' && <div className="text-warning">자리로 잇기는 바꿔 넣거나 지우는 파트를 가리키는 세트 · 접촉 · 구속을 거리 안의 새 메시에 잇습니다 — 거리를 넘은 줄은 거절로 남습니다.</div>}
       <Button size="sm" variant="primary" disabled={!plan || go.isPending} onClick={() => go.mutate()}>
         {go.isPending ? <Spinner /> : <><GitFork size={13} /> 파생 짓기</>}

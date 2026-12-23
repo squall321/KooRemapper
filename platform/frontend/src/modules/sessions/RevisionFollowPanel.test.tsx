@@ -44,11 +44,14 @@ describe('새 파트의 접촉', () => {
     fireEvent.click(screen.getByRole('button', { name: /파생 짓기/ }))
     await waitFor(() => expect(derive).toHaveBeenCalledTimes(1))
     expect(derive.mock.calls[0][3].new_part_contacts).toBeUndefined()
+    expect(derive.mock.calls[0][3].new_part_velocity).toBeUndefined()
     fireEvent.change(screen.getByLabelText('새 파트의 접촉 정책'), { target: { value: 'inherit' } })
     expect(document.body.textContent).toContain('닮은 옛 파트는 판정이 아니라 후보입니다')
+    fireEvent.change(screen.getByLabelText('새 파트의 초기 속도 정책'), { target: { value: 'inherit' } })
     fireEvent.click(screen.getByRole('button', { name: /파생 짓기/ }))
     await waitFor(() => expect(derive).toHaveBeenCalledTimes(2))
     expect(derive.mock.calls[1][3].new_part_contacts).toBe('inherit')
+    expect(derive.mock.calls[1][3].new_part_velocity).toBe('inherit')
   })
 
   it('알리기만이면 물려받을 수 있는 접촉과 사람이 볼 것을 보인다', async () => {
@@ -64,6 +67,18 @@ describe('새 파트의 접촉', () => {
     expect(box.textContent).toContain('사람이 볼 것 1개')
     expect(box.textContent).toContain('missing_in_card *INITIAL_VELOCITY — 새 파트는 없다 (주 덱:77)')
     expect(document.body.textContent).toContain('물려받은 접촉 0 · 사람이 볼 것 1')
+  })
+
+  it('초기 속도 — 걸었으면 이웃과 세트를, 걸지 않았으면 까닭을 보인다', async () => {
+    lineage.mockResolvedValue(derived(0))
+    const r = report('report', {})
+    const v = [{ inherited: true, from: [2, 5], keyword: '*INITIAL_VELOCITY', set: 52, why: null }, { inherited: false, from: [2, 5], keyword: null, set: null, why: '맞닿은 이웃들의 초기 속도가 다르다' }]
+    jsonFile.mockResolvedValue({ ...r, policy: { ...r.policy, new_part_velocity: 'inherit' }, added: v.map((velocity) => ({ ...r.added[0], velocity })) })
+    show([REPORT])
+    const box = await screen.findByLabelText('새 파트의 접촉 목록')
+    expect(box.textContent).toContain('맞닿은 이웃 PID 2 · 5 의 것을 *INITIAL_VELOCITY (절점 세트 52) 로 걸었습니다')
+    expect(box.textContent).toContain('걸지 않았습니다. 맞닿은 이웃들의 초기 속도가 다르다')
+    expect(document.body.textContent).toContain('새 파트의 초기 속도 inherit')
   })
 
   it('물려받았으면 새 번호를 보이고, 접촉 칸이 없는 옛 보고도 그린다', async () => {

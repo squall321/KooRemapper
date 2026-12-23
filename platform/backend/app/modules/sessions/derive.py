@@ -53,7 +53,7 @@ KIND = "carryover"                        # 새 파일 종류 — 입력 덱으�
 PLAN_NAME = "plan.json"
 BUNDLE_MAX_BYTES = 2 * 1024 ** 3          # 묶음 합 상한(결정 1)
 OPTION_DEFAULTS = {"rebind": "refuse", "rebind_tol": None, "shared_nodes": "refuse",
-                   "new_part_contacts": "report"}   # 적용 옵션 — 그대로 넘긴다(바이너리 기본값)
+                   "new_part_contacts": "report", "new_part_velocity": "report"}   # 적용 옵션 — 그대로 넘긴다(바이너리 기본값)
 SUMMARY_MAX = 1500                        # 계약 §11 — 요약 보기 글자(MCP text 블록 — 들여쓰기 2 JSON 으로 잰다)
 PAGE = 20                                 # 계약 §11 — 목록 한 쪽
 LINE_MAX = 120                            # 결정 8 — 거절 한 줄
@@ -78,7 +78,7 @@ def plan_key_of(plan_sha256: str) -> str:
 
 
 def options_of(raw: dict | None) -> dict:
-    """옵션 넷의 비교 꼴 — 안 준 칸(그 칸이 없던 때 지은 세션도)은 바이너리 기본값으로 본다(같은 열쇠 판정 · 계보)."""
+    """옵션들의 비교 꼴 — 안 준 칸(그 칸이 없던 때 지은 세션도)은 바이너리 기본값으로 본다(같은 열쇠 판정 · 계보)."""
     raw = raw or {}
     out = {}
     for k, d in OPTION_DEFAULTS.items():
@@ -322,8 +322,9 @@ async def derive(db, user: User, prior_id: str, plan_part: Part, parts: list[Par
     check_sizes(plan_part, parts)
     raw_opts = {k: v for k, v in (options or {}).items() if k in OPTION_DEFAULTS and v is not None}
     opts = options_of(raw_opts)
-    if raw_opts.get("new_part_contacts") == OPTION_DEFAULTS["new_part_contacts"]:   # 기본값은 넘기지 않는다 — 이 칸을 모르는 옛 바이너리는 모르는 키로 거절한다
-        del raw_opts["new_part_contacts"]
+    for k in ("new_part_contacts", "new_part_velocity"):   # 기본값은 넘기지 않는다 — 이 칸을 모르는 옛 바이너리는 모르는 키로 거절한다
+        if raw_opts.get(k) == OPTION_DEFAULTS[k]:
+            del raw_opts[k]
 
     sid = ulid.new().str
     owner_id, prior_sid = prior.user_id, prior.id
@@ -441,7 +442,7 @@ async def derive_from_refs(db, user: User, prior_id: str, body) -> dict:
                             linked_cad=body.linked_cad.model_dump() if body.linked_cad is not None else None,
                             dev_rev=body.dev_rev.strip() if body.dev_rev else None, name=body.name,
                             options={"rebind": body.rebind, "rebind_tol": body.rebind_tol, "shared_nodes": body.shared_nodes,
-                                     "new_part_contacts": body.new_part_contacts})
+                                     "new_part_contacts": body.new_part_contacts, "new_part_velocity": body.new_part_velocity})
     finally:
         for h in opened:
             h.close()
@@ -603,7 +604,7 @@ def summarize(report: dict | None, plan: dict | None, *, plan_key: str, budget: 
     rb = [e for e in (report.get("rebind") or []) if isinstance(e, dict)]
     sh = [e for e in (report.get("shared") or []) if isinstance(e, dict)]
     if pol and (pol.get("rebind") != "refuse" or pol.get("shared_nodes") != "refuse" or pol.get("rebind_tol") is not None
-                or pol.get("new_part_contacts", "report") != "report") or rb or sh:
+                or pol.get("new_part_contacts", "report") != "report" or pol.get("new_part_velocity", "report") != "report") or rb or sh:
         out["policy"] = pol
     if rb:
         mm = [e["max_mm"] for e in rb if isinstance(e.get("max_mm"), (int, float))]
