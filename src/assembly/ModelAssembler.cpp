@@ -504,7 +504,7 @@ int cur_scanMaxSetId(const std::vector<std::string>& lines) {
 }
 }  // namespace
 
-bool ModelAssembler::loadBaseModel(const std::string& filename) {
+bool ModelAssembler::loadBaseModel(const std::string& filename, bool ownEidCheck) {
     // 0. `flatten_includes` — 닫힘을 펼친 덱(주 덱 옆 임시 파일)을 읽는다. 경로 기준(baseModelPath_)과 개행은 원본이다.
     include_closure::FlatDeck flat;
     if (flattenIncludes_) {
@@ -523,6 +523,13 @@ bool ModelAssembler::loadBaseModel(const std::string& filename) {
         baseMesh_ = reader.readFile(src);
     } catch (const std::exception& e) {
         errorMessage_ = "Failed to load base model: " + std::string(e.what());
+        return false;
+    }
+    // ★리더가 잃은 요소가 있는 덱은 고치지 않는다(DF-14 · 「감지 · 경고 · 쓰기 거절」 — 2026-12-23). 이 클래스는 읽은 덱을 고쳐 쓰는 데만 쓰여 읽은
+    //   자리에서 멈춘다(곁 파일을 쓰는 단계보다 앞). 예전엔 `KFileWriter` 의 길에서만 거절해 assemble 과 단독 op 이 잃은 요소를 산출에서 빼고 rc 0 을 냈다
+    if (!baseMesh_.readerLostElements.empty() && !(ownEidCheck && baseMesh_.readerShortElements == 0)) {
+        errorMessage_ = "입력 덱의 " + baseMesh_.readerLossText() + " — 이대로 고치면 그 요소가 산출 덱에서 빠진다. " + baseMesh_.readerLossAdvice() +
+                        " — 출력 파일을 쓰지 않았습니다: " + filename;
         return false;
     }
 

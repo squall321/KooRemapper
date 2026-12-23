@@ -43,7 +43,8 @@ public:
                        dynamicRelaxation_(false), dynainEmbed_(false),
                        warnedExtrapolation_(false), deflSign_(1.0) {}
 
-    bool loadBaseModel(const std::string& filename);
+    // 리더가 요소를 잃은 덱(DF-14)은 거짓 · errorMessage_. ownEidCheck — 겹친 요소 번호를 부르는 쪽이 제 글로 거절한다(이월 적용의 `eid_collision`)
+    bool loadBaseModel(const std::string& filename, bool ownEidCheck = false);
     // ★`flatten_includes: true`(2026-10-17 · 사용자 결정) — 두 로더가 인클루드 닫힘을 **홀로 서는 한 덱**으로 펼쳐 읽는다
     //   (`include_closure::inlined`). 고친 덱도 한 파일로 나간다. 로드 **전에** 정한다.
     void setFlattenIncludes(bool on) { flattenIncludes_ = on; }

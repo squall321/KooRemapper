@@ -361,7 +361,7 @@ def main():
         w("comp1.yaml", yaml("comp1.k", "comp1_out.k", pid=1))
         rc, out = run(binary, d, "restack", "comp1.yaml")
         check("F-2 같은 번호(솔리드 1 · COMPOSITE 셸 1) — rc=1 · 덱을 내지 않는다",
-              rc == 1 and not os.path.exists(P("comp1_out.k")) and "읽혔습니다" in out, out[-600:])
+              rc == 1 and not os.path.exists(P("comp1_out.k")) and "리더가 앞 정의 1개를 잃었다" in out, out[-600:])
         stacked = comp1.replace("*ELEMENT_SHELL_COMPOSITE", "*ELEMENT_SHELL_COMPOSITE_OFFSET")
         w("comp2.k", base_deck(extra_elem=stacked))
         w("comp2.yaml", yaml("comp2.k", "comp2_out.k", pid=1))

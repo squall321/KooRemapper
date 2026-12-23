@@ -3,6 +3,7 @@
 #include "core/Node.h"
 #include "core/Element.h"
 #include "core/Vector3D.h"
+#include <array>
 #include <cstdint>
 #include <map>
 #include <set>
@@ -137,6 +138,13 @@ public:
     // op 이 요소를 바꿔 끼우는 `addElement` 는 잃은 것이 아니다. 덱을 쓰는 `KFileWriter` 가 이것이 비지 않으면 거절하고, 메시를
     // 비우고 새로 짓는 곳(remap 결과 등)은 원본 메시의 것을 옮겨 받는다
     std::map<int, size_t> readerLostElements;
+    // 위 표에 든 것 가운데 절점 칸이 모자라 리더가 담지 못한 카드(2026-12-23 — 네 칸만 적은 `*ELEMENT_SOLID` 줄 따위)의 수 · 첫 요소. 예전엔 말없이
+    // 버려 그 요소가 산출에서 빠지고, op 이 그 번호를 새 요소에 다시 썼다
+    size_t readerShortElements = 0;
+    int readerShortFirstEid = 0;
+    // ★리더가 표준 꼴(N3 = N4 · N7 = N8)로 돌려 담은 쐐기 — 요소 번호 → 돌린 칸 수(카드의 k 째 칸 = 담은 (k + 4 − 돌린 칸) % 4 째). 카드의 칸
+    // 차례가 요소 좌표계(N1 → N2 · 재질축 AOPT 0)를 정하므로 자식을 짓는 refine 이 `cardNodes` 로 되돌려 읽는다(2026-12-23). 안 돌린 쐐기는 없다
+    std::unordered_map<int, int> wedgeTurns;
     // ★옵션 변형 블록에서 읽은 요소(2026-12-04 · D17 사용자 결정 「리더 전체 확장」) — `*ELEMENT_SOLID_ORTHO` · `_DOF` · `_H20` … ·
     // `*ELEMENT_TSHELL_BETA` · `_COMPOSITE` · `*ELEMENT_SHELL_COMPOSITE`(`gridVariantKeyword`). 요소 자체(코너 · 2차 전체 절점 · 두께 셸 표지)는
     // 여느 요소처럼 `elements` 에 든다. 여기는 되쓰기에 드는 것만 — 블록 키워드(정규화 — `variantKeywords` 의 차례), 그 블록의 정수 칸 폭,
@@ -474,6 +482,50 @@ public:
     // 쓰이지 않게. 복사(`=`)로 시작하는 메시는 표가 저절로 따라온다
     void inheritReaderLoss(const Mesh& src) {
         for (const auto& [pid, n] : src.readerLostElements) readerLostElements[pid] += n;
+        if (readerShortElements == 0) readerShortFirstEid = src.readerShortFirstEid;
+        readerShortElements += src.readerShortElements;
+    }
+
+    // 리더가 잃은 요소를 말하는 글(DF-14) — 없으면 빈 글. 거절 · 경고가 이 글을 함께 쓴다(덱을 쓰는 KFileWriter · assemble · rebind · 그림)
+    std::string readerLossText() const {
+        if (readerLostElements.empty()) return "";
+        size_t total = 0, shown = 0;
+        std::string pids;
+        for (const auto& [pid, n] : readerLostElements) {
+            total += n;
+            if (shown++ < 5) pids += (pids.empty() ? "" : ", ") + std::to_string(pid);
+        }
+        if (readerLostElements.size() > 5) pids += " 외 " + std::to_string(readerLostElements.size() - 5) + "개";
+        std::string text, first;
+        if (total > readerShortElements) text = "요소 번호가 겹쳐 리더가 앞 정의 " + std::to_string(total - readerShortElements) + "개를 잃었다";
+        if (readerShortElements > 0) {
+            text += (text.empty() ? "" : " · ") + ("절점 칸이 모자란 요소 카드 " + std::to_string(readerShortElements) + "개를 리더가 담지 못했다");
+            first = "모자란 카드의 첫 요소 " + std::to_string(readerShortFirstEid) + " · ";
+        }
+        return text + "(" + first + "잃은 요소의 PID " + pids + ")";
+    }
+    // 그 잃음을 푸는 법 — 위 글 뒤에 붙인다
+    std::string readerLossAdvice() const {
+        size_t total = 0;
+        for (const auto& kv : readerLostElements) total += kv.second;
+        std::string s;
+        if (total > readerShortElements)
+            s = "솔리드 · 셸처럼 족을 건넌 겹침은 LS-DYNA 는 받지만 이 도구는 한 표로 읽는다 — 겹친 번호를 옮긴 덱으로 다시 돌린다(info 가 겹친 블록을 짚는다)";
+        if (readerShortElements > 0) s += std::string(s.empty() ? "" : " · ") + "모자란 카드는 절점 칸을 다 채운 덱으로 다시 돌린다";
+        return s;
+    }
+
+    // 요소의 절점을 카드의 칸 차례로 — 리더가 돌려 담은 쐐기(`wedgeTurns`)만 되돌린다
+    std::array<int, 8> cardNodes(const Element& e) const {
+        const auto it = e.type == ElementType::PENTA6 ? wedgeTurns.find(e.id) : wedgeTurns.end();
+        if (it == wedgeTurns.end()) return e.nodeIds;
+        std::array<int, 8> n{};
+        for (size_t k = 0; k < 4; ++k) {
+            const size_t q = (k + 4 - static_cast<size_t>(it->second)) % 4;
+            n[k] = e.nodeIds[q];
+            n[k + 4] = e.nodeIds[q + 4];
+        }
+        return n;
     }
 
     // 옵션 변형 표지(`elementVariants`)를 같은 번호의 요소에 옮겨 받는다 — 요소를 옮겨 담아 새로 지은 메시(remap 결과 · 펼친 메시)가
@@ -499,6 +551,9 @@ public:
         thickShellIds.clear();
         rewoundIds.clear();
         readerLostElements.clear();
+        readerShortElements = 0;
+        readerShortFirstEid = 0;
+        wedgeTurns.clear();
         elementVariants.clear();
         elementScalarNodes.clear();
         variantKeywords.clear();

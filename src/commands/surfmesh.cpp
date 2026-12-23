@@ -481,7 +481,8 @@ int runSurfMesh(const std::string& yamlFile, ConsoleOutput& console) {
     if (!mesh.readerLostElements.empty()) {
         size_t lost = 0;
         for (const auto& pl : mesh.readerLostElements) lost += pl.second;
-        const std::string n = "리더가 같은 번호의 뒤 카드에 덮여 잃은 요소 " + std::to_string(lost) +
+        const std::string n = mesh.readerShortElements > 0 ? mesh.readerLossText() + " — 그 요소의 면은 없다"
+                              : "리더가 같은 번호의 뒤 카드에 덮여 잃은 요소 " + std::to_string(lost) +
                               "개 — 그 요소의 면은 없다(번호가 족을 건너 겹친다 · `info` 가 자리를 말한다)";
         console.warning(n);
         notes.push_back(n);

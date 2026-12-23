@@ -2326,7 +2326,7 @@ int runApplyCarryoverPlan(const std::string& yamlFile, ConsoleOutput& console) {
     std::string internal;
     try {
         ModelAssembler assembler;
-        if (!assembler.loadBaseModel(modelPath)) {
+        if (!assembler.loadBaseModel(modelPath, true)) {   // 겹친 요소 번호는 사전 검사가 자리까지 말한다(eid_collision)
             rep.problems.push_back({0, "deck_read", assembler.getErrorMessage()});
             return refuse("덱을 읽지 못했다 — 덱을 쓰지 않았다");
         }

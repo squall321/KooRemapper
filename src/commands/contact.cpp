@@ -536,6 +536,10 @@ int runContact(const std::string& yamlFile, ConsoleOutput& console) {
             // 읽기 전용 보고다 — 멈추지 않는다. 대신 무엇을 못 하게 됐는지 말한다.
             console.warning("메시를 읽지 못해 세트 범위를 좁히지 못합니다: " + std::string(e.what()));
         }
+        if (!onlyAnalyze && !mesh.readerLostElements.empty()) {   // DF-14(2026-12-23) — 예전엔 잃은 요소의 면이 짝 · 세그먼트에서 빠졌다(rc 0)
+            console.error("입력 덱의 " + mesh.readerLossText() + " — 접촉 면을 바르게 셀 수 없다. " + mesh.readerLossAdvice() + " — 출력 파일을 쓰지 않았습니다: " + modelPath);
+            return 1;
+        }
     }
     {   // ★slave · master 의 파트 번호가 덱에 없으면 멈춘다(2026-12-22 · 사용자 결정 「모두 멈춘다」 — 예전엔 없는 파트를 가리키는 접촉 · 세트를 rc 0 으로 썼다)
         std::vector<int> named;

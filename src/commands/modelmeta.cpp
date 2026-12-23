@@ -1116,11 +1116,16 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
     // ★리더가 같은 번호의 뒤 카드에 덮여 잃은 요소(2026-11-17 · DF-14) — 솔리드 · 셸처럼 족을 건넌 번호도 요소 표가 하나라 앞 정의를
     //   잃는다. 위 파트 목록은 남은 요소로 만드니 요소를 다 잃은 파트는 목록에 없다 — 그 수를 `parts_missing` 으로 싣는다.
     //   고아 절점(`orphan_nodes`)은 잃은 요소만 쓰던 절점을 이미 센다
+    //   절점 칸이 모자라 담지 못한 카드(2026-12-23)도 그 표에 든다 — 겹침 수(`element_id_collisions`)에서는 뺀다
     size_t mmLostElements = 0, mmPartsMissing = 0;
     for (const auto& [pid, n] : mesh.readerLostElements) {
         mmLostElements += n;
         if (!byPart.count(pid)) ++mmPartsMissing;
     }
+    mmLostElements -= mesh.readerShortElements;
+    if (mesh.readerShortElements > 0)
+        console.warning("[modelmeta] 절점 칸이 모자란 요소 카드 " + std::to_string(mesh.readerShortElements) + "개를 리더가 담지 못했다(첫 요소 " +
+                        std::to_string(mesh.readerShortFirstEid) + ") — 요소 수와 파트 값에서 그 요소가 빠진다");
     if (mmLostElements > 0)
         console.warning("[modelmeta] 요소 번호가 겹쳐 리더가 앞 정의 " + std::to_string(mmLostElements) + "개를 잃었다 — 요소가 하나도 남지 "
                         "않은 파트 " + std::to_string(mmPartsMissing) + "개는 parts 목록에 없다. 솔리드 · 셸처럼 족을 건넌 겹침은 LS-DYNA 는 "

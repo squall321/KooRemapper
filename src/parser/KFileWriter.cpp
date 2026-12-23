@@ -56,17 +56,7 @@ static bool secondOrderWritable(const Mesh& mesh, std::string& why) {
 //   표는 리더만 채우고(`Mesh::readerLostElements`), 새로 짓는 메시는 원본 것을 옮겨 받는다. 파일을 열기 **전에** 본다
 static bool readerLossWritable(const Mesh& mesh, std::string& why) {
     if (mesh.readerLostElements.empty()) return true;
-    size_t total = 0;
-    std::string pids;
-    size_t shown = 0;
-    for (const auto& [pid, n] : mesh.readerLostElements) {
-        total += n;
-        if (shown++ < 5) pids += (pids.empty() ? "" : ", ") + std::to_string(pid);
-    }
-    if (mesh.readerLostElements.size() > 5) pids += " 외 " + std::to_string(mesh.readerLostElements.size() - 5) + "개";
-    why = "입력 덱의 요소 번호가 겹쳐 리더가 앞 정의 " + std::to_string(total) + "개를 잃었다(잃은 요소의 PID " + pids +
-          ") — 이대로 쓰면 그 요소가 산출 덱에서 빠진다. 솔리드 · 셸처럼 족을 건넌 겹침은 LS-DYNA 는 받지만 이 도구는 한 표로 읽는다 — "
-          "겹친 번호를 옮긴 덱으로 다시 돌린다(info 가 겹친 블록을 짚는다)";
+    why = "입력 덱의 " + mesh.readerLossText() + " — 이대로 쓰면 그 요소가 산출 덱에서 빠진다. " + mesh.readerLossAdvice();
     return false;
 }
 

@@ -638,7 +638,7 @@ PyYAML(플랫폼 argbuild · pyKooCAE — 기본 폭 80)은 긴 값을 여러 �
   대상 파트의 절점을 코너로만 모아 2차 솔리드(`_H20` · ELFORM 23 맨 카드)의 중간절점이 제자리에 남았습니다(요소가 찌그러졌다 · rc 0).
   이제 중간절점도 같은 변형(자리의 함수)으로 옮깁니다 — squeeze 의 부풂(`*INITIAL_TEMPERATURE_NODE`)도 중간절점에 씁니다. 응력 셈은
   지금처럼 코너로 잰 요소 중심입니다.
-- **같은 번호** — 변형 요소가 다른 족(솔리드 1 · COMPOSITE 셸 1)과 번호를 나누면 맨 셸과 같이 리더가 앞 정의를 잃어 쓰기를 거절합니다(DF-14).
+- **같은 번호** — 변형 요소가 다른 족(솔리드 1 · COMPOSITE 셸 1)과 번호를 나누면 맨 셸과 같이 리더가 앞 정의를 잃어 쓰기를 거절합니다(DF-14 — assemble 의 길은 2026-12-23 부터).
 - **두께 셸 카드는 한 줄**(2026-12-04 · F4) — `*ELEMENT_TSHELL` 의 Card 1 은 언제나 한 줄(EID PID N1-N8 · Vol_I *ELEMENT_TSHELL · long 꼴도
   「the number of input lines … is unchanged」)이라 리더도 줄마다 카드로 읽습니다. 「EID PID」 만 든 줄은 절점이 빈 카드라 요소로 담지 않고
   다음 줄을 절점으로 끌어오지 않습니다(그 줄은 제 카드다 — LS-DYNA 와 정본 카드 걸음이 그렇게 읽는다). 이 전 판은 솔리드처럼 두 줄로 읽어
@@ -1623,7 +1623,13 @@ SECID · MID 겹침처럼 **망가진 카드**다(`--strict` 면 rc=1) — 종�
 족을 건넌 같은 요소 번호(셸 1 · 솔리드 1)는 LS-DYNA 가 족마다 번호를 따로 두어 받으므로 **단정하지 않는 알림**(`알림 line N …` · rc ·
 `--strict` 와 무관)이다 — 이 도구의 리더는 그 둘도 한 표로 합친다. 그래서 덱을 쓰는 op 은 리더가 잃은 요소가 있는 덱을 거절하고,
 modelmeta 는 잃은 수(`model.element_id_collisions`)와 요소가 다 빠진 파트 수(`model.parts_missing`)를 싣는다(2026-11-17 · DF-14 —
-회귀 `tools/regress/test_eid_collision_ops.py`). 칸이 어긋나 두 읽기(고정폭 · 토큰)가 다른 번호를 내는 절점 줄은
+회귀 `tools/regress/test_eid_collision_ops.py`). **2026-12-23 부터 assemble 과 그 길을 쓰는 단독 op(refine · convert · elform · split · offset …),
+extract-surface · contact(면을 읽을 때) · meshfix 도 거절한다** — 덱을 읽자마자 `입력 덱의 요소 번호가 겹쳐 리더가 앞 정의 N개를 잃었다(잃은 요소의 PID …)
+— 이대로 고치면 그 요소가 산출 덱에서 빠진다 …` 로 종료 코드 1(산출 없음). 이 전 판은 그 길에서만 거절이 빠져, 셸 1 과 솔리드 1 이 있는 덱의 refine 이
+솔리드를 지운 덱을 종료 코드 0 으로 냈다. **절점 칸이 모자란 요소 카드**(솔리드 여덟 · 셸 넷이 안 되는 줄)도 같은 날부터 잃은 요소로 센다 — info · modelmeta 는
+`[WARN] 절점 칸이 모자란 요소 카드 N개를 리더가 담지 못했다(첫 요소 E)` 를 내고(종료 코드 그대로) 덱을 쓰는 op 은 거절한다. 예전엔 말없이 버리고 새 요소가 그
+번호를 다시 썼다. 두께 셸을 두 줄(「EID PID」 와 절점 줄)로 적은 덱은 예전처럼 요소로도 잃은 요소로도 세지 않는다(info 가 정의되지 않은 PID 로 짚는다). 회귀
+`tools/regress/test_refine_review_1223.py`. 칸이 어긋나 두 읽기(고정폭 · 토큰)가 다른 번호를 내는 절점 줄은
 겹침이라 말하지 않고 「검사하지 않은 자리」로 센다. 질량 · 관성처럼 매뉴얼이 「권장」만 하는 족과 줄 수를 모르는 카드는 보지 않는다.
 예전엔 리더가 말없이 덮어, 상자(절점 1~198) 위에 번호를 옮기지 않은 battery 덱을 끌어온 덱이 SECID · MID 겹침 둘만 짚혔다.
 회귀 `tools/regress/test_info_id_duplicates.py`. 저장소 예제 · 시험 덱 339장에서 `--strict` 결과가 바뀐 덱 0.
