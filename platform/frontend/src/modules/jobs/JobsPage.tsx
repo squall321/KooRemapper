@@ -92,6 +92,7 @@ export function JobsPage() {
               {jobs.data.items.map((j) => (
                 <li key={j.id} className="px-4 py-2.5 text-sm flex flex-wrap items-center gap-x-3 gap-y-1">
                   <JobStatusBadge status={j.status} />
+                  {!!j.warnings?.length && <Badge tone="canceled" title={j.warnings.join('\n')}>경고</Badge>}
                   <Link to={`/jobs/${j.id}`} className="font-medium mono hover:text-primary hover:underline">{j.operation}</Link>
                   <span className="text-xs text-muted truncate max-w-[22rem]">{opLabel(j.operation)}</span>
                   {j.mine === false && <Badge tone="running" title="공유받은 세션의 작업 — 보기 · 내려받기만"><Users size={11} className="mr-1" aria-hidden />공유받음</Badge>}

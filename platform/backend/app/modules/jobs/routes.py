@@ -12,9 +12,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.database import get_db
 from app.models import Job, Session, SessionFile, User
 from app.modules.jobs.access import viewable_job
-from app.modules.jobs.schemas import JobCreate, JobRead
+from app.modules.jobs.schemas import ExportSolverCreate, JobCreate, JobRead
 from app.modules.sessions.services import get_owned_session, get_viewable_session
-from app.runner import catalog, confine
+from app.runner import catalog, confine, export_solver
 from app.config import settings
 from app.shared import diagnostics, storage, visibility
 from app.shared.affiliation import verified_affiliation
@@ -83,6 +83,41 @@ async def create_job(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    job = await _submit(request, session_id, body, user, db)
+    if isinstance(job, Response):                                # 권한 관문이 막았다(막은 기록까지 남긴 403)
+        return job
+    return ok(JobRead.model_validate(job).model_dump(), message="작업이 큐에 등록되었습니다.", status_code=201)
+
+
+@router.post("/sessions/{session_id}/export_solver")
+async def submit_export(
+    request: Request,
+    session_id: str,
+    body: ExportSolverCreate,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """덱을 다른 솔버의 파일로 내보내는 잡(export_solver)을 건다 — 산출은 변환 파일과 보고(카드마다 그대로 · 근사 · 못 옮김 · 뜻 없음).
+    target 이 ansys 이고 덱에 시간 하중 · 초기 속도 · 해석 설정이 있으면 하중 파일 `<덱>_ansys_loads.inp` 가 하나 더 선다(.cdb 다음에 읽는다).
+
+    잡 검사는 `POST /sessions/{id}/jobs` 와 같다 — 빠진 인클루드는 `model` 이 끌어오는 것만 보고 422 로 막는다. 답은 그 잡에 `export` 를 더한 것이다 — {file, report(끝나면 세션에 서는 파일의 이름), loads_file(ansys 의
+    하중 파일 이름 — 하중이 없는 덱이면 산출에 없다 · 다른 대상은 null), outputs(끝난 뒤 산출의 번호를 주는 길)}. 근사 · 못 옮김이 있으면 종료 코드 3 이고
+    잡은 성공이며 수가 warnings 에 있다. strict 를 켜면 그때 파일을 쓰지 않고 잡이 실패한다(보고는 남는다)."""
+    await _require_session(db, user, session_id)
+    names = export_solver.output_names(body.model, body.target)
+    taken = (await db.execute(select(SessionFile.filename).where(
+        SessionFile.session_id == session_id, SessionFile.kind == "input", SessionFile.filename.in_([n for n in names if n])))).scalars().all()
+    if taken:
+        raise HTTPException(status.HTTP_409_CONFLICT, f"내보낸 파일이 덮을 입력 파일이 세션에 있습니다: {', '.join(taken)} — 이름을 바꾸거나 지우십시오.")
+    args = {"model": body.model, "target": body.target, "strict": body.strict, "output": names[0], "report": names[1]}
+    job = await _submit(request, session_id, JobCreate(operation=export_solver.OPERATION, args=args, allow_missing_includes=body.allow_missing_includes), user, db)
+    export = {"file": names[0], "report": names[1], "loads_file": names[2], "outputs": f"/api/v1/jobs/{job.id}/outputs"}
+    return ok({**JobRead.model_validate(job).model_dump(), "export": export},
+              message="내보내기 작업이 큐에 등록되었습니다.", status_code=201)
+
+
+async def _submit(request: Request, session_id: str, body: JobCreate, user: User, db: AsyncSession) -> Job | Response:
+    """검사를 지난 잡 하나를 큐에 넣는다. 권한 관문이 막으면 그 응답."""
     await _require_session(db, user, session_id)
     entry = catalog.get_operation(body.operation)
     if entry is None:
@@ -118,6 +153,14 @@ async def create_job(
     blocked = await _plat_gate(request, db, user, session_id, body, entry)
     if blocked is not None:
         return blocked
+
+    if body.operation == export_solver.OPERATION:
+        try:
+            known = await asyncio.to_thread(export_solver.binary_knows)
+        except OSError:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "KooRemapper 바이너리를 띄우지 못했습니다 — 내보낼 수 없습니다.") from None
+        if not known:
+            raise HTTPException(status.HTTP_501_NOT_IMPLEMENTED, "이 서버의 KooRemapper 바이너리는 export_solver 를 모릅니다 — 새 바이너리를 깔아야 합니다.")
 
     # gmsh 가 필요한 op 은 **큐에 넣기 전에** 확인한다(P1-9). 예전에는 그냥 넣었고, 잡이 한참
     # 돌다 `Gmsh failed (exit 32512)` 로 죽었다 — 사람은 자기 덱이 잘못된 줄 안다.
@@ -171,17 +214,22 @@ async def create_job(
     if not body.allow_missing_includes and body.operation != postprocess_return.OPERATION:
         from app.modules.sessions.services import include_status
 
-        inc = await include_status(db, session_id)
-        used = {body.args.get(p["name"]) for p in entry.get("params", []) if p.get("type") == "file"}
-        hit = {k: v for k, v in inc.items() if k in used} or inc
+        way = ("클러스터에 따로 두는 운용이면 잡 생성 요청 본문에 allow_missing_includes=true 를 주면 넘어갈 수 "
+               "있습니다(REST 전용 — MCP run_operation 에는 없습니다).")
+        if body.operation == export_solver.OPERATION:      # 산출에 인클루드 줄이 남지 않는다 — 내보낼 덱이 끌어오는 것만 본다
+            hit = await include_status(db, session_id, body.args["model"])
+            way = ("내보내기는 인클루드를 펼쳐 쓰므로 빠진 채로는 파일을 쓰지 못합니다 — allow_missing_includes=true 를 주면 "
+                   "잡은 걸리지만 그 까닭으로 실패합니다.")
+        else:
+            inc = await include_status(db, session_id)
+            used = {body.args.get(p["name"]) for p in entry.get("params", []) if p.get("type") == "file"}
+            hit = {k: v for k, v in inc.items() if k in used} or inc
         if hit:
             detail = "; ".join(f"{k} → {', '.join(v['missing'])}" for k, v in hit.items())
             raise HTTPException(
                 status.HTTP_422_UNPROCESSABLE_ENTITY,
                 "덱이 참조하는 *INCLUDE 가 세션에 없습니다: " + detail
-                + " — 그 파일도 올리십시오(하위 폴더면 경로째로). "
-                  "클러스터에 따로 두는 운용이면 잡 생성 요청 본문에 allow_missing_includes=true 를 주면 넘어갈 수 "
-                  "있습니다(REST 전용 — MCP run_operation 에는 없습니다).",
+                + " — 그 파일도 올리십시오(하위 폴더면 경로째로). " + way,
             )
     # 덱이 정의되지 않은 것을 가리키면 LS-DYNA 가 **키워드 단계에서** 죽는다 — 해석 시간을
     # 쓰기도 전에다. `info` 는 그것을 보고만 하고 rc=0 으로 끝내므로(그 rc 는 계약이다) 막는
@@ -233,7 +281,7 @@ async def create_job(
     db.add(job)
     await db.commit()
     await db.refresh(job)
-    return ok(JobRead.model_validate(job).model_dump(), message="작업이 큐에 등록되었습니다.", status_code=201)
+    return job
 
 
 @router.get("/sessions/{session_id}/jobs")

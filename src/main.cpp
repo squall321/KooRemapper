@@ -87,9 +87,12 @@
 #include "commands/section.h"
 #include "commands/surfview.h"
 #include "commands/surfmesh.h"
+#include "commands/deck_tables.h"
+#include "commands/mesh_tables.h"
 #include "commands/stackdiagram.h"
 #include "commands/cleanup_nodes.h"
 #include "commands/extract_parts.h"
+#include "commands/export_solver.h"
 #include "parser/OutputGuard.h"
 
 #include <iostream>
@@ -3237,6 +3240,36 @@ static int runMain(int argc, char* argv[]) {
         return runSurfMesh(argv[2], console);
     }
 
+    // Deck cards as tables (parts, materials, sections, contacts, sets) for the platform's OData feed
+    if (command == "decktables") {
+        if (argc < 3) {
+            console.error("Usage: KooRemapper decktables <config.yaml>");
+            console.info("Writes <output>_decktables.json: one row per card for parts, materials,");
+            console.info("sections, contacts and sets, read through the *INCLUDE closure.");
+            console.info("Minimal config:");
+            console.info("  model: deck.k");
+            console.info("  output: deck");
+            return 1;
+        }
+        printBanner(console);
+        return runDeckTables(argv[2], console);
+    }
+
+    // Nodes, elements and set members as tables (TSV) for the platform's OData feed — built on first request
+    if (command == "meshtables") {
+        if (argc < 3) {
+            console.error("Usage: KooRemapper meshtables <config.yaml>");
+            console.info("Writes <output>_nodes.tsv, _elements.tsv, _set_members.tsv and _meshtables.json:");
+            console.info("one row per node, element and set member, as written in the deck.");
+            console.info("Minimal config:");
+            console.info("  model: deck.k");
+            console.info("  output: deck");
+            return 1;
+        }
+        printBanner(console);
+        return runMeshTables(argv[2], console);
+    }
+
     // Layer stack diagram (schematic, with the neutral axis drawn on it)
     // @lat: [[commands/stackdiagram]]
     if (command == "stackdiagram") {
@@ -3298,6 +3331,26 @@ static int runMain(int argc, char* argv[]) {
         }
         printBanner(console);
         return runExtractParts(argv[2], console);
+    }
+
+    // Export the deck for another solver (Abaqus / ANSYS / Gmsh / OpenRadioss) with a per-card ledger
+    // @lat: [[commands/export_solver]]
+    if (command == kExportSolverOp) {
+        if (argc < 3) {
+            console.error(std::string("Usage: KooRemapper ") + kExportSolverOp + " <config.yaml>");
+            console.info("Writes the deck as a file another solver reads, and a report that puts every");
+            console.info("card block into exact / approx / dropped / ignored with the reason.");
+            console.info("Exit code: 0 everything moved, 3 written but something is approx or dropped,");
+            console.info("1 nothing written. With strict: true a 3 becomes 1 and no file is written.");
+            console.info("Minimal config:");
+            console.info("  model: deck.k");
+            console.info("  target: abaqus         # abaqus | ansys | gmsh | openradioss");
+            console.info("  output: deck.inp       # default <model>_<target>.<ext>");
+            console.info("  strict: false");
+            return 1;
+        }
+        printBanner(console);
+        return runExportSolver(argv[2], console);
     }
 
     // Unknown command

@@ -41,6 +41,10 @@ DECLARED = {
     "src/commands/section.cpp": (2, "덱 아님 — 단면 다각형 JSON + 그림 SVG(덱은 읽기만 한다)"),
     "src/commands/surfview.cpp": (1, "덱 아님 — 자유면 그림 SVG(덱은 읽기만 한다)"),
     "src/commands/surfmesh.cpp": (2, "덱 아님 — 파트별 경계면 삼각형 바이너리 + 요지 JSON(덱은 읽기만 한다)"),
+    "src/commands/export_solver.cpp": (1, "덱 아님 — 다른 솔버의 파일(.inp · .cdb · .msh · OpenRadioss 용 .k)을 공용 staged_write 의 임시 자리에 쓴다(되돌림 · 끝 확인이 있다). 덱은 읽기만 하고 "
+                                          "보고 JSON 은 staged_write 가 쓴다"),
+    "src/commands/deck_tables.cpp": (1, "덱 아님 — 카드 표 JSON(덱은 읽기만 한다)"),
+    "src/commands/mesh_tables.cpp": (2, "덱 아님 — 절점 · 요소 · 세트 멤버 표 TSV 와 요지 JSON(덱은 읽기만 한다)"),
     "src/commands/stackdiagram.cpp": (1, "덱 아님 — 층 모식도 SVG(덱은 읽기만 한다)"),
     "src/commands/cleanup_nodes.cpp": (1, "덱 아님 — 분류 리포트 JSON. 덱은 KooRemapper::DeckWriter 로 쓴다(rewriteDeck)"),
     "src/commands/standalone_ops.cpp": (2, "덱 아님 — 옮긴 조각 대응표 JSON(cad_solid_merge_to_deck) · 번호 바닥 JSON(id_floor). "
@@ -56,6 +60,8 @@ DECLARED = {
                                     "가 같이 쓴다). 입력 덱을 읽지 않는다"),
     "src/parser/KFileReader.cpp": (1, "덱(임시) — 인클루드 닫힘을 펼친 **읽기용** 임시 덱(readFileWithIncludes). 같은 파서로 "
                                       "읽고 곧 지운다 — 산출 덱이 아니다"),
+    "src/export/ExportModelBuild.cpp": (1, "덱(임시) — 인클루드를 펼친 줄(족을 건너 겹친 요소 번호가 있으면 족마다)을 같은 리더로 읽으려고 쓰는 "
+                                           "**읽기용** 임시 덱(시스템 임시 폴더). 읽고 곧 지운다 — 산출 덱이 아니다"),
     "src/parser/IncludeClosure.cpp": (1, "덱(임시) — 제 *KEYWORD 가 없는 인클루드를 주 덱 폭으로 읽으려고 주 덱 *KEYWORD 줄을 앞에 붙인 "
                                          "**읽기용** 임시 사본(readerMax · 12차 RD 검토 결정 Q2). 같은 파서로 읽고 곧 지운다 — 산출 덱이 아니다"),
     "src/assembly/CadSolidMerge.cpp": (1, "덱(신규) — 넣을 조각 블록만 담은 검산용 임시 덱(다시 읽어 coord_sha 를 재고 곧 지운다). "

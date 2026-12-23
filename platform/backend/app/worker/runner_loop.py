@@ -8,6 +8,7 @@ Concurrency is bounded by settings.worker_concurrency. Each job:
      (through the KOORM_JOB_LAUNCHER command when set — it may run the binary on another node)
   4. register NEW files as session_files(kind=output, origin_job_id)
   5. status → succeeded|failed|canceled, exit_code, output_file_ids, error_summary
+     (export_solver exit 3 = written with approximations → succeeded + a warning)
 """
 from __future__ import annotations
 
@@ -28,7 +29,7 @@ from sqlalchemy.orm.exc import StaleDataError
 from app.config import settings
 from app.database import SessionLocal
 from app.models import Job, Session, SessionFile
-from app.runner import catalog, confine
+from app.runner import catalog, confine, export_solver
 from app.runner.argbuild import build_command
 from app.runner.gmsh_probe import probe as gmsh_probe
 from app.runner.kfile_inspect import inspect_kfile
@@ -902,11 +903,17 @@ async def _execute(job_id: str) -> None:
         reaped = await asyncio.to_thread(reap_orphan_tmp, work_dir)   # 주인 없는 오래된 임시 파일(L-13)
         if reaped:
             logger.info("job %s: 주인 없는 임시 파일 %d개를 치웠다", job_id, len(reaped))
+        # 솔버 내보내기의 3 은 「파일을 썼고 근사 · 못 옮김이 있다」 다 — 성공이고 수는 경고에(사용자 결정 12-22). 다른 op 의 3 은 실패 그대로다.
+        partial = None
+        if job.operation == export_solver.OPERATION and exit_code == export_solver.PARTIAL_EXIT:
+            partial = await asyncio.to_thread(export_solver.partial_warning, work_dir, changed, job.args or {})
         if canceled:
             job.status = "canceled"
-        elif exit_code == 0:
+        elif exit_code == 0 or partial:
             job.status = "succeeded"
             job.progress = 100
+            if partial:
+                job.warnings = [partial, *(job.warnings or [])]
         else:
             job.status = "failed"
             try:
@@ -924,6 +931,13 @@ async def _execute(job_id: str) -> None:
             job.error_summary = f"exit {exit_code}: {tail}".strip()
         await db.commit()
         logger.info("job %s %s (exit=%s, %d outputs)", job_id, job.status, exit_code, len(output_ids))
+        if job.operation == export_solver.OPERATION:
+            # 하중이 없어진 덱이면 바이너리가 앞 실행의 하중 파일(<산출>_loads.inp)을 지운다 — 그 행도 지운다(남으면 목록에는 있고 받으면 410)
+            from app.modules.sessions.services import delete_file
+            gone = [n for n in before if n not in after and not (work_dir / n).exists()]
+            for f in (await db.execute(select(SessionFile).where(SessionFile.session_id == session.id, SessionFile.kind == "output",
+                                                                 SessionFile.filename.in_(gone)))).scalars().all():
+                await delete_file(db, f)
         if job.operation in ("apply_carryover_plan", "strip"):
             # 파생 세션(DF-RL1)이면 다음 걸음 — 적용 산출 덱을 입력으로(인클루드 덱은 펼침 잡 · 펼친 덱을 입력으로). 파생이 아닌 세션의
             # strip 은 아무것도 안 한다. 깨져도 잡 기록은 그대로(계보 읽기가 다시 민다)

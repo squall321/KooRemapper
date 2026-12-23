@@ -87,6 +87,8 @@ EXCLUDE = {
                             "개행 · 칸 폭 보존은 test_apply_carryover_plan.py(D-1 CRLF 덱 · D-2 CRLF 조각)가 본다",
     "deck_variants": "입력 덱의 바이트를 기저의 base_deck_sha256 이 고정한다(사례는 모프 기저를 쓴다) — CRLF 로 바꾼 덱은 다른 덱이라 거절이 계약이다. "
                      "개행 보존은 test_deck_variants.py(L — CRLF 덱 · 말미 개행 없음 · BOM 덱 · LONG 덱)가 본다",
+    "export_solver": "다른 솔버의 파일(.inp · .cdb · .msh · OpenRadioss 가 읽는 .k)과 보고 JSON 을 낸다 — 솔버에 주는 파일이라 덱의 줄 끝을 따르지 않고 늘 LF 다. CRLF 덱을 같게 읽는지는 "
+                     "test_export_solver.py(E-1)가 본다",
     "strain": "CSV 만 낸다(ref_mesh/def_mesh 를 읽고 변형률 표를 쓴다)",
     "foldsurface": "CSV 만 낸다 — 덱을 읽지도 쓰지도 않는 순수 수치다",
     "linkage-fit": "YAML 만 낸다(두 덱을 읽고 군별 변환을 적는다) — 덱을 쓰지 않는다",

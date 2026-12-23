@@ -506,3 +506,47 @@ async def test_the_worker_looks_once_more_before_running(db, swap, cancel):
             assert not (d / "o.k").exists() and not (d.parent / "o.k").exists()
     finally:
         await drop(a)
+
+
+def test_only_the_confined_path_starts_the_binary():
+    """바이너리를 부르는 새 코드가 가두기 밖에서 서브프로세스를 띄우지 않는다 — 띄우는 파일은 여기 적은 것뿐이다."""
+    app = Path(__file__).resolve().parents[1] / "app"
+    starts = {p.relative_to(app).as_posix() for p in app.rglob("*.py")
+              if any(w in p.read_text(encoding="utf-8") for w in ("subprocess.run(", "Popen(", "create_subprocess", "os.system("))}
+    assert starts == {
+        "runner/binary.py", "worker/runner_loop.py",           # confine.command 를 거친다
+        "runner/gmsh_probe.py",                                # 운영자가 깐 gmsh --version
+        "recipes/sandbox.py",                                  # 레시피 샌드박스(제 격리)
+    }, starts
+
+
+@_needs_bin
+@_aio
+@pytest.mark.parametrize("kernel", [True, False], ids=["kernel", "no-kernel"])
+async def test_tables_and_exports_do_not_reach_another_folder(db, monkeypatch, tmp_path, kernel):
+    """덱 표(OData)와 내보내기 — 세션 밖을 끌어오는 덱에서 남의 카드가 나오지 않는다. 빠진 인클루드를 넘기는 스위치로도."""
+    if kernel and not confine.kernel_abi():
+        pytest.skip("이 커널에 Landlock 이 없다")
+    if not kernel:
+        monkeypatch.setattr(confine, "kernel_abi", lambda: 0)
+        monkeypatch.setattr(confine, "command", lambda argv, **_: [str(settings.kooremapper_bin), *argv])
+    (tmp_path / "s.k").write_text(_deck("THEIRS").replace("         1         1         1", "         7         1         1"))
+    u = await make_user(db)
+    try:
+        async with client() as c:
+            h = auth(u)
+            sid = (await c.post("/api/v1/sessions", json={"name": "표"}, headers=h)).json()["data"]["id"]
+            deck = _deck(extra=f"*INCLUDE\n{tmp_path / 's.k'}\n*INCLUDE\n{tmp_path / 'none.k'}\n")
+            fid = (await c.post(f"/api/v1/sessions/{sid}/files", files=[("files", ("d.k", deck.encode()))], headers=h)).json()["data"][0]["id"]
+            for table in ("Parts", "Notes", "Nodes", "MeshNotes"):
+                r = await c.get(f"/api/v1/sessions/{sid}/files/{fid}/odata/{table}", headers=h)
+                assert "THEIRS" not in r.text and "열 수 없" not in r.text, r.text
+                if kernel and table == "Parts":
+                    assert [p["pid"] for p in r.json()["value"]] == [1], r.text
+                if kernel and table == "Notes":
+                    assert len({n["text"].split("—")[1] for n in r.json()["value"] if n["kind"] == "include"}) == 1, r.text
+            r = await c.post(f"/api/v1/sessions/{sid}/export_solver", headers=h,
+                             json={"model": "d.k", "target": "gmsh", "allow_missing_includes": True})
+            assert r.status_code == 422 and "세션 폴더 밖" in r.text, r.text
+    finally:
+        await drop(u)

@@ -45,6 +45,8 @@
 #include "test_DeckRecipe.cpp"
 // deck_variants 순수 읽기(값 지문 — pyKooCAE 고정 벡터 · 파이썬 repr · 정의 · 기저 머리 · 일괄 열쇠) — 2026-12-19
 #include "test_DeckVariants.cpp"
+// 솔버 내보내기(export_solver) — 대장 · 번호 · 이름 · 면 찾기 — 2026-12-22
+#include "test_SolverExport.cpp"
 
 int main(int argc, char* argv[]) {
     (void)argc;

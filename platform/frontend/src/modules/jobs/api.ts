@@ -29,3 +29,24 @@ export async function getJobLogChunk(jobId: string, stdoutOffset: number, stderr
   })
   return unwrap<LogChunk>(data)
 }
+
+/** 솔버 내보내기 보고(`<산출>_export.json`)에서 화면이 쓰는 칸 — 카드마다의 줄은 파일로 받거나 표 주소(OData)로 읽는다 */
+export interface ExportCounts { exact: number; approx: number; dropped: number; ignored: number }
+export interface ExportReport {
+  format: string
+  target: string
+  output_written: boolean
+  error: string | null
+  /** 덱을 읽다 거절한 보고(못 찾은 인클루드 …)에는 summary · keywords 가 없고 error 만 있다 */
+  summary?: ExportCounts & { blocks: number }
+  keywords?: (ExportCounts & { keyword: string; why: string[] })[]
+  /** ANSYS 의 하중 파일 이름 — 시간 하중 · 초기 속도 · 해석 설정이 없는 덱과 다른 대상은 null(옛 보고에는 칸이 없다) */
+  loads_file?: string | null
+  /** mechanical — ANSYS Mechanical(External Model)로는 오지 않는 것 */
+  target_detail?: { mechanical?: { not_imported: { what: string; count: number; why: string }[] } } | null
+}
+export async function getExportReport(sessionId: string, fileId: number): Promise<ExportReport> {
+  const { data } = await api.get(`/sessions/${sessionId}/files/${fileId}/download`, { responseType: 'json' })
+  if (data?.format !== 'kooremapper.export_solver') throw new Error('내보내기 보고의 꼴이 아닙니다.')
+  return data as ExportReport
+}

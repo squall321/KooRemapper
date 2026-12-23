@@ -384,11 +384,11 @@ _CORE_JOB_FIELDS = {
     "resolved_cmd": "실제로 돈 명령 · 설정(아직 안 돌았으면 null).",
     "status": "queued · running · succeeded · failed · canceled.",
     "progress": "진행률 0~100(도는 동안은 출력의 마지막 NN% 표지 · 모르면 null).",
-    "exit_code": "종료 코드(끝나기 전 null).",
+    "exit_code": "종료 코드(끝나기 전 null) — export_solver 는 근사 · 못 옮김이 있으면 3 이고 잡은 succeeded 다.",
     "input_file_ids": "입력 파일 id 목록(비어 있을 수 있다).",
     "output_file_ids": "산출 파일 id 목록 — 이름 · meta 는 get_job_outputs.",
     "error_summary": "실패 까닭 요약(없으면 null).",
-    "warnings": "경고 글 목록 — 덱이 정의되지 않은 세트 · 파트 · 재질 · 절점 · 요소를 가리킨다, 끝난 잡은 로그의 [WARN] 줄(앞 20줄 · 넘으면 남은 수) 등(없으면 null).",
+    "warnings": "경고 글 목록 — 덱이 정의되지 않은 세트 · 파트 · 재질 · 절점 · 요소를 가리킨다 · 내보내기의 「근사 N · 못 옮김 N」 · 끝난 잡은 로그의 [WARN] 줄(앞 20줄 · 넘으면 남은 수) 등(없으면 null).",
     "created_at": "제출 시각(ISO 8601).",
     "started_at": "시작 시각(ISO 8601 · 대기 중이면 null).",
     "finished_at": "끝난 시각(ISO 8601 · 끝나기 전 null).",
@@ -483,6 +483,11 @@ InspectFileOut = _shape("InspectFileOut", {
     "meta": "업로드 때 잰 메타(캐시 — 다시 재지 않는다).",
 })
 RunOperationOut = _shape("RunOperationOut", _CORE_JOB_FIELDS)
+ExportSolverOut = _shape("ExportSolverOut", {
+    **_CORE_JOB_FIELDS,
+    "export": "산출을 받는 길 {file(변환 파일 이름), report(보고 JSON 이름), loads_file(ansys 의 하중 파일 이름 — 시간 하중 · 초기 속도 · 해석 설정이 "
+              "없는 덱이면 산출에 없다 · 다른 대상은 null), outputs(끝난 뒤 산출의 번호를 주는 REST 길)} — 이 도구로는 get_job_outputs 가 그 길이다.",
+})
 GetJobOut = _shape("GetJobOut", {
     **_CORE_JOB_FIELDS,
     "logs": "include_logs=true 일 때만 — stdout · stderr 의 마지막 4000자(못 읽으면 까닭 글).",
@@ -1087,6 +1092,36 @@ async def run_operation(
     return await _post(
         ctx, f"/sessions/{_seg(session_id)}/jobs", {"operation": operation, "args": args}
     )
+
+
+EXPORT_TARGETS = ("abaqus", "ansys", "gmsh", "openradioss")      # 백엔드 ExportSolverCreate.target 과 같다
+
+
+@mcp.tool(annotations=_ADD)
+async def export_solver(
+    session_id: Annotated[str, Field(description=_A_SESSION_ID)],
+    model: Annotated[str, Field(description="내보낼 덱의 세션 파일 이름(list_session_files 의 filename). *INCLUDE 는 펼쳐 넣는다 — 세션에 다 있어야 한다.")],
+    target: Annotated[Literal[EXPORT_TARGETS], Field(description=f"받을 솔버 — {_one_of(EXPORT_TARGETS)}. 차례로 .inp · .cdb · .msh(4.1) · OpenRadioss "
+                                                                 "starter 가 읽게 다듬은 .k 다.")],
+    ctx: Context,
+    strict: Annotated[bool, Field(description="true 면 근사 · 못 옮김이 하나라도 있을 때 파일을 쓰지 않고 잡이 failed(rc 1)로 끝난다 — 보고는 남는다. "
+                                              "false(기본)면 옮길 수 있는 것을 옮겨 쓴다.")] = False,
+) -> ExportSolverOut:
+    """LS-DYNA 덱을 다른 솔버의 파일(Abaqus · ANSYS · Gmsh · OpenRadioss)로 내보내는 잡을 건다 — 카드마다 옮김 보고가 함께 나온다.
+
+    언제 — 덱을 다른 솔버나 메시 도구로 가져갈 때. 같은 op 을 run_operation 으로도 걸 수 있고(산출 이름을 고를 때), 무엇이 옮겨지는지는
+    describe_operation("export_solver") 에 있다. 덱을 LS-DYNA 안에서 고치는 일은 run_operation.
+
+    돌려주는 것 — 잡(run_operation 과 같은 칸)과 export{file, report, loads_file, outputs}. get_job 으로 끝을 보고, get_job_outputs 로 산출의 번호를
+    얻어 download_result · save_result_to_path 로 받는다. ansys 는 파일이 둘일 수 있다 — 모델 .cdb 와, 시간 하중 · 초기 속도 · 해석 설정이 있는 덱의
+    하중 파일(<덱>_ansys_loads.inp). 산출 목록에 하중 파일이 있으면 둘 다 건넨다. MAPDL 은 .cdb 다음에 하중 파일을 읽고, ANSYS Mechanical 은 .cdb 를
+    External Model 로 연 뒤 하중 파일을 해석 환경의 명령(Commands) 개체에 넣는다. Mechanical 로 오지 않는 것은 보고의
+    target_detail.mechanical.not_imported 에 있다. 사람이 여는 순서는 설명서의 「여는 법」(54.9)이다.
+
+    한도 — 세션 주인만. 근사 · 못 옮김이 있으면 종료 코드 3 이지만 잡은 succeeded 이고 warnings 에 「근사 N · 못 옮김 N」 이 있다. 이 경고가 있으면
+    보고 JSON 의 keywords(키워드마다 수와 까닭) · cards(카드마다 파일 · 줄)를 읽고 사람에게 무엇이 빠졌는지 말한다. 단위는 바꾸지 않는다. 서버의
+    바이너리가 이 op 을 모르면 501, 덮을 입력 파일이 있으면 409."""
+    return await _post(ctx, f"/sessions/{_seg(session_id)}/export_solver", {"model": model, "target": target, "strict": strict})
 
 
 @mcp.tool(annotations=_READ)

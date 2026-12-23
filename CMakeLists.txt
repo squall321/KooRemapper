@@ -170,6 +170,28 @@ set(VALIDATION_SOURCES
     src/validation/ReferenceIntegrity.cpp
 )
 
+# 솔버 내보내기(export_solver) — 가운데 모델 · 키워드 대장 · 대상마다 쓰는 쪽
+set(EXPORT_SOURCES
+    src/export/DeckParameters.cpp
+    src/export/ExportLedger.cpp
+    src/export/ExportMaterials.cpp
+    src/export/ExportModel.cpp
+    src/export/ExportModelBuild.cpp
+    src/export/ExportPhysics.cpp
+    src/export/ExportLoads.cpp
+    src/export/ExportContact.cpp
+    src/export/Targets.cpp
+    src/export/AbaqusTarget.cpp
+    src/export/AbaqusMaterial.cpp
+    src/export/AbaqusLoads.cpp
+    src/export/AnsysTarget.cpp
+    src/export/AnsysMaterial.cpp
+    src/export/AnsysLoads.cpp
+    src/export/GmshTarget.cpp
+    src/export/OpenRadiossTarget.cpp
+    src/export/OpenRadiossRefs.cpp
+)
+
 # Local TET remesh module (Phase A self-contained; Phase B TetGen optional).
 set(REMESH_SOURCES
     src/remesh/PatchExtractor.cpp
@@ -211,6 +233,7 @@ add_library(kooremapper_lib STATIC
     ${UTIL_SOURCES}
     ${VALIDATION_SOURCES}
     ${REMESH_SOURCES}
+    ${EXPORT_SOURCES}
 )
 
 # Add src/ to lib include path so ModelAssembler can reach commands/ headers
@@ -279,10 +302,13 @@ set(COMMAND_SOURCES
     src/commands/section.cpp
     src/commands/surfview.cpp
     src/commands/surfmesh.cpp
+    src/commands/deck_tables.cpp
+    src/commands/mesh_tables.cpp
     src/commands/stackdiagram.cpp
     src/commands/cleanup_nodes.cpp
     src/commands/extract_parts.cpp
     src/commands/deck_variants.cpp
+    src/commands/export_solver.cpp
     src/battery/BatteryWriter.cpp
     src/battery/BatteryMaterials.cpp
     src/battery/BatteryContacts.cpp

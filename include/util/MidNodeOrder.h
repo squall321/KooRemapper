@@ -18,8 +18,30 @@ enum class Tet10Kind {
     Unknown   // 좌표로 가릴 수 없다(납작하거나 심하게 휘었거나 절점이 이 덱에 없다)
 };
 
-// 한 요소(카드 차례 열 절점)의 차례. 중간절점마다 가장 가까운 모서리 가운데를 찾는다 — 가장 가까운 가운데까지가 둘째 가운데까지의 절반보다 가깝고
-// (휜 모서리 · 납작한 요소는 여기서 빠진다) 여섯이 여섯 모서리에 하나씩일 때만 가린다. manual 을 주면 Tail 일 때 매뉴얼 차례의 열 절점을 담는다
+// 요소 하나 — 절점 열의 자리 p(코너 넷 · 덱 차례의 중간절점 여섯)에서 중간절점 k 가 놓인 모서리 at[k](정본 표의 자리)를 찾는다.
+// 가장 가까운 가운데까지가 둘째 가운데까지의 절반보다 가깝고(휜 모서리 · 납작한 요소는 여기서 빠진다) 여섯이 여섯 모서리에 하나씩일 때만 가린다
+enum class Tet10At { Manual, Other, Unclear };   // 매뉴얼 차례 · 다른 차례 · 애매하다(at 은 그때도 가장 가까운 모서리다)
+template <class Points>
+Tet10At tet10Edges(const Points& p, std::array<size_t, 6>& at) {
+    const auto& E = topo::midEdgesOf(ElementType::TET10);
+    std::array<bool, 6> used{};
+    bool clear = true, manual = true;
+    for (size_t k = 0; k < E.size(); ++k) {
+        double best = -1, second = -1;
+        at[k] = 0;
+        for (size_t q = 0; q < E.size(); ++q) {
+            const double d = ((p[static_cast<size_t>(E[q].first)] + p[static_cast<size_t>(E[q].second)]) * 0.5 - p[4 + k]).magnitude();
+            if (best < 0 || d < best) { second = best; best = d; at[k] = q; }
+            else if (second < 0 || d < second) second = d;
+        }
+        clear = clear && best < 0.5 * second && !used[at[k]];
+        used[at[k]] = true;
+        manual = manual && at[k] == k;
+    }
+    return !clear ? Tet10At::Unclear : manual ? Tet10At::Manual : Tet10At::Other;
+}
+
+// 한 요소(카드 차례 열 절점)의 차례. manual 을 주면 Tail 일 때 매뉴얼 차례의 열 절점을 담는다
 inline Tet10Kind tet10Kind(const Mesh& mesh, const std::vector<int>& all, std::array<int, 10>* manual = nullptr) {
     if (all.size() != 10) return Tet10Kind::Unknown;
     std::array<Vector3D, 10> p;
@@ -28,24 +50,15 @@ inline Tet10Kind tet10Kind(const Mesh& mesh, const std::vector<int>& all, std::a
         if (!nd) return Tet10Kind::Unknown;
         p[i] = nd->position;
     }
-    const auto& E = topo::midEdgesOf(ElementType::TET10);
-    std::array<int, 10> m{all[0], all[1], all[2], all[3], 0, 0, 0, 0, 0, 0};
-    bool head = true, tail = true;
-    for (size_t k = 0; k < E.size(); ++k) {
-        double best = -1, second = -1;
-        size_t at = 0;
-        for (size_t q = 0; q < E.size(); ++q) {
-            const double d = ((p[static_cast<size_t>(E[q].first)] + p[static_cast<size_t>(E[q].second)]) * 0.5 - p[4 + k]).magnitude();
-            if (best < 0 || d < best) { second = best; best = d; at = q; }
-            else if (second < 0 || d < second) second = d;
-        }
-        if (!(best < 0.5 * second) || m[4 + at] != 0) return Tet10Kind::Unknown;
-        m[4 + at] = all[4 + k];
-        if (at != k) (k < 3 ? head : tail) = false;
-    }
+    std::array<size_t, 6> at{};
+    if (tet10Edges(p, at) == Tet10At::Unclear) return Tet10Kind::Unknown;
+    const bool head = at[0] == 0 && at[1] == 1 && at[2] == 2, tail = at[3] == 3 && at[4] == 4 && at[5] == 5;
     if (!head) return Tet10Kind::Other;
     if (tail) return Tet10Kind::Manual;
-    if (manual) *manual = m;
+    if (manual) {
+        for (size_t c = 0; c < 4; ++c) (*manual)[c] = all[c];
+        for (size_t c = 0; c < 6; ++c) (*manual)[4 + at[c]] = all[4 + c];
+    }
     return Tet10Kind::Tail;
 }
 
@@ -84,13 +97,13 @@ inline std::string tet10OrderCure(const Tet10Order& r) {
 }
 
 // 경고 글 — 매뉴얼 차례가 아닌 요소가 없으면 빈 글. 셈은 그대로 매뉴얼 차례로 한다(2026-12-22)
-inline std::string tet10OrderWarning(const Mesh& mesh) {
-    const Tet10Order r = tet10Order(mesh);
+inline std::string tet10OrderWarning(const Tet10Order& r) {
     if (r.wrong == 0) return std::string();
     return "10 절점 사면체 " + std::to_string(r.wrong) + " 개(첫 EID " + std::to_string(r.first) + ")의 중간절점이 매뉴얼 차례(N8 = 2-4 · N9 = 3-4 · "
            "N10 = 1-4 모서리의 가운데)가 아니다 — LS-DYNA 가 음수 부피로 멈추거나 부피 · 질량을 30 % 적게 잡을 수 있다. 2026-12-22 앞 판의 "
            "convert · elform 이 이렇게 썼다. " + tet10OrderCure(r);
 }
+inline std::string tet10OrderWarning(const Mesh& mesh) { return tet10OrderWarning(tet10Order(mesh)); }
 // 덱 파일(인클루드 닫힘까지)로 — 메시를 들지 않고 덱을 글로 고치는 단독 명령이 부른다. 못 읽는 덱은 빈 글(부른 명령이 제 말로 다룬다)
 std::string tet10OrderWarning(const std::string& deckPath);
 

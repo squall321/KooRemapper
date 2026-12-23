@@ -11,6 +11,7 @@ import { errorMessage } from '@/shared/api/client'
 import { ConfirmDialog } from '@/shared/components/ConfirmDialog'
 import { ConnectivityView } from './ConnectivityView'
 import { ImportPicker } from './sharing'
+import { TableAddress, hasTables } from './TableAddress'
 import { QueryError } from '@/shared/components/QueryError'
 import { FileKindBadge } from '@/shared/components/Labels'
 import axios from 'axios'
@@ -262,6 +263,7 @@ export function FilePanel({ sessionId, files, readOnly = false }: { sessionId: s
                         </div>
                       )}
                       {m.info_error && <div className="text-danger">분석 오류: {m.info_error}</div>}
+                      {hasTables(f.filename) && <TableAddress sessionId={sessionId} fileId={f.id} />}
                       {m.modelmeta && !m.modelmeta.error && (
                         <div className="pt-2 mt-1 border-t border-border">
                           <div className="font-medium text-fg mb-2">파트 연결도 · 메트릭</div>

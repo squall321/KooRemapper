@@ -868,3 +868,14 @@ def test_ingest_report_takes_scenario_json_text():
     got = _probe("scenario")
     assert got["error"] is None, got["error"]
     assert got["posted"] == 1 and got["scenario"] == got["sent"], got
+
+
+@needs_mcp
+def test_export_solver_sends_the_target_and_returns_the_way_to_the_files():
+    """export_solver — 준 대로 REST 에 싣고(strict 기본 false) 산출을 받는 길(export)을 그대로 돌려준다. 모르는 대상은 보내기 전에 거절한다."""
+    got = _probe("export")
+    path = "/api/v1/sessions/S1/export_solver"
+    assert got["sent"] == [["POST", path, {"model": "a.k", "target": "ansys", "strict": True}],
+                           ["POST", path, {"model": "a.k", "target": "gmsh", "strict": False}]]
+    assert '"report": "a_ansys_export.json"' in got["ansys"] and '"loads_file": "a_ansys_loads.inp"' in got["ansys"] and "/api/v1/jobs/J1/outputs" in got["ansys"]
+    assert "nastran" in got["unknown"] and "abaqus" in got["unknown"]
