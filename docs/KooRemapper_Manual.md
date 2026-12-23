@@ -4617,6 +4617,9 @@ strip: false            # true: 키워드 제거만
 `implicit` 은 `*CONTROL_IMPLICIT_GENERAL` 을 IMFLAG 0 으로 적습니다(2026-12-23) — 예하중만 음해법으로 풀고 이어지는 본 해석은 양해법입니다(Vol_I
 `*CONTROL_DYNAMIC_RELAXATION` Remark 6). 예전에는 IMFLAG 1 이라 본 해석까지 음해법으로 돌았습니다. 회귀 `test_dr_curve_refs.py`.
 
+`implicit` 이 함께 넣는 `*CONTROL_IMPLICIT_SOLUTION` 은 10 칸 여덟입니다. 이 전 판은 DCTOL 부터 9 칸으로 적어 LS-DYNA 가 읽으면 ECTOL · RCTOL 칸이 어긋났습니다
+(2026-12-23 고침 · 종료 코드 0). `drtol` · `edttl` 의 작은 값(1e-7)도 그대로 적습니다(§3.1 (v)). 회귀 `test_real_field_format.py`.
+
 ### strip 모드 (`strip: true`)
 
 `*CONTROL_DYNAMIC_RELAXATION`, `*DATABASE_BINARY_D3DRLF`를 제거합니다. IDRFLG 가 -999(이완을 꺼 둔 덱)면 둘 다 남깁니다 — 지우면 SIDR 1 · 2 곡선이 이완을 켭니다(§29). 곡선은 지우지 않으므로 이완 단계를 켜는 SIDR 1 · 2 곡선이 남으면 경고 한 줄로 말합니다(2026-12-23).

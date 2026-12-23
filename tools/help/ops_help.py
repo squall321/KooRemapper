@@ -1532,7 +1532,9 @@ endtime: 1.0
 """}),
    cmds=[BOX_CMD, "KooRemapper relax relax.yaml"], outputs=["box_relaxed.k"],
    notes=["mode: implicit 은 예하중만 음해법(IDRFLG 5)으로 풀고 본 해석은 양해법이다 — *CONTROL_IMPLICIT_GENERAL 의 IMFLAG 0(2026-12-23 — 전엔 1 이라 "
-          "본 해석까지 음해법으로 돌았다)"])
+          "본 해석까지 음해법으로 돌았다)",
+          "  함께 넣는 *CONTROL_IMPLICIT_SOLUTION 은 10 칸 여덟이다(2026-12-23 — 전엔 DCTOL 부터 9 칸이라 읽으면 어긋났다)",
+          "★drtol · edttl 의 작은 값(1e-7)도 그대로 적는다(2026-12-23 — 전엔 0.000000 = 기본값이 됐다)"])
 op("stabilize", "하중·경계·접촉", "explicit 발산 대응 안정화 조치 12 단계 누적 적용", "안정화 발산 hourglass 호글래스",
    "KooRemapper stabilize <config.yaml>",
    files=boxed({"stab.yaml": """model: box.k
