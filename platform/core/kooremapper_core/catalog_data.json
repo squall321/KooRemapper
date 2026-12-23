@@ -12300,7 +12300,7 @@
       "name": "strip",
       "category": "mesh",
       "summary": "Remove specified LS-DYNA keyword blocks from a K-file for debugging and comparison.",
-      "description": "Remove specified LS-DYNA keyword blocks (*NODE, *ELEMENT_*, *INITIAL_STRESS_*, etc.) from K-files while preserving control and option keywords. Useful for comparing option/control changes between variants or debugging. Keyword matching is prefix-based with word boundary checking (space, underscore, or end-of-line) to avoid false positives. In an assemble chain the operations after strip read the remaining cards again, so they no longer see the removed elements, nodes, parts, sections or materials (since 2026-12-23).",
+      "description": "Remove specified LS-DYNA keyword blocks (*NODE, *ELEMENT_*, *INITIAL_STRESS_*, etc.) from K-files while preserving control and option keywords. Useful for comparing option/control changes between variants or debugging. Keyword matching is prefix-based with word boundary checking (space, underscore, or end-of-line) to avoid false positives. In an assemble chain the operations after strip read the remaining cards again, so they no longer see the removed elements, nodes, parts, sections or materials (since 2026-12-23). A base deck whose element numbers collide (the reader lost elements) is refused when it is loaded; if the chain begins with strip, that check waits until the leading strip operations have run, and exits 1 with no output if elements are still lost (since 2026-12-23).",
       "invocation": "yaml",
       "config_style": "structured",
       "takes_kfile": true,

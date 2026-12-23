@@ -706,9 +706,12 @@ int runAssemble(const std::string& configFile, const ConsoleOutput& console, boo
     };
     bool firstIsGenerate = !config.operations.empty() &&
                            config.operations[0].type == AssemblyOperation::GENERATE;
+    // 맨 앞에 이어진 strip 의 수 — 리더가 요소를 잃은 덱의 거절은 그 strip 들이 끝난 뒤에 판정한다(2026-12-23 · 셸을 지우면 겹침이 없어지는 덱)
+    size_t leadingStrips = 0;
+    while (leadingStrips < config.operations.size() && config.operations[leadingStrips].type == AssemblyOperation::STRIP) ++leadingStrips;
     if (!firstIsGenerate) {
         console.info("Loading base model: " + baseModelPath);
-        if (!assembler.loadBaseModel(baseModelPath)) {
+        if (!assembler.loadBaseModel(baseModelPath, false, leadingStrips > 0)) {
             console.error(assembler.getErrorMessage());
             return 1;
         }
@@ -811,7 +814,7 @@ int runAssemble(const std::string& configFile, const ConsoleOutput& console, boo
         } else if (op.type == AssemblyOperation::MERGE) {
             ok = assembler.applyMerge(op.merge);
         } else if (op.type == AssemblyOperation::STRIP) {
-            ok = assembler.applyStrip(op.strip);
+            ok = assembler.applyStrip(op.strip) && !(i + 1 == leadingStrips && assembler.readerLossRefused("strip 뒤에 남은 덱의"));
         } else if (op.type == AssemblyOperation::EXTRACT_SURFACE) {
             ok = assembler.applyExtractSurface(op.extractSurface);
         } else if (op.type == AssemblyOperation::IDENTITY) {

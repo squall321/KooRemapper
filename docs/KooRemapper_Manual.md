@@ -1670,7 +1670,9 @@ extract-surface · contact(면을 읽을 때) · meshfix 도 거절한다** — 
 `[WARN] 절점 칸이 모자란 요소 카드 N개를 리더가 담지 못했다(첫 요소 E)` 를 내고(종료 코드 그대로) 덱을 쓰는 op 은 거절한다. 예전엔 말없이 버리고 새 요소가 그
 번호를 다시 썼다. **두 줄(「EID PID」 와 절점 줄)로 적은 `*ELEMENT_TSHELL`** 도 이 셈에 든다(2026-12-23 · 사용자 결정 「멈추고 말한다」) — 두께 셸의 Card 1 은
 한 줄(EID PID N1 … N8)뿐이라 LS-DYNA 도 둘째 줄을 다음 카드로 읽는다. info · modelmeta 의 `[WARN]` 과 거절 글에 `그 가운데 *ELEMENT_TSHELL 을 두 줄(「EID PID」
-와 절점 줄)로 적은 것 N개` 가 붙는다. 이 전 판은 그 요소를 말없이 버렸다(종료 코드 0). 회귀 `tools/regress/test_refine_review_1223.py` ·
+와 절점 줄)로 적은 것 N개` 가 붙는다. 이 전 판은 그 요소를 말없이 버렸다(종료 코드 0). **assemble 이 `strip` 으로 시작하면 이 거절을 맨 앞에 이어진 strip 들이 끝난 뒤에
+판정한다**(2026-12-23) — 셸 1 과 솔리드 1 이 있는 덱에서 `*ELEMENT_SHELL` 을 지우면 솔리드가 다 읽히므로 다음 단계가 돈다. strip 뒤에도 잃은 요소가 있으면
+`strip 뒤에 남은 덱의 요소 번호가 겹쳐 …` 로 종료 코드 1(산출 없음)이다. strip 이 첫 단계가 아니면 전처럼 덱을 읽자마자 거절한다. 회귀 `test_strip_then_ops.py` · `tools/regress/test_refine_review_1223.py` ·
 `test_refine_layers_segments.py`. 칸이 어긋나 두 읽기(고정폭 · 토큰)가 다른 번호를 내는 절점 줄은
 겹침이라 말하지 않고 「검사하지 않은 자리」로 센다. 질량 · 관성처럼 매뉴얼이 「권장」만 하는 족과 줄 수를 모르는 카드는 보지 않는다.
 예전엔 리더가 말없이 덮어, 상자(절점 1~198) 위에 번호를 옮기지 않은 battery 덱을 끌어온 덱이 SECID · MID 겹침 둘만 짚혔다.

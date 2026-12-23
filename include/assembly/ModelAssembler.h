@@ -45,7 +45,10 @@ public:
                        warnedExtrapolation_(false), deflSign_(1.0) {}
 
     // 리더가 요소를 잃은 덱(DF-14)은 거짓 · errorMessage_. ownEidCheck — 겹친 요소 번호를 부르는 쪽이 제 글로 거절한다(이월 적용의 `eid_collision`)
-    bool loadBaseModel(const std::string& filename, bool ownEidCheck = false);
+    //   stripFirst — 맨 앞 처리가 strip 이라 그 판정을 부르는 쪽이 strip 뒤에 한다(readerLossRefused)
+    bool loadBaseModel(const std::string& filename, bool ownEidCheck = false, bool stripFirst = false);
+    // 지금 메시가 리더가 잃은 요소를 안고 있나 — 참이면 errorMessage_. what 은 글머리(「입력 덱의」 · 「strip 뒤에 남은 덱의」)
+    bool readerLossRefused(const std::string& what);
     // ★`flatten_includes: true`(2026-10-17 · 사용자 결정) — 두 로더가 인클루드 닫힘을 **홀로 서는 한 덱**으로 펼쳐 읽는다
     //   (`include_closure::inlined`). 고친 덱도 한 파일로 나간다. 로드 **전에** 정한다.
     void setFlattenIncludes(bool on) { flattenIncludes_ = on; }

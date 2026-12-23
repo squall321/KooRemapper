@@ -941,6 +941,7 @@ keywords:
    notes=["output 이 읽는 파일(설정 YAML · 주 덱 · 인클루드 · 따라가지 않는 변형 인클루드의 파일)과 같은 파일이면 **거절**한다 —",
           "  주 덱을 흘려 읽으니 입력이 비워진다(extract-parts · cleanup-nodes 와 같은 목록 · 공용 관문)",
           "assemble 의 strip 뒤 op 은 남은 카드를 다시 읽는다 — 지운 요소 · 절점 · 파트 · 재질을 보지 않는다(2026-12-23)",
+          "assemble 이 strip 으로 시작하면 「리더가 요소를 잃은 덱」(셸 1 과 솔리드 1 처럼 같은 요소 번호)의 거절은 맨 앞에 이어진 strip 들이 끝난 뒤에 판정한다 — 그때도 잃으면 rc 1 · 출력 없음(2026-12-23)",
           "★펼치기만(2026-12-19) — keywords 가 없거나 비고 flatten_includes: true 면 인클루드 닫힘을 펼친 한 덱을 거르지 않고 쓴다(rc 0 ·",
           "  펼칠 수 없는 닫힘은 rc 1). keywords 도 flatten_includes 도 없으면 예전처럼 rc 1"])
 
@@ -1332,7 +1333,7 @@ material:
           "  자리를 읽는 모든 op 이 겹친 번호(같은 파일 두 번 인클루드 포함)를 읽으면 쓰기 앞에 rc 1(Q4) · cnrb2solid · load · boundary · rbe ·",
           "  formstrain 은 대상 절점이 주 덱에 없으면 rc 1(Q5 · D8)",
           "★리더가 잃은 요소가 있는 base_model(셸 1 과 솔리드 1 처럼 같은 요소 번호 · 절점 칸이 모자란 카드 · 두 줄로 적은 *ELEMENT_TSHELL)은 rc 1 · 출력 없음(2026-12-23 — 전엔 그 요소를",
-          "  지운 덱을 rc 0 으로 냈다 · DF-14 의 쓰기 거절을 이 길에도)",
+          "  지운 덱을 rc 0 으로 냈다 · DF-14 의 쓰기 거절을 이 길에도). 맨 앞의 항목이 strip 이면 이어진 strip 들이 끝난 뒤에 판정한다 — 셸을 지워 겹침이 없어지면 돈다",
           "★고칠 파트의 요소가 주 덱과 인클루드에 나뉘어 있으면 요소 · 절점을 고치는 항목은 rc 1 — 파일을 대고 flatten_includes: true 를 권한다(2026-12-23 —",
           "  전엔 주 덱의 것만 고쳤다). 파트를 적지 않은 때도 같다 · load · boundary · rbe · 카드만 다루는 항목은 예전 그대로",
           "★파트를 적지 않은 항목이 요소 · 절점을 파트째 고치는데(refine · convert · split · fillet · disconnect · bend · warpage · formstrain · 차수를 바꾸는 elform …) 요소가",
