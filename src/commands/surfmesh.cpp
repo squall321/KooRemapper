@@ -37,6 +37,7 @@
 #include "parser/OutputGuard.h"         // 쓸 파일이 읽는 파일을 덮는지(2026-11-07)
 
 #include "cli/ConsoleOutput.h"
+#include "util/MidNodeOrder.h"   // 옛 차례 10 절점 사면체 경고
 #include "core/Mesh.h"
 #include "core/Platform.h"
 #include "parser/KFileReader.h"
@@ -392,6 +393,7 @@ int runSurfMesh(const std::string& yamlFile, ConsoleOutput& console) {
         console.error("Failed to load mesh: " + std::string(e.what()));
         return 1;
     }
+    if (const std::string w = KooRemapper::midorder::tet10OrderWarning(mesh); !w.empty()) console.warning(w);
     // 리더가 담지 않는 요소 카드(줄 · 점 요소 · 읽지 않는 변형) — 요소가 없다는 말을 하기 전에 센다(그런 카드만 있는 덱에 「기하가 없다」 고
     // 하면 거짓이다)
     const NonGridScan ng = scanNonGrid(c.model);

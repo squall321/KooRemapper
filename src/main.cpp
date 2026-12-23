@@ -37,6 +37,7 @@
 #include "cli/Version.h"
 #include "cli/ArgumentParser.h"
 #include "cli/ConsoleOutput.h"
+#include "util/MidNodeOrder.h"   // 옛 차례 10 절점 사면체 경고
 #include "cli/HelpCatalog.h"
 #include "squeeze/SqueezeConfig.h"
 #include "squeeze/SqueezeConfigReader.h"
@@ -46,6 +47,7 @@
 #include "assembly/ModelAssembler.h"
 #include "util/Logger.h"
 #include "util/Timer.h"
+#include "util/SolidWinding.h"       // 거울 · 매핑 부호 맞추기의 절점 차례 바꿈
 #include "util/Validator.h"
 #include "commands/kw_util.h"
 #include "commands/modal.h"
@@ -131,8 +133,8 @@ void printBanner(const ConsoleOutput& console) {
  *
  * Why this exists: the map -> prestress YAML chain uses the FLAT mesh as
  * prestress reference and the MAPPED mesh as deformed configuration. When
- * any flip is active, the mapped mesh has odd-parity HEX8 connectivity
- * swapped (n[0..3] <-> n[4..7]) to keep positive Jacobians, so its element-
+ * any flip is active, the mapped mesh has odd-parity solid connectivity
+ * swapped (winding::flip) to keep positive Jacobians, so its element-
  * local node order no longer matches the original FLAT reference. Computing
  * F = dx_def/dx_ref then dereferences mismatched physical points and
  * yields garbage strain. The fix: apply the SAME flip+swap to the flat
@@ -162,17 +164,13 @@ static int applyMeshFlipFile(const std::string& inFile,
         kv.second.setMappedPosition(p);
     }
     // odd-parity flip count flips local handedness; restore by swapping
-    // bottom/top face of every HEX8 (matches MeshRemapper::applyOutputFlip).
+    // the node order of every solid (same rule as MeshRemapper::applyOutputFlip).
     int parity = (int)fx + (int)fy + (int)fz;
     if (parity % 2 == 1) {
-        for (auto& kv : mesh.elements) {
-            Element& e = kv.second;
-            if (e.type != ElementType::HEX8) continue;
-            std::array<int, 8> orig = e.nodeIds;
-            e.nodeIds[0] = orig[4]; e.nodeIds[1] = orig[5];
-            e.nodeIds[2] = orig[6]; e.nodeIds[3] = orig[7];
-            e.nodeIds[4] = orig[0]; e.nodeIds[5] = orig[1];
-            e.nodeIds[6] = orig[2]; e.nodeIds[7] = orig[3];
+        const std::string why = winding::flipAll(mesh);
+        if (!why.empty()) {
+            console.error("flip-helper: " + inFile + " — " + why);
+            return 1;
         }
     }
     // ★뒤집은 기준도 입력 덱의 카드(*PART · *SECTION · *MAT …)를 그대로 싣는다(2026-11-07 · 사용자 결정 「뒤집어도 재질을 싣는다」) —
@@ -618,12 +616,13 @@ static bool printLegacyHelp(ConsoleOutput& console, const std::string& helpCmd) 
         std::cout << "\n";
         console.println("Revert a K-file to pure explicit by stripping implicit/DR/modal keywords.");
         console.println("Removes *CONTROL_IMPLICIT_*, *CONTROL_DYNAMIC_RELAXATION, *DATABASE_BINARY_D3DRLF,");
-        console.println("and SIDR=1 load curves.");
+        console.println("and SIDR=1 load curves that no remaining card refers to.");
+        console.println("A deck with IDRFLG=-999 (DR switched off) keeps its DR card, D3DRLF and SIDR=1 curves.");
         std::cout << "\n";
         console.println("YAML Config Format:");
         console.println("  model: implicit_model.k");
         console.println("  output: explicit_model.k");
-        console.println("  keep_dr_curves: false    # true: keep SIDR=1 DEFINE_CURVEs (default: remove)");
+        console.println("  keep_dr_curves: false    # true: keep SIDR=1 DEFINE_CURVEs (default: remove; a curve a card refers to is kept)");
         std::cout << "\n";
         console.println("Note: implicit/modal/relax commands also support 'strip: true' for");
         console.println("removing only their specific keywords without adding new ones.");
@@ -656,7 +655,7 @@ static bool printLegacyHelp(ConsoleOutput& console, const std::string& helpCmd) 
         console.println("");
         console.println("  # Cleanup options:");
         console.println("  fix_shell_elform: false  # true: ELFORM=16->2 auto-fix (default: warn only)");
-        console.println("  keep_dr_curves: false    # true: keep SIDR=1 DEFINE_CURVEs (default: remove)");
+        console.println("  keep_dr_curves: false    # true: keep SIDR=1 DEFINE_CURVEs (default: remove; a curve a card refers to is kept)");
         console.println("  strip: false             # true: only REMOVE *CONTROL_IMPLICIT_* (no insertion)");
         std::cout << "\n";
         console.println("Level Spectrum --- Table 1: Nonlinear solver & convergence tolerances");
@@ -698,10 +697,10 @@ static bool printLegacyHelp(ConsoleOutput& console, const std::string& helpCmd) 
         console.println("              use when load-displacement path has negative slope (snap-through)");
         std::cout << "\n";
         console.println("Removed cards:");
-        console.println("  *CONTROL_DYNAMIC_RELAXATION  (always)");
+        console.println("  *CONTROL_DYNAMIC_RELAXATION  (always; kept with IDRFLG=-999 - removing it would switch DR on)");
         console.println("  *CONTROL_BULK_VISCOSITY       (always)");
-        console.println("  *DATABASE_BINARY_D3DRLF       (always)");
-        console.println("  *DEFINE_CURVE with SIDR=1     (unless keep_dr_curves: true)");
+        console.println("  *DATABASE_BINARY_D3DRLF       (always; kept with IDRFLG=-999)");
+        console.println("  *DEFINE_CURVE with SIDR=1     (unless keep_dr_curves: true, or a remaining card refers to it - WARN)");
         std::cout << "\n";
         console.println("Inserted cards (always):");
         console.println("  *CONTROL_IMPLICIT_GENERAL / DYNAMICS / SOLUTION / AUTO");
@@ -735,7 +734,7 @@ static bool printLegacyHelp(ConsoleOutput& console, const std::string& helpCmd) 
         console.println("  eigmth: 2                  # Eigensolver method (see below)");
         console.println("  solver: 7                  # Linear solver (7=default sparse, 30=MUMPS)");
         console.println("  fix_shell_elform: false    # true: ELFORM=16->2 auto-fix (default: warn)");
-        console.println("  keep_dr_curves:  false     # true: keep SIDR=1 DEFINE_CURVEs (default: remove)");
+        console.println("  keep_dr_curves:  false     # true: keep SIDR=1 DEFINE_CURVEs (default: remove; a curve a card refers to is kept)");
         console.println("  strip: false               # true: only REMOVE modal keywords (no insertion)");
         std::cout << "\n";
         console.println("Eigenvalue method (eigmth):");
@@ -755,10 +754,10 @@ static bool printLegacyHelp(ConsoleOutput& console, const std::string& helpCmd) 
         console.println("  d3eigv   Binary mode shapes (view in LS-PrePost)");
         std::cout << "\n";
         console.println("Removed cards:");
-        console.println("  *CONTROL_DYNAMIC_RELAXATION  (always)");
+        console.println("  *CONTROL_DYNAMIC_RELAXATION  (always; kept with IDRFLG=-999 - removing it would switch DR on)");
         console.println("  *CONTROL_BULK_VISCOSITY       (always)");
-        console.println("  *DATABASE_BINARY_D3DRLF       (always)");
-        console.println("  *DEFINE_CURVE with SIDR=1     (unless keep_dr_curves: true)");
+        console.println("  *DATABASE_BINARY_D3DRLF       (always; kept with IDRFLG=-999)");
+        console.println("  *DEFINE_CURVE with SIDR=1     (unless keep_dr_curves: true, or a remaining card refers to it - WARN)");
         std::cout << "\n";
         console.println("Inserted cards:");
         console.println("  *CONTROL_IMPLICIT_GENERAL   (IMFLAG=1, DT0=1.0, IMFORM=2, IGS=2)");
@@ -1155,7 +1154,7 @@ static bool printLegacyHelp(ConsoleOutput& console, const std::string& helpCmd) 
         std::cout << "\n";
         console.println("Select modes:");
         console.println("  direction  Face normals within angle of direction vector (default)");
-        console.println("  tied       Faces participating in tied contact (contact_id: optional)");
+        console.println("  tied       Faces participating in tied contact (contact_id: CID, optional)");
         console.println("  set        Existing *SET_SEGMENT (set_id: required)");
     } else if (helpCmd == "boundary") {
         console.println("Usage: KooRemapper boundary <config.yaml>");
@@ -1869,15 +1868,17 @@ static int runMain(int argc, char* argv[]) {
                 console.println("       KooRemapper map <config.yaml>");
                 console.println("Options:");
                 console.println("  --single, -s         Use single-threaded mode (default: parallel)");
-                console.println("  --force-positive,    Force every mapped HEX8 Jacobian positive by");
+                console.println("  --force-positive,    Force every mapped solid Jacobian positive by");
                 console.println("    --fp               swapping connectivity (overrides source sign).");
-                console.println("                       Use when source mesh has unreliable HEX winding.");
+                console.println("                       Use when source mesh has unreliable winding.");
                 console.println("  --flip-x             Mirror output along global X (negate node X).");
                 console.println("  --flip-y             Mirror output along global Y.");
                 console.println("  --flip-z             Mirror output along global Z. Combine multiple");
                 console.println("                       (e.g. --flip-x --flip-z) to compose reflections.");
-                console.println("                       HEX8 connectivity is swapped automatically when");
-                console.println("                       odd-parity flips would otherwise invert Jacobian.");
+                console.println("                       Solid connectivity is swapped automatically when");
+                console.println("                       odd-parity flips would otherwise invert Jacobian");
+                console.println("                       (every shape; a shape whose node order is unknown");
+                console.println("                       stops the run with exit code 1 and no output).");
                 console.println("  --flip-input-x|y|z   PRE-map detail flat mirror. Mirrors detail BEFORE");
                 console.println("                       mapping so its features land on the OPPOSITE face");
                 console.println("                       of the bent target while keeping the result's");
@@ -2091,6 +2092,7 @@ static int runMain(int argc, char* argv[]) {
             return 1;
         }
         printBanner(console);
+        if (const std::string w = KooRemapper::midorder::tet10OrderWarning(positionalArgs[1]); !w.empty()) console.warning(w);   // stackwrap 은 제 자리에서 말한다
         return runShellMapping(positionalArgs[0], positionalArgs[1], positionalArgs[2],
                               thickness, console);
     }
@@ -2127,7 +2129,13 @@ static int runMain(int argc, char* argv[]) {
                 }
                 return argv[++i];
             };
-            if (a == "--pid")            opts.filterPid = std::stoi(need("--pid"));
+            if (a == "--pid") {
+                opts.filterPid = std::stoi(need("--pid"));
+                if (opts.filterPid < 0) {   // 2026-12-22 — 예전엔 음수가 모든 파트였다
+                    console.error("--pid 의 " + std::to_string(opts.filterPid) + " 은 파트 번호가 아니다(1 이상 · 0 = 모든 파트)");
+                    return 1;
+                }
+            }
             else if (a == "--face")      opts.face      = need("--face");
             else if (a == "--output-pid") opts.outputPid = std::stoi(need("--output-pid"));
             else if (a == "--thickness") {

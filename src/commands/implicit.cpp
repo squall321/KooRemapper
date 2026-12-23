@@ -4,7 +4,9 @@
 #include <cctype>
 #include "parser/DeckWriter.h"
 #include "kw_util.h"
+#include "dr_curves.h"   // 이완 곡선 지우기 — 가리키는 카드가 있으면 남긴다
 #include "cli/ConsoleOutput.h"
+#include "util/MidNodeOrder.h"   // 옛 차례 10 절점 사면체 경고
 #include "util/YamlComment.h"
 #include "util/YamlUnknownKey.h"   // 모르는 키 경고 한 줄(D12)
 
@@ -198,6 +200,8 @@ int runExplicit(const std::string& yamlFile, ConsoleOutput& console) {
             lines.push_back(ln);
         }
     }
+    if (const std::string w = KooRemapper::midorder::tet10OrderWarning(modelPath); !w.empty()) console.warning("[explicit] " + w);
+    const bool drOff = drSwitchedOff(lines, modelPath, "explicit", console);   // 이완을 꺼 둔 덱(IDRFLG -999)은 이완 카드 · 곡선을 그대로 둔다
     // ★지울 카드가 인클루드 안에 있으면 주 덱만 지운 덱이 「explicit 덱」이 아니다(2026-10-17 실측 — 인클루드의
     //   *CONTROL_IMPLICIT_* 다섯 장이 그대로 남았다). 펼치지 않았으면 그 카드를 찾아 멈춘다.
     if (!flat.active()) {
@@ -207,8 +211,8 @@ int runExplicit(const std::string& yamlFile, ConsoleOutput& console) {
                 if (l.empty() || l[0] != '*') continue;
                 std::string up = kw_trim(l);
                 for (auto& c : up) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-                if (up.rfind("*CONTROL_IMPLICIT", 0) == 0 || up.rfind("*CONTROL_DYNAMIC_RELAXATION", 0) == 0 ||
-                    up.rfind("*DATABASE_BINARY_D3DRLF", 0) == 0) {
+                if (up.rfind("*CONTROL_IMPLICIT", 0) == 0 ||
+                    (!drOff && (up.rfind("*CONTROL_DYNAMIC_RELAXATION", 0) == 0 || up.rfind("*DATABASE_BINARY_D3DRLF", 0) == 0))) {
                     console.error("[explicit] 지울 카드 " + up + " 가 인클루드 「" + fl.path + "」 안에 있다 — 주 덱만 "
                                   "고치면 그대로 남는다. `flatten_includes: true` 를 주면 닫힘을 펼쳐 한 덱에서 지운다");
                     return 1;
@@ -226,8 +230,10 @@ int runExplicit(const std::string& yamlFile, ConsoleOutput& console) {
         if (lines.size() < before) console.println("[explicit] Removed : " + kw);
     };
 
-    removeAndLog("*CONTROL_DYNAMIC_RELAXATION");
-    removeAndLog("*DATABASE_BINARY_D3DRLF");
+    if (!drOff) {
+        removeAndLog("*CONTROL_DYNAMIC_RELAXATION");
+        removeAndLog("*DATABASE_BINARY_D3DRLF");
+    }
     removeAndLog("*CONTROL_IMPLICIT_GENERAL");
     removeAndLog("*CONTROL_IMPLICIT_DYNAMICS");
     removeAndLog("*CONTROL_IMPLICIT_SOLUTION");
@@ -239,14 +245,7 @@ int runExplicit(const std::string& yamlFile, ConsoleOutput& console) {
     removeAndLog("*CONTROL_IMPLICIT_ROTATIONAL_DYNAMICS");
     removeAndLog("*CONTROL_IMPLICIT_EIGENVALUE");
 
-    if (!keepDrCurves) {
-        int n = kw_removeDrCurves(lines);
-        if (n > 0) {
-            char buf[64];
-            snprintf(buf, sizeof(buf), "[explicit] Removed : %d *DEFINE_CURVE (SIDR=1)", n);
-            console.println(buf);
-        }
-    }
+    if (!keepDrCurves && !drOff) dropDrCurves(lines, modelPath, "explicit", console);
 
     KooRemapper::DeckWriter out_w(outPath, KooRemapper::deck_newline::detect(modelOrig));
     if (!out_w.ok()) { console.error("Cannot write output: " + outPath); return 1; }
@@ -350,6 +349,7 @@ int runImplicit(const std::string& yamlFile, ConsoleOutput& console) {
         std::string ln;
         while (std::getline(mf, ln)) lines.push_back(ln);
     }
+    if (const std::string w = KooRemapper::midorder::tet10OrderWarning(modelPath); !w.empty()) console.warning("[implicit] " + w);
 
     if (stripMode) {
         console.println("[implicit] Model   : " + modelPath);
@@ -443,19 +443,13 @@ int runImplicit(const std::string& yamlFile, ConsoleOutput& console) {
         lines = kw_removeKeyword(lines, kw);
         if (lines.size() < before) console.println("[implicit] Removed : " + kw);
     };
-    removeAndLog("*CONTROL_DYNAMIC_RELAXATION");
+    const bool drOff = drSwitchedOff(lines, modelPath, "implicit", console);   // 이완을 꺼 둔 덱(IDRFLG -999)은 이완 카드 · 곡선을 그대로 둔다
+    if (!drOff) removeAndLog("*CONTROL_DYNAMIC_RELAXATION");
     removeAndLog("*CONTROL_BULK_VISCOSITY");
-    removeAndLog("*DATABASE_BINARY_D3DRLF");
+    if (!drOff) removeAndLog("*DATABASE_BINARY_D3DRLF");
     removeAndLog("*CONTROL_DYNAMICS");
 
-    if (!keepDrCurves) {
-        int n = kw_removeDrCurves(lines);
-        if (n > 0) {
-            char buf[64];
-            snprintf(buf, sizeof(buf), "[implicit] Removed : %d *DEFINE_CURVE (SIDR=1)", n);
-            console.println(buf);
-        }
-    }
+    if (!keepDrCurves && !drOff) dropDrCurves(lines, modelPath, "implicit", console);
 
     if (kw_modifyTimestep(lines))
         console.println("[implicit] Modified: *CONTROL_TIMESTEP (DT2MS=0.0, TSSFAC=0.90)");

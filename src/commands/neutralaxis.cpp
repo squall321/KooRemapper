@@ -2,11 +2,14 @@
 #include "neutralaxis.h"
 
 #include "cli/ConsoleOutput.h"
+#include "util/MidNodeOrder.h"   // 옛 차례 10 절점 사면체 경고
 #include "core/Mesh.h"
 #include "core/Platform.h"
+#include "parser/GridCardWalk.h"
 #include "parser/KFileReader.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <limits>
@@ -30,7 +33,7 @@ std::string num(const char* f, double v) {
 
 }  // namespace
 
-NaResult computeNeutralAxis(const Mesh& mesh, int axis) {
+NaResult computeNeutralAxis(const Mesh& mesh, int axis, const std::map<int, double>& elemT) {
     const char* axisName = axis == 0 ? "x" : (axis == 1 ? "y" : "z");
     NaResult R;
 
@@ -42,13 +45,44 @@ NaResult computeNeutralAxis(const Mesh& mesh, int axis) {
         long long n = 0;
         int elems = 0;
         int shellElems = 0;
+        // 제 두께를 가진 셸이 있는 파트 — 넓이로 잰 평균 두께(넓이 × 두께의 합 ÷ 넓이). 제 두께가 없는 요소는 섹션 T1
+        int ownT = 0;
+        int badT = 0;                          // 두께를 못 읽었거나 모르는 요소
+        double area = 0.0, areaT = 0.0;
+        double tLo = std::numeric_limits<double>::max(), tHi = 0.0;
+    };
+    auto sectionT = [&](int pid) {
+        auto pit = mesh.parts.find(pid);
+        if (pit == mesh.parts.end()) return 0.0;
+        auto sit = mesh.shellSections.find(pit->second.sectionId);
+        return sit == mesh.shellSections.end() ? 0.0 : sit->second.thickness;
     };
     std::map<int, Acc> acc;
     for (const auto& [eid, elem] : mesh.elements) {
-        (void)eid;
         Acc& a = acc[elem.partId];
         a.elems++;
         if (elem.type == ElementType::QUAD4) a.shellElems++;
+        if (elem.type == ElementType::QUAD4 && !elemT.empty()) {
+            const auto own = elemT.find(eid);
+            const double t = own == elemT.end() ? sectionT(elem.partId) : own->second;
+            if (own != elemT.end()) a.ownT++;
+            std::array<Vector3D, 4> p;
+            bool have = true;
+            for (int k = 0; k < 4; ++k) {
+                auto it = mesh.nodes.find(elem.nodeIds[k]);
+                if (it == mesh.nodes.end()) { have = false; break; }
+                p[static_cast<size_t>(k)] = it->second.position;
+            }
+            if (!(t > 0.0) || !have) {
+                a.badT++;
+            } else {
+                const double ar = 0.5 * (p[2] - p[0]).cross(p[3] - p[1]).magnitude();   // 대각선 외적(삼각형 N4 = N3 도 맞다)
+                a.area += ar;
+                a.areaT += ar * t;
+                a.tLo = std::min(a.tLo, t);
+                a.tHi = std::max(a.tHi, t);
+            }
+        }
         for (int nid : elem.nodeIds) {
             if (nid <= 0) continue;
             auto it = mesh.nodes.find(nid);
@@ -74,11 +108,18 @@ NaResult computeNeutralAxis(const Mesh& mesh, int axis) {
         const bool allShell = (a.shellElems == a.elems);
         if (allShell) {
             L.kind = "shell";
-            // 셸은 두께가 메시에 없다 — *SECTION_SHELL 에서 가져온다.
-            double t = 0.0;
-            if (pit != mesh.parts.end()) {
-                auto sit = mesh.shellSections.find(pit->second.sectionId);
-                if (sit != mesh.shellSections.end()) t = sit->second.thickness;
+            // 셸은 두께가 메시에 없다 — *SECTION_SHELL 에서 가져온다. 요소가 제 두께를 가졌으면 그것이 앞선다(예전엔 보지 않았다 — 2026-12-22)
+            double t = sectionT(pid);
+            if (a.ownT > 0) {
+                if (a.badT > 0 || !(a.area > 0.0)) {
+                    R.skipped.push_back("PID " + std::to_string(pid) + ": 요소 두께(*ELEMENT_SHELL_THICKNESS · COMPOSITE)를 못 읽었거나 모르는 셸이 " +
+                                        std::to_string(a.badT) + " 개 있다");
+                    continue;
+                }
+                t = a.tHi > a.tLo ? a.areaT / a.area : a.tLo;
+                if (a.tHi > a.tLo)
+                    R.notes.push_back("PID " + std::to_string(pid) + ": 요소마다 두께가 다르다(" + num("%.12g", a.tLo) + " ~ " + num("%.12g", a.tHi) +
+                                      ") — 넓이로 잰 평균 " + num("%.12g", t) + " 하나로 셈했다");
             }
             if (t <= 0.0) {
                 R.skipped.push_back("PID " + std::to_string(pid) +
@@ -158,13 +199,15 @@ int runNeutralAxis(const std::string& meshFile, int axis, ConsoleOutput& console
         console.error("Failed to load mesh: " + std::string(e.what()));
         return 1;
     }
+    if (const std::string w = KooRemapper::midorder::tet10OrderWarning(mesh); !w.empty()) console.warning(w);
 
-    const NaResult R = computeNeutralAxis(mesh, axis);
+    const NaResult R = computeNeutralAxis(mesh, axis, KooRemapper::shellElementThicknessOfDeck(meshFile, mesh, false));
 
     console.header("Neutral axis (EI-weighted): " + Platform::getFilename(meshFile));
     console.keyValue("Axis", axisName);
 
     for (const auto& s : R.skipped) console.warning("제외: " + s);
+    for (const auto& s : R.notes) console.warning(s);
 
     if (!R.ok) {
         console.error("EI 를 더할 층이 없다 — 두께와 E 를 모두 읽은 파트가 0개다.");

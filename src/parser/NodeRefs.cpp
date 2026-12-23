@@ -68,6 +68,7 @@ struct Walker {
             r.value = v;
             r.width = w;
             r.col = c.fixed ? q * w : -1;
+            r.field = q;
             s.refs.push_back(r);
         }
     }
@@ -229,8 +230,8 @@ namespace {
 // 갈리면(정수 폭으로 쓴 안전띠 줄) **어느 읽기로든** 지운 절점을 물면 적는다 — 이 길은 줄을 지우지 않고 사람이 볼 항목만
 // 남긴다(사용자 결정 「둘 다 남긴다」). 옵션 카드의 절점(보 `_WARPAGE` 의 SN1 · SN2 · `_ELBOW` 의 MN)도 그 칸만 본다 — 예전엔
 // 칸 자리를 몰라 그 블록의 정수를 다 보아 EID · 릴리즈 칸이 지운 절점 번호와 같으면 거짓으로 적었다(셋째 묶음). 칸 자리를
-// 모르는 것(모르는 옵션 · `_ACCELEROMETER` 같은 별개 키워드)은 줄의 정수를 **전부** 본다 — 넘치게 센다(사람이 볼 줄이 늘 뿐
-// 지운 절점을 무는 줄을 놓치지 않는다).
+// 모르는 것(모르는 옵션)은 줄의 정수를 **전부** 본다 — 넘치게 센다(사람이 볼 줄이 늘 뿐 지운 절점을 무는 줄을 놓치지
+// 않는다). 안전띠의 `_ACCELEROMETER` 같은 별개 키워드는 `outsideCard` 가 제 칸만 읽는다.
 void looseElements(Walker& w, const std::string& kw, int deckFw) {
     const std::vector<std::string>& L = w.L;
     const AuxElementCard a = auxElementCard(L[w.kwLine]);
@@ -266,6 +267,218 @@ void looseElements(Walker& w, const std::string& kw, int deckFw) {
         for (int n : v)
             if (n > 0 && w.keep(n)) w.s.refs.push_back({li, w.kwLine, n, -1, 0});
     }
+}
+
+// ── 표 ⑤ — `find` 가 보지 않는(info --strict · rebind 는 모르는) 카드의 절점 칸. 절점을 지우는 op 만 읽는다(2026-12-22 둘째 검토) ──────────
+//   예전엔 안전띠의 다섯 카드를 줄의 정수로 다 보아 ID · 표지 칸이 지운 절점 번호와 같으면 헛 rc 1 이었고, 나머지는 이름 열만 [WARN] 이고 그 밖은
+//   말이 없었다(없는 절점을 가리키는 덱을 rc 0 으로 냈다). 칸 자리는 Vol_I 의 카드 표다(숫자는 그 줄 번호).
+struct RowCard { const char* keyword; size_t head, group, line; std::vector<int> fields; bool eightWide; };
+const std::vector<RowCard>& outsideRows() {
+    static const std::vector<RowCard> t = {
+        {"*DEFINE_VECTOR_NODES", 0, 1, 0, {1, 2}, false},                       // VID NODET NODEH                     154752
+        {"*DEFINE_COORDINATE_VECTOR", 0, 1, 0, {7}, false},                     // CID XX YX ZX XV YV ZV NID           129160
+        {"*CONSTRAINED_SHELL_TO_SOLID", 0, 1, 0, {0}, false},                   // NID NSID                            63464
+        {"*CONSTRAINED_RIVET", 0, 1, 0, {0, 1}, false},                         // N1 N2 TF                            63110
+        {"*CONSTRAINED_RIVET_ID", 0, 2, 1, {0, 1}, false},                      // RID / N1 N2 TF
+        {"*CONSTRAINED_ADAPTIVITY", 0, 1, 0, {0, 1, 2}, false},                 // DNID NID1 NID2                      51650
+        {"*CONSTRAINED_SPLINE", 1, 1, 0, {0}, false},                           // SPLID DLRATIO / NID DOF             65253
+        {"*ELEMENT_PLOTEL", 0, 1, 0, {1, 2}, true},                             // EID N1 N2(1-10 칸)                  160234
+        {"*ELEMENT_INERTIA", 0, 2, 0, {1}, true},                               // EID NID CSID / IXX …                158639
+        {"*ELEMENT_INERTIA_OFFSET", 0, 3, 0, {1}, true},                        // … / X-OFF …
+        {"*ELEMENT_SEATBELT_ACCELEROMETER", 0, 1, 0, {1, 2, 3}, false},         // SBACID NID1 NID2 NID3 IGRAV …       160491
+        {"*ELEMENT_SEATBELT_RETRACTOR", 0, 2, 0, {1}, false},                   // SBRID SBRNID SBID SID1 … / TDEL …   160940
+        {"*ELEMENT_SEATBELT_PRETENSIONER", 0, 2, 0, {}, false},                 // SBPRID SBPRTY SBSID1 … / SBRID TIME … — 절점 칸이 없다 160600
+        {"*BOUNDARY_CONVECTION_SEGMENT", 0, 2, 0, {0, 1, 2, 3}, false},         // N1 … N4 / HLCID …                   40206
+        {"*BOUNDARY_RADIATION_SEGMENT", 0, 2, 0, {0, 1, 2, 3}, false},          // N1 … N4 TYPE / FLCID …              46025
+        {"*BOUNDARY_RADIATION_SEGMENT_VF_READ", 0, 2, 0, {0, 1, 2, 3}, false},  // N1 … N4 TYPE BLOCK NINT / SELCID …  46211
+        {"*BOUNDARY_RADIATION_SEGMENT_VF_CALCULATE", 0, 2, 0, {0, 1, 2, 3}, false},
+        {"*LOAD_SEGMENT_NONUNIFORM", 0, 3, 1, {0, 1, 2, 3, 4, 5, 6, 7}, false},     // LCID … / N1 … N8 / P1 …         209362
+        {"*LOAD_SEGMENT_NONUNIFORM_ID", 1, 3, 1, {0, 1, 2, 3, 4, 5, 6, 7}, false},  // ID 한 줄 뒤에 세 줄씩
+        {"*LOAD_BLAST_SEGMENT", 0, 1, 0, {1, 2, 3, 4}, false},                  // BID N1 … N4 ALEPID …                203464
+        {"*LOAD_MOTION_NODE", 0, 1, 0, {0, 5}, false},                          // NODE1 DOF1 LCID SF CID1 NODE2 …     206718
+        {"*TERMINATION_NODE", 0, 1, 0, {0}, false},                             // NID STOP MAXC MINC                  239594
+        {"*SENSOR_DEFINE_NODE", 0, 1, 0, {1, 2}, false},                        // SENSID NODE1 NODE2 VID CTYPE        231537
+        {"*SENSOR_DEFINE_NODE_UPDATE", 0, 2, 0, {1, 2}, false},                 // … / BIRTH DEATH DTUPD
+    };
+    return t;
+}
+
+// 표 ⑤ 의 카드를 읽는다 — 이름을 알면 참(절점 칸이 없는 꼴도 참이다)
+bool outsideCard(Walker& w, const std::string& kw, const std::vector<size_t>& d, int w10, int ifw) {
+    const std::vector<std::string>& L = w.L;
+    auto field = [&](size_t m, int q) {          // 정수 칸(없거나 못 읽으면 0)
+        int v = 0;
+        if (m >= d.size()) return 0;
+        const Cut c = cut(L[d[m]], w10);
+        return static_cast<size_t>(q) < c.f.size() && toInt(c.f[static_cast<size_t>(q)], v) ? v : 0;
+    };
+    auto at = [&](size_t m, const std::vector<int>& idx, int width) {
+        if (m >= d.size()) return;
+        const Cut c = cut(L[d[m]], width);
+        bool unread = false;
+        for (int q : idx) {
+            if (static_cast<size_t>(q) >= c.f.size()) continue;
+            const std::string& t = c.f[static_cast<size_t>(q)];
+            int v = 0;
+            if (t.find('&') != std::string::npos) unread = true;   // 매개변수 — 값을 모른다(다른 칸의 & 는 묻지 않는다)
+            else if (toInt(t, v) && v > 0 && w.keep(v)) w.s.refs.push_back({d[m], w.kwLine, v, c.fixed ? q * width : -1, width, q});
+        }
+        if (unread) w.skipped(kw);
+    };
+    const size_t title = kw.size() > 6 && kw.compare(kw.size() - 6, 6, "_TITLE") == 0 && starts(kw, "*DEFINE_") ? 1 : 0;   // *DEFINE 의 제목 줄은 정의마다
+    const std::string base = title ? kw.substr(0, kw.size() - 6) : kw;
+    for (const auto& r : outsideRows()) {
+        if (base != r.keyword) continue;
+        if (!r.fields.empty())
+            for (size_t m = r.head + r.line + title; m < d.size(); m += r.group + title) at(m, r.fields, r.eightWide ? ifw : w10);
+        return true;
+    }
+    const size_t id = kw.size() > 3 && kw.compare(kw.size() - 3, 3, "_ID") == 0 ? 1 : 0;
+    // VID IOP XT YT ZT NID1 NID2 — 절점은 IOP = 2 · 3 일 때만(148595)
+    if (base == "*DEFINE_SD_ORIENTATION") {
+        for (size_t m = title; m < d.size(); m += 1 + title)
+            if (field(m, 1) == 2 || field(m, 1) == 3) at(m, {5, 6}, w10);
+        return true;
+    }
+    // 제목 / CID N1 N2 N3 … — 첫 정의는 `find` 가 읽었다(128642)
+    if (kw == "*DEFINE_COORDINATE_NODES_TITLE") {
+        for (size_t m = 3; m < d.size(); m += 2) at(m, {1, 2, 3}, w10);
+        return true;
+    }
+    // [제목] TRANID / OPTION A1 … A7 — 절점은 세 옵션뿐이다(154344-154452). ROTATE · POS6P 의 번호는 POINT 다
+    if (base == "*DEFINE_TRANSFORMATION") {
+        for (size_t m = title + 1; m < d.size(); ++m) {
+            const Cut c = cut(L[d[m]], w10);
+            const std::string opt = c.f.empty() ? std::string() : cards::upper(c.f[0]);
+            if (opt == "POS6N") at(m, {1, 2, 3, 4, 5, 6}, w10);
+            else if (opt == "ROTATE3NA") at(m, {1, 2, 3}, w10);
+            else if (opt == "TRANSL2ND") at(m, {1, 2}, w10);
+        }
+        return true;
+    }
+    // SBSRID SBID1 SBID2 FC SBRNID LTIME FCS ONID / [K FUNCID DIRECT DC …](161734). 덧카드는 표시 없이 온다 — 첫 줄이거나 ID · 요소 둘이 다 양의
+    // 정수면 Card 1 이다(덧카드의 셋째 칸 DIRECT 는 0 · 12 · 21 — 요소 번호가 12 · 21 이면 다섯째 칸으로 가른다. 덧카드의 그 칸은 비고 Card 1 은 SBRNID 다)
+    if (kw == "*ELEMENT_SEATBELT_SLIPRING") {
+        for (size_t m = 0; m < d.size(); ++m)
+            if (m == 0 || (field(m, 0) > 0 && field(m, 1) > 0 && field(m, 2) > 0 && ((field(m, 2) != 12 && field(m, 2) != 21) || field(m, 4) > 0))) at(m, {4, 7}, w10);
+        return true;
+    }
+    // SBSID SBSTYP SBSFL / 종류 1 이면 NID DOF … · 4 면 NID1 NID2 DMX DMN · 나머지는 절점이 없다(161277-161600)
+    if (kw == "*ELEMENT_SEATBELT_SENSOR") {
+        for (size_t m = 0; m < d.size(); m += 2) {
+            if (field(m, 1) == 1) at(m + 1, {0}, w10);
+            if (field(m, 1) == 4) at(m + 1, {0, 1}, w10);
+        }
+        return true;
+    }
+    // NID PID MASS INERTIA RADIUS IDIST NID2 / [IDIST 가 0 이 아니면 한 줄 더](157845)
+    if (kw == "*ELEMENT_DISCRETE_SPHERE" || kw == "*ELEMENT_DISCRETE_SPHERE_VOLUME") {
+        for (size_t m = 0; m < d.size(); m += field(m, 5) != 0 ? 2 : 1) at(m, {0, 6}, w10);
+        return true;
+    }
+    // N1 … N4 / LCID MLC1 … LOC NHISV / [이력 변수 — 여덟 개씩](41310)
+    if (kw == "*BOUNDARY_FLUX_SEGMENT") {
+        for (size_t m = 0; m < d.size(); m += 2 + static_cast<size_t>(std::max(0, field(m + 1, 6)) + 7) / 8) at(m, {0, 1, 2, 3}, w10);
+        return true;
+    }
+    // [ID 줄] / LCID SF AT N1 … N5 / [N5 가 있으면 N6 N7 N8](208520). ID 줄이 세그먼트마다 다시 오는지는 표에 없다 — N1 · N2 가 있는 줄이면 세그먼트다
+    if (kw == "*LOAD_SEGMENT" || kw == "*LOAD_SEGMENT_ID") {
+        for (size_t m = id; m < d.size(); ++m) {
+            if (id && m > 1 && (field(m, 3) <= 0 || field(m, 4) <= 0)) continue;
+            at(m, {3, 4, 5, 6, 7}, w10);
+            if (field(m, 7) > 0) at(++m, {0, 1, 2}, w10);
+        }
+        return true;
+    }
+    // 따라가는 힘 · 모멘트(DOF = ±4 · ±8)의 M1 M2 M3 — 하중 넷이 같은 표다(207130-207200 · 208382). SET_ONCE 는 LCIDSF 한 줄이 더 온다
+    if (kw == "*LOAD_NODE_POINT" || kw == "*LOAD_NODE_SET" || kw == "*LOAD_NODE_SET_ONCE" || kw == "*LOAD_RIGID_BODY") {
+        for (size_t m = 0; m < d.size(); m += kw == "*LOAD_NODE_SET_ONCE" ? 2 : 1)
+            if (std::abs(field(m, 1)) == 4 || std::abs(field(m, 1)) == 8) at(m, {5, 6, 7}, w10);
+        return true;
+    }
+    // PSID NSHV … / [첫 칸이 OPTCARD 인 줄] / NID TC RC …(199230-199300). EXCLUDE 는 뺄 키워드 이름이다
+    if (starts(kw, "*INTERFACE_SPRINGBACK_")) {
+        for (size_t m = 1; m < d.size() && !has(kw, "_EXCLUDE"); ++m) at(m, {0}, w10);
+        return true;
+    }
+    // PID X Y Z LT MMGSET / [PID = -1 이면 PEAK DECAY XS YS ZS NID](184256-184310). _GEOMETRY 에는 절점 칸이 없다
+    if (starts(kw, "*INITIAL_DETONATION")) {
+        for (size_t m = 0; m < d.size() && !has(kw, "_GEOMETRY"); ++m)
+            if (field(m, 0) == -1) at(++m, {5}, w10);
+        return true;
+    }
+    // ID / 식마다 NMP / NMP 줄의 NID DIR COEF(60770-60845)
+    if (kw == "*CONSTRAINED_MULTIPLE_GLOBAL") {
+        for (size_t m = 1; m < d.size();) {
+            const int n = field(m++, 0);
+            if (n <= 0) { w.skipped(kw); break; }
+            for (int k = 0; k < n; ++k) at(m++, {0}, w10);
+        }
+        return true;
+    }
+    // NID NUMCN / CN1 W1 … CN4 W4(61946)
+    if (kw == "*CONSTRAINED_NODE_INTERPOLATION") {
+        for (size_t m = 0; m < d.size();) {
+            at(m, {0}, w10);
+            const int n = field(m++, 1);
+            if (n <= 0) { w.skipped(kw); break; }
+            for (int k = 0; k < n; k += 4) at(m++, {0, 2, 4, 6}, w10);
+        }
+        return true;
+    }
+    // [WID] / NSID CID FILTER WINDOW NPR NPRT / 용접 값 · 절점 짝은 CROSS_FILLET(값 한 줄 뒤 NPR 줄) · COMBINED(값 · 짝이 NPR 번)에만 있다(53560-53800)
+    if (starts(kw, "*CONSTRAINED_GENERALIZED_WELD_")) {
+        const bool cross = has(kw, "_CROSS_FILLET"), comb = has(kw, "_COMBINED");
+        if (!cross && !comb) return true;
+        for (size_t m = id; m < d.size(); m += id) {
+            const int n = field(m++, 4);
+            if (n <= 0) { w.skipped(kw); break; }
+            if (cross) ++m;
+            for (int k = 0; k < n; ++k) { if (comb) ++m; at(m++, {0, 1}, w10); }
+        }
+        return true;
+    }
+    // [RWID] / 두 줄 / [ORTHO 두 줄 — 둘째의 NODE1 NODE2] / [FINITE] / [MOVING] / [FORCES — SOFT SSID N1 … N4](221560-221990)
+    if (starts(kw, "*RIGIDWALL_PLANAR")) {
+        const size_t wid = has(kw, "_ID") ? 1 : 0;
+        const bool ortho = has(kw, "_ORTHO"), forces = has(kw, "_FORCES");
+        const size_t group = wid + 2 + (ortho ? 2 : 0) + (has(kw, "_FINITE") ? 1 : 0) + (has(kw, "_MOVING") ? 1 : 0) + (forces ? 1 : 0);
+        for (size_t m = 0; m < d.size(); m += group) {
+            if (ortho) at(m + wid + 3, {0, 1}, w10);
+            if (forces) at(m + group - 1, {2, 3, 4, 5}, w10);
+        }
+        return true;
+    }
+    // CNRB 의 옵션 카드 — [TITLE] / PID CID NSID PNODE … / [SPC — CMO CON1 CON2 SPCNID(|CMO| = 2)] / [INERTIA — XC YC ZC TM IRCS NODEID · 둘 더 · IRCS = 1
+    // 이면 하나 더] / [THERMAL](61036-61430). 첫 정의의 PNODE 는 `find` 가 읽었다. OVERRIDE 의 카드는 있을 수도 없을 수도 있어 첫 정의까지만 읽는다
+    if (starts(kw, "*CONSTRAINED_NODAL_RIGID_BODY_")) {
+        const size_t t = has(kw, "_TITLE") ? 1 : 0;
+        const bool spc = has(kw, "_SPC"), inertia = has(kw, "_INERTIA");
+        for (size_t m = 0; m < d.size();) {
+            const size_t c1 = m + t;
+            if (c1 > t) at(c1, {3}, w10);
+            m = c1 + 1;
+            if (spc) { if (std::abs(field(m, 0)) == 2) at(m, {3}, w10); ++m; }
+            if (inertia) { at(m, {5}, w10); m += field(m, 4) == 1 ? 4 : 3; }
+            if (has(kw, "_THERMAL")) ++m;
+            if (has(kw, "_OVERRIDE")) break;
+        }
+        return true;
+    }
+    // *PART_INERTIA — 제목 / PID SECID MID … / XC YC ZC TM IRCS NODEID / 둘 더 / [Card 6 — IRCS = 1 이면 꼭 · 아니어도 올 수 있다] / 다른 옵션마다 한 줄
+    // (215975-216290). Card 6 이 있는지는 다음 줄이 제목 · PID 줄의 짝인가로 가른다
+    if (starts(kw, "*PART") && has(kw, "_INERTIA")) {
+        size_t more = 0;
+        for (const char* o : {"_REPOSITION", "_CONTACT", "_PRINT", "_ATTACHMENT_NODES", "_FIELD"}) more += has(kw, o) ? 1 : 0;
+        for (size_t m = 0; m + 2 < d.size();) {
+            at(m + 2, {5}, w10);
+            const bool six = field(m + 2, 4) == 1;
+            m += 5 + more + (six ? 1 : 0);
+            if (!six && m < d.size() && (m + 1 >= d.size() || field(m + 1, 0) <= 0 || field(m + 1, 1) <= 0)) ++m;
+        }
+        return true;
+    }
+    return false;
 }
 
 // 절점 칸이 든 줄의 자리 — 카드 한 벌의 줄 수 · 그 벌에서 절점 칸이 든 줄 · 그 칸. 자리를 모르면 group 0(줄의 정수를 다 본다)
@@ -306,11 +519,13 @@ Scan findLoose(const std::vector<std::string>& L, int deckFw, const std::functio
     for (const auto& b : cardcut::blocks(L)) {
         const std::string& kw = b.kw;
         w.kwLine = b.kwLine;
+        const int ifw = keywordFieldWidth(L[b.kwLine], deckFw);
+        if (outsideCard(w, kw, b.data, ifw >= 20 ? 20 : 10, ifw)) continue;
         if (starts(kw, "*ELEMENT_BEAM") || starts(kw, "*ELEMENT_DISCRETE") || starts(kw, "*ELEMENT_SEATBELT")) {
             looseElements(w, kw, deckFw);
             continue;
         }
-        const int w10 = keywordFieldWidth(L[b.kwLine], deckFw) >= 20 ? 20 : 10;
+        const int w10 = ifw >= 20 ? 20 : 10;
         const bool motionId = kw == "*BOUNDARY_PRESCRIBED_MOTION_NODE_ID";
         if (motionId || kw == "*BOUNDARY_PRESCRIBED_MOTION_NODE") {
             // [ID · HEADING] / TYPEID DOF VAD … / [OFFSET1 OFFSET2 LRB NODE1 NODE2 — |DOF| = 9 · 10 · 11 이거나 VAD = 4](43300-43420).
@@ -344,6 +559,94 @@ Scan findLoose(const std::vector<std::string>& L, int deckFw, const std::functio
         }
     }
     return s;
+}
+
+FaceScan faces(const std::vector<std::string>& L, int deckFw) {
+    FaceScan out;
+    std::vector<std::string>& unread = out.unread;
+    const std::function<bool(int)> every = [](int) { return true; };
+    int nUnread = 0;
+    for (size_t i = 0; i < L.size();) {
+        if (!isKeywordLine(L[i])) { ++i; continue; }
+        const size_t kwLine = i++;
+        const std::string kw = deckscan::kwBare(deckscan::keywordToken(L[kwLine]));
+        if (!has(kw, "_SEGMENT")) continue;
+        std::vector<size_t> data;
+        for (; i < L.size() && !isKeywordLine(L[i]); ++i)
+            if (!isCommentLine(L[i])) data.push_back(i);
+        while (!data.empty() && isBlank(L[data.back()])) data.pop_back();
+        const int ifw = keywordFieldWidth(L[kwLine], deckFw), w10 = ifw >= 20 ? 20 : 10;
+        Scan s;
+        Walker w{L, every, s};
+        w.kwLine = kwLine;
+        int sid = 0;
+        if (starts(kw, "*SET_SEGMENT")) {
+            const bool general = has(kw, "_GENERAL");   // SEG E1 … E4 만 절점이다(DSEG 는 뺄 면 — 차례가 뜻을 갖지 않는다)
+            if (!general && listCardOf(kw) != ListCard::SetSegment) continue;
+            const size_t head = listCardHeader(ListCard::SetSegment, kw);
+            if (head <= data.size()) sid = deckscan::fieldInt(cut(L[data[head - 1]], w10).f, 0);
+            for (size_t m = head; m < data.size(); ++m) {
+                if (!general) { w.take(data[m], kw, listCardFields(ListCard::SetSegment), w10); continue; }
+                const Cut c = cut(L[data[m]], w10);
+                const std::string opt = c.f.empty() ? std::string() : cards::upper(c.f[0]);
+                if (opt == "SEG") w.take(data[m], kw, {1, 2, 3, 4}, w10);
+                else if (has(opt, "SLDF")) out.byNumber.push_back({data[m], kw, opt, sid, false});
+            }
+        } else if (starts(kw, "*LOAD_SEGMENT_SET_NONUNIFORM")) {   // [ID] / SSID LCID SF AT DT ELTYPE / CID V1 V2 V3 (Vol_I 209878)
+            for (size_t m : data) {
+                const std::vector<std::string> c = cut(L[m], w10).f;
+                if (c.size() > 5 && starts(cards::upper(c[5]), "EF")) out.byNumber.push_back({m, kw, cards::upper(c[5]), deckscan::fieldInt(c, 0), true});
+            }
+            continue;
+        } else if (!outsideCard(w, kw, data, w10, ifw)) {
+            continue;
+        }
+        for (const auto& name : s.unreadKeywords) Walker::note(nUnread, unread, name);
+        // 줄의 칸들 → 면 하나. `*LOAD_SEGMENT` 의 N6 ~ N8 은 다음 줄의 칸 1-3 이다(Card 1 의 N1 은 칸 4)
+        const bool load = kw == "*LOAD_SEGMENT" || kw == "*LOAD_SEGMENT_ID";
+        const int valueField = starts(kw, "*LOAD_SEGMENT_NONUNIFORM") ? 0 : kw == "*BOUNDARY_FLUX_SEGMENT" ? 1 : -1;   // 다음 줄의 P1 … · MLC1 …
+        for (size_t q = 0; q < s.refs.size();) {
+            Face f;
+            f.kwLine = kwLine;
+            f.set = sid;
+            const Ref& first = s.refs[q];
+            bool ok = true;
+            for (; q < s.refs.size(); ++q) {
+                const Ref& r = s.refs[q];
+                const bool more = load && r.line != first.line && r.field < 3;
+                if (r.line != first.line && !more) break;
+                const int role = more ? r.field + 5 : r.field - first.field;
+                ok = ok && role == static_cast<int>(f.nodes.size());   // 중간이 빈 줄은 면의 꼴을 모른다
+                f.nodes.push_back({r.line, r.field, r.width, r.value});
+            }
+            if (!ok) { Walker::note(nUnread, unread, kw); continue; }
+            if (valueField >= 0) {
+                const auto next = std::upper_bound(data.begin(), data.end(), first.line);
+                if (next == data.end()) { Walker::note(nUnread, unread, kw); continue; }
+                for (size_t k = 0; k < f.nodes.size() && valueField + k < 8; ++k) f.values.push_back({*next, valueField + static_cast<int>(k), w10, 0});
+            }
+            out.faces.push_back(std::move(f));
+        }
+    }
+    return out;
+}
+
+bool reverseFace(const std::vector<std::string>& L, const Face& f, std::unordered_map<size_t, std::string>& out) {
+    static const std::vector<int> t3 = {1, 0, 2}, q4 = {1, 0, 3, 2}, t6 = {1, 0, 2, 3, 5, 4}, q8 = {1, 0, 3, 2, 4, 7, 6, 5};   // 새 칸 k ← 옛 칸
+    const size_t n = f.nodes.size();
+    if (n != 3 && n != 4 && n != 6 && n != 8) return false;
+    const std::vector<int>& P = n == 3 ? t3 : n == 4 ? q4 : n == 6 ? t6 : q8;
+    for (const auto* cells : {&f.nodes, &f.values}) {
+        for (size_t k = 0; k < cells->size(); ++k) {
+            const size_t from = static_cast<size_t>(P[k]);
+            if (from == k || from >= cells->size()) continue;
+            const Face::Cell &a = (*cells)[k], &b = (*cells)[from];
+            const std::vector<std::string> src = cut(L[b.line], b.width).f;
+            std::string& line = out.emplace(a.line, L[a.line]).first->second;
+            cardcut::setField(line, a.width, static_cast<size_t>(a.field), static_cast<size_t>(b.field) < src.size() ? src[static_cast<size_t>(b.field)] : std::string());
+        }
+    }
+    return true;
 }
 
 ListCard listCardOf(const std::string& kw) {
@@ -443,7 +746,12 @@ DeadLines deadLines(const std::vector<std::string>& lines, int deckFw, const std
     if (everyCard) {
         auto more = hitsByLine(lines, loose);
         d.hits.insert(d.hits.end(), std::make_move_iterator(more.begin()), std::make_move_iterator(more.end()));
-        std::sort(d.hits.begin(), d.hits.end(), [](const NodeLineHit& a, const NodeLineHit& b) { return a.refs.front().line < b.refs.front().line; });
+        std::stable_sort(d.hits.begin(), d.hits.end(), [](const NodeLineHit& a, const NodeLineHit& b) { return a.refs.front().line < b.refs.front().line; });
+        for (size_t k = 1; k < d.hits.size();) {   // 한 줄을 두 표가 나눠 읽는다(하중 점의 NID 와 M1 … M3) — 줄마다 한 번
+            if (d.hits[k].refs.front().line != d.hits[k - 1].refs.front().line) { ++k; continue; }
+            d.hits[k - 1].refs.insert(d.hits[k - 1].refs.end(), d.hits[k].refs.begin(), d.hits[k].refs.end());
+            d.hits.erase(d.hits.begin() + static_cast<long>(k));
+        }
     } else {
         d.hits.erase(std::remove_if(d.hits.begin(), d.hits.end(), [](const NodeLineHit& h) { return !isNodeLineCard(h.keyword); }), d.hits.end());
     }
@@ -454,28 +762,29 @@ DeadLines deadLines(const std::vector<std::string>& lines, int deckFw, const std
             d.unreadKeywords.push_back(kw);
     };
     for (const auto& kw : loose.unreadKeywords) name(kw);
-    // 절점 칸이 있는데 위 표들이 읽지 않는 카드 — 지운 절점과 같은 번호가 든 줄만 센다(막지 않는다 · 어느 op 도 읽지 않는 칸이다)
-    //   LCID SF AT N1 … N8(Vol_I 208520 · 209362) · VID NODET NODEH(154752) · NID NSID(63464) · N1 N2 TF(63110) · NID NUMCN / CNi Wi …(61927) · EID N1 N2(160234)
-    static const char* const kOutside[] = {"*LOAD_SEGMENT", "*LOAD_SEGMENT_ID", "*LOAD_SEGMENT_NONUNIFORM", "*LOAD_SEGMENT_NONUNIFORM_ID",
-                                           "*DEFINE_VECTOR_NODES", "*CONSTRAINED_SHELL_TO_SOLID", "*CONSTRAINED_RIVET", "*CONSTRAINED_RIVET_ID",
-                                           "*CONSTRAINED_NODE_INTERPOLATION", "*ELEMENT_PLOTEL"};
-    // `*LOAD_NODE_POINT` 의 M1 · M2 · M3(칸 6-8)은 DOF = ±4 · ±8(따라가는 힘 · 모멘트)일 때만 절점이다(207130-207200)
+    // 절점 칸이 있는데 위 표들이 읽지 않는 카드 — 지운 절점과 같은 번호가 든 줄만 센다(막지 않는다 — 줄의 정수 칸을 다 보므로 헛것이 섞인다).
+    //   이름은 Vol_I 의 카드 표에서 절점 칸(NID · NODE · N1 …)이 있는 갈래를 훑은 것이다(2026-12-22 — 예전엔 열 이름이고 나머지는 말이 없었다)
+    static const char* const kOutside[] = {
+        "*AIRBAG_", "*ALE_AMBIENT_HYDROSTATIC", "*ALE_REFERENCE_SYSTEM_NODE", "*ALE_SMOOTHING", "*ALE_STRUCTURED_MESH", "*ALE_STRUCTURED_POINT_SOURCE",
+        "*BOUNDARY_PRESCRIBED_ACCELEROMETER_RIGID", "*BOUNDARY_PRESCRIBED_FINAL_GEOMETRY", "*BOUNDARY_PRESSURE_OUTFLOW_SEGMENT", "*BOUNDARY_PWP_NODE",
+        "*BOUNDARY_SPH_FLOW", "*BOUNDARY_TEMPERATURE_PERIODIC", "*BOUNDARY_TEMPERATURE_RSW", "*BOUNDARY_THERMAL_BULKNODE", "*BOUNDARY_THERMAL_WELD",
+        "*CONTROL_COARSEN", "*CONTROL_FORMING_", "*DATABASE_FREQUENCY_BINARY", "*DATABASE_FSI_SENSOR", "*DATABASE_HISTORY_ACOUSTIC",
+        "*DATABASE_RCFORC_MOMENT", "*DATABASE_TRACER", "*DEFINE_BOX_NODES_ADAPTIVE", "*DEFINE_BOX_SPH",
+        "*DEFINE_CPM_VENT", "*DEFINE_DEATH_TIMES", "*DEFINE_DE_INJECTION", "*DEFINE_FORMING_BLANKMESH", "*DEFINE_PARTICLE_BLAST", "*DEFINE_SPH_",
+        "*ELEMENT_BEARING", "*ELEMENT_GENERALIZED_", "*ELEMENT_LANCING", "*ELEMENT_SPH", "*FREQUENCY_DOMAIN_", "*INITIAL_CONTACT_WEAR",
+        "*INITIAL_FOAM_REFERENCE_GEOMETRY", "*INITIAL_HYDROSTATIC_ALE", "*INITIAL_IMPULSE_MINE", "*INITIAL_PWP_NODAL_DATA",
+        "*INTERFACE_COMPONENT", "*INTERFACE_LINKING_DISCRETE_NODE_NODE", "*INTERFACE_LINKING_NODE_NODE",
+        "*LOAD_BLAST_CLEARING", "*LOAD_BLAST_ENHANCED", "*LOAD_BODY_GENERALIZED", "*LOAD_HEAT_CONTROLLER", "*LOAD_MOVING_PRESSURE",
+        "*LOAD_SEGMENT_SET_ANGLE", "*LOAD_STEADY_STATE_ROLLING", "*LOAD_THERMAL_RSW", "*NODE_REFERENCE",
+        "*NODE_TO_TARGET_VECTOR", "*SECTION_POINT_SOURCE", "*SENSOR_DEFINE_NODE_SET"};
     for (const auto& b : cardcut::blocks(lines)) {
-        const bool follower = b.kw == "*LOAD_NODE_POINT";
-        if (!follower && std::find(std::begin(kOutside), std::end(kOutside), b.kw) == std::end(kOutside)) continue;
-        const int w10 = keywordFieldWidth(lines[b.kwLine], deckFw) >= 20 ? 20 : 10;
+        if (std::none_of(std::begin(kOutside), std::end(kOutside), [&](const char* k) { return starts(b.kw, k); })) continue;
+        const int ifw = keywordFieldWidth(lines[b.kwLine], deckFw);
+        const bool eightWide = starts(b.kw, "*ELEMENT_") || starts(b.kw, "*NODE_") || starts(b.kw, "*INITIAL_FOAM_");   // 정수 칸이 8 인 표
         for (size_t li : b.data) {
-            std::vector<int> v;
-            if (follower) {
-                const Cut c = cut(lines[li], w10);
-                int dof = 0, n = 0;
-                if (c.f.size() < 6 || !toInt(c.f[1], dof) || (std::abs(dof) != 4 && std::abs(dof) != 8)) continue;
-                for (size_t q = 5; q < c.f.size() && q < 8; ++q)
-                    if (toInt(c.f[q], n)) v.push_back(n);
-            } else {
-                deckscan::harvestInts(lines[li], v);
-            }
-            if (std::none_of(v.begin(), v.end(), dead)) continue;
+            const Cut c = cut(lines[li], eightWide ? ifw : ifw >= 20 ? 20 : 10);
+            int v = 0;
+            if (std::none_of(c.f.begin(), c.f.end(), [&](const std::string& t) { return toInt(t, v) && dead(v); })) continue;
             ++d.unread;
             name(b.kw);
         }

@@ -3,7 +3,9 @@
 #include "parser/OutputGuard.h"   // 쓸 파일이 읽는 파일을 덮는지(2026-11-07)
 #include "parser/DeckWriter.h"
 #include "kw_util.h"
+#include "dr_curves.h"   // 이완 곡선 지우기 — 가리키는 카드가 있으면 남긴다
 #include "cli/ConsoleOutput.h"
+#include "util/MidNodeOrder.h"   // 옛 차례 10 절점 사면체 경고
 #include "util/YamlComment.h"
 #include "util/YamlUnknownKey.h"   // 모르는 키 경고 한 줄(D12)
 
@@ -156,6 +158,7 @@ int runModal(const std::string& yamlFile, ConsoleOutput& console) {
             lines.push_back(ln);
         }
     }
+    if (const std::string w = KooRemapper::midorder::tet10OrderWarning(modelFullPath); !w.empty()) console.warning("[modal] " + w);
 
     // Strip mode: remove modal keywords and exit
     if (stripMode) {
@@ -194,10 +197,11 @@ int runModal(const std::string& yamlFile, ConsoleOutput& console) {
     console.println("[modal] Method  : " + modal_eigmthName(eigmth) + " (EIGMTH=" + std::to_string(eigmth) + ")");
     console.println("[modal] Solver  : " + std::to_string(lsolvr) + (lsolvr == 30 ? " (MUMPS)" : " (default)"));
 
-    // 3. Remove explicit-only blocks
+    // 3. Remove explicit-only blocks — 이완을 꺼 둔 덱(IDRFLG -999)은 이완 카드 · 곡선을 그대로 둔다
+    const bool drOff = drSwitchedOff(lines, modelFullPath, "modal", console);
     size_t before;
     before = lines.size();
-    lines = kw_removeKeyword(lines, "*CONTROL_DYNAMIC_RELAXATION");
+    if (!drOff) lines = kw_removeKeyword(lines, "*CONTROL_DYNAMIC_RELAXATION");
     if (lines.size() < before) console.println("[modal] Removed : *CONTROL_DYNAMIC_RELAXATION");
 
     before = lines.size();
@@ -205,15 +209,11 @@ int runModal(const std::string& yamlFile, ConsoleOutput& console) {
     if (lines.size() < before) console.println("[modal] Removed : *CONTROL_BULK_VISCOSITY");
 
     before = lines.size();
-    lines = kw_removeKeyword(lines, "*DATABASE_BINARY_D3DRLF");
+    if (!drOff) lines = kw_removeKeyword(lines, "*DATABASE_BINARY_D3DRLF");
     if (lines.size() < before) console.println("[modal] Removed : *DATABASE_BINARY_D3DRLF");
 
-    // 4. Remove DR curves (SIDR=1) unless keep_dr_curves
-    if (!keepDrCurves) {
-        int nRemoved = kw_removeDrCurves(lines);
-        if (nRemoved > 0)
-            console.println("[modal] Removed : " + std::to_string(nRemoved) + " *DEFINE_CURVE (SIDR=1)");
-    }
+    // 4. Remove DR curves (SIDR=1) unless keep_dr_curves — 가리키는 카드가 있는 곡선은 남긴다
+    if (!keepDrCurves && !drOff) dropDrCurves(lines, modelFullPath, "modal", console);
 
     // 5. Modify CONTROL_TIMESTEP (DT2MS=0, TSSFAC=0.9)
     if (kw_modifyTimestep(lines))

@@ -3,8 +3,10 @@
 
 #include "assembly/CarryoverCards.h"
 #include "assembly/CarryoverRebind.h"
+#include "parser/CardCut.h"
 #include "parser/CarryoverPlan.h"
 
+#include <array>
 #include <functional>
 #include <map>
 #include <set>
@@ -43,7 +45,8 @@ struct NewPart {
     bool thinUnknown = false;           // 셸인데 섹션 두께를 모른다(두께 0 으로 쟀다)
     long long nodeLo = 0, nodeHi = 0;   // 덱에 쓰는 절점 번호의 끝 둘(절점 세트가 이 파트를 담나)
 };
-// 조각에서 겉면과 평균 모서리를 짓는다(shellT — 셸 두께, 모르면 0). 꼴을 모르는 솔리드가 있으면 겉면을 비운다(닿음을 재지 못한다)
+// 조각에서 겉면과 평균 모서리를 짓는다(shellT — 셸 두께, 모르면 0). 접힌 육면체는 여덟 칸의 면에서 겹친 절점을 하나로 본다. 좌표가 없는 절점을 쓰면
+// 겉면을 비운다(닿음을 재지 못한다)
 void fragmentSurface(const carryover::FragmentScan& scan, double shellT, std::vector<rebind::Face>& faces, double& meanEdge);
 
 struct Input {
@@ -55,6 +58,7 @@ struct Input {
     std::function<long long(size_t, std::string&)> place; // 1-기반 줄(그 파일 안) · 인클루드면 상대 경로
     std::set<long long> deleted;                          // 이 계획이 지우는 PID
     std::map<long long, std::vector<rebind::Face>> replaced;   // 이 계획이 바꿔 넣는 PID → 새 겉면
+    std::set<int> replacedThin;                           // 그 가운데 셸 두께를 모르는 PID(두께 0 으로 쟀다)
     std::unordered_map<int, Vector3D> moved;              // 이 계획이 옮기는 절점 → 새 자리
     std::map<long long, double> shellT;                   // 이 계획이 두께를 바꾸는 셸 PID → 새 두께
     bool inherit = false;
@@ -68,6 +72,8 @@ struct Expect {
     bool active = false;
     std::vector<Cards> contacts;                          // 주 덱의 접촉(차례) — 세트를 바꾼 것은 새 SID 로 · 뒤에 베낀 접촉이 잇는다
     std::vector<Cards> partSets;                          // 주 덱의 *SET_PART*(차례) — 더한 줄까지 · 뒤에 베낀 세트가 잇는다
+    struct SetRead { int sid = 0; std::vector<int> ids; std::vector<std::array<int, 3>> ranges; };
+    std::vector<SetRead> setReads;                        // partSets 와 같은 차례 — 정본 해석기(`ct_parseSets`)가 산출에서 읽을 SID · 멤버
 };
 
 struct Result {
@@ -85,6 +91,9 @@ Result plan(const Input& in, const std::vector<NewPart>& parts);
 
 // 쓴 주 덱을 되읽어 기대와 견준다 — 다르면 까닭(맞으면 빈 목록)
 std::vector<std::string> verify(const std::vector<std::string>& outLines, const Expect& e);
+
+// *PARAMETER 카드의 이름 · 값 글자 짝마다 fn(형 글자 뒤가 이름 · _EXPRESSION 은 줄마다 하나) — ModelAssembler 가 *PART 의 `&이름` 을 풀 때도 쓴다
+void eachParam(const std::vector<std::string>& L, const cardcut::Block& b, const std::function<void(const std::string&, const std::string&)>& fn);
 
 }  // namespace newcontacts
 }  // namespace KooRemapper

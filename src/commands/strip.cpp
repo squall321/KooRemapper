@@ -6,6 +6,7 @@
 #include "util/YamlComment.h"
 #include "util/YamlUnknownKey.h"   // 모르는 키 경고 한 줄(D12)
 #include "cli/ConsoleOutput.h"
+#include "util/MidNodeOrder.h"   // 옛 차례 10 절점 사면체 경고
 
 #include <string>
 #include <vector>
@@ -229,6 +230,7 @@ int runStrip(const std::string& yamlFile, ConsoleOutput& console)
         console.error("Cannot open input: " + modelPath);
         return 1;
     }
+    if (const std::string w = KooRemapper::midorder::tet10OrderWarning(modelPath); !w.empty()) console.warning(w);
     KooRemapper::yamlSkipBOM(inf);   // 맨 앞 BOM 은 건너뛴다(주 덱 리더와 같다) — 산출에 싣지 않는다
 
     KooRemapper::DeckWriter outf_w(outputPath, KooRemapper::deck_newline::detect(modelOrig));

@@ -25,4 +25,4 @@ solver: 7
 
 # ── 정리 옵션 ──────────────────────────────────────
 fix_shell_elform: false  # true: ELFORM=16 → 2 자동 수정
-keep_dr_curves:   false  # true: SIDR=1 DEFINE_CURVE 유지
+keep_dr_curves:   false  # false: 가리키는 카드가 없는 SIDR=1 DEFINE_CURVE 를 지운다 · true: 모두 유지

@@ -201,19 +201,21 @@ void fragmentSurface(const carryover::FragmentScan& scan, double shellT, std::ve
             continue;
         }
         std::array<long long, 8> n8 = e.n;
-        const rebind::Form fm = rebind::formOf(n8);
-        if (fm == rebind::Form::Unknown) { ok = false; break; }
+        rebind::Form fm = rebind::formOf(n8);
+        if (fm == rebind::Form::Unknown) fm = rebind::Form::Hex;   // 이름 없는 꼴로 접힌 육면체 — 여덟 칸의 면 여섯에서 겹친 절점을 하나로(아래)
         const auto& cs = rebind::cornerSlots(fm);
         auto idAt = [&](int slot) { return n8[static_cast<size_t>(cs[static_cast<size_t>(slot)])]; };
         for (const auto& [a, b] : rebind::edgeSlots(fm)) edge(idAt(a), idAt(b));
         for (const auto& fs : rebind::faceSlots(fm)) {
             Face f;
-            f.n = static_cast<int>(fs.size());
             std::array<long long, 4> key{};
-            for (size_t k = 0; k < fs.size(); ++k) {
-                key[k] = idAt(fs[k]);
-                f.p[k] = at(key[k]);
+            for (int slot : fs) {
+                const long long id = idAt(slot);
+                if (std::find(key.begin(), key.begin() + f.n, id) != key.begin() + f.n) continue;
+                key[static_cast<size_t>(f.n)] = id;
+                f.p[static_cast<size_t>(f.n++)] = at(id);
             }
+            if (f.n < 3) continue;   // 접혀 선분 · 점이 된 면
             std::sort(key.begin(), key.end());
             auto& slot = solid[key];
             if (slot.first++ == 0) slot.second = f;
@@ -231,7 +233,18 @@ namespace {
 // ── 겉면 · 닿음 ──────────────────────────────────────────────────────────────
 class Surfaces {
 public:
-    explicit Surfaces(const Input& in) : in_(in) {}
+    explicit Surfaces(const Input& in) : thinUnknown(in.replacedThin), in_(in) {
+        for (const auto& [eid, e] : in.mesh->elements) byPart_[e.partId].push_back({eid, &e});
+    }
+
+    // 파트의 격자 요소(메시 차례) — 파트마다 메시 전체를 다시 돌지 않게 한 번 모아 둔 것
+    using Elems = std::vector<std::pair<int, const Element*>>;
+    const std::map<int, Elems>& byPart() const { return byPart_; }
+    const Elems& elementsOf(int pid) const {
+        static const Elems none;
+        const auto it = byPart_.find(pid);
+        return it == byPart_.end() ? none : it->second;
+    }
 
     // 이 파트들의 겉면 나무(after — 이 계획이 옮기고 바꿔 넣은 뒤의 자리). 없는 파트 · 격자 요소가 없는 파트는 빈 나무
     std::vector<const FaceTree*> of(const std::set<int>& pids, bool after) {
@@ -245,30 +258,23 @@ public:
         return out;
     }
 
-    // 셸 요소의 두께 절반 — 요소가 실은 두께(THIC — 0 인 모서리는 섹션 두께) → *SECTION_SHELL 의 T1. 둘 다 모르면 0 이고 그 PID 를 적는다
+    // 셸 요소의 두께 절반 — 요소가 실은 층의 합 → 요소가 실은 두께(THIC — 0 인 모서리는 파트의 두께) → 파트의 두께. 모르면 0 이고 그 PID 를 적는다
     double half(int eid, const Element& e, bool after) {
         if (e.type != ElementType::QUAD4) return 0;
+        if (!walked_) readThickness();
         double t = 0;
-        if (auto it = in_.shellT.find(e.partId); after && it != in_.shellT.end()) t = it->second;
-        else if (auto p = in_.mesh->parts.find(e.partId); p != in_.mesh->parts.end())
-            if (auto sec = in_.mesh->shellSections.find(p->second.sectionId); sec != in_.mesh->shellSections.end()) t = sec->second.thickness;
-        if (!(t > 0)) t = 0;
-        if (!walked_) {
-            walked_ = true;
-            forEachGridCard(*in_.lines, *in_.mesh, [&](const GridCard& c) {
-                if (c.family != ElemFamily::SHELL || !c.thicknessCard) return;
-                const auto v = shellCardThickness(*in_.lines, c);
-                if (std::any_of(v.begin(), v.end(), [](double x) { return x > 0; })) own_[static_cast<int>(deckscan::fieldInt(c.f, 0))] = v;
-            });
+        if (const auto plies = shellElementPlies(*in_.mesh, eid); !plies.empty()) {
+            for (const auto& ply : plies) t += ply.thick;
+            for (const auto& l : in_.mesh->variantOf(eid)->extra)
+                if (l.find('&') != std::string::npos) t = kUnknown;   // 매개변수 — 두께를 모른다
+        } else {
+            const auto& own = own_[after ? 1 : 0];
+            const auto o = own.find(eid);
+            t = o != own.end() ? o->second : partThickness(e.partId, after);
         }
-        if (auto o = own_.find(eid); o != own_.end()) {
-            double sum = 0;
-            size_t n = 0;
-            for (; n < o->second.size() && n < 4; ++n) sum += o->second[n] > 0 ? o->second[n] : t;
-            t = sum / static_cast<double>(n);
-        }
-        if (t == 0) thinUnknown.insert(e.partId);
-        return t / 2;
+        if (t > 0) return t / 2;
+        thinUnknown.insert(e.partId);   // 0 · 못 읽은 칸(NaN) · 음수
+        return 0;
     }
     std::set<int> thinUnknown;   // 두께를 모르는 셸 PID(두께 0 으로 쟀다)
 
@@ -335,11 +341,51 @@ public:
 private:
     struct Bounds { Vector3D lo, hi; double half; };
     const Input& in_;
+    static constexpr double kUnknown = std::numeric_limits<double>::quiet_NaN();
     std::map<int, std::unique_ptr<FaceTree>> cache_[2];
     std::map<std::array<int, 4>, double> at_[2];
     std::map<int, Bounds> boxes_;
+    std::map<int, Elems> byPart_;
     bool walked_ = false;
-    std::unordered_map<int, std::vector<double>> own_;   // 요소가 실은 두께(THIC1 ~ 4)
+    std::unordered_map<int, double> own_[2];   // 요소가 실은 두께(THIC — 코너 평균) · 계획 앞뒤
+    std::unordered_map<int, double> layup_;    // *PART_COMPOSITE PID → 층 두께의 합
+
+    // 파트의 셸 두께 — 이 계획이 바꾼 것 → *PART_COMPOSITE 의 층 합 → *SECTION_SHELL T1. 모르면 0
+    double partThickness(int pid, bool after) const {
+        if (auto it = in_.shellT.find(pid); after && it != in_.shellT.end()) return it->second;
+        if (auto it = layup_.find(pid); it != layup_.end()) return it->second;
+        const auto p = in_.mesh->parts.find(pid);
+        if (p == in_.mesh->parts.end()) return 0;
+        const auto sec = in_.mesh->shellSections.find(p->second.sectionId);
+        return sec == in_.mesh->shellSections.end() ? 0 : sec->second.thickness;
+    }
+
+    // 덱 줄에서 *PART_COMPOSITE 의 층(Vol_I — 제목 · (OPTCARD) · PID … · _CONTACT 면 한 장 더 · 그 뒤는 블록 끝까지 층)과 요소가 실은 두께
+    void readThickness() {
+        walked_ = true;
+        const std::vector<std::string>& L = *in_.lines;
+        bool elemCards = false;
+        for (const auto& b : cardcut::blocks(L)) {
+            elemCards = elemCards || starts(b.kw, "*ELEMENT_SHELL_");
+            if (!starts(b.kw, "*PART_COMPOSITE")) continue;   // _TSHELL · _IGA_SHELL 도 읽지만 그런 파트에는 격자 셸이 없어 쓰이지 않는다
+            const int w = keywordFieldWidth(L[b.kwLine], in_.deckFw);
+            size_t k = 1;
+            if (k < b.data.size() && starts(L[b.data[k]], "OPTCARD")) ++k;
+            if (k >= b.data.size()) continue;
+            double& sum = layup_[deckscan::fieldInt(deckscan::cardFields(L[b.data[k]], w == 20 ? 20 : 10), 0)];
+            for (k += has(b.kw, "_CONTACT") ? 2 : 1; k < b.data.size(); ++k) {
+                if (L[b.data[k]].find('&') != std::string::npos) sum = kUnknown;
+                for (const auto& ply : compositePlies(L[b.data[k]], w, has(b.kw, "_LONG"))) sum += ply.thick;
+            }
+        }
+        if (!elemCards) return;
+        forEachGridCard(L, *in_.mesh, [&](const GridCard& c) {
+            if (c.family != ElemFamily::SHELL || !c.thicknessCard) return;   // 같은 번호를 두 번 정의한 덱은 앞 단계가 거절한다
+            const int eid = deckscan::fieldInt(c.f, 0), pid = deckscan::fieldInt(c.f, 1);
+            own_[0][eid] = shellCardMeanThickness(L, c, partThickness(pid, false));
+            own_[1][eid] = in_.shellT.count(pid) ? shellCardMeanThickness(L, c, partThickness(pid, true)) : own_[0][eid];
+        });
+    }
 
     bool position(int n, bool after, Vector3D& p) const {
         if (after)
@@ -351,26 +397,26 @@ private:
 
     void build(const std::set<int>& need, bool after) {
         struct Slot { int n = 0, eid = 0; std::array<int, 4> f{}; };
-        std::map<int, std::map<std::array<int, 4>, Slot>> count;
-        for (const auto& [eid, e] : in_.mesh->elements) {
-            if (!need.count(e.partId) || (after && in_.replaced.count(e.partId))) continue;
-            auto& m = count[e.partId];
-            for (int fi : e.getValidFaceIndices()) {
-                const auto fn = e.getFaceNodeIds(fi);
-                const std::array<int, 4> w = {fn[0], fn[1], fn[2], fn[3]};
-                Slot& slot = m[topo::faceKey(w)];
-                if (slot.n++ == 0) { slot.f = w; slot.eid = eid; }
-            }
-        }
         for (int p : need) {
             std::vector<Face> fs;
-            if (auto r = in_.replaced.find(p); after && r != in_.replaced.end()) fs = r->second;
-            for (const auto& kv : count[p]) {
-                if (kv.second.n != 1) continue;
-                Face f;
-                if (!faceOf(kv.second.f, after, f)) continue;
-                f.half = half(kv.second.eid, *in_.mesh->getElement(kv.second.eid), after);
-                fs.push_back(f);
+            if (auto r = in_.replaced.find(p); after && r != in_.replaced.end()) {
+                fs = r->second;
+            } else {
+                std::map<std::array<int, 4>, Slot> count;
+                for (const auto& [eid, e] : elementsOf(p))
+                    for (int fi : e->getValidFaceIndices()) {
+                        const auto fn = e->getFaceNodeIds(fi);
+                        const std::array<int, 4> w = {fn[0], fn[1], fn[2], fn[3]};
+                        Slot& slot = count[topo::faceKey(w)];
+                        if (slot.n++ == 0) { slot.f = w; slot.eid = eid; }
+                    }
+                for (const auto& kv : count) {
+                    if (kv.second.n != 1) continue;
+                    Face f;
+                    if (!faceOf(kv.second.f, after, f)) continue;
+                    f.half = half(kv.second.eid, *in_.mesh->getElement(kv.second.eid), after);
+                    fs.push_back(f);
+                }
             }
             cache_[after ? 1 : 0][p] = std::make_unique<FaceTree>(std::move(fs));
         }
@@ -397,7 +443,8 @@ std::vector<std::string> paramNames(const std::string& line) {
     }
     return out;
 }
-// *PARAMETER 카드의 이름 · 값 글자 짝마다 fn(형 글자 뒤가 이름 · _EXPRESSION 은 줄마다 하나)
+}  // namespace
+
 void eachParam(const std::vector<std::string>& L, const cardcut::Block& b, const std::function<void(const std::string&, const std::string&)>& fn) {
     const bool expr = has(b.kw, "_EXPRESSION");
     auto pairs = [&](const std::vector<std::string>& f) {
@@ -415,8 +462,6 @@ void eachParam(const std::vector<std::string>& L, const cardcut::Block& b, const
         pairs(f);
     }
 }
-
-}  // namespace
 
 Result plan(const Input& in, const std::vector<NewPart>& parts) {
     const std::vector<std::string>& L = *in.lines;
@@ -439,8 +484,8 @@ Result plan(const Input& in, const std::vector<NewPart>& parts) {
         if (static_cast<size_t>(s.startLine) < limit) sets.push_back(std::move(s));
     ct_resolveSetRanges(sets, *in.mesh);
     Surfaces surfaces(in);
-    std::set<int> allPids;
-    for (const auto& kv : in.mesh->parts) allPids.insert(kv.first);
+    std::set<int> allPids;   // 요소가 있는 파트(*PART 말고 *PART_COMPOSITE 따위로 정의한 것도 든다)
+    for (const auto& kv : surfaces.byPart()) allPids.insert(kv.first);
 
     // 레시피 — 연결(점용접 · CNRB · 볼트 · 강체 묶음 · 접착층)
     recipe::DeckHalf half;
@@ -477,11 +522,10 @@ Result plan(const Input& in, const std::vector<NewPart>& parts) {
     auto idsOf = [&](int pid) -> const Ids& {
         auto [it, fresh] = idCache.try_emplace(pid);
         if (fresh)
-            for (const auto& [eid, e] : in.mesh->elements)
-                if (e.partId == pid) {
-                    it->second.elems.insert(eid);
-                    in.mesh->forEachElementNode(e, [&](int n) { it->second.nodes.insert(n); });
-                }
+            for (const auto& [eid, e] : surfaces.elementsOf(pid)) {
+                it->second.elems.insert(eid);
+                in.mesh->forEachElementNode(*e, [&](int n) { it->second.nodes.insert(n); });
+            }
         return it->second;
     };
     auto typeOf = [](Kind k) { return k == Kind::Segment ? "SEGMENT" : k == Kind::Node ? "NODE" : "SHELL"; };
@@ -999,7 +1043,8 @@ Result plan(const Input& in, const std::vector<NewPart>& parts) {
     // ── 닿은 이웃(사용자 결정 12-22) — 새 파트가 닿은 옛 파트마다 둘을 함께 받는 접촉이 없으면 적는다. 어떤 접촉을 걸지는 사람이 정한다 ──
     auto touching = [&](size_t pi) {
         const NewPart& p = parts[pi];
-        if (p.faces.empty()) return;
+        auto unmeasured = [&](const std::string& why, long long q) { res.rows[pi].review.push_back(note("touch_unmeasured", why, "", q)); };
+        if (p.faces.empty()) return unmeasured("새 파트의 겉면을 재지 못해 어느 옛 파트에 닿는지 모른다", 0);
         const double touchD = 0.05 * p.meanEdge + roundOff(p);
         Vector3D lo = p.faces[0].p[0], hi = lo;
         double thick = 0;
@@ -1017,13 +1062,31 @@ Result plan(const Input& in, const std::vector<NewPart>& parts) {
             const double d = reach(p.faces, surfaces.of({q}, true));
             if (!(d <= touchD)) continue;
             res.touching[pi].push_back(q);
+            const bool thin = p.thinUnknown || surfaces.thinUnknown.count(q);
             res.rows[pi].review.push_back(note("old_part_touch",
-                                               "옛 파트 PID " + std::to_string(q) + " 와 닿는데(겉면 사이 " + num(d) + ") 둘을 함께 받는 접촉이 " +
+                                               "옛 파트 PID " + std::to_string(q) + " 와 닿는데(겉면 사이 " + num(d) + (thin ? " · 두께를 모르는 셸은 0 으로 쟀다" : "") + ") 둘을 함께 받는 접촉이 " +
                                                    (doubt ? "읽은 접촉 가운데 없다(드는지 모르는 접촉 " + std::to_string(doubt) + " 개)" : std::string("없다")) +
                                                    " — 어떤 접촉을 걸지 사람이 정한다" +
                                                    (!in.inherit && sharedOld(pi, q, true, later) ? " · 물려받는 접촉(inherit)은 둘을 함께 받는다" : ""),
                                                "", q));
         }
+        // 두께를 모르는 셸은 0 으로 쟀으니 「안 닿는다」 를 믿을 수 없다 — 함께 받는 접촉이 없는 것만 한 줄로
+        std::string thin;
+        size_t count = 0;
+        long long closest = 0;
+        double best = kInf;
+        for (int q : surfaces.near(lo, hi, kInf)) {
+            int doubt = 0;
+            if (!p.thinUnknown && !surfaces.thinUnknown.count(q)) continue;
+            if (std::count(res.touching[pi].begin(), res.touching[pi].end(), q) || sharedOld(pi, q, in.inherit, doubt)) continue;
+            if (!count++ && p.thinUnknown) break;   // 새 파트 자신의 두께를 모른다 — 이웃을 하나씩 대지 않는다
+            if (count <= 8) thin += (count > 1 ? " · " : "") + std::to_string(q);
+            const double d = surfaces.of({q}, true)[0]->distance(p.faces, best);
+            if (d < best) { best = d; closest = q; }
+        }
+        if (count && p.thinUnknown) unmeasured("새 파트의 셸 두께를 몰라 0 으로 쟀다 — 닿는 옛 파트가 더 있을 수 있다", 0);
+        else if (count) unmeasured("두께를 모르는 셸 PID " + thin + (count > 8 ? " … 모두 " + std::to_string(count) + " 개" : "") + " 를 두께 0 으로 쟀다 — 닿는지 모른다(가장 가까운 PID " +
+                                       std::to_string(closest) + " 까지 " + num(best) + ")", closest);
     };
     for (size_t pi = 0; pi < parts.size(); ++pi) {
         touching(pi);
@@ -1181,13 +1244,12 @@ Result plan(const Input& in, const std::vector<NewPart>& parts) {
         }
         return out;
     };
-    auto dataLines = [&](const SetDef& s) {   // 카드 줄(주석 · 빈 줄 뺌) — 정본 해석기와 같은 셈
-        std::vector<size_t> d;
-        for (size_t k = static_cast<size_t>(s.startLine) + 1; k < static_cast<size_t>(s.endLine); ++k)
-            if (!cardcut::isCommentLine(L[k]) && !cardcut::isBlank(L[k])) d.push_back(k);
-        return d;
+    auto lastCard = [&](const SetDef& s) {   // 새 멤버를 이을 줄 — 끝의 주석 · 빈 줄 앞
+        size_t k = static_cast<size_t>(s.endLine) - 1;
+        while (k > static_cast<size_t>(s.headerLine) && (cardcut::isCommentLine(L[k]) || cardcut::isBlank(L[k]))) --k;
+        return k;
     };
-    for (const auto& [sid, who] : addTo) res.append[dataLines(setDef(sid)).back()] = memberLines(setDef(sid), who);
+    for (const auto& [sid, who] : addTo) res.append[lastCard(setDef(sid))] = memberLines(setDef(sid), who);
     auto namesOf = [&](const std::set<size_t>& who) {
         std::string s;
         for (size_t pi : who) s += (s.empty() ? "" : ", ") + std::to_string(parts[pi].pid);
@@ -1195,10 +1257,8 @@ Result plan(const Input& in, const std::vector<NewPart>& parts) {
     };
     for (const auto& sc : setCopies) {
         const SetDef& s = setDef(sc.from);
-        const auto d = dataLines(s);
-        const size_t head = d[s.hasTitle ? 1 : 0];
         std::string b = "$\n$ === apply_carryover_plan — 파트 세트 " + std::to_string(sc.from) + " 을 베껴 새 파트 " + namesOf(sc.who) + " 를 더했다 ===\n";
-        for (size_t k = static_cast<size_t>(s.startLine); k <= d.back(); ++k) b += (k == head ? setField(L[k], 0, std::to_string(sc.to)) : L[k]) + "\n";
+        for (size_t k = static_cast<size_t>(s.startLine); k <= lastCard(s); ++k) b += (static_cast<int>(k) == s.headerLine ? setField(L[k], 0, std::to_string(sc.to)) : L[k]) + "\n";
         for (const auto& l : memberLines(s, sc.who)) b += l + "\n";
         res.blocks.push_back(b);
     }
@@ -1258,15 +1318,29 @@ Result plan(const Input& in, const std::vector<NewPart>& parts) {
         Cards v = cardsOf(L, static_cast<size_t>(s.startLine), static_cast<size_t>(s.endLine));
         if (!who) return v;
         for (const auto& l : memberLines(s, *who)) v.push_back(kw_tok10(l));
-        if (sid) setToken(v, cardIndex(L, static_cast<size_t>(s.startLine), dataLines(s)[s.hasTitle ? 1 : 0]), 0, std::to_string(sid));
+        if (sid) setToken(v, cardIndex(L, static_cast<size_t>(s.startLine), static_cast<size_t>(s.headerLine)), 0, std::to_string(sid));
         return v;
+    };
+    auto setRead = [&](const SetDef& s, const std::set<size_t>* who, int sid) {   // 정본 해석기가 산출에서 읽을 SID · 멤버(범위 꼴이면 범위)
+        Expect::SetRead r{sid ? sid : s.id, s.ranges.empty() ? s.ids : std::vector<int>(), s.ranges};
+        for (size_t pi : who ? *who : std::set<size_t>()) {
+            const int pid = static_cast<int>(parts[pi].pid);
+            if (s.dialect == "GENERATE") r.ranges.push_back({pid, pid, 1});
+            else r.ids.push_back(pid);
+        }
+        return r;
     };
     for (const auto& s : sets) {
         if (s.type != "PART" || !in.isMain(static_cast<size_t>(s.startLine))) continue;
         const auto it = addTo.find(s.id);
-        ex.partSets.push_back(setCards(s, it == addTo.end() ? nullptr : &it->second, 0));
+        const std::set<size_t>* who = it == addTo.end() ? nullptr : &it->second;
+        ex.partSets.push_back(setCards(s, who, 0));
+        ex.setReads.push_back(setRead(s, who, 0));
     }
-    for (const auto& sc : setCopies) ex.partSets.push_back(setCards(setDef(sc.from), &sc.who, sc.to));
+    for (const auto& sc : setCopies) {
+        ex.partSets.push_back(setCards(setDef(sc.from), &sc.who, sc.to));
+        ex.setReads.push_back(setRead(setDef(sc.from), &sc.who, sc.to));
+    }
     return res;
 }
 
@@ -1290,12 +1364,21 @@ std::vector<std::string> verify(const std::vector<std::string>& L, const Expect&
         }
     };
     std::vector<Cards> cs, ss;
+    std::vector<SetDef> read;
     for (const auto& d : ct_parseContacts(L))
         if (static_cast<size_t>(d.startLine) < limit) cs.push_back(cardsOf(L, static_cast<size_t>(d.startLine), static_cast<size_t>(d.endLine), d.hasId ? d.idLine : -1));
     for (const auto& s : ct_parseSets(L))
-        if (s.type == "PART" && static_cast<size_t>(s.startLine) < limit) ss.push_back(cardsOf(L, static_cast<size_t>(s.startLine), static_cast<size_t>(s.endLine)));
+        if (s.type == "PART" && static_cast<size_t>(s.startLine) < limit) {
+            ss.push_back(cardsOf(L, static_cast<size_t>(s.startLine), static_cast<size_t>(s.endLine)));
+            read.push_back(s);
+        }
     compare(cs, e.contacts, "접촉");
     compare(ss, e.partSets, "파트 세트");
+    // 카드 칸이 맞아도 뜻이 맞는지는 다른 길로 본다 — 정본 해석기가 산출에서 읽은 SID · 멤버(칸 자리를 잘못 세면 쓰는 쪽과 기대가 함께 틀린다)
+    for (size_t k = 0; out.empty() && k < read.size() && k < e.setReads.size(); ++k)
+        if (const auto& w = e.setReads[k]; read[k].id != w.sid || read[k].ids != w.ids || read[k].ranges != w.ranges)
+            out.push_back("쓴 덱의 " + std::to_string(k + 1) + "째 파트 세트를 다시 읽으니 SID " + std::to_string(read[k].id) + " · 멤버 " +
+                          std::to_string(read[k].ids.size() + read[k].ranges.size()) + " 개다 — SID " + std::to_string(w.sid) + " 와 원본의 멤버(+ 새 파트)가 아니다");
     return out;
 }
 

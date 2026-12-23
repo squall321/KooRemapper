@@ -16,6 +16,7 @@ struct ShellCurvatureResult {
     double maxCurvature;      // max dihedral curvature across edges
     double maxBendingStrain;  // kappa * t/2
     double plasticStrain;     // max(0, bendingStrain - sigy/E)
+    double thickness;         // 이 요소에 쓴 두께
 };
 
 class ShellCurvature {
@@ -26,7 +27,8 @@ public:
         double thickness,     // 0 = auto from SECTION_SHELL
         double sigy,          // yield stress
         double E,             // Young's modulus
-        double minCurvature = 0.0  // noise filter
+        double minCurvature = 0.0,  // noise filter
+        const std::map<int, double>& elemT = {}   // 요소가 제 두께를 가진 셸(`shellElementThickness`) — thickness 보다 앞선다
     );
 
     int getNormalWarnings() const { return normalWarnings_; }

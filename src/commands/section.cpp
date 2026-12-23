@@ -12,9 +12,11 @@
 #include "parser/OutputGuard.h"   // 쓸 파일이 읽는 파일을 덮는지(2026-11-07)
 
 #include "cli/ConsoleOutput.h"
+#include "util/MidNodeOrder.h"   // 옛 차례 10 절점 사면체 경고
 #include "core/Mesh.h"
 #include "util/FigureSvg.h"
 #include "core/Platform.h"
+#include "parser/GridCardWalk.h"
 #include "parser/IncludeScan.h"
 #include "parser/KFileReader.h"
 #include "util/YamlComment.h"
@@ -56,7 +58,9 @@ struct P2 { double u = 0.0, v = 0.0; };
 
 struct Poly {
     int pid = 0;
+    int eid = 0;
     bool shell = false;     // 셸은 선분이다(두께가 메시에 없다)
+    double t = 0.0;         // 셸 — 그 요소의 두께(제 두께 카드 · COMPOSITE 층 합 · 없으면 *SECTION_SHELL T1). 0 이면 모른다
     std::vector<P2> pts;
 };
 
@@ -109,7 +113,9 @@ struct PartInfo {
     std::string title;
     long long polys = 0;
     bool shell = false;
-    double thickness = 0.0;
+    double thickness = 0.0;       // 셸 — *SECTION_SHELL T1. 자른 요소가 제 두께를 가졌으면 잘린 길이로 잰 평균
+    double tLo = 1e300, tHi = 0.0;   // 자른 셸 요소의 두께 범위(아는 것만)
+    bool ownT = false;            // 자른 셸 요소 가운데 제 두께를 가진 것이 있다
     std::string thickWhy;
     double E = 0.0;
     bool titleNotUtf8 = false;    // 제목이 UTF-8 이 아니었다(CP949 등) — 그림을 죽이지 않으려면 알아야 한다
@@ -184,6 +190,7 @@ bool computeSection(const Config& c, const std::string& deck, int axisPref,
         console.error("Failed to load mesh: " + std::string(e.what()));
         return false;
     }
+    if (const std::string w = KooRemapper::midorder::tet10OrderWarning(mesh); !w.empty()) console.warning(w);
     if (mesh.elements.empty()) {
         console.error("요소가 없다 — 이 덱에는 기하가 없다. 빈 그림을 내지 않는다.");
         if (!closureNote.empty()) console.info("  " + closureNote);
@@ -261,7 +268,6 @@ bool computeSection(const Config& c, const std::string& deck, int axisPref,
             }
         }
         for (const auto& [eid, elem] : mesh.elements) {
-            (void)eid;
             const auto& edges = edgesOf(elem.topoType());
             // 요소 크기로 중복 판정 공차를 잡는다 — 절대 공차를 박으면 단위가 다른 덱에서 틀린다
             double elemScale = 0.0;
@@ -326,6 +332,7 @@ bool computeSection(const Config& c, const std::string& deck, int axisPref,
                     if (out) {
                         Poly p;
                         p.pid = elem.partId;
+                        p.eid = eid;
                         p.shell = true;
                         p.pts = pts;
                         out->push_back(p);
@@ -439,13 +446,33 @@ bool computeSection(const Config& c, const std::string& deck, int axisPref,
         return false;
     }
 
+    // ── 셸 요소의 두께 — 제 두께(*ELEMENT_SHELL_THICKNESS · COMPOSITE)가 *SECTION_SHELL T1 보다 앞선다(예전엔 T1 하나로 그렸다 — 2026-12-22) ──
+    const std::map<int, double> elemT = KooRemapper::shellElementThicknessOfDeck(deck, mesh, true);
+    std::map<int, std::pair<double, double>> cutT;   // PID → (길이 · 길이 × 두께)
+    for (Poly& p : polys) {
+        if (!p.shell || p.pts.size() != 2) continue;
+        const auto own = elemT.find(p.eid);
+        if (own != elemT.end()) {
+            p.t = own->second > 0.0 ? own->second : 0.0;   // 못 읽은 칸 · 섹션 T1 이 없는 0 은 모르는 두께(점선)
+        } else if (auto pit = mesh.parts.find(p.pid); pit != mesh.parts.end()) {
+            auto sit = mesh.shellSections.find(pit->second.sectionId);
+            if (sit != mesh.shellSections.end() && sit->second.thickness > 0) p.t = sit->second.thickness;
+        }
+        const double len = std::hypot(p.pts[1].u - p.pts[0].u, p.pts[1].v - p.pts[0].v);
+        if (p.t > 0.0) { cutT[p.pid].first += len; cutT[p.pid].second += len * p.t; }
+    }
+
     // ── 파트 메타 ──
     std::map<int, PartInfo> pinfo;
     for (const Poly& p : polys) {
         PartInfo& pi = pinfo[p.pid];
         pi.pid = p.pid;
         pi.polys++;
-        if (p.shell) pi.shell = true;
+        if (p.shell) {
+            pi.shell = true;
+            pi.ownT = pi.ownT || elemT.count(p.eid) > 0;
+            if (p.t > 0.0) { pi.tLo = std::min(pi.tLo, p.t); pi.tHi = std::max(pi.tHi, p.t); }
+        }
         for (const P2& q : p.pts) {
             pi.uMin = std::min(pi.uMin, q.u); pi.uMax = std::max(pi.uMax, q.u);
             pi.vMin = std::min(pi.vMin, q.v); pi.vMax = std::max(pi.vMax, q.v);
@@ -470,11 +497,21 @@ bool computeSection(const Config& c, const std::string& deck, int axisPref,
         if (mit != mesh.materials.end()) pi.E = mit->second.E;
         if (pi.shell) {
             auto sit = mesh.shellSections.find(pit->second.sectionId);
-            if (sit != mesh.shellSections.end() && sit->second.thickness > 0) {
+            const auto ct = cutT.find(pid);
+            if (pi.ownT && pi.tHi > 0.0) {
+                pi.thickness = pi.tHi > pi.tLo && ct->second.first > 0.0 ? ct->second.second / ct->second.first : pi.tLo;
+                pi.thickWhy = "요소 두께(*ELEMENT_SHELL_THICKNESS · COMPOSITE 층 합)에서 읽었다 — 메시가 아니다";
+                if (pi.tHi > pi.tLo) {
+                    char r[96];
+                    std::snprintf(r, sizeof(r), " · 자른 요소마다 %.6g ~ %.6g(값은 잘린 길이로 잰 평균)", pi.tLo, pi.tHi);
+                    pi.thickWhy += r;
+                }
+            } else if (!pi.ownT && sit != mesh.shellSections.end() && sit->second.thickness > 0) {
                 pi.thickness = sit->second.thickness;
                 pi.thickWhy = "*SECTION_SHELL T1 에서 읽었다 — 메시가 아니다";
             } else {
-                pi.thickWhy = "셸인데 *SECTION_SHELL 두께가 없다 — 선으로 그린다. 0 으로 쓰지 않는다";
+                pi.thickWhy = pi.ownT ? "셸인데 요소 두께를 읽지 못했다 — 선으로 그린다. 0 으로 쓰지 않는다"
+                                      : "셸인데 *SECTION_SHELL 두께가 없다 — 선으로 그린다. 0 으로 쓰지 않는다";
             }
         }
     }
@@ -497,12 +534,12 @@ bool computeSection(const Config& c, const std::string& deck, int axisPref,
     const double uExt = uMax - uMin, vExt = vMax - vMin;
 
     // 최소 피처 — 가장 얇은 파트의 얇은 쪽 범위. 그리는 쪽이 이것으로 과장 배율과
-    // 선 굵기 경고를 정한다. 셸은 두께가 메시에 없으니 *SECTION_SHELL 값을 쓴다.
+    // 선 굵기 경고를 정한다. 셸은 두께가 메시에 없으니 그 요소의 두께(위)를 쓴다.
     // ⚠ 보고는 호출부의 `report()` 가 한다 — 여기서 또 찍으면 두 덱일 때 두 번 나온다.
     double minFeature = 1e300;
     int minFeaturePid = 0;
     for (const auto& [pid, pi] : pinfo) {
-        const double t = pi.shell ? (pi.thickness > 0 ? pi.thickness : 0.0) : pi.thin();
+        const double t = pi.shell ? (pi.thickness > 0 ? pi.tLo : 0.0) : pi.thin();
         if (t > 0.0 && t < minFeature) { minFeature = t; minFeaturePid = pid; }
     }
     if (minFeature >= 1e300) minFeature = 0.0;
@@ -827,8 +864,7 @@ int runSection(const std::string& yamlFile, ConsoleOutput& console) {
             for (const Poly& p : R2.polys) {
                 const char* col = colorFor(p.pid);
                 if (p.shell) {
-                    auto pit = R2.pinfo.find(p.pid);
-                    const double th = (pit != R2.pinfo.end()) ? pit->second.thickness : 0.0;
+                    const double th = p.t;
                     if (th > 0 && p.pts.size() == 2 && !second) {
                         const double du = p.pts[1].u - p.pts[0].u, dv = p.pts[1].v - p.pts[0].v;
                         const double Ln = std::sqrt(du * du + dv * dv);
@@ -938,9 +974,12 @@ int runSection(const std::string& yamlFile, ConsoleOutput& console) {
                       lx + 18, ly, pid, t.c_str());
         g << b; ly += 15;
         if (pi.shell) {
-            if (pi.thickness > 0)
-                std::snprintf(b, sizeof(b), "<text x=\"%.1f\" y=\"%.1f\" font-size=\"10\" fill=\"#666\">셸 t=%.6g (*SECTION_SHELL)</text>\n",
-                              lx + 18, ly, pi.thickness);
+            if (pi.thickness > 0 && pi.tHi > pi.tLo)
+                std::snprintf(b, sizeof(b), "<text x=\"%.1f\" y=\"%.1f\" font-size=\"10\" fill=\"#666\">셸 t=%.6g ~ %.6g (요소 두께)</text>\n",
+                              lx + 18, ly, pi.tLo, pi.tHi);
+            else if (pi.thickness > 0)
+                std::snprintf(b, sizeof(b), "<text x=\"%.1f\" y=\"%.1f\" font-size=\"10\" fill=\"#666\">셸 t=%.6g (%s)</text>\n",
+                              lx + 18, ly, pi.thickness, pi.ownT ? "요소 두께" : "*SECTION_SHELL");
             else
                 std::snprintf(b, sizeof(b), "<text x=\"%.1f\" y=\"%.1f\" font-size=\"10\" fill=\"#a33\">셸 두께 없음 — 점선</text>\n",
                               lx + 18, ly);

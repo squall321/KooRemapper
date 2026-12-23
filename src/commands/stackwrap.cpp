@@ -4,9 +4,11 @@
 
 #include "assembly/ModelAssembler.h"
 #include "cli/ConsoleOutput.h"
+#include "util/MidNodeOrder.h"   // 옛 차례 10 절점 사면체 경고
 #include "commands/core_ops.h"
 #include "commands/neutralaxis.h"
 #include "core/Mesh.h"
+#include "parser/GridCardWalk.h"
 #include "parser/KFileReader.h"
 #include "util/YamlComment.h"
 
@@ -135,8 +137,9 @@ int runStackWrap(const std::string& yamlFile, ConsoleOutput& console) {
         console.error("Failed to load flat stack: " + std::string(e.what()));
         return 1;
     }
-    const NaResult na = computeNeutralAxis(mesh, c.axis);
+    const NaResult na = computeNeutralAxis(mesh, c.axis, KooRemapper::shellElementThicknessOfDeck(c.flatStack, mesh, false));
     for (const auto& s : na.skipped) console.warning("중립축 제외: " + s);
+    for (const auto& s : na.notes) console.warning("중립축 " + s);
     if (!na.ok) {
         console.error("중립축을 잴 수 없다 — 두께와 E 를 모두 읽은 파트가 0개다.");
         console.info("  적층의 모든 파트에 *MAT 와 (셸이면) *SECTION_SHELL 두께가 있어야 한다.");
@@ -180,6 +183,9 @@ int runStackWrap(const std::string& yamlFile, ConsoleOutput& console) {
         console.keyValue("Shift applied", num("%.12g", -na.neutral) + " along " + axisName);
         console.success("Wrote shifted stack: " + mapInput);
     }
+
+    if (mapInput == c.flatStack)   // 옮겼으면 조립기가 덱을 읽으며 말했다
+        if (const std::string w = KooRemapper::midorder::tet10OrderWarning(mesh); !w.empty()) console.warning(w);
 
     // ③ 기준 셸에 감는다 — 매핑은 shellmap 과 **같은 경로**다(두 구현을 두지 않는다)
     const std::string outDeck = c.output + ".k";

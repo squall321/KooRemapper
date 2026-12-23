@@ -52,7 +52,20 @@ public:
     //   예전에는 rc 0 으로 아무것도 안 바꾼 덱을 내거나(convert·refine·elform·load·boundary·rbe) 「not found」만 말했다.
     //   `pids` 가 비었거나 양수가 없으면 「모든 파트」 — 인클루드에 요소가 하나라도 있으면 멈춘다(일부만 고친 덱이 된다).
     //   false 면 errorMessage_ 에 까닭과 `flatten_includes: true` 안내가 있다.
+    //   먼저 partsPresent 로 없는 번호를 거른다
     bool targetsReachable(const std::vector<int>& pids, const std::string& opName);
+    // ★고른 파트 번호가 **이 단계 시점의 덱**에 다 있나(2026-12-22 · 사용자 결정 「없는 파트 번호 — 모두 멈춘다」) — 하나라도 없으면 errorMessage_ 에 그
+    //   번호를 적고 거짓. 있다 = 남은 요소가 있다(주 덱 · 앞 단계가 더한 것 · 인클루드) 또는 *PART 카드가 있다(보 · 스프링만 있는 파트 — 이 리더가
+    //   그 요소를 안 담는다). 앞 단계가 요소를 모두 지운 파트는 카드가 남아도 없는 파트다. 번호를 매개변수(`&이름`)로 적은
+    //   *PART(iga 가 내는 파일 등)는 *PARAMETER 의 값으로 푼다. 예전엔 단계마다 달라 tet10 · refine · split · fillet · wrap ·
+    //   load · contact … 은 없는 번호로 rc 0(아무것도 안 했거나 없는 파트를 가리키는 카드), bend · warpage · merge 는 섞인 없는 번호를 말없이 건너뛰었다
+    //   refOnly — 요소를 읽지 않고 번호만 카드에 적는 op(contact)이다. 덱을 다 못 읽었으면(없는 인클루드 · _TRANSFORM · 값을 못 읽은 매개변수) 그 번호가 거기
+    //   있을 수 있어 멈추지 않고 [WARN] 한 줄을 남긴다
+    bool partsPresent(const std::vector<int>& pids, const std::string& opName, bool refOnly = false);
+    // 같은 규칙을 단독 명령에서 — 조립기를 거치지 않는 squeeze · contact · optimize · tetremesh · ale · merge · map 이 쓴다. 없는 번호(0 이하 포함)가 있으면 멈출
+    //   까닭 글, 다 있으면 빈 글. mesh 는 그 명령이 이미 읽은 메시(없으면 필요할 때만 읽는다)
+    static std::string missingPartsWhy(const std::string& opName, const std::vector<int>& pids, const std::string& modelPath, const Mesh* mesh,
+                                       bool refOnly = false);
     // ★한 실행의 잇기(사용자 결정 F2-2 · 2026-12-05) — assemble 실행기가 처리 하나가 끝날 때마다 부른다. 그 처리가 더한 요소(솔리드 · 셸)와 차수를
     //   바꾼 주 덱 요소에 처리 이름을 단다 — 뒤 처리가 그 요소를 읽지 못하면 chainRefused 가 그 이름으로 거절한다
     void noteOpFinished(const std::string& label);
@@ -104,6 +117,16 @@ public:
     enum ChainKind : unsigned { CK_HEX = 1, CK_TET = 2, CK_PENTA = 4, CK_TSHELL = 8, CK_QUAD = 16, CK_TRI = 32,
                                 CK_SOLID = 1 | 2 | 4 | 8, CK_SHELL = 16 | 32, CK_ALL = 63 };
     bool chainRefused(const std::string& opName, const std::vector<int>& pids, unsigned addedKinds, unsigned orderKinds);
+    // ★바꿀 요소가 없는 파트(2026-12-22 · 사용자 결정 「경고 한 줄을 더한다」) — 고른 번호 가운데 이 단계가 바꾸는 꼴(kinds)의 요소가 하나도 없는 파트를 [WARN]
+    //   한 줄로 말한다. rc 는 그대로(여러 파트에 한꺼번에 거는 설정이 막히지 않는다). 예전엔 아무것도 안 바꾼 덱이 말없이, 또는 경고 아닌 안내 줄로 나갔다.
+    //   told — 바꾸지는 않지만 그 단계가 제 글로 따로 말하는 꼴(hex20 · disconnect full 의 두께 셸)
+    void warnIdleTargets(const std::vector<int>& pids, const std::string& opName, unsigned kinds, unsigned told = 0) const;
+    // ★disconnect 뒤에 이어 도는 처리(사용자 결정 12-22 · B1) — disconnect 는 나눈 연결을 쓰기 표(modifiedElementNodes_ · modifiedShellElementNodes_ ·
+    //   modifiedSolidAllNodes_)에만 적고, 그 연결을 되읽는 처리는 split 뿐이다. 나머지가 읽는 것은 baseMesh_ 의 원 연결이라 나눈 면을 다시 붙이거나
+    //   남의 절점을 옮긴 덱을 rc 0 으로 냈다. runAssemble 이 처리마다 돌리기 앞에 부른다 — 그 처리가 읽을 자리에 나눈 요소가 있으면 F2-2 와 같은
+    //   글로 errorMessage_ · true(rc 1). 두 걸음과 같은 처리(split · formstrain · iga · wrap · matswap · 파트 번호만 쓰는 contact …)는 false
+    bool splitChainRefused(const std::string& opName, const AssemblyOperation& op);
+    std::unordered_map<int, std::string> splitBy_;          // disconnect 가 절점을 나눈 주 덱 요소 EID → 그 처리(「disconnect mefem」)
     std::unordered_map<int, std::string> addedBy_;          // 더한 요소 EID → 더한 처리(noteOpFinished)
     std::unordered_map<int, std::string> orderChangedBy_;   // 차수를 바꾼 주 덱 요소 EID → 바꾼 처리
     std::string convertOpName_ = "convert";                 // applyTet10Convert 를 부른 처리 이름(elform 의 올림이면 elform)
@@ -111,6 +134,11 @@ public:
     // ★F4-1(사용자 결정 2026-12-09) — 솔리드 차수 올림(hex20 · tet10 · elform 16 · 17 · 23)이 섹션을 그 꼴의 2차 ELFORM 으로 바꿀 파트(pids)에
     //   그 꼴이 아닌 솔리드(hexTarget 이면 사면체 · 오면체, 아니면 육면체 · 오면체 — 앞 op 이 더한 것 포함 · 두께 셸 뺌)가 남으면 errorMessage_ · true
     bool mixedSolidRefused(const std::string& opName, const std::set<int>& pids, bool hexTarget);
+    // ★중간절점을 고르는 op(disconnect czm · mefem · boundary · rbe2)의 관문 — 대상 파트(비면 모두)에 중간절점이 매뉴얼 차례가 아닌 10 절점 사면체가
+    //   있으면 errorMessage_ · true(사용자 결정 12-22 (라) — 엉뚱한 모서리의 절점을 골라 rc 0 이었다). 좌표로 못 가리는 요소는 경고 한 줄
+    bool tet10OrderRefused(const std::string& opName, const std::set<int>& pids);
+    // convert tet10 · elform 16/17 — 대상 파트(비면 모두)의 이미 10 절점인 사면체 가운데 N8 ~ N10 만 어긋난 것을 매뉴얼 차례로 바로잡고 수를 말한다
+    void fixTet10Order(const std::string& opName, const std::set<int>& pids);
     // ★대상 요소가 정의되지 않은 절점을 가리키면 errorMessage_ 와 참(2026-12-14 · 11차 검토 D2 — split · refine · 차수 올림) — (EID, 절점들)
     bool undefinedNodesRefused(const std::string& opName, const std::vector<std::pair<int, std::vector<int>>>& elems,
                                const char* what = "새 절점의 자리");
@@ -228,6 +256,11 @@ public:
     // 그 파트 번호를 이 실행의 모델이 이미 쓰는가 — `*PART` 카드(주 덱 · 인클루드 · 덧붙인 덱 · 넣을 블록) · 리더의 파트 · 요소의 PID ·
     // 앞 battery 덱. 커서 창은 넣지 않는다(쓰인 번호만 — extract_surface 의 output_pid 거절 · 2026-11-22)
     bool partIdInUse(int pid) const;
+    // 줄들의 *PART(옵션 꼴까지) 카드가 정의하는 PID — 덱 차례. 파트를 정의하지 않는 꼴(*PART_MOVE · _SENSOR …)은 뺀다(단독 hfdamp 도 쓴다 · 2026-12-22)
+    static std::vector<int> partCardPids(const std::vector<std::string>& lines);
+    // 고른 파트가 다 있나 — *PART 카드로 본다(주 덱 · 앞 op 이 덧붙인 블록 · 인클루드 · battery 덱). 없으면 「PID N not found in model」. mainOnly 면
+    // 카드가 인클루드에만 있는 파트도 멈춘다(*PART 카드를 고치는 matdb). 거짓이면 errorMessage_ 를 채웠다(2026-12-22)
+    bool selectedPartsPresent(const std::vector<int>& pids, const std::string& opName, bool mainOnly);
     // 그 파트의 MID — 리더의 파트 · `*PART` 카드(주 덱 · 인클루드 · 넣을 블록). 못 찾으면 0
     int partMidAnywhere(int pid) const;
     // 길이를 모르는 재질 묶음(꼴을 모름) 뒤쪽에 `*PART` 가 가리키는 다른 MID 가 쌓여 있으면 그 까닭(IGA 베끼기 — 빈 글이면 괜찮다)
@@ -391,6 +424,7 @@ private:
     // 접촉 · 세트 번호를 다시 내지 않게). 덱 통째(절점 · 요소 · 초기 변형률 줄)는 들고 있지 않는다(11-08 — 실행 내내 덱마다 수십 MB 를
     // 들었다). 절점 · 요소 번호는 커서(maxNodeId_ · maxElementId_)를 올려 지킨다
     std::vector<std::vector<std::string>> addedDecks_;
+    bool strippedElements_ = false;   // 이 실행의 strip 이 *ELEMENT 를 지웠다 — baseMesh_ 는 처음 읽은 메시라 partsPresent 가 남은 덱 줄을 본다
     std::vector<std::vector<std::pair<long long, long long>>> batteryIds_;   // 이 실행이 얹은 battery 덱의 번호(족마다 · 옮긴 뒤 · 구간) — 뒤 battery 의 겹침 판정
     IdMaxima loadMaxima_{};   // loadBaseModel 이 끝났을 때의 커서 — 그 위 ~ 지금 커서가 「이 실행이 커서로 낸 번호」다(battery 의 겹침 판정)
     std::string runOutputPrefix_;                    // planRunWrites 가 받은 덱 접두사 — 루프 안 쓰기 직전의 `.dynain` 견주기(R2)
@@ -566,7 +600,8 @@ private:
     // Disconnect: element connectivity rewrite (CZM/MEFEM modes)
     std::map<int, std::array<int,8>> modifiedElementNodes_;  // solid elemId → new nodeIds
     // 2차 솔리드(20 절점 육면체 · 10 절점 사면체)의 새 **전체 절점**(덱 차례 — 코너 + 중간절점) — disconnect 가 붙은 면의 중간절점까지
-    // 나눌 때(2026-12-04 · 「2차 · 두께 셸 기존 결함」). 쓰기는 Card 1 을 두고 절점 줄만 이것으로 바꾼다(맨 카드 · `_H20` 변형 모두)
+    // 나눌 때(2026-12-04 · 「2차 · 두께 셸 기존 결함」), convert tet10 이 옛 차례를 바로잡을 때(2026-12-22). 쓰기는 Card 1 을 두고 절점 줄만
+    // 이것으로 바꾼다(맨 카드 · `_H20` 변형 모두)
     std::map<int, std::vector<int>> modifiedSolidAllNodes_;
     // ★`_ORTHO` 의 A · D 를 돌린 요소(2026-12-04 · 「형상과 함께 돌린다」) — bend · warpage 가 절점을 옮긴 뒤 요소의 국소 회전으로 돌려
     //   baseMesh_.elementVariants 의 덧카드(앞 두 줄)를 고쳐 쓴 요소. 쓰기가 그 카드의 A · D 줄만 이것으로 바꾼다
@@ -620,6 +655,9 @@ private:
     // 이 문구는 R16 매뉴얼 세 권 어디에도 없어 매뉴얼 근거로는 쓸 수 없다). 남겨 두면 안 된다.
     // subst 에 있는 노드는 지우지 않고 그 자리에서 새 층 노드로 바꾼다 — 옮길 수 있는데도
     // 줄을 지우면 하중·초기속도가 조용히 사라진다(모델이 달라진다).
+    // ★보간 구속(ITYP 1)의 독립 절점 세트에서 빠질 절점(같은 자리의 새 절점으로 옮기지 못하는 것)이 있으면 errorMessage_ 에 카드 · 세트 · 절점 목록을 적고
+    //   거짓을 준다 — 「세트로 적은 경우도 절점을 빼지 않고 파일을 쓰지 않는다」(사용자 결정 12-22 · 예전엔 세트에서 말없이 빼고 rc 0)
+    bool interpolationSetsKept(const std::string& opName, const std::set<int>& deadNodes, const std::map<int, int>& subst);
     void cleanupDeadNodeRefs(const std::set<int>& deadNodes,
                              const std::map<int, int>& subst,
                              std::set<size_t>& handled,

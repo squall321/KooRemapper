@@ -386,7 +386,7 @@ def main():
           f"rc={rc} {out[-250:]}")
     rc, out = run_yaml(binary, d, "formstrain", "fs", "base_model: bent_shell.k\noutput: fs\ndynain_embed: true\n"
                        "operations:\n  - target_pid: 99\n")
-    check("formstrain: '- target_pid: 99' 를 읽음 (없는 파트로 거부)", rc == 1 and "target PID 99 not found" in out,
+    check("formstrain: '- target_pid: 99' 를 읽음 (없는 파트로 거부)", rc == 1 and "formstrain: PID 99 not found in model" in out,
           f"rc={rc} {out[-250:]}")
     open(os.path.join(d, "warp.dat"), "w").write("0 0 0 0 0\n0 50 100 50 0\n0 0 0 0 0\n")
     rc, out = run_yaml(binary, d, "warpage", "wp", "base_model: box.k\noutput: wp\nmaterial:\n  E: 210000\n  nu: 0.3\n"

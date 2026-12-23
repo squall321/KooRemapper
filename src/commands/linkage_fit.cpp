@@ -4,6 +4,7 @@
 #include "parser/OutputGuard.h"   // 쓸 파일이 읽는 파일을 덮는지(2026-11-07)
 
 #include "cli/ConsoleOutput.h"
+#include "util/MidNodeOrder.h"   // 옛 차례 10 절점 사면체 경고
 #include "core/Matrix3x3.h"
 #include "core/Mesh.h"
 #include "parser/KFileReader.h"
@@ -192,6 +193,8 @@ int runLinkageFit(const std::string& yamlFile, ConsoleOutput& console) {
         console.error("Failed to load: " + std::string(e.what()));
         return 1;
     }
+    for (const auto& [name, m] : {std::make_pair(c.reference, &ref), std::make_pair(c.folded, &def)})
+        if (const std::string w = KooRemapper::midorder::tet10OrderWarning(*m); !w.empty()) console.warning(name + " — " + w);
 
     console.header("Linkage fit (per-part rigid transforms)");
     console.keyValue("Reference", c.reference);

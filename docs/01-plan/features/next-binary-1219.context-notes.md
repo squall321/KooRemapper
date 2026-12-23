@@ -31,3 +31,21 @@
   pyKooCAE · SmartTwinMCP). dev DB 비밀번호 갈음(값은 찍지 않음). 플랫폼 op 전수 스모크가 기저 머리의 짝 파일을 안 올려 deck_variants 가 basis_read 로 거절되던 것은
   스모크 쪽 고침(dd25f978 — 바이너리 거절은 정직).
 - 남은 것 — K23 G1(넓힌 경고 표를 noderefs::find 에도 — 따로 말뭉치 대조) · RB-F2(6 자리 고정 소수 덱 잣대 — 알림만) · DF-RL 판정 기억 표 · StepForge SP 맞춤 · 포털 linked_cad 권한 대조 답.
+
+## 5. 13차 끝 고침 둘(12-22)
+- **B1 disconnect 뒤에 이어 도는 단계** — 사용자가 고른 문장 「파일을 쓰지 않고 「assemble 을 둘로 나눠 돌리라」 고 안내한다. offset · restack 뒤에 이어 돌릴 때
+  이미 쓰는 규칙과 같다.」. 까닭은 disconnect mefem · czm(과 full 의 `_ORTHO` · `_DOF`)이 나눈 요소의 새 연결이 `modifiedElementNodes_` 쪽에만 있고 뒤 op 은
+  `baseMesh_` 를 읽는 것이다. 판정은 `ModelAssembler::splitChainRefused` 하나(assemble 의 실행 고리가 op 마다 한 번 부른다) — 나눈 요소는 `splitBy_` 에 적는다.
+  - 셈 — 덱 아홉 꼴 × 나누기 둘 × 뒤 op 여든 꼴 5372 칸을 두 걸음과 대조했다. 옛 판은 1388 칸이 종료 코드 0 으로 달랐고(또는 두 걸음은 종료 코드 1), 새 판은 0 이다.
+  - 대상에 나눈 요소가 있으면 그 op 이 실제로 닿지 않는 자리라도 멈춘다(F2-2 와 같은 규칙). 결과가 같은 op(split · formstrain · iga · update · matswap …)은
+    그대로 둔다. replace · restack · merge · disconnect 는 이웃의 연결로 지울 절점을 정하므로 mefem 뒤에는 맞닿은 파트까지 본다.
+  - 같은 자리에서 `_ORTHO` full 을 파트마다 이어 돌 때 남던 고아 절점(두 파트 덱 16 개)도 고쳤다 — 둘째 파트부터 앞 파트가 나눈 연결로 센다.
+- **B3 implicit · modal · explicit 이 지우는 이완 곡선(SIDR 1)** — 사용자가 고른 문장 「가리키는 카드가 있으면 곡선을 남기고 카드와 곡선 번호를 경고 한 줄로 말한다.
+  쓰이지 않는 곡선은 지금처럼 지운다.」. 지우기는 `src/commands/dr_curves.cpp` 하나로 모았다(예전 `kw_removeDrCurves`).
+  - 표 — 곡선 번호 칸을 아는 정본 표(절점의 `noderefs` 같은 것)는 리포에 없었다. 곡선 칸을 아는 것은 battery 번호 옮기기의 걸음(`BatteryIdShift`)과 접촉 정본
+    (`ct_parseContacts`)뿐이라, 새 표를 세우지 않고 그 걸음에 읽기 전용 입구 `bat::curveCells` 를 내고 곡선을 가리키는 하중 · 경계 · 출력 카드를 더했다.
+    번호 옮기기는 더한 줄을 보지 않는다(모르는 카드는 예전처럼 거절).
+  - 한 다리 건넌 참조 — `*DEFINE_TABLE` 이 차례로 무는 곡선(하나를 지우면 표가 그다음 곡선을 문다) · `_2D` · `_3D` 점 카드 · `_CURVE_DUPLICATE` · 남는 곡선 함수의 LCn.
+  - 표가 모르는 카드 — 곡선은 지우고, 같은 수가 그 카드에 있으면 경고 한 줄(남기는 쪽을 고르지 않은 까닭 — SIDR 1 곡선이 있으면 이완 단계가 돌고(Vol_I
+    `*CONTROL_DYNAMIC_RELAXATION` Remark 3), 작은 곡선 번호는 아무 카드의 깃발과도 같다). 못 읽은 인클루드도 한 줄.
+  - 말뭉치 894 덱 가운데 SIDR 1 곡선이 있는 것은 하나(battery 덱의 이완 압력 9001)이고, `*LOAD_SEGMENT_SET` 이 가리켜 이제 남는다(옛 판은 지웠다).

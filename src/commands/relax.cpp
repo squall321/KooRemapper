@@ -1,8 +1,10 @@
 #include "parser/DeckWriter.h"
 #include "parser/OutputGuard.h"   // 쓸 파일이 읽는 파일을 덮는지(2026-11-07)
 #include "relax.h"
+#include "dr_curves.h"   // drSwitchedOff — 이완을 꺼 둔 덱(IDRFLG -999)
 #include "kw_util.h"
 #include "cli/ConsoleOutput.h"
+#include "util/MidNodeOrder.h"   // 옛 차례 10 절점 사면체 경고
 #include "util/YamlComment.h"
 #include "util/YamlUnknownKey.h"   // 모르는 키 경고 한 줄(D12)
 
@@ -172,6 +174,7 @@ int runRelax(const std::string& yamlFile, ConsoleOutput& console) {
         std::string ln;
         while (std::getline(mf, ln)) lines.push_back(ln);
     }
+    if (const std::string w = KooRemapper::midorder::tet10OrderWarning(modelPath); !w.empty()) console.warning("[relax] " + w);
 
     // 3. Strip mode: remove DR keywords and exit
     if (stripMode) {
@@ -184,8 +187,10 @@ int runRelax(const std::string& yamlFile, ConsoleOutput& console) {
             lines = kw_removeKeyword(lines, kw);
             if (lines.size() < before) console.println("[relax] Removed  : " + kw);
         };
-        removeAndLog("*CONTROL_DYNAMIC_RELAXATION");
-        removeAndLog("*DATABASE_BINARY_D3DRLF");
+        if (!drSwitchedOff(lines, modelPath, "relax", console)) {
+            removeAndLog("*CONTROL_DYNAMIC_RELAXATION");
+            removeAndLog("*DATABASE_BINARY_D3DRLF");
+        }
 
         // 원본 덱의 개행을 따른다 — 안 그러면 CRLF 덱이 조용히 LF 로 바뀌거나,
         // 원본 줄만 CRLF 로 남고 새로 넣은 줄이 LF 가 되어 **한 파일 안에서 개행이 갈린다**.

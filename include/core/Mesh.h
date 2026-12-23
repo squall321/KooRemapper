@@ -129,6 +129,9 @@ public:
     // 원본 없이 덱을 지어내는 쓰기(`KFileWriter::writeFile` — tetremesh)가 이것을 보고 `*ELEMENT_TSHELL` 로 쓴다(예전엔 `*ELEMENT_SOLID`
     // 로 써서 두께 셸이 솔리드가 됐다). 셸(`*ELEMENT_SHELL`)은 요소 꼴(QUAD4)이 이미 가른다
     std::set<int> thickShellIds;
+    // ★절점 차례를 바꾼 요소 가운데 원본 블록을 줄째 베끼는 것(옵션 변형 · 두께 셸 · 2026-12-22) — `winding::flip` 이 채우고, 원본을 따라 쓰는
+    // 쓰기(`KFileWriter::writeFileWithSource`)가 그 요소의 절점 칸을 메시의 차례로 바꿔 쓴다
+    std::set<int> rewoundIds;
     // ★리더가 같은 번호의 뒤 카드에 덮여 잃은 요소 정의(2026-11-17 · DF-14) — 잃은 정의의 PID → 수. 요소를 한 표(`elements`)에 번호로
     // 담아 솔리드 1 과 셸 1 처럼 족을 건넌 번호(LS-DYNA 는 족마다 따로 받는다)도 뒤 정의만 남는다. 리더(`KFileReader`)만 채운다 —
     // op 이 요소를 바꿔 끼우는 `addElement` 는 잃은 것이 아니다. 덱을 쓰는 `KFileWriter` 가 이것이 비지 않으면 거절하고, 메시를
@@ -494,6 +497,7 @@ public:
         shellMidNodes.clear();
         partIncompleteSolids.clear();
         thickShellIds.clear();
+        rewoundIds.clear();
         readerLostElements.clear();
         elementVariants.clear();
         elementScalarNodes.clear();

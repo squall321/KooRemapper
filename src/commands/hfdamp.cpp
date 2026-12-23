@@ -7,9 +7,12 @@
 #include "parser/ElementCardLayout.h"   // compositePlies — COMPOSITE 층 카드
 #include "parser/CardFields.h"   // toInt · fieldsFixed — 덱 칸의 정수 전체 읽기(C4)
 #include "parser/MaterialIds.h"   // 구조 재질의 Card 1 — 공용 재질 훑기(열 재질 · *MAT_ADD_* 는 재질이 아니다 · _TITLE · 쌓인 묶음)
+#include "kw_util.h"                 // kw_tok10 — 폭 · 쉼표를 아는 칸 가르기
 #include "cli/ConsoleOutput.h"
+#include "util/MidNodeOrder.h"   // 옛 차례 10 절점 사면체 경고
 #include "util/YamlComment.h"
 #include "util/YamlUnknownKey.h"   // 모르는 키 경고 한 줄(D12)
+#include "commands/pid_block.h"   // target_pid · target_pids 읽기
 
 #include <string>
 #include <vector>
@@ -60,13 +63,6 @@ static std::vector<std::string> hf_splitWS(const std::string& s) {
 }
 
 // 10-char fixed-width field
-static std::string hf_field10(const std::string& line, int idx) {
-    int pos = idx * 10;
-    if (pos >= (int)line.size()) return "";
-    int len = std::min(10, (int)line.size() - pos);
-    return hf_trim(line.substr(pos, len));
-}
-
 static double hf_parseDouble(const std::string& s) {
     try { return std::stod(hf_trim(s)); } catch (...) { return 0.0; }
 }
@@ -196,9 +192,9 @@ static bool hf_toReal(const std::string& raw, double& v) {
 
 static HFParseResult hf_parseKFile(const std::vector<std::string>& lines) {
     HFParseResult res;
-    const int fw = KooRemapper::deckFieldWidth(lines);           // *NODE 번호 칸(8 · 10 · 20)
-    const int rw = fw >= 20 ? 20 : 16;                            // *NODE 좌표 칸
-    const int cw = fw >= 20 ? 20 : 10;                            // *PART 카드 칸
+    const int deckFw = KooRemapper::deckFieldWidth(lines);
+    // 칸 폭은 **그 키워드의 것**이다(끝의 `+` 20 · `-` `%` 표준 — 아래 키워드 줄에서 정한다). 예전엔 덱 폭 하나로 읽어 `*PART-` · `*NODE+` 를 못 읽었다
+    int fw = 8, rw = 16, cw = 10;                                 // *NODE 번호 칸(8 · 10 · 20) · 좌표 칸 · *PART 카드 칸
 
     std::string section;
     bool inPartTitle  = false;   // 다음 줄이 파트 제목(빈 줄도 제목)
@@ -218,10 +214,13 @@ static HFParseResult hf_parseKFile(const std::vector<std::string>& lines) {
         if (!line.empty() && line[0] == '*') {
             std::string kw = hf_upper(hf_trim(line));
             // Strip options to get base keyword
-            size_t us = kw.find('_', 1);
+            const std::string base = KooRemapper::deckscan::kwBare(KooRemapper::deckscan::keywordToken(line));   // 폭 접미사 · 꼬리글을 뗀 이름
+            fw = KooRemapper::keywordFieldWidth(line, deckFw);
+            rw = fw >= 20 ? 20 : 16;
+            cw = fw >= 20 ? 20 : 10;
             inPartTitle = false;
 
-            if (kw == "*NODE") { section = "NODE"; }
+            if (base == "*NODE") { section = "NODE"; }
             // 요소는 아래 정본 걸음이 읽는다(2026-12-04) — 여기서는 지나간다
             else if (kw.substr(0,9) == "*ELEMENT_") { section = "OTHER"; }
             else if (kw.substr(0,5) == "*PART") {
@@ -230,7 +229,6 @@ static HFParseResult hf_parseKFile(const std::vector<std::string>& lines) {
                 //   (Vol_I 「Card Sets.  Repeat as many sets of data cards as desired」). 층마다 MID 를 두는 꼴(_COMPOSITE … · _STACKED_ELEMENTS)은 읽지
                 //   않았다는 사실만 남긴다(RD-Q2). 재질을 정하지 않는 꼴(_MODES · _MOVE · _SENSOR · _ANNEAL · _DUPLICATE · _ADAPTIVE_FAILURE — 제목 줄도
                 //   없다)은 지나간다. C4 판은 옵션 꼴의 첫 카드만 읽고 _FIELD 를 몰라 한 블록의 둘째 파트 · _FIELD 파트를 말없이 뺐다(전체 감쇠로 rc 0)
-                const std::string base = kw.substr(0, kw.find_first_of(" \t%+"));
                 section = "OTHER";
                 if (base == "*PART" || base == "*PART_TITLE") {
                     section = "PART"; partOptCards = 0; partInertia = false;
@@ -261,7 +259,6 @@ static HFParseResult hf_parseKFile(const std::vector<std::string>& lines) {
                 inSetTitle = (kw.find("_TITLE") != std::string::npos);
             }
             else { section = "OTHER"; }
-            (void)us;
             continue;
         }
         // Skip comments
@@ -269,6 +266,7 @@ static HFParseResult hf_parseKFile(const std::vector<std::string>& lines) {
         if (hf_trim(line).empty()) {
             if (section == "PART" && inPartTitle) inPartTitle = false;   // 빈 제목 줄도 제목이다(*PART 의 제목은 비어도 된다 — C4)
             else if (section == "PART" && optLeft > 0 && --optLeft == 0) inPartTitle = true;   // 빈 옵션 카드도 카드다(기본값 — RD-1)
+            else if (section == "SETPART") inSetTitle = false;   // 빈 제목 줄도 제목이다 — 예전엔 SID 줄을 제목으로 버려 그 번호를 다시 냈다
             optFirst = false;
             continue;
         }
@@ -388,9 +386,11 @@ static HFParseResult hf_parseKFile(const std::vector<std::string>& lines) {
             std::string line = lines[set.card1];
             if (!line.empty() && line.back() == '\r') line.pop_back();
             MatData m;
-            m.RHO = hf_parseDouble(hf_field10(line, 1));
-            m.E   = hf_parseDouble(hf_field10(line, 2));
-            m.PR  = hf_parseDouble(hf_field10(line, 3));
+            // 그 블록의 칸 폭 · 쉼표 꼴로 — 예전엔 늘 10 칸이라 LONG · `+` · 쉼표 재질의 RO · E 를 못 읽고, 그 파트를 빼거나 전체 감쇠로 바꿨다(rc 0)
+            const auto f = kw_tok10(line, blk.width);
+            m.RHO = f.size() > 1 ? hf_parseDouble(f[1]) : 0.0;
+            m.E   = f.size() > 2 ? hf_parseDouble(f[2]) : 0.0;
+            m.PR  = f.size() > 3 ? hf_parseDouble(f[3]) : 0.0;
             m.valid = (m.E > 0.0 && m.RHO > 0.0);
             res.mats[set.mid] = m;
         }
@@ -489,8 +489,10 @@ static std::vector<int> hf_findTargetParts(
     }
 
     // Collect PIDs where min dt <= dt_target
+    const std::set<int> want(cfg.targetPids.begin(), cfg.targetPids.end());   // 고른 파트(빈 것 = 모두)
     std::vector<int> targetPids;
     for (auto& kv : partMinDt) {
+        if (!want.empty() && !want.count(kv.first)) continue;
         if (kv.second <= cfg.dtTarget) {
             targetPids.push_back(kv.first);
             char buf[128];
@@ -503,6 +505,7 @@ static std::vector<int> hf_findTargetParts(
 
     // Warn about parts with unknown material
     for (auto& kv : pr.partMid) {
+        if (!want.empty() && !want.count(kv.first)) continue;
         if (pr.mats.find(kv.second) == pr.mats.end()) {
             char buf[80];
             snprintf(buf, sizeof(buf), "  [selective] PID=%-5d MID=%-5d unknown material, skipped",
@@ -552,6 +555,8 @@ int hfdamp_apply(std::vector<std::string>& lines,
     int psid = 0; // 0 = all parts
     std::vector<int> targetPids;
 
+    // 고른 파트를 적었으면 그 파트들의 세트(번호 차례 · 되풀이는 한 번)에만 건다 — 덱 전체(PSID 0)로 넓히지 않는다(2026-12-22)
+    const std::set<int> want(cfg.targetPids.begin(), cfg.targetPids.end());
     if (cfg.mode == "selective") {
         HFParseResult pr = hf_parseKFile(analysis ? *analysis : lines);
         // Update maxSetId from what we found in the file
@@ -590,7 +595,8 @@ int hfdamp_apply(std::vector<std::string>& lines,
             console.warning("[hfdamp] Selective mode: 읽지 못한 *INCLUDE 안의 파트는 보지 않았다");
         if (targetPids.empty()) {
             console.println("[hfdamp] Selective mode: no parts found with dt <= dt_target");
-            console.println("[hfdamp] Falling back to global (PSID=0)");
+            if (want.empty()) console.println("[hfdamp] Falling back to global (PSID=0)");
+            else console.println("[hfdamp] 고른 파트 가운데 dt 조건에 드는 것이 없다 — 고른 파트 모두에 건다(덱 전체로 넓히지 않는다)");
         } else {
             psid = ++maxSetId;
             snprintf(buf, sizeof(buf),
@@ -600,14 +606,21 @@ int hfdamp_apply(std::vector<std::string>& lines,
         }
     }
 
+    const bool byDt = psid > 0;   // 세트가 selective 로 고른 것인가(세트 제목)
+    if (psid == 0 && !want.empty()) {
+        targetPids.assign(want.begin(), want.end());
+        psid = ++maxSetId;
+        console.println("[hfdamp] 고른 파트 " + std::to_string(targetPids.size()) + " 개 → SET_PART SID=" + std::to_string(psid));
+    }
+
     // Build the keyword lines to insert
     std::vector<std::string> insert;
 
-    // --- SET_PART_LIST for selective mode ---
+    // --- SET_PART_LIST (selective · 고른 파트) ---
     if (psid > 0) {
         insert.push_back("*SET_PART_LIST_TITLE");
         snprintf(buf, sizeof(buf), "HFDamp parts (dt<=%g)", cfg.dtTarget);
-        insert.push_back(std::string(buf));
+        insert.push_back(byDt ? std::string(buf) : std::string("HFDamp parts"));
         insert.push_back(hf_fmtInt10(psid)); // SID on its own line
         // PIDs: 8 per line, 10-char fields
         std::string pidLine;
@@ -678,13 +691,17 @@ int runHFDamp(const std::string& yamlFile, ConsoleOutput& console) {
     std::string modelFile, outputFile;
     HFDampConfig cfg;
     // D12(2026-12-03) — 아는 키 표(아래 분기가 읽는 그대로). 모르는 키는 경고 한 줄 · rc 그대로
-    KooRemapper::YamlKeyGuard keyGuard("hfdamp", {"model", "output", "dt_target", "cdamp", "fhigh_ratio", "mode", "tssfac"});
+    KooRemapper::YamlKeyGuard keyGuard("hfdamp", {"model", "output", "target_pid", "target_pids", "dt_target", "cdamp", "fhigh_ratio", "mode", "tssfac"});
+    PidPick pick;
+    PidBlock pidBlock;   // target_pid(s) 블록 목록(값이 빈 키 아래 「- N」 줄)
+    pidBlock.emptyIsError = true;
 
     std::string line;
     while (std::getline(f, line)) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
         std::string t = hf_trim(line);
         if (t.empty() || t[0] == '#') continue;
+        if (pidBlock.take(line, t, pick, "hfdamp", console)) continue;   // target_pid(s) 블록 목록의 「- N」 줄
 
         size_t colon = t.find(':');
         if (colon == std::string::npos) continue;
@@ -697,7 +714,8 @@ int runHFDamp(const std::string& yamlFile, ConsoleOutput& console) {
         //   수 칸의 빈 값(`cdamp:`)은 rc 1 이다(2026-12-13 결정 「사람이 손으로 쓴 YAML 의 key:(값 빠뜨림)는 rc 1」)
         if (val.empty() && (key == "model" || key == "output" || key == "mode")) continue;
 
-        if      (key == "model")        modelFile       = val;
+        if      (readTargetPid(key, val, pick, pidBlock, line, t)) {}
+        else if (key == "model")        modelFile       = val;
         else if (key == "output")       outputFile      = val;
         else if (key == "dt_target")    cfg.dtTarget    = KooRemapper::yamlReal("dt_target", val);
         else if (key == "cdamp")        cfg.cdamp       = KooRemapper::yamlReal("cdamp", val);
@@ -705,6 +723,9 @@ int runHFDamp(const std::string& yamlFile, ConsoleOutput& console) {
         else if (key == "mode")         cfg.mode        = val;
         else if (key == "tssfac")       cfg.tssfac      = KooRemapper::yamlReal("tssfac", val);
     }
+
+    if (!pidBlock.finish("hfdamp", console)) return 1;   // 못 읽은 target_pid(s) · 두 키 함께 · 빈 값 — rc 1
+    cfg.targetPids = pick.list();
 
     if (modelFile.empty())  { console.error("hfdamp: 'model' not specified");     return 1; }
     if (outputFile.empty()) { console.error("hfdamp: 'output' not specified");    return 1; }
@@ -727,6 +748,7 @@ int runHFDamp(const std::string& yamlFile, ConsoleOutput& console) {
             lines.push_back(ln);
         }
     }
+    if (const std::string w = KooRemapper::midorder::tet10OrderWarning(modelPath); !w.empty()) console.warning("[hfdamp] " + w);
 
     console.println("[hfdamp] Model  : " + modelPath);
     console.println("[hfdamp] Output : " + outPath);
@@ -771,6 +793,14 @@ int runHFDamp(const std::string& yamlFile, ConsoleOutput& console) {
     // Apply damping — 선택형은 인클루드 닫힘을 펼친 줄에서 파트를 본다(키워드는 주 덱에 넣는다)
     std::vector<std::string> flat;
     if (!inclClosure.files.empty()) flat = KooRemapper::include_closure::flatten(lines, modelPath, inclClosure);
+    if (!cfg.targetPids.empty()) {   // 고른 파트가 덱(인클루드까지)에 있나 — assemble 과 같은 글
+        const auto have = KooRemapper::ModelAssembler::partCardPids(inclClosure.files.empty() ? lines : flat);
+        for (int pid : cfg.targetPids)
+            if (std::find(have.begin(), have.end(), pid) == have.end()) {
+                console.error("hfdamp: PID " + std::to_string(pid) + " not found in model");
+                return 1;
+            }
+    }
     int rc = hfdamp_apply(lines, cfg, maxSetId, console, inclClosure.files.empty() ? nullptr : &flat,
                           inclClosure.complete());
     // `hfdamp_apply` 는 거절을 −1 로 알린다 — 그대로 돌려주면 셸이 255 로 받는다(2026-10-16 실측). 다른 op 처럼 1 이다.

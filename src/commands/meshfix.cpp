@@ -28,6 +28,7 @@
 #include "core/Node.h"
 #include "parser/KFileReader.h"
 #include "cli/ConsoleOutput.h"
+#include "util/MidNodeOrder.h"   // 옛 차례 10 절점 사면체 경고
 #include "util/Timer.h"
 #include "util/YamlComment.h"
 #include "util/YamlUnknownKey.h"   // 모르는 키 경고 한 줄(D12)
@@ -2704,6 +2705,7 @@ int runMeshFix(const char* configPath, ConsoleOutput& console) {
     if (mesh.getNodeCount() == 0) {
         console.error("Load failed or empty mesh: " + cfg.model); return 1;
     }
+    if (const std::string w = KooRemapper::midorder::tet10OrderWarning(mesh); !w.empty()) console.warning(w);
     {
         int cnt=0;
         for (auto& [eid,e] : mesh.elements) if (e.partId==cfg.pid&&isTet4(e)) ++cnt;

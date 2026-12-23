@@ -24,6 +24,7 @@
   C2 i10 덱 · 4자리 번호 조각 — 쓰기 뒤 요소 수 대조가 넣은 블록을 덱 폭으로 읽어 통과한다(2026-11-07)
   D 거절 — 모르는 칸 · 빠진 칸 · 단위 불일치 · frame · 옮긴 절점(coord_sha) · sid 비-null · 계약 밖 키워드 ·
     ranges 가 실제와 다름 · long 덱
+  E 같은 조각을 여덟 실행이 동시에 넣어도 모두 rc 0(임시 파일 이름이 겹치지 않는다)
 
 usage: test_cad_solid_merge.py <KooRemapper 바이너리>
 """
@@ -345,6 +346,21 @@ def main():
               rc == 1 and not os.path.exists(os.path.join(d, "merged.k")) and "모르는 키: deck_units" in out, out[-300:])
     finally:
         shutil.rmtree(d, ignore_errors=True)
+
+    # E 같은 조각을 동시에 넣는 여러 실행 — 다시 읽어 대조하는 임시 파일이 실행마다 다르다(2026-12-22 — 전엔 이름이 같아 먼저 끝난 쪽이 지웠다)
+    ds = [stage(deck) for _ in range(8)]
+    try:
+        bad = []
+        for _ in range(6):
+            ps = [subprocess.Popen([binary, "cad_solid_merge_to_deck", "m.yaml"], cwd=x, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) for x in ds]
+            for q in ps:
+                text = q.communicate(timeout=300)[0].decode("utf-8", "replace")
+                if q.returncode != 0:
+                    bad.append(text[-200:])
+        check("E 같은 조각을 여덟이 동시에 넣기 여섯 번 — 마흔여덟 모두 rc 0", not bad, (len(bad), bad[:1]))
+    finally:
+        for x in ds:
+            shutil.rmtree(x, ignore_errors=True)
 
     print()
     if FAILS:

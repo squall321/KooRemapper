@@ -24,6 +24,7 @@ struct HFDampConfig {
     double fhighRatio   = 100.0;    // FHIGH = FLOW * fhigh_ratio  (10~300 recommended)
     std::string mode    = "global"; // "global" | "selective"
     double tssfac       = 0.9;      // Timestep safety factor for element dt estimate
+    std::vector<int> targetPids;    // 이 파트들만 — 빈 것은 모든 파트(global 은 이 파트들의 세트에 · selective 는 이 가운데 dt 가 작은 것 · 2026-12-22)
 };
 
 // Core transform: inserts damping keyword(s) into raw K-file lines.

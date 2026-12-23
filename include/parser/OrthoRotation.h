@@ -30,11 +30,6 @@
 namespace KooRemapper {
 namespace ortho_rot {
 
-inline double det3(const double m[3][3]) {
-    return m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) +
-           m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
-}
-
 // 요소 틀 — 절점 1 · 2 · 4 의 좌표로(x = n1→n2, z = x × (n1→n4), y = z × x · 열이 축). 셋이 한 줄이면 false
 inline bool elementFrame(const Vector3D& p1, const Vector3D& p2, const Vector3D& p4, double T[3][3]) {
     double x[3] = {p2.x - p1.x, p2.y - p1.y, p2.z - p1.z};
@@ -49,16 +44,18 @@ inline bool elementFrame(const Vector3D& p1, const Vector3D& p2, const Vector3D&
     return true;
 }
 
-// 국소 회전 — 변형 전 · 후 요소 틀로 R = T_후 · T_전ᵀ. 틀을 세울 수 없거나(세 절점이 한 줄) 거울(뒤집힘)이면 false
-inline bool frameRotation(const Vector3D b[3], const Vector3D a[3], double R[3][3]) {
+// 국소 회전 — 변형 전 · 후 요소 틀로 R = T_후 · T_전ᵀ. 틀을 세울 수 없으면(세 절점이 한 줄) false. mirror 면(요소가 1-2-4 평면의 반대쪽에 놓였다)
+// 거울까지 담아 R = T_후 · diag(1, 1, -1) · T_전ᵀ — 두 틀은 늘 오른손이라 틀만으로는 거울을 모른다(map 의 뒤집기가 평면 밖 성분의 부호를 틀렸다 ·
+// 2026-12-22)
+inline bool frameRotation(const Vector3D b[3], const Vector3D a[3], double R[3][3], bool mirror = false) {
     double T0[3][3], T1[3][3];
     if (!elementFrame(b[0], b[1], b[2], T0) || !elementFrame(a[0], a[1], a[2], T1)) return false;
     for (int r = 0; r < 3; ++r)
         for (int c = 0; c < 3; ++c) {
             R[r][c] = 0.0;
-            for (int k = 0; k < 3; ++k) R[r][c] += T1[r][k] * T0[c][k];
+            for (int k = 0; k < 3; ++k) R[r][c] += (mirror && k == 2 ? -1.0 : 1.0) * T1[r][k] * T0[c][k];
         }
-    return det3(R) > 0.0;
+    return true;
 }
 
 // 실수 하나를 칸 폭 w 에 — 지수 꼴(자릿수를 줄여 칸에 넣는다 · 앞에 빈칸 하나를 남겨 칸끼리 붙지 않게 — 공백으로 가르는 읽기도 읽는다)
@@ -137,7 +134,7 @@ inline bool nearIdentity(const double R[3][3]) {
 
 // 메시의 `_ORTHO` 변형 요소마다 — before(nid, p) · after(nid, p) 로 전 · 후 좌표를 얻어 요소 틀의 회전으로 돌린 덧카드(앞 두 줄 A · D 만 고친
 // 사본)를 out[eid] 에 둔다(메시는 고치지 않는다 — 부르는 쪽이 제 쓰기 길에 싣는다). 틀의 절점 1 · 2 · 4 는 orderMesh(변형 전 메시)의 그
-// 요소 차례에서 고른다. want(eid) 가 있으면 그 요소만. 못 돈 요소(틀을 못 세움 · 거울)는 failed 에. R 이 항등이거나 d 가 영벡터(A1 = BETA)면
+// 요소 차례에서 고른다. want(eid) 가 있으면 그 요소만. 못 돈 요소(틀을 못 세움)는 failed 에. R 이 항등이거나 d 가 영벡터(A1 = BETA)면
 // 싣지 않는다(원문 그대로). 실은 요소 수를 돌려준다
 inline size_t rotateOrthoElements(const Mesh& m, const Mesh& orderMesh, const std::function<bool(int, Vector3D&)>& before,
                                   const std::function<bool(int, Vector3D&)>& after,
@@ -155,8 +152,16 @@ inline size_t rotateOrthoElements(const Mesh& m, const Mesh& orderMesh, const st
         bool ok = true;
         const int pick[3] = {ids[0], ids[1], ids[3]};
         for (int k = 0; k < 3 && ok; ++k) ok = pick[k] > 0 && before(pick[k], b[k]) && after(pick[k], a[k]);
+        // 거울인가 — 요소의 무게중심이 1-2-4 평면의 어느 쪽인지가 앞뒤로 다르다
+        double side[2] = {0.0, 0.0};
+        for (int nid : uniqueCorners(it->second)) {
+            Vector3D p0, p1;
+            if (!ok || !before(nid, p0) || !after(nid, p1)) continue;
+            side[0] += (p0 - b[0]).dot((b[1] - b[0]).cross(b[2] - b[0]));
+            side[1] += (p1 - a[0]).dot((a[1] - a[0]).cross(a[2] - a[0]));
+        }
         double R[3][3];
-        if (!ok || !frameRotation(b, a, R)) {
+        if (!ok || !frameRotation(b, a, R, side[0] * side[1] < 0.0)) {
             if (failed) failed->push_back(eid);
             continue;
         }

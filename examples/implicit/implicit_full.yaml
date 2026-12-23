@@ -80,7 +80,7 @@ endtime: 1.0
 fix_shell_elform: false
 
 # keep_dr_curves: false
-#   false (default): Remove *DEFINE_CURVE blocks where SIDR=1 (DR load curves, not needed)
+#   false (default): Remove *DEFINE_CURVE blocks where SIDR=1 (a curve that another card refers to is kept, with a WARN)
 #   true:            Keep all DEFINE_CURVE blocks as-is
 keep_dr_curves: false
 

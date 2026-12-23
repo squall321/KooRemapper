@@ -65,6 +65,7 @@ set(PARSER_SOURCES
     src/parser/ElemRefScan.cpp
     src/parser/MaterialIds.cpp
     src/parser/KFileReader.cpp
+    src/parser/MidNodeOrder.cpp
     src/parser/KFileWriter.cpp
     src/parser/DynainWriter.cpp
     src/parser/ShellReader.cpp
@@ -86,6 +87,7 @@ set(MAPPER_SOURCES
     src/mapper/ParametricMapper.cpp
     src/mapper/UnstructuredMeshAnalyzer.cpp
     src/mapper/MeshRemapper.cpp
+    src/mapper/SegmentFlip.cpp
     src/mapper/FlatMeshGenerator.cpp
     src/mapper/ShellUnfolder.cpp
     src/mapper/ShellMapper.cpp
@@ -259,6 +261,7 @@ set(COMMAND_SOURCES
     src/commands/modal.cpp
     src/commands/relax.cpp
     src/commands/implicit.cpp
+    src/commands/dr_curves.cpp
     src/commands/database.cpp
     src/commands/matdb.cpp
     src/commands/stabilize.cpp
