@@ -17822,6 +17822,7 @@ struct MdMatBlock {
     std::string keyword;      // e.g. "*MAT_ELASTIC_TITLE"
     std::string titleText;    // title line (for name matching)
     std::vector<std::string> partTitles; // PART titles referencing this MID
+    int fromMid = 0;          // match_part 가 새 MID 로 옮긴 파트의 옛 MID(그 밖은 0)
     int startLine = 0;
     int endLine = 0;
 };
@@ -17947,8 +17948,30 @@ static bool md_isRestRule(const MatdbMaterialRule& rule) {
     return rule.matchPart.empty() && rule.mid <= 0 && (rule.match == "*" || rule.match == "all");
 }
 
+// mid 와 match 를 함께 적은 규칙인가 — mid 는 덱의 재질 번호, match 는 넣을 DB 재질의 이름이다(사용자 결정 A4 · 2026-12-23 — 예전엔 match 를 버리고 DB 의 그 번호를
+//   넣었다: 도움말 사례의 `mid: 1` · `match: "SUS304"` 가 강판을 DB 1 번 테이프로 바꿨다). `*` · all 은 이름이 아니라 mid 만 적은 것과 같다
+static bool md_isNamedRule(const MatdbMaterialRule& rule) {
+    return rule.mid > 0 && !rule.match.empty() && rule.match != "*" && rule.match != "all";
+}
+
+// 그 이름의 DB 재질(없으면 0) — 이름이나 태그가 글자 그대로 같은 것, 없으면 그 글을 품은 첫 것(DB 번호 차례 · match 만 적은 규칙의 견줌과 같다 · 대소문자
+//   무시). same 은 뒤의 길에서 그 글을 품은 재질 수
+static int md_dbByName(const std::string& name, const MdMaterialDatabase& db, int& same) {
+    const std::string ml = md_lowerStr(name);
+    int first = 0;
+    same = 0;
+    for (const auto& kv : db.materials)
+        if (md_lowerStr(kv.second.name) == ml || md_lowerStr(kv.second.tag) == ml) { same = 1; return kv.first; }
+    for (const auto& kv : db.materials)
+        if (md_lowerStr(kv.second.name).find(ml) != std::string::npos || md_lowerStr(kv.second.tag).find(ml) != std::string::npos) {
+            if (same++ == 0) first = kv.first;
+        }
+    return first;
+}
+
+// named — mid 와 match 를 함께 적은 규칙이 넣을 DB 재질(md_dbByName · 그 밖의 규칙이면 0)
 static int md_matchRule(const MdMatBlock& blk, const MatdbMaterialRule& rule,
-                         const MdMaterialDatabase& db) {
+                         const MdMaterialDatabase& db, int named) {
     // match_part: check PART titles referencing this MID
     if (!rule.matchPart.empty()) {
         bool partMatched = false;
@@ -17956,6 +17979,7 @@ static int md_matchRule(const MdMatBlock& blk, const MatdbMaterialRule& rule,
             if (md_globMatch(rule.matchPart, pt)) { partMatched = true; break; }
         }
         if (!partMatched) return 0;
+        if (named > 0) return (blk.fromMid > 0 ? blk.fromMid : blk.mid) == rule.mid ? named : 0;
         // Part matched — use rule.mid if specified directly
         if (rule.mid > 0) {
             auto it = db.materials.find(rule.mid);
@@ -17973,6 +17997,7 @@ static int md_matchRule(const MdMatBlock& blk, const MatdbMaterialRule& rule,
         return md_autoMatchDb(blk.titleText, blk.mid, db);
     }
     if (rule.match.empty() && rule.mid <= 0) return 0;  // empty rule → no match
+    if (named > 0) return blk.mid == rule.mid ? named : 0;
     if (rule.mid > 0) {
         if (blk.mid == rule.mid) {
             auto it = db.materials.find(rule.mid);
@@ -18639,6 +18664,22 @@ bool ModelAssembler::applyMatdb(const MatdbOperation& op, const std::string& con
     // 어느 파일을 실제로 읽었는지 항상 남긴다 — 폴백이 끼어들 수 있어 경로 없이는 추적이 안 된다.
     infoMessages.push_back("[matdb] Loaded " + std::to_string(db.materials.size()) +
                            " materials from " + dbPath);
+    // mid 와 match 를 함께 적은 규칙마다 넣을 DB 재질 — 그 이름이 DB 에 없으면 멈춘다(사용자 결정 A4)
+    std::map<const MatdbMaterialRule*, int> named;
+    for (const auto& r : op.rules) {
+        if (!md_isNamedRule(r)) continue;
+        int same = 0;
+        const int key = md_dbByName(r.match, db, same);
+        if (key <= 0) {
+            errorMessage_ = "matdb: 재질 DB 에 「" + r.match + "」 이라는 이름의 재질이 없다(materials 규칙 mid: " + std::to_string(r.mid) + " · match: " + r.match +
+                            ") — mid 와 match 를 함께 적으면 match 는 넣을 DB 재질의 이름(이름 · 태그의 일부도 된다)이다. 읽은 DB: " + dbPath +
+                            " — 출력 파일을 쓰지 않았습니다";
+            return false;
+        }
+        named[&r] = key;
+        infoMessages.push_back("[matdb] mid: " + std::to_string(r.mid) + " · match: " + r.match + " → DB " + db.materials[key].name + " (MID=" +
+                               std::to_string(key) + ")" + (same > 1 ? " — 그 이름을 품은 재질 " + std::to_string(same) + " 개 가운데 첫 것" : ""));
+    }
 
     // 2b. Resolve damping rescaling (preset + explicit fields).
     MdResolvedDamping dampCfg = md_resolveDamping(op);
@@ -18809,9 +18850,11 @@ bool ModelAssembler::applyMatdb(const MatdbOperation& op, const std::string& con
                 if (rule.matchPart.empty()) continue;
                 if (!md_globMatch(rule.matchPart, title)) continue;
 
-                // Find DB material: direct mid > match keyword > auto-match
+                // Find DB material: direct mid > match keyword > auto-match(mid 와 match 를 함께 적었으면 그 MID 의 파트만 · match 의 DB 재질)
                 int dbMid = 0;
-                if (rule.mid > 0) {
+                if (const auto nm = named.find(&rule); nm != named.end()) {
+                    if (partMid == rule.mid) dbMid = nm->second;
+                } else if (rule.mid > 0) {
                     auto it = db.materials.find(rule.mid);
                     if (it != db.materials.end()) dbMid = rule.mid;
                 } else if (!rule.match.empty() && rule.match != "*") {
@@ -18848,6 +18891,7 @@ bool ModelAssembler::applyMatdb(const MatdbOperation& op, const std::string& con
                 // Create a virtual MAT block for this new MID
                 MdMatBlock vblk;
                 vblk.mid = newMid;
+                vblk.fromMid = partMid;
                 vblk.titleText = title;
                 vblk.partTitles.push_back(title);
                 vblk.startLine = -1; // no existing MAT lines to remove
@@ -18950,7 +18994,8 @@ bool ModelAssembler::applyMatdb(const MatdbOperation& op, const std::string& con
                 if (rest && dbMid > 0) break;
                 for (auto& rule : op.rules) {
                     if (md_isRestRule(rule) != rest) continue;
-                    int m = md_matchRule(blk, rule, db);
+                    const auto nm = named.find(&rule);
+                    int m = md_matchRule(blk, rule, db, nm == named.end() ? 0 : nm->second);
                     if (m > 0) {
                         dbMid = m;
                         if (!rule.matType.empty()) matType = md_normalizeMatType(rule.matType);

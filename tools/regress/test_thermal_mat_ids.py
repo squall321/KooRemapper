@@ -145,8 +145,9 @@ def main():
             box(binary, d, t01(1))
             os.makedirs(os.path.join(d, "materials"))
             shutil.copy(os.path.join(REPO, "materials", "material_db.json"), os.path.join(d, "materials"))
+            # mid 만 적는다 — DB 1 번은 열 카드가 있다(match 를 함께 적으면 그 이름의 DB 재질이 들어가고 SUS304 에는 열 카드가 없다)
             open(os.path.join(d, "m.yaml"), "w").write("model: box.k\noutput: o.k\nmat_type: MAT_ELASTIC\n" + extra +
-                                                      "materials:\n  - mid: 1\n    match: \"SUS304\"\n")
+                                                      "materials:\n  - mid: 1\n")
             rc, out = run(binary, d, "matdb", "m.yaml")
             o = os.path.join(d, "o.k")
             el, th = keywords(o, "*MAT_ELASTIC"), [k for k in keywords(o, "*MAT_") if k.upper().startswith(("*MAT_THERMAL_", "*MAT_T0", "*MAT_T1"))]

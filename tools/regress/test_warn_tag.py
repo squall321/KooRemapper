@@ -123,7 +123,7 @@ TERM = ["*CONTROL_TERMINATION", f10("0.01")]
 
 # 이름 → (명령, 설정, 덱, 곁 파일, 경고에 든 글, 그 글이 나와야 하는 줄 수)
 CASES = {
-    "matdb — 고른 재질이 없다": ("matdb", "model: m.k\noutput: o\nmaterials:\n  - match: Nothing\n    mid: 999\n", solids(mats=MAT(1, "zz one") + MAT(2, "zz two")), {}, "No materials matched", 1),
+    "matdb — 고른 재질이 없다": ("matdb", "model: m.k\noutput: o\nmaterials:\n  - match: Nothing\n", solids(mats=MAT(1, "zz one") + MAT(2, "zz two")), {}, "No materials matched", 1),
     "matdb — DB 에 짝이 없는 재질 셋 · 한 줄": ("matdb", "model: m.k\noutput: o\nmaterials:\n  - match_part: low\n    match: Copper\n",
         solids(parts=PART(1, "low", 1, 1) + PART(2, "high", 1, 2) + PART(3, "e3", 1, 3) + PART(4, "e4", 1, 4), mats=MAT(1) + MAT(2, "zz two") + MAT(3, "zz three") + MAT(4, "zz four")), {},
         "No DB match for 3 material(s), left as they are: MID=2 (zz two), 3 (zz three), 4 (zz four)", 1),

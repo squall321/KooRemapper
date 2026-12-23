@@ -288,7 +288,7 @@ struct MatswapOperation {
 struct MatdbMaterialRule {
     std::string match;        // MAT name/tag substring, "*" = catch-all
     std::string matchPart;    // PART title pattern (supports *glob*), empty = skip
-    int mid = 0;              // direct MID match (0 = use match string)
+    int mid = 0;              // direct MID match (0 = use match string) — match 와 함께면 덱의 재질 번호이고 match 가 넣을 DB 재질의 이름이다(2026-12-23)
     std::string matType;      // override structural card type (empty = use global)
     int thermalOverride = -1; // -1=use global, 0=false, 1=true
 };
