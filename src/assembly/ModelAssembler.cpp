@@ -17958,9 +17958,11 @@ static bool md_globMatchSingle(const std::string& pl, const std::string& tl) {
 // Glob match with space-separated AND patterns.
 // "  *E100* *CAM*  " → text must match BOTH *E100* AND *CAM* (order-independent).
 // Single pattern (no space) works as before.
+// 빈칸이 든 제목을 그대로 적은 것도 맞는다(대소문자 무시 · 2026-12-23 — 예전엔 토막마다 제목 전체와 견줘 "Alu Frame" 이 제목 「Alu Frame」 과 맞지 않았다)
 static bool md_globMatch(const std::string& pattern, const std::string& text) {
     std::string pl = md_lowerStr(pattern);
     std::string tl = md_lowerStr(text);
+    if (mw_trim(pl) == mw_trim(tl)) return true;
     // Split pattern by spaces (skip empty tokens)
     std::vector<std::string> pats;
     size_t i = 0;
@@ -18782,6 +18784,9 @@ bool ModelAssembler::applyMatdb(const MatdbOperation& op, const std::string& con
     // 3. Scan model *MAT blocks
     auto matBlocks = md_scanMatBlocks(rawLines_);
     infoMessages.push_back("[matdb] Found " + std::to_string(matBlocks.size()) + " MAT blocks in model");
+    std::set<const MatdbMaterialRule*> usedInPart;   // 3c 에서 파트를 고른 규칙(그 파트의 MID 는 정의한 재질이 없는 번호일 수 있다)
+    std::set<int> deckMids;
+    for (const auto& b : matBlocks) deckMids.insert(b.mid);
 
     // 3b. Build MID → part titles map from *PART blocks
     //     Supports HyperWorks-style consecutive parts under one *PART keyword.
@@ -18905,6 +18910,7 @@ bool ModelAssembler::applyMatdb(const MatdbOperation& op, const std::string& con
                     }
                 }
                 if (dbMid <= 0) continue;
+                usedInPart.insert(&rule);
 
                 // Always assign fresh MID so other parts sharing old MID are unaffected
                 int newMid = bumpId(maxMid, "재질 번호");
@@ -19103,6 +19109,14 @@ bool ModelAssembler::applyMatdb(const MatdbOperation& op, const std::string& con
     // 재질마다 한 줄이면 파트 하나만 고른 큰 덱에서 작업 경고(앞 20 줄까지)를 다 채운다 — 한 줄로 모은다
     if (noMatchCount > 0)
         infoMessages.push_back("[WARN] [matdb] No DB match for " + std::to_string(noMatchCount) + " material(s), left as they are: MID=" + noMatch);
+
+    // 덱에 없는 번호를 mid 로 고른 규칙 — 다른 규칙이 맞았어도 말한다(2026-12-23 — 예전엔 말이 없었다). match_part 와 mid 만 적은 것의 mid 는 DB 의 번호다
+    std::string absent;
+    for (const auto& r : op.rules)
+        if (r.mid > 0 && !deckMids.count(r.mid) && !usedInPart.count(&r) && (r.matchPart.empty() || named.count(&r)))
+            absent += (absent.empty() ? "" : ", ") + std::to_string(r.mid);
+    if (!absent.empty())
+        infoMessages.push_back("[WARN] [matdb] materials 규칙의 mid: " + absent + " — 덱에 없는 재질 번호다. 그 규칙은 아무것도 바꾸지 않았다");
 
     if (matches.empty()) {
         infoMessages.push_back("[WARN] [matdb] No materials matched");

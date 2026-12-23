@@ -6757,21 +6757,21 @@
           "type": "string",
           "required": false,
           "default": null,
-          "desc": "Substring pattern to match against database material name/tag (case-insensitive). Use '*' (or all) for the materials no other rule picked — its position in the list does not matter. Together with mid it is the name of the database material for that deck MID (exits 1 when the database has no such name; '*' with mid is the same as mid alone). Without mid, if the value equals a DB material's name or tag exactly (case-insensitive), every titled *MAT card in the model takes that material (untitled cards only when their MID equals the DB key)."
+          "desc": "Text looked for in the title of each *MAT card of the deck (case-insensitive substring, not a wildcard pattern; the *PART title is not looked at — use match_part for that). A titled material that contains it takes the first database material whose name or tag contains it too. Use '*' (or all) for the materials no other rule picked — its position in the list does not matter. Together with mid it is the name of the database material for that deck MID (exits 1 when the database has no such name; '*' with mid is the same as mid alone). Without mid, if the value equals a DB material's name or tag exactly (case-insensitive), every titled *MAT card in the model takes that material (untitled cards only when their MID equals the DB key)."
         },
         {
           "path": "materials[].match_part",
           "type": "string",
           "required": false,
           "default": null,
-          "desc": "Glob pattern (*-style wildcard) to match against *PART title. When matched, assigns a fresh MID from database material specified by match/mid. Every matching part is moved, also parts that share one title (since 2026-12-23; before, only the last of them). Parts with a blank title are not matched; one [WARN] line names their PIDs."
+          "desc": "Glob pattern (*-style wildcard) to match against *PART title. Tokens separated by spaces must all match ('*E100* *CAM*'); writing the title as it is ('Alu Frame', case-insensitive) matches too (since 2026-12-23; before, a title with a space never matched when written as it is). When matched, assigns a fresh MID from database material specified by match/mid. Every matching part is moved, also parts that share one title (since 2026-12-23; before, only the last of them). Parts with a blank title are not matched; one [WARN] line names their PIDs."
         },
         {
           "path": "materials[].mid",
           "type": "integer",
           "required": false,
           "default": null,
-          "desc": "Material number (MID) in the deck. With match, that material is replaced by the database material named in match. Without match, by the database material with the same number (left as it is when the database has none). With match_part and no match, the database number to give the matching parts."
+          "desc": "Material number (MID) in the deck. With match, that material is replaced by the database material named in match. Without match, by the database material with the same number (left as it is when the database has none). A number the deck does not have changes nothing and is reported by one [WARN] line, also when other rules matched (since 2026-12-23). With match_part and no match, the database number to give the matching parts."
         },
         {
           "path": "materials[].mat_type",
@@ -10885,21 +10885,21 @@
           "type": "string",
           "required": false,
           "default": null,
-          "desc": "(matdb rule) Material name/tag substring to match ('*' = catch-all). With mid: the name of the database material for that deck MID (exits 1 when the database has no such name)."
+          "desc": "(matdb rule) Text looked for in the *MAT title (substring, not the *PART title; '*' = catch-all). With mid: the name of the database material for that deck MID (exits 1 when the database has no such name)."
         },
         {
           "path": "operations[].materials[].match_part",
           "type": "string",
           "required": false,
           "default": null,
-          "desc": "(matdb rule) Part title wildcard pattern to filter by (*glob* supported). Empty = skip part filter. Every matching part is moved, also parts that share one title (since 2026-12-23). Parts with a blank title are not matched; one [WARN] line names their PIDs."
+          "desc": "(matdb rule) Part title wildcard pattern to filter by (*glob* supported; the title written as it is matches too). Empty = skip part filter. Every matching part is moved, also parts that share one title (since 2026-12-23). Parts with a blank title are not matched; one [WARN] line names their PIDs."
         },
         {
           "path": "operations[].materials[].mid",
           "type": "integer",
           "required": false,
           "default": "0",
-          "desc": "(matdb rule) Material number in the deck (0 = use match string). With match, match names the database material to put there; alone, the database material with the same number is used."
+          "desc": "(matdb rule) Material number in the deck (0 = use match string). With match, match names the database material to put there; alone, the database material with the same number is used. A number the deck does not have is reported by [WARN]."
         },
         {
           "path": "operations[].materials[].mat_type",
