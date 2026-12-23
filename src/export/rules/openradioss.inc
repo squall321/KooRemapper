@@ -35,6 +35,7 @@
 {"*DEFINE_CURVE", Cls::Exact, "", "d2r convertcurves.cxx:199-297 · 잼"},
 {"*DEFINE_CURVE_SMOOTH", Cls::Exact, "", "d2r convertcurves.cxx:299-355"},
 {"*DEFINE_TABLE", Cls::Exact, "", "d2r convertcurves.cxx:46-197"},
+{"*DEFINE_TABLE_2D", Cls::Exact, "", "잼 — 값과 곡선이 *DEFINE_TABLE 과 같게 읽힌다(곡선이 앞에 있어도)"},
 {"*DEFINE_COORDINATE_SYSTEM", Cls::Exact, "", "d2r convertsystems.cxx:50-98 · 잼"},
 {"*DEFINE_COORDINATE_NODES", Cls::Exact, "", "d2r convertsystems.cxx:99-189"},
 {"*DEFINE_COORDINATE_VECTOR", Cls::Exact, "", "d2r convertsystems.cxx:278-317"},

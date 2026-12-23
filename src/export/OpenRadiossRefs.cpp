@@ -556,36 +556,65 @@ std::vector<std::vector<size_t>> OrWriter::cardGroups(size_t b) const {
     return v;
 }
 
-// 뺀 곡선을 쓰는 표와, 뺀 곡선 · 표를 쓰는 재질도 뺀다 — 남기면 표의 값이 다음 곡선과 짝이 되고, 재질은 starter 를 멈춘다(오류 2000 — 재 봄). 재질은 탄성으로 대신한다
-void OrWriter::undefinedCurves(Ledger& led) {
-    auto drop = [&](size_t b, const std::string& what, const std::set<std::string>& names) {
-        led.drop(static_cast<int>(b), what + undefinedWhy(names) + " — 이 카드를 옮기지 않았다");
-        leaveOut(b, "it uses a curve that is not in this file");
-        undefined_[b] = names;
-    };
-    for (size_t b = 0; b < out_.size(); ++b) {
-        if (bareTitle(B(b).keyword) != "*DEFINE_TABLE" || undefined_.count(b)) continue;
-        const size_t values = cardsOf(b).size();
-        for (size_t next = b + 1, k = 1; next < out_.size() && k < values; ++next) {
-            const bool curve = bareTitle(B(next).keyword) == "*DEFINE_CURVE";
-            if (!curve && !stays(next, led)) continue;
-            if (!curve) break;
-            ++k;
-            if (const auto u = undefined_.find(next); u != undefined_.end()) { drop(b, "표의 곡선을 옮기지 못했다 — ", std::set<std::string>(u->second)); break; }
-        }
-    }
-    std::map<int, const std::set<std::string>*> curves;      // 곡선 · 표의 번호 → 그 첫 정의가 쓰는 정의 없는 변수(없으면 nullptr)
+// 낸 파일에 없는 곡선(정의 없는 변수를 써서 뺀 것 · starter 가 받지 않는 꼴 · 덱에 없는 번호)을 쓰는 표와, 그런 곡선 · 표를 쓰는 재질도 뺀다 — 남기면 표의 값이 다음 곡선과
+// 짝이 되거나 starter 가 멈춘다(오류 781 · 2000 · 3088 — 재 봄). 재질은 탄성으로 대신한다
+void OrWriter::lostCurves(Ledger& led) {
+    struct State { size_t block; bool in; std::set<std::string> names; };
+    std::map<int, State> curves;                       // 곡선 · 표의 번호 → 그 첫 정의 — 블록 · 낸 파일에 있는가 · 그것이 쓰는 정의 없는 변수
+    bool unknown = false;                              // 번호를 풀지 못한 곡선이 있다 — 덱에 없는 번호라고 단정하지 않는다
     for (size_t b = 0; b < out_.size(); ++b) {
         const auto [k, cards] = definitions(b);
         const auto u = undefined_.find(b);
-        if (k == 'f') for (const Card& c : cards) curves.emplace(idOf(cut(b, c.line), 0), u == undefined_.end() ? nullptr : &u->second);
+        const bool lost = u != undefined_.end();
+        if (k == 'f') for (const Card& c : cards) {
+            const auto f = cut(b, c.line);
+            if (unread(f, 0) && !lost) unknown = true;
+            else curves.emplace(idOf(f, 0), State{b, !lost && stays(b, led), lost ? u->second : std::set<std::string>()});
+        }
+    }
+    auto drop = [&](size_t b, const std::string& why, const std::set<std::string>& names) {
+        led.drop(static_cast<int>(b), why + (names.empty() ? "" : " — " + undefinedWhy(names)) + " — 이 카드를 옮기지 않았다");
+        leaveOut(b, "it uses a curve that is not in this file");
+        if (names.empty()) curveless_[b] = why; else undefined_[b] = names;
+    };
+    auto lost = [&](size_t b, int id) {                // 그 곡선이 낸 파일에 없으면 카드를 뺀다
+        const auto c = curves.find(id);
+        if (!id || (c == curves.end() ? unknown : c->second.in)) return false;
+        if (c == curves.end()) drop(b, std::string(kDeckFault) + "곡선 " + std::to_string(id) + " 이 덱에 없다", {});
+        else drop(b, "옮기지 못한 곡선 " + std::to_string(id) + " 을 가리킨다", std::set<std::string>(c->second.names));
+        return true;
+    };
+    for (size_t b = 0; b < out_.size(); ++b) {
+        const std::string kw = bareTitle(B(b).keyword);
+        const auto rows = cardsOf(b);
+        if ((kw != "*DEFINE_TABLE" && kw != "*DEFINE_TABLE_2D") || undefined_.count(b) || rows.empty()) continue;
+        const auto me = curves.find(idOf(cut(b, rows[0]), 0));
+        if (me != curves.end() && me->first && me->second.block != b) continue;      // 뒤에서 다시 정의한 표는 laterCards 가 뺀다
+        const size_t values = rows.size() - 1;
+        bool gone = false;
+        if (!values) { drop(b, std::string(kDeckFault) + "표에 값이 없다", {}); gone = true; }
+        else if (kw == "*DEFINE_TABLE_2D") for (size_t r = 1; r <= values && !gone; ++r) gone = lost(b, idOf(cardcut::cut(L()[rows[r]], 20).f, 1));
+        else {                                         // 값과 곡선은 자리로 짝이다 — i 번째 값에 바로 뒤따르는 i 번째 *DEFINE_CURVE(Vol_I 152614 · 152760). 남는 곡선은 표에 들지 않는다(재 봄)
+            size_t n = 0;
+            for (size_t next = b + 1; next < out_.size() && n < values && !gone; ++next) {
+                const bool curve = bareTitle(B(next).keyword) == "*DEFINE_CURVE";
+                if (!curve && !stays(next, led)) continue;      // 낸 파일에는 끼어 있지 않다(*COMMENT · 인클루드의 *KEYWORD …)
+                if (!curve || B(next).empty) break;
+                ++n;
+                if (const auto u = undefined_.find(next); u != undefined_.end()) { drop(b, "표의 곡선을 옮기지 못했다", std::set<std::string>(u->second)); gone = true; }
+            }
+            if (!gone && n < values) {
+                drop(b, std::string(kDeckFault) + "표의 값은 " + std::to_string(values) + " 개인데 바로 뒤따르는 *DEFINE_CURVE 는 " + std::to_string(n) + " 개다 — 값마다 곡선이 차례로 뒤따라야 하고 사이에 다른 카드가 끼면 안 된다", {});
+                gone = true;
+            }
+        }
+        if (const auto u = undefined_.find(b); gone && me != curves.end()) { me->second.in = false; if (u != undefined_.end()) me->second.names = u->second; }
     }
     for (size_t b = 0; b < out_.size(); ++b)
         for (const Ref& f : kRefs) {
             if (f.kind != 'F' || !refersFrom(f, bare(B(b).keyword)) || undefined_.count(b)) continue;
             const auto rows = cardsOf(b);
-            const int id = static_cast<size_t>(f.row) < rows.size() ? std::abs(idOf(cut(b, rows[static_cast<size_t>(f.row)]), static_cast<size_t>(f.col))) : 0;
-            if (const auto c = curves.find(id); id && c != curves.end() && c->second) drop(b, "옮기지 못한 곡선 " + std::to_string(id) + " 을 가리킨다 — ", std::set<std::string>(*c->second));
+            if (static_cast<size_t>(f.row) < rows.size() && lost(b, std::abs(idOf(cut(b, rows[static_cast<size_t>(f.row)]), static_cast<size_t>(f.col))))) break;
         }
 }
 
@@ -630,25 +659,36 @@ void OrWriter::laterCards(Ledger& led) {
     }
 }
 
-// *DEFINE_TABLE 의 값과 곡선은 번호가 아니라 자리로 짝이다 — i 번째 값에 바로 뒤따르는 i 번째 *DEFINE_CURVE(Vol_I 152614 · 152760). 모자라거나 사이에 다른 카드(빈 것도)가 끼면
-// starter 가 멈춘다(오류 781 · 3087 · 3088 — 재 봄). 남는 곡선은 표에 들지 않는다(재 봄)
+// 표에 들 곡선을 번호가 겹쳐 뺐으면 말한다. 값이 하나뿐인 표는 starter 가 읽지 못한다(오류 778 — 재 봄) — 같은 곡선을 더 큰 값에 한 번 더 적는다(어느 값에서든 그 곡선이다)
 void OrWriter::tables(Ledger& led) {
     for (size_t b = 0; b < out_.size(); ++b) {
-        if (!out_[b].keep || bareTitle(B(b).keyword) != "*DEFINE_TABLE") continue;
+        const std::string kw = bareTitle(B(b).keyword);
+        const bool two = kw == "*DEFINE_TABLE_2D";
+        if (!out_[b].keep || (kw != "*DEFINE_TABLE" && !two)) continue;
         const auto rows = cardsOf(b);
-        const size_t values = rows.empty() ? 0 : rows.size() - 1;
+        const size_t values = rows.size() - 1;         // 값이 없는 표는 lostCurves 가 뺐다
         size_t curves = 0, lost = 0;
-        for (size_t next = b + 1; next < out_.size() && curves < values; ++next) {
-            const bool curve = bareTitle(B(next).keyword) == "*DEFINE_CURVE";
-            if (!curve && !out_[next].keep) continue;      // 낸 파일에는 끼어 있지 않다(*COMMENT · 인클루드의 *KEYWORD …)
-            if (!curve || B(next).empty) break;
-            ++curves;
+        int id = two && values ? idOf(cardcut::cut(L()[rows[1]], 20).f, 1) : 0;
+        for (size_t next = b + 1; !two && next < out_.size() && curves < values; ++next) {
+            if (bareTitle(B(next).keyword) != "*DEFINE_CURVE") continue;
+            if (!curves++) id = idOf(cut(next, cardsOf(next)[0]), 0);
             lost += !out_[next].keep;
         }
-        if (values && curves == values && !lost) continue;
-        led.mark(static_cast<int>(b), Cls::Dropped, !values ? std::string(kDeckFault) + "표에 값이 없다" :
-            curves < values ? std::string(kDeckFault) + "표의 값은 " + std::to_string(values) + " 개인데 바로 뒤따르는 *DEFINE_CURVE 는 " + std::to_string(curves) + " 개다 — 값마다 곡선이 차례로 뒤따라야 하고 사이에 다른 카드가 끼면 안 된다. starter 가 멈춘다(오류 781)" :
-            "표의 곡선 가운데 " + std::to_string(lost) + " 개를 옮기지 않아 값과 곡선의 짝이 어긋난다");
+        if (lost) led.mark(static_cast<int>(b), Cls::Dropped, "표의 곡선 가운데 " + std::to_string(lost) + " 개를 옮기지 않아 값과 곡선의 짝이 어긋난다");
+        if (lost || values != 1) continue;
+        const std::string value = deckscan::trim(cardcut::cut(L()[rows[1]], 20).f[0]);
+        const double x = realOf({value}, 0);
+        const bool title = endsWith(B(b).keyword, "_TITLE");
+        std::vector<std::string> v = {std::string("*DEFINE_TABLE_2D") + (title ? "_TITLE" : "")};
+        if (title) v.push_back(L()[dataOf(b)[0]]);
+        v.push_back(lineNow(b, rows[0]));
+        v.push_back(rowOf({value.empty() ? "0.0" : value, std::to_string(id)}, 20));
+        v.push_back(rowOf({real(x + std::max(1.0, std::fabs(x))), std::to_string(id)}, 20));
+        out_[b].changed = out_[b].whole = true;
+        out_[b].cut.clear();
+        out_[b].text = v;
+        led.mark(static_cast<int>(b), Cls::Exact, "값이 하나뿐인 표라 같은 곡선 " + std::to_string(id) + " 을 더 큰 값에 한 번 더 적었다 — starter 는 값 하나인 표에서 멈춘다(오류 778)");
+        rewrites_.push_back(B(b).keyword + " 의 값 하나를 *DEFINE_TABLE_2D 의 값 둘로");
     }
 }
 
@@ -790,6 +830,26 @@ void OrWriter::refs(Ledger& led) {
         return any;
     };
     do collect(); while (pass());
+    // 걸 파트를 잃은 중력 — 카드가 빠지거나 번호가 0 이면 starter 는 모델 전체에 건다. 카드가 둘이면 뒤의 것만 읽으므로 뒤의 것을 뺀다(모두 재 봄 — 다른 대상도 앞의 것을 쓴다)
+    bool scoped = false, whole = false;
+    for (size_t b = 0; b < out_.size(); ++b) {
+        if (B(b).keyword != "*LOAD_BODY_PARTS" || B(b).begin == B(b).end || B(b).empty) continue;
+        const auto f = cut(b, cardsOf(b)[0]);
+        std::string why;
+        if (scoped) why = "한 덱에 하나만 쓰는 카드다 — 앞의 것을 썼다";
+        else if (out_[b].keep && idOf(f, 0) <= 0 && !unread(f, 0)) why = std::string(kDeckFault) + "파트 세트 번호가 0 이거나 비었다 — 카드를 뺐다";
+        if (!why.empty() && out_[b].keep) {
+            led.drop(static_cast<int>(b), why);
+            leaveOut(b, scoped ? "an earlier card names the parts" : "it names no part set");
+        }
+        whole = whole || (!scoped && !out_[b].keep);
+        scoped = true;
+    }
+    for (size_t b = 0; b < out_.size() && whole; ++b)
+        if (out_[b].keep && starts(B(b).keyword, "*LOAD_BODY_")) {
+            led.drop(static_cast<int>(b), "걸 파트(*LOAD_BODY_PARTS)를 옮기지 못했다 — 그대로면 모델 전체에 걸리므로 적지 않았다");
+            leaveOut(b, "the parts it acts on could not be written");
+        }
     for (const auto& [key, blocks] : defs)
         if (blocks.size() > 1) for (const int b : blocks) led.mark(b, Cls::Dropped, twice(names.at(key.first) + std::to_string(key.second)));
 }

@@ -507,7 +507,7 @@ void OrWriter::undefinedCards(Ledger& led) {
         leaveOut(b, "it uses parameters that are not defined: " + ids);
         undefined_[b] = names;
     }
-    if (!undefined_.empty()) undefinedCurves(led);
+    lostCurves(led);
 }
 
 // 변수 정의 — 값은 쓰인 자리에 이미 적었다(DeckParameters.cpp). starter 는 _MUTABLE · _NOECHO · _TYPE 을 거절하고, max · min · mod 를 0 으로 · 정수 나눗셈을 실수로 풀고,
@@ -1291,7 +1291,7 @@ std::string OrWriter::checkParts(Ledger& led) {
     }
     if (n) return "starter 가 받지 못하는 섹션을 쓰는 파트가 있다 — " + bad + (n > 10 ? " 외 " + std::to_string(n - 10) + " 파트" : "") +
                   ". 그 카드를 빼면 파트가 비어 starter 가 파일을 읽지 못한다";
-    if (bare) return "정의가 덱과 끌어온 파일에 없는 변수를 쓰는 카드를 빼면 서지 않는 파트가 있다 — " + empty + (bare > 10 ? " 외 " + std::to_string(bare - 10) + " 파트" : "") +
+    if (bare) return "정의가 덱과 끌어온 파일에 없거나 읽히지 않는 꼴로 적은 변수를 쓰는 카드를 빼면 서지 않는 파트가 있다 — " + empty + (bare > 10 ? " 외 " + std::to_string(bare - 10) + " 파트" : "") +
                      ". starter 는 파트 · 섹션 · 재질 카드가 없는 요소에서 멈춘다. 변수를 정의하거나 값을 적는다";
     if (gone_.empty() && noEos.empty()) return std::string();
     for (size_t b = 0; b < out_.size(); ++b) {
@@ -1391,11 +1391,12 @@ std::string OrWriter::plan(Ledger& led) {
     mat_ = planMaterials(m_, [&](int mid) {
         const size_t b = static_cast<size_t>(material(mid)->block);
         const auto& e = led.entries()[b];
-        return !undefined_.count(b) && e.rule && (e.rule->cls == Cls::Exact || e.rule->cls == Cls::Approx);
+        return !undefined_.count(b) && !curveless_.count(b) && e.rule && (e.rule->cls == Cls::Exact || e.rule->cls == Cls::Approx);
     }, true, [&](int mid) {
         const Material& k = *material(mid);
         const auto u = undefined_.find(static_cast<size_t>(k.block));
-        return k.noElastic + (k.noElastic.empty() || u == undefined_.end() ? std::string() : " · " + undefinedWhy(u->second));
+        const auto c = curveless_.find(static_cast<size_t>(k.block));
+        return k.noElastic + (k.noElastic.empty() ? std::string() : u != undefined_.end() ? " · " + undefinedWhy(u->second) : c != curveless_.end() ? " · " + c->second : std::string());
     });
     if (!mat_.refuse.empty()) return mat_.refuse;
     for (const auto& [pid, p] : m_.parts) if (p.kind == PartKind::Flow) flow_.insert(pid);
@@ -1405,7 +1406,7 @@ std::string OrWriter::plan(Ledger& led) {
     for (const int mid : mat_.elastic) {
         const size_t b = static_cast<size_t>(material(mid)->block);
         swap.emplace(b, material(mid));
-        if (undefined_.count(b)) out_[b].note.clear();      // 뺀 자리에 탄성을 적는다
+        if (undefined_.count(b) || curveless_.count(b)) out_[b].note.clear();      // 뺀 자리에 탄성을 적는다
     }
     stiff_ = stiffMaterial();
     for (size_t b = 0; b < out_.size(); ++b) {
