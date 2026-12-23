@@ -473,7 +473,7 @@ int runStabilize(const std::string& yamlFile, ConsoleOutput& console) {
 
     stab_resolveLevel(cfg);
 
-    if (cfg.erode >= 0 && !cfg.confirmErosion) {
+    if (cfg.erode > 0 && !cfg.confirmErosion) {   // 0(끄기)은 묻지 않고 쓴다 — 확인은 요소를 지우는 쪽만(2026-12-23)
         console.warning("[stabilize] ERODE=" + std::to_string(cfg.erode) +
                         " will allow element deletion during the simulation.");
         std::string answer;

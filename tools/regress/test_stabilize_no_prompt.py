@@ -3,7 +3,8 @@
 """**stabilize 의 물음** (2026-12-23).
 
 왜 이 시험이 있나 — 11 · 12 단계(와 erode:)는 ERODE 를 넣기 전에 「Apply ERODE? [y/N]」 를 묻는다. 표준 입력이 열려만 있고 아무도 답하지 않는 파이프면
-끝없이 기다렸다. 터미널이 아니면 묻지 않고 기본값 N(ERODE 만 뺀다)으로 가고 어떻게 넣는지 말한다. 터미널에서는 예전처럼 묻는다. 이 프로그램에서 표준
+끝없이 기다렸다. 터미널이 아니면 묻지 않고 기본값 N(ERODE 만 뺀다)으로 가고 어떻게 넣는지 말한다. 터미널에서는 예전처럼 묻는다. `erode: 0`(끄기)은
+지우는 것이 아니라 묻지 않고 쓴다 — 전엔 이것도 물어, 터미널이 아니면 덱의 ERODE 가 켜진 채 남았다. 이 프로그램에서 표준
 입력을 읽는 곳이 여기 하나뿐인 것도 소스로 본다(새 물음이 생기면 같은 판정을 지나게).
 
 usage: test_stabilize_no_prompt.py <KooRemapper 바이너리>
@@ -42,10 +43,10 @@ def main():
     o = os.path.join(d, "o.k")
     LIMIT = 15
 
-    def prep(more):
+    def prep(more, ts=None):
         if os.path.exists(o):
             os.remove(o)
-        open(os.path.join(d, "m.k"), "w").write(DECK)
+        open(os.path.join(d, "m.k"), "w").write(DECK if ts is None else DECK.replace("*END", "*CONTROL_TIMESTEP\n" + I10("0.0", "0.9", 0, "0.0", "0.0", 0, ts, 0) + "\n*END"))
         open(os.path.join(d, "c.yaml"), "w").write("model: m.k\noutput: o.k\nstabilize: explicit\n" + more)
 
     def erode():
@@ -58,9 +59,9 @@ def main():
                 out[kw] = (c[10 * col:10 * col + 10].strip() or "0")
         return out.get("*CONTROL_TIMESTEP"), out.get("*CONTROL_CONTACT")
 
-    def run(more, stdin):
-        """(rc 또는 None = 시간 한도까지 매달림, 화면)"""
-        prep(more)
+    def run(more, stdin, ts=None):
+        """(rc 또는 None = 시간 한도까지 매달림, 화면) — ts 는 덱에 이미 있는 ERODE"""
+        prep(more, ts)
         kw = {"stdin": subprocess.DEVNULL} if stdin is None else {"stdin": subprocess.PIPE}
         p = subprocess.Popen([b, "stabilize", "c.yaml"], cwd=d, stdout=open(os.path.join(d, "out"), "w"), stderr=subprocess.STDOUT, **kw)
         try:
@@ -121,7 +122,13 @@ def main():
         check("level 11 — ERODE 만 빠지고 나머지(ENMASS 2)는 그대로다", rc == 0 and erode()[1] == "2", (rc, erode()))
         rc, out = run("level: 10\n", b"")
         check("level 10 — 물을 것이 없으면 말하지 않는다", rc == 0 and "confirm_erosion" not in out, (rc, out[-400:]))
+        for name, more, ts in (("덱의 ERODE 11 을", "level: 0\nerode: 0\n", 11), ("level 11 과 함께", "level: 11\nerode: 0\n", 1), ("카드가 없던 덱에", "level: 0\nerode: 0\n", None)):
+            rc, out = run(more, b"", ts)
+            check("erode: 0 — %s 묻지 않고 끈다 · [WARN] 없음" % name, rc == 0 and erode()[0] == "0" and "Apply ERODE?" not in out and "ERODE skipped" not in out and "element deletion" not in out,
+                  (rc, erode(), out[-500:]))
         if os.name == "posix":
+            rc, sent, out = tty("level: 11\nerode: 0\n", b"n\n")
+            check("터미널 — erode: 0 은 묻지 않는다", rc == 0 and not sent and erode() == ("0", "2"), (rc, sent, erode(), out[-400:]))
             for answer, want in ((b"y\n", "11"), (b"yes\n", "11"), (b"\n", None), (b"n\n", None)):
                 rc, sent, out = tty("level: 11\n", answer)
                 check("터미널 — 묻고 %r 를 따른다" % answer.decode(), rc == 0 and sent and (erode()[0] == want if want else erode()[0] in (None, "0")), (rc, sent, erode(), out[-400:]))
