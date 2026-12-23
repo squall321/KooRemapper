@@ -19189,8 +19189,8 @@ bool ModelAssembler::applyLoad(const LoadOperation& op) {
         // 1. Resolve PID
         int pid = ld_resolvePid(rawLines_, lc.pid, lc.partName);
         if (pid <= 0) {
-            std::cout << "[load] ERROR: Cannot resolve part (pid=" << lc.pid
-                      << ", name=" << lc.partName << ")\n";
+            errorMessage_ = "load: 하중을 걸 파트를 찾지 못했다 — " + (lc.partName.empty() ? "loads[] 항목에 part 가 없다" : "제목에 「" + lc.partName +
+                            "」 가 든 *PART 가 주 덱에 없다") + ". 출력 파일을 쓰지 않았습니다";
             return false;
         }
 
@@ -19200,7 +19200,7 @@ bool ModelAssembler::applyLoad(const LoadOperation& op) {
         bool hasDirection = (dirMag > 1e-30);
 
         if (lc.mode != "normal_pressure" && !hasDirection) {
-            std::cout << "[load] ERROR: direction required for mode '" << lc.mode << "'\n";
+            errorMessage_ = "load: mode: " + lc.mode + " 에는 direction 이 필요하다. 출력 파일을 쓰지 않았습니다";
             return false;
         }
 
@@ -19219,7 +19219,7 @@ bool ModelAssembler::applyLoad(const LoadOperation& op) {
 
         if (lc.select == "set") {
             if (lc.setId <= 0) {
-                std::cout << "[load] ERROR: set_id required for select=set\n";
+                errorMessage_ = "load: select: set 에는 set_id 가 필요하다. 출력 파일을 쓰지 않았습니다";
                 return false;
             }
             existingSetId = lc.setId;
@@ -19314,7 +19314,7 @@ bool ModelAssembler::applyLoad(const LoadOperation& op) {
 
         if (lc.mode == "force") {
             if (selectedFaceInfos.empty()) {
-                std::cout << "[load] ERROR: No face info for force calculation (PID=" << pid << ")\n";
+                errorMessage_ = "load: 파트 " + std::to_string(pid) + " — 고른 면의 절점 좌표를 찾지 못해 총 힘을 나눌 넓이를 재지 못한다. 출력 파일을 쓰지 않았습니다";
                 return false;
             }
             double totalProjArea = 0.0;
@@ -19323,7 +19323,7 @@ bool ModelAssembler::applyLoad(const LoadOperation& op) {
                 totalProjArea += fi.area * std::abs(dot);
             }
             if (totalProjArea < 1e-30) {
-                std::cout << "[load] ERROR: Projected area is zero for PID=" << pid << "\n";
+                errorMessage_ = "load: 파트 " + std::to_string(pid) + " — 고른 면을 direction 에 비춘 넓이가 0 이라 총 힘을 나눌 수 없다. 출력 파일을 쓰지 않았습니다";
                 return false;
             }
             sf = lc.value / totalProjArea;
