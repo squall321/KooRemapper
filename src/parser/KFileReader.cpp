@@ -23,19 +23,43 @@ namespace KooRemapper {
 
 // ★리더가 요소를 담는 한 자리(2026-11-17 · DF-14) — 같은 번호가 이미 있으면 덮이는 앞 정의를 `Mesh::readerLostElements` 에 PID 별로
 //   적는다(솔리드 1 · 셸 1 처럼 족을 건넌 번호도 — 요소 표가 하나다). 앞 요소의 곁표(2차 솔리드 전체 절점 · 두께 셸 번호)도 지운다 —
-//   남기면 뒤 요소(예: 셸)가 앞 솔리드의 절점 목록이나 두께 셸 표지를 물려받는다. 부르는 쪽이 곁표를 새로 채우는 것은 이 뒤다
-static void addReadElement(Mesh& mesh, const Element& e) {
+//   남기면 뒤 요소(예: 셸)가 앞 솔리드의 절점 목록이나 두께 셸 표지를 물려받는다. 부르는 쪽이 곁표를 새로 채우는 것은 이 뒤다.
+//   turn — 쐐기를 표준 꼴로 돌려 담은 칸 수(`Mesh::wedgeTurns`)
+static void addReadElement(Mesh& mesh, const Element& e, int turn = 0) {
     // 오름차순으로 오는 번호는 앞 정의가 있을 수 없다 — 찾지 않고 맨 끝에(B16 · 2026-12-04)
-    if (!mesh.elements.empty() && mesh.elements.rbegin()->first < e.id) { mesh.addElement(e); return; }
+    if (!mesh.elements.empty() && mesh.elements.rbegin()->first < e.id) {
+        mesh.addElement(e);
+        if (turn) mesh.wedgeTurns[e.id] = turn;
+        return;
+    }
     const auto it = mesh.elements.find(e.id);
     if (it != mesh.elements.end()) {
-        ++mesh.readerLostElements[it->second.partId];
+        if (e.id > 0) ++mesh.readerLostElements[it->second.partId];   // 번호 0 은 요소가 아니다(세 줄 꼴의 셋째 줄 「0 0 …」 을 이 리더가 한 줄 꼴로 읽는다)
         mesh.solidAllNodes.erase(e.id);
         mesh.shellMidNodes.erase(e.id);
         mesh.thickShellIds.erase(e.id);
         mesh.elementVariants.erase(e.id);   // 옵션 변형의 덧카드도 앞 요소 것이다(D17)
+        mesh.wedgeTurns.erase(e.id);
     }
     mesh.addElement(e);
+    if (turn) mesh.wedgeTurns[e.id] = turn;
+}
+
+// ★절점 칸이 모자라 담지 못하는 요소 카드(2026-12-23) — 잃은 요소로 센다(`Mesh::readerLostElements` — 덱을 쓰는 op 은 거절한다). 예전엔 말없이
+//   버려 그 요소가 산출에서 빠지고, 새 요소가 그 번호를 다시 썼다. 첫 두 칸이 번호(숫자뿐)인 줄만 센다 — 제목 줄 · 두께 같은 실수 줄은 요소가 아니다
+//   uncounted — `_TITLE` 블록의 첫 줄(제목이 숫자로 시작해도 카드가 아니다) · 두 줄로 적은 두께 셸의 둘째 줄(첫 줄에서 이미 셌다 — 아래 F4)
+//   센 줄이면 참
+static bool countShortElement(Mesh& mesh, const std::vector<std::string>& tokens, bool uncounted) {
+    if (uncounted) return false;
+    auto id = [](const std::string& t) {
+        return !t.empty() && t.size() <= 10 && t.find_first_not_of("0123456789") == std::string::npos ? std::stoll(t) : 0LL;
+    };
+    if (tokens.size() < 2) return false;
+    const long long eid = id(tokens[0]), pid = id(tokens[1]);
+    if (eid <= 0 || pid <= 0 || eid > INT_MAX || pid > INT_MAX) return false;
+    if (mesh.readerShortElements++ == 0) mesh.readerShortFirstEid = static_cast<int>(eid);
+    ++mesh.readerLostElements[static_cast<int>(pid)];
+    return true;
 }
 
 // ★6 절점 삼각형 셸의 옛 꼴(2026-12-05 · 사용자 결정 G3) — 이 도구가 2026-12-05 전에 쓴 「N1 N2 N3 m12 m23 m31 0 0」(N4 ≠ N3 이고 N5 · N6 은 양수 ·
@@ -52,7 +76,9 @@ static bool normalizeOldTria6(std::array<int, 8>& n, std::array<int, 4>& mid) {
 // Detect PENTA6 from any degenerate HEX8 node pattern and normalize
 // to standard form: n[2]=n[3], n[6]=n[7].
 // Returns true if element is PENTA6 (nodeIds may be reordered).
-static bool detectAndNormalizePenta6(std::array<int, 8>& n) {
+// turn — 돌린 칸 수(담은 k 째 = 카드의 (k + turn) % 4 째 · 안 돌렸으면 0 · `Mesh::wedgeTurns`)
+static bool detectAndNormalizePenta6(std::array<int, 8>& n, int& turn) {
+    turn = 0;
     // Count unique nodes — PENTA6 has exactly 6
     int unique = 0;
     int seen[8]; // max 8
@@ -76,6 +102,7 @@ static bool detectAndNormalizePenta6(std::array<int, 8>& n) {
     if (n[0] == n[1] && n[4] == n[5]) {
         std::array<int, 8> r = {n[2], n[3], n[0], n[1], n[6], n[7], n[4], n[5]};
         n = r;
+        turn = 2;
         return true;
     }
 
@@ -85,6 +112,7 @@ static bool detectAndNormalizePenta6(std::array<int, 8>& n) {
     if (n[0] == n[3] && n[4] == n[7]) {
         std::array<int, 8> r = {n[1], n[2], n[3], n[0], n[5], n[6], n[7], n[4]};
         n = r;
+        turn = 1;
         return true;
     }
 
@@ -94,6 +122,7 @@ static bool detectAndNormalizePenta6(std::array<int, 8>& n) {
     if (n[1] == n[2] && n[5] == n[6]) {
         std::array<int, 8> r = {n[3], n[0], n[1], n[2], n[7], n[4], n[5], n[6]};
         n = r;
+        turn = 3;
         return true;
     }
 
@@ -287,16 +316,17 @@ void KFileReader::addSecondOrderSolid(int eid, int pid, const std::vector<int>& 
     std::array<int, 8> c{};
     for (size_t i = 0; i < 8 && i < full.size(); ++i) c[i] = full[i];
     Element elem(eid, pid, c);
+    int turn = 0;
     if (full.size() == 10) {                           // 10 절점 솔리드는 사면체뿐이다(16 · 17 · 아래 「N9 · N10 이 찬 카드」)
         elem.nodeIds = {full[0], full[1], full[2], full[3], full[3], full[3], full[3], full[3]};
         elem.type = ElementType::TET10;
     } else if (c[4] == c[3] && c[5] == c[3] && c[6] == c[3] && c[7] == c[3]) {
         elem.type = ElementType::TET4;                 // 앞 8칸 판정은 예전과 같다(코너 차례를 모르는 ELFORM)
-    } else if (detectAndNormalizePenta6(c)) {
+    } else if (detectAndNormalizePenta6(c, turn)) {
         elem.nodeIds = c;
         elem.type = ElementType::PENTA6;
     }
-    addReadElement(mesh_, elem);
+    addReadElement(mesh_, elem, turn);
     mesh_.solidAllNodes[eid] = std::move(full);
     if (!complete) mesh_.partIncompleteSolids[pid]++;
 }
@@ -766,15 +796,16 @@ bool KFileReader::parseNodeSection(std::istream& file) {
 bool KFileReader::parseElementSolidSection(std::istream& file) {
     // 두께 셸(`*ELEMENT_TSHELL`)도 이 칸으로 읽는다 — 그 번호를 적어 둔다(원본 없는 쓰기가 `*ELEMENT_TSHELL` 로 쓴다 · 2026-11-08)
     const bool tshell = currentKeyword_.rfind("ELEMENT_TSHELL", 0) == 0;
-    auto addSolid = [&](const Element& e) {
-        addReadElement(mesh_, e);
+    auto addSolid = [&](const Element& e, int turn) {
+        addReadElement(mesh_, e, turn);
         if (tshell) mesh_.thickShellIds.insert(e.id);
     };
     std::string line;
     std::streampos lastPos;
     std::streamoff pos = file.tellg();   // 다음 줄의 자리 — 줄마다 tellg 하지 않는다(getlineTracked)
     int elementCount = 0;
-
+    bool uncountedNext = currentKeyword_.find("_TITLE") != std::string::npos;   // 다음 줄은 모자란 카드로 세지 않는다
+    bool tshellIds = false;   // 앞 줄이 「EID PID」 뿐인 두께 셸 카드였다
 
     while (true) {
         lastPos = pos;  // Save position BEFORE reading line
@@ -799,6 +830,16 @@ bool KFileReader::parseElementSolidSection(std::istream& file) {
             file.clear();  // Clear any stream state flags
             currentLine_--;
             return true;
+        }
+
+        const bool uncounted = uncountedNext;
+        uncountedNext = false;
+        const bool afterIds = tshellIds;
+        tshellIds = false;
+        if (afterIds) {   // 앞 줄이 「EID PID」 — 이 줄이 절점 줄(「N1 … N8」 · 뒤에 0 둘을 단 솔리드의 둘째 줄 꼴)이면 두 줄로 적은 두께 셸이다
+            const auto t = tokenize(line);
+            if (t.size() < 4 ? line.size() > static_cast<size_t>(sectionFieldWidth()) * 7 : t.size() < 10 || (t[8] == "0" && t[9] == "0"))
+                ++mesh_.readerTwoLineTshells;
         }
 
         // Parse element data
@@ -835,17 +876,18 @@ bool KFileReader::parseElementSolidSection(std::istream& file) {
                     }
                     if (eid > 0 && nodeIds[0] > 0) {
                         Element elem(eid, pid, nodeIds);
+                        int turn = 0;
                         // Detect TET4: n5=n6=n7=n8=n4 (LS-DYNA convention)
                         if (nodeIds[4] == nodeIds[3] && nodeIds[5] == nodeIds[3] &&
                             nodeIds[6] == nodeIds[3] && nodeIds[7] == nodeIds[3]) {
                             elem.type = ElementType::TET4;
                         }
                         // Detect PENTA6 (wedge): any degenerate pair → normalize to n[2]=n[3], n[6]=n[7]
-                        else if (detectAndNormalizePenta6(nodeIds)) {
+                        else if (detectAndNormalizePenta6(nodeIds, turn)) {
                             elem.nodeIds = nodeIds;
                             elem.type = ElementType::PENTA6;
                         }
-                        addSolid(elem);
+                        addSolid(elem, turn);
                         elementCount++;
                         continue;  // Successfully parsed, move to next line
                     }
@@ -872,17 +914,18 @@ bool KFileReader::parseElementSolidSection(std::istream& file) {
                 }
 
                 Element elem(eid, pid, nodeIds);
+                int turn = 0;
                 // Detect TET4: n5=n6=n7=n8=n4 (LS-DYNA convention)
                 if (nodeIds[4] == nodeIds[3] && nodeIds[5] == nodeIds[3] &&
                     nodeIds[6] == nodeIds[3] && nodeIds[7] == nodeIds[3]) {
                     elem.type = ElementType::TET4;
                 }
                 // Detect PENTA6 (wedge): any degenerate pair → normalize to n[2]=n[3], n[6]=n[7]
-                else if (detectAndNormalizePenta6(nodeIds)) {
+                else if (detectAndNormalizePenta6(nodeIds, turn)) {
                     elem.nodeIds = nodeIds;
                     elem.type = ElementType::PENTA6;
                 }
-                addSolid(elem);
+                addSolid(elem, turn);
                 elementCount++;
             }
             // ★두께 셸은 두 줄 꼴이 없다 — Card 1 은 언제나 한 줄(EID PID N1-N8 · Vol_I *ELEMENT_TSHELL 「Card 1」 하나 · long 꼴도 「the number
@@ -890,7 +933,11 @@ bool KFileReader::parseElementSolidSection(std::istream& file) {
             //   카드다 — LS-DYNA 와 정본 카드 걸음(elementCardSpan)이 그렇게 읽는다). 예전엔 솔리드처럼 두 줄로 읽어 리더만 요소를 보고
             //   걸음 · LS-DYNA 와 갈렸다(2026-12-04 · 사용자 결정 「열셋 모두 고친다」 F4 — info --strict 는 그 줄을 「파트 N 이 정의되지
             //   않았다」 로 냈는데 op 은 그 요소를 고쳐 썼다)
+            //   ★그 요소는 잃은 요소로 센다(2026-12-23 · 사용자 결정 「멈추고 말한다 — 다른 『못 읽은 요소』 와 같이 종료 코드 1로 멈추고, 몇 줄이
+            //   그런 꼴인지 말합니다. info는 경고만 냅니다」) — 전엔 12-04 부터 말없이 버렸다. 뒤에 절점 줄(네 칸에서 아홉 칸)이 오면 「두 줄로 적은 꼴」 이다
             else if (tshell && tokens.size() >= 2 && tokens.size() <= 3) {
+                tshellIds = countShortElement(mesh_, tokens, uncounted && !afterIds);
+                uncountedNext = true;
                 continue;
             }
             // Check if this is Format 2 (two lines: eid/pid on first line)
@@ -930,6 +977,7 @@ bool KFileReader::parseElementSolidSection(std::istream& file) {
 
                 // Check if we hit a keyword instead of node data
                 if (isKeywordLine(nodeLine)) {
+                    countShortElement(mesh_, tokens, uncounted);   // 절점 줄이 없는 요소
                     // nodeLinePos points to position BEFORE nodeLine was read
                     file.seekg(nodeLinePos);
                     currentLine_--;
@@ -938,6 +986,7 @@ bool KFileReader::parseElementSolidSection(std::istream& file) {
 
                 if (nodeLine.empty()) {
                     // EOF reached
+                    countShortElement(mesh_, tokens, uncounted);   // 절점 줄이 없는 요소
                     continue;
                 }
 
@@ -1051,17 +1100,18 @@ bool KFileReader::parseElementSolidSection(std::istream& file) {
 
                         if (nodeIds[0] > 0) {
                             Element elem(eid, pid, nodeIds);
+                            int turn = 0;
                             // Detect TET4: n5=n6=n7=n8=n4 (LS-DYNA convention)
                             if (nodeIds[4] == nodeIds[3] && nodeIds[5] == nodeIds[3] &&
                                 nodeIds[6] == nodeIds[3] && nodeIds[7] == nodeIds[3]) {
                                 elem.type = ElementType::TET4;
                             }
                             // Detect PENTA6 (wedge): any degenerate pair → normalize to n[2]=n[3], n[6]=n[7]
-                            else if (detectAndNormalizePenta6(nodeIds)) {
+                            else if (detectAndNormalizePenta6(nodeIds, turn)) {
                                 elem.nodeIds = nodeIds;
                                 elem.type = ElementType::PENTA6;
                             }
-                            addSolid(elem);
+                            addSolid(elem, turn);
                             elementCount++;
                             parsedNodeLine = true;
                         }
@@ -1077,22 +1127,29 @@ bool KFileReader::parseElementSolidSection(std::istream& file) {
                         }
 
                         Element elem(eid, pid, nodeIds);
+                        int turn = 0;
                         if (nodeIds[4] == nodeIds[3] && nodeIds[5] == nodeIds[3] &&
                             nodeIds[6] == nodeIds[3] && nodeIds[7] == nodeIds[3]) {
                             elem.type = ElementType::TET4;
                         }
                         // Detect PENTA6 (wedge): any degenerate pair → normalize to n[2]=n[3], n[6]=n[7]
-                        else if (detectAndNormalizePenta6(nodeIds)) {
+                        else if (detectAndNormalizePenta6(nodeIds, turn)) {
                             elem.nodeIds = nodeIds;
                             elem.type = ElementType::PENTA6;
                         }
-                        addSolid(elem);
+                        addSolid(elem, turn);
                         elementCount++;
+                    } else {
+                        countShortElement(mesh_, tokens, uncounted);   // 절점 줄의 칸이 모자란다
                     }
                 }
                 // After reading two-line element, continue to next iteration
                 // This ensures we don't fall through to other parsing cases
                 continue;
+            }
+            // 네 칸 ~ 아홉 칸 — 한 줄 꼴도 두 줄 꼴도 아니다(절점 칸이 모자란 카드)
+            else {
+                countShortElement(mesh_, tokens, uncounted);
             }
             // Note: Fixed-width format is now handled at the beginning of this try block
         }
@@ -1118,6 +1175,7 @@ bool KFileReader::parseElementShellSection(std::istream& file) {
     int elementCount = 0;
 
     bool hasTitle = (currentKeyword_.find("TITLE") != std::string::npos);
+    bool uncountedNext = hasTitle;   // 제목 줄은 모자란 카드로 세지 않는다
 
     // 이 섹션의 요소 한 장이 몇 줄인지 — 키워드 옵션으로 정해진다.
     // 접미사('%','+','-')는 extractKeyword 가 떼어 버리므로 키워드 줄 원문을 푼다.
@@ -1218,6 +1276,9 @@ bool KFileReader::parseElementShellSection(std::istream& file) {
             break;
         }
 
+        const bool uncounted = uncountedNext;
+        uncountedNext = false;
+
         // Skip title line for _TITLE variant (first data line per element is title)
         if (hasTitle && elementCount == 0) {
             // Title lines in ELEMENT_SHELL_TITLE appear before each element group
@@ -1299,6 +1360,8 @@ bool KFileReader::parseElementShellSection(std::istream& file) {
                 elementCount++;
                 int extra = kwInfo.extraCards + (kwInfo.thicknessCard ? 1 : 0);
                 if (extra > 0) { eatExtraCards(extra); keepShellScalarNodes(eid); }
+            } else if (tokens.size() >= 3) {
+                countShortElement(mesh_, tokens, uncounted);   // 절점 칸이 모자란 셸 카드
             }
         }
         catch (const std::exception& e) {
@@ -1403,9 +1466,10 @@ bool KFileReader::parseElementVariantSection(std::istream& file) {
                     std::array<int, 8> c{};
                     for (size_t q = 0; q < 8 && q < nodes.size(); ++q) c[q] = nodes[q];
                     Element elem(eid, pid, c);
+                    int turn = 0;
                     if (c[4] == c[3] && c[5] == c[3] && c[6] == c[3] && c[7] == c[3]) elem.type = ElementType::TET4;
-                    else if (detectAndNormalizePenta6(c)) { elem.nodeIds = c; elem.type = ElementType::PENTA6; }
-                    addReadElement(mesh_, elem);
+                    else if (detectAndNormalizePenta6(c, turn)) { elem.nodeIds = c; elem.type = ElementType::PENTA6; }
+                    addReadElement(mesh_, elem, turn);
                 }
             } else if (info.family == ElemFamily::TSHELL) {
                 std::array<int, 8> c{};

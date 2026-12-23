@@ -628,8 +628,9 @@ ReaderMax readerMax(const std::vector<std::string>& mainLines, const Closure& c,
                 if (fw != mainFw) nodes->skipped.push_back({f.path, "폭이 주 덱과 달라 읽지 않는다"});
                 else
                     for (const auto& [nid, nd] : m.getNodes()) {
+                        auto code = [](int c) { return static_cast<int8_t>(c > 0 && c < 8 ? c : 0); };
                         auto [it, fresh] = nodes->pos.try_emplace(nid, IncludeNodes::P{nd.position.x, nd.position.y, nd.position.z,
-                                                                                       static_cast<uint32_t>(fi)});
+                                                                                       static_cast<uint32_t>(fi), code(nd.tc), code(nd.rc)});
                         if (!fresh) nodes->dupFile.try_emplace(nid, static_cast<uint32_t>(fi));
                     }
             }

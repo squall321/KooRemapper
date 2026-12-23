@@ -117,6 +117,7 @@ struct Face {
     int set = 0;                 // `*SET_SEGMENT` 의 SID — 그 밖의 카드는 0
     std::vector<Cell> nodes;     // N1 … (적힌 것만 — 2 · 3 · 4 · 6 · 8 절점)
     std::vector<Cell> values;    // 절점마다 하나씩 딸린 값 — `_NONUNIFORM` 의 P1 … P8 · `*BOUNDARY_FLUX_SEGMENT` 의 MLC1 … MLC4. 없으면 빈 목록
+    std::vector<size_t> rows;    // 이 면의 카드 줄(차례대로 — 세트 멤버는 한 줄 · 하중 · 열 경계는 묶음의 줄들) — 줄을 늘리는 쪽(refine)이 묶음째 베낀다
 };
 // 면을 절점이 아니라 **번호**로 적은 줄 — 요소의 몇째 면(`*SET_SEGMENT_GENERAL` 의 PSLDFi · SET_SLDFi · BRSLDFi — 표 43-1)은 요소의 절점 차례를,
 // 면의 몇째 변(`*LOAD_SEGMENT_SET_NONUNIFORM` 의 ELTYPE EFi — 그림 33-14)은 면의 절점 차례를 따라간다
@@ -126,7 +127,8 @@ struct FaceScan {
     std::vector<FaceByNumber> byNumber;
     std::vector<std::string> unread;   // 절점 칸을 읽지 못한 줄(`&` 칸 · 중간이 빈 줄)이 있는 카드 이름
 };
-FaceScan faces(const std::vector<std::string>& lines, int deckFw);
+// removals — `*SET_SEGMENT_GENERAL` 의 DSEG(세트에서 뺄 면) 줄도 담는다. 절점 차례는 뜻이 없어 뒤집는 쪽은 보지 않고, 줄을 자식으로 바꾸는 쪽만 본다
+FaceScan faces(const std::vector<std::string>& lines, int deckFw, bool removals = false);
 // 그 면의 절점 차례(와 딸린 값)를 뒤집은 줄을 `out`(줄 → 새 줄)에 담는다 — N1 ↔ N2 · N3 ↔ N4(삼각형 N3 = N4 는 그대로 삼각형이다), 중간절점은
 // 새 변의 칸으로(그림 33-12 — 6 절점 N4 = 1-2 · N5 = 2-3 · N6 = 3-1, 8 절점 N5 = 1-2 … N8 = 4-1). 다른 칸은 바이트 그대로. 차례를 모르는 꼴
 // (5 · 7 절점)이면 false

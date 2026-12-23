@@ -94,6 +94,12 @@ std::string newGeometryWarning(const std::string& op, size_t newNodes, const Sou
 std::string deadNodeLineRefusal(const std::string& op, const std::vector<Source>& sources, int deckFw, const std::function<bool(int)>& dead,
                                 const std::string& flatOf, std::string& warning);
 
+// ★*NODE 의 TC · RC(2026-12-23) — 새 절점은 부모가 함께 막은 자유도를 제 *NODE 줄에 받는다(*BOUNDARY_SPC_NODE 와 같은 규칙 · K23). 예전엔 새 절점이
+//   빈칸으로 나가, 대칭면을 TC 로 막은 덱을 refine 하면 그 면의 새 절점이 풀렸다. 코드 — 0 없음 · 1 x · 2 y · 3 z · 4 xy · 5 yz · 6 zx · 7 xyz
+//   (Vol_I *NODE). 그 밖의 값은 막은 것으로 보지 않는다
+struct NodeDofs { int tc = 0, rc = 0; };
+NodeDofs commonDofs(const std::vector<int>& parents, const std::function<NodeDofs(int)>& of);
+
 // 실수 하나를 width 칸에 — 가장 짧게 되살아나는 글(소수점이 없으면 「.0」)이 들면 그것, 아니면 지수 꼴(`formatRealField`)
 std::string realField(double v, int width);
 

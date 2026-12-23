@@ -11,6 +11,7 @@
 #include "parser/DeckVariants.h"   // deck_variants — 변수 정의 · 고침 · 결과(2026-12-19)
 #include "parser/ElementCardLayout.h"   // ElemFamily — 요소 카드 걸음 공개 창구(forEachElementCard)
 #include "parser/NewNodeRefs.h"         // 새 절점의 부모 절점 규칙(K23)
+#include "assembly/RefineSegments.h"   // 쪼갠 요소의 면을 적은 세그먼트를 자식 면으로(2026-12-23)
 #include "assembly/AssemblyConfig.h"
 #include "core/Mesh.h"
 #include "core/Vector3D.h"
@@ -43,17 +44,24 @@ public:
                        dynamicRelaxation_(false), dynainEmbed_(false),
                        warnedExtrapolation_(false), deflSign_(1.0) {}
 
-    bool loadBaseModel(const std::string& filename);
+    // 리더가 요소를 잃은 덱(DF-14)은 거짓 · errorMessage_. ownEidCheck — 겹친 요소 번호를 부르는 쪽이 제 글로 거절한다(이월 적용의 `eid_collision`)
+    bool loadBaseModel(const std::string& filename, bool ownEidCheck = false);
     // ★`flatten_includes: true`(2026-10-17 · 사용자 결정) — 두 로더가 인클루드 닫힘을 **홀로 서는 한 덱**으로 펼쳐 읽는다
     //   (`include_closure::inlined`). 고친 덱도 한 파일로 나간다. 로드 **전에** 정한다.
     void setFlattenIncludes(bool on) { flattenIncludes_ = on; }
     bool flattenIncludes() const { return flattenIncludes_; }
     // ★대상 파트의 요소가 **인클루드 안에만** 있으면 멈춘다(flatten 이 꺼졌을 때) — 고쳐 쓰는 op 은 주 덱만 고친다.
     //   예전에는 rc 0 으로 아무것도 안 바꾼 덱을 내거나(convert·refine·elform·load·boundary·rbe) 「not found」만 말했다.
-    //   `pids` 가 비었거나 양수가 없으면 「모든 파트」 — 인클루드에 요소가 하나라도 있으면 멈춘다(일부만 고친 덱이 된다).
+    //   `pids` 가 비었거나 양수가 없으면 「모든 파트」 — 주 덱에 요소가 없으면 멈추고, 있으면 요소를 파트째 고치는 op 은 인클루드에만 있는 파트가
+    //   있을 때 멈추고(includeOnlyPartsRefused · 2026-12-23) 그 밖의 op 은 그 파트를 [WARN] 으로 말한다.
     //   false 면 errorMessage_ 에 까닭과 `flatten_includes: true` 안내가 있다.
     //   먼저 partsPresent 로 없는 번호를 거른다
     bool targetsReachable(const std::vector<int>& pids, const std::string& opName);
+    // ★대상 파트(비면 모든 파트)의 요소가 주 덱과 인클루드에 **나뉘어** 있으면 errorMessage_ 와 참(flatten 이 꺼졌을 때 · 2026-12-23)
+    bool splitPartRefused(const std::vector<int>& pids, const std::string& opName);
+    // ★요소가 인클루드에만 있는 파트가 있으면 errorMessage_ 와 참(flatten 이 꺼졌을 때) — 파트를 적지 않은 단계가 요소를 파트째 고칠 때(2026-12-23 · 사용자 결정)
+    //   byPart — 파트를 적는 길도 말한다(파트를 고르면 할 일이 없는 disconnect czm · mefem 은 펼치는 길만)
+    bool includeOnlyPartsRefused(const std::string& opName, bool byPart = true);
     // ★고른 파트 번호가 **이 단계 시점의 덱**에 다 있나(2026-12-22 · 사용자 결정 「없는 파트 번호 — 모두 멈춘다」) — 하나라도 없으면 errorMessage_ 에 그
     //   번호를 적고 거짓. 있다 = 남은 요소가 있다(주 덱 · 앞 단계가 더한 것 · 인클루드) 또는 *PART 카드가 있다(보 · 스프링만 있는 파트 — 이 리더가
     //   그 요소를 안 담는다). 앞 단계가 요소를 모두 지운 파트는 카드가 남아도 없는 파트다. 번호를 매개변수(`&이름`)로 적은
@@ -402,12 +410,13 @@ private:
     std::string variantPartWhy(int pid) const;
     std::set<int> partGroupMids(const std::vector<std::string>& L) const;
     std::string partKeywordOf(int pid) const;
-    struct AddedNode { int id; double x, y, z; };
+    struct AddedNode { int id; double x, y, z; int tc = 0, rc = 0; };   // tc · rc — 부모가 함께 막은 자유도(applyNewNodeRefs)
     struct AddedElement {
         int id; int pid;
         std::array<int, 8> nodeIds;
         ElementType type;
         bool isTshell = false;
+        int turn = 0;   // 리더처럼 표준 꼴로 돌려 담은 쐐기의 돌린 칸 수(`Mesh::wedgeTurns`) — 카드는 되돌린 차례로 쓴다
     };
     struct AddedShellElement {
         int id; int pid;
@@ -596,6 +605,25 @@ private:
     // Refine dedup maps
     std::map<std::tuple<int,int,int,int>, int> faceCenterNodeMap_;  // sorted 4-tuple → nodeId
     std::map<std::pair<std::pair<int,int>, int>, int> edgeThirdNodeMap_;  // (sorted(nA,nB), idx) → nodeId
+    // 1:3 면 안 절점(2026-12-22) — 사각 면의 넷 · 삼각 면의 무게중심. 멤버라야 `target_pids` 가 PID 마다 부르는 사이에도 두 파트가 나눠 쓰던 면의
+    //   절점이 하나다(전엔 사각 면 표가 applyRefine 지역 변수라 그 면에 겹친 절점 넷 — 두 파트가 그 자리에서 떨어졌다)
+    std::map<std::pair<std::tuple<int,int,int,int>, int>, int> faceInteriorNodeMap_;  // (sorted 4-tuple, 정본 차례의 자리) → nodeId
+    std::map<std::array<int,3>, int> triCenterNodeMap_;  // sorted 3 → nodeId
+    // refine 이 끝난 덱에서 할 말(2026-12-23) — PID · op 마다 나눠 부르므로 쓰기 앞에 한 번(warnRefineResult). 쪼갠 부모 → ratio ·
+    //   사면체 자식이 생긴 PID(재질축 — `_ORTHO` 요소는 뺀다)
+    std::unordered_map<int, int> refinedParents_;
+    std::set<int> refinedTetPids_;
+    // ★응집 솔리드(*SECTION_SOLID ELFORM ±19 ~ ±22)를 면 방향으로만 쪼갠 부모(2026-12-23 · 사용자 결정 「면 방향으로만 나눈다」)
+    std::set<int> refinedLayers_;
+    // pids 가운데 응집 솔리드 파트 — 섹션을 못 읽으면(없음 · 매개변수) *MAT_COHESIVE_* 재질로 알고 그 PID 를 byMaterial 에 담는다
+    std::set<int> cohesiveParts(const std::set<int>& pids, std::vector<int>& byMaterial) const;
+    // ★쪼갠 요소의 면을 절점으로 적은 세그먼트(*SET_SEGMENT · *LOAD_SEGMENT …)를 자식 면으로(2026-12-23 · 사용자 결정 「면도 같이 나눈다」 · 규칙은
+    //   refinesegs::split) — applyNewNodeRefs 처럼 처리가 끝날 때(단독 op 은 쓰기 앞) 부른다. 주 덱 · 덧붙인 블록만 고치고 말은 warnRefineResult 가 낸다
+    void applyRefineSegments();
+    std::vector<refinesegs::Cut> segmentCuts_;   // 아직 세그먼트를 보지 않은 부모
+    refinesegs::Report segmentReport_;
+    // 쪼개지 않은 요소(다른 ratio 로 쪼갠 이웃까지)가 쪼갠 모서리를 나눠 쓰면 — 매달린 절점 — [WARN] 한 줄 · AOPT 0 인 이방성 재질의 사면체 자식이면 한 줄
+    void warnRefineResult();
 
     // Elform downgrade tracking
     std::set<int> downgradeElementIds_;  // Element IDs that need downgrade (quadratic→linear)
@@ -899,6 +927,8 @@ private:
     std::string formatNodeLine(int id, double x, double y, double z, int fw) const;
     // 옮긴 절점을 다시 쓸 때 붙일 TC · RC 칸 — 리더가 그 줄에서 읽어 둔 값을 섹션 칸 폭으로(둘 다 0 이면 빈 문자열, 11-07).
     std::string nodeConstraintTail(int nodeId, int fw) const;
+    // 더한 절점의 *NODE 줄 — TC · RC 가 있으면 뒤 두 칸까지
+    std::string formatAddedNode(const AddedNode& an, int fw) const;
     std::string formatElementLine(const AddedElement& elem, int fw) const;
     std::string formatShellElementLine(const AddedShellElement& elem, int fw) const;
     bool isCommentLine(const std::string& line) const;

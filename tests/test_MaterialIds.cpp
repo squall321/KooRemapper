@@ -142,3 +142,18 @@ TEST(MaterialIds_주석은_1열의_달러_뿐이다) {
     ASSERT_TRUE(matids::defined(L).count(2) == 1);
     ASSERT_EQ(matids::maxId(L), 2);
 }
+
+// 재질축을 요소 절점 차례로 잡는 재질 — AOPT 0 · 빈 칸만 · 표에 있는 이방성 재질만(2026-12-23)
+TEST(MaterialIds_elementAxesMaterial_은_AOPT_0_인_이방성만) {
+    auto of = [](const std::string& kw, const std::string& title, const std::string& aopt, int mid) {
+        return matids::elementAxesMaterial(matDeckLines("*KEYWORD\n" + kw + "\n" + title + "         3   7.85E-9    1000.0    2000.0    3000.0       0.1       0.1       0.1\n"
+                                                        "$ 주석\n     500.0     500.0     500.0" + aopt + "\n       0.0       0.0       0.0\n       0.0       0.0       0.0\n*END\n"), mid);
+    };
+    ASSERT_EQ(of("*MAT_ORTHOTROPIC_ELASTIC", "", "       0.0", 3), std::string("*MAT_ORTHOTROPIC_ELASTIC"));
+    ASSERT_EQ(of("*MAT_002", "", "", 3), std::string("*MAT_002"));                       // 빈 칸 = 0
+    ASSERT_EQ(of("*MAT_ORTHOTROPIC_ELASTIC_TITLE", "9 zeta\n", "       0.0", 3), std::string("*MAT_ORTHOTROPIC_ELASTIC"));
+    ASSERT_TRUE(of("*MAT_ORTHOTROPIC_ELASTIC", "", "       2.0", 3).empty());
+    ASSERT_TRUE(of("*MAT_ORTHOTROPIC_ELASTIC", "", "      &opt", 3).empty());            // 수가 아니면 말하지 않는다
+    ASSERT_TRUE(of("*MAT_ELASTIC", "", "       0.0", 3).empty());
+    ASSERT_TRUE(of("*MAT_ORTHOTROPIC_ELASTIC", "", "       0.0", 4).empty());
+}

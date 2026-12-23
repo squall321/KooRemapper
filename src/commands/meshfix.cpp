@@ -2705,6 +2705,11 @@ int runMeshFix(const char* configPath, ConsoleOutput& console) {
     if (mesh.getNodeCount() == 0) {
         console.error("Load failed or empty mesh: " + cfg.model); return 1;
     }
+    if (!mesh.readerLostElements.empty()) {   // DF-14(2026-12-23) — 예전엔 잃은 사면체를 뺀 겉면으로 다시 짰다(rc 0)
+        console.error("입력 덱의 " + mesh.readerLossText() + " — 이대로 다시 짜면 그 요소가 빠진 겉면으로 짠다. " + mesh.readerLossAdvice() +
+                      " — 출력 파일을 쓰지 않았습니다: " + cfg.model);
+        return 1;
+    }
     if (const std::string w = KooRemapper::midorder::tet10OrderWarning(mesh); !w.empty()) console.warning(w);
     {
         int cnt=0;

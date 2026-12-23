@@ -270,3 +270,33 @@ TEST(Node_DefaultConstructor) {
     ASSERT_NEAR(n.position.y, 0.0, 1e-10);
     ASSERT_NEAR(n.position.z, 0.0, 1e-10);
 }
+
+// 리더가 표준 꼴로 돌려 담은 쐐기는 카드의 칸 차례로 되돌려 읽는다(2026-12-23 · 요소 좌표계는 카드의 N1 → N2 가 정한다)
+TEST(Mesh_cardNodes_돌려_담은_쐐기를_되돌린다) {
+    Mesh m;
+    const std::array<int, 8> card = {1, 2, 2, 3, 4, 5, 5, 6}, std_ = {3, 1, 2, 2, 6, 4, 5, 5};
+    Element w(7, 1, std_);
+    w.type = ElementType::PENTA6;
+    ASSERT_TRUE(m.cardNodes(w) == std_);      // 돌린 표지가 없으면 그대로
+    m.wedgeTurns[7] = 3;                      // N1 N2 N2 N3 꼴 — 세 칸
+    ASSERT_TRUE(m.cardNodes(w) == card);
+    w.type = ElementType::HEX8;               // 쐐기가 아니면 표지를 보지 않는다
+    ASSERT_TRUE(m.cardNodes(w) == std_);
+}
+
+// 리더가 잃은 요소의 글 — 겹친 번호와 모자란 카드를 갈라 말한다(DF-14)
+TEST(Mesh_readerLossText_겹침과_모자란_카드) {
+    Mesh m;
+    ASSERT_TRUE(m.readerLossText().empty());
+    m.readerLostElements[2] = 3;
+    ASSERT_TRUE(m.readerLossText().find("앞 정의 3개") != std::string::npos && m.readerLossText().find("모자란") == std::string::npos);
+    m.readerLostElements[5] = 1;
+    m.readerShortElements = 1;
+    m.readerShortFirstEid = 44;
+    const std::string t = m.readerLossText();
+    ASSERT_TRUE(t.find("앞 정의 3개") != std::string::npos && t.find("모자란 요소 카드 1개") != std::string::npos);
+    ASSERT_TRUE(t.find("첫 요소 44") != std::string::npos && t.find("PID 2, 5") != std::string::npos);
+    Mesh n;
+    n.inheritReaderLoss(m);
+    ASSERT_EQ(n.readerLossText(), t);
+}

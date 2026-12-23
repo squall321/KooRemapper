@@ -224,6 +224,10 @@ int runExtractSurface(const std::string& solidFile,
                  std::to_string(mesh.elements.size()) + " elements, " +
                  std::to_string(mesh.parts.size()) + " parts");
     if (const std::string w = KooRemapper::midorder::tet10OrderWarning(mesh); !w.empty()) console.warning(w);
+    if (!mesh.readerLostElements.empty()) {   // DF-14(2026-12-23) — 예전엔 잃은 요소의 면이 빠지고 그 이웃의 안쪽 면이 겉면으로 나갔다(rc 0)
+        console.error("입력 덱의 " + mesh.readerLossText() + " — 겉면을 바르게 셀 수 없다. " + mesh.readerLossAdvice() + " — 출력 파일을 쓰지 않았습니다: " + solidFile);
+        return 1;
+    }
 
     // ★새 셸 파트(2026-11-22 · 사용자 결정 「셸 섹션까지 지어 넣는다」 · 「thickness · --thickness · 새 번호면 필수」) — --output-pid 가 솔리드
     //   덱(인클루드까지)에 이미 있는 파트 번호면 멈춘다(예전엔 rc 0 으로 그 번호의 *PART 를 하나 더 썼다). 새 번호에는 *PART 와

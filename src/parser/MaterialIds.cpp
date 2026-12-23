@@ -300,5 +300,47 @@ std::string copyDefinition(const std::vector<std::string>& lines, int mid, int n
     return out;
 }
 
+std::string elementAxesMaterial(const std::vector<std::string>& lines, int mid) {
+    // 키워드 → AOPT 칸(묶음 안의 카드 차례 · 칸 차례, 1 부터) — Vol II R16
+    static const std::map<std::string, std::pair<size_t, size_t>> at = {
+        {"*MAT_ORTHOTROPIC_ELASTIC", {2, 4}}, {"*MAT_002", {2, 4}}, {"*MAT_ANISOTROPIC_ELASTIC", {3, 8}}, {"*MAT_002_ANIS", {3, 8}},
+        {"*MAT_ORTHOTROPIC_THERMAL", {2, 7}}, {"*MAT_021", {2, 7}}, {"*MAT_ORTHOTROPIC_THERMAL_FAILURE", {2, 7}}, {"*MAT_021_FAILURE", {2, 7}},
+        {"*MAT_ORTHOTROPIC_THERMAL_CURING", {2, 7}}, {"*MAT_021_CURING", {2, 7}}, {"*MAT_COMPOSITE_DAMAGE", {2, 5}}, {"*MAT_022", {2, 5}},
+        {"*MAT_TEMPERATURE_DEPENDENT_ORTHOTROPIC", {1, 3}}, {"*MAT_023", {1, 3}}, {"*MAT_HONEYCOMB", {3, 7}}, {"*MAT_026", {3, 7}},
+        {"*MAT_BARLAT_ANISOTROPIC_PLASTICITY", {3, 1}}, {"*MAT_033", {3, 1}}, {"*MAT_NONLINEAR_ORTHOTROPIC", {3, 6}}, {"*MAT_040", {3, 6}},
+        {"*MAT_ENHANCED_COMPOSITE_DAMAGE", {2, 5}}, {"*MAT_054", {2, 5}}, {"*MAT_055", {2, 5}}, {"*MAT_LAMINATED_COMPOSITE_FABRIC_SOLID", {3, 1}},
+        {"*MAT_058_SOLID", {3, 1}}, {"*MAT_COMPOSITE_FAILURE_SOLID_MODEL", {2, 5}}, {"*MAT_059_SOLID", {2, 5}},
+        {"*MAT_ANISOTROPIC_VISCOPLASTIC", {4, 1}}, {"*MAT_103", {4, 1}}, {"*MAT_DAMAGE_1", {4, 1}}, {"*MAT_104", {4, 1}},
+        {"*MAT_UNIFIED_CREEP_ORTHO", {3, 1}}, {"*MAT_115_O", {3, 1}}, {"*MAT_HILL_3R_3D", {4, 1}}, {"*MAT_122_3D", {4, 1}},
+        {"*MAT_MODIFIED_HONEYCOMB", {3, 7}}, {"*MAT_126", {3, 7}}, {"*MAT_ORTHOTROPIC_SMEARED_CRACK", {3, 4}}, {"*MAT_132", {3, 4}},
+        {"*MAT_TRANSVERSELY_ISOTROPIC_CRUSHABLE_FOAM", {3, 1}}, {"*MAT_142", {3, 1}}, {"*MAT_ANISOTROPIC_ELASTIC_PLASTIC", {5, 4}},
+        {"*MAT_157", {5, 4}}, {"*MAT_COMPOSITE_MSC", {2, 4}}, {"*MAT_COMPOSITE_MSC_DMG", {2, 4}}, {"*MAT_161", {2, 4}}, {"*MAT_162", {2, 4}},
+        {"*MAT_ANISOTROPIC_THERMOELASTIC", {4, 8}}, {"*MAT_189", {4, 8}}, {"*MAT_COMPOSITE_TABULATED_PLASTICITY_DAMAGE", {2, 5}},
+        {"*MAT_213", {2, 5}}, {"*MAT_4A_MICROMEC", {2, 1}}, {"*MAT_215", {2, 1}}, {"*MAT_CODAM2", {3, 7}}, {"*MAT_219", {3, 7}},
+        {"*MAT_ORTHOTROPIC_SIMPLIFIED_DAMAGE", {2, 4}}, {"*MAT_221", {2, 4}}, {"*MAT_CAZACU_BARLAT", {3, 1}}, {"*MAT_233", {3, 1}},
+        {"*MAT_LAMINATED_FRACTURE_DAIMLER_PINHO", {2, 4}}, {"*MAT_LAMINATED_FRACTURE_DAIMLER_CAMANHO", {2, 4}}, {"*MAT_261", {2, 4}},
+        {"*MAT_262", {2, 4}}, {"*MAT_TABULATED_JOHNSON_COOK_ORTHO_PLASTICITY", {3, 8}}, {"*MAT_264", {3, 8}}, {"*MAT_PAPER", {7, 1}},
+        {"*MAT_274", {7, 1}}, {"*MAT_ANISOTROPIC_HYPERELASTIC", {1, 3}}, {"*MAT_295", {1, 3}},
+    };
+    const Scan s = scan(lines);
+    const auto d = s.defs.find(mid);
+    if (d == s.defs.end()) return {};
+    const Block& blk = s.blocks[d->second.front().first];
+    const Set& set = blk.sets[d->second.front().second];
+    std::string kw = deckscan::kwBare(deckscan::keywordToken(lines[blk.keyword]));
+    if (kw.size() > 6 && kw.compare(kw.size() - 6, 6, "_TITLE") == 0) kw.resize(kw.size() - 6);
+    const auto it = at.find(kw);
+    if (it == at.end()) return {};
+    size_t card = 0;
+    for (size_t i = set.card1; i <= set.last; ++i) {
+        if (commentLine(lines[i]) || ++card != it->second.first) continue;
+        const auto f = deckscan::cardFields(lines[i], blk.width);
+        const std::string a = f.size() < it->second.second ? std::string() : deckscan::trim(f[it->second.second - 1]);
+        double v = 0;
+        return a.empty() || (carryover::realField(a, v) && v == 0) ? kw : std::string();
+    }
+    return {};
+}
+
 }  // namespace matids
 }  // namespace KooRemapper

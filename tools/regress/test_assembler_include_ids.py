@@ -131,7 +131,7 @@ def blockers(ids, kinds, extra_set_node=(), kw="*KEYWORD"):
     mx = lambda ns: max(ids.get(ns, {0}) or {0})
     L = [kw]
     nodes = [mx("NODE") + k for k in range(1, 9)]
-    if "mesh" in kinds:
+    if "mesh" in kinds or "cards" in kinds:   # cards — 요소 없이 절점 · 파트 · 섹션 · 재질만
         P, S, M, E = mx("PART") + 1, mx("SECTION") + 1, mx("MAT") + 1, mx("ELEMENT") + 1
         L.append("*NODE %")
         for k, nid in enumerate(nodes):
@@ -139,8 +139,9 @@ def blockers(ids, kinds, extra_set_node=(), kw="*KEYWORD"):
             L.append("%10d%16.6f%16.6f%16.6f" % (nid, x, y, z))
         L += ["*PART", "include blocker", "%10d%10d%10d" % (P, S, M),
               "*SECTION_SOLID", "%10d%10d" % (S, 1),
-              "*MAT_ELASTIC", "%10d%10s%10s%10s" % (M, "7.85E-9", "210000.", "0.3"),
-              "*ELEMENT_SOLID %", "%10d%10d" % (E, P) + "".join("%10d" % nodes[k] for k in (0, 1, 3, 2, 4, 5, 7, 6))]
+              "*MAT_ELASTIC", "%10d%10s%10s%10s" % (M, "7.85E-9", "210000.", "0.3")]
+        if "mesh" in kinds:
+            L += ["*ELEMENT_SOLID %", "%10d%10d" % (E, P) + "".join("%10d" % nodes[k] for k in (0, 1, 3, 2, 4, 5, 7, 6))]
     if "SECTION" in kinds and "mesh" not in kinds:
         L += ["*SECTION_SOLID", "%10d%10d" % (mx("SECTION") + 1, 1)]
     if "MAT" in kinds and "mesh" not in kinds:
@@ -304,9 +305,10 @@ def main():
     mdb = os.path.join(REPO, "materials", "material_db.json")
     asm = ["assemble"]
 
+    # 인클루드에 요소는 두지 않는다 — 파트를 적지 않은 czm 은 요소가 인클루드에만 있는 파트에서 멈춘다(2026-12-23 · 사용자 결정 「멈추고 말한다」)
     lane(binary, "czm", asm, two_hex,
          "base_model: @MODEL@\noutput: @OUT@\noperations:\n  - type: disconnect\n    mode: czm\n    target_pid: 0\n",
-         ["mesh"])
+         ["cards"])
     # mefem 의 관례 바닥은 「PID 최대 + 1000」 — 옛 커서가 정확히 그 번호를 낸다
     lane(binary, "mefem", asm, two_hex,
          "base_model: @MODEL@\noutput: @OUT@\noperations:\n  - type: disconnect\n    mode: mefem\n    target_pid: 0\n",

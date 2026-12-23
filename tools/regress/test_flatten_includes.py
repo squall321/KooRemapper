@@ -194,7 +194,7 @@ def main():
         finally:
             shutil.rmtree(d, ignore_errors=True)
 
-    print("[E 마스터 덱 + 다른 파트 인클루드 — 주 덱에 대상이 있으면 예전처럼 고치고 말한다]")
+    print("[E 마스터 덱 + 다른 파트 인클루드 — 파트를 적지 않은 op 은 멈추고(2026-12-23 · 사용자 결정) 적으면 고친다]")
     d = tempfile.mkdtemp(prefix="flt_e_")
     try:
         spec = specs["convert"]
@@ -209,11 +209,20 @@ def main():
                 9001, 7, "".join("%8d" % n for n in [9001, 9002, 9003, 9004, 9004, 9004, 9004, 9004]), 7, 1, 1))
         txt = open(os.path.join(d, "box.k")).read().replace("*END", "*INCLUDE\nother.k\n*END")
         open(os.path.join(d, "box.k"), "w").write(txt)
+        made = os.path.join(d, "box_hex20.k")
+        if os.path.exists(made):
+            os.remove(made)
         rc, out = run(binary, d, spec["cmds"][-1])
-        check("E-1 「모든 파트」 op 이 주 덱의 파트를 고친다(rc 0)", rc == 0 and os.path.exists(os.path.join(d, "box_hex20.k")),
-              [l for l in out.splitlines() if "ERROR" in l][:2])
-        check("E-2 인클루드 안의 파트(PID 7)는 고치지 않았다고 말한다",
-              "인클루드 안의 파트 1개(PID 7)는 고치지 않는다" in out, [l for l in out.splitlines() if "WARN" in l][:3])
+        err = [l for l in out.splitlines() if "ERROR" in l]
+        check("E-1 「모든 파트」 op — 인클루드에만 있는 파트가 있으면 rc 1 · 산출 없음", rc == 1 and not os.path.exists(made), (rc, err[:2]))
+        check("E-2 그 파트(PID 7)와 파일(other.k) · 두 길(flatten_includes · target_pid)을 말한다",
+              any(all(w in l for w in ("PID 7", "other.k", "flatten_includes: true", "target_pid")) for l in err), err[:2])
+        conf = os.path.join(d, spec["cmds"][-1].split()[-1])
+        body = open(conf, encoding="utf-8").read()
+        open(conf, "a", encoding="utf-8").write("\ntarget_pid: 1\n")
+        rc, out = run(binary, d, spec["cmds"][-1])
+        check("E-2b target_pid 로 주 덱의 파트를 적으면 고친다(rc 0)", rc == 0 and os.path.exists(made), [l for l in out.splitlines() if "ERROR" in l][:2])
+        open(conf, "w", encoding="utf-8").write(body)
         sp = specs["strip"]
         prep(sp, d)
         open(os.path.join(d, "strip.yaml"), "w").write(

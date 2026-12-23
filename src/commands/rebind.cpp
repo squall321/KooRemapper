@@ -171,16 +171,7 @@ bool loadDeck(const std::string& path, const char* role, Deck& d, std::string& e
     //   지으면 잃은 요소를 가리키는 카드가 남은 다른 족 요소의 새 번호로 옮겨지고(`*SET_SOLID` 의 1 → 셸의 새 번호) 잃은 요소의 절점 소속도
     //   빠진다 — 예전엔 그 산출을 rc 0 · 「다 묶었다」 로 냈다. 덱을 쓰는 op 은 KFileWriter 가 막지만 이 op 은 제 줄로 써서 빠져 있었다
     if (!d.mesh.readerLostElements.empty()) {
-        size_t total = 0, shown = 0;
-        std::string pids;
-        for (const auto& [pid, n] : d.mesh.readerLostElements) {
-            total += n;
-            if (shown++ < 5) pids += (pids.empty() ? "" : ", ") + std::to_string(pid);
-        }
-        if (d.mesh.readerLostElements.size() > 5) pids += " 외 " + std::to_string(d.mesh.readerLostElements.size() - 5) + "개";
-        err = std::string(role) + " 의 요소 번호가 겹쳐 리더가 앞 정의 " + std::to_string(total) + "개를 잃었다(잃은 요소의 PID " + pids +
-              ") — 요소 짝과 절점 소속을 믿을 수 없다. 솔리드 · 셸처럼 족을 건넌 겹침은 LS-DYNA 는 받지만 이 도구는 한 표로 읽는다 — 겹친 번호를"
-              " 옮긴 덱으로 다시 돌린다(info 가 겹친 블록을 짚는다): " + path;
+        err = std::string(role) + " 의 " + d.mesh.readerLossText() + " — 요소 짝과 절점 소속을 믿을 수 없다. " + d.mesh.readerLossAdvice() + ": " + path;
         return false;
     }
     // 2차 솔리드 — 리더가 절점 칸을 다 읽는다(2026-10-17) · 소속은 중간절점까지 본다. 칸이 모자란 카드가 든 덱만
