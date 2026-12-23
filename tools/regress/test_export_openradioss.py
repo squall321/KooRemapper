@@ -760,6 +760,11 @@ def lost(run):
     rc, o, _ = run(BASE + ["*NODE", text % (201, "1.5", 2, 3) + "%8s%8s" % ("x", "")])
     r = o.of("*NODE")[1]
     check("★TC 칸이 글자인 절점 — 구속 칸 없이 좌표만 적고 말한다", len(r) == 1 and len(r[0]) == 56 and [float(r[0][:8])] + [float(x) for x in cells(r[0][8:], 16)] == [201, 1.5, 2, 3] and run.cls("*NODE", 1) == "dropped" and "구속을 읽지" in run.why("*NODE", 1), r)
+    # 그 절점에 건 줄도 뺀다 — 하중은 starter 가 멈추고(오류 3026) 구속 · 속도는 말없이 지나간다
+    for kw, row in (("*LOAD_NODE_POINT", lambda n: f10(n, 3, 3, 1.0)), ("*BOUNDARY_SPC_NODE", lambda n: f10(n, 0, 1, 1, 1)), ("*INITIAL_VELOCITY_NODE", lambda n: f10(n, 0, 0, -5)), ("*BOUNDARY_PRESCRIBED_MOTION_NODE", lambda n: f10(n, 3, 2, 3, 1.5))):
+        rc, o, _ = run(BASE + CV + ["*NODE", text % (201, "1.x", 0, 0), kw, row(201), row(3)])
+        r = [int(cells(l)[0]) for l in first(o, kw)]
+        check("★못 읽은 절점에 건 %s 의 줄 — 빼고 dropped" % kw, r == [3] and run.cls(kw) == "dropped" and "절점 201" in run.why(kw), (r, run.why(kw)))
     # 삼각 셸 — 넷째 칸이 비었거나 0 이거나, 겹친 절점이 셋째 · 넷째가 아니다
     a, b, c = h[:3]
     for name, kw, row, more in (("넷째 칸이 없는", "*ELEMENT_SHELL", el(12, 3, a, b, c), []), ("넷째 칸이 0 인", "*ELEMENT_SHELL", el(12, 3, a, b, c, 0), []), ("뒤의 여덟 칸이 모두 0 인", "*ELEMENT_SHELL", el(12, 3, a, b, c, 0, 0, 0, 0, 0), []),

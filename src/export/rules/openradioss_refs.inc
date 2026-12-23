@@ -1,13 +1,16 @@
 // OpenRadioss 에 남기는 카드가 다른 카드를 가리키는 칸 — 가리키는 것이 낸 파일에 없으면 그 벌(또는 카드)을 뺀다. 그대로면 말없이 모델 전체에 걸리거나(속도 · 벽)
 // 사라지거나(강제 운동 · 절점 강체 · 스프링 방향) starter 가 멈춘다(모두 잼 — 2026-12-23).
 // {키워드(_TITLE · _ID 뗌 · 끝 '*' 는 머리 맞춤), 벌의 몇째 줄, 칸, 갈래, 벌의 줄 수(0 = 블록이 한 장)}. *BOUNDARY_SPC_ · _PRESCRIBED_MOTION_ 의 벌은 cardsWithId 가 센다
-// 갈래 — n 절점 세트 · p 파트 세트 · s 세그먼트 세트 · e 셸 세트 · g 초기 속도 생성의 STYP 대로 · f 곡선 · F 곡선(카드는 남기고 말만) · c 좌표계 · v 벡터 · b 상자 · o 스프링 방향(말만)
+// 갈래 — k 절점 · n 절점 세트 · p 파트 세트 · s 세그먼트 세트 · e 셸 세트 · g 초기 속도 생성의 STYP 대로 · f 곡선 · F 곡선(카드는 남기고 말만) · c 좌표계 · v 벡터 · b 상자 · o 스프링 방향(말만)
 {"*BOUNDARY_SPC_SET*", 0, 0, 'n', 1},
+{"*BOUNDARY_SPC_NODE*", 0, 0, 'k', 1},
 {"*BOUNDARY_SPC_*", 0, 1, 'c', 1},
+{"*BOUNDARY_PRESCRIBED_MOTION_NODE", 0, 0, 'k', 1},
 {"*BOUNDARY_PRESCRIBED_MOTION_SET", 0, 0, 'n', 1},
 {"*BOUNDARY_PRESCRIBED_MOTION*", 0, 3, 'f', 1},
 {"*BOUNDARY_PRESCRIBED_MOTION*", 0, 5, 'v', 1},
 {"*LOAD_NODE_SET", 0, 0, 'n', 1},
+{"*LOAD_NODE_POINT", 0, 0, 'k', 1},
 {"*LOAD_NODE_*", 0, 2, 'f', 1},
 {"*LOAD_NODE_*", 0, 4, 'c', 1},
 {"*LOAD_SEGMENT_SET", 0, 0, 's', 1},
@@ -31,6 +34,7 @@
 {"*INITIAL_VELOCITY", 0, 4, 'c', 0},
 {"*INITIAL_VELOCITY_GENERATION", 0, 0, 'g', 2},
 {"*INITIAL_VELOCITY_GENERATION", 0, 7, 'c', 2},
+{"*INITIAL_VELOCITY_NODE", 0, 0, 'k', 1},
 {"*INITIAL_VELOCITY_RIGID_BODY", 0, 7, 'c', 1},
 {"*CONSTRAINED_NODAL_RIGID_BODY*", 0, 2, 'n', 0},
 {"*CONSTRAINED_NODAL_RIGID_BODY*", 0, 1, 'c', 0},

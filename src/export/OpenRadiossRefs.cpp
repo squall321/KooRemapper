@@ -451,6 +451,7 @@ void OrWriter::refs(Ledger& led) {
     }
     // 가리키는 것이 낸 파일에 없으면 까닭, 있으면 빈 글자
     auto lost = [&](char k, int id) -> std::string {
+        if (k == 'k') return m_.node(id) || m_.joinedKept.count(id) ? std::string() : std::string(kDeckFault) + "절점 " + std::to_string(id) + " 이 덱에 없거나 읽지 못한 줄이다";
         static const std::map<char, std::pair<Set::Kind, const char*>> kinds = {{'n', {Set::Kind::Node, "세트 "}}, {'p', {Set::Kind::Part, "세트 "}}, {'s', {Set::Kind::Segment, "세트 "}}, {'e', {Set::Kind::Shell, "세트 "}}};
         static const std::map<char, const char*> names = {{'f', "곡선 "}, {'c', "좌표계 "}, {'v', "벡터 "}, {'o', "스프링 방향 "}, {'b', "상자 "}};
         bool there = false, known = false;
