@@ -25,7 +25,10 @@ const Target* findTarget(const std::string& name) {
     return nullptr;
 }
 
-const char* const kModelOnly = "이 대상은 이 해석 종류를 풀지 못한다. 모델만 옮겼다";
+std::string modelOnlyWhy(const Model& m) {
+    if (!m.deck.analysisUnread.empty()) return "해석 종류를 정하는 칸(" + m.deck.analysisUnread + ")을 읽지 못했다. 모델만 옮겼다";
+    return "이 대상은 이 해석 종류를 풀지 못한다. 모델만 옮겼다";
+}
 
 bool modelOnly(const Target& t, const Model& m) { return std::find(t.cannot.begin(), t.cannot.end(), m.deck.analysis) != t.cannot.end(); }
 

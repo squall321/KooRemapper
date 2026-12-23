@@ -932,8 +932,10 @@ def section_k(binary, wd):
              ("구조 해석", end + "*CONTROL_SOLUTION\n" + c(0) + "\n", "explicit")]
     implicit = {"implicit static", "implicit dynamic", "eigenvalue", "thermal"}
     cannot = {"openradioss": implicit | {"explicit-implicit mixed"}, "ansys": {"explicit", "explicit-implicit mixed"}, "abaqus": {"explicit-implicit mixed"}, "gmsh": set()}
-    said = "이 대상은 이 해석 종류를 풀지 못한다. 모델만 옮겼다"
     for name, cards, kind in cases:
+        # 종류를 정하는 칸이 변수면 풀지 못하는 해석이 아니라 읽지 못한 칸을 말한다
+        var = "&flag" in cards
+        said = "해석 종류를 정하는 칸(IMFLAG &flag)을 읽지 못했다. 모델만 옮겼다" if var else "이 대상은 이 해석 종류를 풀지 못한다. 모델만 옮겼다"
         write(os.path.join(wd, "d.k"), body + cards + "*END\n")
         for t, no in cannot.items():
             rc, out, m, rep = run(binary, wd, t)
@@ -945,7 +947,7 @@ def section_k(binary, wd):
             check("K-1 ★%s · %s — 해석 종류를 읽고 풀지 못할 때만 말한다" % (name, t), (a["type"], a["model_only"], a["note"]) == (kind, only, said if only else None) and
                   list(rep)[0] == "analysis" and (said + "(" in out) == only and ("MODEL ONLY" in text) == only and (not only or rc == 3), (rc, a, out))
             if only:
-                check("K-2 %s · %s — 파일 머리의 맨 앞 줄이 그 말이다" % (name, t), "MODEL ONLY" in first[0] and "(%s)" % kind in first[0] and first[0].isascii(), first)
+                check("K-2 %s · %s — 파일 머리의 맨 앞 줄이 그 말이다" % (name, t), "MODEL ONLY" in first[0] and "(%s)" % ("IMFLAG &flag" if var else kind) in first[0] and first[0].isascii(), first)
                 k = kws(rep)
                 check("K-3 %s · %s — 끝 시각 카드가 못 옮김이고 까닭이 그 말이다" % (name, t), k["*CONTROL_TERMINATION"]["dropped"] == 1 and k["*CONTROL_TERMINATION"]["why"] == [said], k["*CONTROL_TERMINATION"])
             if t == "openradioss":

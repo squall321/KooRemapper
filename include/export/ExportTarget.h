@@ -40,7 +40,7 @@ struct Target {
 };
 inline constexpr const char* kSecondMark = "! KooRemapper export_solver load file";      // 둘째 파일의 첫 줄 — 하중이 없어진 덱을 다시 낼 때 앞 실행이 남긴 것을 이 줄로 알아보고 지운다
 bool modelOnly(const Target& t, const Model& m);     // 덱의 해석이 t.cannot 에 드는가
-extern const char* const kModelOnly;                 // 그때 보고와 화면에 적는 말(사용자 결정 2026-12-22 의 글)
+std::string modelOnlyWhy(const Model& m);            // 그때 보고와 화면에 적는 말(사용자 결정 2026-12-22 의 글) — 종류를 읽지 못한 덱이면 그 칸을 말한다
 
 const Target& abaqusTarget();        // AbaqusTarget.cpp
 const Target& ansysTarget();         // AnsysTarget.cpp

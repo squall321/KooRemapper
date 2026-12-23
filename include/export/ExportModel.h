@@ -123,6 +123,7 @@ struct Deck {
     size_t afterEndBlocks = 0;                 // 첫 *END 뒤의 키워드 수(LS-DYNA 가 읽지 않는다 — 내보내지 않는다)
     std::string title;                         // *TITLE 줄
     Analysis analysis = Analysis::None;
+    std::string analysisUnread;                // 해석 종류를 정하는 칸인데 읽지 못한 것(「IMFLAG &imf」) — 비어 있지 않으면 analysis 는 Mixed 다
 };
 
 // *NODE 의 TC · RC 칸 — 구속한 병진 · 회전(1 x · 2 y · 3 z · 4 xy · 5 yz · 6 zx · 7 모두)

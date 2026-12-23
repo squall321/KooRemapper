@@ -87,6 +87,11 @@ void Ledger::drop(int block, const std::string& why) {
     entries_[static_cast<size_t>(block)].why = {why};
 }
 
+void Ledger::unused(int block, const std::string& why) {
+    if (block < 0 || static_cast<size_t>(block) >= entries_.size()) return;
+    if (Entry& e = entries_[static_cast<size_t>(block)]; e.cls == Cls::Ignored) e.why = {why};
+}
+
 void Ledger::wrote(int block, size_t n) {
     if (block >= 0 && static_cast<size_t>(block) < entries_.size()) entries_[static_cast<size_t>(block)].wrote += n;
 }

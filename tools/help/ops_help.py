@@ -2396,7 +2396,7 @@ strict: false            # true = 근사 · 못 옮김이 하나라도 있으면
           "★풀지 못하는 해석(2026-12-22 · 사용자 결정) — 암시(정적 · 동적) · 고유치 · 열 덱을 OpenRadioss 로, 명시 덱을 ANSYS 로 내면 메시 · 재질 · 구속 · 접촉은",
           "  옮기고 해석 설정과 끝 시각은 뺀다. 파일 머리와 보고 맨 앞(analysis.note)에 「이 대상은 이 해석 종류를 풀지 못한다. 모델만 옮겼다」 · rc 3",
           "  종류는 *CONTROL_TERMINATION · *CONTROL_IMPLICIT_GENERAL(IMFLAG) · _DYNAMICS · _EIGENVALUE · *CONTROL_SOLUTION 으로 읽는다(analysis.type).",
-          "  명시와 암시를 오가는 덱은 Abaqus 에도 그렇게 말한다. 끝 시각이 없는 조각 덱(none)에는 말하지 않는다",
+          "  명시와 암시를 오가는 덱은 Abaqus 에도 그렇게 말한다. IMFLAG · NEIG 가 &변수면 그 칸을 읽지 못했다고 말한다. 끝 시각이 없는 조각 덱(none)에는 말하지 않는다",
           "★받지 못하는 재질(2026-12-22 · 사용자 결정) — OpenRadioss 는 그 카드의 밀도 · E · 푸아송비로 같은 번호의 *MAT_ELASTIC 을 넣고 그 카드를 dropped 로",
           "  말한다(값은 target_detail.elastic_substitutes). 값을 읽을 수 없으면 쓰지 않는다(rc 1). 섹션(PERI · EFG · SPG)은 여느 솔리드(ELFORM 1)로",
           "★유리(페리다이나믹스 — *SECTION_SOLID_PERI · ELFORM 48 · *MAT_ELASTIC_PERI)는 네 대상 모두 같은 자리 절점을 파트 안에서 합쳐 이어진 메시로 낸다",

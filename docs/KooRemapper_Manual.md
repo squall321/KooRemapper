@@ -9142,10 +9142,10 @@ UG = Abaqus Analysis User's Guide 2016, ER = ANSYS Element Reference 18.2, gmsh 
 | `implicit static` · `implicit dynamic` | IMFLAG 1 · `*CONTROL_IMPLICIT_DYNAMICS` 의 IMASS 가 0 이 아니면 동적 | 모델만 | 푼다 | 푼다 |
 | `eigenvalue` | IMFLAG 1 이고 `*CONTROL_IMPLICIT_EIGENVALUE` 의 NEIG 가 양수(끝 시각 0 이어도) | 모델만 | 푼다 | 푼다 |
 | `thermal` | `*CONTROL_SOLUTION` 의 SOLN 1 | 모델만 | 푼다 | 푼다 |
-| `explicit-implicit mixed` | IMFLAG 2 · 4 · 5 · 6 · 곡선 · 읽지 못한 값 | 모델만 | 모델만 | 모델만 |
+| `explicit-implicit mixed` | IMFLAG 2 · 4 · 5 · 6 · 곡선 · 읽지 못한 IMFLAG 나 NEIG(`&변수`) | 모델만 | 모델만 | 모델만 |
 
 - 보고의 첫 칸 `analysis` 가 종류(`type`) · 모델만 옮겼나(`model_only`) · 그 말(`note`)이다. 파일 머리의 첫 줄은 같은 말의 영문(`MODEL ONLY - …` — 머리는 ASCII 다)이고, Gmsh 는
-  솔버가 아니라 말하지 않는다.
+  솔버가 아니라 말하지 않는다. IMFLAG 나 NEIG 가 `&변수` 라 종류를 모르는 덱은 「해석 종류를 정하는 칸(IMFLAG &imf)을 읽지 못했다. 모델만 옮겼다」 로 말한다.
 - OpenRadioss 에서는 `*CONTROL_TERMINATION` 과 `*CONTROL_TIMESTEP` 을 뺀다. 하중 · 감쇠 · 출력 요청은 모델과 함께 남는다. 끝 시각이 없으면 starter 가 짓는 engine 파일에 `/RUN` 이
   없어 engine 이 멈추므로(재 봄) 끝 시각을 스스로 적어야 돈다.
 - 「푼다」 는 그 솔버가 그 종류를 풀 수 있다는 뜻이다 — Abaqus · ANSYS 로 가는 해석 설정은 54.8 이다. 열 해석의 설정은 옮기지 않는다(`dropped`).
@@ -9256,7 +9256,7 @@ UG = Abaqus Analysis User's Guide 2016, ER = ANSYS Element Reference 18.2, gmsh 
 | `*LOAD_BODY_X` · `Y` · `Z` · `VECTOR` · `PARTS` | `*DLOAD, GRAV`(방향을 뒤집는다 — LS-DYNA 는 기준틀의 가속이다) | 하중 파일의 `ACEL`(부호 그대로) · `CMACEL` |
 | `*MAT_RIGID` 파트 · `*CONSTRAINED_RIGID_BODIES`(`_SET`) | `*RIGID BODY, ELSET=` + 새 기준 절점(근사) | 새 파일럿 절점(TARGE170) + CONTA175 다점 구속(근사) |
 | `*CONSTRAINED_NODAL_RIGID_BODY`(`_SPC` · `_TITLE`) | `*RIGID BODY, PIN NSET= · TIE NSET=`(회전이 있는 절점은 TIE) | 같은 파일럿 구속 |
-| `*CONSTRAINED_EXTRA_NODES_SET` · `_NODE` | 그 강체의 `PIN NSET` · `TIE NSET` 에 더한다 | 그 강체의 파일럿 구속에 더한다 |
+| `*CONSTRAINED_EXTRA_NODES_SET` · `_NODE` | 그 강체의 `PIN NSET` · `TIE NSET` 에 더하고 `POSITION=INPUT` 으로 둔다(Abaqus 가 다시 셈하는 무게중심에는 더한 절점의 질량 몫이 들지 않는다 — UG 2.4.1) | 그 강체의 파일럿 구속에 더한다 |
 | `*CONSTRAINED_NODE_SET` · `*CONSTRAINED_TIED_NODES_FAILURE`(깨짐은 버린다 — 근사) | `*EQUATION` | `CE` |
 | `*CONSTRAINED_INTERPOLATION`(병진 셋을 쓰는 독립 절점) | `*EQUATION` — 무게 최소 제곱의 강체 운동(작은 회전 · 근사) | `CE` |
 | `*CONTACT_TIED_NODES_TO_SURFACE` · `_SURFACE_TO_SURFACE` · `_SHELL_EDGE_TO_SURFACE` 와 `_OFFSET` 갈래 | `*TIE, TIED NSET=` — 우리가 고른 절점만 | CONTA175 다점 구속(MPC) + TARGE170 |
@@ -9268,7 +9268,8 @@ UG = Abaqus Analysis User's Guide 2016, ER = ANSYS Element Reference 18.2, gmsh 
 
 - 시간 곡선 — LS-DYNA 는 곡선 밖이 0 이고 Abaqus 는 마지막 값을 이어 간다. 끝 시각보다 먼저 끝나는 곡선의 뒤와 0 보다 늦게 시작하는 곡선의 앞에 0 점을 붙인다. BIRTH · AT 은 그만큼 민 곡선이다
   (BIRTH 앞에는 0 으로 붙잡혀 근사). 정적 해석의 속도 · 가속도는 적분한 변위로 적는다. ANSYS 의 표는 곡선에 배율을 먹인 값이다.
-  끝 시각(`*CONTROL_TERMINATION`)은 카드 차례와 상관없이 먼저 읽고, 같은 해석 카드가 둘이면 뒤의 것만 쓴다. 끝 시각을 모르거나 `&변수` 면 DEATH · TF 가 있는 카드를 「끝까지 켜져 있다」 고 짐작하지 않고
+  끝 시각(`*CONTROL_TERMINATION`)은 카드 차례와 상관없이 먼저 읽고, 같은 해석 카드가 둘이면 뒤의 것만 쓰고 앞의 것을 `approx` 로 말한다 — 뒤의 IMFLAG 0 이나 끝 시각 0 이
+  이긴 덱도 그렇다. 데이터 줄이 없는 카드는 겹친 것으로 세지 않는다. 끝 시각을 모르거나 `&변수` 면 DEATH · TF 가 있는 카드를 「끝까지 켜져 있다」 고 짐작하지 않고
   `dropped` 로 말하며 스텝을 쓰지 않는다. 동적 암시 덱의 `*AMPLITUDE` 에는 `SMOOTH=0.` 을 적는다 — Abaqus 의 기본(0.25)은 꺾인 점을 둥글린다.
 - 초기 속도 — 절점마다 마지막 카드가 이기고 `_NODE` 가 늘 이긴다. 강체는 절점의 운동량에서 무게중심의 속도와 각속도를 셈한다(LS-DYNA 와 같은 길). 정적 · 고유치 덱에서는 `ignored` 다.
 - 압력 — 세그먼트의 감김이 요소의 바깥 법선과 반대면 부호를 뒤집는다(Abaqus — 표면 이름 끝의 R). 옮긴 요소의 면이 아닌 세그먼트는 빼고 수를 말한다.

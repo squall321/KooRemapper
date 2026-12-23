@@ -166,15 +166,17 @@ struct Planner {
             const int bi = static_cast<int>(b);
             const bool ending = kw == "*CONTROL_TERMINATION", solution = kw == "*CONTROL_IMPLICIT_SOLUTION";
             if (!ending && !solution && kw != "*CONTROL_IMPLICIT_GENERAL" && kw != "*CONTROL_IMPLICIT_AUTO" && kw != "*CONTROL_IMPLICIT_DYNAMICS" && kw != "*CONTROL_IMPLICIT_EIGENVALUE") continue;
-            if (d.cards[b].data.empty()) continue;
+            if (d.cards[b].data.empty()) { if (last.count(kw)) d.led.unused(bi, "데이터 줄이 없는 카드라 쓰지 않았다 — 데이터가 있는 같은 카드를 썼다"); continue; }
             std::string bad;
             const Row r = d.row(b, 0, &bad);
             const double first = r(0);
-            if (kind == Analysis::None || (kind == Analysis::Explicit && !ending)) continue;              // 규칙이 뜻 없음으로 말한다
+            const bool idle = kind == Analysis::None || (kind == Analysis::Explicit && !ending);
+            // 규칙이 뜻 없음으로 말한다 — 뒤의 카드가 이겨서 그 해석이 된 덱이면 앞 카드(암시로 켜는 IMFLAG · 끝 시각)는 아래에서 말한다
+            if (idle && (last.at(kw) == b || (first == 0 && bad.empty()) || (!ending && kw != "*CONTROL_IMPLICIT_GENERAL"))) continue;
             if (last.at(kw) != b) { d.used(bi); d.near(bi, "뒤에 같은 카드가 또 있다 — 뒤의 것을 썼다(LS-DYNA 가 어느 쪽을 쓰는지는 매뉴얼에 없다)"); continue; }
-            if (!plan.step) { d.lost(bi, kind == Analysis::Thermal ? "열 해석은 옮기지 않는다" : t.step && !unread.empty() ? "끝 시각을 읽지 못해 스텝을 쓰지 않았다 — " + unread : kModelOnly); continue; }
+            if (!plan.step) { d.lost(bi, kind == Analysis::Thermal ? "열 해석은 옮기지 않는다" : t.step && !unread.empty() ? "끝 시각을 읽지 못해 스텝을 쓰지 않았다 — " + unread : modelOnlyWhy(m)); continue; }
             if (ending) {
-                if (kind == Analysis::Eigen && plan.end <= 0) { d.say(bi, Cls::Ignored, "고유치 해석이라 끝 시각이 쓰이지 않는다"); continue; }
+                if (kind == Analysis::Eigen && plan.end <= 0) { d.led.unused(bi, "고유치 해석이라 끝 시각이 쓰이지 않는다"); continue; }
                 d.used(bi);
                 if (r(1) != 0 || r(2) != 0 || r(3) != 0 || (r(4) != 0 && r(4) != 1e8)) d.near(bi, "안전 멈춤(ENDCYC · DTMIN · ENDENG · ENDMAS)은 옮기지 않았다 — 걸리는 해석이면 LS-DYNA 가 더 일찍 멈춘다");
                 if (r(5) != 0) d.near(bi, "풀지 않고 끝내는 스위치(NOSOL " + real(r(5)) + ")는 옮기지 않았다");

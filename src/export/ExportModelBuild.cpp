@@ -833,23 +833,30 @@ bool Builder::readMesh(std::string& why) {
 
 // 덱이 시키는 해석의 종류. 근거는 Vol_I — ENDTIM 110603 · IMFLAG 97379-97391 · IMASS 95446-95469 · NEIG 96347(양수면 시각 0 에서 고유치를 세고 끝난다) · SOLN 109113
 void Builder::readAnalysis() {
-    // 그 카드의 field 째 값 — 카드가 없으면 none, 읽을 수 없으면(&변수 …) unread
-    auto value = [&](const char* kw, size_t field, double none, double unread) {
+    // 그 카드의 field 째 값 — 카드가 없으면 none, 읽을 수 없으면(&변수 …) unread. said 는 읽지 못한 글(읽었으면 빈 글)
+    auto value = [&](const char* kw, size_t field, double none, double unread, std::string* said = nullptr) {
         double v = none;
         for (const Block& b : m.deck.blocks)
             if (b.keyword == kw && b.begin != b.end)
                 if (const auto d = dataOf(b); !d.empty()) {
                     const auto f = cardcut::cut(L()[d[0]], cardWidth(b)).f;
                     const std::string t = field < f.size() ? deckscan::trim(f[field]) : std::string();
-                    if (t.empty()) v = 0;
-                    else if (!carryover::realField(t, v)) v = unread;
+                    const bool read = t.empty() || carryover::realField(t, v);
+                    if (!read) v = unread;
+                    else if (t.empty()) v = 0;
+                    if (said) *said = read ? std::string() : t;
                 }
         return v;
     };
-    const double end = value("*CONTROL_TERMINATION", 0, -1, 1), flag = value("*CONTROL_IMPLICIT_GENERAL", 0, 0, 2);
+    std::string imflag, neig;
+    const double end = value("*CONTROL_TERMINATION", 0, -1, 1), flag = value("*CONTROL_IMPLICIT_GENERAL", 0, 0, 2, &imflag);
+    const double modes = flag == 1 ? value("*CONTROL_IMPLICIT_EIGENVALUE", 0, 0, 0, &neig) : 0;
     Analysis& a = m.deck.analysis;
     if (end < 0) return;
-    if (flag == 1 && value("*CONTROL_IMPLICIT_EIGENVALUE", 0, 0, 0) > 0) a = Analysis::Eigen;
+    if (!imflag.empty() || !neig.empty()) {                  // 종류를 모른다 — 모델만 옮기고 그 칸을 말한다
+        a = Analysis::Mixed;
+        m.deck.analysisUnread = imflag.empty() ? "NEIG " + neig : "IMFLAG " + imflag;
+    } else if (modes > 0) a = Analysis::Eigen;
     else if (end == 0) return;
     else if (value("*CONTROL_SOLUTION", 0, 0, 0) == 1) a = Analysis::Thermal;
     else if (flag == 0) a = Analysis::Explicit;
