@@ -814,14 +814,11 @@ async def _execute(job_id: str) -> None:
 
         # 개행 왕복 대조용 — 이 잡이 **덮어쓰기 전** 메타다. 디스크는 곧 바뀌지만 DB 행은
         # `_register_file` 이 갱신하기 전까지 옛 값을 들고 있으므로, 여기서 떠 두면 된다.
-        nl_before = {
-            f.filename: (f.meta or {})
-            for f in (
-                await db.execute(
-                    select(SessionFile).where(SessionFile.session_id == session.id)
-                )
-            ).scalars()
-        }
+        # 칸만 읽는다 — 행 객체를 잡이 도는 내내 들고 있으면 뒤의 읽기가 옛 값을 돌려준다.
+        rows_before = (await db.execute(select(SessionFile.filename, SessionFile.meta, SessionFile.kind)
+                                        .where(SessionFile.session_id == session.id))).all()
+        nl_before = {name: (meta or {}) for name, meta, _ in rows_before}
+        inputs_before = {name for name, _, kind in rows_before if kind == "input"}
 
         # 바이너리가 도는 동안 읽기 트랜잭션을 열어 두지 않는다 — 위 SELECT 가 연 트랜잭션이 잡 시간(최대 job_timeout_sec) 내내
         # 열려 있으면 바뀐 것 목록이 그 시작 시각에서 멈춘다(열린 트랜잭션의 울타리 — changes/services.py 머리글).
@@ -931,6 +928,11 @@ async def _execute(job_id: str) -> None:
             job.error_summary = f"exit {exit_code}: {tail}".strip()
         await db.commit()
         logger.info("job %s %s (exit=%s, %d outputs)", job_id, job.status, exit_code, len(output_ids))
+        if inputs_before & set(changed):
+            # 산출 이름이 다른 입력 파일과 같았다 — 그 파일은 이제 산출이라 입력에서 빠졌다(파일 행의 잠금이 풀린 뒤에 따로 — 잠금 차례는 세션 행이 먼저다)
+            from app.modules.sessions.services import touch_inputs
+            await touch_inputs(db, session.id)
+            await db.commit()
         if job.operation == export_solver.OPERATION:
             # 하중이 없어진 덱이면 바이너리가 앞 실행의 하중 파일(<산출>_loads.inp)을 지운다 — 그 행도 지운다(남으면 목록에는 있고 받으면 410)
             from app.modules.sessions.services import delete_file

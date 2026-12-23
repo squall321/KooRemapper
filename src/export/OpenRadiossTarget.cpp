@@ -476,12 +476,46 @@ void OrWriter::quadratic(size_t b, Ledger& led) {
     rewrites_.push_back(kw + " 2차 요소 " + std::to_string(done) + " 개를 꼭짓점 요소로");
 }
 
+// 묶임이 사라지는 접촉은 못 옮김이지만 접촉 자체는 남긴다(rules 의 까닭)
+bool OrWriter::stays(size_t b, const Ledger& led) const {
+    const std::string& kw = B(b).keyword;
+    const Rule* r = led.entries()[b].rule;
+    return r && (r->cls == Cls::Exact || r->cls == Cls::Approx || (starts(kw, "*CONTACT_AUTOMATIC_") && kw.find("_TIE") != std::string::npos) || std::any_of(std::begin(kKeep), std::end(kKeep), [&](const char* k) { return kw == k; }));
+}
+
+// 정의가 어디에도 없는 변수를 쓰는 카드를 블록째 뺀다(사용자 결정 2026-12-23) — 남기면 starter 가 말없이 0 으로 읽는다. 규칙이 어차피 옮기지 않는 카드는 까닭에 이름만 보탠다
+void OrWriter::undefinedCards(Ledger& led) {
+    const auto& all = m_.deck.undefined;
+    for (size_t b = 0; b < out_.size() && !all.empty(); ++b) {
+        const auto rows = cardsOf(b);
+        std::set<std::string> names;
+        std::set<size_t> hit;
+        for (auto it = all.lower_bound(B(b).begin); it != all.end() && it->first < B(b).end; ++it) {
+            if (std::find(rows.begin(), rows.end(), it->first) == rows.end() && it->first != dataOf(b)[0]) continue;      // 둘째 벌부터의 제목 줄 — 첫 줄은 읽는 쪽이 ID 칸만 보았다
+            names.insert(it->second.begin(), it->second.end());
+            hit.insert(it->first);
+        }
+        if (names.empty()) continue;
+        const int bi = static_cast<int>(b);
+        const std::string why = kDeckFault + undefinedWhy(names);
+        if (!stays(b, led)) { led.mark(bi, Cls::Dropped, why); continue; }
+        const auto cards = cardGroups(b);
+        const auto rest = std::count_if(cards.begin(), cards.end(), [&](const auto& c) { return std::none_of(c.begin(), c.end(), [&](size_t j) { return hit.count(j) != 0; }); });
+        led.drop(bi, why + " — 이 카드를 옮기지 않았다" + (rest ? "(같은 블록의 다른 카드 " + std::to_string(rest) + " 장도 함께 빠졌다)" : ""));
+        std::string ids;
+        for (const auto& n : names) ids += (ids.empty() ? "" : ", ") + n.substr(0, n.find('('));
+        leaveOut(b, "it uses parameters that are not defined: " + ids);
+        undefined_[b] = names;
+    }
+    if (!undefined_.empty()) undefinedCurves(led);
+}
+
 // 변수 정의 — 값은 쓰인 자리에 이미 적었다(DeckParameters.cpp). starter 는 _MUTABLE · _NOECHO · _TYPE 을 거절하고, max · min · mod 를 0 으로 · 정수 나눗셈을 실수로 풀고,
 // 인클루드마다 다른 지역 변수를 값 하나로 읽으며, 정의가 없는 변수는 말없이 0 으로 읽는다(재 봄 2026-12-23). 풀지 못한 참조가 남았을 때만 읽히는 꼴의 정의를 남긴다
 void OrWriter::parameters(Ledger& led) {
     for (size_t b = 0; b < out_.size(); ++b) {
         const std::string& kw = B(b).keyword;
-        if (B(b).begin == B(b).end || !starts(kw, "*PARAMETER") || kw == "*PARAMETER_DUPLICATION") continue;
+        if (B(b).begin == B(b).end || !starts(kw, "*PARAMETER") || kw == "*PARAMETER_DUPLICATION" || undefined_.count(b)) continue;
         const int bi = static_cast<int>(b);
         if (!m_.deck.parametersLeft) {
             leaveOut(b, "its values are written where they are used");
@@ -1190,10 +1224,22 @@ std::string OrWriter::checkParts(Ledger& led) {
         return std::make_pair(mat && out_[static_cast<size_t>(mat->block)].keep, sec != m_.sections.end() && sec->second.block >= 0 && out_[static_cast<size_t>(sec->second.block)].keep);
     };
     for (size_t b = 0; b < out_.size(); ++b)
-        if (B(b).keyword == "*PART") {
+        if (B(b).keyword == "*PART" && !undefined_.count(b)) {
             const auto d = dataOf(b);
             for (size_t i = 1; i < d.size(); i += 2) if (unread(cut(b, d[i]), 0)) { open_.insert('P'); open_.insert('R'); }      // 번호를 풀지 못한 변수로 적은 파트
         }
+    // 정의 없는 변수를 써서 뺀 파트 · 섹션 · 재질 카드가 요소의 것이면 그 요소가 서지 않는다
+    std::string empty;
+    size_t bare = 0;
+    auto stripped = [&](int pid, int block) {
+        const auto u = undefined_.find(static_cast<size_t>(std::max(block, 0)));
+        if (block < 0 || u == undefined_.end() || out_[u->first].keep) return false;
+        if (++bare <= 10) empty += (empty.empty() ? "" : ", ") + std::string("파트 ") + std::to_string(pid) + "(" + B(u->first).keyword + " 의 " + joined(u->second) + ")";
+        return true;
+    };
+    int unnamed = -1;                       // 번호가 그런 변수인 *PART
+    for (const auto& [b, names] : undefined_)
+        if (starts(B(b).keyword, "*PART")) { const auto d = dataOf(b); for (size_t i = 1; i < (B(b).keyword == "*PART" ? d.size() : std::min<size_t>(d.size(), 2)); i += 2) if (unread(cut(b, d[i]), 0)) unnamed = static_cast<int>(b); }
     std::set<int> noEos;                    // EOSID 를 0 으로 적을 파트
     for (const auto& [pid, p] : m_.parts) {
         const bool has = used.count(pid) != 0;
@@ -1201,6 +1247,7 @@ std::string OrWriter::checkParts(Ledger& led) {
             for (const auto& [eb, k] : used[pid]) led.mark(eb, Cls::Approx, "이 요소의 *PART 카드가 있는지 확인하지 못했다 — 번호를 풀지 못한 변수로 적은 *PART 가 있다");
             continue;
         }
+        if (p.block < 0 && stripped(pid, unnamed)) continue;
         if (p.block < 0) {                  // *PART 카드가 없는 요소
             for (const auto& [eb, k] : used[pid])
                 led.mark(eb, Cls::Dropped, (meshDeck(m_) ? "" : kDeckFault) + std::string("*PART 카드가 덱에 없는 요소 ") + std::to_string(k) + " 개(PID " + std::to_string(pid) + ") — starter 가 읽지 못한다(오류 402)");
@@ -1208,10 +1255,12 @@ std::string OrWriter::checkParts(Ledger& led) {
             noSection_.push_back(pid);
             continue;
         }
+        if (has && !flow_.count(pid) && stripped(pid, p.block)) continue;
         if (!out_[static_cast<size_t>(p.block)].keep) continue;
         if (flow_.count(pid)) { gone_.insert(pid); continue; }
         if (p.composite) {
             if (!has) continue;
+            for (const Ply& y : p.plies) if (const Material* k = material(y.mid); k && stripped(pid, k->block)) break;
             for (const int mid : plies_[p.block])
                 if (!material(mid)) {
                     noMaterial_.push_back(pid);
@@ -1229,6 +1278,7 @@ std::string OrWriter::checkParts(Ledger& led) {
         const auto [matOk, secOk] = kept(p.mid, p.secid);
         if (!matOk || !secOk) {
             if (!has) { gone_.insert(pid); continue; }
+            if ((!secOk && sb < out_.size() && stripped(pid, static_cast<int>(sb))) || (!matOk && mat && stripped(pid, mat->block))) continue;
             if (sb < out_.size() && !secOk) refuse(pid, B(sb).keyword);
             if (!mat) noMaterial_.push_back(pid);
             if (sb == out_.size()) noSection_.push_back(pid);
@@ -1241,6 +1291,8 @@ std::string OrWriter::checkParts(Ledger& led) {
     }
     if (n) return "starter 가 받지 못하는 섹션을 쓰는 파트가 있다 — " + bad + (n > 10 ? " 외 " + std::to_string(n - 10) + " 파트" : "") +
                   ". 그 카드를 빼면 파트가 비어 starter 가 파일을 읽지 못한다";
+    if (bare) return "정의가 덱과 끌어온 파일에 없는 변수를 쓰는 카드를 빼면 서지 않는 파트가 있다 — " + empty + (bare > 10 ? " 외 " + std::to_string(bare - 10) + " 파트" : "") +
+                     ". starter 는 파트 · 섹션 · 재질 카드가 없는 요소에서 멈춘다. 변수를 정의하거나 값을 적는다";
     if (gone_.empty() && noEos.empty()) return std::string();
     for (size_t b = 0; b < out_.size(); ++b) {
         if (!out_[b].keep || B(b).keyword != "*PART") continue;
@@ -1317,13 +1369,14 @@ void OrWriter::shellPressure(Ledger& led) {
 }
 
 std::string OrWriter::plan(Ledger& led) {
+    undefinedCards(led);
     plainCards(led);
     for (size_t b = 0; b < out_.size(); ++b)          // 멤버를 풀지 못한 세트의 번호까지
         if (starts(B(b).keyword, "*SET_")) if (const auto r = cardsOf(b); !r.empty()) nextSet_ = std::max(nextSet_, static_cast<int>(intOf(cut(b, r[0]), 0)));
     ++nextSet_;
     for (size_t b = 0; b < out_.size(); ++b) {
         const bool stop = B(b).keyword == "*CONTROL_TERMINATION";
-        if (!stop && !starts(B(b).keyword, "*DEFINE_")) continue;
+        if ((!stop && !starts(B(b).keyword, "*DEFINE_")) || (stop && undefined_.count(b))) continue;
         const auto r = cardsOf(b);
         if (r.empty()) continue;
         if (stop) { end_ = realOf(cut(b, r[0]), 0); stop_ = static_cast<int>(b); continue; }      // 둘이면 뒤의 것(Builder::readAnalysis 와 같다)
@@ -1336,15 +1389,24 @@ std::string OrWriter::plan(Ledger& led) {
     sets(led);
     modelOnly_ = modelOnly(openradiossTarget(), m_);
     mat_ = planMaterials(m_, [&](int mid) {
-        const auto& e = led.entries()[static_cast<size_t>(material(mid)->block)];
-        return e.rule && (e.rule->cls == Cls::Exact || e.rule->cls == Cls::Approx);
+        const size_t b = static_cast<size_t>(material(mid)->block);
+        const auto& e = led.entries()[b];
+        return !undefined_.count(b) && e.rule && (e.rule->cls == Cls::Exact || e.rule->cls == Cls::Approx);
+    }, true, [&](int mid) {
+        const Material& k = *material(mid);
+        const auto u = undefined_.find(static_cast<size_t>(k.block));
+        return k.noElastic + (k.noElastic.empty() || u == undefined_.end() ? std::string() : " · " + undefinedWhy(u->second));
     });
     if (!mat_.refuse.empty()) return mat_.refuse;
     for (const auto& [pid, p] : m_.parts) if (p.kind == PartKind::Flow) flow_.insert(pid);
     if (std::all_of(m_.elems.begin(), m_.elems.end(), [&](const Elem& e) { return flow_.count(e.pid) != 0; }))
         return "재질이 메시를 지나 흐르는 파트(ALE · 오일러)뿐이다 — 빼면 남는 요소가 없다";
     std::map<size_t, const Material*> swap;            // 블록 → 탄성으로 대신할 재질
-    for (const int mid : mat_.elastic) swap.emplace(static_cast<size_t>(material(mid)->block), material(mid));
+    for (const int mid : mat_.elastic) {
+        const size_t b = static_cast<size_t>(material(mid)->block);
+        swap.emplace(b, material(mid));
+        if (undefined_.count(b)) out_[b].note.clear();      // 뺀 자리에 탄성을 적는다
+    }
     stiff_ = stiffMaterial();
     for (size_t b = 0; b < out_.size(); ++b) {
         const std::string kw = bare(B(b).keyword);
@@ -1374,8 +1436,6 @@ std::string OrWriter::plan(Ledger& led) {
         led.mark(static_cast<int>(b), Cls::Approx, "유리에서 합친 절점을 가리키는 칸 " + std::to_string(n) + " 개를 고치지 못했다 — 그 절점을 요소에 붙지 않은 채 남겨 두었다. 이 카드를 확인한다");
     };
     std::vector<size_t> carried;                       // 옮긴 블록 — 몇 개를 옮겼는지는 뺄 것을 다 뺀 뒤에 센다
-    // 묶임이 사라지는 접촉은 못 옮김이지만 접촉 자체는 남긴다(rules 의 까닭)
-    auto weakened = [](const std::string& kw) { return starts(kw, "*CONTACT_AUTOMATIC_") && kw.find("_TIE") != std::string::npos; };
     for (size_t b = 0; b < out_.size(); ++b) {
         const std::string& kw = B(b).keyword;
         if (B(b).begin == B(b).end || kw == "*KEYWORD" || kw == "*END" || starts(kw, "*KEYWORD_")) continue;
@@ -1385,8 +1445,7 @@ std::string OrWriter::plan(Ledger& led) {
             if (const auto left = m_.joinedLeft.find(static_cast<int>(b)); o.keep && left != m_.joinedLeft.end()) joinedLeft(b, left->second, led);
             continue;
         }
-        o.keep = e.rule && (e.rule->cls == Cls::Exact || e.rule->cls == Cls::Approx || weakened(kw) ||
-                            std::any_of(std::begin(kKeep), std::end(kKeep), [&](const char* k) { return kw == k; }));
+        o.keep = stays(b, led);
         if (modelOnly_ && (kw == "*CONTROL_TERMINATION" || kw == "*CONTROL_TIMESTEP")) o.keep = false;
         if (o.keep && kw == "*CONTROL_TERMINATION" && stop_ > static_cast<int>(b)) {      // starter 는 카드마다 /RUN 을 하나씩 쓴다(재 봄)
             leaveOut(b, "a later card sets the end time");

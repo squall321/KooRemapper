@@ -12,13 +12,14 @@
 - [x] 솔버 내보내기 재검토의 고침(`export-int-1222`)
 - [x] `select: direction` · pyKooCAE 가 찾은 셋(`matdb "*"` · `cclip` · `generate-var`)
 - [ ] `*ELEMENT_SOLID_H20` · 초기 응력 두 벌 경고 · 맨 앞 `strip` 과 거절의 차례 · `select: tied` 의 압력 부호
-- [ ] OpenRadioss — 정의가 없는 변수를 쓰는 카드를 뺀다
+- [x] OpenRadioss — 정의가 없는 변수를 쓰는 카드를 뺀다(가지 export-int-1222 · 전체 회귀는 합친 뒤에)
 
 ## 검토와 올리기
 - [ ] 통합 가지에 모두 합치기 · 도움말 · 카탈로그 · 설명서
 - [x] 내보내기 밖 C++ 의 적대적 검토(이 판이 들인 결함 0 · 앞 판부터 있던 것 15)
 - [ ] 그 열다섯과 `matdb` 의 `mid` + `match`
-- [ ] 내보내기의 적대적 검토와 고침
+- [x] 내보내기의 적대적 검토(16건 — 말없이 틀림 일곱)
+- [ ] 그 16건 고침(가지 next-expfix-1223)
 - [ ] 말뭉치 대조(rc 가 바뀐 덱 · 산출이 바뀐 덱을 까닭별로)
 - [ ] 단위 · 전체 회귀(TetGen 켬 · 끔) · 백엔드 · 콘솔
 - [ ] `build/linux/bin/KooRemapper` 를 바꾸기 전에 pyKooCAE 에 알린다(Pre v145 가 그 파일을 가져간다)

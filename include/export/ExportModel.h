@@ -125,6 +125,7 @@ struct Deck {
     size_t afterEndBlocks = 0;                 // 첫 *END 뒤의 키워드 수(LS-DYNA 가 읽지 않는다 — 내보내지 않는다)
     std::vector<int> includedBy;               // files 차례 — 그 파일을 끌어온 파일(주 덱은 -1)
     bool parametersLeft = false;               // resolveParameters 뒤 — 값으로 적지 못한 &변수가 남았다(*PARAMETER 카드가 아직 쓰인다)
+    std::map<size_t, std::set<std::string>> undefined;   // resolveParameters 뒤 — 줄 → 그 줄이 쓰는, 정의가 어디에도 없는 변수(보고에 적을 글). 줄의 글자는 그대로다
     std::string title;                         // *TITLE 줄
     Analysis analysis = Analysis::None;
     std::string analysisUnread;                // 해석 종류를 정하는 칸인데 읽지 못한 것(「IMFLAG &imf」) — 비어 있지 않으면 analysis 는 Mixed 다
@@ -178,8 +179,12 @@ bool meshDeck(const Model& m);                           // 메시뿐인 덱(파
 // resolve 면 &변수를 먼저 값으로 적는다(resolveParameters) — 덱의 글자를 남기는 대상의 것이다
 bool buildModel(const std::string& deckPath, Model& out, std::string& why, bool resolve = false);
 
-// 펼친 덱의 카드에 적힌 &변수 · -&변수 · <식> 을 그 값으로 바꾼다(DeckParameters.cpp). 풀지 못한 것은 글자를 그대로 두고 marks 에 말한다
+// 펼친 덱의 카드에 적힌 &변수 · -&변수 · <식> 을 그 값으로 바꾼다(DeckParameters.cpp). 풀지 못한 것은 글자를 그대로 두고 marks 에 말한다. 정의가 어디에도 없는
+// 변수는 deck.undefined 에 적는다 — 그 카드를 어떻게 할지는 쓰는 쪽이 정한다
 void resolveParameters(Deck& deck, std::vector<Mark>& marks);
+const char* meshCells(const std::string& keyword);                   // 칸 폭이 고르지 않은 절점 · 요소 카드의 칸 차례(i 정수 · r 실수). 표에 없으면 nullptr
+std::string joined(const std::set<std::string>& names);              // 「&a · &b」
+std::string undefinedWhy(const std::set<std::string>& names);        // 「변수 &a · &b 의 정의가 덱과 끌어온 파일에 없다」
 
 // 덱에 적힌 그대로 읽는다(표로 내는 쪽 — meshtables). 다른 점 셋: 요소의 절점은 카드의 칸 차례 그대로이고(축퇴도 접지 않는다 · 0 은 빈 칸 · 수는
 // shapeNodes 와 다를 수 있다) shape 만 접은 꼴을 말한다 · 접지 못한 꼴(Other)과 정의되지 않은 절점을 쓰는 요소도 남긴다 · 유리의 같은 자리 절점을 합치지 않는다

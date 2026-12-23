@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Optional
 
 import ulid
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import ImpactReport, Job, Session, SessionFile, User
@@ -380,11 +380,20 @@ async def _lock_reports_of_session(db: AsyncSession, session_id: str) -> None:
                      .order_by(ImpactReport.id).with_for_update())
 
 
+async def touch_inputs(db: AsyncSession, session_id: str) -> None:
+    """입력 파일이 빠졌다 — 세션의 고친 때를 지금으로(DB 시계). auto_changes 는 세션의 고친 때와 남은 입력 파일의 때만 봐서, 빠진 것은 이 줄이
+    없으면 어디에도 드러나지 않는다(포털 신고 12-23 — 옛 덱을 지워 덱이 하나가 됐는데 막힌 채였다)."""
+    await db.execute(update(Session).where(Session.id == session_id).values(updated_at=func.clock_timestamp())
+                     .execution_options(synchronize_session=False))
+
+
 async def delete_file(db: AsyncSession, f: SessionFile) -> None:
     """파일 하나를 지운다 — 이 파일을 가리키는 리포트 행(원본 HTML · 시나리오 · K 파일 — FK SET NULL)을 먼저 id 차례로 잠그고 그다음 파일
     행이다(위 잠금 차례). 그사이 리포트 지우기가 이 파일 행까지 지웠으면 지울 행이 없다. 디스크 파일은 행이 굳은 뒤에 지운다 — 커밋이
-    깨지면 행이 그대로라 파일도 그대로여야 한다(리포트 지우기의 꾸러미 파일과 같은 규칙 · 결함 10)."""
+    깨지면 행이 그대로라 파일도 그대로여야 한다(리포트 지우기의 꾸러미 파일과 같은 규칙 · 결함 10). 입력 파일이면 세션 행이 맨 앞이다."""
     fid, p = f.id, storage.abs_path(f.rel_path)
+    if f.kind == "input":
+        await touch_inputs(db, f.session_id)
     await db.execute(select(ImpactReport.id).where(or_(
         ImpactReport.source_file_id == fid, ImpactReport.scenario_file_id == fid, ImpactReport.source_kfile_id == fid))
         .order_by(ImpactReport.id).with_for_update())
