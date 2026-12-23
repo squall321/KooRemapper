@@ -176,11 +176,14 @@ bool cardRefs(const std::vector<std::string>& L, const cardcut::Block& b, int de
         v = 0;
         return i >= f.size() || f[i].empty() || carryover::integralField(f[i], v);
     };
+    size_t at = 0;   // 지금 읽는 묶음의 첫 줄
     // 칸 하나 → 부름. zeroAll — 0(빈 칸)이 「모두」 인 칸
-    auto ref = [&](const Fields& f, size_t i, By by, bool zeroAll, long long box = 0, bool except = false) {
+    auto ref = [&](const Fields& f, size_t i, By by, bool zeroAll, long long box = 0, bool except = false, bool still = false) {
         CardRef r;
         r.box = box;
         r.except = except;
+        r.card = at;
+        r.still = still;
         if (num(f, i, r.id)) {
             if (r.id == 0 && !zeroAll) return;
             r.by = r.id == 0 ? By::All : by;
@@ -197,12 +200,12 @@ bool cardRefs(const std::vector<std::string>& L, const cardcut::Block& b, int de
     };
     const size_t n = b.data.size();
     auto each = [&](size_t step, const std::function<void(const Fields&)>& f) {   // 길이가 같은 묶음
-        for (size_t k = 0; k < n; k += idCard + step) f(row(k + idCard));
+        for (size_t k = 0; k < n; k += idCard + step) f(row(at = k + idCard));
     };
 
     if (kw == "*INITIAL_VELOCITY") {
         for (size_t k = 0; k < n;) {
-            const Fields f = row(k);
+            const Fields f = row(at = k);
             nodeSets(f);
             long long ex = 0;
             k += !num(f, 1, ex) || ex > 0 ? 3 : 2;   // 빼는 세트가 있으면 그 절점의 속도 카드가 잇는다
@@ -217,17 +220,18 @@ bool cardRefs(const std::vector<std::string>& L, const cardcut::Block& b, int de
         each(1, [&](const Fields& f) { ref(f, 0, By::Node, false); });
     } else if (kw == "*INITIAL_VELOCITY_RIGID_BODY" || kw == "*LOAD_RIGID_BODY") {
         each(1, [&](const Fields& f) { ref(f, 0, By::Part, false); });
-    } else if (kw == "*PART_INERTIA") {   // 제목 · PID · XC YC ZC TM IRCS · IXX … · VTX VTY VTZ VRX VRY VRZ · (IRCS 1) — 속도가 있는 것만
+    } else if (kw == "*PART_INERTIA") {   // 제목 · PID · XC YC ZC TM IRCS · IXX … · VTX VTY VTZ VRX VRY VRZ · (IRCS 1)
         for (size_t k = 0; k + 1 < n;) {
             long long ircs = 0;
             num(row(k + 2), 4, ircs);
             const Fields v = row(k + 4);
+            bool still = true;
             for (size_t i = 0; i < v.size() && i < 6; ++i) {
                 double x = 0;
-                if (v[i].empty() || (carryover::realField(v[i], x) && x == 0)) continue;
-                ref(row(k + 1), 0, By::Part, false);
-                break;
+                still = still && (v[i].empty() || (carryover::realField(v[i], x) && x == 0));
             }
+            at = k;
+            ref(row(k + 1), 0, By::Part, false, 0, false, still);
             k += ircs == 1 ? 6 : 5;
         }
     } else if (kw == "*INITIAL_TEMPERATURE_SET") {

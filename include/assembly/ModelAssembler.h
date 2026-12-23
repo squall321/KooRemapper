@@ -532,6 +532,7 @@ private:
         std::map<std::pair<std::string, int>, std::vector<long long>> setMembers;
         bool rebound = false;
         newcontacts::Expect contacts;                           // 새 파트가 물려받은 접촉(DF-RL3 (e)) — 쓴 덱의 접촉 · 파트 세트 카드
+        std::vector<newcontacts::VelocityGiven> velocity;       // 새 파트에 건 이웃의 초기 속도
     };
     CarryExpect carry_;
 

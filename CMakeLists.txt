@@ -128,6 +128,7 @@ set(ASSEMBLY_SOURCES
     src/assembly/CarryoverRebind.cpp
     src/assembly/CarryoverCards.cpp
     src/assembly/CarryoverContacts.cpp
+    src/assembly/CarryoverVelocity.cpp
     src/assembly/DeckVariantsApply.cpp
     src/assembly/AssemblyConfigReader.cpp
     src/assembly/ModelAssembler.cpp

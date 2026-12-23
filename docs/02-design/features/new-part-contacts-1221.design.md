@@ -33,7 +33,7 @@ CAD 개정에 새 파트가 생기면 StepForge 가 조각(메시)을 지어 보
 두 옵션 모두 말하는 것(덱은 바꾸지 않는다).
 - 새 파트가 드는 접촉이 하나도 없으면 경고 `new_part_no_contact`. 읽지 못한 접촉이나 상자가 붙은 접촉이 있으면 없다고 단정하지 않는다.
 - 새 파트가 닿았는데 둘을 함께 받는 접촉이 없는 옛 파트마다 `review` 한 줄(`old_part_touch`)과 경고 `new_part_touch_no_contact`. 어떤 접촉을 걸지는 사람이 정한다(사용자 결정 12-22).
-- 옛 파트를 담은 카드(초기 속도 · 강체 벽 · 중력과 몸 하중 · 감쇠 · 구속 …) 가운데 새 파트가 빠진 것을 `missing_in_card` 로, 초기 속도가 빠지면 경고 `new_part_no_initial_velocity` 를 따로(사용자 결정 12-22). 물려주기는 따로 설계한다.
+- 옛 파트를 담은 카드(초기 속도 · 강체 벽 · 중력과 몸 하중 · 감쇠 · 구속 …) 가운데 새 파트가 빠진 것을 `missing_in_card` 로, 초기 속도가 빠지면 경고 `new_part_no_initial_velocity` 를 따로(사용자 결정 12-22). 초기 속도를 거는 것은 따로 고르는 칸 `new_part_velocity` 다(사용자 결정 12-23 · 설명서 §52.12).
 
 `inherit` 의 규칙. B 는 닮은 옛 파트, N 은 새 파트다.
 1. 전체 접촉이 이미 N 을 품으면 일반 접촉은 물려주지 않고 그렇다고 적는다. 묶음 접촉(TIED · SPOTWELD · 파손 전까지 붙는 TIEBREAK)은 전체 접촉이 있어도 규칙 4 대로 물려준다(사용자 결정 12-22 — 전체 접촉은 뚫고 지나감을 막을 뿐 붙이지 않는다).
@@ -64,6 +64,7 @@ CAD 개정에 새 파트가 생기면 StepForge 가 조각(메시)을 지어 보
   `include_contact` · `force_transducer` · `tied_apart` · `tied_unmeasured` · `part_friction`, 이웃 `old_part_touch` · `touch_unmeasured` · `new_parts_touch` · `other_deleted`, 접촉 밖의 카드 `missing_in_card` ·
   `card_unread`, 연결(`modeling_recipe` 의 낱말 — `spotweld` · `cnrb` · `bolt_beam_cnrb` · `rigid_merge` · `adhesive` · `tie` …) · `connection_unread`, 근거 `no_basis`.
 - 경고 — `new_part_no_contact` · `new_part_touch_no_contact` · `new_part_no_initial_velocity`.
+- 초기 속도를 거는 것은 따로 고르는 칸 `new_part_velocity: report | inherit` 다(사용자 결정 12-23 · 설명서 §52.12). 닮은 옛 파트가 아니라 맞닿은 이웃의 속도를 새 카드로 더한다.
 
 파생 요약에는 물려받은 수와 `review` 수만 싣는다. 콘솔 「개정 따라가기」 는 새 파트 줄 아래에 목록을 보인다.
 

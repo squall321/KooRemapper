@@ -606,20 +606,21 @@ TEST(CarryoverCards_cardRefs) {
         std::string out;
         for (const auto& b : KooRemapper::cardcut::blocks(card))
             if (!KooRemapper::newcontacts::cardRefs(card, b, 8, [&](const CardRef& r) {
-                    out += "APSNDU"[static_cast<int>(r.by)] + std::to_string(r.id) + (r.box ? "b" : "") + (r.except ? "x" : "") + " ";
+                    out += "APSNDU"[static_cast<int>(r.by)] + std::to_string(r.id) + (r.box ? "b" : "") + (r.except ? "x" : "") + (r.still ? "s" : "") +
+                           (r.card ? "@" + std::to_string(r.card) : "") + " ";
                 }))
                 out += "? ";
         return out;
     };
-    ASSERT_EQ(refs({"*INITIAL_VELOCITY", "         5         6", "       1.0", "       0.0", "         7", "       1.0"}), "N5 N6x N7 ");
+    ASSERT_EQ(refs({"*INITIAL_VELOCITY", "         5         6", "       1.0", "       0.0", "         7", "       1.0"}), "N5 N6x N7@3 ");
     ASSERT_EQ(refs({"*INITIAL_VELOCITY", "         0         0         3", "       1.0"}), "A0b ");
     ASSERT_EQ(refs({"*INITIAL_VELOCITY", "      &set", "       1.0"}), "U0 ");
-    ASSERT_EQ(refs({"*INITIAL_VELOCITY_GENERATION", "         5         1", "       0.0", "         6         2", "       0.0", "         7         3", "       0.0"}), "S5 P6 N7 ");
+    ASSERT_EQ(refs({"*INITIAL_VELOCITY_GENERATION", "         5         1", "       0.0", "         6         2", "       0.0", "         7         3", "       0.0"}), "S5 P6@2 N7@4 ");
     ASSERT_EQ(refs({"*RIGIDWALL_PLANAR_FINITE_ID", "         1", "         5", "       0.0", "       0.0", "         2", "         6", "       0.0", "       0.0"}), "N5 N6 ");
     ASSERT_EQ(refs({"*DAMPING_PART_MASS", "         5         9       1.0         1", "       1.0", "         6         9"}), "P5 P6 ");
     ASSERT_EQ(refs({"*PART_INERTIA", "a", "         5         1         1", "       0.0       0.0       0.0       1.0         1", "       1.0", "       0.0", "       0.0",
-                    "b", "         6         1         1", "       0.0", "       1.0", "       0.0      -2.0"}), "P6 ");   // 속도가 0 인 것은 뺀다 · IRCS 1 은 한 줄 길다
-    ASSERT_EQ(refs({"*BOUNDARY_SPC_SYMMETRY_PLANE_SET", "         1         5", "       0.1", "         2         6"}), "S5 S6 ");
+                    "b", "         6         1         1", "       0.0", "       1.0", "       0.0      -2.0"}), "P5s P6@6 ");   // 속도가 모두 0 이면 s · IRCS 1 은 한 줄 길다
+    ASSERT_EQ(refs({"*BOUNDARY_SPC_SYMMETRY_PLANE_SET", "         1         5", "       0.1", "         2         6"}), "S5 S6@2 ");
     ASSERT_EQ(refs({"*CONTROL_IMPLICIT_GENERAL", "         1       0.1         0         0        -5"}), "S5 ");
     ASSERT_EQ(refs({"*CONTROL_IMPLICIT_GENERAL", "         1       0.1         0         0         1"}), "");
     ASSERT_EQ(refs({"*BOUNDARY_PRESCRIBED_MOTION_SET_BOX", "         5"}), "? ");

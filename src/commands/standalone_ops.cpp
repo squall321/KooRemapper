@@ -2138,9 +2138,9 @@ int runApplyCarryoverPlan(const std::string& yamlFile, ConsoleOutput& console) {
             if (v == "refuse" || v == other) (key == "rebind" ? opt.geometric : opt.follow) = (v == other);
             else if (optError.empty())
                 optError = key + " 은 refuse · " + other + " 가운데 하나다 — '" + raw + "'(빈 값 · null 은 받지 않는다 — 기본 refuse 면 키째 뺀다)";
-        } else if (key == "new_part_contacts") {
+        } else if (key == "new_part_contacts" || key == "new_part_velocity") {
             const std::string v = KooRemapper::yamlDecodeQuotedScalar(raw);
-            if (v == "report" || v == "inherit") opt.inherit = v == "inherit";
+            if (v == "report" || v == "inherit") (key == "new_part_contacts" ? opt.inherit : opt.velocity) = v == "inherit";
             else if (optError.empty())
                 optError = key + " 는 report · inherit 가운데 하나다 — '" + raw + "'(빈 값 · null 은 받지 않는다 — 기본 report 면 키째 뺀다)";
         } else if (key == "rebind_tol") {
@@ -2159,7 +2159,7 @@ int runApplyCarryoverPlan(const std::string& yamlFile, ConsoleOutput& console) {
     if (!unknown.empty()) {
         std::string ks;
         for (const auto& k : unknown) ks += (ks.empty() ? "" : ", ") + k;
-        console.error(std::string("[") + tag + "] 모르는 키: " + ks + " — model · plan · output · report(선택) · rebind · rebind_tol · shared_nodes · new_part_contacts(선택)만 받는다");
+        console.error(std::string("[") + tag + "] 모르는 키: " + ks + " — model · plan · output · report(선택) · rebind · rebind_tol · shared_nodes · new_part_contacts · new_part_velocity(선택)만 받는다");
         return 1;
     }
     if (!optError.empty()) {

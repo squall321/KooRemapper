@@ -3042,6 +3042,8 @@ bool ModelAssembler::applyCarryoverPlan(const std::string& planPath, const std::
             p.distance = a.distance;
             p.nodeLo = j.h->nodeLo + shiftNode;
             p.nodeHi = j.h->nodeHi + shiftNode;
+            for (const auto& n : j.scan.nodes) p.nodes.push_back(static_cast<int>(n.id + shiftNode));
+            std::sort(p.nodes.begin(), p.nodes.end());
             p.thinUnknown = shellPart && shellT == 0;
             newcontacts::fragmentSurface(j.scan, shellT, p.faces, p.meanEdge);
             fresh.push_back(std::move(p));
@@ -3079,6 +3081,7 @@ bool ModelAssembler::applyCarryoverPlan(const std::string& planPath, const std::
                 return static_cast<long long>(origins[i].line) + 1;
             };
             in.inherit = opt.inherit && P.empty();
+            in.velocity = opt.velocity && P.empty();
             int cid = in.inherit ? ct_findMaxContactId(S) : 0;   // 닫힘 전체의 가장 큰 CID 위로 — 세트 번호는 공용 커서(역시 닫힘 전체)
             in.newCid = [&](int above) {
                 cid = std::max(cid, above);
@@ -3086,7 +3089,10 @@ bool ModelAssembler::applyCarryoverPlan(const std::string& planPath, const std::
             };
             in.newSid = [&]() { return bumpId(maxSetId_, "세트 번호"); };
             carried = newcontacts::plan(in, fresh);
-            for (size_t k = 0; k < carriedRow.size(); ++k) rep.added[carriedRow[k]].contacts = carried.rows[k];
+            for (size_t k = 0; k < carriedRow.size(); ++k) {
+                rep.added[carriedRow[k]].contacts = carried.rows[k];
+                rep.added[carriedRow[k]].velocity = carried.velocity[k];
+            }
         }
     }
 
@@ -3326,13 +3332,27 @@ bool ModelAssembler::applyCarryoverPlan(const std::string& planPath, const std::
         for (long long q : carried.touching[k])
             warn(ar.pid, "new_part_touch_no_contact", who + "가 옛 파트 PID " + std::to_string(q) +
                                                           " 와 닿는데 둘을 함께 받는 접촉을 찾지 못했다 — 서로 뚫고 지나갈 수 있다 · 어떤 접촉을 걸지 사람이 정한다(보고 added[].contacts.review)");
-        if (!carried.noVelocity[k].empty())
-            warn(ar.pid, "new_part_no_initial_velocity", who + "에 거는 초기 속도를 찾지 못했다 — 닮은 옛 파트 PID " + std::to_string(c.likePid) + " 는 " + join(carried.noVelocity[k]) +
-                                                             " 가 담는다 · 없으면 새 파트만 멈춘 채 풀린다(보고 added[].contacts.review)");
+        const auto& v = ar.velocity;
+        if (!carried.noVelocity[k].empty() || carried.velocityOpen[k])
+            warn(ar.pid, "new_part_no_initial_velocity",
+                 who + "에 거는 초기 속도를 찾지 못했다" +
+                     (carried.noVelocity[k].empty() ? std::string()
+                                                    : " — 닮은 옛 파트 PID " + std::to_string(c.likePid) + " 는 " + join(carried.noVelocity[k]) + " 가 담는다") +
+                     (v.present ? " · 맞닿은 이웃의 속도를 걸지 않았다(" + v.why + ")" : std::string(" · 맞닿은 이웃의 속도를 걸려면 new_part_velocity: inherit")) +
+                     " · 없으면 새 파트만 멈춘 채 풀린다(보고 added[]." +
+                     (v.present ? "velocity" : "contacts.review") + ")");
+        if (v.inherited) {
+            std::string from;
+            for (long long q : v.from) from += (from.empty() ? "" : " · ") + std::to_string(q);
+            infoMessages.push_back(tag + "새 파트 PID " + std::to_string(ar.pid) + " — 맞닿은 이웃 PID " + from + " 의 초기 속도를 " + v.keyword + " 로 걸었다" +
+                                   (v.set > 0 ? "(절점 세트 " + std::to_string(v.set) + ")" : ""));
+        }
         if (!c.inherited.empty())
             infoMessages.push_back(tag + "새 파트 PID " + std::to_string(ar.pid) + " — 닮은 옛 파트 PID " + std::to_string(c.likePid) + " 의 접촉 " +
                                    std::to_string(c.inherited.size()) + " 개를 물려받았다 · 사람이 볼 것 " + std::to_string(c.review.size()) + " 개");
     }
+    for (const auto& b : carried.velocityBlocks) addedKeywordBlocks_.push_back(b);
+    carry_.velocity = carried.velocityGiven;
     if (carried.expect.active) {
         auto mainLine = [&](size_t i) { return closureActive ? origins[i].line : i; };
         for (const auto& [i, l] : carried.replace) contactEdits[mainLine(i)] = {l};
@@ -3563,11 +3583,13 @@ bool ModelAssembler::verifyCarryoverOutput(const std::string& deckPath, carryove
             }
         }
     }
-    // ⑥c 새 파트의 접촉(inherit) — 쓴 주 덱의 접촉 · 파트 세트가 원본에서 PID · CID · SID 만 다르다
-    if (carry_.contacts.active) {
+    // ⑥c 새 파트의 접촉(inherit) — 쓴 주 덱의 접촉 · 파트 세트가 원본에서 PID · CID · SID 만 다르다 · 건 초기 속도가 새 파트의 절점마다 그 값으로 읽힌다
+    if (carry_.contacts.active || !carry_.velocity.empty()) {
         std::string text;
         readBytes(deckPath, text);
-        for (const auto& why : newcontacts::verify(splitLines(text), carry_.contacts)) problem(0, "verify", why);
+        const std::vector<std::string> L = splitLines(text);
+        for (const auto& why : newcontacts::verify(L, carry_.contacts)) problem(0, "verify", why);
+        for (const auto& why : newcontacts::verifyVelocity(L, deckFieldWidth(L), carry_.velocity)) problem(0, "verify", why);
     }
     if (P.size() != before) return finish();   // 대조가 틀린 덱의 품질은 재지 않는다
 

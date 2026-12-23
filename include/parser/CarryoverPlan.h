@@ -255,6 +255,8 @@ struct Options {
     bool follow = false;        // `shared_nodes: follow` — transform · morph 줄의 나눠 쓴 절점을 움직이는 쪽으로 옮긴다(refuse 가 기본)
     bool inherit = false;       // `new_part_contacts: inherit` — 새 파트가 닮은 옛 파트의 접촉을 물려받는다(report 가 기본 — 덱은 그대로 두고
                                 //   말만 한다 · 사용자 결정 12-22)
+    bool velocity = false;      // `new_part_velocity: inherit` — 맞닿은 이웃 파트의 초기 속도를 새 파트에도 건다(report 가 기본 — 경고만 한다 ·
+                                //   사용자 결정 12-23)
 };
 
 // 다시 이은 블록 하나(보고 `rebind[]` — 블록(키워드 줄) × PID). 거절한 블록도 싣는다(refused 가 빈 목록이 아니다)
@@ -337,6 +339,15 @@ struct AddedContacts {
     std::vector<ContactCarry> inherited, inheritable;   // 덱에 쓴 것 · 쓰지 않은 것(report · 거절)
     std::vector<ContactReview> review;
 };
+// 새 파트에 맞닿은 이웃의 초기 속도를 걸었나(new_part_velocity: inherit)
+struct AddedVelocity {
+    bool present = false;
+    bool inherited = false;                 // 새 카드를 걸었다
+    std::vector<long long> from;            // 맞닿은 옛 PID — 걸었으면 모두 같은 속도다
+    std::string keyword;                    // 건 카드(빈 글자면 null)
+    long long set = 0;                      // 새 절점 세트(0 이면 null — _GENERATION 은 파트 번호로 건다)
+    std::string why;                        // 걸지 않은 까닭(빈 글자면 null)
+};
 struct AddedResult {
     std::string name;
     bool hasPid = false;
@@ -344,6 +355,7 @@ struct AddedResult {
     std::string result = "skipped";
     std::string why;
     AddedContacts contacts;
+    AddedVelocity velocity;
 };
 struct Touch {
     long long pid = 0;

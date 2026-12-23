@@ -1474,6 +1474,12 @@ static std::string contactsJson(const AddedContacts& c) {
     return o.str();
 }
 
+static std::string velocityJson(const AddedVelocity& v) {
+    return std::string("{\"inherited\": ") + (v.inherited ? "true" : "false") + ", \"from\": " + intList(v.from) + ", \"keyword\": " +
+           (v.keyword.empty() ? "null" : q(v.keyword)) + ", \"set\": " + (v.set > 0 ? std::to_string(v.set) : "null") + ", \"why\": " +
+           (v.why.empty() ? "null" : q(v.why)) + "}";
+}
+
 std::string toJson(const Report& r) {
     std::ostringstream o;
     o << "{\n  \"format\": \"dynaforge-carryover-apply\",\n  \"version\": 1,\n  \"ok\": " << (r.ok ? "true" : "false") << ",\n";
@@ -1495,7 +1501,8 @@ std::string toJson(const Report& r) {
     // 쓴 정책(계약 §6 · DF-RL2) — 옵트인 둘과 덮은 허용 거리
     o << "  \"policy\": {\"rebind\": " << (r.policy.geometric ? "\"geometric\"" : "\"refuse\"") << ", \"shared_nodes\": "
       << (r.policy.follow ? "\"follow\"" : "\"refuse\"") << ", \"rebind_tol\": " << (r.policy.hasTol ? num(r.policy.tol) : "null")
-      << ", \"new_part_contacts\": " << (r.policy.inherit ? "\"inherit\"" : "\"report\"") << "},\n";
+      << ", \"new_part_contacts\": " << (r.policy.inherit ? "\"inherit\"" : "\"report\"")
+      << ", \"new_part_velocity\": " << (r.policy.velocity ? "\"inherit\"" : "\"report\"") << "},\n";
     auto list = [&](const char* key, const std::vector<Problem>& v) {
         o << "  \"" << key << "\": [";
         for (size_t k = 0; k < v.size(); ++k) o << (k ? ",\n    " : "\n    ") << problemJson(v[k]);
@@ -1542,6 +1549,7 @@ std::string toJson(const Report& r) {
         o << ", \"result\": " << q(a.result);
         if (!a.why.empty()) o << ", \"why\": " << q(a.why);
         if (a.contacts.present) o << ", \"contacts\": " << contactsJson(a.contacts);
+        if (a.velocity.present) o << ",\n      \"velocity\": " << velocityJson(a.velocity);
         o << "}";
     }
     o << (r.added.empty() ? "]" : "\n  ]") << ",\n";
