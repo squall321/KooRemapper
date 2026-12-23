@@ -2,7 +2,7 @@
 // 사라지거나(강제 운동 · 절점 강체 · 스프링 방향) starter 가 멈춘다(모두 잼 — 2026-12-23).
 // {키워드(_TITLE · _ID 뗌 · 끝 '*' 는 머리 맞춤), 벌의 몇째 줄, 칸, 갈래, 벌의 줄 수(0 = 블록이 한 장)}. *BOUNDARY_SPC_ · _PRESCRIBED_MOTION_ 과 idPerCard 의 벌은 cardsWithId 가,
 // 절점 강체의 벌은 nodalBodies 가 센다(줄 수는 0 이 아니기만 하면 된다). 줄이 -1 이면 둘째 줄부터 끝까지 줄마다 본다
-// 갈래 — P 파트 · R 강체(파트나 절점 강체의 PID) · m 절점(DOF 4 · 8 일 때만 쓰는 칸) · k 절점 · i 절점이나 절점 세트(첫 줄의 ITYP 대로) · n 절점 세트 · p 파트 세트 · s 세그먼트 세트 · e 셸 세트 · g 초기 속도 생성의 STYP 대로 · f 곡선 · F 곡선(카드는 남기고 말만) · c 좌표계 · v 벡터 · b 상자 · o 스프링 방향(말만)
+// 갈래 — P 파트 · R 강체(파트나 절점 강체의 PID) · m 절점(DOF 4 · 8 일 때만 쓰는 칸) · k 절점 · i 절점이나 절점 세트(첫 줄의 ITYP 대로) · n 절점 세트 · p 파트 세트 · s 세그먼트 세트 · e 셸 세트 · g 초기 속도 생성의 STYP 대로 · f 곡선 · F 곡선(카드는 남기고 말만) · c 좌표계 · v 벡터 · b 상자 · o 스프링 방향(말만) · t 절점 변환 · h 솔리드 세트
 {"*BOUNDARY_SPC_SET*", 0, 0, 'n', 1},
 {"*BOUNDARY_SPC_NODE*", 0, 0, 'k', 1},
 {"*BOUNDARY_SPC_*", 0, 1, 'c', 1},
@@ -28,10 +28,12 @@
 {"*LOAD_BODY_Y", 0, 0, 'f', 0},
 {"*LOAD_BODY_Z", 0, 0, 'f', 0},
 {"*LOAD_BODY_VECTOR", 0, 0, 'f', 0},
+{"*LOAD_BODY_RZ", 0, 0, 'f', 0},
 {"*LOAD_BODY_X", 0, 6, 'c', 0},
 {"*LOAD_BODY_Y", 0, 6, 'c', 0},
 {"*LOAD_BODY_Z", 0, 6, 'c', 0},
 {"*LOAD_BODY_VECTOR", 0, 6, 'c', 0},
+{"*LOAD_BODY_RZ", 0, 6, 'c', 0},
 {"*LOAD_RIGID_BODY", 0, 0, 'R', 1},
 {"*LOAD_RIGID_BODY", 0, 2, 'f', 1},
 {"*LOAD_RIGID_BODY", 0, 5, 'm', 1},
@@ -48,6 +50,7 @@
 {"*INITIAL_VELOCITY_RIGID_BODY", 0, 7, 'c', 1},
 {"*CONSTRAINED_NODAL_RIGID_BODY*", 0, 2, 'n', 1},
 {"*CONSTRAINED_NODAL_RIGID_BODY*", 0, 1, 'c', 1},
+{"*CONSTRAINED_GENERALIZED_WELD_SPOT", 0, 0, 'n', 2},
 {"*CONSTRAINED_RIGID_BODIES", 0, 0, 'R', 1},
 {"*CONSTRAINED_RIGID_BODIES", 0, 1, 'R', 1},
 {"*CONSTRAINED_NODE_SET", 0, 0, 'n', 1},
@@ -63,6 +66,10 @@
 {"*CONSTRAINED_EXTRA_NODES_*", 0, 0, 'R', 1},
 {"*CONSTRAINED_EXTRA_NODES_SET", 0, 1, 'n', 1},
 {"*CONSTRAINED_EXTRA_NODES_NODE", 0, 1, 'k', 1},
+{"*DEFINE_ELEMENT_DEATH_SOLID_SET", 0, 0, 'h', 1},
+{"*DEFINE_ELEMENT_DEATH_SHELL_SET", 0, 0, 'e', 1},
+{"*NODE_TRANSFORM", 0, 0, 't', 1},
+{"*NODE_TRANSFORM", 0, 1, 'n', 1},
 {"*DEFINE_COORDINATE_NODES", 0, 1, 'k', 1},
 {"*DEFINE_COORDINATE_NODES", 0, 2, 'k', 1},
 {"*DEFINE_COORDINATE_NODES", 0, 3, 'k', 1},

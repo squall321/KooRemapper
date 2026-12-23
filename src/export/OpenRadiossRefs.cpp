@@ -148,7 +148,7 @@ std::vector<size_t> OrWriter::cardsOf(size_t b) const {
 std::vector<OrWriter::Card> OrWriter::cardsWithId(size_t b) const {
     const auto d = dataOf(b);
     const std::string& kw = B(b).keyword;
-    const bool id = endsWith(kw, "_ID"), motion = starts(kw, "*BOUNDARY_PRESCRIBED_MOTION"), timed = kw.find("_BIRTH_DEATH") != std::string::npos, face = bare(kw) == "*LOAD_SEGMENT";
+    const bool id = endsWith(kw, "_ID"), motion = starts(kw, "*BOUNDARY_PRESCRIBED_MOTION"), timed = kw.find("_BIRTH_DEATH") != std::string::npos, face = bare(kw) == "*LOAD_SEGMENT", weld = starts(kw, "*CONSTRAINED_GENERALIZED_WELD_SPOT");
     std::vector<Card> v;
     for (size_t i = 0; i < d.size();) {
         Card c;
@@ -164,7 +164,7 @@ std::vector<OrWriter::Card> OrWriter::cardsWithId(size_t b) const {
         c.line = d[i];
         const auto f = cut(b, d[i]);
         const long long dof = std::llabs(intOf(f, 1));
-        const size_t span = timed || (motion && ((dof >= 9 && dof <= 11) || intOf(f, 2) == 4)) || (face && intOf(f, 7) != 0) ? 2 : 1;       // 둘째 카드(Vol_I 43328 · 208520)
+        const size_t span = timed || weld || (motion && ((dof >= 9 && dof <= 11) || intOf(f, 2) == 4)) || (face && intOf(f, 7) != 0) ? 2 : 1;       // 둘째 카드(Vol_I 43328 · 208520)
         for (size_t k = 0; k < span && i < d.size(); ++k) c.all.push_back(d[i++]);
         v.push_back(c);
     }
@@ -548,11 +548,12 @@ void OrWriter::sets(Ledger& led) {
 std::pair<char, std::vector<OrWriter::Card>> OrWriter::definitions(size_t b) const {
     const std::string kw = bareTitle(B(b).keyword);
     const char k = starts(kw, "*DEFINE_CURVE") || starts(kw, "*DEFINE_TABLE") || starts(kw, "*DEFINE_FUNCTION") ? 'f'
-                   : starts(kw, "*DEFINE_COORDINATE_") ? 'c' : starts(kw, "*DEFINE_VECTOR") ? 'v' : starts(kw, "*DEFINE_SD_ORIENTATION") ? 'o' : starts(kw, "*DEFINE_BOX") ? 'b' : 0;
+                   : starts(kw, "*DEFINE_COORDINATE_") ? 'c' : starts(kw, "*DEFINE_VECTOR") ? 'v' : starts(kw, "*DEFINE_SD_ORIENTATION") ? 'o' : starts(kw, "*DEFINE_BOX") ? 'b' :
+                   kw == "*DEFINE_TRANSFORMATION" ? 't' : 0;
     std::vector<Card> cards;
     if (!k) return {k, cards};
     const auto rows = cardsOf(b);
-    const size_t step = k == 'f' || (k == 'b' && kw != "*DEFINE_BOX") ? rows.size() : kw == "*DEFINE_COORDINATE_SYSTEM" ? 2 : 1;
+    const size_t step = k == 'f' || k == 't' || (k == 'b' && kw != "*DEFINE_BOX") ? rows.size() : kw == "*DEFINE_COORDINATE_SYSTEM" ? 2 : 1;
     for (size_t i = 0; i < rows.size(); i += step) cards.push_back({rows[i], {rows.begin() + static_cast<std::ptrdiff_t>(i), rows.begin() + static_cast<std::ptrdiff_t>(std::min(i + step, rows.size()))}});
     return {k, cards};
 }
@@ -568,11 +569,11 @@ std::vector<std::vector<size_t>> OrWriter::cardGroups(size_t b) const {
     const auto ref = std::find_if(std::begin(kRefs), std::end(kRefs), [&](const Ref& f) { return refersFrom(f, kw); });
     if (starts(kw, "*BOUNDARY_SPC_") || starts(kw, "*BOUNDARY_PRESCRIBED_MOTION") || idPerCard(kw)) take(cardsWithId(b));
     else if (starts(kw, "*CONSTRAINED_NODAL_RIGID_BODY")) take(nodalBodies(b));
-    else if (starts(kw, "*DEFINE_")) take(definitions(b).second);
+    else if (const auto defs = definitions(b).second; !defs.empty()) take(defs);
     else if (starts(kw, "*SECTION_")) for (const size_t j : rows) { if (v.empty() || m_.sectionCards.count(j)) v.emplace_back(); v.back().push_back(j); }
     else if (const auto parts = partCards(b); !parts.empty()) take(parts);
     else if (ref != std::end(kRefs)) every(ref->period ? static_cast<size_t>(ref->period) : rows.size());
-    else if (oneOf(kw.substr(0, kw.find('_')), {"*MAT", "*EOS", "*CONTROL", "*CONTACT", "*SET", "*PART", "*PARAMETER"}) || (starts(kw, "*DATABASE_") && !starts(kw, "*DATABASE_HISTORY_"))) every(rows.size());
+    else if (oneOf(kw.substr(0, kw.find('_')), {"*MAT", "*EOS", "*CONTROL", "*CONTACT", "*SET", "*PART", "*PARAMETER"}) || (starts(kw, "*DEFINE_") && !starts(kw, "*DEFINE_ELEMENT_DEATH_")) || (starts(kw, "*DATABASE_") && !starts(kw, "*DATABASE_HISTORY_"))) every(rows.size());
     else every(1);
     return v;
 }
@@ -662,7 +663,7 @@ void OrWriter::laterCards(Ledger& led) {
             k = 'M';
             if (const auto rows = cardsOf(b); !rows.empty()) cards.push_back({rows[0], d});
         }
-        const std::string name = starts(kw, "*DEFINE_TABLE") ? "TBID " : starts(kw, "*DEFINE_FUNCTION") ? "FID " : k == 'f' ? "LCID " : k == 'c' ? "CID " : k == 'b' ? "BOXID " :
+        const std::string name = starts(kw, "*DEFINE_TABLE") ? "TBID " : starts(kw, "*DEFINE_FUNCTION") ? "FID " : k == 'f' ? "LCID " : k == 'c' ? "CID " : k == 'b' ? "BOXID " : k == 't' ? "TRANID " :
                                  k == 'P' ? "PID " : k == 'S' ? "SECID " : k == 'M' ? "MID " : "VID ";
         for (const Card& c : cards) {
             const int id = idOf(cut(b, c.line), 0);
@@ -718,7 +719,7 @@ void OrWriter::tables(Ledger& led) {
 void OrWriter::refs(Ledger& led) {
     std::map<char, std::map<long long, bool>> have;   // 갈래(곡선 · 좌표계 · 벡터 · 스프링 방향 · 상자 · 파트 · 강체) → 번호 → 낸 파일에 있는가
     std::map<std::pair<char, int>, std::vector<int>> defs;   // (갈래, 번호) → 낸 파일에서 그 번호를 정의한 블록들
-    static const std::map<char, const char*> names = {{'f', "곡선 "}, {'c', "좌표계 "}, {'v', "벡터 "}, {'o', "스프링 방향 "}, {'b', "상자 "}, {'P', "파트 "}, {'R', "강체 "}, {'w', "강체 벽 "}, {'l', "절점 묶음 "}};
+    static const std::map<char, const char*> names = {{'f', "곡선 "}, {'c', "좌표계 "}, {'v', "벡터 "}, {'o', "스프링 방향 "}, {'b', "상자 "}, {'t', "변환 "}, {'P', "파트 "}, {'R', "강체 "}, {'w', "강체 벽 "}, {'l', "절점 묶음 "}};
     auto collect = [&] {
         have.clear();
         defs.clear();
@@ -750,7 +751,7 @@ void OrWriter::refs(Ledger& led) {
     // 가리키는 것이 낸 파일에 없으면 까닭, 있으면 빈 글자. 덱에 없는 번호인데 그 갈래에 번호를 풀지 못한 카드가 있으면 말만 하고 남긴다
     auto lost = [&](int at, char k, int id) -> std::string {
         if (k == 'k') return m_.node(id) || m_.joinedKept.count(id) ? std::string() : std::string(kDeckFault) + "절점 " + std::to_string(id) + " 이 덱에 없거나 읽지 못한 줄이다";
-        static const std::map<char, std::pair<Set::Kind, const char*>> kinds = {{'n', {Set::Kind::Node, "세트 "}}, {'p', {Set::Kind::Part, "세트 "}}, {'s', {Set::Kind::Segment, "세트 "}}, {'e', {Set::Kind::Shell, "세트 "}}};
+        static const std::map<char, std::pair<Set::Kind, const char*>> kinds = {{'n', {Set::Kind::Node, "세트 "}}, {'p', {Set::Kind::Part, "세트 "}}, {'s', {Set::Kind::Segment, "세트 "}}, {'e', {Set::Kind::Shell, "세트 "}}, {'h', {Set::Kind::Solid, "세트 "}}};
         bool there = false, known = false;
         std::string name;
         if (const auto s = kinds.find(k); s != kinds.end()) {
@@ -948,10 +949,50 @@ void OrWriter::definedAxes(Ledger& led) {
     }
 }
 
+// starter 가 틀리게 읽는 스프링 방향과 절점 변환을 뺀다 — 그것을 쓰는 카드는 refs 가 말한다. 스프링 방향은 전역 X 에 수직인 벡터 · 딱 (1, 0, 0) · 두 절점을 잇는 방향만 바르고
+// (convertsystems.cxx:190-276 — 엔진으로 재 봄), 변환은 MATRIX 를 말없이 건너뛰고 ROTATE3NA 의 축을 늘 N1 에 두며 TRANSL2ND 의 거리 0 을 두 절점의 거리로 보지 않는다(절점 좌표로 재 봄)
+void OrWriter::misread(Ledger& led) {
+    for (size_t b = 0; b < out_.size(); ++b) {
+        const auto [k, cards] = definitions(b);
+        if (!out_[b].keep || (k != 'o' && k != 't')) continue;
+        for (const Card& c : cards) {
+            if (isCut(b, c.line)) continue;
+            const auto f = cut(b, c.line);
+            std::string why;
+            if (k == 't') {
+                for (size_t i = 1; i < c.all.size() && why.empty(); ++i) {
+                    const auto g = cut(b, c.all[i]);
+                    const std::string op = deckscan::trim(g[0]);
+                    if (op == "ROTATE3NA" ? idOf(g, 3) != idOf(g, 1) : op == "TRANSL2ND" && realOf(g, 3) == 0)
+                        why = op == "ROTATE3NA" ? "ROTATE3NA 의 축을 N3 가 아니라 N1 을 지나게 놓는다" : "TRANSL2ND 의 거리 0 을 두 절점의 거리로 보지 않는다";
+                    else if (!oneOf(op, {"TRANSL", "SCALE", "ROTATE", "ROTATE3NA", "TRANSL2ND", "MIRROR", "POINT", "POS6P", "POS6N"})) why = "변환 " + op + " 을 읽지 않는다";
+                }
+            } else if (const long long iop = intOf(f, 1); iop == 2) {
+                const Node *p = m_.node(idOf(f, 5)), *q = m_.node(idOf(f, 6));
+                if (!p || !q) why = std::string(kDeckFault) + "절점 " + std::to_string(idOf(f, p ? 6 : 5)) + " 이 덱에 없다";
+                else if (const bool along = p->y == q->y && p->z == q->z; p->x == (along ? 0 : -1) && p->y == (along ? -1 : 0) && p->z == 0) why = "첫 절점이 (" + std::string(along ? "0, -1" : "-1, 0") + ", 0) 에 있으면 이 방향을 읽지 않는다";
+            } else if (iop) why = "IOP " + std::to_string(iop) + "(벡터에 수직인 면 안의 방향)은 읽지 않는다";
+            else {
+                const Vec3 t{{realOf(f, 2), realOf(f, 3), realOf(f, 4)}};
+                const double side = std::hypot(t[1], t[2]);
+                if (side == 0 && t[0] == 0) why = std::string(kDeckFault) + "방향 벡터가 0 이다";
+                else if (t[0] > 0 && side <= 1e-6 * t[0]) { if (t[0] != 1 || side != 0) for (size_t i = 0; i < 3; ++i) setCell(b, c.line, 2 + i, i ? "0.0" : "1.0"); }
+                else if (std::fabs(t[0]) > 1e-6 * side) why = "전역 X 축에 비스듬하거나 -X 쪽인 벡터를 다른 방향으로 놓는다";
+            }
+            if (why.empty()) continue;
+            cutLines(b, c.all);
+            led.mark(static_cast<int>(b), Cls::Dropped, (k == 't' ? "변환 " : "스프링 방향 ") + std::to_string(idOf(f, 0)) + " 을 뺐다 — " + (starts(why, kDeckFault) ? "" : "starter 는 ") + why);
+        }
+        if (allCut(b)) leaveOut(b, "the starter would read it wrong");
+    }
+}
+
 // *INITIAL_VELOCITY_NODE 의 ICID(Vol_I 192174)와 벽 · 초기 속도의 BOXID(221571)는 읽히지 않는다 — 전역 성분과 절점 세트로 고쳐 적는다
 void OrWriter::localAxes(Ledger& led) {
     std::unique_ptr<DeckRefs> made;
     auto deck = [&]() -> DeckRefs& { if (!made) made = std::make_unique<DeckRefs>(m_, led); return *made; };
+    bool moved = false;                                // 절점을 옮기는 카드가 남았다 — 모델의 좌표는 옮기기 앞의 것이다
+    for (size_t b = 0; b < out_.size(); ++b) moved = moved || (out_[b].keep && B(b).keyword == "*NODE_TRANSFORM");
     for (size_t b = 0; b < out_.size(); ++b) {
         if (!out_[b].keep) continue;
         const int bi = static_cast<int>(b);
@@ -1002,6 +1043,7 @@ void OrWriter::localAxes(Ledger& led) {
             };
             const std::vector<int>*in = nsid ? nodesOf(nsid) : nullptr, *no = wall && ex ? nodesOf(ex) : nullptr;
             std::vector<int> ids;
+            if (moved) why = "*NODE_TRANSFORM 이 절점을 옮겨 상자 안의 절점을 정하지 못한다";
             if (why.empty() && deck().box(box, a, why))
                 for (const Node& n : m_.nodes)
                     if (n.x >= a[0] && n.x <= a[1] && n.y >= a[2] && n.y <= a[3] && n.z >= a[4] && n.z <= a[5] && (!in || std::binary_search(in->begin(), in->end(), n.id)) &&

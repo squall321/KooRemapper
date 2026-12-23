@@ -1652,6 +1652,115 @@ def received(run):
     rc, o, _ = run(belt)
     check("★안전띠 요소 — 읽히지 않는 처음 늘어짐(SLEN)과 감개(SBRID)를 말한다", rc == 3 and run.cls("*ELEMENT_SEATBELT") == "approx" and "SBRID 7" in run.why("*ELEMENT_SEATBELT") and "SLEN(처음 늘어짐) 2.5" in run.why("*ELEMENT_SEATBELT") and len(o.of("*ELEMENT_SEATBELT")) == 1,
           run.why("*ELEMENT_SEATBELT"))
+    rc, o, _ = run(belt[:9] + ["*ELEMENT_SEATBELT", el(1, 1, 1, 2) + "%8s%16s" % ("&r", "&slack")] + belt[11:] + ["*PARAMETER", "R slack   2.5", "*PARAMETER", "I r       7"])
+    check("안전띠 요소 — 8 · 16 자 칸의 변수를 제 칸에서 푼다", o is not None and [(l[32:40].strip(), float(l[40:56])) for l in o.of("*ELEMENT_SEATBELT")[0]] == [("7", 2.5)] and "SLEN(처음 늘어짐) 2.5" in run.why("*ELEMENT_SEATBELT"), o and o.of("*ELEMENT_SEATBELT"))
+    rc, o, rep = run(base("S") + ["*MAT_SOIL_AND_FOAM", f10(1, "1.0E-09", 10.0, 20.0, 1.0, 0.1, 0.01, -1.0), f10(0.0, 0, 6), "*DEFINE_CURVE", f10(6), "%20g%20g" % (0, 0), "%20g%20g" % (-1, 9)])
+    check("흙 재질 — 부피 변형률이 거꾸로 적힌 곡선은 받지 않는다", rc == 1 and "부피 변형률" in rep["error"], (rc, rep.get("error")))
+
+
+def named_away(run):
+    print("U 이름 묶음으로 지우던 카드 — starter 가 읽는 것은 남긴다")
+    def one(kw, *rows, extra=(), base=BASE):
+        rc, o, _ = run(base + list(extra) + [kw] + list(rows))
+        return rc, o.of(kw) if o else None, run.cls(kw), run.why(kw), o
+    curve = ["*DEFINE_CURVE", f10(5), "%20g%20g" % (0, 1), "%20g%20g" % (1, 1)]
+    held = ["*SET_NODE_LIST", f10(3), f10(1, 2, 3, 4)]
+
+    # 회전 하중 — 엔진은 어느 카드든 국소 Z 축으로 돈다(재 봄 2026-12-23). 회전 중심은 CID 가 있으면 읽지 않고, 벡터로 적은 좌표계의 축은 잃는다
+    row = f10(5, 2.0, 0, 3.0, 4.0, 5.0)
+    got = one("*LOAD_BODY_RZ", row, extra=curve)
+    check("★LOAD_BODY_RZ 는 그대로 둔다", got[1:3] == ([[row]], "exact"), got[:4])
+    for ax in "XY":
+        got = one("*LOAD_BODY_R" + ax, row, extra=curve)
+        check("★LOAD_BODY_R%s 는 빼고 축이 바뀐다고 말한다" % ax, got[0] == 3 and not got[1] and got[2] == "dropped" and "전역 Z 축" in got[3], got[:4])
+    axes = {"system": ["*DEFINE_COORDINATE_SYSTEM", f10(7, 1.0, 0.0, 0.0, 2.0, 0.0, 0.0), f10(1.0, 1.0, 0.0)], "vector": ["*DEFINE_COORDINATE_VECTOR", f10(7, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0)]}
+    turn = f10(5, 2.0, 0, 0.0, 0.0, 0.0, 7)
+    got = one("*LOAD_BODY_RZ", turn, extra=curve + axes["system"])
+    check("★LOAD_BODY_RZ — 좌표계의 원점과 축은 읽힌다", got[1:3] == ([[turn]], "exact"), got[:4])
+    got = one("*LOAD_BODY_RZ", f10(5, 2.0, 0, 3.0, 0.0, 0.0, 7), extra=curve + axes["system"])
+    check("★LOAD_BODY_RZ — 좌표계 안의 회전 중심은 읽히지 않으므로 뺀다", not got[1] and got[2] == "dropped" and "원점" in got[3], got[:4])
+    got = one("*LOAD_BODY_RZ", turn, extra=curve + axes["vector"])
+    check("★LOAD_BODY_RZ — 벡터로 적은 좌표계는 축을 잃으므로 뺀다", not got[1] and got[2] == "dropped" and "*DEFINE_COORDINATE_VECTOR" in got[3], got[:4])
+    got = one("*LOAD_BODY_RZ", f10(99, 2.0))
+    check("★LOAD_BODY_RZ — 없는 곡선이면 뺀다(starter 오류 883)", not got[1] and got[2] == "dropped" and "곡선 99" in got[3], got[:4])
+    got = one("*LOAD_BODY_RZ", f10(5, 2.0, 5), extra=curve)
+    check("★LOAD_BODY_RZ — 읽히지 않는 LCIDDR 을 말한다", got[1] and got[2] == "approx" and "LCIDDR 5" in got[3], got[:4])
+    got = one("*LOAD_BODY_RZ", row, extra=["*DEFINE_CURVE", f10(5), "%20g%20g" % (0, 1), "%20g%20g" % (0.5, 1)])
+    check("★LOAD_BODY_RZ — 먼저 끝나는 곡선은 0 을 잇는다", got[1] and cells(got[1][0][0])[0] != "5" and "덮지 않는 시각" in got[3], got[:4])
+    got = one("*LOAD_BODY_RZ", row, extra=curve + ["*LOAD_BODY_PARTS", f10(88)])
+    check("★LOAD_BODY_RZ — 걸 파트를 잃으면 같이 뺀다", not got[1] and got[2] == "dropped" and "LOAD_BODY_PARTS" in got[3], got[:4])
+    got = one("*BOUNDARY_PRESCRIBED_MOTION_RIGID_LOCAL", f10(2, 1, 2, 5, 1.0), extra=curve + ["*PART", "r", f10(2, 1, 2), "*MAT_RIGID", f10(2, "7.85E-09", 1000.0, 0.3), f10(0), f10(0), "*ELEMENT_SOLID", el(2, 2, *range(1, 9))])
+    check("★강체의 국소 축으로 적은 강제 운동은 빼고 전역 축으로 읽힌다고 말한다", not got[1] and got[2] == "dropped" and "전역 축" in got[3], got[:4])
+
+    # 스프링의 방향 — starter 는 전역 X 에 수직인 벡터 · (1, 0, 0) · 두 절점의 방향만 바르게 읽는다(엔진으로 재 봄)
+    spring = ["*ELEMENT_DISCRETE", el(9, 9, 1, 7, 7), "*PART", "s", f10(9, 9, 9), "*SECTION_DISCRETE", f10(9, 0), f10(0.0), "*MAT_SPRING_ELASTIC", f10(9, 100.0)]
+    for name, r, want in (("Y", f10(7, 0, 0.0, 2.0, 0.0), None), ("YZ", f10(7, 0, 0.0, 1.0, -1.0), None), ("(1, 0, 0)", f10(7, 0, 1.0, 0.0, 0.0), None), ("(2, 0, 0)", f10(7, 0, 2.0, 0.0, 0.0), [1.0, 0.0, 0.0]),
+                          ("두 절점", f10(7, 2, 0.0, 0.0, 0.0, 2, 3), None)):
+        got = one("*DEFINE_SD_ORIENTATION", r, extra=spring)
+        c = cells(got[1][0][0]) if got[1] else []
+        check("★스프링 방향 %s 은 남긴다" % name, got[2] == "exact" and run.cls("*ELEMENT_DISCRETE") != "dropped" and (got[1] == [[r]] if want is None else [float(x) for x in c[2:5]] == want), got[:4])
+    for name, r, word in (("(1, 1, 0)", f10(7, 0, 1.0, 1.0, 0.0), "비스듬"), ("(-1, 0, 0)", f10(7, 0, -1.0, 0.0, 0.0), "비스듬"), ("IOP 1", f10(7, 1, 0.0, 1.0, 0.0), "IOP 1"), ("IOP 3", f10(7, 3, 0.0, 0.0, 0.0, 2, 3), "IOP 3"),
+                          ("없는 절점", f10(7, 2, 0.0, 0.0, 0.0, 2, 77), "절점 77"), ("길이 0", f10(7, 0), "벡터가 0")):
+        got = one("*DEFINE_SD_ORIENTATION", r, extra=spring)
+        check("★스프링 방향 %s 은 빼고 까닭을 말한다" % name, not got[1] and got[2] == "dropped" and word in got[3] and run.cls("*ELEMENT_DISCRETE") == "dropped" and "스프링의 방향이 사라" in run.why("*ELEMENT_DISCRETE"), got[:4])
+    got = one("*DEFINE_SD_ORIENTATION", f10(7, 0, 0.0, 1.0, 0.0), f10(8, 1, 0.0, 1.0, 0.0), extra=spring)
+    check("★스프링 방향 여럿 — 읽히지 않는 줄만 뺀다", got[1] == [[f10(7, 0, 0.0, 1.0, 0.0)]] and got[2] == "dropped" and run.cls("*ELEMENT_DISCRETE") != "dropped", got[:4])
+
+    # 강체 벽 · 절점 강체
+    wall = [f10(0), f10(0.0, 0.0, -1.0, 0.0, 0.0, 1.0), f10(1.0, 0.0, 0.0, 1.0, 1.0), f10(1.0, 2.0)]
+    got = one("*RIGIDWALL_PLANAR_FINITE_MOVING", *wall)
+    check("★움직이는 유한 벽은 그대로 둔다", got[1:3] == ([wall], "exact"), got[:4])
+    got = one("*RIGIDWALL_PLANAR_FINITE_MOVING_ID", f10(4), *wall)
+    check("★움직이는 유한 벽(_ID)", got[1:3] == ([[f10(4)] + wall], "exact"), got[:4])
+    got = one("*RIGIDWALL_PLANAR_FINITE_MOVING_FORCES", *wall, f10(0))
+    check("★움직이는 유한 벽(_FORCES)은 힘 출력이 빠진다고 말한다", got[1] == [wall + [f10(0)]] and got[2] == "approx" and "FORCES" in got[3], got[:4])
+    body = [f10(50, 0, 3), f10(1.0, 7, 7), f10(1.0, 1.0, 1.0, 2.0), f10(1.0, 0.0, 0.0, 1.0, 0.0, 1.0), f10(0.0)]
+    got = one("*CONSTRAINED_NODAL_RIGID_BODY_SPC_INERTIA", *body, extra=held)
+    check("★구속과 관성을 함께 적은 절점 강체는 그대로 둔다", got[1:3] == ([body], "exact"), got[:4])
+
+    # 점용접 — NSID · SN · SS 만 읽힌다
+    weld = [f10(3), f10(0.0, 0.0, 10.0, 20.0, 2.0, 2.0)]
+    got = one("*CONSTRAINED_GENERALIZED_WELD_SPOT", *weld, *weld, extra=held)
+    check("★점용접(강체로 묶고 힘으로 끊는다)은 그대로 둔다", got[1:3] == ([weld + weld], "exact"), got[:4])
+    got = one("*CONSTRAINED_GENERALIZED_WELD_SPOT", f10(3, 0, 1, 0.1, 2, 1), f10(0.5, 0.2, 10.0, 20.0, 1.0, 3.0), extra=held)
+    check("★점용접 — 읽히지 않는 칸을 말한다", got[1] and got[2] == "approx" and all(w in got[3] for w in ("FILTER 1", "WINDOW 0.1", "NPR 2", "TFAIL 0.5", "EPSF 0.2", "N 1", "M 3")) and "SN" not in got[3], got[:4])
+    got = one("*CONSTRAINED_GENERALIZED_WELD_SPOT_ID", f10(1), *weld, f10(2), f10(77), weld[1], extra=held)
+    check("★점용접(_ID) — 없는 세트의 벌만 ID 줄째 뺀다", got[1] == [[f10(1)] + weld] and got[2] == "dropped" and "세트 77" in got[3], got[:4])
+
+    # 요소를 지우는 시각
+    got = one("*DEFINE_ELEMENT_DEATH_SOLID", f10(1, 0.5), base=BASE)
+    check("★요소를 지우는 시각은 그대로 둔다", got[1:3] == ([[f10(1, 0.5)]], "exact"), got[:4])
+    got = one("*DEFINE_ELEMENT_DEATH_SOLID_SET", f10(9, 0.5), extra=["*SET_SOLID", f10(9), f10(1)])
+    check("★세트로 적은 것도", got[1:3] == ([[f10(9, 0.5)]], "exact"), got[:4])
+    got = one("*DEFINE_ELEMENT_DEATH_SOLID_SET", f10(9, 0.5))
+    check("★없는 세트는 뺀다(starter 오류 471)", not got[1] and got[2] == "dropped" and "세트 9" in got[3], got[:4])
+    got = one("*DEFINE_ELEMENT_DEATH_SOLID", f10(1, 0.5, 4, 1, 2, 0, 50.0))
+    check("★상자 · 묶음으로 지우는 규칙은 읽히지 않는다고 말한다", got[1] and got[2] == "approx" and all(w in got[3] for w in ("BOXID", "IDGRP", "PERCENT")), got[:4])
+    got = one("*DEFINE_ELEMENT_DEATH_SOLID", f10(1, 0.0), f10(1, 0.5))
+    check("★시각이 0 인 줄은 빼고 말한다(starter 는 지우지 않는다)", got[1] == [[f10(1, 0.5)]] and got[2] == "dropped" and "TIME" in got[3], got[:4])
+    rc, o, _ = run(BASE + ["*SET_SOLID", f10(9), f10(1), "*Define_Element_Death_Solid_Set_Title", "erase", f10(9, 0.5)])
+    check("★제목이 붙은 이름은 말없이 버려지므로 제목을 뗀다(소문자로 적었어도)", o is not None and o.of("*DEFINE_ELEMENT_DEATH_SOLID_SET") == [[f10(9, 0.5)]], run.log[-300:])
+    for name, cards, kw, want in (("BIRTH_DEATH", ["*boundary_spc_set_birth_death", f10(3, 0, 1, 1, 1), f10(0.0, 0.0)], "*BOUNDARY_SPC_SET", [f10(3, 0, 1, 1, 1)]), ("ID", ["*boundary_spc_set_id", f10(1), f10(3, 0, 1), f10(3, 0, 0, 1)], "*BOUNDARY_SPC_SET", [f10(3, 0, 1), f10(3, 0, 0, 1)])):
+        rc, o, _ = run(BASE + held + cards)
+        check("★이름의 옵션(%s)을 떼는 자리 — 소문자로 적은 덱에서 멈추지 않는다" % name, o is not None and o.of(kw) == [want], run.log[-300:])
+    got = one("*DEFINE_ELEMENT_DEATH_BEAM", f10(1, 0.5))
+    check("보를 지우는 카드는 뺀다(starter 가 솔리드로 읽는다)", not got[1] and got[2] == "dropped", got[:4])
+
+    # 절점을 옮기는 변환
+    shift = lambda *ops: ["*DEFINE_TRANSFORMATION", f10(4)] + list(ops)
+    for name, ops in (("TRANSL", ["TRANSL    " + f10(1.0, 2.0, 3.0)]), ("ROTATE · SCALE", ["ROTATE    " + f10(0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 90.0), "SCALE     " + f10(2.0, 2.0, 2.0)]), ("ROTATE3NA(N3 = N1)", ["ROTATE3NA " + f10(1, 2, 1, 90.0)])):
+        rc, o, _ = run(BASE + held + shift(*ops) + ["*NODE_TRANSFORM", f10(4, 3)])
+        check("★절점 변환 %s — 정의와 함께 남긴다" % name, o.of("*NODE_TRANSFORM") == [[f10(4, 3)]] and o.of("*DEFINE_TRANSFORMATION") == [[f10(4)] + ops] and run.cls("*NODE_TRANSFORM") == run.cls("*DEFINE_TRANSFORMATION") == "exact",
+              (rc, run.why("*NODE_TRANSFORM"), run.why("*DEFINE_TRANSFORMATION")))
+    for name, ops, word in (("MATRIX", ["MATRIX", f10(1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0), f10(0.0, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0, 1.0)], "MATRIX"), ("ROTATE3NA(N3 ≠ N1)", ["ROTATE3NA " + f10(1, 2, 3, 90.0)], "ROTATE3NA"), ("TRANSL2ND(A3 = 0)", ["TRANSL2ND " + f10(1, 2)], "TRANSL2ND")):
+        rc, o, _ = run(BASE + held + shift(*ops) + ["*NODE_TRANSFORM", f10(4, 3)])
+        check("★절점 변환 %s — starter 가 틀리게 읽으므로 둘 다 빼고 말한다" % name, rc == 3 and not o.of("*NODE_TRANSFORM") and not o.of("*DEFINE_TRANSFORMATION") and word in run.why("*DEFINE_TRANSFORMATION") and "변환 4" in run.why("*NODE_TRANSFORM"),
+              (rc, run.why("*NODE_TRANSFORM"), run.why("*DEFINE_TRANSFORMATION")))
+    for name, r, word in (("변환", f10(6, 3), "변환 6"), ("세트", f10(4, 77), "세트 77")):
+        rc, o, _ = run(BASE + held + shift("TRANSL    " + f10(1.0)) + ["*NODE_TRANSFORM", r])
+        check("★절점 변환 — 없는 %s 을 가리키면 뺀다" % name, not o.of("*NODE_TRANSFORM") and word in run.why("*NODE_TRANSFORM"), run.why("*NODE_TRANSFORM"))
+    rc, o, _ = run(BASE + held + shift("TRANSL    " + f10(9.0)) + ["*NODE_TRANSFORM", f10(4, 3), "*DEFINE_BOX", f10(2, -1.0, 2.0, -1.0, 2.0, -1.0, 2.0), "*RIGIDWALL_PLANAR", f10(0, 0, 2), f10(0.0, 0.0, -1.0, 0.0, 0.0, 1.0)])
+    check("★절점을 옮기면 상자 안의 절점을 정하지 않는다(옮기기 앞의 좌표다)", not o.of("*RIGIDWALL_PLANAR") and "*NODE_TRANSFORM" in run.why("*RIGIDWALL_PLANAR"), run.why("*RIGIDWALL_PLANAR"))
 
 
 def main():
@@ -1661,7 +1770,7 @@ def main():
     root = tempfile.mkdtemp(prefix="koorm_export_or_")
     try:
         run = Run(os.path.abspath(sys.argv[1]), root)
-        for f in (mesh, curve, rigid, contact, parts, laminate, substitutes, viscous, loads, refs, forms, variables, undefined, pointers, lost, unread, named, scoped, options, received, ledger):
+        for f in (mesh, curve, rigid, contact, parts, laminate, substitutes, viscous, loads, refs, forms, variables, undefined, pointers, lost, unread, named, scoped, options, received, named_away, ledger):
             f(run)
     finally:
         shutil.rmtree(root, ignore_errors=True)

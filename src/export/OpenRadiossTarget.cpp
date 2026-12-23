@@ -900,7 +900,7 @@ void OrWriter::timeCurves(Ledger& led) {
         if (!out_[b].keep) continue;
         const std::string kw = bare(B(b).keyword);
         const bool motion = starts(kw, "*BOUNDARY_PRESCRIBED_MOTION"), nodal = starts(kw, "*LOAD_NODE") || kw == "*LOAD_RIGID_BODY", face = kw == "*LOAD_SEGMENT_SET" || starts(kw, "*LOAD_SHELL_"),
-                   one = kw == "*LOAD_BODY_X" || kw == "*LOAD_BODY_Y" || kw == "*LOAD_BODY_Z" || kw == "*LOAD_BODY_VECTOR" || kw == "*DAMPING_GLOBAL";      // 카드가 한 벌이다
+                   one = kw == "*LOAD_BODY_X" || kw == "*LOAD_BODY_Y" || kw == "*LOAD_BODY_Z" || kw == "*LOAD_BODY_VECTOR" || kw == "*LOAD_BODY_RZ" || kw == "*DAMPING_GLOBAL";      // 카드가 한 벌이다
         if (!motion && !nodal && !face && !one && kw != "*LOAD_SEGMENT") continue;
         const size_t col = motion ? 3 : nodal ? 2 : face ? 1 : 0;
         std::vector<Card> cards;
@@ -1029,14 +1029,12 @@ void OrWriter::otherNotes(size_t b, Ledger& led) {
         const auto cards = cardsWithId(b);
         if (std::any_of(cards.begin(), cards.end(), [](const Card& c) { return c.all.front() == c.line; })) {
             for (const Card& c : cards) if (c.all.front() != c.line) cutLines(b, {c.all.front()});
-            std::string& head = textOf(b)[0];
-            head.erase(head.rfind("_ID"), 3);
-            rewrites_.push_back(B(b).keyword + " 의 ID 줄을 떼고 " + head + " 로");
+            rewrites_.push_back(B(b).keyword + " 의 ID 줄을 떼고 " + dropOption(b, "_ID") + " 로");
         }
     }
     if (starts(kw, "*BOUNDARY_SPC_")) {
         const auto cards = cardsWithId(b);
-        if (const size_t at = B(b).keyword.find("_BIRTH_DEATH"); at != std::string::npos) {      // starter 는 켜고 끄는 시각을 읽지 않는다 — 늘 켜진 것만 보통 구속으로 적는다
+        if (B(b).keyword.find("_BIRTH_DEATH") != std::string::npos) {      // starter 는 켜고 끄는 시각을 읽지 않는다 — 늘 켜진 것만 보통 구속으로 적는다
             for (const Card& c : cards) {
                 const auto f = c.all.back() == c.line ? std::vector<std::string>() : cut(b, c.all.back());
                 const double birth = realOf(f, 0), death = realOf(f, 1);
@@ -1046,9 +1044,7 @@ void OrWriter::otherNotes(size_t b, Ledger& led) {
                 cutLines(b, c.all);
                 led.mark(bi, Cls::Dropped, "켜고 끄는 시각(BIRTH " + real(birth) + " · DEATH " + real(death) + ")이 있는 구속은 옮기지 못한다 — starter 는 그 칸을 읽지 않고 늘 붙잡는다");
             }
-            std::string& head = textOf(b)[0];
-            head.erase(head.find("_BIRTH_DEATH"), 12);
-            rewrites_.push_back(B(b).keyword + " 를 " + head + " 로");
+            rewrites_.push_back(B(b).keyword + " 를 " + dropOption(b, "_BIRTH_DEATH") + " 로");
             if (allCut(b)) return leaveOut(b, "it is switched on and off in time");
         }
         for (const Card& c : cards)
@@ -1139,6 +1135,29 @@ void OrWriter::otherNotes(size_t b, Ledger& led) {
     } else if (kw == "*ELEMENT_BEAM") {
         const auto n = std::count_if(rows.begin(), rows.end(), [&](size_t r) { const auto f = cut(b, r); return intOf(f, 5) || intOf(f, 6) || intOf(f, 7) || intOf(f, 8); });
         if (n) led.mark(bi, Cls::Dropped, "보 " + std::to_string(n) + " 개의 끝 풀림(RT1 · RR1 · RT2 · RR2)은 읽히지 않는다 — 힌지가 붙은 이음이 된다");
+    } else if (kw == "*LOAD_BODY_RZ") {                    // 회전 중심은 CID 가 있으면 읽히지 않고, 벡터로 적은 좌표계는 축까지 잃는다(재 봄)
+        const auto f = cut(b, rows[0]);
+        const int cid = idOf(f, 6);
+        bool vector = false;
+        for (size_t d = 0; d < out_.size() && cid; ++d)
+            if (starts(B(d).keyword, "*DEFINE_COORDINATE_VECTOR")) for (const Card& c : definitions(d).second) vector = vector || idOf(cut(d, c.line), 0) == cid;
+        const bool off = cid && (realOf(f, 3) != 0 || realOf(f, 4) != 0 || realOf(f, 5) != 0);
+        if (vector || off) {
+            led.drop(bi, vector ? "starter 는 *DEFINE_COORDINATE_VECTOR 로 적은 좌표계(CID " + std::to_string(cid) + ")를 이 하중에서 읽지 않는다 — 전역 원점을 지나는 Z 축으로 돈다"
+                                : "좌표계(CID " + std::to_string(cid) + ") 안의 회전 중심(XC · YC · ZC)은 읽히지 않는다 — 좌표계의 원점을 지나는 축으로 돈다");
+            leaveOut(b, "its axis of rotation would move");
+        }
+    } else if (starts(kw, "*DEFINE_ELEMENT_DEATH_")) {
+        if (endsWith(B(b).keyword, "_TITLE")) {        // 제목이 붙은 이름은 말없이 버려진다(재 봄)
+            cutLines(b, {dataOf(b)[0]});
+            rewrites_.push_back(B(b).keyword + " 의 제목을 떼고 " + dropOption(b, "_TITLE") + " 로");
+        }
+        for (const size_t r : rows)
+            if (realOf(cut(b, r), 1) == 0) {
+                cutLines(b, {r});
+                led.mark(bi, Cls::Dropped, "지우는 시각(TIME)이 0 인 줄은 뺐다 — starter 는 그 요소를 지우지 않는다");
+            }
+        if (allCut(b)) leaveOut(b, "its death time is zero");
     } else if (starts(kw, "*RIGIDWALL_PLANAR")) {
         for (const size_t r : headsOf(b, rows, 0))
             if (const double fric = r + 1 < rows.size() ? realOf(cut(b, rows[r + 1]), 6) : 0; fric == 2 || fric == 3)
@@ -1668,6 +1687,7 @@ std::string OrWriter::plan(Ledger& led) {
     leaveOutFlow(led);
     const std::string refused = checkParts(led);
     definedAxes(led);
+    misread(led);
     refs(led);
     histories(led);
     localAxes(led);

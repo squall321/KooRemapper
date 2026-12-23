@@ -8,6 +8,8 @@
 #include "parser/CarryoverPlan.h"        // integralField · realField — 덱 정수 · 실수 칸 한 규칙
 #include "parser/ElementCardLayout.h"
 
+#include <algorithm>
+#include <cctype>
 #include <cstring>
 #include <map>
 #include <set>
@@ -30,7 +32,7 @@ inline std::string bare(std::string kw) {
     return materialName(kw);
 }
 inline bool idPerCard(const std::string& kw) {      // ID 줄 하나 뒤에 카드가 여럿이거나 ID 줄과 카드가 번갈아 오는 카드(구속 · 강제 운동 밖) — 벌은 cardsWithId 가 센다
-    return starts(kw, "*LOAD_S") || starts(kw, "*CONSTRAINED_NODE_SET") || starts(kw, "*CONSTRAINED_JOINT_");
+    return starts(kw, "*LOAD_S") || starts(kw, "*CONSTRAINED_NODE_SET") || starts(kw, "*CONSTRAINED_JOINT_") || starts(kw, "*CONSTRAINED_GENERALIZED_WELD_SPOT");
 }
 inline long long intOf(const std::vector<std::string>& f, size_t i) {
     long long v = 0;
@@ -132,6 +134,11 @@ private:
         }
         return o.text;
     }
+    std::string& dropOption(size_t b, const char* option) {      // 이름에서 옵션 하나를 뗀다 — 덱은 소문자로도 적는다
+        std::string& head = textOf(b)[0];
+        std::transform(head.begin(), head.end(), head.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+        return head.erase(head.rfind(option), std::strlen(option));
+    }
     const std::string& lineNow(size_t b, size_t line) const { return out_[b].changed ? out_[b].text[line - B(b).begin] : L()[line]; }
     std::string& lineOf(size_t b, size_t line) { return textOf(b)[line - B(b).begin]; }
     void setCell(size_t b, size_t line, size_t col, const std::string& v);      // 지금 줄의 칸 하나(폭은 블록의 것)
@@ -193,6 +200,7 @@ private:
     void sets(Ledger& led);
     void refs(Ledger& led);
     void definedAxes(Ledger& led);
+    void misread(Ledger& led);
     void histories(Ledger& led);
     void localAxes(Ledger& led);
     void inertias(Ledger& led);
