@@ -1121,7 +1121,7 @@ std::vector<int> DeckRefs::nodes(const Set& s, int block) {
     return out;
 }
 
-bool DeckRefs::frame(int cid, Frame& f, std::string& why) {
+bool DeckRefs::frame(int cid, Frame& f, std::string& why, Vec3* origin, int depth) {
     for (size_t b = 0; b < cards.size(); ++b) {
         const std::string kw = bareTitle(cards[b].kw);
         const bool system = kw == "*DEFINE_COORDINATE_SYSTEM", vector = kw == "*DEFINE_COORDINATE_VECTOR", three = kw == "*DEFINE_COORDINATE_NODES";
@@ -1130,13 +1130,24 @@ bool DeckRefs::frame(int cid, Frame& f, std::string& why) {
             std::string bad;
             const Row r = row(b, k, &bad);
             if (r.id(0) != cid) continue;
-            Vec3 x{{0, 0, 0}}, p{{0, 0, 0}};
+            Vec3 x{{0, 0, 0}}, p{{0, 0, 0}}, o{{0, 0, 0}};
             if (system) {                                      // CID XO YO ZO XL YL ZL CIDL / XP YP ZP
                 const Row q = row(b, k + 1, &bad);
-                const Vec3 o{{r(1), r(2), r(3)}};
+                o = {{r(1), r(2), r(3)}};
                 x = minus({{r(4), r(5), r(6)}}, o);
                 p = minus({{q(0), q(1), q(2)}}, o);
-                if (bad.empty() && r(7) != 0) bad = "다른 좌표계 위에 정의했다(CIDL)";
+                if (const int base = r.id(7); bad.empty() && base) {      // CIDL — 점들을 그 좌표계에서 적었다(Vol_I 128831)
+                    Frame a;
+                    Vec3 from{{0, 0, 0}};
+                    if (depth > 20) bad = "바탕 좌표계(CIDL)가 돌고 돈다";
+                    else if (frame(base, a, bad, &from, depth + 1)) {
+                        auto out = [&](const Vec3& v) { Vec3 w{{0, 0, 0}}; for (size_t i = 0; i < 3; ++i) for (size_t j = 0; j < 3; ++j) w[j] += v[i] * a[i][j]; return w; };
+                        x = out(x);
+                        p = out(p);
+                        o = out(o);
+                        for (size_t j = 0; j < 3; ++j) o[j] += from[j];
+                    }
+                }
             } else if (vector) {                               // CID XX YX ZX XV YV ZV NID
                 x = {{r(1), r(2), r(3)}};
                 p = {{r(4), r(5), r(6)}};
@@ -1147,7 +1158,7 @@ bool DeckRefs::frame(int cid, Frame& f, std::string& why) {
                 if (bad.empty() && r(4) != 0) bad = "절점을 따라 도는 좌표계다(FLAG 1)";
                 if (bad.empty() && !dir.empty() && dir != "X" && dir != "x" && dir != "0") bad = "x 축이 아닌 축으로 정의했다(DIR " + dir + ")";
                 if (bad.empty() && (!a || !c || !e)) bad = "좌표계의 절점이 덱에 없다";
-                if (bad.empty()) { x = minus(at(*c), at(*a)); p = minus(at(*e), at(*a)); }
+                if (bad.empty()) { o = at(*a); x = minus(at(*c), o); p = minus(at(*e), o); }
             }
             const Vec3 z = cross(x, p);
             if (bad.empty() && !(norm(z) > 1e-9 * norm(x) * norm(p))) bad = "두 방향이 나란하다";
@@ -1155,6 +1166,7 @@ bool DeckRefs::frame(int cid, Frame& f, std::string& why) {
             const Vec3 y = cross(z, x);
             f = {{x, y, z}};
             for (Vec3& a : f) { const double l = norm(a); for (double& v : a) { v /= l; if (std::fabs(v) < 1e-14) v = 0; } }
+            if (origin) *origin = o;
             used(static_cast<int>(b));
             return true;
         }

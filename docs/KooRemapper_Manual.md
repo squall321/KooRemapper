@@ -9413,7 +9413,13 @@ UG = Abaqus Analysis User's Guide 2016, ER = ANSYS Element Reference 18.2, gmsh 
   - 고쳐 적지 못해 말만 하는 것 — 181 폼의 PR(읽지 않아 고무 식으로 푼다) · 곡선의 기울기에 견줘 작은 KM(starter 가 올린다 — 경고 3109) · 37 번 셸의 작은 변형률 정식 ·
     사면체 ELFORM 13 · 60 의 압력 평균. `*MAT_HILL_3R` 셸은 두께 방향 적분점이 1 이 되어 굽힘 강성이 사라지므로 `dropped` 다(카드는 남는다).
   - 뜻이 사라지는데 고쳐 적지 못하는 것은 카드를 두고 `dropped` 로 말한다 — 묶임이 사라지는 `AUTOMATIC_…_TIED` 접촉, `*CONSTRAINED_INTERPOLATION` 의 종속 절점에 건
-    강제 운동(starter 는 rc 0 이지만 모델이 움직이지 않는다).
+    강제 운동(starter 는 rc 0 이지만 모델이 움직이지 않는다), `*ELEMENT_BEAM` 의 끝 풀림(RT · RR — 힌지가 붙은 이음이 된다), 닿으면 용접하는 벽(`FRIC` 2 · 3 — 붙지 않고 튀어 떨어진다),
+    LCSS 도 EPS 표도 없는 `*MAT_024` 의 LCSR(속도 효과가 0 이 된다).
+  - 다른 좌표계 위에 정의한 좌표계 · 벡터(`*DEFINE_COORDINATE_SYSTEM` 의 CIDL · `*DEFINE_VECTOR` 의 CID)는 점을 전역 좌표로 고쳐 적는다 — starter 는 그 칸을 읽지 않아 하중의 방향이 rc 0 으로 틀어진다.
+    바탕 좌표계의 축을 정하지 못하면(덱에 없음 · 절점을 따라 돎 · 서로를 바탕으로 둠) 그 좌표계와 그것을 쓰는 카드를 뺀다.
+  - 보 단면(`*SECTION_BEAM` ELFORM 1 · 4) — starter 는 네모의 두 변을 TS1 · TS2 에서만 읽어 1 × 3 보가 rc 0 으로 1 × 1 이 된다. s · t 두께를 그 두 칸에 적고, 양 끝이 다르면 평균을 적는다.
+    원형 관은 안지름이 버려져 속이 찬 봉이 되므로 단면값(A · ISS · ITT · J)으로 적은 ELFORM 2 로 바꾼다. 탄성 · 이동 경화 · 강체 밖의 재질은 그 보에 쓸 수 없는 것이 있어 그대로 두고
+    `dropped` 다. 사용자 적분 규칙(QR < 0 · CST 2)은 단면적이 0 이 되므로 TS · TT 의 네모로 적고 `dropped` 다.
   - `*DEFINE_TABLE` 의 값마다 `*DEFINE_CURVE` 가 차례로 바로 뒤따르지 않으면(곡선이 모자람 · 사이에 다른 카드가 낌 · 값이 없음) 카드는 두고 「덱 결함」 의 `dropped` 로 말한다 —
     표의 값과 곡선은 번호가 아니라 자리로 짝이다. 모자란 표에서는 starter 가 멈춘다(오류 781).
   - 재질 · 섹션 · `*PART` 카드가 덱에 아예 없으면 파일은 쓰되 `dropped` 와 `target_detail.parts_without_material` · `parts_without_section` 으로 말한다 — starter 는

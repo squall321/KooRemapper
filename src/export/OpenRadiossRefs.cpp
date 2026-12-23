@@ -145,6 +145,7 @@ std::vector<size_t> OrWriter::cardsOf(size_t b) const {
     if (starts(kw, "*SECTION_")) for (const auto& [id, s] : m_.sections) { if (s.block == static_cast<int>(b)) first.insert(s.card1); }
     else if (kw == "*HOURGLASS_TITLE") for (size_t i = 1; i < d.size(); i += 2) first.insert(d[i]);
     else if (starts(kw, "*CONSTRAINED_NODAL_RIGID_BODY")) { for (const Card& c : nodalBodies(b)) first.insert(c.line); }
+    else if (starts(kw, "*RIGIDWALL_")) { for (const Card& c : walls(b)) first.insert(c.line); }
     else if (idPerCard(kw)) for (const Card& c : cardsWithId(b)) if (c.all.front() != c.line) first.insert(c.line);
     if (first.empty() && d.size() > 1) first.insert(d[1]);
     std::vector<size_t> r;
@@ -192,6 +193,25 @@ std::vector<OrWriter::Card> OrWriter::nodalBodies(size_t b) const {
         size_t n = 1 + (spc ? 1 : 0);
         if (inertia) n += i + n < d.size() && intOf(cut(b, d[i + n]), 4) == 1 ? 4 : 3;      // IRCS 1 이면 Card 6 이 더 온다
         while (n-- > 0 && i < d.size()) c.all.push_back(d[i++]);
+        v.push_back(c);
+    }
+    return v;
+}
+
+// 한 블록에 벽이 여럿이면 카드가 벽마다 되풀이된다(Vol_I 221387 — starter 가 그렇게 읽는다, 재 봄). 카드 수는 꼴과 옵션이 정한다(Vol_I 220570 · 221393)
+std::vector<OrWriter::Card> OrWriter::walls(size_t b) const {
+    const auto d = dataOf(b);
+    const std::string& kw = B(b).keyword;
+    auto has = [&](const char* o) { return static_cast<size_t>(kw.find(o) != std::string::npos); };
+    const size_t n = 2 + (has("_GEOMETRIC") ? 1 + has("_MOTION") + has("_DISPLAY") : 2 * has("_ORTHO") + has("_FINITE") + has("_MOVING") + has("_FORCES"));
+    std::vector<Card> v;
+    for (size_t i = 0; i < d.size();) {
+        Card c;
+        if (endsWith(kw, "_ID")) c.all.push_back(d[i++]);
+        if (i == d.size()) break;
+        c.line = d[i];
+        const size_t more = has("_CYLINDER") && i + 2 < d.size() ? static_cast<size_t>(std::max(0LL, intOf(cut(b, d[i + 2]), 2))) : 0;      // NSEGS
+        for (size_t k = 0; k < n + more && i < d.size(); ++k) c.all.push_back(d[i++]);
         v.push_back(c);
     }
     return v;
@@ -633,13 +653,14 @@ void OrWriter::refs(Ledger& led) {
             }
             if (out_[b].whole) continue;
             const auto rows = cardsOf(b);
-            const bool paired = starts(kw, "*BOUNDARY_SPC_") || starts(kw, "*BOUNDARY_PRESCRIBED_MOTION") || idPerCard(kw), nodal = starts(kw, "*CONSTRAINED_NODAL_RIGID_BODY");
+            const bool paired = starts(kw, "*BOUNDARY_SPC_") || starts(kw, "*BOUNDARY_PRESCRIBED_MOTION") || idPerCard(kw), nodal = starts(kw, "*CONSTRAINED_NODAL_RIGID_BODY"),
+                       wall = starts(kw, "*RIGIDWALL_");
             for (const Ref& f : kRefs) {
                 const size_t n = std::strlen(f.key);
                 if (f.key[n - 1] == '*' ? kw.compare(0, n - 1, f.key, n - 1) != 0 : kw != f.key) continue;
                 std::vector<Card> cards;
                 if (paired) cards = cardsWithId(b);
-                else if (nodal) cards = nodalBodies(b);
+                else if (nodal || wall) cards = nodal ? nodalBodies(b) : walls(b);
                 else
                     for (size_t i = 0; i < rows.size(); i += f.period ? static_cast<size_t>(f.period) : rows.size()) {
                         Card c;
@@ -668,7 +689,7 @@ void OrWriter::refs(Ledger& led) {
                     if (why.empty()) continue;
                     if (only) { led.mark(bi, Cls::Dropped, why + (k == 'o' ? " — 스프링의 방향이 사라지고 두 절점을 잇는 방향이 된다" : "")); continue; }
                     any = true;
-                    if (!f.period) {
+                    if (!f.period && !(wall && cards.size() > 1)) {
                         led.drop(bi, why + " — 카드를 뺐다(그대로면 모델 전체에 걸리거나 starter 가 멈춘다)");
                         leaveOut(b, "what it points to is not in this file");
                         break;
@@ -688,6 +709,45 @@ void OrWriter::refs(Ledger& led) {
 }
 
 // ── 국소 축과 상자 ──────────────────────────────────────────────────────────
+
+// 다른 좌표계 위에 정의한 좌표계 · 벡터(*DEFINE_COORDINATE_SYSTEM 의 CIDL — Vol_I 128831 · *DEFINE_VECTOR 의 CID) — starter 는 그 칸을 읽지 않고 전역 좌표로 본다(재 봄).
+// 전역 좌표로 고쳐 적는다. 축을 정하지 못하면 뺀다 — 그것을 쓰는 카드는 refs 가 뺀다
+void OrWriter::definedAxes(Ledger& led) {
+    std::unique_ptr<DeckRefs> deck;
+    for (size_t b = 0; b < out_.size(); ++b) {
+        const std::string kw = bareTitle(B(b).keyword);
+        if (!out_[b].keep || (kw != "*DEFINE_COORDINATE_SYSTEM" && kw != "*DEFINE_VECTOR")) continue;
+        const int bi = static_cast<int>(b);
+        for (const Card& c : definitions(b).second) {
+            const int id = idOf(cut(b, c.line), 0), cid = idOf(cut(b, c.line), 7);
+            if (!cid || isCut(b, c.line)) continue;
+            if (!deck) deck = std::make_unique<DeckRefs>(m_, led);
+            Frame a;
+            Vec3 o{{0, 0, 0}};
+            std::string why;
+            if (!deck->frame(cid, a, why, &o)) {
+                cutLines(b, c.all);
+                led.mark(bi, Cls::Dropped, std::to_string(id) + " 의 바탕 좌표계(" + (kw == "*DEFINE_VECTOR" ? "CID " : "CIDL ") + std::to_string(cid) + ")의 축을 정하지 못해 뺐다 — " + why);
+                continue;
+            }
+            for (size_t p = 0; p < 3; ++p) {           // 점마다 세 칸 — 좌표계의 셋째 점(XP YP ZP)은 둘째 줄에 있다
+                const size_t line = p < 2 ? c.line : c.all.size() > 1 ? c.all[1] : L().size(), at = p < 2 ? 1 + 3 * p : 0;
+                if (line == L().size()) break;
+                const auto f = cut(b, line);
+                const Vec3 v{{realOf(f, at), realOf(f, at + 1), realOf(f, at + 2)}};
+                const double size = std::sqrt(dot(v, v)) + std::sqrt(dot(o, o));
+                for (size_t k = 0; k < 3; ++k) {
+                    const double x = o[k] + v[0] * a[0][k] + v[1] * a[1][k] + v[2] * a[2][k];
+                    setCell(b, line, at + k, newnoderefs::realField(std::fabs(x) < 1e-12 * size ? 0.0 : x, width(b)));
+                }
+            }
+            setCell(b, c.line, 7, "0");
+            led.mark(bi, Cls::Exact, std::to_string(id) + " 의 점을 좌표계 " + std::to_string(cid) + " 에서 전역 좌표로 고쳐 적었다(그 칸은 읽히지 않는다)");
+            rewrites_.push_back(kw + " " + std::to_string(id) + " 의 점을 전역 좌표로");
+        }
+        if (allCut(b)) leaveOut(b, "its base coordinate system could not be read");
+    }
+}
 
 // *INITIAL_VELOCITY_NODE 의 ICID(Vol_I 192174)와 벽 · 초기 속도의 BOXID(221571)는 읽히지 않는다 — 전역 성분과 절점 세트로 고쳐 적는다
 void OrWriter::localAxes(Ledger& led) {
@@ -728,36 +788,42 @@ void OrWriter::localAxes(Ledger& led) {
         }
         const bool wall = starts(kw, "*RIGIDWALL_");
         if (!wall && kw != "*INITIAL_VELOCITY") continue;
-        const auto f = cut(b, rows[0]);
-        const int box = idOf(f, 2), nsid = idOf(f, 0), ex = idOf(f, 1);
-        if (!box) continue;
-        std::array<double, 6> a{};
-        std::string why;
-        auto nodesOf = [&](int sid) -> const std::vector<int>* {
-            if (const auto it = nodeSets_.find(sid); it != nodeSets_.end()) return &it->second;
-            const Set* s = modelSet(Set::Kind::Node, sid);
-            if (!s) why = "세트 " + std::to_string(sid) + " 의 멤버를 정하지 못했다";
-            return s ? &s->ids : nullptr;
-        };
-        const std::vector<int>*in = nsid ? nodesOf(nsid) : nullptr, *no = wall && ex ? nodesOf(ex) : nullptr;
-        std::vector<int> ids;
-        if (why.empty() && deck().box(box, a, why))
-            for (const Node& n : m_.nodes)
-                if (n.x >= a[0] && n.x <= a[1] && n.y >= a[2] && n.y <= a[3] && n.z >= a[4] && n.z <= a[5] && (!in || std::binary_search(in->begin(), in->end(), n.id)) &&
-                    (!no || !std::binary_search(no->begin(), no->end(), n.id))) ids.push_back(n.id);
-        if (ids.empty()) {
-            led.drop(bi, why.empty() ? "상자 " + std::to_string(box) + " 안에 걸릴 절점이 없다 — 카드를 뺐다" : "BOXID " + std::to_string(box) + " 을 풀지 못해 카드를 뺐다 — " + why);
-            leaveOut(b, "its box could not be written");
-            continue;
+        const auto each = wall ? walls(b) : std::vector<Card>{{rows[0], rows}};
+        for (const Card& c : each) {
+            const auto f = cut(b, c.line);
+            const int box = idOf(f, 2), nsid = idOf(f, 0), ex = idOf(f, 1);
+            if (!box || isCut(b, c.line)) continue;
+            std::array<double, 6> a{};
+            std::string why;
+            auto nodesOf = [&](int sid) -> const std::vector<int>* {
+                if (const auto it = nodeSets_.find(sid); it != nodeSets_.end()) return &it->second;
+                const Set* s = modelSet(Set::Kind::Node, sid);
+                if (!s) why = "세트 " + std::to_string(sid) + " 의 멤버를 정하지 못했다";
+                return s ? &s->ids : nullptr;
+            };
+            const std::vector<int>*in = nsid ? nodesOf(nsid) : nullptr, *no = wall && ex ? nodesOf(ex) : nullptr;
+            std::vector<int> ids;
+            if (why.empty() && deck().box(box, a, why))
+                for (const Node& n : m_.nodes)
+                    if (n.x >= a[0] && n.x <= a[1] && n.y >= a[2] && n.y <= a[3] && n.z >= a[4] && n.z <= a[5] && (!in || std::binary_search(in->begin(), in->end(), n.id)) &&
+                        (!no || !std::binary_search(no->begin(), no->end(), n.id))) ids.push_back(n.id);
+            if (ids.empty()) {
+                const std::string say = why.empty() ? "상자 " + std::to_string(box) + " 안에 걸릴 절점이 없다 — 카드를 뺐다" : "BOXID " + std::to_string(box) + " 을 풀지 못해 카드를 뺐다 — " + why;
+                if (each.size() > 1) { cutLines(b, c.all); led.mark(bi, Cls::Dropped, say); continue; }
+                led.drop(bi, say);
+                leaveOut(b, "its box could not be written");
+                continue;
+            }
+            const int sid = nextSet_++;
+            addNodeSet(sid, "export_solver: nodes in box " + std::to_string(box), ids);
+            nodeSets_[sid] = ids;
+            setCell(b, c.line, 0, std::to_string(sid));
+            if (wall) setCell(b, c.line, 1, "0");
+            setCell(b, c.line, 2, "0");
+            led.mark(bi, Cls::Exact, "상자 " + std::to_string(box) + " 안의 절점을 세트 " + std::to_string(sid) + " 로 적었다(BOXID 는 읽히지 않는다)");
+            rewrites_.push_back(kw + " 의 BOXID " + std::to_string(box) + " 을 절점 세트 " + std::to_string(sid) + " 로");
         }
-        const int sid = nextSet_++;
-        addNodeSet(sid, "export_solver: nodes in box " + std::to_string(box), ids);
-        nodeSets_[sid] = ids;
-        setCell(b, rows[0], 0, std::to_string(sid));
-        if (wall) setCell(b, rows[0], 1, "0");
-        setCell(b, rows[0], 2, "0");
-        led.mark(bi, Cls::Exact, "상자 " + std::to_string(box) + " 안의 절점을 세트 " + std::to_string(sid) + " 로 적었다(BOXID 는 읽히지 않는다)");
-        rewrites_.push_back(kw + " 의 BOXID " + std::to_string(box) + " 을 절점 세트 " + std::to_string(sid) + " 로");
+        if (allCut(b)) leaveOut(b, "its box could not be written");
     }
 }
 

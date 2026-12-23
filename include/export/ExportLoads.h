@@ -90,7 +90,7 @@ struct DeckRefs {
     const Set* set(Set::Kind kind, int id, std::string& why) const;
     int node(int id) const;                                        // 덱의 절점(유리로 합친 것은 남은 절점) — 없으면 0
     std::vector<int> nodes(const Set& s, int block);               // 세트의 절점(덱에 없는 것은 빼고 말한다)
-    bool frame(int cid, Frame& f, std::string& why);               // 붙박이 좌표계. 쓰면 그 카드를 옮긴 것으로 적는다
+    bool frame(int cid, Frame& f, std::string& why, Vec3* origin = nullptr, int depth = 0);      // 붙박이 좌표계(축 · 원점). 쓰면 그 카드를 옮긴 것으로 적는다. depth 는 CIDL 을 따라간 깊이
     bool box(int id, std::array<double, 6>& b, std::string& why);  // XMN XMX YMN YMX ZMN ZMX
     // 같은 블록의 같은 까닭은 수를 세어 한 줄로 낸다(flush)
     void say(int block, Cls c, const std::string& why, size_t n = 1);

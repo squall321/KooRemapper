@@ -21,6 +21,7 @@
   K 글자 꼴 — 20 칸 카드(+) · 쉼표 세트 · LONG 강제 운동 · 한 블록에 제목이 여럿 · 상대 쪽 두께
   M 변수 — *PARAMETER · _EXPRESSION 의 값을 쓰인 자리에 적는다(가리키는 카드 · 새 번호 · 정수 셈 · 지역 변수 · 풀지 못한 이름)
   N 가리키는 것 — 파트 · 강체 · 절점 갈래 · _ID 하나에 카드가 여럿 · 한 블록에 강체가 여럿 · 두 번 정의한 번호
+  O 읽지 않는 칸 — 보의 끝 풀림 · 좌표계 위의 좌표계 · 용접 벽 · 한 블록의 둘째 벽 · 보 단면(t 방향 두께 · 관 · 단위 길이 질량)
 
 usage: test_export_openradioss.py <KooRemapper 바이너리>
 """
@@ -1044,6 +1045,98 @@ def lost(run):
     check("★20 절점 육면체 블록의 PID 없는 요소 — 남은 요소만 꼭짓점으로 내려 적는다", len(r) == 2 and [[int(x) for x in cells(l, 8)] for l in r[1]] == [[5, 1] + n20[:8]] and "2차 요소 1 개" in run.why("*ELEMENT_SOLID_H20"), (r[1:], run.why("*ELEMENT_SOLID_H20")))
 
 
+def unread(run):
+    """starter 가 읽지 않는 칸 — 칸을 하나씩 바꿔도 안쪽 값(DO_QA 덤프)이 그대로인 것을 쟀다(2026-12-23). 단면적은 starter 목록의 AREA · L1 · L2 다."""
+    print("O 읽지 않는 칸")
+    bar = lambda ef, one, two, mat=1, sec=(): ["*NODE", node(401, 0, 9, 0), node(402, 10, 9, 0), node(403, 5, 19, 0), "*PART", "bar", f10(4, 4, mat), "*SECTION_BEAM", f10(4, ef, *one), f10(*two)] + list(sec)
+    E = "*ELEMENT_BEAM"
+    for tail, n in (((), 0), ((0, 0, 0, 0, 2), 0), ((0, 1), 1), ((7, 7, 7, 7), 1), ((0, 0, 4), 1), ((0, 0, 0, 5), 1)):
+        rows = [el(41, 4, 401, 402, 403, *tail), el(42, 4, 401, 402, 403)]
+        rc, o, _ = run(BASE + bar(1, (1.0, 2), (1.0, 1.0, 1.0, 1.0)) + [E] + rows)
+        check("%s보의 끝 풀림 %s — 카드는 그대로, 풀림은 못 옮김" % ("★" if n else "", tail), o.of(E) == [rows] and run.cls(E) == ("dropped" if n else "exact") and (not n or "보 1 개의 끝 풀림" in run.why(E)), run.why(E))
+    # 좌표계 위의 좌표계 · 벡터 — 바탕은 원점 (1, 2, 3) · x' = +y · y' = -x
+    base = ["*DEFINE_COORDINATE_SYSTEM", f10(7, 1.0, 2.0, 3.0, 1.0, 3.0, 3.0), f10(0.0, 2.0, 3.0)]
+    over = lambda i, c: ["*DEFINE_COORDINATE_SYSTEM", f10(i, 1.0, 0.0, 0.0, 2.0, 0.0, 0.0, c), f10(1.0, 1.0, 0.0)]
+    nums = lambda rows: [[float(x or 0) for x in cells(l)] for l in rows]
+    push = ["*LOAD_NODE_POINT", f10(5, 1, 3, 1.0, 8), f10(6, 1, 3, 1.0)]
+    CS, DV = "*DEFINE_COORDINATE_SYSTEM", "*DEFINE_VECTOR"
+    for order in (0, 1):
+        rc, o, _ = run(BASE + CV + (base + over(8, 7) if order else over(8, 7) + base) + push)
+        got = nums(o.of(CS)[order])
+        check("★CIDL — 바탕 좌표계의 점을 전역 좌표로 적는다(바탕이 %s)" % ("앞" if order else "뒤"), got == [[8, 1, 3, 3, 1, 4, 3, 0], [0, 3, 3]] and run.cls(CS, order) == "exact" and o.of(push[0]) == [push[1:]], (got, run.why(CS, order)))
+    rc, o, _ = run(BASE + CV + base + over(9, 7) + over(8, 9) + push)
+    check("★CIDL 이 두 겹이면 두 겹 다 푼다", nums(o.of(CS)[2]) == [[8, 1, 4, 3, 1, 5, 3, 0], [0, 4, 3]], o.of(CS))
+    rc, o, _ = run(BASE + CV + base + [DV, f10(5, 0.0, 0.0, 0.0, 3.0, 4.0, 0.0, 7)] + ["*BOUNDARY_PRESCRIBED_MOTION_NODE", f10(5, 4, 2, 3, 1.0, 5)])
+    check("★*DEFINE_VECTOR 의 CID — 두 점을 전역 좌표로 적는다", nums(o.of(DV)[0]) == [[5, 1, 2, 3, -3, 5, 3, 0]] and run.cls(DV) == "exact", (o.of(DV), run.why(DV)))
+    turning = ["*DEFINE_COORDINATE_VECTOR", f10(7, 1.0, 1.0, 0.0, -1.0, 1.0, 0.0, 1)]
+    for name, cards, why in (("덱에 없다", [], "좌표계 7 이 덱에 없다"), ("절점을 따라 돈다", turning, "절점을 따라 도는"), ("서로를 바탕으로 둔다", over(7, 8), "돌고 돈다")):
+        rc, o, _ = run(BASE + CV + cards + over(8, 7) + push)
+        i = [c["keyword"] for c in run.rep["cards"]].count(CS) - 1
+        check("★CIDL 이 %s — 그 좌표계와 그것을 쓰는 하중 줄을 뺀다" % name, CS not in o.keys() and run.cls(CS, i) == "dropped" and why in run.why(CS, i) and o.of(push[0]) == [push[2:]] and "좌표계 8" in run.why(push[0]), (o.keys(), run.why(CS, i), run.why(push[0])))
+    CVEC = turning[0]
+    rc, o, _ = run(BASE + turning)
+    check("★*DEFINE_COORDINATE_VECTOR 의 NID 를 말한다", run.cls(CVEC) == "approx" and "NID" in run.why(CVEC) and o.of(CVEC) == [turning[1:]], run.why(CVEC))
+    # 벽 — 용접(FRIC 2 · 3)과 한 블록에 여럿
+    W = "*RIGIDWALL_PLANAR"
+    face = lambda z, *more: f10(0.0, 0.0, z, 0.0, 0.0, 1.0, *more)
+    for fric, cls in ((0.3, "exact"), (1.0, "exact"), (2.0, "dropped"), (3.0, "dropped")):
+        for rows in ([f10(0), face(-5.0, fric)], [f10(0), face(-9.0, 0.1), f10(0), face(-5.0, fric)]):
+            rc, o, _ = run(BASE + [W] + rows)
+            check("%s벽 %d 개의 끝 벽 FRIC %g — %s" % ("★" if fric > 1 else "", len(rows) // 2, fric, cls), o.of(W) == [rows] and run.cls(W) == cls and (cls == "exact" or "FRIC %d" % fric in run.why(W) and "용접" in run.why(W)), run.why(W))
+    lost = f10(0, 0, 0, 1.0, 0.5, 0.6)
+    for kw, idl, more in ((W, [], []), (W + "_ID", [f10(4) + "w"], []), (W + "_FINITE", [], [f10(1.0, 0.0, 0.0, 5.0, 5.0)]), (W + "_ORTHO", [], [f10(0.1, 0.2), f10(0, 0, 1.0)])):
+        one = lambda card1, z: idl + [card1, face(z)] + more
+        rc, o, _ = run(BASE + [kw] + one(f10(0), -5.0) + one(lost, -9.0))
+        check("★%s — 둘째 벽의 읽지 않는 칸도 말한다" % kw, all(w in run.why(kw) for w in ("OFFSET 1", "BIRTH 0.5", "DEATH 0.6")), run.why(kw))
+    two = ["*SET_NODE_LIST", f10(11), f10(1, 2)]
+    rc, o, _ = run(BASE + two + [W + "_ID", f10(4) + "a", f10(99), face(-5.0), f10(5) + "b", f10(11), face(-9.0)])
+    check("★둘 가운데 세트가 없는 벽만 ID 줄째 뺀다", o.of(W + "_ID") == [[f10(5) + "b", f10(11), face(-9.0)]] and "세트 99" in run.why(W + "_ID") and run.cls(W + "_ID") == "dropped", (o.of(W + "_ID"), run.why(W + "_ID")))
+    box = ["*DEFINE_BOX", f10(9, -1.0, 0.5, -1.0, 9.0, -1.0, 9.0), "*DEFINE_BOX", f10(8, 90.0, 91.0, 0.0, 1.0, 0.0, 1.0)]
+    rc, o, _ = run(BASE + box + [W, f10(0), face(-5.0), f10(0, 0, 9), face(-9.0), f10(0, 0, 8), face(-7.0)])
+    rows = o.of(W)[0]
+    sid = int(cells(rows[2])[0]) if len(rows) == 4 else 0
+    check("★둘째 벽의 BOXID 도 절점 세트로 적고, 빈 상자의 셋째 벽은 뺀다", len(rows) == 4 and rows[0] == f10(0) and sid and cells(rows[2])[2] == "0" and sets(o, "*SET_NODE_LIST").get(sid) == {1, 4, 5, 8} and "상자 8 안에" in run.why(W), (rows, sets(o, "*SET_NODE_LIST"), run.why(W)))
+    rc, o, _ = run(BASE + ["*RIGIDWALL_GEOMETRIC_CYLINDER", f10(0), face(-5.0), f10(2.0, 9.0, 2), f10(1.0, 2.0), f10(1.0, 2.0), f10(0, 0, 0, 0.5), face(-9.0), f10(3.0)])
+    check("★원기둥 벽의 덧줄(NSEGS)을 건너 둘째 벽의 칸을 본다", "BIRTH 0.5" in run.why("*RIGIDWALL_GEOMETRIC_CYLINDER") and "LENCYL" in run.why("*RIGIDWALL_GEOMETRIC_CYLINDER"), run.why("*RIGIDWALL_GEOMETRIC_CYLINDER"))
+    # 보 단면
+    SB = "*SECTION_BEAM"
+    for name, ef, one, two_, want in (("네모 1 × 3", 1, (1.0, 2), (1.0, 1.0, 3.0, 3.0), (1, 3)), ("ELFORM 4 의 네모", 4, (1.0, 2), (2.0, 2.0, 0.5, 0.5), (2, 0.5)), ("끝 칸이 빈 네모", 0, (1.0, 2), (1.0, 0, 3.0, 0), (1, 3)),
+                                      ("양 끝이 다른 네모", 1, (1.0, 2), (1.0, 3.0, 4.0, 6.0), (2, 5)), ("사용자 적분 규칙", 1, (1.0, -5), (1.0, 1.0, 3.0, 3.0), (1, 3)), ("모양이 사용자 규칙", 1, (1.0, 2, 2.0), (1.0, 1.0, 3.0, 3.0), (1, 3))):
+        rc, o, _ = run(BASE + bar(ef, one, two_))
+        head, dims = [[float(x or 0) for x in cells(l)] + [0] * 6 for l in o.of(SB)[0]]
+        user = "사용자" in name
+        check("★보 단면 %s — starter 가 두 변으로 읽는 TS1 · TS2 에 s · t 두께가 있다" % name, tuple(dims[:2]) == want and head[1] == ef and run.cls(SB) == ("dropped" if user else "approx") and (not user or (head[3], head[4]) == (2, 0)) and
+              ("평균" in run.why(SB)) == (name == "양 끝이 다른 네모") and "5/6" in run.why(SB), (o.of(SB), run.why(SB)))
+    rc, o, _ = run(BASE + bar(1, (1.0, 2), (1.0, 1.0)))
+    check("t 방향 두께가 빈 보 — 정사각형이 된다고 말한다", o.of(SB) == [[f10(4, 1, 1.0, 2), f10(1.0, 1.0)]] and "정사각형" in run.why(SB), run.why(SB))
+    a, i = 3.141592653589793 / 4 * (16 - 9), 3.141592653589793 / 64 * (256 - 81)
+    kin, lpm = ["*MAT_PLASTIC_KINEMATIC", f10(5, "7.85E-09", "2.10E+05", 0.3, 300.0, 1000.0, 1.0)], ["*MAT_PIECEWISE_LINEAR_PLASTICITY", f10(5, "7.85E-09", "2.10E+05", 0.3, 300.0)]
+    for name, mat, cards in (("탄성", 1, []), ("이동 경화", 5, kin)):
+        rc, o, _ = run(BASE + bar(1, (1.0, 2, 1.0), (4.0, 4.0, 3.0, 3.0, 1.0), mat, cards))
+        head, dims = [[float(x or 0) for x in cells(l)] + [0] * 6 for l in o.of(SB)[0]]
+        check("★%s 재질의 원형 관 — 단면값으로 적은 ELFORM 2 보" % name, head[1] == 2 and all(abs(x - y) < 1e-4 * y for x, y in zip(dims, (a, i, i, 2 * i))) and dims[4:6] == [0, 0] and run.cls(SB) == "approx" and "NSLOC" in run.why(SB), (o.of(SB), run.why(SB)))
+    rc, o, _ = run(BASE + bar(1, (1.0, 2, 1.0), (4.0, 4.0, 3.0, 3.0), 5, lpm))
+    check("★곡선 항복을 쓸 수 있는 재질의 원형 관 — 속이 찬 봉이 된다고 말하고 dropped", cells(o.of(SB)[0][0])[1] == "1" and run.cls(SB) == "dropped" and "속이 찬 봉" in run.why(SB) and "2.29" in run.why(SB), run.why(SB))
+    rc, o, _ = run(BASE + bar(1, (1.0, 2, 1.0), (4.0, 4.0), 5, lpm))
+    check("속이 찬 원형 보는 그대로", o.of(SB) == [[f10(4, 1, 1.0, 2, 1.0), f10(4.0, 4.0)]] and run.cls(SB) == "approx" and "봉" not in run.why(SB), run.why(SB))
+    for ef, one, two_, say, quiet in ((1, (1.0, 2, 0, 0, 5.0), (1.0, 1.0, 1.0, 1.0, 1.0, -1.0), ("NSM", "NSLOC 1", "NTLOC -1"), ("SA", "STRESS")), (2, (1.0, 2, 0, 1, 5.0), (1.0, 0.1, 0.2, 0.3, 0.8, 0.05), ("NSM", "SA 0.8", "IST 0.05"), ("NSLOC", "SCOOR")),
+                                      (3, (1.0, 2), (1.0, 0.5, 5.0), ("RAMPT 0.5", "STRESS"), ("NSM",)), (6, (1.0, 2, 0, 0, 5.0), (1.0, 0.1, 0, 0.5, 0.3, 1.0, 1.0, 1.0), ("OFFSET 0.3", "RRCON", "SRCON", "TRCON"), ("NSM", "SA"))):
+        rc, o, _ = run(BASE + bar(ef, one, two_))
+        why = run.why(SB)
+        check("★ELFORM %d 보 — 읽지 않는 칸을 제 이름으로 말한다" % ef, run.cls(SB) == "approx" and all(w in why for w in say) and not any(w + " " in why or w + "(" in why for w in quiet), why)
+    rc, o, _ = run(BASE + ["*NODE", node(401, 0, 9, 0), "*PART", "bar", f10(4, 4, 1), SB, f10(4, 2, 1.0, 2), "SECTION_08" + f10(2.0, 3.0, 4.0, 5.0, 6.0)])
+    check("꼴 이름(STYPE)으로 적은 보 단면은 칸의 뜻이 다르다", "SA" not in run.why(SB) and "IST" not in run.why(SB), run.why(SB))
+    # 재질 · 감쇠
+    rc, o, _ = run(BASE + ["*MAT_ELASTIC", f10(5, "7.85E-09", "2.10E+05", 0.3, 0.1, 0.2)])
+    check("★*MAT_ELASTIC 의 DA · DB 를 말한다", run.cls("*MAT_ELASTIC", 1) == "approx" and "DA" in run.why("*MAT_ELASTIC", 1) and "DB" in run.why("*MAT_ELASTIC", 1) and run.cls("*MAT_ELASTIC") == "exact", run.why("*MAT_ELASTIC", 1))
+    rc, o, _ = run(BASE + ["*SET_PART_LIST", f10(3), f10(1), "*DAMPING_FREQUENCY_RANGE", f10(0.01, 1.0, 100.0, 3, 0, 2)])
+    check("★*DAMPING_FREQUENCY_RANGE 의 PIDREL 을 말한다", run.cls("*DAMPING_FREQUENCY_RANGE") == "approx" and "PIDREL" in run.why("*DAMPING_FREQUENCY_RANGE"), run.why("*DAMPING_FREQUENCY_RANGE"))
+    P = "*MAT_PIECEWISE_LINEAR_PLASTICITY"
+    for name, rows, cls in (("LCSS 도 EPS 표도 없다", [f10(0, 0, 0, 3)], "dropped"), ("LCSS 가 있다", [f10(0, 0, 3, 3)], "approx"), ("EPS 표가 있다", [f10(0, 0, 0, 3), f10(0, 0.1, 0.2), f10(300.0, 400.0, 450.0)], "approx")):
+        rc, o, _ = run(BASE + CV + ["*NODE", node(401, 9, 9, 9), P, lpm[1]] + rows)
+        check("%sLCSR — %s" % ("★" if cls == "dropped" else "", name), run.cls(P) == cls and ("LCSR 3" in run.why(P)) == (cls == "dropped"), run.why(P))
+
+
 def ledger(run):
     print("H 대장 · 종료 코드")
     ctl = ["*CONTROL_CONTACT", f10(0.1), "*CONTROL_IMPLICIT_GENERAL", f10(1, 0.1), "*DATABASE_GLSTAT", f10(0.01), "*DATABASE_EXTENT_INTFOR", f10(1), "*INITIAL_STRAIN_SOLID", f10(1),
@@ -1084,7 +1177,7 @@ def main():
     root = tempfile.mkdtemp(prefix="koorm_export_or_")
     try:
         run = Run(os.path.abspath(sys.argv[1]), root)
-        for f in (mesh, curve, rigid, contact, parts, laminate, substitutes, viscous, loads, refs, forms, variables, pointers, lost, ledger):
+        for f in (mesh, curve, rigid, contact, parts, laminate, substitutes, viscous, loads, refs, forms, variables, pointers, lost, unread, ledger):
             f(run)
     finally:
         shutil.rmtree(root, ignore_errors=True)

@@ -1,5 +1,6 @@
 // OpenRadioss 가 받는 카드에서 읽지 않는 칸 — 칸을 하나씩 바꿔 starter 안쪽 값(DO_QA 덤프) · 목록 · 엔진 파일이 그대로인 것을 봤다(2026-12-22).
-// {키워드(_TITLE · _ID 뗌 · 끝 '*' 는 머리 맞춤), 카드 줄(제목 · ID 줄 다음부터 0), 칸, 이름, 그대로 둬도 되는 값(0 · 빈 칸은 늘 괜찮다), 되풀이 줄 수(0 = 한 번)}
+// {키워드(_TITLE · _ID 뗌 · 끝 '*' 는 머리 맞춤), 카드 줄(제목 · ID 줄 다음부터 0), 칸, 이름, 그대로 둬도 되는 값(0 · 빈 칸은 늘 괜찮다), 되풀이 줄 수(0 = 한 번 — 섹션 · 절점 강체 · 벽은 벌마다 센다)
+//  , 그 칸에 뜻이 있는 ELFORM(없으면 모두)}
 // 접촉의 줄은 Card 1 · 2 · 3 이 0 · 1 · 2, 선택 카드 A · B · C 가 10 · 11 · 12 다(ct_parseContacts 가 자리를 센다)
 {"*SECTION_SOLID", 0, 2, "AET", 0, 0},
 {"*SECTION_SHELL", 0, 5, "QR/IRID", 0, 2},
@@ -7,6 +8,19 @@
 {"*SECTION_SHELL", 1, 4, "NLOC", 0, 2},
 {"*SECTION_SHELL", 1, 5, "MAREA", 0, 2},
 {"*SECTION_SHELL", 1, 7, "EDGSET", 0, 2},
+{"*SECTION_BEAM", 0, 6, "NSM(단위 길이 질량이 빠진다)", 0, 2, "0 1 2 3 4 5"},
+{"*SECTION_BEAM", 1, 4, "NSLOC", 0, 2, "0 1 11"},
+{"*SECTION_BEAM", 1, 5, "NTLOC", 0, 2, "0 1 11"},
+{"*SECTION_BEAM", 1, 4, "SA", 0, 2, "2 12 13"},
+{"*SECTION_BEAM", 1, 5, "IST", 0, 2, "2 12 13"},
+{"*SECTION_BEAM", 1, 1, "RAMPT", 0, 2, "3"},
+{"*SECTION_BEAM", 1, 2, "STRESS(트러스의 초기 응력이 사라진다)", 0, 2, "3"},
+{"*SECTION_BEAM", 1, 4, "OFFSET", 0, 2, "6"},
+{"*SECTION_BEAM", 1, 5, "RRCON", 0, 2, "6"},
+{"*SECTION_BEAM", 1, 6, "SRCON", 0, 2, "6"},
+{"*SECTION_BEAM", 1, 7, "TRCON", 0, 2, "6"},
+{"*MAT_ELASTIC", 0, 4, "DA(보의 축 감쇠)", 0, 0},
+{"*MAT_ELASTIC", 0, 5, "DB(보의 굽힘 감쇠)", 0, 0},
 {"*MAT_RIGID", 0, 4, "N", 0, 0},
 {"*MAT_RIGID", 0, 5, "COUPLE", 0, 0},
 {"*MAT_RIGID", 0, 6, "M", 0, 0},
@@ -70,6 +84,8 @@
 {"*CONTROL_TERMINATION", 0, 1, "ENDCYC", 0, 0},
 {"*CONTROL_TERMINATION", 0, 2, "DTMIN", 0, 0},
 {"*CONTROL_TERMINATION", 0, 5, "NOSOL", 0, 0},
+{"*DEFINE_COORDINATE_VECTOR", 0, 7, "NID(절점을 따라 돌지 않고 처음 축에 머문다)", 0, 1},
+{"*DAMPING_FREQUENCY_RANGE", 0, 5, "PIDREL(강체 운동에 견준 감쇠가 아니다)", 0, 1},
 {"*LOAD_BODY_X", 0, 2, "LCIDDR", 0, 0},
 {"*LOAD_BODY_Y", 0, 2, "LCIDDR", 0, 0},
 {"*LOAD_BODY_Z", 0, 2, "LCIDDR", 0, 0},

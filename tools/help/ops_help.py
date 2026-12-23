@@ -2491,6 +2491,8 @@ strict: false            # true = 근사 · 못 옮김이 하나라도 있으면
           "  깨지는 접착(TIEBREAK 접촉 · *CONSTRAINED_TIED_NODES_FAILURE)은 **깨지지 않는** 묶음으로(approx) ·",
           "  터무니없이 단단한 바닥이 있는 벌점 접촉의 SOFT(그대로면 닿자마자 발산한다). 고친 것은 보고의",
           "  target_detail.rewrites 에 있다",
+          "OpenRadioss 가 rc 0 으로 다르게 읽는 칸은 고쳐 적는다 — 보 단면의 t 방향 두께(그대로면 1 × 3 보가 1 × 1 이 된다) · 원형 관(단면값의 ELFORM 2) · 좌표계 위의 좌표계(CIDL · CID → 전역).",
+          "  고쳐 적을 수 없는 것(보의 끝 풀림 · 닿으면 용접하는 벽 FRIC 2 · 3)은 카드를 두고 dropped 로, 뜻이 덜 큰 칸은 이름과 값을 approx 의 why 로 말한다.",
           "★풀지 못하는 해석(2026-12-22 · 사용자 결정) — 암시(정적 · 동적) · 고유치 · 열 덱을 OpenRadioss 로, 명시 덱을 ANSYS 로 내면 메시 · 재질 · 구속 · 접촉은",
           "  옮기고 해석 설정과 끝 시각은 뺀다. 파일 머리와 보고 맨 앞(analysis.note)에 「이 대상은 이 해석 종류를 풀지 못한다. 모델만 옮겼다」 · rc 3",
           "  종류는 *CONTROL_TERMINATION · *CONTROL_IMPLICIT_GENERAL(IMFLAG) · _DYNAMICS · _EIGENVALUE · *CONTROL_SOLUTION 으로 읽는다(analysis.type).",

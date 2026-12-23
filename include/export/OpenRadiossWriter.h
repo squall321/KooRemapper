@@ -117,6 +117,7 @@ private:
     std::vector<Card> cardsWithId(size_t b) const;     // *BOUNDARY_SPC_* · *BOUNDARY_PRESCRIBED_MOTION_* · idPerCard — ID 줄이 벌마다 낄 수 있고 둘째 카드가 딸린다
     std::pair<char, std::vector<Card>> definitions(size_t b) const;      // *DEFINE_* 의 갈래(rules/openradioss_refs.inc 의 글자)와 번호마다 한 벌
     std::vector<Card> nodalBodies(size_t b) const;     // *CONSTRAINED_NODAL_RIGID_BODY* — 강체마다 제목 · Card 1 · 옵션 카드
+    std::vector<Card> walls(size_t b) const;           // *RIGIDWALL_* — 벽마다 ID 줄 · Card 1 · Card 2 · 옵션 카드
     std::vector<std::string>& textOf(size_t b) {
         Out& o = out_[b];
         if (!o.changed) {
@@ -145,6 +146,7 @@ private:
     Curve curveOf(size_t b) const;
     void lostFields(size_t b, Ledger& led);
     void sectionNotes(size_t b, Ledger& led);
+    void beamSection(size_t b, size_t card1, size_t card2, Ledger& led);
     void meshLines(size_t b, Ledger& led);
     size_t lostIn(size_t b) const { const auto n = m_.lostCards.find(static_cast<int>(b)); return n == m_.lostCards.end() ? 0 : n->second; }   // 모델에 담지 못한 요소 카드 수
     bool leaveOutLost(size_t b);
@@ -177,6 +179,7 @@ private:
     void plainCards(Ledger& led);
     void sets(Ledger& led);
     void refs(Ledger& led);
+    void definedAxes(Ledger& led);
     void localAxes(Ledger& led);
     void rigidBodies();
     void rigidSets(Ledger& led);

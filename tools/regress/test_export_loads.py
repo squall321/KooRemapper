@@ -820,6 +820,8 @@ def section_e(binary, wd):
         check("E-13 ★%s — 회전 자유도가 없는 강체 절점의 모멘트는 절점마다 기준 절점에 더하고 근사로 말한다 · 힘은 그 절점에 그대로 건다" % t, got == {(ref, 6): 6., (p[0, 0], 6): 3., (h[0, 0, 0], 1): 2., (h[1, 1, 1], 1): 2., (p[0, 0], 1): 2.} and card(rep, "*LOAD_NODE_SET")["class"] == "approx" and "기준 절점" in why(rep, "*LOAD_NODE_SET"), (got, why(rep, "*LOAD_NODE_SET")))
         o, rep = read(binary, wd, t, base + rows("*LOAD_NODE_POINT", (g[0, 0, 0], 2, 1, 5., 7)))
         check("E-9 ★%s — 국소 y 의 힘은 z × x 쪽이다(부호까지)" % t, [(k, sum(f(.5) for f in q)) for k, q in o.force.items()] == [((g[0, 0, 0], 3), 5.)] and card(rep, "*DEFINE_COORDINATE_VECTOR")["class"] == "exact", {k: [f(.5) for f in q] for k, q in o.force.items()})
+        o, rep = read(binary, wd, t, base + rows("*DEFINE_COORDINATE_SYSTEM", (8, 1., 0., 0., 1., 1., 0., 7), (2., 0., 0.)) + rows("*LOAD_NODE_POINT", (g[0, 0, 0], 2, 1, 5., 8)))
+        check("E-14 ★%s — 다른 좌표계 위에 정의한 좌표계(CIDL)는 그 축으로 풀어 건다" % t, [(k, sum(f(.5) for f in q)) for k, q in o.force.items()] == [((g[0, 0, 0], 2), 5.)] and [card(rep, "*DEFINE_COORDINATE_" + k)["class"] for k in ("SYSTEM", "VECTOR")] == ["exact"] * 2, ({k: [f(.5) for f in q] for k, q in o.force.items()}, why(rep, "*LOAD_NODE_POINT")))
         o, rep = read(binary, wd, t, base + rows("*LOAD_NODE_POINT", (g[0, 0, 0], 2, 1, 5.)))
         check("E-10 %s — 아무도 쓰지 않는 좌표계는 못 옮김으로 말한다" % t, card(rep, "*DEFINE_COORDINATE_VECTOR")["class"] == "dropped" and "쓰지 않는다" in why(rep, "*DEFINE_COORDINATE_VECTOR"), why(rep, "*DEFINE_COORDINATE_VECTOR"))
         o, rep = read(binary, wd, t, base.replace(endtim(1.), static()) + rows("*LOAD_BODY_Z", (1, 5., 3)))
