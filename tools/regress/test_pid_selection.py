@@ -958,6 +958,10 @@ def part_m(bx):
         if r.rc != 1 or r.files or says not in r.text:
             bad.append((op, r.rc, sorted(r.files), r.text[-400:]))
     check("★하위 목록 항목에 적어도 같다 — 그 목록과 제 칸 이름", not bad, bad[:3])
+    plain = bx.run("load", head + textwrap.dedent(LOAD), THREE, f)
+    r = bx.run("load", head + textwrap.dedent(LOAD).replace("part: 1\n", "part: 1\n    pid: 2\n"), THREE, f)
+    check("part 를 받는 항목의 pid 는 모르는 키 경고 그대로다 — rc 0 · 산출은 pid 없는 것과 같다",
+          plain.rc == 0 and plain.files and r.rc == 0 and r.files == plain.files and "모르는 키 pid" in r.text, (plain.rc, r.rc, r.text[-300:]))
 
 
 def part_n(bx):
