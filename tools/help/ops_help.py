@@ -211,6 +211,8 @@ op("battery", "메시 생성", "배터리 셀(적층·권취) 모델 + 스웰링
           "swelling.enabled 는 적으면 그 값이 이긴다 — false 면 mode: swell 덱의 열팽창 카드 · phase 2 덱의 초기 변형률(*INITIAL_STRAIN_*)을",
           "  쓰지 않는다. 생략하면 phase 2 · mode: swell 에서 켠다(2026-12-03 — 전엔 읽지 않아 false 여도 늘 켰다). 스웰링 덱이 하나도",
           "  없는 설정(phase 1 · dent …)에 true 면 경고 한 줄",
+          "(stacked) pouch_expand_ratio 의 *INITIAL_STRESS_SHELL 은 두께 점마다 T(-1 ~ 1) · SIGXX · SIGYY 차례다(2026-12-23 — 전엔 T 칸을 빼고 적어 한",
+          "  칸씩 밀려 한 방향 응력으로 읽혔다)",
           "★(stacked) phase 2 의 부풂 변형률 ε_z = −CTE · SOC 는 지은 덱의 양극 · 음극 파트 요소에 그 꼴의 키워드로 쓴다 — 솔리드",
           "  *INITIAL_STRAIN_SOLID · 셸 *INITIAL_STRAIN_SHELL(T = −1 · +1) · 두께 셸 *INITIAL_STRAIN_TSHELL(안 · 바깥 층)(2026-12-04 — 전엔",
           "  번호를 짐작해 tier −1 의 *INITIAL_STRAIN_SOLID 5148 개가 셸 · 두께 셸 번호를 가리켰다)",

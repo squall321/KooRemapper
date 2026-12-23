@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-# 우리가 새로 쓰는 카드의 칸 자리 — squeeze 팽창 카드의 PID 를 매뉴얼의 칸과 견준다
-"""**새 카드의 칸 자리** (2026-12-23) — rc 0 으로 다른 뜻의 덱을 냈다.
+# 우리가 새로 쓰는 카드의 칸 자리 — squeeze 팽창 카드의 PID · 배터리 파우치 초기 응력의 T 를 매뉴얼의 칸과 견준다
+"""**새 카드의 칸 자리** (2026-12-23) — 둘 다 rc 0 으로 다른 뜻의 덱을 냈다.
 
   A squeeze 의 swelling — `*MAT_ADD_THERMAL_EXPANSION`(Vol_II 2-139)의 첫 칸은 PID 인데 MID 를 적었다. PID ≠ MID 면 다른 파트가 팽창한다
+  B battery pouch_expand_ratio — `*INITIAL_STRESS_SHELL` Card 2(Vol_I 28-95)는 T SIGXX SIGYY SIGZZ SIGXY SIGYZ SIGZX EPS 다. T 없이 응력부터
+    적어 SIGXX 가 T 로, SIGYY 가 SIGXX 로 읽히고 SIGYY 는 0 이었다
 
 usage: test_added_card_fields.py <KooRemapper 바이너리>
 """
@@ -77,6 +79,17 @@ def main():
             ex = blocks(t, "*MAT_ADD_THERMAL_EXPANSION")
             c = cells(ex[0][0], 20 if long else 10) if ex else []
             check("A squeeze swelling%s — 첫 칸 PID 5(MID 7 이 아니다) · LCID 0 · MULT 0.05 · 카드 한 장" % (" · LONG" if long else ""), rc == 0 and len(ex) == 1 and len(ex[0]) == 1 and c[:2] == ["5", "0"] and float(c[2]) == 0.05, (rc, ex, out[-300:]))
+
+        src = open(os.path.join(REPO, "examples", "battery", "swell", "stacked", "stacked_swell.yaml"), encoding="utf-8").read()
+        src = re.sub(r"(?m)^output:.*$", "output: o", src).replace("n_unit_cells: 11", "n_unit_cells: 1").replace("tier: 0", "tier: -1")
+        go = lambda more: run("battery", "b.yaml", b_yaml=src + "\n" + more)
+
+        # B
+        rc, out, t = go("pouch_expand_ratio: 0.002\n")
+        ex = blocks(t, "*INITIAL_STRESS_SHELL")
+        want = [["%.1f" % x, "140.0", "140.0", "0.0", "0.0", "0.0", "0.0", "0.0"] for x in (-1, -.5, 0, .5, 1)]
+        check("B 파우치 초기 응력 — 요소마다 NPLANE 1 · NTHICK 5 와 다섯 줄", rc == 0 and ex and all(len(L) == 6 and cells(L[0])[1:3] == ["1", "5"] for L in ex), (rc, ex[:1], out[-300:]))
+        check("B 다섯 줄이 T -1 ~ 1 · SIGXX = SIGYY = 140 · 나머지 0(여덟 칸)", ex and all([cells(l) for l in L[1:]] == want for L in ex), ex[:1])
 
     finally:
         shutil.rmtree(d, ignore_errors=True)
