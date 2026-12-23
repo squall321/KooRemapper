@@ -1283,7 +1283,7 @@ def section_q(binary, wd):
             rc, out, m, rep = run(binary, wd, t)
             e = rep["error"] or ""
             check("Q-3 ★%s · %s — 거절의 까닭에 못 읽은 절점 줄의 수와 첫 줄이 있다" % (t, name), rc == 1 and "절점 줄 1 개" in e and "d.k:5" in e and "정의되지 않은 절점을 쓰는 요소 1 개" in e and e in out, (rc, e))
-    write(path("d.k"), head + "*INCLUDE\nsub.k\n" + rest)
+    write(path("d.k"), head + "$ a\n$ b\n*INCLUDE\nsub.k\n" + rest)
     write(path("sub.k"), "*KEYWORD\n*NODE\n$ x\n" + "".join("%8d%16s\n" % (n, "abc") for n, p in cube) + "*END\n")
     rc, out, m, rep = run(binary, wd, "gmsh")
     check("Q-3b 절점이 하나도 안 읽히는 덱 — 인클루드의 파일 이름과 줄로 말한다", rc == 1 and "절점이 없다" in rep["error"] and "절점 줄 8 개" in rep["error"] and "sub.k:4" in rep["error"], rep["error"])
@@ -1373,7 +1373,7 @@ def section_r(binary, wd):
     four = ("abaqus", "ansys", "gmsh", "openradioss")
     flat = lambda s: "".join(s.split())
     kinds = [("hex", 11), ("wedge", 12), ("pyramid", 13), ("tet", 14)]
-    rows = [(e, 1, k, False) for k, e in kinds] + [(e + 10, 2, k, True) for k, e in kinds] + [(31, 3, "tshell", True), (32, 3, "tshell", False), (41, 5, "hex", True)]
+    rows = [(e, 1, k, False) for k, e in kinds] + [(e + 10, 2, k, True) for k, e in reversed(kinds)] + [(31, 3, "tshell", True), (32, 3, "tshell", False), (41, 5, "hex", True)]
     write(path("d.k"), "*KEYWORD\n" + make(rows) + "*END\n")
     want = [("파트 2", "4 개", "첫 EID 21"), ("파트 3", "1 개", "첫 EID 31"), ("파트 5", "1 개", "첫 EID 41")]
     said = {}
