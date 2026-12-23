@@ -1119,7 +1119,8 @@ async def export_solver(
     target_detail.mechanical.not_imported 에 있다. 사람이 여는 순서는 설명서의 「여는 법」(54.9)이다.
 
     한도 — 세션 주인만. 근사 · 못 옮김이 있으면 종료 코드 3 이지만 잡은 succeeded 이고 warnings 에 「근사 N · 못 옮김 N」 이 있다. 이 경고가 있으면
-    보고 JSON 의 keywords(키워드마다 수와 까닭) · cards(카드마다 파일 · 줄)를 읽고 사람에게 무엇이 빠졌는지 말한다. 단위는 바꾸지 않는다. 서버의
+    보고 JSON 의 keywords(키워드마다 수와 까닭) · cards(카드마다 파일 · 줄)를 읽고 사람에게 무엇이 빠졌는지 말한다. openradioss 는 정의가 덱에 없는
+    변수를 쓰는 카드를 빼고 까닭에 그 변수 이름을 적는다 — 이름을 사람에게 알려 정의를 받는다. 단위는 바꾸지 않는다. 서버의
     바이너리가 이 op 을 모르면 501, 덮을 입력 파일이 있으면 409."""
     return await _post(ctx, f"/sessions/{_seg(session_id)}/export_solver", {"model": model, "target": target, "strict": strict})
 

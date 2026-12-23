@@ -36,6 +36,7 @@ struct Ref {
 const Ref kRefs[] = {
 #include "rules/openradioss_refs.inc"
 };
+bool refersFrom(const Ref& f, const std::string& kw) { const size_t n = std::strlen(f.key); return f.key[n - 1] == '*' ? kw.compare(0, n - 1, f.key, n - 1) == 0 : kw == f.key; }
 
 // 칸 폭이 고르지 않은 절점 · 요소 카드 — i 정수 칸(표준 8 · I10 10 · LONG 20) · r 실수 칸(16 · 16 · 20)
 const std::pair<const char*, const char*> kMeshCells[] = {
@@ -351,6 +352,12 @@ void OrWriter::sets(Ledger& led) {
     enum class Way { AsIs, List, Gone };
     struct Group { std::vector<size_t> blocks; Way way = Way::AsIs; std::string why; const Set* set = nullptr; std::vector<SetKey> uses; };
     std::map<SetKey, Group> g;
+    std::map<SetKey, std::string> partial;             // 정의 없는 변수를 쓰는 카드를 뺀 세트 → 그 번호의 남은 카드도 빼는 까닭
+    for (const auto& [b, names] : undefined_) {
+        std::string form;
+        const auto rows = starts(B(b).keyword, "*SET_") ? cardsOf(b) : std::vector<size_t>();
+        if (!rows.empty()) if (const int sid = idOf(cut(b, rows[0]), 0); sid > 0) { const SetKey key{kindOf(B(b).keyword, form), sid}; partial[key] = "같은 번호의 세트 카드를 정의 없는 변수 때문에 빼서 멤버를 다 알지 못한다"; sets_[key] = false; }
+    }
     for (size_t b = 0; b < out_.size(); ++b) {
         if (!starts(B(b).keyword, "*SET_") || B(b).begin == B(b).end || !out_[b].note.empty()) continue;
         std::string form;
@@ -412,10 +419,17 @@ void OrWriter::sets(Ledger& led) {
         if (resolveNodes(x.blocks, ids, why, led)) nodeSets_[key.second] = ids;
         else if (x.way == Way::List) x.why = why;
     }
+    for (bool again = !partial.empty(); again;) {      // 그런 세트를 더하는 세트
+        again = false;
+        for (auto& [key, x] : g)
+            for (const SetKey& u : x.uses)
+                if (partial.count(u)) again = partial.emplace(key, "옮기지 못한 세트 " + std::to_string(u.second) + " 을 쓰는 꼴이라 멤버를 다 알지 못한다").second || again;
+    }
     auto demote = [&](const SetKey& key, Group& x) { x.way = count(key, x) ? Way::List : Way::Gone; };
     for (auto& [key, x] : g) {
         const bool known = x.set || (key.first == Set::Kind::Node && nodeSets_.count(key.second));
-        if (x.way == Way::List) demote(key, x);
+        if (const auto p = partial.find(key); p != partial.end()) { x.way = Way::Gone; x.why = p->second; }
+        else if (x.way == Way::List) demote(key, x);
         else if (known && !count(key, x)) { x.way = Way::Gone; x.why = "세트가 비었다"; }
     }
     for (bool again = true; again;) {                  // 뺀 세트를 더하는 세트 — 남은 멤버로 다시 적거나 따라 뺀다
@@ -484,6 +498,59 @@ std::pair<char, std::vector<OrWriter::Card>> OrWriter::definitions(size_t b) con
     const size_t step = k == 'f' || (k == 'b' && kw != "*DEFINE_BOX") ? rows.size() : kw == "*DEFINE_COORDINATE_SYSTEM" ? 2 : 1;
     for (size_t i = 0; i < rows.size(); i += step) cards.push_back({rows[i], {rows.begin() + static_cast<std::ptrdiff_t>(i), rows.begin() + static_cast<std::ptrdiff_t>(std::min(i + step, rows.size()))}});
     return {k, cards};
+}
+
+// 한 블록에 여럿인 카드는 갈라 센다 — 구속 · 하중 · 강체 · 파트 · 섹션 · 정의 · 가리키는 칸의 표(kRefs)에 줄 수가 있는 카드. 재질 · 상태식 · 해석 설정 · 접촉 · 세트 · 출력 요청은 블록에
+// 한 장이고, 그 밖의 카드는 줄마다 한 장으로 센다
+std::vector<std::vector<size_t>> OrWriter::cardGroups(size_t b) const {
+    const std::string kw = bare(B(b).keyword);
+    const auto rows = cardsOf(b);
+    std::vector<std::vector<size_t>> v;
+    auto take = [&](const std::vector<Card>& cards) { for (const Card& c : cards) v.push_back(c.all); };
+    auto every = [&](size_t n) { for (size_t i = 0; i < rows.size(); i += n) v.emplace_back(rows.begin() + static_cast<std::ptrdiff_t>(i), rows.begin() + static_cast<std::ptrdiff_t>(std::min(i + n, rows.size()))); };
+    const auto ref = std::find_if(std::begin(kRefs), std::end(kRefs), [&](const Ref& f) { return refersFrom(f, kw); });
+    if (starts(kw, "*BOUNDARY_SPC_") || starts(kw, "*BOUNDARY_PRESCRIBED_MOTION") || idPerCard(kw)) take(cardsWithId(b));
+    else if (starts(kw, "*CONSTRAINED_NODAL_RIGID_BODY")) take(nodalBodies(b));
+    else if (starts(kw, "*DEFINE_")) take(definitions(b).second);
+    else if (starts(kw, "*SECTION_")) for (const size_t j : rows) { if (v.empty() || m_.sectionCards.count(j)) v.emplace_back(); v.back().push_back(j); }
+    else if (kw == "*PART") every(2);
+    else if (ref != std::end(kRefs)) every(ref->period ? static_cast<size_t>(ref->period) : rows.size());
+    else if (oneOf(kw.substr(0, kw.find('_')), {"*MAT", "*EOS", "*CONTROL", "*CONTACT", "*SET", "*PART", "*PARAMETER"}) || (starts(kw, "*DATABASE_") && !starts(kw, "*DATABASE_HISTORY_"))) every(rows.size());
+    else every(1);
+    return v;
+}
+
+// 뺀 곡선을 쓰는 표와, 뺀 곡선 · 표를 쓰는 재질도 뺀다 — 남기면 표의 값이 다음 곡선과 짝이 되고, 재질은 starter 를 멈춘다(오류 2000 — 재 봄). 재질은 탄성으로 대신한다
+void OrWriter::undefinedCurves(Ledger& led) {
+    auto drop = [&](size_t b, const std::string& what, const std::set<std::string>& names) {
+        led.drop(static_cast<int>(b), what + undefinedWhy(names) + " — 이 카드를 옮기지 않았다");
+        leaveOut(b, "it uses a curve that is not in this file");
+        undefined_[b] = names;
+    };
+    for (size_t b = 0; b < out_.size(); ++b) {
+        if (bareTitle(B(b).keyword) != "*DEFINE_TABLE" || undefined_.count(b)) continue;
+        const size_t values = cardsOf(b).size();
+        for (size_t next = b + 1, k = 1; next < out_.size() && k < values; ++next) {
+            const bool curve = bareTitle(B(next).keyword) == "*DEFINE_CURVE";
+            if (!curve && !stays(next, led)) continue;
+            if (!curve) break;
+            ++k;
+            if (const auto u = undefined_.find(next); u != undefined_.end()) { drop(b, "표의 곡선을 옮기지 못했다 — ", std::set<std::string>(u->second)); break; }
+        }
+    }
+    std::map<int, const std::set<std::string>*> curves;      // 곡선 · 표의 번호 → 그 첫 정의가 쓰는 정의 없는 변수(없으면 nullptr)
+    for (size_t b = 0; b < out_.size(); ++b) {
+        const auto [k, cards] = definitions(b);
+        const auto u = undefined_.find(b);
+        if (k == 'f') for (const Card& c : cards) curves.emplace(idOf(cut(b, c.line), 0), u == undefined_.end() ? nullptr : &u->second);
+    }
+    for (size_t b = 0; b < out_.size(); ++b)
+        for (const Ref& f : kRefs) {
+            if (f.kind != 'F' || !refersFrom(f, bare(B(b).keyword)) || undefined_.count(b)) continue;
+            const auto rows = cardsOf(b);
+            const int id = static_cast<size_t>(f.row) < rows.size() ? std::abs(idOf(cut(b, rows[static_cast<size_t>(f.row)]), static_cast<size_t>(f.col))) : 0;
+            if (const auto c = curves.find(id); id && c != curves.end() && c->second) drop(b, "옮기지 못한 곡선 " + std::to_string(id) + " 을 가리킨다 — ", std::set<std::string>(*c->second));
+        }
 }
 
 // 앞에서 이미 정의한 번호의 카드(재질 · 섹션 · 파트 · 곡선 · 표 · 좌표계 · 벡터 · 상자)를 뺀다 — 어느 대상이든 앞 정의를 쓴다. 그대로면 starter 가 멈추거나(오류 79)
@@ -565,7 +632,7 @@ void OrWriter::refs(Ledger& led) {
             }
         auto add = [&](char k, size_t b, size_t line) {
             const auto f = cut(b, line);
-            if (unread(f, 0)) { open_.insert(k); return; }
+            if (unread(f, 0)) { if (!undefined_.count(b)) open_.insert(k); return; }
             const int id = k == 'w' || k == 'l' ? std::atoi(L()[line].c_str()) : idOf(f, 0);     // ID 줄 — 번호 뒤에 글이 붙는다
             const bool in = out_[b].keep && !isCut(b, line);
             if (!id) return;
@@ -602,7 +669,10 @@ void OrWriter::refs(Ledger& led) {
         }
         if (there) return {};
         name += std::to_string(id);
-        if (k == 'R' && !known && have['P'].count(id)) return std::string(kDeckFault) + "파트 " + std::to_string(id) + " 은 강체(*MAT_RIGID)가 아니다";
+        if (k == 'R' && !known && have['P'].count(id)) {
+            const Material* mat = material(m_.parts.at(id).mid);
+            return mat->name == "*MAT_RIGID" ? "강체 재질을 옮기지 못한 파트 " + std::to_string(id) + " 을 가리킨다" : std::string(kDeckFault) + "파트 " + std::to_string(id) + " 은 강체(*MAT_RIGID)가 아니다";
+        }
         if (!known && open_.count(k)) {
             led.mark(at, Cls::Approx, name + " 이 덱에 있는지 확인하지 못했다 — 번호를 풀지 못한 변수로 적은 카드가 있다");
             return {};
@@ -635,8 +705,7 @@ void OrWriter::refs(Ledger& led) {
             const auto rows = cardsOf(b);
             const bool paired = starts(kw, "*BOUNDARY_SPC_") || starts(kw, "*BOUNDARY_PRESCRIBED_MOTION") || idPerCard(kw), nodal = starts(kw, "*CONSTRAINED_NODAL_RIGID_BODY");
             for (const Ref& f : kRefs) {
-                const size_t n = std::strlen(f.key);
-                if (f.key[n - 1] == '*' ? kw.compare(0, n - 1, f.key, n - 1) != 0 : kw != f.key) continue;
+                if (!refersFrom(f, kw)) continue;
                 std::vector<Card> cards;
                 if (paired) cards = cardsWithId(b);
                 else if (nodal) cards = nodalBodies(b);

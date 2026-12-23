@@ -416,7 +416,8 @@ bool Builder::refuseParameters(std::string& why) const {
         if (b.keyword != "*NODE" && b.keyword.rfind("*ELEMENT_", 0) != 0) continue;
         for (size_t i = b.begin + 1; i < b.end; ++i) {
             if (cardcut::isCommentLine(L()[i]) || !cards::hasParameterRef(L()[i].substr(0, L()[i].find('$')))) continue;
-            why = b.keyword + " 줄에 값을 모르는 변수 참조(&)가 있다(" +
+            const auto no = m.deck.undefined.find(i);
+            why = b.keyword + (no == m.deck.undefined.end() ? std::string(" 줄에 값을 모르는 변수 참조(&)가 있다(") : " 줄에 쓴 " + undefinedWhy(no->second) + "(") +
                   m.deck.files[static_cast<size_t>(m.deck.origin[i].first)] + ":" + std::to_string(m.deck.origin[i].second) + ")";
             return false;
         }

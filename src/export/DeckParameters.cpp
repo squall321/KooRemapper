@@ -14,6 +14,7 @@
 #include <functional>
 #include <map>
 #include <set>
+#include <sstream>
 
 namespace KooRemapper {
 namespace solver_export {
@@ -110,11 +111,11 @@ private:
         const bool ref = s_[p_] == '&';
         const size_t a = p_ += ref;
         while (p_ < s_.size() && nameChar(s_[p_])) ++p_;
-        const std::string name = deckscan::upper(s_.substr(a, p_ - a));
+        const std::string name = s_.substr(a, p_ - a);
         if (name.empty()) return Value();
         if (!ref) {
-            if (eat("(")) return call(name);
-            if (name == "PI") return real(std::acos(-1.0));
+            if (eat("(")) return call(deckscan::upper(name));
+            if (deckscan::upper(name) == "PI") return real(std::acos(-1.0));
         }
         const Value v = look_(name);
         return v.number() ? v : Value();
@@ -167,9 +168,11 @@ private:
 
 // 변수 표 — 정의를 덱의 차례로 쌓고, 줄마다 그 자리에서 보이는 값을 준다
 struct Table {
-    struct Def { size_t line; Value v; };
+    using Names = std::set<std::string>;
+    struct Def { size_t line; Value v; Names uses; };               // uses — 식이 쓰는 이름(적힌 그대로)
     const Deck& deck;
     std::map<std::pair<int, std::string>, std::vector<Def>> defs;   // (파일 차례 — 전역은 -1, 이름) → 정의
+    Names half;                                                     // 정의 카드에 있으나 정의로 읽지 못한 이름(형 글자가 없거나 틀렸다)
     std::set<std::pair<int, std::string>> isMutable;
     std::map<size_t, std::string> twice;                            // 블록 → 앞에 이미 있어 쓰지 않은 이름
 
@@ -181,17 +184,43 @@ struct Table {
         for (int f = deck.origin[line].first; f >= 0; f = deck.includedBy[static_cast<size_t>(f)]) if (!fn(f)) return;
         fn(-1);
     }
-    Value find(const std::string& name, size_t line) const {
-        Value v;
+    const Def* at(const std::string& name, size_t line) const {     // 그 자리에서 보이는 정의. 없으면 nullptr
+        const Def* got = nullptr;
+        const std::string key = deckscan::upper(name);
         scopes(line, [&](int f) {
-            const auto it = defs.find({f, name});
+            const auto it = defs.find({f, key});
             if (it == defs.end()) return true;
-            const Def* at = &it->second.front();                    // 쓰는 자리 뒤에서만 정의했으면 그 처음 것
-            for (const Def& d : it->second) if (d.line < line) at = &d;
-            v = at->v;
+            got = &it->second.front();                              // 쓰는 자리 뒤에서만 정의했으면 그 처음 것
+            for (const Def& d : it->second) if (d.line < line) got = &d;
             return false;
         });
-        return v;
+        return got;
+    }
+    Value find(const std::string& name, size_t line) const { const Def* d = at(name, line); return d ? d->v : Value(); }
+    Value solve(const std::string& text, size_t line, Names* uses = nullptr) const {
+        const Expression::Lookup look = [&](const std::string& n) { if (uses) uses->insert(n); return find(n, line); };
+        return Expression(text, look).value();
+    }
+    // 정의가 어디에도 없어 name 의 값을 알 수 없으면 그 이름을 out 에 — 정의가 식이면 그 식이 쓰는 이름까지 따라간다
+    void lacking(const std::string& name, size_t line, Names& out, std::set<const Def*>& seen) const {
+        const Def* d = at(name, line);
+        if (!d) { if (!half.count(deckscan::upper(name))) out.insert(name); return; }
+        if (!d->v.type && seen.insert(d).second) for (const auto& n : d->uses) lacking(n, d->line, out, seen);
+    }
+    // 그런 이름들을 보고에 적을 글로
+    Names undefined(const Names& used, size_t line) const {
+        Names say;
+        for (const auto& u : used) {
+            Names no;
+            std::set<const Def*> seen;
+            lacking(u, line, no, seen);
+            for (const auto& n : no) {
+                const std::string key = deckscan::upper(n);
+                const bool other = std::any_of(defs.begin(), defs.end(), [&](const auto& d) { return d.first.second == key; });
+                say.insert("&" + n + (key != deckscan::upper(u) ? "(&" + u + " 의 정의가 쓴다)" : other ? "(다른 파일의 *PARAMETER_LOCAL 은 여기서 보이지 않는다)" : ""));
+            }
+        }
+        return say;
     }
 };
 
@@ -233,9 +262,8 @@ void define(Table& t, int deckFw) {
     struct Late { std::pair<int, std::string> key; size_t at; char type; std::string text; size_t line; };
     std::vector<Late> late;
     bool accept = false, flagged = false;                    // *PARAMETER_DUPLICATION — 2 · 4 면 새 정의를 받는다(첫 카드만 · 기본은 앞의 것)
-    auto solve = [&](char type, const std::string& text, size_t line) {
-        const Expression::Lookup look = [&](const std::string& n) { return t.find(n, line); };
-        Value v = Expression(text, look).value();
+    auto solve = [&](char type, const std::string& text, size_t line, Table::Names* uses = nullptr) {
+        const Value v = t.solve(text, line, uses);
         if (!v.number() || v.type == type) return v;
         if (type == 'R') return real(v.real());
         return std::fabs(v.r) < 9e18 ? whole(static_cast<long long>(v.r)) : Value();
@@ -264,14 +292,19 @@ void define(Table& t, int deckFw) {
         for (const Raw& r : raw) {
             const char type = static_cast<char>(std::toupper(static_cast<unsigned char>(r.cell[0])));
             const std::string name = deckscan::upper(deckscan::trim(r.cell.substr(1)));
-            if ((type != 'I' && type != 'R' && type != 'C') || name.empty() || !std::all_of(name.begin(), name.end(), nameChar)) continue;
+            if ((type != 'I' && type != 'R' && type != 'C') || name.empty() || !std::all_of(name.begin(), name.end(), nameChar)) {
+                std::istringstream words(deckscan::upper(r.cell));      // 칸을 넘겨 적은 「R mb  2.5e-6」 이면 이름 칸이 「R mb  2.5e」 다
+                for (std::string x; words >> x;) { t.half.insert(x); t.half.insert(x.substr(1)); }
+                continue;
+            }
             const std::pair<int, std::string> key{local ? t.deck.origin[r.line].first : -1, name};
             bool known = t.defs.count(key) != 0, changeable = t.isMutable.count(key) != 0;
             if (local) t.scopes(r.line, [&](int f) { if (f >= 0 && t.defs.count({f, name})) { known = true; changeable = changeable || t.isMutable.count({f, name}); } return f >= 0; });
             Value v;
+            Table::Names uses;
             if (type == 'C') { v.type = 'C'; v.text = deckscan::trim(r.text); }
-            else if (expression) v = solve(type, r.text, r.line);
-            else if (r.text.find_first_of("&<") != std::string::npos) v = solve(type, r.text.find('<') == std::string::npos ? r.text : r.text.substr(1, r.text.rfind('>') - 1), r.line);
+            else if (expression) v = solve(type, r.text, r.line, &uses);
+            else if (r.text.find_first_of("&<") != std::string::npos) v = solve(type, r.text.find('<') == std::string::npos ? r.text : r.text.substr(1, r.text.rfind('>') - 1), r.line, &uses);
             else if (type == 'I' ? !r.text.empty() && carryover::integralField(r.text, v.i) : carryover::realField(r.text, v.r)) { v.type = type; v.text = r.text; }
             if (known && !changeable && !accept) {
                 const Value old = t.find(name, r.line);
@@ -279,7 +312,7 @@ void define(Table& t, int deckFw) {
                 continue;
             }
             if (!known && mut) t.isMutable.insert(key);
-            t.defs[key].push_back({r.line, v});
+            t.defs[key].push_back({r.line, v, uses});
             if (!v.type && expression) late.push_back({key, t.defs[key].size() - 1, type, r.text, r.line});
         }
     }
@@ -309,10 +342,23 @@ std::string written(const Value& v, bool minus, size_t w, bool& rounded) {
 
 }  // namespace
 
-// 카드의 &변수 · -&변수 · <식> 을 값으로 적는다(Vol_I *PARAMETER Remark 1 · *PARAMETER_EXPRESSION Remark 1). 값을 모르거나 칸에 들지 않으면 글자를 그대로 두고 말한다
+std::string joined(const std::set<std::string>& names) {
+    std::string o;
+    for (const auto& x : names) o += (o.empty() ? "" : " · ") + x;
+    return o;
+}
+std::string undefinedWhy(const std::set<std::string>& names) { return "변수 " + joined(names) + " 의 정의가 덱과 끌어온 파일에 없다"; }
+
+// 카드의 &변수 · -&변수 · <식> 을 값으로 적는다(Vol_I *PARAMETER Remark 1 · *PARAMETER_EXPRESSION Remark 1). 값을 모르거나 칸에 들지 않으면 글자를 그대로 두고 말한다.
+// 정의가 어디에도 없는 이름은 d.undefined 에 줄마다 적는다 — 읽지 못한 글(암호문)이 있는 덱이면 정의가 거기 있을 수 있어 적지 않는다(Vol_I *PARAMETER Remark 7)
 void resolveParameters(Deck& d, std::vector<Mark>& marks) {
     Table t(d);
     define(t, d.fieldWidth);
+    const bool sealed = std::any_of(d.lines.begin(), d.lines.end(), [](const std::string& l) { return starts(l, "-----BEGIN PGP MESSAGE-----"); });
+    auto undefined = [&](const Table::Names& used, size_t line) { return sealed ? Table::Names() : t.undefined(used, line); };
+    for (const auto& [key, defs] : t.defs)
+        for (const auto& def : defs)
+            if (!def.v.type) if (const auto no = undefined(def.uses, def.line); !no.empty()) d.undefined[def.line].insert(no.begin(), no.end());
     for (size_t bi = 0; bi < d.blocks.size(); ++bi) {
         const Block& b = d.blocks[bi];
         const std::string& kw = b.keyword;
@@ -328,26 +374,27 @@ void resolveParameters(Deck& d, std::vector<Mark>& marks) {
             std::string& l = d.lines[j];
             if (l.find('&') == std::string::npos && l.find('<') == std::string::npos) continue;
             const std::string body = stripped(l);
-            const bool title = r < titles || (kw == "*PART" && r % 2 == 0) || (r == 0 && (starts(kw, "*PART_") || cards::has(kw, "_ID")));     // 글이 오는 줄 — &이름 이 변수가 아닐 수 있다
-            // 글 하나가 통째로 변수나 식인가 — 그러면 그 값을, 아니면 빈 글
-            auto valueOf = [&](std::string s, size_t w) {
+            const bool title = r < titles || (kw == "*PART" && r % 2 == 0) || (r == 0 && starts(kw, "*PART_")), idRow = !title && cards::has(kw, "_ID") && (r == 0 || starts(kw, "*DATABASE_HISTORY_"));     // 글이 오는 줄(ID 줄은 번호 칸 뒤) — &이름 이 변수가 아닐 수 있다
+            std::map<size_t, std::string> cell;              // 값을 적지 못한 칸 — & 의 자리 → 칸을 통째로 차지한 변수
+            // 글 하나(줄의 at 째 글자부터)가 통째로 변수나 식인가 — 그러면 그 값을, 아니면 빈 글
+            auto valueOf = [&](std::string s, size_t w, size_t at) {
+                at += s.find('&');
                 s = deckscan::trim(s);
                 const bool minus = s[0] == '-';
                 std::string name = s.substr(s[0] == '-' || s[0] == '+');
                 if (name.size() > 2 && name[0] == '<' && name.back() == '>') {
-                    const Expression::Lookup look = [&](const std::string& n) { return t.find(n, j); };
-                    const std::string inner = name.substr(1, name.size() - 2);
-                    const Value v = Expression(inner, look).value();
+                    const Value v = t.solve(name.substr(1, name.size() - 2), j);
                     bool cut = false;
                     const std::string o = v.type ? written(v, minus, w, cut) : std::string();
                     if (cut) rounded.insert(name);
                     return o;
                 }
                 if (name.size() < 2 || name[0] != '&' || !std::all_of(name.begin() + 1, name.end(), nameChar)) return std::string();
-                const Value v = t.find(deckscan::upper(name.substr(1)), j);
+                const Value v = t.find(name.substr(1), j);
                 bool cut = false;
                 const std::string o = v.type ? written(v, minus, w, cut) : std::string();
                 if (cut) rounded.insert(name);
+                if (o.empty()) cell[at] = name;
                 return o;
             };
             const std::string tail = l.substr(body.size());
@@ -355,7 +402,7 @@ void resolveParameters(Deck& d, std::vector<Mark>& marks) {
             else if (body.find(',') != std::string::npos) {   // 자유형식 — <식> 안의 쉼표는 식의 것이다
                 std::string out, f;
                 int depth = 0;
-                auto put = [&] { const std::string v = f.find_first_of("&<") == std::string::npos ? std::string() : valueOf(f, 20); out += v.empty() ? f : v; f.clear(); };
+                auto put = [&] { const std::string v = f.find_first_of("&<") == std::string::npos ? std::string() : valueOf(f, 20, out.size()); out += v.empty() ? f : v; f.clear(); };
                 for (const char c : body) {
                     if (c == '<') ++depth;
                     if (c == '>') --depth;
@@ -371,7 +418,7 @@ void resolveParameters(Deck& d, std::vector<Mark>& marks) {
                     std::string c = out.substr(p, w);
                     if (c.find('&') != std::string::npos) {
                         const std::string word = deckscan::trim(c);
-                        std::string v = valueOf(c, mesh && kw != "*NODE" ? word.size() : w);
+                        std::string v = valueOf(c, mesh && kw != "*NODE" ? word.size() : w, p);
                         if (!v.empty()) {
                             const size_t end = mesh && kw != "*NODE" ? c.find(word) + word.size() : w;
                             c = std::string(end - v.size(), ' ') + v;
@@ -385,21 +432,31 @@ void resolveParameters(Deck& d, std::vector<Mark>& marks) {
             }
             // 남은 이름
             const std::string now = stripped(l);
+            const size_t idEnd = !idRow ? now.size() : std::min(now.find(','), static_cast<size_t>(iw >= 20 ? 20 : 10));
             for (size_t p = 0; (p = now.find_first_of("&<", p)) != std::string::npos; ++p) {
                 size_t q = p + 1;
                 while (q < now.size() && nameChar(now[q])) ++q;
-                const std::string name = now.substr(p, q - p);
+                const auto whole = cell.find(p);
+                std::string name = now.substr(p, q - p);
+                if (whole != cell.end() && !t.at(name.substr(1), j)) name = whole->second;      // 칸에 꽉 찬 이름 뒤에는 다음 칸의 글자가 붙는다. 이어 읽은 이름이 정의에 있으면 칸을 넘겨 적은 것이다
                 const size_t close = now.find('>', p);
-                const bool ref = now[p] == '&' ? name.size() > 1 && (p == 0 || !nameChar(now[p - 1])) : close != std::string::npos;        // 「R&D」 는 변수가 아니다
-                if (!ref && t.find(deckscan::upper(name.substr(1)), j).type == 0) continue;
+                const bool amp = now[p] == '&', ref = amp ? name.size() > 1 && (p == 0 || !nameChar(now[p - 1]) || whole != cell.end()) : close != std::string::npos;        // 「R&D」 는 변수가 아니다
+                if (!ref && t.find(name.substr(1), j).type == 0) continue;
+                const bool words = title || text || p >= idEnd;
+                Table::Names used;
+                if (amp) used.insert(name.substr(1)); else if (ref) t.solve(now.substr(p + 1, close - p - 1), j, &used);
+                if (const auto no = undefined(used, j); !no.empty() && (words || !amp || whole != cell.end())) {
+                    if (!words) d.undefined[j].insert(no.begin(), no.end());
+                    if (!amp) p = close;
+                    continue;
+                }
                 d.parametersLeft = true;
-                if (!title && !text) unread.insert(now[p] == '<' ? now.substr(p, close + 1 - p) : name);
+                if (!words) unread.insert(now[p] == '<' ? now.substr(p, close + 1 - p) : name);
             }
         }
-        auto list = [](const std::set<std::string>& s) { std::string o; for (const auto& x : s) o += (o.empty() ? "" : " · ") + x; return o; };
         const int block = static_cast<int>(bi);
-        if (!unread.empty()) marks.push_back({block, Cls::Approx, "변수 " + list(unread) + " 의 값을 풀지 못했다 — 이 카드가 가리키는 것과 값을 확인하지 못했다. 글자는 그대로 두었다(정의가 없는 변수면 말없이 0 으로 읽힐 수 있다)"});
-        if (!rounded.empty()) marks.push_back({block, Cls::Approx, "변수 " + list(rounded) + " 의 값을 칸에 맞춰 줄여 적었다(자릿수가 준다)"});
+        if (!unread.empty()) marks.push_back({block, Cls::Approx, "변수 " + joined(unread) + " 의 값을 풀지 못했다 — 이 카드가 가리키는 것과 값을 확인하지 못했다. 글자는 그대로 두었다(정의가 없는 변수면 말없이 0 으로 읽힐 수 있다)"});
+        if (!rounded.empty()) marks.push_back({block, Cls::Approx, "변수 " + joined(rounded) + " 의 값을 칸에 맞춰 줄여 적었다(자릿수가 준다)"});
     }
     for (const auto& [bi, names] : t.twice)
         marks.push_back({static_cast<int>(bi), Cls::Approx, "앞에서 이미 정의한 변수다(" + names + ") — 앞의 값을 썼다(Vol_I *PARAMETER_DUPLICATION 의 기본)"});
