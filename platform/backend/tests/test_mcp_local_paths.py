@@ -41,11 +41,21 @@ def test_reading_stays_inside_the_folder_the_operator_named(got):
         assert c[name]["sent"] == [] and "KOORM_MCP_READ_ROOTS" in c[name]["error"], (name, c[name])
     assert c["upload_out"]["error"] == c["upload_out_missing"]["error"], "밖에 그 파일이 있는지를 말하지 않는다"
     assert "not found" in c["upload_missing"]["error"]
+    assert 'filename="a.k"' in c["upload_slash"]["sent"][0][1]
+
+
+def test_only_absolute_folders_open_and_the_whole_disk_does_not(got):
+    c, _ = got
+    for name in ("knob_root", "knob_relative"):
+        assert c[name]["sent"] == [] and "정한 폴더가 없습니다" in c[name]["error"], (name, c[name])
+    assert c["knob_spaced"]["error"] is None, c["knob_spaced"]
 
 
 def test_writing_stays_inside_its_own_folder(got):
     c, base = got
     assert c["save_in"]["error"] is None and (base / "write/new/o.k").read_text() == "RESULT"
+    for name in ("save_folder", "save_slash"):
+        assert "파일 이름까지" in c[name]["error"] and not (base / "write/d").exists(), (name, c[name])
     for name in ("save_out", "save_read_root", "unset_write"):
         assert "KOORM_MCP_WRITE_ROOTS" in c[name]["error"], (name, c[name])
     assert (base / "read/a.k").read_text() == "MINE" and [p.name for p in (base / "out").iterdir()] == ["s.k"]

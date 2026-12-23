@@ -320,9 +320,12 @@ async def main():
                 lp_ = S._data(await s.call_tool("find_cae_load_paths", {"sort": "engage_ratio", "limit": 5}))
                 chk("find_cae_load_paths — 정렬 기준 큰 것부터의 목록",
                     isinstance(lp_, dict) and isinstance(lp_.get("items"), list), lp_)
-                miss = await s.call_tool("attach_cae_package", {"report_id": rid, "path": "/nonexistent/x.ontology.json"})
+                miss = await s.call_tool("attach_cae_package", {"report_id": rid, "path": str(RENDER_ROOT / "none.ontology.json")})
                 chk("attach_cae_package — 없는 경로는 **거절한다**(조용히 성공하지 않는다)",
                     bool(miss.isError) and "not found" in str(miss.content), str(miss.content)[:200])
+                far = await s.call_tool("attach_cae_package", {"report_id": rid, "path": "/etc/hostname"})
+                chk("attach_cae_package — 운영자가 정한 폴더 밖은 거절하고 설정 이름을 말한다",
+                    bool(far.isError) and "KOORM_MCP_READ_ROOTS" in str(far.content), str(far.content)[:200])
                 bad_sort = await s.call_tool("find_cae_load_paths", {"sort": "smoke-nope"})
                 chk("find_cae_load_paths — 모르는 정렬은 거절한다", bool(bad_sort.isError), str(bad_sort.content)[:200])
                 if CAE_REAL.exists():

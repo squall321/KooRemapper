@@ -325,7 +325,8 @@ def local(root: str) -> dict:
     out = {"upload_in": up(f"{r}/a.k"), "upload_out": up(f"{o}/s.k"), "upload_out_missing": up(f"{o}/none.k"),
            "upload_link": up(f"{r}/link.k"), "upload_dots": up(f"{r}/../out/s.k"), "upload_prefix": up(f"{r}er/s.k"),
            "upload_write_root": up(f"{w}/w.k"), "upload_missing": up(f"{r}/none.k"),
-           "save_in": save(f"{w}/new/o.k"), "save_out": save(f"{o}/o.k"), "save_read_root": save(f"{r}/a.k")}
+           "upload_slash": up(f"{r}/a.k/"),
+           "save_in": save(f"{w}/new/o.k"), "save_folder": save(f"{w}/new"), "save_slash": save(f"{w}/d/"), "save_out": save(f"{o}/o.k"), "save_read_root": save(f"{r}/a.k")}
     for name, id_ in (("attach_render", "report_id"), ("attach_cad", "report_id"), ("attach_cae_package", "report_id")):
         out[name + "_in"] = call(name, **{id_: "R", "path": f"{r}/a.k"})
         out[name + "_out"] = call(name, **{id_: "R", "path": f"{o}/s.k"})
@@ -338,6 +339,9 @@ def local(root: str) -> dict:
     token["authorization"] = "good"
     os.environ[server.LOCAL_READ_KNOB] = os.environ[server.LOCAL_WRITE_KNOB] = ""
     out["unset_read"], out["unset_write"] = up(f"{r}/a.k"), save(f"{w}/x.k")
+    for name, value in (("root", "/"), ("relative", "."), ("spaced", f" {o} : {r} ")):
+        os.environ[server.LOCAL_READ_KNOB] = value
+        out["knob_" + name] = up(f"{r}/a.k")
     srv.shutdown()
     return out
 

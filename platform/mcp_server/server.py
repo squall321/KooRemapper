@@ -285,7 +285,9 @@ LOCAL_READ_KNOB, LOCAL_WRITE_KNOB = "KOORM_MCP_READ_ROOTS", "KOORM_MCP_WRITE_ROO
 
 
 def _roots(knob: str) -> list[str]:
-    return [os.path.realpath(p) for p in os.environ.get(knob, "").split(":") if p.strip()]
+    """운영자가 적은 폴더 — 절대 경로만 받는다. `/` 는 전부를 여는 값이라 받지 않는다."""
+    named = (p.strip() for p in os.environ.get(knob, "").split(":"))
+    return [real for p in named if p.startswith("/") and (real := os.path.realpath(p)) != "/"]
 
 
 def _inside(path: str, knob: str) -> str:
@@ -294,7 +296,7 @@ def _inside(path: str, knob: str) -> str:
     if not any(real.startswith(r.rstrip("/") + "/") for r in roots):
         raise RuntimeError(f"이 서버의 로컬 경로 도구는 운영자가 정한 폴더({knob}) 안에서만 씁니다: "
                            + (" · ".join(roots) or "정한 폴더가 없습니다")
-                           + " — 파일은 upload_kfile 이나 웹 콘솔 · REST 올리기로, 받기는 download_result 나 웹 콘솔로 하십시오")
+                           + " — 올리기는 upload_kfile 이나 웹 콘솔 · REST 로, 받기는 웹 콘솔로(작으면 download_result) 하십시오")
     return real
 
 
@@ -923,7 +925,7 @@ async def upload_local_path(
     반환: 올린 파일 행 목록(한 행) — id(이후 file_id) · session_id · filename · kind(input) · origin_job_id · size_bytes · sha256 ·
     meta · created_at. 한계: 파일당 서버 상한(기본 512 MB — 넘으면 413) · 파일을 통째로 메모리에 읽어 보낸다."""
     raw = await _read_local(ctx, path)
-    files = {"files": (filename or os.path.basename(path), raw, "application/octet-stream")}
+    files = {"files": (filename or os.path.basename(path.rstrip("/")), raw, "application/octet-stream")}
     async with _client() as c:
         return _unwrap(
             await c.post(
@@ -950,6 +952,8 @@ async def save_result_to_path(
     반환: saved(쓴 경로) · bytes(쓴 바이트 수)."""
     await _get(ctx, "/me")
     dest = _inside(dest_path, LOCAL_WRITE_KNOB)
+    if dest_path.endswith("/") or os.path.isdir(dest):
+        raise RuntimeError(f"폴더가 아니라 저장할 파일 이름까지 적으십시오: {dest_path}")
     async with _client() as c:
         r = await c.get(
             f"/sessions/{_seg(session_id)}/files/{_seg(file_id)}/download", headers=_forward_headers(ctx)
@@ -1199,7 +1203,7 @@ async def get_job_outputs(
 ) -> list[CoreSessionFileRow]:
     """잡이 만든 산출 파일 목록을 파일마다 meta 와 함께 돌려준다 — 잡이 끝난 뒤 「무엇이 나왔나」 를 볼 때 쓴다.
 
-    내용은 download_result(대화로 · 기본 5 MB 까지) · save_result_to_path(같은 머신 디스크로), 잡 상태와 로그는
+    내용은 download_result(대화로 · 기본 5 MB 까지) · save_result_to_path(서버가 정한 쓰기 폴더로), 잡 상태와 로그는
     get_job(include_logs=true), 세션 전체 파일은 list_session_files. 내 잡만 볼 수 있다.
 
     반환: 행 목록(산출이 없으면 빈 목록) — id(file_id) · session_id · filename · kind(output · generated) · origin_job_id ·
@@ -1217,7 +1221,7 @@ async def download_result(
 ) -> dict:
     """세션 파일 하나의 내용을 대화로 가져온다 — 오퍼레이션 산출물 · 올린 덱을 읽을 때 쓴다.
 
-    큰 파일은 save_result_to_path(MCP 서버와 같은 머신의 디스크로)가 낫다. 무엇이 있는지는 get_job_outputs · list_session_files 로
+    큰 파일은 웹 콘솔에서 받거나 save_result_to_path(운영자가 쓰기 폴더를 정한 서버만)를 쓴다. 무엇이 있는지는 get_job_outputs · list_session_files 로
     본다. 내 세션과 조직에 공개된 세션의 파일을 받을 수 있다. 게이트웨이 서비스 계정은 StepForge 에 묶인 세션(linked_cad 가 있는)의 파일도 공개 범위와 상관없이 읽는다.
 
     반환: filename_id(받은 file_id) · bytes(크기)와 content(UTF-8 글) 또는 base64. as_base64=false 여도 UTF-8 로 못 풀면 base64 ·
@@ -1239,14 +1243,14 @@ async def download_result(
     data = r.content
     # Guard against dumping a huge file into the model context. The cap applies to
     # BOTH the text and base64 branches — base64 is ~33% bigger, so it can't be the
-    # escape hatch. For genuinely large files use save_result_to_path (writes to
-    # disk, same-machine) instead of pulling bytes through the conversation.
+    # escape hatch. For genuinely large files use the web console, or save_result_to_path
+    # where the operator named a write folder, instead of pulling bytes through the conversation.
     MAX = int(os.environ.get("KOORM_MCP_MAX_DOWNLOAD_BYTES", str(5 * 1024 * 1024)))
     if len(data) > MAX:
         return {
             "filename_id": file_id, "bytes": len(data),
             "error": f"파일이 큽니다({len(data)} bytes > {MAX}). 대화로 실어나르기엔 큽니다. "
-                     f"같은 머신이면 save_result_to_path 로 디스크에 저장하십시오.",
+                     f"웹 콘솔에서 받으십시오(운영자가 쓰기 폴더를 정한 서버면 save_result_to_path 로 저장합니다).",
             "preview": data[:2000].decode("utf-8", "ignore"),
         }
     if as_base64:
@@ -1591,7 +1595,7 @@ async def mesh_section_figure(
     res["how_to_see_the_figure"] = (
         "그림은 이 응답의 이미지 블록으로 옵니다(꼴·크기 `figure_png`, 없으면 까닭 "
         "`figure_png_error`). 벡터 원본 SVG 는 `download_result(session_id, svg_file_id)` 로 "
-        "텍스트로 받거나 `save_result_to_path` 로 저장해 엽니다."
+        "텍스트로 받거나 웹 콘솔에서 내려받아 엽니다."
     )
     res["read_this_first"] = (
         "그림이 거짓말하지 않게 하는 숫자들입니다. `axis_chosen_because` 로 축이 맞는지, "
@@ -1653,7 +1657,7 @@ async def mesh_surface_figure(
     if svg_bytes > MAX:
         res["download_warning"] = (
             "SVG 가 %d bytes 로 다운로드 상한(%d)을 넘습니다 — `download_result` 가 거절합니다. "
-            "`save_result_to_path` 로 디스크에 저장하거나 `wire=true` 로 좁히십시오. 삼각형을 "
+            "웹 콘솔에서 받거나 `wire=true` 로 좁히십시오. 삼각형을 "
             "솎아서 줄이지는 않습니다(구멍이 뚫리면 그림이 거짓이 됩니다)." % (svg_bytes, MAX))
     res["read_this_first"] = (
         "`report` 가 그림이 거짓말하지 않게 하는 숫자들입니다. 자유면 비율이 그림에 무엇이 "
@@ -3682,7 +3686,7 @@ async def attach_cae_package(
     「찾을 수 없습니다」, 쓰기가 깨지면 까닭과 함께 오류이고 바뀐 것이 없다 — 다만 오류 글이 「실렸는지 모릅니다」 고 하면 실렸을 수 있다
     (report_cae 로 확인하거나 같은 꾸러미를 다시 붙인다)."""
     raw = await _read_local(ctx, path)
-    files = {"file": (os.path.basename(path), raw, "application/json")}
+    files = {"file": (os.path.basename(path.rstrip("/")), raw, "application/json")}
     async with _client() as c:
         return _unwrap(await c.post(f"/reports/{_seg(report_id)}/cae", files=files, headers=_forward_headers(ctx)))
 
@@ -5902,6 +5906,8 @@ async def auto_cancel(ctx: Context, run_ref: Annotated[str, Field(description=_A
     return await _auto_call(ctx, "POST", f"/auto/runs/{_seg(run_ref)}/cancel")
 
 if __name__ == "__main__":
+    print(f"MCP 로컬 경로 도구 — 읽는 폴더 {_roots(LOCAL_READ_KNOB) or '없음(거절)'} · 쓰는 폴더 "
+          f"{_roots(LOCAL_WRITE_KNOB) or '없음(거절)'}", flush=True)
     host = os.environ.get("MCP_HOST", "127.0.0.1")
     port = int(os.environ.get("KOORM_MCP_PORT", os.environ.get("MCP_PORT", "8701")))
 
