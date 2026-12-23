@@ -971,10 +971,7 @@ void ModelAssembler::noteOpFinished(const std::string& label, bool settleNodes) 
 
 void ModelAssembler::beginStep(int no, const std::string& label) {
     if (!steps_.empty() && removedElementIds_.size() != removedSeen_) {
-        std::unordered_set<int> back;   // 같은 번호로 다시 넣은 요소(disconnect full)는 지운 것이 아니다
-        for (const auto& ae : addedElements_) back.insert(ae.id);
-        for (const auto& se : addedShellElements_) back.insert(se.id);
-        for (int eid : removedElementIds_) if (!back.count(eid)) removedBy_.emplace(eid, steps_.size() - 1);
+        for (int eid : removedElementIds_) removedBy_.emplace(eid, steps_.size() - 1);   // 먼저 적힌 단계가 남는다
         removedSeen_ = removedElementIds_.size();
     }
     steps_.push_back(std::to_string(no) + " 단계 " + label);
