@@ -1765,6 +1765,38 @@ bool ModelAssembler::applyReplace(const ReplaceOperation& op, double E, double n
     return true;
 }
 
+// 상세 덱의 두 줄 솔리드 카드 가운데 절점이 여덟보다 많은데 리더가 8 절점 육면체로 담은 것 — 그 파트의 *SECTION_SOLID 가 덱에 없으면 리더가 절점 수를 모른다.
+// 그런 카드가 있으면 까닭, 없으면 빈 글(2026-12-23 — 예전엔 10 절점 사면체를 뒤집힌 육면체로 넣고 rc 0)
+static std::string rp_longCardsReadAsHex(const std::string& path, const Mesh& mesh) {
+    std::vector<std::string> lines;
+    std::ifstream in(path);
+    for (std::string l; std::getline(in, l);) lines.push_back(l);
+    const int deckFw = deckFieldWidth(lines);
+    int fw = 0, count = 0, eid = 0, pid = 0, firstEid = 0, firstPid = 0;   // fw 0 — 솔리드 블록 밖
+    bool nodesNext = false;
+    for (const auto& l : lines) {
+        if (deckscan::isKeywordLine(l)) {
+            const std::string kw = deckscan::kwBare(deckscan::keywordToken(l));
+            fw = kw == "*ELEMENT_SOLID" || kw == "*ELEMENT_SOLID_TITLE" ? keywordFieldWidth(l, deckFw) : 0;
+            nodesNext = false;
+            continue;
+        }
+        if (fw == 0 || l[0] == '$' || deckscan::trim(l).empty()) continue;
+        const auto f = deckscan::cardFields(l, fw);
+        if (!nodesNext) {
+            eid = deckscan::fieldInt(f, 0);
+            pid = deckscan::fieldInt(f, 1);
+            nodesNext = deckscan::fieldInt(f, 2) == 0;   // EID PID 뿐인 줄 — 다음 줄이 절점이다
+            continue;
+        }
+        nodesNext = false;
+        if (deckscan::fieldInt(f, 8) == 0 || mesh.partSolidElform.count(pid) || mesh.solidAllNodes.count(eid) || !mesh.elements.count(eid)) continue;
+        if (++count == 1) { firstEid = eid; firstPid = pid; }
+    }
+    return count == 0 ? std::string() : "절점이 여덟보다 많은 솔리드 카드가 " + std::to_string(count) + " 장(첫 EID " + std::to_string(firstEid) + ") 있는데 PID " +
+           std::to_string(firstPid) + " 의 *SECTION_SOLID 가 그 파일에 없어 몇 절점 요소인지 모른다 — *PART 와 *SECTION_SOLID(10 절점 사면체면 ELFORM 16)를 넣으십시오";
+}
+
 bool ModelAssembler::applyReplaceImpl(const ReplaceOperation& op, double E, double nu,
                                       const std::string& configDir) {
     // Resolve paths relative to config directory
@@ -1895,6 +1927,10 @@ bool ModelAssembler::applyReplaceImpl(const ReplaceOperation& op, double E, doub
         errorMessage_ = "Failed to load detail flat mesh: " + std::string(e.what());
         return false;
     }
+    if (const std::string why = rp_longCardsReadAsHex(detailFlatPath, flatMesh); !why.empty()) {
+        errorMessage_ = "replace: 상세 메시(" + op.detailFlat + ") — " + why + ". 출력 파일을 쓰지 않았습니다";
+        return false;
+    }
 
     // 3.5 Pre-map mirror of detail flat (about its bbox center). Matches the
     //     standalone `map` command's --flip-input-{x,y,z} semantics: use to
@@ -1995,10 +2031,12 @@ bool ModelAssembler::applyReplaceImpl(const ReplaceOperation& op, double E, doub
     int nodeIdOffset = maxNodeId_;
     int elemIdOffset = maxElementId_;
 
-    // Build old→new node ID map
+    // Build old→new node ID map — 새 번호의 최대를 커서에 올린다(8 에서). 상세 덱의 번호는 1 부터가 아닐 수 있다
     std::map<int, int> nodeRenumber;
+    int newMaxNode = nodeIdOffset, newMaxElem = elemIdOffset;
     for (const auto& [oldId, node] : mappedMesh.nodes) {
         nodeRenumber[oldId] = oldId + nodeIdOffset;
+        newMaxNode = std::max(newMaxNode, oldId + nodeIdOffset);
     }
 
     // Add nodes
@@ -2012,6 +2050,7 @@ bool ModelAssembler::applyReplaceImpl(const ReplaceOperation& op, double E, doub
     for (const auto& [oldId, elem] : mappedMesh.elements) {
         AddedElement ae;
         ae.id = oldId + elemIdOffset;
+        newMaxElem = std::max(newMaxElem, ae.id);
         ae.pid = op.targetPid;
         ae.type = elem.type;
         for (int i = 0; i < 8; ++i) {
@@ -2082,9 +2121,9 @@ bool ModelAssembler::applyReplaceImpl(const ReplaceOperation& op, double E, doub
             std::to_string(prestressResult.validElements) + " elements");
     }
 
-    // 8. Update max IDs
-    maxNodeId_ = nodeIdOffset + static_cast<int>(mappedMesh.getNodeCount());
-    maxElementId_ = elemIdOffset + static_cast<int>(mappedMesh.getElementCount());
+    // 8. Update max IDs — 낸 번호의 최대(예전엔 개수만큼만 올려, 번호가 1 부터가 아닌 상세 덱 뒤의 op 이 같은 번호를 다시 냈다 · 2026-12-23)
+    maxNodeId_ = newMaxNode;
+    maxElementId_ = newMaxElem;
 
     replacedParts_++;
 
