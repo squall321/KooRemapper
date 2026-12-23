@@ -1636,6 +1636,10 @@ modelmeta 는 잃은 수(`model.element_id_collisions`)와 요소가 다 빠진 
 예전엔 리더가 말없이 덮어, 상자(절점 1~198) 위에 번호를 옮기지 않은 battery 덱을 끌어온 덱이 SECID · MID 겹침 둘만 짚혔다.
 회귀 `tools/regress/test_info_id_duplicates.py`. 저장소 예제 · 시험 덱 339장에서 `--strict` 결과가 바뀐 덱 0.
 
+**첫 `*END` 뒤의 카드는 보지 않는다(2026-12-23).** LS-DYNA 는 첫 `*END` 에서 읽기를 멈춘다(Vol_I 179654). 참조 · 겹친 번호 · 망가진 카드 —
+모든 축이 그 앞만 본다(인클루드 파일은 전부터 그랬다). 예전엔 그 뒤의 카드 때문에 `--strict` 가 rc=1 이었고, 그 뒤에서만 정의한 절점 · 세트를
+정의로 쳤다. 말뭉치 894 덱에 첫 `*END` 뒤 키워드가 있는 덱은 0. 회귀 `test_strict_gate.py` F.
+
 **셸 `_DOF` 의 Card 5 빠짐도 망가진 카드다(2026-12-04 · F5).** `*ELEMENT_SHELL_DOF` 는 요소마다 Card 5(NS1-NS4 — 칸 1 · 2 는 빈칸 · Vol_I
 *ELEMENT_SHELL Card 5)가 꼭 온다. 정본 카드 걸음이 Card 5 로 보는 줄의 칸 1 · 2 에 0 이 아닌 값이 있거나(다음 요소의 EID · PID — Card 5 가
 빠져 다음 요소의 Card 1 이 그 자리에 왔다) 블록이 Card 5 앞에서 끝나면 블록 키워드마다 한 건(수 · 첫 요소)으로 적는다 —
