@@ -93,8 +93,12 @@ public:
     //   settleNodes — 옮긴 주 덱 절점의 자리를 baseMesh_ 에도 적는다(뒤 처리가 메시로 자리를 읽어도 두 걸음과 같다 · 2026-12-23). deck_variants 는 baseMesh_
     //   를 옮기기 전 기준으로 쓰므로 끈다
     void noteOpFinished(const std::string& label, bool settleNodes = true);
+    // assemble 실행기가 처리마다 앞에서 부른다 — no 는 「Operation n/N」 의 그 번호. 앞 처리들이 지운 요소에 지운 단계를 적어 둔다(아래 resultsOnRemovedElements
+    //   의 글이 쓴다 · 처리가 하나면 하는 일이 없다)
+    void beginStep(int no, const std::string& label);
     // ★지금 끝난 처리(opName)가 지운 요소에 앞 처리의 초기 응력이 있으면 errorMessage_ · true(rc 1 — 2026-12-23). 두 걸음이면 뒤 걸음이 그 응력 카드를
     //   보고 멈추는데 한 번에 돌리면 결과가 덱 줄이 아니라 accumulatedResults_ 에 있어 없는 요소를 가리키는 dynain 을 냈다. 응력을 자식에게 나눠 주지는 않는다.
+    //   앞 처리가 이미 지운 요소에 이 처리가 응력을 낸 것(formstrain)도 같다 — 글은 지운 단계를 댄다
     //   warnOnly — 그 처리가 pid_refs: warn(restack · merge)이면 두 걸음과 같게 [WARN] 만 내고 false
     bool resultsOnRemovedElements(const std::string& opName, bool warnOnly);
     // 단독 op 이 쓰기 전에 제 이름을 단다 — 옮기는 op 관문(B3 · includeMovesRefused)이 noteOpFinished 가 이름 붙이지 않은 옮김을 이 이름으로 말한다
@@ -516,6 +520,9 @@ private:
     std::vector<ElementResult> accumulatedResults_;
     std::vector<std::pair<size_t, std::string>> resultsBy_;   // (그 처리가 끝난 때의 결과 수, 처리 이름) — 결과를 낸 처리(noteOpFinished)
     std::set<int> resultsLeft_;                               // pid_refs: warn 으로 말하고 둔 결과의 지운 요소 — 뒤 처리의 이름으로 다시 말하지 않는다
+    std::vector<std::string> steps_;                          // 단계의 이름(「2 단계 restack」) — 끝이 지금 단계(beginStep)
+    std::unordered_map<int, size_t> removedBy_;               // 지운 요소 EID → steps_ 자리(지금 단계가 지운 것은 없다)
+    size_t removedSeen_ = 0;                                  // 위를 적은 때의 removedElementIds_ 크기
 
     // ID management
     int maxNodeId_;

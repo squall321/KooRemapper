@@ -5232,11 +5232,13 @@ operations:
   이고 2 덱은 목록을 자식 번호로 바꿉니다. 회귀 `test_split_fillet_removed_refs.py`(Q · 19 항 — Q-14 는 결정 Q1 밖의 보수 규칙).
 - **초기 응력을 낸 요소를 뒤 단계가 지우면(2026-12-23)**: 같은 `assemble` 안에서 squeeze · bend · indent · warpage · formstrain · wrap · replace 가
   초기 응력을 낸 요소를 뒤의 refine · split · fillet(야코비안 고침) · restack · merge · replace · strip(`*ELEMENT_*`)이 지우면 종료 코드 1 입니다(덱도
-  dynain 도 쓰지 않습니다) — `refine: 이 단계가 지운 요소 8 개(첫 EID 1)에 같은 실행의 앞 단계(squeeze)가 낸 초기 응력이 있다 — …`. 응력을 새
+  dynain 도 쓰지 않습니다) — `refine: 이 단계가 지운 요소 8 개(첫 EID 1)에 같은 실행의 앞 단계(1 단계 squeeze)가 낸 초기 응력이 있다 — …`. 응력을 새
   요소에 나눠 주지는 않으므로 **나누는(지우는) 단계를 응력을 내는 단계보다 앞에** 두십시오. 이 전 판은 `*INITIAL_STRESS_*` 가 지운 요소 번호를 그대로
   가리키는 dynain 을 종료 코드 0 으로 냈습니다(두 걸음이면 refine · split 은 그 카드를 보고 종료 코드 1). restack · merge 에 `pid_refs: warn` 을 주면
   두 걸음과 같게 `[WARN]` 한 줄만 내고 그 응력을 그대로 씁니다(덱에서 손으로 고칠 것). 요소 번호를 그대로 두는 disconnect · convert · elform 과, 응력이
-  없는 파트를 나누는 것은 막지 않습니다. 회귀 `test_results_on_removed_elements.py`.
+  없는 파트를 나누는 것은 막지 않습니다. 거꾸로 앞 단계가 지운 요소에 뒤 단계가 응력을 내도(셸 파트를 restack 한 뒤 대상을 안 적은 formstrain) 종료 코드 1 이고
+  지운 단계를 댑니다 — `formstrain: 이 단계가 초기 응력을 낸 요소 8 개(첫 EID 25 · PID 3)는 같은 실행의 앞 단계(1 단계 restack)가 지운 것이다 — …`. 대상에서
+  그 파트를 빼거나, 지운 단계까지의 산출을 다음 실행의 `base_model` 로 주십시오. 회귀 `test_results_on_removed_elements.py`.
 - **초기 응력을 셀 재질(2026-12-23)**: 응력을 내는 단계는 먼저 맨 위 `material:` 의 E · nu 를 쓰고, 없으면 그 파트의 재질을 찾습니다 —
   앞 단계가 더하거나 바꾼 재질(restack 의 층 · matswap · matdb), 주 덱, 인클루드의 차례입니다. 값을 읽는 재질은 `*MAT_ELASTIC` · 003
   (`*MAT_PLASTIC_KINEMATIC`) · 006 · 017(`*MAT_ORIENTED_CRACK`) · 020 · 024 · 027 입니다. 003 · 017 은 카드 1 의 E · PR 자리가 `*MAT_ELASTIC` 과 같습니다. squeeze · bend(두 `mode` 모두) · indent(`stress: true`) · replace(`prestress: true`)는 고른 파트 가운데 하나라도 재질을 못 찾으면 종료 코드 1 이고

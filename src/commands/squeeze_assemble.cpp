@@ -733,6 +733,7 @@ int runAssemble(const std::string& configFile, const ConsoleOutput& console, boo
         console.info("Operation " + std::to_string(op.item) + "/" + std::to_string(itemCount) + ":" +
                      (op.partNote.empty() ? "" : " " + op.partNote));
 
+        assembler.beginStep(op.item, asm_opLabel(op));
         bool ok = false;
         if (assembler.splitChainRefused(asm_opLabel(op), op)) {
             // 앞 disconnect 가 나눈 연결을 이 처리가 읽지 못한다(사용자 결정 12-22 · B1) — 판정은 이 한 곳 · 아래 !ok 가 멈춘다

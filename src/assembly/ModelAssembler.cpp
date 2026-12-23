@@ -961,7 +961,7 @@ void ModelAssembler::noteOpFinished(const std::string& label, bool settleNodes) 
             if (inclNodes_.pos.count(nid)) movedBy_.emplace(nid, label);
         }
     for (int nid : dupRead_) movedBy_.emplace(nid, label);   // 겹친 번호를 읽은 처리(Q4)
-    if (accumulatedResults_.size() > (resultsBy_.empty() ? 0 : resultsBy_.back().first)) resultsBy_.push_back({accumulatedResults_.size(), label});
+    if (accumulatedResults_.size() > (resultsBy_.empty() ? 0 : resultsBy_.back().first)) resultsBy_.push_back({accumulatedResults_.size(), steps_.empty() ? label : steps_.back()});
     // ★옮긴 자리를 메시에도(2026-12-23) — 면 고르기(load · boundary · rbe) · contact 의 맞닿음 찾기 · formstrain 의 곡률은 baseMesh_ 의 절점을 바로 읽어,
     //   squeeze · bend 뒤에 옮기기 전 넓이 · 법선 · 거리로 셈했다(rc 0). 이제 어느 op 이 어느 길로 읽어도 앞 산출을 다음 base_model 로 준 것과 같다
     if (settleNodes)
@@ -969,27 +969,58 @@ void ModelAssembler::noteOpFinished(const std::string& label, bool settleNodes) 
             if (Node* n = baseMesh_.getNode(nid)) n->position = pos;
 }
 
+void ModelAssembler::beginStep(int no, const std::string& label) {
+    if (!steps_.empty() && removedElementIds_.size() != removedSeen_) {
+        std::unordered_set<int> back;   // 같은 번호로 다시 넣은 요소(disconnect full)는 지운 것이 아니다
+        for (const auto& ae : addedElements_) back.insert(ae.id);
+        for (const auto& se : addedShellElements_) back.insert(se.id);
+        for (int eid : removedElementIds_) if (!back.count(eid)) removedBy_.emplace(eid, steps_.size() - 1);
+        removedSeen_ = removedElementIds_.size();
+    }
+    steps_.push_back(std::to_string(no) + " 단계 " + label);
+}
+
 bool ModelAssembler::resultsOnRemovedElements(const std::string& opName, bool warnOnly) {
     // 있는 요소 — 덱의 지우지 않은 요소와 앞 처리가 더한 요소(살아 있는 것뿐). disconnect full 은 지우고 같은 번호로 다시 넣으므로 지운 목록만 보면 안 된다
     std::unordered_set<int> added;
     bool built = false;
-    std::set<int> gone;
-    std::set<std::string> ops;
+    std::set<int> gone, late;      // 이 단계가 지운 것(응력은 앞 단계의 것) · 앞 단계가 지운 것(응력은 이 단계의 것)
+    std::set<std::string> ops, removers;
+    const size_t prior = resultsBy_.empty() ? 0 : resultsBy_.back().first;
     for (size_t i = 0; i < accumulatedResults_.size(); ++i) {
         const int eid = accumulatedResults_[i].elementId;
-        if (!accumulatedResults_[i].isValid || (baseMesh_.elements.count(eid) && !removedElementIds_.count(eid)) || resultsLeft_.count(eid)) continue;
+        if (!accumulatedResults_[i].isValid || (baseMesh_.elements.count(eid) && !removedElementIds_.count(eid)) || (i < prior && resultsLeft_.count(eid))) continue;
         if (!built) {
             for (const auto& ae : addedElements_) added.insert(ae.id);
             for (const auto& se : addedShellElements_) added.insert(se.id);
             built = true;
         }
         if (added.count(eid)) continue;
+        if (i >= prior) {
+            late.insert(eid);
+            if (const auto r = removedBy_.find(eid); r != removedBy_.end()) removers.insert(steps_[r->second]);
+            continue;
+        }
         gone.insert(eid);
         for (const auto& [end, by] : resultsBy_) if (i < end) { ops.insert(by); break; }
     }
-    if (gone.empty()) return false;
-    std::string by;
-    for (const auto& o : ops) by += (by.empty() ? "" : " · ") + o;
+    if (gone.empty() && late.empty()) return false;
+    const auto list = [](const std::set<std::string>& v) {
+        std::string s;
+        for (const auto& o : v) s += (s.empty() ? "" : " · ") + o;
+        return s;
+    };
+    if (gone.empty()) {
+        std::set<std::string> parts;
+        for (int eid : late) if (const Element* e = baseMesh_.getElement(eid)) parts.insert(std::to_string(e->partId));
+        const std::string by = removers.empty() ? opName : list(removers);
+        errorMessage_ = opName + ": 이 단계가 초기 응력을 낸 요소 " + std::to_string(late.size()) + " 개(첫 EID " + std::to_string(*late.begin()) +
+                        (parts.empty() ? "" : " · PID " + list(parts)) + ")는 같은 실행의 앞 단계(" + by + ")가 지운 것이다 — 그대로 쓰면 *INITIAL_STRESS 가 없는 요소를"
+                        " 가리킨다. " + opName + " 의 대상에서 그 파트를 빼거나, 지운 단계까지의 산출을 다음 실행의 base_model 로 주어 " + opName +
+                        " 을 따로 돌리십시오 — 출력 파일을 쓰지 않았습니다";
+        return true;
+    }
+    const std::string by = list(ops);
     const std::string what = opName + ": 이 단계가 지운 요소 " + std::to_string(gone.size()) + " 개(첫 EID " + std::to_string(*gone.begin()) +
                              ")에 같은 실행의 앞 단계(" + by + ")가 낸 초기 응력이 있다 — 그대로 쓰면 *INITIAL_STRESS 가 없는 요소를 가리킨다. 그 응력을 새 요소에 나눠"
                              " 주지는 않으니 " + opName + " 단계를 응력을 내는 단계(" + by + ")보다 앞에 두십시오";
