@@ -12539,7 +12539,7 @@ std::string ModelAssembler::generateIGAContent(
         std::ostringstream pn; pn << "R" << name;
         o << std::left << std::setw(w10) << pn.str();
         // 유효 일곱 자리 — 칸(w10)을 넘으면 칸 안의 가장 정밀한 글자(예전 -0.01234568 은 열한 자)
-        o << kw_realNear(val, w10 >= 20 ? "%20.7g" : "%10.7g", w10) << "\n";
+        o << std::right << kw_realNear(val, w10 >= 20 ? "%20.7g" : "%10.7g", w10) << "\n";   // right 는 뒤 줄들의 맞춤까지 정한다
     };
     pI("id",     newId);
     pI("mid",    newMid);

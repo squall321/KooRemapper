@@ -221,6 +221,8 @@ def t_relax():
     for lv, ln in ((2, "       250  0.001000  0.995000         0  0.900000         0  0.040000         1"),
                    (5, "        25  0.000010  0.999000         0  0.500000         1  0.001000         1")):
         has("평범한 값 relax level %d — 이완 카드가 예전 글자 그대로" % lv, go("mode: explicit\nlevel: %d\n" % lv), ln)
+    has("평범한 값 relax — 이완 카드의 머리글도 예전 글자 그대로(바이트 불변)", go("mode: explicit\nlevel: 2\n"),
+        "$#  nrcyck    drtol   drfctr   drterm   tssfdr   irelal    edttl    idrflg")
     has("평범한 값 relax drterm 0.05 — 예전 글자 그대로", go("mode: explicit\nlevel: 2\ndrterm: 0.05\n"),
         "       250  0.001000  0.995000      0.05  0.900000         0  0.040000         1")
 
@@ -361,6 +363,8 @@ def t_others():
     t = next((t for n, t in o2.items() if "iga" in n), "") if rc == 0 else ""
     v = {l[:10].strip(): l[10:] for l in cards(t, "*PARAMETER_LOCAL")}
     check("iga *PARAMETER_LOCAL — 값마다 10 칸 안(예전 -0.01234568 열한 자)", v and all(len(x) == 10 for x in v.values()), {k: x for k, x in v.items() if len(x) != 10} or (rc, log[-300:]))
+    for ln in ("         1       0.0       0.0       0.0", "        &id     &styp                                  &tollg", "    &fepid"):
+        has("평범한 값 iga — 매개변수 뒤의 카드도 예전 맞춤 그대로 「%s」" % ln.strip(), t, ln)
     lo = v.get("Rxmin", "")
     check("iga 의 xmin 이 상자의 왼쪽 끝(-0.0123457)", lo and abs(float(lo) + 0.0123456789) < 1e-6 * 8, (lo, sorted(v)[:20]))
 

@@ -54,7 +54,7 @@ std::string relax_generateCards(int level, const std::string& mode,
 
     std::ostringstream ss;
     ss << "*CONTROL_DYNAMIC_RELAXATION\n";
-    ss << "$#  nrcyck     drtol    drfctr    drterm    tssfdr    irelal     edttl    idrflg\n";
+    ss << "$#  nrcyck    drtol   drfctr   drterm   tssfdr   irelal    edttl    idrflg\n";
     // 고정 소수 여섯 자리는 1e-7 을 0 으로 만든다 — 이 카드의 0 은 기본값(DRTOL 0.001 · EDTTL 0.04)이다(2026-12-23)
     auto cell = [](double v) { return kw_realKeep(v, "%10.6f"); };
     char buf[128];
