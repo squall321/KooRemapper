@@ -121,6 +121,7 @@ private:
     void lostCurves(Ledger& led);
     std::vector<std::vector<size_t>> cardGroups(size_t b) const;         // 블록의 카드마다 그 줄들
     std::vector<Card> nodalBodies(size_t b) const;     // *CONSTRAINED_NODAL_RIGID_BODY* — 강체마다 제목 · Card 1 · 옵션 카드
+    std::vector<Card> partCards(size_t b) const;       // *PART 와 옵션이 붙은 꼴 — 제목 · 번호 줄 · 옵션 카드(적층은 빈 목록)
     std::vector<Card> walls(size_t b) const;           // *RIGIDWALL_* — 벽마다 ID 줄 · Card 1 · Card 2 · 옵션 카드
     std::vector<std::string>& textOf(size_t b) {
         Out& o = out_[b];
@@ -161,6 +162,7 @@ private:
     void undefinedCards(Ledger& led);
     void parameters(Ledger& led);
     void composite(size_t b, Ledger& led);
+    void partOptions(size_t b, Ledger& led);
     void prony(size_t b, Ledger& led);
     bool usedByShells(int mid) const;
     void freeBlanks(size_t b);
@@ -179,6 +181,7 @@ private:
     void tables(Ledger& led);
     void leaveOutFlow(Ledger& led);
     std::string checkParts(Ledger& led);
+    std::string contactCells(size_t b, size_t line) const;
     void addNodeSet(int sid, const std::string& title, const std::vector<int>& ids);
 
     // OpenRadiossRefs.cpp
@@ -188,6 +191,7 @@ private:
     void definedAxes(Ledger& led);
     void histories(Ledger& led);
     void localAxes(Ledger& led);
+    void inertias(Ledger& led);
     void rigidBodies();
     void rigidSets(Ledger& led);
     const Set* modelSet(Set::Kind kind, int sid) const;

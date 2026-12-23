@@ -23,6 +23,7 @@
   O 정의 없는 변수 — 쓰는 카드를 블록째 빼고 이름을 말한다(쓰임의 꼴 · 정의의 꼴 · 가리키는 카드 · 빼면 요소가 서지 않는 카드 · 정의를 확인할 수 없는 덱)
   N 가리키는 것 — 파트 · 강체 · 절점 갈래 · _ID 하나에 카드가 여럿 · 한 블록에 강체가 여럿 · 두 번 정의한 번호
   O 읽지 않는 칸 — 보의 끝 풀림 · 좌표계 위의 좌표계 · 용접 벽 · 한 블록의 둘째 벽 · 보 단면(t 방향 두께 · 관 · 단위 길이 질량)
+  R 옵션 붙은 *PART — 남는 이름 · 떼는 옵션 · 강체의 무게중심과 관성의 축 · 적층의 변형
   Q 걸 데를 잃은 카드 — 파트 세트를 잃은 중력 · & 뒤를 띄운 글 · 파일에 없는 곡선이나 표를 쓰는 재질
   P 세트의 글자 · _COLLECT · 보간 구속의 세트 · 출력 요청(남기는 것 · 뺀 것 · 없는 번호)
 
@@ -1063,8 +1064,8 @@ def pointers(run):
         check("★빼는 줄의 ID 줄도 같이 뺀다 — %d 째" % (bad + 1), o.of("*LOAD_SEGMENT_SET_ID") == [rows_[2 * keep:2 * keep + 2]] and "세트 99" in run.why("*LOAD_SEGMENT_SET_ID"), o.of("*LOAD_SEGMENT_SET_ID"))
     # 한 블록에 절점 강체가 여럿
     nrb = "*CONSTRAINED_NODAL_RIGID_BODY"
-    for tail, title, extra in (("", 0, []), ("_TITLE", 1, []), ("_SPC", 0, [f10(1.0, 7, 7)]), ("_SPC_TITLE", 1, [f10(1.0, 7, 7)]), ("_INERTIA", 0, [f10(0.0, 0.0, 0.0, 1.0), f10(1.0, 0.0, 0.0, 1.0, 0.0, 1.0), f10(0.0)]),
-                               ("_INERTIA", 0, [f10(0.0, 0.0, 0.0, 1.0, 1), f10(1.0, 0.0, 0.0, 1.0, 0.0, 1.0), f10(0.0), f10(1.0, 0.0, 0.0, 0.0, 1.0, 0.0)])):
+    for tail, title, extra in (("", 0, []), ("_TITLE", 1, []), ("_SPC", 0, [f10(1.0, 7, 7)]), ("_SPC_TITLE", 1, [f10(1.0, 7, 7)]), ("_INERTIA", 0, [f10(5.0, 4.0, 3.0, 1.0), f10(1.0, 0.0, 0.0, 1.0, 0.0, 1.0), f10(0.0)]),
+                               ("_INERTIA", 0, [f10(5.0, 4.0, 3.0, 1.0, 1), f10(1.0, 0.0, 0.0, 1.0, 0.0, 1.0), f10(0.0), f10(1.0, 0.0, 0.0, 0.0, 1.0, 0.0)])):
         one = lambda pid, sid: (["body%d" % pid] if title else []) + [f10(pid, 0, sid)] + extra
         rc, o, _ = run(DECK + [nrb + tail] + one(51, 99) + one(52, 11) + one(53, 98) + one(54, 12))
         check("★%s%s 한 블록에 넷 — 세트가 없는 둘만 뺀다" % (nrb, tail), o.of(nrb + tail) == [one(52, 11) + one(54, 12)] and "세트 99" in run.why(nrb + tail) and "세트 98" in run.why(nrb + tail), (o.of(nrb + tail), run.why(nrb + tail)))
@@ -1430,6 +1431,94 @@ def scoped(run):
         check("★값이 하나뿐인 %s — 같은 곡선을 한 값 더 적는다(그대로면 오류 778)" % name, len(got) == 2 and got[0] == [5, 7] and got[1][0] > 5 and got[1][1] == 7 and run.cls(kw) == "exact" and "*DEFINE_TABLE" not in o.keys() and P24 in o.keys(), (o.of("*DEFINE_TABLE_2D"), run.why(kw)))
 
 
+def options(run):
+    """옵션 붙은 *PART(Vol_I *PART Card 3 ~ 11) — starter 는 열두 이름만 받고(그 밖의 차례 · 옵션은 오류 178), 무게중심이 (0, 0, 0)이거나 NODEID 면 강체의 질량이 더해진다(재 봄 2026-12-23)."""
+    print("R 옵션 붙은 *PART")
+    solid = RIGID3[:RIGID3.index("*PART")]
+    rig = RIGID3[RIGID3.index("*PART") + 3:]
+    com, tensor, vel = f10(3.0, 4.0, 5.0, "1.0E-05", 0, 0), f10("1.0E-03", 0.0, 0.0, "2.0E-03", 0.0, "3.0E-03"), f10(100.0, 0.0, 0.0, 0.0, 0.0, 2.0)
+    base = TWO + solid + rig
+    top = lambda o, kw: (o.of(kw) or [[""] * 9])[0]
+    part = lambda kw, *cards, mid=3: ["*PART" + kw, "opt", f10(3, 1, mid), *cards]
+    con = lambda fs=0.0, optt=0.0, **k: f10(fs, 0.0, 0.0, 0.0, optt, k.get("sft", 0.0), k.get("ssf", 0.0), k.get("c8", 0))
+    for kw, cards in (("_INERTIA", [com, tensor, vel]), ("_CONTACT", [con(optt=2.0, sft=1.0, ssf=1.0)]), ("_PRINT", [f10(3)]), ("_REPOSITION", [f10(0, 0, 0)]), ("_INERTIA_CONTACT", [com, tensor, vel, con()]), ("_INERTIA_CONTACT_PRINT", [com, tensor, vel, con(), f10(1)]),
+                      ("_REPOSITION_CONTACT_PRINT", [f10(0, 0, 0), con(), f10(1)]), ("_AVERAGED", [])):
+        deck = part(kw, *cards)
+        rc, o, _ = run(base + deck)
+        check("★*PART%s 는 글자 그대로 남긴다" % kw, rc == 3 and o.of("*PART" + kw) == [deck[1:]] and run.cls("*PART" + kw) == ("approx" if kw == "_AVERAGED" else "exact"), (o.of("*PART" + kw), run.cls("*PART" + kw), run.why("*PART" + kw)))
+    for kw, cards, to, left in (("_ATTACHMENT_NODES", [f10(11)], "", []), ("_CONTACT_ATTACHMENT_NODES", [con(optt=2.0), f10(11)], "_CONTACT", [con(optt=2.0)]), ("_PRINT_CONTACT", [con(optt=2.0), f10(3)], "_CONTACT_PRINT", [con(optt=2.0), f10(3)]),
+                                ("_CONTACT_INERTIA", [com, tensor, vel, con()], "_INERTIA_CONTACT", [com, tensor, vel, con()]), ("_INERTIA_REPOSITION", [com, tensor, vel, f10(0, 0, 0)], "_INERTIA", [com, tensor, vel]), ("_FIELD", [f10(8)], "", [])):
+        rc, o, _ = run(base + part(kw, *cards))
+        got = [b for b in o.of("*PART" + to) if b[0] == "opt"]
+        check("★*PART%s 는 starter 가 받는 이름과 카드로 적는다" % kw, got == [["opt", f10(3, 1, 3), *left]] and "*PART" + kw not in o.keys() and run.cls("*PART" + kw) == ("dropped" if kw == "_FIELD" else "exact"), (o.keys(), got, run.why("*PART" + kw)))
+    rc, o, _ = run(base + part("_CONTACT", con(0.3, 2.0, sft=1.5, ssf=0.5, c8=1)))
+    check("★접촉 카드의 읽지 않는 칸을 값과 함께 말한다", run.cls("*PART_CONTACT") == "approx" and all(x in run.why("*PART_CONTACT") for x in ("FS 0.3", "SFT 1.5", "SSF 0.5", "CPARM8 1")) and "OPTT 2" not in run.why("*PART_CONTACT"), run.why("*PART_CONTACT"))
+    rc, o, _ = run(base + part("_REPOSITION", f10(2, 1, 0)))
+    check("★다른 프로그램과의 이음(CMSN)은 못 옮김이다", run.cls("*PART_REPOSITION") == "dropped" and "CMSN 2" in run.why("*PART_REPOSITION"), run.why("*PART_REPOSITION"))
+    rc, o, _ = run(base + ["*PART_CONTACT", "opt", f10(3, 1, 3, 0, 0, 0, 1), con()])
+    check("옵션이 붙은 카드의 ADPOPT 도 말한다", "ADPOPT 1" in run.why("*PART_CONTACT"), run.why("*PART_CONTACT"))
+    # 한 블록에 여럿 — 빈 제목 · 뺄 파트 · 두 번 정의한 파트
+    many = ["*PART_CONTACT", "", f10(3, 1, 3), con(optt=1.0), "spare", f10(9, 1, 77), con(optt=2.0), "again", f10(3, 1, 1), con(optt=3.0), "more", f10(4, 1, 1), con(optt=4.0)]
+    rc, o, _ = run(base + many)
+    check("★한 블록의 여러 벌 — 요소도 재질도 없는 파트와 두 번 정의한 파트만 카드째 뺀다", o.of("*PART_CONTACT") == [[*many[1:4], *many[10:]]], o.of("*PART_CONTACT"))
+    # 무게중심 — starter 는 (0, 0, 0)을 「없음」 으로, NODEID 의 절점을 강체 밖으로 읽는다
+    inertia = lambda c, *more: part("_INERTIA", c, tensor, vel, *more)
+    for name, c, want in (("원점", f10(0.0, 0.0, 0.0, "1.0E-05", 0, 0), None), ("빈 칸", " " * 30 + f10("1.0E-05"), None), ("강체의 절점", f10(0.0, 0.0, 0.0, "1.0E-05", 0, 302), 302), ("밖의 절점", f10(7.0, 7.0, 7.0, "1.0E-05", 0, 101), 101)):
+        rc, o, _ = run(base + inertia(c))
+        got = cells(top(o, "*PART_INERTIA")[2]) + [""] * 6
+        at = [float(x or 0) for x in got[:3]]
+        xyz = {**{i + 101: (p[0] + 5, p[1], p[2]) for i, p in enumerate(CUBE)}, **{i + 301: (p[0], p[1] + 5, p[2]) for i, p in enumerate(CUBE)}}.get(want, (0, 0, 0))
+        check("★무게중심이 %s — 좌표로 적는다" % name, any(at) and all(abs(a - b) < 1e-9 for a, b in zip(at, xyz)) and got[5] in ("", "0") and float(got[3]) == 1e-5 and run.cls("*PART_INERTIA") == "exact", (got, run.why("*PART_INERTIA")))
+    rc, o, _ = run(base + part("_INERTIA", "0.,0.,0.,1.0E-05,0,302", tensor, vel))
+    check("★쉼표로 적은 줄도 같다", [float(x) for x in top(o, "*PART_INERTIA")[2].split(",")] == [1, 5, 0, 1e-5, 0, 0] if "," in top(o, "*PART_INERTIA")[2] else [float(x or 0) for x in cells(top(o, "*PART_INERTIA")[2])][:6] == [1, 5, 0, 1e-5, 0, 0], top(o, "*PART_INERTIA"))
+    rc, o, _ = run(base + inertia(f10(1.0, 2.0, 3.0, "1.0E-05", 0, 999)))
+    check("★없는 절점의 무게중심은 덱 결함이다", run.cls("*PART_INERTIA") == "dropped" and "절점 999" in run.why("*PART_INERTIA"), run.why("*PART_INERTIA"))
+    # 관성의 축 — starter 는 CID 만 읽는다
+    axes = f10(0.0, 1.0, 0.0, -1.0, 0.0, 0.0, 0)
+    rc, o, _ = run(base + inertia(f10(3.0, 4.0, 5.0, "1.0E-05", 1, 0), axes))
+    row, vec = cells(top(o, "*PART_INERTIA")[5]) + [""] * 7, o.of("*DEFINE_COORDINATE_VECTOR")
+    check("★IRCS 1 의 두 벡터는 좌표계 카드로 적고 CID 로 가리킨다", len(vec) == 1 and cells(vec[0][0])[0] == row[6] and [float(x) for x in cells(vec[0][0])[1:7]] == [0, 1, 0, -1, 0, 0] and run.cls("*PART_INERTIA") == "exact", (row, vec))
+    cs = ["*DEFINE_COORDINATE_SYSTEM", f10(7, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0), f10(-1.0, 0.0, 0.0)]
+    rc, o, _ = run(base + inertia(f10(3.0, 4.0, 5.0, "1.0E-05", 1, 0), f10(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 7)) + cs)
+    check("CID 는 그대로다", cells(top(o, "*PART_INERTIA")[5])[6] == "7" and run.cls("*PART_INERTIA") == "exact" and "*DEFINE_COORDINATE_VECTOR" not in o.keys(), o.of("*PART_INERTIA"))
+    for name, c in (("좌표계가 덱에 없다", f10(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 7)), ("두 벡터가 비었다", f10(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0)), ("두 벡터가 나란하다", f10(0.0, 1.0, 0.0, 0.0, 2.0, 0.0, 0))):
+        rc, o, _ = run(base + inertia(f10(3.0, 4.0, 5.0, "1.0E-05", 1, 0), c))
+        check("★관성의 축 — %s: 전역 축으로 읽힌다고 말한다" % name, run.cls("*PART_INERTIA") == "dropped" and "전역" in run.why("*PART_INERTIA") and (cells(top(o, "*PART_INERTIA")[5]) + [""] * 7)[6] in ("", "0"), run.why("*PART_INERTIA"))
+    rc, o, _ = run(base[:base.index("*MAT_RIGID")] + base[base.index("*MAT_RIGID"):] + ["*PART_INERTIA", "soft", f10(4, 1, 1), f10(0.0, 0.0, 0.0, "1.0E-05", 0, 0), tensor, vel] + RIGID3[RIGID3.index("*PART"):RIGID3.index("*PART") + 3])
+    check("강체가 아닌 파트의 관성은 건드리지 않는다", top(o, "*PART_INERTIA")[2] == f10(0.0, 0.0, 0.0, "1.0E-05", 0, 0), o.of("*PART_INERTIA"))
+    nrb = "*CONSTRAINED_NODAL_RIGID_BODY_INERTIA"
+    rc, o, _ = run(base + part("") + ["*SET_NODE_LIST", f10(21), f10(1, 2, 3), nrb, f10(51, 0, 21), f10(0.0, 0.0, 0.0, "1.0E-05", 1, 2), tensor, vel, axes])
+    got = cells(top(o, nrb)[1]) + [""] * 6
+    check("★절점 강체의 관성도 같다 — 무게중심은 절점 2 의 좌표(축의 두 벡터는 읽힌다)", [float(x) for x in got[:3]] == [float(x) for x in CUBE[1]] and got[5] in ("", "0") and top(o, nrb)[4] == axes and "*DEFINE_COORDINATE_VECTOR" not in o.keys() and run.cls(nrb) == "exact", (o.of(nrb), run.why(nrb)))
+    pair = lambda f: ["*CONSTRAINED_RIGID_BODIES", f10(3, 4, f), "*PART", "four", f10(4, 1, 3), "*ELEMENT_SOLID", el(4, 4, *range(101, 109))]
+    rc, o, _ = run(base + inertia(com) + pair(1))
+    check("★합친 강체의 질량을 더하라는 IFLAG 1 은 읽히지 않는다고 말한다", run.cls("*CONSTRAINED_RIGID_BODIES") == "dropped" and "IFLAG 1" in run.why("*CONSTRAINED_RIGID_BODIES"), run.why("*CONSTRAINED_RIGID_BODIES"))
+    rc, o, _ = run(base + part("") + pair(1))
+    check("이끄는 파트가 관성을 적지 않았으면 IFLAG 는 뜻이 없다", run.cls("*CONSTRAINED_RIGID_BODIES") == "exact", run.why("*CONSTRAINED_RIGID_BODIES"))
+    # 적층 — 받는 이름은 넷(없음 · _LONG · _CONTACT · _TSHELL)이고 두께 셸 적층은 starter 가 늘 멈춘다(오류 760)
+    p24 = ["*MAT_PIECEWISE_LINEAR_PLASTICITY", f10(24, "7.85E-09", "2.10E+05", 0.3, 250.0), f10(0), f10(0), f10(0)]
+    shell = ["*ELEMENT_SHELL", el(11, 7, 1, 2, 3, 4)]
+    long_ = [f10(24, 0.5, 0.0, 0, 5, 0.8), f10(24, 0.7, 90.0, 0, 6, 0.8), f10(24, 0.2, 45.0, 0)]
+    head = f10(7, 16, 1.0, 0.0, 0.0, 0, 0, 0)
+    comp = lambda kw, *c: BASE + p24 + shell + ["*PART_COMPOSITE" + kw, "lam", head, *c]
+    two = [f10(24, 0.5, 0.0, 0, 24, 0.7, 90.0, 0), f10(24, 0.2, 45.0, 0)]
+    for kw, c in (("_LONG", long_), ("_CONTACT", [con(optt=2.0)] + two), ("", two)):
+        rc, o, _ = run(comp(kw, *c))
+        check("★*PART_COMPOSITE%s 는 그대로 남긴다" % kw, o.of("*PART_COMPOSITE" + kw) == [["lam", head, *c]] and run.cls("*PART_COMPOSITE" + kw) == "approx", (o.keys(), run.why("*PART_COMPOSITE" + kw)))
+    check("★층의 읽지 않는 칸(SHRFAC)을 말한다", (run(comp("_LONG", *long_)), "SHRFAC 0.8" in run.why("*PART_COMPOSITE_LONG"))[1], run.why("*PART_COMPOSITE_LONG"))
+    rc, o, _ = run(BASE + p24 + shell + ["*PART_COMPOSITE", "lam", f10(7, 16, 0.8, 0.0, 0.0, 0, 0, 0), *two])
+    check("★적층의 SHRF 를 말한다", "SHRF 0.8" in run.why("*PART_COMPOSITE"), run.why("*PART_COMPOSITE"))
+    rc, o, _ = run(comp("_LONG_CONTACT", con(optt=2.0), *long_))
+    got = [[float(x) for x in cells(l)] for l in (o.of("*PART_COMPOSITE_CONTACT") or [["", "", ""]])[0][3:]]
+    check("★_LONG 과 _CONTACT 가 같이 붙은 적층 — 한 줄에 층 둘인 꼴로 적는다(그대로면 오류 100210)", got == [[24, 0.5, 0, 0, 24, 0.7, 90, 0], [24, 0.2, 45, 0]], (o.keys(), got))
+    rc, o, _ = run(BASE + p24 + shell + ["*PART_COMPOSITE", "lam", "OPTCARD   " + f10(103), head, *two])
+    check("★OPTCARD 줄은 뺀다(그대로면 오류 100103) — 층 안의 적분 규칙을 말한다", o.of("*PART_COMPOSITE") == [["lam", head, *two]] and "IRPL 103" in run.why("*PART_COMPOSITE"), (o.of("*PART_COMPOSITE"), run.why("*PART_COMPOSITE")))
+    rc, o, rep = run(BASE + p24 + ["*ELEMENT_TSHELL", el(11, 7, *range(1, 9)), "*PART_COMPOSITE_TSHELL", "lam", f10(7, 1, 1.0), *two])
+    check("★두께 셸 적층을 쓰는 덱은 쓰지 않는다(rc 1) — starter 가 멈춘다", rc == 1 and o is None and "파트 7(*PART_COMPOSITE_TSHELL)" in rep["error"], rep.get("error"))
+    rc, o, _ = run(BASE + p24 + ["*PART_COMPOSITE_TSHELL", "lam", f10(7, 1, 1.0), *two])
+    check("요소가 없는 두께 셸 적층은 뺀다", rc == 3 and "*PART_COMPOSITE_TSHELL" not in o.keys() and run.cls("*PART_COMPOSITE_TSHELL") == "dropped", run.why("*PART_COMPOSITE_TSHELL"))
+
+
 def ledger(run):
     print("H 대장 · 종료 코드")
     ctl = ["*CONTROL_CONTACT", f10(0.1), "*CONTROL_IMPLICIT_GENERAL", f10(1, 0.1), "*DATABASE_GLSTAT", f10(0.01), "*DATABASE_EXTENT_INTFOR", f10(1), "*INITIAL_STRAIN_SOLID", f10(1),
@@ -1470,7 +1559,7 @@ def main():
     root = tempfile.mkdtemp(prefix="koorm_export_or_")
     try:
         run = Run(os.path.abspath(sys.argv[1]), root)
-        for f in (mesh, curve, rigid, contact, parts, laminate, substitutes, viscous, loads, refs, forms, variables, undefined, pointers, lost, unread, named, scoped, ledger):
+        for f in (mesh, curve, rigid, contact, parts, laminate, substitutes, viscous, loads, refs, forms, variables, undefined, pointers, lost, unread, named, scoped, options, ledger):
             f(run)
     finally:
         shutil.rmtree(root, ignore_errors=True)

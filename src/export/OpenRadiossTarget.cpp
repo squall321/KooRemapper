@@ -115,7 +115,7 @@ std::vector<ContactDef> OrWriter::contactOf(size_t b, bool now) const {
 // ── 읽지 않는 칸 ────────────────────────────────────────────────────────────
 
 void OrWriter::lostFields(size_t b, Ledger& led) {
-    const std::string kw = bare(starts(B(b).keyword, "*CONTACT_") ? lineNow(b, B(b).begin) : B(b).keyword);   // 접촉은 고쳐 적은 이름으로 본다(renameContact)
+    std::string kw = bare(starts(B(b).keyword, "*CONTACT_") ? lineNow(b, B(b).begin) : B(b).keyword);   // 접촉은 고쳐 적은 이름으로 본다(renameContact)
     std::map<int, size_t> contactRow;
     std::vector<size_t> rows;
     if (starts(kw, "*CONTACT_")) {
@@ -124,7 +124,12 @@ void OrWriter::lostFields(size_t b, Ledger& led) {
         for (int k = 0; k < 3; ++k) if (c[0].cardLine[k] >= 0) contactRow[k] = B(b).begin + static_cast<size_t>(c[0].cardLine[k]);
         if (c[0].layoutKnown)
             for (size_t k = 0; k < c[0].optLines.size(); ++k) contactRow[10 + static_cast<int>(k)] = B(b).begin + static_cast<size_t>(c[0].optLines[k]);
-    } else rows = B(b).keyword == "*PART" ? dataOf(b) : cardsOf(b);
+    } else rows = cardsOf(b);
+    if (const auto parts = partCards(b); !parts.empty()) {      // 옵션이 붙은 꼴도 번호 줄은 같다
+        kw = "*PART";
+        rows.clear();
+        for (const Card& c : parts) rows.insert(rows.end(), {c.all[0], c.line});
+    }
     std::string list;
     std::set<std::string> said;
     for (const LostField& f : kLost) {
@@ -528,15 +533,69 @@ void OrWriter::parameters(Ledger& led) {
     }
 }
 
+// 접촉 카드(*PART_CONTACT · *PART_COMPOSITE_CONTACT) — 접촉 두께(OPTT)만 읽힌다(재 봄)
+std::string OrWriter::contactCells(size_t b, size_t line) const {
+    static const std::pair<size_t, const char*> cells[] = {{0, "FS"}, {1, "FD"}, {2, "DC"}, {3, "VC"}, {5, "SFT"}, {6, "SSF"}, {7, "CPARM8"}};
+    const auto f = cut(b, line);
+    std::string list;
+    double v = 0;
+    for (const auto& [at, name] : cells) if (numOf(f, at, v) && v != 0 && !(v == 1 && (at == 5 || at == 6))) list += (list.empty() ? "" : " · ") + std::string(name) + " " + deckscan::trim(f[at]);
+    return list.empty() ? list : "starter 가 읽지 않는 칸이 있다 — " + list + "(접촉 두께 OPTT 만 읽힌다)";
+}
+
+// 옵션이 붙은 *PART — starter 는 (INERTIA 나 REPOSITION) · CONTACT · PRINT 의 차례로 적은 이름과 _AVERAGED 만 읽는다. 그 밖의 이름은 옵션 카드를 다음 파트로 읽는다(오류 178 — 재 봄)
+void OrWriter::partOptions(size_t b, Ledger& led) {
+    const std::string kw = bare(B(b).keyword);
+    const auto cards = kw == "*PART" ? std::vector<Card>() : partCards(b);
+    if (cards.empty()) return;
+    const int bi = static_cast<int>(b);
+    auto has = [&](const char* o) { return kw.find(o) != std::string::npos; };
+    std::string name = "*PART";
+    for (const char* o : {"_INERTIA", "_REPOSITION", "_CONTACT", "_PRINT"}) if (has(o) && !(has("_INERTIA") && !std::strcmp(o, "_REPOSITION"))) name += o;
+    for (const Card& c : cards) {
+        size_t at = 2;                                 // 제목 · 번호 줄 다음
+        if (has("_INERTIA")) at += c.all.size() > 2 && intOf(cut(b, c.all[2]), 4) == 1 ? 4 : 3;
+        auto row = [&](const char* o) { const size_t i = at; if (!has(o)) return size_t{0}; ++at; return i < c.all.size() ? c.all[i] : size_t{0}; };
+        if (const size_t j = row("_REPOSITION")) {
+            if (const long long n = intOf(cut(b, j), 0)) led.mark(bi, Cls::Dropped, "CMSN " + std::to_string(n) + " — CAL3D · MADYMO 와의 이음은 옮겨지지 않는다");
+            if (has("_INERTIA")) cutLines(b, {j});
+        }
+        if (const size_t j = row("_CONTACT")) if (const std::string why = contactCells(b, j); !why.empty()) led.mark(bi, Cls::Approx, why);
+        row("_PRINT");
+        if (const size_t j = row("_ATTACHMENT_NODES")) {
+            cutLines(b, {j});
+            led.mark(bi, Cls::Exact, "붙임 절점의 목록(ANSID)은 떼었다 — 없으면 강체의 절점을 모두 움직인다");
+        }
+        if (const size_t j = row("_FIELD")) {
+            cutLines(b, {j});
+            led.mark(bi, Cls::Dropped, "재질 축의 장(FIDBO " + deckscan::trim(cut(b, j)[0]) + ")은 옮겨지지 않는다 — 재질 카드의 축으로 풀린다");
+        }
+    }
+    if (has("_AVERAGED")) led.mark(bi, Cls::Approx, "트러스 줄 전체의 평균 변형률이 아니라 요소마다의 변형률로 푼다");
+    if (name == kw || kw == "*PART_AVERAGED") return;
+    textOf(b)[0].replace(0, kw.size(), name);
+    rewrites_.push_back(kw + " 를 " + name + " 로");
+}
+
 // *PART_COMPOSITE 의 층 — 빈 칸을 0 으로 채우고(한 줄에 층 둘인 꼴), 탄성 재질의 층은 탄소성 사본을 가리키게 한다
 void OrWriter::composite(size_t b, Ledger& led) {
     const std::string kw = bare(B(b).keyword);
     if (!starts(kw, "*PART_COMPOSITE")) return;
     const auto d = dataOf(b);
     const bool oneRow = kw.find("_LONG") != std::string::npos, solid = kw.find("_TSHELL") != std::string::npos;
+    const bool contact = kw.find("_CONTACT") != std::string::npos;
     size_t k = 1;                                      // 제목 다음 — (OPTCARD) · 파트 카드 · (_CONTACT 카드) · 층
-    if (k < d.size() && starts(deckscan::upper(deckscan::trim(L()[d[k]])), "OPTCARD")) ++k;
-    k += kw.find("_CONTACT") != std::string::npos ? 2 : 1;
+    if (k < d.size() && starts(deckscan::upper(deckscan::trim(L()[d[k]])), "OPTCARD")) {      // starter 가 거절한다(오류 100103 — 재 봄)
+        cutLines(b, {d[k]});
+        led.mark(static_cast<int>(b), Cls::Approx, "층마다의 두께 적분 규칙(IRPL " + std::to_string(intOf(cut(b, d[k]), 1)) + ")은 옮겨지지 않는다 — OPTCARD 줄을 뺐다");
+        ++k;
+    }
+    if (double v = 0; !solid && k < d.size() && numOf(cut(b, d[k]), 2, v) && v != 0 && v != 1)
+        led.mark(static_cast<int>(b), Cls::Approx, "starter 가 읽지 않는 칸이 있다 — SHRF " + deckscan::trim(cut(b, d[k])[2]) + "(가로 전단 보정 계수)");
+    k += contact ? 2 : 1;
+    if (contact && k <= d.size()) if (const std::string why = contactCells(b, d[k - 1]); !why.empty()) led.mark(static_cast<int>(b), Cls::Approx, why);
+    const size_t first = k;
+    std::string shear;
     const int w = width(b);
     auto fit = [](const std::string& t, int wide) {
         double v = 0;
@@ -573,12 +632,28 @@ void OrWriter::composite(size_t b, Ledger& led) {
                 s += fit(t.empty() ? "0" : t, w);
             }
             if (oneRow) for (size_t c = 4; c < f.size(); ++c) s += fit(deckscan::trim(f[c]), w);
+            if (double v = 0; oneRow && shear.empty() && numOf(f, 5, v) && v != 0 && v != 1) shear = deckscan::trim(f[5]);
         }
         if (s.empty() || (!gap && !swap)) continue;
         lineOf(b, d[k]) = s;
         filled += gap;
     }
     if (filled) rewrites_.push_back(kw + " " + std::to_string(filled) + " 줄의 빈 칸을 0 으로");
+    if (!shear.empty()) led.mark(static_cast<int>(b), Cls::Approx, "starter 가 읽지 않는 칸이 있다 — 층의 SHRFAC " + shear);
+    if (oneRow && contact) {                           // 두 옵션이 같이 붙은 이름은 거절당한다(오류 100210 — 재 봄) — 한 줄에 층 둘인 꼴로 적는다
+        for (size_t i = first; i < d.size(); i += 2) {
+            std::vector<std::string> v;
+            for (size_t q = i; q < std::min(i + 2, d.size()); ++q) {
+                auto f = cardcut::cut(lineNow(b, d[q]), w).f;
+                f.resize(4, "0");
+                for (auto& t : f) v.push_back(deckscan::trim(t).empty() ? "0" : deckscan::trim(t));
+            }
+            lineOf(b, d[i]) = rowOf(v, w);
+            if (i + 1 < d.size()) cutLines(b, {d[i + 1]});
+        }
+        textOf(b)[0].replace(0, kw.size(), "*PART_COMPOSITE_CONTACT");
+        rewrites_.push_back(kw + " 를 *PART_COMPOSITE_CONTACT 로");
+    }
     for (const int mid : swapped) {
         led.mark(static_cast<int>(b), Cls::Exact, "탄성 재질 " + std::to_string(mid) + " 의 층은 항복 응력 1e20 인 탄소성 사본 " + std::to_string(plastic_[mid]) + " 을 쓴다 — 적층 섹션은 탄성 재질을 받지 않는다(오류 658)");
         rewrites_.push_back(kw + " 의 층 재질 " + std::to_string(mid) + " 를 탄소성 사본 " + std::to_string(plastic_[mid]) + " 로");
@@ -1224,10 +1299,8 @@ std::string OrWriter::checkParts(Ledger& led) {
         return std::make_pair(mat && out_[static_cast<size_t>(mat->block)].keep, sec != m_.sections.end() && sec->second.block >= 0 && out_[static_cast<size_t>(sec->second.block)].keep);
     };
     for (size_t b = 0; b < out_.size(); ++b)
-        if (B(b).keyword == "*PART" && !undefined_.count(b)) {
-            const auto d = dataOf(b);
-            for (size_t i = 1; i < d.size(); i += 2) if (unread(cut(b, d[i]), 0)) { open_.insert('P'); open_.insert('R'); }      // 번호를 풀지 못한 변수로 적은 파트
-        }
+        if (!undefined_.count(b))
+            for (const Card& c : partCards(b)) if (unread(cut(b, c.line), 0)) { open_.insert('P'); open_.insert('R'); }      // 번호를 풀지 못한 변수로 적은 파트
     // 정의 없는 변수를 써서 뺀 파트 · 섹션 · 재질 카드가 요소의 것이면 그 요소가 서지 않는다
     std::string empty;
     size_t bare = 0;
@@ -1239,7 +1312,8 @@ std::string OrWriter::checkParts(Ledger& led) {
     };
     int unnamed = -1;                       // 번호가 그런 변수인 *PART
     for (const auto& [b, names] : undefined_)
-        if (starts(B(b).keyword, "*PART")) { const auto d = dataOf(b); for (size_t i = 1; i < (B(b).keyword == "*PART" ? d.size() : std::min<size_t>(d.size(), 2)); i += 2) if (unread(cut(b, d[i]), 0)) unnamed = static_cast<int>(b); }
+        if (const auto d = starts(B(b).keyword, "*PART_COMPOSITE") ? dataOf(b) : std::vector<size_t>(); d.size() > 1 && unread(cut(b, d[1]), 0)) unnamed = static_cast<int>(b);
+        else for (const Card& c : partCards(b)) if (unread(cut(b, c.line), 0)) unnamed = static_cast<int>(b);
     std::set<int> noEos;                    // EOSID 를 0 으로 적을 파트
     for (const auto& [pid, p] : m_.parts) {
         const bool has = used.count(pid) != 0;
@@ -1256,7 +1330,10 @@ std::string OrWriter::checkParts(Ledger& led) {
             continue;
         }
         if (has && !flow_.count(pid) && stripped(pid, p.block)) continue;
-        if (!out_[static_cast<size_t>(p.block)].keep) continue;
+        if (!out_[static_cast<size_t>(p.block)].keep) {      // 그 카드를 빼면 요소가 파트를 잃는다(오류 402)
+            if (has && !flow_.count(pid)) refuse(pid, B(static_cast<size_t>(p.block)).keyword);
+            continue;
+        }
         if (flow_.count(pid)) { gone_.insert(pid); continue; }
         if (p.composite) {
             if (!has) continue;
@@ -1295,17 +1372,16 @@ std::string OrWriter::checkParts(Ledger& led) {
                      ". starter 는 파트 · 섹션 · 재질 카드가 없는 요소에서 멈춘다. 변수를 정의하거나 값을 적는다";
     if (gone_.empty() && noEos.empty()) return std::string();
     for (size_t b = 0; b < out_.size(); ++b) {
-        if (!out_[b].keep || B(b).keyword != "*PART") continue;
-        const auto d = dataOf(b);
-        for (size_t i = 0; i + 1 < d.size(); i += 2) {
-            const int pid = idOf(cut(b, d[i + 1]), 0);
-            if (isCut(b, d[i + 1])) continue;          // 두 번 적은 파트의 뒤엣것
+        if (!out_[b].keep) continue;
+        for (const Card& c : partCards(b)) {
+            const int pid = idOf(cut(b, c.line), 0);
+            if (isCut(b, c.line)) continue;            // 두 번 적은 파트의 뒤엣것
             if (gone_.count(pid)) {
-                cutLines(b, {d[i], d[i + 1]});
+                cutLines(b, c.all);
                 led.leave(static_cast<int>(b), Cls::Dropped, flow_.count(pid) ? "재질이 메시를 지나 흐르는 파트(ALE · 오일러) " + std::to_string(pid) + " 를 요소째 뺐다 — starter 는 재질 없는 파트에서 멈춘다"
                                                                              : "요소가 없고 재질이나 섹션도 옮겨지지 않은 파트 " + std::to_string(pid) + " 를 뺐다");
             } else if (noEos.count(pid)) {
-                lineOf(b, d[i + 1]) = kw_setField(L()[d[i + 1]], 3 * width(b), width(b), "0");
+                setCell(b, c.line, 3, "0");
                 led.mark(static_cast<int>(b), Cls::Exact, "파트 " + std::to_string(pid) + " 의 EOSID 를 0 으로 적었다 — 이 재질 · 요소는 상태식을 쓰지 않는다");
             }
         }
@@ -1468,6 +1544,7 @@ std::string OrWriter::plan(Ledger& led) {
         meshLines(b, led);
         quadratic(b, led);
         composite(b, led);
+        partOptions(b, led);
         prony(b, led);
         if (kw != "*TITLE" && !o.whole) freeBlanks(b);
         unbreakable(b, led);
@@ -1484,6 +1561,7 @@ std::string OrWriter::plan(Ledger& led) {
     refs(led);
     histories(led);
     localAxes(led);
+    inertias(led);
     timeCurves(led);
     shellPressure(led);
     rigidSets(led);

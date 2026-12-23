@@ -190,6 +190,26 @@ std::vector<OrWriter::Card> OrWriter::nodalBodies(size_t b) const {
     return v;
 }
 
+// 카드의 차례와 수는 옵션이 정한다(Vol_I 216010 — 이름에 적힌 차례와는 상관없다). INERTIA 는 셋이고 IRCS 가 1 이면 넷이다
+std::vector<OrWriter::Card> OrWriter::partCards(size_t b) const {
+    static const std::pair<const char*, size_t> kOptions[] = {{"_INERTIA", 3}, {"_REPOSITION", 1}, {"_CONTACT", 1}, {"_PRINT", 1}, {"_ATTACHMENT_NODES", 1}, {"_FIELD", 1}, {"_AVERAGED", 0}};
+    const std::string kw = bare(B(b).keyword);
+    std::vector<Card> v;
+    if (kw != "*PART" && std::none_of(std::begin(kOptions), std::end(kOptions), [&](const auto& o) { return starts(kw, (std::string("*PART") + o.first).c_str()); })) return v;
+    size_t more = 0;
+    for (const auto& [name, n] : kOptions) if (kw.find(name) != std::string::npos) more += n;
+    const bool inertia = kw.find("_INERTIA") != std::string::npos;
+    const auto d = dataOf(b);
+    for (size_t i = 0; i + 1 < d.size();) {
+        Card c;
+        c.line = d[i + 1];
+        const size_t n = 2 + more + (inertia && i + 2 < d.size() && intOf(cut(b, d[i + 2]), 4) == 1 ? 1 : 0);
+        for (size_t k = 0; k < n && i < d.size(); ++k) c.all.push_back(d[i++]);
+        v.push_back(c);
+    }
+    return v;
+}
+
 // 한 블록에 벽이 여럿이면 카드가 벽마다 되풀이된다(Vol_I 221387 — starter 가 그렇게 읽는다, 재 봄). 카드 수는 꼴과 옵션이 정한다(Vol_I 220570 · 221393)
 std::vector<OrWriter::Card> OrWriter::walls(size_t b) const {
     const auto d = dataOf(b);
@@ -243,6 +263,7 @@ void OrWriter::plainCards(Ledger& led) {
             const bool mesh = kw == "*NODE" || starts(kw, "*ELEMENT_"), part = kw == "*PART", curve = starts(kw, "*DEFINE_CURVE") || starts(kw, "*DEFINE_TABLE");
             std::unordered_set<size_t> title, ints;
             if (part) for (size_t i = 0; i < d.size(); i += 2) title.insert(d[i]);
+            else if (const auto cards = partCards(b); !cards.empty()) for (const Card& c : cards) title.insert(c.all[0]);
             else if (starts(kw, "*PART_") && !d.empty()) title.insert(d[0]);
             else if (endsWith(kw, "_TITLE")) { const auto c = cardsOf(b); title.insert(d.begin(), d.end()); for (const size_t j : c) title.erase(j); }
             std::set<size_t> id;
@@ -549,7 +570,7 @@ std::vector<std::vector<size_t>> OrWriter::cardGroups(size_t b) const {
     else if (starts(kw, "*CONSTRAINED_NODAL_RIGID_BODY")) take(nodalBodies(b));
     else if (starts(kw, "*DEFINE_")) take(definitions(b).second);
     else if (starts(kw, "*SECTION_")) for (const size_t j : rows) { if (v.empty() || m_.sectionCards.count(j)) v.emplace_back(); v.back().push_back(j); }
-    else if (kw == "*PART") every(2);
+    else if (const auto parts = partCards(b); !parts.empty()) take(parts);
     else if (ref != std::end(kRefs)) every(ref->period ? static_cast<size_t>(ref->period) : rows.size());
     else if (oneOf(kw.substr(0, kw.find('_')), {"*MAT", "*EOS", "*CONTROL", "*CONTACT", "*SET", "*PART", "*PARAMETER"}) || (starts(kw, "*DATABASE_") && !starts(kw, "*DATABASE_HISTORY_"))) every(rows.size());
     else every(1);
@@ -627,9 +648,9 @@ void OrWriter::laterCards(Ledger& led) {
         const auto d = dataOf(b);
         if (d.empty()) continue;
         auto [k, cards] = definitions(b);
-        if (kw == "*PART") {
+        if (auto parts = partCards(b); !parts.empty()) {
             k = 'P';
-            for (size_t i = 1; i < d.size(); i += 2) cards.push_back({d[i], {d[i - 1], d[i]}});
+            cards = std::move(parts);
         } else if (starts(kw, "*SECTION_")) {
             k = 'S';
             const size_t title = endsWith(B(b).keyword, "_TITLE") ? 1 : 0;
@@ -1006,6 +1027,68 @@ void OrWriter::localAxes(Ledger& led) {
 }
 
 // ── 강체 절점 ───────────────────────────────────────────────────────────────
+
+// 강체에 적은 질량 · 무게중심 · 관성(*PART_INERTIA · *CONSTRAINED_NODAL_RIGID_BODY_INERTIA) — starter 는 무게중심이 (0, 0, 0)이면 적지 않은 것으로 읽어 메시의 질량을 더하고, NODEID 의 절점은
+// 강체 밖으로 빼며 그 절점의 질량을 더한다. 파트에서는 관성의 축을 CID 로만 읽는다(모두 재 봄)
+void OrWriter::inertias(Ledger& led) {
+    std::set<long long> axes;                          // 낸 파일의 좌표계
+    std::set<int> leads;                               // 관성을 적은 강체 파트
+    for (size_t b = 0; b < out_.size(); ++b)
+        if (out_[b].keep) if (const auto [k, cards] = definitions(b); k == 'c') for (const Card& c : cards) if (!isCut(b, c.line)) axes.insert(intOf(cut(b, c.line), 0));
+    for (size_t b = 0; b < out_.size(); ++b) {
+        const std::string kw = bare(B(b).keyword);
+        const bool part = starts(kw, "*PART"), spc = kw.find("_SPC") != std::string::npos;
+        if (!out_[b].keep || kw.find("_INERTIA") == std::string::npos || (!part && !starts(kw, "*CONSTRAINED_NODAL_RIGID_BODY"))) continue;
+        const int bi = static_cast<int>(b), w = width(b);
+        for (const Card& c : part ? partCards(b) : nodalBodies(b)) {
+            const size_t at = static_cast<size_t>(std::find(c.all.begin(), c.all.end(), c.line) - c.all.begin()) + (spc ? 2 : 1);
+            if (isCut(b, c.line) || at >= c.all.size()) continue;
+            if (part) {
+                const auto p = m_.parts.find(idOf(cut(b, c.line), 0));
+                if (p == m_.parts.end() || !rigidPart(p->second)) continue;      // 강체에만 쓰는 값이다
+                leads.insert(p->first);
+            }
+            const size_t line = c.all[at];
+            const auto f = cut(b, line);
+            std::array<double, 3> x{{realOf(f, 0), realOf(f, 1), realOf(f, 2)}};
+            if (const int id = idOf(f, 5)) {
+                if (const Node* n = m_.node(id)) {
+                    x = {{n->x, n->y, n->z}};
+                    for (size_t k = 0; k < 3; ++k) setCell(b, line, k, newnoderefs::realField(x[k], w));
+                    led.mark(bi, Cls::Exact, "무게중심을 절점 " + std::to_string(id) + " 의 좌표로 적었다(NODEID 로 두면 그 절점의 질량이 더해진다)");
+                } else led.mark(bi, Cls::Dropped, std::string(kDeckFault) + "무게중심의 절점 " + std::to_string(id) + " 이 덱에 없다 — XC · YC · ZC 를 쓴다");
+                setCell(b, line, 5, "0");
+            }
+            if (x[0] == 0 && x[1] == 0 && x[2] == 0) {
+                setCell(b, line, 0, "1.0E-20");
+                led.mark(bi, Cls::Exact, "원점의 무게중심을 1E-20 으로 적었다(모두 0 이면 적지 않은 것으로 읽혀 메시의 질량이 더해진다)");
+            }
+            if (idOf(f, 4) != 1) continue;             // 관성의 축 — 둘째 줄 다음다음의 카드
+            const size_t row = at + 3 < c.all.size() ? c.all[at + 3] : 0;
+            const auto g = row ? cut(b, row) : std::vector<std::string>();
+            const int cid = idOf(g, 6);
+            if (cid && axes.count(cid)) continue;
+            const Vec3 a{{realOf(g, 0), realOf(g, 1), realOf(g, 2)}}, p{{realOf(g, 3), realOf(g, 4), realOf(g, 5)}}, z = cross(a, p);
+            if (!cid && dot(z, z) > 1e-12 * dot(a, a) * dot(p, p)) {
+                if (!part) continue;                   // 절점 강체의 두 벡터는 읽힌다(재 봄)
+                const long long id = coords_.empty() ? 1 : *coords_.rbegin() + 1;
+                coords_.insert(id);
+                std::vector<std::string> v = {std::to_string(id)};
+                for (size_t k = 0; k < 6; ++k) v.push_back(deckscan::trim(g[k]).empty() ? "0.0" : deckscan::trim(g[k]));
+                addCopied({"*DEFINE_COORDINATE_VECTOR", rowOf(v, w)});
+                setCell(b, row, 6, std::to_string(id));
+                led.mark(bi, Cls::Exact, "관성의 축(XL · YL · ZL · XLIP · YLIP · ZLIP)을 좌표계 " + std::to_string(id) + " 로 적었다(벡터는 읽히지 않는다)");
+                continue;
+            }
+            if (row) setCell(b, row, 6, "0");
+            led.mark(bi, Cls::Dropped, (cid ? (coords_.count(cid) ? "옮기지 못한 " : kDeckFault) + std::string("좌표계 ") + std::to_string(cid) + (coords_.count(cid) ? "" : " 이 덱에 없다") : std::string(kDeckFault) + "IRCS 가 1 인데 축을 정하는 두 벡터가 없거나 나란하다") + " — 관성 텐서가 전역 축의 것으로 읽힌다");
+        }
+    }
+    for (size_t b = 0; b < out_.size() && !leads.empty(); ++b)
+        if (out_[b].keep && starts(B(b).keyword, "*CONSTRAINED_RIGID_BODIES"))
+            for (const size_t r : cardsOf(b)) if (const auto f = cut(b, r); !isCut(b, r) && idOf(f, 2) == 1 && leads.count(idOf(f, 0)))
+                led.mark(static_cast<int>(b), Cls::Dropped, "IFLAG 1 은 읽히지 않는다 — 파트 " + std::to_string(idOf(f, 0)) + " 의 *PART_INERTIA 값에 합친 강체의 질량과 관성이 더해지지 않는다");
+}
 
 void OrWriter::rigidBodies() {
     std::map<int, std::set<int>> nodes;                // PID → 절점

@@ -9391,7 +9391,12 @@ UG = Abaqus Analysis User's Guide 2016, ER = ANSYS Element Reference 18.2, gmsh 
     강체 절점이 섞인 SPC · 강제 운동 세트는 둘로 · 거절당하는 접촉 이름은 `AUTOMATIC_` 이름으로 · `*LOAD_SHELL_SET` 은 세그먼트 압력으로 · 블록 끝의 빈 줄과
     빈 쉼표 칸 · 상태식을 쓰지 않는 파트의 EOSID · 솔리드 ELFORM −1 · −2 → 2, 셸 16 → −16(적분 차수를 지킨다. 셸 초기 응력이 면 안 한 점이면 16 그대로).
     무엇을 고쳤는지는 `target_detail.rewrites` 에 있다.
-  - 적층 셸(`*PART_COMPOSITE`) — 층 카드의 빈 칸을 0 으로 채운다(빈 TMID 칸 뒤의 층이 rc 0 으로 사라져 네 층 덱이 두 층이 된다). 탄성 재질의 층은 상수가 같고 항복
+  - 옵션이 붙은 `*PART` — starter 는 `_INERTIA` 나 `_REPOSITION` · `_CONTACT` · `_PRINT` 를 이 차례로 붙인 이름과 `_AVERAGED` 만 읽는다(그 밖은 오류 178). 차례가 다르면 이름만 고치고, `_ATTACHMENT_NODES` ·
+    `_FIELD` · `_INERTIA_REPOSITION` 은 그 옵션의 줄을 뗀다. `_INERTIA` 의 질량 · 무게중심 · 관성 · 처음 속도는 그대로 읽히지만, 무게중심이 (0, 0, 0)이면 「적지 않음」 으로 읽어 메시의 질량을 더하고 NODEID 면
+    그 절점을 강체 밖의 것으로 더하므로 둘 다 좌표로 적는다. 관성의 축은 CID 만 읽혀 두 벡터로 적은 축은 좌표계 카드로 바꾼다. `*CONSTRAINED_NODAL_RIGID_BODY_INERTIA` 도 같다(두 벡터는 읽힌다).
+    `_CONTACT` 의 마찰 · 배율 칸은 읽히지 않아 `approx` 다(두께 OPTT 만 읽힌다).
+  - 적층 셸(`*PART_COMPOSITE` 와 `_LONG` · `_CONTACT`) — `_LONG_CONTACT` 는 한 줄에 층 둘인 꼴로 바꾸고 OPTCARD 줄은 뺀다(그대로면 거절당한다). 두께 셸의 적층(`_TSHELL`)은 starter 가 늘 멈추므로(오류 760) 요소가 쓰면
+    rc 1 이다. 층 카드의 빈 칸을 0 으로 채운다(빈 TMID 칸 뒤의 층이 rc 0 으로 사라져 네 층 덱이 두 층이 된다). 탄성 재질의 층은 상수가 같고 항복
     응력이 1e20 인 탄소성 사본을 가리킨다 — 적층 섹션이 탄성 재질을 거절한다(오류 658). 원래 탄성 재질은 그대로 남아 다른 파트가 쓴다.
   - 점탄성(`*MAT_GENERAL_VISCOELASTIC`) — `*MAT_HYPERELASTIC_RUBBER`(N 0)로 바꿔 적는다. 그대로면 전단이 15 ~ 30 % 뻣뻣하고 부피 강성이 두 배로 풀린다. 바꾼 꼴은
     한 요소 전단에서 외력 일이 손식과 0.03 % 안에서 맞았다. 부피 이완(Ki) · 이완 곡선이 있거나 셸이 쓰면(바꾼 식이 셸을 받지 않는다) 카드를 그대로 두고 `dropped` 로 말한다.
