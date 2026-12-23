@@ -888,7 +888,9 @@ int ModelAssembler::uniformVariantParent(const std::vector<int>& eids, bool hexC
     size_t plain = 0, variants = 0;
     for (int eid : eids) {
         const auto* v = baseMesh_.variantOf(eid);
-        if (!v) { ++plain; continue; }
+        // 앞 단계가 1차로 내린 절점 수 옵션(`_H20` …)은 옵션을 뗀 맨 카드로 나간다 — 두 걸음과 같이 센다(2026-12-23)
+        if (!v || (downgradeElementIds_.count(eid) && v->kw >= 0 && static_cast<size_t>(v->kw) < baseMesh_.variantKeywords.size() &&
+                   parseElementKeyword(baseMesh_.variantKeywords[static_cast<size_t>(v->kw)]).optionNodes > 0)) { ++plain; continue; }
         ++variants;
         if (!rep) { rep = eid; continue; }
         const auto* r = baseMesh_.variantOf(rep);
@@ -25531,6 +25533,16 @@ bool ModelAssembler::applyMerge(const MergeOperation& op) {
     // ★부모가 모두 같은 변형(키워드 · 덧카드)이면 합친 요소가 물려받는다(2026-12-04 · δ6a 설계 「권고대로 모두」 — uniformVariantParent).
     //   아니면 예전처럼 거절(D17)
     int mergeVariantRep = 0;
+    {   // 2차 육면체는 카드 꼴(맨 카드 · `_H20`)과 상관없이, 앞 단계가 올린 것도 합치지 않는다(2026-12-23) — 1차로 내린 것은 1차다
+        const std::unordered_set<int> want(op.pids.begin(), op.pids.end());
+        mergeshape::Tally second;
+        for (const auto& [eid, e] : baseMesh_.elements) {
+            if (!want.count(e.partId) || removedElementIds_.count(eid) || baseMesh_.thickShellIds.count(eid) || e.type == ElementType::QUAD4 ||
+                e.type == ElementType::TET4 || e.type == ElementType::TET10) continue;
+            if (hex20Elements_.count(eid) || (baseMesh_.allNodesOf(eid) && !downgradeElementIds_.count(eid))) second.add(eid, e.partId);
+        }
+        if (second.n > 0) { errorMessage_ = "merge: " + mergeshape::secondOrderWhy(second); return false; }
+    }
     {
         std::unordered_set<int> want(op.pids.begin(), op.pids.end());
         std::vector<int> ids;
