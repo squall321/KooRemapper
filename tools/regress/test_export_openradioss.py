@@ -19,6 +19,8 @@
   J 세트와 그것을 가리키는 카드 — 읽히는 꼴은 그대로, 못 읽는 꼴은 푼 목록, 뺀 세트를 가리키는 카드까지 뺌 · 이완 전용 곡선 · 국소 좌표계 · 상자
   L 못 내는 줄 — 파트 번호 없는 요소 · 없는 절점 · 못 읽은 절점 줄 · 앞의 겹친 정의는 대장만이 아니라 파일에서도 뺀다 · 넷째 절점이 빈 삼각 셸
   K 글자 꼴 — 20 칸 카드(+) · 쉼표 세트 · LONG 강제 운동 · 한 블록에 제목이 여럿 · 상대 쪽 두께
+  M 변수 — *PARAMETER · _EXPRESSION 의 값을 쓰인 자리에 적는다(가리키는 카드 · 새 번호 · 정수 셈 · 지역 변수 · 풀지 못한 이름)
+  N 가리키는 것 — 파트 · 강체 · 절점 갈래 · _ID 하나에 카드가 여럿 · 한 블록에 강체가 여럿 · 두 번 정의한 번호
 
 usage: test_export_openradioss.py <KooRemapper 바이너리>
 """
@@ -90,6 +92,11 @@ def cells(l, w=10):
     return [l[i:i + w].strip() for i in range(0, len(l), w)]
 
 
+def whole(x):
+    """정수 칸 — 수가 아니면(남은 &변수) 글자 그대로"""
+    return int(x) if x.lstrip("-").isdigit() else x
+
+
 class Run:
     def __init__(self, binary, root):
         self.binary, self.root, self.n = binary, root, 0
@@ -125,7 +132,7 @@ def curves(o):
         num = lambda s, d: float(s) if s and float(s) != 0 else d
         sfa, sfo = num(h[2], 1.0), num(h[3], 1.0)
         offa, offo = float(h[4] or 0), float(h[5] or 0)
-        out[int(h[0])] = [(sfa * (float(l[:20]) + offa), sfo * (float(l[20:40]) + offo)) for l in b[1:]]
+        out[whole(h[0])] = [(sfa * (float(l[:20]) + offa), sfo * (float(l[20:40]) + offo)) for l in b[1:]]
     return out
 
 
@@ -133,7 +140,7 @@ def sets(o, kw):
     out = {}
     for b in o.of(kw + "_TITLE") + o.of(kw):
         rows = b[1:] if b and not b[0].strip().isdigit() and not cells(b[0])[0].isdigit() else b
-        out[int(cells(rows[0])[0])] = {int(x) for l in rows[1:] for x in cells(l) if x and x != "0"}
+        out[whole((cells(rows[0]) if rows else [""])[0])] = {whole(x) for l in rows[1:] for x in cells(l) if x and x != "0"}
     return out
 
 
@@ -216,15 +223,17 @@ def curve(run):
     top = ["*SET_NODE_LIST", f10(5), f10(5, 6, 7, 8)]
     pulse = ["*DEFINE_CURVE", f10(3, 0, 1.0, 2.0, 0.1, 0.0), "%20g%20g" % (0, 0), "%20g%20g" % (.1, 5), "%20g%20g" % (.2, 0)]
     rc, o, _ = run(BASE + top + pulse + ["*LOAD_NODE_SET", f10(5, 3, 3, 1.0)])
-    p = curves(o)[3]
+    used = lambda o, kw, col: curves(o).get(whole(cells(first(o, kw)[0])[col]), [(9, 9)] * 4)      # 카드가 가리키는 곡선
+    p = used(o, "*LOAD_NODE_SET", 2)
     check("해석보다 먼저 끝나는 하중 곡선 뒤에 0 이 이어진다", len(p) == 7 and p[-2][1] == 0 and p[-1][1] == 0 and p[-1][0] >= 1.0 and all(a[0] < b[0] for a, b in zip(p, p[1:])), p)
     check("덱의 점은 그대로다", [tuple(round(v, 12) for v in q) for q in p[2:5]] == [(.1, 0), (.2, 10), (.3, 0)], p)
     check("★0 초보다 늦게(OFFA) 시작하는 하중 곡선 앞에 0 이 이어진다", p[0] == (0, 0) and p[1][1] == 0 and 0 < .1 - p[1][0] < 1e-5, p)
+    check("★덱의 곡선은 고치지 않고 새 곡선을 하중에 물린다", o.of("*DEFINE_CURVE")[0] == pulse[1:] and run.cls("*DEFINE_CURVE") == "exact" and "새 곡선" in run.why("*LOAD_NODE_SET"), (o.of("*DEFINE_CURVE")[0], run.why("*LOAD_NODE_SET")))
     rc, o, _ = run(BASE + top + ["*DEFINE_CURVE_TITLE", "late", f10(3), "%20g%20g" % (.4, 4), "%20g%20g" % (2, 4)] + ["*LOAD_BODY_Z", f10(3, 1.0)])
-    p = [tuple(float(v) for v in cells(l, 20)) for l in o.of("*DEFINE_CURVE_TITLE")[0][2:]]
+    p = used(o, "*LOAD_BODY_Z", 0)
     check("★첫 가로값이 늦고 해석 끝까지 가는 곡선 — 앞에만 0 을 잇는다", len(p) == 4 and p[0] == (0, 0) and p[1][1] == 0 and 0 < .4 - p[1][0] < 1e-5 and p[2:] == [(.4, 4), (2, 4)], p)
     rc, o, _ = run(BASE + top + ["*DEFINE_CURVE", f10(3), "%20g%20g" % (0, 4), "%20g%20g" % (.2, 4)] + ["*LOAD_NODE_SET", f10(5, 3, 3, 1.0)])
-    p = curves(o)[3]
+    p = used(o, "*LOAD_NODE_SET", 2)
     check("끝 값이 0 이 아니어도 곧바로 0 으로 떨어진다(LS-DYNA 규칙)", p[1] == (.2, 4) and p[2][1] == 0 and 0 < p[2][0] - .2 < 1e-5, p)
     full = ["*DEFINE_CURVE", f10(3), "%20g%20g" % (0, 1), "%20g%20g" % (1, 1)]
     rc, o, _ = run(BASE + top + full + ["*LOAD_NODE_SET", f10(5, 3, 3, 1.0)])
@@ -233,6 +242,15 @@ def curve(run):
     mat24 = ["*MAT_PIECEWISE_LINEAR_PLASTICITY", f10(1, "7.85E-09", "2.10E+05", 0.3), f10(0.0, 0.0, 4), f10(0.0), f10(0.0)]
     rc, o, _ = run(["*NODE"] + NODES + SOLID + PART + SEC + mat24 + END + hard)
     check("재질 곡선에는 0 을 잇지 않는다", curves(o)[4] == [(0, 300), (.5, 400)], curves(o))
+    for name, pts in (("먼저 끝나는", ((0, 300), (.5, 400))), ("늦게 시작하는", ((.1, 300), (2, 400)))):
+        both = ["*DEFINE_CURVE", f10(4)] + ["%20g%20g" % q for q in pts]
+        rc, o, _ = run(["*NODE"] + NODES + SOLID + PART + SEC + mat24 + END + both + top + ["*LOAD_NODE_SET", f10(5, 3, 4, 1.0)])
+        p = used(o, "*LOAD_NODE_SET", 2)
+        check("★%s 곡선을 재질과 하중이 같이 써도 재질의 곡선은 그대로다(하중만 새 곡선)" % name, curves(o)[4] == list(pts) and cells(o.of("*MAT_PIECEWISE_LINEAR_PLASTICITY")[0][1])[2] == "4" and (p[0] if pts[0][0] else p[-1])[1] == 0 and set(pts) < set(p), (curves(o), o.of("*LOAD_NODE_SET")))
+    rc, o, _ = run(BASE + top + pulse + ["*LOAD_NODE_SET", f10(5, 3, 3, 1.0), f10(5, 2, 3, 1.0), "*LOAD_NODE_POINT", f10(6, 1, 3, 1.0)])
+    check("같은 곡선을 쓰는 하중 셋은 새 곡선 하나를 같이 쓴다", len(curves(o)) == 2 and {cells(l)[2] for k in ("*LOAD_NODE_SET", "*LOAD_NODE_POINT") for l in o.of(k)[0]} == {str(max(curves(o)))}, (list(curves(o)), o.of("*LOAD_NODE_SET")))
+    rc, o, _ = run(BASE + top + ["*DEFINE_CURVE", f10(3), "%20g%20g" % (0, 1), "%20s%20s" % (.5, "&nope")] + ["*LOAD_NODE_SET", f10(5, 3, 3, 1.0)])
+    check("점을 읽지 못한 곡선의 하중은 확인하지 못했다고 말한다", run.cls("*LOAD_NODE_SET") == "approx" and "확인하지 못했다" in run.why("*LOAD_NODE_SET") and cells(o.of("*LOAD_NODE_SET")[0][0])[2] == "3", run.why("*LOAD_NODE_SET"))
     ramp = ["*DEFINE_CURVE", f10(3), "%20g%20g" % (0, 0), "%20g%20g" % (2, 8)]
     rc, o, _ = run(BASE + top + ramp + ["*BOUNDARY_PRESCRIBED_MOTION_SET", f10(5, 3, 2, 3, 1.0, 0, 0.0, 0.25)])
     c, m = curves(o), cells(o.of("*BOUNDARY_PRESCRIBED_MOTION_SET")[0][0])
@@ -432,8 +450,8 @@ def laminate(run):
     rc, o, _ = run(BASE + inc("a.k", 5))
     check("번호를 변수로 적은 파트 — 요소도 섹션도 없으면 뺀다(오류 178)", [cells(b[1])[0] for b in o.of("*PART")] == ["1"], o.of("*PART"))
     rc, o, _ = run(BASE + inc("a2.k", 5) + inc("b2.k", 6))
-    check("인클루드마다 다른 값인 지역 변수를 말한다", run.cls("*PARAMETER_LOCAL", 1) == "dropped" and "(ID)" in run.why("*PARAMETER_LOCAL", 1) and run.cls("*PARAMETER_LOCAL") == "exact", run.why("*PARAMETER_LOCAL", 1))
-    rc, o, _ = run(BASE + ["*ELEMENT_SOLID", el(2, 6, *range(1, 9))] + inc("a3.k", 5) + inc("b3.k", 6))
+    check("★인클루드마다 다른 값인 지역 변수 — 저마다의 값으로 풀고 정의는 남기지 않는다", run.cls("*PARAMETER_LOCAL", 1) == "exact" and "*PARAMETER_LOCAL" not in o.keys() and "파트 5 " in run.why("*PART", 1) and "파트 6 " in run.why("*PART", 2), [run.why("*PART", i) for i in range(3)])
+    rc, o, _ = run(BASE + ["*SECTION_SOLID", f10(6, 1), "*ELEMENT_SOLID", el(2, 6, *range(1, 9))] + inc("a3.k", 5) + inc("b3.k", 6))
     check("지역 변수는 그 파일의 값으로 읽는다 — 요소가 쓰는 파트 6 만 남는다", len(o.of("*PART")) == 2 and "파트 5 " in run.why("*PART", 1) and not run.why("*PART", 2), [run.why("*PART", i) for i in range(3)])
     rc, o, _ = run(BASE + ["*PARAMETER", f10("Iq", 1), "*PART", "used", f10("&q", 1, 1)])
     check("요소가 쓰는 파트는 변수로 적었어도 남긴다", len(o.of("*PART")) == 2, o.of("*PART"))
@@ -560,7 +578,7 @@ def loads(run):
     two = ["*BOUNDARY_SPC_SET_ID", "         1first", f10(5, 0, 1, 1, 1), "        88second", f10(5, 0, 1, 1, 1)]
     rc, o, _ = run(BASE + have + two)
     check("_ID 가 붙은 블록의 둘째 ID 줄을 세트로 읽지 않는다", o.of(two[0]) == [two[1:]], o.of(two[0]))
-    rc, o, _ = run(BASE + cv + ["*PARAMETER", "Isid     5", "*SET_NODE_LIST", "     &sid", f10(1, 2, 3, 4), "*LOAD_NODE_SET", f10(5, 3, 3, 1.0)])
+    rc, o, _ = run(BASE + cv + ["*PARAMETER", "Isid               5", "*SET_NODE_LIST", "     &sid", f10(1, 2, 3, 4), "*LOAD_NODE_SET", f10(5, 3, 3, 1.0)])
     check("번호가 변수인 세트도 있는 세트다", o.of("*LOAD_NODE_SET") == [[f10(5, 3, 3, 1.0)]] and "덱에 없다" not in run.why("*LOAD_NODE_SET"), run.why("*LOAD_NODE_SET"))
     for dof, fault in ((12456, True), (0, True), (8, False), (7, None)):
         rc, o, _ = run(BASE + ["*SET_NODE_LIST", f10(5), f10(1, 2), "*CONSTRAINED_NODE_SET", f10(5, dof)])
@@ -597,6 +615,7 @@ def longer(lines):
 
 TWO = BASE + ["*NODE"] + [node(i + 101, c[0] + 5, c[1], c[2]) for i, c in enumerate(CUBE)] + ["*ELEMENT_SOLID", el(2, 2, *range(101, 109)), "*PART", "second", f10(2, 1, 1)]
 CV = ["*DEFINE_CURVE", f10(3), "%20g%20g" % (0, 1), "%20g%20g" % (2, 1)]
+RIGID3 = ["*NODE"] + [node(i + 301, c[0], c[1] + 5, c[2]) for i, c in enumerate(CUBE)] + ["*ELEMENT_SOLID", el(3, 3, *range(301, 309)), "*PART", "rigid", f10(3, 1, 3), "*MAT_RIGID", f10(3, "7.85E-09", "2.10E+05", 0.3), f10(0.0), f10(0.0)]
 
 
 def first(o, kw):
@@ -626,8 +645,8 @@ def refs(run):
     odd = ["*SET_NODE_GENERAL", f10(72), "%-10s" % "VOL" + f10(1)]
     for name, more, sid in (("풀지 못한", odd, 72), ("덱에 없는", [], 77)):
         for use in (vel(sid, 3), ["*INITIAL_VELOCITY", f10(sid), f10(0.0, 0.0, -9.0)], ["*RIGIDWALL_PLANAR", f10(sid, 0, 0), f10(0.0, 0.0, -1.0, 0.0, 0.0, 1.0, 0.3)], ["*CONSTRAINED_NODAL_RIGID_BODY", f10(90, 0, sid)],
-                    ["*CONSTRAINED_EXTRA_NODES_SET", f10(2, sid)]):
-            rc, o, _ = run(TWO + more + use)
+                    ["*CONSTRAINED_EXTRA_NODES_SET", f10(3, sid)]):
+            rc, o, _ = run(TWO + RIGID3 + more + use)
             check("★%s 세트 %d 을 가리키는 %s 를 빼고 말한다" % (name, sid, use[0]), use[0] not in o.keys() and run.cls(use[0]) == "dropped" and "세트 %d" % sid in run.why(use[0]) and "*SET_NODE_GENERAL" not in o.keys(), (o.of(use[0]), run.why(use[0])))
     rc, o, _ = run(TWO + ["*CONTACT_AUTOMATIC_SINGLE_SURFACE", f10(77, 0, 2), f10(0.1), f10(0.0)])
     check("★덱에 없는 파트 세트의 접촉을 빼고 말한다", "*CONTACT_AUTOMATIC_SINGLE_SURFACE" not in o.keys() and run.cls("*CONTACT_AUTOMATIC_SINGLE_SURFACE") == "dropped", run.why("*CONTACT_AUTOMATIC_SINGLE_SURFACE"))
@@ -723,6 +742,181 @@ def forms(run):
     check("★LONG 덱에서도 흐르는 파트의 접촉만 뺀다", run.rep["target_detail"]["parts_left_out"] == [4] and r == [["1", "2", "3", "3"]], (r, run.rep["target_detail"]))
 
 
+def par(*pairs, kw="*PARAMETER"):
+    """이름과 값 — 10 칸씩(이름의 첫 글자는 형)"""
+    return [kw] + ["%-10s%10s" % (n, v) for n, v in pairs]
+
+
+def variables(run):
+    """변수 — 값을 풀어 쓰인 자리에 적는다. starter 는 번호가 변수인 세트를 읽지만 우리가 0 으로 읽어 뺐고(속도가 모델 전체에), _MUTABLE 등은 starter 가 거절한다(2026-12-23 잼)."""
+    print("M 변수")
+    clean = lambda o: "&" not in "".join(l for l in o.raw.split("\n") if not l.startswith("$")) and not any(k.startswith("*PARAMETER") for k in o.keys())
+    nset, pset, seg = (lambda i: ["*SET_NODE_LIST", f10(i), f10(1, 2)]), (lambda i: ["*SET_PART_LIST", f10(i), f10(1)]), (lambda i: ["*SET_SEGMENT", f10(i), f10(1, 2, 3, 4)])
+    uses = [(nset, lambda i: ["*INITIAL_VELOCITY", f10(i), f10(1.0, 2.0, 3.0)]), (nset, lambda i: ["*RIGIDWALL_PLANAR", f10(i), f10(0.0, 0.0, -5.0, 0.0, 0.0, 1.0)]),
+            (nset, lambda i: ["*BOUNDARY_SPC_SET", f10(i, 0, 1)]), (nset, lambda i: ["*BOUNDARY_PRESCRIBED_MOTION_SET", f10(i, 3, 2, 3, 1.0)]),
+            (nset, lambda i: ["*LOAD_NODE_SET", f10(i, 1, 3, 2.5)]), (nset, lambda i: ["*CONSTRAINED_NODAL_RIGID_BODY", f10(90, 0, i)]), (nset, lambda i: ["*CONSTRAINED_NODE_SET", f10(i, 7)]),
+            (pset, lambda i: ["*INITIAL_VELOCITY_GENERATION", f10(i, 1, 0.0, 1.0, 2.0, 3.0), f10(0.0)]), (pset, lambda i: ["*LOAD_BODY_PARTS", f10(i), "*LOAD_BODY_Z", f10(3, 9810.0)]), (seg, lambda i: ["*LOAD_SEGMENT_SET", f10(i, 3, 2.5)])]
+    for make, use in uses:
+        kw = use(0)[0]
+        for name, a, b in (("세트와 카드가 다 변수", "&sid", "&sid"), ("세트만 변수", "&sid", 42), ("카드만 변수", 42, "&SID")):
+            rc, o, _ = run(TWO + CV + par(("I sid", 42)) + make(a) + use(b))
+            check("★%s — %s: 원본과 같은 카드가 남는다" % (kw, name), clean(o) and o.of(make(0)[0]) == [make(42)[1:]] and [l for l in o.of(kw)[0]] == use(42)[1:len(o.of(kw)[0]) + 1] and run.cls(kw) == "exact" and run.cls(make(0)[0]) == "exact" and run.cls("*PARAMETER") == "exact",
+                  (o.of(kw), o.of(make(0)[0]), run.why(kw)))
+    # 우리가 짓는 번호와 겹치지 않는다
+    ids = lambda o, kw: [whole(cells(b[0])[0]) for b in o.of(kw)]
+    rc, o, _ = run(TWO + par(("I lc", 78)) + ["*DEFINE_CURVE", f10(77), "%20g%20g" % (0, 1), "%20g%20g" % (9, 1), "*DEFINE_CURVE", f10("&lc"), "%20g%20g" % (0, 5), "%20g%20g" % (9, 5)] + nset(11) + ["*BOUNDARY_PRESCRIBED_MOTION_SET", f10(11, 3, 2, 77, 1.0, 0, 0.0, 0.25)])
+    check("★BIRTH 로 짓는 새 곡선은 변수로 적은 번호 78 을 피한다(그대로면 오류 79)", set(ids(o, "*DEFINE_CURVE")) == {77, 78, 79} and curves(o)[78] == [(0, 5), (9, 5)] and cells(o.of("*BOUNDARY_PRESCRIBED_MOTION_SET")[0][0])[3] == "79", ids(o, "*DEFINE_CURVE"))
+    rc, o, _ = run(TWO + ["*NODE", node(401, 9, 9, 9, 7)] + par(("I nid", 12)) + nset(11) + nset("&nid") + ["*BOUNDARY_SPC_SET", f10("&nid", 0, 1)])
+    s = sets(o, "*SET_NODE_LIST")
+    rows = [cells(l) for b in o.of("*BOUNDARY_SPC_SET") for l in b]
+    check("★새 세트도 변수로 적은 번호 12 를 피한다", len(s) == 3 and s.get(12) == {1, 2} and ["12", "0", "1"] in [r[:3] for r in rows] and {401} in s.values(), (s, rows))
+    # 식 — 정수끼리는 정수 셈, 앞의 - 가 ** 보다 먼저(Vol_I *PARAMETER_EXPRESSION Remark 2 · 3)
+    for text, want in (("3*14", 42), ("85/2", 42), ("-6**2+6", 42), ("max(42,7)", 42), ("mod(142,100)", 42), ("nint(41.7)", 42), ("int(42.9)", 42), ("(5+2)*&six", 42), ("abs(-42)", 42), ("2**3**2-470", 42)):
+        rc, o, _ = run(TWO + par(("I six", 6)) + ["*PARAMETER_EXPRESSION", "%-10s%s" % ("I sid", text)] + nset("&sid") + ["*BOUNDARY_SPC_SET", f10("&sid", 0, 1)])
+        check("*PARAMETER_EXPRESSION %s → %d" % (text, want), clean(o) and list(sets(o, "*SET_NODE_LIST")) == [want] and cells(o.of("*BOUNDARY_SPC_SET")[0][0])[0] == str(want), o.of("*BOUNDARY_SPC_SET"))
+    vel = lambda *v: ["*INITIAL_VELOCITY", f10(11), f10(*v)]
+    for name, cards, want in (("음수로 쓴 자리", par(("R v", 48.5)) + vel(0.0, 0.0, "-&v"), -48.5), ("칸에 적은 식", par(("R v", 24.0)) + vel(0.0, 0.0, "<-2*&v>"), -48), ("음수로 쓴 식", par(("R v", 24.0)) + vel(0.0, 0.0, "-<2*&v>"), -48),
+                              ("정수 나눗셈은 버린다", ["*PARAMETER_EXPRESSION", "%-10s%s" % ("R v", "7/2*2.5")] + vel(0.0, 0.0, "&v"), 7.5),
+                              ("_MUTABLE", par(("R v", 1.5), kw="*PARAMETER_MUTABLE") + par(("R v", 2.5), kw="*PARAMETER_MUTABLE") + vel(0.0, 0.0, "&v"), 2.5), ("두 번 정의 — 앞의 값", par(("R v", 1.5)) + par(("R v", 2.5)) + vel(0.0, 0.0, "&v"), 1.5),
+                              ("*PARAMETER_DUPLICATION 2 — 뒤의 값", ["*PARAMETER_DUPLICATION", f10(2)] + par(("R v", 1.5)) + par(("R v", 2.5)) + vel(0.0, 0.0, "&v"), 2.5), ("쓴 뒤에 정의", vel(0.0, 0.0, "&v") + par(("R v", 7.5)), 7.5),
+                              ("이름의 대소문자", par(("R Vz", 7.5)) + vel(0.0, 0.0, "&vZ"), 7.5), ("한 줄에 넷", ["*PARAMETER", f10("Ra", 1.0, "Rb", 2.0, "Rc", 3.0, "Rv", 7.5)] + vel(0.0, 0.0, "&v"), 7.5), ("쉼표", ["*PARAMETER", "R a, 1.0, R v, 7.5"] + vel(0.0, 0.0, "&v"), 7.5), ("쉼표로 적은 카드", par(("R v", 7.5)) + ["*INITIAL_VELOCITY", f10(11), "0.0,0.0,&v"], 7.5),
+                              ("뒤에서 정의한 이름을 쓰는 식", ["*PARAMETER_EXPRESSION", "%-10s%s" % ("R v", "&w*3")] + par(("R w", 2.5)) + vel(0.0, 0.0, "&v"), 7.5)):
+        rc, o, _ = run(TWO + nset(11) + cards)
+        r = first(o, "*INITIAL_VELOCITY")[1]
+        r = (r.split(",") if "," in r else cells(r)) + [""] * 3
+        check("변수의 값 — %s" % name, clean(o) and "&" not in r[2] and float(r[2] or 0) == want, (r, o.keys()))
+    check("두 번 정의한 변수는 앞의 값을 썼다고 말한다", run(TWO + nset(11) + par(("R v", 1.5)) + par(("R v", 2.5)) + vel(0.0, 0.0, "&v")) and run.cls("*PARAMETER", 1) == "approx" and "앞의 값" in run.why("*PARAMETER", 1) and run.cls("*PARAMETER") == "exact", run.why("*PARAMETER", 1))
+    rc, o, _ = run(["*NODE"] + NODES[:-1] + ["%8d%16s%16.7e%16s" % (8, "&zero", 1, "&ninechars")] + SOLID + ["*PART", "R&D <b>", f10(1, 1, "&m")] + SEC + MAT + END + par(("R zero", 0.0), ("Rninechars", 1.0), ("I m", 1)))
+    n8 = [l for l in o.of("*NODE")[0] if l.startswith("       8")][0] if o else ""
+    check("★절점 좌표의 변수도 값으로 적는다 · 제목의 & 는 그대로다", rc in (0, 3) and [float(n8[8 + 16 * k:24 + 16 * k]) for k in range(3)] == [0, 1, 1] and o.of("*PART")[0] == ["R&D <b>", f10(1, 1, 1)], (n8, o and o.of("*PART"), run.log[-200:]))
+    run(BASE + ["*PART", "&ref part", f10(9, 1, 1)])
+    check("제목이 & 로 시작해도 변수라 하지 않는다", run.cls("*PART", 1) == "exact" and "변수" not in run.why("*PART", 1), run.why("*PART", 1))
+    for text, cls in (("1234.5678901234", "exact"), ("-1.2345678901E-05", "approx")):
+        rc, o, _ = run(TWO + nset(11) + ["*PARAMETER", "R v, " + text] + vel(0.0, 0.0, "&v"))
+        r = cells(first(o, "*INITIAL_VELOCITY")[1])
+        check("열 칸에 들지 않는 값 %s — 줄여 적고, 자릿수가 눈에 띄게 줄면 말한다" % text, "&" not in r[2] and abs(float(r[2]) / float(text) - 1) < 1e-3 and run.cls("*INITIAL_VELOCITY") == cls and ("줄여 적었다" in run.why("*INITIAL_VELOCITY")) == (cls == "approx"), (r, run.why("*INITIAL_VELOCITY")))
+    rc, o, _ = run(longer(TWO + nset("&s") + ["*BOUNDARY_SPC_SET", f10("&s", 0, 1)]) + ["*PARAMETER", "%-20s%20s" % ("I s", 42)], head="*KEYWORD LONG=Y")
+    check("LONG 덱의 변수 — 20 칸에 적는다", clean(o) and first(o, "*SET_NODE_LIST")[0].split() == ["42"] and len(first(o, "*SET_NODE_LIST")[0]) == 20 and run.cls("*BOUNDARY_SPC_SET") == "exact", (o.of("*SET_NODE_LIST"), run.why("*BOUNDARY_SPC_SET")))
+    rc, o, _ = run(TWO + ["*PARAMETER+", "%-20s%20s" % ("I s", 42)] + nset("&s") + ["*BOUNDARY_SPC_SET", f10("&s", 0, 1)])
+    check("20 칸 카드(+)로 적은 정의", clean(o) and list(sets(o, "*SET_NODE_LIST")) == [42] and run.cls("*PARAMETER") == "exact" and run.cls("*BOUNDARY_SPC_SET") == "exact", (o.keys(), run.why("*PARAMETER")))
+    # 지역 변수는 그 파일과 그 파일이 끌어온 파일에서만
+    def inc(name, cards):
+        path = os.path.join(run.root, name)
+        with open(path, "w") as f:
+            f.write("\n".join(["*KEYWORD"] + cards + ["*END", ""]))
+        return ["*INCLUDE", path]
+
+    sub = inc("var_sub.k", nset("&s"))
+    top = lambda i: inc("var_top%d.k" % i, par(("I s", i), kw="*PARAMETER_LOCAL") + nset("&s"))
+    rc, o, _ = run(TWO + par(("I s", 40)) + top(41) + top(42) + nset("&s"))
+    check("★지역 변수 — 파일마다 제 값, 밖은 전역의 값", set(sets(o, "*SET_NODE_LIST")) == {40, 41, 42}, list(sets(o, "*SET_NODE_LIST")))
+    rc, o, _ = run(TWO + par(("I s", 40)) + inc("var_nest.k", par(("I s", 43), kw="*PARAMETER_LOCAL") + sub))
+    check("지역 변수는 끌어온 파일에도 보인다", list(sets(o, "*SET_NODE_LIST")) == [43], list(sets(o, "*SET_NODE_LIST")))
+    # 풀지 못한 이름 — 빼지 않고 확인하지 못했다고 말한다
+    rc, o, _ = run(TWO + par(("I a", 1)) + nset("&nope") + vel(1.0, 2.0, 3.0) + ["*BOUNDARY_SPC_SET", f10("&nope", 0, 1)])
+    check("★값을 모르는 변수 — 세트도 그것을 쓰는 카드도 남기고 approx 로 말한다", o.of("*SET_NODE_LIST") == [nset("&nope")[1:]] and "*PARAMETER" in o.keys() and all(run.cls(k) == "approx" and "확인하지 못했다" in run.why(k) for k in ("*SET_NODE_LIST", "*INITIAL_VELOCITY", "*BOUNDARY_SPC_SET")) and "덱에 없다" not in run.why("*INITIAL_VELOCITY"),
+          [run.why(k) for k in ("*SET_NODE_LIST", "*INITIAL_VELOCITY", "*BOUNDARY_SPC_SET")])
+    rc, o, _ = run(TWO + RIGID3 + ["*BOUNDARY_SPC_SET", f10("&nope", 0, 1)])
+    check("번호를 모르는 세트를 세트 0 이라 하지 않는다", "세트 0" not in run.why("*BOUNDARY_SPC_SET") and "강체 절점이 섞였는지" in run.why("*BOUNDARY_SPC_SET"), run.why("*BOUNDARY_SPC_SET"))
+    rc, o, _ = run(TWO + par(("I a", 1)) + ["*PART", "who", f10("&nope", 1, 1), "*ELEMENT_SOLID", el(9, 9, *range(1, 9)), "*INITIAL_VELOCITY_RIGID_BODY", f10(8, 1.0)])
+    check("번호를 모르는 파트가 있으면 파트를 가리키는 카드를 빼지 않는다", "*INITIAL_VELOCITY_RIGID_BODY" in o.keys() and run.cls("*INITIAL_VELOCITY_RIGID_BODY") == "approx" and "확인하지 못했다" in run.why("*ELEMENT_SOLID", 2), (run.why("*INITIAL_VELOCITY_RIGID_BODY"), run.why("*ELEMENT_SOLID", 2)))
+    rc, o, _ = run(TWO + ["*PARAMETER", "%-10s%10s" % ("R x", "&nope")] + nset(11) + par(("R w", 5.0), kw="*PARAMETER_MUTABLE") + vel("&x", 0.0, "&w"))
+    check("starter 가 거절하는 변수 꼴은 풀지 못한 참조가 남아도 뺀다(푼 값은 적는다)", "*PARAMETER_MUTABLE" not in o.keys() and "*PARAMETER" in o.keys() and run.cls("*PARAMETER_MUTABLE") == "dropped" and cells(first(o, "*INITIAL_VELOCITY")[1])[2] == "5.0", (o.keys(), o.of("*INITIAL_VELOCITY")))
+    rc, o, _ = run(["*NODE"] + NODES[:-1] + ["%8d%16s%16s%16s" % (8, 0, "&nope", 1)] + SOLID + PART + SEC + MAT + END)
+    check("절점 좌표의 변수를 풀지 못하면 rc 1", rc == 1 and o is None and "&" in run.log, run.log[-300:])
+
+
+def pointers(run):
+    """남긴 카드가 가리키는 파트 · 강체 · 절점과 _ID 줄 — 기대값은 starter 로 잰 것이다(2026-12-23). 없는 파트나 강체가 아닌 파트의 속도는 말없이 모델 전체에 걸린다."""
+    print("N 가리키는 것")
+    DECK = TWO + RIGID3 + CV + ["*SET_NODE_LIST", f10(11), f10(1, 2), "*SET_NODE_LIST", f10(12), f10(3, 4), "*SET_SEGMENT", f10(13), f10(1, 2, 3, 4)]
+    mass = lambda pid: "%8d%16s%16s%8d" % (pid, "0.0025", "0.0", 0)
+    body = lambda pid: ["*CONSTRAINED_NODAL_RIGID_BODY", f10(pid, 0, 11)]
+    rows = [("*INITIAL_VELOCITY_RIGID_BODY", lambda p: f10(p, 1.0, 2.0, 3.0), 3), ("*LOAD_RIGID_BODY", lambda p: f10(p, 3, 3, 2.5), 3), ("*BOUNDARY_PRESCRIBED_MOTION_RIGID", lambda p: f10(p, 3, 0, 3, 1.5), 3),
+            ("*CONSTRAINED_EXTRA_NODES_SET", lambda p: f10(p, 11), 3), ("*CONSTRAINED_EXTRA_NODES_NODE", lambda p: f10(p, 5), 3), ("*ELEMENT_MASS_PART", mass, 1), ("*DAMPING_PART_STIFFNESS", lambda p: f10(p, -0.01), 1)]
+    for kw, row, good in rows:
+        for bad, why in ((99, "파트 99 이 덱에 없다"),) + (((1, "파트 1 은 강체(*MAT_RIGID)가 아니다"),) if good == 3 else ()):
+            rc, o, _ = run(DECK + [kw, row(bad), row(good)])
+            check("★%s 의 파트 %d — 그 줄만 빼고 말한다" % (kw, bad), o.of(kw) == [[row(good)]] and run.cls(kw) == "dropped" and why in run.why(kw).replace("강체 99", "파트 99"), (o.of(kw), run.why(kw)))
+        rc, o, _ = run(DECK + [kw, row(good)])
+        check("%s — 있는 파트의 줄은 그대로" % kw, o.of(kw) == [[row(good)]] and run.cls(kw) in ("exact", "approx"), run.why(kw))
+    for kw, row, _ in rows[:2]:
+        rc, o, _ = run(DECK + body(50) + [kw, row(50)])
+        check("%s — 절점 강체의 PID 도 강체다" % kw, o.of(kw) == [[row(50)]] and run.cls(kw) == "exact", run.why(kw))
+    for pairs in (((3, 99), (3, 1)), ((99, 3), (1, 3))):
+        rc, o, _ = run(DECK + ["*CONSTRAINED_RIGID_BODIES"] + [f10(*x) for x in pairs])
+        check("★*CONSTRAINED_RIGID_BODIES %s — 파트가 없거나 강체가 아니면 뺀다(오류 1636)" % (pairs,), "*CONSTRAINED_RIGID_BODIES" not in o.keys() and run.cls("*CONSTRAINED_RIGID_BODIES") == "dropped", o.of("*CONSTRAINED_RIGID_BODIES"))
+    for kw, card in (("*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE", f10(1, 99, 3, 3)), ("*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE", f10(99, 1, 3, 3)), ("*CONTACT_AUTOMATIC_SINGLE_SURFACE", f10(99, 0, 3)), ("*INITIAL_VELOCITY_GENERATION", f10(99, 2, 0.0, 1.0))):
+        rc, o, _ = run(DECK + [kw, card, f10(0.1), f10(0.0)][:3 if kw.startswith("*I") else 4])
+        check("★%s %s — 파트 99 는 덱에 없다" % (kw, " ".join(card.split())), kw not in o.keys() and run.cls(kw) == "dropped" and "파트 99 이 덱에 없다" in run.why(kw), run.why(kw))
+    # 흐르는 파트(ALE)를 가리키는 카드까지 — 그대로면 오류 876
+    ale = ["*PART", "air", f10(4, 4, 4), "*SECTION_SOLID", f10(4, 11), "*MAT_NULL", f10(4, "1.0E-12"), "*NODE"] + [node(i + 201, c[0] + 9, c[1], c[2]) for i, c in enumerate(CUBE)] + ["*ELEMENT_SOLID", el(4, 4, *range(201, 209))]
+    rc, o, _ = run(DECK + ale + ["*ELEMENT_MASS_PART", mass(4), mass(1)])
+    check("★뺀 흐름 파트의 *ELEMENT_MASS_PART 줄도 뺀다", o.of("*ELEMENT_MASS_PART") == [[mass(1)]] and run.cls("*ELEMENT_MASS_PART") == "dropped" and "파트 4" in run.why("*ELEMENT_MASS_PART"), (o.of("*ELEMENT_MASS_PART"), run.why("*ELEMENT_MASS_PART")))
+    rc, o, _ = run(DECK + ["*LOAD_NODE_POINT", f10("5x", 3, 3, 1.0), f10(6, 3, 3, 1.0)])
+    check("★수가 아닌 번호 칸은 확인하지 못했다고 말한다", run.cls("*LOAD_NODE_POINT") == "approx" and "5x" in run.why("*LOAD_NODE_POINT") and "확인하지 못했다" in run.why("*LOAD_NODE_POINT"), run.why("*LOAD_NODE_POINT"))
+    # 절점 칸 — 이음매 · 좌표계 · 보간 · 따라가는 힘
+    itp = ["*CONSTRAINED_INTERPOLATION", f10(1, 5, 3)]
+    swap = lambda row, k: [x if i != k else 9999 for i, x in enumerate(row)]
+    joint, push, turn = [5, 101, 6, 102, 7, 103], [5, 4, 3, 1.0, 0, 5, 6, 7], [3, 8, 3, 1.0, 0, 5, 6, 7]
+    for kw, bad, good in ([("*CONSTRAINED_JOINT_TRANSLATIONAL", f10(*swap(joint, k)), f10(*joint)) for k in range(6)] + [("*LOAD_NODE_POINT", f10(*swap(push, k)), f10(*push)) for k in (0, 5, 6, 7)] +
+                          [("*LOAD_RIGID_BODY", f10(*swap(turn, k)), f10(*turn)) for k in (5, 6, 7)] + [("*CONSTRAINED_EXTRA_NODES_NODE", f10(3, 9999), f10(3, 5))]):
+        rc, o, _ = run(DECK + [kw, bad, good])
+        check("★%s %s — 절점 9999 의 줄만 빼고 말한다" % (kw, " ".join(bad.split())), o.of(kw) == [[good]] and run.cls(kw) == "dropped" and "절점 9999" in run.why(kw), (o.of(kw), run.why(kw)))
+    rc, o, _ = run(DECK + ["*LOAD_NODE_POINT", f10(5, 3, 3, 1.0, 0, 9999)])
+    check("DOF 3 의 M1 은 쓰이지 않는 칸이다", o.of("*LOAD_NODE_POINT") == [[f10(5, 3, 3, 1.0, 0, 9999)]], run.why("*LOAD_NODE_POINT"))
+    for k in (1, 2, 3):
+        rc, o, _ = run(DECK + ["*BOUNDARY_SPC_SET", f10(11, 91, 1), f10(12, 0, 1), "*DEFINE_COORDINATE_NODES", f10(*swap([91, 1, 2, 4], k))])
+        check("★%d 째 절점이 없는 좌표계를 빼고 그것을 쓰는 구속의 줄까지 뺀다(오류 137)" % k, "*DEFINE_COORDINATE_NODES" not in o.keys() and o.of("*BOUNDARY_SPC_SET") == [[f10(12, 0, 1)]] and "좌표계 91" in run.why("*BOUNDARY_SPC_SET"), (o.keys(), run.why("*BOUNDARY_SPC_SET")))
+    for name, rows_ in (("종속", [f10(1, 9999, 3), f10(6, 123)]), ("독립", [f10(1, 5, 3), f10(6, 123), f10(9999, 123)])):
+        rc, o, _ = run(DECK + ["*CONSTRAINED_INTERPOLATION"] + rows_)
+        check("★보간 구속의 %s 절점이 없으면 뺀다" % name, "*CONSTRAINED_INTERPOLATION" not in o.keys() and "절점 9999" in run.why("*CONSTRAINED_INTERPOLATION"), run.why("*CONSTRAINED_INTERPOLATION"))
+    # ID 줄 하나에 카드가 여럿 — starter 는 ID 줄과 카드가 번갈아 온다고 읽는다
+    five = [f10(1, 2.0 + k, 0.0, 1, 2, 3, 4) for k in range(5)]
+    for kw, cards in (("*LOAD_SEGMENT_SET", [f10(13, 3, 1.0 + k) for k in range(5)]), ("*LOAD_SEGMENT", [f10(3, 1.0 + k, 0.0, 1, 2, 3, 4) for k in range(5)]), ("*CONSTRAINED_NODE_SET", [f10(11, 7), f10(12, 7)]), ("*CONSTRAINED_JOINT_SPHERICAL", [f10(5, 101), f10(6, 102)])):
+        head = f10(7) + ("" if kw == "*CONSTRAINED_NODE_SET" else "name")
+        for n in (1, 2, 3, 5):
+            if n > len(cards):
+                continue
+            rc, o, _ = run(DECK + [kw + "_ID", head] + cards[:n])
+            want = (kw + "_ID", [head] + cards[:1]) if n == 1 else (kw, cards[:n])
+            check("%s%s_ID — ID 줄 하나에 카드 %d" % ("★" if n > 1 else "", kw, n), o.of(want[0]) == [want[1]] and (kw + "_ID" in o.keys()) == (n == 1) and run.cls(kw + "_ID") in ("exact", "approx"), (o.of(kw), o.of(kw + "_ID"), run.why(kw + "_ID")))
+        pairs = [head, cards[0], head.replace("7", "8"), cards[1]]
+        rc, o, _ = run(DECK + [kw + "_ID"] + pairs)
+        check("★%s_ID — ID 줄과 카드가 번갈아 오는 꼴은 그대로" % kw, o.of(kw + "_ID") == [pairs] and run.cls(kw + "_ID") in ("exact", "approx"), (o.of(kw + "_ID"), run.why(kw + "_ID")))
+    for bad, keep in ((0, 1), (1, 0)):
+        rows_ = [f10(7) + "a", f10(13, 3, 1.0), f10(8) + "b", f10(13, 3, 2.0)]
+        rows_[2 * bad + 1] = f10(99, 3, 1.0)
+        rc, o, _ = run(DECK + ["*LOAD_SEGMENT_SET_ID"] + rows_)
+        check("★빼는 줄의 ID 줄도 같이 뺀다 — %d 째" % (bad + 1), o.of("*LOAD_SEGMENT_SET_ID") == [rows_[2 * keep:2 * keep + 2]] and "세트 99" in run.why("*LOAD_SEGMENT_SET_ID"), o.of("*LOAD_SEGMENT_SET_ID"))
+    # 한 블록에 절점 강체가 여럿
+    nrb = "*CONSTRAINED_NODAL_RIGID_BODY"
+    for tail, title, extra in (("", 0, []), ("_TITLE", 1, []), ("_SPC", 0, [f10(1.0, 7, 7)]), ("_SPC_TITLE", 1, [f10(1.0, 7, 7)]), ("_INERTIA", 0, [f10(0.0, 0.0, 0.0, 1.0), f10(1.0, 0.0, 0.0, 1.0, 0.0, 1.0), f10(0.0)]),
+                               ("_INERTIA", 0, [f10(0.0, 0.0, 0.0, 1.0, 1), f10(1.0, 0.0, 0.0, 1.0, 0.0, 1.0), f10(0.0), f10(1.0, 0.0, 0.0, 0.0, 1.0, 0.0)])):
+        one = lambda pid, sid: (["body%d" % pid] if title else []) + [f10(pid, 0, sid)] + extra
+        rc, o, _ = run(DECK + [nrb + tail] + one(51, 99) + one(52, 11) + one(53, 98) + one(54, 12))
+        check("★%s%s 한 블록에 넷 — 세트가 없는 둘만 뺀다" % (nrb, tail), o.of(nrb + tail) == [one(52, 11) + one(54, 12)] and "세트 99" in run.why(nrb + tail) and "세트 98" in run.why(nrb + tail), (o.of(nrb + tail), run.why(nrb + tail)))
+    rc, o, _ = run(DECK + [nrb, f10(51, 77, 11), f10(52, 0, 12)])
+    check("★없는 좌표계를 쓰는 절점 강체만 뺀다", o.of(nrb) == [[f10(52, 0, 12)]] and "좌표계 77" in run.why(nrb), (o.of(nrb), run.why(nrb)))
+    run(DECK + [nrb, f10(51, 0, 11), f10(52, 0, 12, 0, 0, 7)])
+    check("한 블록의 둘째 강체에서도 읽지 않는 칸을 말한다", "DRFLAG 7" in run.why(nrb), run.why(nrb))
+    # 두 번 정의한 번호 — starter 가 멈춘다(오류 2000 · 79)
+    cs = ["*DEFINE_COORDINATE_SYSTEM", f10(7, 0.0, 0.0, 0.0, 1.0, 1.0, 0.0), f10(-1.0, 1.0, 0.0)]
+    for name, cards in (("세트", ["*SET_NODE_LIST", f10(21), f10(1, 2)]), ("곡선", ["*DEFINE_CURVE", f10(21), "%20g%20g" % (0, 1), "%20g%20g" % (2, 1)]), ("좌표계", cs), ("상자", ["*DEFINE_BOX", f10(9, -1.0, 4.0, -1.0, 9.0, 0.5, 9.0)]), ("강체", [nrb, f10(51, 0, 11)]),
+                        ("강체 벽", ["*RIGIDWALL_PLANAR_ID", f10(4) + "w", f10(11), f10(0.0, 0.0, -5.0, 0.0, 0.0, 1.0)])):
+        rc, o, _ = run(DECK + cards)
+        n = len([c for c in run.rep["cards"] if c["keyword"] == cards[0]])
+        ok = run.cls(cards[0], n - 1) == "exact"
+        rc, o, _ = run(DECK + cards + cards)
+        check("★같은 번호의 %s 를 두 번 정의한 덱을 말한다" % name, ok and [run.cls(cards[0], n - 1), run.cls(cards[0], n)] == ["dropped"] * 2 and "두 번 넘게 정의했다" in run.why(cards[0], n) and "덱 결함" in run.why(cards[0], n), (ok, run.why(cards[0], n)))
+
+
+    # LONG 덱의 강체 벽 — ID 줄은 열 칸 번호 뒤에 글이 붙는다
+    wall = lambda i: ["*RIGIDWALL_PLANAR_ID", f10(i) + "w", "%20d" % 11, "".join("%20s" % x for x in (0.0, 0.0, -5.0, 0.0, 0.0, 1.0))]
+    rc, o, _ = run(longer(TWO + ["*SET_NODE_LIST", f10(11), f10(1, 2)]) + wall(4) + wall(4), head="*KEYWORD LONG=Y")
+    check("LONG 덱에서도 두 번 정의한 강체 벽을 말한다", run.cls("*RIGIDWALL_PLANAR_ID") == "dropped" and "두 번 넘게 정의했다" in run.why("*RIGIDWALL_PLANAR_ID"), run.why("*RIGIDWALL_PLANAR_ID"))
+
+
 def lost(run):
     print("L 모델에 담지 못한 줄은 파일에도 없다")
     far = ["*NODE"] + [node(i + 101, c[0] + 5, c[1], c[2]) for i, c in enumerate(CUBE)]
@@ -754,6 +948,22 @@ def lost(run):
         if kw == "*ELEMENT_MASS":
             rc, o, _ = run(BASE + far + extra + [kw] + bad)
             check("★%s 뿐인 블록 — 블록째 빼고 주석을 남긴다" % name, kw not in o.keys() and [x["written"] for x in run.rep["cards"] if x["keyword"] == kw] == [0] and "$ [export_solver] left out: %s (" % kw in o.raw, o.of(kw))
+    # 짧은 줄 — 첫 줄 뒤에 제대로 적은 요소가 오면 그 요소는 지우지 않는다. 두 줄 꼴이면 두 줄 다 지운다
+    far2 = ["*NODE"] + [node(i + 201, c[0] + 9, c[1], c[2]) for i, c in enumerate(CUBE)]
+    good = [el(2, 1, *h), el(4, 1, *range(201, 209))]
+    for name, bad in (("PID 가 빈 짧은 줄", ["%8d" % 3]), ("PID 자리에 실수를 적은 짧은 줄", ["%8d%16s%16s%16s" % (3, "0.0", "0.0", 11.5)]), ("PID 와 절점 둘뿐인 줄", [el(3, 1, 101, 102)]), ("PID 가 빈 두 줄 꼴", ["%8d" % 3, el(*h[::-1])]), ("PID 가 0 인 두 줄 꼴", [el(3, 0), el(*h[::-1])])):
+        for order in (0, 1):
+            rows = good[:order] + bad + good[order:]
+            rc, o, _ = run(BASE + far + far2 + ["*ELEMENT_SOLID"] + rows)
+            c = [x for x in run.rep["cards"] if x["keyword"] == "*ELEMENT_SOLID"][-1]
+            check("★%s — 앞뒤의 제대로 적은 요소는 남는다(%d 째)" % (name, order + 1), o.of("*ELEMENT_SOLID")[-1] == good and (c["items"], c["written"], c["class"]) == (3, 2, "dropped") and [x["written"] for x in run.rep["cards"] if x["keyword"] == "*ELEMENT_SOLID"] == [1, 2], (o.of("*ELEMENT_SOLID")[-1], c))
+    # 옮긴 수는 파일에 있는 수다
+    empty = ["*PART", "gone", f10(7, 98, 97), "gone too", f10(8, 98, 97), "kept", f10(9, 1, 1)]
+    for name, cards, kw, n, left in (("요소도 섹션도 없는 파트", empty, "*PART", (3, 1), ["kept", f10(9, 1, 1)]), ("세트가 없는 질량", ["*SET_NODE_LIST", f10(5), f10(1, 2), "*ELEMENT_MASS_NODE_SET", mass(31, 5, "0.001"), mass(32, 6, "0.001")], "*ELEMENT_MASS_NODE_SET", (2, 1), [mass(31, 5, "0.001")]),
+                                     ("두 번 적은 절점", ["*NODE", node(201, 9, 9, 9), node(202, 9, 9, 8), node(201, 9, 9, 7)], "*NODE", (3, 2), [node(202, 9, 9, 8), node(201, 9, 9, 7)])):
+        rc, o, _ = run(BASE + cards)
+        c = [x for x in run.rep["cards"] if x["keyword"] == kw][-1]
+        check("★%s — 파일에 남은 것만 옮긴 수로 센다" % name, (c["items"], c["written"]) == n and o.of(kw)[-1] == left and c["class"] == "dropped", (c, o.of(kw)[-1]))
     text = "%8d%16s%16.4f%16.4f"
     rc, o, _ = run(BASE + ["*NODE", text % (201, "1.x", 0, 0), node(202, 9, 9, 9)])
     check("★좌표가 수가 아닌 절점 줄 — 그 줄만 뺀다", o.of("*NODE")[1] == [node(202, 9, 9, 9)] and run.cls("*NODE", 1) == "dropped", o.of("*NODE"))
@@ -802,6 +1012,10 @@ def ledger(run):
     for name, more, want in (("명시", [], "approx"), ("암시", ["*CONTROL_IMPLICIT_GENERAL", f10(1, 0.1)], "dropped")):
         run(BASE + damp + more)
         check("%s 덱의 강성 비례 감쇠 — 모델만 옮기면 DT2MS 도 빠져 감쇠가 0 이 된다고 말한다" % name, run.cls("*DAMPING_PART_STIFFNESS") == want, run.why("*DAMPING_PART_STIFFNESS"))
+    for name, first_, last_ in (("뒤가 짧다", 5.0, 1.0), ("뒤가 길다", 1.0, 5.0)):
+        rc, o, rep = run(BASE + ["*CONTROL_TERMINATION", f10(first_), "*CONTROL_TERMINATION", f10(last_)])
+        n = [c for c in rep["cards"] if c["keyword"] == "*CONTROL_TERMINATION"]
+        check("★끝 시각이 여럿인 덱(%s) — 뒤의 것 하나만 남기고 말한다(starter 는 카드마다 /RUN 을 쓴다)" % name, [float(b[0]) for b in o.of("*CONTROL_TERMINATION")] == [last_] and [c["class"] for c in n] == ["approx"] * (len(n) - 1) + ["exact"], (o.of("*CONTROL_TERMINATION"), [c["class"] for c in n]))
     rc, o, rep = run(BASE, strict="true")
     check("strict — 근사가 있으면 rc 1 이고 파일이 없다", rc == 1 and o is None)
     for w, head in ((10, "*KEYWORD I10=Y"), (20, "*KEYWORD LONG=Y")):
@@ -821,7 +1035,7 @@ def main():
     root = tempfile.mkdtemp(prefix="koorm_export_or_")
     try:
         run = Run(os.path.abspath(sys.argv[1]), root)
-        for f in (mesh, curve, rigid, contact, parts, laminate, substitutes, viscous, loads, refs, forms, lost, ledger):
+        for f in (mesh, curve, rigid, contact, parts, laminate, substitutes, viscous, loads, refs, forms, variables, pointers, lost, ledger):
             f(run)
     finally:
         shutil.rmtree(root, ignore_errors=True)
