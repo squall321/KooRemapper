@@ -15,6 +15,7 @@
 usage: test_signed_include.py <KooRemapper 바이너리>
 """
 import itertools
+import json
 import os
 import re
 import shutil
@@ -45,9 +46,10 @@ def nid(x, y, z):
 
 
 def nodes(w, zs=(0, 1, 2), orphan=True):
+    # 좌표는 음수로 — 8 자리 번호와 붙어 폭을 틀리면 공백으로 갈라 읽어도 안 맞는다
     fmt = 20 if w == 20 else 16
-    L = [row(w, nid(x, y, z)) + "".join("%*.6f" % (fmt, c) for c in (x, y, z)) for z in zs for y in range(3) for x in range(3)]
-    return L + ([row(w, B + 900) + "".join("%*.6f" % (fmt, 9.0) for _ in range(3))] if orphan else [])
+    L = [row(w, nid(x, y, z)) + "".join("%*.9e" % (fmt, c - 3.0) for c in (x, y, z)) for z in zs for y in range(3) for x in range(3)]
+    return L + ([row(w, B + 900) + "".join("%*.9e" % (fmt, -9.0) for _ in range(3))] if orphan else [])
 
 
 def solids(w, bad=None):
@@ -132,6 +134,17 @@ def main():
             check("B 주 덱 %d 칸 · %s `%s` — rc 0 · 고아 하나만 지우고 쓰이는 27 개는 남는다" % (mw, tag, card % sign),
                   rc == 0 and left == used, (rc, len(left), errors(out)))
 
+        for mw, sign, iw in combos:
+            d = here()
+            put(d, "inc.k", ["*NODE"] + nodes(iw))
+            put(d, "m.k", [KW[mw], "*NODE", row(mw, 1) + "".join("%*.6f" % (20 if mw == 20 else 16, v) for v in (0, 0, 0)), "*ELEMENT_SOLID"] +
+                solids(mw) + cards(mw) + ["*INCLUDE %s" % sign, "inc.k", "*END"])
+            put(d, "c.yaml", ["model: m.k", "output: c.k", "mode: safe", "report: r.json"])
+            rc, out = run(binary, d, "cleanup-nodes", "c.yaml")
+            r = json.load(open(os.path.join(d, "r.json"), encoding="utf-8")) if os.path.exists(os.path.join(d, "r.json")) else {}
+            check("B 주 덱 %d 칸 · `*INCLUDE %s` 에 절점 — 지운 뒤의 상자에도 인클루드 절점이 든다(-9 ~ 0)" % (mw, sign),
+                  rc == 0 and [r.get(k, {}).get("min") for k in ("bbox_before", "bbox_after")] == [[-9.0] * 3] * 2, (rc, r.get("bbox_before"), r.get("bbox_after"), errors(out)))
+
         print("[C 한 파일로 펼쳐 쓰는 길 — 붙여 쓴 꼴도 폭 때문이라고 말하고 거절한다]")
         for tag, card in form.items():
             d = here()
@@ -165,6 +178,22 @@ def main():
             check("D 주 덱 %d 칸 · %s `%s` 에 절점 — split 이 한 파일 덱과 같은 새 절점 · 요소를 낸다 · 「단정하지 못한다」 없음" % (mw, tag, card % sign),
                   got[0][0] == got[1][0] == 0 and got[0][1] == [n for n in got[1][1] if n not in old] and got[0][1] and
                   got[0][2] == got[1][2] and "단정하지" not in got[0][3], [(g[0], len(g[1]), len(g[2]), errors(g[3])) for g in got])
+
+        for mw, sign, iw, head in ((8, "+", 20, []), (8, "+", 20, [KW[20]]), (10, "-", 8, [KW[20]])):
+            d = here()
+            shift = lambda rows: [l[:iw].replace("12345", "22345") + l[iw:] for l in rows]
+            put(d, "inc.k", head + ["*NODE"] + shift(nodes(iw)) + ["*ELEMENT_SOLID"] +
+                [row(iw, B + 10000001 + k, 2, *[nid(x + a, y + b, z + c) + 10000000 for a, b, c in CORNER])
+                 for k, (z, y, x) in enumerate(itertools.product(range(2), repeat=3))])
+            put(d, "m.k", [KW[mw], "*NODE"] + nodes(mw) + ["*ELEMENT_SOLID"] + solids(mw) + cards(mw) + ["*INCLUDE %s" % sign, "inc.k", "*END"])
+            put(d, "a.yaml", op)
+            rc, out = run(binary, d, "assemble", "a.yaml")
+            p = os.path.join(d, "a.k")
+            new = [i for kw in ("*NODE", "*ELEMENT_SOLID") for i in first_ints(p, kw, mw) if i not in old and i > B + 8] if rc == 0 else []
+            low = {"*NODE": B + 10000900, "*ELEMENT_SOLID": B + 10000008}
+            check("D 주 덱 %d 칸 · `*INCLUDE %s` 의 요소 · 절점 번호 위로 새 번호를 낸다%s — 「단정하지 못한다」 없음" % (mw, sign, "(그 파일에 제 `*KEYWORD LONG=Y`)" if head else ""),
+                  rc == 0 and new and "단정하지" not in out and
+                  all(i > low[kw] for kw in low for i in first_ints(p, kw, mw) if i not in old and i > B + 8), (rc, sorted(new)[:4], errors(out)))
 
         print("[E 중첩 · 그 파일 안의 접미사 · 다음 인클루드]")
         d = here()
