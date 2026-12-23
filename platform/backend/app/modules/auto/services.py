@@ -11,6 +11,8 @@
   「auto_* 만 모두 읽기」).
 - 낸 사람의 읽기 — 자동 실행을 낸 사람(created_by)은 그 실행 세션의 리포트 · 잡 · 파일을 읽는다(`submitted_run_sessions` — 사용자 결정
   12-03 「낸 사람에게 그 리포트 읽기」). 실행 세션은 비공개 그대로다.
+- `ready.main_deck`(선택 칸 · 사용자 결정 12-23) — 다른 입력 덱이 부르지 않는 덱이 딱 하나일 때만 그 파일 이름. 둘 이상이거나 못 정하면 칸이 없다.
+  `deck_ready` 의 뜻(덱 꼴 파일이 정확히 하나)은 그대로다.
 - 계약 v1.2 — 준비 키 `final`(이월 파생 세션이 초안이면 거짓 — review 가 남았거나 새 파트가 빠졌다 · 그 밖은 늘 참 — 칸을 비우지
   않는다)과 선택 칸 `lineage` {derived_from, state, plan_key, kind}(파생 세션만 — 정보 칸 · kind 는 carryover · variant). 파생 세션의 묶음 · 옛 덱은 종류 carryover 라 입력 지문에 들지 않는다(DF-RL1).
 """
@@ -109,6 +111,17 @@ def file_sha256(f: SessionFile) -> str | None:
     return f.sha256
 
 
+def main_deck(files: list[SessionFile]) -> str | None:
+    """다른 입력 덱이 인클루드로(여러 겹이어도) 부르지 않는 덱이 **딱 하나**면 그 이름 — 둘 이상이거나 못 정하면 None(사용자 결정 12-23).
+
+    덱을 열지 않는다 — 올릴 때 잰 `meta.includes` 만 본다. 그 정보가 없는 덱이 부르는 덱은 불린 줄 모르므로 둘 이상이 남아 None 이 된다."""
+    from app.modules.sessions.services import pulled_in   # 세션 서비스가 이 모듈을 부른다
+    decks = [f.filename for f in files if is_deck(f.filename)]
+    called = {n for d in decks for n in pulled_in(files, d) if n != d}
+    top = [d for d in decks if d not in called]
+    return top[0] if len(top) == 1 else None
+
+
 def subject(s: Session) -> dict:
     return {"project": s.task_key or None, "revision": s.dev_rev or None, "refs": {"dynaforge": s.id}}
 
@@ -149,6 +162,8 @@ async def changes(db, user: User, *, since: str | None, limit: int) -> dict:
                 "ready": {"deck_ready": sum(1 for f in files if is_deck(f.filename)) == 1,
                           "final": not (d is not None and d.get("state") == "draft")},
                 "updated_at": zulu(changed_at), "title": s.name}
+        if deck := main_deck(files):
+            item["ready"]["main_deck"] = deck
         if links(s):
             item["links"] = links(s)
         if d is not None:

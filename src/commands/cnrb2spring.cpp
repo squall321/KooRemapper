@@ -384,7 +384,8 @@ static CgUsedIds cg_scanUsedIds(const std::vector<std::string>& lines) {
                 kind = KooRemapper::parseElementKeyword(tr).family == KooRemapper::ElemFamily::NONE ? ELEM : NONE;
             else if (up.rfind("*PART", 0) == 0)               kind = PART;
             else if (up.rfind("*SECTION_", 0) == 0)           kind = SECT;
-            else if (up.rfind("*DEFINE_CURVE", 0) == 0)       kind = CURVE;
+            // 곡선 · 표 · 함수는 번호를 나눈다(Vol_I 17-98 · 17-116)
+            else if (up.rfind("*DEFINE_CURVE", 0) == 0 || up.rfind("*DEFINE_TABLE", 0) == 0 || up.rfind("*DEFINE_FUNCTION", 0) == 0) kind = CURVE;
             else if (up.rfind("*DEFINE_COORDINATE", 0) == 0)  kind = COORD;
             else                                              kind = NONE;
             coordPaired = (kind == COORD && up.find("_SYSTEM") != std::string::npos);

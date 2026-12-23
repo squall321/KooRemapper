@@ -53,6 +53,7 @@ struct SqueezeConfig {
     double E = 0.0;       // Optional override Young's modulus
     double nu = 0.0;      // Optional override Poisson's ratio
     SqueezeRelaxConfig relax;
+    double swellingTime = 0.0;   // swelling 의 온도를 0 에서 1 로 올리는 시간(0 = 안 적음 — 덱의 해석 종료 시간)
     bool strainMode = false; // true = write *INITIAL_STRAIN_SOLID (no material needed)
     std::vector<std::string> warnings;   // 읽다 본 모르는 키(D12 — 경고 한 줄씩 · rc 그대로) — runSqueeze 가 낸다
 

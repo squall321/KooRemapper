@@ -188,7 +188,7 @@ async def test_promote_builds_one_child_session_per_fingerprint(db):
             [(got["session_id"], None, False), (second, None, False)])
         # auto_changes 에 한 줄 — 입력 덱 하나 · 계보 칸
         items = [i for i in (await auto.changes(db, u, since=None, limit=500))["items"] if i["subject"]["refs"]["dynaforge"] == got["session_id"]]
-        assert items[0]["ready"] == {"deck_ready": True, "final": True} and items[0]["lineage"]["plan_key"] == FP
+        assert items[0]["ready"] == {"deck_ready": True, "final": True, "main_deck": items[0]["inputs"][0]["name"]} and items[0]["lineage"]["plan_key"] == FP
         # 거절 — variant 가 아닌 파일 · 기준 세션에 없는 인클루드를 가리키는 후보 · 남의 세션
         assert (await _call(u, "POST", f"/sessions/{base.id}/variants/{fs['out.k'].id}/promote")).status_code == 404
         inc = await _call(u, "POST", f"/sessions/{base.id}/variants/{fs['variants/a1b2c3d4e5f6/inc.k'].id}/promote")

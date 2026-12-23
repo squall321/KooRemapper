@@ -53,7 +53,7 @@ bash run.sh          # ex01~ex05 를 한 번에 (KOOREMAPPER_BIN 으로 실행 �
 |------|---------|--------------|-----------|-------------|
 | **응력** (기본) | `eps_x/y/z` | 필수 | O | `*INITIAL_STRESS_SOLID` |
 | **변형률** | `eps_x/y/z` + `strain_mode: true` | 불필요 | O | `*INITIAL_STRAIN_SOLID` |
-| **열팽창** | `swelling` | K-파일 *MAT 필수 | X | `*MAT_ADD_THERMAL_EXPANSION` + `*INITIAL_TEMPERATURE_NODE` |
+| **열팽창** | `swelling` | K-파일 *MAT 필수 | X | `*MAT_ADD_THERMAL_EXPANSION` + `*LOAD_THERMAL_VARIABLE_NODE` |
 
 ---
 
@@ -183,19 +183,21 @@ swelling: 0.03 (3% 팽윤)
       │
       ▼  노드 이동 없음 (기하 유지)
    *MAT_ADD_THERMAL_EXPANSION (CTE = 0.03)
-   *INITIAL_TEMPERATURE_NODE (T = 1.0)
+   *LOAD_THERMAL_VARIABLE_NODE (온도 0 → 1, 시간 = swelling_time 또는 해석 끝 시간)
       │
       ▼  LS-DYNA 해석
-   ΔT=1 × CTE=0.03 → 3% 열팽창 자동 적용
+   ΔT=1 × CTE=0.03 → 축마다 3 % 팽창(부피로는 약 9.3 %)
 ```
 
 ```yaml
 parts:
   - pid: 1
-    swelling: 0.03    # 3% 등방 팽윤
+    swelling: 0.03    # 축마다 3 % 팽윤
 
   - pid: 2
-    swelling: 0.05    # 5% 팽윤
+    swelling: 0.05    # 축마다 5 % 팽윤
+
+swelling_time: 1.0    # 온도를 0 에서 1 로 올리는 시간 — 없으면 덱의 해석 끝 시간
 
 # 카드의 첫 칸에는 파트의 PID 를 적는다
 ```
@@ -205,16 +207,23 @@ parts:
 *MAT_ADD_THERMAL_EXPANSION
 $#     pid      lcid      mult     lcidy     multy
          1         0      0.03         0         0
-*INITIAL_TEMPERATURE_NODE
-$#     nid      temp       loc
-      1001       1.0         0
-      1002       1.0         0
+*DEFINE_CURVE
+$#    lcid      sidr       sfa       sfo      offa      offo    dattyp
+         1         0       1.0       1.0       0.0       0.0         0
+    0.0000000000E+00    0.0000000000E+00
+    1.0000000000E+00    1.0000000000E+00
+    1.0000000000E+01    1.0000000000E+00
+*LOAD_THERMAL_VARIABLE_NODE
+$#     nid        ts        tb      lcid
+      1001       1.0       0.0         1
+      1002       1.0       0.0         1
       ...
 ```
 
 **제약사항:**
 - 한 파트에 `swelling`과 `eps_x/y/z` 동시 사용 불가
 - LS-DYNA 해석에는 그 파트의 `*MAT` 카드가 있어야 한다(열팽창 카드는 PID 로 걸려 MID 를 쓰지 않는다)
+- `swelling_time` 도 해석 끝 시간도 없거나 덱에 `*LOAD_THERMAL_…` 가 이미 있으면 온도 하중을 쓰지 않는다 — `[WARN]` 이 까닭을 말하고 그 덱은 부풀지 않는다
 - `dynain` 파일에는 포함되지 않음 (카드가 직접 `.k` 파일에 삽입)
 
 ---
@@ -297,7 +306,9 @@ parts:
     eps_z:  0.0           # z 방향
 
     # [열팽창 모드] swelling 지정 — eps와 동시 사용 불가
-    # swelling: 0.03      # 등방 팽윤율 (3%)
+    # swelling: 0.03      # 등방 팽윤율 (축마다 3 %)
+
+swelling_time: 1.0        # swelling 온도를 0 에서 1 로 올리는 시간 (생략하면 해석 끝 시간)
 
 # ── 재료 (응력 모드 전용, 선택) ─────────────────────────────────
 material:
@@ -361,7 +372,7 @@ KooRemapper squeeze bearing.k bearing_squeeze.yaml bearing_out
 
 ```bash
 KooRemapper squeeze battery.k battery_swell.yaml battery_out
-# → battery_out.k (MAT_ADD_THERMAL_EXPANSION + INITIAL_TEMPERATURE_NODE)
+# → battery_out.k (MAT_ADD_THERMAL_EXPANSION + LOAD_THERMAL_VARIABLE_NODE)
 # LS-DYNA 해석 시 팽윤 자동 적용
 ```
 

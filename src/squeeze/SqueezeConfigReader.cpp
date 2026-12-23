@@ -54,7 +54,7 @@ void SqueezeConfigReader::readInto(const std::string& yamlContent, SqueezeConfig
     Section section = Section::NONE;
     bool inPartItem = false;
     // D12(2026-12-03) — 구역마다 아는 키 표(아래 분기가 읽는 그대로). 모르는 키는 경고 한 줄 · rc 그대로
-    YamlKeyGuard topG("squeeze", {"parts", "material", "relax", "strain_mode"});
+    YamlKeyGuard topG("squeeze", {"parts", "material", "relax", "strain_mode", "swelling_time"});
     YamlKeyGuard partG("squeeze", {"pid", "eps_x", "eps_y", "eps_z", "swelling"});
     YamlKeyGuard matG("squeeze", {"E", "nu"});
     YamlKeyGuard relaxG("squeeze", {"enabled", "level", "mode", "drterm", "endtime", "d3drlf", "nrcyck", "drtol", "drfctr",
@@ -116,6 +116,10 @@ void SqueezeConfigReader::readInto(const std::string& yamlContent, SqueezeConfig
                 warnKey(topG, key, "");   // D12
                 if (key == "strain_mode")
                     config.strainMode = (val == "true" || val == "yes" || val == "1");
+                else if (key == "swelling_time") {
+                    config.swellingTime = yamlReal("swelling_time", val);
+                    if (config.swellingTime <= 0.0) throw std::runtime_error("swelling_time 은 0 보다 커야 한다 — 온도를 0 에서 1 로 올리는 시간이다: " + val);
+                }
             }
             section = Section::NONE;
             inPartItem = false;
