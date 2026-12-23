@@ -1366,7 +1366,8 @@ loads:
    invariants={"box_loaded.k": {"keywords": ["*LOAD_SEGMENT_SET", "*DEFINE_CURVE"]}},
    notes=["part 에 덱에 없는 파트 번호를 적으면 rc 1 · 출력 없음(2026-12-22 — 전엔 면이 없다는 경고 뒤 하중 없는 덱을 rc 0 으로 냈다)",
           "mode: pressure | normal_pressure(direction 없이 노출면 전체) | force(총 힘 N 을 투영면적으로 나눠 압력화)",
-          "select: direction(법선과 direction 사이 angle 이내 면) | tied(이 파트가 든 tied 접촉의 면 — 이 파트 쪽만) | set(기존 *SET_SEGMENT, set_id 필요)",
+          "★적은 방향의 면만(2026-12-23 · 사용자 결정) — 솔리드 · 두께 셸은 바깥 법선이 direction 과 angle 안인 면만 고른다([0, 0, 1] 은 윗면 · [0, 0, -1] 은 아랫면). 셸은 감김에 따라 법선이 뒤집힐 수 있어 양쪽을 본다. 맞는 면이 없으면 rc 1 · 출력 없음 — 반대 방향의 면 수도 말한다(전엔 마주 보는 두 면을 다 골라 압력의 합이 0 이었고 총 힘은 절반만 걸렸다 · 맞는 면이 없으면 하중 없는 덱을 rc 0). 양의 압력은 고른 면을 안쪽 — direction 의 반대쪽 — 으로 누른다",
+          "select: direction(바깥 법선이 direction 과 angle 안인 면) | tied(이 파트가 든 tied 접촉의 면 — 이 파트 쪽만) | set(기존 *SET_SEGMENT, set_id 필요)",
           "★select: tied 는 접촉 · 세트를 contact op 과 같은 정본으로 읽는다(_MPP · 파트 세트 · LONG · + - % · 콤마) · contact_id 는 ID 카드의 CID",
           "  (그 CID 가 없으면 덱에서 몇째 *CONTACT) · 없는 번호 · tied 가 아닌 접촉 · 면 0 개는 rc 1(2026-12-22 — 전엔 면 0 개인 세트를 rc 0 으로 냈다)",
           "★제 파트 쪽만(2026-12-23 · 사용자 결정) — 세그먼트 세트로 걸린 tied 접촉은 두 세트 가운데 part 로 적은 파트의 면에만 건다(압력 10 이면 합이 -10). "
@@ -1396,7 +1397,8 @@ boundaries:
    invariants={"box_bc.k": {"keywords": ["*BOUNDARY_SPC_SET", "*SET_NODE"]}},
    notes=["part 에 덱에 없는 파트 번호를 적으면 rc 1 · 출력 없음(2026-12-22 — 전엔 면이 없다는 경고 뒤 구속 없는 덱을 rc 0 으로 냈다)",
           "dof: x y z xy xyz all ...",
-          "select: direction(법선과 direction 사이 angle 이내 면) | all(파트 노출면 전체) | set(기존 *SET_NODE, set_id 필요) "
+          "★적은 방향의 면만(2026-12-23 · 사용자 결정) — 솔리드 · 두께 셸은 바깥 법선이 direction 과 angle 안인 면만 고른다([0, 0, 1] 은 윗면 · [0, 0, -1] 은 아랫면). 셸은 감김에 따라 법선이 뒤집힐 수 있어 양쪽을 본다. 맞는 면이 없으면 rc 1 · 출력 없음 — 반대 방향의 면 수도 말한다(전엔 마주 보는 두 면을 다 골라 반대쪽 면까지 구속했다 · 맞는 면이 없으면 구속 없는 덱을 rc 0)",
+          "select: direction(바깥 법선이 direction 과 angle 안인 면) | all(파트 노출면 전체) | set(기존 *SET_NODE, set_id 필요) "
           "— load 의 select(direction|set|tied)와 값이 다르다",
           "output 은 필수 — 빼면 예전엔 model 자리에 그대로 덮어썼다(rc 0). 2026-11-07 부터 rc 1",
           "항목의 키는 어느 줄에 두어도 같게 읽는다(2026-12-13) — 대시 줄(- direction: …)도. 예전엔 대시 줄에서 몇 키만 읽어 첫 줄의 direction · curve · angle 을 말없이 버렸다(boundary 는 방향 영벡터로 면을 골랐다)",
@@ -1428,6 +1430,7 @@ rbe:
    notes=["part 에 덱에 없는 파트 번호를 적으면 rc 1 · 출력 없음(2026-12-22 — 전엔 면이 없다는 경고 뒤 강체 요소 없는 덱을 rc 0 으로 냈다)",
           "mode: spider(면 전체 중심 1개) | face(면마다)",
           "select: direction | all(파트 노출면 전체) — boundary 와 달리 set 은 없다",
+          "★적은 방향의 면만(2026-12-23 · 사용자 결정) — 솔리드 · 두께 셸은 바깥 법선이 direction 과 angle 안인 면만 고른다([0, 0, 1] 은 윗면 · [0, 0, -1] 은 아랫면). 셸은 감김에 따라 법선이 뒤집힐 수 있어 양쪽을 본다. 맞는 면이 없으면 rc 1 · 출력 없음 — 반대 방향의 면 수도 말한다(전엔 마주 보는 두 면을 다 골라 반대쪽 면까지 묶었다 · 맞는 면이 없으면 강체 요소 없는 덱을 rc 0)",
           "output 은 필수 — 빼면 예전엔 model 자리에 그대로 덮어썼다(rc 0). 2026-11-07 부터 rc 1",
           "항목의 키는 어느 줄에 두어도 같게 읽는다(2026-12-13) — 대시 줄(- direction: …)도. 예전엔 대시 줄에서 몇 키만 읽어 첫 줄의 direction · curve · angle 을 말없이 버렸다",
           "direction 는 괄호 목록 꼴로 수 셋([x, y, z]) — 괄호가 아니거나 빈 목록 · 원소 수가 틀리면 「direction 를 수 목록으로 읽지 못했다」 rc 1(2026-12-13 · 사용자 결정 Q5 · YAML null(key: · ~)도 rc 1 — 전엔 말없이 버렸다)",

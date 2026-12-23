@@ -638,14 +638,14 @@ def main():
         open(os.path.join(d, "a.yaml"), "w").write("base_model: h.k\noutput: h20\noperations:\n  - type: hex20\n")
         run(binary, d, "assemble", "a.yaml")
         h20 = parse(os.path.join(d, "h20.k"))
-        mids = {n for n in h20[0] if n not in nodes and abs(h20[0][n][2] - 5.0) > 1e-9}   # 윗면 · 바닥 면 모서리의 중간절점
+        mids = {n for n in h20[0] if n not in nodes and h20[0][n][2] < 1e-9}   # 바닥 면 모서리의 중간절점(-z 를 향하는 면만 고른다 — 2026-12-23)
         open(os.path.join(d, "b.yaml"), "w").write("model: h20.k\noutput: bc.k\nboundaries:\n  - part: 1\n    dof: xyz\n    direction: [0, 0, -1]\n"
                                                     "    select: direction\n    angle: 30.0\n")
         rc, con = run(binary, d, "boundary", "b.yaml")
         o = parse(os.path.join(d, "bc.k")) if rc == 0 else ({}, {}, {}, {})
         sm = list(o[1].values())
-        check("K-12a 20 절점 덱 boundary — SPC 세트에 고른 면의 중간절점 %d 개(코너 18 + 중간 · 글 「2차 중간절점 24 포함」)" % len(mids),
-              rc == 0 and len(sm) == 1 and mids <= set(sm[0]) and len(sm[0]) == 18 + len(mids) and "(2차 중간절점 24 포함)" in con, (rc, con[-400:]))
+        check("K-12a 20 절점 덱 boundary — SPC 세트에 고른 면의 중간절점 %d 개(코너 9 + 중간 · 글 「2차 중간절점 12 포함」)" % len(mids),
+              rc == 0 and len(sm) == 1 and mids <= set(sm[0]) and len(mids) == 12 and len(sm[0]) == 9 + 12 and "(2차 중간절점 12 포함)" in con, (rc, con[-400:]))
         for ty in ("rbe2", "rbe3"):
             open(os.path.join(d, ty + ".yaml"), "w").write("model: h20.k\noutput: %s.k\nrbe:\n  - part: 1\n    select: direction\n    direction: [0, 0, -1]\n"
                                                          "    angle: 30.0\n    type: %s\n    mode: spider\n" % (ty, ty))
@@ -662,10 +662,10 @@ def main():
                 sf = list(of[1].values())
                 got = set().union(*[set(v) for v in sf]) if sf else set()
                 check("K-12e rbe2 face — 면마다 CNRB 세트 %d 개 · 모두 합치면 고른 면의 중간절점 %d 개가 든다 · 세트마다 중간절점 4" % (len(sf), len(mids)),
-                      rcf == 0 and len(sf) == 8 and mids <= got and all(len(set(v) & mids) == 4 for v in sf), (rcf, conf[-400:]))
+                      rcf == 0 and len(sf) == 4 and mids <= got and all(len(set(v) & mids) == 4 for v in sf), (rcf, conf[-400:]))
             else:
-                check("K-12c rbe3 — 경고 「rbe3(PID 1)의 독립 절점에 고른 면의 2차 중간절점 24 개를 넣지 않았다」",
-                      rc == 0 and "rbe3(PID 1)의 독립 절점에 고른 면의 2차 중간절점 24 개를 넣지 않았다" in con, (rc, con[-400:]))
+                check("K-12c rbe3 — 경고 「rbe3(PID 1)의 독립 절점에 고른 면의 2차 중간절점 12 개를 넣지 않았다」",
+                      rc == 0 and "rbe3(PID 1)의 독립 절점에 고른 면의 2차 중간절점 12 개를 넣지 않았다" in con, (rc, con[-400:]))
         text, nodes, els, bottom = deck("quad", cards=False)
         open(os.path.join(d, "q.k"), "w").write(text)
         open(os.path.join(d, "q8.yaml"), "w").write("base_model: q.k\noutput: q8\noperations:\n  - type: quad8\n")

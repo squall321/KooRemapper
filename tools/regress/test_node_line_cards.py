@@ -386,7 +386,7 @@ def part_f(b, d):
     rc, out, o = restack("rj", ["*INCLUDE", "rj_inc.k"], 3, extra_files=[("rj_inc.k", ["*KEYWORD", "*BOUNDARY_SPC_NODE", "%10d%10d%10d" % (67, 0, 1), "*END"])])
     check("F-20 restack 은 인클루드 안의 그 밖의 카드(SPC)를 읽지 않고 「읽지 않았습니다」 로 rc 1(제 규칙 그대로 — 12-22 는 세 op 의 것)",
           rc == 1 and "*INCLUDE (left)" in out and "*BOUNDARY_SPC_NODE (manual)" not in out, out[-400:])
-    # 같은 실행의 앞 op 이 지은 보간 구속(rbe3 — 옆면 절점) — 뒤 restack 이 지운다
+    # 같은 실행의 앞 op 이 지은 보간 구속(rbe3 — +x 옆면 절점) — 뒤 restack 이 지운다(-x 쪽 절점 67 … 은 들지 않는다)
     for nl, tag in ((3, "셋"), (2, "둘")):
         layers = RL.restack_yaml("x", "y", nl).split("layers:\n")[1]
         open(os.path.join(d, "rr.yaml"), "w").write(
@@ -399,7 +399,7 @@ def part_f(b, d):
         rc2, out2 = RL.run(b, d, "info", "rr%d.k" % nl, "--strict")
         if nl == 3:
             check("F-10 ★rbe3 → restack %s — 앞 op 이 지은 보간 구속의 지운 절점을 말하고 rc 1 · 파일을 쓰지 않는다(2026-12-23)" % tag,
-                  not os.path.exists(o) and rc == 1 and "보간 구속" in out and "절점 67" in out, (rc, out[-500:]))
+                  not os.path.exists(o) and rc == 1 and "보간 구속" in out and "지운 절점 77, 88, 99, 110, 121, 132\n" in out, (rc, out[-500:]))
         else:
             check("F-11 rbe3 → restack %s — 같은 자리 새 절점으로 바뀌어 rc 0 · 산출이 --strict 를 지난다" % tag, bool(has) and rc == 0 and rc2 == 0,
                   (rc, rc2, out[-300:], out2[-300:]))

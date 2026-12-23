@@ -1137,7 +1137,7 @@ static bool printLegacyHelp(ConsoleOutput& console, const std::string& helpCmd) 
         console.println("    - part: 1");
         console.println("      mode: pressure          # pressure | normal_pressure | force");
         console.println("      value: 1.0              # Load magnitude ([MPa], force mode: [N])");
-        console.println("      direction: [0, 0, 1]    # Load direction vector (normal_pressure 외 필수)");
+        console.println("      direction: [0, 0, 1]    # Picks the faces whose outward normal points this way (normal_pressure 외 필수)");
         console.println("      select: direction        # direction | tied | set");
         console.println("      angle: 45.0             # Face selection angle tolerance");
         console.println("      curve:                   # Optional time-load curve");
@@ -1151,7 +1151,7 @@ static bool printLegacyHelp(ConsoleOutput& console, const std::string& helpCmd) 
         console.println("  force            Total force [N] spread over projected area");
         std::cout << "\n";
         console.println("Select modes:");
-        console.println("  direction  Face normals within angle of direction vector (default)");
+        console.println("  direction  Outward face normals within angle of direction vector (default; shells: either side)");
         console.println("  tied       Faces participating in tied contact (contact_id: CID, optional)");
         console.println("  set        Existing *SET_SEGMENT (set_id: required)");
     } else if (helpCmd == "boundary") {
@@ -1172,7 +1172,7 @@ static bool printLegacyHelp(ConsoleOutput& console, const std::string& helpCmd) 
         console.println("      set_id: 0                # select: set only — existing *SET_NODE ID (required)");
         std::cout << "\n";
         console.println("Select modes:");
-        console.println("  direction  Face normals within angle of direction vector (default)");
+        console.println("  direction  Outward face normals within angle of direction vector (default; shells: either side)");
         console.println("  all        All exposed faces of the part (direction is ignored)");
         console.println("  set        Existing *SET_NODE (set_id: required)");
         console.println("  (rbe accepts direction | all only — set exists for boundary)");

@@ -19406,25 +19406,83 @@ static std::vector<LdFaceInfo> ld_buildFaceInfo(
     return infos;
 }
 
-// Filter faces by direction+angle tolerance
+// 면마다 바깥이 어느 쪽인가 — +1 감김의 법선 쪽 · -1 그 반대쪽 · 0 정하지 못한다(셸의 면 · 주인 요소를 못 찾은 면 · 양쪽에 요소가 있는 면).
+// 그 면을 가진 솔리드의 중심에서 면 중심으로 가는 쪽이 바깥이다(offset 의 `selectSolidFacesAlong` 과 같은 셈) — 요소 번호 차례에 기대지 않는다. 두께 셸은 육면체 ·
+// 쐐기로 담겨 솔리드와 같다(닫힌 몸이라 면마다 바깥이 하나다). 두께 0 인 응집 요소는 중심이 면 위에 있어 그 요소 면의 감김을 따른다. pid 0 은 모든 파트
+static std::vector<int> ld_outwardSigns(const std::vector<LdFaceInfo>& infos, const KooRemapper::Mesh& mesh, int pid) {
+    std::vector<int> sign(infos.size(), 0), rank(infos.size(), 0);   // rank 2 요소의 면 · 1 요소의 면을 나눠 적은 세그먼트
+    std::unordered_map<int, std::vector<size_t>> byNode;             // 면의 첫 절점 → 면
+    for (size_t i = 0; i < infos.size(); ++i) byNode[infos[i].nodeIds[0]].push_back(i);
+    for (const auto& [eid, e] : mesh.getElements()) {
+        if ((pid > 0 && e.partId != pid) || e.type == ElementType::QUAD4) continue;
+        for (size_t k = 0; k < e.nodeIds.size(); ++k) {
+            const int first = e.nodeIds[k];
+            if (first <= 0 || std::find(e.nodeIds.begin(), e.nodeIds.begin() + k, first) != e.nodeIds.begin() + k) continue;   // 겹쳐 적은 꼭짓점은 한 번
+            const auto at = byNode.find(first);
+            if (at == byNode.end()) continue;
+            for (size_t i : at->second) {
+                const LdFaceInfo& f = infos[i];
+                if (!std::all_of(f.nodeIds.begin(), f.nodeIds.begin() + f.nVerts, [&](int n) { return std::find(e.nodeIds.begin(), e.nodeIds.end(), n) != e.nodeIds.end(); })) continue;
+                int r = 1, s = 0;
+                for (int fi : e.getValidFaceIndices()) {
+                    const auto fn = e.getFaceNodeIds(fi);
+                    const std::array<int,4> winding = {fn[0], fn[1], fn[2], fn[3]};
+                    if (topo::faceKey(winding) != topo::faceKey(f.nodeIds)) continue;
+                    r = 2;
+                    const auto own = ld_buildFaceInfo({winding}, mesh);
+                    if (!own.empty()) s = ld_dot(own[0].normal, f.normal) < 0.0 ? -1 : 1;
+                }
+                double out[3] = {0, 0, 0};   // 요소 중심 → 면 중심
+                int n = 0;
+                for (int nid : e.nodeIds) {
+                    const auto* nd = nid > 0 ? mesh.getNode(nid) : nullptr;
+                    if (!nd) continue;
+                    out[0] -= nd->position.x; out[1] -= nd->position.y; out[2] -= nd->position.z;
+                    ++n;
+                }
+                for (int a = 0; a < 3; ++a) out[a] = out[a] / std::max(n, 1) + f.centroid[a];
+                const double d = ld_dot(out, f.normal);
+                if (std::abs(d) > 1e-6 * std::sqrt(f.area)) s = d < 0.0 ? -1 : 1;
+                if (r > rank[i]) { rank[i] = r; sign[i] = s; }
+                else if (r == rank[i] && s != sign[i]) sign[i] = 0;
+            }
+        }
+    }
+    return sign;
+}
+
+// direction 과 angle 안에 드는 면 — 솔리드 · 두께 셸은 바깥 법선이 그 방향을 향하는 면만, 바깥을 모르는 면(셸)은 법선의 양쪽을 본다(사용자 결정 2026-12-23 「적은 방향의
+// 면만」 — 예전엔 모두 |법선 · 방향| 이라 마주 보는 두 면을 다 골라 압력의 합이 0 이었다)
 static std::vector<int> ld_filterByDirection(
         const std::vector<LdFaceInfo>& infos,
-        const double dir[3], double angleTolDeg) {
+        const double dir[3], double angleTolDeg, const KooRemapper::Mesh& mesh, int pid) {
     std::vector<int> indices;
     double dirMag = ld_mag(dir);
     if (dirMag < 1e-30) return indices;
     double udir[3] = {dir[0]/dirMag, dir[1]/dirMag, dir[2]/dirMag};
     double cosLimit = std::cos(angleTolDeg * 3.14159265358979323846 / 180.0);
 
+    const auto sign = ld_outwardSigns(infos, mesh, pid);
     for (int i = 0; i < (int)infos.size(); ++i) {
-        double dot = ld_dot(infos[i].normal, udir);
-        // Select faces whose normals are within angle tolerance of the direction
-        // Use absolute dot to catch both orientations
-        if (std::abs(dot) >= cosLimit) {
+        const double dot = ld_dot(infos[i].normal, udir);
+        if (std::clamp(sign[i] == 0 ? std::abs(dot) : sign[i] * dot, -1.0, 1.0) >= cosLimit) {
             indices.push_back(i);
         }
     }
     return indices;
+}
+
+// direction 에 맞는 면이 없는 까닭 — 반대 방향에 면이 있으면 부호를 거꾸로 적었기 쉬워 그 수를 함께 말한다. what 은 「파트 1 의 겉면」 꼴
+static std::string ld_noFaceWhy(const std::string& what, const std::vector<LdFaceInfo>& infos, const double dir[3], double angle,
+                                const KooRemapper::Mesh& mesh, int pid) {
+    const double back[3] = {-dir[0], -dir[1], -dir[2]};
+    const size_t opposite = ld_filterByDirection(infos, back, angle, mesh, pid).size();
+    std::ostringstream o;
+    o << what << " " << infos.size() << " 개 가운데 direction (" << dir[0] << ", " << dir[1] << ", " << dir[2] << ") 을 향하는 면이 없다(각 " << angle
+      << "° 안 · 솔리드는 바깥 법선으로 본다";
+    if (opposite > 0) o << " · 반대 방향에는 " << opposite << " 개";
+    o << ")";
+    return o.str();
 }
 
 // Resolve part name -> PID from rawLines
@@ -19817,10 +19875,10 @@ bool ModelAssembler::applyLoad(const LoadOperation& op) {
 
         } else if (lc.select == "tied") {
             readContacts();
-            LdTied tied = ld_tiedFaces(deckContacts, tiedSets, baseMesh_, pid, lc.contactId);
+            LdTied tied = ld_tiedFaces(deckContacts, tiedSets, *faces, pid, lc.contactId);
             // Also scan addedKeywordBlocks_ for contacts created in same pipeline
             if (!tied.hit && !newContacts.empty()) {
-                LdTied more = ld_tiedFaces(newContacts, tiedSets, baseMesh_, pid, lc.contactId);
+                LdTied more = ld_tiedFaces(newContacts, tiedSets, *faces, pid, lc.contactId);
                 if (more.hit) tied = std::move(more);
             }
             if (!tied.faces.empty()) {
@@ -19843,16 +19901,16 @@ bool ModelAssembler::applyLoad(const LoadOperation& op) {
             // Apply direction+angle filter on tied segments
             selectedFaceInfos = ld_buildFaceInfo(selectedFaces, *faces);
             if (hasDirection) {
-                auto indices = ld_filterByDirection(selectedFaceInfos, dir, lc.angle);
-                if (indices.empty() && !ld_filterByDirection(ld_buildFaceInfo(tied.others, baseMesh_), dir, lc.angle).empty()) {
+                auto indices = ld_filterByDirection(selectedFaceInfos, dir, lc.angle, *faces, pid);
+                if (indices.empty() && !ld_filterByDirection(ld_buildFaceInfo(tied.others, *faces), dir, lc.angle, *faces, 0).empty()) {
                     errorMessage_ = "load: select: tied — direction 에 맞는 면이 접촉의 다른 파트 쪽에만 있다(파트 " + std::to_string(pid) +
                                     " 쪽 면 " + std::to_string(selectedFaces.size()) + " 개는 맞지 않는다). 하중을 걸 면이 없어 출력 파일을 쓰지 않았습니다";
                     return false;
                 }
                 if (indices.empty()) {
-                    std::cout << "[load] WARNING: No segments match direction filter for PID="
-                              << pid << ", skipping\n";
-                    continue;
+                    errorMessage_ = "load: select: tied — " + ld_noFaceWhy("tied 접촉에 든 파트 " + std::to_string(pid) + " 쪽 면", selectedFaceInfos, lc.direction, lc.angle, *faces, pid) +
+                                    ". 하중을 걸 면이 없어 출력 파일을 쓰지 않았습니다";
+                    return false;
                 }
                 std::vector<std::array<int,4>> filtered;
                 std::vector<LdFaceInfo> filteredInfos;
@@ -19868,16 +19926,16 @@ bool ModelAssembler::applyLoad(const LoadOperation& op) {
             // direction mode (default)
             auto allFaces = ld_extractSurface(*faces, pid);
             if (allFaces.empty()) {
-                std::cout << "[load] WARNING: No surface faces found for PID=" << pid << "\n";
-                continue;
+                errorMessage_ = "load: 파트 " + std::to_string(pid) + " 의 겉면을 찾지 못했다(솔리드 · 셸 요소가 없다). 하중을 걸 면이 없어 출력 파일을 쓰지 않았습니다";
+                return false;
             }
             auto allInfos = ld_buildFaceInfo(allFaces, *faces);
             if (hasDirection) {
-                auto indices = ld_filterByDirection(allInfos, dir, lc.angle);
+                auto indices = ld_filterByDirection(allInfos, dir, lc.angle, *faces, pid);
                 if (indices.empty()) {
-                    std::cout << "[load] WARNING: No segments match direction filter for PID="
-                              << pid << ", skipping\n";
-                    continue;
+                    errorMessage_ = "load: " + ld_noFaceWhy("파트 " + std::to_string(pid) + " 의 겉면", allInfos, lc.direction, lc.angle, *faces, pid) +
+                                    ". 하중을 걸 면이 없어 출력 파일을 쓰지 않았습니다";
+                    return false;
                 }
                 for (int idx : indices) {
                     selectedFaces.push_back(allFaces[idx]);
@@ -20923,18 +20981,18 @@ bool ModelAssembler::applyBoundary(const BoundaryOperation& op) {
             // direction mode (default)
             auto allFaces = ld_extractSurface(*faces, pid);
             if (allFaces.empty()) {
-                std::cout << "[boundary] WARNING: No surface faces for PID=" << pid << ", skipping\n";
-                continue;
+                errorMessage_ = "boundary: 파트 " + std::to_string(pid) + " 의 겉면을 찾지 못했다(솔리드 · 셸 요소가 없다). 구속할 면이 없어 출력 파일을 쓰지 않았습니다";
+                return false;
             }
             std::vector<std::array<int,4>> selectedFaces;
             // select: all 은 '파트 노출면 전체' 다 — direction 이 함께 적혀 있어도 방향으로 걸러내지 않는다.
             if (hasDirection && bc.select != "all") {
                 auto faceInfos = ld_buildFaceInfo(allFaces, *faces);
-                auto indices = ld_filterByDirection(faceInfos, dir, bc.angle);
+                auto indices = ld_filterByDirection(faceInfos, dir, bc.angle, *faces, pid);
                 if (indices.empty()) {
-                    std::cout << "[boundary] WARNING: No faces match direction filter for PID="
-                              << pid << ", skipping\n";
-                    continue;
+                    errorMessage_ = "boundary: " + ld_noFaceWhy("파트 " + std::to_string(pid) + " 의 겉면", faceInfos, bc.direction, bc.angle, *faces, pid) +
+                                    ". 구속할 면이 없어 출력 파일을 쓰지 않았습니다";
+                    return false;
                 }
                 for (int idx : indices) selectedFaces.push_back(allFaces[idx]);
             } else {
@@ -21162,8 +21220,8 @@ bool ModelAssembler::applyRbe(const RbeOperation& op) {
         // Extract surface faces
         auto allFaces = ld_extractSurface(*faces, pid);
         if (allFaces.empty()) {
-            std::cout << "[rbe] WARNING: No surface faces for PID=" << pid << ", skipping\n";
-            continue;
+            errorMessage_ = "rbe: 파트 " + std::to_string(pid) + " 의 겉면을 찾지 못했다(솔리드 · 셸 요소가 없다). 묶을 면이 없어 출력 파일을 쓰지 않았습니다";
+            return false;
         }
 
         // Filter by direction if needed
@@ -21180,11 +21238,11 @@ bool ModelAssembler::applyRbe(const RbeOperation& op) {
             dir[0] /= dirMag; dir[1] /= dirMag; dir[2] /= dirMag;
 
             auto faceInfos = ld_buildFaceInfo(allFaces, *faces);
-            auto indices = ld_filterByDirection(faceInfos, dir, rc.angle);
+            auto indices = ld_filterByDirection(faceInfos, dir, rc.angle, *faces, pid);
             if (indices.empty()) {
-                std::cout << "[rbe] WARNING: No faces match direction filter for PID="
-                          << pid << ", skipping\n";
-                continue;
+                errorMessage_ = "rbe: " + ld_noFaceWhy("파트 " + std::to_string(pid) + " 의 겉면", faceInfos, rc.direction, rc.angle, *faces, pid) +
+                                ". 묶을 면이 없어 출력 파일을 쓰지 않았습니다";
+                return false;
             }
             for (int idx : indices) {
                 selectedFaces.push_back(allFaces[idx]);

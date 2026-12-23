@@ -11,7 +11,9 @@
   이제 열쇠는 겹친 꼭짓점을 걷은 꼴(삼각 면은 세 꼭짓점 · `topo::faceKey`)이다 — offset 은 2026-12-04(D13)에 같은 고침을 받았다.
 
 무엇을 보나(덱 넷 — 두 사면체 · 사면체 + 쐐기 · 육면체 + 쐐기(맞닿은 면이 사변형 — 예전에도 맞았다) · 10 절점 사면체 둘).
-  F-1 ★boundary -z 45°(±z 를 고른다) — 두 사면체 · 10 절점은 고를 면이 없고(세트 없음) · 사면체 + 쐐기는 쐐기 윗면만 · 육면체 + 쐐기는 윗면 · 바닥 면 넷
+  F-1 ★boundary ±z 45°(바깥 법선이 그쪽을 향하는 면만 — 2026-12-23 사용자 결정. 예전엔 양쪽 면을 다 골랐다) — 두 사면체 · 10 절점은 양쪽 다
+      고를 면이 없다(rc 1 · 출력 없음) · 사면체 + 쐐기는 +z 에 쐐기 윗면만(-z 는 rc 1 — 안쪽 면 1-2-3 을 고르면 rc 0 이 된다) · 육면체 + 쐐기는
+      +z 에 윗면 · -z 에 바닥 면
   F-2 ★load 압력(각도 180° — 겉면 전체) — 세그먼트 수 = 겉면 수 · 안쪽 면이 없다
   F-3 ★rbe2 face(면 전체) — 구속 수 = 겉면 수
   F-4 ★assemble contact(as_segment) — slave SET_SEGMENT 수 = 겉면 수
@@ -156,18 +158,20 @@ def main():
             os.makedirs(d)
             open(os.path.join(d, "m.k"), "w").write(deck(kind))
             print("[%s] 겉면 %d · 안쪽 면 %s" % (kind, nf, inner))
-            # F-1 boundary -z 45°
-            open(os.path.join(d, "b.yaml"), "w").write("model: m.k\noutput: b.k\nboundaries:\n  - part: 1\n    dof: xyz\n    direction: [0, 0, -1]\n"
-                                                        "    select: direction\n    angle: 45.0\n")
-            rc, con = run(binary, d, "boundary", "b.yaml")
-            members = set()
-            for b in (blocks(os.path.join(d, "b.k")).get("*SET_NODE_LIST_TITLE", []) if rc == 0 else []):
-                for r in b[2:]:
-                    members |= {int(r[k:k + 10]) for k in range(0, len(r), 10) if r[k:k + 10].strip()}
-            # boundary 의 방향 고르기는 ±방향 둘 다(절댓값 내적) — 쐐기 윗면(6 7 8) · 육면체 윗면도 든다
-            want = {"tt": set(), "tw": {6, 7, 8}, "hw": {1, 2, 3, 6, 7, 8, 9, 10, 11, 12}, "t10": set()}[kind]
-            check("F-1 %s boundary -z 45° — 세트 절점 %s(안쪽 면을 고르지 않는다)" % (kind, sorted(want) or "없음"),
-                  rc == 0 and members == want, (rc, sorted(members), con[-300:]))
+            # F-1 boundary ±z 45° — 바깥 법선이 그쪽을 향하는 면만
+            for sgn, table in ((-1, {"tt": set(), "tw": set(), "hw": {1, 2, 3, 9, 10}, "t10": set()}),
+                               (1, {"tt": set(), "tw": {6, 7, 8}, "hw": {6, 7, 8, 11, 12}, "t10": set()})):
+                out = os.path.join(d, "b%+d.k" % sgn)
+                open(os.path.join(d, "b.yaml"), "w").write("model: m.k\noutput: %s\nboundaries:\n  - part: 1\n    dof: xyz\n    direction: [0, 0, %d]\n"
+                                                            "    select: direction\n    angle: 45.0\n" % (os.path.basename(out), sgn))
+                rc, con = run(binary, d, "boundary", "b.yaml")
+                members = set()
+                for b in (blocks(out).get("*SET_NODE_LIST_TITLE", []) if os.path.exists(out) else []):
+                    for r in b[2:]:
+                        members |= {int(r[k:k + 10]) for k in range(0, len(r), 10) if r[k:k + 10].strip()}
+                want = table[kind]
+                check("F-1 %s boundary %+dz 45° — %s(안쪽 면을 고르지 않는다)" % (kind, sgn, "세트 절점 %s" % sorted(want) if want else "면 없음 rc 1 · 출력 없음"),
+                      (rc == 0 and members == want) if want else (rc == 1 and not os.path.exists(out)), (rc, sorted(members), con[-300:]))
             if kind == "t10":   # F-8 boundary 면 전체 — 삼각 2차 면의 중간절점(결정 D1)도 같은 열쇠로 찾는다
                 open(os.path.join(d, "ba.yaml"), "w").write("model: m.k\noutput: ba.k\nboundaries:\n  - part: 1\n    dof: xyz\n    select: all\n")
                 rc, con = run(binary, d, "boundary", "ba.yaml")
