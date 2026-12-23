@@ -424,7 +424,12 @@ KooRemapper는 LS-DYNA 메쉬 전처리 도구입니다.
     │ HEX8     │ → 8 sub-hexes         │ → 27 sub-hexes        │
     │ PENTA6   │ → 8 sub-wedges        │ → 27 sub-wedges       │
     │ PYRAMID  │ → 6 pyramids + 4 tets │ → 19 pyr. + 16 tets   │
+    │ COHESIVE │ → 4 (in-plane only)   │ → 9 (in-plane only)   │
     └──────────┴───────────────────────┴───────────────────────┘
+
+  응집 솔리드(*SECTION_SOLID ELFORM ±19 ~ ±22 의 육면체 · 쐐기):
+    - 아래 면(N1 ~ N4)과 위 면(N5 ~ N8)만 나누고 두께 방향은 한 겹 그대로
+    - 아래 · 위 면의 새 절점은 맞붙은 솔리드의 새 절점과 같은 번호
 
   ratio: 2 (기본)
     - 각 엣지를 2등분 → 면 중심 + 체심 노드 추가

@@ -10013,6 +10013,16 @@ void ModelAssembler::warnRefineResult() {
             }
             return out;
         };
+        // 응집 요소의 두께 방향 모서리(1-5 · 2-6 · 3-7 · 4-8) — 쪼개도 나뉘지 않는다. 응집 요소가 아니면 빈 것
+        auto thickness = [&](int eid) {
+            std::set<Edge> out;
+            if (!refinedLayers_.count(eid)) return out;
+            const auto n = baseMesh_.cardNodes(baseMesh_.elements.at(eid));
+            for (size_t k = 0; k < 4; ++k) if (n[k] != n[k + 4]) out.insert({std::min(n[k], n[k + 4]), std::max(n[k], n[k + 4])});
+            return out;
+        };
+        std::set<Edge> uncut;   // 그 모서리 전부 — 응집 자식이 그대로 물려받는다
+        for (int eid : refinedLayers_) uncut.merge(thickness(eid));
         std::unordered_set<int> cut;   // 쪼갠 요소의 코너 절점
         bool both = false;
         for (const auto& [eid, ratio] : refinedParents_) {
@@ -10049,9 +10059,16 @@ void ModelAssembler::warnRefineResult() {
             x.type = type;
             return x;
         };
-        // 쪼갠 자식은 부모의 코너를 하나까지만 들어 저절로 빠진다
-        for (const auto& ae : addedElements_)
-            if (!removedElementIds_.count(ae.id) && touches(ae.nodeIds)) see(ae.pid, made(ae.pid, ae.nodeIds, ae.type));
+        // 쪼갠 자식은 부모의 코너를 하나까지만 들어 저절로 빠진다(응집 자식은 두께 방향의 짝까지 — 그 모서리만 든 자식은 뺀다)
+        for (const auto& ae : addedElements_) {
+            if (removedElementIds_.count(ae.id) || !touches(ae.nodeIds)) continue;
+            const Element x = made(ae.pid, ae.nodeIds, ae.type);
+            if (!uncut.empty()) {
+                const auto ed = edgesOf(x);
+                if (std::all_of(ed.begin(), ed.end(), [&](const Edge& y) { return uncut.count(y) || !cut.count(y.first) || !cut.count(y.second); })) continue;
+            }
+            see(ae.pid, x);
+        }
         for (const auto& se : addedShellElements_)
             if (!removedElementIds_.count(se.id) && touches(se.nodeIds)) see(se.pid, made(se.pid, se.nodeIds, ElementType::QUAD4));
         if (!flattenIncludes_ && !includeElemPidFile_.empty()) {   // 펼치지 않은 인클루드의 요소 — 폭을 주 덱에서 물려받는 파일은 보지 않는다
@@ -10074,11 +10091,14 @@ void ModelAssembler::warnRefineResult() {
         std::set<Edge> hung;             // 쪼갠 모서리 가운데 남은 요소의 것
         std::map<Edge, unsigned> seen;   // 두 ratio 가 만난 것(비트 1 — 1:2 · 2 — 1:3)
         if (both || !restEdges.empty())
-            for (const auto& [eid, ratio] : refinedParents_)
+            for (const auto& [eid, ratio] : refinedParents_) {
+                const auto whole = thickness(eid);
                 for (const auto& x : edgesOf(baseMesh_.elements.at(eid))) {
+                    if (whole.count(x)) continue;   // 나누지 않은 모서리
                     if (restEdges.count(x)) hung.insert(x);
                     if (both) seen[x] |= ratio == 2 ? 1u : 2u;
                 }
+            }
         std::map<int, size_t> byPid;
         size_t n = 0;
         for (const auto& [pid, ed] : rest)
@@ -10096,6 +10116,28 @@ void ModelAssembler::warnRefineResult() {
         if (mixed > 0)
             infoMessages.push_back("  [WARN] refine: 1:2 로 쪼갠 요소와 1:3 으로 쪼갠 요소가 모서리 " + std::to_string(mixed) + "개를 나눠 쓴다 — 두 쪽의 새 "
                                    "절점이 서로 다른 자리라 이어지지 않는다(매달린 절점). 나눠 쓰는 파트는 같은 ratio 로 쪼갠다");
+        // ★쪼갠 응집 요소의 옆면(두께 방향 모서리)을 나눠 쓰는 솔리드 · 셸도 쪼갰으면 그 모서리의 새 절점이 응집 요소에 이어지지 않는다(2026-12-23)
+        if (!refinedLayers_.empty()) {
+            std::set<Edge> split;
+            for (const auto& kv : refinedParents_)
+                if (!refinedLayers_.count(kv.first))
+                    for (const auto& x : edgesOf(baseMesh_.elements.at(kv.first))) split.insert(x);
+            std::map<int, size_t> side;
+            size_t k = 0;
+            for (int eid : refinedLayers_) {
+                const auto whole = thickness(eid);
+                if (std::any_of(whole.begin(), whole.end(), [&](const Edge& x) { return split.count(x) > 0; })) { ++side[baseMesh_.elements.at(eid).partId]; ++k; }
+            }
+            if (k > 0) {
+                std::string list;
+                size_t shown = 0;
+                for (const auto& [pid, c] : side) if (shown++ < 8) list += (list.empty() ? "PID " : " · PID ") + std::to_string(pid) + " " + std::to_string(c) + "개";
+                if (side.size() > 8) list += " · 외 파트 " + std::to_string(side.size() - 8) + "개";
+                infoMessages.push_back("  [WARN] refine: 응집 요소 " + std::to_string(k) + "개(" + list + ")의 옆면을 나눠 쓰는 요소도 쪼갰다 — 응집 요소는 두께 방향을 한 겹으로 두므로 "
+                                       "그 모서리의 새 절점은 응집 요소에 이어지지 않는다(매달린 절점 — 틈이 벌어진다). 그 자리를 타이드 접촉으로 묶거나 옆 파트를 빼고 쪼갠다");
+            }
+            refinedLayers_.clear();
+        }
         refinedParents_.clear();
     }
     if (!refinedTetPids_.empty()) {
@@ -10122,6 +10164,59 @@ void ModelAssembler::warnRefineResult() {
                                    "*ELEMENT_SOLID_ORTHO 로 준 덱에서 쪼갠다");
         refinedTetPids_.clear();
     }
+}
+
+std::set<int> ModelAssembler::cohesiveParts(const std::set<int>& pids, std::vector<int>& byMaterial) const {
+    std::set<int> out, rest;
+    auto layered = [](int ef) { return std::abs(ef) >= 19 && std::abs(ef) <= 22; };
+    for (int pid : pids) {
+        const auto part = baseMesh_.parts.find(pid);
+        const auto changed = part == baseMesh_.parts.end() ? solidSectionElforms_.end() : solidSectionElforms_.find(part->second.sectionId);   // 같은 실행의 elform
+        const auto read = baseMesh_.partSolidElform.find(pid);
+        if (changed != solidSectionElforms_.end()) { if (layered(changed->second)) out.insert(pid); }
+        else if (read != baseMesh_.partSolidElform.end()) { if (layered(read->second)) out.insert(pid); }
+        else rest.insert(pid);
+    }
+    if (rest.empty()) return out;
+    // 리더의 표(주 덱의 *PART · *SECTION_SOLID)에 없는 파트 — 덧붙인 블록과 인클루드까지 카드로 찾는다
+    std::vector<std::vector<std::string>> added;
+    for (const auto& b : addedKeywordBlocks_) added.push_back(ma_blockLines(b));
+    std::vector<const std::vector<std::string>*> srcs{&rawLines_};
+    for (const auto& a : added) srcs.push_back(&a);
+    for (const auto& f : incl_.files) srcs.push_back(&f.lines);
+    std::map<int, std::pair<int, int>> own;   // PID → SECID · MID
+    std::map<int, int> elform;                // SECID → ELFORM(읽은 것만 — 매개변수는 담지 않는다)
+    for (const auto* L : srcs) {
+        ft_forEachPartGroup(*L, [&](const std::string&, int fw, bool, const std::vector<std::string>& cards, const std::vector<size_t>&) {
+            const auto f = deckscan::cardFields(cards[1], fw);
+            own.emplace(deckscan::fieldInt(f, 0), std::make_pair(deckscan::fieldInt(f, 1), deckscan::fieldInt(f, 2)));
+            return false;
+        });
+        for (const auto& blk : cur_sectionBlocks(*L))
+            for (const auto& st : blk.sets) {
+                const auto f = deckscan::cardFields((*L)[blk.rows[st.a + blk.t]], blk.w);
+                const std::string t = f.size() > 1 ? deckscan::trim(f[1]) : std::string();
+                int ef = 0;
+                if (blk.kw.rfind("*SECTION_SOLID", 0) != 0 || t.empty() || cards::toInt(t, ef)) elform.emplace(st.id, ef);
+            }
+    }
+    static const std::set<std::string> kNumbers = {"*MAT_138", "*MAT_184", "*MAT_185", "*MAT_186", "*MAT_240", "*MAT_279", "*MAT_326"};
+    for (int pid : rest) {
+        const auto me = own.find(pid);
+        if (me == own.end()) continue;
+        if (const auto e = elform.find(me->second.first); e != elform.end()) { if (layered(e->second)) out.insert(pid); continue; }
+        std::string kw;   // 섹션을 못 읽었다 — 응집 재질은 응집 요소에만 쓴다(Vol II *MAT_COHESIVE_…)
+        for (const auto* L : srcs) {
+            const auto sc = matids::scan(*L);
+            const auto d = sc.defs.find(me->second.second);
+            if (d == sc.defs.end()) continue;
+            kw = deckscan::kwBare(deckscan::keywordToken((*L)[sc.blocks[d->second.front().first].keyword]));
+            break;
+        }
+        if (kw.size() > 6 && kw.compare(kw.size() - 6, 6, "_TITLE") == 0) kw.resize(kw.size() - 6);
+        if (kw.rfind("*MAT_COHESIVE_", 0) == 0 || kNumbers.count(kw)) { out.insert(pid); byMaterial.push_back(pid); }
+    }
+    return out;
 }
 
 bool ModelAssembler::applyRefine(const RefineOperation& op) {
@@ -10405,7 +10500,7 @@ bool ModelAssembler::applyRefine(const RefineOperation& op) {
     // Collect target elements by type
     struct TargetElem { int eid; const Element* elem; std::array<int, 4> slot = {0, 1, 2, 3}; };   // slot — 삼각 셸의 코너 셋이 카드의 몇째 칸인가(앞 셋)
     std::vector<TargetElem> quadTargets, triTargets, hexTargets;
-    struct FormTarget { int eid; const Element* elem; refineforms::Shape shape; };
+    struct FormTarget { int eid; const Element* elem; refineforms::Shape shape; bool layer = false; };   // layer — 응집 솔리드(두께 방향은 한 겹 · 2026-12-23)
     struct BadShell { int eid; const Element* elem; std::string why; };
     std::vector<BadShell> shellWhy;        // 나눌 법이 없는 셸
     // 「절점 칸이 비었다(N8)」 — 카드의 칸 번호(count — 볼 칸 수)
@@ -10417,6 +10512,14 @@ bool ModelAssembler::applyRefine(const RefineOperation& op) {
     };
     std::vector<FormTarget> formTargets;   // 쐐기 · 피라미드 · 사면체(12-22 — 전엔 쐐기와 사면체 1:3 을 말 없이 건너뛰고 피라미드는 육면체로 쪼갰다)
 
+    // ★응집 솔리드 — 두께 방향은 N1 ~ N4 → N5 ~ N8 로 정해져 있다(사용자 결정 「면 방향으로만 나눈다 — 두께 방향은 한 겹을 지킵니다」 · 2026-12-23).
+    //   전엔 육면체로 쪼개 두께 방향이 두 · 세 겹이 되고 안쪽 겹은 맞붙은 솔리드가 없었다(두께 0 이면 겹친 절점)
+    std::set<int> solidPids;
+    for (const auto& [eid, elem] : baseMesh_.elements)
+        if ((op.targetPid <= 0 || elem.partId == op.targetPid) && elem.type != ElementType::QUAD4 && !baseMesh_.thickShellIds.count(eid) && !removedElementIds_.count(eid))
+            solidPids.insert(elem.partId);
+    std::vector<int> byMaterial;
+    const std::set<int> layered = cohesiveParts(solidPids, byMaterial);
     for (const auto& [eid, elem] : baseMesh_.elements) {
         if (op.targetPid > 0 && elem.partId != op.targetPid) continue;
         if (removedElementIds_.count(eid)) continue;
@@ -10440,6 +10543,10 @@ bool ModelAssembler::applyRefine(const RefineOperation& op) {
             else
                 quadTargets.push_back({eid, &elem});
         } else if (elem.type == ElementType::HEX8 || elem.type == ElementType::PENTA6 || elem.type == ElementType::TET4) {
+            if (layered.count(elem.partId) && !baseMesh_.thickShellIds.count(eid)) {
+                formTargets.push_back({eid, &elem, refineforms::layerShape(baseMesh_.cardNodes(elem)), true});
+                continue;
+            }
             auto shape = refineforms::classify(baseMesh_.cardNodes(elem));   // 카드의 칸 차례로 — 자식의 요소 좌표계가 부모와 같다(12-23)
             if (shape.form == rebind::Form::Hex) hexTargets.push_back({eid, &elem});
             else formTargets.push_back({eid, &elem, std::move(shape)});
@@ -10468,6 +10575,8 @@ bool ModelAssembler::applyRefine(const RefineOperation& op) {
             const std::string blank = blankText(baseMesh_.cardNodes(*t.elem), 8);
             if (!blank.empty())
                 w = blank;
+            else if (t.layer && f == rebind::Form::Unknown)
+                w = "응집 요소의 아래 면(N1 ~ N4)과 위 면(N5 ~ N8)이 사각형 · 삼각형으로 짝을 이루지 않는 꼴";
             else if (f == rebind::Form::Unknown)
                 w = "고유 절점 " + std::to_string(std::set<int>(t.elem->nodeIds.begin(), t.elem->nodeIds.end()).size()) +
                     " 개로 접힌 육면체(육면체 · 쐐기 · 피라미드 · 사면체가 아니다)";
@@ -10492,13 +10601,16 @@ bool ModelAssembler::applyRefine(const RefineOperation& op) {
 
     // --- 쐐기 · 피라미드 · 사면체 1:2 · 1:3 — 격자(refineforms::pattern)의 점마다 선 자리(코너 · 모서리 · 삼각 면 · 사각 면 · 몸 안)로 절점을 얻는다.
     //   면 위의 점은 그 면의 꼭짓점만으로 정해져 이웃 육면체 · 셸과 같은 절점이다 ---
-    std::map<rebind::Form, std::pair<size_t, std::map<rebind::Form, size_t>>> formCount;   // 부모 꼴 → 수 · 자식 꼴마다 수
-    std::map<rebind::Form, refineforms::Pattern> patterns;
+    using Kind = std::pair<bool, rebind::Form>;   // 응집(면 방향으로만) · 꼴
+    std::map<Kind, std::pair<size_t, std::map<rebind::Form, size_t>>> formCount;   // 부모 꼴 → 수 · 자식 꼴마다 수
+    std::map<Kind, refineforms::Pattern> patterns;
     auto splitForms = [&]() {
         for (const auto& t : formTargets) {
             const std::vector<int>& c = t.shape.corner;
-            auto pit = patterns.find(t.shape.form);
-            if (pit == patterns.end()) pit = patterns.emplace(t.shape.form, refineforms::pattern(t.shape.form, op.ratio)).first;
+            const Kind kind(t.layer, t.shape.form);
+            auto pit = patterns.find(kind);
+            if (pit == patterns.end())
+                pit = patterns.emplace(kind, t.layer ? refineforms::layerPattern(t.shape.form, op.ratio) : refineforms::pattern(t.shape.form, op.ratio)).first;
             const refineforms::Pattern& pat = pit->second;
             removedElementIds_.insert(t.eid);
             curParent = baseMesh_.variantOf(t.eid) ? t.eid : 0;
@@ -10506,7 +10618,7 @@ bool ModelAssembler::applyRefine(const RefineOperation& op) {
             const auto tit = t.shape.form == rebind::Form::Wedge ? baseMesh_.wedgeTurns.find(t.eid) : baseMesh_.wedgeTurns.end();
             const int turn = tit == baseMesh_.wedgeTurns.end() ? 0 : tit->second;
             // 사면체 자식의 N1 · N2 · N4 는 부모와 나란할 수 없다 — 요소 좌표계를 쓰는 재질이면 끝에 말한다(warnRefineResult)
-            if (t.shape.form != rebind::Form::Wedge) {
+            if (!t.layer && t.shape.form != rebind::Form::Wedge) {
                 const auto* v = baseMesh_.variantOf(t.eid);
                 if (!v || baseMesh_.variantKeywords[static_cast<size_t>(v->kw)].find("_ORTHO") == std::string::npos) refinedTetPids_.insert(t.elem->partId);
             }
@@ -10531,7 +10643,7 @@ bool ModelAssembler::applyRefine(const RefineOperation& op) {
                     id.push_back(createNode(x.x, x.y, x.z, par, w));
                 }
             }
-            auto& cnt = formCount[t.shape.form];
+            auto& cnt = formCount[kind];
             ++cnt.first;
             for (const auto& ch : pat.children) {
                 std::vector<int> cc;
@@ -10841,20 +10953,31 @@ bool ModelAssembler::applyRefine(const RefineOperation& op) {
         return true;
     }
     if (refusedRefsToRemoved(removedBefore, "refine")) return false;
+    auto noteParent = [&](int eid, bool layer) {
+        refinedParents_[eid] = op.ratio;
+        if (layer) refinedLayers_.insert(eid);
+    };
     for (const auto* v : {&quadTargets, &triTargets, &hexTargets})
-        for (const auto& t : *v) refinedParents_[t.eid] = op.ratio;
-    for (const auto& t : formTargets) refinedParents_[t.eid] = op.ratio;
+        for (const auto& t : *v) noteParent(t.eid, false);
+    for (const auto& t : formTargets) noteParent(t.eid, t.layer);
 
     size_t nodesAdded = addedNodes_.size() - nodesBefore;
     infoMessages.push_back("  Refine 1:" + std::to_string(op.ratio) +
         ": refined " + std::to_string(totalRefined) + " elements, added " +
         std::to_string(nodesAdded) + " nodes");
     static const std::map<rebind::Form, std::string> kFormName = {
-        {rebind::Form::Tet, "사면체"}, {rebind::Form::Pyramid, "피라미드"}, {rebind::Form::Wedge, "쐐기"}};
-    for (const auto& [form, cnt] : formCount) {
+        {rebind::Form::Tet, "사면체"}, {rebind::Form::Pyramid, "피라미드"}, {rebind::Form::Wedge, "쐐기"}, {rebind::Form::Hex, "육면체"}};
+    for (const auto& [kind, cnt] : formCount) {
         std::string kids;
         for (const auto& [cf, n] : cnt.second) kids = kFormName.at(cf) + " " + std::to_string(n) + (kids.empty() ? "" : " + " + kids);
-        infoMessages.push_back("    " + kFormName.at(form) + " " + std::to_string(cnt.first) + " → " + kids);
+        infoMessages.push_back("    " + std::string(kind.first ? "응집 " : "") + kFormName.at(kind.second) + " " + std::to_string(cnt.first) + " → " + kids +
+                               (kind.first ? "(면 방향으로만 — 두께 방향 N1 ~ N4 → N5 ~ N8 은 한 겹 그대로)" : ""));
+    }
+    if (!byMaterial.empty()) {
+        std::string list;
+        for (int p : byMaterial) list += (list.empty() ? "PID " : " · PID ") + std::to_string(p);
+        infoMessages.push_back("  [WARN] refine: " + list + " 의 *SECTION_SOLID 를 읽지 못해(없음 · 매개변수) 응집 재질(*MAT_COHESIVE_…)을 보고 응집 요소로 쪼갰다 — "
+                               "면 방향으로만 나누고 두께 방향은 한 겹이다");
     }
 
     return true;

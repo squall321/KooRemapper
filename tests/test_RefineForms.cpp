@@ -165,3 +165,54 @@ TEST(RefineForms_cornerEdges_꼴마다) {
     ASSERT_TRUE(a.size() == 9 && a == b);
     ASSERT_TRUE(std::count(a.begin(), a.end(), E(3, 6)) == 1 && std::count(a.begin(), a.end(), E(3, 5)) == 0);
 }
+
+// 응집 솔리드의 꼴 — 두께 방향은 칸이 정한다(N1 ~ N4 아래 · N5 ~ N8 위 · 2026-12-23)
+TEST(RefineForms_layerShape_칸으로만) {
+    using F = rf::Form;
+    const auto hex = rf::layerShape({1, 2, 3, 4, 5, 6, 7, 8});
+    ASSERT_TRUE(hex.form == F::Hex && hex.corner == (std::vector<int>{1, 2, 3, 4, 5, 6, 7, 8}) && hex.slot == (std::array<int, 8>{0, 1, 2, 3, 4, 5, 6, 7}));
+    const auto wed = rf::layerShape({1, 2, 3, 3, 5, 6, 7, 7});   // Vol_I Remark 8 의 6 절점
+    ASSERT_TRUE(wed.form == F::Wedge && wed.corner == (std::vector<int>{1, 2, 3, 5, 6, 7}) && wed.slot == (std::array<int, 8>{0, 1, 2, 2, 3, 4, 5, 5}));
+    const auto turned = rf::layerShape({1, 2, 3, 1, 5, 6, 7, 5});   // 넷째 칸이 첫 칸과 같다
+    ASSERT_TRUE(turned.form == F::Wedge && turned.corner == (std::vector<int>{2, 3, 1, 6, 7, 5}) && turned.slot == (std::array<int, 8>{2, 0, 1, 2, 5, 3, 4, 5}));
+    const auto first = rf::layerShape({1, 1, 3, 4, 5, 5, 7, 8});
+    ASSERT_TRUE(first.form == F::Wedge && first.corner == (std::vector<int>{1, 3, 4, 5, 7, 8}) && first.slot == (std::array<int, 8>{0, 0, 1, 2, 3, 3, 4, 5}));
+    ASSERT_TRUE(rf::layerShape({1, 2, 3, 4, 1, 2, 7, 8}).form == F::Hex);     // 균열 끝 — 위아래 짝이 같은 절점
+    ASSERT_TRUE(rf::layerShape({1, 2, 3, 3, 1, 6, 7, 7}).form == F::Wedge);
+    for (const std::array<int, 8>& n : std::vector<std::array<int, 8>>{{1, 2, 3, 4, 5, 6, 7, 7},     // 위만 접혔다
+                                                                       {1, 2, 3, 3, 5, 5, 6, 7},     // 다른 자리에서 접혔다
+                                                                       {1, 2, 2, 1, 5, 6, 6, 5},     // 변으로 접혔다
+                                                                       {1, 2, 1, 4, 5, 6, 5, 8},     // 마주 보는 칸이 같다
+                                                                       {1, 2, 3, 4, 2, 6, 7, 8},     // 위의 첫 칸이 아래의 둘째 칸
+                                                                       {1, 2, 3, 4, 5, 6, 7, 0},     // 빈 칸
+                                                                       {1, 2, 3, 4, 4, 4, 4, 4}})
+        ASSERT_TRUE(rf::layerShape(n).form == F::Unknown);
+}
+
+// 자식은 ratio² 개이고 격자점은 아래 · 위 면에만 있다 — 위 면의 점은 아래 면의 점과 짝마다 같은 가중이다
+TEST(RefineForms_layerPattern_한_겹) {
+    using F = rf::Form;
+    for (F f : {F::Hex, F::Wedge})
+        for (int ratio : {2, 3}) {
+            const auto p = rf::layerPattern(f, ratio);
+            const int half = f == F::Hex ? 4 : 3;
+            const size_t perFace = f == F::Hex ? static_cast<size_t>((ratio + 1) * (ratio + 1)) : static_cast<size_t>((ratio + 1) * (ratio + 2) / 2);
+            ASSERT_TRUE(p.children.size() == static_cast<size_t>(ratio * ratio) && p.points.size() == 2 * perFace);
+            for (const auto& pt : p.points) {
+                const bool up = pt.front().first >= half;
+                double sum = 0;
+                for (const auto& [k, w] : pt) { ASSERT_TRUE((k >= half) == up && w > 0); sum += w; }
+                ASSERT_NEAR(sum, 1.0, 1e-14);
+            }
+            for (const auto& c : p.children) {
+                ASSERT_TRUE(c.form == f && c.pts.size() == static_cast<size_t>(2 * half));
+                for (int k = 0; k < half; ++k) {
+                    const auto& lo = p.points[static_cast<size_t>(c.pts[static_cast<size_t>(k)])];
+                    const auto& hi = p.points[static_cast<size_t>(c.pts[static_cast<size_t>(k + half)])];
+                    ASSERT_TRUE(lo.size() == hi.size() && lo.front().first < half);
+                    for (size_t q = 0; q < lo.size(); ++q) ASSERT_TRUE(hi[q].first == lo[q].first + half && std::abs(hi[q].second - lo[q].second) < 1e-14);
+                }
+            }
+        }
+    ASSERT_TRUE(rf::layerPattern(F::Tet, 2).children.empty() && rf::layerPattern(F::Pyramid, 3).children.empty());
+}

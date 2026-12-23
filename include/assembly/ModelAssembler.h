@@ -605,6 +605,10 @@ private:
     //   사면체 자식이 생긴 PID(재질축 — `_ORTHO` 요소는 뺀다)
     std::unordered_map<int, int> refinedParents_;
     std::set<int> refinedTetPids_;
+    // ★응집 솔리드(*SECTION_SOLID ELFORM ±19 ~ ±22)를 면 방향으로만 쪼갠 부모(2026-12-23 · 사용자 결정 「면 방향으로만 나눈다」)
+    std::set<int> refinedLayers_;
+    // pids 가운데 응집 솔리드 파트 — 섹션을 못 읽으면(없음 · 매개변수) *MAT_COHESIVE_* 재질로 알고 그 PID 를 byMaterial 에 담는다
+    std::set<int> cohesiveParts(const std::set<int>& pids, std::vector<int>& byMaterial) const;
     // 쪼개지 않은 요소(다른 ratio 로 쪼갠 이웃까지)가 쪼갠 모서리를 나눠 쓰면 — 매달린 절점 — [WARN] 한 줄 · AOPT 0 인 이방성 재질의 사면체 자식이면 한 줄
     void warnRefineResult();
 

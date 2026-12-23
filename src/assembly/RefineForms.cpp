@@ -106,6 +106,46 @@ Pattern wedgePattern(int n) {
     return p;
 }
 
+// 응집 — 아래 면 · 위 면의 격자(shift — 위 면의 첫 코너). 자식은 아래 칸과 그 위 칸을 이은 한 겹
+Pattern layerQuads(int n) {
+    Pattern p;
+    Lattice g(n * n);
+    auto at = [&](int i, int j, size_t shift) {
+        std::vector<int> w(8, 0);
+        w[shift] = (n - i) * (n - j);
+        w[shift + 1] = i * (n - j);
+        w[shift + 2] = i * j;
+        w[shift + 3] = (n - i) * j;
+        return g.at(w);
+    };
+    for (int j = 0; j < n; ++j)
+        for (int i = 0; i < n; ++i) {
+            Child c{Form::Hex, {}};
+            for (size_t shift : {size_t(0), size_t(4)})
+                for (const auto& [a, b] : {std::pair<int, int>{0, 0}, {1, 0}, {1, 1}, {0, 1}}) c.pts.push_back(at(i + a, j + b, shift));
+            p.children.push_back(std::move(c));
+        }
+    g.finish(p, {{0, 1, 2, 3}, {4, 5, 6, 7}});
+    return p;
+}
+
+Pattern layerTriangles(int n) {
+    Pattern p;
+    Lattice g(n);
+    for (const auto& c : triangleCells(n)) {
+        Child ch{Form::Wedge, {}};
+        for (size_t shift : {size_t(0), size_t(3)})
+            for (const auto& t : c) {
+                std::vector<int> w(6, 0);
+                for (size_t k = 0; k < 3; ++k) w[shift + k] = t[k];
+                ch.pts.push_back(g.at(w));
+            }
+        p.children.push_back(std::move(ch));
+    }
+    g.finish(p, {});
+    return p;
+}
+
 Pattern tetPattern(int n) {
     Pattern p;
     Lattice g(n);
@@ -263,6 +303,42 @@ Shape classify(const std::array<int, 8>& n) {
     return s;
 }
 
+Shape layerShape(const std::array<int, 8>& n) {
+    Shape s;
+    for (int v : n) if (v <= 0) return s;
+    // 접힌 자리 — 이웃한 두 칸이 같은 자리 k(k · k+1). 한 면에 하나를 넘거나 마주 보는 칸이 같으면 꼴이 아니다
+    auto fold = [&](size_t base) {
+        int at = -1;
+        for (size_t k = 0; k < 4; ++k) {
+            if (n[base + k] == n[base + (k + 2) % 4]) return -2;
+            if (n[base + k] != n[base + (k + 1) % 4]) continue;
+            if (at >= 0) return -2;
+            at = static_cast<int>(k);
+        }
+        return at;
+    };
+    const int k = fold(0);
+    if (k == -2 || k != fold(4)) return s;
+    // 위아래는 짝끼리만 같을 수 있다(균열 끝) — 다른 짝의 절점이 같으면 꼬인 요소다
+    for (size_t a = 0; a < 4; ++a)
+        for (size_t b = 0; b < 4; ++b)
+            if (n[a] == n[4 + b] && n[a] != n[4 + a] && n[b] != n[4 + b]) return s;
+    s.form = k < 0 ? Form::Hex : Form::Wedge;
+    const int per = k < 0 ? 4 : 3;
+    for (size_t base : {size_t(0), size_t(4)})
+        for (size_t q = 0; q < 4; ++q) {
+            const bool folded = k >= 0 && static_cast<int>(q) == (k + 1) % 4;   // 앞 칸과 같은 절점
+            if (!folded) s.corner.push_back(n[base + q]);
+        }
+    for (size_t q = 0, c = 0; q < 4; ++q) {
+        const bool folded = k >= 0 && static_cast<int>(q) == (k + 1) % 4;
+        const int own = folded && q == 0 ? per - 1 : folded ? static_cast<int>(c) - 1 : static_cast<int>(c++);   // k = 3 이면 첫 칸이 넷째 칸과 같다
+        s.slot[q] = own;
+        s.slot[q + 4] = own + per;
+    }
+    return s;
+}
+
 std::vector<std::pair<int, int>> cornerEdges(const std::array<int, 8>& n) {
     using E = std::pair<size_t, size_t>;
     static const std::vector<E> kHex = {{0, 1}, {1, 2}, {2, 3}, {3, 0}, {4, 5}, {5, 6}, {6, 7}, {7, 4}, {0, 4}, {1, 5}, {2, 6}, {3, 7}};
@@ -292,6 +368,11 @@ Pattern pattern(Form form, int ratio) {
         case Form::Unknown: return Pattern();
     }
     return Pattern();
+}
+
+Pattern layerPattern(Form form, int ratio) {
+    if (ratio < 2) return Pattern();
+    return form == Form::Hex ? layerQuads(ratio) : form == Form::Wedge ? layerTriangles(ratio) : Pattern();
 }
 
 }  // namespace refineforms

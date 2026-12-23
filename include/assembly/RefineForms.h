@@ -28,6 +28,11 @@ struct Shape {
     std::array<int, 8> slot{};   // 카드의 칸마다 코너 번호 — 같은 꼴의 자식을 부모의 접힘 꼴 그대로 쓴다
 };
 Shape classify(const std::array<int, 8>& n);
+// ★응집 솔리드(*SECTION_SOLID ELFORM ±19 ~ ±22)의 꼴(2026-12-23 · 사용자 결정 「면 방향으로만 나눈다 — 두께 방향은 한 겹」) — 두께 방향은 칸이 정한다:
+//   N1 ~ N4 가 아래 면 · N5 ~ N8 이 위 면이고 짝은 1-5 · 2-6 · 3-7 · 4-8(Vol_I *SECTION_SOLID Remark 7 · 8 · 9), 6 절점은 N1 N2 N3 N3 N5 N6 N7 N7. 좌표도
+//   부피도 보지 않는다(두께 0 이 흔하다). 아래 네 칸이 다 다르면 Hex(코너 = 여덟 칸 그대로), 아래와 위가 같은 자리의 이웃한 한 짝만 접혔으면
+//   Wedge(코너 0 1 2 = 아래 · 3 4 5 = 위), 그 밖은 Unknown. 위아래 짝이 같은 절점인 칸(균열 끝)은 받는다
+Shape layerShape(const std::array<int, 8>& n);
 // 솔리드 카드 여덟 칸의 모서리(절점 번호 짝 — 작은 번호 앞) — 접혀 없어진 모서리는 뺀다. Unknown 은 육면체 열두 모서리에서 길이가 있는 것
 std::vector<std::pair<int, int>> cornerEdges(const std::array<int, 8>& n);
 
@@ -45,6 +50,8 @@ struct Pattern {
 // ratio 는 2 · 3. 쐐기 → 쐐기 ratio³ · 사면체 → 사면체 ratio³ · 피라미드 → 피라미드 6 + 사면체 4(1:2) · 피라미드 19 + 사면체 16(1:3).
 //   사면체 안의 팔면체는 (01 가운데 …) 대각선 03 – 12 로 넷으로 나눈다. 육면체 · Unknown 이면 빈 것
 Pattern pattern(Form form, int ratio);
+// 응집 솔리드의 자식 ratio² 개 — 격자점은 아래 면과 위 면에만 있고(두께 방향 모서리를 나누지 않는다) 자식마다 아래에서 위까지 한 겹이다. Hex · Wedge 만
+Pattern layerPattern(Form form, int ratio);
 
 }  // namespace refineforms
 }  // namespace KooRemapper
