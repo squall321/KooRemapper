@@ -122,12 +122,28 @@ def main():
         ("M-17 match_part + mid — 예전 그대로 DB 의 그 번호", [{"match_part": "Glass*", "mid": 101}], (), {**old, 3: (101, E)}, []),
         ("M-18 match_part + match — 예전 그대로(품은 첫 것)", [{"match_part": "Glass*", "match": "teel"}], (), {**old, 3: (650, E)}, []),
         ("M-19 덱에 없는 mid + 이름 — 바꾸지 않고 그렇다고 말한다", [{"mid": 999, "match": "Steel"}], (), old, ["No materials matched"]),
+        ("★P-1 덱에 없는 mid 규칙 — 다른 규칙이 맞았어도 [WARN] 으로 그 번호를 말한다", [{"mid": 999, "match": "Steel"}, {"mid": 101}], (), {**old, 1: (101, E), 5: (101, E)},
+         ["[WARN] [matdb] materials 규칙의 mid: 999 — 덱에 없는 재질 번호"]),
+        ("★P-2 mid 만 적은 규칙도 · 여럿이면 한 줄에", [{"mid": 640}, {"mid": 103}, {"mid": 998}], (), {**old, 3: (103, E)}, ["mid: 640, 998 — 덱에 없는"]),
+        ("★P-3 하나도 안 맞을 때도 까닭을 말한다", [{"mid": 700}], (), old, ["No materials matched", "mid: 700 — 덱에 없는"]),
+        ("★P-4 match_part 와 셋을 함께 적은 규칙의 mid 도", [{"match_part": "*Frame*", "mid": 997, "match": "Steel"}, {"mid": 103}], (), {**old, 3: (103, E)}, ["mid: 997 — 덱에 없는"]),
+        ("P-5 덱에 있는 mid 면 말하지 않는다(DB 에 없는 번호여도)", [{"mid": 102}, {"mid": 103}], (), {**old, 3: (103, E)}, ["!덱에 없는 재질 번호"]),
+        ("P-6 match_part + mid 의 mid 는 DB 의 번호다 — 덱에 없어도 말하지 않는다", [{"match_part": "Glass*", "mid": 640}], (), {**old, 3: (640, E)}, ["!덱에 없는 재질 번호"]),
+        ("P-6b 그 규칙이 맞는 파트가 없어도 — 덱의 번호가 아니다", [{"match_part": "nope*", "mid": 640}, {"mid": 103}], (), {**old, 3: (103, E)}, ["!덱에 없는 재질 번호"]),
+        ("★P-7 정의한 재질이 없는 번호라도 그 파트를 옮겼으면 말하지 않는다", [{"match_part": "Bare*", "mid": 107, "match": "Steel"}], (), {**old, 7: (700, E)}, ["!덱에 없는 재질 번호"]),
+        ("★G-1 match_part 에 빈칸이 든 제목을 그대로 — 그 제목의 파트 둘", [{"match_part": "Alu Frame", "match": "Steel two"}], (), {**old, 1: (701, E), 4: (701, E)}, []),
+        ("★G-2 대소문자 · 앞뒤 빈칸은 상관없다", [{"match_part": " alu FRAME ", "match": "Steel two"}], (), {**old, 1: (701, E), 4: (701, E)}, []),
+        ("G-3 토막 맞춤은 그대로 — 토막이 모두 맞으면(차례 상관없이)", [{"match_part": "*Frame* Alu*", "match": "Steel two"}], (), {**old, 1: (701, E), 4: (701, E)}, []),
+        ("G-4 제목의 앞 토막만 적은 것은 예전 그대로 맞지 않는다", [{"match_part": "Alu", "match": "Steel two"}, {"match_part": "Alu Fr", "match": "Steel two"}], (), old, ["No materials matched"]),
     ]
     try:
+        plain = open(os.path.join(d, "m.k")).read()
         for name, rules, top, want, says in rows:
+            with open(os.path.join(d, "m.k"), "w") as h:   # P-7 만 — 정의한 재질이 없는 107 을 가리키는 파트를 더한다
+                h.write(plain.replace("*END", "*PART\nBare box\n%10d%10d%10d\n*END" % (7, 1, 107)) if "P-7" in name else plain)
             for chain in (False, True):
                 r = go(rules, chain, top)
-                ok = (r[0] == 1 and r[1] is None if want is None else r[0] == 0 and r[1] == want) and all(s in r[2] for s in says)
+                ok = (r[0] == 1 and r[1] is None if want is None else r[0] == 0 and r[1] == want) and all((s[1:] not in r[2]) if s[0] == "!" else s in r[2] for s in says)
                 check("%s [%s]" % (name, "assemble" if chain else "단독"), ok, (r[0], r[1], r[2][-500:]))
         print("[도움말 사례 — 묶음 DB]")
         shutil.copy(os.path.join(REPO, "materials", "material_db.json"), os.path.join(d, "real.json"))

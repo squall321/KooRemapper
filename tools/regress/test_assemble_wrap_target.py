@@ -17,6 +17,8 @@
   W-4 ★블록 목록(target_pid: 아래 「- 1」 「- 2」) — W-2 와 같다
   W-5 ★단독 wrap(target_pid: [1, 2]) 의 초기 응력 = W-2
   W-6 target_pid: all — rc 1 「wrap: no target PIDs specified」(층 목록이 아니다 · 그대로)
+  W-7 ★axis 의 모르는 낱말 — rc 1 · 산출 없음 · 받는 낱말(단독 · assemble · 2026-12-23 — 예전엔 x · y 가 아니면 모두 z 로 돌았다 · rc 0)
+  W-8 ★axis: X · Y · Z — 소문자와 같은 응력(예전엔 X · Y 도 z 로 돌았다) · 안 적으면 z
   시작 판(3c451cd4)에서 빨강 — ★.
 
 usage: test_assemble_wrap_target.py <KooRemapper 바이너리>
@@ -110,6 +112,29 @@ def main():
         check("W-5 ★단독 wrap 의 초기 응력 = assemble(W-2)", rc == 0 and stresses(d, "sw") == s2 and s2, (rc, out[-300:]))
         rc, out, _ = res["w6"]
         check("W-6 target_pid: all — rc 1(층 목록이 아니다)", rc == 1 and "wrap: no target PIDs specified" in out, (rc, out[-300:]))
+
+        def axis(word, alone):
+            for f in ("ax.k", "ax.dynain"):
+                if os.path.exists(os.path.join(d, f)):
+                    os.remove(os.path.join(d, f))
+            a = "" if word is None else "axis: %s\n" % word
+            with open(os.path.join(d, "ax.yaml"), "w", newline="\n") as f:
+                f.write("model: m.k\noutput: ax\ntarget_pid: [1, 2]\n" + a + "tension: 100.0\nmaterial:\n  E: 210000.0\n  nu: 0.3\n" if alone else
+                        HDR % "ax" + "    target_pid: [1, 2]\n" + ("    " + a if a else "") + "    tension: 100.0\n")
+            rc, out = run(binary, d, *(("wrap", "ax.yaml") if alone else ("assemble", "ax.yaml")))
+            return rc, out, stresses(d, "ax")
+
+        for alone in (True, False):
+            how, bad = "단독" if alone else "assemble", []
+            for w in ("quux", "xy", "+z", "1", "\"\""):
+                rc, out, s = axis(w, alone)
+                if rc != 1 or s is not None or "allowed: x, y, z" not in " ".join(l for l in out.splitlines() if "[ERROR]" in l):
+                    bad.append((w, rc, s is not None, out[-200:]))
+            check("W-7 ★%s — axis 의 모르는 낱말은 rc 1 · 산출 없음 · 받는 낱말" % how, not bad, bad)
+            low = {w: axis(w, alone) for w in "xyz"}
+            check("W-8 ★%s — axis: X · Y · Z 는 소문자와 같은 응력이고 셋이 서로 다르다" % how,
+                  all(r[0] == 0 and r[2] for r in low.values()) and low["x"][2] != low["z"][2] != low["y"][2] != low["x"][2] and
+                  all(axis(w.upper(), alone)[2] == low[w][2] for w in "xyz") and axis(None, alone)[2] == low["z"][2], [(w, r[0], r[1][-150:]) for w, r in low.items()])
     finally:
         shutil.rmtree(d, ignore_errors=True)
     print()

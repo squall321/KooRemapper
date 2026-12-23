@@ -12,6 +12,9 @@
   1. 받는 낱말은 저마다 그 자유도만 1 — x · y · z 의 글자 모음은 차례와 상관없이 같은 뜻이다(`zx` = `xz` · `zyx` = `xyz`). 대소문자도 그대로 받는다.
   2. 받지 않는 낱말은 rc 1 · 산출 없음 · 받는 낱말 목록을 말한다 — 단독과 assemble 이 같고, 목록의 둘째 항목에 있어도 그렇다.
   3. rbe 의 `type` 은 rbe2 · rbe3 둘뿐이다.
+  4. `dof` 없이 `dofx` … `dofrz` 만 적으면 적은 칸만 고정한다(`dof: custom` 과 같은 덱 · 예전엔 칸을 버리고 여섯을 모두 고정했다). 아무것도 안 적으면 예전
+     그대로 여섯. 낱말과 칸을 같이 적어 어긋나면 낱말을 따르고 [WARN] 한 줄 · 고정하는 자유도가 하나도 없어도 [WARN].
+  5. 단독 rbe · boundary 는 목록이 비면 rc 1(load 와 같다) · 파트 이름이 없거나 set_id · 방향이 빠지면 `[ERROR]` 줄이 까닭을 말한다(예전엔 빈 줄이었다).
 
 usage: test_boundary_words.py <KooRemapper 바이너리>
 """
@@ -115,6 +118,51 @@ def main():
                 if rc != 1 or os.path.exists(out) or "type '%s'" % w not in log or "rbe2, rbe3" not in log:
                     bad.append((w, rc, os.path.exists(out), log[-200:]))
             check("%s rbe — 받지 않는 type 낱말은 rc 1 · 산출 없음 · 받는 낱말을 말한다" % how, not bad, bad)
+
+            def spc(it):
+                rc, log = go("boundary", [it], chain)
+                text = open(out, errors="replace").read() if rc == 0 and os.path.exists(out) else ""
+                got = cards(out, "*BOUNDARY_SPC_SET") if text else []
+                return rc, "".join(got[0][k:k + 10].strip() or "0" for k in range(20, 80, 10)) if len(got) == 1 else None, [l for l in log.splitlines() if "[WARN]" in l], text, log
+
+            bad = []
+            for cells, want in (({"dofx": 1}, "100000"), ({"dofz": 1, "dofrx": 1}, "001100"), ({"dofx": 1, "dofy": 1, "dofz": 1, "dofrx": 0}, "111000"), ({"dofry": 1}, "000010"), ({"dofrz": 1}, "000001")):
+                for sel in ({}, {"select": "all"}):
+                    rc, flags, warn, text, log = spc(dict(face, **cells, **sel))
+                    if (rc, flags) != (0, want) or warn or text != spc(dict(face, dof="custom", **cells, **sel))[3]:
+                        bad.append((cells, rc, flags, want, warn, log[-200:]))
+            check("★%s boundary — dof 없이 칸만 적으면 적은 칸만 고정한다(dof: custom 과 같은 덱 · 경고 없음)" % how, not bad, bad)
+            rc, flags, warn, _, log = spc(face)
+            check("%s boundary — dof 도 칸도 없으면 예전 그대로 여섯(경고 없음)" % how, (rc, flags, warn) == (0, "111111", []), (rc, flags, log[-300:]))
+            bad = []
+            for w, cells, flags0, named in (("xyz", {"dofrx": 1}, "111000", ["dofrx: 1"]), ("x", {"dofx": 0, "dofy": 1, "dofz": 0}, "100000", ["dofx: 0", "dofy: 1"]), ("all", {"dofz": 0}, "111111", ["dofz: 0"])):
+                rc, flags, warn, _, log = spc(dict(face, dof=w, **cells))
+                if (rc, flags) != (0, flags0) or len(warn) != 1 or "dof: %s" % w not in warn[0] or "custom" not in warn[0] or any(n not in warn[0] for n in named) or \
+                        any("%s: %s" % kv in warn[0] for kv in cells.items() if "%s: %s" % kv not in named):
+                    bad.append((w, cells, rc, flags, warn, log[-300:]))
+            check("★%s boundary — 낱말과 칸이 어긋나면 낱말을 따르고 [WARN] 한 줄(버린 칸만 댄다)" % how, not bad, bad)
+            rc, flags, warn, _, log = spc(dict(face, dof="xy", dofx=1, dofy=1, dofrz=0))
+            check("%s boundary — 낱말과 같은 뜻의 칸은 경고하지 않는다" % how, (rc, flags, warn) == (0, "110000", []), (rc, flags, warn))
+            for what, it in (("dofx: 0 만", {"dofx": 0}), ("custom 만", {"dof": "custom"})):
+                rc, flags, warn, _, log = spc(dict(face, **it))
+                check("★%s boundary — 고정하는 자유도가 없으면(%s) [WARN]" % (how, what), (rc, flags) == (0, "000000") and len(warn) == 1 and "boundaries[0]" in warn[0], (rc, flags, warn, log[-300:]))
+
+            for op, it, says in (("boundary", {"part": "nope", "direction": "[0, 0, 1]"}, ["boundaries[1]", "nope"]), ("boundary", {"direction": "[0, 0, 1]"}, ["boundaries[1]", "part"]),
+                                 ("boundary", {"part": 1, "select": "set"}, ["boundaries[1]", "set_id"]), ("rbe", {"part": "nope", "direction": "[0, 0, 1]"}, ["constraints[1]", "nope"]),
+                                 ("rbe", {"part": 1, "select": "direction"}, ["constraints[1]", "direction"])):
+                rc, log = go(op, [face, it], chain)
+                err = " ".join(l for l in log.splitlines() if "[ERROR]" in l)
+                check("★%s %s — %s: [ERROR] 줄이 까닭을 말한다" % (how, op, " · ".join("%s=%s" % kv for kv in it.items())),
+                      rc == 1 and not os.path.exists(out) and op + ":" in err and all(s in err for s in says) and "출력 파일을 쓰지 않았습니다" in err, (rc, log[-300:]))
+        for op, key in TOP.items():
+            for what, body in (("목록 키가 없음", ""), ("빈 목록", key + ":\n")):
+                if os.path.exists(out):
+                    os.remove(out)
+                with open(os.path.join(d, "c.yaml"), "w") as f:
+                    f.write("model: m.k\noutput: o.k\n" + body)
+                r = subprocess.run([b, op, "c.yaml"], cwd=d, capture_output=True, text=True, errors="replace", timeout=60)
+                err = " ".join(l for l in (r.stdout + r.stderr).splitlines() if "[ERROR]" in l)
+                check("★단독 %s — %s 이면 rc 1 · 산출 없음(load 와 같은 글)" % (op, what), r.returncode == 1 and not os.path.exists(out) and "[%s] '%s' list is empty" % (op, key) in err, (r.returncode, err))
     finally:
         shutil.rmtree(d, ignore_errors=True)
     print("\n%d 항 · 실패 %d" % (N[0], len(FAILS)))

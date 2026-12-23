@@ -13,6 +13,7 @@
   2. 차례를 바꾸면(지우는 단계를 앞에) rc 0 이고 응력은 모두 덱에 있는 요소의 것이다.
   3. restack · merge 의 pid_refs: warn 은 두 걸음처럼 멈추지 않는다 — [WARN] 한 번 · 요소와 응력이 두 걸음과 같다.
   4. 지우지 않는 짝은 그대로다 — 다른 파트를 나눔 · 번호를 그대로 두는 disconnect · 차수 바꾸기 · 나눌 것이 없는 파트. 산출이 두 걸음과 같다.
+  5. 글이 대는 단계 — 「Operation n/N」 의 그 번호와 이름이다. 이미 지운 셸에 formstrain 이 응력을 내면 지운 단계를 댄다(예전엔 「앞 단계()」 · 할 수 없는 안내).
 
 usage: test_results_on_removed_elements.py <KooRemapper 바이너리>
 """
@@ -167,6 +168,24 @@ def main():
             check("%s — 앞 단계가 응력을 낸 요소를 지우면 rc 1 · 두 이름 · 「앞에 두」 · 산출 없음" % rm, not bad, bad[:3])
         rc, log, wrote = run(STRESS["formstrain"] + "  - type: strip\n    keywords: [\"*ELEMENT_SHELL\"]\n")
         check("strip *ELEMENT_SHELL — formstrain 뒤도 같다", rc == 1 and not wrote and "앞에 두" in log, (rc, wrote, log[-300:]))
+
+        # 지운 단계 · 응력을 낸 단계의 번호와 이름 — 세 단계 이상 · 같은 op 두 번
+        y3 = "  - type: restack\n    target_pid: 3\n    direction: auto\n    element_type: solid\n    pid_refs: warn\n    layers:\n" + ("      - thickness: 1.0\n" + MAT) * 2
+        every, sq2, rf = STRESS["formstrain"].replace("    target_pid: 3\n", ""), STRESS["squeeze"].replace("target_pid: 1", "target_pid: 2"), REMOVE["refine"]
+        for what, y, op, says in (
+                ("restack → formstrain", y3 + every, "formstrain", "· PID 3)는 같은 실행의 앞 단계(1 단계 restack)가 지운"),
+                ("squeeze → restack → refine → formstrain", STRESS["squeeze"] + y3 + rf % 2 + every, "formstrain", "앞 단계(2 단계 restack)가 지운"),
+                ("restack → restack(셸) → formstrain", REMOVE["restack"] % 1 + y3 + every, "formstrain", "앞 단계(2 단계 restack)가 지운"),
+                ("formstrain → restack(warn) → formstrain", every + y3 + every, "formstrain", "앞 단계(2 단계 restack)가 지운"),
+                ("bend → squeeze(다른 파트) → refine", STRESS["bend"] + sq2 + rf % 1, "refine", "앞 단계(1 단계 bend)가 낸"),
+                ("squeeze → squeeze → refine", STRESS["squeeze"] * 2 + rf % 1, "refine", "앞 단계(1 단계 squeeze · 2 단계 squeeze)가 낸"),
+                ("refine(다른 파트) → squeeze → refine", rf % 2 + STRESS["squeeze"] + rf % 1, "refine", "앞 단계(2 단계 squeeze)가 낸")):
+            rc, log, wrote = run(y)
+            err = " ".join(x for x in log.splitlines() if "[ERROR]" in x)
+            check("%s — 글이 그 단계의 번호와 이름을 댄다" % what, rc == 1 and not wrote and (op + ":") in err and says in err and "()" not in err, (rc, wrote, err[:300]))
+        rc, log, _ = run(y3, out="s1")
+        rc2, l2, _ = run(every, "s1.k", "s2")
+        check("restack → formstrain — 글이 권하는 두 걸음은 rc 0", rc == rc2 == 0, (rc, rc2, (log + l2)[-300:]))
 
         # 차례를 바꾸면 된다 — 나눈 요소에 응력이 선다
         for rm in ("refine", "split", "fillet", "replace"):
