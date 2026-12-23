@@ -1,4 +1,4 @@
-// 내보내기 보고 표 시험 — export_solver 작업에만 단추 · 누를 때만 받음 · 못 옮김 · 근사가 앞 · 실패(strict)한 작업의 보고도 열림 · 꼴이 아니면 말함
+// 내보내기 보고 표 시험 — export_solver 작업에만 단추 · 누를 때만 받음 · 못 옮김 · 근사가 앞 · 실패(strict)한 작업의 보고도 열림 · 덱을 읽다 거절한 보고는 까닭만 · 꼴이 아니면 말함
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -67,6 +67,19 @@ describe('내보내기 보고', () => {
     expect(await screen.findByText('strict 라 쓰지 않았다')).toBeTruthy()
     expect(screen.getByText(/변환 파일은 쓰지 않았습니다/)).toBeTruthy()
     expect(get.mock.calls[0][0]).toBe('/sessions/S1/files/11/download')
+  })
+
+  it('덱을 읽다 거절한 작업 — 카드 수와 표가 없는 보고라 까닭만 보인다', async () => {
+    const { summary: _summary, keywords: _keywords, ...refused } = REPORT                 // 바이너리는 덱을 읽기 전에 거절하면 두 칸을 적지 않는다
+    outputs.mockResolvedValue(files('a_abaqus_export.json'))
+    get.mockResolvedValue({ data: { ...refused, target: 'abaqus', output_written: false, error: '인클루드를 펼칠 수 없다 — *INCLUDE_TRANSFORM 는 따라가지 않는다(d.k:22)', target_detail: null } })
+    render(<p>둘레 화면</p>)
+    show({ ...JOB, status: 'failed' } as Job)
+    fireEvent.click(screen.getByRole('button', { name: '내보내기 보고 보기' }))
+    expect(await screen.findByText(/따라가지 않는다/)).toBeTruthy()
+    expect(screen.getByText('둘레 화면')).toBeTruthy()
+    expect(screen.getByText('abaqus · 변환 파일은 쓰지 않았습니다')).toBeTruthy()
+    expect(screen.queryByRole('table')).toBeNull()
   })
 
   it('보고의 꼴이 아니면 빈 표 대신 말한다', async () => {
