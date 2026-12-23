@@ -89,12 +89,12 @@ def main(argv) -> int:
         try:
             restrict(rw, ro)
         except OSError as exc:
-            print(f"[confine] 폴더 가두기를 걸지 못해 돌리지 않았다 — {exc}", file=sys.stderr)
+            print(f"[confine] 폴더 가두기를 걸지 못해 돌리지 않았습니다 — {exc}", file=sys.stderr)
             return 126
     try:
         os.execv(cmd[0], cmd)
     except OSError as exc:
-        print(f"[confine] 작업 프로그램을 띄우지 못했다 — {exc.strerror}: {cmd[0]}", file=sys.stderr)
+        print(f"[confine] 작업 프로그램을 띄우지 못했습니다 — {exc.strerror}: {cmd[0]}", file=sys.stderr)
         return 127
 
 
