@@ -20,6 +20,8 @@
   K 해석 종류 — 대상이 풀지 못하는 해석이면 모델만 옮기고 파일과 보고 맨 앞에 말한다 · rc 3 · OpenRadioss 는 끝 시각을 뺀다
   L 메시만 담는 대상(Gmsh) — 재질 · 섹션 · 구속 · 하중 · 접촉은 뜻 없음 · rc 0 · strict 도 쓴다 · 몇 장인지 말한다 · 메시를 바꾸는 카드는 그대로 못 옮김
     덱 결함 — 매뉴얼에 없는 이름은 짐작하지 않고 그렇게 말한다
+  M 칸 규칙 — 절점 · 요소 줄의 빈 칸은 기본값이고 뒤 값이 당겨지지 않는다 · 끝까지 수가 아닌 칸 · PID 가 없는 요소는 덱 결함이다 · N4 를 비운 삼각 셸
+  N 카드 표 — 인클루드의 *KEYWORD · *END 도 오른다 · 두 번 적은 인클루드는 순환이 아니다 · 들여 쓴 키워드 · 빈 카드만 있는 접촉 · 읽은 뒤 2차로 바꾸는 셸
   G gmsh 로 되읽기(KOOREMAPPER_GMSH 가 있을 때)
 
 usage: test_export_solver.py <KooRemapper 바이너리>
@@ -977,11 +979,147 @@ def section_l(binary, wd):
         check("L-7 %s — 메시를 바꾸거나 모르는 카드는 Gmsh 에서도 못 옮김 · rc 3" % kw, rc == 3 and kws(rep)[kw]["dropped"] == 1, out)
 
 
+def section_m(binary, wd):
+    print("[M 칸 규칙 — 빈 칸 · 수가 아닌 칸 · PID · N4]")
+    c = lambda *v: "".join("%10s" % x for x in v)
+    n8 = lambda i, x, y, z, *hold: "%8s" % i + "".join("%16s" % v for v in (x, y, z)) + "".join("%8s" % v for v in hold)
+    rest = "*PART\nbox\n" + c(1, 1, 1) + "\n*SECTION_SOLID\n" + c(1, 1) + "\n*MAT_ELASTIC\n" + c(1, "7.85E-9", "210000.", 0.3) + "\n"
+    hexa = "*ELEMENT_SOLID\n" + ints([1, 1] + list(range(1, 9))) + "\n"
+
+    def deck(nodes=None, elems=hexa, tail=rest, kw="*KEYWORD\n*NODE\n"):
+        """nodes = {번호: 줄} — 그 절점의 줄만 바꾼다"""
+        rows = {i: n8(i, *p) for i, p in enumerate(HEX, 1)}
+        rows.update(nodes or {})
+        write(os.path.join(wd, "d.k"), kw + "\n".join(rows.values()) + "\n" + elems + tail + "*END\n")
+
+    # 절점 줄 — 칸 값이 이긴다(Vol_I 19252 — 빈 칸은 기본값)
+    good = [("고정폭 x · y 를 비움", 5, n8(5, "", "", 1.0, 7, 7), (0, 0, 1)), ("고정폭 y 를 비움(TC/RC 없음)", 2, n8(2, 1.0, "", 0.0), (1, 0, 0)), ("쉼표 y · z 를 비움", 2, "2,1.5,,,7,7", (1.5, 0, 0)),
+            ("쉼표 x · y 를 비움", 5, "5,,,1.0", (0, 0, 1)), ("쉼표 뒤를 안 적음", 1, "1", (0, 0, 0)), ("D 지수", 2, "2,1.0D0,0.,0.", (1, 0, 0)), ("칸이 꽉 차 붙은 좌표", 7, "%8d%16.9E%16.9E%16.9E%8d%8d" % (7, 1.0, -1.0, 1.0, 0, 0), (1, -1, 1)),
+            ("칸에 맞지 않는 띄어쓰기", 3, "3 1.0 1.0 0.0", (1, 1, 0)), ("줄 끝 주석", 3, n8(3, 1.0, 1.0, "") + " $ 0.7 8 9", (1, 1, 0))]
+    for name, i, row, want in good:
+        for t in ("abaqus", "ansys", "gmsh"):
+            deck({i: row})
+            rc, out, m, rep = run(binary, wd, t)
+            got = m.nodes.get(i) if m else None
+            check("M-1 ★%s — 절점 줄 · %s: 좌표가 칸 자리대로다" % (t, name), got is not None and all(abs(a - b) < 1e-12 for a, b in zip(got, want)) and kws(rep)["*NODE"]["exact"] == 1 and len(m.nodes) == 8, (rc, got, want, out[-400:]))
+    deck({1: n8(1, 0.0, 0.0, 0.0, "", 7)})
+    run(binary, wd, "abaqus")
+    inp = open(os.path.join(wd, "abaqus.inp")).read()
+    run(binary, wd, "ansys")
+    cdb = open(os.path.join(wd, "ansys.cdb")).read()
+    held = set(re.findall(r"^D,1,(\w+)", cdb, re.M))
+    check("M-2 ★TC 를 비우고 RC 7 만 적은 절점은 회전만 고정이다(솔리드 절점에는 회전이 없다)", not re.search(r"^1, [123],", inp, re.M) and not held & {"UX", "UY", "UZ"}, (held, re.findall(r"^1, \d.*", inp, re.M)))
+    for name, i, row in (("포트란 지수 150-2", 2, "2,150-2,0.,0."), ("1.x", 2, n8(2, "1.x", 0.0, 0.0)), ("번호를 비움", 2, ",1.0,0.0,0.0"), ("넘치는 수", 2, "2,1E400,0.,0.")):
+        for t in ("abaqus", "gmsh"):
+            deck({i: row, 9: n8(9, 5.0, 5.0, 5.0), 10: n8(10, 6.0, 5.0, 5.0), 11: n8(11, 6.0, 6.0, 5.0), 12: n8(12, 5.0, 5.0, 6.0)}, hexa + ints([2, 1, 9, 10, 11, 12, 12, 12, 12, 12]) + "\n")
+            rc, out, m, rep = run(binary, wd, t)
+            k = kws(rep)["*NODE"]
+            check("M-3 ★%s — 절점 줄의 %s 는 짐작하지 않고 덱 결함으로 말한다 · 그 절점을 쓰는 요소도 못 옮김" % (t, name), rc == 3 and i not in m.nodes and k["dropped"] == 1 and "덱 결함" in " ".join(k["why"]) and
+                  kws(rep)["*ELEMENT_SOLID"]["dropped"] == 1 and len(m.elems) == 1, (rc, k, m and m.nodes.get(i)))
+    deck({2: n8(2, 1.0, 0.0, 0.0, "x", 7)})
+    rc, out, m, rep = run(binary, wd, "gmsh")
+    check("M-4 TC 칸만 수가 아니면 좌표는 옮기고 덱 결함으로 말한다", m.nodes[2] == (1, 0, 0) and "TC · RC" in " ".join(kws(rep)["*NODE"]["why"]), kws(rep)["*NODE"])
+    deck({i: "%8d%32.16f%32.16f%32.16f" % ((i,) + p) for i, p in enumerate(HEX, 1)})
+    rc, out, m, rep = run(binary, wd, "gmsh")
+    check("M-5 ★칸 자리와 띄어쓰기가 다른 값인 줄(칸 폭을 넓게 쓴 덱)은 띄어쓰기로 읽고 덱 결함으로 말한다", rc == 3 and m.nodes == dict(enumerate(HEX, 1)) and "칸 자리" in " ".join(kws(rep)["*NODE"]["why"]), (rc, kws(rep)["*NODE"]))
+
+    # 요소 줄 — PID 가 없으면 그 요소만 뺀다. 보고는 늘 쓴다
+    solid2 = lambda pid: hexa + "%8d%8s" % (2, pid) + ints([2, 3, 4, 1, 6, 7, 8, 5]) + "\n"
+    faults = [("고정폭 0", solid2(0)), ("고정폭 비움", solid2("")), ("고정폭 음수", solid2(-1)), ("쉼표 비움", hexa + "2,,2,3,4,1,6,7,8,5\n"), ("쉼표 0", hexa + "2,0,2,3,4,1,6,7,8,5\n"), ("두 줄 꼴", hexa + "2,\n2,3,4,1,6,7,8,5,0,0\n"),
+              ("셸 비움", hexa + "*ELEMENT_SHELL\n2,,1,2,3,4\n"), ("셸 0", hexa + "*ELEMENT_SHELL\n" + ints([2, 0, 1, 2, 3, 4]) + "\n"), ("두께 셸 비움", hexa + "*ELEMENT_TSHELL\n2,,1,2,3,4,5,6,7,8\n"), ("보 0", hexa + "*ELEMENT_BEAM\n" + ints([2, 0, 1, 2, 3]) + "\n"),
+              ("보 비움", hexa + "*ELEMENT_BEAM\n2,,1,2,3\n"), ("이산 0", hexa + "*ELEMENT_DISCRETE\n" + ints([2, 0, 1, 2]) + "\n")]
+    for name, el in faults:
+        for t in ("abaqus", "ansys", "gmsh"):
+            deck(elems=el)
+            for f in (t + ".json",):
+                if os.path.exists(os.path.join(wd, f)):
+                    os.remove(os.path.join(wd, f))
+            rc, out, m, rep = run(binary, wd, t)
+            kw = [l for l in el.split("\n") if l.startswith("*")][-1]
+            check("M-6 ★%s — PID 가 없는 요소(%s): 죽지 않고 그 요소만 빼며 덱 결함으로 말한다" % (t, name), rc == 3 and rep and len(m.elems) == 1 and any(x["keyword"] == kw and x["class"] == "dropped" and "PID" in " ".join(x["why"]) for x in rep["cards"]), (rc, out[-500:]))
+    shell = "*PART\nsh\n" + c(2, 2, 1) + "\n*SECTION_SHELL\n" + c(2, 2) + "\n" + c(1.0) + "\n"
+    rows = "11,2,1,2,3,4\n12,2,1,2,3\n13,2,1,2,3,3\n14,2,1,2,3,0\n15,2,5,6,7,\n" + ints([16, 2, 5, 6, 7]) + "\n" + ints([17, 2, 5, 6, 7]) + " " * 8 + "\n18 2 5 6 7 8\n"
+    for t in ("abaqus", "ansys", "gmsh"):
+        deck(elems=hexa + "*ELEMENT_SHELL\n" + rows, tail=rest + shell)
+        rc, out, m, rep = run(binary, wd, t)
+        tri = sorted(v for v in (tuple(e[2]) if len(e) > 2 else e[1] for e in m.elems.values()) if len(v) == 3) if m else None
+        check("M-7 ★%s — N4 를 비운 셸 줄은 삼각형이다(쉼표 · 고정폭 · 0 과 같다)" % t, m and len(m.elems) == 9 and tri == [(1, 2, 3)] * 3 + [(5, 6, 7)] * 3 and kws(rep)["*ELEMENT_SHELL"]["exact"] == 1, (rc, tri, kws(rep)["*ELEMENT_SHELL"]))
+        deck(elems=hexa + "*ELEMENT_SHELL\n11,2,1,,3,4\n" + ints([12, 2, 1]) + " " * 8 + ints([3, 4]) + "\n", tail=rest + shell)
+        rc, out, m, rep = run(binary, wd, t)
+        check("M-8 ★%s — 앞 세 절점 칸을 비운 셸은 삼각형으로 짐작하지 않고 뺀다" % t, m and len(m.elems) == 1 and kws(rep)["*ELEMENT_SHELL"]["dropped"] == 1, (rc, m and m.elems))
+
+    # 값 칸 — 수가 아닌 글자를 0(= 기본값)으로 읽고 지나가지 않는다
+    quad = "*ELEMENT_SHELL\n" + ints([11, 2, 1, 2, 3, 4]) + "\n"
+    sec = lambda one, two: "*PART\nsh\n" + c(2, 2, 1) + "\n*SECTION_SHELL\n" + one + "\n" + two + "\n"
+    bad = [("섹션 T2", "*SECTION_SHELL", quad, sec(c(2, 2), c(1.0, "2.x", 1.0, 1.0))), ("섹션 ELFORM", "*SECTION_SHELL", quad, sec(c(2, "2x"), c(1.0))), ("섹션 NIP", "*SECTION_SHELL", quad, sec(c(2, 2, 1.0, "5x"), c(1.0))),
+           ("요소 두께", "*ELEMENT_SHELL_THICKNESS", quad.replace("SHELL", "SHELL_THICKNESS") + "%16s" * 4 % ("2.x", 2.0, 2.0, 2.0) + "\n", shell), ("질량", "*ELEMENT_MASS", quad + "*ELEMENT_MASS\n%8d%8d%16s\n" % (21, 1, "1.x"), shell),
+           ("층 두께", "*PART_COMPOSITE", quad, "*PART_COMPOSITE\nsh\n" + c(2, 2) + "\n" + c(1, 0.5, 0.0, "", 1, "0.5x", 90.0) + "\n")]
+    for name, kw, el, tail in bad:
+        for t in ("abaqus", "ansys"):
+            deck(elems=hexa + el, tail=rest + tail)
+            rc, out, m, rep = run(binary, wd, t)
+            k = kws(rep)[kw]
+            check("M-9 ★%s — %s 칸이 수가 아니면 덱 결함으로 말한다" % (t, name), rc == 3 and k["dropped"] == 1 and any("덱 결함" in w and "수가 아" in w for w in k["why"]), k)
+    for t in ("abaqus", "ansys"):
+        deck(elems=hexa + quad.replace("SHELL", "SHELL_THICKNESS") + "%16s" * 5 % (2.0, 2.0, 2.0, 2.0, 30.0) + "\n*ELEMENT_MASS\n%8d%8d%16s\n" % (21, 1, "1.5D-3"), tail=rest + shell)
+        rc, out, m, rep = run(binary, wd, t)
+        k = kws(rep)
+        check("M-10 %s — 두께 카드의 BETA 는 근사로 말하고, D 지수의 질량은 그 값이다" % t, k["*ELEMENT_SHELL_THICKNESS"]["approx"] == 1 and "BETA" in " ".join(k["*ELEMENT_SHELL_THICKNESS"]["why"]) and sorted(m.mass.values()) == [1.5e-3], (k["*ELEMENT_SHELL_THICKNESS"], m.mass))
+
+
+def section_n(binary, wd):
+    print("[N 카드 표 — 인클루드의 틀 · 들여 쓴 키워드 · 빈 접촉]")
+    c = lambda *v: "".join("%10s" % x for x in v)
+    mesh = "*NODE\n" + "".join("%8d%16.6f%16.6f%16.6f\n" % ((i,) + p) for i, p in enumerate(HEX, 1)) + "*ELEMENT_SOLID\n" + ints([1, 1] + list(range(1, 9))) + "\n"
+    rest = "*PART\nbox\n" + c(1, 1, 1) + "\n*SECTION_SOLID\n" + c(1, 1) + "\n*MAT_ELASTIC\n" + c(1, "7.85E-9", "210000.", 0.3) + "\n"
+    end = "*CONTROL_TERMINATION\n" + c(0.001) + "\n*END\n"
+    write(os.path.join(wd, "m.k"), "*KEYWORD\n" + mesh + "*END\n*SET_NODE_LIST\n" + c(1) + "\n" + c(1, 2) + "\n*PART\n")
+    write(os.path.join(wd, "d.k"), "*KEYWORD\n*INCLUDE\nm.k\n" + rest + "*END\n*NODE\n")
+    rc, out, m, rep = run(binary, wd, "gmsh")
+    got = [(x["keyword"], x["file"], x["line"]) for x in rep["cards"]]
+    want = {("*KEYWORD", "d.k", 1), ("*INCLUDE", "d.k", 3), ("*KEYWORD", "m.k", 1), ("*NODE", "m.k", 2), ("*ELEMENT_SOLID", "m.k", 11), ("*END", "m.k", 13), ("*END", "d.k", 11)}
+    check("N-1 ★인클루드의 *KEYWORD · *END 도 대장에 하나씩 오른다(뜻 없음)", rc == 0 and want <= set(got) and len(got) == len(set(got)) == 10 and kws(rep)["*END"]["ignored"] == 2 and kws(rep)["*KEYWORD"]["ignored"] == 2, got)
+    check("N-2 인클루드의 *END 뒤 키워드도 센다(주 덱 하나 · 인클루드 둘)", rep["keywords_after_end"] == 3, rep["keywords_after_end"])
+    write(os.path.join(wd, "m.k"), mesh)
+    write(os.path.join(wd, "d.k"), "*KEYWORD\n*INCLUDE\nm.k\n*INCLUDE\nm.k\n" + rest + "*END\n")
+    rc, out, m, rep = run(binary, wd, "gmsh")
+    check("N-3 ★같은 파일을 두 번 끌어온 덱 — 순환이 아니라 두 번이라고 말한다(파일 · 줄)", rc == 1 and "두 번" in rep["error"] and "순환" not in rep["error"] and "d.k:5" in rep["error"], rep["error"])
+    write(os.path.join(wd, "m.k"), mesh + "*INCLUDE\nd.k\n")
+    write(os.path.join(wd, "d.k"), "*KEYWORD\n*INCLUDE\nm.k\n" + rest + "*END\n")
+    rc, out, m, rep = run(binary, wd, "gmsh")
+    check("N-4 정말 돌아오는 인클루드는 그대로 순환이라 말한다", rc == 1 and "순환" in rep["error"], rep["error"])
+    write(os.path.join(wd, "d.k"), "*KEYWORD\n" + mesh + rest + " *CONTACT_AUTOMATIC_SINGLE_SURFACE\n" + c(0) + "\n\n\n" + end)
+    for t in ("abaqus", "ansys", "openradioss", "gmsh"):
+        rc, out, m, rep = run(binary, wd, t)
+        k = kws(rep)["*MAT_ELASTIC"]
+        check("N-5 ★%s — 들여 쓴 *CONTACT 는 앞 카드의 자료다: 그 카드에 덱 결함이라 말한다" % t, (rc == 0 and k["ignored"] == 1 if t == "gmsh" else rc == 3 and k["approx"] == 1) and "1 열" in " ".join(k["why"]) and "*CONTACT_AUTOMATIC_SINGLE_SURFACE" in " ".join(k["why"]), k)
+    text, classes = {}, {}
+    for name, cards in (("0 하나", c(0) + "\n\n\n"), ("빈 줄 셋", "\n\n\n"), ("칸만큼의 빈칸", (" " * 80 + "\n") * 3)):
+        write(os.path.join(wd, "d.k"), "*KEYWORD\n" + mesh + rest + "*CONTACT_AUTOMATIC_SINGLE_SURFACE\n" + cards + end)
+        for t in ("abaqus", "ansys", "openradioss"):
+            rc, out, m, rep = run(binary, wd, t)
+            text[t, name] = [l for l in open(os.path.join(wd, t + {"abaqus": ".inp", "ansys": ".cdb", "openradioss": ".k"}[t])).read().split("\n") if not l.startswith(("**", "!", "$"))]
+            classes[t, name] = [(x["class"], x["why"]) for x in rep["cards"] if x["keyword"].startswith("*CONTACT_")]
+    for t in ("abaqus", "ansys"):
+        check("N-6 ★%s — 빈 카드 셋인 접촉은 첫 칸에 0 을 적은 접촉과 같은 산출 · 같은 말이다" % t, all(text[t, x] == text[t, "0 하나"] and classes[t, x] == classes[t, "0 하나"] for x in ("빈 줄 셋", "칸만큼의 빈칸")) and classes[t, "0 하나"][0][0] != "ignored", {k: v for k, v in classes.items() if k[0] == t})
+    check("N-7 .inp — 그 접촉은 모든 면의 일반 접촉이다", any(l.upper().startswith("*CONTACT INCLUSIONS, ALL EXTERIOR") for l in text["abaqus", "빈 줄 셋"]), [l for l in text["abaqus", "빈 줄 셋"] if "CONTACT" in l.upper()])
+    for name, cards, cls in (("카드 없음", "", "ignored"), ("주석만", "$ 면\n$\n", "ignored"), ("빈 줄 하나", "\n", "dropped")):
+        write(os.path.join(wd, "d.k"), "*KEYWORD\n" + mesh + rest + "*CONTACT_AUTOMATIC_SINGLE_SURFACE\n" + cards + end)
+        rc, out, m, rep = run(binary, wd, "abaqus")
+        got = [x for x in rep["cards"] if x["keyword"].startswith("*CONTACT_")][0]
+        check("N-8 %s 인 접촉 블록은 %s" % (name, cls), got["class"] == cls and (cls == "ignored" or "덱 결함" in got["why"][0]), got)
+    write(os.path.join(wd, "d.k"), "*KEYWORD\n" + mesh.split("*ELEMENT")[0] + "*ELEMENT_SHELL_SHL4_TO_SHL8\n" + ints([1, 1, 1, 2, 3, 4]) + "\n*PART\nbox\n" + c(1, 1, 1) + "\n*SECTION_SHELL\n" + c(1, 23, 1, 5) + "\n" + c(.5, .5, .5, .5) + "\n*MAT_ELASTIC\n" + c(1, "7.85E-9", "210000.", 0.3) + "\n" + end)
+    for t in ("abaqus", "ansys", "gmsh"):
+        rc, out, m, rep = run(binary, wd, t)
+        k = kws(rep)["*ELEMENT_SHELL_SHL4_TO_SHL8"]
+        check("N-9 ★%s — LS-DYNA 가 읽은 뒤 2차 셸로 바꾸는 카드(SHL4_TO_SHL8)는 근사라고 말한다" % t, rc == 3 and k["approx"] == 1 and "2차" in " ".join(k["why"]), (rc, k))
+
+
 def main():
     binary = os.path.abspath(sys.argv[1])
     root = tempfile.mkdtemp(prefix="export_solver_")
     try:
-        for name, fn in (("a", section_a), ("b", section_b), ("c", section_c), ("d", section_d), ("e", section_e), ("f", section_f), ("g", section_g), ("h", section_h), ("i", section_i), ("j", section_j), ("k", section_k), ("l", section_l)):
+        for name, fn in (("a", section_a), ("b", section_b), ("c", section_c), ("d", section_d), ("e", section_e), ("f", section_f), ("g", section_g), ("h", section_h), ("i", section_i), ("j", section_j), ("k", section_k), ("l", section_l), ("m", section_m), ("n", section_n)):
             wd = os.path.join(root, name)
             os.makedirs(wd)
             fn(binary, wd)

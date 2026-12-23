@@ -446,7 +446,7 @@ struct Contacts {
         for (const auto& q : plan.motions) moved.insert(q.nodes.begin(), q.nodes.end());
         for (const ContactDef& c : ct_parseContacts(m.deck.lines)) {
             const int block = blockAt.at(static_cast<size_t>(c.startLine));
-            if (d.cards[static_cast<size_t>(block)].data.empty()) continue;                                // 자료 줄이 없는 블록은 대장이 뜻 없음으로 센다
+            if (m.deck.blocks[static_cast<size_t>(block)].empty) continue;                                 // 카드가 없는 블록은 대장이 뜻 없음으로 센다(빈 카드만 있으면 기본값인 접촉이다)
             const Form f = formOf(c.type);
             if (f.kind == Kind::Other) {
                 if (c.type == "ADD_WEAR") {
