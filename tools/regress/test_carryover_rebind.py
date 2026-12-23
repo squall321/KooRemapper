@@ -615,7 +615,7 @@ def main(binary):
         cards = []
         for sid, ns in nsets.items():
             cards += ["*SET_NODE_LIST", i10(sid)] + ["".join(i10(v) for v in ns[k:k + 8]) for k in range(0, len(ns), 8)]
-        cards += ["*CONSTRAINED_NODAL_RIGID_BODY", i10(0) + i10(0) + i10(205) + i10(bottom6[3])]
+        cards += ["*CONSTRAINED_NODAL_RIGID_BODY", i10(0) + i10(0) + i10(205) + i10(bottom6[3]), i10(0) + i10(0) + i10(205) + i10(-bottom6[5])]
         cards += ["*CONTACT_NODES_TO_SURFACE", i10(207) + i10(1) + i10(4) + i10(3), "", ""]
         cards += ["*DATABASE_HISTORY_SOLID", i10(ref["so104"][0]), "*DATABASE_HISTORY_SHELL", i10(sh4)]
         d = stage("k2_nodeset")
@@ -638,6 +638,7 @@ def main(binary):
               (len(nsets[209]), len(got209)))
         cn = [l for l in oraw if l.startswith(i10(0) + i10(0) + i10(205))]
         check("H-4 CNRB 의 PNODE 는 가장 가까운 새 절점 · NSID 205 는 그대로", cn and int(cn[0][30:40]) == nearest(6, dn[bottom6[3]])[0], cn)
+        check("H-4 음수로 적은 PNODE 도 옮기고 부호를 지킨다", len(cn) == 2 and int(cn[1][30:40]) == -nearest(6, dn[bottom6[5]])[0], cn)
         # 이력 요소 — 옛 요소 중심이 든(같은 족) 새 요소 하나
         def hist_oracle(pid, eid, shell):
             fn, fe = fr[pid]

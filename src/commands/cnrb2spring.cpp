@@ -953,10 +953,10 @@ int cnrb2spring_apply(std::vector<std::string>& lines,
         };
         // PNODE 는 소속된 쪽 강체에만 넘긴다. 반대쪽 강체에 넘기면 그 노드가 두 강체에 함께 들어가고,
         // LS-DYNA 가 PNODE 좌표를 그 강체 무게중심으로 옮겨 실메시 노드가 끌려간다(Vol_I *CONSTRAINED_NODAL_RIGID_BODY).
-        if (j.origPnode > 0) {
-            if (std::find(j.nodesA.begin(), j.nodesA.end(), j.origPnode) != j.nodesA.end())
+        if (j.origPnode != 0) {   // 음수로 적은 PNODE 도 그 절점이다 — 넘길 때 부호를 지킨다(예전엔 말없이 버렸다)
+            if (std::find(j.nodesA.begin(), j.nodesA.end(), std::abs(j.origPnode)) != j.nodesA.end())
                 j.pnodeA = j.origPnode;
-            else if (std::find(j.nodesB.begin(), j.nodesB.end(), j.origPnode) != j.nodesB.end())
+            else if (std::find(j.nodesB.begin(), j.nodesB.end(), std::abs(j.origPnode)) != j.nodesB.end())
                 j.pnodeB = j.origPnode;
             else
                 console.warning("[cnrb2spring] PID " + std::to_string(c.pid) + ": PNODE " +
@@ -1243,10 +1243,10 @@ int cnrb2spring_apply(std::vector<std::string>& lines,
                                j.origPid, j.sidePidA, j.nodesA.size(), j.sidePidB, j.nodesB.size(),
                                AXN[ax], j.anchor.x, j.anchor.y, j.anchor.z, j.newPidA, j.newPidB));
     for (const auto& j : joints)
-        if (j.pnodeA > 0 || j.pnodeB > 0)
+        if (j.pnodeA != 0 || j.pnodeB != 0)
             console.println(cg_fmt("[cnrb2spring] PID %d: PNODE %d 를 side %s 강체로 넘겼습니다(노드는 지우지 않습니다)",
-                                   j.origPid, j.pnodeA > 0 ? j.pnodeA : j.pnodeB,
-                                   j.pnodeA > 0 ? "A" : "B"));
+                                   j.origPid, j.pnodeA != 0 ? j.pnodeA : j.pnodeB,
+                                   j.pnodeA != 0 ? "A" : "B"));
     std::string curveList = cg_fmt("%d,%d", lcAxial, lcShear);
     if (lcRotUse > 0) curveList += cg_fmt(",%d", lcRot);
     console.println(cg_fmt("[cnrb2spring] 새 ID — 노드 %d..%d, 요소 %d..%d, 파트/세트 %d..%d, "

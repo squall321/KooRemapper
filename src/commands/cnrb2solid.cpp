@@ -303,7 +303,7 @@ static std::vector<CnrbDef> cs_parseCnrbs(const std::vector<std::string>& lines,
             def.pid   = cs_parseInt(cs_field10(card, 0, w));
             // field 1 = CID (unused)
             def.nsid  = cs_parseInt(cs_field10(card, 2, w));
-            def.pnode = cs_parseInt(cs_field10(card, 3, w));
+            def.pnode = std::abs(cs_parseInt(cs_field10(card, 3, w)));   // 음수로 적은 PNODE 도 그 절점이다(지역 좌표계로 내지 말라는 표지 · Vol_I 61187)
             size_t n = t0 + 1;
             if (up.find("_SPC") != std::string::npos) ++n;
             if (inertia) n += (at + n < data.size() && cs_parseInt(cs_field10(lines[data[at + n]], 4, w)) == 1) ? 4 : 3;

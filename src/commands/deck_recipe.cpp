@@ -449,7 +449,7 @@ DeckHalf build(const std::vector<std::string>& L, const Mesh& mesh, const std::m
             }
             bool okp = false;
             const long long pnode = intField(L[d], w, 3, okp);
-            if (okp && pnode > 0) cn.nodes.push_back(static_cast<int>(pnode));
+            if (okp && pnode != 0) cn.nodes.push_back(static_cast<int>(std::llabs(pnode)));   // 음수로 적은 PNODE 도 그 절점이다
             for (int n : cn.nodes) cnrbOfNode[n].push_back(cnrbs.size());
             cnrbs.push_back(cn);
         }

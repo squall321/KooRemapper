@@ -445,7 +445,7 @@ void scanRefsStream(std::istream& in, const std::string& path, char sign, bool i
 
         if (hasParameterRef(line)) ++paramRefLines;
 
-        if (mode == Mode::KEEP) harvestInts(line, sc.keepInts[kw]);
+        if (mode == Mode::KEEP) harvestInts(line, sc.keepInts[kw], true);   // CNRB 의 PNODE 는 음수로도 적는다 — 예전엔 놓쳐 쓰이는 절점을 지웠다
         else                    harvestInts(line, sc.unknownInts[kw]);
     }
 }

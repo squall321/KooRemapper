@@ -330,8 +330,8 @@ def body2(binary, d):
     # ── PNODE 는 '소속된 쪽' 강체에만 ─────────────────────────────────────
     # 양쪽에 다 넘기면 한 노드가 두 강체에 들어가고 LS-DYNA 가 PNODE 좌표를 무게중심으로 옮긴다.
     # 노드 5 는 하판(PID 500=side A) 세트 멤버, 노드 11 은 상판(PID 700=side B) 세트 멤버,
-    # 노드 9 는 세트 멤버가 아니다.
-    for pn_node, sideA, sideB, why in ((5, 5, 0, "side A 노드"), (11, 0, 11, "side B 노드")):
+    # 노드 9 는 세트 멤버가 아니다. 음수로 적은 PNODE 도 그 절점이고(Vol_I 61187) 부호째 넘긴다(2026-12-23 — 예전엔 말없이 버렸다).
+    for pn_node, sideA, sideB, why in ((5, 5, 0, "side A 노드"), (11, 0, 11, "side B 노드"), (-5, -5, 0, "음수로 적은 side A 노드"), (-11, 0, -11, "음수로 적은 side B 노드")):
         w(os.path.join(d, "pn.k"), shell_deck(pnode=pn_node))
         w(os.path.join(d, "pn.yaml"), "model: pn.k\noutput: pn_out.k\naxis: z\n")
         rc, out = run(binary, d, "cnrb2spring", "pn.yaml")

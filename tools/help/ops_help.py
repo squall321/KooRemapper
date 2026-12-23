@@ -1620,6 +1620,7 @@ op("info", "정보·메타", "메시 정보(절점·요소·파트 수, bbox 두
           "`--strict` 는 첫 `*END` 뒤의 카드를 보지 않는다(LS-DYNA 가 거기서 멈춘다 · 2026-12-23 — 전엔 그 뒤 카드 때문에 rc 1 이거나",
           "  그 뒤에서만 정의한 번호를 정의로 쳤다)",
           "`--strict` 는 세트·SPC·하중·이력·CNRB PNODE 등이 가리키는 **절점**도 본다 — 없으면 미정의 참조(줄마다 한 건).",
+          "  음수로 적은 CNRB 의 PNODE 도 그 절점이다(2026-12-23 — 전엔 없는 칸으로 보아 rebind · 이월 · cnrb2solid · cnrb2spring · cleanup-nodes · restack 도 놓쳤다)",
           "  `*NODE` 가 하나도 없는 조각 덱은 단정하지 않는다. 실사용 6,053장에서 거짓 경보 0",
           "  2026-12-21 부터 온도 · 열 하중 *_NODE · 이력 *DATABASE_HISTORY_NODE_ID · _LOCAL · 선형 구속 *CONSTRAINED_LINEAR_* · 점용접",
           "  *CONSTRAINED_SPOTWELD · 보간 구속 *CONSTRAINED_INTERPOLATION(ITYP 1 의 INID 는 세트 번호)의 절점 줄도 본다(사용자 결정 — 전엔 rc 0)",

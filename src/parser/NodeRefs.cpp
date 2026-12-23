@@ -53,17 +53,20 @@ struct Walker {
         looseBlock(kw);
         note(s.unread, s.unreadKeywords, kw);
     }
-    // 줄 `li` 의 칸 `idx` 들을 절점 참조로 모은다.
-    void take(size_t li, const std::string& kw, const std::vector<int>& idx, int w) {
+    // 줄 `li` 의 칸 `idx` 들을 절점 참조로 모은다. signedId — 음수로 적어도 같은 절점인 칸(CNRB 의 PNODE)
+    void take(size_t li, const std::string& kw, const std::vector<int>& idx, int w, bool signedId = false) {
         const std::string& line = L[li];
         if (cards::hasParameterRef(line)) { skipped(kw); return; }   // &name — 값이 기호다
         const Cut c = cut(line, w);
         for (int q : idx) {
             if (q < 0 || static_cast<size_t>(q) >= c.f.size()) continue;
             int v = 0;
-            if (!toInt(c.f[static_cast<size_t>(q)], v) || v <= 0) continue;
-            if (keep && !keep(v)) continue;
+            if (!toInt(c.f[static_cast<size_t>(q)], v)) continue;
+            const bool minus = signedId && v < 0;
+            if (minus) v = -v;
+            if (v <= 0 || (keep && !keep(v))) continue;
             Ref r;
+            r.minus = minus;
             r.line = li;
             r.kwLine = kwLine;
             r.value = v;
@@ -198,10 +201,10 @@ Scan find(const std::vector<std::string>& L, int deckFw, const std::function<boo
             if (!starts(kw, dc.keyword)) continue;
             defDone = true;
             if (kw == dc.keyword) {
-                for (size_t m = 0; m < data.size(); ++m) w.take(data[m], kw, dc.fields, w10);
+                for (size_t m = 0; m < data.size(); ++m) w.take(data[m], kw, dc.fields, w10, dc.signedId);
             } else {
                 const size_t k = static_cast<size_t>(cards::titleLines(kw));
-                if (k < data.size()) w.take(data[k], kw, dc.fields, w10);
+                if (k < data.size()) w.take(data[k], kw, dc.fields, w10, dc.signedId);
             }
             break;
         }
@@ -308,7 +311,7 @@ bool outsideCard(Walker& w, const std::string& kw, const std::vector<size_t>& d,
         const Cut c = cut(L[d[m]], w10);
         return static_cast<size_t>(q) < c.f.size() && flagInt(c.f[static_cast<size_t>(q)], v) ? v : 0;
     };
-    auto at = [&](size_t m, const std::vector<int>& idx, int width) {
+    auto at = [&](size_t m, const std::vector<int>& idx, int width, bool signedId = false) {
         if (m >= d.size()) return;
         const Cut c = cut(L[d[m]], width);
         bool unread = false;
@@ -317,7 +320,8 @@ bool outsideCard(Walker& w, const std::string& kw, const std::vector<size_t>& d,
             const std::string& t = c.f[static_cast<size_t>(q)];
             int v = 0;
             if (t.find('&') != std::string::npos) unread = true;   // 매개변수 — 값을 모른다(다른 칸의 & 는 묻지 않는다)
-            else if (toInt(t, v) && v > 0 && w.keep(v)) w.s.refs.push_back({d[m], w.kwLine, v, c.fixed ? q * width : -1, width, q});
+            else if (toInt(t, v) && (v > 0 || (signedId && v < 0)) && w.keep(std::abs(v)))
+                w.s.refs.push_back({d[m], w.kwLine, std::abs(v), c.fixed ? q * width : -1, width, q, v < 0});
         }
         if (unread) w.skipped(kw);
     };
@@ -452,7 +456,7 @@ bool outsideCard(Walker& w, const std::string& kw, const std::vector<size_t>& d,
         const bool spc = has(kw, "_SPC"), inertia = has(kw, "_INERTIA");
         for (size_t m = 0; m < d.size();) {
             const size_t c1 = m + t;
-            if (c1 > t) at(c1, {3}, w10);
+            if (c1 > t) at(c1, {3}, w10, true);
             m = c1 + 1;
             if (spc) { if (std::abs(field(m, 0)) == 2) at(m, {3}, w10); ++m; }
             if (inertia) { at(m, {5}, w10); m += field(m, 4) == 1 ? 4 : 3; }
@@ -708,7 +712,7 @@ const std::vector<OneFieldCard>& oneFieldCards() {
 
 const std::vector<DefinitionNodeCard>& definitionNodeCards() {
     static const std::vector<DefinitionNodeCard> t = {
-        {"*CONSTRAINED_NODAL_RIGID_BODY", {3}},          // PID CID NSID PNODE … 61032-61057
+        {"*CONSTRAINED_NODAL_RIGID_BODY", {3}, true},          // PID CID NSID PNODE … 61032-61057
         {"*DEFINE_COORDINATE_NODES", {1, 2, 3}},         // CID N1 N2 N3 …      128642-128690
     };
     return t;

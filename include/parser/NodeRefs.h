@@ -19,6 +19,9 @@ struct Ref {
     int col = -1;           // 고정폭 칸이 시작하는 열(0-기반). 자유형식·어긋난 줄이면 -1 — 제자리에 바꿔 쓸 수 없다
     int width = 0;          // 그 칸의 폭
     int field = -1;         // 몇째 칸인가(0-기반 · 자유형식이면 몇째 토큰) — `find` 와 표 ⑤ 만 적는다
+    bool minus = false;     // 칸에 음수로 적었다(CNRB 의 PNODE — 같은 절점이고, 지역 좌표계로 출력하지 말라는 표지다 · Vol_I 61187). value 는 절댓값 —
+                            // 번호를 바꿔 쓰는 쪽은 부호를 지킨다(`written`)
+    int written(int id) const { return minus ? -id : id; }
 };
 
 struct Scan {
@@ -46,7 +49,8 @@ bool mayReference(const std::string& kw);
 struct OneFieldCard { const char* keyword; int field; bool eightWide; };
 const std::vector<OneFieldCard>& oneFieldCards();
 // 정의 카드의 정해진 칸이 절점인 카드 — CNRB 의 PNODE · 좌표계 절점. 옵션 없는 맨 키워드는 줄마다 정의 하나다.
-struct DefinitionNodeCard { const char* keyword; std::vector<int> fields; };
+// signedId — 음수로 적어도 같은 절점을 가리킨다(PNODE — 「unless you specify PNODE as a negative node ID」 · Vol_I 61187-61194)
+struct DefinitionNodeCard { const char* keyword; std::vector<int> fields; bool signedId = false; };
 const std::vector<DefinitionNodeCard>& definitionNodeCards();
 // ── 정본 표 ④ — 줄마다 절점 칸이 있는 카드(온도 · 열 하중 · 이력 _ID · _LOCAL · 선형 구속 · 점용접) ──
 // 2026-12-21(사용자 결정) 부터 `find` 가 읽는다 — info --strict 는 미정의 절점이면 rc 1, meshfix · rebind · 이월 적용이 이 카드를 본다. 지운 절점이

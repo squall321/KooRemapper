@@ -168,12 +168,12 @@ inline bool digitsField(const std::string& l, int w, int& v) {
 // ⚠ `*SET_NODE_*` 블록을 여기 보내면 안 된다 — 운영 덱의 '전체 절점' 세트가 모든 절점 ID 를
 // 글자 그대로 담고 있어서, 그것을 참조로 세면 고아가 **전부** 가려진다(실측으로 재현했다:
 // 13.4M 절점 덱에서 고아 118,568개가 '전부 참조됨' 으로 나온 원인이 이것이다).
-inline void harvestInts(const std::string& line, std::vector<int>& out) {
-    auto take = [&out](const std::vector<std::string>& f, size_t from) {
+inline void harvestInts(const std::string& line, std::vector<int>& out, bool minusToo = false) {   // minusToo — 음수로 적은 번호도 그 절댓값으로
+    auto take = [&out, minusToo](const std::vector<std::string>& f, size_t from) {
         for (size_t q = from; q < f.size(); ++q) {
             if (f[q].empty() || looksReal(f[q])) continue;
             int v = 0;
-            if (toInt(f[q], v) && v > 0) out.push_back(v);
+            if (toInt(f[q], v) && (v > 0 || (minusToo && v < 0))) out.push_back(v < 0 ? -v : v);
         }
     };
     take(fieldsFixed(line, 8), 0);

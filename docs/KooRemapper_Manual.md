@@ -1710,7 +1710,7 @@ modelmeta 의 그 파트 MID 가 0, 파트 표를 쓰는 op 이 그 PID 의 SECI
 | `*BOUNDARY_SPC_NODE` · `*LOAD_NODE_POINT` · `*INITIAL_VELOCITY_NODE` · `*BOUNDARY_PRESCRIBED_MOTION_NODE` | 칸 1 |
 | `*CONSTRAINED_EXTRA_NODES_NODE` · `*ELEMENT_MASS` | 칸 2 |
 | `*DATABASE_HISTORY_NODE` | 칸 1-8 |
-| `*CONSTRAINED_NODAL_RIGID_BODY` 의 PNODE · `*DEFINE_COORDINATE_NODES` | 칸 4 · 칸 2-4 — 옵션 없는 맨 키워드는 모든 줄(줄마다 정의 하나), 옵션이 붙으면 첫 정의만 |
+| `*CONSTRAINED_NODAL_RIGID_BODY` 의 PNODE · `*DEFINE_COORDINATE_NODES` | 칸 4 · 칸 2-4 — 옵션 없는 맨 키워드는 모든 줄(줄마다 정의 하나), 옵션이 붙으면 첫 정의만 · 음수로 적은 PNODE 도 그 절점이다(지역 좌표계로 내지 말라는 표지 — 61187 · 번호를 바꿔 쓸 때 부호를 지킨다 · 2026-12-23 부터 · 회귀 `test_negative_pnode.py`) |
 | (2026-12-21) `*INITIAL_TEMPERATURE_NODE` · `*BOUNDARY_TEMPERATURE_NODE` · `*LOAD_THERMAL_CONSTANT_NODE` · `_VARIABLE_NODE` · `*DATABASE_HISTORY_NODE_ID` · `_LOCAL` · `_LOCAL_ID` | 줄마다 칸 1(`_LOCAL_ID` 는 HEADING 줄과 짝) — 191142 · 47914 · 212433 · 213431 · 122066 |
 | (2026-12-21) `*CONSTRAINED_LINEAR_GLOBAL` · `_LOCAL` | LCID 줄 뒤 줄마다 칸 1 (60210 · 60428) |
 | (2026-12-21) `*CONSTRAINED_SPOTWELD` · `_ID` · `_FILTERED_FORCE` · 둘을 함께 쓴 두 차례 | N1 · N2 (65365) — WID · NF 줄은 건너뛴다 |

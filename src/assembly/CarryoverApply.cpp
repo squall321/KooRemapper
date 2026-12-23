@@ -2183,7 +2183,7 @@ bool ModelAssembler::applyCarryoverPlan(const std::string& planPath, const std::
                     }
                 if (best < 0 || !(bd <= np.tolN)) { far.push_back(r->value); continue; }
                 maxd = std::max(maxd, bd);
-                fieldEdits[mainLine(r->line)].push_back({r->col, r->width, r->value, best});
+                fieldEdits[mainLine(r->line)].push_back({r->col, r->width, r->written(r->value), r->written(static_cast<int>(best))});   // PNODE 의 부호는 지킨다
             }
             auto& e = rep.rebind[ei];
             e.before += static_cast<long long>(refs.size());

@@ -4404,15 +4404,22 @@ void ModelAssembler::cleanupDeadNodeRefs(const std::set<int>& deadNodes,
         for (char c : f[i]) if (!std::isdigit(static_cast<unsigned char>(c))) return -1;
         try { return std::stoi(f[i]); } catch (...) { return -1; }
     };
+    // 음수로도 적는 칸(signedId — CNRB 의 PNODE)은 적힌 값을 부호째 읽는다. 정수가 아니면 0
+    auto writtenInt = [&](const std::vector<std::string>& f, size_t i, bool signedId) {
+        if (!signedId) return fieldInt(f, i);
+        int v = 0;
+        return i < f.size() && cards::toInt(f[i], v) ? v : 0;
+    };
     // 그 줄의 노드 칸에 든 죽은 값이 '전부' subst 에 있으면 값만 바꾸고 true.
     auto trySubst = [&](const std::string& kw, size_t li,
-                        const std::vector<int>& fields, int fw) -> bool {
+                        const std::vector<int>& fields, int fw, bool signedId = false) -> bool {   // signedId — 음수로 적은 PNODE 도 그 절점이다(부호를 지킨다)
         if (subst.empty() || handled.count(li) || pidRefRewrites_.count(li)) return false;
         auto f = fixedFieldsW(effLine(li), fw);
         if (f.empty()) return false;
         bool anyDead = false;
         for (int q : fields) {
-            int v = fieldInt(f, (size_t)q);
+            int v = writtenInt(f, (size_t)q, signedId);
+            if (signedId) v = std::abs(v);
             if (!dead(v)) continue;
             anyDead = true;
             if (!subst.count(v)) return false;          // 하나라도 못 옮기면 통째로 다른 길로
@@ -4421,9 +4428,10 @@ void ModelAssembler::cleanupDeadNodeRefs(const std::set<int>& deadNodes,
         std::string out = effLine(li);
         int n = 0;
         for (int q : fields) {
-            int v = fieldInt(f, (size_t)q);
+            const int written = writtenInt(f, (size_t)q, signedId);
+            const int v = signedId ? std::abs(written) : written;
             if (!dead(v)) continue;
-            out = md_setField(out, q * fw, fw, subst.at(v));
+            out = md_setField(out, q * fw, fw, written < 0 ? -subst.at(v) : subst.at(v));
             ++n;
         }
         pidRefRewrites_[li] = { out };
@@ -4444,7 +4452,7 @@ void ModelAssembler::cleanupDeadNodeRefs(const std::set<int>& deadNodes,
         for (const auto& r : h.refs) {
             auto it = subst.find(r.value);
             if (it == subst.end() || r.col < 0) return false;   // 콤마 줄은 칸 자리가 없다(번호 폭은 늘 든다 — 이 표의 칸은 10 칸부터다)
-            out = md_setField(out, r.col, r.width, it->second);
+            out = md_setField(out, r.col, r.width, r.written(it->second));
         }
         pidRefRewrites_[li] = { out };
         movedValues += h.refs.size();
@@ -4751,9 +4759,9 @@ void ModelAssembler::cleanupDeadNodeRefs(const std::set<int>& deadNodes,
                 if (k >= b.data.size()) continue;
                 const auto f = rsCardFields(rawLines_[b.data[k]]);
                 bool anyDead = false;
-                for (int field : dc.fields) if (dead(rsIntField(f, (size_t)field))) anyDead = true;
+                for (int field : dc.fields) if (const int v = writtenInt(f, (size_t)field, dc.signedId); dead(dc.signedId ? std::abs(v) : v)) anyDead = true;
                 if (!anyDead) continue;
-                if (trySubst(kw, b.data[k], dc.fields, cw)) continue;   // 옮길 수 있으면 옮긴다
+                if (trySubst(kw, b.data[k], dc.fields, cw, dc.signedId)) continue;   // 옮길 수 있으면 옮긴다
                 record("manual", kw, b.data[k], why);
             }
         }

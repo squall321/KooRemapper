@@ -552,14 +552,15 @@ int run(const Input& in, ConsoleOutput& console) {
             unresolved.push_back({r.line, h.kw, r.value, "자유형식·칸이 어긋난 줄이라 제자리에 바꿔 쓸 수 없다"});
             continue;
         }
-        if (static_cast<int>(std::to_string(h.target).size()) > r.width) {
-            unresolved.push_back({r.line, h.kw, r.value, "새 번호 " + std::to_string(h.target) + " 가 칸 폭 " +
+        const int written = r.written(h.target);   // 음수로 적은 PNODE 는 음수로 바꿔 쓴다
+        if (static_cast<int>(std::to_string(written).size()) > r.width) {
+            unresolved.push_back({r.line, h.kw, r.value, "새 번호 " + std::to_string(written) + " 가 칸 폭 " +
                                   std::to_string(r.width) + " 을 넘는다"});
             continue;
         }
         if (h.moved > 0) { ++tolMatched; tolMax = std::max(tolMax, h.moved); }
         if (h.target == r.value) ++unchanged;
-        else { edits[r.line].push_back({r.col, r.width, h.target}); ++movedBy[h.kw]; }
+        else { edits[r.line].push_back({r.col, r.width, written}); ++movedBy[h.kw]; }
     }
 
     // ── 4b. 파트·요소 참조(v2) — 파트는 `*PART` 제목, 요소는 (파트 제목, 요소 절점들의 좌표 집합) 정확 일치 ─────
