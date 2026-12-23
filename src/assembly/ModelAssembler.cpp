@@ -13092,6 +13092,7 @@ bool ModelAssembler::applyIGA(const IGAOperation& op, const std::string& outputP
             errorMessage_ = "IGA: part " + std::to_string(pid) + " has no elements";
             return false;
         }
+        if (elementNodesRefused("iga", {pid}, "상자의 자리")) return false;   // 예전엔 못 찾은 절점을 건너뛰어 상자가 1.8e+308 · 매개변수가 -nan 이었다(rc 0 · 2026-12-23)
 
         // Iterate all active nodes
         for (int nid : nodeIds) {

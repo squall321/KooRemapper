@@ -53,6 +53,36 @@ operations:
         check(f"{cmd}: target_pid 단수 항목 + 하위 키 target_pids 항목 혼용", p.returncode == 0 and all(
             os.path.exists(os.path.join(d, f"mixed_iga_p{pid}.k")) for pid in (1, 2)), (p.stdout + p.stderr)[-400:])
 
+    # 절점을 못 찾는 파트(2026-12-23) — 예전엔 그 절점을 건너뛰어 상자가 1.8e+308, 매개변수가 -nan 인 덱을 rc 0 으로 냈다
+    src = open(os.path.join(d, "block_2x2x1.k"), encoding="utf-8").read().splitlines(keepends=True)
+    at = next(i for i, l in enumerate(src) if l.startswith("*NODE"))
+    to = next(i for i in range(at + 1, len(src)) if src[i].startswith("*"))
+    nodes, rest = src[at:to], src[:at] + src[to:]
+    write = lambda n, L: open(os.path.join(d, n), "w", encoding="utf-8").write("".join(L))
+    last = max((i for i, l in enumerate(nodes) if l[:1] not in "*$"), default=0)
+    inc = lambda name: rest[:-1] + ["*INCLUDE\n", name + "\n"] + rest[-1:]
+    write("part_nodes.k", ["*KEYWORD\n"] + nodes + ["*END\n"])
+    for cmd in ("iga", "assemble"):
+        print(f"[iga — 절점이 없는 파트 · {cmd}]")
+        def go(deck):
+            for f in os.listdir(d):
+                if f.startswith("bare"):
+                    os.remove(os.path.join(d, f))
+            write("bare_in.k", deck)
+            write("bare.yaml", ["base_model: bare_in.k\noutput: bare_out\noperations:\n  - type: iga\n    targets:\n      - target_pids: [1, 2]\n        element_size: 4.0\n"])
+            p = subprocess.run([binary, cmd, "bare.yaml"], cwd=d, capture_output=True, text=True, timeout=300)
+            made = {f: open(os.path.join(d, f), encoding="utf-8").read() for f in os.listdir(d) if f.startswith("bare_out")}
+            return p.returncode, p.stdout + p.stderr, made
+        whole = go(src)
+        box = lambda made: [l for _, t in sorted(made.items()) for l in t.splitlines() if l[:5] in ("Rxmin", "Rxmax", "Rymin", "Rymax", "Rzmin", "Rzmax")]
+        check(f"{cmd}: 온전한 덱은 상자를 적는다", whole[0] == 0 and len(box(whole[2])) == 12, whole[1][-400:])
+        for name, deck, words in (("절점이 하나도 없다", rest, ("정의되지 않은 절점",)), ("절점 하나가 없다", src[:at] + nodes[:last] + nodes[last + 1:] + src[to:], ("정의되지 않은 절점 1 개",)),
+                                  ("절점이 못 읽는 인클루드에 있다", inc("nowhere.k"), ("정의되지 않은 절점", "nowhere.k"))):
+            rc, out, made = go(deck)
+            check(f"{cmd}: {name} → rc 1 · 출력 없음 · 까닭", rc == 1 and not made and all(w in out for w in words), (rc, made and list(made), out[-500:]))
+        rc, out, made = go(inc("part_nodes.k"))
+        check(f"{cmd}: 절점이 따라간 인클루드에 있으면 온전한 덱과 같은 상자", rc == 0 and box(made) == box(whole[2]), (rc, box(made), out[-400:]))
+
     print()
     if FAILS:
         print(f"FAIL {len(FAILS)} 건")

@@ -322,7 +322,7 @@ operations:
 )KRH"}},
      {"KooRemapper generate box box.yaml", "KooRemapper iga iga.yaml"},
      {},
-     {"IGA 재질은 원 파트 MID 의 구조 재질을 새 MID 로 베낀다(2026-11-08) — 같은 번호 TMID 의 열 재질 · *MAT_ADD_* 는 고르지 않고 _TITLE", "  재질도 찾으며(주 덱에 없으면 인클루드) MID 칸만 칸 폭 그대로 바꾼다. 예전엔 첫 칸이 그 MID 인 첫 *MAT 블록을 베꼈다"}},
+     {"IGA 재질은 원 파트 MID 의 구조 재질을 새 MID 로 베낀다(2026-11-08) — 같은 번호 TMID 의 열 재질 · *MAT_ADD_* 는 고르지 않고 _TITLE", "  재질도 찾으며(주 덱에 없으면 인클루드) MID 칸만 칸 폭 그대로 바꾼다. 예전엔 첫 칸이 그 MID 인 첫 *MAT 블록을 베꼈다", "★대상 파트 요소의 절점을 덱과 인클루드 어디에서도 못 찾으면 rc 1 · 출력 없음 — 절점 번호와 못 읽은 인클루드 이름을 적는다(2026-12-23 — 전엔", "  그 절점을 건너뛰어 상자가 1.8e+308 · 매개변수가 -nan 인 덱을 rc 0 으로 냈다). 따라간 인클루드에 있는 절점은 읽는다"}},
     {"extract-surface", "표면·재메시", "솔리드 파트의 윗면/아랫면/전체 표면을 셸로 추출", "표면추출 surface shell 면", "KooRemapper extract-surface <solid.k> <output_shell.k> [--pid N] [--face top|bottom|all] [--output-pid N] [--thickness T]",
      {{"box.yaml", R"KRH(output: box.k
 lx: 20.0
