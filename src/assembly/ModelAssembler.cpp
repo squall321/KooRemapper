@@ -3092,20 +3092,6 @@ std::vector<std::string> rsFindPartCard(const std::vector<std::string>& rawLines
     return {};
 }
 
-// 그 SECID 의 ELFORM(칸 1). 못 찾으면 0.
-int rsFindSectionElform(const std::vector<std::string>& rawLines, int secid, const char* kwPrefix) {
-    for (const auto& b : rsCollectBlocks(rawLines)) {
-        if (!rsStarts(b.kw, kwPrefix)) continue;
-        size_t k = rsHas(b.kw, "_TITLE") ? 1u : 0u;
-        if (k >= b.data.size()) continue;
-        auto f = rsCardFields(rawLines[b.data[k]], b.w);
-        if (rsIntField(f, 0) != secid) continue;
-        int ef = rsIntField(f, 1);
-        return ef > 0 ? ef : 0;
-    }
-    return 0;
-}
-
 // ── 요소 카드 색인 ────────────────────────────────────────────────────────────
 // 요소 카드 한 장이 몇 줄인지를 '매뉴얼로 확정한 순서' 로 판정해 줄 단위 색인을 만든다.
 // 판정 순서(근거는 include/parser/ElementCardLayout.h 의 인용):
@@ -6073,12 +6059,8 @@ bool ModelAssembler::applyRestack(const RestackOperation& op, double E, double n
     // ELFORM 은 같은 종류의 *SECTION 끼리만 물려준다(solid 의 2 와 tshell 의 2 는 다른 정식이다).
     int inheritSolidElform = 0, inheritShellElform = 0, inheritHgid = 0, inheritTmid = 0;
     {
-        auto pit = baseMesh_.parts.find(op.targetPid);
-        int origSecId = (pit != baseMesh_.parts.end()) ? pit->second.sectionId : 0;
-        if (origSecId > 0) {
-            inheritSolidElform = rsFindSectionElform(rawLines_, origSecId, "*SECTION_SOLID");
-            inheritShellElform = rsFindSectionElform(rawLines_, origSecId, "*SECTION_SHELL");
-        }
+        inheritSolidElform = std::max(0, partElformNow(op.targetPid, false));   // 앞 단계(elform · matswap)가 바꾼 섹션이면 그 값(2026-12-23)
+        inheritShellElform = std::max(0, partElformNow(op.targetPid, true));
         auto pf = rsFindPartCard(rawLines_, op.targetPid);
         if (!pf.empty()) {
             int hg = rsIntField(pf, 4);   // HGID
@@ -10575,6 +10557,13 @@ std::map<int, int> ModelAssembler::partElforms(const std::set<int>& pids, bool s
     return out;
 }
 
+int ModelAssembler::partElformNow(int pid, bool shell) const {
+    std::vector<int> cohesiveMat;
+    const auto ef = partElforms({pid}, shell, cohesiveMat);
+    const auto it = ef.find(pid);
+    return it == ef.end() ? 0 : it->second;
+}
+
 std::set<int> ModelAssembler::cohesiveParts(const std::set<int>& pids, std::vector<int>& byMaterial) const {
     std::set<int> out;
     for (const auto& [pid, ef] : partElforms(pids, false, byMaterial))
@@ -14137,6 +14126,7 @@ bool ModelAssembler::calculateWarpagePrestress(
 
     size_t perIpCount = 0, singleCarded = 0;   // 적분점마다 쓴 한 층 솔리드 · 카드를 쓴 한 층 솔리드(NINT 1)
     std::set<int> singleElforms;
+    std::map<int, int> elformOf;                 // PID → 지금 ELFORM(처음 볼 때 한 번 — 모르면 0)
     std::map<int, size_t> solIndex;
     for (size_t i = 0; i < ns; ++i) solIndex[solids[i]->id] = i;
     auto process = [&](const Element& elem, bool isShell) {
@@ -14238,8 +14228,10 @@ bool ModelAssembler::calculateWarpagePrestress(
             }
             er.isShell = false;
             er.stress = stressAt(z, kxx, kyy, kxy, gx, gy);
-            int elform = 1;   // 그 요소 파트의 *SECTION_SOLID ELFORM(없으면 LS-DYNA 기본 1)
-            if (auto it = baseMesh_.partSolidElform.find(elem.partId); it != baseMesh_.partSolidElform.end()) elform = it->second;
+            // 그 요소 파트의 *SECTION_SOLID ELFORM(없으면 LS-DYNA 기본 1) — 앞 단계(elform · matswap)가 바꾼 값(2026-12-23 — 예전엔 읽을 때의 값으로 적분점을 셌다)
+            const auto [efAt, fresh] = elformOf.try_emplace(elem.partId, 0);
+            if (fresh) efAt->second = partElformNow(elem.partId, false);
+            const int elform = efAt->second == 0 ? 1 : efAt->second;
             const bool hex8 = (elem.type == ElementType::HEX8 || elem.type == ElementType::HEX20);
             // ELFORM 2 · −1 · −2 — 완전 적분(2 × 2 × 2 점) 정식이다(Vol_I *SECTION_SOLID · −1 · −2 는 찌그러진 요소용 S/R — 2026-12-04 ·
             //   사용자 결정 「ELFORM −1 · −2 도 ELFORM 2 처럼 적분점마다」)
@@ -17777,7 +17769,11 @@ bool ModelAssembler::applyMatswap(const MatswapOperation& op, const std::string&
         for (int secid : oldSecids) {
             if (!mw_isSharedExcludeSet(rawLines_, 1, secid, targetPidSet)) {
                 int kept = 0;
-                const int n = removeSectionSets(rawLines_, secid, kept);
+                int n = removeSectionSets(rawLines_, secid, kept);
+                const size_t copies = sectionCopies_.size();   // 앞 단계가 지은 사본(G2)도 옛 섹션이다 — 두 걸음이면 덱에 있어 지워진다
+                sectionCopies_.erase(std::remove_if(sectionCopies_.begin(), sectionCopies_.end(), [&](const SectionCopy& c) { return c.secid == secid; }), sectionCopies_.end());
+                n += static_cast<int>(copies - sectionCopies_.size());
+                if (kept == 0) for (auto* mp : {&solidSectionElforms_, &shellSectionElforms_, &tshellSectionElforms_}) mp->erase(secid);
                 if (n > 0) infoMessages.push_back("[matswap] Removed *SECTION SECID=" + std::to_string(secid) + " (묶음 " + std::to_string(n) + ")");
                 if (kept > 0)
                     infoMessages.push_back("[matswap] *SECTION SECID=" + std::to_string(secid) + " 은 줄 수를 모르는 묶음이라 지우지 않았다(쌓인 이웃을 잃지 않게)");
@@ -17838,6 +17834,8 @@ bool ModelAssembler::applyMatswap(const MatswapOperation& op, const std::string&
     // 첫 *END 앞(없으면 끝) — 공용 첫 *END 찾기(1열 규칙 · 들여쓴 「  *END」 는 끝이 아니다 · 2026-11-08)
     rawLines_.insert(rawLines_.begin() + static_cast<std::ptrdiff_t>(deckscan::firstEndLine(rawLines_)),
                      resolvedCards.begin(), resolvedCards.end());
+
+    rereadPartTables(targetPids);   // 뒤 단계(elform · hex20 · restack · warpage …)가 읽는 파트 표도 새 섹션 · 재질로
 
     infoMessages.push_back("[matswap] Done: " + std::to_string(targetPids.size()) + " part(s) swapped");
     return true;
@@ -23962,6 +23960,33 @@ bool ModelAssembler::stressMaterials(const std::string& opName, const std::set<i
     return false;
 }
 
+void ModelAssembler::rereadPartTables(const std::vector<int>& pids) {
+    // *PART · *SECTION · *MAT 블록만 추려 리더로 다시 읽는다(값을 읽는 규칙은 리더 하나) — 앞 산출을 다음 base_model 로 준 것과 같다(2026-12-23)
+    std::vector<std::string> cards;
+    bool on = true;   // *KEYWORD 줄(칸 폭)부터
+    const size_t end = deckscan::firstEndLine(rawLines_);
+    for (size_t i = 0; i < end && i < rawLines_.size(); ++i) {
+        if (deckscan::isKeywordLine(rawLines_[i])) {
+            const std::string u = mw_upper(rawLines_[i]);
+            on = u.rfind("*KEYWORD", 0) == 0 || u.rfind("*PART", 0) == 0 || u.rfind("*SECTION", 0) == 0 || u.rfind("*MAT", 0) == 0;
+        }
+        if (on) cards.push_back(rawLines_[i]);
+    }
+    Mesh now;
+    try { now = KFileReader().readLines(cards, "*PART · *SECTION · *MAT"); } catch (const std::exception&) { return; }
+    for (int pid : pids) {
+        const auto p = now.parts.find(pid);
+        const auto mine = baseMesh_.parts.find(pid);
+        if (p == now.parts.end() || mine == baseMesh_.parts.end()) continue;
+        mine->second.sectionId = p->second.sectionId;
+        mine->second.materialId = p->second.materialId;
+        baseMesh_.partSolidElform.erase(pid);
+        if (const auto ef = now.partSolidElform.find(pid); ef != now.partSolidElform.end()) baseMesh_.partSolidElform[pid] = ef->second;
+    }
+    for (const auto& [id, sec] : now.shellSections) baseMesh_.shellSections[id] = sec;   // 앞 단계의 섹션 사본 · 인클루드의 것은 둔다
+    for (const auto& [id, mat] : now.materials) baseMesh_.materials[id] = mat;
+}
+
 bool ModelAssembler::setAddedPartSection(int pid, int newSec) {
     for (auto& blk : addedKeywordBlocks_) {
         auto L = ma_blockLines(blk);
@@ -24031,7 +24056,14 @@ bool ModelAssembler::moveToSectionCopies(const std::set<int>& pids, const std::s
             std::vector<const std::vector<std::string>*> secSrcs{&rawLines_};
             for (const auto& f : incl_.files) secSrcs.push_back(&f.lines);
             std::string why;
+            for (const auto& before : sectionCopies_) {   // 앞 단계가 지은 사본(주 덱에는 아직 없다) — 그때까지 정한 ELFORM 째 베낀다(2026-12-23)
+                if (before.secid != sec) continue;
+                cp = before;
+                const auto& mp = cp.kind == 0 ? solidSectionElforms_ : cp.kind == 1 ? shellSectionElforms_ : tshellSectionElforms_;
+                if (const auto ef = mp.find(sec); ef != mp.end()) cp.lines[cp.card1] = g2_spliceField(cp.lines[cp.card1], 10, 1, ef->second);
+            }
             for (const auto* L : secSrcs) {
+                if (!cp.lines.empty()) break;   // 앞 단계의 사본에서 베꼈다
                 for (const auto& blk : cur_sectionBlocks(*L)) {
                     for (const auto& st : blk.sets) {
                         if (st.id != sec) continue;
@@ -24083,6 +24115,8 @@ bool ModelAssembler::moveToSectionCopies(const std::set<int>& pids, const std::s
         const int newSec = bumpId(maxSectionId_, "섹션 번호");
         for (const auto& [row, fw] : cardRows) rawLines_[row] = g2_spliceField(rawLines_[row], fw, 1, newSec);
         for (int p : mine) baseMesh_.parts[p].sectionId = newSec;
+        if (const auto t = baseMesh_.shellSections.find(sec); copyBlock && t != baseMesh_.shellSections.end())   // 사본의 셸 두께(뒤 단계가 읽는다)
+            baseMesh_.shellSections.emplace(newSec, SectionShellData(newSec, t->second.thickness));
         if (copyBlock) {
             cp.secid = newSec;
             cp.lines[cp.card1] = g2_spliceField(cp.lines[cp.card1], 10, 0, newSec);

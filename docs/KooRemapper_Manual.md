@@ -2346,7 +2346,7 @@ $#   ssid      msid     sstyp     mstyp
 
 | 값 | 어디서 | 물려받는가 |
 |---|---|---|
-| `ELFORM` | 원 `*SECTION_SOLID`/`*SECTION_SHELL` 의 칸 1 | **같은 요소 종류일 때만** 물려받습니다 |
+| `ELFORM` | 원 `*SECTION_SOLID`/`*SECTION_SHELL` 의 칸 1 | **같은 요소 종류일 때만** 물려받습니다. 같은 실행의 앞 단계(elform · matswap)가 바꿨으면 바꾼 값입니다 |
 | `HGID` | 원 `*PART` 카드의 5번째 칸 | 물려받습니다(0 이 아닐 때) |
 | `TMID` | 원 `*PART` 카드의 8번째 칸 | 물려받습니다(0 이 아닐 때) |
 | `EOSID` | 원 `*PART` 카드의 4번째 칸 | **물려받지 않습니다** — 상태방정식은 원 재질에 매인 것이고 새 층은 새 MID 를 받습니다 |
@@ -5266,6 +5266,15 @@ operations:
   단계(extract_surface · offset …)가 더한 셸 · 솔리드 층이 쓰는 절점은 남기고, 앞 단계가 지운 요소만 쓰던 절점은 지웁니다. 이 전 판은 읽은 덱의 요소로만 세어,
   extract_surface 뒤 restack 이 새 셸의 절점을 지운 덱(요소가 없는 절점을 가리킴)을 종료 코드 0 으로 냈고, 두 파트를 차례로 replace 하면 나눠 쓰던 절점이
   남았습니다. merge 는 예전부터 셌고, strip · disconnect · refine 은 이렇게 절점을 지우지 않습니다. 회귀 `test_chain_shared_nodes.py`.
+- **섹션은 앞 단계가 바꾼 것을 읽습니다(2026-12-23)**: matswap 이 옮긴 섹션과 elform 이 바꾼 ELFORM 을 뒤 단계가 그대로 봅니다 — 답은 두 걸음과 같습니다. 이 전 판은
+  뒤 단계가 처음 읽은 섹션을 보아 다음이 모두 종료 코드 0 이었습니다.
+  - matswap 뒤의 elform · hex20 · tet10 · quad8 이 새 섹션을 고치지 않았습니다(ELFORM 이 그대로 · 2차 요소가 1차 ELFORM 의 섹션으로).
+  - matswap · elform 뒤의 restack 이 새 층에 ELFORM 1 을 적었습니다. 이제 그때의 ELFORM 을 물려줍니다.
+  - matswap · elform 뒤의 warpage `prestress` 가 옛 ELFORM 의 적분점 수로 응력을 적었고(ELFORM 2 에 8 점이 아니라 1 점), 셸은 matswap 앞의 두께로 셌습니다.
+  - 섹션을 나눠 쓰는 파트 여럿에 elform 을 하고 그 일부만 다시 elform 하면 남은 파트의 ELFORM 까지 바뀌었습니다.
+
+  셸의 ELFORM 을 사본 섹션에 바꾼 뒤의 warpage `prestress` 는 두께를 찾지 못해 종료 코드 1 이었는데 이제 됩니다. matswap 이 옛 섹션을 지울 때 앞 단계가 지은 사본도
+  지웁니다. restack 과 warpage `prestress` 는 인클루드에만 있는 섹션의 ELFORM 도 읽습니다(이 전 판은 새 층 ELFORM 1 · 한 점). 회귀 `test_chain_section_state.py`.
 - **fillet 의 매끄럽게(2026-12-23 고침)**: `smooth_iter` 는 겉 모서리를 둥글린 뒤 안쪽 절점을 이웃의 가운데로 옮깁니다. 이제 육면체 · 쐐기와, 그 둘이 든
   파트의 사면체까지 이웃으로 셉니다. 이 전 판은 육면체만 세어 쐐기뿐인 파트는 하나도 옮기지 않았고, 섞인 파트는 쐐기 · 사면체 쪽 안쪽 절점과 맞닿은
   면을 겉면으로 보아 두었습니다. 육면체의 사각 면과 사면체의 삼각 면이 만나는 경계는 면이 맞지 않아 지금도 붙들립니다. 옮기면 쐐기 · 사면체가 뒤집히는

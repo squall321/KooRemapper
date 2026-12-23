@@ -203,6 +203,8 @@ public:
     // 응력을 셀 파트마다의 재질 — 맨 위 material: 이 있으면(E > 0 · 0 < nu < 0.5) 모두 그것, 없으면 파트의 재질. 하나라도 못 찾으면 까닭 글로 false
     bool stressMaterials(const std::string& opName, const std::set<int>& pids, double E, double nu, std::map<int, MaterialData>& out);
     bool setAddedPartSection(int pid, int newSec);
+    // 파트 카드 · 섹션 · 재질을 고친 단계(matswap)의 끝 — 읽은 메시의 파트 표(SECID · MID · ELFORM)와 셸 두께 · 재질 표를 지금 덱으로 맞춘다
+    void rereadPartTables(const std::vector<int>& pids);
     // 같은 규칙의 재질 축 — 대상 MID 가 인클루드에만 정의돼 있으면 멈춘다(matdb · matswap).
     bool materialsReachable(const std::vector<int>& mids, const std::string& opName);
     // StepForge 조각을 덱 번호 위로 옮겨 `*END` 앞에 넣는다. 성공하면 옮긴 대응표(덱 번호)를 `mergedMaps()` 에 둔다.
@@ -640,6 +642,7 @@ private:
     // 파트 → 섹션의 ELFORM(shell 이면 *SECTION_SHELL · 아니면 *SECTION_SOLID — 같은 실행의 elform · 덧붙인 블록 · 인클루드까지). 섹션을 못 읽었는데
     //   (없음 · 매개변수) 재질이 *MAT_COHESIVE_* 인 파트는 cohesiveMat 에
     std::map<int, int> partElforms(const std::set<int>& pids, bool shell, std::vector<int>& cohesiveMat) const;
+    int partElformNow(int pid, bool shell) const;   // 한 파트의 것(모르면 0)
     // pids 가운데 응집 솔리드 파트 — 섹션을 못 읽으면(없음 · 매개변수) *MAT_COHESIVE_* 재질로 알고 그 PID 를 byMaterial 에 담는다
     std::set<int> cohesiveParts(const std::set<int>& pids, std::vector<int>& byMaterial) const;
     // ★2차 꼴이 없는 요소식의 파트(응집 · ALE · 음향 · 2차원 셸 · 사용자 정의 · 2026-12-23) — 짚어 적었으면(named) errorMessage_ · true, 모든 파트면 그 파트와
