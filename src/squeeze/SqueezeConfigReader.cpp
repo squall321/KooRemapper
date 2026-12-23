@@ -124,27 +124,13 @@ void SqueezeConfigReader::readInto(const std::string& yamlContent, SqueezeConfig
 
         // Parse based on current section
         if (section == Section::PARTS) {
-            // List item start: "- pid: N" or "  - pid: N"
-            if (trimmed.size() >= 2 && trimmed[0] == '-' && trimmed[1] == ' ') {
-                std::string afterDash = trim(trimmed.substr(2));
-
-                // Parse "pid: N"
-                size_t colonPos = afterDash.find(':');
-                if (colonPos != std::string::npos) {
-                    std::string key = trim(afterDash.substr(0, colonPos));
-                    std::string val = value(afterDash.substr(colonPos + 1));
-                    warnKey(partG, key, "parts[] 항목");   // D12
-
-                    PartSqueezeConfig part;
-                    // 수 칸은 값 전체가 수일 때만(사용자 결정 Q3 · U4 — 못 읽으면 「<키> 를 수로 읽지 못했다」 rc 1 · 예전엔 try { std::stoi ·
-                    //   std::stod } catch(...) {} 가 앞머리 수만 읽거나 못 읽은 값을 기본값으로 떨어뜨렸다 — 빈 값도 rc 1)
-                    if (key == "pid") {
-                        part.pid = yamlInt("pid", val);
-                    }
-                    config.parts.push_back(part);
-                    inPartItem = true;
-                }
-                continue;
+            // 대시 줄이 항목을 연다 — 그 줄의 키도 다른 줄과 같이 읽는다(2026-12-23 — 전엔 pid 만 읽어 「- eps_x: …」 로 시작한 항목의 그 값을 말없이 버렸다)
+            int keyIndent = indent;
+            if (dashItem) {
+                trimmed = trim(trimmed.substr(2));
+                keyIndent = indent + 2;
+                config.parts.push_back(PartSqueezeConfig());
+                inPartItem = true;
             }
 
             // Sub-key of current part item (e.g., "eps_x: -0.02")
@@ -155,7 +141,9 @@ void SqueezeConfigReader::readInto(const std::string& yamlContent, SqueezeConfig
                     std::string val = value(trimmed.substr(colonPos + 1));
 
                     auto& part = config.parts.back();
-                    if (indent > 0) warnKey(partG, key, "parts[] 항목");   // D12 — 0칸 줄은 맨 위 키로 이미 봤다
+                    if (keyIndent > 0) warnKey(partG, key, "parts[] 항목");   // D12 — 0칸 줄은 맨 위 키로 이미 봤다
+                    // 수 칸은 값 전체가 수일 때만(사용자 결정 Q3 · U4 — 못 읽으면 「<키> 를 수로 읽지 못했다」 rc 1 · 예전엔 try { std::stoi ·
+                    //   std::stod } catch(...) {} 가 앞머리 수만 읽거나 못 읽은 값을 기본값으로 떨어뜨렸다 — 빈 값도 rc 1)
                     if (key == "pid") part.pid = yamlInt("pid", val);
                     else if (key == "eps_x") part.eps_x = yamlReal("eps_x", val);
                     else if (key == "eps_y") part.eps_y = yamlReal("eps_y", val);

@@ -3,6 +3,7 @@
 
 #include "util/YamlComment.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <fstream>
 #include <sstream>
@@ -473,6 +474,38 @@ inline bool foldScalarList(const std::vector<std::string>& lines, size_t at, int
     return true;
 }
 
+// ★operations 항목의 `type` 을 대시 줄로 올린다(2026-12-23) — 매핑의 키 차례는 뜻이 없는데 리더들은 항목의 첫 줄에서 op 을 정한다. assemble 은 `type` 이
+//   첫 키가 아니면 rc 1 이었고 단독 indent 는 `shape:` 뒤의 `type` 을 모양 이름으로 읽었다. raw 는 줄째 둔 카드 블록의 내용 줄(구조로 보지 않는다)
+inline void typeFirst(std::vector<std::string>& out, std::vector<int>& lineOf, std::vector<char>& raw) {
+    int opsCol = -1, dash = -1;      // operations 키의 열 · 항목 대시의 열
+    size_t item = 0;                 // 지금 항목의 첫 줄
+    int keyCol = -1;                 // 그 항목 키의 열(-1 = 볼 것 없음)
+    for (size_t k = 0; k < out.size(); ++k) {
+        if (raw[k] || blankLine(out[k])) continue;
+        const LineShape s = shapeOf(out[k]);
+        if (out[k][(size_t)s.indent] == '#') continue;
+        if (opsCol >= 0 && s.indent <= opsCol) { opsCol = dash = keyCol = -1; }
+        if (opsCol < 0) {
+            if (s.hasKey && s.dashCol < 0 && s.key == "operations") opsCol = s.indent;
+            continue;
+        }
+        if (s.dashCol >= 0 && dash < 0) dash = s.indent;
+        if (s.dashCol >= 0 && s.indent == dash) {
+            item = k;
+            keyCol = (s.hasKey && s.key != "type") ? s.keyCol : -1;
+            continue;
+        }
+        if (keyCol < 0 || !s.hasKey || s.dashCol >= 0 || s.keyCol != keyCol || s.key != "type") continue;
+        const std::string head = out[item].substr(0, (size_t)keyCol) + out[k].substr((size_t)keyCol);
+        out[item].replace(0, (size_t)keyCol, std::string((size_t)keyCol, ' '));
+        std::rotate(out.begin() + item, out.begin() + k, out.begin() + k + 1);
+        std::rotate(lineOf.begin() + item, lineOf.begin() + k, lineOf.begin() + k + 1);
+        std::rotate(raw.begin() + item, raw.begin() + k, raw.begin() + k + 1);
+        out[item] = head;
+        keyCol = -1;
+    }
+}
+
 }  // namespace yaml_logical_detail
 
 // 원문 줄(BOM · CR 을 뗀 줄)을 논리 줄로. lineOf[k] 는 논리 줄 k 가 시작한 원문 줄 번호(1부터).
@@ -491,13 +524,19 @@ inline bool yamlLogicalLines(const std::vector<std::string>& lines, std::vector<
     // ★대시가 키와 같은 열에 온 목록(PyYAML 의 기본 꼴 · 2026-12-23)은 두 칸 들여 쓴 꼴로 고쳐 넘긴다 — 뜻은 같은데 op 의 리더 여럿이 대시가 키보다 깊을
     //   때만 항목으로 읽어, 단독 boundary · rbe 는 목록을 통째로 버리고 rc 0 이었다. ownCols 는 지금 줄을 품은 그런 목록들의 열
     std::vector<int> ownCols;
+    // ★대시만 있는 줄(「-」 다음 줄부터 키 · 2026-12-23)은 다음 키 줄과 한 줄로 합쳐 넘긴다 — 리더 여럿이 「- 키: 값」 만 항목으로 읽어 단독 boundary · rbe ·
+    //   matdb 는 그 항목을 버리고 rc 0 이었다. bareAt 은 대시를 옮겨 적을 줄, bareCol 은 그 열
+    size_t bareAt = std::string::npos;
+    int bareCol = -1;
+    std::vector<char> raw;   // 줄째 둔 카드 블록의 내용 줄
     auto keepKey = [&](const std::string& k) {
         for (const auto& kk : keepBlockKeys)
             if (k == kk) return true;
         return false;
     };
     for (size_t i = 0; i < lines.size(); ++i) {
-        const std::string& ln = lines[i];
+        std::string ln = lines[i];
+        if (i == bareAt) ln[(size_t)bareCol] = '-';
         if (blankLine(ln)) {
             if (ln.find('\t') != std::string::npos) { err = strayTabMessage(i + 1, ln); return false; }   // 탭만 든 빈 줄(G6 · PyYAML 도 거절)
             out.push_back(ln);
@@ -525,6 +564,24 @@ inline bool yamlLogicalLines(const std::vector<std::string>& lines, std::vector<
             out.push_back(ln);
             lineOf.push_back((int)i + 1);
             continue;
+        }
+        if (!s.hasKey && s.dashCol == s.indent && (after.empty() || after[0] == '#')) {
+            size_t j = i + 1;
+            while (j < lines.size() && (blankLine(lines[j]) || yamlTrimEdges(lines[j])[0] == '#')) ++j;
+            if (j < lines.size()) {
+                const LineShape k = shapeOf(lines[j]);
+                if (k.hasKey && k.dashCol < 0 && k.indent > s.dashCol) {
+                    if (k.indent == s.dashCol + 1) {
+                        err = "YAML " + std::to_string(j + 1) + "번째 줄: 대시만 있는 줄 다음의 키는 대시보다 두 칸 넘게 들여 쓰라: " + yamlTrimEdges(lines[j]);
+                        return false;
+                    }
+                    bareAt = j;
+                    bareCol = s.dashCol;
+                    out.push_back(after);   // 빈 줄(또는 그 줄의 주석)
+                    lineOf.push_back((int)i + 1);
+                    continue;
+                }
+            }
         }
         while (!ownCols.empty() && (s.indent < ownCols.back() || (s.indent == ownCols.back() && s.dashCol < 0))) ownCols.pop_back();
         const std::string pad(2 * ownCols.size(), ' ');
@@ -602,7 +659,12 @@ inline bool yamlLogicalLines(const std::vector<std::string>& lines, std::vector<
                     if (!blankLine(lines[j])) last = j;
                     ++j;
                 }
-                for (size_t k = i; k <= last; ++k) { out.push_back(blankLine(lines[k]) ? lines[k] : pad + lines[k]); lineOf.push_back((int)k + 1); }
+                for (size_t k = i; k <= last; ++k) {
+                    out.push_back(blankLine(lines[k]) ? lines[k] : pad + (k == i ? ln : lines[k]));
+                    lineOf.push_back((int)k + 1);
+                    raw.resize(out.size(), 0);
+                    raw.back() = k > i;
+                }
                 i = last;
                 continue;
             }
@@ -697,6 +759,8 @@ inline bool yamlLogicalLines(const std::vector<std::string>& lines, std::vector<
         lineOf.push_back((int)i + 1);
         i = endLine;
     }
+    raw.resize(out.size(), 0);
+    typeFirst(out, lineOf, raw);
     return true;
 }
 

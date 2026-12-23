@@ -54,7 +54,7 @@ _KDumper.add_representer(list, _represent_list)
 
 
 # Job.args is stored as JSONB, which does NOT preserve key order. KooRemapper's
-# YAML parser is order-sensitive (it needs the discriminator `type`/`action` key
+# YAML parser was order-sensitive until 2026-12-23 (it needed the discriminator `type`/`action` key
 # before the type-specific fields — e.g. indent reads r1/r2 into a default
 # profile if `type` hasn't been seen yet). Emit those keys first in every mapping.
 _PRIORITY_KEYS = ("type", "action")

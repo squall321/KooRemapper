@@ -506,6 +506,13 @@ PyYAML(플랫폼 argbuild · pyKooCAE — 기본 폭 80)은 긴 값을 여러 �
   열에 적은 꼴(PyYAML 의 기본 꼴)을 들여 쓴 꼴과 같게 읽습니다 — 논리 줄 앞단이 그 목록을 두 칸 들여 쓴 꼴로 고쳐 넘깁니다. 이 전 판의 단독
   `boundary` · `rbe` 는 그 꼴의 목록을 통째로 버리고 조건이 하나도 없는 덱을 냈고(종료 코드 0), 단독 `load` · `merge` · `matswap` 과 `assemble` 의
   `layers` · `targets` 는 엉뚱한 글로 멈췄습니다. 플랫폼이 쓰는 설정은 늘 들여 쓴 꼴이라 걸리지 않았습니다.
+- **키의 차례는 뜻이 없습니다(2026-12-23).** 매핑과 목록 항목의 키를 어떤 차례로 적어도 산출이 같습니다 — 대시 줄에 어느 키가 와도 되고, `operations`
+  항목의 `type` 도 첫 키가 아니어도 됩니다. 대시만 있는 줄 다음에 키를 적어도 됩니다(키는 대시보다 두 칸 넘게 들여 쓴다 — 한 칸이면 종료 코드 1). 이 전
+  판에서 갈리던 자리 — squeeze · update 의 `parts` 는 대시 줄의 `pid` 말고는 버렸고(`- eps_x: -0.01` 의 그 값), `assemble` 의 iga `targets` 는 대시 줄의
+  `element_size` · `ir` · `pr` …를, matdb `materials` 는 `mat_type` · `thermal` 을 버렸습니다(모두 **종료 코드 0**). iga 는 플랫폼이 쓰는 차례(짧은 키부터)
+  로도 걸렸습니다. 단독 indent 는 `shape:` 뒤의 `type: indent` 를 모양 이름으로 읽었고, `assemble` 은 `type` 이 첫 키가 아닌 항목에서 멈췄습니다(종료
+  코드 1). 대시만 있는 줄은 단독 boundary · rbe · matdb 와 `assemble` 의 load · boundary · rbe · matdb 가 그 항목을 버렸습니다(종료 코드 0). 회귀
+  `test_config_key_order.py`.
 - 「- 값」 자리가 홑 값이 아니면(빈 항목 · `- a: 1` · `- [1, 2]`) `YAML N번째 줄: <키> 목록의 항목을 홑 값으로 읽지 못했다 …` 와 함께 종료 코드
   1 이고 아무것도 쓰지 않습니다. 회귀 `test_yaml_block_lists.py`.
 
