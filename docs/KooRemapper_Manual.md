@@ -4202,14 +4202,18 @@ contacts:
 |---|---|---|
 | `scope` | — | `all`: 모든 파트 쌍 탐색 |
 | `include` | — | 대상 파트 이름 키워드 리스트 |
-| `exclude` | — | 제외 파트 이름 키워드 리스트 |
+| `exclude` | — | 제외 파트 이름 키워드 리스트. 이것만 적으면 나머지 모든 파트끼리 찾는다(2026-12-23) |
 | `tolerance` | `0.1` | 접촉 간격 허용치 |
 | `normal_angle` | `45.0` | 법선 방향 허용 각도(°) |
 | `auto_create` | `false` | 검출 쌍마다 자동 생성 |
 | `skip_existing` | — | `tied`/`all`: 기존 접촉 쌍 건너뜀 |
 | `subtract_existing` | `false` | 기존 tied 세그먼트 차집합 제외 |
 
-`subtract_existing` 은 `scope` · `include` 꼴에서만 쓰인다 — 그 쌍을 묶은 TIED 접촉(파트 · `SET_PART` · `SET_SEGMENT` 쪽)의 세그먼트를
+`exclude` 만 적고 `scope` · `include` · `slave` · `master` 를 모두 빼면 `scope: all` 에 `exclude` 를 준 것과 같다 — `assemble` 의 `detect` 와 같은 뜻이다
+(2026-12-23). 이 전 판의 단독 명령은 빈 파트 쌍을 견주고 `[WARN]` 한 줄 뒤에 접촉이 없는 덱을 썼다(종료 코드 0). `slave` · `master` 를 짚었으면 전처럼 그
+쌍만 본다. 회귀 `test_contact_detect_exclude.py`.
+
+`subtract_existing` 은 자동 꼴(`scope` · `include` · `exclude`)에서만 쓰인다 — 그 쌍을 묶은 TIED 접촉(파트 · `SET_PART` · `SET_SEGMENT` 쪽)의 세그먼트를
 감지한 면에서 빼고 남은 면으로 세트를 만든다. **한쪽이라도 비면 그 쌍은 건너뛴다** — 세트 · 접촉을 쓰지 않고 화면에
 `PID a (…) <-> PID b (…): 다 묶여 있어 건너뛴다 — 묶이지 않고 남은 세그먼트 x/y(…)` 한 줄을 낸다(2026-12-03 — 전엔 두 쪽이 다 빌 때만
 건너뛰고(그때 말은 `all segments tied, skipped`), 한쪽만 비면 세그먼트 0 개인 `SET_SEGMENT` 와 그것을 가리키는 접촉을 종료 코드 0 으로
