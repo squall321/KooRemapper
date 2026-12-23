@@ -1552,6 +1552,108 @@ def ledger(run):
         check("%s 덱 — 폭 머리와 줄이 그대로 나간다" % head, o is not None and o.raw.startswith(head + "\n") and o.of("*NODE")[0] == n[1:], o and o.raw[:200])
 
 
+# starter 가 받는 재질 — 이름, 번호, 요소(S 솔리드 · s 셸 · c 적층 · b 보 · d 스프링 · t 안전띠), 법칙, 카드(재질 × 요소마다 작은 덱을 starter 에 넣어 정한 표 — 2026-12-23)
+RO, YM = "7.85E-09", "2.10E+05"
+BASIC = f10(1, RO, YM, 0.3, 300.0, 1000.0)
+READ = [("SOIL_AND_FOAM", "005", "S", "LAW21", [f10(1, "1.0E-09", 10.0, 20.0, 1.0, 0.1, 0.01, -1.0), f10(0.0, 0, 6)]), ("BLATZ-KO_RUBBER", "007", "Ss", "LAW42", [f10(1, "1.0E-09", 1.0)]),
+        ("ISOTROPIC_ELASTIC_PLASTIC", "012", "Ss", "LAW2", [f10(1, RO, "8.0E+04", 300.0, 1000.0, "1.7E+05")]), ("POWER_LAW_PLASTICITY", "018", "Ssb", "LAW44", [f10(1, RO, YM, 0.3, 500.0, 0.2), f10(0.0)]),
+        ("STRAIN_RATE_DEPENDENT_PLASTICITY", "019", "Ss", "LAW121", [f10(1, RO, YM, 0.3), f10(5, 1000.0, 0, 0, 0)]), ("HONEYCOMB", "026", "S", "LAW50", [f10(1, "1.0E-10", 1000.0, 0.3, 50.0, 0.2), f10(5, 5, 5, 5), f10(100.0, 100.0, 100.0)]),
+        ("SHAPE_MEMORY", "030", "Ss", "LAW71", [f10(1, RO, "6.0E+04", 0.3), f10(500.0, 600.0, 300.0, 200.0, 0.05)]), ("LAMINATED_GLASS", "032", "s", "LAW27", [f10(1, RO, "7.0E+04", 0.22, 60.0), f10(0.4, 10.0, 10.0), f10(0.0, 1.0)]),
+        ("FABRIC", "034", "s", "LAW19", [f10(1, "8.0E-10", 300.0, 300.0, "", 0.3, 0.3), f10(50.0), f10(0.0), f10(0.0), f10(0.0)]), ("ENHANCED_COMPOSITE_DAMAGE", "054", "Sc", "LAW127", [f10(1, "1.6E-09", "1.3E+05", 9000.0)]),
+        ("ENHANCED_COMPOSITE_DAMAGE", "055", "c", "LAW127", [f10(1, "1.6E-09", "1.3E+05", 9000.0)]), ("LAMINATED_COMPOSITE_FABRIC", "058", "Ssc", "LAW125", [f10(1, "1.6E-09", "6.0E+04", "6.0E+04")]),
+        ("KELVIN-MAXWELL_VISCOELASTIC", "061", "S", "LAW40", [f10(1, "1.0E-09", 2000.0, 10.0, 5.0, 0.1)]), ("LOW_DENSITY_VISCOUS_FOAM", "073", "S", "LAW90", [f10(1, "5.0E-11", 30.0, 5), f10(1.0, 0.0, 0, 0, 0, 0, 0, 1), f10(1.0, 10.0)]),
+        ("PLASTICITY_WITH_DAMAGE", "081", "Ssb", "LAW44", [BASIC, f10(0.0), f10(0.0), f10(0.0)]), ("FU_CHANG_FOAM", "083", "S", "LAW90", [f10(1, "5.0E-11", 30.0, 0.0, 1.0, 0.0, 0.1, 5), f10(0.0)]),
+        ("SOFT_TISSUE", "091", "Ss", "LAW42", [f10(1, "1.0E-09", 1.0, 0.1)]), ("SIMPLIFIED_JOHNSON_COOK", "098", "Ssb", "LAW2", [f10(1, RO, YM, 0.3), f10(300.0, 500.0, 0.3)]),
+        ("SIMPLIFIED_JOHNSON_COOK_ORTHOTROPIC_DAMAGE", "099", "Ss", "LAW2", [f10(1, RO, YM, 0.3), f10(300.0, 500.0, 0.3)]), ("SPOTWELD", "100", "S", "LAW59", [BASIC, f10(0.0)]),
+        ("SPOTWELD_DAMAGE-FAILURE", "100_DAMAGE-FAILURE", "S", "LAW59", [BASIC, f10(0.0)]), ("DAMAGE_2", "105", "Ss", "LAW44", [BASIC, f10(0.0), f10(0.0), f10(0.0), f10(0.0)]),
+        ("JOHNSON_HOLMQUIST_CONCRETE", "111", "S", "LAW126", [f10(1, RO, "1.5E+04", 0.79)]), ("MODIFIED_PIECEWISE_LINEAR_PLASTICITY", "123", "s", "LAW44", [BASIC, f10(0.0), f10(0.0), f10(0.0)]),
+        ("PLASTICITY_COMPRESSION_TENSION", "124", "Ss", "LAW66", [f10(1, RO, YM, 0.3), f10(5, 5)]), ("MODIFIED_HONEYCOMB", "126", "S", "LAW50", [f10(1, "1.0E-10", 1000.0, 0.3), f10(5, 5, 5, 5)]),
+        ("DESHPANDE_FLECK_FOAM", "154", "S", "LAW115", [f10(1, "5.0E-10", 500.0, 0.0, 2.0, 5.0), f10(2.0)]), ("MUSCLE", "156", "b", "TYPE46", [f10(1, "1.0E-09", 1.0)]), ("ARUP_ADHESIVE", "169", "S", "LAW169", [f10(1, "1.0E-09", 2000.0, 0.3)]),
+        ("HILL_FOAM", "177", "S", "LAW62", [f10(1, "1.0E-10", 10.0, 0.3), f10(1.0), f10(2.0)]), ("SIMPLIFIED_RUBBER_WITH_DAMAGE", "183", "S", "LAW88", [f10(1, "1.0E-09", 2000.0), f10(1.0, 1.0, 1.0, 5)]),
+        ("SAMP-1", "187", "Ss", "LAW76", [f10(1, "1.0E-09", 2000.0, 800.0, 2000.0, 0.35), f10(5)]), ("TABULATED_JOHNSON_COOK", "224", "Ss", "LAW109", [f10(1, RO, YM, 0.3), f10(5, 0, 5)]),
+        ("COHESIVE_MIXED_MODE_ELASTOPLASTIC_RATE", "240", "S", "LAW116", [f10(1, "1.0E-09", 0, 1.0, 2000.0, 800.0)]), ("TOUGHENED_ADHESIVE_POLYMER", "252", "S", "LAW120", [f10(1, "1.0E-09", 2000.0, 0.35), f10(0)]),
+        ("TRANSVERSELY_ANISOTROPIC_ELASTIC_PLASTIC", "037", "s", "LAW43", [f10(1, RO, YM, 0.3, 300.0, 1000.0, 1.5, 5)]),
+        ("ELASTIC_FLUID", "001_FLUID", "S", "LAW6", [f10(1, "1.0E-09", 0.0, 0.0, 0.0, 0.0, 2000.0)]), ("PIECEWISE_LINEAR_PLASTICITY_LOG_INTERPOLATION", "024_LOG_INTERPOLATION", "Ss", "LAW44", [BASIC, f10(0.0), f10(0.0), f10(0.0)]),
+        ("LINEAR_ELASTIC_DISCRETE_BEAM", "066", "b", "LAW108", [f10(1, "1.0E-09", 100.0)]), ("NONLINEAR_ELASTIC_DISCRETE_BEAM", "067", "b", "LAW108", [f10(1, "1.0E-09", 5)]), ("NONLINEAR_PLASTIC_DISCRETE_BEAM", "068", "b", "LAW108", [f10(1, "1.0E-09", 100.0), f10(0.0), f10(5)]),
+        ("CABLE_DISCRETE_BEAM", "071", "b", "LAW113", [f10(1, "1.0E-09", 1000.0)]), ("ELASTIC_SPRING_DISCRETE_BEAM", "074", "b", "LAW113", [f10(1, "1.0E-09", 100.0)]), ("GENERAL_NONLINEAR_6DOF_DISCRETE_BEAM", "119", "b", "LAW108", [f10(1, "1.0E-09", 100.0), f10(5)]),
+        ("GENERAL_NONLINEAR_1DOF_DISCRETE_BEAM", "121", "b", "LAW108", [f10(1, "1.0E-09", 100.0), f10(5)]), ("GENERAL_SPRING_DISCRETE_BEAM", "196", "b", "LAW108", [f10(1, "1.0E-09", 0), f10(1, 0, 100.0), f10(0, 0)]),
+        ("SPRING_ELASTIC", "S01", "d", "LAW108", [f10(1, 100.0)]), ("DAMPER_VISCOUS", "S02", "d", "LAW108", [f10(1, 100.0)]), ("SPRING_ELASTOPLASTIC", "S03", "d", "LAW108", [f10(1, 100.0, 1.0, 5.0)]),
+        ("SPRING_NONLINEAR_ELASTIC", "S04", "d", "LAW108", [f10(1, 5)]), ("DAMPER_NONLINEAR_VISCOUS", "S05", "d", "LAW108", [f10(1, 5)]), ("SPRING_GENERAL_NONLINEAR", "S06", "d", "LAW108", [f10(1, 5, 5)]),
+        ("SPRING_INELASTIC", "S08", "d", "LAW108", [f10(1, 5, 100.0)]), ("SPRING_MUSCLE", "S15", "d", "TYPE46", [f10(1, 10.0)]), ("SEATBELT", "B01", "t", "LAW114", [f10(1, "1.0E-06", 5, 5, 0.1)])]
+# 받지 않는 재질 · 멈추는 쓰임 — 이름, 요소(4 사면체 · T 두꺼운 셸까지), 까닭의 낱말, 탄성으로 대신하나, 카드
+STOP = [("PLASTICITY_WITH_DAMAGE_ORTHO", "S", "옮기지 못한다", True, [BASIC]), ("082", "S", "옮기지 못한다", True, [BASIC]), ("PLASTICITY_WITH_DAMAGE_STOCHASTIC", "S", "옮기지 못한다", True, [BASIC]), ("GURSON", "S", "옮기지 못한다", True, [BASIC]),
+        ("TABULATED_JOHNSON_COOK_GYS", "S", "옮기지 못한다", True, [f10(1, RO, YM, 0.3), f10(5, 0, 5)]), ("TABULATED_JOHNSON_COOK", "S", "LCF", True, [f10(1, RO, YM, 0.3), f10(5, 0, 0)]), ("HILL_3R", "s", "LCID", True, [f10(1, RO, YM, 0.3, 2), f10(1.5)]),
+        ("TRANSVERSELY_ANISOTROPIC_ELASTIC_PLASTIC", "s", "HLCID", True, [f10(1, RO, YM, 0.3, 300.0, 1000.0, 1.5)]), ("HILL_3R", "T", "3046", True, [f10(1, RO, YM, 0.3, 3), f10(1.5, 1.5, 1.5, 5)]),
+        ("TRANSVERSELY_ANISOTROPIC_ELASTIC_PLASTIC", "T", "3046", True, [f10(1, RO, YM, 0.3, 300.0, 1000.0, 1.5, 5)]), ("PLASTICITY_COMPRESSION_TENSION", "b", "3046", True, [f10(1, RO, YM, 0.3), f10(5, 5)]), ("SPOTWELD", "4", "226", True, [BASIC]),
+        ("SPOTWELD_DAMAGE-FAILURE", "4", "226", True, [BASIC]), ("ARUP_ADHESIVE", "4", "226", True, [f10(1, "1.0E-09", 2000.0, 0.3)]), ("SPOTWELD", "b", "ELFORM 9", True, [BASIC]), ("SPOTWELD_DAMAGE-FAILURE", "b", "ELFORM 9", True, [BASIC]),
+        ("ENHANCED_COMPOSITE_DAMAGE", "s", "3047", False, [f10(1, RO, YM, 9000.0)]), ("ENHANCED_COMPOSITE_DAMAGE", "T", "526", False, [f10(1, RO, YM, 9000.0)]), ("LAMINATED_COMPOSITE_FABRIC", "T", "526", False, [f10(1, RO, YM, 9000.0)]),
+        ("LAMINATED_GLASS", "T", "3046", False, [f10(1, RO, YM, 0.22)]), ("HYPERELASTIC_RUBBER", "s", "3046", False, [f10(1, "1.0E-09", 0.495, 0), f10(0.5, 0.1)]), ("HYPERELASTIC_RUBBER", "c", "3046", False, [f10(1, "1.0E-09", 0.495, 0), f10(0.5, 0.1)]),
+        ("MOONEY-RIVLIN_RUBBER", "b", "3046", False, [f10(1, "1.0E-09", 0.495, 0.5, 0.1), f10(0.0)]), ("LOW_DENSITY_VISCOUS_FOAM", "S", "LCID2", False, [f10(1, "5.0E-11", 30.0, 5), f10(1.0, 0.0, 0, 0, 5)]),
+        ("LOW_DENSITY_VISCOUS_FOAM", "S", "Gi", False, [f10(1, "5.0E-11", 30.0, 5), f10(1.0)]), ("SOIL_AND_FOAM", "S", "부피 변형률", False, [f10(1, "1.0E-09", 10.0, 20.0), f10(0.0, 0, 5)]),
+        ("SOIL_AND_FOAM", "S", "부피 변형률", False, [f10(1, "1.0E-09", 10.0, 20.0), f10(0.0, 0, 0), f10(0.0, -0.1), f10(0.0), f10(0.0, 1.0), f10(0.0)]), ("SPRING_MAXWELL", "d", "나란히 있는 재질이 아니다", False, [f10(1, 100.0, 50.0, 1.0)]),
+        ("S13", "d", "나란히 있는 재질이 아니다", False, [f10(1, 0.1, 10.0)]), ("MADE_UP_NAME", "S", "자리를 모르는 재질", False, [BASIC]), ("SEATBELT", "B", "네 절점", False, [f10(1, "1.0E-06", 5, 5, 0.1)]), ("SEATBELT_2D", "B", "네 절점", False, [f10(1, "1.0E-06", 5, 5, 0.1)])]
+USES = {"S": SOLID + PART + SEC, "4": ["*ELEMENT_SOLID", el(1, 1, 1, 2, 3, 5, 5, 5, 5, 5)] + PART + ["*SECTION_SOLID", f10(1, 10)], "T": ["*ELEMENT_TSHELL", el(1, 1, *range(1, 9))] + PART + ["*SECTION_TSHELL", f10(1, 1, 1.0, 3)],
+        "s": ["*ELEMENT_SHELL", el(1, 1, 1, 2, 3, 4)] + PART + ["*SECTION_SHELL", f10(1, 2, 0.8333333, 3), f10(0.5)], "c": ["*ELEMENT_SHELL", el(1, 1, 1, 2, 3, 4), "*PART_COMPOSITE", "lam", f10(1, 2), f10(1, 0.5, 0.0, 0, 1, 0.5, 90.0, 0)],
+        "b": ["*ELEMENT_BEAM", el(1, 1, 1, 2, 3)] + PART + ["*SECTION_BEAM", f10(1, 1, 1.0, 2, 1), f10(0.2, 0.2)], "d": ["*ELEMENT_DISCRETE", el(1, 1, 1, 2)] + PART + ["*SECTION_DISCRETE", f10(1, 0), f10(0.0)],
+        "t": ["*ELEMENT_SEATBELT", el(1, 1, 1, 2)] + PART + ["*SECTION_SEATBELT", f10(1)], "B": ["*ELEMENT_SEATBELT", el(1, 1, 1, 2, 0) + "%16s%8d%8d" % ("0.0", 4, 3)] + PART + ["*SECTION_SHELL", f10(1, 9), f10(0.5)]}
+CURVES = ["*DEFINE_CURVE", f10(5), "%20g%20g" % (0, 1), "%20g%20g" % (1, 2), "*DEFINE_CURVE", f10(6), "%20g%20g" % (-1, 9), "%20g%20g" % (0, 0)]
+
+
+def received(run):
+    print("S 재질 — starter 가 받는 것은 카드를 그대로 두고, 멈추는 쓰임만 받지 않는 재질로")
+    base = lambda use: ["*NODE"] + NODES + USES[use] + END
+    for name, num, uses, law, rows in READ:
+        bad = []
+        for use in uses:
+            for kw in ("*MAT_" + name, "*MAT_" + num):
+                rc, o, rep = run(base(use) + [kw] + rows + CURVES)
+                got = o.of("*MAT_" + name) if o else None
+                if rc != 3 or got != [rows] or run.cls(kw) != "approx" or law not in run.why(kw) or o.of("*MAT_ELASTIC"):
+                    bad.append((kw, use, rc, got, run.cls(kw), run.why(kw), rep.get("error")))
+        check("★%s — 이름으로도 번호로도 카드가 그대로 남고 %s 로 읽힌다고 말한다" % (name, law), not bad, bad[:1])
+    for name, use, word, swapped, rows in STOP:
+        kw = "*MAT_" + name
+        rc, o, rep = run(base(use) + [kw] + rows + CURVES)
+        if swapped:
+            c = cells((o.of("*MAT_ELASTIC") or o.of("*MAT_PIECEWISE_LINEAR_PLASTICITY"))[0][0]) if o and (o.of("*MAT_ELASTIC") or o.of("*MAT_PIECEWISE_LINEAR_PLASTICITY")) else []
+            check("★%s · %s — 까닭을 말하고 그 값의 탄성으로 대신한다" % (name, use), rc == 3 and run.cls(kw) == "dropped" and word in run.why(kw) and "읽힌다" not in run.why(kw) and "대신 탄성 재질" in run.why(kw) and
+                  [float(x) for x in c[1:4]] == [float(x) for x in cells(rows[0])[1:4]], (rc, run.why(kw), c, rep.get("error")))
+        else:
+            check("★%s · %s — 탄성으로 바꿀 값도 없으면 쓰지 않고 까닭을 말한다" % (name, use), rc == 1 and o is None and word in rep["error"], (rc, rep.get("error")))
+    rc, o, rep = run(base("c") + ["*MAT_GENERAL_VISCOELASTIC", f10(1, "1.0E-09", 2000.0), f10(0), f10(10.0, 100.0), f10(1.0, 0.0)])
+    check("★적층의 층이 쓰는 일반 점탄성 재질은 초탄성 식으로 바꾸지 않는다(셸에 쓰면 오류 3046)", o is not None and o.of("*MAT_GENERAL_VISCOELASTIC") and not o.of("*MAT_HYPERELASTIC_RUBBER") and "셸 파트" in run.why("*MAT_GENERAL_VISCOELASTIC"), o and o.keys())
+
+    # 덱에 없는 곡선을 가리키는 받는 재질 — 받지 못하는 재질처럼
+    for name, use, rows, swapped in (("PLASTICITY_WITH_DAMAGE", "S", [BASIC, f10(0.0, 0.0, 77)], True), ("PLASTICITY_WITH_DAMAGE", "S", [BASIC, f10(0.0, 0.0, 0, 0, 0.0, 0, 77)], True), ("SAMP-1", "S", [f10(1, "1.0E-09", 2000.0, 800.0), f10(77)], False),
+                                     ("GENERAL_NONLINEAR_6DOF_DISCRETE_BEAM", "b", [f10(1, "1.0E-09", 100.0), f10(5), f10(0), f10(0), f10(0, 0, 77)], False), ("SPRING_NONLINEAR_ELASTIC", "d", [f10(1, 77)], False), ("SEATBELT", "t", [f10(1, "1.0E-06", 5, 77)], False)):
+        rc, o, rep = run(base(use) + ["*MAT_" + name] + rows + CURVES)
+        check("★%s 가 덱에 없는 곡선 77 을 쓰면 그대로 두지 않는다(starter 오류 2000)" % name, (rc == 3 and "곡선 77" in run.why("*MAT_" + name) and len(o.of("*MAT_ELASTIC")) == 1) if swapped else (rc == 1 and "곡선 77" in rep["error"]),
+              (rc, run.why("*MAT_" + name), rep.get("error")))
+
+    # 점용접 보 — starter 는 원 단면과 *CONTROL_UNITS 를 요구한다(오류 178 · 60 · 200040)
+    weld = lambda cst, *t: ["*NODE"] + NODES + ["*ELEMENT_BEAM", el(1, 1, 1, 2, 3)] + PART + ["*SECTION_BEAM", f10(1, 9, 1.0, 2, cst), f10(*t)] + END
+    mat = ["*MAT_SPOTWELD", BASIC, f10(0.0)]
+    rc, o, _ = run(weld(1, 0.5) + mat)
+    s = o.of("*SECTION_BEAM")[0]
+    check("★점용접 보 — 빈 TS2 를 TS1 로 채운다(빈 채면 starter 가 지름을 반으로 읽는다)", [float(x or 0) for x in cells(s[1].ljust(40))] == [0.5, 0.5, 0, 0] and cells(s[0])[1] == "9", s)
+    check("★점용접 보 — starter 가 찾는 *CONTROL_UNITS 를 적고 말한다", [cells(b[0]) for b in o.of("*CONTROL_UNITS")] == [["m", "sec", "kg", "k"]] and "CONTROL_UNITS" in run.why("*MAT_SPOTWELD") and "*CONTROL_UNITS 를 더함" in _["target_detail"]["rewrites"], _["target_detail"])
+    rc, o, _ = run(weld(1, 0.5, 0.5, 0.2, 0.2) + mat + ["*CONTROL_UNITS", f10("mm", "s", "ton", "k")])
+    check("덱에 *CONTROL_UNITS 가 있으면 그것을 쓴다 · 관의 안지름은 그대로", o.of("*CONTROL_UNITS") == [[f10("mm", "s", "ton", "k")]] and o.of("*SECTION_BEAM")[0][1] == f10(0.5, 0.5, 0.2, 0.2), o.of("*SECTION_BEAM"))
+    rc, o, _ = run(weld(0, 0.5, 0.5, 0.2, 0.2) + mat)
+    s = o.of("*SECTION_BEAM")[0]
+    check("★네모 점용접 보 — 넓이가 같은 원(지름 √(4 · 0.5 · 0.2 / π))으로 적고 말한다", float(cells(s[0])[4]) == 1 and [abs(float(x) - y) < 1e-6 for x, y in zip(cells(s[1])[:4], (.3568248, .3568248, 0, 0))] == [True] * 4 and "넓이가 같은 원" in run.why("*SECTION_BEAM"), s)
+    rc, o, _ = run(weld(1, 0.5, 0.5) + ["*MAT_SPOTWELD_DA", BASIC, f10(0.0)])
+    check("★탄성으로 대신한 점용접 보는 ELFORM 1 로 — 그대로면 속성이 안 생겨 starter 가 멈춘다", cells(o.of("*SECTION_BEAM")[0][0])[1] == "1" and len(o.of("*MAT_ELASTIC")) == 1 and not o.of("*CONTROL_UNITS") and "ELFORM 1" in run.why("*SECTION_BEAM"), o.keys())
+    rc, o, _ = run(base("S") + mat)
+    check("점용접 솔리드에는 *CONTROL_UNITS 를 더하지 않는다", o is not None and not o.of("*CONTROL_UNITS"), o and o.keys())
+
+    # 안전띠 — 읽지 않는 칸
+    belt = ["*NODE"] + NODES + ["*ELEMENT_SEATBELT", el(1, 1, 1, 2, 7) + "%16s" % "2.5"] + PART + ["*SECTION_SEATBELT", f10(1)] + END + CURVES + ["*MAT_SEATBELT", f10(1, "1.0E-06", 5, 5, 0.1)]
+    rc, o, _ = run(belt)
+    check("★안전띠 요소 — 읽히지 않는 처음 늘어짐(SLEN)과 감개(SBRID)를 말한다", rc == 3 and run.cls("*ELEMENT_SEATBELT") == "approx" and "SBRID 7" in run.why("*ELEMENT_SEATBELT") and "SLEN(처음 늘어짐) 2.5" in run.why("*ELEMENT_SEATBELT") and len(o.of("*ELEMENT_SEATBELT")) == 1,
+          run.why("*ELEMENT_SEATBELT"))
+
+
 def main():
     if len(sys.argv) != 2:
         print(__doc__)
@@ -1559,7 +1661,7 @@ def main():
     root = tempfile.mkdtemp(prefix="koorm_export_or_")
     try:
         run = Run(os.path.abspath(sys.argv[1]), root)
-        for f in (mesh, curve, rigid, contact, parts, laminate, substitutes, viscous, loads, refs, forms, variables, undefined, pointers, lost, unread, named, scoped, options, ledger):
+        for f in (mesh, curve, rigid, contact, parts, laminate, substitutes, viscous, loads, refs, forms, variables, undefined, pointers, lost, unread, named, scoped, options, received, ledger):
             f(run)
     finally:
         shutil.rmtree(root, ignore_errors=True)

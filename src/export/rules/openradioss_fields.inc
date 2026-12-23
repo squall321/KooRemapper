@@ -19,6 +19,8 @@
 {"*SECTION_BEAM", 1, 5, "RRCON", 0, 2, "6"},
 {"*SECTION_BEAM", 1, 6, "SRCON", 0, 2, "6"},
 {"*SECTION_BEAM", 1, 7, "TRCON", 0, 2, "6"},
+{"*ELEMENT_SEATBELT", 0, 4, "SBRID", 0, 1},
+{"*ELEMENT_SEATBELT", 0, 5, "SLEN(처음 늘어짐)", 0, 1},
 {"*MAT_ELASTIC", 0, 4, "DA(보의 축 감쇠)", 0, 0},
 {"*MAT_ELASTIC", 0, 5, "DB(보의 굽힘 감쇠)", 0, 0},
 {"*MAT_RIGID", 0, 4, "N", 0, 0},

@@ -71,6 +71,7 @@ private:
     std::vector<std::string> added_;       // 새로 지은 카드(끝에 붙인다)
     std::vector<std::string> rewrites_;    // 보고 — 무엇을 고쳐 적었나
     std::vector<int> noMaterial_, noSection_;   // 덱에 카드가 아예 없는 파트
+    std::map<int, std::string> uses_;      // 재질 → 그것을 쓰는 요소(kStops 의 글자)
     std::map<std::pair<int, int>, std::vector<int>> held_;   // 절점 카드의 (TC, RC) → 절점
     std::unordered_map<int, size_t> lastNode_;    // 두 번 넘게 적은 절점 → 마지막 줄(겹침이 없으면 비어 있다)
     std::set<long long> coords_;           // 덱의 좌표계 번호
@@ -152,6 +153,7 @@ private:
     void lostFields(size_t b, Ledger& led);
     void sectionNotes(size_t b, Ledger& led);
     void beamSection(size_t b, size_t card1, size_t card2, Ledger& led);
+    void weldSection(size_t b, size_t card1, size_t card2, Ledger& led);
     void meshLines(size_t b, Ledger& led);
     size_t lostIn(size_t b) const { const auto n = m_.lostCards.find(static_cast<int>(b)); return n == m_.lostCards.end() ? 0 : n->second; }   // 모델에 담지 못한 요소 카드 수
     bool leaveOutLost(size_t b);
@@ -164,7 +166,7 @@ private:
     void composite(size_t b, Ledger& led);
     void partOptions(size_t b, Ledger& led);
     void prony(size_t b, Ledger& led);
-    bool usedByShells(int mid) const;
+    bool usedBy(int mid, const char* letters) const;
     void freeBlanks(size_t b);
     void renameContact(size_t b);
     void unbreakable(size_t b, Ledger& led);
@@ -177,6 +179,8 @@ private:
     void shellPressure(Ledger& led);
     void substitute(size_t b, const Material& k, Ledger& led);
     void solidSection(size_t b, Ledger& led);
+    std::string stopsAt(int mid) const;
+    void weldUnits(Ledger& led);
     void laterCards(Ledger& led);
     void tables(Ledger& led);
     void leaveOutFlow(Ledger& led);

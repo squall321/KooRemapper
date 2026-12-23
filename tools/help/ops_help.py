@@ -2503,6 +2503,8 @@ strict: false            # true = 근사 · 못 옮김이 하나라도 있으면
           "  명시와 암시를 오가는 덱은 Abaqus 에도 그렇게 말한다. IMFLAG · NEIG 가 &변수면 그 칸을 읽지 못했다고 말한다. 끝 시각이 없는 조각 덱(none)에는 말하지 않는다",
           "★받지 못하는 재질(2026-12-22 · 사용자 결정) — OpenRadioss 는 그 카드의 밀도 · E · 푸아송비로 같은 번호의 *MAT_ELASTIC 을 넣고 그 카드를 dropped 로",
           "  말한다(값은 target_detail.elastic_substitutes). 값을 읽을 수 없으면 쓰지 않는다(rc 1). 섹션(PERI · EFG · SPG)은 여느 솔리드(ELFORM 1)로",
+          "  starter 가 받는 재질(081 · 034 · 스프링 · 안전띠 · 점용접 …)은 카드를 그대로 두고 어느 /MAT/LAW 로 읽히는지 approx 로 말한다. starter 가 멈추는 쓰임(적층 아닌 셸의 054 ·",
+          "  곡선 없는 037 …)만 받지 못하는 재질처럼 다룬다. 점용접 보(ELFORM 9)는 원 단면으로 적고 *CONTROL_UNITS 를 더한다(값은 그대로). 재질 표는 설명서 §54.4",
           "★유리(페리다이나믹스 — *SECTION_SOLID_PERI · ELFORM 48 · *MAT_ELASTIC_PERI)는 네 대상 모두 같은 자리 절점을 파트 안에서 합쳐 이어진 메시로 낸다",
           "  (푸아송비 0.25 · 문턱 = 그 파트의 가장 짧은 변 × 0.001). 합친 수와 문턱은 보고의 parts[].joined_nodes · join_tolerance",
           "★흐르는 파트(ALE · 오일러 섹션에 폭약 · 공기 · 물 재질)는 메시만 남기고, 재질 없는 파트에서 멈추는 OpenRadioss 에서는 요소 · 파트 · 그 파트만",
