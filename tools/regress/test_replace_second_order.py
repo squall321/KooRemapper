@@ -19,7 +19,7 @@
   F. 덱의 섹션은 1차인데 같은 실행의 앞 elform 이 23 으로 바꿨으면, 바뀐 ELFORM 으로 까닭을 말한다
   G. 상세 메시의 번호가 띄엄띄엄하면 — 뒤 replace 가 앞 replace 가 낸 절점 · 요소 번호를 다시 내지 않는다(예전엔 개수만큼만 올려 같은 번호를 두 번 냈다 · rc 0)
   H. 상세 메시에 그 파트의 *SECTION_SOLID 가 없고 절점이 여덟보다 많은 두 줄 카드가 있으면 rc 1 · 까닭(예전엔 여덟 절점 육면체로 읽어 뒤집힌 요소를 넣었다 · rc 0).
-     여덟 절점 두 줄 카드 · 섹션이 있는 덱은 그대로다
+     여덟 절점 카드(두 줄 · 한 줄) · 섹션이 있는 덱은 그대로다
 
 usage: test_replace_second_order.py <KooRemapper 바이너리>
 """
@@ -290,6 +290,10 @@ def part_h(d):
     rc, log, out = assemble(d, "base.k", "h.k")
     check("여덟 절점 두 줄 카드 · 섹션 없음 : 그대로 rc 0 · 요소 %d 개" % NX, two.count("\n") == cut(deck("hex", 1), "*SECTION").count("\n") + NX and rc == 0 and
           out is not None and len(read(out)[1]) == NX, log)
+    with open(os.path.join(d, "h.k"), "w") as f:
+        f.write(cut(deck("hex", 1), "*SECTION"))
+    rc, log, out = assemble(d, "base.k", "h.k")
+    check("여덟 절점 한 줄 카드 · 섹션 없음 : 그대로 rc 0 · 요소 %d 개" % NX, rc == 0 and out is not None and len(read(out)[1]) == NX, log)
 
 
 def main():
