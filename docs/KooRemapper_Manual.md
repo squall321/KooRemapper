@@ -976,6 +976,11 @@ flatten_includes: true
 - **멈추는 자리.** 대상 파트의 요소 · 대상 재질(matswap·matdb) · CNRB(cnrb2spring·cnrb2solid) · 지울 카드(explicit) · 남길 키워드
   (strip)가 인클루드 안에만 있을 때. 「모든 파트」 op 은 주 덱에 요소가 하나도 없을 때만 멈추고, 주 덱에 파트가 있으면 예전처럼
   그것을 고치되 **인클루드 안의 파트는 고치지 않았다고** `[WARN]` 으로 말한다(마스터 덱 + 다른 파트 인클루드는 흔한 꼴이다).
+- **한 파트가 나뉘었을 때(2026-12-23)** — 고칠 파트의 요소가 주 덱에도 인클루드에도 있으면 요소 · 절점을 파트째 고치는 op(squeeze · restack · bend ·
+  indent · formstrain · convert · refine · disconnect · extract_surface · iga · warpage · offset · wrap · fillet · split · merge · replace · 차수를 바꾸는
+  elform)은 **종료 코드 1** 이다 — `<op>: PID P 의 요소가 주 덱(PID P — n개)과 인클루드 「f」 에 나뉘어 있다 …` 로 파일을 대고 이 키를 권한다. `target_pid` 를
+  적지 않은 「모든 파트」 도 같다. 예전엔 주 덱의 것만 고쳐 한 파트가 둘로 갈린 덱을 말없이 냈다(종료 코드 0). load · boundary · rbe 와 카드만 다루는 op 은
+  예전 그대로다.
 - **펼치지 않는 것** — 못 읽는 인클루드(없는 파일) · `*INCLUDE_TRANSFORM` 등 따라가지 않는 변종 · 깊이 상한 · 순환 · 그 파일의 폭을
   바꾸는 `*INCLUDE +`·`-` · 인클루드 `*KEYWORD` 의 폭이 주 덱과 다를 때. 까닭을 말하고 쓰지 않는다(짐작해 펼치지 않는다).
 - 값은 true·yes·1 / false·no·0 이다. 그 밖이면 「참·거짓으로 읽지 못했다」고 말하고 펼치지 않는다.

@@ -55,6 +55,8 @@ public:
     //   false 면 errorMessage_ 에 까닭과 `flatten_includes: true` 안내가 있다.
     //   먼저 partsPresent 로 없는 번호를 거른다
     bool targetsReachable(const std::vector<int>& pids, const std::string& opName);
+    // ★대상 파트(비면 모든 파트)의 요소가 주 덱과 인클루드에 **나뉘어** 있으면 errorMessage_ 와 참(flatten 이 꺼졌을 때 · 2026-12-23)
+    bool splitPartRefused(const std::vector<int>& pids, const std::string& opName);
     // ★고른 파트 번호가 **이 단계 시점의 덱**에 다 있나(2026-12-22 · 사용자 결정 「없는 파트 번호 — 모두 멈춘다」) — 하나라도 없으면 errorMessage_ 에 그
     //   번호를 적고 거짓. 있다 = 남은 요소가 있다(주 덱 · 앞 단계가 더한 것 · 인클루드) 또는 *PART 카드가 있다(보 · 스프링만 있는 파트 — 이 리더가
     //   그 요소를 안 담는다). 앞 단계가 요소를 모두 지운 파트는 카드가 남아도 없는 파트다. 번호를 매개변수(`&이름`)로 적은

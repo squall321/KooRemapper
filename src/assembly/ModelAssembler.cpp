@@ -1368,9 +1368,35 @@ bool ModelAssembler::partsPresent(const std::vector<int>& pids, const std::strin
     return false;
 }
 
+bool ModelAssembler::splitPartRefused(const std::vector<int>& pids, const std::string& opName) {
+    if (flattenIncludes_ || includeElemPidFile_.empty()) return false;
+    std::set<int> want;
+    for (int p : pids) if (p > 0) want.insert(p);
+    std::map<int, size_t> split;   // 주 덱에도 인클루드에도 요소가 있는 대상 PID → 주 덱의 요소 수
+    for (const auto& [eid, e] : baseMesh_.elements) {
+        (void)eid;
+        if ((want.empty() || want.count(e.partId)) && includeElemPidFile_.count(e.partId)) ++split[e.partId];
+    }
+    if (split.empty()) return false;
+    std::string list;
+    size_t n = 0;
+    for (const auto& kv : split) if (n++ < 6) list += (list.empty() ? "" : ", ") + std::to_string(kv.first);
+    if (n > 6) list += " 외 " + std::to_string(n - 6) + "개";
+    errorMessage_ = opName + ": PID " + list + " 의 요소가 주 덱(PID " + std::to_string(split.begin()->first) + " — " + std::to_string(split.begin()->second) +
+                    "개)과 인클루드 「" + includeElemPidFile_.at(split.begin()->first) + "」 에 나뉘어 있다 — 주 덱의 것만 고치면 한 파트가 둘로 갈린다" +
+                    ma_flattenHint() + " — 출력 파일을 쓰지 않았습니다";
+    return true;
+}
+
 bool ModelAssembler::targetsReachable(const std::vector<int>& pids, const std::string& opName) {
     if (!partsPresent(pids, opName)) return false;
     if (flattenIncludes_ || includeElemPidFile_.empty()) return true;
+    // ★요소 · 절점 · 결과를 파트째 고치는 단계는 대상 파트의 요소가 주 덱과 인클루드에 나뉘어 있으면 멈춘다(2026-12-23 — 예전엔 주 덱의 것만 고친
+    //   덱을 말없이 rc 0 으로 냈다). elform 은 차수를 올리거나 내릴 때만이라 제 자리에서 부르고, 카드만 다루는 단계(matswap)와 면 · 절점을 고르는
+    //   단계(load · boundary · rbe) · dynain 을 옮기는 update 는 예전 그대로다
+    static const std::set<std::string> kPartEdits = {"squeeze", "restack", "bend", "indent", "formstrain", "convert", "refine", "disconnect",
+                                                     "extract-surface", "iga", "warpage", "offset", "wrap", "fillet", "split", "merge"};
+    if (kPartEdits.count(opName) && splitPartRefused(pids, opName)) return false;
     std::set<int> mainPids;
     for (const auto& [eid, e] : baseMesh_.elements) { (void)eid; mainPids.insert(e.partId); }
     std::vector<int> want;
@@ -1793,6 +1819,7 @@ bool ModelAssembler::applyReplaceImpl(const ReplaceOperation& op, double E, doub
     noteInput(shellBentPath, "shell_bent");
     noteInput(simpleBentPath, "simple_bent");
 
+    if (splitPartRefused({op.targetPid}, "replace")) return false;   // 요소가 주 덱과 인클루드에 나뉜 파트(2026-12-23)
     if (!partsPresent({op.targetPid}, "replace")) return false;   // 앞 단계가 비운 파트도(예전엔 지운 요소 자리에 상세 메시를 다시 넣었다 · rc 0)
     // ★같은 실행의 앞 op 이 더한 요소는 replace 가 지우지 못한다(주 덱 요소만 바꾼다) — rc 1(사용자 결정 F3-2 (가) · 2026-12-12 · 예전엔 rc 0 으로
     //   더한 요소가 상세 메시 옆에 남았다)
@@ -10926,6 +10953,13 @@ bool ModelAssembler::applyElform(const ElformOperation& op) {
         std::set<int> up;
         for (const auto& p : plans) if (p.kind == 0) up.insert(p.pid);
         if (mixedSolidRefused("elform", up, targetElform == 23)) return false;
+    }
+
+    // 차수를 올리거나 내릴 파트의 요소가 주 덱과 인클루드에 나뉘어 있으면 rc 1(2026-12-23 — 주 덱의 카드만 그 차수가 되고 섹션은 파트째 바뀐다)
+    {
+        std::vector<int> degree;
+        for (const auto& p : plans) if (p.act == Act::UP || p.act == Act::DOWN) degree.push_back(p.pid);
+        if (!degree.empty() && splitPartRefused(degree, "elform")) return false;
     }
 
     // 거절은 고치기 전에 — 1차 ELFORM 을 받는 파트(섹션만 · 내림)에 같은 실행의 앞 op 이 차수를 바꾼 요소가 있으면 rc 1(사용자 결정 F2-2 ·
