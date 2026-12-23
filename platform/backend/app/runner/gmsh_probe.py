@@ -21,6 +21,8 @@ import shutil
 import subprocess
 from pathlib import Path
 
+from app.runner import confine
+
 _cache: dict | None = None
 _cache_key: tuple | None = None
 
@@ -34,7 +36,7 @@ _VERSION = re.compile(r"\d+\.\d+")
 def _responds(path: Path) -> str | None:
     """`--version` 을 돌려 버전 문자열을 얻는다. gmsh 가 아니면 None."""
     try:
-        p = subprocess.run([str(path), "--version"], capture_output=True, text=True, timeout=20)
+        p = subprocess.run([str(path), "--version"], env=confine.clean_env(), capture_output=True, text=True, timeout=20)
     except (OSError, subprocess.SubprocessError):
         return None
     if p.returncode != 0:

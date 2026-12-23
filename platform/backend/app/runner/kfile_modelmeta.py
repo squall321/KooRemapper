@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from app.runner import confine
 from app.runner.binary import run_kooremapper
 
 _MM_SUFFIXES = (".k", ".key", ".dyn", ".dynain", ".inc")
@@ -33,7 +34,7 @@ def run_modelmeta(path: Path, *, detect: bool = False, timeout: int = 120) -> di
         f"detect: {'true' if detect else 'false'}\ngap_tol: 0.05\n"
     )
     try:
-        res = run_kooremapper(["modelmeta", cfg.name], cwd=path.parent, timeout=timeout)
+        res = run_kooremapper(["modelmeta", cfg.name], cwd=path.parent, decks=[path], timeout=timeout)
         if out_json.exists():
             try:
                 data = json.loads(out_json.read_text())
@@ -46,6 +47,8 @@ def run_modelmeta(path: Path, *, detect: bool = False, timeout: int = 120) -> di
             #   현장에서 낙하판이 기기 밖 53mm 에 생겼다(요소 기준 14.55mm vs 전체 절점
             #   67.50mm). 정규식이 아니라 **JSON 으로** 받으므로 깨지지 않는다.
             model = data.get("model") or {}
+            for n in (model.get("include_closure") or {}).get("names") or []:
+                n["why"] = n.get("why") and confine.one_reason(n["why"])
             return {
                 "parts": data.get("parts", []),
                 "connectivity": data.get("connectivity", {}),

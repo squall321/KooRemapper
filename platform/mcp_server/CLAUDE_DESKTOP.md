@@ -47,6 +47,8 @@ MCP 서버가 Desktop 과 같은 PC 에서 돌면 디스크에서 직접 읽고 
 - `upload_local_path(session_id, "/path/to/big_model.k")`
 - `save_result_to_path(session_id, file_id, "/path/to/out.k")`
 대화로 내용을 옮기지 않아 수십 MB도 OK.
+⚠ 서버의 `.env` 에 허용할 폴더를 적어야 된다(12-23) — 읽기 `KOORM_MCP_READ_ROOTS`, 쓰기 `KOORM_MCP_WRITE_ROOTS`(`:` 로 잇는 절대 경로).
+적지 않으면 두 도구 모두 거절한다.
 
 > 대형/바이너리 파일 + 원격 서버 조합이면, 웹 프론트엔드(직접 업로드/다운로드)가 가장 매끄럽다.
 

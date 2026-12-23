@@ -7,11 +7,12 @@
 from __future__ import annotations
 
 import json
-import subprocess
 from functools import lru_cache
 from pathlib import Path
 
 from app.config import settings
+from app.runner import confine
+from app.runner.binary import run_kooremapper
 
 OPERATION = "export_solver"
 PARTIAL_EXIT = 3
@@ -43,7 +44,11 @@ def partial_warning(work_dir: Path, written: list[str], args: dict) -> str | Non
 
 @lru_cache(maxsize=4)
 def _knows(binary: str, size: int, mtime_ns: int) -> bool:
-    return subprocess.run([binary, "help", OPERATION], capture_output=True, timeout=30).returncode == 0
+    with confine.private_tmp() as tmp:
+        res = run_kooremapper(["help", OPERATION], cwd=tmp, decks=[], timeout=30)
+    if res.timed_out or res.exit_code in (126, 127):           # 띄우지 못했다 — 「모른다」 로 외워 두지 않는다
+        raise OSError(res.stderr)
+    return res.exit_code == 0
 
 
 def binary_knows() -> bool:

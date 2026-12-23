@@ -262,8 +262,10 @@ async def test_refusals_before_the_queue(db, monkeypatch, tmp_path):
             generic = {"operation": "export_solver", "args": {"model": "a.k", "target": "ansys"}}
             old = tmp_path / "KooRemapper"
             old.write_text("#!/bin/sh\necho '[ERROR] Unknown command'\nexit 1\n")
-            old.chmod(0o755)
-            for path, code in ((old, 501), (tmp_path / "none", 503)):
+            stuck = tmp_path / "stuck"
+            stuck.write_text("#!/bin/sh\nexit 126\n")
+            old.chmod(0o755), stuck.chmod(0o755)
+            for path, code in ((old, 501), (tmp_path / "none", 503), (stuck, 503)):
                 monkeypatch.setattr(settings, "kooremapper_bin", path)
                 for r in (await _export(c, u, sid, model="a.k", target="ansys"), await c.post(f"/api/v1/sessions/{sid}/jobs", json=generic, headers=auth(u))):
                     assert r.status_code == code and "바이너리" in r.json()["message"], r.text

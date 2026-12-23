@@ -261,7 +261,7 @@ async def test_a_wrong_binary_a_full_disk_and_a_dead_build(db, monkeypatch):
 
             def changed(edit):
                 def run(args, **k):
-                    work.append((k["cwd"], k["env"]))
+                    work.append(k["cwd"])
                     res = real(args, **k)
                     edit(k["cwd"] / "t_nodes.tsv")
                     return res
@@ -272,7 +272,7 @@ async def test_a_wrong_binary_a_full_disk_and_a_dead_build(db, monkeypatch):
             monkeypatch.setattr(store, "run_kooremapper", changed(lambda p: p.write_text(p.read_text().rsplit("\n", 2)[0] + "\n")))
             r = await c.get(f"{url}/Nodes", headers=h)
             assert r.status_code == 422 and "줄 수가 다릅니다" in r.json()["error"]["message"], r.text
-            assert work[0][1] == {"TMPDIR": str(work[0][0])} and not work[0][0].exists()                   # 임시 덱도 그 폴더에, 폴더째 지운다
+            assert not work[0].exists()                   # 폴더째 지운다
             monkeypatch.setattr(store, "run_kooremapper", real)
 
             def full(*a):
@@ -325,14 +325,3 @@ async def test_a_page_stays_under_what_the_microsoft_reader_takes(db, monkeypatc
                     assert got == want and (pages > 1 or limit == 500), (limit, query, pages)
     finally:
         await drop(u)
-
-
-def test_the_binary_gets_the_extra_environment(tmp_path, monkeypatch):
-    from app.runner.binary import run_kooremapper
-    fake = tmp_path / "k"
-    fake.write_text("#!/bin/sh\necho \"$TMPDIR|$HOME\"\n")
-    fake.chmod(0o755)
-    monkeypatch.setattr(settings, "kooremapper_bin", fake)
-    monkeypatch.setenv("HOME", "/h")
-    monkeypatch.setenv("TMPDIR", "/t")
-    assert run_kooremapper(["x"], env={"TMPDIR": "/w"}).stdout == "/w|/h\n" and run_kooremapper(["x"]).stdout == "/t|/h\n"

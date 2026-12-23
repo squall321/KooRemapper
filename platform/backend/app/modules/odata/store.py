@@ -24,7 +24,7 @@ from pathlib import Path
 from app.config import settings
 from app.modules.odata.edm import BOOL, DECK, INT, NUM, PARTS, SQL_TYPE, EntitySet, Feed
 from app.modules.odata.query import ODataError, Query
-from app.runner import surfmesh
+from app.runner import confine, surfmesh
 from app.runner.binary import run_kooremapper
 from app.runner.export_solver import REPORT_FORMAT
 
@@ -183,11 +183,10 @@ def _deck_doc(op: str, deck: Path, work: Path) -> dict:
     cfg = work / "t.yaml"
     cfg.write_text(f"model: {surfmesh.yaml_path(deck)}\noutput: {surfmesh.yaml_path(work / 't')}\n", encoding="utf-8")
     try:
-        # 임시 파일도 이 폴더에 — 시간을 넘겨 죽은 바이너리가 덱만 한 임시 덱을 /tmp 에 남기지 않게(폴더째 지운다)
-        res = run_kooremapper([op, str(cfg)], cwd=work, timeout=BUILD_TIMEOUT_S, env={"TMPDIR": str(work)})
+        res = run_kooremapper([op, str(cfg)], cwd=work, decks=[deck], timeout=BUILD_TIMEOUT_S)
     except FileNotFoundError:
         raise ODataError(503, "BinaryMissing", "KooRemapper 바이너리가 없습니다 — 덱 표를 지을 수 없습니다.") from None
-    text, js = (res.stdout or "") + "\n" + (res.stderr or ""), work / f"t_{op}.json"
+    text, js = confine.one_reason((res.stdout or "") + "\n" + (res.stderr or "")), work / f"t_{op}.json"
     if "Unknown command" in text:
         raise ODataError(501, "BinaryTooOld", "이 KooRemapper 바이너리는 덱 표를 모릅니다 — 새 바이너리를 깔아야 합니다.")
     if res.timed_out:
@@ -195,7 +194,10 @@ def _deck_doc(op: str, deck: Path, work: Path) -> dict:
     if res.exit_code != 0 or not js.exists():
         last = [ln.strip() for ln in text.splitlines() if ln.strip() and not ln.startswith("===")][-2:]
         raise _failed(" / ".join(last)[-400:] or "까닭 모름")
-    return json.loads(js.read_text(encoding="utf-8"))
+    doc = json.loads(js.read_text(encoding="utf-8"))
+    for n in doc.get("notes") or []:                       # 못 읽은 인클루드의 까닭
+        n["text"] = confine.one_reason(n["text"])
+    return doc
 
 
 def _build(feed: Feed, big: bool, path: Path, d: Path, modelmeta: dict | None) -> None:

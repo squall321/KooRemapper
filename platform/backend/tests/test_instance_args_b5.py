@@ -87,7 +87,7 @@ esac
     return run, root, data_root / "svc" / "kooremapper"
 
 
-DOTENV = "KOORM_STORAGE_DIR=/data/svc/kooremapper/storage\nKOORM_MCP_API_TIMEOUT_S=777"
+DOTENV = "KOORM_STORAGE_DIR=/data/svc/kooremapper/storage\nKOORM_MCP_API_TIMEOUT_S=777\nKOORM_MCP_READ_ROOTS=/srv/a:/srv/b\nKOORM_MCP_WRITE_ROOTS=/srv/w"
 
 
 def _data_part(args: list[str], repo: Path) -> list[str]:
@@ -106,6 +106,7 @@ def test_the_supervisor_restarts_the_mcp_with_exactly_the_start_sh_arguments(tre
     mcp = started["koorm_mcp"]
     for want in (["--bind", f"{svc}:{svc}"], ["--env", "KOORM_STORAGE_DIR=/data/svc/kooremapper/storage"],
                  ["--env", "KOORM_MCP_API_TIMEOUT_S=777"], ["--bind", f"{root}:/workspace"],
+                 ["--env", "KOORM_MCP_READ_ROOTS=/srv/a:/srv/b"], ["--env", "KOORM_MCP_WRITE_ROOTS=/srv/w"],
                  ["--env", "KOORM_MCP_PORT=8701"], ["--env", "KOOREMAPPER_API_BASE=http://127.0.0.1:8700"]):
         assert any(mcp[i:i + 2] == want for i in range(len(mcp) - 1)), (want, mcp)
 

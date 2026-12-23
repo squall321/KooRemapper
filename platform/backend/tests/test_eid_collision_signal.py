@@ -22,7 +22,7 @@ from app.runner import kfile_modelmeta as km  # noqa: E402
 
 
 def _fake_with(model):
-    def fake(args, *, cwd=None, timeout=None):
+    def fake(args, *, cwd=None, decks=(), timeout=None):
         (Path(cwd) / ".mm_d_modelmeta.json").write_text(json.dumps({
             "model": model, "parts": [{"pid": 2}], "connectivity": {}, "conventions": {}}))
         return SimpleNamespace(exit_code=0, stdout="", stderr="", timed_out=False)

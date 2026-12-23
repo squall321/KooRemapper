@@ -14,7 +14,7 @@ from app.models import Job, Session, SessionFile, User
 from app.modules.jobs.access import viewable_job
 from app.modules.jobs.schemas import ExportSolverCreate, JobCreate, JobRead
 from app.modules.sessions.services import get_owned_session, get_viewable_session
-from app.runner import catalog, export_solver
+from app.runner import catalog, confine, export_solver
 from app.config import settings
 from app.shared import diagnostics, storage, visibility
 from app.shared.affiliation import verified_affiliation
@@ -158,7 +158,7 @@ async def _submit(request: Request, session_id: str, body: JobCreate, user: User
         try:
             known = await asyncio.to_thread(export_solver.binary_knows)
         except OSError:
-            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "KooRemapper 바이너리가 없습니다 — 내보낼 수 없습니다.") from None
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "KooRemapper 바이너리를 띄우지 못했습니다 — 내보낼 수 없습니다.") from None
         if not known:
             raise HTTPException(status.HTTP_501_NOT_IMPLEMENTED, "이 서버의 KooRemapper 바이너리는 export_solver 를 모릅니다 — 새 바이너리를 깔아야 합니다.")
 
@@ -196,6 +196,14 @@ async def _submit(request: Request, session_id: str, body: JobCreate, user: User
             status.HTTP_422_UNPROCESSABLE_ENTITY,
             "세션에 없는 입력 파일: " + ", ".join(missing) + " (먼저 업로드하십시오)",
         )
+
+    # 세션 폴더 밖을 가리키는 인자 · `*INCLUDE` 는 까닭을 적어 거절한다(사용자 결정 12-22) — `allow_missing_includes` 로도 넘지 못한다.
+    # 그 스위치는 이름만 적은 인클루드가 아직 없을 때의 것이다. 덱을 읽는 동안 트랜잭션을 열어 두지 않는다.
+    if entry.get("invocation") != "external":
+        await db.commit()
+        refused = await asyncio.to_thread(confine.refusal, storage.session_abs_dir(user.id, session_id), body.args)
+        if refused:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, refused)
 
     # 참조된 `*INCLUDE` 가 세션에 있는지 — **여기서 막지 않으면 아무도 못 막는다.**
     # 덱을 고쳐 쓰는 op 은 주 덱만 고치므로(분석 op 은 2026-10-16 부터 함께 읽는다) 그대로 성공하고, 산출물에는 그 `*INCLUDE` 줄이

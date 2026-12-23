@@ -21,6 +21,7 @@ from fastapi.staticfiles import StaticFiles
 from app.config import settings
 from app.database import end_request_transaction
 from app.modules import register_routers
+from app.runner import confine
 from app.shared.errors import register_exception_handlers
 from app.shared.inflight import UploadCounter, uploads_in_flight
 from app.shared.logctx import reset_correlator, sanitize, set_correlator, setup_logging
@@ -48,6 +49,10 @@ async def lifespan(app: FastAPI):
             "-DKOOREMAPPER_PLATFORM_BIN=platform/backend/bin",
             settings.kooremapper_bin,
         )
+    if not confine.kernel_abi():
+        logger.warning("이 커널에는 Landlock 이 없습니다 — 작업 프로그램을 세션 폴더에 가두는 것이 경로 검사뿐입니다(runner/confine.py)")
+    if n := await asyncio.to_thread(confine.sweep_tmp):
+        logger.info("끝나지 못한 작업의 임시 폴더 %d개를 치웠습니다", n)
     from app.worker.runner_loop import start_worker, stop_worker
 
     # git 으로 들어온 씨앗(platform/recipes/*)과 데이터 뿌리에 내보낸 등록 레시피를 DB 에 없으면 넣는다 — 배포 없이 다른 박스에서도 뜬다.

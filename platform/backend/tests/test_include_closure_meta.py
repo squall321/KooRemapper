@@ -85,7 +85,7 @@ def test_includes_come_from_the_binary_closure(tmp_path):
     assert ki._scan_keywords(main)["includes"] == ["a.k", "long_name_part1 +", "missing.k", "inpath.k", "afterend.k"]
 
 
-def _fake_info(args, *, cwd=None, timeout=None):
+def _fake_info(args, *, cwd=None, decks=(), timeout=None):
     return SimpleNamespace(exit_code=0, stdout="", stderr="")
 
 
@@ -130,7 +130,7 @@ def test_falls_back_when_modelmeta_raises(tmp_path, monkeypatch):
 
 
 def _fake_mm_writing(payload):
-    def fake(args, *, cwd=None, timeout=None):
+    def fake(args, *, cwd=None, decks=(), timeout=None):
         (Path(cwd) / ".mm_d_modelmeta.json").write_text(json.dumps(payload))
         return SimpleNamespace(exit_code=0, stdout="", stderr="", timed_out=False)
     return fake

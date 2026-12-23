@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import MCP_PUBLIC_URL_ENV, settings
 from app.database import get_db
 from app.models import ImpactReport, Job, User
-from app.runner import catalog
+from app.runner import catalog, confine
 from app.shared.auth import get_current_user
 from app.shared.features import ontology_state
 from app.modules.campaigns.services import STATES as CAMPAIGN_STATES
@@ -173,6 +173,8 @@ async def system_status(request: Request, _user: User = Depends(get_current_user
         "worker": {"concurrency": settings.worker_concurrency, "queued": queued, "running": running},
         "binary": {"present": settings.kooremapper_bin.exists()},
         "gmsh": {"available": _gmsh_available(), "note": "meshfix 전용"},
+        # 작업 프로그램 가두기 — 커널 규칙(Landlock)이 서나. 관리자에게만 낸다(없는 박스는 경로 검사만 선다 · `runner/confine.py`)
+        "confine": {"landlock_abi": confine.kernel_abi()} if _user.is_system_admin else None,
         # ⚠ 공개 주소는 **설정에 있을 때만** 낸다 — 예전엔 `http://<host>:<port>/mcp` 라는 자리표시자를
         # 줬는데, 사람은 그것을 주소로 읽고 `<host>` 만 자기 호스트로 바꿔 붙였다(포트·경로가 틀린 채).
         # 세 자리(여기·capabilities·토큰 화면)가 **같은 함수**를 써야 한 요청에서 서로 다른 답이 안 나온다.

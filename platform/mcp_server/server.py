@@ -278,6 +278,48 @@ async def _post(ctx, path, json_body=None):
         return _unwrap(await c.post(path, json=json_body, headers=_forward_headers(ctx)))
 
 
+# ── 이 머신의 경로를 받는 도구(upload_local_path · save_result_to_path · attach_render · attach_cad · attach_cae_package) ──────────
+# 이 도구들은 부르는 사람이 아니라 **서버의 권한**으로 디스크를 만진다. 운영자가 적은 폴더 안에서만 하고(링크는 풀어서 본다) 적지 않으면
+# 거절한다. 읽는 폴더와 쓰는 폴더를 따로 둔다 — 포털이 챗 업로드를 넘겨 주는 폴더는 읽기만 하면 된다. 디스크를 보기 전에 누구인지부터 묻는다.
+LOCAL_READ_KNOB, LOCAL_WRITE_KNOB = "KOORM_MCP_READ_ROOTS", "KOORM_MCP_WRITE_ROOTS"
+
+
+def _roots(knob: str) -> list[str]:
+    """운영자가 적은 폴더 — 절대 경로만 받는다. `/` 는 전부를 여는 값이라 받지 않는다."""
+    named = (p.strip() for p in os.environ.get(knob, "").split(":"))
+    return [real for p in named if p.startswith("/") and (real := os.path.realpath(p)) != "/"]
+
+
+def _inside(path: str, knob: str) -> str:
+    """허용 폴더 안의 진짜 경로. 밖이면 그 파일이 있는지를 말하지 않고 거절한다."""
+    real, roots = os.path.realpath(path), _roots(knob)
+    if not any(real.startswith(r.rstrip("/") + "/") for r in roots):
+        raise RuntimeError(f"이 서버의 로컬 경로 도구는 운영자가 정한 폴더({knob}) 안에서만 씁니다: "
+                           + (" · ".join(roots) or "정한 폴더가 없습니다")
+                           + " — 올리기는 upload_kfile 이나 웹 콘솔 · REST 로, 받기는 웹 콘솔로(작으면 download_result) 하십시오")
+    return real
+
+
+async def _read_local(ctx, path: str, *, folder: bool = False) -> bytes:
+    """허용 폴더 안의 파일 하나를 읽는다. `folder` 면 폴더도 받아 맨 위 파일만 zip 으로 묶는다(결과 폴더는 평평하다)."""
+    await _get(ctx, "/me")
+    real = _inside(path, LOCAL_READ_KNOB)
+    if folder and os.path.isdir(real):
+        import io
+        import zipfile
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_STORED) as z:
+            for name in sorted(os.listdir(real)):
+                full = os.path.join(real, name)
+                if os.path.isfile(full):
+                    z.write(_inside(full, LOCAL_READ_KNOB), arcname=name)
+        return buf.getvalue()
+    if not os.path.isfile(real):
+        raise RuntimeError(f"path not found on the MCP host: {path}")
+    with open(real, "rb") as fh:
+        return fh.read()
+
+
 async def _put(ctx, path, json_body=None):
     async with _client() as c:
         return _unwrap(await c.put(path, json=json_body, headers=_forward_headers(ctx)))
@@ -871,15 +913,15 @@ async def upload_kfile(
 @mcp.tool(annotations=_ADD_OUT)
 async def upload_local_path(
     session_id: Annotated[str, Field(description=_A_SESSION_ID)],
-    path: Annotated[str, Field(description="MCP 서버가 도는 머신의 파일 경로(절대 경로 권장) — 그 머신에서 읽을 수 있어야 한다.")],
+    path: Annotated[str, Field(description="MCP 서버가 도는 머신의 절대 경로 — 운영자가 정한 읽기 폴더 안이어야 한다.")],
     ctx: Context,
     filename: Annotated[str | None, Field(description="세션 안에 둘 이름(하위 경로 가능 — 예 sub/part.k). null(기본)이면 path 의 "
                                                       "파일 이름.")] = None,
 ) -> list[CoreSessionFileRow]:
     """MCP 서버가 도는 머신의 로컬 파일을 그대로 세션에 올린다 — 수십 MB 가 넘는 큰 메쉬처럼 내용을 대화로 나르기 어려울 때 쓴다.
 
-    MCP 서버가 path 를 읽을 수 있을 때만 된다(같은 머신에서 도는 MCP — 예 Claude Desktop 과 로컬 실행). 원격 MCP 라면 path 는 그
-    서버의 디스크를 가리키므로 보통 쓸 수 없다 — 그때는 upload_kfile 로 내용을 싣는다. 파일이 없으면 실패한다.
+    서버 운영자가 정한 읽기 폴더(KOORM_MCP_READ_ROOTS) 안의 파일만 된다 — 밖이면 거절하고 쓸 수 있는 폴더를 말한다(정하지 않은 서버에서는
+    늘 거절). 그때는 upload_kfile 로 내용을 싣거나 웹 콘솔 · REST 로 올린다. 파일이 없으면 실패한다.
 
     나머지는 upload_kfile 과 같다 — 백엔드가 meta 를 재고, 인클루드는 어느 순서로 올려도 되며, 같은 이름이면 `_1` 이 붙는다. 덱이 하위
     경로의 *INCLUDE 를 가리키면 filename 에 그 경로(예 sub/part.k)를 준다. 올린 뒤 session_includes 로 확인하라. 세션 주인만 올릴
@@ -887,13 +929,8 @@ async def upload_local_path(
 
     반환: 올린 파일 행 목록(한 행) — id(이후 file_id) · session_id · filename · kind(input) · origin_job_id · size_bytes · sha256 ·
     meta · created_at. 한계: 파일당 서버 상한(기본 512 MB — 넘으면 413) · 파일을 통째로 메모리에 읽어 보낸다."""
-    import os as _os
-    if not _os.path.isfile(path):
-        raise RuntimeError(f"file not found on the MCP host: {path}")
-    name = filename or _os.path.basename(path)
-    with open(path, "rb") as fh:
-        raw = fh.read()
-    files = {"files": (name, raw, "application/octet-stream")}
+    raw = await _read_local(ctx, path)
+    files = {"files": (filename or os.path.basename(path.rstrip("/")), raw, "application/octet-stream")}
     async with _client() as c:
         return _unwrap(
             await c.post(
@@ -906,29 +943,30 @@ async def upload_local_path(
 async def save_result_to_path(
     session_id: Annotated[str, Field(description=_A_SESSION_ID)],
     file_id: Annotated[int, Field(description=_A_CORE_FILE_ID)],
-    dest_path: Annotated[str, Field(description="저장할 MCP 서버 머신의 파일 경로 — 없는 상위 폴더는 만들고, 같은 경로에 파일이 "
+    dest_path: Annotated[str, Field(description="저장할 MCP 서버 머신의 절대 경로(운영자가 정한 쓰기 폴더 안) — 없는 상위 폴더는 만들고, 같은 경로에 파일이 "
                                                 "있으면 묻지 않고 덮어쓴다.")],
     ctx: Context,
 ) -> SaveResultToPathOut:
     """세션 파일(오퍼레이션 산출물 등)을 MCP 서버가 도는 머신의 로컬 경로에 저장한다 — 큰 산출물을 대화로 나르지 않고 받을 때 쓴다.
 
-    MCP 서버가 dest_path 에 쓸 수 있을 때만 쓸모가 있다(같은 머신에서 도는 MCP). 원격 MCP 라면 그 서버의 디스크에 쓰인다. 내용을
+    서버 운영자가 정한 쓰기 폴더(KOORM_MCP_WRITE_ROOTS) 안에만 쓴다 — 밖이거나 정하지 않은 서버면 거절한다(웹 콘솔로 받는다). 내용을
     대화로 보려면 download_result(기본 5 MB 까지), 무엇이 나왔는지는 get_job_outputs · list_session_files.
 
     ⚠ dest_path 에 파일이 있으면 묻지 않고 덮어쓴다. 없는 상위 폴더는 만든다. 내 세션과 조직에 공개된 세션의 파일을 받을 수 있다.
 
     반환: saved(쓴 경로) · bytes(쓴 바이트 수)."""
-    import os as _os
+    await _get(ctx, "/me")
+    dest = _inside(dest_path, LOCAL_WRITE_KNOB)
+    if dest_path.endswith("/") or os.path.isdir(dest):
+        raise RuntimeError(f"폴더가 아니라 저장할 파일 이름까지 적으십시오: {dest_path}")
     async with _client() as c:
         r = await c.get(
             f"/sessions/{_seg(session_id)}/files/{_seg(file_id)}/download", headers=_forward_headers(ctx)
         )
     if r.status_code >= 400:
         raise RuntimeError(f"download failed: HTTP {r.status_code}")
-    d = _os.path.dirname(dest_path)
-    if d:
-        _os.makedirs(d, exist_ok=True)
-    with open(dest_path, "wb") as fh:
+    os.makedirs(os.path.dirname(dest), exist_ok=True)
+    with open(dest, "wb") as fh:
         fh.write(r.content)
     return {"saved": dest_path, "bytes": len(r.content)}
 
@@ -985,7 +1023,8 @@ async def session_includes(
     덱을 고쳐 쓰는 오퍼레이션은 주 덱만 고치므로 인클루드가 빠져도 성공할 수 있다. 대신 산출물에 그 `*INCLUDE` 줄이 그대로 남고,
     LS-DYNA 는 인클루드를 따라가므로 해석 단계에서 깨진다(분석 오퍼레이션 — info · modelmeta · 그림 셋 — 은 인클루드를 함께 읽고,
     빠진 파일은 못 읽었다고 말한다). 빠진 게 있으면 run_operation 이 422 로 막는다 — 그 파일을 upload_kfile · upload_local_path 로
-    올려라(하위 폴더면 경로째로). 대상 파트가 인클루드 안에만 있으면 오퍼레이션이 rc 1 로 멈추고 `flatten_includes` 를 안내한다 —
+    올려라(하위 폴더면 경로째로). 세션 폴더 밖을 가리키는 이름(절대 경로 · 밖으로 나가는 `..`)은 늘 422 다 — 그 파일을 올리고 덱의
+    `*INCLUDE` 를 올린 이름으로 고쳐라. 대상 파트가 인클루드 안에만 있으면 오퍼레이션이 rc 1 로 멈추고 `flatten_includes` 를 안내한다 —
     사용자가 원하면 config 에 `flatten_includes: true` 를 넣어 다시 돌린다(닫힘을 펼쳐 `*INCLUDE` 없는 한 덱으로 고친다). 넘김값
     `allow_missing_includes` 는 REST(`POST /sessions/{id}/jobs` 본문)에만 있고 이 MCP 도구로는 줄 수 없다.
 
@@ -1199,7 +1238,7 @@ async def get_job_outputs(
 ) -> list[CoreSessionFileRow]:
     """잡이 만든 산출 파일 목록을 파일마다 meta 와 함께 돌려준다 — 잡이 끝난 뒤 「무엇이 나왔나」 를 볼 때 쓴다.
 
-    내용은 download_result(대화로 · 기본 5 MB 까지) · save_result_to_path(같은 머신 디스크로), 잡 상태와 로그는
+    내용은 download_result(대화로 · 기본 5 MB 까지) · save_result_to_path(서버가 정한 쓰기 폴더로), 잡 상태와 로그는
     get_job(include_logs=true), 세션 전체 파일은 list_session_files. 내 잡만 볼 수 있다.
 
     반환: 행 목록(산출이 없으면 빈 목록) — id(file_id) · session_id · filename · kind(output · generated) · origin_job_id ·
@@ -1217,7 +1256,7 @@ async def download_result(
 ) -> dict:
     """세션 파일 하나의 내용을 대화로 가져온다 — 오퍼레이션 산출물 · 올린 덱을 읽을 때 쓴다.
 
-    큰 파일은 save_result_to_path(MCP 서버와 같은 머신의 디스크로)가 낫다. 무엇이 있는지는 get_job_outputs · list_session_files 로
+    큰 파일은 웹 콘솔에서 받거나 save_result_to_path(운영자가 쓰기 폴더를 정한 서버만)를 쓴다. 무엇이 있는지는 get_job_outputs · list_session_files 로
     본다. 내 세션과 조직에 공개된 세션의 파일을 받을 수 있다. 게이트웨이 서비스 계정은 StepForge 에 묶인 세션(linked_cad 가 있는)의 파일도 공개 범위와 상관없이 읽는다.
 
     반환: filename_id(받은 file_id) · bytes(크기)와 content(UTF-8 글) 또는 base64. as_base64=false 여도 UTF-8 로 못 풀면 base64 ·
@@ -1239,14 +1278,14 @@ async def download_result(
     data = r.content
     # Guard against dumping a huge file into the model context. The cap applies to
     # BOTH the text and base64 branches — base64 is ~33% bigger, so it can't be the
-    # escape hatch. For genuinely large files use save_result_to_path (writes to
-    # disk, same-machine) instead of pulling bytes through the conversation.
+    # escape hatch. For genuinely large files use the web console, or save_result_to_path
+    # where the operator named a write folder, instead of pulling bytes through the conversation.
     MAX = int(os.environ.get("KOORM_MCP_MAX_DOWNLOAD_BYTES", str(5 * 1024 * 1024)))
     if len(data) > MAX:
         return {
             "filename_id": file_id, "bytes": len(data),
             "error": f"파일이 큽니다({len(data)} bytes > {MAX}). 대화로 실어나르기엔 큽니다. "
-                     f"같은 머신이면 save_result_to_path 로 디스크에 저장하십시오.",
+                     f"웹 콘솔에서 받으십시오(운영자가 쓰기 폴더를 정한 서버면 save_result_to_path 로 저장합니다).",
             "preview": data[:2000].decode("utf-8", "ignore"),
         }
     if as_base64:
@@ -1591,7 +1630,7 @@ async def mesh_section_figure(
     res["how_to_see_the_figure"] = (
         "그림은 이 응답의 이미지 블록으로 옵니다(꼴·크기 `figure_png`, 없으면 까닭 "
         "`figure_png_error`). 벡터 원본 SVG 는 `download_result(session_id, svg_file_id)` 로 "
-        "텍스트로 받거나 `save_result_to_path` 로 저장해 엽니다."
+        "텍스트로 받거나 웹 콘솔에서 내려받아 엽니다."
     )
     res["read_this_first"] = (
         "그림이 거짓말하지 않게 하는 숫자들입니다. `axis_chosen_because` 로 축이 맞는지, "
@@ -1653,7 +1692,7 @@ async def mesh_surface_figure(
     if svg_bytes > MAX:
         res["download_warning"] = (
             "SVG 가 %d bytes 로 다운로드 상한(%d)을 넘습니다 — `download_result` 가 거절합니다. "
-            "`save_result_to_path` 로 디스크에 저장하거나 `wire=true` 로 좁히십시오. 삼각형을 "
+            "웹 콘솔에서 받거나 `wire=true` 로 좁히십시오. 삼각형을 "
             "솎아서 줄이지는 않습니다(구멍이 뚫리면 그림이 거짓이 됩니다)." % (svg_bytes, MAX))
     res["read_this_first"] = (
         "`report` 가 그림이 거짓말하지 않게 하는 숫자들입니다. 자유면 비율이 그림에 무엇이 "
@@ -2221,7 +2260,7 @@ async def attach_render(
 ) -> AttachRenderOut:
     """SceneForge 렌더 결과(결과 폴더 또는 zip)를 리포트의 미디어로 더한다.
 
-    path 는 MCP 서버가 그 경로를 읽을 수 있는 같은 머신에서만 된다(`upload_local_path` 와 같다). 폴더면 맨 위 파일만 묶어 보내고 하위
+    path 는 서버 운영자가 정한 읽기 폴더 안이어야 한다(`upload_local_path` 와 같다). 폴더면 맨 위 파일만 묶어 보내고 하위
     폴더는 빠진다. 다른 머신의 결과는 zip 을 세션에 먼저 올리고(upload_kfile · base64 또는 REST POST /sessions/{id}/files) 그 id 를 file_id 로 준다. 리포트 소유자만 붙인다. StepForge CAD 묶음은 `attach_cad`, 해석 온톨로지 꾸러미는 `attach_cae_package`,
     붙은 그림 보기는 `report_media`.
 
@@ -2238,22 +2277,7 @@ async def attach_render(
         async with _client() as c:
             return _unwrap(await c.post(f"/reports/{_seg(report_id)}/renders", data={"file_id": str(file_id)},
                                         headers=_forward_headers(ctx)))
-    import io as _io
-    import os as _os
-    import zipfile as _zf
-    if _os.path.isdir(path):
-        buf = _io.BytesIO()
-        with _zf.ZipFile(buf, "w", _zf.ZIP_STORED) as z:
-            for name in sorted(_os.listdir(path)):
-                full = _os.path.join(path, name)
-                if _os.path.isfile(full):            # 결과 폴더는 평평하다 — 하위 폴더는 싣지 않는다
-                    z.write(full, arcname=name)
-        raw = buf.getvalue()
-    elif _os.path.isfile(path):
-        with open(path, "rb") as fh:
-            raw = fh.read()
-    else:
-        raise RuntimeError(f"path not found on the MCP host: {path}")
+    raw = await _read_local(ctx, path, folder=True)
     files = {"file": ("render_result.zip", raw, "application/zip")}
     async with _client() as c:
         return _unwrap(await c.post(f"/reports/{_seg(report_id)}/renders", files=files, headers=_forward_headers(ctx)))
@@ -3675,7 +3699,7 @@ ReportMediaOut = _shape("ReportMediaOut", {
 async def attach_cae_package(
     report_id: Annotated[str, Field(description=_A_REPORT_ID)],
     path: Annotated[str, Field(description="꾸러미 파일 경로(<리포트 이름>.ontology.json — 후처리가 리포트 HTML 옆에 낸다). "
-                                           "MCP 서버가 읽을 수 있는 같은 머신 경로.")],
+                                           "MCP 서버 머신의 경로(운영자가 정한 읽기 폴더 안).")],
     ctx: Context,
 ) -> AttachCaePackageOut:
     """후처리 해석 온톨로지 꾸러미(`dynaforge.onto_package`, <리포트 이름>.ontology.json)를 리포트에 싣는다 — 캠페인 수준만 행으로.
@@ -3683,8 +3707,8 @@ async def attach_cae_package(
     리포트를 꾸러미 없이 올렸거나 후처리를 다시 돌려 새 꾸러미가 생겼을 때 쓴다. 리포트를 번들(.zip)로 올리면 같은 폴더 · 같은 이름 줄기의
     꾸러미가, 후처리 예약 반입은 귀환 매니페스트에 꾸러미가 있으면 저절로 실린다(get_job 의 `external.ontology.state` — loaded · absent ·
     no_field · failed · unknown(실렸는지 모른다), 같은 잡 키의 리포트가 이미 있어 반입하지 않고 닫은 잡은 그 리포트의 꾸러미 상태). 실렸는지 · 내용은
-    report_cae, 리포트를 건너 찾기는 find_cae_parts · find_cae_load_paths. MCP 서버가 `path` 를 읽을 수 있는
-    같은 머신에서만 된다. 리포트 소유자만.
+    report_cae, 리포트를 건너 찾기는 find_cae_parts · find_cae_load_paths. `path` 는 서버 운영자가 정한 읽기
+    폴더 안이어야 한다. 리포트 소유자만.
 
     싣는 것은 캠페인 · 파트 판정 · 접촉 · 하중 경로 · 소견 · 응력 집중이다(런 · 파트 응답은 리포트의 케이스가 정본이라 행으로 싣지 않는다).
     어휘 판 · 짝 HTML 지문(꾸러미의 source.html 이 이 리포트 원본 HTML 과 같아야 한다) · 종류 · 런 키 중 하나라도 어긋나거나 같은
@@ -3696,12 +3720,8 @@ async def attach_cae_package(
     다리 짓기만 깨지면 꾸러미는 실리고 bridges 는 {"error": …} — 같은 꾸러미를 다시 붙이면 다시 짓는다. 리포트가 그사이 지워졌으면
     「찾을 수 없습니다」, 쓰기가 깨지면 까닭과 함께 오류이고 바뀐 것이 없다 — 다만 오류 글이 「실렸는지 모릅니다」 고 하면 실렸을 수 있다
     (report_cae 로 확인하거나 같은 꾸러미를 다시 붙인다)."""
-    import os as _os
-    if not _os.path.isfile(path):
-        raise RuntimeError(f"path not found on the MCP host: {path}")
-    with open(path, "rb") as fh:
-        raw = fh.read()
-    files = {"file": (_os.path.basename(path), raw, "application/json")}
+    raw = await _read_local(ctx, path)
+    files = {"file": (os.path.basename(path.rstrip("/")), raw, "application/json")}
     async with _client() as c:
         return _unwrap(await c.post(f"/reports/{_seg(report_id)}/cae", files=files, headers=_forward_headers(ctx)))
 
@@ -3807,7 +3827,7 @@ async def attach_cad(
     """StepForge fe_cad 묶음(가중치 · glb — 묶음 폴더 또는 그 폴더를 묶은 zip)을 리포트의 기기 형상으로 붙인다.
 
     묶음 폴더에는 manifest.json · glb · weights.json · weights.bin · parts.json · pairs.json 이 있다. 리포트 화면의 구면 위험도 맵에서
-    각도를 골라 「형상 보기」 로 그 기기를 열려면 붙인다. MCP 서버가 `path` 를 읽을 수 있는 같은 머신에서만 된다(upload_local_path 와
+    각도를 골라 「형상 보기」 로 그 기기를 열려면 붙인다. `path` 는 서버 운영자가 정한 읽기 폴더 안이어야 한다(upload_local_path 와
     같다) — 다른 머신의 묶음은 zip 을 세션에 먼저 올리고(upload_kfile · base64 또는 REST POST /sessions/{id}/files) 그 id 를 file_id 로 준다. 해석 온톨로지 꾸러미는
     attach_cae_package, 시뮬 조건은 attach_report_scenario, 렌더 결과는 attach_render. 리포트 소유자만. 전송 크기 상한은 백엔드 업로드 상한(max_upload_mb)이다.
 
@@ -3822,22 +3842,7 @@ async def attach_cad(
         async with _client() as c:
             return _unwrap(await c.post(f"/reports/{_seg(report_id)}/cad", data={"file_id": str(file_id)},
                                         headers=_forward_headers(ctx)))
-    import io as _io
-    import os as _os
-    import zipfile as _zf
-    if _os.path.isdir(path):
-        buf = _io.BytesIO()
-        with _zf.ZipFile(buf, "w", _zf.ZIP_STORED) as z:
-            for name in sorted(_os.listdir(path)):
-                full = _os.path.join(path, name)
-                if _os.path.isfile(full):            # 묶음 폴더는 평평하다 — 하위 폴더는 싣지 않는다
-                    z.write(full, arcname=name)
-        raw = buf.getvalue()
-    elif _os.path.isfile(path):
-        with open(path, "rb") as fh:
-            raw = fh.read()
-    else:
-        raise RuntimeError(f"path not found on the MCP host: {path}")
+    raw = await _read_local(ctx, path, folder=True)
     files = {"file": ("fe_cad.zip", raw, "application/zip")}
     async with _client() as c:
         return _unwrap(await c.post(f"/reports/{_seg(report_id)}/cad", files=files, headers=_forward_headers(ctx)))
@@ -5936,6 +5941,8 @@ async def auto_cancel(ctx: Context, run_ref: Annotated[str, Field(description=_A
     return await _auto_call(ctx, "POST", f"/auto/runs/{_seg(run_ref)}/cancel")
 
 if __name__ == "__main__":
+    print(f"MCP 로컬 경로 도구 — 읽는 폴더 {_roots(LOCAL_READ_KNOB) or '없음(거절)'} · 쓰는 폴더 "
+          f"{_roots(LOCAL_WRITE_KNOB) or '없음(거절)'}", flush=True)
     host = os.environ.get("MCP_HOST", "127.0.0.1")
     port = int(os.environ.get("KOORM_MCP_PORT", os.environ.get("MCP_PORT", "8701")))
 
