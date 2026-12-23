@@ -177,11 +177,21 @@ def main():
             rc, log, _, got = asm(ops[name], "optc.k")
             check("★%s — *PART_CONTACT 의 파트도 센다" % name, rc == 0 and got == asm(ops[name])[3] and got, (rc, len(got), log[-300:]))
         for what, part, says in (("*PART 카드가 없으면", "", "*PART 카드가 덱에도 인클루드에도 없다"),
-                                 ("*PART_COMPOSITE 면", "*PART_COMPOSITE\nc\n" + T.g(1, 2) + "\n" + T.g(1, 0.1, 0, 0, 1, 0.1) + "\n", "*PART_COMPOSITE 는 층마다"),
+                                 ("*PART_COMPOSITE 면", "*PART_COMPOSITE\nc\n" + T.g(1, 2, 1) + "\n" + T.g(1, 0.1, 0, 0, 1, 0.1) + "\n", "*PART_COMPOSITE 는 층마다"),
+                                 ("*PART 의 MID 칸이 비면", "*PART\np1\n" + T.g(1, 1) + "\n", "PID 1: *PART 카드의 MID 칸"),
                                  ("*PART_CONTACT 의 MID 칸이 비면", "*PART_CONTACT\np1\n" + T.g(1, 1) + "\n" + T.g(0.1) + "\n", "*PART_CONTACT 카드의 MID 칸")):
             write("why.k", base.replace("*PART\np1\n" + T.g(1, 1, 1) + "\n", part))
             rc, log, made, _ = asm(ops["squeeze"], "why.k")
             check("%s rc 1 이고 그렇다고 말한다" % what, rc == 1 and not made and says in err(log) and "PID 1" in err(log), (rc, made, err(log)))
+
+        contact = lambda p: "*PART_CONTACT\np%d\n" % p + T.g(p, p, p) + "\n" + T.g(0.1) + "\n"
+        write("move.k", nopart.replace("*END", "*PART_MOVE\n" + T.g(2, 0, 0) + "\n" + T.g(1, 0, 2) + "\n" + contact(1) + contact(2) + "*END"))
+        rc, log, _, got = asm(ops["squeeze"], "move.k")
+        check("*PART_MOVE 의 줄(PID · 옮길 거리)을 파트의 재질로 읽지 않는다", rc == 0 and got == want1, (rc, got[1:2], want1[1:2], err(log)))
+        write("ircs.k", nopart.replace("*END", contact(1) + "*PARAMETER\nI ir             1\n*PART_INERTIA\np9\n" + T.g(9, 1, 1) + "\n" + T.g(0, 0, 0, 1.0, "&ir") + "\n"
+              + "".join(r + "\n" for r in opt["INERTIA"][1:]) + T.g(1, 0, 0, 0, 1, 0, 0) + "\n" + T.g(2, 2, 1) + "\n" + T.g(2, 2, 2) + "\n" + "".join(r + "\n" for r in opt["INERTIA"]) + "*END"))
+        rc, log, made, _ = asm(sq2, "ircs.k")
+        check("*PART_INERTIA 의 IRCS 가 매개변수면 그 뒤 묶음을 짐작하지 않는다(rc 1)", rc == 1 and not made and "PID 2" in err(log), (rc, made, err(log)))
 
         # PR 칸이 비면 0 · E · PR 칸이 값이 아니면 그 칸을 말한다
         def m_of(kw, *cells, more=0):

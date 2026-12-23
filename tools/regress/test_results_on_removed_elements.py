@@ -173,7 +173,7 @@ def main():
         y3 = "  - type: restack\n    target_pid: 3\n    direction: auto\n    element_type: solid\n    pid_refs: warn\n    layers:\n" + ("      - thickness: 1.0\n" + MAT) * 2
         every, sq2, rf = STRESS["formstrain"].replace("    target_pid: 3\n", ""), STRESS["squeeze"].replace("target_pid: 1", "target_pid: 2"), REMOVE["refine"]
         for what, y, op, says in (
-                ("restack → formstrain", y3 + every, "formstrain", "앞 단계(1 단계 restack)가 지운"),
+                ("restack → formstrain", y3 + every, "formstrain", "· PID 3)는 같은 실행의 앞 단계(1 단계 restack)가 지운"),
                 ("squeeze → restack → refine → formstrain", STRESS["squeeze"] + y3 + rf % 2 + every, "formstrain", "앞 단계(2 단계 restack)가 지운"),
                 ("restack → restack(셸) → formstrain", REMOVE["restack"] % 1 + y3 + every, "formstrain", "앞 단계(2 단계 restack)가 지운"),
                 ("formstrain → restack(warn) → formstrain", every + y3 + every, "formstrain", "앞 단계(2 단계 restack)가 지운"),
