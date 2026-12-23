@@ -12,6 +12,7 @@
 #include "util/MidNodeOrder.h"   // 옛 차례 10 절점 사면체 경고
 #include "assembly/AssemblyConfig.h"   // pid_refs 허용값 표 — assemble 과 단독이 같은 표를 쓴다
 #include "assembly/ModelAssembler.h"  // 죽은 PID 참조 처리를 assemble 과 같은 코드로 한다
+#include "assembly/MergeShape.h"      // 기둥으로 합칠 수 있는 요소인가 · 합친 요소가 뒤집히나 — assemble 과 같은 자
 
 #include <string>
 #include <vector>
@@ -102,6 +103,7 @@ struct mg_Vec3 { double x, y, z; };
 struct mg_Elem {
     int id, pid;
     int nid[8];
+    bool ten = false;       // 10 절점 사면체 — nid 의 뒤 넷이 중간절점이라 육면체로 보이면 안 된다
     bool variant = false;   // 옵션 변형 블록(`*ELEMENT_SOLID_ORTHO` · `_DOF` … — `gridVariantKeyword`)의 요소(D17)
     std::string vkw;                  // 변형이면 블록 키워드(정규화 — 대문자 · 접미사 뗌)
     int vfw = 8;                      // 그 블록의 정수 칸 폭
@@ -348,7 +350,7 @@ static mg_Config mg_parseConfig(const std::string& yamlFile, ConsoleOutput& cons
 struct mg_KModel {
     std::vector<std::string> rawLines;
     std::map<int, mg_Vec3> nodes;
-    std::map<int, mg_Elem> elems;      // solid elements only
+    std::map<int, mg_Elem> elems;      // solid elements only — runMerge 가 합칠 파트의 두께 셸을 더한다
     std::map<int, mg_PartInfo> parts;   // pid → {secid, mid, title}
     std::map<int, mg_MatProps> mats;    // mid → material props
     std::map<int, std::string> unknownMats;  // mid → 재질 파서가 모르는 *MAT 키워드
@@ -544,8 +546,12 @@ static bool mg_parseKFile(const std::string& path, mg_KModel& mdl, ConsoleOutput
             if (mgCardLine >= mgSpan.nodeFirst && mgCardLine < mgSpan.nodeFirst + mgSpan.nodeLines) {
                 const auto f = (mgCardLine == 0) ? mgCard1 : KooRemapper::deckscan::cardFields(raw, mgKwFw);
                 const size_t from = (mgCardLine == mgSpan.nodeFirst) ? (size_t)mgSpan.nodeFieldSkip : 0u;
-                for (size_t q = from; q < f.size() && mgNodeK < 8; ++q)
-                    mgCur.nid[mgNodeK++] = KooRemapper::deckscan::fieldInt(f, q);
+                for (size_t q = from; q < f.size(); ++q) {
+                    const int n = KooRemapper::deckscan::fieldInt(f, q);
+                    if (mgNodeK < 8) mgCur.nid[mgNodeK] = n;
+                    else mgCur.ten = (n > 0 && mgNodeK < 10) || (mgCur.ten && n <= 0);   // 아홉 · 열째까지만 있으면 10 절점(20 절점이면 더 온다)
+                    ++mgNodeK;
+                }
             } else if (mgCardLine >= mgSpan.nodeFirst + mgSpan.nodeLines && mgCur.variant) {
                 mgCur.extra.push_back(raw);   // 덧카드(ORTHO 의 A · D · DOF 의 NS) — 물려줄 때 원문 그대로
             }
@@ -968,6 +974,33 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console, bool strictNoW
         if (!why.empty()) { console.error(why); return 1; }
     }
 
+    // ★합칠 파트의 두께 셸 · 셸(2026-12-23) — 솔리드 리더는 `*ELEMENT_SOLID` 만 담아, 예전엔 pids 에 든 그 파트를 말없이 뺐다. 두께 셸은 assemble 의
+    //   merge 처럼 육면체로 합치고, 셸은 두 면이 없어 아래에서 거절한다. 카드 경계는 정본 걸음이 정한다(COMPOSITE 의 층 줄까지)
+    std::map<int, std::vector<int>> shellsOf;                 // PID → 셸 EID
+    std::map<int, std::vector<size_t>> thickLines;            // 두께 셸 EID → 그 카드의 줄
+    {
+        std::set<int> want;
+        for (const auto& g : cfg.groups) want.insert(g.pids.begin(), g.pids.end());
+        KooRemapper::mergeshape::Tally clash;
+        KooRemapper::forEachElementCard(mdl.rawLines, [&](const KooRemapper::ElementCardView& c) {
+            if (!want.count(c.pid)) return;
+            if (c.family == KooRemapper::ElemFamily::SHELL) shellsOf[c.pid].push_back(c.eid);
+            if (c.family != KooRemapper::ElemFamily::TSHELL) return;
+            if (mdl.elems.count(c.eid)) { clash.add(c.eid, c.pid); return; }
+            mg_Elem e{c.eid, c.pid, {}};
+            for (size_t k = 0; k < 8 && k < c.nodes.size(); ++k) e.nid[k] = c.nodes[k];
+            e.variant = KooRemapper::gridVariantKeyword(*c.keyword);
+            e.vkw = *c.keyword;
+            mdl.elems[c.eid] = e;
+            mdl.maxElemId = std::max(mdl.maxElemId, c.eid);
+            thickLines[c.eid] = *c.own;
+        });
+        if (clash.n > 0) {   // 요소 표가 번호 하나에 하나라 어느 쪽인지 가를 수 없다
+            console.error("합칠 두께 셸 " + clash.text() + "의 번호가 솔리드에도 있다 — 번호를 겹치지 않게 고친 뒤 합치십시오. 출력 파일을 쓰지 않았습니다");
+            return 1;
+        }
+    }
+
     // --- Phase 2: Process each merge group ---
     // 커서는 long long — 최대값이 정수 상한이면 `+ 1` 이 넘쳐 음수 MID 의 재질 카드를 냈다(2026-11-22). 끝 번호는 쓰기 전에 본다
     long long newPid = (long long)mdl.maxPartId + 1;
@@ -1008,7 +1041,7 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console, bool strictNoW
             if (grpPids.count(e.pid)) grpElemIds.push_back(eid);
         }
 
-        if (grpElemIds.empty()) {
+        if (grpElemIds.empty() && std::none_of(grpPids.begin(), grpPids.end(), [&](int p) { return shellsOf.count(p) > 0; })) {
             console.error("  No elements found for PIDs");
             if (!flat.active() && KooRemapper::include_scan::scanFile(cfg.modelPath).count > 0)
                 console.info("  이 덱은 *INCLUDE 로 쪼개져 있다 — 그 파트가 인클루드 안에 있으면 `flatten_includes: true` 로 "
@@ -1017,6 +1050,31 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console, bool strictNoW
             continue;
         }
         console.info("  Elements: " + std::to_string(grpElemIds.size()));
+        // ★기둥으로 못 합치는 요소가 하나라도 있으면 그 그룹은 합치지 않는다(2026-12-23) — 예전엔 사면체 파트에서 뒤집힌 육면체를 내고 나머지를 말없이 남겼고,
+        //   셸 · 두께 셸 파트는 읽지 않아 pids 에 있어도 말없이 뺐다. 두께 셸은 이제 assemble 의 merge 처럼 육면체로 합친다
+        {
+            KooRemapper::mergeshape::Tally odd;
+            std::set<int> seen;
+            for (int eid : grpElemIds) {
+                const mg_Elem& e = mdl.elems[eid];
+                seen.insert(e.pid);
+                int lo[4], hi[4];
+                mg_getStackFaces(e, mdl.nodes, cfg.dir, lo, hi);
+                if (e.ten || !KooRemapper::mergeshape::stackable(lo, hi)) odd.add(eid, e.pid);
+            }
+            std::string idle;
+            for (int pid : grpPids) {
+                const auto sh = shellsOf.find(pid);
+                if (sh != shellsOf.end()) { for (int eid : sh->second) odd.add(eid, pid); }
+                else if (!seen.count(pid)) idle += (idle.empty() ? "" : ", ") + std::to_string(pid);
+            }
+            if (!idle.empty()) console.warning("merge: PID " + idle + " 에는 이 단계가 바꿀 요소(셸 · 솔리드)가 없다 — 그 파트는 그대로 둔다");
+            if (odd.n > 0) {
+                console.error("  merge: " + KooRemapper::mergeshape::shapeWhy(odd, dirName[cfg.dir]));
+                groupFailed = true;
+                continue;
+            }
+        }
         // ★옵션 변형 요소(`*ELEMENT_SOLID_ORTHO` · `_DOF` …)는 합친 요소에 덧카드(ORTHO 재질 방향 · DOF 스칼라 절점)를 물려줄 규칙이
         //   아직 없다 — 그 그룹은 합치지 않는다(rc 1 · 출력 없음 · assemble 의 merge 와 같다 · D17 2026-12-04). 예전엔 맨 솔리드로 다시 써
         //   방향 카드가 말없이 사라졌다
@@ -1066,6 +1124,18 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console, bool strictNoW
             console.error("  No columns detected — skipping");
             groupFailed = true;
             continue;
+        }
+
+        {
+            KooRemapper::mergeshape::Tally left;   // 기둥에 안 든 요소 — 예전엔 옛 PID 에 말없이 남았다
+            std::set<int> in;
+            for (const auto& col : columns) in.insert(col.begin(), col.end());
+            for (int eid : grpElemIds) if (!in.count(eid)) left.add(eid, mdl.elems[eid].pid);
+            if (left.n > 0) {
+                console.error("  merge: " + KooRemapper::mergeshape::leftWhy(left));
+                groupFailed = true;
+                continue;
+            }
         }
 
         // Compute volume fractions per material
@@ -1138,6 +1208,7 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console, bool strictNoW
         int grpMidNew = (int)newMid++;
         int grpSecNew = (int)newSecId++;
 
+        KooRemapper::mergeshape::Tally inverted;
         int nLayers = std::max(1, grp.layers);
         for (auto& col : columns) {
             // Mark all elements in column for removal
@@ -1157,14 +1228,11 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console, bool strictNoW
                 auto topIt = mdl.elems.find(col[end - 1]);
                 if (botIt == mdl.elems.end() || topIt == mdl.elems.end()) continue;
 
-                int botLo[4], botHi[4], topLo[4], topHi[4];
-                mg_getStackFaces(botIt->second, mdl.nodes, cfg.dir, botLo, botHi);
-                mg_getStackFaces(topIt->second, mdl.nodes, cfg.dir, topLo, topHi);
-
-                // Build robust HEX8 from bottom and top face nodes
-                // Sort bottom face CCW (viewed from stacking-), match top 1:1
-                int dim1 = (cfg.dir + 1) % 3;
-                int dim2 = (cfg.dir + 2) % 3;
+                std::vector<KooRemapper::mergeshape::Cell> cells(static_cast<size_t>(end - start));
+                for (int k = start; k < end; k++) {
+                    auto& c = cells[static_cast<size_t>(k - start)];
+                    mg_getStackFaces(mdl.elems.at(col[k]), mdl.nodes, cfg.dir, c.lo.data(), c.hi.data());
+                }
                 auto gc = [&](int nid, int d) -> double {
                     auto it = mdl.nodes.find(nid);
                     if (it == mdl.nodes.end()) return 0.0;
@@ -1173,61 +1241,18 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console, bool strictNoW
                     return it->second.z;
                 };
 
-                // Sort bottom face nodes CCW by angle from centroid
-                double cx = 0, cy = 0;
-                for (int i = 0; i < 4; i++) {
-                    cx += gc(botLo[i], dim1);
-                    cy += gc(botLo[i], dim2);
-                }
-                cx /= 4; cy /= 4;
-                // Compute angle and sort
-                struct AngleIdx { double angle; int idx; };
-                AngleIdx ai[4];
-                for (int i = 0; i < 4; i++) {
-                    ai[i].angle = std::atan2(gc(botLo[i], dim2) - cy, gc(botLo[i], dim1) - cx);
-                    ai[i].idx = i;
-                }
-                std::sort(ai, ai + 4, [](const AngleIdx& a, const AngleIdx& b) { return a.angle < b.angle; });
-                int sortedBot[4];
-                for (int i = 0; i < 4; i++) sortedBot[i] = botLo[ai[i].idx];
-
-                // Verify CCW: cross product should align with stacking direction (+)
-                double v1x = gc(sortedBot[1], dim1) - gc(sortedBot[0], dim1);
-                double v1y = gc(sortedBot[1], dim2) - gc(sortedBot[0], dim2);
-                double v3x = gc(sortedBot[3], dim1) - gc(sortedBot[0], dim1);
-                double v3y = gc(sortedBot[3], dim2) - gc(sortedBot[0], dim2);
-                double cross = v1x * v3y - v1y * v3x;
-                if (cross < 0) {
-                    // Reverse to make CCW: swap [1] and [3]
-                    std::swap(sortedBot[1], sortedBot[3]);
-                }
-
-                // Spatially match top face nodes to sorted bottom
-                int matched[4];
-                bool used[4] = {false,false,false,false};
-                for (int i = 0; i < 4; i++) {
-                    double b1 = gc(sortedBot[i], dim1), b2 = gc(sortedBot[i], dim2);
-                    double bestDist = 1e30;
-                    int bestJ = 0;
-                    for (int j = 0; j < 4; j++) {
-                        if (used[j]) continue;
-                        double d1 = gc(topHi[j], dim1) - b1;
-                        double d2 = gc(topHi[j], dim2) - b2;
-                        double dist = d1*d1 + d2*d2;
-                        if (dist < bestDist) { bestDist = dist; bestJ = j; }
-                    }
-                    matched[i] = topHi[bestJ];
-                    used[bestJ] = true;
-                }
-
                 NewElem ne;
                 ne.id = (int)newEid++;
                 ne.pid = grpPidNew;
-                for (int i = 0; i < 4; i++) ne.nid[i] = sortedBot[i];
-                for (int i = 0; i < 4; i++) ne.nid[i + 4] = matched[i];
+                if (!KooRemapper::mergeshape::columnHex(cells, cfg.dir, gc, ne.nid)) inverted.add(col[start], botIt->second.pid);
                 ne.vgrp = grpVariant;
                 newElems.push_back(ne);
             }
+        }
+        if (inverted.n > 0) {
+            console.error("  merge: " + KooRemapper::mergeshape::invertedWhy(inverted));
+            groupFailed = true;
+            continue;
         }
 
         results.push_back({gname, grpPidNew, grpMidNew, grpSecNew,
@@ -1276,7 +1301,8 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console, bool strictNoW
         };
         KooRemapper::forEachElementCard(mdl.rawLines,
             [&](const KooRemapper::ElementCardView& c) {
-                const bool removed = c.family == KooRemapper::ElemFamily::SOLID && removeElemIds.count(c.eid);
+                const bool removed = removeElemIds.count(c.eid) &&
+                                     (c.family == KooRemapper::ElemFamily::SOLID || (c.family == KooRemapper::ElemFamily::TSHELL && thickLines.count(c.eid)));
                 for (int n : c.nodes) (removed ? deadNodes : usedNodeIds).insert(n);
             },
             [&](size_t i, const std::string&) { harvest(mdl.rawLines[i]); });
@@ -1355,7 +1381,11 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console, bool strictNoW
     bool cpDrop = false;
     KooRemapper::ElementKeywordInfo cpInfo;
 
+    std::set<size_t> thickDrop;   // 합친 두께 셸의 카드 줄
+    for (const auto& [eid, at] : thickLines) if (removeElemIds.count(eid)) thickDrop.insert(at.begin(), at.end());
+
     for (auto& rawLine : mdl.rawLines) {
+        if (thickDrop.count(static_cast<size_t>(&rawLine - mdl.rawLines.data()))) continue;
         std::string up = mg_toUpper(mg_trim(rawLine));
 
         if (!rawLine.empty() && rawLine[0] == '*') {

@@ -1,6 +1,7 @@
 #include "assembly/ModelAssembler.h"
 #include "assembly/AssemblyConfigReader.h"   // 처리가 적은 파트 번호(pidsOf)
 #include "parser/ElemRefScan.h"   // 지운 요소를 가리키는 카드(2026-12-05 · K3)
+#include "assembly/MergeShape.h"   // merge 가 합칠 수 있는 요소인가 · 뒤집히나(단독 merge 와 같은 자)
 #include "parser/NodeRefs.h"   // 지운 절점을 가리키는 칸의 정본 표(oneFieldCards · definitionNodeCards · listCardOf)
 #include "parser/InitialStressCard.h"   // *INITIAL_STRESS_SOLID · _SHELL 카드 1 정본(I10×8)
 #include "parser/IncludeScan.h"
@@ -24470,9 +24471,11 @@ bool ModelAssembler::applyMerge(const MergeOperation& op) {
     // 찾는 것이고, 없으면 기본 Element(id 0, partId 1)를 새로 끼워 넣는다. 그래서 merge 는 없는
     // 요소 하나를 그룹에 넣고, 그 유령이 partId 1 이라 원 파트 1 이 '아직 요소가 있다' 로 읽혀
     // 빈 파트 보고에서 빠졌다(요소 ID 가 1 부터가 아니면 진짜 요소를 통째로 놓친다).
+    mergeshape::Tally odd;   // 기둥으로 못 합치는 요소 — 셸은 여기서, 나머지는 면을 고른 뒤
     for (const auto& [eid, e] : baseMesh_.getElements()) {
         if (removedElementIds_.count(eid)) continue;
         if (!pidSet.count(e.partId)) continue;
+        if (e.type == ElementType::QUAD4 || e.type == ElementType::TET10) { odd.add(eid, e.partId); continue; }
         EInfo ei; ei.eid = e.id; ei.pid = e.partId;
         for (int j = 0; j < 8; j++) ei.nid[j] = e.nodeIds[j];
         grpElems.push_back(ei);
@@ -24485,7 +24488,7 @@ bool ModelAssembler::applyMerge(const MergeOperation& op) {
     }
 
     if (grpElems.empty()) {
-        errorMessage_ = "merge: no elements found for specified PIDs";
+        errorMessage_ = "merge: " + (odd.n > 0 ? mergeshape::shapeWhy(odd, dirName[op.direction]) : std::string("no elements found for specified PIDs"));
         return false;
     }
 
@@ -24670,8 +24673,14 @@ bool ModelAssembler::applyMerge(const MergeOperation& op) {
     for (auto& e : grpElems) {
         int lo[4], hi[4];
         getStackFaces(e, lo, hi);
+        if (!mergeshape::stackable(lo, hi)) odd.add(e.eid, e.pid);
         highFaceOf[mg_faceKey(hi[0],hi[1],hi[2],hi[3])] = e.eid;
         lowFaceOf[mg_faceKey(lo[0],lo[1],lo[2],lo[3])] = e.eid;
+    }
+
+    if (odd.n > 0) {   // 단독 merge 와 같은 규칙(MergeShape.h) — 예전엔 사면체 · 피라미드 · 누운 쐐기 · 셸로 뒤집힌 육면체를 rc 0 으로 냈다(2026-12-23)
+        errorMessage_ = "merge: " + mergeshape::shapeWhy(odd, dirName[op.direction]);
+        return false;
     }
 
     // Build element lookup
@@ -24712,6 +24721,10 @@ bool ModelAssembler::applyMerge(const MergeOperation& op) {
         }
         if (!col.empty()) columns.push_back(col);
     }
+
+    mergeshape::Tally left;
+    for (const auto& e : grpElems) if (!visited.count(e.eid)) left.add(e.eid, e.pid);
+    if (left.n > 0) { errorMessage_ = "merge: " + mergeshape::leftWhy(left); return false; }
 
     snprintf(buf, sizeof(buf), "[merge] %d columns detected", (int)columns.size());
     infoMessages.push_back(buf);
@@ -24797,6 +24810,7 @@ bool ModelAssembler::applyMerge(const MergeOperation& op) {
     // Create merged elements — split each column into op.layers groups
     int nLayers = std::max(1, op.layers);
     std::set<int> mergeDeadElems;
+    mergeshape::Tally inverted;
     for (auto& col : columns) {
         if (col.empty()) continue;
         for (int eid : col) { removedElementIds_.insert(eid); mergeDeadElems.insert(eid); }
@@ -24814,68 +24828,24 @@ bool ModelAssembler::applyMerge(const MergeOperation& op) {
             auto topIt = elemById.find(col[end - 1]);
             if (botIt == elemById.end() || topIt == elemById.end()) continue;
 
-            int blo[4], bhi[4], tlo[4], thi[4];
-            getStackFaces(*botIt->second, blo, bhi);
-            getStackFaces(*topIt->second, tlo, thi);
-
-            // Build robust HEX8: sort bottom face CCW, match top 1:1
-            int dim1 = (op.direction + 1) % 3;
-            int dim2 = (op.direction + 2) % 3;
-
-            // Sort bottom face nodes CCW by angle from centroid
-            double cx = 0, cy = 0;
-            for (int i = 0; i < 4; i++) {
-                cx += getCoord(blo[i], dim1);
-                cy += getCoord(blo[i], dim2);
+            std::vector<mergeshape::Cell> cells(static_cast<size_t>(end - start));
+            for (int k = start; k < end; k++) {
+                auto& c = cells[static_cast<size_t>(k - start)];
+                getStackFaces(*elemById.at(col[k]), c.lo.data(), c.hi.data());
             }
-            cx /= 4; cy /= 4;
-            struct AngleIdx { double angle; int idx; };
-            AngleIdx ai[4];
-            for (int i = 0; i < 4; i++) {
-                ai[i].angle = std::atan2(getCoord(blo[i], dim2) - cy, getCoord(blo[i], dim1) - cx);
-                ai[i].idx = i;
-            }
-            std::sort(ai, ai + 4, [](const AngleIdx& a, const AngleIdx& b) { return a.angle < b.angle; });
-            int sortedBot[4];
-            for (int i = 0; i < 4; i++) sortedBot[i] = blo[ai[i].idx];
-
-            // Verify CCW: (n1-n0)×(n3-n0) should point in stacking direction
-            double v1x = getCoord(sortedBot[1], dim1) - getCoord(sortedBot[0], dim1);
-            double v1y = getCoord(sortedBot[1], dim2) - getCoord(sortedBot[0], dim2);
-            double v3x = getCoord(sortedBot[3], dim1) - getCoord(sortedBot[0], dim1);
-            double v3y = getCoord(sortedBot[3], dim2) - getCoord(sortedBot[0], dim2);
-            double cross = v1x * v3y - v1y * v3x;
-            if (cross < 0) std::swap(sortedBot[1], sortedBot[3]);
-
-            // Spatially match top face nodes to sorted bottom
-            int matched[4];
-            bool used[4] = {false,false,false,false};
-            for (int i = 0; i < 4; i++) {
-                double b1 = getCoord(sortedBot[i], dim1);
-                double b2 = getCoord(sortedBot[i], dim2);
-                double bestDist = 1e30;
-                int bestJ = 0;
-                for (int j = 0; j < 4; j++) {
-                    if (used[j]) continue;
-                    double d1 = getCoord(thi[j], dim1) - b1;
-                    double d2 = getCoord(thi[j], dim2) - b2;
-                    double dist = d1*d1 + d2*d2;
-                    if (dist < bestDist) { bestDist = dist; bestJ = j; }
-                }
-                matched[i] = thi[bestJ];
-                used[bestJ] = true;
-            }
+            int nodes[8];
+            if (!mergeshape::columnHex(cells, op.direction, getCoord, nodes)) inverted.add(col[start], botIt->second->pid);
 
             AddedElement ne;
             ne.id = bumpId(maxElementId_, "요소 번호");
             ne.pid = newPid;
             ne.type = ElementType::HEX8;
-            for (int i=0;i<4;i++) ne.nodeIds[i] = sortedBot[i];
-            for (int i=0;i<4;i++) ne.nodeIds[i+4] = matched[i];
+            for (int i=0;i<8;i++) ne.nodeIds[i] = nodes[i];
             addedElements_.push_back(ne);
             if (mergeVariantRep > 0) addedVariantFrom_[ne.id] = mergeVariantRep;   // 부모가 모두 같은 변형(위 ★)
         }
     }
+    if (inverted.n > 0) { errorMessage_ = "merge: " + mergeshape::invertedWhy(inverted); return false; }
 
     // Add keyword blocks (MAT + SECTION + PART)
     std::string name = op.name.empty() ? ("Merged_PID" + std::to_string(newPid)) : op.name;
