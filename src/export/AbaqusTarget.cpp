@@ -380,6 +380,7 @@ void AbaqusWriter::section(const Part& p, const Slice& s, double t, const std::s
     const auto found = cards.find(p.composite ? p.id : p.secid);
     const ShellCard& c = found == cards.end() ? plain : found->second;
     for (const auto& w : c.lost) led.mark(source, Cls::Dropped, w + " 은 옮기지 않았다");
+    if (!c.unread.empty()) led.mark(source, Cls::Dropped, c.unread);
     std::string line = "*SHELL SECTION" + head;
     int points = c.points;
     bool simpson = p.composite;
@@ -427,6 +428,7 @@ void AbaqusWriter::section(const Part& p, const Slice& s, double t, const std::s
     if (rigid) return;
     if (s.kind == 't') { led.mark(source, Cls::Approx, "가로 전단(SHRF " + real(c.shrf) + " · TSHEAR " + real(c.tshear) + ")은 적지 않았다 — Abaqus 가 제 규칙으로 셈한다"); return; }
     if (s.types.count("STRI65")) { if (c.shrf != 1) led.mark(source, Cls::Approx, "가로 전단 계수(SHRF " + real(c.shrf) + ")는 적지 않았다 — STRI65 는 가로 전단이 없는 얇은 셸이다"); return; }
+    if (!c.shear) return;
     sections_.push_back("*TRANSVERSE SHEAR STIFFNESS");     // K = SHRF·G·t — Vol_I 226356 · KW 57175
     sections_.push_back(real(c.shrf * shear) + ", " + real(c.shrf * shear) + ", 0.");
 }

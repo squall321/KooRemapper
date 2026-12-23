@@ -711,6 +711,7 @@ void Reader::readShells() {
         if (!shell && !tshell) continue;
         ShellCard c;
         if (a(2) != 0) c.shrf = a(2);
+        c.shear = bad.empty();
         c.points = s.nip > 0 ? s.nip : 2;
         const double quad = a(5);
         if (tshell) {
@@ -726,7 +727,8 @@ void Reader::readShells() {
             if (b(6) != 0) c.lost.push_back("두께 변형 처리(IDOF)");
             if (b(7) != 0) c.lost.push_back("변 절점 세트(EDGSET)");
         }
-        if (!bad.empty()) c.lost.push_back(bad);
+        if (!bad.empty()) c.unread = bad + " — 그 값을 옮기지 않았다";
+        if (std::string nip; Row{a.f, &nip}(3) == 0 && !nip.empty()) c.unread += " · NIP 은 기본 2 점으로 두었다";
         ph.shells.emplace(sid, std::move(c));
     }
     for (const auto& [pid, p] : m.parts) {

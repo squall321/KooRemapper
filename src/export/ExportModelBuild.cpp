@@ -416,7 +416,7 @@ bool Builder::refuseParameters(std::string& why) const {
         if (b.keyword != "*NODE" && b.keyword.rfind("*ELEMENT_", 0) != 0) continue;
         for (size_t i = b.begin + 1; i < b.end; ++i) {
             if (cardcut::isCommentLine(L()[i]) || !cards::hasParameterRef(L()[i].substr(0, L()[i].find('$')))) continue;
-            why = b.keyword + " 줄에 값을 모르는 변수 참조(&)가 있다(" +
+            why = b.keyword + " 줄에 변수 참조(&)가 있다 — 값으로 바꾸지 않아 읽지 못한다(" +
                   m.deck.files[static_cast<size_t>(m.deck.origin[i].first)] + ":" + std::to_string(m.deck.origin[i].second) + ")";
             return false;
         }
@@ -519,9 +519,10 @@ void Builder::readSections() {
             s.elform = intAt(f1, 1);
             auto odd = [&](const std::vector<std::string>& f, size_t k, const std::string& name) {      // 수가 아닌 칸을 0 으로 읽으면 기본값과 섞인다
                 double v = 0;
-                if (realCell(f, k, v)) return;
+                if (realCell(f, k, v)) return false;
                 if (cards::hasParameterRef(f[k])) mark(bi, Cls::Approx, name + " 칸에 변수 참조(&)가 있어 읽지 못했다", false, true);
                 else mark(bi, Cls::Dropped, kDeckFault + name + " 칸이 수가 아니다(" + deckscan::trim(f[k]) + ")", false, true);
+                return true;
             };
             odd(f1, 1, "ELFORM");
             if (s.keyword == "*SECTION_SHELL" || s.keyword == "*SECTION_TSHELL") odd(f1, 3, "NIP");
@@ -532,10 +533,12 @@ void Builder::readSections() {
             while (c2 < b.end && cardcut::isCommentLine(L()[c2])) ++c2;
             if (c2 < b.end) {
                 const auto f2 = cardcut::cut(L()[c2], w).f;
+                bool unread = false;
                 for (size_t k = 0; k < 4; ++k) {
                     s.t[k] = realAt(f2, k);
-                    if (s.keyword == "*SECTION_SHELL" || s.keyword == "*SECTION_BEAM") odd(f2, k, "두께");
+                    if (s.keyword == "*SECTION_SHELL" || s.keyword == "*SECTION_BEAM") unread = odd(f2, k, "두께") || unread;
                 }
+                if (unread) s.t.fill(0);                   // 하나라도 모르면 두께를 모르는 섹션이다 — T2 ~ T4 의 0 은 T1 과 같다는 뜻이라 그대로 두면 틀린 두께가 된다
                 s.nloc = s.keyword == "*SECTION_SHELL" ? realAt(f2, 4) : 0.0;
             }
             m.sections.emplace(sid, std::move(s));
@@ -972,7 +975,7 @@ void Builder::readSets() {
         for (size_t k = 0; k < d.size() && trouble.empty(); ++k) {
             const std::string& line = L()[d[k]];
             if (title && k == 0) { rows.push_back(cardcut::isBlank(line) ? std::string(kBlankTitle) : line); continue; }
-            if (cards::hasParameterRef(line)) { trouble = "세트 카드에 변수 참조(&)가 있다 — 이 판은 변수를 풀지 않는다"; break; }
+            if (cards::hasParameterRef(line)) { trouble = std::string("세트 카드에 변수 참조(&)가 있다 — ") + kNoVariables; break; }
             if (w == 10 || line.find(',') != std::string::npos) { rows.push_back(line); continue; }
             std::string row;
             for (const auto& f : cards::fieldsFixed(line, w)) {

@@ -74,6 +74,8 @@ struct ShellCard {
     double shrf = 1, marea = 0, nloc = 0, tshear = 0;
     int points = 2;                       // 두께 방향 적분점 수(층 파트는 층마다)
     bool lobatto = false;                 // *CONTROL_SHELL INTGRD = 1(점 3 ~ 10)
+    bool shear = true;                    // SHRF 를 읽었는가 — 읽지 못했으면 가로 전단을 적지 않고 대상의 규칙에 맡긴다
+    std::string unread;                   // 읽지 못한 칸이 있다는 말
     std::vector<std::string> lost;        // 옮길 자리가 없는 칸
 };
 

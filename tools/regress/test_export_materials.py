@@ -523,6 +523,26 @@ def section_e(binary, wd):
     check("E-14 ★.cdb — 층마다 한 줄", s(9)[0] == [(.1, 1, 0, 1), (.3, 2, 90, 1), (.2, 1, 45, 1)] and s(9)[1] == "TOP", s(9))
     check("E-15 ★.cdb — 두께를 모르는 셸 · 솔리드는 정의하지 않은 섹션을 가리킨다 · 보 · 응집은 *PART 가 말한다", not {b.elem[e][2] for e in (4, 6, 7, 8)} & set(b.sec) and
           all(w in why(rep, "*PART", q) for q, w in ((3, "두께"), (6, "TB,CZM"), (7, "단면"))), b.elem)
+    # 읽지 못한 칸 — 정의가 있는 변수라도 이 두 대상은 풀지 않는다. 두께 하나를 모르면 두께를 모르는 섹션이고(T1 로 메우지 않는다), SHRF 를 모르면 가로 전단을 적지 않는다
+    var = "*PARAMETER\nR v             1.2\n"
+    for t in ("abaqus", "ansys"):
+        def shell(c1, c2):
+            _rc, text, rep = run(binary, wd, t, deck([("SHELL", 1, 1), ("SOLID", 6, 1)], var + ela + sh(1, 2, c1, c2) + "*SECTION_SOLID\n" + c10(6, 1) + "\n"))
+            if t == "abaqus":
+                q = Inp(text).sections().get(1)
+                return q and float(q[2][0][0]), q and [float(x) for x in q[2][0][1:2]], q and q[3], why(rep, "*SECTION_SHELL"), card(rep, "*SECTION_SHELL")["class"]
+            b = Cdb(text)
+            n = b.elem[1][2]
+            return n in b.sec and b.sec[n][0][0], n in b.sec and [b.sec[n][0][3]], b.ctl.get(n), why(rep, "*SECTION_SHELL"), card(rep, "*SECTION_SHELL")["class"]
+        full = shell((.8, 5), (1.0, 1.2, 1.2, 1.4))
+        check("E-17 %s — 절점마다 다른 두께는 평균" % t, close(full[0], 1.2) and full[1] == [5] and full[2], full)
+        for k in range(4):
+            got = shell((.8, 5), [("&v" if q == k else x) for q, x in enumerate((1.0, 1.2, 1.2, 1.4))])
+            check("E-18 ★%s — T%d 가 변수면 두께를 다른 칸으로 메우지 않고 섹션을 걸지 않는다" % (t, k + 1), not got[0] and got[4] == "dropped" and "두께" in got[3], got)
+        got = shell(("&v", 5), (1.0, 1.2, 1.2, 1.4))
+        check("E-19 ★%s — SHRF 가 변수면 가로 전단을 적지 않고(배율 1 로 적었다) 까닭을 말한다" % t, close(got[0], 1.2) and not got[2] and got[4] == "dropped" and "&v" in got[3] and "변수를 값으로 풀지 않는다" in got[3], got)
+        got = shell((.8, "&v"), (1.0, 1.2, 1.2, 1.4))
+        check("E-20 %s — NIP 이 변수면 기본 2 점으로 둔 것을 말한다" % t, got[1] == [2 if t == "abaqus" else 3] and got[4] == "dropped" and "기본 2 점으로 두었다" in got[3], got)
     small = deck([("SHELL", 1, 1), ("SHELL", 2, 1)], ela + sh(1, 2, (), (.5, .5, .5, .5)) + sh(2, 2, ("", 3, "", -7), (.4, .4, .4, .4)))
     for t in ("abaqus", "ansys"):
         rc, text, rep = run(binary, wd, t, small)

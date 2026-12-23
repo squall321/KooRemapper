@@ -170,6 +170,7 @@ struct Planner {
             std::string bad;
             const Row r = d.row(b, 0, &bad);
             const double first = r(0);
+            auto unreadable = [&](size_t i) { std::string no; Row{r.f, &no}(i); return !no.empty(); };      // 푸는 법을 정하는 칸은 기본값으로 두고 그 값을 말한다
             const bool idle = kind == Analysis::None || (kind == Analysis::Explicit && !ending);
             // 규칙이 뜻 없음으로 말한다 — 뒤의 카드가 이겨서 그 해석이 된 덱이면 앞 카드(암시로 켜는 IMFLAG · 끝 시각)는 아래에서 말한다
             if (idle && (last.at(kw) == b || (first == 0 && bad.empty()) || (!ending && kw != "*CONTROL_IMPLICIT_GENERAL"))) continue;
@@ -184,7 +185,7 @@ struct Planner {
                 d.used(bi);
                 plan.dt0 = r(1);
                 if (plan.dt0 < 0) { plan.dt0 = -plan.dt0; d.near(bi, "기하 강성에서 음의 주응력을 빼는 설정(DT0 < 0)은 옮기지 않았다 — 크기만 처음 간격으로 썼다"); }
-                if (plan.dt0 == 0) { plan.dt0 = plan.end > 0 ? plan.end / 100 : 1; d.near(bi, "처음 시간 간격(DT0)이 없다 — 끝 시각의 1/100 로 두었다"); }
+                if (plan.dt0 == 0) { plan.dt0 = plan.end > 0 ? plan.end / 100 : 1; d.near(bi, std::string("처음 시간 간격(DT0)") + (unreadable(1) ? "을 읽지 못했다" : "이 없다") + " — 끝 시각의 1/100 로 두었다"); }
                 if (r(4) != 0) d.near(bi, "기하 강성 설정(IGS " + real(r(4)) + ")은 옮기지 않았다 — 대상은 기하 비선형이면 늘 넣는다");
                 if (r(2) != 0 || r(3) != 0 || r(5) != 0 || r(6) != 0 || r(7) != 0) d.near(bi, "IMFORM · NSBS · CNSTN · FORM · ZERO_V(스프링백과 풀이의 갈래)는 옮기지 않았다");
             } else if (solution) {
@@ -198,6 +199,8 @@ struct Planner {
                 if ((r(1) != 0 && r(1) != 11) || (r(2) != 0 && r(2) != 5) || r(5) != 0 || r(6) != 0 || r(7) != 0) d.near(bi, "간격을 늘리고 줄이는 규칙(ITEOPT · ITEWIN · DTEXP · KFAIL · KCYCLE)은 옮기지 않았다 — 대상의 규칙을 따른다");
                 if (r(3) < 0) d.near(bi, "키 시각 맞추기(DTMIN < 0)는 옮기지 않았다 — 아래 한계만 적었다");
                 if (r(4) < 0) d.lost(bi, "위 한계 곡선(DTMAX < 0)은 옮기지 않았다 — 기본(DT0 의 열 배)으로 두었다");
+                if (unreadable(0)) d.lost(bi, "자동 간격을 켜는 칸(IAUTO)을 읽지 못했다 — 간격 고정으로 두었다");
+                if (unreadable(3) || unreadable(4)) d.lost(bi, "간격의 한계(DTMIN · DTMAX)를 읽지 못했다 — 읽지 못한 것은 기본(DT0 의 1/1000 · 열 배)으로 두었다");
                 plan.dtMin = std::fabs(r(3));
                 plan.dtMax = std::max(0.0, r(4));
             } else if (kw == "*CONTROL_IMPLICIT_DYNAMICS") {
@@ -207,6 +210,7 @@ struct Planner {
                 if (first != 1) d.lost(bi, "IMASS " + real(first) + "(모드 중첩 · 곡선으로 켜는 동적 항 …)은 옮기지 않았다 — 뉴마크 직접 적분으로 적었다");
                 plan.gamma = r(1) == 0 ? 0.5 : r(1);
                 plan.beta = r(2) == 0 ? 0.25 : r(2);
+                if (unreadable(1) || unreadable(2)) d.lost(bi, "뉴마크 상수(GAMMA · BETA)를 읽지 못했다 — 읽지 못한 것은 기본(0.5 · 0.25)으로 두었다");
                 if (plan.gamma < 0.5) { d.near(bi, "GAMMA " + real(plan.gamma) + " 를 0.5 로 올렸다 — 대상이 받는 아래 한계다"); plan.gamma = 0.5; }
                 if (r(3) > 0 || early(r(4)) || early(r(5))) d.lost(bi, "도중에 동적 항을 켜고 끄는 시각(TDYBIR · TDYDTH · TDYBUR)은 옮기지 않았다");
                 if (r(7) != 0) d.lost(bi, "ALPHA " + real(r(7)) + "(다른 적분법)은 옮기지 않았다 — 뉴마크로 적었다");
@@ -390,6 +394,9 @@ struct Planner {
         std::string bad;
         const Row r = d.row(b, from, &bad);
         const int pid = r.id(0), sid = r.id(2) ? r.id(2) : pid;
+        const Row c = spcCard ? d.row(b, from + 1, &bad) : Row{};
+        const int cmo = c.id(0), con1 = c.id(1), con2 = c.id(2);
+        const bool freed = r(5) != 0 || r(6) != 0;
         const Set* s = bad.empty() ? d.set(Set::Kind::Node, sid, bad) : nullptr;
         if (bad.empty() && rigidId.count(pid)) bad = "같은 PID " + str(pid) + " 의 강체가 앞에 있다";
         if (!bad.empty()) { d.lost(bi, bad); return; }
@@ -402,11 +409,9 @@ struct Planner {
         rigidId[pid] = at;
         d.used(bi);
         if (r(3) != 0) d.near(bi, "출력용 절점(PNODE " + str(r.id(3)) + ")을 무게중심으로 옮기는 일은 하지 않았다");
-        if (r(5) != 0 || r(6) != 0) d.lost(bi, "풀어 준 자유도(DRFLAG · RRFLAG)는 옮기지 않았다 — 온 강체로 냈다");
+        if (freed) d.lost(bi, "풀어 준 자유도(DRFLAG · RRFLAG)는 옮기지 않았다 — 온 강체로 냈다");
         if (inertia) d.lost(bi, "지정한 질량 · 관성 · 처음 속도(INERTIA)는 옮기지 않았다 — 무게중심과 관성은 메시에서 셈한다");
         if (spcCard) {
-            const Row c = d.row(b, from + 1, &bad);
-            const int cmo = c.id(0), con1 = c.id(1), con2 = c.id(2);
             if (cmo == 0) return;
             if (cmo != 1 || con1 < 0 || con1 > 7 || con2 < 0 || con2 > 7) { d.lost(bi, "국소 좌표계나 지정 점의 구속(CMO " + str(cmo) + ")은 옮기지 않았다"); return; }
             const auto u = codeDofs(con1), w = codeDofs(con2);
@@ -548,6 +553,7 @@ struct Planner {
                         std::string bad;
                         const Row r = d.row(b, k, &bad);
                         const int sid = r.id(0), ex = r.id(1), box = r.id(2), cid = r.id(4);
+                        const bool rigidToo = r(3) != 0;
                         Six s = six(d.row(b, k + 1, &bad), 0), e = ex > 0 ? six(d.row(b, k + 2, &bad), 0) : Six{};
                         k += ex > 0 ? 3 : 2;
                         Frame f{};
@@ -565,7 +571,7 @@ struct Planner {
                             give(n, s, bi);
                         }
                         for (const int n : except) give(n, e, bi);
-                        if (r(3) != 0) d.near(bi, "IRIGID(관성 카드가 준 속도를 덮는 칸)는 쓰지 않았다");
+                        if (rigidToo) d.near(bi, "IRIGID(관성 카드가 준 속도를 덮는 칸)는 쓰지 않았다");
                         d.used(bi);
                     }
                 } else if (!nodal && kw == "*INITIAL_VELOCITY_GENERATION") generation(b, give);
@@ -659,6 +665,7 @@ struct Planner {
             const int id = r.id(0), styp = r.id(1), cid = r.id(7);
             Vec3 vel{{r(3), r(4), r(5)}}, on{{a(0), a(1), a(2)}}, axis{{a(3), a(4), a(5)}};
             const double omega = r(2);
+            const bool slaved = r(6) != 0, rigidToo = a(7) != 0;
             if (bad.empty() && a(6) != 0) bad = "나중에 켜지는 처음 속도(PHASE 1)는 옮기지 않는다";
             Frame f{};
             if (bad.empty() && cid && d.frame(cid, f, bad)) { const Six s = turned({{vel[0], vel[1], vel[2], axis[0], axis[1], axis[2]}}, f); vel = {{s[0], s[1], s[2]}}; if (axis[0] != -999) axis = {{s[3], s[4], s[5]}}; }
@@ -689,14 +696,14 @@ struct Planner {
                 }
             }
             if (!bad.empty()) { d.lost(bi, bad); continue; }
-            if (r(6) != 0) {                                                                               // 묶인 파트 · 절점에도 준다(191907)
+            if (slaved) {                                                                                  // 묶인 파트 · 절점에도 준다(191907)
                 std::set<int> more(who.begin(), who.end());
                 const size_t own = more.size();
                 for (const auto& q : plan.rigids) if (std::any_of(q.parts.begin(), q.parts.end(), [&](int p) { return pids.count(p) > 0; })) more.insert(q.nodes.begin(), q.nodes.end());
                 who.assign(more.begin(), more.end());
                 d.near(bi, more.size() > own ? "IVATN 1(묶인 파트 · 절점에도 주기)은 강체에 합친 파트와 더한 절점에만 걸었다" : "IVATN 1(묶인 파트 · 절점에도 주기)은 걸지 않았다 — 적힌 파트 · 세트의 절점에만 주었다");
             }
-            if (a(7) != 0) d.near(bi, "IRIGID(관성 카드가 준 속도를 덮는 칸)는 쓰지 않았다");
+            if (rigidToo) d.near(bi, "IRIGID(관성 카드가 준 속도를 덮는 칸)는 쓰지 않았다");
             const Vec3 w = omega == 0 ? Vec3{{0, 0, 0}} : Vec3{{omega * axis[0] / len, omega * axis[1] / len, omega * axis[2] / len}};
             if (std::any_of(d.cards.begin(), d.cards.end(), [](const cardcut::Block& c) { return (c.kw == "*INITIAL_VELOCITY" || c.kw == "*INITIAL_VELOCITY_NODE") && !c.data.empty(); }))
                 d.near(bi, "*INITIAL_VELOCITY · _NODE 와 함께 쓸 수 없는 카드다(191963) — 카드 차례대로 덮고 _NODE 가 이기게 했다");
@@ -747,7 +754,8 @@ struct Planner {
         for (size_t k = 0; k < d.cards[b].data.size(); ++k) {
             std::string bad;
             const Row r = d.row(b, k, &bad);
-            const int who = r.id(0), dof = r.id(1);
+            const int who = r.id(0), dof = r.id(1), cid = r.id(4);
+            const double sf = r(3) == 0 ? 1 : r(3);
             if (bad.empty() && (dof == 4 || dof == 8)) bad = "면을 따라가는 힘(DOF " + str(dof) + ")은 옮기지 않는다";
             if (bad.empty() && (dof < 1 || dof > 7)) bad = std::string(kDeckFault) + "DOF " + str(dof) + " 은 매뉴얼에 없는 값이다";
             std::vector<int> nodes;
@@ -760,7 +768,7 @@ struct Planner {
                 } else bad = "파트 " + str(who) + " 가 옮긴 강체가 아니다";
             }
             const int tab = loadTable(r.id(2), 0, bi, bad);
-            if (bad.empty()) force(bi, nodes, dof, r(3) == 0 ? 1 : r(3), r.id(4), tab, bad);
+            if (bad.empty()) force(bi, nodes, dof, sf, cid, tab, bad);
             if (!bad.empty()) { d.lost(bi, bad); continue; }
             d.used(bi);
         }
@@ -861,6 +869,7 @@ struct Planner {
                 std::string bad = noParts.empty() ? "" : "걸 파트(*LOAD_BODY_PARTS)를 정하지 못했다 — " + noParts;
                 const Row r = d.row(b, k, &bad);
                 const double sf = r(1) == 0 ? 1 : r(1);
+                const bool relaxed = r(2) != 0;
                 Vec3 a{{0, 0, 0}};
                 if (vector) {
                     const Row w = d.row(b, k + 1, &bad);
@@ -871,7 +880,7 @@ struct Planner {
                 if (bad.empty() && r.id(6) && d.frame(r.id(6), f, bad)) { const Six s = turned({{a[0], a[1], a[2], 0, 0, 0}}, f); a = {{s[0], s[1], s[2]}}; }
                 const int tab = loadTable(r.id(0), 0, bi, bad);
                 if (!bad.empty()) { d.lost(bi, bad); continue; }
-                if (r(2) != 0) d.lost(bi, "동적 이완 때의 곡선(LCIDDR)은 옮기지 않았다");
+                if (relaxed) d.lost(bi, "동적 이완 때의 곡선(LCIDDR)은 옮기지 않았다");
                 if (t.ansys && plan.kind == Analysis::Static) d.near(bi, "시간 표로 준 체적 가속이다 — ANSYS 문서는 ACEL · CMACEL 의 표를 전이 · 조화 해석에만 적어, 정적 해석이 받는지 확인하지 못했다");
                 for (double& x : a) x *= sf;
                 plan.gravity.push_back({a, tab, partsBlock < 0, parts});
@@ -900,7 +909,7 @@ struct Planner {
             std::string bad;
             const Row r = d.row(b, k, &bad);
             const int sid = r.id(0), dof = failure ? 7 : r.id(1);
-            const double until = failure ? 0 : r(2);
+            const double until = failure ? 0 : r(2), strain = failure ? r(1) : 0;
             if (bad.empty() && dof == 8) bad = "전위의 묶음(DOF 8)은 옮기지 않는다";
             if (bad.empty() && (dof < 1 || dof > 7)) bad = std::string(kDeckFault) + "DOF " + str(dof) + " 는 매뉴얼에 없는 값이다(1 ~ 8 — 4 = xy · 7 = xyz)";
             if (bad.empty() && until > 0 && early(until)) bad = plan.end > 0 ? "끝나기 전에 풀리는 묶음(TF " + real(until) + ")은 옮기지 않는다" : "풀리는 시각(TF " + real(until) + ")이 있는데 덱의 끝 시각을 몰라 옮기지 않았다";
@@ -910,7 +919,7 @@ struct Planner {
             if (!bad.empty()) { d.lost(bi, bad); continue; }
             bind(nodes, codeDofs(dof), bi);
             d.used(bi);
-            if (failure) d.near(bi, "깨짐(EPPF " + real(r(1)) + ")은 옮기지 않았다 — 끝까지 붙어 있다");
+            if (failure) d.near(bi, "깨짐(EPPF " + real(strain) + ")은 옮기지 않았다 — 끝까지 붙어 있다");
         }
     }
 

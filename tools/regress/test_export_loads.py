@@ -24,6 +24,7 @@
   N 강체에 더한 절점
   O 점으로 적지 않은 곡선 — 덱에 없는 것과 가려 말한다
   P 재검토 2026-12-23 — 강체의 기준점 · 겹친 해석 카드 · 빈 카드 · IVATN · 해석 종류 칸의 변수
+  Q ★읽지 못한 칸 — &변수 · 글자를 적은 칸이 말없이 기본값으로 나가지 않는다(배율 7 인 하중이 1 로 나갔다)
 
 usage: test_export_loads.py <KooRemapper 바이너리>
 """
@@ -1237,8 +1238,8 @@ CELLS = {
 }
 
 
-def section_k(binary, wd):
-    print("[K 칸 쓸기]")
+def sweep_deck():
+    """칸 쓸기의 바탕 — (메시 · 재질 · 세트, 카드마다의 해석 설정, 카드마다 함께 있어야 하는 카드)"""
     m = Mesh()
     m.box(1, (0, 0, 0))                                                       # 절점 1 ~ 8
     m.box(2, (3, 0, 0))                                                       # 강체 9 ~ 16
@@ -1250,6 +1251,12 @@ def section_k(binary, wd):
     ctl = {"*CONTROL_IMPLICIT_EIGENVALUE": static(), "*CONTROL_IMPLICIT_SOLUTION": static(), "*CONTROL_IMPLICIT_AUTO": static(), "*CONTROL_IMPLICIT_DYNAMICS": static(), "*CONTROL_IMPLICIT_GENERAL": endtim(1.), "*CONTROL_TERMINATION": rows("*CONTROL_IMPLICIT_GENERAL", (1, .1))}
     more = {k: rows("*BOUNDARY_SPC_NODE", (1, 7, 0, 1, 0)) for k in CELLS if k.startswith("*DEFINE_COORDINATE")}
     more["*DEFINE_BOX"] = rows("*INITIAL_VELOCITY", (0, 0, 4), (1.,))
+    return fixed, ctl, more
+
+
+def section_k(binary, wd):
+    print("[K 칸 쓸기]")
+    fixed, ctl, more = sweep_deck()
     n = 0
 
     def snap(target, control, kw, r):
@@ -1554,6 +1561,57 @@ def section_p(binary, wd):
                 check("P-8 ★%s — %s 의 %s 를 읽지 못한 덱(끝 시각 %g)은 모델만 옮기고 까닭이 그 변수다" % (t, kw, var, end), rep["analysis"]["model_only"] is True and not (o.steps if t == "abaqus" else o.sol) and all(var in x and "풀지 못한다" not in x for x in w) and cls(rep, kw) == ["dropped"], (rep["analysis"], w))
 
 
+def section_q(binary, wd):
+    print("[Q 읽지 못한 칸은 기본값으로 나가지 않는다]")
+    fixed, ctl, more = sweep_deck()
+    var = "*PARAMETER\nR %-8s%10s\n"
+    # 배율 7 을 변수로 적은 하중 — 정의가 있어도 이 두 대상은 풀지 않으므로 배율 1 로 적지 않고 못 옮김으로 말한다
+    for t in BOTH:
+        for kw, who in (("*LOAD_NODE_POINT", 25), ("*LOAD_NODE_SET", 2), ("*LOAD_RIGID_BODY", 2)):
+            text = fixed + (static() if t == "ansys" else endtim(1.))
+            o, _rep = read(binary, wd, t, text + rows(kw, (who, 3, 1, 7.)))
+            check("Q-1 %s — %s 의 배율 7 은 그대로 옮긴다" % (t, kw), o.force and all(sum(f(.5) for f in q) == 7 for q in o.force.values()), o.force)
+            for cell, r, name in ((4, (who, 3, 1, "&sf"), "SF"), (5, (who, 3, 1, 7., "&sf"), "CID")):
+                o, rep = read(binary, wd, t, text + var % ("sf", 7.) + rows(kw, r))
+                w = why(rep, kw)
+                check("Q-2 ★%s — %s 의 %s 가 변수면 그 하중을 쓰지 않고 까닭을 말한다" % (t, kw, name), not o.force and card(rep, kw)["class"] == "dropped" and "&sf" in w and "변수를 값으로 풀지 않는다" in w and "모르는 변수" not in w, (o.force, w))
+    # 칸 쓸기 — 칸을 (정의가 있는) &변수나 글자로 바꾼 산출이, 그 칸을 비운 산출과 같으면서 값을 적은 산출 · 카드가 없는 산출과는 다르면 읽지 못한 칸을 기본값으로 적은 것이다
+    n = 0
+    for kw, (base, _allow) in CELLS.items():
+        for t in BOTH:
+            control = ctl[kw] if kw in ctl else static() if kw.startswith("*CONTACT") or (t == "ansys" and not kw.startswith(("*INITIAL", "*DEFINE_BOX"))) else endtim(1.)
+
+            def text(r, head=""):
+                _rc, out, rep = run(binary, wd, t, fixed + control + more.get(kw, "") + head + (rows(kw, *r) if r else ""))
+                return "\n".join(l for l in "".join(out).split("\n") if l[:2] != "**" and l[:1] != "!"), rep
+            none, wrong, silent, told = text(None)[0], [], [], []
+            for r in range(len(base)):
+                for c in range(8):
+                    old = base[r][c] if c < len(base[r]) else ""
+
+                    def put(v):
+                        new = [list(x) + [""] * (8 - len(x)) for x in base]
+                        new[r][c] = v
+                        return new
+                    empty = text(put(""))[0]
+                    for v in [old] if old != "" else (1, 7, .4):
+                        n += 1
+                        if text(put(v))[0] == empty:
+                            continue
+                        for cell in ("&v", "abc"):
+                            got, rep = text(put(cell), var % ("v", v))
+                            k = [x for x in rep["cards"] if x["keyword"] == kw]
+                            if got == empty and got != none:
+                                wrong.append("%d.%d=%s %s" % (r + 1, c + 1, v, cell))
+                                told.append("".join(" / ".join(x["why"]) for x in k))
+                            if k and k[0]["class"] not in ("dropped", "approx"):
+                                silent.append("%d.%d %s" % (r + 1, c + 1, cell))
+                        break
+            check("Q-3 ★%s: %s — 읽지 못한 칸을 기본값으로 적지 않는다(푸는 법을 정하는 칸은 둔 값을 말한다)" % (t, kw), not wrong or (kw.startswith("*CONTROL_IMPLICIT") and all("읽지 못했다" in w and "두었다" in w for w in told)), (wrong, told))
+            check("Q-4 ★%s: %s — 읽지 못한 칸이 있는 카드는 그렇다고 말한다" % (t, kw), not silent, silent)
+    print("  (칸 쓸기 %d 번)" % n)
+
+
 def main():
     if len(sys.argv) != 2:
         print("usage: test_export_loads.py <KooRemapper 바이너리>")
@@ -1561,7 +1619,7 @@ def main():
     binary = os.path.abspath(sys.argv[1])
     wd = tempfile.mkdtemp(prefix="expload_")
     try:
-        for f in (section_a, section_b, section_c, section_d, section_e, section_f, section_g, section_h, section_i, section_j, section_k, section_l, section_m, section_n, section_o, section_p):
+        for f in (section_a, section_b, section_c, section_d, section_e, section_f, section_g, section_h, section_i, section_j, section_k, section_l, section_m, section_n, section_o, section_p, section_q):
             try:
                 f(binary, wd)
             except Exception as e:

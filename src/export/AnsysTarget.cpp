@@ -104,6 +104,7 @@ AnsysWriter::Shell AnsysWriter::shellSection(const Part& p, char kind, double t,
     const auto sec = m_.sections.find(p.secid);
     const int source = p.composite || sec == m_.sections.end() ? p.block : sec->second.block;
     for (const auto& w : c.lost) led.mark(source, Cls::Dropped, w + " 은 옮기지 않았다");
+    if (!c.unread.empty()) led.mark(source, Cls::Dropped, c.unread);
     Shell s;
     s.nloc = kind == 't' ? 0 : c.nloc;
     s.marea = c.marea;
@@ -125,7 +126,7 @@ AnsysWriter::Shell AnsysWriter::shellSection(const Part& p, char kind, double t,
         if (const Law* k = mats_.of(p.mid); k && p.kind != PartKind::Flow) shear = k->g() * t;
     }
     if (kind == 't') led.mark(source, Cls::Approx, "가로 전단(SHRF " + real(c.shrf) + " · TSHEAR " + real(c.tshear) + ")은 적지 않았다 — SOLSH190 이 제 규칙으로 셈한다");
-    else s.shear = c.shrf * shear;
+    else if (c.shear) s.shear = c.shrf * shear;
     return s;
 }
 

@@ -2505,7 +2505,8 @@ strict: false            # true = 근사 · 못 옮김이 하나라도 있으면
           "  절점 번호가 대상의 자릿수(Abaqus · ANSYS 9 자리)를 넘으면 1 부터 다시 매긴다",
           "이름은 번호 + 제목의 영문자 · 숫자다(P12_battery_top · NSET5 · SEG7) — 한글 · 빈 · 겹친 제목도 유일하다. 원래 제목은 보고의 parts 에 있다",
           "축퇴 육면체(절점을 겹쳐 쓴 쐐기 · 피라미드 · 사면체)는 제 꼴로 접는다. 접지 못한 꼴 · 정의되지 않은 절점을 쓰는 요소는 빼고 말한다",
-          "*INCLUDE 는 펼쳐 넣는다 — 못 찾은 파일 · *INCLUDE_TRANSFORM · 폭이 섞인 닫힘은 거절. 절점 · 요소 줄의 &변수도 거절한다(값을 모른다)",
+          "*INCLUDE 는 펼쳐 넣는다 — 못 찾은 파일 · *INCLUDE_TRANSFORM · 폭이 섞인 닫힘은 거절. 절점 · 요소 줄의 &변수도 거절한다(OpenRadioss 는 값을 풀지 못했을 때만)",
+          "Abaqus · ANSYS 로 낼 때는 &변수를 값으로 풀지 않는다(정의가 있어도) — 그 칸이 있는 구속 · 하중은 쓰지 않고 dropped 로 말한다",
           "거절이어도 보고는 쓴다(error · output_written false). 산출 · 보고가 읽는 파일과 같은 파일이면 거절한다"])
 op("neutralaxis", "정보·메타", "적층의 EI 가중 중립축·굽힘강성 계산", "중립축 적층 EI 굽힘강성 stack 중립면",
    "KooRemapper neutralaxis <mesh_file> [--axis x|y|z]",
