@@ -2,6 +2,7 @@
 #include "assembly/AssemblyConfigReader.h"   // 처리가 적은 파트 번호(pidsOf)
 #include "parser/ElemRefScan.h"   // 지운 요소를 가리키는 카드(2026-12-05 · K3)
 #include "assembly/MergeShape.h"   // merge 가 합칠 수 있는 요소인가 · 뒤집히나(단독 merge 와 같은 자)
+#include "assembly/MergeMaterial.h"   // merge 가 섞는 재질의 E · 푸아송비 칸과 열팽창 카드 — 단독 merge 와 같은 자
 #include "parser/NodeRefs.h"   // 지운 절점을 가리키는 칸의 정본 표(oneFieldCards · definitionNodeCards · listCardOf)
 #include "parser/InitialStressCard.h"   // *INITIAL_STRESS_SOLID · _SHELL 카드 1 정본(I10×8)
 #include "parser/IncludeScan.h"
@@ -3639,6 +3640,8 @@ std::string rsMakePartSetBlock(int sid, const std::string& title, const std::vec
 
 // md_setField 는 아래쪽(카드 필드 고정폭 치환)에 정의돼 있다 — 이관에서 그대로 쓴다.
 static std::string md_setField(const std::string& line, int startCol, int width, int value);
+// 그 MID 를 쓰는 파트들 — 아래 matswap 자리에 정의돼 있다
+namespace { static std::vector<int> mw_getPidsByMid(const std::vector<std::string>& lines, const std::set<int>& targetMids, int cw); }
 
 // 카드 줄의 q 번째 칸(0 부터)에 정수 하나를 쓴다. 콤마 줄은 칸 자리가 없어 콤마 사이의 글만 바꾼다(나머지 칸 · 뒤 `$` 글 그대로) — 예전엔
 // 고정 칸 자리에 써서 `3,71,1.0` 이 `         4` 가 됐다(곡선 · 축척이 사라진 카드가 rc 0 · 2026-12-22)
@@ -3982,6 +3985,20 @@ void ModelAssembler::migrateDeadReferences(const std::set<int>& deadPids,
                        how + " → 층 PID " + std::to_string(ctx.newPids.size()) +
                        "개를 담은 새 세트 " + std::to_string(nsid) + " (STYP 3→2) 로 바꿨습니다");
             }
+        }
+    }
+
+    // 4b. 합친 파트들의 열팽창 카드는 새 카드 하나에 섞었다 — 옛 카드를 새 PID 로 옮기면 한 파트에 카드가 여럿이 된다(2026-12-23). 줄째 지운다
+    if (ctx.isMerge) {
+        std::vector<size_t> cards, left;
+        const auto drop = mergemat::absorbed(mergemat::expansions(rawLines_, deckFieldWidth(rawLines_)), deadPids,
+                                             [&](int m) { return mw_getPidsByMid(rawLines_, {m}, 0); }, cards, left);
+        for (size_t li : drop) { pidRefRewrites_[li] = {}; handled.insert(li); }
+        for (size_t li : cards) record("moved", "*MAT_ADD_THERMAL_EXPANSION", li, "열팽창 계수를 합친 파트의 새 카드에 섞고 이 카드는 지웠습니다");
+        for (size_t li : left) {
+            pidRefRewrites_[li] = {rawLines_[li]};
+            handled.insert(li);
+            record("left", "*MAT_ADD_THERMAL_EXPANSION", li, "2026-12-23 전의 merge 가 쓴 꼴이라 첫 칸이 MID 인데 그 재질을 합치지 않은 파트도 씁니다 — 그대로 두었습니다. 첫 칸에 그 파트의 PID 를, MULT 에 계수를 적으십시오");
         }
     }
 
@@ -13258,6 +13275,7 @@ bool ModelAssembler::applyIGA(const IGAOperation& op, const std::string& outputP
             errorMessage_ = "IGA: part " + std::to_string(pid) + " has no elements";
             return false;
         }
+        if (elementNodesRefused("iga", {pid}, "상자의 자리")) return false;   // 예전엔 못 찾은 절점을 건너뛰어 상자가 1.8e+308 · 매개변수가 -nan 이었다(rc 0 · 2026-12-23)
 
         // Iterate all active nodes
         for (int nid : nodeIds) {
@@ -25448,9 +25466,6 @@ bool ModelAssembler::applySplit(const SplitOperation& op) {
 // applyMerge — merge stacked layers into one homogenized layer
 // ─────────────────────────────────────────────────────────────
 
-// Helpers for material property extraction from rawLines_
-struct mg_MatInfo { std::string type; double E=0, nu=0, rho=0, cte=0; bool hasCte=false; };
-
 static std::string mg_upper(const std::string& s) {
     std::string r = s;
     for (auto& c : r) c = (char)toupper((unsigned char)c);
@@ -25462,154 +25477,6 @@ static std::string mg_ws_trim(const std::string& s) {
     size_t b = s.find_last_not_of(" \t\r\n");
     return s.substr(a, b - a + 1);
 }
-static std::vector<std::string> mg_ws_tokenize(const std::string& s) {
-    std::vector<std::string> t;
-    std::istringstream iss(s);
-    std::string tok;
-    while (iss >> tok) t.push_back(tok);
-    return t;
-}
-static double mg_d(const std::string& s) { try { return std::stod(s); } catch(...) { return 0; } }
-
-static std::map<int, mg_MatInfo> mg_parseMaterials(const std::vector<std::string>& lines,
-                                                   std::vector<std::string>* log = nullptr) {
-    std::map<int, mg_MatInfo> mats;
-    bool inMat = false;
-    std::string matType;
-    int matCard = 0, matMid = 0;
-    bool titleLine = false;
-    double veBulk = 0, veRho = 0;
-    std::vector<double> veGi, veBetai;
-
-    auto logMsg = [&](const std::string& msg) { if (log) log->push_back(msg); };
-
-    auto finishVE = [&]() {
-        if (matMid > 0) {
-            double G_inf = 0;
-            for (size_t i = 0; i < veGi.size(); i++)
-                if (veBetai[i] == 0.0) G_inf += veGi[i];
-            double K = veBulk, E = 0, nu = 0;
-            if (K > 0 && G_inf > 0) {
-                E = 9.0*K*G_inf / (3.0*K + G_inf);
-                nu = (3.0*K - 2.0*G_inf) / (2.0*(3.0*K + G_inf));
-            }
-            mats[matMid] = {"VE076", E, nu, veRho, 0, false};
-            char b[256]; snprintf(b, sizeof(b), "[merge-mat] VE076 MID=%d BULK=%.4g G_inf=%.4g E=%.1f nu=%.4f", matMid, K, G_inf, E, nu);
-            logMsg(b);
-        }
-        veGi.clear(); veBetai.clear(); veBulk = veRho = 0;
-    };
-
-    // CTE: second pass
-    bool inCTE = false; int cteMid = 0; int cteCard = 0; bool cteTitleLine = false;
-
-    const int deckFw = deckFieldWidth(lines);
-    int cardW = 10;   // 그 블록의 카드 칸 폭(LONG · 키워드 끝 `+` 는 20)
-    for (auto& line : lines) {
-        std::string tr = mg_ws_trim(line);
-        if (tr.empty()) {   // 빈 줄도 카드다 — `_TITLE` 의 제목 줄이거나 칸이 다 0 인 카드(*MAT_076 Card 2)
-            if (inMat && titleLine) titleLine = false;
-            else if (inCTE && cteTitleLine) cteTitleLine = false;
-            else if (inMat && matCard > 0) ++matCard;
-            continue;
-        }
-        if (tr[0] == '$') continue;
-        if (deckscan::isKeywordLine(line)) {
-            if (inMat && matType == "VE076") finishVE();
-            cardW = keywordFieldWidth(line, deckFw) >= 20 ? 20 : 10;
-            std::string up = mg_upper(tr);
-            inMat = false; inCTE = false;
-
-            if ((up.find("*MAT_ELASTIC") == 0) &&
-                up.find("*MAT_ELASTIC_PLASTIC") == std::string::npos &&
-                up.find("*MAT_ELASTIC_VISCOPLASTIC") == std::string::npos) {
-                inMat = true; matType = "ELASTIC"; matCard = matMid = 0;
-                titleLine = (up.find("TITLE") != std::string::npos);
-            } else if (up.find("*MAT_PIECEWISE_LINEAR") == 0 || up.find("*MAT_024") == 0) {
-                inMat = true; matType = "024"; matCard = matMid = 0;
-                titleLine = (up.find("TITLE") != std::string::npos);
-            } else if (up.find("*MAT_GENERAL_VISCOELASTIC") == 0 || up.find("*MAT_076") == 0) {
-                inMat = true; matType = "VE076"; matCard = matMid = 0;
-                titleLine = (up.find("TITLE") != std::string::npos);
-            } else if ((up.find("*MAT_VISCOELASTIC") == 0 || up.find("*MAT_006") == 0) &&
-                       up.find("*MAT_VISCOELASTIC_THERMAL") == std::string::npos) {
-                inMat = true; matType = "VE006"; matCard = matMid = 0;
-                titleLine = (up.find("TITLE") != std::string::npos);
-            } else if (up.find("*MAT_RIGID") == 0 || up.find("*MAT_020") == 0) {
-                inMat = true; matType = "RIGID"; matCard = matMid = 0;
-                titleLine = (up.find("TITLE") != std::string::npos);
-            } else if (up.find("*MAT_") == 0 && up.find("*MAT_ADD_") != 0 &&
-                       !cards::isThermalMaterialKeyword(up)) {   // 열 재질(번호 이름 포함)의 Card 1 은 TMID TRO TGRLC … 다(11-08 #3)
-                // Generic fallback: try Card 1 = MID, RO, E, PR
-                inMat = true; matType = "GENERIC"; matCard = matMid = 0;
-                titleLine = (up.find("TITLE") != std::string::npos);
-                logMsg("[merge-mat] GENERIC fallback: " + tr);
-            } else if (up.find("*MAT_ADD_THERMAL_EXPANSION") == 0) {
-                inCTE = true; cteMid = 0; cteCard = 0;
-                cteTitleLine = (up.find("TITLE") != std::string::npos);
-            } else if (up.find("*MAT_") == 0) {
-                logMsg("[merge-mat] SKIP: " + tr);
-            }
-            continue;
-        }
-        if (inMat) {
-            if (titleLine) { titleLine = false; continue; }
-            matCard++;
-            // 정본 칸 읽기 — 콤마 자유 형식 · 고정폭(그 블록의 칸 폭) · 어긋난 줄은 공백 토큰(단독 merge 의 mg_cardToks 와 같다)
-            auto t = deckscan::cardFields(line, cardW);
-            // Fallback to whitespace if too few tokens (free-format file)
-            if (t.size() < 4 || (t.size() >= 1 && t[0].empty())) t = mg_ws_tokenize(tr);
-            if ((matType == "ELASTIC" || matType == "024" || matType == "RIGID" || matType == "GENERIC") && matCard == 1 && t.size() >= 4) {
-                matMid = (int)mg_d(t[0]);
-                double E = mg_d(t[2]), PR = mg_d(t[3]);
-                char b[256]; snprintf(b, sizeof(b), "[merge-mat] %s MID=%d RO=%s E=%.1f PR=%.4f toks=%d raw=[%.60s]",
-                    matType.c_str(), matMid, t[1].c_str(), E, PR, (int)t.size(), line.c_str());
-                logMsg(b);
-                if (E > 0) mats[matMid] = {matType, E, PR, mg_d(t[1]), 0, false};
-                else logMsg("[merge-mat] SKIP: E<=0 for MID=" + std::to_string(matMid) + ", NOT stored");
-                inMat = false;
-            } else if (matType == "VE006" && matCard == 1 && t.size() >= 6) {
-                // MAT_VISCOELASTIC (006): MID, RO, BULK, G0, GI, BETA
-                // G∞ = GI (long-term shear modulus)
-                matMid = (int)mg_d(t[0]);
-                double rho = mg_d(t[1]), K = mg_d(t[2]), GI = mg_d(t[4]);
-                double E = 0, nu = 0;
-                if (K > 0 && GI > 0) {
-                    E = 9.0*K*GI / (3.0*K + GI);
-                    nu = (3.0*K - 2.0*GI) / (2.0*(3.0*K + GI));
-                }
-                mats[matMid] = {"VE006", E, nu, rho, 0, false};
-                { char b[256]; snprintf(b, sizeof(b), "[merge-mat] VE006 MID=%d BULK=%.4g GI=%.4g E=%.1f nu=%.4f", matMid, K, GI, E, nu); logMsg(b); }
-                inMat = false;
-            } else if (matType == "VE076") {
-                if (matCard == 1 && t.size() >= 3) {
-                    matMid = (int)mg_d(t[0]); veRho = mg_d(t[1]); veBulk = mg_d(t[2]);
-                } else if (matCard >= 3 && t.size() >= 2) {
-                    veGi.push_back(mg_d(t[0])); veBetai.push_back(mg_d(t[1]));
-                }
-            }
-            continue;
-        }
-        if (inCTE) {
-            if (cteTitleLine) { cteTitleLine = false; continue; }
-            cteCard++;
-            auto t = deckscan::cardFields(line, cardW);
-            if (t.size() < 2 || t[0].empty()) t = mg_ws_tokenize(tr);
-            if (cteCard == 1 && t.size() >= 1) cteMid = (int)mg_d(t[0]);
-            else if (cteCard == 2 && t.size() >= 1) {
-                if (cteMid > 0 && mats.count(cteMid)) {
-                    mats[cteMid].cte = mg_d(t[0]);
-                    mats[cteMid].hasCte = true;
-                }
-                inCTE = false;
-            }
-            continue;
-        }
-    }
-    if (inMat && matType == "VE076") finishVE();
-    return mats;
-}
-
 // Face key for column detection — hash for unordered_map
 using MgFaceKey = std::array<int, 4>;
 static MgFaceKey mg_faceKey(int a, int b, int c, int d) {
@@ -25941,8 +25808,9 @@ bool ModelAssembler::applyMerge(const MergeOperation& op) {
 
     // Material property extraction
     std::vector<std::string> matLog;
-    auto matDB = mg_parseMaterials(rawLines_, &matLog);
-    for (auto& ml : matLog) infoMessages.push_back(ml);
+    auto matDB = mergemat::materials(rawLines_, &matLog);
+    auto expansions = mergemat::expansions(rawLines_, deckFieldWidth(rawLines_));
+    if (const std::string w = mergemat::expansionWarning(expansions); !w.empty()) ConsoleOutput().warning("merge: " + w);
     // Also scan addedKeywordBlocks_ (each entry is a multi-line string → split into lines)
     {
         std::vector<std::string> kbLines;
@@ -25953,20 +25821,18 @@ bool ModelAssembler::applyMerge(const MergeOperation& op) {
         }
         if (!kbLines.empty()) {
             infoMessages.push_back("[merge] scanning addedKeywordBlocks (" + std::to_string(kbLines.size()) + " lines)");
-            std::vector<std::string> matLog2;
-            auto matDB2 = mg_parseMaterials(kbLines, &matLog2);
-            for (auto& ml : matLog2) infoMessages.push_back(ml);
-            for (auto& [k,v] : matDB2) matDB[k] = v;
+            for (auto& [k,v] : mergemat::materials(kbLines, &matLog)) matDB[k] = v;
+            for (auto& e : mergemat::expansions(kbLines, deckFieldWidth(kbLines))) expansions.push_back(e);
         }
     }
+    for (auto& ml : matLog) infoMessages.push_back(ml);
 
     // Pre-build PID→MID cache (avoids repeated rawLines_ scan per element)
-    std::unordered_map<int, int> pidMidCache;
-    for (auto& [mid, _] : matDB) (void)mid; // just ensure matDB populated
+    std::map<int, int> pidMidCache;
     for (int pid : op.pids) pidMidCache[pid] = findPartMid(pid);
 
     // Volume fractions — 요소의 부피로 센다(예전엔 요소 수 — 두께 1 : 9 의 두 층을 반반으로 섞었다 · 2026-12-23)
-    std::map<int, double> midVolume;
+    std::map<int, double> midVolume, pidVolume;
     double total = 0, mergedVolume = 0;
     for (auto& col : columns) {
         for (int eid : col) {
@@ -25978,36 +25844,46 @@ bool ModelAssembler::applyMerge(const MergeOperation& op) {
             getStackFaces(*it->second, c.lo.data(), c.hi.data());
             const double v = mergeshape::cellVolume(c, getCoord);
             midVolume[mid] += v;
+            pidVolume[it->second->pid] += v;
             total += v;
         }
     }
 
     // Homogenize
-    double E_voigt = 0, inv_E_reuss = 0, nu_mix = 0, rho_mix = 0, cte_mix = 0;
-    bool anyCte = false;
+    double E_voigt = 0, inv_E_reuss = 0, nu_mix = 0, rho_mix = 0;
     for (auto& [mid, vol] : midVolume) {
         double vf = total > 0 ? vol / total : 0;
-        auto mIt = matDB.find(mid);
-        if (mIt == matDB.end() || mIt->second.E <= 0) {   // 빼고 균질화하면 체적분율이 틀린다 — 단독 merge 와 같이 멈춘다(예전엔 경고 한 줄 · rc 0)
+        if (const std::string why = mergemat::materialWhy(matDB, mid); !why.empty()) {   // 빼고 균질화하면 체적분율이 틀린다 — 단독 merge 와 같이 멈춘다(예전엔 경고 한 줄 · rc 0)
             std::string noPart;   // *PART 카드(또는 그 MID)를 못 읽은 PID — 재질 번호부터 모른다
             for (auto& [pid, m] : pidMidCache)
                 if (m == mid && mid <= 0) noPart += (noPart.empty() ? "" : ", ") + std::to_string(pid);
-            errorMessage_ = (noPart.empty() ? "merge: MID " + std::to_string(mid) + " 의 재질을 읽지 못했다(이 덱에 없거나 Card 1 의 E · 체적탄성률에서 E 를 얻지 못하는 꼴)"
+            errorMessage_ = (noPart.empty() ? "merge: " + why
                                             : "merge: PID " + noPart + " 의 *PART 카드에서 재질 번호(MID)를 읽지 못했다(이 덱에 없으면 `flatten_includes: true`)")
                           + " — 빼고 균질화하면 틀리므로 합치지 않았다";
             return false;
         }
-        auto& m = mIt->second;
+        const auto& m = matDB.at(mid);
         E_voigt += vf * m.E;
         inv_E_reuss += vf / m.E;
         nu_mix += vf * m.nu;
         rho_mix += vf * m.rho;
-        if (m.hasCte) { cte_mix += vf * m.cte; anyCte = true; }
 
         snprintf(buf, sizeof(buf), "[merge] MID %d (%s): E=%.1f nu=%.4f rho=%.3E vf=%.3f",
                  mid, m.type.c_str(), m.E, m.nu, m.rho, vf);
         infoMessages.push_back(buf);
     }
+
+    // 열팽창 — 카드의 첫 칸은 PID 다(Vol_II 2-139). 파트마다의 부피 몫으로 섞는다
+    const mergemat::PidsOfMid pidsOfMid = [&](int m) { return mw_getPidsByMid(rawLines_, {m}); };
+    for (const auto& f : incl_.files)
+        for (const auto& e : mergemat::expansions(f.lines, deckFieldWidth(rawLines_)))
+            for (const auto& [pid, v] : pidVolume)
+                if (mergemat::owns(e, pid, pidMidCache[pid], pidsOfMid)) {
+                    errorMessage_ = "merge: PID " + std::to_string(pid) + " 의 *MAT_ADD_THERMAL_EXPANSION 이 인클루드 「" + f.path + "」 안에 있다 — 합친 파트에 섞지 못한다. `flatten_includes: true` 를 주면 펼쳐 한 덱에서 섞는다";
+                    return false;
+                }
+    const mergemat::Mixed cte = mergemat::mix(expansions, pidVolume, pidMidCache, pidsOfMid);
+    if (!cte.why.empty()) { errorMessage_ = "merge: " + cte.why; return false; }
 
     double E_reuss = (inv_E_reuss > 0) ? (1.0/inv_E_reuss) : 0;
     double E_hom;
@@ -26073,13 +25949,7 @@ bool ModelAssembler::applyMerge(const MergeOperation& op) {
              newMid, rho_mix, kw_realNear(E_hom, "%10.1f").c_str(), kw_realNear(nu_mix, "%10.4f").c_str());
     kb << "$#     mid        ro         e        pr        da        db  not used\n";
     kb << mbuf << "\n";
-    if (anyCte) {
-        kb << "*MAT_ADD_THERMAL_EXPANSION_TITLE\n" << name << "_CTE\n";
-        snprintf(mbuf, sizeof(mbuf), "%10d%10d%10.3E", newMid, 0, 1.0);
-        kb << "$#     pid      lcid      mult\n" << mbuf << "\n";
-        snprintf(mbuf, sizeof(mbuf), "%10.3E", cte_mix);
-        kb << "$#                                   alpha\n" << mbuf << "\n";
-    }
+    kb << mergemat::card(newPid, cte);
     kb << "*SECTION_SOLID\n";
     snprintf(mbuf, sizeof(mbuf), "%10d%10d", newSec, 1);
     kb << "$#   secid    elform\n" << mbuf << "\n";
@@ -26123,10 +25993,7 @@ bool ModelAssembler::applyMerge(const MergeOperation& op) {
     snprintf(buf, sizeof(buf), "[merge] %d elems → %d merged (PID=%d MID=%d E=%.1f nu=%.4f rho=%.3E)",
              (int)grpElems.size(), (int)columns.size(), newPid, newMid, E_hom, nu_mix, rho_mix);
     infoMessages.push_back(buf);
-    if (anyCte) {
-        snprintf(buf, sizeof(buf), "[merge] CTE=%.4E", cte_mix);
-        infoMessages.push_back(buf);
-    }
+    if (cte.card) infoMessages.push_back("[merge] CTE=" + mergemat::text(cte));
 
     // merge 도 restack 과 같은 자리에 빈 파트를 남긴다 — 원 파트들의 요소를 모두 새 PID 로 옮기면서
     // 원 *PART 카드와 그것을 가리키던 카드는 바이트 그대로 둔다. 세 축을 모두 훑어 보고한다.

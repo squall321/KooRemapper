@@ -279,7 +279,8 @@ def test_merge_unknown_material(binary):
     src = open(os.path.join(REPO, "examples", "merge", "three_layer.k"), errors="replace").read()
     check("기준 덱에 *MAT_PIECEWISE_LINEAR_PLASTICITY 가 있다",
           "*MAT_PIECEWISE_LINEAR_PLASTICITY" in src.upper(), "")
-    swapped = src.replace("*MAT_PIECEWISE_LINEAR_PLASTICITY", "*MAT_PLASTIC_KINEMATIC")
+    # E 는 있어도 푸아송비 칸이 없는 재질 — 넷째 칸은 LCID 다
+    swapped = src.replace("*MAT_PIECEWISE_LINEAR_PLASTICITY", "*MAT_LOW_DENSITY_FOAM")
     write(d, "pk.k", swapped)
     write(d, "pk.yaml", "model: pk.k\noutput: pk_out.k\ndirection: z\nmethod: vrh\n"
                         "merge:\n  - pids: [1, 2, 3]\n    name: H\n")
@@ -287,9 +288,8 @@ def test_merge_unknown_material(binary):
     check("모르는 재질이 걸린 그룹은 rc=1 + 출력 없음",
           rc == 1 and not os.path.exists(os.path.join(d, "pk_out.k")), f"rc={rc} {out[-300:]}")
     check("오류가 문제의 *MAT 키워드 이름을 찍는다 (예전엔 'not found in material DB' 뿐)",
-          "MAT_PLASTIC_KINEMATIC" in out, out[-500:])
-    check("오류가 지원하는 재질 목록을 함께 찍는다",
-          "MAT_ELASTIC" in out and "076" in out and "020" in out, out[-500:])
+          "MAT_LOW_DENSITY_FOAM" in out, out[-500:])
+    check("오류가 못 섞는 까닭(푸아송비 칸이 없다)을 말한다", "푸아송비" in out, out[-500:])
     check("실패가 확정된 그룹의 Homogenized 요약을 찍지 않는다", "Homogenized:" not in out, out[-500:])
 
     # 알아보는 재질만 있는 덱은 그대로 성공해야 한다

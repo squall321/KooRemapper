@@ -122,7 +122,8 @@ parts:
 **언제 사용:**
 - 재료를 모를 때
 - 재료가 비선형(소성, 초탄성)이어서 Hooke's law를 쓸 수 없을 때
-- LS-DYNA 재료 모델이 직접 응력을 계산하게 하고 싶을 때
+
+> **주의:** LS-DYNA 는 `*INITIAL_STRAIN_SOLID` 를 **후처리에만** 쓴다(Vol_I 28-73). 재료 모델이 이 변형률로 응력을 셈하지 않으니, 눌린 응력이 필요하면 응력 모드를 쓴다.
 
 **동작 흐름:**
 ```
@@ -134,8 +135,8 @@ eps_x/y/z 입력
       ▼  역변형률 (-eps) 그대로 기록
    *INITIAL_STRAIN_SOLID
       │
-      ▼  LS-DYNA 해석 (재료 모델이 응력 계산)
-   응력과 기하가 평형 상태로 수렴
+      ▼  LS-DYNA 해석
+   변형률은 후처리에만 쓰인다 (응력은 생기지 않는다)
 ```
 
 ```yaml
@@ -196,14 +197,14 @@ parts:
   - pid: 2
     swelling: 0.05    # 5% 팽윤
 
-# K-파일에 *MAT_* 카드 필수 (MID를 *PART에서 읽어 연결)
+# 카드의 첫 칸에는 파트의 PID 를 적는다
 ```
 
-**삽입되는 카드 예시 (PID 1, MID 1):**
+**삽입되는 카드 예시 (PID 1):**
 ```
 *MAT_ADD_THERMAL_EXPANSION
-$#     mid      lcid     mult
-         1         0   0.030
+$#     pid      lcid      mult     lcidy     multy
+         1         0      0.03         0         0
 *INITIAL_TEMPERATURE_NODE
 $#     nid      temp       loc
       1001       1.0         0
@@ -213,7 +214,7 @@ $#     nid      temp       loc
 
 **제약사항:**
 - 한 파트에 `swelling`과 `eps_x/y/z` 동시 사용 불가
-- K-파일에 해당 파트의 `*MAT` 카드가 없으면 `*PART`에서 MID를 읽지 못해 PID를 MID로 대체 (경고 출력)
+- LS-DYNA 해석에는 그 파트의 `*MAT` 카드가 있어야 한다(열팽창 카드는 PID 로 걸려 MID 를 쓰지 않는다)
 - `dynain` 파일에는 포함되지 않음 (카드가 직접 `.k` 파일에 삽입)
 
 ---
@@ -223,7 +224,7 @@ $#     nid      temp       loc
 ```
 squeeze 실행
       │
-      ├─ swelling 파트? ─────────────────────────────────────── K-파일 *MAT 연결
+      ├─ swelling 파트? ─────────────────────────────────────── 파트의 PID 로 연결
       │
       └─ eps 파트?
             │
@@ -371,7 +372,7 @@ KooRemapper squeeze battery.k battery_swell.yaml battery_out
 ```bash
 KooRemapper squeeze part.k squeeze_strain.yaml part_out
 # → part_out.k (INITIAL_STRAIN_SOLID)
-# LS-DYNA 재료 모델이 직접 응력 결정
+# 변형률은 후처리에만 쓰인다 (응력은 생기지 않는다)
 ```
 
 ---
@@ -382,6 +383,5 @@ KooRemapper squeeze part.k squeeze_strain.yaml part_out
 |------|------|------|
 | `No material specified` 에러 | 응력 모드인데 재료 없음 | YAML `material:` 추가 또는 `strain_mode: true` |
 | dynain 요소 수 = 0 | K-파일에 PID가 없음 | K-파일과 config YAML의 PID 일치 확인 |
-| swelling 카드가 생성 안 됨 | `*PART` 카드가 없어 MID 탐색 실패 | K-파일에 `*PART` 카드 추가 |
 | LS-DYNA가 초기 응력 무시 | dynain이 `*INCLUDE` 되지 않음 | `.k` 파일에 `*INCLUDE <prefix>.dynain` 확인 |
 | DR이 수렴 안 됨 | 레벨이 낮거나 변형이 큼 | `relax: level` 값 높이기 (3~4) |

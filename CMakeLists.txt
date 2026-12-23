@@ -127,6 +127,7 @@ set(ASSEMBLY_SOURCES
     src/assembly/CadSolidMerge.cpp
     src/assembly/CarryoverApply.cpp
     src/assembly/CarryoverRebind.cpp
+    src/assembly/MergeMaterial.cpp
     src/assembly/RefineForms.cpp
     src/assembly/RefineSegments.cpp
     src/assembly/CarryoverCards.cpp

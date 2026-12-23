@@ -221,28 +221,18 @@ def test_squeeze_keywords(binary):
     rc, out = run(binary, d, "squeeze", "box.k", "sw.yaml", "swout")
     txt = open(os.path.join(d, "swout.k"), errors="replace").read() if rc == 0 else ""
     kws = keywords(os.path.join(d, "swout.k")) or []
-    mids = set()
     lines = txt.splitlines()
-    for i, l in enumerate(lines):
-        if l.upper().startswith("*MAT_ELASTIC"):
-            for nxt in lines[i + 1:]:
-                if nxt.startswith("*"):
-                    break
-                if nxt.startswith("$") or not nxt.strip():
-                    continue
-                mids.add(nxt.split()[0])
-                break
-    swMid = ""
+    swPid = ""
     for i, l in enumerate(lines):
         if l.upper().startswith("*MAT_ADD_THERMAL_EXPANSION"):
             for nxt in lines[i + 1:]:
                 if nxt.startswith("$") or not nxt.strip():
                     continue
-                swMid = nxt.split()[0]
+                swPid = nxt.split()[0]
                 break
-    check("swelling 모드: *MAT_ADD_THERMAL_EXPANSION 이 실재하는 MID 를 가리킴",
-          rc == 0 and "*MAT_ADD_THERMAL_EXPANSION" in kws and swMid and swMid in mids,
-          f"rc={rc} swMid={swMid} mids={mids} {out[-200:]}")
+    check("swelling 모드: *MAT_ADD_THERMAL_EXPANSION 의 첫 칸은 부푸는 파트의 PID(Vol_II 2-139)",
+          rc == 0 and "*MAT_ADD_THERMAL_EXPANSION" in kws and swPid == "1",
+          f"rc={rc} swPid={swPid} {out[-200:]}")
 
 
 def three_kind_deck():
