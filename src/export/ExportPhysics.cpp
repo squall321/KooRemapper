@@ -101,7 +101,7 @@ void Reader::readCurves() {
                 t.rows.push_back({sf * (r(0) + off), curveBlock});
             }
             t.bad = bad;
-            tables.emplace(id, std::move(t));
+            if (!tables.emplace(id, std::move(t)).second) ph.again[block] = "TBID " + str(id) + kAgain;
             continue;
         }
         Curve k;
@@ -131,7 +131,7 @@ void Reader::readCurves() {
         if (nudged) k.notes.push_back({block, Cls::Approx, "가로축이 늘지 않는 점 " + std::to_string(nudged) + " 개를 구간의 1e-6 배 밀었다"});
         if (lcint) k.notes.push_back({block, Cls::Approx, "LCINT " + str(lcint) + " 는 옮기지 않았다 — LS-DYNA 는 곡선을 그 수로 다시 나눠 쓰고, 여기서는 덱의 점을 그대로 적었다"});
         k.bad = bad;
-        curveAt.emplace(id, block);
+        if (!curveAt.emplace(id, block).second) ph.again[block] = "LCID " + str(id) + kAgain;
         curves.emplace(block, std::move(k));
     }
     for (auto& [id, t] : tables) {
@@ -778,7 +778,7 @@ void ledgerMaterials(Ledger& led, const Model& m, const Physics& ph, const Mater
         if (matids::isStructuralKeyword(bareTitle(bl.keyword)) && !bl.empty && !read.count(i)) led.mark(i, Cls::Dropped, "이 재질 카드는 읽지 않았다");
         if (!starts(bl.keyword, "*DEFINE_CURVE") && !starts(bl.keyword, "*DEFINE_TABLE")) continue;
         if (used.count(i) || otherCurves.count(i)) led.wrote(i);
-        else if (!bl.empty) led.mark(i, Cls::Dropped, "옮긴 카드가 쓰지 않는 곡선이다 — 적지 않았다");
+        else if (!bl.empty) led.mark(i, Cls::Dropped, ph.again.count(i) ? ph.again.at(i) : "옮긴 카드가 쓰지 않는 곡선이다 — 적지 않았다");
     }
     // 상태식 — 그것으로 압력을 구하는 재질에서만 뜻이 있다(Vol_I 216187). 017 은 C1 하나뿐이고 E · PR 의 부피 탄성과 같으면 탄성에 이미 들었다
     std::map<int, int> eosAt;

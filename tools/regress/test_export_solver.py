@@ -1225,11 +1225,134 @@ def section_p(binary, wd):
     check("P-6 산출을 안 적으면 앞 판과 같은 이름(d_abaqus.inp · d_abaqus_export.json)", os.path.exists(path("d_abaqus.inp")) and os.path.exists(path("d_abaqus_export.json")) and not os.path.exists(path("d_abaqus_abaqus_export.json")), os.listdir(wd))
 
 
+def section_q(binary, wd):
+    print("[Q 재검토 — 명시의 쐐기 · 칸 안의 절점 줄 · 거절의 까닭 · 옮긴 수 · *PART 없는 요소 · 변수 · 두 번 적은 번호]")
+    c = lambda *v, w=10: "".join("%*s" % (w, x) for x in v)
+    grid = lambda rows, w=8: "*NODE\n" + "".join("%*d" % (w, i) + "".join("%*.9g" % (20 if w == 20 else 16, v) for v in p) + "\n" for i, p in rows)
+    cube = list(enumerate(HEX, 1))
+    brick = lambda e, p, n, w=8: "*ELEMENT_SOLID\n" + ints([e, p] + n, w=w) + "\n"
+    part = lambda p, s, m, w=10: "*PART\np%d\n" % p + c(p, s, m, w=w) + "\n"
+    steel = lambda m=1, w=10: "*MAT_ELASTIC\n" + c(m, "7.85E-9", "210000.", 0.3, w=w) + "\n"
+    end = lambda t="0.001", more="": "*CONTROL_TERMINATION\n" + c(t) + "\n" + more + "*END\n"
+    static = "*CONTROL_IMPLICIT_GENERAL\n" + c(1, 0.1) + "\n"
+    path = lambda n: os.path.join(wd, n)
+    say = lambda k: " ".join(k["why"])
+    head = "*KEYWORD\n"
+
+    # N6 — Abaqus/Explicit 의 C3D6 은 한 점 적분 + 모래시계 제어다(UG 28.1.4). LS-DYNA 15 는 두 점이다(Vol_I 3509). Standard 의 C3D6 은 두 점이라 그대로다
+    for form, nodes, etype, wants in ((15, [1, 2, 6, 5, 4, 4, 7, 7], "C3D6", ("approx", "exact")), (2, list(range(1, 9)), "C3D8", ("exact", "exact")), (10, [1, 2, 4, 5, 5, 5, 5, 5], "C3D4", ("exact", "exact"))):
+        for more, want in (("", wants[0]), (static, wants[1])):
+            write(path("d.k"), head + grid(cube) + brick(1, 1, nodes) + part(1, 1, 1) + "*SECTION_SOLID\n" + c(1, form) + "\n" + steel() + end(more=more))
+            rc, out, m, rep = run(binary, wd, "abaqus")
+            k = kws(rep)["*SECTION_SOLID"]
+            check("Q-1 ★ELFORM %d → %s(%s)는 %s 다" % (form, etype, "정적" if more else "명시", want), m.etype[1] == etype and k[want] == 1 and (want == "exact" or etype + "(정식이 꼭 같지는 않다)" in say(k)), (rc, m.etype, k))
+
+    # B7 — 낱말이 저마다 제 칸 안이면 칸 자리대로다(왼쪽 · 가운데 맞춤). 두 칸에 걸친 줄은 M-5
+    for w in (8, 10, 20):
+        rw = 20 if w == 20 else 16
+        flag = {8: "", 10: " I10=Y", 20: " LONG=Y"}[w]
+        for how, fit in (("왼쪽", str.ljust), ("가운데", str.center), ("오른쪽", str.rjust)):
+            row = lambda i, x, y, z, tc="0", rot="0": (fit(str(i), w) + "".join(fit(v, rw) for v in (x, y, z)) + fit(tc, w) + fit(rot, w)).rstrip() + "\n"
+            rows = [row(i, *("%.1f" % v for v in p)) for i, p in cube]
+            for name, i, line_, xyz, held in (("TC 를 비움", 1, row(1, "0.0", "0.0", "0.0", "", "7"), (0, 0, 0), {4, 5, 6}), ("TC 만 적음", 2, row(2, "1.0", "0.0", "0.0", "7", ""), (1, 0, 0), {1, 2, 3}),
+                                              ("X 를 비움", 5, row(5, "", "0.0", "1.0", "", "4"), (0, 0, 1), {4, 5}), ("Y 를 비움", 3, row(3, "1.0", "", "0.5", "1", "2"), (1, 0, 0.5), {1, 5})):
+                rows2 = list(rows)
+                rows2[i - 1] = line_
+                write(path("d.k"), "*KEYWORD" + flag + "\n*NODE\n" + "".join(rows2) + "*ELEMENT_SHELL\n" + ints([1, 1, 1, 2, 3, 4], w=w) + "\n" + ints([2, 1, 5, 6, 7, 8], w=w) + "\n" + part(1, 1, 1, 20 if w == 20 else 10) + "*SECTION_SHELL\n" +
+                      c(1, 2, w=20 if w == 20 else 10) + "\n" + c(1.0, 1.0, 1.0, 1.0, w=20 if w == 20 else 10) + "\n" + steel(w=20 if w == 20 else 10) + "*END\n")
+                got = {}
+                for t in ("abaqus", "ansys", "gmsh"):
+                    rc, out, m, rep = run(binary, wd, t)
+                    text = open(path(t + READERS[t][0])).read()
+                    dof = set()
+                    if t == "abaqus":
+                        for a, z in re.findall(r"^%d, (\d)(?:, (\d))?" % i, text.split("*BOUNDARY", 1)[-1], re.M):
+                            dof |= set(range(int(a), int(z or a) + 1))
+                    if t == "ansys":
+                        dof = {("UX", "UY", "UZ", "ROTX", "ROTY", "ROTZ").index(q) + 1 for q in re.findall(r"^D,%d,(\w+)" % i, text, re.M)}
+                    k = kws(rep)["*NODE"]
+                    got[t] = (m.nodes.get(i), dof, k["dropped"] + k["approx"], "칸 자리" in say(k))
+                check("Q-2 ★폭 %d · %s 맞춤 · %s — 세 대상이 같은 좌표 · 구속이고 덱 결함이라 하지 않는다" % (w, how, name), all(g[0] == xyz and not g[3] for g in got.values()) and got["abaqus"][1:3] == (held, 0) and got["ansys"][1:3] == (held, 0), got)
+
+    # B10 — 못 읽은 절점 때문에 옮길 것이 없으면 거절하는 말에 그 수와 첫 줄이 있다
+    bad = lambda x, i=2: "".join("%8d%16s%16.1f%16.1f\n" % (n, x if n == i else p[0], p[1], p[2]) for n, p in cube)
+    rest = brick(1, 1, list(range(1, 9))) + part(1, 1, 1) + "*SECTION_SOLID\n" + c(1, 1) + "\n" + steel() + "*END\n"
+    for name, x in (("포트란 지수", "150-2"), ("넘치는 수", "1E400"), ("글자", "abc")):
+        for t in ("abaqus", "ansys", "gmsh", "openradioss"):
+            write(path("d.k"), head + "$ note\n*NODE\n" + bad(x) + rest)
+            rc, out, m, rep = run(binary, wd, t)
+            e = rep["error"] or ""
+            check("Q-3 ★%s · %s — 거절의 까닭에 못 읽은 절점 줄의 수와 첫 줄이 있다" % (t, name), rc == 1 and "절점 줄 1 개" in e and "d.k:5" in e and "정의되지 않은 절점을 쓰는 요소 1 개" in e and e in out, (rc, e))
+    write(path("d.k"), head + "*INCLUDE\nsub.k\n" + rest)
+    write(path("sub.k"), "*KEYWORD\n*NODE\n$ x\n" + "".join("%8d%16s\n" % (n, "abc") for n, p in cube) + "*END\n")
+    rc, out, m, rep = run(binary, wd, "gmsh")
+    check("Q-3b 절점이 하나도 안 읽히는 덱 — 인클루드의 파일 이름과 줄로 말한다", rc == 1 and "절점이 없다" in rep["error"] and "절점 줄 8 개" in rep["error"] and "sub.k:4" in rep["error"], rep["error"])
+    write(path("d.k"), head + rest)
+    rc, out, m, rep = run(binary, wd, "gmsh")
+    check("Q-3c 절점 카드가 없는 덱은 전처럼 짧게 말한다", rc == 1 and "절점 줄" not in (rep["error"] or ""), rep["error"])
+
+    # B11 — 보고의 written 은 파일에 있는 수다
+    twice = grid(cube + [(8, (0, 1, 1.5))])
+    for t in ("abaqus", "ansys", "gmsh"):
+        write(path("d.k"), head + twice + grid([(7, (1, 1, 1.25)), (9, (2, 0, 0))]) + brick(1, 1, list(range(1, 9))) + part(1, 1, 1) + "*PART\nidle\n" + c(2, 2, 1) + "\nidle too\n" + c(3, 1, 1) + "\n*SECTION_SOLID\n" + c(1, 1) + "\n" + c(2, 1) + "\n" + steel() + "*END\n")
+        rc, out, m, rep = run(binary, wd, t)
+        k = kws(rep)
+        rows = [(x["class"], x["items"], x["written"]) for x in rep["cards"] if x["keyword"] == "*NODE"]
+        check("Q-4 ★%s — 두 번 적은 절점은 뒤의 것만 세고 까닭은 그대로다" % t, len(m.nodes) == 9 and m.nodes[8] == (0, 1, 1.5) and m.nodes[7] == (1, 1, 1.25) and rows == [("approx", 9, 7), ("approx", 2, 2)] and k["*NODE"]["written"] == 9 and "가운데" not in say(k["*NODE"]), (rows, len(m.nodes), k["*NODE"]))
+        parts = {"abaqus": m.parts, "ansys": m.parts, "gmsh": m.parts}[t]
+        rows = [(x["class"], x["items"], x["written"]) for x in rep["cards"] if x["keyword"] == "*PART"]
+        check("Q-5 ★%s — 요소가 없는 파트는 옮긴 수에 들지 않는다" % t, len(parts) == 1 and rows == [("exact", 1, 1), ("approx", 2, 0)] and "가운데" not in say(k["*PART"]), (rows, k["*PART"], sorted(parts)))
+        s = k["*SECTION_SOLID"]
+        check("Q-6 ★%s — 쓰지 않은 섹션도 그렇다" % t, (s["items"], s["written"]) == ((2, 0) if t == "gmsh" else (2, 1)) and s["dropped"] == 0 and "가운데" not in say(s), s)
+
+    # B12 — *PART 카드가 덱에 없는 요소. 재질 · 섹션 없이 나가니 못 옮김이다(gmsh 는 메시만 담으니 까닭만)
+    bar = "*ELEMENT_BEAM\n" + ints([7, 6, 1, 2, 4]) + "\n"
+    for name, el, kw in (("솔리드", brick(1, 5, list(range(1, 9))) + brick(2, 5, [2, 1, 4, 3, 6, 5, 8, 7]).split("\n", 1)[1], "*ELEMENT_SOLID"), ("셸", "*ELEMENT_SHELL\n" + ints([3, 5, 1, 2, 3, 4]) + "\n", "*ELEMENT_SHELL"), ("보", bar, "*ELEMENT_BEAM")):
+        for t in ("abaqus", "ansys", "gmsh"):
+            write(path("d.k"), head + grid(cube) + brick(9, 1, list(range(1, 9))) + el + part(1, 1, 1) + "*SECTION_SOLID\n" + c(1, 1) + "\n" + steel() + "*END\n")
+            rc, out, m, rep = run(binary, wd, t)
+            x = [x for x in rep["cards"] if x["keyword"] == kw][-1]
+            pid = "6" if name == "보" else "5"
+            check("Q-7 ★%s — *PART 가 없는 %s 요소를 말한다" % (t, name), x["class"] == ("exact" if t == "gmsh" else "dropped") and "*PART 카드가 덱에 없" in say(x) and "PID " + pid in say(x) and x["written"] == x["items"] and (rc == 0 if t == "gmsh" else rc == 3), (rc, x))
+    write(path("d.k"), head + grid(cube) + brick(1, 1, list(range(1, 9))) + part(1, 1, 1) + "*SECTION_SOLID\n" + c(1, 1) + "\n" + steel() + "*END\n")
+    rc, out, m, rep = run(binary, wd, "gmsh")
+    check("Q-7b *PART 가 있는 덱에는 그 말이 없다", "*PART 카드가 덱에 없" not in json.dumps(rep, ensure_ascii=False), rep["cards"])
+    write(path("d.k"), head + grid(cube) + brick(1, 7, list(range(1, 9))) + "*END\n")
+    rc, out, m, rep = run(binary, wd, "abaqus")
+    check("Q-7c 파트 · 섹션 · 재질 카드가 하나도 없는 덱(메시뿐)은 잃은 것이 없다 — 그래도 말은 한다", rc == 0 and kws(rep)["*ELEMENT_SOLID"]["exact"] == 1 and "PID 7" in say(kws(rep)["*ELEMENT_SOLID"]) and "덱 결함" not in say(kws(rep)["*ELEMENT_SOLID"]), (rc, rep["cards"]))
+
+    # &변수 — 그 칸을 읽지 못한 카드는 못 옮김이다(제목의 & 는 변수가 아니다)
+    par = "*PARAMETER\nR       th       1.0\nI       cs         2\n"
+    shell = lambda t: "*ELEMENT_SHELL\n" + ints([2, 2, 1, 2, 3, 4]) + "\n" + part(2, 2, 1) + "*SECTION_SHELL\n" + c(2, 2) + "\n" + c(*[t] * 4) + "\n"
+    nrb = "*SET_NODE_LIST\n" + c(3) + "\n" + c(5, 6) + "\n*CONSTRAINED_NODAL_RIGID_BODY\n" + c(9, "&cs", 3) + "\n"
+    base = head + grid(cube) + brick(1, 1, list(range(1, 9))) + "*PART\nR&D box & lid\n" + c(1, 1, 1) + "\n*SECTION_SOLID_TITLE\nA & B\n" + c(1, 1) + "\n" + steel()
+    for t in ("abaqus", "ansys"):
+        for name, more, kw in (("셸 두께", shell("&th"), "*SECTION_SHELL"), ("셸의 SHRF", shell(1.0).replace("SHELL\n" + c(2, 2), "SHELL\n" + c(2, 2, "&th")), "*SECTION_SHELL"), ("음수 꼴의 SHRF", shell(1.0).replace("SHELL\n" + c(2, 2), "SHELL\n" + c(2, 2, "-&th")), "*SECTION_SHELL"), ("절점 강체의 CID", nrb, "*CONSTRAINED_NODAL_RIGID_BODY")):
+            write(path("d.k"), base + more + par + end())
+            rc, out, m, rep = run(binary, wd, t)
+            k = kws(rep)
+            check("Q-8 ★%s — %s 칸이 변수면 그 카드가 못 옮김이고 변수 탓이라 한다" % (t, name), rc == 3 and k[kw]["dropped"] == 1 and "&" in say(k[kw]) and k["*SECTION_SOLID_TITLE"]["dropped"] == 0 and [x["class"] for x in rep["cards"] if x["keyword"] == "*PART"][0] == "exact", (k[kw], k["*PART"]))
+
+    # 같은 번호를 두 번 적은 곡선 · 좌표계 — 앞의 것을 썼다고 말한다(「쓰지 않는 곡선이다」 가 아니다)
+    lc = lambda n, v, title="": "*DEFINE_CURVE%s\n" % ("_TITLE\n" + title if title else "") + c(n) + "\n%20g%20g\n%20g%20g\n" % (0, 0, 1, v)
+    load = lc(9, 1.0) + lc(9, 3.0, "again") + lc(8, 1.0) + "*LOAD_NODE_POINT\n" + c(7, 1, 9, 5.0) + "\n"
+    for t in ("abaqus", "ansys"):
+        write(path("d.k"), base + load + end(more=static))
+        rc, out, m, rep = run(binary, wd, t)
+        rows = [(x["class"], say(x)) for x in rep["cards"] if x["keyword"].startswith("*DEFINE_CURVE")]
+        check("Q-9 ★%s — 두 번 적은 곡선은 앞의 것을 쓰고 뒤의 것을 그렇게 말한다" % t, [r[0] for r in rows] == ["exact", "dropped", "dropped"] and "LCID 9 를 두 번 정의한다 — 앞 정의를 썼다" in rows[1][1] and "쓰지 않는" not in rows[1][1] and "쓰지 않는 곡선" in rows[2][1], rows)
+    cs = lambda n, x: "*DEFINE_COORDINATE_VECTOR\n" + c(n, x, 1, 0, 0, 1, 0) + "\n"
+    write(path("d.k"), base + "*SET_NODE_LIST\n" + c(3) + "\n" + c(1, 2) + "\n" + cs(2, 1) + cs(2, 0) + cs(4, 1) + "*BOUNDARY_SPC_SET\n" + c(3, 2, 1) + "\n" + end(more=static))
+    rc, out, m, rep = run(binary, wd, "abaqus")
+    rows = [(x["class"], say(x)) for x in rep["cards"] if x["keyword"].startswith("*DEFINE_COORDINATE")]
+    check("Q-10 ★두 번 적은 좌표계도 그렇다", [r[0] for r in rows] == ["exact", "dropped", "dropped"] and "두 번 정의한다" in rows[1][1] and "두 번" not in rows[2][1], rows)
+
+
 def main():
     binary = os.path.abspath(sys.argv[1])
     root = tempfile.mkdtemp(prefix="export_solver_")
     try:
-        for name, fn in (("a", section_a), ("b", section_b), ("c", section_c), ("d", section_d), ("e", section_e), ("f", section_f), ("g", section_g), ("h", section_h), ("i", section_i), ("j", section_j), ("k", section_k), ("l", section_l), ("m", section_m), ("n", section_n), ("o", section_o), ("p", section_p)):
+        for name, fn in (("a", section_a), ("b", section_b), ("c", section_c), ("d", section_d), ("e", section_e), ("f", section_f), ("g", section_g), ("h", section_h), ("i", section_i), ("j", section_j), ("k", section_k), ("l", section_l), ("m", section_m), ("n", section_n), ("o", section_o), ("p", section_p), ("q", section_q)):
             wd = os.path.join(root, name)
             os.makedirs(wd)
             fn(binary, wd)

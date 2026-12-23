@@ -1182,9 +1182,15 @@ void DeckRefs::used(int block) {
 void DeckRefs::flush() {
     for (const auto& [key, n] : tally_) led.mark(std::get<0>(key), std::get<1>(key), std::get<2>(key) + (n > 1 ? " — " + std::to_string(n) + " 곳" : ""));
     tally_.clear();
-    for (size_t b = 0; b < cards.size(); ++b)
-        if ((starts(cards[b].kw, "*DEFINE_COORDINATE_") || starts(cards[b].kw, "*DEFINE_BOX")) && !cards[b].data.empty() && !used_.count(static_cast<int>(b)))
-            led.mark(static_cast<int>(b), Cls::Dropped, "옮긴 카드가 쓰지 않는다 — 적지 않았다");
+    std::set<std::pair<bool, int>> seen;                         // (상자인가, 번호) — 앞에서 정의한 것
+    for (size_t b = 0; b < cards.size(); ++b) {
+        const std::string kw = bareTitle(cards[b].kw);
+        const bool box = starts(kw, "*DEFINE_BOX");
+        if ((!box && !starts(kw, "*DEFINE_COORDINATE_")) || cards[b].data.empty()) continue;
+        const int id = row(b, kw == cards[b].kw ? 0 : 1, nullptr).id(0);
+        const bool again = !seen.insert({box, id}).second;
+        if (!used_.count(static_cast<int>(b))) led.mark(static_cast<int>(b), Cls::Dropped, again ? (box ? "BOXID " : "CID ") + str(id) + kAgain : "옮긴 카드가 쓰지 않는다 — 적지 않았다");
+    }
 }
 
 Vec3 facetRing(const Model& m, const LoadPlan::Facet& f, std::vector<int>& ring) {

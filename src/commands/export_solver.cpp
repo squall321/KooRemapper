@@ -21,6 +21,7 @@
 #include "util/YamlUnknownKey.h"   // 모르는 키 경고 한 줄(D12)
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <fstream>
@@ -129,6 +130,19 @@ std::string brief(const std::vector<std::string>& why) {
     std::string o;
     for (size_t i = 0; i < why.size() && i < 3; ++i) o += (i ? " / " : "") + why[i];
     return why.size() > 3 ? o + " / … (보고에 " + std::to_string(why.size()) + " 가지)" : o;
+}
+
+// 카드의 첫 &변수 — 없으면 빈 글. 낱말이 & 로 시작할 때만 변수다(제목의 「R&D」 · 「A & B」 는 아니다)
+std::string variableIn(const Deck& d, const Block& b) {
+    for (size_t i = b.begin + 1; i < b.end; ++i) {
+        const std::string l = d.lines[i].substr(0, d.lines[i].find('$'));
+        for (size_t p = l.find('&'); p != std::string::npos; p = l.find('&', p + 1)) {
+            size_t z = p + 1;
+            while (z < l.size() && (std::isalnum(static_cast<unsigned char>(l[z])) || l[z] == '_')) ++z;
+            if (z > p + 1 && !std::isdigit(static_cast<unsigned char>(l[p + 1])) && (p == 0 || !std::isalpha(static_cast<unsigned char>(l[p - 1])))) return l.substr(p, z - p);
+        }
+    }
+    return std::string();
 }
 
 // 이 명령이 쓴 하중 파일인가 — 첫 줄의 표지로 안다
@@ -301,6 +315,10 @@ int runExportSolver(const std::string& yamlFile, ConsoleOutput& console) {
         for (size_t b = 0; b < model.deck.blocks.size(); ++b)
             if (model.deck.blocks[b].keyword == "*CONTROL_TERMINATION" || model.deck.blocks[b].keyword == "*CONTROL_TIMESTEP") led->drop(static_cast<int>(b), modelOnlyWhy(model));
     why = writer->plan(*led);
+    if (!target->keepsCards && !target->meshOnly)      // 옮긴 카드에 변수가 있으면 그 칸은 읽지 못했다(이 판은 *PARAMETER 를 풀지 않는다)
+        for (size_t b = 0; b < model.deck.blocks.size(); ++b)
+            if (const auto& e = led->entries()[b]; e.wrote && (e.cls == Cls::Exact || e.cls == Cls::Approx))
+                if (const std::string v = variableIn(model.deck, model.deck.blocks[b]); !v.empty()) led->mark(static_cast<int>(b), Cls::Dropped, "변수 참조(" + v + ")가 있는 카드다 — 이 판은 변수를 풀지 않아 그 칸을 읽지 못했다");
     led->close();
     console.header(std::string("Export for ") + target->label + ": " + Platform::getFilename(c.model));
     console.info(std::to_string(model.nodes.size()) + " nodes, " + std::to_string(model.elems.size()) + " elements, " + std::to_string(model.parts.size()) +

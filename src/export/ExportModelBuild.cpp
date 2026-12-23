@@ -839,6 +839,12 @@ bool Builder::readMesh(std::string& why) {
     for (const Elem& e : m.elems) if (e.pid > 0 && !m.parts.count(e.pid)) { Part p; p.id = e.pid; m.parts.emplace(e.pid, p); }
     readOther();
     readSets();
+    std::map<std::pair<int, int>, size_t> loose;              // (블록, PID) → *PART 카드가 없는 파트의 요소 수
+    for (const Elem& e : m.elems) if (e.pid > 0 && carriesMaterial(e.family) && m.parts.at(e.pid).block < 0) ++loose[{e.block, e.pid}];
+    // 메시뿐인 덱(파트 · 섹션 · 재질 카드가 하나도 없다)이면 잃은 것이 없다
+    const bool meshDeck = std::none_of(m.deck.blocks.begin(), m.deck.blocks.end(), [](const Block& b) { return b.keyword.rfind("*PART", 0) == 0 || b.keyword.rfind("*SECTION_", 0) == 0 || b.keyword.rfind("*MAT_", 0) == 0; });
+    for (const auto& [at, n] : loose)
+        mark(at.first, meshDeck ? Cls::Exact : Cls::Dropped, (meshDeck ? "" : kDeckFault) + std::string("*PART 카드가 덱에 없는 요소 ") + std::to_string(n) + " 개(PID " + std::to_string(at.second) + ") — 재질과 섹션 없이 냈다", true, true);
     return true;
 }
 
