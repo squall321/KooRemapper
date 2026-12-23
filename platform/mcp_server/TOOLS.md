@@ -238,7 +238,7 @@ StepForge 에 묶인 앞 세션의 이월 파생(POST /sessions/{id}/derive — 
 
 | 도구 | 인자 | REST | 설명 |
 |---|---|---|---|
-| `auto_changes` | since?, limit? | GET /auto/changes | 바뀐 세션(덱)을 쪽 커서로 끝까지 — subject{project · revision(세션 칸 · 비면 null) · refs{dynaforge: 세션 id}} · links.step_forge · inputs(sha256) · ready.deck_ready · ready.final(이월 파생 초안이면 false) · lineage(파생 세션만) |
+| `auto_changes` | since?, limit? | GET /auto/changes | 바뀐 세션(덱)을 쪽 커서로 끝까지 — subject{project · revision(세션 칸 · 비면 null) · refs{dynaforge: 세션 id}} · links.step_forge · inputs(sha256) · ready.deck_ready · ready.final(이월 파생 초안이면 false) · ready.main_deck(다른 입력 덱이 부르지 않는 덱이 딱 하나일 때 그 이름 · 아니면 칸이 없다) · lineage(파생 세션만) |
 | `auto_profiles` | — | GET /auto/profiles | 전각도 낙하 profile 둘(Fibonacci 162 · 26) · cost · criteria_source(요청의 campaign_id — 캠페인 기준값) · service_identity(제출 계정 있나) |
 | `auto_check` | subject, profile, upstream?, campaign_id? | POST /auto/check | 읽기만 — missing: project_key · revision · input(덱 하나 · *INCLUDE) · infra(stcx 꺼짐 · 공유 폴더 SH-01 · 02 전) · permission(제출 계정 없음) · campaign(판정 캠페인이 없거나 못 본다) |
 | `auto_submit` | subject, profile, idem_key, upstream?, campaign_id? | POST /auto/submit | 같은 idem_key 면 같은 run_ref(created false — subject · profile · campaign_id 가 달라도 처음 낸 실행 그대로, 판정 캠페인을 바꾸려면 새 idem_key) · 덱을 제출 계정 소유 실행 세션에 복사 → stcx → 후처리 예약 → sphere 리포트 · stcx 권한 관문(`plat:smarttwin` · `KOORM_STCX_REQUIRE_PLAT`) 밖이다 — 제출 계정(서비스 신원) 명의로 내며 켜져 있어도 막지 않는다(12-03 결정 「자동 파이프라인은 빼고 문서로」) |
