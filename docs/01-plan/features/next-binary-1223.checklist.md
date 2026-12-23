@@ -1,0 +1,20 @@
+# 다음 바이너리 판 체크리스트(12-23 착수)
+
+통합 가지 `integrate-1223`. 규칙은 결함마다 재현 먼저 · 시험 먼저 · 변이 · 말뭉치 대조 · 적대적 검토다.
+
+## 짓기
+- [x] 말없이 틀린 덱 여덟(`next-silent-1223`) — `*END` 없는 덱 · `merge` 음수 부피와 두께 셸 · `ale` 겹침 · `strip` 뒤 셈 · CNRB CMO 실수 · `SEGMENT_GENERAL` · `*INCLUDE ±`
+- [x] 동적 이완 넷 · 파트 지정 · 임시 덱 · ITYP 0 보간 구속 · `matdb` 겹친 제목 · `*END` 뒤 줄 · 굽은 셸 질량(`next-relax-1223`)
+- [x] `refine` 의 쐐기 · 피라미드 · 사면체 1:3(`refine-split-1222`)과 검토 결함 열
+- [ ] `refine` — 응집층은 면 방향으로만 · 면 하중과 면 묶음도 나누기 · 파트를 안 적은 단계와 인클루드 파트 · 두 줄 두께 셸
+- [ ] `load select: tied` 는 제 파트 쪽만 · 바이너리 경고를 작업 경고로 · 이월 적용의 `new_part_velocity`
+- [ ] 첫 걸음에서 새로 찾은 결함(`merge` · `ale` · `restack` · `offset` · `replace` · `map` · 이완)
+- [ ] 솔버 내보내기 재검토의 고침(`export-int-1222`)
+
+## 검토와 올리기
+- [ ] 통합 가지에 모두 합치기 · 도움말 · 카탈로그 · 설명서
+- [ ] 적대적 검토와 고침
+- [ ] 말뭉치 대조(rc 가 바뀐 덱 · 산출이 바뀐 덱을 까닭별로)
+- [ ] 단위 · 전체 회귀(TetGen 켬 · 끔) · 백엔드 · 콘솔
+- [ ] 호환 빌드 · dev · 스모크 여섯 · Drive
+- [ ] cae00 문서 · 알림(포털 · StepForge · pyKooCAE · SmartTwinMCP)
