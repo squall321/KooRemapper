@@ -44,7 +44,7 @@ TypeName typeOf(const Elem& e, int elform, bool isExplicit) {
         case Shape::Wedge6:
             if (tshell) return {"SC6R", elform == 1};
             if (elform == 21 || elform == -21 || elform == 22 || elform == 19 || elform == 20) return {"COH3D6", elform == 21};
-            return {"C3D6", elform == 15};
+            return {"C3D6", elform == 15 && !isExplicit};                     // 두 점 적분(Vol_I 3509) — Abaqus/Explicit 의 C3D6 은 한 점 + 모래시계 제어다(UG 28.1.4)
         case Shape::Pyr5:   return {"C3D5", false};
         case Shape::Tet4:   return {"C3D4", elform == 10};
         case Shape::Tet10:  return elform == 17 || isExplicit ? TypeName{"C3D10M", false} : TypeName{"C3D10", false};
