@@ -5058,7 +5058,7 @@ operations:
   둡니다(이완만 도는 덱). 덱에 이미 이완 카드가 있으면 그 카드를 쓰되, 이완을 끄는 값(IDRFLG 0 · 빈 칸 · -999)이면 그 칸만 1 로 바꾸고 경고 한 줄을 냅니다.
   2026-12-23 전에는 IDRFLG 0(Vol_I — Not active)으로 적고 덱의 꺼진 카드도 그대로 두어, SIDR 1 · 2 곡선이 없는 덱은 이완이 돌지 않았습니다(종료 코드 0).
   회귀 `test_control_blank_card.py`.
-- **응력 누적**: 동일 요소에 여러 오퍼레이션 적용 시 응력 합산(`std::map` 기반)
+- **응력 누적**: 동일 요소에 여러 오퍼레이션 적용 시 응력 합산(`std::map` 기반). 그 요소를 뒤 단계가 지우면 종료 코드 1(아래 「초기 응력을 낸 요소를 …」)
 - **앞 op 이 옮긴 절점 자리(2026-12-05 · δ8a M7)**: 뒤 op 은 절점 자리를 늘 **지금 자리**(앞 op 이 옮긴 자리)로 읽습니다 — squeeze · bend ·
   indent · fillet · warpage(deform) · update 가 옮긴 뒤의 split · refine · convert(중간절점) · disconnect(사본) · restack · wrap · rbe · IGA · 다음
   squeeze 가 모두 같습니다(앞 산출 덱에 돌린 것과 같은 자리). 이 전 판은 여러 op 이 주 덱 원 자리만 읽어 squeeze 둘을 이으면 첫 squeeze 의 옮김이
@@ -5102,6 +5102,13 @@ operations:
   덱을 종료 코드 0 으로 냈습니다(되읽기 `info --strict` 종료 코드 1). 실물 assemble 설정 194 에 새로 막힌 것은 없고, 덱 말뭉치(저장소 339 · `/data`
   554)에 `split`(divisions 2)을 돌리면 29 덱이 새로 종료 코드 1(초기 응력 `*INITIAL_STRESS_SOLID` 28 — 26 은 인클루드의 dynain · 초기 변형률 1)
   이고 2 덱은 목록을 자식 번호로 바꿉니다. 회귀 `test_split_fillet_removed_refs.py`(Q · 19 항 — Q-14 는 결정 Q1 밖의 보수 규칙).
+- **초기 응력을 낸 요소를 뒤 단계가 지우면(2026-12-23)**: 같은 `assemble` 안에서 squeeze · bend · indent · warpage · formstrain · wrap · replace 가
+  초기 응력을 낸 요소를 뒤의 refine · split · fillet(야코비안 고침) · restack · merge · replace · strip(`*ELEMENT_*`)이 지우면 종료 코드 1 입니다(덱도
+  dynain 도 쓰지 않습니다) — `refine: 이 단계가 지운 요소 8 개(첫 EID 1)에 같은 실행의 앞 단계(squeeze)가 낸 초기 응력이 있다 — …`. 응력을 새
+  요소에 나눠 주지는 않으므로 **나누는(지우는) 단계를 응력을 내는 단계보다 앞에** 두십시오. 이 전 판은 `*INITIAL_STRESS_*` 가 지운 요소 번호를 그대로
+  가리키는 dynain 을 종료 코드 0 으로 냈습니다(두 걸음이면 refine · split 은 그 카드를 보고 종료 코드 1). restack · merge 에 `pid_refs: warn` 을 주면
+  두 걸음과 같게 `[WARN]` 한 줄만 내고 그 응력을 그대로 씁니다(덱에서 손으로 고칠 것). 요소 번호를 그대로 두는 disconnect · convert · elform 과, 응력이
+  없는 파트를 나누는 것은 막지 않습니다. 회귀 `test_results_on_removed_elements.py`.
 - **정의되지 않은 절점(2026-12-14 · 11차 검토 D2)**: split · refine · convert(hex20 · tet10 · quad8 · tria6) · elform 올림(16 · 17 · 23 · 셸 23 · 24)은
   대상 요소의 절점 자리(지금 자리 — 앞 op 이 더하거나 옮긴 절점 포함)에서 새 절점(자식 · 중간절점)의 자리를 셈합니다. 대상 요소가 덱에 정의되지
   않은 절점을 가리키면 짐작하지 않고 종료 코드 1 입니다(출력 없음) — `` [ERROR] refine: 대상 요소가 정의되지 않은 절점 8 개를 가리킨다(첫째 절점 9 ·

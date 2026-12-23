@@ -79,6 +79,10 @@ public:
     //   settleNodes — 옮긴 주 덱 절점의 자리를 baseMesh_ 에도 적는다(뒤 처리가 메시로 자리를 읽어도 두 걸음과 같다 · 2026-12-23). deck_variants 는 baseMesh_
     //   를 옮기기 전 기준으로 쓰므로 끈다
     void noteOpFinished(const std::string& label, bool settleNodes = true);
+    // ★지금 끝난 처리(opName)가 지운 요소에 앞 처리의 초기 응력이 있으면 errorMessage_ · true(rc 1 — 2026-12-23). 두 걸음이면 뒤 걸음이 그 응력 카드를
+    //   보고 멈추는데 한 번에 돌리면 결과가 덱 줄이 아니라 accumulatedResults_ 에 있어 없는 요소를 가리키는 dynain 을 냈다. 응력을 자식에게 나눠 주지는 않는다.
+    //   warnOnly — 그 처리가 pid_refs: warn(restack · merge)이면 두 걸음과 같게 [WARN] 만 내고 false
+    bool resultsOnRemovedElements(const std::string& opName, bool warnOnly);
     // 단독 op 이 쓰기 전에 제 이름을 단다 — 옮기는 op 관문(B3 · includeMovesRefused)이 noteOpFinished 가 이름 붙이지 않은 옮김을 이 이름으로 말한다
     void setOpLabel(const std::string& label) { opLabel_ = label; }
     // flatten_includes 키가 없는 단독 op(stackwrap) — B3 · B2 글 꼬리를 「닫힘을 펼친 한 파일을 주십시오(strip 의 flatten_includes: true 로 펼친다)」 로(12차 RD C3)
@@ -491,6 +495,8 @@ private:
 
     // Dynain accumulation
     std::vector<ElementResult> accumulatedResults_;
+    std::vector<std::pair<size_t, std::string>> resultsBy_;   // (그 처리가 끝난 때의 결과 수, 처리 이름) — 결과를 낸 처리(noteOpFinished)
+    std::set<int> resultsLeft_;                               // pid_refs: warn 으로 말하고 둔 결과의 지운 요소 — 뒤 처리의 이름으로 다시 말하지 않는다
 
     // ID management
     int maxNodeId_;

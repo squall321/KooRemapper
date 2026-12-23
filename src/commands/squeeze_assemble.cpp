@@ -818,6 +818,10 @@ int runAssemble(const std::string& configFile, const ConsoleOutput& console, boo
             ok = true;   // 아무것도 바꾸지 않는다 — 읽은 덱이 쓰기 경로를 그대로 지나간다
         }
 
+        // 이 처리가 지운 요소에 앞 처리의 초기 응력이 남으면 멈춘다(두 걸음과 같은 rc 1 · pid_refs: warn 이면 두 걸음처럼 경고만 — 2026-12-23)
+        const bool refsWarn = (op.type == AssemblyOperation::RESTACK && op.restack.pidRefs == "warn") ||
+                              (op.type == AssemblyOperation::MERGE && op.merge.pidRefs == "warn");
+        if (ok && assembler.resultsOnRemovedElements(asm_opLabel(op), refsWarn)) ok = false;
         if (!ok) return failRun((op.partNote.empty() ? "" : op.partNote + " — ") + assembler.getErrorMessage());
         // ★이 처리가 더한 요소 · 차수를 바꾼 요소에 이름을 단다 — 뒤 처리가 그것을 못 읽으면 그 이름으로 거절한다(사용자 결정 F2-2 · 2026-12-05)
         assembler.noteOpFinished(asm_opLabel(op));

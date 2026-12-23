@@ -953,11 +953,45 @@ void ModelAssembler::noteOpFinished(const std::string& label, bool settleNodes) 
             if (inclNodes_.pos.count(nid)) movedBy_.emplace(nid, label);
         }
     for (int nid : dupRead_) movedBy_.emplace(nid, label);   // 겹친 번호를 읽은 처리(Q4)
+    if (accumulatedResults_.size() > (resultsBy_.empty() ? 0 : resultsBy_.back().first)) resultsBy_.push_back({accumulatedResults_.size(), label});
     // ★옮긴 자리를 메시에도(2026-12-23) — 면 고르기(load · boundary · rbe) · contact 의 맞닿음 찾기 · formstrain 의 곡률은 baseMesh_ 의 절점을 바로 읽어,
     //   squeeze · bend 뒤에 옮기기 전 넓이 · 법선 · 거리로 셈했다(rc 0). 이제 어느 op 이 어느 길로 읽어도 앞 산출을 다음 base_model 로 준 것과 같다
     if (settleNodes)
         for (const auto& [nid, pos] : modifiedNodePositions_)
             if (Node* n = baseMesh_.getNode(nid)) n->position = pos;
+}
+
+bool ModelAssembler::resultsOnRemovedElements(const std::string& opName, bool warnOnly) {
+    // 있는 요소 — 덱의 지우지 않은 요소와 앞 처리가 더한 요소(살아 있는 것뿐). disconnect full 은 지우고 같은 번호로 다시 넣으므로 지운 목록만 보면 안 된다
+    std::unordered_set<int> added;
+    bool built = false;
+    std::set<int> gone;
+    std::set<std::string> ops;
+    for (size_t i = 0; i < accumulatedResults_.size(); ++i) {
+        const int eid = accumulatedResults_[i].elementId;
+        if (!accumulatedResults_[i].isValid || (baseMesh_.elements.count(eid) && !removedElementIds_.count(eid)) || resultsLeft_.count(eid)) continue;
+        if (!built) {
+            for (const auto& ae : addedElements_) added.insert(ae.id);
+            for (const auto& se : addedShellElements_) added.insert(se.id);
+            built = true;
+        }
+        if (added.count(eid)) continue;
+        gone.insert(eid);
+        for (const auto& [end, by] : resultsBy_) if (i < end) { ops.insert(by); break; }
+    }
+    if (gone.empty()) return false;
+    std::string by;
+    for (const auto& o : ops) by += (by.empty() ? "" : " · ") + o;
+    const std::string what = opName + ": 이 단계가 지운 요소 " + std::to_string(gone.size()) + " 개(첫 EID " + std::to_string(*gone.begin()) +
+                             ")에 같은 실행의 앞 단계(" + by + ")가 낸 초기 응력이 있다 — 그대로 쓰면 *INITIAL_STRESS 가 없는 요소를 가리킨다. 그 응력을 새 요소에 나눠"
+                             " 주지는 않으니 " + opName + " 단계를 응력을 내는 단계(" + by + ")보다 앞에 두십시오";
+    if (warnOnly) {
+        infoMessages.push_back("  [WARN] " + what + " — pid_refs: warn 이라 멈추지 않고 그 응력을 그대로 씁니다");
+        resultsLeft_.insert(gone.begin(), gone.end());
+        return false;
+    }
+    errorMessage_ = what + " — 출력 파일을 쓰지 않았습니다";
+    return true;
 }
 
 bool ModelAssembler::chainRefused(const std::string& opName, const std::vector<int>& pids, unsigned addedKinds, unsigned orderKinds) {
