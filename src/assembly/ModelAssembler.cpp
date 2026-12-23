@@ -9747,6 +9747,7 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
         return newId;
     };
     size_t midNodesBefore = edgeMidNodeMap_.size();
+    std::string elformSaid;   // 섹션을 실제로 바꿨을 때만 「, ELFORM -> N」(elform 의 올림은 elform 이 따로 말한다)
 
     // --- TET4 → TET10 ---
     if (op.convertType == "tet10") {
@@ -9787,11 +9788,11 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
                 t[4 + k] = getOrCreateMidNode(n[static_cast<size_t>(E[k].first)], n[static_cast<size_t>(E[k].second)]);
             tet10Elements_[eid] = t;
         }
-        if (!convertKeepSection_ && !setPartsSectionElform(targetParts, 0, elform, convertWho)) return false;   // elform 의 올림이면 elform 이 파트마다 정한다(G1-1)
+        if (!convertKeepSection_ && !setPartsSectionElform(targetParts, 0, elform, convertWho, &elformSaid)) return false;   // elform 의 올림이면 elform 이 파트마다 정한다(G1-1)
         tet10ConvertedCount_ = static_cast<int>(targets.size());
         infoMessages.push_back("  TET10: converted " + std::to_string(tet10ConvertedCount_) +
             " elements, added " + std::to_string(edgeMidNodeMap_.size() - midNodesBefore) +
-            " mid-edge nodes, ELFORM -> " + std::to_string(elform) + alreadyNote);
+            " mid-edge nodes" + elformSaid + alreadyNote);
     }
     // --- HEX8 → HEX20 ---
     else if (op.convertType == "hex20") {
@@ -9848,11 +9849,11 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
                 h[8 + k] = getOrCreateMidNode(n[static_cast<size_t>(E[k].first)], n[static_cast<size_t>(E[k].second)]);
             hex20Elements_[eid] = h;
         }
-        if (!convertKeepSection_ && !setPartsSectionElform(targetParts, 0, elform, convertWho)) return false;   // elform 의 올림이면 elform 이 파트마다 정한다(G1-1)
+        if (!convertKeepSection_ && !setPartsSectionElform(targetParts, 0, elform, convertWho, &elformSaid)) return false;   // elform 의 올림이면 elform 이 파트마다 정한다(G1-1)
         hex20ConvertedCount_ = static_cast<int>(targets.size());
         infoMessages.push_back("  HEX20: converted " + std::to_string(hex20ConvertedCount_) +
             " elements, added " + std::to_string(edgeMidNodeMap_.size() - midNodesBefore) +
-            " mid-edge nodes, ELFORM -> " + std::to_string(elform) + alreadyNote);
+            " mid-edge nodes" + elformSaid + alreadyNote);
     }
     // --- QUAD4 → QUAD8 · TRIA3 → TRIA6 ---
     // ★사각 · 삼각이 섞인 파트는 둘 다 올린다(사용자 결정 F4-1 (가) · 2026-12-09 — elform 23 · 24 와 같다 · Vol_I 「Shell formulations 23 (quad)
@@ -9931,11 +9932,11 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
         }
         std::set<int> secParts = targetParts;
         secParts.insert(otherParts.begin(), otherParts.end());
-        if (!convertKeepSection_ && !setPartsSectionElform(secParts, 1, elform, convertWho)) return false;   // elform 의 올림이면 elform 이 파트마다 정한다(G1-1)
+        if (!convertKeepSection_ && !setPartsSectionElform(secParts, 1, elform, convertWho, &elformSaid)) return false;   // elform 의 올림이면 elform 이 파트마다 정한다(G1-1)
         (quadFirst ? quad8ConvertedCount_ : tria6ConvertedCount_) = static_cast<int>(prim.size());
         infoMessages.push_back("  " + tag + ": converted " + std::to_string(prim.size()) +
             " elements, added " + std::to_string(edgeMidNodeMap_.size() - midNodesBefore) +
-            " mid-edge nodes, ELFORM -> " + std::to_string(elform) + alreadyNote);
+            " mid-edge nodes" + elformSaid + alreadyNote);
         if (!other.empty()) {
             std::set<int> mixed;
             for (const auto& [eid, elem] : other) { (void)eid; mixed.insert(elem->partId); }
@@ -9954,15 +9955,69 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
     return true;
 }
 
-bool ModelAssembler::setPartsSectionElform(const std::set<int>& pids, int kind, int elform, const std::string& opName) {
+std::map<int, std::string> ModelAssembler::includePartFiles() const {
+    std::map<int, std::string> out;
+    for (const auto& f : incl_.files) for (int p : partCardPids(f.lines)) out.emplace(p, f.path);
+    return out;
+}
+
+bool ModelAssembler::setPartsSectionElform(const std::set<int>& pids, int kind, int elform, const std::string& opName, std::string* said) {
     // 대상 밖 파트와 나눠 쓰는 섹션이면 대상 파트만 사본으로 옮긴다(사용자 결정 G2 · 2026-12-06 — 예전엔 나눠 쓰는 대상 밖 파트도 함께 바뀌었다:
     //   convert 는 그 파트의 1차 요소를 2차 ELFORM 아래 두었다)
     if (!moveToSectionCopies(pids, opName, true)) return false;
     auto& mp = kind == 0 ? solidSectionElforms_ : kind == 1 ? shellSectionElforms_ : tshellSectionElforms_;
+    // 쓰기가 고치는 섹션 — 주 덱의 맨 섹션과 이 실행이 지은 사본. 그 밖이면 요소만 바뀌므로 까닭을 모아 멈춘다(2026-12-23 — 예전엔 「ELFORM -> 23」 이라
+    //   말하고 섹션은 그대로 둔 덱을 rc 0 으로 냈다)
+    std::set<int> editable;
+    for (const auto& es : cur_elformSections(rawLines_)) if (es.kind == kind) editable.insert(es.secid);
+    for (const auto& cp : sectionCopies_) if (cp.kind == kind) editable.insert(cp.secid);
+    const auto inclPart = includePartFiles();
+    const auto mainSecs = cur_scanSectionIds(rawLines_);
+    const auto mainPids = partCardPids(rawLines_);
+    std::string away, locked, none;   // 인클루드에만 있다 · 고쳐 쓰는 꼴이 아니다 · 덱에 없다
+    bool set = false;
     for (int pid : pids) {
+        const std::string who = "PID " + std::to_string(pid);
         auto it = baseMesh_.parts.find(pid);
-        if (it != baseMesh_.parts.end() && it->second.sectionId > 0) mp[it->second.sectionId] = elform;
+        const int sec = it == baseMesh_.parts.end() ? 0 : it->second.sectionId;
+        if (sec > 0 && editable.count(sec)) { mp[sec] = elform; set = true; continue; }
+        std::string file, kw;
+        bool already = false;
+        if (sec > 0) {
+            if (auto m = mainSecs.find(sec); m != mainSecs.end()) kw = m->second;
+            for (const auto& b : addedKeywordBlocks_)   // 같은 실행의 앞 op 이 지은 섹션(disconnect full 의 PERI)
+                if (kw.empty()) if (const auto ids = cur_scanSectionIds(ma_blockLines(b)); ids.count(sec)) kw = ids.at(sec);
+            for (const auto& f : incl_.files) {
+                if (!kw.empty() || !file.empty()) break;
+                if (!cur_scanSectionIds(f.lines).count(sec)) continue;
+                file = f.path;
+                for (const auto& es : cur_elformSections(f.lines)) already = already || (es.secid == sec && es.kind == kind && es.ef == elform);
+            }
+            if (already) { set = true; continue; }   // 인클루드의 섹션이 이미 그 ELFORM 이다 — 고칠 것이 없다
+        } else if (it == baseMesh_.parts.end() && std::find(mainPids.begin(), mainPids.end(), pid) != mainPids.end()) {
+            kw = "*PART_COMPOSITE";                  // 섹션 번호 없이 *PART 카드가 ELFORM 을 든다(리더의 파트 표에 없다)
+        } else if (auto f = inclPart.find(pid); f != inclPart.end()) {
+            file = f->second;
+        }
+        const std::string what = who + (sec > 0 ? " 의 섹션(SECID " + std::to_string(sec) + ")" : " 의 *PART 카드");
+        if (!file.empty()) away += (away.empty() ? "" : " · ") + what + " 「" + file + "」";
+        else if (!kw.empty()) locked += (locked.empty() ? "" : " · ") + (sec > 0 ? what + " — " + kw : who + " — " + kw);
+        else none += (none.empty() ? "" : ", ") + std::to_string(pid);
     }
+    if (!away.empty() || !locked.empty()) {
+        errorMessage_ = opName + ": ELFORM 을 " + std::to_string(elform) + " 으로 바꿀 수 없는 파트가 있다 — ";
+        if (!away.empty())
+            errorMessage_ += "인클루드에만 있다: " + away + " (고쳐 쓰는 op 은 주 덱만 고친다). 두 길이 있다 — `flatten_includes: true` 로 펼치거나, 그 *PART 와 섹션 카드를 주 덱으로 옮긴다";
+        if (!locked.empty())
+            errorMessage_ += std::string(away.empty() ? "" : " / ") + "고쳐 쓰는 섹션(맨 *SECTION_SOLID · *SECTION_SHELL · *SECTION_TSHELL)이 아니다: " + locked +
+                             ". 그 파트를 빼고(target_pid) 돌리거나 맨 섹션으로 바꾼 덱으로 돌리십시오";
+        errorMessage_ += ". 그대로 쓰면 요소만 바뀌고 섹션은 옛 ELFORM 이다 — 출력 파일을 쓰지 않았습니다";
+        return false;
+    }
+    if (!none.empty())
+        infoMessages.push_back("  [WARN] " + opName + ": PID " + none + " 의 *PART · 섹션 카드가 덱에 없어 ELFORM 을 적지 못했다 — 이 조각을 담는 덱의 섹션을 ELFORM " +
+                               std::to_string(elform) + " 으로 두십시오");
+    if (said) *said = set ? ", ELFORM -> " + std::to_string(elform) : std::string();
     return true;
 }
 
@@ -11308,18 +11363,24 @@ bool ModelAssembler::applyElform(const ElformOperation& op) {
 
     // Collect target parts — target_pids 목록은 한 번에 받는다(2026-12-06 · G2 — 나눠 쓰는 섹션의 「모두 바뀐다」 를 보려면 대상 전체가 한 처리여야 한다)
     std::vector<int> targetParts;
+    std::set<int> cardless;   // 요소는 주 덱에 있는데 *PART 카드를 주 덱에서 못 읽은 파트(인클루드 안 · *PART_COMPOSITE · 조각 덱) — 건너뛴다고 말한다
+    const auto inclPart = includePartFiles();
     if (op.targetPid == 0 && op.targetPids.empty()) {
         for (const auto& [pid, part] : baseMesh_.parts) {
             targetParts.push_back(pid);
         }
         targetParts.insert(targetParts.end(), newParts.begin(), newParts.end());
         std::sort(targetParts.begin(), targetParts.end());   // 두 걸음의 파트 차례(PID 차례)
+        for (const auto& [eid, e] : baseMesh_.elements)
+            if (!removedElementIds_.count(eid) && !baseMesh_.parts.count(e.partId)) cardless.insert(e.partId);
     } else {
         std::set<int> seen;
         for (int pid : op.targetPid > 0 ? std::vector<int>{op.targetPid} : op.targetPids) {
             if (pid <= 0 || !seen.insert(pid).second) continue;
             if (baseMesh_.parts.find(pid) == baseMesh_.parts.end() && !newParts.count(pid)) {
-                errorMessage_ = "elform: part " + std::to_string(pid) + " not found";
+                errorMessage_ = inclPart.count(pid) ? "elform: PID " + std::to_string(pid) + " 의 *PART 카드가 인클루드 「" + inclPart.at(pid) + "」 안에 있다" +
+                                                          ma_flattenHint() + " — 출력 파일을 쓰지 않았습니다"
+                                                    : "elform: part " + std::to_string(pid) + " not found";
                 return false;
             }
             targetParts.push_back(pid);
@@ -11388,6 +11449,8 @@ bool ModelAssembler::applyElform(const ElformOperation& op) {
         if (!skipWhy.count(why)) skipOrder.push_back(why);
         skipWhy[why].push_back(pid);
     };
+    for (int pid : cardless)
+        skip(pid, inclPart.count(pid) ? "*PART 카드가 인클루드 「" + inclPart.at(pid) + "」 안에 있다" : std::string("*PART 카드에서 섹션 번호를 읽지 못했다(*PART_COMPOSITE 이거나 카드가 없다)"));
     for (int pid : targetParts) {
         const bool fresh = newParts.count(pid) > 0;   // 앞 op 이 지은 새 파트(R4) — 섹션은 덧붙인 블록에서 찾는다
         const std::map<int, int>& kindOf = fresh ? newKind : secKind;
@@ -12052,6 +12115,26 @@ bool ModelAssembler::applyDisconnect(const DisconnectOperation& op) {
         {
             std::set<int> pp;
             for (int eid : targetElems) pp.insert(activeElems.at(eid).pid);
+            // ★*PART 카드가 인클루드에만 있으면 새 섹션을 가리키게 할 수 없다(2026-12-23 — 예전엔 요소만 떼고 페리다이나믹 섹션 없이 rc 0)
+            {
+                const auto inclPart = includePartFiles();
+                const auto fresh = addedPartSections();
+                std::string away, none;
+                for (int p : pp) {
+                    if (baseMesh_.parts.count(p) || fresh.count(p)) continue;
+                    if (auto f = inclPart.find(p); f != inclPart.end()) away += (away.empty() ? "" : " · ") + ("PID " + std::to_string(p)) + " 의 *PART 카드 「" + f->second + "」";
+                    else none += (none.empty() ? "" : ", ") + std::to_string(p);
+                }
+                if (!away.empty()) {
+                    errorMessage_ = "disconnect full: 페리다이나믹 섹션으로 옮길 수 없는 파트가 있다 — 인클루드에만 있다: " + away +
+                                    " (고쳐 쓰는 op 은 주 덱만 고친다). 두 길이 있다 — `flatten_includes: true` 로 펼치거나, 그 *PART 카드를 주 덱으로 옮긴다."
+                                    " 그대로 쓰면 요소만 떼이고 섹션은 옛 것이다 — 출력 파일을 쓰지 않았습니다";
+                    return false;
+                }
+                if (!none.empty())
+                    infoMessages.push_back("  [WARN] disconnect full: PID " + none + " 의 *PART 카드가 덱에 없어 페리다이나믹 섹션(*SECTION_SOLID_PERI)을 짓지 못했다 — "
+                                           "이 조각을 담는 덱에서 그 섹션을 쓰십시오");
+            }
             std::map<int, int> secBefore;
             for (int p : pp) if (auto it = baseMesh_.parts.find(p); it != baseMesh_.parts.end()) secBefore[p] = it->second.sectionId;
             if (!moveToSectionCopies(pp, "disconnect full", false)) return false;

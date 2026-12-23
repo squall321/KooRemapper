@@ -176,7 +176,10 @@ public:
     //   고쳐 쓰므로 옮기지 못한다) 옮긴 절점이 주 덱과 인클루드(또는 인클루드 둘)에 겹치면 errorMessage_ 와 참
     bool includeMovesRefused();
     // 파트들의 섹션 ELFORM 을 정한다(kind 0 = *SECTION_SOLID · 1 = *SECTION_SHELL · 2 = *SECTION_TSHELL) — convert 네 종류 · elform 이 같이 쓴다
-    bool setPartsSectionElform(const std::set<int>& pids, int kind, int elform, const std::string& opName);
+    //   ★고쳐 쓸 수 없는 섹션이면 rc 1(2026-12-23) — *PART · 섹션이 인클루드에만 있거나(파일 이름 · 두 길) 옵션 섹션 · *PART_COMPOSITE 라 ELFORM 을 못
+    //   바꾸면 요소만 올라간 덱이 된다. 덱 어디에도 그 카드가 없는 조각 덱은 [WARN]. said — 바꾼 섹션이 있으면 「, ELFORM -> N」(없으면 빈 글)
+    bool setPartsSectionElform(const std::set<int>& pids, int kind, int elform, const std::string& opName, std::string* said = nullptr);
+    std::map<int, std::string> includePartFiles() const;   // *PART 카드가 인클루드에 있는 PID → 그 파일
     // ★G2(사용자 결정 2026-12-06) — 대상 파트 가운데 대상 밖 파트와 섹션을 나눠 쓰는 것을 새 SECID(인클루드까지 본 가장 큰 번호 다음 · 원 SECID
     //   차례)로 옮긴다. copyBlock 이면 원 묶음(키워드 · 제목 · 나머지 칸 그대로 · SECID 만 새 번호)을 사본으로 짓는다(disconnect full 은 PERI 를
     //   따로 짓는다). 그 섹션을 쓰는 파트가 모두 대상이면 그대로. 사본 · 파트 카드를 못 지으면 errorMessage_ · false
