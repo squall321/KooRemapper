@@ -155,28 +155,6 @@ Mesh KFileReader::readFileWithIncludes(const std::string& filename, std::string*
             *note = "*INCLUDE 를 하나도 읽지 못했다 — 주 덱만 읽었다";
         return readFile(filename);
     }
-    // 폭을 바꾸는 인클루드(`*INCLUDE +`·`*INCLUDE -`)가 있으면 한 폭으로 펼칠 수 없다 — 주 덱만 읽는다
-    auto changesWidth = [](const std::vector<std::string>& L) {
-        for (const auto& l : L) {
-            const size_t g = l.find_first_not_of(" \t");
-            if (!deckscan::isKeywordLine(l)) continue;
-            std::string up = l.substr(g);
-            for (auto& c : up) c = (char)std::toupper((unsigned char)c);
-            if (up.rfind("*INCLUDE", 0) != 0) continue;
-            const size_t sp = up.find_first_of(" \t");
-            const std::string tok = up.substr(0, sp);
-            const std::string rest = sp == std::string::npos ? std::string() : up.substr(sp);
-            if (tok.back() == '+' || tok.back() == '-' || rest.find_first_of("+-") != std::string::npos) return true;
-        }
-        return false;
-    };
-    bool widthMix = changesWidth(mainLines);
-    for (const auto& fl : clo.files) widthMix = widthMix || changesWidth(fl.lines);
-    if (widthMix) {
-        if (note) *note = "*INCLUDE + / *INCLUDE - (그 파일의 칸 폭을 바꾼다)가 있어 인클루드를 펼치지 않고 주 덱만 읽었다";
-        if (complete) *complete = false;
-        return readFile(filename);
-    }
     auto flat = include_closure::flatten(mainLines, at, clo);
     namespace fs = std::filesystem;
     std::error_code ec;

@@ -1126,7 +1126,7 @@ int runCclip(const std::string& yamlFile, ConsoleOutput& console) {
     cc_cw = ccFw >= 20 ? 20 : 10;   // 10 칸 카드의 칸 폭
     // 이 op 은 인클루드를 **실제로 읽는다**(닫힘 전부 — 중첩 포함). 세트·파트·섹션·재질은 위 코퍼스로,
     // 노드·요소는 같은 닫힘을 주 덱과 같은 리더로 센다(2026-10-16 — 예전에는 노드·요소만 이 덱 안이었다).
-    const auto inclReaderMax = KooRemapper::include_closure::readerMax(lines, modelPath, inclClosure);
+    const auto inclReaderMax = KooRemapper::include_closure::readerMax(lines, inclClosure);
     KooRemapper::ids::warnUnsure(console, inclReaderMax.unsure);
     if (!unopenedIncludes.empty()) {
         std::string names;

@@ -1298,7 +1298,7 @@ std::string ModelAssembler::missingPartsWhy(const std::string& opName, const std
     const auto clo = include_closure::read(modelPath, lines);
     for (int p : partCardPids(lines)) left.erase(p);
     for (const auto& f : clo.files) for (int p : partCardPids(f.lines)) left.erase(p);
-    if (!left.empty() && !clo.files.empty()) for (const auto& [p, f] : include_closure::readerMax(lines, modelPath, clo).elemPidFile) { (void)f; left.erase(p); }
+    if (!left.empty() && !clo.files.empty()) for (const auto& [p, f] : include_closure::readerMax(lines, clo).elemPidFile) { (void)f; left.erase(p); }
     if (!left.empty() && !mesh) {   // *PART 카드 없이 요소만 있는 조각 덱
         KFileReader reader;
         try { inMesh(reader.readFile(modelPath)); } catch (const std::exception&) {}
@@ -1692,7 +1692,7 @@ void ModelAssembler::raiseMaxIdsOverIncludes() {
     // 리더로 세는 것(노드·요소·파트·파트의 SECID·재질)과 「단정 못 함」 판정은 정본 한 곳에서 한다 —
     // 단독 발행자(tetremesh·meshfix·cclip)도 같은 것을 쓴다(`include_closure::readerMax`).
     inclNodes_ = include_closure::IncludeNodes{};
-    const auto rm = include_closure::readerMax(rawLines_, baseModelPath_, incl_, &inclNodes_);   // 절점 자리도 같은 걸음에서(B1 · 2026-12-19)
+    const auto rm = include_closure::readerMax(rawLines_, incl_, &inclNodes_);   // 절점 자리도 같은 걸음에서(B1 · 2026-12-19)
     includeElemPidFile_ = rm.elemPidFile;
     maxNodeId_ = std::max(maxNodeId_, rm.node);
     maxElementId_ = std::max(maxElementId_, rm.elem);

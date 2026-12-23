@@ -122,8 +122,10 @@ struct Walker {
 
     // `*INCLUDE` 계열 카드 하나 — `lines[at]` 이 키워드 줄이고 그 파일에서의 줄 번호는 `base + 색인`(0-기반)이다.
     // 이름을 먼저 다 뽑고 나서 따라간다(따라가면 `out.files` 가 늘어 `lines` 가 무효가 될 수 있다).
+    // `sign` 은 이 카드가 든 파일이 받은 폭 부호 — 카드에 제 부호가 없으면 물려준다.
     void card(const std::string& file, const std::vector<std::string>& lines, size_t at, size_t base,
-              size_t depth, const std::string& kw) {
+              size_t depth, const std::string& kw, char sign) {
+        if (const char own = includeSign(lines[at])) sign = own;
         const auto names = namesFrom(lines, at + 1);
         if (kw.rfind("*INCLUDE_PATH", 0) == 0) {
             // 탐색 경로 — 카드를 끌어오지 않는다. `_RELATIVE` 는 입력 파일 위치 기준이고 맨
@@ -131,7 +133,7 @@ struct Walker {
             for (const auto& n : names) searchDirs.push_back(deckscan::joinPath(mainDir, n.name));
             return;
         }
-        if (kw != "*INCLUDE") {
+        if (!isPlainInclude(kw)) {
             const std::string nm = names.empty() ? "" : names[0].name;
             out.notFollowed.push_back({file, base + at + 1, kw, nm, nm.empty() ? "" : resolvePath(nm, mainDir, searchDirs)});
             return;
@@ -179,10 +181,11 @@ struct Walker {
             f.depth = depth + 1;
             f.from = file;
             f.fromLine = base + at + 1;
+            f.sign = sign;
             f.afterLine = base + n.last + 1;
             if (!keepLines) {
                 out.files.push_back(std::move(f));
-                walkStream(in, p, depth + 1);
+                walkStream(in, p, depth + 1, sign);
                 continue;
             }
             std::string l;
@@ -192,7 +195,7 @@ struct Walker {
                 // 데이터 줄로 보여 그 블록(세트 · 접촉 …)을 닫힘 검사가 통째로 못 보았다(2026-11-07 적대적 검토 #2)
                 if (f.lines.empty() && l.size() >= 3 && l.compare(0, 3, "\xEF\xBB\xBF") == 0) l.erase(0, 3);
                 if (!deckscan::isDataLine(l) && deckscan::keywordToken(l) == "*END") break;
-                f.lines.push_back(std::move(l));
+                f.lines.push_back(signedKeyword(l, sign));
             }
             out.files.push_back(std::move(f));
             walk(out.files.size() - 1, depth + 1);
@@ -210,18 +213,18 @@ struct Walker {
             if (kw.empty() || kw[0] != '*') continue;
             if (kw == "*END") return;                       // 이 파일은 여기서 끝난다(179654)
             if (kw.rfind("*INCLUDE", 0) != 0) continue;
-            card(file, linesOf(idx), i, 0, depth, kw);
+            card(file, linesOf(idx), i, 0, depth, kw, idx == kMain ? '\0' : out.files[idx].sign);
         }
     }
 
     // 같은 걸음을 **흘려 읽기**로 — 파일을 담지 않고 `*INCLUDE` 계열 카드 줄만 잠깐 모아 `card` 에 넘긴다.
     // 규칙(이름 · 찾는 차례 · `*END` · 깊이 · 순환)은 `walk` 와 하나다(`card` 를 같이 쓴다).
-    void walkStream(std::istream& in, const std::string& file, size_t depth) {
+    void walkStream(std::istream& in, const std::string& file, size_t depth, char sign) {
         std::vector<std::string> blk;    // [키워드 줄, 그 뒤 줄들…] — 다음 키워드에서 넘긴다
         std::string blkKw;
         size_t blkAt = 0, ln = 0;
         auto flush = [&]() {
-            if (!blk.empty()) card(file, blk, 0, blkAt, depth, blkKw);
+            if (!blk.empty()) card(file, blk, 0, blkAt, depth, blkKw, sign);
             blk.clear();
         };
         std::string l;
@@ -243,6 +246,23 @@ struct Walker {
 };
 
 }  // namespace
+
+bool isPlainInclude(const std::string& token) { return token == "*INCLUDE" || token == "*INCLUDE+" || token == "*INCLUDE-"; }
+
+char includeSign(const std::string& line) {
+    if (!deckscan::isKeywordLine(line)) return '\0';
+    const std::string tok = deckscan::keywordToken(line);
+    if (!isPlainInclude(tok)) return '\0';
+    if (tok.size() > 8) return tok.back();
+    const size_t b = line.find_first_not_of(" \t", 8);   // 1열의 "*INCLUDE" 뒤
+    return b != std::string::npos && (line[b] == '+' || line[b] == '-') ? line[b] : '\0';
+}
+
+std::string signedKeyword(const std::string& line, char sign) {
+    if (!sign || !deckscan::isKeywordLine(line) || isKeywordCardLine(line)) return line;
+    if (keywordFieldWidth(line, 8) == keywordFieldWidth(line, 20)) return line;   // 제 접미사가 폭을 정했다
+    return line.substr(0, line.find_first_of(" \t")) + " " + sign;
+}
 
 // Vol_I 181591 — 로컬 디렉터리(= 주 덱 폴더) 먼저. 못 찾고 이름에 경로가 없을 때만
 // `*INCLUDE_PATH` 디렉터리를 적힌 차례로 본다.
@@ -309,7 +329,7 @@ Closure readPaths(const std::string& mainPath, size_t maxDepth) {
         w.out.unresolved.push_back({mainPath, 0, mainPath, "열 수 없다"});
         return std::move(w.out);
     }
-    w.walkStream(in, mainPath, 0);
+    w.walkStream(in, mainPath, 0, '\0');
     return std::move(w.out);
 }
 
@@ -354,7 +374,7 @@ void inlineInto(std::vector<std::string>& out, const std::vector<std::string>& l
     while (i < lines.size()) {
         const std::string& l = lines[i];
         const std::string kw = deckscan::isDataLine(l) ? std::string() : deckscan::keywordToken(l);
-        if (!kw.empty() && kw[0] == '*' && kw == "*INCLUDE") {
+        if (isPlainInclude(kw)) {
             const size_t card = i + 1;            // 1-기반 — `File::fromLine` 과 같은 자리
             size_t j = i + 1;
             while (j < lines.size()) {
@@ -378,7 +398,6 @@ void inlineInto(std::vector<std::string>& out, const std::vector<std::string>& l
 }  // namespace
 
 void WidthMarks::feed(const std::string& l) {
-    const size_t g = l.find_first_not_of(" \t");
     if (!deckscan::isKeywordLine(l)) return;
     if (!widthSet_) {   // `deckFieldWidth` 와 같은 걸음 — 폭을 말한 첫 `*KEYWORD`, 말이 없으면 표준
         const int w = keywordCardDeckWidth(l);
@@ -388,10 +407,7 @@ void WidthMarks::feed(const std::string& l) {
     if (!deckscan::isKeywordLine(l)) return;   // 아래 둘은 1열 규칙(닫힘의 걸음과 같다)
     const std::string kw = deckscan::keywordToken(l);
     if (kw.rfind("*KEYWORD", 0) == 0) hasKeyword = true;
-    if (kw == "*INCLUDE" && !includeSign) {
-        const size_t b = l.find_first_not_of(" \t", g + 8);          // "*INCLUDE" 뒤
-        if (b != std::string::npos && (l[b] == '+' || l[b] == '-')) includeSign = l[b];
-    }
+    if (!includeSign) includeSign = include_closure::includeSign(l);
 }
 
 std::string widthMixWhy(const WidthMarks& main, const std::vector<std::pair<std::string, WidthMarks>>& files) {
@@ -575,36 +591,10 @@ bool FlatDeck::make(const std::string& mainPath, std::string& why) {
     return true;
 }
 
-ReaderMax readerMax(const std::vector<std::string>& mainLines, const std::string& mainPath, const Closure& c,
-                    IncludeNodes* nodes) {
+ReaderMax readerMax(const std::vector<std::string>& mainLines, const Closure& c, IncludeNodes* nodes) {
     ReaderMax r;
     const int mainFw = deckFieldWidth(mainLines);
-    auto plusMinusCard = [&r](const std::vector<std::string>& lines, const std::string& file) {
-        for (size_t i = 0; i < lines.size(); ++i) {
-            if (deckscan::isDataLine(lines[i]) || deckscan::keywordToken(lines[i]) != "*INCLUDE") continue;
-            const std::string& l = lines[i];
-            const size_t a = l.find_first_not_of(" \t");
-            const size_t b = l.find_first_not_of(" \t", a + 8);          // "*INCLUDE" 뒤
-            if (b != std::string::npos && (l[b] == '+' || l[b] == '-'))
-                r.unsure.push_back(file + ":" + std::to_string(i + 1) + " 의 `*INCLUDE " + l[b] +
-                                   "` — 그 파일의 폭을 바꾼다");
-        }
-    };
     if (c.files.empty()) return r;
-    plusMinusCard(mainLines, mainPath);
-    bool widthChanged = false;   // `*INCLUDE ±` 가 닫힘 어디든 있다 — 어느 파일 폭이 바뀌는지 단정하지 않는다(절점 자리만 — 글은 아래 그대로)
-    if (nodes) {
-        auto scan = [&](const std::vector<std::string>& lines) {
-            for (const auto& l : lines) {
-                if (deckscan::isDataLine(l) || deckscan::keywordToken(l) != "*INCLUDE") continue;
-                const size_t a = l.find_first_not_of(" \t");
-                const size_t b = l.find_first_not_of(" \t", a + 8);
-                if (b != std::string::npos && (l[b] == '+' || l[b] == '-')) widthChanged = true;
-            }
-        };
-        scan(mainLines);
-        for (const auto& f : c.files) scan(f.lines);
-    }
     // ★제 `*KEYWORD` 가 없는 인클루드는 주 덱 폭을 물려받는다(2026-12-19 · 12차 RD 검토 결정 Q2 (가) — FlatDeck(`inlined` · `widthMixWhy`)와 한 규칙 ·
     //   LS-DYNA 는 폭을 주 덱 `*KEYWORD` 로 전체에 정한다). 리더는 파일마다 제 `*KEYWORD` 를 보므로 그런 파일은 주 덱의 `*KEYWORD` 줄을 앞에 붙인
     //   임시 사본으로 읽는다(주 덱이 표준 폭이면 그대로). 예전엔 표준 폭으로 읽어 I10 · LONG 주 덱 아래에서 「폭이 다르다」 로 건너뛰었다
@@ -613,16 +603,15 @@ ReaderMax readerMax(const std::vector<std::string>& mainLines, const std::string
         if (isKeywordCardLine(l)) { mainKw = l; break; }
     for (size_t fi = 0; fi < c.files.size(); ++fi) {
         const auto& f = c.files[fi];
-        plusMinusCard(f.lines, f.path);
         const bool ownKw = hasKeywordCard(f.lines);
-        const int fw = ownKw ? deckFieldWidth(f.lines) : mainFw;
+        const int fw = ownKw && !f.sign ? deckFieldWidth(f.lines) : mainFw;   // 부호를 받은 파일은 키워드 줄마다 폭이 적혀 있다
         if (fw != mainFw)
             r.unsure.push_back(f.path + " — `*KEYWORD` 의 폭(" + std::to_string(fw) + ")이 주 덱(" +
                                std::to_string(mainFw) + ")과 다르다");
         try {
             KFileReader reader;
             Mesh m;
-            if (ownKw || mainFw == 8 || mainKw.empty()) {
+            if (!f.sign && (ownKw || mainFw == 8 || mainKw.empty())) {
                 m = reader.readFile(f.path);
             } else {
                 // 임시 사본은 나만 읽게(0600) O_EXCL 로 먼저 만든다(2026-12-20 · 12차 RD 고침 RD-2 — 예전엔 공용 temp 에 0644 로 덱 본문을 썼다 ·
@@ -650,7 +639,6 @@ ReaderMax readerMax(const std::vector<std::string>& mainLines, const std::string
             }
             if (nodes) {   // 절점 자리(B1 · B2 · B4) — 폭을 단정할 수 있는 파일만
                 if (fw != mainFw) nodes->skipped.push_back({f.path, "폭이 주 덱과 달라 읽지 않는다"});
-                else if (widthChanged) nodes->skipped.push_back({f.path, "`*INCLUDE ±` 가 폭을 바꿔 읽지 않는다"});
                 else
                     for (const auto& [nid, nd] : m.getNodes()) {
                         auto [it, fresh] = nodes->pos.try_emplace(nid, IncludeNodes::P{nd.position.x, nd.position.y, nd.position.z,
@@ -701,7 +689,7 @@ IncludeHit nodesInIncludes(const std::string& mainPath, const std::vector<int>& 
     }
     const Closure clo = read(mainPath, mainLines);
     IncludeNodes inc;
-    if (!clo.files.empty()) (void)readerMax(mainLines, mainPath, clo, &inc);
+    if (!clo.files.empty()) (void)readerMax(mainLines, clo, &inc);
     h.gaps = unreadText(clo, &inc);
     for (int nid : ids) {
         auto it = inc.pos.find(nid);

@@ -14,7 +14,7 @@
 신탁.
   · 마스터 덱의 절점·요소·파트 수 = 같은 기하를 한 파일에 둔 덱의 수
   · 인클루드가 없는 덱은 예전과 같다(저장소 500장 info 출력 — 465장 글자 그대로 · 다른 35장은 모두 인클루드 덱)
-  · 닫힘을 다 못 읽으면 그렇다고 말하고, `*INCLUDE ±`(폭을 바꾸는 인클루드)는 펼치지 않는다
+  · 닫힘을 다 못 읽으면 그렇다고 말하고, `*INCLUDE ±`(폭을 바꾸는 인클루드)는 그 폭으로 읽는다(2026-12-23 — `test_signed_include.py`)
   · `--strict` 의 「없는 노드를 가리키는 요소」는 닫힘을 다 읽었으면 인클루드가 있어도 단정한다
 
 usage: test_reader_include_closure.py <KooRemapper 바이너리>
@@ -112,10 +112,12 @@ def main():
         rc, out = run(binary, d, "info", "master_miss.k")
         check("D-1 일부를 못 읽으면 그렇다고 말한다(읽은 것은 본다)",
               "일부를 못 읽었다" in out and kv(out, "Nodes") == kv(one, "Nodes"), out[-300:])
-        write(os.path.join(d, "master_pm.k"), "*KEYWORD\n*INCLUDE +\nnodes.k\n*INCLUDE\nelems.k\n*END\n")
+        long_nodes = ["".join("%20s" % v for v in (r[:8], r[8:24], r[24:40], r[40:56])) for r in L[ni + 1:nj] if r.strip() and r[0] != "$"]
+        write(os.path.join(d, "nodes_long.k"), "*NODE\n" + "\n".join(long_nodes) + "\n")
+        write(os.path.join(d, "master_pm.k"), "*KEYWORD\n*INCLUDE +\nnodes_long.k\n*INCLUDE\nelems.k\n*END\n")
         rc, out = run(binary, d, "info", "master_pm.k")
-        check("D-2 `*INCLUDE +`(폭을 바꾼다)면 펼치지 않고 주 덱만 읽었다고 말한다",
-              "펼치지 않고 주 덱만" in out and kv(out, "Nodes") == "0", out[-300:])
+        check("D-2 `*INCLUDE +` 의 LONG 절점을 그 폭으로 읽는다 — 절점 · 요소 수와 bbox 가 한 파일 덱과 같다",
+              all(kv(out, k) == kv(one, k) for k in ("Nodes", "Elements", "Max bound")) and "인클루드 2개를 함께 읽었다" in out, out[-300:])
         # 요소가 없는 절점을 가리킨다 — 인클루드에 나뉘어 있어도 닫힘을 다 읽었으면 단정한다
         bad = open(os.path.join(d, "elems.k"), encoding="utf-8").read().splitlines()
         ei = next(i for i, l in enumerate(bad) if l.strip().upper().startswith("*ELEMENT_SOLID"))

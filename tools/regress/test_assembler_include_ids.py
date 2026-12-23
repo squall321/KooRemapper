@@ -26,7 +26,7 @@
   cnrb2spring(고정 대역 — 인클루드의 대역 안 번호를 쪼갠 덱에서도 거절하나) · meshfix(NODE·ELEM, gmsh 있을 때)
 덧붙여 보는 것.
   W 인클루드 `*KEYWORD` 의 폭이 주 덱과 다르면 노드·요소 번호를 단정하지 못한다고 말한다(rc 0)
-  P `*INCLUDE +` 도 같다(그 파일의 폭을 바꾼다 — Vol_I 19350)
+  P `*INCLUDE +` 는 그 파일의 폭을 정하므로(Vol_I 19350) 조용하고, 맨 `*INCLUDE` 와 같은 번호를 낸다(2026-12-23 — 예전엔 단정 못 한다고 했다)
   B 못 읽은 인클루드는 「읽지 않았습니다」를 **한 번** · 이름으로 말하고, 다 읽었으면 조용하다
 
 usage: test_assembler_include_ids.py <KooRemapper 바이너리>
@@ -445,12 +445,14 @@ def main():
               rc == 0 and "단정하지" in out and "x.k" in out, out[-300:])
         x_i10 = blockers(ids, ["mesh"], kw=next(l for l in mesh if l.upper().startswith("*KEYWORD")))
         m, _ = split_and_inline(mesh, x_i10, inc_card="*INCLUDE +")
-        rc, out = go("p", m, {"x.k": "\n".join(x_i10) + "\n"})
-        check("P `*INCLUDE +` 도 단정 못 한다고 말한다(rc 0)",
-              rc == 0 and "단정하지" in out and "*INCLUDE +" in out, out[-300:])
+        rcp, outp = go("p", m, {"x.k": "\n".join(x_i10) + "\n"})
         m, _ = split_and_inline(mesh, x_i10)
         rc, out = go("ok", m, {"x.k": "\n".join(x_i10) + "\n"})
         check("W 폭이 같으면 조용하다", rc == 0 and "단정하지" not in out, out[-300:])
+        same = [open(os.path.join(d, n), encoding="utf-8").read().replace("*INCLUDE +", "*INCLUDE") if rc == rcp == 0 else n
+                for n in ("op.k", "ook.k")]
+        check("P `*INCLUDE +` 는 단정한다 — 조용하고 산출이 맨 `*INCLUDE` 와 같다(rc 0)",
+              rcp == 0 and "단정하지" not in outp and same[0] == same[1], outp[-300:])
         k = next(i for i, l in enumerate(mesh) if l.upper().startswith("*KEYWORD"))
         rc, out = go("b", mesh[:k + 1] + ["*INCLUDE", "gone.k"] + mesh[k + 1:], {})
         check("B 못 읽은 인클루드 — 「읽지 않았습니다」 한 번 · 이름 · rc 0",

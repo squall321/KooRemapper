@@ -468,7 +468,7 @@ TEST(IncludeClosure_readerMax_와_흘려_읽기는_스칼라_절점_번호도_�
         for (std::string l; std::getline(in, l);) mainLines.push_back(l);
     }
     const auto c = include_closure::read(m, mainLines);
-    const auto rm = include_closure::readerMax(mainLines, m, c);
+    const auto rm = include_closure::readerMax(mainLines, c);
     ASSERT_EQ(rm.node, 900);                       // 인클루드의 *NODE 5 와 *NODE_SCALAR 900 의 큰 쪽(주 덱은 부르는 쪽이 센다)
     ASSERT_EQ(scalarNodeMaxIdFile(m), 950);        // 주 덱을 흘려 읽는 판 — 줄을 담지 않는다
     ASSERT_EQ(scalarNodeMaxIdFile(s.put("i10.k", "*KEYWORD I10=Y\n*NODE_SCALAR\n  12345678         1\n*END\n")), 12345678);
@@ -477,4 +477,47 @@ TEST(IncludeClosure_readerMax_와_흘려_읽기는_스칼라_절점_번호도_�
     ASSERT_EQ(scalarNodeMaxIdFile(s.put("i10_bom.k", "\xEF\xBB\xBF*KEYWORD I10=Y\n*NODE_SCALAR\n  12345678         1\n*END\n")),
               12345678);
     ASSERT_EQ(scalarNodeMaxIdFile((s.root / "없다.k").string()), 0);
+}
+
+TEST(IncludeClosure_이름_뒤의_폭_부호는_그_파일의_키워드_줄에_실린다) {
+    // Vol_I 19349-19351 — `*INCLUDE +` · `*INCLUDE+` 는 그 파일의 카드가 LONG, `-` 는 표준이라는 뜻이다(2026-12-23)
+    using include_closure::includeSign;
+    using include_closure::signedKeyword;
+    ASSERT_EQ(includeSign("*INCLUDE +"), '+');
+    ASSERT_EQ(includeSign("*INCLUDE-"), '-');
+    ASSERT_EQ(includeSign("*include   -"), '-');
+    ASSERT_EQ(includeSign("*INCLUDE"), '\0');
+    ASSERT_EQ(includeSign("*INCLUDE_PATH +"), '\0');
+    ASSERT_EQ(includeSign(" *INCLUDE +"), '\0');                    // 1열 규칙
+    ASSERT_EQ(signedKeyword("*NODE", '+'), std::string("*NODE +"));
+    ASSERT_EQ(signedKeyword("*NODE -", '+'), std::string("*NODE -"));   // 제 접미사가 이긴다
+    ASSERT_EQ(signedKeyword("*NODE%", '+'), std::string("*NODE%"));
+    ASSERT_EQ(signedKeyword("*KEYWORD LONG=Y", '-'), std::string("*KEYWORD LONG=Y"));
+    ASSERT_EQ(signedKeyword("*NODE", '\0'), std::string("*NODE"));
+    Scratch s("signed_include");
+    s.put("b.k", "*NODE\n1\n");
+    s.put("a.k", "*INCLUDE\nb.k\n*ELEMENT_SOLID %\n2\n");
+    s.put("c.k", "*NODE\n3\n");
+    const std::string m = s.put("m.k", "*KEYWORD\n*INCLUDE+\na.k\n*INCLUDE\nc.k\n*END\n");
+    std::vector<std::string> mainLines;
+    {
+        std::ifstream in(m);
+        for (std::string l; std::getline(in, l);) mainLines.push_back(l);
+    }
+    const auto c = include_closure::read(m, mainLines);
+    ASSERT_TRUE(c.complete());
+    ASSERT_EQ(c.files.size(), (size_t)3);                            // a.k · b.k(부호를 물려받는다) · c.k(부호 없음)
+    ASSERT_EQ(c.files[0].lines[2], std::string("*ELEMENT_SOLID %"));
+    ASSERT_EQ(c.files[1].sign, '+');
+    ASSERT_EQ(c.files[1].lines[0], std::string("*NODE +"));
+    ASSERT_EQ(c.files[2].sign, '\0');
+    ASSERT_EQ(c.files[2].lines[0], std::string("*NODE"));
+    const auto p = include_closure::readPaths(m);
+    ASSERT_EQ(p.files.size(), (size_t)3);
+    ASSERT_EQ(p.files[1].sign, '+');
+    ASSERT_EQ(p.files[2].sign, '\0');
+    std::vector<std::string> flat;
+    std::string why;
+    ASSERT_TRUE(!include_closure::inlined(mainLines, m, c, flat, why));   // 한 폭으로 펼쳐 쓰지 않는다
+    ASSERT_TRUE(why.find("칸 폭을 바꾼다") != std::string::npos);
 }

@@ -32,6 +32,9 @@ namespace include_closure {
 //   · 이름은 `␣+` 로 **세 줄까지** 잇는다(최대 236자)                                179670-179674
 //   · 인클루드는 중첩된다                                                           179636-179638
 //   · 인클루드 파일 안의 `*END` 는 **그 파일만** 끝낸다                               179654
+//   · 이름 뒤의 `+` · `-`(`*INCLUDE +` · 붙여 쓴 `*INCLUDE+`)는 끌어온 파일의 카드가 모두 LONG(20 칸) · 표준(8 칸)이라는 뜻이다   19349-19351
+//     (2026-12-23 — 그 파일의 키워드 줄마다 제 접미사가 없으면 그 부호를 달아 담는다. 폭을 키워드 줄에서 읽는 소비자가 모두 맞게 읽는다.
+//     예전엔 띄어 쓴 꼴은 주 덱 폭으로 읽어 쓰이는 절점을 고아로 지웠고, 붙여 쓴 꼴은 따라가지 않았다)
 //   · 찾는 순서 — **로컬 디렉터리 먼저**, 못 찾고 이름에 경로가 없으면 `*INCLUDE_PATH`
 //     디렉터리. `_RELATIVE` 는 입력 파일 위치 기준                                     181591-181600
 //   로컬 디렉터리 = **주 덱의 폴더**로 본다(LS-DYNA 는 덱 폴더에서 돈다). 중첩 인클루드도 하위
@@ -90,6 +93,8 @@ struct File {
     size_t depth = 1;                 // 주 덱이 0, 주 덱이 직접 끌어온 파일이 1
     std::string from;                 // 끌어온 파일
     size_t fromLine = 0;              // 그 `*INCLUDE` 카드의 줄(1-기반)
+    char sign = 0;                    // 끌어온 카드의 폭 부호(`+` · `-` · 없으면 0) — 중첩은 바깥의 부호를 물려받는다. `readPaths` 는 줄을 담지 않으니
+                                      // 그 파일을 흘려 읽는 쪽이 키워드 줄마다 `signedKeyword` 를 거친다
     size_t afterLine = 0;             // `from` 에서 이 파일 이름의 **마지막** 줄(1-기반) — 펼칠 때 그 뒤에 넣는다
 };
 
@@ -105,6 +110,13 @@ struct Closure {
     // 닫힘을 **다** 읽었나. 하나라도 못 봤으면 소비자는 「단정 불가」로 다뤄야 한다.
     bool complete() const { return unresolved.empty() && notFollowed.empty() && !depthCut; }
 };
+
+// 맨 `*INCLUDE` 키워드인가 — 폭 부호를 붙여 쓴 `*INCLUDE+` · `*INCLUDE-` 도(`keywordToken` 의 결과를 준다)
+bool isPlainInclude(const std::string& token);
+// 맨 `*INCLUDE` 줄의 폭 부호 — `+`(LONG) · `-`(표준), 없으면 0. 띄어 쓴 꼴과 붙여 쓴 꼴이 같다
+char includeSign(const std::string& line);
+// 부호를 받은 파일의 키워드 줄 — 제 폭 접미사(`+` · `-` · `%`)가 없으면 이름 뒤에 부호를 단다(`*KEYWORD` 는 그대로)
+std::string signedKeyword(const std::string& line, char sign);
 
 // 이름 카드를 모은다 — `lines[i]` 부터 다음 키워드 앞까지. `␣+` 이음은 한 이름으로 붙인다.
 // `$` 주석과 빈 줄은 건너뛴다. 각 이름과 그 첫 줄(0-기반)을 돌려준다.
@@ -215,7 +227,7 @@ private:
 //   · 그 파일 `*KEYWORD` 의 폭이 주 덱과 다르다(리더는 파일마다 자기 `*KEYWORD` 를 본다. LS-DYNA 는 폭을 실행줄·
 //     주 덱 `*KEYWORD` 로 전체에 정하고 `*INCLUDE ±`·키워드 접미사로만 바꾼다 — Vol_I 19343-19353. 인클루드 자신의
 //     `*KEYWORD` 옵션이 먹는지는 매뉴얼에 없다. 실사용 88장에서 갈린 덱 0)
-//   · `*INCLUDE +`·`*INCLUDE -` 카드가 있다(그 파일의 폭을 바꾼다 — Vol_I 19350)
+//     — `*INCLUDE ±` 로 끌어온 파일은 부호가 폭을 정하므로 단정한다(2026-12-23)
 //   · 리더가 그 파일을 읽지 못했다
 struct ReaderMax {
     int node = 0, elem = 0, part = 0, partSection = 0, material = 0;
@@ -226,7 +238,7 @@ struct ReaderMax {
 
 // ★펼치지 않은 인클루드의 절점 자리(2026-12-19 · 12차 RD · 사용자 결정 B1 (가)) — readerMax 가 파일마다 같은 리더로 읽은 메시에서 `*NODE` 를
 //   모은다. 주 덱 요소의 절점이 인클루드에만 있을 때 새 절점 op(split · refine · 차수 올림)이 그 자리로 셈하게 한다 — 쓰기는 주 덱 그대로다.
-//   폭이 주 덱과 다른 파일 · `*INCLUDE ±` 가 있는 닫힘 · 메시로 못 읽은 파일의 절점은 믿지 않는다(skipped — 번호 커서의 「단정 못 함」 과 같은
+//   폭이 주 덱과 다른 파일(`*INCLUDE ±` 는 부호가 폭을 정하므로 읽는다) · 메시로 못 읽은 파일의 절점은 믿지 않는다(skipped — 번호 커서의 「단정 못 함」 과 같은
 //   까닭 · 결정 B2 (가) 「폭이 주 덱과 달라 읽지 않는다」). 같은 번호가 인클루드 둘에 있으면 첫 정의를 두고 겹침에 적는다(결정 B4 (가))
 struct IncludeNodes {
     struct P { double x = 0, y = 0, z = 0; uint32_t file = 0; };   // file — Closure::files 색인
@@ -235,8 +247,7 @@ struct IncludeNodes {
     std::vector<std::pair<std::string, std::string>> skipped;   // 절점을 쓰지 않은 파일과 까닭
 };
 // nodes 를 주면 같은 걸음에서 절점 자리도 모은다(ModelAssembler — 펼치지 않은 닫힘일 때만)
-ReaderMax readerMax(const std::vector<std::string>& mainLines, const std::string& mainPath, const Closure& c,
-                    IncludeNodes* nodes = nullptr);
+ReaderMax readerMax(const std::vector<std::string>& mainLines, const Closure& c, IncludeNodes* nodes = nullptr);
 
 // 주 덱(mainPath)만 읽는 op(단독 squeeze · shellmap · cclip · cnrb2solid · contact)이 절점 ids 가운데 닫힘의 인클루드에 정의된 것을 센다 — 수 · 첫 번호 ·
 //   그 파일(B3 · 검토 결정 Q3 · Q4 — 「옮길 절점 N 개가 인클루드 「f」 안에 정의돼 있다」 · 「절점 N 이 주 덱과 인클루드 「f」 에 둘 다 정의돼 있다」 글에

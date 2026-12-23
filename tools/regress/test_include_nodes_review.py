@@ -23,7 +23,7 @@
   R-1 ★Q1 못 찾은 · _TRANSFORM · 폭이 다른 인클루드 × assemble squeeze · indent · fillet · 단독 applyfold · update → rc 1 · 「<op>: 대상 요소가
       정의되지 않은 절점」 + 까닭 · 출력 없음 / 단독 squeeze(절점 절반이 못 찾은 인클루드) → rc 1 · 같은 꼴 글
   R-2 ★Q2 I10 주 덱 + `*KEYWORD` 없는 I10 인클루드 → split rc 0 · 절점이 주 덱에 있는 덱의 산출과 같다
-      mB1 `*INCLUDE +` 가 있는 닫힘 → rc 1 · 「`*INCLUDE ±` 가 폭을 바꿔 읽지 않는다」
+      mB1 `*INCLUDE +` 의 LONG 절점 → split rc 0 · 표준 폭 인클루드의 산출과 같다(2026-12-23 — 예전엔 「폭을 바꿔 읽지 않는다」 rc 1)
   R-3 ★Q3 shellmap 평면 덱의 절점이 인클루드 → rc 1 · 「shellmap: 옮길 절점 N 개가 인클루드 「…」 안에 정의돼 있다」 · 출력 없음
   R-4 ★Q4 같은 파일 두 번 인클루드 → split rc 1 「… 둘 다 정의돼 있다」 / 겹친 번호를 읽는 indent · formstrain · boundary · contact detect ·
       cnrb2solid · extract_surface · 단독 squeeze · shellmap · cclip → rc 1 「<op>: 절점 N 이 주 덱과 인클루드 「…」 에 둘 다 정의돼 있다」 · 출력 없음
@@ -252,12 +252,13 @@ def main():
               rco == 0 and rci == 0 and tin.elems_of(to) == tin.elems_of(ti) and sorted(nodes_w(ti, 10) + inc_nodes) == sorted(nodes_w(to, 10)),
               (rco, rci, outi[-400:]))
         dp = os.path.join(root, "plus")
-        tin.write(os.path.join(dp, "nodes.k"), ["*KEYWORD"] + tin.NODE + ["*END"])
-        tin.write(os.path.join(dp, "main.k"), ["*KEYWORD", "*INCLUDE +", "nodes.k"] + tin.ELEM + tin.REST + ["*END"])
-        rc, out, text = tin.run(binary, dp, "assemble", body)
-        check("R-2 mB1 `*INCLUDE +` 가 있는 닫힘 · split → rc 1 · 「`*INCLUDE ±` 가 폭을 바꿔 읽지 않는다」 · 출력 없음",
-              rc == 1 and "split: 대상 요소가 정의되지 않은 절점" in out and "`*INCLUDE ±` 가 폭을 바꿔 읽지 않는다" in errs(out) and text is None,
-              (rc, out[-400:]))
+        got = []
+        for card, inc in (("*INCLUDE +", tin.long_nodes()[1:]), ("*INCLUDE", tin.NODE)):
+            tin.write(os.path.join(dp, "nodes.k"), inc)
+            tin.write(os.path.join(dp, "main.k"), ["*KEYWORD", card, "nodes.k"] + tin.ELEM + tin.REST + ["*END"])
+            got.append(tin.run(binary, dp, "assemble", body))
+        check("R-2 mB1 `*INCLUDE +` 의 LONG 절점 · split → rc 0 · 산출이 표준 폭 인클루드와 같다",
+              got[0][0] == got[1][0] == 0 and got[0][2] and got[0][2].replace("*INCLUDE +", "*INCLUDE") == got[1][2], (got[0][0], got[0][1][-400:]))
 
         print("[R-3 Q3 shellmap — 평면 덱 절점이 인클루드]")
         d = prep(root, "shellmap", "shellmap_arc", "arc_flat.k")

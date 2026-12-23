@@ -13,7 +13,7 @@
 - [x] `strip` 으로 `ELEMENT` 를 지운 뒤 `refine` 을 걸면 지운 요소가 셈에 남는다. 뒤 op 전부가 같았다 — strip 이 남은 카드를 다시 읽는다. 3132 변형에서 두 걸음과 다른 것이 새 번호뿐이다.
 - [x] `*CONSTRAINED_NODAL_RIGID_BODY_SPC` 의 CMO 를 실수(2.0)로 적으면 SPC 절점을 놓친다. 절점 표의 갈래 칸(CMO · DOF · IOP · IRCS …)을 한 함수로 읽는다. `restack` 이 DOF 9.0 · -9 의 Card 1 만 빼던 것도 함께 고쳤다.
 - [x] `*SET_SEGMENT_GENERAL` 의 SEG 줄을 `info --strict` 와 `meshfix` 가 읽지 않는다. 정본 표에 넣어 절점을 지우는 op 과 이월 적용도 함께 본다(DSEG 줄도).
-- [ ] `*INCLUDE` 끝에 `+` 가 붙은 꼴.
+- [x] `*INCLUDE` 끝에 `+` 가 붙은 꼴. 띄어 쓴 `*INCLUDE -` 는 `cleanup-nodes` 가 쓰이는 절점을 지웠고(rc 0) `info --strict` 가 거꾸로 답했다. 붙여 쓴 꼴은 따라가지 않았다. 읽는 op 은 그 폭으로 읽고, 한 파일로 펼쳐 쓰는 길은 폭 까닭으로 거절한다. 이름 줄의 ` +` 이음은 이미 맞았다.
 
 ## 2. 동적 이완
 

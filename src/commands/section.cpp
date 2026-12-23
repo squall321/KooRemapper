@@ -195,7 +195,7 @@ bool computeSection(const Config& c, const std::string& deck, int axisPref,
         console.error("요소가 없다 — 이 덱에는 기하가 없다. 빈 그림을 내지 않는다.");
         if (!closureNote.empty()) console.info("  " + closureNote);
         // 리더는 인클루드 닫힘까지 읽는다(2026-10-16). 그래도 요소가 없으면 인클루드를 못 찾았거나(덱이 가리키는
-        // 자리에 없다 · 플랫폼이면 세션에 안 올렸다) `*INCLUDE ±` 라 펼치지 않은 것이다 — 위 안내가 어느 쪽인지 말한다.
+        // 자리에 없다 · 플랫폼이면 세션에 안 올렸다) 따라가지 않는 변형 인클루드다 — 위 안내가 어느 쪽인지 말한다.
         // 실사용 덱은 거의 언제나 나뉘어 있으므로(실측: 마스터가 737바이트에 INCLUDE 7 · PART 0 · NODE 0) 어느 파일인지까지
         // 말해 준다. 판정은 공용 스캐너를 쓴다 — 이 리포에서 같은 판정이 셋으로 갈려 `*INCLUDE_PATH` 를 파일로 세는 오탐이 있었다.
         std::vector<std::string> rawLines;

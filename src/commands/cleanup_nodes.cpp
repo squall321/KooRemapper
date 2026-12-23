@@ -180,9 +180,12 @@ void scanSections(const std::string& path, SectionMap& sm) {
 }
 
 // 주 덱과 닫힘의 파일들 — 정본이 LS-DYNA 가 읽는 차례(깊이 우선)로 낸다. 주 덱이 맨 앞이다.
-std::vector<std::string> deckFiles(const std::string& mainPath, const KooRemapper::include_closure::Closure& c) {
-    std::vector<std::string> out{mainPath};
-    for (const auto& f : c.files) out.push_back(f.path);
+// `sign` 은 `*INCLUDE +` · `-` 로 받은 폭 부호 — 흘려 읽는 쪽이 키워드 줄마다 `signedKeyword` 로 그 폭을 읽는다(2026-12-23 — 예전엔
+// 주 덱 폭으로 읽어 인클루드의 요소가 쓰는 절점을 고아로 지웠다).
+struct DeckFile { std::string path; char sign = 0; };
+std::vector<DeckFile> deckFiles(const std::string& mainPath, const KooRemapper::include_closure::Closure& c) {
+    std::vector<DeckFile> out{{mainPath, 0}};
+    for (const auto& f : c.files) out.push_back({f.path, f.sign});
     return out;
 }
 
@@ -211,7 +214,7 @@ bool matchesKeepList(const std::string& kw, const std::vector<std::string>& keep
 }
 
 // 파일 하나만 훑는다 — 인클루드는 따라가지 않는다(정본 닫힘의 파일마다 호출자가 부른다). `path` 는 「파일:줄」 을 댈 때만 쓴다
-void scanRefsStream(std::istream& in, const std::string& path, bool isMain, const Opts& o,
+void scanRefsStream(std::istream& in, const std::string& path, char sign, bool isMain, const Opts& o,
                     const std::map<int, int>& pidNodes, Scan& sc, long long& paramRefLines) {
     enum class Mode { OTHER, NODE, SCALAR, ELEM, SETNODE, KEEP, TEXT };
     (void)o.model;
@@ -242,6 +245,7 @@ void scanRefsStream(std::istream& in, const std::string& path, bool isMain, cons
         const bool isKw = isKeywordLine(line);   // 1열 규칙(리더와 같다) — `*COMMENT` 글 속의 「  *END」 가 덱을 끝내지 않는다
 
         if (isKw) {
+            line = KooRemapper::include_closure::signedKeyword(line, sign);
             endElementCard();
             kw = kwBare(keywordToken(line));
             fw = KooRemapper::keywordFieldWidth(line, sc.fieldWidth);
@@ -445,17 +449,17 @@ void scanRefsStream(std::istream& in, const std::string& path, bool isMain, cons
     }
 }
 
-void scanRefs(const std::string& path, bool isMain, const Opts& o,
+void scanRefs(const DeckFile& file, bool isMain, const Opts& o,
               const std::map<int, int>& pidNodes, Scan& sc, long long& paramRefLines) {
-    std::ifstream in(path);
+    std::ifstream in(file.path);
     if (!in.is_open()) return;
     KooRemapper::yamlSkipBOM(in);   // 맨 앞 BOM 은 건너뛴다(scanSections 와 같다)
-    scanRefsStream(in, path, isMain, o, pidNodes, sc, paramRefLines);
+    scanRefsStream(in, file.path, file.sign, isMain, o, pidNodes, sc, paramRefLines);
 }
 
 // 닫힘 전체를 훑는다 — 주 덱(지울 수 있는 정의) 다음 인클루드 파일마다. 인클루드가 선언한 칸 폭이 다음 파일로 새지 않게
 // 파일마다 주 덱의 폭으로 되돌린다(그 파일 안에서만 유효 — 예전 재귀의 저장·복원과 같다).
-void scanRefsClosure(const std::vector<std::string>& files, const Opts& o,
+void scanRefsClosure(const std::vector<DeckFile>& files, const Opts& o,
                      const std::map<int, int>& pidNodes, Scan& sc, long long& paramRefLines) {
     for (size_t k = 0; k < files.size(); ++k) {
         const int savedFw = sc.fieldWidth;
@@ -571,8 +575,8 @@ struct Box {
 };
 
 // 파일 하나만 본다 — 닫힘의 파일마다 호출자가 부른다(정본 닫힘과 같은 파일 · 같은 차례).
-void bboxAfterFile(const std::string& path, int deckFw, const std::vector<int>& del, Box& box) {
-    std::ifstream in(path);
+void bboxAfterFile(const DeckFile& file, int deckFw, const std::vector<int>& del, Box& box) {
+    std::ifstream in(file.path);
     if (!in.is_open()) return;
     KooRemapper::yamlSkipBOM(in);   // 맨 앞 BOM 은 건너뛴다(scanSections 와 같다)
     std::string line, kw;
@@ -580,6 +584,7 @@ void bboxAfterFile(const std::string& path, int deckFw, const std::vector<int>& 
     bool node = false, kwCardSeen = false;
     while (std::getline(in, line)) {
         if (isKeywordLine(line)) {   // 1열 규칙(리더와 같다)
+            line = KooRemapper::include_closure::signedKeyword(line, file.sign);
             kw = kwBare(keywordToken(line));
             if (KooRemapper::isKeywordCardName(kw) && !kwCardSeen) {   // 첫 카드만(`deckFieldWidth` 와 같다)
                 int w = KooRemapper::keywordCardDeckWidth(line);
@@ -759,9 +764,9 @@ struct VerifyResult {
 VerifyResult verifyDeck(const std::string& path, const Opts& o, const std::vector<int>& inputDefined) {
     VerifyResult vr;
     // 산출 덱의 닫힘 — 쓴 덱이 가리키는 인클루드를 같은 정본으로 다시 찾는다(주 덱 폴더가 다를 수 있다)
-    const std::vector<std::string> files = deckFiles(path, KooRemapper::include_closure::readPaths(path));
+    const std::vector<DeckFile> files = deckFiles(path, KooRemapper::include_closure::readPaths(path));
     SectionMap sm;
-    for (const auto& f : files) scanSections(f, sm);
+    for (const auto& f : files) scanSections(f.path, sm);
     const std::map<int, int> pidNodes = buildPidNodes(sm);
     Scan sc;
     Opts probe = o;
@@ -937,7 +942,7 @@ int runCleanupNodes(const std::string& yamlFile, ConsoleOutput& console) {
     //    깊이 상한 · 순환을 정한다. 이 op 은 덱을 담지 않으므로 차례와 경로만 받아 파일마다 흘려 읽는다.
     //    예전 자기 재귀(8단)는 9단째 인클루드를 「읽었다」고 세면서 훑지 않아 거기 요소가 쓰는 절점을 **지웠다**(rc 0 실측).
     const auto clo = KooRemapper::include_closure::readPaths(o.model);
-    const std::vector<std::string> files = deckFiles(o.model, clo);
+    const std::vector<DeckFile> files = deckFiles(o.model, clo);
     // ★쓸 파일(산출 · 보고)이 읽는 덱(주 덱 · 인클루드)과 같으면 거절한다 — 고쳐 쓰기는 산출을 열어(잘라 비워) 놓고 주 덱을 다시 흘려
     //   읽는다. 같은 파일이면 입력이 0 바이트가 되고 되읽기도 빈 덱을 보아 rc 0 이었다. 인클루드 · 보고는 다 읽은 뒤에 그 입력을
     //   덮는다(2026-11-07 검토 #6). 설정 YAML · 이름이 가리킨 경로(깊이 상한을 넘은 것) · 따라가지 않는 변형 인클루드의 파일도 덮지
@@ -945,7 +950,8 @@ int runCleanupNodes(const std::string& yamlFile, ConsoleOutput& console) {
     //   않는 report 모드는 보고만 본다
     {
         const std::vector<std::string> writes{o.mode == "report" ? std::string() : o.output, o.reportPath};
-        std::vector<std::string> reads = files;
+        std::vector<std::string> reads;
+        for (const auto& f : files) reads.push_back(f.path);
         reads.push_back(yamlFile);
         for (const auto& ref : clo.refs)
             if (!ref.path.empty()) reads.push_back(ref.path);
@@ -964,7 +970,7 @@ int runCleanupNodes(const std::string& yamlFile, ConsoleOutput& console) {
 
     // ── 패스 0·1 ─────────────────────────────────────────────────────────────
     SectionMap sm;
-    for (const auto& f : files) scanSections(f, sm);
+    for (const auto& f : files) scanSections(f.path, sm);
     const std::map<int, int> pidNodes = buildPidNodes(sm);
 
     if (const std::string w = KooRemapper::midorder::tet10OrderWarning(o.model); !w.empty()) console.warning(w);
