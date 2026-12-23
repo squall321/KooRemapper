@@ -1,8 +1,8 @@
 # =============================================================
-# KooRemapper battery — Stacked Cell, Swelling DR
+# KooRemapper battery — Stacked Cell, Swelling (quasi-static transient)
 # =============================================================
 # Solid electrode layers with 10% graphite intercalation strain.
-# CONTROL_DYNAMIC_RELAXATION finds equilibrium of the swelled state.
+# Runs as a quasi-static transient to dr_endtim (the relaxation card is written with IDRFLG 0 = not active).
 #
 # Usage: KooRemapper battery examples/battery/swell/stacked/stacked_swell.yaml
 # =============================================================

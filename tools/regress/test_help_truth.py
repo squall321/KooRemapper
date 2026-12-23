@@ -723,6 +723,20 @@ def main():
     check("formstrain: 설명서 §15 가 *INITIAL_STRESS_SHELL 의 EPS 칸으로 출력한다고 적음",
           "`*INITIAL_STRESS_SHELL` 의 EPS 칸" in sec and "`*INITIAL_STRAIN_SHELL`(초기 변형률)로 출력" not in sec, sec[:300])
 
+    print("[battery swell · bare — 준정적 과도해석(이완 단계가 없다 · 2026-12-23 문서 바로잡음)]")
+    for mode in ("swell", "bare"):
+        open(os.path.join(tmp, "bt.yaml"), "w").write("output: bt_%s\nmodel_type: stacked\ntier: -1\nphase: 1\nmode: %s\ngeometry:\n  n_unit_cells: 1\ndr_endtim: 0.0075\n" % (mode, mode))
+        rc, out = run(binary, tmp, "battery", "bt.yaml")
+        name = [n for n in os.listdir(tmp) if n.startswith("bt_" + mode) and n.endswith(".k")]
+        L = [l for l in open(os.path.join(tmp, name[0]), errors="replace").read().split("\n") if l[:1] != "$"] if name else []
+        flag = [L[i + 1][70:80].strip() for i, l in enumerate(L) if l == "*CONTROL_DYNAMIC_RELAXATION"]
+        sidr = {L[i + 2][10:20].strip() for i, l in enumerate(L) if l == "*DEFINE_CURVE_TITLE"}
+        end = [float(L[i + 1][:10]) for i, l in enumerate(L) if l == "*CONTROL_TERMINATION"]
+        check("battery %s: 이완 카드의 IDRFLG 0 · 곡선 SIDR 0 뿐 · ENDTIM = dr_endtim — 설명서 · 도움말의 「준정적 과도해석」" % mode,
+              rc == 0 and flag == ["0"] and sidr <= {"0"} and end == [0.0075], f"rc={rc} {flag} {sidr} {end} {out[-200:]}")
+    check("battery: 도움말이 「준정적 과도해석」 이라고 적고 「스웰링 DR」 이라고 하지 않는다",
+          "준정적 과도해석" in help_text(binary, "battery") and "스웰링 DR" not in help_text(binary, "battery"))
+
     print("[HelpCatalogData.inc 가 ops_help.py 와 같은지]")
     p = subprocess.run([sys.executable, os.path.join(REPO, "tools", "help", "gen_help_cpp.py"), "--check"],
                        capture_output=True, text=True)

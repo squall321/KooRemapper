@@ -1,5 +1,5 @@
 # =============================================================
-# KooRemapper battery — Wound Cell, Swelling DR (Small model)
+# KooRemapper battery — Wound Cell, Swelling (quasi-static transient) (Small model)
 # =============================================================
 # Reduced n_winds=5 to fit Student license limit (128k elements)
 #
