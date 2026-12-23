@@ -2750,6 +2750,12 @@ N11-N20 이고 섹션은 ELFORM 23 입니다. 예전에는 옵션 없는 `*ELEME
   (「Stacking of options … is allowed in some cases … check d3hsp」).
 - unfold 의 산출에는 섹션이 없어, 예전 꼴로는 되읽을 때 한 요소가 둘로 갈라졌습니다(음의 야코비안 · 종료 코드 0). 이제 20 절점 그대로 읽힙니다.
 - 20 절점 사면체(ELFORM 27)는 육면체가 아니라 맨 `*ELEMENT_SOLID` 에 남습니다. 회귀 `test_h20_card.py`.
+- **옵션이 붙은 블록에는 새 맨 카드를 적지 않습니다**(2026-12-23 고침 · `_H20` · `_ORTHO` · `_DOF` · 변환 옵션 모두). assemble 이 더한 육면체는 따로 연
+  `*ELEMENT_SOLID` 블록에 들어갑니다. 이 전 판은 카드 없는 `*ELEMENT_SOLID_H20` 줄(1차로 되돌린 덱에 남는 줄 · 사람이 쓴 줄) 아래 8 절점 카드를
+  적어 refine · split · merge · restack · disconnect full 이 「왕복 검증 실패」 로 멈췄고, 한 줄 카드로 적은 `_H8TOH20` 블록이 앞선 덱에서는 다른 파트의
+  새 육면체가 그 변환 옵션까지 받았습니다(종료 코드 0).
+- **카드가 모두 떠난 옵션 블록은 키워드 줄도 쓰지 않습니다**(2026-12-23) — elform 1 · disconnect full 로 1차가 된 덱에 카드 없는
+  `*ELEMENT_SOLID_H20` 줄이 남지 않습니다. 원래 카드가 없던 줄과 주석은 그대로 둡니다. 회귀 `test_option_block_heads.py`.
 
 ### 섹션을 못 바꾸면 멈춘다 (2026-12-23)
 

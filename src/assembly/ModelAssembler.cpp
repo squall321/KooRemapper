@@ -7691,7 +7691,16 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
     int curSecFw = deckFw;                 // 지금 섹션의 칸 폭(키워드 접미사가 덮어쓴다)
     std::string solidHead;                 // 지금 솔리드 블록의 원래 키워드 줄
     bool h20Open = false;                  // 그 블록 안에서 `_H20` 을 열어 두었나
+    bool solidOption = false;              // 지금 솔리드 블록의 키워드에 옵션(`_H20` · `_ORTHO` · `_TET4TOTET10` …)이 붙었나 — 카드 꼴이나 뜻이 달라 새 맨 카드를 섞지 않는다
     auto becomesH20 = [&](int eid) { return hex20Elements_.count(eid) > 0 && !baseMesh_.variantOf(eid); };   // 변형 카드는 제 갈래가 쓴다
+    // 차수를 바꾸며 옵션(변환 · 절점 수)을 떼는 변형 카드 — 제 블록에서 빼고 끝에서 쓴다(orderMoved)
+    auto leavesOptionBlock = [&](int eid) {
+        const auto* v = baseMesh_.variantOf(eid);
+        if (!v || v->kw < 0 || static_cast<size_t>(v->kw) >= baseMesh_.variantKeywords.size() ||
+            !(tet10Elements_.count(eid) || hex20Elements_.count(eid) || downgradeElementIds_.count(eid))) return false;
+        const ElementKeywordInfo k = parseElementKeyword(baseMesh_.variantKeywords[static_cast<size_t>(v->kw)]);
+        return k.conversion || k.optionNodes > 0;
+    };
     auto h20Head = [&]() {
         return std::string("*ELEMENT_SOLID_H20") + (curSecFw == deckFw ? "" : curSecFw >= 20 ? " +" : curSecFw == 10 ? " %" : " -");
     };
@@ -7759,7 +7768,8 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
                 for (const auto& ae : addedElements_)
                     if (!ae.isTshell && !addedSolidAllNodes_.count(ae.id) && !addedVariantFrom_.count(ae.id)) { anySolidAdded = true; break; }
                 // 새로 여는 섹션은 접미사가 없다 → 덱 기본 폭으로 쓴다.
-                const bool newBlock = anySolidAdded && (elementTwoLineFormat || h20Open);
+                // 옵션 블록도 같다 — 카드 없는 `*ELEMENT_SOLID_H20` 줄(1차로 되돌린 덱 · 사람이 쓴 덱) 아래 8 절점 카드를 적어 왕복 검증에 걸렸다(2026-12-23)
+                const bool newBlock = anySolidAdded && (elementTwoLineFormat || h20Open || solidOption);
                 const int addFw = newBlock ? deckFw : curSecFw;
                 if (newBlock) output << "*ELEMENT_SOLID\n";
                 for (const auto& ae : addedElements_) {
@@ -7798,8 +7808,28 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
                 // 헤더 꼬리글("(ten nodes format)")은 매뉴얼에 없는 관행이라 힌트로만 쓴다 —
                 // 실제 판정은 색인이 한 카드 줄 수다(아래에서 span>1 이면 두 줄 이상으로 본다).
                 elementTwoLineFormat = (upper.find("TEN NODE") != std::string::npos);
-                // 첫 카드부터 20 절점으로 올렸으면 원래 키워드 줄 자리에 `_H20` 을 쓴다(카드 없는 블록을 남기지 않는다)
                 solidHead = line;
+                {
+                    std::string kw = upper.substr(0, upper.find_first_of(" \t\r"));
+                    while (!kw.empty() && (kw.back() == '%' || kw.back() == '+' || kw.back() == '-')) kw.pop_back();
+                    solidOption = kw != "*ELEMENT_SOLID";
+                }
+                // 옵션 블록의 카드가 모두 떠나면(지웠거나 차수를 바꾸며 옵션을 떼어 끝에 쓴다) 그 키워드 줄도 쓰지 않는다 — 카드 없는 옵션 줄이 남았다(2026-12-23).
+                //   원문에 카드가 없던 줄 · 카드 경계를 모르는 줄이 든 블록은 그대로 둔다
+                if (solidOption) {
+                    size_t cards = 0;
+                    bool stays = false;
+                    for (size_t j = i + 1; j < nRaw && !deckscan::isKeywordLine(rawLines_[j]) && !stays; ++j) {
+                        if (eidx.owner[j] == static_cast<int>(j) && !eidx.opaque[j]) {
+                            ++cards;
+                            stays = !removedElementIds_.count(eidx.eidOf[j]) && !leavesOptionBlock(eidx.eidOf[j]);
+                        } else if (eidx.owner[j] < 0 || eidx.opaque[j]) {
+                            stays = !isCommentLine(rawLines_[j]) && rawLines_[j].find_first_not_of(" \t\r") != std::string::npos;
+                        }
+                    }
+                    if (cards > 0 && !stays) continue;
+                }
+                // 첫 카드부터 20 절점으로 올렸으면 원래 키워드 줄 자리에 `_H20` 을 쓴다(카드 없는 블록을 남기지 않는다)
                 size_t j = i + 1;
                 while (j < nRaw && !deckscan::isKeywordLine(rawLines_[j]) &&
                        !(eidx.owner[j] == static_cast<int>(j) && !removedElementIds_.count(eidx.eidOf[j]))) ++j;
