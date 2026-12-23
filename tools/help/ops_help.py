@@ -1676,6 +1676,8 @@ gap_tol: 0.2
           "★셸 질량은 요소 두께로(2026-12-22) — *ELEMENT_SHELL_THICKNESS · _BETA · _MCID 가 든 파트는 요소마다 넓이 × 코너 두께 평균(0 · 빈 칸은 섹션 T1) ×",
           "  밀도의 합 · COMPOSITE 는 층마다 두께 × 층 MID 의 밀도 · mass_basis `area*t_elem*rho`. `thickness` 칸은 섹션 T1 그대로. 전엔 섹션 T1 하나로 세어",
           "  말뭉치 덱에서 2.5 배까지 틀렸다(rc 0)",
+          "★굽은 사각 셸(2026-12-23) — mass 의 넓이는 LS-DYNA 가 질량에 쓰는 값(면적벡터를 네 코너의 법선에 정사영한 값의 평균 · d3hsp 로 확인 · ELFORM 16) ·",
+          "  area_ext 는 면 중심 4 분할이라 mass 의 넓이보다 크다. 평평하면 같다. 전엔 첫 절점의 대각선으로 나눠 성형 덱의 질량이 20 % 까지 컸다",
           "★JSON 맨 위 `modeling_recipe` — 모델링 레시피 덱 반쪽(포털 계약 §3 hwax-modeling-recipe v1 · 2026-12-19 사용자 결정 「modelmeta 에 늘 더한다」) —",
           "  deck_sha256(덱 닫힘 지문 — StepForge 덱 등록과 같은 셈 · 닫힘을 다 못 읽으면 null) · deck{from own_deck · always_null · unresolved[]} ·",
           "  parts[{pid · title · deck{secid · section · t_mm · mid · mat · contacts[id(CID · 없으면 가장 큰 CID 뒤 덱 차례) · type · side · via · set] ·",
