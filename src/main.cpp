@@ -323,7 +323,7 @@ static bool printLegacyHelp(ConsoleOutput& console, const std::string& helpCmd) 
         console.println("YAML Format (Flat Variable Density):");
         console.println("  type: flat  # Optional, default is flat");
         console.println("  reference:");
-        console.println("    flat_mesh: \"ref_flat.k\"  # Reference for auto-scaling");
+        console.println("    flat_mesh: \"ref_flat.k\"  # Reference for auto-scaling (relative to this YAML)");
         console.println("  elements_j: 50");
         console.println("  elements_k: 10");
         console.println("  variable_density:");
@@ -335,7 +335,7 @@ static bool printLegacyHelp(ConsoleOutput& console, const std::string& helpCmd) 
         console.println("YAML Format (Curved from Centerline):");
         console.println("  type: curved");
         console.println("  reference:");
-        console.println("    flat_mesh: \"ref_flat.k\"  # For scaling (optional)");
+        console.println("    flat_mesh: \"ref_flat.k\"  # For scaling (optional, relative to this YAML)");
         console.println("  centerline_points:");
         console.println("    - [0, 0]");
         console.println("    - [50, 0]");

@@ -294,6 +294,8 @@ Commands:
 - **예외였다가 규칙 안으로 들어온 키** — `matdb` 의 `database` 는 더 이상 작업 폴더 기준이 아닙니다.
   폴더가 붙었든 홑이름이든 **YAML 폴더 기준**으로 풀리고, 홑이름일 때만 번들 DB 폴백이 한 단계 더 붙습니다.
   자세한 5단계는 [§24 경로 규칙](#24-matdb--재료-db-교체) 을 보세요.
+  `generate-var` 의 `reference.flat_mesh` 도 이제 **YAML 폴더 기준**입니다(2026-12-23 · 사용자 결정 · 회귀 `test_genvar_ref_dir.py`). 예전엔 작업 폴더에서 찾아,
+  다른 폴더에서 부르면 열지 못하거나 작업 폴더에 있는 같은 이름의 다른 메시로 크기를 맞췄습니다. 명령행 `--ref` 는 작업 폴더 기준 그대로입니다.
 
 - **경로로 풀지 않는 키 하나** — `battery` 의 `dynain_file` 은 경로가 아니라
   `*INCLUDE_DYNAIN` 다음 줄에 **적힌 문자열 그대로** 찍히는 값입니다. KooRemapper 는 이 파일을 열지 않고,
@@ -1403,7 +1405,7 @@ reference:
     length_i: 100.0
     length_j: 10.0
     length_k: 2.0
-  # flat_mesh: "ref_flat.k"    # 참조 메시로 자동 스케일할 때 (--no-scale 이면 무시)
+  # flat_mesh: "ref_flat.k"    # 참조 메시로 자동 스케일할 때 — 이 YAML 의 폴더 기준 (--no-scale 이면 무시)
 elements_j: 5                  # J 방향 요소 수
 elements_k: 2                  # K 방향 요소 수
 variable_density:              # 존 이름 고정 5개
@@ -1440,7 +1442,7 @@ variable_density:              # 존 이름 고정 5개
 ```yaml
 type: curved
 reference:
-  flat_mesh: "ref_flat.k"      # 스케일용(선택)
+  flat_mesh: "ref_flat.k"      # 스케일용(선택) — 이 YAML 의 폴더 기준
 centerline_points:
   - [0, 0]
   - [50, 0]

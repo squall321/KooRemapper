@@ -157,6 +157,7 @@ variable_density:
    invariants={"var.k": {"bbox": [100.0, 10.0, 2.0]}},
    notes=["구간 이름은 고정 5개: zone1_dense_start zone2_increasing zone3_sparse zone4_decreasing zone5_dense_end",
           "--ref flat.k 를 주면 기준 메시 크기에 맞춰 스케일한다. 곡선형은 type: curved + centerline_points",
+          "reference.flat_mesh 의 상대 경로는 그 YAML 의 폴더 기준이다(2026-12-23 · 사용자 결정 — 전엔 작업 폴더에서 찾았다). --ref 는 작업 폴더 기준",
           "★centerline_points 는 목록만(2026-12-19 · 검토 D7) — 이름 붙은 칸(start: [0, 0])은 rc 1 「centerline_points 는 목록만 받는다 —",
           "  이름 붙은 칸 '<이름>'」(전엔 이름의 사전 차례로 점을 이어 p10 이 p2 앞이었다)"])
 op("battery", "메시 생성", "배터리 셀(적층·권취) 모델 + 스웰링 DR 덱 생성", "배터리 셀 pouch swelling 스웰링",

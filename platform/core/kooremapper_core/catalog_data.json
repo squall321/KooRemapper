@@ -847,7 +847,7 @@
           "type": "file",
           "required": false,
           "default": null,
-          "desc": "Path to reference flat K-mesh file. Used to auto-scale generated mesh dimensions (I, J, K) unless --no-scale flag is set"
+          "desc": "Path to reference flat K-mesh file. Used to auto-scale generated mesh dimensions (I, J, K) unless --no-scale flag is set. A relative path is resolved against the folder of the YAML config (since 2026-12-23, user decision; before, the working directory). The --ref flag stays relative to the working directory"
         },
         {
           "path": "reference.dimensions.length_i",

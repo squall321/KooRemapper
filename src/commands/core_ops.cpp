@@ -2229,6 +2229,9 @@ int runGenerateVar(const std::string& configFile, const std::string& outputFile,
         return 1;
     }
     for (const auto& w : yamlReader.warnings()) console.warning(w);   // D12 — 모르는 키(rc 그대로)
+    // reference.flat_mesh 의 상대 경로는 설정 파일이 있는 폴더 기준이다(모든 op 의 규칙 · 사용자 결정 2026-12-23 — 예전엔 작업 폴더에서 찾았다). 명령행 --ref 는 작업 폴더 기준
+    if (const size_t slash = configFile.find_last_of("/\\"); slash != std::string::npos)
+        extConfig.reference.flatMeshFile = KooRemapper::yamlResolvePath(configFile.substr(0, slash), extConfig.reference.flatMeshFile);
     // ★쓰기 관문(2026-11-07 · output_guard) — 산출이 설정 · 기준 메시(그 인클루드까지)와 같은 파일이면 쓰기 전에 거절한다
     {
         std::vector<KooRemapper::output_guard::Input> reads{{configFile, "설정 YAML"}};
