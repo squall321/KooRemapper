@@ -8,11 +8,14 @@
 #include <utility>
 #include <vector>
 
+#include "util/YamlComment.h"   // YamlNumberError
+
 namespace KooRemapper {
 
 // 왜 있나 (2026-12-03 · D12 사용자 결정 「경고 한 줄 — rc 는 그대로 두고 「모르는 키 X (비슷한 키: Y)」 를 찍는다」).
 // 파서 대부분이 모르는 키를 말없이 건너뛰었다 — `frction: 0.2` 같은 오타는 기본값으로 돌고 아무도 모른다(contact · assemble 실측).
 // 거절은 하지 않는다(rc 그대로) — 옛 설정에 남은 메모용 키(notes · version …)로 잘 돌던 자동화를 멈추지 않는다.
+// 파트를 고르는 칸(target_pid · target_pids …)은 예외다 — 받지 않는 자리에 적으면 멈춘다(yamlRefusePidKey · 2026-12-23).
 // 이미 거절하는 op(id_floor · rebind_entities_after_remesh · cad_solid_merge_to_deck · apply_carryover_plan)은 그대로 둔다.
 
 // 대소문자를 무시한 다메라우-레벤슈타인 거리(이웃 두 글자 바꿈도 1) — 「outptu」 → 「output」 이 1 이다
@@ -63,6 +66,41 @@ inline bool yamlKnownKey(const std::string& key, const std::vector<std::string>&
     return std::find(known.begin(), known.end(), key) != known.end();
 }
 
+// 파트를 고르는 칸(target_pid · target_pids)을 받지 않는 자리에 적었으면 멈춘다(rc 1 · 2026-12-23) — assemble 단계의 규칙(사용자 결정 12-22
+//   「멈추고 말한다」)을 단독 명령에도 같게. 예전엔 모르는 키 경고 한 줄 뒤 덱 전체에 걸렸다(rc 0). 제 파트 칸이 있는 명령은 그 칸을 알려 준다.
+//   pid · pids 는 파트를 고르는 명령에서만 멈춘다 — assemble 은 그 둘을 target_pid(s) 의 다른 이름으로 읽는다(그 밖의 명령은 모르는 키 경고 그대로).
+//   수 칸과 같은 예외라 어느 명령이든 「[<명령>] …」 한 줄과 rc 1 로 나간다
+inline void yamlRefusePidKey(const std::string& tag, const std::string& key, const std::vector<std::string>& known = {},
+                             const std::string& where = "") {
+    const bool target = key == "target_pid" || key == "target_pids";
+    if ((!target && key != "pid" && key != "pids") || yamlKnownKey(key, known)) return;
+    std::string own;   // 이 자리가 읽는 파트 칸
+    for (const char* k : {"target_pid", "target_pids", "part"})
+        if (yamlKnownKey(k, known)) own += (own.empty() ? "" : " · ") + std::string(k);
+    if (!target && (own.empty() || own == "part")) return;
+    static const std::pair<const char*, const char*> kOwn[] = {
+        {"assemble", "대상 파트는 operations[] 항목 바로 아래에 적는다"},
+        {"load", "대상 파트는 loads[] 항목의 part 에 적는다"},
+        {"boundary", "대상 파트는 boundaries[] 항목의 part 에 적는다"},
+        {"rbe", "대상 파트는 constraints[] · rbe[] 항목의 part 에 적는다"},
+        {"contact", "두 쪽 파트는 contacts[] 항목의 slave · master 에 pid · pids 로 적는다"},
+        {"generate", "만들 파트의 번호는 pid 에 적는다"}, {"refshell", "만들 파트의 번호는 pid 에 적는다"},
+        {"matswap", "대상 파트는 pid · pids 에 적는다"}, {"optimize", "대상 파트는 pid · pids 에 적는다"},
+        {"meshfix", "대상 파트는 pid 에 적는다"}, {"surfmesh", "대상 파트는 pids 에 적는다"},
+        {"cnrb2solid", "이 명령은 모든 CNRB 를 바꾼다. 고르려면 assemble 의 type: cnrb2solid 항목에 적는다"},
+        {"applyfold", "대상 파트는 groups 파일의 parts 에 적는다"},
+        {"extract-parts", "대상 파트는 parts · part_titles 에 적는다"},
+        {"squeeze", "대상 파트는 parts[] 항목의 pid 에 적는다"}, {"merge", "대상 파트는 merge[] 항목의 pids 에 적는다"},
+        {"iga", "대상 파트는 targets[] 항목의 target_pid · target_pids 에 적는다"},
+        {"ale", "대상 파트는 ale_parts[] 항목의 pid 에 적는다"}, {"cclip", "대상 파트는 clips[] 항목의 pid 에 적는다"},
+        {"restack", "대상 파트는 맨 위의 target_pid · target_pids 에 적는다"}, {"matdb", "대상 파트는 맨 위의 target_pid · target_pids 에 적는다"},
+        {"warpage", "대상 파트는 맨 위의 target_pid · target_pids 에 적는다"}};
+    std::string hint = own.empty() ? "파트를 고르지 않는 명령이다. 그 줄을 지우십시오" : "대상 파트는 " + own + " 에 적는다";
+    if (own.empty())
+        for (const auto& o : kOwn) if (tag == o.first) hint = o.second;
+    throw YamlNumberError((where.empty() ? "이 명령은 " : where + "에서는 ") + key + " 를 쓰지 않는다 — " + hint);
+}
+
 // 한 실행에서 아는 키 표를 들고 모르는 키를 키마다 한 번만 알린다(같은 오타가 목록 항목마다 나와도 한 줄).
 // 쓰는 꼴 — `if (auto m = guard.check(key); !m.empty()) console.warning(m);`
 struct YamlKeyGuard {
@@ -79,6 +117,7 @@ struct YamlKeyGuard {
     // 모르는 키를 처음 보면 경고 글, 아니면 빈 문자열. 빈 키(대시만 있는 줄 · 콜론으로 시작하는 줄)는 보지 않는다
     std::string check(const std::string& key, const std::string& where = "") {
         if (key.empty() || yamlKnownKey(key, known)) return std::string();
+        yamlRefusePidKey(tag, key, known, where);
         const std::string id = where + "\x1f" + key;
         if (yamlKnownKey(id, warned)) return std::string();
         warned.push_back(id);

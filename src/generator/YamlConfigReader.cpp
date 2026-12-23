@@ -283,6 +283,7 @@ void YamlConfigReader::checkKeys(const YamlNode& node, const std::string& path) 
     for (const auto& [key, child] : node.children) {
         if (!key.empty() && std::all_of(key.begin(), key.end(), [](unsigned char c) { return std::isdigit(c); })) continue;
         if (!KooRemapper::yamlKnownKey(key, it->second)) {
+            KooRemapper::yamlRefusePidKey("generate-var", key, it->second, path.empty() ? "" : path + " 아래");   // 파트를 고르는 칸 — rc 1
             warnings_.push_back(KooRemapper::yamlUnknownKeyMessage("generate-var", key, it->second, path.empty() ? "" : path + " 아래"));
             continue;
         }

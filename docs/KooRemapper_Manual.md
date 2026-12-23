@@ -447,6 +447,11 @@ op 이 읽지 않는 키를 YAML 에 적으면 키마다 `[WARN]` 한 줄을 내
 - 같은 키가 여러 번 나와도 한 줄입니다. 「비슷한 키」 는 대소문자를 무시한 편집 거리(이웃 두 글자 바꿈도 1)가 키 길이 4 글자 이하면 1, 8 글자
   이하면 2, 그 위면 3 안일 때만 붙입니다.
 - 예전엔 마흔 op 이 모르는 키를 말없이 건너뛰어 오타(`frction` · `outptu`)가 기본값으로 돌았습니다.
+- **파트를 고르는 칸은 예외입니다**(2026-12-23 — `assemble` 단계의 규칙(2026-12-22 · 사용자 결정 「멈추고 말한다」)을 단독 명령에도 같게). `target_pid` · `target_pids` 를 읽지
+  않는 자리(맨 위 · 하위 구역 · 목록 항목)에 적으면 종료 코드 1 이고 파일을 쓰지 않습니다. 글은 `[ERROR] [load] 이 명령은 target_pid 를 쓰지 않는다 — 대상 파트는 loads[] 항목의 part 에
+  적는다` 처럼 제 칸을 알려 줍니다. 파트를 `target_pid(s)` 로 고르는 명령(convert · refine · elform · wrap …)에 적은 `pid` · `pids` 와, 하나만 읽는 명령에 적은 나머지 이름(wrap 의
+  `target_pids` · tetremesh · cnrb2spring 의 `target_pid`)도 같습니다. 예전엔 경고 한 줄 뒤 덱 전체에 걸렸습니다(종료 코드 0). 그 밖의 명령에 적은 `pid` · `pids` 는 모르는 키 경고
+  그대로입니다. 회귀 `test_pid_selection.py` M.
 - 이미 거절하던 op(`id_floor` · `rebind_entities_after_remesh` · `cad_solid_merge_to_deck` · `apply_carryover_plan`)은 그대로 거절합니다(종료 코드
   1). 이미 경고하던 op(`cnrb2spring` · `extract-parts` · `cleanup-nodes` · `foldsurface` · `stackwrap` · `applyfold` · `linkage-fit` · `refshell` ·
   `section` · `surfview` · `surfmesh` · `stackdiagram`)은 예전 문구 그대로입니다(「비슷한 키」 는 붙이지 않습니다).
@@ -714,11 +719,14 @@ warpage · offset — 그 op 의 키와 공통 `E` · `nu`)의 수 칸은 값 **
     꼴이 아닌 값(`parts: 3` · `parts: null`)도 거절합니다(`[ERROR] [extract-parts] parts 를 수(목록으)로 읽지 못했다` · 설정 거절로 보고
     `refusals` 에도). 예전엔 못 읽는 칸 · 괄호 없는 값을 말없이 버려 `part_titles` 와 함께 주면 그 PID 가 빠진 덱이 종료 코드 0 으로 나갔습니다
     (플랫폼은 null 칸을 빼고 넘긴다 · 12-14).
-  - 이 규칙이 아닌 것 — 명령줄 인자(`map --target-pids` · `extract-surface --pid` · `prestress` 의 E · nu 인자 …)와 설정이 아닌 데이터(번들
+  - 이 규칙이 아닌 것 — 명령줄 인자(`prestress` 의 E · nu 인자 …)와 설정이 아닌 데이터(번들
     `*PARAMETER` · refshell 곡선 CSV · 계획 · 조각 지도 JSON — JSON 은 제 엄격 리더) · 참 · 거짓 칸(제 규칙).
   - 짓기 전에 잰 것 — 저장소 추적 · /data YAML 7,160 개 가운데 남은 리더 op 의 설정으로 짝지은 260 개(contact 69 · implicit 57 · relax 53 ·
     battery 19 · ale 17 · stabilize 17 · matswap 14 · database 12 · squeeze 11 …)의 수 칸 값 1,689 개를 새 규칙으로 견줘 새로 막히는 값 0 ·
     빈 값 0, 그 설정을 옛 판 · 새 판으로 돌린 326 실행(op 후보가 둘인 설정은 둘 다)의 종료 코드 · 산출 · 오류 줄이 같습니다.
+  - 명령줄의 파트 번호(`map --target-pid(s)` · `extract-surface --pid` · `--output-pid` · `matswap` 의 파트 인자)는 정수 전체여야 합니다(2026-12-23). `x` · `1x` ·
+    `1-3` · 빈 값은 종료 코드 1 이고, `map` 은 값이 없는 `--target-pids` 와 `--target-pids=1` 꼴에서도 멈춥니다. 예전엔 `map` 이 못 읽는 칸을 버려 모든 파트를 매핑했고
+    (종료 코드 0), `extract-surface --pid 1x` 는 파트 1 로 읽었습니다.
   - 회귀 `test_yaml_number_strict_ops.py`(사례 전수 × 변형 하나 S · 빈 값 N · extract-parts E · 받는 꼴 T · 범위 V).
 - **수 목록 칸**(2026-12-13 · 사용자 결정 Q5) — load · boundary · rbe 의 `direction`(수 셋) · load `curve` 항목 · wrap `center` · indent `points`
   항목(수 둘)은 괄호 목록 꼴 `[a, b(, c)]` 에 수가 정해진 만큼 있어야 합니다. 괄호가 아니거나(`z` · `5` · `0.0 1.0` · `8, 6` · `(8, 6)`) 빈 목록 `[]` ·
@@ -5124,7 +5132,8 @@ operations:
   - **파트를 고르지 않는 단계에 적은 `target_pid(s)` 는 종료 코드 1** 입니다(2026-12-22 · 사용자 결정 「멈추고 말한다」). control · database · update · identity · strip · generate ·
     battery 와, 제 파트 칸이 따로 있는 load(`loads[].part`) · boundary(`boundaries[].part`) · rbe(`constraints[].part`) · contact(`contacts[]` 의 `slave` · `master`)이 듭니다. 글은
     `Operation 2 (control): 이 단계는 target_pid 를 쓰지 않는다 — …` 이고, 제 파트 칸이 있는 단계는 그 칸 이름을 알려 줍니다. `loads[]` 같은 하위 목록의 항목 안에 적어도 같습니다.
-    이 전 판은 이 키를 말없이 버렸습니다(종료 코드 0) — 그 줄을 지우면 이 전 판과 같은 산출입니다.
+    이 전 판은 이 키를 말없이 버렸습니다(종료 코드 0) — 그 줄을 지우면 이 전 판과 같은 산출입니다. 다른 이름 `pid` · `pids` 도 같습니다(2026-12-23 — 그 전엔 말없이
+    버렸습니다. generate 의 `pid` 는 만들 파트의 번호라 그대로입니다). 단독 명령의 규칙은 §3.1(o) 에 있습니다.
 
   단독 명령 — restack · indent · disconnect · offset · matdb · hfdamp 도 `target_pid(s)` 를 같게 읽습니다. 없는 파트 번호의 종료 코드 1 은 파트를 고르는 단독 명령에 모두
   같습니다(squeeze 의 `parts[].pid` · contact · merge · tetremesh · optimize 의 `pids` · ale 의 `ale_parts` · `fsi_pids` · `detonation.pid` · `map --target-pid(s)` 까지). 예외는
@@ -6240,7 +6249,7 @@ KooRemapper cnrb2solid <config.yaml>
 > CNRB 만 볼트로 바꿉니다. 생략 · `0` · `all` 이면 모든 CNRB 입니다. 주 덱에 그 PID 의 CNRB 가 없으면 `[cnrb2solid] target_pid(s) 에 적은 PID 인 CNRB 가
 > 주 덱에 없습니다: …` 와 종료 코드 1 입니다(출력 없음 · 인클루드 안에 있으면 `flatten_includes: true`). 이 전 판은 이 키를 말없이 버리고 모든 CNRB 를
 > 바꿨습니다(종료 코드 0). 고르지 않은 CNRB 가 바꾸는 CNRB 의 PNODE 를 함께 쓰면 그 절점을 지울 수 없어 종료 코드 1 입니다(위). 단독 `cnrb2solid` 에는
-> 이 키가 없습니다(모르는 키 경고 · 모든 CNRB 를 바꾼다). 회귀 `test_target_pid_values.py` ⑦.
+> 이 키가 없습니다(적으면 종료 코드 1 — 2026-12-23. 그 전엔 모르는 키 경고 뒤 모든 CNRB 를 바꿨습니다). 회귀 `test_target_pid_values.py` ⑦.
 
 **새 절점과 경계 조건**(2026-12-19 · 사용자 결정 A4) — 볼트 원통의 절점은 새 형상이라 세트 · 절점 줄에 넣지 않고, 구멍 절점(바꾼 CNRB 의 절점
 세트)이 그 CNRB 밖의 목록 세트 · IV · SPC 줄에 있었으면 `[WARN] cnrb2solid: 새 형상의 새 절점 N 개는 … 넣지 않았다 — …` 한 줄을 냅니다(바꾼 CNRB

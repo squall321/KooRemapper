@@ -125,6 +125,8 @@ void printOverview(std::ostream& os, const std::string& version) {
     os << "  - 모르는 키는 키마다 [WARN] 한 줄 「[op] 모르는 키 X (비슷한 키: Y)」 — 종료 코드는 그대로(2026-12-03).\n";
     os << "    설정 오류로 멈출 때도 [ERROR] 보다 먼저 낸다(2026-12-04). assemble 항목 안에 둔 맨 위 키(strict_no_write …)도 경고한다(맨 위로 옮겨라).\n";
     os << "    id_floor · rebind_entities_after_remesh · cad_solid_merge_to_deck · apply_carryover_plan 은 거절(종료 코드 1)\n";
+    os << "    파트를 고르는 칸(target_pid · target_pids)을 받지 않는 자리에 적으면 종료 코드 1 이고 제 칸을 알려 준다(2026-12-23 —\n";
+    os << "    target_pid(s) 로 파트를 고르는 명령에 적은 pid · pids 도 같다. 전엔 경고 한 줄 뒤 덱 전체에 걸렸다)\n";
     os << "  - YAML 들여쓰기에 탭은 못 쓴다 — [ERROR] + 종료 코드 1 (파일 전체 검사. '|' 블록 안 줄도 공백).\n";
     os << "    목록 대시 뒤에는 빈칸만(대시와 값 사이의 탭 '-<TAB>값' · '- <TAB>값' 은 종료 코드 1 — PyYAML 도 거절)\n";
     os << "    쌍점 뒤 · 값 뒤에도 빈칸만('c:<TAB>2' · '- x<TAB>' · 'c: 2<TAB># 메모' 는 종료 코드 1 — PyYAML 도 거절 · 2026-12-04)\n";

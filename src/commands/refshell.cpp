@@ -5,6 +5,7 @@
 #include "cli/ConsoleOutput.h"
 #include "parser/DeckWriter.h"
 #include "util/YamlComment.h"
+#include "util/YamlUnknownKey.h"
 
 #include <algorithm>
 #include <cmath>
@@ -52,6 +53,7 @@ bool parseYaml(const std::string& path, Config& c, ConsoleOutput& console) {
         size_t cp = t.find(':');
         if (cp == std::string::npos) continue;
         std::string key = trim(t.substr(0, cp));
+        KooRemapper::yamlRefusePidKey("refshell", key);   // 파트를 고르는 칸은 받지 않는다 — rc 1(2026-12-23)
         // 값을 감싼 따옴표는 벗긴다(공통 규칙 — section · surfmesh 와 같다 · 12-02 전엔 따옴표째 경로 · 이름으로 읽었다)
         std::string val = KooRemapper::yamlDecodeQuotedScalar(trim(yamlStripComment(t.substr(cp + 1))));
         // 빈 값은 글 칸에서만 「안 준 것」 이다 — 수 칸의 빈 값(`E:`)은 아래 수 읽기가 rc 1 로 알린다(2026-12-13 결정 「사람이 손으로 쓴 YAML 의

@@ -1655,16 +1655,17 @@ static int runMain(int argc, char* argv[]) {
         std::vector<std::string> positionalArgs;
 
         auto parseIntList = [](const std::string& s, std::set<int>& out) {
-            // Accept "1", "1,2,3", "1 2 3"
+            // Accept "1", "1,2,3", "1 2 3" — 수가 아닌 값(`x` · `1-3` · 빈 값)은 rc 1(2026-12-23 · 예전엔 그 칸을 버려 모든 파트를 매핑했다)
             std::string buf;
-            for (char c : s) {
+            int n = 0;
+            for (char c : s + ",") {
                 if (c == ',' || c == ' ' || c == '\t') {
-                    if (!buf.empty()) { try { out.insert(std::stoi(buf)); } catch (...) {} buf.clear(); }
+                    if (!buf.empty()) { out.insert(KooRemapper::yamlInt("--target-pids", buf)); buf.clear(); ++n; }
                 } else {
                     buf.push_back(c);
                 }
             }
-            if (!buf.empty()) { try { out.insert(std::stoi(buf)); } catch (...) {} }
+            if (n == 0) throw KooRemapper::YamlNumberError("--target-pids 값이 비었다 — 1,2 처럼 파트 번호를 적어라");
         };
 
         for (int i = 2; i < argc; ++i) {
@@ -1696,6 +1697,9 @@ static int runMain(int argc, char* argv[]) {
                 }
             } else if ((arg == "--target-pid" || arg == "--target-pids") && i + 1 < argc) {
                 parseIntList(argv[++i], targetPids);
+            } else if (arg.rfind("--target-pid", 0) == 0) {   // 값이 없거나 `--target-pids=1` — 예전엔 말없이 건너뛰어 모든 파트를 매핑했다
+                console.error("[map] " + arg + " — 파트 번호는 한 칸 띄어 --target-pids 1,2 로 준다");
+                return 1;
             } else if (arg[0] != '-') {
                 positionalArgs.push_back(arg);
             }
@@ -1796,6 +1800,10 @@ static int runMain(int argc, char* argv[]) {
                 if (colon == std::string::npos) continue;
                 std::string key = trim(body.substr(0, colon));
                 std::string val = stripQuotes(trim(yamlStripComment(body.substr(colon + 1))));
+                if (key == "target_pid" || key == "target_pids") {   // 예전엔 모르는 키 경고 뒤 모든 파트를 매핑했다(2026-12-23 · rc 1)
+                    console.error("[map] map 설정은 " + key + " 를 읽지 않는다 — 대상 파트는 명령 인자 --target-pids 1,2 로 준다");
+                    return 1;
+                }
 
                 // Section bookkeeping
                 if (indent == 0) {
@@ -2128,14 +2136,14 @@ static int runMain(int argc, char* argv[]) {
                 return argv[++i];
             };
             if (a == "--pid") {
-                opts.filterPid = std::stoi(need("--pid"));
+                opts.filterPid = KooRemapper::yamlInt("--pid", need("--pid"));   // 값 전체가 정수(2026-12-23 · 예전엔 「1x」 를 1 로 읽었다)
                 if (opts.filterPid < 0) {   // 2026-12-22 — 예전엔 음수가 모든 파트였다
                     console.error("--pid 의 " + std::to_string(opts.filterPid) + " 은 파트 번호가 아니다(1 이상 · 0 = 모든 파트)");
                     return 1;
                 }
             }
             else if (a == "--face")      opts.face      = need("--face");
-            else if (a == "--output-pid") opts.outputPid = std::stoi(need("--output-pid"));
+            else if (a == "--output-pid") opts.outputPid = KooRemapper::yamlInt("--output-pid", need("--output-pid"));
             else if (a == "--thickness") {
                 const std::string v = need("--thickness");
                 char* end = nullptr;
@@ -2384,7 +2392,7 @@ static int runMain(int argc, char* argv[]) {
         }
         std::string modelFile  = argv[2];
         std::string bundleFile = argv[3];
-        int targetPid = std::stoi(argv[4]);
+        int targetPid = KooRemapper::yamlInt("target_pid", argv[4]);   // 값 전체가 정수(2026-12-23 · 예전엔 「1x」 를 1 로 읽었다)
         std::string outputFile = argv[5];
         printBanner(console);
         return runMatswap(modelFile, bundleFile, targetPid, outputFile, console);
