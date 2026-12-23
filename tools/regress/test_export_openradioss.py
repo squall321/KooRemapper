@@ -940,6 +940,24 @@ def pointers(run):
     check("★좌표계의 둘째 줄(방향)은 번호가 아니다 — 다른 두 좌표계를 두 번 정의했다고 하지 않고, 없는 좌표계 3 을 있다고 하지 않는다", [run.cls("*DEFINE_COORDINATE_SYSTEM", i) for i in (0, 1)] == ["exact"] * 2 and
           "좌표계 3 " in run.why(nrb) and o.of(nrb) == [[f10(51, 8, 11)]], ([run.why("*DEFINE_COORDINATE_SYSTEM", i) for i in (0, 1)], run.why(nrb), o.of(nrb)))
 
+    # *DEFINE_TABLE 의 값과 곡선은 자리로 짝이다 — 모자라거나 사이에 다른 카드가 끼면 starter 가 멈춘다(오류 781)
+    tab, a, b, c = ["*DEFINE_TABLE", f10(70), "%20g" % 0, "%20g" % 100], lc("*DEFINE_CURVE", 71, 1), lc("*DEFINE_CURVE", 72, 2), lc("*DEFINE_CURVE", 73, 3)
+    load = ["*LOAD_NODE_SET", f10(11, 1, 73, 1.0)]
+    for what, cards in (("곡선 둘", a + b), ("곡선이 하나 남아도", a + b + c), ("제목이 붙은 곡선", ["*DEFINE_CURVE_TITLE", "t"] + a[1:] + b), ("사이의 주석 · *COMMENT", ["$ c"] + a + ["*COMMENT", "x"] + b), ("인클루드처럼 사이에 낀 *KEYWORD", a + ["*KEYWORD"] + b),
+                        ("표 끝의 빈 줄", [""] + a + b)):
+        rc, o, _ = run(DECK + tab + cards)
+        check("값 둘에 %s — 그대로 옮긴다" % what, run.cls("*DEFINE_TABLE") == "exact" and o.of("*DEFINE_TABLE") == [tab[1:]], (run.why("*DEFINE_TABLE"), o.of("*DEFINE_TABLE")))
+    for what, cards, n in (("곡선이 하나다", tab + a, 1), ("곡선이 표 앞에 있다", a + b + tab, 0), ("사이에 다른 카드가 끼었다", tab + a + load + b + c, 1), ("다른 표가 끼었다", tab + a + [tab[0], f10(80), tab[2]] + b, 1), ("빈 카드가 끼었다", tab + a + ["*DEFINE_BOX"] + b, 1), ("둘째 곡선이 비었다", tab + a + ["*DEFINE_CURVE"] + b, 1)):
+        rc, o, _ = run(DECK + cards)
+        why = run.why("*DEFINE_TABLE")
+        check("★값 둘에 %s — 덱 결함으로 말한다" % what, run.cls("*DEFINE_TABLE") == "dropped" and "덱 결함" in why and "값은 2 개인데 바로 뒤따르는 *DEFINE_CURVE 는 %d 개다" % n in why and o.of("*DEFINE_TABLE")[0] == tab[1:], why)
+    rc, o, _ = run(DECK + tab + a + b + tab)
+    check("뒤에서 다시 정의해 뺀 표에는 짝을 말하지 않는다", run.cls("*DEFINE_TABLE") == "exact" and "두 번 정의한다" in run.why("*DEFINE_TABLE", 1) and "덱 결함" not in run.why("*DEFINE_TABLE", 1), run.why("*DEFINE_TABLE", 1))
+    rc, o, _ = run(DECK + tab[:2] + a)
+    check("★값이 없는 표를 말한다", run.cls("*DEFINE_TABLE") == "dropped" and "표에 값이 없다" in run.why("*DEFINE_TABLE"), run.why("*DEFINE_TABLE"))
+    rc, o, _ = run(DECK + a + tab + b + lc("*DEFINE_CURVE", 71, 5) + c)
+    check("★표의 곡선 하나를 뺐으면(앞에서 정의한 번호) 짝이 어긋난다고 말한다", run.cls("*DEFINE_TABLE") == "dropped" and "1 개를 옮기지 않아" in run.why("*DEFINE_TABLE"), run.why("*DEFINE_TABLE"))
+
     # LONG 덱의 강체 벽 — ID 줄은 열 칸 번호 뒤에 글이 붙는다
     wall = lambda i: ["*RIGIDWALL_PLANAR_ID", f10(i) + "w", "%20d" % 11, "".join("%20s" % x for x in (0.0, 0.0, -5.0, 0.0, 0.0, 1.0))]
     rc, o, _ = run(longer(TWO + ["*SET_NODE_LIST", f10(11), f10(1, 2)]) + wall(4) + wall(4), head="*KEYWORD LONG=Y")

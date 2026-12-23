@@ -168,6 +168,7 @@ private:
     void substitute(size_t b, const Material& k, Ledger& led);
     void solidSection(size_t b, Ledger& led);
     void laterCards(Ledger& led);
+    void tables(Ledger& led);
     void leaveOutFlow(Ledger& led);
     std::string checkParts(Ledger& led);
     void addNodeSet(int sid, const std::string& title, const std::vector<int>& ids);

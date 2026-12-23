@@ -9142,6 +9142,8 @@ UG = Abaqus Analysis User's Guide 2016, ER = ANSYS Element Reference 18.2, gmsh 
     사면체 ELFORM 13 · 60 의 압력 평균. `*MAT_HILL_3R` 셸은 두께 방향 적분점이 1 이 되어 굽힘 강성이 사라지므로 `dropped` 다(카드는 남는다).
   - 뜻이 사라지는데 고쳐 적지 못하는 것은 카드를 두고 `dropped` 로 말한다 — 묶임이 사라지는 `AUTOMATIC_…_TIED` 접촉, `*CONSTRAINED_INTERPOLATION` 의 종속 절점에 건
     강제 운동(starter 는 rc 0 이지만 모델이 움직이지 않는다).
+  - `*DEFINE_TABLE` 의 값마다 `*DEFINE_CURVE` 가 차례로 바로 뒤따르지 않으면(곡선이 모자람 · 사이에 다른 카드가 낌 · 값이 없음) 카드는 두고 「덱 결함」 의 `dropped` 로 말한다 —
+    표의 값과 곡선은 번호가 아니라 자리로 짝이다. 모자란 표에서는 starter 가 멈춘다(오류 781).
   - 재질 · 섹션 · `*PART` 카드가 덱에 아예 없으면 파일은 쓰되 `dropped` 와 `target_detail.parts_without_material` · `parts_without_section` 으로 말한다 — starter 는
     그 파일에서 멈춘다.
 

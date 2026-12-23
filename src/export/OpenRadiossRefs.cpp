@@ -527,6 +527,28 @@ void OrWriter::laterCards(Ledger& led) {
     }
 }
 
+// *DEFINE_TABLE 의 값과 곡선은 번호가 아니라 자리로 짝이다 — i 번째 값에 바로 뒤따르는 i 번째 *DEFINE_CURVE(Vol_I 152614 · 152760). 모자라거나 사이에 다른 카드(빈 것도)가 끼면
+// starter 가 멈춘다(오류 781 · 3087 · 3088 — 재 봄). 남는 곡선은 표에 들지 않는다(재 봄)
+void OrWriter::tables(Ledger& led) {
+    for (size_t b = 0; b < out_.size(); ++b) {
+        if (!out_[b].keep || bareTitle(B(b).keyword) != "*DEFINE_TABLE") continue;
+        const auto rows = cardsOf(b);
+        const size_t values = rows.empty() ? 0 : rows.size() - 1;
+        size_t curves = 0, lost = 0;
+        for (size_t next = b + 1; next < out_.size() && curves < values; ++next) {
+            const bool curve = bareTitle(B(next).keyword) == "*DEFINE_CURVE";
+            if (!curve && !out_[next].keep) continue;      // 낸 파일에는 끼어 있지 않다(*COMMENT · 인클루드의 *KEYWORD …)
+            if (!curve || B(next).empty) break;
+            ++curves;
+            lost += !out_[next].keep;
+        }
+        if (values && curves == values && !lost) continue;
+        led.mark(static_cast<int>(b), Cls::Dropped, !values ? std::string(kDeckFault) + "표에 값이 없다" :
+            curves < values ? std::string(kDeckFault) + "표의 값은 " + std::to_string(values) + " 개인데 바로 뒤따르는 *DEFINE_CURVE 는 " + std::to_string(curves) + " 개다 — 값마다 곡선이 차례로 뒤따라야 하고 사이에 다른 카드가 끼면 안 된다. starter 가 멈춘다(오류 781)" :
+            "표의 곡선 가운데 " + std::to_string(lost) + " 개를 옮기지 않아 값과 곡선의 짝이 어긋난다");
+    }
+}
+
 // ── 남긴 카드가 가리키는 것 ─────────────────────────────────────────────────
 
 void OrWriter::refs(Ledger& led) {

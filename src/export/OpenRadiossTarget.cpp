@@ -1355,6 +1355,7 @@ std::string OrWriter::plan(Ledger& led) {
     timeCurves(led);
     shellPressure(led);
     rigidSets(led);
+    tables(led);
     for (const size_t b : carried) {
         if (led.entries()[b].cls == Cls::Dropped && !out_[b].keep) continue;      // 통째로 뺐다
         led.wrote(static_cast<int>(b), std::max<size_t>(B(b).items, 1) - lostIn(b) - led.entries()[b].left);
