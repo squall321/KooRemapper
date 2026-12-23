@@ -50,7 +50,9 @@ parts:
 
 # 방법 2: 등방 팽창(swelling) — 열팽창 카드 삽입
   - pid: 5
-    swelling: 0.01  # 1% 등방 팽창
+    swelling: 0.01  # 축마다 1 % 팽창
+
+swelling_time: 1.0  # 선택 — 팽창 온도를 0 에서 1 로 올리는 시간(없으면 해석 끝 시간)
 
 material:           # 전역 재료 — 없으면 파트마다 제 재질(인클루드까지 · 못 찾으면 종료 코드 1)
   E: 210000
@@ -69,13 +71,9 @@ $$\sigma_{xx} = -(\lambda + 2\mu)\varepsilon_x - \lambda(\varepsilon_y + \vareps
 
 **방법 2 (swelling):** 노드를 이동하지 않고 LS-DYNA 열팽창 카드를 삽입합니다.
 - `*MAT_ADD_THERMAL_EXPANSION` (첫 칸 = 파트의 PID, LCID=0, 등방 ALPHA = `swelling` 값 그대로)
-- `*INITIAL_TEMPERATURE_NODE` (해당 파트의 노드, T=1.0)
-- 이 두 카드만으로는 구조 해석에서 부풀지 않습니다([WARN]) — `*INITIAL_TEMPERATURE` 는 열 해석만 읽고(Vol_I 28-115) 팽창은 온도가 바뀐 만큼입니다(Vol_II 2-140).
-  온도를 0 에서 1 로 올리는 `*LOAD_THERMAL_VARIABLE` 을 그 파트의 절점에 함께 겁니다.
-
-> **확인(2026-09-18)**: `squeeze` 가 내는 스웰링 카드는 위 **두 종류뿐**입니다.
-> 예전 판이 적었던 `*LOAD_THERMAL_VARIABLE` 은 `squeeze` 가 **내지 않습니다**
-> (그 카드는 `battery` 명령의 스웰링 DR 덱에만 있습니다).
+- `*DEFINE_CURVE` + `*LOAD_THERMAL_VARIABLE_NODE` — 해당 파트의 온도를 0 에서 1 로 올립니다(2026-12-23). 시간은 `swelling_time`, 없으면 해석 끝 시간입니다.
+- 시간을 모르거나 · 덱에 `*LOAD_THERMAL_…` 가 이미 있거나 · 열 해석(SOLN 1 · 2)이면 예전 카드(`*INITIAL_TEMPERATURE_NODE`, T=1.0)를 그대로 쓰고 [WARN] 이
+  까닭을 말합니다. 구조 해석은 그 카드를 읽지 않아(Vol_I 28-115) 그대로는 부풀지 않습니다.
 
 swelling 파트는 dynain에 포함되지 않습니다.
 

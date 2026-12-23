@@ -663,7 +663,7 @@ PyYAML(플랫폼 argbuild · pyKooCAE — 기본 폭 80)은 긴 값을 여러 �
   중간절점이 덱에서 빠졌습니다(rc 0). 이제 카드는 절점 전부(표준 두 카드 꼴 — 그 블록의 1차 카드도 같은 꼴)로 씁니다.
 - **절점을 옮기는 op 도 중간절점을 옮깁니다**(2026-12-04) — bend · squeeze(단독 · assemble) · indent · warpage(`mode: deform`) · applyfold 가
   대상 파트의 절점을 코너로만 모아 2차 솔리드(`_H20` · ELFORM 23 맨 카드)의 중간절점이 제자리에 남았습니다(요소가 찌그러졌다 · rc 0).
-  이제 중간절점도 같은 변형(자리의 함수)으로 옮깁니다 — squeeze 의 부풂(`*INITIAL_TEMPERATURE_NODE`)도 중간절점에 씁니다. 응력 셈은
+  이제 중간절점도 같은 변형(자리의 함수)으로 옮깁니다 — squeeze 의 swelling 온도 카드도 중간절점에 씁니다. 응력 셈은
   지금처럼 코너로 잰 요소 중심입니다.
 - **같은 번호** — 변형 요소가 다른 족(솔리드 1 · COMPOSITE 셸 1)과 번호를 나누면 맨 셸과 같이 리더가 앞 정의를 잃어 쓰기를 거절합니다(DF-14 — assemble 의 길은 2026-12-23 부터).
 - **두께 셸 카드는 한 줄**(2026-12-04 · F4) — `*ELEMENT_TSHELL` 의 Card 1 은 언제나 한 줄(EID PID N1-N8 · Vol_I *ELEMENT_TSHELL · long 꼴도
@@ -1293,7 +1293,9 @@ parts:
 
 # 방법 2: 등방 팽창(swelling) — 열팽창 카드 삽입
   - pid: 5
-    swelling: 0.01  # 1% 등방 팽창
+    swelling: 0.01  # 축마다 1 % 팽창
+
+swelling_time: 1.0  # 선택 — 팽창 온도를 0 에서 1 로 올리는 시간(없으면 해석 끝 시간)
 
 material:           # 전역 재료 — 있으면 파트의 재질보다 앞선다(없으면 파트마다 제 재질)
   E: 210000
@@ -1325,14 +1327,22 @@ post-processing only」). 재질 모델이 이 변형률로 응력을 셈하지 
 - `*MAT_ADD_THERMAL_EXPANSION` (PID = 그 파트, LCID = 0, MULT = `swelling` 값 그대로) — 이 카드의 첫 칸은 PID 입니다(Vol_II 2-139).
   2026-12-23 전에는 재질 번호를 적어, PID 와 MID 가 다른 덱에서 다른 파트에(그 번호의 파트가 없으면 아무 데도) 걸렸습니다(종료 코드 0). 회귀
   `test_added_card_fields.py`
-- `*INITIAL_TEMPERATURE_NODE` (해당 파트의 노드, T=1.0)
-- **이 두 카드만으로는 부풀지 않습니다(2026-12-23 바로잡음).** `*INITIAL_TEMPERATURE` 는 열 해석과 열-구조 연성 해석만 읽고, 구조 해석의 온도는
-  `*LOAD_THERMAL_…` 로 줍니다(Vol_I 28-115). 팽창도 온도가 **바뀐** 만큼만 생깁니다(탄성 변형률 속도 = 전체 − α · dT/dt, Vol_II 2-140). 온도를 0 에서
-  1 로 올리는 `*LOAD_THERMAL_VARIABLE` 을 그 파트의 절점에 함께 거십시오. 도구는 [WARN] 한 줄로 같은 말을 합니다.
+- `*DEFINE_CURVE` 와 `*LOAD_THERMAL_VARIABLE_NODE` — 해당 파트의 절점 온도를 0 에서 1 로 올립니다(2026-12-23 · 사용자 결정). 팽창은 온도가 **바뀐**
+  만큼만 생기므로(탄성 변형률 속도 = 전체 − α · dT/dt, Vol_II 2-140) 이 하중이 있어야 부풉니다.
+- `swelling` 은 축마다 늘어나는 비율입니다. `0.03` 이면 길이가 3 % 늘고 부피로는 약 9.3 % 늡니다.
 
-> **확인(2026-09-18)**: `squeeze` 가 내는 스웰링 카드는 위 **두 종류뿐**입니다.
-> 예전 판이 적었던 `*LOAD_THERMAL_VARIABLE` 은 `squeeze` 가 **내지 않습니다**
-> (그 카드는 `battery` 명령의 스웰링 덱에만 있습니다).
+온도를 올리는 시간은 맨 위 키 `swelling_time` 입니다(덱의 시간 단위). 적지 않으면 해석 끝 시간(`relax.endtime` · `*CONTROL_TERMINATION` 의 ENDTIM,
+인클루드까지)을 씁니다. 그 뒤로는 해석이 끝날 때까지 1 을 지킵니다. `relax` 를 함께 켠 덱에서는 이완 단계가 아니라 본 해석에서 온도가 오릅니다.
+
+> **온도 하중을 쓰지 않는 때** — 아래 셋이면 예전 카드(`*INITIAL_TEMPERATURE_NODE`, T=1.0)를 그대로 쓰고 `[WARN]` 한 줄로 까닭을 말합니다. 구조
+> 해석은 그 카드를 읽지 않으므로(Vol_I 28-115) 그 덱은 그대로는 부풀지 않습니다.
+> - `swelling_time` 도 해석 끝 시간도 없다.
+> - 덱(인클루드까지)에 `*LOAD_THERMAL_…` 가 이미 있다 — 온도를 정하는 카드가 두 벌이 된다.
+> - `*CONTROL_SOLUTION` 이 열 해석(SOLN 1 · 2)이다 — 온도는 그 해석이 정한다.
+>
+> **이 전 판의 산출** — 늘 `*INITIAL_TEMPERATURE_NODE` 만 써서 구조 해석에서 부풀지 않았습니다(종료 코드 0). `swelling` 으로 만든 옛 덱은 다시
+> 만드십시오. 온도 하중을 손으로 더해 쓰던 덱은 그 카드를 `squeeze` 앞의 덱에 두거나 빼십시오. 새 판의 카드와 두 벌이 되면 온도가 겹칩니다.
+> 회귀 `test_squeeze_swelling_load.py`. 이 박스에는 LS-DYNA 라이선스가 없어 카드의 꼴은 매뉴얼로 확인했고, 솔버로 부푸는 양을 재지는 못했습니다.
 
 swelling 파트는 dynain에 포함되지 않습니다.
 
