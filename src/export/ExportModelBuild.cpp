@@ -6,6 +6,7 @@
 #include "assembly/ModelAssembler.h"   // sectionDefinitionLines — 섹션 카드 묶음 셈의 정본
 #include "commands/contact_helpers.h"  // ct_parseSets · ct_resolveSetRanges · ct_setMembers
 #include "core/Mesh.h"
+#include "core/Platform.h"
 #include "parser/CardCut.h"
 #include "parser/CarryoverPlan.h"      // integralField · realField — 덱 정수 · 실수 칸 한 규칙
 #include "parser/DeckScan.h"
@@ -263,6 +264,11 @@ struct Builder {
 
     const std::vector<std::string>& L() const { return m.deck.lines; }
     int cardWidth(const Block& b) const { return keywordFieldWidth(L()[b.begin], deckFw) >= 20 ? 20 : 10; }
+    // 덱의 줄이 적힌 자리 — 「sub.k:12」
+    std::string where(size_t line) const {
+        const auto& [file, at] = m.deck.origin[line];
+        return Platform::getFilename(m.deck.files[static_cast<size_t>(file)]) + ":" + std::to_string(at);
+    }
     void mark(int block, Cls c, const std::string& why, bool mesh = false, bool value = false) { m.marks.push_back({block, c, why, mesh, value}); }
 
     // 블록의 데이터 줄(주석 뺌 · 빈 줄은 카드 · 끝 빈 줄 뺌)
@@ -548,6 +554,7 @@ bool Builder::readMesh(std::string& why) {
     };
     std::unordered_map<size_t, std::string> feed;             // 줄 → 리더에 대신 먹일 글(빈 글이면 그 줄을 건너뛴다)
     std::map<int, std::array<size_t, 3>> nodeTrouble;         // *NODE 블록 → 못 읽은 줄 · 칸 자리로는 다른 값인 줄 · TC/RC 를 못 읽은 줄
+    std::map<std::pair<int, size_t>, size_t> firstTrouble;    // (블록, 그 셋의 차례) → 첫 줄
     bool gaps = false;                                        // 요소 카드에 빈 칸이 있을지 모른다
     for (size_t bi = 0; bi < m.deck.blocks.size(); ++bi) {
         const Block& b = m.deck.blocks[bi];
@@ -561,7 +568,10 @@ bool Builder::readMesh(std::string& why) {
                 if (as == NodeAs::Same) continue;
                 if (as != NodeAs::Odd) feed[i] = as == NodeAs::Bad ? std::string() : text;
                 if (as == NodeAs::NoHold) m.reread[i] = text;
-                if (as != NodeAs::Cells) ++nodeTrouble[static_cast<int>(bi)][as == NodeAs::Bad ? 0 : as == NodeAs::Odd ? 1 : 2];
+                if (as == NodeAs::Cells) continue;
+                const size_t what = as == NodeAs::Bad ? 0 : as == NodeAs::Odd ? 1 : 2;
+                ++nodeTrouble[static_cast<int>(bi)][what];
+                firstTrouble.emplace(std::make_pair(static_cast<int>(bi), what), i);
             }
         } else if (!gaps && b.keyword.rfind("*ELEMENT_", 0) == 0 && gridReaderReadsKeyword(L()[b.begin])) {
             const bool shell = parseElementKeyword(L()[b.begin]).family == ElemFamily::SHELL;
@@ -621,7 +631,7 @@ bool Builder::readMesh(std::string& why) {
         Block& b = m.deck.blocks[bi];
         if (b.keyword != "*NODE" || b.begin == b.end) continue;
         const int fw = keywordFieldWidth(L()[b.begin], deckFw);
-        size_t bad = 0;
+        size_t bad = 0, firstBad = 0;
         for (size_t i = b.begin + 1; i < b.end; ++i) {
             if (!deckscan::isDataLine(L()[i])) continue;
             int nid = 0;
@@ -631,16 +641,18 @@ bool Builder::readMesh(std::string& why) {
             const std::string& line = as == feed.end() ? L()[i] : as->second;
             auto it = all.nodes.find(nid = firstWord(line));                  // 칸을 넘는 번호(300 → 칸으로는 3)는 다른 절점이 된다
             if (it == all.nodes.end() && deckscan::readNodeLine(line, fw, nid, p)) it = all.nodes.find(nid);
-            if (it == all.nodes.end()) { ++bad; m.reread[i].clear(); continue; }
+            if (it == all.nodes.end()) { if (!bad++) firstBad = i; m.reread[i].clear(); continue; }
             ++b.items;
             if (it->second.tc || it->second.rc) m.nodeFix.push_back({nid, it->second.tc, it->second.rc, static_cast<int>(bi)});
         }
-        if (bad) mark(static_cast<int>(bi), Cls::Dropped, "읽지 못한 절점 줄 " + std::to_string(bad) + " 개");
+        if (bad) mark(static_cast<int>(bi), Cls::Dropped, "읽지 못한 절점 줄 " + std::to_string(bad) + " 개(첫 줄 " + where(firstBad) + ")");
     }
-    for (const auto& [bi, n] : nodeTrouble) {
-        if (n[0]) mark(bi, Cls::Dropped, std::string(kDeckFault) + "번호나 좌표가 수가 아닌 칸이 있어 읽지 못한 절점 줄 " + std::to_string(n[0]) + " 개");
-        if (n[1]) mark(bi, Cls::Approx, std::string(kDeckFault) + "칸 자리와 띄어쓰기가 서로 다른 값인 절점 줄 " + std::to_string(n[1]) + " 개 — 띄어쓰기대로 읽었다. LS-DYNA 는 칸 자리로 읽어 다른 절점이 된다");
-        if (n[2]) mark(bi, Cls::Dropped, std::string(kDeckFault) + "TC · RC 칸이 수가 아닌 절점 줄 " + std::to_string(n[2]) + " 개 — 구속을 읽지 못했다");
+    for (const auto& [b, n] : nodeTrouble) {
+        const int bi = b;
+        auto count = [&, &n = n](size_t k) { return std::to_string(n[k]) + " 개(첫 줄 " + where(firstTrouble.at({bi, k})) + ")"; };
+        if (n[0]) mark(bi, Cls::Dropped, std::string(kDeckFault) + "번호나 좌표가 수가 아닌 칸이 있어 읽지 못한 절점 줄 " + count(0));
+        if (n[1]) mark(bi, Cls::Approx, std::string(kDeckFault) + "칸 자리와 띄어쓰기가 서로 다른 값인 절점 줄 " + count(1) + " — 띄어쓰기대로 읽었다. LS-DYNA 는 칸 자리로 읽어 다른 절점이 된다");
+        if (n[2]) mark(bi, Cls::Dropped, std::string(kDeckFault) + "TC · RC 칸이 수가 아닌 절점 줄 " + count(2) + " — 구속을 읽지 못했다");
     }
     size_t nodeItems = 0;
     for (const auto& b : m.deck.blocks) if (b.keyword == "*NODE") nodeItems += b.items;

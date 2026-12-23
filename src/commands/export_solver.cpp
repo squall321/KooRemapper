@@ -286,7 +286,12 @@ int runExportSolver(const std::string& yamlFile, ConsoleOutput& console) {
 
     std::string why;
     if (!buildModel(c.model, model, why)) return refuse(why);
-    if (model.nodes.empty() || model.elems.empty()) return refuse(model.nodes.empty() ? "절점이 없다 — 옮길 메시가 없다" : "옮길 수 있는 요소가 없다");
+    if (model.nodes.empty() || model.elems.empty()) {
+        std::vector<std::string> lost;         // 읽는 쪽이 못 읽었다고 한 절점 · 요소 줄 — 대장을 짓기 전이라 보고의 카드 표에는 없다
+        for (const Mark& k : model.marks)
+            if (const std::string& kw = model.deck.blocks[static_cast<size_t>(k.block)].keyword; k.cls == Cls::Dropped && (kw == "*NODE" || kw.rfind("*ELEMENT_", 0) == 0)) lost.push_back(k.why);
+        return refuse((model.nodes.empty() ? "절점이 없다 — 옮길 메시가 없다" : "옮길 수 있는 요소가 없다") + (lost.empty() ? std::string() : " — " + brief(lost)));
+    }
     writer = target->make(model);
     if (target->keepsCards)                 // 덱의 카드를 그대로 남기는 대상 — 메시와 세트는 제 규칙이 말한다(가운데 모델이 풀지 못한 세트도 그대로 읽힐 수 있다)
         model.marks.erase(std::remove_if(model.marks.begin(), model.marks.end(), [&](const Mark& k) { return k.mesh || (k.block >= 0 && model.deck.blocks[static_cast<size_t>(k.block)].keyword.rfind("*SET_", 0) == 0); }), model.marks.end());
