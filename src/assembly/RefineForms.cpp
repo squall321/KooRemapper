@@ -8,6 +8,23 @@
 namespace KooRemapper {
 namespace refineforms {
 
+// 삼각 격자의 칸 — 세 꼭짓점의 정수 무게중심 좌표(합 n). 뒤집힌 칸은 부모의 점대칭 차례(변이 부모와 나란하고 부호만 반대)
+std::vector<std::array<std::array<int, 3>, 3>> triangleCells(int n) {
+    std::vector<std::array<std::array<int, 3>, 3>> out;
+    for (int sum = n - 1; sum >= std::max(0, n - 2); --sum)   // 바로 선 칸 · 뒤집힌 칸
+        for (int a = sum; a >= 0; --a)
+            for (int b = sum - a; b >= 0; --b) {
+                std::array<std::array<int, 3>, 3> cell{};
+                for (int v = 0; v < 3; ++v) {
+                    cell[static_cast<size_t>(v)] = {a, b, sum - a - b};
+                    for (int k = 0; k < 3; ++k)
+                        if ((sum == n - 1) == (k == v)) ++cell[static_cast<size_t>(v)][static_cast<size_t>(k)];
+                }
+                out.push_back(cell);
+            }
+    return out;
+}
+
 namespace {
 
 using Ring = std::vector<int>;
@@ -70,23 +87,6 @@ private:
     std::vector<std::vector<int>> points_;
     std::map<std::vector<int>, int> index_;
 };
-
-// 삼각 격자의 칸 — 세 꼭짓점의 정수 무게중심 좌표(합 n). 뒤집힌 칸은 부모의 점대칭 차례(변이 부모와 나란하고 부호만 반대)
-std::vector<std::array<std::array<int, 3>, 3>> triangleCells(int n) {
-    std::vector<std::array<std::array<int, 3>, 3>> out;
-    for (int sum = n - 1; sum >= std::max(0, n - 2); --sum)   // 바로 선 칸 · 뒤집힌 칸
-        for (int a = sum; a >= 0; --a)
-            for (int b = sum - a; b >= 0; --b) {
-                std::array<std::array<int, 3>, 3> cell{};
-                for (int v = 0; v < 3; ++v) {
-                    cell[static_cast<size_t>(v)] = {a, b, sum - a - b};
-                    for (int k = 0; k < 3; ++k)
-                        if ((sum == n - 1) == (k == v)) ++cell[static_cast<size_t>(v)][static_cast<size_t>(k)];
-                }
-                out.push_back(cell);
-            }
-    return out;
-}
 
 Pattern wedgePattern(int n) {
     Pattern p;
@@ -337,6 +337,20 @@ Shape layerShape(const std::array<int, 8>& n) {
         s.slot[q + 4] = own + per;
     }
     return s;
+}
+
+const std::vector<std::vector<int>>& faces(Form form) {
+    static const std::vector<std::vector<int>> hex = {{0, 1, 2, 3}, {4, 5, 6, 7}, {0, 1, 5, 4}, {1, 2, 6, 5}, {2, 3, 7, 6}, {3, 0, 4, 7}},
+        wedge = {{0, 1, 2}, {3, 4, 5}, {0, 1, 4, 3}, {1, 2, 5, 4}, {2, 0, 3, 5}}, pyramid = {{0, 1, 2, 3}, {0, 1, 4}, {1, 2, 4}, {2, 3, 4}, {3, 0, 4}},
+        tet = {{0, 1, 2}, {0, 1, 3}, {1, 2, 3}, {2, 0, 3}}, none;
+    switch (form) {
+        case Form::Hex: return hex;
+        case Form::Wedge: return wedge;
+        case Form::Pyramid: return pyramid;
+        case Form::Tet: return tet;
+        case Form::Unknown: break;
+    }
+    return none;
 }
 
 std::vector<std::pair<int, int>> cornerEdges(const std::array<int, 8>& n) {

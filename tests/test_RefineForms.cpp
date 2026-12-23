@@ -9,6 +9,7 @@
 #include <functional>
 #include <map>
 #include <set>
+#include <tuple>
 #include <vector>
 
 namespace rf = KooRemapper::refineforms;
@@ -215,4 +216,17 @@ TEST(RefineForms_layerPattern_한_겹) {
             }
         }
     ASSERT_TRUE(rf::layerPattern(F::Tet, 2).children.empty() && rf::layerPattern(F::Pyramid, 3).children.empty());
+}
+
+// 면의 고리 — 꼴마다 닫혀 있다(모서리마다 면 둘)
+TEST(RefineForms_faces_닫힌_고리) {
+    using F = rf::Form;
+    for (const auto& [f, nf, ne] : std::vector<std::tuple<F, size_t, size_t>>{{F::Hex, 6, 12}, {F::Wedge, 5, 9}, {F::Pyramid, 5, 8}, {F::Tet, 4, 6}}) {
+        std::map<std::pair<int, int>, int> use;
+        for (const auto& r : rf::faces(f))
+            for (size_t k = 0; k < r.size(); ++k) ++use[std::minmax(r[k], r[(k + 1) % r.size()])];
+        ASSERT_TRUE(rf::faces(f).size() == nf && use.size() == ne);
+        for (const auto& kv : use) ASSERT_TRUE(kv.second == 2);
+    }
+    ASSERT_TRUE(rf::faces(F::Unknown).empty());
 }

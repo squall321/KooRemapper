@@ -11,6 +11,7 @@
 #include "parser/DeckVariants.h"   // deck_variants — 변수 정의 · 고침 · 결과(2026-12-19)
 #include "parser/ElementCardLayout.h"   // ElemFamily — 요소 카드 걸음 공개 창구(forEachElementCard)
 #include "parser/NewNodeRefs.h"         // 새 절점의 부모 절점 규칙(K23)
+#include "assembly/RefineSegments.h"   // 쪼갠 요소의 면을 적은 세그먼트를 자식 면으로(2026-12-23)
 #include "assembly/AssemblyConfig.h"
 #include "core/Mesh.h"
 #include "core/Vector3D.h"
@@ -609,6 +610,11 @@ private:
     std::set<int> refinedLayers_;
     // pids 가운데 응집 솔리드 파트 — 섹션을 못 읽으면(없음 · 매개변수) *MAT_COHESIVE_* 재질로 알고 그 PID 를 byMaterial 에 담는다
     std::set<int> cohesiveParts(const std::set<int>& pids, std::vector<int>& byMaterial) const;
+    // ★쪼갠 요소의 면을 절점으로 적은 세그먼트(*SET_SEGMENT · *LOAD_SEGMENT …)를 자식 면으로(2026-12-23 · 사용자 결정 「면도 같이 나눈다」 · 규칙은
+    //   refinesegs::split) — applyNewNodeRefs 처럼 처리가 끝날 때(단독 op 은 쓰기 앞) 부른다. 주 덱 · 덧붙인 블록만 고치고 말은 warnRefineResult 가 낸다
+    void applyRefineSegments();
+    std::vector<refinesegs::Cut> segmentCuts_;   // 아직 세그먼트를 보지 않은 부모
+    refinesegs::Report segmentReport_;
     // 쪼개지 않은 요소(다른 ratio 로 쪼갠 이웃까지)가 쪼갠 모서리를 나눠 쓰면 — 매달린 절점 — [WARN] 한 줄 · AOPT 0 인 이방성 재질의 사면체 자식이면 한 줄
     void warnRefineResult();
 

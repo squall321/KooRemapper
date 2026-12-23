@@ -561,7 +561,7 @@ Scan findLoose(const std::vector<std::string>& L, int deckFw, const std::functio
     return s;
 }
 
-FaceScan faces(const std::vector<std::string>& L, int deckFw) {
+FaceScan faces(const std::vector<std::string>& L, int deckFw, bool removals) {
     FaceScan out;
     std::vector<std::string>& unread = out.unread;
     const std::function<bool(int)> every = [](int) { return true; };
@@ -589,7 +589,7 @@ FaceScan faces(const std::vector<std::string>& L, int deckFw) {
                 if (!general) { w.take(data[m], kw, listCardFields(ListCard::SetSegment), w10); continue; }
                 const Cut c = cut(L[data[m]], w10);
                 const std::string opt = c.f.empty() ? std::string() : cards::upper(c.f[0]);
-                if (opt == "SEG") w.take(data[m], kw, {1, 2, 3, 4}, w10);
+                if (opt == "SEG" || (removals && opt == "DSEG")) w.take(data[m], kw, {1, 2, 3, 4}, w10);
                 else if (has(opt, "SLDF")) out.byNumber.push_back({data[m], kw, opt, sid, false});
             }
         } else if (starts(kw, "*LOAD_SEGMENT_SET_NONUNIFORM")) {   // [ID] / SSID LCID SF AT DT ELTYPE / CID V1 V2 V3 (Vol_I 209878)
@@ -605,6 +605,7 @@ FaceScan faces(const std::vector<std::string>& L, int deckFw) {
         // 줄의 칸들 → 면 하나. `*LOAD_SEGMENT` 의 N6 ~ N8 은 다음 줄의 칸 1-3 이다(Card 1 의 N1 은 칸 4)
         const bool load = kw == "*LOAD_SEGMENT" || kw == "*LOAD_SEGMENT_ID";
         const int valueField = starts(kw, "*LOAD_SEGMENT_NONUNIFORM") ? 0 : kw == "*BOUNDARY_FLUX_SEGMENT" ? 1 : -1;   // 다음 줄의 P1 … · MLC1 …
+        const auto rowCard = std::find_if(outsideRows().begin(), outsideRows().end(), [&](const RowCard& r) { return kw == r.keyword; });
         for (size_t q = 0; q < s.refs.size();) {
             Face f;
             f.kwLine = kwLine;
@@ -625,6 +626,16 @@ FaceScan faces(const std::vector<std::string>& L, int deckFw) {
                 if (next == data.end()) { Walker::note(nUnread, unread, kw); continue; }
                 for (size_t k = 0; k < f.nodes.size() && valueField + k < 8; ++k) f.values.push_back({*next, valueField + static_cast<int>(k), w10, 0});
             }
+            size_t from = static_cast<size_t>(std::lower_bound(data.begin(), data.end(), first.line) - data.begin()), count = 1;
+            if (rowCard != outsideRows().end()) {
+                from -= std::min(from, rowCard->line);
+                count = rowCard->group;
+            } else if (kw == "*BOUNDARY_FLUX_SEGMENT") {   // NHISV(둘째 줄 칸 7) 이력 변수가 여덟 개씩 뒤에 온다
+                count = 2 + (from + 1 < data.size() ? static_cast<size_t>(std::max(0, deckscan::fieldInt(cut(L[data[from + 1]], w10).f, 6)) + 7) / 8 : 0);
+            } else if (load && f.nodes.size() > 4) {
+                count = 2;                                 // N5 가 있으면 N6 ~ N8 줄
+            }
+            for (size_t k = from; k < std::min(from + count, data.size()); ++k) f.rows.push_back(data[k]);
             out.faces.push_back(std::move(f));
         }
     }

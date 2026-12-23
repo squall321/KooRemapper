@@ -933,6 +933,7 @@ void ModelAssembler::noteOpFinished(const std::string& label) {
     // ★새 절점의 부모 절점 규칙(K23)은 처리가 끝날 때 — 그때 덱에 있는 세트(앞 op 이 덧붙인 블록까지)만 넓힌다. 뒤 op 이 지을 세트(boundary · rbe 의
     //   절점 세트)는 보지 않는다 — 앞 산출을 다음 base_model 로 돌린 두 걸음과 같다(사용자 결정 F3-2 · test_chain_more_ops S-8)
     applyNewNodeRefs();
+    applyRefineSegments();   // 쪼갠 요소의 면(세그먼트)도 같은 때 — 뒤 op 은 자식 면을 본다
     for (const auto& ae : addedElements_) addedBy_.emplace(ae.id, label);
     for (const auto& se : addedShellElements_) addedBy_.emplace(se.id, label);
     for (const auto& [eid, n] : tet10Elements_) { (void)n; orderChangedBy_.emplace(eid, label); }
@@ -7249,7 +7250,8 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
     // ★새 절점의 부모 절점 규칙(사용자 결정 K23 · 2026-12-14) — 단독 op(convert · refine · elform)은 쓰기 앞에 여기서 한 번(assemble 은 처리마다
     //   noteOpFinished 가 이미 넣었다) — rawLines_ · 덧붙인 블록에 줄을 넣는다(아래 색인들이 그 뒤에 지어진다)
     applyNewNodeRefs();
-    warnRefineResult();   // 쪼갠 뒤 남은 매달린 절점 · 재질축(refine 이 있을 때만)
+    applyRefineSegments();
+    warnRefineResult();   // 쪼갠 뒤 남은 매달린 절점 · 재질축 · 나눈 세그먼트(refine 이 있을 때만)
 
     // Get dynain basename for *INCLUDE
     std::string dynainBasename = dynainFile;
@@ -10138,6 +10140,8 @@ void ModelAssembler::warnRefineResult() {
             }
             refinedLayers_.clear();
         }
+        for (const auto& m : segmentReport_.messages()) infoMessages.push_back(m);
+        segmentReport_ = refinesegs::Report();
         refinedParents_.clear();
     }
     if (!refinedTetPids_.empty()) {
@@ -10164,6 +10168,33 @@ void ModelAssembler::warnRefineResult() {
                                    "*ELEMENT_SOLID_ORTHO 로 준 덱에서 쪼갠다");
         refinedTetPids_.clear();
     }
+}
+
+// 1:3 사각 면 안 절점의 정본 자리 — 면의 네 꼭짓점을 어느 차례로 부르든 같은 열쇠와 (sp, tp) 를 준다. 절점을 짓는 쪽(refine)과 찾는 쪽(세그먼트)이 나눠 쓴다
+//   c — 면의 꼭짓점(고리 차례) · s · t — c[0] → c[1] · c[0] → c[3] 방향의 1/3 · 2/3
+struct FaceInteriorSpot {
+    std::pair<std::tuple<int, int, int, int>, int> key;
+    std::array<int, 4> corner{};   // 정본 차례(가장 작은 번호부터 · 더 작은 이웃 쪽으로)
+    double s = 0.0, t = 0.0;
+};
+static FaceInteriorSpot ma_faceInteriorSpot(const std::array<int, 4>& c, double s, double t) {
+    FaceInteriorSpot out;
+    size_t first = 0;
+    for (size_t i = 1; i < 4; ++i) if (c[i] < c[first]) first = i;
+    const bool forward = c[(first + 1) % 4] < c[(first + 3) % 4];
+    for (size_t i = 0; i < 4; ++i) out.corner[i] = c[(forward ? first + i : first + 4 - i) % 4];
+    // 부른 차례의 꼭짓점이 정본의 몇째인가 → (s, t) 를 정본의 매개변수로(아핀)
+    static const double kST[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
+    int to[4] = {0, 0, 0, 0};
+    for (size_t i = 0; i < 4; ++i)
+        for (size_t j = 0; j < 4; ++j) if (out.corner[j] == c[i]) to[i] = static_cast<int>(j);
+    const double cs = kST[to[0]][0], ct = kST[to[0]][1];
+    out.s = (kST[to[1]][0] - cs) * s + (kST[to[3]][0] - cs) * t + cs;
+    out.t = (kST[to[1]][1] - ct) * s + (kST[to[3]][1] - ct) * t + ct;
+    std::array<int, 4> k = c;
+    std::sort(k.begin(), k.end());
+    out.key = {std::make_tuple(k[0], k[1], k[2], k[3]), (out.s > 0.4 ? 1 : 0) + (out.t > 0.4 ? 2 : 0)};
+    return out;
 }
 
 std::set<int> ModelAssembler::cohesiveParts(const std::set<int>& pids, std::vector<int>& byMaterial) const {
@@ -10217,6 +10248,50 @@ std::set<int> ModelAssembler::cohesiveParts(const std::set<int>& pids, std::vect
         if (kw.rfind("*MAT_COHESIVE_", 0) == 0 || kNumbers.count(kw)) { out.insert(pid); byMaterial.push_back(pid); }
     }
     return out;
+}
+
+void ModelAssembler::applyRefineSegments() {
+    if (segmentCuts_.empty()) return;
+    std::vector<std::vector<std::string>> added;
+    const auto src = refSources(added);
+    refinesegs::NewNodes nn;
+    auto pick = [](const auto& table, const auto& key) { const auto it = table.find(key); return it == table.end() ? 0 : it->second; };
+    nn.edge = [&](int a, int b, int k, int n) {
+        const std::pair<int, int> ab{std::min(a, b), std::max(a, b)};
+        return n == 2 ? pick(edgeMidNodeMap_, ab) : pick(edgeThirdNodeMap_, std::make_pair(ab, a < b ? k - 1 : 2 - k));
+    };
+    nn.quad = [&](const std::array<int, 4>& c, int i, int j, int n) {
+        if (n == 3) return pick(faceInteriorNodeMap_, ma_faceInteriorSpot(c, i / 3.0, j / 3.0).key);
+        std::array<int, 4> k = c;
+        std::sort(k.begin(), k.end());
+        return pick(faceCenterNodeMap_, std::make_tuple(k[0], k[1], k[2], k[3]));
+    };
+    nn.tri = [&](int a, int b, int c) {
+        std::array<int, 3> k = {a, b, c};
+        std::sort(k.begin(), k.end());
+        return pick(triCenterNodeMap_, k);
+    };
+    const auto edits = refinesegs::split(src, deckFieldWidth(rawLines_), baseMesh_, segmentCuts_, nn, segmentReport_);
+    segmentCuts_.clear();
+    for (size_t s = 0; s < edits.size() && s <= added.size(); ++s) {   // 주 덱 · 덧붙인 블록 — 인클루드에는 고침이 없다
+        const auto& e = edits[s];
+        if (e.replace.empty()) continue;
+        std::vector<std::string>& L = s == 0 ? rawLines_ : added[s - 1];
+        std::vector<std::string> out;
+        size_t more = 0;
+        for (const auto& kv : e.insertAfter) more += kv.second.size();
+        out.reserve(L.size() + more);
+        for (size_t l = 0; l < L.size(); ++l) {
+            const auto r = e.replace.find(l);
+            out.push_back(r == e.replace.end() ? std::move(L[l]) : r->second);
+            if (const auto i = e.insertAfter.find(l); i != e.insertAfter.end()) out.insert(out.end(), i->second.begin(), i->second.end());
+        }
+        L = std::move(out);
+        if (s == 0) continue;
+        std::string b;
+        for (const auto& l : L) b += l + "\n";
+        addedKeywordBlocks_[s - 1] = b;
+    }
 }
 
 bool ModelAssembler::applyRefine(const RefineOperation& op) {
@@ -10325,40 +10400,10 @@ bool ModelAssembler::applyRefine(const RefineOperation& op) {
     // s,t: bilinear params in element's face space (1/3 or 2/3)
     auto getOrCreateFaceInterior = [&](int c0, int c1, int c2, int c3,
                                         double s, double t_) -> int {
-        // Compute canonical cyclic ordering (start from min ID, go toward smaller neighbor)
-        std::array<int,4> cyclic = {c0, c1, c2, c3};
-        int minIdx = 0;
-        for (int i = 1; i < 4; ++i)
-            if (cyclic[i] < cyclic[minIdx]) minIdx = i;
-        bool forward = (cyclic[(minIdx+1)%4] < cyclic[(minIdx+3)%4]);
-        std::array<int,4> canonical;
-        for (int i = 0; i < 4; ++i)
-            canonical[i] = forward ? cyclic[(minIdx+i)%4] : cyclic[(minIdx+4-i)%4];
-
-        // Find where each element corner maps in canonical ordering
-        int elemToCan[4];
-        for (int i = 0; i < 4; ++i)
-            for (int j = 0; j < 4; ++j)
-                if (canonical[j] == cyclic[i]) elemToCan[i] = j;
-
-        // Affine transform (s,t) from element face space to canonical face space
-        static const double cST[4][2] = {{0,0},{1,0},{1,1},{0,1}};
-        double cs = cST[elemToCan[0]][0], ct = cST[elemToCan[0]][1];
-        double a = cST[elemToCan[1]][0]-cs, d = cST[elemToCan[1]][1]-ct;
-        double b = cST[elemToCan[3]][0]-cs, e = cST[elemToCan[3]][1]-ct;
-        double sp = a*s + b*t_ + cs;
-        double tp = d*s + e*t_ + ct;
-
-        // Canonical sub-index from canonical (s',t')
-        int si = (sp > 0.4) ? 1 : 0;
-        int ti = (tp > 0.4) ? 1 : 0;
-        int subIdx = si + 2*ti;
-
-        // Dedup key
-        std::array<int,4> sortedF = canonical;
-        std::sort(sortedF.begin(), sortedF.end());
-        auto fKey = std::make_tuple(sortedF[0], sortedF[1], sortedF[2], sortedF[3]);
-        auto fullKey = std::make_pair(fKey, subIdx);
+        const FaceInteriorSpot spot = ma_faceInteriorSpot({c0, c1, c2, c3}, s, t_);
+        const auto& canonical = spot.corner;
+        const double sp = spot.s, tp = spot.t;
+        const auto& fullKey = spot.key;
         auto fit = faceInteriorNodeMap_.find(fullKey);
         if (fit != faceInteriorNodeMap_.end()) return fit->second;
 
@@ -10956,6 +11001,7 @@ bool ModelAssembler::applyRefine(const RefineOperation& op) {
     auto noteParent = [&](int eid, bool layer) {
         refinedParents_[eid] = op.ratio;
         if (layer) refinedLayers_.insert(eid);
+        segmentCuts_.push_back({eid, op.ratio, layer});
     };
     for (const auto* v : {&quadTargets, &triTargets, &hexTargets})
         for (const auto& t : *v) noteParent(t.eid, false);

@@ -40,6 +40,7 @@
 #include "test_CarryoverRebind.cpp"
 // refine 의 솔리드 꼴 가르기 · 쐐기 · 피라미드 · 사면체의 자식 격자 — 2026-12-22
 #include "test_RefineForms.cpp"
+#include "test_RefineSegments.cpp"
 // 모델링 레시피 덱 반쪽(섹션 · 두께 · 재질 · 접촉 · 연결 낱말 — DF-RL3 · 2026-12-19)
 #include "test_DeckRecipe.cpp"
 // deck_variants 순수 읽기(값 지문 — pyKooCAE 고정 벡터 · 파이썬 repr · 정의 · 기저 머리 · 일괄 열쇠) — 2026-12-19

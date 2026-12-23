@@ -33,6 +33,8 @@ Shape classify(const std::array<int, 8>& n);
 //   부피도 보지 않는다(두께 0 이 흔하다). 아래 네 칸이 다 다르면 Hex(코너 = 여덟 칸 그대로), 아래와 위가 같은 자리의 이웃한 한 짝만 접혔으면
 //   Wedge(코너 0 1 2 = 아래 · 3 4 5 = 위), 그 밖은 Unknown. 위아래 짝이 같은 절점인 칸(균열 끝)은 받는다
 Shape layerShape(const std::array<int, 8>& n);
+// 꼴의 면마다 코너 번호의 고리(셋이면 삼각 · 넷이면 사각 — 감김은 뜻이 없다). Unknown 이면 빈 것
+const std::vector<std::vector<int>>& faces(Form form);
 // 솔리드 카드 여덟 칸의 모서리(절점 번호 짝 — 작은 번호 앞) — 접혀 없어진 모서리는 뺀다. Unknown 은 육면체 열두 모서리에서 길이가 있는 것
 std::vector<std::pair<int, int>> cornerEdges(const std::array<int, 8>& n);
 
@@ -52,6 +54,8 @@ struct Pattern {
 Pattern pattern(Form form, int ratio);
 // 응집 솔리드의 자식 ratio² 개 — 격자점은 아래 면과 위 면에만 있고(두께 방향 모서리를 나누지 않는다) 자식마다 아래에서 위까지 한 겹이다. Hex · Wedge 만
 Pattern layerPattern(Form form, int ratio);
+// 삼각형을 ratio² 칸으로 — 칸마다 세 꼭짓점의 정수 무게중심 좌표(합 ratio). 칸의 변은 부모의 변과 나란하다(뒤집힌 칸은 부호만 반대)
+std::vector<std::array<std::array<int, 3>, 3>> triangleCells(int ratio);
 
 }  // namespace refineforms
 }  // namespace KooRemapper

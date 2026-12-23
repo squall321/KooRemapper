@@ -259,6 +259,262 @@ def part_a(box):
     check("이웃이 없는 응집 하나 — [WARN] 없음", rc == 0 and not warn(log), warn(log))
 
 
+# ── [B] 세그먼트 ──
+def block(n=2, seed=9, amp=.08):
+    """PID 1(아래 겹) · PID 2(위 겹)의 비뚤어진 육면체 n × n × 2 와 옆에 떨어진 쐐기(PID 3)."""
+    rng = random.Random(seed)
+    N, at = {}, {}
+    ids = list(range(1, 100))
+    rng.shuffle(ids)
+    for k in range(3):
+        for j in range(n + 1):
+            for i in range(n + 1):
+                at[i, j, k] = q = ids[len(N)]
+                N[q] = tuple(c + rng.uniform(-amp, amp) for c in (i, j, k))
+    cube = lambda i, j, k: tuple(at[i + a, j + b, k + c] for a, b, c in ((0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0), (0, 0, 1), (1, 0, 1), (1, 1, 1), (0, 1, 1)))
+    E = {k + 1: [cube(i, j, k) for j in range(n) for i in range(n)] for k in (0, 1)}
+    wed = []
+    for p in SHAPES["쐐기"][1]:
+        wed.append(ids[len(N)])
+        N[wed[-1]] = tuple(round(c + d, 9) for c, d in zip(p, (6, 0, 0)))
+    E[3] = [tuple(wed[k - 1] for k in SHAPES["쐐기"][0])]
+    return {k: tuple(round(c, 9) for c in p) for k, p in N.items()}, E
+
+
+def top(e, turn=0):
+    """육면체의 위 면(바깥 감김) — turn 칸 돌려 적는다."""
+    f = [e[k] for k in (4, 5, 6, 7)]
+    return tuple(f[turn:] + f[:turn])
+
+
+def face_deck(cards_, ratio_pids=None, long=False, **kw):
+    N, E = block()
+    return N, E, solid_deck(N, E, {}, extra=cards_, **kw)
+
+
+def seg(v, a=(), w=10):
+    return "".join("%*d" % (w, x) for x in v) + "".join("%*s" % (w, x) for x in a)
+
+
+def nodes_of(rows, w=10, at=0):
+    return [tuple(int(c or 0) for c in cells(r, w)[at:at + 4]) for r in rows]
+
+
+def same_load(tag, rows0, rows1, N0, N1, ratio, F, sign=True):
+    """자식 줄의 수 · 새 메시의 겉면인가 · 총 힘과 원점 모멘트 · 부모마다 법선."""
+    f0, f1 = total(rows0, N0), total(rows1, N1)
+    check("%s — %d → %d 줄 · 저마다 새 메시의 겉면이다" % (tag, len(rows0), len(rows1)),
+          len(rows1) == len(rows0) * ratio ** 2 and len({frozenset(r) for r in rows1}) == len(rows1) and all(F.get(frozenset(ring(r))) == 1 for r in rows1),
+          [r for r in rows1 if F.get(frozenset(ring(r))) != 1][:3])
+    check("%s — 단위 압력의 총 힘 · 원점 모멘트가 쪼개기 앞과 같다" % tag, near(f1, f0), (f0, f1))
+    n = lambda r, N: cross(sub(N[ring(r)[1]], N[ring(r)[0]]), sub(N[ring(r)[-1]], N[ring(r)[0]]))
+    bad = [r for k, r in enumerate(rows1) if dot(n(r, N1), n(rows0[k // ratio ** 2], N0)) <= 0]
+    check("%s — 자식의 법선이 부모와 같은 쪽" % tag, not bad, bad[:3])
+
+
+def part_b(box):
+    print("\n[B] 세그먼트 — 자식 면 · 총 힘 · 모멘트 · 나머지 칸")
+    N0, E = block()
+    tops = [top(e, k) for k, e in enumerate(E[2])]
+    tri = (E[3][0][4], E[3][0][5], E[3][0][6], E[3][0][6])   # 쐐기의 위 삼각 — N4 = N3
+    tri2 = (E[3][0][0], E[3][0][2], E[3][0][1], 0)   # 아래 삼각 — 넷째 칸 0
+    side = tuple(E[1][0][k] for k in (0, 1, 5, 4))
+    wall = tuple(E[3][0][k] for k in (0, 1, 5, 4))
+    attr = [("%d.5" % k, "0", "7", "") for k in range(4)]
+    plain = ["*SET_SEGMENT", "%10d%10s%10s" % (11, "0.1", "0.2")] + [seg(t, a) for t, a in zip(tops, attr)]
+    titled = ["*SET_SEGMENT_TITLE", "top faces 1 2 3 4", "%10d" % 12, seg(tri), seg(side, ("1.0",)), seg(wall)]
+    loads = ["*LOAD_SEGMENT", "%10d%10s%10s" % (3, "2.5", "0.01") + seg(tops[0]), "%10d%10s%10s" % (4, "-1.0", "") + seg(tri), "%10d%10s%10s" % (5, "1.0", "") + seg(tri2)]
+    extra = plain + titled + loads
+    text = solid_deck(N0, E, {}, extra=extra)
+    for ratio in (2, 3):
+        rc, o, log = box.run(text, refine(ratio))
+        if rc or not o:
+            check("1:%d — rc 0" % ratio, False, last(log, "ERROR"))
+            continue
+        N, S, _ = read(o)
+        F = surface([e[2] for e in S])
+        r2 = ratio ** 2
+        b = cards(o, "*SET_SEGMENT")
+        check("1:%d — 묶음 둘 · 키워드 · 번호 줄 · 제목 줄 그대로" % ratio, [x[0] for x in b] == ["*SET_SEGMENT", "*SET_SEGMENT_TITLE"] and b[0][1][0] == plain[1] and b[1][1][:2] == titled[1:3], [x[1][:2] for x in b])
+        same_load("SET 11(위 면 넷 · 돌려 적은 차례) 1:%d" % ratio, tops, nodes_of(b[0][1][1:]), N0, N, ratio, F)
+        check("SET 11 1:%d — A1 ~ A4 는 부모의 것" % ratio, [tuple((cells(r, 10) + [""] * 4)[4:8]) for r in b[0][1][1:]] == [a for a in attr for _ in range(r2)], b[0][1][1:4])
+        same_load("SET 12(삼각 N4 = N3 · 옆면 · 쐐기 옆면) 1:%d" % ratio, [tri, side, wall], nodes_of(b[1][1][2:]), N0, N, ratio, F)
+        got = nodes_of(b[1][1][2:])[:r2]
+        check("SET 12 1:%d — 삼각형의 자식은 N4 = N3 그대로" % ratio, all(r[2] == r[3] for r in got) and all(len(set(r)) == 4 for r in nodes_of(b[1][1][2 + r2:])), got[:3])
+        L = [r for x in cards(o, "*LOAD_SEGMENT") for r in x[1]]
+        same_load("*LOAD_SEGMENT 1:%d" % ratio, [tops[0], tri, tri2], nodes_of(L, at=3), N0, N, ratio, F)
+        check("*LOAD_SEGMENT 1:%d — LCID · SF · AT 는 부모의 것 · 삼각형의 넷째 칸 0 은 0 그대로" % ratio,
+              [tuple(cells(r, 10)[:3]) for r in L] == [x for x in (("3", "2.5", "0.01"), ("4", "-1.0", ""), ("5", "1.0", "")) for _ in range(r2)] and all(r[3] == 0 for r in nodes_of(L, at=3)[2 * r2:]), L[::r2])
+        # 부모의 N1 → N2 와 자식의 N1 → N2 가 나란하다(미끄럼 · 전단 방향의 기준) — 평평한 쐐기의 면
+        u = lambda a, b: tuple(x / dot(sub(b, a), sub(b, a)) ** .5 for x in sub(b, a))
+        check("1:%d — 자식의 N1 → N2 가 부모와 나란하다" % ratio, all(abs(abs(dot(u(N[r[0]], N[r[1]]), u(N0[p[0]], N0[p[1]]))) - 1) < 1e-6 for p, q in ((tri, got), (wall, nodes_of(b[1][1][2:])[2 * r2:])) for r in q))
+        said = [x for x in log.splitlines() if "세그먼트 10 개를 자식 면 %d 개로" % (10 * r2) in x]
+        check("1:%d — 바꾼 면 수를 한 줄로 말한다" % ratio, len(said) == 1 and all(w in said[0] for w in ("*SET_SEGMENT 11(4 → %d)" % (4 * r2), "*SET_SEGMENT_TITLE 12(3 → %d)" % (3 * r2), "*LOAD_SEGMENT(3 → %d)" % (3 * r2))) and "[WARN]" not in log, (said, last(log, "WARN")))
+
+    print("\n[B2] 일부만 쪼갬 · target_pids · 안쪽 면")
+    inner = top(E[1][0])   # PID 1 과 PID 2 가 나눠 쓰는 면
+    extra = ["*SET_SEGMENT", "%10d" % 11] + [seg(t) for t in tops] + ["*SET_SEGMENT", "%10d" % 12, seg(inner)] + ["*SET_SEGMENT", "%10d" % 13, seg(tri)]
+    text = solid_deck(N0, E, {}, extra=extra)
+    for item, want in (("    target_pid: 1\n", (4, 4, 1)), ("    target_pid: 2\n", (16, 4, 1)), ("    target_pids: [1, 2]\n", (16, 4, 1)), ("    target_pids: [2, 1, 3]\n", (16, 4, 4)), ("    target_pid: 3\n", (4, 1, 4))):
+        rc, o, log = box.run(text, refine(2, item))
+        b = cards(o, "*SET_SEGMENT") if o else []
+        got = tuple(len(x[1]) - 1 for x in b)
+        check("%s — 위 면 · 두 파트 사이 면 · 쐐기 면의 줄 수 %s" % (item.strip(), want), rc == 0 and got == want, (rc, got))
+        keep = [r for x, w, k in zip(b, want, (4, 1, 1)) if w == k for r in x[1]]
+        check("%s — 쪼개지 않은 요소의 면은 글자까지 그대로" % item.strip(), all(r in extra for r in keep) and (want[0] == 4) == (set(nodes_of(b[0][1][1:])) == set(tops)), keep[:3])
+    N1, E1, _ = read(o)
+    rc, o, log = box.run(solid_deck(N0, E, {}, extra=extra), refine(3, "    target_pids: [1, 2]\n"))
+    N1, S, _ = read(o)
+    cut = collections.Counter(frozenset(r) for e in S if e[1] in (1, 2) for r in rings(e[2]))
+    rows1 = nodes_of(cards(o, "*SET_SEGMENT")[1][1][1:])
+    check("안쪽 면 1:3 — 자식 아홉이 두 파트가 나눠 쓰는 면이다 · 총 힘 같음", len(rows1) == 9 and all(cut[frozenset(r)] == 2 for r in rows1) and near(total(rows1, N1), total([inner], N0)), rows1[:3])
+
+    print("\n[B3] 카드 꼴 — LONG · 쉼표 · `+` · _ID · GENERAL · NONUNIFORM · FLUX")
+    wide = lambda v, a=(): seg(v, a, 20)
+    head = ["*SET_SEGMENT", "11,0.,0.,0.,0."] + [",".join(map(str, t)) + ",1.5" for t in tops]
+    plus = ["*SET_SEGMENT+", "%20d" % 11] + [wide(t, ("1.5",)) for t in tops]
+    for name, ex, w in (("쉼표 줄", head, 10), ("`+` 키워드(20 칸)", plus, 20)):
+        rc, o, log = box.run(solid_deck(N0, E, {}, extra=ex), refine())
+        N, S, _ = read(o)
+        b = cards(o, "*SET_SEGMENT")[0]
+        rows = nodes_of(b[1][1:], w)
+        check("%s — 줄 16 · A1 1.5 · 총 힘 같음 · 꼴 그대로" % name, rc == 0 and len(rows) == 16 and near(total(rows, N), total(tops, N0)) and all(cells(r, w)[4] == "1.5" and ("," in r) == (w == 10) for r in b[1][1:]) and b[0] == ex[0], b[1][1:3])
+    rc, o, log = box.run(solid_deck(N0, E, {}, extra=["*LOAD_SEGMENT_ID", "%10dskin pressure" % 77, "%10d%10s%10s" % (3, "2.5", "0.0") + seg(tops[0]), "*LOAD_SEGMENT_ID", "%10dother" % 78, "%10d%10s%10s" % (3, "1.0", "") + seg(tri)]), refine(3))
+    b = cards(o, "*LOAD_SEGMENT")
+    N, S, _ = read(o)
+    rows = nodes_of([r for k, x in b for r in (x[1:] if k.endswith("_ID") else x)], at=3)
+    check("*LOAD_SEGMENT_ID — 번호를 단 블록은 첫 자식만 · 나머지 여덟은 바로 뒤의 *LOAD_SEGMENT · 번호가 겹치지 않는다",
+          [(k, len(x)) for k, x in b] == [("*LOAD_SEGMENT_ID", 2), ("*LOAD_SEGMENT", 8)] * 2 and [b[0][1][0][:10], b[2][1][0][:10]] == ["%10d" % 77, "%10d" % 78], [(k, len(x)) for k, x in b])
+    check("*LOAD_SEGMENT_ID — 총 힘 같음", near(total(rows, N), total([tops[0], tri], N0)), len(rows))
+    gen = ["*SET_SEGMENT_GENERAL", "%10d" % 21, "%-10s" % "PART" + "%10d" % 2, "%-10s" % "DSEG" + seg(tops[1]), "%-10s" % "SEG" + seg(side, ("4.0",))]
+    rc, o, log = box.run(solid_deck(N0, E, {}, extra=gen), refine())
+    rows = cards(o, "*SET_SEGMENT")[0][1]
+    N, S, _ = read(o)
+    d = nodes_of([r for r in rows if r.startswith("DSEG")], at=1)
+    a = [r for r in rows if r.startswith("SEG")]
+    check("GENERAL — PART 줄 그대로 · DSEG 4 줄(뺄 면의 자식) · SEG 4 줄(A1 4.0)", rows[1] == gen[2] and len(d) == len(a) == 4 and all(cells(r, 10)[5] == "4.0" for r in a) and near(total(d, N), total([tops[1]], N0))
+          and near(total(nodes_of(a, at=1), N), total([side], N0)), rows)
+    press = {0: 1.0, 1: 2.0, 2: 4.0, 3: 3.0}
+    q = tops[2]
+    non = ["*LOAD_SEGMENT_NONUNIFORM", "%10d%10s%10s%10s%10d" % (3, "2.0", "0.0", "", 0), seg(q), "".join("%10.1f" % press[k] for k in range(4)), "%10d%10s" % (3, "1.0"), seg(tops[3]), "%10.1f" % 5.0 * 4]
+    rc, o, log = box.run(solid_deck(N0, E, {}, extra=non), refine(3))
+    N, S, _ = read(o)
+    L = [r for x in cards(o, "*LOAD_SEGMENT") for r in x[1]]
+    rows, val = nodes_of(L[1::3]), [[float(c) for c in cells(r, 10)[:4]] for r in L[2::3]]
+    check("NONUNIFORM 1:3 — 세 줄 묶음 18 개 · 첫 줄(LCID · SF)은 부모의 것", len(L) == 54 and L[0::3] == [non[1]] * 9 + [non[4]] * 9, L[:4])
+    check("NONUNIFORM 1:3 — 꼭짓점 압력을 보간해 총 힘 · 모멘트가 쪼개기 앞의 쌍선형 분포와 같다", near(total(rows[:9], N, val[:9]), exact(q, N0, press)), (total(rows[:9], N, val[:9]), exact(q, N0, press)))
+    check("NONUNIFORM 1:3 — 고른 압력은 글자까지 그대로", L[2 + 27::3] == [non[6]] * 9, L[29:33])
+    flux = ["*BOUNDARY_FLUX_SEGMENT", seg(tri), "%10d%10.1f%10.1f%10.1f%10.1f%10d%10d" % (0, 1, 4, 7, 7, 0, 0)]
+    rc, o, log = box.run(solid_deck(N0, E, {}, extra=flux), refine())
+    N, S, _ = read(o)
+    L = [r for x in cards(o, "*BOUNDARY_FLUX") for r in x[1]]
+    f = lambda p, v=[N0[k] for k in tri[:3]]: next(1 * a + 4 * b + 7 * c for a, b, c in [bary(p, v)])
+    check("*BOUNDARY_FLUX_SEGMENT 1:2 — 꼭짓점 유속이 부모의 선형 분포 위에 있다", len(L) == 8 and all(abs(float(cells(L[2 * k + 1], 10)[1 + j]) - f(N[n])) < 1e-6 for k in range(4) for j, n in enumerate(nodes_of(L[::2])[k])), L[:4])
+
+    cardsets = {"*LOAD_BLAST_SEGMENT": ("%10d%s%10d" % (1, seg(tops[0]), 9), 1, 1), "*BOUNDARY_CONVECTION_SEGMENT": (seg(tops[0]) + "\n%10d%10s" % (3, "2.0"), 0, 2),
+                "*BOUNDARY_RADIATION_SEGMENT": (seg(tops[0], ("1",)) + "\n%10d%10s" % (3, "2.0"), 0, 2),
+                "*BOUNDARY_RADIATION_SEGMENT_VF_CALCULATE": (seg(tops[0], ("2", "0", "0")) + "\n%10d%10s" % (3, "0.5"), 0, 2)}
+    for name, (card, at, per) in cardsets.items():
+        rc, o, log = box.run(solid_deck(N0, E, {}, extra=[name] + card.split("\n")), refine(3))
+        N, S, _ = read(o)
+        L = cards(o, name)[0][1]
+        rows = nodes_of(L[::per], at=at)
+        rest = [[c for k, c in enumerate(cells(r, 10)) if not at <= k < at + 4] for r in L[::per]]
+        check("%s 1:3 — 묶음 아홉 · 총 힘 같음 · 나머지 칸 · 딸린 줄은 부모의 것 · 말 없음" % name, len(L) == 9 * per and near(total(rows, N), total([tops[0]], N0))
+              and all(x == [c for k, c in enumerate(cells(card.split("\n")[0], 10)) if not at <= k < at + 4] for x in rest) and (per == 1 or L[1::2] == [card.split("\n")[1]] * 9) and "[WARN]" not in log, (L[:4], last(log, "WARN")))
+    view = ["*BOUNDARY_RADIATION_SEGMENT_VF_READ", seg(tops[0], ("2", "0", "0")), "%10d%10s" % (3, "0.5")]
+    rc, o, log = box.run(solid_deck(N0, E, {}, extra=view), refine())
+    w = [x for x in log.splitlines() if "[WARN]" in x]
+    check("*BOUNDARY_RADIATION_SEGMENT_VF_READ — 나누되 viewfl 파일의 차례가 어긋난다고 [WARN]", rc == 0 and len(cards(o, view[0])[0][1]) == 8 and len(w) == 1 and "viewfl" in w[0], w)
+
+    print("\n[B4] 셸 · 응집의 옆면 · 2 차원 선분 · LONG 덱")
+    shell = deck(CUBE, [("*ELEMENT_SHELL", 1, [(5, 6, 7, 8), (1, 2, 3, 3)])], extra=["*SET_SEGMENT", "%10d" % 5, seg((8, 7, 6, 5)), seg((1, 2, 3, 3))])
+    rc, o, log = box.run(shell, refine(3))
+    N, S, _ = read(o)
+    rows = nodes_of(cards(o, "*SET_SEGMENT")[0][1][1:])
+    q = {frozenset(e[2][:4]) for e in S}
+    check("셸 면(뒤집어 적은 사각 · 삼각) 1:3 — 18 줄이 저마다 셸 자식이고 감김은 세그먼트의 것", len(rows) == 18 and {frozenset(r) for r in rows} == q and near(total(rows, N), total([(8, 7, 6, 5), (1, 2, 3, 3)], CUBE)), rows[:3])
+    for ratio in (2, 3):
+        coh = deck(CUBE, [("*ELEMENT_SOLID", 1, [HEX])], secs={1: 19}, extra=["*SET_SEGMENT", "%10d" % 5, seg((1, 2, 6, 5)), seg((7, 3, 2, 6)), seg((5, 6, 7, 8))])
+        rc, o, log = box.run(coh, refine(ratio))
+        N, S, _ = read(o)
+        rows = nodes_of(cards(o, "*SET_SEGMENT")[0][1][1:])
+        F = surface([e[2] for e in S])
+        check("응집의 옆면 둘 · 위 면 1:%d — %d · %d · %d 줄이 저마다 새 메시의 면 · 총 힘 같음" % (ratio, ratio, ratio, ratio ** 2),
+              len(rows) == 2 * ratio + ratio ** 2 and all(F.get(frozenset(r)) == 1 for r in rows) and near(total(rows, N), total([(1, 2, 6, 5), (7, 3, 2, 6), (5, 6, 7, 8)], CUBE)), rows)
+    N = {**CUBE, **{8 + i: (x + 1, y, z) for i, (x, y, z) in CUBE.items() if i in (2, 3, 6, 7)}}
+    for order in ((1, 19), (19, 1)):   # 두 파트의 차례와 상관없이
+        joint = deck(N, [("*ELEMENT_SOLID", 1, [HEX]), ("*ELEMENT_SOLID", 2, [(2, 10, 11, 3, 6, 14, 15, 7)])], secs=dict(zip((1, 2), order)), extra=["*SET_SEGMENT", "%10d" % 5, seg((2, 3, 7, 6))])
+        rc, o, log = box.run(joint, refine())
+        rows = nodes_of(cards(o, "*SET_SEGMENT")[0][1][1:])
+        check("응집의 옆면이 쪼갠 솔리드의 면이기도 하면 솔리드 쪽 — 4 줄(ELFORM %d · %d)" % order, len(rows) == 4 and near(total(rows, read(o)[0]), total([(2, 3, 7, 6)], N)), rows)
+    line = deck(CUBE, [("*ELEMENT_SHELL", 1, [(1, 2, 3, 4)])], secs={1: 13}, extra=["*LOAD_SEGMENT", "%10d%10s%10s%10d%10d%10d%10d" % (3, "1.0", "", 1, 2, 0, 0), "*SET_SEGMENT", "%10d" % 5, "%10d%10d" % (4, 3)])
+    rc, o, log = box.run(line, refine(3))
+    N, S, _ = read(o)
+    L = nodes_of(cards(o, "*LOAD_SEGMENT")[0][1], at=3)
+    M = [tuple(int(c) for c in cells(r, 10)[:2]) for r in cards(o, "*SET_SEGMENT")[0][1][1:]]
+    run = lambda v, y: [N[a][:2] + N[b][:2] for a, b in v] and all(abs(N[a][0] - k / 3) < 1e-6 and abs(N[b][0] - (k + 1) / 3) < 1e-6 and N[a][1] == N[b][1] == y for k, (a, b) in enumerate(v))
+    check("2 차원 덱의 선분(N3 = N4 = 0 · 빈 칸) 1:3 — 세 줄씩, 부모의 방향으로 잇는다", len(L) == len(M) == 3 and run([r[:2] for r in L], 0) and run(M, 1) and all(r[2:] == (0, 0) for r in L), (L, M))
+
+    print("\n[B5] 같은 실행의 앞 단계가 지은 묶음 · 고치지 못하는 것은 [WARN]")
+    base = solid_deck(N0, E, {})
+    one = "      - part: 2\n        mode: pressure\n        value: 3.0\n        direction: [0, 0, 1]\n        select: direction\n        angle: 30.0\n"
+    grip = "  - type: contact\n    contacts:\n      - action: create\n        type: tied\n        tolerance: 0.2\n        slave: { pid: 2, facing: true, as_segment: true }\n        master: { pid: 4, facing: true, as_segment: true }\n"
+    N2 = {**N0, **{100 + k: (-1 + 4 * x, -1 + 4 * y, 2.12 + z) for k, (x, y, z) in CUBE.items()}}
+    lid = deck(N2, [("*ELEMENT_SOLID", pid, e) for pid, e in E.items()] + [("*ELEMENT_SOLID", 4, [tuple(100 + k for k in HEX)])])
+    for name, text, first in (("load(압력)", base, "  - type: load\n    loads:\n" + one), ("contact(tied · as_segment)", lid, grip)):
+        rc, o0, log = box.run(text, first)
+        old = [nodes_of(x[1][2 if "_TITLE" in x[0] else 1:]) for x in cards(o0, "*SET_SEGMENT")] if o0 else []
+        n0 = read(o0)[0] if o0 else {}
+        rc, o, log = box.run(text, first + refine(2, "    target_pid: 2\n"))
+        now = [nodes_of(x[1][2 if "_TITLE" in x[0] else 1:]) for x in cards(o, "*SET_SEGMENT")] if o else []
+        N = read(o)[0] if o else {}
+        check("앞 %s 가 지은 *SET_SEGMENT — PID 2 의 면마다 자식 넷으로 · 총 힘 같음 · 다른 파트의 면은 그대로" % name,
+              rc == 0 and old and len(old[0]) >= 4 and len(now) == len(old) and len(now[0]) == 4 * len(old[0]) and near(total(now[0], N), total(old[0], n0)) and now[1:] == old[1:], (rc, [len(x) for x in old], [len(x) for x in now], last(log, "ERROR")))
+    cover = "  - type: offset\n    source_pid: 2\n    element_type: shell\n    thickness: 0.2\n    offset_direction: +z\n    connection_mode: tied\n    new_pid: 9\n    material_card: |\n      *MAT_ELASTIC\n      %10s%10s%10s%10s\n" % ("@MID@", "1.0E-9", "100.0", "0.3")
+    rc, o0, log = box.run(base, cover)
+    old = {int(x[1][0]): nodes_of(x[1][1:]) for x in cards(o0, "*SET_SEGMENT")} if o0 else {}
+    n0 = read(o0)[0] if o0 else {}
+    rc, o, log = box.run(base, cover + refine(2, "    target_pid: 2\n"))
+    now = {int(x[1][0]): nodes_of(x[1][1:]) for x in cards(o, "*SET_SEGMENT")} if o else {}
+    N = read(o)[0] if o else {}
+    want = {sid: 4 if all(n in N0 for r in rows for n in r) else 1 for sid, rows in old.items()}
+    check("앞 offset(셸 층 · tied)이 지은 *SET_SEGMENT(덧붙인 블록) — 원본 면은 자식 넷으로 · 새 층의 면은 그대로 · 총 힘 같음", rc == 0 and sorted(want.values()) == [1, 4]
+          and set(now) == set(old) and all(len(now[k]) == want[k] * len(old[k]) and near(total(now[k], N), total(old[k], n0)) for k in old), (rc, want, {k: len(v) for k, v in now.items()}, last(log, "ERROR")))
+    warn = lambda log: [x.strip() for x in log.splitlines() if "[WARN]" in x]
+    inc = "*KEYWORD\n*SET_SEGMENT\n%10d\n%s\n%s\n%s\n*END\n" % (31, seg(tops[0]), seg(tops[1]), seg(tri))
+    rc, o, log = box.run(base.replace("*END", "*INCLUDE\nseg.k\n*END"), refine(2, "    target_pid: 2\n"), files={"seg.k": inc})
+    w = [x for x in warn(log) if "인클루드 안의 세그먼트" in x]
+    check("인클루드 안의 세그먼트 — 고치지 않고 두 줄이 남는다고 말한다(쪼개지 않은 쐐기의 줄은 세지 않는다) · flatten_includes", rc == 0 and len(w) == 1 and "2 줄(「seg.k」 2 줄)" in w[0] and "flatten_includes" in w[0], warn(log))
+    rc, o, log = box.run(base.replace("*END", "*INCLUDE\nseg.k\n*END"), refine(2, "    target_pid: 2\n"), files={"seg.k": inc}, head="flatten_includes: true\n")
+    rows = nodes_of(cards(o, "*SET_SEGMENT")[0][1][1:]) if o else []
+    check("펼치면 여덟 + 한 줄 · 말 없음", rc == 0 and len(rows) == 9 and not [x for x in warn(log) if "세그먼트" in x], (rc, len(rows), warn(log)))
+    diag = (tops[0][0], tops[0][1], E[2][0][2], E[2][0][3])   # 요소를 비스듬히 가로지르는 넷 — 면이 아니다
+    gen = "*SET_SEGMENT_GENERAL\n%10d\n%-10s%s%10s%10s%10s%10s\n"
+    cross4 = (tops[0][0], tops[0][2], tops[0][1], tops[0][3])   # 요소의 면이지만 고리가 꼬였다
+    cases = [("고리가 꼬인 네 절점", "*SET_SEGMENT\n%10d\n%s\n" % (41, seg(cross4)), "나누지 못해 그대로", seg(cross4)),
+             ("요소의 면이 아닌 네 절점", "*SET_SEGMENT\n%10d\n%s\n" % (41, seg(diag)), "나누지 못해 그대로", seg(diag)),
+             ("2차 면(8 절점)", "*LOAD_SEGMENT\n%10d%10s%10s%s%10d\n%10d%10d%10d\n" % (3, "1.0", "", seg(tops[0]), 1, 2, 3, 4), "나누지 못해 그대로", None),
+             ("딸린 값이 & 인 NONUNIFORM", "*LOAD_SEGMENT_NONUNIFORM\n%10d%10s\n%s\n%10s%10s%10s%10s\n" % (3, "1.0", seg(tops[0]), "&pa", "1.0", "1.0", "1.0"), "나누지 못해 그대로", seg(tops[0])),
+             ("GENERAL 의 PSLDF3(쪼갠 파트)", gen % ((42, "PSLDF3", "%10d" % 2) + ("",) * 4), "번호로 적은 *SET_SEGMENT_GENERAL PSLDF3", None),
+             ("GENERAL 의 SET_SLDF2", gen % ((42, "SET_SLDF2", "%10d" % 2) + ("",) * 4), "번호로 적은 *SET_SEGMENT_GENERAL SET_SLDF2", None),
+             ("칸이 & 인 줄", "*SET_SEGMENT\n%10d\n%10s%10d%10d%10d\n" % ((43, "&n1") + tops[0][1:]), "읽지 못한 면", None)]
+    for name, card, word, keep in cases:
+        rc, o, log = box.run(base.replace("*NODE", "*PARAMETER\nIn1      %10d\nRpa             1.0\n*NODE" % tops[0][0], 1).replace("*END", card + "*END"), refine(2, "    target_pid: 2\n"))
+        w = [x for x in warn(log) if word in x]
+        check("%s — [WARN] 하나 · 줄은 그대로" % name, rc == 0 and len(w) == 1 and o and all(x in open(o).read() for x in card.strip().split("\n")[1:]), (rc, warn(log), last(log, "ERROR")))
+    rc, o, log = box.run(base.replace("*END", gen % ((42, "PSLDF3", "%10d" % 3) + ("",) * 4) + "*END"), refine(2, "    target_pid: 2\n"))
+    check("쪼개지 않은 파트의 PSLDF3 은 말하지 않는다", rc == 0 and not [x for x in warn(log) if "번호로" in x], warn(log))
+    ef = "*SET_SEGMENT\n%10d\n%s\n*LOAD_SEGMENT_SET_NONUNIFORM\n%10d%10d%10s%10s%10s%10s\n%10d%10.1f%10.1f%10.1f%10d%10.1f%10.1f%10.1f\n"
+    ef = ef % (51, seg(tops[0]), 51, 3, "1.0", "", "", "EF2", 0, 1, 0, 0, 0, 0, 1, 0)
+    rc, o, log = box.run(base.replace("*END", ef + "*END"), refine(2, "    target_pid: 2\n"))
+    w = [x for x in warn(log) if "번호로 적은" in x and "EF2" in x]
+    rc2, o, log2 = box.run(base.replace("*END", ef + "*END"), refine(2, "    target_pid: 3\n"))
+    check("나눈 세트의 변을 번호로 적은 하중(EF2) — [WARN] · 나누지 않은 세트면 말 없음", rc == rc2 == 0 and len(w) == 1 and not [x for x in warn(log2) if "번호로" in x], (warn(log), warn(log2)))
+    rc, o, log = box.run(base, refine())
+    check("세그먼트가 없는 덱 — 세그먼트 말 없음", rc == 0 and "세그먼트" not in log, last(log, "세그먼트"))
+
+
 def bary(p, v):
     e1, e2, r = sub(v[1], v[0]), sub(v[2], v[0]), sub(p, v[0])
     a, b, c, d, e = dot(e1, e1), dot(e1, e2), dot(e2, e2), dot(e1, r), dot(e2, r)
@@ -289,7 +545,7 @@ def main():
         return 2
     box = Box(os.path.abspath(sys.argv[1]))
     try:
-        for part in (part_a,):
+        for part in (part_a, part_b,):
             part(box)
     finally:
         shutil.rmtree(box.d, ignore_errors=True)
