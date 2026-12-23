@@ -52,9 +52,9 @@ KooRemapper는 LS-DYNA 메쉬 전처리 도구입니다.
 
   assemble <config.yaml>          전체 모델 조립 (replace+squeeze+bend+indent)
   shellmap <bent> <flat> <out>    쉘 기반 솔리드 매핑
-  squeeze <config.yaml>           억지끼움 초기변형
+  squeeze <mesh> <config.yaml> <out>  억지끼움 초기변형
   prestress <ref> <def> <out>     변형 해석 + dynain
-  map <ref> <bent> <flat> <out>   구조 메쉬 매핑
+  map <bent> <flat> <out>         구조 메쉬 매핑(map <config.yaml> 도 된다)
   generate <config.yaml>          가변밀도 메쉬 생성
   help [command]                  도움말
 
@@ -2815,22 +2815,26 @@ TET4 저장 형식
   파트를 지정 변형률로 압축하고, 역방향 초기응력 dynain을 생성합니다.
 
 사용법:
-  KooRemapper squeeze <config.yaml>
+  KooRemapper squeeze <mesh.k> <config.yaml> <output_prefix>
+
+인자:
+  mesh.k            압축할 파트가 든 메쉬
+  config.yaml       파트별 변형률
+  output_prefix     출력 이름 앞머리
 
 YAML 포맷:
-  mesh: model.k
-  output: compressed_result
-  target_pid: 1
-  eps_x: -0.02
-  eps_y: 0.0
-  eps_z: 0.0
+  parts:
+    - pid: 1
+      eps_x: -0.02
+      eps_y: 0.0
+      eps_z: 0.0
   material:
     E: 210000.0
     nu: 0.3
 
 출력:
-  <output>.k        압축된 메쉬
-  <output>.dynain    역방향 초기응력
+  <output_prefix>.k        압축된 메쉬
+  <output_prefix>.dynain    역방향 초기응력
 
 
 ================================================================
@@ -2865,17 +2869,19 @@ YAML 포맷:
 ================================================================
 
 용도:
-  HEX8 구조 메쉬의 isoparametric 매핑으로 reference 형상의
-  노드 배치를 bent 형상으로 변환합니다.
+  평면 디테일 메쉬를 굽힌 구조 메쉬(structured HEX8)의 형상으로 옮깁니다.
 
 사용법:
-  KooRemapper map <reference.k> <bent.k> <flat.k> <output.k>
+  KooRemapper map <bent.k> <flat.k> <output.k>
+    [--single] [--target-pids 1,2]
+  KooRemapper map <config.yaml>
 
 인자:
-  reference.k       구조 레퍼런스 메쉬 (structured HEX8)
-  bent.k            변형된 메쉬 (같은 토폴로지)
+  bent.k            굽힌 구조 레퍼런스 메쉬 (structured HEX8)
   flat.k            매핑할 평면 디테일 메쉬
   output.k          매핑된 출력 메쉬
+
+옵션 전체와 YAML 포맷은 help map 참조.
 
 
 ================================================================
