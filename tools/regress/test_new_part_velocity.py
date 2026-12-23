@@ -272,7 +272,7 @@ def part_f(b):
             ("F-5 IRIGID 파트 세트가 그 파트를 담으면 절점의 것", ["1.0"], ["*SET_PART_LIST", fields(53), fields(3), A, fields(23, 0, 0, 53), V], want),
             ("F-6 IRIGID 파트 세트에 그 파트가 없으면 *PART_INERTIA", want, [A, fields(23, 0, 0, 51), fields("1.0")], want),
             ("F-7 *PART_INERTIA 가 0 이면 멈춘 이웃이다", ["0.0"], [A, fields(23), V], None),
-            ("F-14 초기 속도가 *PART_INERTIA 에만 있다(첫 칸만 0 이 아니다)", ["1.0"], [], ["1.0"]),
+            ("F-14 초기 속도가 *PART_INERTIA 에만 있다(첫 칸만 0 이 아니다)", ["1.0", "0.0", "0.0"], [], ["1.0"]),
             ("F-9 IRIGID -1 이면 절점의 것이 이긴다", ["1.0"], [A, fields(23, 0, 0, -1), V], want),
             ("F-8 덮는 카드와 아닌 카드가 함께 걸리면 모른다", ["1.0"], [A, fields(23), V, A, fields(23, 0, 0, -2), fields("2.0")], "PID 3")):
         d = Inert()
