@@ -1629,12 +1629,12 @@ void WoundMeshGen::flushContacts() {
              << fldG(0.0) << fldG(0.0) << fldG(0.0) << fldG(0.0) << fldG(0.0)
              << iField(0) << fldG(0.0) << fldG(1.0e20) << "\n";
         out_ << "$#      sfs       sfm       sst       mst      sfst      sfmt       fsf       vsf\n";
-        snprintf(buf, sizeof(buf), "%10.3f%10.3f%10.4f%10.4f%10.3f%10.3f%10.3f%10.3f\n",
-                 1.0, 1.0, sst, sst, 1.0, 1.0, 1.0, 1.0);
+        snprintf(buf, sizeof(buf), "%10.3f%10.3f%s%s%10.3f%10.3f%10.3f%10.3f\n",
+                 1.0, 1.0, keepF(sst, "%10.4f").c_str(), keepF(sst, "%10.4f").c_str(), 1.0, 1.0, 1.0, 1.0);
         out_ << buf;
         out_ << "$#    soft    sofscl    lcidab    maxpar     sbopt     depth     bsort    frcfrq\n";
-        snprintf(buf, sizeof(buf), "%10d%10.4f%10d%10.4f%10d%10d%10d%10d\n",
-                 1, sofscl, 0, 1.375, 3, cfg_.contact.depth, 0, 1);   // DEPTH 는 contact.depth(3차 6판)
+        snprintf(buf, sizeof(buf), "%10d%s%10d%10.4f%10d%10d%10d%10d\n",
+                 1, kw_realNear(sofscl, "%10.4f", 10, 1e-2).c_str(), 0, 1.375, 3, cfg_.contact.depth, 0, 1);   // DEPTH 는 contact.depth(3차 6판)
         out_ << buf;
     }
 
@@ -1651,13 +1651,13 @@ void WoundMeshGen::flushContacts() {
          << fldG(0.0) << fldG(0.0) << fldG(0.0) << fldG(0.0) << fldG(20.0)
          << iField(0) << fldG(0.0) << fldG(1.0e20) << "\n";
     out_ << "$#      sfs       sfm       sst       mst      sfst      sfmt       fsf       vsf\n";
-    snprintf(buf, sizeof(buf), "%10.3f%10.3f%10.4f%10.4f%10.3f%10.3f%10.3f%10.3f\n",
-             1.0, 1.0, cfg_.contact.sst_self, cfg_.contact.sst_self, 1.0, 1.0, 1.0, 1.0);
+    snprintf(buf, sizeof(buf), "%10.3f%10.3f%s%s%10.3f%10.3f%10.3f%10.3f\n",
+             1.0, 1.0, keepF(cfg_.contact.sst_self, "%10.4f").c_str(), keepF(cfg_.contact.sst_self, "%10.4f").c_str(), 1.0, 1.0, 1.0, 1.0);
     out_ << buf;
     // Card A: SOFT=2 (segment-based, stable for thin elements)
     out_ << "$#    soft    sofscl    lcidab    maxpar     sbopt     depth     bsort    frcfrq\n";
-    snprintf(buf, sizeof(buf), "%10d%10.4f%10d%10.4f%10d%10d%10d%10d\n",
-             2, sofscl, 0, 1.375, 3, cfg_.contact.depth, 0, 1);   // DEPTH 는 contact.depth(3차 6판)
+    snprintf(buf, sizeof(buf), "%10d%s%10d%10.4f%10d%10d%10d%10d\n",
+             2, kw_realNear(sofscl, "%10.4f", 10, 1e-2).c_str(), 0, 1.375, 3, cfg_.contact.depth, 0, 1);   // DEPTH 는 contact.depth(3차 6판)
     out_ << buf;
     // Card B · C(2026-11-08 · 6차 검토 P2) — 매뉴얼 차례(Vol_I *CONTACT 「Data cards」: ID · Card 1~3 · Optional Card A · B · C)와 꼴.
     //   Card C 를 쓰려면 Card B 가 와야 한다 — Card B 는 기본값(PENMAX 0.0 = 형의 기본 · 나머지 0). Card C 의 IGNORE=1 은 처음 겹침을

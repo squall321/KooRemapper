@@ -1,5 +1,6 @@
 // 2D 곡선을 폭 방향으로 쓸어 QUAD4 기준 셸 덱을 만드는 op — shellmap 의 기준면 공급원.
 #include "refshell.h"
+#include "kw_util.h"   // kw_realKeep · kw_realNear — 실수 칸의 값을 지킨다
 #include "parser/OutputGuard.h"   // 쓸 파일이 읽는 파일을 덮는지(2026-11-07)
 
 #include "cli/ConsoleOutput.h"
@@ -259,11 +260,10 @@ int runRefShell(const std::string& yamlFile, ConsoleOutput& console) {
     o << "*SECTION_SHELL\n";
     std::snprintf(buf, sizeof(buf), "%10d%10d\n", c.secid, 2);
     o << buf;
-    std::snprintf(buf, sizeof(buf), "%10.6g%10.6g%10.6g%10.6g\n",
-                  c.thickness, c.thickness, c.thickness, c.thickness);
-    o << buf;
+    const std::string t = kw_realKeep(c.thickness, "%10.6g");   // 0.000123456 은 "%10.6g" 로 열한 자다
+    o << t << t << t << t << "\n";
     o << "*MAT_ELASTIC\n";
-    std::snprintf(buf, sizeof(buf), "%10d%10.4g%10.6g%10.4g\n", c.mid, c.rho, c.E, c.nu);
+    std::snprintf(buf, sizeof(buf), "%10d%10.4g%s%10.4g\n", c.mid, c.rho, kw_realKeep(c.E, "%10.6g").c_str(), c.nu);
     o << buf;
     o << "*END\n";
     w.close();

@@ -6,6 +6,7 @@
 #include "parser/IncludeClosure.h" // 인클루드 절점을 옮겨야 하는지(B3)
 #include "util/YamlComment.h"
 #include "relax.h"
+#include "kw_util.h"   // kw_real — 값을 지키는 10 칸 글
 #include "core/Mesh.h"
 #include "parser/KFileReader.h"
 #include "parser/KFileWriter.h"
@@ -351,7 +352,7 @@ int runSqueeze(const std::string& meshFile, const std::string& configFile,
         sf << "$ Source: " << configFile << "\n$\n";
         sf << "*INITIAL_STRAIN_SOLID\n";
         sf << "$#    eid    nint   nhisv   large\n";
-        sf << "$#       eps11        eps22        eps33        eps12        eps23        eps13\n";
+        sf << "$#   eps11     eps22     eps33     eps12     eps23     eps13\n";
         for (const auto& [eid, elem] : mesh.getElements()) {
             auto it = partConfigMap.find(elem.partId);
             if (it == partConfigMap.end()) continue;
@@ -363,14 +364,8 @@ int runSqueeze(const std::string& meshFile, const std::string& configFile,
                << std::setw(8)  << 1
                << std::setw(8)  << 0
                << std::setw(8)  << 0 << "\n";
-            // Card 2: reverse strain (eps_x/y/z negated, shear = 0)
-            sf << std::scientific << std::setprecision(4)
-               << std::setw(13) << -pc.eps_x
-               << std::setw(13) << -pc.eps_y
-               << std::setw(13) << -pc.eps_z
-               << std::setw(13) << 0.0
-               << std::setw(13) << 0.0
-               << std::setw(13) << 0.0 << "\n";
+            // Card 2: reverse strain (eps_x/y/z negated, shear = 0) — 10 칸 여섯(Vol_I). 예전엔 13 칸이라 읽으면 다른 값이었다(2026-12-23)
+            sf << kw_real(0.0 - pc.eps_x) << kw_real(0.0 - pc.eps_y) << kw_real(0.0 - pc.eps_z) << "       0.0       0.0       0.0\n";
             ++dynainElementCount;
         }
         sf << "*END\n";

@@ -975,6 +975,22 @@ Y = 참 Z · Z = TC 로 한 칸씩 밀려 읽혔습니다(종료 코드 0 · 말
 그 꼴 줄이 있는 성형 덱 3(최소 X −0.499 → −4.0)이고, 그 덱에 돌린 op(차수 올림의 중간절점 · 매핑 …)도 바른 자리를 씁니다. 회귀
 `test_node_glued_id.py`(G · 7 항).
 
+#### (v) 덱에 적는 실수 칸 — 작은 값을 0 으로, 큰 값을 옆 칸으로 만들지 않는다 (2026-12-23)
+
+LS-DYNA 는 카드의 0 을 「기본값」 으로 읽습니다. 이 전 판은 여러 카드를 고정 소수(`%10.4f` 꼴)로 적어, 작은 값이 0 이 되고 큰 값은 10 칸을 넘어 옆 칸을 밀었습니다
+(종료 코드 0 · 말 없음). 총 힘 0.5 N 을 150 × 70 면에 건 `load` 의 SF 가 0.0000 이라 압력 1.0 이 걸렸고, `implicit` 의 `dctol: 1e-7` 은 기본값 0.001 이 됐습니다.
+이제 칸에 적은 글자를 다시 읽어 준 값과 다르면 값을 지키는 표기(`4.7619e-05`)로 바꿉니다.
+
+- **글자가 바뀌지 않는 덱** — 예전 글자가 같은 값이면 그 글자 그대로입니다. 셈한 값(힘 ÷ 넓이 · 섞은 E · 셈한 DT0)은 예전 글자가 0.1 % 안이면 그대로입니다. 그보다
+  어긋나던 값은 바뀝니다(100 N ÷ 10500 mm² 는 0.0095 → 0.00952381). `battery` 접촉의 SOFSCL 만 1 % 안이면 그대로입니다.
+- **고친 자리** — `load` 의 SF · `implicit` 의 DT0 · DCTOL · ECTOL · 안정화 SCALE · `endtime` · `relax` 의 DRTOL · DRFCTR · DRTERM · TSSFDR · EDTTL · `modal` 의 CENTER ·
+  LFTEND · RHTEND · `stabilize` 의 WRPANG · TSSFAC · QH · XPENE · Q1 · Q2 · `optimize` 의 TSSFAC · `merge` 의 E · PR · `ale` 의 PFAC · 점화 좌표 · LT · `disconnect`(mefem)의
+  EPPF · `restack` 의 셸 두께와 초기 변형률 · `iga` 의 매개변수 · `cclip` 의 E · PR · `refshell` 의 두께 · E · `battery` 의 물성 · 접촉 · 이완 · 압력 · 변형률 칸.
+- `squeeze` 의 `strain_mode` 는 `*INITIAL_STRAIN_SOLID` 둘째 카드를 13 칸으로 적었습니다. 매뉴얼의 카드는 10 칸 여섯이라 그렇게 고쳤습니다.
+- 사용자가 준 0 은 0 그대로입니다. 10 칸에 다 안 들어가는 값은 칸 안의 가장 정밀한 글자입니다(0.000123456 → 0.00012346).
+
+회귀 `test_real_field_format.py`. 솔버로 재지 못했습니다(라이선스 만료).
+
 
 ---
 
@@ -4200,7 +4216,10 @@ loads:
 > `[0, 0, 1]` 은 윗면이고 `[0, 0, -1]` 은 아랫면입니다. `load` · `boundary` · `rbe` 가 모두 같습니다.
 > - 바깥은 요소의 중심에서 면을 향하는 쪽입니다. 요소의 절점 차례와 상관이 없습니다. 두께 셸(`*ELEMENT_TSHELL`)도 위 · 아래 · 옆면이 있는 닫힌 몸이라 솔리드와
 >   같습니다. 셸(`*ELEMENT_SHELL`)은 요소 감김에 따라 법선이 뒤집힐 수 있어 전처럼 법선의 양쪽을 봅니다. 솔리드와 셸이 섞인 파트는 면마다 제 규칙을 따릅니다.
-> - `load` 의 `direction` 은 누르는 방향이 아니라 면을 고르는 방향입니다. 양의 압력은 고른 면을 안쪽으로, 곧 `direction` 의 반대쪽으로 누릅니다.
+> - `load` 의 `direction` 은 누르는 방향이 아니라 면을 고르는 방향입니다. 솔리드 · 두께 셸에서 양의 압력은 고른 면을 안쪽으로, 곧 `direction` 의 반대쪽으로
+>   누릅니다.
+> - **셸은 `direction` 이 아니라 요소의 감김을 따라 눌립니다.** 양의 압력은 셸의 법선(N1 → N2 → N3 의 오른손 방향)의 반대쪽으로 누릅니다. 감김이 뒤집힌
+>   셸은 `direction` 쪽으로 눌립니다. 한 파트에 감김이 섞여 있으면 압력이 서로 지워집니다. 하중을 걸기 전에 셸의 법선을 한쪽으로 맞추십시오.
 > - 맞는 면이 없으면 종료 코드 1 이고 덱을 쓰지 않습니다. 까닭에 겉면의 수 · 방향 · 각과, 반대 방향에 있는 면의 수를 적습니다(부호를 거꾸로 적은 때를
 >   알아보게). 겉면이 없는 파트(보만 있는 파트)도 같습니다.
 > - `select: tied` 에 `direction` 을 함께 적으면 접촉의 면도 같은 규칙으로 거릅니다.
@@ -4640,6 +4659,9 @@ strip: false            # true: 키워드 제거만
 `implicit` 은 `*CONTROL_IMPLICIT_GENERAL` 을 IMFLAG 0 으로 적습니다(2026-12-23) — 예하중만 음해법으로 풀고 이어지는 본 해석은 양해법입니다(Vol_I
 `*CONTROL_DYNAMIC_RELAXATION` Remark 6). 예전에는 IMFLAG 1 이라 본 해석까지 음해법으로 돌았습니다. 회귀 `test_dr_curve_refs.py`.
 
+`implicit` 이 함께 넣는 `*CONTROL_IMPLICIT_SOLUTION` 은 10 칸 여덟입니다. 이 전 판은 DCTOL 부터 9 칸으로 적어 LS-DYNA 가 읽으면 ECTOL · RCTOL 칸이 어긋났습니다
+(2026-12-23 고침 · 종료 코드 0). `drtol` · `edttl` 의 작은 값(1e-7)도 그대로 적습니다(§3.1 (v)). 회귀 `test_real_field_format.py`.
+
 ### strip 모드 (`strip: true`)
 
 `*CONTROL_DYNAMIC_RELAXATION`, `*DATABASE_BINARY_D3DRLF`를 제거합니다. IDRFLG 가 -999(이완을 꺼 둔 덱)면 둘 다 남깁니다 — 지우면 SIDR 1 · 2 곡선이 이완을 켭니다(§29). 곡선은 지우지 않으므로 이완 단계를 켜는 SIDR 1 · 2 곡선이 남으면 경고 한 줄로 말합니다(2026-12-23).
@@ -4862,6 +4884,11 @@ elform: 11                 # ALE ELFORM (11=multi-mat, 12=single, 기본 11)
 - `*ALE_REFERENCE_SYSTEM_GROUP` (PRTYPE=4)
 - `*CONSTRAINED_LAGRANGE_IN_SOLID` (FSI)
 - `*INITIAL_DETONATION` (폭발물 전용)
+
+`*CONSTRAINED_LAGRANGE_IN_SOLID` 의 카드 2 는 START · END · PFAC · FRIC · FRCMIN · NORM · NORMTYP · DAMP 차례입니다(Vol_I). `pfac` 는 셋째 칸(PFAC)에 들어가고
+나머지는 0(기본값)입니다. 이 전 판은 `pfac` 를 여덟째 칸(DAMP)에 적었습니다. 그래서 `pfac` 를 주지 않은 덱에도 DAMP 0.1 이 적혔고 PFAC 는 늘 기본값이었습니다
+(2026-12-23 고침 · 종료 코드 0). PFAC 와 DAMP 는 페널티 커플링(`ctype` 4 이상)에서 쓰는 값이고, 이 op 의 기본 `ctype` 2 는 구속 방식입니다. 점화 시각 `lt` 도
+작은 값(2e-5)을 그대로 적습니다(예전에는 0.0000). 회귀 `test_real_field_format.py`.
 
 ### 파트 · 섹션 읽기 (2026-12-22)
 `*PART` · `*SECTION_SOLID` 는 한 블록에 쌓인 것까지, 그 키워드의 칸 폭(`LONG=Y` · 끝의 `+` · `-` · 콤마)으로 읽고 고칩니다. 대상 파트의 섹션을 다른

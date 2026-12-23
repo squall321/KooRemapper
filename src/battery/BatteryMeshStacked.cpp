@@ -1370,8 +1370,8 @@ public:
                 cfg.pouchExpandRatio, sigma, (int)pouchEids.size());
             out << buf;
             std::snprintf(buf, sizeof(buf),
-                "%10.1f%10.1f%10.1f%10.1f%10.1f%10.1f%10.1f\n",
-                sigma, sigma, 0.0, 0.0, 0.0, 0.0, 0.0);
+                "%s%s%10.1f%10.1f%10.1f%10.1f%10.1f\n",
+                kw_realNear(sigma, "%10.1f").c_str(), kw_realNear(sigma, "%10.1f").c_str(), 0.0, 0.0, 0.0, 0.0, 0.0);
             std::string stressLine(buf);
             for (int eid : pouchEids) {
                 out << "*INITIAL_STRESS_SHELL\n";

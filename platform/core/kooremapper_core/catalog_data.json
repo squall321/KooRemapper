@@ -9435,7 +9435,7 @@
           "type": "array",
           "required": false,
           "default": "[0, 0, 0]",
-          "desc": "Face selection vector [x, y, z] (normalized internally): faces whose outward normal points this way, e.g. [0, 0, 1] picks the top. Not the push direction — a positive pressure presses the picked faces inward. Required unless mode=normal_pressure"
+          "desc": "Face selection vector [x, y, z] (normalized internally): faces whose outward normal points this way, e.g. [0, 0, 1] picks the top. Not the push direction — on solids and thick shells a positive pressure presses the picked faces inward; on shells it pushes against the element normal (N1-N2-N3 winding), so a part with mixed winding partly cancels. Required unless mode=normal_pressure"
         },
         {
           "path": "loads[].select",

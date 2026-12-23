@@ -6150,10 +6150,8 @@ bool ModelAssembler::applyRestack(const RestackOperation& op, double E, double n
                     << std::setw(10) << (inheritShellElform > 0 ? inheritShellElform : 2)
                     << "       1.0         2       0.0\n";
             kwBlock << "$#     t1        t2        t3        t4      nloc\n";
-            kwBlock << std::setw(10) << std::fixed << std::setprecision(6) << layerDef.thickness
-                    << std::setw(10) << std::fixed << std::setprecision(6) << layerDef.thickness
-                    << std::setw(10) << std::fixed << std::setprecision(6) << layerDef.thickness
-                    << std::setw(10) << std::fixed << std::setprecision(6) << layerDef.thickness
+            const std::string t = kw_realKeep(layerDef.thickness, "%10.6f");   // 1e-7 이 0.000000 이 되지 않게(2026-12-23)
+            kwBlock << t << t << t << t
                     << "       0.0\n";  // NLOC=0: mid-plane reference → shell nodes at mid-Z, spans [pBot_Z, pTop_Z]
         } else if (isTshell) {
             kwBlock << "*SECTION_TSHELL\n";
@@ -6301,9 +6299,7 @@ bool ModelAssembler::applyRestack(const RestackOperation& op, double E, double n
                 int eid = addedElements_[elemIdx].id;
                 ist << std::setw(10) << eid << "\n";
                 // EPSxx EPSyy EPSzz EPSxy EPSyz EPSzx (global Cartesian)
-                ist << std::setw(10) << eps[0]
-                    << std::setw(10) << eps[1]
-                    << std::setw(10) << eps[2]
+                ist << kw_realNear(eps[0], "%10g") << kw_realNear(eps[1], "%10g") << kw_realNear(eps[2], "%10g")   // -0.00199601 은 열한 자라 다음 칸을 밀었다
                     << "       0.0       0.0       0.0\n";
                 solidCount++;
             }
@@ -12472,7 +12468,7 @@ bool ModelAssembler::applyDisconnect(const DisconnectOperation& op) {
                 kwBlock << "*CONSTRAINED_TIED_NODES_FAILURE\n";
                 kwBlock << "$#    nsid      eppf     etype\n";
                 kwBlock << std::setw(10) << setId
-                        << std::setw(10) << std::fixed << std::setprecision(3) << op.failureStrain
+                        << kw_realKeep(op.failureStrain, "%10.3f")
                         << std::setw(10) << 1 << "\n";
                 constraintCount++;
             }
@@ -12585,10 +12581,8 @@ std::string ModelAssembler::generateIGAContent(
     auto pR = [&](const char* name, double val) {
         std::ostringstream pn; pn << "R" << name;
         o << std::left << std::setw(w10) << pn.str();
-        // Use %g-style formatting (significant digits, no trailing zeros)
-        std::ostringstream vs;
-        vs << std::setprecision(7) << val;
-        o << std::right << std::setw(w10) << vs.str() << "\n";
+        // 유효 일곱 자리 — 칸(w10)을 넘으면 칸 안의 가장 정밀한 글자(예전 -0.01234568 은 열한 자)
+        o << std::right << kw_realNear(val, w10 >= 20 ? "%20.7g" : "%10.7g", w10) << "\n";   // right 는 뒤 줄들의 맞춤까지 정한다
     };
     pI("id",     newId);
     pI("mid",    newMid);
@@ -19709,12 +19703,12 @@ static std::string ld_generateSetSegment(int setId,
 }
 
 // Generate *LOAD_SEGMENT_SET card
-static std::string ld_generateLoadSegmentSet(int ssid, int lcid, double sf) {
+static std::string ld_generateLoadSegmentSet(int ssid, int lcid, const std::string& sf) {   // sf = 10 칸 글
     std::ostringstream ss;
     ss << "*LOAD_SEGMENT_SET\n";
     ss << "$#    ssid      lcid        sf        at\n";
     char buf[90];
-    snprintf(buf, sizeof(buf), "%10d%10d%10.4f%10.1f", ssid, lcid, sf, 0.0);
+    snprintf(buf, sizeof(buf), "%10d%10d%s%10.1f", ssid, lcid, sf.c_str(), 0.0);
     ss << buf << "\n";
     return ss.str();
 }
@@ -20066,7 +20060,8 @@ bool ModelAssembler::applyLoad(const LoadOperation& op) {
         }
 
         // 7. Generate LOAD_SEGMENT_SET
-        insertBlocks.push_back(ld_generateLoadSegmentSet(ssid, lcid, sf));
+        // SF 의 0 은 기본값 1.0 이다 — 고정 소수 네 자리는 압력 4.8e-5 를 0 으로 만들었다(2026-12-23). force 는 셈한 값(힘 ÷ 넓이)
+        insertBlocks.push_back(ld_generateLoadSegmentSet(ssid, lcid, lc.mode == "force" ? kw_realNear(sf, "%10.4f") : kw_realKeep(sf, "%10.4f")));
         loadCount++;
 
         std::cout << "[load] PID=" << pid << " mode=" << lc.mode
@@ -25743,8 +25738,8 @@ bool ModelAssembler::applyMerge(const MergeOperation& op) {
     kb << "$\n$ === Merged: " << name << " ===\n$\n";
     kb << "*MAT_ELASTIC_TITLE\n" << name << "\n";
     char mbuf[128];
-    snprintf(mbuf, sizeof(mbuf), "%10d%10.3E%10.1f%10.4f       0.0       0.0       0.0",
-             newMid, rho_mix, E_hom, nu_mix);
+    snprintf(mbuf, sizeof(mbuf), "%10d%10.3E%s%s       0.0       0.0       0.0",   // 섞은 값 — kg-m-s 의 E 2.1e11 은 열네 자, GPa 의 0.02 는 0.0 이었다
+             newMid, rho_mix, kw_realNear(E_hom, "%10.1f").c_str(), kw_realNear(nu_mix, "%10.4f").c_str());
     kb << "$#     mid        ro         e        pr        da        db  not used\n";
     kb << mbuf << "\n";
     if (anyCte) {
