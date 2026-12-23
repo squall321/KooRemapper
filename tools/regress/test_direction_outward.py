@@ -372,7 +372,8 @@ def main():
         beam = D.text(["*PART", "beam", "%10d%10d%10d" % (5, 5, 1), "*SECTION_BEAM", "%10d%10d" % (5, 1), "%10.2f%10.2f" % (1, 1), "*ELEMENT_BEAM", "%8d%8d%8d%8d%8d" % (90, 5, 1, 9, 2)])
         for op in OPS:
             r = go(op, beam, pid=5)
-            check("C 겉면이 없는 파트(빔) · %s — rc 1 · 산출 없음" % op, r[0] == 1 and r[2] is None and "[ERROR]" in r[1], r[:2])
+            err = " ".join(l for l in r[1].splitlines() if "[ERROR]" in l)
+            check("C 겉면이 없는 파트(빔) · %s — rc 1 · 산출 없음 · 까닭" % op, r[0] == 1 and r[2] is None and "파트 5 의 겉면을 찾지 못했다" in err and NONE[op] in err, r[:2])
     finally:
         shutil.rmtree(d, ignore_errors=True)
     print()
