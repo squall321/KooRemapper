@@ -992,6 +992,10 @@ struct ElementCardView {
 void forEachElementCard(const std::vector<std::string>& lines, const std::function<void(const ElementCardView&)>& onCard,
                         const std::function<void(size_t, const std::string&)>& onOpaque = {});
 
+// PID → 그 파트 솔리드의 절점 수(섹션 ELFORM 이 20 · 27 … 절점일 때만) — 옵션 없는 `*ELEMENT_SOLID` 의 2차 카드가 몇 줄인지는 이것이 정한다(위 걸음과
+// 같은 표 · 스스로 카드를 가르는 단독 merge 가 `elementCardSpan` 에 준다)
+std::map<int, int> partSolidNodeCounts(const std::vector<std::string>& lines);
+
 // ★절점 · 요소 번호를 두 번 정의했나(2026-11-08 · 사용자 결정) — 부르는 쪽이 합친 줄(주 덱 + 인클루드 닫힘)을 **같은 종류끼리** 본다.
 //   리더(`KFileReader` → `Mesh::addNode` · `addElement` 의 `map[id] =`)는 같은 번호를 뒤 정의로 덮어 앞 정의를 **말없이** 잃는다 —
 //   실측: 상자(절점 1~198 · 솔리드 1~100) 위에 battery 덱(절점 1~ · 셸 1~)을 끌어온 덱을 `info` 가 「Nodes 27558」로 세고 SECID · MID

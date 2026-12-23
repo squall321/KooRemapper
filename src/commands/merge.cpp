@@ -356,6 +356,13 @@ struct mg_KModel {
     std::map<int, mg_MatProps> mats;    // mid → material props
     std::map<int, std::string> unknownMats;  // mid → 재질 파서가 모르는 *MAT 키워드
     int maxElemId = 0, maxPartId = 0, maxMatId = 0, maxSecId = 0;
+    // ★PID → 솔리드 절점 수(2차 요소식의 파트만 · 2026-12-23) — 카드 줄 수가 여기서 정해진다. 예전엔 옵션 없는 20 절점 카드의 셋째 줄을 새 요소로 읽어
+    //   요소 수가 불고, 그 줄의 첫 절점과 번호가 같은 진짜 요소를 덮어 합치지 않았으며, 지울 때는 그 줄을 지웠다
+    std::map<int, int> pidNodes;
+    int solidNodes(const std::vector<std::string>& card1) const {
+        const auto it = pidNodes.find(KooRemapper::deckscan::fieldInt(card1, 1));
+        return it == pidNodes.end() ? 0 : it->second;
+    }
 };
 
 static bool mg_parseKFile(const std::string& path, mg_KModel& mdl, ConsoleOutput& console) {
@@ -366,7 +373,6 @@ static bool mg_parseKFile(const std::string& path, mg_KModel& mdl, ConsoleOutput
     }
     KooRemapper::yamlSkipBOM(inf);   // 맨 앞 BOM 은 건너뛴다(주 덱 리더와 같다) — 산출에 싣지 않는다
 
-    std::string line;
     std::string curKeyword;
     bool inNode = false, inElemSolid = false, inPart = false;
     bool partTitleRead = false;
@@ -434,8 +440,9 @@ static bool mg_parseKFile(const std::string& path, mg_KModel& mdl, ConsoleOutput
     int mgCardLine = 0, mgCardRemaining = 0, mgNodeK = 0;
     mg_Elem mgCur;
 
-    while (std::getline(inf, line)) {
-        mdl.rawLines.push_back(line);
+    for (std::string l; std::getline(inf, l);) mdl.rawLines.push_back(l);
+    mdl.pidNodes = KooRemapper::partSolidNodeCounts(mdl.rawLines);
+    for (const std::string& line : mdl.rawLines) {
         std::string trimmed = mg_trim(line);
         if (trimmed.empty()) {   // 빈 줄도 카드다 — 제목 줄(파트 · `_TITLE`)이거나 칸이 다 0 인 카드(*MAT_076 Card 2). 세지 않으면 다음 줄이 그 자리로 밀린다
             if (inPart && !partTitleRead) { partTitle.clear(); partTitleRead = true; }
@@ -534,7 +541,7 @@ static bool mg_parseKFile(const std::string& path, mg_KModel& mdl, ConsoleOutput
             if (!raw.empty() && raw.back() == '\r') raw.pop_back();
             if (mgCardRemaining == 0) {
                 mgCard1 = KooRemapper::deckscan::cardFields(raw, mgKwFw);
-                mgSpan = KooRemapper::elementCardSpan(mgElemInfo, mgCard1, 0);
+                mgSpan = KooRemapper::elementCardSpan(mgElemInfo, mgCard1, mdl.solidNodes(mgCard1));
                 mgCardLine = 0;
                 mgCardRemaining = mgSpan.lines;
                 mgCur = mg_Elem();
@@ -1452,7 +1459,7 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console, bool strictNoW
                 std::string raw = rawLine;
                 if (!raw.empty() && raw.back() == '\r') raw.pop_back();
                 const auto c1 = KooRemapper::deckscan::cardFields(raw, cpKwFw);
-                cpRemaining = KooRemapper::elementCardSpan(cpInfo, c1, 0).lines;
+                cpRemaining = KooRemapper::elementCardSpan(cpInfo, c1, mdl.solidNodes(c1)).lines;
                 cpDrop = removeElemIds.count(KooRemapper::deckscan::fieldInt(c1, 0)) > 0;
             }
             --cpRemaining;

@@ -3342,6 +3342,8 @@ void forEachElementCard(const std::vector<std::string>& lines, const std::functi
            [&](const ElementKeywordInfo& info) { opaqueKw = info.keyword; });
 }
 
+std::map<int, int> partSolidNodeCounts(const std::vector<std::string>& lines) { return ecBuildPidNodes(lines); }
+
 namespace {
 
 const char* const kAdviceSetVariant =
