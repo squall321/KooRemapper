@@ -449,7 +449,8 @@ KooRemapper는 LS-DYNA 메쉬 전처리 도구입니다.
     - HEX8:  24개 엣지 + 24개 면 내부 + 8개 체 내부 → 27 sub-hexes
 
   target_pid: 0 (기본)
-    - 0이면 모든 지원 요소를 세분화
+    - 0이면 모든 지원 요소를 세분화 (인클루드에만 있는 파트가 있으면 종료 코드 1 —
+      flatten_includes: true 로 펼치거나 target_pid 로 파트를 적는다)
     - 특정 PID 지정 시 해당 파트만 세분화
 
   노드 공유:

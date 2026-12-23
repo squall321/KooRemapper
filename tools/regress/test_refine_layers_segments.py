@@ -515,6 +515,49 @@ def part_b(box):
     check("세그먼트가 없는 덱 — 세그먼트 말 없음", rc == 0 and "세그먼트" not in log, last(log, "세그먼트"))
 
 
+# ── [C] 인클루드에만 있는 파트 ──
+def part_c(box):
+    print("\n[C] 파트를 적지 않은 단계 — 인클루드에만 있는 파트가 있으면 rc 1")
+    N = {**CUBE, **{8 + i: (x + 3, y, z) for i, (x, y, z) in CUBE.items()}}
+    whole = deck(N, [("*ELEMENT_SOLID", 1, [HEX])])
+    other = "*KEYWORD\n*ELEMENT_SOLID\n%8d%8d%s\n*PART\nout\n%10d%10d%10d\n*END\n" % (90, 7, "".join("%8d" % v for v in range(9, 17)), 7, 1, 1)
+    text = whole.replace("*END", "*INCLUDE\nother.k\n*END")
+    ops = {"refine": "", "hex20": "", "split": "    direction: z\n    divisions: 2\n", "disconnect": "    mode: full\n", "elform(2차로 올림)": "    target_elform: \"23\"\n",
+           "fillet": "    radius: 0.2\n"}
+    for name, body in ops.items():
+        op = name.split("(")[0]
+        y = "  - type: %s\n%s" % (op, body)
+        rc, o, log = box.run(text, y, files={"other.k": other})
+        e = " ".join(x for x in log.splitlines() if "ERROR" in x)
+        check("%s — rc 1 · 산출 없음 · PID 7 · 파일 이름 · 두 길" % name, rc == 1 and not o and all(w in e for w in ("PID 7", "other.k", "flatten_includes: true", "target_pid", "PID 1")), (rc, e[:300]))
+        rc, o, log = box.run(text, y + ("    target_pid: 1\n"), files={"other.k": other})
+        check("%s — target_pid 로 주 덱의 파트를 적으면 rc 0" % name, rc == 0 and o, (rc, last(log, "ERROR")))
+        rc, o, log = box.run(text, y, files={"other.k": other}, head="flatten_includes: true\n")
+        check("%s — 펼치면 rc 0" % name, rc == 0 and o, (rc, last(log, "ERROR")))
+        rc, o, log = box.run(whole, y)
+        check("%s — 인클루드가 없으면 rc 0" % name, rc == 0 and o, (rc, last(log, "ERROR")))
+    for name, y, word in (("elform(섹션만)", "  - type: elform\n    target_elform: \"2\"\n", "PID 7"),
+                          ("load(파트를 적은 단계)", "  - type: load\n    loads:\n      - part: 1\n        mode: pressure\n        value: 1.0\n        direction: [0, 0, 1]\n        select: direction\n", "")):
+        rc, o, log = box.run(text, y, files={"other.k": other})
+        check("%s — 요소를 고치지 않으니 전과 같이 rc 0" % name, rc == 0 and o and (not word or any("[WARN]" in x and word in x for x in log.splitlines())), (rc, last(log, "ERROR", "WARN")))
+    # 파트 사이를 나누는 단계는 파트를 적는 길이 없다(한 파트를 적으면 「no inter-part faces」) — 펼치는 길만 말한다
+    two = {**CUBE, **{8 + i: (x, y, z + 1) for i, (x, y, z) in CUBE.items() if z}}
+    pair = deck({**two, **{20 + i: (x + 3, y, z) for i, (x, y, z) in CUBE.items()}}, [("*ELEMENT_SOLID", 1, [HEX]), ("*ELEMENT_SOLID", 2, [HEX[4:] + tuple(8 + v for v in HEX[4:])])])
+    for mode in ("czm", "mefem"):
+        y = "  - type: disconnect\n    mode: %s\n" % mode
+        far = other.replace("".join("%8d" % v for v in range(9, 17)), "".join("%8d" % v for v in range(21, 29)))
+        rc, o, log = box.run(pair.replace("*END", "*INCLUDE\nother.k\n*END"), y, files={"other.k": far})
+        e = " ".join(x for x in log.splitlines() if "ERROR" in x)
+        check("disconnect %s — rc 1 · PID 7 · 파일 이름 · 펼치는 길만" % mode, rc == 1 and not o and all(w in e for w in ("PID 7", "other.k", "flatten_includes: true", "나눌 면이 없다")) and "두 길" not in e, (rc, e[:300]))
+        rc, o, log = box.run(pair.replace("*END", "*INCLUDE\nother.k\n*END"), y, files={"other.k": far}, head="flatten_includes: true\n")
+        check("disconnect %s — 펼치면 rc 0" % mode, rc == 0 and o and "1 interface faces" in log, (rc, last(log, "ERROR")))
+    cardonly = "*KEYWORD\n*MAT_ELASTIC\n%10d%10s%10s%10s\n*END\n" % (9, "1.0E-9", "100.0", "0.3")
+    rc, o, log = box.run(text, refine(), files={"other.k": cardonly})
+    check("요소가 없는 인클루드(재질만)는 상관없다 — rc 0", rc == 0 and o and len(read(o)[1]) == 8, (rc, last(log, "ERROR")))
+    rc, o, log = box.run(text, "  - type: refine\n    ratio: 2\n", cmd="refine", files={"other.k": other})
+    check("단독 refine 도 rc 1", rc == 1 and not o and "PID 7" in log, (rc, last(log, "ERROR")))
+
+
 def bary(p, v):
     e1, e2, r = sub(v[1], v[0]), sub(v[2], v[0]), sub(p, v[0])
     a, b, c, d, e = dot(e1, e1), dot(e1, e2), dot(e2, e2), dot(e1, r), dot(e2, r)
@@ -545,7 +588,7 @@ def main():
         return 2
     box = Box(os.path.abspath(sys.argv[1]))
     try:
-        for part in (part_a, part_b,):
+        for part in (part_a, part_b, part_c,):
             part(box)
     finally:
         shutil.rmtree(box.d, ignore_errors=True)

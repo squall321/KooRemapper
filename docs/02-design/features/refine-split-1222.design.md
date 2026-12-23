@@ -157,3 +157,8 @@
 - **고치지 못하는 것** — 인클루드 안의 줄 · 번호로 적은 면 · 변 · 요소의 면이 아닌 네 절점 · 2차 면 · 매개변수 값은 그대로 두고 [WARN].
 
 회귀 `tools/regress/test_refine_layers_segments.py`(총 힘 · 모멘트 값 · 새 메시의 면 · 절점 번호) · 단위 `tests/test_RefineForms.cpp` · `tests/test_RefineSegments.cpp`.
+
+## 11. 멈추고 말하는 자리(2026-12-23 · 사용자 결정)
+
+- 파트를 적지 않은 단계가 요소를 파트째 고칠 때 인클루드에만 있는 파트가 있으면 rc 1 — `ModelAssembler::includeOnlyPartsRefused`. 파일 이름과 두 길(`flatten_includes: true` · `target_pid`)을 말한다. 파트 사이를 나누는
+  disconnect czm · mefem 은 한 파트를 적으면 나눌 면이 없어(전부터 rc 1) 펼치는 길만 말한다.

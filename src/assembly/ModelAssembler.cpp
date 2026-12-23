@@ -1394,6 +1394,37 @@ bool ModelAssembler::splitPartRefused(const std::vector<int>& pids, const std::s
     return true;
 }
 
+// ★파트를 적지 않고 덱 전체에 거는데 요소가 인클루드에만 있는 파트가 있으면 rc 1(2026-12-23 · 사용자 결정 「멈추고 말한다 — 파일을 쓰지 않고 종료 코드 1로
+//   멈추며, 그 파트가 든 파일 이름과 두 길(flatten_includes: true로 펼치기, target_pid로 파트 적기)을 말합니다」) — 전엔 [WARN] 만 내고 주 덱의 파트만
+//   고쳐, 맞물린 자리에 매달린 절점이 남을 수 있었다
+bool ModelAssembler::includeOnlyPartsRefused(const std::string& opName, bool byPart) {
+    if (flattenIncludes_ || includeElemPidFile_.empty()) return false;
+    std::set<int> mainPids;
+    for (const auto& kv : baseMesh_.elements) mainPids.insert(kv.second.partId);
+    std::map<std::string, std::vector<int>> byFile;
+    size_t n = 0;
+    for (const auto& [pid, file] : includeElemPidFile_)
+        if (!mainPids.count(pid)) { byFile[file].push_back(pid); ++n; }
+    if (n == 0 || mainPids.empty()) return false;   // 주 덱에 요소가 없으면 targetsReachable 이 말한다
+    auto list = [](const auto& ids) {
+        std::string s;
+        size_t k = 0;
+        for (int p : ids) if (k++ < 6) s += (s.empty() ? "" : ", ") + std::to_string(p);
+        return s + (k > 6 ? " 외 " + std::to_string(k - 6) + "개" : "");
+    };
+    std::string inc;
+    size_t shown = 0;
+    for (const auto& [file, ids] : byFile)
+        if (shown++ < 4) inc += (inc.empty() ? "" : " · ") + ("PID " + list(ids)) + " — 「" + file + "」";
+    if (shown > 4) inc += " · 외 파일 " + std::to_string(shown - 4) + "개";
+    errorMessage_ = opName + ": 파트를 적지 않아 덱 전체에 거는데, 요소가 인클루드에만 있는 파트 " + std::to_string(n) + "개(" + inc +
+                    ")는 고칠 수 없다(고쳐 쓰는 op 은 주 덱만 고친다). " +
+                    (byPart ? "두 길이 있다 — `flatten_includes: true` 로 펼쳐 모두 고치거나, `target_pid` 로 고칠 파트를 적는다(주 덱의 파트는 PID " + list(mainPids) + ")"
+                            : std::string("`flatten_includes: true` 로 펼친다(파트 사이를 나누는 단계라 `target_pid` 로 한 파트를 적으면 나눌 면이 없다)")) +
+                    " — 출력 파일을 쓰지 않았습니다";
+    return true;
+}
+
 bool ModelAssembler::targetsReachable(const std::vector<int>& pids, const std::string& opName) {
     if (!partsPresent(pids, opName)) return false;
     if (flattenIncludes_ || includeElemPidFile_.empty()) return true;
@@ -1408,14 +1439,16 @@ bool ModelAssembler::targetsReachable(const std::vector<int>& pids, const std::s
     std::vector<int> want;
     for (int p : pids) if (p > 0) want.push_back(p);
     if (want.empty()) {
-        // 「모든 파트」 — 주 덱에 고칠 요소가 하나도 없으면 아무것도 안 바꾼 덱이 나간다 → 멈춘다. 주 덱에 요소가 있으면 예전처럼
-        // 그것을 고치되, 인클루드 안의 파트는 손대지 않았다고 **말한다**(마스터 덱 + 다른 파트 인클루드는 흔한 꼴이다).
+        // 「모든 파트」 — 주 덱에 고칠 요소가 하나도 없으면 아무것도 안 바꾼 덱이 나간다 → 멈춘다. 주 덱에 요소가 있으면 요소 · 절점을 파트째 고치는
+        // 단계는 멈추고(includeOnlyPartsRefused), 카드만 다루는 단계(섹션만 바꾸는 elform · matswap)와 update 는 주 덱의 것을 고치되 인클루드 안의
+        // 파트는 손대지 않았다고 **말한다**
         const auto& f = *includeElemPidFile_.begin();
         if (mainPids.empty()) {
             errorMessage_ = opName + ": 주 덱에 요소가 하나도 없다 — 요소는 인클루드 안에 있다(PID " + std::to_string(f.first) +
                             " — " + f.second + ")" + ma_flattenHint();
             return false;
         }
+        if (kPartEdits.count(opName) && includeOnlyPartsRefused(opName)) return false;
         std::string inc;
         size_t n = 0;
         for (const auto& [pid, file] : includeElemPidFile_) {
@@ -11295,6 +11328,7 @@ bool ModelAssembler::applyElform(const ElformOperation& op) {
         std::vector<int> degree;
         for (const auto& p : plans) if (p.act == Act::UP || p.act == Act::DOWN) degree.push_back(p.pid);
         if (!degree.empty() && splitPartRefused(degree, "elform")) return false;
+        if (!degree.empty() && op.targetPid <= 0 && op.targetPids.empty() && includeOnlyPartsRefused("elform")) return false;
     }
 
     // 거절은 고치기 전에 — 1차 ELFORM 을 받는 파트(섹션만 · 내림)에 같은 실행의 앞 op 이 차수를 바꾼 요소가 있으면 rc 1(사용자 결정 F2-2 ·
@@ -11414,6 +11448,7 @@ bool ModelAssembler::applyElform(const ElformOperation& op) {
 // ============================================================================
 bool ModelAssembler::applyDisconnect(const DisconnectOperation& op) {
     // 대상이 인클루드 안에만 있으면 멈춘다 — 주 덱만 고쳐 아무것도 안 바뀐 덱을 내지 않는다(`targetsReachable` · 2026-10-17)
+    if (op.mode != "full" && op.targetPid <= 0 && includeOnlyPartsRefused("disconnect " + op.mode, false)) return false;
     if (!targetsReachable({op.targetPid}, "disconnect")) return false;
     if (op.mode == "full") warnIdleTargets({op.targetPid}, "disconnect full", CK_HEX | CK_TET | CK_PENTA, CK_TSHELL);   // czm · mefem 은 나눌 면이 없으면 멈춘다 · 두께 셸은 아래가 말한다
     bornOp_ = "disconnect " + op.mode;   // 사본의 부모 — 원 절점 하나(사용자 결정 A1)
