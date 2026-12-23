@@ -16,6 +16,8 @@ Extrudes a shell surface into a solid layer (with optional CZM connection). Vari
 
 Quality validation integrated: AspectRatio warn>10/err>20, Jacobian warn<0.1/err<-1e-10, Warping warn>30°/err>45°.
 
+`prestress_mode: dual_offset` has no settled stress formula — flat sources, `czm` and `contact` always give 0. The op counts the elements with zero stress in one `[WARN]` line (2026-12-23 · `calculateDualOffsetPrestress`).
+
 ## Key references
 
 - [[modules/validation#Module: src/validation/]]

@@ -3505,7 +3505,7 @@
             "",
             "dual_offset"
           ],
-          "desc": "Advanced dual-offset prestress mode (Phase 3+). When 'dual_offset', creates inner (deformed) and outer (relaxed) offset layers with prestress calculation."
+          "desc": "Advanced dual-offset prestress mode (Phase 3+). When 'dual_offset', creates inner (deformed) and outer (relaxed) offset layers with prestress calculation. The stress formula is not settled: the layer is built, but flat sources and connection_mode czm/contact always give zero stress and curved sources may give zero in some elements; one [WARN] line counts those elements (since 2026-12-23; before, the op said it had written the stress). Use squeeze to give a layer a stress."
         },
         {
           "path": "inner_offset",
@@ -10753,7 +10753,7 @@
           "type": "string",
           "required": false,
           "default": "",
-          "desc": "(offset) Dual offset prestress mode. Empty string (default) = normal mode. 'dual_offset' = combined inner+outer offset for prestress."
+          "desc": "(offset) Dual offset prestress mode. Empty string (default) = normal mode. 'dual_offset' = combined inner+outer offset for prestress; elements whose stress comes out zero are counted in one [WARN] line."
         },
         {
           "path": "operations[].inner_offset",

@@ -816,6 +816,8 @@ KooRemapper는 LS-DYNA 메쉬 전처리 도구입니다.
       4. Deformed → Reference 간 full 3D 변형률 계산
       5. 역방향 초기응력을 dynain에 출력
       6. DR 실행 시 reference → deformed로 수축 (pouch 감싸기 재현)
+      * 이 식은 아직 정해지지 않았습니다(2026-12-23). 지금 산출은 평면 원천 · czm · contact 이면
+        초기응력이 0 이고, 그 요소 수를 [WARN] 한 줄로 말합니다. 조이는 응력은 squeeze 로 주십시오.
 
     추가 파라미터:
       inner_offset: 압축 형상 오프셋 (음수, mm)
@@ -3348,6 +3350,8 @@ Battery pouch가 배터리 셀을 감싸는 과정을 시뮬레이션합니다.
     - 요소: N_surface
 
 7.3 Prestress 검증
+
+  * 아래는 설계 때의 기대값입니다. 지금 산출은 이 값을 내지 않습니다(평면 원천이면 0 · 2026-12-23).
 
   Dual offset with known displacement:
     inner_offset = -0.1 (compression)

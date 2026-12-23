@@ -16838,7 +16838,7 @@ bool ModelAssembler::applyDualOffsetPrestress(const OffsetOperation& op, double 
         insertMaterialCard(op.materialCard, actualMid);
     }
 
-    std::cout << "[INFO] Dual offset prestress completed\n";
+    std::cout << "[INFO] Dual offset layer completed\n";
     return true;
 }
 
@@ -16849,6 +16849,10 @@ void ModelAssembler::calculateDualOffsetPrestress(
 
     std::cout << "[INFO] Calculating dual offset prestress...\n";
 
+    // ★식이 정해지지 않았다(2026-12-23) — 아래는 윗면(바깥 면)에 아랫면의 이동을 그대로 준다. 두께도 넓이도 그대로인 평행 이동이라 평면 원천의 응력은 0 이고,
+    //   czm · contact 는 새 아랫면이 이미 안쪽 자리에 있어 이동이 없다. 바깥 면이 어디로 줄어드는지를 정한 문서가 없다(설계 글 · 안내서 · 예제가 서로 다르다) —
+    //   값을 지어내지 않고, 0 인 요소가 있으면 그렇다고 말한다(예전엔 0 을 쓰면서 「Prestress calculated for N elements」)
+    size_t zero = 0;
     for (const auto& elem : refElements) {
         // Reference (outer) positions
         Vector3D refNodes[8];
@@ -16916,6 +16920,7 @@ void ModelAssembler::calculateDualOffsetPrestress(
         strain.yz = eps_yz;
         strain.xz = eps_xz;
         StressTensor stress = mat.computeStress(strain);
+        if (std::max({std::fabs(eps_xx), std::fabs(eps_yy), std::fabs(eps_zz), std::fabs(eps_xy), std::fabs(eps_yz), std::fabs(eps_xz)}) < 1e-9) ++zero;   // 반올림 찌꺼기는 0
 
         // Store result
         ElementResult er;
@@ -16928,7 +16933,11 @@ void ModelAssembler::calculateDualOffsetPrestress(
         accumulatedResults_.push_back(er);
     }
 
-    std::cout << "[INFO] Prestress calculated for " << refElements.size() << " elements\n";
+    if (zero > 0)
+        infoMessages.push_back("[WARN] offset: prestress_mode: dual_offset 의 초기 응력이 새 요소 " + std::to_string(refElements.size()) + " 개 가운데 " +
+                               std::to_string(zero) + " 개에서 0 이다 — 층은 지었지만 그 요소에 조이는 응력은 없다(바깥 면이 안쪽 면과 똑같이 움직이는 것으로 보아 두께가 줄지 않는다). "
+                               "응력이 필요하면 squeeze 로 준다");
+    std::cout << "[INFO] Initial stress is non-zero on " << refElements.size() - zero << " of " << refElements.size() << " elements\n";
 }
 
 void ModelAssembler::createCzmElementsForDualOffset(

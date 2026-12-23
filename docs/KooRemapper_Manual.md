@@ -3532,6 +3532,14 @@ operations:
   0°, 겹친 절점으로 삼각형이 된 면(쐐기 · 사면체)도 0° 입니다(2026-12-04 — 이 전 판은 둘째 삼각형을 거꾸로 감아 평평한 면이 180° 로 재져
   완벽한 육면체 offset 도 「warping > 45° · Max warping: 180.0°」 를 냈습니다 · 회귀 `test_offset_quality_warping.py`).
 
+### dual_offset 의 초기 응력 — 0 인 자리가 있다 (2026-12-23)
+
+`prestress_mode: dual_offset`(`inner_offset` · `outer_offset`)의 초기 응력은 **식이 정해지지 않았습니다**. 지금 식은 바깥 면이 안쪽 면과 같은 만큼 움직인다고 보아,
+평면 원천이면 층이 통째로 옮겨 갈 뿐 늘어나지 않아 응력이 0 입니다. `czm` · `contact` 는 새 안쪽 면이 이미 움직인 자리에서 시작해 늘 0 이고, 휜 원천의 `tied` 도 0 인
+요소가 섞입니다. 층은 그대로 짓되, 응력이 0 인 요소가 있으면 `[WARN] offset: prestress_mode: dual_offset 의 초기 응력이 새 요소 N 개 가운데 M 개에서 0 이다 — …` 한 줄로
+말합니다. 이 전 판은 0 을 쓰고도 초기 응력을 줬다고만 했습니다(종료 코드 0). 층이 원천을 조이는 응력이 필요하면 층을 지은 뒤 [squeeze](#7-squeeze--간섭-끼워맞춤) 로
+주십시오. 회귀 `test_offset_dual_stress.py`.
+
 ### 2차 원천 — 중간절점까지 잇는다 (2026-12-04)
 사용자 결정 「중간절점까지 잇는다」 — 원천이 **20 절점 육면체**(ELFORM 23 맨 두 카드 · `*ELEMENT_SOLID_H20`)면 돋는 층도 20 절점
 (`*SECTION_SOLID` ELFORM 23 · `EID PID` / N1-N10 / N11-N20 — 새 `*ELEMENT_SOLID_H20` 블록 · 2026-12-23 전엔 맨 `*ELEMENT_SOLID`)으로 짓고 **붙는 면의 중간절점을 나눠
