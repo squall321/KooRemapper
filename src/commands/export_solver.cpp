@@ -130,6 +130,13 @@ std::string brief(const std::vector<std::string>& why) {
     return why.size() > 3 ? o + " / … (보고에 " + std::to_string(why.size()) + " 가지)" : o;
 }
 
+// 이 명령이 쓴 하중 파일인가 — 첫 줄의 표지로 안다
+bool ourLoads(const std::string& path) {
+    std::ifstream in(path);
+    std::string first;
+    return std::getline(in, first) && first == kSecondMark;
+}
+
 std::vector<std::string> fileHead(const Target& t, const Model& m, const Ledger& led) {
     std::vector<std::string> h;
     if (modelOnly(t, m))
@@ -244,7 +251,11 @@ int runExportSolver(const std::string& yamlFile, ConsoleOutput& console) {
         return dot == std::string::npos || (slash != std::string::npos && dot < slash + 2) ? p : p.substr(0, dot);
     };
     if (c.output.empty()) c.output = stem(c.model) + "_" + target->name + target->ext;
-    if (c.report.empty()) c.report = stem(c.output) + "_export.json";
+    if (c.report.empty()) {                   // 산출 이름의 앞이 대상마다 같을 수 있다(a.inp · a.cdb) — 보고가 서로 덮지 않게 대상 이름을 넣는다
+        const std::string base = stem(c.output), tag = std::string("_") + target->name;
+        const bool named = base.size() > tag.size() && base.compare(base.size() - tag.size(), tag.size(), tag) == 0;
+        c.report = base + (named ? "" : tag) + "_export.json";
+    }
     const std::string second = *target->second ? stem(c.output) + target->second : std::string();
     std::vector<std::string> files{c.output, c.report};
     if (!second.empty()) files.push_back(second);
@@ -311,6 +322,8 @@ int runExportSolver(const std::string& yamlFile, ConsoleOutput& console) {
 
     const std::vector<std::string> head = fileHead(*target, model, *led);
     const std::string loads = writer->second(Platform::getFilename(c.output), std::vector<std::string>(head.begin(), std::find_if(head.begin(), head.end(), [](const std::string& l) { return l.rfind("cards: ", 0) == 0; })));
+    if (!loads.empty() && Platform::fileExists(second) && !ourLoads(second))
+        return refuse("하중 파일의 자리에 이 명령이 쓰지 않은 파일이 있다(" + second + ") — 덮지 않는다. 그 파일을 옮기거나 output 이름을 바꾼다");
     std::string tmp;
     if (!staged.reserve(c.output, "", tmp, why)) return refuse("산출을 열 수 없다(" + c.output + ") — " + why);
     {
@@ -329,10 +342,7 @@ int runExportSolver(const std::string& yamlFile, ConsoleOutput& console) {
     }
     notes();
     if (loads.empty() && !second.empty()) {      // 하중이 없어진 덱 — 앞 실행의 하중 파일이 남으면 새 .cdb 와 짝으로 읽힌다
-        std::ifstream old(second);
-        std::string first;
-        const bool ours = std::getline(old, first) && first == kSecondMark;
-        old.close();
+        const bool ours = ourLoads(second);
         if (ours && std::remove(second.c_str()) == 0) console.info("앞 실행의 하중 파일을 지웠다(이 덱에는 하중이 없다): " + second);
         else if (ours) console.warning("앞 실행의 하중 파일을 지우지 못했다 — 이 덱의 것이 아니다: " + second);
     }

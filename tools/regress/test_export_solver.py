@@ -23,6 +23,7 @@
   M 칸 규칙 — 절점 · 요소 줄의 빈 칸은 기본값이고 뒤 값이 당겨지지 않는다 · 끝까지 수가 아닌 칸 · PID 가 없는 요소는 덱 결함이다 · N4 를 비운 삼각 셸
   N 카드 표 — 인클루드의 *KEYWORD · *END 도 오른다 · 두 번 적은 인클루드는 순환이 아니다 · 들여 쓴 키워드 · 빈 카드만 있는 접촉 · 읽은 뒤 2차로 바꾸는 셸
   O 명시 해석의 Abaqus — 10 절점 사면체는 C3D10M · Explicit 이 받지 않는 요소는 못 옮김 · 이름이 길어도 줄은 256 글자까지
+  P 파일 이름 — 표지 없는 `<산출>_loads.inp` 는 덮지 않고 멈춘다 · 보고의 기본 이름은 대상마다 다르다
   G gmsh 로 되읽기(KOOREMAPPER_GMSH 가 있을 때)
 
 usage: test_export_solver.py <KooRemapper 바이너리>
@@ -1172,11 +1173,48 @@ def section_o(binary, wd):
     check("O-8 강체 — 이은 줄에 요소 세트와 더한 절점이 다 있다", line("*RIGID BODY") and "ELSET=P3_" in line("*RIGID BODY")[0] and "NSET=" in line("*RIGID BODY")[0], line("*RIGID BODY"))
 
 
+def section_p(binary, wd):
+    print("[P 파일 이름 — 남의 파일 · 보고]")
+    c = lambda *v: "".join("%10s" % x for x in v)
+    body = "*KEYWORD\n*NODE\n" + "".join("%8d%16.9f%16.9f%16.9f\n" % ((i,) + tuple(p)) for i, p in enumerate(HEX, 1)) + "*ELEMENT_SOLID\n" + ints([1, 1] + list(range(1, 9))) + \
+           "\n*PART\n\n" + c(1, 1, 1) + "\n*SECTION_SOLID\n" + c(1, 1) + "\n*MAT_ELASTIC\n" + c(1, "2.0E-9", 7.0e4, 0.2) + "\n"
+    load = "*CONTROL_TERMINATION\n" + c(1.0) + "\n*CONTROL_IMPLICIT_GENERAL\n" + c(1, 0.1) + "\n*DEFINE_CURVE\n" + c(9) + "\n%20g%20g\n%20g%20g\n" % (0, 0, 1, 1) + "*LOAD_NODE_POINT\n" + c(7, 1, 9, 5.0) + "\n"
+    write(os.path.join(wd, "d.k"), body + load + "*END\n")
+    write(os.path.join(wd, "plain.k"), body + "*END\n")
+    path = lambda n: os.path.join(wd, n)
+    mine = "! my own load steps\nD,ALL,ALL\n"
+    for name, text in (("글", mine), ("빈 파일", ""), ("CRLF 로 바꾼 표지", "! KooRemapper export_solver load file\r\nFINISH\r\n")):
+        write(path("a_loads.inp"), text)
+        write(path("a.cdb"), "앞 산출\n")
+        rc, out, m, rep = run(binary, wd, "ansys", name="a")
+        check("P-1 ★우리 표지가 없는 a_loads.inp(%s)가 있으면 rc 1 — 이름을 말하고 세 파일 가운데 보고만 쓴다" % name, rc == 1 and "a_loads.inp" in rep["error"] and "a_loads.inp" in out and
+              open(path("a_loads.inp"), newline="").read() == text and open(path("a.cdb"), encoding="utf-8").read() == "앞 산출\n" and rep["output_written"] is False, (rc, rep.get("error"), out))
+    rc, out, m, rep = run(binary, wd, "ansys", name="a", model="plain.k")
+    check("P-2 하중이 없는 덱은 그 파일과 상관없다 — 쓰고 그대로 둔다", rc in (0, 3) and rep["output_written"] and rep["loads_file"] is None and os.path.exists(path("a_loads.inp")), (rc, out))
+    for n in ("a_loads.inp", "a.cdb"):
+        if os.path.exists(path(n)):
+            os.remove(path(n))
+    first = run(binary, wd, "ansys", name="a")
+    again = run(binary, wd, "ansys", name="a")
+    check("P-3 우리가 쓴 하중 파일은 다시 낼 때 덮는다", first[0] == again[0] == 3 and again[3]["loads_file"] == "a_loads.inp" and open(path("a_loads.inp")).readline() == "! KooRemapper export_solver load file\n", (first[0], again[0], again[1]))
+    names = {}
+    for t, ext in (("abaqus", ".inp"), ("ansys", ".cdb"), ("gmsh", ".msh"), ("openradioss", ".rad.k")):
+        write(path("n.yaml"), "model: d.k\ntarget: %s\noutput: n%s\n" % (t, ext))
+        before = set(os.listdir(wd))
+        p = subprocess.run([binary, "export_solver", "n.yaml"], cwd=wd, capture_output=True, timeout=600)
+        names[t] = sorted(f for f in set(os.listdir(wd)) - before if f.endswith(".json"))
+    check("P-4 ★산출 이름의 앞이 같아도 보고는 대상마다 따로다", names == {"abaqus": ["n_abaqus_export.json"], "ansys": ["n_ansys_export.json"], "gmsh": ["n_gmsh_export.json"], "openradioss": ["n.rad_openradioss_export.json"]}, names)
+    check("P-5 보고마다 제 대상이다", all(os.path.exists(path(f[0])) and json.load(open(path(f[0]), encoding="utf-8"))["target"] == t for t, f in names.items() if f), names)
+    write(path("n.yaml"), "model: d.k\ntarget: abaqus\n")
+    subprocess.run([binary, "export_solver", "n.yaml"], cwd=wd, capture_output=True, timeout=600)
+    check("P-6 산출을 안 적으면 앞 판과 같은 이름(d_abaqus.inp · d_abaqus_export.json)", os.path.exists(path("d_abaqus.inp")) and os.path.exists(path("d_abaqus_export.json")) and not os.path.exists(path("d_abaqus_abaqus_export.json")), os.listdir(wd))
+
+
 def main():
     binary = os.path.abspath(sys.argv[1])
     root = tempfile.mkdtemp(prefix="export_solver_")
     try:
-        for name, fn in (("a", section_a), ("b", section_b), ("c", section_c), ("d", section_d), ("e", section_e), ("f", section_f), ("g", section_g), ("h", section_h), ("i", section_i), ("j", section_j), ("k", section_k), ("l", section_l), ("m", section_m), ("n", section_n), ("o", section_o)):
+        for name, fn in (("a", section_a), ("b", section_b), ("c", section_c), ("d", section_d), ("e", section_e), ("f", section_f), ("g", section_g), ("h", section_h), ("i", section_i), ("j", section_j), ("k", section_k), ("l", section_l), ("m", section_m), ("n", section_n), ("o", section_o), ("p", section_p)):
             wd = os.path.join(root, name)
             os.makedirs(wd)
             fn(binary, wd)

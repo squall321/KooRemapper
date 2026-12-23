@@ -8785,7 +8785,7 @@ KooRemapper export_solver <config.yaml>
 model: deck.k            # input 도 같다
 target: abaqus           # abaqus(.inp) | ansys(.cdb) | gmsh(.msh 4.1) | openradioss(다듬은 .k)
 output: deck.inp         # (선택) 기본 <model>_<target>.<확장자> · ansys 는 하중 파일 <산출>_loads.inp 가 하나 더 설 수 있다
-report: deck_export.json # (선택) 기본 <output>_export.json · 거절해도 쓴다
+report: deck_abaqus_export.json # (선택) 기본 <output>_<target>_export.json(산출 이름이 _<target> 으로 끝나면 <output>_export.json) · 거절해도 쓴다
 strict: false            # (선택) true = 근사 · 못 옮김이 하나라도 있으면 파일을 쓰지 않는다
 ```
 
@@ -8942,7 +8942,8 @@ UG = Abaqus Analysis User's Guide 2016, ER = ANSYS Element Reference 18.2, gmsh 
 ### 54.5 거절
 
 못 찾은 인클루드 · `*INCLUDE_TRANSFORM` 같은 따라가지 않는 변형 · 폭이 섞인 인클루드 · 절점이나 요소 줄의 `&변수`(리더가 0 으로 읽는다) · 정수 상한을 넘는 번호 ·
-절점이나 옮길 요소가 없는 덱 · 유한하지 않은 좌표 · 산출이 읽는 파일과 같은 파일이면 rc 1 이고 산출을 쓰지 않는다. 그 밖의 카드의 `&변수` 는 그 카드만 못 옮김으로 말한다.
+절점이나 옮길 요소가 없는 덱 · 유한하지 않은 좌표 · 산출이 읽는 파일과 같은 파일 · ANSYS 하중 파일의 자리(`<산출>_loads.inp`)에
+이 명령이 쓰지 않은 파일(첫 줄에 표지가 없다)이 있으면 rc 1 이고 산출을 쓰지 않는다. 그 밖의 카드의 `&변수` 는 그 카드만 못 옮김으로 말한다.
 
 ### 54.6 시험 · 확인
 

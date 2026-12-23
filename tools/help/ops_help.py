@@ -2252,7 +2252,7 @@ op("export_solver", "정보·메타", "덱을 다른 솔버가 읽는 파일로 
    files={"ex.yaml": """model: demo_flat.k
 target: abaqus           # abaqus(.inp) | ansys(.cdb) | gmsh(.msh 4.1) | openradioss(다듬은 .k)
 output: demo_flat.inp    # 기본 <model>_<target>.<확장자>
-report: demo_flat.json   # 기본 <output>_export.json
+report: demo_flat.json   # 기본 <output>_<target>_export.json
 strict: false            # true = 근사 · 못 옮김이 하나라도 있으면 파일을 쓰지 않는다(rc 1)
 """},
    cmds=["KooRemapper generate --dim-i 20 --dim-j 5 arc demo", "KooRemapper export_solver ex.yaml"],
@@ -2268,7 +2268,7 @@ strict: false            # true = 근사 · 못 옮김이 하나라도 있으면
           "Abaqus — 재질이나 두께를 모르는 파트에는 섹션을 걸지 않고 파일의 주석과 *PART 의 dropped 로 말한다(빈 껍데기를 만들지 않는다).",
           "  CalculiX 가 아는 카드는 한 요소를 풀어 확인했고 나머지는 문서로만 맞췄다. Abaqus 본체로는 확인하지 않았다",
           "ANSYS — 모델 .cdb(메시 · 재질 · 섹션 · 고정 구속 · 구속식 · 접촉 · 컴포넌트)와 하중 파일 <산출>_loads.inp(시간 표 · 강제 운동 · 힘 · 압력 · 중력 · 초기 속도 · 해석 설정) 둘이다",
-          "  (사용자 결정 2026-12-22). 하중이 없는 덱은 하중 파일이 없고, 앞 실행이 남긴 것은 지운다. 이름은 보고의 loads_file. MAPDL 은 .cdb 다음에 하중 파일을 읽는다",
+          "  (사용자 결정 2026-12-22). 하중이 없는 덱은 하중 파일이 없고, 앞 실행이 남긴 것은 지운다. 이 명령이 쓰지 않은 같은 이름의 파일이 있으면 rc 1(덮지 않는다). 이름은 보고의 loads_file. MAPDL 은 .cdb 다음에 하중 파일을 읽는다",
           "  ANSYS Mechanical — .cdb 를 External Model 로 열고 하중 파일을 해석 환경의 명령(Commands) 개체에 넣는다(Mechanical 은 표로 적은 하중을 가져오지 않는다).",
           "  Mechanical 로 오지 않는 것은 보고의 target_detail.mechanical.not_imported. 여는 순서는 설명서 §54.9(Abaqus/CAE · OpenRadioss · Gmsh 도)",
           "  **ANSYS 본체로 확인하지 않았다** — 파일 머리에도 그렇게 적는다. 세그먼트 세트는 절점 컴포넌트다. 재질 번호는 99999 까지라 넘는 MID 가 있으면 1 부터 다시 매긴다(머리에 지도)",
