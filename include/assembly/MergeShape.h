@@ -5,6 +5,7 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <cstdio>
 #include <set>
 #include <string>
 #include <utility>
@@ -24,11 +25,13 @@ inline bool stackable(const int lo[4], const int hi[4]) {
 // 기둥의 한 칸 — 그 요소의 아래 · 위 면. lo[i] 와 hi[i] 는 요소의 모서리로 이어진 절점이다
 struct Cell { std::array<int, 4> lo{}, hi{}; };
 
-// 여덟 절점 육면체(모서리가 겹친 쐐기 꼴도)의 2x2x2 가우스점 detJ — 가장 작은 · 가장 큰 값
+// 여덟 절점 육면체(모서리가 겹친 쐐기 꼴도)의 2x2x2 가우스점 detJ — 가장 작은 · 가장 큰 값과 합(= 부피)
+struct Jac { double least = 0, most = 0, sum = 0; };
 template <class Coord>
-std::pair<double, double> gaussJacobian(const std::array<int, 4>& bot, const std::array<int, 4>& top, const Coord& at) {
+Jac gaussJacobian(const std::array<int, 4>& bot, const std::array<int, 4>& top, const Coord& at) {
     static const int S[8][3] = {{-1, -1, -1}, {1, -1, -1}, {1, 1, -1}, {-1, 1, -1}, {-1, -1, 1}, {1, -1, 1}, {1, 1, 1}, {-1, 1, 1}};
-    double x[8][3], least = 0, most = 0;
+    double x[8][3];
+    Jac j;
     for (int n = 0; n < 8; ++n)
         for (int k = 0; k < 3; ++k) x[n][k] = at(n < 4 ? bot[n] : top[n - 4], k);
     for (int g = 0; g < 8; ++g) {
@@ -42,17 +45,20 @@ std::pair<double, double> gaussJacobian(const std::array<int, 4>& bot, const std
         }
         const double d = J[0][0] * (J[1][1] * J[2][2] - J[1][2] * J[2][1]) - J[0][1] * (J[1][0] * J[2][2] - J[1][2] * J[2][0]) +
                          J[0][2] * (J[1][0] * J[2][1] - J[1][1] * J[2][0]);
-        least = g ? std::min(least, d) : d;
-        most = g ? std::max(most, d) : d;
+        j.least = g ? std::min(j.least, d) : d;
+        j.most = g ? std::max(j.most, d) : d;
+        j.sum += d;
     }
-    return {least, most};
+    return j;
 }
+template <class Coord>
+double cellVolume(const Cell& c, const Coord& at) { return std::abs(gaussJacobian(c.lo, c.hi, at).sum); }
 
 // 아래에서 위로 쌓인 칸들을 잇는 육면체 하나. 아래 면은 쌓는 방향에서 본 각도 차례로 세우고, 위 면의 짝은 **요소의 모서리를 따라 올라가** 찾는다 — 예전엔
 // 쌓는 방향에서 본 자리가 가까운 절점과 짝지어, 기둥이 반 칸 넘게 기울거나 휘면 위 · 아래가 꼬인 육면체가 되었다. 부모가 모두 성한데 합친 요소가
-// 꼬이거나 뒤집히면 거짓이다
+// 꼬이거나 뒤집히면 거짓이다. volume 에 그 육면체의 부피를 더한다
 template <class Coord>
-bool columnHex(const std::vector<Cell>& col, int dir, const Coord& at, int out[8]) {
+bool columnHex(const std::vector<Cell>& col, int dir, const Coord& at, int out[8], double& volume) {
     const int d1 = (dir + 1) % 3, d2 = (dir + 2) % 3;
     const std::array<int, 4>& lo = col.front().lo;
     double cx = 0, cy = 0;
@@ -70,17 +76,18 @@ bool columnHex(const std::vector<Cell>& col, int dir, const Coord& at, int out[8
         for (size_t k = 1; k < col.size(); ++k) n = col[k].hi[std::find(col[k].lo.begin(), col[k].lo.end() - 1, n) - col[k].lo.begin()];
         top[i] = n;
     }
-    auto j = gaussJacobian(bot, top, at);
-    if (j.first + j.second < 0) {   // 왼손 차례 — 뒤집어 세운다
+    Jac j = gaussJacobian(bot, top, at);
+    if (j.least + j.most < 0) {   // 왼손 차례 — 뒤집어 세운다
         std::swap(bot[1], bot[3]);
         std::swap(top[1], top[3]);
-        j = {-j.second, -j.first};
+        j = {-j.most, -j.least, -j.sum};
     }
+    volume += j.sum;
     for (int i = 0; i < 4; ++i) { out[i] = bot[i]; out[i + 4] = top[i]; }
-    if (j.first > 0) return true;
-    return j.first + j.second > 0 && std::any_of(col.begin(), col.end(), [&](const Cell& c) {   // 부모가 이미 꼬였으면 막지 않는다
-        const auto p = gaussJacobian(c.lo, c.hi, at);
-        return p.first <= 0 && p.second >= 0;
+    if (j.least > 0) return true;
+    return j.least + j.most > 0 && std::any_of(col.begin(), col.end(), [&](const Cell& c) {   // 부모가 이미 꼬였으면 막지 않는다
+        const Jac p = gaussJacobian(c.lo, c.hi, at);
+        return p.least <= 0 && p.most >= 0;
     });
 }
 
@@ -113,6 +120,20 @@ inline std::string leftWhy(const Tally& t) {
 inline std::string invertedWhy(const Tally& t) {
     return "합치면 뒤집히거나 꼬이는 기둥의 맨 아래 요소 " + t.text() + " — 아래 면과 위 면을 이은 육면체의 야코비안이 0 이하다(기둥이 심하게 휘거나 비틀렸다). "
            "layers 를 늘리거나 direction 을 바꾸십시오 — 출력 파일을 쓰지 않았습니다";
+}
+
+// 합친 부피 — 기둥은 맨 아래 면과 맨 위 면만 곧게 이으므로, 층마다 휜 기둥(감은 전지 · 굽은 판을 휜 쪽으로 합칠 때)은 부피가 원본과 달라진다. 밀도는 원본
+// 부피로 섞으므로 질량이 그 비율만큼 틀린다
+constexpr double kVolumeWarn = 0.02;
+inline std::string volumeText(double before, double after) {
+    char b[128];
+    std::snprintf(b, sizeof(b), "부피 %.6g → %.6g(원본의 %.2f %%)", before, after, before > 0 ? 100 * after / before : 0.0);
+    return b;
+}
+inline std::string volumeWhy(double before, double after) {
+    if (before <= 0 || std::abs(after / before - 1) <= kVolumeWarn) return "";
+    return "합친 요소의 " + volumeText(before, after) + " — 휜 기둥을 곧은 육면체로 펴서 부피가 달라졌고 질량도 그만큼 틀린다. layers 를 늘리거나 direction 을 "
+           "바꾸면 줄어든다";
 }
 
 }  // namespace mergeshape

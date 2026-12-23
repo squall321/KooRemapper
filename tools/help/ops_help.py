@@ -870,6 +870,8 @@ merge:
           "★한 PID 를 두 묶음에 적으면 rc 1 · 출력 없음(2026-12-23 — 전엔 두 묶음이 저마다 합쳐 같은 자리에 겹친 두 파트를 rc 0 으로 냈다)",
           "★새 요소 · 파트 · 섹션 · 재질 번호는 덱의 모든 요소(셸 · 보 …) · *PART 없이 쓰인 PID · 모든 재질 · 인클루드까지 본 가장 큰 번호 다음이다",
           "  (2026-12-23 — 전의 단독 merge 는 솔리드와 주 덱의 카드만 보아 셸 · 보 · 인클루드의 번호를 다시 냈다 · rc 0)",
+          "★재질은 요소의 부피로 섞는다(2026-12-23 — 전엔 요소 수로 섞어 두께가 다른 층을 똑같이 쳤다). 합친 부피가 원본의 몇 % 인지 적고,",
+          "  2 % 넘게 다르면 [WARN] — 휜 기둥을 곧은 육면체로 펴면 부피와 질량이 그만큼 달라진다",
           "합친 파트들은 요소 0 개인 빈 파트로 남고 새 PID 하나가 생긴다 (위 사례는 PID 1,2,3 → 4)",
           "그 죽은 PID·지워진 요소(EID)·지워진 노드(NODE)를 가리키던 자리를 훑어 옮긴다 — 세트·접촉은 물론, PID 칸이 하나뿐인 카드(*DAMPING_PART_MASS/_STIFFNESS, *DATABASE_HISTORY_PART, *MAT_ADD_THERMAL_EXPANSION, *PART_MOVE, *BOUNDARY_PRESCRIBED_MOTION_RIGID, *DEFORMABLE_TO_RIGID, *INITIAL_VELOCITY_GENERATION)도 새 PID 로 바꾼다. 새 PID 가 여럿인 restack 은 이 칸들을 manual 로 남긴다",
           "두 칸이 모두 이번 merge 로 사라지는 *CONSTRAINED_RIGID_BODIES 는 합치면 자기 자신을 가리키게 되므로 옮기지 않고 보고만 한다",

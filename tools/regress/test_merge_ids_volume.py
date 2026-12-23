@@ -7,6 +7,8 @@
   A 같은 PID 를 두 묶음에 적으면 두 묶음이 저마다 합쳐 같은 자리에 겹친 두 파트가 rc 0 으로 나갔다 — 멈춘다
   B 단독 merge 는 솔리드 번호만 보고 새 요소 번호를 내어 셸 · 보 · 인클루드의 요소와 겹쳤고, 새 PID · SECID · MID 도 주 덱의 카드만 보았다.
     요소만 있고 `*PART` 가 없는 PID 는 assemble 의 merge 도 다시 냈다
+  C 재질 비율을 요소 수로 세어, 두께 1 : 9 의 두 층을 반반으로 섞었다 — 질량이 원본과 달라진다
+  D 기둥은 맨 아래 면과 맨 위 면만 이으므로 가운데가 부푼 기둥은 부피가 준다 — 원본의 몇 % 인지 적고, 2 % 넘게 다르면 경고한다
 
 usage: test_merge_ids_volume.py <KooRemapper 바이너리>
 """
@@ -118,6 +120,22 @@ def main():
                 check("B %s — %s 의 새 번호가 겹치지 않는다" % (name, cmd), rc == 0 and len(new) == 1 and len(eids) == 4 and len(set(every)) == len(every)
                       and new[0][0] not in {p for _, p in was[0]} | {p[0] for p in was[1]} and new[0][1] not in was[2] and new[0][2] not in was[3], (rc, new, eids, out[-300:]))
 
+        for cmd, yml in (("merge", ONE), ("assemble", ASM)):
+            for name, layers, wide in (("두께 1 : 9", [(1, 1), (2, 9)], None), ("두께 3 : 1", [(1, 3), (2, 1)], None), ("같은 두께 — 폭 1 : 2 로 벌어진 층", [(1, 1), (2, 1)], {2: 3.0})):
+                rc, out, t = run(plate(layers, wide=wide), cmd, yml)
+                # 부피는 층마다 (아래 폭 + 위 폭) / 2 x 2 x 2 x 두께
+                w = lambda k: (wide or {}).get(k, 1.0)
+                vol = [(w(k) + w(k + 1)) / 2 * 4 * h for k, (_, h) in enumerate(layers)]
+                want = sum(p * 1e-9 * v for (p, _), v in zip(layers, vol)) / sum(vol)
+                new = max((p for p in ids(t)[1]), default=None) if t else None
+                rho = [float(L[0][10:20]) for kw, L in cards(t or "") if kw.startswith("*MAT_") and new and int(L[0][:10]) == new[2]]
+                check("C %s — %s 의 밀도가 원본 부피로 섞은 값이다" % (name, cmd), rc == 0 and len(rho) == 1 and abs(rho[0] / want - 1) < 1e-3, (rc, rho, want, out[-300:]))
+            for name, bulge, warn in (("가운데가 1.2 배 부푼 기둥", 1.2, True), ("1.02 배", 1.02, False), ("곧은 기둥", 1.0, False)):
+                rc, out, t = run(plate([(1, 1), (2, 1)], wide={1: bulge}), cmd, yml)
+                pct = 100 / ((1 + bulge) / 2)
+                said = re.findall(r"원본의 ([0-9.]+) %", out)
+                check("D %s — %s 이 부피를 원본의 %.2f %% 로 적고 경고는 %s" % (name, cmd, pct, "한다" if warn else "없다"),
+                      rc == 0 and t and said and all(abs(float(s) - pct) < 0.011 for s in said) and any("[WARN]" in l and "휜 기둥" in l for l in out.splitlines()) == warn, (rc, said, out[-500:]))
     finally:
         shutil.rmtree(d, ignore_errors=True)
 

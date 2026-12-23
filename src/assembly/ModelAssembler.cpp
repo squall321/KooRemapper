@@ -24825,25 +24825,28 @@ bool ModelAssembler::applyMerge(const MergeOperation& op) {
     for (auto& [mid, _] : matDB) (void)mid; // just ensure matDB populated
     for (int pid : op.pids) pidMidCache[pid] = findPartMid(pid);
 
-    // Volume fractions
-    std::unordered_map<int, int> midCount;
-    int total = 0;
+    // Volume fractions — 요소의 부피로 센다(예전엔 요소 수 — 두께 1 : 9 의 두 층을 반반으로 섞었다 · 2026-12-23)
+    std::map<int, double> midVolume;
+    double total = 0, mergedVolume = 0;
     for (auto& col : columns) {
         for (int eid : col) {
             auto it = elemById.find(eid);
             if (it == elemById.end()) continue;
             auto pc = pidMidCache.find(it->second->pid);
             int mid = (pc != pidMidCache.end()) ? pc->second : findPartMid(it->second->pid);
-            midCount[mid]++;
-            total++;
+            mergeshape::Cell c;
+            getStackFaces(*it->second, c.lo.data(), c.hi.data());
+            const double v = mergeshape::cellVolume(c, getCoord);
+            midVolume[mid] += v;
+            total += v;
         }
     }
 
     // Homogenize
     double E_voigt = 0, inv_E_reuss = 0, nu_mix = 0, rho_mix = 0, cte_mix = 0;
     bool anyCte = false;
-    for (auto& [mid, cnt] : midCount) {
-        double vf = (double)cnt / total;
+    for (auto& [mid, vol] : midVolume) {
+        double vf = total > 0 ? vol / total : 0;
         auto mIt = matDB.find(mid);
         if (mIt == matDB.end() || mIt->second.E <= 0) {   // 빼고 균질화하면 체적분율이 틀린다 — 단독 merge 와 같이 멈춘다(예전엔 경고 한 줄 · rc 0)
             std::string noPart;   // *PART 카드(또는 그 MID)를 못 읽은 PID — 재질 번호부터 모른다
@@ -24905,7 +24908,7 @@ bool ModelAssembler::applyMerge(const MergeOperation& op) {
                 getStackFaces(*elemById.at(col[k]), c.lo.data(), c.hi.data());
             }
             int nodes[8];
-            if (!mergeshape::columnHex(cells, op.direction, getCoord, nodes)) inverted.add(col[start], botIt->second->pid);
+            if (!mergeshape::columnHex(cells, op.direction, getCoord, nodes, mergedVolume)) inverted.add(col[start], botIt->second->pid);
 
             AddedElement ne;
             ne.id = bumpId(maxElementId_, "요소 번호");
@@ -24917,6 +24920,8 @@ bool ModelAssembler::applyMerge(const MergeOperation& op) {
         }
     }
     if (inverted.n > 0) { errorMessage_ = "merge: " + mergeshape::invertedWhy(inverted); return false; }
+    infoMessages.push_back("[merge] " + mergeshape::volumeText(total, mergedVolume));
+    if (const std::string w = mergeshape::volumeWhy(total, mergedVolume); !w.empty()) ConsoleOutput().warning("merge: " + w);
 
     // Add keyword blocks (MAT + SECTION + PART)
     std::string name = op.name.empty() ? ("Merged_PID" + std::to_string(newPid)) : op.name;

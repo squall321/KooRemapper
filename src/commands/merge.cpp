@@ -1177,10 +1177,18 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console, bool strictNoW
             }
         }
 
-        // Compute volume fractions per material
-        std::map<int, int> midCount; // mid → number of elements
+        auto gc = [&](int nid, int d) -> double {
+            auto it = mdl.nodes.find(nid);
+            if (it == mdl.nodes.end()) return 0.0;
+            if (d == 0) return it->second.x;
+            if (d == 1) return it->second.y;
+            return it->second.z;
+        };
+
+        // Compute volume fractions per material — 요소의 부피로 센다(예전엔 요소 수 — 두께 1 : 9 의 두 층을 반반으로 섞었다 · 2026-12-23)
+        std::map<int, double> midVolume; // mid → 그 재질 요소의 부피 합
         std::set<int> noPart;        // *PART 카드를 못 읽은 PID — 재질을 모르니 빼고 세면 체적분율이 틀린다
-        int totalInGroup = 0;
+        double totalInGroup = 0, mergedVolume = 0;
         for (auto& col : columns) {
             for (int eid : col) {
                 auto it = mdl.elems.find(eid);
@@ -1188,8 +1196,11 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console, bool strictNoW
                 int pid = it->second.pid;
                 auto pit = mdl.parts.find(pid);
                 if (pit == mdl.parts.end()) { noPart.insert(pid); continue; }
-                midCount[pit->second.mid]++;
-                totalInGroup++;
+                KooRemapper::mergeshape::Cell c;
+                mg_getStackFaces(it->second, mdl.nodes, cfg.dir, c.lo.data(), c.hi.data());
+                const double v = KooRemapper::mergeshape::cellVolume(c, gc);
+                midVolume[pit->second.mid] += v;
+                totalInGroup += v;
             }
         }
 
@@ -1201,8 +1212,8 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console, bool strictNoW
             groupFailed = true;
             matMissing = true;
         }
-        for (auto& [mid, cnt] : midCount) {
-            double vf = (double)cnt / totalInGroup;
+        for (auto& [mid, vol] : midVolume) {
+            double vf = totalInGroup > 0 ? vol / totalInGroup : 0;
             auto mit = mdl.mats.find(mid);
             if (mit == mdl.mats.end()) {
                 auto uit = mdl.unknownMats.find(mid);
@@ -1272,18 +1283,10 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console, bool strictNoW
                     auto& c = cells[static_cast<size_t>(k - start)];
                     mg_getStackFaces(mdl.elems.at(col[k]), mdl.nodes, cfg.dir, c.lo.data(), c.hi.data());
                 }
-                auto gc = [&](int nid, int d) -> double {
-                    auto it = mdl.nodes.find(nid);
-                    if (it == mdl.nodes.end()) return 0.0;
-                    if (d == 0) return it->second.x;
-                    if (d == 1) return it->second.y;
-                    return it->second.z;
-                };
-
                 NewElem ne;
                 ne.id = (int)newEid++;
                 ne.pid = grpPidNew;
-                if (!KooRemapper::mergeshape::columnHex(cells, cfg.dir, gc, ne.nid)) inverted.add(col[start], botIt->second.pid);
+                if (!KooRemapper::mergeshape::columnHex(cells, cfg.dir, gc, ne.nid, mergedVolume)) inverted.add(col[start], botIt->second.pid);
                 ne.vgrp = grpVariant;
                 newElems.push_back(ne);
             }
@@ -1293,6 +1296,9 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console, bool strictNoW
             groupFailed = true;
             continue;
         }
+
+        console.info("  " + KooRemapper::mergeshape::volumeText(totalInGroup, mergedVolume));
+        if (const std::string w = KooRemapper::mergeshape::volumeWhy(totalInGroup, mergedVolume); !w.empty()) console.warning("merge: " + w);
 
         results.push_back({gname, grpPidNew, grpMidNew, grpSecNew,
                            hom, (int)columns.size(), (int)grpElemIds.size()});
