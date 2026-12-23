@@ -6764,7 +6764,7 @@
           "type": "string",
           "required": false,
           "default": null,
-          "desc": "Glob pattern (*-style wildcard) to match against *PART title. When matched, assigns a fresh MID from database material specified by match/mid. Every matching part is moved, also parts that share one title (since 2026-12-23; before, only the last of them)."
+          "desc": "Glob pattern (*-style wildcard) to match against *PART title. When matched, assigns a fresh MID from database material specified by match/mid. Every matching part is moved, also parts that share one title (since 2026-12-23; before, only the last of them). Parts with a blank title are not matched; one [WARN] line names their PIDs."
         },
         {
           "path": "materials[].mid",
@@ -10892,7 +10892,7 @@
           "type": "string",
           "required": false,
           "default": null,
-          "desc": "(matdb rule) Part title wildcard pattern to filter by (*glob* supported). Empty = skip part filter. Every matching part is moved, also parts that share one title (since 2026-12-23)."
+          "desc": "(matdb rule) Part title wildcard pattern to filter by (*glob* supported). Empty = skip part filter. Every matching part is moved, also parts that share one title (since 2026-12-23). Parts with a blank title are not matched; one [WARN] line names their PIDs."
         },
         {
           "path": "operations[].materials[].mid",

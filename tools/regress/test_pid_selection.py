@@ -310,6 +310,16 @@ def part_c(bx):
         m, c = (mids(r.k), mat_cards(r.k)) if r.k else ({}, {})
         if not (r.rc == 0 and all(c.get(m.get(p)) == "Glass" for p in hit) and all(m.get(p) == old[p] and c.get(old[p]) != "Glass" for p in set(old) - hit)):
             bad.append((tag, r.rc, m, c, r.text[-200:]))
+    # 제목이 빈 파트는 match_part 가 볼 글이 없다 — 고르지 않은 사실을 말한다(2026-12-23 — 예전엔 말없이 옛 재질로 남았다 · rc 0)
+    anon = lambda r: [l for l in r.text.splitlines() if "[WARN]" in l and "제목이 빈 파트" in l]
+    blank = ((1, "Steel plate", 10), (2, "", 10), (3, "Rubber", 30), (4, "   ", 10))
+    r = go("", mat_deck(parts=blank), steel)
+    m, w = {int(l[:10]): int(l[20:30]) for l in re.findall(r"(?m)^\*PART\n.*\n(.*)$", r.k or "")}, anon(r)      # 빈 제목 줄도 제목이다
+    check("match_part — 제목이 빈 파트 둘(2 · 4)은 그대로 두고 [WARN] 한 줄로 PID 와 고르는 법을 말한다", r.rc == 0 and m.get(2) == m.get(4) == 10 and m.get(1) != 10 and
+          len(w) == 1 and "2 개(PID 2, 4)" in w[0] and "target_pid(s)" in w[0], (r.rc, m, w))
+    r, r2, r3 = go("", mat_deck(), steel), go("", mat_deck(parts=blank)), go(one(1), mat_deck(parts=blank), steel)
+    check("match_part — 빈 제목이 없거나 · match 규칙뿐이거나 · 파트를 번호로 골랐으면 그 글이 없다", r.rc == r2.rc == r3.rc == 0 and not anon(r) + anon(r2) + anon(r3),
+          (r.rc, r2.rc, r3.rc, anon(r), anon(r2), anon(r3)))
     check("★match_part(덱 전체) — 제목이 같은 파트가 모두 Glass · 다른 파트와 그 재질은 그대로", not bad, bad)
     # 열 재질 · 열팽창은 고른 파트에만
     r = go(one(1), mat_deck(), GLASS.replace("    materials", "    thermal: true\n    materials"))

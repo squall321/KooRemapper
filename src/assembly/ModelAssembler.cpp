@@ -18080,6 +18080,7 @@ bool ModelAssembler::applyMatdb(const MatdbOperation& op, const std::string& con
                 partDataLineByTitle.emplace(p.title, p.row);
                 pickedAt[p.row] = p;
             }
+        std::vector<int> untitled;   // 제목이 빈 파트 — match_part 가 볼 글이 없다
         for (size_t i = 0; want.empty() && i < rawLines_.size(); ++i) {
             std::string u = mw_upper(mw_trim(rawLines_[i]));
             if (!deckscan::isKeywordLine(rawLines_[i]) || u.find("*PART") != 0 || u.find("*PART_CONTACT") == 0) continue;   // 1열 규칙(3차 7판)
@@ -18112,11 +18113,19 @@ bool ModelAssembler::applyMatdb(const MatdbOperation& op, const std::string& con
                         if (partMid > 0)
                             midPartNames[partMid].push_back(title);
                         partDataLineByTitle.emplace(title, j);   // 제목이 같아도 모두(2026-12-23 — 예전엔 마지막 파트만 남겨 앞 파트가 옛 재질로 남았다)
+                    } else if (hasTitle) {
+                        untitled.push_back(deckscan::fieldInt(deckscan::cardFields(dataLine, mw_cardW(rawLines_, 0)), 0));
                     }
                 }
                 ++j;
             }
             if (j > i + 1) i = j - 1; // advance outer loop past processed lines
+        }
+        if (!untitled.empty() && std::any_of(op.rules.begin(), op.rules.end(), [](const auto& r) { return !r.matchPart.empty(); })) {
+            std::string who;
+            for (size_t k = 0; k < untitled.size() && k < 5; ++k) who += (k ? ", " : "") + std::to_string(untitled[k]);
+            infoMessages.push_back("[WARN] [matdb] 제목이 빈 파트 " + std::to_string(untitled.size()) + " 개(PID " + who + (untitled.size() > 5 ? " …" : "") +
+                                   ")는 match_part 로 고르지 않았다 — *PART 에 제목을 적거나 target_pid(s) 로 고르십시오");
         }
         // Attach part titles to MAT blocks
         for (auto& blk : matBlocks) {
