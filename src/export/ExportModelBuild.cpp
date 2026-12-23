@@ -168,7 +168,7 @@ bool wholeNumber(std::string_view s) {
 
 enum class NodeAs { Same, Cells, Odd, NoHold, Bad };   // 그대로 먹인다 · 칸대로 다시 적는다 · 그대로 먹이고 말한다(칸 자리로는 다른 값) · TC/RC 칸이 수가 아니다 · 번호나 좌표가 수가 아니다
 
-// *NODE 한 줄 — NID X Y Z TC RC. 칸이 모두 수이거나 비었으면 칸이 이긴다. 칸에 맞춰 쓰지 않은 줄(낱말 끝이 칸 끝과 다르다)은 리더처럼 띄어쓰기로 본다
+// *NODE 한 줄 — NID X Y Z TC RC. 칸이 모두 수이거나 비었으면 칸이 이긴다(왼쪽 · 가운데 맞춤도). 칸에 맞춰 쓰지 않은 줄(낱말 하나가 두 칸에 걸친다)은 리더처럼 띄어쓰기로 본다
 NodeAs nodeByCells(const std::string& line, int fw, std::string& out) {
     using sv = std::string_view;
     sv body(line);
@@ -177,7 +177,7 @@ NodeAs nodeByCells(const std::string& line, int fw, std::string& out) {
     auto trimmed = [&](sv s) { while (!s.empty() && gap(s.front())) s.remove_prefix(1); while (!s.empty() && gap(s.back())) s.remove_suffix(1); return s; };
     std::array<sv, 6> cell{}, word{};
     size_t words = 0;
-    bool comma = false, aligned = true;                      // aligned — 낱말마다 칸의 오른쪽 끝에서 끝난다
+    bool comma = false;
     for (size_t i = 0; i < body.size();) {
         if (gap(body[i]) || body[i] == ',') { comma = comma || body[i] == ','; ++i; continue; }
         size_t j = i;
@@ -190,7 +190,6 @@ NodeAs nodeByCells(const std::string& line, int fw, std::string& out) {
         const size_t edge = at + static_cast<size_t>(k >= 1 && k <= 3 ? realFieldWidth(fw) : fw);
         const size_t end = std::min(comma ? body.find(',', at) : edge, body.size());
         cell[k] = trimmed(body.substr(at, end - at));
-        aligned = aligned && (comma || cell[k].empty() || cell[k].data() + cell[k].size() == body.data() + edge);
         at = end + (comma ? 1 : 0);
         if (!comma && at == body.size()) break;
     }
@@ -205,7 +204,7 @@ NodeAs nodeByCells(const std::string& line, int fw, std::string& out) {
     if (coords && good(cell, 4, 6)) {
         if (cell == word && words >= 4) return NodeAs::Same;
         const size_t filled = static_cast<size_t>(std::count_if(cell.begin(), cell.end(), [](sv s) { return !s.empty(); }));
-        if (free && good(word, 4, 6) && !(aligned && filled == words)) return NodeAs::Odd;          // 낱말 하나가 두 칸에 걸쳤거나 칸 끝에서 끝나지 않는다
+        if (free && good(word, 4, 6) && filled != words) return NodeAs::Odd;                        // 찬 칸과 낱말의 수가 다르다 — 낱말 하나가 두 칸에 걸쳤다
         return put(cell, 6) ? NodeAs::Cells : NodeAs::Bad;
     }
     if (free && good(word, 4, 6)) return NodeAs::Same;
