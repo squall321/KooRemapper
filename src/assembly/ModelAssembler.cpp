@@ -18975,19 +18975,46 @@ static std::vector<std::array<int,4>> ld_segmentSetFaces(const std::vector<SetDe
     return m.resolved ? m.segments : std::vector<std::array<int,4>>{};
 }
 
-// select: tied 가 고른 것 — 세그먼트 세트의 면이거나, 접촉이 파트(· 파트 세트 · 전체)로 걸려 그 파트의 겉면
+// select: tied 가 고른 것 — 세그먼트 세트의 면 가운데 이 파트의 것이거나, 접촉이 파트(· 파트 세트 · 전체)로 걸려 그 파트의 겉면
 struct LdTied {
     bool hit = false;         // 맞는 tied 접촉이 있다
     bool partBased = false;
     std::vector<std::array<int,4>> faces;
+    std::vector<std::array<int,4>> others;   // 두 세트에 있으나 이 파트의 것이 아닌 면 — 하중을 걸지 않는다
     std::string why;          // 못 고른 까닭
 };
+
+// 세그먼트 가운데 파트 pid 의 면인 것의 열쇠(`topo::faceKey`) — 이 파트 요소의 면이거나, 어느 요소의 면도 아니면서(요소의 면을 나눠 적은 세트) 절점이
+// 모두 이 파트의 것
+static std::set<std::array<int,4>> ld_faceKeysOfPart(const KooRemapper::Mesh& mesh, const std::vector<std::array<int,4>>& faces, int pid) {
+    std::map<std::array<int,4>, int> owner;   // 0 어느 요소의 면도 아니다 · 1 다른 파트의 면 · 2 이 파트의 면
+    for (const auto& f : faces) owner.emplace(topo::faceKey(f), 0);
+    std::set<int> partNodes;
+    for (const auto& [eid, elem] : mesh.getElements()) {
+        const bool mine = elem.partId == pid;
+        for (int fi : elem.getValidFaceIndices()) {
+            const auto fn = elem.getFaceNodeIds(fi);
+            const auto key = topo::faceKey({fn[0], fn[1], fn[2], fn[3]});
+            if (mine) partNodes.insert(key.begin(), key.end());
+            const auto it = owner.find(key);
+            if (it != owner.end()) it->second = std::max(it->second, mine ? 2 : 1);
+        }
+    }
+    partNodes.insert(0);   // 삼각 면 열쇠의 남는 칸
+    std::set<std::array<int,4>> own;
+    for (const auto& [key, o] : owner)
+        if (o == 2 || (o == 0 && std::all_of(key.begin(), key.end(), [&](int n) { return partNodes.count(n) > 0; }))) own.insert(key);
+    return own;
+}
 
 // 파트 pid 의 tied 접촉(contactId 를 주면 그 접촉 하나 — ID 카드의 CID, 그 CID 가 없으면 덱에서 몇째 *CONTACT 인가)을 정본 접촉 파서로 찾는다.
 // ⚠ 예전엔 여기서 직접 10 칸씩 잘라 `_MPP` 의 MPP 카드를 Card 1 로 읽고, LONG · `+` · 콤마 카드의 SSID 를 못 읽고, SURFATYP 2(파트 세트) 번호를
 //   세그먼트 세트로 찾았다 — 면 0 개인 하중을 rc 0 으로 냈다(2026-12-22)
-static LdTied ld_tiedFaces(const std::vector<ContactDef>& contacts, const std::vector<SetDef>& sets, int pid, int contactId) {
+// ★세그먼트 세트로 걸린 접촉도 이 파트 쪽 면만 준다(2026-12-23 · 사용자 결정 「제 파트 쪽만」) — 예전엔 맞붙은 두 세트의 면을 다 줘 압력의 합이 0 이었다
+static LdTied ld_tiedFaces(const std::vector<ContactDef>& contacts, const std::vector<SetDef>& sets, const KooRemapper::Mesh& mesh, int pid, int contactId) {
     LdTied r;
+    struct Side { int sid; const char* name; std::vector<std::array<int,4>> faces; };
+    std::vector<Side> sides;   // 세그먼트 세트로 걸린 쪽들
     const ContactDef* one = nullptr;
     if (contactId > 0) {
         for (const auto& c : contacts) if (c.idCid == contactId) { one = &c; break; }
@@ -19022,10 +19049,25 @@ static LdTied ld_tiedFaces(const std::vector<ContactDef>& contacts, const std::v
             }
             if (part[0] || part[1]) continue;   // 다른 쪽이 이 파트다 — 상대 면에는 걸지 않는다
             std::string why;
-            const auto f = ld_segmentSetFaces(sets, id[s], why);
-            r.faces.insert(r.faces.end(), f.begin(), f.end());
-            if (!f.empty()) r.hit = true;
-            else r.why += side + why;
+            auto f = ld_segmentSetFaces(sets, id[s], why);
+            if (f.empty()) r.why += side + why;
+            else sides.push_back({id[s], s == 0 ? "SURFA " : "SURFB ", std::move(f)});
+        }
+    }
+    if (!sides.empty()) {
+        std::vector<std::array<int,4>> all;
+        for (const auto& s : sides) all.insert(all.end(), s.faces.begin(), s.faces.end());
+        const auto own = ld_faceKeysOfPart(mesh, all, pid);
+        std::set<std::array<int,4>> taken;   // 같은 면이 두 세트 · 두 접촉에 있어도 하중은 한 번이다
+        for (const auto& s : sides) {
+            bool any = false;
+            for (const auto& f : s.faces) {
+                const auto key = topo::faceKey(f);
+                if (own.count(key) == 0) { r.others.push_back(f); continue; }
+                any = r.hit = true;
+                if (taken.insert(key).second) r.faces.push_back(f);
+            }
+            if (!any) r.why += std::string(r.why.empty() ? "" : " · ") + s.name + "세그먼트 세트 " + std::to_string(s.sid) + " 에 파트 " + std::to_string(pid) + " 의 면이 없다";
         }
     }
     if (one && !r.hit) r.why = "접촉 " + std::to_string(contactId) + "(" + one->fullKeyword + ")에서 파트 " + std::to_string(pid) + " 의 면을 찾지 못했다 — " + r.why;
@@ -19136,10 +19178,10 @@ bool ModelAssembler::applyLoad(const LoadOperation& op) {
 
         } else if (lc.select == "tied") {
             readContacts();
-            LdTied tied = ld_tiedFaces(deckContacts, tiedSets, pid, lc.contactId);
+            LdTied tied = ld_tiedFaces(deckContacts, tiedSets, baseMesh_, pid, lc.contactId);
             // Also scan addedKeywordBlocks_ for contacts created in same pipeline
             if (!tied.hit && !newContacts.empty()) {
-                LdTied more = ld_tiedFaces(newContacts, tiedSets, pid, lc.contactId);
+                LdTied more = ld_tiedFaces(newContacts, tiedSets, baseMesh_, pid, lc.contactId);
                 if (more.hit) tied = std::move(more);
             }
             if (!tied.faces.empty()) {
@@ -19163,6 +19205,11 @@ bool ModelAssembler::applyLoad(const LoadOperation& op) {
             selectedFaceInfos = ld_buildFaceInfo(selectedFaces, baseMesh_);
             if (hasDirection) {
                 auto indices = ld_filterByDirection(selectedFaceInfos, dir, lc.angle);
+                if (indices.empty() && !ld_filterByDirection(ld_buildFaceInfo(tied.others, baseMesh_), dir, lc.angle).empty()) {
+                    errorMessage_ = "load: select: tied — direction 에 맞는 면이 접촉의 다른 파트 쪽에만 있다(파트 " + std::to_string(pid) +
+                                    " 쪽 면 " + std::to_string(selectedFaces.size()) + " 개는 맞지 않는다). 하중을 걸 면이 없어 출력 파일을 쓰지 않았습니다";
+                    return false;
+                }
                 if (indices.empty()) {
                     std::cout << "[load] WARNING: No segments match direction filter for PID="
                               << pid << ", skipping\n";

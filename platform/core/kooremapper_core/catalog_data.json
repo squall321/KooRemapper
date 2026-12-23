@@ -9447,7 +9447,7 @@
             "tied"
           ],
           "default": "direction",
-          "desc": "Surface selection mode: direction (filter by angle to direction vector + angle threshold), set (use existing SET_SEGMENT ID), tied (auto-find tied CONTACT interface for this part)"
+          "desc": "Surface selection mode: direction (filter by angle to direction vector + angle threshold), set (use existing SET_SEGMENT ID), tied (faces of this part in its tied CONTACT; faces of the other part are never loaded)"
         },
         {
           "path": "loads[].angle",
@@ -9468,7 +9468,7 @@
           "type": "integer",
           "required": false,
           "default": "0",
-          "desc": "Specific CONTACT ID (CID of the *CONTACT_..._ID card; if no contact has that CID, the N-th *CONTACT in the deck) for tied interface; only used when select=tied (0 means auto-search for tied contact involving this part). Unknown id, a non-tied contact or no faces is an error (exit code 1)"
+          "desc": "Specific CONTACT ID (CID of the *CONTACT_..._ID card; if no contact has that CID, the N-th *CONTACT in the deck) for tied interface; only used when select=tied (0 means auto-search for tied contact involving this part). Unknown id, a non-tied contact or no faces of this part is an error (exit code 1)"
         },
         {
           "path": "loads[].curve",
@@ -10965,7 +10965,7 @@
             "set",
             "tied"
           ],
-          "desc": "(load case) Selection method: 'direction' (face normal filter), 'set' (existing SET_SEGMENT), 'tied' (contact pair)."
+          "desc": "(load case) Selection method: 'direction' (face normal filter), 'set' (existing SET_SEGMENT), 'tied' (this part's faces in its tied contact)."
         },
         {
           "path": "operations[].loads[].angle",

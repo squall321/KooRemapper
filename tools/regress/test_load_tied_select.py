@@ -9,10 +9,14 @@ SURFA 를 0 으로 읽고, SURFATYP 2(파트 세트)의 번호를 세그먼트 �
 없으면 덱에서 몇째 접촉인가다(예전 뜻). 파트 · 파트 세트 · 전체로 걸린 쪽은 그 파트의 겉면, 세그먼트 세트면 그 면. 하나도 못 고르면 rc 1 과
 까닭이고 덱을 쓰지 않는다. tied 접촉이 아예 없을 때의 「경고 뒤 겉면」 은 그대로다.
 
+★제 파트 쪽만(2026-12-23 · 사용자 결정) — 세그먼트 세트로 걸린 접촉은 두 세트의 면에 모두 하중을 걸어, 맞붙은 두 파트를 서로 반대로 눌렀다(압력 10 의 합
+이 0). part 로 적은 파트의 면에만 건다(파트 번호로 만든 접촉은 전부터 그랬다). 두 세트에 그 파트의 면이 없으면 rc 1 이다.
+
   A. 접촉 꼴 넷(세그먼트 · _MPP · 파트 · 파트 세트) × 칸 꼴 일곱 × (자동 · contact_id) — 고른 면이 손으로 센 것과 같다
   B. contact_id — CID 가 먼저 · 없으면 차례 · 없는 번호 · tied 가 아닌 접촉 · 없는 세트는 rc 1
   C. 제목의 PID 번호는 전체가 맞아야 한다(PID1 과 PID10) · 접촉이 없으면 경고 뒤 겉면
   D. assemble — 같은 실행의 contact create 뒤 load
+  E. 제 파트 쪽만 — 압력 · 힘의 합(Fz)을 산출에서 센다 · 반대 파트 · 같은 면은 한 번 · 절점을 나눠 쓰는 경계 · 요소 면이 아닌 세그먼트 · 파트의 면이 없으면 rc 1
 
 usage: test_load_tied_select.py <KooRemapper 바이너리>
 """
@@ -140,9 +144,8 @@ def load(d, f, tail, cid=0, part=1):
 
 def sec_a(d):
     print("[A 접촉 꼴 × 칸 꼴]")
-    two = {TOP1, BOT2}
     for kind in ("seg", "mpp", "part", "partset"):
-        want = two if kind in ("seg", "mpp") else surface(0)
+        want = {TOP1} if kind in ("seg", "mpp") else surface(0)
         title = "AUTO_PID1_PID2" if kind in ("seg", "mpp") else "tie"
         for name in FORMS:
             f = Form(name)
@@ -158,7 +161,7 @@ def sec_b(d):
     slide = f.contact("part", 2, "slide", "AUTOMATIC_SURFACE_TO_SURFACE")
     both = slide + f.contact("seg", 7) + f.contact("part", 1)
     rc, got, out, _ = load(d, f, both, 7)
-    check("B CID 7(둘째 접촉) — 세그먼트 둘", rc == 0 and set(got) == {TOP1, BOT2}, (rc, got, out[-300:]))
+    check("B CID 7(둘째 접촉) — 파트 1 의 세그먼트", rc == 0 and got == [TOP1], (rc, got, out[-300:]))
     rc, got, out, _ = load(d, f, both, 1)
     check("B CID 1(셋째 접촉)이 「첫째 접촉」 보다 먼저 — 파트 1 의 겉면", rc == 0 and set(got) == surface(0), (rc, got, out[-300:]))
     rc, got, out, _ = load(d, f, both, 3)
@@ -192,8 +195,9 @@ def sec_c(d):
     f = Form("std")
     rc, got, out, _ = load(d, f, f.contact("seg", 7, "AUTO_PID10_PID2"))
     check("C 파트 1 은 PID10 에 걸리지 않는다 — 경고 뒤 겉면 6", rc == 0 and set(got) == surface(0) and "No tied contacts found" in out, (rc, got, out[-300:]))
-    rc, got, out, _ = load(d, f, f.contact("seg", 7, "AUTO_PID10_PID2"), 0, 10)
-    check("C 파트 10 은 PID10 에 걸린다", rc == 0 and set(got) == {TOP1, BOT2}, (rc, got, out[-300:]))
+    rc, got, out, ex = load(d, f, f.contact("seg", 7, "AUTO_PID10_PID2"), 0, 10)
+    check("C 파트 10 은 PID10 에 걸리지만 두 세트에 그 파트의 면이 없다 — rc 1 · 출력 없음 · 두 세트를 말한다",
+          rc == 1 and not ex and "세그먼트 세트 41 에 파트 10 의 면이 없다" in out and "세그먼트 세트 42 에 파트 10 의 면이 없다" in out, (rc, got, out[-300:]))
     rc, got, out, _ = load(d, f, [])
     check("C 접촉이 없다 — 경고 뒤 겉면 6(예전 그대로)", rc == 0 and set(got) == surface(0) and "No tied contacts found" in out, (rc, got, out[-300:]))
 
@@ -211,6 +215,85 @@ def sec_d(d):
         check("D %s — 앞 op 이 만든 접촉의 면이 든다" % name, rc == 0 and got and "No tied contacts" not in out, (rc, got, out[-500:]))
 
 
+def fz(path):
+    """표준 칸 산출의 *LOAD_SEGMENT_SET 이 만드는 z 힘 — 압력은 법선(N1 → N4 오른손)의 반대로 민다. (면 수, Fz, SF)"""
+    xyz, sets, loads, kw, rows = {}, {}, [], None, []
+
+    def close():
+        if kw == "*NODE":
+            for r in rows:
+                xyz[int(r[:8])] = [float(r[8 + 16 * k:24 + 16 * k]) for k in range(3)]
+        elif kw and kw.startswith("*SET_SEGMENT") and rows[0].startswith("Load_PID"):
+            sets[int(rows[1][:10])] = [[int(r[10 * k:10 * k + 10]) for k in range(4)] for r in rows[2:]]
+        elif kw and kw.startswith("*LOAD_SEGMENT_SET"):
+            loads.append((int(rows[0][:10]), float(rows[0][20:30])))
+
+    for l in open(path, encoding="utf-8").read().split("\n"):
+        if l[:1] == "*":
+            close()
+            kw, rows = l.strip().upper(), []
+        elif l[:1] != "$" and l.strip():
+            rows.append(l)
+    close()
+    n, total = 0, 0.0
+    for s, sf in loads:
+        for q in sets[s]:
+            p = [xyz[i] for i in q]
+            a, b = [p[2][k] - p[0][k] for k in (0, 1)], [p[3][k] - p[1][k] for k in (0, 1)]
+            total -= sf * (a[0] * b[1] - a[1] * b[0]) / 2
+            n += 1
+    return n, round(total, 6), loads[0][1] if loads else None
+
+
+def sec_e(d):
+    print("[E 제 파트 쪽만]")
+    f = Form("std")
+    out_up = ["*SET_SEGMENT", f.card(43), f.card(9, 12, 11, 10)]        # 육면체 2 의 아랫면을 바깥(-z)으로
+    face = ["*CONTACT_TIED_SURFACE_TO_SURFACE_ID", f.idcard(7, "AUTO_PID1_PID2"), f.card(41, 43, 0, 0), f.card("0.1"), f.card("1.0", "1.0")]
+
+    def go(name, tail, body, part=1, mesh=None):
+        write(d, "m.k", (mesh or f.mesh()) + tail + ["*END"])
+        write(d, "a.yaml", ["model: m.k", "output: o.k", "loads:", "  - part: %d" % part, "    select: tied"] + ["    " + b for b in body])
+        p = os.path.join(d, "o.k")
+        if os.path.exists(p):
+            os.remove(p)
+        rc, out = run(d, "load", "a.yaml")
+        return rc, (fz(p) if rc == 0 else None), out, os.path.exists(p)
+
+    P10 = ["mode: normal_pressure", "value: 10.0"]
+    rc, got, out, _ = go("n", out_up + face, P10)
+    check("E 압력 10 · 파트 1 — 면 1 · 합 -10(전엔 면 2 · 합 0)", rc == 0 and got == (1, -10.0, 10.0), (rc, got, out[-300:]))
+    rc, got, out, _ = go("n", out_up + face, P10, 2)
+    check("E 압력 10 · 파트 2 — 면 1 · 합 +10", rc == 0 and got == (1, 10.0, 10.0), (rc, got, out[-300:]))
+    rc, got, out, _ = go("n", out_up + face, ["mode: pressure", "value: 10.0", "direction: [0, 0, 1]"])
+    check("E 압력 10 · direction +z · 파트 1 — 면 1 · 합 -10", rc == 0 and got == (1, -10.0, 10.0), (rc, got, out[-300:]))
+    wide = ["*SET_SEGMENT", f.card(46), f.card(9, 12, 11, 10), f.card(9, 10, 14, 13), "*CONTACT_TIED_SURFACE_TO_SURFACE_ID", f.idcard(7, "AUTO_PID1_PID2"),
+            f.card(41, 46, 0, 0), f.card("0.1"), f.card("1.0", "1.0")]      # 파트 2 쪽 세트에 옆면(-y)도 있다
+    rc, got, out, ex = go("n", wide, ["mode: pressure", "value: 10.0", "direction: [0, -1, 0]"])
+    check("E direction 에 맞는 면이 파트 2 쪽에만 있다 — rc 1 · 까닭 · 출력 없음(전엔 파트 2 의 옆면에 걸었다)",
+          rc == 1 and not ex and "다른 파트 쪽에만 있다(파트 1 쪽 면 1 개는 맞지 않는다)" in out, (rc, got, out[-300:]))
+    rc, got, out, _ = go("n", out_up + face, ["mode: force", "value: 10.0", "direction: [0, 0, 1]"])
+    check("E 힘 10 — 제 면 하나로 나눠 SF 10(전엔 두 면이라 5)", rc == 0 and got == (1, -10.0, 10.0), (rc, got, out[-300:]))
+    rc, got, out, _ = go("n", out_up + face + ["*CONTACT_TIED_SURFACE_TO_SURFACE_ID", f.idcard(8, "AUTO_PID1_PID10"), f.card(41, 43, 0, 0), f.card("0.1"), f.card("1.0", "1.0")], P10)
+    check("E 두 접촉이 같은 면을 든다 — 한 번만(합 -10)", rc == 0 and got == (1, -10.0, 10.0), (rc, got, out[-300:]))
+    # 절점을 나눠 쓰는 두 육면체 — 경계의 면은 두 파트의 면이고 두 세트가 같은 면을 든다
+    m = [l.replace("%8d%8d%8d%8d%8d%8d" % (2, 2, 9, 10, 11, 12), "%8d%8d%8d%8d%8d%8d" % (2, 2, 5, 6, 7, 8)) for l in f.mesh()]
+    m = [f.card(5, 8, 7, 6) if l == f.card(*BOT2) else l for l in m]
+    seg = ["*CONTACT_TIED_SURFACE_TO_SURFACE_ID", f.idcard(7, "AUTO_PID1_PID2"), f.card(41, 42, 0, 0), f.card("0.1"), f.card("1.0", "1.0")]
+    rc, got, out, _ = go("n", seg, P10, mesh=m)
+    check("E 절점을 나눠 쓰는 경계 — 같은 면은 한 번(합 -10)", rc == 0 and got == (1, -10.0, 10.0), (rc, got, out[-300:]))
+    # 요소의 면을 세모 둘로 나눠 적은 세트 — 요소 면은 아니지만 절점이 모두 파트 1 의 것이다
+    tri = ["*SET_SEGMENT", f.card(44), f.card(5, 6, 7, 7), f.card(5, 7, 8, 8), "*CONTACT_TIED_SURFACE_TO_SURFACE_ID", f.idcard(7, "AUTO_PID1_PID2"), f.card(44, 43, 0, 0), f.card("0.1"), f.card("1.0", "1.0")]
+    rc, got, out, _ = go("n", out_up + tri, P10)
+    check("E 세모 둘로 나눠 적은 세트 — 절점이 제 파트의 것이면 든다(면 2 · 합 -10)", rc == 0 and got == (2, -10.0, 10.0), (rc, got, out[-300:]))
+    # 얇은 파트 2 가 파트 1 사이에 절점을 나눠 끼었다 — 파트 2 의 옆면은 절점이 모두 파트 1 의 것이지만 파트 1 의 면이 아니다
+    slab = [l.replace("%8d%8d%8d%8d%8d%8d" % (2, 2, 9, 10, 11, 12), "%8d%8d%8d%8d%8d%8d" % (2, 2, 5, 6, 7, 8)) for l in f.mesh()]
+    slab = [l.replace("%8d%8d%8d%8d%8d%8d" % (3, 10, 17, 18, 19, 20), "%8d%8d%8d%8d%8d%8d" % (3, 1, 13, 14, 15, 16)) for l in slab]
+    side = ["*SET_SEGMENT", f.card(45), f.card(5, 6, 14, 13), "*CONTACT_TIED_SURFACE_TO_SURFACE_ID", f.idcard(7, "AUTO_PID1_PID2"), f.card(45, 45, 0, 0), f.card("0.1"), f.card("1.0", "1.0")]
+    rc, got, out, ex = go("n", side, P10, mesh=slab)
+    check("E 다른 파트의 옆면은 절점이 다 제 것이어도 고르지 않는다 — rc 1", rc == 1 and not ex and "세그먼트 세트 45 에 파트 1 의 면이 없다" in out, (rc, got, out[-300:]))
+
+
 def main():
     global BIN
     if len(sys.argv) < 2:
@@ -219,7 +302,7 @@ def main():
     BIN = os.path.abspath(sys.argv[1])
     d = tempfile.mkdtemp(prefix="ldtied_")
     try:
-        for s in (sec_a, sec_b, sec_c, sec_d):
+        for s in (sec_a, sec_b, sec_c, sec_d, sec_e):
             s(d)
     finally:
         shutil.rmtree(d, ignore_errors=True)
