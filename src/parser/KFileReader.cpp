@@ -223,6 +223,21 @@ Mesh KFileReader::readFileWithIncludes(const std::string& filename, std::string*
 }
 
 Mesh KFileReader::readFile(const std::string& filename) {
+    std::ifstream file(filename, std::ios::binary);
+    if (!file.is_open()) {
+        errorMessage_ = "Cannot open file: " + filename;
+        throw std::runtime_error(errorMessage_);
+    }
+    return readStream(file, filename);
+}
+
+Mesh KFileReader::readLines(const std::vector<std::string>& lines, const std::string& name) {
+    std::stringstream file;
+    for (const auto& l : lines) file << l << '\n';
+    return readStream(file, name);
+}
+
+Mesh KFileReader::readStream(std::istream& file, const std::string& filename) {
     mesh_.clear();
     errorMessage_.clear();
     currentLine_ = 0;
@@ -232,12 +247,6 @@ Mesh KFileReader::readFile(const std::string& filename) {
     keywordCardSeen_ = false;
     intOverflow_.clear();
     currentKeywordLine_.clear();
-
-    std::ifstream file(filename, std::ios::binary);
-    if (!file.is_open()) {
-        errorMessage_ = "Cannot open file: " + filename;
-        throw std::runtime_error(errorMessage_);
-    }
 
     // Get file size for progress reporting
     file.seekg(0, std::ios::end);
@@ -275,7 +284,6 @@ Mesh KFileReader::readFile(const std::string& filename) {
         throw std::runtime_error(errorMessage_);
     }
 
-    file.close();
     return std::move(mesh_);
 }
 
@@ -317,7 +325,7 @@ void KFileReader::addSecondOrderSolid(int eid, int pid, const std::vector<int>& 
 
 // *PART 와 *SECTION_SOLID 만 훑어 '이 파트 요소는 절점이 몇 개인가' 를 채운다.
 // 요소·노드 줄은 건너뛰기만 하므로 파일을 한 번 더 읽는 비용뿐이다.
-void KFileReader::prescanPartSections(std::ifstream& file) {
+void KFileReader::prescanPartSections(std::istream& file) {
     std::map<int, int> secElform;   // SECID → ELFORM
     std::map<int, int> partSec;     // PID → SECID
 
@@ -425,7 +433,7 @@ void KFileReader::prescanPartSections(std::ifstream& file) {
     }
 }
 
-bool KFileReader::parseFile(std::ifstream& file) {
+bool KFileReader::parseFile(std::istream& file) {
     std::string line;
 
     while (true) {
@@ -603,7 +611,7 @@ namespace {
 // 줄 하나를 읽고 다음 줄이 시작하는 자리(`pos`)를 센다 — `tellg()` 는 부를 때마다 lseek 을 한 번 한다. 절점 · 요소 줄마다 두 번 불러
 // 160만 요소 덱 읽기에 lseek 466만 번이었다(2026-12-04 · B16). 읽은 바이트(줄 + 떼어 낸 '\n')를 더하면 `tellg()` 와 같은 값이다 —
 // '\r' 은 줄에 남아 있어 함께 센다. 마지막 줄에 '\n' 이 없으면(eof) 더하지 않는다
-bool getlineTracked(std::ifstream& f, std::string& line, std::streamoff& pos) {
+bool getlineTracked(std::istream& f, std::string& line, std::streamoff& pos) {
     if (!std::getline(f, line)) return false;
     pos += static_cast<std::streamoff>(line.size()) + (f.eof() ? 0 : 1);
     return true;
@@ -656,7 +664,7 @@ bool nd_hasGluedNumbers(const RdTok* toks, size_t n, size_t from, size_t to) {
 
 }  // namespace
 
-bool KFileReader::parseNodeSection(std::ifstream& file) {
+bool KFileReader::parseNodeSection(std::istream& file) {
     std::string line;
     std::streampos lastPos;
     std::streamoff pos = file.tellg();   // 다음 줄의 자리 — 줄마다 tellg 하지 않는다(getlineTracked)
@@ -777,7 +785,7 @@ bool KFileReader::parseNodeSection(std::ifstream& file) {
     return true;
 }
 
-bool KFileReader::parseElementSolidSection(std::ifstream& file) {
+bool KFileReader::parseElementSolidSection(std::istream& file) {
     // 두께 셸(`*ELEMENT_TSHELL`)도 이 칸으로 읽는다 — 그 번호를 적어 둔다(원본 없는 쓰기가 `*ELEMENT_TSHELL` 로 쓴다 · 2026-11-08)
     const bool tshell = currentKeyword_.rfind("ELEMENT_TSHELL", 0) == 0;
     auto addSolid = [&](const Element& e) {
@@ -1087,7 +1095,7 @@ bool KFileReader::parseElementSolidSection(std::ifstream& file) {
     return true;
 }
 
-bool KFileReader::parseElementShellSection(std::ifstream& file) {
+bool KFileReader::parseElementShellSection(std::istream& file) {
     // Parse *ELEMENT_SHELL section
     // Format: EID PID N1 N2 N3 N4 (4-node shell, sometimes N5-N8 on same line)
     // Store as 8-node Element with N5-N8 = N1-N4 for compatibility
@@ -1299,7 +1307,7 @@ bool KFileReader::parseElementShellSection(std::ifstream& file) {
 //           (사면체 · 쐐기는 맨 `*ELEMENT_SOLID` 와 같은 판정) · 두께 셸: N1..N8(`thickShellIds`) · 셸: N1..N4(QUAD4 — 맨 셸과 같은 꼴)
 // 절점 카드 뒤의 덧카드(ORTHO 의 A · D · DOF 의 NS · BETA · 층)는 원문 그대로 `Mesh::elementVariants` 에 — 쓰는 쪽이 키워드째 되쓴다.
 // 카드가 모자라게 끝나면(키워드 · 파일 끝) 있는 것만 담는다(빈 절점 칸은 0 — 2차 솔리드는 `partIncompleteSolids` 에 센다)
-bool KFileReader::parseElementVariantSection(std::ifstream& file) {
+bool KFileReader::parseElementVariantSection(std::istream& file) {
     const ElementKeywordInfo info = parseElementKeyword(currentKeywordLine_);
     const int fw = sectionFieldWidth();
     const int kwIdx = mesh_.variantKeywordIndex(info.keyword);
@@ -1425,7 +1433,7 @@ bool KFileReader::parseElementVariantSection(std::ifstream& file) {
     return true;
 }
 
-bool KFileReader::parseSectionShellSection(std::ifstream& file) {
+bool KFileReader::parseSectionShellSection(std::istream& file) {
     // *SECTION_SHELL format (LS-DYNA):
     // Card 1: SECID(10) ELFORM(10) SHRF(10) NIP(10) PROPT(10) QR/IRID(10) ICOMP(10) SETYP(10)
     // Card 2: T1(10) T2(10) T3(10) T4(10) NLOC(10) MAREA(10) IDOF(10) EDGSET(10)
@@ -1501,7 +1509,7 @@ bool KFileReader::parseSectionShellSection(std::ifstream& file) {
     return true;
 }
 
-bool KFileReader::parsePartSection(std::ifstream& file) {
+bool KFileReader::parsePartSection(std::istream& file) {
     std::string line;
     std::streampos lastPos;
     bool foundData = false;
@@ -1606,7 +1614,7 @@ bool KFileReader::parsePartSection(std::ifstream& file) {
     return true;
 }
 
-bool KFileReader::parseMatElasticSection(std::ifstream& file) {
+bool KFileReader::parseMatElasticSection(std::istream& file) {
     std::string line;
     std::streampos lastPos;
     int dataLineCount = 0;
@@ -1690,7 +1698,7 @@ bool KFileReader::parseMatElasticSection(std::ifstream& file) {
     return true;
 }
 
-bool KFileReader::parseMatPlasticSection(std::ifstream& file) {
+bool KFileReader::parseMatPlasticSection(std::istream& file) {
     std::string line;
     std::streampos lastPos;
     int dataLineCount = 0;
@@ -1782,7 +1790,7 @@ bool KFileReader::parseMatPlasticSection(std::ifstream& file) {
     return true;
 }
 
-bool KFileReader::parseMatRigidSection(std::ifstream& file) {
+bool KFileReader::parseMatRigidSection(std::istream& file) {
     std::string line;
     std::streampos lastPos;
     int dataLineCount = 0;
@@ -1868,7 +1876,7 @@ bool KFileReader::parseMatRigidSection(std::ifstream& file) {
     return true;
 }
 
-bool KFileReader::parseMatViscoelasticSection(std::ifstream& file) {
+bool KFileReader::parseMatViscoelasticSection(std::istream& file) {
     std::string line;
     std::streampos lastPos;
     int dataLineCount = 0;
@@ -1961,7 +1969,7 @@ bool KFileReader::parseMatViscoelasticSection(std::ifstream& file) {
     return true;
 }
 
-void KFileReader::skipToNextKeyword(std::ifstream& file) {
+void KFileReader::skipToNextKeyword(std::istream& file) {
     std::string line;
     std::streampos lastPos;
 
@@ -1990,7 +1998,7 @@ void KFileReader::skipToNextKeyword(std::ifstream& file) {
     }
 }
 
-void KFileReader::skipDataLines(std::ifstream& file, int count) {
+void KFileReader::skipDataLines(std::istream& file, int count) {
     std::string line;
     std::streampos lastPos;
     int skipped = 0;
@@ -2028,7 +2036,7 @@ bool KFileReader::isKeywordLine(const std::string& line) const {
 }
 
 // 다음 키워드 전에 데이터 줄(빈 줄 · 주석 말고)이 더 있나 — 같은 키워드 아래 쌓인 다음 묶음을 읽으려고 엿본다. 읽은 자리는 되돌린다
-bool KFileReader::moreSetData(std::ifstream& file) {
+bool KFileReader::moreSetData(std::istream& file) {
     const std::streampos pos = file.tellg();
     std::string line;
     bool more = false;
@@ -2198,7 +2206,7 @@ bool KFileReader::isSupportedMaterial(const std::string& keyword) const {
     return false;
 }
 
-bool KFileReader::parseMatMooneyRivlinSection(std::ifstream& file) {
+bool KFileReader::parseMatMooneyRivlinSection(std::istream& file) {
     std::string line;
     std::streampos lastPos;
     bool foundData = false;

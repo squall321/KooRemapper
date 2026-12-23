@@ -424,7 +424,6 @@ private:
     // 접촉 · 세트 번호를 다시 내지 않게). 덱 통째(절점 · 요소 · 초기 변형률 줄)는 들고 있지 않는다(11-08 — 실행 내내 덱마다 수십 MB 를
     // 들었다). 절점 · 요소 번호는 커서(maxNodeId_ · maxElementId_)를 올려 지킨다
     std::vector<std::vector<std::string>> addedDecks_;
-    bool strippedElements_ = false;   // 이 실행의 strip 이 *ELEMENT 를 지웠다 — baseMesh_ 는 처음 읽은 메시라 partsPresent 가 남은 덱 줄을 본다
     std::vector<std::vector<std::pair<long long, long long>>> batteryIds_;   // 이 실행이 얹은 battery 덱의 번호(족마다 · 옮긴 뒤 · 구간) — 뒤 battery 의 겹침 판정
     IdMaxima loadMaxima_{};   // loadBaseModel 이 끝났을 때의 커서 — 그 위 ~ 지금 커서가 「이 실행이 커서로 낸 번호」다(battery 의 겹침 판정)
     std::string runOutputPrefix_;                    // planRunWrites 가 받은 덱 접두사 — 루프 안 쓰기 직전의 `.dynain` 견주기(R2)

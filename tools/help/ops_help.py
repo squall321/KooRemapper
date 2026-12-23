@@ -896,6 +896,7 @@ keywords:
    cmds=[BOX_CMD, "KooRemapper strip strip.yaml"], outputs=["box_cards_only.k"],
    notes=["output 이 읽는 파일(설정 YAML · 주 덱 · 인클루드 · 따라가지 않는 변형 인클루드의 파일)과 같은 파일이면 **거절**한다 —",
           "  주 덱을 흘려 읽으니 입력이 비워진다(extract-parts · cleanup-nodes 와 같은 목록 · 공용 관문)",
+          "assemble 의 strip 뒤 op 은 남은 카드를 다시 읽는다 — 지운 요소 · 절점 · 파트 · 재질을 보지 않는다(2026-12-23)",
           "★펼치기만(2026-12-19) — keywords 가 없거나 비고 flatten_includes: true 면 인클루드 닫힘을 펼친 한 덱을 거르지 않고 쓴다(rc 0 ·",
           "  펼칠 수 없는 닫힘은 rc 1). keywords 도 flatten_includes 도 없으면 예전처럼 rc 1"])
 
@@ -1247,7 +1248,8 @@ material:
           "  bend · wrap · 더한 셸의 offset · iga · update · battery)은 두 걸음과 같다",
           "  앞 op 이 지은 새 파트(주 덱에 없는 PID)를 찾지 못하는 formstrain · matswap · iga · offset 원천도 F2-2 rc 1 · strip 은 앞 op 이 덧붙인",
           "  카드(*MAT · *SECTION · *SET 블록 — 블록 안 키워드 줄 모두 · 2026-12-12 R5 — 전엔 첫 키워드만 보아 둘째(*PART · *MAT_ADD_EROSION)가 rc 0 으로",
-          "  남았다)가 지울 키워드에 걸리면 rc 1. 덧붙인 카드의 세트 · 곡선 · 접촉 번호는 load · contact · boundary · rbe 가",
+          "  남았다)가 지울 키워드에 걸리면 rc 1. strip 뒤의 op 은 남은 카드를 다시 읽어 지운 요소 · 절점 · 파트를 보지 않는다(2026-12-23 고침 —",
+          "  전엔 *ELEMENT 를 지운 뒤 refine 이 그 요소를 되살렸다). 덧붙인 카드의 세트 · 곡선 · 접촉 번호는 load · contact · boundary · rbe 가",
           "  다시 내지 않는다(2026-12-12 · δ8a M16 — 전엔 offset(tied) 뒤 contact · load 가 SET_SEGMENT 1 · 2 를 또 냈다 · rc 0)",
           "disconnect 뒤도 같다(2026-12-22 · 사용자 결정) — mefem · czm(과 full 의 _ORTHO · _DOF)이 나눈 요소를 읽어야 하는 op 은 rc 1 · 파일 없음",
           "  「<op>: 같은 실행의 앞 op(disconnect mefem)이 절점을 나눈 요소 … assemble 을 둘로 나눠 … 돌리십시오」. 대상 파트에 있으면 squeeze · indent ·",

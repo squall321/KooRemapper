@@ -40,6 +40,8 @@ public:
      * @throws std::runtime_error on parse errors
      */
     Mesh readFile(const std::string& filename);
+    // 메모리에 든 덱 줄을 `readFile` 과 같은 파서로 읽는다(assemble 의 strip 이 남긴 줄 — 2026-12-23). `name` 은 오류 글에 적을 이름이다
+    Mesh readLines(const std::vector<std::string>& lines, const std::string& name);
 
     // 인클루드 닫힘까지 읽는다 — **분석 전용**(info · modelmeta · 그림 셋). 덱을 고쳐 쓰는 op 은 주 덱만 읽는
     // `readFile` 을 쓴다(인클루드 안의 카드를 고쳐 쓸 길이 없다). 닫힘은 정본(`include_closure`)으로 LS-DYNA 가 읽는
@@ -98,29 +100,30 @@ private:
     // 2차 솔리드 하나 — 코너를 위상 표 자리에, 전체 절점을 `Mesh::solidAllNodes` 에 담는다(정의의 주석 참조).
     void addSecondOrderSolid(int eid, int pid, const std::vector<int>& all, int count = 0);
     // *PART·*SECTION_SOLID 만 훑어 pidHighOrderNodes_ 를 채운다(요소를 읽기 전에 한 번).
-    void prescanPartSections(std::ifstream& file);
+    void prescanPartSections(std::istream& file);
     ProgressCallback progressCallback_;
     std::vector<std::pair<int, std::string>> unsupportedMaterials_;  // (MID, keyword)
 
     // Parse methods
-    bool parseFile(std::ifstream& file);
-    bool parseNodeSection(std::ifstream& file);
-    bool parseElementSolidSection(std::ifstream& file);
-    bool parseElementShellSection(std::ifstream& file);
+    Mesh readStream(std::istream& file, const std::string& name);
+    bool parseFile(std::istream& file);
+    bool parseNodeSection(std::istream& file);
+    bool parseElementSolidSection(std::istream& file);
+    bool parseElementShellSection(std::istream& file);
     // 옵션 변형 블록(`gridVariantKeyword` — `*ELEMENT_SOLID_ORTHO` · `_DOF` · `_H20` … · `*ELEMENT_TSHELL_BETA` · `_COMPOSITE` ·
     // `*ELEMENT_SHELL_COMPOSITE(_LONG)`) — 카드 줄 수는 정본(`elementCardSpan` · COMPOSITE 는 `compositePlyLine`)이 정하고 요소를 메시에,
     // 블록 키워드 · 덧카드 원문을 `Mesh::elementVariants` 에 담는다(2026-12-04 · D17)
-    bool parseElementVariantSection(std::ifstream& file);
-    bool parsePartSection(std::ifstream& file);
-    bool parseMatElasticSection(std::ifstream& file);
-    bool parseMatPlasticSection(std::ifstream& file);
-    bool parseMatRigidSection(std::ifstream& file);
-    bool moreSetData(std::ifstream& file);   // 같은 키워드 아래 묶음이 더 있나(엿보기 — 자리를 되돌린다)
-    bool parseMatViscoelasticSection(std::ifstream& file);
-    bool parseMatMooneyRivlinSection(std::ifstream& file);
-    bool parseSectionShellSection(std::ifstream& file);
-    void skipToNextKeyword(std::ifstream& file);
-    void skipDataLines(std::ifstream& file, int count);
+    bool parseElementVariantSection(std::istream& file);
+    bool parsePartSection(std::istream& file);
+    bool parseMatElasticSection(std::istream& file);
+    bool parseMatPlasticSection(std::istream& file);
+    bool parseMatRigidSection(std::istream& file);
+    bool moreSetData(std::istream& file);   // 같은 키워드 아래 묶음이 더 있나(엿보기 — 자리를 되돌린다)
+    bool parseMatViscoelasticSection(std::istream& file);
+    bool parseMatMooneyRivlinSection(std::istream& file);
+    bool parseSectionShellSection(std::istream& file);
+    void skipToNextKeyword(std::istream& file);
+    void skipDataLines(std::istream& file, int count);
     bool isMaterialKeyword(const std::string& keyword) const;
     bool isSupportedMaterial(const std::string& keyword) const;
 

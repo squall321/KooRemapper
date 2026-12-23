@@ -1324,11 +1324,9 @@ bool ModelAssembler::partsPresent(const std::vector<int>& pids, const std::strin
     for (int p : pids) if (p > 0) left.insert(p);
     for (const auto& ae : addedElements_) left.erase(ae.pid);
     for (const auto& se : addedShellElements_) left.erase(se.pid);
-    std::set<int> kept;   // strip 이 *ELEMENT 를 지웠으면 메시(처음 읽은 것) 대신 남은 덱 줄의 요소로 본다
-    if (strippedElements_) forEachElementCard(rawLines_, [&](const ElementCardView& c) { kept.insert(c.pid); });
     for (const auto& [eid, e] : baseMesh_.elements) {
         if (left.empty()) return true;
-        if (!left.count(e.partId) || (strippedElements_ && !kept.count(e.partId))) continue;
+        if (!left.count(e.partId)) continue;
         if (removedElementIds_.count(eid)) emptied.insert(e.partId);
         else left.erase(e.partId);
     }
@@ -24972,7 +24970,6 @@ bool ModelAssembler::applyStrip(const StripOperation& op) {
         bool elem = false, node = false;
         stripKinds(op, elem, node);
         if ((elem || node) && chainRefused("strip", {}, CK_ALL, node ? CK_ALL : 0u)) return false;
-        strippedElements_ = strippedElements_ || elem;
     }
     // ★같은 실행의 앞 op 이 덧붙인 카드(addedKeywordBlocks_ · 섹션 사본)도 덱 줄이 아니라 지우지 못한다 — 지울 키워드에 걸리면 rc 1(사용자 결정 F3-2 (가) ·
     //   2026-12-12 · 예전엔 rc 0 으로 앞 op 의 *MAT · *SECTION · *SET 카드가 남은 덱 — 두 걸음은 지운다)
@@ -25014,6 +25011,7 @@ bool ModelAssembler::applyStrip(const StripOperation& op) {
     }
 
     bool skipping = false;
+    bool meshCards = false;   // 지운 카드 가운데 메시 리더가 읽는 것이 있다
     int stripped = 0;
     std::vector<std::string> newLines;
     newLines.reserve(rawLines_.size());
@@ -25031,7 +25029,12 @@ bool ModelAssembler::applyStrip(const StripOperation& op) {
                     }
                 }
             }
-            if (shouldStrip) { skipping = true; stripped++; continue; }
+            if (shouldStrip) {
+                skipping = true;
+                stripped++;
+                for (const char* k : {"*NODE", "*ELEMENT", "*PART", "*SECTION", "*MAT"}) meshCards = meshCards || up.rfind(k, 0) == 0;
+                continue;
+            }
             else skipping = false;
         }
         if (skipping) { stripped++; continue; }
@@ -25039,6 +25042,17 @@ bool ModelAssembler::applyStrip(const StripOperation& op) {
     }
 
     rawLines_ = std::move(newLines);
+
+    // ★뒤 op 은 남은 줄을 다시 읽은 메시를 본다(2026-12-23) — 예전엔 처음 읽은 메시가 남아 `*ELEMENT` 를 지운 뒤의 refine · convert · load … 가 지운 요소를
+    //   쪼개거나 물고 그 요소를 덱에 되살렸다(rc 0). `*NODE` · `*PART` · `*SECTION` · `*MAT` 도 같다. 번호 커서는 내리지 않는다
+    if (meshCards) {
+        try {
+            baseMesh_ = KFileReader().readLines(rawLines_, baseModelPath_);
+        } catch (const std::exception& e) {
+            errorMessage_ = "strip: 남은 카드를 다시 읽지 못했다 — " + std::string(e.what());
+            return false;
+        }
+    }
 
     char buf[256];
     snprintf(buf, sizeof(buf), "[strip] removed %d lines from %d keyword blocks",

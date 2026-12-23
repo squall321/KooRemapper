@@ -5062,6 +5062,9 @@ operations:
   예전엔 그 카드가 남은 덱을 종료 코드 0). 덧붙인 블록 안의 키워드 줄을 모두 봅니다(2026-12-12 · 10차 재검토 R5) — 한 블록에 키워드가 여럿일 수
   있습니다(restack 층의 `*MAT` + `*SECTION` + `*PART` · fillet 사면체 파트의 `*SECTION` + `*PART` · 층 재질 `*MAT_ELASTIC` + `*MAT_ADD_EROSION`).
   이 전 판은 블록의 첫 키워드만 보아 둘째 키워드(`*PART` · `*MAT_ADD_EROSION`)를 지우면 종료 코드 0 으로 그 카드가 남은 덱을 냈습니다.
+  거꾸로 strip 뒤의 op 은 남은 카드를 다시 읽습니다(2026-12-23 고침). 그래서 지운 요소 · 절점 · 파트 · 섹션 · 재질을 보지 않고, 답은 두 걸음과
+  같습니다(새로 붙이는 번호만 다를 수 있습니다). 이 전 판은 처음 읽은 메시를 그대로 써서 `*ELEMENT` 를 지운 뒤의 refine · split · merge …
+  가 지운 요소를 되살렸고, `*NODE` 를 지운 뒤의 load 가 없는 절점을 가리키는 세그먼트를 종료 코드 0 으로 냈습니다. 회귀 `test_strip_then_ops.py`.
   **덧붙인 카드의 번호도 셉니다**(2026-12-12 · δ8a M16) — load · contact · boundary · rbe · cnrb2solid · matswap 의 세트 · 곡선 · 접촉 · ICID ·
   모래시계 번호 커서가 같은 실행의 앞 op 이 덧붙인 카드(offset 의 tied 세트 · 접촉, restack 의 셸 계면 세트 …)의 번호 위에서 냅니다. 이 전 판은 덱
   줄 · 인클루드만 세어 offset(셸 · tied)의 `*SET_SEGMENT` 1 · 2 를 뒤 contact · load 가 다시 냈습니다(종료 코드 0 — 같은 번호의 세트 두 벌 ·
