@@ -479,7 +479,7 @@ def create_squeeze_guide():
         "swelling: 0.03 (3% 팽윤)\n"
         "      │\n"
         "      ▼  노드 이동 없음 (기하 형상 유지)\n"
-        "   *MAT_ADD_THERMAL_EXPANSION  (CTE = swelling값, MID = *PART의 MID)\n"
+        "   *MAT_ADD_THERMAL_EXPANSION  (CTE = swelling값, 첫 칸 = 파트의 PID)\n"
         "   *INITIAL_TEMPERATURE_NODE  (T = 1.0, 모든 파트 노드)\n"
         "      │\n"
         "      ▼  LS-DYNA 해석\n"
@@ -497,12 +497,12 @@ def create_squeeze_guide():
         "\n"
         "# K-파일에 *MAT_* 카드 필수")
 
-    add_heading2(doc, "5.4 생성되는 카드 예시 (PID 1, MID 1)")
+    add_heading2(doc, "5.4 생성되는 카드 예시 (PID 1)")
 
     add_code_block(doc,
         "*MAT_ADD_THERMAL_EXPANSION\n"
-        "$#     mid      lcid     mult\n"
-        "         1         0   0.030\n"
+        "$#     pid      lcid      mult     lcidy     multy\n"
+        "         1         0      0.03         0         0\n"
         "*INITIAL_TEMPERATURE_NODE\n"
         "$#     nid      temp       loc\n"
         "      1001       1.0         0\n"
@@ -512,8 +512,7 @@ def create_squeeze_guide():
     add_heading2(doc, "5.5 제약사항")
 
     add_bullet(doc, "한 파트에 swelling과 eps_x/y/z 동시 사용 불가")
-    add_bullet(doc, "K-파일에 해당 파트의 *MAT 카드 필수 (MID를 *PART에서 읽어 연결)")
-    add_bullet(doc, "*MAT 없으면 PID를 MID로 대체 (경고 출력)")
+    add_bullet(doc, "LS-DYNA 해석에는 그 파트의 *MAT 카드가 있어야 한다 (열팽창 카드는 PID 로 걸려 MID 를 쓰지 않는다)")
     add_bullet(doc, "dynain 파일에 포함되지 않음 — 카드가 직접 .k 파일에 삽입")
 
     # ──────────────────────────────────────────
@@ -524,8 +523,7 @@ def create_squeeze_guide():
     add_code_block(doc,
         "squeeze 실행\n"
         "      │\n"
-        "      ├─ swelling 파트 ──────────────────────── K-파일 *MAT 연결\n"
-        "      │                                         (없으면 PID → MID 대체)\n"
+        "      ├─ swelling 파트 ──────────────────────── 파트의 PID 로 연결\n"
         "      │\n"
         "      └─ eps 파트\n"
         "            │\n"
@@ -689,9 +687,6 @@ def create_squeeze_guide():
             ["dynain 요소 수 = 0",
              "K-파일에 해당 PID 없음",
              "K-파일과 YAML의 PID 일치 확인"],
-            ["swelling 카드 생성 안 됨",
-             "*PART 카드 없어 MID 탐색 실패",
-             "K-파일에 *PART 카드 추가"],
             ["LS-DYNA가 초기 응력 무시",
              "dynain이 *INCLUDE 되지 않음",
              ".k 파일에 *INCLUDE <prefix>.dynain 확인"],

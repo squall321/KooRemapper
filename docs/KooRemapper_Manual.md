@@ -1299,7 +1299,9 @@ $$\mathbf{x}' = \mathbf{c} + \begin{pmatrix} 1+\varepsilon_x & 0 & 0 \\ 0 & 1+\v
 $$\sigma_{xx} = -(\lambda + 2\mu)\varepsilon_x - \lambda(\varepsilon_y + \varepsilon_z)$$
 
 **방법 2 (swelling):** 노드를 이동하지 않고 LS-DYNA 열팽창 카드를 삽입합니다.
-- `*MAT_ADD_THERMAL_EXPANSION` (LCID=0, 등방 ALPHA = `swelling` 값 그대로)
+- `*MAT_ADD_THERMAL_EXPANSION` (PID = 그 파트, LCID = 0, MULT = `swelling` 값 그대로) — 이 카드의 첫 칸은 PID 입니다(Vol_II 2-139).
+  2026-12-23 전에는 재질 번호를 적어, PID 와 MID 가 다른 덱에서 다른 파트에(그 번호의 파트가 없으면 아무 데도) 걸렸습니다(종료 코드 0). 회귀
+  `test_added_card_fields.py`
 - `*INITIAL_TEMPERATURE_NODE` (해당 파트의 노드, T=1.0)
 - 해석 시 LS-DYNA가 자동으로 열팽창을 적용
 

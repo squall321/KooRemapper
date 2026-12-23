@@ -990,6 +990,7 @@ material:
    invariants={"box_sq.k": {"bbox": [19.8, 9.9, 2.0]},
                "box_sq.dynain": {"keywords": ["*INITIAL_STRESS_SOLID"]}},
    notes=["material 이 없으면 k 파일 재질을 쓴다 — 둘 다 없으면 실패. 등방 팽윤은 parts[].swelling",
+          "swelling 의 *MAT_ADD_THERMAL_EXPANSION 첫 칸은 그 파트의 PID 다(2026-12-23 — 전엔 MID 를 적어 PID ≠ MID 인 덱에서 다른 파트에 걸렸다 · rc 0)",
           "squeeze 는 솔리드만 — parts 의 파트에 솔리드 요소가 없으면(셸 · 두께 셸뿐 · swelling 도) 아무것도 쓰지 않고 rc 1(2026-12-03 —",
           "  예전엔 셸 번호에 *INITIAL_STRESS_SOLID 를 rc 0 으로 썼다). assemble 의 type: squeeze 도 같다",
           "덱에 없는 파트 번호가 하나라도 있으면 rc 1 · 출력 없음(2026-12-22 — 전엔 경고하고 건너뛰어 rc 0)",

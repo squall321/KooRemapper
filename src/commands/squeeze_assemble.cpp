@@ -329,7 +329,7 @@ int runSqueeze(const std::string& meshFile, const std::string& configFile,
     }
     // map/shellmap 과 같은 경로로 쓴다 — 예전엔 writeFile() 로 *NODE/*ELEMENT_SOLID 만 써서
     // *KEYWORD/*PART/*SECTION/*MAT 이 빠진, 해석에 바로 못 쓰는 덱이 나왔다
-    // (swelling 의 *MAT_ADD_THERMAL_EXPANSION 이 없는 MID 를 가리켰다)
+    // (swelling 의 *MAT_ADD_THERMAL_EXPANSION 이 없는 파트를 가리켰다)
     if (!writer.writeFileWithSource(meshOutputFile, mesh, meshFile, true)) {
         console.error("Failed to write mesh: " + writer.getErrorMessage());
         return 1;
@@ -436,31 +436,16 @@ int runSqueeze(const std::string& meshFile, const std::string& configFile,
             if (!partConfig.hasSwelling()) continue;
             hasSwelling = true;
 
-            // Find MID for this part
-            int partMid = 0;
-            const auto& parts = mesh.getParts();
-            auto pit = parts.find(partConfig.pid);
-            if (pit != parts.end()) {
-                partMid = pit->second.materialId;
-            }
-
-            // Fallback: use PID as MID (common LS-DYNA convention)
-            if (partMid <= 0) {
-                partMid = partConfig.pid;
-                console.info("  Part " + std::to_string(partConfig.pid) +
-                            ": *PART not found, using PID as MID=" + std::to_string(partMid));
-            }
-
-            // *MAT_ADD_THERMAL_EXPANSION: CTE = swelling, will use DT=1.0
+            // *MAT_ADD_THERMAL_EXPANSION: CTE = swelling, will use DT=1.0. 첫 칸은 PID 다(Vol_II 2-139) — 예전엔 MID 를 적어 PID ≠ MID 인 덱에서
+            // 다른 파트에(그 번호의 파트가 없으면 아무 데도) 걸렸다(2026-12-23)
             char buf[256];
             swellingCards += "$\n";
-            swellingCards += "$ Swelling for Part " + std::to_string(partConfig.pid) +
-                           " (MID=" + std::to_string(partMid) + ")\n";
+            swellingCards += "$ Swelling for Part " + std::to_string(partConfig.pid) + "\n";
             swellingCards += "$\n";
             swellingCards += "*MAT_ADD_THERMAL_EXPANSION\n";
-            swellingCards += "$#     mid      lcid     mult     lcid2    mult2\n";
+            swellingCards += "$#     pid      lcid      mult     lcidy     multy\n";
             snprintf(buf, sizeof(buf), "%10d%10d%10.4g%10d%10.4g\n",
-                     partMid, 0, partConfig.swelling, 0, 0.0);
+                     partConfig.pid, 0, partConfig.swelling, 0, 0.0);
             swellingCards += buf;
 
             // Collect nodes for this part for *INITIAL_TEMPERATURE
