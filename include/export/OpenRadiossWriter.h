@@ -87,6 +87,7 @@ private:
     std::map<int, std::set<int>> plies_;   // *PART_COMPOSITE 블록 → 덱의 층 재질
     std::map<int, int> plastic_;           // 탄성 재질 → 적층의 층이 쓸 탄소성 사본
     std::set<char> open_;                  // 번호를 풀지 못한 카드가 있는 갈래(rules/openradioss_refs.inc 의 글자) — 덱에 없는 번호라고 단정하지 않는다
+    std::map<size_t, std::set<std::string>> undefined_;   // 정의가 어디에도 없는 변수를 써서 뺀 블록 → 그 변수들
     std::set<int> gone_;                   // 요소도 재질 · 섹션도 없어 뺀 파트
     int stop_ = -1;                        // 끝 시각을 정하는 *CONTROL_TERMINATION 블록 — 뒤의 것
     int stiff_ = 0;                        // 터무니없이 단단한 재질(stiffMaterial)
@@ -116,6 +117,8 @@ private:
     std::vector<size_t> headsOf(size_t b, const std::vector<size_t>& rows, size_t period) const;   // 벌마다 첫 줄의 차례
     std::vector<Card> cardsWithId(size_t b) const;     // *BOUNDARY_SPC_* · *BOUNDARY_PRESCRIBED_MOTION_* · idPerCard — ID 줄이 벌마다 낄 수 있고 둘째 카드가 딸린다
     std::pair<char, std::vector<Card>> definitions(size_t b) const;      // *DEFINE_* 의 갈래(rules/openradioss_refs.inc 의 글자)와 번호마다 한 벌
+    void undefinedCurves(Ledger& led);
+    std::vector<std::vector<size_t>> cardGroups(size_t b) const;         // 블록의 카드마다 그 줄들
     std::vector<Card> nodalBodies(size_t b) const;     // *CONSTRAINED_NODAL_RIGID_BODY* — 강체마다 제목 · Card 1 · 옵션 카드
     std::vector<std::string>& textOf(size_t b) {
         Out& o = out_[b];
@@ -151,6 +154,8 @@ private:
     bool tet10Order(std::vector<std::string>& tok) const;
     const Node* nodeLine(const std::string& l, int iw, std::vector<std::string>& f, bool& same) const;
     void quadratic(size_t b, Ledger& led);
+    bool stays(size_t b, const Ledger& led) const;         // 규칙이 이 카드를 파일에 남기는가
+    void undefinedCards(Ledger& led);
     void parameters(Ledger& led);
     void composite(size_t b, Ledger& led);
     void prony(size_t b, Ledger& led);

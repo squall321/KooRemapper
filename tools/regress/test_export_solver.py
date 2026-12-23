@@ -952,7 +952,7 @@ def section_k(binary, wd):
                 check("K-3 %s · %s — 끝 시각 카드가 못 옮김이고 까닭이 그 말이다" % (name, t), k["*CONTROL_TERMINATION"]["dropped"] == 1 and k["*CONTROL_TERMINATION"]["why"] == [said], k["*CONTROL_TERMINATION"])
             if t == "openradioss":
                 cards_out = [l for l in text.split("\n") if l.startswith("*CONTROL_")]
-                want = [x for x in ("*CONTROL_TERMINATION", "*CONTROL_TIMESTEP") if x in cards] if not only else []
+                want = [x for x in ("*CONTROL_TERMINATION", "*CONTROL_TIMESTEP") if x in cards] if not only and "&tend" not in cards else []      # 정의 없는 변수를 쓰는 카드는 뺀다
                 check("K-4 ★%s · openradioss — 풀지 못하면 끝 시각과 시간 간격이 파일에 없고, 풀면 그대로 있다" % name, [x for x in cards_out if x in ("*CONTROL_TERMINATION", "*CONTROL_TIMESTEP")] == want, cards_out)
                 check("K-5 %s · openradioss — 재질 · 섹션 · 파트는 남는다" % name, all(x in text for x in ("*MAT_ELASTIC", "*SECTION_SOLID", "*PART")))
     write(os.path.join(wd, "d.k"), body + end + imp(1) + "*END\n")
