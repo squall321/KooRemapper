@@ -187,6 +187,12 @@ std::vector<std::vector<FaceHit>> facesOfSegments(const Model& m, const std::vec
     return out;
 }
 
+std::string sixDigits(double v) {
+    char b[32];
+    std::snprintf(b, sizeof(b), "%.6g", v);
+    return b;
+}
+
 std::string real(double v) {
     char b[40];
     const auto r = std::to_chars(b, b + sizeof(b), v);

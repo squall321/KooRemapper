@@ -140,7 +140,7 @@ std::string AnsysWriter::plan(Ledger& led) {
     std::map<std::tuple<char, double, int, int>, int> ownSection;   // (갈래, 두께, SECID, MID — 층 파트는 -PID) → 섹션 번호
     std::set<int> deckSection, joined, beams;     // 번호를 이미 준 SECID · 응집 요소의 파트 · 보 파트
     ph_ = readPhysics(m_);
-    mats_ = chooseMaterials(m_, ph_, ansysCannot);
+    mats_ = chooseMaterials(m_, ph_, ansysCannot, true);
     std::map<int, std::set<std::string>> formulation;
     // 섹션 번호는 9 자리 칸, 재질 번호는 99999 까지다 — 넘는 번호가 있으면 차례대로 1 부터 매긴다(대장에 적는다)
     int nextSection = 1;

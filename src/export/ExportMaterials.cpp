@@ -356,7 +356,7 @@ void joinGlassNodes(Model& m) {
 
 // ── 재질을 어떻게 낼까 ──────────────────────────────────────────────────────
 
-MaterialPlan planMaterials(const Model& m, const std::function<bool(int)>& takes, bool springs) {
+MaterialPlan planMaterials(const Model& m, const std::function<bool(int)>& takes, bool springs, const std::function<std::string(int)>& cannot) {
     MaterialPlan r;
     std::set<int> used;
     for (const Elem& e : m.elems) if (springs ? e.family != Family::Mass && e.family != Family::Plotel : carriesMaterial(e.family)) used.insert(e.pid);
@@ -369,8 +369,9 @@ MaterialPlan planMaterials(const Model& m, const std::function<bool(int)>& takes
         for (const int mid : materialsOf(p->second)) {
             const auto k = m.materials.find(mid);
             if (k == m.materials.end() || takes(mid)) continue;
-            if (k->second.noElastic.empty()) r.elastic.insert(mid);
-            else if (++n <= 10) bad += (bad.empty() ? "" : ", ") + std::string("파트 ") + std::to_string(pid) + "(" + k->second.name + " " + std::to_string(mid) + " — " + k->second.noElastic + ")";
+            const std::string why = cannot ? cannot(mid) : k->second.noElastic;
+            if (why.empty()) r.elastic.insert(mid);
+            else if (++n <= 10) bad += (bad.empty() ? "" : ", ") + std::string("파트 ") + std::to_string(pid) + "(" + k->second.name + " " + std::to_string(mid) + " — " + why + ")";
         }
     }
     if (n) r.refuse = "이 대상이 받지 못하는 재질인데 대신할 탄성 재질의 값(밀도 · E · 푸아송비)을 읽지 못한 파트가 있다 — " + bad + (n > 10 ? " 외 " + std::to_string(n - 10) + " 파트" : "");
@@ -378,7 +379,8 @@ MaterialPlan planMaterials(const Model& m, const std::function<bool(int)>& takes
 }
 
 std::string elasticNote(const Material& k) {
-    return "대신 탄성 재질(밀도 " + real(k.ro) + " · E " + real(k.e) + " · 푸아송비 " + real(k.pr) + ")을 넣었다";
+    auto say = [&](double v) { return k.how.empty() ? real(v) : sixDigits(v); };      // 셈한 값은 글에 여섯 자리만 — 파일에는 다 적는다
+    return "대신 탄성 재질(밀도 " + say(k.ro) + " · E " + say(k.e) + " · 푸아송비 " + say(k.pr) + ")을 넣었다" + (k.how.empty() ? "" : " — " + k.how);
 }
 
 }  // namespace solver_export

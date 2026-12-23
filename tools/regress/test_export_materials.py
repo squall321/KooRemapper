@@ -16,6 +16,7 @@
   F 곡선 · 상태식 · 파트의 대장
   G ★칸 쓸기 — 말없이 빠지는 칸
   H 폼(57 · 181 의 PR 이 0 과 0.49 사이) — 시험 자료를 넘기고 맞춤은 Abaqus 가 한다
+  J ANSYS 가 받지 못하는 시험 곡선 고무 · 폼 — 처음 기울기나 카드 값으로 셈한 탄성
   I 대상이 받지 않는 꼴 — 내려가는 곡선 · 이동 경화에 얹은 속도 의존 · 이산 · 안전띠 요소만 쓰는 재질
 
 usage: test_export_materials.py <KooRemapper 바이너리>
@@ -402,8 +403,8 @@ def section_b(binary, wd):
         check("B-12 ★.cdb — %s번: MP 는 t = 0 의 값 · PRONY 는 비율과 시간" % name, close(e / 3 / (1 - 2 * nu), 2000) and
               all(close(e / 2 / (1 + nu) * (1 - sum(g * (1 - math.exp(-t / tau)) for g, tau in zip(v[0::2], v[1::2]))), f(t)) for t in (0, 1e-3, .5, 10)), (e, nu, v))
     rc, text, rep = run(binary, wd, "ansys", deck(parts, cards))
-    check("B-13 ★.cdb — 시험 곡선 고무(181)는 확인하지 못해 못 옮김이고, 대신 넣을 E 도 카드에 없어 파일을 쓰지 않는다", rc == 1 and not text and "FOAM 4" in rep["error"] and
-          "확인하지 못했다" in why(rep, "*MAT_SIMPLIFIED"), (rc, rep["error"]))
+    check("B-13 ★.cdb — 시험 곡선 고무(181)는 확인하지 못해 못 옮김이고 셈한 탄성으로 대신한다(J 절)", rc == 3 and ("EX", 4) in Cdb(text).mp and ("HYPER", 4) not in Cdb(text).tb and
+          "확인하지 못했다" in why(rep, "*MAT_SIMPLIFIED") and card(rep, "*MAT_SIMPLIFIED")["class"] == "dropped", (rc, rep["error"]))
 
 
 def section_c(binary, wd):
@@ -591,7 +592,59 @@ def section_h(binary, wd):
     check("H-13 181 폼의 이완 — 비율은 Gi/(G + ΣGi)", len(vis) == 1 and close(vis[0][1][0][0], 1.1 / (g + 1.1)) and close(vis[0][1][0][2], .01), vis)
     for cards, kw in ((foam(), FOAM[:-1]), (rubber, "*MAT_SIMPLIFIED")):
         rc, text, rep = run(binary, wd, "ansys", deck(one, cards))
-        check("H-14 ★.cdb — %s 의 폼은 못 옮김이고 카드에 대신할 값이 없어 파일을 쓰지 않는다" % kw, rc == 1 and not text and card(rep, kw)["class"] == "dropped" and "폼 거동" in why(rep, kw), (rc, rep["error"]))
+        check("H-14 ★.cdb — %s 의 폼은 못 옮김이고 셈한 탄성으로 대신한다(J 절)" % kw, rc == 3 and not Cdb(text).tb and card(rep, kw)["class"] == "dropped" and "폼 거동" in why(rep, kw), (rc, rep["error"]))
+
+
+def section_j(binary, wd):
+    print("[J ANSYS — 시험 곡선으로 준 고무(181) · 폼(57 · 181)은 셈한 탄성으로 대신한다(사용자 결정 2026-12-23)]")
+    one = [("SOLID", 1, 1)]
+    test = [(-.4, -4.0), (-.1, -.65), (0, 0), (.1, .55), (.6, 2.3), (1.5, 5.0)]      # 처음 기울기 5.5
+    r181 = lambda km=2000.0, pr="", ro=1e-9, sp=(2.0, 4.0, .5), lc=9, kw="*MAT_SIMPLIFIED_RUBBER/FOAM\n", tail="": \
+        SOLID + kw + c10(1, ro, km) + "\n" + c10(*sp, lc, "", "", "", pr) + "\n" + tail
+    bent = curve(9, [(2 * x, 2 * y) for x, y in test])                                # 시편 — 길이 2 · 단면 2
+    rubber = lambda k, s=5.5: (3 * k * s / (3 * k + s / 3), (3 * k - 2 * s / 3) / (2 * (3 * k + s / 3)))            # G = S/3 · E = 9KG/(3K+G) · ν = (3K-2G)/(2(3K+G))
+    squeeze = [(0, 0), (.1, .05), (.5, .08), (.8, .9), (.9, 3.0)]
+    f57 = lambda e=.5, lc=9, ro=6e-11, more=(), kw="*MAT_LOW_DENSITY_FOAM\n": SOLID + kw + c10(1, ro, e, lc, *more) + "\n\n"
+    push = curve(9, squeeze, sfo=2.0)                                                 # 처음 기울기 1.0
+    table = lambda pts: "*DEFINE_TABLE\n" + c10(9) + "\n%20.6g\n%20.6g\n" % (.01, 10) + curve(11, pts) + curve(12, [(x, 3 * y) for x, y in pts])
+    away, c20 = "&hu", lambda *v: "".join("%20s" % x for x in v)
+
+    cases = [("181 고무 — 시편 치수로 나눈 처음 기울기와 KM", r181() + bent, rubber(2000.0) + (1e-9,), ("처음 기울기 5.5", "KM 2000", "곡선 9")),
+             ("181 고무 — 번호 이름 · 제목 · 배율", r181(km=30.0, sp=(1.0, 1.0, 1.0), kw="*MAT_181_TITLE\nseal\n") + curve(9, test, sfo=2.0), rubber(30.0, 11.0) + (1e-9,), ("처음 기울기 11",)),
+             ("181 고무 — 속도 표는 가장 느린 곡선", r181(sp=(1.0, 1.0, 1.0)) + "\n" + table(test), rubber(2000.0) + (1e-9,), ("표 9", "가장 느린", "0.01")),
+             ("181 고무 — PR 0.49 이상은 비압축 고무다(PR 은 시간 간격에만)", r181(pr=.495) + bent, rubber(2000.0) + (1e-9,), ("KM 2000",)),
+             ("181 고무 — 이완 항은 넣지 않는다", r181(tail=c10("", "", "", "", 1.0) + "\n" + c10(1.1, 100.0) + "\n") + bent, rubber(2000.0) + (1e-9,), ("이완",)),
+             ("181 폼(PR 0.2) — 처음 기울기와 카드의 PR", r181(km=0, pr=.2) + bent, (5.5, .2, 1e-9), ("처음 기울기", "PR")),
+             ("57 — 압축 곡선의 처음 기울기(음해법의 E) · 옆으로 퍼지지 않아 0", f57() + push, (1.0, 0, 6e-11), ("압축 곡선 9 의 처음 기울기", "카드의 E 0.5", "푸아송비 0")),
+             ("57 — 번호 이름 · 쉼표 줄", SOLID + "*MAT_057\n1,6.0E-11,0.5,9\n\n" + push, (1.0, 0, 6e-11), ("처음 기울기",)),
+             ("57 — 카드의 E 가 0 이어도 곡선으로 셈한다", f57(e=0) + push, (1.0, 0, 6e-11), ("처음 기울기",)),
+             ("57 — 0 뒤에서 시작하는 곡선은 첫 두 점의 기울기", f57() + curve(9, [(.1, .25), (.8, .95)]), (1.0, 0, 6e-11), ("처음 기울기",)),
+             ("57 — 0 앞에서 시작하는 곡선", f57() + curve(9, [(-.2, -.1), (.2, .3), (.8, .9)]), (1.0, 0, 6e-11), ("처음 기울기",)),
+             ("57 — 온도마다의 곡선(표)은 못 읽어 카드의 E", f57() + table(squeeze), (.5, 0, 6e-11), ("카드의 E", "인장")),
+             ("57 — 곡선이 덱에 없으면 카드의 E", f57(lc=77), (.5, 0, 6e-11), ("카드의 E", "인장")),
+             ("57 — 처음이 평평한 곡선은 카드의 E", f57() + curve(9, [(0, 0), (.1, 0), (.8, .9)]), (.5, 0, 6e-11), ("카드의 E", "인장")),
+             ("181 — _WITH_FAILURE 의 첫 두 줄도 같다", r181(kw="*MAT_SIMPLIFIED_RUBBER/FOAM_WITH_FAILURE\n", tail=c10(1.0, 2.0) + "\n") + bent, rubber(2000.0) + (1e-9,), ("처음 기울기 5.5",)),
+             ("181 — 키워드의 + (LONG 줄)", SOLID + "*MAT_SIMPLIFIED_RUBBER/FOAM +\n" + c20(1, 1e-9, 2000.0) + "\n" + c20(2.0, 4.0, .5, 9) + "\n" + bent, rubber(2000.0) + (1e-9,), ("처음 기울기 5.5",)),
+             ("57 — 제목 · 카드의 E 가 변수여도 곡선으로 셈한다", f57(e=away, kw="*MAT_LOW_DENSITY_FOAM_TITLE\nfoam\n") + push, (1.0, 0, 6e-11), ("처음 기울기",)),
+             ("57 — 다른 칸이 변수여도 E 는 셈한다", f57(more=("", away)) + push, (1.0, 0, 6e-11), ("처음 기울기",))]
+    for name, cards, (e, nu, ro), words in cases:
+        rc, text, rep = run(binary, wd, "ansys", deck(one, cards))
+        kw = [x["keyword"] for x in rep["cards"] if x["keyword"].startswith("*MAT_")][0]
+        b, w = Cdb(text) if text else None, why(rep, kw)
+        check("J-1 ★%s" % name, rc == 3 and b and close(b.mp["EX", 1], e) and close(b.mp.get(("PRXY", 1), -9), nu) and close(b.mp["DENS", 1], ro) and not b.tb and card(rep, kw)["class"] == "dropped", (rc, rep["error"], b and b.mp, e, nu))
+        check("J-2 ★%s — 셈한 값과 까닭, 재질을 직접 넣어야 한다는 말" % name, all(x in w for x in words + ("대신 탄성 재질(", "E %.6g " % e, "푸아송비 %.6g)" % nu, "큰 변형", "ANSYS 에서 직접")), w)
+    rc, text, rep = run(binary, wd, "ansys", deck(one, r181() + bent))
+    c = [x for x in rep["cards"] if x["keyword"] == "*DEFINE_CURVE"][0]
+    check("J-3 ★그 곡선은 탄성을 셈하는 데만 썼다고 말한다", c["class"] == "dropped" and "셈하는 데만" in " ".join(c["why"]) and "쓰지 않는 곡선" not in " ".join(c["why"]), c)
+    check("J-4 보고의 재질 줄은 substitute_elastic 이고 파트는 재질을 갖는다", rep["target_detail"]["materials"][0]["as"] == "substitute_elastic" and rep["target_detail"]["parts_without_material"] == [] and card(rep, "*PART")["class"] == "exact", rep["target_detail"]["materials"])
+    for name, cards, word in (("181 — 곡선이 덱에 없다", r181(lc=77), "곡선"), ("181 — 처음 기울기가 0", r181(sp=(1.0, 1.0, 1.0)) + curve(9, [(0, 0), (.1, 0), (.6, 2.3)]), "기울기"), ("181 — 고무인데 KM 이 0", r181(km=0) + bent, "KM"),
+                              ("181 — 시편 길이가 변수", r181(sp=("&sgl", 1.0, 1.0)) + bent, "변수"), ("181 — 밀도가 없다", r181(ro=0) + bent, "밀도"), ("57 — 곡선도 E 도 없다", f57(e=0, lc=77), "E"), ("57 — 밀도가 없다", f57(ro=0) + push, "밀도")):
+        rc, text, rep = run(binary, wd, "ansys", deck(one, cards))
+        check("J-5 ★%s: 셈할 수 없어 파일을 쓰지 않고 까닭을 말한다" % name, rc == 1 and not text and "FOAM 1" in (rep["error"] or "") and word in rep["error"].split("FOAM 1", 1)[-1], (rc, rep["error"]))
+    for name, cards in (("27", SOLID + "*MAT_MOONEY-RIVLIN_RUBBER\n" + c10(1, 1e-9, .495) + "\n" + c10(1.0, 1.0, 1.0, 9) + "\n" + curve(9, test)),
+                        ("77_O", SOLID + "*MAT_OGDEN_RUBBER\n" + c10(1, 1e-9, .495, 1) + "\n" + c10(1.0, 1.0, 1.0, 9) + "\n" + curve(9, test))):
+        rc, text, rep = run(binary, wd, "ansys", deck(one, cards))
+        check("J-6 %s 의 시험 곡선 꼴은 정한 것이 아니다 — 전처럼 파일을 쓰지 않는다" % name, rc == 1 and not text, (rc, rep["error"]))
 
 
 def section_i(binary, wd):
@@ -757,7 +810,7 @@ def main():
     binary = os.path.abspath(sys.argv[1])
     wd = tempfile.mkdtemp(prefix="expmat_")
     try:
-        for f in (section_a, section_b, section_c, section_d, section_e, section_f, section_h, section_i, section_g):
+        for f in (section_a, section_b, section_c, section_d, section_e, section_f, section_h, section_i, section_j, section_g):
             try:
                 f(binary, wd)
             except Exception as e:
