@@ -535,10 +535,7 @@ void Reader::readLaws() {
         for (const auto& s : b.sets) {
             const auto it = m.materials.find(s.mid);
             const int block = static_cast<int>(blockAt.at(b.keyword));
-            if (it != m.materials.end() && it->second.block == block && &s == &b.sets.front()) setAt[static_cast<size_t>(block)] = &s;
-            else ph.notes.push_back({block, Cls::Dropped, it != m.materials.end() && it->second.block != block
-                                         ? "MID " + str(s.mid) + " 를 두 번 정의한다 — 앞 정의를 썼다"
-                                         : "한 키워드 아래 쌓인 재질 카드 가운데 MID " + str(s.mid) + " 는 읽지 않았다"});
+            if (it != m.materials.end() && it->second.block == block && &s == &b.sets.front()) setAt[static_cast<size_t>(block)] = &s;   // 나머지는 readMaterials 가 말한다
         }
     }
     for (const auto& [mid, mat] : m.materials) {
@@ -707,10 +704,10 @@ Materials chooseMaterials(const Model& m, const Physics& ph, const std::function
     Materials k;
     for (const auto& [mid, why] : ph.unread) k.why[mid] = why;
     for (const auto& [mid, law] : ph.laws) if (const std::string w = cannot(law); !w.empty()) k.why[mid] = w;
-    k.plan = planMaterials(m, [&](int mid) { return ph.laws.count(mid) && !k.why.count(mid); });
+    k.plan = planMaterials(m, [&](int mid) { return ph.laws.count(mid) && !k.why.count(mid); }, false);
     std::set<int> plain, flow;                              // 요소가 있는 파트가 쓰는 재질 — 여느 파트 · 흐르는 파트
     std::set<int> pids;
-    for (const Elem& e : m.elems) if (e.family != Family::Mass && e.family != Family::Plotel) pids.insert(e.pid);
+    for (const Elem& e : m.elems) if (carriesMaterial(e.family)) pids.insert(e.pid);
     for (const int pid : pids) {
         const auto p = m.parts.find(pid);
         if (p == m.parts.end()) continue;
@@ -739,9 +736,14 @@ void ledgerMaterials(Ledger& led, const Model& m, const Physics& ph, const Mater
     std::set<int> used;                                      // 옮긴 재질이 쓴 곡선 블록
     std::set<int> read;                                      // 읽은 재질 블록
     std::map<int, std::set<int>> userOf;                     // MID → 요소가 있는 파트
-    for (const Elem& e : m.elems)
-        if (const auto p = m.parts.find(e.pid); p != m.parts.end() && e.family != Family::Mass && e.family != Family::Plotel)
-            for (const int mid : p->second.composite ? materialsOf(p->second) : std::set<int>{p->second.mid}) userOf[mid].insert(e.pid);
+    std::set<int> springs;                                   // 옮기지 않는 요소(이산 · 안전띠)의 파트가 쓰는 재질
+    for (const Elem& e : m.elems) {
+        const auto p = m.parts.find(e.pid);
+        if (p == m.parts.end()) continue;
+        if (e.family == Family::Discrete || e.family == Family::Seatbelt) springs.insert(p->second.mid);
+        if (!carriesMaterial(e.family)) continue;
+        for (const int mid : p->second.composite ? materialsOf(p->second) : std::set<int>{p->second.mid}) userOf[mid].insert(e.pid);
+    }
     auto plainUse = [&](int mid) {
         const auto& pids = userOf.at(mid);
         return std::any_of(pids.begin(), pids.end(), [&](int pid) { return m.parts.at(pid).kind != PartKind::Flow; });
@@ -756,7 +758,7 @@ void ledgerMaterials(Ledger& led, const Model& m, const Physics& ph, const Mater
         }
         if (const auto w = k.why.find(mid); w != k.why.end()) led.mark(mat.block, Cls::Dropped, w->second);
         if (k.elastic.count(mid)) led.mark(mat.block, Cls::Dropped, elasticNote(mat));
-        else if (!userOf.count(mid)) led.mark(mat.block, Cls::Dropped, "이 재질을 쓰는 요소가 없다");
+        else if (!userOf.count(mid)) led.mark(mat.block, Cls::Dropped, springs.count(mid) ? "이산 · 안전띠 요소만 쓰는 재질이다 — 그 요소를 옮기지 않아 재질도 적지 않았다" : "이 재질을 쓰는 요소가 없다");
         else led.mark(mat.block, Cls::Dropped, plainUse(mid) ? "대신 넣을 탄성 재질의 값도 읽지 못했다 — " + mat.noElastic : std::string(kFlowNote));
     }
     for (size_t b = 0; b < m.deck.blocks.size(); ++b) {

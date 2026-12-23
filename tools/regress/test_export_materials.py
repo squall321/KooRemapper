@@ -16,6 +16,7 @@
   F 곡선 · 상태식 · 파트의 대장
   G ★칸 쓸기 — 말없이 빠지는 칸
   H 폼(57 · 181 의 PR 이 0 과 0.49 사이) — 시험 자료를 넘기고 맞춤은 Abaqus 가 한다
+  I 대상이 받지 않는 꼴 — 내려가는 곡선 · 이동 경화에 얹은 속도 의존 · 이산 · 안전띠 요소만 쓰는 재질
 
 usage: test_export_materials.py <KooRemapper 바이너리>
 """
@@ -62,7 +63,7 @@ def deck(parts, cards, control="*CONTROL_TERMINATION\n" + c10(1.0) + "\n"):
     for k in range(len(parts)):
         o += "".join("%8d%16.8f%16.8f%16.8f\n" % (8 * k + i, x + 2 * k, y, z) for i, (x, y, z) in enumerate(HEX, 1))
     for k, p in enumerate(parts):
-        n = {"SHELL": 4, "BEAM": 2}.get(p[0], 8)
+        n = {"SHELL": 4, "BEAM": 2, "DISCRETE": 2, "SEATBELT": 2}.get(p[0], 8)
         o += "*ELEMENT_%s\n" % p[0] + "".join("%8d" % x for x in [k + 1, k + 1] + [8 * k + i for i in range(1, n + 1)]) + "\n"
         if p[1] is not None:
             o += "*PART\np%d\n" % (k + 1) + c10(k + 1, *p[1:]) + "\n"
@@ -73,7 +74,7 @@ SOLID = "*SECTION_SOLID\n" + c10(1, 2) + "\n"
 
 
 def run(binary, wd, target, text):
-    ext = {"abaqus": ".inp", "ansys": ".cdb"}[target]
+    ext = {"abaqus": ".inp", "ansys": ".cdb", "openradioss": ".k"}[target]
     out = os.path.join(wd, "o" + ext)
     for f in (out, os.path.join(wd, "o.json")):
         if os.path.exists(f):
@@ -593,6 +594,64 @@ def section_h(binary, wd):
         check("H-14 ★.cdb — %s 의 폼은 못 옮김이고 카드에 대신할 값이 없어 파일을 쓰지 않는다" % kw, rc == 1 and not text and card(rep, kw)["class"] == "dropped" and "폼 거동" in why(rep, kw), (rc, rep["error"]))
 
 
+def section_i(binary, wd):
+    print("[I 대상이 받지 않는 꼴 — 내려가는 곡선 · 이동 경화와 속도 · 이산 · 안전띠]")
+    m = lambda i, *x: c10(i, "7.85E-9", 210000.0, 0.3, *x) + "\n"
+    tail = [(0, 200.0), (.05, 250.0), (.3, 160.0), (.6, 160.0)]                  # 내려갔다가 평평하다 — 끝 늘림이 0 으로 가지 않는다
+    dip = [(0, 200.0), (.05, 230.0), (.1, 220.0), (.3, 300.0)]                    # 가운데만 내려간다
+    cards = SOLID + "".join(MAT24 + m(i) + c10("", "", 6 + i) + "\n\n\n" for i in (1, 2, 3)) + curve(7, tail) + curve(8, dip) + curve(9, YC)
+    rc, text, rep = run(binary, wd, "ansys", deck([("SOLID", 1, i) for i in (1, 2, 3)], cards))
+    L, b = text.split("\n"), Cdb(text)
+    at = {i: next(k for k, l in enumerate(L) if l.startswith("TB,PLASTIC,%d," % i)) for i in (1, 2, 3)}
+    # CR TBEO — 「TBEO,NEGSLOPE,1 … multilinear isotropic or kinematic hardening」 은 TB 바로 뒤, TBPT 앞이다
+    check("I-1 ★.cdb — 내려가는 구간이 있는 곡선(끝 · 가운데)에만 TBEO,NEGSLOPE,1 을 TB 와 TBPT 사이에 적고 말한다", [L[at[i] + 1] == "TBEO,NEGSLOPE,1" for i in (1, 2, 3)] == [True, True, False] and
+          text.count("NEGSLOPE") == 2 and all(close(interp(b.tb["PLASTIC", i]["pt"], x), dyna(c, x)) for i, c in ((1, tail), (2, dip), (3, YC)) for x in AT) and
+          ["내려가는" in why(rep, MAT24[:-1], q) for q in range(3)] == [True, True, False], ([L[at[i] + 1] for i in (1, 2, 3)], [why(rep, MAT24[:-1], q) for q in range(3)]))
+    ep = E * 2000 / (E - 2000)
+    rate = SOLID + "".join("*MAT_PLASTIC_KINEMATIC\n" + m(i, 200.0, 2000.0, beta) + c10(*cp) + "\n" for i, beta, cp in ((1, 0.0, (40.0, 5.0)), (2, 0.0, ()), (3, 0.25, (40.0, 5.0))))
+    parts = [("SOLID", 1, i) for i in (1, 2, 3)]
+    rc, text, rep = run(binary, wd, "ansys", deck(parts, rate))
+    b = Cdb(text)
+    ch, mi = b.tb.get(("CHABOCHE", 1), {"data": [0, 0, 0]})["data"], b.tb["PLASTIC", 1]
+    # MR 8.1 의 조합표에 이동 경화(KINH)와 RATE 는 없고, CHABOCHE + 등방 + RATE 는 있다(8.2.3 의 보기)
+    check("I-2 ★.cdb — BETA 0 에 C · P: CHABOCHE(이동 몫 전부) + 평평한 MISO + PERZYNA 로 내고 근사라 말한다", same(ch, [200, ep, 0]) and mi["opt"][2] == "MISO" and
+          all(y == 200 for _, y in mi["pt"]) and same(b.tb["RATE", 1]["data"], [.2, 40.0]) and "CHABOCHE" in why(rep, "*MAT_PLASTIC_KINEMATIC") and
+          b.tb["PLASTIC", 2]["opt"][2] == "KINH" and ("CHABOCHE", 2) not in b.tb, (ch, mi, why(rep, "*MAT_PLASTIC_KINEMATIC")))
+    a = Inp(run(binary, wd, "abaqus", deck(parts, rate))[1])
+    par, row = a.get(1, "PLASTIC")[0]
+    cyc = [y for y, _ in a.get(1, "CYCLIC HARDENING")[0][1]] if a.get(1, "CYCLIC HARDENING") else []
+    # KW *RATE DEPENDENT 45826 — 「only as a suboption of … HARDENING=ISOTROPIC; COMBINED; JOHNSON COOK …」. KINEMATIC 은 없다
+    check("I-3 ★.inp — BETA 0 에 C · P: *RATE DEPENDENT 를 받지 않는 KINEMATIC 대신 COMBINED(크기 몫 0)로", par.get("HARDENING") == "COMBINED" and same(row[0], [200, ep, 0]) and cyc and set(cyc) == {200.0} and
+          a.get(1, "RATE DEPENDENT")[0][1] == [[40.0, 5.0]] and a.get(2, "PLASTIC")[0][0].get("HARDENING") == "KINEMATIC", (par, row, cyc))
+    # 요소를 옮기지 않는 족(이산 · 안전띠)만 쓰는 재질 — 탄성으로 대신할 값이 없어도 멈출 까닭이 없다
+    soft = SOLID + "*MAT_ELASTIC\n" + m(1) + "*MAT_SPRING_ELASTIC\n" + c10(2, 5.0) + "\n*SECTION_DISCRETE\n" + c10(2) + "\n" + c10(0) + "\n*MAT_SEATBELT\n" + c10(3, 1e-6, 7, 7, 1.0) + "\n*SECTION_SEATBELT\n" + c10(3) + "\n" + curve(7, [(0, 0), (1, 1)])
+    parts = [("SOLID", 1, 1), ("DISCRETE", 2, 2), ("SEATBELT", 3, 3)]
+    load = "*LOAD_BODY_Z\n" + c10(5, 9810.0) + "\n" + curve(5, [(0, 1), (1, 1)]) + "*LOAD_BODY_PARTS\n" + c10(6) + "\n*SET_PART_LIST\n" + c10(6) + "\n" + c10(1, 2, 3) + "\n"
+    for t in ("abaqus", "ansys"):
+        rc, text, rep = run(binary, wd, t, deck(parts, soft))
+        got = [card(rep, kw) for kw in ("*MAT_SPRING_ELASTIC", "*MAT_SEATBELT") if rep.get("cards")]
+        check("I-4 ★%s — 이산 · 안전띠 요소만 쓰는 재질은 읽지 못해도 멈추지 않고, 그렇다고 말한다" % t, rc == 3 and text and len(got) == 2 and all(c["class"] == "dropped" and "이산 · 안전띠" in " ".join(c["why"]) for c in got) and
+              card(rep, "*MAT_ELASTIC")["class"] == "exact", (rc, rep.get("error"), got))
+        rc, text, rep = run(binary, wd, t, deck(parts, soft + load))
+        if t == "abaqus":
+            L = text.split("\n")
+            who = L[L.index(next(l for l in L if l.startswith("*ELSET, ELSET=GRAV"))) + 1:] if "GRAV1" in text else []
+            sets = set(re.findall(r"ELSET=(\w+)", text))
+            ok = bool(who) and all(n.strip() in sets for n in who[:next((k for k, l in enumerate(who) if l.startswith("*")), 0)])
+        else:
+            side = os.path.join(wd, "o_loads.inp")
+            cdb, ok = Cdb(text), False
+            num = [int(x) for l in text.split("\n")[text.split("\n").index(next((l for l in text.split("\n") if l.startswith("CMBLOCK,BODY_PARTS")), "")) + 2:][:1] for x in l.split()] if "CMBLOCK,BODY_PARTS" in text else []
+            ok = bool(num) and set(num) <= set(cdb.elem)
+        check("I-5 ★%s — *LOAD_BODY_PARTS 의 세트에 이산 · 안전띠 파트가 있어도 없는 요소 · 세트를 가리키지 않는다" % t, ok, rep.get("error"))
+    # 보는 요소를 낸다 — 재질을 읽지 못하면 그대로 멈춘다
+    rc, text, rep = run(binary, wd, "ansys", deck([("SOLID", 1, 1), ("BEAM", 2, 2)], SOLID + "*SECTION_BEAM\n" + c10(2, 6) + "\n\n*MAT_ELASTIC\n" + m(1) + "*MAT_LINEAR_ELASTIC_DISCRETE_BEAM\n" + c10(2, 1e-9, 5.0, 5.0, 5.0) + "\n\n"))
+    check("I-6 .cdb — 요소를 내는 보 파트의 읽지 못한 재질은 그대로 rc 1", rc == 1 and not text, (rc, rep.get("error")))
+    # 한 키워드 아래 쌓인 재질 — 둘째를 읽지 않으니 세 대상이 같은 말을 한다
+    said = {t: card(run(binary, wd, t, deck([("SOLID", 1, 1), ("SOLID", 1, 2)], SOLID + "*MAT_ELASTIC\n" + c10(1, "7.85E-9", 210000.0, .3) + "\n" + c10(2, "2.7E-9", 70000.0, .33) + "\n"))[2], "*MAT_ELASTIC") for t in ("abaqus", "ansys", "openradioss")}
+    check("I-7 쌓인 재질 카드 — 세 대상이 모두 못 옮김이고 같은 말이다", all(c["class"] == "dropped" and "쌓인" in " ".join(c["why"]) and "MID 2" in " ".join(c["why"]) for c in said.values()) and len({tuple(c["why"]) for c in said.values()}) == 1, said)
+
+
 def section_f(binary, wd):
     print("[F 곡선 · 상태식 · 파트의 대장]")
     ela = "*MAT_ELASTIC\n" + c10(1, "7.85E-9", 210000.0, .3) + "\n"
@@ -698,7 +757,7 @@ def main():
     binary = os.path.abspath(sys.argv[1])
     wd = tempfile.mkdtemp(prefix="expmat_")
     try:
-        for f in (section_a, section_b, section_c, section_d, section_e, section_f, section_h, section_g):
+        for f in (section_a, section_b, section_c, section_d, section_e, section_f, section_h, section_i, section_g):
             try:
                 f(binary, wd)
             except Exception as e:

@@ -35,6 +35,8 @@ const std::vector<std::vector<int>>& shapeFaces(Shape s);
 // LS-DYNA 요소 족 — 같은 요소 번호를 족마다 따로 쓸 수 있다
 enum class Family : uint8_t { Solid, TShell, Shell, Beam, Discrete, Mass, Seatbelt, Plotel };
 const char* familyName(Family f);
+// Abaqus · ANSYS 가 요소를 내고 재질 · 단면을 거는 족 — 이산 · 안전띠는 옮기지 않고, 질량 · 플롯은 파트의 재질을 쓰지 않는다
+inline bool carriesMaterial(Family f) { return f == Family::Solid || f == Family::TShell || f == Family::Shell || f == Family::Beam; }
 
 struct Node {
     int id = 0;

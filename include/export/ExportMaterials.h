@@ -28,13 +28,14 @@ void readMaterials(Model& m);        // Model::materials
 void classifyParts(Model& m);        // Part::kind
 void joinGlassNodes(Model& m);       // Part::joinedNodes · joinTolerance · Model::joined …
 
-// 요소가 있는 파트를 훑어 재질을 어떻게 낼지 정한다 — takes(MID)는 대상이 그 재질을 제 카드로 옮기는가. 카드가 덱에 없는 재질은 묻지 않는다(대상이 말한다)
+// 요소가 있는 파트를 훑어 재질을 어떻게 낼지 정한다 — takes(MID)는 대상이 그 재질을 제 카드로 옮기는가. 카드가 덱에 없는 재질은 묻지 않는다(대상이 말한다).
+// springs 는 대상이 이산 · 안전띠 요소를 내는가 — 내지 않으면 그 요소만 쓰는 재질은 읽지 못해도 멈출 까닭이 아니다
 struct MaterialPlan {
     std::set<int> elastic;       // 탄성 재질로 대신할 재질 번호 — 값은 Model::materials
     std::set<int> meshOnly;      // 재질 없이 메시만 내는 파트(흐르는 것)
     std::string refuse;          // 빈 글자가 아니면 쓰지 않는다 — 대신할 값을 읽지 못한 재질을 쓰는 파트가 있다
 };
-MaterialPlan planMaterials(const Model& m, const std::function<bool(int)>& takes);
+MaterialPlan planMaterials(const Model& m, const std::function<bool(int)>& takes, bool springs = true);
 
 std::string elasticNote(const Material& mat);   // 대장에 적는 말 — 「대신 탄성 재질(밀도 … · E … · 푸아송비 …)을 넣었다」
 extern const char* const kFlowNote;             // 대장에 적는 말 — 흐르는 파트는 메시만 남겼다

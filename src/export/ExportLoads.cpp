@@ -245,7 +245,7 @@ struct Planner {
     void rigids() {
         std::map<int, const Law*> law;                       // 강체 파트
         std::set<int> withElems;
-        for (const Elem& e : m.elems) if (e.family != Family::Mass && e.family != Family::Plotel) withElems.insert(e.pid);
+        for (const Elem& e : m.elems) if (carriesMaterial(e.family)) withElems.insert(e.pid);
         for (const auto& [pid, p] : m.parts) {
             const Law* k = mats.of(p.composite ? p.plies.front().mid : p.mid);
             if (k && k->kind == Law::Kind::Rigid && p.kind != PartKind::Flow && withElems.count(pid)) law[pid] = k;
@@ -286,7 +286,7 @@ struct Planner {
         for (const auto& [pid, k] : law) { (void)k; rigidId[pid] = rigidId.at(root(pid)); plan.rigids[static_cast<size_t>(rigidId.at(pid))].parts.push_back(pid); }
         std::map<int, size_t> twice;                         // *PART 블록 → 두 강체가 나눠 쓰는 절점 수
         for (const Elem& e : m.elems) {
-            if (!law.count(e.pid) || e.family == Family::Mass || e.family == Family::Plotel || e.family == Family::Discrete || e.family == Family::Seatbelt) continue;
+            if (!law.count(e.pid) || !carriesMaterial(e.family)) continue;
             for (int k = 0; k < e.n; ++k) {
                 const int n = m.nodesOf(e)[k], r = rigidId.at(e.pid);
                 const auto in = rigidOf.emplace(n, r);
@@ -837,7 +837,7 @@ struct Planner {
         int partsBlock = -1;
         std::string noParts;
         std::set<int> withElems;
-        for (const Elem& e : m.elems) withElems.insert(e.pid);
+        for (const Elem& e : m.elems) if (carriesMaterial(e.family)) withElems.insert(e.pid);
         for (size_t b = 0; b < d.cards.size(); ++b) {
             if (d.cards[b].kw != "*LOAD_BODY_PARTS" || d.cards[b].data.empty()) continue;
             if (partsBlock >= 0) { d.lost(static_cast<int>(b), "한 덱에 하나만 쓰는 카드다 — 앞의 것을 썼다"); continue; }

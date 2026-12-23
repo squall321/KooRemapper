@@ -70,16 +70,23 @@ std::vector<std::string> ansysMaterial(const Law& k, int number, std::vector<Not
         Points p = k.yield.front().p;
         const double off = thin(p, kMaxPoints);
         if (off > 0) say(Cls::Approx, "소성 곡선의 점을 " + std::to_string(kMaxPoints) + " 개로 솎았다 — 뺀 점과의 어긋남은 응력의 " + real(std::round(off * 1e6) / 1e4) + " % 안이다");
-        if (k.iso > 0 && k.iso < 1) {
+        const bool rated = k.iso == 0 && k.cowperC > 0;       // MR 8.1 의 조합표 — KINH 와 RATE 는 없고 CHABOCHE · 등방 · RATE 는 있다(8.2.3 의 보기)
+        if (rated || (k.iso > 0 && k.iso < 1)) {
             // 이동 몫은 CHABOCHE(C1 항복 응력 · C2 · C3 첫 이동 항), 크기 몫은 MISO (MR 4.4 — 「can be combined with any of the available isotropic hardening models」)
             const double ep = p[1].second - p[0].second;
             out.push_back("TB,CHABOCHE," + id + ",1,1");
             data({p[0].second, (1 - k.iso) * ep, 0}, out);
             for (auto& q : p) q.second = p[0].second + k.iso * (q.second - p[0].second);
-            say(Cls::Approx, "섞인 경화(BETA " + real(k.iso) + ")를 CHABOCHE 와 MISO 두 표로 냈다 — CHABOCHE 상수의 뜻이 문서에 그림으로만 있어 확인하지 못했다");
+            say(Cls::Approx, (rated ? "이동 경화(BETA 0)에 속도 의존(C · P)을 얹는 조합이 ANSYS 문서의 표에 없어" : "섞인 경화(BETA " + real(k.iso) + ")를") + std::string(" CHABOCHE 와 MISO 두 표로 냈다 — CHABOCHE 상수의 뜻이 문서에 그림으로만 있어 확인하지 못했다"));
         }
-        const char* kind = k.iso == 0 ? "KINH" : "MISO";
+        const char* kind = k.iso == 0 && !rated ? "KINH" : "MISO";
         out.push_back("TB,PLASTIC," + id + ",1," + std::to_string(p.size()) + "," + kind);
+        // CR TBEO — 켜지 않으면 내려가는 구간에서 멈춘다(MR 4.4 「error traps for negative tangent slopes」). TB 와 TBPT 사이에 적는다
+        for (size_t i = 1; i < p.size(); ++i) if (p[i].second < p[i - 1].second) {
+            out.push_back("TBEO,NEGSLOPE,1");
+            say(Cls::Approx, "응력이 내려가는 구간이 있는 소성 곡선이다 — ANSYS 는 그대로는 받지 않아 TBEO,NEGSLOPE 로 켰다(ANSYS 로 확인하지 못했다)");
+            break;
+        }
         for (const auto& q : p) out.push_back("TBPT,DEFI," + real(q.first) + "," + real(q.second));
         if (k.yield.size() > 1) say(Cls::Dropped, "속도마다의 곡선 가운데 가장 느린 것(" + real(k.yield.front().rate) + ") 하나만 옮겼다 — 속도 의존은 버렸다");
         if (k.cowperC > 0) {

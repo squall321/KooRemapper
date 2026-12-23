@@ -6,6 +6,7 @@
 #include "parser/CarryoverPlan.h"        // integralField · realField — 덱 정수 · 실수 칸 한 규칙
 #include "parser/DeckScan.h"
 #include "parser/ElementCardLayout.h"
+#include "parser/MaterialIds.h"
 #include "parser/NodeRefs.h"             // 절점을 가리키는 칸의 정본
 
 #include <algorithm>
@@ -117,6 +118,12 @@ void readMaterials(Model& m) {
         if (!m.materials.emplace(k.id, std::move(k)).second)        // 앞 것을 쓴다 — OpenRadioss starter 도 오류 없이 앞 것을 쓴다(재 봄)
             m.marks.push_back({static_cast<int>(bi), Cls::Dropped, "MID " + std::to_string(id) + " 를 두 번 정의한다 — 앞 정의를 썼다", false, true});
     }
+    std::map<size_t, int> blockAt;                                  // 키워드 줄 → 블록
+    for (size_t bi = 0; bi < m.deck.blocks.size(); ++bi) if (m.deck.blocks[bi].begin != m.deck.blocks[bi].end) blockAt[m.deck.blocks[bi].begin] = static_cast<int>(bi);
+    for (const auto& b : matids::scan(m.deck.lines).blocks)
+        for (size_t i = 1; i < b.sets.size(); ++i)
+            if (const auto at = blockAt.find(b.keyword); at != blockAt.end())
+                m.marks.push_back({at->second, Cls::Dropped, "한 키워드 아래 쌓인 재질 카드 가운데 MID " + std::to_string(b.sets[i].mid) + " 는 읽지 않았다 — 재질을 쌓는 꼴을 매뉴얼에서 찾지 못했다. 재질마다 키워드를 따로 적는다", false, true});
 }
 
 void classifyParts(Model& m) {
@@ -349,10 +356,10 @@ void joinGlassNodes(Model& m) {
 
 // ── 재질을 어떻게 낼까 ──────────────────────────────────────────────────────
 
-MaterialPlan planMaterials(const Model& m, const std::function<bool(int)>& takes) {
+MaterialPlan planMaterials(const Model& m, const std::function<bool(int)>& takes, bool springs) {
     MaterialPlan r;
     std::set<int> used;
-    for (const Elem& e : m.elems) if (e.family != Family::Mass && e.family != Family::Plotel) used.insert(e.pid);
+    for (const Elem& e : m.elems) if (springs ? e.family != Family::Mass && e.family != Family::Plotel : carriesMaterial(e.family)) used.insert(e.pid);
     std::string bad;
     size_t n = 0;
     for (const int pid : used) {
