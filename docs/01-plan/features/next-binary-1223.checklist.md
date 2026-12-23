@@ -11,7 +11,7 @@
 - [x] 첫 걸음에서 새로 찾은 결함(`merge` · `ale` · `restack` · `offset` · `replace` · `map` · 이완)
 - [x] 솔버 내보내기 재검토의 고침(`export-int-1222`)
 - [x] `select: direction` · pyKooCAE 가 찾은 셋(`matdb "*"` · `cclip` · `generate-var`)
-- [ ] `*ELEMENT_SOLID_H20` · 초기 응력 두 벌 경고 · 맨 앞 `strip` 과 거절의 차례 · `select: tied` 의 압력 부호
+- [x] `*ELEMENT_SOLID_H20` · 초기 응력 두 벌 경고 · 맨 앞 `strip` 과 거절의 차례 · `select: tied` 의 압력 부호
 - [x] OpenRadioss — 정의가 없는 변수를 쓰는 카드를 뺀다(가지 export-int-1222 · 전체 회귀는 합친 뒤에)
 
 ## 검토와 올리기
