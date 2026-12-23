@@ -15,6 +15,7 @@
   E-4 ★elform 23 · 17 · 24 도 같다. 101 ~ 105 를 짚은 elform 은 전처럼 건너뛰고 rc 0(F4-2)
   E-5 quad8 에 elform 55(2차원 8 절점)를 주면 2차원 파트도 올린다
   E-6 섹션을 못 읽어도(매개변수) 응집 재질이면 그대로 둔다 · 같은 실행의 elform 이 먼저 1차 요소식을 준 파트는 올린다
+  E-8 ★1차 요소식을 모든 파트에(elform 1 · 13 · 2 · 4) 주어도 그 파트의 섹션은 그대로 · [WARN]. 짚어 적으면 바꾼다(F4-2 · G1-1) · 같은 갈래끼리(19 → 20)는 바꾼다
   E-7 단독 convert 도 assemble 과 같은 산출 · 덱이 응집 파트뿐이면 아무것도 안 바뀌고 rc 0
 
 usage: test_convert_first_order_only.py <KooRemapper 바이너리>
@@ -219,6 +220,39 @@ def main():
         rc, out, t = x.run(s0, op("hex20"))
         check("E-7 ★응집 파트뿐인 덱 — 아무것도 안 바뀌고 rc 0 · [WARN]", rc == 0 and cards(t) == cards(s0) and sections(t)[2] == "19" and nodes(t) == 16 and
               "응집 요소식" in out, (rc, out[-300:]))
+        # E-8 — 1차 요소식을 모든 파트에
+        for kind, to, keep, lift, pair in (("hex", 1, (-19, 19, 20, -21, 21, 22, 5, 6, 7, 8, 11, 12, 14), (2, 3, -1, -2, 9, 18, 62, 99), ((19, 20), (5, 11), (8, 14))),
+                                           ("tet", 13, (5, 7, 8, 11, 12, 14), (4, 10, 60), ()),
+                                           ("quad", 2, (29, -29, 46, 47, 12, 13, 14, 15, 43, 44, 52, 55), (5, 9, 16, -16, 25), ((29, 46), (12, 13))),
+                                           ("tri", 4, (29, 12, 13, 14, 15), (2, 17, 18), ())):
+            bad = []
+            for ef in keep + lift:
+                s0 = deck(kind, ef)
+                rc, out, t = x.run(s0, op("elform %d" % to))
+                told = [l for l in out.splitlines() if "[WARN]" in l and "PID 2" in l]
+                if (rc != 0 or sections(t) != {1: str(to), 2: str(ef) if ef in keep else str(to), 3: str(to)} or cards(t) != cards(s0) or
+                        bool(told) != (ef in keep) or (told and "target_pid" not in told[0]) or "중간절점" in out):
+                    bad.append((ef, rc, sections(t), told))
+                rc, out, t = x.run(s0, op("elform %d" % to, 2))
+                if rc != 0 or sections(t) != {1: "2", 2: str(to), 3: "2"}:
+                    bad.append((ef, "짚음", rc, sections(t)))
+            check("E-8 ★%s 모든 파트 elform %d — 갈래가 다른 %d 가지는 섹션 그대로 · [WARN] · 보통 %d 가지는 바꾼다 · 짚으면 다 바꾼다" % (kind, to, len(keep), len(lift)), not bad, bad)
+            bad = []
+            for a, b in pair:
+                rc, out, t = x.run(deck(kind, a), op("elform %d" % b))
+                if rc != 0 or sections(t) != {1: str(b), 2: str(b), 3: str(b)}:
+                    bad.append((a, b, rc, sections(t), out[-200:]))
+            check("E-8 %s — 같은 갈래끼리(%s)는 모든 파트여도 바꾼다" % (kind, " · ".join("%d → %d" % p for p in pair) or "없음"), not bad, bad)
+        s0 = deck("hex", 19, mat="*MAT_COHESIVE_ELASTIC", par=True)
+        rc, out, t = x.run(s0, op("elform 1"))
+        check("E-8 ★섹션이 매개변수고 재질이 응집 — 섹션 줄 그대로 · [WARN]", rc == 0 and sections(t) == {1: "1", 2: "&ef", 3: "1"} and "PID 2" in out, (rc, sections(t), out[-400:]))
+        rc, out, t = x.run(deck("hex", 101), op("elform 1"))
+        check("E-8 사용자 정의(101)는 전처럼 건너뛴다(F4-2)", rc == 0 and sections(t) == {1: "1", 2: "101", 3: "1"}, (rc, sections(t)))
+        rc, out, t = x.run(src, op("elform 1"))
+        rc2, out2, t2 = x.run(src, op("elform 1"), "elform")
+        check("E-8 ★단독 elform = assemble · [WARN] 도 난다", rc == rc2 == 0 and t == t2 and "응집 요소식" in out2, (rc2, out2[-300:]))
+        rc, out, t = x.run(src, op("elform 1") + op("elform 2", 2) + op("elform 3"))
+        check("E-8 앞 단계가 보통 요소식을 준 파트는 다음의 모든 파트 elform 이 바꾼다", rc == 0 and sections(t) == {1: "3", 2: "3", 3: "3"}, (rc, sections(t), out[-300:]))
     finally:
         shutil.rmtree(root, ignore_errors=True)
     print()

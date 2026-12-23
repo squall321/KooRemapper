@@ -10583,21 +10583,30 @@ std::set<int> ModelAssembler::cohesiveParts(const std::set<int>& pids, std::vect
     return out;
 }
 
-// ★2차 꼴이 없는 요소식(2026-12-23 · Vol_I *SECTION_SOLID · *SECTION_SHELL 의 ELFORM 목록) — 비면 올릴 수 있다. 2차원 8 절점 요소식(55)은 2차원 파트에 준다
-static std::string ma_firstOrderOnly(int ef, bool shell, int target) {
+// ★보통 솔리드 · 셸이 아닌 요소식의 갈래(2026-12-23 · Vol_I *SECTION_SOLID · *SECTION_SHELL 의 ELFORM 목록) — 비면 보통이다
+static std::string ma_specialFamily(int ef, bool shell) {
     const int a = std::abs(ef);
-    auto any = [](int v, std::initializer_list<int> l) { return std::find(l.begin(), l.end(), v) != l.end(); };
-    if (ef >= 101 && ef <= 105) return "사용자 정의 요소식(ELFORM 101 ~ 105)이다 — 덧카드가 그 요소식을 따른다";
+    auto any = [&](std::initializer_list<int> l) { return std::find(l.begin(), l.end(), ef) != l.end(); };
     if (shell) {
-        if (a == 29 || ef == 46 || ef == 47) return "응집 요소식(ELFORM 29 · -29 · 46 · 47)이다 — 4 절점뿐이라 2차로 올릴 꼴이 없다";
-        if (any(ef, {12, 13, 14, 15, 43, 44, 52, 55}) && target != 55)
-            return "2차원 요소식(평면 응력 · 평면 변형률 · 축대칭 — ELFORM 12 ~ 15 · 43 · 44 · 52 · 55)이다 — 23 · 24 는 3차원 셸이라 뜻이 달라진다";
-        return "";
+        if (a == 29 || ef == 46 || ef == 47) return "응집 요소식(ELFORM 29 · -29 · 46 · 47)";
+        return any({12, 13, 14, 15, 43, 44, 52, 55}) ? "2차원 요소식(평면 응력 · 평면 변형률 · 축대칭 — ELFORM 12 ~ 15 · 43 · 44 · 52 · 55)" : "";
     }
-    if (a >= 19 && a <= 22) return "응집 요소식(ELFORM 19 ~ 22)이다 — 8 · 6 절점뿐이라 2차로 올릴 꼴이 없다";
-    if (any(ef, {5, 6, 7, 11, 12})) return "ALE · 오일러 요소식(ELFORM 5 · 6 · 7 · 11 · 12)이다 — 2차 꼴이 없고 16 · 17 · 23 은 라그랑주 요소다";
-    if (ef == 8 || ef == 14) return "음향 요소식(ELFORM 8 · 14)이다 — 2차로 올릴 꼴이 없다";
-    return "";
+    if (a >= 19 && a <= 22) return "응집 요소식(ELFORM 19 ~ 22)";
+    if (any({5, 6, 7, 11, 12})) return "ALE · 오일러 요소식(ELFORM 5 · 6 · 7 · 11 · 12)";
+    return any({8, 14}) ? "음향 요소식(ELFORM 8 · 14)" : "";
+}
+
+// ★2차 꼴이 없는 요소식 — 비면 올릴 수 있다. 2차원 8 절점 요소식(55)은 2차원 파트에 준다
+static std::string ma_firstOrderOnly(int ef, bool shell, int target) {
+    if (ef >= 101 && ef <= 105) return "사용자 정의 요소식(ELFORM 101 ~ 105)이다 — 덧카드가 그 요소식을 따른다";
+    const std::string f = ma_specialFamily(ef, shell);
+    if (f.empty()) return "";
+    if (shell) {
+        if (f[0] == '2') return target == 55 ? "" : f + "이다 — 23 · 24 는 3차원 셸이라 뜻이 달라진다";
+        return f + "이다 — 4 절점뿐이라 2차로 올릴 꼴이 없다";
+    }
+    if (std::abs(ef) >= 19 && std::abs(ef) <= 22) return f + "이다 — 8 · 6 절점뿐이라 2차로 올릴 꼴이 없다";
+    return f + (ef == 8 || ef == 14 ? "이다 — 2차로 올릴 꼴이 없다" : "이다 — 2차 꼴이 없고 16 · 17 · 23 은 라그랑주 요소다");
 }
 
 bool ModelAssembler::firstOrderOnlyRefused(const std::string& who, const std::set<int>& pids, bool named, bool shell, int target, std::map<int, std::string>& keep) {
@@ -11581,10 +11590,11 @@ bool ModelAssembler::applyElform(const ElformOperation& op) {
     };
     // ★2차 꼴이 없는 요소식의 파트에 2차 ELFORM(2026-12-23 · convert 와 같은 규칙) — 모든 파트면 그대로 두고 짚어 적었으면 rc 1. 사용자 정의(101 ~ 105)는
     //   아래가 전처럼 건너뛴다(F4-2)
-    std::map<int, std::string> keepWhy;
+    std::map<int, std::string> keepWhy, keepUp;   // keepUp — 2차로 올리다 남긴 것(맞닿은 면의 중간절점을 말한다)
+    const bool named = op.targetPid > 0 || !op.targetPids.empty();
     for (int kind : {0, 1}) {
         const bool second = kind == 0 ? (targetElform == 16 || targetElform == 17 || targetElform == 23) : (targetElform == 23 || targetElform == 24);
-        if (!second || (aliasKind >= 0 && aliasKind != kind)) continue;
+        if ((!second && named) || (aliasKind >= 0 && aliasKind != kind)) continue;
         std::set<int> look;
         for (int pid : targetParts) {
             const bool fresh = newParts.count(pid) > 0;
@@ -11594,8 +11604,20 @@ bool ModelAssembler::applyElform(const ElformOperation& op) {
             const int cur = (fresh ? newEf : secEf).at(sid);
             if (cur < 101 || cur > 105) look.insert(pid);
         }
-        if (!look.empty() && firstOrderOnlyRefused("elform", look, op.targetPid > 0 || !op.targetPids.empty(), kind == 1, targetElform, keepWhy)) return false;
+        if (second) {
+            if (!look.empty() && firstOrderOnlyRefused("elform", look, named, kind == 1, targetElform, keepUp)) return false;
+            continue;
+        }
+        // ★1차 요소식도 같다(2026-12-23) — 파트를 적지 않은 elform 2 가 응집 · ALE · 음향 · 2차원 셸 파트의 섹션까지 바꿔 접착층이 말없이 보통 솔리드가 됐다.
+        //   같은 갈래끼리(응집 19 → 20)와 짚어 적은 파트는 바꾼다(F4-2 · G1-1)
+        std::vector<int> cohesiveMat;
+        auto now = partElforms(look, kind == 1, cohesiveMat);
+        for (int p : cohesiveMat) now[p] = kind == 1 ? 29 : 19;   // 섹션을 못 읽었고 재질이 응집이다
+        for (const auto& [pid, ef] : now)
+            if (const std::string f = ma_specialFamily(ef, kind == 1); !f.empty() && f != ma_specialFamily(targetElform, kind == 1))
+                keepWhy[pid] = f + "이다 — 파트를 적지 않은 elform 은 갈래가 다른 요소식으로 바꾸지 않는다. 바꿀 뜻이면 그 파트를 target_pid(s) 로 적으십시오";
     }
+    keepWhy.insert(keepUp.begin(), keepUp.end());
     for (int pid : cardless)
         skip(pid, inclPart.count(pid) ? "*PART 카드가 인클루드 「" + inclPart.at(pid) + "」 안에 있다" : std::string("*PART 카드에서 섹션 번호를 읽지 못했다(*PART_COMPOSITE 이거나 카드가 없다)"));
     for (int pid : targetParts) {
@@ -11812,7 +11834,7 @@ bool ModelAssembler::applyElform(const ElformOperation& op) {
         if (v.size() > 8) pl += " …";
         infoMessages.push_back("  [WARN] elform: 파트 " + std::to_string(v.size()) + " 개(PID " + pl + ")는 섹션을 그대로 두고 건너뛰었다 — " + why);
     }
-    warnLooseMidNodes("elform", keepWhy);
+    warnLooseMidNodes("elform", keepUp);
     // 끝 글 — 종류마다 바꾼 파트 수(바꾼 파트가 없어도 rc 0 · G1-1 바탕 3)
     infoMessages.push_back("  ELFORM: changed to " + tv + " — *SECTION_SOLID " + std::to_string(changed[0]) + " part(s), *SECTION_SHELL " +
                            std::to_string(changed[1]) + " part(s), *SECTION_TSHELL " + std::to_string(changed[2]) + " part(s)");
