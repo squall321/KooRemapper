@@ -3092,6 +3092,12 @@ ELFORM 101 ~ 105(사용자 정의 요소)는 섹션 Card 1 뒤에 「NIPP NXDOF 
 
 이 전 판은 그 파트의 섹션까지 바꿔, 접착층이 말없이 보통 솔리드 요소가 됐습니다(종료 코드 0). 회귀 `test_convert_first_order_only.py` E-8.
 
+### 내린 뒤 남는 중간절점 (2026-12-23)
+
+2차 요소를 1차로 내리면 중간절점은 `*NODE` 에 남습니다. 솔리드 · 셸이 더는 쓰지 않는 수를 한 줄로 말합니다 — `ELFORM: 솔리드 · 셸이 더는 쓰지 않는
+중간절점 37 개는 지우지 않고 남긴다 — cleanup-nodes 로 지울 수 있다`(§47 의 `mode: safe`). 아직 2차인 이웃 파트가 쓰는 절점은 세지 않습니다. 하중 ·
+구속처럼 다른 카드가 쓰는 절점은 이 수에 들지만 `cleanup-nodes` 가 남깁니다. 이 전 판은 말이 없었습니다. 회귀 `test_elform_loose_midnodes.py`.
+
 1차 ELFORM(13 · 10 · 1 · 2 …)으로 내리면 대상 파트의 변환 옵션 요소(`*ELEMENT_SOLID_TET4TOTET10` · `_H8TOH20` · `_H8TOH27` · `_H8TOH64`)는
 옵션을 떼고 맨 `*ELEMENT_SOLID` 의 같은 절점 카드로 옮깁니다(「conversion option dropped from N element(s)」 · 2026-12-04 · 9). 옵션은 섹션
 ELFORM 이 2차여야 합니다(Vol_I *ELEMENT_SOLID Remark 1 「the element type must be specified as either 16 or 17」) — 이 전 판은 섹션만 1차로

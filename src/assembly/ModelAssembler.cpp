@@ -11817,6 +11817,27 @@ bool ModelAssembler::applyElform(const ElformOperation& op) {
     for (int eid : downEids) downgradeElementIds_.insert(eid);
     if (!downEids.empty())
         infoMessages.push_back("  ELFORM: downgrade to " + tv + " (" + std::to_string(downEids.size()) + " elements)");
+    if (!downEids.empty()) {   // 내린 요소가 놓은 중간절점 — 지우지 않고 수를 말한다(2026-12-23)
+        std::set<int> loose;
+        for (int eid : downEids) baseMesh_.forEachElementNode(baseMesh_.elements.at(eid), [&](int n) { loose.insert(n); });
+        for (const auto& [eid, e] : baseMesh_.elements) {
+            if (removedElementIds_.count(eid)) continue;
+            const size_t corners = e.type == ElementType::QUAD4 || e.type == ElementType::TET4 || e.type == ElementType::TET10 ? 4 : 8;
+            for (size_t k = 0; k < corners; ++k) loose.erase(e.nodeIds[k]);
+            if (!downgradeElementIds_.count(eid)) baseMesh_.forEachElementNode(e, [&](int n) { loose.erase(n); });
+        }
+        // 같은 실행의 앞 단계가 올리거나 더한 요소
+        for (const auto& [eid, v] : tet10Elements_) for (int n : v) loose.erase(n);
+        for (const auto& [eid, v] : hex20Elements_) for (int n : v) loose.erase(n);
+        for (const auto& [eid, v] : quad8Elements_) for (int n : v) loose.erase(n);
+        for (const auto& [eid, v] : tria6Elements_) for (int n : v) loose.erase(n);
+        for (const auto& [eid, v] : addedSolidAllNodes_) for (int n : v) loose.erase(n);
+        for (const auto& e : addedElements_) for (int n : e.nodeIds) loose.erase(n);
+        for (const auto& e : addedShellElements_) for (int n : e.nodeIds) loose.erase(n);
+        if (!loose.empty())
+            infoMessages.push_back("  ELFORM: 솔리드 · 셸이 더는 쓰지 않는 중간절점 " + std::to_string(loose.size()) +
+                                   " 개는 지우지 않고 남긴다 — cleanup-nodes 로 지울 수 있다");
+    }
 
     // 섹션 — 종류마다 그 파트들의 섹션 ELFORM
     size_t changed[3] = {0, 0, 0};
