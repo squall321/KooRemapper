@@ -375,15 +375,26 @@ def main():
         # 예전에는 rc=0 으로 그 덱이 그대로 나갔다 — 현장 사고와 똑같은 모양이다.
         # 이제는 출력 버퍼를 다시 읽어 파트별 요소 수가 어긋난 것을 잡고 덱을 쓰지 않는다.
         print("[G 왕복 검증이 요소 손실을 실제로 잡는다]")
-        w("ne.k", base_deck().replace("*END\n", ""))
-        w("ne.yaml", yaml("ne.k", "ne_out.k", pid=1).replace(
-            "  - title: L1", "  - title: L1\n    element_type: tshell", 1))
+        # 방아쇠 — 가장 큰 PID 가 99999999 라 새 파트가 9 자리가 되고 8 칸 요소 줄의 PID 가 옆 칸으로 넘친다
+        # (예전 방아쇠는 *END 없는 덱에서 두께 셸 카드가 빠지던 결함이었다 — 고친 뒤엔 아래 G-2 로 남긴다)
+        w("ne.k", base_deck().replace("%8d%8d" % (2, 2), "%8d%8d" % (2, 99999999))
+          .replace("UPPER\n%10d" % 2, "UPPER\n%10d" % 99999999))
+        w("ne.yaml", yaml("ne.k", "ne_out.k", pid=1))
         rc, out = run(binary, d, "restack", "ne.yaml")
         check("rc=1", rc == 1, out[-600:])
         check("무엇이 어긋났는지 파트별로 알린다",
               "왕복 검증 실패" in out and re.search(r"PID \d+: 기대 \d+, 출력 덱 \d+", out) is not None,
               out[-600:])
         check("틀린 덱을 디스크에 남기지 않는다", not os.path.exists(P("ne_out.k")))
+        for name, deck in (("g2a", base_deck()), ("g2b", base_deck().replace("*END\n", ""))):
+            w(name + ".k", deck)
+            w(name + ".yaml", yaml(name + ".k", name + "_out.k", pid=1).replace(
+                "  - title: L1", "  - title: L1\n    element_type: tshell", 1))
+            rc, out = run(binary, d, "restack", name + ".yaml")
+            check("G-2 두께 셸 층 rc=0 (%s)" % name, rc == 0, out[-600:])
+        both = [read(P(n)).replace("*END\n", "") if os.path.exists(P(n)) else None for n in ("g2a_out.k", "g2b_out.k")]
+        check("G-2 *END 가 없어도 두께 셸 층을 잃지 않는다 — *END 줄 말고는 같은 덱",
+              both[0] is not None and "*ELEMENT_TSHELL" in both[0] and both[0] == both[1])
 
         # ── H. i10 덱에 쓰는 칸 폭 ────────────────────────────────────────────
         # 현장 사고와 같은 모양: 새 층을 8 칸으로 쓰면 LS-DYNA 는 그 줄을 요소로 읽지 못하고
