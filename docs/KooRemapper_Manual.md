@@ -1326,12 +1326,13 @@ post-processing only」). 재질 모델이 이 변형률로 응력을 셈하지 
   2026-12-23 전에는 재질 번호를 적어, PID 와 MID 가 다른 덱에서 다른 파트에(그 번호의 파트가 없으면 아무 데도) 걸렸습니다(종료 코드 0). 회귀
   `test_added_card_fields.py`
 - `*INITIAL_TEMPERATURE_NODE` (해당 파트의 노드, T=1.0)
-- 해석 시 LS-DYNA가 자동으로 열팽창을 적용
+- **이 두 카드만으로는 부풀지 않습니다(2026-12-23 바로잡음).** `*INITIAL_TEMPERATURE` 는 열 해석과 열-구조 연성 해석만 읽고, 구조 해석의 온도는
+  `*LOAD_THERMAL_…` 로 줍니다(Vol_I 28-115). 팽창도 온도가 **바뀐** 만큼만 생깁니다(탄성 변형률 속도 = 전체 − α · dT/dt, Vol_II 2-140). 온도를 0 에서
+  1 로 올리는 `*LOAD_THERMAL_VARIABLE` 을 그 파트의 절점에 함께 거십시오. 도구는 [WARN] 한 줄로 같은 말을 합니다.
 
 > **확인(2026-09-18)**: `squeeze` 가 내는 스웰링 카드는 위 **두 종류뿐**입니다.
 > 예전 판이 적었던 `*LOAD_THERMAL_VARIABLE` 은 `squeeze` 가 **내지 않습니다**
 > (그 카드는 `battery` 명령의 스웰링 덱에만 있습니다).
-> 온도는 `*INITIAL_TEMPERATURE_NODE` 로 T=1.0 을 직접 주므로 온도 커브가 필요 없습니다.
 
 swelling 파트는 dynain에 포함되지 않습니다.
 
