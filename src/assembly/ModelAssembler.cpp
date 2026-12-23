@@ -19690,6 +19690,12 @@ static int ld_resolvePid(const std::vector<std::string>& rawLines,
     return 0;
 }
 
+// 위가 파트를 못 찾은 까닭 — load 의 글과 같다(boundary · rbe 는 예전에 보통 줄로만 적어 `[ERROR]` 줄이 비었다 · 2026-12-23)
+static std::string ld_noPartWhy(const std::string& partName) {
+    return "파트를 찾지 못했다 — " + (partName.empty() ? std::string("part 가 없다(또는 0 이하의 번호)") : "제목에 「" + partName + "」 가 든 *PART 가 주 덱에 없다") +
+           ". 출력 파일을 쓰지 않았습니다";
+}
+
 // Find max *DEFINE_CURVE ID
 // ⚠ **`_TITLE` 을 건너뛰어야 한다**(`ld_findMaxSetSegmentId` 와 같은 맹점이었다, 2026-10-16). 제목줄을
 // LCID 줄로 읽어 `*DEFINE_CURVE_TITLE` 의 LCID 를 못 셌다 — 새 곡선이 그 번호를 **다시** 냈다(재현: 덱의
@@ -21101,22 +21107,38 @@ bool ModelAssembler::applyBoundary(const BoundaryOperation& op) {
         return true;
     }
 
+    // `dof` 없이 칸(dofx … dofrz)만 적은 항목은 dof: custom 이다(2026-12-23 — 예전엔 기본값 all 이 이겨 여섯을 모두 고정했다 · rc 0 · 경고 없음)
+    std::vector<BoundaryCase> cases = op.boundaries;
+    for (auto& c : cases) if (!c.dofWritten && c.dofCells) c.dof = "custom";
+
     // select 는 세 값뿐이다 — 아래 분기가 'set' 만 갈라내고 나머지를 전부 direction 으로 흘려서
     // 오타가 조용히 direction 으로 돌던 것을 막는다(D1, 단독 load 와 같은 규칙). 'all' 은 help·문서가
     // 계속 안내해 온 값이므로 그 뜻대로('파트 노출면 전체') 정식으로 받는다.
-    for (size_t i = 0; i < op.boundaries.size(); ++i) {
-        const std::string& sel = op.boundaries[i].select;
+    for (size_t i = 0; i < cases.size(); ++i) {
+        const std::string& sel = cases[i].select;
         if (sel != "direction" && sel != "all" && sel != "set") {
             errorMessage_ = "boundary: boundaries[" + std::to_string(i) +
                             "]: unsupported select '" + sel + "' (allowed: direction, all, set)";
             return false;
         }
         int dof[6];
-        if (!bc_resolveDof(op.boundaries[i], dof)) {
-            errorMessage_ = "boundary: boundaries[" + std::to_string(i) + "]: unsupported dof '" + op.boundaries[i].dof +
+        if (!bc_resolveDof(cases[i], dof)) {
+            errorMessage_ = "boundary: boundaries[" + std::to_string(i) + "]: unsupported dof '" + cases[i].dof +
                             "' (allowed: all, xyz, xy, xz, yz, x, y, z, rx, ry, rz, custom) — 출력 파일을 쓰지 않았습니다";
             return false;
         }
+        // 낱말과 어긋나는 칸은 쓰지 않는다 — 그렇다고 말한다 · 하나도 고정하지 않는 항목도(2026-12-23)
+        static const char* const cellName[6] = {"dofx", "dofy", "dofz", "dofrx", "dofry", "dofrz"};
+        const int cell[6] = {cases[i].dofx, cases[i].dofy, cases[i].dofz, cases[i].dofrx, cases[i].dofry, cases[i].dofrz};
+        std::string lost;
+        for (int k = 0; k < 6; ++k)
+            if (((cases[i].dofCells >> k) & 1) && cell[k] != dof[k]) lost += (lost.empty() ? "" : " · ") + std::string(cellName[k]) + ": " + std::to_string(cell[k]);
+        if (!lost.empty())
+            infoMessages.push_back("[WARN] [boundary] boundaries[" + std::to_string(i) + "]: dof: " + cases[i].dof + " 과 어긋나는 칸(" + lost +
+                                   ")은 쓰지 않았다 — 칸대로 고정하려면 dof: custom");
+        if (std::all_of(dof, dof + 6, [](int v) { return v == 0; }))
+            infoMessages.push_back("[WARN] [boundary] boundaries[" + std::to_string(i) + "]: 고정하는 자유도가 없다(dofx … dofrz 가 모두 0) — 아무것도 고정하지 않는 "
+                                   "*BOUNDARY_SPC_SET 을 썼다");
     }
 
     // 나뉜 파트는 인클루드 쪽 요소까지 얹은 메시에서 면을 고른다(2026-12-23 — 예전엔 주 덱의 것만 봐 자른 자리의 안쪽 면을 겉면으로 골랐다 · rc 0)
@@ -21133,11 +21155,11 @@ bool ModelAssembler::applyBoundary(const BoundaryOperation& op) {
     std::vector<std::string> insertBlocks;
     int bcCount = 0;
 
-    for (const auto& bc : op.boundaries) {
+    for (const auto& bc : cases) {
+        const std::string item = "boundary: boundaries[" + std::to_string(&bc - cases.data()) + "]: ";
         int pid = ld_resolvePid(rawLines_, bc.pid, bc.partName);
         if (pid <= 0) {
-            std::cout << "[boundary] ERROR: Cannot resolve part (pid="
-                      << bc.pid << " name='" << bc.partName << "')\n";
+            errorMessage_ = item + ld_noPartWhy(bc.partName);
             return false;
         }
 
@@ -21155,7 +21177,7 @@ bool ModelAssembler::applyBoundary(const BoundaryOperation& op) {
 
         if (bc.select == "set") {
             if (bc.setId <= 0) {
-                std::cout << "[boundary] ERROR: set_id required for select=set\n";
+                errorMessage_ = item + "select: set 에는 set_id(덱에 있는 *SET_NODE 번호)가 필요하다. 출력 파일을 쓰지 않았습니다";
                 return false;
             }
             usedSetId = bc.setId;
@@ -21399,10 +21421,10 @@ bool ModelAssembler::applyRbe(const RbeOperation& op) {
     int nodesCreated = 0;
 
     for (const auto& rc : op.constraints) {
+        const std::string item = "rbe: constraints[" + std::to_string(&rc - op.constraints.data()) + "]: ";
         int pid = ld_resolvePid(rawLines_, rc.pid, rc.partName);
         if (pid <= 0) {
-            std::cout << "[rbe] ERROR: Cannot resolve part (pid="
-                      << rc.pid << " name='" << rc.partName << "')\n";
+            errorMessage_ = item + ld_noPartWhy(rc.partName);
             return false;
         }
 
@@ -21421,7 +21443,7 @@ bool ModelAssembler::applyRbe(const RbeOperation& op) {
             double dir[3] = {rc.direction[0], rc.direction[1], rc.direction[2]};
             double dirMag = ld_mag(dir);
             if (dirMag < 1e-30) {
-                std::cout << "[rbe] ERROR: Zero direction vector for PID=" << pid << "\n";
+                errorMessage_ = item + "select: direction 에는 0 이 아닌 direction 이 필요하다(면 전체면 select: all). 출력 파일을 쓰지 않았습니다";
                 return false;
             }
             dir[0] /= dirMag; dir[1] /= dirMag; dir[2] /= dirMag;
