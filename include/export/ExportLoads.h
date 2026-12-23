@@ -127,7 +127,20 @@ struct WriterContext {
     std::vector<std::pair<std::string, std::vector<int>>> nsets;
     std::vector<std::string> elsets;
     std::function<std::string(int)> partName;
-    int type = 1, real = 1, mat = 1, maxNumber = 0;               // ANSYS — 아직 쓰지 않은 첫 번호 · 번호 칸의 상한
+    int type = 1, real = 1, mat = 1;                              // ANSYS — 아직 쓰지 않은 첫 번호
+    int maxNumber = 0;                                            // 대상의 번호 상한
+};
+// 덱에 없는 번호를 하나씩 — 가장 큰 번호의 다음부터, 상한에 닿은 뒤에는 아래의 빈 번호(used 는 그때 채운다)
+struct FreeNumber {
+    long long top;
+    int max, hole = 0;
+    std::unordered_set<int> used;
+    int next(const std::vector<int>& taken) {
+        if (top < max) return static_cast<int>(++top);
+        if (!hole) used.insert(taken.begin(), taken.end());
+        while (used.count(++hole)) {}
+        return hole;
+    }
 };
 std::string abaqusFace(const Elem& e, int face);                 // Abaqus 의 면 이름 — S1 ~ S6 · 셸은 SPOS · SNEG(-1 이면 빈 글자 — 양면)
 std::string abaqusLine(const std::string& line);                 // 256 글자를 넘는 키워드 줄은 쉼표 뒤에서 잇는다(UG 1.2.1) — 자료 줄 · 짧은 줄은 그대로

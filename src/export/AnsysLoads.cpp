@@ -22,10 +22,10 @@ public:
     AnsysParts out;
 
     explicit AnsysLoads(const WriterContext& c)
-        : m_(c.m), p_(c.plan), num_(c.num), max_(c.maxNumber), node_{*std::max_element(c.num.node.begin(), c.num.node.end()), 0, {}}, elem_{c.num.nextElem - 1, 0, {}}, type_(c.type), real_(c.real), mat_(c.mat) {
+        : m_(c.m), p_(c.plan), num_(c.num), node_{*std::max_element(c.num.node.begin(), c.num.node.end()), c.maxNumber}, elem_{c.num.nextElem - 1, c.maxNumber}, type_(c.type), real_(c.real), mat_(c.mat) {
         for (const auto& [name, ids] : c.nsets) names_.emplace(ids, name);
         for (const Vec3& x : p_.added) {
-            added_.push_back(fresh(node_, num_.node));
+            added_.push_back(node_.next(num_.node));
             out.nodes.push_back({added_.back(), x});
         }
         rigid();
@@ -45,9 +45,7 @@ private:
     const Model& m_;
     const LoadPlan& p_;
     const Numbering& num_;
-    const int max_;
-    struct Free { long long top; int hole; std::unordered_set<int> used; };     // 쓴 가장 큰 번호 · 상한에 닿은 뒤에는 아래의 빈 번호(used 는 그때 채운다)
-    Free node_, elem_;
+    FreeNumber node_, elem_;
     int type_, real_, mat_;
     std::vector<int> added_;
     std::map<std::vector<int>, std::string> names_;
@@ -57,12 +55,6 @@ private:
 
     void add(std::string l) { out.loads.push_back(std::move(l)); }
     int no(int key) const { return key < 0 ? added_[static_cast<size_t>(-key - 1)] : num_.nodeOf(m_, key); }
-    int fresh(Free& f, const std::vector<int>& taken) const {
-        if (f.top < max_) return static_cast<int>(++f.top);
-        if (!f.hole) f.used.insert(taken.begin(), taken.end());
-        while (f.used.count(++f.hole)) {}
-        return f.hole;
-    }
     // 절점 묶음의 컴포넌트 이름 — 같은 묶음이 이미 있으면 그 이름이다
     std::string set(const std::vector<int>& nodes, const std::string& name) {
         std::vector<int> ids;
@@ -86,7 +78,7 @@ private:
         return it.first->second;
     }
     void element(int mat, int type, int r, int shape, const std::vector<int>& nodes) {
-        AnsysElement e{mat, type, r, shape, fresh(elem_, num_.elem), {}};
+        AnsysElement e{mat, type, r, shape, elem_.next(num_.elem), {}};
         for (const int n : nodes) e.nodes.push_back(no(n));
         out.elements.push_back(std::move(e));
     }

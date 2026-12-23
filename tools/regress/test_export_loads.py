@@ -1364,6 +1364,16 @@ def section_l(binary, wd):
     text = m.text(rigid=(1,)).replace("*NODE\n", "*NODE\n%d,5.,5.,5.\n" % top_)
     o, rep = read(binary, wd, "ansys", text + MATS + mat_rigid() + endtim(1.))
     check("L-9 ★절점 번호가 상한에 닿은 덱 — 파일럿은 빈 번호를 받고 칸이 붙지 않는다", o.rigid and o.rigid[0]["ref"] not in o.rigid[0]["nodes"] and o.rigid[0]["ref"] < top_ and top_ in o.nodes, o.rigid)
+    m = Mesh()
+    for k in (1, 2):                                       # 강체 둘 — 상한 바로 아래라 앞의 것은 상한을, 뒤의 것은 빈 번호를 받는다
+        m.box(k, (0, 0, 2. * k))
+    text = m.text(rigid=(1, 2))
+    for t in ("abaqus", "ansys"):
+        for top, name in ((top_, "닿은"), (top_ - 1, "하나 모자란")):
+            o, rep = read(binary, wd, t, text.replace("*NODE\n", "*NODE\n%d,5.,5.,5.\n" % top) + MATS + mat_rigid() + endtim(1.))
+            ref = [r["ref"] for r in o.rigid]
+            check("L-9b ★%s — 상한에 %s 덱의 강체 둘: 기준 절점이 상한을 넘지 않고 서로 다른 빈 번호다" % (t, name), len(set(ref)) == 2 and (top == top_ or max(ref) == top_) and max(ref) <= top_ and
+                  top not in ref and not set(ref) & set(m.n) and all(r in o.nodes for r in ref) and top in o.nodes, (ref, sorted(o.nodes)[-3:]))
     # Mechanical 로 오지 않는 것 — 보고가 센다
     m = Mesh()
     a_, b_, p_ = m.box(1, (0, 0, 0)), m.box(2, (0, 0, 1.02)), m.plate(3, (0, 0, 2.2))

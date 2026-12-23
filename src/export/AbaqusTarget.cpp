@@ -231,6 +231,7 @@ std::string AbaqusWriter::plan(Ledger& led) {
     if (!mats_.plan.refuse.empty()) return mats_.plan.refuse;
     WriterContext c{m_, load_, num_, nsets_, {}, [&](int pid) { return safeName("P", pid, m_.parts.at(pid).title, kMaxName); }};
     for (const Group& g : groups_) if (std::find(c.elsets.begin(), c.elsets.end(), g.elset) == c.elsets.end()) c.elsets.push_back(g.elset);
+    c.maxNumber = kMaxNumber;
     loads_ = abaqusLoads(c);
     return std::string();
 }
