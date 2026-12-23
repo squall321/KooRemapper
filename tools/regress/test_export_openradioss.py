@@ -834,11 +834,10 @@ def variables(run):
     lets = par(("R mb", "1.5e-6"), ("I p", 101), ("R m", 9.5), ("I big", 123456789)) + ["*PARAMETER", "R mass_bat, 2.5e-6", "R t, 1.23456789012", "I thickness, 2"]
     quad = lambda head, *r: ["*NODE"] + [node(i + 501, c[0], c[1], 9) for i, c in enumerate(CUBE[:4])] + ["*PART", "s", f10(8, 8, 1), "*SECTION_SHELL", f10(8, 2), f10(1.0, 1.0, 1.0, 1.0), head] + list(r)
     MW, DW, TW, IW = (8, 8, 16, 8), (8, 8, 8, 8, 8, 16, 8, 16), (16,) * 5, (8,) * 10
-    disc = ["*PART", "d", f10(9, 9, 9), "*SECTION_DISCRETE", f10(9), f10(0.0), "*MAT_SPRING_ELASTIC", f10(9, 5.0)]
     rows = [("질량 — 이름보다 긴 값", "*ELEMENT_MASS", MW, (901, 5, "&mb", ""), ("1.5e-6", 2), []), ("질량 — 두 정수 칸에 걸친 이름", "*ELEMENT_MASS", MW, (901, 5, "&mass_bat", ""), ("2.5e-6", 2), []),
             ("질량 — 왼쪽 맞춤", "*ELEMENT_MASS", MW, (901, 5, "%-16s" % "&m", ""), ("9.5", 2), []), ("질량 — 가운데", "*ELEMENT_MASS", MW, (901, 5, "%-9s" % "&mass_bat", ""), ("2.5e-6", 2), []),
             ("질량 — 뒤 칸에 파트", "*ELEMENT_MASS", MW, (901, 5, "&mb", 1), ("1.5e-6", 2), []), ("파트의 질량", "*ELEMENT_MASS_PART", (8, 16, 16, 8), (1, "&mb", "", ""), ("1.5e-6", 1), []),
-            ("스프링의 배율", "*ELEMENT_DISCRETE", DW, (801, 9, 1, 101, 0, "&mb", 0, "0.0"), ("1.5e-6", 5), disc), ("스프링의 어긋남", "*ELEMENT_DISCRETE", DW, (801, 9, 1, 101, 0, "1.0", 0, "&mass_bat"), ("2.5e-6", 7), disc),
+            ("스프링의 배율", "*ELEMENT_DISCRETE", DW, (801, 1, 1, 101, 0, "&mb", 0, "0.0"), ("1.5e-6", 5), []), ("스프링의 어긋남", "*ELEMENT_DISCRETE", DW, (801, 1, 1, 101, 0, "1.0", 0, "&mass_bat"), ("2.5e-6", 7), []),
             ("솔리드의 PID", "*ELEMENT_SOLID", IW, (9, "&p", *range(1, 9)), ("101", 1), ["*PART", "p", f10(101, 1, 1)]), ("솔리드의 PID — 왼쪽 맞춤", "*ELEMENT_SOLID", IW, (9, "%-8s" % "&p", *range(1, 9)), ("101", 1), ["*PART", "p", f10(101, 1, 1)])]
     for name, kw, w, cells_, (want, at), more in rows:
         rc, o, _ = run(TWO + lets + more + [kw, row(w, *cells_)])
@@ -957,6 +956,8 @@ def undefined(run):
     check("★대신할 값이 정의 없는 변수면 쓰지 않는다(rc 1)", rc == 1 and o is None and "파트 1(*MAT_PIECEWISE" in rep["error"] and "&nope" in rep["error"], (rc, rep.get("error")))
     rc, o, _ = run(BASE + ["*MAT_ELASTIC", f10(5, "7.85E-09", "&nope", 0.3)])
     check("쓰는 요소가 없는 재질은 뺄 뿐이다", rc == 3 and len(o.of("*MAT_ELASTIC")) == 1 and run.cls("*MAT_ELASTIC", 1) == "dropped" and NO in run.why("*MAT_ELASTIC", 1), run.why("*MAT_ELASTIC", 1))
+    rc, o, _ = run(TWO + ["*ELEMENT_DISCRETE", el(801, 9, 1, 101), "*PART", "d", f10(9, 9, 9), "*SECTION_DISCRETE", f10(9), f10(0.0), "*MAT_SPRING_ELASTIC", f10(9, 5.0)])
+    check("★스프링의 재질을 빼고 파트만 남긴 파일을 쓰지 않는다(starter 오류 178 · 179)", rc == 1 and o is None or o is not None and "*MAT_SPRING_ELASTIC" in o.keys(), (rc, o and o.keys()))
     rc, o, _ = run(base + ["*MAT_ORIENTED_CRACK", f10(1, "7.85E-09", "2.10E+05", 0.3, "&nope")])
     check("받지 못하는 재질의 다른 칸이면 앞처럼 탄성으로 대신하고 이름을 말한다", rc == 3 and len(o.of("*MAT_ELASTIC")) == 1 and "&nope" in run.why("*MAT_ORIENTED_CRACK"), run.why("*MAT_ORIENTED_CRACK"))
     # 뺀 곡선을 쓰는 재질과 표 — 남기면 starter 가 멈춘다(오류 2000 — 재 봄)

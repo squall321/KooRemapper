@@ -1323,7 +1323,7 @@ std::string OrWriter::plan(Ledger& led) {
         const size_t b = static_cast<size_t>(material(mid)->block);
         const auto& e = led.entries()[b];
         return !undefined_.count(b) && e.rule && (e.rule->cls == Cls::Exact || e.rule->cls == Cls::Approx);
-    }, false, [&](int mid) {
+    }, true, [&](int mid) {
         const Material& k = *material(mid);
         const auto u = undefined_.find(static_cast<size_t>(k.block));
         return k.noElastic + (k.noElastic.empty() || u == undefined_.end() ? std::string() : " · " + undefinedWhy(u->second));
