@@ -982,7 +982,7 @@ LS-DYNA 는 카드의 0 을 「기본값」 으로 읽습니다. 이 전 판은 
 이제 칸에 적은 글자를 다시 읽어 준 값과 다르면 값을 지키는 표기(`4.7619e-05`)로 바꿉니다.
 
 - **글자가 바뀌지 않는 덱** — 예전 글자가 같은 값이면 그 글자 그대로입니다. 셈한 값(힘 ÷ 넓이 · 섞은 E · 셈한 DT0)은 예전 글자가 0.1 % 안이면 그대로입니다. 그보다
-  어긋나던 값은 바뀝니다(100 N ÷ 10500 mm² 는 0.0095 → 0.00952381).
+  어긋나던 값은 바뀝니다(100 N ÷ 10500 mm² 는 0.0095 → 0.00952381). `battery` 접촉의 SOFSCL 만 1 % 안이면 그대로입니다.
 - **고친 자리** — `load` 의 SF · `implicit` 의 DT0 · DCTOL · ECTOL · 안정화 SCALE · `endtime` · `relax` 의 DRTOL · DRFCTR · DRTERM · TSSFDR · EDTTL · `modal` 의 CENTER ·
   LFTEND · RHTEND · `stabilize` 의 WRPANG · TSSFAC · QH · XPENE · Q1 · Q2 · `optimize` 의 TSSFAC · `merge` 의 E · PR · `ale` 의 PFAC · 점화 좌표 · LT · `disconnect`(mefem)의
   EPPF · `restack` 의 셸 두께와 초기 변형률 · `iga` 의 매개변수 · `cclip` 의 E · PR · `refshell` 의 두께 · E · `battery` 의 물성 · 접촉 · 이완 · 압력 · 변형률 칸.
