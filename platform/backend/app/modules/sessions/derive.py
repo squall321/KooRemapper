@@ -8,7 +8,8 @@
 - 6 — 파생 세션의 주인 · 보이기는 앞 세션 그대로이고(서비스 계정이 지어도 주인은 앞 세션 주인 · 지은 신원은 derived_from.by 감사 칸),
   task_key 는 앞 세션 것을, dev_rev 는 부른 쪽이 준 값이 있으면 그것을 없으면 앞 세션 것을 물려받으며, 인클루드 덱은 적용 뒤 펼친 한 파일을
   입력 덱으로 두고 원래 닫힘은 carryover 종류로 남긴다. review 가 남은 파생은 derived_from.state = draft 로 표시하고 auto_changes 줄에 그 표시를
-  싣는다 · 같은 개정에 파생 세션이 여럿이면 계보의 머리(가장 늦은 final)를 다음 판의 원천으로 알려 준다.
+  싣는다 · 같은 개정에 파생 세션이 여럿이면 계보의 머리(가장 늦은 final)를 다음 판의 원천으로 알려 준다. 새 파트가 덱에 안 들어간 파생도
+  draft 다 — 닮은 옛 파트를 앞 덱이 일부러 지운 것만 final 이다(사용자 결정 12-23 — plan_state).
 - 8 — 요약은 1,500 자를 지키고 거절은 낱말별로 접는다({낱말: {수, 앞 PID 다섯}}) — 줄 목록은 view="refusals" 쪽 보기(20 줄 + next_cursor ·
   한 줄 120 자)로 따로 준다.
 
@@ -40,7 +41,7 @@ from sqlalchemy import func, or_, select, text
 from app.config import settings
 from app.models import Job, Session, SessionFile, User
 from app.modules.auto import services as auto_svc
-from app.modules.sessions.schemas import public_origin
+from app.modules.sessions.schemas import kind_of, public_origin
 from app.runner import catalog
 from app.shared import storage
 from app.shared import visibility as vis
@@ -126,10 +127,20 @@ def read_plan(raw: bytes) -> dict:
     return plan
 
 
+def left_out(plan: dict) -> list[dict]:
+    """덱에 넣지 않은 새 파트 줄(added[]) — 지은 조각(fragment.ok)이 없는 것 전부. 까닭은 가리지 않는다."""
+    rows = plan.get("added") if isinstance(plan.get("added"), list) else []
+    return [a for a in rows if isinstance(a, dict) and not (isinstance(a.get("fragment"), dict) and a["fragment"].get("ok") is True)]
+
+
 def plan_state(plan: dict) -> str:
-    """review 줄이 하나라도 있으면 draft · 없으면 final(결정 6 · 계약 v1.7 §1 — forks A1 (가))."""
+    """review 줄이 하나라도 있거나 새 파트가 덱에 안 들어갔으면 draft · 없으면 final(결정 6 · 계약 v1.7 §1 — forks A1 (가) · 새 파트는 사용자
+    결정 12-23). 닮은 옛 파트를 앞 덱이 일부러 지운 새 파트(suggestion.removed_in_deck)는 같은 간소화라 빠져도 final 이다."""
     rows = plan.get("parts") if isinstance(plan.get("parts"), list) else []
-    return "draft" if any(isinstance(r, dict) and r.get("action") == "review" for r in rows) else "final"
+    if any(isinstance(r, dict) and r.get("action") == "review" for r in rows):
+        return "draft"
+    same = lambda a: isinstance(a.get("suggestion"), dict) and a["suggestion"].get("removed_in_deck") is True
+    return "final" if all(same(a) for a in left_out(plan)) else "draft"
 
 
 def plan_includes(plan: dict) -> list[dict]:
@@ -383,7 +394,7 @@ async def derive(db, user: User, prior_id: str, plan_part: Part, parts: list[Par
                       storage_path=storage.session_rel_dir(owner_id, sid), visibility=prior.visibility,
                       task_key=prior.task_key, dev_rev=dev_rev or prior.dev_rev, linked_cad=cad,
                       derived_from={"session_id": prior_sid, "plan_key": pk, "step_forge_project": new_project_of(plan),
-                                    "at": now_iso(), "by": user.email, "state": plan_state(plan)})
+                                    "at": now_iso(), "by": user.email, "state": plan_state(plan), "kind": KIND})
         db.add(row)
         await db.flush()
         for f in [deck, *incs]:
@@ -584,8 +595,9 @@ def summarize(report: dict | None, plan: dict | None, *, plan_key: str, budget: 
     counts = _counts(rows, "action")
     if added:
         counts["add"] = len(added)
+    out_parts = {"left_out": len(left_out(plan))} if added else {}        # 덱에 넣지 않은 새 파트 수(사용자 결정 12-23) — 새 파트가 없으면 싣지 않는다
     if report is None:
-        return _trim({"plan_key": plan_key, "counts": counts, "report": None, "truncated": False, "next_cursor": None}, budget)
+        return _trim({"plan_key": plan_key, "counts": counts, **out_parts, "report": None, "truncated": False, "next_cursor": None}, budget)
     parts = report.get("parts") if isinstance(report.get("parts"), list) else []
     rep_added = report.get("added") if isinstance(report.get("added"), list) else []
     results = _counts([*parts, *rep_added], "result")
@@ -594,7 +606,7 @@ def summarize(report: dict | None, plan: dict | None, *, plan_key: str, budget: 
     deck = report.get("deck") if isinstance(report.get("deck"), dict) else {}
     out = {"plan_key": plan_key, "ok": bool(report.get("ok")), "output_written": bool(report.get("output_written")),
            "deck": {"sha256_in": deck.get("sha256_in"), "sha256_out": deck.get("sha256_out")},
-           "counts": counts, "results": results,
+           "counts": counts, **out_parts, "results": results,
            "refusals": fold(report.get("problems")), "warnings": fold(report.get("warnings")),
            "quality": {"inverted": inv, "flipped": flip}, "shift": report.get("shift"),
            "touches_changed": len(report.get("touches_changed") or []), "truncated": False, "next_cursor": None}
@@ -715,7 +727,7 @@ async def head_of(db, prior_id: str, project: str | None) -> str | None:
 def _child_row(s: Session, job: Job | None, head: str | None) -> dict:
     d = s.derived_from or {}
     return {"session_id": s.id, "name": s.name, "plan_key": d.get("plan_key"), "state": d.get("state"),
-            "step_forge_project": d.get("step_forge_project"), "at": d.get("at"),
+            "step_forge_project": d.get("step_forge_project"), "at": d.get("at"), **kind_of(d),
             "job_state": (job_view(job) or {}).get("state"), "head": s.id == head}
 
 

@@ -11,6 +11,11 @@ def public_origin(d: dict | None) -> dict | None:
     return {k: v for k, v in d.items() if k != "by"} if isinstance(d, dict) else None
 
 
+def kind_of(d: dict) -> dict:
+    """파생 종류 칸 — carryover(이월) · variant(일괄 후보를 올린 세션). 칸이 생기기 전(12-23)에 지은 파생에는 지어내지 않고 뺀다."""
+    return {"kind": d["kind"]} if d.get("kind") else {}
+
+
 class SessionCreate(BaseModel):
     name: str = Field(min_length=1, max_length=255)
     description: str | None = None
@@ -115,7 +120,7 @@ class SessionRead(BaseModel):
     linked_cad: dict | None = None
     task_key: str | None = None
     dev_rev: str | None = None
-    # 계보 — 이월로 지은 파생 세션이면 {session_id, plan_key, step_forge_project, at, state}(DF-RL1 · 지은 사람 by 는 DB 에만) + 인클루드 덱이면 flatten_job_id, 아니면 null
+    # 계보 — 파생 세션이면 {session_id, plan_key, step_forge_project, at, state, kind(carryover · variant)}(DF-RL1 · by 는 DB 에만) + 인클루드 덱이면 flatten_job_id, 아니면 null
     derived_from: dict | None = None
     created_at: datetime
     updated_at: datetime

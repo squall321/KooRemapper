@@ -9105,6 +9105,8 @@ CAD 개정에 새로 생긴 파트는 덱의 어느 접촉에도 들지 않은 �
 - 보고 — `added[].contacts{like_pid · distance(닮음 거리 — 싣기만 한다) · covered_by_all · inherited[] · inheritable[] · review[{what · id · line · file · other · keyword · why}]}`. `inherited` · `inheritable`
   줄은 `from`(원본 CID · ID 카드가 없으면 null) · `to`(새 CID) · `type` · `other` · `other_type` · `how` · `set` · `new_set` · `gap_mm` · `line` · `file` 이다. 거절된 계획은 `inherited` 가 비고 목록이
   `inheritable` 에 있다. 파생 요약(`session_lineage`)에는 `contacts{inherited, review}` 수만 싣는다. 조각이 없는 새 파트 줄에는 칸이 없다.
+- 조각이 없는 새 파트(`fragment: null`)는 덱에 넣지 않고 `result: skipped` 로 적는다. 플랫폼은 그 수를 파생 요약의 `left_out` 에 싣고 파생을 초안(`draft`)으로 둔다 — 사람이 보기 전에는
+  자동 파이프라인이 해석하지 않는다. 닮은 옛 파트를 앞 덱이 일부러 지운 줄(`suggestion.removed_in_deck: true`)만 빠져도 확정(`final`)이다(사용자 결정 2026-12-23).
 
 ### 52.12 새 파트의 초기 속도 — `new_part_velocity: report | inherit`(사용자 결정 2026-12-23)
 

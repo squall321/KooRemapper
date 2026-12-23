@@ -69,6 +69,18 @@ describe('새 파트의 접촉', () => {
     expect(document.body.textContent).toContain('물려받은 접촉 0 · 사람이 볼 것 1')
   })
 
+  it('덱에 넣지 않은 새 파트가 있으면 그 수를 말하고, 없으면 말하지 않는다', async () => {
+    const d = derived(0)
+    lineage.mockResolvedValue({ ...d, summary: { ...d.summary, left_out: 2 } })
+    show()
+    await waitFor(() => expect(document.body.textContent).toContain('덱에 넣지 않은 새 파트 2개'))
+    cleanup()
+    lineage.mockResolvedValue({ ...d, summary: { ...d.summary, left_out: 0 } })
+    show()
+    await waitFor(() => expect(document.body.textContent).toContain('계획 줄 — add 1'))
+    expect(document.body.textContent).not.toContain('덱에 넣지 않은 새 파트')
+  })
+
   it('초기 속도 — 걸었으면 이웃과 세트를, 걸지 않았으면 까닭을 보인다', async () => {
     lineage.mockResolvedValue(derived(0))
     const r = report('report', {})
