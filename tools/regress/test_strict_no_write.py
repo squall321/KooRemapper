@@ -16,7 +16,8 @@
   N-4 pid_refs: warn + 플래그 — 오늘과 같다(rc 0 · 덱 씀)
   N-5 못 옮긴 자리가 없는 덱 + 플래그 — rc 0 · 덱이 플래그 없는 산출과 바이트로 같다
   N-6 `strict_no_write: maybe` — rc 1(참 · 거짓으로 못 읽는다) · 덱 없음
-  assemble 은 squeeze(초기응력 → .dynain) 뒤에 restack 을 두어 dynain 도 안 쓰는지 본다.
+  assemble 은 restack 뒤에 다른 파트의 squeeze(초기응력 → .dynain)를 두어 dynain 도 안 쓰는지 본다(같은 파트를 squeeze → restack 하면
+  응력을 낸 요소가 지워져 rc 1 이다 — 2026-12-23).
   S-1 ★assemble 의 곁 파일(2026-12-03 · D18 사용자 결정 「이번 실행이 쓴 것은 지운다」) — restack 앞에 warpage 진단 셋(debug_prefix
       dbg/warp — 없는 폴더를 만든다)과 battery 덱(*INCLUDE)을 두고 --strict-no-write 로 멈추면 이 실행이 쓴 셋 · 덱 · 만든 폴더를 지우고
       「지움: …」 목록을 낸다(예전엔 남았다). 실행 전부터 있던 곁 파일(미리 둔 battery 덱)은 지우지 않고 「남김: …」. 마지막 줄은
@@ -371,11 +372,11 @@ def main():
         case(binary, root, "merge", mg_prep, "merge", mg_yaml, "mg")
         clean_case(binary, root, "merge", lambda d: mg_prep(d, ""), "merge", mg_yaml, "mg")
 
-        # ── assemble — squeeze(→ .dynain) 뒤에 restack ──
+        # ── assemble — restack 뒤에 다른 파트의 squeeze(→ .dynain) ──
         def as_yaml(extra, out, warn=False):
             layers = RESTACK_YAML.split("layers:\n", 1)[1]
-            return ("base_model: m.k\noutput: %s\n%soperations:\n  - type: squeeze\n    target_pid: 1\n    eps_z: -0.01\n"
-                    "  - type: restack\n    target_pid: 1\n    direction: z\n%s    layers:\n%s"
+            return ("base_model: m.k\noutput: %s\n%soperations:\n  - type: restack\n    target_pid: 1\n    direction: z\n%s    layers:\n%s"
+                    "  - type: squeeze\n    target_pid: 2\n    eps_z: -0.01\n"
                     "material:\n  E: 210000.0\n  nu: 0.3\n"
                     % (out, extra, "    pid_refs: warn\n" if warn else "",
                        "".join("    " + l + "\n" for l in layers.rstrip("\n").split("\n"))))
