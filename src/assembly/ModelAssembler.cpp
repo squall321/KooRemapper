@@ -1769,6 +1769,38 @@ bool ModelAssembler::applyReplace(const ReplaceOperation& op, double E, double n
     return true;
 }
 
+// 상세 덱의 두 줄 솔리드 카드 가운데 절점이 여덟보다 많은데 리더가 8 절점 육면체로 담은 것 — 그 파트의 *SECTION_SOLID 가 덱에 없으면 리더가 절점 수를 모른다.
+// 그런 카드가 있으면 까닭, 없으면 빈 글(2026-12-23 — 예전엔 10 절점 사면체를 뒤집힌 육면체로 넣고 rc 0)
+static std::string rp_longCardsReadAsHex(const std::string& path, const Mesh& mesh) {
+    std::vector<std::string> lines;
+    std::ifstream in(path);
+    for (std::string l; std::getline(in, l);) lines.push_back(l);
+    const int deckFw = deckFieldWidth(lines);
+    int fw = 0, count = 0, eid = 0, pid = 0, firstEid = 0, firstPid = 0;   // fw 0 — 솔리드 블록 밖
+    bool nodesNext = false;
+    for (const auto& l : lines) {
+        if (deckscan::isKeywordLine(l)) {
+            const std::string kw = deckscan::kwBare(deckscan::keywordToken(l));
+            fw = kw == "*ELEMENT_SOLID" || kw == "*ELEMENT_SOLID_TITLE" ? keywordFieldWidth(l, deckFw) : 0;
+            nodesNext = false;
+            continue;
+        }
+        if (fw == 0 || l[0] == '$' || deckscan::trim(l).empty()) continue;
+        const auto f = deckscan::cardFields(l, fw);
+        if (!nodesNext) {
+            eid = deckscan::fieldInt(f, 0);
+            pid = deckscan::fieldInt(f, 1);
+            nodesNext = deckscan::fieldInt(f, 2) == 0;   // EID PID 뿐인 줄 — 다음 줄이 절점이다
+            continue;
+        }
+        nodesNext = false;
+        if (deckscan::fieldInt(f, 8) == 0 || mesh.partSolidElform.count(pid) || mesh.solidAllNodes.count(eid) || !mesh.elements.count(eid)) continue;
+        if (++count == 1) { firstEid = eid; firstPid = pid; }
+    }
+    return count == 0 ? std::string() : "절점이 여덟보다 많은 솔리드 카드가 " + std::to_string(count) + " 장(첫 EID " + std::to_string(firstEid) + ") 있는데 PID " +
+           std::to_string(firstPid) + " 의 *SECTION_SOLID 가 그 파일에 없어 몇 절점 요소인지 모른다 — *PART 와 *SECTION_SOLID(10 절점 사면체면 ELFORM 16)를 넣으십시오";
+}
+
 bool ModelAssembler::applyReplaceImpl(const ReplaceOperation& op, double E, double nu,
                                       const std::string& configDir) {
     // Resolve paths relative to config directory
@@ -1899,6 +1931,10 @@ bool ModelAssembler::applyReplaceImpl(const ReplaceOperation& op, double E, doub
         errorMessage_ = "Failed to load detail flat mesh: " + std::string(e.what());
         return false;
     }
+    if (const std::string why = rp_longCardsReadAsHex(detailFlatPath, flatMesh); !why.empty()) {
+        errorMessage_ = "replace: 상세 메시(" + op.detailFlat + ") — " + why + ". 출력 파일을 쓰지 않았습니다";
+        return false;
+    }
 
     // 3.5 Pre-map mirror of detail flat (about its bbox center). Matches the
     //     standalone `map` command's --flip-input-{x,y,z} semantics: use to
@@ -1999,10 +2035,12 @@ bool ModelAssembler::applyReplaceImpl(const ReplaceOperation& op, double E, doub
     int nodeIdOffset = maxNodeId_;
     int elemIdOffset = maxElementId_;
 
-    // Build old→new node ID map
+    // Build old→new node ID map — 새 번호의 최대를 커서에 올린다(8 에서). 상세 덱의 번호는 1 부터가 아닐 수 있다
     std::map<int, int> nodeRenumber;
+    int newMaxNode = nodeIdOffset, newMaxElem = elemIdOffset;
     for (const auto& [oldId, node] : mappedMesh.nodes) {
         nodeRenumber[oldId] = oldId + nodeIdOffset;
+        newMaxNode = std::max(newMaxNode, oldId + nodeIdOffset);
     }
 
     // Add nodes
@@ -2016,6 +2054,7 @@ bool ModelAssembler::applyReplaceImpl(const ReplaceOperation& op, double E, doub
     for (const auto& [oldId, elem] : mappedMesh.elements) {
         AddedElement ae;
         ae.id = oldId + elemIdOffset;
+        newMaxElem = std::max(newMaxElem, ae.id);
         ae.pid = op.targetPid;
         ae.type = elem.type;
         for (int i = 0; i < 8; ++i) {
@@ -2086,9 +2125,9 @@ bool ModelAssembler::applyReplaceImpl(const ReplaceOperation& op, double E, doub
             std::to_string(prestressResult.validElements) + " elements");
     }
 
-    // 8. Update max IDs
-    maxNodeId_ = nodeIdOffset + static_cast<int>(mappedMesh.getNodeCount());
-    maxElementId_ = elemIdOffset + static_cast<int>(mappedMesh.getElementCount());
+    // 8. Update max IDs — 낸 번호의 최대(예전엔 개수만큼만 올려, 번호가 1 부터가 아닌 상세 덱 뒤의 op 이 같은 번호를 다시 냈다 · 2026-12-23)
+    maxNodeId_ = newMaxNode;
+    maxElementId_ = newMaxElem;
 
     replacedParts_++;
 
@@ -7250,6 +7289,16 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
             const std::string kw = deckscan::kwBare(deckscan::keywordToken(rawLine));   // 접미사 · 꼬리글을 뗀 이름(예전엔 그런 줄을 못 찾아 둘째 카드를 더했다)
             if (kw == "*CONTROL_DYNAMIC_RELAXATION") hasDR = true;
             if (kw == "*CONTROL_TERMINATION") hasTermination = true;
+        }
+        if (hasDR) {   // 이완을 끄는 카드면 켠다 — ENDTIM 0 인 덱이라 그대로 두면 아무것도 돌지 않는다(2026-12-23 — 예전엔 그대로 뒀다). 다른 칸은 그대로다
+            int w = 10;
+            const int c = kw_ensureCard(rawLines_, "*CONTROL_DYNAMIC_RELAXATION", w);
+            const std::string flag = c < 0 ? std::string("1") : kw_trim(kw_cardCell(rawLines_[c], w, 7));
+            const int v = flag.empty() || flag[0] == '&' ? 0 : std::atoi(flag.c_str());
+            if (flag[0] != '&' && (v == 0 || v == -999)) {
+                rawLines_[c] = kw_setField(rawLines_[c], 7 * w, w, "1");
+                infoMessages.push_back("[WARN] dynamic_relaxation: 덱의 *CONTROL_DYNAMIC_RELAXATION 이 이완을 끄고 있어(IDRFLG " + (flag.empty() ? "빈 칸" : flag) + ") 1 로 바꿨다");
+            }
         }
     }
 
@@ -18104,6 +18153,7 @@ bool ModelAssembler::applyMatdb(const MatdbOperation& op, const std::string& con
                 partDataLineByTitle.emplace(p.title, p.row);
                 pickedAt[p.row] = p;
             }
+        std::vector<int> untitled;   // 제목이 빈 파트 — match_part 가 볼 글이 없다
         for (size_t i = 0; want.empty() && i < rawLines_.size(); ++i) {
             std::string u = mw_upper(mw_trim(rawLines_[i]));
             if (!deckscan::isKeywordLine(rawLines_[i]) || u.find("*PART") != 0 || u.find("*PART_CONTACT") == 0) continue;   // 1열 규칙(3차 7판)
@@ -18136,11 +18186,19 @@ bool ModelAssembler::applyMatdb(const MatdbOperation& op, const std::string& con
                         if (partMid > 0)
                             midPartNames[partMid].push_back(title);
                         partDataLineByTitle.emplace(title, j);   // 제목이 같아도 모두(2026-12-23 — 예전엔 마지막 파트만 남겨 앞 파트가 옛 재질로 남았다)
+                    } else if (hasTitle) {
+                        untitled.push_back(deckscan::fieldInt(deckscan::cardFields(dataLine, mw_cardW(rawLines_, 0)), 0));
                     }
                 }
                 ++j;
             }
             if (j > i + 1) i = j - 1; // advance outer loop past processed lines
+        }
+        if (!untitled.empty() && std::any_of(op.rules.begin(), op.rules.end(), [](const auto& r) { return !r.matchPart.empty(); })) {
+            std::string who;
+            for (size_t k = 0; k < untitled.size() && k < 5; ++k) who += (k ? ", " : "") + std::to_string(untitled[k]);
+            infoMessages.push_back("[WARN] [matdb] 제목이 빈 파트 " + std::to_string(untitled.size()) + " 개(PID " + who + (untitled.size() > 5 ? " …" : "") +
+                                   ")는 match_part 로 고르지 않았다 — *PART 에 제목을 적거나 target_pid(s) 로 고르십시오");
         }
         // Attach part titles to MAT blocks
         for (auto& blk : matBlocks) {
@@ -19048,19 +19106,46 @@ static std::vector<std::array<int,4>> ld_segmentSetFaces(const std::vector<SetDe
     return m.resolved ? m.segments : std::vector<std::array<int,4>>{};
 }
 
-// select: tied 가 고른 것 — 세그먼트 세트의 면이거나, 접촉이 파트(· 파트 세트 · 전체)로 걸려 그 파트의 겉면
+// select: tied 가 고른 것 — 세그먼트 세트의 면 가운데 이 파트의 것이거나, 접촉이 파트(· 파트 세트 · 전체)로 걸려 그 파트의 겉면
 struct LdTied {
     bool hit = false;         // 맞는 tied 접촉이 있다
     bool partBased = false;
     std::vector<std::array<int,4>> faces;
+    std::vector<std::array<int,4>> others;   // 두 세트에 있으나 이 파트의 것이 아닌 면 — 하중을 걸지 않는다
     std::string why;          // 못 고른 까닭
 };
+
+// 세그먼트 가운데 파트 pid 의 면인 것의 열쇠(`topo::faceKey`) — 이 파트 요소의 면이거나, 어느 요소의 면도 아니면서(요소의 면을 나눠 적은 세트) 절점이
+// 모두 이 파트의 것
+static std::set<std::array<int,4>> ld_faceKeysOfPart(const KooRemapper::Mesh& mesh, const std::vector<std::array<int,4>>& faces, int pid) {
+    std::map<std::array<int,4>, int> owner;   // 0 어느 요소의 면도 아니다 · 1 다른 파트의 면 · 2 이 파트의 면
+    for (const auto& f : faces) owner.emplace(topo::faceKey(f), 0);
+    std::set<int> partNodes;
+    for (const auto& [eid, elem] : mesh.getElements()) {
+        const bool mine = elem.partId == pid;
+        for (int fi : elem.getValidFaceIndices()) {
+            const auto fn = elem.getFaceNodeIds(fi);
+            const auto key = topo::faceKey({fn[0], fn[1], fn[2], fn[3]});
+            if (mine) partNodes.insert(key.begin(), key.end());
+            const auto it = owner.find(key);
+            if (it != owner.end()) it->second = std::max(it->second, mine ? 2 : 1);
+        }
+    }
+    partNodes.insert(0);   // 삼각 면 열쇠의 남는 칸
+    std::set<std::array<int,4>> own;
+    for (const auto& [key, o] : owner)
+        if (o == 2 || (o == 0 && std::all_of(key.begin(), key.end(), [&](int n) { return partNodes.count(n) > 0; }))) own.insert(key);
+    return own;
+}
 
 // 파트 pid 의 tied 접촉(contactId 를 주면 그 접촉 하나 — ID 카드의 CID, 그 CID 가 없으면 덱에서 몇째 *CONTACT 인가)을 정본 접촉 파서로 찾는다.
 // ⚠ 예전엔 여기서 직접 10 칸씩 잘라 `_MPP` 의 MPP 카드를 Card 1 로 읽고, LONG · `+` · 콤마 카드의 SSID 를 못 읽고, SURFATYP 2(파트 세트) 번호를
 //   세그먼트 세트로 찾았다 — 면 0 개인 하중을 rc 0 으로 냈다(2026-12-22)
-static LdTied ld_tiedFaces(const std::vector<ContactDef>& contacts, const std::vector<SetDef>& sets, int pid, int contactId) {
+// ★세그먼트 세트로 걸린 접촉도 이 파트 쪽 면만 준다(2026-12-23 · 사용자 결정 「제 파트 쪽만」) — 예전엔 맞붙은 두 세트의 면을 다 줘 압력의 합이 0 이었다
+static LdTied ld_tiedFaces(const std::vector<ContactDef>& contacts, const std::vector<SetDef>& sets, const KooRemapper::Mesh& mesh, int pid, int contactId) {
     LdTied r;
+    struct Side { int sid; const char* name; std::vector<std::array<int,4>> faces; };
+    std::vector<Side> sides;   // 세그먼트 세트로 걸린 쪽들
     const ContactDef* one = nullptr;
     if (contactId > 0) {
         for (const auto& c : contacts) if (c.idCid == contactId) { one = &c; break; }
@@ -19095,10 +19180,25 @@ static LdTied ld_tiedFaces(const std::vector<ContactDef>& contacts, const std::v
             }
             if (part[0] || part[1]) continue;   // 다른 쪽이 이 파트다 — 상대 면에는 걸지 않는다
             std::string why;
-            const auto f = ld_segmentSetFaces(sets, id[s], why);
-            r.faces.insert(r.faces.end(), f.begin(), f.end());
-            if (!f.empty()) r.hit = true;
-            else r.why += side + why;
+            auto f = ld_segmentSetFaces(sets, id[s], why);
+            if (f.empty()) r.why += side + why;
+            else sides.push_back({id[s], s == 0 ? "SURFA " : "SURFB ", std::move(f)});
+        }
+    }
+    if (!sides.empty()) {
+        std::vector<std::array<int,4>> all;
+        for (const auto& s : sides) all.insert(all.end(), s.faces.begin(), s.faces.end());
+        const auto own = ld_faceKeysOfPart(mesh, all, pid);
+        std::set<std::array<int,4>> taken;   // 같은 면이 두 세트 · 두 접촉에 있어도 하중은 한 번이다
+        for (const auto& s : sides) {
+            bool any = false;
+            for (const auto& f : s.faces) {
+                const auto key = topo::faceKey(f);
+                if (own.count(key) == 0) { r.others.push_back(f); continue; }
+                any = r.hit = true;
+                if (taken.insert(key).second) r.faces.push_back(f);
+            }
+            if (!any) r.why += std::string(r.why.empty() ? "" : " · ") + s.name + "세그먼트 세트 " + std::to_string(s.sid) + " 에 파트 " + std::to_string(pid) + " 의 면이 없다";
         }
     }
     if (one && !r.hit) r.why = "접촉 " + std::to_string(contactId) + "(" + one->fullKeyword + ")에서 파트 " + std::to_string(pid) + " 의 면을 찾지 못했다 — " + r.why;
@@ -19169,8 +19269,8 @@ bool ModelAssembler::applyLoad(const LoadOperation& op) {
         // 1. Resolve PID
         int pid = ld_resolvePid(rawLines_, lc.pid, lc.partName);
         if (pid <= 0) {
-            std::cout << "[load] ERROR: Cannot resolve part (pid=" << lc.pid
-                      << ", name=" << lc.partName << ")\n";
+            errorMessage_ = "load: 하중을 걸 파트를 찾지 못했다 — " + (lc.partName.empty() ? "loads[] 항목에 part 가 없다" : "제목에 「" + lc.partName +
+                            "」 가 든 *PART 가 주 덱에 없다") + ". 출력 파일을 쓰지 않았습니다";
             return false;
         }
 
@@ -19180,7 +19280,7 @@ bool ModelAssembler::applyLoad(const LoadOperation& op) {
         bool hasDirection = (dirMag > 1e-30);
 
         if (lc.mode != "normal_pressure" && !hasDirection) {
-            std::cout << "[load] ERROR: direction required for mode '" << lc.mode << "'\n";
+            errorMessage_ = "load: mode: " + lc.mode + " 에는 direction 이 필요하다. 출력 파일을 쓰지 않았습니다";
             return false;
         }
 
@@ -19199,7 +19299,7 @@ bool ModelAssembler::applyLoad(const LoadOperation& op) {
 
         if (lc.select == "set") {
             if (lc.setId <= 0) {
-                std::cout << "[load] ERROR: set_id required for select=set\n";
+                errorMessage_ = "load: select: set 에는 set_id 가 필요하다. 출력 파일을 쓰지 않았습니다";
                 return false;
             }
             existingSetId = lc.setId;
@@ -19216,10 +19316,10 @@ bool ModelAssembler::applyLoad(const LoadOperation& op) {
 
         } else if (lc.select == "tied") {
             readContacts();
-            LdTied tied = ld_tiedFaces(deckContacts, tiedSets, pid, lc.contactId);
+            LdTied tied = ld_tiedFaces(deckContacts, tiedSets, baseMesh_, pid, lc.contactId);
             // Also scan addedKeywordBlocks_ for contacts created in same pipeline
             if (!tied.hit && !newContacts.empty()) {
-                LdTied more = ld_tiedFaces(newContacts, tiedSets, pid, lc.contactId);
+                LdTied more = ld_tiedFaces(newContacts, tiedSets, baseMesh_, pid, lc.contactId);
                 if (more.hit) tied = std::move(more);
             }
             if (!tied.faces.empty()) {
@@ -19243,6 +19343,11 @@ bool ModelAssembler::applyLoad(const LoadOperation& op) {
             selectedFaceInfos = ld_buildFaceInfo(selectedFaces, *faces);
             if (hasDirection) {
                 auto indices = ld_filterByDirection(selectedFaceInfos, dir, lc.angle);
+                if (indices.empty() && !ld_filterByDirection(ld_buildFaceInfo(tied.others, baseMesh_), dir, lc.angle).empty()) {
+                    errorMessage_ = "load: select: tied — direction 에 맞는 면이 접촉의 다른 파트 쪽에만 있다(파트 " + std::to_string(pid) +
+                                    " 쪽 면 " + std::to_string(selectedFaces.size()) + " 개는 맞지 않는다). 하중을 걸 면이 없어 출력 파일을 쓰지 않았습니다";
+                    return false;
+                }
                 if (indices.empty()) {
                     std::cout << "[load] WARNING: No segments match direction filter for PID="
                               << pid << ", skipping\n";
@@ -19289,7 +19394,7 @@ bool ModelAssembler::applyLoad(const LoadOperation& op) {
 
         if (lc.mode == "force") {
             if (selectedFaceInfos.empty()) {
-                std::cout << "[load] ERROR: No face info for force calculation (PID=" << pid << ")\n";
+                errorMessage_ = "load: 파트 " + std::to_string(pid) + " — 고른 면의 절점 좌표를 찾지 못해 총 힘을 나눌 넓이를 재지 못한다. 출력 파일을 쓰지 않았습니다";
                 return false;
             }
             double totalProjArea = 0.0;
@@ -19298,7 +19403,7 @@ bool ModelAssembler::applyLoad(const LoadOperation& op) {
                 totalProjArea += fi.area * std::abs(dot);
             }
             if (totalProjArea < 1e-30) {
-                std::cout << "[load] ERROR: Projected area is zero for PID=" << pid << "\n";
+                errorMessage_ = "load: 파트 " + std::to_string(pid) + " — 고른 면을 direction 에 비춘 넓이가 0 이라 총 힘을 나눌 수 없다. 출력 파일을 쓰지 않았습니다";
                 return false;
             }
             sf = lc.value / totalProjArea;

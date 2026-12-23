@@ -195,7 +195,7 @@ def main():
         rc, out, d = run(binary, root, "assemble", lp % "Block")
         check("U part: Block — 이름 · rc 0", rc == 0 and "PID=1" in out, (rc, out[-300:]))
         rc, out, d = run(binary, root, "assemble", lp % "1abc")
-        check("U part: 1abc — 이름으로 읽어 못 찾는다(PID 1 로 읽지 않는다) · rc 1", rc == 1 and "name=1abc" in out and "PID=1 " not in out,
+        check("U part: 1abc — 이름으로 읽어 못 찾는다(PID 1 로 읽지 않는다) · rc 1", rc == 1 and "제목에 「1abc」 가 든 *PART 가 주 덱에 없다" in out and "PID=1 " not in out,
               (rc, out[-300:]))
     finally:
         shutil.rmtree(root, ignore_errors=True)

@@ -429,10 +429,6 @@ double reach(const std::vector<Face>& a, const std::vector<const FaceTree*>& tre
     return d;
 }
 
-// 세 값 셈(1 든다 · 0 안 든다 · -1 모른다)
-int both(int a, int b) { return a == 0 || b == 0 ? 0 : a < 0 || b < 0 ? -1 : 1; }
-int either(int a, int b) { return a == 1 || b == 1 ? 1 : a < 0 || b < 0 ? -1 : 0; }
-
 // 매개변수(&이름) — 이름은 대문자로
 std::vector<std::string> paramNames(const std::string& line) {
     std::vector<std::string> out;
@@ -471,6 +467,8 @@ Result plan(const Input& in, const std::vector<NewPart>& parts) {
     res.doubt.assign(parts.size(), 0);
     res.touching.resize(parts.size());
     res.noVelocity.resize(parts.size());
+    res.velocity.resize(parts.size());
+    res.velocityOpen.assign(parts.size(), false);
 
     // 주 덱의 첫 *END 앞만 덱이다(넣는 블록도 그 앞에 나간다)
     size_t limit = L.size();
@@ -1058,9 +1056,12 @@ Result plan(const Input& in, const std::vector<NewPart>& parts) {
         }
         for (int q : surfaces.near(lo, hi, touchD + thick)) {
             int doubt = 0, later = 0;
-            if (sharedOld(pi, q, in.inherit, doubt)) continue;
+            const bool shared = sharedOld(pi, q, in.inherit, doubt);
+            if (shared && !in.velocity) continue;
             const double d = reach(p.faces, surfaces.of({q}, true));
             if (!(d <= touchD)) continue;
+            res.velocity[pi].from.push_back(q);
+            if (shared) continue;
             res.touching[pi].push_back(q);
             const bool thin = p.thinUnknown || surfaces.thinUnknown.count(q);
             res.rows[pi].review.push_back(note("old_part_touch",
@@ -1146,6 +1147,7 @@ Result plan(const Input& in, const std::vector<NewPart>& parts) {
             std::set<std::string> lack;
             std::string open;
             const bool known = cardRefs(body, b, in.deckFw, [&](const CardRef& r) {
+                if (r.still) return;
                 const int o = inOld(r), n = inNew(r);
                 const std::string name = r.by == CardRef::By::All       ? "모든 파트"
                                          : r.by == CardRef::By::Part    ? "PID " + std::to_string(r.id)
@@ -1229,6 +1231,49 @@ Result plan(const Input& in, const std::vector<NewPart>& parts) {
                     row.review.push_back(note("part_friction", "마찰 표 " + std::to_string(id) + " 에 있는 옛 파트의 짝 " + std::to_string(lack.size()) +
                                                                    " 개가 새 파트에는 없다 — 표의 기본값으로 미끄러진다", b.kw));
             }
+        }
+    }
+
+    // ── 맞닿은 이웃의 초기 속도(사용자 결정 12-23) — 이웃들의 속도가 하나로 정해질 때만 새 카드로 건다. 원래 카드 · 묶음은 두고, 못 정하면 까닭을 적는다 ──
+    if (in.velocity) {
+        InitialVelocities speeds(body, in.deckFw, sets, [&](size_t i) { return !localParam(static_cast<int>(i), static_cast<int>(i) + 1).empty(); });
+        for (size_t pi = 0; pi < parts.size(); ++pi) {
+            const NewPart& p = parts[pi];
+            carryover::AddedVelocity& row = res.velocity[pi];
+            row.present = true;
+            if (!speeds.any()) { row.why = "덱에 초기 속도 카드가 없다"; continue; }
+            const int mine = speeds.covers(static_cast<int>(p.pid), static_cast<int>(p.nodeLo), static_cast<int>(p.nodeHi), row.why);
+            if (mine > 0) { row.why = "초기 속도 카드가 이미 새 파트를 담는다"; continue; }
+            if (mine == 0 && p.faces.empty()) row.why = "새 파트의 겉면을 재지 못해 이웃을 모른다";
+            else if (mine == 0 && row.from.empty()) row.why = "맞닿은 옛 파트가 없다";
+            VelocityGiven g;
+            std::string all;
+            bool same = true;
+            for (size_t k = 0; row.why.empty() && k < row.from.size(); ++k) {
+                const int q = static_cast<int>(row.from[k]);
+                std::vector<int> nodes(idsOf(q).nodes.begin(), idsOf(q).nodes.end());
+                std::sort(nodes.begin(), nodes.end());
+                const PartVelocity v = speeds.of(q, nodes);
+                if (!v.why.empty()) { row.why = "맞닿은 이웃 PID " + std::to_string(q) + " 의 초기 속도를 정하지 못한다 — " + v.why; break; }
+                if (k == 0) g.v = v;
+                same = same && v.same(g.v);
+                all += (k ? " · PID " : "PID ") + std::to_string(q) + " " + v.say();
+            }
+            if (row.why.empty() && !same) row.why = "맞닿은 이웃들의 초기 속도가 다르다 — " + all;
+            if (!row.why.empty()) { res.velocityOpen[pi] = true; continue; }
+            if (g.v.v.empty()) { row.why = "맞닿은 이웃에도 초기 속도가 없다"; continue; }
+            g.pid = p.pid;
+            g.nodes = p.nodes;
+            g.generation = speeds.generation();
+            if (!g.generation) row.set = g.sid = in.newSid();
+            row.inherited = true;
+            row.keyword = g.generation ? "*INITIAL_VELOCITY_GENERATION" : "*INITIAL_VELOCITY";
+            res.noVelocity[pi].clear();
+            for (auto& r : res.rows[pi].review)
+                if (r.what == "missing_in_card" && isInitialVelocity(r.keyword)) r.why += " · 초기 속도는 맞닿은 이웃의 것을 새 카드로 걸었다(added[].velocity)";
+            res.velocityBlocks.push_back("$\n$ === apply_carryover_plan — 새 파트 PID " + std::to_string(p.pid) + " 이 맞닿은 이웃의 초기 속도를 물려받았다(" + all + ") ===\n" +
+                                         velocityBlocks(g));
+            res.velocityGiven.push_back(std::move(g));
         }
     }
     if (!in.inherit || (copies.empty() && joins.empty())) return res;

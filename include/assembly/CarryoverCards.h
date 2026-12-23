@@ -24,7 +24,12 @@ struct CardRef {
     long long id = 0;
     long long box = 0;          // 상자 안의 절점만(0 이면 없음)
     bool except = false;        // 빼는 세트(NSIDEX)
+    size_t card = 0;            // 이 칸이 든 카드 묶음의 첫 줄(블록의 데이터 줄 차례) — 초기 속도 카드 · *PART_INERTIA 에서만 믿는다
+    bool still = false;         // *PART_INERTIA 의 초기 속도가 모두 0 이다
 };
+// 세 값 셈(1 든다 · 0 안 든다 · -1 모른다)
+inline int both(int a, int b) { return a == 0 || b == 0 ? 0 : a < 0 || b < 0 ? -1 : 1; }
+inline int either(int a, int b) { return a == 1 || b == 1 ? 1 : a < 0 || b < 0 ? -1 : 0; }
 // 블록 b 가 표에 있는 카드면 true 이고, 파트를 담는 칸마다 fn 을 부른다(카드 묶음이 되풀이되면 묶음마다)
 bool cardRefs(const std::vector<std::string>& lines, const cardcut::Block& b, int deckFw, const std::function<void(const CardRef&)>& fn);
 // 그 키워드가 초기 속도를 거나(빠지면 따로 경고한다)

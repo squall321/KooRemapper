@@ -1,5 +1,6 @@
 #include "mapper/ShellMapper.h"
 #include "util/Logger.h"
+#include "util/Validator.h"
 #include <cmath>
 
 // Knowledge graph (lat.md):
@@ -228,8 +229,12 @@ bool ShellMapper::mapMesh(const Mesh& flatDetail, Mesh& resultMesh, double thick
     }
 
     if (unmappedCount_ > 0) {
-        Logger::instance().warning("ShellMapper: " + std::to_string(unmappedCount_) +
-                                   " nodes could not be mapped (outside shell domain)");
+        int inverted = 0;   // 매핑 뒤 뒤집힌 솔리드 — 옮긴 절점과 평판에 남은 절점을 함께 쓰는 요소가 찌그러진다
+        for (const auto& [eid, elem] : resultMesh.getElements())
+            if (Validator::jacobianApplies(elem) && Validator::calculateJacobian(resultMesh, elem) <= 0 &&
+                Validator::calculateJacobian(flatDetail, elem) > 0) ++inverted;
+        Logger::instance().warning("ShellMapper: 절점 " + std::to_string(resultMesh.getNodeCount()) + " 개 가운데 " + std::to_string(unmappedCount_) +
+                                   " 개가 펼친 셸 밖이라 옮기지 못했다 — 평판 자리에 그대로 뒀다. 음의 야코비안이 된 요소 " + std::to_string(inverted) + " 개");
     }
 
     return true;

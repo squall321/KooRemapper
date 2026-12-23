@@ -277,8 +277,8 @@ std::vector<std::pair<std::string, int>> drCurveIds(const std::vector<std::strin
     return out;
 }
 
-// 닫힘의 인클루드 파일에 있는 이완 카드를 말하는 글(없으면 빈 글)
-std::string leftIn(const KooRemapper::include_closure::Closure& closure) {
+// 닫힘의 인클루드 파일에 있는 kws(앞머리가 같은 키워드)를 말하는 글(없으면 빈 글)
+std::string leftIn(const KooRemapper::include_closure::Closure& closure, const std::vector<std::string>& kws_) {
     using namespace KooRemapper;
     std::vector<std::string> at;
     for (const auto& f : closure.files) {
@@ -286,12 +286,14 @@ std::string leftIn(const KooRemapper::include_closure::Closure& closure) {
         for (const auto& l : f.lines) {
             if (!deckscan::isKeywordLine(l)) continue;
             const std::string kw = deckscan::kwBare(deckscan::keywordToken(l));
-            if (kw == "*CONTROL_DYNAMIC_RELAXATION" || kw == "*DATABASE_BINARY_D3DRLF") addOnce(kws, kw);
+            if (std::any_of(kws_.begin(), kws_.end(), [&](const std::string& k) { return kw.rfind(k, 0) == 0; })) addOnce(kws, kw);
         }
-        if (!kws.empty()) at.push_back(joined(kws, 2) + " 가 인클루드 「" + f.path + "」 안에");
+        if (!kws.empty()) at.push_back(joined(kws, 5) + " 가 인클루드 「" + f.path + "」 안에");
     }
     return at.empty() ? std::string() : "지울 카드 " + joined(at, 5) + " 남아 있다 — 주 덱만 고친다(인클루드 파일은 고치지 않는다)";
 }
+
+const std::vector<std::string> kDrCards = {"*CONTROL_DYNAMIC_RELAXATION", "*DATABASE_BINARY_D3DRLF"};
 
 }  // namespace
 
@@ -311,7 +313,12 @@ DrCards readDrCards(const std::vector<std::string>& lines, const std::string& mo
 }
 
 std::string drLeftInIncludes(const std::vector<std::string>& lines, const std::string& modelPath) {
-    return leftIn(KooRemapper::include_closure::read(modelPath, lines));
+    return leftIn(KooRemapper::include_closure::read(modelPath, lines), kDrCards);
+}
+
+void warnImplicitLeft(const std::vector<std::string>& lines, const std::string& modelPath, const std::string& op, const std::vector<std::string>& kws,
+                      const KooRemapper::ConsoleOutput& console) {
+    if (const std::string left = leftIn(KooRemapper::include_closure::read(modelPath, lines), kws); !left.empty()) console.warning(op + ": " + left);
 }
 
 void warnDrLeft(const std::vector<std::string>& lines, const std::string& modelPath, const std::string& op, const DrCards& cards, int curves,
@@ -321,7 +328,7 @@ void warnDrLeft(const std::vector<std::string>& lines, const std::string& modelP
         console.warning(op + ": 켜진 동적 이완(*CONTROL_DYNAMIC_RELAXATION, IDRFLG " + joined(cards.on, 5) + ")을 지웠다 — 다시 넣으려면 원본의 그 카드를 산출의 *END 앞에 옮겨 적으십시오" +
                         (op == "explicit" ? "(IDRFLG 1 이면 산출에 relax 를 걸어도 된다)" : "(relax 는 *CONTROL_IMPLICIT_* 를 지우므로 이 산출에는 맞지 않는다)"));
     const auto closure = include_closure::read(modelPath, lines);
-    if (const std::string left = leftIn(closure); !left.empty()) console.warning(op + ": " + left);
+    if (const std::string left = leftIn(closure, kDrCards); !left.empty()) console.warning(op + ": " + left);
     if (curves == 0) return;
     const std::vector<std::string> flat = closure.files.empty() ? std::vector<std::string>() : include_closure::flatten(lines, modelPath, closure);
     const int deckFw = deckFieldWidth(flat.empty() ? lines : flat);

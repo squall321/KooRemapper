@@ -31,7 +31,8 @@ LS-DYNA `.k` 파일을 다루는 KooRemapper 플랫폼을 Claude에서 사용하
 5. **대기/확인** — `get_job(job_id)` 로 status가 `succeeded`/`failed`가 될 때까지 폴링.
    실패면 `get_job(job_id, include_logs=true)` 로 stderr를 보고 args를 고쳐 재시도.
    `warnings` 가 붙어 있으면 읽는다 — 입력 덱이 정의되지 않은 세트·파트·섹션·재질·절점·요소를 가리킨다는
-   경고다(막지는 않는다. LS-DYNA 는 그런 덱을 키워드 단계에서 멈춘다).
+   경고다(막지는 않는다. LS-DYNA 는 그런 덱을 키워드 단계에서 멈춘다). 로그의 `[WARN]` 줄도 앞 20줄까지 여기 실린다 —
+   성공한 잡에도 붙으므로 끝난 뒤 꼭 본다(넘으면 남은 수가 끝줄에 있다).
 6. **결과 회수** — `get_job_outputs(job_id)` 로 산출 file_id 확인 →
    `download_result(session_id, file_id)` 로 내용을 받는다.
 
@@ -55,7 +56,8 @@ LS-DYNA `.k` 파일을 다루는 KooRemapper 플랫폼을 Claude에서 사용하
 - `restack` 의 `element_type`(층별 포함): `solid` / `tshell` / `shell` 만. 대소문자까지 맞춰야 한다(`SOLID` 도 거절).
 - `matdb` 의 `damping_preset`: `smartphone_drop` / `smartphone_drop_aggressive` / `quasi_static` / `off` 만(키 생략은 허용).
 - `boundary` 의 `select`: `direction` / `all` / `set`. `rbe` 의 `select`: `direction` / `all` (여기엔 `set` 이 없다).
-  `load` 의 `select`: `direction` / `set` / `tied` (여기엔 `all` 이 없다). 세 op 이 서로 다르다.
+  `load` 의 `select`: `direction` / `set` / `tied` (여기엔 `all` 이 없다). 세 op 이 서로 다르다. `tied` 는 `part` 로 적은 파트 쪽 면에만 건다
+  (상대 파트 면에는 걸지 않는다).
 - `contact` create 의 `type`: 약칭(`auto`·`automatic`·`tied`·`tied_thermal`·`thermal`·`tiebreak`·`mortar`·`tied_mortar`·`single`·`eroding`·`forming`
   11종)이나 전체 `*CONTACT_` 키워드를 쓴다. 대소문자는 가리지 않고 `-` 는 `_` 로 읽는다.
   모르는 값은 rc=0 이지만 대문자로 그대로 나가 LS-DYNA 가 거절하므로, job 로그의
@@ -161,7 +163,8 @@ job 은 `failed` 로 보이지만 산출 덱은 있다 — `get_job(job_id, incl
    덱을 그대로 두고 물려받을 수 있는 접촉과 경고 `new_part_no_contact`(드는 접촉이 하나도 없다 — 뚫고 지나간다)만 낸다. 그 경고가 있으면 보고
    `added[].contacts` 를 사용자에게 보이고, 닮은 옛 파트가 맞다고 확인받은 뒤 `inherit` 로 다시 돌린다. 옵션이 어느 쪽이든 사람이 지을 것은
    `review` 에 있다 — 점용접 같은 연결, 닿았는데 접촉이 없는 옛 파트(경고 `new_part_touch_no_contact`), 새 파트가 빠진 카드(초기 속도가 빠지면 경고
-   `new_part_no_initial_velocity` — 새 파트만 멈춘 채 풀린다). `gap_mm` 이 있는 묶음은 새 파트가 상대에서 그만큼 떨어져 있으니 확인받는다. 우리가 참조를 읽지 못하는 키워드
+   `new_part_no_initial_velocity` — 새 파트만 멈춘 채 풀린다. `new_part_velocity: inherit` 면 맞닿은 이웃 파트의 초기 속도를 새 카드로 걸고,
+   이웃들의 속도가 다르거나 모르면 걸지 않고 그 경고에 까닭을 적는다 — 그 까닭을 사용자에게 전하라). `gap_mm` 이 있는 묶음은 새 파트가 상대에서 그만큼 떨어져 있으니 확인받는다. 우리가 참조를 읽지 못하는 키워드
    (`ref_unscanned`)나 리더가 담지 않는 요소 블록(`opaque_elements`)이 있는 덱은 바꿔 넣기 · 지우기(뒤의 것은 모든 형상 줄)를
    거절한다 — 못 본 채 넘기지 않는다. 회전이 있으면 재료 축 · 좌표계는 돌리지 않는다는 경고가 붙는다.
 

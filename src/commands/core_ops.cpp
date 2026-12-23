@@ -836,11 +836,7 @@ int runShellMapping(const std::string& bentShellFile, const std::string& flatFil
         }
     }
 
-    int unmapped = mapper.getUnmappedCount();
-    if (unmapped > 0) {
-        console.warning(std::to_string(unmapped) + " nodes could not be mapped (outside shell domain)");
-    }
-    console.success("Mapping completed: " + std::to_string(flatMesh.getNodeCount()) + " nodes mapped");
+    console.success("Mapping completed: " + std::to_string(static_cast<int>(flatMesh.getNodeCount()) - mapper.getUnmappedCount()) + " nodes mapped");
 
     // Write output — preserve flat's non-geometry cards (see runMapping for rationale).
     console.info("Writing output: " + outputFile);

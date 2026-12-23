@@ -17,6 +17,9 @@
   D. 1차 대상 · 1차 상세 메시에는 그 글이 하나도 없다
   E. 파트 둘을 함께 갈아 끼워 하나만 2차면 — 옆 파트의 줄까지 먹혀 수가 어긋나도 — 까닭은 2차 파트만 말한다
   F. 덱의 섹션은 1차인데 같은 실행의 앞 elform 이 23 으로 바꿨으면, 바뀐 ELFORM 으로 까닭을 말한다
+  G. 상세 메시의 번호가 띄엄띄엄하면 — 뒤 replace 가 앞 replace 가 낸 절점 · 요소 번호를 다시 내지 않는다(예전엔 개수만큼만 올려 같은 번호를 두 번 냈다 · rc 0)
+  H. 상세 메시에 그 파트의 *SECTION_SOLID 가 없고 절점이 여덟보다 많은 두 줄 카드가 있으면 rc 1 · 까닭(예전엔 여덟 절점 육면체로 읽어 뒤집힌 요소를 넣었다 · rc 0).
+     여덟 절점 카드(두 줄 · 한 줄) · 섹션이 있는 덱은 그대로다
 
 usage: test_replace_second_order.py <KooRemapper 바이너리>
 """
@@ -219,6 +222,80 @@ def part_f(d):
           rc == 1 and out is None and "ELFORM 23(20 절점)" in err and "더한 요소 %d 개" % NX in err, err or log)
 
 
+def renumber(text, k):
+    """덱의 절점 · 요소 번호를 k 배로(한 줄 육면체 카드만)"""
+    out, mode = [], ""
+    for l in text.split("\n"):
+        if l.startswith("*"):
+            mode = l
+        elif mode == "*NODE":
+            l = "%8d%s" % (int(l[:8]) * k, l[8:])
+        elif mode == "*ELEMENT_SOLID":
+            l = "%8d%s" % (int(l[:8]) * k, l[8:16]) + "".join("%8d" % (int(l[c:c + 8]) * k) for c in range(16, len(l), 8))
+        out.append(l)
+    return "\n".join(out)
+
+
+def ids(text):
+    """산출의 (절점 번호 목록, 요소 번호 목록) — 겹친 것도 센다"""
+    got, mode = {"*NODE": [], "*ELEMENT_SOLID": []}, ""
+    for l in text.split("\n"):
+        if l.startswith("*"):
+            mode = l.strip().upper()
+        elif mode in got and l.strip() and not l.startswith("$"):
+            got[mode].append(int(l[:8]))
+    return got["*NODE"], got["*ELEMENT_SOLID"]
+
+
+def part_g(d):
+    print("\n[G] 번호가 띄엄띄엄한 상세 메시 둘")
+    with open(os.path.join(d, "g1.k"), "w") as f:
+        f.write(two_parts().replace("%10d%10d\n*MAT" % (1, 17), "%10d%10d\n*MAT" % (1, 10)))
+    for k in (1, 2, 3):      # 절점 16 개 · 요소 3 개 — 2 배면 절점, 3 배면 요소 번호가 겹쳤다
+        with open(os.path.join(d, "gd.k"), "w") as f:
+            f.write(renumber(deck("hex", 1), k))
+        with open(os.path.join(d, "g.yaml"), "w") as f:
+            f.write("base_model: g1.k\noutput: g_out\noperations:\n")
+            for pid in (1, 2):
+                f.write("  - type: replace\n    target_pid: %d\n    detail_flat: gd.k\n    simple_bent: bent.k\n" % pid)
+        rc, log = run(d, "assemble", "g.yaml")
+        out = os.path.join(d, "g_out.k")
+        n, e = ids(open(out).read()) if os.path.exists(out) else ([], [])
+        check("번호 %d 배 : rc 0 · 요소 %d 개 · 절점 번호와 요소 번호가 저마다 하나뿐이다" % (k, 2 * NX), rc == 0 and len(e) == 2 * NX and len(set(e)) == len(e) and
+              len(n) > 0 and len(set(n)) == len(n), (rc, sorted(x for x in set(n) if n.count(x) > 1), e, log[-300:]))
+        if os.path.exists(out):
+            os.remove(out)
+
+
+def cut(text, *kws):
+    """앞머리가 kws 인 키워드 블록을 뺀다"""
+    return "".join(b for b in re.split(r"(?m)^(?=\*)", text) if not b.startswith(kws))
+
+
+def part_h(d):
+    print("\n[H] 섹션이 없는 상세 메시")
+    with open(os.path.join(d, "base.k"), "w") as f:
+        f.write(deck("hex", 1))
+    for kind, ef, count in (("tet10", 16, 6 * NX), ("hex20", 23, NX)):
+        for tag, kws in (("섹션 없음", ("*SECTION",)), ("파트 · 섹션 없음", ("*SECTION", "*PART"))):
+            with open(os.path.join(d, "h.k"), "w") as f:
+                f.write(cut(deck(kind, ef), *kws))
+            rc, log, out = assemble(d, "base.k", "h.k")
+            err = " ".join(l for l in log.split("\n") if "[ERROR]" in l)
+            check("%s · %s : rc 1 · 파일 없음 · 카드 %d 장(첫 EID 1) · PID 1 · 넣을 카드를 말한다" % (kind, tag, count), rc == 1 and out is None and
+                  "카드가 %d 장(첫 EID 1)" % count in err and "PID 1 의 *SECTION_SOLID 가 그 파일에 없어" in err and "ELFORM 16" in err, err or log)
+    two = re.sub(r"(?m)^( {7}\d {7}1)((?: {6}[ \d]\d){8})$", r"\1\n\2", cut(deck("hex", 1), "*SECTION"))
+    with open(os.path.join(d, "h.k"), "w") as f:
+        f.write(two)
+    rc, log, out = assemble(d, "base.k", "h.k")
+    check("여덟 절점 두 줄 카드 · 섹션 없음 : 그대로 rc 0 · 요소 %d 개" % NX, two.count("\n") == cut(deck("hex", 1), "*SECTION").count("\n") + NX and rc == 0 and
+          out is not None and len(read(out)[1]) == NX, log)
+    with open(os.path.join(d, "h.k"), "w") as f:
+        f.write(cut(deck("hex", 1), "*SECTION"))
+    rc, log, out = assemble(d, "base.k", "h.k")
+    check("여덟 절점 한 줄 카드 · 섹션 없음 : 그대로 rc 0 · 요소 %d 개" % NX, rc == 0 and out is not None and len(read(out)[1]) == NX, log)
+
+
 def main():
     global BIN
     if len(sys.argv) < 2:
@@ -237,6 +314,8 @@ def main():
         part_d(d)
         part_e(d)
         part_f(d)
+        part_g(d)
+        part_h(d)
     finally:
         shutil.rmtree(d, ignore_errors=True)
     print("\n%s" % ("ALL PASS" if not FAILS else "%d FAIL" % len(FAILS)))

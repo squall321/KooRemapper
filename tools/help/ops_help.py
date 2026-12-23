@@ -53,6 +53,7 @@ op("map", "메시 매핑", "평면 상세 메시를 굽힌 구조화 HEX8 참조
    outputs=["mapped.k"],
    notes=["--target-pid(s) 에 평면 덱에 없는 파트 번호가 하나라도 있으면 rc 1 「map: PID N not found in model」 · 출력 없음(2026-12-22 — 전엔 없는 번호를 말없이 건너뛰었다)",
           "  값은 칸마다 정수 전체다 — 수가 아닌 값(x · 1-3 · 빈 값) · `--target-pids=1` 꼴 · 설정 파일의 target_pids 는 rc 1(2026-12-23 — 전엔 모든 파트를 매핑했다)",
+          "모르는 옵션(--flipx 같은 오타)과 넷째 위치 인자는 rc 1(2026-12-23 — 전엔 말없이 건너뛰어 뒤집지 않은 산출을 냈다)",
           "bent 참조는 구조화 HEX8 이어야 한다. generate 가 bent/flat/flat_fine/flat_tet 세트를 만든다.",
           "output(과 YAML 의 prestress.output 이 낼 dynain · 메시 사본 · CSV)이 bent · flat(그 인클루드까지) · 설정과 같은 파일이면",
           "  아무것도 쓰지 않고 rc 1 — 메시 사본이 map 산출 자리인 것(output: foo.k + prestress.output: foo.dynain)만은 받는다.",
@@ -89,6 +90,7 @@ op("shellmap", "메시 매핑", "굽힌 QUAD4 셸을 참조로 평면 상세 메
          "KooRemapper shellmap bent_top.k demo_flat_fine.k shellmapped.k"],
    outputs=["shellmapped.k"],
    notes=["단일 곡률(원통형) 면에 적합. 이중 곡률이면 왜곡 경고가 난다.",
+          "펼친 셸 밖의 절점은 평판 자리에 그대로 둔다 — [WARN] 한 줄이 못 옮긴 절점 수와 음의 야코비안이 된 요소 수를 말한다(2026-12-23 · replace 도)",
           "칸 폭은 flat_detail 덱의 `*KEYWORD` 선언 하나를 따른다(맨 8 · I10=Y 10 · LONG=Y 20 — 실수 칸은 16 · 16 · 20). 다시 쓰는 *NODE ·",
           "  *ELEMENT_SOLID 블록은 맨 키워드 아래 그 폭으로 쓰고 셸 · 두께 셸 블록은 원본 줄 그대로다. 번호가 그 칸에 안 들어가면",
           "  (8칸 덱의 `*NODE %` 블록에 9자리 번호) 쓰지 않고 rc 1 — 예전엔 칸이 붙은 덱을 rc 0 으로 썼다(2026-11-21)",
@@ -1140,7 +1142,8 @@ materials:
           "사례처럼 database 를 생략하는 편이 이식성 있다 — 작업 폴더 materials/material_db.json → 실행 파일 기준 materials/·../materials/ 순으로 번들 DB 를 찾는다 (SIF 도 /opt/kooremapper/bin + /opt/kooremapper/materials 로 이 규칙에 걸린다)",
           "database 를 적으면 폴더가 붙은 값은 작업 폴더 기준, 폴더 없는 홑이름은 YAML 폴더 기준이다 — 번들 이름만 주는 형태는 없으니 절대 경로나 생략을 쓸 것",
           "match: 파트/재질 제목 부분일치, \"*\" 는 나머지 전부. mid: 로 MID 직접 지정",
-          "match_part: *PART 제목 글롭 — 맞는 파트를 모두 새 MID 로 옮긴다(제목이 같은 파트들도 · 2026-12-23 — 전엔 그중 마지막 하나만)",
+          "match_part: *PART 제목 글롭 — 맞는 파트를 모두 새 MID 로 옮긴다(제목이 같은 파트들도 · 2026-12-23 — 전엔 그중 마지막 하나만)."
+          " 제목이 빈 파트는 고르지 않고 [WARN] 한 줄로 PID 를 말한다",
           "match 가 DB 이름 · 태그와 글자 그대로 같으면(대소문자 무시) 제목 있는 재질 전부를 그 재질로 바꾼다 — 태그 유무와 상관없이 ·",
           "  제목 없는 재질은 MID 가 그 DB 열쇠일 때만(2026-12-05 · 사용자 결정 — 예전엔 태그가 빈 항목만 전부였다)",
           "damping_preset: smartphone_drop | smartphone_drop_aggressive | quasi_static | off (모르는 값은 rc=1)",
@@ -1217,6 +1220,7 @@ material:
           "  세그먼트 하중 · 열 경계 · 리벳 · 일반 용접 · 센서 · CNRB 와 파트의 INERTIA NODEID … 도 제 절점 칸만 읽어 rc 1(2026-12-22 — 전엔 [WARN] 이거나 말이 없었다)",
           "replace 는 상세 메시를 1차 요소(코너)로 넣는다 — 대상 섹션이 2차 ELFORM 이면 rc 1 과 더할 elform 단계(target_elform 1 · 사면체면 10)를 말하고,",
           "  상세 메시가 2차 솔리드면 남는 중간절점 수를 [WARN] 한 줄로 센다(cleanup-nodes mode: safe 로 지운다 · 2026-12-23)",
+          "  상세 메시에 그 파트의 *SECTION_SOLID 가 없고 절점이 여덟보다 많은 두 줄 카드가 있으면 rc 1(전엔 여덟 절점 육면체로 읽어 뒤집힌 요소를 넣었다 · rc 0)",
           "--strict-no-write(또는 맨 위 strict_no_write: true · 2026-12-03) — strict 에서 못 옮긴 자리가 남으면 덱 · dynain · IGA 를 하나도 쓰지 않고 rc 1 ·",
           "  목록($ KOOREMAPPER-PIDREF)은 콘솔로. 그 자리를 낸 처리 바로 뒤에 멈춘다(뒤 처리가 battery 덱 같은 곁 파일을 쓰기 전 — 뒤에",
           "  pid_refs: warn 인 restack · merge · fillet 이 있으면 끝까지 간다). 앞 처리가 이미 쓴 곁 파일(battery 덱 · warpage 진단 셋)은 이 실행이",
@@ -1332,9 +1336,12 @@ loads:
    invariants={"box_loaded.k": {"keywords": ["*LOAD_SEGMENT_SET", "*DEFINE_CURVE"]}},
    notes=["part 에 덱에 없는 파트 번호를 적으면 rc 1 · 출력 없음(2026-12-22 — 전엔 면이 없다는 경고 뒤 하중 없는 덱을 rc 0 으로 냈다)",
           "mode: pressure | normal_pressure(direction 없이 노출면 전체) | force(총 힘 N 을 투영면적으로 나눠 압력화)",
-          "select: direction(법선과 direction 사이 angle 이내 면) | tied(tied 접촉 세그먼트) | set(기존 *SET_SEGMENT, set_id 필요)",
+          "select: direction(법선과 direction 사이 angle 이내 면) | tied(이 파트가 든 tied 접촉의 면 — 이 파트 쪽만) | set(기존 *SET_SEGMENT, set_id 필요)",
           "★select: tied 는 접촉 · 세트를 contact op 과 같은 정본으로 읽는다(_MPP · 파트 세트 · LONG · + - % · 콤마) · contact_id 는 ID 카드의 CID",
           "  (그 CID 가 없으면 덱에서 몇째 *CONTACT) · 없는 번호 · tied 가 아닌 접촉 · 면 0 개는 rc 1(2026-12-22 — 전엔 면 0 개인 세트를 rc 0 으로 냈다)",
+          "★제 파트 쪽만(2026-12-23 · 사용자 결정) — 세그먼트 세트로 걸린 tied 접촉은 두 세트 가운데 part 로 적은 파트의 면에만 건다(압력 10 이면 합이 -10). "
+          "같은 면은 한 번이다. 두 세트에 그 파트의 면이 없거나 direction 에 맞는 면이 다른 파트 쪽에만 있으면 rc 1 · 출력 없음"
+          "(전엔 맞붙은 두 파트의 면에 모두 걸어 합이 0 이었다)",
           "항목의 키는 어느 줄에 두어도 같게 읽는다(2026-12-13) — 대시 줄(- direction: …)도. 예전엔 대시 줄에서 몇 키만 읽어 첫 줄의 direction · curve · angle 을 말없이 버렸다",
           "direction 는 괄호 목록 꼴로 수 셋([x, y, z]) — 괄호가 아니거나 빈 목록 · 원소 수가 틀리면 「direction 를 수 목록으로 읽지 못했다」 rc 1(2026-12-13 · 사용자 결정 Q5 · YAML null(key: · ~)도 rc 1 — 전엔 말없이 버렸다)",
           "curve 항목 는 괄호 목록 꼴로 수 둘([t, v]) — 괄호가 아니거나 빈 목록 · 원소 수가 틀리면 「curve 항목 를 수 목록으로 읽지 못했다」 rc 1(2026-12-13 · 사용자 결정 Q5 · YAML null(key: · ~)도 rc 1 — 전엔 말없이 버렸다)",
@@ -1482,7 +1489,9 @@ mode: explicit
 drterm: 100.0
 endtime: 1.0
 """}),
-   cmds=[BOX_CMD, "KooRemapper relax relax.yaml"], outputs=["box_relaxed.k"])
+   cmds=[BOX_CMD, "KooRemapper relax relax.yaml"], outputs=["box_relaxed.k"],
+   notes=["mode: implicit 은 예하중만 음해법(IDRFLG 5)으로 풀고 본 해석은 양해법이다 — *CONTROL_IMPLICIT_GENERAL 의 IMFLAG 0(2026-12-23 — 전엔 1 이라 "
+          "본 해석까지 음해법으로 돌았다)"])
 op("stabilize", "하중·경계·접촉", "explicit 발산 대응 안정화 조치 12 단계 누적 적용", "안정화 발산 hourglass 호글래스",
    "KooRemapper stabilize <config.yaml>",
    files=boxed({"stab.yaml": """model: box.k
@@ -1541,7 +1550,8 @@ DR_CURVES = [
           "  원본의 그 카드를 산출의 *END 앞에 옮겨 적는다. explicit 의 산출에는 IDRFLG 1 이면 relax 도 되지만 implicit · modal 의 산출에는 맞지 않는다",
           "  (relax 는 *CONTROL_IMPLICIT_* 를 지운다)",
           "★지운 뒤에도 이완 단계를 켜는 곡선(주 덱의 SIDR 2 · 인클루드의 SIDR 1 · 2)이 남으면 [WARN] 한 줄(곡선 번호 · 끄는 설정 IDRFLG -999). 인클루드 안의",
-          "  이완 카드 · D3DRLF 는 「주 덱만 고친다」 고 말한다 — implicit · modal · relax strip 은 경고, explicit 은 rc 1(flatten_includes: true 면 펼쳐 지운다)"]
+          "  이완 카드 · D3DRLF 는 「주 덱만 고친다」 고 말한다 — implicit · modal · relax strip 은 경고, explicit 은 rc 1(flatten_includes: true 면 펼쳐 지운다)",
+          "인클루드 안의 *CONTROL_IMPLICIT_* 도 implicit · modal 이 지우지 못하면 같은 경고(2026-12-23)"]
 op("implicit", "솔버 설정", "explicit 덱을 implicit(정적·동적) 설정으로 변환", "암시적 static 정적",
    "KooRemapper implicit <config.yaml>",
    files=boxed({"imp.yaml": """model: box.k
@@ -2105,12 +2115,15 @@ output: deck_applied.k
           "  드는 접촉이 하나도 없으면 경고 new_part_no_contact(힘 재는 카드는 접촉으로 세지 않는다 · 읽지 못했거나 상자 붙은 접촉이 있으면 그 수를 적는다)",
           "  두 옵션 모두 — 닿았는데 둘을 함께 받는 접촉이 없는 옛 파트마다 경고 new_part_touch_no_contact(셸 두께를 몰라 못 재면",
           "  review touch_unmeasured) · 옛 파트를 담은 다른 카드(초기 속도 · 강체 벽 · 중력 · 감쇠 · 구속 …) 가운데 새 파트가 빠진 것은",
-          "  review(missing_in_card) · 초기 속도가 빠지면 경고 new_part_no_initial_velocity(덱은 바꾸지 않는다)",
+          "  review(missing_in_card) · 초기 속도가 빠지면 경고 new_part_no_initial_velocity(덱은 바꾸지 않는다 — 거는 것은 new_part_velocity)",
           "  new_part_contacts: inherit — 전체 접촉이 이미 품으면 일반 접촉은 안 물려줌(covered_by_all · 묶음은 물려줌) · 파트로 걸린 접촉은 카드 묶음을 통째로 베껴 그 자리에",
           "  새 파트(새 CID · 상대가 멀어도) · 파트 세트는 접촉만 쓰면 더하고 다른 카드도 쓰면 세트를 베껴 접촉이 가리키게 · 묶음(TIED · SPOTWELD · TIEBREAK)은 닿을 때만",
           "  (겉면 사이가 B 와 상대의 거리 이하이거나 새 파트 평균 모서리의 5 % 이하 · 셸은 두께 절반을 뺀다 · 이 계획이 옮기고 지운 뒤의 상대로 · 5 % 밖이면 gap_mm)",
           "  세그먼트 · 절점 · 셸 세트 접촉 · 점용접 · CNRB · 볼트 · 강체 묶음 · 접착층 · 서로 닿는 새 파트 · 근거 없음은 짓지 않고 review 목록 · 고치는 것은 주",
           "  덱뿐(인클루드의 접촉 · 파트 세트는 베낀 것을 주 덱에 · 인클루드의 접촉을 고쳐야 하면 review) · 되읽어 PID · CID · SID 만 다른지 견준다. 솔버로는 확인하지 못했다",
+          "  new_part_velocity: report(기본 · 경고만) | inherit — 맞닿은 옛 파트(닿음은 위와 같은 셈 · 접촉을 나누는지와 상관없다)의 초기 속도를 새 파트에도 건다(2026-12-23 ·",
+          "  설명서 §52.12). 원래 카드 · 세트는 두고 주 덱에 새 절점 세트와 *INITIAL_VELOCITY(_GENERATION 을 쓰는 덱이면 새 PID 의 _GENERATION)를 더한다. 이웃들의 속도가",
+          "  다르거나 하나라도 정하지 못하면(상자 · 못 푸는 세트 · 절점마다 다름 · 강체의 회전 …) 걸지 않고 경고 new_part_no_initial_velocity 에 까닭을 적는다",
           "★덱을 고치는 줄은 하나도 적용하지 않는다 — 절점 칸을 다 읽지 못하는 요소 블록(리더가 담지 않는",
           "  변형 · 칸 자리를 모르는 블록 — `_ORTHO` · `_H20` · `_TET4TOTET10` · `*ELEMENT_TSHELL_BETA` 는 2026-12-04 · D17 부터 리더가 읽어 여느",
           "  요소처럼 나눠 쓴 절점을 센다)이나 요소 블록 사이 EID 겹침이 있을 때. 보 `_WARPAGE` 의",

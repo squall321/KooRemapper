@@ -51,7 +51,7 @@ export function JobWarnings({ job }: { job: Job }) {
       {/* ⚠ status 조건을 걸지 않는다 — **성공한 잡**에 떠야 하는 경고다. rc=0 인데 산출 덱이
           상한 것이 실제 사고의 모양이었다(요소 소실·개행 소실). 실패 자리에 숨기면 못 본다. */}
       {!!job.warnings?.length && (
-        <ul className="mt-1 space-y-0.5">
+        <ul className="mt-1 space-y-0.5 max-h-48 overflow-auto">
           {job.warnings.map((w, i) => (
             <li key={i} className="flex items-start gap-1.5 text-xs text-warning bg-warning/10 rounded px-2 py-1">
               <AlertTriangle size={12} className="mt-0.5 shrink-0" />

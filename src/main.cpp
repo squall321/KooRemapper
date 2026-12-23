@@ -418,7 +418,7 @@ static bool printLegacyHelp(ConsoleOutput& console, const std::string& helpCmd) 
         console.println("YAML Top-level Keys:");
         console.println("  base_model: model.k          # Input K-file");
         console.println("  output: result               # Output prefix (no extension)");
-        console.println("  dynamic_relaxation: true     # Insert *CONTROL_DYNAMIC_RELAXATION");
+        console.println("  dynamic_relaxation: true     # Insert *CONTROL_DYNAMIC_RELAXATION (a deck card with DR off gets IDRFLG 1)");
         console.println("  dynain_embed: true           # Embed dynain inline (no .dynain file)");
         console.println("  strict_no_write: true        # = --strict-no-write: leftover restack/merge refs (pid_refs: strict)");
         console.println("                               #   -> write nothing (deck/.dynain/IGA), list to console, exit 1");
@@ -581,7 +581,7 @@ static bool printLegacyHelp(ConsoleOutput& console, const std::string& helpCmd) 
         console.println("  model: wrapped_model.k");
         console.println("  output: relaxed_model.k");
         console.println("  level: 2               # 1(fast)~5(max conservative), default=2");
-        console.println("  mode: explicit         # explicit(IDRFLG=1) | implicit(IDRFLG=5), default=explicit");
+        console.println("  mode: explicit         # explicit(IDRFLG=1) | implicit(IDRFLG=5, then an explicit run), default=explicit");
         console.println("  drterm: 100.0          # DR termination time (0=convergence only)");
         console.println("  endtime: 1.0           # Post-DR analysis endtime (optional)");
         console.println("");
@@ -1702,7 +1702,14 @@ static int runMain(int argc, char* argv[]) {
                 return 1;
             } else if (arg[0] != '-') {
                 positionalArgs.push_back(arg);
+            } else {   // 다른 명령과 같다(2026-12-23 — 예전엔 말없이 건너뛰어 `--flipx` 가 뒤집지 않은 산출을 rc 0 으로 냈다)
+                console.error("Unknown option: " + arg + (arg == "--bbox-align" || arg == "--bbox-align-max-drift" ? " — 값이 없다" : ""));
+                return 1;
             }
+        }
+        if (positionalArgs.size() > 3) {   // 예전엔 넷째부터 말없이 버리고 셋째를 산출로 덮어썼다(2026-12-23)
+            console.error("[map] 인자가 " + std::to_string(positionalArgs.size()) + " 개다 — <bent> <flat> <output> 셋만 받는다(넘친 첫 인자: " + positionalArgs[3] + ")");
+            return 1;
         }
 
         // YAML mode: single positional arg ending in .yaml/.yml replaces the
