@@ -286,6 +286,9 @@ def sec_e(d):
     tri = ["*SET_SEGMENT", f.card(44), f.card(5, 6, 7, 7), f.card(5, 7, 8, 8), "*CONTACT_TIED_SURFACE_TO_SURFACE_ID", f.idcard(7, "AUTO_PID1_PID2"), f.card(44, 43, 0, 0), f.card("0.1"), f.card("1.0", "1.0")]
     rc, got, out, _ = go("n", out_up + tri, P10)
     check("E 세모 둘로 나눠 적은 세트 — 절점이 제 파트의 것이면 든다(면 2 · 합 -10)", rc == 0 and got == (2, -10.0, 10.0), (rc, got, out[-300:]))
+    tri2 = ["*SET_SEGMENT", f.card(47), f.card(9, 11, 10, 10), f.card(9, 12, 11, 11), "*CONTACT_TIED_SURFACE_TO_SURFACE_ID", f.idcard(7, "AUTO_PID1_PID2"), f.card(41, 47, 0, 0), f.card("0.1"), f.card("1.0", "1.0")]
+    rc, got, out, _ = go("n", tri2, P10)
+    check("E 상대 파트의 면을 세모 둘로 나눠 적은 세트 — 고르지 않는다(면 1 · 합 -10)", rc == 0 and got == (1, -10.0, 10.0), (rc, got, out[-300:]))
     # 얇은 파트 2 가 파트 1 사이에 절점을 나눠 끼었다 — 파트 2 의 옆면은 절점이 모두 파트 1 의 것이지만 파트 1 의 면이 아니다
     slab = [l.replace("%8d%8d%8d%8d%8d%8d" % (2, 2, 9, 10, 11, 12), "%8d%8d%8d%8d%8d%8d" % (2, 2, 5, 6, 7, 8)) for l in f.mesh()]
     slab = [l.replace("%8d%8d%8d%8d%8d%8d" % (3, 10, 17, 18, 19, 20), "%8d%8d%8d%8d%8d%8d" % (3, 1, 13, 14, 15, 16)) for l in slab]
