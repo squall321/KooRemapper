@@ -8,7 +8,7 @@
 무엇을 보나 — 세 파트가 이어진 덱을 convert 로 2차로 올린 뒤 내린다(육면체 · 사면체 · 사각 셸 · 삼각 셸).
   M-1 ★모든 파트 · 한 파트 · 두 파트 — 말한 수 = 산출 덱에서 요소가 쓰지 않는 절점의 수(이웃이 아직 쓰는 맞닿은 면의 중간절점은 뺀다) · *NODE 는 그대로
   M-2 ★cleanup-nodes 가 그 수만큼 지운다
-  M-3 한 실행에서 파트마다 나눠 내리면 두 줄의 합이 남은 수다 · 앞 단계가 올린 이웃이 쓰는 절점은 세지 않는다
+  M-3 한 실행에서 파트마다 나눠 내리면 두 줄의 합이 남은 수다 · 앞 단계가 올린 이웃 · 더한 요소가 쓰는 절점은 세지 않고, 떼어 놓은 이웃은 지금 절점으로 본다
   M-4 1차 덱 · 차수를 안 바꾸는 elform 에는 그 줄이 없다
 
 usage: test_elform_loose_midnodes.py <KooRemapper 바이너리>
@@ -122,6 +122,16 @@ def main():
             check("M-3 ★%s 앞 단계가 파트 1 을 올리고 2 를 내린다 — 파트 1 이 쓰는 것은 세지 않는다" % kind, rc == 0 and said == ([len(left)] if left else []), (rc, said, len(left), out[-300:]))
             rc, t, said, out = go(deck(kind), [("elform", ("target_elform", down))])
             check("M-4 %s 1차 덱 — 그 줄이 없다" % kind, rc == 0 and not said, (rc, said))
+        # 같은 실행의 앞 단계가 더한 요소 — 돋은 20 절점 층 · 2차 면을 덮은 접착 요소
+        two = go(deck("hex"), [("hex20",)])[1]
+        card = "|\n      *MAT_ELASTIC\n              90    1.0E-9    2000.0       0.3"
+        for name, first, pid in (("offset 이 파트 3 위에 돋운 층", ("offset", ("source_pid", 3), ("offset_direction", "z"), ("thickness", 1.0), ("num_layers", 1), ("connection_mode", "tied"), ("material_card", card)), 3),
+                                 ("disconnect czm 의 접착 요소", ("disconnect", ("mode", "czm"), ("target_pid", 0), ("failure_strain", 0.085)), 1),
+                                 ("disconnect mefem 이 떼어 놓은 이웃", ("disconnect", ("mode", "mefem"), ("target_pid", 0), ("failure_strain", 0.085)), 1)):
+            rc, t, said, out = go(two, [first, ("elform", ("target_elform", 1), ("target_pid", pid))])
+            left = nodes(t) - used(t)
+            check("M-3 ★같은 실행의 %s — 말한 수 = 산출에서 쓰지 않는 절점 %d" % (name, len(left)), rc == 0 and said == [len(left)] and left, (rc, said, len(left), out[-400:]))
+        two = go(deck("tri"), [("tria6",)])[1]
         rc, t, said, out = go(two, [("elform", ("target_elform", 24))])
         check("M-4 2차 셸에 2차 요소식 — 그 줄이 없다", rc == 0 and not said, (rc, said, out[-300:]))
     finally:

@@ -11860,20 +11860,21 @@ bool ModelAssembler::applyElform(const ElformOperation& op) {
     if (!downEids.empty()) {   // 내린 요소가 놓은 중간절점 — 지우지 않고 수를 말한다(2026-12-23)
         std::set<int> loose;
         for (int eid : downEids) baseMesh_.forEachElementNode(baseMesh_.elements.at(eid), [&](int n) { loose.insert(n); });
+        auto uses = [&](const auto& nodes) { for (int n : nodes) loose.erase(n); };
         for (const auto& [eid, e] : baseMesh_.elements) {
             if (removedElementIds_.count(eid)) continue;
-            const size_t corners = e.type == ElementType::QUAD4 || e.type == ElementType::TET4 || e.type == ElementType::TET10 ? 4 : 8;
-            for (size_t k = 0; k < corners; ++k) loose.erase(e.nodeIds[k]);
-            if (!downgradeElementIds_.count(eid)) baseMesh_.forEachElementNode(e, [&](int n) { loose.erase(n); });
+            const auto split = modifiedSolidAllNodes_.find(eid);   // 앞 단계(disconnect)가 절점을 나눈 2차 요소 — 지금 연결
+            if (downgradeElementIds_.count(eid)) uses(e.nodeIds);
+            else if (split != modifiedSolidAllNodes_.end()) uses(split->second);
+            else baseMesh_.forEachElementNode(e, [&](int n) { loose.erase(n); });
         }
         // 같은 실행의 앞 단계가 올리거나 더한 요소
-        for (const auto& [eid, v] : tet10Elements_) for (int n : v) loose.erase(n);
-        for (const auto& [eid, v] : hex20Elements_) for (int n : v) loose.erase(n);
-        for (const auto& [eid, v] : quad8Elements_) for (int n : v) loose.erase(n);
-        for (const auto& [eid, v] : tria6Elements_) for (int n : v) loose.erase(n);
-        for (const auto& [eid, v] : addedSolidAllNodes_) for (int n : v) loose.erase(n);
-        for (const auto& e : addedElements_) for (int n : e.nodeIds) loose.erase(n);
-        for (const auto& e : addedShellElements_) for (int n : e.nodeIds) loose.erase(n);
+        for (const auto& [eid, v] : tet10Elements_) uses(v);
+        for (const auto& [eid, v] : hex20Elements_) uses(v);
+        for (const auto& [eid, v] : quad8Elements_) uses(v);
+        for (const auto& [eid, v] : tria6Elements_) uses(v);
+        for (const auto& [eid, v] : addedSolidAllNodes_) uses(v);
+        for (const auto& e : addedElements_) uses(e.nodeIds);
         if (!loose.empty())
             infoMessages.push_back("  ELFORM: 솔리드 · 셸이 더는 쓰지 않는 중간절점 " + std::to_string(loose.size()) +
                                    " 개는 지우지 않고 남긴다 — cleanup-nodes 로 지울 수 있다");
