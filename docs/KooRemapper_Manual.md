@@ -684,6 +684,10 @@ PyYAML(플랫폼 argbuild · pyKooCAE — 기본 폭 80)은 긴 값을 여러 �
   (morph)도 같은 셈으로 돌립니다(δ6a 설계 「권고대로 모두」). 형상을 바꾸지 않는 warpage `prestress` 는 돌리지 않습니다. 틀을 세울 수 없는
   요소(세 절점이 한 줄)는 경고 뒤 그대로. 거울에 비춘 요소(map 의 뒤집기 — 무게중심이 1-2-4 평면의 반대쪽에 놓인다)는 R 에 거울까지 담습니다
   (2026-12-22 — 전엔 평면 밖 성분의 부호가 틀렸다). 회귀 `test_ortho_rotation.py`(O · 34 항 — O-6 ~ O-8 이 새 op).
+- **한 assemble 에서 이은 단계도 지금 값에서 돕니다**(2026-12-23) — A · D 의 지금 값은 요소마다 하나이고, refine · split · fillet · restack · merge 가
+  더한 자식은 부모의 지금 값을 받아 저마다 돕니다(옮기고 · 쪼개고 · 또 옮겨도 두 걸음과 같다). 뒤에 strip 이 와도 남습니다. 이 전 판은 옮긴 뒤 strip 이
+  메시 카드(`*NODE` · `*ELEMENT` · `*PART` · `*SECTION` · `*MAT`)를 지우면 돌린 값이 덱 원문으로 돌아갔고, 쪼갠 뒤에 옮기면 자식의 A · D 가 돌지
+  않았습니다(둘 다 종료 코드 0). 회귀 `test_ortho_chain.py`.
 - 회귀 `test_variant_elements.py`(R · W · F 43 항) · `test_surfmesh.py` Q · `test_writer_width_shells.py` N-4 · T-8 · `test_apply_carryover_plan.py`
   H-1 · H-2 · `test_element_card_layout.py` F · 단위 시험 `tests/test_DeckContract.cpp`. 솔버로 재지 못했습니다(라이선스 만료).
 

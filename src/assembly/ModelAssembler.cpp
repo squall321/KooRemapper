@@ -877,6 +877,28 @@ bool ModelAssembler::variantInheritRefused(const std::vector<int>& pids, const s
     return true;
 }
 
+// 요소(주 덱 · 앞 op 이 더한 것)의 덧카드의 지금 값 — 뿌리(주 덱 요소)의 원문에 돌린 A · D(orthoNow_)를 얹는다
+std::vector<std::string> ModelAssembler::variantExtra(int eid) const {
+    const auto up = addedVariantFrom_.find(eid);
+    const auto* v = baseMesh_.variantOf(up != addedVariantFrom_.end() ? up->second : eid);
+    if (!v) return {};
+    std::vector<std::string> ex = v->extra;
+    if (auto o = orthoNow_.find(eid); o != orthoNow_.end() && ex.size() >= 2) std::copy(o->second.begin(), o->second.end(), ex.begin());
+    return ex;
+}
+
+// 새 요소 child 가 from(주 덱 요소 · 앞 op 이 더한 요소)의 변형을 물려받는다 — 키워드 · 덧카드는 뿌리의 것, A · D 는 from 의 지금 값(뒤에 옮기면
+//   자식마다 따로 돈다). from 이 변형이 아니면 아무것도 하지 않는다
+void ModelAssembler::inheritVariant(int child, int from) {
+    const auto up = addedVariantFrom_.find(from);
+    const int root = up != addedVariantFrom_.end() ? up->second : from;
+    if (!baseMesh_.variantOf(root)) return;
+    addedVariantFrom_[child] = root;
+    if (child == from) return;
+    if (auto k = addedVariantKw_.find(from); k != addedVariantKw_.end()) { const int kw = k->second; addedVariantKw_[child] = kw; }
+    if (auto o = orthoNow_.find(from); o != orthoNow_.end()) { const auto ad = o->second; orthoNow_[child] = ad; }
+}
+
 // ★부모가 모두 같은 키워드 · 덧카드인가(2026-12-04 · δ6a 설계 「권고대로 모두」 — restack · merge) — 새 요소가 한 부모 안에 놓이지 않는 op
 //   (층 경계 · 합친 층)은 부모가 **모두** 같은 변형(같은 키워드 · 같은 칸 폭 · 같은 덧카드 원문)일 때만 그 키워드 · 덧카드를 새 요소에 물려준다.
 //   물려줄 수 있는 꼴은 솔리드뿐 — 절점 수 옵션(2차)은 새 1차 요소에 물려주지 않고, 변환 옵션은 새 요소의 꼴(육면체 `_H8TOH*` · 사면체
@@ -893,7 +915,7 @@ int ModelAssembler::uniformVariantParent(const std::vector<int>& eids, bool hexC
         if (!rep) { rep = eid; continue; }
         const auto* r = baseMesh_.variantOf(rep);
         if (v->kw != r->kw || v->fw != r->fw) { why = "부모의 키워드가 하나가 아니다"; return -1; }
-        if (v->extra != r->extra) { why = "부모마다 덧카드가 다르다(ORTHO 의 A · D · DOF 의 NS …)"; return -1; }
+        if (variantExtra(eid) != variantExtra(rep)) { why = "부모마다 덧카드가 다르다(ORTHO 의 A · D · DOF 의 NS …)"; return -1; }
     }
     if (variants == 0) return 0;
     const auto* r = baseMesh_.variantOf(rep);
@@ -933,6 +955,7 @@ void ModelAssembler::eraseAddedElements(std::vector<int> idx) {
             const int id = addedElements_[i].id;
             addedVariantFrom_.erase(id);
             addedVariantKw_.erase(id);
+            orthoNow_.erase(id);
             addedSolidAllNodes_.erase(id);
             ++q;
             continue;
@@ -6282,7 +6305,7 @@ bool ModelAssembler::applyRestack(const RestackOperation& op, double E, double n
                         ae.nodeIds[n + 4] = newColumns[fq.colIdx[n]].nodeIds[pTop];
                     }
                     addedElements_.push_back(ae);
-                    if (restackVariantRep > 0 && !isTshell) addedVariantFrom_[ae.id] = restackVariantRep;   // 부모가 모두 같은 변형(위 ★)
+                    if (restackVariantRep > 0 && !isTshell) inheritVariant(ae.id, restackVariantRep);   // 부모가 모두 같은 변형(위 ★)
                 }
                 totalNewElems++;
             }
@@ -6643,40 +6666,53 @@ bool ModelAssembler::applyRestack(const RestackOperation& op, double E, double n
 // ★`_ORTHO` 의 A · D 를 형상과 함께 돌린다(2026-12-04 · 사용자 결정 「형상과 함께 돌린다」) — bend · warpage 가 절점을 옮기기 전 코너 좌표를
 //   찍고, 옮긴 뒤 요소마다 국소 회전(변형 전 · 후 요소 틀 — 절점 1 · 2 · 4 · parser/OrthoRotation.h)으로 A · D 를 돌린다. 여러 op 을 이으면 돌린 것을 또 돌린다
 //   (합성). d 가 0(A1 = BETA — 요소 기준)이면 그대로. 그 밖의 절점을 옮기는 op(squeeze · indent · applyfold …)은 돌리지 않는다(결정 범위 밖)
+//   ★지금의 A · D 는 orthoNow_ 한 곳에 산다(2026-12-23) — 주 덱 요소도, refine · split · restack 이 더한 자식도(자식마다 제 것). 예전엔 돌린 값을
+//   baseMesh_ 의 덧카드에 적어, 뒤 strip 이 메시를 다시 읽으면 원문으로 돌아갔고 더한 자식은 돌리지 않았다(둘 다 rc 0)
+void ModelAssembler::forEachOrtho(const std::function<void(int, const std::array<int, 8>&, const Mesh::ElementVariant&)>& f) const {
+    auto ortho = [&](const Mesh::ElementVariant* v) {
+        return v && v->extra.size() >= 2 && v->kw >= 0 && static_cast<size_t>(v->kw) < baseMesh_.variantKeywords.size() &&
+               ortho_rot::isOrthoKeyword(baseMesh_.variantKeywords[static_cast<size_t>(v->kw)]);
+    };
+    for (const auto& [eid, v] : baseMesh_.elementVariants) {
+        if (!ortho(&v) || removedElementIds_.count(eid)) continue;
+        const auto it = baseMesh_.elements.find(eid);
+        if (it == baseMesh_.elements.end()) continue;
+        const auto now = modifiedElementNodes_.find(eid);   // 앞 disconnect 가 나눈 연결
+        f(eid, now != modifiedElementNodes_.end() ? now->second : it->second.nodeIds, v);
+    }
+    for (const auto& ae : addedElements_) {
+        const auto up = addedVariantFrom_.find(ae.id);
+        const auto* v = up != addedVariantFrom_.end() ? baseMesh_.variantOf(up->second) : nullptr;
+        if (ortho(v)) f(ae.id, ae.nodeIds, *v);
+    }
+}
+
 std::unordered_map<int, Vector3D> ModelAssembler::orthoSnapshot() const {
     std::unordered_map<int, Vector3D> snap;
-    for (const auto& [eid, v] : baseMesh_.elementVariants) {
-        if (v.kw < 0 || static_cast<size_t>(v.kw) >= baseMesh_.variantKeywords.size()) continue;
-        if (!ortho_rot::isOrthoKeyword(baseMesh_.variantKeywords[static_cast<size_t>(v.kw)])) continue;
-        auto it = baseMesh_.elements.find(eid);
-        if (it == baseMesh_.elements.end() || removedElementIds_.count(eid)) continue;
-        for (int nid : ortho_rot::uniqueCorners(it->second)) {
-            if (snap.count(nid)) continue;
-            if (auto m = modifiedNodePositions_.find(nid); m != modifiedNodePositions_.end()) snap[nid] = m->second;
-            else if (const Node* nd = baseMesh_.getNode(nid)) snap[nid] = nd->position;
+    forEachOrtho([&](int, const std::array<int, 8>& ids, const Mesh::ElementVariant&) {
+        for (int nid : ids) {
+            Vector3D p;
+            if (nid > 0 && !snap.count(nid) && deckNodePos(nid, p)) snap[nid] = p;
         }
-    }
+    });
     return snap;
 }
 
 void ModelAssembler::rotateOrthoSince(const std::unordered_map<int, Vector3D>& before, const char* opName) {
     if (before.empty()) return;
-    std::unordered_map<int, std::vector<std::string>> out;
     std::vector<int> failed;
-    const size_t n = ortho_rot::rotateOrthoElements(baseMesh_, baseMesh_,
-        [&](int nid, Vector3D& p) { auto it = before.find(nid); if (it == before.end()) return false; p = it->second; return true; },
-        [&](int nid, Vector3D& p) {
-            if (auto m = modifiedNodePositions_.find(nid); m != modifiedNodePositions_.end()) { p = m->second; return true; }
-            const Node* nd = baseMesh_.getNode(nid);
-            if (!nd) return false;
-            p = nd->position;
-            return true;
-        },
-        out, &failed, [&](int eid) { return !removedElementIds_.count(eid); });
-    for (auto& [eid, ex] : out) {
-        baseMesh_.elementVariants[eid].extra = std::move(ex);
-        orthoRewritten_.insert(eid);
-    }
+    size_t n = 0;
+    forEachOrtho([&](int eid, const std::array<int, 8>& ids, const Mesh::ElementVariant& v) {
+        auto ex = variantExtra(eid);
+        const auto t = ortho_rot::turnElement(ids,
+            [&](int nid, Vector3D& p) { auto it = before.find(nid); if (it == before.end()) return false; p = it->second; return true; },
+            [&](int nid, Vector3D& p) { return deckNodePos(nid, p); }, v.fw, ex[0], ex[1]);
+        if (t == ortho_rot::Turn::NoFrame) failed.push_back(eid);
+        if (t != ortho_rot::Turn::Done) return;
+        orthoNow_[eid] = {ex[0], ex[1]};
+        ++n;
+    });
+    std::sort(failed.begin(), failed.end());
     if (n > 0)
         infoMessages.push_back("  " + std::string(opName) + ": _ORTHO 재질 방향(A · D) — 요소 " + std::to_string(n) + " 개를 요소의 국소 회전으로 돌렸다");
     if (!failed.empty())
@@ -7566,14 +7602,14 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
                 }
             }
         }
-        std::map<std::pair<int, int>, std::vector<std::pair<int, int>>> groups;   // (키워드 차례, 폭) → (자식, 부모)
+        std::map<std::pair<int, int>, std::vector<int>> groups;   // (키워드 차례, 폭) → 자식
         auto collect = [&](int child) {
             auto it = addedVariantFrom_.find(child);
             if (it == addedVariantFrom_.end()) return;
             const auto* v = baseMesh_.variantOf(it->second);
             if (!v || v->kw < 0 || static_cast<size_t>(v->kw) >= baseMesh_.variantKeywords.size()) return;
             const auto ko = addedVariantKw_.find(child);   // 자식의 키워드가 부모와 다르다(fillet 의 변환 옵션 사면체 — 2026-12-04)
-            groups[{ko != addedVariantKw_.end() ? ko->second : v->kw, v->fw}].push_back({child, it->second});
+            groups[{ko != addedVariantKw_.end() ? ko->second : v->kw, v->fw}].push_back(child);
         };
         for (const auto& ae : addedElements_) if (!removedElementIds_.count(ae.id)) collect(ae.id);
         for (const auto& se : addedShellElements_) if (!removedElementIds_.count(se.id)) collect(se.id);
@@ -7586,8 +7622,7 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
             output << baseMesh_.variantKeywords[static_cast<size_t>(key.first)];
             if (fw != variantDeckFw) output << (fw >= 20 ? " +" : fw == 10 ? " %" : " -");
             output << "\n";
-            for (const auto& [child, parent] : kids) {
-                const auto* v = baseMesh_.variantOf(parent);
+            for (const int child : kids) {
                 if (auto a = solidOf.find(child); a != solidOf.end()) {
                     const AddedElement& e = *a->second;
                     output << std::setw(fw) << e.id << std::setw(fw) << e.pid << "\n";
@@ -7599,7 +7634,7 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
                     for (int k = 0; k < 4; ++k) output << std::setw(fw) << e.nodeIds[static_cast<size_t>(k)];
                     output << "\n";
                 } else continue;
-                for (const auto& x : v->extra) output << x << "\n";
+                for (const auto& x : variantExtra(child)) output << x << "\n";
             }
         }
     };
@@ -8089,17 +8124,17 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
             }
             // ★`_ORTHO` 의 A · D 를 돌린 요소(bend · warpage — 「형상과 함께 돌린다」 · 2026-12-04) — 그 카드의 덧카드 앞 두 줄(A · D)만 돌린
             //   줄로. 덧카드는 카드의 끝 extraCards 줄이다(Card 4 · 5 · DOF 면 그 뒤 Card 6)
-            if (elemId > 0 && eidx.owner[i] == (int)i && orthoRewritten_.count(elemId)) {
+            if (elemId > 0 && eidx.owner[i] == (int)i && orthoNow_.count(elemId)) {
                 const auto* v = baseMesh_.variantOf(elemId);
-                if (v && v->extra.size() >= 2 && v->kw >= 0 && static_cast<size_t>(v->kw) < baseMesh_.variantKeywords.size()) {
+                if (v && v->kw >= 0 && static_cast<size_t>(v->kw) < baseMesh_.variantKeywords.size()) {
                     std::vector<size_t> own{i};
                     for (size_t j = i + 1; j < rawLines_.size() && static_cast<int>(own.size()) < eidx.span[i]; ++j)
                         if (eidx.owner[j] == (int)i) own.push_back(j);
                     const int extraCards = parseElementKeyword(baseMesh_.variantKeywords[static_cast<size_t>(v->kw)]).extraCards;
                     const int at = static_cast<int>(own.size()) - extraCards;
                     if (extraCards >= 2 && at >= 1) {
-                        variantLineReplace[own[static_cast<size_t>(at)]] = v->extra[0];
-                        variantLineReplace[own[static_cast<size_t>(at) + 1]] = v->extra[1];
+                        variantLineReplace[own[static_cast<size_t>(at)]] = orthoNow_[elemId][0];
+                        variantLineReplace[own[static_cast<size_t>(at) + 1]] = orthoNow_[elemId][1];
                     }
                 }
             }
@@ -10784,7 +10819,7 @@ bool ModelAssembler::applyRefine(const RefineOperation& op) {
     auto addHex = [&](int pid, int n1, int n2, int n3, int n4, int n5, int n6, int n7, int n8) {
         int eid = bumpId(maxElementId_, "요소 번호");
         addedElements_.push_back({eid, pid, {n1,n2,n3,n4,n5,n6,n7,n8}, ElementType::HEX8, curTshell});
-        if (curParent) addedVariantFrom_[eid] = curParent;
+        if (curParent) inheritVariant(eid, curParent);
     };
 
     // Helper: add a sub-wedge · pyramid · tet — 카드의 여덟 칸은 부모의 접힘 꼴(slot — 칸마다 코너 번호) 그대로(12-22). 종류는 리더가 담는 것과 같다
@@ -10797,7 +10832,7 @@ bool ModelAssembler::applyRefine(const RefineOperation& op) {
         for (size_t k = 0; k < 8; ++k) nn[k] = c[static_cast<size_t>(slot[k - k % 4 + (k % 4 + static_cast<size_t>(turn)) % 4])];
         const ElementType type = form == rebind::Form::Wedge ? ElementType::PENTA6 : slot == kTetSlot ? ElementType::TET4 : ElementType::HEX8;
         addedElements_.push_back({eid, pid, nn, type, curTshell, turn});
-        if (curParent) addedVariantFrom_[eid] = curParent;
+        if (curParent) inheritVariant(eid, curParent);
     };
 
     // ★맨 셸 덧카드(THICKNESS · BETA · MCID · OFFSET · DOF — 2026-12-04 · F2)를 가진 부모 — 자식은 부모의 키워드 · 덧카드를 받고(물려주기 규칙),
@@ -10880,7 +10915,7 @@ bool ModelAssembler::applyRefine(const RefineOperation& op) {
     auto addQuad = [&](int pid, int n1, int n2, int n3, int n4) {
         int eid = bumpId(maxElementId_, "요소 번호");
         addedShellElements_.push_back({eid, pid, {n1,n2,n3,n4}});
-        if (curParent) addedVariantFrom_[eid] = curParent;
+        if (curParent) inheritVariant(eid, curParent);
         noteShellOptChild(eid, {n1, n2, n3, n4});
     };
 
@@ -10888,7 +10923,7 @@ bool ModelAssembler::applyRefine(const RefineOperation& op) {
     auto addTri = [&](int pid, int n1, int n2, int n3) {
         int eid = bumpId(maxElementId_, "요소 번호");
         addedShellElements_.push_back({eid, pid, {n1,n2,n3,n3}});
-        if (curParent) addedVariantFrom_[eid] = curParent;
+        if (curParent) inheritVariant(eid, curParent);
         noteShellOptChild(eid, {n1, n2, n3, n3});
     };
 
@@ -12152,6 +12187,7 @@ bool ModelAssembler::applyDisconnect(const DisconnectOperation& op) {
             if (ed.fromAdded) {
                 addedVariantFrom_.erase(eid);
                 addedVariantKw_.erase(eid);
+                orthoNow_.erase(eid);
                 addedSolidAllNodes_.erase(eid);
                 addedElements_[static_cast<size_t>(ed.addedIdx)].type = etype;
                 updateElemNodes(eid, newNodeIds);
@@ -14415,7 +14451,7 @@ void ModelAssembler::exportStressDistribution(const std::string& filename) const
     std::cout << "[INFO] Exported stress distribution: " << filename << "\n";
 }
 
-bool ModelAssembler::curNodePos(int nid, Vector3D& p) const {
+bool ModelAssembler::deckNodePos(int nid, Vector3D& p, bool* original) const {
     for (; addedNodeIdxSeen_ < addedNodes_.size(); ++addedNodeIdxSeen_) addedNodeIdx_[addedNodes_[addedNodeIdxSeen_].id] = addedNodeIdxSeen_;
     if (auto it = addedNodeIdx_.find(nid); it != addedNodeIdx_.end()) {
         const auto& an = addedNodes_[it->second];
@@ -14427,8 +14463,17 @@ bool ModelAssembler::curNodePos(int nid, Vector3D& p) const {
         return true;
     }
     if (const Node* n = baseMesh_.getNode(nid)) {
-        if (!inclNodes_.pos.empty() && inclNodes_.pos.count(nid)) dupRead_.insert(nid);   // 주 덱과 인클루드에 겹친 번호(Q4 — 쓰기 앞에 rc 1)
+        if (original) *original = true;
         p = n->position;
+        return true;
+    }
+    return false;
+}
+
+bool ModelAssembler::curNodePos(int nid, Vector3D& p) const {
+    bool original = false;
+    if (deckNodePos(nid, p, &original)) {
+        if (original && !inclNodes_.pos.empty() && inclNodes_.pos.count(nid)) dupRead_.insert(nid);   // 주 덱과 인클루드에 겹친 번호(Q4 — 쓰기 앞에 rc 1)
         return true;
     }
     // ★펼치지 않은 인클루드의 절점(2026-12-19 · 사용자 결정 B1 (가) 「새 번호 커서 · flatten_includes: true · info --strict 가 읽는 같은 인클루드
@@ -23665,16 +23710,17 @@ bool ModelAssembler::fixNegativeJacobianElements(const std::vector<int>& pids) {
         return added;
     };
 
-    // 변형 부모(주 덱 EID) 아래 사면체 자식(addedElements_ [before, 끝)) — 자식이 부모의 키워드 · 덧카드를 받는다. 변환 옵션 육면체의 사면체
+    // 변형 부모(주 덱 EID · 앞 op 이 더한 요소) 아래 사면체 자식(addedElements_ [before, 끝)) — 자식이 부모의 키워드 · 덧카드를 받는다. 변환 옵션 육면체의 사면체
     // 자식은 `*ELEMENT_SOLID_TET4TOTET10`(같은 일을 하는 사면체의 변환 옵션 · Vol_I *ELEMENT_SOLID Remark 1). Phase 3 · 4 가 같이 쓴다
     auto inheritTets = [&](int parent, size_t before) {
-        const auto* v = baseMesh_.variantOf(parent);
+        const auto up = addedVariantFrom_.find(parent);
+        const auto* v = baseMesh_.variantOf(up != addedVariantFrom_.end() ? up->second : parent);
         if (!v) return;
         const bool conv = v->kw >= 0 && static_cast<size_t>(v->kw) < baseMesh_.variantKeywords.size() &&
                           parseElementKeyword(baseMesh_.variantKeywords[static_cast<size_t>(v->kw)]).conversion;
         const int tetKw = conv ? baseMesh_.variantKeywordIndex("*ELEMENT_SOLID_TET4TOTET10") : -1;
         for (size_t k = before; k < addedElements_.size(); ++k) {
-            addedVariantFrom_[addedElements_[k].id] = parent;
+            inheritVariant(addedElements_[k].id, parent);
             if (conv) addedVariantKw_[addedElements_[k].id] = tetKw;
         }
     };
@@ -23697,28 +23743,25 @@ bool ModelAssembler::fixNegativeJacobianElements(const std::vector<int>& pids) {
 
     // --- Phase 4: Split bad addedElements_ (iterate in reverse to not invalidate indices) ---
     // Collect info first, then mark for removal
-    struct BadAdded { std::array<int, 8> nodeIds; int pid; int origId; int variantParent; bool tshell; };
+    struct BadAdded { std::array<int, 8> nodeIds; int pid; int origId; bool tshell; };
     std::vector<BadAdded> badAddedInfo;
     for (int ai : badAddedIndices) {
         auto& elem = addedElements_[ai];
-        const auto vf = addedVariantFrom_.find(elem.id);
-        badAddedInfo.push_back({elem.nodeIds, elem.pid, elem.id, vf != addedVariantFrom_.end() ? vf->second : 0, elem.isTshell});
+        badAddedInfo.push_back({elem.nodeIds, elem.pid, elem.id, elem.isTshell});
     }
-
-    // Remove bad added elements (erase from vector — 곁 표도 같이 · δ8a M2)
-    eraseAddedElements(badAddedIndices);
 
     // Now split them into TET4 — 변형 부모에서 온 육면체면 사면체가 그 부모의 키워드 · 덧카드를 받는다(Phase 3 과 같은 규칙 · δ8a M1)
     for (auto& bad : badAddedInfo) {
         const size_t before = addedElements_.size();
         int nTets = splitHex(bad.nodeIds, bad.pid);
-        if (bad.variantParent) inheritTets(bad.variantParent, before);
+        inheritTets(bad.origId, before);
         auto& kids = childrenOf[bad.origId];
         for (size_t k = before; k < addedElements_.size(); ++k) kids.push_back(addedElements_[k].id);
         if (bad.tshell) tshellParents.insert(bad.origId);
         if (nTets > 0) splitCount++;
         else removedCount++;
     }
+    eraseAddedElements(badAddedIndices);   // 쪼갠 부모 — 자식이 A · D 의 지금 값까지 물려받은 뒤에(곁 표도 같이 지운다 · δ8a M2)
 
     // --- Report ---
     std::ostringstream msg;
@@ -25417,13 +25460,6 @@ bool ModelAssembler::applySplit(const SplitOperation& op) {
         if (!ei.inBase) killedAdded.push_back(ei.addedIdx);
         // 자식이 물려받을 것 — 맨 두께 셸이면 두께 셸 · 변형이면 그 변형(앞 op 이 더한 부모는 제 출처를 그대로 넘긴다 — 손자도 받는다)
         const bool tshellChild = ei.inBase ? baseMesh_.thickShellIds.count(ei.eid) > 0 : addedElements_[static_cast<size_t>(ei.addedIdx)].isTshell;
-        int variantSrc = 0, variantKw = -1;
-        if (ei.inBase) {
-            if (baseMesh_.variantOf(ei.eid)) variantSrc = ei.eid;
-        } else {
-            if (auto it = addedVariantFrom_.find(ei.eid); it != addedVariantFrom_.end()) variantSrc = it->second;
-            if (auto it = addedVariantKw_.find(ei.eid); it != addedVariantKw_.end()) variantKw = it->second;
-        }
 
         // Create N sub-elements
         for (int sub = 0; sub < N; ++sub) {
@@ -25438,8 +25474,7 @@ bool ModelAssembler::applySplit(const SplitOperation& op) {
             // 맨 두께 셸(*ELEMENT_TSHELL)의 자식은 두께 셸 — 자식은 부모의 국소 절점 차례를 그대로 받아 두께 방향(N1-N4 → N5-N8)이 같다
             //   (2026-12-04 · 사용자 결정 「열셋 모두 고친다」 6 · 예전엔 *ELEMENT_SOLID 로 써 두께 셸 파트에 솔리드가 섞였다)
             addedElements_.push_back({newEid, ei.pid, newNids, ei.etype, tshellChild});
-            if (variantSrc) addedVariantFrom_[newEid] = variantSrc;   // 부모의 키워드 · 덧카드(2026-12-04)
-            if (variantKw >= 0) addedVariantKw_[newEid] = variantKw;
+            inheritVariant(newEid, ei.eid);   // 부모의 키워드 · 덧카드(2026-12-04)
             childrenOf[ei.eid].push_back(newEid);
         }
         if (tshellChild) tshellParents.insert(ei.eid);
@@ -25932,7 +25967,7 @@ bool ModelAssembler::applyMerge(const MergeOperation& op) {
             ne.type = ElementType::HEX8;
             for (int i=0;i<8;i++) ne.nodeIds[i] = nodes[i];
             addedElements_.push_back(ne);
-            if (mergeVariantRep > 0) addedVariantFrom_[ne.id] = mergeVariantRep;   // 부모가 모두 같은 변형(위 ★)
+            if (mergeVariantRep > 0) inheritVariant(ne.id, mergeVariantRep);   // 부모가 모두 같은 변형(위 ★)
         }
     }
     if (inverted.n > 0) { errorMessage_ = "merge: " + mergeshape::invertedWhy(inverted); return false; }
@@ -26131,12 +26166,14 @@ bool ModelAssembler::applyStrip(const StripOperation& op) {
     // ★뒤 op 은 남은 줄을 다시 읽은 메시를 본다(2026-12-23) — 예전엔 처음 읽은 메시가 남아 `*ELEMENT` 를 지운 뒤의 refine · convert · load … 가 지운 요소를
     //   쪼개거나 물고 그 요소를 덱에 되살렸다(rc 0). `*NODE` · `*PART` · `*SECTION` · `*MAT` 도 같다. 번호 커서는 내리지 않는다
     if (meshCards) {
+        const auto kws = baseMesh_.variantKeywords;
         try {
             baseMesh_ = KFileReader().readLines(rawLines_, baseModelPath_);
         } catch (const std::exception& e) {
             errorMessage_ = "strip: 남은 카드를 다시 읽지 못했다 — " + std::string(e.what());
             return false;
         }
+        for (auto& [id, kw] : addedVariantKw_) kw = baseMesh_.variantKeywordIndex(kws.at(static_cast<size_t>(kw)));   // 새 메시의 차례로
         // 겹쳐 잃었던 요소가 이제 보인다 — `*PART` 카드가 없는 그 PID 도 차지한 번호다(loadBaseModel 과 같은 규칙)
         for (const auto& [eid, e] : baseMesh_.elements) { (void)eid; maxPartId_ = std::max(maxPartId_, e.partId); }
     }

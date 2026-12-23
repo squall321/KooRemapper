@@ -663,9 +663,13 @@ private:
     // 나눌 때(2026-12-04 · 「2차 · 두께 셸 기존 결함」), convert tet10 이 옛 차례를 바로잡을 때(2026-12-22). 쓰기는 Card 1 을 두고 절점 줄만
     // 이것으로 바꾼다(맨 카드 · `_H20` 변형 모두)
     std::map<int, std::vector<int>> modifiedSolidAllNodes_;
-    // ★`_ORTHO` 의 A · D 를 돌린 요소(2026-12-04 · 「형상과 함께 돌린다」) — bend · warpage 가 절점을 옮긴 뒤 요소의 국소 회전으로 돌려
-    //   baseMesh_.elementVariants 의 덧카드(앞 두 줄)를 고쳐 쓴 요소. 쓰기가 그 카드의 A · D 줄만 이것으로 바꾼다
-    std::set<int> orthoRewritten_;
+    // ★`_ORTHO` 의 A · D 의 지금 값(2026-12-04 · 「형상과 함께 돌린다」) — 옮기는 op 이 요소의 국소 회전으로 돌린 두 줄. 주 덱 요소와 앞 op 이 더한
+    //   변형 자식 모두(EID → A 줄 · D 줄)이고, 여기 없으면 덧카드 원문 그대로다. 읽을 때는 variantExtra, 새 요소에 물려줄 때는 inheritVariant 를
+    //   지난다(2026-12-23 — 예전엔 baseMesh_ 의 덧카드에 적어 strip 이 메시를 다시 읽으면 잃었다)
+    std::unordered_map<int, std::array<std::string, 2>> orthoNow_;
+    std::vector<std::string> variantExtra(int eid) const;
+    void inheritVariant(int child, int from);
+    void forEachOrtho(const std::function<void(int, const std::array<int, 8>&, const Mesh::ElementVariant&)>& f) const;   // 살아 있는 `_ORTHO` 솔리드
     // op 이 절점을 옮기기 전 `_ORTHO` 요소 코너의 지금 좌표(찍기)와, 옮긴 뒤 그 찍기로 돌리기 — bend · warpage 가 쓴다
     std::unordered_map<int, Vector3D> orthoSnapshot() const;
     // squeeze · indent 본체 — 감싸는 applySqueeze · applyIndent 가 `_ORTHO` A · D 를 돌린다(2026-12-04 · δ6a 설계 「권고대로 모두」)
@@ -820,6 +824,7 @@ private:
     //   앞 op 의 옮김이 사라지거나(squeeze→squeeze · rc 0) 새 절점이 옛 자리에 지어졌다(fillet → split · refine · convert · disconnect).
     //   없는 번호면 false
     bool curNodePos(int nid, Vector3D& p) const;
+    bool deckNodePos(int nid, Vector3D& p, bool* original = nullptr) const;   // 인클루드를 빼고 — 겹친 번호도 적지 않는다(찍기 · original — 옮기지 않은 덱 자리)
     mutable std::unordered_map<int, size_t> addedNodeIdx_;   // curNodePos 의 더한 절점 자리 — addedNodes_ 는 늘기만 한다
     mutable size_t addedNodeIdxSeen_ = 0;
 
