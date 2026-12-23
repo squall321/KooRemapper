@@ -512,7 +512,7 @@ PyYAML(플랫폼 argbuild · pyKooCAE — 기본 폭 80)은 긴 값을 여러 �
   `element_size` · `ir` · `pr` …를, matdb `materials` 는 `mat_type` · `thermal` 을 버렸습니다(모두 **종료 코드 0**). iga 는 플랫폼이 쓰는 차례(짧은 키부터)
   로도 걸렸습니다. 단독 indent 는 `shape:` 뒤의 `type: indent` 를 모양 이름으로 읽었고, `assemble` 은 `type` 이 첫 키가 아닌 항목에서 멈췄습니다(종료
   코드 1). 대시만 있는 줄은 단독 boundary · rbe · matdb 와 `assemble` 의 load · boundary · rbe · matdb 가 그 항목을 버렸습니다(종료 코드 0). 회귀
-  `test_config_key_order.py`.
+  `test_config_key_order.py`. 단독 contact 의 `convert` 는 `action` 보다 앞에 적은 `facing` 을 버려, 마주 보지 않는 면까지 세트에 넣었습니다(종료 코드 0).
 - 「- 값」 자리가 홑 값이 아니면(빈 항목 · `- a: 1` · `- [1, 2]`) `YAML N번째 줄: <키> 목록의 항목을 홑 값으로 읽지 못했다 …` 와 함께 종료 코드
   1 이고 아무것도 쓰지 않습니다. 회귀 `test_yaml_block_lists.py`.
 

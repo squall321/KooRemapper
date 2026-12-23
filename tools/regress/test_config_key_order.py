@@ -8,6 +8,7 @@
   · assemble matdb 의 materials   — 대시 줄의 mat_type · thermal 을 버렸다(rc 0)
   · 단독 indent                   — `shape:` 뒤의 `type: indent` 를 모양 이름으로 읽었다(rc 1)
   · assemble                      — 항목의 첫 키가 `type` 이 아니면 rc 1
+  · 단독 contact 의 convert       — action 보다 앞에 온 facing 을 버려 마주 보지 않는 면까지 세그먼트로 넣었다(rc 0)
   · 대시만 있는 줄                — 단독 boundary · rbe · matdb 와 assemble load · boundary · rbe · matdb 는 그 항목을 버리고 rc 0,
                                     단독 cclip · squeeze · iga · load 는 rc 1
 
@@ -186,6 +187,11 @@ def main():
             print("\n== %s ==" % op)
             sweep(op, op, {"model": "m.k", "output": "o.k", "operations": [item]})
             sweep("assemble " + op, "assemble", {"base_model": "m.k", "output": "o.k", "operations": [item]})
+
+        print("\n== contact — 있는 접촉을 바꾸는 항목 ==")
+        sweep("contact convert", "contact", {"model": "m.k", "output": "o.k", "contacts": [
+            {"action": "convert", "contact_index": 0, "slave_to": "segment", "master_to": "segment", "facing": "true", "tolerance": 0.1, "normal_angle": 45},
+            {"action": "modify", "contact_index": 0, "friction": 0.4, "soft": 1}]})
 
         print("\n== 대시와 키 사이가 한 칸 · 카드 글 안의 줄 ==")
         r = run("boundary", ["model: m.k", "output: o.k", "boundaries:", "  -", "   part: 1", "   dof: xyz"])
