@@ -18186,7 +18186,9 @@ static bool md_globMatchSingle(const std::string& pl, const std::string& tl) {
     bool anchorStart = (!pl.empty() && pl[0] != '*');
     bool anchorEnd = (!pl.empty() && pl.back() != '*');
     for (size_t i = 0; i < segs.size(); ++i) {
-        auto pos = tl.find(segs[i], searchFrom);
+        // 끝을 못 박은 마지막 토막은 끝자리에서 견준다 — 예전엔 처음 나온 자리만 보아 `*A` 가 「tape A」 와 맞지 않았다(2026-12-23)
+        const bool last = anchorEnd && i + 1 == segs.size() && tl.size() >= segs[i].size();
+        auto pos = tl.find(segs[i], last ? std::max(searchFrom, tl.size() - segs[i].size()) : searchFrom);
         if (pos == std::string::npos) return false;
         if (i == 0 && anchorStart && pos != 0) return false;
         searchFrom = pos + segs[i].size();
@@ -19357,6 +19359,35 @@ bool ModelAssembler::applyMatdb(const MatdbOperation& op, const std::string& con
             absent += (absent.empty() ? "" : ", ") + std::to_string(r.mid);
     if (!absent.empty())
         infoMessages.push_back("[WARN] [matdb] materials 규칙의 mid: " + absent + " — 덱에 없는 재질 번호다. 그 규칙은 아무것도 바꾸지 않았다");
+
+    // 인클루드 파일의 재질 · 파트는 고치지 않는다 — 규칙이 맞는 것이 있으면 말한다(2026-12-23 — 예전엔 `match: "*"` 가 말없이 두었다).
+    //   파트를 골랐으면(target_pid) 그 파트의 재질이 인클루드에 있을 때 위에서 이미 rc 1 이다
+    if (want.empty()) {
+        std::set<int> mids, pids;
+        for (const auto& f : incl_.files) {
+            for (const auto& blk : md_scanMatBlocks(f.lines)) {
+                bool hit = op.rules.empty();
+                for (const auto& r : op.rules) {
+                    const auto nm = named.find(&r);
+                    hit = hit || md_isRestRule(r) || md_matchRule(blk, r, db, nm == named.end() ? 0 : nm->second) > 0;
+                }
+                if (hit && !deckMids.count(blk.mid)) mids.insert(blk.mid);
+            }
+            for (const auto& p : md_partsAt(f.lines))
+                for (const auto& r : op.rules)
+                    if (!r.matchPart.empty() && !p.title.empty() && md_globMatch(r.matchPart, p.title)) pids.insert(p.pid);
+        }
+        std::string what;
+        for (const auto& [ids, name] : {std::make_pair(&mids, "재질"), std::make_pair(&pids, "파트")}) {
+            if (ids->empty()) continue;
+            what += (what.empty() ? "" : " · ") + std::string(name) + " " + std::to_string(ids->size()) + " 개(" + (ids == &mids ? "MID " : "PID ");
+            size_t n = 0;
+            for (int id : *ids) if (n++ < 10) what += (n > 1 ? ", " : "") + std::to_string(id);
+            what += n > 10 ? " …)" : ")";
+        }
+        if (!what.empty())
+            infoMessages.push_back("[WARN] [matdb] 인클루드 파일의 " + what + "는 규칙에 맞지만 그대로 두었다" + ma_flattenHint());
+    }
 
     if (matches.empty()) {
         infoMessages.push_back("[WARN] [matdb] No materials matched");
