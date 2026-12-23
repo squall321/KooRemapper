@@ -240,6 +240,12 @@ def main():
         for op in OPS:
             bad = [(w, r[0], r[1][-300:]) for w in WAYS[:6] for c in (False, True) for r in [go(op, D.text(), way=w, chain=c)] if not right(op, D, r, 1, w)]
             check("B 번호 차례가 섞인 육면체 넷 · %s · 단독과 assemble — 한쪽 겉면만" % op, not bad, bad[:2])
+        E = Deck()                                                     # 다른 파트가 윗면의 절점을 나눠 쓴다 — 이웃의 바깥(반대쪽)과 섞지 않는다
+        a = E.solid(1, HEX, range(8))
+        E.add(2, "*ELEMENT_SOLID", a[4:] + E.nodes([(0, 0, 2), (2, 0, 2), (2, 1, 2), (0, 1, 2)]))
+        for op in OPS:
+            bad = [(w, r[0], r[1][-300:]) for w in WAYS[:6] for r in [go(op, E.text(), way=w)] if not right(op, E, r, 1, w)]
+            check("B 다른 파트와 절점을 나눠 쓰는 면 · %s — 제 파트의 바깥만 본다" % op, not bad, bad[:2])
         for op in OPS:
             bad = []
             for w in WAYS[:6]:
