@@ -38,16 +38,16 @@ static void writeA2S(std::ostream& out, int cid, const std::string& title,
     // Card 3: SFS SFM SST MST SFST SFMT FSF VSF
     out << "$#      sfs       sfm       sst       mst      sfst      sfmt       fsf       vsf\n";
     snprintf(buf, sizeof(buf),
-             "%10.3f%10.3f%10.4f%10.4f%10.3f%10.3f%10.3f%10.3f\n",
-             1.0, 1.0, sst, mst, 1.0, 1.0, 1.0, 1.0);
+             "%10.3f%10.3f%s%s%10.3f%10.3f%10.3f%10.3f\n",
+             1.0, 1.0, keepF(sst, "%10.4f").c_str(), keepF(mst, "%10.4f").c_str(), 1.0, 1.0, 1.0, 1.0);
     out << buf;
 
     // Card A: SOFT SOFSCL LCIDAB MAXPAR SBOPT DEPTH BSORT FRCFRQ — SBOPT 는 정수 칸(Vol_I Card A 형 I)이다. 예전엔 「     3.000」 으로
     //   썼다(3차 5판 L-17 · LS-PrePost 는 3 으로 읽는다 — LS-DYNA 로는 못 쟀다). 권취 · 자기 접촉도 같다. DEPTH 는 contact.depth(3차 6판)
     out << "$#    soft    sofscl    lcidab    maxpar     sbopt     depth     bsort    frcfrq\n";
     snprintf(buf, sizeof(buf),
-             "%10d%10.4f%10d%10.4f%10d%10d%10d%10d\n",
-             1, sofscl, 0, 1.375, 3, depth, 0, 1);
+             "%10d%s%10d%10.4f%10d%10d%10d%10d\n",
+             1, kw_realNear(sofscl, "%10.4f", 10, 1e-2).c_str(), 0, 1.375, 3, depth, 0, 1);
     out << buf;
 
     // Card B · C(2026-11-08 · 6차 검토 P2) — 매뉴얼 차례(Vol_I *CONTACT 「Data cards」: ID · Card 1~3 · Optional Card A · B · C)와 꼴.
@@ -87,15 +87,15 @@ static void writeASS(std::ostream& out, int cid, const std::string& title,
     // Card 3
     out << "$#      sfs       sfm       sst       mst      sfst      sfmt       fsf       vsf\n";
     snprintf(buf, sizeof(buf),
-             "%10.3f%10.3f%10.4f%10.4f%10.3f%10.3f%10.3f%10.3f\n",
-             1.0, 1.0, sst, sst, 1.0, 1.0, 1.0, 1.0);
+             "%10.3f%10.3f%s%s%10.3f%10.3f%10.3f%10.3f\n",
+             1.0, 1.0, keepF(sst, "%10.4f").c_str(), keepF(sst, "%10.4f").c_str(), 1.0, 1.0, 1.0, 1.0);
     out << buf;
 
     // Card A: SOFT=2 (segment-based, more stable for thin elements) · DEPTH 는 contact.depth(3차 6판)
     out << "$#    soft    sofscl    lcidab    maxpar     sbopt     depth     bsort    frcfrq\n";
     snprintf(buf, sizeof(buf),
-             "%10d%10.4f%10d%10.4f%10d%10d%10d%10d\n",
-             2, sofscl, 0, 1.375, 3, depth, 0, 1);
+             "%10d%s%10d%10.4f%10d%10d%10d%10d\n",
+             2, kw_realNear(sofscl, "%10.4f", 10, 1e-2).c_str(), 0, 1.375, 3, depth, 0, 1);
     out << buf;
 
     // Card B · C(2026-11-08 · 6차 검토 P2) — 매뉴얼 차례(Vol_I *CONTACT 「Data cards」: ID · Card 1~3 · Optional Card A · B · C)와 꼴.

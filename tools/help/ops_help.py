@@ -901,6 +901,7 @@ merge:
           "  (2026-12-23 — 전의 단독 merge 는 솔리드와 주 덱의 카드만 보아 셸 · 보 · 인클루드의 번호를 다시 냈다 · rc 0)",
           "★재질은 요소의 부피로 섞는다(2026-12-23 — 전엔 요소 수로 섞어 두께가 다른 층을 똑같이 쳤다). 합친 부피가 원본의 몇 % 인지 적고,",
           "  2 % 넘게 다르면 [WARN] — 휜 기둥을 곧은 육면체로 펴면 부피와 질량이 그만큼 달라진다",
+          "★섞은 E 는 단위계와 상관없이 칸 안에 적는다(2026-12-23 — 전엔 소수 한 자리라 GPa 의 0.02 가 0.0, kg-m-s 의 2.1e11 은 열네 자로 옆 칸을 밀었다)",
           "합친 파트들은 요소 0 개인 빈 파트로 남고 새 PID 하나가 생긴다 (위 사례는 PID 1,2,3 → 4)",
           "그 죽은 PID·지워진 요소(EID)·지워진 노드(NODE)를 가리키던 자리를 훑어 옮긴다 — 세트·접촉은 물론, PID 칸이 하나뿐인 카드(*DAMPING_PART_MASS/_STIFFNESS, *DATABASE_HISTORY_PART, *MAT_ADD_THERMAL_EXPANSION, *PART_MOVE, *BOUNDARY_PRESCRIBED_MOTION_RIGID, *DEFORMABLE_TO_RIGID, *INITIAL_VELOCITY_GENERATION)도 새 PID 로 바꾼다. 새 PID 가 여럿인 restack 은 이 칸들을 manual 로 남긴다",
           "두 칸이 모두 이번 merge 로 사라지는 *CONSTRAINED_RIGID_BODIES 는 합치면 자기 자신을 가리키게 되므로 옮기지 않고 보고만 한다",
@@ -1372,6 +1373,7 @@ loads:
    invariants={"box_loaded.k": {"keywords": ["*LOAD_SEGMENT_SET", "*DEFINE_CURVE"]}},
    notes=["part 에 덱에 없는 파트 번호를 적으면 rc 1 · 출력 없음(2026-12-22 — 전엔 면이 없다는 경고 뒤 하중 없는 덱을 rc 0 으로 냈다)",
           "mode: pressure | normal_pressure(direction 없이 노출면 전체) | force(총 힘 N 을 투영면적으로 나눠 압력화)",
+          "★작은 압력도 그대로 적는다(2026-12-23 — 전엔 소수 네 자리라 0.5 N ÷ 10500 mm2 가 0.0000 이 됐고, SF 의 0 은 기본값 1.0 이라 압력 1.0 이 걸렸다)",
           "★적은 방향의 면만(2026-12-23 · 사용자 결정) — 솔리드 · 두께 셸은 바깥 법선이 direction 과 angle 안인 면만 고른다([0, 0, 1] 은 윗면 · [0, 0, -1] 은 아랫면). 셸은 감김에 따라 법선이 뒤집힐 수 있어 양쪽을 본다. 맞는 면이 없으면 rc 1 · 출력 없음 — 반대 방향의 면 수도 말한다(전엔 마주 보는 두 면을 다 골라 압력의 합이 0 이었고 총 힘은 절반만 걸렸다 · 맞는 면이 없으면 하중 없는 덱을 rc 0). 솔리드 · 두께 셸에서 양의 압력은 고른 면을 안쪽 — direction 의 반대쪽 — 으로 누른다",
           "★셸은 direction 이 아니라 요소의 감김을 따라 눌린다 — 양의 압력은 셸 법선(N1→N2→N3 의 오른손 방향)의 반대쪽이다. 감김이 뒤집힌 셸은 direction 쪽으로 눌리고, "
           "한 파트에 감김이 섞이면 압력이 서로 지워진다(걸기 전에 법선을 맞춘다)",
@@ -1609,7 +1611,8 @@ endtime: 1.0
           "  optimize · stabilize 도 같다). 전엔 늘 10 칸이라 LONG 덱의 ENDTIM · TSSFAC 가 다른 칸에 들어갔다(rc 0)",
           "★빈 *CONTROL_* 카드(빈 줄 · 카드 없는 키워드)도 카드로 보고 채운다(2026-12-22 — relax · modal · optimize · stabilize · assemble 의 control 도).",
           "  전엔 빈 줄을 건너뛰어 값을 못 쓰고 (OK) 라 말하거나, control 은 다음 키워드의 카드에 썼다(rc 0)",
-          "DR 곡선 지우기는 SIDR 칸이 있는 *DEFINE_CURVE · _FUNCTION · _SMOOTH 만 본다(전엔 *DEFINE_CURVE_TRIM 의 TCTYPE 1 도 지웠다)"] + DR_CURVES)
+          "DR 곡선 지우기는 SIDR 칸이 있는 *DEFINE_CURVE · _FUNCTION · _SMOOTH 만 본다(전엔 *DEFINE_CURVE_TRIM 의 TCTYPE 1 도 지웠다)",
+          "★작은 dt0 · dctol · ectol · stab_scale 도 그대로 적는다(2026-12-23 — 전엔 소수 여섯 자리라 1e-7 이 0 = 기본값이 됐다. endtime 0.0002 의 DT0 4e-7 도 0 이었다)"] + DR_CURVES)
 op("explicit", "솔버 설정", "implicit/DR/modal 카드를 걷어내 순수 explicit 로 되돌림", "명시적 되돌리기 revert",
    "KooRemapper explicit <config.yaml>",
    files=boxed({"imp.yaml": """model: box.k

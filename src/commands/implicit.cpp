@@ -77,20 +77,22 @@ static std::string impl_generateImplicitCards(
     if (rctol >= 1e9) snprintf(rctolBuf, sizeof(rctolBuf), " 1.000E+10");
     else              snprintf(rctolBuf, sizeof(rctolBuf), "%10.3E", rctol);
 
+    // 고정 소수 여섯 자리는 DT0 4e-7 · 허용값 1e-7 을 0 으로 만든다 — 0 은 「솔버가 고른다」 · 「기본값」 이다(2026-12-23)
+    const std::string dt0Cell = dt0Ovr > 0 ? kw_realKeep(dt0, "%10.6f") : kw_realNear(dt0, "%10.6f");
     char buf[2048];
     int n = snprintf(buf, sizeof(buf),
         "*CONTROL_IMPLICIT_GENERAL\n"
         "$   IMFLAG       DT0    IMFORM      NSBS       IGS    CNSTN      FORM    ZERO_V\n"
-        "         1%10.6f         2         1         2         0         0         0\n"
+        "         1%s         2         1         2         0         0         0\n"
         "*CONTROL_IMPLICIT_DYNAMICS\n"
         "$    IMASS     GAMMA      BETA    TDYBIR    TDYDTH    TDYBUR     IRATE\n"
         "%10d%10.6f%10.6f       0.0 1.000E+28 1.000E+28         0\n"
         "*CONTROL_IMPLICIT_SOLUTION\n"
         "$   NSOLVR    ILIMIT    MAXREF     DCTOL     ECTOL     RCTOL     LSTOL    ABSTOL\n"
-        "%10d%10d%10d%10.6f%10.6f%s%10.6f 1.000E-10\n",
-        dt0,
+        "%10d%10d%10d%s%s%s%10.6f 1.000E-10\n",
+        dt0Cell.c_str(),
         imass, gamma, beta,
-        nsolvr, p.ilimit, p.maxref, dctol, ectol, rctolBuf, p.lstol);
+        nsolvr, p.ilimit, p.maxref, kw_realKeep(dctol, "%10.6f").c_str(), kw_realKeep(ectol, "%10.6f").c_str(), rctolBuf, p.lstol);
 
     if (arcl) {
         n += snprintf(buf+n, sizeof(buf)-n,
@@ -110,8 +112,8 @@ static std::string impl_generateImplicitCards(
         n += snprintf(buf+n, sizeof(buf)-n,
             "*CONTROL_IMPLICIT_STABILIZATION\n"
             "$       IAS     SCALE    TSTART      TEND\n"
-            "         1%10.6f       0.0 1.000E+28\n",
-            stabScale);
+            "         1%s       0.0 1.000E+28\n",
+            kw_realKeep(stabScale, "%10.6f").c_str());
     }
 
     n += snprintf(buf+n, sizeof(buf)-n,

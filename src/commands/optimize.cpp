@@ -131,9 +131,7 @@ std::vector<std::string> opt_applyRubber(std::vector<std::string>& lines,
 
     // 3. CONTROL_TIMESTEP: TSSFAC — explicit only
     if (!isImplicit) {
-        char buf[16];
-        snprintf(buf, sizeof(buf), "%10.6f", cfg.tssfac);
-        std::string tssfacStr(buf);
+        const std::string tssfacStr = kw_realKeep(cfg.tssfac, "%10.6f");
 
         if (!opt_hasKeyword(lines, "*CONTROL_TIMESTEP")) {
             kw_insertBeforeEnd(lines,

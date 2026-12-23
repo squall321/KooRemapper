@@ -975,6 +975,22 @@ Y = 참 Z · Z = TC 로 한 칸씩 밀려 읽혔습니다(종료 코드 0 · 말
 그 꼴 줄이 있는 성형 덱 3(최소 X −0.499 → −4.0)이고, 그 덱에 돌린 op(차수 올림의 중간절점 · 매핑 …)도 바른 자리를 씁니다. 회귀
 `test_node_glued_id.py`(G · 7 항).
 
+#### (v) 덱에 적는 실수 칸 — 작은 값을 0 으로, 큰 값을 옆 칸으로 만들지 않는다 (2026-12-23)
+
+LS-DYNA 는 카드의 0 을 「기본값」 으로 읽습니다. 이 전 판은 여러 카드를 고정 소수(`%10.4f` 꼴)로 적어, 작은 값이 0 이 되고 큰 값은 10 칸을 넘어 옆 칸을 밀었습니다
+(종료 코드 0 · 말 없음). 총 힘 0.5 N 을 150 × 70 면에 건 `load` 의 SF 가 0.0000 이라 압력 1.0 이 걸렸고, `implicit` 의 `dctol: 1e-7` 은 기본값 0.001 이 됐습니다.
+이제 칸에 적은 글자를 다시 읽어 준 값과 다르면 값을 지키는 표기(`4.7619e-05`)로 바꿉니다.
+
+- **글자가 바뀌지 않는 덱** — 예전 글자가 같은 값이면 그 글자 그대로입니다. 셈한 값(힘 ÷ 넓이 · 섞은 E · 셈한 DT0)은 예전 글자가 0.1 % 안이면 그대로입니다. 그보다
+  어긋나던 값은 바뀝니다(100 N ÷ 10500 mm² 는 0.0095 → 0.00952381).
+- **고친 자리** — `load` 의 SF · `implicit` 의 DT0 · DCTOL · ECTOL · 안정화 SCALE · `endtime` · `relax` 의 DRTOL · DRFCTR · DRTERM · TSSFDR · EDTTL · `modal` 의 CENTER ·
+  LFTEND · RHTEND · `stabilize` 의 WRPANG · TSSFAC · QH · XPENE · Q1 · Q2 · `optimize` 의 TSSFAC · `merge` 의 E · PR · `ale` 의 PFAC · 점화 좌표 · LT · `disconnect`(mefem)의
+  EPPF · `restack` 의 셸 두께와 초기 변형률 · `iga` 의 매개변수 · `cclip` 의 E · PR · `refshell` 의 두께 · E · `battery` 의 물성 · 접촉 · 이완 · 압력 · 변형률 칸.
+- `squeeze` 의 `strain_mode` 는 `*INITIAL_STRAIN_SOLID` 둘째 카드를 13 칸으로 적었습니다. 매뉴얼의 카드는 10 칸 여섯이라 그렇게 고쳤습니다.
+- 사용자가 준 0 은 0 그대로입니다. 10 칸에 다 안 들어가는 값은 칸 안의 가장 정밀한 글자입니다(0.000123456 → 0.00012346).
+
+회귀 `test_real_field_format.py`. 솔버로 재지 못했습니다(라이선스 만료).
+
 
 ---
 
