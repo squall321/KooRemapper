@@ -2,6 +2,7 @@
 #pragma once
 
 #include "parser/DeckScan.h"   // isKeywordLine — 리더와 같은 1열 키워드 규칙
+#include "parser/IncludeClosure.h"   // namesFrom — ` +` 로 이어 쓴 이름을 붙이는 정본
 
 #include <cctype>
 #include <fstream>
@@ -36,7 +37,8 @@ struct Unread {
 
 // `*INCLUDE` 카드를 센다. **`*INCLUDE_PATH` 는 세지 않는다** — 그것은 탐색 경로일 뿐 카드를
 // 끌어오지 않으므로, 세면 "안 읽은 덱이 있다" 는 거짓 경고가 된다.
-// 이름은 카드 다음의 첫 비주석·비공백 줄에서 얻는다(LS-DYNA 관례).
+// 이름은 카드의 첫 이름이다 — ` +` 로 세 줄까지 이어 쓴 이름은 한 이름으로 붙인다(닫힘과 같은 `namesFrom` · 2026-12-23 — 예전엔 첫 줄만 적어
+// 없는 파일 이름을 안내했다).
 inline Unread scan(const std::vector<std::string>& lines, size_t maxNames = 8) {
     Unread out;
     for (size_t i = 0; i < lines.size(); ++i) {
@@ -51,20 +53,10 @@ inline Unread scan(const std::vector<std::string>& lines, size_t maxNames = 8) {
         if (up.rfind("*INCLUDE_PATH", 0) == 0) continue;   // ⚠ 탐색 경로다 — 세지 않는다
         if (out.count == 0) out.firstLine = i;
         ++out.count;
-        // 이름 한 줄
-        for (size_t j = i + 1; j < lines.size(); ++j) {
-            const std::string& d = lines[j];
-            const size_t h = d.find_first_not_of(" \t\r");
-            if (h == std::string::npos) continue;          // 빈 줄
-            if (deckscan::isKeywordLine(d)) break;         // 이름 없이 다음 키워드가 왔다
-            if (d[h] == '$') continue;                     // 주석
-            std::string nm = d.substr(h);
-            while (!nm.empty() && (nm.back() == '\r' || nm.back() == ' ' || nm.back() == '\t'))
-                nm.pop_back();
-            if (out.names.size() < maxNames) out.names.push_back(nm);
-            else out.truncatedNames = true;
-            break;
-        }
+        const auto nm = include_closure::namesFrom(lines, i + 1);
+        if (nm.empty()) continue;                          // 이름 없이 다음 키워드가 왔다
+        if (out.names.size() < maxNames) out.names.push_back(nm.front().name);
+        else out.truncatedNames = true;
     }
     return out;
 }
@@ -79,6 +71,15 @@ inline Unread scanFile(const std::string& path, size_t maxNames = 8) {
     std::string raw;
     size_t idx = 0;
     bool wantName = false;
+    std::vector<std::string> card;            // 지금 카드의 이름 줄(이어 쓴 줄까지)
+    auto close = [&]() {
+        const auto nm = include_closure::namesFrom(card, 0);
+        card.clear();
+        wantName = false;
+        if (nm.empty()) return;
+        if (out.names.size() < maxNames) out.names.push_back(nm.front().name);
+        else out.truncatedNames = true;
+    };
     while (std::getline(fh, raw)) {
         if (deckscan::isKeywordLine(raw)) {   // 1열 규칙(리더와 같다)
             std::string up = raw;
@@ -86,26 +87,23 @@ inline Unread scanFile(const std::string& path, size_t maxNames = 8) {
                 up.pop_back();
             for (auto& c : up) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
             const bool isInc = up.rfind("*INCLUDE", 0) == 0 && up.rfind("*INCLUDE_PATH", 0) != 0;
+            close();                          // 이름 없이(또는 이어 쓰다가) 다음 키워드가 왔다
             if (isInc) {
                 if (out.count == 0) out.firstLine = idx;
                 ++out.count;
                 wantName = true;              // 다음 데이터 줄이 파일 이름이다
-            } else {
-                wantName = false;             // 이름 없이 다음 키워드가 왔다
             }
         } else if (wantName) {
             const size_t h = raw.find_first_not_of(" \t\r");
             if (h != std::string::npos && raw[h] != '$') {
-                std::string nm = raw.substr(h);
-                while (!nm.empty() && (nm.back() == '\r' || nm.back() == ' ' || nm.back() == '\t'))
-                    nm.pop_back();
-                if (out.names.size() < maxNames) out.names.push_back(nm);
-                else out.truncatedNames = true;
-                wantName = false;
+                card.push_back(raw);
+                const size_t e = raw.find_last_not_of(" \t\r");
+                if (card.size() >= 3 || e == 0 || raw[e] != '+' || raw[e - 1] != ' ') close();   // ` +` 로 끝나면 다음 줄이 이어진다
             }
         }
         ++idx;
     }
+    close();
     return out;
 }
 
