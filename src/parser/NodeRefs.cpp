@@ -15,6 +15,7 @@ namespace KooRemapper {
 namespace noderefs {
 namespace {
 
+using cards::flagInt;
 using cards::has;
 using cards::starts;
 using cards::toInt;
@@ -149,7 +150,7 @@ Scan find(const std::vector<std::string>& L, int deckFw, const std::function<boo
             w.takeFixed(data[0], kw, {1}, w10);
             const Cut c1 = cutNodeLine(L[data[0]], w10, false);
             int ityp = 0;
-            if (c1.f.size() > 4 && !c1.f[4].empty() && !toInt(c1.f[4], ityp)) { w.skipped(kw); continue; }   // 매개변수 — INID 의 뜻을 모른다
+            if (c1.f.size() > 4 && !c1.f[4].empty() && !flagInt(c1.f[4], ityp)) { w.skipped(kw); continue; }   // 매개변수 — INID 의 뜻을 모른다
             if (ityp == 1) continue;
             for (size_t m = 1; m < data.size(); m += (kw == "*CONSTRAINED_INTERPOLATION_LOCAL" ? 2 : 1)) w.takeFixed(data[m], kw, {0}, w10);
             continue;
@@ -170,8 +171,8 @@ Scan find(const std::vector<std::string>& L, int deckFw, const std::function<boo
                 // 그 줄을 다음 Card 1 로 읽지 않는다. 그 카드의 NODE1·NODE2 는 보지 않았다고 센다(`findLoose` 가 읽는다).
                 const Cut c = cut(L[data[m]], w10);
                 int dof = 0, vad = 0;
-                const bool hasDof = c.f.size() > 1 && toInt(c.f[1], dof);
-                if (c.f.size() > 2) toInt(c.f[2], vad);
+                const bool hasDof = c.f.size() > 1 && flagInt(c.f[1], dof);
+                if (c.f.size() > 2) flagInt(c.f[2], vad);
                 if (hasDof && ((std::abs(dof) >= 9 && std::abs(dof) <= 11) || vad == 4)) {
                     ++m;
                     w.looseBlock(kw);
@@ -301,11 +302,11 @@ const std::vector<RowCard>& outsideRows() {
 // 표 ⑤ 의 카드를 읽는다 — 이름을 알면 참(절점 칸이 없는 꼴도 참이다)
 bool outsideCard(Walker& w, const std::string& kw, const std::vector<size_t>& d, int w10, int ifw) {
     const std::vector<std::string>& L = w.L;
-    auto field = [&](size_t m, int q) {          // 정수 칸(없거나 못 읽으면 0)
+    auto field = [&](size_t m, int q) {          // 정수 칸(없거나 못 읽으면 0) — 실수 꼴로 적은 정수도(`flagInt` · CMO 는 형이 F 다)
         int v = 0;
         if (m >= d.size()) return 0;
         const Cut c = cut(L[d[m]], w10);
-        return static_cast<size_t>(q) < c.f.size() && toInt(c.f[static_cast<size_t>(q)], v) ? v : 0;
+        return static_cast<size_t>(q) < c.f.size() && flagInt(c.f[static_cast<size_t>(q)], v) ? v : 0;
     };
     auto at = [&](size_t m, const std::vector<int>& idx, int width) {
         if (m >= d.size()) return;
@@ -529,8 +530,8 @@ Scan findLoose(const std::vector<std::string>& L, int deckFw, const std::functio
                 if (motionId) w.take(b.data[m], kw, {0}, w10);
                 const Cut c1 = cut(L[b.data[m]], w10);
                 int dof = 0, vad = 0;
-                if (c1.f.size() > 1) toInt(c1.f[1], dof);
-                if (c1.f.size() > 2) toInt(c1.f[2], vad);
+                if (c1.f.size() > 1) flagInt(c1.f[1], dof);
+                if (c1.f.size() > 2) flagInt(c1.f[2], vad);
                 if (((std::abs(dof) >= 9 && std::abs(dof) <= 11) || vad == 4) && ++m < b.data.size()) w.take(b.data[m], kw, {3, 4}, w10);
             }
             continue;
@@ -667,21 +668,20 @@ const std::vector<int>& listCardFields(ListCard c) {
     static const std::vector<int> one = {0};
     static const std::vector<int> general = {1, 2, 3, 4, 5, 6, 7};
     static const std::vector<int> segment = {0, 1, 2, 3};
-    static const std::vector<int> none = {};
     static const std::vector<int> generalSegment = {1, 2, 3, 4};
+    static const std::vector<int> none = {};
     switch (c) {
         case ListCard::SetNodeList:    return eight;
         case ListCard::SetNodeColumn:  return one;
         case ListCard::SetNodeGeneral: return general;
         case ListCard::SetSegment:     return segment;
-        case ListCard::HistoryNode:    return eight;
         case ListCard::SetSegmentGeneral: return generalSegment;
+        case ListCard::HistoryNode:    return eight;
         case ListCard::None:           return none;
     }
     return none;
 }
 
-size_t listCardHeader(ListCard c, const std::string& kw) {
 bool generalNodeRow(ListCard c, const std::vector<std::string>& fields) {
     if (c != ListCard::SetNodeGeneral && c != ListCard::SetSegmentGeneral) return true;
     if (fields.empty()) return false;
@@ -689,6 +689,7 @@ bool generalNodeRow(ListCard c, const std::vector<std::string>& fields) {
     return c == ListCard::SetNodeGeneral ? opt == "NODE" || opt == "DNODE" : opt == "SEG" || opt == "DSEG";
 }
 
+size_t listCardHeader(ListCard c, const std::string& kw) {
     if (c == ListCard::HistoryNode || c == ListCard::None) return 0;
     return static_cast<size_t>(cards::titleLines(kw)) + 1;
 }

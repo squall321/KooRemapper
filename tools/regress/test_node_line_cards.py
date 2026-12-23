@@ -597,6 +597,22 @@ def part_g(b, d):
     rc2, rep2, det2, has2 = ityp1("g9", n1[1], "&sid")
     check("G-8 INID 가 `&` — 다시 쓸 절점 세트가 있으면 거절 · 없으면 거절 범위를 넓히지 않는다",
           rc == 1 and not has and "읽지 못했다" in det and rc2 == 0 and has2, (rc, det[:300], rc2, rep2.get("problems")))
+    bad = []
+    for k, (opt, y, kind) in enumerate((("SEG", None, "node_ref"), ("DSEG", None, "node_ref"), ("SEG", geo, "rebind_unsupported"))):
+        dd = AC.stage(AC.EX, "g10_%d" % k)
+        AC.add_before_end(dd, "*SET_SEGMENT_GENERAL\n%10d\n%10s%10d%10d%10d%10d\n" % (94, opt, n1[0], n1[1], n1[2], n4[0]))
+        rc, out, rep = AC.apply_case(b, dd, y) if y else AC.apply_case(b, dd)
+        if not (rc == 1 and AC.kinds(rep, 4) == {kind} and "*SET_SEGMENT_GENERAL(" in AC.details(rep, kind)):
+            bad.append((opt, kind, rc, rep.get("problems")))
+    check("G-10 *SET_SEGMENT_GENERAL 의 SEG · DSEG 줄이 바꿔 넣는 PID 의 절점을 물면 그 카드를 짚어 거절", not bad, bad[:2])
+    bad = []
+    for k, dof in enumerate(("9", "-9", "9.0")):
+        dd = AC.stage(AC.EX, "g11_%d" % k)
+        AC.add_before_end(dd, "*BOUNDARY_PRESCRIBED_MOTION_NODE\n%10d%10s%10d%10d\n%10s%10s%10d%10d%10d\n" % (n4[0], dof, 0, 1, "0.0", "0.0", 0, n1[0], n1[1]))
+        rc, out, rep = AC.apply_case(b, dd, geo)
+        if not (rc == 1 and "rebind_unsupported" in AC.kinds(rep, 4) and "Card 3(OFFSET" in AC.details(rep, "rebind_unsupported")):
+            bad.append((dof, rc, rep.get("problems")))
+    check("G-11 ★*BOUNDARY_PRESCRIBED_MOTION_NODE 의 DOF 9 · -9 · 9.0 이면 Card 3 이 딸려 geometric 도 거절", not bad, bad[:2])
     dd = AC.stage(AC.EX, "g5")
     AC.add_before_end(dd, "*INITIAL_TEMPERATURE_NODE\n      &nid      25.0\n")
     rc, out, rep = AC.apply_case(b, dd)
@@ -735,6 +751,14 @@ def outside(n, m, x):
         ("*RIGIDWALL_PLANAR_FORCES", [f(5001, 0), f("0.0"), f(0, 0, m, m, n, m)], [f(x, x), f(x), f(x, x, m, m, m, m)]),
         ("*RIGIDWALL_PLANAR", None, [f(x, x, x), f(x, x, x)]),
         ("*CONSTRAINED_NODAL_RIGID_BODY_SPC", [f(5001, 0, 5002, m), f(2, 0, 0, n)], [f(x, x, 5002, m), f(1, x, x, x)]),
+        # 깃발 칸을 실수로 적은 꼴 — CMO 는 매뉴얼 표의 형부터 F 다. 예전엔 정수로만 읽어 그 줄의 절점을 놓쳤다
+        ("*CONSTRAINED_NODAL_RIGID_BODY_SPC", [f(5001, 0, 5002, m), f("2.0", 0, 0, n)], [f(x, x, 5002, m), f("1.0", x, x, x)]),
+        ("*CONSTRAINED_NODAL_RIGID_BODY_SPC", [f(5001, 0, 5002, m), f("-2.", 0, 0, n)], [f(x, x, 5002, m), f("2.5", x, x, x)]),
+        ("*CONSTRAINED_NODAL_RIGID_BODY_SPC", [f(5001, 0, 5002, m), f("2.0E+00", 0, 0, n)], [f(x, x, 5002, m), f("-1.0", x, x, x)]),
+        ("*PART_INERTIA", ["pa", f(5001, 1, 1), f("0.0", "0.0", "0.0", "1.0", "1.0")] + tensor + [f("1.0"), "pb", f(5002, 1, 1), inertia + f("0.0", n)] + tensor,
+         ["pa", f(5001, 1, 1), f("0.0", "0.0", "0.0", "1.0", "1.0")] + tensor + [f(x)]),
+        ("*DEFINE_SD_ORIENTATION", [f(5001, "2.0", "0.0", "0.0", "0.0", m, n)], [f(x, "0.0", "1.0", "0.0", "0.0", x, x)]),
+        ("*BOUNDARY_PRESCRIBED_MOTION_NODE", [f(m, "9.0", 0, 5001), f("0.0", "0.0", 0, m, n)], [f(m, "3.0", 0, x)]),
         ("*CONSTRAINED_NODAL_RIGID_BODY_INERTIA", [f(5001, 0, 5002, m), inertia + f(0, n)] + tensor, [f(x, x, 5002, m), inertia + f(0, m, x), f(x), f(x)]),
         ("*CONSTRAINED_NODAL_RIGID_BODY_TITLE_INERTIA", ["", f(5001, 0, 5002, m), long_in] + tensor + [f(1), "b", f(5003, 0, 5002, n), inertia] + tensor,
          ["a", f(x, x, 5002, m), long_in] + tensor + [f(x)]),

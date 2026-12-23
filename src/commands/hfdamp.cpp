@@ -303,7 +303,7 @@ static HFParseResult hf_parseKFile(const std::vector<std::string>& lines) {
                 if (optFirst) {
                     const auto f = KooRemapper::cards::fieldsFixed(line, cw);
                     int ircs = 0;
-                    if (f.size() >= 5 && KooRemapper::cards::toInt(f[4], ircs) && ircs == 1) ++optLeft;
+                    if (f.size() >= 5 && KooRemapper::cards::flagInt(f[4], ircs) && ircs == 1) ++optLeft;
                     optFirst = false;
                 }
                 if (--optLeft == 0) inPartTitle = true;

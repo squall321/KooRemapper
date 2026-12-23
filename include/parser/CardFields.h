@@ -11,6 +11,7 @@
 // @lat: [[modules/parser]]
 
 #include <cctype>
+#include <cstdlib>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -71,6 +72,18 @@ inline bool toInt(const std::string& s, int& v) {
     for (size_t k = i; k < s.size(); ++k)
         if (!std::isdigit((unsigned char)s[k])) return false;
     try { v = std::stoi(s); } catch (...) { return false; }
+    return true;
+}
+
+// 깃발 칸(카드의 갈래 · 줄 수를 정하는 칸 — CMO · DOF · IOP · IRCS …)의 정수 — 실수 꼴로 적은 정수(「2.0」 · 「-2.」 · 「2.0E+00」)도 그 정수다. CNRB
+// `_SPC` 의 CMO 는 매뉴얼 표의 형부터 F 다(Vol_I *CONSTRAINED_NODAL_RIGID_BODY Card 3). 정수가 아닌 수 · 글이면 false
+inline bool flagInt(const std::string& s, int& v) {
+    if (toInt(s, v)) return true;
+    if (s.empty()) return false;
+    char* end = nullptr;
+    const double d = std::strtod(s.c_str(), &end);
+    if (*end != '\0' || !(d > -2147483648.0 && d < 2147483648.0) || d != static_cast<double>(static_cast<int>(d))) return false;
+    v = static_cast<int>(d);
     return true;
 }
 

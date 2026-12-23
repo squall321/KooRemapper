@@ -5189,6 +5189,7 @@ operations:
 코드 1 입니다(2026-12-22) — 안전띠의 가속도계 · 리트랙터 · 슬립링 · 센서, `*LOAD_SEGMENT` · `*BOUNDARY_CONVECTION_SEGMENT` · `_FLUX_SEGMENT` ·
 `_RADIATION_SEGMENT`, `*DEFINE_VECTOR_NODES` · `_SD_ORIENTATION` · `_TRANSFORMATION`, `*CONSTRAINED_RIVET` · `_MULTIPLE_GLOBAL` · `_GENERALIZED_WELD_*` ·
 `_SHELL_TO_SOLID` · `_NODE_INTERPOLATION`, `*ELEMENT_INERTIA` · `_PLOTEL`, `*SENSOR_DEFINE_NODE`, CNRB · 파트의 INERTIA `NODEID` ….
+카드의 갈래를 정하는 칸(CNRB `_SPC` 의 CMO · 규정 운동의 DOF · INERTIA 의 IRCS …)은 실수 꼴로 적은 정수(`2.0`)도 그 정수로 읽습니다(2026-12-23 — 이 전 판은 CMO `2.0` 의 SPC 절점을 놓쳤다).
 그래도 절점 칸을 읽지 못한 줄(`&` 칸 · 그 줄에 지운 번호가 든 `*AIRBAG_…` · `*DATABASE_TRACER` …)은 막지 않고 `[WARN] <op>: 절점 칸을 읽지 못한 줄 N(카드 …)` 한 줄로 셉니다.
 `flatten_includes` 로 펼친 덱이면 줄 번호는 원래 파일의 것이고 인클루드면 파일 이름이 붙습니다. 그 카드를 남는 절점이나 새 상세 메시의 절점으로 옮긴 뒤 돌리십시오. 새 형상 경고(A4)는 이웃 파트와 나눠 써 **남는** 절점이 세트 · IV · SPC 에
 있을 때만 납니다. 회귀 `test_node_line_cards.py` F · H · I.

@@ -4652,8 +4652,10 @@ void ModelAssembler::cleanupDeadNodeRefs(const std::set<int>& deadNodes,
                 // *BOUNDARY_PRESCRIBED_MOTION 은 |DOF| = 9,10,11 이거나 VAD = 4 면 Card 3 이
                 // 더 붙어 '줄 하나 = 카드 하나' 가 아니다(Vol_I 43405-43420 Card Summary).
                 if (kw == "*BOUNDARY_PRESCRIBED_MOTION_NODE") {
-                    int dof = rsIntField(cf, 1), vad = rsIntField(cf, 2);
-                    if ((dof >= 9 && dof <= 11) || vad == 4) {
+                    int dof = 0, vad = 0;   // DOF 는 음수일 수 있다(|DOF|) — 예전엔 -9 · 9.0 을 못 알아보고 Card 1 만 빼 Card 3 이 다음 Card 1 로 읽혔다
+                    if (cf.size() > 1) cards::flagInt(cf[1], dof);
+                    if (cf.size() > 2) cards::flagInt(cf[2], vad);
+                    if ((std::abs(dof) >= 9 && std::abs(dof) <= 11) || vad == 4) {
                         record("manual", kw, li,
                                "강제 변위를 줄 노드가 사라졌습니다 — 이 카드는 뒤에 카드가 한 장 더"
                                " 붙어(|DOF|=9,10,11 또는 VAD=4) 줄만 뺄 수 없습니다");
@@ -5023,9 +5025,9 @@ void ModelAssembler::scanDeadReferences(const std::string& opName,
         const std::vector<int>& F = spc ? kSpcField : noderefs::listCardFields(lc);
         for (size_t m = start; m < b.data.size(); ++m) {
             auto f = rsCardFields(rawLines_[b.data[m]]);
+            if (!noderefs::generalNodeRow(lc, f)) continue;
             for (int qi : F) {
                 const size_t q = static_cast<size_t>(qi);
-            if (!noderefs::generalNodeRow(lc, f)) continue;
                 if (q >= f.size()) break;
                 if (!isDead(deadNodes, rsIntField(f, q))) continue;
                 if (setNode && sid > 0) deadNodeSets.insert(sid);

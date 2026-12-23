@@ -78,11 +78,7 @@ bool parseReal(const std::string& s, double& out) {
 }
 bool parseIntField(const std::string& s, int& out) {
     if (s.empty()) { out = 0; return true; }
-    if (toInt(s, out)) return true;
-    double d = 0.0;
-    if (!parseReal(s, d) || d != static_cast<double>(static_cast<long long>(d))) return false;
-    out = static_cast<int>(d);
-    return true;
+    return cards::flagInt(s, out);
 }
 std::string intField(long long v, int w) {
     std::string s = std::to_string(v);

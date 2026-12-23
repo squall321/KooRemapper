@@ -2904,8 +2904,8 @@ bool ModelAssembler::applyCarryoverPlan(const std::string& planPath, const std::
                 for (size_t li : dataLines(kwl)) {
                     const auto c = cardcut::cut(S[li], w10);
                     int dof = 0, vad = 0;
-                    const bool hasDof = c.f.size() > 1 && cards::toInt(c.f[1], dof);
-                    if (c.f.size() > 2) cards::toInt(c.f[2], vad);
+                    const bool hasDof = c.f.size() > 1 && cards::flagInt(c.f[1], dof);
+                    if (c.f.size() > 2) cards::flagInt(c.f[2], vad);
                     card3 = card3 || (hasDof && ((std::abs(dof) >= 9 && std::abs(dof) <= 11) || vad == 4));
                 }
                 if (card3) { unsupported(pid, kwl, "Card 3(OFFSET · NODE1 · NODE2)이 따르는 항목이 있다 — 줄 하나가 항목 하나가 아니다"); continue; }

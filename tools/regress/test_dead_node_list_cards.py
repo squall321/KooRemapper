@@ -164,6 +164,33 @@ def main():
         check("C-2 WARPAGE 의 SN1 이 지운 절점(71)이면 그 줄을 적는다", reported("        71       202"),
               [l for l in out.splitlines() if "ELEMENT_BEAM" in l])
         check("C-3 ELBOW 의 MN 이 지운 절점(70)이면 그 줄을 적는다", reported("        70"), [l for l in out.splitlines() if "ELEMENT_BEAM" in l])
+
+        print("[D *SET_SEGMENT_GENERAL 의 SEG · DSEG 줄 — 맨 *SET_SEGMENT 와 같은 규칙이다]")
+        g = lambda *v: "".join("%10s" % c for c in v)
+        gen = [g(91), g("PART", 67), g("SEG", 67, 68, 79, 78), g("DSEG", 68, 69, 80, 79), g("SEG", 1, 2, 13, 12), g("BOX", 67, 1)]
+        cards = "\n".join(["*SET_SEGMENT", g(90), g(67, 68, 79, 78), g(68, 69, 80, 79), "*SET_SEGMENT_GENERAL"] + gen) + "\n"
+        open(os.path.join(d, "d.k"), "w").write(base.replace("*END", cards + "*END", 1))
+        for n, tag in ((2, "둘로 쌓기 — 같은 자리의 새 절점으로 옮긴다"), (3, "셋으로 쌓기 — 옮길 곳이 없어 그 줄을 뺀다")):
+            open(os.path.join(d, "d.yaml"), "w").write(restack_yaml("d.k", "d_out.k", n))
+            rc, out = run(binary, d, "restack", "d.yaml")
+            do = os.path.join(d, "d_out.k")
+            plain, got = block(do, "*SET_SEGMENT") or [], block(do, "*SET_SEGMENT_GENERAL") or []
+            segs = [ints([l])[:4] for l in got if l.split()[0] in ("SEG", "DSEG")]
+            check("D-%d ★%s · PART · BOX 줄의 같은 번호는 그대로" % (n, tag),
+                  rc == 0 and got[:2] == gen[:2] and got[-1] == gen[-1] and [1, 2, 13, 12] in segs and segs[:-1] == [ints([l])[:4] for l in plain[1:]]
+                  and len(segs) == (3 if n == 2 else 1) and not {67, 68, 69, 78, 79, 80} & {v for s in segs for v in s}, (rc, got, plain))
+
+        print("[E *BOUNDARY_PRESCRIBED_MOTION_NODE — |DOF| 9 · 10 · 11 이면 Card 3 이 딸려 Card 1 만 뺄 수 없다]")
+        bad = []
+        for dof in ("9", "-9", "-11", "9.0", "-10."):
+            rows = [g(67, dof, 0, 5), g("0.0", "0.0", 0, 1, 2), g(3, 1, 0, 5)]
+            open(os.path.join(d, "e.k"), "w").write(base.replace("*END", "\n".join(["*BOUNDARY_PRESCRIBED_MOTION_NODE"] + rows) + "\n*END", 1))
+            open(os.path.join(d, "e.yaml"), "w").write(restack_yaml("e.k", "e_out.k", 3))
+            rc, out = run(binary, d, "restack", "e.yaml")
+            got = block(os.path.join(d, "e_out.k"), "*BOUNDARY_PRESCRIBED_MOTION_NODE")
+            if rc != 0 or got != rows or "PRESCRIBED_MOTION_NODE (manual)" not in out:
+                bad.append((dof, rc, got))
+        check("E-1 ★DOF 9 · -9 · -11 · 9.0 · -10. — 세 줄이 그대로 남고 사람이 볼 줄로 적는다", not bad, bad)
     finally:
         shutil.rmtree(d, ignore_errors=True)
 
