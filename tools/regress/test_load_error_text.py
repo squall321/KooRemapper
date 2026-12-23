@@ -7,7 +7,7 @@
   load 의 다섯 자리가 까닭을 화면에만 적고 빈 글로 끝나, 오류 줄이 `[ERROR]` 뿐이었다(rc 1). 작업의 오류 칸 · MCP 의 답에는 까닭이 실리지 않았다.
 
 무엇을 보나.  단독 load 와 assemble 의 load 가 저마다 — rc 1 · 산출 없음 · `[ERROR]` 줄에 까닭과 「출력 파일을 쓰지 않았습니다」
-  파트 이름이 덱에 없다 · part 가 없다 · direction 이 없다 · set_id 가 없다 · 비춘 넓이가 0 이다
+  파트 이름이 덱에 없다 · part 가 없다 · direction 이 없다 · set_id 가 없다 · 비춘 넓이가 0 이다 · 고른 면의 절점이 덱에 없다
 
 usage: test_load_error_text.py <KooRemapper 바이너리>
 """
@@ -26,7 +26,8 @@ CASES = (("이름이 덱에 없다", ["part: NO_SUCH", "mode: normal_pressure"],
          ("part 가 없다", ["mode: normal_pressure"], "loads[] 항목에 part 가 없다"),
          ("direction 이 없다", ["part: 1", "mode: pressure"], "mode: pressure 에는 direction 이 필요하다"),
          ("set_id 가 없다", ["part: 1", "mode: pressure", "direction: [0, 0, 1]", "select: set"], "select: set 에는 set_id 가 필요하다"),
-         ("비춘 넓이가 0", ["part: 1", "mode: force", "direction: [1, 0, 0]", "select: set", "set_id: 41"], "direction 에 비춘 넓이가 0"))
+         ("비춘 넓이가 0", ["part: 1", "mode: force", "direction: [1, 0, 0]", "select: set", "set_id: 41"], "direction 에 비춘 넓이가 0"),
+         ("좌표가 없다", ["part: 1", "mode: force", "direction: [0, 0, 1]", "select: set", "set_id: 49"], "고른 면의 절점 좌표를 찾지 못해"))
 
 
 def check(name, cond, detail=""):
@@ -43,7 +44,7 @@ def main():
     d = tempfile.mkdtemp(prefix="lderr_")
     try:
         with open(os.path.join(d, "m.k"), "w") as f:
-            f.write("\n".join(T.Form("std").mesh() + ["*END"]) + "\n")
+            f.write("\n".join(T.Form("std").mesh() + ["*SET_SEGMENT", T.Form("std").card(49), T.Form("std").card(901, 902, 903, 904), "*END"]) + "\n")
         for name, keys, why in CASES:
             item = ["- value: 1.0"] + ["  " + k for k in keys]
             for way, head, ind in (("load", "model: m.k\noutput: o.k\nloads:\n", "  "), ("assemble", "base_model: m.k\noutput: o\noperations:\n  - type: load\n    loads:\n", "      ")):
