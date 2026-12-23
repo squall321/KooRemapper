@@ -7729,6 +7729,7 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
     std::string solidHead;                 // 지금 솔리드 블록의 원래 키워드 줄
     bool h20Open = false;                  // 그 블록 안에서 `_H20` 을 열어 두었나
     bool solidOption = false;              // 지금 솔리드 블록의 키워드에 옵션(`_H20` · `_ORTHO` · `_TET4TOTET10` …)이 붙었나 — 카드 꼴이나 뜻이 달라 새 맨 카드를 섞지 않는다
+    size_t blankUntil = 0;                 // 이 줄 앞까지의 빈 줄은 쓰지 않는다 — 키워드 줄을 뺀 옵션 블록의 것이라 앞 블록의 빈 카드가 된다
     auto becomesH20 = [&](int eid) { return hex20Elements_.count(eid) > 0 && !baseMesh_.variantOf(eid); };   // 변형 카드는 제 갈래가 쓴다
     // 차수를 바꾸며 옵션(변환 · 절점 수)을 떼는 변형 카드 — 제 블록에서 빼고 끝에서 쓴다(orderMoved)
     auto leavesOptionBlock = [&](int eid) {
@@ -7854,9 +7855,9 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
                 // 옵션 블록의 카드가 모두 떠나면(지웠거나 차수를 바꾸며 옵션을 떼어 끝에 쓴다) 그 키워드 줄도 쓰지 않는다 — 카드 없는 옵션 줄이 남았다(2026-12-23).
                 //   원문에 카드가 없던 줄 · 카드 경계를 모르는 줄이 든 블록은 그대로 둔다
                 if (solidOption) {
-                    size_t cards = 0;
+                    size_t cards = 0, j = i + 1;
                     bool stays = false;
-                    for (size_t j = i + 1; j < nRaw && !deckscan::isKeywordLine(rawLines_[j]) && !stays; ++j) {
+                    for (; j < nRaw && !deckscan::isKeywordLine(rawLines_[j]) && !stays; ++j) {
                         if (eidx.owner[j] == static_cast<int>(j) && !eidx.opaque[j]) {
                             ++cards;
                             stays = !removedElementIds_.count(eidx.eidOf[j]) && !leavesOptionBlock(eidx.eidOf[j]);
@@ -7864,7 +7865,10 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
                             stays = !isCommentLine(rawLines_[j]) && rawLines_[j].find_first_not_of(" \t\r") != std::string::npos;
                         }
                     }
-                    if (cards > 0 && !stays) continue;
+                    if (cards > 0 && !stays) {
+                        blankUntil = j;
+                        continue;
+                    }
                 }
                 // 첫 카드부터 20 절점으로 올렸으면 원래 키워드 줄 자리에 `_H20` 을 쓴다(카드 없는 블록을 남기지 않는다)
                 size_t j = i + 1;
@@ -8104,6 +8108,7 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
 
         // Comment/empty lines: pass through
         if (isCommentLine(line) || trimmed.empty()) {
+            if (trimmed.empty() && i < blankUntil) continue;
             output << line << "\n";
             continue;
         }

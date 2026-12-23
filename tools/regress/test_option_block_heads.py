@@ -159,6 +159,17 @@ def main():
                 check("%s 로 되돌린 덱을 다음 base_model 로 — %s 가 rc 0" % (tag, op), q[0] == 0 and q[2] and not heads(q[2]), err(q))
         r = run(mixed.replace("*ELEMENT_SOLID_H20\n", "*ELEMENT_SOLID_H20\n$ 메모\n", 1), "  - type: elform\n    target_elform: 1\n    target_pid: 1\n")
         check("그 블록에 있던 주석은 남긴다", r[0] == 0 and "$ 메모\n" in r[2] and "_H20" not in r[2], err(r))
+        down = "  - type: elform\n    target_elform: 1\n    target_pid: 1\n"
+        i = mixed.index("\n*", mixed.index("*ELEMENT_SOLID_H20"))
+        for tag, src in (("앞", mixed.replace("*ELEMENT_SOLID_H20\n", "*ELEMENT_SOLID_H20\n\n", 1)), ("끝", mixed[:i] + "\n  " + mixed[i:])):
+            r = run(src, down)
+            check("그 블록 %s의 빈 줄은 줄과 함께 뺀다(앞 블록의 빈 카드가 된다)" % tag, r[0] == 0 and r[2] == run(mixed, down)[2], err(r))
+        r = run(mixed[:i] + "\n*TITLE\nT\n\n" + mixed[i + 1:], down)
+        check("다른 블록의 빈 줄은 그대로다", r[0] == 0 and "*TITLE\nT\n\n" in r[2] and "_H20" not in r[2], err(r))
+        r = run(mixed.replace("*ELEMENT_SOLID_H20\n", "*ELEMENT_SOLID_H20\n&a      &b\n", 1), down)
+        check("읽지 못한 줄이 든 블록은 키워드 줄을 남긴다", r[0] == 0 and "*ELEMENT_SOLID_H20\n&a      &b\n" in r[2], err(r))
+        r = run(deck().replace("*ELEMENT_SOLID\n", "*ELEMENT_SOLID-\n"), OPS["refine"])
+        check("폭 접미사만 붙은 맨 블록에는 새 카드를 그대로 이어 적는다", r[0] == 0 and [l for l in r[2].splitlines() if l.startswith("*ELEMENT_SOLID")] == ["*ELEMENT_SOLID-"], err(r))
         r = run(h20, "  - type: elform\n    target_elform: 1\n    target_pid: 2\n")
         k = {v[0] for e, v in solids(r[2]).items() if e == 11}
         check("카드가 남는 블록의 줄은 그대로다(PID 2 만 내림)", r[0] == 0 and "*ELEMENT_SOLID_H20\n" in r[2] and k == {"*ELEMENT_SOLID"} and not heads(r[2]), "%s %s" % (err(r), k))
@@ -167,17 +178,14 @@ def main():
             check("%s 카드를 모두 그 차수로 올리면 그 줄도 남지 않는다" % tet, r[0] == 0 and tet not in r[2] and r[2] and not heads(r[2]), "%s %s" % (err(r), heads(r[2])))
         with open(p("in.k"), "w") as f:
             f.write(note)
-        for args, out in ((["convert", "in.k", "o.k", "--type", "hex8"], None), (["elform", "c.yaml"], "model: in.k\noutput: o\ntarget_elform: 1\n")):
-            if out is None:
-                continue
-            with open(p("c.yaml"), "w") as f:
-                f.write(out)
-            for x in os.listdir(d):
-                if x.startswith("o"):
-                    os.remove(p(x))
-            r = subprocess.run([b] + args, cwd=d, capture_output=True, text=True, timeout=120)
-            t = open(p("o.k")).read() if os.path.exists(p("o.k")) else ""
-            check("단독 elform 도 같다", r.returncode == 0 and t and "_H20" not in t and not heads(t), r.stdout + r.stderr)
+        with open(p("c.yaml"), "w") as f:
+            f.write("model: in.k\noutput: o\ntarget_elform: 1\n")
+        for x in os.listdir(d):
+            if x.startswith("o"):
+                os.remove(p(x))
+        r = subprocess.run([b, "elform", "c.yaml"], cwd=d, capture_output=True, text=True, timeout=120)
+        t = open(p("o.k")).read() if os.path.exists(p("o.k")) else ""
+        check("단독 elform 도 같다", r.returncode == 0 and t and "_H20" not in t and not heads(t), r.stdout + r.stderr)
     finally:
         shutil.rmtree(d, ignore_errors=True)
     if FAILS:

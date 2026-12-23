@@ -2772,7 +2772,8 @@ N11-N20 이고 섹션은 ELFORM 23 입니다. 예전에는 옵션 없는 `*ELEME
   적어 refine · split · merge · restack · disconnect full 이 「왕복 검증 실패」 로 멈췄고, 한 줄 카드로 적은 `_H8TOH20` 블록이 앞선 덱에서는 다른 파트의
   새 육면체가 그 변환 옵션까지 받았습니다(종료 코드 0).
 - **카드가 모두 떠난 옵션 블록은 키워드 줄도 쓰지 않습니다**(2026-12-23) — elform 1 · disconnect full 로 1차가 된 덱에 카드 없는
-  `*ELEMENT_SOLID_H20` 줄이 남지 않습니다. 원래 카드가 없던 줄과 주석은 그대로 둡니다. 회귀 `test_option_block_heads.py`.
+  `*ELEMENT_SOLID_H20` 줄이 남지 않습니다. 그 블록의 빈 줄도 함께 뺍니다(남기면 앞 블록의 빈 카드가 된다). 주석과, 원래 카드가 없던 줄은 그대로
+  둡니다. 회귀 `test_option_block_heads.py`.
 
 ### 섹션을 못 바꾸면 멈춘다 (2026-12-23)
 
