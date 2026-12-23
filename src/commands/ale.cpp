@@ -700,6 +700,25 @@ int runAle(const std::string& yamlFile, ConsoleOutput& console) {
         if (!again.empty()) console.warning("[ale] fsi_pids 에 PID " + again + " 이 두 번 있다 — 커플링 카드는 한 번만 쓴다");
         fsiPids = once;
     }
+    {   // ★ELFORM 을 바꿀 *SECTION_SOLID 가 없으면 멈춘다(2026-12-23) — 예전엔 `[WARNING]` 한 줄 뒤 rc 0 으로, 유체 재질과 ALE 그룹만 받고 정식은 그대로인 파트를 냈다
+        std::string bad;
+        bool inInclude = false;
+        const auto secClo = KooRemapper::include_closure::read(modelPath, lines);
+        for (const auto& e : aleEntries) {
+            const int secid = partMap[e.pid].secid;
+            if (ale_solidSection(lines, secid).line >= 0) continue;
+            std::string where = "주 덱에 없다";
+            for (const auto& f : secClo.files)
+                if (ale_solidSection(f.lines, secid).line >= 0) { where = "인클루드 「" + f.path + "」 안에 있다"; inInclude = true; break; }
+            bad += (bad.empty() ? "" : " · ") + ("PID " + std::to_string(e.pid)) + "(SECID " + std::to_string(secid) + " — " + where + ")";
+        }
+        if (!bad.empty()) {
+            console.error("[ale] ELFORM 을 바꿀 *SECTION_SOLID 를 찾지 못한 파트 — " + bad + ". ALE 는 솔리드 섹션에만 걸린다 — " +
+                          (inInclude ? "인클루드 안의 섹션은 `flatten_includes: true` 로 펼쳐 고친다" : "셸 · 두께 셸 파트는 ale_parts 에서 빼고, 솔리드 파트면 *SECTION_SOLID 를 더하십시오") +
+                          ". 출력 파일을 쓰지 않았습니다");
+            return 1;
+        }
+    }
 
     int maxMid = 0, maxEosid = 0, maxSecid = 0, maxHgid = 0;
     // 인클루드 닫힘을 읽어 그 안의 번호까지 센다(2026-10-16) — 못 본 자리만 말한다. 주 덱과 인클루드
@@ -746,30 +765,20 @@ int runAle(const std::string& yamlFile, ConsoleOutput& console) {
         if (ale_isSharedSection(partMap, info.secid, alePidSet)) {
             int newSecid = nextSecid++;
             std::string secCard = ale_duplicateSection(lines, info.secid, newSecid, elform);
-            if (!secCard.empty()) {
-                copiedCards += secCard;
-                ale_updatePartField(lines, entry.pid, 10, newSecid);
-                console.println("[ale] NewSec   : SECID=" + std::to_string(newSecid) +
-                    " (copied from " + std::to_string(info.secid) +
-                    ", shared) ELFORM -> " + std::to_string(elform));
-            } else {
-                console.println("[WARNING]  PID=" + std::to_string(entry.pid) +
-                    " SECID=" + std::to_string(info.secid) +
-                    " — *SECTION_SOLID not found (shell element?)");
-            }
+            copiedCards += secCard;
+            ale_updatePartField(lines, entry.pid, 10, newSecid);
+            console.println("[ale] NewSec   : SECID=" + std::to_string(newSecid) +
+                " (copied from " + std::to_string(info.secid) +
+                ", shared) ELFORM -> " + std::to_string(elform));
         } else {
             int oldElform = ale_modifySectionElform(lines, info.secid, elform);
             if (oldElform == elform) {
                 console.println("[INFO]  PID=" + std::to_string(entry.pid) +
                     " SECID=" + std::to_string(info.secid) + " already ELFORM=" + std::to_string(elform));
-            } else if (oldElform >= 0) {
+            } else {
                 console.println("[ale] Modified : *SECTION_SOLID SECID=" + std::to_string(info.secid) +
                     " ELFORM=" + std::to_string(oldElform) + " -> " + std::to_string(elform) +
                     "  (PID=" + std::to_string(entry.pid) + ")");
-            } else {
-                console.println("[WARNING]  PID=" + std::to_string(entry.pid) +
-                    " SECID=" + std::to_string(info.secid) +
-                    " — *SECTION_SOLID not found (shell element?)");
             }
         }
 
@@ -846,7 +855,26 @@ int runAle(const std::string& yamlFile, ConsoleOutput& console) {
     console.println("[ale] Inserted : *ALE_REFERENCE_SYSTEM_GROUP (PRTYPE=4)");
 
     if (!fsiPids.empty()) {
+        // 덱에 있던 커플링을 갈아 넣는다 — 두 번 돌려도 겹치지 않게. 지우는 것을 말한다(2026-12-23 — 예전엔 말없이 지웠다)
+        size_t gone = 0;
+        std::string pairs;
+        for (size_t i = 0; i < lines.size(); ++i) {
+            const std::string up = kw_upper(kw_trim(lines[i]));
+            if (!kw_isKeyword(lines[i]) || up.rfind("*CONSTRAINED_LAGRANGE_IN_SOLID", 0) != 0) continue;
+            size_t j = i + 1;
+            for (int skip = up.find("_TITLE") != std::string::npos ? 1 : 0; j < lines.size(); ++j)
+                if ((lines[j].empty() || lines[j][0] != '$') && skip-- == 0) break;
+            if (j < lines.size() && !kw_isKeyword(lines[j]) && gone < 5) {
+                const auto t = kw_tok10(lines[j], kw_cardWidth(lines[i], ale_cw));
+                if (t.size() > 1) pairs += (pairs.empty() ? "" : " · ") + t[0] + " ↔ " + t[1];
+            }
+            ++gone;
+        }
         lines = kw_removeKeyword(lines, "*CONSTRAINED_LAGRANGE_IN_SOLID");
+        if (gone > 0)
+            console.warning("[ale] fsi_pids 를 주어 덱에 있던 *CONSTRAINED_LAGRANGE_IN_SOLID " + std::to_string(gone) + " 개" +
+                            (pairs.empty() ? "" : "(구조 ↔ 유체 번호 " + pairs + (gone > 5 ? " …" : "") + ")") +
+                            "를 지웠다 — 이 단계가 지은 커플링만 남는다. 그 커플링도 쓰려면 그 파트를 fsi_pids · ale_parts 에 함께 적으십시오");
         insertCards += ale_generateCLIS(fsiPids, alePids, ctype, direc, nquad, pfac);
         int numClis = (int)fsiPids.size() * (int)alePids.size();
         console.println("[ale] Inserted : *CONSTRAINED_LAGRANGE_IN_SOLID x" +
