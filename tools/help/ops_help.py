@@ -1116,6 +1116,8 @@ operations:
    cmds=[BOX_CMD, "KooRemapper bend bend.yaml"], outputs=["box_bent.k"],
    invariants={"box_bent.k": {"keywords": ["*INITIAL_STRESS_SOLID"]}},
    notes=["덱에 없는 파트 번호가 하나라도 있으면 rc 1 「PID N not found in model」 · 출력 없음(2026-12-22 — 전엔 목록에 섞인 없는 번호를 말없이 건너뛰었다)",
+          "★bend 는 솔리드만(2026-12-23 · squeeze 와 같다) — 대상에 솔리드 요소가 없으면(셸 · 두께 셸뿐) rc 1 · 출력 없음(전엔 셸 번호에",
+          "  *INITIAL_STRESS_SOLID 를 rc 0 으로 썼다 · 셸 판을 휘는 것은 warpage). 솔리드와 섞였으면 솔리드에만 초기 응력을 쓰고 [WARN] 한 줄 — 절점은 모두 옮긴다",
           "plane: xy | yz | zx (x1,x2 = X,Y | Y,Z | Z,X). L1·L2 는 파트 평면 길이",
           "mode: deform(노드 이동 + 역응력) | stress(응력만), source: formula | dat | dat_pair — 모두 필수 값 검사",
           "dynain_embed: true 면 초기응력(*INITIAL_STRESS_SOLID)을 <output>.k 안에 넣고 .dynain 을 따로 쓰지 않는다 — assemble 과 같다",

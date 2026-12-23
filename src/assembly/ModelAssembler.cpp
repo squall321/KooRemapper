@@ -6748,6 +6748,35 @@ bool ModelAssembler::applyBendImpl(const BendOperation& op, double E, double nu,
         errorMessage_ = "Part(s) " + pidStr + " not found for bend";
         return false;
     }
+    // ★bend 는 솔리드에만 초기 응력을 쓴다(2026-12-23 · squeeze 의 D16 과 같은 규칙) — 대상에 솔리드가 하나도 없으면(셸 · 두께 셸뿐) 멈추고, 섞였으면
+    //   솔리드에만 쓰고 한 줄로 말한다(절점은 전처럼 모두 옮긴다). 예전엔 셸 번호에 *INITIAL_STRESS_SOLID 를 썼다(rc 0)
+    {
+        std::set<int> solids;
+        size_t shells = 0, tshells = 0, extra = 0;
+        for (int eid : basePartElemIds) {
+            const auto* elem = baseMesh_.getElement(eid);
+            if (!elem) continue;
+            if (elem->type == ElementType::QUAD4) ++shells;
+            else if (baseMesh_.thickShellIds.count(eid)) ++tshells;
+            else solids.insert(eid);
+        }
+        for (const auto& ae : addedElements_) {
+            if (!isTargetPid(ae.pid)) continue;
+            if (ae.type == ElementType::QUAD4) ++shells;
+            else if (ae.isTshell) ++tshells;
+            else ++extra;
+        }
+        const std::string skipped = "셸 " + std::to_string(shells) + " 개 · 두께 셸 " + std::to_string(tshells) + " 개";
+        if (solids.empty() && extra == 0) {
+            errorMessage_ = "bend 는 솔리드만 — 대상에 솔리드 요소가 없다(" + skipped + ") — 셸 번호에 *INITIAL_STRESS_SOLID 를 쓰지 않는다. 셸 판을 휘는 것은 "
+                            "warpage 다(*INITIAL_STRESS_SHELL 을 짓는다). 출력 파일을 쓰지 않았습니다";
+            return false;
+        }
+        if (shells + tshells > 0)
+            infoMessages.push_back("  [WARN] bend: 대상에 솔리드와 셸이 섞였다 — 솔리드 " + std::to_string(solids.size() + extra) +
+                                   " 개에만 초기 응력을 쓰고 " + skipped + "는 뛰었다(절점은 모두 옮긴다)");
+        basePartElemIds = solids;
+    }
 
     // Helper: get/set node position
     auto getNodePos = [&](int nid, double& x, double& y, double& z) -> bool {
@@ -7008,6 +7037,7 @@ bool ModelAssembler::applyBendImpl(const BendOperation& op, double E, double nu,
 
     // 5b. Added elements
     for (const auto& ae : addedElements_) {
+        if (ae.isTshell || ae.type == ElementType::QUAD4) continue;   // 셸 · 두께 셸은 뛴다(위 관문)
         if (isTargetPid(ae.pid)) {
             computeBendStress(ae.id, ae.nodeIds.data(), 8);
         }

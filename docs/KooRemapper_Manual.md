@@ -2386,6 +2386,17 @@ operations:
 
 지원 함수: `sin`, `cos`, `tan`, `sqrt`, `exp`, `log`, `abs`, `pow`
 
+### 솔리드만 (2026-12-23)
+
+bend 가 짓는 초기 응력은 `*INITIAL_STRESS_SOLID` 하나입니다. squeeze(§7)와 같은 규칙으로 셸 번호에는 쓰지 않습니다.
+
+- 대상에 솔리드 요소가 하나도 없으면(셸 · 두께 셸뿐) 종료 코드 1 이고 출력 파일을 쓰지 않습니다. 셸 판을 휘는 것은 warpage(§21 —
+  `*INITIAL_STRESS_SHELL` 을 짓는다)입니다.
+- 대상에 솔리드와 셸 · 두께 셸이 섞였으면 솔리드에만 초기 응력을 쓰고, 뛴 요소 수를 `[WARN]` 한 줄로 말합니다. `target_pids` 목록은 한 판으로
+  보므로 목록에 셸 파트가 섞인 것도 같습니다. `mode: deform` 의 절점 이동은 셸의 절점까지 모두 그대로입니다.
+
+이 전 판은 셸 · 두께 셸 번호에도 `*INITIAL_STRESS_SOLID` 를 썼습니다(종료 코드 0). 회귀 `test_bend_solids_only.py`.
+
 ### 굽힘 이론
 
 처짐 함수 w(x₁, x₂)로부터 **곡률**:
