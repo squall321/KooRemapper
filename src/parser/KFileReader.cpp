@@ -266,6 +266,8 @@ Mesh KFileReader::readStream(std::istream& file, const std::string& filename) {
 // 2차 솔리드 하나를 담는다 — 코너는 위상 표 자리에, 덱 순서 전체 절점은 `Mesh::solidAllNodes` 에.
 //   · ELFORM 16·17(10절점 사면체) — 코너는 N1..N4 다(매뉴얼 Fig 19-31 · 중간절점 N5..N10). TET4 와 같은 꼴
 //     `[n1,n2,n3,n4,n4,n4,n4,n4]` 로 담고 종류를 `TET10` 으로 둔다 — 위상 정본(`topo::facesOf(TET10)`)이 사면체 면을 준다.
+//     절점 카드의 N9 · N10 이 찬 요소는 섹션이 다른 정식(10 · 13 …)이거나 없어도 10 절점 사면체다(2026-12-23 — 절점이 8 개 이하인 꼴은 두 칸이
+//     비고 20 개 이상은 절점 줄이 더 온다). 예전엔 앞 8칸을 육면체로 읽어 음의 야코비안 · 틀린 부피 · 틀린 면을 냈다.
 //   · 23·24·29(20·27·64절점 육면체) — 앞 8칸이 코너다(예전과 같다 — 실측으로 1차와 단면이 같았다).
 //   · 25·26·27·28 — 매뉴얼 본문에 코너 차례가 없다(「그림을 보라」뿐 · `*SECTION_SOLID` Remark 16 「개발 중」). 예전처럼
 //     앞 8칸을 담고 기하는 거절한다(`figure::secondOrderSolidPids`). 짐작한 코너로 그럴듯한 값을 내는 것이 가장 나쁘다.
@@ -285,7 +287,7 @@ void KFileReader::addSecondOrderSolid(int eid, int pid, const std::vector<int>& 
     std::array<int, 8> c{};
     for (size_t i = 0; i < 8 && i < full.size(); ++i) c[i] = full[i];
     Element elem(eid, pid, c);
-    if ((ef == 16 || ef == 17) && full.size() >= 4) {
+    if (full.size() == 10) {                           // 10 절점 솔리드는 사면체뿐이다(16 · 17 · 아래 「N9 · N10 이 찬 카드」)
         elem.nodeIds = {full[0], full[1], full[2], full[3], full[3], full[3], full[3], full[3]};
         elem.type = ElementType::TET10;
     } else if (c[4] == c[3] && c[5] == c[3] && c[6] == c[3] && c[7] == c[3]) {
@@ -1001,6 +1003,41 @@ bool KFileReader::parseElementSolidSection(std::istream& file) {
                     }
                 }
 
+                // ★N9 · N10 이 찬 절점 카드 — 섹션이 고차가 아니거나 없어도 10 절점 사면체다(addSecondOrderSolid 머리말). 절점 줄이 하나 더 오면(20 절점
+                //   이상인데 섹션을 모르는 덱) 단정하지 않는다 — 다음 줄이 Card 1(EID PID — 셋째 칸부터 빈다)이나 키워드 · 파일 끝일 때만
+                {
+                    const int fwN = sectionFieldWidth();
+                    // 아홉째 · 열째 칸에 0 아닌 숫자가 있는 줄만 칸으로 가른다(흔한 꼴은 두 칸이 비거나 0 이다 — 요소 천만 개의 걸음이다)
+                    RdTok t[10];
+                    auto digit = [](const char* b, const char* e) { return std::any_of(b, e, [](char c) { return c >= '1' && c <= '9'; }); };
+                    const size_t tail = static_cast<size_t>(9 * fwN);
+                    const bool full = tokenizeRanges(nodeLine, t, 10) >= 10 ? digit(t[8].b, t[8].e) && digit(t[9].b, t[9].e)
+                                                                             : nodeLine.size() > tail && digit(nodeLine.data() + tail, nodeLine.data() + nodeLine.size());
+                    std::vector<int> ten;
+                    if (full)
+                        for (const auto& f : deckscan::cardFields(nodeLine, fwN)) if (ten.size() < 10) ten.push_back(parseInt(f));
+                    if (ten.size() == 10 && std::all_of(ten.begin(), ten.end(), [](int v) { return v > 0; })) {
+                        std::string next;
+                        bool more = false;
+                        while (std::getline(file, next)) {
+                            if (!next.empty() && next.back() == '\r') next.pop_back();
+                            if (isCommentLine(next) || next.empty()) continue;
+                            if (!isKeywordLine(next)) {
+                                const auto c1 = deckscan::cardFields(next, fwN);
+                                more = c1.size() > 2 && parseInt(c1[2]) > 0;
+                            }
+                            break;
+                        }
+                        file.clear();
+                        file.seekg(pos);
+                        if (!more) {
+                            addSecondOrderSolid(eid, pid, ten, 10);
+                            elementCount++;
+                            continue;
+                        }
+                    }
+                }
+
                 // Try fixed format first (nodes may be packed without spaces)
                 // i10=y: 10-char fields, otherwise 8-char fields
                 bool parsedNodeLine = false;
@@ -1355,7 +1392,9 @@ bool KFileReader::parseElementVariantSection(std::istream& file) {
                 for (size_t q = from; q < 10; ++q) nodes.push_back(q < nf.size() ? parseInt(nf[q]) : 0);
             }
             if (info.family == ElemFamily::SOLID) {
-                const int want = info.optionNodes > 0 ? info.optionNodes : pidN;
+                int want = info.optionNodes > 0 ? info.optionNodes : pidN;
+                if (want == 0 && mesh_.partSolidElform.count(pid) && nodes.size() >= 10 &&
+                    std::all_of(nodes.begin(), nodes.begin() + 10, [](int v) { return v > 0; })) want = 10;   // 맨 카드와 같다 — 섹션이 고차가 아닌데 N9 · N10 이 찼다
                 if (want > 0) {
                     // 2차 솔리드 — 절점 수 옵션 · 그 파트의 고차 ELFORM. 칸 수를 그 절점 수로 맞춘다(모자란 칸은 0)
                     nodes.resize(static_cast<size_t>(want), 0);
