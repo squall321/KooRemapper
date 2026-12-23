@@ -865,7 +865,12 @@ LS-DYNA 는 주 덱의 **첫** `*END` 에서 읽기를 멈춥니다(그 뒤 줄�
   relax · stabilize · implicit · modal · ale · optimize · cclip · 단독 matswap · cnrb2spring · meshfix · assemble 의 쓰기 · matswap · matdb)도
   그랬고, 인클루드 닫힘 · cleanup-nodes · extract-parts 훑기 · 이월 조각은 글 속의 「  *END」 에서 덱을 끝냈으며 「  *INCLUDE」 를 따라가
   없는 파일로 거절했습니다(cnrb2spring 은 그것을 「읽지 않은 인클루드」 로 세어 rc 1 — 같은 날 둘째 손질).
+- `assemble` 의 쓰기는 2026-12-23 까지 `*END` 가 없는 덱에 덧붙이지 못했습니다. 넣는 자리가 `*END` 줄을 만나는 갈래에만 있어, 새 파트 · 섹션 ·
+  재질 · 셸 · 세트 · dynain `*INCLUDE` 가 종료 코드 0 으로 빠졌습니다(disconnect · offset · restack · merge · squeeze · bend · warpage · wrap · iga ·
+  control). 이제 줄이 끝나면 같은 갈래를 한 번 더 타 맨 끝에 넣습니다. `0.25*END` 처럼 앞 줄에 붙은 `*END` 도 카드가 아니라서 같습니다. `*END` 줄은
+  지어내지 않습니다.
 - 회귀 `tools/regress/test_end_insert_once.py` — op 마다 `*END` 하나 · 둘 · 없음의 덱으로 카드 수와 자리를 봅니다.
+  `tools/regress/test_no_end_deck.py` — `*END` 를 뺀 덱의 산출이 `*END` 줄 말고는 같은지 봅니다.
   `tools/regress/test_column1_keywords.py` — 위 표의 걸음마다 대표 op(20 가지)를 맨 앞에 들여쓴 키워드 줄만 든 `*COMMENT` 를 끼운 덱으로 돌려, 산출에서 그
   블록을 빼면 그대로 덱의 산출과 바이트까지 같은지 봅니다(보통 덱은 고치기 전 바이너리와 바이트까지 같다 — 쓴 시각 머리줄만 다르다).
 
@@ -5142,6 +5147,7 @@ operations:
   그 앞에 한 번만 넣고, `*END` 가 없으면 덱 끝에 붙입니다. 예전엔 쓰기가 `*END` 마다 다시 넣어 `*END` 가 둘인 덱에 같은 카드가 두 벌
   나갔고(1dfa555 가 쓰기를 고쳤다), `contact` · `boundary` · `rbe` 는 `*END` 마다 · `*END` 가 없으면 아무 데도 넣지 않아 카드가
   조용히 빠졌으며, `battery` 는 `*INCLUDE` 를 마지막 `*END` 앞에 두어 읽히지 않았습니다(셋째 묶음 · 회귀 `test_end_insert_once.py`).
+  쓰기도 `*END` 가 없으면 넣지 못하던 것을 2026-12-23 에 고쳤습니다(회귀 `test_no_end_deck.py`).
 - **in-place 는 `assemble` 만(2026-11-07)**: 덱 산출만 `base_model` 그 자리에 씁니다. 인클루드 · 설정 · 처리의 입력
   (`detail_flat` · `dat_file` · `bundle` · `dynain` · `database` …) · `.dynain`/IGA 곁 파일이 읽는 파일과 같으면 아무것도 쓰지 않고
   종료 코드 1 입니다. 단독 명령은 `output == model` 도 거절합니다([§3.1(j)](#31-yaml-공통-규칙-모든-op)).

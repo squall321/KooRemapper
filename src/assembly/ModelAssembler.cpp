@@ -7465,9 +7465,15 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
     //   `I10=Y` 덱이 8칸으로 읽힌다. 없는 덱은 지금도 8 이라 폭은 안 움직인다.
     if (!hasKeywordCard(rawLines_)) output << "*KEYWORD\n";
 
-    for (size_t i = 0; i < rawLines_.size(); ++i) {
+    // ★`*END` 줄이 없는 덱(파일 끝이 덱 끝이다 · `0.25*END` 처럼 앞 줄에 붙은 것도 카드가 아니다)은 덧붙일 것을 맨 끝에 넣는다 — 줄이 끝난 뒤
+    //   한 번 더 돌아 아래 `*END` 갈래를 탄다(그 줄은 쓰지 않는다). 단독 op 의 `insertBeforeFirstEnd` 와 같은 규칙이다. 예전엔 그 갈래를 만나지
+    //   못해 새 파트 · 섹션 · 재질 · 셸 · 세트 · dynain `*INCLUDE` 가 rc 0 으로 빠졌다(93 변형 가운데 26 · 2026-12-23)
+    static const std::string kDeckEnd = "*END";
+    const size_t nRaw = rawLines_.size();
+    const size_t nTurns = nRaw + (deckscan::firstEndLine(rawLines_) == nRaw ? 1 : 0);
+    for (size_t i = 0; i < nTurns; ++i) {
         if (periDrop.count(i)) continue;   // PERI 로 바꾼 섹션 묶음(N3)
-        const std::string& line = rawLines_[i];
+        const std::string& line = i < nRaw ? rawLines_[i] : kDeckEnd;
         std::string trimmed = line;
         size_t start = trimmed.find_first_not_of(" \t");
         if (start != std::string::npos) {
@@ -7757,7 +7763,7 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
                     for (const auto& x : dr) output << x << "\n";
                 }
 
-                output << line << "\n";
+                if (i < nRaw) output << line << "\n";
                 continue;
             } else {
                 currentSection = Section::NONE;
