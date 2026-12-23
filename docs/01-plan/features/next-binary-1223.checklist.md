@@ -16,5 +16,6 @@
 - [ ] 적대적 검토와 고침
 - [ ] 말뭉치 대조(rc 가 바뀐 덱 · 산출이 바뀐 덱을 까닭별로)
 - [ ] 단위 · 전체 회귀(TetGen 켬 · 끔) · 백엔드 · 콘솔
+- [ ] `build/linux/bin/KooRemapper` 를 바꾸기 전에 pyKooCAE 에 알린다(Pre v145 가 그 파일을 가져간다)
 - [ ] 호환 빌드 · dev · 스모크 여섯 · Drive
 - [ ] cae00 문서 · 알림(포털 · StepForge · pyKooCAE · SmartTwinMCP)
