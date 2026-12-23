@@ -1198,6 +1198,8 @@ material:
           "  「replace: 지운 절점을 가리키는 카드 N줄이 남는다 …」 와 목록 · 출력 없음(인클루드 안까지 · 2026-12-21 · 12-22 사용자 결정 — 전엔 rc 0)",
           "  이름이 갈린 변종(_ID …) · 조인트 · 보 · 이산 · 안전띠 요소도 같다. 절점 칸을 읽지 못한 줄(& 칸 · *AIRBAG_ …)은 [WARN] 한 줄로 센다",
           "  세그먼트 하중 · 열 경계 · 리벳 · 일반 용접 · 센서 · CNRB 와 파트의 INERTIA NODEID … 도 제 절점 칸만 읽어 rc 1(2026-12-22 — 전엔 [WARN] 이거나 말이 없었다)",
+          "replace 는 상세 메시를 1차 요소(코너)로 넣는다 — 대상 섹션이 2차 ELFORM 이면 rc 1 과 더할 elform 단계(target_elform 1 · 사면체면 10)를 말하고,",
+          "  상세 메시가 2차 솔리드면 남는 중간절점 수를 [WARN] 한 줄로 센다(cleanup-nodes mode: safe 로 지운다 · 2026-12-23)",
           "--strict-no-write(또는 맨 위 strict_no_write: true · 2026-12-03) — strict 에서 못 옮긴 자리가 남으면 덱 · dynain · IGA 를 하나도 쓰지 않고 rc 1 ·",
           "  목록($ KOOREMAPPER-PIDREF)은 콘솔로. 그 자리를 낸 처리 바로 뒤에 멈춘다(뒤 처리가 battery 덱 같은 곁 파일을 쓰기 전 — 뒤에",
           "  pid_refs: warn 인 restack · merge · fillet 이 있으면 끝까지 간다). 앞 처리가 이미 쓴 곁 파일(battery 덱 · warpage 진단 셋)은 이 실행이",

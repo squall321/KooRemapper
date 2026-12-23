@@ -1948,6 +1948,15 @@ bool ModelAssembler::applyReplaceImpl(const ReplaceOperation& op, double E, doub
         errorMessage_ = "Mapping failed: " + mapper.getErrorMessage();
         return false;
     }
+    if (!flatMesh.solidAllNodes.empty()) {   // 2차 솔리드는 코너만 넣는다(AddedElement 는 8 칸) — 예전엔 중간절점이 말없이 남았다(2026-12-23)
+        std::set<int> corner, mid;
+        for (const auto& [eid, e] : flatMesh.elements) corner.insert(e.nodeIds.begin(), e.nodeIds.end());
+        for (const auto& [eid, all] : flatMesh.solidAllNodes)
+            for (int n : all) if (n > 0 && !corner.count(n) && flatMesh.nodes.count(n)) mid.insert(n);
+        infoMessages.push_back("  [WARN] replace: 상세 메시(" + op.detailFlat + ")의 2차 솔리드 " + std::to_string(flatMesh.solidAllNodes.size()) +
+                               " 개를 코너 절점만으로 넣었다(1차 요소) — 중간절점 " + std::to_string(mid.size()) +
+                               " 개가 어느 요소도 쓰지 않는 절점으로 남는다. cleanup-nodes(`mode: safe`)로 지운다");
+    }
 
     // 4.5 Post-map mirror of result (about origin). Matches standalone
     //     `map`'s --flip-{x,y,z}. Applied BEFORE the prestress branch so
@@ -8377,7 +8386,28 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
                 std::string why;
                 for (const auto& b : bad) { if (!why.empty()) why += "; "; why += b; }
                 for (const auto& b : strictBad) { if (!why.empty()) why += "; "; why += b; }
-                errorMessage_ =
+                // 1차 요소를 2차 ELFORM 파트에 더했으면 그 까닭과 고치는 단계를 먼저 말한다(replace · 2026-12-23 — 예전엔 어긋난 수만 말했다)
+                std::map<int, std::pair<size_t, bool>> added;   // PID → 더한 솔리드 수 · 모두 사면체인가
+                for (const auto& ae : addedElements_) {
+                    auto& a = added.emplace(ae.pid, std::make_pair(size_t(0), true)).first->second;
+                    ++a.first;
+                    a.second = a.second && ae.type == ElementType::TET4;
+                }
+                std::string order;
+                for (const auto& [pid, a] : added) {
+                    if (sOut.countByPid[pid] == expect[pid]) continue;
+                    const auto part = baseMesh_.parts.find(pid);
+                    const auto ef = baseMesh_.partSolidElform.find(pid);
+                    int elform = ef == baseMesh_.partSolidElform.end() ? 0 : ef->second;
+                    if (part != baseMesh_.parts.end())
+                        if (auto s = solidSectionElforms_.find(part->second.sectionId); s != solidSectionElforms_.end()) elform = s->second;
+                    const int n = solidNodesFromElform(elform);
+                    if (n == 0) continue;
+                    order += "PID " + std::to_string(pid) + " 의 섹션은 ELFORM " + std::to_string(elform) + "(" + std::to_string(n) + " 절점)인데 더한 요소 " +
+                             std::to_string(a.first) + " 개는 1차 카드(8 칸)라 여러 줄이 한 요소로 읽힌다 — 같은 assemble 에 `type: elform` 단계(`target_pid: " +
+                             std::to_string(pid) + "` · `target_elform: " + (a.second ? "10" : "1") + "`)를 더해 섹션을 1차로 바꾼다. ";
+                }
+                errorMessage_ = order +
                     "왕복 검증 실패 — 출력 덱을 다시 읽으니 파트별 요소 수가 기대와 다릅니다: " + why +
                     (strictBad.empty() ? ""
                      : " (엄격 재독 = 각 섹션이 선언한 고정 칸 폭으로만 읽은 결과입니다"
