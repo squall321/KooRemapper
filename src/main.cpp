@@ -1702,7 +1702,14 @@ static int runMain(int argc, char* argv[]) {
                 return 1;
             } else if (arg[0] != '-') {
                 positionalArgs.push_back(arg);
+            } else {   // 다른 명령과 같다(2026-12-23 — 예전엔 말없이 건너뛰어 `--flipx` 가 뒤집지 않은 산출을 rc 0 으로 냈다)
+                console.error("Unknown option: " + arg + (arg == "--bbox-align" || arg == "--bbox-align-max-drift" ? " — 값이 없다" : ""));
+                return 1;
             }
+        }
+        if (positionalArgs.size() > 3) {   // 예전엔 넷째부터 말없이 버리고 셋째를 산출로 덮어썼다(2026-12-23)
+            console.error("[map] 인자가 " + std::to_string(positionalArgs.size()) + " 개다 — <bent> <flat> <output> 셋만 받는다(넘친 첫 인자: " + positionalArgs[3] + ")");
+            return 1;
         }
 
         // YAML mode: single positional arg ending in .yaml/.yml replaces the
