@@ -246,6 +246,19 @@ def main():
         for op in OPS:
             bad = [(w, r[0], r[1][-300:]) for w in WAYS[:6] for r in [go(op, E.text(), way=w)] if not right(op, E, r, 1, w)]
             check("B 다른 파트와 절점을 나눠 쓰는 면 · %s — 제 파트의 바깥만 본다" % op, not bad, bad[:2])
+        for hexfirst in (True, False):                                 # 육면체 윗면의 세모 절반에 사면체가 얹힌 파트 — 그 세모는 사면체의 면이라 바깥이 아래다
+            E = Deck()
+            a = E.nodes([(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0), (0, 0, 1), (1, 0, 1), (1, 1, 1), (0, 1, 1), (0.6, 0.4, 1.8)])
+            rows = [("*ELEMENT_SOLID", a[:8]), ("*ELEMENT_SOLID", [a[4], a[5], a[6]] + [a[8]] * 5)]
+            for kw, c in rows if hexfirst else rows[::-1]:
+                E.add(1, kw, c)
+            box = [tuple(E.xyz[i - 1]) for i in a]
+            for body in ((box[:8], HEX[1]), ([box[4], box[5], box[6], box[8]], TET[1])):
+                at = {p: i for p, i in zip(box, a)}
+                E.faces.setdefault(1, []).extend((frozenset(at[body[0][i]] for i in f), outward((body[0], None), f), False) for f in body[1])
+            for op in OPS:
+                bad = [(w, r[0], r[1][-300:]) for w in ((0, 0, 1), (0, 0, -1)) for r in [go(op, E.text(), way=w)] if not right(op, E, r, 1, w)]
+                check("B 육면체 면의 세모 절반에 얹힌 사면체 · %s · %s 먼저 — 세모는 사면체의 바깥" % (op, "육면체" if hexfirst else "사면체"), not bad, bad[:2])
         for op in OPS:
             bad = []
             for w in WAYS[:6]:
@@ -282,6 +295,23 @@ def main():
         r = go("load", U.text(segs(71, [tuple(u2[4:])]) + segs(72, [tuple(u3[:4])]) + tie(1) + ["*INCLUDE", "i.k"], keep=lambda r: r[1] != 2), inc=inc,
                body=OPS["load"] % (1, "0, 0, 1", 45.0) + "    select: tied\n")
         check("T 묶인 면을 가진 요소가 인클루드에 있어도 제 파트의 면이다", r[0] == 0 and picked(r[2], set())[0] == {frozenset(u2[4:])}, r[:2])
+
+        V = Deck()                                                     # 안쪽 면(제 파트의 요소가 양쪽에 있다) · 두께 0 인 응집 요소의 거꾸로 적은 세그먼트
+        v = V.nodes([(x, y, z) for z in range(3) for x, y in ((0, 0), (1, 0), (1, 1), (0, 1))])
+        V.add(1, "*ELEMENT_SOLID", v[:8])
+        V.add(1, "*ELEMENT_SOLID", v[4:])
+        v2 = V.solid(2, HEX, range(8), shift=(0, 0, 5))
+        for w in ((0, 0, 1), (0, 0, -1)):
+            r = go("load", V.text(segs(71, [v[4:8]]) + segs(72, [tuple(v2[:4])]) + tie(1)), body=OPS["load"] % (1, "%g, %g, %g" % w, 45.0) + "    select: tied\n")
+            check("T 양쪽에 제 파트의 요소가 있는 안쪽 면 · 방향 %s — 바깥이 없어 양쪽을 본다" % (w,), r[0] == 0 and picked(r[2], set())[0] == {frozenset(v[4:8])}, r[:2])
+        Z = Deck()
+        z = Z.nodes([(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)] * 2)
+        Z.add(1, "*ELEMENT_SOLID", z)
+        z2 = Z.solid(2, HEX, range(8), shift=(0, 0, 0.2))
+        for w, ok in (((0, 0, 1), True), ((0, 0, -1), False)):
+            r = go("load", Z.text(segs(71, [z[4:][::-1]]) + segs(72, [tuple(z2[:4])]) + tie(1), elform=19), body=OPS["load"] % (1, "%g, %g, %g" % w, 45.0) + "    select: tied\n")
+            check("T 두께 0 인 응집 요소의 윗면을 거꾸로 감은 세그먼트 · 방향 %s — 요소 면의 바깥을 따른다" % (w,),
+                  (r[0] == 0 and picked(r[2], set())[0] == {frozenset(z[4:])}) if ok else (r[0] == 1 and r[2] is None), r[:2])
 
         print("[C 각 · 힘 · 맞는 면이 없을 때]")
         D = Deck()
