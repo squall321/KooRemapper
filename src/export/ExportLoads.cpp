@@ -94,7 +94,7 @@ struct Planner {
         const auto key = std::make_tuple(lcid, shift, form);
         if (const auto it = tableAt.find(key); it != tableAt.end()) return it->second;
         const auto c = ph.curves.find(lcid);
-        if (c == ph.curves.end()) { why = std::string(kDeckFault) + "곡선 " + str(lcid) + " 이 덱에 없다"; return -1; }
+        if (c == ph.curves.end()) { why = ph.noCurve(lcid); return -1; }
         if (!c->second.bad.empty()) { why = "곡선 " + str(lcid) + " 을 쓸 수 없다 — " + c->second.bad; return -1; }
         for (const Note& n : c->second.notes) d.say(n.block, n.cls, n.why);
         if (c->second.relaxes) d.say(c->second.block, Cls::Dropped, "동적 이완에도 쓰는 곡선이다(SIDR 2) — 이완 단계는 옮기지 않았다");

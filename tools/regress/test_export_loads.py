@@ -22,6 +22,7 @@
   L ANSYS 의 두 파일
   M 카드의 차례와 끝 시각 · 겹친 구속 · 마찰의 식(적대적 검토 2026-12-22)
   N 강체에 더한 절점
+  O 점으로 적지 않은 곡선 — 덱에 없는 것과 가려 말한다
 
 usage: test_export_loads.py <KooRemapper 바이너리>
 """
@@ -1474,6 +1475,30 @@ def section_n(binary, wd):
             check("N-7 ★%s — 파트에 준 처음 속도(IVATN %d)는 %s" % (t, iv, "더한 절점까지 간다" if iv else "더한 절점에 가지 않아 운동량으로 줄고, 그렇게 말한다"), close(got, vz) if iv else -4 < got < -3 and "운동량" in why(rep, "*INITIAL_VELOCITY_GENERATION"), (got, why(rep, "*INITIAL_VELOCITY_GENERATION")))
 
 
+def section_o(binary, wd):
+    print("[O 점으로 적지 않은 곡선]")
+    m = Mesh()
+    m.box(1, (0, 0, 0))
+    base = m.text() + MATS + endtim(1.) + rows("*LOAD_NODE_POINT", (1, 1, 55, 1.))
+    steel = m.text() + rows("*MAT_PIECEWISE_LINEAR_PLASTICITY", (1, "7.85E-9", 2.1e5, .3), (0, 0, 55)) + "\n\n" + endtim(1.)
+    line = lambda *v: curve(55, [(0, 1), (1, 1)]).replace(c10(55), c10(55, *v), 1)
+    forms = {"*DEFINE_CURVE_SMOOTH": rows("*DEFINE_CURVE_SMOOTH", (55, 0, 1., 0, 1., .1)), "*DEFINE_CURVE_FUNCTION": rows("*DEFINE_CURVE_FUNCTION", (55,)) + "SIN(TIME)\n",
+             "*DEFINE_FUNCTION": rows("*DEFINE_FUNCTION", (55,)) + "f(t)=2.*t\n", "*DEFINE_CURVE_FUNCTION_TITLE": "*DEFINE_CURVE_FUNCTION_TITLE\nramp\n" + c10(55) + "\nTIME\n"}
+    for t in BOTH:
+        for kw, text in forms.items():
+            said = kw.replace("_TITLE", "")
+            o, rep = read(binary, wd, t, base + text)
+            w = why(rep, "*LOAD_NODE_POINT")
+            check("O-1 ★%s — %s 로 정의한 곡선은 「덱에 없다」 가 아니라 그 이름을 말한다" % (t, kw), not o.force and card(rep, "*LOAD_NODE_POINT")["class"] == "dropped" and said in w and "덱 결함" not in w and "덱에 없다" not in w, w)
+            w = why(read(binary, wd, t, steel + text)[1], "*MAT_PIECEWISE_LINEAR_PLASTICITY")
+            check("O-2 ★%s — 재질의 곡선도 같다(%s)" % (t, kw), said in w and "덱에 없다" not in w, w)
+        o, rep = read(binary, wd, t, base)
+        check("O-3 %s — 정말 없는 곡선은 덱 결함이다" % t, why(rep, "*LOAD_NODE_POINT").startswith("덱 결함") and "55" in why(rep, "*LOAD_NODE_POINT"), why(rep, "*LOAD_NODE_POINT"))
+        for d, word in ((1, "가로축이 늘지 않는"), (6, "다각형"), (-2, "직물")):
+            w = why(read(binary, wd, t, base + line(0, 0, 0, 0, 0, d))[1], "*LOAD_NODE_POINT")
+            check("O-4 %s — DATTYP %d 인 곡선의 까닭은 응력이 아니라 그 자료의 뜻을 말한다" % (t, d), word in w and "응력 곡선이 아니다" not in w, w)
+
+
 def main():
     if len(sys.argv) != 2:
         print("usage: test_export_loads.py <KooRemapper 바이너리>")
@@ -1481,7 +1506,7 @@ def main():
     binary = os.path.abspath(sys.argv[1])
     wd = tempfile.mkdtemp(prefix="expload_")
     try:
-        for f in (section_a, section_b, section_c, section_d, section_e, section_f, section_g, section_h, section_i, section_j, section_k, section_l, section_m, section_n):
+        for f in (section_a, section_b, section_c, section_d, section_e, section_f, section_g, section_h, section_i, section_j, section_k, section_l, section_m, section_n, section_o):
             try:
                 f(binary, wd)
             except Exception as e:
