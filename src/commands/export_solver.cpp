@@ -276,7 +276,8 @@ int runExportSolver(const std::string& yamlFile, ConsoleOutput& console) {
     if (!buildModel(c.model, model, why)) return refuse(why);
     if (model.nodes.empty() || model.elems.empty()) return refuse(model.nodes.empty() ? "절점이 없다 — 옮길 메시가 없다" : "옮길 수 있는 요소가 없다");
     writer = target->make(model);
-    if (target->keepsCards) model.marks.erase(std::remove_if(model.marks.begin(), model.marks.end(), [](const Mark& k) { return k.mesh; }), model.marks.end());
+    if (target->keepsCards)                 // 덱의 카드를 그대로 남기는 대상 — 메시와 세트는 제 규칙이 말한다(가운데 모델이 풀지 못한 세트도 그대로 읽힐 수 있다)
+        model.marks.erase(std::remove_if(model.marks.begin(), model.marks.end(), [&](const Mark& k) { return k.mesh || (k.block >= 0 && model.deck.blocks[static_cast<size_t>(k.block)].keyword.rfind("*SET_", 0) == 0); }), model.marks.end());
     if (target->meshOnly) for (Mark& k : model.marks) if (k.value) k.cls = Cls::Ignored;     // 까닭은 남기고 분류는 올리지 않는다
     led = std::make_unique<Ledger>(model.deck.blocks, target->rules, model.marks);
     if (modelOnly(*target, model))

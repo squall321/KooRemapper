@@ -185,6 +185,7 @@ set(EXPORT_SOURCES
     src/export/AnsysLoads.cpp
     src/export/GmshTarget.cpp
     src/export/OpenRadiossTarget.cpp
+    src/export/OpenRadiossRefs.cpp
 )
 
 # Local TET remesh module (Phase A self-contained; Phase B TetGen optional).
