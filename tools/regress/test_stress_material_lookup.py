@@ -237,6 +237,14 @@ def main():
                 bad.append((kw, [(r[0], r[1][1:2], r[2], r[3][1:2]) for r in res], err(log)[:200]))
         check("★쉼표로 적은 재질 카드 %d 종류 — 고정 칸과 같은 응력(assemble · 단독 squeeze)" % len(rows), not bad, bad[:3])
 
+        card, bad = T.g(1, 7.85e-9, 2.1e5, 0.3), []
+        for line in (card + "  $ steel, mild", card.ljust(80) + "steel, mild", card + "     steel, mild"):
+            write("tail.k", base.replace(m1, "*MAT_ELASTIC\n" + line + "\n"))
+            rc, log, _, got = asm(ops["squeeze"], "tail.k")
+            if rc != 0 or got != want_squeeze:
+                bad.append((line[40:], rc, got[1:2], err(log)[:200]))
+        check("고정 칸 재질 카드 뒤에 붙은 글의 쉼표는 자유 형식이 아니다(고정 칸 그대로 읽는다)", not bad, bad)
+
         # formstrain — 건너뛰는 규칙(MAT_024 · SIGY)은 그대로 · 인클루드의 재질을 읽고 · 못 찾은 까닭을 말한다
         y = T.STRESS["formstrain"]
         rc0, _, _, want = asm(y)
