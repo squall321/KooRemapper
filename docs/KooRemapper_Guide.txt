@@ -186,7 +186,7 @@ KooRemapper는 LS-DYNA 메쉬 전처리 도구입니다.
     nu: <실수>                    # 포아송비
 
   * 파일 경로는 YAML 파일 기준 상대경로 또는 절대경로
-  * material 미지정 시 파트마다 제 재질(*MAT_ELASTIC · 024 · 020 · 006 · 027, 인클루드까지) 사용.
+  * material 미지정 시 파트마다 제 재질(*MAT_ELASTIC · 003 · 006 · 017 · 020 · 024 · 027, 인클루드까지) 사용.
     초기 응력을 셀 재질을 못 찾으면 종료 코드 1, 출력 없음
   * dynamic_relaxation: true 시 *CONTROL_DYNAMIC_RELAXATION(IDRFLG 1),
     *CONTROL_TERMINATION(endtim=0) 자동 삽입.
@@ -2883,7 +2883,8 @@ YAML 포맷:
                       engineering = Engineering (small strain)
   --E               탄성계수
   --nu              포아송비
-  * --E/--nu 미지정 시 k파일 내 *MAT_ELASTIC에서 자동 조회
+  * --E/--nu 미지정 시 k파일과 그 인클루드의 *MAT(001 · 003 · 006 · 017 · 020 · 024 · 027)에서 파트별 자동 조회
+    (솔리드 파트 하나라도 못 찾으면 종료 코드 1, *MAT 가 하나도 없으면 변형률 CSV 만)
 
 
 ================================================================

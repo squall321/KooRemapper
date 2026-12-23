@@ -1080,7 +1080,7 @@ $$N_i = \frac{1}{8}(1 + \xi_i\xi)(1 + \eta_i\eta)(1 + \zeta_i\zeta)$$
 - `info` 명령으로 Jacobian 통계 확인 가능
 - `output` 과 YAML 의 `prestress.output` 이 낼 파일(dynain · 메시 사본 · CSV)이 `bent` · `flat`(그 인클루드까지) · 설정과 같은
   파일이거나 서로 겹치면 아무것도 쓰지 않고 **종료 코드 1** 입니다([§3.1(j)](#31-yaml-공통-규칙-모든-op)). 고리가 무엇을 쓸지는
-  재료에 달렸다 — `prestress.E`·`nu` 가 있거나 평판에 K-파일 재료가 있으면(앞처리 · 뒤집은 기준도 평판의 카드를 싣는다) dynain · 메시 사본, 없으면
+  재료에 달렸다 — `prestress.E`·`nu` 가 있거나 평판(그 인클루드까지)에 `*MAT` 가 있으면(앞처리 · 뒤집은 기준도 평판의 카드를 싣는다) dynain · 메시 사본, 하나도 없으면
   `prestress.output` 자리에 CSV 만 — 이 판정을 map 이 **쓰기 전에** 한다(2026-11-07 전엔 재료가 없을 때 CSV 가 map 산출을 덮는
   것을 map 이 산출을 쓴 뒤에야 보았다). 예전에는 `prestress.output` 이
   flat 이면 메시 사본이 기준 메시를 덮었고, `output` 이 flat 이면 고리가 덮인 flat 을 기준으로 **0 응력**을 종료 코드 0 으로 냈습니다.
@@ -1113,7 +1113,8 @@ $$N_i = \frac{1}{8}(1 + \xi_i\xi)(1 + \eta_i\eta)(1 + \zeta_i\zeta)$$
     부호였습니다(8 절점 육면체도). 회귀 `tools/regress/test_map_flip_winding.py`.
 - prestress 고리의 기준 — 앞처리한 평판(`bbox_align: source` · `flip_input_*`)과 뒤집은 기준(`flip_x/y/z`)도 평판의 `*PART` ·
   `*SECTION` · `*MAT` 카드를 그대로 싣습니다. 그래서 `prestress.E`·`nu` 없이도 뒤집든 말든 평판의 K-파일 재료로 응력을 냅니다
-  (2026-11-07 · 사용자 결정 「뒤집어도 재질을 싣는다」 — 예전엔 뒤집은 기준이 메시만 실어 고리가 조용히 변형률만 냈습니다).
+  (2026-11-07 · 사용자 결정 「뒤집어도 재질을 싣는다」 — 예전엔 뒤집은 기준이 메시만 실어 고리가 조용히 변형률만 냈습니다). 평판의 인클루드에 있는
+  재질도 읽고, 솔리드 파트의 재질을 하나라도 못 찾으면 고리가 종료 코드 1 로 멈춥니다(map 산출은 이미 쓴 뒤입니다 · 2026-12-23 · [§6](#6-prestress--초기-응력변형률-계산) 의 「재료 우선순위」).
 - 이 실행이 만든 임시 파일 — 앞처리 평판(`<output>.kr_tmp_preproc_flat.k` · `flip_input_*` 나 `bbox_align: source` 가 평판을 바꿀 때)과
   뒤집은 기준(`<output>.kr_tmp_flipped_ref.k` · prestress 고리의 `flip_x/y/z`) — 은 성공이든 실패든 끝에 지웁니다(2026-11-07 전에는 앞처리
   평판을 쓴 뒤 산출 쓰기가 실패하거나 고리가 map 뒤에 멈추면 남았습니다). 그래서 고리가 쓴 dynain 의 머리줄(`$ Reference mesh:`)은
@@ -1200,7 +1201,7 @@ Options:
 > **확인(2026-09-18)**: `--strain` 은 **`engineering` / `green` 두 값만** 받으며 기본값은 `green`(Green-Lagrange)입니다.
 > `--strain log` 는 `[ERROR] Unknown --strain 'log' (allowed: engineering, green)` 와 함께 **종료 코드 1** 입니다.
 > 로그(진) 변형률이 필요하면 `strain` 명령의 `--type log` 를 쓰세요([§10](#10-strain--변형률-계산)).
-> `--E`/`--nu` 를 생략하면 K-파일 재료값이 쓰입니다.
+> `--E`/`--nu` 를 생략하면 K-파일 재료값이 쓰입니다(인클루드까지 · 아래 「재료 우선순위」).
 
 ### 변형률 계산
 
@@ -1233,7 +1234,7 @@ $$\sigma_{ij} = \lambda \varepsilon_{kk} \delta_{ij} + 2\mu \varepsilon_{ij}$$
 세 번째 인자 `<output>` 은 dynain 파일 경로입니다.
 - `<output>`: `*INITIAL_STRESS_SOLID` 카드(dynain). `pre.k` 처럼 `.k` 로 끝나면 아래 메시 사본과 겹치지 않게 `pre.dynain` 으로 씁니다.
 - `<output 에서 확장자를 뗀 이름>.k`: 변형 메시 사본 + 위 dynain `*INCLUDE`
-- `<output 에서 확장자를 뗀 이름>.csv` (`--csv`): 요소별 변형률/응력 CSV. 재료(E·ν)를 찾지 못하면 dynain 대신 `<output>` 에 CSV 만 씁니다.
+- `<output 에서 확장자를 뗀 이름>.csv` (`--csv`): 요소별 변형률/응력 CSV. 기준 메시와 그 인클루드에 `*MAT` 카드가 하나도 없고 `--E`/`--nu` 도 없으면 dynain 대신 `<output>` 에 변형률 CSV 만 씁니다.
 - 확장자는 **파일 이름의 것만** 뗍니다 — `./pre` → `./pre.k`, `a.d/pre` → `a.d/pre.k`, `.pre` → `.pre.k`(이름 첫 글자의 점은 확장자가
   아닙니다). 2026-11-07 전에는 경로 전체의 마지막 점을 잘라 `./pre` 가 `.k`, `a.d/pre` 가 `a.k` 를 썼습니다.
 
@@ -1249,7 +1250,11 @@ $$\sigma_{ij} = \lambda \varepsilon_{kk} \delta_{ij} + 2\mu \varepsilon_{ij}$$
 
 ### 재료 우선순위
 1. 명령행 `--E`, `--nu` 인자 (전체 오버라이드)
-2. K-파일 내 `*MAT_ELASTIC` (파트별 자동 인식)
+2. 기준 메시에서 솔리드가 있는 파트마다 제 재질 — `*MAT_ELASTIC` · 003 · 006 · 017 · 020 · 024 · 027 의 E · nu. 인클루드에 있는 재질도 읽습니다(2026-12-23)
+
+`*MAT` 카드가 있는 덱에서 솔리드 파트 하나라도 재질을 못 찾으면(정의가 없다 · 값을 읽지 않는 종류 · 0 < nu < 0.5 가 아니다) 종료 코드 1 이고 아무것도 쓰지
+않으며, 글이 PID · MID · 까닭과 `--E` · `--nu` 를 말합니다(2026-12-23). 이 전 판은 인클루드의 재질을 읽지 않아 그런 덱에서 변형률 CSV 만 내거나, 그 파트의 응력을 0 으로
+쓰고 `[WARN]` 만 냈습니다(종료 코드 0). `map` 의 prestress 고리도 같습니다. 회귀 `test_stress_material_lookup.py`.
 
 ---
 
@@ -1288,7 +1293,7 @@ material:           # 전역 재료 — 있으면 파트의 재질보다 앞선�
 > 재질은 `material:` 아래 `E` · `nu` 만 읽습니다. 이 전 판은 경고를 내고도 그 줄을 `material` 구역으로 또 읽어 E 를 1.0 으로 썼습니다.
 > 열 0 의 `- pid: …` 항목은 예전처럼 `parts:` 아래 항목입니다.
 
-> **재질을 못 찾으면 멈춥니다**(2026-12-23): `material:` 이 없으면 `eps_x/y/z` 를 준 파트마다 제 재질(`*MAT_ELASTIC` · 024 · 020 · 006 · 027 — 인클루드에
+> **재질을 못 찾으면 멈춥니다**(2026-12-23): `material:` 이 없으면 `eps_x/y/z` 를 준 파트마다 제 재질(`*MAT_ELASTIC` · 003 · 006 · 017 · 020 · 024 · 027 — 인클루드에
 > 있어도 읽습니다)의 E · nu 를 씁니다. 한 파트라도 못 찾으면 종료 코드 1 이고 파일을 쓰지 않으며, 글이 PID · MID · 까닭을 말합니다. 이 전 판은 다른 파트의 재질이
 > 하나라도 있으면 그 파트의 초기 응력만 말없이 빠진 dynain 을 종료 코드 0 으로 냈습니다. `strain_mode` 와 `swelling` 은 재질을 묻지 않습니다.
 
@@ -5214,10 +5219,11 @@ operations:
   두 걸음과 같게 `[WARN]` 한 줄만 내고 그 응력을 그대로 씁니다(덱에서 손으로 고칠 것). 요소 번호를 그대로 두는 disconnect · convert · elform 과, 응력이
   없는 파트를 나누는 것은 막지 않습니다. 회귀 `test_results_on_removed_elements.py`.
 - **초기 응력을 셀 재질(2026-12-23)**: 응력을 내는 단계는 먼저 맨 위 `material:` 의 E · nu 를 쓰고, 없으면 그 파트의 재질을 찾습니다 —
-  앞 단계가 더하거나 바꾼 재질(restack 의 층 · matswap · matdb), 주 덱, 인클루드의 차례입니다. 값을 읽는 재질은 `*MAT_ELASTIC` · 024 · 020 · 006 · 027
-  입니다. squeeze · bend(두 `mode` 모두) · indent(`stress: true`) · replace(`prestress: true`)는 고른 파트 가운데 하나라도 재질을 못 찾으면 종료 코드 1 이고
+  앞 단계가 더하거나 바꾼 재질(restack 의 층 · matswap · matdb), 주 덱, 인클루드의 차례입니다. 값을 읽는 재질은 `*MAT_ELASTIC` · 003
+  (`*MAT_PLASTIC_KINEMATIC`) · 006 · 017(`*MAT_ORIENTED_CRACK`) · 020 · 024 · 027 입니다. 003 · 017 은 카드 1 의 E · PR 자리가 `*MAT_ELASTIC` 과 같습니다. squeeze · bend(두 `mode` 모두) · indent(`stress: true`) · replace(`prestress: true`)는 고른 파트 가운데 하나라도 재질을 못 찾으면 종료 코드 1 이고
   파일을 쓰지 않습니다 — `squeeze: 초기 응력을 셀 재질을 찾지 못했다 — PID 1: MID 1 을 정의한 *MAT 카드가 덱에도 인클루드에도 없다. …`. warpage 의
-  prestress 는 예전부터 맨 위 `material:` 만 읽고 없으면 종료 코드 1 입니다. formstrain 은 재질을 못 찾은 파트를 `[WARN]` 한 줄로 말하고 건너뜁니다.
+  prestress 는 예전부터 맨 위 `material:` 만 읽고 없으면 종료 코드 1 입니다. 단독 prestress 와 map 의 prestress 고리도 같은 자리에서 찾습니다([§6](#6-prestress--초기-응력변형률-계산)).
+  formstrain 은 재질을 못 찾은 파트를 `[WARN]` 한 줄로 말하고 건너뛰며, 항복응력을 못 읽는 003 · 017 도 그렇습니다.
   이 전 판은 재질이 인클루드에만 있거나 값을 읽지 않는 종류면 응력이 없는 덱을, 상세 메시로 바꾼 파트는 0 인 응력을 종료 코드 0 으로 냈습니다. 여러 파트의
   bend 는 재질을 못 찾은 파트를 첫 파트의 재질로 셈했고, matswap 뒤의 squeeze 는 바꾸기 전 재질의 E 로 셈했습니다. replace 만은 파트의 재질이 맨 위
   `material:` 보다 앞섭니다(예전 그대로). 회귀 `test_stress_material_lookup.py`.

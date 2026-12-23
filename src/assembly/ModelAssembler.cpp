@@ -9458,7 +9458,7 @@ bool ModelAssembler::applyFormStrain(const FormStrainOperation& op) {
     std::set<int> matPids;
     for (const auto& [pid, part] : baseMesh_.parts)
         if (op.targetPid > 0 ? pid == op.targetPid : baseMesh_.shellSections.count(part.sectionId) || own.count(pid)) matPids.insert(pid);
-    const auto partMats = partMaterialsIn(rawLines_, incl_, addedKeywordBlocks_, matPids, noMat);
+    const auto partMats = partMaterialsIn(rawLines_, incl_, addedKeywordBlocks_, matPids, noMat, false);   // 리더가 SIGY 까지 읽는 종류만
 
     if (op.targetPid > 0) {
         // Single part mode
@@ -23747,7 +23747,8 @@ std::map<int, int> ModelAssembler::addedPartSections() const {
 }
 
 std::map<int, MaterialData> ModelAssembler::partMaterialsIn(const std::vector<std::string>& mainLines, const include_closure::Closure& incl,
-                                                            const std::vector<std::string>& added, const std::set<int>& pids, std::map<int, std::string>& why) {
+                                                            const std::vector<std::string>& added, const std::set<int>& pids, std::map<int, std::string>& why,
+                                                            bool elasticCard) {
     // *PART · *MAT 블록만 추려 리더로 읽는다(값을 읽는 규칙은 리더 하나) — 앞 단계가 바꾼 재질(matswap · matdb)도 지금 줄에서 보인다
     std::vector<std::string> head;
     for (const auto& l : mainLines)
@@ -23763,8 +23764,25 @@ std::map<int, MaterialData> ModelAssembler::partMaterialsIn(const std::vector<st
             if (on) out.push_back(L[i]);
         }
     };
-    const auto read = [](const std::vector<std::string>& L) {
-        try { return KFileReader().readLines(L, "*PART · *MAT"); } catch (const std::exception&) { return Mesh(); }
+    const auto read = [elasticCard](const std::vector<std::string>& L) {
+        Mesh m;
+        try { m = KFileReader().readLines(L, "*PART · *MAT"); } catch (const std::exception&) { m = Mesh(); }
+        // 리더가 값을 읽지 않는 종류 가운데 등방 탄소성이고 카드 1 이 MID RO E PR … 인 둘(Vol II 2-164 · 2-220). 리더에 넣지 않는다 — 메시의 재질을 보는
+        //   다른 op 의 산출이 바뀐다
+        if (elasticCard)
+            for (const auto& b : matids::scan(L).blocks) {
+                std::string kw = deckscan::kwBare(deckscan::keywordToken(L[b.keyword]));
+                if (kw.size() > 6 && kw.compare(kw.size() - 6, 6, "_TITLE") == 0) kw.resize(kw.size() - 6);
+                if (kw != "*MAT_PLASTIC_KINEMATIC" && kw != "*MAT_003" && kw != "*MAT_ORIENTED_CRACK" && kw != "*MAT_017") continue;
+                for (const auto& s : b.sets) {
+                    const auto f = deckscan::cardFields(L[s.card1], b.width);
+                    double ro = 0, e = 0, pr = 0;
+                    if (f.size() < 4 || !carryover::realField(deckscan::trim(f[2]), e) || !carryover::realField(deckscan::trim(f[3]), pr) || !(e > 0)) continue;
+                    if (!carryover::realField(deckscan::trim(f[1]), ro)) ro = 0;
+                    if (!m.getMaterial(s.mid)) m.addMaterial(s.mid, e, pr, ro);
+                }
+            }
+        return m;
     };
     std::vector<std::vector<std::string>> texts(1, {"*KEYWORD"});   // 더한 블록(늘 표준 폭) · 주 덱 · 인클루드 — 앞의 것이 이긴다
     for (const auto& b : added) cards(ma_blockLines(b), texts[0]);
@@ -23814,12 +23832,35 @@ std::map<int, MaterialData> ModelAssembler::partMaterialsIn(const std::vector<st
     return out;
 }
 
-std::string ModelAssembler::noMaterialText(const std::string& opName, const std::map<int, std::string>& why) {
+std::map<int, MaterialData> ModelAssembler::partMaterialsOf(const std::string& deckFile, const std::set<int>& pids, std::map<int, std::string>& why, bool& anyMat) {
+    std::ifstream f(deckFile);
+    yamlSkipBOM(f);   // 맨 앞 BOM 은 건너뛴다(리더와 같다) — 안 떼면 `*KEYWORD LONG=Y` 를 못 알아봐 칸 폭이 틀린다
+    std::vector<std::string> L;
+    bool bulk = false;   // 절점 · 요소 줄은 담지 않는다 — 단독 명령은 큰 덱을 흘려 읽는다
+    for (std::string l; std::getline(f, l);) {
+        if (!l.empty() && l.back() == '\r') l.pop_back();
+        if (deckscan::isKeywordLine(l)) {
+            const std::string u = mw_upper(l);
+            bulk = u.rfind("*NODE", 0) == 0 || u.rfind("*ELEMENT", 0) == 0;
+        } else if (bulk) continue;
+        L.push_back(l);
+    }
+    std::map<int, std::string> miss;
+    auto out = partMaterialsIn(L, {}, {}, pids, miss);
+    anyMat = !matids::defined(L).empty();
+    if (anyMat && miss.empty()) return out;   // 주 덱에 다 있으면 인클루드를 읽지 않는다
+    const auto incl = include_closure::read(deckFile, L);
+    anyMat = anyMat || !include_closure::unreadText(incl, nullptr).empty();
+    for (const auto& i : incl.files) anyMat = anyMat || !matids::defined(i.lines).empty();
+    return partMaterialsIn(L, incl, {}, pids, why);
+}
+
+std::string ModelAssembler::noMaterialText(const std::string& opName, const std::map<int, std::string>& why, const std::string& how) {
     std::string s;
     for (const auto& [pid, w] : why) s += (s.empty() ? "" : " / ") + ("PID " + std::to_string(pid) + ": " + w);
     return opName + ": 초기 응력을 셀 재질을 찾지 못했다 — " + s +
-           ". 맨 위 `material:` 아래 E · nu(0 보다 크고 0.5 보다 작다)를 주거나 그 파트의 재질을 *MAT_ELASTIC(· 024 · 020 · 006 · 027)으로 적으십시오 — "
-           "출력 파일을 쓰지 않았습니다";
+           ". " + (how.empty() ? "맨 위 `material:` 아래 E · nu(0 보다 크고 0.5 보다 작다)를 주거나" : how) +
+           " 그 파트의 재질을 *MAT_ELASTIC(· 003 · 006 · 017 · 020 · 024 · 027)으로 적으십시오 — 출력 파일을 쓰지 않았습니다";
 }
 
 bool ModelAssembler::stressMaterials(const std::string& opName, const std::set<int>& pids, double E, double nu, std::map<int, MaterialData>& out) {
