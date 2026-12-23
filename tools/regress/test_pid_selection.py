@@ -546,6 +546,14 @@ def part_g(bx):
     got = [x for kw, x in blocks(r.k or "") if kw == "*CONSTRAINED_INTERPOLATION"]
     ids = [int(x[:10]) for x in got[0][1:]] if got else []
     check("같은 자리의 새 절점이 있으면(2 층) 번호만 바꾸고 rc 0", r.rc == 0 and len(ids) == 3 and ids[0] == 1 and not set(ids) & {5, 6, 7, 8}, (r.rc, ids, r.text[-300:]))
+    bad = []
+    for tag, extra, files in (("인클루드", ["*INCLUDE", "s.k"], {"s.k": "*KEYWORD\n" + "\n".join(row([1, 5])) + "\n*END\n"}), ("쉼표 줄", row([1])[:2] + ["5,123456,1.0"], None)):
+        r = go(extra, n=2, files=files)
+        if not (r.rc == 1 and not r.files and "지운 절점 5" in r.text and "출력 파일을 쓰지 않았습니다" in r.text):
+            bad.append((tag, r.rc, sorted(r.files), r.text[-300:]))
+    check("같은 자리의 새 절점이 있어도 옮기지 못하는 줄(인클루드 · 쉼표 줄)은 막는다", not bad, bad)
+    r = go(row([1, 2]) + ["*LOAD_NODE_POINT", f10(5, 3, 0, "1.0")], mode="    pid_refs: warn\n")
+    check("보간 구속이 성하면 다른 카드가 가리키는 지운 절점은 보간 구속의 글로 막지 않는다", "*LOAD_NODE_POINT(line " not in r.text and bool(r.k), (r.rc, sorted(r.files), r.text[-500:]))
 
 
 # 파트를 고르는 단계 — type 글자 → 본문. 고르지 않는 단계 — type 글자 → (본문, 거절 글이 알려 줄 자리). 둘을 합치면 assemble 의 단계 전부여야 한다
