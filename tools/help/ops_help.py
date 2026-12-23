@@ -1666,6 +1666,8 @@ ale_parts:
           "같은 PID 가 ale_parts 와 fsi_pids 에 함께 있거나 ale_parts 에 두 번 있으면 rc 1 · 출력 없음(2026-12-23 — 전엔 커플링이 빠지거나 그룹이 겹친 채 rc 0)",
           "★ale_parts 파트의 *SECTION_SOLID 가 주 덱에 없으면(카드 없음 · 셸 · 두께 셸 섹션 · 인클루드 안) rc 1 · 출력 없음(2026-12-23 — 전엔 경고 한 줄 뒤",
           "  재질과 그룹만 ALE 이고 ELFORM 은 그대로인 덱을 rc 0 으로 냈다). 인클루드 안이면 flatten_includes: true",
+          "★ale_parts 파트의 요소가 2차(20 · 10 … 절점 카드 · 변환 옵션 _H8TOH20 · _TET4TOTET10)면 rc 1 · 출력 없음(2026-12-23 — 전엔 ELFORM 만 바꿔 8 절점",
+          "  요소식 아래 2차 카드가 남았다 · rc 0). 먼저 elform 으로 1차로 내린다(육면체 1 · 사면체 10)",
           "fsi_pids 를 주면 덱에 있던 *CONSTRAINED_LAGRANGE_IN_SOLID 를 갈아 넣는다 — 지운 수와 번호를 [WARN] 으로 말한다(2026-12-23 — 전엔 말없이 지웠다)",
           "fsi_pids: [..] 로 구조 파트와 커플링. 폭발은 detonation: {pid, x, y, z, lt}",
           "사용자 재질 파일의 *EOS_…_TITLE 은 제목 줄을 그대로 두고 Card 1 의 EOSID 칸을 새 번호로 쓴다(2026-11-23 — 전엔 제목 줄에 썼다)",
