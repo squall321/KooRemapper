@@ -56,6 +56,11 @@ namespace Platform {
     bool enableAnsiColors();
 
     /**
+     * 표준 입력이 터미널인가 — 아니면(파이프 · /dev/null · 플랫폼 잡) 물어도 답할 사람이 없다
+     */
+    bool stdinIsTerminal();
+
+    /**
      * Get the current working directory
      */
     std::string getCurrentDirectory();

@@ -284,7 +284,9 @@ void AssemblyConfigReader::readInto(const std::string& yamlContent, AssemblyConf
         if (!raw.empty()) KooRemapper::yamlStripBOM(raw[0]);
         std::vector<int> lineOf;
         std::string why;
-        if (!KooRemapper::yamlLogicalLines(raw, lines, lineOf, why, KooRemapper::yamlCardBlockKeys()))
+        // 한 줄 목록만 읽는 칸의 여러 줄 꼴도 한 줄로 접어 받는다(2026-12-23 — 예전엔 strip 의 keywords 는 rc 1, fillet 의 faces 는 말없이 모든 면이었다)
+        static const std::vector<std::string> kFold = {"keywords", "faces", "pids", "mids", "center", "direction", "include", "exclude", "targets/target_pids"};
+        if (!KooRemapper::yamlLogicalLines(raw, lines, lineOf, why, KooRemapper::yamlCardBlockKeys(), true, kFold))
             throw std::runtime_error(KooRemapper::yamlTabIndentMessage("assemble", why));
     }
 
@@ -972,12 +974,10 @@ void AssemblyConfigReader::readInto(const std::string& yamlContent, AssemblyConf
                     else if (key == "subtract_existing") cact.subtractExisting = truthy(val);
                     // 흐름 목록 칸은 따옴표 밖 쉼표에서만 가르고 칸마다 따옴표를 푼다(공통 규칙 · util/YamlComment.h — 예전엔
                     //   쉼표마다 갈랐고 칸의 따옴표도 남아 '["CUBE"]' 가 '"CUBE"' 로 아무 파트와도 맞지 않았다 · 2026-12-03)
-                    else if (key == "include" && !val.empty() && val.front() == '[' && val.back() == ']') {
-                        for (const std::string& tok : yamlFlowListItems(val.substr(1, val.size()-2)))
-                            cact.includeKeys.push_back(tok);
-                    } else if (key == "exclude" && !val.empty() && val.front() == '[' && val.back() == ']') {
-                        for (const std::string& tok : yamlFlowListItems(val.substr(1, val.size()-2)))
-                            cact.excludeKeys.push_back(tok);
+                    else if (key == "include" || key == "exclude") {   // 목록이 아닌 한 낱말도 받는다 — 단독 contact 와 같다(2026-12-23 · 예전엔 말없이 버렸다)
+                        const bool list = val.size() >= 2 && val.front() == '[' && val.back() == ']';
+                        for (const std::string& tok : yamlFlowListItems(list ? val.substr(1, val.size() - 2) : val))
+                            if (!tok.empty()) (key == "include" ? cact.includeKeys : cact.excludeKeys).push_back(tok);
                     }
                     // 필수 카드(TIEBREAK Card 4 · THRM 1) — 단독 contact 와 같은 키 · 같은 규칙(ct_applyMandatory, 10-24)
                     else if (key == "option") oint(cact.card.option);

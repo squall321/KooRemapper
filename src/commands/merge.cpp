@@ -142,7 +142,7 @@ struct mg_Config {
 
 static mg_Config mg_parseConfig(const std::string& yamlFile, ConsoleOutput& console) {
     mg_Config cfg;
-    KooRemapper::YamlIn yf(yamlFile);   // 논리 줄 — 여러 줄 값을 이어 읽는다(2026-12-04)
+    KooRemapper::YamlIn yf(yamlFile, {}, {"merge/pids"});   // 논리 줄 — 여러 줄 값과 여러 줄 목록을 한 줄로 읽는다
     if (!yf.is_open()) {
         console.error(yf.error().empty() ? "Cannot open config: " + yamlFile : yf.error());
         return cfg;
@@ -156,13 +156,44 @@ static mg_Config mg_parseConfig(const std::string& yamlFile, ConsoleOutput& cons
     }
 
     bool inMergeList = false;
-    bool inPidsList = false;
     int mergeListIndent = 0;
     mg_MergeGroup curGroup;
     // D12(2026-12-03) — 맨 위 키와 merge[] 항목 키(아래 분기가 읽는 그대로). 모르는 키는 경고 한 줄 · rc 그대로
     KooRemapper::YamlKeyGuard topG("merge", {"model", "input", "flatten_includes", "output", "direction", "method", "pid_refs",
                                              "strict_no_write", "merge"});
     KooRemapper::YamlKeyGuard itemG("merge", {"pids", "name", "layers"});
+
+    // ★묶음은 대시가 연다 — 그 줄에 어떤 키가 오든, 대시만 있든(2026-12-23). 예전엔 `- pids:` 만 새 묶음을 열어 `- name:` 으로 시작한 묶음 둘이
+    //   하나로 합쳐졌고(rc 0 — 플랫폼은 키를 이름 차례로 담는다), pids 가 없는 묶음은 말없이 버렸다
+    int groupNo = 0;        // 지금 묶음의 순번(1부터)
+    bool inGroup = false;
+    int dashCol = -1, keyCol = -1;   // 묶음 대시의 열 · 묶음 키의 열 — 이보다 깊은 줄은 모르는 키의 하위 값이다
+    auto closeGroup = [&]() {
+        if (!inGroup) return;
+        inGroup = false;
+        if (!curGroup.pids.empty()) { cfg.groups.push_back(curGroup); return; }
+        console.error("merge: " + std::to_string(groupNo) + "번째 묶음에 pids 가 없다 — 합칠 파트를 pids: [1, 2] 로 적으라");
+        cfg.badValue = true;
+    };
+    auto groupKey = [&](const std::string& text) {
+        const size_t colon = text.find(':');
+        if (colon == std::string::npos) return;
+        const std::string k = mg_trim(text.substr(0, colon));
+        const std::string v = mg_stripQuotes(mg_trim(KooRemapper::yamlStripComment(text.substr(colon + 1))));
+        if (k == "pids") {
+            // PID · layers 는 값 전체가 정수일 때만(사용자 결정 Q3 · U4 — 못 읽으면 「<키> 를 수로 읽지 못했다」 rc 1). 예전엔 못 읽은 칸을
+            //   말없이 버리거나(「[1, 2x]」 → [1]) 앞머리 수만 읽었다(「layers: 2,5」 → 2)
+            std::string inner = v;
+            if (!v.empty() && v[0] == '[') inner = v.substr(1, v.rfind(']') == std::string::npos ? std::string::npos : v.rfind(']') - 1);
+            std::istringstream ss(inner);
+            std::string tok;
+            while (std::getline(ss, tok, ',')) curGroup.pids.push_back(KooRemapper::yamlInt("pids", mg_trim(tok)));
+        } else if (k == "name") {
+            curGroup.name = v;
+        } else if (k == "layers") {
+            curGroup.layers = std::max(1, KooRemapper::yamlInt("layers", v));
+        } else if (auto m = itemG.check(k, "merge[] 항목"); !m.empty()) console.warning(m);   // D12
+    };
 
     std::string line;
     while (std::getline(yf, line)) {
@@ -172,88 +203,25 @@ static mg_Config mg_parseConfig(const std::string& yamlFile, ConsoleOutput& cons
         int indent = 0;
         while (indent < (int)line.size() && line[indent] == ' ') ++indent;
 
-        // PID list items
-        if (inPidsList && trimmed[0] == '-' && indent > mergeListIndent + 2) {
-            std::string val = mg_trim(KooRemapper::yamlStripComment(trimmed.substr(1)));
-            // PID · layers 는 값 전체가 정수일 때만(사용자 결정 Q3 · U4 — 못 읽으면 「<키> 를 수로 읽지 못했다」 rc 1). 예전엔 못 읽은 칸을
-            //   말없이 버리거나(「[1, 2x]」 → [1]) 앞머리 수만 읽었다(「layers: 2,5」 → 2)
-            int pid = KooRemapper::yamlInt("pids", val);
-            curGroup.pids.push_back(pid);
-            continue;
-        } else if (inPidsList && !(trimmed[0] == '-' && indent > mergeListIndent + 2)) {
-            inPidsList = false;
-        }
-
         // Merge list items
         if (inMergeList) {
-            if (indent <= mergeListIndent && trimmed[0] != '-') {
-                // End of merge list — save last group
-                if (!curGroup.pids.empty()) cfg.groups.push_back(curGroup);
+            const bool dash = trimmed[0] == '-' && (trimmed.size() == 1 || trimmed[1] == ' ');
+            if (indent <= mergeListIndent && !dash) {
+                closeGroup();
                 inMergeList = false;
-            } else if (trimmed.size() > 1 && trimmed[0] == '-' && indent >= mergeListIndent) {
-                // New merge item or continuation
-                // Check if "- pids:" or "- name:" or sub-key
-                std::string content = mg_trim(trimmed.substr(1));
-
-                // Start of new group item?
-                size_t colon = content.find(':');
-                if (colon != std::string::npos) {
-                    std::string k = mg_trim(content.substr(0, colon));
-                    std::string v = mg_trim(KooRemapper::yamlStripComment(content.substr(colon + 1)));
-                    v = mg_stripQuotes(v);
-
-                    if (k == "pids") {
-                        // Save previous group
-                        if (!curGroup.pids.empty()) cfg.groups.push_back(curGroup);
-                        curGroup = mg_MergeGroup{};
-
-                        // Inline array: [1, 2, 3]
-                        if (!v.empty() && v[0] == '[') {
-                            std::string inner = v.substr(1);
-                            size_t rb = inner.rfind(']');
-                            if (rb != std::string::npos) inner = inner.substr(0, rb);
-                            std::istringstream ss(inner);
-                            std::string tok;
-                            while (std::getline(ss, tok, ',')) {
-                                int pid = KooRemapper::yamlInt("pids", mg_trim(tok));
-                                curGroup.pids.push_back(pid);
-                            }
-                        } else {
-                            inPidsList = true;
-                        }
-                    } else if (k == "name") {
-                        curGroup.name = v;
-                    } else if (k == "layers") {
-                        curGroup.layers = std::max(1, KooRemapper::yamlInt("layers", v));
-                    } else if (auto m = itemG.check(k, "merge[] 항목"); !m.empty()) console.warning(m);   // D12
-                }
-                continue;
-            } else if (indent > mergeListIndent) {
-                // Sub-key of current merge item
-                size_t colon = trimmed.find(':');
-                if (colon != std::string::npos) {
-                    std::string k = mg_trim(trimmed.substr(0, colon));
-                    std::string v = mg_trim(KooRemapper::yamlStripComment(trimmed.substr(colon + 1)));
-                    v = mg_stripQuotes(v);
-                    if (k == "pids") {
-                        if (!v.empty() && v[0] == '[') {
-                            std::string inner = v.substr(1);
-                            size_t rb = inner.rfind(']');
-                            if (rb != std::string::npos) inner = inner.substr(0, rb);
-                            std::istringstream ss(inner);
-                            std::string tok;
-                            while (std::getline(ss, tok, ',')) {
-                                int pid = KooRemapper::yamlInt("pids", mg_trim(tok));
-                                curGroup.pids.push_back(pid);
-                            }
-                        } else {
-                            inPidsList = true;
-                        }
-                    } else if (k == "name") {
-                        curGroup.name = v;
-                    } else if (k == "layers") {
-                        curGroup.layers = std::max(1, KooRemapper::yamlInt("layers", v));
-                    } else if (auto m = itemG.check(k, "merge[] 항목"); !m.empty()) console.warning(m);   // D12
+            } else {
+                if (dash && (dashCol < 0 || indent <= dashCol)) {
+                    closeGroup();
+                    curGroup = mg_MergeGroup{};
+                    inGroup = true;
+                    ++groupNo;
+                    dashCol = indent;
+                    const std::string content = mg_trim(trimmed.substr(1));
+                    keyCol = content.empty() || content[0] == '#' ? -1 : indent + (int)trimmed.find_first_not_of(' ', 1);
+                    if (keyCol >= 0) groupKey(content);
+                } else if (!dash) {
+                    if (keyCol < 0) keyCol = indent;   // 대시만 있던 묶음의 첫 키
+                    if (indent <= keyCol) groupKey(trimmed);
                 }
                 continue;
             }
@@ -313,13 +281,10 @@ static mg_Config mg_parseConfig(const std::string& yamlFile, ConsoleOutput& cons
         } else if (key == "merge") {
             inMergeList = true;
             mergeListIndent = indent;
-            curGroup = mg_MergeGroup{};
         }
     }
 
-    // Save last group
-    if (inMergeList && !curGroup.pids.empty())
-        cfg.groups.push_back(curGroup);
+    closeGroup();
 
     // Resolve paths
     auto resolve = [&](std::string& p) {
@@ -349,6 +314,13 @@ struct mg_KModel {
     std::map<int, mg_Elem> elems;      // solid elements only — runMerge 가 합칠 파트의 두께 셸을 더한다
     std::map<int, mg_PartInfo> parts;   // pid → {secid, mid, title}
     int maxElemId = 0, maxPartId = 0, maxMatId = 0, maxSecId = 0;
+    // ★PID → 솔리드 절점 수(2차 요소식의 파트만 · 2026-12-23) — 카드 줄 수가 여기서 정해진다. 예전엔 옵션 없는 20 절점 카드의 셋째 줄을 새 요소로 읽어
+    //   요소 수가 불고, 그 줄의 첫 절점과 번호가 같은 진짜 요소를 덮어 합치지 않았으며, 지울 때는 그 줄을 지웠다
+    std::map<int, int> pidNodes;
+    int solidNodes(const std::vector<std::string>& card1) const {
+        const auto it = pidNodes.find(KooRemapper::deckscan::fieldInt(card1, 1));
+        return it == pidNodes.end() ? 0 : it->second;
+    }
 };
 
 static bool mg_parseKFile(const std::string& path, mg_KModel& mdl, ConsoleOutput& console) {
@@ -359,7 +331,6 @@ static bool mg_parseKFile(const std::string& path, mg_KModel& mdl, ConsoleOutput
     }
     KooRemapper::yamlSkipBOM(inf);   // 맨 앞 BOM 은 건너뛴다(주 덱 리더와 같다) — 산출에 싣지 않는다
 
-    std::string line;
     std::string curKeyword;
     bool inNode = false, inElemSolid = false, inPart = false;
     bool partTitleRead = false;
@@ -381,8 +352,9 @@ static bool mg_parseKFile(const std::string& path, mg_KModel& mdl, ConsoleOutput
     int mgCardLine = 0, mgCardRemaining = 0, mgNodeK = 0;
     mg_Elem mgCur;
 
-    while (std::getline(inf, line)) {
-        mdl.rawLines.push_back(line);
+    for (std::string l; std::getline(inf, l);) mdl.rawLines.push_back(l);
+    mdl.pidNodes = KooRemapper::partSolidNodeCounts(mdl.rawLines);
+    for (const std::string& line : mdl.rawLines) {
         std::string trimmed = mg_trim(line);
         if (trimmed.empty()) {   // 빈 줄도 카드다 — 파트의 제목 줄일 수 있다. 세지 않으면 다음 줄이 그 자리로 밀린다
             if (inPart && !partTitleRead) { partTitle.clear(); partTitleRead = true; }
@@ -435,7 +407,7 @@ static bool mg_parseKFile(const std::string& path, mg_KModel& mdl, ConsoleOutput
             if (!raw.empty() && raw.back() == '\r') raw.pop_back();
             if (mgCardRemaining == 0) {
                 mgCard1 = KooRemapper::deckscan::cardFields(raw, mgKwFw);
-                mgSpan = KooRemapper::elementCardSpan(mgElemInfo, mgCard1, 0);
+                mgSpan = KooRemapper::elementCardSpan(mgElemInfo, mgCard1, mdl.solidNodes(mgCard1));
                 mgCardLine = 0;
                 mgCardRemaining = mgSpan.lines;
                 mgCur = mg_Elem();
@@ -1239,7 +1211,7 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console, bool strictNoW
                 std::string raw = rawLine;
                 if (!raw.empty() && raw.back() == '\r') raw.pop_back();
                 const auto c1 = KooRemapper::deckscan::cardFields(raw, cpKwFw);
-                cpRemaining = KooRemapper::elementCardSpan(cpInfo, c1, 0).lines;
+                cpRemaining = KooRemapper::elementCardSpan(cpInfo, c1, mdl.solidNodes(c1)).lines;
                 cpDrop = removeElemIds.count(KooRemapper::deckscan::fieldInt(c1, 0)) > 0;
             }
             --cpRemaining;
