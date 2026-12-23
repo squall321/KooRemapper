@@ -9731,6 +9731,23 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
         bool first = true;
         for (int p : wantPids) { partNote += (first ? "" : ", ") + std::to_string(p); first = false; }
     }
+    // ★2차 꼴이 없는 요소식(응집 · ALE · 음향 · 2차원 셸 · 사용자 정의)의 파트는 올리지 않는다(2026-12-23 — 예전엔 파트를 적지 않은 hex20 이 응집 요소까지
+    //   20 절점 · ELFORM 23 으로 올려 접착층이 말없이 보통 솔리드가 됐다). 짚어 적었으면 rc 1. elform 의 올림은 elform 이 먼저 가른다
+    std::map<int, std::string> keepWhy;
+    if (convertOpName_ == "convert") {
+        const bool shell = op.convertType == "quad8" || op.convertType == "tria6";
+        std::set<int> look;
+        for (const auto& [eid, elem] : baseMesh_.elements) {
+            const bool mine = shell ? elem.type == ElementType::QUAD4 : op.convertType == "tet10" ? elem.type == ElementType::TET4 : elem.type == ElementType::HEX8;
+            if (mine && !removedElementIds_.count(eid) && (wantPids.empty() || wantPids.count(elem.partId))) look.insert(elem.partId);
+        }
+        if (firstOrderOnlyRefused(convertWho, look, !wantPids.empty(), shell, op.elform, keepWhy)) return false;
+        std::map<std::string, std::string> byWhy;
+        for (const auto& [pid, why] : keepWhy) byWhy[why] += (byWhy[why].empty() ? "" : ", ") + std::to_string(pid);
+        for (const auto& [why, pl] : byWhy)
+            infoMessages.push_back("  [WARN] " + convertWho + ": PID " + pl + " 은 올리지 않고 그대로 두었다(요소 · 섹션) — 섹션이 " + why);
+    }
+    auto notTarget = [&](int pid) { return (!wantPids.empty() && !wantPids.count(pid)) || keepWhy.count(pid) > 0; };
     // Build shared edge map: sorted(nA, nB) → midNodeId
     auto getOrCreateMidNode = [&](int nA, int nB) -> int {
         auto key = std::make_pair(std::min(nA, nB), std::max(nA, nB));
@@ -9763,7 +9780,7 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
         size_t already = 0;   // 같은 실행의 앞 op 이 이미 올린 요소(그대로 둔다 · F2-2)
         for (const auto& [eid, elem] : baseMesh_.elements) {
             if (elem.type != ElementType::TET4) continue;
-            if (!wantPids.empty() && !wantPids.count(elem.partId)) continue;
+            if (notTarget(elem.partId)) continue;
             if (removedElementIds_.count(eid)) continue;   // 앞 op 이 지운 요소(δ8a M4)
             if (tet10Elements_.count(eid)) { ++already; continue; }
             targets.push_back({eid, &elem});
@@ -9808,7 +9825,7 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
         std::set<int> tshellPids;
         for (const auto& [eid, elem] : baseMesh_.elements) {
             if (elem.type != ElementType::HEX8) continue;
-            if (!wantPids.empty() && !wantPids.count(elem.partId)) continue;
+            if (notTarget(elem.partId)) continue;
             // ★맨 두께 셸(*ELEMENT_TSHELL)은 건너뛰고 경고 한 줄 · 세지 않는다 · 절점을 더하지 않는다(δ7a N9 · a10eafcb · 445d47f4 의 선례). 예전엔
             //   「converted」 로 세고 중간절점 열둘을 고아로 더했다(카드는 그대로 · rc 0)
             if (baseMesh_.thickShellIds.count(eid)) {
@@ -9874,7 +9891,7 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
         if (!convertKeepSection_) {
             for (const auto& [eid, elem] : baseMesh_.elements) {
                 if (elem.type != ElementType::QUAD4 || removedElementIds_.count(eid)) continue;
-                if (!wantPids.empty() && !wantPids.count(elem.partId)) continue;
+                if (notTarget(elem.partId)) continue;
                 if (isTri(elem) != quadFirst) primaryParts.insert(elem.partId);
             }
         }
@@ -9890,7 +9907,7 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
         size_t already = 0;   // 이미 2차인 그 꼴의 셸(N5-N8 이 있는 카드 · 앞 op 이 올린 것 — 그대로 둔다)
         for (const auto& [eid, elem] : baseMesh_.elements) {
             if (elem.type != ElementType::QUAD4) continue;
-            if (!wantPids.empty() && !wantPids.count(elem.partId)) continue;
+            if (notTarget(elem.partId)) continue;
             const bool tri = isTri(elem);
             const bool primary = tri != quadFirst;
             if (!primary && !primaryParts.count(elem.partId)) continue;
@@ -9955,6 +9972,7 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
         return false;
     }
 
+    warnLooseMidNodes(convertWho, keepWhy);
     return true;
 }
 
@@ -10398,15 +10416,16 @@ static FaceInteriorSpot ma_faceInteriorSpot(const std::array<int, 4>& c, double 
     return out;
 }
 
-std::set<int> ModelAssembler::cohesiveParts(const std::set<int>& pids, std::vector<int>& byMaterial) const {
-    std::set<int> out, rest;
-    auto layered = [](int ef) { return std::abs(ef) >= 19 && std::abs(ef) <= 22; };
+std::map<int, int> ModelAssembler::partElforms(const std::set<int>& pids, bool shell, std::vector<int>& cohesiveMat) const {
+    std::map<int, int> out;
+    std::set<int> rest;
+    const auto& done = shell ? shellSectionElforms_ : solidSectionElforms_;
     for (int pid : pids) {
         const auto part = baseMesh_.parts.find(pid);
-        const auto changed = part == baseMesh_.parts.end() ? solidSectionElforms_.end() : solidSectionElforms_.find(part->second.sectionId);   // 같은 실행의 elform
+        const auto changed = part == baseMesh_.parts.end() ? done.end() : done.find(part->second.sectionId);   // 같은 실행의 elform
         const auto read = baseMesh_.partSolidElform.find(pid);
-        if (changed != solidSectionElforms_.end()) { if (layered(changed->second)) out.insert(pid); }
-        else if (read != baseMesh_.partSolidElform.end()) { if (layered(read->second)) out.insert(pid); }
+        if (changed != done.end()) out[pid] = changed->second;
+        else if (!shell && read != baseMesh_.partSolidElform.end()) out[pid] = read->second;
         else rest.insert(pid);
     }
     if (rest.empty()) return out;
@@ -10429,14 +10448,14 @@ std::set<int> ModelAssembler::cohesiveParts(const std::set<int>& pids, std::vect
                 const auto f = deckscan::cardFields((*L)[blk.rows[st.a + blk.t]], blk.w);
                 const std::string t = f.size() > 1 ? deckscan::trim(f[1]) : std::string();
                 int ef = 0;
-                if (blk.kw.rfind("*SECTION_SOLID", 0) != 0 || t.empty() || cards::toInt(t, ef)) elform.emplace(st.id, ef);
+                if (blk.kw.rfind(shell ? "*SECTION_SHELL" : "*SECTION_SOLID", 0) != 0 || t.empty() || cards::toInt(t, ef)) elform.emplace(st.id, ef);
             }
     }
     static const std::set<std::string> kNumbers = {"*MAT_138", "*MAT_184", "*MAT_185", "*MAT_186", "*MAT_240", "*MAT_279", "*MAT_326"};
     for (int pid : rest) {
         const auto me = own.find(pid);
         if (me == own.end()) continue;
-        if (const auto e = elform.find(me->second.first); e != elform.end()) { if (layered(e->second)) out.insert(pid); continue; }
+        if (const auto e = elform.find(me->second.first); e != elform.end()) { out[pid] = e->second; continue; }
         std::string kw;   // 섹션을 못 읽었다 — 응집 재질은 응집 요소에만 쓴다(Vol II *MAT_COHESIVE_…)
         for (const auto* L : srcs) {
             const auto sc = matids::scan(*L);
@@ -10446,9 +10465,66 @@ std::set<int> ModelAssembler::cohesiveParts(const std::set<int>& pids, std::vect
             break;
         }
         if (kw.size() > 6 && kw.compare(kw.size() - 6, 6, "_TITLE") == 0) kw.resize(kw.size() - 6);
-        if (kw.rfind("*MAT_COHESIVE_", 0) == 0 || kNumbers.count(kw)) { out.insert(pid); byMaterial.push_back(pid); }
+        if (kw.rfind("*MAT_COHESIVE_", 0) == 0 || kNumbers.count(kw)) cohesiveMat.push_back(pid);
     }
     return out;
+}
+
+std::set<int> ModelAssembler::cohesiveParts(const std::set<int>& pids, std::vector<int>& byMaterial) const {
+    std::set<int> out;
+    for (const auto& [pid, ef] : partElforms(pids, false, byMaterial))
+        if (std::abs(ef) >= 19 && std::abs(ef) <= 22) out.insert(pid);
+    out.insert(byMaterial.begin(), byMaterial.end());
+    return out;
+}
+
+// ★2차 꼴이 없는 요소식(2026-12-23 · Vol_I *SECTION_SOLID · *SECTION_SHELL 의 ELFORM 목록) — 비면 올릴 수 있다. 2차원 8 절점 요소식(55)은 2차원 파트에 준다
+static std::string ma_firstOrderOnly(int ef, bool shell, int target) {
+    const int a = std::abs(ef);
+    auto any = [](int v, std::initializer_list<int> l) { return std::find(l.begin(), l.end(), v) != l.end(); };
+    if (ef >= 101 && ef <= 105) return "사용자 정의 요소식(ELFORM 101 ~ 105)이다 — 덧카드가 그 요소식을 따른다";
+    if (shell) {
+        if (a == 29 || ef == 46 || ef == 47) return "응집 요소식(ELFORM 29 · -29 · 46 · 47)이다 — 4 절점뿐이라 2차로 올릴 꼴이 없다";
+        if (any(ef, {12, 13, 14, 15, 43, 44, 52, 55}) && target != 55)
+            return "2차원 요소식(평면 응력 · 평면 변형률 · 축대칭 — ELFORM 12 ~ 15 · 43 · 44 · 52 · 55)이다 — 23 · 24 는 3차원 셸이라 뜻이 달라진다";
+        return "";
+    }
+    if (a >= 19 && a <= 22) return "응집 요소식(ELFORM 19 ~ 22)이다 — 8 · 6 절점뿐이라 2차로 올릴 꼴이 없다";
+    if (any(ef, {5, 6, 7, 11, 12})) return "ALE · 오일러 요소식(ELFORM 5 · 6 · 7 · 11 · 12)이다 — 2차 꼴이 없고 16 · 17 · 23 은 라그랑주 요소다";
+    if (ef == 8 || ef == 14) return "음향 요소식(ELFORM 8 · 14)이다 — 2차로 올릴 꼴이 없다";
+    return "";
+}
+
+bool ModelAssembler::firstOrderOnlyRefused(const std::string& who, const std::set<int>& pids, bool named, bool shell, int target, std::map<int, std::string>& keep) {
+    std::vector<int> cohesiveMat;
+    auto elforms = partElforms(pids, shell, cohesiveMat);
+    for (int p : cohesiveMat) elforms[p] = shell ? 29 : 19;   // 섹션을 못 읽었고 재질이 응집이다
+    for (const auto& [pid, ef] : elforms) {
+        const std::string why = ma_firstOrderOnly(ef, shell, target);
+        if (why.empty()) continue;
+        if (named) {
+            errorMessage_ = who + ": PID " + std::to_string(pid) + "(ELFORM " + std::to_string(ef) + ") 의 섹션은 " + why + ". 그 파트를 target_pid(s) 에서 "
+                            "빼거나, 요소식을 바꿀 뜻이면 먼저 elform 으로 1차 요소식을 준 뒤 올리십시오 — 출력 파일을 쓰지 않았습니다";
+            return true;
+        }
+        keep[pid] = why;
+    }
+    return false;
+}
+
+void ModelAssembler::warnLooseMidNodes(const std::string& who, const std::map<int, std::string>& keep) {
+    if (keep.empty()) return;
+    std::set<int> loose;   // 두 끝이 그대로 둔 요소의 한 모서리인 중간절점
+    for (const auto& [eid, e] : baseMesh_.elements) {
+        if (!keep.count(e.partId) || removedElementIds_.count(eid)) continue;
+        for (const auto& [i, j] : topo::edgesOf(e.type)) {
+            const int a = e.nodeIds[static_cast<size_t>(i)], b = e.nodeIds[static_cast<size_t>(j)];
+            if (auto m = edgeMidNodeMap_.find({std::min(a, b), std::max(a, b)}); m != edgeMidNodeMap_.end()) loose.insert(m->second);
+        }
+    }
+    if (!loose.empty())
+        infoMessages.push_back("  [WARN] " + who + ": 그대로 둔 파트와 맞닿은 면의 새 중간절점 " + std::to_string(loose.size()) + " 개는 그 파트에 이어지지 않는다 — "
+                               "꼭짓점만 이어져 그 면이 벌어지거나 파고들 수 있다. 꼭 붙어 있어야 하면 맞닿은 파트도 1차로 두십시오");
 }
 
 void ModelAssembler::applyRefineSegments() {
@@ -11392,6 +11468,23 @@ bool ModelAssembler::applyElform(const ElformOperation& op) {
         if (!skipWhy.count(why)) skipOrder.push_back(why);
         skipWhy[why].push_back(pid);
     };
+    // ★2차 꼴이 없는 요소식의 파트에 2차 ELFORM(2026-12-23 · convert 와 같은 규칙) — 모든 파트면 그대로 두고 짚어 적었으면 rc 1. 사용자 정의(101 ~ 105)는
+    //   아래가 전처럼 건너뛴다(F4-2)
+    std::map<int, std::string> keepWhy;
+    for (int kind : {0, 1}) {
+        const bool second = kind == 0 ? (targetElform == 16 || targetElform == 17 || targetElform == 23) : (targetElform == 23 || targetElform == 24);
+        if (!second || (aliasKind >= 0 && aliasKind != kind)) continue;
+        std::set<int> look;
+        for (int pid : targetParts) {
+            const bool fresh = newParts.count(pid) > 0;
+            const int sid = fresh ? (newSec.count(pid) ? newSec.at(pid) : 0) : baseMesh_.parts.at(pid).sectionId;
+            const auto k = (fresh ? newKind : secKind).find(sid);
+            if (k == (fresh ? newKind : secKind).end() || k->second != kind) continue;
+            const int cur = (fresh ? newEf : secEf).at(sid);
+            if (cur < 101 || cur > 105) look.insert(pid);
+        }
+        if (!look.empty() && firstOrderOnlyRefused("elform", look, op.targetPid > 0 || !op.targetPids.empty(), kind == 1, targetElform, keepWhy)) return false;
+    }
     for (int pid : targetParts) {
         const bool fresh = newParts.count(pid) > 0;   // 앞 op 이 지은 새 파트(R4) — 섹션은 덧붙인 블록에서 찾는다
         const std::map<int, int>& kindOf = fresh ? newKind : secKind;
@@ -11434,6 +11527,7 @@ bool ModelAssembler::applyElform(const ElformOperation& op) {
             skip(pid, "섹션이 덧카드가 따르는 ELFORM(101 ~ 105)이다 — elform 은 그 카드를 지우지 않는다");   // 까닭마다 한 줄 — 번호는 PID 로
             continue;
         }
+        if (const auto k = keepWhy.find(pid); k != keepWhy.end()) { skip(pid, "섹션이 " + k->second); continue; }
         const Shapes s = shp.count(pid) ? shp.at(pid) : Shapes{};
         Act act = Act::SET;
         if (kind == 0) {
@@ -11605,6 +11699,7 @@ bool ModelAssembler::applyElform(const ElformOperation& op) {
         if (v.size() > 8) pl += " …";
         infoMessages.push_back("  [WARN] elform: 파트 " + std::to_string(v.size()) + " 개(PID " + pl + ")는 섹션을 그대로 두고 건너뛰었다 — " + why);
     }
+    warnLooseMidNodes("elform", keepWhy);
     // 끝 글 — 종류마다 바꾼 파트 수(바꾼 파트가 없어도 rc 0 · G1-1 바탕 3)
     infoMessages.push_back("  ELFORM: changed to " + tv + " — *SECTION_SOLID " + std::to_string(changed[0]) + " part(s), *SECTION_SHELL " +
                            std::to_string(changed[1]) + " part(s), *SECTION_TSHELL " + std::to_string(changed[2]) + " part(s)");

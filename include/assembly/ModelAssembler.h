@@ -618,8 +618,15 @@ private:
     std::set<int> refinedTetPids_;
     // ★응집 솔리드(*SECTION_SOLID ELFORM ±19 ~ ±22)를 면 방향으로만 쪼갠 부모(2026-12-23 · 사용자 결정 「면 방향으로만 나눈다」)
     std::set<int> refinedLayers_;
+    // 파트 → 섹션의 ELFORM(shell 이면 *SECTION_SHELL · 아니면 *SECTION_SOLID — 같은 실행의 elform · 덧붙인 블록 · 인클루드까지). 섹션을 못 읽었는데
+    //   (없음 · 매개변수) 재질이 *MAT_COHESIVE_* 인 파트는 cohesiveMat 에
+    std::map<int, int> partElforms(const std::set<int>& pids, bool shell, std::vector<int>& cohesiveMat) const;
     // pids 가운데 응집 솔리드 파트 — 섹션을 못 읽으면(없음 · 매개변수) *MAT_COHESIVE_* 재질로 알고 그 PID 를 byMaterial 에 담는다
     std::set<int> cohesiveParts(const std::set<int>& pids, std::vector<int>& byMaterial) const;
+    // ★2차 꼴이 없는 요소식의 파트(응집 · ALE · 음향 · 2차원 셸 · 사용자 정의 · 2026-12-23) — 짚어 적었으면(named) errorMessage_ · true, 모든 파트면 그 파트와
+    //   까닭을 keep 에 담는다(그대로 둔다). target 은 줄 ELFORM(2차원 8 절점 55 는 2차원 파트에 준다). convert · elform 이 같이 쓴다
+    bool firstOrderOnlyRefused(const std::string& who, const std::set<int>& pids, bool named, bool shell, int target, std::map<int, std::string>& keep);
+    void warnLooseMidNodes(const std::string& who, const std::map<int, std::string>& keep);   // 그대로 둔 파트와 맞닿은 면의 새 중간절점 수
     // ★쪼갠 요소의 면을 절점으로 적은 세그먼트(*SET_SEGMENT · *LOAD_SEGMENT …)를 자식 면으로(2026-12-23 · 사용자 결정 「면도 같이 나눈다」 · 규칙은
     //   refinesegs::split) — applyNewNodeRefs 처럼 처리가 끝날 때(단독 op 은 쓰기 앞) 부른다. 주 덱 · 덧붙인 블록만 고치고 말은 warnRefineResult 가 낸다
     void applyRefineSegments();
