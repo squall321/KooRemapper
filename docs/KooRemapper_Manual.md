@@ -3081,6 +3081,18 @@ ELFORM 101 ~ 105(사용자 정의 요소)는 섹션 Card 1 뒤에 「NIPP NXDOF 
 섹션 ELFORM 을 고치는 자리는 convert 와 같습니다(§16 「섹션 ELFORM 은 어디를 고치나」 — `_TITLE` 섹션은 제목 줄을 건너 Card 1 · 쌓인
 묶음도 저마다 · 2026-12-04 · 이 전 판은 `_TITLE` 섹션을 그대로 두고 「ELFORM: changed to 2」 라고 말했다).
 
+1차 ELFORM(13 · 10 · 1 · 2 …)으로 내리면 대상 파트의 변환 옵션 요소(`*ELEMENT_SOLID_TET4TOTET10` · `_H8TOH20` · `_H8TOH27` · `_H8TOH64`)는
+옵션을 떼고 맨 `*ELEMENT_SOLID` 의 같은 절점 카드로 옮깁니다(「conversion option dropped from N element(s)」 · 2026-12-04 · 9). 옵션은 섹션
+ELFORM 이 2차여야 합니다(Vol_I *ELEMENT_SOLID Remark 1 「the element type must be specified as either 16 or 17」) — 이 전 판은 섹션만 1차로
+고치고 옵션 키워드를 그대로 두었습니다(종료 코드 0). 다른 옵션과 쌓은 꼴(`_ORTHO_TET4TOTET10` …)은 종료 코드 1 입니다. 회귀
+`test_order_change_defects.py` O-4 ~ O-7.
+
+올림(16 · 17 · 23 · 셸 23 · 24)의 대상 요소가 덱에 정의되지 않은 절점을 가리키면 종료 코드 1 입니다(`elform: 대상 요소가 정의되지 않은 절점
+N 개를 가리킨다 …` · 2026-12-14 · 11차 검토 D2 · §16 · §39). 이 전 판은 원점 좌표의 중간절점을 지어 종료 코드 0 이었습니다.
+
+올림이 지은 새 중간절점은 convert 와 같이 모서리 두 끝이 모두 든 목록 절점 세트에 들어가고 `*INITIAL_VELOCITY_NODE`(두 끝 값의 평균) ·
+`*BOUNDARY_SPC_NODE`(두 끝이 함께 막은 자유도) 줄을 받습니다(2026-12-19 · 사용자 결정 K23 · B4 · §39 「새 절점의 부모 절점 규칙」).
+
 ### 파트를 적지 않은 1차 요소식 (2026-12-23)
 
 `target_pid(s)` 를 빼고 1차 요소식을 주면(`target_elform: 2` …) 응집 · ALE · 음향 · 2차원 셸 파트(§16 표 16-2)의 섹션은 바꾸지 않습니다. 그 파트가 어느
@@ -3097,18 +3109,6 @@ ELFORM 101 ~ 105(사용자 정의 요소)는 섹션 Card 1 뒤에 「NIPP NXDOF 
 2차 요소를 1차로 내리면 중간절점은 `*NODE` 에 남습니다. 솔리드 · 셸이 더는 쓰지 않는 수를 한 줄로 말합니다 — `ELFORM: 솔리드 · 셸이 더는 쓰지 않는
 중간절점 37 개는 지우지 않고 남긴다 — cleanup-nodes 로 지울 수 있다`(§47 의 `mode: safe`). 아직 2차인 이웃 파트가 쓰는 절점은 세지 않습니다. 하중 ·
 구속처럼 다른 카드가 쓰는 절점은 이 수에 들지만 `cleanup-nodes` 가 남깁니다. 이 전 판은 말이 없었습니다. 회귀 `test_elform_loose_midnodes.py`.
-
-1차 ELFORM(13 · 10 · 1 · 2 …)으로 내리면 대상 파트의 변환 옵션 요소(`*ELEMENT_SOLID_TET4TOTET10` · `_H8TOH20` · `_H8TOH27` · `_H8TOH64`)는
-옵션을 떼고 맨 `*ELEMENT_SOLID` 의 같은 절점 카드로 옮깁니다(「conversion option dropped from N element(s)」 · 2026-12-04 · 9). 옵션은 섹션
-ELFORM 이 2차여야 합니다(Vol_I *ELEMENT_SOLID Remark 1 「the element type must be specified as either 16 or 17」) — 이 전 판은 섹션만 1차로
-고치고 옵션 키워드를 그대로 두었습니다(종료 코드 0). 다른 옵션과 쌓은 꼴(`_ORTHO_TET4TOTET10` …)은 종료 코드 1 입니다. 회귀
-`test_order_change_defects.py` O-4 ~ O-7.
-
-올림(16 · 17 · 23 · 셸 23 · 24)의 대상 요소가 덱에 정의되지 않은 절점을 가리키면 종료 코드 1 입니다(`elform: 대상 요소가 정의되지 않은 절점
-N 개를 가리킨다 …` · 2026-12-14 · 11차 검토 D2 · §16 · §39). 이 전 판은 원점 좌표의 중간절점을 지어 종료 코드 0 이었습니다.
-
-올림이 지은 새 중간절점은 convert 와 같이 모서리 두 끝이 모두 든 목록 절점 세트에 들어가고 `*INITIAL_VELOCITY_NODE`(두 끝 값의 평균) ·
-`*BOUNDARY_SPC_NODE`(두 끝이 함께 막은 자유도) 줄을 받습니다(2026-12-19 · 사용자 결정 K23 · B4 · §39 「새 절점의 부모 절점 규칙」).
 
 ---
 
