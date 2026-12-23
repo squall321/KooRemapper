@@ -9,21 +9,15 @@
 #include "parser/FragmentMap.h"
 #include "parser/KFileReader.h"
 #include "util/StrictJson.h"    // stripBom — 대응표 맨 앞의 BOM
+#include "util/TempDeck.h"
 #include "util/YamlComment.h"   // yamlSkipBOM — 조각 맨 앞의 BOM
 
 #include <algorithm>
-#include <chrono>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <limits>
 #include <sstream>
-#ifdef _WIN32
-#include <process.h>
-#define getpid _getpid
-#else
-#include <unistd.h>
-#endif
 
 // 왜 이 op 이 있나 (2026-10-16). 경계 합의(§1·§3-3)가 「조각을 쓰는 것은 StepForge, 그 조각을 기존 덱에
 // **넣는** 것은 우리」로 정했다(이미 있는 덱의 바이트를 바꾸는 일이라서). 과도기 번호 길(Q5)대로 저쪽이
@@ -288,10 +282,8 @@ bool ModelAssembler::applyCadSolidMerge(const CadSolidMergeOperation& op) {
         namespace fs = std::filesystem;
         std::error_code ec;
         // 이름에 프로세스 번호와 시각을 넣는다(2026-12-22 — 전엔 조각 이름과 블록 앞머리의 해시뿐이라, 같은 조각을 동시에 넣는 두 실행이 한 파일을 쓰고
-        //   먼저 끝난 쪽이 지워 다른 쪽이 「다시 읽지 못했다」 rc 1 로 멈췄다)
-        const auto tick = static_cast<unsigned long long>(std::chrono::steady_clock::now().time_since_epoch().count());
-        const fs::path tmp = fs::temp_directory_path(ec) /
-                             ("koorm_merge_" + std::to_string(static_cast<long long>(::getpid())) + "_" + std::to_string(tick) + ".k");
+        //   먼저 끝난 쪽이 지워 다른 쪽이 「다시 읽지 못했다」 rc 1 로 멈췄다) · 0600(2026-12-23)
+        const fs::path tmp = reserveTempDeck("merge");
         bool tmpOk = true;
         {
             std::ofstream t(tmp, std::ios::binary);

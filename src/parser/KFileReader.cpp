@@ -3,7 +3,7 @@
 #include "parser/DeckWriter.h"   // 쓰기 실패를 공용 기록에(3차 4판 L-18)
 #include "parser/ElementCardLayout.h"
 #include "parser/IncludeClosure.h"   // readFileWithIncludes — 닫힘을 펼치는 정본
-#include <cstdint>
+#include "util/TempDeck.h"
 #include <filesystem>
 #include "core/Platform.h"
 #include <sstream>
@@ -180,12 +180,10 @@ Mesh KFileReader::readFileWithIncludes(const std::string& filename, std::string*
     auto flat = include_closure::flatten(mainLines, at, clo);
     namespace fs = std::filesystem;
     std::error_code ec;
-    const fs::path tmp = fs::temp_directory_path(ec) /
-        ("koorm_closure_" + std::to_string(std::hash<std::string>{}(filename)) + "_" +
-         std::to_string(reinterpret_cast<std::uintptr_t>(this)) + ".k");
+    const fs::path tmp = reserveTempDeck("closure");   // 2026-12-23 — 예전엔 0644 · 이름에 프로세스 번호가 없었다
     {
         std::ofstream o(tmp, std::ios::binary);
-        if (!o.is_open()) {
+        if (tmp.empty() || !o.is_open()) {
             if (note) *note = "펼친 덱을 임시 파일에 쓰지 못해 주 덱만 읽었다";
             if (complete) *complete = false;
             return readFile(filename);
