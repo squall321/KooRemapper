@@ -140,7 +140,7 @@ void Reader::readCurves() {
             if (r.second > -2) continue;
             const auto it = curveAt.find(-r.second - 2);
             if (it != curveAt.end()) r.second = it->second;
-            else { if (t.bad.empty()) t.bad = "표가 부르는 곡선 — " + ph.noCurve(-r.second - 2); r.second = -1; }
+            else { if (t.bad.empty()) t.bad = "표가 부르는 " + (ph.formulas.count(-r.second - 2) ? ph.noCurve(-r.second - 2) : "곡선 " + str(-r.second - 2) + " 이 덱에 없다"); r.second = -1; }
         }
         if (t.bad.empty() && t.rows.empty()) t.bad = "표에 값이 없다";
     }
@@ -149,7 +149,7 @@ void Reader::readCurves() {
 const Curve* Reader::curve(int block, Law& k, std::string& bad, const std::string& what, int lcid) {
     const Curve* c = block < 0 ? nullptr : &curves.at(block);
     if (!c || !c->bad.empty()) {
-        if (bad.empty()) bad = what + (c ? " 곡선 " + str(c->id) + " 을 쓸 수 없다 — " + c->bad : lcid > 0 ? " — " + ph.noCurve(lcid) : " 곡선이 덱에 없다");
+        if (bad.empty()) bad = what + (c ? " 곡선 " + str(c->id) + " 을 쓸 수 없다 — " + c->bad : ph.formulas.count(lcid) ? " — " + ph.noCurve(lcid) : " 곡선이 덱에 없다");
         return nullptr;
     }
     k.curves.insert(block);
@@ -275,7 +275,7 @@ void Reader::piecewise(const std::string& name, const Rows& d, int w, Law& k, st
                 last = rate;
                 if (!cv || !harden(cv->p, cb, rate, k, bad)) return;
             }
-        } else if (const Curve* cv = curve(curveBlock(lcss), k, bad, "LCSS", lcss)) harden(cv->p, curveBlock(lcss), 0, k, bad);
+        } else if (const Curve* cv = curve(curveBlock(lcss), k, bad, "LCSS " + str(lcss), lcss)) harden(cv->p, curveBlock(lcss), 0, k, bad);
     } else if (points >= 2) {
         Points q;
         for (size_t i = 0; i < points; ++i) q.push_back({x(i), y(i)});
@@ -285,7 +285,7 @@ void Reader::piecewise(const std::string& name, const Rows& d, int w, Law& k, st
     if (!table) {
         if (c > 0 && p > 0) { k.cowperC = c; k.cowperP = p; k.viscoplastic = vp == 1; }
         else lost(k, c != 0 || p != 0, Cls::Approx, "속도 상수 C · P 가운데 하나만 있다 — 둘 다 있어야 뜻이 있어 옮기지 않았다");
-        if (lcsr) if (const Curve* cv = curve(curveBlock(lcsr), k, bad, "LCSR", lcsr)) k.rateFactor = cv->p;
+        if (lcsr) if (const Curve* cv = curve(curveBlock(lcsr), k, bad, "LCSR " + str(lcsr), lcsr)) k.rateFactor = cv->p;
         if (k.cowperC > 0 && !k.rateFactor.empty()) { k.cowperC = k.cowperP = 0; lost(k, true, Cls::Dropped, "C · P 와 LCSR 을 함께 준 카드다 — LCSR 만 옮겼다"); }
         lost(k, vp == 1 && k.cowperC > 0 && a(4) > 0, Cls::Approx, "VP 1 은 속도로 느는 몫을 SIGY 에만 곱한다(Vol_II 26746) — 여기서는 곡선 전체에 곱해진다");
     }
@@ -455,7 +455,7 @@ void Reader::lowDensityFoam(const Rows& d, int w, Law& k, std::string& bad) {
     k.ro = a(1);
     k.e = a(2);
     if (tables.count(a.id(3))) { if (bad.empty()) bad = "온도마다의 곡선(표 LCID " + str(a.id(3)) + ")은 옮기지 않는다"; return; }
-    const Curve* cv = curve(curveBlock(a.id(3)), k, bad, "LCID", a.id(3));
+    const Curve* cv = curve(curveBlock(a.id(3)), k, bad, "LCID " + str(a.id(3)), a.id(3));
     if (!cv) return;
     Points p = cv->p;
     while (p.size() > 1 && p[1].first <= 0) p.erase(p.begin());
