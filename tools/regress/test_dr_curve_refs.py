@@ -306,6 +306,7 @@ def main():
             check("L %s — 인클루드의 이완 카드 — 같은 말(카드 · 파일) · %s" % (op, "rc 1" if op == "explicit" else "경고 · rc 0"),
                   rc == (1 if op == "explicit" else 0) and len(says) == 1 and "*CONTROL_DYNAMIC_RELAXATION · *DATABASE_BINARY_D3DRLF 가 인클루드 「dr.k」" in says[0]
                   and ("ERROR" if op == "explicit" else "WARN") in says[0], (rc, log))
+            check("L %s — 인클루드에만 있는 켜진 카드는 지웠다고 하지 않는다(남아 있다)" % op, "켜진 동적 이완" not in log, (rc, log))
             rc, left, warn, log, out = run(d, op, deck(base + STD.block("*INCLUDE", "dr.k")), y, files={"dr.k": wrap(dr(-999))})
             check("L %s — 인클루드가 이완을 끄면 글 없음" % op, rc == 0 and not [l for l in log.splitlines() if INC in l], (rc, log))
         rc, left, warn, log, out = run(d, "implicit", deck(two2 + dr(1) + STD.block("*INCLUDE", "dr.k")), files={"dr.k": wrap(dr(-999))})
