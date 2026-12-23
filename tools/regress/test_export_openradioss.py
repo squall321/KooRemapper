@@ -933,7 +933,7 @@ def pointers(run):
         check("★한 블록에 두 번 적은 %s — 뒤의 것만 뺀다" % kw, o.of(kw)[-1] == sum((rows[i] for i in left), []) and (c["class"], c["items"], c["written"]) == ("dropped",) + n and "두 번 정의한다" in " ".join(c["why"]), (o.of(kw)[-1], c))
     box = lambda i, x: f10(i, 0, x, 0, x, 0, x)
     rc, o, _ = run(DECK + ["*DEFINE_BOX", box(8, 1), box(9, 1), "*DEFINE_BOX", box(9, 2), box(8, 2)])
-    check("★두 줄 다 앞에서 정의한 블록은 블록째 뺀다", o.of("*DEFINE_BOX") == [[box(8, 1), box(9, 1)]] and "$ [export_solver] left out: *DEFINE_BOX (" in o.raw and run.cls("*DEFINE_BOX", 1) == "dropped", o.of("*DEFINE_BOX"))
+    check("★두 줄 다 앞에서 정의한 블록은 블록째 뺀다", o.of("*DEFINE_BOX") == [[box(8, 1), box(9, 1)]] and "an earlier card defines the same number" in o.raw and run.cls("*DEFINE_BOX", 1) == "dropped", o.of("*DEFINE_BOX"))
     rc, o, _ = run(DECK + ["*MAT_ANISOTROPIC_ELASTIC", f10(8, 7.8), "", "", "*MAT_ELASTIC", f10(8, 2.7, 70.0, 0.3)])
     check("★옮기지 못한 카드도 앞 정의다 — 뒤의 것으로 바꿔 쓰지 않는다", all(not b or cells(b[0])[0] != "8" for b in o.of("*MAT_ELASTIC")) and "두 번 정의한다" in run.why("*MAT_ELASTIC", 1), (o.of("*MAT_ELASTIC"), run.why("*MAT_ELASTIC", 1)))
     rc, o, _ = run(DECK + cs(7, (1.0, 1.0, 0.0), 3.0, 1.0, 0.0) + cs(8, (1.0, 0.0, 0.0), 3.0, 0.0, 1.0) + ["*CONSTRAINED_NODAL_RIGID_BODY", f10(51, 8, 11), f10(52, 3, 12)])
