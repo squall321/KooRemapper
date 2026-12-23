@@ -15,6 +15,8 @@
   C. 상세 메시가 2차 솔리드 — [WARN] 의 두 수(요소 · 남는 중간절점)가 산출에서 잰 수와 같고, 산출의 요소는 코너만 쓴다. 글대로 cleanup-nodes 를
      돌리면 남는 절점이 0 이다
   D. 1차 대상 · 1차 상세 메시에는 그 글이 하나도 없다
+  E. 파트 둘을 함께 갈아 끼워 하나만 2차면 — 옆 파트의 줄까지 먹혀 수가 어긋나도 — 까닭은 2차 파트만 말한다
+  F. 덱의 섹션은 1차인데 같은 실행의 앞 elform 이 23 으로 바꿨으면, 바뀐 ELFORM 으로 까닭을 말한다
 
 usage: test_replace_second_order.py <KooRemapper 바이너리>
 """
@@ -174,6 +176,49 @@ def part_d(d):
                   rc == 0 and out is not None and len(read(out)[1]) == count and "중간절점" not in log and "2차" not in log, log)
 
 
+def two_parts():
+    """PID 1(10 절점 사면체 · ELFORM 17)과, 그 뒤에 y + 5 만큼 떨어진 PID 2(육면체 · ELFORM 1) 덱"""
+    first, second = deck("tet10", 17).split("\n")[:-2], []
+    mode = ""
+    for l in deck("hex", 1).split("\n")[1:]:
+        if l.startswith("*"):
+            mode = l
+        elif mode == "*NODE":
+            l = "%8d%16s%16.8f%16s" % (int(l[:8]) + 1000, l[8:24], float(l[24:40]) + 5.0, l[40:56])
+        elif mode == "*ELEMENT_SOLID":
+            l = "%8d%8d" % (int(l[:8]) + 1000, 2) + "".join("%8d" % (int(l[k:k + 8]) + 1000) for k in range(16, len(l), 8))
+        elif mode == "*PART" and l != "box":
+            l = "%10d%10d%10d" % (2, 2, 1)
+        elif mode == "*SECTION_SOLID":
+            l = "%10d%10d" % (2, 1)
+        if mode != "*MAT_ELASTIC":
+            second.append(l)
+    return "\n".join(first + second)
+
+
+def part_e(d):
+    print("\n[E] 파트 둘 — 하나만 2차")
+    with open(os.path.join(d, "two.k"), "w") as f:
+        f.write(two_parts())
+    with open(os.path.join(d, "e.yaml"), "w") as f:
+        f.write("base_model: two.k\noutput: e_out\noperations:\n")
+        for pid in (1, 2):
+            f.write("  - type: replace\n    target_pid: %d\n    detail_flat: hex.k\n    simple_bent: bent.k\n" % pid)
+    rc, log = run(d, "assemble", "e.yaml")
+    err = " ".join(l for l in log.split("\n") if "[ERROR]" in l)
+    check("파트 둘 : rc 1 · 파일 없음 · 두 파트의 수가 다 어긋난다", rc == 1 and not os.path.exists(os.path.join(d, "e_out.k"))
+          and "PID 1: 기대" in err and "PID 2: 기대" in err, err or log)
+    check("파트 둘 : 까닭은 2차인 PID 1 만 말한다", "PID 1 의 섹션은 ELFORM 17(10 절점)" in err and "PID 2 의 섹션" not in err, err)
+
+
+def part_f(d):
+    print("\n[F] 같은 실행의 앞 elform 이 2차로 바꾼 섹션")
+    rc, log, out = assemble(d, "hex.k", "hex.k", before=(23,))
+    err = " ".join(l for l in log.split("\n") if "[ERROR]" in l)
+    check("hex → ELFORM 23 → replace : rc 1 · 파일 없음 · 글이 ELFORM 23(20 절점)을 말한다",
+          rc == 1 and out is None and "ELFORM 23(20 절점)" in err and "더한 요소 %d 개" % NX in err, err or log)
+
+
 def main():
     global BIN
     if len(sys.argv) < 2:
@@ -190,6 +235,8 @@ def main():
         part_a_b(d)
         part_c(d)
         part_d(d)
+        part_e(d)
+        part_f(d)
     finally:
         shutil.rmtree(d, ignore_errors=True)
     print("\n%s" % ("ALL PASS" if not FAILS else "%d FAIL" % len(FAILS)))
