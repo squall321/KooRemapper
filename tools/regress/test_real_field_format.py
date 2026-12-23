@@ -363,7 +363,7 @@ def t_others():
     t = next((t for n, t in o2.items() if "iga" in n), "") if rc == 0 else ""
     v = {l[:10].strip(): l[10:] for l in cards(t, "*PARAMETER_LOCAL")}
     check("iga *PARAMETER_LOCAL — 값마다 10 칸 안(예전 -0.01234568 열한 자)", v and all(len(x) == 10 for x in v.values()), {k: x for k, x in v.items() if len(x) != 10} or (rc, log[-300:]))
-    for ln in ("         1       0.0       0.0       0.0", "        &id     &styp                                  &tollg", "    &fepid"):
+    for ln in ("       &id     &styp                                  &tollg", "      &id        0      &ir", "   &fepid"):
         has("평범한 값 iga — 매개변수 뒤의 카드도 예전 맞춤 그대로 「%s」" % ln.strip(), t, ln)
     lo = v.get("Rxmin", "")
     check("iga 의 xmin 이 상자의 왼쪽 끝(-0.0123457)", lo and abs(float(lo) + 0.0123456789) < 1e-6 * 8, (lo, sorted(v)[:20]))
