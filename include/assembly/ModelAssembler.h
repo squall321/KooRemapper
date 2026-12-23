@@ -76,7 +76,9 @@ public:
                                        bool refOnly = false);
     // ★한 실행의 잇기(사용자 결정 F2-2 · 2026-12-05) — assemble 실행기가 처리 하나가 끝날 때마다 부른다. 그 처리가 더한 요소(솔리드 · 셸)와 차수를
     //   바꾼 주 덱 요소에 처리 이름을 단다 — 뒤 처리가 그 요소를 읽지 못하면 chainRefused 가 그 이름으로 거절한다
-    void noteOpFinished(const std::string& label);
+    //   settleNodes — 옮긴 주 덱 절점의 자리를 baseMesh_ 에도 적는다(뒤 처리가 메시로 자리를 읽어도 두 걸음과 같다 · 2026-12-23). deck_variants 는 baseMesh_
+    //   를 옮기기 전 기준으로 쓰므로 끈다
+    void noteOpFinished(const std::string& label, bool settleNodes = true);
     // 단독 op 이 쓰기 전에 제 이름을 단다 — 옮기는 op 관문(B3 · includeMovesRefused)이 noteOpFinished 가 이름 붙이지 않은 옮김을 이 이름으로 말한다
     void setOpLabel(const std::string& label) { opLabel_ = label; }
     // flatten_includes 키가 없는 단독 op(stackwrap) — B3 · B2 글 꼬리를 「닫힘을 펼친 한 파일을 주십시오(strip 의 flatten_includes: true 로 펼친다)」 로(12차 RD C3)

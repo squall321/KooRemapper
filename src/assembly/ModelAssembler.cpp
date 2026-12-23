@@ -934,7 +934,7 @@ void ModelAssembler::eraseAddedElements(std::vector<int> idx) {
     addedElements_.swap(keep);
 }
 
-void ModelAssembler::noteOpFinished(const std::string& label) {
+void ModelAssembler::noteOpFinished(const std::string& label, bool settleNodes) {
     // ★새 절점의 부모 절점 규칙(K23)은 처리가 끝날 때 — 그때 덱에 있는 세트(앞 op 이 덧붙인 블록까지)만 넓힌다. 뒤 op 이 지을 세트(boundary · rbe 의
     //   절점 세트)는 보지 않는다 — 앞 산출을 다음 base_model 로 돌린 두 걸음과 같다(사용자 결정 F3-2 · test_chain_more_ops S-8)
     applyNewNodeRefs();
@@ -953,6 +953,11 @@ void ModelAssembler::noteOpFinished(const std::string& label) {
             if (inclNodes_.pos.count(nid)) movedBy_.emplace(nid, label);
         }
     for (int nid : dupRead_) movedBy_.emplace(nid, label);   // 겹친 번호를 읽은 처리(Q4)
+    // ★옮긴 자리를 메시에도(2026-12-23) — 면 고르기(load · boundary · rbe) · contact 의 맞닿음 찾기 · formstrain 의 곡률은 baseMesh_ 의 절점을 바로 읽어,
+    //   squeeze · bend 뒤에 옮기기 전 넓이 · 법선 · 거리로 셈했다(rc 0). 이제 어느 op 이 어느 길로 읽어도 앞 산출을 다음 base_model 로 준 것과 같다
+    if (settleNodes)
+        for (const auto& [nid, pos] : modifiedNodePositions_)
+            if (Node* n = baseMesh_.getNode(nid)) n->position = pos;
 }
 
 bool ModelAssembler::chainRefused(const std::string& opName, const std::vector<int>& pids, unsigned addedKinds, unsigned orderKinds) {

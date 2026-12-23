@@ -1307,6 +1307,8 @@ material:
           "절점 자리도 쌓인다 — 뒤 op 은 앞 op(squeeze · bend · indent · fillet · warpage deform · update)이 옮긴 자리를 읽는다(2026-12-05 · δ8a —",
           "  전엔 여러 op 이 주 덱 원 자리를 읽어 squeeze 둘을 이으면 첫 옮김이 사라졌고 fillet 뒤 split · refine · convert · disconnect · restack 이",
           "  새 절점을 옛 자리에 지었다 · rc 0). cnrb2solid 도 지금 자리로 볼트를 짓는다(2026-12-12 · δ8a M15 — 전엔 bend 뒤 옛 구멍 자리 · rc 0)",
+          "  면 · 법선 · 넓이 · 상자 · 곡률을 보는 자리도 같다(2026-12-23) — load 의 면과 넓이 · boundary · rbe 의 면과 주 절점 · contact 의 facing 과",
+          "  맞닿음 찾기 · formstrain 의 곡률 · restack 의 direction auto. 전엔 이 자리들만 옮기기 전 면을 골라 두 걸음과 다른 덱이었다(rc 0)",
           "★fillet 의 매끄럽게(smooth_iter)는 육면체 · 쐐기와, 그 둘이 든 파트의 사면체까지 본다(2026-12-23) — 전엔 육면체만 세어 쐐기뿐인 파트는 하나도",
           "  옮기지 않았고, 섞인 파트는 쐐기 · 사면체 쪽 안쪽 절점과 맞닿은 면을 두었다. 옮기면 요소가 뒤집히는 절점은 그 자리에 둔다.",
           "  사면체뿐인 파트는 예전처럼 옮기지 않는다",
