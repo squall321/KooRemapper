@@ -170,7 +170,7 @@ def main():
         # E-3
         rc, out, t = go("e3", "23")
         s = sections(t) if t else {}
-        check("E-3 ★23 — 육면체 20 절점 · 섹션 1 = 23", rc == 0 and s.get(1, (0, 0))[1] == 23 and elnodes(t, "*ELEMENT_SOLID", 1, 2) == 20, (rc, s, out[-400:]))
+        check("E-3 ★23 — 육면체 20 절점 · 섹션 1 = 23", rc == 0 and s.get(1, (0, 0))[1] == 23 and elnodes(t, "*ELEMENT_SOLID_H20", 1, 2) == 20, (rc, s, out[-400:]))
         check("E-3 ★사각 셸 8 절점 · 사각 + 삼각 파트 둘 다 올림(8 · 6 절점) · 섹션 2 · 6 = 23",
               s.get(2, (0, 0))[1] == 23 and s.get(6, (0, 0))[1] == 23 and elnodes(t, "*ELEMENT_SHELL", 11) == 8 and
               elnodes(t, "*ELEMENT_SHELL", 13) == 8 and elnodes(t, "*ELEMENT_SHELL", 14) == 6, (s, block(t, "*ELEMENT_SHELL")))

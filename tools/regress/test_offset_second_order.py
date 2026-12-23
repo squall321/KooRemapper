@@ -9,7 +9,7 @@
   나눠 쓴다.
 
 무엇을 보나(덱 — 20 절점 육면체 둘(PID 1 · 2 × 1 × 1) · 윗면(z = 1)의 모서리 중간절점을 z 로 +0.1 올려 휜 면 · +z 로 두께 1 · 두 층).
-  S-1 ★rc 0 · 새 PID 10 요소 넷이 두 줄 꼴 20 절점 카드 · *SECTION_SOLID ELFORM 23 · info --strict 가 받는다(요소 6)
+  S-1 ★rc 0 · 새 PID 10 요소 넷이 `*ELEMENT_SOLID_H20`(2026-12-23 — 그 전엔 옵션 없는 두 줄 꼴)의 20 절점 카드 · *SECTION_SOLID ELFORM 23 · info --strict 가 받는다(요소 6)
   S-2 ★첫 층의 아랫면 — 새 요소가 쓰는 원천 절점이 원천 윗면의 코너 여섯 + 중간절점 일곱(나눠 쓴다)
   S-3 ★새 중간절점 자리 — 세로 모서리는 두 끝의 가운데(1e-9) · 가로 모서리는 원천 중간절점 + 옮김(휜 면을 따른다 — z = 1.1 + 층 높이 · x y 는
       가운데 · 1e-9)
@@ -102,7 +102,7 @@ def parse(path):
             continue
         if kw == "*NODE":
             nodes[int(l[:8])] = tuple(float(l[8 + 16 * q:24 + 16 * q]) for q in range(3))
-        elif kw == "*ELEMENT_SOLID":
+        elif kw in ("*ELEMENT_SOLID", "*ELEMENT_SOLID_H20"):   # 새 층은 `_H20`(2026-12-23)
             nums = [int(l[k:k + 8]) for k in range(0, len(l.rstrip()), 8)]
             if len(nums) == 2:
                 ns = []

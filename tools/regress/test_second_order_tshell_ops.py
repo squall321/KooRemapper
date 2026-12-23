@@ -421,7 +421,7 @@ def main():
             nv = cn + [mid[frozenset((cn[a], cn[b]))] for a, b in EDGES_HEX]
             rot_blk += [c[0], "".join("%8d" % v for v in nv[:10]), "".join("%8d" % v for v in nv[10:])]
         write(os.path.join(d, "bent_rot.k"), read(os.path.join(d, "bent23.k")).replace("\n".join(blk), "\n".join(rot_blk)))
-        for kwd, tag in (("*ELEMENT_SOLID", "23"), ("*ELEMENT_SOLID_H20", "h20"), ("*ELEMENT_SOLID", "rot")):
+        for kwd, tag in (("*ELEMENT_SOLID", "23"), ("*ELEMENT_SOLID_H20", "h20"), ("*ELEMENT_SOLID", "rot")):   # 산출은 모두 `_H20`(2026-12-23)
             src = os.path.join(d, {"23": "bent23.k", "h20": "bent_h20.k", "rot": "bent_rot.k"}[tag])
             if tag == "h20":
                 write(src, read(os.path.join(d, "bent23.k")).replace("\n".join(blk), "\n".join(["*ELEMENT_SOLID_H20"] + blk[1:])))
@@ -436,7 +436,7 @@ def main():
                     continue
                 if cur == "*NODE":
                     fx[int(l[:8])] = [float(l[8 + 16 * q:24 + 16 * q]) for q in range(3)]
-                elif cur == kwd:
+                elif cur == "*ELEMENT_SOLID_H20":
                     rows.append(l.rstrip())
             p77, q = [], 0
             while q < len(rows):

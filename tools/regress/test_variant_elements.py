@@ -34,7 +34,8 @@
   W-8 ★bend · squeeze(단독 · assemble) · indent · warpage(deform) · applyfold — 2차 솔리드(`_H20` 파트 904 · ELFORM 23 맨 두 카드 파트 911)의 중간절점도 옮긴다:
       중간절점 셋마다 같은 자리의 쌍둥이 절점(같은 파트의 `_H8TOH20` 작은 육면체 꼭짓점)을 두고 — 자리의 함수인 변형은 둘을 같은 곳으로
       옮겨야 한다(예전엔 코너만 모아 중간절점이 제자리에 남았다 — 요소가 찌그러졌다 · rc 0)
-  F-1 ★refine · split(_DOF) · convert hex20(이미 2차 _H20) · restack(2차 _H20) · merge(assemble · 단독 — 부모 키워드가 갈린다) — 물려줄 뜻이 정해지지 않은 변형이 대상이면
+  F-1b convert hex20 — 이미 2차인 _H20 은 그대로 둔다(rc 0 · 덱 바이트 그대로 · 2026-12-23 우리가 쓰는 꼴이 되면서 — 그 전엔 rc 1)
+  F-1 ★refine · split(_DOF) · restack(2차 _H20) · merge(assemble · 단독 — 부모 키워드가 갈린다) — 물려줄 뜻이 정해지지 않은 변형이 대상이면
       rc 1 · 까닭 · 산출 없음(물려주는 것은 test_variant_inherit — 2026-12-04)
   F-2 tetremesh — `_ORTHO` 사면체 하나가 맨 사면체와 같은 패치에 들어도 그 패치가 아무것도 바꾸지 않으면 rc 0 · 그 요소가 제 번호로
       `_ORTHO` 블록에 A · D 줄과 함께 남는다(2026-12-05 · δ8b 4-2 — 안 바뀐 사면체는 번호 · 표지 그대로. 예전엔 패치를 통째로 새 번호로 바꿔
@@ -583,10 +584,9 @@ def main():
 
         print("[F 덧카드를 물려줄 규칙이 없는 op — 거절]")
         # 2026-12-04(변형 요소 물려주기 규칙) — refine · split · convert · elform 은 물려줄 뜻이 정해진 변형(_ORTHO · 변환 옵션 · 셸 COMPOSITE ·
-        # 차수 바꿈)을 물려준다(test_variant_inherit). 여기는 뜻이 정해지지 않은 것만 — _DOF 쪼개기 · 이미 2차인 _H20 convert · restack · merge
+        # 차수 바꿈)을 물려준다(test_variant_inherit). 여기는 뜻이 정해지지 않은 것만 — _DOF 쪼개기 · restack · merge
         ops = [
             ("refine", "  - type: refine\n    target_pid: 903\n    ratio: 2\n"),
-            ("hex20", "  - type: hex20\n    target_pid: 904\n"),
             ("split", "  - type: split\n    target_pid: 903\n    divisions: 2\n"),
             # restack 은 부모가 모두 같은 변형이면 물려준다(2026-12-04 · δ6a 설계 「권고대로 모두」 — test_variant_b_rules B-3) — 여기는 2차 _H20(904)
             ("restack", "  - type: restack\n    target_pid: 904\n    direction: z\n    layers:\n      - title: L1\n        thickness: 0.5\n"
@@ -599,6 +599,11 @@ def main():
             rc, out = run(binary, dd, "assemble", "a.yaml")
             check("★F-1 assemble %-8s — 변형 파트 대상 → rc 1 · 「옵션 변형 요소」 · 산출 없음" % name,
                   rc == 1 and "옵션 변형 요소" in out and not os.path.exists(os.path.join(dd, "o.k")), (rc, out[-300:]))
+        dd, _ = stage(binary, root, "f_hex20")
+        write(os.path.join(dd, "a.yaml"), "base_model: m.k\noutput: o\nmaterial:\n  E: 210000.0\n  nu: 0.3\noperations:\n  - type: hex20\n    target_pid: 904\n")
+        rc, out = run(binary, dd, "assemble", "a.yaml")
+        check("★F-1b convert hex20 — 이미 2차인 _H20 파트 → rc 0 · 「already second-order」 · 덱 바이트 그대로", rc == 0 and
+              "(1 already second-order — unchanged)" in out and read(os.path.join(dd, "o.k")) == read(os.path.join(dd, "m.k")), (rc, out[-300:]))
         dd, _ = stage(binary, root, "f_merge_sa")
         write(os.path.join(dd, "mg.yaml"), "model: m.k\noutput: o.k\ndirection: z\nmethod: vrh\nmerge:\n  - pids: [902, 903]\n"
                                            "    name: M\n")
