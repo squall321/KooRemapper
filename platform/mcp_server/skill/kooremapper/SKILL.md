@@ -31,7 +31,8 @@ LS-DYNA `.k` 파일을 다루는 KooRemapper 플랫폼을 Claude에서 사용하
 5. **대기/확인** — `get_job(job_id)` 로 status가 `succeeded`/`failed`가 될 때까지 폴링.
    실패면 `get_job(job_id, include_logs=true)` 로 stderr를 보고 args를 고쳐 재시도.
    `warnings` 가 붙어 있으면 읽는다 — 입력 덱이 정의되지 않은 세트·파트·섹션·재질·절점·요소를 가리킨다는
-   경고다(막지는 않는다. LS-DYNA 는 그런 덱을 키워드 단계에서 멈춘다).
+   경고다(막지는 않는다. LS-DYNA 는 그런 덱을 키워드 단계에서 멈춘다). 로그의 `[WARN]` 줄도 앞 20줄까지 여기 실린다 —
+   성공한 잡에도 붙으므로 끝난 뒤 꼭 본다(넘으면 남은 수가 끝줄에 있다).
 6. **결과 회수** — `get_job_outputs(job_id)` 로 산출 file_id 확인 →
    `download_result(session_id, file_id)` 로 내용을 받는다.
 

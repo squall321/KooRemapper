@@ -32,6 +32,7 @@ from app.runner import catalog, confine
 from app.runner.argbuild import build_command
 from app.runner.gmsh_probe import probe as gmsh_probe
 from app.runner.kfile_inspect import inspect_kfile
+from app.runner.log_warnings import log_warnings
 from app.runner.newline_audit import audit_newlines
 from app.runner.stcx_client import (StcxClient, StcxUploader, details_from_status, parse_status, parse_submit,
                                     registry_id_of, result_dir_of)
@@ -889,6 +890,11 @@ async def _execute(job_id: str) -> None:
                 # ⚠ **이어 붙인다.** 덮어쓰면 제출 시점에 붙은 경고(미정의 참조 — 라우트에서
                 # 넣는다)가 사라진다. 경고는 축마다 쌓이는 것이고 마지막 것만 남을 이유가 없다.
                 job.warnings = (job.warnings or []) + nl_warns
+
+        # 바이너리의 [WARN] 줄을 경고로(사용자 결정 12-23) — 잡의 결과와 상관없이, 위에서 붙은 경고 뒤에 이어 붙인다.
+        log_warns = await asyncio.to_thread(log_warnings, (out_path, err_path), work_dir, job.warnings or [])
+        if log_warns:
+            job.warnings = (job.warnings or []) + log_warns
 
         job.exit_code = exit_code
         job.output_file_ids = output_ids

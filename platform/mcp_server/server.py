@@ -388,7 +388,7 @@ _CORE_JOB_FIELDS = {
     "input_file_ids": "입력 파일 id 목록(비어 있을 수 있다).",
     "output_file_ids": "산출 파일 id 목록 — 이름 · meta 는 get_job_outputs.",
     "error_summary": "실패 까닭 요약(없으면 null).",
-    "warnings": "경고 글 목록 — 덱이 정의되지 않은 세트 · 파트 · 재질 · 절점 · 요소를 가리킨다 등(없으면 null).",
+    "warnings": "경고 글 목록 — 덱이 정의되지 않은 세트 · 파트 · 재질 · 절점 · 요소를 가리킨다, 끝난 잡은 로그의 [WARN] 줄(앞 20줄 · 넘으면 남은 수) 등(없으면 null).",
     "created_at": "제출 시각(ISO 8601).",
     "started_at": "시작 시각(ISO 8601 · 대기 중이면 null).",
     "finished_at": "끝난 시각(ISO 8601 · 끝나기 전 null).",
@@ -1099,8 +1099,8 @@ async def get_job(
     반환: id · session_id · operation · args · resolved_cmd · status(queued · running · succeeded · failed · canceled) ·
     progress(0~100) · exit_code · input_file_ids · output_file_ids · error_summary · warnings · created_at · started_at ·
     finished_at · external.
-    · `warnings` 가 있으면 읽어라 — 입력 덱이 정의되지 않은 세트 · 파트 · 섹션 · 재질 · 절점 · 요소를 가리킨다는 경고 등이다(막지 않고
-      남긴다 · LS-DYNA 는 키워드 단계에서 멈춘다).
+    · `warnings` 는 성공한 잡에도 붙는다, 읽어라 — 덱이 정의되지 않은 세트 · 파트 · 재질 · 절점 · 요소를 가리킨다는 경고
+      (LS-DYNA 는 멈춘다)와 끝난 잡 로그의 `[WARN]` 줄(앞 20줄) 등이다.
     · `external` — 외부 잡(stcx 제출 · 후처리 예약)의 요약 `{kind, cluster_state, ontology: {state, why?}}`(경로 · 토큰은 가린 꼴),
       로컬 잡은 null. ontology.state 는 다섯 — loaded · absent(꾸러미 없음) · no_field(옛 작성기) · failed(안 실렸다 · why) ·
       unknown(실렸는지 모른다 · why — 싣다 깨졌거나 꾸러미 단계가 끝나기 전 · 그사이 끊김, report_cae 로 확인). 같은 잡 키의
@@ -1417,7 +1417,7 @@ _SESSION_JOB_FIELDS = {
     "input_file_ids": "입력 세션 파일 id 목록.",
     "output_file_ids": "산출 세션 파일 id 목록 — 내용은 get_job_outputs · download_result.",
     "error_summary": "실패 요약 글(없으면 null).",
-    "warnings": "입력 덱 경고 글 목록(정의되지 않은 세트 · 파트 · 섹션 · 재질 · 절점 · 요소를 가리킴 등 — 없으면 null).",
+    "warnings": "경고 글 목록(덱이 정의되지 않은 세트 · 파트 · 섹션 · 재질 · 절점 · 요소를 가리킴, 끝난 잡은 로그의 [WARN] 줄 앞 20줄 등 — 없으면 null).",
     "created_at": "만든 시각(ISO 8601) — 목록은 이것의 내림차순.",
     "started_at": "시작 시각(없으면 null).",
     "finished_at": "끝난 시각(없으면 null).",
