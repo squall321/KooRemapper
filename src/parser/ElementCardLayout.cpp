@@ -1156,6 +1156,14 @@ int nonGridElementMaxId(const std::vector<std::string>& lines) {
     return m;
 }
 
+int nonGridElementMaxPid(const std::vector<std::string>& lines) {
+    int m = 0;
+    forEachNonGridElementCard(lines, [&](const NonGridElementCard& c) {
+        if (c.known && !c.unreadable) m = std::max(m, c.pid);
+    });
+    return m;
+}
+
 bool isScalarNodeKeyword(const std::string& kw) { return kw == "*NODE_SCALAR" || kw == "*NODE_SCALAR_VALUE"; }
 
 int scalarNodeMaxIdFile(const std::string& path) {

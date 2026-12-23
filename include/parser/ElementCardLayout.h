@@ -368,6 +368,8 @@ void forEachNonGridElementCard(const std::vector<std::string>& lines,
 // 그 줄들의 격자 밖 요소 EID 최대값(없으면 0) — `ModelAssembler::idMaxima` 의 바닥. 칸으로 읽지 못한 줄은 그 줄의 정수 최대까지
 // (EID 를 모른다 — 바닥은 높아질 뿐이다 · 예전엔 `900 2 101 102 103` 이 elem_start 를 901 이 아니라 2 로 냈다)
 int nonGridElementMaxId(const std::vector<std::string>& lines);
+// 그 줄들의 격자 밖 요소가 쓰는 PID 최대값(없으면 0) — `*PART` 카드가 없는 덱에서도 새 파트 번호가 쓰이는 PID 를 피하게(칸으로 읽은 줄만)
+int nonGridElementMaxPid(const std::vector<std::string>& lines);
 // 스칼라 절점(`*NODE_SCALAR` · `_VALUE` — 보 `_WARPAGE` 의 SN 이 가리킨다)의 NID 최대값(없으면 0). 스칼라 절점 번호는 `*NODE` 의
 // 번호와 겹치면 안 된다(Vol_I 214757 「unique relative to other nodes」) — 새 절점 번호의 바닥이 그 위여야 한다(리더는 `*NODE` 만 담는다)
 int scalarNodeMaxId(const std::vector<std::string>& lines);

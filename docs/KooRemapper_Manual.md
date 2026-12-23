@@ -1848,6 +1848,8 @@ layers:
 >   `[ERROR] restack: layer 1 pid 2 is already used by this model - choose a free part ID`.
 >   그 PID 로 걸어 둔 접촉·세트가 엉뚱한 파트를 가리키게 두지 않기 위해서입니다.
 > - 아무것도 주지 않으면 예전과 똑같이 `모델 최대 PID + 1` 부터입니다. `SECID` 는 늘 자동입니다.
+> - 「이미 쓰는 번호」 와 「모델 최대」 는 `*PART` 카드만이 아니라 요소만 쓰는 PID · 보 · 인클루드의 파트까지 봅니다(2026-12-23 고침). 이 전 판은
+>   `*PART` 가 없는 덱에서 새 층을 남의 PID 로 내어 두 파트의 요소가 섞였습니다(종료 코드 0). 회귀 `test_new_part_ids.py`.
 
 > **두 줄 포맷 덱(2026-09-18 고침)**: `*ELEMENT_SOLID (ten nodes format)` 은 한 요소가 두 줄입니다
 > (1줄 `eid pid`, 2줄 노드). 예전에는 요소를 지울 때 `eid pid` 줄만 지워 **노드 줄이 고아로 남았고**,
@@ -3292,6 +3294,10 @@ operations:
 ```
 
 > **v1.8.0 정정**: (1) `connection_mode` 값 집합은 `tied | czm | contact | none` 이며 **기본값은 `tied`** 입니다(help·examples. 구버전의 `shared | tied | czm`/기본 `shared` 정정). `contact` 는 인터페이스 노드를 복제해 별도 표면을 만들고 사용자가 이후 `*CONTACT` 를 정의합니다. (2) `element_type` 값은 `solid | tshell | shell` 입니다(구버전의 `hex | tet` 정정). (3) config 는 최상위 `base_model`/`output` + `operations[].type: offset` 구조입니다. 재료는 `material_card` 로 지정하고, 층마다 다르면 `material_cards:` 목록(`- |` 항목)을 씁니다(단독·assemble 모두). (4) 카드 MID 칸의 값(`@MID@`·`@CZM_MID@`·숫자·라벨)은 새 MID 로 바뀌며, 값은 LS-DYNA 고정 폭 10열 칸 안에 두세요. (5) `new_pid`·`new_secid`·`new_mid` 를 지정해도 뒤이어 자동 발급되는 ID 와 겹치지 않습니다. (6) `connection_mode: none` 은 assemble 경로에서도 허용됩니다. 단독 `offset` 도 assemble 과 같은 값 검사를 거칩니다.
+
+> **새 파트 번호(2026-12-23)**: `new_pid` 가 모델이 이미 쓰는 번호면 종료 코드 1 이고 산출을 쓰지 않습니다. `*PART` 카드가 없이 요소만 쓰는 PID · 보 ·
+> 인클루드의 파트도 쓰는 번호로 봅니다. 빼면 그 모두를 본 가장 큰 번호 다음입니다. 이 전 판은 `new_pid` 를 확인하지 않았고, `*PART` 가 없는 덱에서는
+> 자동 번호도 남의 PID 가 되어 새 층의 요소가 그 파트에 섞였습니다(종료 코드 0). 회귀 `test_new_part_ids.py`.
 
 > **새 층의 재질 카드는 필수입니다(2026-11-08).** `material_card`(층마다 다르면 `material_cards`)가 없으면 종료 코드 1 로 거절하고 아무것도
 > 쓰지 않습니다 — `[ERROR] offset: material_card(층마다 다르면 material_cards)가 없다 — …`. 예전엔 새 `*PART` 에 새 MID 를 쓰고 재질 카드는

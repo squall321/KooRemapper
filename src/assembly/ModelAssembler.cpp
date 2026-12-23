@@ -563,6 +563,10 @@ bool ModelAssembler::loadBaseModel(const std::string& filename) {
     }
     // 리더가 건너뛰는 `*PART` 변형도 번호를 차지한다(`cur_scanMaxPartVariantId` 머리말).
     maxPartId_ = std::max(maxPartId_, cur_scanMaxPartVariantId(rawLines_));
+    // ★요소가 쓰는데 `*PART` 카드가 없는 번호도 차지한 번호다(2026-12-23) — 예전엔 카드만 세어, 카드가 없는(인클루드에 있거나 빠진) 덱에서 restack ·
+    //   offset 의 새 파트가 요소가 쓰는 PID 를 다시 냈다(rc 0 · 두 파트가 섞인다)
+    for (const auto& [eid, e] : baseMesh_.elements) { (void)eid; maxPartId_ = std::max(maxPartId_, e.partId); }
+    maxPartId_ = std::max(maxPartId_, nonGridElementMaxPid(rawLines_));
     // ⚠ **파트가 참조하지 않는 `*SECTION` 카드도 세어야 한다.** 위 루프는 `Part::sectionId` 만
     // 보므로, 덱에 있지만 아무 파트도 안 쓰는 섹션을 놓친다. 그러면 `++maxSectionId_` 가 그
     // 번호를 **다시 발행**하고 같은 종류 SECID 가 중복된다 — LS-DYNA 는 그 덱에서 멈춘다.
@@ -1701,7 +1705,7 @@ void ModelAssembler::raiseMaxIdsOverIncludes() {
     maxMaterialId_ = std::max(maxMaterialId_, rm.material);
     // 리더가 건너뛰는 것(파트 변형·섹션 카드·모르는 재질·세트)은 주 덱과 같은 raw 훑기로
     for (const auto& f : incl_.files) {
-        maxPartId_ = std::max(maxPartId_, cur_scanMaxPartVariantId(f.lines));
+        maxPartId_ = std::max({maxPartId_, cur_scanMaxPartVariantId(f.lines), nonGridElementMaxPid(f.lines)});
         maxSectionId_ = std::max(maxSectionId_, cur_scanMaxSectionId(f.lines));
         maxMaterialId_ = std::max(maxMaterialId_, cur_scanMaxMaterialId(f.lines));
         maxSetId_ = std::max(maxSetId_, cur_scanMaxSetId(f.lines));
@@ -5906,8 +5910,8 @@ bool ModelAssembler::applyRestack(const RestackOperation& op, double E, double n
     for (const auto& L : op.layers) if (L.pid > 0) reservedLayerPids.insert(L.pid);
     std::set<int> assignedLayerPids;
     auto pidTaken = [&](int pid) {
-        return baseMesh_.parts.count(pid) > 0 || restackCreatedPids_.count(pid) > 0 ||
-               assignedLayerPids.count(pid) > 0;
+        // 요소만 쓰고 `*PART` 카드가 없는 번호 · 인클루드의 번호도 쓰는 번호다(partIdInUse · 2026-12-23 — 예전엔 주 덱의 카드만 보았다)
+        return restackCreatedPids_.count(pid) > 0 || assignedLayerPids.count(pid) > 0 || partIdInUse(pid);
     };
     int pidCursor = op.pidStart;   // 0 = 예전대로 maxPartId_ 에서 이어 간다
 
@@ -13825,6 +13829,11 @@ Vector3D ModelAssembler::getNodePosition(int nid) const {
 
 // ★새 형상 op — 돋은 층의 절점은 세트 · 절점 줄에 넣지 않고, 원천 파트의 절점이 목록 세트 · IV · SPC 에 있었으면 경고 한 줄(사용자 결정 A4 · 12-19)
 bool ModelAssembler::applyOffset(const OffsetOperation& op, double E, double nu) {
+    if (op.newPid > 0 && partIdInUse(op.newPid)) {   // 예전엔 *PART 를 하나 더 짓거나 카드 없는 파트와 섞어 rc 0 이었다(2026-12-23)
+        errorMessage_ = "offset: new_pid " + std::to_string(op.newPid) + " 은 이 모델(주 덱 · 인클루드 · 앞 처리)이 이미 쓰는 파트 번호다 — 새 번호를 "
+                        "주거나 빼십시오(빼면 최대값 위 새 번호) — 출력 파일을 쓰지 않았습니다";
+        return false;
+    }
     const size_t before = addedNodes_.size();
     std::vector<std::vector<std::string>> added;
     const auto ids = getPartNodeIds(op.sourcePid);
@@ -23676,13 +23685,15 @@ std::vector<std::vector<std::pair<long long, long long>>> ModelAssembler::batter
 }
 
 bool ModelAssembler::partIdInUse(int pid) const {
-    if (baseMesh_.parts.count(pid)) return true;
+    if (baseMesh_.parts.count(pid) || includeElemPidFile_.count(pid)) return true;
     for (const auto& [eid, e] : baseMesh_.elements) { (void)eid; if (e.partId == pid) return true; }
     for (const auto& e : addedElements_) if (e.pid == pid) return true;
     for (const auto& e : addedShellElements_) if (e.pid == pid) return true;
     std::vector<long long> ids;
+    auto beams = [&ids](const NonGridElementCard& c) { if (c.known && !c.unreadable && c.pid > 0) ids.push_back(c.pid); };   // 보 · 이산 …
     ma_partIdsIn(rawLines_, ids);
-    for (const auto& f : incl_.files) ma_partIdsIn(f.lines, ids);
+    forEachNonGridElementCard(rawLines_, beams);
+    for (const auto& f : incl_.files) { ma_partIdsIn(f.lines, ids); forEachNonGridElementCard(f.lines, beams); }
     for (const auto& d : addedDecks_) ma_partIdsIn(d, ids);
     {
         std::vector<std::string> pending;
