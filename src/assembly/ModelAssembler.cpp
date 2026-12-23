@@ -12733,30 +12733,12 @@ bool ModelAssembler::applyDisconnect(const DisconnectOperation& op) {
 // ⚠ 예전에는 실패하면 -1 이 그대로 덱에 찍혔다(`      -1`). 메시는 그 요소의 PID 를 이미 알고
 // 있으므로 지어낼 필요가 없다 — 고정폭 우선, 실패하면 메시 폴백이다.
 int ModelAssembler::partIdForCard(const std::string& line, int fw, int elemId) const {
-    int pid = parsePartIdFromLine(line, fw);
+    // 둘째 칸은 요소 카드의 칸 읽기 하나(ecFields — 고정폭 fw · 쉼표 · 칸이 어긋난 줄의 빈칸 토큰)로 읽는다. 예전 사본은 늘 고정폭으로 잘라
+    // 쉼표 줄(`1,1,1,2,7,…`)의 다른 칸을 PID 로 적었다(PID 1 → 5 · 덱에 없는 파트 · rc 0 · 2026-12-23)
+    const int pid = ecInt(ecFields(line, fw > 0 ? fw : 8), 1);
     if (pid > 0) return pid;
     auto it = baseMesh_.elements.find(elemId);
     return (it != baseMesh_.elements.end()) ? it->second.partId : pid;
-}
-
-int ModelAssembler::parsePartIdFromLine(const std::string& line, int fw) const {
-    // 요소 카드의 **둘째 정수 칸**(PID)을 고정폭으로 읽는다.
-    //
-    // ⚠ 예전에는 `substr(8, 8)` 로 못 박혀 있었다. I10 덱(정수 칸 10)에서는 그 자리가 EID 칸의
-    // 꼬리라 **EID 의 끝자리를 PID 로 읽었다** — 실측으로 PID 77 인 요소가 1 로 나갔고, 그
-    // 번호의 파트는 덱에 없으므로 LS-DYNA 가 키워드 단계에서 멈춘다. 8칸 덱에서는 fw=8 이라
-    // 예전과 결과가 한 글자도 다르지 않다.
-    if (fw <= 0) fw = 8;
-    if (line.size() <= static_cast<size_t>(fw)) return -1;
-    try {
-        std::string field = line.substr(fw, fw);
-        size_t start = 0;
-        while (start < field.size() && std::isspace(field[start])) start++;
-        if (start >= field.size() || !std::isdigit(field[start])) return -1;
-        return std::stoi(field.substr(start));
-    } catch (...) {
-        return -1;
-    }
 }
 
 // ============================================================================
@@ -17503,12 +17485,8 @@ bool ModelAssembler::matswapBundleSection(const std::vector<std::string>& cards,
             break;
         }
         if (j >= cards.size() || deckscan::isKeywordLine(cards[j])) continue;
-        const std::string& c1 = cards[j];
-        auto field = [&](size_t k) {
-            std::string f = c1.size() > k * 10 ? c1.substr(k * 10, 10) : std::string();
-            const size_t a = f.find_first_not_of(" \t"), b = f.find_last_not_of(" \t\r");
-            return a == std::string::npos ? std::string() : f.substr(a, b - a + 1);
-        };
+        const auto c1 = deckscan::cardFields(cards[j], 10);   // 쉼표 카드도(예전엔 `101,23` 의 ELFORM 을 못 읽어 1차 파트에 2차 섹션을 rc 0 으로 옮겼다 · 2026-12-23)
+        auto field = [&](size_t k) { return k < c1.size() ? c1[k] : std::string(); };
         const int sid = resolve(field(0));
         if (bundleSecid > 0 && sid != bundleSecid) continue;
         keyword = title ? kw.substr(0, kw.size() - 6) : kw;

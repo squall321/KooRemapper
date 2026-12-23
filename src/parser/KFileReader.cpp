@@ -649,6 +649,10 @@ size_t tokenizeRanges(const std::string& line, RdTok* out, size_t maxOut) {
     return count;
 }
 
+// 처음 width 글자에 쉼표가 있나 — 있으면 자유 형식 줄이다(Vol_I 19183 · 한 카드 안에서 섞지 못한다). 요소 줄의 고정폭 갈래는 길이만 보아, 번호가
+// 길거나 80 칸까지 빈칸을 채운 쉼표 줄을 칸으로 잘라 다른 번호의 요소로 읽었다(rc 0 · 2026-12-23). 그 뒤의 쉼표는 `$` 글의 것이다
+bool commaBefore(const std::string& line, size_t width) { return line.find(',') < width; }
+
 // 토큰 하나가 숫자 **여러 개**를 품고 있나 — 고정형식 칸이 부호로 붙어 버린 흔적이다.
 //
 // 판정은 좁게 한다. 부호(`+`/`-`)가 **토큰 맨 앞도 아니고 지수 표기(`E`/`D` 바로 뒤)도 아닌**
@@ -859,7 +863,7 @@ bool KFileReader::parseElementSolidSection(std::istream& file) {
             {
                 int fw = sectionFieldWidth();
                 int minLen = fw * 10;  // eid + pid + 8 nodes
-                if (line.length() >= (size_t)minLen) {
+                if (line.length() >= (size_t)minLen && !commaBefore(line, (size_t)minLen)) {
                     int eid = parseIntAt(line, 0, fw);
                     int pid = parseIntAt(line, fw, fw);
                     std::array<int, 8> nodeIds;
@@ -1092,7 +1096,7 @@ bool KFileReader::parseElementSolidSection(std::istream& file) {
                 bool parsedNodeLine = false;
                 {
                     int fw = sectionFieldWidth();
-                    if (nodeLine.length() >= (size_t)(fw * 8)) {
+                    if (nodeLine.length() >= (size_t)(fw * 8) && !commaBefore(nodeLine, (size_t)(fw * 8))) {
                         std::array<int, 8> nodeIds;
                         for (int i = 0; i < 8; ++i) {
                             nodeIds[i] = parseInt(nodeLine.substr(i * fw, fw));
@@ -1294,7 +1298,7 @@ bool KFileReader::parseElementShellSection(std::istream& file) {
             // 고정 칸: EID PID N1..N4 = 칸 6 개. 폭은 섹션이 선언한 값이다(8 / 10 / 20).
             // 8 칸으로 못박으면 i10 덱에서 "      7001         4" 를 eid=70, pid=1 로 읽어
             // 덱에 없던 유령 요소가 실제 파트에 들어간다.
-            if (line.length() >= (size_t)(fw * 6)) {
+            if (line.length() >= (size_t)(fw * 6) && !commaBefore(line, (size_t)(fw * 6))) {
                 int eid = parseInt(line.substr(0, (size_t)fw));
                 int pid = parseInt(line.substr((size_t)fw, (size_t)fw));
                 if (eid > 0 && pid > 0) {
