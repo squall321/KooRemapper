@@ -1402,7 +1402,8 @@ boundaries:
    cmds=[BOX_CMD, "KooRemapper boundary bc.yaml"], outputs=["box_bc.k"],
    invariants={"box_bc.k": {"keywords": ["*BOUNDARY_SPC_SET", "*SET_NODE"]}},
    notes=["part 에 덱에 없는 파트 번호를 적으면 rc 1 · 출력 없음(2026-12-22 — 전엔 면이 없다는 경고 뒤 구속 없는 덱을 rc 0 으로 냈다)",
-          "dof: x y z xy xyz all ...",
+          "dof: all(여섯 자유도) · x y z 의 글자 모음(xyz · xz · z … — 차례는 상관없다, zx = xz) · rx · ry · rz · custom(dofx ~ dofrz 를 1 · 0 으로). "
+          "그 밖의 낱말은 rc 1 · 출력 없음 — 받는 낱말을 말한다(2026-12-23 — 전엔 모르는 낱말이 여섯 자유도를 모두 고정했다 · rc 0)",
           "★적은 방향의 면만(2026-12-23 · 사용자 결정) — 솔리드 · 두께 셸은 바깥 법선이 direction 과 angle 안인 면만 고른다([0, 0, 1] 은 윗면 · [0, 0, -1] 은 아랫면). 셸은 감김에 따라 법선이 뒤집힐 수 있어 양쪽을 본다. 맞는 면이 없으면 rc 1 · 출력 없음 — 반대 방향의 면 수도 말한다(전엔 마주 보는 두 면을 다 골라 반대쪽 면까지 구속했다 · 맞는 면이 없으면 구속 없는 덱을 rc 0)",
           "select: direction(바깥 법선이 direction 과 angle 안인 면) | all(파트 노출면 전체) | set(기존 *SET_NODE, set_id 필요) "
           "— load 의 select(direction|set|tied)와 값이 다르다",
@@ -1435,6 +1436,7 @@ rbe:
    cmds=[BOX_CMD, "KooRemapper rbe rbe.yaml"], outputs=["box_rbe.k"],
    notes=["part 에 덱에 없는 파트 번호를 적으면 rc 1 · 출력 없음(2026-12-22 — 전엔 면이 없다는 경고 뒤 강체 요소 없는 덱을 rc 0 으로 냈다)",
           "mode: spider(면 전체 중심 1개) | face(면마다)",
+          "type: rbe2(강체) | rbe3(보간 · 기본) — 그 밖의 낱말은 rc 1 · 출력 없음(2026-12-23 — 전엔 rbe3 이 아니면 RBE3 같은 낱말도 모두 rbe2 로 묶었다 · rc 0)",
           "select: direction | all(파트 노출면 전체) — boundary 와 달리 set 은 없다",
           "★적은 방향의 면만(2026-12-23 · 사용자 결정) — 솔리드 · 두께 셸은 바깥 법선이 direction 과 angle 안인 면만 고른다([0, 0, 1] 은 윗면 · [0, 0, -1] 은 아랫면). 셸은 감김에 따라 법선이 뒤집힐 수 있어 양쪽을 본다. 맞는 면이 없으면 rc 1 · 출력 없음 — 반대 방향의 면 수도 말한다(전엔 마주 보는 두 면을 다 골라 반대쪽 면까지 묶었다 · 맞는 면이 없으면 강체 요소 없는 덱을 rc 0)",
           "output 은 필수 — 빼면 예전엔 model 자리에 그대로 덮어썼다(rc 0). 2026-11-07 부터 rc 1",

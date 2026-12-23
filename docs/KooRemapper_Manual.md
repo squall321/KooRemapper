@@ -4233,7 +4233,7 @@ model: mesh.k
 output: mesh_bc.k
 boundaries:
   - part: 9
-    dof: all                 # all | x | y | z | xy | xz | yz | xyz
+    dof: all                 # all | x | y | z | xy | xz | yz | xyz | rx | ry | rz | custom
     direction: [0, 0, -1]    # 바깥 법선이 이쪽을 향하는 면 (select: direction 일 때만 의미가 있다)
     select: direction        # direction | all | set
     set_id: 100              # select: set 일 때 필수 (기존 *SET_NODE)
@@ -4255,7 +4255,7 @@ boundaries:
 | 파라미터 | 설명 |
 |----------|------|
 | `part` | 경계 대상 파트 ID |
-| `dof` | 구속 자유도 — `all`(6 DOF 전체) / `x`·`y`·`z`(단일 병진) / `xy`·`xz`·`yz`·`xyz`(다중 병진) |
+| `dof` | 구속 자유도 — `all`(6 DOF 전체) / `x`·`y`·`z`(단일 병진) / `xy`·`xz`·`yz`·`xyz`(다중 병진 — 글자 차례는 상관없다, `zx` = `xz`) / `rx`·`ry`·`rz`(단일 회전) / `custom`(`dofx` ~ `dofrz` 를 1 · 0 으로). 그 밖의 낱말은 종료 코드 1 · 출력 없음(2026-12-23 — 예전에는 모르는 낱말이 여섯 자유도를 모두 고정했습니다) |
 | `direction` | 면 선택 방향 벡터 (`select: direction` 에서만 쓰임) — 솔리드는 바깥 법선이 이쪽을 향하는 면만 · 맞는 면이 없으면 종료 코드 1(2026-12-23 · [§26](#26-load--하중-적용)). 괄호 목록 꼴로 수 셋이 아니면 종료 코드 1(2026-12-13 · [§3.1 (t)](#t-수-칸은-값-전체가-수--정수-칸은-정수-전체-2026-12-12--사용자-결정-q3)) |
 | `select` | `direction`(방향 면) / `all`(파트 노출면 전체) / `set`(기존 `*SET_NODE`, `set_id` 필수) |
 | `angle` | 면 선택 각도 허용치(°) |
@@ -4271,7 +4271,7 @@ boundaries:
 >   `load` 는 `direction|tied|set`(`all` 없음). 바이너리의 `boundary` help 가 아직 `# direction | all` 만 찍는 것은 낡은 표기입니다.
 > - 항목의 키는 어느 줄에 두어도 같게 읽습니다 — 대시 줄의 `direction` · `angle` · `set_id` · `dofx` … 도(2026-12-13 · [§26](#26-load--하중-적용) 의 N3).
 >
-> **v1.8.0 정정**: 구버전이 보이던 `type: spc/prescribed_motion` + `nid` + `dofx~dofrz` 노드 ID 직접지정 스키마 대신, v1.8.0 은 위 `part`/`dof`/`select`/`direction` **면-선택 스키마**를 씁니다(help·`examples/boundary`). help 의 `dof` 목록은 `all|x|y|z|xy|xz|yz` 이나 예제는 3방향 병진 구속에 `xyz` 도 사용합니다.
+> **v1.8.0 정정**: 구버전이 보이던 `type: spc/prescribed_motion` + `nid` + `dofx~dofrz` 노드 ID 직접지정 스키마 대신, v1.8.0 은 위 `part`/`dof`/`select`/`direction` **면-선택 스키마**를 씁니다(help·`examples/boundary`). `dof` 목록은 표 27-1 입니다.
 
 > **주 덱에 없는 대상 절점(2026-12-19 · 검토 결정 Q5 · Q4)**: 대상 파트(이름으로 고른 항목이 있으면 모든 파트) 요소의 절점이 주 덱에 없으면
 > `` boundary: PID p 의 요소가 가리키는 절점 N 개가 주 덱에 없다(첫째 절점 n — 인클루드 「f」 안) — 주 덱 절점으로 면 · 절점을 고르므로 그 파트를
@@ -4334,7 +4334,7 @@ rbe:
 | `select` | `direction`(방향 면) / `all`(파트 노출면 전체) — **`set` 은 없습니다** |
 | `direction` | 면 선택 방향 벡터 — 솔리드는 바깥 법선이 이쪽을 향하는 면만 · 맞는 면이 없으면 종료 코드 1(2026-12-23 · [§26](#26-load--하중-적용)). 괄호 목록 꼴로 수 셋이 아니면 종료 코드 1(2026-12-13 · [§3.1 (t)](#t-수-칸은-값-전체가-수--정수-칸은-정수-전체-2026-12-12--사용자-결정-q3)) |
 | `angle` | 면 선택 각도 허용치(°) |
-| `type` | `rbe2`(강체: 슬레이브가 마스터와 정확히 동일 이동) / `rbe3`(보간: 마스터 이동이 슬레이브 가중 평균) |
+| `type` | `rbe2`(강체: 슬레이브가 마스터와 정확히 동일 이동) / `rbe3`(보간: 마스터 이동이 슬레이브 가중 평균). 그 밖의 낱말은 종료 코드 1 · 출력 없음(2026-12-23 — 예전에는 `RBE3` 같은 낱말도 모두 `rbe2` 로 묶었습니다) |
 | `mode` | `spider`(centroid 마스터 노드 1개) / `face`(면마다 centroid 노드) |
 
 > **허용값 (2026-09-18 실행 확인)**: `select` 는 **`direction` / `all`** 둘뿐입니다.

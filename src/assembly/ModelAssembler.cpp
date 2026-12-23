@@ -20705,10 +20705,12 @@ bool ModelAssembler::applyContact(const ContactOperation& op) {
 // ═══════════════════════════════════════════════════════════
 namespace {
 
-// Resolve DOF preset string → 6 DOF values
-static void bc_resolveDof(const BoundaryCase& bc, int dof[6]) {
+// Resolve DOF preset string → 6 DOF values. x · y · z 의 글자 모음은 차례와 상관없이 같은 뜻이다(`zx` = `xz`). 받지 않는 낱말은 false — 예전엔 여섯 자유도를
+// 모두 고정했다(rc 0 · 2026-12-23)
+static bool bc_resolveDof(const BoundaryCase& bc, int dof[6]) {
     std::string d = bc.dof;
     for (auto& c : d) c = (char)std::tolower((unsigned char)c);
+    if (d.find_first_not_of("xyz") == std::string::npos) std::sort(d.begin(), d.end());
     if      (d == "all")     { dof[0]=1; dof[1]=1; dof[2]=1; dof[3]=1; dof[4]=1; dof[5]=1; }
     else if (d == "xyz")     { dof[0]=1; dof[1]=1; dof[2]=1; dof[3]=0; dof[4]=0; dof[5]=0; }
     else if (d == "x")       { dof[0]=1; dof[1]=0; dof[2]=0; dof[3]=0; dof[4]=0; dof[5]=0; }
@@ -20722,7 +20724,8 @@ static void bc_resolveDof(const BoundaryCase& bc, int dof[6]) {
     else if (d == "rz")      { dof[0]=0; dof[1]=0; dof[2]=0; dof[3]=0; dof[4]=0; dof[5]=1; }
     else if (d == "custom")  { dof[0]=bc.dofx; dof[1]=bc.dofy; dof[2]=bc.dofz;
                                dof[3]=bc.dofrx; dof[4]=bc.dofry; dof[5]=bc.dofrz; }
-    else                     { dof[0]=1; dof[1]=1; dof[2]=1; dof[3]=1; dof[4]=1; dof[5]=1; }
+    else return false;
+    return true;
 }
 
 // Collect unique node IDs from face quads
@@ -20952,6 +20955,12 @@ bool ModelAssembler::applyBoundary(const BoundaryOperation& op) {
         if (sel != "direction" && sel != "all" && sel != "set") {
             errorMessage_ = "boundary: boundaries[" + std::to_string(i) +
                             "]: unsupported select '" + sel + "' (allowed: direction, all, set)";
+            return false;
+        }
+        int dof[6];
+        if (!bc_resolveDof(op.boundaries[i], dof)) {
+            errorMessage_ = "boundary: boundaries[" + std::to_string(i) + "]: unsupported dof '" + op.boundaries[i].dof +
+                            "' (allowed: all, xyz, xy, xz, yz, x, y, z, rx, ry, rz, custom) — 출력 파일을 쓰지 않았습니다";
             return false;
         }
     }
@@ -21206,6 +21215,12 @@ bool ModelAssembler::applyRbe(const RbeOperation& op) {
         if (md != "spider" && md != "face") {
             errorMessage_ = "rbe: constraints[" + std::to_string(i) +
                             "]: unsupported mode '" + md + "' (allowed: spider, face)";
+            return false;
+        }
+        // type 도 두 값뿐이다 — 아래가 'rbe3' 만 갈라내고 나머지를 전부 rbe2(강체 묶음)로 흘렸다(rc 0 · 2026-12-23)
+        const std::string& ty = op.constraints[i].type;
+        if (ty != "rbe2" && ty != "rbe3") {
+            errorMessage_ = "rbe: constraints[" + std::to_string(i) + "]: unsupported type '" + ty + "' (allowed: rbe2, rbe3) — 출력 파일을 쓰지 않았습니다";
             return false;
         }
     }

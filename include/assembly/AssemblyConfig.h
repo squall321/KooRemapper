@@ -371,7 +371,7 @@ struct LoadOperation {
 struct BoundaryCase {
     int pid = 0;
     std::string partName;
-    std::string dof = "all";           // all|xyz|x|y|z|xy|xz|yz|custom
+    std::string dof = "all";           // all|xyz|x|y|z|xy|xz|yz|rx|ry|rz|custom (x·y·z 는 글자 차례와 상관없다 · 그 밖은 rc 1)
     int dofx=0, dofy=0, dofz=0;
     int dofrx=0, dofry=0, dofrz=0;
     std::string select = "direction";  // direction | set
