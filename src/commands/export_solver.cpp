@@ -284,7 +284,7 @@ int runExportSolver(const std::string& yamlFile, ConsoleOutput& console) {
     };
 
     std::string why;
-    if (!buildModel(c.model, model, why)) return refuse(why);
+    if (!buildModel(c.model, model, why, target->keepsCards)) return refuse(why);
     if (model.nodes.empty() || model.elems.empty()) return refuse(model.nodes.empty() ? "절점이 없다 — 옮길 메시가 없다" : "옮길 수 있는 요소가 없다");
     writer = target->make(model);
     if (target->keepsCards)                 // 덱의 카드를 그대로 남기는 대상 — 메시와 세트는 제 규칙이 말한다(가운데 모델이 풀지 못한 세트도 그대로 읽힐 수 있다)

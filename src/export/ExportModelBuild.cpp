@@ -311,6 +311,8 @@ bool Builder::openDeck(const std::string& path, std::string& why) {
     const auto clo = include_closure::read(path, mainLines);
     d.files.push_back(path);
     for (const auto& f : clo.files) d.files.push_back(f.path);
+    d.includedBy.assign(1, -1);
+    for (const auto& f : clo.files) d.includedBy.push_back(static_cast<int>(std::find(d.files.begin(), d.files.end(), f.from) - d.files.begin()) % static_cast<int>(d.files.size()));
     if (clo.refs.empty() && clo.notFollowed.empty()) {
         d.origin.reserve(mainLines.size());
         for (size_t i = 0; i < mainLines.size(); ++i) d.origin.push_back({0, static_cast<int>(i + 1)});
@@ -1000,10 +1002,12 @@ void Builder::readSets() {
 
 }  // namespace
 
-bool buildModel(const std::string& deckPath, Model& out, std::string& why) {
+bool buildModel(const std::string& deckPath, Model& out, std::string& why, bool resolve) {
     out = Model{};
     Builder b{out, {}, 8};
-    if (!b.openDeck(deckPath, why) || !b.refuseParameters(why)) return false;
+    if (!b.openDeck(deckPath, why)) return false;
+    if (resolve) resolveParameters(out.deck, out.marks);
+    if (!b.refuseParameters(why)) return false;
     b.readAnalysis();
     b.readParts();
     b.readSections();

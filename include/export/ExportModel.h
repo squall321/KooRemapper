@@ -121,6 +121,8 @@ struct Deck {
     std::vector<Block> blocks;                 // 키워드 블록 — 덱 차례. *INCLUDE 이름은 줄 없이 뒤에 붙는다
     int fieldWidth = 8;                        // *KEYWORD 가 정한 정수 칸 폭(8 · 10 · 20)
     size_t afterEndBlocks = 0;                 // 첫 *END 뒤의 키워드 수(LS-DYNA 가 읽지 않는다 — 내보내지 않는다)
+    std::vector<int> includedBy;               // files 차례 — 그 파일을 끌어온 파일(주 덱은 -1)
+    bool parametersLeft = false;               // resolveParameters 뒤 — 값으로 적지 못한 &변수가 남았다(*PARAMETER 카드가 아직 쓰인다)
     std::string title;                         // *TITLE 줄
     Analysis analysis = Analysis::None;
 };
@@ -165,7 +167,11 @@ struct Model {
 };
 
 // 덱을 읽어 가운데 모델을 짓는다. 읽을 수 없으면(못 찾은 인클루드 · *INCLUDE_TRANSFORM · 절점/요소 줄의 변수 참조 …) false 와 까닭
-bool buildModel(const std::string& deckPath, Model& out, std::string& why);
+// resolve 면 &변수를 먼저 값으로 적는다(resolveParameters) — 덱의 글자를 남기는 대상의 것이다
+bool buildModel(const std::string& deckPath, Model& out, std::string& why, bool resolve = false);
+
+// 펼친 덱의 카드에 적힌 &변수 · -&변수 · <식> 을 그 값으로 바꾼다(DeckParameters.cpp). 풀지 못한 것은 글자를 그대로 두고 marks 에 말한다
+void resolveParameters(Deck& deck, std::vector<Mark>& marks);
 
 // 덱에 적힌 그대로 읽는다(표로 내는 쪽 — meshtables). 다른 점 셋: 요소의 절점은 카드의 칸 차례 그대로이고(축퇴도 접지 않는다 · 0 은 빈 칸 · 수는
 // shapeNodes 와 다를 수 있다) shape 만 접은 꼴을 말한다 · 접지 못한 꼴(Other)과 정의되지 않은 절점을 쓰는 요소도 남긴다 · 유리의 같은 자리 절점을 합치지 않는다
