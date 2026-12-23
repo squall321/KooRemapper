@@ -15,6 +15,7 @@
 """
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import json
@@ -25,7 +26,7 @@ import ulid
 from sqlalchemy import select, text
 
 from app.models import Job, Session, SessionFile, User
-from app.runner import catalog
+from app.runner import catalog, confine
 from app.shared import storage
 from app.modules.sessions.derive import DeriveError, now_iso
 
@@ -119,6 +120,9 @@ async def submit(db, user: User, session_id: str, *, model: str, variables: list
                                size_bytes=len(raw), sha256=sha))
         else:
             row.kind, row.size_bytes, row.sha256 = "generated", len(raw), sha
+    refused = await asyncio.to_thread(confine.refusal, sess_dir, args)
+    if refused:
+        raise DeriveError(422, "bad_args", refused)
     job = Job(id=ulid.new().str, session_id=s.id, user_id=user.id, operation=OP, args=args, status="queued")
     db.add(job)
     await db.commit()

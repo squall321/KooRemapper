@@ -14,6 +14,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from app.runner import confine
 from app.runner.binary import run_kooremapper
 from app.runner.kfile_modelmeta import run_modelmeta
 
@@ -70,7 +71,7 @@ def _parse_ref_dangling(text: str, top_n: int = 5) -> dict | None:
     ]
     unread = []
     if m := _RE_REF_UNREAD.search(text):
-        unread = [s.strip() for s in m.group(1).split(",") if s.strip()]
+        unread = [s.strip() for s in confine.one_reason(m.group(1)).split(",") if s.strip()]
     return {
         "count": certain or maybe,
         # 단정할 수 있는가 — 잡 제출을 막을지 가르는 값이다. 망가진 카드는 인클루드와 무관하다.

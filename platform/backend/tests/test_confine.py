@@ -53,6 +53,32 @@ def test_args_are_checked_wherever_they_nest():
     assert confine.outside_args(args) == ["output = ../o.k", "config.ops[0].file = /x/y.k", "card = /x/z.k"]
 
 
+def test_names_are_not_paths_but_what_nests_under_them_is():
+    """「/」 로 시작하는 파트 이름은 경로가 아니다 — 그 칸이 묶음이면 안의 파일 칸은 본다."""
+    names = {"title": "/TOP", "part_titles": ["/TOP/A", "/TOP/B"], "target_name": "/TOP/A", "exclude_name": "/x", "slave": "/TOP/A",
+             "match_part": "/A", "include": ["/A"], "layers": [{"name": "/TOP/L1"}], "title_prefix": "/T"}
+    assert confine.outside_args({"config": names}) == []
+    assert confine.outside_args({"config": {"title": {"dat_file": "/x/a.dat"}, "part": [{"file": "../b"}]}}) == [
+        "config.title.dat_file = /x/a.dat", "config.part[0].file = ../b"]
+
+
+def test_the_catalog_has_no_file_argument_that_reads_as_a_name():
+    from app.runner import catalog
+    for op in catalog.operation_names():
+        for q in catalog.get_operation(op)["params"]:
+            assert q["type"] not in ("file", "output") or not confine._LABEL_KEYS.search(q["name"]), (op, q["name"])
+
+
+def test_a_key_inside_a_many_line_text_is_seen():
+    """여러 줄 글자는 YAML 의 글 묶음으로 나가고, 줄 단위로 읽는 리더는 그 안의 「칸: 값」 을 칸으로 읽는다."""
+    card = "*MAT_ELASTIC_TITLE\n/TOP/BODY\n$ see: /doc\n         1    7.8e-9\n"
+    assert confine.outside_args({"material_card": card}) == []
+    for line in ("dat_file: /x/y", "  dat_file:/x/y", "- dat_file: ../y", '"dat_file" : "/x/y"', "op: {dat_file: /x/y}",
+                 "dat_file:\n  /x/y", 'dat_file: "\\x2fx/y"', "dat_file: C:\\y"):
+        assert confine.outside_args({"material_card": card + line + "\n"}), line
+        assert confine.outside_args({"title": card.replace("\n", "\r") + line.replace("\n", "\r") + "\r"}), line
+
+
 def test_include_names_follow_the_reader(monkeypatch):
     text = (b"\xef\xbb\xbf*INCLUDE\n$ note\n a.k \nlong/na +\nme.k\n*include_path\ninc\n*NODE\n$ * * *\n       1\n"
             b"*INCLUDE_TRANSFORM\nt.k\n         0         0\n*END\n*INCLUDE\nafter.k")
@@ -76,9 +102,77 @@ def test_refs_are_followed_through_the_closure(tmp_path):
     (tmp_path / "link.k").symlink_to(tmp_path.parent)
     assert confine.outside_refs(tmp_path, {"model": "main.k"}) == ["sub/two.k → ../three.k (*INCLUDE)"]
     assert confine.outside_refs(tmp_path, {"files": ["ok.k", "sub/up.k", "missing.k"]}) == []
-    assert confine.outside_refs(tmp_path, {"plan": "plan.json"}) == ["plan.json → /x/b.k (parts[1].file)"]
+    assert confine.outside_refs(tmp_path, {"plan": "plan.json"}) == ["plan.json → /x/b.k (file)"]
     (tmp_path / "out.k").symlink_to(__file__)
     assert "링크" in confine.outside_refs(tmp_path, {"model": "out.k"})[0]
+
+
+def test_continued_names_end_where_the_binary_ends_them():
+    """` +` 이음은 세 줄까지고 빈 줄에서 끝난다(`include_closure::namesFrom`) — 더 길게 이으면 다음 줄의 절대 경로가 앞 이름에 묻힌다."""
+    def names(t):
+        return [n for _, n in confine._include_names([b"*INCLUDE\n" + t])]
+    assert names(b"a +\nb +\nc\nd\n") == ["abc", "d"]
+    assert names(b"a +\n\n/x/b.k\n") == ["a", "/x/b.k"]
+    assert names(b"a +\nb +\nc +\n/x/b.k\n") == ["abc +", "/x/b.k"]
+
+
+def test_a_search_folder_named_later_still_counts(tmp_path):
+    """`*INCLUDE_PATH` 가 이름보다 뒤에(또는 인클루드 안에) 나와도 그 폴더에서 다시 찾는다."""
+    (tmp_path / "lib").mkdir()
+    (tmp_path / "main.k").write_text("*INCLUDE\npart.k\npaths.k\n")
+    (tmp_path / "paths.k").write_text("*INCLUDE_PATH\nlib\n")
+    (tmp_path / "lib" / "part.k").write_text("*INCLUDE\n/x/y.k\n")
+    assert confine.outside_refs(tmp_path, {"model": "main.k"}) == ["lib/part.k → /x/y.k (*INCLUDE)"]
+
+
+def test_file_fields_inside_uploaded_yaml_and_json(tmp_path):
+    (tmp_path / "bat.yaml").write_text("title: /TOP\ndynain_file: /x/d.k\n")
+    (tmp_path / "bat.txt").write_text("output: ../o\n")
+    (tmp_path / "good.yml").write_text("model: a.k   # /x/y\nlayers:\n  - {name: /TOP/L1, dat_file: a.dat}\n")
+    (tmp_path / "v.json").write_text('[{"op": {"dat_file": "/x/a.dat"}, "source_path": "/home/x", "path": "/TOP/BODY"}]')
+    (tmp_path / "v.txt").write_text(' [{"\\u0066ile": "..\\/a.dat"}]')
+    (tmp_path / "good.json").write_text('{"parts": [{"file": "a.k", "path": "/TOP/BODY", "why": "\\"file\\": \\"/x\\""}]}')
+
+    def refs(**args):
+        return confine.outside_refs(tmp_path, args)
+    assert refs(a="bat.yaml") == ["bat.yaml → /x/d.k (dynain_file)"]
+    assert refs(config={"operations": [{"config": "bat.txt"}]}) == ["bat.txt → ../o (output)"]
+    assert refs(a="v.json") == ["v.json → /x/a.dat (dat_file)"]
+    assert refs(a="v.txt") == ["v.txt → ../a.dat (file)"]
+    assert refs(a="good.yml", b="good.json") == []
+
+
+@pytest.mark.parametrize("kernel", [0, 1])
+def test_the_look_has_a_ceiling(tmp_path, monkeypatch, kernel):
+    """이름 × 찾는 폴더 · 이름 수 · 통째로 읽는 파일의 크기를 묶는다 — 넘으면 커널이 막아 주는 박스는 돌리고 아니면 거절한다."""
+    import time
+    monkeypatch.setattr(confine, "kernel_abi", lambda: kernel)
+    (tmp_path / "wide.k").write_text("*INCLUDE_PATH\n" + "".join(f"d{i}\n" for i in range(3000))
+                                     + "*INCLUDE\n" + "".join(f"p{i}.k\n" for i in range(3000)))
+    (tmp_path / "many.k").write_text("*INCLUDE\n" + "p.k\n" * 1_000_000)
+    monkeypatch.setattr(confine, "_MAX_TEXT", 1 << 20)
+    (tmp_path / "big.json").write_text('{"a": "' + "x" * (1 << 20) + '"}')
+    (tmp_path / "line.k").write_text("$" * (6 << 20))
+    for name in ("wide.k", "many.k", "big.json", "line.k"):
+        t = time.time()
+        r = confine.refusal(tmp_path, {"model": name})
+        assert (r is None) if kernel else ("다 살피지 못했습니다" in r), (name, r)
+        assert time.time() - t < 8, name
+
+
+def test_a_large_json_is_scanned_without_unfolding_it(tmp_path):
+    import tracemalloc
+    (tmp_path / "m.json").write_text('{"ids": [' + "[1],[2]," * 1_000_000 + '0], "file": "/x/y"}')
+    tracemalloc.start()
+    try:
+        assert confine.outside_refs(tmp_path, {"m": "m.json"}) == ["m.json → /x/y (file)"]
+        assert tracemalloc.get_traced_memory()[1] < 40 << 20
+    finally:
+        tracemalloc.stop()
+
+
+def test_an_unreadable_include_has_one_reason_wherever_it_is():
+    assert confine.one_reason("a.k(열 수 없다), b.k(없다)") == "a.k(없다), b.k(없다)"
 
 
 # ── 커널 규칙 · 환경(경로 검사를 지나지 않고 바로 부른다) ───────────────────────────
@@ -132,6 +226,78 @@ def test_a_child_killed_by_a_signal_still_looks_killed(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "kooremapper_bin", fake)
     monkeypatch.setattr(settings, "job_launcher", "")
     assert rl._run_blocking("J2", ["info"], tmp_path, tmp_path / "o", tmp_path / "e") == -signal.SIGTERM
+
+
+@_needs_kernel
+def test_what_the_child_gets_and_does_not_get(tmp_path, monkeypatch):
+    """설정 · 남의 프로세스 · 부모의 입력은 안 보이고, 깨진 파이프는 기본대로 죽고, 홈은 임시 폴더고, /opt 는 이름만 보인다."""
+    fake = tmp_path / "KooRemapper"
+    fake.write_text("""#!/bin/sh
+cat /etc/passwd > etc.txt; ls /etc > etcls.txt; cat /proc/self/environ > proc.txt; cat > in.txt
+echo "$HOME $TMPDIR" > home.txt; ls /opt > opt.txt && echo ok > optok.txt
+(yes; echo $? > pipe.txt) | head -1 > /dev/null
+""")
+    fake.chmod(0o755)
+    monkeypatch.setattr(settings, "kooremapper_bin", fake)
+    monkeypatch.setattr(settings, "job_launcher", "")
+    r, w = os.pipe()
+    os.write(w, b"typed"), os.close(w)
+    keep = os.dup(0)
+    os.dup2(r, 0)
+    try:
+        rl._run_blocking("J3", ["info"], tmp_path, tmp_path / "o", tmp_path / "e")
+    finally:
+        os.dup2(keep, 0), os.close(keep), os.close(r)
+    got = {p.stem: p.read_text() for p in tmp_path.glob("*.txt")}
+    assert (got["etc"], got["etcls"], got["proc"], got["in"]) == ("", "", "", ""), got
+    home, tmp = got["home"].split()
+    assert home == tmp and "koorm-box-" in tmp
+    assert got.get("optok") == "ok\n", (tmp_path / "e").read_text()
+    assert got["pipe"].strip() == "141", got          # 128 + SIGPIPE — 무시로 물려받으면 yes 가 1 로 끝난다
+
+
+@_needs_kernel
+def test_a_listed_folder_shows_names_only(tmp_path):
+    (tmp_path / "f").write_text("inside")
+    cmd = [sys.executable, "-I", "-S", confine.confine_main.__file__, "--list", str(tmp_path)]
+    for q in confine._SYSTEM_RO:
+        cmd += ["--ro", q]
+    r = subprocess.run([*cmd, "--", "/bin/sh", "-c", f"ls {tmp_path}; cat {tmp_path}/f"], capture_output=True, text=True)
+    assert r.stdout == "f\n" and r.returncode != 0, r
+
+
+def test_leftover_folders_are_swept_but_live_ones_stay(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "storage_dir", tmp_path)
+    monkeypatch.setattr(settings, "job_launcher", "x")
+    with confine.private_tmp() as live:
+        old = live.parent / "koorm-box-old"
+        old.mkdir(), (old / "f").write_text("x")
+        os.utime(old, (1, 1))
+        assert confine.sweep_tmp() == 1 and live.is_dir() and not old.exists()
+
+
+@pytest.mark.parametrize("when", ["before", "between"])
+def test_a_cancel_that_comes_while_looking_does_not_start_the_binary(tmp_path, monkeypatch, when):
+    fake = tmp_path / "KooRemapper"
+    fake.write_text("#!/bin/sh\nsleep 3\necho ran > ran.txt\n")
+    fake.chmod(0o755)
+    monkeypatch.setattr(settings, "kooremapper_bin", fake)
+    monkeypatch.setattr(settings, "job_launcher", "")
+    real, started = subprocess.Popen, []
+
+    def popen(*a, **k):
+        started.append(1)
+        rl.request_cancel("J4")               # 띄우는 사이에 온 취소 — 아직 등록되지 않은 자식이라 그쪽이 못 죽인다
+        return real(*a, **k)
+
+    monkeypatch.setattr(rl.subprocess, "Popen", popen)
+    if when == "before":
+        rl.request_cancel("J4")
+    try:
+        assert rl._run_blocking("J4", ["info"], tmp_path, tmp_path / "o", tmp_path / "e") == -signal.SIGTERM
+        assert not (tmp_path / "ran.txt").exists() and len(started) == (when == "between")
+    finally:
+        rl._CANCELED.discard("J4")
 
 
 @_needs_kernel
@@ -217,8 +383,9 @@ async def test_submission_refuses_outside_paths_and_says_why(db):
 
 @_needs_bin
 @_aio
-@pytest.mark.parametrize("swap", [True, False], ids=["file-swapped-after-submit", "job-made-by-the-server"])
-async def test_the_worker_looks_once_more_before_running(db, swap):
+@pytest.mark.parametrize("swap,cancel", [(True, False), (False, False), (True, True)],
+                         ids=["file-swapped-after-submit", "job-made-by-the-server", "canceled-while-looking"])
+async def test_the_worker_looks_once_more_before_running(db, swap, cancel):
     a = await make_user(db)
     try:
         async with client() as c:
@@ -233,9 +400,12 @@ async def test_the_worker_looks_once_more_before_running(db, swap):
                 jid = os.urandom(13).hex()
                 db.add(Job(id=jid, session_id=sid, user_id=a.id, operation="strip", args=args, status="queued"))
                 await db.commit()
+            if cancel:
+                rl.request_cancel(jid)
             await rl._execute(jid)
             job = (await db.execute(select(Job).where(Job.id == jid).execution_options(populate_existing=True))).scalar_one()
-            assert job.status == "failed" and "세션 폴더 밖" in job.error_summary, (job.status, job.error_summary)
+            assert job.status == ("canceled" if cancel else "failed") and "세션 폴더 밖" in job.error_summary, (job.status, job.error_summary)
+            assert jid not in rl._CANCELED
             assert not (d / "o.k").exists() and not (d.parent / "o.k").exists()
     finally:
         await drop(a)

@@ -8,7 +8,7 @@
 2. **경로 검사**(`outside_args` · `outside_refs`) — 세션 밖을 가리키는 인자와 `*INCLUDE` 를 접수 때 까닭을 적어 거절하고, 잡은 돌리기
    직전에 한 번 더 본다(접수와 실행 사이에 파일이 바뀔 수 있다). 커널에 Landlock 이 없는 박스를 지키는 것은 이 겹뿐이다.
 
-어느 커널인지는 /api/health 의 `confine` 에 나온다.
+어느 커널인지는 기동 로그의 경고와 관리자의 `/api/v1/system/status` `confine.landlock_abi` 에 나온다(0 이면 없다).
 """
 from __future__ import annotations
 
@@ -19,8 +19,11 @@ import re
 import shutil
 import sys
 import tempfile
+import time
 from contextlib import contextmanager
 from pathlib import Path
+
+import yaml
 
 from app.config import settings
 from app.runner import confine_main
@@ -73,18 +76,39 @@ def session_root(path: Path) -> Path:
     return p.parent
 
 
+_TMP_PREFIX = "koorm-box-"
+
+
+def _tmp_base() -> Path | None:
+    """임시 폴더의 자리 — 실행기를 쓰면 다른 노드에서도 보이는 저장 루트 아래, 아니면 시스템 임시 폴더(None)."""
+    return settings.storage_dir / ".tmp" if settings.job_launcher else None
+
+
 @contextmanager
 def private_tmp():
-    """이 실행만 쓰는 임시 폴더. 실행기를 쓰면 다른 노드에서도 보이는 저장 루트 아래에 둔다."""
-    base = None
-    if settings.job_launcher:
-        base = settings.storage_dir / ".tmp"
+    """이 실행만 쓰는 임시 폴더."""
+    base = _tmp_base()
+    if base:
         base.mkdir(mode=0o700, parents=True, exist_ok=True)
-    d = tempfile.mkdtemp(prefix="koorm-box-", dir=base)
+    d = tempfile.mkdtemp(prefix=_TMP_PREFIX, dir=base)
     try:
         yield Path(d)
     finally:
         shutil.rmtree(d, ignore_errors=True)
+
+
+def sweep_tmp() -> int:
+    """API 가 잡 도중에 죽어 남은 임시 폴더를 치운다(기동 때 한 번). 같은 자리를 쓰는 다른 API 의 도는 잡은 건드리지 않게 잡 시간 상한의
+    두 배보다 오래된 것만 지운다."""
+    n, old = 0, time.time() - 2 * settings.job_timeout_sec
+    for d in Path(_tmp_base() or tempfile.gettempdir()).glob(_TMP_PREFIX + "*"):
+        try:
+            if d.stat().st_uid == os.getuid() and d.stat().st_mtime < old:
+                shutil.rmtree(d)
+                n += 1
+        except OSError:
+            continue
+    return n
 
 
 def command(argv: list[str], *, tmp: Path, rw: list[Path], ro: list[Path] = ()) -> list[str]:
@@ -101,13 +125,31 @@ def command(argv: list[str], *, tmp: Path, rw: list[Path], ro: list[Path] = ()) 
         out += ["--rw", p]
     for p in dict.fromkeys(reads):
         out += ["--ro", p]
+    out += ["--list", "/opt"]           # meshfix 는 /opt 를 훑어 gmsh* 를 고른다 — 이름만 보인다(읽기는 위의 _gmsh_roots)
     return [*out, "--", str(binary), *argv]
 
 
 # ── 세션 밖 경로 검사 ─────────────────────────────────────────────────────────
 
-_LABEL_KEYS = re.compile(r"(^|_)titles?$")          # 파트 제목 칸 — 경로가 아니라 글자다(「/」 로 시작하는 제목이 있다)
+# 파일이 아니라 이름 · 글인 칸 — 「/」 로 시작하는 파트 이름이 있다(CAD 나무의 「/TOP/BODY」). 바이너리는 이 칸들로 파일을 열지 않는다.
+_LABEL_KEYS = re.compile(r"(^|_)(titles?|names?)$|^(title_prefix|part|match|match_part|include|exclude|slave|master|note|description)$")
+# JSON 안에서 바이너리가 파일로 여는 칸 — 이월 계획의 `file` 과 덱 변수(`param: op`)에 적는 assemble 처리의 파일 칸들. 그 밖의 칸은 보지 않는다
+# (StepForge 가 낸 JSON 에는 저쪽 서버의 경로 · CAD 나무의 이름이 글로 실린다).
+_JSON_KEYS = ("file", "dat", "dat_file", "dat_top", "dat_bottom", "detail_flat", "shell_bent", "simple_bent", "bundle", "database",
+              "dynain", "dynain_file", "config", "debug_prefix", "output")
+_JSON_FILE = re.compile(          # 칸 이름은 `\u0066ile` 로도 적을 수 있다. 값의 길이를 묶어 어떤 글에도 한 번 훑기로 끝난다
+    ('("(?:%s)")' % "|".join("".join(r"(?:%s|\\u00%02x)" % (c, ord(c)) for c in k) for k in _JSON_KEYS)
+     + r'\s*:\s*("(?:[^"\\]|\\.){0,8192}")').encode(), re.I | re.S)
 RULE = ("작업은 그 세션 폴더 안의 파일만 읽고 씁니다 — 파일은 세션에 올리고, 경로는 폴더 이름부터(예: sub/part.k) 적으십시오")
+
+# 살피는 품의 상한 — 이름 하나와 찾아볼 자리 하나를 1 로 센다(실물 덱은 수천 안이다). 넘으면 커널 규칙이 서는 박스는 여기까지만 보고
+# 돌리고(규칙이 막는다), 커널이 막아 주지 못하는 박스는 거절한다. YAML · JSON 은 통째로 읽으므로 크기도 묶는다.
+_MAX_LOOKS = 100_000
+_MAX_TEXT = 64 << 20
+
+
+class _TooMuch(Exception):
+    """다 살피지 못했다."""
 
 
 def escapes(name: str, base: str = "") -> bool:
@@ -119,25 +161,46 @@ def escapes(name: str, base: str = "") -> bool:
     return n == ".." or n.startswith("../")
 
 
-def _strings(value) -> list[tuple[str, str]]:
-    """(자리, 글자) 목록 — 중첩 dict · 목록 안까지. 제목 칸은 뺀다."""
-    out, todo = [], [("", value)]
+def _strings(value) -> list[tuple[str, str, str]]:
+    """(자리, 칸 이름, 글자) 목록 — 중첩 dict · 목록 안까지. 목록 항목의 칸 이름은 그 목록의 것이다."""
+    out, todo = [], [("", "", value)]
     while todo:
-        where, v = todo.pop()
+        where, key, v = todo.pop()
         if isinstance(v, str):
-            out.append((where, v))
+            out.append((where, key, v))
         elif isinstance(v, dict):
-            todo += [(f"{where}.{k}" if where else str(k), x) for k, x in v.items() if not _LABEL_KEYS.search(str(k))][::-1]
+            todo += [(f"{where}.{k}" if where else str(k), str(k), x) for k, x in v.items()][::-1]
         elif isinstance(v, (list, tuple)):
-            todo += [(f"{where}[{i}]", x) for i, x in enumerate(v)][::-1]
+            todo += [(f"{where}[{i}]", key, x) for i, x in enumerate(v)][::-1]
     return out
 
 
+def _yaml_names(text: str):
+    """YAML 글에서 파일일 수 있는 (칸, 값) — 바이너리의 리더처럼 줄 단위로 본다(흐름 목록 · 흐름 묶음 · 다음 줄로 이은 값까지)."""
+    key = ""
+    for line in re.sub(r"\\\n\s*", "", text.replace("\r\n", "\n").replace("\r", "\n")).split("\n"):
+        for piece in re.split(r"[\[\]{},]", line):
+            if m := re.match(r"""[\s-]*["']?([A-Za-z_]\w*)["']?\s*:(.*)""", piece):
+                key, piece = m.groups()
+            v = re.sub(r"(^|\s)#.*", "", piece).strip().removeprefix("- ").strip()
+            if v.startswith('"') and "\\" in v:          # 큰따옴표 안의 역슬래시는 이스케이프로 풀린다
+                try:
+                    v = str(yaml.safe_load(v))
+                except yaml.YAMLError:
+                    pass
+            if v and key and not _LABEL_KEYS.search(key):
+                yield key, v.strip("\"'")
+
+
 def outside_args(args: dict) -> list[str]:
-    """세션 밖을 가리키는 인자 — 「칸 = 값」 목록. 여러 줄 글자(재료 카드 등)는 그 안의 `*INCLUDE` 만 본다."""
+    """세션 밖을 가리키는 인자 — 「칸 = 값」 목록. 여러 줄 글자(재료 카드 등)는 그 안의 `*INCLUDE` 와 「칸: 값」 줄을 본다."""
     bad = []
-    for where, s in _strings(args):
-        names = [n for _, n in _include_names([s.encode("utf-8", "replace")])] if "\n" in s.strip() else [s]
+    for where, key, s in _strings(args):
+        if "\n" in s.strip() or "\r" in s.strip():
+            text = s.replace("\r\n", "\n").replace("\r", "\n")
+            names = [n for _, n in (*_include_names([text.encode("utf-8", "replace")]), *_yaml_names(text))]
+        else:
+            names = [] if _LABEL_KEYS.search(key) else [s]
         bad += [f"{where} = {n.strip()}" for n in names if escapes(n)]
     return bad
 
@@ -145,13 +208,17 @@ def outside_args(args: dict) -> list[str]:
 def _blocks(fh, size: int = 4 << 20):
     """파일을 줄 끝에 맞춘 덩어리로 — 큰 덱을 메모리에 담지 않고, 덩어리마다 GIL 을 놓아 이벤트 루프를 막지 않는다."""
     while buf := fh.read(size):
-        yield buf if buf.endswith(b"\n") else buf + fh.readline(1 << 20)
+        while not buf.endswith(b"\n") and (more := fh.readline(size)):
+            buf += more
+            if len(buf) > _MAX_TEXT:            # 줄바꿈이 없는 파일
+                raise _TooMuch
+        yield buf
 
 
 def _include_names(blocks):
-    """덱 바이트에서 `*INCLUDE` 계열 카드의 (카드, 이름) — 이름 줄의 ` +` 이음 · `$` 주석은 바이너리의 규칙 그대로이고, `*END` 뒤와
-    들여쓴 카드 · `_TRANSFORM` 의 뒤 줄까지 넓게 본다(넓게 보는 쪽이 안전하다)."""
-    card, held = None, ""
+    """덱 바이트에서 `*INCLUDE` 계열 카드의 (카드, 이름) — 이름 줄의 ` +` 이음(세 줄까지) · `$` 주석은 바이너리의 규칙 그대로이고
+    (`include_closure::namesFrom`), `*END` 뒤와 들여쓴 카드 · `_TRANSFORM` 의 뒤 줄까지 넓게 본다(넓게 보는 쪽이 안전하다)."""
+    card, held, joins = None, "", 0
     for buf in blocks:
         pos, n = 0, len(buf)
         while pos < n:
@@ -172,65 +239,113 @@ def _include_names(blocks):
             if line[:1] == b"*" and line[1:2].isalpha():      # 다음 키워드 — 이 줄부터 다시 본다
                 if held:
                     yield card, held
-                card, held = None, ""
+                card, held, joins = None, "", 0
                 continue
             pos = end + 1
             t = line.strip().decode("utf-8", "replace")
-            if t.endswith(" +"):
-                held += t[:-2]
-            elif t and (held or not t.startswith("$")):
+            if not joins and (not t or t.startswith("$")):
+                continue
+            if t.endswith(" +") and joins < 2:
+                held, joins = held + t[:-2], joins + 1
+            else:
                 yield card, held + t
-                held = ""
+                held, joins = "", 0
     if card and held:
         yield card, held
 
 
-def _names_in(path: Path) -> list[tuple[str, str]]:
-    """파일 하나가 가리키는 (자리, 이름) — 덱이면 `*INCLUDE` 이름, JSON 이면 `file` 칸."""
-    if path.suffix.lower() == ".json":
-        try:
-            doc = json.loads(path.read_bytes().decode("utf-8-sig"))
-        except (ValueError, RecursionError):
-            return []
-        return [(w, s) for w, s in _strings(doc) if w.rsplit(".", 1)[-1] == "file"]
+def _names_in(path: Path, key: str):
+    """파일 하나가 가리키는 (자리, 이름) — 덱의 `*INCLUDE` 이름, YAML(assemble battery 의 `config` 등)의 칸 값, JSON 의 파일 칸."""
     with path.open("rb") as fh:
-        return list(_include_names(_blocks(fh)))
+        head = fh.read(4096).lstrip(b"\xef\xbb\xbf \t\r\n")
+        fh.seek(0)
+        yield from _include_names(_blocks(fh))
+        ext = path.suffix.lower()
+        is_yaml = ext in (".yaml", ".yml") or key == "config"
+        if not is_yaml and ext != ".json" and head[:1] not in (b"{", b"["):
+            return
+        if path.stat().st_size > _MAX_TEXT:
+            raise _TooMuch
+        fh.seek(0)
+        raw = fh.read()
+    if is_yaml:
+        yield from _yaml_names(raw.decode("utf-8-sig", "replace"))
+    else:
+        for m in _JSON_FILE.finditer(raw):
+            try:
+                yield json.loads(m[1]), json.loads(m[2], strict=False)
+            except ValueError:
+                yield "JSON", m[2][1:-1].decode("utf-8", "replace")
+
+
+def _walk(root: str, top: str, key: str, parsed: dict, look) -> list[str]:
+    """`top` 에서 시작해 인클루드 닫힘을 따라가며 세션 밖을 가리키는 자리를 모은다.
+
+    상대 이름은 바이너리의 규칙대로(`include_closure::resolvePath`) **주 덱의 폴더**에서 풀고, 경로 없는 이름은 `*INCLUDE_PATH` 폴더에서도
+    찾는다. 그 폴더가 이름보다 뒤에 나와도 앞의 이름을 다시 찾는다 — 어느 차례로 읽어도 빠지지 않게."""
+    base = posixpath.dirname(top)
+    bad: list[str] = []
+    dirs: list[str] = []
+    bare: list[tuple[str, str]] = []           # 경로 없는 이름과 그 칸
+    todo, seen = [(top, key)], set()
+    while todo:
+        rel, key = todo.pop()
+        real = os.path.realpath(os.path.join(root, rel))
+        me = (real, key == "config")           # 같은 파일이라도 `config` 칸이 가리키면 YAML 로도 읽는다
+        if me in seen or not os.path.isfile(real):
+            continue
+        seen.add(me)
+        if not real.startswith(root + os.sep):             # 세션 안에 놓인 링크가 밖을 가리킨다
+            bad.append(f"{rel} → 세션 밖 파일로 이어지는 링크")
+            continue
+        if me not in parsed:
+            parsed[me] = []
+            try:
+                for pair in _names_in(Path(real), key):
+                    look()
+                    parsed[me].append(pair)
+            except OSError:
+                pass
+        for card, name in parsed[me]:
+            if escapes(name, base):
+                bad.append(f"{os.path.relpath(real, root)} → {name[:200]} ({card})")
+                continue
+            if card.startswith("*INCLUDE_PATH"):
+                dirs.append(posixpath.join(base, name))
+                spots = [(dirs[-1], *b) for b in bare]
+            else:
+                spots = [(base, name, card)]
+                if "/" not in name:
+                    bare.append((name, card))
+                    spots += [(d, name, card) for d in dirs]
+            for d, n, c in spots:
+                look()
+                if os.path.isfile(os.path.join(root, d, n)):
+                    todo.append((posixpath.join(d, n), c))
+    return bad
 
 
 def outside_refs(root: Path, args: dict) -> list[str]:
-    """인자가 가리키는 세션 파일(과 그 인클루드 닫힘)이 세션 밖을 가리키는 자리 — 「파일 → 이름(카드)」 목록.
+    """인자가 가리키는 세션 파일(과 그 인클루드 닫힘)이 세션 밖을 가리키는 자리 — 「파일 → 이름(카드)」 목록."""
+    left = _MAX_LOOKS
 
-    상대 이름은 LS-DYNA · 바이너리와 같이 **주 덱의 폴더**에서 풀고, `*INCLUDE_PATH` 폴더와 그 파일의 폴더에서도 찾는다."""
-    root = root.resolve()
+    def look():
+        nonlocal left
+        left -= 1
+        if left < 0:
+            raise _TooMuch
+
     bad: list[str] = []
-    seen: set[tuple[Path, str]] = set()
-    for _, s in _strings(args):
-        if "\n" in s or escapes(s):
-            continue
-        top = posixpath.normpath(s.strip())
-        base = posixpath.dirname(top)
-        dirs: list[str] = []
-        todo = [root / top]
-        while todo:
-            p = todo.pop()
-            try:
-                real = p.resolve()
-                if (real, base) in seen or not real.is_file():
-                    continue
-                seen.add((real, base))
-                if root not in real.parents:             # 세션 안에 놓인 링크가 밖을 가리킨다
-                    bad.append(f"{top} → 세션 밖 파일로 이어지는 링크")
-                    continue
-                names = _names_in(real)
-            except (OSError, ValueError):                # 못 여는 이름(너무 길다 · NUL)은 바이너리도 못 연다
-                continue
-            for card, name in names:
-                if escapes(name, base):
-                    bad.append(f"{real.relative_to(root).as_posix()} → {name[:200]} ({card})")
-                elif card.startswith("*INCLUDE_PATH"):
-                    dirs.append(posixpath.join(base, name))
-                else:
-                    todo += [root / d / name for d in (base, *dirs, real.parent.relative_to(root).as_posix())]
+    parsed: dict[tuple, list] = {}
+    tops = {(posixpath.normpath(s.strip()), key == "config"): key for _, key, s in _strings(args)
+            if "\n" not in s and "\0" not in s and not escapes(s)}
+    for (top, _), key in tops.items():
+        try:
+            bad += _walk(os.path.realpath(root), top, key, parsed, look)
+        except _TooMuch:
+            if not kernel_abi():
+                bad.append(f"{top} → 인클루드가 너무 많거나 파일이 너무 커서 다 살피지 못했습니다")
+            break
     return bad
 
 
@@ -245,3 +360,8 @@ def refusal(root: Path, args: dict) -> str | None:
         return ("덱이 세션 폴더 밖의 파일을 가리킵니다: " + "; ".join(bad[:5]) + more
                 + f" — {RULE}. 덱의 *INCLUDE 도 그 이름으로 고치십시오.")
     return None
+
+
+def one_reason(text: str) -> str:
+    """바이너리가 못 읽은 인클루드의 까닭을 하나로 — 「없다」 와 「열 수 없다」 를 가르면 세션 밖에 그 파일이 있는지를 알려 준다."""
+    return text.replace("열 수 없", "없")

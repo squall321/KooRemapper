@@ -239,6 +239,8 @@ def _run_blocking(job_id: str, argv: list[str], cwd: Path, out_path: Path, err_p
     launcher = settings.job_launcher
     env = confine.clean_env()
     with confine.private_tmp() as tmp, out_path.open("w") as out, err_path.open("w") as err:
+        if job_id in _CANCELED or _stop.is_set():       # 경로 검사 · 목록 훑기를 하는 사이에 취소 · 종료가 왔다 — 띄우지 않는다
+            return -signal.SIGTERM
         cmd = confine.command(argv, tmp=tmp, rw=[cwd])
         if launcher:
             # 실행기가 노드를 골라 같은 이미지 · 같은 cwd 로 원래 명령을 띄운다. 앱은 노드를 모른다.
@@ -252,6 +254,8 @@ def _run_blocking(job_id: str, argv: list[str], cwd: Path, out_path: Path, err_p
             cmd, cwd=str(cwd), env=env, stdin=subprocess.DEVNULL, stdout=out, stderr=err, text=True, start_new_session=True
         )
         _running[job_id] = proc
+        if job_id in _CANCELED or _stop.is_set():       # 위에서 본 뒤 등록하기 전에 왔다 — 그쪽은 이 자식을 못 보았다
+            _kill_proc_group(proc, signal.SIGTERM)
         try:
             return proc.wait(timeout=settings.job_timeout_sec)
         except subprocess.TimeoutExpired:
@@ -762,7 +766,8 @@ async def _execute(job_id: str) -> None:
         # 접수 때 본 것을 돌리기 직전에 한 번 더 본다 — 그사이 파일이 바뀌었거나, 접수를 거치지 않은 잡(자동 반입)일 수 있다.
         refused = await asyncio.to_thread(confine.refusal, work_dir, job.args or {})
         if refused:
-            job.status = "failed"
+            job.status = "canceled" if job_id in _CANCELED else "failed"
+            _CANCELED.discard(job_id)
             job.error_summary = refused
             job.finished_at = func.clock_timestamp()
             await db.commit()

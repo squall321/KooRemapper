@@ -51,6 +51,8 @@ async def lifespan(app: FastAPI):
         )
     if not confine.kernel_abi():
         logger.warning("이 커널에는 Landlock 이 없습니다 — 작업 프로그램을 세션 폴더에 가두는 것이 경로 검사뿐입니다(runner/confine.py)")
+    if n := await asyncio.to_thread(confine.sweep_tmp):
+        logger.info("끝나지 못한 작업의 임시 폴더 %d개를 치웠습니다", n)
     from app.worker.runner_loop import start_worker, stop_worker
 
     # git 으로 들어온 씨앗(platform/recipes/*)과 데이터 뿌리에 내보낸 등록 레시피를 DB 에 없으면 넣는다 — 배포 없이 다른 박스에서도 뜬다.
