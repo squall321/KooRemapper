@@ -28,6 +28,14 @@
 - [ ] `merge_cc` 의 0.4 : 0.6 이 준 집전체 두께를 따르지 않는다.
 
 그 밖
+- [ ] `extract_surface` 의 `face: top` · `bottom` 이 0.001 도만 기울어도 옆면을 넣는다. 문턱 없이 부호만 본다(8 장이어야 할 셸이 20 장).
+- [ ] 이미 2차인 파트 옆의 1차 파트를 `refine` 하면 맞닿은 면의 중간절점이 두 벌이 된다(2차로 올릴 때의 같은 결함은 이 판에서 고친다).
+- [ ] ELFORM -1 · -2 파트의 `restack` 이 새 층에 ELFORM 1 을 적는다. ELFORM 2 는 물려준다.
+- [ ] `update`(dynain 좌표)가 `_ORTHO` 요소를 돌려도 A · D 는 그대로다. `squeeze` · `bend` · `warpage` · `indent` · `applyfold` 는 돌린다.
+- [ ] `disconnect full` 뒤의 `elform` 이 「changed to 1」 이라 말하지만 섹션은 PERI 48 그대로다. 파트 하나만 고르면 그 파트만 솔리드 섹션으로 되돌아간다.
+- [ ] 한 `assemble` 에 `database` 를 두 번 적으면 `*DATABASE` 카드가 두 벌 나간다.
+- [ ] `matdb` 의 `match_part` 가 서른 칸보다 짧은 `*PART` 줄(왼쪽 맞춤 · 쉼표)을 건너뛰고 「No DB match」 라고 틀린 까닭을 댄다.
+- [ ] 같은 셸에 응력을 두 번 짓는 `wrap` · `formstrain` · `indent` 는 한 번에와 두 걸음의 응력 카드 수가 다르다(16 대 24). 어느 쪽이 맞는지 정한다.
 - [ ] `*NODE_TRANSFORM` · `*NODE_SCALAR` · `*NODE_RIGID_SURFACE` 가 첫 `*NODE` 보다 앞에 있으면 `assemble` 이 새 절점을 그 블록 아래에 적는다(`refine` · `disconnect`). 말뭉치 310 덱에는 없다.
 - [ ] 파트를 적지 않은 `elform 19` · `20` 이 보통 파트를 모두 응집 요소로 바꾼다. 막을지 정한다.
 - [ ] `implicit` 의 `dctol` · `dt0`, `relax` 의 `drtol` 에 음수를 주면 기본값을 쓴다.
@@ -48,6 +56,9 @@
 - [ ] 고정 칸 재질 카드 뒤의 글에 쉼표가 있으면 정본 `deckscan::cardFields` 가 그 줄을 자유 형식으로 본다. 쓰는 op 이 많아 따로 한다.
 - [ ] 도움말 `squeeze` 의 「BOM 이 붙으면 rc 1」 과 카탈로그 `wrap` 의 첫 주의는 사실과 다르다.
 - [ ] `examples/squeeze/squeeze_guide.docx` 가 낡았다. 만드는 스크립트는 고쳤고 python-docx 가 있는 자리에서 다시 낸다.
+
+- [ ] `matdb` 가 아무 파트도 쓰지 않는 재질을 글 없이 지운다. 풀이에는 영향이 없다.
+- [ ] 나눠 쓰는 쉼표 `*SECTION` 을 갈라야 하는 op 은 rc 1 이다. 쉼표 줄로 사본을 쓰는 것은 짓지 않았다.
 
 ## 3. 코드와 시험
 
