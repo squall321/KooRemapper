@@ -72,7 +72,7 @@ LISTS = {
     "iga": ("targets", [{"target_pid": 1, "element_size": 1.0, "bbox_scale": 1.1, "pr": 2}, {"target_pid": 3, "element_size": 2.0, "ir": 0, "ps": 2}], {}, True),
     "restack": ("layers", [{"thickness": 0.4, "num_elements": 2, "title": "LA", "material_card": CARD, "element_type": "solid"},
                            {"thickness": 0.6, "num_elements": 1, "title": "LB", "material_card": CARD2, "pid": 77}], {"target_pid": 2, "direction": "z"}, True),
-    "matdb": ("materials", [{"match": "SUS304", "mid": 1, "mat_type": "MAT_ELASTIC"}, {"match_part": "PART3", "match": "Al6061", "thermal": "true"}], {}, True),
+    "matdb": ("materials", [{"match": "SUS304", "mid": 1, "mat_type": "MAT_RIGID"}, {"match_part": "PART3", "match": "Al6061", "thermal": "true"}], {}, True),
     "matswap": ("swaps", [{"bundle": "b1.k", "pid": 1}, {"bundle": "b2.k", "mids": "[2, 3]"}], {}, False),
     "load": ("loads", [{"part": 3, "mode": "pressure", "value": 2.0, "select": "direction", "direction": UP, "angle": 30, "curve": ["[0, 0]", "[0.1, 1]"]},
                        {"part": 1, "mode": "force", "value": 5.0, "select": "direction", "direction": DOWN, "curve": ["[0, 0]", "[0.2, 3]"]}], {}, True),
@@ -166,7 +166,9 @@ def main():
         forms = [("%d 칸 돌림" % r, yaml(turn(cfg, r))) for r in range(1, widest(cfg))]
         forms += [("사전순", yaml(order(cfg, sorted))), ("길이 다음 바이트순", yaml(order(cfg, lambda k: sorted(k, key=lambda s: (len(s), s))))),
                   ("거꾸로", yaml(order(cfg, lambda k: k[::-1]))), ("대시가 키와 같은 열", yaml(cfg, own=True)), ("대시만 있는 줄", yaml(cfg, bare=True)),
+                  ("대시만 있는 줄 다음에 빈 줄 · 주석", [y for x in yaml(cfg, bare=True) for y in ([x, "", "# pid: 9"] if x.strip() == "-" else [x])]),
                   ("거꾸로 · 대시만", yaml(order(cfg, lambda k: k[::-1]), bare=True)), ("같은 열 · 대시만", yaml(cfg, own=True, bare=True))]
+        forms += [("대시만 있는 줄 · %d 칸 돌림" % r, yaml(turn(cfg, r), bare=True)) for r in range(1, widest(cfg))]
         for f, lines in forms:
             r = run(op, lines)
             check("%s — %s" % (name, f), r[:2] == base[:2], "rc %d → %d · %s" % (base[0], r[0], r[2]))
@@ -193,9 +195,21 @@ def main():
             {"action": "convert", "contact_index": 0, "slave_to": "segment", "master_to": "segment", "facing": "true", "tolerance": 0.1, "normal_angle": 45},
             {"action": "modify", "contact_index": 0, "friction": 0.4, "soft": 1}]})
 
+        cv = ["model: m.k", "output: o.k", "contacts:", "  - action: convert", "    contact_index: 0", "    slave_to: segment", "    master_to: segment"]
+        a, z, off = [run("contact", cv + x) for x in (["    facing: true"], ["    slave:", "      pid: 1", "    facing: true"], [])]
+        check("convert 의 facing 은 slave 묶음 뒤에 와도 항목의 것이다", a[:2] == z[:2] and a[0] == 0 and a[1] != off[1], z[2])
+        side = ["{ pid: 1, as_segment: true, facing: true }", "{ pid: 2, as_segment: true, facing: true }"]
+        a, z = [run("contact", ["model: m.k", "output: o.k", "contacts:", "  - action: create", "    type: tied"] + x) for x in
+                (["    slave: " + side[0], "    master: " + side[1]], ["    slave:", "      facing: true", "      pid: 1", "      as_segment: true", "    master:", "      pid: 2", "      as_segment: true", "      facing: true"])]
+        off = run("contact", ["model: m.k", "output: o.k", "contacts:", "  - action: create", "    type: tied"] + [("    slave: " if i == 0 else "    master: ") + x.replace(", facing: true", "") for i, x in enumerate(side)])
+        check("create 의 slave · master 아래 facing 은 그 면의 것이다", a[:2] == z[:2] and a[0] == 0 and a[1] != off[1], z[2])
+
         print("\n== 대시와 키 사이가 한 칸 · 카드 글 안의 줄 ==")
         r = run("boundary", ["model: m.k", "output: o.k", "boundaries:", "  -", "   part: 1", "   dof: xyz"])
         check("대시보다 한 칸만 들여 쓴 키는 rc 1 과 줄 번호", r[0] == 1 and "5번째 줄" in r[2] and "o.k" not in r[1], r[2])
+        two = {"base_model": "m.k", "output": "o.k", "operations": [{"type": "elform", "target_elform": 2, "target_pid": 1}, {"target_elform": 3, "target_pid": 2, "type": "elform"}]}
+        a, z = run("assemble", yaml(two)), run("assemble", [y for x in yaml(two) for y in ([x] if not x.startswith("  -") else ["# type: bend", x])])
+        check("맨 앞 열의 주석이 낀 operations — 뒤 항목의 type 이 첫 키가 아니어도 같다", a[:2] == z[:2] and a[0] == 0 and "o.k" in a[1], z[2])
         off = dict(ITEMS["offset"])
         off["material_card"] = CARD + "\n$ type: hex20\n-\n$ x: 1"
         lines = yaml({"model": "m.k", "output": "o.k", "operations": [{"thickness": off.pop("thickness"), **off}]})

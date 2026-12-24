@@ -168,7 +168,7 @@ static mg_Config mg_parseConfig(const std::string& yamlFile, ConsoleOutput& cons
     //   하나로 합쳐졌고(rc 0 — 플랫폼은 키를 이름 차례로 담는다), pids 가 없는 묶음은 말없이 버렸다
     int groupNo = 0;        // 지금 묶음의 순번(1부터)
     bool inGroup = false;
-    int dashCol = -1, keyCol = -1;   // 묶음 대시의 열 · 묶음 키의 열 — 이보다 깊은 줄은 모르는 키의 하위 값이다
+    int dashCol = -1, keyCol = -1;   // 묶음 대시의 열 · 묶음 키의 열 — 이보다 깊은 줄은 모르는 키의 하위 값이다(대시만 있는 줄은 앞단이 키 줄과 합쳐 준다)
     auto closeGroup = [&]() {
         if (!inGroup) return;
         inGroup = false;
@@ -220,9 +220,8 @@ static mg_Config mg_parseConfig(const std::string& yamlFile, ConsoleOutput& cons
                     const std::string content = mg_trim(trimmed.substr(1));
                     keyCol = content.empty() || content[0] == '#' ? -1 : indent + (int)trimmed.find_first_not_of(' ', 1);
                     if (keyCol >= 0) groupKey(content);
-                } else if (!dash) {
-                    if (keyCol < 0) keyCol = indent;   // 대시만 있던 묶음의 첫 키
-                    if (indent <= keyCol) groupKey(trimmed);
+                } else if (!dash && indent <= keyCol) {
+                    groupKey(trimmed);
                 }
                 continue;
             }

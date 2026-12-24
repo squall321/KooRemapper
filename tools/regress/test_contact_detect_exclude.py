@@ -105,6 +105,9 @@ def main():
         check("X-4 다 빼면 쌍이 없다 · rc 0", run(["exclude: [BASE, MID, TOP, LID]"])[0] == 0 and not pairs(run(["exclude: [BASE, MID, TOP, LID]"])[1]))
         q = ["slave: { pid: 1 }", "master: { pid: 2 }"]
         check("X-3 slave · master 를 짚었으면 그 쌍이다(exclude 는 보지 않는다)", run(q + ["exclude: [LID]"])[1] == run(q)[1] and len(pairs(run(q)[1])) == 1, run(q)[2])
+        q = ["slave: { pids: [1, 2] }", "master: { pids: [3] }"]
+        check("X-3 pids 목록으로 짚어도 같다", run(q + ["exclude: [LID]"])[1] == run(q)[1] and len(pairs(run(q)[1])) == 1, run(q)[2])
+        check("X-3 아무것도 적지 않으면 전처럼 쌍이 없다", run([])[0] == 0 and not pairs(run([])[1]), run([])[2])
         check("X-3 include 와 함께면 고른 파트와 남은 이웃 전부", len(pairs(run(["include: [TOP]", "exclude: [LID]"])[1])) == 1 and len(pairs(run(["include: [TOP]"])[1])) == 2)
     finally:
         shutil.rmtree(d, ignore_errors=True)

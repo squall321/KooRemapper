@@ -475,13 +475,13 @@ inline bool foldScalarList(const std::vector<std::string>& lines, size_t at, int
 }
 
 // ★operations 항목의 `type` 을 대시 줄로 올린다(2026-12-23) — 매핑의 키 차례는 뜻이 없는데 리더들은 항목의 첫 줄에서 op 을 정한다. assemble 은 `type` 이
-//   첫 키가 아니면 rc 1 이었고 단독 indent 는 `shape:` 뒤의 `type` 을 모양 이름으로 읽었다. raw 는 줄째 둔 카드 블록의 내용 줄(구조로 보지 않는다)
-inline void typeFirst(std::vector<std::string>& out, std::vector<int>& lineOf, std::vector<char>& raw) {
+//   첫 키가 아니면 rc 1 이었고 단독 indent 는 `shape:` 뒤의 `type` 을 모양 이름으로 읽었다. 줄째 둔 카드 블록의 내용은 항목의 키보다 깊어 걸리지 않는다
+inline void typeFirst(std::vector<std::string>& out, std::vector<int>& lineOf) {
     int opsCol = -1, dash = -1;      // operations 키의 열 · 항목 대시의 열
     size_t item = 0;                 // 지금 항목의 첫 줄
     int keyCol = -1;                 // 그 항목 키의 열(-1 = 볼 것 없음)
     for (size_t k = 0; k < out.size(); ++k) {
-        if (raw[k] || blankLine(out[k])) continue;
+        if (blankLine(out[k])) continue;
         const LineShape s = shapeOf(out[k]);
         if (out[k][(size_t)s.indent] == '#') continue;
         if (opsCol >= 0 && s.indent <= opsCol) { opsCol = dash = keyCol = -1; }
@@ -500,7 +500,6 @@ inline void typeFirst(std::vector<std::string>& out, std::vector<int>& lineOf, s
         out[item].replace(0, (size_t)keyCol, std::string((size_t)keyCol, ' '));
         std::rotate(out.begin() + item, out.begin() + k, out.begin() + k + 1);
         std::rotate(lineOf.begin() + item, lineOf.begin() + k, lineOf.begin() + k + 1);
-        std::rotate(raw.begin() + item, raw.begin() + k, raw.begin() + k + 1);
         out[item] = head;
         keyCol = -1;
     }
@@ -528,7 +527,6 @@ inline bool yamlLogicalLines(const std::vector<std::string>& lines, std::vector<
     //   matdb 는 그 항목을 버리고 rc 0 이었다. bareAt 은 대시를 옮겨 적을 줄, bareCol 은 그 열
     size_t bareAt = std::string::npos;
     int bareCol = -1;
-    std::vector<char> raw;   // 줄째 둔 카드 블록의 내용 줄
     auto keepKey = [&](const std::string& k) {
         for (const auto& kk : keepBlockKeys)
             if (k == kk) return true;
@@ -662,8 +660,6 @@ inline bool yamlLogicalLines(const std::vector<std::string>& lines, std::vector<
                 for (size_t k = i; k <= last; ++k) {
                     out.push_back(blankLine(lines[k]) ? lines[k] : pad + (k == i ? ln : lines[k]));
                     lineOf.push_back((int)k + 1);
-                    raw.resize(out.size(), 0);
-                    raw.back() = k > i;
                 }
                 i = last;
                 continue;
@@ -759,8 +755,7 @@ inline bool yamlLogicalLines(const std::vector<std::string>& lines, std::vector<
         lineOf.push_back((int)i + 1);
         i = endLine;
     }
-    raw.resize(out.size(), 0);
-    typeFirst(out, lineOf, raw);
+    typeFirst(out, lineOf);
     return true;
 }
 

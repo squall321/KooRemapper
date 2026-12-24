@@ -7853,17 +7853,14 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
                     solidOption = kw != "*ELEMENT_SOLID";
                 }
                 // 옵션 블록의 카드가 모두 떠나면(지웠거나 차수를 바꾸며 옵션을 떼어 끝에 쓴다) 그 키워드 줄도 쓰지 않는다 — 카드 없는 옵션 줄이 남았다(2026-12-23).
-                //   원문에 카드가 없던 줄 · 카드 경계를 모르는 줄이 든 블록은 그대로 둔다
+                //   원문에 카드가 없던 줄과 카드 경계를 모르는 옵션의 블록(카드로 세지 않는다)은 그대로 둔다
                 if (solidOption) {
                     size_t cards = 0, j = i + 1;
                     bool stays = false;
                     for (; j < nRaw && !deckscan::isKeywordLine(rawLines_[j]) && !stays; ++j) {
-                        if (eidx.owner[j] == static_cast<int>(j) && !eidx.opaque[j]) {
-                            ++cards;
-                            stays = !removedElementIds_.count(eidx.eidOf[j]) && !leavesOptionBlock(eidx.eidOf[j]);
-                        } else if (eidx.owner[j] < 0 || eidx.opaque[j]) {
-                            stays = !isCommentLine(rawLines_[j]) && rawLines_[j].find_first_not_of(" \t\r") != std::string::npos;
-                        }
+                        if (eidx.owner[j] != static_cast<int>(j)) continue;
+                        ++cards;
+                        stays = !removedElementIds_.count(eidx.eidOf[j]) && !leavesOptionBlock(eidx.eidOf[j]);
                     }
                     if (cards > 0 && !stays) {
                         blankUntil = j;
@@ -11630,7 +11627,7 @@ bool ModelAssembler::applyElform(const ElformOperation& op) {
     };
     // ★2차 꼴이 없는 요소식의 파트에 2차 ELFORM(2026-12-23 · convert 와 같은 규칙) — 모든 파트면 그대로 두고 짚어 적었으면 rc 1. 사용자 정의(101 ~ 105)는
     //   아래가 전처럼 건너뛴다(F4-2)
-    std::map<int, std::string> keepWhy, keepUp;   // keepUp — 2차로 올리다 남긴 것(맞닿은 면의 중간절점을 말한다)
+    std::map<int, std::string> keepWhy;
     const bool named = op.targetPid > 0 || !op.targetPids.empty();
     for (int kind : {0, 1}) {
         const bool second = kind == 0 ? (targetElform == 16 || targetElform == 17 || targetElform == 23) : (targetElform == 23 || targetElform == 24);
@@ -11645,7 +11642,7 @@ bool ModelAssembler::applyElform(const ElformOperation& op) {
             if (cur < 101 || cur > 105) look.insert(pid);
         }
         if (second) {
-            if (!look.empty() && firstOrderOnlyRefused("elform", look, named, kind == 1, targetElform, keepUp)) return false;
+            if (!look.empty() && firstOrderOnlyRefused("elform", look, named, kind == 1, targetElform, keepWhy)) return false;
             continue;
         }
         // ★1차 요소식도 같다(2026-12-23) — 파트를 적지 않은 elform 2 가 응집 · ALE · 음향 · 2차원 셸 파트의 섹션까지 바꿔 접착층이 말없이 보통 솔리드가 됐다.
@@ -11657,7 +11654,6 @@ bool ModelAssembler::applyElform(const ElformOperation& op) {
             if (const std::string f = ma_specialFamily(ef, kind == 1); !f.empty() && f != ma_specialFamily(targetElform, kind == 1))
                 keepWhy[pid] = f + "이다 — 파트를 적지 않은 elform 은 갈래가 다른 요소식으로 바꾸지 않는다. 바꿀 뜻이면 그 파트를 target_pid(s) 로 적으십시오";
     }
-    keepWhy.insert(keepUp.begin(), keepUp.end());
     for (int pid : cardless)
         skip(pid, inclPart.count(pid) ? "*PART 카드가 인클루드 「" + inclPart.at(pid) + "」 안에 있다" : std::string("*PART 카드에서 섹션 번호를 읽지 못했다(*PART_COMPOSITE 이거나 카드가 없다)"));
     for (int pid : targetParts) {
@@ -11896,7 +11892,7 @@ bool ModelAssembler::applyElform(const ElformOperation& op) {
         if (v.size() > 8) pl += " …";
         infoMessages.push_back("  [WARN] elform: 파트 " + std::to_string(v.size()) + " 개(PID " + pl + ")는 섹션을 그대로 두고 건너뛰었다 — " + why);
     }
-    warnLooseMidNodes("elform", keepUp);
+    warnLooseMidNodes("elform", keepWhy);
     // 끝 글 — 종류마다 바꾼 파트 수(바꾼 파트가 없어도 rc 0 · G1-1 바탕 3)
     infoMessages.push_back("  ELFORM: changed to " + tv + " — *SECTION_SOLID " + std::to_string(changed[0]) + " part(s), *SECTION_SHELL " +
                            std::to_string(changed[1]) + " part(s), *SECTION_TSHELL " + std::to_string(changed[2]) + " part(s)");
@@ -25587,8 +25583,7 @@ bool ModelAssembler::applyMerge(const MergeOperation& op) {
         const std::unordered_set<int> want(op.pids.begin(), op.pids.end());
         mergeshape::Tally second;
         for (const auto& [eid, e] : baseMesh_.elements) {
-            if (!want.count(e.partId) || removedElementIds_.count(eid) || baseMesh_.thickShellIds.count(eid) || e.type == ElementType::QUAD4 ||
-                e.type == ElementType::TET4 || e.type == ElementType::TET10) continue;
+            if (!want.count(e.partId) || removedElementIds_.count(eid) || e.type == ElementType::TET10) continue;
             if (hex20Elements_.count(eid) || (baseMesh_.allNodesOf(eid) && !downgradeElementIds_.count(eid))) second.add(eid, e.partId);
         }
         if (second.n > 0) { errorMessage_ = "merge: " + mergeshape::secondOrderWhy(second); return false; }

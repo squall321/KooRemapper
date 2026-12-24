@@ -125,7 +125,6 @@ int runContact(const std::string& yamlFile, ConsoleOutput& console) {
         ContactAction curAction;
         bool hasAction = false;
         std::string currentSide;  // "slave" or "master"
-        int sideCol = 0;          // 그 slave · master 키의 열
         // 'include:'/'exclude:' 뒤에 오는 블록 리스트(- 항목)를 담을 자리 (없으면 nullptr)
         std::vector<std::string>* pendingKeyList = nullptr;
         // slave:/master: 밑 'pids:' 뒤에 오는 블록 리스트(- 1 항목)를 담을 자리 (없으면 nullptr).
@@ -298,7 +297,6 @@ int runContact(const std::string& yamlFile, ConsoleOutput& console) {
                 itemStart = true;
             }
 
-            const int col = indent + (itemStart ? (int)raw.find_first_not_of(' ', (size_t)indent + 1) - indent : 0);   // 키의 열
             size_t colon = t.find(':');
             if (colon == std::string::npos) continue;
             std::string key = kw_trim(t.substr(0, colon));
@@ -332,10 +330,9 @@ int runContact(const std::string& yamlFile, ConsoleOutput& console) {
             }
             if (key == "slave_to") { curAction.slaveTo = val; continue; }
             if (key == "master_to") { curAction.masterTo = val; continue; }
-            // convert 의 facing — 항목 자리의 것이면 action 보다 먼저 와도 읽는다(2026-12-23 — 전엔 그 뒤에 온 것만 읽어 거르지 않은 면이 전부 들어갔다 · rc 0)
-            if (key == "facing" && (currentSide.empty() || col <= sideCol)) {
-                curAction.convertFacing = (val=="true"||val=="yes"||val=="1");
-                if (currentSide.empty()) continue;
+            // convert 의 facing — action 보다 먼저 와도 읽는다(2026-12-23 — 전엔 그 뒤에 온 것만 읽어 거르지 않은 면이 전부 들어갔다 · rc 0)
+            if (key == "facing" && (currentSide.empty() || curAction.action == "convert")) {
+                curAction.convertFacing = (val=="true"||val=="yes"||val=="1"); continue;
             }
             // 카드 칸 숫자 — 표(`kNumKeys`)로 한 번에. 못 읽으면 rc 1(조용히 버리지 않는다).
             {
@@ -407,7 +404,6 @@ int runContact(const std::string& yamlFile, ConsoleOutput& console) {
             // slave:/master: can be inline { pid: N } or multiline
             if (key == "slave" || key == "master") {
                 currentSide = key;
-                sideCol = col;
                 ContactAction::Side& side = (key == "slave") ? curAction.slave : curAction.master;
                 // Check for inline: { pid: 1, as_segment: true }
                 if (val.find('{') != std::string::npos) {

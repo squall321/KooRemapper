@@ -113,6 +113,33 @@ def main():
                   len(s) == 3 and not any(v[0] in (1, 2) for v in s.values()), err(r))
         check("이웃만 20 절점 — 다섯 길의 솔리드가 같다", len({str(sorted(v.items())) for v in got.values()}) == 1, got)
 
+        # ── 2차로 보지 않는 것 · 카드의 0 ──
+        pad, on = [], False
+        for l in lin.splitlines():
+            on = l == "*ELEMENT_SOLID" if l[:1] == "*" else on
+            pad += [l[:16], l[16:] + I8(0, 0)] if on and l[:1] != "*" else [l]
+        pad = "\n".join(pad) + "\n"
+        ref = solids(asm(lin, MG([1, 2]))[2])
+        for tag, r in (("assemble", asm(pad, MG([1, 2]))), ("단독", solo(pad, [1, 2]))):
+            s = solids(r[2])
+            check("열 칸 줄의 8 절점 카드(뒤 두 칸이 0)는 1차다 — %s 가 rc 0" % tag, r[0] == 0 and {e: (v[0], v[1][:8]) for e, v in s.items()} == ref, err(r))
+        up, n = [], 0
+        for l in asm(lin, UP(None))[2].splitlines():
+            n = 0 if l[:1] == "*" else n + 1
+            up.append(l if l[:1] == "*" or n % 3 or len(l) != 80 else l[:72] + I8(0))
+        up = "\n".join(up) + "\n"
+        for tag, src in (("_H20 꼴", up), ("옛 꼴", up.replace("*ELEMENT_SOLID_H20", "*ELEMENT_SOLID"))):
+            check("끝 절점이 0 인 20 절점 카드도 2차다 — %s 는 단독 · assemble 이 rc 1" % tag,
+                  src != asm(lin, UP(None))[2] and refused(asm(src, MG([1, 2])), "1 · 2") and refused(solo(src, [1, 2]), "1 · 2"), err(solo(src, [1, 2])))
+        q8 = lin.replace("*PART\nP1", "*ELEMENT_SHELL\n" + I8(50, 4, 1, 2, 3, 4, 2, 3, 4, 1) + "\n*PART\nP4\n" + I10(4, 4, 1) + "\n*SECTION_SHELL\n" + I10(4, 23) + "\n" +
+                         I10(*["0.1"] * 4) + "\n*PART\nP1", 1)
+        t10 = lin.replace("*PART\nP1", "*NODE\n" + "\n".join("%8d%16.4f%16.4f%16.4f" % (101 + i, *q) for i, q in enumerate(((5, 0, 0), (6, 0, 0), (5, 1, 0), (5, 0, 1), (5.5, 0, 0), (5.5, .5, 0),
+                          (5, .5, 0), (5.5, 0, .5), (5, .5, .5), (5, 0, .5)))) + "\n*ELEMENT_SOLID\n" + I8(50, 4) + "\n" + I8(*range(101, 111)) + "\n*PART\nP4\n" + I10(4, 4, 1) +
+                          "\n*SECTION_SOLID\n" + I10(4, 16) + "\n*PART\nP1", 1)
+        for kind, src in (("8 절점 셸", q8), ("10 절점 사면체", t10)):
+            for tag, r in (("assemble", asm(src, MG([1, 4]))), ("단독", solo(src, [1, 4]))):
+                check("%s 파트는 꼴 때문에 거절한다(1차로 내리라고 하지 않는다) — %s" % (kind, tag), r[0] == 1 and not r[2] and "PID 4" in r[1] and "2차 솔리드" not in r[1], err(r))
+
         # ── 1차로 내린 뒤 ──
         for tag, up in (("모든 파트가 20 절점", [1, 2, 3]), ("PID 2 만 20 절점", [2])):
             new = asm(lin, UP(up))[2]
