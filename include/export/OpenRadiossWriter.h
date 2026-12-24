@@ -218,6 +218,9 @@ private:
     int unitCurve();
     void materialNeeds(size_t b, Ledger& led);
     void materialBlanks(Ledger& led);
+    void rubber(size_t b, Ledger& led);
+    std::string rubberStops(size_t b) const;
+    void unitSpecimen(size_t b, size_t line, Ledger& led);
     void simplifiedRubber(size_t b, Ledger& led);
     void shellPressure(Ledger& led);
     void substitute(size_t b, const Material& k, Ledger& led);

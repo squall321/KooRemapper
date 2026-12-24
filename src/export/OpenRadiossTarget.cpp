@@ -1,7 +1,7 @@
 // OpenRadioss 대상 — starter 가 LS-DYNA 덱을 직접 읽는다. 읽히는 카드는 그대로 두고, 거절당하거나 말없이 버려지는 카드는 빼고(주석 한 줄), 다르게 읽히는 카드는 같은 뜻으로 고쳐 적은 .k 를 쓴다
 //
 // 근거는 rules/openradioss.inc(키워드) · rules/openradioss_fields.inc(칸)에 있다 — starter 0809b7b(2025-11-07) 를 말뭉치와 작은 덱으로 잰 것이다.
-// 여기서 하는 고쳐 쓰기는 스물둘이다. ⑤ · ⑥ · ⑯ ~ ⑲ · ㉒ 는 OpenRadiossRefs.cpp 에 있다. 카드의 &변수는 그 앞에서 값으로 바뀌어 있다(DeckParameters.cpp — 덱을 읽을 때).
+// 여기서 하는 고쳐 쓰기는 스물셋이다. ⑤ · ⑥ · ⑯ ~ ⑲ · ㉒ 는 OpenRadiossRefs.cpp 에 있다. 카드의 &변수는 그 앞에서 값으로 바뀌어 있다(DeckParameters.cpp — 덱을 읽을 때).
 //   ① 절점 · 요소 줄이 표준 칸에 안 맞으면 다시 적는다 — starter 는 어긋난 셸을 오류 없이 버리고(rc 0) 어긋난 좌표를 0 으로 읽는다.
 //      첫 절점과 겹친 삼각 셸(n1 n2 n3 n1)은 겹친 절점을 셋째 · 넷째로 돌린다(starter 오류 22). 10 절점 사면체의 N8 ~ N10 은 starter 가 읽는 차례로
 //      바꾼다 — 그대로면 중간절점이 다른 변에 붙어 rc 0 으로 질량이 30 % 줄었다(단위 사면체 · 재 봄)
@@ -37,6 +37,7 @@
 //   ⑳ *MAT_RIGID 의 CMO ±2 는 ±1 로 — 그대로면 구속이 통째로 사라진다. 접촉의 상대 쪽 두께(SBST)만 있으면 SFSAT 1.0 을 적는다 — 그래야 읽힌다
 //   ㉑ 늘 켜진 *BOUNDARY_SPC_…_BIRTH_DEATH 는 보통 구속으로 적는다(켜고 끄는 시각은 읽히지 않는다)
 //   ㉒ 곡선의 배율 · 옮김(SFA · SFO · OFFA · OFFO)은 점에 셈해 넣는다(plainCurves) — 곡선을 다시 짓는 재질에서 starter 가 그것을 잊는다
+//   ㉓ 시험 곡선으로 준 고무 — 027 은 시편 치수로 나눈 새 곡선을 물리고, PR 이 음수인 077 의 둘째 줄을 뺀다(rubber)
 #include "export/OpenRadiossWriter.h"
 
 #include "commands/contact_helpers.h"   // ct_parseContacts — 접촉 카드 자리의 정본
@@ -1117,12 +1118,124 @@ void OrWriter::unbreakable(size_t b, Ledger& led) {
     rewrites_.push_back(kw + " 를 " + name + " 로");
 }
 
-// 181 — 폼의 푸아송비 · 작은 KM · VISCO 0 의 점탄성 줄(재질 조사 w13/expmat — one/s181f · probe/p055 · convertmats.cxx:6527)
+namespace {
+// 0 이 아닌 칸의 이름과 값 — 「G 500.0 · SIGF 1.0」
+std::string listed(const std::vector<std::string>& f, std::initializer_list<std::pair<size_t, const char*>> names) {
+    std::string s;
+    for (const auto& [c, name] : names) if (realOf(f, c) != 0) s += (s.empty() ? "" : " · ") + std::string(name) + " " + deckscan::trim(f[c]);
+    return s;
+}
+}  // namespace
+
+// 077 가운데 starter 가 읽지 못하는 꼴 — 077_O 의 온도 곡선은 멈추고(179 · 3046), 077_H 의 THERML 은 곡선 번호를 상수로, 077_O 의 DATA 2 는 단축으로 읽는다(모두 재 봄, 2026-12-24)
+std::string OrWriter::rubberStops(size_t b) const {
+    const std::string kw = bare(B(b).keyword);
+    const bool ogden = kw == "*MAT_OGDEN_RUBBER";
+    if (!ogden && kw != "*MAT_HYPERELASTIC_RUBBER") return std::string();
+    const auto rows = cardsOf(b);
+    auto cells = [&](size_t r) { return r < rows.size() ? cut(b, rows[r]) : std::vector<std::string>(); };
+    const auto head = cells(0);
+    const long long n = intOf(head, 3);
+    const bool extra = realOf(head, 2) < 0;
+    const auto f = cells(extra ? 2 : 1), h = extra ? cells(1) : std::vector<std::string>();
+    if (ogden && n < 0) return "상수를 온도 곡선으로 준 꼴(N " + std::to_string(n) + ")은 starter 가 멈춘다(오류 179 · 3046)";
+    if (!ogden && n <= 0 && realOf(f, 6) != 0) return "상수를 온도 곡선으로 준 꼴(THERML " + deckscan::trim(f[6]) + ")은 starter 가 곡선 번호를 상수로 읽는다";
+    const double data = realOf(f, 4);
+    if (ogden && n > 0 && data != 0 && data != 1 && listed(h, {{1, ""}, {2, ""}, {3, ""}, {4, ""}}).empty())
+        return "단축이 아닌 시험(DATA " + deckscan::trim(f[4]) + ")의 곡선은 starter 가 단축으로 읽거나(2) 멈춘다(3 — 오류 882)";
+    return std::string();
+}
+
+// 0 인 시편 치수(SGL · SW · ST) — 곡선을 그대로 공칭 응력 – 변형률로 보고 1 을 적는다. 그대로면 181 · 183 은 강성이 수가 아닌 값이 되고 077 은 상수를 맞추지 못하거나 starter 가 돌아오지 않는다(재 봄)
+void OrWriter::unitSpecimen(size_t b, size_t line, Ledger& led) {
+    static const char* const names[] = {"SGL", "SW", "ST"};
+    const auto f = cut(b, line);
+    std::string zero;
+    bool below = false;
+    for (size_t c = 0; c < 3; ++c) {
+        below = below || realOf(f, c) < 0;
+        if (unread(f, c) || realOf(f, c) != 0) continue;
+        setCell(b, line, c, "1.0");
+        zero += (zero.empty() ? "" : " · ") + std::string(names[c]);
+    }
+    if (!zero.empty()) led.mark(static_cast<int>(b), Cls::Approx, "시편 치수(" + zero + ")가 0 이라 1.0 을 적었다 — 시험 곡선을 공칭 응력 – 공칭 변형률로 본다");
+    if (below) led.mark(static_cast<int>(b), Cls::Dropped, std::string(kDeckFault) + "시편 치수(SGL · SW · ST)가 음수다 — starter 가 시험 곡선을 읽지 못한다");
+}
+
+// 027 · 077 — 상수를 시험 곡선에서 구하는 꼴은 starter 도 곡선에 맞춘다(/MAT/LAW69). 다만 027 의 시편 치수, PR 이 음수인 077 의 둘째 줄, 077_O 의 점성, 077 의 이완 곡선은
+// 읽지 않고, 077_O 의 항이 여섯 쌍부터는 곡선과 딴판인 상수를 낸다(어긋남 200 ~ 700 %, 다섯까지는 1 % 아래 — 곡선 둘에 항 1 ~ 8 을 재 봄, 2026-12-24)
+void OrWriter::rubber(size_t b, Ledger& led) {
+    const int bi = static_cast<int>(b);
+    const std::string kw = bare(B(b).keyword);
+    const bool mooney = kw == "*MAT_MOONEY-RIVLIN_RUBBER", ogden = kw == "*MAT_OGDEN_RUBBER";
+    const auto rows = cardsOf(b);
+    auto cells = [&](size_t r) { return r < rows.size() ? cut(b, rows[r]) : std::vector<std::string>(); };
+    const auto head = cells(0);
+    size_t at = 1;                                     // 시편 치수나 상수의 줄
+    if (!mooney && realOf(head, 2) < 0 && rows.size() > 1) {
+        const std::string list = listed(cells(at), {{0, "TBHYS"}, {1, "LCBI"}, {2, "LCPL"}, {3, "WBI"}, {4, "WPL"}, {5, "D1"}, {6, "D2"}, {7, "D3"}});
+        setCell(b, rows[0], 2, deckscan::trim(head[2]).substr(1));
+        cutLines(b, {rows[at++]});
+        rewrites_.push_back(B(b).keyword + " " + std::to_string(intOf(head, 0)) + " 의 음수 PR 을 양수로 적고 둘째 줄을 뺌");
+        if (!list.empty()) led.mark(bi, Cls::Dropped, "PR 이 음수일 때의 둘째 줄은 starter 가 읽지 않는다 — " + list + (realOf(cells(1), 5) > 0 ? "(D1 대신 PR 로 부피 탄성 계수를 셈한다)" : ""));
+    }
+    const auto s = cells(at);
+    const bool fitted = mooney ? intOf(s, 3) != 0 : intOf(head, 3) > 0;
+    if (fitted) led.mark(bi, Cls::Approx, "상수는 starter 가 시험 곡선에 맞춘다(/MAT/LAW69) — LS-DYNA 가 맞춘 값과 같지 않다. 어긋남은 starter 의 .out(AVERAGED ERROR OF FITTING)에 있고, 맞추지 못하면 오류 901 로 멈춘다");
+    if (fitted && mooney) {
+        auto one = [&](size_t c) { const double v = realOf(s, c); return v == 0 ? 1.0 : v; };
+        const double length = one(0), area = one(1) * one(2);
+        const bool open = unread(s, 0) || unread(s, 1) || unread(s, 2);
+        if (length == 1 && area == 1 && !open) return;
+        const int c = curveAt(intOf(s, 3));
+        const Curve v = c < 0 ? Curve() : curveOf(static_cast<size_t>(c));
+        if (open || v.pt.empty() || !v.ok || !(length > 0) || !(area > 0)) {
+            led.mark(bi, Cls::Dropped, "starter 는 027 의 시편 치수(SGL · SW · ST)를 읽지 않는데 곡선을 치수로 나누지 못했다 — 힘이 응력으로 읽힌다");
+            return;
+        }
+        const int made = fresh(curveIds_);
+        const std::string id = std::to_string(made);
+        std::vector<std::string> card = {"*DEFINE_CURVE", i10(made)};
+        for (const auto& [x, y] : v.pt) card.push_back(newnoderefs::realField(x / length, 20) + newnoderefs::realField(y / area, 20));
+        addCards(card);
+        for (size_t k = 0; k < 3; ++k) setCell(b, rows[at], k, "1.0");
+        setCell(b, rows[at], 3, id);
+        led.mark(bi, Cls::Exact, "시험 곡선을 시편 치수(SGL · SW · ST)로 나눈 곡선 " + id + " 을 지어 물렸다 — starter 는 027 의 치수를 읽지 않아 힘을 응력으로 읽는다");
+        rewrites_.push_back(B(b).keyword + " " + std::to_string(intOf(head, 0)) + " 의 시험 곡선을 시편 치수로 나눈 새 곡선 " + id + " 으로");
+        return;
+    }
+    if (mooney) return;
+    if (fitted) {
+        if (intOf(s, 3) == 0 && !unread(s, 3)) led.mark(bi, Cls::Dropped, std::string(kDeckFault) + "시험 곡선 번호(LCID1)가 비어 있어 starter 가 오류 894 로 멈춘다");
+        unitSpecimen(b, rows[at], led);
+        if (ogden && intOf(head, 3) > 5) {
+            setCell(b, rows[0], 3, "5");
+            led.mark(bi, Cls::Approx, "항의 수를 N 5 로 줄였다(덱은 " + std::to_string(intOf(head, 3)) + ") — starter 는 여섯 쌍부터 곡선과 딴판인 상수를 낸다");
+        }
+        if (const double data = realOf(s, 4); data != 0 && (!ogden || data != 1)) {      // 077_O 의 2 · 3 이 여기까지 오면 이축 · 평면 곡선이 따로 있어 LCID1 은 단축이다(Vol_II 48115)
+            setCell(b, rows[at], 4, ogden ? "1.0" : "0.0");
+            led.mark(bi, Cls::Exact, "LCID1 은 단축 시험의 곡선이다 — DATA " + deckscan::trim(s[4]) + " 를 " + (ogden ? "1 로" : "0 으로") + " 적었다(그대로면 starter 가 다른 식을 맞춘다)");
+        }
+        if (const std::string l = listed(s, {{5, "LCID2"}}); !l.empty()) led.mark(bi, Cls::Dropped, "이완 곡선(" + l + ")은 starter 가 읽지 않는다 — 시간에 따른 이완이 사라진다");
+    }
+    const size_t first = at + (ogden && !fitted ? 2 : 1);
+    std::string lost;
+    for (size_t r = first; r < rows.size(); ++r) {
+        std::string l = realOf(cells(r), ogden ? 0 : 2) == 0 ? "" : ogden ? listed(cells(r), {{0, "Gi"}, {1, "BETAi"}}) : listed(cells(r), {{2, "Gj"}, {3, "SIGFj"}});
+        if (!ogden && r == first) if (const std::string v = listed(cells(r), {{4, "VFLAG"}}); !v.empty()) l += (l.empty() ? "" : " · ") + v;
+        if (!l.empty()) lost += (lost.empty() ? "" : " · ") + l;
+    }
+    if (!lost.empty()) led.mark(bi, Cls::Dropped, (ogden ? "점성 항은 starter 가 읽지 않는다 — " : "마찰 감쇠(Gj · SIGFj)와 순간 탄성을 기준으로 한 점탄성(VFLAG)은 starter 가 읽지 않는다 — ") + lost);
+}
+
+// 181 · 183 — 0 인 시편 치수. 181 은 폼의 푸아송비 · 작은 KM · VISCO 0 의 점탄성 줄 · 되돌림의 에너지 손실도 본다(재질 조사 w13/expmat — one/s181f · probe/p055 · convertmats.cxx:6527)
 void OrWriter::simplifiedRubber(size_t b, Ledger& led) {
     const int bi = static_cast<int>(b);
     const auto rows = cardsOf(b);
     if (rows.size() < 2) return;
     const auto f0 = cut(b, rows[0]), f1 = cut(b, rows[1]);
+    unitSpecimen(b, rows[1], led);
+    if (bare(B(b).keyword) != "*MAT_SIMPLIFIED_RUBBER/FOAM") return;
     const double km = realOf(f0, 2), pr = realOf(f1, 7);
     if (pr > 0 && pr < 0.49)     // Vol_II 95576-95583 — 폼(힐 식)
         led.mark(bi, Cls::Approx, "PR " + real(pr) + " 인 폼인데 starter 가 PR 을 읽지 않아 고무 식으로 푼다 — PR 0.2 인 한 요소를 1.9 배로 당기면 폭이 15 % 틀렸다(재 봄)");
@@ -1138,6 +1251,8 @@ void OrWriter::simplifiedRubber(size_t b, Ledger& led) {
         }
         if (e > 9 * km) led.mark(bi, Cls::Approx, "KM " + real(km) + " 이 곡선의 기울기에 견줘 작아 starter 가 부피 탄성 계수를 올린다(경고 3109 — 올린 값은 starter 의 .out 에 있다) — 부피가 변하는 만큼의 응력이 달라진다");
     }
+    if (const auto u = rows.size() > 2 ? cut(b, rows[2]) : std::vector<std::string>(); !unread(u, 0) && intOf(u, 0) == 0 && realOf(u, 1) != 0 && realOf(u, 1) != 1)      // 되돌림 곡선(LCUNLD)이 있으면 쓰이지 않는다(Vol_II 95681)
+        led.mark(bi, Cls::Dropped, "되돌릴 때의 에너지 손실(" + listed(u, {{1, "HU"}, {2, "SHAPE"}}) + ")은 starter 가 읽지 않는다 — 되돌림 곡선(LCUNLD)만 읽힌다");
     if (rows.size() > 3 && realOf(cut(b, rows[2]), 4) == 0) {      // VISCO 0 이면 LS-DYNA 는 Gi 줄을 쓰지 않는데 변환기는 /VISC/PRONY 를 짓는다
         std::vector<std::string>& t = textOf(b);
         for (size_t r = rows.size(); r-- > 3;) t.erase(t.begin() + static_cast<std::ptrdiff_t>(rows[r] - B(b).begin));
@@ -1263,7 +1378,9 @@ void OrWriter::otherNotes(size_t b, Ledger& led) {
             lineOf(b, rows[1]) = kw_setField(L()[rows[1]], 5 * width(b), width(b), "1.0");
             led.mark(bi, Cls::Exact, "GAMMA 의 LS-DYNA 기본값 1.0 을 적었다(변환기 기본은 2)");
         }
-    } else if (kw == "*MAT_SIMPLIFIED_RUBBER/FOAM") {
+    } else if (kw == "*MAT_MOONEY-RIVLIN_RUBBER" || kw == "*MAT_OGDEN_RUBBER" || kw == "*MAT_HYPERELASTIC_RUBBER") {
+        rubber(b, led);
+    } else if (kw == "*MAT_SIMPLIFIED_RUBBER/FOAM" || kw == "*MAT_SIMPLIFIED_RUBBER_WITH_DAMAGE") {
         simplifiedRubber(b, led);
     } else if (kw == "*MAT_HILL_3R") {
         led.mark(bi, Cls::Dropped, "셸의 두께 방향 적분점이 1 이 되어 굽힘 강성이 사라진다(convertprops.cxx:1656 · 재 봄) — 굽힘이 있으면 *MAT_037 로 바꿔 쓴다");
@@ -1469,7 +1586,7 @@ std::string OrWriter::stopsAt(int mid) const {
         const double v = static_cast<size_t>(s.row) < rows.size() ? realOf(cut(b, rows[static_cast<size_t>(s.row)]), static_cast<size_t>(s.col)) : 0;
         if (*s.use == '+' ? v <= 0 : *s.use == '0' ? v != 0 : *s.use == '#' ? v > 0 && table(static_cast<int>(v)) : usedBy(mid, s.use)) return s.why;
     }
-    if (k.name != "*MAT_SOIL_AND_FOAM") return std::string();
+    if (k.name != "*MAT_SOIL_AND_FOAM") return rubberStops(b);
     if (const int c = curveAt(rows.size() > 1 ? idOf(cut(b, rows[1]), 2) : 0); c >= 0) {
         const Curve v = curveOf(static_cast<size_t>(c));
         bool falls = !v.pt.empty();
@@ -1497,12 +1614,30 @@ void OrWriter::materialNeeds(size_t b, Ledger& led) {
         if (eos && !lacks(1, 4) && lacks(2, 0)) say("비열(CP)이 0 이라 starter 가 오류 594 로 멈춘다(상태식과 열 무름을 함께 쓰는 재질)");
     } else if (starts(kw, "*MAT_SPOTWELD") && usedBy(mid, "w") && lacks(0, 2)) {
         say("탄성 계수(E)가 0 이라 starter 가 오류 156 으로 멈춘다");
-    } else if (kw == "*MAT_OGDEN_RUBBER" && lacks(0, 3)) {
+    } else if ((kw == "*MAT_OGDEN_RUBBER" && lacks(0, 3)) || kw == "*MAT_HILL_FOAM") {      // PR 이 음수인 077 은 둘째 줄이 하나 더 있다. 시험 곡선으로 준 177 은 stopsAt 이 뺀다
+        const bool ogden = kw == "*MAT_OGDEN_RUBBER";
+        const size_t at = ogden && realOf(cells(0), 2) < 0 ? 2 : 1;
+        const auto mu = cells(at), alpha = cells(at + 1);
         double sum = 0;
-        const auto mu = cells(1), alpha = cells(2);
-        bool open = false;
-        for (size_t c = 0; c < 8; ++c) { sum += realOf(mu, c) * realOf(alpha, c); open = open || unread(mu, c) || unread(alpha, c); }
-        if (!open && sum <= 0) say("상수의 곱의 합(MU · ALPHA)이 0 이라 starter 가 오류 828 로 멈춘다");
+        bool open = false, any = false, pair = false;
+        for (size_t c = 0; c < 8; ++c) {
+            sum += realOf(mu, c) * realOf(alpha, c);
+            open = open || unread(mu, c) || unread(alpha, c);
+            any = any || realOf(mu, c) != 0;
+            pair = pair || (realOf(mu, c) != 0 && realOf(alpha, c) != 0);
+        }
+        if (open || sum > 0) {}
+        else if (ogden) say("상수의 곱의 합(MU · ALPHA)이 0 이하라 starter 가 오류 828 로 멈춘다");
+        else if (!any) say("상수(C1 ~ C8)가 모두 0 이라 starter 가 오류 559 로 멈춘다");
+        else if (!pair) say("상수가 있는 항의 지수(B)가 0 이라 starter 가 죽는다");
+        else say("상수의 곱의 합(C · B)이 0 이하라 starter 가 오류 846 으로 멈춘다");
+    } else if (kw == "*MAT_MOONEY-RIVLIN_RUBBER" && intOf(cells(1), 3) == 0 && !unread(cells(1), 3) && !unread(cells(0), 3) && !unread(cells(0), 4) && realOf(cells(0), 3) + realOf(cells(0), 4) <= 0) {
+        say("상수의 합(A + B)이 0 이하라 starter 가 오류 828 로 멈춘다");
+    } else if (kw == "*MAT_HYPERELASTIC_RUBBER" && lacks(0, 3)) {
+        const auto c = cells(realOf(cells(0), 2) < 0 ? 2 : 1);
+        if (!unread(c, 0) && !unread(c, 1) && realOf(c, 0) + realOf(c, 1) <= 0) say("상수의 합(C10 + C01)이 0 이하라 강성이 수가 아닌 값이 된다(starter 는 오류 없이 지나간다)");
+    } else if (kw == "*MAT_LOW_DENSITY_VISCOUS_FOAM") {
+        for (size_t r = 2; r < rows.size(); ++r) if (realOf(cells(r), 0) != 0 && lacks(r, 1)) { say("점성 항의 감쇠 상수(BETAi)가 0 이라 starter 가 오류 2026 으로 멈춘다"); break; }
     }
 }
 

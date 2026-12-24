@@ -701,6 +701,13 @@ void OrWriter::lostCurves(Ledger& led) {
             const auto rows = cardsOf(b);
             if (static_cast<size_t>(f.row) < rows.size() && lost(b, std::abs(idOf(cut(b, rows[static_cast<size_t>(f.row)]), static_cast<size_t>(f.col))))) break;
         }
+    for (size_t b = 0; b < out_.size(); ++b) {         // 077 의 LCID1 — N 이 양수일 때이고, PR 이 음수면 한 줄 뒤에 있다
+        const std::string kw = bare(B(b).keyword);
+        const auto rows = cardsOf(b);
+        if ((kw != "*MAT_OGDEN_RUBBER" && kw != "*MAT_HYPERELASTIC_RUBBER") || rows.empty() || undefined_.count(b)) continue;
+        const auto head = cut(b, rows[0]);
+        if (const size_t at = realOf(head, 2) < 0 ? 2 : 1; intOf(head, 3) > 0 && at < rows.size()) lost(b, idOf(cut(b, rows[at]), 3));
+    }
 }
 
 // 앞에서 이미 정의한 번호의 카드(재질 · 섹션 · 파트 · 곡선 · 표 · 좌표계 · 벡터 · 상자)를 뺀다 — 어느 대상이든 앞 정의를 쓴다. 그대로면 starter 가 멈추거나(오류 79)
