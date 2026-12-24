@@ -1363,7 +1363,7 @@ void OrWriter::otherNotes(size_t b, Ledger& led) {
 
 namespace {
 // 규칙이 받는다고 한 재질에서 starter 가 멈추는 쓰임(재질 × 요소 × 칸 — 잼 2026-12-23). use 는 그 재질을 쓰는 요소의 글자(S 솔리드 · 4 사면체 · T 두꺼운 셸 · s 셸 · c 적층 · b 보 · w 점용접 보 · B 네 절점 안전띠 · p 입자)이거나
-// 카드의 칸(row · col — 0 부터)이 지켜야 할 것이다('+' 양수 · '0' 빈 칸이나 0). '!' 는 매뉴얼에 기본값이 없는 칸이 빈 것 — 덱이 채워야 하므로 카드를 남기고 말만 한다
+// 카드의 칸(row · col — 0 부터)이 지켜야 할 것이다('+' 양수 · '0' 빈 칸이나 0 · '#' 표가 아닌 곡선). '!' 는 매뉴얼에 기본값이 없는 칸이 빈 것 — 덱이 채워야 하므로 카드를 남기고 말만 한다
 struct Stop { const char* name; const char* use; int row, col; const char* why; };
 const Stop kStops[] = {
     {"*MAT_SEATBELT", "B", 0, 0, "네 절점으로 적은 안전띠는 starter 가 멈춘다(오류 21 · 197)"},
@@ -1390,6 +1390,9 @@ const Stop kStops[] = {
     {"*MAT_HILL_FOAM", "0", 0, 5, "시험 곡선(LCID)으로 준 상수는 starter 가 맞추지 못하고 멈춘다(오류 179 · 3046)"},
     {"*MAT_FU_CHANG_FOAM", "+", 0, 7, "표(TBID) 없이 상수로 적은 꼴은 starter 가 멈춘다(오류 866)"},
     {"*MAT_KELVIN-MAXWELL_VISCOELASTIC", "+", 0, 4, "긴 시간의 전단 계수(GI)가 0 이면 starter 가 멈춘다(오류 49)"},
+    {"*MAT_SPRING_NONLINEAR_ELASTIC", "#", 0, 1, "힘 곡선(LCD)을 속도마다의 표로 주면 starter 가 멈춘다(오류 126)"},
+    {"*MAT_SPRING_GENERAL_NONLINEAR", "#", 0, 1, "누름 곡선(LCDL)을 속도마다의 표로 주면 starter 가 멈춘다(오류 126)"},
+    {"*MAT_SPRING_GENERAL_NONLINEAR", "#", 0, 2, "되돌림 곡선(LCDU)을 속도마다의 표로 주면 starter 가 멈춘다(오류 126)"},
     {"*MAT_KELVIN-MAXWELL_VISCOELASTIC", "!", 0, 2, "부피 탄성 계수(BULK)가 0 이라 starter 가 오류 49 로 멈춘다"},
     {"*MAT_KELVIN-MAXWELL_VISCOELASTIC", "!", 0, 3, "처음 전단 계수(G0)가 0 이라 starter 가 오류 49 로 멈춘다"},
     {"*MAT_ELASTIC", "!", 0, 2, "탄성 계수(E)가 0 이라 starter 가 오류 683 으로 멈춘다"},
@@ -1437,10 +1440,15 @@ std::string OrWriter::stopsAt(int mid) const {
     if (usedBy(mid, "p") && !kParticle.count(k.name)) return "입자(SPH)에 쓰면 starter 가 멈춘다(오류 3046 · 179)";
     const size_t b = static_cast<size_t>(k.block);
     const auto rows = cardsOf(b);
+    auto table = [&](int id) {
+        for (size_t c = 0; c < out_.size(); ++c)
+            if (const auto r = starts(B(c).keyword, "*DEFINE_TABLE") ? cardsOf(c) : std::vector<size_t>(); !r.empty() && idOf(cut(c, r[0]), 0) == id) return true;
+        return false;
+    };
     for (const Stop& s : kStops) {
         if (k.name != s.name || *s.use == '!') continue;
         const double v = static_cast<size_t>(s.row) < rows.size() ? realOf(cut(b, rows[static_cast<size_t>(s.row)]), static_cast<size_t>(s.col)) : 0;
-        if (*s.use == '+' ? v <= 0 : *s.use == '0' ? v != 0 : usedBy(mid, s.use)) return s.why;
+        if (*s.use == '+' ? v <= 0 : *s.use == '0' ? v != 0 : *s.use == '#' ? v > 0 && table(static_cast<int>(v)) : usedBy(mid, s.use)) return s.why;
     }
     if (k.name != "*MAT_SOIL_AND_FOAM") return std::string();
     const int lc = rows.size() > 1 ? idOf(cut(b, rows[1]), 2) : 0;

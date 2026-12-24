@@ -1727,6 +1727,13 @@ def received(run):
         check("★%s 가 덱에 없는 곡선 77 을 쓰면 그대로 두지 않는다(starter 오류 2000)" % name, (rc == 3 and "곡선 77" in run.why("*MAT_" + name) and len(o.of("*MAT_ELASTIC")) == 1) if swapped else (rc == 1 and "곡선 77" in rep["error"]),
               (rc, run.why("*MAT_" + name), rep.get("error")))
 
+    table = ["*DEFINE_TABLE_2D", f10(8), "%20g%20d" % (0, 5), "%20g%20d" % (1, 5)]
+    for name, row, cell in (("SPRING_NONLINEAR_ELASTIC", f10(1, 8), "LCD"), ("SPRING_GENERAL_NONLINEAR", f10(1, 8, 5), "LCDL"), ("SPRING_GENERAL_NONLINEAR", f10(1, 5, 8), "LCDU")):
+        rc, o, rep = run(base("d") + ["*MAT_" + name, row] + CURVES + table)
+        check("★%s 의 %s 를 표로 주면 쓰지 않고 까닭을 말한다(starter 오류 126)" % (name, cell), rc == 1 and o is None and "(%s)" % cell in rep["error"] and "표" in rep["error"], (rc, rep.get("error")))
+        rc, o, rep = run(base("d") + ["*MAT_" + name, row.replace("8", "5")] + CURVES + table)
+        check("%s 의 %s 가 곡선이면 그대로" % (name, cell), rc == 3 and run.cls("*MAT_" + name) == "approx", (rc, run.why("*MAT_" + name)))
+
     # 점용접 보 — starter 는 원 단면과 *CONTROL_UNITS 를 요구한다(오류 178 · 60 · 200040)
     weld = lambda cst, *t: ["*NODE"] + NODES + ["*ELEMENT_BEAM", el(1, 1, 1, 2, 3)] + PART + ["*SECTION_BEAM", f10(1, 9, 1.0, 2, cst), f10(*t)] + END
     mat = ["*MAT_SPOTWELD", BASIC, f10(0.0)]
