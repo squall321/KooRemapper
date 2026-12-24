@@ -158,7 +158,7 @@
 {"*MAT_MUSCLE", Cls::Approx, "근육 스프링 속성(/PROP/TYPE46)으로 읽힌다 — 칸마다는 재지 않았다", "잼(재질 × 요소 — 2026-12-23)"},
 {"*MAT_SPRING_MUSCLE", Cls::Approx, "근육 스프링 속성(/PROP/TYPE46)으로 읽힌다 — 칸마다는 재지 않았다", "잼(재질 × 요소 — 2026-12-23)"},
 {"*MAT_ADD_THERMAL_EXPANSION", Cls::Approx, "/THERM_STRESS/MAT 로 바뀐다 — 온도 이력이 함께 가야 뜻이 있다", "d2r convertmats.cxx:12254-12315 · 잼"},
-{"*MAT_ADD_EROSION", Cls::Approx, "/FAIL/GENE1 로 바뀐다", "d2r convertmats.cxx:6874"},
+{"*MAT_ADD_EROSION", Cls::Approx, "/FAIL/GENE1 로 바뀐다 — 적분점이 여럿인 솔리드는 NUMFIP 이 아니라 부피의 절반이 깨져야 지워진다", "d2r convertmats.cxx:6874 · 잼"},
 {"*MAT_THERMAL_*", Cls::Dropped, "열 재질은 옮겨지지 않는다", "d2r 에 읽는 자리가 없다(기계 해석만)"},
 {"*EOS_LINEAR_POLYNOMIAL", Cls::Exact, "", "d2r convertmats.cxx:12175-12214 · 잼"},
 {"*EOS_GRUNEISEN", Cls::Exact, "", "d2r convertmats.cxx:12216 · 잼"},

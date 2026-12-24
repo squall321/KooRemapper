@@ -178,6 +178,7 @@ private:
     void composite(size_t b, Ledger& led);
     void partOptions(size_t b, Ledger& led);
     void prony(size_t b, Ledger& led);
+    void erosion(size_t b, Ledger& led);
     bool usedBy(int mid, const char* letters) const;
     void freeBlanks(size_t b);
     void renameContact(size_t b);

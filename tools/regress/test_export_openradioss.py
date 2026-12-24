@@ -1925,6 +1925,38 @@ def particles(run):
     check("★제목이 붙은 섹션", o is not None and [at(l, 0) for l in first(o, P + "_TITLE")[:2]] == ["soft", "8"] and mass(o) == [(700, 8, 1e-9)] and cslh(o, P + "_TITLE", 1) == 1.2, o and o.of(P + "_TITLE"))
 
 
+def erosion(run):
+    print("Y 파손 · 모래시계 · 두께 셸 — 남기는 카드의 읽지 않는 칸")
+    A = "*MAT_ADD_EROSION"
+    num = lambda l: [float(x or 0) for x in (cells(l) + [""] * 8)[:8]]
+    def one(*rows, base=BASE, wide=False):
+        lines = base + CURVES + [A] + list(rows)
+        rc, o, _ = run(longer(lines) if wide else lines, **({"head": "*KEYWORD LONG=Y"} if wide else {}))
+        return o.of(A)[0] if o and o.of(A) else [""] * 5
+    plain = [f10(1, 0.0, 100.0, -0.2, 0.3, 0.1, 1.0, 1.0), f10(-50.0, 200.0, 300.0, 0.4, 0.2, 0.0, 0.0, 1.0)]
+    check("파손값만 있는 카드는 그대로 둔다", one(*plain) == plain and run.cls(A) == "approx" and "읽지 않는" not in run.why(A), run.why(A))
+    check("★여러 적분점의 솔리드에 NUMFIP 이 듣지 않는다고 말한다", "NUMFIP" in run.why(A), run.why(A))
+    r = one(f10(1, 1234.0, 1234.0, 1234.0, 0.3, 1234.0), f10(0.0, 1234.0, 300.0, 1234.0, 1234.0, 1234.0, 1234.0, 1234.0))
+    check("★제외 번호(EXCL)를 적은 칸을 비운다 — 그대로면 그 번호가 파손값이 된다(1234 MPa 에서 깨진다)", num(r[0]) == [1, 0, 0, 0, 0.3, 0, 0, 0] and num(r[1])[1:] == [0, 300, 0, 0, 0, 0, 0] and "EXCL" in run.why(A), (r, run.why(A)))
+    check("★그때 0 으로 적은 MNPRES 는 「인장 압력에서 파손」 이라 아주 작은 음수로", -1e-6 < num(r[1])[0] < 0 and run.cls(A) == "approx", (r, run.cls(A)))
+    r = one(f10(1, 1234.0, 1234.0, 1234.0, 0.0, 1234.0), f10(1234.0, 0.0, 300.0, 1234.0, 1234.0, 1234.0, 1234.0, 1234.0))
+    check("★그때 0 으로 적은 다른 조건은 옮기지 못했다고 말한다", num(r[1])[0] == 0 and run.cls(A) == "dropped" and "EFFEPS" in run.why(A) and "SIGP1" in run.why(A) and "SIGVM" not in run.why(A), (r, run.why(A)))
+    r = one(f10(1, 0.0, 100.0), f10(0.0, -5.0, -5.0, -5.0))
+    check("★SIGP1 을 곡선으로 주면 그 조건을 뺀다 — 곡선 번호가 응력(5 MPa)으로 읽힌다", num(r[1]) == [0, 0, -5, -5, 0, 0, 0, 0] and run.cls(A) == "dropped" and "SIGP1" in run.why(A) and "곡선 5" in run.why(A), (r, run.why(A)))
+    r = one(*plain, f10(0, 0, 0, 0, 0, 0, 0, 5), f10(5, 20, 0.3, 2.0, 1.5), f10("1.0E-05", 0.7))
+    check("★읽히지 않는 파손 조건(LCFLD · ENGCRT)은 dropped 로, 나머지 칸도 말한다", run.cls(A) == "dropped" and all(x in run.why(A) for x in ("LCFLD 5", "ENGCRT 2", "LCREGD 5", "RADCRT 1.5", "DTEFLT", "VOLFRAC 0.7")) and "EPSTHIN" not in run.why(A), run.why(A))
+    r = one("1,1234,1234,0.5", "-50,1234")
+    check("★쉼표로 적은 카드에서도", [float(x or 0) for x in cells(r[0])[:4]] == [1, 0, 0, 0.5] and [float(x or 0) for x in cells(r[1])[:2]] == [-50, 0], r)
+    r = one(f10(1, 1234.0, 1234.0), f10(-50.0, 1234.0), wide=True)
+    check("★LONG 덱에서도", [float(x or 0) for x in cells(r[0], 20)[:3]] == [1, 0, 0] and [float(x or 0) for x in cells(r[1], 20)[:2]] == [-50, 0], r)
+    H = "*HOURGLASS"
+    run(BASE + [H, f10(3, 4, 0.1, 1, 1.5, 0.06, 0.2, 0.3)])
+    check("★*HOURGLASS 의 QB · QW 를 말한다", "QB" in run.why(H) and "0.2" in run.why(H) and "QW 0.3" in run.why(H), run.why(H))
+    T = "*SECTION_TSHELL"
+    run(["*NODE"] + NODES + ["*ELEMENT_TSHELL", el(1, 1, *range(1, 9))] + PART + MAT + END + [T, f10(1, 1, 0.5, 3)])
+    check("★*SECTION_TSHELL 의 SHRF 를 말한다", "SHRF 0.5" in run.why(T), run.why(T))
+
+
 def main():
     if len(sys.argv) != 2:
         print(__doc__)
@@ -1932,7 +1964,7 @@ def main():
     root = tempfile.mkdtemp(prefix="koorm_export_or_")
     try:
         run = Run(os.path.abspath(sys.argv[1]), root)
-        for f in (mesh, curve, rigid, contact, parts, laminate, substitutes, viscous, loads, refs, forms, variables, undefined, pointers, lost, unread, named, scoped, options, received, named_away, beam_cards, frictions, particles, ledger):
+        for f in (mesh, curve, rigid, contact, parts, laminate, substitutes, viscous, loads, refs, forms, variables, undefined, pointers, lost, unread, named, scoped, options, received, named_away, beam_cards, frictions, particles, erosion, ledger):
             f(run)
     finally:
         shutil.rmtree(root, ignore_errors=True)
