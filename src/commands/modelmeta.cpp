@@ -16,6 +16,9 @@
 #include "parser/DeckScan.h"   // isKeywordLine — 리더와 같은 1열 키워드 규칙(들여 쓴 `*` 줄은 데이터 · 3차 6판)
 #include "parser/IncludeClosure.h"   // 인클루드 닫힘 — 정본
 #include "parser/DeckWriter.h"   // 쓰기 실패를 공용 기록에(3차 4판 L-18)
+#include "parser/CardCut.h"      // 카드 칸 자르기 — 재질 Card 1 의 RO · 층 파트의 PID
+#include "parser/ElementCardLayout.h"   // 칸 폭 · compositePlies(층 카드)
+#include "parser/MaterialIds.h"  // 재질 정의마다 Card 1 자리(쌓인 재질 · _TITLE 포함)
 #include "parser/GridCardWalk.h"   // 셸 요소 두께(*ELEMENT_SHELL_THICKNESS · _BETA · _MCID · _COMPOSITE)
 #include "parser/OutputGuard.h"   // 쓸 파일이 읽는 파일을 덮는지(2026-11-07)
 #include "modelmeta.h"
@@ -407,6 +410,73 @@ struct MmMatKfile {
     double E = 0, nu = 0, rho = 0, sigy = 0;
 };
 
+// 칸을 끝까지 실수로 읽는다(빈 칸 · &변수 · 글자는 거짓)
+bool mm_real(const std::vector<std::string>& f, size_t k, double& v) {
+    const std::string t = k < f.size() ? KooRemapper::deckscan::trim(f[k]) : std::string();
+    if (t.empty()) return false;
+    char* end = nullptr;
+    v = std::strtod(t.c_str(), &end);
+    return end == t.c_str() + t.size() && std::isfinite(v);
+}
+
+// 재질 밀도 — 리더가 물성을 읽는 재질은 몇 가지뿐이라 나머지는 질량이 비었다(2026-12-24). 구조 재질은 Card 1 의 둘째 칸이 RO 다
+// (Vol II R16 의 카드 표 전수). 그렇지 않은 것만 뺀다 — 스프링 · 댐퍼 · 안전띠 · 가스 혼합 · 비국소 · 콘크리트 보강 · 복소 음향 · DMN(RO 가 Card 2).
+struct MmDensity { double rho = 0; std::string why; };
+std::map<int, MmDensity> mm_scanDensities(const std::vector<std::string>& lines) {
+    static const char* kNoRo[] = {"*MAT_SPRING", "*MAT_DAMPER", "*MAT_S0", "*MAT_S1", "*MAT_SEATBELT", "*MAT_B01", "*MAT_GAS_MIXTURE", "*MAT_148",
+                                  "*MAT_ALE_GAS_MIXTURE", "*MAT_ALE_02", "*MAT_NONLOCAL", "*MAT_WINFRITH_CONCRETE_REINFORCEMENT",
+                                  "*MAT_ACOUSTIC_COMPLEX", "*MAT_DMN_COMPOSITE_FRC", "*MAT_303"};
+    // 셋째 칸이 ROFLG 인 코히시브 — 1 이면 RO 가 넓이당 밀도다(부피를 곱하면 틀린다)
+    static const char* kRoFlag[] = {"*MAT_COHESIVE_", "*MAT_138", "*MAT_184", "*MAT_185", "*MAT_186", "*MAT_240", "*MAT_279", "*MAT_326"};
+    auto any = [](const std::string& kw, const auto& list) {
+        for (const char* k : list) if (kw.rfind(k, 0) == 0) return true;
+        return false;
+    };
+    std::map<int, MmDensity> out;
+    for (const auto& b : KooRemapper::matids::scan(lines).blocks) {
+        const std::string kw = KooRemapper::deckscan::kwBare(KooRemapper::deckscan::keywordToken(lines[b.keyword]));
+        for (const auto& set : b.sets) {
+            const auto ins = out.emplace(set.mid, MmDensity{});
+            if (set.mid <= 0 || !ins.second) continue;
+            MmDensity& d = ins.first->second;
+            const auto f = KooRemapper::cardcut::cut(lines[set.card1], b.width).f;
+            double flag = 0;
+            if (any(kw, kNoRo)) d.why = kw + " 에는 밀도 칸이 없다";
+            else if (!mm_real(f, 1, d.rho)) { d.rho = 0; d.why = kw + " 의 RO 칸을 수로 읽지 못했다"; }
+            else if (any(kw, kRoFlag) && mm_real(f, 2, flag) && flag == 1) { d.rho = 0; d.why = kw + " 의 RO 가 넓이당 밀도다(ROFLG 1)"; }
+        }
+    }
+    return out;
+}
+
+// 층 파트(*PART_COMPOSITE) — 섹션 · 재질을 층마다 적는다(SECID · MID 칸이 없다). 리더의 파트 표에는 없어 제목 · 두께 · 질량이 비었다(2026-12-24).
+// 카드 차례: 제목 · (OPTCARD) · PID… · (_CONTACT 한 줄) · 층 줄이 다음 키워드까지(Vol_I *PART_COMPOSITE)
+struct MmLayered { std::string title; std::vector<KooRemapper::CompositePly> plies; };
+std::map<int, MmLayered> mm_scanLayeredParts(const std::vector<std::string>& lines) {
+    std::map<int, MmLayered> out;
+    const int deckFw = KooRemapper::deckFieldWidth(lines);
+    for (size_t i = 0; i < lines.size(); ++i) {
+        if (!KooRemapper::deckscan::isKeywordLine(lines[i])) continue;
+        const std::string kw = KooRemapper::deckscan::kwBare(KooRemapper::deckscan::keywordToken(lines[i]));
+        if (kw.rfind("*PART_COMPOSITE", 0) != 0) continue;
+        const int fw = KooRemapper::keywordFieldWidth(lines[i], deckFw);
+        std::vector<size_t> d;
+        for (size_t j = i + 1; j < lines.size() && !KooRemapper::deckscan::isKeywordLine(lines[j]); ++j)
+            if (lines[j].empty() || lines[j][0] != '$') d.push_back(j);
+        size_t c = 1;
+        if (c < d.size() && KooRemapper::deckscan::upper(KooRemapper::deckscan::trim(lines[d[c]])).rfind("OPTCARD", 0) == 0) ++c;
+        if (c >= d.size()) continue;
+        const int pid = KooRemapper::deckscan::fieldInt(KooRemapper::cardcut::cut(lines[d[c]], fw >= 20 ? 20 : 10).f, 0);
+        if (pid <= 0 || out.count(pid)) continue;
+        MmLayered& p = out[pid];
+        p.title = KooRemapper::deckscan::trim(lines[d[0]]);
+        if (kw.find("_CONTACT") != std::string::npos) ++c;
+        for (size_t k = c + 1; k < d.size(); ++k)
+            for (const auto& ply : KooRemapper::compositePlies(lines[d[k]], fw, kw.find("_LONG") != std::string::npos)) p.plies.push_back(ply);
+    }
+    return out;
+}
+
 // raw 라인에서 *MAT_ 키워드별 MID→{keyword,title} 수집
 std::map<int, MmMatKfile> mm_scanMatCards(const std::vector<std::string>& lines) {
     std::map<int, MmMatKfile> out;
@@ -740,6 +810,30 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
         console.warning("[modelmeta] material_db.json not found — db lookup skipped");
     }
 
+    const auto densities = mm_scanDensities(rawLines);
+    // MID 의 밀도 — 리더가 읽은 것, 없으면 재질 카드의 RO 칸. 모르면 0 이고 까닭을 적는다
+    auto rhoOf = [&](int mid, std::string& why) {
+        const auto m = mesh.getMaterials().find(mid);
+        if (m != mesh.getMaterials().end() && m->second.density > 0) return m->second.density;
+        const auto d = densities.find(mid);
+        if (d != densities.end() && d->second.rho > 0) return d->second.rho;
+        why = "(MID " + std::to_string(mid) + ")" + (d != densities.end() && !d->second.why.empty() ? " — " + d->second.why : std::string());
+        return 0.0;
+    };
+    // 층 파트 — 제목과 두께(층의 합)를 이 op 의 메시에 얹어 아래의 셈(요소 두께 · 제목)이 같은 길로 읽게 한다. 섹션 번호는 덱에 없는 음수다
+    const auto layered = mm_scanLayeredParts(rawLines);
+    for (const auto& [pid, lp] : layered) {
+        if (mesh.getParts().count(pid)) continue;
+        double t = 0;
+        for (const auto& ply : lp.plies) t += ply.thick;
+        KooRemapper::Part part;
+        part.id = pid;
+        part.name = lp.title;
+        part.sectionId = -pid;
+        mesh.parts[pid] = part;
+        if (t > 0) mesh.shellSections[-pid] = KooRemapper::SectionShellData(-pid, t);
+    }
+
     // 요소가 제 두께를 가진 셸(섹션 T1 보다 앞선다) — EID → 두께(NaN = 못 읽음 · 0 = 섹션 T1 이 필요한데 없다 · COMPOSITE 는 아래 층마다). 예전엔
     // 보지 않아 셸 질량을 섹션 T1 하나로 셌다(말뭉치 덱에서 2.5 배까지 틀림 — 2026-12-22)
     auto sectionT = [&](int pid) {
@@ -925,6 +1019,26 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
             po.kf.rho = pm->second.density;
             po.kf.sigy = pm->second.sigy;
         }
+        // 밀도 — 층 파트는 층 두께로 평균한 값(두께가 다른 요소 · 두께 셸은 층을 그 비로 늘인다 — Vol_I *PART_COMPOSITE)
+        std::string rhoWhy;
+        const auto lay = layered.find(pid);
+        const bool isLayered = lay != layered.end() && po.mid == 0;
+        double rho = 0;
+        if (!isLayered) {
+            rho = po.kf.rho = rhoOf(po.mid, rhoWhy);
+        } else {
+            double t = 0, m = 0;
+            for (const auto& ply : lay->second.plies) {
+                std::string why;
+                const double r = rhoOf(ply.mid, why);
+                if (!(ply.thick >= 0.0)) rhoWhy = " — 층 두께를 읽지 못했다";
+                else if (r <= 0) rhoWhy = " — 층 재질" + why;
+                t += ply.thick;
+                m += ply.thick * r;
+            }
+            if (rhoWhy.empty() && t > 0) rho = m / t;
+            else if (rhoWhy.empty()) rhoWhy = " — *PART_COMPOSITE 에 층이 없다";
+        }
         if (!db.empty())
             po.dbm = mm_matchDb(db, po.mid, po.kf.title, po.title, cfg.dbMidFallback);
 
@@ -942,6 +1056,8 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
                 if (sit != mesh.shellSections.end() && sit->second.thickness > 0) {
                     po.hasThickness = true;
                     po.thickness = sit->second.thickness;
+                } else if (isLayered) {
+                    po.thicknessWhy = "*PART_COMPOSITE 의 층 두께를 읽지 못했다";
                 } else {
                     po.thicknessWhy = "*SECTION_SHELL " + std::to_string(pit->second.sectionId) +
                                       " 의 T1 을 찾지 못했다";
@@ -967,11 +1083,11 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
                 if (!plies.empty()) {
                     ownT = true;
                     for (const auto& ply : plies) {
-                        const auto m = mesh.getMaterials().find(ply.mid);
-                        const double rho = m == mesh.getMaterials().end() ? 0.0 : m->second.density;
+                        std::string why;
+                        const double plyRho = rhoOf(ply.mid, why);
                         if (!(ply.thick >= 0.0)) ownWhy = at + " 의 층 두께를 읽지 못했다";
-                        else if (rho <= 0) ownWhy = at + " 의 층 재질 밀도를 모른다(MID " + std::to_string(ply.mid) + ")";
-                        else ownMass += area * ply.thick * rho;
+                        else if (plyRho <= 0) ownWhy = at + " 의 층 재질 밀도를 모른다" + why;
+                        else ownMass += area * ply.thick * plyRho;
                     }
                 } else {
                     const auto it = elemT.find(e->id);
@@ -979,8 +1095,8 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
                     ownT = ownT || it != elemT.end();
                     if (!(t >= 0.0)) ownWhy = at + " 의 두께 칸(THIC)을 읽지 못했다";
                     else if (t == 0.0) ownWhy = at + " 의 두께를 모른다(두께 칸이 없거나 0 인데 *SECTION_SHELL T1 이 없다)";
-                    else if (po.kf.rho <= 0) ownWhy = "재질 밀도를 모른다(MID " + std::to_string(po.mid) + ")";
-                    else ownMass += area * t * po.kf.rho;
+                    else if (rho <= 0) ownWhy = "재질 밀도를 모른다" + rhoWhy;
+                    else ownMass += area * t * rho;
                 }
                 if (ownT && !ownWhy.empty()) break;
             }
@@ -996,16 +1112,16 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
             } else {
                 po.massWhy = ownWhy.empty() ? "셸의 넓이가 0 이다" : ownWhy;
             }
-        } else if (po.kf.rho <= 0) {
-            po.massWhy = "재질 밀도를 모른다(MID " + std::to_string(po.mid) + ")";
+        } else if (rho <= 0) {
+            po.massWhy = "재질 밀도를 모른다" + rhoWhy;
         } else if (po.elemClass == "solid" && po.volume > 0) {
             po.hasMass = true;
-            po.mass = po.volume * po.kf.rho;
-            po.massBasis = "volume*rho";
+            po.mass = po.volume * rho;
+            po.massBasis = isLayered ? "volume*mean(rho_ply)" : "volume*rho";
         } else if (po.elemClass == "shell" && po.hasThickness && po.massArea > 0) {
             po.hasMass = true;
-            po.mass = po.massArea * po.thickness * po.kf.rho;
-            po.massBasis = "area*t*rho";
+            po.mass = po.massArea * po.thickness * rho;
+            po.massBasis = isLayered ? "area*sum(t_ply*rho_ply)" : "area*t*rho";
         } else if (po.elemClass == "mixed") {
             po.massWhy = "솔리드와 셸이 섞인 파트다 — 한 기준으로 낼 수 없다";
         } else if (po.elemClass == "shell") {
@@ -1270,11 +1386,13 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
        << "    \"n_node\": \"그 파트 요소가 참조한 **고유** 절점 수. 축퇴 요소는 같은 절점을 "
           "여러 번 쓰므로 n_elems*8 이 아니다 2차 솔리드는 중간절점까지 센다(절점 칸이 모자란 카드가 든 파트는 null)\",\n"
        << "    \"thickness\": \"셸만. *SECTION_SHELL Card 2 의 T1(요소가 제 두께를 가진 셸도 — 그 두께는 mass 에만 든다). "
-          "*SECTION_TSHELL 에는 두께 칸이 **없어** TSHELL 은 null 이다\",\n"
+          "*SECTION_TSHELL 에는 두께 칸이 **없어** TSHELL 은 null 이다. *PART_COMPOSITE 셸은 층 두께의 합이다\",\n"
        << "    \"mass\": \"유도할 수 없으면 **0 이 아니라 null + reason** 이다. solid: volume*rho, shell: area*t*rho(섹션 T1), "
           "요소가 제 두께를 가진 셸 파트: area*t_elem*rho — 요소마다 *ELEMENT_SHELL_THICKNESS 의 코너 두께 평균(0 은 섹션 T1) · "
           "COMPOSITE 는 층마다 두께 × 그 층 MID 의 밀도(2026-12-22 — 그 전엔 섹션 T1 하나로 셌다). 셸의 넓이는 LS-DYNA 가 질량에 쓰는 "
-          "값이다 — 굽은 사각은 면적벡터를 네 코너의 법선에 정사영한 값의 평균이라 area_ext 보다 작다(2026-12-23)\",\n"
+          "값이다 — 굽은 사각은 면적벡터를 네 코너의 법선에 정사영한 값의 평균이라 area_ext 보다 작다(2026-12-23). *PART_COMPOSITE: 셸은 "
+          "area*sum(t_ply*rho_ply), 두께 셸은 volume*mean(rho_ply)(층 두께로 평균). 밀도는 재질 카드의 RO 칸이다(어느 재질이든 — 2026-12-24). "
+          "넓이당 비구조 질량(MAREA)과 *PART_INERTIA 의 질량은 들지 않는다\",\n"
        << "    \"edge_len\": \"min/max 는 정확값, p50 은 버킷 2048개 히스토그램(오차 (max-min)/2048 "
           "이하). 축퇴 에지는 빼고 센다\",\n"
        << "    \"element_kinds\": \"BEAM/DISCRETE/SEATBELT 는 세지 않는다 — 추적 489장·실사용 "
@@ -1341,6 +1459,8 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
                 kv("nu", num(p.kf.nu), false);
                 kv("rho", num(p.kf.rho), false);
                 if (p.kf.sigy > 0) kv("sigy", num(p.kf.sigy), false);
+            } else if (p.kf.rho > 0) {
+                kv("rho", num(p.kf.rho), false);
             }
         }
         rf << "},\n";
