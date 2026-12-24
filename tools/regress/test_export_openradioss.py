@@ -760,6 +760,14 @@ def forms(run):
     check("★*SECTION_SHELL_TITLE 한 블록에 섹션이 둘 — 둘째의 ELFORM 16 도 -16 이 되고 제목은 그대로다", [b[0], b[3]] == ["first", "second"] and [cells(b[1])[:2], cells(b[4])[:2]] == [["2", "2"], ["3", "-16"]] and "ELFORM 0" not in run.why("*SECTION_SHELL_TITLE"), (b, run.why("*SECTION_SHELL_TITLE")))
     run(BASE + ["*HOURGLASS", f10(1, 1, 0.05), f10(2, 6, 0.05)])
     check("*HOURGLASS 한 블록의 둘째 줄도 본다", "IHQ 1" in run.why("*HOURGLASS") and "IHQ 6" in run.why("*HOURGLASS"), run.why("*HOURGLASS"))
+    # 소문자로 적은 이름 — starter 는 *define_table 에 딸린 곡선을 찾지 못한다(오류 781)
+    low = ["*define_table", f10(41), "%20g" % 0, "%20g" % 100, "*define_curve", f10(42), "%20g%20g" % (0, 250), "%20g%20g" % (1, 400), "*define_curve", f10(43), "%20g%20g" % (0, 350), "%20g%20g" % (1, 500),
+           "*mat_piecewise_linear_plasticity_title  ", "Steel *mat_x", f10(8, "7.85E-09", 2.1e5, 0.3), f10(0.0, 0.0, 41), f10(0.0), f10(0.0)]
+    rc, o, _ = run([l.lower() if l[:1] == "*" else l for l in BASE + sh + sec] + ["*part", "q", f10(8, 1, 8), "*element_solid", el(8, 8, *range(1, 9))] + low)
+    heads = [l for l in o.raw.split("\n") if l[:1] == "*"]
+    check("★소문자로 적은 이름을 대문자로 — 제목의 글은 그대로", heads and all(l == l.upper() for l in heads) and "*DEFINE_TABLE" in o.keys() and first(o, "*MAT_PIECEWISE_LINEAR_PLASTICITY_TITLE")[0] == "Steel *mat_x" and run.cls("*DEFINE_TABLE") == "exact", heads)
+    rc, o, _ = run([l.lower() if l[:1] == "*" else l for l in longer(BASE)] + ["*mat_elastic -", f10(8, "7.85E-09", 2.1e5, 0.3), "*part", "q", "%20d%20d%20d" % (8, 1, 8), "*element_solid", "".join("%20d" % x for x in (8, 8, 1, 2, 3, 4, 5, 6, 7, 8))], head="*KEYWORD LONG=Y")
+    check("★폭 표지가 붙은 소문자 이름도", "*MAT_ELASTIC -" in o.raw.split("\n"), [l for l in o.raw.split("\n") if l[:1] == "*"])
     # 접촉의 상대 쪽 두께만 적은 카드
     for name, third, want in (("SBST 만", (0.0, 0.0, 0.0, 0.7), (0, 0, 0, .7, 1.0)), ("둘 다", (0.0, 0.0, 0.5, 0.7), (0, 0, .5, .7)), ("없음", (0.0,), (0,))):
         rc, o, _ = run(TWO + ["*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE", f10(1, 2, 3, 3), f10(0.1), f10(*third)])

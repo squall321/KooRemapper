@@ -260,7 +260,8 @@ void OrWriter::plainCards(Ledger& led) {
         if (B(b).begin == B(b).end) continue;
         const std::string& kw = B(b).keyword;
         const int bi = static_cast<int>(b), w = width(b);
-        const std::string token = deckscan::keywordToken(L()[B(b).begin]);
+        const std::string token = deckscan::keywordToken(L()[B(b).begin]);      // 대문자다
+        if (const std::string& head = L()[B(b).begin]; head.compare(head.find('*'), token.size(), token) != 0) own(B(b).begin).replace(head.find('*'), token.size(), token);      // 소문자 이름 — starter 는 *define_table 에 딸린 곡선을 찾지 못한다(오류 781)
         const std::string name = bare(kw);
         const bool motion = starts(name, "*BOUNDARY_PRESCRIBED_MOTION_");
         if (!token.empty() && token.back() == '+' && w > (m_.deck.fieldWidth >= 20 ? 20 : 10)) {
