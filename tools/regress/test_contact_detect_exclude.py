@@ -13,6 +13,8 @@
   X-5 ★scope: all + exclude — assemble 도 그 파트를 뺀다(2026-12-24 · 전엔 scope: all 이면 exclude 를 읽고도 쓰지 않아 뺀 파트의 접촉까지 만들었다 · rc 0)
   X-6 ★detect 가 아닌 동작에 적은 scope · include · exclude 는 [WARN] 한 줄로 알린다 — 단독 · assemble 이 같은 글 · 산출은 그 키를 뺀 것과 같다
       (2026-12-24 · 전엔 `action: create` 의 exclude 를 말없이 버려 뺄 파트까지 든 접촉을 만들었다 · rc 0)
+  X-7 ★assemble 의 create 에 pids 를 둘 이상 적으면 그 파트를 다 든 파트 세트로 접촉을 만든다 — 단독과 같은 파트 · 같은 꼴 · 덱의 세트 번호와 겹치지
+      않는다 · LONG=Y 덱에서도(2026-12-24 · 전엔 첫 파트만 쓰고 나머지를 말없이 버렸다 · rc 0)
 
 usage: test_contact_detect_exclude.py <KooRemapper 바이너리>
 """
@@ -76,17 +78,60 @@ def pairs(text):
     return sorted(sorted(sorted(sorted(s) for s in sets[k]) for k in p) for p in out)
 
 
+def blocks(text):
+    """(키워드, 제목을 뺀 자료 줄들)"""
+    out = []
+    for l in (text or "").split("\n"):
+        if l.startswith("*"):
+            out.append((l.split()[0], []))
+        elif out and l.strip() and l[0] != "$":
+            out[-1][1].append(l)
+    return [(k, d[1:] if k.endswith(("_TITLE", "_ID")) else d) for k, d in out]
+
+
+def setids(text):
+    return [(k, d[0][:10]) for k, d in blocks(text) if k.startswith("*SET_")]
+
+
+def long_deck():
+    """같은 덱을 LONG=Y 로 — 칸이 모두 20 자"""
+    o, k = ["*KEYWORD LONG=Y"], ""
+    for l in deck().split("\n")[1:-1]:
+        if l.startswith("*"):
+            k = l
+        elif not (k == "*PART" and not l.strip().isdigit() and " " not in l.strip()):
+            w = [8, 16, 16, 16] if k == "*NODE" else [8] * 10 if k == "*ELEMENT_SOLID" else [10] * 8
+            f = [l[sum(w[:i]):sum(w[:i + 1])].strip() for i in range(len(w))]
+            l = "".join("%20s" % v for v in f if v)
+            l = l[:40] + "\n" + l[40:] if k == "*ELEMENT_SOLID" else l
+        o.append(l)
+    return "\n".join(o) + "\n"
+
+
+def parts(text, w=10):
+    """접촉마다 (형, 가리키는 파트들) 두 쪽 — 형 2 는 파트 세트를 풀고 0 은 세그먼트 세트가 있는지만 본다"""
+    B = blocks(text)
+    P = {int(d[0][:w]): tuple(int(v) for l in d[1:] for v in l.split()) for k, d in B if k.startswith("*SET_PART")}
+    G = {int(d[0][:w]) for k, d in B if k.startswith("*SET_SEGMENT")}
+    out = []
+    for k, d in B:
+        if k.startswith("*CONTACT_"):
+            i, j, si, sj = (int(d[0][c * w:c * w + w]) for c in range(4))
+            out.append(tuple((t, P[n] if t == 2 else (n,) if t == 3 else ("seg", n in G) if n else ()) for n, t in ((i, si), (j, sj))))
+    return out
+
+
 def main():
     if len(sys.argv) < 2:
         print(__doc__.strip().splitlines()[-1])
         return 2
     b, d = os.path.abspath(sys.argv[1]), tempfile.mkdtemp(prefix="cdx_")
     try:
-        def run(keys, asm=False, head=("- action: detect", "  auto_create: true", "  contact_type: tied", "  tolerance: 0.01")):
+        def run(keys, asm=False, head=("- action: detect", "  auto_create: true", "  contact_type: tied", "  tolerance: 0.01"), body=None):
             for f in os.listdir(d):
                 os.remove(os.path.join(d, f))
             with open(os.path.join(d, "m.k"), "w") as f:
-                f.write(deck())
+                f.write(body or deck())
             item = list(head) + ["  " + k for k in keys]
             y = (["base_model: m.k", "output: o.k", "operations:", "  - type: contact", "    actions:"] + ["      " + x for x in item]) if asm else \
                 (["model: m.k", "output: o.k", "contacts:"] + ["  " + x for x in item])
@@ -125,6 +170,19 @@ def main():
             check("X-6 create + %s — 산출은 그 키가 없는 것과 같고, 그때는 말이 없다" % names, s[1] == plain[1] and s[1] and not note(plain[2]) and not note(run([], True, head)[2]))
         rm = run(["exclude: [LID]"], head=("- action: analyze",))
         check("X-6 analyze 에 적어도 알린다 — slave · master 를 적으라는 말은 create 만 한다", rm[0] == 0 and len(note(rm[2])) == 1 and "slave" not in note(rm[2])[0], rm)
+        sets = deck().replace("*END", "*SET_PART_LIST\n%10d\n%10d\n*SET_NODE_LIST\n%10d\n%10d\n*END" % (7, 4, 31, 1))
+        for name, typ, sides in (("양쪽 pids", "auto", ["slave: { pids: [1, 2] }", "master: { pids: [3, 4] }"]), ("한쪽만 pids", "auto", ["slave: { pid: 1 }", "master: { pids: [2, 3, 4] }"]),
+                                 ("한쪽은 면", "auto", ["slave: { pid: 1, as_segment: true }", "master: { pids: [2, 3] }"]), ("단일면", "automatic_single_surface", ["slave: { pids: [1, 2, 4] }"]),
+                                 ("pids 하나", "auto", ["slave: { pids: [1] }", "master: { pids: [2] }"])):
+            h = ("- action: create", "  type: " + typ)
+            s, a = run(sides, head=h, body=sets), run(sides, True, h, body=sets)
+            ps, pa = parts(s[1]), parts(a[1])
+            check("X-7 ★create · %s — 단독과 같은 파트의 접촉" % name, s[0] == a[0] == 0 and len(pa) == 1 and (pa == ps or name == "pids 하나" and pa == [((3, (1,)), (3, (2,)))]), (ps, pa, a[2][-300:]))
+            ids = [int(x[1]) for x in setids(a[1])]
+            check("X-7 create · %s — 덱의 세트 번호와 겹치지 않는다" % name, len(ids) == len(set(ids)), ids)
+        h, sides = ("- action: create", "  type: auto"), ["slave: { pids: [1, 2] }", "master: { pids: [3, 4] }"]
+        s, a = run(sides, head=h, body=long_deck()), run(sides, True, h, body=long_deck())
+        check("X-7 ★create · LONG=Y 덱 — 20 자 칸의 파트 세트 · 접촉", s[0] == a[0] == 0 and parts(s[1], 20) == parts(a[1], 20) == [((2, (1, 2)), (2, (3, 4)))], a[2][-300:])
         check("X-6 detect 는 말하지 않는다", not note(run(["scope: all", "exclude: [LID]"])[2]) and not note(run(["exclude: [LID]"], True)[2]))
     finally:
         shutil.rmtree(d, ignore_errors=True)

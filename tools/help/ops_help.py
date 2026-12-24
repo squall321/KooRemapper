@@ -1654,6 +1654,7 @@ contacts:
           "  exclude 만 적고 scope · include · slave · master 를 빼면 나머지 모든 파트끼리다 — assemble 과 같다(2026-12-23 — 전엔 접촉을 만들지 않고 rc 0)",
           "세트를 가리키는 면(SET_PART·SET_SEGMENT)은 정본 해석기로 푼다(2026-10-23) — convert · detect 의 skip_existing ·",
           "  analyze 목록이 `_ADD`·`_INTERSECT`·`_COLLECT` 를 따라간다. 못 풀면(`_GENERAL` 등) 바꾸지 않고 까닭을 말한다",
+          "slave · master 의 pids 에 파트를 둘 이상 적으면 그 파트를 다 든 *SET_PART_LIST 로 만든다 — assemble 도 같다(2026-12-24 — 전엔 assemble 이 첫 파트만 썼다 · rc 0)",
           "접촉 · 세트 카드의 칸 폭은 덱의 `*KEYWORD` 선언과 키워드 끝 접미사를 따른다(맨 · I10 · `%` · `-` 는 10 · LONG=Y · `+` 는 20 — 제",
           "  `*KEYWORD` 가 없는 인클루드는 주 덱 폭). 고친 카드 · 선택 카드도 그 폭으로 쓴다. 전엔 늘 10 칸이라 LONG 덱의 세트 번호 · SSID 가 0 으로",
           "  읽히고 modify · convert 가 값을 다른 칸에 rc 0 으로 썼다(2026-12-22). `_TITLE` 의 빈 제목 줄도 제목 한 줄로 센다",

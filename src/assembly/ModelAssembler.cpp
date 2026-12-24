@@ -21164,6 +21164,15 @@ bool ModelAssembler::applyContact(const ContactOperation& op) {
                 return false;
             }
 
+            // 파트가 둘 이상인 쪽은 파트 세트(SURFATYP 2)다 — 단독 contact 와 같다(2026-12-24 · 예전엔 pids 의 첫 파트만 쓰고 나머지를 말없이 버렸다 · rc 0)
+            auto partSide = [&](const std::vector<int>& pids, const char* title, int& id, int& typ) {
+                if (pids.size() < 2) { id = pids[0]; typ = 3; return; }
+                setCursor = std::max(setCursor, maxSetId_);
+                id = bumpId(setCursor, "세트 번호");
+                typ = 2;
+                insertBlocks.push_back(ct_generateSetPart(id, pids, title));
+            };
+
             bool useFacing = (act.slave.facing && act.master.facing &&
                               slavePids.size() == 1 && masterPids.size() == 1);
 
@@ -21210,7 +21219,7 @@ bool ModelAssembler::applyContact(const ContactOperation& op) {
                         "Slave_PID" + std::to_string(slavePids[0])));
                     sstyp = 0;
                 } else if (!slavePids.empty()) {
-                    ssid = slavePids[0]; sstyp = 3;
+                    partSide(slavePids, "Slave_parts", ssid, sstyp);
                 }
                 if (act.master.asSegment && !masterPids.empty()) {
                     std::vector<std::array<int,4>> allFaces;
@@ -21223,12 +21232,12 @@ bool ModelAssembler::applyContact(const ContactOperation& op) {
                         "Master_PID" + std::to_string(masterPids[0])));
                     mstyp = 0;
                 } else if (!masterPids.empty()) {
-                    msid = masterPids[0]; mstyp = 3;
+                    partSide(masterPids, "Master_parts", msid, mstyp);
                 }
             } else {
-                // Direct PID reference (SSTYP=3)
-                if (!slavePids.empty()) { ssid = slavePids[0]; sstyp = 3; }
-                if (!masterPids.empty()) { msid = masterPids[0]; mstyp = 3; }
+                // Direct PID reference (SSTYP=3) — 둘 이상이면 파트 세트
+                if (!slavePids.empty()) partSide(slavePids, "Slave_parts", ssid, sstyp);
+                if (!masterPids.empty()) partSide(masterPids, "Master_parts", msid, mstyp);
             }
 
             if (ssid > 0 || (isSingle && slavePids.empty())) {   // 단일면 · slave 없음 = SURFA 0(모든 파트)

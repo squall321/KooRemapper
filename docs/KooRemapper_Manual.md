@@ -4318,7 +4318,9 @@ contacts:
 (종료 코드 0). 회귀 `test_contact_detect_exclude.py`.
 
 `scope` · `include` · `exclude` 는 `detect` 만 쓴다. 다른 동작(`create` 등)에 적으면 쓰지 않고 `[WARN]` 한 줄로 알린다(2026-12-24 — 전엔 말없이 버려, `create` 에 `exclude` 를
-적은 단일 면 접촉이 뺄 파트까지 들고 종료 코드 0 이었다). 거기서는 `slave` · `master` 의 `pid` 나 `pids` 로 파트를 고른다. `assemble` 의 `contact` 도 같다.
+적은 단일 면 접촉이 뺄 파트까지 들고 종료 코드 0 이었다). `create` 는 `slave` · `master` 의 `pid` 나 `pids` 로 파트를 고르고, `convert` · `modify` · `remove` 는
+`contact_index` 로 접촉을 고른다. `assemble` 의 `contact` 도 같다. `pids` 에 파트를 둘 이상 적으면 그 파트를 다 든 `*SET_PART_LIST` 로 접촉을 만든다 — `assemble` 은
+2026-12-24 부터다(전엔 첫 파트만 쓰고 나머지를 말없이 버렸다 · 종료 코드 0).
 
 `subtract_existing` 은 자동 꼴(`scope` · `include` · `exclude`)에서만 쓰인다 — 그 쌍을 묶은 TIED 접촉(파트 · `SET_PART` · `SET_SEGMENT` 쪽)의 세그먼트를
 감지한 면에서 빼고 남은 면으로 세트를 만든다. **한쪽이라도 비면 그 쌍은 건너뛴다** — 세트 · 접촉을 쓰지 않고 화면에

@@ -13027,7 +13027,7 @@
           "path": "contacts[].slave.pids",
           "type": "array",
           "required": false,
-          "desc": "List of part IDs for slave side (SET_PART). Creates SSTYP=2. Overrides pid if both given. Both an inline list (`pids: [1, 2]`) and a block list (`pids:` then `- 1` / `- 2` on the following lines) are read and produce the same deck; the block form used to be ignored, leaving no *SET_PART behind. A PID not in the deck exits 1 and writes nothing (since 2026-12-22 — before, a contact pointing at the missing part was written with exit 0). If the deck has an include that could not be read, the part may be there: a [WARN] line instead of exit 1."
+          "desc": "List of part IDs for slave side (SET_PART). Creates SSTYP=2. Overrides pid if both given. The assemble contact op does the same for two or more parts since 2026-12-24 (before, it used only the first one, exit 0). Both an inline list (`pids: [1, 2]`) and a block list (`pids:` then `- 1` / `- 2` on the following lines) are read and produce the same deck; the block form used to be ignored, leaving no *SET_PART behind. A PID not in the deck exits 1 and writes nothing (since 2026-12-22 — before, a contact pointing at the missing part was written with exit 0). If the deck has an include that could not be read, the part may be there: a [WARN] line instead of exit 1."
         },
         {
           "path": "contacts[].slave.as_segment",
@@ -13596,7 +13596,7 @@
           "path": "contacts[].exclude",
           "type": "array",
           "required": false,
-          "desc": "For detect action only. Part name keywords to exclude (case-insensitive substring match). Any part matching any keyword is skipped entirely (removed from both target and counter sets). On any other action (create, convert, modify, remove, analyze) scope, include and exclude are not used and a [WARN] says so (since 2026-12-24; before, they were dropped silently) - pick parts with slave / master there. Alone — no scope, include, slave or master — it means every remaining part."
+          "desc": "For detect action only. Part name keywords to exclude (case-insensitive substring match). Any part matching any keyword is skipped entirely (removed from both target and counter sets). On any other action (create, convert, modify, remove, analyze) scope, include and exclude are not used and a [WARN] says so (since 2026-12-24; before, they were dropped silently) - create picks parts with slave / master, convert / modify / remove pick a contact with contact_index. Alone — no scope, include, slave or master — it means every remaining part."
         },
         {
           "path": "contacts[].tolerance",
