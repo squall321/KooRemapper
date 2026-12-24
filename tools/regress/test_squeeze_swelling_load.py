@@ -53,6 +53,7 @@ def deck(*extra, long=False, endtim=None):
     return "\n".join(o + ["*SECTION_SOLID", w(1, 1), "*MAT_ELASTIC", w(1, "1e-9", 1000.0, 0.3), "*END"]) + "\n"
 
 
+FAR = 1e10   # 곡선은 범위 밖에서 0 이다(Vol_I 17-100) — 해석이 끝날 때를 몰라도 그 안에 있게 멀리 둔다
 SW = "parts:\n  - pid: 5\n    swelling: 0.05\n"
 CURVE = ["*DEFINE_CURVE", "%10d" % 7, "%20s%20s" % (0, 0), "%20s%20s" % (1, 1)]
 
@@ -80,7 +81,7 @@ def main():
             return None
         rows = [[l[i:i + w].strip() for i in range(0, 4 * w, w)] for l in ld[0]]
         lc = int(rows[0][3])
-        cv = [c for c in blocks(t, "*DEFINE_CURVE") if int(c[0][:w]) == lc]
+        cv = [c for c in blocks(t, "*DEFINE_CURVE") if c[0][:w].strip() == str(lc)]
         pts = [tuple(float(x) for x in (l[:20], l[20:40])) for l in cv[0][1:]] if len(cv) == 1 else None
         return lc, pts, [(int(r[0]), float(r[1]), float(r[2] or 0), int(r[3])) for r in rows]
 
@@ -88,8 +89,8 @@ def main():
     try:
         rc, out, t = run(deck(), SW + "swelling_time: 0.5\n")
         r = ramp(t)
-        check("A swelling_time 0.5 — 곡선 (0,0) (0.5,1) (5,1) · 그 파트의 절점 여덟에 TS 1 · TB 0 하나씩",
-              rc == 0 and r and r[1] == [(0, 0), (0.5, 1), (5, 1)] and r[2] == [(n, 1.0, 0.0, r[0]) for n in range(1, 9)], (rc, r, out[-300:]))
+        check("A swelling_time 0.5 — 곡선 (0,0) (0.5,1) (1e10,1) · 그 파트의 절점 여덟에 TS 1 · TB 0 하나씩",
+              rc == 0 and r and r[1] == [(0, 0), (0.5, 1), (FAR, 1)] and r[2] == [(n, 1.0, 0.0, r[0]) for n in range(1, 9)], (rc, r, out[-300:]))
         check("A 처음 온도 카드는 쓰지 않는다(곡선과 어긋난다) · 부풀지 않는다는 [WARN] 도 없다", rc == 0 and "*INITIAL_TEMPERATURE" not in t and not warned(out), (warned(out), t[-900:]))
         check("A *MAT_ADD_THERMAL_EXPANSION 은 그대로(PID 5 · LCID 0 · 0.05)", blocks(t, "*MAT_ADD_THERMAL_EXPANSION")[0][0].split()[:3] == ["5", "0", "0.05"], t[-900:])
         p = subprocess.run([b, "info", "o.k", "--strict"], capture_output=True, text=True, timeout=60, cwd=d)
@@ -97,16 +98,28 @@ def main():
 
         rc, out, t = run(deck(endtim="2.5"), SW)
         r = ramp(t)
-        check("B 칸이 없으면 덱의 ENDTIM 2.5 까지 올린다 · 끝 뒤에도 1", rc == 0 and r and r[1] == [(0, 0), (2.5, 1), (25, 1)], (rc, r, out[-300:]))
+        check("B 칸이 없으면 덱의 ENDTIM 2.5 까지 올린다 · 끝 뒤에도 1", rc == 0 and r and r[1] == [(0, 0), (2.5, 1), (FAR, 1)], (rc, r, out[-300:]))
         rc, out, t = run(deck(endtim="100."), SW + "swelling_time: 0.5\n")
         r = ramp(t)
-        check("B 둘 다 있으면 swelling_time · 1 을 ENDTIM 100 까지 붙든다", rc == 0 and r and r[1] == [(0, 0), (0.5, 1), (100, 1)], (rc, r))
+        check("B 둘 다 있으면 swelling_time · 그 뒤로는 1 을 붙든다", rc == 0 and r and r[1] == [(0, 0), (0.5, 1), (FAR, 1)], (rc, r))
         rc, out, t = run(deck("*INCLUDE", "c.k"), SW, c_k="*KEYWORD\n*CONTROL_TERMINATION\n%10s\n*END\n" % "3.0")
         r = ramp(t)
         check("B ENDTIM 이 인클루드에 있어도 읽는다", rc == 0 and r and r[1][1] == (3, 1), (rc, r, out[-300:]))
         rc, out, t = run(deck(endtim="2.5"), SW + "relax:\n  endtime: 4.0\n")
         r = ramp(t)
         check("B relax.endtime 이 ENDTIM 을 바꾸면 그 값", rc == 0 and r and r[1][1] == (4, 1), (rc, r))
+
+        # ENDTIM 을 못 읽는 덱도 해석 내내 1 — 예전엔 10 × swelling_time 에서 곡선이 끝나 그 뒤 온도가 0 이 되었다(rc 0 · 말없이 · 12-24 검토)
+        for name, m in (("매개변수", deck("*PARAMETER", "R%9s%10s" % ("tend", "100."), endtim="&tend")), ("0(ENDCYC 만)", deck(endtim="0.0")), ("카드가 없는 조각", deck())):
+            rc, out, t = run(m, SW + "swelling_time: 0.01\n")
+            r = ramp(t)
+            check("B ENDTIM 이 %s 이어도 swelling_time 뒤로 끝까지 1" % name, rc == 0 and r and r[1] == [(0, 0), (0.01, 1), (FAR, 1)] and not warned(out), (rc, r, warned(out)))
+        rc, out, t = run(deck(endtim="1."), SW + "swelling_time: 4\n")
+        check("B swelling_time 이 해석 종료 시간보다 길면 다 오르지 못한다고 [WARN] · 적은 값대로 쓴다",
+              rc == 0 and ramp(t)[1][1] == (4, 1) and len(warned(out)) == 1 and "0.25" in warned(out)[0], (rc, warned(out)))
+        rc, out, t = run(deck("*PARAMETER", "R%9s%10s" % ("tend", "100."), endtim="&tend"), SW)
+        check("C ENDTIM 이 매개변수고 swelling_time 이 없으면 [WARN] 이 그 칸(&tend)을 말한다",
+              rc == 0 and ramp(t) is None and len(warned(out)) == 1 and "&tend" in warned(out)[0] and "swelling_time" in warned(out)[0], (rc, warned(out)))
 
         for name, m in (("ENDTIM 이 없다", deck()), ("ENDTIM 이 0 이다", deck(endtim="0.0"))):
             rc, out, t = run(m, SW)
@@ -123,13 +136,18 @@ def main():
         check("D 두 파트가 나눠 쓰는 절점도 한 줄씩(열둘) · 곡선 하나", rc == 0 and r and [x[0] for x in r[2]] == list(range(1, 13)) and len(blocks(t, "*DEFINE_CURVE")) == 1, (rc, r))
         rc, out, t = run(deck(long=True), SW + "swelling_time: 0.5\n")
         r = ramp(t, 20) if t else None
-        check("D LONG=Y 덱은 20 칸", rc == 0 and r and r[1] == [(0, 0), (0.5, 1), (5, 1)] and len(r[2]) == 8, (rc, r, (t or "")[-900:]))
+        check("D LONG=Y 덱은 20 칸", rc == 0 and r and r[1] == [(0, 0), (0.5, 1), (FAR, 1)] and len(r[2]) == 8, (rc, r, (t or "")[-900:]))
 
-        for name, extra in (("덱에 온도 하중이 있다", ["*LOAD_THERMAL_CONSTANT", "%10d" % 0, "%10s" % "20."]), ("열-구조 연성 덱이다(SOLN 2)", ["*CONTROL_SOLUTION", "%10d" % 2])):
+        for name, extra in (("덱에 온도 하중이 있다", ["*LOAD_THERMAL_CONSTANT", "%10d" % 0, "%10s" % "20."]), ("열-구조 연성 덱이다(SOLN 2)", ["*CONTROL_SOLUTION", "%10d" % 2]),
+                            ("SOLN 을 02 로 적었다", ["*CONTROL_SOLUTION", "%10s" % "02"]), ("SOLN 이 매개변수라 못 읽는다", ["*CONTROL_SOLUTION", "%10s" % "&sol"])):
             rc, out, t = run(deck(*extra), SW + "swelling_time: 0.5\n")
             check("E %s — 온도 하중을 더하지 않고 [WARN] 이 까닭을 말한다" % name,
                   rc == 0 and ramp(t) is None and len(blocks(t, "*INITIAL_TEMPERATURE_NODE")) == 1 and len(warned(out)) == 1
-                  and ("*LOAD_THERMAL_CONSTANT" in warned(out)[0] or "SOLN 2" in warned(out)[0]), (rc, warned(out)))
+                  and ("*LOAD_THERMAL_CONSTANT" in warned(out)[0] or "SOLN" in warned(out)[0]), (rc, warned(out)))
+        rc, out, t = run(deck(*(CURVE[:1] + ["%10d" % 2147483647] + CURVE[2:])), SW + "swelling_time: 0.5\n")
+        check("E 곡선 번호가 정수 상한이면 온도 하중을 쓰지 않고 [WARN] 이 그 번호를 말한다", rc == 0 and ramp(t) is None and len(warned(out)) == 1 and "2147483647" in warned(out)[0], (rc, warned(out)))
+        rc, out, t = run(deck(*(CURVE[:1] + ["%10s" % "&lc"] + CURVE[2:])), SW + "swelling_time: 0.5\n")
+        check("E 덱의 곡선 번호가 매개변수면 겹칠 수 있다고 [WARN] · 하중은 쓴다", rc == 0 and ramp(t) and any("&lc" in l for l in warned(out)), (rc, warned(out)))
         for v in ("0", "-1", "abc"):
             rc, out, t = run(deck(), SW + "swelling_time: %s\n" % v)
             check("F swelling_time: %s — rc 1 · 산출 없음 · 칸 이름을 말한다" % v, rc == 1 and t is None and "swelling_time" in out, (rc, out[-300:]))

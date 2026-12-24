@@ -4,6 +4,7 @@
 #include "parser/DeckWriter.h"
 #include "parser/IncludeScan.h"   // emptyMeshWhy — 빈 메시를 거절하는 까닭 글
 #include "parser/IncludeClosure.h" // 인클루드 절점을 옮겨야 하는지(B3)
+#include "parser/CardFields.h"    // flagInt — SOLN 칸
 #include "parser/IdAllocator.h"   // maxOverClosure — 새 곡선 번호는 인클루드까지 센다
 #include "util/YamlComment.h"
 #include "relax.h"
@@ -61,11 +62,14 @@ static sq_SwellRamp sq_swellRamp(const SqueezeConfig& config, const std::string&
     for (const auto& f : closure.files) all.push_back(&f.lines);
 
     sq_SwellRamp r;
+    std::string param;   // ENDTIM 을 매개변수로 적은 덱의 그 칸 — 값은 풀지 않는다
     double endtim = config.relax.enabled && config.relax.endtime > 0 ? config.relax.endtime : 0.0;   // 산출에 이 값의 *CONTROL_TERMINATION 을 쓴다
     for (const auto* L : all) {
         if (const kw_CardSlot s = kw_findCard(*L, "*CONTROL_SOLUTION"); s.line >= 0 && r.why.empty()) {
             const std::string soln = kw_cardCell((*L)[s.line], s.w, 0);
-            if (soln == "1" || soln == "2") r.why = "열 해석을 켠 덱이라(*CONTROL_SOLUTION SOLN " + soln + ") 온도는 그 해석이 정한다";
+            int n = 0;
+            if (!soln.empty() && !KooRemapper::cards::flagInt(soln, n)) r.why = "*CONTROL_SOLUTION 의 SOLN(" + soln + ")을 읽지 못해 온도를 정하는 열 해석이 켜졌는지 모른다";
+            else if (n == 1 || n == 2) r.why = "열 해석을 켠 덱이라(*CONTROL_SOLUTION SOLN " + soln + ") 온도는 그 해석이 정한다";
         }
         for (const auto& l : *L) {
             if (!r.why.empty() || !KooRemapper::deckscan::isKeywordLine(l)) continue;
@@ -73,16 +77,31 @@ static sq_SwellRamp sq_swellRamp(const SqueezeConfig& config, const std::string&
             if (kw.rfind("*LOAD_THERMAL_", 0) == 0) r.why = "덱에 온도 하중(" + kw + ")이 이미 있다";
         }
         if (endtim <= 0) endtim = std::max(0.0, kw_readEndtime(*L));
+        if (const kw_CardSlot s = kw_findCard(*L, "*CONTROL_TERMINATION"); s.line >= 0 && kw_cardCell((*L)[s.line], s.w, 0).rfind('&', 0) == 0)
+            param = kw_cardCell((*L)[s.line], s.w, 0);
     }
     if (!r.why.empty()) return r;
     r.time = config.swellingTime > 0 ? config.swellingTime : endtim;
     if (r.time <= 0) {
-        r.why = "온도를 올릴 시간을 모른다 — swelling_time 을 적거나 덱에 *CONTROL_TERMINATION 의 ENDTIM 을 둔다";
+        r.why = param.empty() ? "온도를 올릴 시간을 모른다 — swelling_time 을 적거나 덱에 *CONTROL_TERMINATION 의 ENDTIM 을 둔다"
+                              : "온도를 올릴 시간을 모른다 — ENDTIM 이 매개변수(" + param + ")라 값을 읽지 않는다. swelling_time 을 적는다";
         return r;
     }
-    r.hold = std::max(10.0 * r.time, endtim);   // 해석이 끝날 때까지 곡선 안에 있게 한다
+    const auto g = [](double v) { std::ostringstream o; o << v; return o.str(); };
+    if (endtim > 0 && r.time > endtim)
+        console.warning("swelling: swelling_time " + g(r.time) + " 이 해석 종료 시간 " + g(endtim) + " 보다 길다 — 해석이 끝날 때 온도가 " + g(endtim / r.time) + " 까지만 올라 그만큼만 부푼다");
+    // 곡선은 범위 밖에서 0 이라(Vol_I 17-100) 끝점을 load 의 기본 곡선처럼 멀리 둔다 — 해석 종료 시간을 못 읽는 덱(매개변수 · ENDCYC 만 · 조각)도
+    // 끝까지 1 이다(12-24 — 예전 max(10 × 시간, ENDTIM)은 그런 덱에서 해석 도중에 끝났다)
+    r.hold = std::max({1.0e10, 10.0 * r.time, 10.0 * endtim});
     KooRemapper::ids::warnGaps(console, closure, "그 안의 곡선 번호와 겹칠 수 있습니다");
-    r.lcid = KooRemapper::ids::maxOverClosure(lines, closure, [](const std::vector<std::string>& L) { return ModelAssembler::curveIdTop(L); }) + 1;
+    std::vector<std::string> unread;
+    const int top = KooRemapper::ids::maxOverClosure(lines, closure, [&](const std::vector<std::string>& L) { return ModelAssembler::curveIdTopOf(L, &unread); });
+    if (top == std::numeric_limits<int>::max()) {
+        r.why = KooRemapper::ids::limitWhy("곡선 번호", (long long)top + 1);
+        return r;
+    }
+    r.lcid = top + 1;
+    if (!unread.empty()) console.warning("swelling: 곡선 · 표 · 함수 번호가 매개변수(" + unread.front() + (unread.size() > 1 ? " 등" : "") + ")라 읽지 않았다 — 새 곡선 " + std::to_string(r.lcid) + " 과 겹치지 않는지 본다");
     return r;
 }
 
