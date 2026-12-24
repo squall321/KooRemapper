@@ -1502,7 +1502,7 @@ void AssemblyConfigReader::readInto(const std::string& yamlContent, AssemblyConf
                                 op.warpage.hasDataBbox = true;
                             }
                         } else if (op.type == AssemblyOperation::OFFSET) {
-                            if (key == "offset_direction") op.offset.offsetDirection = val;
+                            if (key == "offset_direction") { if (!val.empty()) op.offset.offsetDirection = val; }   // 비우면 안 적은 것(+normal)
                             else if (key == "thickness") op.offset.thickness = yamlReal("thickness", val);
                             else if (key == "thickness_formula") op.offset.thicknessFormula = val;
                             else if (key == "num_layers") op.offset.numLayers = yamlInt("num_layers", val);

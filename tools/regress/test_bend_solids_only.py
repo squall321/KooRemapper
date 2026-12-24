@@ -122,7 +122,7 @@ def main():
             rc, out, made, L = run(way, {1: "solid", 2: "solid"}, "")
             check("%s — 솔리드뿐이면 말하지 않고 모두 쓴다" % way, rc == 0 and [e for _, e in stressed(L)] == list(range(1, 9)) and not warns(out), (rc, stressed(L), warns(out)))
         # 앞 단계가 더한 두께 셸 — offset 이 PID 9 를 지었다
-        off = ["type: offset", "source_pid: 1", "new_pid: 9", "offset_direction: z", "thickness: 0.5", "element_type: tshell", "material_card: |", "  *MAT_ELASTIC", "  @MID@     7.8e-9    1000.0       0.3"]
+        off = ["type: offset", "source_pid: 1", "new_pid: 9", "offset_direction: +z", "thickness: 0.5", "element_type: tshell", "material_card: |", "  *MAT_ELASTIC", "  @MID@     7.8e-9    1000.0       0.3"]
         rc, out, made, L = run("assemble", {1: "solid", 2: "shell"}, "", before=off)
         has = [l for l in L if l.startswith("*ELEMENT_TSHELL")]
         check("assemble — 앞 단계가 더한 두께 셸에도 쓰지 않는다", rc == 0 and has and [e for _, e in stressed(L)] == [1, 2, 3, 4] and any("두께 셸 4 개" in x for x in warns(out)), (rc, bool(has), stressed(L), warns(out), out[-600:]))

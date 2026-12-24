@@ -253,7 +253,7 @@ def main():
         check("★C-1 elform 23 — 같은 꼴(`_H20` · 차례 그대로)", rc == 0 and forms(c) == want and h == [H, S, H, S] and s == {1: 23, 2: 1}, (rc, h, out[-300:]))
         rc, out, o = asm(t, EF % (24, 1))
         check("C-2 다른 2차 ELFORM(24)의 거동은 그대로 — `_H20` 을 쓰지 않는다", H not in read(o), out[-300:])
-        OFF = ("  - type: offset\n    source_pid: %d\n    offset_direction: z\n    thickness: 1.0\n    num_layers: 1\n    connection_mode: tied\n"
+        OFF = ("  - type: offset\n    source_pid: %d\n    offset_direction: +z\n    thickness: 1.0\n    num_layers: 1\n    connection_mode: tied\n"
                "    material_card: |\n      *MAT_ELASTIC\n              90  7.85E-09  2.10E+05       0.3\n")
         q = Deck(second=(1,))
         old = q.text()

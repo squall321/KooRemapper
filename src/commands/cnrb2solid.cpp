@@ -919,6 +919,12 @@ int cnrb2solid_convert(std::vector<std::string>& lines,
     cs_widthOverflowCount = 0;
     cs_widthOverflowMax = 0;
 
+    // 받는 낱말만(비우면 auto) — 예전엔 모르는 낱말(`zz` · `+z`)이 말없이 auto 로 돌았다(rc 0 · 2026-12-24)
+    if (const std::string& a = cfg.axisDirection; !a.empty() && a != "auto" && a != "x" && a != "y" && a != "z") {
+        cs_lastError = "[cnrb2solid] unsupported axis_direction '" + a + "' (allowed: auto, x, y, z) — 출력 파일을 쓰지 않았습니다";
+        return -1;
+    }
+
     // Build lookup structures — ★주 덱의 첫 *END 앞만 읽는다(LS-DYNA 는 거기서 멈춘다). 덱 전체를 읽어, 첫 *END 뒤의 읽히지 않는
     //   CNRB 를 산 솔리드로 바꿔 첫 *END 앞에 넣고 그 PNODE 를 *NODE 에서 지웠다(2026-11-08 재검토 TCN_dead). 줄 차례는 앞부분이라 그대로다
     const size_t liveEnd = KooRemapper::deckscan::firstEndLine(lines);

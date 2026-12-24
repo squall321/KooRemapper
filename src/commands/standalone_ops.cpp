@@ -1653,7 +1653,7 @@ int runOffset(const std::string& yamlFile, ConsoleOutput& console) {
         if      (key == "source_pid") { op.sourcePid = yamlInt("source_pid", val); sawSourcePid = true; }
         else if (readTargetPid(key, val, pick, pidBlock, ln, tr)) {}
         else if (key == "material_cards" && val.empty()) { inMatCardsList = true; sawMatCardsKey = true; matCardsKeyIndent = y.keyIndent(tr, indent); }
-        else if (key == "offset_direction") op.offsetDirection = val;
+        else if (key == "offset_direction") { if (!val.empty()) op.offsetDirection = val; }   // 비우면 안 적은 것(+normal)
         else if (key == "thickness") { op.thickness = yamlReal("thickness", val); }
         else if (key == "thickness_formula") op.thicknessFormula = val;
         else if (key == "num_layers") { op.numLayers = yamlInt("num_layers", val); }

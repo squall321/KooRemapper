@@ -14853,6 +14853,25 @@ bool ModelAssembler::applyOffsetImpl(const OffsetOperation& op, double E, double
     }
     std::cout << "[INFO] Applying offset operation on PID " << op.sourcePid << "\n";
 
+    // 받는 낱말만 — 예전엔 모르는 offset_direction 과 부호를 뺀 `x` 가 말없이 +z 로 돋고, 모르는 prestress_mode 는 버려졌다(rc 0 · 2026-12-24)
+    {
+        const std::string& w = op.offsetDirection;
+        static const std::set<std::string> dirs = {"+normal", "normal", "-normal", "both", "+x", "-x", "+y", "-y", "+z", "-z"};
+        std::string why;
+        if (w.size() == 1 && std::string("xyzXYZ").find(w) != std::string::npos) {
+            const std::string ax(1, static_cast<char>(std::tolower(static_cast<unsigned char>(w[0]))));
+            why = "offset_direction: " + w + " 는 부호가 없어 어느 쪽인지 알 수 없다 — +" + ax + " 또는 -" + ax + " 로 적는다";
+        }
+        else if (!dirs.count(w))
+            why = "unsupported offset_direction '" + w + "' (allowed: +normal, -normal, both, +x, -x, +y, -y, +z, -z)";
+        else if (!op.prestressMode.empty() && op.prestressMode != "dual_offset")
+            why = "unsupported prestress_mode '" + op.prestressMode + "' (allowed: dual_offset — 보통 층이면 이 칸을 적지 않는다)";
+        if (!why.empty()) {
+            errorMessage_ = "offset: " + why + " — 출력 파일을 쓰지 않았습니다";
+            return false;
+        }
+    }
+
     // 셸 층은 원본 면과 떨어진 별도 면이다 — 아래 6. 연결 모드 블록을 타지 않는다(2026-10-16 실측: 모드 다섯이 같은 산출).
     // czm 을 달라고 했는데 코히시브 없이 rc 0 을 내면 요청과 다른 덱이 조용히 나간다 → 거절(사용자 결정 「권장대로」).
     if (op.elementType == "shell" && op.connectionMode == "czm") {
@@ -18997,18 +19016,22 @@ bool ModelAssembler::applyMatdb(const MatdbOperation& op, const std::string& con
     // 어느 파일을 실제로 읽었는지 항상 남긴다 — 폴백이 끼어들 수 있어 경로 없이는 추적이 안 된다.
     infoMessages.push_back("[matdb] Loaded " + std::to_string(db.materials.size()) +
                            " materials from " + dbPath);
-    // mid 와 match 를 함께 적은 규칙마다 넣을 DB 재질 — 그 이름이 DB 에 없으면 멈춘다(사용자 결정 A4)
+    // mid 와 match 를 함께 적은 규칙마다 넣을 DB 재질 — 그 이름이 DB 에 없으면 멈춘다(사용자 결정 A4). match_part 와 match 를 함께 적은 규칙의 이름도 본다
+    //   (2026-12-24 — 예전엔 없는 이름을 버리고 제목으로 자동 맞춤했다 · rc 0)
     std::map<const MatdbMaterialRule*, int> named;
     for (const auto& r : op.rules) {
-        if (!md_isNamedRule(r)) continue;
+        const bool byMid = md_isNamedRule(r);
+        if (!byMid && (r.matchPart.empty() || r.match.empty() || r.match == "*" || r.match == "all")) continue;
         int same = 0;
         const int key = md_dbByName(r.match, db, same);
         if (key <= 0) {
-            errorMessage_ = "matdb: 재질 DB 에 「" + r.match + "」 이라는 이름의 재질이 없다(materials 규칙 mid: " + std::to_string(r.mid) + " · match: " + r.match +
-                            ") — mid 와 match 를 함께 적으면 match 는 넣을 DB 재질의 이름(이름 · 태그의 일부도 된다)이다. 읽은 DB: " + dbPath +
+            errorMessage_ = "matdb: 재질 DB 에 「" + r.match + "」 이라는 이름의 재질이 없다(materials 규칙 " +
+                            (byMid ? "mid: " + std::to_string(r.mid) : "match_part: " + r.matchPart) + " · match: " + r.match +
+                            ") — mid 나 match_part 와 함께 적은 match 는 넣을 DB 재질의 이름(이름 · 태그의 일부도 된다)이다. 읽은 DB: " + dbPath +
                             " — 출력 파일을 쓰지 않았습니다";
             return false;
         }
+        if (!byMid) continue;   // 넣을 재질은 아래 match_part 길이 고른다(예전 그대로 — 그 글을 품은 첫 것)
         named[&r] = key;
         infoMessages.push_back("[matdb] mid: " + std::to_string(r.mid) + " · match: " + r.match + " → DB " + db.materials[key].name + " (MID=" +
                                std::to_string(key) + ")" + (same > 1 ? " — 그 이름을 품은 재질 " + std::to_string(same) + " 개 가운데 첫 것" : ""));
@@ -24048,7 +24071,7 @@ static std::string ma_elasticCells(const std::string& card, int fw, double& e, d
 
 std::map<int, MaterialData> ModelAssembler::partMaterialsIn(const std::vector<std::string>& mainLines, const include_closure::Closure& incl,
                                                             const std::vector<std::string>& added, const std::set<int>& pids, std::map<int, std::string>& why,
-                                                            bool elasticCard) {
+                                                            bool elasticCard, std::map<int, std::string>* uncounted) {
     // *PART · *MAT 블록만 추려 리더로 읽는다(값을 읽는 규칙은 리더 하나) — 앞 단계가 바꾼 재질(matswap · matdb)도 지금 줄에서 보인다
     std::vector<std::string> head;
     for (const auto& l : mainLines)
@@ -24122,17 +24145,22 @@ std::map<int, MaterialData> ModelAssembler::partMaterialsIn(const std::vector<st
         }
         if (d && d->E > 0) { out.emplace(pid, *d); continue; }
         std::string kw, cell, partKw;   // 정의한 카드 · 그 E · PR 칸 · 파트를 정의한 키워드
+        bool elastic = false;           // 그 카드가 E · PR 을 적는 종류인가
         for (const auto& T : texts) {
             for (const auto& b : matids::scan(T).blocks)
                 for (const auto& s : b.sets)
                     if (kw.empty() && s.mid == mid) {
                         kw = mw_trim(T[b.keyword]);
                         double e = 0, pr = 0;
-                        if (ma_elasticFirstCard(kw)) cell = ma_elasticCells(T[s.card1], b.width, e, pr);
+                        if ((elastic = ma_elasticFirstCard(kw))) cell = ma_elasticCells(T[s.card1], b.width, e, pr);
                     }
             if (const auto v = cur_scanPartVariantIds(T); partKw.empty() && v.count(pid)) partKw = v.at(pid);
             const auto plain = partCardPids(T);
             if (partKw.empty() && std::count(plain.begin(), plain.end(), pid)) partKw = "*PART";
+        }
+        if (uncounted && (mid > 0 ? !kw.empty() && !elastic : md_layeredPart(partKw))) {   // 덱은 멀쩡하고 우리가 응력을 세지 않는 종류다
+            (*uncounted)[pid] = mid > 0 ? "MID " + std::to_string(mid) + "(" + kw + ")" : partKw + "(층마다 재질이 다르다)";
+            continue;
         }
         why[pid] = mid <= 0 ? (partKw.empty()            ? std::string("이 파트의 *PART 카드가 덱에도 인클루드에도 없다")
                                : md_layeredPart(partKw) ? partKw + " 는 층마다 재질이 달라 파트의 재질이 하나가 아니다"
@@ -24145,7 +24173,8 @@ std::map<int, MaterialData> ModelAssembler::partMaterialsIn(const std::vector<st
     return out;
 }
 
-std::map<int, MaterialData> ModelAssembler::partMaterialsOf(const std::string& deckFile, const std::set<int>& pids, std::map<int, std::string>& why, bool& anyMat) {
+std::map<int, MaterialData> ModelAssembler::partMaterialsOf(const std::string& deckFile, const std::set<int>& pids, std::map<int, std::string>& why, bool& anyMat,
+                                                            std::map<int, std::string>* uncounted) {
     std::ifstream f(deckFile);
     yamlSkipBOM(f);   // 맨 앞 BOM 은 건너뛴다(리더와 같다) — 안 떼면 `*KEYWORD LONG=Y` 를 못 알아봐 칸 폭이 틀린다
     std::vector<std::string> L;
@@ -24159,13 +24188,13 @@ std::map<int, MaterialData> ModelAssembler::partMaterialsOf(const std::string& d
         L.push_back(l);
     }
     std::map<int, std::string> miss;
-    auto out = partMaterialsIn(L, {}, {}, pids, miss);
+    auto out = partMaterialsIn(L, {}, {}, pids, miss, true, uncounted);
     anyMat = !matids::defined(L).empty();
     if (anyMat && miss.empty()) return out;   // 주 덱에 다 있으면 인클루드를 읽지 않는다
     const auto incl = include_closure::read(deckFile, L);
     anyMat = anyMat || !include_closure::unreadText(incl, nullptr).empty();
     for (const auto& i : incl.files) anyMat = anyMat || !matids::defined(i.lines).empty();
-    return partMaterialsIn(L, incl, {}, pids, why);
+    return partMaterialsIn(L, incl, {}, pids, why, true, uncounted);
 }
 
 std::string ModelAssembler::noMaterialText(const std::string& opName, const std::map<int, std::string>& why, const std::string& how) {
