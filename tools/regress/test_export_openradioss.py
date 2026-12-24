@@ -23,6 +23,7 @@
   O 정의 없는 변수 — 쓰는 카드를 블록째 빼고 이름을 말한다(쓰임의 꼴 · 정의의 꼴 · 가리키는 카드 · 빼면 요소가 서지 않는 카드 · 정의를 확인할 수 없는 덱)
   N 가리키는 것 — 파트 · 강체 · 절점 갈래 · _ID 하나에 카드가 여럿 · 한 블록에 강체가 여럿 · 두 번 정의한 번호
   O 읽지 않는 칸 — 보의 끝 풀림 · 좌표계 위의 좌표계 · 용접 벽 · 한 블록의 둘째 벽 · 보 단면(t 방향 두께 · 관 · 단위 길이 질량)
+  U 재질의 빈 칸 — 0 으로 채움 · 0 도 기본값으로 읽지 않는 칸 · 비면 멈추는 칸 · 멈추는 쓰임
   P2 새 번호 — 덱이 정수의 끝 번호를 써도 넘치지 않는다
   R 옵션 붙은 *PART — 남는 이름 · 떼는 옵션 · 강체의 무게중심과 관성의 축 · 적층의 변형
   Q 걸 데를 잃은 카드 — 파트 세트를 잃은 중력 · & 뒤를 띄운 글 · 파일에 없는 곡선이나 표를 쓰는 재질
@@ -415,7 +416,7 @@ def parts(run):
         rc, o, _ = run(["*NODE"] + NODES + SOLID + PART + SEC + m + END + lc)
         w = run.why(m[0])
         got = {k for k, t in (("KM", "경고 3109"), ("PR", "PR 0.2"), ("Gi", "쓰이지 않는 Gi")) if t in w}
-        check("★181 %s — %s" % (name, said or "말할 것이 없다"), got == ({said} if said else set()) and o.of("*MAT_SIMPLIFIED_RUBBER/FOAM")[0][3:] == gi[:left], (w, o.of("*MAT_SIMPLIFIED_RUBBER/FOAM")))
+        check("★181 %s — %s" % (name, said or "말할 것이 없다"), got == ({said} if said else set()) and o.of("*MAT_SIMPLIFIED_RUBBER/FOAM")[0][3:] == zeros(gi[:left]), (w, o.of("*MAT_SIMPLIFIED_RUBBER/FOAM")))
     for hr in (3.0, 2.0):
         rc, o, _ = run(["*NODE"] + NODES + ["*ELEMENT_SHELL", el(11, 1, 1, 2, 3, 4), "*PART", "sheet", f10(1, 1, 1), "*SECTION_SHELL", f10(1, 2), f10(0.5)] +
                        ["*MAT_HILL_3R", f10(1, "2.8900E-6", 70.0, .333, hr), f10(.699, .776, .775, 9), f10(2.0), f10("", "", "", 1.0), f10(0.0)] + END + lc)
@@ -485,8 +486,8 @@ def substitutes(run):
     rc, o, rep = run(base + ["*MAT_017", f10(1, "7.85E-09", "2.10E+05", 0.3)])
     check("숫자 이름의 못 받는 재질도 같다", rc == 3 and len(o.of("*MAT_ELASTIC")) == 1, o and o.keys())
     rc, o, rep = run(base + ["*MAT_024", f10(1, "7.85E-09", "2.10E+05", 0.3, 200.0), f10(0.0), f10(0.0), f10(0.0)])
-    check("숫자 이름의 받는 재질은 이름으로 적고 카드는 그대로다", rc == 3 and run.cls("*MAT_024") == "approx" and
-          o.of("*MAT_PIECEWISE_LINEAR_PLASTICITY") == [[f10(1, "7.85E-09", "2.10E+05", 0.3, 200.0), f10(0.0), f10(0.0), f10(0.0)]] and not o.of("*MAT_ELASTIC"), o and o.keys())
+    check("숫자 이름의 받는 재질은 이름으로 적고 값은 그대로다", rc == 3 and run.cls("*MAT_024") == "approx" and
+          o.of("*MAT_PIECEWISE_LINEAR_PLASTICITY") == [zeros([f10(1, "7.85E-09", "2.10E+05", 0.3, 200.0), f10(0.0), f10(0.0), f10(0.0)])] and not o.of("*MAT_ELASTIC"), o and o.keys())
     for name, card in (("E 가 없는 재질", ["*MAT_ANISOTROPIC_ELASTIC", f10(1, "7.85E-09", 1.0, 1.0)]), ("E 가 곡선 번호(음수)", ["*MAT_ORIENTED_CRACK", f10(1, "7.85E-09", -3.0, 0.3)]),
                        ("변수로 적은 E", ["*MAT_ORIENTED_CRACK", f10(1, "7.85E-09", "&ee", 0.3)]), ("변수로 적은 PR", ["*MAT_ORIENTED_CRACK", f10(1, "7.85E-09", 100.0, "&pr")]), ("밀도 0", ["*MAT_ORIENTED_CRACK", f10(1, 0.0, 100.0, 0.3)]), ("푸아송비 0.5", ["*MAT_ORIENTED_CRACK", f10(1, 1.0, 100.0, 0.5)])):
         rc, o, rep = run(base + card)
@@ -553,7 +554,7 @@ def viscous(run):
     pr = (3 * 3000 - 2 * 200) / (6 * 3000 + 2 * 200)
     check("전단 이완 재질 → 초탄성(N 0) — 이름 · 밀도 · 푸아송비 · C10 = G∞/2",
           b and b[0][0] == "ve" and c[0] == "1" and float(c[1]) == 1.2e-9 and abs(float(c[2]) - pr) < 1e-7 and c[3] == "0" and float(d[0]) == 100.0, b)
-    check("이완 항은 그대로 옮긴다", b and [[float(x) for x in cells(l)] for l in b[0][3:]] == [[100, 500], [170, 50]], b)
+    check("이완 항은 그대로 옮긴다", b and [[float(x) for x in cells(l)] for l in b[0][3:]] == [[100, 500] + [0] * 6, [170, 50] + [0] * 6], b)
     rc, o, _ = run_(ve((100.0, 500.0), (100.0, 50.0)))
     c = cells(o.of("*MAT_HYPERELASTIC_RUBBER_TITLE")[0][2])
     check("장기 항이 없으면 순간 강성의 0.0001 배를 넣고 말한다", float(c[0]) == 0.01 and "0.0001" in run.why("*MAT_GENERAL_VISCOELASTIC_TITLE"), c)
@@ -606,6 +607,12 @@ def loads(run):
 def titled(kw, n):
     """이 카드의 n 째 줄이 제목인가"""
     return n % 2 == 1 if kw == "*PART" else n == 1 and (kw.startswith("*PART_") or kw.endswith("_TITLE"))
+
+
+def zeros(rows, **give):
+    """낸 재질 카드 — 빈 칸은 0 이다(starter 는 빈 칸을 정해지지 않은 값으로 읽기도 한다). give 는 기본값을 적는 칸(r줄c칸)"""
+    out = [[x if x not in ("", "0") else give.get("r%dc%d" % (r + 1, c + 1), "0") for c, x in enumerate((cells(l) + [""] * 8)[:8])] for r, l in enumerate(rows)]
+    return [f10(*r) for r in out]
 
 
 def longer(lines):
@@ -1125,7 +1132,7 @@ def pointers(run):
              ("CID", ["*DEFINE_COORDINATE_VECTOR", f10(7, 1.0, 1.0, 0.0, -1.0, 1.0, 0.0)], ["*DEFINE_COORDINATE_VECTOR", f10(7, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0)]), ("BOXID", ["*DEFINE_BOX", f10(9, -1.0, 4.0, -1.0, 9.0, 0.5, 9.0)], ["*DEFINE_BOX", f10(9, 0, 1, 0, 1, 0, 1)]),
              ("VID", ["*DEFINE_VECTOR", f10(5, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0)], ["*DEFINE_VECTOR", f10(5, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0)]), ("PID", ["*PART", "a", f10(8, 1, 1)], ["*PART", "b", f10(8, 1, 3)]),
              ("SECID", ["*SECTION_SHELL", f10(8, 2), f10(1.0)], ["*SECTION_SHELL", f10(8, 16), f10(2.0)]), ("MID", ["*MAT_ELASTIC", f10(8, 7.8, 210.0, 0.3)], ["*MAT_ELASTIC", f10(8, 2.7, 70.0, 0.3)]),
-             ("MID", ["*MAT_VISCOELASTIC", f10(8, 1.0, 100.0, 10.0, 1.0, 5.0)], ["*MAT_ELASTIC", f10(8, 2.7, 70.0, 0.3)])]
+             ("MID", ["*MAT_VISCOELASTIC", f10(8, 1.0, 100.0, 10.0, 1.0, 5.0, 0, 0)], ["*MAT_ELASTIC", f10(8, 2.7, 70.0, 0.3)])]
     for name, one, two in twice:
         kw, kw2 = one[0], two[0]
         rc, o, _ = run(DECK + lc("*DEFINE_CURVE", 90, 1) * (name == "TBID") + one + two)
@@ -1640,7 +1647,7 @@ BASIC = f10(1, RO, YM, 0.3, 300.0, 1000.0)
 READ = [("SOIL_AND_FOAM", "005", "S", "LAW21", [f10(1, "1.0E-09", 10.0, 20.0, 1.0, 0.1, 0.01, -1.0), f10(0.0, 0, 6)]), ("BLATZ-KO_RUBBER", "007", "Ss", "LAW42", [f10(1, "1.0E-09", 1.0)]),
         ("ISOTROPIC_ELASTIC_PLASTIC", "012", "Ss", "LAW2", [f10(1, RO, "8.0E+04", 300.0, 1000.0, "1.7E+05")]), ("POWER_LAW_PLASTICITY", "018", "Ssb", "LAW44", [f10(1, RO, YM, 0.3, 500.0, 0.2), f10(0.0)]),
         ("STRAIN_RATE_DEPENDENT_PLASTICITY", "019", "Ss", "LAW121", [f10(1, RO, YM, 0.3), f10(5, 1000.0, 0, 0, 0)]), ("HONEYCOMB", "026", "S", "LAW50", [f10(1, "1.0E-10", 1000.0, 0.3, 50.0, 0.2), f10(5, 5, 5, 5), f10(100.0, 100.0, 100.0)]),
-        ("SHAPE_MEMORY", "030", "Ss", "LAW71", [f10(1, RO, "6.0E+04", 0.3), f10(500.0, 600.0, 300.0, 200.0, 0.05)]), ("LAMINATED_GLASS", "032", "s", "LAW27", [f10(1, RO, "7.0E+04", 0.22, 60.0), f10(0.4, 10.0, 10.0), f10(0.0, 1.0)]),
+        ("SHAPE_MEMORY", "030", "Ss", "LAW71", [f10(1, RO, "6.0E+04", 0.3), f10(500.0, 600.0, 300.0, 200.0, 0.05)]), ("LAMINATED_GLASS", "032", "s", "LAW27", [f10(1, RO, "7.0E+04", 0.22, 60.0, 0.0, 0.001), f10(0.4, 10.0, 10.0), f10(0.0, 1.0)]),
         ("FABRIC", "034", "s", "LAW19", [f10(1, "8.0E-10", 300.0, 300.0, "", 0.3, 0.3), f10(50.0), f10(0.0), f10(0.0), f10(0.0)]), ("ENHANCED_COMPOSITE_DAMAGE", "054", "Sc", "LAW127", [f10(1, "1.6E-09", "1.3E+05", 9000.0)]),
         ("ENHANCED_COMPOSITE_DAMAGE", "055", "c", "LAW127", [f10(1, "1.6E-09", "1.3E+05", 9000.0)]), ("LAMINATED_COMPOSITE_FABRIC", "058", "Ssc", "LAW125", [f10(1, "1.6E-09", "6.0E+04", "6.0E+04")]),
         ("KELVIN-MAXWELL_VISCOELASTIC", "061", "S", "LAW40", [f10(1, "1.0E-09", 2000.0, 10.0, 5.0, 0.1)]), ("LOW_DENSITY_VISCOUS_FOAM", "073", "S", "LAW90", [f10(1, "5.0E-11", 30.0, 5), f10(1.0, 0.0, 0, 0, 0, 0, 0, 1), f10(1.0, 10.0)]),
@@ -1662,6 +1669,8 @@ READ = [("SOIL_AND_FOAM", "005", "S", "LAW21", [f10(1, "1.0E-09", 10.0, 20.0, 1.
         ("SPRING_ELASTIC", "S01", "d", "LAW108", [f10(1, 100.0)]), ("DAMPER_VISCOUS", "S02", "d", "LAW108", [f10(1, 100.0)]), ("SPRING_ELASTOPLASTIC", "S03", "d", "LAW108", [f10(1, 100.0, 1.0, 5.0)]),
         ("SPRING_NONLINEAR_ELASTIC", "S04", "d", "LAW108", [f10(1, 5)]), ("DAMPER_NONLINEAR_VISCOUS", "S05", "d", "LAW108", [f10(1, 5)]), ("SPRING_GENERAL_NONLINEAR", "S06", "d", "LAW108", [f10(1, 5, 5)]),
         ("SPRING_INELASTIC", "S08", "d", "LAW108", [f10(1, 5, 100.0)]), ("SPRING_MUSCLE", "S15", "d", "TYPE46", [f10(1, 10.0)]), ("SEATBELT", "B01", "t", "LAW114", [f10(1, "1.0E-06", 5, 5, 0.1)])]
+# 0 도 LS-DYNA 의 기본값으로 읽지 않는 칸 — 비면 매뉴얼의 기본값을 적는다
+GIVE = {"SIMPLIFIED_JOHNSON_COOK": {"r2c8": "1.0"}, "SIMPLIFIED_JOHNSON_COOK_ORTHOTROPIC_DAMAGE": {"r2c8": "1.0"}, "DAMAGE_2": {"r3c1": "1.0e-10", "r3c2": "1.5", "r3c3": "0.5"}, "SPRING_MUSCLE": {"r1c2": "1.0"}}
 # 받지 않는 재질 · 멈추는 쓰임 — 이름, 요소(4 사면체 · T 두꺼운 셸까지), 까닭의 낱말, 탄성으로 대신하나, 카드
 STOP = [("PLASTICITY_WITH_DAMAGE_ORTHO", "S", "옮기지 못한다", True, [BASIC]), ("082", "S", "옮기지 못한다", True, [BASIC]), ("PLASTICITY_WITH_DAMAGE_STOCHASTIC", "S", "옮기지 못한다", True, [BASIC]), ("GURSON", "S", "옮기지 못한다", True, [BASIC]),
         ("TABULATED_JOHNSON_COOK_GYS", "S", "옮기지 못한다", True, [f10(1, RO, YM, 0.3), f10(5, 0, 5)]), ("TABULATED_JOHNSON_COOK", "S", "LCF", True, [f10(1, RO, YM, 0.3), f10(5, 0, 0)]), ("HILL_3R", "s", "LCID", True, [f10(1, RO, YM, 0.3, 2), f10(1.5)]),
@@ -1677,6 +1686,7 @@ STOP = [("PLASTICITY_WITH_DAMAGE_ORTHO", "S", "옮기지 못한다", True, [BASI
 USES = {"S": SOLID + PART + SEC, "4": ["*ELEMENT_SOLID", el(1, 1, 1, 2, 3, 5, 5, 5, 5, 5)] + PART + ["*SECTION_SOLID", f10(1, 10)], "T": ["*ELEMENT_TSHELL", el(1, 1, *range(1, 9))] + PART + ["*SECTION_TSHELL", f10(1, 1, 1.0, 3)],
         "s": ["*ELEMENT_SHELL", el(1, 1, 1, 2, 3, 4)] + PART + ["*SECTION_SHELL", f10(1, 2, 0.8333333, 3), f10(0.5)], "c": ["*ELEMENT_SHELL", el(1, 1, 1, 2, 3, 4), "*PART_COMPOSITE", "lam", f10(1, 2), f10(1, 0.5, 0.0, 0, 1, 0.5, 90.0, 0)],
         "b": ["*ELEMENT_BEAM", el(1, 1, 1, 2, 3)] + PART + ["*SECTION_BEAM", f10(1, 1, 1.0, 2, 1), f10(0.2, 0.2)], "d": ["*ELEMENT_DISCRETE", el(1, 1, 1, 2)] + PART + ["*SECTION_DISCRETE", f10(1, 0), f10(0.0)],
+        "w": ["*ELEMENT_BEAM", el(1, 1, 1, 2, 3)] + PART + ["*SECTION_BEAM", f10(1, 9, 1.0, 2, 1), f10(0.2, 0.2)], "e": SOLID + ["*PART", "block", f10(1, 1, 1, 6)] + SEC + ["*EOS_GRUNEISEN", f10(6, 3900.0, 1.49), f10(0.0)],
         "t": ["*ELEMENT_SEATBELT", el(1, 1, 1, 2)] + PART + ["*SECTION_SEATBELT", f10(1)], "B": ["*ELEMENT_SEATBELT", el(1, 1, 1, 2, 0) + "%16s%8d%8d" % ("0.0", 4, 3)] + PART + ["*SECTION_SHELL", f10(1, 9), f10(0.5)]}
 CURVES = ["*DEFINE_CURVE", f10(5), "%20g%20g" % (0, 1), "%20g%20g" % (1, 2), "*DEFINE_CURVE", f10(6), "%20g%20g" % (-1, 9), "%20g%20g" % (0, 0)]
 
@@ -1686,13 +1696,14 @@ def received(run):
     base = lambda use: ["*NODE"] + NODES + USES[use] + END
     for name, num, uses, law, rows in READ:
         bad = []
+        want = zeros(rows, **GIVE.get(name, {}))
         for use in uses:
             for kw in ("*MAT_" + name, "*MAT_" + num):
                 rc, o, rep = run(base(use) + [kw] + rows + CURVES)
                 got = o.of("*MAT_" + name) if o else None
-                if rc != 3 or got != [rows] or run.cls(kw) != "approx" or law not in run.why(kw) or o.of("*MAT_ELASTIC"):
+                if rc != 3 or got != [want] or run.cls(kw) != "approx" or law not in run.why(kw) or o.of("*MAT_ELASTIC"):
                     bad.append((kw, use, rc, got, run.cls(kw), run.why(kw), rep.get("error")))
-        check("★%s — 이름으로도 번호로도 카드가 그대로 남고 %s 로 읽힌다고 말한다" % (name, law), not bad, bad[:1])
+        check("★%s — 이름으로도 번호로도 카드의 값이 그대로 남고 %s 로 읽힌다고 말한다" % (name, law), not bad, (want, bad[:1]))
     for name, use, word, swapped, rows in STOP:
         kw = "*MAT_" + name
         rc, o, rep = run(base(use) + [kw] + rows + CURVES)
@@ -1753,6 +1764,104 @@ def received(run):
     check("안전띠 요소 — 8 · 16 자 칸의 변수를 제 칸에서 푼다", o is not None and [(l[32:40].strip(), float(l[40:56])) for l in o.of("*ELEMENT_SEATBELT")[0]] == [("7", 2.1234567)] and "SLEN(처음 늘어짐) 2.12" in run.why("*ELEMENT_SEATBELT"), o and o.of("*ELEMENT_SEATBELT"))
     rc, o, rep = run(base("S") + ["*MAT_SOIL_AND_FOAM", f10(1, "1.0E-09", 10.0, 20.0, 1.0, 0.1, 0.01, -1.0), f10(0.0, 0, 6), "*DEFINE_CURVE", f10(6), "%20g%20g" % (0, 0), "%20g%20g" % (-1, 9)])
     check("흙 재질 — 부피 변형률이 거꾸로 적힌 곡선은 받지 않는다", rc == 1 and "부피 변형률" in rep["error"], (rc, rep.get("error")))
+
+
+# 매뉴얼에 기본값이 없어 비면 starter 가 멈추는 칸 — 이름, 요소, 카드, (줄, 칸, 오류 번호) …
+_ALUM = f10(1, "2.7E-09", "7.0E+04", 0.33, 200.0, 500.0)
+NEED = [("ELASTIC", "S", [f10(1, RO, YM, 0.3)], (1, 3, "683")), ("PIECEWISE_LINEAR_PLASTICITY", "S", [_ALUM], (1, 3, "276")), ("MODIFIED_PIECEWISE_LINEAR_PLASTICITY", "s", [_ALUM], (1, 3, "276")),
+        ("PLASTICITY_WITH_DAMAGE", "S", [_ALUM], (1, 3, "276")), ("DAMAGE_2", "S", [_ALUM, f10(0.0), f10(0.1, 2.0, 0.5)], (1, 3, "276")),
+        ("SIMPLIFIED_JOHNSON_COOK", "S", [f10(1, RO, YM, 0.3), f10(300.0, 500.0, 0.3, 0.01, 0, 0, 0, 1.0)], (1, 3, "276"), (2, 1, "301")),
+        ("SIMPLIFIED_JOHNSON_COOK_ORTHOTROPIC_DAMAGE", "S", [f10(1, RO, YM, 0.3), f10(300.0, 500.0, 0.3, 0.01, 0, 0, 0, 1.0)], (1, 3, "276"), (2, 1, "301")),
+        ("ISOTROPIC_ELASTIC_PLASTIC", "S", [f10(1, RO, "8.0E+04", 300.0, 1000.0, "1.7E+05")], (1, 3, "276"), (1, 4, "301"), (1, 6, "300")), ("BLATZ-KO_RUBBER", "S", [f10(1, "1.0E-09", 1.0)], (1, 3, "828")),
+        ("KELVIN-MAXWELL_VISCOELASTIC", "S", [f10(1, "1.0E-09", 2000.0, 10.0, 5.0, 0.1)], (1, 3, "49"), (1, 4, "49")), ("SPOTWELD", "w", [BASIC], (1, 3, "156")), ("FABRIC", "s", [f10(1, "8.0E-10", 300.0, 300.0, "", 0.3, 0.3), f10(50.0)], (1, 3, "306")),
+        ("ENHANCED_COMPOSITE_DAMAGE", "S", [f10(1, "1.6E-09", "1.3E+05", 9000.0, "", 0.02)], (1, 4, "307")), ("LAMINATED_GLASS", "s", [f10(1, RO, "7.0E+04", 0.22, 60.0, 0, 0.001), f10(0.4, 10.0, 10.0), f10(0.0, 1.0)], (1, 7, "208")),
+        ("LOW_DENSITY_FOAM", "S", [f10(1, "5.0E-11", 30.0, 5)], (1, 4, "866")), ("LOW_DENSITY_VISCOUS_FOAM", "S", [f10(1, "5.0E-11", 30.0, 5), f10(1.0, 0.0, 0, 0, 0, 0, 0, 1), f10(1.0, 10.0)], (1, 4, "126")),
+        ("PLASTICITY_COMPRESSION_TENSION", "S", [f10(1, RO, YM, 0.3), f10(5, 5)], (2, 1, "126"), (2, 2, "126")), ("SAMP-1", "S", [f10(1, "1.0E-09", 2000.0, 800.0, 2000.0, 0.35), f10(5)], (2, 1, "126")),
+        ("STRAIN_RATE_DEPENDENT_PLASTICITY", "S", [f10(1, RO, YM, 0.3), f10(5, 1000.0)], (2, 1, "2060")), ("SHAPE_MEMORY", "S", [f10(1, RO, "6.0E+04", 0.3), f10(500.0, 600.0, 300.0, 200.0, 0.05)], (2, 2, "1122"), (2, 3, "1123")),
+        ("SOIL_AND_FOAM", "S", [f10(1, "1.0E-09", 10.0, 20.0, 1.0, 0.1, 0.01, -1.0), f10(0.0, 0, 6)], (1, 4, "829")), ("SPRING_ELASTOPLASTIC", "d", [f10(1, 100.0, 1.0, 5.0)], (1, 2, "156"), (1, 4, "156")), ("SPRING_GENERAL_NONLINEAR", "d", [f10(1, 5, 5)], (1, 2, "1057"), (1, 3, "1057")),
+        ("JOHNSON_COOK", "S", [f10(1, RO, "8.0E+04", YM, 0.3), f10(300.0, 500.0, 0.3, 0.01, 1.0, 1500.0, 20.0, 1.0), f10("4.5E+08")], (2, 8, "298")), ("JOHNSON_COOK", "e", [f10(1, RO, "8.0E+04", YM, 0.3), f10(300.0, 500.0, 0.3, 0.01, 1.0, 1500.0, 20.0, 1.0), f10("4.5E+08")], (2, 8, "298"), (3, 1, "594")), ("OGDEN_RUBBER", "S", [f10(1, "1.0E-09", 0.495, 0), f10(0.5), f10(2.0)], (2, 1, "828"), (3, 1, "828"))]
+
+
+def blanks(run):
+    """남긴 재질의 빈 칸 — LS-DYNA 에서는 0(그 칸의 기본값)인데 starter 는 재질에 따라 정해지지 않은 값을 읽는다(검토 F-4 · F-9)."""
+    print("U 재질의 빈 칸 · 비면 안 되는 칸")
+    base = lambda use: ["*NODE"] + NODES + USES[use] + END + CURVES
+    num = lambda l, w=10: [float(x) if x else None for x in (cells(l, w) + [""] * 8)[:8]]
+    HF = "*MAT_HILL_FOAM"
+    foam = [f10(1, "1.0E-10", 10.0, 0.3), f10(1.0), f10(2.0)]
+    full = [[1, 1e-10, 10, .3, 0, 0, 0, 0], [1] + [0] * 7, [2] + [0] * 7]
+    rc, o, _ = run(base("S") + [HF] + foam)
+    got = [num(l) for l in (o.of(HF) or [[]])[0]]
+    check("★177 의 항이 여덟보다 적으면 빈 칸을 0 으로 채운다(그대로면 돌릴 때마다 항의 수가 다르다)", got == full and "빈 칸을 0 으로" in str(run.rep["target_detail"]["rewrites"]), got)
+    rc, o, _ = run(base("S") + [HF + "_TITLE", "foam, soft"] + foam)
+    b = (o.of(HF + "_TITLE") or [[""]])[0]
+    check("★제목이 있어도 · 제목의 글은 그대로", b[0] == "foam, soft" and [num(l) for l in b[1:]] == full, b)
+    rc, o, _ = run(base("S") + [HF, "1,1.0E-10,10.0,0.3", "1.0", "2.0"])
+    b = (o.of(HF) or [[""]])[0]
+    check("★쉼표로 적은 카드도", [[float(x) for x in l.split(",")] if "," in l else num(l) for l in b] == full, b)
+    rc, o, _ = run(longer(base("S") + [HF] + foam), head="*KEYWORD LONG=Y")
+    b = (o.of(HF) or [[""]])[0]
+    check("★LONG 덱은 스무 칸으로", [num(l, 20) for l in b] == full, b)
+    rc, o, _ = run(base("S") + [HF, foam[0], "$ alpha", foam[1], foam[2]])
+    check("주석 줄은 건드리지 않는다", "$ alpha\n" in o.raw and [num(l) for l in o.of(HF)[0]] == full, o.raw[-600:])
+    for kw, rows in (("*MAT_ELASTIC", [f10(1, RO, YM, 0.3)]), ("*MAT_RIGID", [f10(1, RO, YM, 0.3), f10(1.0, 7, 7), f10(0.0)])):
+        rc, o, _ = run(base("S") + [kw] + rows)
+        check("%s 은 글자 그대로 — 빈 칸이 0 으로 읽힌다" % kw, o.of(kw) == [rows] and run.rep["target_detail"]["rewrites"] == [], (o.of(kw), run.rep["target_detail"]))
+
+    # 0 도 기본값으로 읽지 않는 칸
+    JC, D2, SM = "*MAT_SIMPLIFIED_JOHNSON_COOK", "*MAT_DAMAGE_2", "*MAT_SPRING_MUSCLE"
+    hard = f10(1, RO, YM, 0.3, 300.0, 1000.0)
+    for name, kw, use, rows, r, c, want, word in (
+            ("EPSO 가 비면 1.0", JC, "S", [f10(1, RO, YM, 0.3), f10(300.0, 500.0, 0.3, 0.01)], 1, 7, 1.0, "EPSO 1.0"), ("EPSO 가 0 이어도", JC, "S", [f10(1, RO, YM, 0.3), f10(300.0, 500.0, 0.3, 0.01, 0, 0, 0, 0.0)], 1, 7, 1.0, "EPSO 1.0"),
+            ("적은 EPSO 는 그대로", JC, "S", [f10(1, RO, YM, 0.3), f10(300.0, 500.0, 0.3, 0.01, 0, 0, 0, 0.001)], 1, 7, 0.001, None),
+            ("105 의 EPSD 가 0 이면 아주 작은 값으로 — 0 이면 손상이 통째로 사라진다", D2, "S", [hard, f10(0.0), f10(0.0, 2.0, 0.4)], 2, 0, 1e-10, "EPSD 1.0e-10"),
+            ("105 의 빈 S 는 처음 항복 응력의 1/200", D2, "S", [hard, f10(0.0), f10(0.1, "", 0.4)], 2, 1, 1.5, "S 1.5"), ("105 의 빈 DC 는 0.5", D2, "S", [hard, f10(0.0), f10(0.1, 2.0)], 2, 2, 0.5, "DC 0.5"),
+            ("105 의 적은 값은 그대로", D2, "S", [hard, f10(0.0), f10(0.1, 2.0, 0.4)], 2, 0, 0.1, None), ("근육 스프링의 빈 L0 은 1.0", SM, "d", [f10(1, "", 1.0, 2.0)], 0, 1, 1.0, "L0 1.0")):
+        rc, o, _ = run(base(use) + [kw] + rows)
+        b = (o.of(kw) or [[]])[0] if o else []
+        check("★%s" % name, len(b) > r and num(b[r])[c] == want and (word in run.why(kw) if word else "LS-DYNA 가 그때 쓰는 값" not in run.why(kw)) and run.cls(kw) == "approx", (b, run.why(kw)))
+    rc, o, _ = run(base("S") + [D2, hard, f10(0.0, 0.0, 5), f10(0.1, "", 0.4)])
+    check("★105 의 S 가 비었는데 항복을 곡선(LCSS)으로 주면 — 셈할 수 없어 손상이 사라진다고 말한다", run.cls(D2) == "dropped" and "손상 상수(S)" in run.why(D2), run.why(D2))
+
+    # 매뉴얼에 기본값이 없는 칸 — 카드는 남기고 어느 칸 때문에 멈추는지 말한다
+    for name, use, rows, *spots in NEED:
+        kw = "*MAT_" + name
+        rc, o, _ = run(base(use) + [kw] + rows)
+        bad = [] if rc in (0, 3) and "덱 결함" not in run.why(kw) else [("다 적은 것", rc, run.why(kw))]
+        for r, c, code in spots:
+            for v in ("", "0"):
+                cut = list(rows)
+                f = (cells(cut[r - 1]) + [""] * 8)[:8]
+                f[c - 1] = v
+                cut[r - 1] = f10(*f)
+                rc, o, _ = run(base(use) + [kw] + cut)
+                if rc != 3 or run.cls(kw) != "dropped" or "덱 결함" not in run.why(kw) or code not in run.why(kw) or not o.of(kw):
+                    bad.append((r, c, v, rc, run.cls(kw), run.why(kw)))
+        check("★%s — 비면 안 되는 칸 %s 이 비었거나 0 이면 말하고, 다 적으면 말하지 않는다" % (name, ", ".join("%d-%d" % x[:2] for x in spots)), not bad, bad[:2])
+    bad = []
+    for name, use, rows, *_ in NEED:
+        kw = "*MAT_" + name
+        if use == "w":
+            continue
+        f = (cells(rows[0]) + [""] * 8)[:8]
+        f[1] = ""
+        rc, o, _ = run(base(use) + [kw, f10(*f)] + rows[1:])
+        if ("683" in run.why(kw)) != (not name.startswith("SPRING")):
+            bad.append((name, rc, run.why(kw)))
+    check("★밀도(RO)가 비면 오류 683 을 말한다 — 이산 스프링의 둘째 칸은 밀도가 아니다", not bad, bad[:2])
+    for kw, code in (("*MAT_LINEAR_ELASTIC_DISCRETE_BEAM", "1871"), ("*MAT_CABLE_DISCRETE_BEAM", "683")):
+        rc, o, _ = run(base("b") + [kw, f10(1, "", 100.0)])
+        check("이산 보의 재질도 밀도가 있어야 한다(%s — 오류 %s)" % (kw, code), "밀도(RO)" in run.why(kw) and "오류 " + code in run.why(kw), run.why(kw))
+    for name, use, tail in (("변형률 속도 · 열을 쓰지 않는", "e", (0.0, 0.0)), ("상태식 없이 열 무름을 주는", "S", (0.0, 1.0, 1500.0, 20.0))):
+        rc, o, _ = run(base(use) + ["*MAT_JOHNSON_COOK", f10(1, RO, "8.0E+04", YM, 0.3), f10(300.0, 500.0, 0.3, *tail), f10(0.0)])
+        check("%s 존슨-쿡은 EPS0 · CP 가 비어도 멈추지 않는다" % name, o is not None and "덱 결함" not in run.why("*MAT_JOHNSON_COOK"), run.why("*MAT_JOHNSON_COOK"))
+    rc, o, _ = run(base("S") + ["*MAT_SPOTWELD", f10(1, RO, "", 0.3, 300.0), f10(0.0)])
+    check("점용접 솔리드의 E 가 비면 starter 는 멈추지 않는다 — 멈춘다고 하지 않는다", "오류 156" not in run.why("*MAT_SPOTWELD"), run.why("*MAT_SPOTWELD"))
+
+    # 멈추는 쓰임 — 탄성으로 바꿀 값이 없는 재질이라 쓰지 않는다
+    for name, rows, word in (("HILL_FOAM", [f10(1, "1.0E-10", 10.0, 0.3, 0, 5), f10(0.0), f10(0.0)], "LCID"), ("FU_CHANG_FOAM", [f10(1, "5.0E-11", 30.0, 0.0, 1.0, 0.0, 0.1), f10(0.0)], "TBID"), ("KELVIN-MAXWELL_VISCOELASTIC", [f10(1, "1.0E-09", 2000.0, 10.0)], "GI")):
+        rc, o, rep = run(base("S") + ["*MAT_" + name] + rows)
+        check("★%s — starter 가 멈추는 쓰임(%s)이면 쓰지 않고 까닭을 말한다" % (name, word), rc == 1 and o is None and word in rep["error"], (rc, rep.get("error")))
 
 
 def named_away(run):
@@ -2291,7 +2400,7 @@ def main():
     root = tempfile.mkdtemp(prefix="koorm_export_or_")
     try:
         run = Run(os.path.abspath(sys.argv[1]), root)
-        for f in (mesh, curve, rigid, contact, parts, laminate, substitutes, viscous, loads, refs, forms, variables, undefined, pointers, lost, unread, named, numbers, scoped, options, received, named_away, beam_cards, marks, stacked, commas, frictions, particles, erosion, ledger):
+        for f in (mesh, curve, rigid, contact, parts, laminate, substitutes, viscous, loads, refs, forms, variables, undefined, pointers, lost, unread, named, numbers, scoped, options, received, blanks, named_away, beam_cards, marks, stacked, commas, frictions, particles, erosion, ledger):
             f(run)
     finally:
         shutil.rmtree(root, ignore_errors=True)

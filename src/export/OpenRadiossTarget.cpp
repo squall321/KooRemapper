@@ -1141,6 +1141,7 @@ void OrWriter::otherNotes(size_t b, Ledger& led) {
     const auto rows = cardsOf(b);
     const int bi = static_cast<int>(b);
     if (rows.empty()) return;
+    if (starts(kw, "*MAT_")) materialNeeds(b, led);
     if (endsWith(B(b).keyword, "_ID") && (starts(kw, "*BOUNDARY_") || idPerCard(kw))) {      // ID 줄 하나에 카드가 여럿 — starter 는 ID 줄과 카드가 번갈아 온다고 읽어 둘째 카드를 말없이 잃는다(재 봄)
         const auto cards = cardsWithId(b);
         if (std::any_of(cards.begin(), cards.end(), [](const Card& c) { return c.all.front() == c.line; })) {
@@ -1234,11 +1235,7 @@ void OrWriter::otherNotes(size_t b, Ledger& led) {
             lineOf(b, r) = kw_setField(L()[r], width(b), width(b), std::to_string(unitCurve_));
             led.mark(bi, Cls::Approx, "상수 팽창 계수(LCID 0)를 값이 1 인 곡선 " + std::to_string(unitCurve_) + " 에 물렸다 — 그대로는 팽창이 말없이 사라진다");
         }
-    } else if (kw == "*MAT_ELASTIC") {
-        const auto f = cut(b, rows[0]);
-        if (double v = 0; (numOf(f, 1, v) && v <= 0) || (numOf(f, 2, v) && v <= 0)) led.mark(bi, Cls::Dropped, "밀도(RO)나 탄성 계수(E)가 0 이라 starter 가 오류 683 으로 멈춘다 — 덱의 값을 채워야 한다");
     } else if (kw == "*MAT_COHESIVE_MIXED_MODE") {
-        if (realOf(cut(b, rows[0]), 1) <= 0) led.mark(bi, Cls::Dropped, "밀도(RO)가 0 이라 starter 가 오류 683 으로 멈춘다");
         if (rows.size() > 1 && realOf(cut(b, rows[1]), 5) == 0) {     // GAMMA 의 기본은 1 인데 변환기는 2 를 넣는다
             lineOf(b, rows[1]) = kw_setField(L()[rows[1]], 5 * width(b), width(b), "1.0");
             led.mark(bi, Cls::Exact, "GAMMA 의 LS-DYNA 기본값 1.0 을 적었다(변환기 기본은 2)");
@@ -1362,7 +1359,7 @@ void OrWriter::otherNotes(size_t b, Ledger& led) {
 
 namespace {
 // 규칙이 받는다고 한 재질에서 starter 가 멈추는 쓰임(재질 × 요소 × 칸 — 잼 2026-12-23). use 는 그 재질을 쓰는 요소의 글자(S 솔리드 · 4 사면체 · T 두꺼운 셸 · s 셸 · c 적층 · b 보 · w 점용접 보 · B 네 절점 안전띠 · p 입자)이거나
-// 카드의 칸(row · col — 0 부터)이 지켜야 할 것이다('+' 양수 · '0' 빈 칸이나 0)
+// 카드의 칸(row · col — 0 부터)이 지켜야 할 것이다('+' 양수 · '0' 빈 칸이나 0). '!' 는 매뉴얼에 기본값이 없는 칸이 빈 것 — 덱이 채워야 하므로 카드를 남기고 말만 한다
 struct Stop { const char* name; const char* use; int row, col; const char* why; };
 const Stop kStops[] = {
     {"*MAT_SEATBELT", "B", 0, 0, "네 절점으로 적은 안전띠는 starter 가 멈춘다(오류 21 · 197)"},
@@ -1386,6 +1383,40 @@ const Stop kStops[] = {
     {"*MAT_TABULATED_JOHNSON_COOK_LOG_INTERPOLATION", "+", 1, 2, "파손 곡선(LCF)이 없으면 starter 가 멈춘다(오류 3000)"},
     {"*MAT_LOW_DENSITY_VISCOUS_FOAM", "0", 1, 4, "완화 곡선(LCID2)으로 준 점성은 starter 가 멈춘다(오류 2026 · 2000)"},
     {"*MAT_LOW_DENSITY_VISCOUS_FOAM", "+", 2, 0, "점성 항(Gi)이 없으면 starter 가 멈춘다"},
+    {"*MAT_HILL_FOAM", "0", 0, 5, "시험 곡선(LCID)으로 준 상수는 starter 가 맞추지 못하고 멈춘다(오류 179 · 3046)"},
+    {"*MAT_FU_CHANG_FOAM", "+", 0, 7, "표(TBID) 없이 상수로 적은 꼴은 starter 가 멈춘다(오류 866)"},
+    {"*MAT_KELVIN-MAXWELL_VISCOELASTIC", "+", 0, 4, "긴 시간의 전단 계수(GI)가 0 이면 starter 가 멈춘다(오류 49)"},
+    {"*MAT_KELVIN-MAXWELL_VISCOELASTIC", "!", 0, 2, "부피 탄성 계수(BULK)가 0 이라 starter 가 오류 49 로 멈춘다"},
+    {"*MAT_KELVIN-MAXWELL_VISCOELASTIC", "!", 0, 3, "처음 전단 계수(G0)가 0 이라 starter 가 오류 49 로 멈춘다"},
+    {"*MAT_ELASTIC", "!", 0, 2, "탄성 계수(E)가 0 이라 starter 가 오류 683 으로 멈춘다"},
+    {"*MAT_PIECEWISE_LINEAR_PLASTICITY", "!", 0, 2, "탄성 계수(E)가 0 이다 — 응력 곡선(LCSS)이 없으면 starter 가 오류 276 으로 멈춘다"},
+    {"*MAT_MODIFIED_PIECEWISE_LINEAR_PLASTICITY", "!", 0, 2, "탄성 계수(E)가 0 이다 — 응력 곡선(LCSS)이 없으면 starter 가 오류 276 으로 멈춘다"},
+    {"*MAT_PLASTICITY_WITH_DAMAGE", "!", 0, 2, "탄성 계수(E)가 0 이다 — 응력 곡선(LCSS)이 없으면 starter 가 오류 276 으로 멈춘다"},
+    {"*MAT_DAMAGE_2", "!", 0, 2, "탄성 계수(E)가 0 이다 — 응력 곡선(LCSS)이 없으면 starter 가 오류 276 으로 멈춘다"},
+    {"*MAT_SIMPLIFIED_JOHNSON_COOK", "!", 0, 2, "탄성 계수(E)가 0 이라 starter 가 오류 276 으로 멈춘다"},
+    {"*MAT_SIMPLIFIED_JOHNSON_COOK", "!", 1, 0, "항복 응력(A)이 0 이라 starter 가 오류 301 로 멈춘다"},
+    {"*MAT_SIMPLIFIED_JOHNSON_COOK_ORTHOTROPIC_DAMAGE", "!", 0, 2, "탄성 계수(E)가 0 이라 starter 가 오류 276 으로 멈춘다"},
+    {"*MAT_SIMPLIFIED_JOHNSON_COOK_ORTHOTROPIC_DAMAGE", "!", 1, 0, "항복 응력(A)이 0 이라 starter 가 오류 301 로 멈춘다"},
+    {"*MAT_ISOTROPIC_ELASTIC_PLASTIC", "!", 0, 2, "전단 계수(G)가 0 이라 starter 가 오류 276 으로 멈춘다"},
+    {"*MAT_ISOTROPIC_ELASTIC_PLASTIC", "!", 0, 3, "항복 응력(SIGY)이 0 이라 starter 가 오류 301 로 멈춘다"},
+    {"*MAT_ISOTROPIC_ELASTIC_PLASTIC", "!", 0, 5, "부피 탄성 계수(BULK)가 0 이라 starter 가 오류 276 · 300 으로 멈춘다"},
+    {"*MAT_BLATZ-KO_RUBBER", "!", 0, 2, "전단 계수(G)가 0 이라 starter 가 오류 828 로 멈춘다"},
+    {"*MAT_FABRIC", "!", 0, 2, "탄성 계수(EA)가 0 이라 starter 가 오류 306 으로 멈춘다"},
+    {"*MAT_ENHANCED_COMPOSITE_DAMAGE", "!", 0, 3, "가로 탄성 계수(EB)가 0 이다 — 푸아송비(PRBA)를 적었으면 starter 가 오류 307 로 멈춘다"},
+    {"*MAT_LAMINATED_GLASS", "!", 0, 6, "유리의 파손 변형률(EFG)이 0 이라 starter 가 오류 208 · 209 로 멈춘다"},
+    {"*MAT_LOW_DENSITY_FOAM", "!", 0, 3, "응력 곡선(LCID)이 없어 starter 가 오류 866 으로 멈춘다"},
+    {"*MAT_LOW_DENSITY_VISCOUS_FOAM", "!", 0, 3, "응력 곡선(LCID)이 없어 starter 가 오류 126 으로 멈춘다"},
+    {"*MAT_PLASTICITY_COMPRESSION_TENSION", "!", 1, 0, "압축 곡선(LCIDC)이 없어 starter 가 오류 126 으로 멈춘다"},
+    {"*MAT_PLASTICITY_COMPRESSION_TENSION", "!", 1, 1, "인장 곡선(LCIDT)이 없어 starter 가 오류 126 으로 멈춘다"},
+    {"*MAT_SAMP-1", "!", 1, 0, "인장 곡선(LCID-T)이 없어 starter 가 오류 126 으로 멈춘다"},
+    {"*MAT_STRAIN_RATE_DEPENDENT_PLASTICITY", "!", 1, 0, "항복 응력 곡선(LC1)이 없어 starter 가 오류 2060 으로 멈춘다"},
+    {"*MAT_SHAPE_MEMORY", "!", 1, 1, "변태가 끝나는 응력(SIG_ASF)이 0 이라 starter 가 오류 1122 로 멈춘다"},
+    {"*MAT_SHAPE_MEMORY", "!", 1, 2, "되돌림이 시작되는 응력(SIG_SAS)이 0 이라 starter 가 오류 1123 으로 멈춘다"},
+    {"*MAT_SOIL_AND_FOAM", "!", 0, 3, "제하의 부피 탄성 계수(KUN)가 0 이라 starter 가 오류 829 로 멈춘다"},
+    {"*MAT_SPRING_ELASTOPLASTIC", "!", 0, 1, "강성(K)이 0 이라 starter 가 오류 156 으로 멈춘다"},
+    {"*MAT_SPRING_ELASTOPLASTIC", "!", 0, 3, "항복 힘(FY)이 0 이라 starter 가 오류 156 으로 멈춘다"},
+    {"*MAT_SPRING_GENERAL_NONLINEAR", "!", 0, 1, "누름 곡선(LCDL)이 없어 starter 가 오류 1057 로 멈춘다"},
+    {"*MAT_SPRING_GENERAL_NONLINEAR", "!", 0, 2, "되돌림 곡선(LCDU)이 없어 starter 가 오류 1057 로 멈춘다"},
 };
 }  // namespace
 
@@ -1403,7 +1434,7 @@ std::string OrWriter::stopsAt(int mid) const {
     const size_t b = static_cast<size_t>(k.block);
     const auto rows = cardsOf(b);
     for (const Stop& s : kStops) {
-        if (k.name != s.name) continue;
+        if (k.name != s.name || *s.use == '!') continue;
         const double v = static_cast<size_t>(s.row) < rows.size() ? realOf(cut(b, rows[static_cast<size_t>(s.row)]), static_cast<size_t>(s.col)) : 0;
         if (*s.use == '+' ? v <= 0 : *s.use == '0' ? v != 0 : usedBy(mid, s.use)) return s.why;
     }
@@ -1418,6 +1449,92 @@ std::string OrWriter::stopsAt(int mid) const {
         break;
     }
     return "압력을 점(EPS · P)이나 부피 변형률이 양수인 곡선으로 주면 starter 가 멈춘다(오류 126 · 156)";
+}
+
+// 남긴 재질의 비면 안 되는 칸 — 매뉴얼에 기본값이 없어 채워 줄 수 없다. 어느 칸 때문에 starter 가 멈추는지 말한다(재질마다 칸을 하나씩 비워 재 봄, 2026-12-24)
+void OrWriter::materialNeeds(size_t b, Ledger& led) {
+    const std::string kw = bare(B(b).keyword);
+    const auto rows = cardsOf(b);
+    auto cells = [&](size_t r) { return r < rows.size() ? cut(b, rows[r]) : std::vector<std::string>(); };
+    auto lacks = [&](size_t r, size_t c) { const auto f = cells(r); return !unread(f, c) && realOf(f, c) <= 0; };
+    auto say = [&](const std::string& why) { led.mark(static_cast<int>(b), Cls::Dropped, kDeckFault + why + " — 덱의 값을 채워야 한다"); };
+    const int mid = idOf(cells(0), 0);
+    const bool massless = starts(kw, "*MAT_ADD_") || starts(kw, "*MAT_SPRING_") || starts(kw, "*MAT_DAMPER_") || kw == "*MAT_NULL" || kw == "*MAT_MUSCLE" || (starts(kw, "*MAT_SPOTWELD") && usedBy(mid, "w"));
+    const bool spring = endsWith(kw, "_DISCRETE_BEAM") && kw != "*MAT_CABLE_DISCRETE_BEAM" && kw != "*MAT_ELASTIC_SPRING_DISCRETE_BEAM";      // LAW108 이 되는 것 — 둘은 LAW113 이다
+    if (!massless && lacks(0, 1)) say(std::string(starts(kw, "*MAT_SEATBELT") ? "단위 길이의 질량(MPUL)" : "밀도(RO)") + "이 0 이라 starter 가 오류 " + (spring ? "1871 로 멈춘다" : "683 으로 멈춘다"));
+    for (const Stop& s : kStops) if (*s.use == '!' && kw == s.name && lacks(static_cast<size_t>(s.row), static_cast<size_t>(s.col))) say(s.why);
+    if (kw == "*MAT_JOHNSON_COOK") {
+        if (!lacks(1, 3) && lacks(1, 7)) say("변형률 속도의 기준(EPS0)이 0 이라 starter 가 오류 298 로 멈춘다(C 가 0 이면 쓰이지 않는다)");
+        const bool eos = std::any_of(m_.parts.begin(), m_.parts.end(), [&](const auto& p) { return p.second.mid == mid && p.second.eosid; });
+        if (eos && !lacks(1, 4) && lacks(2, 0)) say("비열(CP)이 0 이라 starter 가 오류 594 로 멈춘다(상태식과 열 무름을 함께 쓰는 재질)");
+    } else if (starts(kw, "*MAT_SPOTWELD") && usedBy(mid, "w") && lacks(0, 2)) {
+        say("탄성 계수(E)가 0 이라 starter 가 오류 156 으로 멈춘다");
+    } else if (kw == "*MAT_OGDEN_RUBBER" && lacks(0, 3)) {
+        double sum = 0;
+        const auto mu = cells(1), alpha = cells(2);
+        bool open = false;
+        for (size_t c = 0; c < 8; ++c) { sum += realOf(mu, c) * realOf(alpha, c); open = open || unread(mu, c) || unread(alpha, c); }
+        if (!open && sum <= 0) say("상수의 곱의 합(MU · ALPHA)이 0 이라 starter 가 오류 828 로 멈춘다");
+    }
+}
+
+// 빈 칸은 LS-DYNA 에서 0(그 칸의 기본값)인데 starter 는 재질에 따라 정해지지 않은 값을 읽는다 — 138 의 T 를 비우면 돌릴 때마다 다르고, 177 의 항이 하나에서 셋이 되고, 077 의 C01 을 비우면
+// 강성이 천 배가 된다. 그래서 남긴 재질의 빈 칸은 모두 0 으로 적고(탄성 · 강체는 칸을 하나씩 비워도 같아 그대로 둔다), 0 도 기본값으로 읽지 않는 칸에는 매뉴얼의 기본값을 적는다(재질마다 칸을 비운 것 · 0 · 기본값의 안쪽 값을 견줌, 2026-12-24)
+void OrWriter::materialBlanks(Ledger& led) {
+    static const struct { const char* name; size_t row, col; const char* value; const char* cell; } kDefaults[] = {
+        {"*MAT_SIMPLIFIED_JOHNSON_COOK", 1, 7, "1.0", "EPSO"},
+        {"*MAT_SIMPLIFIED_JOHNSON_COOK_ORTHOTROPIC_DAMAGE", 1, 7, "1.0", "EPSO"},
+        {"*MAT_DAMAGE_2", 2, 0, "1.0e-10", "EPSD"},      // 0 이면 starter 가 손상을 통째로 만들지 않는다(convertmats.cxx:10753)
+        {"*MAT_DAMAGE_2", 2, 1, "", "S"},                // 항복 응력 / 200 — 아래에서 셈한다
+        {"*MAT_DAMAGE_2", 2, 2, "0.5", "DC"},
+        {"*MAT_SPRING_MUSCLE", 0, 1, "1.0", "L0"},
+    };
+    size_t filled = 0;
+    for (size_t b = 0; b < out_.size(); ++b) {
+        if (!out_[b].keep || !starts(B(b).keyword, "*MAT_") || starts(B(b).keyword, "*MAT_ADD_") || B(b).begin == B(b).end) continue;
+        const std::string kw = bare(nameNow(b));
+        if (kw == "*MAT_ELASTIC" || kw == "*MAT_RIGID") continue;
+        std::vector<std::string>& t = textOf(b);
+        std::vector<size_t> rows;                      // 자료 줄 — 제목은 뺀다
+        for (size_t i = 1; i < t.size(); ++i) if (!cardcut::isCommentLine(t[i])) rows.push_back(i);
+        if (endsWith(B(b).keyword, "_TITLE") && !rows.empty()) rows.erase(rows.begin());
+        std::map<std::pair<size_t, size_t>, std::string> give;
+        std::string said;
+        for (const auto& d : kDefaults) {
+            if (kw != d.name || d.row >= rows.size()) continue;
+            const auto f = cardcut::cut(t[rows[d.row]], width(b)).f;
+            if (unread(f, d.col) || realOf(f, d.col) != 0) continue;
+            std::string v = d.value;
+            if (v.empty()) {                           // 105 의 S — 응력 곡선(LCSS)을 쓰는 덱은 SIGY 가 쓰이지 않는다
+                const double yield = realOf(cardcut::cut(t[rows[0]], width(b)).f, 4);
+                if (yield <= 0 || intOf(cardcut::cut(t[rows[1]], width(b)).f, 2)) { led.mark(static_cast<int>(b), Cls::Dropped, "손상 상수(S)가 비어 있다 — LS-DYNA 는 처음 항복 응력의 1/200 을 쓰는데 starter 는 손상이 없는 것으로 읽는다. S 를 적어야 한다"); continue; }
+                v = deckscan::trim(newnoderefs::realField(yield / 200, width(b)));
+            }
+            give[{d.row, d.col}] = v;
+            said += (said.empty() ? "" : " · ") + std::string(d.cell) + " " + v;
+        }
+        if (!said.empty()) led.mark(static_cast<int>(b), Cls::Exact, "0 이거나 빈 칸에 LS-DYNA 가 그때 쓰는 값을 적었다(" + said + ") — starter 는 0 을 그 값으로 읽지 않는다");
+        while (!rows.empty() && cardcut::isBlank(t[rows.back()]) && (give.empty() || give.rbegin()->first.first < rows.size() - 1)) rows.pop_back();      // 끝의 빈 줄은 emit 이 뗀다
+        bool any = false;
+        for (size_t r = 0; r < rows.size(); ++r) {
+            std::string& l = t[rows[r]];
+            auto f = cardcut::cut(l, width(b)).f;
+            f.resize(std::max<size_t>(f.size(), 8));
+            const bool comma = l.find(',') != std::string::npos;
+            for (size_t c = 0; c < f.size(); ++c) {
+                const auto d = give.find({r, c});
+                if (d == give.end() && !deckscan::trim(f[c]).empty()) continue;
+                f[c] = d == give.end() ? "0" : d->second;
+                any = true;
+                if (!comma) l = kw_setField(l, static_cast<int>(c) * width(b), width(b), f[c]);
+            }
+            if (!comma) continue;
+            l.clear();
+            for (const auto& x : f) l += (l.empty() ? "" : ",") + deckscan::trim(x);
+        }
+        filled += any;
+    }
+    if (filled) rewrites_.push_back("재질 카드 " + std::to_string(filled) + " 장의 빈 칸을 0 으로(그대로면 정해지지 않은 값으로 읽는 재질이 있다)");
 }
 
 // 점용접 보를 옮긴 덱에는 *CONTROL_UNITS 가 있어야 한다(오류 200040) — starter 가 카드 없이 쓰는 단위 이름을 적는다(적어도 모델의 값은 같다 — 재 봄)
@@ -1820,6 +1937,7 @@ std::string OrWriter::plan(Ledger& led) {
         sectionNotes(b, led);
         otherNotes(b, led);
     }
+    materialBlanks(led);
     laterCards(led);
     leaveOutFlow(led);
     const std::string refused = checkParts(led);

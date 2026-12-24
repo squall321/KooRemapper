@@ -121,7 +121,7 @@
 {"*MAT_SOFT_TISSUE", Cls::Approx, "/MAT/LAW42 로 읽힌다 — 칸마다는 재지 않았다", "잼(재질 × 요소 — 2026-12-23)"},
 {"*MAT_SIMPLIFIED_JOHNSON_COOK", Cls::Approx, "/MAT/LAW2 로 읽힌다 — 칸마다는 재지 않았다", "잼(재질 × 요소 — 2026-12-23)"},
 {"*MAT_SIMPLIFIED_JOHNSON_COOK_ORTHOTROPIC_DAMAGE", Cls::Approx, "/MAT/LAW2 로 읽힌다 — 칸마다는 재지 않았다", "잼(재질 × 요소 — 2026-12-23)"},
-{"*MAT_DAMAGE_2", Cls::Approx, "/MAT/LAW44(LCSS 가 있으면 LAW36)로 읽힌다 — 칸마다는 재지 않았다", "잼(재질 × 요소 — 2026-12-23)"},
+{"*MAT_DAMAGE_2", Cls::Approx, "/MAT/LAW44(LCSS 가 있으면 LAW36)와 /FAIL/LEMAITRE(손상)로 읽힌다 — 칸마다는 재지 않았다", "d2r convertmats.cxx:10753-10815 · 잼(재질 × 요소 — 2026-12-23)"},
 {"*MAT_JOHNSON_HOLMQUIST_CONCRETE", Cls::Approx, "/MAT/LAW126 으로 읽힌다 — 칸마다는 재지 않았다", "잼(재질 × 요소 — 2026-12-23)"},
 {"*MAT_MODIFIED_PIECEWISE_LINEAR_PLASTICITY", Cls::Approx, "/MAT/LAW44(LCSS 가 있으면 LAW36)로 읽힌다 — 칸마다는 재지 않았다", "잼(재질 × 요소 — 2026-12-23)"},
 {"*MAT_PLASTICITY_COMPRESSION_TENSION", Cls::Approx, "/MAT/LAW66 으로 읽힌다 — 칸마다는 재지 않았다", "잼(재질 × 요소 — 2026-12-23)"},

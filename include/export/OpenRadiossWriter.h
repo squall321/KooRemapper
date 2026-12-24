@@ -214,6 +214,8 @@ private:
     int stiffMaterial() const;
     void timeCurves(Ledger& led);
     void otherNotes(size_t b, Ledger& led);
+    void materialNeeds(size_t b, Ledger& led);
+    void materialBlanks(Ledger& led);
     void simplifiedRubber(size_t b, Ledger& led);
     void shellPressure(Ledger& led);
     void substitute(size_t b, const Material& k, Ledger& led);
