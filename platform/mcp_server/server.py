@@ -1144,14 +1144,14 @@ async def deck_upload_instructions(
     form = " ".join("-F " + shlex.quote(f'files=@"{_form(n)}";filename="{_form(n)}"') for n in names)
     steps.append({"what": "덱과 인클루드를 한 요청으로 올리기(덱이 있는 폴더에서)",
                   "command": f"curl -sS -X POST {shlex.quote(f'{api}/sessions/{sid}/files')} {auth} {form}"})
-    steps.append({"what": "빠진 *INCLUDE 가 없는지 확인 — data.ok 가 true 여야 한다",
+    steps.append({"what": "빠진 *INCLUDE 가 없는지 확인 — data.ok 가 true 여야 합니다",
                   "command": f"curl -sS {shlex.quote(f'{api}/sessions/{sid}/includes')} {auth}"})
     return {"steps": steps,
-            "rules": ["filename 은 덱의 *INCLUDE 줄에 적힌 상대 경로 그대로 둔다(하위 폴더까지).",
-                      "파일을 한 요청에 다 넣으면 올리는 차례가 상관없다. 나눠 올려도 되고, 인클루드가 나중에 오면 덱을 다시 잰다.",
-                      "파일마다 512 MB 까지(운영자가 바꿀 수 있다 — 넘으면 413). 같은 이름을 또 올리면 `_1` 이 붙은 새 파일이 된다."],
-            "after": "session_includes 로 주 덱과 빠진 파일을 확인하고, 고친 덱이면 compare_decks 로 원본과 견준다.",
-            "token": f"웹 콘솔에 로그인해 MCP 토큰 화면에서 kr_ 토큰을 받아 환경 변수 KR_PAT 에 둔다(또는 POST {api}/me/tokens).",
+            "rules": ["filename 은 덱의 *INCLUDE 줄에 적힌 상대 경로 그대로 두십시오(하위 폴더까지).",
+                      "파일을 한 요청에 다 넣으면 올리는 차례가 상관없습니다. 나눠 올려도 되고, 인클루드가 나중에 오면 덱을 다시 잽니다.",
+                      "파일마다 512 MB 까지입니다(운영자가 바꿀 수 있고, 넘으면 413). 같은 이름을 또 올리면 `_1` 이 붙은 새 파일이 됩니다."],
+            "after": "session_includes 로 주 덱과 빠진 파일을 확인하고, 고친 덱이면 compare_decks 로 원본과 견주십시오.",
+            "token": f"웹 콘솔에 로그인해 MCP 토큰 화면에서 kr_ 토큰을 받아 환경 변수 KR_PAT 에 두십시오(또는 POST {api}/me/tokens).",
             "note": note}
 
 
