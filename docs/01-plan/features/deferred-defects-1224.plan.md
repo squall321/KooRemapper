@@ -42,6 +42,10 @@
 - [ ] `moveToSectionCopies` 가 `*PART_COMPOSITE` 의 ELFORM 칸을 SECID 로 읽어 쓸데없는 섹션 사본을 지을 수 있다(읽음).
 - [ ] `dynain_embed: true` 에서 `squeeze` 뒤 `strip *INITIAL_STRESS_SOLID` 는 한 번에와 두 걸음이 다를 수 있다(읽음).
 - [ ] 옛 꼴로 적힌 열팽창 카드(LCID 0 · MULT 1.0 다음 줄에 계수)를 `info --strict` 가 말해 줄지 정한다.
+- [ ] `matdb` 의 `match_part` 와 함께 적은 `match: all` 이 `*` 로 읽히지 않는다. 이름에 「all」 이 든 첫 DB 재질(Alloy …)로 바뀐다.
+- [ ] `squeeze` 설정에 흐름 매핑으로 적은 `relax: {…}` · `material: {…}` 를 글 없이 버린다.
+- [ ] `load` · `matswap` 이 매개변수(`&이름`)로 적은 곡선 번호를 세지 못한다. 새 번호가 그 값과 겹칠 수 있는데 말하지 않는다(`squeeze` 는 이 판에서 말한다).
+- [ ] `*DEFINE_TABLE_MATRIX` 가 표 번호 다음 번호들을 곡선 번호로 쓰는지 솔버로 본다(Vol_I 17-443 의 예). 그렇다면 새 곡선 번호가 그것을 건너뛰어야 한다.
 
 솔버 내보내기
 - [ ] 재질 표가 허니컴의 E(다 눌린 뒤의 값)를 그대로 쓴다.
@@ -52,6 +56,8 @@
 - [ ] 한 키워드 아래 쌓인 017 의 둘째 묶음은 「정의한 *MAT 카드가 없다」 로 rc 1 이다. 카드는 있고 우리가 첫 묶음만 읽는다.
 - [ ] `warpage` 의 모르는 `deflection_axis` · `contact` 의 번호 없는 `remove` · `modify` · 범위 없는 `detect` · `contact` 의 빈 `[ERROR]` 줄 — 까닭이 `[ERROR]` 줄에 없거나 무엇을 적으라는 말이 없다.
 - [ ] 대상이 `*PART_CONTACT` 셸이면 `formstrain` · `elform` · `hex20` 이 「파트가 없다」 거나 「*PART_COMPOSITE」 라고 말한다.
+- [ ] 따옴표로 감싼 설정 키를 모르는 키로 보고 버린다. `[WARN]` 은 있다.
+- [ ] 플랫폼이 여러 줄 `material_cards` 를 흐름 목록으로 적어 `offset` 이 늘 rc 1 이다. 콘솔과 MCP 로는 그 칸을 쓸 수 없다.
 - [ ] `modelmeta` 가 PR 을 비운 짧은 `*MAT_ELASTIC` 줄의 값을 읽지 않는다.
 - [ ] 고정 칸 재질 카드 뒤의 글에 쉼표가 있으면 정본 `deckscan::cardFields` 가 그 줄을 자유 형식으로 본다. 쓰는 op 이 많아 따로 한다.
 - [ ] 도움말 `squeeze` 의 「BOM 이 붙으면 rc 1」 과 카탈로그 `wrap` 의 첫 주의는 사실과 다르다.
