@@ -10,5 +10,5 @@
 - [x] 옛 · 새 바이너리 대조(68 조합 · 예제)
 - [x] 남의 눈으로 한 번 더 검토 — 처리는 맥락 노트에
 - [x] 단위 345 · 전체 회귀 347 실패 0 · 백엔드(작업 트리에서만 나는 여덟 빼고 통과) · 계약 79
-- [ ] dev 스모크 여섯
-- [ ] main · dev · Drive · 알림
+- [x] dev 스모크 여섯 · cli.sif 로 `phase: 2` 와 `assemble` 을 지어 봄
+- [x] main · dev · Drive `dist-20261224-204827Z`(코드 fdb9dfc9 · 바이너리 3ced97d5 · 도구 141 · 마이그레이션 없음) · cae00 문서 §1-31 · 알림(포털 · StepForge · pyKooCAE · SmartTwinMCP)
