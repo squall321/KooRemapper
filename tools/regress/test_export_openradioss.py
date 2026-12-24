@@ -236,7 +236,7 @@ def curve(run):
     check("해석보다 먼저 끝나는 하중 곡선 뒤에 0 이 이어진다", len(p) == 7 and p[-2][1] == 0 and p[-1][1] == 0 and p[-1][0] >= 1.0 and all(a[0] < b[0] for a, b in zip(p, p[1:])), p)
     check("덱의 점은 그대로다", [tuple(round(v, 12) for v in q) for q in p[2:5]] == [(.1, 0), (.2, 10), (.3, 0)], p)
     check("★0 초보다 늦게(OFFA) 시작하는 하중 곡선 앞에 0 이 이어진다", p[0] == (0, 0) and p[1][1] == 0 and 0 < .1 - p[1][0] < 1e-5, p)
-    check("★덱의 곡선은 고치지 않고 새 곡선을 하중에 물린다", o.of("*DEFINE_CURVE")[0] == pulse[1:] and run.cls("*DEFINE_CURVE") == "exact" and "새 곡선" in run.why("*LOAD_NODE_SET"), (o.of("*DEFINE_CURVE")[0], run.why("*LOAD_NODE_SET")))
+    check("★덱의 곡선에는 0 을 잇지 않고(배율만 점에 셈해 넣는다) 새 곡선을 하중에 물린다", [tuple(round(v, 12) for v in q) for q in curves(o)[3]] == [(.1, 0), (.2, 10), (.3, 0)] and run.cls("*DEFINE_CURVE") == "exact" and "새 곡선" in run.why("*LOAD_NODE_SET"), (o.of("*DEFINE_CURVE")[0], run.why("*LOAD_NODE_SET")))
     rc, o, _ = run(BASE + top + ["*DEFINE_CURVE_TITLE", "late", f10(3), "%20g%20g" % (.4, 4), "%20g%20g" % (2, 4)] + ["*LOAD_BODY_Z", f10(3, 1.0)])
     p = used(o, "*LOAD_BODY_Z", 0)
     check("★첫 가로값이 늦고 해석 끝까지 가는 곡선 — 앞에만 0 을 잇는다", len(p) == 4 and p[0] == (0, 0) and p[1][1] == 0 and 0 < .4 - p[1][0] < 1e-5 and p[2:] == [(.4, 4), (2, 4)], p)
@@ -269,6 +269,35 @@ def curve(run):
     rc, o, _ = run(BASE + top + late + ["*BOUNDARY_PRESCRIBED_MOTION_SET", f10(5, 3, 2, 3, 1.0, 0, 0.0, 0.25)])
     p = curves(o)[int(cells(o.of("*BOUNDARY_PRESCRIBED_MOTION_SET")[0][0])[3])]
     check("늦게 시작하는 곡선을 BIRTH 만큼 밀 때도 켜진 뒤 첫 점까지 0 이다", p[0] == (.25, 0) and p[1][1] == 0 and 0 < .75 - p[1][0] < 1e-5 and p[2:4] == [(.75, 1), (2.25, 8)], p)
+
+
+def scales(run):
+    """재질이 쓰는 곡선의 배율 — 005 · 063 · 224 · S08 처럼 starter 가 곡선을 다시 짓는 재질은 SFA · SFO · OFFA · OFFO 를 잊는다."""
+    print("B2 곡선의 배율")
+    bare = ["*NODE"] + NODES + SOLID + PART + SEC + END
+    num = lambda l, w=10: [float(x) if x else 0.0 for x in (cells(l, w) + [""] * 8)[:8]]
+    pts = lambda b: [tuple(num(l, 20)[:2]) for l in b[1:]]
+    F, foam = "*MAT_CRUSHABLE_FOAM", f10(1, "5.0E-11", 30.0, 0.0, 5, 1.0, 0.1)
+    for name, head, given, want in (("SFO", (5, 0, 0.0, 2.0), ((0, 1), (0.5, 9)), [(0, 2), (0.5, 18)]), ("SFA", (5, 0, 0.01), ((0, 1), (50, 9)), [(0, 1), (0.5, 9)]), ("OFFA · OFFO", (5, 0, 2.0, 3.0, 0.5, 1.0), ((-0.5, 1), (0, 9)), [(0, 6), (1, 30)]),
+                                    ("음수 SFA — 차례도 뒤집는다", (5, 0, -1.0, 2.0), ((-0.5, 9), (0, 1)), [(0, 2), (0.5, 18)])):
+        rc, o, _ = run(bare + ["*DEFINE_CURVE", f10(*head)] + ["%20g%20g" % q for q in given] + [F, foam])
+        b = o.of("*DEFINE_CURVE")[0]
+        check("★배율을 점에 셈해 넣는다 — %s" % name, pts(b) == want and num(b[0])[:6] == [5, 0, 1, 1, 0, 0] and run.cls("*DEFINE_CURVE") == "exact" and "셈해 넣" in run.why("*DEFINE_CURVE"), (b, run.why("*DEFINE_CURVE")))
+    plain = [f10(5), "%20g%20g" % (0, 1), "%20g%20g" % (0.5, 9)]
+    rc, o, _ = run(bare + ["*DEFINE_CURVE"] + plain + [F, foam])
+    check("배율이 없는 곡선은 글자 그대로", o.of("*DEFINE_CURVE") == [plain] and "셈해 넣" not in run.why("*DEFINE_CURVE"), o.of("*DEFINE_CURVE"))
+    rc, o, _ = run(bare + ["*DEFINE_CURVE", f10(5, 0, 0.0, 2.0), "%20g%20g" % (0, 1), "%20g%20g" % (0.5, 9), "", "", F, foam])
+    check("끝의 빈 줄을 점으로 적지 않는다", pts(o.of("*DEFINE_CURVE")[0]) == [(0, 2), (0.5, 18)], o.of("*DEFINE_CURVE"))
+    rc, o, _ = run(bare + ["*DEFINE_CURVE_TITLE", "yield, scaled", "5,0,,2.0", "0,1", "0.5,9", F, foam])
+    b = o.of("*DEFINE_CURVE_TITLE")[0]
+    check("★제목이 있고 쉼표로 적은 곡선도", b[0] == "yield, scaled" and num(b[1])[:4] == [5, 0, 1, 1] and pts(b[1:]) == [(0, 2), (0.5, 18)], b)
+    rc, o, _ = run(longer(bare + ["*DEFINE_CURVE", f10(5, 0, 0.0, 2.0), "%20g%20g" % (0, 1), "%20g%20g" % (0.5, 9), F, foam]), head="*KEYWORD LONG=Y")
+    b = o.of("*DEFINE_CURVE")[0]
+    check("★LONG 덱에서도", num(b[0], 20)[:6] == [5, 0, 1, 1, 0, 0] and pts(b) == [(0, 2), (0.5, 18)], b)
+    soil = ["*MAT_SOIL_AND_FOAM", f10(1, "1.0E-09", 10.0, 20.0, 1.0, 0.1, 0.01, -1.0), f10(0.0, 0, 5)]
+    for name, sfa, given, ok in (("음수 SFA 로 압축을 음수로 적은", -1.0, ((0, 0), (0.1, 5), (0.5, 50)), True), ("음수 SFA 로 양수가 된", -1.0, ((-0.5, 50), (-0.1, 5), (0, 0)), False), ("OFFA 로 음수가 된", 1.0, ((0, 9), (1, 0)), True)):
+        rc, o, rep = run(bare + ["*DEFINE_CURVE", f10(5, 0, sfa, 1.0, -1.0 if sfa > 0 else 0.0)] + ["%20g%20g" % q for q in given] + soil)
+        check("★005 의 부피 변형률 — %s 곡선은 %s" % (name, "받는다" if ok else "받지 않는다"), (rc == 3 and all(x <= 0 for x, _ in pts(o.of("*DEFINE_CURVE")[0]))) if ok else (rc == 1 and "부피 변형률" in rep["error"]), (rc, rep.get("error"), o and o.of("*DEFINE_CURVE")))
 
 
 def rigid(run):
@@ -600,8 +629,8 @@ def loads(run):
         rc, o, _ = run(BASE + itp + ["*DEFINE_CURVE", f10(3), "%20g%20g" % (0, 0), "%20g%20g" % (2, 8), "*BOUNDARY_PRESCRIBED_MOTION_NODE", f10(n, 3, 2, 3, 1.0)])
         w = run.why("*BOUNDARY_PRESCRIBED_MOTION_NODE")
         check("보간 구속의 %s 절점에 건 강제 운동 — %s" % ("종속" if n == 8 else "독립", want), run.cls("*BOUNDARY_PRESCRIBED_MOTION_NODE") == want and ("종속 절점" in w) == (n == 8), w)
-    rc, o, _ = run(BASE + ["*DEFINE_CURVE", "3,,,2.0", "0.0,1.0", "2.0,", "*DEFINE_CURVE_TITLE", "name, with, comma", f10(4), "0.0,1.0", "2.0,2.0"])
-    check("쉼표 사이의 빈 칸을 0 으로", o.of("*DEFINE_CURVE")[0][:2] == ["3,0,0,2.0", "0.0,1.0"], o.of("*DEFINE_CURVE"))
+    rc, o, _ = run(BASE + ["*DEFINE_CURVE", "3,,,1.0", "0.0,1.0", "2.0,", "*DEFINE_CURVE_TITLE", "name, with, comma", f10(4), "0.0,1.0", "2.0,2.0"])
+    check("쉼표 사이의 빈 칸을 0 으로", o.of("*DEFINE_CURVE")[0][:2] == ["3,0,0,1.0", "0.0,1.0"], o.of("*DEFINE_CURVE"))
     check("쉼표가 든 제목 줄은 건드리지 않는다", o.of("*DEFINE_CURVE_TITLE")[0][0] == "name, with, comma")
 
 
@@ -2487,7 +2516,7 @@ def main():
     root = tempfile.mkdtemp(prefix="koorm_export_or_")
     try:
         run = Run(os.path.abspath(sys.argv[1]), root)
-        for f in (mesh, curve, rigid, contact, parts, laminate, substitutes, viscous, loads, refs, forms, variables, undefined, pointers, lost, unread, named, numbers, scoped, options, received, blanks, remarks, named_away, beam_cards, marks, stacked, commas, frictions, particles, erosion, ledger):
+        for f in (mesh, curve, scales, rigid, contact, parts, laminate, substitutes, viscous, loads, refs, forms, variables, undefined, pointers, lost, unread, named, numbers, scoped, options, received, blanks, remarks, named_away, beam_cards, marks, stacked, commas, frictions, particles, erosion, ledger):
             f(run)
     finally:
         shutil.rmtree(root, ignore_errors=True)

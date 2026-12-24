@@ -1,7 +1,7 @@
 // OpenRadioss 대상 — starter 가 LS-DYNA 덱을 직접 읽는다. 읽히는 카드는 그대로 두고, 거절당하거나 말없이 버려지는 카드는 빼고(주석 한 줄), 다르게 읽히는 카드는 같은 뜻으로 고쳐 적은 .k 를 쓴다
 //
 // 근거는 rules/openradioss.inc(키워드) · rules/openradioss_fields.inc(칸)에 있다 — starter 0809b7b(2025-11-07) 를 말뭉치와 작은 덱으로 잰 것이다.
-// 여기서 하는 고쳐 쓰기는 스물하나다. ⑤ · ⑥ · ⑯ ~ ⑲ 는 OpenRadiossRefs.cpp 에 있다. 카드의 &변수는 그 앞에서 값으로 바뀌어 있다(DeckParameters.cpp — 덱을 읽을 때).
+// 여기서 하는 고쳐 쓰기는 스물둘이다. ⑤ · ⑥ · ⑯ ~ ⑲ · ㉒ 는 OpenRadiossRefs.cpp 에 있다. 카드의 &변수는 그 앞에서 값으로 바뀌어 있다(DeckParameters.cpp — 덱을 읽을 때).
 //   ① 절점 · 요소 줄이 표준 칸에 안 맞으면 다시 적는다 — starter 는 어긋난 셸을 오류 없이 버리고(rc 0) 어긋난 좌표를 0 으로 읽는다.
 //      첫 절점과 겹친 삼각 셸(n1 n2 n3 n1)은 겹친 절점을 셋째 · 넷째로 돌린다(starter 오류 22). 10 절점 사면체의 N8 ~ N10 은 starter 가 읽는 차례로
 //      바꾼다 — 그대로면 중간절점이 다른 변에 붙어 rc 0 으로 질량이 30 % 줄었다(단위 사면체 · 재 봄)
@@ -36,6 +36,7 @@
 //   ⑲ *INITIAL_VELOCITY_NODE 의 국소 좌표계는 전역 성분으로, 벽 · 초기 속도의 상자(BOXID)는 절점 세트로 적는다 — 둘 다 읽히지 않는다
 //   ⑳ *MAT_RIGID 의 CMO ±2 는 ±1 로 — 그대로면 구속이 통째로 사라진다. 접촉의 상대 쪽 두께(SBST)만 있으면 SFSAT 1.0 을 적는다 — 그래야 읽힌다
 //   ㉑ 늘 켜진 *BOUNDARY_SPC_…_BIRTH_DEATH 는 보통 구속으로 적는다(켜고 끄는 시각은 읽히지 않는다)
+//   ㉒ 곡선의 배율 · 옮김(SFA · SFO · OFFA · OFFO)은 점에 셈해 넣는다(plainCurves) — 곡선을 다시 짓는 재질에서 starter 가 그것을 잊는다
 #include "export/OpenRadiossWriter.h"
 
 #include "commands/contact_helpers.h"   // ct_parseContacts — 접촉 카드 자리의 정본
@@ -981,6 +982,13 @@ OrWriter::Curve OrWriter::curveOf(size_t b) const {
     return s;
 }
 
+// 그 번호의 점으로 적은 곡선 — 없으면 -1(겹치면 앞의 것 — laterCards)
+int OrWriter::curveAt(long long id) const {
+    for (size_t b = 0; b < out_.size(); ++b)
+        if (bare(B(b).keyword) == "*DEFINE_CURVE" && !cardsOf(b).empty() && intOf(cut(b, cardsOf(b)[0]), 0) == id) return static_cast<int>(b);
+    return -1;
+}
+
 void OrWriter::timeCurves(Ledger& led) {
     const double end = end_;
     std::map<long long, size_t> curveBlock;
@@ -1120,11 +1128,10 @@ void OrWriter::simplifiedRubber(size_t b, Ledger& led) {
         led.mark(bi, Cls::Approx, "PR " + real(pr) + " 인 폼인데 starter 가 PR 을 읽지 않아 고무 식으로 푼다 — PR 0.2 인 한 요소를 1.9 배로 당기면 폭이 15 % 틀렸다(재 봄)");
     else {                       // starter 는 E(곡선의 가장 큰 기울기 × 신장비²)로 전단 계수를 세고, 9 KM < E 이면 KM 을 4E/9 로 올린다(hm_read_mat88.F90:570 · 677-688 · 경고 3109)
         auto one = [&](size_t i) { const double v = realOf(f1, i); return v == 0 ? 1.0 : v; };
-        const long long lc = intOf(f1, 3);
+        const int lc = curveAt(intOf(f1, 3));
         double e = 0;
-        for (size_t k = 0; k < out_.size() && !e; ++k) {
-            if (bare(B(k).keyword) != "*DEFINE_CURVE" || cardsOf(k).empty() || intOf(cut(k, cardsOf(k)[0]), 0) != lc) continue;
-            const Curve c = curveOf(k);
+        if (lc >= 0) {
+            const Curve c = curveOf(static_cast<size_t>(lc));
             for (size_t i = 1; c.ok && i < c.pt.size(); ++i)
                 if (const double dx = (c.pt[i].first - c.pt[i - 1].first) / one(0); dx > 0)
                     e = std::max(e, (c.pt[i].second - c.pt[i - 1].second) / (one(1) * one(2)) / dx * std::pow(1 + c.pt[i].first / one(0), 2));
@@ -1463,14 +1470,11 @@ std::string OrWriter::stopsAt(int mid) const {
         if (*s.use == '+' ? v <= 0 : *s.use == '0' ? v != 0 : *s.use == '#' ? v > 0 && table(static_cast<int>(v)) : usedBy(mid, s.use)) return s.why;
     }
     if (k.name != "*MAT_SOIL_AND_FOAM") return std::string();
-    const int lc = rows.size() > 1 ? idOf(cut(b, rows[1]), 2) : 0;
-    for (size_t c = 0; lc && c < out_.size(); ++c) {
-        if (bare(B(c).keyword) != "*DEFINE_CURVE" || cardsOf(c).empty() || idOf(cut(c, cardsOf(c)[0]), 0) != lc) continue;
-        const Curve v = curveOf(c);
+    if (const int c = curveAt(rows.size() > 1 ? idOf(cut(b, rows[1]), 2) : 0); c >= 0) {
+        const Curve v = curveOf(static_cast<size_t>(c));
         bool falls = !v.pt.empty();
-        for (size_t i = 0; i < v.pt.size(); ++i) falls = falls && v.sfa * (v.pt[i].first + v.offa) <= 0 && (!i || v.pt[i].first > v.pt[i - 1].first);
+        for (size_t i = 0; i < v.pt.size(); ++i) falls = falls && v.pt[i].first <= 0 && (!i || (v.pt[i].first - v.pt[i - 1].first) * v.sfa > 0);
         if (falls) return std::string();
-        break;
     }
     return "압력을 점(EPS · P)이나 부피 변형률이 양수인 곡선으로 주면 starter 가 멈춘다(오류 126 · 156)";
 }
@@ -1992,6 +1996,7 @@ std::string OrWriter::plan(Ledger& led) {
     shellPressure(led);
     rigidSets(led);
     tables(led);
+    plainCurves(led);
     weldUnits(led);
     for (const size_t b : carried) {
         if (led.entries()[b].cls == Cls::Dropped && !out_[b].keep) continue;      // 통째로 뺐다

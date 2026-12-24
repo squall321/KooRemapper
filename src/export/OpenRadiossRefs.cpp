@@ -790,6 +790,21 @@ void OrWriter::tables(Ledger& led) {
     }
 }
 
+// 곡선의 배율 · 옮김(SFA · SFO · OFFA · OFFO)을 점에 셈해 넣는다 — starter 는 곡선을 다시 짓는 재질(005 · 063 · 224 의 LCF · 스프링 S08)에서 그것을 잊는다. SFO 0.5 인 063 의 항복이 두 배가 된다(재질마다 같은 점을 다르게 적어 재 봄, 2026-12-24)
+void OrWriter::plainCurves(Ledger& led) {
+    for (size_t b = 0; b < out_.size(); ++b) {
+        const auto rows = cardsOf(b);
+        if (!out_[b].keep || bareTitle(B(b).keyword) != "*DEFINE_CURVE" || rows.empty()) continue;
+        Curve v = curveOf(b);
+        if (!v.ok || (v.sfa == 1 && v.sfo == 1 && v.offa == 0 && v.offo == 0)) continue;
+        if (v.sfa < 0) std::reverse(v.pt.begin(), v.pt.end());      // 가로축은 늘어나는 차례여야 한다
+        for (size_t i = 0; i < v.pt.size(); ++i) lineOf(b, rows[i + 1]) = newnoderefs::realField(v.pt[i].first, 20) + newnoderefs::realField(v.pt[i].second, 20);
+        for (const auto& [c, one] : {std::pair<size_t, const char*>{2, "1.0"}, {3, "1.0"}, {4, "0.0"}, {5, "0.0"}}) setCell(b, rows[0], c, one);
+        led.mark(static_cast<int>(b), Cls::Exact, "배율과 옮김(SFA " + real(v.sfa) + " · SFO " + real(v.sfo) + " · OFFA " + real(v.offa) + " · OFFO " + real(v.offo) + ")을 점에 셈해 넣었다 — starter 는 그것을 걸지 않는 재질이 있다");
+        rewrites_.push_back(B(b).keyword + " " + std::to_string(intOf(cut(b, rows[0]), 0)) + " 의 배율 · 옮김을 점에 셈해 넣음");
+    }
+}
+
 // ── 남긴 카드가 가리키는 것 ─────────────────────────────────────────────────
 
 void OrWriter::refs(Ledger& led) {

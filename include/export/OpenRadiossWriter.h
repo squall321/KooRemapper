@@ -186,6 +186,7 @@ private:
 
     struct Curve { double sfa = 1, sfo = 1, offa = 0, offo = 0; std::vector<std::pair<double, double>> pt; bool ok = true; };
     Curve curveOf(size_t b) const;
+    int curveAt(long long id) const;
     void lostFields(size_t b, Ledger& led);
     void sectionNotes(size_t b, Ledger& led);
     void beamSection(size_t b, size_t card1, size_t card2, Ledger& led);
@@ -225,6 +226,7 @@ private:
     void weldUnits(Ledger& led);
     void laterCards(Ledger& led);
     void tables(Ledger& led);
+    void plainCurves(Ledger& led);
     void leaveOutFlow(Ledger& led);
     std::string checkParts(Ledger& led);
     std::string contactCells(size_t b, size_t line) const;
