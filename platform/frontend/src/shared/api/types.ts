@@ -103,7 +103,7 @@ export interface DeckCompareResult {
     nodes: (number | null)[]; elements: (number | null)[]; parts: number[]; contacts: number[] | null
     mass: number[]; mass_unknown: number[]; size: (number[] | null)[]
   } | null
-  replaced: { mass: number[]; mass_unknown: number[][]; box: unknown; center_shift: number | null } | null
+  replaced: { mass: number[]; mass_unknown: number[][]; box: unknown; center_shift: number | null; kept?: number[] } | null
   parts: { same: number; removed: Cut<DeckPart>; added: Cut<DeckPart>; changed: Cut<{ pid: number; title: string; changes: Record<string, unknown[]> }> } | null
   contacts: { same: number; removed: Cut<DeckContact>; added: Cut<DeckContact>
               changed: Cut<{ id: number | null; type: string; title: string; follows: boolean; slave?: DeckContactMove; master?: DeckContactMove }> } | null

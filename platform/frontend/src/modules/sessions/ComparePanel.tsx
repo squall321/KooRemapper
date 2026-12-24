@@ -19,7 +19,8 @@ const FIELD: Record<string, string> = {
 }
 
 const baseName = (n: string) => n.split(/[\\/]/).pop()!.toLowerCase()
-const isDeck = (f: SessionFile) => typeof f.meta?.elements === 'number' && f.meta.elements > 0
+// 인클루드만 부르는 주 덱은 그 파일들이 오기 전까지 요소가 0 이다 — 주 덱이면 요소가 없어도 견준다(서버가 빠진 파일을 말한다)
+const isDeck = (f: SessionFile, main?: number) => f.id === main || (typeof f.meta?.elements === 'number' && f.meta.elements > 0)
 const num = (v: unknown): string => (typeof v !== 'number' ? (v == null || v === '' ? DASH : String(v))
   : Number.isInteger(v) && Math.abs(v) < 1e9 ? v.toLocaleString() : Math.abs(v) < 1e-3 ? v.toExponential(3) : Number(v.toPrecision(4)).toString())
 const pids = (list: number[], total: number) => (list.length ? list.join(' · ') + (total > list.length ? ` 외 ${total - list.length}개` : '') : DASH)
@@ -161,13 +162,15 @@ type Base = 'source' | 'here' | 'other'
 
 export function ComparePanel({ session, files }: { session: SessionDetail; files: SessionFile[] }) {
   const source = session.derived_from?.session_id
-  const decks = files.filter(isDeck)
+  const known = session.main_deck?.file_id
+  const decks = files.filter((f) => isDeck(f, known))
   // 다른 덱이 부르는 인클루드는 처음 고르는 자리에서 뺀다(목록에는 남는다)
   const called = new Set(decks.flatMap((f) => f.meta?.includes ?? []).map(baseName))
   const tops = decks.filter((f) => !called.has(baseName(f.filename)))
-  const known = session.main_deck?.file_id
   const main = known ?? tops[0]?.id ?? decks[0]?.id
-  const [base, setBase] = useState<Base>(source ? 'source' : tops.length > 1 ? 'here' : 'other')
+  const [picked, setBase] = useState<Base>(source ? 'source' : tops.length > 1 ? 'here' : 'other')
+  // 파일을 지워 덱이 하나만 남으면 「이 세션의 다른 파일」 은 고를 수 없다
+  const base: Base = picked === 'here' && decks.length < 2 ? (source ? 'source' : 'other') : picked
   const [other, setOther] = useState('')
   const [aPick, setA] = useState<number | null>(null)
   const [bPick, setB] = useState<number | null>(null)
@@ -175,11 +178,11 @@ export function ComparePanel({ session, files }: { session: SessionDetail; files
   // 이 세션 안에서 견줄 때는 주 덱이 기준이고 가장 나중 덱이 대상이다
   const newest = [...tops, ...decks].filter((f) => f.id !== main).sort((x, y) => Number(tops.includes(y)) - Number(tops.includes(x)) || y.id - x.id)[0]?.id
   // 주 덱 후보가 여럿인 세션을 원본과 견줄 때는 비워 보낸다 — 서버가 원본의 주 덱과 이름이 같은 것을 고른다
-  const bId = bPick ?? (base === 'here' ? newest : base === 'source' ? known : main) ?? null
+  const bId = (decks.some((f) => f.id === bPick) ? bPick : null) ?? (base === 'here' ? newest : base === 'source' ? known : main) ?? null
   const baseId = base === 'source' ? source : base === 'other' ? other : session.id
   // 다른 세션의 덱을 고르게 그 세션의 파일들을 읽는다(이 세션이면 가진 것을 쓴다)
   const far = useQuery({ queryKey: ['session', baseId], queryFn: () => getSession(baseId!), enabled: base !== 'here' && !!baseId, retry: false })
-  const baseDecks = base === 'here' ? decks.filter((f) => f.id !== bId) : (far.data?.files ?? []).filter(isDeck)
+  const baseDecks = base === 'here' ? decks.filter((f) => f.id !== bId) : (far.data?.files ?? []).filter((f) => isDeck(f, far.data?.main_deck?.file_id))
   // 원본 세션이면 서버가 가져간 파일을 찾는다 — 사람이 고르기 전에는 비워 보낸다
   const aId = aPick !== null && baseDecks.some((f) => f.id === aPick) ? aPick : base === 'here' ? (baseDecks.find((f) => f.id === main) ?? baseDecks[0])?.id ?? null : null
   const a: DeckPick | undefined = !baseId || (base === 'source' && aId === null) ? undefined : { session_id: baseId, ...(aId !== null ? { file_id: aId } : {}) }

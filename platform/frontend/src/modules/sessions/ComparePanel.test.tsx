@@ -83,6 +83,32 @@ describe('덱 비교', () => {
     wrap(<ComparePanel files={[file(8, 'note.txt', {})]} session={sess({})} />)
     expect(document.body.textContent).toContain('견줄 덱이 없습니다')
   })
+
+  it('인클루드가 아직 없어 요소가 0 인 주 덱도 견준다 — 빠진 파일은 서버가 말한다', async () => {
+    compare.mockResolvedValue({ ...RESULT, totals: null, replaced: null, parts: null, contacts: null, verdict: 'broken', summary: '못 견줌' })
+    get.mockResolvedValue(sess({ id: 'SRC', name: '원본', files: [file(1, 'phone.k')] }))
+    const files = [file(5, 'phone.k', { elements: 0, includes: ['mesh.k'] })]
+    wrap(<ComparePanel files={files} session={sess({ files, derived_from: { session_id: 'SRC', at: '', kind: 'app', app: 'A' }, main_deck: { file_id: 5, filename: 'phone.k', parts: 0, elements: 0 } })} />)
+    await screen.findByText('덱이 온전하지 않음')
+    expect(compare.mock.calls[0][0]).toEqual({ a: undefined, b: { session_id: 'NEW', file_id: 5 } })
+  })
+
+  it('고른 덱을 지우면 남은 덱으로 견주고, 하나만 남으면 「이 세션의 다른 파일」 을 거둔다', async () => {
+    compare.mockResolvedValue(RESULT)
+    list.mockResolvedValue({ items: [], total: 0, truncated: false, limit: 50, offset: 0 })
+    const all = [file(1, 'main.k'), file(2, 'out.k'), file(3, 'out2.k')]
+    const main_deck = { file_id: 1, filename: 'main.k', parts: 1, elements: 10 }
+    const qc = new QueryClient()
+    const ui = (files: SessionFile[]) => <MemoryRouter><QueryClientProvider client={qc}><ComparePanel files={files} session={sess({ files, main_deck })} /></QueryClientProvider></MemoryRouter>
+    const { rerender } = render(ui(all))
+    fireEvent.change(await screen.findByLabelText('대상(이 세션의 덱)'), { target: { value: '2' } })
+    await waitFor(() => expect(compare).toHaveBeenLastCalledWith({ a: { session_id: 'NEW', file_id: 1 }, b: { session_id: 'NEW', file_id: 2 } }))
+    rerender(ui([all[0], all[2]]))
+    await waitFor(() => expect(compare).toHaveBeenLastCalledWith({ a: { session_id: 'NEW', file_id: 1 }, b: { session_id: 'NEW', file_id: 3 } }))
+    rerender(ui([all[0]]))
+    expect((screen.getByLabelText('기준') as HTMLSelectElement).value).toBe('other')
+    expect(await screen.findByLabelText('세션 고르기')).toBeTruthy()
+  })
 })
 
 describe('부품 앱의 출처', () => {
@@ -93,6 +119,9 @@ describe('부품 앱의 출처', () => {
     wrap(<RevisionFollowPanel readOnly session={sess({ derived_from: { ...d, actor: 'ai', url: '/apps/battery/i/3', notes: ['셀을 갈음'] } })} />)
     const a = await screen.findByRole('link', { name: '앱에서 보기' })
     expect(a.getAttribute('href')).toBe('/apps/battery/i/3')
+    expect(document.body.textContent).not.toContain('localhost')
+    wrap(<RevisionFollowPanel readOnly session={sess({ derived_from: { ...d, url: 'https://hwax@other.example/x' } })} />)
+    expect(await screen.findByText(/\(other\.example\)/)).toBeTruthy()       // 다른 서버로 가면 그 이름을 보인다
     expect(await screen.findByText('자식')).toBeTruthy()
     const text = document.body.textContent!
     for (const s of ['BatteryForge', 'pouch-4000 · r3', 'AI가 보냄', '셀을 갈음', 'ThermalForge · vc · r1']) expect(text).toContain(s)

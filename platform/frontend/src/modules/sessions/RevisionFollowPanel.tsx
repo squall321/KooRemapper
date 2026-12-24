@@ -70,13 +70,18 @@ function Summary({ data }: { data: SessionLineage }) {
 
 const ACTOR_LABEL: Record<string, string> = { person: '사람이 보냄', ai: 'AI가 보냄', script: '스크립트가 보냄' }
 
+/** 다른 서버로 가는 주소면 그 서버 이름 — 앱이 적은 주소라 누르기 전에 어디로 가는지 보인다. */
+const hostOf = (url: string): string | null => {
+  try { const u = new URL(url, window.location.href); return u.host === window.location.host ? null : u.host } catch { return null }
+}
+
 /** 부품 앱이 돌려준 덱의 출처 — 앱 · 항목 · 판, 앱의 화면 주소, 앱이 적은 바뀐 점. */
 function AppOrigin({ d }: { d: DerivedFrom }) {
   return (
     <div className="space-y-1">
       <div>
         <Badge tone="running">{d.app}</Badge> {[d.item, d.revision].filter(Boolean).join(' · ')}
-        {d.url && <> · <a href={d.url} target="_blank" rel="noreferrer" className="text-primary hover:underline">앱에서 보기</a></>}
+        {d.url && <> · <a href={d.url} target="_blank" rel="noreferrer" className="text-primary hover:underline">앱에서 보기</a>{hostOf(d.url) && <span className="text-muted"> ({hostOf(d.url)})</span>}</>}
       </div>
       <div className="text-muted">{[d.actor && ACTOR_LABEL[d.actor], d.app_version && `앱 ${d.app_version}`, d.at].filter(Boolean).join(' · ')}</div>
       {!!d.notes?.length && <ul className="list-disc pl-4" aria-label="앱이 적은 바뀐 점">{d.notes.map((n, i) => <li key={i} className="break-words">{n}</li>)}</ul>}
