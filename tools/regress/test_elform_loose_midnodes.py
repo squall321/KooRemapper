@@ -125,7 +125,7 @@ def main():
         # 같은 실행의 앞 단계가 더한 요소 — 돋은 20 절점 층 · 2차 면을 덮은 접착 요소
         two = go(deck("hex"), [("hex20",)])[1]
         card = "|\n      *MAT_ELASTIC\n              90    1.0E-9    2000.0       0.3"
-        for name, first, pid in (("offset 이 파트 3 위에 돋운 층", ("offset", ("source_pid", 3), ("offset_direction", "z"), ("thickness", 1.0), ("num_layers", 1), ("connection_mode", "tied"), ("material_card", card)), 3),
+        for name, first, pid in (("offset 이 파트 3 위에 돋운 층", ("offset", ("source_pid", 3), ("offset_direction", "+z"), ("thickness", 1.0), ("num_layers", 1), ("connection_mode", "tied"), ("material_card", card)), 3),
                                  ("disconnect czm 의 접착 요소", ("disconnect", ("mode", "czm"), ("target_pid", 0), ("failure_strain", 0.085)), 1),
                                  ("disconnect mefem 이 떼어 놓은 이웃", ("disconnect", ("mode", "mefem"), ("target_pid", 0), ("failure_strain", 0.085)), 1)):
             rc, t, said, out = go(two, [first, ("elform", ("target_elform", 1), ("target_pid", pid))])
