@@ -739,8 +739,11 @@ static void ma_definedIdsIn(const std::vector<std::string>& lines, int fam, std:
 // ⚠ **`_TITLE` 을 건너뛰어야 한다**(`ld_findMaxSetSegmentId` 와 같은 맹점이었다, 2026-10-16). 제목줄을
 // LCID 줄로 읽어 `*DEFINE_CURVE_TITLE` 의 LCID 를 못 셌다 — 새 곡선이 그 번호를 **다시** 냈다(재현: 덱의
 // `*DEFINE_CURVE_TITLE` LCID 1 옆에 load 가 LCID 1 을 또 냈다, rc 0). 같은 파일의 `mw_scanMaxId` 는 이미 건넌다.
-int ModelAssembler::curveIdTop(const std::vector<std::string>& rawLines) {
+int ModelAssembler::curveIdTop(const std::vector<std::string>& rawLines) { return curveIdTopOf(rawLines, nullptr); }
+
+int ModelAssembler::curveIdTopOf(const std::vector<std::string>& rawLines, std::vector<std::string>* unread) {
     int maxId = 0;
+    bool function = false;
     bool inCurve = false;
     bool needData = false;
     bool needTitle = false;
@@ -750,6 +753,7 @@ int ModelAssembler::curveIdTop(const std::vector<std::string>& rawLines) {
             for (auto& c : up) c = (char)std::toupper((unsigned char)c);
             if (up.rfind("*DEFINE_CURVE", 0) == 0 || up.rfind("*DEFINE_TABLE", 0) == 0 || up.rfind("*DEFINE_FUNCTION", 0) == 0) {
                 inCurve = true;
+                function = up.rfind("*DEFINE_FUNCTION", 0) == 0;
                 needData = true;
                 needTitle = (up.find("_TITLE") != std::string::npos);
                 continue;
@@ -762,9 +766,13 @@ int ModelAssembler::curveIdTop(const std::vector<std::string>& rawLines) {
         if (needTitle) { needTitle = false; continue; }
         needData = false;
         inCurve = false;
-        std::istringstream iss(line);
+        // 함수는 번호 칸 바로 뒤에 제목이 붙는다(FID I10 · HEADING A70) — 앞 열 칸이 비면 LONG 의 스무 칸이다
+        const bool shortCell = function && line.substr(0, 10).find_first_not_of(' ') != std::string::npos;
+        std::istringstream iss(function ? line.substr(0, shortCell ? 10 : 20) : line);
         int id = 0;
-        if (iss >> id && id > maxId) maxId = id;
+        if (iss >> id) maxId = std::max(maxId, id);
+        else if (const size_t at = line.find('&'); unread && at != std::string::npos && line.find_first_not_of(' ') == at)
+            unread->push_back(line.substr(at, line.find_first_of(" ,", at) - at));   // 매개변수로 적은 번호 — 세지 못했다
     }
     return maxId;
 }
@@ -20313,7 +20321,7 @@ bool ModelAssembler::applyLoad(const LoadOperation& op) {
     // 인클루드 파일도 같은 스캐너로 센다(`inclMax`) — 이미 있는 번호를 다시 내지 않게
     // 세트 커서는 마지막으로 낸 번호를 든다 — 새 번호는 bumpId(정수 상한에서 멈추고 writeOutput 이 거절 · 2026-11-22)
     int setCursor = std::max({ld_findMaxSetSegmentId(rawLines_), inclMax(ld_findMaxSetSegmentId), addedMax(ld_findMaxSetSegmentId)});   // 앞 op 의 덧붙인 세트도(M16)
-    int nextCurveId = std::max({curveIdTop(rawLines_), inclMax(curveIdTop), addedMax(curveIdTop)}) + 1;
+    int curveCursor = std::max({curveIdTop(rawLines_), inclMax(curveIdTop), addedMax(curveIdTop)});
     std::vector<std::string> insertBlocks;
     int loadCount = 0;
 
@@ -20500,7 +20508,7 @@ bool ModelAssembler::applyLoad(const LoadOperation& op) {
         }
 
         // 5. Generate DEFINE_CURVE
-        int lcid = nextCurveId++;
+        int lcid = bumpId(curveCursor, "곡선 번호");
         std::vector<LoadCurvePoint> curveData = lc.curve;
         if (curveData.empty()) {
             curveData.push_back({0.0, 1.0});
