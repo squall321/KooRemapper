@@ -1973,7 +1973,7 @@ static int runMain(int argc, char* argv[]) {
                     w.insert(w.end(), c.begin(), c.end());
                     return w;
                 };
-                // 재료 — E · nu 를 주면 있다. 아니면 평판(과 그 인클루드)의 *MAT 다 — 하나라도 있으면 응력을 세거나 멈춘다(runPrestress 와 같다 · 2026-12-23).
+                // 재료 — E · nu 를 주면 있다. 아니면 평판(과 그 인클루드)의 *MAT 다 — 하나라도 있으면 dynain 을 쓰거나 멈춘다(runPrestress 와 같다 · 2026-12-23).
                 // 두 경우의 판정이 갈릴 때만 평판을 읽어 정한다(큰 평판을 한 번 더 읽지 않게)
                 bool hasMaterial = true;
                 if (!(pre_E > 0 && pre_nu > 0 && pre_nu < 0.5)) {

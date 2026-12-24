@@ -77,13 +77,15 @@ public:
     //   까닭 글, 다 있으면 빈 글. mesh 는 그 명령이 이미 읽은 메시(없으면 필요할 때만 읽는다)
     // 파트의 재질 값(E · nu · SIGY) — 같은 실행의 앞 단계가 더한 블록(added) · 주 덱 · 인클루드의 *PART 와 *MAT 에서 이 차례로 찾는다. 값은 리더가 읽는 다섯
     //   종류와, elasticCard 면 카드 1 의 E · PR 자리가 *MAT_ELASTIC 과 같은 003 · 017 까지다(E · nu 만 · SIGY 는 싣지 않는다). 못 찾은 파트는 돌려주는
-    //   표에 없고 why 에 까닭이 있다(2026-12-23)
+    //   표에 없고 why 에 까닭이 있다(2026-12-23). uncounted 를 주면 정의는 있고 우리가 응력을 세지 않는 종류(고무 · 폼 · NULL · 접착 … · *PART_COMPOSITE)의
+    //   파트는 why 대신 거기에 「MID n(키워드)」 로 담는다(2026-12-24)
     static std::map<int, MaterialData> partMaterialsIn(const std::vector<std::string>& mainLines, const include_closure::Closure& incl,
                                                        const std::vector<std::string>& added, const std::set<int>& pids, std::map<int, std::string>& why,
-                                                       bool elasticCard = true);
+                                                       bool elasticCard = true, std::map<int, std::string>* uncounted = nullptr);
     // 같은 것을 덱 파일에서 — 조립기를 거치지 않는 단독 squeeze · prestress 가 쓴다. anyMat — 덱에도 인클루드에도 *MAT 가 하나라도 있나(못 읽은 인클루드가
     //   있으면 있다고 본다)
-    static std::map<int, MaterialData> partMaterialsOf(const std::string& deckFile, const std::set<int>& pids, std::map<int, std::string>& why, bool& anyMat);
+    static std::map<int, MaterialData> partMaterialsOf(const std::string& deckFile, const std::set<int>& pids, std::map<int, std::string>& why, bool& anyMat,
+                                                       std::map<int, std::string>* uncounted = nullptr);
     // why(위)를 op 의 오류 글로 — 「<op>: 초기 응력을 셀 재질을 찾지 못했다 — …」. how — E · nu 를 주는 길(비면 맨 위 `material:`)
     static std::string noMaterialText(const std::string& opName, const std::map<int, std::string>& why, const std::string& how = "");
     static std::string missingPartsWhy(const std::string& opName, const std::vector<int>& pids, const std::string& modelPath, const Mesh* mesh,

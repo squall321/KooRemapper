@@ -12,7 +12,9 @@
   7. 단독 squeeze — 인클루드의 재질을 읽고, 덱에 다른 재질이 있어도 그 파트의 것을 못 찾으면 rc 1.
   8. *MAT_PLASTIC_KINEMATIC(003) · *MAT_ORIENTED_CRACK(017)은 카드 1 의 E · PR 자리가 *MAT_ELASTIC 과 같은 등방 재질이라 그 값으로 센다(Vol II) — 같은 E · PR 의
      *MAT_ELASTIC 과 같은 응력이다. PR 자리에 다른 값이 오는 종류(*MAT_ELASTIC_PERI)는 rc 1 그대로. formstrain 이 읽는 종류는 그대로.
-  9. 단독 prestress — 7 과 같다. 예전엔 인클루드의 재질을 안 읽고 0 응력을 썼다([WARN] · rc 0). 닫힘에 *MAT 가 하나도 없을 때만 변형률 CSV 다. map 의 고리도 같다.
+  9. 단독 prestress — 재질이 없거나 값이 깨졌으면 7 과 같다. 예전엔 인클루드의 재질을 안 읽고 0 응력을 썼다([WARN] · rc 0). 닫힘에 *MAT 가 하나도 없을 때만 변형률 CSV 다.
+     정의는 있고 우리가 응력을 세지 않는 종류(고무 · 폼 · NULL · 접착 · *PART_COMPOSITE …)의 파트는 0 으로 두고 [WARN] 한 줄이 PID · MID · 재질을 댄다(rc 0 — 이 명령은 파트를
+     고를 수 없다 · 2026-12-24). 셀 파트가 하나도 없으면 rc 1. map 의 고리도 같다.
   10. 옵션 *PART(*PART_CONTACT · *PART_INERTIA …)의 파트도 그 재질로 센다 — 카드 차례는 Vol_I *PART(INERTIA 셋 · IRCS = 1 이면 넷, 나머지 하나씩). 한 블록의 둘째 묶음도.
   11. PR 칸이 비면 0 으로 센다(Vol II *MAT_ELASTIC 의 기본값 0.0 — PR 에 0 을 적은 덱과 같다). E 가 비었거나 0 · 음수 · 매개변수, PR 이 수가 아니면 rc 1 이고 그 칸을 말한다.
   12. 쉼표로 적은 재질 카드는 고정 칸 카드와 같은 응력이다 — 예전엔 칸 자리로 잘라 *MAT_024 의 E 를 엉뚱한 칸에서 읽었다(rc 0 · 응력 1e-9 배).
@@ -343,11 +345,11 @@ def main():
                 out.append(l)
             return "\n".join(out)
 
-        def pre(ref, *args):
+        def pre(ref, *args, d_="def.k"):
             for f in ("p.dynain", "p.k", "p.csv"):
                 if os.path.exists(os.path.join(d, f)):
                     os.remove(os.path.join(d, f))
-            r = subprocess.run([b, "prestress", *args, ref, "def.k", "p.dynain"], cwd=d, capture_output=True, text=True, errors="replace", timeout=120)
+            r = subprocess.run([b, "prestress", *args, ref, d_, "p.dynain"], cwd=d, capture_output=True, text=True, errors="replace", timeout=120)
             made = [f for f in ("p.dynain", "p.k", "p.csv") if os.path.exists(os.path.join(d, f))]
             return r.returncode, r.stdout + r.stderr, made, stress(os.path.join(d, "p.k")) if r.returncode == 0 else []
 
@@ -362,10 +364,70 @@ def main():
             check("★단독 prestress — %s 인클루드에 있으면 읽는다(주 덱에 있을 때와 같은 응력)" % what, rc == 0 and got == want, (rc, len(got), len(want), log[-400:]))
         rc, log, _, got = pre("same0.k")
         check("★단독 prestress — *MAT_PLASTIC_KINEMATIC 도 *MAT_ELASTIC 과 같은 응력", rc == 0 and got == want, (rc, len(got), log[-400:]))
-        for what, deck, says in (("한 파트의 재질이 없으면", "one_missing.k", "MID 1"), ("값을 읽지 않는 종류면", "peri.k", "*MAT_ELASTIC_PERI")):
-            rc, log, made, _ = pre(deck)
+        rc, log, made, _ = pre("one_missing.k")
+        e = err(log)
+        check("★단독 prestress — 한 파트의 재질이 없으면 rc 1 · 산출 없음 · --E · --nu 안내", rc == 1 and not made and "prestress:" in e and "PID 1" in e and "MID 1" in e and "--E" in e and "`material:`" not in e, (rc, made, log[-500:]))
+
+        # 응력을 세지 않는 종류 — 그 파트만 0 · [WARN] 한 줄. 솔리드 1 ~ 32 가 PID 1 · 33 ~ 40 이 PID 2
+        def split(rows, pid2=33):
+            """파트별 응력 줄 — (PID 1, PID 2)"""
+            a, c = [], []
+            for h, v in zip(rows[::2], rows[1::2]):
+                (a if int(h[:10]) < pid2 else c).append(v)
+            return a, c
+
+        def zero(rows):
+            return bool(rows) and all(abs(float(r[k:k + 10])) == 0 for r in rows for k in range(0, 60, 10))
+
+        def warn(log):
+            return [l for l in log.splitlines() if "[WARN]" in l and "초기 응력이 0" in l]
+        kinds = ["*MAT_OGDEN_RUBBER", "*MAT_LOW_DENSITY_FOAM_TITLE", "*MAT_NULL", "*MAT_COHESIVE_MIXED_MODE", "*MAT_ELASTIC_PERI", "*MAT_GENERAL_VISCOELASTIC", "*MAT_SIMPLIFIED_RUBBER/FOAM"]
+        odd = lambda kw, m: kw + "\n" + ("t\n" if kw.endswith("_TITLE") else "") + T.g(m, 1e-9, 0.49, 0.3, 1.0) + "\n"
+        bad = []
+        for kw in kinds:
+            for where in ("주 덱", "인클루드"):
+                write("oddmat.k", "*KEYWORD\n" + odd(kw, 1) + "*END\n")
+                write("odd.k", base.replace(m1, odd(kw, 1) if where == "주 덱" else "*INCLUDE\noddmat.k\n"))
+                rc, log, made, got = pre("odd.k")
+                a, c = split(got)
+                w = warn(log)
+                if rc != 0 or "p.dynain" not in made or len(a) != 32 or not zero(a) or c != split(want)[1] or len(w) != 1 or "PID 1: MID 1(%s)" % kw not in w[0] or "Part 1 " in log:
+                    bad.append((kw, where, rc, made, len(a), zero(a), c == split(want)[1], w, err(log)[:200]))
+        check("★단독 prestress — 응력을 세지 않는 종류 %d × 주 덱 · 인클루드는 그 파트만 0 · [WARN] 이 PID · MID · 재질을 댄다(rc 0)" % len(kinds), not bad, bad[:3])
+        write("comp.k", base.replace("*PART\np1\n" + T.g(1, 1, 1) + "\n", "*PART_COMPOSITE\nc\n" + T.g(1, 2, 1) + "\n" + T.g(1, 0.1, 0, 0, 1, 0.1) + "\n"))
+        rc, log, _, got = pre("comp.k")
+        a, c = split(got)
+        check("★단독 prestress — *PART_COMPOSITE 의 파트도 0 · [WARN]", rc == 0 and zero(a) and c == split(want)[1] and len(warn(log)) == 1 and "PID 1: *PART_COMPOSITE" in warn(log)[0], (rc, len(a), warn(log), log[-300:]))
+        rub = "*MAT_OGDEN_RUBBER"
+        four = T.deck({**BOXES, 4: ((40, 0, 0), (2, 2, 2), 1.0), 5: ((60, 0, 0), (2, 2, 2), 1.0)})
+        write("def4.k", stretch(four))
+        write("four.k", four.replace(m1, odd(rub, 1)).replace(T.g(4, 4, 4), T.g(4, 4, 1)).replace(el(5), odd("*MAT_NULL", 5)))
+        rc, log, _, got = pre("four.k", d_="def4.k")
+        w = warn(log)
+        check("★단독 prestress — 여럿이면 한 줄에 모은다(같은 재질의 파트는 묶어서)", rc == 0 and len(w) == 1 and "솔리드 파트 3 개" in w[0] and "PID 1, 4: MID 1(*MAT_OGDEN_RUBBER)" in w[0] and "PID 5: MID 5(*MAT_NULL)" in w[0]
+              and [zero(split(x)[0]) for x in (got[:64], got[80:])] == [True, False] and zero(got[81::2]) and not zero(split(got[64:80])[1]), (rc, w, len(got), err(log)))
+        write("allodd.k", base.replace(m1, odd(rub, 1)).replace(el(2), odd("*MAT_NULL", 2)))
+        rc, log, made, _ = pre("allodd.k")
+        e = err(log)
+        check("★단독 prestress — 셀 솔리드 파트가 하나도 없으면 rc 1 · 산출 없음 · 파트마다 재질을 댄다", rc == 1 and not made and "PID 1: MID 1(*MAT_OGDEN_RUBBER)" in e and "PID 2: MID 2(*MAT_NULL)" in e and "--E" in e, (rc, made, log[-400:]))
+        rc, log, _, got = pre("allodd.k", "--E", "210000", "--nu", "0.3")
+        check("단독 prestress --E --nu — 세지 않는 종류의 파트도 그 값으로 센다 · 0 이라고 말하지 않는다", rc == 0 and got == want and not warn(log), (rc, len(got), warn(log)))
+        # 덱이 모자라거나 깨진 것은 곁에 고무가 있어도 rc 1 이고 깨진 파트만 댄다
+        p2_ = "*PART\np2\n" + T.g(2, 2, 2) + "\n"
+        soft_ = base.replace(m1, odd(rub, 1))
+        bad = []
+        for what, text, says in (("*MAT 정의가 없다", soft_.replace(el(2), ""), "MID 2 을 정의한 *MAT 카드가"), ("*PART 가 없다", soft_.replace(p2_, ""), "*PART 카드가 덱에도"),
+                                 ("MID 칸이 비었다", soft_.replace(p2_, "*PART\np2\n" + T.g(2, 2) + "\n"), "MID 칸에서"),
+                                 ("E 가 비었다", soft_.replace(el(2), "*MAT_ELASTIC\n" + T.g(2, 7.85e-9) + "\n"), "E 칸이 비었다"),
+                                 ("E 가 0", soft_.replace(el(2), el(2, 0.0)), "E 가 0"), ("E 가 음수", soft_.replace(el(2), "*MAT_003\n" + T.g(2, 7.85e-9, -5.0, 0.3) + "\n\n"), "E 가 음수"),
+                                 ("E 가 수가 아니다", soft_.replace(el(2), el(2, "2.1+5")), "수가 아니다"), ("nu 0.6", soft_.replace(el(2), "*MAT_ELASTIC\n" + T.g(2, 7.85e-9, 2.1e5, 0.6) + "\n"), "0 <= nu < 0.5"),
+                                 ("못 읽은 인클루드", soft_.replace(el(2), "*INCLUDE\nnowhere.k\n"), "nowhere.k")):
+            write("brk.k", text)
+            rc, log, made, _ = pre("brk.k")
             e = err(log)
-            check("★단독 prestress — %s rc 1 · 산출 없음 · --E · --nu 안내" % what, rc == 1 and not made and "prestress:" in e and "PID 1" in e and says in e and "--E" in e and "`material:`" not in e, (rc, made, log[-500:]))
+            if rc != 1 or made or "PID 2" not in e or says not in e or "PID 1" in e:
+                bad.append((what, rc, made, e[:300]))
+        check("★단독 prestress — 덱이 모자라거나 깨진 것 9 가지는 곁의 파트가 고무여도 rc 1 · 깨진 파트만 댄다", not bad, bad[:3])
         write("nu0.k", base.replace(m1, "*MAT_ELASTIC\n" + T.g(1, 7.85e-9, 2.1e5, 0.0) + "\n"))
         write("nub.k", base.replace(m1, "*MAT_ELASTIC\n" + T.g(1, 7.85e-9, 2.1e5) + "\n"))
         write("nup.k", base.replace(m1, "*MAT_ELASTIC\n" + T.g(1, 7.85e-9, 2.1e5, "&pr") + "\n"))
@@ -414,6 +476,21 @@ def main():
             rc0, l0, want2 = chain("fm.k", extra, at)
             rc, log, got = chain("fi.k", extra, at)
             check("★map 고리(%s) — 평판의 인클루드에 있는 재질을 읽는다" % what, r.returncode == rc0 == rc == 0 and got == want2 and got, (rc0, rc, len(got), len(want2), (l0 + log)[-400:]))
+        # 평판을 둘로 갈라(요소 번호 홀수가 새 파트) 한쪽만 고무
+        lines, at, npid = fm.split("\n"), False, fpid + 7
+        for k, l in enumerate(lines):
+            if l[:1] == "*":
+                at = l.startswith("*ELEMENT_SOLID")
+            elif at and l[:1] != "$" and l.strip() and int(l[:8]) % 2:
+                lines[k] = l[:8] + "%8d" % npid + l[16:]
+        half = "\n".join(lines)
+        write("fh.k", half.replace("*END", "*PART\nr\n" + T.g(npid, 1, 6) + "\n" + odd(rub, 6) + "*END"))
+        write("ff.k", half.replace("*END", "*PART\nr\n" + T.g(npid, 1, 1) + "\n*END"))
+        rc0, l0, full = chain("ff.k")
+        rc, log, got = chain("fh.k")
+        ids = [int(h[:10]) % 2 for h in got[::2]]
+        check("★map 고리 — 고무 파트는 0 · [WARN] 이고 나머지는 그대로 센다(rc 0)", rc0 == rc == 0 and len(got) == len(full) > 0 and set(ids) == {0, 1}
+              and all((zero([v]) if o else v == f) for o, v, f in zip(ids, got[1::2], full[1::2])) and len(warn(log)) == 1 and "PID %d: MID 6(%s)" % (npid, rub) in warn(log)[0], (rc0, rc, len(got), len(full), warn(log), log[-300:]))
         rc, log, got = chain("fn.k")
         check("★map 고리 — 파트의 재질이 없으면 rc 1 · `prestress:` 아래 E · nu 안내 · dynain 없음", rc == 1 and not got and "`prestress:`" in err(log), (rc, len(got), log[-400:]))
 

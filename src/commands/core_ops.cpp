@@ -1286,25 +1286,36 @@ int runPrestress(const std::string& refFile, const std::string& defFile,
     console.success("Loaded " + std::to_string(refMesh.getNodeCount()) + " nodes, " +
                    std::to_string(refMesh.getElementCount()) + " elements");
     
-    // 파트의 재질 — 주 덱 · 인클루드(assemble · squeeze 와 같은 읽기). 솔리드가 있는 파트 하나라도 못 찾으면 멈춘다(2026-12-23 — 예전엔 인클루드의 재질을
-    //   안 읽고 그 파트에 0 응력을 썼다 · [WARN] · rc 0). 응력은 0 <= nu < 0.5 일 때만 센다(ElementAnalyzer)
+    // 파트의 재질 — 주 덱 · 인클루드(assemble · squeeze 와 같은 읽기). 솔리드가 있는 파트 하나라도 재질이 없거나 값이 깨졌으면 멈춘다(2026-12-23 — 예전엔 인클루드의
+    //   재질을 안 읽고 그 파트에 0 응력을 썼다 · [WARN] · rc 0). 정의는 있고 우리가 응력을 세지 않는 종류(고무 · 폼 · NULL · 접착 …)의 파트는 0 으로 두고 [WARN]
+    //   한 줄로 댄다 — 이 명령은 파트를 고를 수 없다. 셀 파트가 하나도 없으면 멈춘다(2026-12-24). 응력은 0 <= nu < 0.5 일 때만 센다(ElementAnalyzer)
     const bool hasCmdLineMaterial = (E > 0 && nu > 0 && nu < 0.5);
     bool hasKFileMaterial = (refMesh.getMaterialCount() > 0);
+    std::map<int, std::string> uncounted;
     if (!hasCmdLineMaterial) {
         std::set<int> need;
         for (const auto& [eid, el] : refMesh.elements) if (el.type != ElementType::QUAD4) need.insert(el.partId);
         std::map<int, std::string> why;
-        const auto found = ModelAssembler::partMaterialsOf(materialDeck.empty() ? refFile : materialDeck, need, why, hasKFileMaterial);
+        const auto found = ModelAssembler::partMaterialsOf(materialDeck.empty() ? refFile : materialDeck, need, why, hasKFileMaterial, &uncounted);
         for (const auto& [pid, m] : found) {
             if (!m.isValid()) { why[pid] = "MID " + std::to_string(m.id) + " 의 E · nu 로 응력을 셀 수 없다(0 <= nu < 0.5)"; continue; }
             refMesh.materials[m.id] = m;
             refMesh.parts[pid].id = pid;
             refMesh.parts[pid].materialId = m.id;
         }
+        if (why.empty() && found.empty())   // 셀 파트가 하나도 없다 — 0 만 든 dynain 을 내지 않는다
+            for (const auto& [pid, m] : uncounted) why[pid] = m + "에서 E · nu 를 셀 수 없다";
         if (hasKFileMaterial && !why.empty()) {
             console.error(ModelAssembler::noMaterialText("prestress", why, chainReads ? "`prestress:` 아래 E · nu(0 보다 크고 0.5 보다 작다)를 주거나"
                                                                                       : "--E · --nu(0 보다 크고 0.5 보다 작다)를 주거나"));
             return 1;
+        }
+        if (hasKFileMaterial && !uncounted.empty()) {
+            std::map<std::string, std::string> by;   // 재질 → 그것을 쓰는 파트들
+            for (const auto& [pid, m] : uncounted) by[m] += (by[m].empty() ? "PID " : ", ") + std::to_string(pid);
+            std::string s;
+            for (const auto& [m, who] : by) s += (s.empty() ? "" : " / ") + who + ": " + m;
+            console.warning("prestress: 솔리드 파트 " + std::to_string(uncounted.size()) + " 개는 재질에서 E · nu 를 셀 수 없어 초기 응력이 0 이다 — " + s);
         }
     }
 
@@ -1315,6 +1326,7 @@ int runPrestress(const std::string& refFile, const std::string& defFile,
     if (!parts.empty()) {
         console.info("Part-Material mapping:");
         for (const auto& [partId, part] : parts) {
+            if (uncounted.count(partId)) continue;   // 위의 한 줄이 댔다
             auto matIt = materials.find(part.materialId);
             if (matIt != materials.end()) {
                 std::ostringstream oss;

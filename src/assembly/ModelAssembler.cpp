@@ -23971,7 +23971,7 @@ static std::string ma_elasticCells(const std::string& card, int fw, double& e, d
 
 std::map<int, MaterialData> ModelAssembler::partMaterialsIn(const std::vector<std::string>& mainLines, const include_closure::Closure& incl,
                                                             const std::vector<std::string>& added, const std::set<int>& pids, std::map<int, std::string>& why,
-                                                            bool elasticCard) {
+                                                            bool elasticCard, std::map<int, std::string>* uncounted) {
     // *PART · *MAT 블록만 추려 리더로 읽는다(값을 읽는 규칙은 리더 하나) — 앞 단계가 바꾼 재질(matswap · matdb)도 지금 줄에서 보인다
     std::vector<std::string> head;
     for (const auto& l : mainLines)
@@ -24045,17 +24045,22 @@ std::map<int, MaterialData> ModelAssembler::partMaterialsIn(const std::vector<st
         }
         if (d && d->E > 0) { out.emplace(pid, *d); continue; }
         std::string kw, cell, partKw;   // 정의한 카드 · 그 E · PR 칸 · 파트를 정의한 키워드
+        bool elastic = false;           // 그 카드가 E · PR 을 적는 종류인가
         for (const auto& T : texts) {
             for (const auto& b : matids::scan(T).blocks)
                 for (const auto& s : b.sets)
                     if (kw.empty() && s.mid == mid) {
                         kw = mw_trim(T[b.keyword]);
                         double e = 0, pr = 0;
-                        if (ma_elasticFirstCard(kw)) cell = ma_elasticCells(T[s.card1], b.width, e, pr);
+                        if ((elastic = ma_elasticFirstCard(kw))) cell = ma_elasticCells(T[s.card1], b.width, e, pr);
                     }
             if (const auto v = cur_scanPartVariantIds(T); partKw.empty() && v.count(pid)) partKw = v.at(pid);
             const auto plain = partCardPids(T);
             if (partKw.empty() && std::count(plain.begin(), plain.end(), pid)) partKw = "*PART";
+        }
+        if (uncounted && (mid > 0 ? !kw.empty() && !elastic : md_layeredPart(partKw))) {   // 덱은 멀쩡하고 우리가 응력을 세지 않는 종류다
+            (*uncounted)[pid] = mid > 0 ? "MID " + std::to_string(mid) + "(" + kw + ")" : partKw + "(층마다 재질이 다르다)";
+            continue;
         }
         why[pid] = mid <= 0 ? (partKw.empty()            ? std::string("이 파트의 *PART 카드가 덱에도 인클루드에도 없다")
                                : md_layeredPart(partKw) ? partKw + " 는 층마다 재질이 달라 파트의 재질이 하나가 아니다"
@@ -24068,7 +24073,8 @@ std::map<int, MaterialData> ModelAssembler::partMaterialsIn(const std::vector<st
     return out;
 }
 
-std::map<int, MaterialData> ModelAssembler::partMaterialsOf(const std::string& deckFile, const std::set<int>& pids, std::map<int, std::string>& why, bool& anyMat) {
+std::map<int, MaterialData> ModelAssembler::partMaterialsOf(const std::string& deckFile, const std::set<int>& pids, std::map<int, std::string>& why, bool& anyMat,
+                                                            std::map<int, std::string>* uncounted) {
     std::ifstream f(deckFile);
     yamlSkipBOM(f);   // 맨 앞 BOM 은 건너뛴다(리더와 같다) — 안 떼면 `*KEYWORD LONG=Y` 를 못 알아봐 칸 폭이 틀린다
     std::vector<std::string> L;
@@ -24082,13 +24088,13 @@ std::map<int, MaterialData> ModelAssembler::partMaterialsOf(const std::string& d
         L.push_back(l);
     }
     std::map<int, std::string> miss;
-    auto out = partMaterialsIn(L, {}, {}, pids, miss);
+    auto out = partMaterialsIn(L, {}, {}, pids, miss, true, uncounted);
     anyMat = !matids::defined(L).empty();
     if (anyMat && miss.empty()) return out;   // 주 덱에 다 있으면 인클루드를 읽지 않는다
     const auto incl = include_closure::read(deckFile, L);
     anyMat = anyMat || !include_closure::unreadText(incl, nullptr).empty();
     for (const auto& i : incl.files) anyMat = anyMat || !matids::defined(i.lines).empty();
-    return partMaterialsIn(L, incl, {}, pids, why);
+    return partMaterialsIn(L, incl, {}, pids, why, true, uncounted);
 }
 
 std::string ModelAssembler::noMaterialText(const std::string& opName, const std::map<int, std::string>& why, const std::string& how) {
