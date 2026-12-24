@@ -345,7 +345,8 @@ std::string written(const Value& v, bool minus, size_t w, bool& rounded) {
 // 칸 폭이 고르지 않은 절점 · 요소 카드 — i 정수 칸(표준 8 · I10 10 · LONG 20) · r 실수 칸(16 · 16 · 20)
 static const std::pair<const char*, const char*> kMeshCells[] = {
     {"*NODE", "irrrii"},              {"*ELEMENT_MASS", "iiri"},      {"*ELEMENT_MASS_NODE_SET", "iiri"}, {"*ELEMENT_MASS_PART", "irrii"},
-    {"*ELEMENT_MASS_PART_SET", "irrii"}, {"*ELEMENT_DISCRETE", "iiiiirir"},
+    {"*ELEMENT_MASS_PART_SET", "irrii"}, {"*ELEMENT_DISCRETE", "iiiiirir"}, {"*ELEMENT_SEATBELT", "iiiiirii"}, {"*ELEMENT_SPH", "iiri"},
+    {"*ELEMENT_SPH_VOLUME", "iiri"},
 };
 const char* meshCells(const std::string& kw) {
     for (const auto& [k, p] : kMeshCells) if (kw == k) return p;
@@ -357,7 +358,12 @@ std::string joined(const std::set<std::string>& names) {
     for (const auto& x : names) o += (o.empty() ? "" : " · ") + x;
     return o;
 }
-std::string undefinedWhy(const std::set<std::string>& names) { return "변수 " + joined(names) + " 의 정의가 덱과 끌어온 파일에 없다"; }
+std::string undefinedWhy(const std::set<std::string>& names) {
+    std::set<std::string> apart, none;                 // & 뒤를 띄운 글(정의가 있어도 읽히지 않는다) · 정의가 없는 변수
+    for (const auto& n : names) (n.size() < 2 || n[1] == ' ' ? apart : none).insert(n);
+    return (none.empty() ? std::string() : "변수 " + joined(none) + " 의 정의가 덱과 끌어온 파일에 없다") + (none.empty() || apart.empty() ? "" : " · ") +
+           (apart.empty() ? std::string() : "「" + joined(apart) + "」 은 변수로 읽히지 않는다(& 바로 뒤에 이름이 와야 한다)");
+}
 
 // 카드의 &변수 · -&변수 · <식> 을 값으로 적는다(Vol_I *PARAMETER Remark 1 · *PARAMETER_EXPRESSION Remark 1). 값을 모르거나 칸에 들지 않으면 글자를 그대로 두고 말한다.
 // 정의가 어디에도 없는 이름은 d.undefined 에 줄마다 적는다 — 읽지 못한 글(암호문)이 있는 덱이면 정의가 거기 있을 수 있어 적지 않는다(Vol_I *PARAMETER Remark 7)
@@ -463,6 +469,17 @@ void resolveParameters(Deck& d, std::vector<Mark>& marks) {
                 std::string name = now.substr(p, q - p);
                 if (whole != cell.end() && !t.at(name.substr(1), j)) name = whole->second;      // 칸에 꽉 찬 이름 뒤에는 다음 칸의 글자가 붙는다. 이어 읽은 이름이 정의에 있으면 칸을 넘겨 적은 것이다
                 const size_t close = now.find('>', p);
+                if (now[p] == '&' && name.size() == 1 && !title && !text && p < idEnd) {      // 칸이 「& 이름」 이면 변수를 적다 만 것이다 — 이름은 & 바로 뒤에 온다(Vol_I 215243)
+                    const size_t comma = now.rfind(',', p), w = element || meshCells(kw) ? static_cast<size_t>(iw) : curve && r > titles ? 20 : iw >= 20 ? 20 : 10;
+                    const std::string before = deckscan::trim(now.substr(0, p).substr(comma != std::string::npos ? comma + 1 : p / w * w));
+                    if (before.empty() || before == "-" || before == "+") {
+                        size_t from = std::min(now.find_first_not_of(' ', p + 1), now.size()), to = from;
+                        while (to < now.size() && nameChar(now[to])) ++to;
+                        if (now.find(',', p) < from || (now.find(',') == std::string::npos && from >= (p / w + 1) * w)) to = from;      // 다음 칸의 글이다
+                        d.undefined[j].insert(to > from ? "& " + now.substr(from, to - from) : "&");
+                        continue;
+                    }
+                }
                 const bool amp = now[p] == '&', ref = amp ? name.size() > 1 && (p == 0 || !nameChar(now[p - 1]) || whole != cell.end()) : close != std::string::npos;        // 「R&D」 는 변수가 아니다
                 if (!ref && t.find(name.substr(1), j).type == 0) continue;
                 const bool words = title || text || p >= idEnd;

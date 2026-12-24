@@ -74,6 +74,8 @@ Material readOne(const std::string& keyword, const std::vector<std::string>& L, 
         relaxed(m, K, G, "GI");
     } else if (m.type == "HONEYCOMB" || m.type == "MODIFIED_HONEYCOMB") {   // Vol_II 27410 · 70324 「for compacted honeycomb material」
         m.why = "이 재질의 E 는 다 눌린 뒤의 값이다 — 눌리기 전의 층에 쓰면 단단해진다";
+    } else if (m.type == "ELASTIC_FLUID") {                     // Vol_II 18222 — 압력은 K 가 정하고 전단은 점성뿐이다
+        m.why = "유체라 전단 강성이 없다 — E · 푸아송비로 섞으면 솔리드가 된다";
     } else if (!solver_export::elasticCells(name, ro, e, pr)) {
         m.why = "첫 카드에 밀도 · E · 푸아송비가 있는 재질이 아니거나 칸을 모르는 재질이다";
     } else {

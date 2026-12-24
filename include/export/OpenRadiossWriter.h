@@ -8,6 +8,8 @@
 #include "parser/CarryoverPlan.h"        // integralField · realField — 덱 정수 · 실수 칸 한 규칙
 #include "parser/ElementCardLayout.h"
 
+#include <algorithm>
+#include <cctype>
 #include <cstring>
 #include <map>
 #include <set>
@@ -30,7 +32,7 @@ inline std::string bare(std::string kw) {
     return materialName(kw);
 }
 inline bool idPerCard(const std::string& kw) {      // ID 줄 하나 뒤에 카드가 여럿이거나 ID 줄과 카드가 번갈아 오는 카드(구속 · 강제 운동 밖) — 벌은 cardsWithId 가 센다
-    return starts(kw, "*LOAD_S") || starts(kw, "*CONSTRAINED_NODE_SET") || starts(kw, "*CONSTRAINED_JOINT_");
+    return starts(kw, "*LOAD_S") || starts(kw, "*CONSTRAINED_NODE_SET") || starts(kw, "*CONSTRAINED_JOINT_") || starts(kw, "*CONSTRAINED_GENERALIZED_WELD_SPOT");
 }
 inline long long intOf(const std::vector<std::string>& f, size_t i) {
     long long v = 0;
@@ -61,6 +63,7 @@ private:
         std::vector<std::string> text;
         std::vector<char> cut;             // 참인 줄은 적지 않는다(비었으면 뺄 줄이 없다) — text 나 덱의 줄 차례
         std::string note;                  // 뺀 카드 자리에 남기는 주석
+        size_t tail = 0;                   // 비었어도 적는 줄의 끝(블록 머리에서 센 차례) — 마지막 요소의 옵션 카드
     };
     struct Card { size_t line = 0; std::vector<size_t> all; };       // 한 벌 — 첫 자료 줄 · 딸린 줄까지(ID 줄 · 둘째 카드)
     using SetKey = std::pair<Set::Kind, int>;
@@ -71,6 +74,7 @@ private:
     std::vector<std::string> added_;       // 새로 지은 카드(끝에 붙인다)
     std::vector<std::string> rewrites_;    // 보고 — 무엇을 고쳐 적었나
     std::vector<int> noMaterial_, noSection_;   // 덱에 카드가 아예 없는 파트
+    std::map<int, std::string> uses_;      // 재질 → 그것을 쓰는 요소(kStops 의 글자)
     std::map<std::pair<int, int>, std::vector<int>> held_;   // 절점 카드의 (TC, RC) → 절점
     std::unordered_map<int, size_t> lastNode_;    // 두 번 넘게 적은 절점 → 마지막 줄(겹침이 없으면 비어 있다)
     std::set<long long> coords_;           // 덱의 좌표계 번호
@@ -82,12 +86,15 @@ private:
     std::map<int, int> leadOf_;            // 강체 파트 · CNRB 의 PID → bodies_ 의 차례
     std::map<int, std::vector<uint32_t>> quad_;   // 블록 → 2차 셸 · 20 절점 육면체(Model::elems 차례)
     std::unordered_map<size_t, uint32_t> tri_;    // 삼각 셸 카드의 줄 → Model::elems 차례
+    std::map<size_t, uint32_t> beam_;             // 보의 Card 1 이 있는 줄 → Model::elems 차례
     MaterialPlan mat_;                     // 탄성으로 대신할 재질 · 뺄 파트(흐르는 것)
     std::set<int> flow_;                   // 흐르는 파트 — 요소가 없는 것까지
     std::map<int, std::set<int>> plies_;   // *PART_COMPOSITE 블록 → 덱의 층 재질
     std::map<int, int> plastic_;           // 탄성 재질 → 적층의 층이 쓸 탄소성 사본
     std::set<char> open_;                  // 번호를 풀지 못한 카드가 있는 갈래(rules/openradioss_refs.inc 의 글자) — 덱에 없는 번호라고 단정하지 않는다
     std::map<size_t, std::set<std::string>> undefined_;   // 정의가 어디에도 없는 변수를 써서 뺀 블록 → 그 변수들
+    std::map<size_t, std::string> curveless_;             // 낸 파일에 없는 곡선을 써서 뺀 블록 → 그 까닭(정의 없는 변수 때문이면 undefined_ 에 든다)
+    std::set<int> sph_;                    // 입자(*ELEMENT_SPH)가 쓰는 파트 가운데 섹션이 남는 *SECTION_SPH 인 것
     std::set<int> gone_;                   // 요소도 재질 · 섹션도 없어 뺀 파트
     int stop_ = -1;                        // 끝 시각을 정하는 *CONTROL_TERMINATION 블록 — 뒤의 것
     int stiff_ = 0;                        // 터무니없이 단단한 재질(stiffMaterial)
@@ -101,6 +108,7 @@ private:
     int width(size_t b) const { return keywordFieldWidth(L()[B(b).begin], m_.deck.fieldWidth) >= 20 ? 20 : 10; }
     std::vector<ContactDef> contactOf(size_t b, bool now) const;
     std::vector<std::string> cut(size_t b, size_t line) const;   // 카드 줄을 칸으로 — 질량 · 스프링처럼 칸 폭이 고르지 않은 요소 카드까지
+    std::vector<std::string> beamCard(size_t b, size_t line) const;       // 보의 Card 1 — 정수 칸 열(빈 칸이 있어도 뒤 칸이 당겨지지 않는다)
     const Material* material(int mid) const { const auto it = m_.materials.find(mid); return it == m_.materials.end() ? nullptr : &it->second; }
     bool rigidPart(const Part& p) const { const Material* k = material(p.mid); return k && k->name == "*MAT_RIGID" && !mat_.elastic.count(p.mid); }
     bool elastic(int mid) const { const Material* k = material(mid); return k && (k->name == "*MAT_ELASTIC" || mat_.elastic.count(mid)); }   // 낸 파일에서 탄성 재질인가
@@ -117,9 +125,11 @@ private:
     std::vector<size_t> headsOf(size_t b, const std::vector<size_t>& rows, size_t period) const;   // 벌마다 첫 줄의 차례
     std::vector<Card> cardsWithId(size_t b) const;     // *BOUNDARY_SPC_* · *BOUNDARY_PRESCRIBED_MOTION_* · idPerCard — ID 줄이 벌마다 낄 수 있고 둘째 카드가 딸린다
     std::pair<char, std::vector<Card>> definitions(size_t b) const;      // *DEFINE_* 의 갈래(rules/openradioss_refs.inc 의 글자)와 번호마다 한 벌
-    void undefinedCurves(Ledger& led);
+    void lostCurves(Ledger& led);
     std::vector<std::vector<size_t>> cardGroups(size_t b) const;         // 블록의 카드마다 그 줄들
     std::vector<Card> nodalBodies(size_t b) const;     // *CONSTRAINED_NODAL_RIGID_BODY* — 강체마다 제목 · Card 1 · 옵션 카드
+    std::vector<Card> partCards(size_t b) const;       // *PART 와 옵션이 붙은 꼴 — 제목 · 번호 줄 · 옵션 카드(적층은 빈 목록)
+    std::vector<Card> walls(size_t b) const;           // *RIGIDWALL_* — 벽마다 ID 줄 · Card 1 · Card 2 · 옵션 카드
     std::vector<std::string>& textOf(size_t b) {
         Out& o = out_[b];
         if (!o.changed) {
@@ -127,6 +137,11 @@ private:
             o.text.assign(L().begin() + static_cast<std::ptrdiff_t>(B(b).begin), L().begin() + static_cast<std::ptrdiff_t>(B(b).end));
         }
         return o.text;
+    }
+    std::string& dropOption(size_t b, const char* option) {      // 이름에서 옵션 하나를 뗀다 — 덱은 소문자로도 적는다
+        std::string& head = textOf(b)[0];
+        std::transform(head.begin(), head.end(), head.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+        return head.erase(head.rfind(option), std::strlen(option));
     }
     const std::string& lineNow(size_t b, size_t line) const { return out_[b].changed ? out_[b].text[line - B(b).begin] : L()[line]; }
     std::string& lineOf(size_t b, size_t line) { return textOf(b)[line - B(b).begin]; }
@@ -148,18 +163,23 @@ private:
     Curve curveOf(size_t b) const;
     void lostFields(size_t b, Ledger& led);
     void sectionNotes(size_t b, Ledger& led);
+    void beamSection(size_t b, size_t card1, size_t card2, Ledger& led);
+    void weldSection(size_t b, size_t card1, size_t card2, Ledger& led);
     void meshLines(size_t b, Ledger& led);
     size_t lostIn(size_t b) const { const auto n = m_.lostCards.find(static_cast<int>(b)); return n == m_.lostCards.end() ? 0 : n->second; }   // 모델에 담지 못한 요소 카드 수
     bool leaveOutLost(size_t b);
     bool tet10Order(std::vector<std::string>& tok) const;
     const Node* nodeLine(const std::string& l, int iw, std::vector<std::string>& f, bool& same) const;
+    void beamNotes(size_t b, Ledger& led);
     void quadratic(size_t b, Ledger& led);
     bool stays(size_t b, const Ledger& led) const;         // 규칙이 이 카드를 파일에 남기는가
     void undefinedCards(Ledger& led);
     void parameters(Ledger& led);
     void composite(size_t b, Ledger& led);
+    void partOptions(size_t b, Ledger& led);
     void prony(size_t b, Ledger& led);
-    bool usedByShells(int mid) const;
+    void erosion(size_t b, Ledger& led);
+    bool usedBy(int mid, const char* letters) const;
     void freeBlanks(size_t b);
     void renameContact(size_t b);
     void unbreakable(size_t b, Ledger& led);
@@ -172,17 +192,26 @@ private:
     void shellPressure(Ledger& led);
     void substitute(size_t b, const Material& k, Ledger& led);
     void solidSection(size_t b, Ledger& led);
+    std::string stopsAt(int mid) const;
+    void weldUnits(Ledger& led);
     void laterCards(Ledger& led);
     void tables(Ledger& led);
     void leaveOutFlow(Ledger& led);
     std::string checkParts(Ledger& led);
+    std::string contactCells(size_t b, size_t line) const;
     void addNodeSet(int sid, const std::string& title, const std::vector<int>& ids);
 
     // OpenRadiossRefs.cpp
     void plainCards(Ledger& led);
     void sets(Ledger& led);
     void refs(Ledger& led);
+    void definedAxes(Ledger& led);
+    void misread(Ledger& led);
+    void frictions(Ledger& led);
+    void particles(Ledger& led);
+    void histories(Ledger& led);
     void localAxes(Ledger& led);
+    void inertias(Ledger& led);
     void rigidBodies();
     void rigidSets(Ledger& led);
     const Set* modelSet(Set::Kind kind, int sid) const;

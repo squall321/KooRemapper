@@ -476,6 +476,15 @@ def section_d(binary, wd):
         ela = [x for x in (Inp(text).get(1, "ELASTIC")[0][1][0] if t == "abaqus" else [Cdb(text).mp["EX", 1]])][0]
         check("D-8 %s — 같은 MID 를 두 번 정의하면 앞 카드를 쓰고 뒤 카드를 못 옮김으로 · 밀도가 없으면 그렇게 말한다" % t, ela == 210000.0 and card(rep, "*MAT_ELASTIC", 1)["class"] == "dropped" and
               "두 번 정의" in why(rep, "*MAT_ELASTIC", 1) and "밀도가 없는" in why(rep, "*MAT_ELASTIC"), (ela, [c for c in rep["cards"] if c["keyword"][:4] == "*MAT"]))
+        # 재질 표에 빠져 있던 이름 — 첫 카드에 밀도 · E · 푸아송비가 있으면 탄성으로(Vol_II), 없으면 까닭이 사실이어야 한다
+        for kw, row in [("*MAT_" + x, c10(1, "7.8E-9", 210000.0, .3, 300.0, 1000.0)) for x in ("081", "PLASTICITY_WITH_DAMAGE", "PLASTICITY_WITH_DAMAGE_STOCHASTIC", "082", "PLASTICITY_WITH_DAMAGE_ORTHO", "082_RCDC", "PLASTICITY_WITH_DAMAGE_ORTHO_RCDC", "120_JC", "GURSON_RCDC",
+                        "122_TAB", "HILL_3R_TABULATED", "216", "ELASTIC_PHASE_CHANGE", "238", "PERT_PIECEWISE_LINEAR_PLASTICITY", "001_FLUID")] + [("*MAT_" + x, c10(1, "7.8E-9", 9.0, 9.0, 210000.0, .3)) for x in ("187", "SAMP-1")]:
+            rc, text, rep = run(binary, wd, t, deck([("SOLID", 1, 1)], SOLID + kw + "\n" + row + "\n" + "\n".join([c10(0.0)] * 6) + "\n"))
+            ela = (Inp(text).get(1, "ELASTIC")[0][1][0] if t == "abaqus" else [Cdb(text).mp["EX", 1], Cdb(text).mp["PRXY", 1]]) if text else None
+            check("D-9 ★%s %s — 그 값의 탄성으로 대신하고 못 옮김으로 말한다" % (t, kw), rc == 3 and ela == [210000.0, .3] and card(rep, kw)["class"] == "dropped" and "대신 탄성 재질" in why(rep, kw), (rc, ela, rep["error"]))
+        for kw, word in (("*MAT_012", "나란히 있는 재질이 아니다"), ("*MAT_FABRIC", "나란히 있는 재질이 아니다"), ("*MAT_ANISOTROPIC_ELASTIC", "나란히 있는 재질이 아니다"), ("*MAT_002_ANIS", "나란히 있는 재질이 아니다"), ("*MAT_054", "나란히 있는 재질이 아니다"), ("*MAT_MADE_UP_THING", "자리를 모르는 재질")):
+            rc, text, rep = run(binary, wd, t, deck([("SOLID", 1, 1)], SOLID + kw + "\n" + c10(1, "7.8E-9", 210000.0, .3) + "\n" + "\n".join([c10(0.0)] * 6) + "\n"))
+            check("D-10 ★%s %s — 탄성으로 바꿀 값을 모르면 쓰지 않고, 표에 없는 재질을 「없다」 고 단정하지 않는다" % (t, kw), rc == 1 and not text and word in rep["error"], (rc, rep["error"]))
 
 
 def section_e(binary, wd):
@@ -523,6 +532,26 @@ def section_e(binary, wd):
     check("E-14 ★.cdb — 층마다 한 줄", s(9)[0] == [(.1, 1, 0, 1), (.3, 2, 90, 1), (.2, 1, 45, 1)] and s(9)[1] == "TOP", s(9))
     check("E-15 ★.cdb — 두께를 모르는 셸 · 솔리드는 정의하지 않은 섹션을 가리킨다 · 보 · 응집은 *PART 가 말한다", not {b.elem[e][2] for e in (4, 6, 7, 8)} & set(b.sec) and
           all(w in why(rep, "*PART", q) for q, w in ((3, "두께"), (6, "TB,CZM"), (7, "단면"))), b.elem)
+    # 읽지 못한 칸 — 정의가 있는 변수라도 이 두 대상은 풀지 않는다. 두께 하나를 모르면 두께를 모르는 섹션이고(T1 로 메우지 않는다), SHRF 를 모르면 가로 전단을 적지 않는다
+    var = "*PARAMETER\nR v             1.2\n"
+    for t in ("abaqus", "ansys"):
+        def shell(c1, c2):
+            _rc, text, rep = run(binary, wd, t, deck([("SHELL", 1, 1), ("SOLID", 6, 1)], var + ela + sh(1, 2, c1, c2) + "*SECTION_SOLID\n" + c10(6, 1) + "\n"))
+            if t == "abaqus":
+                q = Inp(text).sections().get(1)
+                return q and float(q[2][0][0]), q and [float(x) for x in q[2][0][1:2]], q and q[3], why(rep, "*SECTION_SHELL"), card(rep, "*SECTION_SHELL")["class"]
+            b = Cdb(text)
+            n = b.elem[1][2]
+            return n in b.sec and b.sec[n][0][0], n in b.sec and [b.sec[n][0][3]], b.ctl.get(n), why(rep, "*SECTION_SHELL"), card(rep, "*SECTION_SHELL")["class"]
+        full = shell((.8, 5), (1.0, 1.2, 1.2, 1.4))
+        check("E-17 %s — 절점마다 다른 두께는 평균" % t, close(full[0], 1.2) and full[1] == [5] and full[2], full)
+        for k in range(4):
+            got = shell((.8, 5), [("&v" if q == k else x) for q, x in enumerate((1.0, 1.2, 1.2, 1.4))])
+            check("E-18 ★%s — T%d 가 변수면 두께를 다른 칸으로 메우지 않고 섹션을 걸지 않는다" % (t, k + 1), not got[0] and got[4] == "dropped" and "두께" in got[3], got)
+        got = shell(("&v", 5), (1.0, 1.2, 1.2, 1.4))
+        check("E-19 ★%s — SHRF 가 변수면 가로 전단을 적지 않고(배율 1 로 적었다) 까닭을 말한다" % t, close(got[0], 1.2) and not got[2] and got[4] == "dropped" and "&v" in got[3] and "변수를 값으로 풀지 않는다" in got[3], got)
+        got = shell((.8, "&v"), (1.0, 1.2, 1.2, 1.4))
+        check("E-20 %s — NIP 이 변수면 기본 2 점으로 둔 것을 말한다" % t, got[1] == [2 if t == "abaqus" else 3] and got[4] == "dropped" and "기본 2 점으로 두었다" in got[3], got)
     small = deck([("SHELL", 1, 1), ("SHELL", 2, 1)], ela + sh(1, 2, (), (.5, .5, .5, .5)) + sh(2, 2, ("", 3, "", -7), (.4, .4, .4, .4)))
     for t in ("abaqus", "ansys"):
         rc, text, rep = run(binary, wd, t, small)

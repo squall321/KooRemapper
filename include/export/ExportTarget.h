@@ -69,11 +69,13 @@ std::vector<std::vector<FaceHit>> segmentFaces(const Model& m, const std::vector
 
 // 매뉴얼에 없는 꼴로 적힌 카드의 까닭 머리 — 뜻을 짐작해 옮기지 않고 덱이 틀렸다고 말한다(사용자 결정 2026-12-22)
 inline constexpr const char* kDeckFault = "덱 결함 — ";
+inline constexpr const char* kNoVariables = "이 판은 이 대상으로 낼 때 변수를 값으로 풀지 않는다";      // 덱의 글자를 남기는 대상(resolveParameters)만 푼다
 inline constexpr const char* kAgain = " 를 두 번 정의한다 — 앞 정의를 썼다";   // 번호 하나를 두 번 정의한 카드의 뒤엣것
 inline constexpr const char* kLastWins = "뒤에 같은 카드가 또 있다 — 뒤의 것을 썼다(LS-DYNA 가 어느 쪽을 쓰는지는 매뉴얼에 없다)";   // 덱에 하나여야 하는 해석 카드의 앞엣것
 
 // 연속체 요소로는 그 뜻이 옮겨지지 않는 솔리드 섹션(ALE · 오일러 · 음향 · 무요소 · 페리다이나믹스)이면 그 말, 아니면 빈 글자 — 섹션 줄을 못 옮김으로 적는다
 std::string otherFormulation(const Section& s);
+inline bool cohesiveForm(int elform) { const int k = elform < 0 ? -elform : elform; return k >= 19 && k <= 22; }   // 응집 솔리드의 정식 ±19 · 20 · ±21 · 22(Vol_I *SECTION_SOLID)
 
 // 세트 하나를 옮긴 결과를 대장에 적는다 — 멤버가 다 없으면 못 옮김, 일부면 근사
 void ledgerNodes(Ledger& led, const Model& m);                       // *NODE 블록마다 파일에 나가는 절점 수를 적는다 — 메시를 다시 적는 대상이 부른다

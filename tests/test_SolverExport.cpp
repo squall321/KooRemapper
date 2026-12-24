@@ -203,14 +203,14 @@ TEST(SolverExport_MaterialNames) {
 TEST(SolverExport_ElasticValues) {
     const Model m = materialDeck({"*MAT_017_TITLE", "crack", "         1    2.0E-9    7000.0      0.25", "*MAT_ELASTIC_PERI", "         2     2.44   72000.0       1.0      1E20",
                                   "*MAT_JOHNSON_COOK", "         3    7.8E-9   80000.0  210000.0       0.3", "*MAT_ELASTIC", "         4    1.0E-9      &EE       0.3",
-                                  "*MAT_MOONEY-RIVLIN_RUBBER", "         5    1.0E-9     0.499       0.1", "*MAT_ELASTIC_FLUID", "         6    1.0E-9     100.0       0.3",
+                                  "*MAT_MOONEY-RIVLIN_RUBBER", "         5    1.0E-9     0.499       0.1", "*MAT_FABRIC", "         6    1.0E-9     100.0       0.3",
                                   "*MAT_GLASS", "         7    0.0         100.0       0.3", "*MAT_GLASS", "         8    1.0E-9     100.0       0.5", "*MAT_GLASS", "         9    1.0E-9    -100.0       0.3",
                                   "*MAT_ADD_EROSION", "        10    1.0E-9     100.0       0.3", "*MAT_GLASS", "         1    5.0         100.0       0.3"});
     const auto is = [&](int id, double ro, double e, double pr) { const Material& k = m.materials.at(id); return k.noElastic.empty() && k.ro == ro && k.e == e && k.pr == pr; };
     ASSERT_TRUE(is(1, 2e-9, 7000, 0.25) && m.materials.at(1).title == "crack" && m.materials.at(1).name == "*MAT_ORIENTED_CRACK");   // 두 번 적은 1 은 앞 것
     ASSERT_TRUE(is(2, 2.44, 72000, kGlassPoisson));                             // 유리는 푸아송비 칸이 없다
     ASSERT_TRUE(is(3, 7.8e-9, 210000, 0.3));                                    // RO G E PR
-    for (const int id : {4, 5, 6, 7, 8, 9}) ASSERT_TRUE(!m.materials.at(id).noElastic.empty());
+    for (const int id : {4, 5, 6, 7, 8, 9}) ASSERT_TRUE(!m.materials.at(id).noElastic.empty());      // 6 은 E 뒤가 푸아송비가 아닌 재질
     ASSERT_TRUE(!m.materials.count(10));
 
     Model p = m;                                                                // 파트 — 1 여느 · 2 유리 · 3 흐르는 · 4 층 · 5 요소 없는 파트

@@ -90,7 +90,7 @@ struct DeckRefs {
     const Set* set(Set::Kind kind, int id, std::string& why) const;
     int node(int id) const;                                        // 덱의 절점(유리로 합친 것은 남은 절점) — 없으면 0
     std::vector<int> nodes(const Set& s, int block);               // 세트의 절점(덱에 없는 것은 빼고 말한다)
-    bool frame(int cid, Frame& f, std::string& why);               // 붙박이 좌표계. 쓰면 그 카드를 옮긴 것으로 적는다
+    bool frame(int cid, Frame& f, std::string& why, Vec3* origin = nullptr, int depth = 0);      // 붙박이 좌표계(축 · 원점). 쓰면 그 카드를 옮긴 것으로 적는다. depth 는 CIDL 을 따라간 깊이
     bool box(int id, std::array<double, 6>& b, std::string& why);  // XMN XMX YMN YMX ZMN ZMX
     // 같은 블록의 같은 까닭은 수를 세어 한 줄로 낸다(flush)
     void say(int block, Cls c, const std::string& why, size_t n = 1);
@@ -127,7 +127,20 @@ struct WriterContext {
     std::vector<std::pair<std::string, std::vector<int>>> nsets;
     std::vector<std::string> elsets;
     std::function<std::string(int)> partName;
-    int type = 1, real = 1, mat = 1, maxNumber = 0;               // ANSYS — 아직 쓰지 않은 첫 번호 · 번호 칸의 상한
+    int type = 1, real = 1, mat = 1;                              // ANSYS — 아직 쓰지 않은 첫 번호
+    int maxNumber = 0;                                            // 대상의 번호 상한
+};
+// 덱에 없는 번호를 하나씩 — 가장 큰 번호의 다음부터, 상한에 닿은 뒤에는 아래의 빈 번호(used 는 그때 채운다)
+struct FreeNumber {
+    long long top;
+    int max, hole = 0;
+    std::unordered_set<int> used;
+    int next(const std::vector<int>& taken) {
+        if (top < max) return static_cast<int>(++top);
+        if (!hole) used.insert(taken.begin(), taken.end());
+        while (used.count(++hole)) {}
+        return hole;
+    }
 };
 std::string abaqusFace(const Elem& e, int face);                 // Abaqus 의 면 이름 — S1 ~ S6 · 셸은 SPOS · SNEG(-1 이면 빈 글자 — 양면)
 std::string abaqusLine(const std::string& line);                 // 256 글자를 넘는 키워드 줄은 쉼표 뒤에서 잇는다(UG 1.2.1) — 자료 줄 · 짧은 줄은 그대로

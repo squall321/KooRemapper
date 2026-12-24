@@ -5,7 +5,7 @@
 //
 // 칸 — NBLOCK (3i9,6e21.13e3) · EBLOCK (19i9) · CMBLOCK (8i10)(Programmer's Reference 3.2). 번호 칸이 9 자리라 999999999 를 넘으면 다시 매긴다.
 // 절점 차례(Element Reference 그림을 보고 확인) — SOLID185 I ~ P 는 가운데 모델과 같다 · 쐐기 I J K K M N O O · 피라미드 I J K L M M M M,
-//   SOLID285 I J K L · INTER205 바닥 I J K L · 위 M N O P,
+//   SOLID285 I J K L · INTER205 바닥 I J K L · 위 M N O P(쐐기는 K = L · O = P — 설명서의 그림에는 육면체뿐이다),
 //   SOLID186 Q R S T 바닥 변 · U V W X 위 변 · Y Z A B 세로 변, SOLID187 M = I-J · N = J-K · O = K-I · P = I-L · Q = J-L · R = K-L, SHELL181 삼각 I J K K,
 //   SHELL281 M N O P 변 차례 · 삼각 I J K K M N K P(P = K-I).
 #include "export/ExportLoads.h"
@@ -49,7 +49,8 @@ EType etypeOf(const Elem& e, int elform) {
                 case 19: case -19: case 20: return {205, {}, false}; // 응집 — I J K L 바닥 · M N O P 위
                 default: return {185, {{2, 0}}, false};
             }
-        case Shape::Wedge6: case Shape::Pyr5: return {185, {{2, 0}}, false};   // 축퇴 꼴
+        case Shape::Wedge6: if (cohesiveForm(elform)) return {205, {}, false}; [[fallthrough]];
+        case Shape::Pyr5: return {185, {{2, 0}}, false};             // 축퇴 꼴
         case Shape::Tet4: return {285, {}, elform == 10};            // 축퇴 SOLID185 사면체는 설명서가 권하지 않는다
         case Shape::Tet10: return {187, {}, false};
         case Shape::Hex20: return {186, {{2, 1}}, false};            // 완전 적분
@@ -104,6 +105,7 @@ AnsysWriter::Shell AnsysWriter::shellSection(const Part& p, char kind, double t,
     const auto sec = m_.sections.find(p.secid);
     const int source = p.composite || sec == m_.sections.end() ? p.block : sec->second.block;
     for (const auto& w : c.lost) led.mark(source, Cls::Dropped, w + " 은 옮기지 않았다");
+    if (!c.unread.empty()) led.mark(source, Cls::Dropped, c.unread);
     Shell s;
     s.nloc = kind == 't' ? 0 : c.nloc;
     s.marea = c.marea;
@@ -125,7 +127,7 @@ AnsysWriter::Shell AnsysWriter::shellSection(const Part& p, char kind, double t,
         if (const Law* k = mats_.of(p.mid); k && p.kind != PartKind::Flow) shear = k->g() * t;
     }
     if (kind == 't') led.mark(source, Cls::Approx, "가로 전단(SHRF " + real(c.shrf) + " · TSHEAR " + real(c.tshear) + ")은 적지 않았다 — SOLSH190 이 제 규칙으로 셈한다");
-    else s.shear = c.shrf * shear;
+    else if (c.shear) s.shear = c.shrf * shear;
     return s;
 }
 
@@ -186,6 +188,7 @@ std::string AnsysWriter::plan(Ledger& led) {
             for (const auto& k : t.keyopt) word += " KEYOPT(" + std::to_string(k.first) + ")=" + std::to_string(k.second);
             if (p && !t.same) formulation[p->composite ? p->block : sec == m_.sections.end() ? -1 : sec->second.block].insert(word + "(정식이 꼭 같지는 않다)");
             if (t.number == 205) joined.insert(e.pid);
+            if (t.number == 205 && e.shape == Shape::Wedge6) led.mark(e.block, Cls::Approx, "응집 쐐기를 INTER205 의 K = L · O = P 로 겹쳐 적었다 — 설명서의 INTER205 그림에는 육면체뿐이라 MAPDL 이 받는지는 확인하지 못했다");
             if (t.number == 188) beams.insert(e.pid);
         }
         if (p && (e.family == Family::Shell || e.family == Family::TShell)) {

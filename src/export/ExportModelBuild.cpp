@@ -417,7 +417,7 @@ bool Builder::refuseParameters(std::string& why, bool resolved) const {
         for (size_t i = b.begin + 1; i < b.end; ++i) {
             if (cardcut::isCommentLine(L()[i]) || !cards::hasParameterRef(L()[i].substr(0, L()[i].find('$')))) continue;
             const auto no = m.deck.undefined.find(i);
-            why = b.keyword + (no == m.deck.undefined.end() ? std::string(resolved ? " 줄의 변수 참조(&)를 값으로 적지 못했다 — 정의를 풀지 못했거나 값이 칸에 들지 않는다(" : " 줄에 값을 모르는 변수 참조(&)가 있다(") : " 줄에 쓴 " + undefinedWhy(no->second) + "(") +
+            why = b.keyword + (no == m.deck.undefined.end() ? std::string(resolved ? " 줄의 변수 참조(&)를 값으로 적지 못했다 — 정의를 풀지 못했거나 값이 칸에 들지 않는다(" : " 줄에 변수 참조(&)가 있다 — 값으로 바꾸지 않아 읽지 못한다(") : " 줄에 쓴 " + undefinedWhy(no->second) + "(") +
                   m.deck.files[static_cast<size_t>(m.deck.origin[i].first)] + ":" + std::to_string(m.deck.origin[i].second) + ")";
             return false;
         }
@@ -520,9 +520,10 @@ void Builder::readSections() {
             s.elform = intAt(f1, 1);
             auto odd = [&](const std::vector<std::string>& f, size_t k, const std::string& name) {      // 수가 아닌 칸을 0 으로 읽으면 기본값과 섞인다
                 double v = 0;
-                if (realCell(f, k, v)) return;
+                if (realCell(f, k, v)) return false;
                 if (cards::hasParameterRef(f[k])) mark(bi, Cls::Approx, name + " 칸에 변수 참조(&)가 있어 읽지 못했다", false, true);
                 else mark(bi, Cls::Dropped, kDeckFault + name + " 칸이 수가 아니다(" + deckscan::trim(f[k]) + ")", false, true);
+                return true;
             };
             odd(f1, 1, "ELFORM");
             if (s.keyword == "*SECTION_SHELL" || s.keyword == "*SECTION_TSHELL") odd(f1, 3, "NIP");
@@ -533,10 +534,12 @@ void Builder::readSections() {
             while (c2 < b.end && cardcut::isCommentLine(L()[c2])) ++c2;
             if (c2 < b.end) {
                 const auto f2 = cardcut::cut(L()[c2], w).f;
+                bool unread = false;
                 for (size_t k = 0; k < 4; ++k) {
                     s.t[k] = realAt(f2, k);
-                    if (s.keyword == "*SECTION_SHELL" || s.keyword == "*SECTION_BEAM") odd(f2, k, "두께");
+                    if (s.keyword == "*SECTION_SHELL" || s.keyword == "*SECTION_BEAM") unread = odd(f2, k, "두께") || unread;
                 }
+                if (unread) s.t.fill(0);                   // 하나라도 모르면 두께를 모르는 섹션이다 — T2 ~ T4 의 0 은 T1 과 같다는 뜻이라 그대로 두면 틀린 두께가 된다
                 s.nloc = s.keyword == "*SECTION_SHELL" ? realAt(f2, 4) : 0.0;
             }
             m.sections.emplace(sid, std::move(s));
@@ -942,6 +945,7 @@ void Builder::readOther() {
         m.elems.push_back(e);
         CardAt at;
         at.line = static_cast<int>(c.line);
+        at.lines = static_cast<uint8_t>(a.lines);
         at.skip = static_cast<uint8_t>(a.nodeSkip);
         at.count = static_cast<uint8_t>(e.family == Family::Beam ? 3 : want);
         at.width = static_cast<uint8_t>(keywordFieldWidth(L()[b.begin], deckFw));
@@ -973,7 +977,7 @@ void Builder::readSets() {
         for (size_t k = 0; k < d.size() && trouble.empty(); ++k) {
             const std::string& line = L()[d[k]];
             if (title && k == 0) { rows.push_back(cardcut::isBlank(line) ? std::string(kBlankTitle) : line); continue; }
-            if (cards::hasParameterRef(line)) { trouble = "세트 카드에 변수 참조(&)가 있다 — 이 판은 변수를 풀지 않는다"; break; }
+            if (cards::hasParameterRef(line)) { trouble = std::string("세트 카드에 변수 참조(&)가 있다 — ") + kNoVariables; break; }
             if (w == 10 || line.find(',') != std::string::npos) { rows.push_back(line); continue; }
             std::string row;
             for (const auto& f : cards::fieldsFixed(line, w)) {
@@ -1030,23 +1034,29 @@ void Builder::readSets() {
         if (!s.resolved) for (int bi : s.blocks) mark(bi, Cls::Dropped, "세트의 멤버를 정하지 못했다 — " + (s.why.empty() ? std::string("까닭 모름") : s.why));
 }
 
-// 덱 자체의 탈 — 부피가 음수인 요소는 파트마다 한 줄. 두께가 0 인 응집 층은 반올림만큼 음수일 수 있어 요소 크기의 세제곱에 견준다
+// 덱 자체의 탈 — 부피가 음수이거나 0 인 요소는 파트마다 한 줄. 두께가 0 인 응집 층(섹션이 없어 모르는 것까지)은 탈이 아니고 반올림만큼 음수일 수 있어 요소 크기의 세제곱에 견준다
 void Builder::warn() {
     if (const std::string w = midorder::tet10OrderWarning(tets); !w.empty()) m.warnings.push_back(w);
-    std::map<int, std::pair<size_t, int>> bad;               // PID → 요소 수 · 첫 EID
+    std::map<std::pair<int, bool>, std::pair<size_t, int>> bad;               // PID · 부피가 0 인가 → 요소 수 · 첫 EID
     for (const Elem& e : m.elems) {
         if (e.family != Family::Solid && e.family != Family::TShell) continue;
         const int* n = m.nodesOf(e);
         const Node& o = *m.node(n[0]);
         double L = 0;
         for (int k = 1; k < e.n; ++k) { const Node& q = *m.node(n[k]); L = std::max({L, std::fabs(q.x - o.x), std::fabs(q.y - o.y), std::fabs(q.z - o.z)}); }
-        if (!(signedVolume(m, e) < -1e-6 * L * L * L)) continue;
-        auto& [count, first] = bad[e.pid];
+        const double v = signedVolume(m, e);
+        const bool flat = v >= -1e-6 * L * L * L;
+        if (flat) {
+            const auto p = m.parts.find(e.pid);
+            const auto s = v > 1e-9 * L * L * L || p == m.parts.end() ? m.sections.end() : m.sections.find(p->second.secid);
+            if (s == m.sections.end() || (e.family == Family::Solid && cohesiveForm(s->second.elform))) continue;
+        }
+        auto& [count, first] = bad[{e.pid, flat}];
         if (!count++ || e.id < first) first = e.id;
     }
-    for (const auto& [pid, b] : bad)
-        m.warnings.push_back(std::string(kDeckFault) + "파트 " + std::to_string(pid) + " 의 솔리드 · 두께 셸 " + std::to_string(b.first) + " 개(첫 EID " + std::to_string(b.second) +
-                             ")의 부피가 음수다. 절점 차례가 뒤집혔거나 요소가 꼬였다 — 덱에 적힌 차례 그대로 냈다. 솔버가 그 요소에서 멈출 수 있다");
+    for (const auto& [key, b] : bad)
+        m.warnings.push_back(std::string(kDeckFault) + "파트 " + std::to_string(key.first) + " 의 솔리드 · 두께 셸 " + std::to_string(b.first) + " 개(첫 EID " + std::to_string(b.second) +
+                             (key.second ? ")의 부피가 0 이다. 절점이 한 면에 모였다" : ")의 부피가 음수다. 절점 차례가 뒤집혔거나 요소가 꼬였다") + " — 덱에 적힌 차례 그대로 냈다. 솔버가 그 요소에서 멈출 수 있다");
 }
 
 }  // namespace

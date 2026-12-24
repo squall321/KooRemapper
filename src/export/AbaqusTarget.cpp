@@ -43,7 +43,7 @@ TypeName typeOf(const Elem& e, int elform, bool isExplicit) {
             }
         case Shape::Wedge6:
             if (tshell) return {"SC6R", elform == 1};
-            if (elform == 21 || elform == -21 || elform == 22 || elform == 19 || elform == 20) return {"COH3D6", elform == 21};
+            if (cohesiveForm(elform)) return {"COH3D6", elform == 21};
             return {"C3D6", elform == 15 && !isExplicit};                     // 두 점 적분(Vol_I 3509) — Abaqus/Explicit 의 C3D6 은 한 점 + 모래시계 제어다(UG 28.1.4)
         case Shape::Pyr5:   return {"C3D5", false};
         case Shape::Tet4:   return {"C3D4", elform == 10};
@@ -231,6 +231,7 @@ std::string AbaqusWriter::plan(Ledger& led) {
     if (!mats_.plan.refuse.empty()) return mats_.plan.refuse;
     WriterContext c{m_, load_, num_, nsets_, {}, [&](int pid) { return safeName("P", pid, m_.parts.at(pid).title, kMaxName); }};
     for (const Group& g : groups_) if (std::find(c.elsets.begin(), c.elsets.end(), g.elset) == c.elsets.end()) c.elsets.push_back(g.elset);
+    c.maxNumber = kMaxNumber;
     loads_ = abaqusLoads(c);
     return std::string();
 }
@@ -380,6 +381,7 @@ void AbaqusWriter::section(const Part& p, const Slice& s, double t, const std::s
     const auto found = cards.find(p.composite ? p.id : p.secid);
     const ShellCard& c = found == cards.end() ? plain : found->second;
     for (const auto& w : c.lost) led.mark(source, Cls::Dropped, w + " 은 옮기지 않았다");
+    if (!c.unread.empty()) led.mark(source, Cls::Dropped, c.unread);
     std::string line = "*SHELL SECTION" + head;
     int points = c.points;
     bool simpson = p.composite;
@@ -427,6 +429,7 @@ void AbaqusWriter::section(const Part& p, const Slice& s, double t, const std::s
     if (rigid) return;
     if (s.kind == 't') { led.mark(source, Cls::Approx, "가로 전단(SHRF " + real(c.shrf) + " · TSHEAR " + real(c.tshear) + ")은 적지 않았다 — Abaqus 가 제 규칙으로 셈한다"); return; }
     if (s.types.count("STRI65")) { if (c.shrf != 1) led.mark(source, Cls::Approx, "가로 전단 계수(SHRF " + real(c.shrf) + ")는 적지 않았다 — STRI65 는 가로 전단이 없는 얇은 셸이다"); return; }
+    if (!c.shear) return;
     sections_.push_back("*TRANSVERSE SHEAR STIFFNESS");     // K = SHRF·G·t — Vol_I 226356 · KW 57175
     sections_.push_back(real(c.shrf * shear) + ", " + real(c.shrf * shear) + ", 0.");
 }

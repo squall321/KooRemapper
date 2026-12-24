@@ -24,6 +24,7 @@
   N 강체에 더한 절점
   O 점으로 적지 않은 곡선 — 덱에 없는 것과 가려 말한다
   P 재검토 2026-12-23 — 강체의 기준점 · 겹친 해석 카드 · 빈 카드 · IVATN · 해석 종류 칸의 변수
+  Q ★읽지 못한 칸 — &변수 · 글자를 적은 칸이 말없이 기본값으로 나가지 않는다(배율 7 인 하중이 1 로 나갔다)
 
 usage: test_export_loads.py <KooRemapper 바이너리>
 """
@@ -819,6 +820,8 @@ def section_e(binary, wd):
         check("E-13 ★%s — 회전 자유도가 없는 강체 절점의 모멘트는 절점마다 기준 절점에 더하고 근사로 말한다 · 힘은 그 절점에 그대로 건다" % t, got == {(ref, 6): 6., (p[0, 0], 6): 3., (h[0, 0, 0], 1): 2., (h[1, 1, 1], 1): 2., (p[0, 0], 1): 2.} and card(rep, "*LOAD_NODE_SET")["class"] == "approx" and "기준 절점" in why(rep, "*LOAD_NODE_SET"), (got, why(rep, "*LOAD_NODE_SET")))
         o, rep = read(binary, wd, t, base + rows("*LOAD_NODE_POINT", (g[0, 0, 0], 2, 1, 5., 7)))
         check("E-9 ★%s — 국소 y 의 힘은 z × x 쪽이다(부호까지)" % t, [(k, sum(f(.5) for f in q)) for k, q in o.force.items()] == [((g[0, 0, 0], 3), 5.)] and card(rep, "*DEFINE_COORDINATE_VECTOR")["class"] == "exact", {k: [f(.5) for f in q] for k, q in o.force.items()})
+        o, rep = read(binary, wd, t, base + rows("*DEFINE_COORDINATE_SYSTEM", (8, 1., 0., 0., 1., 1., 0., 7), (2., 0., 0.)) + rows("*LOAD_NODE_POINT", (g[0, 0, 0], 2, 1, 5., 8)))
+        check("E-14 ★%s — 다른 좌표계 위에 정의한 좌표계(CIDL)는 그 축으로 풀어 건다" % t, [(k, sum(f(.5) for f in q)) for k, q in o.force.items()] == [((g[0, 0, 0], 2), 5.)] and [card(rep, "*DEFINE_COORDINATE_" + k)["class"] for k in ("SYSTEM", "VECTOR")] == ["exact"] * 2, ({k: [f(.5) for f in q] for k, q in o.force.items()}, why(rep, "*LOAD_NODE_POINT")))
         o, rep = read(binary, wd, t, base + rows("*LOAD_NODE_POINT", (g[0, 0, 0], 2, 1, 5.)))
         check("E-10 %s — 아무도 쓰지 않는 좌표계는 못 옮김으로 말한다" % t, card(rep, "*DEFINE_COORDINATE_VECTOR")["class"] == "dropped" and "쓰지 않는다" in why(rep, "*DEFINE_COORDINATE_VECTOR"), why(rep, "*DEFINE_COORDINATE_VECTOR"))
         o, rep = read(binary, wd, t, base.replace(endtim(1.), static()) + rows("*LOAD_BODY_Z", (1, 5., 3)))
@@ -851,6 +854,11 @@ def section_f(binary, wd):
         o, rep = read(binary, wd, t, m.text(rigid=(1,)) + MATS + mat_rigid() + endtim(1.) + rows("*CONSTRAINED_NODAL_RIGID_BODY", (100, 0, 10)) + nset(10, [a[1, 0, 0], b[0, 0, 0], d[0, 0, 0]]) + rows("*CONSTRAINED_RIGID_BODIES", (1, 2)) +
                       rows("*CONSTRAINED_NODAL_RIGID_BODY", (101, 0, 77)) + rows("*CONSTRAINED_NODAL_RIGID_BODY_INERTIA", (102, 0, 11), (0.,), (0.,), (0.,)) + nset(11, [d[1, 1, 1], d[1, 0, 1]]) + rows("*CONSTRAINED_NODAL_RIGID_BODY", (103, 0, 12, 0, 0, 3)) + nset(12, [d[1, 1, 0], d[1, 0, 0]]))
         kw = "*CONSTRAINED_NODAL_RIGID_BODY"
+        for name, r in (("구속이 있는", (1, 3, 7)), ("CMO 가 0 인", (0, 0, 0))):
+            q, rep_ = read(binary, wd, t, base + rows(kw + "_SPC", (100, 0, 10), r, (101, 0, 11), (1, 1, 1)) + link + nset(11, [d[1, 1, 1], d[1, 0, 1], d[1, 1, 0]]))
+            check("F-13 ★%s — 한 블록의 둘째 _SPC 강체(첫째는 %s 것)를 읽지 않았다고 말한다" % (t, name), len(q.rigid) == 4 and card(rep_, kw + "_SPC")["class"] == "dropped" and "둘째 카드부터" in why(rep_, kw + "_SPC"), (len(q.rigid), why(rep_, kw + "_SPC")))
+        q, rep_ = read(binary, wd, t, base + rows(kw, (100, 0, 10), (101, 0, 11)) + link + nset(11, [d[1, 1, 1], d[1, 0, 1], d[1, 1, 0]]))
+        check("F-14 %s — 옵션이 없는 카드의 둘째 줄도 읽지 않았다고 말한다" % t, len(q.rigid) == 4 and card(rep_, kw)["class"] == "dropped" and "둘째 카드부터" in why(rep_, kw), (len(q.rigid), why(rep_, kw)))
         q, rep_ = read(binary, wd, t, base + rows(kw + "_FOO", (100, 0, 10)) + link)
         check("F-12 %s — 모르는 꼴의 절점 강체는 말하고 옮기지 않는다" % t, len(q.rigid) == 3 and card(rep_, kw + "_FOO")["class"] == "dropped" and "FOO" in why(rep_, kw + "_FOO"), why(rep_, kw + "_FOO"))
         check("F-5 ★%s — 다른 강체에 이미 든 절점은 빼고 말한다 · 강체가 아닌 파트의 합침 · 없는 세트 · 관성 · 풀어 준 자유도" % t, len({n for r in o.rigid for n in r["nodes"]}) == sum(len(r["nodes"]) for r in o.rigid) and "이미 든" in why(rep, kw) and
@@ -1237,8 +1245,8 @@ CELLS = {
 }
 
 
-def section_k(binary, wd):
-    print("[K 칸 쓸기]")
+def sweep_deck():
+    """칸 쓸기의 바탕 — (메시 · 재질 · 세트, 카드마다의 해석 설정, 카드마다 함께 있어야 하는 카드)"""
     m = Mesh()
     m.box(1, (0, 0, 0))                                                       # 절점 1 ~ 8
     m.box(2, (3, 0, 0))                                                       # 강체 9 ~ 16
@@ -1250,6 +1258,12 @@ def section_k(binary, wd):
     ctl = {"*CONTROL_IMPLICIT_EIGENVALUE": static(), "*CONTROL_IMPLICIT_SOLUTION": static(), "*CONTROL_IMPLICIT_AUTO": static(), "*CONTROL_IMPLICIT_DYNAMICS": static(), "*CONTROL_IMPLICIT_GENERAL": endtim(1.), "*CONTROL_TERMINATION": rows("*CONTROL_IMPLICIT_GENERAL", (1, .1))}
     more = {k: rows("*BOUNDARY_SPC_NODE", (1, 7, 0, 1, 0)) for k in CELLS if k.startswith("*DEFINE_COORDINATE")}
     more["*DEFINE_BOX"] = rows("*INITIAL_VELOCITY", (0, 0, 4), (1.,))
+    return fixed, ctl, more
+
+
+def section_k(binary, wd):
+    print("[K 칸 쓸기]")
+    fixed, ctl, more = sweep_deck()
     n = 0
 
     def snap(target, control, kw, r):
@@ -1355,6 +1369,16 @@ def section_l(binary, wd):
     text = m.text(rigid=(1,)).replace("*NODE\n", "*NODE\n%d,5.,5.,5.\n" % top_)
     o, rep = read(binary, wd, "ansys", text + MATS + mat_rigid() + endtim(1.))
     check("L-9 ★절점 번호가 상한에 닿은 덱 — 파일럿은 빈 번호를 받고 칸이 붙지 않는다", o.rigid and o.rigid[0]["ref"] not in o.rigid[0]["nodes"] and o.rigid[0]["ref"] < top_ and top_ in o.nodes, o.rigid)
+    m = Mesh()
+    for k in (1, 2):                                       # 강체 둘 — 상한 바로 아래라 앞의 것은 상한을, 뒤의 것은 빈 번호를 받는다
+        m.box(k, (0, 0, 2. * k))
+    text = m.text(rigid=(1, 2))
+    for t in ("abaqus", "ansys"):
+        for top, name in ((top_, "닿은"), (top_ - 1, "하나 모자란")):
+            o, rep = read(binary, wd, t, text.replace("*NODE\n", "*NODE\n%d,5.,5.,5.\n" % top) + MATS + mat_rigid() + endtim(1.))
+            ref = [r["ref"] for r in o.rigid]
+            check("L-9b ★%s — 상한에 %s 덱의 강체 둘: 기준 절점이 상한을 넘지 않고 서로 다른 빈 번호다" % (t, name), len(set(ref)) == 2 and (top == top_ or max(ref) == top_) and max(ref) <= top_ and
+                  top not in ref and not set(ref) & set(m.n) and all(r in o.nodes for r in ref) and top in o.nodes, (ref, sorted(o.nodes)[-3:]))
     # Mechanical 로 오지 않는 것 — 보고가 센다
     m = Mesh()
     a_, b_, p_ = m.box(1, (0, 0, 0)), m.box(2, (0, 0, 1.02)), m.plate(3, (0, 0, 2.2))
@@ -1495,6 +1519,11 @@ def section_o(binary, wd):
             check("O-2 ★%s — 재질의 곡선도 같다(%s)" % (t, kw), said in w and "덱에 없다" not in w, w)
         o, rep = read(binary, wd, t, base)
         check("O-3 %s — 정말 없는 곡선은 덱 결함이다" % t, why(rep, "*LOAD_NODE_POINT").startswith("덱 결함") and "55" in why(rep, "*LOAD_NODE_POINT"), why(rep, "*LOAD_NODE_POINT"))
+        smooth = rows("*SET_NODE_LIST_SMOOTH", (77,), (1, 2, 3)) + rows("*BOUNDARY_SPC_SET", (77, 0, 1, 1, 1))
+        w = why(read(binary, wd, t, base + smooth)[1], "*BOUNDARY_SPC_SET")
+        check("O-5 ★%s — *SET_NODE_LIST_SMOOTH 의 세트는 「덱에 없다」 가 아니라 읽지 않는 꼴이라고 말한다" % t, "77" in w and "_SMOOTH" in w and "덱에 없다" not in w and "덱 결함" not in w, w)
+        w = why(read(binary, wd, t, base + smooth.replace(c10(77), c10(78), 1))[1], "*BOUNDARY_SPC_SET")
+        check("O-6 %s — 정말 없는 세트는 덱 결함이다" % t, "세트 77 이 덱에 없다" in w and w.startswith("덱 결함"), w)
         for d, word in ((1, "가로축이 늘지 않는"), (6, "다각형"), (-2, "직물")):
             w = why(read(binary, wd, t, base + line(0, 0, 0, 0, 0, d))[1], "*LOAD_NODE_POINT")
             check("O-4 %s — DATTYP %d 인 곡선의 까닭은 응력이 아니라 그 자료의 뜻을 말한다" % (t, d), word in w and "응력 곡선이 아니다" not in w, w)
@@ -1554,6 +1583,61 @@ def section_p(binary, wd):
                 check("P-8 ★%s — %s 의 %s 를 읽지 못한 덱(끝 시각 %g)은 모델만 옮기고 까닭이 그 변수다" % (t, kw, var, end), rep["analysis"]["model_only"] is True and not (o.steps if t == "abaqus" else o.sol) and all(var in x and "풀지 못한다" not in x for x in w) and cls(rep, kw) == ["dropped"], (rep["analysis"], w))
 
 
+def section_q(binary, wd):
+    print("[Q 읽지 못한 칸은 기본값으로 나가지 않는다]")
+    fixed, ctl, more = sweep_deck()
+    var = "*PARAMETER\nR %-8s%10s\n"
+    # 배율 7 을 변수로 적은 하중 — 정의가 있어도 이 두 대상은 풀지 않으므로 배율 1 로 적지 않고 못 옮김으로 말한다
+    for t in BOTH:
+        for kw, who in (("*LOAD_NODE_POINT", 25), ("*LOAD_NODE_SET", 2), ("*LOAD_RIGID_BODY", 2)):
+            text = fixed + (static() if t == "ansys" else endtim(1.))
+            o, _rep = read(binary, wd, t, text + rows(kw, (who, 3, 1, 7.)))
+            check("Q-1 %s — %s 의 배율 7 은 그대로 옮긴다" % (t, kw), o.force and all(sum(f(.5) for f in q) == 7 for q in o.force.values()), o.force)
+            for cell, r, name in ((4, (who, 3, 1, "&sf"), "SF"), (5, (who, 3, 1, 7., "&sf"), "CID")):
+                o, rep = read(binary, wd, t, text + var % ("sf", 7.) + rows(kw, r))
+                w = why(rep, kw)
+                check("Q-2 ★%s — %s 의 %s 가 변수면 그 하중을 쓰지 않고 까닭을 말한다" % (t, kw, name), not o.force and card(rep, kw)["class"] == "dropped" and "&sf" in w and "변수를 값으로 풀지 않는다" in w and "모르는 변수" not in w, (o.force, w))
+    # 카드가 없는 산출과 같아지는 칸이라 아래의 쓸기로는 안 잡힌다
+    for t in BOTH:
+        w = why(read(binary, wd, t, fixed + static() + var % ("v", 1.) + rows("*CONTROL_IMPLICIT_AUTO", ("&v",)))[1], "*CONTROL_IMPLICIT_AUTO")
+        check("Q-5 %s — IAUTO 가 변수면 간격 고정으로 두었다고 말한다" % t, "IAUTO" in w and "두었다" in w, w)
+    # 칸 쓸기 — 칸을 (정의가 있는) &변수나 글자로 바꾼 산출이, 그 칸을 비운 산출과 같으면서 값을 적은 산출 · 카드가 없는 산출과는 다르면 읽지 못한 칸을 기본값으로 적은 것이다
+    n = 0
+    for kw, (base, _allow) in CELLS.items():
+        for t in BOTH:
+            control = ctl[kw] if kw in ctl else static() if kw.startswith("*CONTACT") or (t == "ansys" and not kw.startswith(("*INITIAL", "*DEFINE_BOX"))) else endtim(1.)
+
+            def text(r, head=""):
+                _rc, out, rep = run(binary, wd, t, fixed + control + more.get(kw, "") + head + (rows(kw, *r) if r else ""))
+                return "\n".join(l for l in "".join(out).split("\n") if l[:2] != "**" and l[:1] != "!"), rep
+            none, wrong, silent, told = text(None)[0], [], [], []
+            for r in range(len(base)):
+                for c in range(8):
+                    old = base[r][c] if c < len(base[r]) else ""
+
+                    def put(v):
+                        new = [list(x) + [""] * (8 - len(x)) for x in base]
+                        new[r][c] = v
+                        return new
+                    empty = text(put(""))[0]
+                    for v in [old] if old != "" else (1, 7, .4):
+                        n += 1
+                        if text(put(v))[0] == empty:
+                            continue
+                        for cell in ("&v", "abc"):
+                            got, rep = text(put(cell), var % ("v", v))
+                            k = [x for x in rep["cards"] if x["keyword"] == kw]
+                            if got == empty and got != none:
+                                wrong.append("%d.%d=%s %s" % (r + 1, c + 1, v, cell))
+                                told.append("".join(" / ".join(x["why"]) for x in k))
+                            if k and k[0]["class"] not in ("dropped", "approx"):
+                                silent.append("%d.%d %s" % (r + 1, c + 1, cell))
+                        break
+            check("Q-3 ★%s: %s — 읽지 못한 칸을 기본값으로 적지 않는다(푸는 법을 정하는 칸은 둔 값을 말한다)" % (t, kw), not wrong or (kw.startswith("*CONTROL_IMPLICIT") and all("읽지 못했다" in w and "두었다" in w for w in told)), (wrong, told))
+            check("Q-4 ★%s: %s — 읽지 못한 칸이 있는 카드는 그렇다고 말한다" % (t, kw), not silent, silent)
+    print("  (칸 쓸기 %d 번)" % n)
+
+
 def main():
     if len(sys.argv) != 2:
         print("usage: test_export_loads.py <KooRemapper 바이너리>")
@@ -1561,7 +1645,7 @@ def main():
     binary = os.path.abspath(sys.argv[1])
     wd = tempfile.mkdtemp(prefix="expload_")
     try:
-        for f in (section_a, section_b, section_c, section_d, section_e, section_f, section_g, section_h, section_i, section_j, section_k, section_l, section_m, section_n, section_o, section_p):
+        for f in (section_a, section_b, section_c, section_d, section_e, section_f, section_g, section_h, section_i, section_j, section_k, section_l, section_m, section_n, section_o, section_p, section_q):
             try:
                 f(binary, wd)
             except Exception as e:

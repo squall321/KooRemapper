@@ -27,7 +27,7 @@
 {"*INTERFACE_*", Cls::Dropped, "경계 자료 · 스프링백 출력은 옮기지 않는다", "계획 solver-export-1222 §4"},
 {"*CONTROL_*", Cls::Dropped, "이 해석 설정은 옮기지 않는다 — 대상의 기본을 따른다", "계획 solver-export-1222 §4"},
 // ── 메시를 바꾸거나 다른 꼴로 적는 카드 ──
-{"*PARAMETER*", Cls::Dropped, "변수 정의다 — 이 판은 &변수를 풀지 않는다(변수를 쓴 카드는 저마다 말한다)", "Vol_I *PARAMETER"},
+{"*PARAMETER*", Cls::Dropped, "변수 정의다 — 이 판은 이 대상으로 낼 때 &변수를 값으로 풀지 않는다(변수를 쓴 카드는 저마다 말한다)", "Vol_I *PARAMETER"},
 {"*NODE_*", Cls::Dropped, "이 *NODE 변형은 옮기지 않는다", "Vol_I *NODE"},
 {"*ELEMENT_*", Cls::Dropped, "이 요소 꼴은 옮기지 않는다", "Vol_I *ELEMENT"},
 {"*PART_MOVE", Cls::Dropped, "파트 옮김은 걸지 않았다 — 절점은 덱에 적힌 자리다", "Vol_I *PART_MOVE"},

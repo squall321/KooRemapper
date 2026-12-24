@@ -185,6 +185,8 @@ def read_cdb(path):
                     else:
                         assert v[2] == v[3] and v[6] == v[7], v
                         sh, v = "wedge6", v[:3] + v[4:7]
+                elif t == 205 and v[2] == v[3] and v[6] == v[7]:
+                    sh, v = "wedge6", v[:3] + v[4:7]
                 elif t in (186, 187, 205, 285):
                     sh = {186: "hex20", 187: "tet10", 205: "hex8", 285: "tet4"}[t]
                 elif t == 181:
@@ -559,6 +561,12 @@ def section_b(binary, wd):
         check("B-4 ★%s — 10 자리 절점 번호%s" % (t, "를 그대로 쓴다" if big else "는 1 부터 다시 매기고 지도를 낸다"),
               ok and (ren == [] if big else ren == [[1999999901, 1, len(d.nodes)]] and kws(rep)["*NODE"]["approx"] == 1) and
               abs(volume(m, want[7][2]) - 1) < 1e-9, out)
+    d, want = zoo(eids=True)
+    d.order["*ELEMENT_SOLID"].append(solid(999999999, 1, d.add(HEX)))
+    write(os.path.join(wd, "d.k"), d.text(w=10))
+    for t in ("abaqus", "ansys"):
+        rc, out, m, rep = run(binary, wd, t)
+        check("B-5 %s — 요소 번호가 상한에 닿은 덱: 겹친 번호는 아래의 빈 번호를 받는다" % t, len(m.elems) == n + 1 and 999999999 in m.elems, (len(m.elems), out[-300:]))
 
 
 def section_c(binary, wd):
@@ -798,6 +806,19 @@ def section_h(binary, wd):
           ["같지는 않다" in x for x in w[:3]] == [False, True, False], (m.etype, w))
     rc, out, m, rep2 = run(binary, wd, "ansys")
     check("H-6 .cdb — 응집은 INTER205 · -2 는 강화 변형률", [m.etype[e] for e in (1, 4, 5)] == [185, 185, 205], m.etype)
+    # 응집 쐐기 — 정식 ±19 · 20 의 쐐기는 LS-DYNA 가 ±21 · 22 로 고른다(Vol_I *CONTROL_SOLID ESORT). 카드의 절점은 바닥 셋 · 위 셋(N3 = N4 · N7 = N8)
+    efs, tri = (19, -19, 20, 21, -21, 22, 15), [HEX[k] for k in (0, 1, 2, 4, 5, 6)]
+    body = "*KEYWORD\n*NODE\n" + "".join("%8d%16.6f%16.6f%16.6f\n" % (i + 6 * k, x + 2 * k, y, z) for k in range(len(efs)) for i, (x, y, z) in enumerate(tri, 1))
+    body += "*ELEMENT_SOLID\n" + "".join(ints([k + 1, k + 1] + [6 * k + i for i in (1, 2, 3, 3, 4, 5, 6, 6)]) + "\n" for k in range(len(efs)))
+    for k, ef in enumerate(efs, 1):
+        body += "*PART\n\n" + c(k, k, 1) + "\n*SECTION_SOLID\n" + c(k, ef) + "\n"
+    write(os.path.join(wd, "d.k"), body + "*MAT_ELASTIC\n" + c(1, 1.0, 1.0, 0.3) + "\n*END\n")
+    for t, want, kind in (("abaqus", ["COH3D6"] * 6 + ["C3D6"], "COHESIVE"), ("ansys", [205] * 6 + [185], "INTER205")):
+        rc, out, m, r = run(binary, wd, t)
+        parts = [x for x in r["cards"] if x["keyword"] == "*PART"]
+        check("H-8 ★%s — 응집 쐐기도 응집 요소다(바닥 · 위의 차례 그대로) · 재질이 없으니 못 옮김으로 말한다 · 정식 15 는 그대로" % t, rc == 3 and
+              [m.etype[e] for e in range(1, 8)] == want and all(m.elems[k + 1] == ("wedge6", tuple(range(6 * k + 1, 6 * k + 7))) for k in range(7)) and
+              (t == "abaqus" or [x["class"] for x in parts] == ["dropped"] * 6 + ["exact"] and all("응집" in "".join(x["why"]) for x in parts[:6])), (m.etype, m.elems, parts))
     for r in (rep, rep2):
         cls = [x["class"] for x in r["cards"] if x["keyword"] == "*SECTION_SOLID"]
         check("H-7 ★%s — ALE(11) · 페리다이나믹스(48) 정식은 못 옮김으로 말한다(요소는 낸다)" % r["target"], cls == ["approx"] * 5 + ["dropped"] * 2, cls)
@@ -1386,10 +1407,18 @@ def section_r(binary, wd):
         if t == "gmsh": check("R-4 메시는 그대로 옮겼으므로 분류와 종료 코드는 그대로다", rc == 0 and kws(rep)["*ELEMENT_SOLID"]["exact"] == 9, (rc, rep["summary"]))
     check("R-5 ★네 대상이 같은 말이다", said["abaqus"] and all(said[t] == said["abaqus"] for t in four), said)
 
-    # 두께가 0 인 요소(응집 층)는 뒤집힌 것이 아니다 — 부피 0 과 반올림
-    write(path("d.k"), "*KEYWORD\n" + make([(1, 1, "hex", False), (2, 1, "hex", True)], flat=True) + "*END\n")
-    rc, out, m, rep = run(binary, wd, "gmsh")
-    check("R-6 두께가 0 인 요소는 세지 않는다", rep.get("warnings") == [] and "음수" not in out, rep.get("warnings"))
+    # 두께가 0 인 요소는 뒤집힌 것이 아니다 — 응집 층이면 말하지 않고, 아니면 부피가 0 이라고 말한다
+    void = make([(1, 1, "hex", False), (2, 1, "hex", True), (3, 2, "tshell", False)], flat=True)
+    coh = "*SECTION_SOLID\n" + c(1, 1)
+    for t in four:
+        write(path("d.k"), "*KEYWORD\n" + void + "*END\n")
+        rc, out, m, rep = run(binary, wd, t)
+        w = rep.get("warnings") or []
+        check("R-6 ★%s — 응집 층이 아닌 요소의 부피가 0 이면 파트마다 한 줄로 말한다" % t, len(w) == 2 and all("부피가 0" in l and "음수" not in l for l in w) and "파트 1" in w[0] and "2 개(첫 EID 1)" in w[0] and "파트 2" in w[1] and "1 개(첫 EID 3)" in w[1] and all(flat(l) in flat(out) for l in w), w)
+    for name, sec in (("응집 정식", void.replace(coh, "*SECTION_SOLID\n" + c(1, 20))), ("섹션이 없는 것", void.replace(coh, "*SECTION_SOLID\n" + c(9, 1)))):
+        write(path("d.k"), "*KEYWORD\n" + sec + "*END\n")
+        rc, out, m, rep = run(binary, wd, "gmsh")
+        check("R-6 두께가 0 인 솔리드 — %s 은 세지 않는다" % name, sec != void and len(rep.get("warnings") or []) == 1 and "파트 2" in rep["warnings"][0], rep.get("warnings"))
     z = 0.123456789
     tilt = "*NODE\n" + "".join("%8d%16.9g%16.9g%16.9g\n" % (i + 1, 1000 + x + z * y, 700 + y - z * x, 300 + 0.3 * x + 0.7 * y) for i, (x, y, _) in enumerate(HEX))
     for n in (list(range(1, 9)), [4, 3, 2, 1, 8, 7, 6, 5]):

@@ -314,10 +314,10 @@ int runExportSolver(const std::string& yamlFile, ConsoleOutput& console) {
         for (size_t b = 0; b < model.deck.blocks.size(); ++b)
             if (model.deck.blocks[b].keyword == "*CONTROL_TERMINATION" || model.deck.blocks[b].keyword == "*CONTROL_TIMESTEP") led->drop(static_cast<int>(b), modelOnlyWhy(model));
     why = writer->plan(*led);
-    if (!target->keepsCards && !target->meshOnly)      // 옮긴 카드에 변수가 있으면 그 칸은 읽지 못했다(이 판은 *PARAMETER 를 풀지 않는다)
+    if (!target->keepsCards && !target->meshOnly)      // 옮긴 카드에 변수가 있으면 그 칸은 읽지 못했다(덱의 글자를 남기는 대상만 *PARAMETER 를 푼다)
         for (size_t b = 0; b < model.deck.blocks.size(); ++b)
             if (const auto& e = led->entries()[b]; e.wrote && (e.cls == Cls::Exact || e.cls == Cls::Approx))
-                if (const std::string v = variableIn(model.deck, model.deck.blocks[b]); !v.empty()) led->mark(static_cast<int>(b), Cls::Dropped, "변수 참조(" + v + ")가 있는 카드다 — 이 판은 변수를 풀지 않아 그 칸을 읽지 못했다");
+                if (const std::string v = variableIn(model.deck, model.deck.blocks[b]); !v.empty()) led->mark(static_cast<int>(b), Cls::Dropped, "변수 참조(" + v + ")가 있는 카드다 — 이 판은 이 대상으로 낼 때 변수를 값으로 풀지 않아 그 칸을 읽지 못했다");
     led->close();
     console.header(std::string("Export for ") + target->label + ": " + Platform::getFilename(c.model));
     console.info(std::to_string(model.nodes.size()) + " nodes, " + std::to_string(model.elems.size()) + " elements, " + std::to_string(model.parts.size()) +

@@ -39,8 +39,10 @@ namespace {
 
 class AbaqusLoads : public LoadWriter {
 public:
-    explicit AbaqusLoads(const WriterContext& c) : m_(c.m), p_(c.plan), num_(c.num), first_(*std::max_element(c.num.node.begin(), c.num.node.end())) {
+    explicit AbaqusLoads(const WriterContext& c) : m_(c.m), p_(c.plan), num_(c.num) {
         for (const auto& [name, ids] : c.nsets) names_.emplace(ids, name);
+        FreeNumber node{*std::max_element(num_.node.begin(), num_.node.end()), c.maxNumber};
+        while (added_.size() < p_.added.size()) added_.push_back(node.next(num_.node));
         reference();
         rigid(c);
         fixed();
@@ -72,12 +74,12 @@ private:
     const Model& m_;
     const LoadPlan& p_;
     const Numbering& num_;
-    int first_;                                                  // 마지막 덱 절점 번호 — 기준 절점은 그 다음부터다
+    std::vector<int> added_;                                     // 새로 짓는 절점(강체의 기준 절점)의 번호
     std::map<std::vector<int>, std::string> names_;              // 절점 묶음 → 이미 지은 세트
     std::map<std::tuple<double, double, double>, std::string> frictions_;
     Lines model_, step_;
 
-    int no(int key) const { return key < 0 ? first_ - key : num_.nodeOf(m_, key); }
+    int no(int key) const { return key < 0 ? added_[static_cast<size_t>(-key - 1)] : num_.nodeOf(m_, key); }
     static void list(Lines& out, const std::vector<std::string>& v, size_t perLine) {
         for (size_t i = 0; i < v.size(); i += perLine) {
             std::string l = v[i];
@@ -104,7 +106,7 @@ private:
     void reference() {
         if (p_.added.empty()) return;
         model_.push_back("*NODE, NSET=RIGID_REF");
-        for (size_t i = 0; i < p_.added.size(); ++i) model_.push_back(std::to_string(no(-static_cast<int>(i) - 1)) + ", " + real(p_.added[i][0]) + ", " + real(p_.added[i][1]) + ", " + real(p_.added[i][2]));
+        for (size_t i = 0; i < p_.added.size(); ++i) model_.push_back(std::to_string(added_[i]) + ", " + real(p_.added[i][0]) + ", " + real(p_.added[i][1]) + ", " + real(p_.added[i][2]));
     }
     void rigid(const WriterContext& c) {
         for (const auto& r : p_.rigids) {
