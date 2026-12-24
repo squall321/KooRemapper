@@ -19,6 +19,7 @@ usage: test_initial_stress_global_frame.py <KooRemapper 바이너리>
 import csv
 import math
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -246,7 +247,13 @@ def main():
         rc, out = run(binary, d, "prestress", "r2.k", "x2.k", "o2")
         got = stresses(os.path.join(d, "o2")) if os.path.exists(os.path.join(d, "o2")) else {}
         check("★뒤집힌 요소는 응력을 적지 않고 나머지는 적는다(rc 0)", rc == 0 and set(got) == {1} and close(got[1], six(cauchy(U))), (rc, got))
-        check("★뒤집힌 요소의 수와 까닭을 말한다", "뒤집" in out and "1" in out, out[-500:])
+        check("★뒤집힌 요소의 수 · 번호 · 까닭을 말한다", "Invalid elements: 1" in out and re.search("첫 요소 2: .*뒤집힌 요소", out), out[-500:])
+        write(os.path.join(d, "r3.k"), deck(P, [c]))
+        write(os.path.join(d, "x3.k"), deck([(x, yy, -z) for x, yy, z in P], [c]))
+        rc, out = run(binary, d, "prestress", "r3.k", "x3.k", "o3")
+        err = [l for l in out.split("\n") if "[ERROR]" in l]
+        check("★모두 뒤집혔으면 rc 1 · 파일 없음 · 오류 줄이 까닭을 말한다(「솔리드 전용」 이 아니다)",
+              rc == 1 and not os.path.exists(os.path.join(d, "o3")) and len(err) == 1 and "요소 1: " in err[0] and "뒤집힌 요소" in err[0] and "전용" not in err[0], (rc, err))
     finally:
         shutil.rmtree(d, ignore_errors=True)
 

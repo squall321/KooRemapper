@@ -36,6 +36,7 @@
 - [ ] 권취의 `ground_plate.gap` 을 파우치 중심면에서 잰다(바깥 면보다 0.0765 mm 가깝다). 적층은 바깥 면에서 잰다.
 - [ ] `side` 의 원통(반지름 4)이 얇은 셀에서 바닥판의 부피와 겹친다. 강체끼리이고 접촉이 없어 풀이에는 영향이 없다. 바닥판 접촉을 되살릴 때 함께 본다.
 - [ ] 본이 된 생성기에는 PCM 과 탭의 `*CONTACT_TIED_NODES_TO_SURFACE` 둘이 있었다. 우리 덱에는 없다. PCM 과 탭이 절점을 나눠 이어져 있는지 먼저 본다.
+- [ ] 저장소 예제의 `*.dynain`(`examples/arc30` · `shellmap_arc` · `shellmap_spline` · `replace_test`)은 2026-02 ~ 09 의 산출이라 카드 폭과 응력이 옛 꼴이다. `arc30_mapped.k` 는 요소 600 개의 부피가 모두 음수다(지금 `map` 으로 다시 만들면 양수 · `test_strict_gate` 가 음수 부피의 본보기로 쓴다). 예제 산출을 다시 만들고 그 시험의 본보기를 옮긴다.
 - [ ] `assemble` 이 쓰는 dynain 의 머리 주석이 늘 「Strain type: Engineering」 이다. 카드 값에는 영향이 없다.
 - [ ] `phase: 1` 의 `ramp_time` 이 0 이하면 압입 곡선의 시간이 늘지 않는 덱을 rc 0 으로 낸다. `phase: 2`(dynain 없이)는 rc 1 이다.
 - [ ] 집전체 재질(Johnson-Cook)의 기준 온도가 298.15 인데 부풂의 온도는 0 ~ 1 이다. 온도에 따라 바뀌는 물성은 전체 온도를 쓴다(Vol_I 33-169). 영향은 솔버로 봐야 한다.
