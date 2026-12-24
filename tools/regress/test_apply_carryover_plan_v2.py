@@ -17,7 +17,7 @@
   · 인클루드 — 진리값 판 덱에서 파트를 `inc/*.k` 로 뺀 덱을 짓는다(그쪽 회귀 `test_a89_plan_v2.py` 의 꼴)
 
 무엇을 보나.
-  A 실물 둘(바깥 덱 fc160119a36e · 메시 덱 f8ff42845904) · B 진리값 판을 판 2 로 · C 칸 표(판마다) · D 덱 자리 ·
+  A 실물 셋(바깥 덱 fc160119a36e · 메시 덱 f8ff42845904 · 새 파트를 사람이 넣지 않는다고 정한 덱 176fda665409 — 12-24) · B 진리값 판을 판 2 로 · C 칸 표(판마다) · D 덱 자리 ·
   E 새 셸 섹션(§10.5) · F 인클루드(주 덱만 고침) · G refused_transform ·
   R 적대적 검토(11-07 저녁) 고침 — R-1 쌓인 카드 SECID · R-2 인클루드 BOM · R-3 동반 파일 덮기(R-3e~i 읽지 못하는 계획 · 11-08) ·
   R-4 보고 UTF-8 · R-5 링크 덱 폴더 ·
@@ -42,6 +42,7 @@ EX = os.path.join(REPO, "examples", "apply_carryover_plan")
 DATA = os.path.join(HERE, "data", "apply_carryover_plan")
 LIVE_RAW = os.path.join(DATA, "live_v2_raw")      # plan.json 만 — 덱 · 변위장은 진리값 판(EX)과 바이트가 같다(계획의 지문이 지킨다)
 LIVE_MESH = os.path.join(DATA, "live_v2_mesh")
+LIVE_DECIDED = os.path.join(DATA, "live_v2_decided")   # 계획 · 조각 셋 — 덱 · 변위장은 EX 와 같다. suggestion.like · distance 는 동률이면 바뀌는 후보 표시라 값으로 재지 않는다
 FAILS, OKS = [], []
 OP = "apply_carryover_plan"
 TMP = ""
@@ -413,7 +414,7 @@ def main():
 
 
 def part_a(binary):
-    print("[A 실물 둘 — 바깥 덱(fc160119a36e · RIB morph + keep 7) · 메시 덱(f8ff42845904 · HOUSING remesh + RIB morph + keep 10)]")
+    print("[A 실물 셋 — 바깥 덱(fc160119a36e · RIB morph + keep 7) · 메시 덱(f8ff42845904 · HOUSING remesh + RIB morph + keep 10)]")
     d = stage("a_raw", LIVE_RAW, [os.path.join(EX, "deck.k"), os.path.join(EX, "field_2.bin")])
     plan = plan_load(d)
     rc, out, rep = apply_case(binary, d)
@@ -445,6 +446,32 @@ def part_a(binary):
               all(cnt.get(r["pid"]) == r["deck"]["elem_count"] for r in plan["parts"] if r["pid"] != 1), (cnt, rep["parts"][0]))
         rc2, out2 = run(binary, d, "info", "--strict", "deck_applied.k")
         check("A-5 info --strict 가 산출을 받는다", rc2 == 0 and "참조 무결성 OK" in out2, out2[-300:])
+
+    d = stage("a_decided", LIVE_DECIDED, [os.path.join(EX, "deck.k"), os.path.join(EX, "field_2.bin")])
+    plan = plan_load(d)
+    said = plan["added"][0]["suggestion"]["decided"]
+    rc, out, rep = apply_case(binary, d)
+    want = {r["pid"]: "skipped" if r["action"] == "keep" else "applied" for r in plan["parts"]}
+    check("A-6 사람이 정한 줄(decided) — rc 0 · ok · 문제 0 · 경고 0 · 줄마다 결과 · 새 파트는 넣지 않는다",
+          said["action"] == "leave_out" and said["by"] == "human" and rc == 0 and rep.get("ok") is True and rep["problems"] == [] and rep["warnings"] == [] and
+          {p["pid"]: p["result"] for p in rep["parts"]} == want and [(a["name"], a["result"]) for a in rep["added"]] == [("BOSS_NEW", "skipped")], (rc, out[-600:]))
+    if rc == 0:
+        got = read(os.path.join(d, "deck_applied.k"))
+        cnt = count_by_pid(read_deck(os.path.join(d, "deck_applied.k"))[1])
+        frag = {r["pid"]: r["fragment"] for r in plan["parts"] if r["action"] == "remesh"}
+        check("A-7 다시 메시한 파트의 요소 수 = 계획의 조각 구간 · 지운 파트는 없다 · 나머지는 그대로",
+              all(cnt.get(r["pid"], 0) == (0 if r["action"] == "delete" else frag[r["pid"]]["ranges"]["elem"][1] - frag[r["pid"]]["ranges"]["elem"][0] + 1
+                                           if r["pid"] in frag else r["deck"]["elem_count"]) for r in plan["parts"]), cnt)
+        rc2, out2 = run(binary, d, "info", "--strict", "deck_applied.k")
+        check("A-8 info --strict 가 산출을 받는다", rc2 == 0 and "참조 무결성 OK" in out2, out2[-300:])
+        same = []
+        for name, change in (("llm", lambda s: s["decided"].update(by="llm")), ("none", lambda s: s.pop("decided"))):
+            e = stage("a_decided_" + name, LIVE_DECIDED, [os.path.join(EX, "deck.k"), os.path.join(EX, "field_2.bin")])
+            p = plan_load(e)
+            change(p["added"][0]["suggestion"])
+            plan_save(e, p)
+            same.append(apply_case(binary, e)[0] == 0 and read(os.path.join(e, "deck_applied.k")) == got)
+        check("A-9 누가 정했든 · 정하지 않았든 산출 덱은 바이트까지 같다(확정 · 초안은 플랫폼이 가른다)", same == [True, True], same)
 
 
 def part_b(binary):

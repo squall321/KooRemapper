@@ -76,3 +76,4 @@
 - 답을 기다리는 물음 하나 — `battery` 의 `mode: swell` 도 온도를 0 에서 1 로 올릴지. 답이 없어 전과 같이 둔다.
 - StepForge 서버가 낸 실제 판 2 계획(`decided` 가 든 것 · 합성 판)을 배포한 바이너리로 적용했다 — rc 0 · 문제 0 · 경고 0 · 판정 `final`. `by` 가 `llm` 이거나 `decided` 가 없으면 `draft` 다.
 - StepForge 의 덱 리더는 `*ELEMENT_SOLID_H20` 을 읽지 않는다. 그 파트는 이월이 옮기거나 다시 메시하지 못하고, 계획의 `deck.max.elem` 에 번호가 세어지지 않는다. 우리 적용은 덱을 다시 세므로 새 번호가 겹치지 않는다(2700 번 H20 하나를 넣어 쟀다).
+- 위의 실제 계획을 시험 자료로 넣었다(12-24 밤) — `tools/regress/data/apply_carryover_plan/live_v2_decided`(StepForge 코드 176fda665409 가 낸 계획과 조각 셋 · 합성 파트). 덱과 변위장은 예제 폴더의 것과 바이트가 같아 다시 넣지 않았다. 회귀 A-6 ~ A-9 와 플랫폼의 파생 시험이 쓴다. `suggestion.like` · `distance` 는 같은 나사 넷이 동률이라 바뀔 수 있어 값으로 재지 않는다.
