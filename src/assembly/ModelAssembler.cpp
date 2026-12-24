@@ -9062,6 +9062,16 @@ std::set<int> ModelAssembler::getPartExclusiveNodeIds(int pid) const {
         for (size_t k = 0; k < 4; ++k) exclusive.erase(se.nodeIds[k]);
     for (const auto& [eid, all] : addedSolidAllNodes_)
         for (int nid : all) exclusive.erase(nid);
+    // 같은 실행에서 올린 다른 파트의 요소가 다시 쓴 이웃의 중간절점(neighborMids · 12-24) — 덱의 연결에는 아직 없다
+    const auto raised = [&](const auto& table) {
+        for (const auto& [eid, all] : table)
+            if (const Element* e = baseMesh_.getElement(eid); e && e->partId != pid && !removedElementIds_.count(eid))
+                for (int nid : all) exclusive.erase(nid);
+    };
+    raised(tet10Elements_);
+    raised(hex20Elements_);
+    raised(quad8Elements_);
+    raised(tria6Elements_);
     return exclusive;
 }
 
@@ -9859,8 +9869,8 @@ ModelAssembler::NeighborMids ModelAssembler::neighborMids(const std::vector<std:
     NeighborMids out;
     std::unordered_set<int> corners;
     for (const auto& t : targets) corners.insert(t.second.begin(), t.second.end());
-    auto place = [&](int n, Vector3D& p) {   // 절점의 자리(주 덱 · 인클루드)
-        if (const Node* nd = baseMesh_.getNode(n)) { p = nd->position; return true; }
+    auto place = [&](int n, Vector3D& p) {   // 절점의 지금 자리(주 덱 · 앞 op 이 더하거나 옮긴 것 · 인클루드)
+        if (deckNodePos(n, p)) return true;
         const auto it = inclNodes_.pos.find(n);
         if (it != inclNodes_.pos.end()) p = Vector3D(it->second.x, it->second.y, it->second.z);
         return it != inclNodes_.pos.end();
@@ -9900,15 +9910,31 @@ ModelAssembler::NeighborMids ModelAssembler::neighborMids(const std::vector<std:
             take(all[static_cast<size_t>(ab.first)], all[static_cast<size_t>(ab.second)], all[nc + k]);
         }
     };
+    // 섹션이 1차 ELFORM 인 셸의 뒤 네 칸은 중간절점이 아니다 — 두께 셸을 8 절점 셸로 적은 덱의 윗면 코너는 층이 비스듬하면 1/4 ~ 3/4 안에 든다
+    std::set<int> shellPids;
+    for (const auto& [eid, mid] : baseMesh_.shellMidNodes) if (const Element* e = baseMesh_.getElement(eid)) shellPids.insert(e->partId);
+    for (const Mesh& m : includeMeshes())
+        for (const auto& [eid, mid] : m.shellMidNodes) if (const Element* e = m.getElement(eid)) shellPids.insert(e->partId);
+    std::vector<int> cohesive;
+    const std::map<int, int> shellEf = shellPids.empty() ? std::map<int, int>{} : partElforms(shellPids, true, cohesive);
     auto shell = [&](const Element& e, const std::array<int, 4>& mid) {   // 삼각은 m12 m23 m31(m31)
         const auto& c = e.nodeIds;
         const size_t nc = (c[3] == c[2] || c[3] == 0) ? 3 : 4;
-        for (size_t k = 0; k < nc; ++k) take(c[k], c[(k + 1) % nc], mid[k]);
+        const auto ef = shellEf.find(e.partId);
+        const bool linear = ef != shellEf.end() && ef->second > 0 && ef->second != 23 && ef->second != 24 && ef->second != 55;   // 55 — 2차원 8 절점
+        for (size_t k = 0; k < nc; ++k) {
+            const int a = c[k], b = c[(k + 1) % nc];
+            if (!linear) take(a, b, mid[k]);
+            else if (mid[k] > 0 && corners.count(a) && corners.count(b)) out.off.emplace(std::make_pair(std::min(a, b), std::max(a, b)), mid[k]);
+        }
     };
     auto live = [&](int eid) { return !removedElementIds_.count(eid) && !downgradeElementIds_.count(eid); };   // 앞 op 이 지우거나 1차로 내린 요소는 뺀다
-    // 덱의 연결로 본다 — 같은 실행의 disconnect 가 나눈 면에 닿는 요소는 대상이 될 수 없다(위 chainRefused)
+    // 지금 연결로 본다 — 같은 실행의 disconnect(mefem · czm)가 뗀 이웃은 새 코너를 쓰므로 모서리가 맞지 않는다(셸은 2차면 disconnect 가 나누지 않는다)
     for (const auto& [eid, all] : baseMesh_.solidAllNodes)
-        if (const Element* e = baseMesh_.getElement(eid); e && live(eid)) solid(baseMesh_, *e, all);
+        if (const Element* e = baseMesh_.getElement(eid); e && live(eid)) {
+            const auto now = modifiedSolidAllNodes_.find(eid);
+            solid(baseMesh_, *e, now != modifiedSolidAllNodes_.end() ? now->second : all);
+        }
     for (const auto& [eid, mid] : baseMesh_.shellMidNodes)
         if (const Element* e = baseMesh_.getElement(eid); e && live(eid)) shell(*e, mid);
     for (const Mesh& m : includeMeshes()) {
@@ -10236,7 +10262,7 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
         infoMessages.push_back("  [WARN] " + convertWho + ": 이웃끼리 서로 다른 중간절점을 쓰는 모서리가 " + std::to_string(twins) + " 곳 있다(첫째 " + firstTwin +
                                ") — 작은 번호를 썼다. 그 이웃끼리는 이미 떨어져 있다 — elform 1 로 내린 덱을 한 번에 다시 올리면 이어진다");
     if (stray > 0)
-        infoMessages.push_back("  [WARN] " + convertWho + ": 이웃이 중간절점 칸에 적은 절점이 모서리의 1/4 ~ 3/4 밖에 있는 곳이 " + std::to_string(stray) + " 곳 있다(첫째 " + firstStray +
+        infoMessages.push_back("  [WARN] " + convertWho + ": 이웃이 중간절점 칸에 적은 절점이 모서리의 1/4 ~ 3/4 밖에 있거나 그 셸의 섹션이 1차 ELFORM 인 곳이 " + std::to_string(stray) + " 곳 있다(첫째 " + firstStray +
                                ") — 그 모서리의 중간절점으로 보지 않고 새로 지었다. 두께 셸을 8 절점 셸로 바꿔 적은 덱이면 뒤 네 절점은 윗면의 코너다");
     if (nbr.unknown > 0 && made > 0)
         infoMessages.push_back("  [WARN] " + convertWho + ": 맞닿은 2차 요소 " + std::to_string(nbr.unknown) + " 개(첫 EID " + std::to_string(nbr.firstUnknown) +
