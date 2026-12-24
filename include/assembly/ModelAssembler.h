@@ -690,6 +690,8 @@ private:
     std::unordered_map<int, std::array<std::string, 2>> orthoNow_;
     std::vector<std::string> variantExtra(int eid) const;
     void inheritVariant(int child, int from);
+    int variantRoot(int eid) const;
+    std::set<int> bareAgain_;   // 옵션 카드였다가 disconnect full 이 옵션을 버리고 같은 번호의 맨 요소로 다시 넣은 것
     void forEachOrtho(const std::function<void(int, const std::array<int, 8>&, const Mesh::ElementVariant&)>& f) const;   // 살아 있는 `_ORTHO` 솔리드
     // op 이 절점을 옮기기 전 `_ORTHO` 요소 코너의 지금 좌표(찍기)와, 옮긴 뒤 그 찍기로 돌리기 — bend · warpage 가 쓴다
     std::unordered_map<int, Vector3D> orthoSnapshot() const;

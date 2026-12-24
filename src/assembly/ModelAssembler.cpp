@@ -922,19 +922,23 @@ bool ModelAssembler::variantInheritRefused(const std::vector<int>& pids, const s
 
 // 요소(주 덱 · 앞 op 이 더한 것)의 덧카드의 지금 값 — 뿌리(주 덱 요소)의 원문에 돌린 A · D(orthoNow_)를 얹는다
 std::vector<std::string> ModelAssembler::variantExtra(int eid) const {
-    const auto up = addedVariantFrom_.find(eid);
-    const auto* v = baseMesh_.variantOf(up != addedVariantFrom_.end() ? up->second : eid);
+    const auto* v = baseMesh_.variantOf(variantRoot(eid));
     if (!v) return {};
     std::vector<std::string> ex = v->extra;
     if (auto o = orthoNow_.find(eid); o != orthoNow_.end() && ex.size() >= 2) std::copy(o->second.begin(), o->second.end(), ex.begin());
     return ex;
 }
 
+// 요소가 지금 받는 변형의 뿌리(주 덱 EID) — 옵션을 버리고 같은 번호의 맨 요소로 다시 들어간 것(bareAgain_)은 0
+int ModelAssembler::variantRoot(int eid) const {
+    const auto up = addedVariantFrom_.find(eid);
+    return up != addedVariantFrom_.end() ? up->second : bareAgain_.count(eid) ? 0 : eid;
+}
+
 // 새 요소 child 가 from(주 덱 요소 · 앞 op 이 더한 요소)의 변형을 물려받는다 — 키워드 · 덧카드는 뿌리의 것, A · D 는 from 의 지금 값(뒤에 옮기면
 //   자식마다 따로 돈다). from 이 변형이 아니면 아무것도 하지 않는다
 void ModelAssembler::inheritVariant(int child, int from) {
-    const auto up = addedVariantFrom_.find(from);
-    const int root = up != addedVariantFrom_.end() ? up->second : from;
+    const int root = variantRoot(from);
     if (!baseMesh_.variantOf(root)) return;
     addedVariantFrom_[child] = root;
     if (child == from) return;
@@ -7916,6 +7920,7 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
                         stays = !removedElementIds_.count(eidx.eidOf[j]) && !leavesOptionBlock(eidx.eidOf[j]);
                     }
                     if (cards > 0 && !stays) {
+                        h20Open = false;   // 앞 블록에서 열어 둔 것 — 남기면 떠나는 카드 앞에서 이 줄을 다시 쓴다
                         blankUntil = j;
                         continue;
                     }
@@ -11821,6 +11826,19 @@ bool ModelAssembler::applyElform(const ElformOperation& op) {
         if (!degree.empty() && op.targetPid <= 0 && op.targetPids.empty() && includeOnlyPartsRefused("elform")) return false;
     }
 
+    // 앞 단계가 1차로 내린 요소를 다시 2차로 올리지 않는다(사용자 결정 F2-2 — 앞 op 이 차수를 바꾼 요소). 셈(shp)은 그 요소를 덱의 원문대로 2차로
+    //   보아 섹션만 2차로 바꿨다 — 1차 카드가 2차 섹션 아래 나갔다(rc 0 · 12-24)
+    {
+        std::vector<int> back;
+        std::set<int> lowered;
+        for (int eid : downgradeElementIds_)
+            if (auto e = baseMesh_.elements.find(eid); e != baseMesh_.elements.end() && !removedElementIds_.count(eid)) lowered.insert(e->second.partId);
+        for (const auto& p : plans)
+            if (p.act != Act::DOWN && lowered.count(p.pid) &&
+                (p.kind == 0 ? targetElform == 16 || targetElform == 17 || targetElform == 23 : p.kind == 1 && (targetElform == 23 || targetElform == 24))) back.push_back(p.pid);
+        if (!back.empty() && chainRefused("elform", back, 0, CK_ALL)) return false;
+    }
+
     // 거절은 고치기 전에 — 1차 ELFORM 을 받는 파트(섹션만 · 내림)에 같은 실행의 앞 op 이 차수를 바꾼 요소가 있으면 rc 1(사용자 결정 F2-2 ·
     //   2026-12-05 — 예전엔 덱의 1차 카드만 보고 섹션만 1차로 바꿔 올린 카드가 1차 섹션 아래 남았다 · quad8 → elform 2 · rc 0). 2차 ELFORM
     //   (솔리드 16 · 17 · 23 / 셸 23 · 24)을 이미 2차인 파트에 주는 것은 섹션만 바꾸고 거절하지 않는다(두 걸음의 「already second-order」 와 같다)
@@ -12334,6 +12352,7 @@ bool ModelAssembler::applyDisconnect(const DisconnectOperation& op) {
             removedElementIds_.insert(eid);
             addedElements_.push_back({eid, ed.pid, newNodeIds, etype, false});
             if (keepVariant) inheritVariant(eid, eid);
+            else bareAgain_.insert(eid);   // 뒤 단계의 자식이 버린 옵션을 되살리지 않는다(12-24)
         }
 
         // ★대상 밖 파트와 나눠 쓰는 섹션이면 대상 파트만 새 SECID 로 옮겨 그 번호를 PERI 로 짓는다(사용자 결정 G2 · 2026-12-06 — 예전엔 원 섹션을
@@ -23907,8 +23926,7 @@ bool ModelAssembler::fixNegativeJacobianElements(const std::vector<int>& pids) {
     // 변형 부모(주 덱 EID · 앞 op 이 더한 요소) 아래 사면체 자식(addedElements_ [before, 끝)) — 자식이 부모의 키워드 · 덧카드를 받는다. 변환 옵션 육면체의 사면체
     // 자식은 `*ELEMENT_SOLID_TET4TOTET10`(같은 일을 하는 사면체의 변환 옵션 · Vol_I *ELEMENT_SOLID Remark 1). Phase 3 · 4 가 같이 쓴다
     auto inheritTets = [&](int parent, size_t before) {
-        const auto up = addedVariantFrom_.find(parent);
-        const auto* v = baseMesh_.variantOf(up != addedVariantFrom_.end() ? up->second : parent);
+        const auto* v = baseMesh_.variantOf(variantRoot(parent));
         if (!v) return;
         const bool conv = v->kw >= 0 && static_cast<size_t>(v->kw) < baseMesh_.variantKeywords.size() &&
                           parseElementKeyword(baseMesh_.variantKeywords[static_cast<size_t>(v->kw)]).conversion;
