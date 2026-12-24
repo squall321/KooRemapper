@@ -1518,6 +1518,10 @@ def scoped(run):
         rc, o, _ = run(base + mat(6) + rows + hard(7) + hard(8))
         got = (o.of("*DEFINE_TABLE") or o.of("*DEFINE_TABLE_2D") or [[f10(0)]])[0]
         check("★표의 SFA · OFFA 를 값에 셈해 넣는다 — %s" % name, [[float(x) for x in cells(l, 20) if x.strip()] for l in got[1:]] == want and [float(x or 0) for x in cells(got[0], 10)[:3]] == [6, 1, 0] and run.cls(rows[0]) == "exact" and "SFA 2. · OFFA 5." in run.why(rows[0]).replace("SFA 1.", "SFA 2."), (got, run.why(rows[0])))
+    for name, sfa, offa, value in (("SFA", "&nope", 5.0, 100), ("OFFA", 2.0, "&nope", 100), ("값", 2.0, 5.0, "&nope")):
+        rc, o, _ = run(base + mat(6) + UNSOLVED + ["*DEFINE_TABLE_2D", f10(6, sfa, offa), "%20g%20d" % (0, 7), "%20s%20d" % (value, 8)] + hard(7) + hard(8))
+        check("★%s 의 변수를 풀지 못한 표 — 값을 건드리지 않고 셈하지 못했다고 말한다" % name, o.of("*DEFINE_TABLE_2D")[0][1:] == ["%20g%20d" % (0, 7), "%20s%20d" % (value, 8)] and run.cls("*DEFINE_TABLE_2D") == "dropped" and
+              "표의 SFA · OFFA 를 값에 셈해 넣지 못했다" in run.why("*DEFINE_TABLE_2D"), (o.of("*DEFINE_TABLE_2D"), run.why("*DEFINE_TABLE_2D")))
     rc, o, _ = run(base + mat(6) + ["*DEFINE_TABLE_2D", f10(6, -1.0), "%20g%20d" % (0, 7), "%20g%20d" % (100, 8)] + hard(7) + hard(8))
     check("★SFA 가 음수인 표는 못 옮김으로 말한다", run.cls("*DEFINE_TABLE_2D") == "dropped" and "거꾸로" in run.why("*DEFINE_TABLE_2D"), run.why("*DEFINE_TABLE_2D"))
 
@@ -2025,7 +2029,7 @@ def named_away(run):
                             ("POINT 뒤에 TRANSL", AXIS + [T("TRANSL", 5.0), T("ROTATE", 1, 2, 90.0)], [(0, 0, .5, 5, 0, 0, 90)]),
                             ("앞에 SCALE(빈 칸은 1)", [P(1, 1.0, 1.0, 0.0), P(2, 1.0, 1.0, 1.0), T("SCALE", 2.0, 0.0, 3.0), T("ROTATE", 1, 2, 90.0)], [(0, 0, .5, 2, 1, 0, 90)]),
                             ("앞에 ROTATE", [P(1, 1.0, 0.0, 0.0), P(2, 1.0, 1.0, 0.0), T("ROTATE", 0.0, 0.0, 1.0, 1.0, 1.0, 0.0, 90.0), T("ROTATE", 1, 2, 30.0)], [(0, 0, .5, 1, 1, 0, 90), (-.5, 0, 0, 2, 1, 0, 30)]),
-                            ("앞에 MIRROR", [P(1, 3.0, 0.0, 0.0), P(2, 4.0, 0.0, 0.0), T("MIRROR", 2.0, 0.0, 0.0, 3.0), T("ROTATE", 1, 2, 30.0)], [(-.5, 0, 0, 1, 0, 0, 30)]),
+                            ("앞에 MIRROR", [P(1, 3.0, 0.0, 0.0), P(2, 4.0, 0.0, 0.0), T("MIRROR", 2.0, 1.0, 0.0, 3.0, 1.0), T("ROTATE", 1, 2, 30.0)], [(-.5, 0, 0, 1, 0, 0, 30)]),
                             ("축을 바로 적은 ROTATE 도(앞 두 칸을 POINT 번호로 읽는다)", AXIS + [T("ROTATE", 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 30.0), T("ROTATE", 1, 2, 40.0)], [(.5, 0, 0, 0, 0, 0, 30), (0, -.25, .4330127, 0, 0, 0, 40)])):
         rc, o, _ = run(BASE + held + shift(*ops) + ["*NODE_TRANSFORM", f10(4, 3)])
         got = [tuple(float(r[k:k + 10]) for k in range(10, 80, 10)) for r in (o.of("*DEFINE_TRANSFORMATION") or [[]])[0] if r.startswith("ROTATE")]

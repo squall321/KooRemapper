@@ -768,7 +768,7 @@ void OrWriter::tables(Ledger& led) {
             const std::string scale = "표의 SFA " + real(sfa) + " · OFFA " + real(offa);
             bool open = unread(head, 1) || unread(head, 2);
             for (size_t r = 1; r < rows.size(); ++r) open = open || unread(cardcut::cut(L()[rows[r]], 20).f, 0);
-            if (open || sfa < 0) led.mark(static_cast<int>(b), Cls::Dropped, scale + (open ? " 를 값에 셈해 넣지 못했다(풀지 못한 변수가 있다)" : " 를 값에 셈해 넣지 않았다(값의 차례가 거꾸로 된다)") + " — 재질은 배율 전의 값으로 읽는다");
+            if (open || sfa < 0) led.mark(static_cast<int>(b), Cls::Dropped, (open ? "표의 SFA · OFFA 를 값에 셈해 넣지 못했다(풀지 못한 변수가 있다)" : scale + " 를 값에 셈해 넣지 않았다(값의 차례가 거꾸로 된다)") + " — 재질은 배율 전의 값으로 읽는다");
             else {
                 for (size_t r = 1; r < rows.size(); ++r) lineOf(b, rows[r]) = kw_setField(L()[rows[r]], 0, 20, real(sfa * (realOf(cardcut::cut(L()[rows[r]], 20).f, 0) + offa)));
                 setCell(b, rows[0], 1, "1.0");

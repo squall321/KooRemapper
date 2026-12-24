@@ -49,7 +49,7 @@ inline std::string i10(long long v) {
 }
 // 쓰지 않는 새 번호 — 가장 큰 번호의 다음. 그것이 정수의 끝이면 비어 있는 가장 작은 번호(다음 번호가 음수로 넘쳐 starter 가 멈췄다 — 오류 200023)
 template <class T> T fresh(std::set<T>& used) {
-    T id = used.empty() ? 0 : std::max<T>(0, *used.rbegin());
+    T id = used.empty() ? 0 : *used.rbegin();
     if (id < std::numeric_limits<int>::max()) ++id;
     else for (id = 1; used.count(id);) ++id;
     used.insert(id);
