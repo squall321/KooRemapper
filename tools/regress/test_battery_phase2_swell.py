@@ -14,6 +14,8 @@
   P-5 ★termination_time 0 · 음수는 rc 1 · 덱 없음 · 까닭 — 온도로 부풀리지 않는 덱은 전처럼 받는다
   P-6 ★batch phases [1, 2] · 사슬 아님 — 뒤 판이 스스로 부풀고 누른다 · 지은 덱은 info --strict rc 0
   P-7 ★assemble — 번호가 겹쳐도 얹힌다(예전엔 두께 셸 변형률 카드를 몰라 rc 1) · 기존 덱의 ENDTIM 이 짧으면 부풂이나 압입이 어디서 멈추는지 [WARN]
+  P-8 ★assemble — ENDTIM 이 압입 곡선보다 길면 · 열 해석을 켠 덱이면(기존 덱이든 앞뒤의 battery 든) [WARN] · 종류가 다른 온도 하중은 함께 쓸 수 없다고 말한다
+  P-9 ★유지 점은 덱에 적힌 ENDTIM 까지 간다(ENDTIM 칸은 다섯 자리라 적은 시간보다 클 수 있다) · ramp_time 이 0 이하거나 너무 짧으면 rc 1
 
 usage: test_battery_phase2_swell.py <KooRemapper 바이너리>
 """
@@ -48,6 +50,22 @@ def press(text):
         return None
     lcid = int(m[0][0][30:40])
     return [[(float(p[:20]), float(p[20:40])) for p in d[2:]] for k, d in C if k == "*DEFINE_CURVE_TITLE" and int(d[1][:10]) == lcid][0]
+
+
+def applied(text, mode):
+    """온도 하중은 모든 절점 · 1 배, 압입은 압입자 절점 세트를 누르는 방향으로 처음부터(BIRTH 0) 변위로(VAD 2), 전극 재질은 *MAT_ELASTIC"""
+    C = cards(text)
+    load = [d for k, d in C if k == "*LOAD_THERMAL_VARIABLE"]
+    mot = [[f for f in (d[0][i:i + 10] for i in range(0, 80, 10))] for k, d in C if k == "*BOUNDARY_PRESCRIBED_MOTION_SET"]
+    sets = {int(d[1][:10]): d for k, d in C if k == "*SET_NODE_LIST_TITLE"}
+    part = {d[0].strip(): (int(d[1][:10]), int(d[1][20:30])) for k, d in C if k == "*PART"}
+    held = {int(x) for l in sets.get(int(mot[0][0]), ["", ""])[2:] for x in (l[i:i + 10] for i in range(0, len(l.rstrip()), 10)) if x.strip() and int(x)} if mot else set()
+    body = {int(x) for k, d in C if k == "*ELEMENT_SOLID" for l in d if int(l[8:16]) == part["Impactor"][0] for x in (l[i:i + 8] for i in range(16, 80, 8)) if x.strip()}
+    mats = {int(d[k.endswith("_TITLE")][:10]): k for k, d in C if k.startswith("*MAT_") and not k.startswith("*MAT_ADD")}
+    elec = {mats.get(m) for n, (_, m) in part.items() if "Cathode" in n or "Anode" in n}
+    return (len(load) == 1 and [int(load[0][0][i:i + 10]) for i in (0, 10, 20)] == [0, 0, 0] and [float(load[0][1][i:i + 10]) for i in (0, 10)] == [1, 0]
+            and len(mot) == 1 and int(mot[0][1]) == {"dent": 3, "side": 1}[mode] and int(mot[0][2]) == 2 and float(mot[0][4]) == 1 and float(mot[0][7]) == 0
+            and body and held == body and elec and all((k or "").startswith("*MAT_ELASTIC") for k in elec)), (load, mot, len(held), len(body), elec)
 
 
 def endtim(text):
@@ -115,6 +133,9 @@ def main():
                     p, w = press(t), warned(out)
                     ok = (rc == 0 and ramped(thermal(t), T) and presses(p, T / 2, ramp, -.6 if "displacement" in keys else -1.1, T, keeps) and endtim(t) == [T]
                           and solution(t) == ([0], 0) and "*INITIAL_STRAIN_" not in t and len(w) == (times is not None) and (not w or times in w[0] and "termination_time" in w[0]))
+                    if ok and not keys:
+                        good, why = applied(t, mode)
+                        check("P-1 ★%s · %s — 온도는 모든 절점에 · 압입은 압입자 절점에 · 전극은 탄성" % (kind, mode), good, why)
                     check("P-1 ★%s · %s · %s" % (kind, mode, " ".join(keys.split()) or "기본(압입 0.005 초 · 해석 0.005 초)"), ok, (rc, thermal(t), p, endtim(t), solution(t), w, out[-200:]))
 
         print("[P-2 팽창 카드]")
@@ -174,6 +195,39 @@ def main():
                 rc, t, w, out = asm(end)
                 check("P-7 ★%s · 기존 덱의 ENDTIM %g — %s" % (kind, end, " ".join(want) or "말이 없다"), rc == 0 and len(w) == bool(want) and all(x in w[0] for x in want + ["termination_time"] if want), (rc, w))
             check("P-7 %s · phase 1 은 말이 없다" % kind, asm(.0025, "phase: 1\n")[2] == [])
+
+        print("[P-8 assemble — 긴 ENDTIM · 열 해석]")
+        TH = "*CONTROL_SOLUTION\n%10d\n"
+
+        def asm8(host, batts):
+            files = [("h.k", HOST + host + "*END\n")] + [("b%d.yaml" % i, cfg("stacked", k).replace("output: o\n", "output: o%d\n" % i)) for i, k in enumerate(batts)]
+            ops = "".join("  - type: battery\n    config: b%d.yaml\n    use_include: false\n" % i for i in range(len(batts)))
+            rc, k, out = run("", "assemble", files + [("a.yaml", "base_model: h.k\noutput: m.k\noperations:\n" + ops)])
+            return rc, [l for l in out.split("\n") if "[WARN] [battery]" in l]
+        P2, OFF, P1 = "phase: 2\ntermination_time: 0.01\n", "phase: 2\ntermination_time: 0.01\nswelling:\n  enabled: false\n", "phase: 1\n"
+        END = "*CONTROL_TERMINATION\n%10s\n"
+        for name, host, batts, want in (
+                ("ENDTIM 0.02 · phase 2", END % .02, [P2], [("압입자", "0.02", "0.01")]), ("ENDTIM 0.02 · phase 1", END % .02, [P1], [("압입자", "0.02", "0.005")]),
+                ("ENDTIM 0.01 · phase 2", END % .01, [P2], []), ("ENDTIM 0.02 · phase 2 · hold: false", END % .02, [P2 + "hold: false\n"], []),
+                ("ENDTIM 0.02 · phase 2 · no_impactor", END % .02, [P2 + "no_impactor: true\n"], []),
+                ("SOLN 2 인 기존 덱", TH % 2, [P2], [("*CONTROL_SOLUTION", "열 해석", "33-151")]), ("SOLN 0 인 기존 덱", TH % 0, [P2], []), ("SOLN 2 인 기존 덱 · phase 1", TH % 2, [P1], []),
+                ("열 해석을 켜는 battery 가 앞", "", [OFF, P2], [("*CONTROL_SOLUTION", "앞 battery", "33-151")]), ("열 해석을 켜는 battery 가 뒤", "", [P2, OFF], [("*CONTROL_SOLUTION", "앞 battery", "33-151")]),
+                ("*LOAD_THERMAL_CONSTANT 가 있는 기존 덱", "*LOAD_THERMAL_CONSTANT\n%10d\n%10s\n" % (0, "25.0"), [P2], [("*LOAD_THERMAL_CONSTANT", "종류", "33-151")]),
+                ("*LOAD_THERMAL_VARIABLE 이 있는 기존 덱", "*LOAD_THERMAL_VARIABLE\n%10d\n%10s%10s%10d\n" % (0, "1.0", "0.0", 9904), [P2], [("*LOAD_THERMAL_VARIABLE", "겹친")])):
+            rc, w = asm8(host, batts)
+            check("P-8 ★%s — %s" % (name, "[WARN] 한 줄" if want else "말이 없다"), rc == 0 and len(w) == len(want) and all(x in l for l, ws in zip(w, want) for x in ws), (rc, w))
+
+        print("[P-9 유지 점 · ramp_time]")
+        for T, ramp in ((.01, .00499995), (.00333336, .005), (.0123456, .006), (.0123454, .006), (.0123456, .0061728), (.005, .0025), (7.77777e-5, 1e-5)):
+            rc, t, out = one("stacked", "phase: 2\ntermination_time: %.10g\nramp_time: %.10g\n" % (T, ramp))
+            p = press(t) or [(0, 0)]
+            check("P-9 ★termination_time %.10g · ramp_time %.10g — 곡선이 ENDTIM 까지 displacement 를 붙든다" % (T, ramp),
+                  rc == 0 and all(b_[0] > a_[0] for a_, b_ in zip(p, p[1:])) and p[-1][0] >= endtim(t)[0] and p[-1][1] == -1.1, (rc, p, endtim(t)))
+        for v in ("0", "-0.001", "1e-10"):
+            rc, k, out = run(cfg("stacked", "phase: 2\ntermination_time: 0.01\nramp_time: %s\n" % v))
+            check("P-9 ★ramp_time %s — rc 1 · 덱 없음 · 까닭" % v, rc == 1 and not k and any("[ERROR]" in l and "ramp_time" in l for l in out.split("\n")), (rc, list(k), out[-300:]))
+        for keys in ("mode: bare\n", "no_impactor: true\n"):
+            check("P-9 %s · ramp_time 0 — 압입이 없어 받는다" % keys.strip(), one("stacked", "phase: 2\nramp_time: 0\n" + keys)[0] == 0)
     finally:
         shutil.rmtree(d, ignore_errors=True)
     print("\n%s — %d 항" % ("ALL PASS" if not FAILS else "FAIL %d" % len(FAILS), N[0]))

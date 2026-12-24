@@ -408,6 +408,9 @@ inline bool batterySwellsByTemperature(const BatteryConfig& c) {
     return c.swelling.enabled && (c.mode == "swell" || (c.phase == 2 && !c.useDynain));
 }
 
+// 열-구조 연성 해석(*CONTROL_SOLUTION 2)을 켜는 덱인가 — 온도로 부풀리지 않는 phase 2
+inline bool batteryCouplesThermal(const BatteryConfig& c) { return c.phase == 2 && !batterySwellsByTemperature(c); }
+
 // 해석 끝 시간(ENDTIM)과 그것을 적는 설정 키 — bare · swell 은 dr_endtim, dent · side 는 termination_time
 inline bool batteryUsesDrEndtim(const BatteryConfig& c) { return c.mode == "bare" || c.mode == "swell"; }
 inline double batteryEndTime(const BatteryConfig& c) { return batteryUsesDrEndtim(c) ? c.drEndtim : c.terminationTime; }

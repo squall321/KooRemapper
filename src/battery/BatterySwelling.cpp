@@ -28,7 +28,7 @@ int countSwellElements(const std::string& deckText, const std::vector<int>& pids
 // writeSwellingThermal
 //
 // Drives intercalation swelling via thermal expansion mechanism:
-//   *MAT_ADD_THERMAL_EXPANSION  alpha = CTE * SOC  (per electrode PID, z-only)
+//   *MAT_ADD_THERMAL_EXPANSION  alpha = CTE * SOC  (per electrode PID, isotropic)
 //   *LOAD_THERMAL_VARIABLE      T ramps 0 → 1 over the first half of the run (dr_endtim · termination_time), then holds
 //
 // Thermal strain follows the temperature change, so the curve must start at 0.

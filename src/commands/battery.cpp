@@ -542,6 +542,12 @@ static bool buildBatteryDeck(const BatteryConfig& cfg, ConsoleOutput& console, c
             console.error(buf);
             return false;
         }
+        if (batteryBuildsImpactor(cfg) && !(cfg.rampTime > 1e-6 * cfg.terminationTime)) {   // 곡선의 시간은 일곱 자리로 적는다 — 그보다 짧으면 같은 시각이 두 번이다
+            snprintf(buf, sizeof(buf), "[battery] use_dynain 이 아닌 phase: 2 는 ramp_time 이 0 보다 커야 한다(적은 값 %g · termination_time 의 백만 분의 일보다 길게) — 압입 곡선의 시간이 늘지 않는다",
+                     cfg.rampTime);
+            console.error(buf);
+            return false;
+        }
         if (batteryBuildsImpactor(cfg) && batteryPressTime(cfg) < cfg.rampTime) {
             snprintf(buf, sizeof(buf), "[battery] ramp_time %g 이 압입에 쓰는 뒤 절반 %g(termination_time %g)보다 길어 %g 로 줄였다 — 압입이 %.3g 배 빨라진다. 적은 속도로 누르려면 termination_time 을 %g 로 적는다",
                      cfg.rampTime, batteryPressTime(cfg), cfg.terminationTime, batteryPressTime(cfg), cfg.rampTime / batteryPressTime(cfg), 2.0 * cfg.rampTime);

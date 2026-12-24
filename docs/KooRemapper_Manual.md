@@ -6524,7 +6524,8 @@ TET4 는 `*ELEMENT_SOLID` 8절점 칸에 LS-DYNA 규정대로 **N1, N2, N3, N4, 
   2026-12-24 전엔 `phase: 2` 데크에 `*CONTROL_SOLUTION` 2 와 `*CONTROL_THERMAL_*` 이 함께 들어 온도 하중이 쓰이지 않았다.
 - `assemble` 의 `battery` 는 온도를 battery 설정의 해석 끝 시간으로 올리고, 그 하중은 기존 데크의 절점까지 모두에 건다(팽창 계수는 전극 파트에만 있다). 기존 데크의
   `ENDTIM` 이 부풂이나 압입이 끝나는 시간보다 짧으면 `[WARN]` 으로 몇 배에서 멈추는지 말한다. 데크에 온도 하중(`*LOAD_THERMAL_*` — 앞에서 얹은 battery 의 것도)이
-  이미 있으면 겹친다고 `[WARN]` 으로 말한다. 회귀 `test_battery_swell_ramp.py`.
+  이미 있으면 겹친다고(종류가 다르면 함께 쓸 수 없다고 — Vol_I 33-151) `[WARN]` 으로 말한다. 덱이 열 해석을 켜면(`*CONTROL_SOLUTION` 1 · 2 — 앞뒤에 얹은 battery 의 것도) 온도 하중이
+  무시된다고, `ENDTIM` 이 압입 곡선보다 길면 그 뒤로 압입자가 처음 자리로 돌아간다고 `[WARN]` 으로 말한다. 회귀 `test_battery_swell_ramp.py` · `test_battery_phase2_swell.py`.
 
 **`phase: 2` 는 부풀린 다음 누른다(2026-12-24 · 사용자 결정).** `use_dynain` 이 아닌 `phase: 2` 데크는 `mode` 와 상관없이 위와 같은 온도 하중으로 부풀린다. `dent` · `side` 는
 `termination_time` 의 앞 절반에 부풀고, 압입자는 그동안 제자리에 붙들려 있다가 뒤 절반에 누른다. 전엔 0 초부터 눌렀고 부풂은 `*INITIAL_STRAIN_*` 카드뿐이었다. LS-DYNA 는 이 카드를
@@ -6532,9 +6533,12 @@ TET4 는 `*ELEMENT_SOLID` 8절점 칸에 LS-DYNA 규정대로 **N1, N2, N3, N4, 
 
 - `ramp_time` 이 뒤 절반에 들어가면 그대로 지킨다. 길면 뒤 절반에 맞춰 줄이고 `[WARN]` 으로 몇 배 빨라지는지 말한다. 기본값(`ramp_time` · `termination_time` 모두 0.005 초)이
   그렇다. 적은 속도로 누르려면 `termination_time` 을 `ramp_time` 의 두 배 이상으로 적는다.
-- `displacement` 는 전처럼 압입자의 처음 자리에서 잰다. 부풂이 `plate_gap` 보다 크면 압입을 시작하기 전에 셀이 압입자에 닿는다.
+- `displacement` 는 전처럼 압입자의 처음 자리에서 잰다. 셀과 압입자의 처음 틈보다 많이 부풀면 압입을 시작하기 전에 닿는다. 그 틈은 `indenter.offset` 으로
+  바꾼다. `ramp_time` 이 0 이하면 데크를 쓰지 않고 종료 코드 1 이다.
+- 팽창은 세 방향 모두 같다(`*MAT_ADD_THERMAL_EXPANSION` · 전극이 등방 탄성이라 방향마다 다르게 줄 수 없다 — Vol_II 2-139). 전의 `*INITIAL_STRAIN_*` 은 두께 방향 값만 적었다.
 - `bare` 는 외압과 온도가 `dr_endtim` 의 앞 절반에 함께 오른다. `swell` 은 `phase: 1` 의 `swell` 과 같다.
-- `use_dynain: true` 인 `phase: 2` 와 `swelling.enabled: false` 인 `phase: 2` 는 전과 같다. 0 초부터 누르고 열-구조 연성 해석(`*CONTROL_SOLUTION` 2)을 켠다.
+- `use_dynain: true` 인 `phase: 2`(`mode: swell` 은 빼고 — 온도 하중으로 부푼다)와 `swelling.enabled: false` 인 `phase: 2` 는 전과 같다. 0 초부터 누르고 열-구조 연성
+  해석(`*CONTROL_SOLUTION` 2)을 켠다.
 - `assemble` 에 얹은 기본 전극(두께 셸)의 `phase: 2` 는 전엔 종료 코드 1 이었다(번호를 옮기는 규칙이 `*INITIAL_STRAIN_TSHELL` 을 몰랐다). 이제 얹힌다.
   회귀 `test_battery_phase2_swell.py`.
 
@@ -6563,7 +6567,7 @@ KooRemapper battery <config.yaml>
 | `pouch_expand_ratio` | (stacked) 파우치의 처음 두 축 인장 변형률. `*INITIAL_STRESS_SHELL` 을 두께 점 다섯마다 T(-1 ~ 1) · SIGXX · SIGYY … 차례로 쓴다(Vol_I 28-95 · 2026-12-23 고침 — 전엔 T 칸을 빼고 적어 한 칸씩 밀린 한 방향 응력으로 읽혔다). 회귀 `test_added_card_fields.py` |
 | `swelling.enabled` | 스웰링 카드를 쓸지 — 생략하면 `phase: 2` · `mode: swell` 덱에서 켠다(예전과 같다). **적으면 그 값이 이긴다**(2026-12-03 · 사용자 결정 「모두 읽게 고친다」): `false` 면 `mode: swell` · `phase: 2` 덱에 열팽창 카드(`*MAT_ADD_THERMAL_EXPANSION` · `*LOAD_THERMAL_*`)를 쓰지 않고, `phase: 2` 의 압입은 0 초부터 건다. `true` 는 스웰링 덱(`phase: 2` · `mode: swell` — batch 면 그 조합)에서만 쓰이고, 그런 덱이 하나도 없는 설정이면 경고 한 줄. 전엔 이 키를 읽지 않아(D12 경고 「모르는 키 enabled」 만) `false` 를 적어도 늘 켰다 |
 | `swelling.soc` / `.nmc_cte` / `.graphite_cte` | SOC · 양극 / 음극 팽창률. 온도로 부풀리는 덱(`mode: swell` · `use_dynain` 이 아닌 `phase: 2`)의 양극 · 음극 파트마다 `*MAT_ADD_THERMAL_EXPANSION` 의 계수를 팽창률 × SOC 로 적는다(적층 · 권취가 같다). 2026-12-24 전의 `phase: 2` 는 요소마다 `*INITIAL_STRAIN_*` 을 썼다 |
-| `dr_endtim` | `swell` · `bare` 데크의 끝 시간(`*CONTROL_TERMINATION` 의 `ENDTIM` · 기본 100.0). `bare` 의 외압과 `swell` 의 온도는 이 시간의 절반까지 오르고 그 뒤로 그대로다. `swell` 에서는 0 보다 커야 한다 |
+| `dr_endtim` | `swell` · `bare` 데크의 끝 시간(`*CONTROL_TERMINATION` 의 `ENDTIM` · 기본 100.0). `bare` 의 외압과 `swell` 의 온도는 이 시간의 절반까지 오르고 그 뒤로 그대로다. `swell` 과, `use_dynain` 이 아닌 `phase: 2` 의 `bare` 에서는 0 보다 커야 한다 |
 | `termination_time` / `ramp_time` / `displacement` / `hold` | `dent` · `side` 데크의 끝 시간(기본 0.005) · 압입에 걸리는 시간(기본 0.005) · 압입량(기본 −1.1 mm) · 다 누른 뒤 붙들지(기본 `true`). `use_dynain` 이 아닌 `phase: 2` 는 `termination_time` 의 뒤 절반에 누른다(위 글) |
 | `dr_tolerance` / `dr_factor` / `dr_nrcyck` | `*CONTROL_DYNAMIC_RELAXATION` 의 `DRTOL` · `DRFCTR` · `NRCYCK` 칸에 적는다. 카드의 `IDRFLG` 가 0 이라 해석에는 쓰이지 않는다 |
 | `tabs.width` / `.height` / `.pos_x_center` / `.neg_x_center` | 탭 폭 · 높이 · X 중심 [mm] — 기본 중심 17.5 · 52.5 는 폭 70 셀 기준. (stacked) 탭이 셀(0~`cell_width`)과 겹치지 않으면 종료 코드 1(`no_pcm` 이면 탭을 짓지 않는다 · 2026-11-08 전엔 덱에 없는 절점을 가리키고 종료 코드 0). 셀 끝을 넘으면 셀 안 격자 열로 좁혀 짓고 `[WARN]` 이 지은 범위를 댄다(2026-11-22 — 전엔 말없이 좁혔다) |

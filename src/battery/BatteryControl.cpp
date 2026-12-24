@@ -2,7 +2,9 @@
 #include "BatteryWriter.h"
 #include "BatteryIds.h"
 #include <ostream>
+#include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <vector>
 #include <utility>
 #include <cmath>
@@ -96,7 +98,7 @@ void writeControlCards(std::ostream& out, const BatteryConfig& cfg) {
         << fldG(1.5) << fldG(0.06) << iField(1) << "\n";
 
     // Phase 2 additional thermal control — 온도 하중으로 부풀리는 판은 빼고(2026-12-24). 열 해석을 켜면(SOLN 2) *LOAD_THERMAL_* 이 무시된다(Vol_I 33-151)
-    if (cfg.phase == 2 && !batterySwellsByTemperature(cfg)) {
+    if (batteryCouplesThermal(cfg)) {
         out << "*CONTROL_SOLUTION\n"
             << "$#  soln      nlq    isnan    lcint\n"
             << iField(2) << iField(0) << iField(0) << iField(0) << "\n";
@@ -225,9 +227,11 @@ void writeCurves(std::ostream& out, const BatteryConfig& cfg) {
         pts.push_back({0.0,        0.0});
         if (tStart > 0.0) pts.push_back({tStart, 0.0});
         pts.push_back({tRamp,      disp});
-        // 곡선은 끝점 뒤에서 0 이다(Vol_I 17-100 비고 5) — 부풀리는 덱은 남는 시간이 조금이라도 있으면 유지 점을 적는다(1.00001 — 곡선 줄은 일곱 자리라
-        //   그보다 가까우면 같은 시각이 두 번 적힌다)
-        if (cfg.hold && tEnd > tRamp * (tStart > 0.0 ? 1.00001 : 1.1)) {
+        // 곡선은 끝점 뒤에서 0 이다(Vol_I 17-100 비고 5) — 부풀리는 덱은 적힌 ENDTIM 이 적힌 끝점보다 뒤면 유지 점을 적는다. 적힌 수로 견준다 —
+        //   ENDTIM 칸은 다섯 자리라 적은 시간보다 뒤일 수 있고, 곡선 줄은 일곱 자리라 그보다 가까우면 같은 시각이 두 번 적힌다
+        auto written = [](const char* fmt, double v) { char b[40]; snprintf(b, sizeof(b), fmt, v); return std::atof(b); };
+        if (tStart > 0.0) tEnd = std::max(tEnd, written("%.4E", tEnd));
+        if (cfg.hold && (tStart > 0.0 ? written("%.6E", tEnd) > written("%.6E", tRamp) : tEnd > tRamp * 1.1)) {
             pts.push_back({tEnd, disp});  // hold at peak
         }
         writeDefineCurve(out, LCID_INDENT_DISP, "Indenter_Displacement", pts);
