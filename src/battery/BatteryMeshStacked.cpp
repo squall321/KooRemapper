@@ -1389,36 +1389,17 @@ public:
             }
         }
 
+        auto writePouchSegments = [&]() {
+            std::vector<std::array<int, 4>> segs;
+            for (const auto& s : pouchSegments) segs.push_back({s.n1, s.n2, s.n3, s.n4});
+            writeOutwardSegments(out, segs, [&](int nid) { return nodePos[nid - 1]; });
+        };
+
         // AIRBAG_LINEAR_FLUID (airbag_fill mode)
         if (cfg.airbagFill && !pouchSegments.empty()) {
             int SID_AIRBAG = SID_SEG_AIRBAG;  // 504
             double bulk = cfg.matElyte.bulkStacked;
             double rho  = cfg.matElyte.rho;
-
-            // Per-segment inward-normal fix for airbag:
-            // LS-DYNA AIRBAG segments must have normals pointing INTO the gas cavity.
-            // The top panel and bottom panel have the same node winding → same +z normal
-            // direction, but only one side can be "inward". Fix each segment individually
-            // by checking if its normal points toward the cavity centroid.
-            auto& np = nodePos;
-
-            // Compute centroid of all pouch boundary nodes
-            double cxSum=0, cySum=0, czSum=0;
-            int nPts=0;
-            {
-                std::unordered_set<int> seen;
-                for (const auto& s : pouchSegments) {
-                    for (int nid : {s.n1, s.n2, s.n3, s.n4}) {
-                        if (seen.insert(nid).second) {
-                            cxSum += np[nid-1].x;
-                            cySum += np[nid-1].y;
-                            czSum += np[nid-1].z;
-                            ++nPts;
-                        }
-                    }
-                }
-            }
-            Vec3 cav = {cxSum/nPts, cySum/nPts, czSum/nPts};
 
             writeComment(out, "AIRBAG_LINEAR_FLUID (Electrolyte Cavity)");
             out << "*SET_SEGMENT_TITLE\n"
@@ -1428,27 +1409,7 @@ public:
                 "%10d%10.1f%10.1f%10.1f%10.1f\n",
                 SID_AIRBAG, 0.0, 0.0, 0.0, 0.0);
             out << buf;
-            for (const auto& s : pouchSegments) {
-                // Segment quad normal via diagonal cross product
-                const Vec3& p1=np[s.n1-1]; const Vec3& p2=np[s.n2-1];
-                const Vec3& p3=np[s.n3-1]; const Vec3& p4=np[s.n4-1];
-                double d1x=p3.x-p1.x, d1y=p3.y-p1.y, d1z=p3.z-p1.z;
-                double d2x=p4.x-p2.x, d2y=p4.y-p2.y, d2z=p4.z-p2.z;
-                double snx=d1y*d2z-d1z*d2y, sny=d1z*d2x-d1x*d2z, snz=d1x*d2y-d1y*d2x;
-                // Vector from segment centroid toward cavity centroid (inward direction)
-                double scx=(p1.x+p2.x+p3.x+p4.x)*0.25;
-                double scy=(p1.y+p2.y+p3.y+p4.y)*0.25;
-                double scz=(p1.z+p2.z+p3.z+p4.z)*0.25;
-                double dot = snx*(cav.x-scx) + sny*(cav.y-scy) + snz*(cav.z-scz);
-                // If normal points outward (dot < 0), reverse node order
-                if (dot < 0)
-                    std::snprintf(buf, sizeof(buf),
-                        "%10d%10d%10d%10d\n", s.n1, s.n4, s.n3, s.n2);
-                else
-                    std::snprintf(buf, sizeof(buf),
-                        "%10d%10d%10d%10d\n", s.n1, s.n2, s.n3, s.n4);
-                out << buf;
-            }
+            writePouchSegments();
 
             out << "*AIRBAG_LINEAR_FLUID\n"
                 << "$#     sid    sidtyp      rbid      vsca      psca"
@@ -1467,30 +1428,9 @@ public:
         // Bare mode: SET_SEGMENT_TITLE for external pressure (SID_SEG_POUCH_LOAD=503)
         if (cfg.mode == "bare" && !pouchSegments.empty()) {
             writeComment(out, "Pouch Segment Set (bare mode external pressure)");
-            char buf[128];
-
-            // Compute signed volume for normal direction check
-            double signedVol = 0.0;
-            for (const auto& s : pouchSegments) {
-                auto tri = [&](int a, int b, int c) {
-                    const Vec3& p1=nodePos[a-1]; const Vec3& p2=nodePos[b-1]; const Vec3& p3=nodePos[c-1];
-                    double cx_=(p2.y-p1.y)*(p3.z-p1.z)-(p2.z-p1.z)*(p3.y-p1.y);
-                    double cy_=(p2.z-p1.z)*(p3.x-p1.x)-(p2.x-p1.x)*(p3.z-p1.z);
-                    double cz_=(p2.x-p1.x)*(p3.y-p1.y)-(p2.y-p1.y)*(p3.x-p1.x);
-                    return p1.x*cx_ + p1.y*cy_ + p1.z*cz_;
-                };
-                signedVol += tri(s.n1,s.n2,s.n3) + tri(s.n1,s.n3,s.n4);
-            }
-            bool flip = (signedVol < 0.0);
-
             out << "*SET_SEGMENT_TITLE\nPouch_Outer_Load\n";
             out << iField(SID_SEG_POUCH_LOAD) << "\n";
-            for (const auto& s : pouchSegments) {
-                int a=s.n1, b=s.n2, c=s.n3, d=s.n4;
-                if (flip) { std::swap(a,b); std::swap(c,d); }
-                std::snprintf(buf,sizeof(buf),"%10d%10d%10d%10d\n",a,b,c,d);
-                out << buf;
-            }
+            writePouchSegments();
         }
     }
 };

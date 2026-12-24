@@ -667,7 +667,7 @@ void WoundMeshGen::buildPouch(double h_outer, double cx, double half_L,
                                double flat_ratio, int /*n_str_out*/, int /*n_arc_out*/,
                                int /*ny*/, double /*dy*/) {
     double buf = cfg_.pouch.rFillet;           // Python: buf = r_pouch_fillet
-    // 모서리 반지름은 셀 두께의 절반을 넘지 못한다(2026-12-24) — 전엔 넘으면(기본 2.0 mm 에서 8 바퀴 이하) 위아래 모서리의 중심이 엇갈려 윗면이
+    // 모서리 반지름은 셀 두께의 절반을 넘지 못한다(2026-12-24) — 전엔 넘으면(기본 2.0 mm 에서 9 바퀴 이하) 위아래 모서리의 중심이 엇갈려 윗면이
     //   솟거나 아랫면에 겹쳤다
     double R   = std::min(buf, h_outer);
     if (R < buf) {
@@ -855,7 +855,7 @@ void WoundMeshGen::buildSideImpactor() {
             double r = R * (double)(ir + 1) / (nRadial + 1);
             if (ir == nRadial) r = R;
             for (int ic = 0; ic < nCirc; ++ic) {
-                double theta = 2.0 * M_PI * ic / nCirc;
+                double theta = M_PI + 2.0 * M_PI * ic / nCirc;   // 첫 절점이 셀(-X)을 본다 — nCirc 가 홀수여도 처음 틈이 적은 값이다
                 double x = impX + r * std::cos(theta);
                 double z = impZ + r * std::sin(theta);
                 int nid = addNode(x, y, z);
@@ -1417,45 +1417,10 @@ void WoundMeshGen::writeEmRandles() {
 void WoundMeshGen::writeAirbag() {
     if (pouchSegs_.empty()) return;
 
-    // Compute signed volume via divergence theorem:
-    //   V_signed = (1/3) * sum( centroid · normal * area )
-    //   For a quad split into 2 triangles.
-    double vSigned = 0.0;
-    auto pos = [&](int nid) -> XYZ {
-        auto it = trackedPos_.find(nid);
-        if (it != trackedPos_.end()) return it->second;
-        return {0.0, 0.0, 0.0};
-    };
-
-    for (auto& q : pouchSegs_) {
-        // Split quad into 2 triangles: (n1,n2,n3) and (n1,n3,n4)
-        auto p1 = pos(q[0]), p2 = pos(q[1]),
-             p3 = pos(q[2]), p4 = pos(q[3]);
-
-        auto triVol = [](const XYZ& a, const XYZ& b, const XYZ& c) -> double {
-            // (1/6) * a · (b × c)
-            double bxc_x = b.y*c.z - b.z*c.y;
-            double bxc_y = b.z*c.x - b.x*c.z;
-            double bxc_z = b.x*c.y - b.y*c.x;
-            return (a.x*bxc_x + a.y*bxc_y + a.z*bxc_z) / 6.0;
-        };
-        vSigned += triVol(p1, p2, p3);
-        vSigned += triVol(p1, p3, p4);
-    }
-
-    // If normals point inward (vSigned < 0), flip quad order
-    bool flip = (vSigned < 0.0);
-
     writeComment(out_, "Airbag Segment Set + Linear Fluid");
     out_ << "*SET_SEGMENT_TITLE\nPouch_Airbag\n";
     out_ << iField(SID_SEG_AIRBAG) << "\n";
-    for (auto& q : pouchSegs_) {
-        int n1 = q[0], n2 = q[1], n3 = q[2], n4 = q[3];
-        if (flip) { std::swap(n1, n2); std::swap(n3, n4); }
-        char buf[80];
-        snprintf(buf, sizeof(buf), "%10d%10d%10d%10d\n", n1, n2, n3, n4);
-        out_ << buf;
-    }
+    writeOutwardSegments(out_, pouchSegs_, [&](int nid) { return trackedPos_.at(nid); });
 
     // AIRBAG_LINEAR_FLUID  (Vol_I Card 1 + Card 3 format)
     // Electrolyte properties (t/mm/s unit system):
@@ -1546,11 +1511,7 @@ void WoundMeshGen::flushSets() {
         writeComment(out_, "Pouch Segment Set (bare mode external pressure)");
         out_ << "*SET_SEGMENT_TITLE\nPouch_Outer_Load\n";
         out_ << iField(SID_SEG_POUCH_LOAD) << "\n";
-        for (auto& q : pouchSegs_) {
-            char buf[80];
-            snprintf(buf, sizeof(buf), "%10d%10d%10d%10d\n", q[0], q[1], q[2], q[3]);
-            out_ << buf;
-        }
+        writeOutwardSegments(out_, pouchSegs_, [&](int nid) { return trackedPos_.at(nid); });
     }
 }
 

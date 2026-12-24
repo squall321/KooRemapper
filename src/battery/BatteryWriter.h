@@ -9,6 +9,8 @@
 
 #include "parser/ElementCardLayout.h"   // realFieldWidth — 칸 폭 정본
 #include "commands/kw_util.h"   // kw_realKeep · kw_realNear — 실수 칸의 값을 지킨다
+#include <array>
+#include <limits>
 #include <ostream>
 #include <string>
 #include <vector>
@@ -58,6 +60,28 @@ inline std::string keepF(double v, const char* fmt) { return kw_realKeep(v, fmt)
 // Write comment header for a section
 inline void writeComment(std::ostream& out, const std::string& text) {
     out << "$\n$ --- " << text << " ---\n$\n";
+}
+
+// 파우치 세그먼트를 모두 바깥을 보게 적는다(2026-12-24) — 압력은 법선의 반대로 누르고(Vol_I 그림 33-12) *AIRBAG 의 세그먼트도 바깥을 봐야 한다(Vol_I
+//   *AIRBAG 비고). 전엔 세트를 통째로만 뒤집거나 안쪽을 보게 적어, 마주 보는 두 면의 압력이 한쪽으로 걸렸다. 파우치는 볼록하다 — 상자의 중심에서 본다
+template <class Pos>
+inline void writeOutwardSegments(std::ostream& out, const std::vector<std::array<int, 4>>& segs, Pos pos) {
+    double lo[3], hi[3];
+    for (int a = 0; a < 3; ++a) { lo[a] = std::numeric_limits<double>::max(); hi[a] = -lo[a]; }
+    for (const auto& s : segs)
+        for (int n : s) {
+            const auto p = pos(n);
+            const double v[3] = {p.x, p.y, p.z};
+            for (int a = 0; a < 3; ++a) { lo[a] = v[a] < lo[a] ? v[a] : lo[a]; hi[a] = v[a] > hi[a] ? v[a] : hi[a]; }
+        }
+    for (auto s : segs) {
+        const auto p1 = pos(s[0]), p2 = pos(s[1]), p3 = pos(s[2]), p4 = pos(s[3]);
+        const double ux = p3.x - p1.x, uy = p3.y - p1.y, uz = p3.z - p1.z, vx = p4.x - p2.x, vy = p4.y - p2.y, vz = p4.z - p2.z;   // 두 대각선
+        const double cx = (p1.x + p2.x + p3.x + p4.x) / 4 - (lo[0] + hi[0]) / 2, cy = (p1.y + p2.y + p3.y + p4.y) / 4 - (lo[1] + hi[1]) / 2,
+                     cz = (p1.z + p2.z + p3.z + p4.z) / 4 - (lo[2] + hi[2]) / 2;
+        if ((uy * vz - uz * vy) * cx + (uz * vx - ux * vz) * cy + (ux * vy - uy * vx) * cz < 0.0) { std::swap(s[0], s[1]); std::swap(s[2], s[3]); }
+        out << iField(s[0]) << iField(s[1]) << iField(s[2]) << iField(s[3]) << "\n";
+    }
 }
 
 // Write a blank keyword separator

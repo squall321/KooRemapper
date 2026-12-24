@@ -428,7 +428,7 @@ def t_battery():
     check("battery sofscl_base 1e-5 — Card A 의 SOFSCL 이 0 이 아니다(예전 0.0000 = 기본 0.1)", len(self_) > 4 and same(num(self_[4], 1), 1e-5, 1e-6), self_[:6])
     sw = [l for b in re.findall(r"(?ms)^\*MAT_ADD_THERMAL_EXPANSION\n(.*?)(?=^\*)", t) for l in b.splitlines() if not l.startswith("$")]
     check("battery nmc_cte 2e-4 — 열팽창 MULT 이 2e-4", any(same(num(l, 2), 2e-4, 1e-6) for l in sw), sw[:4])
-    # 접촉 카드를 짓는 자리가 넷(적층 · 권취 × 압입 · 자기) — dent 덱마다 카드 3 의 SST · MST 와 Card A 의 SOFSCL 을 본다. bare 는 바깥 압력(음의 SF)
+    # 접촉 카드를 짓는 자리가 넷(적층 · 권취 × 압입 · 자기) — dent 덱마다 카드 3 의 SST · MST 와 Card A 의 SOFSCL 을 본다. bare 는 바깥 압력(SF — 2026-12-24 부터 양의 값이 안으로 누른다)
     wound = open(os.path.join(REPO, "examples", "battery", "swell", "wound", "wound_swell_small.yaml"), encoding="utf-8").read()
     wound = re.sub(r"(?m)^output:.*$", "output: b", wound).replace("tier: 0", "tier: -1")
     dent0 = lambda y: re.sub(r"(?m)^mode:.*$", "mode: dent", y).replace("no_pcm:          true", "no_pcm:          true\nground_plate:\n  gap: 0.05")
@@ -439,12 +439,12 @@ def t_battery():
         for kw, s in (("*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE_ID", 2e-5), ("*CONTACT_AUTOMATIC_SINGLE_SURFACE_ID", 3e-5)):
             c = cards(td, kw)
             check("battery %s dent %s — SST · MST %g · SOFSCL 1e-5" % (name, kw[19:], s), len(c) > 4 and num(c[3], 2) == s and num(c[3], 3) == s and num(c[4], 1) == 1e-5, c[:5])
-    for v, want in (("0.00002", -2e-5), ("0.1", None)):
+    for v, want in (("0.00002", 2e-5), ("0.1", None)):
         tb = go(re.sub(r"(?m)^mode:.*$", "mode: bare\nexternal_pressure: " + v, src))
         if want is None:
-            has("평범한 값 battery 바깥 압력 0.1 — 예전 글자 그대로", tb, next((l for l in (tb or "").splitlines() if l[20:30] == "   -0.1000"), "(없음)"))
+            has("평범한 값 battery 바깥 압력 0.1 — 네 자리 글자 그대로", tb, next((l for l in (tb or "").splitlines() if l[20:30] == "    0.1000"), "(없음)"))
         else:
-            expect("battery bare external_pressure 2e-5 — SF -2e-5(예전 -0.0000 = 기본 1.0)", tb, "*LOAD_SEGMENT_SET", 0, {2: want, 3: 0})
+            expect("battery bare external_pressure 2e-5 — SF 2e-5(예전 0.0000 = 기본 1.0)", tb, "*LOAD_SEGMENT_SET", 0, {2: want, 3: 0})
     t2 = go(src.replace("nmc_cte:      0.04 ", "nmc_cte:      0.00000025 ").replace("graphite_cte: 0.10", "graphite_cte: 0.0000035"))
     sw = [l for b in re.findall(r"(?ms)^\*MAT_ADD_THERMAL_EXPANSION\n(.*?)(?=^\*)", t2 or "") for l in b.splitlines() if not l.startswith("$")]
     check("battery nmc_cte 2.5e-7 — 열팽창 MULT 이 2.5e-7(예전 0.000000)", any(same(num(l, 2), 2.5e-7, 1e-6) for l in sw), sw[:4])

@@ -116,13 +116,14 @@ void writeBoundaryCards(std::ostream& out, const BatteryConfig& cfg) {
         out << buf;
 
         if (cfg.mode == "bare") {
-            // External pressure on pouch outer surface
+            // External pressure on pouch outer surface — 세그먼트가 바깥을 보므로 양의 값이 안으로 누른다(Vol_I 그림 33-12 · 2026-12-24 — 전엔 음의
+            //   값이라 바깥으로 당겼다)
             out << "$\n$ External pressure on pouch (LOAD_SEGMENT_SET)\n"
                 << "*LOAD_SEGMENT_SET\n"
                 << "$#    sid      lcid        sf        at        dt      ramp      stype     tmid\n";
             snprintf(buf, sizeof(buf), "%10d%10d%s%10.3f%10.4E%10d%10d%10d\n",
                      SID_SEG_POUCH_LOAD, LCID_INDENT_DISP,
-                     keepF(-cfg.externalPressure, "%10.4f").c_str(),
+                     keepF(cfg.externalPressure, "%10.4f").c_str(),
                      0.0, 0.0, 0, 0, 0);
             out << buf;
         }
