@@ -212,7 +212,7 @@ async def test_parts_of_beams_are_named():
         for p in m["modelmeta"]["modeling_recipe"]["parts"]:
             p["deck"]["section"] = "beam" if p["pid"] in beams else "solid"
     r = compare(a, b)
-    assert r["verdict"] == "ok" and [(c["code"], c["pids"]) for c in r["checks"]] == [("line_part", [50]), ("line_part", [60]), ("empty_part", [61])]
+    assert r["verdict"] == "check" and [(c["code"], c["pids"]) for c in r["checks"]] == [("part_without_elements", [61]), ("line_part", [50]), ("line_part", [60])]
 
 
 async def test_values_the_older_reader_left_blank_are_not_changes():
@@ -281,6 +281,15 @@ async def test_a_file_included_twice_and_a_cut_off_deck_are_reported():
     # 원본에도 있던 것은 말하지 않는다 · 훑기가 덱 끝까지 못 갔으면 *END 를 말하지 않는다
     base["modelmeta"]["include_closure"] = b["modelmeta"]["include_closure"]
     assert not {"include_repeated", "end_missing"} & set(codes(compare(base, {**b, "truncated_scan": True})))
+
+
+async def test_a_new_part_without_elements_is_a_warning_and_the_emptied_old_part_is_not():
+    """부품 파일의 꼬리(요소)가 잘리면 *PART 만 남는다 — 자리를 내준 옛 *PART(정상)와 갈라 말한다."""
+    b = swapped()
+    b["modelmeta"]["modeling_recipe"]["parts"] += [{"pid": 103, "deck": {"section": "solid"}}, {"pid": 104, "deck": {"section": "tshell"}}]
+    r = compare(meta(PARTS, CONTACTS), b)
+    rows = {c["code"]: c for c in r["checks"]}
+    assert rows["part_without_elements"]["pids"] == [103] and rows["empty_part"]["pids"] == [10, 104] and r["verdict"] == "check", r["checks"]
 
 
 # ── REST ─────────────────────────────────────────────────────────────────────────────────────────────────────────

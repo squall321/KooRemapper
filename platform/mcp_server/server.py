@@ -1119,7 +1119,7 @@ async def compare_decks(
     먼저 verdict 와 checks 를 본다. broken 이면 그 덱으로 해석하지 않는다. check 면 줄마다 의도한 변경인지 사람에게 확인받는다. 점검
     낱말 — include_missing(못 찾음) · include_not_read(*INCLUDE_TRANSFORM 등) · include_repeated(두 번 부름) · newer_upload(나중에 다시 올린
     파일을 덱이 안 씀) · end_missing(잘렸을 수 있음) · not_measured · mesh_invalid(없는 절점) · ref_dangling · element_collision ·
-    contact_side_empty · contact_lost · density_unit · modulus_unit · out_of_place · sticks_out(모델 밖으로 나옴) · mass_shift ·
+    contact_side_empty · contact_lost · density_unit · modulus_unit · out_of_place · sticks_out(모델 밖으로 나옴) · part_without_elements · mass_shift ·
     source_changed · part_alone · mass_unknown · empty_part · line_part · orphan_nodes · contacts_unknown · contact_unresolved · same_file.
     걸린 것이 없어도 해석이 맞다는 뜻은 아니다 — 메시 품질 · 하중 · 경계 조건 · 층의 차례는 보지 않는다.
 

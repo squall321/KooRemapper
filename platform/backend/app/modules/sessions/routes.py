@@ -780,7 +780,7 @@ async def compare_decks(
     (b 의 주 덱 후보가 여럿이면 a 와 이름이 같은 것).
     올릴 때 잰 메타만 읽으므로 바로 답한다. 값은 덱 단위 그대로다. `verdict` — broken(error 가 있다) · check(warn 이 있다) · ok. `checks[]` 의
     낱말 — include_missing · include_not_read · include_repeated · newer_upload · end_missing · not_measured · mesh_invalid · ref_dangling · element_collision · contact_side_empty · contact_lost ·
-    density_unit · modulus_unit · out_of_place · sticks_out · mass_shift · source_changed(warn 이상) · part_alone · mass_unknown · empty_part · line_part ·
+    density_unit · modulus_unit · out_of_place · sticks_out · mass_shift · part_without_elements · source_changed(warn 이상) · part_alone · mass_unknown · empty_part · line_part ·
     orphan_nodes · contacts_unknown · contact_unresolved · same_file(info). 두 값의 목록은 늘 [a, b] 차례다."""
     sb = await _pick_session(db, user, body.b, "b")
     origin = sb.derived_from if isinstance(sb.derived_from, dict) else {}

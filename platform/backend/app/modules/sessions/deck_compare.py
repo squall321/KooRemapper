@@ -61,7 +61,9 @@ class Deck:
         recipe = self.mm.get("modeling_recipe")
         self.recipe = recipe if isinstance(recipe, dict) and isinstance(recipe.get("parts"), list) else None
         self.cards = {int(p["pid"]) for p in self.recipe["parts"]} if self.recipe else set(self.parts)
-        self.lines = {int(p["pid"]) for p in self.recipe["parts"] if (p.get("deck") or {}).get("section") in LINE_SECTIONS} if self.recipe else set()
+        section = {int(p["pid"]): (p.get("deck") or {}).get("section") for p in self.recipe["parts"]} if self.recipe else {}
+        self.lines = {i for i, k in section.items() if k in LINE_SECTIONS}
+        self.solids = {i for i, k in section.items() if k in ("solid", "shell")}
         self.measured_by = ((self.recipe or {}).get("source") or {}).get("deck_by")
         self.contacts = self._contacts() if self.recipe else None
         self.joined = {int(p["pid"]) for p in self.recipe["parts"]
@@ -231,9 +233,6 @@ def compare(meta_a: dict | None, meta_b: dict | None, *, missing_a: list[str] | 
     if repeats := [n for n in b.repeats if n not in a.repeats]:
         say("error", "include_repeated", f"새 덱이 같은 파일을 두 번 넘게 부르거나 자기 자신을 부릅니다 — {', '.join(repeats[:5])}. "
                                          "그 안의 절점과 요소가 겹쳐 정의됩니다. 한 번만 부르게 고치십시오.")
-    ends = [d.meta.get("keyword_counts") for d in (a, b)]
-    if all(isinstance(k, dict) for k in ends) and ends[0].get("*END") and not ends[1].get("*END") and not b.meta.get("truncated_scan"):
-        say("warn", "end_missing", "새 덱에 *END 가 없습니다. 원본에는 있었습니다. 옮기다 뒤가 잘리지 않았는지 파일을 확인하십시오.")
     if moved:
         say("warn", "source_changed", f"덱을 가져간 뒤 원본 세션의 파일 {len(moved)}개가 바뀌거나 없어졌습니다 — {', '.join(moved[:5])}. "
                                       "아래 차이에는 그 변경도 섞여 있습니다.")
@@ -250,6 +249,9 @@ def compare(meta_a: dict | None, meta_b: dict | None, *, missing_a: list[str] | 
             say("error", "not_measured", f"{who} 덱의 파트 표를 재지 못해 견줄 수 없습니다 — {d.why_not()}")
     if not (a.measured and b.measured):
         return _done(checks, "덱을 재지 못해 견주지 못했습니다.")
+    ends = [d.meta.get("keyword_counts") for d in (a, b)]
+    if all(isinstance(k, dict) for k in ends) and ends[0].get("*END") and not ends[1].get("*END") and not b.meta.get("truncated_scan"):
+        say("warn", "end_missing", "새 덱에 *END 가 없습니다. 원본에는 있었습니다. 옮기다 뒤가 잘리지 않았는지 파일을 확인하십시오.")
 
     pa, pb = set(a.parts), set(b.parts)
     common, removed, added = pa & pb, pa - pb, pb - pa
@@ -359,6 +361,10 @@ def compare(meta_a: dict | None, meta_b: dict | None, *, missing_a: list[str] | 
         if pids:
             say("info", "line_part", f"빔 · 스프링 · 안전띠 파트가 {text} — {names(pids)}. 이 비교는 솔리드와 셸만 재므로 그 요소의 값은 아래에 없습니다.", pids)
     empty = bare_b - bare_a - b.lines
+    # 새 PID 인데 요소가 없다 — 부품 파일의 꼬리가 잘리면 요소만 사라져 다른 점검에는 걸리지 않는다
+    if hollow := (empty - a.cards) & b.solids:
+        empty -= hollow
+        say("warn", "part_without_elements", f"새로 온 파트에 요소가 없습니다 — {names(hollow)}. 부품 파일의 뒤가 잘리지 않았는지, 요소 카드가 빠지지 않았는지 확인하십시오.", hollow)
     if empty:
         say("info", "empty_part", f"솔리드 · 셸 요소가 없는 *PART 가 있습니다 — {names(empty)}. 다른 요소도 쓰지 않으면 풀이에 영향이 없습니다.", empty)
     new_unknown = [i for i in unknown_b if i not in unknown_a]
