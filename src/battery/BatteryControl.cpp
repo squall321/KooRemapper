@@ -143,7 +143,7 @@ void writeBoundaryCards(std::ostream& out, const BatteryConfig& cfg) {
                      0.0, 0.0, 0, 0, 0);
             out << buf;
         }
-        // swell: *INITIAL_STRAIN_SOLID drives deformation — no external BC needed
+        // swell: 온도 하중(writeSwellingThermal)이 부풀린다 — no external BC needed
         return;
     }
 

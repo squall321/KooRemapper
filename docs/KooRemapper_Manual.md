@@ -6509,6 +6509,16 @@ TET4 는 `*ELEMENT_SOLID` 8절점 칸에 LS-DYNA 규정대로 **N1, N2, N3, N4, 
 단계용 곡선(`SIDR` 1 · 2)도 없어, LS-DYNA 는 이완 단계 없이 `ENDTIM`(= `dr_endtim`)까지 보통의 과도해석으로 푼다. 평형에 이르렀는지는 해석이 끝난 뒤
 운동에너지와 내부에너지의 비로 본다 — 수렴했다고 저절로 멈추지 않는다. 예전 판의 이 글은 「동적 이완으로 평형을 잡는다」 고 적었다(2026-12-23 에 바로잡음 · 데크는 그대로).
 
+**`swell` 의 온도는 0 에서 1 로 오른다(2026-12-24 · 사용자 결정).** 전극의 팽창은 `*MAT_ADD_THERMAL_EXPANSION`(계수 = 팽창률 × SOC)과 `*LOAD_THERMAL_VARIABLE`
+로 준다. 온도는 `dr_endtim` 의 앞 절반에 0 에서 1 로 오르고 그 뒤로 1 을 지킨다(`bare` 의 외압과 같은 시간). 전엔 곡선이 처음부터 1 이었다. LS-DYNA 는 시작할 때의
+온도를 기준으로 삼고 온도가 **바뀐 만큼**만 팽창시키므로(Vol_I 33-169 · Vol_II 2-140), 매뉴얼대로면 전에 만든 `mode: swell` 데크는 부풀지 않는다. **그 데크로 낸
+결과는 쓰지 말고 다시 지어 다시 푼다.** 라이선스가 만료되어 솔버로는 재지 못했다. 처음 돌릴 때 전극 두께가 늘었는지와 `glstat` 의 내부에너지를 먼저 본다.
+
+- 앞 단계에서 이미 부푼 batch 사슬(`use_dynain: true` 이고 `phase_modes: [swell, swell]` 이거나, 맨 위 `mode: swell` 에 `phases: [1, 2]`)의 뒤 데크는 온도를 1 로 붙든다.
+  다시 올리면 두 번 부푼다. `[dent, swell]` 처럼 앞 단계가 부풀지 않았으면 올린다.
+- `dynain_file` 을 손으로 적은 데크는 그 파일이 이미 부푼 상태인지 알 수 없어 늘 올린다.
+- `mode: swell` 에서 `dr_endtim` 이 0 이하면 데크를 쓰지 않고 종료 코드 1 이다. 회귀 `test_battery_swell_ramp.py`.
+
 **호출형태**: yaml-config op.
 
 ```bash
@@ -6534,7 +6544,7 @@ KooRemapper battery <config.yaml>
 | `pouch_expand_ratio` | (stacked) 파우치의 처음 두 축 인장 변형률. `*INITIAL_STRESS_SHELL` 을 두께 점 다섯마다 T(-1 ~ 1) · SIGXX · SIGYY … 차례로 쓴다(Vol_I 28-95 · 2026-12-23 고침 — 전엔 T 칸을 빼고 적어 한 칸씩 밀린 한 방향 응력으로 읽혔다). 회귀 `test_added_card_fields.py` |
 | `swelling.enabled` | 스웰링 카드를 쓸지 — 생략하면 `phase: 2` · `mode: swell` 덱에서 켠다(예전과 같다). **적으면 그 값이 이긴다**(2026-12-03 · 사용자 결정 「모두 읽게 고친다」): `false` 면 `mode: swell` 덱에 열팽창 카드(`*MAT_ADD_THERMAL_EXPANSION` · `*LOAD_THERMAL_*`)를, `phase: 2` 덱에 초기 변형률(`*INITIAL_STRAIN_*`)을 쓰지 않는다. `true` 는 스웰링 덱(`phase: 2` · `mode: swell` — batch 면 그 조합)에서만 쓰이고, 그런 덱이 하나도 없는 설정이면 경고 한 줄. 전엔 이 키를 읽지 않아(D12 경고 「모르는 키 enabled」 만) `false` 를 적어도 늘 켰다 |
 | `swelling.soc` / `.nmc_cte` / `.graphite_cte` | SOC·양극/음극 팽창률. (stacked) `phase: 2` 덱은 지은 덱에서 양극 · 음극 파트의 요소를 꼴째 모아 요소마다 ε_z = −CTE · SOC 를 그 꼴의 키워드로 씁니다 — 솔리드 `*INITIAL_STRAIN_SOLID` · 셸 `*INITIAL_STRAIN_SHELL`(T = −1 · +1 두 장) · 두께 셸 `*INITIAL_STRAIN_TSHELL`(안 층 · 바깥 층 두 장, Vol_I §28). 2026-12-04 전엔 요소 번호를 메시 차례로 짐작해 tier −1(전극이 두께 셸)의 `*INITIAL_STRAIN_SOLID` 5148 개가 셸 · 두께 셸 번호를 가리켰습니다(솔리드 0 · 종료 코드 0). **(wound)** 같은 규칙으로 `Wound_Cathode` · `Wound_Anode` 요소에 꼴마다 그 키워드로 씁니다(2026-12-04 사용자 결정 「권취도 쓴다」 · 켜는 조건은 적층과 같다 — `phase: 2` 덱(dynain 사슬이 아닐 때)은 초기 변형률만, 그 밖의 `mode: swell` 덱은 열팽창만 · 같은 날 사용자 결정 「적층과 맞춘다」. 이 전 판의 권취는 `phase: 2` 이거나 `mode: swell` 이면 초기 변형률을, `mode: swell` 이면 열팽창도 써서 phase 1 swell 덱에 초기 변형률이 · phase 2 swell 덱에 둘 다 실렸습니다). 권취 전극의 두께 방향은 곧은 구간 ±z · 호는 지름 방향이라 요소마다 덱 좌표로 잽니다(솔리드 · 두께 셸 N1-N4 면 중심 → N5-N8 면 중심 · 셸 (N3 − N1) × (N4 − N2)) — 두께 방향 ε_t = −CTE · SOC 를 전역 텐서 ε_ij = ε_t · d_i · d_j 로 씁니다(세 키워드 모두 전역 직교 좌표의 변형률 텐서 · 두께 셸은 두께 방향 성분을 그 요소의 지역 두께 축에서 잡는다). 이 전 판은 솔리드 전극(`solid_electrode: true`)만 전역 ε_z 로 썼고(호에서는 두께 방향이 아니다) 두께 셸(기본) · 셸(`all_shell`)은 하나도 쓰지 않았습니다. **솔버로 못 쟀습니다**(라이선스 만료 · `*INITIAL_STRAIN_*` 은 후처리용이라 변형을 몰지 않는다). 회귀 `test_battery_swell_strain_types.py`(W-1 ~ W-4 · 곧은 셋 · 나선) |
-| `dr_endtim` | `swell` · `bare` 데크의 끝 시간(`*CONTROL_TERMINATION` 의 `ENDTIM` · 기본 100.0). `bare` 의 외압은 이 시간의 절반까지 오른다 |
+| `dr_endtim` | `swell` · `bare` 데크의 끝 시간(`*CONTROL_TERMINATION` 의 `ENDTIM` · 기본 100.0). `bare` 의 외압과 `swell` 의 온도는 이 시간의 절반까지 오르고 그 뒤로 그대로다. `swell` 에서는 0 보다 커야 한다 |
 | `dr_tolerance` / `dr_factor` / `dr_nrcyck` | `*CONTROL_DYNAMIC_RELAXATION` 의 `DRTOL` · `DRFCTR` · `NRCYCK` 칸에 적는다. 카드의 `IDRFLG` 가 0 이라 해석에는 쓰이지 않는다 |
 | `tabs.width` / `.height` / `.pos_x_center` / `.neg_x_center` | 탭 폭 · 높이 · X 중심 [mm] — 기본 중심 17.5 · 52.5 는 폭 70 셀 기준. (stacked) 탭이 셀(0~`cell_width`)과 겹치지 않으면 종료 코드 1(`no_pcm` 이면 탭을 짓지 않는다 · 2026-11-08 전엔 덱에 없는 절점을 가리키고 종료 코드 0). 셀 끝을 넘으면 셀 안 격자 열로 좁혀 짓고 `[WARN]` 이 지은 범위를 댄다(2026-11-22 — 전엔 말없이 좁혔다) |
 

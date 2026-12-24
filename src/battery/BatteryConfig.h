@@ -347,6 +347,7 @@ struct BatteryConfig {
     // ── Phase chaining ──────────────────────────────────────
     bool        useDynain   = false;   // phase 2: *INCLUDE_DYNAIN from phase 1 output
     std::string dynainFile  = "";      // explicit dynain path (auto if empty)
+    bool        swellHeld   = false;   // batch 사슬의 앞 판이 이미 부풀렸다 — 온도를 1 로 붙들고 다시 올리지 않는다(generateBatch 가 정한다)
 
     // ── Batch ───────────────────────────────────────────────
     BatteryBatch  batch;

@@ -533,6 +533,13 @@ static bool buildBatteryDeck(const BatteryConfig& cfg, ConsoleOutput& console, c
                       "indenter: type: nail 이다");
         return false;
     }
+    // 온도를 dr_endtim 의 앞 절반에 올린다(2026-12-24) — 0 이하면 곡선의 시간이 늘지 않는다. ENDTIM 0 인 덱이라 풀 수도 없다
+    if (cfg.mode == "swell" && cfg.swelling.enabled && !(cfg.drEndtim > 0.0)) {
+        char buf[200];
+        snprintf(buf, sizeof(buf), "[battery] mode: swell 은 dr_endtim 이 0 보다 커야 한다(적은 값 %g) — 온도를 그 앞 절반에 0 에서 1 로 올린다", cfg.drEndtim);
+        console.error(buf);
+        return false;
+    }
     // ★contact.depth 는 자동 접촉 Card A 의 DEPTH 칸에 쓴다(2026-11-22 · 3차 6판 · 사용자 결정 — 예전엔 읽기만 하고 늘 5). Vol_I 형 I 다 —
     //   음수는 하중 곡선 번호(이 덱에 없다)고, 정수가 아닌 값은 예전 읽기로 0 이 되었다. 정수 0 이상만 받는다(0 은 LS-DYNA 기본)
     if (!cfg.contact.depthText.empty()) {
@@ -778,6 +785,7 @@ static int generateBatch(const BatteryConfig& baseCfg,
     std::vector<bool> chainHead;   // 자동 사슬의 첫 phase — dynain 을 받지 않는 것이 맞다(경고하지 않는다)
     for (const auto& mt : mts) {
         for (double tier : tiers) {
+            bool swelled = false;   // 이 사슬의 앞 판이 열팽창으로 부풀렸다
             for (size_t pi = 0; pi < phases.size(); ++pi) {
                 int ph = phases[pi];
                 BatteryConfig cur = baseCfg;
@@ -813,7 +821,9 @@ static int generateBatch(const BatteryConfig& baseCfg,
                                    + batteryTierSuffix(tier)
                                    + "_phase" + std::to_string(prevPhase)
                                    + ".dynain";
+                    cur.swellHeld = swelled;   // 앞 판의 dynain 이 이미 부푼 모양 · 응력이다 — 온도를 다시 올리면 두 번 부푼다
                 }
+                swelled = swelled || (cur.mode == "swell" && cur.swelling.enabled);
 
                 combos.push_back(cur);
                 chainHead.push_back(autoChain && pi == 0);

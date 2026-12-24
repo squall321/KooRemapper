@@ -183,11 +183,10 @@ void writeSwellingStrains(std::ostream& out,
 //
 // Drives intercalation swelling via thermal expansion mechanism:
 //   *MAT_ADD_THERMAL_EXPANSION  alpha = CTE * SOC  (per electrode PID, z-only)
-//   *LOAD_THERMAL_VARIABLE      T = 1.0 instant (DR finds equilibrium)
+//   *LOAD_THERMAL_VARIABLE      T ramps 0 → 1 over the first half of dr_endtim, then holds
 //
-// Instant T=1.0 approach (same as squeeze_assemble pattern):
-//   DR starts with full thermal strain applied → finds static equilibrium.
-//   Requires elastic material (not viscoelastic) + VDC > 0 for stability.
+// Thermal strain follows the temperature change, so the curve must start at 0.
+// Requires elastic material (not viscoelastic) + VDC > 0 for stability.
 // ─────────────────────────────────────────────────────────────
 void writeSwellingThermal(std::ostream& out,
                           const BatteryConfig& cfg,
@@ -205,7 +204,8 @@ void writeSwellingThermal(std::ostream& out,
     writeComment(out, "Swelling via Thermal Expansion (CTE*SOC)");
     out << "$ Cathode alpha=" << catAlpha
         << "  Anode alpha=" << anoAlpha << "\n"
-        << "$ T=1.0 instant — DR finds equilibrium of swelled state\n";
+        << (cfg.swellHeld ? "$ T=1.0 held - the dynain of the previous phase is already swelled\n"
+                          : "$ T ramps 0 -> 1 over the first half of ENDTIM, then holds\n");
 
     // *MAT_ADD_THERMAL_EXPANSION per electrode PID
     // Isotropic: same alpha in all directions (physically correct for lattice expansion)
@@ -228,14 +228,17 @@ void writeSwellingThermal(std::ostream& out,
         out << buf;
     }
 
-    // Constant temperature curve: f(t) = 1.0 for all time
-    std::vector<std::pair<double,double>> constPts = {
-        {0.0,    1.0},
-        {1.0e20, 1.0}
-    };
-    writeDefineCurve(out, LCID_SWELL_RAMP, "Swell_Temp_Const", constPts);
+    // ★온도는 해석 시간의 앞 절반에 0 → 1 로 오르고 그 뒤로 1 이다(2026-12-24 · 사용자 결정 — mode: bare 의 외압과 같은 시간). 기준 온도는
+    //   TB + TS · f(0) 이고 열 변형률은 온도가 바뀐 만큼만 생긴다(Vol_I 33-169 · Vol_II 2-140) — 예전엔 처음부터 1 인 곡선이라 바뀌는 온도가
+    //   없었다. 하중 곡선은 범위 밖에서 0 이고(Vol_I 17-100) 다시 나누지 않아(*CONTROL_SOLUTION 의 LCINT) 끝점을 멀리 둔다.
+    //   앞 판이 이미 부풀린 사슬(swellHeld)은 1 로 붙든다 — 다시 올리면 두 번 부푼다
+    std::vector<std::pair<double,double>> pts;
+    if (!cfg.swellHeld) pts = {{0.0, 0.0}, {cfg.drEndtim * 0.5, 1.0}};
+    else                pts = {{0.0, 1.0}};
+    pts.push_back({1.0e20, 1.0});
+    writeDefineCurve(out, LCID_SWELL_RAMP, cfg.swellHeld ? "Swell_Temp_Const" : "Swell_Temp_Ramp", pts);
 
-    // *LOAD_THERMAL_VARIABLE: T = TB + TS × f(t) = 0 + 1.0 × 1.0 = 1.0
+    // *LOAD_THERMAL_VARIABLE: T = TB + TS × f(t) = f(t)
     // LCID must reference a real curve (LCID=0 means no curve → f(t)=0)
     out << "*LOAD_THERMAL_VARIABLE\n"
         << "$#    nsid    nsidex     boxid\n";

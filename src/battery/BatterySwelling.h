@@ -4,7 +4,7 @@
 // =============================================================
 // Two mechanisms:
 //   1. writeSwellingStrains()  — *INITIAL_STRAIN_SOLID · _SHELL · _TSHELL (post-processing only)
-//   2. writeSwellingThermal()  — *MAT_ADD_THERMAL_EXPANSION + *INITIAL_TEMPERATURE
+//   2. writeSwellingThermal()  — *MAT_ADD_THERMAL_EXPANSION + *LOAD_THERMAL_VARIABLE
 //      Drives actual structural deformation via thermal strain = alpha × DT.
 //      Pattern from squeeze_assemble.cpp swelling implementation.
 // =============================================================
