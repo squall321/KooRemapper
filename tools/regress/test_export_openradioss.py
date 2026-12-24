@@ -1397,6 +1397,8 @@ def scoped(run):
         for df in ([], par(("R v", 7.5))):
             rc, o, _ = run(TWO + df + nset + [IV, f10(11), f10(0.0, 0.0) + cell])
             check("★& 뒤를 띄운 글(%s%s) — 읽지 못한 칸이라 말하고 카드를 뺀다" % (name, " · v 의 정의는 있다" if df else ""), rc == 3 and IV not in o.keys() and run.cls(IV) == "dropped" and SAY in run.why(IV) and "& v" in run.why(IV) + " & v" * (name in ("더 띄움", "& 뿐")), (run.cls(IV), run.why(IV)))
+    rc, o, _ = run(TWO + nset + [IV, f10(11), f10(0.0, 0.0) + "         &" + f10(9.0)])
+    check("다음 칸의 수는 그 변수의 이름이 아니다", run.cls(IV) == "dropped" and SAY in run.why(IV) and "& 9" not in run.why(IV), run.why(IV))
     rc, o, _ = run(TWO + nset + [IV, "11", "0.0,0.0,& v"])
     check("★쉼표 줄의 띄운 &", IV not in o.keys() and SAY in run.why(IV), run.why(IV))
     rc, o, rep = run(["*NODE"] + NODES + SOLID + PART + SEC + ["*MAT_ELASTIC", f10(1, "7.85E-09") + "       & e" + f10(0.3)] + END)
@@ -1843,8 +1845,12 @@ def frictions(run):
     check("★표 하나를 접촉 둘이 쓴다 — 뒤의 접촉에는 표의 기본값을 적고 짝마다의 마찰을 잃는다고 말한다", rows(o) == [f10(-2.0, 0)] and nums(rows(o, D)[0]) == [0.1, 0.05, 1.0] and run.cls(D) == "dropped" and "마찰표 3" in run.why(D) and "마찰" not in run.why(S), (rows(o, D), run.why(D)))
     rc, o = one(touch(-2.0), touch(-2.0, kw=D), [F, head])
     check("★짝이 없는 마찰표 — 값을 두 접촉에 적는다(잃는 것이 없다)", nums(rows(o)[0]) == nums(rows(o, D)[0]) == [0.1, 0.05, 1.0] and run.cls(S) == run.cls(D) == "approx" and "마찰표 3" in run.why(S), (rows(o), run.why(S)))
+    rc, o = one(touch(-2.0), touch(-2.0, kw=D), [F, head, f10(1, 99, 0.3, 0.2)])
+    check("짝이 모두 빠진 마찰표도 짝이 없는 표다", nums(rows(o)[0]) == nums(rows(o, D)[0]) == [0.1, 0.05, 1.0] and run.cls(D) == "approx", (rows(o), run.why(D)))
     rc, o = one(touch(-2.0, 7), touch(-2.0, 3, D), T3, T7)
     check("★표가 둘 — 접촉은 FD 가 가리키는 표의 것을 받는다", rows(o) == [f10(-2.0, 7)] and nums(rows(o, D)[0]) == [0.1, 0.05, 1.0] and "마찰표 3" in run.why(D), (rows(o), rows(o, D), run.why(D)))
+    rc, o = one(touch(-2.0, 3), T3, [F, f10(3, 0.4, 0.3), f10(1, 2, 0.6, 0.5)])
+    check("같은 번호의 표가 둘이면 접촉에 앞 표의 기본값을 적고 말한다", nums(rows(o)[0]) == [0.1, 0.05, 1.0] and run.cls(S) == "dropped" and "마찰표 3" in run.why(S), (rows(o), run.why(S)))
     bad = [F, f10(7, "&none", 0.3), f10(1, 2, 0.6, 0.5)]
     for name, cards, word in (("FD 가 가리키는 표가 없다", (touch(-2.0, 9), T3, T7), "마찰표 9"), ("표가 덱에 없다", (touch(-2.0),), "마찰표"), ("표를 옮기지 못했다", (touch(-2.0), bad), "마찰표 7"),
                               ("가리키는 표를 옮기지 못했다 — 남은 표를 대신 쓰지 않는다", (touch(-2.0, 7), T3, bad), "마찰표 7"),
@@ -1861,6 +1867,9 @@ def frictions(run):
     good = f10(4, 5, 0.3, 0.2, 0.0, 0.0, "PSET", "PSET")
     rc, o = one(sets, touch(-2.0), [F, head, good])
     check("★파트 세트의 짝은 그대로 둔다", o.of(F) == [[head, good]] and run.cls(F) == "exact", (o.of(F), run.why(F)))
+    mixed = f10(4, 2, 0.3, 0.2, 0.0, 0.0, "PSET", "PART")
+    rc, o = one(sets, touch(-2.0), [F, head, mixed])
+    check("한쪽만 파트 세트인 짝 — 쪽마다 제 꼴로 찾는다", o.of(F) == [[head, mixed]] and run.cls(F) == "exact", (o.of(F), run.why(F)))
     for name, line in (("소문자로 적은", f10(4, 5, 0.3, 0.2, 0.0, 0.0, "pset", "pset")), ("쉼표로 적은", "4,5,0.3,0.2,0,0,PSET,PSET")):
         rc, o = one(sets, touch(-2.0), [F, head, line])
         check("★%s PSET — starter 가 읽는 꼴로 다시 적는다" % name, [cells(l) for l in first(o, F)[1:]] == [["4", "5", "0.3", "0.2", "0", "0", "PSET", "PSET"]] and "," not in first(o, F)[1] and run.cls(F) == "exact", o.of(F))
