@@ -1265,9 +1265,22 @@ $$\varepsilon_{log} = \ln\left(\frac{L}{L_0}\right)$$
 
 $$\lambda = \frac{E\nu}{(1+\nu)(1-2\nu)}, \quad \mu = \frac{E}{2(1+\nu)}$$
 
-Cauchy 응력:
+`--strain green`(기본)은 두 걸음으로 셉니다. 먼저 편 메시 좌표에서의 응력(2차 피올라 · 키르히호프)을 셉니다.
 
-$$\sigma_{ij} = \lambda \varepsilon_{kk} \delta_{ij} + 2\mu \varepsilon_{ij}$$
+$$S_{ij} = \lambda E_{kk} \delta_{ij} + 2\mu E_{ij}$$
+
+그다음 변형 기울기 F 로 지금 자리의 응력(코시 · 전역 성분)으로 옮깁니다. `*INITIAL_STRESS_SOLID` 가 받는 것이 이 값입니다.
+
+$$\sigma = \frac{1}{\det F} \, F \, S \, F^T, \quad F = I + \frac{\partial u}{\partial X}$$
+
+> **2026-12-24 에 바뀌었습니다(사용자 결정).** 전엔 첫 걸음의 S 를 그대로 카드에 적었습니다. 그래서 굽히거나 감아 **돌아간 요소의 응력 방향이 틀렸습니다.**
+> 12.6 도 돌아간 요소의 예로 적힌 값은 xx -24180 · yy -10420 · xy 0 이었고, 지금은 xx -14690 · yy -18633 · xy -4760 입니다. 돌지 않은 요소는 방향은 맞고 크기가 늘어난
+> 만큼 달랐습니다. **전에 만든 dynain 으로 낸 결과는 쓰지 말고 다시 만들어 다시 풉니다.** `map` 의 prestress 고리와 `assemble` 의 `replace`(`prestress: true`)도 같습니다.
+> 회귀 `test_initial_stress_global_frame.py`.
+
+- 돌기만 하고 늘지 않은 요소의 응력은 0 입니다.
+- 기준과 변형 메시 사이에 뒤집힌 요소(det F 가 0 이하)는 응력을 셀 수 없습니다. 카드를 쓰지 않고 `Invalid elements` 로 세며, 첫 요소의 번호와 까닭을 말합니다.
+- `--strain engineering` 은 작은 변형률 식으로 센 값을 그대로 적습니다(전과 같습니다). 회전도 변형으로 세므로 돌아간 요소가 있는 메시에는 쓰지 않습니다.
 
 ### 출력
 세 번째 인자 `<output>` 은 dynain 파일 경로입니다.
@@ -6520,11 +6533,11 @@ TET4 는 `*ELEMENT_SOLID` 8절점 칸에 LS-DYNA 규정대로 **N1, N2, N3, N4, 
   다시 올리면 두 번 부푼다. `[dent, swell]` 처럼 앞 단계가 부풀지 않았으면 올린다.
 - `dynain_file` 을 손으로 적은 데크는 그 파일이 이미 부푼 상태인지 알 수 없어 늘 올린다.
 - 온도를 올리는 데크에서 해석 끝 시간(`dr_endtim` · `dent` 와 `side` 는 `termination_time`)이 0 이하면 데크를 쓰지 않고 종료 코드 1 이다.
-- 온도로 부풀리는 데크는 `phase: 2` 여도 열 해석을 켜지 않는다. `*LOAD_THERMAL_*` 은 열 해석 · 열-구조 연성 해석에서 무시되기 때문이다(Vol_I 33-151).
-  2026-12-24 전엔 `phase: 2` 데크에 `*CONTROL_SOLUTION` 2 와 `*CONTROL_THERMAL_*` 이 함께 들어 온도 하중이 쓰이지 않았다.
+- battery 데크는 `phase: 2` 여도 열 해석을 켜지 않는다. `*LOAD_THERMAL_*` 은 열 해석 · 열-구조 연성 해석에서 무시되고(Vol_I 33-151), 열 해석은 모든 파트에 열
+  재질을 요구하는데 전해질 · PCM · 압입자 · 바닥판에는 없다. 2026-12-24 전엔 모든 `phase: 2` 데크에 `*CONTROL_SOLUTION` 2 와 `*CONTROL_THERMAL_*` 이 들었다.
 - `assemble` 의 `battery` 는 온도를 battery 설정의 해석 끝 시간으로 올리고, 그 하중은 기존 데크의 절점까지 모두에 건다(팽창 계수는 전극 파트에만 있다). 기존 데크의
   `ENDTIM` 이 부풂이나 압입이 끝나는 시간보다 짧으면 `[WARN]` 으로 몇 배에서 멈추는지 말한다. 데크에 온도 하중(`*LOAD_THERMAL_*` — 앞에서 얹은 battery 의 것도)이
-  이미 있으면 겹친다고(종류가 다르면 함께 쓸 수 없다고 — Vol_I 33-151) `[WARN]` 으로 말한다. 덱이 열 해석을 켜면(`*CONTROL_SOLUTION` 1 · 2 — 앞뒤에 얹은 battery 의 것도) 온도 하중이
+  이미 있으면 겹친다고(종류가 다르면 함께 쓸 수 없다고 — Vol_I 33-151) `[WARN]` 으로 말한다. 덱이 열 해석을 켜면(`*CONTROL_SOLUTION` 1 · 2) 온도 하중이
   무시된다고, `ENDTIM` 이 압입 곡선보다 길면 그 뒤로 압입자가 처음 자리로 돌아간다고 `[WARN]` 으로 말한다. 회귀 `test_battery_swell_ramp.py` · `test_battery_phase2_swell.py`.
 
 **`phase: 2` 는 부풀린 다음 누른다(2026-12-24 · 사용자 결정).** `use_dynain` 이 아닌 `phase: 2` 데크는 `mode` 와 상관없이 위와 같은 온도 하중으로 부풀린다. `dent` · `side` 는
@@ -6533,14 +6546,29 @@ TET4 는 `*ELEMENT_SOLID` 8절점 칸에 LS-DYNA 규정대로 **N1, N2, N3, N4, 
 
 - `ramp_time` 이 뒤 절반에 들어가면 그대로 지킨다. 길면 뒤 절반에 맞춰 줄이고 `[WARN]` 으로 몇 배 빨라지는지 말한다. 기본값(`ramp_time` · `termination_time` 모두 0.005 초)이
   그렇다. 적은 속도로 누르려면 `termination_time` 을 `ramp_time` 의 두 배 이상으로 적는다.
-- `displacement` 는 전처럼 압입자의 처음 자리에서 잰다. 셀과 압입자의 처음 틈보다 많이 부풀면 압입을 시작하기 전에 닿는다. 그 틈은 `indenter.offset` 으로
-  바꾼다. `ramp_time` 이 0 이하면 데크를 쓰지 않고 종료 코드 1 이다.
+- `displacement` 는 전처럼 압입자의 처음 자리에서 잰다. 셀과 압입자의 처음 틈(기본 0.1 mm)보다 많이 부풀면 압입을 시작하기 전에 닿는다. 셀은 두께로도 폭으로도 부푸니
+  `dent` · `side` 모두 해당한다. 그 틈은 `plate_gap` 으로 늘린다. `ramp_time` 이 0 이하면 데크를 쓰지 않고 종료 코드 1 이다.
 - 팽창은 세 방향 모두 같다(`*MAT_ADD_THERMAL_EXPANSION` · 전극이 등방 탄성이라 방향마다 다르게 줄 수 없다 — Vol_II 2-139). 전의 `*INITIAL_STRAIN_*` 은 두께 방향 값만 적었다.
 - `bare` 는 외압과 온도가 `dr_endtim` 의 앞 절반에 함께 오른다. `swell` 은 `phase: 1` 의 `swell` 과 같다.
-- `use_dynain: true` 인 `phase: 2`(`mode: swell` 은 빼고 — 온도 하중으로 부푼다)와 `swelling.enabled: false` 인 `phase: 2` 는 전과 같다. 0 초부터 누르고 열-구조 연성
-  해석(`*CONTROL_SOLUTION` 2)을 켠다.
+- `use_dynain: true` 인 `phase: 2`(`mode: swell` 은 빼고 — 온도 하중으로 부푼다)와 `swelling.enabled: false` 인 `phase: 2` 는 0 초부터 누른다. 2026-12-24 부터 이 둘도 열
+  해석을 켜지 않는다.
 - `assemble` 에 얹은 기본 전극(두께 셸)의 `phase: 2` 는 전엔 종료 코드 1 이었다(번호를 옮기는 규칙이 `*INITIAL_STRAIN_TSHELL` 을 몰랐다). 이제 얹힌다.
   회귀 `test_battery_phase2_swell.py`.
+
+**압입자의 자리와 처음 틈(2026-12-24 · 사용자 결정).** 처음 틈은 셀의 바깥 면(파우치 두께까지)에서 압입자까지의 거리다. `plate_gap`(기본 0.1 mm)이 정하고,
+`indenter.offset` 을 적으면 그 값이 이긴다. 둘을 다른 값으로 적으면 `[WARN]` 이 어느 쪽을 썼는지 말한다. 전엔 `plate_gap` 을 읽기만 하고 늘 `offset`(기본 1.0)을 썼다.
+**두 키를 적지 않은 덱은 처음 틈이 줄어 같은 `displacement` 로 그만큼 더 누른다**(적층 `dent` 는 1.0 에서 0.1 로 — 0.9 mm). 적층 `dent` 를 전과 같게 두려면
+`plate_gap: 1.0` 을 적는다.
+
+- `mode: side` 의 압입자(원통 · 못)는 셀의 +X 바깥 면 옆에 놓여 -X 로 누른다. 전의 권취 원통은 셀 아래 바닥판 속에 놓여 셀에 닿지 않았다. `indenter.cx` 는 `side` 에서 쓰지 않는다.
+- `side` 는 압입자의 X 만 풀고 나머지를 묶는다. 전엔 처방 운동이 미는 X 를 `*BOUNDARY_SPC_SET` 이 함께 묶고 Z 를 풀었다(적층 · 권취). **전에 만든 `side` 데크로 낸 결과는 쓰지
+  않는다.**
+- 권취 파우치의 모서리 반지름은 셀 두께의 절반을 넘지 않는다. `pouch.r_fillet` 이 더 크면(기본 2.0 mm 에서는 8 바퀴 이하의 얇은 셀) 절반으로 줄여 짓고 `[WARN]` 이 말한다. 전엔
+  파우치의 윗면이 솟거나 아랫면에 겹쳤다.
+- **셀을 받치는 것이 없다.** `dent` · `side` 데크에서 고정된 것은 압입자와 바닥판뿐이고, 바닥판과 셀 사이에는 접촉이 없다. 그래서 압입자는 놓여 있는 셀을 밀고, 셀은 바닥판을
+  지나갈 수 있다. 누른 깊이나 반력을 볼 해석이면 쓰는 쪽에서 받침을 더한다. `dent` 는 바닥판(PID 101)과 셀 파트 세트 102 의 접촉을, `side` 는 절점 세트 1(`Fix_Bottom_Edge` —
+  적층은 셀 아랫면의 둘레, 권취는 -Y 끝의 둘레 · 덱에 들어 있다)의 `*BOUNDARY_SPC_SET` 을 더하는 것이 이 덱의 본이 된 생성기가 쓰던 방법이다.
+- 회귀 `test_battery_indenter_place.py`.
 
 **호출형태**: yaml-config op.
 
@@ -6560,7 +6588,8 @@ KooRemapper battery <config.yaml>
 | `solid_electrode` / `solid_elform` | 전극층 solid 화, (wound) 1=reduced/2=full |
 | `geometry.cell_width` / `.cell_height` / `.n_unit_cells` | 셀 치수·(stacked) 단위셀 수 |
 | `layer_thickness.*` | al_cc·cathode·separator·anode·cu_cc·pouch·electrolyte_buffer 두께 [mm] |
-| `pouch.*` | 필렛·버퍼·돔캡 파라미터 |
+| `pouch.*` | 필렛·버퍼·돔캡 파라미터. (wound) `r_fillet` 은 셀 두께의 절반까지만 쓴다(위 글) |
+| `plate_gap` / `indenter.offset` | `dent` · `side` 의 처음 틈 [mm] — 셀 바깥 면에서 압입자까지. 기본은 `plate_gap` 0.1 이고 `indenter.offset` 을 적으면 그 값이 이긴다(2026-12-24 — 전엔 `plate_gap` 을 쓰지 않았고 틈은 1.0 이었다). 0 보다 작으면 겹친 채로 시작한다고 `[WARN]` |
 | `wound.flat` / `.flat_ratio` / `.n_winds` | (wound) 편평·비율·권취 수 |
 | `wound.layer_gap_frac` (또는 맨 위 `layer_gap_frac`) | (wound · 편평) 감은 층 사이 틈 = 단위셀 두께 × 이 값. 두 자리 다 받는다 — 둘 다 적으면 `wound:` 아래 값이 이기고, 값이 다르면 경고 한 줄(2026-12-03 · 사용자 결정 「모두 읽게 고친다」). 전엔 맨 위만 읽어 `wound:` 아래에 적은 권취 스웰 예제 아홉(`examples/battery/swell/wound/`)의 0.1 이 말없이 0 이었다 — 이제 그 예제 덱은 감은 층 사이가 벌어져 셀이 두꺼워진다(`wound_swell_small` tier -1 에서 2.543 → 2.683 mm) |
 | `materials.al_cc` / `.cu_cc` 의 `E` · `nu` · `rho` | 집전체 재질(`*MAT_JOHNSON_COOK`). E 나 nu 를 주면 G 를 E / 2(1 + nu) 로 셈한다. `merge_cc: true` 의 섞은 집전체(구리 0.4 · 알루미늄 0.6)도 준 값으로 섞는다(2026-12-23 고침 — 전엔 G 와 섞은 집전체가 프리셋 그대로여서 E 와 G 가 어긋난 카드였다). 주지 않으면 프리셋 그대로다. 회귀 `test_added_card_fields.py` |
@@ -6643,7 +6672,7 @@ KooRemapper battery <config.yaml>
 > **`assemble` 이 battery 덱과 함께 싣는 것(2026-11-08 · 사용자 결정 「지금은 그대로 · 문서에 적는다」)**: battery 덱은 홀로 도는
 > 해석 덱이라 assemble 은 그 카드를 **전부** 주 덱의 카드 옆에 싣습니다(번호만 옮깁니다).
 > - 해석 제어 — `*CONTROL_TERMINATION` · `_TIMESTEP` · `_ENERGY` · `_HOURGLASS` · `_BULK_VISCOSITY` · `_SHELL` · `_SOLID` · `_CONTACT` ·
->   `_SOLUTION`, `swell` · `bare` 면 `_DYNAMIC_RELAXATION`(`IDRFLG` 0 — 켜지 않은 이완), 온도로 부풀리지 않는 phase 2 면 `_THERMAL_SOLVER` · `_THERMAL_TIMESTEP`
+>   `_SOLUTION`(구조 해석), `swell` · `bare` 면 `_DYNAMIC_RELAXATION`(`IDRFLG` 0 — 켜지 않은 이완). 열 해석은 켜지 않는다(2026-12-24)
 > - 출력 — `*DATABASE_BINARY_D3PLOT` · `_EXTENT_BINARY` · `_GLSTAT` · `_MATSUM` · `_RCFORC`
 > - 고정구 — 압입자 · 바닥판 · PCM · 탭(`mode` · `no_fixture` · `no_pcm` · `no_impactor` 에 따라 — 단독 `swell` · `bare` 는
 >   `no_fixture`, `batch.phase_modes` 의 `swell` · `bare` 판은 압입자 · 바닥판만 뺀다)

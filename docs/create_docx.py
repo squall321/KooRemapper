@@ -378,6 +378,7 @@ F =     │ ∂y/∂X  ∂y/∂Y  ∂y/∂Z │
     doc.add_paragraph('Lamé 상수:')
     doc.add_paragraph('제1 Lamé 상수: λ = Eν / ((1+ν)(1-2ν))', style='List Bullet')
     doc.add_paragraph('전단 계수: μ = G = E / (2(1+ν))', style='List Bullet')
+    doc.add_paragraph('Green-Lagrange 변형률이면 위 결과는 2차 피올라-키르히호프 응력 S 이고, 카드에는 σ = F S Fᵀ / det F (Cauchy, 지금 자리의 전역 성분)를 적습니다.')
 
     doc.add_heading('3.3.2 탄성 강성 행렬', level=3)
     doc.add_paragraph('Voigt 표기법에서의 구성 행렬:')

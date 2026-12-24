@@ -294,8 +294,10 @@ add_formula(doc, 'ε_log = ln(L / L₀)')
 add_heading(doc, '5.2 응력 계산 (선형 탄성)', 2)
 add_para(doc, '라메 상수:')
 add_formula(doc, 'λ = Eν / [(1+ν)(1−2ν)],    μ = E / [2(1+ν)]')
-add_para(doc, 'Cauchy 응력 (3D 이방성 Hooke 법칙):')
-add_formula(doc, 'σᵢⱼ = λ εₖₖ δᵢⱼ + 2μ εᵢⱼ')
+add_para(doc, '편 메시 좌표의 응력 (2차 피올라-키르히호프, 3D 등방성 Hooke 법칙):')
+add_formula(doc, 'Sᵢⱼ = λ Eₖₖ δᵢⱼ + 2μ Eᵢⱼ')
+add_para(doc, '카드에 적는 응력 (Cauchy, 지금 자리의 전역 성분):')
+add_formula(doc, 'σ = F S Fᵀ / det F')
 add_para(doc, '재료 우선순위: 명령행 --E/--nu  >  K-파일 *MAT_ELASTIC (파트별)')
 
 # ─────────────────────────────────────────────

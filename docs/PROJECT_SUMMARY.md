@@ -385,9 +385,9 @@ Engineering strain은 강체 회전에 의한 가짜 변형률(cos θ − 1)이 
 2. **Deviatoric/Volumetric 분리**: ν → 0.5 재료에서 체적 잠금(volumetric
    locking) 방지를 위한 B-bar 방법이나 혼합 변분법
 
-3. **Green-Lagrange + 2nd Piola-Kirchhoff**: 현재 Green-Lagrange 변형률에
-   Cauchy 응력을 바로 계산하고 있으나, 에너지 공액쌍(conjugate pair)은
-   2nd PK 응력. 엄밀한 대변형 해석에서는 이 구분이 필요
+3. **Green-Lagrange + 2nd Piola-Kirchhoff**: 2026-12-24 에 넣음. `prestress` ·
+   `replace` 는 Green-Lagrange 변형률로 2nd PK 응력을 세고 지금 자리의 Cauchy
+   응력으로 옮겨 적는다. `offset` 의 `dual_offset` 은 아직 아니다
 
 4. **Shell 요소 지원**: 현재 HEX8, TET4 솔리드만 지원. 쉘 요소 추가 시
    적용 범위 확대
