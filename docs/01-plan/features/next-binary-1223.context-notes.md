@@ -74,3 +74,5 @@
 - 앞 판과 다른 파일은 다섯이다(`koorm-bin.tar.gz` · `koorm-frontend-dist.tar.gz` · `cli.sif` · `nginx.sif` · `BUILD_INFO.txt`). nginx 를 다시 구운 까닭은 접근 로그에서 사용자 이름 칸을 뺀 것이다.
 - 확인용 예제 여섯의 `.inp` · `.cdb` · 하중 파일은 배포한 바이너리로 다시 뽑아도 바이트가 같다.
 - 답을 기다리는 물음 하나 — `battery` 의 `mode: swell` 도 온도를 0 에서 1 로 올릴지. 답이 없어 전과 같이 둔다.
+- StepForge 서버가 낸 실제 판 2 계획(`decided` 가 든 것 · 합성 판)을 배포한 바이너리로 적용했다 — rc 0 · 문제 0 · 경고 0 · 판정 `final`. `by` 가 `llm` 이거나 `decided` 가 없으면 `draft` 다.
+- StepForge 의 덱 리더는 `*ELEMENT_SOLID_H20` 을 읽지 않는다. 그 파트는 이월이 옮기거나 다시 메시하지 못하고, 계획의 `deck.max.elem` 에 번호가 세어지지 않는다. 우리 적용은 덱을 다시 세므로 새 번호가 겹치지 않는다(2700 번 H20 하나를 넣어 쟀다).
