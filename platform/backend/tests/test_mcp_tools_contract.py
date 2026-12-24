@@ -884,3 +884,18 @@ def test_export_solver_sends_the_target_and_returns_the_way_to_the_files():
                            ["POST", path, {"model": "a.k", "target": "gmsh", "strict": False}]]
     assert '"report": "a_ansys_export.json"' in got["ansys"] and '"loads_file": "a_ansys_loads.inp"' in got["ansys"] and "/api/v1/jobs/J1/outputs" in got["ansys"]
     assert "nastran" in got["unknown"] and "abaqus" in got["unknown"]
+
+
+@needs_mcp
+def test_file_listings_leave_the_part_tables_out_and_say_so():
+    """파일 목록을 내는 도구는 meta.modelmeta(덱 하나에 수백 KB)를 빼고 그렇다고 말한다 — 인자로 켜면 그대로다. 처음 쓰는 AI 의 get_session 답이
+    454 KB 였다. 올리기 안내는 한글 이름을 먼저 바꾸게 하고, 올리는 명령이 바꾼 이름을 쓴다."""
+    got = _probe("slim")
+    for name in ("get_session", "list_session_files", "upload_kfile", "import_session_files", "get_job_outputs"):
+        assert got[name] == [{"nodes": 8, "modelmeta_omitted": True}, None], name
+    for name in ("get_session full", "list_session_files full"):
+        assert got[name] == [{"nodes": 8, "modelmeta": {"parts": [{"pid": 1}]}}, None], name
+    rename, upload, check = got["upload"]
+    assert rename["command"] == "mv -n -- '코일 모듈.k' renamed_1.k" and "*INCLUDE" in rename["what"]
+    assert "코일" not in upload["command"] and 'files=@"renamed_1.k";filename="renamed_1.k"' in upload["command"] and "sub/cell.k" in upload["command"]
+    assert check["command"].count("/sessions/S1/includes") == 1

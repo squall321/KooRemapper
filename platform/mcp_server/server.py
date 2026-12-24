@@ -282,6 +282,15 @@ async def _post(ctx, path, json_body=None):
         return _unwrap(await c.post(path, json=json_body, headers=_forward_headers(ctx)))
 
 
+def _without_modelmeta(data):
+    """파일 행들에서 meta.modelmeta(파트 · 접촉 표)를 뺀다 — 큰 덱 하나가 수백 KB 라 목록 답이 대화를 덮는다. 뺀 자리는 modelmeta_omitted 가 말한다."""
+    for row in (data.get("files") if isinstance(data, dict) else data) or []:
+        meta = row.get("meta") if isinstance(row, dict) else None
+        if isinstance(meta, dict) and meta.pop("modelmeta", None) is not None:
+            meta["modelmeta_omitted"] = True
+    return data
+
+
 # ── 이 머신의 경로를 받는 도구(upload_local_path · save_result_to_path · attach_render · attach_cad · attach_cae_package) ──────────
 # 이 도구들은 부르는 사람이 아니라 **서버의 권한**으로 디스크를 만진다. 운영자가 적은 폴더 안에서만 하고(링크는 풀어서 본다) 적지 않으면
 # 거절한다. 읽는 폴더와 쓰는 폴더를 따로 둔다 — 포털이 챗 업로드를 넘겨 주는 폴더는 읽기만 하면 된다. 디스크를 보기 전에 누구인지부터 묻는다.
@@ -344,6 +353,8 @@ async def _delete(ctx, path, params=None):
 # ── 오퍼레이션 카탈로그 ──────────────────────────────────────────────
 # 카탈로그 · 세션 · 파일 · 잡 도구의 인자 설명과 결과 꼴(계약 C2 · C7) — 칸 이름은 백엔드 응답(카탈로그 항목 · UserRead · SessionRead ·
 # FileRead · JobRead · /system/status)에서 그대로 옮겼다. 세션 · 파일 · 잡 칸은 여러 도구가 함께 쓴다.
+_A_WITH_MODELMETA = ("true 면 파일마다 meta.modelmeta(파트 · 접촉 표 · 인클루드 닫힘)까지 싣는다 — 덱 하나에 수백 KB 가 될 수 있다. false(기본)면 빼고 "
+                     "meta.modelmeta_omitted 를 true 로 둔다.")
 _A_CORE_FILE_ID = "세션 파일 id(정수) — get_session 의 files[].id · list_session_files 의 id · get_job_outputs 의 id."
 _A_CORE_JOB_ID = "잡 id — run_operation 응답의 id · list_session_jobs 의 id."
 _CORE_SESSION_FIELDS = {
@@ -679,8 +690,8 @@ async def create_session(
     공개로 시작한다 — 같은 그룹 사람이 파일 · 잡 결과 · 리포트를 보고 · 내려받고 · 파일을 자기 세션으로 가져갈 수 있다(올리기 · 실행 ·
     고치기 · 지우기는 주인만).
 
-    부품을 고친 덱을 돌려줄 때는 derived_from 을 준다 — 원본의 계보에 이어지고, 올린 뒤 compare_decks 가 원본을 스스로 찾는다. 원본의
-    과제 · 개발 단계는 물려받지 않는다.
+    부품을 고친 덱을 돌려줄 때는 derived_from 을 준다 — 원본의 계보에 이어지고, 올린 뒤 compare_decks 가 원본을 스스로 찾는다. 출처는 만들
+    때만 적고 나중에 못 고친다. 적은 files · notes 는 get_session 에서 보인다. 원본의 과제 · 개발 단계는 물려받지 않는다.
 
     반환: 만든 세션 — id(이후 도구의 session_id) · name · description · status(active) · visibility · mine(true) · owner ·
     deck_revision_label · linked_cad · derived_from · created_at · updated_at · environment · revision_warning."""
@@ -696,6 +707,7 @@ async def create_session(
 async def get_session(
     session_id: Annotated[str, Field(description=_A_SESSION_ID)],
     ctx: Context,
+    with_modelmeta: Annotated[bool, Field(description=_A_WITH_MODELMETA)] = False,
 ) -> GetSessionOut:
     """세션 하나의 상세와 그 안의 파일 목록(파일마다 meta)을 돌려준다 — 「이 세션에 무엇이 들어 있나」 의 입구다.
 
@@ -709,8 +721,9 @@ async def get_session(
     file_count · files[{id, session_id, filename, kind, origin_job_id, size_bytes, sha256, meta, created_at}](id 순 · 자르지 않는다).
     라벨 · 연결은 이 MCP 로 바꿀 수 없다 — REST PATCH /sessions/{id} 로 둔다.
 
-    파일이 많고 meta 가 크면 응답이 커진다 — 파일 하나만 볼 때는 inspect_file 이 가볍다."""
-    return await _get(ctx, f"/sessions/{_seg(session_id)}")
+    meta 의 파트 · 접촉 표(modelmeta)는 빼고 modelmeta_omitted 로 말한다 — 덱 하나의 표는 inspect_file 로 본다."""
+    data = await _get(ctx, f"/sessions/{_seg(session_id)}")
+    return data if with_modelmeta else _without_modelmeta(data)
 
 
 DERIVE_REBIND = ("refuse", "geometric")          # 적용 옵션 rebind(백엔드 DeriveRefs · 카탈로그 apply_carryover_plan 과 같다)
@@ -940,8 +953,8 @@ async def upload_kfile(
 
     MCP 서버와 같은 머신의 큰 파일은 upload_local_path(내용을 대화로 나르지 않는다)가 낫다. 세션 주인만 올릴 수 있다.
 
-    올리면 백엔드가 덱(.k · .key · .dyn · .dynain · .inc)을 `info` 로 재어 meta(절점 · 요소 · 파트 · bbox · *INCLUDE · 키워드 ·
-    modelmeta)에 둔다. ⚠ `filename` 에 하위 경로를 그대로 써야 한다 — 덱이 `*INCLUDE sub/part.k` 를 가리키면 그 파일도
+    올리면 백엔드가 덱(.k · .key · .dyn · .dynain · .inc)을 재어 meta(절점 · 요소 · 파트 · bbox · *INCLUDE · 키워드)에 둔다. 파트 · 접촉
+    표(modelmeta)는 답에서 빼니 inspect_file 로 본다. 이름의 공백과 한글은 _ 로 바뀌므로 덱이 부르는 파일은 영문 이름으로 올린다. ⚠ `filename` 에 하위 경로를 그대로 써야 한다 — 덱이 `*INCLUDE sub/part.k` 를 가리키면 그 파일도
     `filename="sub/part.k"` 로 올려라. 덱을 고쳐 쓰는 오퍼레이션은 주 덱만 고치고 출력 덱에 그 줄을 보존하므로, 경로가 어긋나면
     산출물을 LS-DYNA 에 넣을 때 깨진다. 올리는 순서는 상관없다 — meta 는 그때 세션에 있는 인클루드 닫힘까지 재고, 인클루드가 나중에
     들어오면 그것을 가리키는 덱의 meta 를 다시 잰다(큰 마스터면 그 인클루드 업로드가 그만큼 더 걸린다). 같은 이름으로 또 올리면 `_1` 이
@@ -953,11 +966,11 @@ async def upload_kfile(
     raw = base64.b64decode(content) if base64_encoded else content.encode("utf-8")
     files = {"files": (filename, raw, "application/octet-stream")}
     async with _client() as c:
-        return _unwrap(
+        return _without_modelmeta(_unwrap(
             await c.post(
                 f"/sessions/{_seg(session_id)}/files", files=files, headers=_forward_headers(ctx)
             )
-        )
+        ))
 
 
 @mcp.tool(annotations=_ADD_OUT)
@@ -982,11 +995,11 @@ async def upload_local_path(
     raw = await _read_local(ctx, path)
     files = {"files": (filename or os.path.basename(path.rstrip("/")), raw, "application/octet-stream")}
     async with _client() as c:
-        return _unwrap(
+        return _without_modelmeta(_unwrap(
             await c.post(
                 f"/sessions/{_seg(session_id)}/files", files=files, headers=_forward_headers(ctx)
             )
-        )
+        ))
 
 
 @mcp.tool(annotations=_SET_OUT)
@@ -1041,13 +1054,14 @@ async def import_session_files(
 
     한도 — 원본이 안 보이거나 대상이 내 세션이 아니면 404, 같은 세션이면 400. 파일 하나라도 없으면 아무것도 가져오지 않는다. 파일당 업로드와
     같은 크기 상한이 있고, 업로드와 같은 분당 한도(429)를 쓴다. 인클루드가 빠져 있으면 메시지에 알린다(session_includes)."""
-    return await _post(ctx, f"/sessions/{_seg(session_id)}/files/import",
-                       {"from_session_id": from_session_id, "file_ids": file_ids})
+    return _without_modelmeta(await _post(ctx, f"/sessions/{_seg(session_id)}/files/import",
+                                          {"from_session_id": from_session_id, "file_ids": file_ids}))
 
 @mcp.tool(annotations=_READ)
 async def list_session_files(
     session_id: Annotated[str, Field(description=_A_SESSION_ID)],
     ctx: Context,
+    with_modelmeta: Annotated[bool, Field(description=_A_WITH_MODELMETA)] = False,
 ) -> list[CoreSessionFileRow]:
     """세션 안의 파일 목록을 파일마다 meta 와 함께 돌려준다 — 「이 K파일 안에 무엇이 들었나」 를 한 번에 볼 때 쓴다.
 
@@ -1056,11 +1070,12 @@ async def list_session_files(
 
     반환: 행 목록(id 순 · 자르지 않는다) — id(file_id) · session_id · filename · kind(input 올린 것 · output 잡 산출물 · generated) ·
     origin_job_id · size_bytes · sha256 · meta. meta 는 덱이면 nodes · elements · parts · bbox_min · bbox_max · includes ·
-    includes_source · part_titles(앞 50개) · keyword_counts · modelmeta 이고, 키워드 훑기가 앞 8 MB 에서 멈췄으면 truncated_scan 이
-    true 다. includes 는 덱이 읽는 `*INCLUDE` 이름이고 includes_source 가 출처입니다 — modelmeta(바이너리의 인클루드 닫힘 · 덱 전체) ·
-    scan(옛 바이너리 · modelmeta 실패 때 앞 8 MB 훑기). 이름마다 찾았나 · 적힌 파일 · 줄(names[] 배열)과 따라가지 않은 카드(not_followed[])는
-    meta.modelmeta.include_closure(modelmeta JSON 의 model.include_closure — inspect_file 설명)에 있습니다. 파일이 많으면 응답이 크다."""
-    return await _get(ctx, f"/sessions/{_seg(session_id)}/files")
+    includes_source · part_titles(앞 50개) · keyword_counts 이고, 키워드 훑기가 앞 8 MB 에서 멈췄으면 truncated_scan 이 true 다. includes 는
+    덱이 읽는 `*INCLUDE` 이름이고 includes_source 가 출처입니다 — modelmeta(바이너리의 인클루드 닫힘 · 덱 전체) · scan(옛 바이너리 · modelmeta
+    실패 때 앞 8 MB 훑기). 파트 · 접촉 표와 인클루드 닫힘(modelmeta · 그 안의 include_closure)은 빼고
+    modelmeta_omitted 로 말한다 — 덱 하나의 표는 inspect_file 로 본다."""
+    data = await _get(ctx, f"/sessions/{_seg(session_id)}/files")
+    return data if with_modelmeta else _without_modelmeta(data)
 
 
 @mcp.tool(annotations=_READ)
@@ -1094,7 +1109,7 @@ async def compare_decks(
     base_session_id: Annotated[str | None, Field(description="견줄 원본 세션 id. 비우면 새 세션의 계보(derived_from)가 가리키는 세션.")] = None,
     base_file_id: Annotated[int | None, Field(description="원본 덱의 파일 id(base_session_id 와 함께). 비우면 원본 세션의 주 덱.")] = None,
     limit: Annotated[int, Field(ge=1, le=DECK_COMPARE_LIMIT_MAX, description=(
-        f"목록마다 싣는 줄 수(1~{DECK_COMPARE_LIMIT_MAX} · 기본 30) — 전체 수는 total 에 있다."))] = 30,
+        f"목록마다 싣는 줄 수(1~{DECK_COMPARE_LIMIT_MAX} · 기본 10) — 전체 수는 total 에 있다."))] = 10,
 ) -> CompareDecksOut:
     """두 덱의 차이(파트 · 접촉 · 질량 · 자리)와 점검 줄을 돌려준다 — 부품을 바꾼 덱을 올린 뒤 제대로 들어갔는지 볼 때 쓴다.
 
@@ -1102,14 +1117,16 @@ async def compare_decks(
     mesh_section_figure, 덱 하나의 파트 표는 inspect_file 의 meta.modelmeta.
 
     먼저 verdict 와 checks 를 본다. broken 이면 그 덱으로 해석하지 않는다. check 면 줄마다 의도한 변경인지 사람에게 확인받는다. 점검
-    낱말 — include_missing(부르는 파일을 못 찾음) · include_not_read(*INCLUDE_TRANSFORM 처럼 읽지 않은 파일이 있음) · not_measured ·
-    mesh_invalid(없는 절점을 가리키는 요소) · ref_dangling(없는 것을 가리키는 카드) · element_collision(번호 겹침) · contact_side_empty ·
-    contact_lost(접촉 · 묶임이 끊김) · density_unit · modulus_unit(단위) · out_of_place(자리) · mass_shift · source_changed(가져간 뒤 원본이
-    바뀜) · part_alone · mass_unknown · empty_part · line_part(빔 · 스프링 파트가 생기거나 없어짐) · orphan_nodes · contacts_unknown ·
-    contact_unresolved · same_file. 걸린 것이 없어도 해석이 맞다는 뜻은 아니다 — 메시 품질 · 하중 · 경계 조건은 보지 않는다.
+    낱말 — include_missing(못 찾음) · include_not_read(*INCLUDE_TRANSFORM 등) · include_repeated(두 번 부름) · newer_upload(나중에 다시 올린
+    파일을 덱이 안 씀) · end_missing(잘렸을 수 있음) · not_measured · mesh_invalid(없는 절점) · ref_dangling · element_collision ·
+    contact_side_empty · contact_lost · density_unit · modulus_unit · out_of_place · sticks_out(모델 밖으로 나옴) · mass_shift ·
+    source_changed · part_alone · mass_unknown · empty_part · line_part · orphan_nodes · contacts_unknown · contact_unresolved · same_file.
+    걸린 것이 없어도 해석이 맞다는 뜻은 아니다 — 메시 품질 · 하중 · 경계 조건 · 층의 차례는 보지 않는다.
 
-    반환: a · b · verdict · summary · totals · replaced · parts · contacts · checks. 값은 덱 단위 그대로, 두 값의 목록은 [원본, 새 덱]
-    차례다. 주 덱을 하나로 못 정하거나 계보가 없으면 422 — 메시지가 후보 파일 id 나 적을 인자를 말한다."""
+    고쳐서 다시 낼 때는 같은 원본으로 새 세션을 만들어 올린다(같은 세션에 같은 이름으로 올리면 `_1` 이 붙고 덱은 옛 파일을 쓴다).
+
+    반환: a · b · verdict · summary · totals · replaced(없어진 파트와 새 파트의 질량 · 자리) · parts · contacts(follows 가 true 면 없어진 파트
+    자리를 새 파트가 이어받은 것) · checks. 값은 덱 단위 그대로, 두 값의 목록은 [원본, 새 덱] 차례다. 주 덱을 하나로 못 정하거나 계보가 없으면 422 — 메시지가 후보 파일 id 나 적을 인자를 말한다."""
     b = {"session_id": session_id, **({"file_id": file_id} if file_id is not None else {})}
     body: dict = {"b": b, "limit": limit}
     if base_session_id is not None:
@@ -1129,9 +1146,9 @@ async def deck_upload_instructions(
     """큰 덱과 인클루드를 REST 로 올리는 명령(curl)을 차례대로 돌려준다 — 파일 내용은 대화로 나르지 않는다.
 
     수십 KB 를 넘는 덱이면 upload_kfile 대신 이것을 쓴다. 명령은 파일이 있는 PC · 서버의 셸에서 사람이나 스크립트가 돌린다(이 도구는 올리지
-    않고 백엔드도 부르지 않는다). 토큰은 만들지도 담지도 않는다 — 명령의 `$KR_PAT` 는 부르는 쪽 환경 변수다.
+    않고 백엔드도 부르지 않는다. 세션을 이미 create_session 으로 만들었으면 session_id 를 준다). 토큰은 만들지도 담지도 않는다 — 명령의 `$KR_PAT` 는 부르는 쪽 환경 변수다.
 
-    반환: steps(명령 차례 — 세션 만들기 · 올리기 · 빠진 파일 확인) · rules(지킬 것) · after(이어서 부를 도구) · token(토큰 받는 길) ·
+    반환: steps(명령 차례 — 한글 이름이 있으면 이름 바꾸기 · 세션 만들기 · 올리기 · 빠진 파일 확인) · rules(지킬 것) · after(이어서 부를 도구) · token(토큰 받는 길) ·
     note(서버가 공개 주소를 모를 때 채우는 법)."""
     import shlex
     if session_id and source_session_id:
@@ -1148,16 +1165,19 @@ async def deck_upload_instructions(
                       "command": f"curl -sS -X POST {shlex.quote(api + '/sessions')} {auth} -H 'Content-Type: application/json' "
                                  f"-d {shlex.quote(json.dumps(body, ensure_ascii=False))}"})
     names = files or ["<주 덱.k>", "<하위 폴더/인클루드.k>"]
-    renamed = [n for n in files or [] if not re.fullmatch(r"[A-Za-z0-9._/\\-]+", n)]
+    fixed = {n: f"renamed_{i}{os.path.splitext(n)[1]}" for i, n in enumerate((n for n in files or [] if not re.fullmatch(r"[A-Za-z0-9._/\\-]+", n)), 1)}
+    if fixed:
+        steps.insert(0, {"what": "먼저 이름 바꾸기 — 올릴 때 공백과 한글이 _ 로 바뀌어 덱의 *INCLUDE 줄과 어긋납니다. 덱의 *INCLUDE 줄도 새 이름으로 고치십시오"
+                                 "(이름은 영문 · 숫자 · . _ - 면 됩니다)",
+                         "command": " && ".join(f"mv -n -- {shlex.quote(a)} {shlex.quote(b)}" for a, b in fixed.items())})
+        names = [fixed.get(n, n) for n in names]
     form = " ".join("-F " + shlex.quote(f'files=@"{_form(n)}";filename="{_form(n)}"') for n in names)
-    steps.append({"what": "덱과 인클루드를 한 요청으로 올리기(덱이 있는 폴더에서)",
-                  "command": f"curl -sS -X POST {shlex.quote(f'{api}/sessions/{sid}/files')} {auth} {form}"})
+    steps.append({"what": "덱과 인클루드를 한 요청으로 올리기(덱이 있는 폴더에서) — HTTP 201 이면 됐습니다. 아니면 까닭이 upload_reply.json 의 message 에 있습니다",
+                  "command": f"curl -sS -X POST {shlex.quote(f'{api}/sessions/{sid}/files')} {auth} {form} -o upload_reply.json -w 'HTTP %{{http_code}}\\n'"})
     steps.append({"what": "빠진 *INCLUDE 가 없는지 확인 — data.ok 가 true 여야 합니다",
                   "command": f"curl -sS {shlex.quote(f'{api}/sessions/{sid}/includes')} {auth}"})
     return {"steps": steps,
-            "rules": [*([f"이름을 먼저 바꾸십시오 — {', '.join(renamed[:5])}. 올릴 때 공백과 한글은 _ 로 바뀌어 덱의 *INCLUDE 줄과 어긋납니다. 파일 이름과 그 줄을 "
-                         "영문 · 숫자 · . _ - 로 맞추십시오."] if renamed else []),
-                      "filename 은 덱의 *INCLUDE 줄에 적힌 상대 경로 그대로 두십시오(하위 폴더까지).",
+            "rules": ["filename 은 덱의 *INCLUDE 줄에 적힌 상대 경로 그대로 두십시오(하위 폴더까지).",
                       "파일을 한 요청에 다 넣으면 올리는 차례가 상관없습니다. 나눠 올려도 되고, 인클루드가 나중에 오면 덱을 다시 잽니다.",
                       "파일마다 512 MB, 한 요청은 모두 합쳐 1 GB 까지입니다(운영자가 바꿀 수 있고, 넘으면 413). 넘으면 나눠 올리십시오. 같은 이름을 또 올리면 `_1` 이 붙은 새 파일이 됩니다."],
             "after": "session_includes 로 주 덱과 빠진 파일을 확인하고, 고친 덱이면 compare_decks 로 원본과 견주십시오.",
@@ -1380,8 +1400,8 @@ async def get_job_outputs(
     get_job(include_logs=true), 세션 전체 파일은 list_session_files. 내 잡만 볼 수 있다.
 
     반환: 행 목록(산출이 없으면 빈 목록) — id(file_id) · session_id · filename · kind(output · generated) · origin_job_id ·
-    size_bytes · sha256 · meta · created_at."""
-    return await _get(ctx, f"/jobs/{_seg(job_id)}/outputs")
+    size_bytes · sha256 · meta(파트 · 접촉 표는 빼고 modelmeta_omitted — inspect_file 로 본다) · created_at."""
+    return _without_modelmeta(await _get(ctx, f"/jobs/{_seg(job_id)}/outputs"))
 
 
 @mcp.tool(annotations=_READ)

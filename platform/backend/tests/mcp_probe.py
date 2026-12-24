@@ -10,6 +10,7 @@ pytest 는 이 파일을 모으지 않는다(이름이 test_ 로 시작하지 �
     scenario          — ingest_report 에 scenario.json 글(JSON 객체 글)을 주고 백엔드가 받은 multipart 의 scenario 부분을 낸다
     compare           — report_compare 의 지표 표를 케이스 응답(CaseRead 꼴) 가짜 백엔드로 — 칸이 「—」 가 아니라 값인지
     contract          — 도구 전부의 설명 · inputSchema · outputSchema · 표지(공통 계약 C1 ~ C8 전수 시험)
+    slim              — 파일 목록 도구가 meta.modelmeta 를 빼나(켜는 인자까지) · 올리기 안내가 한글 이름을 먼저 바꾸게 하나
     local <폴더>      — 이 머신의 경로를 받는 도구 다섯이 허용 폴더 안팎에서 무엇을 보내고 거절하나
     stateless         — 실제 streamable-http 앱(ASGI)에 JSON-RPC 를 보내 세션 번호 · initialize 없는 호출 · 옛 세션 번호 · 머리 나르기를 잰다
 """
@@ -100,6 +101,47 @@ def compare() -> dict:
             row = next(l for l in text.splitlines() if l.startswith("| c1 |"))
             out[label] = [c.strip() for c in row.strip("|").split("|")][1:]
         return out
+    finally:
+        srv.shutdown()
+
+
+class _Rows(BaseHTTPRequestHandler):
+    """파일 행 하나를 meta.modelmeta 까지 답하는 가짜 백엔드 — 세션이면 files 칸에, 그 밖이면 행 목록으로."""
+    def log_message(self, *a):
+        pass
+
+    def _answer(self):
+        self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        rows = [{"id": 1, "filename": "phone.k", "meta": {"nodes": 8, "modelmeta": {"parts": [{"pid": 1}]}}}, {"id": 2, "filename": "a.txt", "meta": None}]
+        data = {"id": "S1", "files": rows} if self.path.endswith("/sessions/S1") else rows
+        raw = json.dumps({"success": True, "data": data, "message": None}).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+    do_GET = do_POST = _answer
+
+
+def slim() -> dict:
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), _Rows)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    server = _load(f"http://127.0.0.1:{srv.server_address[1]}")
+    server._forward_headers = lambda ctx: {}
+    calls = {"get_session": {"session_id": "S1"}, "get_session full": {"session_id": "S1", "with_modelmeta": True},
+             "list_session_files": {"session_id": "S1"}, "list_session_files full": {"session_id": "S1", "with_modelmeta": True},
+             "upload_kfile": {"session_id": "S1", "filename": "phone.k", "content": "*KEYWORD"},
+             "import_session_files": {"session_id": "S1", "from_session_id": "S2", "file_ids": [1]}, "get_job_outputs": {"job_id": "J1"}}
+
+    async def go() -> dict:
+        out = {}
+        for name, args in calls.items():
+            got = await getattr(server, name.split()[0])(ctx=None, **args)
+            out[name] = [r["meta"] for r in (got["files"] if isinstance(got, dict) else got)]
+        out["upload"] = (await server.deck_upload_instructions(files=["phone.k", "코일 모듈.k", "sub/cell.k"], session_id="S1"))["steps"]
+        return out
+    try:
+        return asyncio.run(go())
     finally:
         srv.shutdown()
 
@@ -509,6 +551,8 @@ if __name__ == "__main__":
         result = auto()
     elif mode == "export":
         result = export()
+    elif mode == "slim":
+        result = slim()
     elif mode == "local":
         result = local(sys.argv[2])
     elif mode == "wrapped":

@@ -24,7 +24,7 @@ DB는 **Apptainer + PostgreSQL**(로컬). 자세한 설계는 상위 [`KOOREMAPP
 | 세션 찾기 · 주 덱 알아보기 | 세션 목록 | `GET /sessions?q=&scope=` · `GET /sessions/{id}` | `list_sessions` · `get_session` |
 | 덱 한 벌 가져가기 | 파일 칸의 받기 | `GET /sessions/{id}/includes`(주 덱 · 상대 경로 · sha256) → `GET …/files/{id}/download` | `session_includes` · `download_result`(5 MB까지) |
 | 덱 올리기 | 파일 칸에 끌어 놓기 | `POST /sessions` → `POST /sessions/{id}/files`(한 요청에 여러 파일) | `create_session` · `upload_kfile`(작은 덱) · `deck_upload_instructions`(큰 덱은 REST 명령) |
-| 고친 덱을 돌려주기 | — | `POST /sessions` 의 `derived_from {session_id, app, item …}` | `create_session` 의 `derived_from` |
+| 고친 덱을 돌려주기 | 원본 세션의 「돌려받은 덱 올리기」 | `POST /sessions` 의 `derived_from {session_id, app, item …}` | `create_session` 의 `derived_from` |
 | 원본과 견주기 | 세션의 「덱 비교」 | `POST /deck-compare` | `compare_decks` |
 | 오퍼레이션 돌리기 | 세션의 「오퍼레이션 실행」 | `POST /sessions/{id}/jobs` · `GET /jobs/{id}` | `run_operation` · `get_job` |
 | 덱 모양 · 단면 | 3D 뷰어 · 단면 비교 | `GET …/files/{id}/surface-mesh` · `POST /section-compare` | `mesh_surface_figure` · `mesh_section_figure` |
