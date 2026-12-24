@@ -1086,7 +1086,7 @@ async def session_includes(
 async def compare_decks(
     session_id: Annotated[str, Field(description="새 덱이 든 세션 id — list_sessions · create_session 의 id.")],
     ctx: Context,
-    file_id: Annotated[int | None, Field(description="새 덱의 파일 id. 비우면 그 세션의 주 덱.")] = None,
+    file_id: Annotated[int | None, Field(description="새 덱의 파일 id. 비우면 그 세션의 주 덱(후보가 여럿이면 원본의 주 덱과 이름이 같은 것).")] = None,
     base_session_id: Annotated[str | None, Field(description="견줄 원본 세션 id. 비우면 새 세션의 계보(derived_from)가 가리키는 세션.")] = None,
     base_file_id: Annotated[int | None, Field(description="원본 덱의 파일 id(base_session_id 와 함께). 비우면 원본 세션의 주 덱.")] = None,
     limit: Annotated[int, Field(ge=1, le=DECK_COMPARE_LIMIT_MAX, description=(

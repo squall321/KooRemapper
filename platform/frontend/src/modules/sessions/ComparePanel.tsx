@@ -11,7 +11,7 @@ import { SessionPicker } from './SessionPicker'
 
 const DASH = '—'
 const VERDICT: Record<DeckCompareResult['verdict'], [string, string]> = {
-  ok: ['succeeded', '걸린 것 없음'], check: ['canceled', '확인할 것 있음'], broken: ['failed', '덱이 깨졌습니다'],
+  ok: ['succeeded', '걸린 것 없음'], check: ['canceled', '확인할 것 있음'], broken: ['failed', '덱이 온전하지 않음'],
 }
 const LEVEL: Record<string, [string, string]> = { error: ['failed', '오류'], warn: ['canceled', '경고'], info: ['default', '참고'] }
 const FIELD: Record<string, string> = {
@@ -21,7 +21,7 @@ const FIELD: Record<string, string> = {
 const baseName = (n: string) => n.split(/[\\/]/).pop()!.toLowerCase()
 const isDeck = (f: SessionFile) => typeof f.meta?.elements === 'number' && f.meta.elements > 0
 const num = (v: unknown): string => (typeof v !== 'number' ? (v == null || v === '' ? DASH : String(v))
-  : Number.isInteger(v) && Math.abs(v) < 1e9 ? v.toLocaleString() : Number(v.toPrecision(4)).toString())
+  : Number.isInteger(v) && Math.abs(v) < 1e9 ? v.toLocaleString() : Math.abs(v) < 1e-3 ? v.toExponential(3) : Number(v.toPrecision(4)).toString())
 const pids = (list: number[], total: number) => (list.length ? list.join(' · ') + (total > list.length ? ` 외 ${total - list.length}개` : '') : DASH)
 
 function Totals({ r }: { r: DeckCompareResult }) {
@@ -152,7 +152,7 @@ function Result({ r }: { r: DeckCompareResult }) {
           </Fold>
         </div>
       )}
-      <div className="text-muted">값은 덱 단위 그대로입니다. 올릴 때 잰 표를 견준 것이라 카드 한 줄까지의 차이는 보지 않습니다.</div>
+      <div className="text-muted">값은 덱 단위 그대로이고 파트는 요소가 있는 것만 셉니다. 올릴 때 잰 표를 견준 것이라 카드 한 줄까지의 차이는 보지 않습니다.</div>
     </div>
   )
 }
@@ -165,7 +165,8 @@ export function ComparePanel({ session, files }: { session: SessionDetail; files
   // 다른 덱이 부르는 인클루드는 처음 고르는 자리에서 뺀다(목록에는 남는다)
   const called = new Set(decks.flatMap((f) => f.meta?.includes ?? []).map(baseName))
   const tops = decks.filter((f) => !called.has(baseName(f.filename)))
-  const main = session.main_deck?.file_id ?? tops[0]?.id ?? decks[0]?.id
+  const known = session.main_deck?.file_id
+  const main = known ?? tops[0]?.id ?? decks[0]?.id
   const [base, setBase] = useState<Base>(source ? 'source' : tops.length > 1 ? 'here' : 'other')
   const [other, setOther] = useState('')
   const [aPick, setA] = useState<number | null>(null)
@@ -173,7 +174,8 @@ export function ComparePanel({ session, files }: { session: SessionDetail; files
 
   // 이 세션 안에서 견줄 때는 주 덱이 기준이고 가장 나중 덱이 대상이다
   const newest = [...tops, ...decks].filter((f) => f.id !== main).sort((x, y) => Number(tops.includes(y)) - Number(tops.includes(x)) || y.id - x.id)[0]?.id
-  const bId = bPick ?? (base === 'here' ? newest : main) ?? null
+  // 주 덱 후보가 여럿인 세션을 원본과 견줄 때는 비워 보낸다 — 서버가 원본의 주 덱과 이름이 같은 것을 고른다
+  const bId = bPick ?? (base === 'here' ? newest : base === 'source' ? known : main) ?? null
   const baseId = base === 'source' ? source : base === 'other' ? other : session.id
   // 다른 세션의 덱을 고르게 그 세션의 파일들을 읽는다(이 세션이면 가진 것을 쓴다)
   const far = useQuery({ queryKey: ['session', baseId], queryFn: () => getSession(baseId!), enabled: base !== 'here' && !!baseId, retry: false })
@@ -181,10 +183,10 @@ export function ComparePanel({ session, files }: { session: SessionDetail; files
   // 원본 세션이면 서버가 가져간 파일을 찾는다 — 사람이 고르기 전에는 비워 보낸다
   const aId = aPick !== null && baseDecks.some((f) => f.id === aPick) ? aPick : base === 'here' ? (baseDecks.find((f) => f.id === main) ?? baseDecks[0])?.id ?? null : null
   const a: DeckPick | undefined = !baseId || (base === 'source' && aId === null) ? undefined : { session_id: baseId, ...(aId !== null ? { file_id: aId } : {}) }
-  const ready = bId !== null && !!baseId && (base !== 'here' || aId !== null)
+  const ready = decks.length > 0 && !!baseId && (base === 'source' || bId !== null) && (base !== 'here' || aId !== null)
   const q = useQuery({
     queryKey: ['deck-compare', session.id, bId, base, baseId, aId, session.updated_at, files.length],
-    queryFn: () => deckCompare({ a, b: { session_id: session.id, file_id: bId! } }),
+    queryFn: () => deckCompare({ a, b: { session_id: session.id, ...(bId !== null ? { file_id: bId } : {}) } }),
     enabled: ready, retry: false,
   })
 
@@ -203,7 +205,8 @@ export function ComparePanel({ session, files }: { session: SessionDetail; files
                 </Select>
               </FormField>
               <FormField label="대상(이 세션의 덱)">
-                <Select value={bId ?? ''} onChange={(e) => { setB(Number(e.target.value)); setA(null) }}>
+                <Select value={bId ?? q.data?.b.file_id ?? ''} onChange={(e) => { setB(Number(e.target.value) || null); setA(null) }}>
+                  {bId === null && !q.data && <option value="">덱을 고르십시오</option>}
                   {decks.map((f) => <option key={f.id} value={f.id}>{f.filename}</option>)}
                 </Select>
               </FormField>

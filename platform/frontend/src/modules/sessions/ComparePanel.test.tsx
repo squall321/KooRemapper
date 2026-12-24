@@ -46,17 +46,27 @@ describe('덱 비교', () => {
     expect(compare.mock.calls[0][0]).toEqual({ a: undefined, b: { session_id: 'NEW', file_id: 5 } })
     const text = document.body.textContent!
     for (const s of ['질량이 1.4 배가 됐습니다.', '없어진 파트 1개', '새로 생긴 파트 40개', '나머지 39개는 줄였습니다.', '두께 0.1 → 0.2 · 자리가 바뀜',
-                     '바꾼 파트를 따라감', 'slave − 2 + 1001', '+14', '바꾼 자리의 질량']) expect(text).toContain(s)
+                     '바꾼 파트를 따라감', 'slave − 2 + 1001', '+14', '바꾼 자리의 질량', '2.000e-5']) expect(text).toContain(s)
     // 기준 덱을 사람이 고르면 그 세션 · 파일을 적어 보낸다
     fireEvent.change(await screen.findByLabelText('기준 덱'), { target: { value: '2' } })
     await waitFor(() => expect(compare).toHaveBeenLastCalledWith({ a: { session_id: 'SRC', file_id: 2 }, b: { session_id: 'NEW', file_id: 5 } }))
+  })
+
+  it('주 덱 후보가 여럿이면 대상 덱도 비워 보내 서버가 고르게 한다', async () => {
+    compare.mockResolvedValue({ ...RESULT, b: { ...RESULT.b, file_id: 6 } })
+    get.mockResolvedValue(sess({ id: 'SRC', name: '원본', files: [file(1, 'phone.k')] }))
+    const files = [file(5, 'fpcb_flat.k'), file(6, 'phone.k')]
+    wrap(<ComparePanel files={files} session={sess({ files, derived_from: { session_id: 'SRC', at: '', kind: 'app', app: 'InterconnectForge' }, main_deck: null })} />)
+    await screen.findByText('확인할 것 있음')
+    expect(compare.mock.calls[0][0]).toEqual({ a: undefined, b: { session_id: 'NEW' } })
+    expect((screen.getByLabelText('대상(이 세션의 덱)') as HTMLSelectElement).value).toBe('6')
   })
 
   it('계보가 없고 덱이 둘이면 주 덱을 기준으로 나중 덱을 견준다. 인클루드는 처음에 고르지 않는다', async () => {
     compare.mockResolvedValue({ ...RESULT, totals: null, replaced: null, parts: null, contacts: null, verdict: 'broken', summary: '못 견줌' })
     const files = [file(1, 'main.k', { elements: 10, includes: ['mesh/body.k'] }), file(2, 'out.k'), file(3, 'mesh/body.k'), file(4, 'note.txt', {})]
     wrap(<ComparePanel files={files} session={sess({ files, main_deck: { file_id: 1, filename: 'main.k', parts: 1, elements: 10 } })} />)
-    await screen.findByText('덱이 깨졌습니다')
+    await screen.findByText('덱이 온전하지 않음')
     expect(compare.mock.calls[0][0]).toEqual({ a: { session_id: 'NEW', file_id: 1 }, b: { session_id: 'NEW', file_id: 2 } })
     expect((screen.getByLabelText('대상(이 세션의 덱)') as HTMLSelectElement).options.length).toBe(3)
   })

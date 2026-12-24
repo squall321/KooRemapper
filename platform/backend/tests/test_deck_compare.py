@@ -231,14 +231,22 @@ async def test_wrong_asks_are_told_which_field_and_how(db):
             for bad in ({"url": "javascript:alert(1)"}, {"url": "//evil.example/x"}, {"url": "/\\evil.example/x"}, {"actor": "robot"}, {"files": [{"filename": "a.k", "sha256": "zz"}]}, {"notes": ["가" * 301]}, {"nope": 1}):
                 r = await c.post("/api/v1/sessions", json={"name": "x", "derived_from": {"session_id": s["id"], "app": "A", **bad}}, headers=auth(u))
                 assert r.status_code == 422, bad
-            r = await c.post("/api/v1/deck-compare", json={"b": {"session_id": s["id"]}}, headers=auth(u))
+            r = await c.post("/api/v1/deck-compare", json={"a": {"session_id": s["id"]}, "b": {"session_id": s["id"]}}, headers=auth(u))
             assert r.status_code == 422 and "올라온 덱이 없습니다" in r.text
             got = await up(c, u, s["id"], ("one.k", deck(ONE)), ("two.k", deck(ONE)), ("lost.k", deck(ONE, include=["gone.k"])))
             d = (await c.get(f"/api/v1/sessions/{s['id']}", headers=auth(u))).json()["data"]
             assert d["main_deck"] is None and d["top_decks"] == ["one.k", "two.k", "lost.k"]
-            r = await c.post("/api/v1/deck-compare", json={"b": {"session_id": s["id"]}}, headers=auth(u))
-            assert r.status_code == 422 and "one.k" in r.text and str(got["two.k"]["id"]) in r.text
             pick = lambda n: {"session_id": s["id"], "file_id": got[n]["id"]}
+            r = await c.post("/api/v1/deck-compare", json={"a": pick("one.k"), "b": {"session_id": s["id"]}}, headers=auth(u))
+            assert r.status_code == 422 and "b: " in r.text and "one.k" in r.text and str(got["two.k"]["id"]) in r.text
+            # 앱이 참고용 덱도 같이 올린 세션 — 원본의 주 덱과 이름이 같은 덱을 고르고, 같은 이름이 없으면 후보를 말한다
+            ret = await new(c, u, "returned", derived_from={"session_id": s["id"], "app": "A"})
+            back = await up(c, u, ret["id"], ("flat.k", deck(ONE)), ("two.k", deck(ONE)))
+            r = (await c.post("/api/v1/deck-compare", json={"a": pick("two.k"), "b": {"session_id": ret["id"]}}, headers=auth(u))).json()["data"]
+            assert r["b"]["file_id"] == back["two.k"]["id"]
+            for body in ({"a": pick("one.k"), "b": {"session_id": ret["id"]}}, {"b": {"session_id": ret["id"]}}):
+                r = await c.post("/api/v1/deck-compare", json=body, headers=auth(u))
+                assert r.status_code == 422 and ("flat.k" if "a" in body else "lost.k") in r.text, r.text
             r = await c.post("/api/v1/deck-compare", json={"b": pick("two.k")}, headers=auth(u))
             assert r.status_code == 422 and "계보" in r.text
             r = (await c.post("/api/v1/deck-compare", json={"a": pick("one.k"), "b": pick("two.k")}, headers=auth(u))).json()["data"]

@@ -733,27 +733,34 @@ async def section_compare(
                "b": {"session_id": body.b.session_id, "file_id": fb.id, "filename": fb.filename} if fb else None})
 
 
-async def _pick_deck(db, user, pick, what: str, taken: list[dict] | None = None) -> tuple:
-    """견줄 덱 하나 → (세션, 파일, 그 세션의 파일들). file_id 가 없으면 주 덱 — 부품 앱이 가져간 파일(taken)이 적혀 있으면 그 가운데서 먼저 찾는다."""
+async def _pick_session(db, user, pick, what: str):
     s = await svc.get_viewable_session(db, user, pick.session_id)
     if s is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"{what}: 세션 {pick.session_id} 이 없거나 볼 수 없습니다.")
+    return s
+
+
+async def _pick_deck(db, s, pick, what: str, *, taken: list[dict] | None = None, like: str | None = None) -> tuple:
+    """견줄 덱 하나 → (파일, 그 세션의 파일들). file_id 가 없으면 주 덱 — 부품 앱이 가져간 파일(taken)이 적혀 있으면 그 가운데서 먼저 찾고,
+    후보가 여럿이면(앱이 참고용 덱도 같이 올린 세션) 원본의 주 덱과 이름이 같은 것(like)을 고른다."""
     files = await svc.list_files(db, s.id)
     if pick.file_id is not None:
         f = next((x for x in files if x.id == pick.file_id), None)
         if f is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, f"{what}: 세션 {s.id} 에 파일 {pick.file_id} 이 없습니다.")
-        return s, f, files
+        return f, files
     inputs = [f for f in files if f.kind == "input"]
     shas = {t.get("sha256") for t in taken or []}
     top = auto_svc.top_decks([f for f in inputs if f.sha256 in shas]) if shas else []
     if len(top) != 1:
         top = auto_svc.top_decks(inputs)
+    if len(top) > 1 and like:
+        top = [f for f in top if f.filename == like] or top
     if len(top) != 1:
         names = " · ".join(f"{f.id}({f.filename})" for f in top[:10])
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY,
                             f"{what}: 세션 {s.id} 의 주 덱을 하나로 정할 수 없습니다 — " + (f"file_id 를 적으십시오. 후보 {names}" if top else "올라온 덱이 없습니다."))
-    return s, top[0], files
+    return top[0], files
 
 
 @router.post("/deck-compare")
@@ -764,12 +771,13 @@ async def compare_decks(
 ):
     """b(새 덱)가 a(원본)와 무엇이 다른지 — 합계, 없어진 · 새로 생긴 · 바뀐 파트와 접촉, 그리고 점검 줄.
 
-    부품 앱이 돌려준 덱을 볼 때는 `{"b": {"session_id": …}}` 만 보내면 된다 — a 는 그 세션의 계보(derived_from)에서, 파일은 주 덱에서 찾는다.
+    부품 앱이 돌려준 덱을 볼 때는 `{"b": {"session_id": …}}` 만 보내면 된다 — a 는 그 세션의 계보(derived_from)에서, 파일은 주 덱에서 찾는다
+    (b 의 주 덱 후보가 여럿이면 a 와 이름이 같은 것).
     올릴 때 잰 메타만 읽으므로 바로 답한다. 값은 덱 단위 그대로다. `verdict` — broken(error 가 있다) · check(warn 이 있다) · ok. `checks[]` 의
     낱말 — include_missing · not_measured · ref_dangling · element_collision · contact_side_empty · contact_lost · density_unit · modulus_unit ·
     out_of_place · mass_shift · source_changed(warn 이상) · part_alone · mass_unknown · empty_part · orphan_nodes · contacts_unknown ·
     contact_unresolved · same_file(info). 두 값의 목록은 늘 [a, b] 차례다."""
-    sb, fb, files_b = await _pick_deck(db, user, body.b, "b")
+    sb = await _pick_session(db, user, body.b, "b")
     origin = sb.derived_from if isinstance(sb.derived_from, dict) else {}
     pick, taken = body.a, None
     if pick is None:
@@ -778,7 +786,9 @@ async def compare_decks(
                                 f"a: 세션 {sb.id} 에는 계보가 없어 원본을 찾을 수 없습니다 — a 에 원본 세션을 {{\"session_id\": …}} 로 적으십시오.")
         from app.modules.sessions.schemas import DeckPick
         pick, taken = DeckPick(session_id=origin["session_id"]), origin.get("files")
-    sa, fa, files_a = await _pick_deck(db, user, pick, "a", taken)
+    sa = await _pick_session(db, user, pick, "a")
+    fa, files_a = await _pick_deck(db, sa, pick, "a", taken=taken)
+    fb, files_b = await _pick_deck(db, sb, body.b, "b", like=fa.filename if sa.id != sb.id else None)
 
     def missing(files, f) -> list[str]:
         have = {x.filename for x in files}
