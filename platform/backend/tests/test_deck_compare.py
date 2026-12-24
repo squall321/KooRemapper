@@ -164,6 +164,20 @@ async def test_replacing_two_tied_parts_with_one_is_not_a_lost_tie():
     assert not codes(compare(a, b), "warn"), compare(a, b)["checks"]
 
 
+async def test_a_shell_put_on_another_reference_plane_is_in_place():
+    """셸의 상자는 절점 면이라 두께가 없다 — 가운데 면의 셸을 아랫면이 기준인 셸로 바꾸면 상자가 두께만큼 어긋난다."""
+    def deck(m, thick, pids):
+        for row in m["modelmeta"]["parts"]:
+            if row["pid"] in pids:
+                row |= {"elem_class": "shell", "thickness": thick}
+        return m
+    flat = lambda z: ((20, 20, z), (60, 80, z))
+    a = deck(meta({**PARTS, 10: ("cell", flat(3.15), 2.6e-9, 1500, 2.5e-6)}, CONTACTS), .3, {10})
+    for thick in (.3, None):                                                                            # 두께를 모르는 적층 셸도
+        assert "out_of_place" not in codes(compare(a, deck(swapped(box=flat(3.0), mass=2.5e-6), thick, {101, 102})))
+    assert "out_of_place" in codes(compare(a, deck(swapped(box=flat(5.0), mass=2.5e-6), .3, {101, 102})))
+
+
 async def test_a_part_that_kept_its_pid_is_checked_for_place_and_mass():
     a = meta(PARTS, CONTACTS)
     keep = lambda box=CELL, mass=2.5e-5, extra=None: meta({**PARTS, 10: ("cell", box, 2.6e-9, 1500, mass), **(extra or {})}, CONTACTS)

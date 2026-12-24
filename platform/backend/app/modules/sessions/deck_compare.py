@@ -244,7 +244,9 @@ def compare(meta_a: dict | None, meta_b: dict | None, *, missing_a: list[str] | 
     mass_b, unknown_b = b.mass()
 
     # 바꿔 넣은 자리 — 없어진 파트들과 새 파트들. PID 를 그대로 쓴 파트는 질량이 크게 달라졌을 때 두 쪽에 다 넣는다(껍데기만 남기고 속을 새로 넣은 꼴)
-    apart = lambda x, y: any(y[0][k] > x[1][k] + 1e-9 * diag or x[0][k] > y[1][k] + 1e-9 * diag for k in range(3))
+    # 셸의 상자는 절점 면이라 두께가 없다 — 같은 자리의 셸도 기준면(가운데 · 아랫면)이 다르면 두께만큼 어긋난다. 두께를 모르면 제 크기의 2 % 로 본다
+    slab = lambda d, ids: max((p["thickness"] or .02 * math.dist(*p["bbox"]) for i in ids if (p := d.parts[i])["bbox"] and p["type"] in ("shell", "mixed")), default=0.0)
+    apart = lambda x, y, pad: any(max(y[0][k] - x[1][k], x[0][k] - y[1][k]) > pad + 1e-9 * diag for k in range(3))
     off = lambda x, y: x > 0 and not 1 / MASS_FACTOR <= y / x <= MASS_FACTOR
     kept = {i for i, c in changed.items() if "mass" in c and None not in c["mass"] and off(*c["mass"])}
     replaced = None
@@ -258,7 +260,7 @@ def compare(meta_a: dict | None, meta_b: dict | None, *, missing_a: list[str] | 
         if ma > 0 and ((not ua and mb > MASS_FACTOR * ma) or (not ub and mb * MASS_FACTOR < ma)):
             say("warn", "mass_shift", f"바꿔 넣은 자리의 질량이 {ma:.4g} 에서 {mb:.4g} 로 {mb / ma:.3g} 배가 됐습니다. 밀도와 두께, 길이 단위를 확인하십시오.", after)
         old, came = a.box(removed), b.box(added)
-        if old and came and apart(old, came):
+        if old and came and apart(old, came, slab(a, removed) + slab(b, added)):
             say("warn", "out_of_place", "새 파트들의 자리가 없어진 파트들의 자리와 겹치지 않습니다"
                                         f"(중심이 {math.dist(*([(p + q) / 2 for p, q in zip(*x)] for x in (old, came))):.4g} 떨어짐). 좌표계를 확인하십시오.", added)
     placed = added | {i for i, c in changed.items() if "bbox" in c}
@@ -266,7 +268,7 @@ def compare(meta_a: dict | None, meta_b: dict | None, *, missing_a: list[str] | 
         far = {i for i in placed if (p := b.parts[i]["bbox"]) and max(max(box_a[0][k] - p[0][k], p[1][k] - box_a[1][k]) for k in range(3)) > PLACE_TOL * diag}
         if far:
             say("warn", "out_of_place", f"원본 모델의 바깥으로 나간 파트가 있습니다 — {_named(b, far)}. 좌표계와 길이 단위를 확인하십시오.", far)
-        gone = {i for i in placed - added - far if apart(a.parts[i]["bbox"], b.parts[i]["bbox"])}
+        gone = {i for i in placed - added - far if apart(a.parts[i]["bbox"], b.parts[i]["bbox"], slab(a, {i}) + slab(b, {i}))}
         if gone:
             say("warn", "out_of_place", f"원본에서 있던 자리를 벗어난 파트가 있습니다 — {_named(b, gone)}. 좌표계를 확인하십시오.", gone)
 
