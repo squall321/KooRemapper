@@ -697,7 +697,7 @@ public:
         int nRad    = ind.nRadial;
         double cx   = (ind.cx>0) ? ind.cx : cfg.geo.cellWidth/2.0;
         double cy_  = (ind.cy>0) ? ind.cy : cfg.geo.cellHeight/2.0;
-        double zBot = cellTopZ + ind.offset;
+        double zBot = cellTopZ + batteryIndenterGap(cfg);
         double zTop = zBot + H;
 
         // inner ring: r_inner = R/n_radial*0.3 (avoids degenerate wedge)
@@ -874,6 +874,9 @@ public:
         return std::max({cfg.pouch.bufX, cfg.pouch.bufY, 0.3}) * 3.0;
     }
 
+    // 파우치의 +X 바깥 면(createPouchBox 의 옆벽 중심면 W + bufX + t/2 에 두께 절반을 더한 자리)
+    double sideFaceX() const { return cfg.geo.cellWidth + cfg.pouch.bufX + cfg.thick.pouch; }
+
     // ── _create_side_impactor ────────────────────────────────
     // Solid Y-axis cylinder at +X face; wedge core + hex rings
     void createSideImpactor(double cellTopZ) {
@@ -882,7 +885,7 @@ public:
         double L   = ind.length;    // axial length (Y-dir)
         int nCirc  = ind.nCirc;
         int nRad   = ind.nRadial;
-        double cx  = cfg.geo.cellWidth + ind.offset + R;
+        double cx  = sideFaceX() + batteryIndenterGap(cfg) + R;
         double cy  = cfg.geo.cellHeight / 2.0;
         double cz  = cellTopZ / 2.0;
 
@@ -944,7 +947,7 @@ public:
         int nRad  = std::max(2, ind.nRadial / 2);
 
         // tip starts at +X side of cell
-        double cxStart = cfg.geo.cellWidth + ind.offset;
+        double cxStart = sideFaceX() + batteryIndenterGap(cfg);
         double cy  = cfg.geo.cellHeight / 2.0;
         double cz  = cellTopZ / 2.0;
 

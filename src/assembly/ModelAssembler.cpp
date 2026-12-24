@@ -25573,7 +25573,7 @@ bool ModelAssembler::applyBattery(const BatteryOperation& op, const std::string&
     for (const auto& w : cfg.warnings) infoMessages.push_back("[WARN] " + w);   // D12 — 모르는 키(rc 그대로)
     // ★온도로 부풀리는 battery(2026-12-24) — 온도와 그 뒤의 압입은 battery 의 해석 시간으로 걸리는데 기존 덱의 해석 끝 시간은 따로다 · 온도 하중이 덱에
     //   둘이면 겹친다
-    const bool swells = batterySwellsByTemperature(cfg), couples = batteryCouplesThermal(cfg);
+    const bool swells = batterySwellsByTemperature(cfg);
     double hostEnd = kw_readEndtime(rawLines_);   // 카드가 없으면 -1 — 인클루드에서 찾는다
     for (const auto& f : incl_.files) if (hostEnd < 0.0) hostEnd = kw_readEndtime(f.lines);
     if (batteryBuildsImpactor(cfg) && cfg.hold && hostEnd > cfg.terminationTime * 1.0001) {   // ENDTIM 칸은 다섯 자리다
@@ -25594,8 +25594,8 @@ bool ModelAssembler::applyBattery(const BatteryOperation& op, const std::string&
                      hostEnd, ramp + press, key, (hostEnd - ramp) / press, key);
         if (w[0]) infoMessages.push_back(std::string("[WARN] ") + w);
     }
-    if (swells || couples) {
-        std::string has = batterySwellLoad_ ? "앞 battery 의 *LOAD_THERMAL_VARIABLE" : "", solver = batteryCoupled_ ? "앞 battery 의 *CONTROL_SOLUTION 2" : "";
+    if (swells) {
+        std::string has = batterySwellLoad_ ? "앞 battery 의 *LOAD_THERMAL_VARIABLE" : "", solver;
         auto look = [&](const std::vector<std::string>& L) {
             for (size_t i = 0, n = deckscan::firstEndLine(L); i < n && has.empty(); ++i)
                 if (deckscan::isKeywordLine(L[i]))
@@ -25606,19 +25606,17 @@ bool ModelAssembler::applyBattery(const BatteryOperation& op, const std::string&
         };
         look(rawLines_);
         for (const auto& f : incl_.files) look(f.lines);
-        if (swells && !has.empty())
+        if (!has.empty())
             infoMessages.push_back("[WARN] [battery] 덱에 온도 하중(" + has + ")이 이미 있다 — " +
                                    (has.find("*LOAD_THERMAL_VARIABLE") != std::string::npos
                                         ? "battery 의 온도 하중은 모든 절점에 걸려 둘이 겹친다. 겹친 절점의 온도를 어떻게 합치는지는 매뉴얼에 없다"
                                         : "battery 의 온도 하중(*LOAD_THERMAL_VARIABLE)과 종류가 다르다. 종류가 다른 온도 하중은 함께 쓸 수 없다(Vol_I 33-151)") +
                                    " — 하나만 남긴다");
-        // 온도 하중은 구조 해석에서만 걸린다 — 얹는 차례와 상관없이 본다
-        if (swells ? !solver.empty() : !has.empty())
-            infoMessages.push_back("[WARN] [battery] " + (swells ? "덱이 열 해석을 켠다(" + solver + ")" : "이 battery 가 열 해석을 켜는데(*CONTROL_SOLUTION 2) 덱에 온도 하중(" + has + ")이 있다") +
-                                   " — 열 해석 · 열-구조 연성 해석은 *LOAD_THERMAL_* 을 무시한다(Vol_I 33-151). " +
-                                   (swells ? "이 battery 는 부풀지 않는다" : "그 하중으로 부푸는 것은 부풀지 않는다") + " — 한 덱에 하나만 둔다");
-        batterySwellLoad_ = batterySwellLoad_ || swells;
-        batteryCoupled_ = batteryCoupled_ || couples;
+        // 온도 하중은 구조 해석에서만 걸린다
+        if (!solver.empty())
+            infoMessages.push_back("[WARN] [battery] 덱이 열 해석을 켠다(" + solver + ") — 열 해석 · 열-구조 연성 해석은 *LOAD_THERMAL_* 을 무시한다(Vol_I 33-151). "
+                                   "이 battery 는 부풀지 않는다 — 한 덱에 하나만 둔다");
+        batterySwellLoad_ = true;
     }
 
     // Output prefix override — 어느 쪽이든 그 값을 적은 YAML 의 폴더 기준(ma_batteryOutput · 2026-11-07)

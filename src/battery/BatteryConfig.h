@@ -218,7 +218,8 @@ struct BatteryIndenterParams {
     // mode=dent (flat disk punch, hits top face from above)
     double radius  = 4.0;   // mm  punch radius (Ø8mm)
     double height  = 3.0;   // mm  punch thickness in Z
-    double offset  = 1.0;   // mm  initial gap between cell top and punch bottom
+    double offset  = 0.0;   // mm  처음 틈 — offsetGiven 일 때만 쓴다(batteryIndenterGap)
+    bool   offsetGiven = false;
     double cx      = -1.0;  // mm  punch center X (-1 = auto: cell center)
     double cy      = -1.0;  // mm  punch center Y (-1 = auto: cell center)
     int    nCirc   = 16;    // circumferential segments
@@ -286,7 +287,8 @@ struct BatteryConfig {
     double  displacement    = -1.1;    // mm (negative = indentation)
     double  rampTime        = 0.005;   // s
     bool    hold            = true;    // maintain peak displacement
-    double  plateGap        = 0.1;     // mm gap between indenter and cell top
+    double  plateGap        = 0.1;     // mm 셀 바깥 면과 압입자의 처음 틈(indenter.offset 을 적으면 그 값이 이긴다 — batteryIndenterGap)
+    bool    plateGapGiven   = false;
 
     // ── Pouch / Tab / PCM ────────────────────────────────────
     BatteryPouchParams      pouch;
@@ -403,13 +405,14 @@ inline bool batteryBuildsImpactor(const BatteryConfig& c) {
 
 // 온도 하중(*MAT_ADD_THERMAL_EXPANSION · *LOAD_THERMAL_VARIABLE)으로 부풀리는 덱인가 — mode: swell 과, dynain 을 받지 않는 phase 2(mode 넷 다 ·
 // 2026-12-24 사용자 결정 — 예전엔 후처리에만 쓰이는 *INITIAL_STRAIN_* 뿐이었다 · Vol_I 28-73). 그 하중은 구조 해석에서만 걸리고 열 · 연성 해석에서는
-// 무시되므로(Vol_I 33-151) 이 덱은 열 해석을 켜지 않는다
+// 무시된다(Vol_I 33-151). battery 덱은 어떤 꼴도 열 해석을 켜지 않는다(2026-12-24)
 inline bool batterySwellsByTemperature(const BatteryConfig& c) {
     return c.swelling.enabled && (c.mode == "swell" || (c.phase == 2 && !c.useDynain));
 }
 
-// 열-구조 연성 해석(*CONTROL_SOLUTION 2)을 켜는 덱인가 — 온도로 부풀리지 않는 phase 2
-inline bool batteryCouplesThermal(const BatteryConfig& c) { return c.phase == 2 && !batterySwellsByTemperature(c); }
+// 압입자와 셀 바깥 면(파우치 두께까지)의 처음 틈 — plate_gap 이고 indenter.offset 을 적으면 그 값이다(2026-12-24 · 사용자 결정 — 전엔 plate_gap 을
+// 읽기만 하고 offset 의 기본값 1.0 을 썼다)
+inline double batteryIndenterGap(const BatteryConfig& c) { return c.indenter.offsetGiven ? c.indenter.offset : c.plateGap; }
 
 // 해석 끝 시간(ENDTIM)과 그것을 적는 설정 키 — bare · swell 은 dr_endtim, dent · side 는 termination_time
 inline bool batteryUsesDrEndtim(const BatteryConfig& c) { return c.mode == "bare" || c.mode == "swell"; }

@@ -475,7 +475,6 @@ private:
     std::vector<std::vector<std::string>> addedDecks_;
     std::vector<std::vector<std::pair<long long, long long>>> batteryIds_;   // 이 실행이 얹은 battery 덱의 번호(족마다 · 옮긴 뒤 · 구간) — 뒤 battery 의 겹침 판정
     bool batterySwellLoad_ = false;   // 앞 battery 가 온도 하중(*LOAD_THERMAL_VARIABLE)을 얹었는가 — 둘이면 겹친다고 말한다
-    bool batteryCoupled_ = false;     // 앞 battery 가 열-구조 연성 해석(*CONTROL_SOLUTION 2)을 켰는가 — 켜면 온도 하중이 무시된다
     IdMaxima loadMaxima_{};   // loadBaseModel 이 끝났을 때의 커서 — 그 위 ~ 지금 커서가 「이 실행이 커서로 낸 번호」다(battery 의 겹침 판정)
     std::string runOutputPrefix_;                    // planRunWrites 가 받은 덱 접두사 — 루프 안 쓰기 직전의 `.dynain` 견주기(R2)
     std::vector<std::string> midRunWritten_;         // 처리 루프가 덱보다 먼저 쓴 곁 파일(battery 덱 · 진단 셋) — 뒤에 멈추면 말에 적는다

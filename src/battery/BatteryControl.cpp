@@ -96,25 +96,6 @@ void writeControlCards(std::ostream& out, const BatteryConfig& cfg) {
     out << "*CONTROL_BULK_VISCOSITY\n"
         << "$#       q1        q2      type\n"
         << fldG(1.5) << fldG(0.06) << iField(1) << "\n";
-
-    // Phase 2 additional thermal control — 온도 하중으로 부풀리는 판은 빼고(2026-12-24). 열 해석을 켜면(SOLN 2) *LOAD_THERMAL_* 이 무시된다(Vol_I 33-151)
-    if (batteryCouplesThermal(cfg)) {
-        out << "*CONTROL_SOLUTION\n"
-            << "$#  soln      nlq    isnan    lcint\n"
-            << iField(2) << iField(0) << iField(0) << iField(0) << "\n";
-
-        out << "*CONTROL_THERMAL_SOLVER\n"
-            << "$#  atype     ptype    solver      cgtol      gpt    eqheat     fwork     sbc\n"
-            << iField(1) << iField(1) << iField(12)
-            << fldG(1.0e-4) << iField(0) << fldG(1.0) << fldG(0.90) << fldG(0.0) << "\n"
-            << "$#  msglvl   maxitr     abstol     reltol     omega      lcid\n"
-            << iField(0) << iField(500) << fldG(1.0e-10) << fldG(1.0e-4) << fldG(1.0) << iField(0) << "\n";
-
-        out << "*CONTROL_THERMAL_TIMESTEP\n"
-            << "$#     ts       tip       its      tmin      tmax     dtemp      tscp      lcts\n"
-            << iField(0) << fldG(0.5) << fldG(1.0e-5)
-            << fldG(0.0) << fldG(0.0) << fldG(1.0) << fldG(0.5) << iField(0) << "\n";
-    }
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -154,12 +135,12 @@ void writeBoundaryCards(std::ostream& out, const BatteryConfig& cfg) {
     if (cfg.noImpactor) return;
 
     // Impact modes (dent / side / swelling)
-    // SPC for indenter: constrain X,Y, rotations; free Z
+    // SPC for indenter: 누르는 방향만 풀고 나머지를 묶는다 — dent 는 Z, side 는 X(2026-12-24 — 전엔 side 도 Z 를 풀고, 처방 운동이 미는 X 를 묶었다)
     // DOF: 1=X, 2=Y, 3=Z, 4=RX, 5=RY, 6=RZ  (1=constrained, 0=free)
     out << "*BOUNDARY_SPC_SET\n"
         << "$#  nsid    cid     dofx     dofy     dofz     dofrx    dofry    dofrz\n";
     snprintf(buf, sizeof(buf), "%10d%10d%10d%10d%10d%10d%10d%10d\n",
-             SID_NODE_INDENTER, 0, 1, 1, 0, 1, 1, 1);
+             SID_NODE_INDENTER, 0, cfg.mode == "side" ? 0 : 1, 1, cfg.mode == "side" ? 1 : 0, 1, 1, 1);
     out << buf;
 
     // SPC for ground plate: fully fixed

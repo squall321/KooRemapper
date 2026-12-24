@@ -133,7 +133,9 @@ private:
     // ── fixtures ──
     double jRacX_ = 0.0;   // jellyroll outer X half-span (arc tip)
     double jRacZ_ = 0.0;   // jellyroll outer Z half-span
-    double jBufZ_ = 0.0;   // outer surface Z  = jRacZ_ + buffer + pouch
+    double jBufZ_ = 0.0;   // 파우치 중심면의 바깥 Z  = jRacZ_ + buffer + pouch / 2
+    double pouchX1_ = 0.0; // 파우치 중심면의 +X 끝
+    std::vector<std::string> warnings_;   // 적은 값과 다르게 지은 것 — MeshStats 로 넘긴다
 
     void buildPouch(double h_jelly, double cx, double half_L,
                     double flat_ratio, int n_str_out, int n_arc_out,
@@ -664,8 +666,15 @@ void WoundMeshGen::buildFlatCell() {
 void WoundMeshGen::buildPouch(double h_outer, double cx, double half_L,
                                double flat_ratio, int /*n_str_out*/, int /*n_arc_out*/,
                                int /*ny*/, double /*dy*/) {
-    double R   = cfg_.pouch.rFillet;          // default 0.5 mm for wound
-    double buf = R;                            // Python: buf = r_pouch_fillet
+    double buf = cfg_.pouch.rFillet;           // Python: buf = r_pouch_fillet
+    // 모서리 반지름은 셀 두께의 절반을 넘지 못한다(2026-12-24) — 전엔 넘으면(기본 2.0 mm 에서 8 바퀴 이하) 위아래 모서리의 중심이 엇갈려 윗면이
+    //   솟거나 아랫면에 겹쳤다
+    double R   = std::min(buf, h_outer);
+    if (R < buf) {
+        char w[300];
+        snprintf(w, sizeof(w), "[battery] 권취 파우치의 모서리 반지름(pouch.r_fillet) %g 는 셀 두께의 절반 %.4g 보다 크다 — %.4g 로 지었다", buf, R, R);
+        warnings_.push_back(w);
+    }
     double ht  = cfg_.thick.pouch / 2.0;
     double Rp  = R + ht;
     double H   = cfg_.geo.cellHeight;
@@ -697,6 +706,7 @@ void WoundMeshGen::buildPouch(double h_outer, double cx, double half_L,
 
     // Update outer Z extent for impactor placement
     jBufZ_ = bz1;
+    pouchX1_ = bx1;
 
     // 3-D clip+offset: project (x,y,z) onto pouch mid-surface
     auto pouchMid = [&](double x, double y, double z,
@@ -819,16 +829,14 @@ void WoundMeshGen::buildSideImpactor() {
     const auto& ind = cfg_.indenter;
     double R      = ind.radius;
     double length = ind.length;
-    double offset = ind.offset;
     int    nCirc  = ind.nCirc;
     int    nRadial= ind.nRadial;
     double cellH  = cfg_.geo.cellHeight;
 
-    // Impactor center: at z = -(jBufZ_ + offset + R)  (hitting from +X side adjusted here for side)
-    // Python: side impactor placed at X = -(outer_radius + offset + R) from center
-    // Actually for wound, the impactor hits the side (Z direction)
-    double impZ = -(jBufZ_ + offset + R);   // impactor axis
-    double impX = (ind.cx > 0) ? ind.cx : cfg_.geo.cellWidth / 2.0; // centered in X
+    // 원통의 축은 Y — 셀의 +X 바깥 면에서 처음 틈만큼 떨어진 자리에 놓여 -X 로 누른다(셀의 가운데는 z = 0). 2026-12-24 — 전엔 셀 아래
+    //   (z = -(바깥 면 + 틈 + R)) 바닥판 속에 놓여 X 로 움직였다
+    double impX = pouchX1_ + cfg_.thick.pouch / 2.0 + batteryIndenterGap(cfg_) + R;
+    double impZ = 0.0;
 
     // Y extent: centered on cell, clamped by cell height
     double yStart = std::max(0.0, (cellH - length) / 2.0);
@@ -836,22 +844,7 @@ void WoundMeshGen::buildSideImpactor() {
     int nY = std::max(1, (int)std::round((yEnd - yStart) / batteryMeshSize(cfg_.tier)));
 
     out_ << "*NODE\n";
-    // Build cylinder: nRadial shells + nCirc circumferential
-    std::vector<std::vector<int>> rings(nRadial + 1, std::vector<int>(nCirc));
-    for (int ir = 0; ir <= nRadial; ++ir) {
-        double r = R * (double)(ir + 1) / (nRadial + 1);
-        if (ir == nRadial) r = R;
-        for (int ic = 0; ic < nCirc; ++ic) {
-            double theta = 2.0 * M_PI * ic / nCirc;
-            // Cylinder axis along Y, so X and Z are cross-section plane
-            double x = impX + r * std::cos(theta);
-            double z = impZ + r * std::sin(theta);
-            // Store first Y-ring nodes; build along Y
-            (void)x; (void)z;
-        }
-    }
-
-    // Simpler: solid cylinder via concentric rings
+    // Solid cylinder via concentric rings
     // Use nY+1 Y planes × nCirc nodes per plane × nRadial radii
     std::vector<std::vector<std::vector<int>>> grid(
         nY + 1, std::vector<std::vector<int>>(nRadial + 1, std::vector<int>(nCirc)));
@@ -893,7 +886,7 @@ void WoundMeshGen::buildSideImpactor() {
 
 // ─────────────────────────────────────────────────────────────
 // buildNailImpactor — cone-tip + shaft nail penetrating +X face along X-axis
-// Axis: X (tip at xStart = cellWidth + offset, points toward -X into cell)
+// Axis: X (tip at xStart = 파우치 +X 바깥 면 + 처음 틈, points toward -X into cell)
 // Cross-section plane: Y-Z (same as side cylinder)
 // ─────────────────────────────────────────────────────────────
 void WoundMeshGen::buildNailImpactor() {
@@ -911,7 +904,7 @@ void WoundMeshGen::buildNailImpactor() {
     double cz    = 0.0;  // wound cell Z-center is at 0 (jellyroll centered on Z=0)
 
     // tip starts at +X face
-    double xStart = cfg_.geo.cellWidth + ind.offset;
+    double xStart = pouchX1_ + cfg_.thick.pouch / 2.0 + batteryIndenterGap(cfg_);
 
     int nTip   = std::max(3, (int)std::round(tipLen   / (batteryMeshSize(cfg_.tier) * 0.5)));
     int nShaft = std::max(4, (int)std::round(shaftLen / batteryMeshSize(cfg_.tier)));
@@ -985,11 +978,10 @@ void WoundMeshGen::buildDentImpactor() {
     double thick  = 3.0;   // punch thickness in Z
     int    nCirc  = ind.nCirc;
     int    nRadial= ind.nRadial;
-    double offset = ind.offset;
     double cx     = (ind.cx > 0) ? ind.cx : cfg_.geo.cellWidth  / 2.0;
     double cy     = (ind.cy > 0) ? ind.cy : cfg_.geo.cellHeight / 2.0;
-    double zTop   = jBufZ_ + offset + thick;
-    double zBot   = jBufZ_ + offset;
+    double zBot   = jBufZ_ + cfg_.thick.pouch / 2.0 + batteryIndenterGap(cfg_);   // 바깥 면에서 잰다(2026-12-24 — 전엔 파우치 중심면에서)
+    double zTop   = zBot + thick;
 
     int nZ = std::max(1, (int)std::round(thick / batteryMeshSize(cfg_.tier)));
 
@@ -1695,6 +1687,7 @@ MeshStats WoundMeshGen::build() {
     st.totalZ  = 2.0 * (cfg_.thick.cathode + cfg_.thick.anode +
                         cfg_.thick.alCC + cfg_.thick.cuCC +
                         cfg_.thick.separator) * cfg_.woundNWinds;
+    st.warnings = warnings_;
     return st;
 }
 

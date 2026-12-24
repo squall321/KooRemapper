@@ -14,7 +14,7 @@
   P-5 ★termination_time 0 · 음수는 rc 1 · 덱 없음 · 까닭 — 온도로 부풀리지 않는 덱은 전처럼 받는다
   P-6 ★batch phases [1, 2] · 사슬 아님 — 뒤 판이 스스로 부풀고 누른다 · 지은 덱은 info --strict rc 0
   P-7 ★assemble — 번호가 겹쳐도 얹힌다(예전엔 두께 셸 변형률 카드를 몰라 rc 1) · 기존 덱의 ENDTIM 이 짧으면 부풂이나 압입이 어디서 멈추는지 [WARN]
-  P-8 ★assemble — ENDTIM 이 압입 곡선보다 길면 · 열 해석을 켠 덱이면(기존 덱이든 앞뒤의 battery 든) [WARN] · 종류가 다른 온도 하중은 함께 쓸 수 없다고 말한다
+  P-8 ★assemble — ENDTIM 이 압입 곡선보다 길면 · 기존 덱이 열 해석을 켰으면 [WARN] · 종류가 다른 온도 하중은 함께 쓸 수 없다고 말한다
   P-9 ★유지 점은 덱에 적힌 ENDTIM 까지 간다(ENDTIM 칸은 다섯 자리라 적은 시간보다 클 수 있다) · ramp_time 이 0 이하거나 너무 짧으면 rc 1
 
 usage: test_battery_phase2_swell.py <KooRemapper 바이너리>
@@ -161,8 +161,8 @@ def main():
 
         print("[P-4 그대로인 것]")
         for kind in ("stacked", "wound"):
-            for name, keys, sol in (("phase 1", "phase: 1\n", ([0], 0)), ("phase 2 · use_dynain", "phase: 2\nuse_dynain: true\ndynain_file: p.dynain\n", ([0, 2], 2)),
-                                    ("phase 2 · swelling.enabled: false", "phase: 2\nswelling:\n  enabled: false\n", ([0, 2], 2))):
+            for name, keys, sol in (("phase 1", "phase: 1\n", ([0], 0)), ("phase 2 · use_dynain", "phase: 2\nuse_dynain: true\ndynain_file: p.dynain\n", ([0], 0)),
+                                    ("phase 2 · swelling.enabled: false", "phase: 2\nswelling:\n  enabled: false\n", ([0], 0))):
                 rc, t, out = one(kind, keys)
                 check("P-4 %s · %s — 0 초부터 0.005 초에 걸쳐 누른다 · 온도 하중 없음" % (kind, name), rc == 0 and thermal(t) is None and press(t) == [(0, 0), (.005, -1.1)] and solution(t) == sol and not warned(out)
                       and "*MAT_ADD_THERMAL_EXPANSION" not in t and "*INITIAL_STRAIN_" not in t, (rc, press(t), solution(t), warned(out)))
@@ -211,7 +211,7 @@ def main():
                 ("ENDTIM 0.01 · phase 2", END % .01, [P2], []), ("ENDTIM 0.02 · phase 2 · hold: false", END % .02, [P2 + "hold: false\n"], []),
                 ("ENDTIM 0.02 · phase 2 · no_impactor", END % .02, [P2 + "no_impactor: true\n"], []),
                 ("SOLN 2 인 기존 덱", TH % 2, [P2], [("*CONTROL_SOLUTION", "열 해석", "33-151")]), ("SOLN 0 인 기존 덱", TH % 0, [P2], []), ("SOLN 2 인 기존 덱 · phase 1", TH % 2, [P1], []),
-                ("열 해석을 켜는 battery 가 앞", "", [OFF, P2], [("*CONTROL_SOLUTION", "앞 battery", "33-151")]), ("열 해석을 켜는 battery 가 뒤", "", [P2, OFF], [("*CONTROL_SOLUTION", "앞 battery", "33-151")]),
+                ("부풂을 끈 battery 가 앞", "", [OFF, P2], []), ("부풂을 끈 battery 가 뒤", "", [P2, OFF], []),   # 2026-12-24 부터 그 판도 열 해석을 켜지 않는다
                 ("*LOAD_THERMAL_CONSTANT 가 있는 기존 덱", "*LOAD_THERMAL_CONSTANT\n%10d\n%10s\n" % (0, "25.0"), [P2], [("*LOAD_THERMAL_CONSTANT", "종류", "33-151")]),
                 ("*LOAD_THERMAL_VARIABLE 이 있는 기존 덱", "*LOAD_THERMAL_VARIABLE\n%10d\n%10s%10s%10d\n" % (0, "1.0", "0.0", 9904), [P2], [("*LOAD_THERMAL_VARIABLE", "겹친")])):
             rc, w = asm8(host, batts)

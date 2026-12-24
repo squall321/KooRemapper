@@ -204,7 +204,7 @@ BatteryConfig parseBatteryConfig(const std::string& yamlFile) {
             else if (key == "displacement") cfg.displacement = KooRemapper::yamlReal("displacement", val);
             else if (key == "ramp_time")   cfg.rampTime   = KooRemapper::yamlReal("ramp_time", val);
             else if (key == "hold")        cfg.hold       = bat_toBool(val);
-            else if (key == "plate_gap")   cfg.plateGap   = KooRemapper::yamlReal("plate_gap", val);
+            else if (key == "plate_gap")   { cfg.plateGap = KooRemapper::yamlReal("plate_gap", val); cfg.plateGapGiven = true; }
             else if (key == "airbag_fill")  cfg.airbagFill  = bat_toBool(val);
             else if (key == "no_pcm")            cfg.noPcm            = bat_toBool(val);
             else if (key == "core_fill")         cfg.coreFill         = bat_toBool(val);
@@ -254,7 +254,7 @@ BatteryConfig parseBatteryConfig(const std::string& yamlFile) {
         else if (section == "indenter" && indent == 2) {
             if      (key == "radius")            cfg.indenter.radius          = KooRemapper::yamlReal("radius", val);
             else if (key == "height")            cfg.indenter.height          = KooRemapper::yamlReal("height", val);
-            else if (key == "offset")            cfg.indenter.offset          = KooRemapper::yamlReal("offset", val);
+            else if (key == "offset")            { cfg.indenter.offset = KooRemapper::yamlReal("offset", val); cfg.indenter.offsetGiven = true; }
             else if (key == "cx")                cfg.indenter.cx              = KooRemapper::yamlReal("cx", val);
             else if (key == "cy")                cfg.indenter.cy              = KooRemapper::yamlReal("cy", val);
             else if (key == "n_circ")            cfg.indenter.nCirc           = KooRemapper::yamlInt("n_circ", val);
@@ -410,6 +410,19 @@ BatteryConfig parseBatteryConfig(const std::string& yamlFile) {
         cfg.layerGapFrac = gapWound;
     } else if (gapTopSet) {
         cfg.layerGapFrac = gapTop;
+    }
+
+    // 처음 틈 — plate_gap 과 indenter.offset 은 같은 것이다. offset 이 이긴다. 둘 다 적었고 값이 다르면 어느 쪽을 썼는지 알린다(rc 그대로 · 2026-12-24)
+    if (cfg.plateGapGiven && cfg.indenter.offsetGiven && cfg.plateGap != cfg.indenter.offset) {
+        char buf[400];
+        snprintf(buf, sizeof(buf), "[battery] 압입자의 처음 틈을 plate_gap(%g)과 indenter.offset(%g) 둘 다 다른 값으로 적었다 — indenter.offset 의 %g 을 쓴다",
+                 cfg.plateGap, cfg.indenter.offset, cfg.indenter.offset);
+        cfg.warnings.push_back(buf);
+    }
+    if (batteryIndenterGap(cfg) < 0.0) {
+        char buf[400];
+        snprintf(buf, sizeof(buf), "[battery] 압입자의 처음 틈이 %g 이다 — 압입자가 셀과 겹친 채로 시작한다", batteryIndenterGap(cfg));
+        cfg.warnings.push_back(buf);
     }
 
     // Phase 2 swelling: enable if phase==2 — ★swelling.enabled 를 적었으면 그 값이 이긴다(2026-12-03 · 사용자 결정 「모두 읽게 고친다」).
@@ -590,6 +603,7 @@ static bool buildBatteryDeck(const BatteryConfig& cfg, ConsoleOutput& console, c
         bat::writeSections_Wound(out, cfg);
         bat::writeMaterials(out, cfg);
         bat::MeshStats stats = bat::writeMeshWound(out, cfg);
+        for (const auto& w : stats.warnings) console.warning(w);
         bat::writeControlCards(out, cfg);
         bat::writeBoundaryCards(out, cfg);
         bat::writeCurves(out, cfg);
