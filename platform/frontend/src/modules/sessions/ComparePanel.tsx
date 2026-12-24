@@ -15,7 +15,7 @@ const VERDICT: Record<DeckCompareResult['verdict'], [string, string]> = {
 }
 const LEVEL: Record<string, [string, string]> = { error: ['failed', '오류'], warn: ['canceled', '경고'], info: ['default', '참고'] }
 const FIELD: Record<string, string> = {
-  title: '제목', type: '요소 종류', elements: '요소', nodes: '절점', thickness: '두께', mass: '질량', material: '재질', density: '밀도', modulus: '탄성계수', bbox: '자리',
+  title: '제목', type: '요소 종류', elements: '요소', nodes: '절점', thickness: '두께', mass: '질량', material: '재질', density: '밀도', modulus: '탄성계수', poisson: '푸아송비', yield: '항복응력', bbox: '자리',
 }
 
 const baseName = (n: string) => n.split(/[\\/]/).pop()!.toLowerCase()
@@ -142,10 +142,12 @@ function Result({ r }: { r: DeckCompareResult }) {
           <div className="font-medium">접촉 <span className="font-normal text-muted">— 그대로 {r.contacts.same.toLocaleString()}개</span></div>
           <Fold title="없어진 접촉" total={r.contacts.removed.total}><Contacts {...r.contacts.removed} /></Fold>
           <Fold title="새로 생긴 접촉" total={r.contacts.added.total}><Contacts {...r.contacts.added} /></Fold>
-          <Fold title="상대가 바뀐 접촉" total={r.contacts.changed.total}>
+          <Fold title="바뀐 접촉" total={r.contacts.changed.total}>
             <ul className="space-y-0.5 text-[11px]">
               {r.contacts.changed.items.map((c, i) => (
-                <li key={i}>{contactName(c)} <Badge tone={c.follows ? 'succeeded' : 'canceled'}>{c.follows ? '바꾼 파트를 따라감' : '남은 파트까지 바뀜'}</Badge>
+                <li key={i}>{contactName(c)} {c.follows != null && <Badge tone={c.follows ? 'succeeded' : 'canceled'}>{c.follows ? '바꾼 파트를 따라감' : '남은 파트까지 바뀜'}</Badge>}
+                  {c.friction && <span className="ml-1">마찰 {num(c.friction[0])} → {num(c.friction[1])}</span>}
+                  {c.renamed && <span className="ml-1">이름 {c.renamed[0] || DASH} → {c.renamed[1] || DASH}</span>}
                   <Move side="slave" m={c.slave} /><Move side="master" m={c.master} /></li>
               ))}
             </ul>
@@ -153,7 +155,7 @@ function Result({ r }: { r: DeckCompareResult }) {
           </Fold>
         </div>
       )}
-      <div className="text-muted">값은 덱 단위 그대로이고 파트는 요소가 있는 것만 셉니다. 올릴 때 잰 표를 견준 것이라 카드 한 줄까지의 차이는 보지 않습니다.</div>
+      <div className="text-muted">값은 덱 단위 그대로이고 파트는 요소가 있는 것만 셉니다. 올릴 때 잰 표를 견준 것이라 하중 곡선의 값, 접촉의 마찰 말고 나머지 칸, 섹션의 옵션, 빔 · 스프링 · 집중 질량의 값은 보지 않습니다.</div>
     </div>
   )
 }

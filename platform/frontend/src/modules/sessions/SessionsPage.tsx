@@ -142,10 +142,11 @@ function CreateSession({ from, onClose }: { from: string | null; onClose: () => 
   const [app, setApp] = useState('')
   const [rev, setRev] = useState('')
   const src = useQuery({ queryKey: ['session', source], queryFn: () => getSession(source), enabled: returned && !!source, retry: false })
-  // 원본이 비공개면 비공개로 시작한다 — 고르지 않았는데 더 넓게 열리지 않게
-  const vis = picked ?? (returned && src.data?.visibility === 'private' ? 'private' : 'department')
+  // 고르지 않았으면 원본보다 넓게 열지 않는다 — 돌려받은 덱은 그 값을 서버가 정하고(아래에서 비워 보낸다) 여기서는 같은 규칙으로 보이기만 한다
+  const vis = picked ?? (returned && src.data?.visibility && src.data.visibility !== 'company' ? src.data.visibility : 'department')
+  const levels: SessionVisibility[] = ['private', 'department', 'company']
   const create = useMutation({
-    mutationFn: () => createSession(name.trim() || (returned && src.data ? `${src.data.name} — ${app.trim()} 결과` : '새 세션'), desc.trim() || undefined, vis,
+    mutationFn: () => createSession(name.trim() || (returned && src.data ? `${src.data.name} — ${app.trim()} 결과` : '새 세션'), desc.trim() || undefined, returned ? picked ?? undefined : vis,
       returned ? { session_id: source, app: app.trim(), ...(rev.trim() ? { revision: rev.trim() } : {}), actor: 'person' } : undefined),
     onSuccess: (s) => { qc.invalidateQueries({ queryKey: ['sessions'] }); navigate(`/sessions/${s.id}`) },
     onError: (e) => setErr(errorMessage(e)),
@@ -159,7 +160,7 @@ function CreateSession({ from, onClose }: { from: string | null; onClose: () => 
           </FormField>
           <FormField label="공개 범위" hint={vis === 'department' && !user?.department ? '내 그룹이 비어 있어 아무에게도 안 보입니다' : undefined}>
             <Select value={vis} onChange={(e) => setVis(e.target.value as SessionVisibility)}>
-              {(['private', 'department', 'company'] as SessionVisibility[]).map((v) => <option key={v} value={v}>{VIS_LABEL[v]}</option>)}
+              {(levels.includes(vis) ? levels : [...levels, vis]).map((v) => <option key={v} value={v}>{VIS_LABEL[v]}</option>)}
             </Select>
           </FormField>
           <FormField label="설명(선택)" className="sm:col-span-2">
@@ -185,7 +186,7 @@ function CreateSession({ from, onClose }: { from: string | null; onClose: () => 
           {err && <div role="alert" className="sm:col-span-2 text-xs text-danger whitespace-pre-line">{err}</div>}
           <div className="sm:col-span-2 flex justify-end gap-2">
             <Button type="button" variant="ghost" onClick={onClose}>취소</Button>
-            <Button type="submit" variant="primary" disabled={create.isPending || (returned && (!source || src.isError || !app.trim()))}>{create.isPending ? <Spinner /> : <Plus size={15} aria-hidden />} 만들기</Button>
+            <Button type="submit" variant="primary" disabled={create.isPending || (returned && (!src.data || !app.trim()))}>{create.isPending ? <Spinner /> : <Plus size={15} aria-hidden />} 만들기</Button>
           </div>
         </form>
       </CardBody>
