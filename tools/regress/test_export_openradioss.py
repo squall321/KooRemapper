@@ -1839,8 +1839,21 @@ def blanks(run):
         rc, o, _ = run(base(use) + [kw] + rows + CURVES)
         b = (o.of(kw) or [[]])[0] if o else []
         check("★%s" % name, len(b) > r and num(b[r])[c] == want and (word in run.why(kw) if word else "LS-DYNA 가 그때 쓰는 값" not in run.why(kw)) and run.cls(kw) == "approx", (b, run.why(kw)))
+    i20 = lambda *v: "".join("%20s" % x for x in v)
+    for mark in ("+", " +"):
+        rc, o, _ = run(base("S") + [JC + mark, i20(1, RO, YM, 0.3), i20(300.0, 500.0, 0.3, 0.01)])
+        b = next((b for k, b in o.blocks if k.startswith(JC)), [])
+        check("★폭 표지를 이름에 %s 카드도 채운다" % ("붙여 적은" if mark == "+" else "띄어 적은"), len(b) == 2 and len(b[1].split()) == 8 and float(b[1].split()[7]) == 1 and "EPSO 1.0" in run.why(JC), (b, run.why(JC)))
     rc, o, _ = run(base("S") + [D2, hard, f10(0.0, 0.0, 5), f10(0.1, "", 0.4)])
     check("★105 의 S 가 비었는데 항복을 곡선(LCSS)으로 주면 — 셈할 수 없어 손상이 사라진다고 말한다", run.cls(D2) == "dropped" and "손상 상수(S)" in run.why(D2), run.why(D2))
+
+    CT = "*MAT_PLASTICITY_COMPRESSION_TENSION"
+    for name, given, want in (("압축", (6, 0), (6, 7)), ("인장", (0, 6), (7, 6)), ("양쪽", (6, 5), (6, 5)), ("어느 쪽도 아닌", (0, 0), (0, 0))):
+        rc, o, _ = run(base("S") + [CT, f10(1, RO, YM, 0.3), f10(5, 5, *given), f10(0.0)] + CURVES)
+        unit = [b for b in o.of("*DEFINE_CURVE") if num(b[0])[0] == 7]
+        told = "LCSRC" in run.why(CT) or "LCSRT" in run.why(CT)
+        check("%s124 의 속도 배율 — %s에 적으면 %s" % (("★", name, "빈 쪽에 값이 1 인 곡선을 물린다(그대로면 오류 126)") if 7 in want else ("", name, "그대로")), tuple(num(o.of(CT)[0][1])[2:4]) == want and told == (7 in want) == bool(unit) and
+              all(float(l.split()[1]) == 1 for b in unit for l in b[1:]), (o.of(CT), unit, run.why(CT)))
 
     # 매뉴얼에 기본값이 없는 칸 — 카드는 남기고 어느 칸 때문에 멈추는지 말한다
     for name, use, rows, *spots in NEED:

@@ -1140,6 +1140,16 @@ void OrWriter::simplifiedRubber(size_t b, Ledger& led) {
     }
 }
 
+// 어디서나 값이 1 인 곡선
+int OrWriter::unitCurve() {
+    if (!unitCurve_) {
+        unitCurve_ = fresh(curveIds_);
+        addCards({"*DEFINE_CURVE", i10(unitCurve_) + i10(0), newnoderefs::realField(-1.0e6, 20) + newnoderefs::realField(1.0, 20),
+                  newnoderefs::realField(1.0e6, 20) + newnoderefs::realField(1.0, 20)});
+    }
+    return unitCurve_;
+}
+
 void OrWriter::otherNotes(size_t b, Ledger& led) {
     const std::string kw = bare(B(b).keyword);
     const auto rows = cardsOf(b);
@@ -1231,13 +1241,15 @@ void OrWriter::otherNotes(size_t b, Ledger& led) {
     } else if (kw == "*MAT_ADD_THERMAL_EXPANSION") {
         for (const size_t r : rows) {
             if (intOf(cut(b, r), 1) != 0) continue;
-            if (!unitCurve_) {      // 상수 팽창(LCID 0)은 곡선 0 으로 옮겨져 팽창이 사라진다 — 값이 1 인 곡선을 물린다
-                unitCurve_ = fresh(curveIds_);
-                addCards({"*DEFINE_CURVE", i10(unitCurve_) + i10(0), newnoderefs::realField(-1.0e6, 20) + newnoderefs::realField(1.0, 20),
-                          newnoderefs::realField(1.0e6, 20) + newnoderefs::realField(1.0, 20)});
-            }
-            lineOf(b, r) = kw_setField(L()[r], width(b), width(b), std::to_string(unitCurve_));
+            lineOf(b, r) = kw_setField(L()[r], width(b), width(b), std::to_string(unitCurve()));      // 상수 팽창(LCID 0)은 곡선 0 으로 옮겨져 팽창이 사라진다
             led.mark(bi, Cls::Approx, "상수 팽창 계수(LCID 0)를 값이 1 인 곡선 " + std::to_string(unitCurve_) + " 에 물렸다 — 그대로는 팽창이 말없이 사라진다");
+        }
+    } else if (kw == "*MAT_PLASTICITY_COMPRESSION_TENSION" && rows.size() > 1) {      // 속도 배율 곡선을 한쪽만 적으면 starter 가 없는 쪽을 곡선 0 으로 찾다 멈춘다(오류 126)
+        const auto f = cut(b, rows[1]);
+        const bool c = intOf(f, 2) == 0, t = intOf(f, 3) == 0;
+        if (c != t && !unread(f, 2) && !unread(f, 3)) {
+            setCell(b, rows[1], c ? 2 : 3, std::to_string(unitCurve()));
+            led.mark(bi, Cls::Exact, std::string("빈 ") + (c ? "LCSRC" : "LCSRT") + " 에 값이 1 인 곡선 " + std::to_string(unitCurve_) + " 을 적었다 — starter 는 속도 배율 곡선이 한쪽만 있으면 멈춘다(오류 126)");
         }
     } else if (kw == "*MAT_COHESIVE_MIXED_MODE") {
         if (rows.size() > 1 && realOf(cut(b, rows[1]), 5) == 0) {     // GAMMA 의 기본은 1 인데 변환기는 2 를 넣는다
