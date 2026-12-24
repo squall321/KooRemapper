@@ -1090,6 +1090,80 @@ void OrWriter::definedAxes(Ledger& led) {
     }
 }
 
+// 절점 변환 하나 — 틀리게 읽히면 그 까닭. ROTATE 의 두 POINT 는 앞의 변환을 모두 따라간 자리에 있는데(Vol_I 154478) starter 는 적힌 자리를 쓰고, POINT 가 하나라도 있으면
+// 축을 바로 적은 ROTATE 의 앞 두 칸까지 POINT 의 번호로 본다(convertdefinetransform.cxx:212-275 — 절점 좌표로 재 봄). 따라간 자리를 셈해 축을 바로 적는다 — 정수 부분이 0 인
+// 칸은 번호로 보지 않으므로 방향의 길이는 0.5 다
+std::string OrWriter::transformation(size_t b, const Card& c, Ledger& led) {
+    const int w = width(b);
+    std::map<int, Vec3> points;
+    Frame r{{{{1, 0, 0}}, {{0, 1, 0}}, {{0, 0, 1}}}};  // 여기까지의 변환 — x' = r x + s
+    Vec3 s{{0, 0, 0}};
+    std::string byNodes;                               // 절점으로 정한 변환을 지났다 — 자리를 셈하지 못한다
+    size_t moves = 0, turned = 0;
+    const bool any = std::any_of(c.all.begin() + 1, c.all.end(), [&](size_t j) { return deckscan::trim(cut(b, j)[0]) == "POINT"; });
+    auto at = [&](const Vec3& p) { return Vec3{{dot(r[0], p) + s[0], dot(r[1], p) + s[1], dot(r[2], p) + s[2]}}; };
+    auto then = [&](const Frame& q, const Vec3& t) {
+        const Frame old = r;
+        const Vec3 o = s;
+        for (size_t i = 0; i < 3; ++i) {
+            for (size_t j = 0; j < 3; ++j) r[i][j] = q[i][0] * old[0][j] + q[i][1] * old[1][j] + q[i][2] * old[2][j];
+            s[i] = dot(q[i], o) + t[i];
+        }
+    };
+    for (size_t i = 1; i < c.all.size(); ++i) {
+        const auto g = cut(b, c.all[i]);
+        const std::string op = deckscan::trim(g[0]);
+        auto xyz = [&](size_t k) { return Vec3{{realOf(g, k), realOf(g, k + 1), realOf(g, k + 2)}}; };
+        if (op == "POINT") { points[idOf(g, 1)] = xyz(2); continue; }
+        if (op == "TRANSL") then({{{{1, 0, 0}}, {{0, 1, 0}}, {{0, 0, 1}}}}, xyz(1));
+        else if (op == "SCALE") {
+            Vec3 k = xyz(1);
+            for (double& x : k) if (x == 0) x = 1;
+            then({{{{k[0], 0, 0}}, {{0, k[1], 0}}, {{0, 0, k[2]}}}}, {{0, 0, 0}});
+        } else if (op == "ROTATE" || op == "MIRROR") {
+            Vec3 p = xyz(op == "ROTATE" ? 4 : 1), d = xyz(op == "ROTATE" ? 1 : 4);
+            double angle = realOf(g, 7);
+            if (op == "MIRROR") for (size_t k = 0; k < 3; ++k) d[k] -= p[k];
+            else if (p == Vec3{{0, 0, 0}} && angle == 0) {
+                const auto from = points.find(idOf(g, 1)), to = points.find(idOf(g, 2));
+                if (from == points.end() || to == points.end()) return std::string(kDeckFault) + "ROTATE 앞에 POINT " + std::to_string(idOf(g, from == points.end() ? 1 : 2)) + " 이 없다";
+                if (!byNodes.empty()) return "POINT 를 앞의 변환으로 옮기지 않는데, 앞의 " + byNodes + " 은 절점으로 정한 것이라 옮긴 자리를 미리 셈하지 못했다";
+                p = at(from->second);
+                d = at(to->second);
+                for (size_t k = 0; k < 3; ++k) d[k] -= p[k];
+                angle = realOf(g, 3);
+            }
+            const double size = std::sqrt(dot(d, d));
+            if (size == 0) return std::string(kDeckFault) + op + " 의 방향이 0 이다";
+            for (double& x : d) x /= size;
+            const bool mirror = op == "MIRROR";
+            const double t = angle * std::acos(-1.0) / 180, co = mirror ? 1 : std::cos(t), si = mirror ? 0 : std::sin(t), k = mirror ? -2 : 1 - co;
+            Frame q;
+            for (size_t m = 0; m < 3; ++m) for (size_t n = 0; n < 3; ++n) q[m][n] = (m == n ? co : 0) + k * d[m] * d[n];
+            q[0][1] -= si * d[2]; q[1][0] += si * d[2]; q[2][0] -= si * d[1]; q[0][2] += si * d[1]; q[1][2] -= si * d[0]; q[2][1] += si * d[0];
+            then(q, {{p[0] - dot(q[0], p), p[1] - dot(q[1], p), p[2] - dot(q[2], p)}});
+            if (any && !mirror) {
+                std::vector<std::string> f{op};
+                for (const double x : d) f.push_back(newnoderefs::realField(std::fabs(x) < 1e-12 ? 0.0 : 0.5 * x, w));
+                for (const double x : p) f.push_back(newnoderefs::realField(x, w));
+                f.push_back(newnoderefs::realField(angle, w));
+                lineOf(b, c.all[i]) = rowOf(f, w);
+                ++turned;
+            }
+        } else if (op == "ROTATE3NA" && idOf(g, 3) != idOf(g, 1)) return "ROTATE3NA 의 축을 N3 가 아니라 N1 을 지나게 놓는다";
+        else if (op == "TRANSL2ND" && realOf(g, 3) == 0) return "TRANSL2ND 의 거리 0 을 두 절점의 거리로 보지 않는다";
+        else if (op == "POS6P" && moves) return "앞의 변환이 있는 POS6P 의 점을 적힌 자리에 둔다(Vol_I 는 POINT 도 앞의 변환으로 옮긴다)";
+        else if (oneOf(op, {"ROTATE3NA", "TRANSL2ND", "POS6P", "POS6N"})) byNodes = op;
+        else return "변환 " + op + " 을 읽지 않는다";
+        ++moves;
+    }
+    if (turned) {
+        led.mark(static_cast<int>(b), Cls::Exact, "변환 " + std::to_string(idOf(cut(b, c.line), 0)) + " 의 ROTATE " + std::to_string(turned) + " 개에 축을 바로 적었다 — POINT 의 자리는 앞의 변환까지 셈한 것이다");
+        rewrites_.push_back(B(b).keyword + " 의 ROTATE 에 축을 바로");
+    }
+    return "";
+}
+
 // starter 가 틀리게 읽는 스프링 방향과 절점 변환을 뺀다 — 그것을 쓰는 카드는 refs 가 말한다. 스프링 방향은 전역 X 에 수직인 벡터 · 딱 (1, 0, 0) · 두 절점을 잇는 방향만 바르고
 // (convertsystems.cxx:190-276 — 엔진으로 재 봄), 변환은 MATRIX 를 말없이 건너뛰고 ROTATE3NA 의 축을 늘 N1 에 두며 TRANSL2ND 의 거리 0 을 두 절점의 거리로 보지 않는다(절점 좌표로 재 봄)
 void OrWriter::misread(Ledger& led) {
@@ -1100,15 +1174,8 @@ void OrWriter::misread(Ledger& led) {
             if (isCut(b, c.line)) continue;
             const auto f = cut(b, c.line);
             std::string why;
-            if (k == 't') {
-                for (size_t i = 1; i < c.all.size() && why.empty(); ++i) {
-                    const auto g = cut(b, c.all[i]);
-                    const std::string op = deckscan::trim(g[0]);
-                    if (op == "ROTATE3NA" ? idOf(g, 3) != idOf(g, 1) : op == "TRANSL2ND" && realOf(g, 3) == 0)
-                        why = op == "ROTATE3NA" ? "ROTATE3NA 의 축을 N3 가 아니라 N1 을 지나게 놓는다" : "TRANSL2ND 의 거리 0 을 두 절점의 거리로 보지 않는다";
-                    else if (!oneOf(op, {"TRANSL", "SCALE", "ROTATE", "ROTATE3NA", "TRANSL2ND", "MIRROR", "POINT", "POS6P", "POS6N"})) why = "변환 " + op + " 을 읽지 않는다";
-                }
-            } else if (const long long iop = intOf(f, 1); iop == 2) {
+            if (k == 't') why = transformation(b, c, led);
+            else if (const long long iop = intOf(f, 1); iop == 2) {
                 const Node *p = m_.node(idOf(f, 5)), *q = m_.node(idOf(f, 6));
                 if (!p || !q) why = std::string(kDeckFault) + "절점 " + std::to_string(idOf(f, p ? 6 : 5)) + " 이 덱에 없다";
                 else if (const bool along = p->y == q->y && p->z == q->z; p->x == (along ? 0 : -1) && p->y == (along ? -1 : 0) && p->z == 0) why = "첫 절점이 (" + std::string(along ? "0, -1" : "-1, 0") + ", 0) 에 있으면 이 방향을 읽지 않는다";

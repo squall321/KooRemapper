@@ -9835,7 +9835,8 @@ UG = Abaqus Analysis User's Guide 2016, ER = ANSYS Element Reference 18.2, gmsh 
   - 스프링 방향(`*DEFINE_SD_ORIENTATION`)은 IOP 2(두 절점의 방향)와, IOP 0 가운데 전역 X 축에 수직인 벡터나 +X 방향만 남긴다 — 비스듬한 벡터는 starter 가 rc 0 으로 다른 방향에 놓고 IOP 1 · 3 은 읽지
     않는다. 뺀 방향을 쓰던 스프링은 두 절점을 잇는 방향이 되므로 `dropped` 로 말한다.
   - 절점을 옮기는 `*NODE_TRANSFORM` 과 `*DEFINE_TRANSFORMATION` 은 그대로 둔다. starter 가 건너뛰는 `MATRIX` 와 다르게 읽는 `ROTATE3NA`(N3 가 N1 이 아닐 때) · `TRANSL2ND`(거리 0)를 쓰는 변환은 그것을 쓰는
-    카드와 함께 뺀다. 남긴 변환이 있으면 벽 · 초기 속도의 상자(BOXID)는 옮기기 앞의 좌표로 풀 수 없어 그 카드를 뺀다.
+    카드와 함께 뺀다. `POINT` 두 개로 축을 준 `ROTATE` 는 축을 바로 적은 꼴로 고친다(2026-12-24) — LS-DYNA 는 점을 앞의 변환까지 따라간 자리에 두는데 starter 는 적힌 자리를 쓴다. 앞의 변환이 절점으로 정한
+    것(`ROTATE3NA` · `TRANSL2ND` · `POS6N` · `POS6P`)이라 자리를 셈하지 못하면 그 변환을 뺀다. 남긴 변환이 있으면 벽 · 초기 속도의 상자(BOXID)는 옮기기 앞의 좌표로 풀 수 없어 그 카드를 뺀다.
   - 점용접(`*CONSTRAINED_GENERALIZED_WELD_SPOT`)은 힘(SN · SS)으로 끊어지는 강체로, 요소를 지우는 시각(`*DEFINE_ELEMENT_DEATH_SOLID` · `_SHELL` 과 그 `_SET`)은 그대로 읽힌다. 읽지 않는 칸(TFAIL · EPSF · 상자 …)은
     `approx` 로 말한다. `*BOUNDARY_PRESCRIBED_MOTION_RIGID_LOCAL` 은 전역 축의 방향으로 읽히므로 뺀다.
   - 보의 옵션 카드 가운데 방향 벡터(`_ORIENTATION`)는 읽힌다. 단면 치수(`_THICKNESS` · `_SECTION`) · 용접이 잇는 파트(`_PID`) · 축의 옮김(`_OFFSET`)은 읽히지 않는다 — 요소는 남기고, 0 이 아닌 값을 적은 보의

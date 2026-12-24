@@ -222,6 +222,7 @@ private:
     void refs(Ledger& led);
     void definedAxes(Ledger& led);
     void misread(Ledger& led);
+    std::string transformation(size_t b, const Card& c, Ledger& led);
     void frictions(Ledger& led);
     void particles(Ledger& led);
     void histories(Ledger& led);

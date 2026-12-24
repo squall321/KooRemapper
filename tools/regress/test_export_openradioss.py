@@ -1786,6 +1786,27 @@ def named_away(run):
         rc, o, _ = run(BASE + held + shift(*ops) + ["*NODE_TRANSFORM", f10(4, 3)])
         check("★절점 변환 %s — starter 가 틀리게 읽으므로 둘 다 빼고 말한다" % name, rc == 3 and not o.of("*NODE_TRANSFORM") and not o.of("*DEFINE_TRANSFORMATION") and word in run.why("*DEFINE_TRANSFORMATION") and "변환 4" in run.why("*NODE_TRANSFORM"),
               (rc, run.why("*NODE_TRANSFORM"), run.why("*DEFINE_TRANSFORMATION")))
+    # POINT 의 자리는 앞의 변환을 모두 따라간다(Vol_I 154478) — 축을 셈해 바로 적는다. 뒤의 수는 손으로 셈한 (방향의 반 · 지나는 점 · 각)이다
+    P = lambda i, *x: "     POINT" + f10(i, *x)
+    T = lambda op, *x: "%10s" % op + f10(*x)
+    AXIS = [P(1, 0.0, 0.0, 0.0), P(2, 0.0, 0.0, 1.0)]
+    for name, ops, want in (("앞에 TRANSL", [T("TRANSL", 5.0)] + AXIS + [T("ROTATE", 1, 2, 90.0)], [(0, 0, .5, 5, 0, 0, 90)]),
+                            ("POINT 뒤에 TRANSL", AXIS + [T("TRANSL", 5.0), T("ROTATE", 1, 2, 90.0)], [(0, 0, .5, 5, 0, 0, 90)]),
+                            ("앞에 SCALE(빈 칸은 1)", [P(1, 1.0, 1.0, 0.0), P(2, 1.0, 1.0, 1.0), T("SCALE", 2.0, 0.0, 3.0), T("ROTATE", 1, 2, 90.0)], [(0, 0, .5, 2, 1, 0, 90)]),
+                            ("앞에 ROTATE", [P(1, 1.0, 0.0, 0.0), P(2, 1.0, 1.0, 0.0), T("ROTATE", 0.0, 0.0, 1.0, 1.0, 1.0, 0.0, 90.0), T("ROTATE", 1, 2, 30.0)], [(0, 0, .5, 1, 1, 0, 90), (-.5, 0, 0, 2, 1, 0, 30)]),
+                            ("앞에 MIRROR", [P(1, 3.0, 0.0, 0.0), P(2, 4.0, 0.0, 0.0), T("MIRROR", 2.0, 0.0, 0.0, 3.0), T("ROTATE", 1, 2, 30.0)], [(-.5, 0, 0, 1, 0, 0, 30)]),
+                            ("축을 바로 적은 ROTATE 도(앞 두 칸을 POINT 번호로 읽는다)", AXIS + [T("ROTATE", 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 30.0), T("ROTATE", 1, 2, 40.0)], [(.5, 0, 0, 0, 0, 0, 30), (0, -.25, .4330127, 0, 0, 0, 40)])):
+        rc, o, _ = run(BASE + held + shift(*ops) + ["*NODE_TRANSFORM", f10(4, 3)])
+        got = [tuple(float(r[k:k + 10]) for k in range(10, 80, 10)) for r in (o.of("*DEFINE_TRANSFORMATION") or [[]])[0] if r.startswith("ROTATE")]
+        check("★POINT 로 적은 축 — %s" % name, len(got) == len(want) and all(abs(x - y) < 1e-6 for a, b in zip(got, want) for x, y in zip(a, b)) and "축을 바로" in run.why("*DEFINE_TRANSFORMATION"), (rc, got, run.why("*DEFINE_TRANSFORMATION")))
+    SIX = [P(i, *x) for i, x in enumerate(((0, 0, 0), (1, 0, 0), (0, 1, 0), (5, 5, 5), (5, 6, 5), (5, 5, 6)), 1)]
+    for name, ops, word in (("앞의 변환을 절점으로 정했다", AXIS + [T("TRANSL2ND", 1, 2, 2.0), T("ROTATE", 1, 2, 90.0)], "TRANSL2ND"), ("변환 뒤의 POS6P", SIX + [T("TRANSL", 1.0), T("POS6P", 1, 2, 3, 4, 5, 6)], "POS6P"),
+                            ("없는 POINT", AXIS + [T("ROTATE", 1, 9, 90.0)], "POINT 9"), ("뒤에 적은 POINT", [T("ROTATE", 1, 2, 90.0)] + AXIS, "POINT 1"), ("두 POINT 가 한 자리", [P(1), P(2), T("ROTATE", 1, 2, 90.0)], "방향이 0")):
+        rc, o, _ = run(BASE + held + shift(*ops) + ["*NODE_TRANSFORM", f10(4, 3)])
+        check("★POINT 로 적은 축을 셈하지 못하면 빼고 말한다 — %s" % name, not o.of("*NODE_TRANSFORM") and not o.of("*DEFINE_TRANSFORMATION") and word in run.why("*DEFINE_TRANSFORMATION"), (rc, run.why("*DEFINE_TRANSFORMATION")))
+    for name, ops in (("POS6P 혼자", SIX + [T("POS6P", 1, 2, 3, 4, 5, 6)]), ("돌리지 않으면 POINT 를 손대지 않는다", AXIS + [T("TRANSL", 1.0)])):
+        rc, o, _ = run(BASE + held + shift(*ops) + ["*NODE_TRANSFORM", f10(4, 3)])
+        check("★절점 변환 %s — 그대로" % name, o.of("*DEFINE_TRANSFORMATION") == [[f10(4)] + ops] and run.cls("*DEFINE_TRANSFORMATION") == "exact", (rc, run.why("*DEFINE_TRANSFORMATION")))
     for name, r, word in (("변환", f10(6, 3), "변환 6"), ("세트", f10(4, 77), "세트 77")):
         rc, o, _ = run(BASE + held + shift("TRANSL    " + f10(1.0)) + ["*NODE_TRANSFORM", r])
         check("★절점 변환 — 없는 %s 을 가리키면 뺀다" % name, not o.of("*NODE_TRANSFORM") and word in run.why("*NODE_TRANSFORM"), run.why("*NODE_TRANSFORM"))
