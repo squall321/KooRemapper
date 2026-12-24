@@ -14,7 +14,8 @@
   N-6 ★이웃이 인클루드에만 있을 때 — 읽히면 쓰고, 못 읽은 인클루드가 있으면 [WARN]
   N-7 ★내릴 때(elform 1) — 이웃이 쓰는 중간절점은 「쓰지 않는다」 로 세지 않는다 · cleanup-nodes 가 그 수만큼 지운다 · 이미 내린 이웃의 것은 다시 쓰지 않는다
   N-8 차례를 모르는 이웃(27 절점)은 [WARN] · 같은 실행의 뒤 op(boundary)이 다시 쓴 중간절점까지 고른다 · 응집 이웃의 [WARN] 은 새 중간절점만 센다
-  N-9 ★이웃이 중간절점 칸에 적은 절점이 모서리의 1/4 ~ 3/4 밖이면 다시 쓰지 않는다 — 8 절점으로 적은 1차 셸(뒤 네 칸이 윗면의 코너)
+  N-9 ★이웃이 중간절점 칸에 적은 절점이 모서리의 1/4 ~ 3/4 밖이면 다시 쓰지 않는다 — 8 절점으로 적은 1차 셸(뒤 네 칸이 윗면의 코너) · 섹션이 1차 ELFORM 인 8 절점 셸도
+  N-10 ★같은 실행의 앞뒤 단계 — 올린 뒤 이웃을 replace 해도 다시 쓴 절점이 남고, disconnect 가 뗀 이웃의 것은 다시 쓰지 않는다
 
 usage: test_second_order_neighbor_mids.py <KooRemapper 바이너리>
 """
@@ -474,6 +475,7 @@ def main():
             check("N-8 ★다시 쓴 중간절점(이웃의 %s)은 응집 이웃의 [WARN] 에 세지 않는다" % tag, r[0] == 0 and "added 8 mid-edge" in r[2] and NEAR in r[2] and num(r) == [], (r[0], num(r), r[2][-500:]))
 
         # ── N-9 이웃이 중간절점 칸에 적은 절점이 그 모서리의 것이 아니다 ──
+        own_nodes = lambda x: {n for ns in own(x).values() for n in ns[1]}
         OFF, own = "1/4 ~ 3/4 밖", lambda x: {q: v for q, v in read(x[1])[1].items() if v[0] == 2}
         plain, by = deck({1: "quad", 2: "quad"}, elform={1: 16})
         fatten = lambda l: l + ints(*[int(x) + 3 for x in l.split()[2:]])   # 두께 셸을 셸로 바꿔 적은 꼴 — 뒤 네 칸이 윗면(y = 1)의 코너
@@ -496,6 +498,42 @@ def main():
             r = ops(q, up("quad", 2))
             check("N-9 ★이웃의 중간절점이 모서리의 %.2f 자리 — %s" % (t, "다시 쓴다" if n == 5 else "새로 짓고 [WARN]"), len(rim) == 2 and r[0] == 0 and "added %d mid-edge" % n in r[2]
                   and len(warns(r, OFF)) == (n == 7), (r[0], warns(r, OFF), r[2][-300:]))
+        # 층이 비스듬하면 윗면 코너가 모서리의 1/4 ~ 3/4 안에 든다 — 섹션의 ELFORM 으로 가린다
+        lean = {n: (x, y, z) for n, (x, y, z) in base.items()}
+        seven = lean[7], lean[8]
+        lean[11] = tuple((u + v) / 2 + w for u, v, w in zip(seven[0], seven[1], (0.1, 0.3, 0.0)))
+        skew = lambda ef1: deck({1: "quad", 2: "quad"}, nodes=lean, elform={1: ef1})[0].replace("\n".join(by[1]), "\n".join(map(fatten, by[1])))
+        r = ops(skew(16), up("quad", 2))
+        check("N-9 ★섹션이 1차 ELFORM(16)인 8 절점 셸은 1/4 ~ 3/4 안의 절점도 중간절점으로 쓰지 않는다", r[0] == 0 and 11 not in own_nodes(r) and len(warns(r, OFF)) == 1, (own(r), r[2][-400:]))
+        r = ops(skew(23), up("quad", 2))
+        check("N-9   같은 카드라도 섹션이 2차(23)면 그 절점을 쓴다", r[0] == 0 and 11 in own_nodes(r), (own(r), r[2][-400:]))
+
+        # ── N-10 같은 실행의 앞뒤 단계(12-24 적대적 검토) ──
+        holes = lambda r: sorted({n for _, ns in read(r[1])[1].values() for n in ns if n > 0} - set(read(r[1])[0]))
+        hexes = deck({1: "hex", 2: "hex"})[0]
+        half = ops(hexes, up("hex", 2))[1]
+        lid = "\n".join(["*ELEMENT_SHELL"] + [ints(90 + i, 9, *c) for i, c in enumerate(cells("quad", 1))] + part(9, "quad")) + "\n*END\n"
+        lidded = ops(hexes.replace("*END\n", lid), up("quad", 9))[1]
+        box = [node(4 * z + 2 * y + x + 1, (x, y, z)) for z in (0, 1) for y in (0, 1) for x in (0, 1)]
+        new = {"flat": "\n".join(["*KEYWORD", "*NODE"] + box + ["*ELEMENT_SOLID", ints(1, 1, 1, 2, 4, 3, 5, 6, 8, 7)] + part(1, "hex") + ["*END"]) + "\n",
+               "bent": "\n".join(["*KEYWORD", "*NODE"] + [node(2 * y + x + 1, (x, y, 0.1 * x)) for y in (0, 1) for x in (0, 1)] + ["*ELEMENT_SHELL", ints(1, 1, 1, 2, 4, 3), "*END"]) + "\n"}
+        swap = lambda p: ("replace", {"target_pid": p, "detail_flat": "flat.k", "shell_bent": "bent.k", "prestress": "false", "pid_refs": "warn"})
+        for tag, text, steps in (("2차 셸을 replace", lidded, (up("hex", 1), swap(9))), ("2차 솔리드를 replace 하고 1차로", half, (up("hex", 1), swap(2), ef(1, 2)))):
+            r = ops(text, *steps, **new)
+            check("N-10 ★올린 뒤 이웃(%s)해도 올린 요소가 없는 절점을 가리키지 않는다" % tag, r[0] == 0 and r[1] and not holes(r), (r[0], holes(r) if r[1] else "", r[2][-500:]))
+        # czm 은 2차끼리 맞붙은 면만 나눈다 — 그 경계에 붙은 1차 셸(가장 낮은 PID 라 원래 절점을 지닌다)을 뒤에 올린다
+        pair = ops(deck({2: "hex", 3: "hex"})[0], up("hex"))[1]
+        skin1 = pair.replace("*END\n", "\n".join(["*ELEMENT_SHELL"] + [ints(90 + i, 1, *c) for i, c in enumerate(cells("quad", 2))] + part(1, "quad")) + "\n*END\n")
+        for mode, text, step in (("mefem", half, up("hex", 1)), ("czm", skin1, up("quad", 1))):
+            cut = ("disconnect", {"target_pid": 0, "mode": mode, "failure_strain": 0.1})
+            one, first = ops(text, cut, step), ops(text, cut)
+            two = ops(first[1], step) if first[1] else first
+            def shared(x):
+                """PID 1 이 다른 파트와 나누는 절점 수"""
+                of = lambda want: {n for q, ns in read(x[1])[1].values() if (q == 1) == want for n in ns if n > 0}
+                return len(of(True) & of(False)) if x[1] else -1
+            check("N-10 ★disconnect %s 로 뗀 이웃의 중간절점은 다시 쓰지 않는다 — 나누는 절점 수가 나눠 돌린 덱과 같다" % mode,
+                  one[0] == two[0] == 0 and shared(one) == shared(two) >= 0, (one[0], two[0], shared(one), shared(two), one[2][-400:]))
     finally:
         shutil.rmtree(d, ignore_errors=True)
     print("\n%s — %d 항" % ("ALL PASS" if not FAILS else "FAIL %d" % len(FAILS), N[0]))
