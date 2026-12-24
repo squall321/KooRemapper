@@ -426,13 +426,15 @@ void OrWriter::meshLines(size_t b, Ledger& led) {
         size_t turned = 0, blank = 0, tets = 0, prev = 0;     // prev — 앞 자료 줄의 낱말 수(두 줄 꼴은 「번호 파트」 다음 줄이 연결이다)
         for (size_t j = B(b).begin + 1; j < B(b).end; ++j) {
             const std::string& l = L()[j];
-            if (cardcut::isCommentLine(l) || cardcut::isBlank(l) || l.find(',') != std::string::npos || isCut(b, j)) continue;
+            if (cardcut::isCommentLine(l) || cardcut::isBlank(l) || isCut(b, j)) continue;
+            const bool comma = l.find(',') != std::string::npos;       // starter 도 낱말로 읽는다 — 고칠 때도 쉼표로 적는다
             const bool reals = l.find('.') != std::string::npos;       // 두께 · 각 줄은 실수 칸이고 빈 칸이 있을 수 있다
             const int w = reals ? rw : iw;
             const auto word = wordsOf(l);
-            const bool off = shifted(word, static_cast<size_t>(w), reals);
+            const bool off = !comma && shifted(word, static_cast<size_t>(w), reals);
             std::vector<std::string> tok;
-            if (off) for (const auto& [p, q] : word) tok.push_back(l.substr(p, q - p));
+            if (comma) tok = cardcut::cut(l, 10).f;
+            else if (off) for (const auto& [p, q] : word) tok.push_back(l.substr(p, q - p));
             else for (size_t p = 0; p < l.size(); p += static_cast<size_t>(w)) tok.push_back(deckscan::trim(l.substr(p, static_cast<size_t>(w))));
             while (!off && !tok.empty() && tok.back().empty()) tok.pop_back();
             bool turn = false;
@@ -450,7 +452,8 @@ void OrWriter::meshLines(size_t b, Ledger& led) {
             std::string s;
             for (const auto& t : tok) {
                 double v = 0;
-                s += pad(t.size() > static_cast<size_t>(w) && carryover::realField(t, v) ? newnoderefs::realField(v, w) : t, w);
+                if (comma) s += (&t == &tok[0] ? "" : ",") + t;
+                else s += pad(t.size() > static_cast<size_t>(w) && carryover::realField(t, v) ? newnoderefs::realField(v, w) : t, w);
             }
             lineOf(b, j) = s;
             bad += off;

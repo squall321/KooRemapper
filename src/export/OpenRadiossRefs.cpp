@@ -373,6 +373,20 @@ void OrWriter::plainCards(Ledger& led) {
             }
             if (names) rewrites_.push_back(kw + " " + std::to_string(names) + " 줄의 옵션 이름을 칸의 왼쪽 끝에 대문자로(그대로면 starter 가 멈춘다)");
         }
+        // 쉼표로 적으면 틀리게 읽히는 나머지 — 마찰표의 파트 짝(마찰 0) · 절점 변환(통째로 안 먹는다) · 적층 파트(층의 값이 쓰레기가 된다). 카드마다 쉼표로 바꿔 돌려 견줬다(2026-12-24)
+        const bool layers = starts(kw, "*PART_COMPOSITE");
+        if (layers || name == "*DEFINE_FRICTION" || name == "*DEFINE_TRANSFORMATION") {
+            const auto rows = layers ? dataOf(b) : cardsOf(b);
+            bool ok = true, rounded = false;
+            for (size_t r = layers ? 1 : 0; r < rows.size(); ++r) {        // 적층 파트의 첫 줄은 제목이다
+                if (L()[rows[r]].find(',') == std::string::npos) continue;
+                std::string s;
+                for (const std::string& x : cut(b, rows[r])) s += cell(x, cw, ok, rounded);
+                own(rows[r]) = s;
+                ++n;
+            }
+            if (rounded || !ok) led.mark(bi, ok ? Cls::Approx : Cls::Dropped, ok ? "쉼표로 적은 값을 칸의 폭에 줄여 적었다(자릿수가 준다)" : "쉼표로 적은 칸이 폭에 들지 않는다 — starter 는 이 카드를 쉼표로 읽지 못한다");
+        }
         if (n) rewrites_.push_back(kw + " " + std::to_string(n) + " 줄을 칸에 맞춰(빈 VID · DEATH 와 쉼표를 starter 가 잘못 읽는다)");
     }
 }
