@@ -9794,6 +9794,101 @@ void ModelAssembler::fixTet10Order(const std::string& opName, const std::set<int
                                ")는 중간절점 차례를 좌표로 가리지 못해 그대로 두었다(납작하거나 심하게 휘었거나 절점이 이 덱에 없다)");
 }
 
+const std::vector<Mesh>& ModelAssembler::includeMeshes() {
+    if (includeMeshes_) return *includeMeshes_;
+    includeMeshes_ = std::make_shared<std::vector<Mesh>>();
+    if (includeElemPidFile_.empty()) return *includeMeshes_;   // 요소가 든 인클루드가 없다
+    // 옵션 없는 2차 카드가 몇 줄인지는 그 파트의 섹션이 정한다 — 섹션이 주 덱이나 다른 인클루드에 있어도 알아보게 *PART · *SECTION_SOLID 를 앞에 붙여 읽는다
+    std::vector<std::string> head;
+    for (const auto& l : rawLines_) if (isKeywordCardLine(l)) { head.push_back(l); break; }   // 칸 폭 — 폭이 다른 파일은 아래에서 빠진다
+    auto cards = [&](const std::vector<std::string>& lines) {
+        bool on = false;
+        for (const auto& l : lines) {
+            if (deckscan::isKeywordLine(l)) {
+                const std::string k = deckscan::keywordToken(l);
+                on = k.rfind("*PART", 0) == 0 || k.rfind("*SECTION_SOLID", 0) == 0;
+            }
+            if (on) head.push_back(l);
+        }
+    };
+    cards(rawLines_);
+    for (const auto& f : incl_.files) cards(f.lines);
+    for (const auto& f : incl_.files) {
+        auto& sk = inclNodes_.skipped;   // 폭이 다르거나 메시로 못 읽은 파일 — unreadText 가 말한다
+        if (std::any_of(sk.begin(), sk.end(), [&](const auto& s) { return s.first == f.path; })) continue;
+        std::vector<std::string> lines = head;
+        lines.insert(lines.end(), f.lines.begin(), f.lines.end());
+        try {
+            includeMeshes_->push_back(KFileReader().readLines(lines, f.path));
+            includeMeshes_->back().nodes.clear();
+        } catch (const std::exception& e) {
+            sk.push_back({f.path, std::string("메시로 읽지 못했다(") + e.what() + ")"});
+        }
+    }
+    return *includeMeshes_;
+}
+
+ModelAssembler::NeighborMids ModelAssembler::neighborMids(const std::vector<std::pair<int, std::vector<int>>>& targets) {
+    NeighborMids out;
+    std::unordered_set<int> corners;
+    for (const auto& t : targets) corners.insert(t.second.begin(), t.second.end());
+    auto take = [&](int a, int b, int mid) {
+        if (mid <= 0 || a == b || mid == a || mid == b || !corners.count(a) || !corners.count(b)) return;
+        auto& m = out.at[{std::min(a, b), std::max(a, b)}];
+        if (m.mid == 0 || mid < m.mid) { m.other = m.mid; m.mid = mid; }
+        else if (mid != m.mid && (m.other == 0 || mid < m.other)) m.other = mid;
+    };
+    auto place = [&](int n, Vector3D& p) {   // 10 절점 사면체의 차례를 가릴 자리(주 덱 · 인클루드)
+        if (const Node* nd = baseMesh_.getNode(n)) { p = nd->position; return true; }
+        const auto it = inclNodes_.pos.find(n);
+        if (it != inclNodes_.pos.end()) p = Vector3D(it->second.x, it->second.y, it->second.z);
+        return it != inclNodes_.pos.end();
+    };
+    // 솔리드 하나 — all 은 덱의 절점 열(차례를 가린다), now 는 지금 연결(disconnect 가 나눴으면 새 번호)
+    auto solid = [&](const Mesh& m, const Element& e, const std::vector<int>& all, const std::vector<int>& now) {
+        if (!winding::midOrderKnown(m, e, all)) {
+            if (std::count_if(now.begin(), now.end(), [&](int n) { return corners.count(n) > 0; }) < 2) return;   // 모서리를 나눠 쓰지 않는다
+            if (out.unknown++ == 0 || e.id < out.firstUnknown) out.firstUnknown = e.id;
+            return;
+        }
+        const bool tet = all.size() == 10;
+        const size_t nc = tet ? 4 : 8;
+        const auto& E = topo::midEdgesOf(tet ? ElementType::TET10 : ElementType::HEX20);
+        std::array<size_t, 6> at{0, 1, 2, 3, 4, 5};
+        if (tet) {   // 옛 차례의 사면체(2026-12-22 앞 판)도 자리로 가려 제 모서리에 — 가리지 못하면 매뉴얼 차례
+            std::array<Vector3D, 10> p;
+            bool known = true;
+            for (size_t i = 0; i < 10; ++i) known = place(all[i], p[i]) && known;
+            if (!known || midorder::tet10Edges(p, at) == midorder::Tet10At::Unclear) at = {0, 1, 2, 3, 4, 5};
+        }
+        for (size_t k = 0; k < E.size(); ++k) {
+            const auto& ab = E[tet ? at[k] : k];
+            take(now[static_cast<size_t>(ab.first)], now[static_cast<size_t>(ab.second)], now[nc + k]);
+        }
+    };
+    auto shell = [&](const Element& e, const std::array<int, 4>& mid) {   // 삼각은 m12 m23 m31(m31)
+        const auto& c = e.nodeIds;
+        const size_t nc = (c[3] == c[2] || c[3] == 0) ? 3 : 4;
+        for (size_t k = 0; k < nc; ++k) take(c[k], c[(k + 1) % nc], mid[k]);
+    };
+    auto live = [&](int eid) { return !removedElementIds_.count(eid) && !downgradeElementIds_.count(eid); };   // 앞 op 이 지우거나 1차로 내린 요소는 뺀다
+    for (const auto& [eid, all] : baseMesh_.solidAllNodes) {
+        const Element* e = baseMesh_.getElement(eid);
+        if (!e || !live(eid)) continue;
+        const auto now = modifiedSolidAllNodes_.find(eid);
+        solid(baseMesh_, *e, all, now != modifiedSolidAllNodes_.end() && now->second.size() == all.size() ? now->second : all);
+    }
+    for (const auto& [eid, mid] : baseMesh_.shellMidNodes)
+        if (const Element* e = baseMesh_.getElement(eid); e && live(eid)) shell(*e, mid);
+    for (const Mesh& m : includeMeshes()) {
+        for (const auto& [eid, all] : m.solidAllNodes)
+            if (const Element* e = m.getElement(eid)) solid(m, *e, all, all);
+        for (const auto& [eid, mid] : m.shellMidNodes)
+            if (const Element* e = m.getElement(eid)) shell(*e, mid);
+    }
+    return out;
+}
+
 bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
     // 대상이 인클루드 안에만 있으면 멈춘다 — 주 덱만 고쳐 아무것도 안 바뀐 덱을 내지 않는다(`targetsReachable` · 2026-10-17)
     if (!targetsReachable(op.targetPid > 0 ? std::vector<int>{op.targetPid} : op.targetPids, "convert")) return false;
@@ -9863,6 +9958,11 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
             infoMessages.push_back("  [WARN] " + convertWho + ": PID " + pl + " 은 올리지 않고 그대로 두었다(요소 · 섹션) — 섹션이 " + why);
     }
     auto notTarget = [&](int pid) { return (!wantPids.empty() && !wantPids.count(pid)) || keepWhy.count(pid) > 0; };
+    // ★이미 2차인 이웃이 쓰는 모서리면 그 중간절점을 다시 쓴다(2026-12-24 · 사용자 결정 — 예전엔 파트를 나눠 올리면 맞닿은 면의 중간절점이 같은 자리에 두 벌이라
+    //   꼭짓점만 이어졌다). 자리는 보지 않는다 — 굽은 모서리면 그 굽은 절점을 쓴다
+    NeighborMids nbr;
+    size_t made = 0, reused = 0, twins = 0;
+    std::string firstTwin;
     // Build shared edge map: sorted(nA, nB) → midNodeId
     auto getOrCreateMidNode = [&](int nA, int nB) -> int {
         auto key = std::make_pair(std::min(nA, nB), std::max(nA, nB));
@@ -9870,6 +9970,13 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
         if (it != edgeMidNodeMap_.end()) {
             return it->second;
         }
+        if (const auto have = nbr.at.find(key); have != nbr.at.end()) {
+            ++reused;
+            if (have->second.other > 0 && twins++ == 0)
+                firstTwin = "절점 " + std::to_string(key.first) + " - " + std::to_string(key.second) + " 의 " + std::to_string(have->second.mid) + " · " + std::to_string(have->second.other);
+            return edgeMidNodeMap_[key] = have->second.mid;
+        }
+        ++made;
         int newId = bumpId(maxNodeId_, "절점 번호");
         // 지금 자리 — 앞 op 이 옮긴 주 덱 절점까지(curNodePos · δ8a M7 — 예전엔 원 자리라 fillet · squeeze 뒤 중간절점이 옛 모서리 가운데에 섰다)
         const Vector3D posA = getNodePosition(nA);
@@ -9882,7 +9989,6 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
         noteBorn(newId, {nA, nB}, {0.5, 0.5});   // 부모 — 모서리 두 끝(K23)
         return newId;
     };
-    size_t midNodesBefore = edgeMidNodeMap_.size();
     std::string elformSaid;   // 섹션을 실제로 바꿨을 때만 「, ELFORM -> N」(elform 의 올림은 elform 이 따로 말한다)
 
     // --- TET4 → TET10 ---
@@ -9913,6 +10019,7 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
             std::vector<std::pair<int, std::vector<int>>> chk;
             for (const auto& [eid, elem] : targets) chk.push_back({eid, std::vector<int>(elem->nodeIds.begin(), elem->nodeIds.begin() + 4)});
             if (undefinedNodesRefused(convertWho, chk)) return false;
+            nbr = neighborMids(chk);
         }
         for (const auto& [eid, elem] : targets) {
             const auto& n = elem->nodeIds;
@@ -9927,7 +10034,7 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
         if (!convertKeepSection_ && !setPartsSectionElform(targetParts, 0, elform, convertWho, &elformSaid)) return false;   // elform 의 올림이면 elform 이 파트마다 정한다(G1-1)
         tet10ConvertedCount_ = static_cast<int>(targets.size());
         infoMessages.push_back("  TET10: converted " + std::to_string(tet10ConvertedCount_) +
-            " elements, added " + std::to_string(edgeMidNodeMap_.size() - midNodesBefore) +
+            " elements, added " + std::to_string(made) +
             " mid-edge nodes" + elformSaid + alreadyNote);
     }
     // --- HEX8 → HEX20 ---
@@ -9975,6 +10082,7 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
             std::vector<std::pair<int, std::vector<int>>> chk;
             for (const auto& [eid, elem] : targets) chk.push_back({eid, std::vector<int>(elem->nodeIds.begin(), elem->nodeIds.begin() + 8)});
             if (undefinedNodesRefused(convertWho, chk)) return false;
+            nbr = neighborMids(chk);
         }
         for (const auto& [eid, elem] : targets) {
             const auto& n = elem->nodeIds;
@@ -9988,7 +10096,7 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
         if (!convertKeepSection_ && !setPartsSectionElform(targetParts, 0, elform, convertWho, &elformSaid)) return false;   // elform 의 올림이면 elform 이 파트마다 정한다(G1-1)
         hex20ConvertedCount_ = static_cast<int>(targets.size());
         infoMessages.push_back("  HEX20: converted " + std::to_string(hex20ConvertedCount_) +
-            " elements, added " + std::to_string(edgeMidNodeMap_.size() - midNodesBefore) +
+            " elements, added " + std::to_string(made) +
             " mid-edge nodes" + elformSaid + alreadyNote);
     }
     // --- QUAD4 → QUAD8 · TRIA3 → TRIA6 ---
@@ -10048,6 +10156,7 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
             for (const auto* v : {&quads, &tris})
                 for (const auto& [eid, elem] : *v) chk.push_back({eid, std::vector<int>(elem->nodeIds.begin(), elem->nodeIds.begin() + 4)});
             if (undefinedNodesRefused(convertWho, chk)) return false;
+            nbr = neighborMids(chk);
         }
         for (const auto& [eid, elem] : quads) {
             const auto& n = elem->nodeIds;
@@ -10071,7 +10180,7 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
         if (!convertKeepSection_ && !setPartsSectionElform(secParts, 1, elform, convertWho, &elformSaid)) return false;   // elform 의 올림이면 elform 이 파트마다 정한다(G1-1)
         (quadFirst ? quad8ConvertedCount_ : tria6ConvertedCount_) = static_cast<int>(prim.size());
         infoMessages.push_back("  " + tag + ": converted " + std::to_string(prim.size()) +
-            " elements, added " + std::to_string(edgeMidNodeMap_.size() - midNodesBefore) +
+            " elements, added " + std::to_string(made) +
             " mid-edge nodes" + elformSaid + alreadyNote);
         if (!other.empty()) {
             std::set<int> mixed;
@@ -10088,6 +10197,19 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
         return false;
     }
 
+    if (reused > 0)
+        infoMessages.push_back("  " + convertWho + ": 맞닿은 모서리 " + std::to_string(reused) + " 곳은 이미 2차인 이웃의 중간절점을 다시 썼다(새로 짓지 않았다)");
+    if (twins > 0)
+        infoMessages.push_back("  [WARN] " + convertWho + ": 이웃끼리 서로 다른 중간절점을 쓰는 모서리가 " + std::to_string(twins) + " 곳 있다(첫째 " + firstTwin +
+                               ") — 작은 번호를 썼다. 그 이웃끼리는 이미 떨어져 있다 — elform 1 로 내린 덱을 한 번에 다시 올리면 이어진다");
+    if (nbr.unknown > 0 && made > 0)
+        infoMessages.push_back("  [WARN] " + convertWho + ": 맞닿은 2차 요소 " + std::to_string(nbr.unknown) + " 개(첫 EID " + std::to_string(nbr.firstUnknown) +
+                               ")는 중간절점의 차례를 모르는 꼴(27 절점 등)이라 그 중간절점을 다시 쓰지 못했다 — 맞닿은 면에 새 중간절점을 지었으니 꼭짓점만 이어진다");
+    if (made > 0)
+        if (const std::string gap = include_closure::unreadText(incl_, &inclNodes_); !gap.empty()) {
+            const std::string say = "  [WARN] " + convertWho + ": 읽지 못한 인클루드가 있다(" + gap + ") — 그 안에 맞닿은 2차 요소가 있으면 그 중간절점을 다시 쓰지 못해 꼭짓점만 이어진다";
+            if (std::find(infoMessages.begin(), infoMessages.end(), say) == infoMessages.end()) infoMessages.push_back(say);
+        }
     warnLooseMidNodes(convertWho, keepWhy);
     return true;
 }
@@ -10693,12 +10815,13 @@ bool ModelAssembler::firstOrderOnlyRefused(const std::string& who, const std::se
 
 void ModelAssembler::warnLooseMidNodes(const std::string& who, const std::map<int, std::string>& keep) {
     if (keep.empty()) return;
-    std::set<int> loose;   // 두 끝이 그대로 둔 요소의 한 모서리인 중간절점
+    std::set<int> loose;   // 두 끝이 그대로 둔 요소의 한 모서리인 새 중간절점(덱에 있던 이웃의 것을 다시 쓴 자리는 뺀다)
     for (const auto& [eid, e] : baseMesh_.elements) {
         if (!keep.count(e.partId) || removedElementIds_.count(eid)) continue;
         for (const auto& [i, j] : topo::edgesOf(e.type)) {
             const int a = e.nodeIds[static_cast<size_t>(i)], b = e.nodeIds[static_cast<size_t>(j)];
-            if (auto m = edgeMidNodeMap_.find({std::min(a, b), std::max(a, b)}); m != edgeMidNodeMap_.end()) loose.insert(m->second);
+            if (auto m = edgeMidNodeMap_.find({std::min(a, b), std::max(a, b)}); m != edgeMidNodeMap_.end() &&
+                !baseMesh_.getNode(m->second) && !inclNodes_.pos.count(m->second)) loose.insert(m->second);
         }
     }
     if (!loose.empty())
@@ -11899,9 +12022,15 @@ bool ModelAssembler::applyElform(const ElformOperation& op) {
         for (const auto& [eid, v] : tria6Elements_) uses(v);
         for (const auto& [eid, v] : addedSolidAllNodes_) uses(v);
         for (const auto& e : addedElements_) uses(e.nodeIds);
-        if (!loose.empty())
+        if (!loose.empty())   // 인클루드에만 있는 이웃이 쓰는 것(2026-12-24)
+            for (const Mesh& m : includeMeshes())
+                for (const auto& [eid, e] : m.getElements()) m.forEachElementNode(e, [&](int n) { loose.erase(n); });
+        if (!loose.empty()) {
+            const std::string gap = include_closure::unreadText(incl_, &inclNodes_);
             infoMessages.push_back("  ELFORM: 솔리드 · 셸이 더는 쓰지 않는 중간절점 " + std::to_string(loose.size()) +
-                                   " 개는 지우지 않고 남긴다 — cleanup-nodes 로 지울 수 있다");
+                                   " 개는 지우지 않고 남긴다 — cleanup-nodes 로 지울 수 있다" +
+                                   (gap.empty() ? std::string() : "(읽지 못한 인클루드의 요소가 쓰는지는 보지 못했다 — " + gap + ")"));
+        }
     }
 
     // 섹션 — 종류마다 그 파트들의 섹션 ELFORM

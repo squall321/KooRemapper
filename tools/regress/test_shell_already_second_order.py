@@ -9,7 +9,7 @@
   (이미 2차면 그대로 · 세지 않는다)을 받았다 — 셸도 같게 한다.
 
 무엇을 보나.
-  A-1 ★quad8 둘 · 4 절점 사각 하나 덱에 quad8 — 4 절점만 바뀐다(새 절점 4) · 「1 … already second-order — unchanged」 같은 글 · 2차 카드 원문 그대로
+  A-1 ★quad8 둘 · 4 절점 사각 하나 덱에 quad8 — 4 절점만 바뀐다(새 절점 3 — 이웃과 나누는 모서리는 이웃의 중간절점 16 · 2026-12-24) · 「1 … already second-order — unchanged」 같은 글 · 2차 카드 원문 그대로
   A-2 ★Vol_I 꼴 6 절점 삼각형 덱에 tria6 — 「no TRIA3 … (1 already second-order — unchanged)」 · 덱 요소 카드 그대로 · 새 절점 0
   A-3 ★옛 꼴 6 절점 삼각형(N7 = N8 = 0) 덱에 quad8 — 바꾸지 않는다(새 절점 0 · 카드 원문 그대로)
   각 칸 되읽기 info --strict rc 0 · 고아 0.
@@ -97,8 +97,8 @@ def main():
         q4 = "%8d%8d" % (3, 1) + "".join("%8d" % v for v in (3, 7, 8, 6))
         rc, out, t, s = one(binary, root, "a1", deck([q8a, q8b, q4], nodes, 23), "quad8")
         rows = shell_rows(t)
-        check("A-1 ★quad8 — 4 절점 사각만 바뀐다(새 절점 4 · 2 already second-order — unchanged)", rc == 0 and "2 already second-order — unchanged" in out and
-              nnodes(t) == len(nodes) + 4 and q8a in rows and q8b in rows, (rc, out[-300:], nnodes(t), rows))
+        check("A-1 ★quad8 — 4 절점 사각만 바뀐다(새 절점 3 · 이웃의 16 을 다시 쓴다 · 2 already second-order — unchanged)", rc == 0 and "2 already second-order — unchanged" in out and
+              nnodes(t) == len(nodes) + 3 and q8a in rows and q8b in rows and any(r.startswith(q4) and r.endswith("%8d" % 16) for r in rows), (rc, out[-300:], nnodes(t), rows))
         check("A-1 되읽기 info --strict rc 0 · 고아 없음", s[0] == 0 and "Orphan nodes" not in s[1], s[1][-300:])
         tn = {21: (5, 0, 0), 22: (6, 0, 0), 23: (5, 1, 0), 24: (5.5, 0, 0), 25: (5.5, 0.5, 0), 26: (5, 0.5, 0)}
         t6 = "%8d%8d" % (1, 1) + "".join("%8d" % v for v in (21, 22, 23, 23, 24, 25, 26, 26))
