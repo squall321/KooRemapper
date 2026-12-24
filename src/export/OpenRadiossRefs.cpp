@@ -271,9 +271,7 @@ void OrWriter::plainCards(Ledger& led) {
             for (const size_t j : at) {
                 const size_t c = L()[j].find('$');
                 if (c == std::string::npos) continue;
-                std::string& l = own(j);
-                l.resize(c);
-                l.resize(l.find_last_not_of(" \t") + 1);
+                own(j).resize(c);
                 ++remarks;
             }
         }

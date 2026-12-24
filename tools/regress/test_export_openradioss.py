@@ -1446,6 +1446,12 @@ def numbers(run):
             got = ids(o, *kws)
             new = [x for x in got if x != i and x not in had]
             check("★%s — 덱의 번호가 %s 여도 새 번호는 쓰이지 않은 양수다" % (name, n), i in got and len(new) == 1 and 0 < new[0] <= top and len(set(got)) == len(got) and (n != "여느 번호" or new == [51]), (rc, got, run.log[-300:]))
+    pair = {"*SECTION_DISCRETE": (f10(0, 0), f10(0.0)), "*SECTION_SEATBELT": (), "*SECTION_SPH_ELLIPSE": (f10(0, 1.2, 0.2, 2.0), f10(1.0, 1.0, 1.0)), "*SECTION_SPH": (f10(0, 1.2, 0.2, 2.0),)}
+    for kw, rows in pair.items():
+        two = [l for i in (51, 52) for l in ([f10(i) + rows[0][10:]] + list(rows[1:]) if rows else [f10(i)])]
+        rc, o, _ = run(BASE + weld(50) + [kw] + two)
+        new = [x for x in ids(o, "*SECTION_BEAM") if x not in (1, 50)]
+        check("★%s 에 겹쳐 적은 둘째 번호도 쓰인 번호다" % kw, new == [53], (rc, new, run.log[-300:]))
 
 
 def scoped(run):
@@ -1767,6 +1773,9 @@ def received(run):
             by, o = shared(cst, *t, wide=wide)
             check("★점용접 섹션을 함께 쓰는 탄성 보(%s%s) — ELFORM 1 의 사본을 건다" % (name, " · LONG" if wide else ""), by[2] and by[2][0][1] == 9 and by[1] and by[1][0][1] == 1 and by[1][0][4] == cst and by[1][1][:2] == want and by[1][0][0] != by[2][0][0] and
                   run.cls("*SECTION_BEAM") == grade and "파트 1" in run.why("*SECTION_BEAM"), (by, run.why("*SECTION_BEAM")))
+    rc, o, _ = run(["*NODE"] + NODES + ["*ELEMENT_BEAM", el(1, 1, 1, 2, 3), el(2, 2, 5, 6, 7), "*PART", "bar", f10(1, 1, 1), "weld", f10(2, 1, 2), "*SECTION_BEAM", f10(1, 9, 1.0, 2, 1), f10(0.5)] + END + MAT + ["*MAT_SPOTWELD", f10(2, RO, YM, 0.3, 300.0, 1000.0), f10(0.0)])
+    parts = o.of("*PART")[0]
+    check("★겹쳐 적은 *PART — 사본은 점용접 재질이 아닌 파트의 줄에만 건다", [cells(parts[i])[:2] for i in (1, 3)] == [["1", "2"], ["2", "1"]], parts)
     by, o = shared(1, 0.5, more=["*PART", "unused", f10(3, 1, 1)])
     check("요소가 없는 파트에는 사본을 만들지 않는다", len(o.of("*SECTION_BEAM")) == 2 and "파트 1 " in run.why("*SECTION_BEAM") and "3" not in run.why("*SECTION_BEAM").split("에는")[0], run.why("*SECTION_BEAM"))
 
@@ -1858,6 +1867,8 @@ def blanks(run):
         told = "LCSRC" in run.why(CT) or "LCSRT" in run.why(CT)
         check("%s124 의 속도 배율 — %s에 적으면 %s" % (("★", name, "빈 쪽에 값이 1 인 곡선을 물린다(그대로면 오류 126)") if 7 in want else ("", name, "그대로")), tuple(num(o.of(CT)[0][1])[2:4]) == want and told == (7 in want) == bool(unit) and
               all(float(l.split()[1]) == 1 for b in unit for l in b[1:]), (o.of(CT), unit, run.why(CT)))
+    rc, o, _ = run(base("S") + [CT, f10(1, RO, YM, 0.3), f10(5, 5, "&nope", 6), f10(0.0)] + CURVES + UNSOLVED)
+    check("124 의 LCSRC 를 풀지 못하면 갈아 적지 않는다", cells(o.of(CT)[0][1])[2:4] == ["&nope", "6"], o.of(CT))
 
     # 매뉴얼에 기본값이 없는 칸 — 카드는 남기고 어느 칸 때문에 멈추는지 말한다
     for name, use, rows, *spots in NEED:
@@ -1913,7 +1924,7 @@ def remarks(run):
     for name, text, wide in (("칸 안에 든", " $ remark", False), ("칸 뒤에 있는", " $ remark", True), ("쉼표가 든 칸 뒤의", " $ see a, b, c", True)):
         rc, o, _ = run(add(text, wide))
         got = values(o) if o else []
-        check("★%s 주석 — 주석이 없는 덱과 같은 카드를 낸다" % name, rc == 3 and got == want and not any("remark" in l or "see a" in l for l in o.raw.split("\n")), [(a, b) for a, b in zip(got, want) if a != b][:2])
+        check("★%s 주석 — 주석이 없는 덱과 같은 카드를 낸다" % name, rc == 3 and got == want and not any("remark" in l or "see a" in l for l in o.raw.split("\n")) and all(t in o.raw for t in titles), [(a, b) for a, b in zip(got, want) if a != b][:2])
     rc, o, _ = run(BASE + ["*CONTACT_AUTOMATIC_SINGLE_SURFACE", " " * 80 + "$ all", f10(0.1), f10(2.0, 3.0)])
     got = o.raw.split("*CONTACT_AUTOMATIC_SINGLE_SURFACE\n")[1].split("\n")[:2] if o else []
     check("★빈 카드 줄에 달린 주석 — 줄 전체를 주석으로 보지 않는다", [l.strip() for l in got] == ["", "0.1"], got)
@@ -2029,6 +2040,7 @@ def named_away(run):
                             ("POINT 뒤에 TRANSL", AXIS + [T("TRANSL", 5.0), T("ROTATE", 1, 2, 90.0)], [(0, 0, .5, 5, 0, 0, 90)]),
                             ("앞에 SCALE(빈 칸은 1)", [P(1, 1.0, 1.0, 0.0), P(2, 1.0, 1.0, 1.0), T("SCALE", 2.0, 0.0, 3.0), T("ROTATE", 1, 2, 90.0)], [(0, 0, .5, 2, 1, 0, 90)]),
                             ("앞에 ROTATE", [P(1, 1.0, 0.0, 0.0), P(2, 1.0, 1.0, 0.0), T("ROTATE", 0.0, 0.0, 1.0, 1.0, 1.0, 0.0, 90.0), T("ROTATE", 1, 2, 30.0)], [(0, 0, .5, 1, 1, 0, 90), (-.5, 0, 0, 2, 1, 0, 30)]),
+                            ("앞에 TRANSL 과 SCALE", [P(1, 3.0, 0.0, 0.0), P(2, 4.0, 0.0, 0.0), T("TRANSL", 1.0), T("SCALE", 2.0), T("ROTATE", 1, 2, 30.0)], [(.5, 0, 0, 8, 0, 0, 30)]),
                             ("앞에 MIRROR", [P(1, 3.0, 0.0, 0.0), P(2, 4.0, 0.0, 0.0), T("MIRROR", 2.0, 1.0, 0.0, 3.0, 1.0), T("ROTATE", 1, 2, 30.0)], [(-.5, 0, 0, 1, 0, 0, 30)]),
                             ("축을 바로 적은 ROTATE 도(앞 두 칸을 POINT 번호로 읽는다)", AXIS + [T("ROTATE", 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 30.0), T("ROTATE", 1, 2, 40.0)], [(.5, 0, 0, 0, 0, 0, 30), (0, -.25, .4330127, 0, 0, 0, 40)])):
         rc, o, _ = run(BASE + held + shift(*ops) + ["*NODE_TRANSFORM", f10(4, 3)])
@@ -2213,8 +2225,9 @@ def stacked(run):
     cases = {
         "*SECTION_BEAM 1(네모)": ("*SECTION_BEAM", [f10(5, 1, 1.0, 2, 0), f10(1.0, 1.0, 3.0, 3.0)], [f10(6, 1, 1.0, 2, 0), f10(2.0, 2.0, 3.0, 3.0)], beams + steel),
         "*SECTION_BEAM 9(점용접)": ("*SECTION_BEAM", [f10(5, 9, 1.0, 2, 1), f10(0.3)], [f10(6, 9, 1.0, 2, 1), f10(0.2)], beams + weld),
-        "*SECTION_BEAM 2 · 단면 이름": ("*SECTION_BEAM", [f10(5, 2, 1.0, 2, 0), "SECTION_11" + f10(2.0, 3.0), "OPTCARD"], [f10(6, 2, 1.0), f10(1.0, 0.1, 0.1, 0.2)], beams + steel),
+        "*SECTION_BEAM 2 · 단면 이름": ("*SECTION_BEAM", [f10(5, 2, 1.0, 2, 0), "SECTION_11" + f10(2.0, 3.0), "OPTCARD"], [f10(6, 1, 1.0, 2, 0), f10(1.0, 1.0, 3.0, 3.0)], beams + steel),
         "*SECTION_BEAM 12(세 줄)": ("*SECTION_BEAM", [f10(5, 12, 1.0), f10(1.0, 0.1, 0.1, 0.2), f10(0.0, 0.0)], [f10(6, 1, 1.0, 2, 0), f10(1.0, 1.0, 3.0, 3.0)], beams + steel),
+        "*SECTION_BEAM 12 · 단면 이름": ("*SECTION_BEAM", [f10(5, 12, 1.0), "SECTION_11" + f10(2.0, 3.0)], [f10(6, 1, 1.0, 2, 0), f10(1.0, 1.0, 3.0, 3.0)], beams + steel),
         "*SECTION_DISCRETE": ("*SECTION_DISCRETE", [f10(5, 0), f10(0.0)], [f10(6, 0), f10(0.0)], ["*ELEMENT_DISCRETE", el(21, 5, 1, 2), el(22, 6, 5, 6), "*MAT_SPRING_ELASTIC", f10(9, 100.0)]),
         "*SECTION_SEATBELT": ("*SECTION_SEATBELT", [f10(5)], [f10(6)], CV + ["*ELEMENT_SEATBELT", el(21, 5, 1, 2), el(22, 6, 5, 6), "*MAT_SEATBELT", f10(9, "1.0E-06", 3, 3, 0.1)]),
         "*SECTION_SPH": ("*SECTION_SPH", [f10(5, 1.2, 0.2, 2.0)], [f10(6, 1.5, 0.2, 2.0)], ["*NODE"] + more + ["*ELEMENT_SPH"] + [el(201 + i, 5 + i % 2) + "%16s" % "1.0E-09" for i in range(8)] + steel),
@@ -2235,6 +2248,10 @@ def stacked(run):
             got[form] = (rc, rows, run.cls(kw + ("_TITLE" if form == "제목마다" else "")) , why)
         for form in ("겹쳐서", "제목마다", "쉼표로"):
             check("★%s 두 벌을 %s — 갈라 적은 덱과 같다" % (name, form), got[form] == got["갈라서"] and len(got[form][1]) >= len(one + two) - 1, (got["갈라서"], got[form]))
+    rc, o, _ = run(BASE + parts + ["*SECTION_BEAM"] + cases["*SECTION_BEAM 1(네모)"][1] + cases["*SECTION_BEAM 1(네모)"][2] + beams + steel)
+    check("겹쳐 적은 두 섹션은 저마다 한 번 정의된 것이다", "두 번 정의" not in run.why("*SECTION_BEAM"), run.why("*SECTION_BEAM"))
+    rc, o, _ = run(BASE + parts + ["*SECTION_BEAM", f10(6, 1, 1.0, 2, 0), f10(1.0, 1.0, 3.0, 3.0), "*SECTION_BEAM"] + cases["*SECTION_BEAM 1(네모)"][1] + cases["*SECTION_BEAM 1(네모)"][2] + beams + steel)
+    check("★앞에 있는 SECID 를 겹쳐 적은 둘째 묶음이 다시 정의하면 앞의 것을 쓴다", "두 번 정의" not in run.why("*SECTION_BEAM") and "앞 정의를 썼다" in run.why("*SECTION_BEAM", 1), (run.why("*SECTION_BEAM"), run.why("*SECTION_BEAM", 1)))
 
 
 def commas(run):
@@ -2262,6 +2279,11 @@ def commas(run):
         rc, o, _ = run(BASE + tri(*c))
         r = [x for x in (o.of("*ELEMENT_SHELL") or [[""]])[0]]
         check("★쉼표로 적은 삼각 셸 — %s 줄" % name, [int(x) for x in (r[0].split(",") if "," in r[0] else cells(r[0], 8)) if x] == want, r)
+    check("쉼표로 적은 줄은 칸이 밀린 줄이 아니다", run.cls("*ELEMENT_SHELL") == "exact", run.why("*ELEMENT_SHELL"))
+    n = [100000001 + i for i in range(3)]
+    rc, o, _ = run(BASE + ["*NODE"] + ["%d,%d.0,%d.0,0.0" % (x, 20 + i % 2, i // 2) for i, x in enumerate(n)] + tri(71, 7, *n))
+    r = [x for x in (o.of("*ELEMENT_SHELL") if o else None) or [[""]]][0]
+    check("★쉼표로 적은 삼각 셸 — 여덟 자리를 넘는 번호는 쉼표로 가른 채다", [int(x) for x in r[0].split(",") if x.strip()] == [71, 7, *n, n[2]] if "," in r[0] else False, (rc, r))
 
 
 def frictions(run):
