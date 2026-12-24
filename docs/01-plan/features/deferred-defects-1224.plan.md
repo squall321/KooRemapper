@@ -35,7 +35,7 @@
 - [ ] ★`dent` · `side` 덱에 셀을 받치는 것이 없다. 절점 세트 1(`Fix_Bottom_Edge`)을 짓지만 묶지 않고, 바닥판과 셀 사이의 접촉도 없다(덱의 접촉 카드를 모두 셈 · 12-24). 본이 된 생성기(`KooDynaAdvanced/Battery_source_4`)는 `dent` 에 「Ground Plate to Cell」 접촉을, 옆 충돌에 세트 1 의 고정을 썼다. 지금은 압입자가 자유로운 셀을 밀고 셀이 바닥판을 지나갈 수 있다. 권하는 고침은 그 둘을 되살리는 것이다. 사용자 결정이 먼저다.
 - [ ] 권취의 `ground_plate.gap` 을 파우치 중심면에서 잰다(바깥 면보다 0.0765 mm 가깝다). 적층은 바깥 면에서 잰다.
 - [ ] `side` 의 원통(반지름 4)이 얇은 셀에서 바닥판의 부피와 겹친다. 강체끼리이고 접촉이 없어 풀이에는 영향이 없다. 바닥판 접촉을 되살릴 때 함께 본다.
-- [ ] 본이 된 생성기에는 PCM 과 탭의 `*CONTACT_TIED_NODES_TO_SURFACE` 둘이 있었다. 우리 덱에는 없다. PCM 과 탭이 절점을 나눠 이어져 있는지 먼저 본다.
+- [ ] 본이 된 생성기의 tied 접촉 가운데 우리 덱에 없는 것 — 적층은 PCM 과 탭(`*CONTACT_TIED_NODES_TO_SURFACE` 둘), 권취는 파우치와 감은 층(`*CONTACT_TIED_SURFACE_TO_SURFACE` 둘). 덱에서 세면 PCM 은 어느 파트와도 절점을 나누지 않아 떠 있고, 권취는 탭 · PCM · 파우치가 모두 그렇다(자기 접촉에만 들어 있다). 위의 받침과 함께 정한다.
 - [ ] 저장소 예제의 `*.dynain`(`examples/arc30` · `shellmap_arc` · `shellmap_spline` · `replace_test`)은 2026-02 ~ 09 의 산출이라 카드 폭과 응력이 옛 꼴이다. `arc30_mapped.k` 는 요소 600 개의 부피가 모두 음수다(지금 `map` 으로 다시 만들면 양수 · `test_strict_gate` 가 음수 부피의 본보기로 쓴다). 예제 산출을 다시 만들고 그 시험의 본보기를 옮긴다.
 - [ ] `assemble` 이 쓰는 dynain 의 머리 주석이 늘 「Strain type: Engineering」 이다. 카드 값에는 영향이 없다.
 - [ ] `phase: 1` 의 `ramp_time` 이 0 이하면 압입 곡선의 시간이 늘지 않는 덱을 rc 0 으로 낸다. `phase: 2`(dynain 없이)는 rc 1 이다.
