@@ -5,6 +5,7 @@
 
 #include "assembly/ModelAssembler.h"   // sectionDefinitionLines — 섹션 카드 묶음 셈의 정본
 #include "commands/contact_helpers.h"  // ct_parseSets · ct_resolveSetRanges · ct_setMembers
+#include "commands/kw_util.h"          // kw_fixedFromFree — 쉼표 줄을 고정 칸으로
 #include "core/Mesh.h"
 #include "core/Platform.h"
 #include "parser/CardCut.h"
@@ -284,6 +285,7 @@ struct Builder {
     bool refuseParameters(std::string& why, bool resolved = false) const;
     void readAnalysis();
     void readParts();
+    std::map<int, std::vector<size_t>> sectionLines() const;
     void readSections();
     bool readMesh(std::string& why);
     void readOther();
@@ -346,6 +348,8 @@ bool Builder::openDeck(const std::string& path, std::string& why) {
         for (const auto& o : org)
             d.origin.push_back({o.file == include_closure::LineOrigin::kMain ? 0 : static_cast<int>(o.file) + 1, static_cast<int>(o.line + 1)});
     }
+    for (std::string& l : d.lines)                         // 칸이 끝난 뒤(80 칸)의 주석 — 그 안의 쉼표를 칸 구분으로 읽지 않게 뗀다
+        if (const size_t c = l.find('$', 80); c != std::string::npos && l[0] != '$') l.resize(c);
     deckFw = d.fieldWidth = deckFieldWidth(d.lines);
 
     blockOfLine.assign(d.lines.size(), -1);
@@ -501,8 +505,42 @@ void Builder::readParts() {
     }
 }
 
+// 섹션 카드의 첫 줄 — SECID → 나온 차례. 묶음 셈의 정본(ModelAssembler::sectionDefinitionLines)은 보 · 이산 · 안전띠 · 입자 섹션과 쉼표로 적은 카드에서 첫 묶음만 안다.
+// 앞의 넷은 묶음의 줄 수가 매뉴얼에 있으므로 이어 세고(Vol_I 222580 · 224516 · 225940 · 229201), 쉼표 카드는 고정 칸으로 고쳐 정본에 넘긴다
+std::map<int, std::vector<size_t>> Builder::sectionLines() const {
+    std::vector<std::string> text;
+    std::vector<size_t> at;                            // text 의 줄 → 덱의 줄
+    std::map<int, std::vector<size_t>> v;
+    for (const Block& b : m.deck.blocks) {
+        const bool section = b.begin < b.end && b.keyword.rfind("*SECTION_", 0) == 0;
+        if (!section && b.keyword.rfind("*KEYWORD", 0) != 0) continue;
+        for (size_t i = b.begin; i < b.end; ++i) {
+            text.push_back(i > b.begin && !cardcut::isCommentLine(L()[i]) && L()[i].find(',') != std::string::npos ? kw_fixedFromFree(L()[i], cardWidth(b)) : L()[i]);
+            at.push_back(i);
+        }
+        const std::string kw = bareTitle(b.keyword);
+        const size_t title = kw == b.keyword ? 0 : 1;
+        const bool beam = kw == "*SECTION_BEAM";
+        const size_t n = beam || kw == "*SECTION_DISCRETE" || kw == "*SECTION_SPH_ELLIPSE" ? 2 : kw == "*SECTION_SEATBELT" || kw == "*SECTION_SPH" ? 1 : 0;
+        if (!section || !n) continue;
+        std::vector<size_t> d;                         // 빈 줄도 카드다
+        for (size_t i = b.begin + 1; i < b.end; ++i) if (!cardcut::isCommentLine(L()[i])) d.push_back(i);
+        for (size_t k = title; k < d.size(); k += n + title) {
+            const auto f = cardcut::cut(L()[d[k]], cardWidth(b)).f;
+            const int sid = intAt(f, 0), ef = beam ? intAt(f, 1) : 0;
+            if (sid <= 0) break;
+            if (k > title) v[sid].push_back(d[k]);     // 첫 묶음은 정본이 센다
+            auto word = [&](size_t j, const char* s) { return j < d.size() && deckscan::upper(deckscan::trim(L()[d[j]])).rfind(s, 0) == 0; };
+            if ((ef == 12 && !word(k + 1, "SECTION")) || (ef == 2 && word(k + 2, "OPTCARD"))) ++k;      // 셋째 카드
+        }
+    }
+    for (const auto& [sid, lines] : ModelAssembler::sectionDefinitionLines(text)) for (const size_t i : lines) v[sid].push_back(at[i]);
+    for (auto& [sid, lines] : v) std::sort(lines.begin(), lines.end());
+    return v;
+}
+
 void Builder::readSections() {
-    for (const auto& [sid, card1s] : ModelAssembler::sectionDefinitionLines(L())) {
+    for (const auto& [sid, card1s] : sectionLines()) {
         for (size_t q = 0; q < card1s.size(); ++q) {
             const int bi = blockOfLine[card1s[q]];
             if (bi < 0) continue;

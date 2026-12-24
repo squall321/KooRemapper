@@ -1,7 +1,7 @@
 // OpenRadioss 대상 — starter 가 LS-DYNA 덱을 직접 읽는다. 읽히는 카드는 그대로 두고, 거절당하거나 말없이 버려지는 카드는 빼고(주석 한 줄), 다르게 읽히는 카드는 같은 뜻으로 고쳐 적은 .k 를 쓴다
 //
 // 근거는 rules/openradioss.inc(키워드) · rules/openradioss_fields.inc(칸)에 있다 — starter 0809b7b(2025-11-07) 를 말뭉치와 작은 덱으로 잰 것이다.
-// 여기서 하는 고쳐 쓰기는 스물하나다. ⑤ · ⑥ · ⑯ ~ ⑲ 는 OpenRadiossRefs.cpp 에 있다. 카드의 &변수는 그 앞에서 값으로 바뀌어 있다(DeckParameters.cpp — 덱을 읽을 때).
+// 여기서 하는 고쳐 쓰기는 스물셋이다. ⑤ · ⑥ · ⑯ ~ ⑲ · ㉒ 는 OpenRadiossRefs.cpp 에 있다. 카드의 &변수는 그 앞에서 값으로 바뀌어 있다(DeckParameters.cpp — 덱을 읽을 때).
 //   ① 절점 · 요소 줄이 표준 칸에 안 맞으면 다시 적는다 — starter 는 어긋난 셸을 오류 없이 버리고(rc 0) 어긋난 좌표를 0 으로 읽는다.
 //      첫 절점과 겹친 삼각 셸(n1 n2 n3 n1)은 겹친 절점을 셋째 · 넷째로 돌린다(starter 오류 22). 10 절점 사면체의 N8 ~ N10 은 starter 가 읽는 차례로
 //      바꾼다 — 그대로면 중간절점이 다른 변에 붙어 rc 0 으로 질량이 30 % 줄었다(단위 사면체 · 재 봄)
@@ -36,6 +36,8 @@
 //   ⑲ *INITIAL_VELOCITY_NODE 의 국소 좌표계는 전역 성분으로, 벽 · 초기 속도의 상자(BOXID)는 절점 세트로 적는다 — 둘 다 읽히지 않는다
 //   ⑳ *MAT_RIGID 의 CMO ±2 는 ±1 로 — 그대로면 구속이 통째로 사라진다. 접촉의 상대 쪽 두께(SBST)만 있으면 SFSAT 1.0 을 적는다 — 그래야 읽힌다
 //   ㉑ 늘 켜진 *BOUNDARY_SPC_…_BIRTH_DEATH 는 보통 구속으로 적는다(켜고 끄는 시각은 읽히지 않는다)
+//   ㉒ 곡선의 배율 · 옮김(SFA · SFO · OFFA · OFFO)은 점에 셈해 넣는다(plainCurves) — 곡선을 다시 짓는 재질에서 starter 가 그것을 잊는다
+//   ㉓ 시험 곡선으로 준 고무 — 027 은 시편 치수로 나눈 새 곡선을 물리고, PR 이 음수인 077 의 둘째 줄을 뺀다(rubber)
 #include "export/OpenRadiossWriter.h"
 
 #include "commands/contact_helpers.h"   // ct_parseContacts — 접촉 카드 자리의 정본
@@ -115,7 +117,7 @@ std::vector<ContactDef> OrWriter::contactOf(size_t b, bool now) const {
 // ── 읽지 않는 칸 ────────────────────────────────────────────────────────────
 
 void OrWriter::lostFields(size_t b, Ledger& led) {
-    std::string kw = bare(starts(B(b).keyword, "*CONTACT_") ? lineNow(b, B(b).begin) : B(b).keyword);   // 접촉은 고쳐 적은 이름으로 본다(renameContact)
+    std::string kw = bare(starts(B(b).keyword, "*CONTACT_") ? nameNow(b) : B(b).keyword);   // 접촉은 고쳐 적은 이름으로 본다(renameContact)
     std::map<int, size_t> contactRow;
     std::vector<size_t> rows;
     if (starts(kw, "*CONTACT_")) {
@@ -174,6 +176,26 @@ void OrWriter::weldSection(size_t b, size_t card1, size_t card2, Ledger& led) {
     for (const double v : {s, s, q, q}) { if (!round || realOf(t, k) != v) setCell(b, card2, k, newnoderefs::realField(v, w)); ++k; }
 }
 
+// 점용접 보의 섹션을 함께 쓰는 다른 재질의 파트 — starter 가 그 파트의 속성을 만들지 않고 멈춘다(오류 178 · 60 · 225). ELFORM 1 로 적은 사본을 걸어 준다
+void OrWriter::plainBeam(size_t b, size_t card1, size_t card2, const std::vector<int>& parts, Ledger& led) {
+    const auto f = cut(b, card1), t = cut(b, card2);
+    const bool round = realOf(f, 4) == 1;
+    const double s1 = realOf(t, 0), t1 = realOf(t, 2);
+    const double s = (s1 + (realOf(t, 1) != 0 ? realOf(t, 1) : s1)) / 2, q = (t1 + (realOf(t, 3) != 0 ? realOf(t, 3) : t1)) / 2;
+    auto num = [](double v) { return newnoderefs::realField(v, 10); };
+    const int id = fresh(sectionIds_);
+    addCards({"*SECTION_BEAM", i10(id) + i10(1) + num(realOf(f, 2)) + num(2) + num(round ? 1 : 0), num(s) + num(round || q <= 0 ? s : q)});
+    std::string list;
+    for (const int pid : parts) {
+        const size_t at = static_cast<size_t>(m_.parts.at(pid).block);
+        for (const Card& c : partCards(at)) if (idOf(cut(at, c.line), 0) == pid) setCell(at, c.line, 1, std::to_string(id));
+        list += (list.empty() ? "" : " · ") + std::to_string(pid);
+    }
+    led.mark(static_cast<int>(b), round && q > 0 ? Cls::Dropped : Cls::Approx, "점용접 재질이 아닌 파트 " + list + " 에는 ELFORM 1 로 적은 사본(섹션 " + std::to_string(id) + ")을 걸었다 — starter 는 점용접 보의 섹션을 다른 재질과 함께 쓰면 멈춘다(오류 178 · 60)" +
+             (round && q > 0 ? std::string(". 안지름(TT1)은 사본에 옮기지 못해 속이 찬 봉이 된다") : std::string()));
+    rewrites_.push_back("*SECTION_BEAM " + std::to_string(intOf(f, 0)) + " 을 함께 쓰던 파트 " + list + " 의 섹션을 사본 " + std::to_string(id) + " 으로");
+}
+
 // 적분점으로 짓는 보(ELFORM 1 · 4)의 단면 — starter 는 네모의 두 변을 TS1 · TS2 에서만 읽고(convertprops.cxx:1207-1227) 둘째 변은 t 방향이다(hm_read_prop18.F:578).
 // 그대로 두면 1 × 3 보가 1 × 1 이 되고, 원형 관은 안지름(TT1)이 버려져 속이 찬 봉이 된다(재 봄)
 void OrWriter::beamSection(size_t b, size_t card1, size_t card2, Ledger& led) {
@@ -182,13 +204,22 @@ void OrWriter::beamSection(size_t b, size_t card1, size_t card2, Ledger& led) {
     const long long ef = intOf(f, 1);
     if (ef == 9) {
         bool weld = false;                             // 점용접 재질로 남는 파트가 쓰나
+        std::vector<int> others;                       // 다른 재질의 파트
         for (const auto& [pid, p] : m_.parts)
-            if (const auto sec = m_.sections.find(p.secid); sec != m_.sections.end() && sec->second.card1 == card1)
-                if (const Material* k = material(p.mid)) weld = weld || (starts(k->name, "*MAT_SPOTWELD") && !elastic(p.mid));
+            if (const auto sec = m_.sections.find(p.secid); sec != m_.sections.end() && sec->second.card1 == card1) {
+                const Material* k = material(p.mid);
+                if (k && starts(k->name, "*MAT_SPOTWELD") && !elastic(p.mid)) weld = true;
+                else if (const int id = pid; std::any_of(m_.elems.begin(), m_.elems.end(), [&](const Elem& e) { return e.pid == id; })) others.push_back(pid);
+            }
+        if (weld && !others.empty()) plainBeam(b, card1, card2, others, led);
         if (weld) return weldSection(b, card1, card2, led);
         setCell(b, card1, 1, "1");
         led.mark(bi, Cls::Approx, "점용접 보(ELFORM 9)를 ELFORM 1 로 적었다 — starter 는 재질이 *MAT_SPOTWELD 가 아니면 이 보의 속성을 만들지 않고 멈춘다(오류 178 · 60)");
         rewrites_.push_back("*SECTION_BEAM " + std::to_string(intOf(f, 0)) + " 의 ELFORM 9 를 1 로");
+    } else if (ef == 6) {                              // starter 는 ±2 만 가려 읽는다 — 1 · 3 · 12 ~ 14 의 덤프가 0 과 같다(재 봄 2026-12-24)
+        if (const double v = realOf(f, 5); v != 0 && std::fabs(v) != 2)
+            led.mark(bi, Cls::Approx, "이산 보의 SCOOR " + real(v) + " 은 읽히지 않는다(±2 만 가려 읽는다) — 0 으로 풀어, 국소 좌표계를 돌리는 절점과 길이가 있는 보의 되돌리는 토크가 달라진다");
+        return;
     } else if (ef != 0 && ef != 1 && ef != 4) return;
     led.mark(bi, Cls::Approx, "전단 보정 계수는 덱의 값(빈 칸이면 1)이 아니라 5/6 이 된다");
     const std::string id = std::to_string(intOf(f, 0));
@@ -426,13 +457,15 @@ void OrWriter::meshLines(size_t b, Ledger& led) {
         size_t turned = 0, blank = 0, tets = 0, prev = 0;     // prev — 앞 자료 줄의 낱말 수(두 줄 꼴은 「번호 파트」 다음 줄이 연결이다)
         for (size_t j = B(b).begin + 1; j < B(b).end; ++j) {
             const std::string& l = L()[j];
-            if (cardcut::isCommentLine(l) || cardcut::isBlank(l) || l.find(',') != std::string::npos || isCut(b, j)) continue;
+            if (cardcut::isCommentLine(l) || cardcut::isBlank(l) || isCut(b, j)) continue;
+            const bool comma = l.find(',') != std::string::npos;       // starter 도 낱말로 읽는다 — 고칠 때도 쉼표로 적는다
             const bool reals = l.find('.') != std::string::npos;       // 두께 · 각 줄은 실수 칸이고 빈 칸이 있을 수 있다
             const int w = reals ? rw : iw;
             const auto word = wordsOf(l);
-            const bool off = shifted(word, static_cast<size_t>(w), reals);
+            const bool off = !comma && shifted(word, static_cast<size_t>(w), reals);
             std::vector<std::string> tok;
-            if (off) for (const auto& [p, q] : word) tok.push_back(l.substr(p, q - p));
+            if (comma) tok = cardcut::cut(l, 10).f;
+            else if (off) for (const auto& [p, q] : word) tok.push_back(l.substr(p, q - p));
             else for (size_t p = 0; p < l.size(); p += static_cast<size_t>(w)) tok.push_back(deckscan::trim(l.substr(p, static_cast<size_t>(w))));
             while (!off && !tok.empty() && tok.back().empty()) tok.pop_back();
             bool turn = false;
@@ -450,7 +483,8 @@ void OrWriter::meshLines(size_t b, Ledger& led) {
             std::string s;
             for (const auto& t : tok) {
                 double v = 0;
-                s += pad(t.size() > static_cast<size_t>(w) && carryover::realField(t, v) ? newnoderefs::realField(v, w) : t, w);
+                if (comma) s += (&t == &tok[0] ? "" : ",") + t;
+                else s += pad(t.size() > static_cast<size_t>(w) && carryover::realField(t, v) ? newnoderefs::realField(v, w) : t, w);
             }
             lineOf(b, j) = s;
             bad += off;
@@ -530,11 +564,8 @@ void OrWriter::quadratic(size_t b, Ledger& led) {
             if (const auto e = isCut(b, j) ? second.end() : second.find(static_cast<int>(intOf(cardcut::cut(L()[j], iw).f, 0))); e != second.end()) { lineOf(b, j) = corner(e->second); ++done; }
     } else if (it != quad_.end() && it->second.size() + lostIn(b) == B(b).items && (kw == "*ELEMENT_SOLID" || h20)) {
         std::vector<std::string> v = {"*ELEMENT_SOLID"};
-        if (m_.deck.fieldWidth == 8 && iw == 10) v[0] += "%";
         for (const uint32_t i : it->second) if (!flow_.count(m_.elems[i].pid)) v.push_back(corner(i));      // 흐르는 파트는 leaveOutFlow 가 말한다
-        out_[b].changed = out_[b].whole = true;
-        out_[b].cut.clear();
-        out_[b].text = v;
+        rewrite(b, v);
         done = it->second.size();
     }
     if (it == quad_.end() || done != it->second.size()) {
@@ -685,7 +716,7 @@ void OrWriter::composite(size_t b, Ledger& led) {
                 int& copy = plastic_[mid];
                 if (!copy) {
                     std::string row;
-                    copy = nextMat_++;
+                    copy = fresh(matIds_);
                     for (const double v : {k.ro, k.e, k.pr}) row += newnoderefs::realField(v, 10);
                     addCards({"*MAT_PIECEWISE_LINEAR_PLASTICITY", i10(copy) + row + fit("1.0e20", 10), i10(0), i10(0), i10(0)});
                 }
@@ -773,8 +804,7 @@ void OrWriter::prony(size_t b, Ledger& led) {
     v.push_back(std::string(static_cast<size_t>(w) - std::min(id.size(), static_cast<size_t>(w)), ' ') + id + num(realOf(c1, 1)) + num((3 * k - 2 * longG) / (6 * k + 2 * longG)) + zero + zero);
     v.push_back(num(longG / 2) + zero + zero + zero + zero + zero);
     for (const auto& [g, beta] : term) v.push_back(num(g) + num(beta));
-    out_[b].changed = out_[b].whole = true;
-    out_[b].text = v;
+    rewrite(b, v);
     led.mark(bi, Cls::Approx, "*MAT_HYPERELASTIC_RUBBER(N 0)로 바꿔 적었다 — 장기 전단 강성이 신후크 고무 식이 된다(작은 변형률에서 같다)");
     if (none) led.mark(bi, Cls::Approx, "장기 항(BETA 0)이 없어 순간 전단 강성의 0.0001 배를 장기 강성으로 넣었다");
     rewrites_.push_back(kw + " " + id + " 을 *MAT_HYPERELASTIC_RUBBER 로");
@@ -808,7 +838,19 @@ void OrWriter::erosion(size_t b, Ledger& led) {
         rewrites_.push_back("*MAT_ADD_EROSION " + std::to_string(intOf(cut(b, rows[0]), 0)) + " 의 제외 번호(EXCL)를 적은 칸을 빈 칸으로");
     }
     if (!zero.empty()) led.mark(bi, Cls::Dropped, "제외 번호(EXCL)가 있는 카드에서 0 으로 적은 파손 조건(" + zero + ")은 옮기지 못했다 — starter 는 0 을 조건이 없는 것으로 읽는다");
-    if (rows.size() < 3 || intOf(cut(b, rows[2]), 0) != 0) return;      // 손상 모형(IDAM)은 줄의 뜻이 다르다
+    if (rows.size() < 3) return;
+    if (const long long idam = intOf(cut(b, rows[2]), 0)) {              // 손상 모형 — 셋째 줄부터 뜻이 다르고, NCS 가 1 이하면 그 모형만 읽힌다(재 봄 · convertmats.cxx:7126-7400)
+        static const char* const names[2][8] = {{"", "", "MXPRES", "MNEPS", "EFFEPS", "VOLEPS", "", ""}, {"MNPRES", "SIGP1", "SIGVM", "MXEPS", "EPSSH", "SIGTH", "IMPULSE", "FAILTM"}};
+        std::string set;
+        for (size_t r = 0; r < 2; ++r) {
+            const auto f = cut(b, rows[r]);
+            for (size_t k = 0; k < 8; ++k)
+                if (const double v = realOf(f, k); *names[r][k] && v != 0 && v != excl) set += (set.empty() ? "" : " · ") + std::string(names[r][k]) + " " + deckscan::trim(f[k]);
+        }
+        const std::string model = "손상 모형(IDAM " + std::to_string(idam) + ")";
+        if (!set.empty() && realOf(cut(b, rows[0]), 7) <= 1) led.mark(bi, Cls::Dropped, model + "과 함께 적은 파손 조건은 읽히지 않는다 — " + set + "(NCS 가 1 이하면 starter 는 손상 모형만 만든다)");
+        return led.mark(bi, Cls::Approx, model + "의 줄은 칸마다는 재지 않았다");
+    }
     const struct { size_t row, col; const char* name; bool criterion; } unseen[] = {{3, 0, "LCFLD", true}, {3, 3, "ENGCRT", true}, {3, 4, "RADCRT", false}, {4, 0, "DTEFLT", false}, {4, 1, "VOLFRAC", false}};
     for (const auto& u : unseen) {
         if (u.row >= rows.size()) break;
@@ -857,13 +899,13 @@ void OrWriter::renameContact(size_t b) {
             std::vector<std::string>& t = textOf(b);
             for (auto it = c[0].thrmLines.rbegin(); it != c[0].thrmLines.rend(); ++it) t.erase(t.begin() + *it);
             kw.erase(th, 8);
-            t[0] = kw;
+            rename(b, kw);
             rewrites_.push_back(B(b).keyword + " 의 열전달 카드를 떼어 " + kw + " 로");
         }
     }
     for (const auto& [from, to] : kRename) {
         if (!starts(kw, from)) continue;
-        textOf(b)[0] = to + kw.substr(std::strlen(from));
+        rename(b, to + kw.substr(std::strlen(from)));
         rewrites_.push_back(kw + " 를 " + to + kw.substr(std::strlen(from)) + " 로");
         return;
     }
@@ -896,7 +938,7 @@ int OrWriter::stiffMaterial() const {
 // 내부 에너지 이력이 LS-DYNA 와 6 % 안이다
 void OrWriter::softStiffness(size_t b, Ledger& led) {
     if (!starts(B(b).keyword, "*CONTACT_")) return;
-    const std::string kw = deckscan::upper(deckscan::trim(lineNow(b, B(b).begin)));
+    const std::string kw = nameNow(b);
     if ((!starts(kw, "*CONTACT_AUTOMATIC_") && !starts(kw, "*CONTACT_ERODING_")) || kw.find("_TIEBREAK") != std::string::npos || kw.find("_TIED") != std::string::npos) return;
     const auto c = contactOf(b, true);
     const bool known = !c.empty() && c[0].layoutKnown && c[0].cardLine[2] >= 0;
@@ -941,6 +983,13 @@ OrWriter::Curve OrWriter::curveOf(size_t b) const {
     return s;
 }
 
+// 그 번호의 점으로 적은 곡선 — 없으면 -1(겹치면 앞의 것 — laterCards)
+int OrWriter::curveAt(long long id) const {
+    for (size_t b = 0; b < out_.size(); ++b)
+        if (bare(B(b).keyword) == "*DEFINE_CURVE" && !cardsOf(b).empty() && intOf(cut(b, cardsOf(b)[0]), 0) == id) return static_cast<int>(b);
+    return -1;
+}
+
 void OrWriter::timeCurves(Ledger& led) {
     const double end = end_;
     std::map<long long, size_t> curveBlock;
@@ -967,7 +1016,7 @@ void OrWriter::timeCurves(Ledger& led) {
         const double first = s.pt.front().first, last = s.pt.back().first + birth;
         const bool head = first > gap(first), tail = !(end > 0 && last >= end);
         if (birth == 0 && !head && !tail) return made[key] = 0;
-        const long long id = nextCurve_++;
+        const long long id = fresh(curveIds_);
         auto point = [](double x, double y) { return newnoderefs::realField(x, 20) + newnoderefs::realField(y, 20); };
         std::vector<std::string> v = {"*DEFINE_CURVE", i10(id) + i10(0)};
         if (head) for (const double x : {birth, birth + first - gap(first)}) v.push_back(point(x, 0));
@@ -1041,7 +1090,7 @@ void OrWriter::unbreakable(size_t b, Ledger& led) {
         const auto rows = cardsOf(b);
         if (rows.empty()) return;
         lineOf(b, rows[0]) = kw_setField(kw_setField(L()[rows[0]], width(b), width(b), "7"), 2 * width(b), width(b), "0");
-        textOf(b)[0] = "*CONSTRAINED_NODE_SET";
+        rename(b, "*CONSTRAINED_NODE_SET");
         if (rows.size() > 1) {
             out_[b].cut.assign(B(b).end - B(b).begin, 0);
             for (size_t k = 1; k < rows.size(); ++k) out_[b].cut[rows[k] - B(b).begin] = 1;
@@ -1062,42 +1111,168 @@ void OrWriter::unbreakable(size_t b, Ledger& led) {
     const bool oneSided = kw.find("SINGLE_SURFACE") != std::string::npos || kw.find("GENERAL") != std::string::npos;
     std::string name = oneSided ? kw.substr(0, at - 1) : kw.find("NODES") != std::string::npos ? "*CONTACT_TIED_NODES_TO_SURFACE_OFFSET" : "*CONTACT_TIED_SURFACE_TO_SURFACE_OFFSET";
     for (const char* tail : {"_MPP", "_ID"}) if (kw.find(tail, at) != std::string::npos) name += tail;
+    rename(b, name);
     std::vector<std::string>& t = textOf(b);
-    t[0] = name;
     for (int k = static_cast<int>(t.size()) - 1; k > c[0].cardLine[2]; --k)         // 보통 접촉은 선택 카드를 읽는다
         if (!oneSided || std::find(c[0].optLines.begin(), c[0].optLines.end(), k) == c[0].optLines.end()) t.erase(t.begin() + k);
     rewrites_.push_back(kw + " 를 " + name + " 로");
 }
 
-// 181 — 폼의 푸아송비 · 작은 KM · VISCO 0 의 점탄성 줄(재질 조사 w13/expmat — one/s181f · probe/p055 · convertmats.cxx:6527)
+namespace {
+// 0 이 아닌 칸의 이름과 값 — 「G 500.0 · SIGF 1.0」
+std::string listed(const std::vector<std::string>& f, std::initializer_list<std::pair<size_t, const char*>> names) {
+    std::string s;
+    for (const auto& [c, name] : names) if (realOf(f, c) != 0) s += (s.empty() ? "" : " · ") + std::string(name) + " " + deckscan::trim(f[c]);
+    return s;
+}
+}  // namespace
+
+// 077 가운데 starter 가 읽지 못하는 꼴 — 077_O 의 온도 곡선은 멈추고(179 · 3046), 077_H 의 THERML 은 곡선 번호를 상수로, 077_O 의 DATA 2 는 단축으로 읽는다(모두 재 봄, 2026-12-24)
+std::string OrWriter::rubberStops(size_t b) const {
+    const std::string kw = bare(B(b).keyword);
+    const bool ogden = kw == "*MAT_OGDEN_RUBBER";
+    if (!ogden && kw != "*MAT_HYPERELASTIC_RUBBER") return std::string();
+    const auto rows = cardsOf(b);
+    auto cells = [&](size_t r) { return r < rows.size() ? cut(b, rows[r]) : std::vector<std::string>(); };
+    const auto head = cells(0);
+    const long long n = intOf(head, 3);
+    const bool extra = realOf(head, 2) < 0;
+    const auto f = cells(extra ? 2 : 1), h = extra ? cells(1) : std::vector<std::string>();
+    if (ogden && n < 0) return "상수를 온도 곡선으로 준 꼴(N " + std::to_string(n) + ")은 starter 가 멈춘다(오류 179 · 3046)";
+    if (!ogden && n <= 0 && realOf(f, 6) != 0) return "상수를 온도 곡선으로 준 꼴(THERML " + deckscan::trim(f[6]) + ")은 starter 가 곡선 번호를 상수로 읽는다";
+    const double data = realOf(f, 4);
+    if (ogden && n > 0 && data != 0 && data != 1 && listed(h, {{1, ""}, {2, ""}, {3, ""}, {4, ""}}).empty())
+        return "단축이 아닌 시험(DATA " + deckscan::trim(f[4]) + ")의 곡선은 starter 가 단축으로 읽거나(2) 멈춘다(3 — 오류 882)";
+    return std::string();
+}
+
+// 0 인 시편 치수(SGL · SW · ST) — 곡선을 그대로 공칭 응력 – 변형률로 보고 1 을 적는다. 그대로면 181 · 183 은 강성이 수가 아닌 값이 되고 077 은 상수를 맞추지 못하거나 starter 가 돌아오지 않는다(재 봄)
+void OrWriter::unitSpecimen(size_t b, size_t line, Ledger& led) {
+    static const char* const names[] = {"SGL", "SW", "ST"};
+    const auto f = cut(b, line);
+    std::string zero;
+    bool below = false;
+    for (size_t c = 0; c < 3; ++c) {
+        below = below || realOf(f, c) < 0;
+        if (unread(f, c) || realOf(f, c) != 0) continue;
+        setCell(b, line, c, "1.0");
+        zero += (zero.empty() ? "" : " · ") + std::string(names[c]);
+    }
+    if (!zero.empty()) led.mark(static_cast<int>(b), Cls::Approx, "시편 치수(" + zero + ")가 0 이라 1.0 을 적었다 — 시험 곡선을 공칭 응력 – 공칭 변형률로 본다");
+    if (below) led.mark(static_cast<int>(b), Cls::Dropped, std::string(kDeckFault) + "시편 치수(SGL · SW · ST)가 음수다 — starter 가 시험 곡선을 읽지 못한다");
+}
+
+// 027 · 077 — 상수를 시험 곡선에서 구하는 꼴은 starter 도 곡선에 맞춘다(/MAT/LAW69). 다만 027 의 시편 치수, PR 이 음수인 077 의 둘째 줄, 077_O 의 점성, 077 의 이완 곡선은
+// 읽지 않고, 077_O 의 항이 여섯 쌍부터는 곡선과 딴판인 상수를 낸다(어긋남 200 ~ 700 %, 다섯까지는 1 % 아래 — 곡선 둘에 항 1 ~ 8 을 재 봄, 2026-12-24)
+void OrWriter::rubber(size_t b, Ledger& led) {
+    const int bi = static_cast<int>(b);
+    const std::string kw = bare(B(b).keyword);
+    const bool mooney = kw == "*MAT_MOONEY-RIVLIN_RUBBER", ogden = kw == "*MAT_OGDEN_RUBBER";
+    const auto rows = cardsOf(b);
+    auto cells = [&](size_t r) { return r < rows.size() ? cut(b, rows[r]) : std::vector<std::string>(); };
+    const auto head = cells(0);
+    size_t at = 1;                                     // 시편 치수나 상수의 줄
+    if (!mooney && realOf(head, 2) < 0 && rows.size() > 1) {
+        const std::string list = listed(cells(at), {{0, "TBHYS"}, {1, "LCBI"}, {2, "LCPL"}, {3, "WBI"}, {4, "WPL"}, {5, "D1"}, {6, "D2"}, {7, "D3"}});
+        setCell(b, rows[0], 2, deckscan::trim(head[2]).substr(1));
+        cutLines(b, {rows[at++]});
+        rewrites_.push_back(B(b).keyword + " " + std::to_string(intOf(head, 0)) + " 의 음수 PR 을 양수로 적고 둘째 줄을 뺌");
+        if (!list.empty()) led.mark(bi, Cls::Dropped, "PR 이 음수일 때의 둘째 줄은 starter 가 읽지 않는다 — " + list + (realOf(cells(1), 5) > 0 ? "(D1 대신 PR 로 부피 탄성 계수를 셈한다)" : ""));
+    }
+    const auto s = cells(at);
+    const bool fitted = mooney ? intOf(s, 3) != 0 : intOf(head, 3) > 0;
+    if (fitted) led.mark(bi, Cls::Approx, "상수는 starter 가 시험 곡선에 맞춘다(/MAT/LAW69) — LS-DYNA 가 맞춘 값과 같지 않다. 어긋남은 starter 의 .out(AVERAGED ERROR OF FITTING)에 있고, 맞추지 못하면 오류 901 로 멈춘다");
+    if (fitted && mooney) {
+        auto one = [&](size_t c) { const double v = realOf(s, c); return v == 0 ? 1.0 : v; };
+        const double length = one(0), area = one(1) * one(2);
+        const bool open = unread(s, 0) || unread(s, 1) || unread(s, 2);
+        if (length == 1 && area == 1 && !open) return;
+        const int c = curveAt(intOf(s, 3));
+        const Curve v = c < 0 ? Curve() : curveOf(static_cast<size_t>(c));
+        if (open || v.pt.empty() || !v.ok || !(length > 0) || !(area > 0)) {
+            led.mark(bi, Cls::Dropped, "starter 는 027 의 시편 치수(SGL · SW · ST)를 읽지 않는데 곡선을 치수로 나누지 못했다 — 힘이 응력으로 읽힌다");
+            return;
+        }
+        const int made = fresh(curveIds_);
+        const std::string id = std::to_string(made);
+        std::vector<std::string> card = {"*DEFINE_CURVE", i10(made)};
+        for (const auto& [x, y] : v.pt) card.push_back(newnoderefs::realField(x / length, 20) + newnoderefs::realField(y / area, 20));
+        addCards(card);
+        for (size_t k = 0; k < 3; ++k) setCell(b, rows[at], k, "1.0");
+        setCell(b, rows[at], 3, id);
+        led.mark(bi, Cls::Exact, "시험 곡선을 시편 치수(SGL · SW · ST)로 나눈 곡선 " + id + " 을 지어 물렸다 — starter 는 027 의 치수를 읽지 않아 힘을 응력으로 읽는다");
+        rewrites_.push_back(B(b).keyword + " " + std::to_string(intOf(head, 0)) + " 의 시험 곡선을 시편 치수로 나눈 새 곡선 " + id + " 으로");
+        return;
+    }
+    if (mooney) return;
+    if (fitted) {
+        if (intOf(s, 3) == 0 && !unread(s, 3)) led.mark(bi, Cls::Dropped, std::string(kDeckFault) + "시험 곡선 번호(LCID1)가 비어 있어 starter 가 오류 894 로 멈춘다");
+        unitSpecimen(b, rows[at], led);
+        if (ogden && intOf(head, 3) > 5) {
+            setCell(b, rows[0], 3, "5");
+            led.mark(bi, Cls::Approx, "항의 수를 N 5 로 줄였다(덱은 " + std::to_string(intOf(head, 3)) + ") — starter 는 여섯 쌍부터 곡선과 딴판인 상수를 낸다");
+        }
+        if (const double data = realOf(s, 4); data != 0 && (!ogden || data != 1)) {      // 077_O 의 2 · 3 이 여기까지 오면 이축 · 평면 곡선이 따로 있어 LCID1 은 단축이다(Vol_II 48115)
+            setCell(b, rows[at], 4, ogden ? "1.0" : "0.0");
+            led.mark(bi, Cls::Exact, "LCID1 은 단축 시험의 곡선이다 — DATA " + deckscan::trim(s[4]) + " 를 " + (ogden ? "1 로" : "0 으로") + " 적었다(그대로면 starter 가 다른 식을 맞춘다)");
+        }
+        if (const std::string l = listed(s, {{5, "LCID2"}}); !l.empty()) led.mark(bi, Cls::Dropped, "이완 곡선(" + l + ")은 starter 가 읽지 않는다 — 시간에 따른 이완이 사라진다");
+    }
+    const size_t first = at + (ogden && !fitted ? 2 : 1);
+    std::string lost;
+    for (size_t r = first; r < rows.size(); ++r) {
+        std::string l = realOf(cells(r), ogden ? 0 : 2) == 0 ? "" : ogden ? listed(cells(r), {{0, "Gi"}, {1, "BETAi"}}) : listed(cells(r), {{2, "Gj"}, {3, "SIGFj"}});
+        if (r == first) if (const std::string v = listed(cells(r), {{4, "VFLAG"}}); !v.empty()) l += (l.empty() ? "" : " · ") + v;
+        if (!l.empty()) lost += (lost.empty() ? "" : " · ") + l;
+    }
+    if (!lost.empty()) led.mark(bi, Cls::Dropped, (ogden ? "점성 항은 starter 가 읽지 않는다 — " : "마찰 감쇠(Gj · SIGFj)와 순간 탄성을 기준으로 한 점탄성(VFLAG)은 starter 가 읽지 않는다 — ") + lost);
+}
+
+// 181 · 183 — 0 인 시편 치수 · 작은 KM. 181 은 폼의 푸아송비 · VISCO 0 의 점탄성 줄 · 되돌림의 에너지 손실도 본다(재질 조사 w13/expmat — one/s181f · probe/p055 · convertmats.cxx:6527)
 void OrWriter::simplifiedRubber(size_t b, Ledger& led) {
     const int bi = static_cast<int>(b);
     const auto rows = cardsOf(b);
     if (rows.size() < 2) return;
     const auto f0 = cut(b, rows[0]), f1 = cut(b, rows[1]);
-    const double km = realOf(f0, 2), pr = realOf(f1, 7);
+    unitSpecimen(b, rows[1], led);
+    const bool foam = bare(B(b).keyword) == "*MAT_SIMPLIFIED_RUBBER/FOAM";
+    const double km = realOf(f0, 2), pr = foam ? realOf(f1, 7) : 0;
     if (pr > 0 && pr < 0.49)     // Vol_II 95576-95583 — 폼(힐 식)
         led.mark(bi, Cls::Approx, "PR " + real(pr) + " 인 폼인데 starter 가 PR 을 읽지 않아 고무 식으로 푼다 — PR 0.2 인 한 요소를 1.9 배로 당기면 폭이 15 % 틀렸다(재 봄)");
     else {                       // starter 는 E(곡선의 가장 큰 기울기 × 신장비²)로 전단 계수를 세고, 9 KM < E 이면 KM 을 4E/9 로 올린다(hm_read_mat88.F90:570 · 677-688 · 경고 3109)
         auto one = [&](size_t i) { const double v = realOf(f1, i); return v == 0 ? 1.0 : v; };
-        const long long lc = intOf(f1, 3);
+        const int lc = curveAt(intOf(f1, 3));
         double e = 0;
-        for (size_t k = 0; k < out_.size() && !e; ++k) {
-            if (bare(B(k).keyword) != "*DEFINE_CURVE" || cardsOf(k).empty() || intOf(cut(k, cardsOf(k)[0]), 0) != lc) continue;
-            const Curve c = curveOf(k);
+        if (lc >= 0) {
+            const Curve c = curveOf(static_cast<size_t>(lc));
             for (size_t i = 1; c.ok && i < c.pt.size(); ++i)
                 if (const double dx = (c.pt[i].first - c.pt[i - 1].first) / one(0); dx > 0)
                     e = std::max(e, (c.pt[i].second - c.pt[i - 1].second) / (one(1) * one(2)) / dx * std::pow(1 + c.pt[i].first / one(0), 2));
         }
         if (e > 9 * km) led.mark(bi, Cls::Approx, "KM " + real(km) + " 이 곡선의 기울기에 견줘 작아 starter 가 부피 탄성 계수를 올린다(경고 3109 — 올린 값은 starter 의 .out 에 있다) — 부피가 변하는 만큼의 응력이 달라진다");
     }
+    if (!foam) return;
+    if (const auto u = rows.size() > 2 ? cut(b, rows[2]) : std::vector<std::string>(); !unread(u, 0) && intOf(u, 0) == 0 && realOf(u, 1) != 0 && realOf(u, 1) != 1)      // 되돌림 곡선(LCUNLD)이 있으면 쓰이지 않는다(Vol_II 95681)
+        led.mark(bi, Cls::Dropped, "되돌릴 때의 에너지 손실(" + listed(u, {{1, "HU"}, {2, "SHAPE"}}) + ")은 starter 가 읽지 않는다 — 되돌림 곡선(LCUNLD)만 읽힌다");
     if (rows.size() > 3 && realOf(cut(b, rows[2]), 4) == 0) {      // VISCO 0 이면 LS-DYNA 는 Gi 줄을 쓰지 않는데 변환기는 /VISC/PRONY 를 짓는다
         std::vector<std::string>& t = textOf(b);
         for (size_t r = rows.size(); r-- > 3;) t.erase(t.begin() + static_cast<std::ptrdiff_t>(rows[r] - B(b).begin));
         out_[b].whole = true;
         led.mark(bi, Cls::Exact, "VISCO 0 이라 쓰이지 않는 Gi · BETAi 줄을 뺐다 — 그대로면 starter 가 점탄성을 켠다");
         rewrites_.push_back("*MAT_SIMPLIFIED_RUBBER/FOAM " + std::to_string(intOf(f0, 0)) + " 의 Gi · BETAi 줄을 뺌(VISCO 0)");
+    } else if (const auto g = rows.size() > 3 ? cut(b, rows[3]) : std::vector<std::string>(); realOf(g, 2) != 0) {
+        led.mark(bi, Cls::Dropped, "순간 탄성을 기준으로 한 점탄성(" + listed(g, {{2, "VFLAG"}}) + ")은 starter 가 읽지 않는다 — 보통 점탄성으로 푼다");
     }
+}
+
+// 어디서나 값이 1 인 곡선
+int OrWriter::unitCurve() {
+    if (!unitCurve_) {
+        unitCurve_ = fresh(curveIds_);
+        addCards({"*DEFINE_CURVE", i10(unitCurve_) + i10(0), newnoderefs::realField(-1.0e6, 20) + newnoderefs::realField(1.0, 20),
+                  newnoderefs::realField(1.0e6, 20) + newnoderefs::realField(1.0, 20)});
+    }
+    return unitCurve_;
 }
 
 void OrWriter::otherNotes(size_t b, Ledger& led) {
@@ -1105,6 +1280,7 @@ void OrWriter::otherNotes(size_t b, Ledger& led) {
     const auto rows = cardsOf(b);
     const int bi = static_cast<int>(b);
     if (rows.empty()) return;
+    if (starts(kw, "*MAT_")) materialNeeds(b, led);
     if (endsWith(B(b).keyword, "_ID") && (starts(kw, "*BOUNDARY_") || idPerCard(kw))) {      // ID 줄 하나에 카드가 여럿 — starter 는 ID 줄과 카드가 번갈아 온다고 읽어 둘째 카드를 말없이 잃는다(재 봄)
         const auto cards = cardsWithId(b);
         if (std::any_of(cards.begin(), cards.end(), [](const Card& c) { return c.all.front() == c.line; })) {
@@ -1190,24 +1366,24 @@ void OrWriter::otherNotes(size_t b, Ledger& led) {
     } else if (kw == "*MAT_ADD_THERMAL_EXPANSION") {
         for (const size_t r : rows) {
             if (intOf(cut(b, r), 1) != 0) continue;
-            if (!unitCurve_) {      // 상수 팽창(LCID 0)은 곡선 0 으로 옮겨져 팽창이 사라진다 — 값이 1 인 곡선을 물린다
-                unitCurve_ = nextCurve_++;
-                addCards({"*DEFINE_CURVE", i10(unitCurve_) + i10(0), newnoderefs::realField(-1.0e6, 20) + newnoderefs::realField(1.0, 20),
-                          newnoderefs::realField(1.0e6, 20) + newnoderefs::realField(1.0, 20)});
-            }
-            lineOf(b, r) = kw_setField(L()[r], width(b), width(b), std::to_string(unitCurve_));
+            lineOf(b, r) = kw_setField(L()[r], width(b), width(b), std::to_string(unitCurve()));      // 상수 팽창(LCID 0)은 곡선 0 으로 옮겨져 팽창이 사라진다
             led.mark(bi, Cls::Approx, "상수 팽창 계수(LCID 0)를 값이 1 인 곡선 " + std::to_string(unitCurve_) + " 에 물렸다 — 그대로는 팽창이 말없이 사라진다");
         }
-    } else if (kw == "*MAT_ELASTIC") {
-        const auto f = cut(b, rows[0]);
-        if (double v = 0; (numOf(f, 1, v) && v <= 0) || (numOf(f, 2, v) && v <= 0)) led.mark(bi, Cls::Dropped, "밀도(RO)나 탄성 계수(E)가 0 이라 starter 가 오류 683 으로 멈춘다 — 덱의 값을 채워야 한다");
+    } else if (kw == "*MAT_PLASTICITY_COMPRESSION_TENSION" && rows.size() > 1) {      // 속도 배율 곡선을 한쪽만 적으면 starter 가 없는 쪽을 곡선 0 으로 찾다 멈춘다(오류 126)
+        const auto f = cut(b, rows[1]);
+        const bool c = intOf(f, 2) == 0, t = intOf(f, 3) == 0;
+        if (c != t && !unread(f, 2) && !unread(f, 3)) {
+            setCell(b, rows[1], c ? 2 : 3, std::to_string(unitCurve()));
+            led.mark(bi, Cls::Exact, std::string("빈 ") + (c ? "LCSRC" : "LCSRT") + " 에 값이 1 인 곡선 " + std::to_string(unitCurve_) + " 을 적었다 — starter 는 속도 배율 곡선이 한쪽만 있으면 멈춘다(오류 126)");
+        }
     } else if (kw == "*MAT_COHESIVE_MIXED_MODE") {
-        if (realOf(cut(b, rows[0]), 1) <= 0) led.mark(bi, Cls::Dropped, "밀도(RO)가 0 이라 starter 가 오류 683 으로 멈춘다");
         if (rows.size() > 1 && realOf(cut(b, rows[1]), 5) == 0) {     // GAMMA 의 기본은 1 인데 변환기는 2 를 넣는다
             lineOf(b, rows[1]) = kw_setField(L()[rows[1]], 5 * width(b), width(b), "1.0");
             led.mark(bi, Cls::Exact, "GAMMA 의 LS-DYNA 기본값 1.0 을 적었다(변환기 기본은 2)");
         }
-    } else if (kw == "*MAT_SIMPLIFIED_RUBBER/FOAM") {
+    } else if (kw == "*MAT_MOONEY-RIVLIN_RUBBER" || kw == "*MAT_OGDEN_RUBBER" || kw == "*MAT_HYPERELASTIC_RUBBER") {
+        rubber(b, led);
+    } else if (kw == "*MAT_SIMPLIFIED_RUBBER/FOAM" || kw == "*MAT_SIMPLIFIED_RUBBER_WITH_DAMAGE") {
         simplifiedRubber(b, led);
     } else if (kw == "*MAT_HILL_3R") {
         led.mark(bi, Cls::Dropped, "셸의 두께 방향 적분점이 1 이 되어 굽힘 강성이 사라진다(convertprops.cxx:1656 · 재 봄) — 굽힘이 있으면 *MAT_037 로 바꿔 쓴다");
@@ -1326,7 +1502,7 @@ void OrWriter::otherNotes(size_t b, Ledger& led) {
 
 namespace {
 // 규칙이 받는다고 한 재질에서 starter 가 멈추는 쓰임(재질 × 요소 × 칸 — 잼 2026-12-23). use 는 그 재질을 쓰는 요소의 글자(S 솔리드 · 4 사면체 · T 두꺼운 셸 · s 셸 · c 적층 · b 보 · w 점용접 보 · B 네 절점 안전띠 · p 입자)이거나
-// 카드의 칸(row · col — 0 부터)이 지켜야 할 것이다('+' 양수 · '0' 빈 칸이나 0)
+// 카드의 칸(row · col — 0 부터)이 지켜야 할 것이다('+' 양수 · '0' 빈 칸이나 0 · '#' 표가 아닌 곡선). '!' 는 매뉴얼에 기본값이 없는 칸이 빈 것 — 덱이 채워야 하므로 카드를 남기고 말만 한다
 struct Stop { const char* name; const char* use; int row, col; const char* why; };
 const Stop kStops[] = {
     {"*MAT_SEATBELT", "B", 0, 0, "네 절점으로 적은 안전띠는 starter 가 멈춘다(오류 21 · 197)"},
@@ -1350,6 +1526,43 @@ const Stop kStops[] = {
     {"*MAT_TABULATED_JOHNSON_COOK_LOG_INTERPOLATION", "+", 1, 2, "파손 곡선(LCF)이 없으면 starter 가 멈춘다(오류 3000)"},
     {"*MAT_LOW_DENSITY_VISCOUS_FOAM", "0", 1, 4, "완화 곡선(LCID2)으로 준 점성은 starter 가 멈춘다(오류 2026 · 2000)"},
     {"*MAT_LOW_DENSITY_VISCOUS_FOAM", "+", 2, 0, "점성 항(Gi)이 없으면 starter 가 멈춘다"},
+    {"*MAT_HILL_FOAM", "0", 0, 5, "시험 곡선(LCID)으로 준 상수는 starter 가 맞추지 못하고 멈춘다(오류 179 · 3046)"},
+    {"*MAT_FU_CHANG_FOAM", "+", 0, 7, "표(TBID) 없이 상수로 적은 꼴은 starter 가 멈춘다(오류 866)"},
+    {"*MAT_KELVIN-MAXWELL_VISCOELASTIC", "+", 0, 4, "긴 시간의 전단 계수(GI)가 0 이면 starter 가 멈춘다(오류 49)"},
+    {"*MAT_SPRING_NONLINEAR_ELASTIC", "#", 0, 1, "힘 곡선(LCD)을 속도마다의 표로 주면 starter 가 멈춘다(오류 126)"},
+    {"*MAT_SPRING_GENERAL_NONLINEAR", "#", 0, 1, "누름 곡선(LCDL)을 속도마다의 표로 주면 starter 가 멈춘다(오류 126)"},
+    {"*MAT_SPRING_GENERAL_NONLINEAR", "#", 0, 2, "되돌림 곡선(LCDU)을 속도마다의 표로 주면 starter 가 멈춘다(오류 126)"},
+    {"*MAT_KELVIN-MAXWELL_VISCOELASTIC", "!", 0, 2, "부피 탄성 계수(BULK)가 0 이라 starter 가 오류 49 로 멈춘다"},
+    {"*MAT_KELVIN-MAXWELL_VISCOELASTIC", "!", 0, 3, "처음 전단 계수(G0)가 0 이라 starter 가 오류 49 로 멈춘다"},
+    {"*MAT_ELASTIC", "!", 0, 2, "탄성 계수(E)가 0 이라 starter 가 오류 683 으로 멈춘다"},
+    {"*MAT_PIECEWISE_LINEAR_PLASTICITY", "!", 0, 2, "탄성 계수(E)가 0 이다 — 응력 곡선(LCSS)이 없으면 starter 가 오류 276 으로 멈춘다"},
+    {"*MAT_MODIFIED_PIECEWISE_LINEAR_PLASTICITY", "!", 0, 2, "탄성 계수(E)가 0 이다 — 응력 곡선(LCSS)이 없으면 starter 가 오류 276 으로 멈춘다"},
+    {"*MAT_PLASTICITY_WITH_DAMAGE", "!", 0, 2, "탄성 계수(E)가 0 이다 — 응력 곡선(LCSS)이 없으면 starter 가 오류 276 으로 멈춘다"},
+    {"*MAT_DAMAGE_2", "!", 0, 2, "탄성 계수(E)가 0 이다 — 응력 곡선(LCSS)이 없으면 starter 가 오류 276 으로 멈춘다"},
+    {"*MAT_SIMPLIFIED_JOHNSON_COOK", "!", 0, 2, "탄성 계수(E)가 0 이라 starter 가 오류 276 으로 멈춘다"},
+    {"*MAT_SIMPLIFIED_JOHNSON_COOK", "!", 1, 0, "항복 응력(A)이 0 이라 starter 가 오류 301 로 멈춘다"},
+    {"*MAT_SIMPLIFIED_JOHNSON_COOK_ORTHOTROPIC_DAMAGE", "!", 0, 2, "탄성 계수(E)가 0 이라 starter 가 오류 276 으로 멈춘다"},
+    {"*MAT_SIMPLIFIED_JOHNSON_COOK_ORTHOTROPIC_DAMAGE", "!", 1, 0, "항복 응력(A)이 0 이라 starter 가 오류 301 로 멈춘다"},
+    {"*MAT_ISOTROPIC_ELASTIC_PLASTIC", "!", 0, 2, "전단 계수(G)가 0 이라 starter 가 오류 276 으로 멈춘다"},
+    {"*MAT_ISOTROPIC_ELASTIC_PLASTIC", "!", 0, 3, "항복 응력(SIGY)이 0 이라 starter 가 오류 301 로 멈춘다"},
+    {"*MAT_ISOTROPIC_ELASTIC_PLASTIC", "!", 0, 5, "부피 탄성 계수(BULK)가 0 이라 starter 가 오류 276 · 300 으로 멈춘다"},
+    {"*MAT_BLATZ-KO_RUBBER", "!", 0, 2, "전단 계수(G)가 0 이라 starter 가 오류 828 로 멈춘다"},
+    {"*MAT_FABRIC", "!", 0, 2, "탄성 계수(EA)가 0 이라 starter 가 오류 306 으로 멈춘다"},
+    {"*MAT_ENHANCED_COMPOSITE_DAMAGE", "!", 0, 3, "가로 탄성 계수(EB)가 0 이다 — 푸아송비(PRBA)를 적었으면 starter 가 오류 307 로 멈춘다"},
+    {"*MAT_LAMINATED_GLASS", "!", 0, 6, "유리의 파손 변형률(EFG)이 0 이라 starter 가 오류 208 · 209 로 멈춘다"},
+    {"*MAT_LOW_DENSITY_FOAM", "!", 0, 3, "응력 곡선(LCID)이 없어 starter 가 오류 866 으로 멈춘다"},
+    {"*MAT_LOW_DENSITY_VISCOUS_FOAM", "!", 0, 3, "응력 곡선(LCID)이 없어 starter 가 오류 126 으로 멈춘다"},
+    {"*MAT_PLASTICITY_COMPRESSION_TENSION", "!", 1, 0, "압축 곡선(LCIDC)이 없어 starter 가 오류 126 으로 멈춘다"},
+    {"*MAT_PLASTICITY_COMPRESSION_TENSION", "!", 1, 1, "인장 곡선(LCIDT)이 없어 starter 가 오류 126 으로 멈춘다"},
+    {"*MAT_SAMP-1", "!", 1, 0, "인장 곡선(LCID-T)이 없어 starter 가 오류 126 으로 멈춘다"},
+    {"*MAT_STRAIN_RATE_DEPENDENT_PLASTICITY", "!", 1, 0, "항복 응력 곡선(LC1)이 없어 starter 가 오류 2060 으로 멈춘다"},
+    {"*MAT_SHAPE_MEMORY", "!", 1, 1, "변태가 끝나는 응력(SIG_ASF)이 0 이라 starter 가 오류 1122 로 멈춘다"},
+    {"*MAT_SHAPE_MEMORY", "!", 1, 2, "되돌림이 시작되는 응력(SIG_SAS)이 0 이라 starter 가 오류 1123 으로 멈춘다"},
+    {"*MAT_SOIL_AND_FOAM", "!", 0, 3, "제하의 부피 탄성 계수(KUN)가 0 이라 starter 가 오류 829 로 멈춘다"},
+    {"*MAT_SPRING_ELASTOPLASTIC", "!", 0, 1, "강성(K)이 0 이라 starter 가 오류 156 으로 멈춘다"},
+    {"*MAT_SPRING_ELASTOPLASTIC", "!", 0, 3, "항복 힘(FY)이 0 이라 starter 가 오류 156 으로 멈춘다"},
+    {"*MAT_SPRING_GENERAL_NONLINEAR", "!", 0, 1, "누름 곡선(LCDL)이 없어 starter 가 오류 1057 로 멈춘다"},
+    {"*MAT_SPRING_GENERAL_NONLINEAR", "!", 0, 2, "되돌림 곡선(LCDU)이 없어 starter 가 오류 1057 로 멈춘다"},
 };
 }  // namespace
 
@@ -1366,22 +1579,143 @@ std::string OrWriter::stopsAt(int mid) const {
     if (usedBy(mid, "p") && !kParticle.count(k.name)) return "입자(SPH)에 쓰면 starter 가 멈춘다(오류 3046 · 179)";
     const size_t b = static_cast<size_t>(k.block);
     const auto rows = cardsOf(b);
+    auto table = [&](int id) {
+        for (size_t c = 0; c < out_.size(); ++c)
+            if (const auto r = starts(B(c).keyword, "*DEFINE_TABLE") ? cardsOf(c) : std::vector<size_t>(); !r.empty() && idOf(cut(c, r[0]), 0) == id) return true;
+        return false;
+    };
     for (const Stop& s : kStops) {
         if (k.name != s.name) continue;
         const double v = static_cast<size_t>(s.row) < rows.size() ? realOf(cut(b, rows[static_cast<size_t>(s.row)]), static_cast<size_t>(s.col)) : 0;
-        if (*s.use == '+' ? v <= 0 : *s.use == '0' ? v != 0 : usedBy(mid, s.use)) return s.why;
+        if (*s.use == '+' ? v <= 0 : *s.use == '0' ? v != 0 : *s.use == '#' ? v > 0 && table(static_cast<int>(v)) : usedBy(mid, s.use)) return s.why;
     }
-    if (k.name != "*MAT_SOIL_AND_FOAM") return std::string();
-    const int lc = rows.size() > 1 ? idOf(cut(b, rows[1]), 2) : 0;
-    for (size_t c = 0; lc && c < out_.size(); ++c) {
-        if (bare(B(c).keyword) != "*DEFINE_CURVE" || cardsOf(c).empty() || idOf(cut(c, cardsOf(c)[0]), 0) != lc) continue;
-        const Curve v = curveOf(c);
+    if (k.name != "*MAT_SOIL_AND_FOAM") return rubberStops(b);
+    if (const int c = curveAt(rows.size() > 1 ? idOf(cut(b, rows[1]), 2) : 0); c >= 0) {
+        const Curve v = curveOf(static_cast<size_t>(c));
         bool falls = !v.pt.empty();
-        for (size_t i = 0; i < v.pt.size(); ++i) falls = falls && v.sfa * (v.pt[i].first + v.offa) <= 0 && (!i || v.pt[i].first > v.pt[i - 1].first);
+        for (size_t i = 0; i < v.pt.size(); ++i) falls = falls && v.pt[i].first <= 0 && (!i || (v.pt[i].first - v.pt[i - 1].first) * v.sfa > 0);
         if (falls) return std::string();
-        break;
     }
     return "압력을 점(EPS · P)이나 부피 변형률이 양수인 곡선으로 주면 starter 가 멈춘다(오류 126 · 156)";
+}
+
+// 남긴 재질의 비면 안 되는 칸 — 매뉴얼에 기본값이 없어 채워 줄 수 없다. 어느 칸 때문에 starter 가 멈추는지 말한다(재질마다 칸을 하나씩 비워 재 봄, 2026-12-24)
+void OrWriter::materialNeeds(size_t b, Ledger& led) {
+    const std::string kw = bare(B(b).keyword);
+    const auto rows = cardsOf(b);
+    auto cells = [&](size_t r) { return r < rows.size() ? cut(b, rows[r]) : std::vector<std::string>(); };
+    auto lacks = [&](size_t r, size_t c) { const auto f = cells(r); return !unread(f, c) && realOf(f, c) <= 0; };
+    auto say = [&](const std::string& why) { led.mark(static_cast<int>(b), Cls::Dropped, kDeckFault + why + " — 덱의 값을 채워야 한다"); };
+    const int mid = idOf(cells(0), 0);
+    const bool massless = starts(kw, "*MAT_ADD_") || starts(kw, "*MAT_SPRING_") || starts(kw, "*MAT_DAMPER_") || kw == "*MAT_NULL" || kw == "*MAT_MUSCLE" || (starts(kw, "*MAT_SPOTWELD") && usedBy(mid, "w"));
+    const bool spring = endsWith(kw, "_DISCRETE_BEAM") && kw != "*MAT_CABLE_DISCRETE_BEAM" && kw != "*MAT_ELASTIC_SPRING_DISCRETE_BEAM";      // LAW108 이 되는 것 — 둘은 LAW113 이다
+    if (!massless && lacks(0, 1)) say(std::string(starts(kw, "*MAT_SEATBELT") ? "단위 길이의 질량(MPUL)" : "밀도(RO)") + "이 0 이라 starter 가 오류 " + (spring ? "1871 로 멈춘다" : "683 으로 멈춘다"));
+    for (const Stop& s : kStops) if (*s.use == '!' && kw == s.name && lacks(static_cast<size_t>(s.row), static_cast<size_t>(s.col))) say(s.why);
+    if (kw == "*MAT_JOHNSON_COOK") {
+        if (!lacks(1, 3) && lacks(1, 7)) say("변형률 속도의 기준(EPS0)이 0 이라 starter 가 오류 298 로 멈춘다(C 가 0 이면 쓰이지 않는다)");
+        const bool eos = std::any_of(m_.parts.begin(), m_.parts.end(), [&](const auto& p) { return p.second.mid == mid && p.second.eosid; });
+        if (eos && !lacks(1, 4) && lacks(2, 0)) say("비열(CP)이 0 이라 starter 가 오류 594 로 멈춘다(상태식과 열 무름을 함께 쓰는 재질)");
+    } else if (starts(kw, "*MAT_SPOTWELD") && usedBy(mid, "w") && lacks(0, 2)) {
+        say("탄성 계수(E)가 0 이라 starter 가 오류 156 으로 멈춘다");
+    } else if ((kw == "*MAT_OGDEN_RUBBER" && lacks(0, 3)) || kw == "*MAT_HILL_FOAM") {      // PR 이 음수인 077 은 둘째 줄이 하나 더 있다. 시험 곡선으로 준 177 은 stopsAt 이 뺀다
+        const bool ogden = kw == "*MAT_OGDEN_RUBBER";
+        const size_t at = ogden && realOf(cells(0), 2) < 0 ? 2 : 1;
+        const auto mu = cells(at), alpha = cells(at + 1);
+        double sum = 0;
+        bool open = false, any = false, pair = false;
+        for (size_t c = 0; c < 8; ++c) {
+            sum += realOf(mu, c) * realOf(alpha, c);
+            open = open || unread(mu, c) || unread(alpha, c);
+            any = any || realOf(mu, c) != 0;
+            pair = pair || (realOf(mu, c) != 0 && realOf(alpha, c) != 0);
+        }
+        if (open || sum > 0) {}
+        else if (ogden) say("상수의 곱의 합(MU · ALPHA)이 0 이하라 starter 가 오류 828 로 멈춘다");
+        else if (!any) say("상수(C1 ~ C8)가 모두 0 이라 starter 가 오류 559 로 멈춘다");
+        else if (!pair) say("상수가 있는 항의 지수(B)가 0 이라 starter 가 죽는다");
+        else say("상수의 곱의 합(C · B)이 0 이하라 starter 가 오류 846 으로 멈춘다");
+    } else if (kw == "*MAT_MOONEY-RIVLIN_RUBBER" && intOf(cells(1), 3) == 0 && !unread(cells(1), 3) && !unread(cells(0), 3) && !unread(cells(0), 4) && realOf(cells(0), 3) + realOf(cells(0), 4) <= 0) {
+        say("상수의 합(A + B)이 0 이하라 starter 가 오류 828 로 멈춘다");
+    } else if (kw == "*MAT_HYPERELASTIC_RUBBER" && lacks(0, 3)) {
+        const auto c = cells(realOf(cells(0), 2) < 0 ? 2 : 1);
+        if (!unread(c, 0) && !unread(c, 1) && realOf(c, 0) + realOf(c, 1) <= 0) say("상수의 합(C10 + C01)이 0 이하라 강성이 수가 아닌 값이 된다(starter 는 오류 없이 지나간다)");
+    } else if (kw == "*MAT_LOW_DENSITY_VISCOUS_FOAM") {
+        for (size_t r = 2; r < rows.size(); ++r) if (realOf(cells(r), 0) != 0 && lacks(r, 1)) { say("점성 항의 감쇠 상수(BETAi)가 0 이라 starter 가 오류 2026 으로 멈춘다"); break; }
+    }
+}
+
+// 빈 칸은 LS-DYNA 에서 0(그 칸의 기본값)인데 starter 는 재질에 따라 정해지지 않은 값을 읽는다 — 138 의 T 를 비우면 돌릴 때마다 다르고, 177 의 항이 하나에서 셋이 되고, 077 의 C01 을 비우면
+// 강성이 천 배가 된다. 그래서 남긴 재질의 빈 칸은 모두 0 으로 적고(탄성 · 강체는 칸을 하나씩 비워도 같아 그대로 둔다), 0 도 기본값으로 읽지 않는 칸에는 매뉴얼의 기본값을 적는다(재질마다 칸을 비운 것 · 0 · 기본값의 안쪽 값을 견줌, 2026-12-24)
+void OrWriter::materialBlanks(Ledger& led) {
+    static const struct { const char* name; size_t row, col; const char* value; const char* cell; } kDefaults[] = {
+        {"*MAT_SIMPLIFIED_JOHNSON_COOK", 1, 7, "1.0", "EPSO"},
+        {"*MAT_SIMPLIFIED_JOHNSON_COOK_ORTHOTROPIC_DAMAGE", 1, 7, "1.0", "EPSO"},
+        {"*MAT_DAMAGE_2", 2, 0, "1.0e-10", "EPSD"},      // 0 이면 starter 가 손상을 통째로 만들지 않는다(convertmats.cxx:10753)
+        {"*MAT_DAMAGE_2", 2, 1, "", "S"},                // 항복 응력 / 200 — 아래에서 셈한다
+        {"*MAT_DAMAGE_2", 2, 2, "0.5", "DC"},
+        {"*MAT_SPRING_MUSCLE", 0, 1, "1.0", "L0"},
+        {"*MAT_SPOTWELD", 0, 5, "E", "EH"},             // E 의 1 % (Vol_II EH) — 아래에서 셈한다
+        {"*MAT_SPOTWELD_DAMAGE-FAILURE", 0, 5, "E", "EH"},
+        {"*MAT_TABULATED_JOHNSON_COOK", 0, 6, "1.0", "BETA"},      // 소성 일이 열이 되는 몫
+        {"*MAT_TABULATED_JOHNSON_COOK_LOG_INTERPOLATION", 0, 6, "1.0", "BETA"},
+    };
+    size_t filled = 0;
+    for (size_t b = 0; b < out_.size(); ++b) {
+        if (!out_[b].keep || !starts(B(b).keyword, "*MAT_") || starts(B(b).keyword, "*MAT_ADD_") || B(b).begin == B(b).end) continue;
+        const std::string kw = bare(nameNow(b));
+        if (kw == "*MAT_ELASTIC" || kw == "*MAT_RIGID") continue;
+        std::vector<std::string>& t = textOf(b);
+        std::vector<size_t> rows;                      // 자료 줄 — 제목은 뺀다
+        for (size_t i = 1; i < t.size(); ++i) if (!cardcut::isCommentLine(t[i])) rows.push_back(i);
+        if (endsWith(B(b).keyword, "_TITLE") && !rows.empty()) rows.erase(rows.begin());
+        auto placed = [&](size_t r) { return t[rows[r]].find(',') != std::string::npos || cardcut::cut(t[rows[r]], width(b)).fixed; };      // 칸이 어긋난 줄은 빈 칸이 어디인지 알 수 없다
+        std::map<std::pair<size_t, size_t>, std::string> give;
+        std::string said;
+        for (const auto& d : kDefaults) {
+            if (kw != d.name || d.row >= rows.size() || !placed(d.row)) continue;
+            const auto f = cardcut::cut(t[rows[d.row]], width(b)).f;
+            if (unread(f, d.col) || realOf(f, d.col) != 0) continue;
+            std::string v = d.value;
+            if (v.empty()) {                           // 105 의 S — 응력 곡선(LCSS)을 쓰는 덱은 SIGY 가 쓰이지 않는다
+                const double yield = realOf(cardcut::cut(t[rows[0]], width(b)).f, 4);
+                if (yield <= 0 || intOf(cardcut::cut(t[rows[1]], width(b)).f, 2)) { led.mark(static_cast<int>(b), Cls::Dropped, "손상 상수(S)가 비어 있다 — LS-DYNA 는 처음 항복 응력의 1/200 을 쓰는데 starter 는 손상이 없는 것으로 읽는다. S 를 적어야 한다"); continue; }
+                v = deckscan::trim(newnoderefs::realField(yield / 200, width(b)));
+            } else if (v == "E") {
+                const double e = realOf(f, 2);
+                if (e <= 0) continue;
+                v = deckscan::trim(newnoderefs::realField(e / 100, width(b)));
+            }
+            give[{d.row, d.col}] = v;
+            said += (said.empty() ? "" : " · ") + std::string(d.cell) + " " + v;
+        }
+        if (!said.empty()) led.mark(static_cast<int>(b), Cls::Exact, "0 이거나 빈 칸에 LS-DYNA 가 그때 쓰는 값을 적었다(" + said + ") — starter 는 0 을 그 값으로 읽지 않는다");
+        while (!rows.empty() && cardcut::isBlank(t[rows.back()]) && (give.empty() || give.rbegin()->first.first < rows.size() - 1)) rows.pop_back();      // 끝의 빈 줄은 emit 이 뗀다
+        bool any = false;
+        for (size_t r = 0; r < rows.size(); ++r) {
+            if (!placed(r)) continue;
+            std::string now = t[rows[r]];
+            auto f = cardcut::cut(now, width(b)).f;
+            f.resize(std::max<size_t>(f.size(), 8));
+            const bool comma = now.find(',') != std::string::npos;
+            bool blank = false;
+            for (size_t c = 0; c < 8; ++c) {
+                const auto d = give.find({r, c});
+                if (d == give.end() && !deckscan::trim(f[c]).empty()) continue;
+                f[c] = d == give.end() ? "0" : d->second;
+                blank = true;
+                if (!comma) now = kw_setField(now, static_cast<int>(c) * width(b), width(b), f[c]);
+            }
+            if (!blank) continue;
+            if (comma) {
+                now.clear();
+                for (const auto& x : f) now += (now.empty() ? "" : ",") + deckscan::trim(x);
+            }
+            t[rows[r]] = now;
+            any = true;
+        }
+        filled += any;
+    }
+    if (filled) rewrites_.push_back("재질 카드 " + std::to_string(filled) + " 장의 빈 칸을 0 으로(그대로면 정해지지 않은 값으로 읽는 재질이 있다)");
 }
 
 // 점용접 보를 옮긴 덱에는 *CONTROL_UNITS 가 있어야 한다(오류 200040) — starter 가 카드 없이 쓰는 단위 이름을 적는다(적어도 모델의 값은 같다 — 재 봄)
@@ -1405,9 +1739,8 @@ void OrWriter::substitute(size_t b, const Material& k, Ledger& led) {
     if (endsWith(B(b).keyword, "_TITLE")) { v[0] += "_TITLE"; v.push_back(L()[dataOf(b)[0]]); }
     const std::string id = std::to_string(k.id);
     v.push_back(std::string(static_cast<size_t>(w) - std::min(id.size(), static_cast<size_t>(w)), ' ') + id + num(k.ro) + num(k.e) + num(k.pr));
-    Out& o = out_[b];
-    o.keep = o.changed = o.whole = true;
-    o.text = v;
+    out_[b].keep = true;
+    rewrite(b, v);
     led.mark(static_cast<int>(b), Cls::Dropped, elasticNote(k));
     rewrites_.push_back(k.name + " " + id + " 을 *MAT_ELASTIC 으로");
 }
@@ -1424,9 +1757,8 @@ void OrWriter::solidSection(size_t b, Ledger& led) {
             ids += (ids.empty() ? "" : " · ") + id;
         }
     if (ids.empty()) return;
-    Out& o = out_[b];
-    o.keep = o.changed = o.whole = true;
-    o.text = v;
+    out_[b].keep = true;
+    rewrite(b, v);
     led.mark(static_cast<int>(b), Cls::Dropped, "대신 여느 솔리드 섹션(ELFORM 1)을 넣었다");
     rewrites_.push_back(B(b).keyword + " " + ids + " 을 *SECTION_SOLID ELFORM 1 로");
 }
@@ -1622,7 +1954,7 @@ void OrWriter::shellPressure(Ledger& led) {
                 continue;
             }
             const Set* s = modelSet(Set::Kind::Shell, id);
-            const int sid = nextSet_++;
+            const int sid = fresh(setIds_);
             std::vector<std::string> seg = {"*SET_SEGMENT", i10(sid)};
             for (const int e : s ? s->ids : std::vector<int>())
                 if (const auto n = ring(e); !n.empty()) seg.push_back(i10(n[0]) + i10(n[1]) + i10(n[2]) + i10(n[3]));
@@ -1633,9 +1965,7 @@ void OrWriter::shellPressure(Ledger& led) {
         const std::string what = one ? "셸 요소" : "셸 세트";
         if (lost) led.mark(static_cast<int>(b), Cls::Dropped, what + " " + std::to_string(lost) + " 개를 풀지 못해 옮기지 못했다 — starter 는 이 카드에서 멈춘다(오류 3066)");
         if (v.size() == 1) { if (out_[b].keep) leaveOut(b, "its shells are not in the mesh"); continue; }
-        out_[b].changed = out_[b].whole = true;
-        out_[b].cut.clear();
-        out_[b].text = v;
+        rewrite(b, v);
         led.mark(static_cast<int>(b), Cls::Exact, what + (one ? "의 절점으로 *LOAD_SEGMENT 를 적었다" : "를 세그먼트 세트로 옮겨 *LOAD_SEGMENT_SET 으로 적었다"));
         rewrites_.push_back(kw + " 을 " + v[0] + " 으로");
     }
@@ -1645,19 +1975,18 @@ std::string OrWriter::plan(Ledger& led) {
     undefinedCards(led);
     plainCards(led);
     for (size_t b = 0; b < out_.size(); ++b)          // 멤버를 풀지 못한 세트의 번호까지
-        if (starts(B(b).keyword, "*SET_")) if (const auto r = cardsOf(b); !r.empty()) nextSet_ = std::max(nextSet_, static_cast<int>(intOf(cut(b, r[0]), 0)));
-    ++nextSet_;
+        if (starts(B(b).keyword, "*SET_")) if (const auto r = cardsOf(b); !r.empty()) setIds_.insert(idOf(cut(b, r[0]), 0));
     for (size_t b = 0; b < out_.size(); ++b) {
         const bool stop = B(b).keyword == "*CONTROL_TERMINATION";
         if ((!stop && !starts(B(b).keyword, "*DEFINE_")) || (stop && undefined_.count(b))) continue;
         const auto r = cardsOf(b);
         if (r.empty()) continue;
         if (stop) { end_ = realOf(cut(b, r[0]), 0); stop_ = static_cast<int>(b); continue; }      // 둘이면 뒤의 것(Builder::readAnalysis 와 같다)
-        nextCurve_ = std::max(nextCurve_, static_cast<int>(intOf(cut(b, r[0]), 0)));
+        curveIds_.insert(idOf(cut(b, r[0]), 0));
         if (const auto [k, cards] = definitions(b); k == 'c') for (const Card& c : cards) coords_.insert(intOf(cut(b, c.line), 0));
     }
-    ++nextCurve_;
-    nextMat_ = m_.materials.empty() ? 1 : m_.materials.rbegin()->first + 1;
+    for (const auto& [mid, k] : m_.materials) matIds_.insert(mid);
+    for (const auto& [sid, s] : m_.sections) sectionIds_.insert(sid);
     parameters(led);
     sets(led);
     modelOnly_ = modelOnly(openradiossTarget(), m_);
@@ -1789,6 +2118,7 @@ std::string OrWriter::plan(Ledger& led) {
         sectionNotes(b, led);
         otherNotes(b, led);
     }
+    materialBlanks(led);
     laterCards(led);
     leaveOutFlow(led);
     const std::string refused = checkParts(led);
@@ -1804,6 +2134,7 @@ std::string OrWriter::plan(Ledger& led) {
     shellPressure(led);
     rigidSets(led);
     tables(led);
+    plainCurves(led);
     weldUnits(led);
     for (const size_t b : carried) {
         if (led.entries()[b].cls == Cls::Dropped && !out_[b].keep) continue;      // 통째로 뺐다

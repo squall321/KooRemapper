@@ -1136,6 +1136,7 @@ bool DeckRefs::frame(int cid, Frame& f, std::string& why, Vec3* origin, int dept
         if (!system && !vector && !three) continue;
         for (size_t k = kw == cards[b].kw ? 0 : 1; k < cards[b].data.size(); k += system ? 2 : 1) {
             std::string bad;
+            bool based = false;                                // 바탕 좌표계의 탈이다
             const Row r = row(b, k, &bad);
             if (r.id(0) != cid) continue;
             Vec3 x{{0, 0, 0}}, p{{0, 0, 0}}, o{{0, 0, 0}};
@@ -1147,14 +1148,14 @@ bool DeckRefs::frame(int cid, Frame& f, std::string& why, Vec3* origin, int dept
                 if (const int base = r.id(7); bad.empty() && base) {      // CIDL — 점들을 그 좌표계에서 적었다(Vol_I 128831)
                     Frame a;
                     Vec3 from{{0, 0, 0}};
-                    if (depth > 20) bad = "바탕 좌표계(CIDL)가 돌고 돈다";
+                    if (depth > 20) { why = "바탕 좌표계(CIDL)가 돌고 돈다"; return false; }
                     else if (frame(base, a, bad, &from, depth + 1)) {
                         auto out = [&](const Vec3& v) { Vec3 w{{0, 0, 0}}; for (size_t i = 0; i < 3; ++i) for (size_t j = 0; j < 3; ++j) w[j] += v[i] * a[i][j]; return w; };
                         x = out(x);
                         p = out(p);
                         o = out(o);
                         for (size_t j = 0; j < 3; ++j) o[j] += from[j];
-                    }
+                    } else based = true;
                 }
             } else if (vector) {                               // CID XX YX ZX XV YV ZV NID
                 x = {{r(1), r(2), r(3)}};
@@ -1170,7 +1171,7 @@ bool DeckRefs::frame(int cid, Frame& f, std::string& why, Vec3* origin, int dept
             }
             const Vec3 z = cross(x, p);
             if (bad.empty() && !(norm(z) > 1e-9 * norm(x) * norm(p))) bad = "두 방향이 나란하다";
-            if (!bad.empty()) { why = "좌표계 " + str(cid) + " 을 쓸 수 없다 — " + bad; return false; }
+            if (!bad.empty()) { why = based && depth ? bad : "좌표계 " + str(cid) + " 을 쓸 수 없다 — " + bad; return false; }
             const Vec3 y = cross(z, x);
             f = {{x, y, z}};
             for (Vec3& a : f) { const double l = norm(a); for (double& v : a) { v /= l; if (std::fabs(v) < 1e-14) v = 0; } }

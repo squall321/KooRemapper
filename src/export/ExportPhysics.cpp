@@ -394,9 +394,9 @@ void Reader::rubber77(bool ogden, const Rows& d, int w, Law& k, std::string& bad
         for (size_t i = 0; i < 8; ++i) if (mu(i) != 0 && al(i) != 0) { k.ogden.push_back({mu(i), al(i)}); g += 0.5 * mu(i) * al(i); }
     } else {
         const Row c = row(d, at++, w, &bad);
+        if (c(6) != 0) { if (bad.empty()) bad = "상수를 온도 곡선으로 준 꼴(THERML " + real(c(6)) + ")은 옮기지 않는다 — 상수 칸이 곡선 번호다"; return; }
         k.c = {{c(0), c(1), c(3), c(2), c(4), c(5)}};       // 덱은 C10 C01 C11 C20 C02 C30 이다
         g = 2 * (c(0) + c(1));
-        lost(k, c(6) != 0, Cls::Dropped, "열에너지 비(THERML)는 옮기지 않았다");
     }
     const bool friction = !ogden;                            // 077_H 는 Gi BETAi Gj SIGFj VFLAG · 077_O 는 Gi BETAi VFLAG
     for (size_t first = at; at < d.size(); ++at) {
