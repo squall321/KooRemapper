@@ -648,29 +648,14 @@ void AssemblyConfigReader::readInto(const std::string& yamlContent, AssemblyConf
             // --- IGA targets list items: "    - target_pid: 3" ---
             if (inTargetsList && indent > targetsKeyIndent && trimmed[0] == '-' && trimmed.size() >= 2 && trimmed[1] == ' ') {
                 std::string afterDash = trim(trimmed.substr(2));
-                size_t colonPos = afterDash.find(':');
-                if (colonPos != std::string::npos) {
-                    std::string key = trim(afterDash.substr(0, colonPos));
-                    std::string val = trim(stripComment(afterDash.substr(colonPos + 1)));
-
-                    if (!config.operations.empty() &&
-                        config.operations.back().type == AssemblyOperation::IGA) {
-                        warnKey(igaTargetGuard, key, "targets[] 항목");   // D12
-                        IGATargetConfig tgt;
-                        if (key == "target_pid") {
-                            tgt.targetPid = yamlInt("target_pid", val);
-                        } else if (key == "target_pids") {
-                            tgt.targetPids = parsePidList(val, "target_pids");
-                        } else if (key == "target_name") {
-                            tgt.targetName = stripQuotes(val);
-                        } else if (key == "exclude_name") {
-                            tgt.excludeName = stripQuotes(val);
-                        }
-                        config.operations.back().iga.targets.push_back(tgt);
-                        inTargetItem = true;
-                    }
-                }
-                continue;
+                if (afterDash.find(':') == std::string::npos || config.operations.empty() ||
+                    config.operations.back().type != AssemblyOperation::IGA)
+                    continue;
+                config.operations.back().iga.targets.push_back(IGATargetConfig());
+                inTargetItem = true;
+                // ★대시 줄 키도 하위 줄과 같은 집합으로 읽는다(2026-12-23) — 전엔 target_pid · target_pids · target_name · exclude_name 만 읽어 첫 줄의
+                //   element_size · ir · pr …를 말없이 버렸다(플랫폼의 키 차례(짧은 것부터)로는 ir · pr 이 첫 줄에 온다)
+                trimmed = afterDash;
             }
 
             // --- IGA target item sub-keys ---
@@ -782,23 +767,13 @@ void AssemblyConfigReader::readInto(const std::string& yamlContent, AssemblyConf
             // --- Matdb materials rule list items: "      - match: STS304" ---
             if (inMatdbRulesList && indent > matdbRulesKeyIndent && trimmed[0] == '-' && trimmed.size() >= 2 && trimmed[1] == ' ') {
                 std::string afterDash = trim(trimmed.substr(2));
-                size_t colonPos = afterDash.find(':');
-                if (colonPos != std::string::npos) {
-                    std::string key = trim(afterDash.substr(0, colonPos));
-                    std::string val = trim(stripComment(afterDash.substr(colonPos + 1)));
-
-                    if (!config.operations.empty() &&
-                        config.operations.back().type == AssemblyOperation::MATDB) {
-                        warnKey(matdbRuleGuard, key, "materials[] 항목");   // D12
-                        MatdbMaterialRule rule;
-                        if (key == "match") rule.match = stripQuotes(val);
-                        else if (key == "match_part") rule.matchPart = stripQuotes(val);
-                        else if (key == "mid") { rule.mid = yamlInt("mid", val); }
-                        config.operations.back().matdb.rules.push_back(rule);
-                        inMatdbRuleItem = true;
-                    }
-                }
-                continue;
+                if (afterDash.find(':') == std::string::npos || config.operations.empty() ||
+                    config.operations.back().type != AssemblyOperation::MATDB)
+                    continue;
+                config.operations.back().matdb.rules.push_back(MatdbMaterialRule());
+                inMatdbRuleItem = true;
+                // ★대시 줄 키도 하위 줄과 같은 집합으로 읽는다(2026-12-23) — 전엔 match · match_part · mid 만 읽어 첫 줄의 mat_type · thermal 을 말없이 버렸다
+                trimmed = afterDash;
             }
 
             // --- Matdb rule item sub-keys ---

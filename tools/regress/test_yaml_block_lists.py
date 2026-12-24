@@ -170,7 +170,8 @@ def main():
             if t:
                 open(os.path.join(d, n), "w", encoding="utf-8").write(t)
         p = subprocess.run([b, cmd, "c.yaml"], capture_output=True, text=True, timeout=120, cwd=d, encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL)
-        made = {f: open(os.path.join(d, f), "rb").read() for f in sorted(os.listdir(d)) if f not in ("m.k", "b.k", "c.yaml", "g.yaml")}
+        made = {f: re.sub(rb"\$ Date: [^\r\n]*", b"", open(os.path.join(d, f), "rb").read())   # 머리의 날짜는 초마다 다르다
+                for f in sorted(os.listdir(d)) if f not in ("m.k", "b.k", "c.yaml", "g.yaml")}
         return p.returncode, made, p.stdout + p.stderr
 
     def cfg(case, value):

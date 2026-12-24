@@ -103,6 +103,7 @@ struct mg_Elem {
     int id, pid;
     int nid[8];
     bool ten = false;       // 10 절점 사면체 — nid 의 뒤 넷이 중간절점이라 육면체로 보이면 안 된다
+    bool mid = false;       // 여덟째 뒤에 절점이 더 있다 — 2차 솔리드(20 절점 …)
     bool variant = false;   // 옵션 변형 블록(`*ELEMENT_SOLID_ORTHO` · `_DOF` … — `gridVariantKeyword`)의 요소(D17)
     std::string vkw;                  // 변형이면 블록 키워드(정규화 — 대문자 · 접미사 뗌)
     int vfw = 8;                      // 그 블록의 정수 칸 폭
@@ -167,7 +168,7 @@ static mg_Config mg_parseConfig(const std::string& yamlFile, ConsoleOutput& cons
     //   하나로 합쳐졌고(rc 0 — 플랫폼은 키를 이름 차례로 담는다), pids 가 없는 묶음은 말없이 버렸다
     int groupNo = 0;        // 지금 묶음의 순번(1부터)
     bool inGroup = false;
-    int dashCol = -1, keyCol = -1;   // 묶음 대시의 열 · 묶음 키의 열 — 이보다 깊은 줄은 모르는 키의 하위 값이다
+    int dashCol = -1, keyCol = -1;   // 묶음 대시의 열 · 묶음 키의 열 — 이보다 깊은 줄은 모르는 키의 하위 값이다(대시만 있는 줄은 앞단이 키 줄과 합쳐 준다)
     auto closeGroup = [&]() {
         if (!inGroup) return;
         inGroup = false;
@@ -219,9 +220,8 @@ static mg_Config mg_parseConfig(const std::string& yamlFile, ConsoleOutput& cons
                     const std::string content = mg_trim(trimmed.substr(1));
                     keyCol = content.empty() || content[0] == '#' ? -1 : indent + (int)trimmed.find_first_not_of(' ', 1);
                     if (keyCol >= 0) groupKey(content);
-                } else if (!dash) {
-                    if (keyCol < 0) keyCol = indent;   // 대시만 있던 묶음의 첫 키
-                    if (indent <= keyCol) groupKey(trimmed);
+                } else if (!dash && indent <= keyCol) {
+                    groupKey(trimmed);
                 }
                 continue;
             }
@@ -423,7 +423,7 @@ static bool mg_parseKFile(const std::string& path, mg_KModel& mdl, ConsoleOutput
                 for (size_t q = from; q < f.size(); ++q) {
                     const int n = KooRemapper::deckscan::fieldInt(f, q);
                     if (mgNodeK < 8) mgCur.nid[mgNodeK] = n;
-                    else mgCur.ten = (n > 0 && mgNodeK < 10) || (mgCur.ten && n <= 0);   // 아홉 · 열째까지만 있으면 10 절점(20 절점이면 더 온다)
+                    else { mgCur.ten = (n > 0 && mgNodeK < 10) || (mgCur.ten && n <= 0); mgCur.mid = mgCur.mid || n > 0; }   // 아홉 · 열째까지만 있으면 10 절점(20 절점이면 더 온다)
                     ++mgNodeK;
                 }
             } else if (mgCardLine >= mgSpan.nodeFirst + mgSpan.nodeLines && mgCur.variant) {
@@ -847,7 +847,7 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console, bool strictNoW
         // ★기둥으로 못 합치는 요소가 하나라도 있으면 그 그룹은 합치지 않는다(2026-12-23) — 예전엔 사면체 파트에서 뒤집힌 육면체를 내고 나머지를 말없이 남겼고,
         //   셸 · 두께 셸 파트는 읽지 않아 pids 에 있어도 말없이 뺐다. 두께 셸은 이제 assemble 의 merge 처럼 육면체로 합친다
         {
-            KooRemapper::mergeshape::Tally odd;
+            KooRemapper::mergeshape::Tally odd, second;
             std::set<int> seen;
             for (int eid : grpElemIds) {
                 const mg_Elem& e = mdl.elems[eid];
@@ -855,6 +855,7 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console, bool strictNoW
                 int lo[4], hi[4];
                 mg_getStackFaces(e, mdl.nodes, cfg.dir, lo, hi);
                 if (e.ten || !KooRemapper::mergeshape::stackable(lo, hi)) odd.add(eid, e.pid);
+                else if (e.mid) second.add(eid, e.pid);
             }
             std::string idle;
             for (int pid : grpPids) {
@@ -865,6 +866,11 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console, bool strictNoW
             if (!idle.empty()) console.warning("merge: PID " + idle + " 에는 이 단계가 바꿀 요소(셸 · 솔리드)가 없다 — 그 파트는 그대로 둔다");
             if (odd.n > 0) {
                 console.error("  merge: " + KooRemapper::mergeshape::shapeWhy(odd, dirName[cfg.dir]));
+                groupFailed = true;
+                continue;
+            }
+            if (second.n > 0) {   // 카드 꼴(맨 카드 · `_H20`)과 상관없이 assemble 과 같은 거절(2026-12-23) — 맨 카드면 1차 하나로 합쳤다(rc 0)
+                console.error("  merge: " + KooRemapper::mergeshape::secondOrderWhy(second));
                 groupFailed = true;
                 continue;
             }

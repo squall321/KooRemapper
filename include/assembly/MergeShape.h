@@ -114,6 +114,9 @@ inline std::string shapeWhy(const Tally& t, const std::string& dir) {
            "는 합칠 수 없다 — merge 는 육면체 · 두께 셸과 그 방향으로 선 쐐기만 기둥으로 합친다(사면체 · 피라미드 · 누운 쐐기 · 셸은 못 합친다). 그 파트를 목록에서 "
            "빼거나 육면체로 다시 짠 뒤 합치십시오 — 출력 파일을 쓰지 않았습니다";
 }
+inline std::string secondOrderWhy(const Tally& t) {
+    return "2차 솔리드(20 절점 …) " + t.text() + "는 합치지 않는다 — merge 는 모서리 절점만으로 1차 육면체를 짓는다. 먼저 elform 으로 1차(ELFORM 1 · 2 …)로 내린 뒤 합치십시오 — 출력 파일을 쓰지 않았습니다";
+}
 inline std::string leftWhy(const Tally& t) {
     return "어느 기둥에도 들지 않은 요소 " + t.text() + "가 남는다 — 같은 면 위에 요소가 겹쳐 있다. 겹친 요소를 고친 뒤 합치십시오 — 출력 파일을 쓰지 않았습니다";
 }

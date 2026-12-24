@@ -923,7 +923,9 @@ int ModelAssembler::uniformVariantParent(const std::vector<int>& eids, bool hexC
     size_t plain = 0, variants = 0;
     for (int eid : eids) {
         const auto* v = baseMesh_.variantOf(eid);
-        if (!v) { ++plain; continue; }
+        // 앞 단계가 1차로 내린 절점 수 옵션(`_H20` …)은 옵션을 뗀 맨 카드로 나간다 — 두 걸음과 같이 센다(2026-12-23)
+        if (!v || (downgradeElementIds_.count(eid) && v->kw >= 0 && static_cast<size_t>(v->kw) < baseMesh_.variantKeywords.size() &&
+                   parseElementKeyword(baseMesh_.variantKeywords[static_cast<size_t>(v->kw)]).optionNodes > 0)) { ++plain; continue; }
         ++variants;
         if (!rep) { rep = eid; continue; }
         const auto* r = baseMesh_.variantOf(rep);
@@ -7754,7 +7756,17 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
     int curSecFw = deckFw;                 // 지금 섹션의 칸 폭(키워드 접미사가 덮어쓴다)
     std::string solidHead;                 // 지금 솔리드 블록의 원래 키워드 줄
     bool h20Open = false;                  // 그 블록 안에서 `_H20` 을 열어 두었나
+    bool solidOption = false;              // 지금 솔리드 블록의 키워드에 옵션(`_H20` · `_ORTHO` · `_TET4TOTET10` …)이 붙었나 — 카드 꼴이나 뜻이 달라 새 맨 카드를 섞지 않는다
+    size_t blankUntil = 0;                 // 이 줄 앞까지의 빈 줄은 쓰지 않는다 — 키워드 줄을 뺀 옵션 블록의 것이라 앞 블록의 빈 카드가 된다
     auto becomesH20 = [&](int eid) { return hex20Elements_.count(eid) > 0 && !baseMesh_.variantOf(eid); };   // 변형 카드는 제 갈래가 쓴다
+    // 차수를 바꾸며 옵션(변환 · 절점 수)을 떼는 변형 카드 — 제 블록에서 빼고 끝에서 쓴다(orderMoved)
+    auto leavesOptionBlock = [&](int eid) {
+        const auto* v = baseMesh_.variantOf(eid);
+        if (!v || v->kw < 0 || static_cast<size_t>(v->kw) >= baseMesh_.variantKeywords.size() ||
+            !(tet10Elements_.count(eid) || hex20Elements_.count(eid) || downgradeElementIds_.count(eid))) return false;
+        const ElementKeywordInfo k = parseElementKeyword(baseMesh_.variantKeywords[static_cast<size_t>(v->kw)]);
+        return k.conversion || k.optionNodes > 0;
+    };
     auto h20Head = [&]() {
         return std::string("*ELEMENT_SOLID_H20") + (curSecFw == deckFw ? "" : curSecFw >= 20 ? " +" : curSecFw == 10 ? " %" : " -");
     };
@@ -7822,7 +7834,8 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
                 for (const auto& ae : addedElements_)
                     if (!ae.isTshell && !addedSolidAllNodes_.count(ae.id) && !addedVariantFrom_.count(ae.id)) { anySolidAdded = true; break; }
                 // 새로 여는 섹션은 접미사가 없다 → 덱 기본 폭으로 쓴다.
-                const bool newBlock = anySolidAdded && (elementTwoLineFormat || h20Open);
+                // 옵션 블록도 같다 — 카드 없는 `*ELEMENT_SOLID_H20` 줄(1차로 되돌린 덱 · 사람이 쓴 덱) 아래 8 절점 카드를 적어 왕복 검증에 걸렸다(2026-12-23)
+                const bool newBlock = anySolidAdded && (elementTwoLineFormat || h20Open || solidOption);
                 const int addFw = newBlock ? deckFw : curSecFw;
                 if (newBlock) output << "*ELEMENT_SOLID\n";
                 for (const auto& ae : addedElements_) {
@@ -7861,8 +7874,28 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
                 // 헤더 꼬리글("(ten nodes format)")은 매뉴얼에 없는 관행이라 힌트로만 쓴다 —
                 // 실제 판정은 색인이 한 카드 줄 수다(아래에서 span>1 이면 두 줄 이상으로 본다).
                 elementTwoLineFormat = (upper.find("TEN NODE") != std::string::npos);
-                // 첫 카드부터 20 절점으로 올렸으면 원래 키워드 줄 자리에 `_H20` 을 쓴다(카드 없는 블록을 남기지 않는다)
                 solidHead = line;
+                {
+                    std::string kw = upper.substr(0, upper.find_first_of(" \t\r"));
+                    while (!kw.empty() && (kw.back() == '%' || kw.back() == '+' || kw.back() == '-')) kw.pop_back();
+                    solidOption = kw != "*ELEMENT_SOLID";
+                }
+                // 옵션 블록의 카드가 모두 떠나면(지웠거나 차수를 바꾸며 옵션을 떼어 끝에 쓴다) 그 키워드 줄도 쓰지 않는다 — 카드 없는 옵션 줄이 남았다(2026-12-23).
+                //   원문에 카드가 없던 줄과 카드 경계를 모르는 옵션의 블록(카드로 세지 않는다)은 그대로 둔다
+                if (solidOption) {
+                    size_t cards = 0, j = i + 1;
+                    bool stays = false;
+                    for (; j < nRaw && !deckscan::isKeywordLine(rawLines_[j]) && !stays; ++j) {
+                        if (eidx.owner[j] != static_cast<int>(j)) continue;
+                        ++cards;
+                        stays = !removedElementIds_.count(eidx.eidOf[j]) && !leavesOptionBlock(eidx.eidOf[j]);
+                    }
+                    if (cards > 0 && !stays) {
+                        blankUntil = j;
+                        continue;
+                    }
+                }
+                // 첫 카드부터 20 절점으로 올렸으면 원래 키워드 줄 자리에 `_H20` 을 쓴다(카드 없는 블록을 남기지 않는다)
                 size_t j = i + 1;
                 while (j < nRaw && !deckscan::isKeywordLine(rawLines_[j]) &&
                        !(eidx.owner[j] == static_cast<int>(j) && !removedElementIds_.count(eidx.eidOf[j]))) ++j;
@@ -8100,6 +8133,7 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
 
         // Comment/empty lines: pass through
         if (isCommentLine(line) || trimmed.empty()) {
+            if (trimmed.empty() && i < blankUntil) continue;
             output << line << "\n";
             continue;
         }
@@ -10614,21 +10648,30 @@ std::set<int> ModelAssembler::cohesiveParts(const std::set<int>& pids, std::vect
     return out;
 }
 
-// ★2차 꼴이 없는 요소식(2026-12-23 · Vol_I *SECTION_SOLID · *SECTION_SHELL 의 ELFORM 목록) — 비면 올릴 수 있다. 2차원 8 절점 요소식(55)은 2차원 파트에 준다
-static std::string ma_firstOrderOnly(int ef, bool shell, int target) {
+// ★보통 솔리드 · 셸이 아닌 요소식의 갈래(2026-12-23 · Vol_I *SECTION_SOLID · *SECTION_SHELL 의 ELFORM 목록) — 비면 보통이다
+static std::string ma_specialFamily(int ef, bool shell) {
     const int a = std::abs(ef);
-    auto any = [](int v, std::initializer_list<int> l) { return std::find(l.begin(), l.end(), v) != l.end(); };
-    if (ef >= 101 && ef <= 105) return "사용자 정의 요소식(ELFORM 101 ~ 105)이다 — 덧카드가 그 요소식을 따른다";
+    auto any = [&](std::initializer_list<int> l) { return std::find(l.begin(), l.end(), ef) != l.end(); };
     if (shell) {
-        if (a == 29 || ef == 46 || ef == 47) return "응집 요소식(ELFORM 29 · -29 · 46 · 47)이다 — 4 절점뿐이라 2차로 올릴 꼴이 없다";
-        if (any(ef, {12, 13, 14, 15, 43, 44, 52, 55}) && target != 55)
-            return "2차원 요소식(평면 응력 · 평면 변형률 · 축대칭 — ELFORM 12 ~ 15 · 43 · 44 · 52 · 55)이다 — 23 · 24 는 3차원 셸이라 뜻이 달라진다";
-        return "";
+        if (a == 29 || ef == 46 || ef == 47) return "응집 요소식(ELFORM 29 · -29 · 46 · 47)";
+        return any({12, 13, 14, 15, 43, 44, 52, 55}) ? "2차원 요소식(평면 응력 · 평면 변형률 · 축대칭 — ELFORM 12 ~ 15 · 43 · 44 · 52 · 55)" : "";
     }
-    if (a >= 19 && a <= 22) return "응집 요소식(ELFORM 19 ~ 22)이다 — 8 · 6 절점뿐이라 2차로 올릴 꼴이 없다";
-    if (any(ef, {5, 6, 7, 11, 12})) return "ALE · 오일러 요소식(ELFORM 5 · 6 · 7 · 11 · 12)이다 — 2차 꼴이 없고 16 · 17 · 23 은 라그랑주 요소다";
-    if (ef == 8 || ef == 14) return "음향 요소식(ELFORM 8 · 14)이다 — 2차로 올릴 꼴이 없다";
-    return "";
+    if (a >= 19 && a <= 22) return "응집 요소식(ELFORM 19 ~ 22)";
+    if (any({5, 6, 7, 11, 12})) return "ALE · 오일러 요소식(ELFORM 5 · 6 · 7 · 11 · 12)";
+    return any({8, 14}) ? "음향 요소식(ELFORM 8 · 14)" : "";
+}
+
+// ★2차 꼴이 없는 요소식 — 비면 올릴 수 있다. 2차원 8 절점 요소식(55)은 2차원 파트에 준다
+static std::string ma_firstOrderOnly(int ef, bool shell, int target) {
+    if (ef >= 101 && ef <= 105) return "사용자 정의 요소식(ELFORM 101 ~ 105)이다 — 덧카드가 그 요소식을 따른다";
+    const std::string f = ma_specialFamily(ef, shell);
+    if (f.empty()) return "";
+    if (shell) {
+        if (f[0] == '2') return target == 55 ? "" : f + "이다 — 23 · 24 는 3차원 셸이라 뜻이 달라진다";
+        return f + "이다 — 4 절점뿐이라 2차로 올릴 꼴이 없다";
+    }
+    if (std::abs(ef) >= 19 && std::abs(ef) <= 22) return f + "이다 — 8 · 6 절점뿐이라 2차로 올릴 꼴이 없다";
+    return f + (ef == 8 || ef == 14 ? "이다 — 2차로 올릴 꼴이 없다" : "이다 — 2차 꼴이 없고 16 · 17 · 23 은 라그랑주 요소다");
 }
 
 bool ModelAssembler::firstOrderOnlyRefused(const std::string& who, const std::set<int>& pids, bool named, bool shell, int target, std::map<int, std::string>& keep) {
@@ -11613,9 +11656,10 @@ bool ModelAssembler::applyElform(const ElformOperation& op) {
     // ★2차 꼴이 없는 요소식의 파트에 2차 ELFORM(2026-12-23 · convert 와 같은 규칙) — 모든 파트면 그대로 두고 짚어 적었으면 rc 1. 사용자 정의(101 ~ 105)는
     //   아래가 전처럼 건너뛴다(F4-2)
     std::map<int, std::string> keepWhy;
+    const bool named = op.targetPid > 0 || !op.targetPids.empty();
     for (int kind : {0, 1}) {
         const bool second = kind == 0 ? (targetElform == 16 || targetElform == 17 || targetElform == 23) : (targetElform == 23 || targetElform == 24);
-        if (!second || (aliasKind >= 0 && aliasKind != kind)) continue;
+        if ((!second && named) || (aliasKind >= 0 && aliasKind != kind)) continue;
         std::set<int> look;
         for (int pid : targetParts) {
             const bool fresh = newParts.count(pid) > 0;
@@ -11625,7 +11669,18 @@ bool ModelAssembler::applyElform(const ElformOperation& op) {
             const int cur = (fresh ? newEf : secEf).at(sid);
             if (cur < 101 || cur > 105) look.insert(pid);
         }
-        if (!look.empty() && firstOrderOnlyRefused("elform", look, op.targetPid > 0 || !op.targetPids.empty(), kind == 1, targetElform, keepWhy)) return false;
+        if (second) {
+            if (!look.empty() && firstOrderOnlyRefused("elform", look, named, kind == 1, targetElform, keepWhy)) return false;
+            continue;
+        }
+        // ★1차 요소식도 같다(2026-12-23) — 파트를 적지 않은 elform 2 가 응집 · ALE · 음향 · 2차원 셸 파트의 섹션까지 바꿔 접착층이 말없이 보통 솔리드가 됐다.
+        //   같은 갈래끼리(응집 19 → 20)와 짚어 적은 파트는 바꾼다(F4-2 · G1-1)
+        std::vector<int> cohesiveMat;
+        auto now = partElforms(look, kind == 1, cohesiveMat);
+        for (int p : cohesiveMat) now[p] = kind == 1 ? 29 : 19;   // 섹션을 못 읽었고 재질이 응집이다
+        for (const auto& [pid, ef] : now)
+            if (const std::string f = ma_specialFamily(ef, kind == 1); !f.empty() && f != ma_specialFamily(targetElform, kind == 1))
+                keepWhy[pid] = f + "이다 — 파트를 적지 않은 elform 은 갈래가 다른 요소식으로 바꾸지 않는다. 바꿀 뜻이면 그 파트를 target_pid(s) 로 적으십시오";
     }
     for (int pid : cardless)
         skip(pid, inclPart.count(pid) ? "*PART 카드가 인클루드 「" + inclPart.at(pid) + "」 안에 있다" : std::string("*PART 카드에서 섹션 번호를 읽지 못했다(*PART_COMPOSITE 이거나 카드가 없다)"));
@@ -11826,6 +11881,28 @@ bool ModelAssembler::applyElform(const ElformOperation& op) {
     for (int eid : downEids) downgradeElementIds_.insert(eid);
     if (!downEids.empty())
         infoMessages.push_back("  ELFORM: downgrade to " + tv + " (" + std::to_string(downEids.size()) + " elements)");
+    if (!downEids.empty()) {   // 내린 요소가 놓은 중간절점 — 지우지 않고 수를 말한다(2026-12-23)
+        std::set<int> loose;
+        for (int eid : downEids) baseMesh_.forEachElementNode(baseMesh_.elements.at(eid), [&](int n) { loose.insert(n); });
+        auto uses = [&](const auto& nodes) { for (int n : nodes) loose.erase(n); };
+        for (const auto& [eid, e] : baseMesh_.elements) {
+            if (removedElementIds_.count(eid)) continue;
+            const auto split = modifiedSolidAllNodes_.find(eid);   // 앞 단계(disconnect)가 절점을 나눈 2차 요소 — 지금 연결
+            if (downgradeElementIds_.count(eid)) uses(e.nodeIds);
+            else if (split != modifiedSolidAllNodes_.end()) uses(split->second);
+            else baseMesh_.forEachElementNode(e, [&](int n) { loose.erase(n); });
+        }
+        // 같은 실행의 앞 단계가 올리거나 더한 요소
+        for (const auto& [eid, v] : tet10Elements_) uses(v);
+        for (const auto& [eid, v] : hex20Elements_) uses(v);
+        for (const auto& [eid, v] : quad8Elements_) uses(v);
+        for (const auto& [eid, v] : tria6Elements_) uses(v);
+        for (const auto& [eid, v] : addedSolidAllNodes_) uses(v);
+        for (const auto& e : addedElements_) uses(e.nodeIds);
+        if (!loose.empty())
+            infoMessages.push_back("  ELFORM: 솔리드 · 셸이 더는 쓰지 않는 중간절점 " + std::to_string(loose.size()) +
+                                   " 개는 지우지 않고 남긴다 — cleanup-nodes 로 지울 수 있다");
+    }
 
     // 섹션 — 종류마다 그 파트들의 섹션 ELFORM
     size_t changed[3] = {0, 0, 0};
@@ -25672,6 +25749,15 @@ bool ModelAssembler::applyMerge(const MergeOperation& op) {
     // ★부모가 모두 같은 변형(키워드 · 덧카드)이면 합친 요소가 물려받는다(2026-12-04 · δ6a 설계 「권고대로 모두」 — uniformVariantParent).
     //   아니면 예전처럼 거절(D17)
     int mergeVariantRep = 0;
+    {   // 2차 육면체는 카드 꼴(맨 카드 · `_H20`)과 상관없이, 앞 단계가 올린 것도 합치지 않는다(2026-12-23) — 1차로 내린 것은 1차다
+        const std::unordered_set<int> want(op.pids.begin(), op.pids.end());
+        mergeshape::Tally second;
+        for (const auto& [eid, e] : baseMesh_.elements) {
+            if (!want.count(e.partId) || removedElementIds_.count(eid) || e.type == ElementType::TET10) continue;
+            if (hex20Elements_.count(eid) || (baseMesh_.allNodesOf(eid) && !downgradeElementIds_.count(eid))) second.add(eid, e.partId);
+        }
+        if (second.n > 0) { errorMessage_ = "merge: " + mergeshape::secondOrderWhy(second); return false; }
+    }
     {
         std::unordered_set<int> want(op.pids.begin(), op.pids.end());
         std::vector<int> ids;
