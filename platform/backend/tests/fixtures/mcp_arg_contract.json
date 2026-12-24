@@ -42,6 +42,21 @@
       ],
       "default": null
      }
+    },
+    {
+     "name": "derived_from",
+     "schema": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     }
     }
    ],
    "required": [

@@ -21,9 +21,9 @@ MCP 서버는 streamable-http로 뜨고, 들어온 `Authorization: Bearer kr_...
 ## 세션
 | 도구 | 인자 | REST | 설명 |
 |---|---|---|---|
-| `list_sessions` | limit?, offset? | GET /sessions | 내 세션 + 같은 그룹 · 전사에 공개된 남의 세션(`mine` false — 읽기 · 내려받기 · 가져오기만, 올리기 · 실행 · 고치기 · 지우기는 주인만) · `owner` — 최근 수정 순 한 쪽 `{items, total, truncated, limit, offset}`(limit 1~1000 · 기본 200 · truncated 면 offset 을 올려 이어 받는다) |
-| `create_session` | name, description?, visibility? | POST /sessions | 새 세션 생성 — 비우면 같은 그룹 공개(department)로 시작 |
-| `get_session` | session_id | GET /sessions/{id} | 세션 상세 + 파일 목록 |
+| `list_sessions` | limit?, offset?, q?, scope? | GET /sessions | 내 세션 + 같은 그룹 · 전사에 공개된 남의 세션(`mine` false — 읽기 · 내려받기 · 가져오기만, 올리기 · 실행 · 고치기 · 지우기는 주인만) · `owner` — 최근 수정 순 한 쪽 `{items, total, truncated, limit, offset}`(limit 1~1000 · 기본 200 · truncated 면 offset 을 올려 이어 받는다) · `q` 는 이름 · 설명 · 과제로 거르고 `scope` 는 all · mine · shared · 행의 `main_deck` 은 주 덱 이름 · 파트 수 |
+| `create_session` | name, description?, visibility?, derived_from? | POST /sessions | 새 세션 생성 — 비우면 같은 그룹 공개(department)로 시작 · 부품을 고친 덱을 돌려줄 때 `derived_from` {session_id, app, item …} 을 주면 계보(kind app)에 이어진다 |
+| `get_session` | session_id | GET /sessions/{id} | 세션 상세 + 파일 목록 · 주 덱(`main_deck`) · 후보(`top_decks`) |
 | `derive_session_from_carryover` | session_id, bundle_session_id, bundle_file_ids, linked_cad?, dev_rev?, name?, rebind?, rebind_tol?, shared_nodes?, new_part_contacts?, new_part_velocity? | POST /sessions/{id}/derive(JSON) | 이월 묶음(세션 파일 id 로 — 서버 안 복사)으로 앞 세션에서 새 세션을 짓고 적용 잡을 건다 — 주인 · 보이기 · 과제는 앞 세션 · 같은 열쇠(앞 세션 · 계획 sha256 · 옵션)면 그 세션(created false) · 잡이 끝나면 산출 덱이 입력 덱(인클루드 덱은 적용 뒤 펼침 잡이 펼친 한 파일) · 서비스 계정은 StepForge 에 묶인 앞 세션만(linked_cad 를 준다 — 안 주고 계획에도 새 판 과제가 없으면 새 세션을 서비스가 못 읽는다) · job_id · job_state 는 늘 적용 잡 · 판 1 계획 + 인클루드 덱은 deck_include |
 | `deck_variants` | session_id, model, variables, candidates, bases? | POST /sessions/{id}/variants | 설계 변수 후보 N 개 → 덱 N 개 잡(번호 그대로) — 변수 · 후보는 variants/_in/<본문 지문>/ 에 generated · 후보 덱은 variants/<일괄 열쇠>/<값 지문>.k(종류 variant · 같은 지문은 다시 안 지음) · 후보 하나라도 거절이면 잡 failed 지만 지은 덱은 남는다 · 덱 크기(인클루드 덱은 닫힘 합) × 후보 수 20 GB 상한 |
 | `promote_variant` | session_id, file_id, name? | POST /sessions/{id}/variants/{file_id}/promote | 후보 덱 하나를 자식 세션으로 — 주인 · 보이기 · 과제 · 단계는 기준 세션 · 후보 덱이 입력 덱 · derived_from = 기준 세션 · 값 지문 · 같은 덱(같은 값 지문 · 같은 덱 sha256)이면 일괄이 달라도 처음 자식 세션(created false) · 연결 CAD 도 물려받는다 |
@@ -39,7 +39,9 @@ MCP 서버는 streamable-http로 뜨고, 들어온 `Authorization: Bearer kr_...
 | `upload_local_path` | session_id, path, filename? | POST /sessions/{id}/files | 로컬 디스크 파일 업로드(대형 메쉬 · 운영자가 정한 읽기 폴더 안 — `KOORM_MCP_READ_ROOTS`) |
 | `list_session_files` | session_id | GET /sessions/{id}/files | 파일 목록 + meta(노드/요소/bbox/*INCLUDE — `includes` 는 덱이 읽는 인클루드 이름, `includes_source` 는 그 출처: modelmeta = 바이너리의 인클루드 닫힘 · scan = 옛 바이너리 · 실패 때 앞 8 MB 훑기) |
 | `import_session_files` | session_id, from_session_id, file_ids[] | POST /sessions/{id}/files/import | 보이는 남의 세션의 파일을 내 세션으로 복사(상대 경로 그대로 · `meta.imported_from` 출처 · 하나라도 없으면 아무것도 안 가져옴) |
-| `session_includes` | session_id | GET /sessions/{id}/includes | 참조된 *INCLUDE 가 세션에 다 있나 — **op 전에 확인**(빠지면 산출물이 LS-DYNA 에서 깨진다). 세션 폴더 밖을 가리키는 이름은 `run_operation` 이 늘 422 로 거절한다 — 파일을 올리고 덱의 이름을 고친다 |
+| `session_includes` | session_id | GET /sessions/{id}/includes | 덱 묶음 — 주 덱 · 파일마다 상대 경로 · sha256 · 역할(덱을 가져갈 때 이 한 번) · 참조된 *INCLUDE 가 세션에 다 있나 — **op 전에 확인**(빠지면 산출물이 LS-DYNA 에서 깨진다). 세션 폴더 밖을 가리키는 이름은 `run_operation` 이 늘 422 로 거절한다 — 파일을 올리고 덱의 이름을 고친다 |
+| `compare_decks` | session_id, file_id?, base_session_id?, base_file_id?, limit? | POST /deck-compare | 두 덱의 차이 — 없어진 · 새 · 바뀐 파트와 접촉, 질량, 자리, 점검 줄(빠진 파일 · 끊긴 접촉 · 단위 · 자리). 돌려받은 세션이면 session_id 하나로 — 원본은 계보에서 찾는다. 올릴 때 잰 메타만 읽는다 |
+| `deck_upload_instructions` | files?, session_id?, source_session_id? | (안내 전용) | 큰 덱과 인클루드를 REST 로 올리는 curl 명령을 차례대로 — 상대 경로 · 한 요청에 여러 파일 |
 | `inspect_file` | session_id, file_id | GET …/files/{id}/inspect | 단일 파일 상세 메타 — 닫힘 자체는 `meta.modelmeta.include_closure`(modelmeta JSON 의 `model.include_closure`): 이름별 항목은 `names[]` 배열(항목마다 name · file(적은 파일 · 주 덱 폴더 기준) · line · found · what(followed · unresolved · cycle · depth_cut) · why), 따라가지 않은 카드는 `not_followed[]` 배열, `complete` · `depth_cut` |
 | `delete_file` | session_id, file_id | DELETE …/files/{id} | 파일 1건 삭제 |
 | `download_result` | session_id, file_id, as_base64? | GET …/files/{id}/download | 파일 내용 회수(5MB 상한, base64/미리보기) |
@@ -267,7 +269,7 @@ StepForge 에 묶인 앞 세션의 이월 파생(POST /sessions/{id}/derive — 
 ## 검증
 - `mcp_server/smoke.py` — 도구 노출 수 + 전체 op 파이프라인 + 에러 전파를 러닝 스택에 대고
   확인(스택 없으면 자동 skip). 기대 도구 수는 하드코딩하지 않고 `server.py` 의 `@mcp.tool(`
-  수에서 뽑는다 — 위 표의 도구 수(현재 141개)와 같아야 한다.
+  수에서 뽑는다 — 위 표의 도구 수(현재 143개)와 같아야 한다.
 - `mcp_server/figures_smoke.py` · `mcp_server/deckops_smoke.py` — 그림 도구와 **덱을 쓰는 op**(새 op 은 `CASES` 에
   한 줄 더한다)을 살아 있는 스택에서 끝까지 부른다. 게시 바이너리·API·MCP 가 하나라도 낡으면 빨개진다.
 - `backend/tests/test_parity.py` — 광고 카운트(`mcp_tools`)와 실제 `@mcp.tool` 수 일치 강제.

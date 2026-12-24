@@ -73,7 +73,8 @@ def test_every_argument_of_the_requested_tools_is_described(schemas):
     # 36 → 37: find_reports 에 external_job_key 를 덧붙였다(2026-11-12, 포털 낙하 파이프라인 (b))
     # 37 → 38: find_reports 에 config_generation 을 덧붙였다(2026-11-22, DF-02 설정 세대)
     # 38 → 39: create_session 에 visibility 를 덧붙였다(2026-12-01, 같은 그룹 공유)
-    assert n == 39 and not missing, (n, missing)
+    # 39 → 40: create_session 에 derived_from 을 덧붙였다(2026-12-24, 부품 앱과의 덱 왕복)
+    assert n == 40 and not missing, (n, missing)
 
 
 @needs_mcp
@@ -546,7 +547,7 @@ _WRITE_VERBS = {"post", "put", "patch", "delete"}
 # 백엔드에 쓰지 않는데 읽기가 아닌 도구 — 이 박스의 파일을 쓴다
 LOCAL_WRITES = {"save_result_to_path"}
 # 읽기인데 POST 로 보내는 도구 — 본문이 커서(바꾸지 않는다는 것은 그 도구의 백엔드 시험이 잰다)
-READ_BY_POST = {"auto_check"}
+READ_BY_POST = {"auto_check", "compare_decks"}
 # 읽기 표지 · GET 인데 백엔드가 부작용 하나를 내는 도구 — 설명이 그 부작용을 말해야 한다(사용자 결정 12-20 Q-E 「그대로 두고, 표지 설명에 적습니다」)
 READ_WITH_SIDE_EFFECT = {"session_lineage": ("부작용", "펼침 잡", "멱등")}
 
@@ -846,6 +847,10 @@ def test_paged_lists_carry_the_backend_bounds():
                         ("/api/v1/cae/load-paths", "CAE_LIMIT_MAX")):
         assert _mx(_gq(path, "limit"), "le") == c[const], path
         assert _mx(_gq(path, "offset"), "ge") == 0, path
+    assert _mx(_gq("/api/v1/sessions", "q"), "max_length") == c["SESSIONS_Q_MAX"]
+    assert c["SESSION_SCOPES"] == _pattern_values(_gq("/api/v1/sessions", "scope"))
+    from app.modules.sessions.schemas import DeckCompare
+    assert _mx(DeckCompare.model_fields["limit"], "le") == c["DECK_COMPARE_LIMIT_MAX"]
     assert _mx(_gq("/api/v1/reports/{report_id}/energy", "offset"), "ge") == 0
     from app.reports.parser import CASE_KEYS_PAGE
     got = _probe("schemas", "report_energy_flow")["tools"]["report_energy_flow"]["properties"]

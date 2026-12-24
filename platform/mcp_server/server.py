@@ -192,6 +192,9 @@ FIND_LIMIT_MAX = 500
 HEIGHT_TOL_MM = 1.0
 SESSION_NAME_MAX = 255
 SESSIONS_LIST_MAX = 1000                                # GET /sessions 의 limit 상한
+SESSIONS_Q_MAX = 200                                    # GET /sessions 의 q 길이 상한
+SESSION_SCOPES = ("all", "mine", "shared")              # GET /sessions 의 scope
+DECK_COMPARE_LIMIT_MAX = 200                            # DeckCompare.limit 상한
 SESSION_JOBS_LIST_MAX = 500                             # GET /sessions/{id}/jobs 의 limit 상한
 LIST_OFFSET_MAX = 1_000_000                             # 쪽 넘김 offset 상한 — 백엔드 OFFSET_MAX(app/shared/responses.py)와 같다
 UNIT_STRESS, UNIT_ACCEL, UNIT_LENGTH = "MPa", "G", "mm"   # SmartTwin ton-mm-s 관례
@@ -355,13 +358,15 @@ _CORE_SESSION_FIELDS = {
     "task_key": "허브 과제명(자동 파이프라인의 과제 — 없으면 null).",
     "dev_rev": "개발 단계 — pre · dv1 … · pv1 … · pra · mp(없으면 null).",
     "derived_from": "계보 — 파생 세션이면 {session_id(앞 세션), plan_key, step_forge_project, at, state(final · draft), kind(carryover 이월 · variant "
-                    "일괄 후보 — 이 칸이 생기기 전 세션에는 없다), flatten_job_id(인클루드 덱이면 시스템이 건 펼침 잡)}, 아니면 null(session_lineage).",
+                    "일괄 후보 — 이 칸이 생기기 전 세션에는 없다), flatten_job_id(인클루드 덱이면 시스템이 건 펼침 잡)}, 부품 앱이 돌려준 세션이면 "
+                    "{session_id(원본), kind(app), app, app_version, item, revision, url, actor(person · ai · script), at}, 아니면 null(session_lineage).",
     "created_at": "만든 시각(ISO 8601).",
     "updated_at": "마지막으로 고친 시각(ISO 8601).",
     "file_count": "파일 수 — 목록 · 상세에서만 채운다(만들기 · 고치기 응답은 null).",
     "environment": "이 플랫폼의 환경 — dev · prod · unknown.",
     "revision_warning": "덱 판 라벨과 연결된 CAD 판이 다르면 경고 글(같거나 한쪽이 없으면 null).",
 }
+_MAIN_DECK = ("주 덱 {file_id, filename, parts, elements} — 다른 덱이 *INCLUDE 로 부르지 않는 입력 덱이 딱 하나일 때만, 아니면 null.")
 _CORE_FILE_FIELDS = {
     "id": "세션 파일 id — inspect_file · download_result · save_result_to_path · delete_file 의 file_id.",
     "session_id": "세션 id.",
@@ -460,12 +465,14 @@ _PAGE_FIELDS = {
     "limit": "이 쪽의 limit.", "offset": "이 쪽의 offset.",
 }
 ListSessionsOut = _shape("ListSessionsOut", {
-    "items": "이 쪽의 세션(최근 수정 순) — 행마다 " + " · ".join(_CORE_SESSION_FIELDS) + ".",
+    "items": "이 쪽의 세션(최근 수정 순) — 행마다 " + " · ".join(_CORE_SESSION_FIELDS) + " · main_deck. main_deck 은 " + _MAIN_DECK,
     **_PAGE_FIELDS,
 })
 CreateSessionOut = _shape("CreateSessionOut", _CORE_SESSION_FIELDS)
 GetSessionOut = _shape("GetSessionOut", {
     **_CORE_SESSION_FIELDS,
+    "main_deck": _MAIN_DECK,
+    "top_decks": "다른 덱이 부르지 않는 입력 덱의 이름들 — 둘 이상이면 main_deck 이 null 이니 여기서 고른다.",
     "files": "파일 목록(id 순) [{id, session_id, filename, kind, origin_job_id, size_bytes, sha256, meta, created_at}].",
 })
 CoreSessionFileRow = _shape("CoreSessionFileRow", _CORE_FILE_FIELDS)
@@ -476,6 +483,27 @@ SaveResultToPathOut = _shape("SaveResultToPathOut", {
 SessionIncludesOut = _shape("SessionIncludesOut", {
     "ok": "빠진 *INCLUDE 가 없으면 true.",
     "missing_by_file": "{덱 파일명: {missing: [...], satisfied: [...]}} — 빠진 것이 있는 덱만 싣는다.",
+    "main_deck": _MAIN_DECK,
+    "top_decks": "다른 덱이 부르지 않는 입력 덱의 이름들 — 둘 이상이면 main_deck 이 null 이니 여기서 고른다.",
+    "files": "입력 파일 [{file_id, filename(덱에서의 상대 경로), sha256, size_bytes, role(main 주 덱 · include 주 덱이 부름 · other)}].",
+})
+CompareDecksOut = _shape("CompareDecksOut", {
+    "a": "기준(원본) 덱 {session_id, session_name, file_id, filename}.",
+    "b": "견준 새 덱 {session_id, session_name, file_id, filename}.",
+    "verdict": "broken(점검에 error 가 있다) · check(warn 이 있다) · ok.",
+    "summary": "한 줄 요약 — 파트 · 접촉 · 질량의 변화와 점검 줄 수.",
+    "totals": "합계 {nodes, elements, parts, contacts, mass, mass_unknown(질량을 못 잰 파트 수), size(크기 xyz)} — 값마다 [a, b]. 덱 단위 그대로.",
+    "replaced": "없어진 파트와 새 파트가 다 있을 때 그 자리 {mass[a, b], mass_unknown, box, center_shift} — 아니면 null.",
+    "parts": "{same(그대로인 수), removed · added · changed 는 {total, items}} — changed 행의 changes 는 {칸: [a, b]}.",
+    "contacts": "parts 와 같은 꼴 — changed 행의 follows 가 true 면 없어진 파트 자리를 새 파트가 이어받은 것뿐이다. 접촉 표가 없는 덱이면 null.",
+    "checks": "점검 줄 [{level(error · warn · info), code, message, pids?}] — 무엇이 왜 문제이고 어떻게 고치는지.",
+})
+DeckUploadOut = _shape("DeckUploadOut", {
+    "steps": "차례대로 돌릴 명령 [{what, command}] — 셸에 붙여 넣는다. `$KR_PAT` 는 부르는 쪽 환경 변수(kr_ 토큰).",
+    "rules": "지킬 것 — 상대 경로 · 한 요청에 여러 파일 · 크기 상한.",
+    "after": "올린 뒤 이어서 부를 도구.",
+    "token": "토큰을 받는 길.",
+    "note": "서버가 공개 주소를 모르면 그 자리를 채우는 법, 아니면 빈 글.",
 })
 InspectFileOut = _shape("InspectFileOut", {
     "filename": "세션 안 파일 이름.",
@@ -615,17 +643,19 @@ async def list_sessions(
         f"한 쪽의 최대 세션 수(1~{SESSIONS_LIST_MAX} · 기본 200). total 은 이 값과 무관한 전체 수다."))] = 200,
     offset: Annotated[int, Field(ge=0, le=LIST_OFFSET_MAX, description=(
         "건너뛸 세션 수(0 이상) — truncated 가 true 면 offset 을 offset + limit 로 올려 이어 받는다."))] = 0,
+    q: Annotated[str | None, Field(min_length=1, max_length=SESSIONS_Q_MAX, description="이름 · 설명 · 과제에 든 글로 거른다(대소문자 무시). 비우면 모두.")] = None,
+    scope: Annotated[Literal[SESSION_SCOPES], Field(description="all(기본 · 보이는 것 모두) · mine(내 세션) · shared(공유받은 세션).")] = "all",
 ) -> ListSessionsOut:
     """내가 볼 수 있는 세션 목록을 돌려준다 — 내 세션과 같은 그룹(department) · 전사(company)에 공개된 남의 세션이다.
 
-    기존 작업을 이어갈 때 먼저 찾는다. 새 작업 공간은 create_session, 세션 하나의 파일까지 보려면 get_session. 빈 목록이어도 전사에
-    없다는 뜻은 아니다 — 전사 집계는 corpus_summary.
+    기존 작업을 이어갈 때 먼저 찾는다 — 이름을 알면 q 로 거르고, 비슷한 이름은 행의 main_deck(주 덱 이름 · 파트 수)으로 가린다. 새 작업
+    공간은 create_session, 세션 하나의 파일까지 보려면 get_session. 빈 목록이어도 전사에 없다는 뜻은 아니다 — 전사 집계는 corpus_summary.
 
-    반환: items(최근 수정 순 한 쪽) · total(보이는 세션 전체 수) · truncated(이 쪽 뒤에 더 있으면 true) · limit · offset. 행마다 id ·
+    반환: items(최근 수정 순 한 쪽) · total(거른 뒤 전체 수) · truncated(이 쪽 뒤에 더 있으면 true) · limit · offset. 행마다 id ·
     name · description · status(active · archived) · visibility · mine · owner · deck_revision_label · linked_cad · created_at ·
-    updated_at · file_count · environment · revision_warning. 남의 세션(mine false)은 파일 · 잡 결과 · 리포트를 읽고 내려받기만 되고,
+    updated_at · file_count · main_deck · derived_from · environment · revision_warning. 남의 세션(mine false)은 파일 · 잡 결과 · 리포트를 읽고 내려받기만 되고,
     쓰려면 import_session_files 로 내 세션에 가져온다(올리기 · 실행 · 고치기 · 지우기는 주인만)."""
-    return await _get(ctx, "/sessions", {"limit": limit, "offset": offset})
+    return await _get(ctx, "/sessions", {"limit": limit, "offset": offset, "scope": scope, **({"q": q} if q else {})})
 
 
 @mcp.tool(annotations=_ADD)
@@ -635,6 +665,10 @@ async def create_session(
     description: Annotated[str | None, Field(description="세션 설명(선택) — 무엇을 하는 세션인지 한 줄.")] = None,
     visibility: Annotated[Literal[SESSION_VISIBILITIES] | None, Field(description=(
         _A_VISIBILITY + " 비우면 department(같은 그룹 공개로 시작)."))] = None,
+    derived_from: Annotated[dict | None, Field(description=(
+        "다른 세션의 덱을 고쳐 새 세션으로 돌려줄 때 그 출처 — {session_id(덱을 가져온 세션 · 필수), app(고친 앱 이름 · 필수), app_version, item(그 앱의 "
+        "항목 · 작업 번호), revision, url(http(s):// 또는 / 로 시작), files([{filename, sha256}] — 가져온 파일), notes([한 줄 300자까지] — 옮긴 접촉 등)}. "
+        "actor 를 비우면 ai 로 적는다."))] = None,
 ) -> CreateSessionOut:
     """새 세션(작업 공간)을 만든다 — K파일 업로드 · 오퍼레이션 실행을 담는 그릇이라 새 작업의 첫 도구다.
 
@@ -643,11 +677,16 @@ async def create_session(
     공개로 시작한다 — 같은 그룹 사람이 파일 · 잡 결과 · 리포트를 보고 · 내려받고 · 파일을 자기 세션으로 가져갈 수 있다(올리기 · 실행 ·
     고치기 · 지우기는 주인만).
 
+    부품을 고친 덱을 돌려줄 때는 derived_from 을 준다 — 원본의 계보에 이어지고, 올린 뒤 compare_decks 가 원본을 스스로 찾는다. 원본의
+    과제 · 개발 단계는 물려받지 않는다.
+
     반환: 만든 세션 — id(이후 도구의 session_id) · name · description · status(active) · visibility · mine(true) · owner ·
-    deck_revision_label · linked_cad · created_at · updated_at · environment · revision_warning."""
+    deck_revision_label · linked_cad · derived_from · created_at · updated_at · environment · revision_warning."""
     body = {"name": name, "description": description}
     if visibility is not None:
         body["visibility"] = visibility
+    if derived_from is not None:
+        body["derived_from"] = {"actor": "ai", **derived_from}
     return await _post(ctx, "/sessions", body)
 
 
@@ -664,6 +703,7 @@ async def get_session(
 
     반환: id · name · description · status · visibility · deck_revision_label(덱 판 라벨) · linked_cad(연결된 StepForge 과제 · 판
     {project_id, revision}) · revision_warning(둘이 다르면 경고 글) · environment(dev · prod · unknown) · created_at · updated_at ·
+    main_deck(주 덱) · top_decks(주 덱 후보) · derived_from(출처 — 부품 앱이 적은 files · notes 까지) ·
     file_count · files[{id, session_id, filename, kind, origin_job_id, size_bytes, sha256, meta, created_at}](id 순 · 자르지 않는다).
     라벨 · 연결은 이 MCP 로 바꿀 수 없다 — REST PATCH /sessions/{id} 로 둔다.
 
@@ -1025,7 +1065,9 @@ async def session_includes(
     session_id: Annotated[str, Field(description=_A_SESSION_ID)],
     ctx: Context,
 ) -> SessionIncludesOut:
-    """이 세션의 덱들이 참조하는 `*INCLUDE` 가 세션에 다 올라와 있는지 돌려준다 — 오퍼레이션을 돌리기 전에 확인하라.
+    """이 세션의 덱 묶음(주 덱 · 인클루드 · 상대 경로 · sha256)과, 참조하는 `*INCLUDE` 가 다 올라와 있는지를 돌려준다.
+
+    덱을 가져가거나 오퍼레이션을 돌리기 전에 확인하라. 파일 바이트는 REST GET /sessions/{id}/files/{file_id}/download 로 받는다.
 
     덱을 고쳐 쓰는 오퍼레이션은 주 덱만 고치므로 인클루드가 빠져도 성공할 수 있다. 대신 산출물에 그 `*INCLUDE` 줄이 그대로 남고,
     LS-DYNA 는 인클루드를 따라가므로 해석 단계에서 깨진다(분석 오퍼레이션 — info · modelmeta · 그림 셋 — 은 인클루드를 함께 읽고,
@@ -1035,9 +1077,86 @@ async def session_includes(
     사용자가 원하면 config 에 `flatten_includes: true` 를 넣어 다시 돌린다(닫힘을 펼쳐 `*INCLUDE` 없는 한 덱으로 고친다). 넘김값
     `allow_missing_includes` 는 REST(`POST /sessions/{id}/jobs` 본문)에만 있고 이 MCP 도구로는 줄 수 없다.
 
-    반환: ok(빠진 것이 없으면 true) · missing_by_file{덱 파일명: {missing: [...], satisfied: [...]}} — 빠진 것이 있는 덱만 싣는다.
-    맞춤은 하위 경로째로, 또는 파일 이름만으로 한다(옛 세션은 경로 없이 올라와 있다)."""
+    반환: ok(빠진 것이 없으면 true) · missing_by_file(빠진 것이 있는 덱만) · main_deck · top_decks · files. 맞춤은 하위 경로째로, 또는 파일
+    이름만으로 한다(옛 세션은 경로 없이 올라와 있다)."""
     return await _get(ctx, f"/sessions/{_seg(session_id)}/includes")
+
+
+@mcp.tool(annotations=_READ)
+async def compare_decks(
+    session_id: Annotated[str, Field(description="새 덱이 든 세션 id — list_sessions · create_session 의 id.")],
+    ctx: Context,
+    file_id: Annotated[int | None, Field(description="새 덱의 파일 id. 비우면 그 세션의 주 덱.")] = None,
+    base_session_id: Annotated[str | None, Field(description="견줄 원본 세션 id. 비우면 새 세션의 계보(derived_from)가 가리키는 세션.")] = None,
+    base_file_id: Annotated[int | None, Field(description="원본 덱의 파일 id(base_session_id 와 함께). 비우면 원본 세션의 주 덱.")] = None,
+    limit: Annotated[int, Field(ge=1, le=DECK_COMPARE_LIMIT_MAX, description=(
+        f"목록마다 싣는 줄 수(1~{DECK_COMPARE_LIMIT_MAX} · 기본 30) — 전체 수는 total 에 있다."))] = 30,
+) -> CompareDecksOut:
+    """두 덱의 차이(파트 · 접촉 · 질량 · 자리)와 점검 줄을 돌려준다 — 부품을 바꾼 덱을 올린 뒤 제대로 들어갔는지 볼 때 쓴다.
+
+    돌려받은 세션이면 session_id 하나면 된다. 올릴 때 잰 메타만 읽어 바로 답하고 아무것도 바꾸지 않는다. 그림으로 견주려면
+    mesh_section_figure, 덱 하나의 파트 표는 inspect_file 의 meta.modelmeta.
+
+    먼저 verdict 와 checks 를 본다. broken 이면 그 덱으로 해석하지 않는다. check 면 줄마다 의도한 변경인지 사람에게 확인받는다. 점검
+    낱말 — include_missing(부르는 파일이 없음) · not_measured · ref_dangling(없는 것을 가리킴) · element_collision(번호 겹침) ·
+    contact_side_empty · contact_lost(접촉 끊김) · density_unit · modulus_unit(단위) · out_of_place(자리) · mass_shift · source_changed(가져간
+    뒤 원본이 바뀜) · part_alone · mass_unknown · empty_part · orphan_nodes · contacts_unknown · contact_unresolved · same_file. 걸린 것이
+    없어도 해석이 맞다는 뜻은 아니다 — 메시 품질 · 하중 · 경계 조건은 보지 않는다.
+
+    반환: a · b · verdict · summary · totals · replaced · parts · contacts · checks. 값은 덱 단위 그대로, 두 값의 목록은 [원본, 새 덱]
+    차례다. 주 덱을 하나로 못 정하거나 계보가 없으면 422 — 메시지가 후보 파일 id 나 적을 인자를 말한다."""
+    b = {"session_id": session_id, **({"file_id": file_id} if file_id is not None else {})}
+    body: dict = {"b": b, "limit": limit}
+    if base_session_id is not None:
+        body["a"] = {"session_id": base_session_id, **({"file_id": base_file_id} if base_file_id is not None else {})}
+    elif base_file_id is not None:
+        raise ValueError("base_file_id 는 base_session_id 와 함께 주십시오.")
+    return await _post(ctx, "/deck-compare", body)
+
+
+@mcp.tool(annotations=_READ)
+async def deck_upload_instructions(
+    files: Annotated[list[str] | None, Field(max_length=200, description=(
+        "올릴 파일 — 덱이 있는 폴더에서의 상대 경로 그대로(예 [\"phone.k\", \"parts/cell.k\"]). 비우면 자리만 남긴다."))] = None,
+    session_id: Annotated[str | None, Field(description="올릴 세션 id. 비우면 세션을 만드는 명령부터 준다.")] = None,
+    source_session_id: Annotated[str | None, Field(description="고친 덱을 돌려주는 것이면 덱을 가져온 원본 세션 id — 만드는 명령에 출처(derived_from)를 넣는다.")] = None,
+) -> DeckUploadOut:
+    """큰 덱과 인클루드를 REST 로 올리는 명령(curl)을 차례대로 돌려준다 — 파일 내용은 대화로 나르지 않는다.
+
+    수십 KB 를 넘는 덱이면 upload_kfile 대신 이것을 쓴다. 명령은 파일이 있는 PC · 서버의 셸에서 사람이나 스크립트가 돌린다(이 도구는 올리지
+    않고 백엔드도 부르지 않는다). 토큰은 만들지도 담지도 않는다 — 명령의 `$KR_PAT` 는 부르는 쪽 환경 변수다.
+
+    반환: steps(명령 차례 — 세션 만들기 · 올리기 · 빠진 파일 확인) · rules(지킬 것) · after(이어서 부를 도구) · token(토큰 받는 길) ·
+    note(서버가 공개 주소를 모를 때 채우는 법)."""
+    import shlex
+    api, note = _public_api()
+    auth = '-H "Authorization: Bearer $KR_PAT"'
+    sid, steps = session_id or "<세션 id>", []
+    if not session_id:
+        body: dict = {"name": "<세션 이름>"}
+        if source_session_id:
+            body["derived_from"] = {"session_id": source_session_id, "app": "<고친 앱 이름>", "actor": "script"}
+        steps.append({"what": "세션 만들기 — 응답 data.id 가 세션 id",
+                      "command": f"curl -sS -X POST {shlex.quote(api + '/sessions')} {auth} -H 'Content-Type: application/json' "
+                                 f"-d {shlex.quote(json.dumps(body, ensure_ascii=False))}"})
+    names = files or ["<주 덱.k>", "<하위 폴더/인클루드.k>"]
+    form = " ".join("-F " + shlex.quote(f'files=@"{_form(n)}";filename="{_form(n)}"') for n in names)
+    steps.append({"what": "덱과 인클루드를 한 요청으로 올리기(덱이 있는 폴더에서)",
+                  "command": f"curl -sS -X POST {shlex.quote(f'{api}/sessions/{sid}/files')} {auth} {form}"})
+    steps.append({"what": "빠진 *INCLUDE 가 없는지 확인 — data.ok 가 true 여야 한다",
+                  "command": f"curl -sS {shlex.quote(f'{api}/sessions/{sid}/includes')} {auth}"})
+    return {"steps": steps,
+            "rules": ["filename 은 덱의 *INCLUDE 줄에 적힌 상대 경로 그대로 둔다(하위 폴더까지).",
+                      "파일을 한 요청에 다 넣으면 올리는 차례가 상관없다. 나눠 올려도 되고, 인클루드가 나중에 오면 덱을 다시 잰다.",
+                      "파일마다 512 MB 까지(운영자가 바꿀 수 있다 — 넘으면 413). 같은 이름을 또 올리면 `_1` 이 붙은 새 파일이 된다."],
+            "after": "session_includes 로 주 덱과 빠진 파일을 확인하고, 고친 덱이면 compare_decks 로 원본과 견준다.",
+            "token": f"웹 콘솔에 로그인해 MCP 토큰 화면에서 kr_ 토큰을 받아 환경 변수 KR_PAT 에 둔다(또는 POST {api}/me/tokens).",
+            "note": note}
+
+
+def _form(name: str) -> str:
+    """curl -F 의 따옴표 안에 적는 글."""
+    return name.replace("\\", "\\\\").replace('"', '\\"')
 
 
 @mcp.tool(annotations=_READ)
@@ -1897,6 +2016,14 @@ async def report_corpus(ctx: Context) -> _O_REPORT_CORPUS:
 _WORST_METRICS = {"max_stress", "max_g", "max_disp", "min_safety_factor"}
 
 
+def _public_api() -> tuple[str, str]:
+    """REST 의 공개 주소와, 주소를 모를 때의 알림 글 — 명령을 주는 도구가 쓴다."""
+    base = os.environ.get("KOORM_PUBLIC_BASE", "").rstrip("/")
+    note = "" if base else ("이 서버는 공개 주소를 모릅니다(KOORM_PUBLIC_BASE 미설정) — <포탈오리진> 자리엔 포탈을 연 브라우저 주소창 오리진을 "
+                            "넣으십시오.")
+    return f"{base or '<포탈오리진>'}/apps/kooremapper_api/api/v1", note
+
+
 @mcp.tool(annotations=_READ)
 async def report_upload_instructions(
     project: Annotated[str, Field(description="명령에 넣을 과제명(intake 의 project 폼 칸). 비우면 `<과제명>` 자리를 남긴다.")] = "",
@@ -1915,9 +2042,8 @@ async def report_upload_instructions(
     부르는 쪽 환경변수(kr_ PAT)다. 서버가 공개 주소를 모르면(KOORM_PUBLIC_BASE 미설정) `<포탈오리진>` 자리를 남기고 note 가 채우는 법을 말한다.
     """
     import shlex
-    base = os.environ.get("KOORM_PUBLIC_BASE", "").rstrip("/")
-    origin = base or "<포탈오리진>"          # 예: https://hwax.sec.samsung.net
-    api = f"{origin}/apps/kooremapper_api/api/v1"
+    api, note = _public_api()
+    origin = api.removesuffix("/apps/kooremapper_api/api/v1")
     rep = filename or "<리포트.html[.gz]>"
     curl = (f"curl -sS -X POST {shlex.quote(api + '/reports/intake')} "
             f'-H "Authorization: Bearer $KR_PAT" '
@@ -1948,8 +2074,7 @@ async def report_upload_instructions(
                  " 발급하지 않았거나(다른 인스턴스 — dev · 운영 — 에서 받은 토큰) 취소 · 만료됐습니다 · 「토큰이 유효하지 않거나"
                  " 만료되었습니다.」(「취소」 없음)는 kr_ 로 시작하지 않는 토큰입니다(포털 자체 토큰은 받지 않습니다 — 이 서버의 kr_ PAT"
                  " 를 쓰십시오) · detail 이 없는 401(이 서버의 JSON 꼴이 아닙니다)은 게이트웨이가 앞에서 막았습니다."
-                 + ("" if base else " ⚠ 이 서버는 공개 주소를 모릅니다(KOORM_PUBLIC_BASE 미설정) — "
-                    "<포탈오리진> 자리엔 포탈을 연 브라우저 주소창 오리진을 넣으십시오")),
+                 + (f" ⚠ {note}" if note else "")),
     }
 
 

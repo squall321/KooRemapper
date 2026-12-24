@@ -14,6 +14,8 @@
   "promote_variant": {"ui": "src/modules/sessions/DesignIterationPanel.tsx", "note": "후보 표의 「세션으로 올리기」"},
   "variant_candidates": {"ui": "src/modules/sessions/DesignIterationPanel.tsx"},
   "session_lineage": {"ui": "src/modules/sessions/RevisionFollowPanel.tsx", "note": "세션 상세의 「개정 따라가기」 — 계보 · 적용 요약 · 거절 줄 쪽 · 파생 목록"},
+  "compare_decks": {"ui": "src/modules/sessions/ComparePanel.tsx", "note": "세션 상세의 「덱 비교」 — 원본은 계보에서 찾고, 다른 세션의 덱도 고른다"},
+  "deck_upload_instructions": {"ui": null, "reason": "MCP 가 큰 덱 본문을 못 나르는 것을 메우는 curl 안내 글(백엔드를 부르지 않는다). 콘솔은 FilePanel 에 끌어 놓는다"},
   "upload_kfile": {"ui": "src/modules/sessions/FilePanel.tsx", "note": "브라우저 파일을 바로 올린다(내용을 인자로 싣지 않는다)"},
   "upload_local_path": {"ui": null, "reason": "MCP 서버가 도는 머신의 로컬 경로를 읽는 도구 — 브라우저에는 그 경로가 없다. 브라우저 파일 올리기는 FilePanel 「업로드」(upload_kfile 과 같은 REST)"},
   "save_result_to_path": {"ui": null, "reason": "MCP 서버 머신의 디스크에 쓰는 도구 — 브라우저는 내려받기로 받는다(FilePanel · 작업 산출의 받기 단추)"},
