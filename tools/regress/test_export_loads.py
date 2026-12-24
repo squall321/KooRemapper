@@ -857,6 +857,8 @@ def section_f(binary, wd):
         for name, r in (("구속이 있는", (1, 3, 7)), ("CMO 가 0 인", (0, 0, 0))):
             q, rep_ = read(binary, wd, t, base + rows(kw + "_SPC", (100, 0, 10), r, (101, 0, 11), (1, 1, 1)) + link + nset(11, [d[1, 1, 1], d[1, 0, 1], d[1, 1, 0]]))
             check("F-13 ★%s — 한 블록의 둘째 _SPC 강체(첫째는 %s 것)를 읽지 않았다고 말한다" % (t, name), len(q.rigid) == 4 and card(rep_, kw + "_SPC")["class"] == "dropped" and "둘째 카드부터" in why(rep_, kw + "_SPC"), (len(q.rigid), why(rep_, kw + "_SPC")))
+        q, rep_ = read(binary, wd, t, base + rows(kw, (100, 0, 10), (101, 0, 11)) + link + nset(11, [d[1, 1, 1], d[1, 0, 1], d[1, 1, 0]]))
+        check("F-14 %s — 옵션이 없는 카드의 둘째 줄도 읽지 않았다고 말한다" % t, len(q.rigid) == 4 and card(rep_, kw)["class"] == "dropped" and "둘째 카드부터" in why(rep_, kw), (len(q.rigid), why(rep_, kw)))
         q, rep_ = read(binary, wd, t, base + rows(kw + "_FOO", (100, 0, 10)) + link)
         check("F-12 %s — 모르는 꼴의 절점 강체는 말하고 옮기지 않는다" % t, len(q.rigid) == 3 and card(rep_, kw + "_FOO")["class"] == "dropped" and "FOO" in why(rep_, kw + "_FOO"), why(rep_, kw + "_FOO"))
         check("F-5 ★%s — 다른 강체에 이미 든 절점은 빼고 말한다 · 강체가 아닌 파트의 합침 · 없는 세트 · 관성 · 풀어 준 자유도" % t, len({n for r in o.rigid for n in r["nodes"]}) == sum(len(r["nodes"]) for r in o.rigid) and "이미 든" in why(rep, kw) and

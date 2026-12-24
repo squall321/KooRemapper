@@ -1487,6 +1487,8 @@ def options(run):
     rc, o, _ = run(base + inertia(f10(3.0, 4.0, 5.0, "1.0E-05", 1, 0), axes))
     row, vec = cells(top(o, "*PART_INERTIA")[5]) + [""] * 7, o.of("*DEFINE_COORDINATE_VECTOR")
     check("★IRCS 1 의 두 벡터는 좌표계 카드로 적고 CID 로 가리킨다", len(vec) == 1 and cells(vec[0][0])[0] == row[6] and [float(x) for x in cells(vec[0][0])[1:7]] == [0, 1, 0, -1, 0, 0] and run.cls("*PART_INERTIA") == "exact", (row, vec))
+    rc, o, _ = run(base + part("_INERTIA_CONTACT", f10(3.0, 4.0, 5.0, "1.0E-05", 1, 0), tensor, vel, axes, con(0.3, 2.0)))
+    check("★IRCS 1 이면 옵션 카드가 한 줄 밀린다 — 접촉 칸을 제 줄에서 본다", "FS 0.3" in run.why("*PART_INERTIA_CONTACT") and "DC" not in run.why("*PART_INERTIA_CONTACT"), run.why("*PART_INERTIA_CONTACT"))
     cs = ["*DEFINE_COORDINATE_SYSTEM", f10(7, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0), f10(-1.0, 0.0, 0.0)]
     rc, o, _ = run(base + inertia(f10(3.0, 4.0, 5.0, "1.0E-05", 1, 0), f10(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 7)) + cs)
     check("CID 는 그대로다", cells(top(o, "*PART_INERTIA")[5])[6] == "7" and run.cls("*PART_INERTIA") == "exact" and "*DEFINE_COORDINATE_VECTOR" not in o.keys(), o.of("*PART_INERTIA"))
@@ -1968,6 +1970,8 @@ def erosion(run):
     check("★SIGP1 을 곡선으로 주면 그 조건을 뺀다 — 곡선 번호가 응력(5 MPa)으로 읽힌다", num(r[1]) == [0, 0, -5, -5, 0, 0, 0, 0] and run.cls(A) == "dropped" and "SIGP1" in run.why(A) and "곡선 5" in run.why(A), (r, run.why(A)))
     r = one(*plain, f10(0, 0, 0, 0, 0, 0, 0, 5), f10(5, 20, 0.3, 2.0, 1.5), f10("1.0E-05", 0.7))
     check("★읽히지 않는 파손 조건(LCFLD · ENGCRT)은 dropped 로, 나머지 칸도 말한다", run.cls(A) == "dropped" and all(x in run.why(A) for x in ("LCFLD 5", "ENGCRT 2", "RADCRT 1.5", "DTEFLT", "VOLFRAC 0.7")) and "EPSTHIN" not in run.why(A) and "LCREGD" not in run.why(A), run.why(A))
+    one(*plain, f10(1, 0, 0, 0, 0, 0, 0, 0), f10(5, 20, 0.3, 2.0, 1.5), f10("1.0E-05", 0.7))
+    check("손상 모형(IDAM 1)의 줄은 칸의 뜻이 다르다 — 파손 조건의 이름으로 말하지 않는다", all(x not in run.why(A) for x in ("LCFLD", "ENGCRT", "RADCRT", "VOLFRAC")), run.why(A))
     r = one("1,1234,1234,0.5", "-50,1234")
     check("★쉼표로 적은 카드에서도", [float(x or 0) for x in cells(r[0])[:4]] == [1, 0, 0, 0.5] and [float(x or 0) for x in cells(r[1])[:2]] == [-50, 0], r)
     r = one(f10(1, 1234.0, 1234.0), f10(-50.0, 1234.0), wide=True)
