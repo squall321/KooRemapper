@@ -12,7 +12,7 @@ KooRemapper prestress reference.k deformed.k output.dynain
 
 ## What it does
 
-Computes deformation gradient F per element, derives strain (engineering or Green-Lagrange), applies Hooke's law via [MaterialModel.cpp](../../src/analysis/MaterialModel.cpp), and emits `*INITIAL_STRESS_SOLID` to a dynain file via [DynainWriter.cpp](../../src/parser/DynainWriter.cpp).
+Computes deformation gradient F per element, derives strain (engineering or Green-Lagrange), applies Hooke's law via [MaterialModel.cpp](../../src/analysis/MaterialModel.cpp), moves the Green-Lagrange stress S to global components in the deformed position (σ = F·S·Fᵀ / det F, since 2026-12-24), and emits `*INITIAL_STRESS_SOLID` to a dynain file via [DynainWriter.cpp](../../src/parser/DynainWriter.cpp).
 
 Material priority: command-line `-mat` > K-file `*MAT_*` > built-in default.
 
@@ -75,9 +75,24 @@ $$\varepsilon_{log} = \ln\left(\frac{L}{L_0}\right)$$
 
 $$\lambda = \frac{E\nu}{(1+\nu)(1-2\nu)}, \quad \mu = \frac{E}{2(1+\nu)}$$
 
-Cauchy 응력:
+`--strain green`(기본)은 두 걸음으로 셉니다. 먼저 편 메시 좌표에서의 응력(2차 피올라 · 키르히호프)을 셉니다.
 
-$$\sigma_{ij} = \lambda \varepsilon_{kk} \delta_{ij} + 2\mu \varepsilon_{ij}$$
+$$S_{ij} = \lambda E_{kk} \delta_{ij} + 2\mu E_{ij}$$
+
+그다음 변형 기울기 F 로 지금 자리의 응력(코시 · 전역 성분)으로 옮깁니다. `*INITIAL_STRESS_SOLID` 가 받는 것이 이 값입니다.
+
+$$\sigma = \frac{1}{\det F} \, F \, S \, F^T, \quad F = I + \frac{\partial u}{\partial X}$$
+
+> **2026-12-24 에 바뀌었습니다(사용자 결정).** 전엔 첫 걸음의 S 를 그대로 카드에 적었습니다. 그래서 굽히거나 감아 **돌아간 요소의 응력 방향이 틀렸습니다.**
+> 12.6 도 돌아간 요소의 예로 적힌 값은 xx -24180 · yy -10420 · xy 0 이었고, 지금은 xx -14690 · yy -18633 · xy -4760 입니다. 돌지 않은 요소는 방향은 맞고 크기가 늘어난
+> 만큼 달랐습니다. **전에 만든 dynain 으로 낸 결과는 쓰지 말고 다시 만들어 다시 풉니다.** `map` 의 prestress 고리와 `assemble` 의 `replace`(`prestress: true`)도 같습니다.
+> 회귀 `test_initial_stress_global_frame.py`.
+
+- 돌기만 하고 늘지 않은 요소의 응력은 0 입니다.
+- 기준과 변형 메시 사이에 뒤집힌 요소(det F 가 0 이하)는 응력을 셀 수 없습니다. 카드를 쓰지 않고 `Invalid elements` 로 세며, 첫 요소의 번호와 까닭을 말합니다.
+  `green` 으로 응력을 셀 때의 규칙입니다. `engineering` 과, 응력을 0 으로 적는 재질(고무 · 폼 …)의 요소는 뒤집혀도 카드를 씁니다.
+  모든 요소가 그러면 파일을 쓰지 않고 종료 코드 1 입니다.
+- `--strain engineering` 은 작은 변형률 식으로 센 값을 그대로 적습니다(전과 같습니다). 회전도 변형으로 세므로 돌아간 요소가 있는 메시에는 쓰지 않습니다.
 
 ### 출력
 세 번째 인자 `<output>` 은 dynain 파일 경로입니다.

@@ -31,6 +31,10 @@ Lamé 상수:
 - 제1 Lamé 상수: $\lambda = \frac{E\nu}{(1+\nu)(1-2\nu)}$
 - 전단 계수 (제2 Lamé 상수): $\mu = G = \frac{E}{2(1+\nu)}$
 
+> **`prestress` · `map` 의 prestress · `replace` 가 카드에 적는 값(2026-12-24)**: Green-Lagrange 변형률이면 위 식의 결과는 편 메시 좌표의 응력(2차 피올라 · 키르히호프, $\mathbf{S}$)이다.
+> 적분점마다 $\boldsymbol{\sigma} = \frac{1}{\det \mathbf{F}} \mathbf{F} \mathbf{S} \mathbf{F}^T$ 로 지금 자리의 Cauchy 응력(전역 성분)으로 옮긴 뒤 평균한다. von Mises · 주응력 · 삼축성도 이 값에서 센다.
+> 공학 변형률이면 위 식의 결과를 그대로 쓴다.
+
 ### 3.3.2 탄성 강성 행렬
 
 Voigt 표기법에서의 구성 행렬:
