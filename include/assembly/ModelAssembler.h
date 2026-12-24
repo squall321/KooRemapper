@@ -214,6 +214,8 @@ public:
     // 응력을 셀 파트마다의 재질 — 맨 위 material: 이 있으면(E > 0 · 0 < nu < 0.5) 모두 그것, 없으면 파트의 재질. 하나라도 못 찾으면 까닭 글로 false
     bool stressMaterials(const std::string& opName, const std::set<int>& pids, double E, double nu, std::map<int, MaterialData>& out);
     bool setAddedPartSection(int pid, int newSec);
+    // 파트 카드 · 섹션 · 재질을 고친 단계(matswap)의 끝 — 읽은 메시의 파트 표(SECID · MID · ELFORM)와 셸 두께 · 재질 표를 지금 덱으로 맞춘다
+    void rereadPartTables(const std::vector<int>& pids);
     // 같은 규칙의 재질 축 — 대상 MID 가 인클루드에만 정의돼 있으면 멈춘다(matdb · matswap).
     bool materialsReachable(const std::vector<int>& mids, const std::string& opName);
     // StepForge 조각을 덱 번호 위로 옮겨 `*END` 앞에 넣는다. 성공하면 옮긴 대응표(덱 번호)를 `mergedMaps()` 에 둔다.
@@ -656,6 +658,7 @@ private:
     // 파트 → 섹션의 ELFORM(shell 이면 *SECTION_SHELL · 아니면 *SECTION_SOLID — 같은 실행의 elform · 덧붙인 블록 · 인클루드까지). 섹션을 못 읽었는데
     //   (없음 · 매개변수) 재질이 *MAT_COHESIVE_* 인 파트는 cohesiveMat 에
     std::map<int, int> partElforms(const std::set<int>& pids, bool shell, std::vector<int>& cohesiveMat) const;
+    int partElformNow(int pid, bool shell) const;   // 한 파트의 것(모르면 0)
     // pids 가운데 응집 솔리드 파트 — 섹션을 못 읽으면(없음 · 매개변수) *MAT_COHESIVE_* 재질로 알고 그 PID 를 byMaterial 에 담는다
     std::set<int> cohesiveParts(const std::set<int>& pids, std::vector<int>& byMaterial) const;
     // ★2차 꼴이 없는 요소식의 파트(응집 · ALE · 음향 · 2차원 셸 · 사용자 정의 · 2026-12-23) — 짚어 적었으면(named) errorMessage_ · true, 모든 파트면 그 파트와
@@ -679,9 +682,13 @@ private:
     // 나눌 때(2026-12-04 · 「2차 · 두께 셸 기존 결함」), convert tet10 이 옛 차례를 바로잡을 때(2026-12-22). 쓰기는 Card 1 을 두고 절점 줄만
     // 이것으로 바꾼다(맨 카드 · `_H20` 변형 모두)
     std::map<int, std::vector<int>> modifiedSolidAllNodes_;
-    // ★`_ORTHO` 의 A · D 를 돌린 요소(2026-12-04 · 「형상과 함께 돌린다」) — bend · warpage 가 절점을 옮긴 뒤 요소의 국소 회전으로 돌려
-    //   baseMesh_.elementVariants 의 덧카드(앞 두 줄)를 고쳐 쓴 요소. 쓰기가 그 카드의 A · D 줄만 이것으로 바꾼다
-    std::set<int> orthoRewritten_;
+    // ★`_ORTHO` 의 A · D 의 지금 값(2026-12-04 · 「형상과 함께 돌린다」) — 옮기는 op 이 요소의 국소 회전으로 돌린 두 줄. 주 덱 요소와 앞 op 이 더한
+    //   변형 자식 모두(EID → A 줄 · D 줄)이고, 여기 없으면 덧카드 원문 그대로다. 읽을 때는 variantExtra, 새 요소에 물려줄 때는 inheritVariant 를
+    //   지난다(2026-12-23 — 예전엔 baseMesh_ 의 덧카드에 적어 strip 이 메시를 다시 읽으면 잃었다)
+    std::unordered_map<int, std::array<std::string, 2>> orthoNow_;
+    std::vector<std::string> variantExtra(int eid) const;
+    void inheritVariant(int child, int from);
+    void forEachOrtho(const std::function<void(int, const std::array<int, 8>&, const Mesh::ElementVariant&)>& f) const;   // 살아 있는 `_ORTHO` 솔리드
     // op 이 절점을 옮기기 전 `_ORTHO` 요소 코너의 지금 좌표(찍기)와, 옮긴 뒤 그 찍기로 돌리기 — bend · warpage 가 쓴다
     std::unordered_map<int, Vector3D> orthoSnapshot() const;
     // squeeze · indent 본체 — 감싸는 applySqueeze · applyIndent 가 `_ORTHO` A · D 를 돌린다(2026-12-04 · δ6a 설계 「권고대로 모두」)
@@ -836,6 +843,7 @@ private:
     //   앞 op 의 옮김이 사라지거나(squeeze→squeeze · rc 0) 새 절점이 옛 자리에 지어졌다(fillet → split · refine · convert · disconnect).
     //   없는 번호면 false
     bool curNodePos(int nid, Vector3D& p) const;
+    bool deckNodePos(int nid, Vector3D& p, bool* original = nullptr) const;   // 인클루드를 빼고 — 겹친 번호도 적지 않는다(찍기 · original — 옮기지 않은 덱 자리)
     mutable std::unordered_map<int, size_t> addedNodeIdx_;   // curNodePos 의 더한 절점 자리 — addedNodes_ 는 늘기만 한다
     mutable size_t addedNodeIdxSeen_ = 0;
 
@@ -981,10 +989,7 @@ private:
     std::string formatHex20ElementLine(int eid, int pid, const std::array<int, 20>& nodes, int fw) const;
     std::string formatQuad8ElementLine(int eid, int pid, const std::array<int, 8>& nodes, int fw) const;
     std::string formatTria6ElementLine(int eid, int pid, const std::array<int, 6>& nodes, int fw) const;
-    // ⚠ 폭을 받는다. 예전에는 `substr(8, 8)` 로 못 박혀 있어 **I10 덱에서 EID 의 끝자리를
-    // PID 로 읽었다**(실측: PID 77 → 1). 8칸 덱에서는 fw=8 이라 결과가 한 글자도 안 바뀐다.
-    int parsePartIdFromLine(const std::string& line, int fw) const;
-    // 못 읽으면 메시가 아는 PID 로 되돌린다 — 예전에는 -1 이 그대로 덱에 찍혔다.
+    // 요소 카드의 PID 칸(폭 fw · 쉼표 줄은 둘째 값). 못 읽으면 메시가 아는 PID 로 되돌린다 — 예전에는 -1 이 그대로 덱에 찍혔다.
     int partIdForCard(const std::string& line, int fw, int elemId) const;
 
     // 고정폭 칸에 안 들어가는 ID 를 만났나. `std::setw` 은 **자르지 않고 칸을 늘리므로**,

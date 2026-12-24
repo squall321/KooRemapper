@@ -691,6 +691,10 @@ PyYAML(플랫폼 argbuild · pyKooCAE — 기본 폭 80)은 긴 값을 여러 �
   (morph)도 같은 셈으로 돌립니다(δ6a 설계 「권고대로 모두」). 형상을 바꾸지 않는 warpage `prestress` 는 돌리지 않습니다. 틀을 세울 수 없는
   요소(세 절점이 한 줄)는 경고 뒤 그대로. 거울에 비춘 요소(map 의 뒤집기 — 무게중심이 1-2-4 평면의 반대쪽에 놓인다)는 R 에 거울까지 담습니다
   (2026-12-22 — 전엔 평면 밖 성분의 부호가 틀렸다). 회귀 `test_ortho_rotation.py`(O · 34 항 — O-6 ~ O-8 이 새 op).
+- **한 assemble 에서 이은 단계도 지금 값에서 돕니다**(2026-12-23) — A · D 의 지금 값은 요소마다 하나이고, refine · split · fillet · restack · merge 가
+  더한 자식은 부모의 지금 값을 받아 저마다 돕니다(옮기고 · 쪼개고 · 또 옮겨도 두 걸음과 같다). 뒤에 strip 이 와도 남습니다. 이 전 판은 옮긴 뒤 strip 이
+  메시 카드(`*NODE` · `*ELEMENT` · `*PART` · `*SECTION` · `*MAT`)를 지우면 돌린 값이 덱 원문으로 돌아갔고, 쪼갠 뒤에 옮기면 자식의 A · D 가 돌지
+  않았습니다(둘 다 종료 코드 0). 회귀 `test_ortho_chain.py`.
 - 회귀 `test_variant_elements.py`(R · W · F 43 항) · `test_surfmesh.py` Q · `test_writer_width_shells.py` N-4 · T-8 · `test_apply_carryover_plan.py`
   H-1 · H-2 · `test_element_card_layout.py` F · 단위 시험 `tests/test_DeckContract.cpp`. 솔버로 재지 못했습니다(라이선스 만료).
 
@@ -1013,6 +1017,18 @@ LS-DYNA 는 카드의 0 을 「기본값」 으로 읽습니다. 이 전 판은 
 - 사용자가 준 0 은 0 그대로입니다. 10 칸에 다 안 들어가는 값은 칸 안의 가장 정밀한 글자입니다(0.000123456 → 0.00012346).
 
 회귀 `test_real_field_format.py`. 솔버로 재지 못했습니다(라이선스 만료).
+
+#### (w) 쉼표로 적은 요소 카드 — 고정폭 덱과 같게 읽고 고쳐 쓴다 (2026-12-23)
+
+카드는 고정폭 대신 쉼표로 가른 자유 형식으로 적어도 됩니다(Vol_I 2-27 · 한 카드 안에서는 섞지 못합니다). 이 전 판은 세 자리에서 쉼표 줄을 고정폭 칸으로 잘랐습니다
+(모두 종료 코드 0 · 말 없음).
+
+- **요소 카드를 새로 쓰는 op** — `hex20` · `tet10` · `quad8` · `elform` · `disconnect` 가 `1,1,1,2,7,6,…` 의 PID 를 고정폭 둘째 칸에서 읽어 덱에 없는 파트 5 로 적었습니다.
+- **리더** — 요소 줄이 고정폭 줄만큼 길면(여덟 자리 번호 · 다섯 자리 번호의 8 절점 셸 · 80 칸까지 빈칸을 채운 줄) 칸으로 잘라 다른 번호의 요소로 읽었습니다.
+- **`matswap` 의 차수 확인** — 번들 `*SECTION` 의 쉼표 줄에서 ELFORM 을 읽지 못해, 1차 파트에 2차 섹션을 옮겼습니다. 이제 고정폭 번들처럼 종료 코드 1 입니다.
+
+줄 뒤 `$` 글의 쉼표는 자유 형식의 표지가 아닙니다. 나눠 쓰는 섹션의 사본을 지어야 하는 op(`elform` · `hex20` …)은 쉼표로 적은 `*SECTION_SOLID` · `*SECTION_SHELL` 에서 예전처럼
+종료 코드 1 로 멈추고 까닭을 말합니다. 회귀 `test_comma_element_cards.py`.
 
 
 ---
@@ -2355,7 +2371,7 @@ $#   ssid      msid     sstyp     mstyp
 
 | 값 | 어디서 | 물려받는가 |
 |---|---|---|
-| `ELFORM` | 원 `*SECTION_SOLID`/`*SECTION_SHELL` 의 칸 1 | **같은 요소 종류일 때만** 물려받습니다 |
+| `ELFORM` | 원 `*SECTION_SOLID`/`*SECTION_SHELL` 의 칸 1 | **같은 요소 종류일 때만** 물려받습니다. 같은 실행의 앞 단계(elform · matswap)가 바꿨으면 바꾼 값입니다 |
 | `HGID` | 원 `*PART` 카드의 5번째 칸 | 물려받습니다(0 이 아닐 때) |
 | `TMID` | 원 `*PART` 카드의 8번째 칸 | 물려받습니다(0 이 아닐 때) |
 | `EOSID` | 원 `*PART` 카드의 4번째 칸 | **물려받지 않습니다** — 상태방정식은 원 재질에 매인 것이고 새 층은 새 MID 를 받습니다 |
@@ -3193,6 +3209,9 @@ failure_strain: 0.05     # CZM 파괴 변형률
 > - **full 은 `_ORTHO` · `_DOF` 를 지킵니다**(2026-12-04 · 8) — 절점 수 · 변환 옵션이 없는 변형(`_ORTHO` · `_DOF` · `_ORTHO_DOF`)은 제 카드에서
 >   절점 줄만 새 절점으로 바꿉니다(czm · mefem 과 같은 쓰기 길 — 같은 요소다 · A · D · NS 원문 그대로). 이 전 판은 지우고 같은 EID 로 맨
 >   `*ELEMENT_SOLID` 에 다시 넣어 A · D(재질 방향)를 글 없이 버렸습니다(종료 코드 0). 회귀 `test_disconnect_full_ortho.py`.
+>   2차로 적힌 카드 — 덱의 10 · 20 절점 카드, 같은 실행의 convert · elform 이 올린 것 — 도 코너 여덟(사면체는 N4 겹침)의 같은 키워드로 나누고
+>   덧카드를 지킵니다(2026-12-23). 이 전 판은 한 번에(hex20 → full)는 20 절점 카드 그대로 두어 나뉘지 않았고, 두 걸음은 맨 `*ELEMENT_SOLID` 로 써
+>   A · D · NS 를 버렸습니다(둘 다 종료 코드 0). 중간절점은 맨 2차 솔리드의 full 처럼 쓰는 요소 없이 남습니다. 회귀 `test_ortho_chain.py`(D).
 > - **full 의 `*SECTION_SOLID_PERI` 는 대상 파트만**(2026-12-06 · 사용자 결정 G2) — 대상 파트가 대상 밖 파트와 `*SECTION_SOLID` 를 나눠 쓰면
 >   대상 파트만 새 SECID(§16 「나눠 쓰는 섹션은 사본으로」 와 같은 번호)로 옮겨 그 번호를 `*SECTION_SOLID_PERI` 로 짓고, 원 섹션은 대상 밖
 >   파트 몫으로 그대로 둡니다. 이 전 판은 원 섹션을 PERI 로 바꿔 절점을 떼지 않은 대상 밖 파트도 페리다이나믹스 섹션 아래로 갔습니다(종료
@@ -3893,7 +3912,11 @@ materials:                # 개별 규칙 (선택)
   빈칸이 든 제목을 그대로 적으면 맞지 않았습니다) 맞습니다. 맞는 파트를 **모두** 새 MID 로 옮깁니다. 제목이 같은 파트가 여럿이어도 모두입니다(2026-12-23 — 예전엔
   그중 덱에서 마지막 파트 하나만 옮겼습니다 · 종료 코드 0). 제목이 빈 파트는 고르지 않고 `[WARN]` 한 줄로 PID 를 말합니다(제목을 적거나
   `target_pid(s)` 로 고르십시오). 회귀 `test_pid_selection.py` C. 함께 적은 `match` 는 넣을 DB 재질의 이름입니다 — DB 에 없는 이름이면 종료 코드 1 이고 파일을 쓰지
-  않습니다(2026-12-24 — 예전엔 그 이름을 버리고 제목으로 자동 맞춤했습니다 · 종료 코드 0)
+  않습니다(2026-12-24 — 예전엔 그 이름을 버리고 제목으로 자동 맞춤했습니다 · 종료 코드 0). 틀의 끝 글자는 제목의 끝과 견줍니다 — `"*A"` 는 「tape A」 도 고릅니다(2026-12-23 — 예전엔 그 글자가 처음
+  나온 자리만 보아 고르지 않았습니다). 회귀 `test_matdb_glob_include.py`
+- **인클루드 파일의 재질 · 파트는 바꾸지 않습니다** — matdb 는 주 덱의 카드만 고칩니다. `match`(`"*"` 도) · `match_part` 규칙에 맞거나 규칙 없이 모두 바꿀 때 인클루드 파일에 남는 것이 있으면
+  `[WARN] [matdb] 인클루드 파일의 재질 2 개(MID 103, 105)는 규칙에 맞지만 그대로 두었다 — …` 한 줄이 그 번호를 댑니다(2026-12-23 — 예전엔 말이 없었습니다 · 종료 코드 0). 함께 바꾸려면
+  `flatten_includes: true` 를 주십시오. `mid` 나 `target_pid(s)` 로 고른 것이 인클루드에만 있으면 예전처럼 종료 코드 1 입니다
 - 이름 · `mid` · `match_part` 규칙이 한 재질에 여럿 맞으면 **뒤에 적은 것이 이깁니다**
 - `match: "*"`(`all` 도 같습니다): 다른 규칙이 하나도 고르지 않은 재질에만 자동 매칭을 겁니다. 규칙을 적은 차례와 상관없습니다(2026-12-23 · 사용자
   결정). 그 규칙의 `mat_type` · `thermal` 도 그 재질에만 듭니다. `match_part` 나 `mid` 와 함께 적은 `match: "*"` 는 그 파트 · 그 번호의 규칙입니다(`mid` 와 `*` 는 `mid` 만 적은 것과 같습니다).
@@ -4128,6 +4151,9 @@ FORMING_NODES_TO_SURFACE
 > `tied_thermal`/`thermal`(THRM 1) · `tiebreak`/`eroding`(Card 4) — 도 같은 키(`option` · `nfls` · `sfls` · … · `k` · `ftosa` · …)로
 > 같은 필수 카드를 같은 규칙으로 씁니다(2026-10-24 — 10-23 엔 rc=1 로 거절했고, 그 전엔 Card 1-3 만 써서 LS-DYNA 가 다음 줄을
 > 그 카드로 읽는 덱을 냈습니다). 선택 카드(Card A–G)는 `assemble` 에서 쓰지 않습니다 — 그런 칸은 단독 `contact` 로 주세요.
+> `friction` 의 음수도 단독처럼 그대로 적습니다(2026-12-23) — FS −1 은 `*PART_CONTACT` 의 마찰, −2 는 `*DEFINE_FRICTION` 표를 쓰라는 뜻입니다(Vol_I 11-27 · 11-28 ·
+> 받는 형은 AUTOMATIC · SINGLE_SURFACE · ERODING_SINGLE_SURFACE 계열). 이 전 판은 −1 을 「안 줌」 으로 써서 음수를 모두 FS 0 으로 적었습니다(마찰 없음 · 종료 코드 0). 표가
+> 여럿이면 표 번호를 FD 에 적어야 하는데 `assemble` 은 `fd` 를 받지 않습니다 — 단독 `contact` 로 주세요.
 >
 > `assemble` 의 contact 항목은 키 순서 · 인라인 `slave: { pid: 1 }` · 블록 `pids:` 목록과 상관없이 같게 읽고, 못 읽는 숫자 ·
 > 빠진 slave/master 는 **rc=1** 입니다(단일면 형은 slave 가 없으면 SURFA 0 = 모든 파트 — Vol_I). 2026-10-24 전에는 인라인 꼴 ·
@@ -5323,6 +5349,19 @@ operations:
   `boundary` 의 면 · `rbe` 의 면과 주 절점 자리 · `contact` 의 `facing` 과 맞닿음 찾기(`detect`) · `formstrain` 의 곡률 · `restack` 의
   `direction: auto` 가 앞 op 이 옮긴 자리를 읽습니다. 이 전 판은 이 자리들만 옮기기 전 자리를 읽어, 예를 들어 update 뒤 load 가 옛 면의 넓이로 나눈
   압력을 옛 면에 실었습니다(종료 코드 0 · 두 걸음과 다른 덱). 회귀 `test_chain_face_positions.py`.
+- **절점을 지우는 단계는 앞 단계의 요소도 셉니다(2026-12-23)**: replace · restack 은 바꾼 파트만 쓰던 절점을 덱에서 지웁니다. 그 「만」 을 지금 덱으로 셉니다 — 앞
+  단계(extract_surface · offset …)가 더한 셸 · 솔리드 층이 쓰는 절점은 남기고, 앞 단계가 지운 요소만 쓰던 절점은 지웁니다. 이 전 판은 읽은 덱의 요소로만 세어,
+  extract_surface 뒤 restack 이 새 셸의 절점을 지운 덱(요소가 없는 절점을 가리킴)을 종료 코드 0 으로 냈고, 두 파트를 차례로 replace 하면 나눠 쓰던 절점이
+  남았습니다. merge 는 예전부터 셌고, strip · disconnect · refine 은 이렇게 절점을 지우지 않습니다. 회귀 `test_chain_shared_nodes.py`.
+- **섹션은 앞 단계가 바꾼 것을 읽습니다(2026-12-23)**: matswap 이 옮긴 섹션과 elform 이 바꾼 ELFORM 을 뒤 단계가 그대로 봅니다 — 답은 두 걸음과 같습니다. 이 전 판은
+  뒤 단계가 처음 읽은 섹션을 보아 다음이 모두 종료 코드 0 이었습니다.
+  - matswap 뒤의 elform · hex20 · tet10 · quad8 이 새 섹션을 고치지 않았습니다(ELFORM 이 그대로 · 2차 요소가 1차 ELFORM 의 섹션으로).
+  - matswap · elform 뒤의 restack 이 새 층에 ELFORM 1 을 적었습니다. 이제 그때의 ELFORM 을 물려줍니다.
+  - matswap · elform 뒤의 warpage `prestress` 가 옛 ELFORM 의 적분점 수로 응력을 적었고(ELFORM 2 에 8 점이 아니라 1 점), 셸은 matswap 앞의 두께로 셌습니다.
+  - 섹션을 나눠 쓰는 파트 여럿에 elform 을 하고 그 일부만 다시 elform 하면 남은 파트의 ELFORM 까지 바뀌었습니다.
+
+  셸의 ELFORM 을 사본 섹션에 바꾼 뒤의 warpage `prestress` 는 두께를 찾지 못해 종료 코드 1 이었는데 이제 됩니다. matswap 이 옛 섹션을 지울 때 앞 단계가 지은 사본도
+  지웁니다. restack 과 warpage `prestress` 는 인클루드에만 있는 섹션의 ELFORM 도 읽습니다(이 전 판은 새 층 ELFORM 1 · 한 점). 회귀 `test_chain_section_state.py`.
 - **fillet 의 매끄럽게(2026-12-23 고침)**: `smooth_iter` 는 겉 모서리를 둥글린 뒤 안쪽 절점을 이웃의 가운데로 옮깁니다. 이제 육면체 · 쐐기와, 그 둘이 든
   파트의 사면체까지 이웃으로 셉니다. 이 전 판은 육면체만 세어 쐐기뿐인 파트는 하나도 옮기지 않았고, 섞인 파트는 쐐기 · 사면체 쪽 안쪽 절점과 맞닿은
   면을 겉면으로 보아 두었습니다. 육면체의 사각 면과 사면체의 삼각 면이 만나는 경계는 면이 맞지 않아 지금도 붙들립니다. 옮기면 쐐기 · 사면체가 뒤집히는
