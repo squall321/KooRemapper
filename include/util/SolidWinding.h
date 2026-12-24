@@ -27,17 +27,22 @@ inline std::array<int, 8> slots(const Mesh& m, const Element& e) {
     return {4, 5, 6, 7, 0, 1, 2, 3};
 }
 
+// 덱 차례 전체 절점의 중간절점 차례를 아는가(`topo::midEdgesOf`) — 10 절점 사면체와 20 절점 육면체. 27 · 64 절점과 20 절점 사면체(`_T20` · ELFORM 27)는 모른다
+inline bool midOrderKnown(const Mesh& m, const Element& e, const std::vector<int>& all) {
+    const Mesh::ElementVariant* v = m.variantOf(e.id);
+    const auto ef = m.partSolidElform.find(e.partId);
+    const bool cubicTet = (v && v->kw >= 0 && m.variantKeywords[static_cast<size_t>(v->kw)].find("_T20") != std::string::npos) ||
+                          (ef != m.partSolidElform.end() && ef->second == 27);
+    return e.type == ElementType::TET10 ? all.size() == 10 : all.size() == 20 && !cubicTet && e.type != ElementType::TET4;
+}
+
 // 이 요소를 바르게 뒤집을 수 없는 까닭 — 뒤집을 수 있으면 빈 글(셸은 감김이 부피가 아니라 법선이라 뒤집지 않는다 — 여기서도 빈 글)
 inline std::string blocked(const Mesh& m, const Element& e) {
     if (e.type == ElementType::QUAD4) return std::string();
     const Mesh::ElementVariant* v = m.variantOf(e.id);
     const std::string kw = v && v->kw >= 0 ? m.variantKeywords[static_cast<size_t>(v->kw)] : std::string();
-    if (const auto* all = m.allNodesOf(e.id)) {
-        const auto ef = m.partSolidElform.find(e.partId);
-        const bool cubicTet = kw.find("_T20") != std::string::npos || (ef != m.partSolidElform.end() && ef->second == 27);
-        const bool known = e.type == ElementType::TET10 ? all->size() == 10 : all->size() == 20 && !cubicTet && e.type != ElementType::TET4;
-        if (!known) return std::to_string(all->size()) + " 절점 솔리드는 중간절점의 차례를 몰라 맞바꿀 수 없다";
-    }
+    if (const auto* all = m.allNodesOf(e.id); all && !midOrderKnown(m, e, *all))
+        return std::to_string(all->size()) + " 절점 솔리드는 중간절점의 차례를 몰라 맞바꿀 수 없다";
     if (m.elementScalarNodes.count(e.id)) return kw + " 의 스칼라 절점(NS1 ~ NS8)은 절점 차례를 따라 함께 바꿔야 한다";
     if (kw.empty()) return std::string();
     double a[3] = {0, 0, 0}, d[3] = {0, 0, 0};

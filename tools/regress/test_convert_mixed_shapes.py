@@ -26,7 +26,7 @@ PID 11 사각 + 삼각 셸(SECID 11 · 2) · PID 12 사각만(SECID 12 · 2) · 
   Y-3 ★quad8 PID 11 산출의 *NODE · *ELEMENT_SHELL = elform 23 PID 11 산출 · tria6 = elform 24
   Y-4 quad8 PID 13(삼각만) — 「no QUAD4 elements found」 · 덱 그대로 / tria6 PID 12(사각만) — 「no TRIA3」
   Y-5 ★quad8 모든 파트 — PID 11 · 12 를 올리고 PID 13(삼각만)은 그대로
-  Y-6 ★사각이 이미 8 절점인 섞인 파트 — quad8 이 삼각만 6 절점으로(「1 already second-order」 · 섹션 23)
+  Y-6 ★사각이 이미 8 절점인 섞인 파트 — quad8 이 삼각만 6 절점으로(「1 already second-order」 · 섹션 23 · 맞닿은 모서리는 사각의 중간절점 32 · 2026-12-24)
   Y-7 ★같은 실행의 elform 2 가 6 절점 삼각을 내린 섞인 파트에 quad8 — rc 1(F2-2 글 · 그 삼각 EID) — 두 걸음은 rc 0 으로 둘 다 올린다
   Y-8 되읽기 info --strict rc 0(Y 산출)
   시작 판(3c451cd4)에서 빨강 — ★.
@@ -232,8 +232,8 @@ def main():
         rc, out, t = go("y6", "ya.k", cv("quad8", 11))
         outs.append("y6_o.k") if t else None
         check("Y-6 ★사각이 이미 8 절점 — 삼각만 6 절점으로 · 1 already · 섹션 23",
-              rc == 0 and shell_card(t, 1) == [1, 2, 3, 4, 31, 32, 33, 34] and len(set((shell_card(t, 2) or [])[4:])) == 3 and sec_elform(t, 11) == "23" and
-              "QUAD8: converted 0 elements, added 3 mid-edge nodes, ELFORM -> 23 (1 already second-order — unchanged)" in out, (shell_card(t, 1), shell_card(t, 2), out[-400:]))
+              rc == 0 and shell_card(t, 1) == [1, 2, 3, 4, 31, 32, 33, 34] and (shell_card(t, 2) or [])[6:] == [32, 32] and len(set(shell_card(t, 2)[4:])) == 3 and sec_elform(t, 11) == "23" and
+              "QUAD8: converted 0 elements, added 2 mid-edge nodes, ELFORM -> 23 (1 already second-order — unchanged)" in out, (shell_card(t, 1), shell_card(t, 2), out[-400:]))
         rc, out, t = go("y7", "yt.k", ef("2", 11) + cv("quad8", 11))
         rc2, out2, _ = go("y7a", "yt.k", ef("2", 11))
         with open(os.path.join(d, "y7b.yaml"), "w", newline="\n") as f:

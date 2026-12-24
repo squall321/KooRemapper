@@ -666,6 +666,18 @@ private:
     // ★2차 꼴이 없는 요소식의 파트(응집 · ALE · 음향 · 2차원 셸 · 사용자 정의 · 2026-12-23) — 짚어 적었으면(named) errorMessage_ · true, 모든 파트면 그 파트와
     //   까닭을 keep 에 담는다(그대로 둔다). target 은 줄 ELFORM(2차원 8 절점 55 는 2차원 파트에 준다). convert · elform 이 같이 쓴다
     bool firstOrderOnlyRefused(const std::string& who, const std::set<int>& pids, bool named, bool shell, int target, std::map<int, std::string>& keep);
+    // ★차수 올림이 다시 쓸 이웃의 중간절점(2026-12-24 · 사용자 결정) — 대상 요소(EID, 코너)의 모서리를 이미 2차인 이웃(주 덱 · 인클루드)이
+    //   쓰고 있으면 그 중간절점. 모서리는 절점 번호로만 맞춘다. 이웃끼리 다르면 작은 번호를 쓰고 둘째를 other 에 담는다
+    struct NeighborMids {
+        struct Mid { int mid = 0, other = 0; };
+        std::map<std::pair<int, int>, Mid> at;   // 정렬한 코너 쌍 → 이웃의 중간절점
+        std::map<std::pair<int, int>, int> off;  // 정렬한 코너 쌍 → 이웃이 중간절점 칸에 적었지만 그 모서리의 것이 아닌 절점(1/4 ~ 3/4 밖)
+        size_t unknown = 0;                      // 중간절점의 차례를 모르는 이웃(27 · 64 절점 …)의 수
+        int firstUnknown = 0;
+    };
+    NeighborMids neighborMids(const std::vector<std::pair<int, std::vector<int>>>& targets);
+    const std::vector<Mesh>& includeMeshes();             // 요소가 든 인클루드의 메시(절점 자리는 비운다 — inclNodes_ 에 있다) · 처음 부를 때 한 번 읽는다
+    std::shared_ptr<std::vector<Mesh>> includeMeshes_;
     void warnLooseMidNodes(const std::string& who, const std::map<int, std::string>& keep);   // 그대로 둔 파트와 맞닿은 면의 새 중간절점 수
     // ★쪼갠 요소의 면을 절점으로 적은 세그먼트(*SET_SEGMENT · *LOAD_SEGMENT …)를 자식 면으로(2026-12-23 · 사용자 결정 「면도 같이 나눈다」 · 규칙은
     //   refinesegs::split) — applyNewNodeRefs 처럼 처리가 끝날 때(단독 op 은 쓰기 앞) 부른다. 주 덱 · 덧붙인 블록만 고치고 말은 warnRefineResult 가 낸다
@@ -690,6 +702,8 @@ private:
     std::unordered_map<int, std::array<std::string, 2>> orthoNow_;
     std::vector<std::string> variantExtra(int eid) const;
     void inheritVariant(int child, int from);
+    int variantRoot(int eid) const;
+    std::set<int> bareAgain_;   // 옵션 카드였다가 disconnect full 이 옵션을 버리고 같은 번호의 맨 요소로 다시 넣은 것
     void forEachOrtho(const std::function<void(int, const std::array<int, 8>&, const Mesh::ElementVariant&)>& f) const;   // 살아 있는 `_ORTHO` 솔리드
     // op 이 절점을 옮기기 전 `_ORTHO` 요소 코너의 지금 좌표(찍기)와, 옮긴 뒤 그 찍기로 돌리기 — bend · warpage 가 쓴다
     std::unordered_map<int, Vector3D> orthoSnapshot() const;

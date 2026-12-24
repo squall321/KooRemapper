@@ -10,6 +10,7 @@
   X-2 ★단독의 exclude 만 = scope: all + exclude(산출 바이트)
   X-3 slave · master 를 짚고 exclude 를 함께 적으면 전처럼 그 쌍이다 · include 와 함께면 전과 같다
   X-4 아무 파트도 빼지 않는 exclude 는 scope: all 과 같고, 다 빼면 쌍이 없다
+  X-5 ★scope: all + exclude — assemble 도 그 파트를 뺀다(2026-12-24 · 전엔 scope: all 이면 exclude 를 읽고도 쓰지 않아 뺀 파트의 접촉까지 만들었다 · rc 0)
 
 usage: test_contact_detect_exclude.py <KooRemapper 바이너리>
 """
@@ -100,7 +101,11 @@ def main():
                   (s[0], a[0], len(pairs(s[1])), len(pairs(a[1])), s[2][-300:]))
             z = run(["scope: all", "exclude: " + ex])
             check("X-2 ★exclude: %s — scope: all 을 함께 적은 것과 바이트까지 같다" % ex, s[:2] == z[:2], (s[0], z[0], s[2][-300:]))
+            w = run(["scope: all", "exclude: " + ex], True)
+            check("X-5 ★exclude: %s + scope: all — assemble 의 쌍 %d · 단독과 같은 면" % (ex, n), w[0] == 0 and len(pairs(w[1])) == n and pairs(w[1]) == pairs(z[1]),
+                  (w[0], len(pairs(w[1])), w[2][-300:]))
         z = run(["scope: all"])
+        check("X-5 exclude 가 없는 scope: all 은 전처럼 모든 쌍 — assemble 도 셋", pairs(run(["scope: all"], True)[1]) == pairs(z[1]) and len(pairs(z[1])) == 3)
         check("X-4 아무 파트도 빼지 않는 exclude = scope: all", run(["exclude: [NOPE]"])[1] == z[1] and len(pairs(z[1])) == 3, z[2])
         check("X-4 다 빼면 쌍이 없다 · rc 0", run(["exclude: [BASE, MID, TOP, LID]"])[0] == 0 and not pairs(run(["exclude: [BASE, MID, TOP, LID]"])[1]))
         q = ["slave: { pid: 1 }", "master: { pid: 2 }"]
