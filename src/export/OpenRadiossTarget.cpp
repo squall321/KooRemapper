@@ -1222,21 +1222,21 @@ void OrWriter::rubber(size_t b, Ledger& led) {
     std::string lost;
     for (size_t r = first; r < rows.size(); ++r) {
         std::string l = realOf(cells(r), ogden ? 0 : 2) == 0 ? "" : ogden ? listed(cells(r), {{0, "Gi"}, {1, "BETAi"}}) : listed(cells(r), {{2, "Gj"}, {3, "SIGFj"}});
-        if (!ogden && r == first) if (const std::string v = listed(cells(r), {{4, "VFLAG"}}); !v.empty()) l += (l.empty() ? "" : " · ") + v;
+        if (r == first) if (const std::string v = listed(cells(r), {{4, "VFLAG"}}); !v.empty()) l += (l.empty() ? "" : " · ") + v;
         if (!l.empty()) lost += (lost.empty() ? "" : " · ") + l;
     }
     if (!lost.empty()) led.mark(bi, Cls::Dropped, (ogden ? "점성 항은 starter 가 읽지 않는다 — " : "마찰 감쇠(Gj · SIGFj)와 순간 탄성을 기준으로 한 점탄성(VFLAG)은 starter 가 읽지 않는다 — ") + lost);
 }
 
-// 181 · 183 — 0 인 시편 치수. 181 은 폼의 푸아송비 · 작은 KM · VISCO 0 의 점탄성 줄 · 되돌림의 에너지 손실도 본다(재질 조사 w13/expmat — one/s181f · probe/p055 · convertmats.cxx:6527)
+// 181 · 183 — 0 인 시편 치수 · 작은 KM. 181 은 폼의 푸아송비 · VISCO 0 의 점탄성 줄 · 되돌림의 에너지 손실도 본다(재질 조사 w13/expmat — one/s181f · probe/p055 · convertmats.cxx:6527)
 void OrWriter::simplifiedRubber(size_t b, Ledger& led) {
     const int bi = static_cast<int>(b);
     const auto rows = cardsOf(b);
     if (rows.size() < 2) return;
     const auto f0 = cut(b, rows[0]), f1 = cut(b, rows[1]);
     unitSpecimen(b, rows[1], led);
-    if (bare(B(b).keyword) != "*MAT_SIMPLIFIED_RUBBER/FOAM") return;
-    const double km = realOf(f0, 2), pr = realOf(f1, 7);
+    const bool foam = bare(B(b).keyword) == "*MAT_SIMPLIFIED_RUBBER/FOAM";
+    const double km = realOf(f0, 2), pr = foam ? realOf(f1, 7) : 0;
     if (pr > 0 && pr < 0.49)     // Vol_II 95576-95583 — 폼(힐 식)
         led.mark(bi, Cls::Approx, "PR " + real(pr) + " 인 폼인데 starter 가 PR 을 읽지 않아 고무 식으로 푼다 — PR 0.2 인 한 요소를 1.9 배로 당기면 폭이 15 % 틀렸다(재 봄)");
     else {                       // starter 는 E(곡선의 가장 큰 기울기 × 신장비²)로 전단 계수를 세고, 9 KM < E 이면 KM 을 4E/9 로 올린다(hm_read_mat88.F90:570 · 677-688 · 경고 3109)
@@ -1251,6 +1251,7 @@ void OrWriter::simplifiedRubber(size_t b, Ledger& led) {
         }
         if (e > 9 * km) led.mark(bi, Cls::Approx, "KM " + real(km) + " 이 곡선의 기울기에 견줘 작아 starter 가 부피 탄성 계수를 올린다(경고 3109 — 올린 값은 starter 의 .out 에 있다) — 부피가 변하는 만큼의 응력이 달라진다");
     }
+    if (!foam) return;
     if (const auto u = rows.size() > 2 ? cut(b, rows[2]) : std::vector<std::string>(); !unread(u, 0) && intOf(u, 0) == 0 && realOf(u, 1) != 0 && realOf(u, 1) != 1)      // 되돌림 곡선(LCUNLD)이 있으면 쓰이지 않는다(Vol_II 95681)
         led.mark(bi, Cls::Dropped, "되돌릴 때의 에너지 손실(" + listed(u, {{1, "HU"}, {2, "SHAPE"}}) + ")은 starter 가 읽지 않는다 — 되돌림 곡선(LCUNLD)만 읽힌다");
     if (rows.size() > 3 && realOf(cut(b, rows[2]), 4) == 0) {      // VISCO 0 이면 LS-DYNA 는 Gi 줄을 쓰지 않는데 변환기는 /VISC/PRONY 를 짓는다
@@ -1259,6 +1260,8 @@ void OrWriter::simplifiedRubber(size_t b, Ledger& led) {
         out_[b].whole = true;
         led.mark(bi, Cls::Exact, "VISCO 0 이라 쓰이지 않는 Gi · BETAi 줄을 뺐다 — 그대로면 starter 가 점탄성을 켠다");
         rewrites_.push_back("*MAT_SIMPLIFIED_RUBBER/FOAM " + std::to_string(intOf(f0, 0)) + " 의 Gi · BETAi 줄을 뺌(VISCO 0)");
+    } else if (const auto g = rows.size() > 3 ? cut(b, rows[3]) : std::vector<std::string>(); realOf(g, 2) != 0) {
+        led.mark(bi, Cls::Dropped, "순간 탄성을 기준으로 한 점탄성(" + listed(g, {{2, "VFLAG"}}) + ")은 starter 가 읽지 않는다 — 보통 점탄성으로 푼다");
     }
 }
 

@@ -279,7 +279,7 @@ def scales(run):
     num = lambda l, w=10: [float(x) if x else 0.0 for x in (cells(l, w) + [""] * 8)[:8]]
     pts = lambda b: [tuple(num(l, 20)[:2]) for l in b[1:]]
     F, foam = "*MAT_CRUSHABLE_FOAM", f10(1, "5.0E-11", 30.0, 0.0, 5, 1.0, 0.1)
-    for name, head, given, want in (("SFO", (5, 0, 0.0, 2.0), ((0, 1), (0.5, 9)), [(0, 2), (0.5, 18)]), ("SFA", (5, 0, 0.01), ((0, 1), (50, 9)), [(0, 1), (0.5, 9)]), ("OFFA · OFFO", (5, 0, 2.0, 3.0, 0.5, 1.0), ((-0.5, 1), (0, 9)), [(0, 6), (1, 30)]),
+    for name, head, given, want in (("SFO", (5, 0, 0.0, 2.0), ((0, 1), (0.5, 9)), [(0, 2), (0.5, 18)]), ("SFA", (5, 0, 0.01), ((0, 1), (50, 9)), [(0, 1), (0.5, 9)]), ("OFFA · OFFO", (5, 0, 2.0, 3.0, 0.5, 1.0), ((-0.5, 1), (0, 9)), [(0, 6), (1, 30)]), ("OFFO 만", (5, 0, 0.0, 0.0, 0.0, 1.0), ((0, 1), (0.5, 9)), [(0, 2), (0.5, 10)]),
                                     ("음수 SFA — 차례도 뒤집는다", (5, 0, -1.0, 2.0), ((-0.5, 9), (0, 1)), [(0, 2), (0.5, 18)])):
         rc, o, _ = run(bare + ["*DEFINE_CURVE", f10(*head)] + ["%20g%20g" % q for q in given] + [F, foam])
         b = o.of("*DEFINE_CURVE")[0]
@@ -287,6 +287,11 @@ def scales(run):
     plain = [f10(5), "%20g%20g" % (0, 1), "%20g%20g" % (0.5, 9)]
     rc, o, _ = run(bare + ["*DEFINE_CURVE"] + plain + [F, foam])
     check("배율이 없는 곡선은 글자 그대로", o.of("*DEFINE_CURVE") == [plain] and "셈해 넣" not in run.why("*DEFINE_CURVE"), o.of("*DEFINE_CURVE"))
+    odd = [f10(5, 0, 0.0, 2.0), "%20g%20g" % (0, 1), "%20g%20s" % (0.5, "abc")]
+    rc, o, _ = run(bare + ["*DEFINE_CURVE"] + odd + [F, foam])
+    check("읽지 못한 점이 있는 곡선은 건드리지 않는다", o.of("*DEFINE_CURVE") == [odd], o.of("*DEFINE_CURVE"))
+    rc, o, rep = run(bare + ["*DEFINE_CURVE", f10(5, 0, 0.0, 2.0)] + plain[1:] + ["*DEFINE_CURVE", f10(5, 0, 0.0, 3.0)] + plain[1:] + [F, foam])
+    check("겹쳐 뺀 곡선은 고쳤다고 말하지 않는다", len(o.of("*DEFINE_CURVE")) == 1 and sum("배율" in x for x in rep["target_detail"]["rewrites"]) == 1, rep["target_detail"]["rewrites"])
     rc, o, _ = run(bare + ["*DEFINE_CURVE", f10(5, 0, 0.0, 2.0), "%20g%20g" % (0, 1), "%20g%20g" % (0.5, 9), "", "", F, foam])
     check("끝의 빈 줄을 점으로 적지 않는다", pts(o.of("*DEFINE_CURVE")[0]) == [(0, 2), (0.5, 18)], o.of("*DEFINE_CURVE"))
     rc, o, _ = run(bare + ["*DEFINE_CURVE_TITLE", "yield, scaled", "5,0,,2.0", "0,1", "0.5,9", F, foam])
@@ -1967,6 +1972,7 @@ def rubbers(run):
     rc, r, c = one(M, f10(1, "1.0E-09", 0.49, 0.0, 0.0), f10(2.0, 2.0, 3.0, 5))
     check("★027 의 힘 곡선은 시편 치수로 나눈 새 곡선으로 — 그대로면 힘이 응력으로 읽힌다(단면적 6 이면 여섯 배)", rc == 3 and r[1][:4] == [1, 1, 1, 6] and pts(c.get(6, [""])) == [(-0.25, -8 / 6), (0, 0), (0.5, 1), (1, 1.5)] and len(c) == 2, (r, c))
     check("★고친 것을 말한다 · 덱의 곡선은 그대로 둔다", "시편 치수" in run.why(M) and "곡선 6" in run.why(M) and pts(c[5]) == [(-0.5, -8), (0, 0), (1, 6), (2, 9)], run.why(M))
+    check("시험 곡선이 있으면 A + B 를 보지 않는다", run.cls(M) == "approx" and "828" not in run.why(M), run.why(M))
     check("★시험 곡선의 상수는 starter 가 맞춘다고 말한다 — 맞추지 못하면 오류 901 이다", "LAW69" in run.why(M) and "901" in run.why(M), run.why(M))
     for name, dims in (("1 인", (1.0, 1.0, 1.0)), ("0 인", (0.0, 0.0, 0.0)), ("단면적이 1 인", (1.0, 2.0, 0.5))):
         rc, r, c = one(M, f10(1, "1.0E-09", 0.49, 0.0, 0.0), f10(*dims, 5))
@@ -1978,6 +1984,11 @@ def rubbers(run):
     check("★치수가 음수면 나누지 못했다고 말한다", run.cls(M) == "dropped" and "시편 치수" in run.why(M) and list(c) == [5], (run.cls(M), run.why(M)))
     rc, r, c = one(M, f10(1, "1.0E-09", 0.49), f10(1.0, "&nope", 3.0, 5), deck=base + UNSOLVED)
     check("★치수를 풀지 못해도 — 1 로 짐작해 나누지 않는다", run.cls(M) == "dropped" and "시편 치수" in run.why(M) and list(c) == [5], (run.cls(M), run.why(M)))
+    titled = base[:base.index("*DEFINE_CURVE")] + ["*DEFINE_CURVE_TITLE", "pull"] + base[base.index("*DEFINE_CURVE") + 1:]
+    rc, r, c = one(M, f10(1, "1.0E-09", 0.49, 0.0, 0.0), f10(2.0, 2.0, 3.0, 5), deck=titled)
+    check("제목이 있는 곡선도 나눈다", r[1][3] == 6 and pts(c.get(6, [""]))[2] == (0.5, 1), (r, c))
+    rc, r, c = one(M, f10(9, "1.0E-09", 0.49, 0.0, 0.0), f10(2.0, 2.0, 3.0, 77), deck=base + ["*MAT_ELASTIC", f10(1, "1.0E-09", 10.0, 0.3)])
+    check("쓰는 파트가 없는 027 의 곡선이 덱에 없으면 빈 곡선을 짓지 않는다", rc == 3 and list(c) == [5] and "곡선 77" in run.why(M), (list(c), run.why(M)))
     wide = [longer(x) for x in (base + [M, f10(1, "1.0E-09", 0.49, 0.0, 0.0), f10(1.0, 2.0, 3.0, 5)],)][0]
     rc, o, _ = run(wide, head="*KEYWORD LONG=Y")
     b = {int(num(x[0], 20)[0]): x for x in o.of("*DEFINE_CURVE")}
@@ -1986,6 +1997,9 @@ def rubbers(run):
     check("상수로 적은 027 은 말할 것이 없다", rc == 3 and "LAW69 —" not in run.why(M) and "901" not in run.why(M) and run.cls(M) == "approx" and list(c) == [5], run.why(M))
     rc, r, c = one(M, f10(1, "1.0E-09", 0.49, 0.2, -0.2), f10(0.0))
     check("★027 의 A + B 가 0 이면 오류 828 을 말한다", run.cls(M) == "dropped" and "828" in run.why(M), run.why(M))
+    for kw, rows in ((M, [f10(1, "1.0E-09", 0.49, "&nope", 0.0), f10(0.0)]), (O, [f10(1, "1.0E-09", 0.49, 0), f10("&nope"), f10(1.3)]), (H, [f10(1, "1.0E-09", 0.49, 0), f10("&nope", 0.0)])):
+        one(kw, *rows, deck=base + UNSOLVED)
+        check("%s 의 상수를 풀지 못하면 0 이라 하지 않는다" % kw, "덱 결함" not in run.why(kw), run.why(kw))
     for kw, rows in ((M, [f10(1, "1.0E-09", 0.49), f10(1.0, 1.0, 1.0, 77)]), (O, [f10(1, "1.0E-09", 0.49, 2), f10(1.0, 1.0, 1.0, 77, 1)]), (H, [f10(1, "1.0E-09", -0.49, 1), f10(0.0), f10(1.0, 1.0, 1.0, 77)])):
         rc, o, rep = run(base + [kw] + rows)
         check("★%s — 시험 곡선이 덱에 없으면 쓰지 않고 말한다(그대로면 오류 828 · 894)" % kw, rc == 1 and o is None and "곡선 77" in rep["error"], (rc, rep.get("error")))
@@ -2001,9 +2015,14 @@ def rubbers(run):
         check("적은 치수는 그대로 — 077 은 읽는다", r[1][:4] == [3, 2, 4, 5] and "시편 치수" not in run.why(kw), (r, run.why(kw)))
         rc, r, c = one(kw, f10(1, "1.0E-09", 0.49, 2), f10(1.0, -2.0, 1.0, 5, data))
         check("★%s 의 음수 치수는 덱 결함이라고 말한다" % kw, run.cls(kw) == "dropped" and "시편 치수" in run.why(kw), run.why(kw))
+        rc, o, _ = run(base + UNSOLVED + [kw, f10(1, "1.0E-09", 0.49, 2), f10(1.0, "&nope", 1.0, "&nope", data)])
+        b = cells(o.of(kw)[0][1])
+        check("%s 의 치수와 곡선 번호를 풀지 못하면 글자를 두고 0 이라 하지 않는다" % kw, b[1] == b[3] == "&nope" and "시편 치수" not in run.why(kw) and "894" not in run.why(kw), (b, run.why(kw)))
     for n, want in ((5, 5), (6, 5), (8, 5)):
         rc, r, c = one(O, f10(1, "1.0E-09", 0.49, n), f10(1.0, 1.0, 1.0, 5, 1))
         check("%s077_O 의 항 %d 개 — starter 는 여섯 쌍부터 곡선과 딴판인 상수를 낸다(재 봄)" % ("★" if n > 5 else "", n), r[0][3] == want and ("N 5" in run.why(O)) == (n > 5), (r, run.why(O)))
+    check("성한 077_O 는 글자 그대로 — DATA 1 은 고칠 것이 없다", one(O, f10(1, "1.0E-09", 0.49, 5), f10(1.0, 1.0, 1.0, 5, 1))[1][1][4] == 1 and "DATA" not in run.why(O), run.why(O))
+    check("077_H 의 N 은 건드리지 않는다", one(H, f10(1, "1.0E-09", 0.49, 6), f10(1.0, 1.0, 1.0, 5))[1][0][3] == 6 and "N 5" not in run.why(H), run.why(H))
     rc, r, c = one(H, f10(1, "1.0E-09", 0.49, 1), f10(1.0, 1.0, 1.0, 5, 1.0))
     check("★077_H 의 DATA 는 0(단축)뿐이다 — 1 이면 starter 가 다른 식을 맞춘다", r[1][4] == 0 and "DATA" in run.why(H), (r, run.why(H)))
     for data in (2.0, 3.0):
@@ -2015,6 +2034,10 @@ def rubbers(run):
     check("★077_O 의 N -1(온도 곡선)은 받지 못한다", rc == 1 and o is None and "N -1" in rep["error"], (rc, rep.get("error")))
     rc, o, rep = run(base + [H, f10(1, "1.0E-09", 0.49, 0), f10(5, 5, 0, 0, 0, 0, 1.0)])
     check("★077_H 의 THERML — 상수 칸이 곡선 번호다. starter 는 번호를 상수로 읽는다", rc == 1 and o is None and "THERML" in rep["error"], (rc, rep.get("error")))
+    rc, o, rep = run(base + [H, f10(1, "1.0E-09", -0.49, 0), f10(0.0), f10(5, 5, 0, 0, 0, 0, 1.0)])
+    check("★PR 이 음수면 THERML 은 셋째 줄에 있다", rc == 1 and o is None and "THERML" in rep["error"], (rc, rep.get("error")))
+    rc, r, c = one(O, f10(1, "1.0E-09", 0.49, 0), f10(*[7.0] * 8), f10(*[1.0] * 8))
+    check("077_O 의 여덟 항 상수 — MU4 · MU5 · MU7 을 LCID1 · DATA · THERML 로 읽지 않는다", rc == 3 and run.cls(O) == "approx" and r[1] == [7.0] * 8, (rc, r))
 
     # 077 — PR < 0 의 둘째 줄 · 점성 · 이완 곡선
     pairs = {O: [f10(0.63, 0.0012), f10(1.3, 5.0)], H: [f10(0.5, 0.1)]}
@@ -2022,6 +2045,9 @@ def rubbers(run):
         rc, r, c = one(kw, f10(1, "1.0E-09", -0.4995, 0), f10(9, 0, 0, 0, 0, 0.01), *k)
         check("★%s 의 음수 PR — 양수로 적고 둘째 줄을 뺀다(077_H 는 0.495 로 읽힌다)" % kw, len(r) == 1 + len(k) and r[0][2] == 0.4995 and r[1][0] in (0.63, 0.5), r)
         check("★뺀 줄의 칸을 말한다 · 덱 결함이라 하지 않는다", run.cls(kw) == "dropped" and "TBHYS 9" in run.why(kw) and "D1 0.01" in run.why(kw) and "덱 결함" not in run.why(kw), run.why(kw))
+        check("D1 이 있으면 부피 탄성 계수를 PR 로 셈한다고 말한다", "D1 대신 PR" in run.why(kw), run.why(kw))
+        rc, r, c = one(kw, f10(1, "1.0E-09", -0.4995, 0), f10(9, 0, 0, 0, 0, 0, 0.02), *k)
+        check("D1 이 없으면 그 말은 하지 않는다 · 둘째 줄의 D2 는 THERML 이 아니다", rc == 3 and "D2 0.02" in run.why(kw) and "D1 대신" not in run.why(kw), (rc, run.why(kw)))
         rc, r, c = one(kw, f10(1, "1.0E-09", -0.49, 0), f10(0.0), *k)
         check("둘째 줄이 비었으면 잃은 것이 없다", run.cls(kw) == "approx" and r[0][2] == 0.49 and len(r) == 1 + len(k), (r, run.why(kw)))
         rc, r, c = one(kw, f10(1, "1.0E-09", 0.49, 0), *k)
@@ -2029,6 +2055,10 @@ def rubbers(run):
     for name, rows in (("상수", [f10(1, "1.0E-09", 0.49, 0)] + pairs[O]), ("시험 곡선", [f10(1, "1.0E-09", 0.49, 2), f10(1.0, 1.0, 1.0, 5, 1)]), ("음수 PR", [f10(1, "1.0E-09", -0.49, 0), f10(0.0)] + pairs[O])):
         one(O, *rows, f10(0.0, 0.0), f10(2.0, 10.0))
         check("★077_O 의 점성 항은 읽히지 않는다(%s)" % name, run.cls(O) == "dropped" and "Gi 2" in run.why(O), run.why(O))
+    one(O, f10(1, "1.0E-09", 0.49, 2), f10(1.0, 1.0, 1.0, 5, 1), f10(3.0, 10.0))
+    check("★시험 곡선 바로 뒤의 점성 항도", run.cls(O) == "dropped" and "Gi 3" in run.why(O), run.why(O))
+    one(H, f10(1, "1.0E-09", 0.49, 0), *pairs[H], f10(2.0, 10.0), f10(1.0, 5.0, 0.0, 0.0, 1))
+    check("077_H 의 VFLAG 는 첫 점성 줄에서만 읽는다", run.cls(H) == "approx" and "VFLAG" not in run.why(H), run.why(H))
     rc, r, c = one(H, f10(1, "1.0E-09", 0.49, 0), *pairs[H], f10(2.0, 10.0, 0.0, 0.0, 0.0))
     one(O, f10(1, "1.0E-09", 0.49, 0), *pairs[O], f10(0.0, 10.0))
     one_o = run.cls(O) == "approx" and "BETAi" not in run.why(O)
@@ -2041,6 +2071,8 @@ def rubbers(run):
     for kw in (O, H):
         rc, r, c = one(kw, f10(1, "1.0E-09", 0.49, 2), f10(1.0, 1.0, 1.0, 5, 0.0, 5, 0.1))
         check("★%s 의 이완 곡선(LCID2)은 읽히지 않는다" % kw, run.cls(kw) == "dropped" and "LCID2 5" in run.why(kw), run.why(kw))
+    one(H, f10(1, "1.0E-09", 0.49, 2), f10(0.0, 0.0, 0.0, 5))
+    check("시험 곡선으로 준 077_H 의 치수를 C10 · C01 로 읽지 않는다", run.cls(H) == "approx" and "C10" not in run.why(H), run.why(H))
     one(H, f10(1, "1.0E-09", 0.49, 0), f10(0.2, -0.2, 0.0, 0.5))
     check("★077_H 의 C10 + C01 이 0 이면 말한다 — 강성이 수가 아닌 값(NaN)이 되는데 오류가 없다", run.cls(H) == "dropped" and "C10" in run.why(H) and "덱 결함" in run.why(H), run.why(H))
     rc, o, _ = run(base + [O + "_TITLE", "seal", "1,1.0E-09,-.49,0", "9", "0.63", "1.3"])
@@ -2066,17 +2098,28 @@ def rubbers(run):
 
     one(S, f10(1, "1.0E-09", 2000.0), f10(1.0, 1.0, 1.0, 5), f10("&nope", 0.1, 5.0), deck=base + UNSOLVED)
     check("되돌림 곡선의 번호를 풀지 못하면 HU 를 말하지 않는다", "HU" not in run.why(S), run.why(S))
+    for kw, tail in ((S, [f10(0.0)]), (D, [f10(5)])):
+        for km, told in ((2000.0, False), (0.5, True)):
+            one(kw, f10(1, "1.0E-09", km), f10(1.0, 1.0, 1.0, 5), *tail)
+            check("%s%s 의 KM %g — 곡선에 견줘 작으면 starter 가 올린다(경고 3109)" % ("★" if told and kw == D else "", kw, km), ("3109" in run.why(kw)) == told, run.why(kw))
+    one(D, f10(1, "1.0E-09", 2000.0), f10(1.0, 1.0, 1.0, 5, 0.0, 0.0, 0.0, 0.2), f10(0, 0.1, 0.0))
+    check("183 의 줄을 181 의 칸(PR · HU)으로 읽지 않는다", "PR" not in run.why(D) and "HU" not in run.why(D), run.why(D))
+    for visco, flag, told in ((1.0, 1, True), (1.0, 0, False), (0.0, 1, False)):
+        one(S, f10(1, "1.0E-09", 2000.0), f10(1.0, 1.0, 1.0, 5), f10(0, 0, 0, 0.1, visco), f10(2.0, 10.0, flag))
+        check("%s181 의 VFLAG %d(VISCO %g) — 읽히지 않는다 · STOL 도" % ("★" if told else "", flag, visco), ("VFLAG 1" in run.why(S)) == told == (run.cls(S) == "dropped") and "STOL 0.1" in run.why(S), run.why(S))
 
     # 177 · 073
     HF, VF = "*MAT_HILL_FOAM", "*MAT_LOW_DENSITY_VISCOUS_FOAM"
     for name, c, b, word in (("C 가 모두 0", (0.0,), (2.0,), "559"), ("B 가 0 인 항", (1.0,), (0.0,), "지수"), ("C · B 의 합이 음수", (1.0, -3.0), (2.0, 1.0), "846"), ("성한 짝", (1.0,), (2.0,), None), ("둘 다 음수", (-1.0,), (-2.0,), None)):
         one(HF, f10(1, "1.0E-10", 10.0, 0.3), f10(*c), f10(*b))
         check("%s177 의 %s — %s" % ("★" if word else "", name, "멈추거나 죽는다고 말한다" if word else "말할 것이 없다"), (word in run.why(HF) and "덱 결함" in run.why(HF)) if word else run.cls(HF) == "approx" and "덱 결함" not in run.why(HF), run.why(HF))
+    one(HF, f10(1, "1.0E-10", -10.0, 0.3), f10(0.0), f10(2.0))
+    check("177 에는 077 처럼 음수로 줄이 느는 칸이 없다", "559" in run.why(HF), run.why(HF))
     one(HF, f10(1, "1.0E-10", 10.0, 0.3, 0.1, 0, 0, 5), f10(1.0), f10(2.0), f10(1.5, 2.5))
     check("★177 의 읽지 않는 칸", all(x in run.why(HF) for x in ("MU 0.1", "LCSR 5", "R 1.5", "M 2.5")), run.why(HF))
     curve = ["*DEFINE_CURVE", f10(8), "%20g%20g" % (0, 0), "%20g%20g" % (0.5, 9)]
-    for name, beta, told in (("0", 0.0, True), ("적은", 10.0, False)):
-        one(VF, f10(1, "5.0E-11", 30.0, 8), f10(1.0), f10(1.0, 10.0), f10(1.0, beta), deck=base + curve)
+    for name, g, beta, told in (("0", 1.0, 0.0, True), ("적은", 1.0, 10.0, False), ("0 이고 크기(Gi)도 0", 0.0, 0.0, False)):
+        one(VF, f10(1, "5.0E-11", 30.0, 8), f10(1.0), f10(1.0, 10.0), f10(g, beta), deck=base + curve)
         check("%s073 의 감쇠 상수(BETAi)가 %s 항" % ("★" if told else "", name), ("2026" in run.why(VF) and "BETAi" in run.why(VF)) == told, run.why(VF))
     one(VF, f10(1, "5.0E-11", 30.0, 8, 2.0, 0.5, 0.1), f10(1.0, 1.0, 1.0, 500.0), f10(1.0, 10.0, 1.0), deck=base + curve)
     check("★073 의 읽지 않는 칸", all(x in run.why(VF) for x in ("TC 2", "BETA 0.1", "FAIL 1", "BVFLAG 1", "KCON 500", "REF 1")), run.why(VF))
