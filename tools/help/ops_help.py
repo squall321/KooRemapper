@@ -2649,6 +2649,7 @@ strict: false            # true = 근사 · 못 옮김이 하나라도 있으면
           "  보마다 적은 방향(_ORIENTATION)은 읽히고, 단면 치수 · 옮김(_THICKNESS · _SECTION · _PID · _OFFSET)은 읽히지 않아 approx 로 말한다.",
           "  마찰표(*DEFINE_FRICTION)는 접촉 하나에만 걸린다 — 표를 쓰는 다른 접촉에는 표의 기본값을 적는다. 파트마다의 마찰(FS -1)과 압력의 표(FS 2)는 마찰 없이 적고 말한다.",
           "  입자(*ELEMENT_SPH · *SECTION_SPH)는 남긴다 — 부피로 적은 질량은 밀도를 곱해 적는다. 입자에 쓸 수 없는 재질(*MAT_024 · 003 들)은 탄성으로 대신한다. *CONTROL_SPH 는 옮겨지지 않는다.",
+          "  입자는 *CONTACT_AUTOMATIC_NODES_TO_SURFACE 의 절점 쪽과 묶음에서만 닿는다 — 한 쪽이 입자뿐인 다른 접촉은 빼고, 섞인 것은 두고 말한다.",
           "  *MAT_ADD_EROSION 의 제외 번호(EXCL)를 적은 칸은 비운다(그대로면 그 번호가 파손값이 된다). 곡선으로 준 SIGP1 · LCFLD · ENGCRT 는 옮겨지지 않아 dropped 로 말한다.",
           "  손상 모형(IDAM)을 함께 쓰고 NCS 가 1 이하면 카드 1 · 2 의 파손값도 읽히지 않아 dropped 로 말한다.",
           "★풀지 못하는 해석(2026-12-22 · 사용자 결정) — 암시(정적 · 동적) · 고유치 · 열 덱을 OpenRadioss 로, 명시 덱을 ANSYS 로 내면 메시 · 재질 · 구속 · 접촉은",

@@ -930,6 +930,32 @@ void OrWriter::particles(Ledger& led) {
                 setCell(b, c.line, 4, "0");
                 led.mark(static_cast<int>(b), Cls::Exact, "입자 파트 " + std::to_string(idOf(f, 0)) + " 의 HGID 를 0 으로 적었다 — 입자에는 모래시계가 없고, starter 는 그 계수를 다듬기 길이로 읽는다");
             }
+    // 접촉 — 입자는 …NODES_TO_SURFACE 의 절점 쪽(SURFA)과 묶음에서만 닿는다. 다른 접촉은 입자를 말없이 지나가고, 입자만 든 면은 starter 를 멈추기도 한다(오류 2087 · 760 — 엔진으로 재 봄)
+    const auto live = [&](int pid) { return sph_.count(pid) && !gone_.count(pid); };
+    enum : int { None, Whole, Named, Only };           // 한 쪽에 입자가 — 없다 · 온 모델이라 든다 · 적은 파트에 섞여 있다 · 입자뿐이다
+    const auto side = [&](int type, int id) -> int {
+        if (type == 3 && id > 0) return live(id) ? Only : None;
+        if (type != 5 && type != 6 && !(type == 2 && id > 0) && !(id == 0 && type != 4)) return None;
+        const Set* s = type == 5 || id == 0 ? nullptr : modelSet(Set::Kind::Part, id);
+        if (type == 2 && id > 0) {
+            if (!s) return None;
+            const size_t n = static_cast<size_t>(std::count_if(s->ids.begin(), s->ids.end(), live));
+            return !n ? None : n == s->ids.size() ? Only : Named;
+        }
+        return std::any_of(sph_.begin(), sph_.end(), [&](int p) { return live(p) && !(s && std::binary_search(s->ids.begin(), s->ids.end(), p)); }) ? Whole : None;
+    };
+    for (size_t b = 0; b < out_.size() && !sph_.empty(); ++b) {
+        const std::string kw = out_[b].keep && starts(B(b).keyword, "*CONTACT_") ? deckscan::upper(deckscan::trim(lineNow(b, B(b).begin))) : std::string();
+        if (kw.empty() || starts(kw, "*CONTACT_TIED")) continue;
+        const auto c = contactOf(b, false);
+        if (c.empty()) continue;
+        const bool single = kw.find("SINGLE_SURFACE") != std::string::npos || kw.find("_GENERAL") != std::string::npos, nodes = kw.find("NODES_TO_SURFACE") != std::string::npos;
+        const int a = nodes ? None : side(c[0].sstyp, c[0].ssid), z = single || c[0].msid <= 0 ? None : side(c[0].mstyp, c[0].msid), most = nodes && z != Only ? None : std::max(a, z);
+        if (most == None) continue;
+        const std::string how = " — 입자는 *CONTACT_AUTOMATIC_NODES_TO_SURFACE 의 절점 쪽(SURFA)에 적어야 닿는다";
+        led.mark(static_cast<int>(b), most == Whole ? Cls::Approx : Cls::Dropped, most == Only ? "한 쪽이 입자뿐이라 접촉을 뺐다" + how : "이 접촉에 든 입자는 닿지 않는다" + how);
+        if (most == Only) leaveOut(b, "one side is only particles");
+    }
 }
 
 // 마찰표 — 변환기는 FS −2 인 접촉 하나에만 표를 건다(표를 훑는 자리가 접촉마다 처음으로 돌아가지 않는다 — convertcontacts.cxx:354-376 · 재 봄). 나머지는 −2 를 마찰계수로
