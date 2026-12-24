@@ -13,6 +13,6 @@
 - [x] `assemble` 의 `contact` `create` 가 `pids` 를 다 쓴다(X-7) · `assemble` 의 battery 경고 둘(R-5)
 - [x] 단위 345 · 전체 회귀 347 · 백엔드(알려진 환경 실패 여덟뿐) · MCP 계약 40 — 바이너리 `15ff0c89`(코드 bd496e7e)
 - [x] mode × phase × 종류 × 사슬 62 조합을 `cf8ec376` 과 대조 — 온도 곡선과 부푸는 phase 2 의 열 해석 카드만 바뀐다
-- [ ] pyKooCAE 의 v147 굽기가 끝났다는 알림(그 전에는 `build/linux/bin` 을 바꾸지 않는다)
-- [ ] 호환 빌드 · dev · 스모크 · Drive
-- [ ] cae00 문서 §1-30 · 알림
+- [x] pyKooCAE 의 v147 — 그쪽이 `cf8ec376` 의 고정 사본으로 굽고 판정하게 바꿔 기다리지 않고 올렸다. 굽기가 끝났다는 알림까지 `scripts/stage-to-appt313.sh` 는 돌리지 않는다
+- [x] 호환 빌드 · dev · 스모크 여섯 · Drive `dist-20261224-185656Z`(코드 6dcbcc85 · 바이너리 15ff0c89 · 도구 141 · 마이그레이션 없음)
+- [x] cae00 문서 §1-30 · 알림(포털 · StepForge · pyKooCAE · SmartTwinMCP)
