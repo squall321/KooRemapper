@@ -904,7 +904,8 @@ void OrWriter::particles(Ledger& led) {
             const bool volume = named || given < 0;
             const double mass = volume ? std::fabs(given) * (k ? k->ro : 0) : given;
             const std::string id = std::to_string(pid);
-            const std::string why = p == m_.parts.end() || p->second.block < 0 ? "*PART " + id + " 가 덱에 없는 입자" : !sph_.count(pid) || gone_.count(pid) ? "파트 " + id + " 의 섹션이 *SECTION_SPH 로 남지 않는 입자"
+            const std::string why = p == m_.parts.end() || p->second.block < 0 ? "*PART " + id + " 가 덱에 없는 입자" : !sph_.count(pid) ? "파트 " + id + " 의 섹션이 *SECTION_SPH 로 남지 않는 입자"
+                                  : gone_.count(pid) ? "재질이나 섹션이 옮겨지지 않아 파트 " + id + " 이 빠져 쓸 수 없는 입자"
                                   : !m_.node(idOf(f, 0)) ? std::string("절점이 덱에 없는 입자") : mass <= 0 ? std::string("질량(MASS)이 없는 입자") : std::string();
             if (!why.empty()) { cutLines(b, {j}); ++lost[why]; continue; }
             bool ok = true, rounded = false;

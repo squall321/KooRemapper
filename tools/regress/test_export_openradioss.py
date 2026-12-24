@@ -1919,6 +1919,8 @@ def particles(run):
         check("★%s — 없는 입자는 그 줄만 뺀다(starter 가 멈추거나 다른 파트에 붙인다)" % name, o is not None and o.of(E) == [two] and run.cls(E) == "dropped" and word in run.why(E), (o and o.of(E), run.why(E)))
     rc, o = one(two, (8, 1.2, 0.2, 2.0), sname=P + "_INTERACTION")
     check("★섹션을 옮기지 못하면 입자도 파트도 뺀다", o is not None and not o.of(E) and len(o.of("*PART")) == 1 and run.cls(E) == "dropped", (o and o.keys(), run.why(E)))
+    rc, o = one(two, part=(8, 8, 99))
+    check("★재질이 덱에 없는 파트의 입자도 뺀다 — 까닭은 섹션이 아니라 파트다", o is not None and not o.of(E) and len(o.of("*PART")) == 1 and run.cls(E) == "dropped" and "파트 8 이 빠져" in run.why(E), (o and o.keys(), run.why(E)))
     # 재질
     M24 = "*MAT_PIECEWISE_LINEAR_PLASTICITY"
     rc, o = one(two, mat=(M24, f10(9, "7.85E-09", 2.1e5, 0.3, 300.0), f10(0.0), f10(0.0), f10(0.0)))
