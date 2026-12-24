@@ -1289,6 +1289,9 @@ def unread(run):
         check("★%s 재질의 원형 관 — 단면값으로 적은 ELFORM 2 보" % name, head[1] == 2 and all(abs(x - y) < 1e-4 * y for x, y in zip(dims, (a, i, i, 2 * i))) and dims[4:6] == [0, 0] and run.cls(SB) == "approx" and "NSLOC" in run.why(SB), (o.of(SB), run.why(SB)))
     rc, o, _ = run(BASE + bar(1, (1.0, 2, 1.0), (4.0, 4.0, 3.0, 3.0), 5, lpm))
     check("★곡선 항복을 쓸 수 있는 재질의 원형 관 — 속이 찬 봉이 된다고 말하고 dropped", cells(o.of(SB)[0][0])[1] == "1" and run.cls(SB) == "dropped" and "속이 찬 봉" in run.why(SB) and "2.29" in run.why(SB), run.why(SB))
+    for name, ef, inner in (("안지름이 바깥지름과 같은", 1, 4.0), ("안지름이 더 큰", 1, 5.0), ("안지름이 바깥지름과 같은 점용접", 9, 4.0)):
+        rc, o, _ = run(BASE + bar(ef, (1.0, 2, 1.0), (4.0, 4.0, inner, inner)))
+        check("★%s 관 — 단면적 0 을 적지 않고 그대로 두며 말한다" % name, o.of(SB)[0][1] == f10(4.0, 4.0, inner, inner) and cells(o.of(SB)[0][0])[1] == "1" and run.cls(SB) == "dropped" and "단면적이 0" in run.why(SB) and "inf" not in run.why(SB), (o.of(SB), run.why(SB)))
     rc, o, _ = run(BASE + bar(1, (1.0, 2, 1.0), (4.0, 4.0), 5, lpm))
     check("속이 찬 원형 보는 그대로", o.of(SB) == [[f10(4, 1, 1.0, 2, 1.0), f10(4.0, 4.0)]] and run.cls(SB) == "approx" and "봉" not in run.why(SB), run.why(SB))
     for ef, one, two_, say, quiet in ((1, (1.0, 2, 0, 0, 5.0), (1.0, 1.0, 1.0, 1.0, 1.0, -1.0), ("NSM", "NSLOC 1", "NTLOC -1"), ("SA", "STRESS")), (2, (1.0, 2, 0, 1, 5.0), (1.0, 0.1, 0.2, 0.3, 0.8, 0.05), ("NSM", "SA 0.8", "IST 0.05"), ("NSLOC", "SCOOR")),

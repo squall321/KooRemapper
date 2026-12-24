@@ -211,6 +211,7 @@ void OrWriter::beamSection(size_t b, size_t card1, size_t card2, Ledger& led) {
     }
     if (s != s1) for (const size_t k : {0, 1}) setCell(b, card2, k, newnoderefs::realField(s, w));
     if (q <= 0) return;
+    if (q >= s) return led.mark(bi, Cls::Dropped, "원형 관의 안지름(TT1 " + real(q) + ")이 바깥지름(TS1 " + real(s) + ")보다 작지 않아 단면적이 0 이하다 — 덱의 값을 그대로 두며 starter 는 안지름을 읽지 않아 속이 찬 봉이 된다");
     // 관 — 단면값으로 적는 보(ELFORM 2 → /PROP/TYPE3)로. 곡선으로 항복을 준 재질은 그 보에 쓸 수 없다(오류 3047 — 재 봄)
     bool plain = true;
     for (const auto& [pid, p] : m_.parts) {
