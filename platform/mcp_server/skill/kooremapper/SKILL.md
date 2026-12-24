@@ -17,13 +17,16 @@ LS-DYNA `.k` 파일을 다루는 KooRemapper 플랫폼을 Claude에서 사용하
 1. **무엇을 할지 정한다** — `list_operations()` 로 전체 op 요약을 본다.
    원하는 op를 고르면 `describe_operation(op)` 로 **args_schema**(인자 JSON Schema),
    입출력, 예제 args를 확인한다. **args는 반드시 이 스키마를 따른다.**
-2. **세션 준비** — 기존 세션은 `list_sessions()`, 없으면 `create_session(name)`.
+2. **세션 준비** — 기존 세션은 `list_sessions(q="이름")`(행의 `main_deck` 으로 어느 덱인지 가린다), 없으면 `create_session(name)`.
 3. **파일 업로드** — `upload_kfile(session_id, filename, content)`.
    업로드 즉시 백엔드가 `info`로 노드/요소/파트/bbox/`*INCLUDE`를 파싱한다.
    "이 파일 안에 뭐가 있나"는 `list_session_files(session_id)` 또는 `inspect_file(...)`.
    덱이 `*INCLUDE` 로 나뉘어 있으면 인클루드 파일도 올린다(하위 폴더면 `filename="sub/part.k"`). 순서는
    상관없다 — 인클루드가 나중에 들어오면 그것을 가리키는 덱의 meta 를 다시 잰다. 빠진 것은
    `session_includes(session_id)` 로 본다 — 빠진 채로는 `run_operation` 이 422 로 막는다.
+   수십 KB 를 넘는 덱은 대화로 나르지 않는다 — `deck_upload_instructions(files=[...])` 가 주는 curl 명령을 파일이 있는 곳에서 돌린다.
+   다른 도구(부품 앱 등)로 고친 덱이면 새 세션에 올리고 `create_session(name, derived_from={"session_id": 원본, "app": ...})` 로 출처를
+   적은 뒤, `compare_decks(session_id)` 로 원본과 견준다(`verdict` 가 broken 이면 넘기지 말고 `checks` 의 줄부터 고친다).
 4. **실행** — `run_operation(session_id, op, args)` → `job_id`.
    - 파일 인자(예: bent_mesh, flat_mesh, model)는 **세션 내 파일명**을 그대로 쓴다.
    - YAML 계열 op는 args가 곧 설정 키다. `config_style: "freeform"` op는

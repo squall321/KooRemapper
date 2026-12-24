@@ -47,7 +47,8 @@ DB는 **Apptainer + PostgreSQL**(로컬). 자세한 설계는 상위 [`KOOREMAPP
    ```
    `session_id` 와 `app` 만 필수다. 보낸 사람이 볼 수 없는 원본이면 422.
 4. `POST /sessions/{id}/files` 에 주 덱과 인클루드를 **한 요청으로** 올린다(파일 이름은 상대 경로 그대로). 그러면 올리는 차례가 상관없다.
-5. `POST /deck-compare` 에 `{"b": {"session_id": "<새 세션>"}}` 만 보내면 원본과 견준다. `verdict` 가 broken 이면 덱이 깨졌다. check 면
+   주 덱의 이름은 원본과 같게 둔다. 참고용 덱(펼친 형상 등)까지 올려 주 덱 후보가 여럿이 되면, 견줄 때 원본과 이름이 같은 덱을 고른다.
+5. `POST /deck-compare` 에 `{"b": {"session_id": "<새 세션>"}}` 만 보내면 원본과 견준다. `verdict` 가 broken 이면 덱이 온전하지 않다(빠진 파일 · 겹친 번호 …). check 면
    `checks[]` 의 줄마다 의도한 변경인지 본다. 질량 변화는 `replaced.mass` 에 있다.
 
 ## 1) 바이너리 공급 (빌드 연동)

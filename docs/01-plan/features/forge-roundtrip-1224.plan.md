@@ -40,13 +40,17 @@
 | `contact_side_empty` | warn | 접촉의 한쪽에 요소 있는 파트가 하나도 없다. 원본에는 있었다 |
 | `contact_lost` | warn | 두 덱에 다 있는 파트가 원본에서 맺던 묶기(tied)를 잃었다 |
 | `part_alone` | info | 새 파트에 접촉도 연결도 없다. 절점을 나눠 쓰면 정상이다 |
-| `density_unit` | warn | 새 재질의 밀도가 원본 재질들의 범위에서 30 배 넘게 벗어난다 |
-| `modulus_unit` | warn | 새 재질의 탄성계수가 원본 최댓값의 30 배를 넘는다 |
+| `density_unit` | warn | 새 재질의 밀도를 크기로 본 단위(ton/mm³ · kg/mm³ · g/mm³ · g/cm³ · kg/m³)가 원본에 없는 단위다 |
+| `modulus_unit` | warn | 탄성계수와 밀도로 셈한 음속이 30,000 m/s 를 넘는다 |
 | `out_of_place` | warn | 새 파트가 원본 전체 크기에서 대각선의 5% 넘게 벗어난다. 바꿔 넣은 부품이 옛 자리와 겹치지 않는다 |
 | `mass_shift` | warn | 바꿔 넣은 자리의 질량이 2 배를 넘거나 절반이 안 된다 |
 | `mass_unknown` | info | 질량을 못 잰 파트가 있다. 합계는 잰 것만이다 |
 | `empty_part` | info | 요소가 없는 `*PART` 가 남았다 |
 | `orphan_nodes` | info | 떠도는 절점이 늘었다 |
+| `source_changed` | warn | 덱을 가져간 뒤 원본 세션의 파일이 바뀌거나 없어졌다 |
+| `contacts_unknown` | info | 접촉 표가 없는 옛 메타라 접촉을 못 견줬다 |
+| `contact_unresolved` | info | 어느 파트인지 풀지 못한 접촉 면이 있다 |
+| `same_file` | info | 두 주 덱의 바이트가 같다 |
 
 ## 성공 기준
 
