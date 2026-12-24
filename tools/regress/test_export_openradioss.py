@@ -1368,6 +1368,8 @@ def named(run):
     for k, rows, want in ((HN, [f10(1, 99, 2), f10(98)], [f10(1, 0, 2)]), (HN + "_ID", [f10(99) + "a", f10(2) + "b"], [f10(2) + "b"]), (HS, [f10(99, 1)], [f10(0, 1)]), (HN, [f10(99)], None), (HS + "_ID", [f10(7) + "a"], None)):
         rc, o, _ = run(BASE + [k] + rows)
         check("★%s 의 없는 번호를 지운다(그대로면 오류 78 · 69) — %s" % (k, rows[0].split()), o.of(k) == ([want] if want else []) and run.cls(k) == "ignored" and "낸 파일에 없는" in run.why(k) and ("뺐다" in run.why(k)) == (not want), (o.of(k), run.why(k)))
+    rc, o, _ = run(BASE + [HN + "_ID", f10(1, 77)])
+    check("이름이 붙는 출력 절점 — 번호 뒤의 77 은 이름이다", o.of(HN + "_ID") == [[f10(1, 77)]] and "77" not in run.why(HN + "_ID"), run.why(HN + "_ID"))
 
 
 def scoped(run):
@@ -1803,6 +1805,7 @@ def beam_cards(run):
     got = one(E + "_THICKNESS_OFFSET", *rows)
     check("★옵션 카드의 값이 모두 0 이거나 비었으면 옮긴 것이다", got[1] == "exact", got)
     raw = open(os.path.join(run.root, "c%03d" % run.n, "x.k"), encoding="utf-8").read()
+    check("쉼표로 적은 0 도 값이 아니다", one(E + "_THICKNESS", a, "0.0,0.0,0.0,0.0")[1] == "exact" and one(E + "_THICKNESS", a, "2.0,2.0")[1] == "approx", run.why(E + "_THICKNESS"))
     check("★마지막 보의 옵션 카드는 비었어도 줄을 남긴다(없으면 starter 오류 100102)", "\n".join(rows) + "\n*" in raw, raw[-300:])
     rc, o, _ = run(BASE + ["*PART", "skin", f10(4, 4, 1), "*SECTION_SHELL", f10(4, 2), f10(1.0, 1.0, 1.0, 1.0), "*ELEMENT_SHELL_THICKNESS", el(9, 4, 1, 2, 3, 4), "", "", "", "*SET_NODE_LIST", f10(3), f10(1, 2)])
     check("★셸의 두께 카드도 — 그 뒤의 빈 줄은 뗀다", el(9, 4, 1, 2, 3, 4) + "\n\n*" in o.raw, o.raw[-300:])

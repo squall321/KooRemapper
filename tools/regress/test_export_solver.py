@@ -561,6 +561,12 @@ def section_b(binary, wd):
         check("B-4 ★%s — 10 자리 절점 번호%s" % (t, "를 그대로 쓴다" if big else "는 1 부터 다시 매기고 지도를 낸다"),
               ok and (ren == [] if big else ren == [[1999999901, 1, len(d.nodes)]] and kws(rep)["*NODE"]["approx"] == 1) and
               abs(volume(m, want[7][2]) - 1) < 1e-9, out)
+    d, want = zoo(eids=True)
+    d.order["*ELEMENT_SOLID"].append(solid(999999999, 1, d.add(HEX)))
+    write(os.path.join(wd, "d.k"), d.text(w=10))
+    for t in ("abaqus", "ansys"):
+        rc, out, m, rep = run(binary, wd, t)
+        check("B-5 %s — 요소 번호가 상한에 닿은 덱: 겹친 번호는 아래의 빈 번호를 받는다" % t, len(m.elems) == n + 1 and 999999999 in m.elems, (len(m.elems), out[-300:]))
 
 
 def section_c(binary, wd):
