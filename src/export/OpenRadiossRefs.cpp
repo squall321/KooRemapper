@@ -952,7 +952,7 @@ void OrWriter::particles(Ledger& led) {
         const auto c = contactOf(b, false);
         if (c.empty()) continue;
         const bool single = kw.find("SINGLE_SURFACE") != std::string::npos || kw.find("_GENERAL") != std::string::npos, nodes = kw.find("NODES_TO_SURFACE") != std::string::npos;
-        const int a = nodes ? None : side(c[0].sstyp, c[0].ssid), z = single || c[0].msid <= 0 ? None : side(c[0].mstyp, c[0].msid), most = nodes && z != Only ? None : std::max(a, z);
+        const int a = side(c[0].sstyp, c[0].ssid), z = single || c[0].msid <= 0 ? None : side(c[0].mstyp, c[0].msid), most = nodes && z != Only ? None : std::max(a, z);
         if (most == None) continue;
         const std::string how = " — 입자는 *CONTACT_AUTOMATIC_NODES_TO_SURFACE 의 절점 쪽(SURFA)에 적어야 닿는다";
         led.mark(static_cast<int>(b), most == Whole ? Cls::Approx : Cls::Dropped, most == Only ? "한 쪽이 입자뿐이라 접촉을 뺐다" + how : "이 접촉에 든 입자는 닿지 않는다" + how);
