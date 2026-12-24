@@ -516,7 +516,8 @@ operations:
           "  tet10 을 먼저 돌려 바로잡는다 · 사용자 결정 12-22) · 대상이 아닌 파트와 full(코너만 남긴다)은 [WARN] 한 줄",
           "4 절점 · 10 절점 사면체끼리 붙은 면도 찾는다(2026-12-04 — 면 열쇠가 셋째 절점 차례에 따라 갈려 「no inter-part faces found」 였다)",
           "★full 은 _ORTHO · _DOF 변형을 제 카드에서 절점 줄만 새 절점으로(2026-12-04 — A · D · NS 그대로). 전엔 맨 *ELEMENT_SOLID 로 다시 써",
-          "  재질 방향(A · D)을 글 없이 버렸다(rc 0)",
+          "  재질 방향(A · D)을 글 없이 버렸다(rc 0). 2차로 적힌 카드(덱의 10 · 20 절점 · 같은 실행의 convert · elform 이 올린 것)는 코너 여덟의 같은",
+          "  키워드로 나누고 덧카드를 둔다(2026-12-23 — 전엔 한 번에는 20 절점 카드 그대로 안 나뉘고, 두 걸음은 A · D · NS 를 버렸다 · 둘 다 rc 0)",
           "★full 의 페리다이나믹 섹션(2026-12-06 · 사용자 결정 G2) — 대상 파트가 대상 밖 파트와 *SECTION_SOLID 를 나눠 쓰면 대상 파트만 새 SECID 로",
           "  옮겨 그 번호를 *SECTION_SOLID_PERI 로 짓는다(원 섹션은 대상 밖 파트 몫으로 그대로). 전엔 원 섹션을 PERI 로 바꿔 대상 밖 파트도 갔다(rc 0)",
           "★full 의 PERI 바꿔치기(2026-12-06 · N3) — 그 SECID 의 묶음만 지운다(쌓인 다른 묶음 그대로 · _TITLE 이면 *SECTION_SOLID_PERI_TITLE 로 제목 그대로).",
@@ -1265,7 +1266,9 @@ materials:
           "match 만 적으면 재질(*MAT) 제목의 일부일치 — 파트 제목은 보지 않고(그것은 match_part) 글롭도 아니다. 한 재질에 여럿 맞으면 뒤에 적은 규칙이 이긴다",
           "match: \"*\"(all) 는 다른 규칙이 고르지 않은 재질에만 — 적은 차례와 상관없다(2026-12-23 · 사용자 결정 — 전엔 끝에 적은 * 가 앞에서 고른 재질의 "
           "카드 · mat_type · thermal 을 덮었다). match_part · mid 와 함께 적은 * 는 그 파트 · 그 번호의 규칙이다",
-          "match_part: *PART 제목 글롭 — 맞는 파트를 모두 새 MID 로 옮긴다(제목이 같은 파트들도 · 2026-12-23 — 전엔 그중 마지막 하나만)."
+          "★주 덱의 카드만 고친다 — 규칙에 맞는 재질 · 파트가 인클루드 파일에 있으면 두고 [WARN] 한 줄로 번호를 댄다(2026-12-23 — 전엔 match: \"*\" 도 말이",
+          "  없었다). 함께 바꾸려면 flatten_includes: true. mid · target_pid 로 고른 것이 인클루드에만 있으면 예전처럼 rc 1",
+          "match_part: *PART 제목 글롭 — 맞는 파트를 모두 새 MID 로 옮긴다(제목이 같은 파트들도 · 2026-12-23 — 전엔 그중 마지막 하나만). \"*A\" 는 A 로 끝나는 제목이다(전엔 「tape A」 와 안 맞았다)."
           " 제목이 빈 파트는 고르지 않고 [WARN] 한 줄로 PID 를 말한다",
           "  함께 적은 match 는 넣을 DB 재질의 이름이다 — DB 에 없는 이름이면 rc 1 · 출력 없음(2026-12-24 — 전엔 이름을 버리고 제목으로 자동 맞춤했다 · rc 0)",
           "  빈칸으로 나눈 토막마다 견준다(\"*E100* *CAM*\" 는 둘 다 품은 제목). 제목을 그대로 적은 것(\"Alu Frame\" · 대소문자 무시)도 맞는다",
@@ -1406,6 +1409,9 @@ material:
           "  refine · fillet · offset · extract_surface · bend/warpage deform · convert/elform(차수가 바뀔 때) · load · boundary · rbe · contact(면을 읽을 때),",
           "  맞닿았던 파트에 있어도 replace · restack · merge · disconnect(mefem 뒤 모든 모드 · czm 뒤 czm · mefem), 어디든 있으면 generate · strip *NODE.",
           "  그 밖(split · iga · update · battery · matswap · matdb · control …)은 두 걸음과 같다. 전엔 나누기 앞 연결을 읽어 rc 0 으로 다른 덱이었다",
+          "_ORTHO 의 재질 방향(A · D)도 쌓인다 — 옮기는 op 은 앞 op 이 돌린 값에서 이어 돌리고, 앞 op 이 쪼개거나 다시 짠 자식(refine · split · fillet ·",
+          "  restack · merge)도 부모의 지금 값을 받아 저마다 돈다. 뒤에 strip 이 와도 남는다(2026-12-23 — 전엔 strip 이 메시 카드를 지우면 돌린 값이 원문으로",
+          "  돌아갔고, 쪼갠 뒤에 옮기면 자식의 A · D 가 안 돌았다 · 둘 다 rc 0)",
           "절점 자리도 쌓인다 — 뒤 op 은 앞 op(squeeze · bend · indent · fillet · warpage deform · update)이 옮긴 자리를 읽는다(2026-12-05 · δ8a —",
           "  전엔 여러 op 이 주 덱 원 자리를 읽어 squeeze 둘을 이으면 첫 옮김이 사라졌고 fillet 뒤 split · refine · convert · disconnect · restack 이",
           "  새 절점을 옛 자리에 지었다 · rc 0). cnrb2solid 도 지금 자리로 볼트를 짓는다(2026-12-12 · δ8a M15 — 전엔 bend 뒤 옛 구멍 자리 · rc 0)",
@@ -1633,6 +1639,8 @@ contacts:
           "카드 순서는 매뉴얼대로(2026-10-23) — ID → MPP → Card 1·2·3 → Card 4(TIEBREAK · ERODING) · THRM 1 → 선택 카드 A~G. "
           "빈 줄도 카드 · 쉼표 줄은 자유 형식 · tiebreak 는 option(1 = 영구 고착, 2+ = 파손 — nfls · sfls 도) 필수",
           "카드 칸 값은 준 것만 쓰고(음수도 그대로) 반올림하지 않는다. 숫자로 못 읽는 값은 rc=1",
+          "  friction: -1 은 *PART_CONTACT 의 마찰 · -2 는 *DEFINE_FRICTION 표(표가 여럿이면 번호를 fd 에)다. assemble 의 contact 도 그대로 적는다",
+          "  (2026-12-23 — 전엔 assemble 이 음수를 모두 FS 0 으로 적었다 · rc 0)",
           "전체 자동: action: detect, scope: all, tolerance: 0.1, auto_create: true",
           "  exclude 만 적고 scope · include · slave · master 를 빼면 나머지 모든 파트끼리다 — assemble 과 같다(2026-12-23 — 전엔 접촉을 만들지 않고 rc 0)",
           "세트를 가리키는 면(SET_PART·SET_SEGMENT)은 정본 해석기로 푼다(2026-10-23) — convert · detect 의 skip_existing ·",
