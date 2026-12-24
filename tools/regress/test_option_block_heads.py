@@ -25,7 +25,7 @@ OPS = {
     "merge": "  - type: merge\n    target_pid: 1\n    direction: z\n",
     "restack": "  - type: restack\n    target_pid: 1\n    direction: z\n    layers:\n      - thickness: 1.0\n" + CARD % 80 + "      - thickness: 1.0\n" + CARD % 81,
     "disconnect full": "  - type: disconnect\n    mode: full\n    target_pid: 1\n",
-    "offset": "  - type: offset\n    source_pid: 1\n    offset_direction: z\n    thickness: 1.0\n    num_layers: 1\n    connection_mode: tied\n    material_card: |\n"
+    "offset": "  - type: offset\n    source_pid: 1\n    offset_direction: +z\n    thickness: 1.0\n    num_layers: 1\n    connection_mode: tied\n    material_card: |\n"
               "      *MAT_ELASTIC\n              90    1.0E-9    2000.0       0.3\n",
 }
 
