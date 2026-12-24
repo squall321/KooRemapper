@@ -1595,6 +1595,10 @@ def section_q(binary, wd):
                 o, rep = read(binary, wd, t, text + var % ("sf", 7.) + rows(kw, r))
                 w = why(rep, kw)
                 check("Q-2 ★%s — %s 의 %s 가 변수면 그 하중을 쓰지 않고 까닭을 말한다" % (t, kw, name), not o.force and card(rep, kw)["class"] == "dropped" and "&sf" in w and "변수를 값으로 풀지 않는다" in w and "모르는 변수" not in w, (o.force, w))
+    # 카드가 없는 산출과 같아지는 칸이라 아래의 쓸기로는 안 잡힌다
+    for t in BOTH:
+        w = why(read(binary, wd, t, fixed + static() + var % ("v", 1.) + rows("*CONTROL_IMPLICIT_AUTO", ("&v",)))[1], "*CONTROL_IMPLICIT_AUTO")
+        check("Q-5 %s — IAUTO 가 변수면 간격 고정으로 두었다고 말한다" % t, "IAUTO" in w and "두었다" in w, w)
     # 칸 쓸기 — 칸을 (정의가 있는) &변수나 글자로 바꾼 산출이, 그 칸을 비운 산출과 같으면서 값을 적은 산출 · 카드가 없는 산출과는 다르면 읽지 못한 칸을 기본값으로 적은 것이다
     n = 0
     for kw, (base, _allow) in CELLS.items():

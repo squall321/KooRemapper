@@ -1261,6 +1261,8 @@ def unread(run):
     two = ["*SET_NODE_LIST", f10(11), f10(1, 2)]
     rc, o, _ = run(BASE + two + [W + "_ID", f10(4) + "a", f10(99), face(-5.0), f10(5) + "b", f10(11), face(-9.0)])
     check("★둘 가운데 세트가 없는 벽만 ID 줄째 뺀다", o.of(W + "_ID") == [[f10(5) + "b", f10(11), face(-9.0)]] and "세트 99" in run.why(W + "_ID") and run.cls(W + "_ID") == "dropped", (o.of(W + "_ID"), run.why(W + "_ID")))
+    rc, o, _ = run(BASE + [W + "_ID", f10(4) + "a", f10(0), face(-5.0), f10(5) + "b", f10(0), face(-9.0), W + "_ID", f10(5) + "c", f10(0), face(-7.0)])
+    check("한 블록의 둘째 벽과 번호가 겹친 벽을 말한다", "강체 벽 5" in run.why(W + "_ID", 1), (run.why(W + "_ID"), run.why(W + "_ID", 1)))
     box = ["*DEFINE_BOX", f10(9, -1.0, 0.5, -1.0, 9.0, -1.0, 9.0), "*DEFINE_BOX", f10(8, 90.0, 91.0, 0.0, 1.0, 0.0, 1.0)]
     rc, o, _ = run(BASE + box + [W, f10(0), face(-5.0), f10(0, 0, 9), face(-9.0), f10(0, 0, 8), face(-7.0)])
     rows = o.of(W)[0]
@@ -1703,6 +1705,10 @@ def named_away(run):
                           ("없는 절점", f10(7, 2, 0.0, 0.0, 0.0, 2, 77), "절점 77"), ("길이 0", f10(7, 0), "벡터가 0")):
         got = one("*DEFINE_SD_ORIENTATION", r, extra=spring)
         check("★스프링 방향 %s 은 빼고 까닭을 말한다" % name, not got[1] and got[2] == "dropped" and word in got[3] and run.cls("*ELEMENT_DISCRETE") == "dropped" and "스프링의 방향이 사라" in run.why("*ELEMENT_DISCRETE"), got[:4])
+    far = ["*NODE", node(101, 0, -1, 0), node(102, 2, -1, 0), node(103, -1, 0, 0), node(104, -1, 2, 0)]
+    for pair, keep in (((101, 102), False), ((103, 104), False), ((101, 104), True), ((102, 101), True)):
+        got = one("*DEFINE_SD_ORIENTATION", f10(7, 2, 0.0, 0.0, 0.0, *pair), extra=spring + far)
+        check("★두 절점의 방향 %d → %d — 첫 절점이 starter 의 빈자리((0, -1, 0) · (-1, 0, 0))에 있을 때만 뺀다" % pair, bool(got[1]) == keep and got[2] == ("exact" if keep else "dropped") and (keep or "첫 절점" in got[3]), got[:4])
     got = one("*DEFINE_SD_ORIENTATION", f10(7, 0, 0.0, 1.0, 0.0), f10(8, 1, 0.0, 1.0, 0.0), extra=spring)
     check("★스프링 방향 여럿 — 읽히지 않는 줄만 뺀다", got[1] == [[f10(7, 0, 0.0, 1.0, 0.0)]] and got[2] == "dropped" and run.cls("*ELEMENT_DISCRETE") != "dropped", got[:4])
 
