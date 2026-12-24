@@ -248,6 +248,11 @@ def main():
         got = stresses(os.path.join(d, "o2")) if os.path.exists(os.path.join(d, "o2")) else {}
         check("★뒤집힌 요소는 응력을 적지 않고 나머지는 적는다(rc 0)", rc == 0 and set(got) == {1} and close(got[1], six(cauchy(U))), (rc, got))
         check("★뒤집힌 요소의 수 · 번호 · 까닭을 말한다", "Invalid elements: 1" in out and re.search("첫 요소 2: .*뒤집힌 요소", out), out[-500:])
+        shell = "*ELEMENT_SHELL\n%8d%8d%8d%8d%8d%8d\n" % (1, 1, 1, 2, 3, 4)
+        for n, src in (("r4.k", two), ("x4.k", flip)):
+            write(os.path.join(d, n), deck(src, conn).replace("*ELEMENT_SOLID\n%8d" % 1, shell + "*ELEMENT_SOLID\n%8d" % 100).replace("\n%8d%8d%8d" % (2, 1, 9), "\n%8d%8d%8d" % (101, 1, 9)))
+        rc, out = run(binary, d, "prestress", "r4.k", "x4.k", "o4")
+        check("셸이 섞인 덱 — 무효 둘 중 뒤집힌 솔리드 101 의 까닭을 말한다(셸이 가리지 않는다)", rc == 0 and "Invalid elements: 2" in out and re.search("첫 요소 101: .*뒤집힌 요소", out), out[-500:])
         write(os.path.join(d, "r3.k"), deck(P, [c]))
         write(os.path.join(d, "x3.k"), deck([(x, yy, -z) for x, yy, z in P], [c]))
         rc, out = run(binary, d, "prestress", "r3.k", "x3.k", "o3")

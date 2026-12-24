@@ -1462,8 +1462,7 @@ int runPrestress(const std::string& refFile, const std::string& defFile,
     console.keyValue("Valid elements", std::to_string(results.validElements));
     if (results.invalidElements > 0) {
         console.warning("Invalid elements: " + std::to_string(results.invalidElements));
-        for (const auto& er : results.elementResults)
-            if (!er.isValid) { console.info("  → 응력 · 변형률이 없는 첫 요소 " + std::to_string(er.elementId) + ": " + er.errorMessage); break; }
+        if (const auto* er = results.invalidToReport()) console.info("  → 응력 · 변형률이 없는 첫 요소 " + std::to_string(er->elementId) + ": " + er->errorMessage);
     }
 
     // ⚠ **유효 요소가 0이면 여기서 끊는다.** 예전엔 rc=0 으로 끝나며 요약을 찍고 **빈
@@ -1473,13 +1472,13 @@ int runPrestress(const std::string& refFile, const std::string& defFile,
     // "Unsupported element type" 으로 전부 무효 처리하므로, 그 덱은 애초에 이 op 의 대상이 아니다.
     // 성공처럼 생긴 실패를 내보내지 않는다.
     if (results.validElements == 0) {
-        for (const auto& er : results.elementResults)
-            if (er.errorMessage.find("det F") != std::string::npos) {   // 솔리드인데 뒤집혔다 — 「솔리드 전용」 은 까닭이 아니다
-                console.error("초기응력을 계산할 수 있는 요소가 하나도 없습니다(유효 0 / 무효 " + std::to_string(results.invalidElements) +
-                              ") — 요소 " + std::to_string(er.elementId) + ": " + er.errorMessage);
-                console.info("  → 두 메시를 `info` 로 보아 음수 부피(Negative Jacobian)가 있는 쪽을 바로 만든 뒤 다시 돌리세요.");
-                return 1;
-            }
+        const auto* er = results.invalidToReport();
+        if (er && er->errorMessage.find("det F") != std::string::npos) {   // 솔리드인데 뒤집혔다 — 「솔리드 전용」 은 까닭이 아니다
+            console.error("초기응력을 계산할 수 있는 요소가 하나도 없습니다(유효 0 / 무효 " + std::to_string(results.invalidElements) +
+                          ") — 요소 " + std::to_string(er->elementId) + ": " + er->errorMessage);
+            console.info("  → 두 메시를 `info` 로 보아 음수 부피(Negative Jacobian)가 있는 쪽을 바로 만든 뒤 다시 돌리세요.");
+            return 1;
+        }
         console.error("초기응력을 계산할 수 있는 요소가 하나도 없습니다(유효 0 / 무효 " +
                       std::to_string(results.invalidElements) + ") — `prestress` 는 솔리드 전용"
                       "입니다(*INITIAL_STRESS_SOLID). 셸만 있는 덱은 대상이 아닙니다.");

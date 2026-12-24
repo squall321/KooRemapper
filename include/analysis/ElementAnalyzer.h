@@ -79,6 +79,17 @@ struct MeshAnalysisResult {
         : minVonMisesStrain(0), maxVonMisesStrain(0), avgVonMisesStrain(0)
         , minVonMisesStress(0), maxVonMisesStress(0), avgVonMisesStress(0)
         , validElements(0), invalidElements(0), hasMaterial(false) {}
+
+    // 까닭을 말할 무효 요소 하나 — 뒤집힌 솔리드를 먼저 고른다(셸이 섞인 덱에서 셸이 가리지 않게). 없으면 nullptr
+    const ElementResult* invalidToReport() const {
+        const ElementResult* first = nullptr;
+        for (const auto& er : elementResults) {
+            if (er.isValid) continue;
+            if (er.errorMessage.find("det F") != std::string::npos) return &er;
+            if (!first) first = &er;
+        }
+        return first;
+    }
 };
 
 /**
