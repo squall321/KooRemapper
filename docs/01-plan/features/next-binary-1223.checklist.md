@@ -22,8 +22,10 @@
 - [ ] 고치다 새로 나온 것 — 접착 요소 식 · 셸의 `bend` · `ale` 2차 파트 등 여섯(next-relax-1223) · 열팽창 카드 · `merge` 푸아송비 등 여섯(next-format-1223) · `boundary` 의 `dofx` · `wrap` 의 `axis` · 응력 재질 종류 등 열(next-steps-1223)
 - [x] 내보내기의 적대적 검토(16건 — 말없이 틀림 일곱)
 - [ ] 그 16건 고침(가지 next-expfix-1223)
+- [x] 통합 뒤 새 부분의 검토 셋(단계 사이 · 새 곡선 번호와 이완 · 이웃의 중간절점)과 거기서 나온 이 판의 결함 고침
+- [ ] 내보내기 고침(next-expfix-1223)을 합친 뒤 그 부분의 검토
 - [ ] 말뭉치 대조(rc 가 바뀐 덱 · 산출이 바뀐 덱을 까닭별로)
 - [ ] 단위 · 전체 회귀(TetGen 켬 · 끔) · 백엔드 · 콘솔
-- [ ] `build/linux/bin/KooRemapper` 를 바꾸기 전에 pyKooCAE 에 알린다(Pre v145 가 그 파일을 가져간다)
+- [x] `build/linux/bin/KooRemapper` 를 바꿔도 된다는 답을 pyKooCAE 에서 받음(12-24 — v146 이 `5229ec13` 으로 끝났다. 이 판은 v147 몫)
 - [ ] 호환 빌드 · dev · 스모크 여섯 · Drive
 - [ ] cae00 문서 · 알림(포털 · StepForge · pyKooCAE · SmartTwinMCP)
