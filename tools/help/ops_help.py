@@ -2499,6 +2499,7 @@ strict: false            # true = 근사 · 못 옮김이 하나라도 있으면
           "  고쳐 적을 수 없는 것(보의 끝 풀림 · 닿으면 용접하는 벽 FRIC 2 · 3)은 카드를 두고 dropped 로, 뜻이 덜 큰 칸은 이름과 값을 approx 의 why 로 말한다.",
           "  회전 하중은 *LOAD_BODY_RZ 만 남긴다(엔진은 _RX · _RY 도 Z 축으로 돌린다). 스프링 방향은 두 절점(IOP 2) · 전역 X 에 수직이거나 +X 인 벡터만.",
           "  보마다 적은 방향(_ORIENTATION)은 읽히고, 단면 치수 · 옮김(_THICKNESS · _SECTION · _PID · _OFFSET)은 읽히지 않아 approx 로 말한다.",
+          "  마찰표(*DEFINE_FRICTION)는 접촉 하나에만 걸린다 — 표를 쓰는 다른 접촉에는 표의 기본값을 적는다. 파트마다의 마찰(FS -1)과 압력의 표(FS 2)는 마찰 없이 적고 말한다.",
           "★풀지 못하는 해석(2026-12-22 · 사용자 결정) — 암시(정적 · 동적) · 고유치 · 열 덱을 OpenRadioss 로, 명시 덱을 ANSYS 로 내면 메시 · 재질 · 구속 · 접촉은",
           "  옮기고 해석 설정과 끝 시각은 뺀다. 파일 머리와 보고 맨 앞(analysis.note)에 「이 대상은 이 해석 종류를 풀지 못한다. 모델만 옮겼다」 · rc 3",
           "  종류는 *CONTROL_TERMINATION · *CONTROL_IMPLICIT_GENERAL(IMFLAG) · _DYNAMICS · _EIGENVALUE · *CONTROL_SOLUTION 으로 읽는다(analysis.type).",

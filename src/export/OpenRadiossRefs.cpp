@@ -116,6 +116,11 @@ bool removes(const std::string& o) { return oneOf(o, {"DNODE", "DPART", "DBOX", 
 
 // ── 줄과 칸 ─────────────────────────────────────────────────────────────────
 
+bool pairOfSets(const std::vector<std::string>& f, int side) {      // *DEFINE_FRICTION 의 짝 — 그쪽(0 · 1)이 파트 세트인가(PTYPEi · PTYPEj)
+    const size_t k = 6 + static_cast<size_t>(side);
+    return k < f.size() && deckscan::upper(deckscan::trim(f[k])) == "PSET";
+}
+
 std::string rowOf(const std::vector<std::string>& f, int w) {
     std::string s;
     bool ok = true, rounded = false;
@@ -810,6 +815,7 @@ void OrWriter::refs(Ledger& led) {
                 std::vector<Card> cards;
                 if (paired) cards = cardsWithId(b);
                 else if (nodal || wall) cards = nodal ? nodalBodies(b) : walls(b);
+                else if (kw == "*DEFINE_FRICTION") { for (size_t r = 1; r < rows.size(); ++r) cards.push_back({rows[r], {rows[r]}}); }      // 첫 줄은 기본값, 그 뒤는 짝마다 한 줄
                 else
                     for (size_t i = 0; i < rows.size(); i += f.period ? static_cast<size_t>(f.period) : rows.size()) {
                         Card c;
@@ -826,6 +832,7 @@ void OrWriter::refs(Ledger& led) {
                     int id = idOf(v, static_cast<size_t>(f.col));
                     char k = f.kind;
                     if (k == 'g') k = idOf(v, 1) == 1 ? 'p' : idOf(v, 1) == 2 ? 'P' : idOf(v, 1) == 3 ? 'n' : 0;            // STYP — 1 파트 세트 · 2 파트 · 3 절점 세트
+                    if (k == 'y') k = pairOfSets(v, f.col) ? 'p' : 'P';                                       // PTYPE — PSET 이면 파트 세트
                     if (k == 'i') k = unread(cut(b, c.all[0]), 4) ? 0 : idOf(cut(b, c.all[0]), 4) == 1 ? 'n' : 'k';           // INID — ITYP 1 이면 절점 세트(Vol_I 54080)
                     if (k == 'n' && !id && nodal && !unread(v, static_cast<size_t>(f.col))) id = idOf(v, 0);                // NSID 0 은 PID 가 세트 번호다
                     if (k == 'v' || k == 'm') { const long long dof = std::llabs(intOf(v, 1)); k = dof != 4 && dof != 8 ? 0 : k == 'm' ? 'k' : k; }     // VID · M1 ~ M3 은 DOF 4 · 8 에만 쓴다
@@ -845,6 +852,7 @@ void OrWriter::refs(Ledger& led) {
                         break;
                     }
                     cutLines(b, c.all);
+                    if (f.kind == 'y' && starts(why, kDeckFault) && idOf(cut(b, rows[0]), 5) == 1) { led.mark(bi, Cls::Exact, why.substr(std::strlen(kDeckFault)) + " — 그 짝의 줄을 뺐다(ICNEP 1 이면 LS-DYNA 도 지나간다)"); continue; }
                     led.leave(bi, Cls::Dropped, why + " — 걸릴 데가 없는 줄이라 뺐다(그대로면 모델 전체에 걸리거나 starter 가 멈추거나 말없이 지나간다)", starts(kw, "*ELEMENT_") ? 1 : 0);
                 }
                 if (!out_[b].keep) break;
@@ -876,6 +884,66 @@ void OrWriter::refs(Ledger& led) {
         }
     for (const auto& [key, blocks] : defs)
         if (blocks.size() > 1) for (const int b : blocks) led.mark(b, Cls::Dropped, twice(names.at(key.first) + std::to_string(key.second)));
+}
+
+// 마찰표 — 변환기는 FS −2 인 접촉 하나에만 표를 건다(표를 훑는 자리가 접촉마다 처음으로 돌아가지 않는다 — convertcontacts.cxx:354-376 · 재 봄). 나머지는 −2 를 마찰계수로
+// 읽어 마찰이 말없이 사라지므로(엔진으로 재 봄) 표의 기본값을 접촉에 적는다. 파트마다의 마찰(−1)도 사라지고, 압력과 속도의 표(2)는 마찰계수 2 가 된다 — 마찰 없이 적고 말한다
+void OrWriter::frictions(Ledger& led) {
+    std::map<int, std::vector<size_t>> tables;         // 번호 → 덱의 마찰표(LS-DYNA 는 하나뿐이면 FD 를 보지 않는다)
+    size_t count = 0;
+    for (size_t b = 0; b < out_.size(); ++b) {
+        if (bareTitle(B(b).keyword) != "*DEFINE_FRICTION" || B(b).begin == B(b).end || B(b).empty) continue;
+        const auto rows = cardsOf(b);
+        tables[idOf(cut(b, rows[0]), 0)].push_back(b);
+        ++count;
+        for (size_t r = 1; r < rows.size() && out_[b].keep; ++r) {      // PSET 은 대문자 · 고정폭으로만 읽힌다(소문자는 파트로 읽어 오류 1590 · 쉼표는 오류 100104)
+            auto f = cut(b, rows[r]);
+            if (isCut(b, rows[r]) || (!pairOfSets(f, 0) && !pairOfSets(f, 1))) continue;
+            const bool comma = L()[rows[r]].find(',') != std::string::npos;
+            f.resize(8);
+            bool turn = comma;
+            for (const size_t k : {6, 7}) { const std::string t = deckscan::upper(deckscan::trim(f[k])); turn = turn || t != deckscan::trim(f[k]); f[k] = t; }
+            if (!turn) continue;
+            lineOf(b, rows[r]) = rowOf(f, width(b));
+            rewrites_.push_back(B(b).keyword + " 의 PSET 을 대문자 · 고정폭으로");
+        }
+    }
+    bool used = false;
+    for (size_t b = 0; b < out_.size(); ++b) {
+        if (!out_[b].keep || !starts(B(b).keyword, "*CONTACT_") || starts(deckscan::upper(deckscan::trim(lineNow(b, B(b).begin))), "*CONTACT_TIED")) continue;
+        const auto c = contactOf(b, true);
+        if (c.empty() || c[0].cardLine[1] < 0) continue;
+        const size_t line = B(b).begin + static_cast<size_t>(c[0].cardLine[1]);
+        std::string l = lineNow(b, line);
+        const int w = width(b);
+        const auto f = cardcut::cut(l, w).f;
+        const double fs = realOf(f, 0);
+        if (fs != -1 && fs != -2 && fs != 2) continue;
+        std::string why;
+        std::vector<std::string> now(3);               // FS · FD · DC
+        const int fd = idOf(f, 1);
+        const auto t = tables.size() == 1 ? tables.begin() : tables.find(fd);
+        if (fs == -1) why = "파트마다의 마찰(FS −1 — *PART_CONTACT)은 읽히지 않는다";
+        else if (fs == 2) why = "압력과 속도의 표(FS 2 · FD " + std::to_string(fd) + ")로 적은 마찰은 읽히지 않는다";
+        else if (tables.empty()) why = std::string(kDeckFault) + "FS −2 가 가리키는 마찰표(*DEFINE_FRICTION)가 덱에 없다";
+        else if (t == tables.end()) why = std::string(kDeckFault) + "FD 가 가리키는 마찰표 " + std::to_string(fd) + " 이 덱에 없다";
+        else if (!out_[t->second[0]].keep) why = "FS −2 가 가리키는 마찰표 " + std::to_string(t->first) + " 을 옮기지 못했다";
+        else {
+            const size_t q = t->second[0];
+            const auto rows = cardsOf(q);
+            const bool pairs = t->second.size() > 1 || std::any_of(rows.begin() + 1, rows.end(), [&](size_t r) { return !isCut(q, r); });
+            if (pairs && !used && t->second.size() == 1) { used = true; continue; }
+            const auto g = cut(q, rows[0]);
+            for (size_t k = 0; k < 3; ++k) now[k] = newnoderefs::realField(realOf(g, k + 1), w);
+            const std::string name = "마찰표 " + std::to_string(t->first);
+            if (pairs) led.mark(static_cast<int>(b), Cls::Dropped, name + " 의 파트 짝마다의 마찰은 옮기지 못했다 — starter 는 마찰표를 접촉 하나에만 건다. 표의 기본값(FS_D · FD_D · DC_D)을 접촉에 적었다");
+            else led.mark(static_cast<int>(b), Cls::Exact, name + " 에는 파트 짝이 없어 표의 값(FS_D · FD_D · DC_D)을 접촉에 적었다");
+        }
+        if (!why.empty()) led.mark(static_cast<int>(b), Cls::Dropped, why + " — 마찰 없이 적었다" + (fs == 2 ? "(그대로면 마찰계수가 2 가 된다)" : ""));
+        for (size_t k = 0; k < 3; ++k) l = kw_setField(l, static_cast<int>(k) * w, w, now[k].empty() ? "0.0" : now[k]);
+        lineOf(b, line) = l;
+        rewrites_.push_back(B(b).keyword + " 의 FS " + real(fs) + " 을 " + (now[0].empty() ? "마찰 없음" : "마찰표의 기본값") + "으로");
+    }
 }
 
 // 남기는 *DATABASE_HISTORY_NODE · _SOLID 의 번호가 낸 파일에 없으면 starter 가 멈춘다(오류 78 · 69 — 셸 · 보는 지나간다. 재 봄). 그 칸을 0 으로, ID 줄마다의 꼴은 줄째 뺀다

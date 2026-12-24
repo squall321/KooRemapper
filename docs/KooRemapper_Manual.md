@@ -9454,6 +9454,9 @@ UG = Abaqus Analysis User's Guide 2016, ER = ANSYS Element Reference 18.2, gmsh 
   - 보의 옵션 카드 가운데 방향 벡터(`_ORIENTATION`)는 읽힌다. 단면 치수(`_THICKNESS` · `_SECTION`) · 용접이 잇는 파트(`_PID`) · 축의 옮김(`_OFFSET`)은 읽히지 않는다 — 요소는 남기고, 0 이 아닌 값을 적은 보의
     수를 `approx` 로 말한다. 그런 보의 섹션에 단면 치수가 0 이면 starter 가 멈추므로(오류 2092) 섹션을 `dropped` 로 말한다. starter 가 이름을 모르는 겹친 옵션(`_OFFSET_ORIENTATION` · 옵션 셋에 `_ORIENTATION`)과
     `_WARPAGE` · `_SCALAR` · `_ELBOW` 는 요소째 뺀다.
+  - 마찰표(`*DEFINE_FRICTION`)는 그것을 쓰는 접촉(FS −2) 하나에만 걸린다 — starter 는 나머지 접촉의 −2 를 마찰계수로 읽어 마찰을 말없이 없앤다(2026-12-24, 미끄러지는 상자로 재 봄). 그래서 뒤의 접촉에는 표의
+    기본값(FS_D · FD_D · DC_D)을 적고 파트 짝마다의 마찰을 잃는다고 `dropped` 로 말한다. 짝이 없는 표는 값을 접촉에 적으면 같은 것이라 잃는 것이 없다. 없는 파트를 쓰는 짝은 그 줄만 뺀다. 파트마다의 마찰(FS −1)과
+    압력 · 속도의 표(FS 2)는 읽히지 않아 마찰 없이 적고 말한다.
   - 재질 · 섹션 · `*PART` 카드가 덱에 아예 없으면 파일은 쓰되 `dropped` 와 `target_detail.parts_without_material` · `parts_without_section` 으로 말한다 — starter 는
     그 파일에서 멈춘다.
 

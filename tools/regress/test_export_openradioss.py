@@ -1817,6 +1817,52 @@ def beam_cards(run):
         check("%s — starter 가 받지 않거나 뜻이 다른 보는 뺀다" % kw[1:], got[:2] == ([], "dropped"), got)
 
 
+def frictions(run):
+    print("W 마찰표 — 접촉 하나에만 걸리고 나머지 접촉의 마찰은 말없이 사라진다")
+    F, S, D = "*DEFINE_FRICTION", "*CONTACT_AUTOMATIC_SINGLE_SURFACE", "*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE"
+    head, pair = f10(3, 0.1, 0.05, 1.0), f10(1, 2, 0.3, 0.2)
+    T3, T7 = [F, head, pair], [F, f10(7, 0.4, 0.3), f10(1, 2, 0.6, 0.5)]
+    touch = lambda fs, fd=0, kw=S: [kw, f10(1, 2, 3, 3) if kw != S else f10(0, 0, 0, 0), f10(fs, fd), f10(1.0, 1.0)]
+    nums = lambda l: [float(x or 0) for x in (cells(l) + [""] * 3)[:3]]
+    def one(*cards, base=TWO, **k):
+        rc, o, _ = run(base + [l for c in cards for l in c], **k)
+        return rc, o
+    rows = lambda o, kw=S: [b[1] for b in o.of(kw)]
+    rc, o = one(touch(-2.0), T3)
+    check("★마찰표와 그것을 쓰는 접촉 하나 — 둘 다 그대로 둔다", o.of(F) == [T3[1:]] and rows(o) == [f10(-2.0, 0)] and run.cls(F) == "exact" and "마찰" not in run.why(S), (o.of(F), rows(o), run.cls(F), run.why(S)))
+    rc, o = one(touch(-2.0), touch(-2.0, kw=D), T3)
+    check("★표 하나를 접촉 둘이 쓴다 — 뒤의 접촉에는 표의 기본값을 적고 짝마다의 마찰을 잃는다고 말한다", rows(o) == [f10(-2.0, 0)] and nums(rows(o, D)[0]) == [0.1, 0.05, 1.0] and run.cls(D) == "dropped" and "마찰표 3" in run.why(D) and "마찰" not in run.why(S), (rows(o, D), run.why(D)))
+    rc, o = one(touch(-2.0), touch(-2.0, kw=D), [F, head])
+    check("★짝이 없는 마찰표 — 값을 두 접촉에 적는다(잃는 것이 없다)", nums(rows(o)[0]) == nums(rows(o, D)[0]) == [0.1, 0.05, 1.0] and run.cls(S) == run.cls(D) == "approx" and "마찰표 3" in run.why(S), (rows(o), run.why(S)))
+    rc, o = one(touch(-2.0, 7), touch(-2.0, 3, D), T3, T7)
+    check("★표가 둘 — 접촉은 FD 가 가리키는 표의 것을 받는다", rows(o) == [f10(-2.0, 7)] and nums(rows(o, D)[0]) == [0.1, 0.05, 1.0] and "마찰표 3" in run.why(D), (rows(o), rows(o, D), run.why(D)))
+    bad = [F, f10(7, "&none", 0.3), f10(1, 2, 0.6, 0.5)]
+    for name, cards, word in (("FD 가 가리키는 표가 없다", (touch(-2.0, 9), T3, T7), "마찰표 9"), ("표가 덱에 없다", (touch(-2.0),), "마찰표"), ("표를 옮기지 못했다", (touch(-2.0), bad), "마찰표 7"),
+                              ("가리키는 표를 옮기지 못했다 — 남은 표를 대신 쓰지 않는다", (touch(-2.0, 7), T3, bad), "마찰표 7"),
+                              ("파트마다의 마찰(-1)", (touch(-1.0),), "*PART_CONTACT"), ("압력 · 속도의 표(2)", (touch(2.0, 7),), "FS 2")):
+        rc, o = one(*cards)
+        check("★%s — 마찰 없이 적고 말한다" % name, nums(rows(o)[0]) == [0, 0, 0] and run.cls(S) == "dropped" and word in run.why(S), (rows(o), run.why(S)))
+    rc, o = one(touch(-2.0, kw="*CONTACT_TIED_SURFACE_TO_SURFACE"), touch(-2.0), T3)
+    check("묶음의 FS 는 마찰이 아니다 — 표는 벌점 접촉이 쓴다", rows(o, "*CONTACT_TIED_SURFACE_TO_SURFACE") == [f10(-2.0, 0)] and rows(o) == [f10(-2.0, 0)], (rows(o),))
+    # 짝의 줄
+    sets = ["*SET_PART_LIST", f10(4), f10(1), "*SET_PART_LIST", f10(5), f10(2)]
+    for name, h, line, cls in (("없는 파트", head, f10(1, 99, 0.3, 0.2), "dropped"), ("없는 파트 세트", head, f10(4, 99, 0.3, 0.2, 0.0, 0.0, "PSET", "PSET"), "dropped"), ("없는 파트(ICNEP 1 — LS-DYNA 도 지나간다)", f10(3, 0.1, 0.05, 1.0, 0.0, 1), f10(1, 99, 0.3, 0.2), "exact")):
+        rc, o = one(sets, touch(-2.0), [F, h, line, pair])
+        check("★%s 를 쓰는 짝은 그 줄만 뺀다(starter 오류 1590)" % name, o.of(F) == [[h, pair]] and run.cls(F) == cls and "99" in run.why(F), (o.of(F), run.cls(F), run.why(F)))
+    good = f10(4, 5, 0.3, 0.2, 0.0, 0.0, "PSET", "PSET")
+    rc, o = one(sets, touch(-2.0), [F, head, good])
+    check("★파트 세트의 짝은 그대로 둔다", o.of(F) == [[head, good]] and run.cls(F) == "exact", (o.of(F), run.why(F)))
+    for name, line in (("소문자로 적은", f10(4, 5, 0.3, 0.2, 0.0, 0.0, "pset", "pset")), ("쉼표로 적은", "4,5,0.3,0.2,0,0,PSET,PSET")):
+        rc, o = one(sets, touch(-2.0), [F, head, line])
+        check("★%s PSET — starter 가 읽는 꼴로 다시 적는다" % name, [cells(l) for l in first(o, F)[1:]] == [["4", "5", "0.3", "0.2", "0", "0", "PSET", "PSET"]] and "," not in first(o, F)[1] and run.cls(F) == "exact", o.of(F))
+    rc, o = one(touch(-2.0), [F, f10(3, 0.1, 0.05, 1.0, 9.0), f10(1, 2, 0.3, 0.2, 0.0, 8.0)])
+    check("★점성 마찰의 위 한계(VC)는 읽히지 않는다고 말한다", run.cls(F) == "approx" and "VC_D 9" in run.why(F) and "VC 8" in run.why(F), run.why(F))
+    rc, o = one(touch(-2.0), [F + "_TITLE", "steel on foam", head, pair])
+    check("★제목이 붙은 마찰표도", o.of(F + "_TITLE") == [["steel on foam", head, pair]] and run.cls(F + "_TITLE") == "exact", o.keys())
+    rc, o = one(longer(touch(-2.0) + touch(-2.0, kw=D) + T3), base=longer(TWO), head="*KEYWORD LONG=Y")
+    check("★LONG 덱의 접촉에도 제 칸에 적는다", [float(x) for x in cells(rows(o, D)[0], 20)[:3]] == [0.1, 0.05, 1.0], rows(o, D))
+
+
 def main():
     if len(sys.argv) != 2:
         print(__doc__)
@@ -1824,7 +1870,7 @@ def main():
     root = tempfile.mkdtemp(prefix="koorm_export_or_")
     try:
         run = Run(os.path.abspath(sys.argv[1]), root)
-        for f in (mesh, curve, rigid, contact, parts, laminate, substitutes, viscous, loads, refs, forms, variables, undefined, pointers, lost, unread, named, scoped, options, received, named_away, beam_cards, ledger):
+        for f in (mesh, curve, rigid, contact, parts, laminate, substitutes, viscous, loads, refs, forms, variables, undefined, pointers, lost, unread, named, scoped, options, received, named_away, beam_cards, frictions, ledger):
             f(run)
     finally:
         shutil.rmtree(root, ignore_errors=True)

@@ -1724,6 +1724,7 @@ std::string OrWriter::plan(Ledger& led) {
     definedAxes(led);
     misread(led);
     refs(led);
+    frictions(led);
     histories(led);
     localAxes(led);
     inertias(led);

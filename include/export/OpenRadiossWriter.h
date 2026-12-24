@@ -205,6 +205,7 @@ private:
     void refs(Ledger& led);
     void definedAxes(Ledger& led);
     void misread(Ledger& led);
+    void frictions(Ledger& led);
     void histories(Ledger& led);
     void localAxes(Ledger& led);
     void inertias(Ledger& led);

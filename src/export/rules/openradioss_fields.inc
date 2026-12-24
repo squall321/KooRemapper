@@ -110,6 +110,8 @@
 {"*DEFINE_ELEMENT_DEATH_*", 0, 2, "BOXID(상자에 들거나 나면 지우는 규칙이 빠진다)", 0, 1},
 {"*DEFINE_ELEMENT_DEATH_*", 0, 4, "IDGRP(묶음째 지우는 규칙이 빠진다)", 0, 1},
 {"*DEFINE_ELEMENT_DEATH_*", 0, 6, "PERCENT", 0, 1},
+{"*DEFINE_FRICTION", 0, 4, "VC_D", 0, 0},
+{"*DEFINE_FRICTION", 1, 5, "VC", 0, 1},
 {"*CONSTRAINED_INTERPOLATION", 0, 5, "IDNSW", 0, 0},
 {"*RIGIDWALL_PLANAR*", 0, 3, "OFFSET", 0, 0},
 {"*RIGIDWALL_PLANAR*", 0, 4, "BIRTH", 0, 0},

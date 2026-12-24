@@ -68,6 +68,7 @@
 {"*DEFINE_COORDINATE_NODES", Cls::Exact, "", "d2r convertsystems.cxx:99-189"},
 {"*DEFINE_COORDINATE_VECTOR", Cls::Exact, "", "d2r convertsystems.cxx:278-317"},
 {"*DEFINE_VECTOR", Cls::Exact, "", "d2r convertsystems.cxx:318-400"},
+{"*DEFINE_FRICTION", Cls::Exact, "", "d2r convertfrictions.cxx:49-200 · convertcontacts.cxx:339-389 · 잼(접촉 하나에만 걸린다 — 나머지는 OpenRadiossRefs.cpp 의 frictions)"},
 {"*DEFINE_SD_ORIENTATION", Cls::Exact, "", "d2r convertsystems.cxx:190-276 · 잼(엔진)"},
 {"*DEFINE_TRANSFORMATION", Cls::Exact, "", "d2r convertdefinetransform.cxx · 잼(절점 좌표)"},
 {"*NODE_TRANSFORM", Cls::Exact, "", "d2r convertnodetransforms.cxx · 잼(절점 좌표)"},
