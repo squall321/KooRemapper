@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile, status
@@ -778,8 +779,8 @@ async def compare_decks(
     부품 앱이 돌려준 덱을 볼 때는 `{"b": {"session_id": …}}` 만 보내면 된다 — a 는 그 세션의 계보(derived_from)에서, 파일은 주 덱에서 찾는다
     (b 의 주 덱 후보가 여럿이면 a 와 이름이 같은 것).
     올릴 때 잰 메타만 읽으므로 바로 답한다. 값은 덱 단위 그대로다. `verdict` — broken(error 가 있다) · check(warn 이 있다) · ok. `checks[]` 의
-    낱말 — include_missing · include_not_read · not_measured · mesh_invalid · ref_dangling · element_collision · contact_side_empty · contact_lost ·
-    density_unit · modulus_unit · out_of_place · mass_shift · source_changed(warn 이상) · part_alone · mass_unknown · empty_part · line_part ·
+    낱말 — include_missing · include_not_read · include_repeated · newer_upload · end_missing · not_measured · mesh_invalid · ref_dangling · element_collision · contact_side_empty · contact_lost ·
+    density_unit · modulus_unit · out_of_place · sticks_out · mass_shift · source_changed(warn 이상) · part_alone · mass_unknown · empty_part · line_part ·
     orphan_nodes · contacts_unknown · contact_unresolved · same_file(info). 두 값의 목록은 늘 [a, b] 차례다."""
     sb = await _pick_session(db, user, body.b, "b")
     origin = sb.derived_from if isinstance(sb.derived_from, dict) else {}
@@ -790,6 +791,8 @@ async def compare_decks(
                                 f"a: 세션 {sb.id} 에는 계보가 없어 원본을 찾을 수 없습니다 — a 에 원본 세션을 {{\"session_id\": …}} 로 적으십시오.")
         from app.modules.sessions.schemas import DeckPick
         pick, taken = DeckPick(session_id=origin["session_id"]), origin.get("files")
+    if body.a is None and await svc.get_viewable_session(db, user, pick.session_id) is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"a: 계보에 적힌 원본 세션 {pick.session_id} 이 지워졌거나 볼 수 없습니다 — a 에 견줄 세션을 적으십시오.")
     sa = await _pick_session(db, user, pick, "a")
     fa, files_a = await _pick_deck(db, sa, pick, "a", taken=taken)
     fb, files_b = await _pick_deck(db, sb, body.b, "b", like=fa.filename if sa.id != sb.id else None)
@@ -801,7 +804,16 @@ async def compare_decks(
         return list(dict.fromkeys(lost))
     shas = {f.sha256 for f in files_a}
     moved = [t["filename"] for t in origin.get("files") or [] if t.get("sha256") not in shas] if sa.id == origin.get("session_id") else []
-    out = await asyncio.to_thread(deck_compare.compare, fa.meta, fb.meta, missing_a=missing(files_a, fa), missing_b=missing(files_b, fb), moved=moved,
+    # 같은 이름으로 다시 올린 파일은 `_1` 이 붙는다 — 덱이 부르는 것은 먼저 올린 것이라, 고친 파일을 올리고도 옛 파일을 본다
+    used = svc.pulled_in(files_b, fb.filename)
+    old = {f.filename: f for f in files_b if f.kind == "input" and f.filename in used}
+    newer = []
+    for f in sorted(files_b, key=lambda f: f.id):
+        m = re.fullmatch(r"(.+)_\d+(\.[^./]+)", f.filename)
+        was = old.get(m[1] + m[2]) if m and f.kind == "input" and f.filename not in used else None
+        if was is not None and f.id > was.id and f.sha256 != was.sha256:
+            newer.append((was.filename, f.filename))
+    out = await asyncio.to_thread(deck_compare.compare, fa.meta, fb.meta, missing_a=missing(files_a, fa), missing_b=missing(files_b, fb), moved=moved, newer=newer,
                                same_file=bool(fa.sha256) and fa.sha256 == fb.sha256, limit=body.limit)
     who = lambda s, f: {"session_id": s.id, "session_name": s.name, "file_id": f.id, "filename": f.filename}
     return ok({"a": who(sa, fa), "b": who(sb, fb), **out})

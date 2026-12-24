@@ -239,6 +239,50 @@ async def test_the_small_wordings():
     assert codes(r).count("contact_side_empty") == 6 and "35개 더" in r["checks"][5]["message"]
 
 
+async def test_a_half_fixed_unit_system_is_still_reported():
+    """kg · mm · ms 로 적힌 부품의 밀도만 고치면 탄성계수가 GPa 로 남아 1,000배 무르다 — 처음 쓰는 AI 가 이 덱을 「이상 없음」 으로 받았다."""
+    a = meta({**PARTS, 10: ("chip", CELL, 2.0e-9, 20000, 2.5e-5)}, CONTACTS)
+    r = compare(a, swapped(rho=1.9e-6, e=22.0, mass=2.4e-2))
+    line = next(c["message"] for c in r["checks"] if c["code"] == "density_unit")
+    assert "GPa" in line and "함께" in line and "modulus_unit" not in codes(r)
+    r = compare(a, swapped(rho=1.9e-9, e=22.0))                      # 밀도만 고친 덱
+    assert codes(r, "warn") == ["modulus_unit"] and r["verdict"] == "check", r["checks"]
+    assert codes(compare(a, swapped(rho=1.9e-9, e=22000.0)), "warn") == []
+    # 금속의 밀도면 한 파트만 물러도 안다 — 고무 · 접착제는 말하지 않는다
+    mixed = swapped()
+    mixed["modelmeta"]["parts"][-1]["material"]["kfile"].update(rho=7.4e-9, E=45.0)
+    r = compare(meta(PARTS, CONTACTS), mixed)
+    assert codes(r, "warn") == ["modulus_unit"] and next(c["pids"] for c in r["checks"] if c["code"] == "modulus_unit") == [102]
+    mixed["modelmeta"]["parts"][-1]["material"]["kfile"].update(rho=1.1e-9, E=1.0)
+    assert codes(compare(meta(PARTS, CONTACTS), mixed), "warn") == []
+    mixed["modelmeta"]["parts"][-1]["material"]["kfile"].update(rho=1.1329e-8, E=16000.0)      # 납
+    assert codes(compare(meta(PARTS, CONTACTS), mixed), "warn") == []
+
+
+async def test_a_part_that_sticks_out_of_the_model_is_named_with_the_side_and_the_distance():
+    r = compare(meta(PARTS, CONTACTS), swapped(box=((20, -2, 2), (60, 58, 6))))
+    line = next(c for c in r["checks"] if c["code"] == "sticks_out")
+    assert "Y 아래쪽으로 2)" in line["message"] and line["pids"] == [101, 102] and r["verdict"] == "check", r["checks"]
+    assert "sticks_out" not in codes(compare(meta(PARTS, CONTACTS), swapped(box=((20, -.1, 2), (60, 58, 6)))))
+    # 셸은 기준면이 아랫면이면 두께만큼 나갈 수 있다
+    b = swapped(box=((20, 20, 2), (60, 80, 6.3)))
+    for p in b["modelmeta"]["parts"][2:]:
+        p.update(elem_class="shell", thickness=.3)
+    assert "sticks_out" not in codes(compare(meta(PARTS, CONTACTS), b))
+
+
+async def test_a_file_included_twice_and_a_cut_off_deck_are_reported():
+    base = meta(PARTS, CONTACTS, keyword_counts={"*PART": 3, "*END": 1})
+    b = swapped(keyword_counts={"*PART": 3})
+    b["modelmeta"]["include_closure"] = {"names": [{"name": "cell.k", "what": "followed"}, {"name": "cell.k", "what": "cycle"}], "not_followed": []}
+    r = compare(base, b, newer=[("phone.k", "phone_1.k")])
+    assert codes(r, "error") == ["include_repeated"] and codes(r, "warn") == ["newer_upload", "end_missing"], r["checks"]
+    assert "phone.k → phone_1.k" in next(c["message"] for c in r["checks"] if c["code"] == "newer_upload")
+    # 원본에도 있던 것은 말하지 않는다 · 훑기가 덱 끝까지 못 갔으면 *END 를 말하지 않는다
+    base["modelmeta"]["include_closure"] = b["modelmeta"]["include_closure"]
+    assert not {"include_repeated", "end_missing"} & set(codes(compare(base, {**b, "truncated_scan": True})))
+
+
 # ── REST ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 def brick(pid, box, first) -> tuple[str, str]:
     (x0, y0, z0), (x1, y1, z1) = box
@@ -480,6 +524,31 @@ async def test_a_returned_session_is_not_opened_wider_than_its_source(db):
             assert (await c.post("/api/v1/deck-compare", json={"b": {"session_id": "a\u0000b"}}, headers=auth(u))).status_code == 422
     finally:
         await drop(u, mate)
+
+
+async def test_a_file_uploaded_again_under_the_same_name_is_not_compared_in_silence(db):
+    """같은 이름은 `_1` 이 붙고 덱은 옛 파일을 계속 부른다 — 고친 파일을 올리고도 옛 값을 보게 된다."""
+    u = await make_user(db, "G1")
+    try:
+        async with client() as c:
+            src = await new(c, u, "src")
+            await up(c, u, src["id"], ("phone.k", deck(ONE)))
+            ret = await new(c, u, "ret", derived_from={"session_id": src["id"], "app": "A"})
+            cell = {101: ONE[10]}
+            await up(c, u, ret["id"], ("phone.k", deck({1: ONE[1]}, include=["cell.k"])), ("cell.k", deck(cell)))
+            ask = {"b": {"session_id": ret["id"]}}
+            line = lambda d: next((k["message"] for k in d["checks"] if k["code"] == "newer_upload"), None)
+            assert line((await c.post("/api/v1/deck-compare", json=ask, headers=auth(u))).json()["data"]) is None
+            await up(c, u, ret["id"], ("cell.k", deck(cell)))                                       # 같은 내용이면 말하지 않는다
+            assert line((await c.post("/api/v1/deck-compare", json=ask, headers=auth(u))).json()["data"]) is None
+            await up(c, u, ret["id"], ("cell.k", deck(cell, rho=2.6e-9)))
+            assert "cell.k → cell_2.k" in line((await c.post("/api/v1/deck-compare", json=ask, headers=auth(u))).json()["data"])
+            # 원본 세션이 지워졌으면 그렇게 말한다
+            assert (await c.delete(f"/api/v1/sessions/{src['id']}", headers=auth(u))).status_code in (200, 204)
+            r = await c.post("/api/v1/deck-compare", json=ask, headers=auth(u))
+            assert r.status_code == 404 and "계보에 적힌 원본" in r.json()["message"]
+    finally:
+        await drop(u)
 
 
 async def test_the_part_count_of_the_main_deck_is_the_one_the_comparison_shows(db):

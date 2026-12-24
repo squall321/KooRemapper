@@ -14,11 +14,16 @@ LIMIT_MAX = 200
 PIDS_MAX = 30              # 한 줄에 싣는 PID
 REL_TOL = 1e-5             # 메타의 실수는 유효 숫자 여섯 자리다
 PLACE_TOL = 0.05           # 새 파트가 원본 크기를 벗어나도 되는 거리(원본 대각선의 몫)
+STICK_TOL = 1e-3           # 원본의 겉면 밖으로 나와도 되는 거리(원본 대각선의 몫 · 셸 두께는 따로 더한다)
 MASS_FACTOR = 2.0          # 바꿔 넣은 자리의 질량이 이 배를 넘거나 그 역수보다 작으면 말한다
 SOUND_MAX = 3.0e4          # 재질의 음속 상한(m/s) — 흑연 시트의 면 방향이 2만 남짓이다
+SOUND_MIN = 500.0          # 금속의 음속 하한(m/s) — 금 2,000 · 납 1,200. 무른 고체(고무 · 접착제)는 이보다 느려 금속의 밀도일 때만 본다
+METAL = 5000.0             # 금속으로 볼 밀도(kg/m³)
+SOFTER = 50.0              # 새 파트들의 탄성계수가 없어진 파트들보다 이 배 넘게 작으면 말한다(GPa 를 MPa 자리에 적으면 1,000 배)
 # 고체의 밀도(20 ~ 25,000 kg/m³)는 세 자릿수 폭이라 단위마다 자리가 겹치지 않는다 — (아래 끝, 단위, 음속을 m/s 로 바꾸는 몫)
 DENSITY_UNITS = ((2e-11, "ton/mm³", 1e-3), (2.5e-8, "kg/mm³", 1.0), (2.5e-5, "g/mm³", 1.0), (2.5e-2, "g/cm³", None),
                  (25.0, "kg/m³", 1.0), (2.5e4, None, None))
+KG_M3 = {"ton/mm³": 1e-12, "kg/mm³": 1e-9, "g/mm³": 1e-6, "kg/m³": 1.0}      # 1 kg/m³ 를 그 단위로
 LEVELS = ("error", "warn", "info")
 LINES_MAX = 5              # 같은 점검을 접촉마다 말할 때의 줄 수
 LINE_SECTIONS = ("beam", "discrete", "seatbelt")      # 파트 표(솔리드 · 셸)에 들지 않는 요소의 섹션
@@ -63,6 +68,8 @@ class Deck:
                        if (p.get("deck") or {}).get("contacts") or (p.get("deck") or {}).get("connections")} if self.recipe else set()
         closure = self.mm.get("include_closure")
         rows = closure.get("not_followed") if isinstance(closure, dict) else None
+        names = closure.get("names") if isinstance(closure, dict) else None
+        self.repeats = list(dict.fromkeys(str(r.get("name")) for r in names or [] if isinstance(r, dict) and r.get("what") == "cycle"))
         self.unread = list(dict.fromkeys((str(r.get("keyword")), str(r["name"])) for r in rows or [] if isinstance(r, dict) and r.get("name")))
         self.unresolved = {(u.get("id"), u.get("side")) for u in ((self.recipe or {}).get("deck") or {}).get("unresolved") or []
                            if isinstance(u, dict) and u.get("what") == "contact"}
@@ -201,10 +208,11 @@ def _contact_row(c: dict) -> dict:
 
 
 def compare(meta_a: dict | None, meta_b: dict | None, *, missing_a: list[str] | None = None, missing_b: list[str] | None = None,
-            moved: list[str] | None = None, same_file: bool = False, limit: int = LIMIT) -> dict:
+            moved: list[str] | None = None, newer: list[tuple[str, str]] | None = None, same_file: bool = False, limit: int = LIMIT) -> dict:
     """a 를 기준으로 b 가 무엇이 다른지 — {verdict, summary, totals, replaced, parts, contacts, checks}.
 
-    missing_* 는 덱이 부르는데 세션에 없는 파일, moved 는 새 덱을 지을 때와 지금이 다른 원본 파일의 이름이다."""
+    missing_* 는 덱이 부르는데 세션에 없는 파일, moved 는 새 덱을 지을 때와 지금이 다른 원본 파일의 이름, newer 는
+    새 덱이 쓰는 파일과 나중에 같은 이름으로 다시 올린 파일의 짝이다(다시 올리면 `_1` 이 붙어 덱은 옛 파일을 계속 쓴다)."""
     a, b, checks = Deck(meta_a), Deck(meta_b), []
 
     def say(level: str, code: str, message: str, pids=()) -> None:
@@ -217,6 +225,15 @@ def compare(meta_a: dict | None, meta_b: dict | None, *, missing_a: list[str] | 
                                         + (" 올릴 때 공백과 한글은 _ 로 바뀌므로, 덱이 부르는 이름과 파일 이름을 영문과 숫자로 바꾸십시오." if odd else ""))
     if missing_a:
         say("warn", "include_missing", f"원본 덱이 부르는 파일 {len(missing_a)}개를 세션에서 찾지 못해 원본의 값이 온전하지 않습니다 — {', '.join(missing_a[:5])}.")
+    if newer:
+        say("warn", "newer_upload", f"같은 이름으로 나중에 다시 올린 파일이 있습니다 — {', '.join(f'{old} → {new}' for old, new in newer[:5])}. "
+                                    "덱은 먼저 올린 것을 쓰고, 아래 값도 그것입니다. 나중 것을 쓰려면 둘 다 지우고 원래 이름으로 올리십시오.")
+    if repeats := [n for n in b.repeats if n not in a.repeats]:
+        say("error", "include_repeated", f"새 덱이 같은 파일을 두 번 넘게 부르거나 자기 자신을 부릅니다 — {', '.join(repeats[:5])}. "
+                                         "그 안의 절점과 요소가 겹쳐 정의됩니다. 한 번만 부르게 고치십시오.")
+    ends = [d.meta.get("keyword_counts") for d in (a, b)]
+    if all(isinstance(k, dict) for k in ends) and ends[0].get("*END") and not ends[1].get("*END") and not b.meta.get("truncated_scan"):
+        say("warn", "end_missing", "새 덱에 *END 가 없습니다. 원본에는 있었습니다. 옮기다 뒤가 잘리지 않았는지 파일을 확인하십시오.")
     if moved:
         say("warn", "source_changed", f"덱을 가져간 뒤 원본 세션의 파일 {len(moved)}개가 바뀌거나 없어졌습니다 — {', '.join(moved[:5])}. "
                                       "아래 차이에는 그 변경도 섞여 있습니다.")
@@ -266,6 +283,17 @@ def compare(meta_a: dict | None, meta_b: dict | None, *, missing_a: list[str] | 
     placed = added | {i for i, c in changed.items() if "bbox" in c}
     if box_a:
         far = {i for i in placed if (p := b.parts[i]["bbox"]) and max(max(box_a[0][k] - p[0][k], p[1][k] - box_a[1][k]) for k in range(3)) > PLACE_TOL * diag}
+        # 조금 삐져나온 것 — 셸은 기준면이 달라 두께만큼 나갈 수 있어 그만큼은 봐준다
+        sticks = {}
+        for i in placed - far:
+            if box := b.parts[i]["bbox"]:
+                over, k, way = max((v, k, w) for k in range(3) for v, w in ((box_a[0][k] - box[0][k], "아래"), (box[1][k] - box_a[1][k], "위")))
+                if over > slab(b, {i}) + slab(a, removed) + STICK_TOL * diag:
+                    sticks[i] = (over, f"{'XYZ'[k]} {way}쪽으로 {over:.3g}")
+        if sticks:
+            worst = max(sticks, key=lambda i: sticks[i][0])
+            say("warn", "sticks_out", f"원본 모델의 겉면보다 밖으로 나온 파트가 있습니다 — {_named(b, sticks)}(가장 큰 것 {worst} 가 {sticks[worst][1]}). "
+                                      "부품의 크기와 자리를 확인하십시오.", sticks)
         if far:
             say("warn", "out_of_place", f"원본 모델의 바깥으로 나간 파트가 있습니다 — {_named(b, far)}. 좌표계와 길이 단위를 확인하십시오.", far)
         gone = {i for i in placed - added - far if apart(a.parts[i]["bbox"], b.parts[i]["bbox"], slab(a, {i}) + slab(b, {i}))}
@@ -277,7 +305,7 @@ def compare(meta_a: dict | None, meta_b: dict | None, *, missing_a: list[str] | 
     main_unit = max(set(units), key=units.count) if units else None
     fresh = added | {i for i, c in changed.items() if "density" in c or "modulus" in c}
     odd: dict[str, list[int]] = {}
-    stiff = []
+    stiff, soft = [], []
     for i in sorted(fresh):
         rho, e = b.parts[i]["density"], b.parts[i]["modulus"]
         if not rho:
@@ -287,12 +315,24 @@ def compare(meta_a: dict | None, meta_b: dict | None, *, missing_a: list[str] | 
             odd.setdefault(unit or "고체의 밀도로 볼 수 없는 값", []).append(i)
         elif e and scale and math.sqrt(e / rho) * scale > SOUND_MAX:
             stiff.append(i)
+        elif e and scale and rho >= METAL * KG_M3[unit] and math.sqrt(e / rho) * scale < SOUND_MIN:
+            soft.append(i)
     for unit, pids in odd.items():
+        # kg · mm · ms 덱은 응력이 GPa 다 — 밀도만 고치면 1,000 배 무른 덱이 된다
+        also = (" 이 단위계(kg · mm · ms)의 탄성계수와 응력은 GPa 입니다. 밀도만 고치면 1,000배 무른 덱이 됩니다. 밀도는 1/1000 배, 탄성계수와 응력은 1,000배로 "
+                "함께 바꾸십시오." if (unit, main_unit) == ("kg/mm³", "ton/mm³") else "")
         say("warn", "density_unit", f"새 재질의 밀도가 {unit} 크기입니다. 원본은 {main_unit} 크기입니다 — {_named(b, pids)}"
-                                    f"(예 {b.parts[pids[0]]['density']:.4g}). 단위를 확인하십시오.", pids)
+                                    f"(예 {b.parts[pids[0]]['density']:.4g}). 단위를 확인하십시오.{also}", pids)
+    # 바꿔 넣은 자리가 통째로 물러졌다 — 밀도만 고친 덱(음속으로는 고무와 가려지지 않는다)
+    ea, eb = ([d.parts[i]["modulus"] for i in ids] for d, ids in ((a, removed), (b, added)))
+    if not odd and not soft and ea and eb and all(ea) and all(eb) and max(eb) * SOFTER < max(ea):
+        soft = sorted(added)
     if stiff:
         say("warn", "modulus_unit", f"탄성계수가 밀도에 견줘 너무 큽니다(음속이 {SOUND_MAX:,.0f} m/s 를 넘습니다) — {_named(b, stiff)}"
                                     f"(예 E {b.parts[stiff[0]]['modulus']:.4g}). Pa 와 MPa 를 확인하십시오.", stiff)
+    if soft:
+        say("warn", "modulus_unit", f"새 재질이 너무 무릅니다 — {_named(b, soft)}(예 E {b.parts[soft[0]]['modulus']:.4g}, 밀도 {b.parts[soft[0]]['density'] or 0:.4g}). "
+                                    "GPa 값을 MPa 자리에 적지 않았는지 확인하십시오.", soft)
 
     contacts = _contacts(a, b, common, removed, added, say, limit)
 
