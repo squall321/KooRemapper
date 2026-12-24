@@ -1,0 +1,57 @@
+# 그다음 바이너리 판 목록(12-24)
+
+`next-binary-1223` 판을 지으며 찾았지만 넣지 않은 것이다. 모두 앞 판(`5229ec13`)에도 있던 것이다. 이 판은 맡긴 고침까지만 넣고, 그 뒤로는 이 판이 들인 결함만 고친다.
+재현한 사람의 보고를 옮긴 것이라 착수할 때 다시 잰다. 「읽음」 은 코드로만 본 것이다.
+
+## 1. 말없이 틀리는 것(종료 코드 0)
+
+접촉 · 경계
+- [ ] `assemble` 의 `contact detect` 에서 `include` 의 뜻이 단독과 다르다. 단독은 고른 파트와 남은 이웃 전부, `assemble` 은 고른 파트끼리만이다. 어느 쪽이 맞는지 먼저 정한다.
+- [ ] 같은 자리에서 `slave` · `master` 를 짚고 `exclude` 를 함께 적으면 단독은 짚은 쌍을, `assemble` 은 `exclude` 의 나머지 모두를 쓴다.
+- [ ] `boundary` 의 `dofx: 5` · `-1` 처럼 1 · 0 이 아닌 수를 카드에 그대로 쓴다.
+- [ ] `assemble` 안의 빈 목록(`load` · `boundary` · `rbe` · `contact`)은 아무것도 안 한다. 단독 명령은 넷 다 rc 1 이다.
+
+초기 응력 · 재질
+- [ ] 맨 위 `material:` 에 `nu: 0`(또는 범위 밖)을 주면 함께 준 E 까지 버리고 덱의 재질로 센다(`assemble` · 단독 `squeeze`).
+- [ ] PR 이 0.5 보다 큰 재질로 `squeeze` · `bend` · `indent` 가 응력을 쓴다. 0.6 이면 부호까지 뒤집힌다.
+- [ ] 두께 방향 한 층뿐인 솔리드의 `bend`(`mode: stress`) · `indent`(`stress: true`)는 응력이 모두 0 인데 말이 없다.
+- [ ] `wrap` 이 셸 파트에 `*INITIAL_STRESS_SOLID` 를 쓴다.
+- [ ] `formstrain` 의 대상을 안 적으면 옵션 `*PART` 의 셸 파트를 건너뛴다.
+- [ ] `offset` 의 `prestress_mode: dual_offset` — 바깥 면이 어디로 가야 하는지 글끼리 다르다(안내서는 `inner_offset / thickness` 압축, 계획 문서는 「Same displacement for now」). 식을 정해야 고칠 수 있다. 이 판은 0 인 요소 수를 [WARN] 으로 말한다.
+- [ ] `matdb` 의 `match` · `match_part` 규칙이 아무것도 못 맞춰도, 모든 재질이 다른 규칙에 맞으면 말이 없다. `target_pids` 가 고르지 않은 재질을 가리키는 `mid` 규칙도 같다.
+- [ ] 두 걸음의 `replace` · `strip *ELEMENT` 는 덱에 이미 있는, 지운 요소를 가리키는 `*INITIAL_STRESS` 를 말없이 둔다.
+- [ ] 지수 글자를 뺀 실수(`2.1000+5`)를 공용 리더가 2.1 로 읽는다. 초기 응력 쪽은 막았고 `modelmeta` 등에 남아 있다. LS-DYNA 가 이 꼴을 받는지는 매뉴얼에서 확인하지 못했다.
+
+배터리
+- [ ] phase 2 의 `*INITIAL_STRAIN_*` 은 후처리 전용 카드다(Vol_I 28-73). 부풂이 이 카드에만 기대는 길이 있는지 본다.
+- [ ] 파우치 초기 응력이 옆면에도 전역 xx = yy 로 들어간다. 옆면에서는 면 밖 응력이 된다. E 도 준 `materials.pouch.E` 가 아니라 상수 70000 이다.
+- [ ] `merge_cc` 의 0.4 : 0.6 이 준 집전체 두께를 따르지 않는다.
+
+그 밖
+- [ ] `*NODE_TRANSFORM` · `*NODE_SCALAR` · `*NODE_RIGID_SURFACE` 가 첫 `*NODE` 보다 앞에 있으면 `assemble` 이 새 절점을 그 블록 아래에 적는다(`refine` · `disconnect`). 말뭉치 310 덱에는 없다.
+- [ ] 파트를 적지 않은 `elform 19` · `20` 이 보통 파트를 모두 응집 요소로 바꾼다. 막을지 정한다.
+- [ ] `implicit` 의 `dctol` · `dt0`, `relax` 의 `drtol` 에 음수를 주면 기본값을 쓴다.
+- [ ] `moveToSectionCopies` 가 `*PART_COMPOSITE` 의 ELFORM 칸을 SECID 로 읽어 쓸데없는 섹션 사본을 지을 수 있다(읽음).
+- [ ] `dynain_embed: true` 에서 `squeeze` 뒤 `strip *INITIAL_STRESS_SOLID` 는 한 번에와 두 걸음이 다를 수 있다(읽음).
+- [ ] 옛 꼴로 적힌 열팽창 카드(LCID 0 · MULT 1.0 다음 줄에 계수)를 `info --strict` 가 말해 줄지 정한다.
+
+솔버 내보내기
+- [ ] 재질 표가 허니컴의 E(다 눌린 뒤의 값)를 그대로 쓴다.
+
+## 2. 글과 안내
+
+- [ ] `matdb` 의 「블록의 첫 카드 재질만 본다」 는 낡은 글이다. 쌓인 둘째 재질도 `mid: 2` 로 바뀐다. 넣은 카드 뒤에 DB 의 다음 재질 이름이 적힌 주석 줄이 따라온다.
+- [ ] 한 키워드 아래 쌓인 017 의 둘째 묶음은 「정의한 *MAT 카드가 없다」 로 rc 1 이다. 카드는 있고 우리가 첫 묶음만 읽는다.
+- [ ] `warpage` 의 모르는 `deflection_axis` · `contact` 의 번호 없는 `remove` · `modify` · 범위 없는 `detect` · `contact` 의 빈 `[ERROR]` 줄 — 까닭이 `[ERROR]` 줄에 없거나 무엇을 적으라는 말이 없다.
+- [ ] 대상이 `*PART_CONTACT` 셸이면 `formstrain` · `elform` · `hex20` 이 「파트가 없다」 거나 「*PART_COMPOSITE」 라고 말한다.
+- [ ] `modelmeta` 가 PR 을 비운 짧은 `*MAT_ELASTIC` 줄의 값을 읽지 않는다.
+- [ ] 고정 칸 재질 카드 뒤의 글에 쉼표가 있으면 정본 `deckscan::cardFields` 가 그 줄을 자유 형식으로 본다. 쓰는 op 이 많아 따로 한다.
+- [ ] 도움말 `squeeze` 의 「BOM 이 붙으면 rc 1」 과 카탈로그 `wrap` 의 첫 주의는 사실과 다르다.
+- [ ] `examples/squeeze/squeeze_guide.docx` 가 낡았다. 만드는 스크립트는 고쳤고 python-docx 가 있는 자리에서 다시 낸다.
+
+## 3. 코드와 시험
+
+- [ ] 재질의 E · nu 를 읽는 자가 둘이다(`MergeMaterial` · `partMaterialsIn`). 하나로 모은다.
+- [ ] `assemble` 리더의 대시 줄 처리 일부(`pendingOpDashIndent` 등)가 논리 줄 앞단 때문에 닿지 않는다.
+- [ ] `test_yaml_escaped_values` · `test_yaml_logical_lines` 가 산출의 날짜(초)까지 견줘 가끔 거짓으로 빨갛다.
+- [ ] fillet → indent → wrap 의 응력이 한 번에와 두 걸음에서 크게 다른 사슬 넷. 감는 축 위 요소의 특이값으로 보인다.
