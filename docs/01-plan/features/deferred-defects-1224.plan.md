@@ -105,10 +105,12 @@
 - [ ] 따옴표로 감싼 설정 키를 모르는 키로 보고 버린다. `[WARN]` 은 있다.
 - [ ] 플랫폼이 여러 줄 `material_cards` 를 흐름 목록으로 적어 `offset` 이 늘 rc 1 이다. 콘솔과 MCP 로는 그 칸을 쓸 수 없다.
 - [ ] `modelmeta` 가 PR 을 비운 짧은 `*MAT_ELASTIC` 줄의 값을 읽지 않는다.
-- [ ] `modelmeta` 가 `*PART_COMPOSITE`(`_LONG` · `_CONTACT` 등)를 읽지 않아 그 파트의 제목 · 두께 · 질량 · 재질이 빈다(「*PART 카드가 없다」). 자성시트 앱의
-  코일 셸, 방열 앱의 VC · 그라파이트 셸이 모두 이 카드다. `info` 의 파트 수에도 안 든다(실측 — 파트 7개 덱이 1개로 나온다).
-- [ ] `modelmeta` 가 밀도를 읽는 재질이 여섯 가지뿐이다(탄성 · 024 · 강체 · 점탄성 · 076 · 고무). 직교 탄성 · 존슨-쿡 파트의 질량이 비어, 배터리 상세 모델을 넣은 덱의
-  질량을 견줄 수 없다.
+- [x] (다음 판 — `forge-roundtrip-1224.plan.md`) `modelmeta` 가 `*PART_COMPOSITE` 를 읽지 않아 그 파트의 제목 · 두께 · 질량이 비었고, 밀도를 읽는 재질도 여섯 가지뿐이었다.
+- [ ] `info` 가 `*PART_COMPOSITE` 파트를 세지 않고 요소 없는 `*PART` 는 센다(실측 — 합성 폰 덱이 `modelmeta` 97 · `info` 92). 플랫폼 화면은 `modelmeta` 의 수를 쓰도록 맞췄다.
+- [ ] `modelmeta` 의 질량이 `*SECTION_SHELL` 의 `MAREA`(면적당 비구조 질량)를 더하지 않고, 두께 셸의 층 카드(`*PART_COMPOSITE_TSHELL`)는 재지 않은 것으로 둔다.
+- [ ] ★어느 op 도 `*INCLUDE_TRANSFORM` 을 따라가지 않는다. 읽지 않았다고 말하기는 한다. 부품을 옮겨 넣는 길은 새 op 이 맡고, 이 카드를 읽는 것은 따로 정한다.
+- [ ] 덱 비교가 묶인 면의 넓이, 셸의 층 순서, 접촉의 CNTCO 가 바뀐 것을 말하지 않는다.
+- [ ] MCP `system_status` 에 워커가 살아 있는지가 없고, 워커가 없을 때 `cancel_job` 이 `queued` 에 머문다.
 - [ ] `battery` 의 `use_dynain` 으로 이은 `phase: 2` 에서 부푼 양이 처음 틈보다 크면 압입자와 겹친 채 시작한다. 덱을 지을 때 dynain 의 부푼 면과 견줘 `[WARN]` 을 낸다(포털 제안 12-24).
 - [ ] 고정 칸 재질 카드 뒤의 글에 쉼표가 있으면 정본 `deckscan::cardFields` 가 그 줄을 자유 형식으로 본다. 쓰는 op 이 많아 따로 한다.
 - [ ] 도움말 `squeeze` 의 「BOM 이 붙으면 rc 1」 과 카탈로그 `wrap` 의 첫 주의는 사실과 다르다.
