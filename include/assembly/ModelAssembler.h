@@ -414,6 +414,8 @@ public:
     static int hourglassIdTop(const std::vector<std::string>& lines);
     // 가장 큰 곡선 번호 — 곡선 · 표 · 함수(`*DEFINE_CURVE*` · `_TABLE*` · `_FUNCTION*`)는 번호를 나눈다(Vol_I 17-98)
     static int curveIdTop(const std::vector<std::string>& lines);
+    //   unread 가 있으면 매개변수(`&이름`)로 적어 세지 못한 번호 칸을 담는다
+    static int curveIdTopOf(const std::vector<std::string>& lines, std::vector<std::string>* unread);
     static int removeSectionSets(std::vector<std::string>& lines, int secid, int& kept);
     static int removeHourglassSets(std::vector<std::string>& lines, int hgid, int& kept);
     // 같은 묶음 셈으로 SECID 마다 정의한 묶음의 Card 1 줄 전부(나온 차례) — 둘 이상이면 두 번 정의됐다(StepForge 권고 D-681 · 이월 적용 ·

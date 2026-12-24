@@ -94,6 +94,13 @@ def others(binary, base, k):
             rc, text = run(*args)
             got = lcids(os.path.join(d, out)) if rc == 0 else []
             check("%s — 번들 곡선은 표 40 번 위로(41)" % label, rc == 0 and [x for x in got if x != 5] == [41], (rc, got, text[-300:]))
+        # I — 이미 정수 상한인 번호 위로는 내지 않는다(12-24 — 예전엔 넘쳐서 LCID -2147483648 을 썼다 · rc 0). matswap 은 이미 이렇게 멈춘다
+        for kind, block in (("표", ["*DEFINE_TABLE", "%10d" % 2147483647, "%20.6f" % 0.0] + curve(5)), ("곡선", curve(2147483647))):
+            put("top.k", base[:k + 1] + block + base[k + 1:])
+            put("t.yaml", YAML.replace("deck.k", "top.k").replace("output: out", "output: top_out").splitlines())
+            rc, text = run("assemble", "t.yaml")
+            check("I load — %s 번호가 상한이면 rc 1 · 산출 없음 · 그 번호를 말한다" % kind,
+                  rc == 1 and not os.path.exists(os.path.join(d, "top_out.k")) and "2147483647" in text, (rc, text[-300:]))
         # J — 고정 번호대(card_id_start 990001 ~)의 곡선이 표와 겹치면 곡선끼리 겹칠 때와 같이 거절한다
         bolt = open(os.path.join(REPO, "examples", "cnrb2spring", "two_plate_bolt.k"), encoding="utf-8").read().splitlines()
         b = next(i for i, l in enumerate(bolt) if l.upper().startswith("*KEYWORD"))
@@ -130,6 +137,7 @@ def main():
          {"curves.k": "\n".join(["*KEYWORD"] + curve(7, "include ramp") + ["*END"]) + "\n"}, 8),
         ("E 표 8 번(곡선 7 번이 뒤따른다)", ["*DEFINE_TABLE", "%10d" % 8, "%20.6f" % 0.0] + curve(7), {}, 9),
         ("F 함수 12 번", ["*DEFINE_FUNCTION", "%10d%s" % (12, " ramp"), "f(t)=t"], {}, 13),
+        ("F 함수 12 번에 붙은 제목(칸 10 뒤가 숫자다)", ["*DEFINE_FUNCTION", "%10d%s" % (12, "34 deg ramp"), "f(t)=t"], {}, 13),
         ("G 제목 있는 2차원 표 21 번 · 인클루드", ["*INCLUDE", "tab.k"],
          {"tab.k": "\n".join(["*KEYWORD"] + curve(3) + ["*DEFINE_TABLE_2D_TITLE", "77 rates", "%10d" % 21, "%20.6f%20d" % (0.0, 3), "*END"]) + "\n"}, 22),
         ("H LONG 칸으로 적은 표 30 번", ["*DEFINE_TABLE_2D +", "%20d" % 30, "%20.6f%20d" % (0.0, 5)] + curve(5), {}, 31),
