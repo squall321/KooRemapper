@@ -1453,6 +1453,15 @@ def scoped(run):
         rc, o, _ = run(base + mat(6) + cards)
         got = [[float(x) for x in cells(l, 20)] for l in (o.of("*DEFINE_TABLE_2D") or [[""]])[0][1:]]
         check("★값이 하나뿐인 %s — 같은 곡선을 한 값 더 적는다(그대로면 오류 778)" % name, len(got) == 2 and got[0] == [5, 7] and got[1][0] > 5 and got[1][1] == 7 and run.cls(kw) == "exact" and "*DEFINE_TABLE" not in o.keys() and P24 in o.keys(), (o.of("*DEFINE_TABLE_2D"), run.why(kw)))
+    # 표의 SFA · OFFA — starter 는 재질의 변형률 속도에 걸지 않는다(엔진으로 재 봄). 값에 셈해 넣는다: SFA × (값 + OFFA), 빈 SFA 는 1
+    for name, rows, want in (("2 차원 표", ["*DEFINE_TABLE_2D", f10(6, 2.0, 5.0), "%20g%20d" % (0, 7), "%20g%20d" % (100, 8)], [[10, 7], [210, 8]]), ("표", ["*DEFINE_TABLE", f10(6, 2.0, 5.0), "%20g" % 0, "%20g" % 100], [[10], [210]]),
+                             ("SFA 가 빈 표", ["*DEFINE_TABLE_2D", f10(6, "", 5.0), "%20g%20d" % (0, 7), "%20g%20d" % (100, 8)], [[5, 7], [105, 8]]), ("쉼표로 적은 표", ["*DEFINE_TABLE_2D", "6,2.0,5.0", "0,7", "100,8"], [[10, 7], [210, 8]]),
+                             ("값이 하나인 표", ["*DEFINE_TABLE", f10(6, 2.0, 5.0), "%20g" % 100], [[210, 7], [420, 7]])):
+        rc, o, _ = run(base + mat(6) + rows + hard(7) + hard(8))
+        got = (o.of("*DEFINE_TABLE") or o.of("*DEFINE_TABLE_2D") or [[f10(0)]])[0]
+        check("★표의 SFA · OFFA 를 값에 셈해 넣는다 — %s" % name, [[float(x) for x in cells(l, 20) if x.strip()] for l in got[1:]] == want and [float(x or 0) for x in cells(got[0], 10)[:3]] == [6, 1, 0] and run.cls(rows[0]) == "exact" and "SFA 2. · OFFA 5." in run.why(rows[0]).replace("SFA 1.", "SFA 2."), (got, run.why(rows[0])))
+    rc, o, _ = run(base + mat(6) + ["*DEFINE_TABLE_2D", f10(6, -1.0), "%20g%20d" % (0, 7), "%20g%20d" % (100, 8)] + hard(7) + hard(8))
+    check("★SFA 가 음수인 표는 못 옮김으로 말한다", run.cls("*DEFINE_TABLE_2D") == "dropped" and "거꾸로" in run.why("*DEFINE_TABLE_2D"), run.why("*DEFINE_TABLE_2D"))
 
 
 def options(run):

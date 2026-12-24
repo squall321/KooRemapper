@@ -65,7 +65,7 @@
 {"*SET_*", Cls::Exact, "", "d2r convertsets.cxx:48-1045 · 잼(꼴 · 옵션마다 두 요소 · 두 파트 · 강체로 — 2026-12-23)"},
 {"*DEFINE_CURVE", Cls::Exact, "", "d2r convertcurves.cxx:199-297 · 잼"},
 {"*DEFINE_CURVE_SMOOTH", Cls::Exact, "", "d2r convertcurves.cxx:299-355"},
-{"*DEFINE_TABLE", Cls::Exact, "", "d2r convertcurves.cxx:46-197"},
+{"*DEFINE_TABLE", Cls::Exact, "", "d2r convertcurves.cxx:46-197 · 잼(SFA · OFFA 는 재질의 변형률 속도에 걸리지 않는다 — OpenRadiossRefs.cpp 의 tables 가 값에 셈해 넣는다)"},
 {"*DEFINE_TABLE_2D", Cls::Exact, "", "잼 — 값과 곡선이 *DEFINE_TABLE 과 같게 읽힌다(곡선이 앞에 있어도)"},
 {"*DEFINE_COORDINATE_SYSTEM", Cls::Exact, "", "d2r convertsystems.cxx:50-98 · 잼"},
 {"*DEFINE_COORDINATE_NODES", Cls::Exact, "", "d2r convertsystems.cxx:99-189"},

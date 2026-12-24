@@ -687,7 +687,7 @@ void OrWriter::laterCards(Ledger& led) {
     }
 }
 
-// 표에 들 곡선을 번호가 겹쳐 뺐으면 말한다. 값이 하나뿐인 표는 starter 가 읽지 못한다(오류 778 — 재 봄) — 같은 곡선을 더 큰 값에 한 번 더 적는다(어느 값에서든 그 곡선이다)
+// 표에 들 곡선을 번호가 겹쳐 뺐으면 말한다. 값에 걸 SFA · OFFA(Vol_I 152767 — SFA × (값 + OFFA))는 셈해 넣는다: starter 는 함수표에만 걸고 재질의 변형률 속도에는 걸지 않는다(엔진으로 재 봄). 값이 하나뿐인 표는 starter 가 읽지 못한다(오류 778 — 재 봄) — 같은 곡선을 더 큰 값에 한 번 더 적는다(어느 값에서든 그 곡선이다)
 void OrWriter::tables(Ledger& led) {
     for (size_t b = 0; b < out_.size(); ++b) {
         const std::string kw = bareTitle(B(b).keyword);
@@ -703,8 +703,23 @@ void OrWriter::tables(Ledger& led) {
             lost += !out_[next].keep;
         }
         if (lost) led.mark(static_cast<int>(b), Cls::Dropped, "표의 곡선 가운데 " + std::to_string(lost) + " 개를 옮기지 않아 값과 곡선의 짝이 어긋난다");
+        const auto head = cut(b, rows[0]);
+        const double sfa = realOf(head, 1) == 0 ? 1.0 : realOf(head, 1), offa = realOf(head, 2);
+        if (sfa != 1 || offa != 0) {
+            const std::string scale = "표의 SFA " + real(sfa) + " · OFFA " + real(offa);
+            bool open = unread(head, 1) || unread(head, 2);
+            for (size_t r = 1; r < rows.size(); ++r) open = open || unread(cardcut::cut(L()[rows[r]], 20).f, 0);
+            if (open || sfa < 0) led.mark(static_cast<int>(b), Cls::Dropped, scale + (open ? " 를 값에 셈해 넣지 못했다(풀지 못한 변수가 있다)" : " 를 값에 셈해 넣지 않았다(값의 차례가 거꾸로 된다)") + " — 재질은 배율 전의 값으로 읽는다");
+            else {
+                for (size_t r = 1; r < rows.size(); ++r) lineOf(b, rows[r]) = kw_setField(L()[rows[r]], 0, 20, real(sfa * (realOf(cardcut::cut(L()[rows[r]], 20).f, 0) + offa)));
+                setCell(b, rows[0], 1, "1.0");
+                setCell(b, rows[0], 2, "0.0");
+                led.mark(static_cast<int>(b), Cls::Exact, scale + " 를 값에 셈해 넣었다");
+                rewrites_.push_back(B(b).keyword + " 의 값에 SFA · OFFA 를 셈해 넣음");
+            }
+        }
         if (lost || values != 1) continue;
-        const std::string value = deckscan::trim(cardcut::cut(L()[rows[1]], 20).f[0]);
+        const std::string value = deckscan::trim(cardcut::cut(lineNow(b, rows[1]), 20).f[0]);
         const double x = realOf({value}, 0);
         const bool title = endsWith(B(b).keyword, "_TITLE");
         std::vector<std::string> v = {std::string("*DEFINE_TABLE_2D") + (title ? "_TITLE" : "")};
