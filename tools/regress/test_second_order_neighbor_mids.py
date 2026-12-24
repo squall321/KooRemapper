@@ -269,6 +269,15 @@ def main():
         check("N-3 ★한가운데가 아닌 이웃의 중간절점도 그 번호를 쓰고 자리는 그대로다", all(set(use[k]) == set(v) for k, v in top.items()) and all(n3[m] == x for m, x in moved.items())
               and len(n3) == 44 + 13, (len(n3), r[2][-300:]))
 
+        q8 = ops(deck({1: "quad", 2: "quad", 3: "quad"})[0], up("quad", 1))[1]
+        e8 = read(q8)[1]
+        rim = {m for k, v in mids(e8)[1].items() if all(base[n][2] == 1.0 for n in k) for m in v}
+        bare = "\n".join(ints(k[1], 1, *[0 if m in rim else m for m in v[1]]) for k, v in sorted(e8.items()) if v[0] == 1)
+        flat = q8.replace("\n".join(ints(k[1], 1, *v[1]) for k, v in sorted(e8.items()) if v[0] == 1), bare)
+        r = ops(flat, up("quad", 2))
+        check("N-3 이웃의 카드에 그 모서리의 중간절점이 0 이면 새로 짓는다", flat != q8 and len(rim) == 2 and r[0] == 0 and "added 7 mid-edge" in r[2] and not any(0 in v[1] for v in read(r[1])[1].values() if v[0] == 2),
+              (len(rim), r[0], r[2][-300:]))
+
         # ── N-4 이웃 둘이 다른 중간절점 ──
         def split_mids(text, p, add):
             """파트 p 의 요소가 쓰는 중간절점을 모두 제 사본(번호 + add)으로 — 전 판이 파트마다 올린 덱"""
@@ -292,16 +301,17 @@ def main():
         # 파트 1 · 2 가 2차(맞닿은 z = 1 면에 두 벌)이고 그 면의 모서리에 닿는 셸 띠(파트 9)를 올린다
         strip = "\n".join(["*ELEMENT_SHELL"] + [ints(90 + i, 9, g(i, 0, 1), g(i + 1, 0, 1), g(i + 1, 1, 1), g(i, 1, 1)) for i in range(2)] + part(9, "quad")) + "\n*END\n"
         clean = ops(hexa, ("hex20", {"target_pids": [1, 2]}))[1]
-        dup = split_mids(clean, 2, 500).replace("*END\n", strip)
-        r = ops(dup, up("quad", 9))
-        use = mids({k: v for k, v in read(r[1])[1].items() if k[0] == "S"})[1]
-        low = {k: min(v) for k, v in mids({k: v for k, v in read(dup)[1].items() if k[0] == "H"})[1].items()}
-        check("바탕 — 맞닿은 면의 일곱 모서리가 두 벌인 덱", doubled(dup) == 7, doubled(dup))
-        check("N-4 ★작은 번호의 중간절점을 쓴다 · 새 절점 0", r[0] == 0 and len(use) == 7 and all(set(v) == {low[k]} for k, v in use.items()) and len(read(r[1])[0]) == len(read(dup)[0]),
-              (r[0], use, r[2][-300:]))
-        w = warns(r, TWO)
-        check("N-4 ★[WARN] 한 줄 — 모서리 7 곳과 첫 모서리의 두 번호를 말한다", len(w) == 1 and "7 곳" in w[0] and re.search(r"\b5\d\d\b", w[0]) is not None, w or r[2][-400:])
-        check("N-4 옛 두 벌은 고치지 않는다", doubled(r[1]) == 7, doubled(r[1]))
+        for who in (2, 1):
+            dup = split_mids(clean, who, 500).replace("*END\n", strip)
+            r = ops(dup, up("quad", 9))
+            use = mids({k: v for k, v in read(r[1])[1].items() if k[0] == "S"})[1]
+            low = {k: min(v) for k, v in mids({k: v for k, v in read(dup)[1].items() if k[0] == "H"})[1].items()}
+            check("바탕 — 맞닿은 면의 일곱 모서리가 두 벌인 덱(큰 번호는 파트 %d)" % who, doubled(dup) == 7, doubled(dup))
+            check("N-4 ★작은 번호의 중간절점을 쓴다 · 새 절점 0(큰 번호는 파트 %d)" % who, r[0] == 0 and len(use) == 7 and all(set(v) == {low[k]} for k, v in use.items())
+                  and len(read(r[1])[0]) == len(read(dup)[0]), (r[0], use, r[2][-300:]))
+            w = warns(r, TWO)
+            check("N-4 ★[WARN] 한 줄 — 모서리 7 곳과 첫 모서리의 두 번호를 말한다(큰 번호는 파트 %d)" % who, len(w) == 1 and "7 곳" in w[0] and re.search(r"의 \d\d · 5\d\d\)", w[0]) is not None, w or r[2][-400:])
+            check("N-4 옛 두 벌은 고치지 않는다(큰 번호는 파트 %d)" % who, doubled(r[1]) == 7, doubled(r[1]))
         check("N-4 두 벌이 없는 덱에는 그 [WARN] 이 없다", not warns(ops(clean, up("hex", 3)), TWO))
 
         # ── N-5 뗀 면 ──
@@ -326,6 +336,13 @@ def main():
         r, a = ops(mid, dis, up("hex", 1)), ops(ops(mid, dis)[1], up("hex", 1))
         check("N-5 ★2차인 이웃을 같은 실행에서 disconnect 로 뗀 뒤 올려도 잇지 않는다 — 두 걸음과 같다", r[0] == a[0] == 0 and not same(r[1], a[1]) and apart(mid) > 0 and apart(r[1]) == 0,
               (r[0], a[0], apart(r[1]) if r[1] else "", r[2][-300:]))
+        # 파트 2 의 윗모서리 하나만 나누는 덩이(파트 5) — czm 이 파트 1 · 2 를 떼어도 그 모서리는 그대로다
+        up2 = {101 + 2 * k + i: (float(i), 2.0, 2.0 + k) for k in range(2) for i in range(2)}
+        edge = "*ELEMENT_SOLID\n%s\n%s\n*END\n" % (ints(50, 5, g(0, 1, 2), g(1, 1, 2), 102, 101, g(0, 1, 3), g(1, 1, 3), 104, 103), "\n".join(part(5, "hex")))
+        pair = ops(deck({1: "hex", 2: "hex"}, nodes={**grid()[1], **up2})[0].replace("*END\n", edge), ("hex20", {"target_pids": [1, 2]}))[1]
+        czm = ("disconnect", {"target_pid": 0, "mode": "czm", "failure_strain": 0.085})
+        r, a = ops(pair, czm, up("hex", 5)), ops(ops(pair, czm)[1], up("hex", 5))
+        check("N-5 ★같은 실행의 czm 뒤 — 떼지 않은 모서리의 중간절점은 다시 쓴다(두 걸음과 같다)", r[0] == a[0] == 0 and not same(r[1], a[1]) and "added 11 mid-edge" in r[2], (r[0], a[0], r[2][-500:]))
 
         # ── N-6 인클루드 ──
         p1 = ops(hexa, up("hex", 1))[1]
@@ -355,12 +372,29 @@ def main():
             use = mids({q: x for q, x in read(r[1])[1].items() if x[0] == 2})[1]
             hit = [q for q in use if q in have]
             check("N-6 ★이웃이 인클루드의 %s — 맞닿은 %d 모서리가 그 번호다" % (tag, touch), r[0] == 0 and len(hit) == touch and all(set(use[q]) == set(have[q]) for q in hit), (r[0], len(hit), r[2][-400:]))
+        ns, es, _ = read(t10)
+        have = mids(es)[1]
+        lines = []
+        for k, v in sorted(es.items()):
+            if v[0] == 1:
+                lines += [ints(k[1], 1), ints(*(v[1][:4] + [v[1][4 + q] for q in (5, 4, 3, 2, 1, 0)]))]
+        own = {x for v in have.values() for x in v}
+        body = "*KEYWORD\n*NODE\n%s\n*ELEMENT_SOLID\n%s\n*END\n" % ("\n".join(node(x, ns[x]) for x in sorted(own)), "\n".join(lines))
+        r = ops(deck({1: "tet", 2: "tet", 3: "tet"}, elform={1: 17}, skip=(1,))[0].replace("*NODE", "*INCLUDE\np1.k\n*NODE", 1), up("tet", 2), p1=body)
+        use = mids({q: x for q, x in read(r[1])[1].items() if x[0] == 2})[1]
+        hit = [q for q in use if q in have]
+        check("N-6 ★인클루드의 사면체가 다른 차례여도 인클루드의 자리로 가린다", r[0] == 0 and len(hit) == 9 and all(set(use[q]) == set(have[q]) for q in hit), (r[0], len(hit), r[2][-400:]))
         gap = "읽지 못한 인클루드"
         for tag, card in (("없는 파일", "*INCLUDE\nnone.k"), ("따라가지 않는 *INCLUDE_TRANSFORM", "*INCLUDE_TRANSFORM\np1.k\n%s\n%s\n%s\n%s" % (ints(0, 0, 0, 0, 0, 0, 0, w=10), ints(0, w=10), "%10.1f%10.1f%10.1f%10d" % (1, 1, 1, 0), ints(0, w=10)))):
             r = ops(hexa.replace("*NODE", card + "\n*NODE", 1), up("hex", 2), p1=inc)
             check("N-6 ★%s — 전처럼 짓고 [WARN] 한 줄" % tag, r[0] == 0 and len(warns(r, gap)) == 1 and "added 20 mid-edge" in r[2], (r[0], warns(r, gap), r[2][-400:]))
-        r = ops(deck({1: "quad", 2: "tria"})[0].replace("*NODE", "*INCLUDE\nnone.k\n*NODE", 1), ef(23))
-        check("N-6 한 elform 이 사각 · 삼각을 따로 올려도 그 [WARN] 은 한 줄이다", r[0] == 0 and len(warns(r, gap)) == 1, warns(r, gap) or r[2][-400:])
+        both = "\n".join(l[:8] + ints(1) + l[16:] if len(l) == 48 and l[8:16] == ints(2) else l for l in deck({1: "quad", 2: "tria"})[0].replace("*NODE", "*INCLUDE\nnone.k\n*NODE", 1).split("\n"))
+        r = ops(both, ef(23, 1))
+        check("N-6 한 elform 이 한 파트의 사각 · 삼각을 따로 올려도 그 [WARN] 은 한 줄이다", r[0] == 0 and r[2].count("converted") == 2 and len(warns(r, gap)) == 1, (r[0], warns(r, gap), r[2][-400:]))
+        r = ops(whole.replace("*NODE", "*INCLUDE\nnone.k\n*NODE", 1).replace("*END\n", strip), up("quad", 9))
+        check("N-6 새로 지은 중간절점이 없으면 그 [WARN] 이 없다", r[0] == 0 and "added 0 mid-edge" in r[2] and not warns(r, gap), (r[0], warns(r, gap), r[2][-300:]))
+        r = ops(whole.replace("*NODE", "*INCLUDE\nnone.k\n*NODE", 1), ef(1, 3))
+        check("N-7 내릴 때 읽지 못한 인클루드가 있으면 그 줄에 덧붙인다", r[0] == 0 and loose(r) == 13 and "읽지 못한 인클루드의 요소가" in r[2] and "읽지 못한" not in ops(whole, ef(1, 3))[2], r[2][-400:])
         check("N-6 인클루드가 없으면 그 [WARN] 이 없다 · 올릴 것이 없어도 없다", not warns(ops(hexa, up("hex", 2)), gap)
               and not warns(ops(whole.replace("*NODE", "*INCLUDE\nnone.k\n*NODE", 1), up("hex")), gap))
 
@@ -376,6 +410,9 @@ def main():
         r = ops(mid, up("hex", 1), ef(1, 2))
         a = ops(ops(mid, up("hex", 1))[1], ef(1, 2))
         check("N-7 ★한 실행에서 이웃을 올린 뒤 내려도 나눠 쓴 일곱은 세지 않는다 — 두 걸음과 같은 수 13", r[0] == a[0] == 0 and loose(r) == loose(a) == 13, (loose(r), loose(a), r[2][-300:]))
+        full = ops(pair, up("hex", 5))[1]
+        r, a = ops(full, czm, ef(1, 5)), ops(ops(full, czm)[1], ef(1, 5))
+        check("N-7 ★같은 실행의 czm 이 고친 이웃이 쓰는 하나도 세지 않는다 — 두 걸음과 같은 수 11", r[0] == a[0] == 0 and loose(r) == loose(a) == 11, (r[0], loose(r), loose(a), r[2][-300:]))
         r = ops(mid, ef(1, 2), up("hex", 1))
         a = ops(ops(mid, ef(1, 2))[1], up("hex", 1))
         new = lambda x: {m for v in mids({q: y for q, y in read(x[1])[1].items() if y[0] == 1})[1].values() for m in v}
@@ -394,6 +431,14 @@ def main():
         r = ops(d27, up("hex", 2))
         check("N-8 ★27 절점 이웃 — 전처럼 새로 짓고 [WARN] 한 줄이 그 수와 첫 EID 를 말한다", r[0] == 0 and "added 20 mid-edge" in r[2] and len(warns(r, "차례를 모")) == 1 and "EID 1" in warns(r, "차례를 모")[0],
               (r[0], warns(r, "차례를 모"), r[2][-400:]))
+        for word, ef27 in (("*ELEMENT_SOLID_T20", 13), ("*ELEMENT_SOLID", 27)):
+            t20 = {900 + i: (0.05 * i, 0.3, 0.7) for i in range(16)}
+            c20 = [g(0, 0, 1), g(1, 0, 1), g(0, 1, 1), g(0, 0, 0)] + sorted(t20)
+            d20 = deck({1: "hex", 2: "hex", 3: "hex"}, elform={1: ef27}, skip=(1,))[0].replace(
+                "*ELEMENT_SOLID", "\n".join(node(n, x) for n, x in t20.items()) + "\n%s\n%s\n%s\n%s\n*ELEMENT_SOLID" % (word, ints(1, 1), ints(*c20[:10]), ints(*c20[10:])), 1)
+            r = ops(d20, up("hex", 2))
+            w = warns(r, "차례를 모")
+            check("N-8 ★20 절점 사면체 이웃(%s · ELFORM %d)을 육면체로 읽지 않는다 — 새로 짓고 [WARN]" % (word, ef27), r[0] == 0 and "added 20 mid-edge" in r[2] and len(w) == 1 and "EID 1" in w[0], (r[0], w, r[2][-400:]))
         check("N-8 맞닿지 않은 파트를 올리면 그 [WARN] 이 없다", not warns(ops(d27, up("hex", 3)), "차례를 모"))
         bc = ("boundary", {"boundaries": "\n      - part: 1\n        dof: xyz\n        select: direction\n        direction: [0, 0, 1]"})
         r, a = ops(mid, up("hex", 1), bc), ops(ops(mid, up("hex", 1))[1], bc)
@@ -410,11 +455,22 @@ def main():
                     head = max(0, head - 1)
             return out
         check("N-8 ★같은 실행의 뒤 boundary 가 다시 쓴 중간절점까지 고른다 — 두 걸음과 같은 절점 13", spc(r[1]) == spc(a[1]) and len(spc(r[1])) == 13, (len(spc(r[1])), len(spc(a[1])), r[2][-300:]))
+        r = ops(ops(d27, up("hex", 2))[1].replace("*END\n", strip), up("quad", 9))
+        check("N-8 27 절점 이웃이 있어도 새로 지은 중간절점이 없으면 그 [WARN] 이 없다", r[0] == 0 and "added 0 mid-edge" in r[2] and not warns(r, "차례를 모"), (r[0], r[2][-300:]))
         coh = deck({1: "hex", 2: "hex", 3: "hex"}, elform={2: 19})[0]
         one = ops(coh, up("hex"))
         num = lambda x: [int(m) for m in re.findall(r"새 중간절점 (\d+) 개는 그 파트에 이어지지 않는다", x[2])]
         two = ops(ops(coh, up("hex", 1))[1], up("hex"))
         check("N-8 응집 이웃의 [WARN] 은 이번에 지은 것만 센다 — 한 번에 14 · 파트 1 을 먼저 올렸으면 7", num(one) == [14] and num(two) == [7], (num(one), num(two), two[2][-300:]))
+        # 파트 1(2차)과 응집 파트 2 의 모서리를 나누는 덩이(파트 5) — 그 모서리의 중간절점은 이웃의 것이라 세지 않는다
+        more = {101 + 2 * k + i: (float(i), 2.0, float(k)) for k in range(2) for i in range(2)}
+        lump = "*ELEMENT_SOLID\n%s\n%s\n*END\n" % (ints(50, 5, g(0, 1, 0), g(1, 1, 0), 102, 101, g(0, 1, 1), g(1, 1, 1), 104, 103), "\n".join(part(5, "hex")))
+        coh2 = deck({1: "hex", 2: "hex"}, nodes={**grid()[1], **more}, elform={1: 23, 2: 19}, skip=(1,))[0].replace("*END\n", lump)
+        h = "*ELEMENT_SOLID_H20\n" + h20 + "\n*ELEMENT_SOLID"
+        for tag, m, i in (("절점도 주 덱", coh2.replace("*ELEMENT_SOLID", cards + "\n" + h, 1), "*KEYWORD\n*END\n"),
+                          ("절점은 인클루드", coh2.replace("*ELEMENT_SOLID", h, 1).replace("*NODE", "*INCLUDE\np1.k\n*NODE", 1), "*KEYWORD\n*NODE\n%s\n*END\n" % cards)):
+            r = ops(m, up("hex"), p1=i)
+            check("N-8 ★다시 쓴 중간절점(이웃의 %s)은 응집 이웃의 [WARN] 에 세지 않는다" % tag, r[0] == 0 and "added 8 mid-edge" in r[2] and NEAR in r[2] and num(r) == [], (r[0], num(r), r[2][-500:]))
     finally:
         shutil.rmtree(d, ignore_errors=True)
     print("\n%s — %d 항" % ("ALL PASS" if not FAILS else "FAIL %d" % len(FAILS), N[0]))

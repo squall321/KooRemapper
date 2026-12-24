@@ -9833,7 +9833,7 @@ ModelAssembler::NeighborMids ModelAssembler::neighborMids(const std::vector<std:
     std::unordered_set<int> corners;
     for (const auto& t : targets) corners.insert(t.second.begin(), t.second.end());
     auto take = [&](int a, int b, int mid) {
-        if (mid <= 0 || a == b || mid == a || mid == b || !corners.count(a) || !corners.count(b)) return;
+        if (mid <= 0 || !corners.count(a) || !corners.count(b)) return;
         auto& m = out.at[{std::min(a, b), std::max(a, b)}];
         if (m.mid == 0 || mid < m.mid) { m.other = m.mid; m.mid = mid; }
         else if (mid != m.mid && (m.other == 0 || mid < m.other)) m.other = mid;
@@ -9844,10 +9844,9 @@ ModelAssembler::NeighborMids ModelAssembler::neighborMids(const std::vector<std:
         if (it != inclNodes_.pos.end()) p = Vector3D(it->second.x, it->second.y, it->second.z);
         return it != inclNodes_.pos.end();
     };
-    // 솔리드 하나 — all 은 덱의 절점 열(차례를 가린다), now 는 지금 연결(disconnect 가 나눴으면 새 번호)
-    auto solid = [&](const Mesh& m, const Element& e, const std::vector<int>& all, const std::vector<int>& now) {
+    auto solid = [&](const Mesh& m, const Element& e, const std::vector<int>& all) {
         if (!winding::midOrderKnown(m, e, all)) {
-            if (std::count_if(now.begin(), now.end(), [&](int n) { return corners.count(n) > 0; }) < 2) return;   // 모서리를 나눠 쓰지 않는다
+            if (std::count_if(all.begin(), all.end(), [&](int n) { return corners.count(n) > 0; }) < 2) return;   // 모서리를 나눠 쓰지 않는다
             if (out.unknown++ == 0 || e.id < out.firstUnknown) out.firstUnknown = e.id;
             return;
         }
@@ -9863,7 +9862,7 @@ ModelAssembler::NeighborMids ModelAssembler::neighborMids(const std::vector<std:
         }
         for (size_t k = 0; k < E.size(); ++k) {
             const auto& ab = E[tet ? at[k] : k];
-            take(now[static_cast<size_t>(ab.first)], now[static_cast<size_t>(ab.second)], now[nc + k]);
+            take(all[static_cast<size_t>(ab.first)], all[static_cast<size_t>(ab.second)], all[nc + k]);
         }
     };
     auto shell = [&](const Element& e, const std::array<int, 4>& mid) {   // 삼각은 m12 m23 m31(m31)
@@ -9872,17 +9871,14 @@ ModelAssembler::NeighborMids ModelAssembler::neighborMids(const std::vector<std:
         for (size_t k = 0; k < nc; ++k) take(c[k], c[(k + 1) % nc], mid[k]);
     };
     auto live = [&](int eid) { return !removedElementIds_.count(eid) && !downgradeElementIds_.count(eid); };   // 앞 op 이 지우거나 1차로 내린 요소는 뺀다
-    for (const auto& [eid, all] : baseMesh_.solidAllNodes) {
-        const Element* e = baseMesh_.getElement(eid);
-        if (!e || !live(eid)) continue;
-        const auto now = modifiedSolidAllNodes_.find(eid);
-        solid(baseMesh_, *e, all, now != modifiedSolidAllNodes_.end() && now->second.size() == all.size() ? now->second : all);
-    }
+    // 덱의 연결로 본다 — 같은 실행의 disconnect 가 나눈 면에 닿는 요소는 대상이 될 수 없다(위 chainRefused)
+    for (const auto& [eid, all] : baseMesh_.solidAllNodes)
+        if (const Element* e = baseMesh_.getElement(eid); e && live(eid)) solid(baseMesh_, *e, all);
     for (const auto& [eid, mid] : baseMesh_.shellMidNodes)
         if (const Element* e = baseMesh_.getElement(eid); e && live(eid)) shell(*e, mid);
     for (const Mesh& m : includeMeshes()) {
         for (const auto& [eid, all] : m.solidAllNodes)
-            if (const Element* e = m.getElement(eid)) solid(m, *e, all, all);
+            if (const Element* e = m.getElement(eid)) solid(m, *e, all);
         for (const auto& [eid, mid] : m.shellMidNodes)
             if (const Element* e = m.getElement(eid)) shell(*e, mid);
     }
