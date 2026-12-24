@@ -685,7 +685,7 @@ void OrWriter::composite(size_t b, Ledger& led) {
                 int& copy = plastic_[mid];
                 if (!copy) {
                     std::string row;
-                    copy = nextMat_++;
+                    copy = fresh(matIds_);
                     for (const double v : {k.ro, k.e, k.pr}) row += newnoderefs::realField(v, 10);
                     addCards({"*MAT_PIECEWISE_LINEAR_PLASTICITY", i10(copy) + row + fit("1.0e20", 10), i10(0), i10(0), i10(0)});
                 }
@@ -978,7 +978,7 @@ void OrWriter::timeCurves(Ledger& led) {
         const double first = s.pt.front().first, last = s.pt.back().first + birth;
         const bool head = first > gap(first), tail = !(end > 0 && last >= end);
         if (birth == 0 && !head && !tail) return made[key] = 0;
-        const long long id = nextCurve_++;
+        const long long id = fresh(curveIds_);
         auto point = [](double x, double y) { return newnoderefs::realField(x, 20) + newnoderefs::realField(y, 20); };
         std::vector<std::string> v = {"*DEFINE_CURVE", i10(id) + i10(0)};
         if (head) for (const double x : {birth, birth + first - gap(first)}) v.push_back(point(x, 0));
@@ -1202,7 +1202,7 @@ void OrWriter::otherNotes(size_t b, Ledger& led) {
         for (const size_t r : rows) {
             if (intOf(cut(b, r), 1) != 0) continue;
             if (!unitCurve_) {      // 상수 팽창(LCID 0)은 곡선 0 으로 옮겨져 팽창이 사라진다 — 값이 1 인 곡선을 물린다
-                unitCurve_ = nextCurve_++;
+                unitCurve_ = fresh(curveIds_);
                 addCards({"*DEFINE_CURVE", i10(unitCurve_) + i10(0), newnoderefs::realField(-1.0e6, 20) + newnoderefs::realField(1.0, 20),
                           newnoderefs::realField(1.0e6, 20) + newnoderefs::realField(1.0, 20)});
             }
@@ -1631,7 +1631,7 @@ void OrWriter::shellPressure(Ledger& led) {
                 continue;
             }
             const Set* s = modelSet(Set::Kind::Shell, id);
-            const int sid = nextSet_++;
+            const int sid = fresh(setIds_);
             std::vector<std::string> seg = {"*SET_SEGMENT", i10(sid)};
             for (const int e : s ? s->ids : std::vector<int>())
                 if (const auto n = ring(e); !n.empty()) seg.push_back(i10(n[0]) + i10(n[1]) + i10(n[2]) + i10(n[3]));
@@ -1652,19 +1652,18 @@ std::string OrWriter::plan(Ledger& led) {
     undefinedCards(led);
     plainCards(led);
     for (size_t b = 0; b < out_.size(); ++b)          // 멤버를 풀지 못한 세트의 번호까지
-        if (starts(B(b).keyword, "*SET_")) if (const auto r = cardsOf(b); !r.empty()) nextSet_ = std::max(nextSet_, static_cast<int>(intOf(cut(b, r[0]), 0)));
-    ++nextSet_;
+        if (starts(B(b).keyword, "*SET_")) if (const auto r = cardsOf(b); !r.empty()) setIds_.insert(idOf(cut(b, r[0]), 0));
     for (size_t b = 0; b < out_.size(); ++b) {
         const bool stop = B(b).keyword == "*CONTROL_TERMINATION";
         if ((!stop && !starts(B(b).keyword, "*DEFINE_")) || (stop && undefined_.count(b))) continue;
         const auto r = cardsOf(b);
         if (r.empty()) continue;
         if (stop) { end_ = realOf(cut(b, r[0]), 0); stop_ = static_cast<int>(b); continue; }      // 둘이면 뒤의 것(Builder::readAnalysis 와 같다)
-        nextCurve_ = std::max(nextCurve_, static_cast<int>(intOf(cut(b, r[0]), 0)));
+        curveIds_.insert(idOf(cut(b, r[0]), 0));
         if (const auto [k, cards] = definitions(b); k == 'c') for (const Card& c : cards) coords_.insert(intOf(cut(b, c.line), 0));
     }
-    ++nextCurve_;
-    nextMat_ = m_.materials.empty() ? 1 : m_.materials.rbegin()->first + 1;
+    for (const auto& [mid, k] : m_.materials) matIds_.insert(mid);
+    for (const auto& [sid, s] : m_.sections) sectionIds_.insert(sid);
     parameters(led);
     sets(led);
     modelOnly_ = modelOnly(openradiossTarget(), m_);

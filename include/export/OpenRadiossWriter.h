@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstring>
+#include <limits>
 #include <map>
 #include <set>
 #include <string>
@@ -45,6 +46,14 @@ inline double realOf(const std::vector<std::string>& f, size_t i) { double v = 0
 inline std::string i10(long long v) {
     const std::string s = std::to_string(v);
     return std::string(s.size() < 10 ? 10 - s.size() : 0, ' ') + s;
+}
+// 쓰지 않는 새 번호 — 가장 큰 번호의 다음. 그것이 정수의 끝이면 비어 있는 가장 작은 번호(다음 번호가 음수로 넘쳐 starter 가 멈췄다 — 오류 200023)
+template <class T> T fresh(std::set<T>& used) {
+    T id = used.empty() ? 0 : std::max<T>(0, *used.rbegin());
+    if (id < std::numeric_limits<int>::max()) ++id;
+    else for (id = 1; used.count(id);) ++id;
+    used.insert(id);
+    return id;
 }
 std::string rowOf(const std::vector<std::string>& f, int w);     // 칸들을 w 폭의 한 줄로 — 수는 오른쪽, 글자는 왼쪽 맞춤. 폭을 넘는 실수는 줄여 적는다
 
@@ -100,7 +109,8 @@ private:
     int stiff_ = 0;                        // 터무니없이 단단한 재질(stiffMaterial)
     bool modelOnly_ = false;               // 명시로 푸는 덱이 아니다 — 해석 설정과 끝 시각을 뺀다
     bool onePoint_ = false;                // 셸 초기 응력이 면 안 한 점(NPLANE 1)이다
-    int nextSet_ = 0, nextCurve_ = 0, nextMat_ = 0, unitCurve_ = 0;
+    std::set<int> setIds_, curveIds_, matIds_, sectionIds_;      // 이미 쓰는 번호 — 새 번호는 fresh 가 준다
+    int unitCurve_ = 0;
     double end_ = 0;                                   // 해석 끝 시각(*CONTROL_TERMINATION)
 
     const std::vector<std::string>& L() const { return own_.empty() ? m_.deck.lines : own_; }

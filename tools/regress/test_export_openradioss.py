@@ -23,6 +23,7 @@
   O 정의 없는 변수 — 쓰는 카드를 블록째 빼고 이름을 말한다(쓰임의 꼴 · 정의의 꼴 · 가리키는 카드 · 빼면 요소가 서지 않는 카드 · 정의를 확인할 수 없는 덱)
   N 가리키는 것 — 파트 · 강체 · 절점 갈래 · _ID 하나에 카드가 여럿 · 한 블록에 강체가 여럿 · 두 번 정의한 번호
   O 읽지 않는 칸 — 보의 끝 풀림 · 좌표계 위의 좌표계 · 용접 벽 · 한 블록의 둘째 벽 · 보 단면(t 방향 두께 · 관 · 단위 길이 질량)
+  P2 새 번호 — 덱이 정수의 끝 번호를 써도 넘치지 않는다
   R 옵션 붙은 *PART — 남는 이름 · 떼는 옵션 · 강체의 무게중심과 관성의 축 · 적층의 변형
   Q 걸 데를 잃은 카드 — 파트 세트를 잃은 중력 · & 뒤를 띄운 글 · 파일에 없는 곡선이나 표를 쓰는 재질
   P 세트의 글자 · _COLLECT · 보간 구속의 세트 · 출력 요청(남기는 것 · 뺀 것 · 없는 번호)
@@ -1414,6 +1415,27 @@ def named(run):
     check("이름이 붙는 출력 절점 — 번호 뒤의 77 은 이름이다", o.of(HN + "_ID") == [[f10(1, 77)]] and "77" not in run.why(HN + "_ID"), run.why(HN + "_ID"))
 
 
+def numbers(run):
+    """덱이 정수의 끝 번호(2147483647)를 쓰면 새 번호는 그다음이 아니라 비어 있는 번호다 — 넘치면 음수가 되어 starter 가 멈춘다(오류 200023, 검토 F-13)."""
+    print("P2 새 번호")
+    top = 2147483647
+    ids = lambda o, *kws: [whole(cells(b[1] if k.endswith("_TITLE") else b[0])[0]) for k, b in (o.blocks if o else []) if b and k.startswith(kws)]
+    curve = lambda i, end: ["*DEFINE_CURVE", f10(i), "%20g%20g" % (0, 1), "%20g%20g" % (end, 1)]
+    skin = ["*ELEMENT_SHELL", el(11, 7, 1, 2, 3, 4)]
+    comp = lambda m: skin + ["*PART_COMPOSITE", "lam", f10(7, 2), f10(m, 0.1, 0.0, 0, m, 0.2, 45.0, 0), "*MAT_ELASTIC", f10(m, "7.85E-09", 2.1e5, 0.3)]
+    vel = lambda i: ["*PART_INERTIA", "r", f10(3, 1, 3), f10(1.0, 2.0, 3.0, 0.7, 1, 0), f10(10.0, 1.0, 0.0, 12.0, 0.0, 14.0), f10(0.0), f10(1.0, 0.0, 0.0, 0.0, 1.0, 0.0), "*MAT_RIGID", f10(3, "7.85E-09", 2.1e5, 0.3), f10(0), f10(0.0), "*NODE"] + [node(301 + k, 9 + c[0], c[1], c[2]) for k, c in enumerate(CUBE)] + \
+        ["*ELEMENT_SOLID", el(31, 3, *range(301, 309)), "*DEFINE_COORDINATE_VECTOR", f10(i, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0)]
+    fixed = ["*NODE", node(401, 9, 9, 9, 7, 7)]
+    cases = (("세트", ("*SET_NODE",), lambda i: fixed + ["*SET_NODE_LIST", f10(i), f10(1, 2)], ()), ("곡선", ("*DEFINE_CURVE",), lambda i: curve(i, 0.2) + ["*LOAD_NODE_POINT", f10(5, 3, i, 1.0)], ()), ("재질", ("*MAT_",), comp, (1,)),
+             ("좌표계", ("*DEFINE_COORDINATE",), vel, ()))
+    for name, kws, make, had in cases:
+        for n, i in (("끝 번호", top), ("여느 번호", 50)):
+            rc, o, _ = run(BASE + make(i))
+            got = ids(o, *kws)
+            new = [x for x in got if x != i and x not in had]
+            check("★%s — 덱의 번호가 %s 여도 새 번호는 쓰이지 않은 양수다" % (name, n), i in got and len(new) == 1 and 0 < new[0] <= top and len(set(got)) == len(got) and (n != "여느 번호" or new == [51]), (rc, got, run.log[-300:]))
+
+
 def scoped(run):
     """범위를 잃은 중력 · & 뒤를 띄운 글 · 파일에 없는 곡선을 쓰는 재질 — starter 로 쟀다(2026-12-23). 중력은 절점 목록, 표는 TABLE ID 의 값과 곡선이다."""
     print("Q 걸 데를 잃은 카드")
@@ -2253,7 +2275,7 @@ def main():
     root = tempfile.mkdtemp(prefix="koorm_export_or_")
     try:
         run = Run(os.path.abspath(sys.argv[1]), root)
-        for f in (mesh, curve, rigid, contact, parts, laminate, substitutes, viscous, loads, refs, forms, variables, undefined, pointers, lost, unread, named, scoped, options, received, named_away, beam_cards, marks, stacked, commas, frictions, particles, erosion, ledger):
+        for f in (mesh, curve, rigid, contact, parts, laminate, substitutes, viscous, loads, refs, forms, variables, undefined, pointers, lost, unread, named, numbers, scoped, options, received, named_away, beam_cards, marks, stacked, commas, frictions, particles, erosion, ledger):
             f(run)
     finally:
         shutil.rmtree(root, ignore_errors=True)

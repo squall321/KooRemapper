@@ -1321,7 +1321,7 @@ void OrWriter::localAxes(Ledger& led) {
                 leaveOut(b, "its box could not be written");
                 continue;
             }
-            const int sid = nextSet_++;
+            const int sid = fresh(setIds_);
             addNodeSet(sid, "export_solver: nodes in box " + std::to_string(box), ids);
             nodeSets_[sid] = ids;
             setCell(b, c.line, 0, std::to_string(sid));
@@ -1379,8 +1379,7 @@ void OrWriter::inertias(Ledger& led) {
             const Vec3 a{{realOf(g, 0), realOf(g, 1), realOf(g, 2)}}, p{{realOf(g, 3), realOf(g, 4), realOf(g, 5)}}, z = cross(a, p);
             if (!cid && dot(z, z) > 1e-12 * dot(a, a) * dot(p, p)) {
                 if (!part) continue;                   // 절점 강체의 두 벡터는 읽힌다(재 봄)
-                const long long id = coords_.empty() ? 1 : *coords_.rbegin() + 1;
-                coords_.insert(id);
+                const long long id = fresh(coords_);
                 std::vector<std::string> v = {std::to_string(id)};
                 for (size_t k = 0; k < 6; ++k) v.push_back(deckscan::trim(g[k]).empty() ? "0.0" : deckscan::trim(g[k]));
                 addCopied({"*DEFINE_COORDINATE_VECTOR", rowOf(v, w)}, fieldWidth(b));
@@ -1450,7 +1449,7 @@ void OrWriter::rigidBodies() {
 
 int OrWriter::wholeBody(Body& body) {                  // 그 강체의 절점을 모두 담은 세트
     if (!body.set) {
-        body.set = nextSet_++;
+        body.set = fresh(setIds_);
         addNodeSet(body.set, "export_solver: all nodes of rigid body " + std::to_string(body.lead), body.nodes);
     }
     return body.set;
@@ -1465,7 +1464,7 @@ void OrWriter::holdNodes(const std::vector<int>& nodes, const std::string& title
     std::set<int> hard;
     for (const int n : nodes) if (const auto it = bodyOf_.find(n); it == bodyOf_.end()) soft.push_back(n); else hard.insert(it->second);
     std::vector<int> ids;
-    if (!soft.empty()) { ids.push_back(nextSet_++); addNodeSet(ids.back(), title, soft); }
+    if (!soft.empty()) { ids.push_back(fresh(setIds_)); addNodeSet(ids.back(), title, soft); }
     std::string code;
     for (const auto& c : cells) code += "|" + deckscan::trim(c);
     for (const int k : hard) if (done.insert(std::to_string(k) + code).second) ids.push_back(wholeBody(bodies_[static_cast<size_t>(k)]));
@@ -1529,7 +1528,7 @@ void OrWriter::rigidSets(Ledger& led) {
                     std::count_if(leadOf_.begin(), leadOf_.end(), [&](const auto& x) { return x.second == *hard.begin(); }) == 1) continue;     // 합치지 않은 강체의 절점 하나 — 그대로 맞다
                 if (soft.empty()) cutLines(b, c.all);
                 else {
-                    const int sid = nextSet_++;
+                    const int sid = fresh(setIds_);
                     addNodeSet(sid, "export_solver: nodes of set " + std::to_string(id) + " that are not on a rigid body", soft);
                     setCell(b, c.line, 0, std::to_string(sid));
                 }
