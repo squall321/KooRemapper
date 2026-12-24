@@ -2360,6 +2360,12 @@ bool ModelAssembler::applyReplaceImpl(const ReplaceOperation& op, double E, doub
 
         infoMessages.push_back("  Prestress: " +
             std::to_string(prestressResult.validElements) + " elements");
+        for (const auto& er : prestressResult.elementResults)
+            if (!er.isValid) {
+                infoMessages.push_back("[WARN] replace: 새 요소 " + std::to_string(prestressResult.invalidElements) + " 개에는 초기 응력이 없다 — 첫 요소(상세 덱의 EID " +
+                                       std::to_string(er.elementId) + "): " + er.errorMessage);
+                break;
+            }
     }
 
     // 8. Update max IDs — 낸 번호의 최대(예전엔 개수만큼만 올려, 번호가 1 부터가 아닌 상세 덱 뒤의 op 이 같은 번호를 다시 냈다 · 2026-12-23)

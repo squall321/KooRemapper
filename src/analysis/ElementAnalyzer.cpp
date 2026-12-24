@@ -147,6 +147,21 @@ ElementResult ElementAnalyzer::analyzeElement(
     }
 }
 
+namespace {
+
+// 변형 메시에 적을 응력은 지금 자리의 전역 성분(코시)이다. 그린 변형률로 센 응력은 편 메시 좌표의 것(2차 피올라 · 키르히호프)이라 F 로 옮긴다
+//   (2026-12-24 — 전엔 그대로 적어, 굽혀 돌아간 요소의 응력이 돌지 않았다). 작은 변형률 식은 회전을 무시하므로 옮기지 않는다
+StressTensor stressInPlace(const MaterialModel& material, const StrainTensor& strain, const Matrix3x3& F, StrainType type)
+{
+    const StressTensor s = material.computeStress(strain);
+    if (type != StrainType::GREEN_LAGRANGE) return s;
+    const double J = F.determinant();
+    if (!(J > 0.0)) throw std::runtime_error("기준과 변형 메시 사이에 뒤집힌 요소다(det F <= 0) — 응력을 셀 수 없다");
+    return StressTensor::fromMatrix(F * s.toMatrix() * F.transpose() * (1.0 / J));
+}
+
+}  // namespace
+
 ElementResult ElementAnalyzer::analyzeHex8(
     const Element& elem,
     const std::array<Vector3D, 8>& refNodes,
@@ -167,8 +182,9 @@ ElementResult ElementAnalyzer::analyzeHex8(
         // Get Gauss points
         auto gaussPoints = DeformationGradient::gaussPointsHex8(numGaussPoints_);
         
-        // Accumulate strain at Gauss points
+        // Accumulate strain and stress at Gauss points
         StrainTensor avgStrain;
+        StressTensor avgStress;
         double totalWeight = 0;
         
         for (const auto& gp : gaussPoints) {
@@ -185,12 +201,14 @@ ElementResult ElementAnalyzer::analyzeHex8(
             StrainTensor strain = StrainTensor::fromDeformationGradient(F, strainType_);
             
             avgStrain += strain * weight;
+            if (elemMaterial) avgStress += stressInPlace(*elemMaterial, strain, F, strainType_) * weight;
             totalWeight += weight;
         }
         
         // Average
         if (totalWeight > 0) {
             avgStrain *= (1.0 / totalWeight);
+            avgStress = avgStress * (1.0 / totalWeight);
         }
         
         result.strain = avgStrain;
@@ -202,7 +220,7 @@ ElementResult ElementAnalyzer::analyzeHex8(
         
         // Compute stress if material is available
         if (elemMaterial) {
-            result.stress = elemMaterial->computeStress(avgStrain);
+            result.stress = avgStress;
             result.vonMisesStress = result.stress.vonMises();
             
             auto principalStresses = result.stress.principalStresses();
@@ -249,7 +267,7 @@ ElementResult ElementAnalyzer::analyzeTet4(
         
         // Compute stress if material is available
         if (elemMaterial) {
-            result.stress = elemMaterial->computeStress(result.strain);
+            result.stress = stressInPlace(*elemMaterial, result.strain, F, strainType_);
             result.vonMisesStress = result.stress.vonMises();
             
             auto principalStresses = result.stress.principalStresses();

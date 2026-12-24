@@ -18,9 +18,10 @@
   그래서 이 시험은 **해석해**를 기준으로 쓴다. "값이 바뀌었나" 가 아니라 "이론과 같나" 를 본다.
 
 1축 구속 인장(εyy=εzz=0)의 이론값 — ε = 0.01005(1% 늘림의 Green 변형률):
-    σxx = E(1-ν)/((1+ν)(1-2ν))·ε = 210000·0.7/(1.3·0.4)·0.01005 = 2841.06
-    σyy = σzz = Eν/((1+ν)(1-2ν))·ε = 210000·0.3/0.52·0.01005 = 1217.60
-    von Mises = σxx - σyy = 1623.46
+    Sxx = E(1-ν)/((1+ν)(1-2ν))·ε = 210000·0.7/(1.3·0.4)·0.01005 = 2841.06
+    Syy = Szz = Eν/((1+ν)(1-2ν))·ε = 210000·0.3/0.52·0.01005 = 1217.60
+  적는 응력은 지금 자리의 코시 응력 σ = F S Fᵀ / det F 다(2026-12-24 — 전엔 S 를 적었고 이 시험도 S 를 이론값으로 삼았다). F = diag(1.01, 1, 1) 이면
+    σxx = Sxx·1.01 = 2869.47 · σyy = σzz = Syy/1.01 = 1205.54 · von Mises = σxx - σyy = 1663.93
 
 usage: test_prestress_probe.py <KooRemapper 바이너리>
 """
@@ -95,7 +96,7 @@ def main():
         check("A-2 두 요소 모두 유효", "Valid elements:          2" in out
               or "Valid elements: 2" in out.replace("  ", " "), out[-400:])
 
-        # von Mises — 해석해 1623.46
+        # von Mises — 해석해 1663.93
         vm = [l for l in out.splitlines() if "von Mises stress" in l]
         got_vm = None
         for l in vm:
@@ -104,7 +105,7 @@ def main():
                 break
             except (IndexError, ValueError):
                 continue
-        check("A-3 von Mises 응력 = 해석해 1623.46", near(got_vm, 1623.462, 1e-4),
+        check("A-3 von Mises 응력 = 해석해 1663.93", near(got_vm, 1663.927, 1e-4),
               "got=%r / lines=%r" % (got_vm, vm[:1]))
 
         csvp = os.path.join(d, "out.csv")
@@ -116,11 +117,11 @@ def main():
 
         # ★ 이 둘이 부호 버그를 지킨다. 1축 구속 인장의 주응력은 diag 성분과 같다.
         for i, r in enumerate(rows):
-            check("B-2.%d maxPrincipalStress = 2841.06 (해석해)" % (i + 1),
-                  near(r.get("maxPrincipalStress"), 2841.058, 1e-4),
+            check("B-2.%d maxPrincipalStress = 2869.47 (해석해)" % (i + 1),
+                  near(r.get("maxPrincipalStress"), 2869.468, 1e-4),
                   r.get("maxPrincipalStress"))
-            check("B-3.%d minPrincipalStress = 1217.60 (해석해)" % (i + 1),
-                  near(r.get("minPrincipalStress"), 1217.596, 1e-4),
+            check("B-3.%d minPrincipalStress = 1205.54 (해석해)" % (i + 1),
+                  near(r.get("minPrincipalStress"), 1205.541, 1e-4),
                   r.get("minPrincipalStress"))
         # 같은 응력 상태의 두 요소가 다른 값을 내면 그 자체가 결함이다(부호 버그의 실제 증상).
         if len(rows) == 2:
@@ -133,7 +134,7 @@ def main():
             try:
                 a = float(rows[0]["maxPrincipalStress"]); b = float(rows[0]["minPrincipalStress"])
                 check("B-5 주응력과 von Mises 가 서로 맞는다 (vm = σmax - σmin)",
-                      near(a - b, 1623.462, 1e-4), a - b)
+                      near(a - b, 1663.927, 1e-4), a - b)
             except (KeyError, ValueError) as e:
                 check("B-5 주응력 칸을 읽었다", False, str(e))
     finally:

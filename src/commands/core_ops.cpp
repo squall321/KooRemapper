@@ -1462,6 +1462,8 @@ int runPrestress(const std::string& refFile, const std::string& defFile,
     console.keyValue("Valid elements", std::to_string(results.validElements));
     if (results.invalidElements > 0) {
         console.warning("Invalid elements: " + std::to_string(results.invalidElements));
+        for (const auto& er : results.elementResults)
+            if (!er.isValid) { console.info("  → 응력 · 변형률이 없는 첫 요소 " + std::to_string(er.elementId) + ": " + er.errorMessage); break; }
     }
 
     // ⚠ **유효 요소가 0이면 여기서 끊는다.** 예전엔 rc=0 으로 끝나며 요약을 찍고 **빈
