@@ -395,9 +395,13 @@ void OrWriter::plainCards(Ledger& led) {
             const auto rows = layers ? dataOf(b) : cardsOf(b);
             bool ok = true, rounded = false;
             for (size_t r = layers ? 1 : 0; r < rows.size(); ++r) {        // 적층 파트의 첫 줄은 제목이다
-                if (L()[rows[r]].find(',') == std::string::npos) continue;
+                auto f = cut(b, rows[r]);
+                const std::string op = !r || layers || f.empty() ? std::string() : deckscan::upper(deckscan::trim(f[0]));      // 변환의 이름 — 소문자로도 적는다
+                const bool lower = !op.empty() && op != deckscan::trim(f[0]);
+                if (L()[rows[r]].find(',') == std::string::npos && !lower) continue;
+                if (lower) f[0] = op;
                 std::string s;
-                for (const std::string& x : cut(b, rows[r])) s += cell(x, cw, ok, rounded);
+                for (const std::string& x : f) s += cell(x, cw, ok, rounded);
                 own(rows[r]) = s;
                 ++n;
             }
@@ -803,8 +807,11 @@ void OrWriter::plainCurves(Ledger& led) {
         const auto rows = cardsOf(b);
         if (!out_[b].keep || bareTitle(B(b).keyword) != "*DEFINE_CURVE" || rows.empty()) continue;
         Curve v = curveOf(b);
-        if (!v.ok || (v.sfa == 1 && v.sfo == 1 && v.offa == 0 && v.offo == 0)) continue;
-        if (v.sfa < 0) std::reverse(v.pt.begin(), v.pt.end());      // 가로축은 늘어나는 차례여야 한다
+        if (v.sfa == 1 && v.sfo == 1 && v.offa == 0 && v.offo == 0) continue;
+        if (!v.ok) {
+            led.mark(static_cast<int>(b), Cls::Approx, "읽지 못한 점이 있어 배율과 옮김(SFA · SFO · OFFA · OFFO)을 점에 셈해 넣지 못했다 — starter 는 그것을 걸지 않는 재질이 있다");
+            continue;
+        }
         for (size_t i = 0; i < v.pt.size(); ++i) lineOf(b, rows[i + 1]) = newnoderefs::realField(v.pt[i].first, 20) + newnoderefs::realField(v.pt[i].second, 20);
         for (const auto& [c, one] : {std::pair<size_t, const char*>{2, "1.0"}, {3, "1.0"}, {4, "0.0"}, {5, "0.0"}}) setCell(b, rows[0], c, one);
         led.mark(static_cast<int>(b), Cls::Exact, "배율과 옮김(SFA " + real(v.sfa) + " · SFO " + real(v.sfo) + " · OFFA " + real(v.offa) + " · OFFO " + real(v.offo) + ")을 점에 셈해 넣었다 — starter 는 그것을 걸지 않는 재질이 있다");
@@ -1220,7 +1227,11 @@ std::string OrWriter::transformation(size_t b, const Card& c, Ledger& led) {
             Vec3 p = xyz(op == "ROTATE" ? 4 : 1), d = xyz(op == "ROTATE" ? 1 : 4);
             double angle = realOf(g, 7);
             if (op == "MIRROR") for (size_t k = 0; k < 3; ++k) d[k] -= p[k];
-            else if (p == Vec3{{0, 0, 0}} && angle == 0) {
+            else if (p == Vec3{{0, 0, 0}} && angle == 0 && (idOf(g, 1) <= 0 || idOf(g, 2) <= 0 || realOf(g, 3) == 0)) {      // 어느 꼴로 읽어도 각이 0 이다 — 제자리
+                if (any) lineOf(b, c.all[i]) = rowOf({"TRANSL", "0.0", "0.0", "0.0"}, w);      // starter 는 앞 두 칸을 POINT 번호로 읽는다
+                ++moves;
+                continue;
+            } else if (p == Vec3{{0, 0, 0}} && angle == 0) {
                 const auto from = points.find(idOf(g, 1)), to = points.find(idOf(g, 2));
                 if (from == points.end() || to == points.end()) return std::string(kDeckFault) + "ROTATE 앞에 POINT " + std::to_string(idOf(g, from == points.end() ? 1 : 2)) + " 이 없다";
                 if (!byNodes.empty()) return "POINT 를 앞의 변환으로 옮기지 않는데, 앞의 " + byNodes + " 은 절점으로 정한 것이라 옮긴 자리를 미리 셈하지 못했다";

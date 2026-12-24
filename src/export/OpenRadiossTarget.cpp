@@ -209,7 +209,7 @@ void OrWriter::beamSection(size_t b, size_t card1, size_t card2, Ledger& led) {
             if (const auto sec = m_.sections.find(p.secid); sec != m_.sections.end() && sec->second.card1 == card1) {
                 const Material* k = material(p.mid);
                 if (k && starts(k->name, "*MAT_SPOTWELD") && !elastic(p.mid)) weld = true;
-                else if (const int id = pid; std::any_of(m_.elems.begin(), m_.elems.end(), [&](const Elem& e) { return e.pid == id; })) others.push_back(pid);
+                else others.push_back(pid);            // 요소가 없는 파트도 — starter 는 그 속성도 찾다 멈춘다(오류 178)
             }
         if (weld && !others.empty()) plainBeam(b, card1, card2, others, led);
         if (weld) return weldSection(b, card1, card2, led);
@@ -979,6 +979,7 @@ OrWriter::Curve OrWriter::curveOf(size_t b) const {
         if (!numOf(f, 0, x) || (!numOf(f, 1, y) && f.size() > 1 && !deckscan::trim(f[1]).empty())) { s.ok = false; break; }
         s.pt.push_back({s.sfa * (x + s.offa), s.sfo * (y + s.offo)});
     }
+    if (s.sfa < 0) std::reverse(s.pt.begin(), s.pt.end());      // 가로축은 늘어나는 차례여야 한다(오류 156)
     s.ok = s.ok && !s.pt.empty();
     return s;
 }
@@ -1593,7 +1594,7 @@ std::string OrWriter::stopsAt(int mid) const {
     if (const int c = curveAt(rows.size() > 1 ? idOf(cut(b, rows[1]), 2) : 0); c >= 0) {
         const Curve v = curveOf(static_cast<size_t>(c));
         bool falls = !v.pt.empty();
-        for (size_t i = 0; i < v.pt.size(); ++i) falls = falls && v.pt[i].first <= 0 && (!i || (v.pt[i].first - v.pt[i - 1].first) * v.sfa > 0);
+        for (size_t i = 0; i < v.pt.size(); ++i) falls = falls && v.pt[i].first <= 0 && (!i || v.pt[i].first > v.pt[i - 1].first);
         if (falls) return std::string();
     }
     return "압력을 점(EPS · P)이나 부피 변형률이 양수인 곡선으로 주면 starter 가 멈춘다(오류 126 · 156)";
@@ -1610,7 +1611,14 @@ void OrWriter::materialNeeds(size_t b, Ledger& led) {
     const bool massless = starts(kw, "*MAT_ADD_") || starts(kw, "*MAT_SPRING_") || starts(kw, "*MAT_DAMPER_") || kw == "*MAT_NULL" || kw == "*MAT_MUSCLE" || (starts(kw, "*MAT_SPOTWELD") && usedBy(mid, "w"));
     const bool spring = endsWith(kw, "_DISCRETE_BEAM") && kw != "*MAT_CABLE_DISCRETE_BEAM" && kw != "*MAT_ELASTIC_SPRING_DISCRETE_BEAM";      // LAW108 이 되는 것 — 둘은 LAW113 이다
     if (!massless && lacks(0, 1)) say(std::string(starts(kw, "*MAT_SEATBELT") ? "단위 길이의 질량(MPUL)" : "밀도(RO)") + "이 0 이라 starter 가 오류 " + (spring ? "1871 로 멈춘다" : "683 으로 멈춘다"));
-    for (const Stop& s : kStops) if (*s.use == '!' && kw == s.name && lacks(static_cast<size_t>(s.row), static_cast<size_t>(s.col))) say(s.why);
+    for (const Stop& s : kStops) {
+        const size_t r = static_cast<size_t>(s.row), c = static_cast<size_t>(s.col);
+        if (*s.use != '!' || kw != s.name || !lacks(r, c)) continue;
+        const std::string why = s.why;
+        const size_t open = why.find('(');             // 까닭의 첫 괄호가 칸의 이름이다
+        if (const auto f = cells(r); realOf(f, c) < 0) led.mark(static_cast<int>(b), Cls::Dropped, why.substr(open + 1, why.find(')') - open - 1) + " 에 음수(" + deckscan::trim(f[c]) + ")를 적었다 — 곡선 번호로 준 값이면 starter 가 그 곡선을 읽지 못하고 멈춘다");
+        else say(why);
+    }
     if (kw == "*MAT_JOHNSON_COOK") {
         if (!lacks(1, 3) && lacks(1, 7)) say("변형률 속도의 기준(EPS0)이 0 이라 starter 가 오류 298 로 멈춘다(C 가 0 이면 쓰이지 않는다)");
         const bool eos = std::any_of(m_.parts.begin(), m_.parts.end(), [&](const auto& p) { return p.second.mid == mid && p.second.eosid; });
@@ -1654,8 +1662,6 @@ void OrWriter::materialBlanks(Ledger& led) {
         {"*MAT_DAMAGE_2", 2, 1, "", "S"},                // 항복 응력 / 200 — 아래에서 셈한다
         {"*MAT_DAMAGE_2", 2, 2, "0.5", "DC"},
         {"*MAT_SPRING_MUSCLE", 0, 1, "1.0", "L0"},
-        {"*MAT_SPOTWELD", 0, 5, "E", "EH"},             // E 의 1 % (Vol_II EH) — 아래에서 셈한다
-        {"*MAT_SPOTWELD_DAMAGE-FAILURE", 0, 5, "E", "EH"},
         {"*MAT_TABULATED_JOHNSON_COOK", 0, 6, "1.0", "BETA"},      // 소성 일이 열이 되는 몫
         {"*MAT_TABULATED_JOHNSON_COOK_LOG_INTERPOLATION", 0, 6, "1.0", "BETA"},
     };
@@ -1676,14 +1682,12 @@ void OrWriter::materialBlanks(Ledger& led) {
             const auto f = cardcut::cut(t[rows[d.row]], width(b)).f;
             if (unread(f, d.col) || realOf(f, d.col) != 0) continue;
             std::string v = d.value;
-            if (v.empty()) {                           // 105 의 S — 응력 곡선(LCSS)을 쓰는 덱은 SIGY 가 쓰이지 않는다
+            if (v.empty()) {                           // 105 의 S — 응력을 곡선(LCSS)이나 점(EPS · ES)으로 준 덱은 SIGY 가 쓰이지 않는다
                 const double yield = realOf(cardcut::cut(t[rows[0]], width(b)).f, 4);
-                if (yield <= 0 || intOf(cardcut::cut(t[rows[1]], width(b)).f, 2)) { led.mark(static_cast<int>(b), Cls::Dropped, "손상 상수(S)가 비어 있다 — LS-DYNA 는 처음 항복 응력의 1/200 을 쓰는데 starter 는 손상이 없는 것으로 읽는다. S 를 적어야 한다"); continue; }
+                bool points = false;
+                if (rows.size() > 4) for (const std::string& x : cardcut::cut(t[rows[4]], width(b)).f) points = points || (!deckscan::trim(x).empty() && realOf({x}, 0) != 0);
+                if (yield <= 0 || points || intOf(cardcut::cut(t[rows[1]], width(b)).f, 2)) { led.mark(static_cast<int>(b), Cls::Dropped, "손상 상수(S)가 비어 있다 — LS-DYNA 는 처음 항복 응력의 1/200 을 쓰는데 starter 는 손상이 없는 것으로 읽는다. S 를 적어야 한다"); continue; }
                 v = deckscan::trim(newnoderefs::realField(yield / 200, width(b)));
-            } else if (v == "E") {
-                const double e = realOf(f, 2);
-                if (e <= 0) continue;
-                v = deckscan::trim(newnoderefs::realField(e / 100, width(b)));
             }
             give[{d.row, d.col}] = v;
             said += (said.empty() ? "" : " · ") + std::string(d.cell) + " " + v;

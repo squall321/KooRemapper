@@ -530,6 +530,7 @@ std::map<int, std::vector<size_t>> Builder::sectionLines() const {
             const int sid = intAt(f, 0), ef = beam ? intAt(f, 1) : 0;
             if (sid <= 0) break;
             if (k > title) v[sid].push_back(d[k]);     // 첫 묶음은 정본이 센다
+            if (ef == 14) break;                       // 엘보 보 — 압력 줄(Card 2j)이 둘째인지 셋째인지 매뉴얼로 가려지지 않는다(Vol_I 222593 · 222707). 압력을 SECID 로 읽지 않게 여기서 멈춘다
             auto word = [&](size_t j, const char* s) { return j < d.size() && deckscan::upper(deckscan::trim(L()[d[j]])).rfind(s, 0) == 0; };
             if ((ef == 12 && !word(k + 1, "SECTION")) || (ef == 2 && word(k + 2, "OPTCARD"))) ++k;      // 셋째 카드
         }

@@ -247,6 +247,9 @@ def curve(run):
     full = ["*DEFINE_CURVE", f10(3), "%20g%20g" % (0, 1), "%20g%20g" % (1, 1)]
     rc, o, _ = run(BASE + top + full + ["*LOAD_NODE_SET", f10(5, 3, 3, 1.0)])
     check("해석 끝까지 가는 곡선은 그대로 둔다", len(curves(o)[3]) == 2, curves(o))
+    rc, o, _ = run(BASE + top + ["*DEFINE_CURVE", f10(3, 0, -0.1, 2.0), "%20g%20g" % (-2, 3), "%20g%20g" % (-1, 4)] + ["*LOAD_NODE_SET", f10(5, 3, 3, 1.0)])
+    p = used(o, "*LOAD_NODE_SET", 2)
+    check("★음수 SFA 로 거꾸로 적은 하중 곡선 — 새 곡선의 가로축도 늘어나는 차례다(그대로면 오류 156)", all(a[0] < b[0] for a, b in zip(p, p[1:])) and [tuple(round(v, 12) for v in q) for q in p[2:4]] == [(.1, 8), (.2, 6)], p)
     hard = ["*DEFINE_CURVE", f10(4), "%20g%20g" % (0, 300), "%20g%20g" % (.5, 400)]
     mat24 = ["*MAT_PIECEWISE_LINEAR_PLASTICITY", f10(1, "7.85E-09", "2.10E+05", 0.3), f10(0.0, 0.0, 4), f10(0.0), f10(0.0)]
     rc, o, _ = run(["*NODE"] + NODES + SOLID + PART + SEC + mat24 + END + hard)
@@ -289,7 +292,7 @@ def scales(run):
     check("배율이 없는 곡선은 글자 그대로", o.of("*DEFINE_CURVE") == [plain] and "셈해 넣" not in run.why("*DEFINE_CURVE"), o.of("*DEFINE_CURVE"))
     odd = [f10(5, 0, 0.0, 2.0), "%20g%20g" % (0, 1), "%20g%20s" % (0.5, "abc")]
     rc, o, _ = run(bare + ["*DEFINE_CURVE"] + odd + [F, foam])
-    check("읽지 못한 점이 있는 곡선은 건드리지 않는다", o.of("*DEFINE_CURVE") == [odd], o.of("*DEFINE_CURVE"))
+    check("읽지 못한 점이 있는 곡선은 건드리지 않고 그렇게 말한다", o.of("*DEFINE_CURVE") == [odd] and run.cls("*DEFINE_CURVE") == "approx" and "셈해 넣지 못했다" in run.why("*DEFINE_CURVE"), (o.of("*DEFINE_CURVE"), run.why("*DEFINE_CURVE")))
     rc, o, rep = run(bare + ["*DEFINE_CURVE", f10(5, 0, 0.0, 2.0)] + plain[1:] + ["*DEFINE_CURVE", f10(5, 0, 0.0, 3.0)] + plain[1:] + [F, foam])
     check("겹쳐 뺀 곡선은 고쳤다고 말하지 않는다", len(o.of("*DEFINE_CURVE")) == 1 and sum("배율" in x for x in rep["target_detail"]["rewrites"]) == 1, rep["target_detail"]["rewrites"])
     rc, o, _ = run(bare + ["*DEFINE_CURVE", f10(5, 0, 0.0, 2.0), "%20g%20g" % (0, 1), "%20g%20g" % (0.5, 9), "", "", F, foam])
@@ -1812,7 +1815,7 @@ def received(run):
     parts = o.of("*PART")[0]
     check("★겹쳐 적은 *PART — 사본은 점용접 재질이 아닌 파트의 줄에만 건다", [cells(parts[i])[:2] for i in (1, 3)] == [["1", "2"], ["2", "1"]], parts)
     by, o = shared(1, 0.5, more=["*PART", "unused", f10(3, 1, 1)])
-    check("요소가 없는 파트에는 사본을 만들지 않는다", len(o.of("*SECTION_BEAM")) == 2 and "파트 1 " in run.why("*SECTION_BEAM") and "3" not in run.why("*SECTION_BEAM").split("에는")[0], run.why("*SECTION_BEAM"))
+    check("★요소가 없는 파트에도 사본을 건다 — starter 는 그 파트의 속성도 찾다 멈춘다(오류 178)", len(o.of("*SECTION_BEAM")) == 2 and by[3] and by[3][0][1] == 1 and by[1] == by[3] and "파트 1 · 3 " in run.why("*SECTION_BEAM"), (by, run.why("*SECTION_BEAM")))
 
     # 안전띠 — 읽지 않는 칸
     belt = ["*NODE"] + NODES + ["*ELEMENT_SEATBELT", el(1, 1, 1, 2, 7) + "%16s" % "2.5"] + PART + ["*SECTION_SEATBELT", f10(1)] + END + CURVES + ["*MAT_SEATBELT", f10(1, "1.0E-06", 5, 5, 0.1)]
@@ -1881,12 +1884,14 @@ def blanks(run):
             ("105 의 EPSD 가 0 이면 아주 작은 값으로 — 0 이면 손상이 통째로 사라진다", D2, "S", [hard, f10(0.0), f10(0.0, 2.0, 0.4)], 2, 0, 1e-10, "EPSD 1.0e-10"),
             ("105 의 빈 S 는 처음 항복 응력의 1/200", D2, "S", [hard, f10(0.0), f10(0.1, "", 0.4)], 2, 1, 1.5, "S 1.5"), ("105 의 빈 DC 는 0.5", D2, "S", [hard, f10(0.0), f10(0.1, 2.0)], 2, 2, 0.5, "DC 0.5"),
             ("105 의 적은 값은 그대로", D2, "S", [hard, f10(0.0), f10(0.1, 2.0, 0.4)], 2, 0, 0.1, None), ("근육 스프링의 빈 L0 은 1.0", SM, "d", [f10(1, "", 1.0, 2.0)], 0, 1, 1.0, "L0 1.0"),
-            ("점용접 솔리드의 빈 EH 는 E 의 1 %", SW, "S", [f10(1, RO, YM, 0.3, 300.0), f10(0.0)], 0, 5, 2100.0, "EH 2100"), ("점용접 보의 EH 가 0 이어도", SW, "w", [f10(1, RO, YM, 0.3, 300.0, 0.0), f10(0.0)], 0, 5, 2100.0, "EH 2100"),
-            ("손상이 붙은 점용접도", SW + "_DAMAGE-FAILURE", "S", [f10(1, RO, YM, 0.3, 300.0), f10(0.0)], 0, 5, 2100.0, "EH 2100"), ("적은 EH 는 그대로", SW, "S", [f10(1, RO, YM, 0.3, 300.0, 50.0), f10(0.0)], 0, 5, 50.0, None),
+            ("점용접 솔리드의 빈 EH 는 0 — 「0 이면 E 의 1 %」 는 SIGY 의 글이다(Vol_II 55813)", SW, "S", [f10(1, RO, YM, 0.3, 300.0), f10(0.0)], 0, 5, 0.0, None), ("점용접 보의 EH 도", SW, "w", [f10(1, RO, YM, 0.3, 300.0), f10(0.0)], 0, 5, 0.0, None),
+            ("손상이 붙은 점용접도", SW + "_DAMAGE-FAILURE", "S", [f10(1, RO, YM, 0.3, 300.0), f10(0.0)], 0, 5, 0.0, None), ("점용접의 빈 SIGY 도 0 — starter 가 스스로 E 의 1 % 를 쓴다", SW, "S", [f10(1, RO, YM, 0.3), f10(0.0)], 0, 4, 0.0, None), ("적은 EH 는 그대로", SW, "S", [f10(1, RO, YM, 0.3, 300.0, 50.0), f10(0.0)], 0, 5, 50.0, None),
             ("224 의 빈 BETA 는 1.0 — 0 이면 소성 일이 열이 되지 않는다", TJ, "S", [f10(1, RO, YM, 0.3), f10(5, 0, 5)], 0, 6, 1.0, "BETA 1.0"), ("보간만 다른 224 도", TJ + "_LOG_INTERPOLATION", "S", [f10(1, RO, YM, 0.3), f10(5, 0, 5)], 0, 6, 1.0, "BETA 1.0")):
         rc, o, _ = run(base(use) + [kw] + rows + CURVES)
         b = (o.of(kw) or [[]])[0] if o else []
         check("★%s" % name, len(b) > r and num(b[r])[c] == want and (word in run.why(kw) if word else "LS-DYNA 가 그때 쓰는 값" not in run.why(kw)) and run.cls(kw) == "approx", (b, run.why(kw)))
+    rc, o, _ = run(base("S") + [D2, hard, f10(0.0), f10(0.1, "", 0.4), f10(0.0, 0.1), f10(250.0, 400.0)])
+    check("★105 의 빈 S — 항복을 점(ES)으로 준 덱은 SIGY 로 셈하지 않고 말한다", num(o.of(D2)[0][2])[1] == 0 and run.cls(D2) == "dropped" and "손상 상수(S)가 비어" in run.why(D2), (o.of(D2), run.why(D2)))
     i20 = lambda *v: "".join("%20s" % x for x in v)
     for mark in ("+", " +"):
         rc, o, _ = run(base("S") + [JC + mark, i20(1, RO, YM, 0.3), i20(300.0, 500.0, 0.3, 0.01)])
@@ -1928,6 +1933,9 @@ def blanks(run):
                 if rc != 3 or run.cls(kw) != "dropped" or "덱 결함" not in run.why(kw) or code not in run.why(kw) or not o.of(kw):
                     bad.append((r, c, v, rc, run.cls(kw), run.why(kw)))
         check("★%s — 비면 안 되는 칸 %s 이 비었거나 0 이면 말하고, 다 적으면 말하지 않는다" % (name, ", ".join("%d-%d" % x[:2] for x in spots)), not bad, bad[:2])
+    rc, o, _ = run(base("S") + ["*MAT_SHAPE_MEMORY", f10(1, RO, "6.0E+04", 0.3), f10(500.0, -5, -6, 200.0, 0.05)] + CURVES)
+    w = run.why("*MAT_SHAPE_MEMORY")
+    check("★곡선 번호로 준 음수 칸을 0 이라 하지 않는다", "SIG_ASF 에 음수(-5)" in w and "SIG_SAS 에 음수(-6)" in w and "0 이라" not in w and run.cls("*MAT_SHAPE_MEMORY") == "dropped", w)
     bad = []
     for name, use, rows, *_ in NEED:
         kw = "*MAT_" + name
@@ -2262,6 +2270,19 @@ def named_away(run):
         rc, o, _ = run(BASE + held + shift(*ops) + ["*NODE_TRANSFORM", f10(4, 3)])
         got = [tuple(float(r[k:k + 10]) for k in range(10, 80, 10)) for r in (o.of("*DEFINE_TRANSFORMATION") or [[]])[0] if r.startswith("ROTATE")]
         check("★POINT 로 적은 축 — %s" % name, len(got) == len(want) and all(abs(x - y) < 1e-6 for a, b in zip(got, want) for x, y in zip(a, b)) and "축을 바로" in run.why("*DEFINE_TRANSFORMATION"), (rc, got, run.why("*DEFINE_TRANSFORMATION")))
+    STILL = T("ROTATE", 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0)
+    for name, ops, want in (("축을 바로 적은 것", [T("TRANSL", 5.0), STILL], [T("TRANSL", 5.0), STILL]), ("빈 줄 같은 것", [T("TRANSL", 5.0), T("ROTATE")], [T("TRANSL", 5.0), T("ROTATE")]),
+                            ("축이 X 인 것(첫 칸 1 은 번호로도 읽힌다)", [T("TRANSL", 5.0), T("ROTATE", 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)], [T("TRANSL", 5.0), T("ROTATE", 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)])):
+        rc, o, _ = run(BASE + held + shift(*ops) + ["*NODE_TRANSFORM", f10(4, 3)])
+        check("★각이 0 인 ROTATE 는 제자리다 — %s 때문에 다른 변환까지 빼지 않는다" % name, o.of("*DEFINE_TRANSFORMATION") == [[f10(4)] + want] and len(o.of("*NODE_TRANSFORM")) == 1 and run.cls("*DEFINE_TRANSFORMATION") == "exact", (rc, o.of("*DEFINE_TRANSFORMATION"), run.why("*DEFINE_TRANSFORMATION")))
+    rc, o, _ = run(BASE + held + shift(*AXIS, STILL, T("ROTATE", 1, 2, 40.0)) + ["*NODE_TRANSFORM", f10(4, 3)])
+    b = (o.of("*DEFINE_TRANSFORMATION") or [[]])[0]
+    check("★POINT 가 있는 덱에서는 그 줄을 0 만큼 옮기는 TRANSL 로 적는다(앞 두 칸을 번호로 읽는다)", len(b) == 5 and cells(b[3])[0] == "TRANSL" and all(float(x) == 0 for x in cells(b[3])[1:4]) and cells(b[4])[0] == "ROTATE" and float(cells(b[4])[7]) == 40, (b, run.why("*DEFINE_TRANSFORMATION")))
+    rc, o, _ = run(BASE + held + shift(*AXIS, T("ROTATE", 1, 9, 0.0)) + ["*NODE_TRANSFORM", f10(4, 3)])
+    check("없는 POINT 를 가리켜도 각이 0 이면 제자리다", len(o.of("*NODE_TRANSFORM")) == 1 and "POINT 9" not in run.why("*DEFINE_TRANSFORMATION"), run.why("*DEFINE_TRANSFORMATION"))
+    rc, o, _ = run(BASE + held + shift(T("transl", 5.0), *[l.replace("POINT", "point") for l in AXIS], T("Rotate", 1, 2, 90.0)) + ["*NODE_TRANSFORM", f10(4, 3)])
+    b = (o.of("*DEFINE_TRANSFORMATION") or [[]])[0]
+    check("★소문자로 적은 변환 이름은 대문자로 적는다", [cells(l)[0] for l in b[1:]] == ["TRANSL", "POINT", "POINT", "ROTATE"] and [float(x) for x in cells(b[4])[1:]] == [0, 0, .5, 5, 0, 0, 90] and float(cells(b[1])[1]) == 5, (b, run.why("*DEFINE_TRANSFORMATION")))
     SIX = [P(i, *x) for i, x in enumerate(((0, 0, 0), (1, 0, 0), (0, 1, 0), (5, 5, 5), (5, 6, 5), (5, 5, 6)), 1)]
     for name, ops, word in (("앞의 변환을 절점으로 정했다", AXIS + [T("TRANSL2ND", 1, 2, 2.0), T("ROTATE", 1, 2, 90.0)], "TRANSL2ND"), ("변환 뒤의 POS6P", SIX + [T("TRANSL", 1.0), T("POS6P", 1, 2, 3, 4, 5, 6)], "POS6P"),
                             ("없는 POINT", AXIS + [T("ROTATE", 1, 9, 90.0)], "POINT 9"), ("뒤에 적은 POINT", [T("ROTATE", 1, 2, 90.0)] + AXIS, "POINT 1"), ("두 POINT 가 한 자리", [P(1), P(2), T("ROTATE", 1, 2, 90.0)], "방향이 0")):
@@ -2464,6 +2485,9 @@ def stacked(run):
             got[form] = (rc, rows, run.cls(kw + ("_TITLE" if form == "제목마다" else "")) , why)
         for form in ("겹쳐서", "제목마다", "쉼표로"):
             check("★%s 두 벌을 %s — 갈라 적은 덱과 같다" % (name, form), got[form] == got["갈라서"] and len(got[form][1]) >= len(one + two) - 1, (got["갈라서"], got[form]))
+    elbow = ["*ELEMENT_SHELL", el(21, 5, 1, 2, 3, 4), "*ELEMENT_BEAM", el(22, 6, 5, 6, 7)] + steel + ["*SECTION_BEAM", f10(6, 14, 1.0, 2), f10(2.0, 0.2), f10(5.0, 1, 0), "*SECTION_SHELL", f10(5, 16), f10(0.7)]
+    rc, o, _ = run(BASE + parts + elbow)
+    check("★엘보 보(ELFORM 14)의 압력을 다음 묶음의 SECID 로 읽지 않는다", "두 번 정의" not in run.why("*SECTION_SHELL") and "앞 정의" not in run.why("*SECTION_SHELL") and run.cls("*SECTION_SHELL") != "dropped", (run.cls("*SECTION_SHELL"), run.why("*SECTION_SHELL")))
     rc, o, _ = run(BASE + parts + ["*SECTION_BEAM"] + cases["*SECTION_BEAM 1(네모)"][1] + cases["*SECTION_BEAM 1(네모)"][2] + beams + steel)
     check("겹쳐 적은 두 섹션은 저마다 한 번 정의된 것이다", "두 번 정의" not in run.why("*SECTION_BEAM"), run.why("*SECTION_BEAM"))
     rc, o, _ = run(BASE + parts + ["*SECTION_BEAM", f10(6, 1, 1.0, 2, 0), f10(1.0, 1.0, 3.0, 3.0), "*SECTION_BEAM"] + cases["*SECTION_BEAM 1(네모)"][1] + cases["*SECTION_BEAM 1(네모)"][2] + beams + steel)
