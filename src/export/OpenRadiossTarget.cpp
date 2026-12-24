@@ -1458,7 +1458,7 @@ std::string OrWriter::stopsAt(int mid) const {
         return false;
     };
     for (const Stop& s : kStops) {
-        if (k.name != s.name || *s.use == '!') continue;
+        if (k.name != s.name) continue;
         const double v = static_cast<size_t>(s.row) < rows.size() ? realOf(cut(b, rows[static_cast<size_t>(s.row)]), static_cast<size_t>(s.col)) : 0;
         if (*s.use == '+' ? v <= 0 : *s.use == '0' ? v != 0 : *s.use == '#' ? v > 0 && table(static_cast<int>(v)) : usedBy(mid, s.use)) return s.why;
     }
@@ -1526,8 +1526,7 @@ void OrWriter::materialBlanks(Ledger& led) {
         std::vector<size_t> rows;                      // 자료 줄 — 제목은 뺀다
         for (size_t i = 1; i < t.size(); ++i) if (!cardcut::isCommentLine(t[i])) rows.push_back(i);
         if (endsWith(B(b).keyword, "_TITLE") && !rows.empty()) rows.erase(rows.begin());
-        auto text = [&](size_t r) { return t[rows[r]].substr(0, t[rows[r]].find('$')); };      // 줄 끝의 주석은 뗀다 — 채운 칸과 겹친다
-        auto placed = [&](size_t r) { return text(r).find(',') != std::string::npos || cardcut::cut(text(r), width(b)).fixed; };      // 칸이 어긋난 줄은 빈 칸이 어디인지 알 수 없다
+        auto placed = [&](size_t r) { return t[rows[r]].find(',') != std::string::npos || cardcut::cut(t[rows[r]], width(b)).fixed; };      // 칸이 어긋난 줄은 빈 칸이 어디인지 알 수 없다
         std::map<std::pair<size_t, size_t>, std::string> give;
         std::string said;
         for (const auto& d : kDefaults) {
@@ -1552,7 +1551,7 @@ void OrWriter::materialBlanks(Ledger& led) {
         bool any = false;
         for (size_t r = 0; r < rows.size(); ++r) {
             if (!placed(r)) continue;
-            std::string now = text(r);
+            std::string now = t[rows[r]];
             auto f = cardcut::cut(now, width(b)).f;
             f.resize(std::max<size_t>(f.size(), 8));
             const bool comma = now.find(',') != std::string::npos;

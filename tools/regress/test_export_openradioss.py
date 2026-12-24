@@ -1860,6 +1860,14 @@ def blanks(run):
     rc, o, _ = run(base("S") + [D2, hard, f10(0.0, 0.0, 5), f10(0.1, "", 0.4)])
     check("★105 의 S 가 비었는데 항복을 곡선(LCSS)으로 주면 — 셈할 수 없어 손상이 사라진다고 말한다", run.cls(D2) == "dropped" and "손상 상수(S)" in run.why(D2), run.why(D2))
 
+    rc, o, _ = run(base("S") + [D2, hard, f10(0.0), ""])
+    b = (o.of(D2) or [[]])[0]
+    check("★셋째 줄이 통째로 비어도 EPSD · S · DC 의 기본값을 적는다", len(b) == 3 and num(b[2])[:3] == [1e-10, 1.5, 0.5] and "DC 0.5" in run.why(D2), (b, run.why(D2)))
+    rc, o, _ = run(base("S") + [JC, f10(1, RO, YM, 0.3), f10(300.0, 500.0, 0.3, 0.01, 0, 0, 0, "&nope")] + UNSOLVED)
+    check("풀지 못한 변수가 든 칸에는 기본값을 적지 않는다", o is None or (cells(o.of(JC)[0][1])[7] == "&nope" and "EPSO" not in run.why(JC)), (rc, o and o.of(JC), run.why(JC)))
+    rc, o, _ = run(base("S") + [JC, f10(1, RO, YM, 0.3), "300.0 500.0   0.3  0.01"])
+    check("칸이 어긋난 줄에는 기본값도 적지 않는다", o is None or (o.of(JC)[0][1] == "300.0 500.0   0.3  0.01" and "EPSO" not in run.why(JC)), (rc, o and o.of(JC), run.why(JC)))
+
     CT = "*MAT_PLASTICITY_COMPRESSION_TENSION"
     for name, given, want in (("압축", (6, 0), (6, 7)), ("인장", (0, 6), (7, 6)), ("양쪽", (6, 5), (6, 5)), ("어느 쪽도 아닌", (0, 0), (0, 0))):
         rc, o, _ = run(base("S") + [CT, f10(1, RO, YM, 0.3), f10(5, 5, *given), f10(0.0)] + CURVES)
@@ -1903,7 +1911,9 @@ def blanks(run):
         rc, o, _ = run(base(use) + ["*MAT_JOHNSON_COOK", f10(1, RO, "8.0E+04", YM, 0.3), f10(300.0, 500.0, 0.3, *tail), f10(0.0)])
         check("%s 존슨-쿡은 EPS0 · CP 가 비어도 멈추지 않는다" % name, o is not None and "덱 결함" not in run.why("*MAT_JOHNSON_COOK"), run.why("*MAT_JOHNSON_COOK"))
     rc, o, _ = run(base("S") + ["*MAT_SPOTWELD", f10(1, RO, "", 0.3, 300.0), f10(0.0)])
-    check("점용접 솔리드의 E 가 비면 starter 는 멈추지 않는다 — 멈춘다고 하지 않는다", "오류 156" not in run.why("*MAT_SPOTWELD"), run.why("*MAT_SPOTWELD"))
+    check("점용접 솔리드의 E 가 비면 starter 는 멈추지 않는다 — 멈춘다고 하지 않는다", "오류 156" not in run.why("*MAT_SPOTWELD") and "EH" not in run.why("*MAT_SPOTWELD"), run.why("*MAT_SPOTWELD"))
+    rc, o, _ = run(base("S") + ["*MAT_LOW_DENSITY_FOAM", f10(1, "5.0E-11", 30.0, "&nope")] + UNSOLVED)
+    check("풀지 못한 변수가 든 칸을 빈 칸이라 하지 않는다", "덱 결함" not in run.why("*MAT_LOW_DENSITY_FOAM"), (rc, run.why("*MAT_LOW_DENSITY_FOAM")))
 
     # 멈추는 쓰임 — 탄성으로 바꿀 값이 없는 재질이라 쓰지 않는다
     for name, rows, word in (("HILL_FOAM", [f10(1, "1.0E-10", 10.0, 0.3, 0, 5), f10(0.0), f10(0.0)], "LCID"), ("FU_CHANG_FOAM", [f10(1, "5.0E-11", 30.0, 0.0, 1.0, 0.0, 0.1), f10(0.0)], "TBID"), ("KELVIN-MAXWELL_VISCOELASTIC", [f10(1, "1.0E-09", 2000.0, 10.0)], "GI")):
