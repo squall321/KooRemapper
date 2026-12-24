@@ -29,15 +29,15 @@ function Totals({ r }: { r: DeckCompareResult }) {
   const t = r.totals
   if (!t) return null
   const rows: [string, (number | null)[]][] = [['절점', t.nodes], ['요소', t.elements], ['파트', t.parts],
-    ...(t.contacts ? [['접촉', t.contacts] as [string, number[]]] : []), ['질량', t.mass],
+    ...(t.contacts ? [['접촉', t.contacts] as [string, number[]]] : []), [`질량${t.mass_unknown.some(Boolean) ? '(잰 파트만)' : ''}`, t.mass],
     ...(['X', 'Y', 'Z'].map((n, k) => [`크기 ${n}`, t.size.map((s) => s?.[k] ?? null)] as [string, (number | null)[]]))]
-  if (r.replaced) rows.push(['바꾼 자리의 질량', r.replaced.mass])
+  if (r.replaced) rows.push([`바꾼 자리의 질량${r.replaced.mass_unknown.some((u) => u.length) ? '(잰 파트만)' : ''}`, r.replaced.mass])
   return (
     <table className="w-full text-sm">
       <thead>
         <tr className="text-xs text-muted border-b border-border">
           <th className="text-left font-medium py-1.5">항목</th><th className="text-right font-medium py-1.5">기준</th>
-          <th className="text-right font-medium py-1.5">대상</th><th className="text-right font-medium py-1.5 w-28">차이</th>
+          <th className="text-right font-medium py-1.5">대상</th><th className="text-right font-medium py-1.5 w-40">차이</th>
         </tr>
       </thead>
       <tbody className="divide-y divide-border">
@@ -48,7 +48,7 @@ function Totals({ r }: { r: DeckCompareResult }) {
             <tr key={label}>
               <td className="py-1.5 text-muted">{label}</td>
               <td className="py-1.5 text-right mono">{num(a)}</td><td className="py-1.5 text-right mono">{num(b)}</td>
-              <td className={`py-1.5 text-right mono ${same ? 'text-muted' : ''}`}>{same ? DASH : `${b! > a! ? '+' : '−'}${num(Math.abs(b! - a!))}`}</td>
+              <td className={`py-1.5 text-right mono ${same ? 'text-muted' : ''}`}>{same ? DASH : `${b! > a! ? '+' : '−'}${num(Math.abs(b! - a!))}${label.includes('질량') && a ? ` (${b! > a ? '+' : '−'}${Math.abs((b! / a - 1) * 100).toFixed(1)}%)` : ''}`}</td>
             </tr>
           )
         })}

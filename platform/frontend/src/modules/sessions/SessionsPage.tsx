@@ -1,9 +1,9 @@
-// 세션 목록 — 이름 · 설명 · 과제로 찾기 · 내 것/공유받은 것 거르기 · total 로 쪽 넘김(거르기 · 쪽은 주소에) · 새 세션(이름 · 설명 · 공개 범위)
+// 세션 목록 — 이름 · 설명 · 과제로 찾기 · 내 것/공유받은 것 거르기 · total 로 쪽 넘김(거르기 · 쪽은 주소에) · 새 세션(이름 · 설명 · 공개 범위 · 부품 앱에서 고쳐 온 덱이면 원본)
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { FolderOpen, Plus, FileText, Search, Users } from 'lucide-react'
-import { createSession, listSessions } from '@/shared/api/endpoints'
+import { createSession, getSession, listSessions } from '@/shared/api/endpoints'
 import type { SessionVisibility } from '@/shared/api/types'
 import { Badge, Button, Card, CardBody, EmptyState, FormField, Input, Select, Spinner } from '@/shared/ui/ui'
 import { PageHeader } from '@/shared/components/PageHeader'
@@ -13,6 +13,7 @@ import { fmtDate } from '@/shared/lib/cn'
 import { errorMessage } from '@/shared/api/client'
 import { useAuth } from '@/shared/auth/AuthContext'
 import { VIS_LABEL } from './sharing'
+import { SessionPicker } from './SessionPicker'
 
 const LIMIT = 24
 type Scope = 'all' | 'mine' | 'shared'
@@ -56,7 +57,7 @@ export function SessionsPage() {
         actions={<Button variant="primary" onClick={() => set({ new: open ? null : 1 })} aria-expanded={open}><Plus size={16} aria-hidden /> 새 세션</Button>}
       />
 
-      {open && <CreateSession onClose={() => set({ new: null })} />}
+      {open && <CreateSession key={sp.get('source') ?? ''} from={sp.get('source')} onClose={() => set({ new: null, source: null })} />}
 
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <div className="relative w-full max-w-sm">
@@ -124,17 +125,28 @@ export function SessionsPage() {
   )
 }
 
-/** 새 세션 — 이름 · 설명 · 공개 범위(기본 같은 그룹 · 그룹이 비면 비공개를 권한다). 만들면 그 세션으로 간다. */
-function CreateSession({ onClose }: { onClose: () => void }) {
+const PART_APPS = ['BatteryForge', 'InterconnectForge', 'ThermalForge', 'MagneticsForge', 'PackageForge', 'PCBForge']
+
+/** 새 세션 — 이름 · 설명 · 공개 범위(기본 같은 그룹 · 그룹이 비면 비공개를 권한다). 만들면 그 세션으로 간다.
+ *  부품 앱에서 고쳐 온 덱이면 원본 세션(from — 원본 화면의 「돌려받은 덱 올리기」)과 앱을 적는다 — 만든 뒤 「덱 비교」 가 저절로 원본과 견준다. */
+function CreateSession({ from, onClose }: { from: string | null; onClose: () => void }) {
   const qc = useQueryClient()
   const navigate = useNavigate()
   const { user } = useAuth()
   const [name, setName] = useState('')
   const [desc, setDesc] = useState('')
-  const [vis, setVis] = useState<SessionVisibility>('department')
+  const [picked, setVis] = useState<SessionVisibility | null>(null)
   const [err, setErr] = useState<string | null>(null)
+  const [returned, setReturned] = useState(!!from)
+  const [source, setSource] = useState(from ?? '')
+  const [app, setApp] = useState('')
+  const [rev, setRev] = useState('')
+  const src = useQuery({ queryKey: ['session', source], queryFn: () => getSession(source), enabled: returned && !!source, retry: false })
+  // 원본이 비공개면 비공개로 시작한다 — 고르지 않았는데 더 넓게 열리지 않게
+  const vis = picked ?? (returned && src.data?.visibility === 'private' ? 'private' : 'department')
   const create = useMutation({
-    mutationFn: () => createSession(name.trim() || '새 세션', desc.trim() || undefined, vis),
+    mutationFn: () => createSession(name.trim() || (returned && src.data ? `${src.data.name} — ${app.trim()} 결과` : '새 세션'), desc.trim() || undefined, vis,
+      returned ? { session_id: source, app: app.trim(), ...(rev.trim() ? { revision: rev.trim() } : {}), actor: 'person' } : undefined),
     onSuccess: (s) => { qc.invalidateQueries({ queryKey: ['sessions'] }); navigate(`/sessions/${s.id}`) },
     onError: (e) => setErr(errorMessage(e)),
   })
@@ -153,10 +165,27 @@ function CreateSession({ onClose }: { onClose: () => void }) {
           <FormField label="설명(선택)" className="sm:col-span-2">
             <Input placeholder="무엇을 하는 세션인지 한 줄" value={desc} onChange={(e) => setDesc(e.target.value)} />
           </FormField>
+          <label className="sm:col-span-2 flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={returned} onChange={(e) => setReturned(e.target.checked)} /> 부품 앱에서 고쳐 온 덱입니다 <span className="text-xs text-muted">— 원본 세션을 적으면 무엇이 바뀌었는지 저절로 견줍니다</span>
+          </label>
+          {returned && (
+            <div className="sm:col-span-2 grid gap-3 sm:grid-cols-[1fr_12rem_8rem]">
+              <FormField label="원본 세션(덱을 가져간 곳)">
+                {source && !src.isError
+                  ? <div className="flex h-9 items-center gap-2 text-sm"><span className="truncate">{src.data?.name ?? source}</span><Button type="button" size="sm" variant="ghost" onClick={() => setSource('')}>바꾸기</Button></div>
+                  : <SessionPicker value={source} onChange={(v) => setSource(v)} placeholder="원본 세션…" />}
+              </FormField>
+              <FormField label="고친 앱">
+                <Input list="part-apps" required maxLength={40} placeholder="예: BatteryForge" value={app} onChange={(e) => setApp(e.target.value)} />
+              </FormField>
+              <FormField label="판(선택)"><Input maxLength={64} placeholder="예: v2" value={rev} onChange={(e) => setRev(e.target.value)} /></FormField>
+              <datalist id="part-apps">{PART_APPS.map((a) => <option key={a} value={a} />)}</datalist>
+            </div>
+          )}
           {err && <div role="alert" className="sm:col-span-2 text-xs text-danger whitespace-pre-line">{err}</div>}
           <div className="sm:col-span-2 flex justify-end gap-2">
             <Button type="button" variant="ghost" onClick={onClose}>취소</Button>
-            <Button type="submit" variant="primary" disabled={create.isPending}>{create.isPending ? <Spinner /> : <Plus size={15} aria-hidden />} 만들기</Button>
+            <Button type="submit" variant="primary" disabled={create.isPending || (returned && (!source || src.isError || !app.trim()))}>{create.isPending ? <Spinner /> : <Plus size={15} aria-hidden />} 만들기</Button>
           </div>
         </form>
       </CardBody>

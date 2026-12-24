@@ -46,7 +46,7 @@ describe('덱 비교', () => {
     expect(compare.mock.calls[0][0]).toEqual({ a: undefined, b: { session_id: 'NEW', file_id: 5 } })
     const text = document.body.textContent!
     for (const s of ['질량이 1.4 배가 됐습니다.', '없어진 파트 1개', '새로 생긴 파트 40개', '나머지 39개는 줄였습니다.', '두께 0.1 → 0.2 · 자리가 바뀜',
-                     '바꾼 파트를 따라감', 'slave − 2 + 1001', '+14', '바꾼 자리의 질량', '2.000e-5']) expect(text).toContain(s)
+                     '바꾼 파트를 따라감', 'slave − 2 + 1001', '+14', '바꾼 자리의 질량', '2.000e-5', '질량(잰 파트만)', '(+20.0%)', '(+40.0%)']) expect(text).toContain(s)
     // 기준 덱을 사람이 고르면 그 세션 · 파일을 적어 보낸다
     fireEvent.change(await screen.findByLabelText('기준 덱'), { target: { value: '2' } })
     await waitFor(() => expect(compare).toHaveBeenLastCalledWith({ a: { session_id: 'SRC', file_id: 2 }, b: { session_id: 'NEW', file_id: 5 } }))

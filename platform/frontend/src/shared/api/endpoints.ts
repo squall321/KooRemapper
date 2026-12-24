@@ -54,8 +54,9 @@ export async function listSessions(p: SessionQuery = {}): Promise<Page<SessionSu
   return unwrap<Page<SessionSummary>>(data)
 }
 // 공개 범위를 비우면 서버가 같은 그룹으로 시작한다(사용자 결정 12-01)
-export async function createSession(name: string, description?: string, visibility?: SessionVisibility): Promise<SessionSummary> {
-  const { data } = await api.post('/sessions', { name, description: description || undefined, visibility })
+export async function createSession(name: string, description?: string, visibility?: SessionVisibility,
+  derived_from?: { session_id: string; app: string; revision?: string; actor: 'person' }): Promise<SessionSummary> {
+  const { data } = await api.post('/sessions', { name, description: description || undefined, visibility, derived_from })
   return unwrap<SessionSummary>(data)
 }
 export async function getSession(id: string): Promise<SessionDetail> {

@@ -23,7 +23,7 @@ def test_revision_follow(open_as, stack):
         page.get_by_role("button", name="업로드", exact=True).click()
     fc.value.set_files(str(EX / "deck.k"))
     expect(page.get_by_text("파일 (1)")).to_be_visible()
-    expect(page.get_by_text("이 세션은 이월로 지은 파생이 아닙니다.")).to_be_visible()
+    expect(page.get_by_text("다른 세션에서 이어진 세션이 아닙니다.")).to_be_visible()
 
     # 이월 묶음 — 계획 하나 + 동반 넷. 기본 정책(거절)은 칸을 보내지 않는다
     with page.expect_file_chooser() as fc:

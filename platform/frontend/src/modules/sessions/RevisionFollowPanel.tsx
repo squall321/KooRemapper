@@ -373,8 +373,9 @@ export function RevisionFollowPanel({ session, files = [], readOnly }: { session
             ) : null}
           </div>
         )}
-        {d && !df && <div className="text-muted">이 세션은 이월로 지은 파생이 아닙니다.</div>}
+        {d && !df && <div className="text-muted">다른 세션에서 이어진 세션이 아닙니다.</div>}
         {d && d.children_total > 0 && <Children sessionId={session.id} />}
+        <div className="text-muted">이 덱을 부품 앱에서 고쳐 왔으면 <Link to={`/sessions?new=1&source=${session.id}`} className="text-primary hover:underline">돌려받은 덱 올리기</Link> 로 새 세션을 만드십시오 — 이 세션은 그대로 두고, 새 세션의 「덱 비교」 가 둘을 저절로 견줍니다.</div>
         {!readOnly && <DeriveForm session={session} />}
       </CardBody>
     </Card>
