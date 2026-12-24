@@ -9859,8 +9859,8 @@ ModelAssembler::NeighborMids ModelAssembler::neighborMids(const std::vector<std:
         return it != inclNodes_.pos.end();
     };
     auto solid = [&](const Mesh& m, const Element& e, const std::vector<int>& all) {
+        if (std::count_if(all.begin(), all.end(), [&](int n) { return corners.count(n) > 0; }) < 2) return;   // 모서리를 나눠 쓰지 않는다
         if (!winding::midOrderKnown(m, e, all)) {
-            if (std::count_if(all.begin(), all.end(), [&](int n) { return corners.count(n) > 0; }) < 2) return;   // 모서리를 나눠 쓰지 않는다
             if (out.unknown++ == 0 || e.id < out.firstUnknown) out.firstUnknown = e.id;
             return;
         }
