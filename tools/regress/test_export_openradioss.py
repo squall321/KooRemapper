@@ -740,6 +740,18 @@ def forms(run):
         rc, o, _ = run(BASE + CV + ["*SET_NODE_LIST", f10(11), f10(1, 2), kw, "%d,3,2,3,1.5" % who])
         r = cells(first(o, kw)[0])
         check("★쉼표로 적은 %s — 고정폭으로 적고 빈 칸을 0 으로" % kw, r[:4] == [str(who), "3", "2", "3"] and [float(x or 1) for x in r[4:]] == [1.5, 0, 0, 0], r)
+    # VID 를 쓰는 강제 운동 — starter 는 20 칸 카드에서 VID 를 읽지 못해 전역 X 로 움직인다(엔진으로 재 봄). 그 카드만 표준 폭으로
+    AX = ["*DEFINE_VECTOR", f10(6, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0)]
+    for kw, who, ident in (("*BOUNDARY_PRESCRIBED_MOTION_SET", 11, []), ("*BOUNDARY_PRESCRIBED_MOTION_NODE", 5, []), ("*BOUNDARY_PRESCRIBED_MOTION_SET_ID", 11, [77])):
+        for form, head, deck, mark in (("LONG=Y", "*KEYWORD LONG=Y", wide + longer(AX), " -"), ("` +`", "*KEYWORD", BASE + CV + ["*SET_NODE_LIST", f10(11), f10(1, 2)] + AX, "")):
+            rc, o, _ = run(deck + [kw + ("" if mark else " +")] + [L(i) + "push, slowly" for i in ident] + [L(who, 4, 2, 3, 1.5, 6), L(who, 1, 2, 3, 1.5)][:2 - len(ident)], head=head)
+            r = first(o, kw)
+            check("★VID 를 쓰는 %s(%s) — 그 카드만 표준 폭으로 적는다" % (kw, form), kw + mark in o.raw.split("\n") and [[float(x or 0) for x in cells(l) + [""] * 8][:8] for l in r[len(ident):]] == [[who, 4, 2, 3, 1.5, 6, 0, 0], [who, 1, 2, 3, 1.5, 0, 0, 0]][:2 - len(ident)]
+                  and (not ident or r[0] == f10(77) + "push, slowly") and run.cls(kw) == "exact", (r, run.why(kw)))
+    rc, o, _ = run(wide + longer(AX) + ["*BOUNDARY_PRESCRIBED_MOTION_SET", L(11, 4, 2, 3, "1.23456789012345", 6)], head="*KEYWORD LONG=Y")
+    check("★표준 폭에 들지 않는 자릿수는 줄였다고 말한다", run.cls("*BOUNDARY_PRESCRIBED_MOTION_SET") == "approx" and "자릿수" in run.why("*BOUNDARY_PRESCRIBED_MOTION_SET"), run.why("*BOUNDARY_PRESCRIBED_MOTION_SET"))
+    rc, o, _ = run(wide + longer(AX) + ["*BOUNDARY_PRESCRIBED_MOTION_SET", L(11, 4, 2, 3, 1.5, 6), L("00000000011", 3, 2, 3)], head="*KEYWORD LONG=Y")
+    check("★표준 폭에 들지 않는 번호가 있으면 빼고 말한다", "*BOUNDARY_PRESCRIBED_MOTION_SET" not in " ".join(o.keys()) and run.cls("*BOUNDARY_PRESCRIBED_MOTION_SET") == "dropped" and "VID" in run.why("*BOUNDARY_PRESCRIBED_MOTION_SET"), (o.keys(), run.why("*BOUNDARY_PRESCRIBED_MOTION_SET")))
     # 한 블록에 벌이 여럿
     sec = ["*SECTION_SHELL_TITLE", "first", f10(2, 2), f10(0.5), "second", f10(3, 16), f10(0.5)]
     sh = ["*PART", "a", f10(2, 2, 1), "*PART", "b", f10(3, 3, 1), "*ELEMENT_SHELL", el(11, 2, 1, 2, 3, 4), el(12, 3, 5, 6, 7, 8)]

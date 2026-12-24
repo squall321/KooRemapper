@@ -317,6 +317,32 @@ void OrWriter::plainCards(Ledger& led) {
             if (rounded) led.mark(bi, Cls::Approx, "20 칸 값을 덱의 폭에 줄여 적었다(자릿수가 준다)");
             rewrites_.push_back(kw + " 의 20 칸 카드(+)를 덱의 폭으로");
         }
+        // 강제 운동의 VID 는 20 칸 카드에서 읽히지 않아 전역 X 로 움직인다(엔진으로 재 봄) — 그 카드만 표준 폭으로
+        if (motion && width(b) >= 20) {
+            const auto cards = cardsWithId(b);
+            if (std::any_of(cards.begin(), cards.end(), [&](const Card& c) { return idOf(cut(b, c.line), 5) != 0; })) {
+                bool ok = true, rounded = false;
+                std::map<size_t, std::string> v;
+                for (const Card& c : cards)
+                    for (const size_t j : c.all) {
+                        std::string& s = v[j];
+                        if (j == c.all[0] && j != c.line) {        // ID 줄 — 번호와 글
+                            const std::string t = deckscan::trim(L()[j]);
+                            const size_t p = std::min(t.find_first_not_of("0123456789"), t.size()), q = std::min(t.find_first_not_of(" ,", p), t.size());
+                            s = cell(t.substr(0, p), 10, ok, rounded) + t.substr(q);
+                        } else for (const std::string& x : cut(b, j)) s += cell(x, 10, ok, rounded);
+                    }
+                if (!ok) {
+                    led.drop(bi, "VID 를 쓰는 강제 운동을 starter 는 20 칸에서 읽지 못하는데, 표준 폭(10 칸)에 들지 않는 번호가 있다");
+                    leaveOut(b, "VID is not read in 20-column cards and a number does not fit in 10 columns");
+                    continue;
+                }
+                for (auto& [j, s] : v) own(j) = s;
+                own(B(b).begin) = headOf(kw, m_.deck.fieldWidth >= 20 ? 8 : m_.deck.fieldWidth);
+                if (rounded) led.mark(bi, Cls::Approx, "20 칸 값을 표준 폭에 줄여 적었다(자릿수가 준다)");
+                rewrites_.push_back(kw + " 를 표준 폭으로(20 칸이면 VID 가 읽히지 않는다)");
+            }
+        }
         const int cw = width(b);
         size_t n = 0;
         if (motion)
