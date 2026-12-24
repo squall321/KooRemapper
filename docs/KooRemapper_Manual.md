@@ -4263,7 +4263,8 @@ contacts:
 
 `exclude` 만 적고 `scope` · `include` · `slave` · `master` 를 모두 빼면 `scope: all` 에 `exclude` 를 준 것과 같다 — `assemble` 의 `detect` 와 같은 뜻이다
 (2026-12-23). 이 전 판의 단독 명령은 빈 파트 쌍을 견주고 `[WARN]` 한 줄 뒤에 접촉이 없는 덱을 썼다(종료 코드 0). `slave` · `master` 를 짚었으면 전처럼 그
-쌍만 본다. 회귀 `test_contact_detect_exclude.py`.
+쌍만 본다. `assemble` 의 `detect` 는 2026-12-24 부터 `scope: all` 과 함께 적은 `exclude` 도 뺀다 — 전엔 읽고도 쓰지 않아 뺀 파트의 접촉까지 만들었다
+(종료 코드 0). 회귀 `test_contact_detect_exclude.py`.
 
 `subtract_existing` 은 자동 꼴(`scope` · `include` · `exclude`)에서만 쓰인다 — 그 쌍을 묶은 TIED 접촉(파트 · `SET_PART` · `SET_SEGMENT` 쪽)의 세그먼트를
 감지한 면에서 빼고 남은 면으로 세트를 만든다. **한쪽이라도 비면 그 쌍은 건너뛴다** — 세트 · 접촉을 쓰지 않고 화면에

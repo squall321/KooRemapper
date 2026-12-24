@@ -11114,7 +11114,7 @@
             "all",
             ""
           ],
-          "desc": "(contact action detect) Detection scope: 'all' = scan all parts."
+          "desc": "(contact action detect) Detection scope: 'all' = scan every part except the ones `exclude` names (since 2026-12-24; before, assemble ignored `exclude` here and exited 0)."
         },
         {
           "path": "operations[].actions[].include",

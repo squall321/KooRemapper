@@ -21003,8 +21003,8 @@ bool ModelAssembler::applyContact(const ContactOperation& op) {
             std::vector<int> targetPids;
 
             if (act.scope == "all") {
-                // All parts
-                for (const auto& [pid, title] : partList) targetPids.push_back(pid);
+                // exclude 의 파트를 뺀 모든 파트 — 단독 contact 와 같다(2026-12-24 · 전엔 exclude 를 읽고도 쓰지 않았다 · rc 0)
+                targetPids = ca_filterPids(partList, {}, act.excludeKeys);
             } else if (!act.includeKeys.empty() || !act.excludeKeys.empty()) {
                 targetPids = ca_filterPids(partList, act.includeKeys, act.excludeKeys);
             } else if (act.slave.pid > 0 && act.master.pid > 0) {
