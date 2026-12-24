@@ -9849,7 +9849,7 @@ UG = Abaqus Analysis User's Guide 2016, ER = ANSYS Element Reference 18.2, gmsh 
     기본값(FS_D · FD_D · DC_D)을 적고 파트 짝마다의 마찰을 잃는다고 `dropped` 로 말한다. 짝이 없는 표는 값을 접촉에 적으면 같은 것이라 잃는 것이 없다. 없는 파트를 쓰는 짝은 그 줄만 뺀다. 파트마다의 마찰(FS −1)과
     압력 · 속도의 표(FS 2)는 읽히지 않아 마찰 없이 적고 말한다.
   - 입자(`*ELEMENT_SPH` · `*SECTION_SPH`)는 남긴다(2026-12-24, 붙박이 판에 부딪히는 입자 덩이로 재 봄). starter 는 절점 · 파트 · 질량만 읽으므로 부피로 적은 질량(음수 · `_VOLUME`)은 재질의 밀도를 곱해 적고(그대로면
-    입자마다 질량이 1 이다), `NEND` 로 줄인 입자는 하나씩 적는다. 다듬기 길이의 계수와 위아래 한계(CSLH · HMIN · HMAX) · 시각(START · DEATH) · 커널(SPHKERN)은 읽히지 않아 `approx` 로 말한다. 입자에 쓰면 starter 가
+    입자마다 질량이 1 이다. 밀도를 읽지 못하면 그 입자를 빼고 어느 재질인지 말한다), `NEND` 로 줄인 입자는 하나씩 적는다. 다듬기 길이의 계수와 위아래 한계(CSLH · HMIN · HMAX) · 시각(START · DEATH) · 커널(SPHKERN)은 읽히지 않아 `approx` 로 말한다. 입자에 쓰면 starter 가
     멈추는 재질(`*MAT_PIECEWISE_LINEAR_PLASTICITY` · `*MAT_PLASTIC_KINEMATIC` 들)은 받지 못하는 재질처럼 탄성으로 대신한다. 입자 사이의 설정(`*CONTROL_SPH` · `*SECTION_SPH_INTERACTION` 들)은 옮겨지지 않는다.
     입자는 `*CONTACT_…_NODES_TO_SURFACE` 의 절점 쪽(SURFA)과 묶음 접촉에서만 닿는다 — 자기 접촉 · 면 대 면 접촉은 입자를 말없이 지나가게 한다(엔진으로 재 봄). 한 쪽이 입자뿐인 접촉은 빼고, 섞여 있는 접촉은 두고, 둘 다 그렇게 말한다.
   - `*MAT_ADD_EROSION` 의 제외 번호(EXCL)는 읽히지 않는다 — 그대로면 그 번호가 파손값이 되므로(EXCL 1234 면 1234 MPa 에서 깨진다 — 재 봄) 그 번호를 적은 칸을 비우고, 그때 0 으로 적은 MNPRES 는 아주 작은 음수로 적는다. 곡선으로 준

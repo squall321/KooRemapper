@@ -955,11 +955,13 @@ void OrWriter::particles(Ledger& led) {
             const double given = realOf(f, 2);
             const Material* k = p == m_.parts.end() ? nullptr : material(p->second.mid);
             const bool volume = named || given < 0;
-            const double mass = volume ? std::fabs(given) * (k ? k->ro : 0) : given;
+            const double ro = !volume || !k ? 0 : k->ro > 0 ? k->ro : realOf(cut(static_cast<size_t>(k->block), cardsOf(static_cast<size_t>(k->block))[0]), 1);      // 표에 없어도 입자에 쓰는 재질의 밀도는 모두 첫 카드의 둘째 칸이다
+            const double mass = volume ? std::fabs(given) * ro : given;
             const std::string id = std::to_string(pid);
             const std::string why = p == m_.parts.end() || p->second.block < 0 ? "*PART " + id + " 가 덱에 없는 입자" : !sph_.count(pid) ? "파트 " + id + " 의 섹션이 *SECTION_SPH 로 남지 않는 입자"
                                   : gone_.count(pid) ? "재질이나 섹션이 옮겨지지 않아 파트 " + id + " 이 빠져 쓸 수 없는 입자"
-                                  : !m_.node(idOf(f, 0)) ? std::string("절점이 덱에 없는 입자") : mass <= 0 ? std::string("질량(MASS)이 없는 입자") : std::string();
+                                  : !m_.node(idOf(f, 0)) ? std::string("절점이 덱에 없는 입자") : mass > 0 ? std::string()
+                                  : volume && given != 0 ? "부피로 적었는데 재질 " + std::to_string(p->second.mid) + " 의 밀도(RO)를 읽지 못해 질량을 셈할 수 없는 입자" : std::string("질량(MASS)이 없는 입자");
             if (!why.empty()) { cutLines(b, {j}); ++lost[why]; continue; }
             bool ok = true, rounded = false;
             auto line = [&](int nid) { return cell(std::to_string(nid), iw, ok, rounded) + cell(id, iw, ok, rounded) + cell(volume ? newnoderefs::realField(mass, rw) : deckscan::trim(f[2]), rw, ok, rounded); };
