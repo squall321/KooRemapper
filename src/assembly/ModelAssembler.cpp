@@ -14776,6 +14776,25 @@ bool ModelAssembler::applyOffsetImpl(const OffsetOperation& op, double E, double
     }
     std::cout << "[INFO] Applying offset operation on PID " << op.sourcePid << "\n";
 
+    // 받는 낱말만 — 예전엔 모르는 offset_direction 과 부호를 뺀 `x` 가 말없이 +z 로 돋고, 모르는 prestress_mode 는 버려졌다(rc 0 · 2026-12-24)
+    {
+        const std::string& w = op.offsetDirection;
+        static const std::set<std::string> dirs = {"+normal", "normal", "-normal", "both", "+x", "-x", "+y", "-y", "+z", "-z"};
+        std::string why;
+        if (w.size() == 1 && std::string("xyzXYZ").find(w) != std::string::npos) {
+            const std::string ax(1, static_cast<char>(std::tolower(static_cast<unsigned char>(w[0]))));
+            why = "offset_direction: " + w + " 는 부호가 없어 어느 쪽인지 알 수 없다 — +" + ax + " 또는 -" + ax + " 로 적는다";
+        }
+        else if (!dirs.count(w))
+            why = "unsupported offset_direction '" + w + "' (allowed: +normal, -normal, both, +x, -x, +y, -y, +z, -z)";
+        else if (!op.prestressMode.empty() && op.prestressMode != "dual_offset")
+            why = "unsupported prestress_mode '" + op.prestressMode + "' (allowed: dual_offset — 보통 층이면 이 칸을 적지 않는다)";
+        if (!why.empty()) {
+            errorMessage_ = "offset: " + why + " — 출력 파일을 쓰지 않았습니다";
+            return false;
+        }
+    }
+
     // 셸 층은 원본 면과 떨어진 별도 면이다 — 아래 6. 연결 모드 블록을 타지 않는다(2026-10-16 실측: 모드 다섯이 같은 산출).
     // czm 을 달라고 했는데 코히시브 없이 rc 0 을 내면 요청과 다른 덱이 조용히 나간다 → 거절(사용자 결정 「권장대로」).
     if (op.elementType == "shell" && op.connectionMode == "czm") {
@@ -18920,18 +18939,22 @@ bool ModelAssembler::applyMatdb(const MatdbOperation& op, const std::string& con
     // 어느 파일을 실제로 읽었는지 항상 남긴다 — 폴백이 끼어들 수 있어 경로 없이는 추적이 안 된다.
     infoMessages.push_back("[matdb] Loaded " + std::to_string(db.materials.size()) +
                            " materials from " + dbPath);
-    // mid 와 match 를 함께 적은 규칙마다 넣을 DB 재질 — 그 이름이 DB 에 없으면 멈춘다(사용자 결정 A4)
+    // mid 와 match 를 함께 적은 규칙마다 넣을 DB 재질 — 그 이름이 DB 에 없으면 멈춘다(사용자 결정 A4). match_part 와 match 를 함께 적은 규칙의 이름도 본다
+    //   (2026-12-24 — 예전엔 없는 이름을 버리고 제목으로 자동 맞춤했다 · rc 0)
     std::map<const MatdbMaterialRule*, int> named;
     for (const auto& r : op.rules) {
-        if (!md_isNamedRule(r)) continue;
+        const bool byMid = md_isNamedRule(r);
+        if (!byMid && (r.matchPart.empty() || r.mid > 0 || r.match.empty() || r.match == "*" || r.match == "all")) continue;
         int same = 0;
         const int key = md_dbByName(r.match, db, same);
         if (key <= 0) {
-            errorMessage_ = "matdb: 재질 DB 에 「" + r.match + "」 이라는 이름의 재질이 없다(materials 규칙 mid: " + std::to_string(r.mid) + " · match: " + r.match +
-                            ") — mid 와 match 를 함께 적으면 match 는 넣을 DB 재질의 이름(이름 · 태그의 일부도 된다)이다. 읽은 DB: " + dbPath +
+            errorMessage_ = "matdb: 재질 DB 에 「" + r.match + "」 이라는 이름의 재질이 없다(materials 규칙 " +
+                            (byMid ? "mid: " + std::to_string(r.mid) : "match_part: " + r.matchPart) + " · match: " + r.match +
+                            ") — mid 나 match_part 와 함께 적은 match 는 넣을 DB 재질의 이름(이름 · 태그의 일부도 된다)이다. 읽은 DB: " + dbPath +
                             " — 출력 파일을 쓰지 않았습니다";
             return false;
         }
+        if (!byMid) continue;   // 넣을 재질은 아래 match_part 길이 고른다(예전 그대로 — 그 글을 품은 첫 것)
         named[&r] = key;
         infoMessages.push_back("[matdb] mid: " + std::to_string(r.mid) + " · match: " + r.match + " → DB " + db.materials[key].name + " (MID=" +
                                std::to_string(key) + ")" + (same > 1 ? " — 그 이름을 품은 재질 " + std::to_string(same) + " 개 가운데 첫 것" : ""));

@@ -3595,7 +3595,8 @@ operations:
 | 파라미터 | 설명 | 기본값 |
 |----------|------|--------|
 | `source_pid` | 소스 파트 ID — 대신 `target_pid(s)` 로 적으면 여러 파트를 차례로 돌출한다(§39 「파트 고르기」) | — |
-| `offset_direction` | 압출 방향 — 솔리드 원천이면 바깥 법선이 이 방향과 45° 안인 면만 돌출(2026-12-03) | — |
+| `offset_direction` | 압출 방향 — `+normal` · `-normal` · `both` · `+x` · `-x` · `+y` · `-y` · `+z` · `-z`. 솔리드 원천이면 바깥 법선이 이 방향과 45° 안인 면만 돌출(2026-12-03). 부호를 뺀 `x` · `y` · `z` 와 모르는 낱말은 종료 코드 1(2026-12-24 — 예전엔 말없이 `+z` 로 돋웠다) | `+normal` |
+| `prestress_mode` | `dual_offset` 뿐 — 안 적으면 보통 층. 모르는 낱말은 종료 코드 1(2026-12-24 — 예전엔 버리고 보통 층을 지었다). 회귀 `test_direction_words.py` | — |
 | `thickness` | 균일 두께 | — |
 | `thickness_formula` | 가변 두께 수식 (x,y,z 변수) | — |
 | `use_local_normals` | 곡면 노드별 법선 사용 | `false` |
@@ -3859,7 +3860,8 @@ materials:                # 개별 규칙 (선택)
 - `match_part`: `*PART` 제목의 글롭 — 빈칸으로 나눈 토막을 모두 만족하는 제목이거나(`"*E100* *CAM*"`), 적은 글이 제목 그대로면(`"Alu Frame"` · 대소문자 무시 · 2026-12-23 — 예전엔
   빈칸이 든 제목을 그대로 적으면 맞지 않았습니다) 맞습니다. 맞는 파트를 **모두** 새 MID 로 옮깁니다. 제목이 같은 파트가 여럿이어도 모두입니다(2026-12-23 — 예전엔
   그중 덱에서 마지막 파트 하나만 옮겼습니다 · 종료 코드 0). 제목이 빈 파트는 고르지 않고 `[WARN]` 한 줄로 PID 를 말합니다(제목을 적거나
-  `target_pid(s)` 로 고르십시오). 회귀 `test_pid_selection.py` C
+  `target_pid(s)` 로 고르십시오). 회귀 `test_pid_selection.py` C. 함께 적은 `match` 는 넣을 DB 재질의 이름입니다 — DB 에 없는 이름이면 종료 코드 1 이고 파일을 쓰지
+  않습니다(2026-12-24 — 예전엔 그 이름을 버리고 제목으로 자동 맞춤했습니다 · 종료 코드 0)
 - 이름 · `mid` · `match_part` 규칙이 한 재질에 여럿 맞으면 **뒤에 적은 것이 이깁니다**
 - `match: "*"`(`all` 도 같습니다): 다른 규칙이 하나도 고르지 않은 재질에만 자동 매칭을 겁니다. 규칙을 적은 차례와 상관없습니다(2026-12-23 · 사용자
   결정). 그 규칙의 `mat_type` · `thermal` 도 그 재질에만 듭니다. `match_part` 나 `mid` 와 함께 적은 `match: "*"` 는 그 파트 · 그 번호의 규칙입니다(`mid` 와 `*` 는 `mid` 만 적은 것과 같습니다).
@@ -6637,7 +6639,7 @@ KooRemapper cnrb2solid <config.yaml>
 | `radius_scale` | 0.999 | 링 노드 반경 = 볼트홀 R × scale |
 | `num_circum_nodes` | 0(자동) | 원주 노드 수(4의 배수) |
 | `inner_radius_ratio` | 0.3 | 코어 사각형 반변 / R 비율 |
-| `axis_direction` | auto | 실린더 축(PCA 자동 감지) |
+| `axis_direction` | auto | 실린더 축 — `auto`(PCA 자동 감지) · `x` · `y` · `z`. 모르는 낱말은 종료 코드 1(2026-12-24 — 예전엔 말없이 auto) |
 | `z_tolerance` / `r_tolerance` | 0.1 / 0.5 | Z-레벨 그룹핑 / 다중 반경 클러스터링 허용오차 [mm] |
 | `head_offset_r` / `head_thickness` / `head_position` | 0.0 / 2.0 / auto | 헤드 반경 오프셋(0=미생성) / 두께 / 위치 |
 
