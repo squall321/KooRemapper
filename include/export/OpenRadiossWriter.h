@@ -190,6 +190,7 @@ private:
     void sectionNotes(size_t b, Ledger& led);
     void beamSection(size_t b, size_t card1, size_t card2, Ledger& led);
     void weldSection(size_t b, size_t card1, size_t card2, Ledger& led);
+    void plainBeam(size_t b, size_t card1, size_t card2, const std::vector<int>& parts, Ledger& led);
     void meshLines(size_t b, Ledger& led);
     size_t lostIn(size_t b) const { const auto n = m_.lostCards.find(static_cast<int>(b)); return n == m_.lostCards.end() ? 0 : n->second; }   // 모델에 담지 못한 요소 카드 수
     bool leaveOutLost(size_t b);

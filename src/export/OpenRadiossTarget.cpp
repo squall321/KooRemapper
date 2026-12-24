@@ -174,6 +174,26 @@ void OrWriter::weldSection(size_t b, size_t card1, size_t card2, Ledger& led) {
     for (const double v : {s, s, q, q}) { if (!round || realOf(t, k) != v) setCell(b, card2, k, newnoderefs::realField(v, w)); ++k; }
 }
 
+// 점용접 보의 섹션을 함께 쓰는 다른 재질의 파트 — starter 가 그 파트의 속성을 만들지 않고 멈춘다(오류 178 · 60 · 225). ELFORM 1 로 적은 사본을 걸어 준다
+void OrWriter::plainBeam(size_t b, size_t card1, size_t card2, const std::vector<int>& parts, Ledger& led) {
+    const auto f = cut(b, card1), t = cut(b, card2);
+    const bool round = realOf(f, 4) == 1;
+    const double s1 = realOf(t, 0), t1 = realOf(t, 2);
+    const double s = (s1 + (realOf(t, 1) != 0 ? realOf(t, 1) : s1)) / 2, q = (t1 + (realOf(t, 3) != 0 ? realOf(t, 3) : t1)) / 2;
+    auto num = [](double v) { return newnoderefs::realField(v, 10); };
+    const int id = fresh(sectionIds_);
+    addCards({"*SECTION_BEAM", i10(id) + i10(1) + num(realOf(f, 2)) + num(2) + num(round ? 1 : 0), num(s) + num(round || q <= 0 ? s : q)});
+    std::string list;
+    for (const int pid : parts) {
+        const size_t at = static_cast<size_t>(m_.parts.at(pid).block);
+        for (const Card& c : partCards(at)) if (idOf(cut(at, c.line), 0) == pid) setCell(at, c.line, 1, std::to_string(id));
+        list += (list.empty() ? "" : " · ") + std::to_string(pid);
+    }
+    led.mark(static_cast<int>(b), round && q > 0 ? Cls::Dropped : Cls::Approx, "점용접 재질이 아닌 파트 " + list + " 에는 ELFORM 1 로 적은 사본(섹션 " + std::to_string(id) + ")을 걸었다 — starter 는 점용접 보의 섹션을 다른 재질과 함께 쓰면 멈춘다(오류 178 · 60)" +
+             (round && q > 0 ? std::string(". 안지름(TT1)은 사본에 옮기지 못해 속이 찬 봉이 된다") : std::string()));
+    rewrites_.push_back("*SECTION_BEAM " + std::to_string(intOf(f, 0)) + " 을 함께 쓰던 파트 " + list + " 의 섹션을 사본 " + std::to_string(id) + " 으로");
+}
+
 // 적분점으로 짓는 보(ELFORM 1 · 4)의 단면 — starter 는 네모의 두 변을 TS1 · TS2 에서만 읽고(convertprops.cxx:1207-1227) 둘째 변은 t 방향이다(hm_read_prop18.F:578).
 // 그대로 두면 1 × 3 보가 1 × 1 이 되고, 원형 관은 안지름(TT1)이 버려져 속이 찬 봉이 된다(재 봄)
 void OrWriter::beamSection(size_t b, size_t card1, size_t card2, Ledger& led) {
@@ -182,9 +202,14 @@ void OrWriter::beamSection(size_t b, size_t card1, size_t card2, Ledger& led) {
     const long long ef = intOf(f, 1);
     if (ef == 9) {
         bool weld = false;                             // 점용접 재질로 남는 파트가 쓰나
+        std::vector<int> others;                       // 다른 재질의 파트
         for (const auto& [pid, p] : m_.parts)
-            if (const auto sec = m_.sections.find(p.secid); sec != m_.sections.end() && sec->second.card1 == card1)
-                if (const Material* k = material(p.mid)) weld = weld || (starts(k->name, "*MAT_SPOTWELD") && !elastic(p.mid));
+            if (const auto sec = m_.sections.find(p.secid); sec != m_.sections.end() && sec->second.card1 == card1) {
+                const Material* k = material(p.mid);
+                if (k && starts(k->name, "*MAT_SPOTWELD") && !elastic(p.mid)) weld = true;
+                else if (const int id = pid; std::any_of(m_.elems.begin(), m_.elems.end(), [&](const Elem& e) { return e.pid == id; })) others.push_back(pid);
+            }
+        if (weld && !others.empty()) plainBeam(b, card1, card2, others, led);
         if (weld) return weldSection(b, card1, card2, led);
         setCell(b, card1, 1, "1");
         led.mark(bi, Cls::Approx, "점용접 보(ELFORM 9)를 ELFORM 1 로 적었다 — starter 는 재질이 *MAT_SPOTWELD 가 아니면 이 보의 속성을 만들지 않고 멈춘다(오류 178 · 60)");

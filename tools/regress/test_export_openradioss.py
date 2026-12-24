@@ -1425,9 +1425,10 @@ def numbers(run):
     comp = lambda m: skin + ["*PART_COMPOSITE", "lam", f10(7, 2), f10(m, 0.1, 0.0, 0, m, 0.2, 45.0, 0), "*MAT_ELASTIC", f10(m, "7.85E-09", 2.1e5, 0.3)]
     vel = lambda i: ["*PART_INERTIA", "r", f10(3, 1, 3), f10(1.0, 2.0, 3.0, 0.7, 1, 0), f10(10.0, 1.0, 0.0, 12.0, 0.0, 14.0), f10(0.0), f10(1.0, 0.0, 0.0, 0.0, 1.0, 0.0), "*MAT_RIGID", f10(3, "7.85E-09", 2.1e5, 0.3), f10(0), f10(0.0), "*NODE"] + [node(301 + k, 9 + c[0], c[1], c[2]) for k, c in enumerate(CUBE)] + \
         ["*ELEMENT_SOLID", el(31, 3, *range(301, 309)), "*DEFINE_COORDINATE_VECTOR", f10(i, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0)]
+    weld = lambda i: ["*ELEMENT_BEAM", el(11, 7, 1, 2, 3), el(12, 8, 5, 6, 7), "*PART", "bar", f10(7, i, 1), "*PART", "weld", f10(8, i, 9), "*SECTION_BEAM", f10(i, 9, 1.0, 2, 1), f10(0.5), "*MAT_SPOTWELD", f10(9, RO, YM, 0.3, 300.0, 1000.0), f10(0.0)]
     fixed = ["*NODE", node(401, 9, 9, 9, 7, 7)]
     cases = (("세트", ("*SET_NODE",), lambda i: fixed + ["*SET_NODE_LIST", f10(i), f10(1, 2)], ()), ("곡선", ("*DEFINE_CURVE",), lambda i: curve(i, 0.2) + ["*LOAD_NODE_POINT", f10(5, 3, i, 1.0)], ()), ("재질", ("*MAT_",), comp, (1,)),
-             ("좌표계", ("*DEFINE_COORDINATE",), vel, ()))
+             ("좌표계", ("*DEFINE_COORDINATE",), vel, ()), ("섹션", ("*SECTION_",), weld, (1,)))
     for name, kws, make, had in cases:
         for n, i in (("끝 번호", top), ("여느 번호", 50)):
             rc, o, _ = run(BASE + make(i))
@@ -1727,6 +1728,21 @@ def received(run):
     check("★탄성으로 대신한 점용접 보는 ELFORM 1 로 — 그대로면 속성이 안 생겨 starter 가 멈춘다", cells(o.of("*SECTION_BEAM")[0][0])[1] == "1" and len(o.of("*MAT_ELASTIC")) == 1 and not o.of("*CONTROL_UNITS") and "ELFORM 1" in run.why("*SECTION_BEAM"), o.keys())
     rc, o, _ = run(base("S") + mat)
     check("점용접 솔리드에는 *CONTROL_UNITS 를 더하지 않는다", o is not None and not o.of("*CONTROL_UNITS"), o and o.keys())
+
+    # 점용접 섹션을 다른 재질의 파트가 함께 쓴다 — starter 가 그 파트의 속성을 만들지 못한다(오류 178 · 60 · 225)
+    def shared(cst, *t, more=(), wide=False):
+        d = ["*NODE"] + NODES + ["*ELEMENT_BEAM", el(1, 1, 1, 2, 3), el(2, 2, 5, 6, 7), "*PART", "bar", f10(1, 1, 1), "*PART", "weld", f10(2, 1, 2), "*SECTION_BEAM", f10(1, 9, 1.0, 2, cst), f10(*t)] + END + MAT + ["*MAT_SPOTWELD", f10(2, RO, YM, 0.3, 300.0, 1000.0), f10(0.0)] + list(more)
+        rc, o, _ = run(longer(d) if wide else d, **({"head": "*KEYWORD LONG=Y"} if wide else {}))
+        val = lambda l: [float(x or 0) for x in (cells(l, 20 if wide else 10) + [""] * 8)[:8]]
+        secs = {val(b[0])[0]: [val(l) for l in b] for b in o.of("*SECTION_BEAM")}
+        return {val(b[1])[0]: secs.get(val(b[1])[1]) for b in o.of("*PART")}, o
+    for name, t, cst, want, grade in (("속이 찬 봉", (0.5,), 1, [0.5, 0.5], "approx"), ("관 — 안지름은 옮기지 못한다", (0.5, 0.5, 0.2, 0.2), 1, [0.5, 0.5], "dropped"), ("네모", (0.5, 0.5, 0.2, 0.2), 0, [0.5, 0.2], "approx")):
+        for wide in (False, True):
+            by, o = shared(cst, *t, wide=wide)
+            check("★점용접 섹션을 함께 쓰는 탄성 보(%s%s) — ELFORM 1 의 사본을 건다" % (name, " · LONG" if wide else ""), by[2] and by[2][0][1] == 9 and by[1] and by[1][0][1] == 1 and by[1][0][4] == cst and by[1][1][:2] == want and by[1][0][0] != by[2][0][0] and
+                  run.cls("*SECTION_BEAM") == grade and "파트 1" in run.why("*SECTION_BEAM"), (by, run.why("*SECTION_BEAM")))
+    by, o = shared(1, 0.5, more=["*PART", "unused", f10(3, 1, 1)])
+    check("요소가 없는 파트에는 사본을 만들지 않는다", len(o.of("*SECTION_BEAM")) == 2 and "파트 1 " in run.why("*SECTION_BEAM") and "3" not in run.why("*SECTION_BEAM").split("에는")[0], run.why("*SECTION_BEAM"))
 
     # 안전띠 — 읽지 않는 칸
     belt = ["*NODE"] + NODES + ["*ELEMENT_SEATBELT", el(1, 1, 1, 2, 7) + "%16s" % "2.5"] + PART + ["*SECTION_SEATBELT", f10(1)] + END + CURVES + ["*MAT_SEATBELT", f10(1, "1.0E-06", 5, 5, 0.1)]
