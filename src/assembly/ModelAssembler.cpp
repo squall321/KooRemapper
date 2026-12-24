@@ -25565,17 +25565,21 @@ bool ModelAssembler::applyBattery(const BatteryOperation& op, const std::string&
         return false;
     }
     for (const auto& w : cfg.warnings) infoMessages.push_back("[WARN] " + w);   // D12 — 모르는 키(rc 그대로)
-    // ★온도로 부풀리는 battery(2026-12-24) — 온도는 battery 의 dr_endtim 으로 오르는데 기존 덱의 해석 끝 시간은 따로다 · 온도 하중이 덱에 둘이면 겹친다
+    // ★온도로 부풀리는 battery(2026-12-24) — 온도와 그 뒤의 압입은 battery 의 해석 시간으로 걸리는데 기존 덱의 해석 끝 시간은 따로다 · 온도 하중이 덱에
+    //   둘이면 겹친다
     if (batterySwellsByTemperature(cfg)) {
         double hostEnd = kw_readEndtime(rawLines_);   // 카드가 없으면 -1 — 인클루드에서 찾는다
         for (const auto& f : incl_.files) if (hostEnd < 0.0) hostEnd = kw_readEndtime(f.lines);
-        const double ramp = cfg.drEndtim * 0.5;
-        if (hostEnd > 0.0 && hostEnd < ramp) {
-            char w[400];
-            snprintf(w, sizeof(w), "[battery] 기존 덱의 해석 끝 시간(ENDTIM) %g 이 온도를 다 올리는 시간 %g(dr_endtim 의 절반)보다 짧다 — 그 시간까지만 풀면 부풂이 %.3g 배에서 멈춘다. dr_endtim 을 기존 덱의 ENDTIM 과 같게 적는다",
-                     hostEnd, ramp, hostEnd / ramp);
-            infoMessages.push_back(std::string("[WARN] ") + w);
-        }
+        const double ramp = batteryEndTime(cfg) * 0.5, press = batteryPressTime(cfg);
+        const char* key = batteryEndTimeKey(cfg);
+        char w[400] = "";
+        if (hostEnd > 0.0 && hostEnd < ramp)
+            snprintf(w, sizeof(w), "[battery] 기존 덱의 해석 끝 시간(ENDTIM) %g 이 온도를 다 올리는 시간 %g(%s 의 절반)보다 짧다 — 그 시간까지만 풀면 부풂이 %.3g 배에서 멈춘다. %s 을 기존 덱의 ENDTIM 과 같게 적는다",
+                     hostEnd, ramp, key, hostEnd / ramp, key);
+        else if (hostEnd > 0.0 && batteryBuildsImpactor(cfg) && hostEnd < (ramp + press) * 0.99999)   // 0.01 / 2 + 0.004 은 0.009 보다 한 끗 크다
+            snprintf(w, sizeof(w), "[battery] 기존 덱의 해석 끝 시간(ENDTIM) %g 이 압입이 끝나는 시간 %g 보다 짧다(압입은 %s 의 뒤 절반에 건다) — 그 시간까지만 풀면 압입이 %.3g 배에서 멈춘다. %s 을 기존 덱의 ENDTIM 과 같게 적는다",
+                     hostEnd, ramp + press, key, (hostEnd - ramp) / press, key);
+        if (w[0]) infoMessages.push_back(std::string("[WARN] ") + w);
         std::string has = batterySwellLoad_ ? "앞 battery 의 *LOAD_THERMAL_VARIABLE" : "";
         auto findLoad = [&](const std::vector<std::string>& L) {
             for (size_t i = 0, n = deckscan::firstEndLine(L); i < n && has.empty(); ++i)

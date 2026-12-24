@@ -401,10 +401,24 @@ inline bool batteryBuildsImpactor(const BatteryConfig& c) {
     return !c.noImpactor && (c.mode == "dent" || c.mode == "side");
 }
 
-// 온도 하중(*MAT_ADD_THERMAL_EXPANSION · *LOAD_THERMAL_VARIABLE)으로 부풀리는 덱인가 — mode: swell 이고, 초기 변형률만 쓰는 판(dynain 을 받지 않는
-// phase 2)이 아닐 때. 그 하중은 구조 해석에서만 걸리고 열 · 연성 해석에서는 무시되므로(Vol_I 33-151) 이 덱은 열 해석을 켜지 않는다
+// 온도 하중(*MAT_ADD_THERMAL_EXPANSION · *LOAD_THERMAL_VARIABLE)으로 부풀리는 덱인가 — mode: swell 과, dynain 을 받지 않는 phase 2(mode 넷 다 ·
+// 2026-12-24 사용자 결정 — 예전엔 후처리에만 쓰이는 *INITIAL_STRAIN_* 뿐이었다 · Vol_I 28-73). 그 하중은 구조 해석에서만 걸리고 열 · 연성 해석에서는
+// 무시되므로(Vol_I 33-151) 이 덱은 열 해석을 켜지 않는다
 inline bool batterySwellsByTemperature(const BatteryConfig& c) {
-    return c.mode == "swell" && c.swelling.enabled && (c.phase != 2 || c.useDynain);
+    return c.swelling.enabled && (c.mode == "swell" || (c.phase == 2 && !c.useDynain));
+}
+
+// 해석 끝 시간(ENDTIM)과 그것을 적는 설정 키 — bare · swell 은 dr_endtim, dent · side 는 termination_time
+inline bool batteryUsesDrEndtim(const BatteryConfig& c) { return c.mode == "bare" || c.mode == "swell"; }
+inline double batteryEndTime(const BatteryConfig& c) { return batteryUsesDrEndtim(c) ? c.drEndtim : c.terminationTime; }
+inline const char* batteryEndTimeKey(const BatteryConfig& c) { return batteryUsesDrEndtim(c) ? "dr_endtim" : "termination_time"; }
+
+// 압입(dent · side)의 시작 시각과 걸리는 시간 — 온도로 부풀리는 덱은 앞 절반에 부풀고 뒤 절반에 누른다(2026-12-24 · 사용자 결정). ramp_time 이 뒤
+// 절반보다 길면 뒤 절반에 맞춰 줄인다(buildBatteryDeck 이 말한다)
+inline double batteryPressStart(const BatteryConfig& c) { return batterySwellsByTemperature(c) ? 0.5 * c.terminationTime : 0.0; }
+inline double batteryPressTime(const BatteryConfig& c) {
+    const double rest = c.terminationTime - batteryPressStart(c);
+    return batterySwellsByTemperature(c) && c.rampTime > rest ? rest : c.rampTime;
 }
 
 // 강체(압입자 · 바닥판 · PCM)를 하나라도 짓는가 — 없으면 그 몸만 쓰는 강체 섹션(SECID 11) · 재질(MID 7)도 쓰지 않는다(B11)

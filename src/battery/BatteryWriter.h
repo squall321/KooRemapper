@@ -55,18 +55,6 @@ inline std::string fldS(double v) { return sciField(v, 10); }
 // 사용자가 줄 수 있는 값의 칸 — fmt 의 글자가 같은 값이면 그대로, 아니면 값을 지키는 표기(고정 소수는 GPa 의 E 0.03 을 0.0 으로 만들었다 · 2026-12-23)
 inline std::string keepF(double v, const char* fmt) { return kw_realKeep(v, fmt); }
 
-// 초기 변형률 텐서의 여섯 칸 — 소수 여섯 자리가 텐서의 크기 mag 에 견줘 넉넉하면(1e-3) 그대로, 작은 텐서면 성분마다 값을 지킨다
-//   (성분마다 재면 권취 덱의 작은 비대각 성분이 모두 바뀐다)
-inline std::string strainCells(const double (&e)[6], double mag) {
-    char buf[32];
-    std::string s;
-    for (double v : e) {
-        snprintf(buf, sizeof(buf), "%10.6f", v);
-        s += std::fabs(mag) >= 5e-4 ? std::string(buf) : kw_realNear(v, "%10.6f");
-    }
-    return s;
-}
-
 // Write comment header for a section
 inline void writeComment(std::ostream& out, const std::string& text) {
     out << "$\n$ --- " << text << " ---\n$\n";
@@ -188,18 +176,6 @@ inline void writeTshell(std::ostream& out, int eid, int pid,
                          int n1, int n2, int n3, int n4,
                          int n5, int n6, int n7, int n8) {
     writeSolid(out, eid, pid, n1, n2, n3, n4, n5, n6, n7, n8);
-}
-
-// *INITIAL_STRAIN_SOLID: one element per block
-// eid, then epsxx epsyy epszz epsxy epsyz epszx
-inline void writeInitialStrainSolid(std::ostream& out, int eid, const std::string& strain) {   // strain = strainCells
-    out << "*INITIAL_STRAIN_SOLID\n"
-        << "$#     eid\n"
-        << "$#   epsxx     epsyy     epszz     epsxy     epsyz     epszx\n";
-    char buf[128];
-    snprintf(buf, sizeof(buf), "%10d\n", eid);
-    out << buf;
-    out << strain << "\n";
 }
 
 // *SET_NODE_LIST_TITLE  SID, then 8 NIDs per line (0-padded)

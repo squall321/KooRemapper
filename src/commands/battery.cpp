@@ -533,12 +533,20 @@ static bool buildBatteryDeck(const BatteryConfig& cfg, ConsoleOutput& console, c
                       "indenter: type: nail 이다");
         return false;
     }
-    // 온도를 dr_endtim 의 앞 절반에 올린다(2026-12-24) — 0 이하면 곡선의 시간이 늘지 않는다. ENDTIM 0 인 덱이라 풀 수도 없다
-    if (batterySwellsByTemperature(cfg) && !cfg.swellHeld && !(cfg.drEndtim > 0.0)) {
-        char buf[200];
-        snprintf(buf, sizeof(buf), "[battery] mode: swell 은 dr_endtim 이 0 보다 커야 한다(적은 값 %g) — 온도를 그 앞 절반에 0 에서 1 로 올린다", cfg.drEndtim);
-        console.error(buf);
-        return false;
+    // 온도를 해석 시간의 앞 절반에 올린다(2026-12-24) — 0 이하면 곡선의 시간이 늘지 않는다. ENDTIM 0 인 덱이라 풀 수도 없다
+    if (batterySwellsByTemperature(cfg) && !cfg.swellHeld) {
+        char buf[400];
+        if (!(batteryEndTime(cfg) > 0.0)) {
+            snprintf(buf, sizeof(buf), "[battery] 온도로 부풀리는 덱(mode: swell · use_dynain 이 아닌 phase: 2)은 %s 이 0 보다 커야 한다(적은 값 %g) — 온도를 그 앞 절반에 0 에서 1 로 올린다",
+                     batteryEndTimeKey(cfg), batteryEndTime(cfg));
+            console.error(buf);
+            return false;
+        }
+        if (batteryBuildsImpactor(cfg) && batteryPressTime(cfg) < cfg.rampTime) {
+            snprintf(buf, sizeof(buf), "[battery] ramp_time %g 이 압입에 쓰는 뒤 절반 %g(termination_time %g)보다 길어 %g 로 줄였다 — 압입이 %.3g 배 빨라진다. 적은 속도로 누르려면 termination_time 을 %g 로 적는다",
+                     cfg.rampTime, batteryPressTime(cfg), cfg.terminationTime, batteryPressTime(cfg), cfg.rampTime / batteryPressTime(cfg), 2.0 * cfg.rampTime);
+            console.warning(buf);
+        }
     }
     // ★contact.depth 는 자동 접촉 Card A 의 DEPTH 칸에 쓴다(2026-11-22 · 3차 6판 · 사용자 결정 — 예전엔 읽기만 하고 늘 5). Vol_I 형 I 다 —
     //   음수는 하중 곡선 번호(이 덱에 없다)고, 정수가 아닌 값은 예전 읽기로 0 이 되었다. 정수 0 이상만 받는다(0 은 LS-DYNA 기본)
@@ -581,18 +589,8 @@ static bool buildBatteryDeck(const BatteryConfig& cfg, ConsoleOutput& console, c
         bat::writeCurves(out, cfg);
         bat::writeDatabaseCards(out, cfg);
 
-        // ★부풂 — 적층과 같은 모드 처리(2026-12-04 사용자 결정 「적층과 맞춘다」): phase 2(dynain 사슬이 아닐 때)는 초기 변형률
-        //   (*INITIAL_STRAIN_* — 지은 덱에서 양극 · 음극 요소를 꼴째 모아 꼴마다 그 키워드로, 두께 방향은 요소마다 덱 좌표로 잰 ε_t 를 전역
-        //   텐서로 · 「권취도 쓴다」), 그 밖의 mode: swell 은 열팽창(*MAT_ADD_THERMAL_EXPANSION · *LOAD_THERMAL_*) — 둘 중 하나만.
-        //   예전 권취는 「phase 2 이거나 swell」 이면 초기 변형률을, mode: swell 이면 열팽창도 써서 phase 1 swell 덱에 초기 변형률이 ·
-        //   phase 2 swell 덱에 열팽창이 겹쳐 실렸다(적층은 둘 중 하나)
-        if (cfg.phase == 2 && cfg.swelling.enabled && !cfg.useDynain) {
-            auto elems = bat::collectSwellElementsFromDeck(out.str(), cfg);
-            bat::writeSwellingStrains(out, elems, cfg.swelling.soc);
-            char buf[64];
-            snprintf(buf, sizeof(buf), "%zu", elems.size());
-            console.println(std::string("[battery]   swelling elements : ") + buf);
-        } else if (batterySwellsByTemperature(cfg)) {
+        // 부풂 — 적층과 같은 덱에 같은 카드(2026-12-04 사용자 결정 「적층과 맞춘다」)
+        if (batterySwellsByTemperature(cfg)) {
             std::vector<int> catPids = {PID_W_CAT};
             std::vector<int> anoPids = {PID_W_ANO};
             bat::writeSwellingThermal(out, cfg, catPids, anoPids);
@@ -676,17 +674,8 @@ static bool buildBatteryDeck(const BatteryConfig& cfg, ConsoleOutput& console, c
     // 7. Database
     bat::writeDatabaseCards(out, cfg);
 
-    // 8. Swelling: Phase 2 uses INITIAL_STRAIN_SOLID (post-processing),
-    //    swell mode uses MAT_ADD_THERMAL_EXPANSION (structural deformation)
-    if (cfg.phase == 2 && cfg.swelling.enabled && !cfg.useDynain) {
-        // 부푸는 요소는 지은 덱 글에서 꼴째 모은다(번호를 짐작하지 않는다 · 2026-12-04 · 리뷰 4)
-        auto elems = bat::collectSwellElementsFromDeck(out.str(), cfg);
-        bat::writeSwellingStrains(out, elems, cfg.swelling.soc);
-
-        char buf[64];
-        snprintf(buf, sizeof(buf), "%zu", elems.size());
-        console.println(std::string("[battery]   swelling elements : ") + buf);
-    } else if (batterySwellsByTemperature(cfg)) {
+    // 8. Swelling: MAT_ADD_THERMAL_EXPANSION + LOAD_THERMAL_VARIABLE (structural deformation)
+    if (batterySwellsByTemperature(cfg)) {
         // Thermal expansion approach: MAT_ADD_THERMAL_EXPANSION + LOAD_THERMAL_VARIABLE
         // Build PID lists for cathode and anode
         std::vector<int> catPids, anoPids;
@@ -701,9 +690,9 @@ static bool buildBatteryDeck(const BatteryConfig& cfg, ConsoleOutput& console, c
         }
         bat::writeSwellingThermal(out, cfg, catPids, anoPids);
 
-        auto elems = bat::collectSwellElementsFromDeck(out.str(), cfg);
         char buf[64];
-        snprintf(buf, sizeof(buf), "%zu", elems.size());
+        catPids.insert(catPids.end(), anoPids.begin(), anoPids.end());
+        snprintf(buf, sizeof(buf), "%d", bat::countSwellElements(out.str(), catPids));
         console.println(std::string("[battery]   swelling elements : ") + buf);
     }
 

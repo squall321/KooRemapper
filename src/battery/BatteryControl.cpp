@@ -41,7 +41,7 @@ void writeControlCards(std::ostream& out, const BatteryConfig& cfg) {
     // *CONTROL_TERMINATION
     out << "*CONTROL_TERMINATION\n"
         << "$#  endtim    endcyc     dtmin    endneg    endmas\n";
-    double endtim = isBare ? cfg.drEndtim : cfg.terminationTime;
+    double endtim = batteryEndTime(cfg);
     snprintf(buf, sizeof(buf), "%10.4E%10d%10d%10d%10d\n",
              endtim, 0, 0, 0, 0);
     out << buf;
@@ -218,12 +218,16 @@ void writeCurves(std::ostream& out, const BatteryConfig& cfg) {
     //   (writeBoundaryCards) — 아무도 안 쓰는 곡선 9901 을 쓰지 않는다(2026-12-03 사용자 결정 「둘 다 뺀다」)
     if (!cfg.noImpactor) {
         double tEnd = cfg.terminationTime;
-        double tRamp = cfg.rampTime;
+        double tStart = batteryPressStart(cfg);   // 온도로 부풀리는 덱은 뒤 절반부터(2026-12-24) — 그때까지 압입자는 제자리다
+        double tRamp = tStart + batteryPressTime(cfg);
         double disp  = cfg.displacement;
         std::vector<std::pair<double,double>> pts;
         pts.push_back({0.0,        0.0});
+        if (tStart > 0.0) pts.push_back({tStart, 0.0});
         pts.push_back({tRamp,      disp});
-        if (cfg.hold && tEnd > tRamp * 1.1) {
+        // 곡선은 끝점 뒤에서 0 이다(Vol_I 17-100 비고 5) — 부풀리는 덱은 남는 시간이 조금이라도 있으면 유지 점을 적는다(1.00001 — 곡선 줄은 일곱 자리라
+        //   그보다 가까우면 같은 시각이 두 번 적힌다)
+        if (cfg.hold && tEnd > tRamp * (tStart > 0.0 ? 1.00001 : 1.1)) {
             pts.push_back({tEnd, disp});  // hold at peak
         }
         writeDefineCurve(out, LCID_INDENT_DISP, "Indenter_Displacement", pts);

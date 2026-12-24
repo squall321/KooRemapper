@@ -9,13 +9,13 @@
   R-1 ★적층 · 권취 × dr_endtim 셋(기본 100 · 0.0075 · 5e-4) — f(0) = 0 · f(T/4) = 0.5 · f(T/2) = f(T) = f(10 T) = 1 · 하중 카드가 그 곡선 · TS 1 · TB 0
   R-2 ★사슬(use_dynain · phases [1, 2]) — [swell, dent] 의 dent 판엔 온도 하중이 없다 · [swell, swell] · 맨 위 mode: swell 의 뒤 판은 1 로 붙든다(다시 올리면
       두 번 부푼다) · [dent, swell] 의 뒤 판은 올린다 · 판마다 tier · 종류가 바뀌면 처음부터 다시 센다
-  R-3 사슬이 아닌 phase 2 는 전처럼 초기 변형률뿐 · swelling.enabled: false 면 온도 하중이 없다 · 앞 판을 끄면 붙들 것도 없다(두 판 다 없음)
+  R-3 swelling.enabled: false 면 온도 하중이 없다 · 앞 판을 끄면 붙들 것도 없다(두 판 다 없음)
   R-4 ★dr_endtim 0 · 음수는 rc 1 · 덱 없음 · 까닭을 말한다 — bare 는 이 검사를 받지 않는다(전과 같다)
   R-5 assemble 의 battery — 번호가 옮겨져도 하중 카드가 그 곡선을 가리키고 모양이 같다 · ★기존 덱의 ENDTIM 이 온도를 다 올리는 시간보다 짧거나 덱에 온도
       하중이 이미 있으면 [WARN](battery 둘 · 기존 덱의 *LOAD_THERMAL_*) — 덱은 말만 다르고 같다
   R-6 ★온도 하중이 있는 덱은 열 해석을 켜지 않는다 — *LOAD_THERMAL_* 은 열 · 연성 해석에서 무시된다(Vol_I 33-151). 예전엔 phase 2 의 온도 판이
-      SOLN 2 와 열 솔버 카드를 함께 적었다 · 온도 하중이 없는 phase 2 는 전과 같다(SOLN 2)
-  R-7 dr_endtim 이 아주 커도 곡선의 시간이 늘어난다 · 온도를 올리지 않는 덱(사슬 아닌 phase 2)은 dr_endtim 0 을 받는다
+      SOLN 2 와 열 솔버 카드를 함께 적었다 · 사슬이 아닌 phase 2 도 온도로 부푼다(test_battery_phase2_swell.py)
+  R-7 dr_endtim 이 아주 커도 곡선의 시간이 늘어난다
 
 usage: test_battery_swell_ramp.py <KooRemapper 바이너리>
 """
@@ -128,9 +128,6 @@ def main():
 
         print("[R-3 온도 하중이 없는 덱]")
         for kind in BASE:
-            rc, k, out = one(kind, "mode: swell\nphase: 2\n")
-            t = "".join(k.values())
-            check("R-3 %s · 사슬이 아닌 phase 2 — 초기 변형률뿐이다" % kind, rc == 0 and thermal(t) is None and "*INITIAL_STRAIN_" in t, (rc, out[-200:]))
             rc, k, out = one(kind, "mode: swell\nswelling:\n  enabled: false\n")
             check("R-3 %s · swelling.enabled: false — 온도 하중이 없다" % kind, rc == 0 and thermal("".join(k.values())) is None, (rc, out[-200:]))
         rc, k, out = one("stacked", "mode: swell\nuse_dynain: true\nswelling:\n  enabled: false\nbatch:\n  phases: [1, 2]\n")
@@ -177,19 +174,17 @@ def main():
                                ("mode: swell\nuse_dynain: true\nbatch:\n  phases: [1, 2]\n", ("up", "hold")),
                                ("mode: swell\nuse_dynain: true\nbatch:\n  phases: [2, 1]\n", ("hold", "up")),
                                ("mode: swell\nphase: 2\nuse_dynain: true\ndynain_file: prev.dynain\n", ("up",)),
-                               ("mode: swell\nbatch:\n  phases: [1, 2]\n", ("up", "strain"))):
+                               ("mode: swell\nbatch:\n  phases: [1, 2]\n", ("up", "up"))):
                 rc, k, out = one(kind, keys)
                 got = [(thermal(k[f]), solution(k[f])) for f in sorted(k)]
-                shape = {"up": lambda th: ramped(th, T), "hold": lambda th: held(th, T), None: lambda th: th is None, "strain": lambda th: th is None}
-                ok = [shape[w](th) and sl == (([0, 2], 2) if w == "strain" else ([0], 0)) for (th, sl), w in zip(got, want)]
+                shape = {"up": lambda th: ramped(th, T), "hold": lambda th: held(th, T), None: lambda th: th is None}
+                ok = [shape[w](th) and sl == ([0], 0) for (th, sl), w in zip(got, want)]
                 check("R-6 ★%s · %s — %s" % (kind, " ".join(keys.split()).replace("batch: ", ""), want), rc == 0 and len(got) == len(want) and all(ok), (rc, got, out[-200:]))
 
         print("[R-7 dr_endtim 의 끝]")
         for t in ("3.0e20", "1.0e25"):
             rc, k, out = one("stacked", "mode: swell\n", t)
             check("R-7 ★dr_endtim %s — 곡선의 시간이 늘어나고 해석 끝까지 1 이다" % t, rc == 0 and ramped(thermal("".join(k.values())), float(t), 9), (rc, thermal("".join(k.values())), out[-200:]))
-        rc, k, out = one("stacked", "mode: swell\nphase: 2\n", "0")
-        check("R-7 ★사슬이 아닌 phase 2 는 온도를 올리지 않는다 — dr_endtim 0 도 전처럼 받는다", rc == 0 and len(k) == 1, (rc, out[-200:]))
     finally:
         shutil.rmtree(d, ignore_errors=True)
     print("\n%s — %d 항" % ("ALL PASS" if not FAILS else "FAIL %d" % len(FAILS), N[0]))

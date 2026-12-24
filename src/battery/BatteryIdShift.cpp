@@ -341,17 +341,6 @@ struct Walker {
             }
             return true;
         }
-        if (k == "*INITIAL_STRAIN_SOLID") {
-            for (size_t q = 0; q < c.size();) {
-                long long nint = 0;
-                if (!shift(c[q], 0, 10, FAM_ELEM, false, "EID") || !readInt(c[q], 10, 10, nint, "NINT") ||
-                    !zero(c[q], 20, 10, "LARGE"))
-                    return false;
-                q += 1 + static_cast<size_t>(nint < 1 ? 1 : nint);
-                if (q > c.size()) return fail(c.back(), "변형률 카드가 NINT 장보다 적다");
-            }
-            return true;
-        }
         if (k == "*INCLUDE_DYNAIN") {
             res.includesDynain = true;
             return true;
