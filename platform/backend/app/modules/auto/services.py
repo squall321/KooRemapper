@@ -111,15 +111,20 @@ def file_sha256(f: SessionFile) -> str | None:
     return f.sha256
 
 
-def main_deck(files: list[SessionFile]) -> str | None:
-    """다른 입력 덱이 인클루드로(여러 겹이어도) 부르지 않는 덱이 **딱 하나**면 그 이름 — 둘 이상이거나 못 정하면 None(사용자 결정 12-23).
+def top_decks(files: list[SessionFile]) -> list[SessionFile]:
+    """다른 입력 덱이 인클루드로(여러 겹이어도) 부르지 않는 덱들.
 
-    덱을 열지 않는다 — 올릴 때 잰 `meta.includes` 만 본다. 그 정보가 없는 덱이 부르는 덱은 불린 줄 모르므로 둘 이상이 남아 None 이 된다."""
+    덱을 열지 않는다 — 올릴 때 잰 `meta.includes` 만 본다. 그 정보가 없는 덱이 부르는 덱은 불린 줄 모르므로 여기에 남는다."""
     from app.modules.sessions.services import pulled_in   # 세션 서비스가 이 모듈을 부른다
-    decks = [f.filename for f in files if is_deck(f.filename)]
-    called = {n for d in decks for n in pulled_in(files, d) if n != d}
-    top = [d for d in decks if d not in called]
-    return top[0] if len(top) == 1 else None
+    decks = [f for f in files if is_deck(f.filename)]
+    called = {n for d in decks for n in pulled_in(files, d.filename) if n != d.filename}
+    return [d for d in decks if d.filename not in called]
+
+
+def main_deck(files: list[SessionFile]) -> str | None:
+    """주 덱의 이름 — `top_decks` 가 **딱 하나**일 때만, 둘 이상이거나 못 정하면 None(사용자 결정 12-23)."""
+    top = top_decks(files)
+    return top[0].filename if len(top) == 1 else None
 
 
 def subject(s: Session) -> dict:

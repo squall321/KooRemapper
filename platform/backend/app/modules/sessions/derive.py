@@ -302,6 +302,8 @@ async def find_same(db, prior_id: str, plan_sha: str, opts: dict) -> Session | N
 
 
 async def apply_job(db, s: Session) -> Job | None:
+    if (s.derived_from or {}).get("kind") == "app":
+        return None                                  # 부품 앱이 돌려준 세션 — 사용자가 그 안에서 돌린 적용 잡은 계보의 걸음이 아니다
     return (await db.execute(select(Job).where(Job.session_id == s.id, Job.operation == APPLY_OP)
                              .order_by(Job.created_at, Job.id).limit(1))).scalar_one_or_none()
 
@@ -735,6 +737,7 @@ def _child_row(s: Session, job: Job | None, head: str | None) -> dict:
     d = s.derived_from or {}
     return {"session_id": s.id, "name": s.name, "plan_key": d.get("plan_key"), "state": d.get("state"),
             "step_forge_project": d.get("step_forge_project"), "at": d.get("at"), **kind_of(d),
+            **({k: d.get(k) for k in ("app", "item", "revision")} if d.get("kind") == "app" else {}),
             "job_state": (job_view(job) or {}).get("state"), "head": s.id == head}
 
 

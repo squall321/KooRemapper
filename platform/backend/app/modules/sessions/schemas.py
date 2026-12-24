@@ -6,14 +6,46 @@ from typing import Literal
 from pydantic import BaseModel, Field, field_validator
 
 
-def public_origin(d: dict | None) -> dict | None:
-    """계보 칸의 응답 꼴 — 지은 사람의 이메일(by)은 DB 에만 둔다(사용자 결정 12-22 · 포털 계약 §1)."""
-    return {k: v for k, v in d.items() if k != "by"} if isinstance(d, dict) else None
+def public_origin(d: dict | None, *, full: bool = False) -> dict | None:
+    """계보 칸의 응답 꼴 — 지은 사람의 이메일(by)은 DB 에만 둔다(사용자 결정 12-22 · 포털 계약 §1).
+
+    부품 앱이 적은 긴 칸(files · notes)은 세션 하나를 볼 때(full)만 싣는다."""
+    hide = {"by"} if full else {"by", "files", "notes"}
+    return {k: v for k, v in d.items() if k not in hide} if isinstance(d, dict) else None
 
 
 def kind_of(d: dict) -> dict:
-    """파생 종류 칸 — carryover(이월) · variant(일괄 후보를 올린 세션). 칸이 생기기 전(12-23)에 지은 파생에는 지어내지 않고 뺀다."""
+    """파생 종류 칸 — carryover(이월) · variant(일괄 후보를 올린 세션) · app(부품 앱이 돌려준 세션). 칸이 생기기 전(12-23)에 지은 파생에는
+    지어내지 않고 뺀다."""
     return {"kind": d["kind"]} if d.get("kind") else {}
+
+
+class OriginFile(BaseModel):
+    model_config = {"extra": "forbid"}
+    filename: str = Field(min_length=1, max_length=512)
+    sha256: str = Field(pattern="^[0-9a-f]{64}$")
+
+
+class AppOrigin(BaseModel):
+    """이 세션이 어느 세션의 덱을 어느 앱에서 고친 것인가 — 부품 앱이 새 세션을 만들 때 적는다(sessions.derived_from 의 kind app)."""
+
+    model_config = {"extra": "forbid"}
+    session_id: str = Field(min_length=1, max_length=26, description="덱을 가져간 DynaForge 세션 — 부른 사람이 볼 수 있어야 한다")
+    app: str = Field(min_length=1, max_length=40, description="고친 앱의 이름(예 BatteryForge)")
+    app_version: str | None = Field(default=None, min_length=1, max_length=64, description="그 앱의 판이나 커밋")
+    item: str | None = Field(default=None, min_length=1, max_length=200, description="그 앱 안의 항목이나 작업 번호")
+    revision: str | None = Field(default=None, min_length=1, max_length=64, description="그 항목의 판")
+    url: str | None = Field(default=None, max_length=500, pattern=r"^(https?://\S+|/[^/\\\s]\S*)$", description="그 항목을 여는 주소 — http(s):// 또는 / 로 시작")
+    actor: Literal["person", "ai", "script"] | None = Field(default=None, description="누가 고쳤나 — person(화면) · ai(MCP) · script(토큰)")
+    files: list[OriginFile] = Field(default_factory=list, max_length=200, description="가져간 파일의 이름과 sha256 — 그 뒤 원본이 바뀌었는지 비교가 말한다")
+    notes: list[str] = Field(default_factory=list, max_length=100, description="사람이 읽을 줄(한 줄 300자까지) — 옮긴 접촉 · 세트, 자리 차이")
+
+    @field_validator("notes")
+    @classmethod
+    def _short(cls, v: list[str]) -> list[str]:
+        if any(len(x) > 300 for x in v):
+            raise ValueError("notes 는 한 줄이 300자까지입니다. 나눠 적으십시오")
+        return v
 
 
 class SessionCreate(BaseModel):
@@ -21,6 +53,8 @@ class SessionCreate(BaseModel):
     description: str | None = None
     # 비우면 같은 그룹(department — 사용자 결정 12-01 「같은 그룹 공개로 시작」). 그룹이 빈 사람의 세션은 아무에게도 안 보인다.
     visibility: str | None = Field(default=None, pattern="^(company|department|team|private)$")
+    # 부품 앱이 고친 덱을 돌려줄 때 — 원본 세션과 앱의 항목(계보 kind app)
+    derived_from: AppOrigin | None = None
 
 
 class FileImport(BaseModel):
@@ -44,6 +78,21 @@ class SectionCompare(BaseModel):
     isotropic: bool = False
     width: int = Field(default=1200, ge=430, le=4000)
     height: int = Field(default=900, ge=240, le=4000)
+
+
+class DeckPick(BaseModel):
+    """견줄 덱 — file_id 를 비우면 그 세션의 주 덱(다른 덱이 부르지 않는 덱이 딱 하나일 때)."""
+    model_config = {"extra": "forbid"}
+    session_id: str = Field(min_length=1, max_length=26)
+    file_id: int | None = Field(default=None, ge=1)
+
+
+class DeckCompare(BaseModel):
+    """b(새 덱)를 a(원본)와 견준다. a 를 비우면 b 세션의 계보가 가리키는 앞 세션."""
+    model_config = {"extra": "forbid"}
+    b: DeckPick
+    a: DeckPick | None = None
+    limit: int = Field(default=30, ge=1, le=200, description="목록마다 싣는 줄 수 — 전체 수는 total 에 있다")
 
 
 class SessionUpdate(BaseModel):
@@ -120,7 +169,8 @@ class SessionRead(BaseModel):
     linked_cad: dict | None = None
     task_key: str | None = None
     dev_rev: str | None = None
-    # 계보 — 파생 세션이면 {session_id, plan_key, step_forge_project, at, state, kind(carryover · variant)}(DF-RL1 · by 는 DB 에만) + 인클루드 덱이면 flatten_job_id, 아니면 null
+    # 계보 — 파생 세션이면 {session_id, plan_key, step_forge_project, at, state, kind(carryover · variant)}(DF-RL1 · by 는 DB 에만) + 인클루드 덱이면 flatten_job_id, 아니면 null.
+    # 부품 앱이 돌려준 세션이면 {session_id, kind(app), app, app_version, item, revision, url, actor, at} — files · notes 는 세션 하나를 볼 때만
     derived_from: dict | None = None
     created_at: datetime
     updated_at: datetime

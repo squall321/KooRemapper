@@ -12,10 +12,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.database import get_db
 from app.models import Session, User
 from app.modules.ontology import services as onto_svc
+from app.modules.auto import services as auto_svc
+from app.modules.sessions import deck_compare
 from app.modules.sessions import services as svc
 from app.modules.sessions.schemas import (
     VariantPromote,
     VariantsSubmit,
+    DeckCompare,
     FileImport,
     FileRead,
     PartRename,
@@ -23,6 +26,7 @@ from app.modules.sessions.schemas import (
     SessionCreate,
     SessionRead,
     SessionUpdate,
+    public_origin,
 )
 from app.config import settings
 from app.runner import section_view, surfmesh
@@ -77,7 +81,8 @@ async def list_sessions(
     db: AsyncSession = Depends(get_db),
 ):
     """보이는 세션(내 것 · 같은 그룹 · 전사 공개)을 최근 수정 순으로 한 쪽 — {items, total(자르기 전 전체 수), truncated(이 쪽 뒤에 더
-    있다), limit, offset}. 다음 쪽은 offset 을 offset + limit 로. `q` · `scope` 는 자르기 전에 거른다(total 은 거른 뒤의 수) — 콘솔의
+    있다), limit, offset}. 행의 main_deck 은 주 덱 {file_id, filename, parts, elements} — 다른 덱이 부르지 않는 입력 덱이 딱 하나가 아니면 null.
+    다음 쪽은 offset 을 offset + limit 로. `q` · `scope` 는 자르기 전에 거른다(total 은 거른 뒤의 수) — 콘솔의
     세션 찾기와 가져갈 세션 · 두 번째 덱 고르기가 200 개를 넘어서도 찾게(12-03 콘솔 UX)."""
     every = await svc.list_sessions(db, user)
     if scope != "all":
@@ -89,9 +94,11 @@ async def list_sessions(
                  if any(needle in x.casefold() for x in (s.name, s.description, s.task_key) if x)]
     rows = every[offset : offset + limit]
     owners = await _owners(db, {s.user_id for s, _ in rows if s.user_id != user.id})
+    decks = await svc.deck_rows(db, [s.id for s, _ in rows])
     data = []
     for s, count in rows:
-        data.append(_session_out(s, viewer=user, owner=owners.get(s.user_id), file_count=count))
+        data.append(_session_out(s, viewer=user, owner=owners.get(s.user_id), file_count=count,
+                                 main_deck=(decks.get(s.id) or {}).get("main_deck")))
     return ok({"items": data, "total": len(every), "truncated": offset + len(rows) < len(every), "limit": limit,
                "offset": offset})
 
@@ -102,8 +109,18 @@ async def create_session(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    """새 세션. 부품 앱이 고친 덱을 돌려줄 때는 derived_from 에 원본 세션 · 앱 · 항목을 적는다 — 계보에 이어지고 `/deck-compare` 가 원본을 스스로
+    찾는다. 원본 세션의 과제 · 개발 단계는 물려받지 않는다(사람이 정한다)."""
+    origin = None
+    if body.derived_from is not None:
+        if await svc.get_viewable_session(db, user, body.derived_from.session_id) is None:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY,
+                                f"derived_from.session_id: 세션 {body.derived_from.session_id} 이 없거나 볼 수 없습니다 — 덱을 가져간 세션의 id 를 적으십시오.")
+        origin = {"kind": "app", **body.derived_from.model_dump(exclude_none=True), "by": user.email,
+                  "at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
     s = await svc.create_session(db, user.id, body.name, body.description,
-                                 visibility=body.visibility or vis.DEPARTMENT)   # 사용자 결정 12-01 — 같은 그룹 공개로 시작
+                                 visibility=body.visibility or vis.DEPARTMENT,   # 사용자 결정 12-01 — 같은 그룹 공개로 시작
+                                 derived_from=origin)
     return ok(_session_out(s, viewer=user), message="세션 생성됨", status_code=201)
 
 
@@ -139,8 +156,8 @@ async def get_session(
     s = await _require_viewable(db, user, session_id)
     files = await svc.list_files(db, session_id)
     owner = None if s.user_id == user.id else await db.get(User, s.user_id)
-    return ok(_session_out(s, viewer=user, owner=owner, file_count=len(files),
-                           files=[FileRead.model_validate(f).model_dump() for f in files]))
+    return ok(_session_out(s, viewer=user, owner=owner, file_count=len(files), derived_from=public_origin(s.derived_from, full=True),
+                           **svc.deck_row(files), files=[FileRead.model_validate(f).model_dump() for f in files]))
 
 
 @router.patch("/sessions/{session_id}")
@@ -559,13 +576,22 @@ async def session_includes(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """이 세션의 덱들이 참조하는 `*INCLUDE` 가 실제로 올라와 있나.
+    """이 세션의 덱 묶음 — 주 덱, 인클루드, 그리고 참조하는 `*INCLUDE` 가 실제로 올라와 있나.
+
+    덱을 가져갈 때 이 한 번이면 된다 — `main_deck` · `top_decks`(주 덱을 못 정했을 때의 후보)와 `files`(입력 파일마다 file_id · 덱에서의 상대
+    경로인 filename · sha256 · size_bytes · role main(주 덱) · include(주 덱이 부름) · other).
 
     덱을 고쳐 쓰는 op 은 주 덱만 고치고 **출력 덱에 그 `*INCLUDE` 줄을 보존한다**(분석 op 은 함께 읽는다) —
     그래서 인클루드가 빠져도 그 op 은 성공하고, 산출물을 LS-DYNA 에 넣을 때 깨진다. 실행 전에 이걸로 확인하라."""
     await _require_viewable(db, user, session_id)
     st = await svc.include_status(db, session_id)
-    return ok({"ok": not st, "missing_by_file": st})
+    files = [f for f in await svc.list_files(db, session_id) if f.kind == "input"]
+    deck = svc.deck_row(files)
+    main = (deck["main_deck"] or {}).get("filename")
+    pulled = svc.pulled_in(files, main) if main else set()
+    return ok({"ok": not st, "missing_by_file": st, **deck,
+               "files": [{"file_id": f.id, "filename": f.filename, "sha256": f.sha256, "size_bytes": f.size_bytes,
+                          "role": "main" if f.filename == main else "include" if f.filename in pulled else "other"} for f in files]})
 
 
 @router.get("/sessions/{session_id}/files")
@@ -705,6 +731,65 @@ async def section_compare(
     return ok({"summary": summary, "svg": svg, "cache": cache,
                "a": {"session_id": body.a.session_id, "file_id": fa.id, "filename": fa.filename},
                "b": {"session_id": body.b.session_id, "file_id": fb.id, "filename": fb.filename} if fb else None})
+
+
+async def _pick_deck(db, user, pick, what: str, taken: list[dict] | None = None) -> tuple:
+    """견줄 덱 하나 → (세션, 파일, 그 세션의 파일들). file_id 가 없으면 주 덱 — 부품 앱이 가져간 파일(taken)이 적혀 있으면 그 가운데서 먼저 찾는다."""
+    s = await svc.get_viewable_session(db, user, pick.session_id)
+    if s is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"{what}: 세션 {pick.session_id} 이 없거나 볼 수 없습니다.")
+    files = await svc.list_files(db, s.id)
+    if pick.file_id is not None:
+        f = next((x for x in files if x.id == pick.file_id), None)
+        if f is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, f"{what}: 세션 {s.id} 에 파일 {pick.file_id} 이 없습니다.")
+        return s, f, files
+    inputs = [f for f in files if f.kind == "input"]
+    shas = {t.get("sha256") for t in taken or []}
+    top = auto_svc.top_decks([f for f in inputs if f.sha256 in shas]) if shas else []
+    if len(top) != 1:
+        top = auto_svc.top_decks(inputs)
+    if len(top) != 1:
+        names = " · ".join(f"{f.id}({f.filename})" for f in top[:10])
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY,
+                            f"{what}: 세션 {s.id} 의 주 덱을 하나로 정할 수 없습니다 — " + (f"file_id 를 적으십시오. 후보 {names}" if top else "올라온 덱이 없습니다."))
+    return s, top[0], files
+
+
+@router.post("/deck-compare")
+async def compare_decks(
+    body: DeckCompare,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """b(새 덱)가 a(원본)와 무엇이 다른지 — 합계, 없어진 · 새로 생긴 · 바뀐 파트와 접촉, 그리고 점검 줄.
+
+    부품 앱이 돌려준 덱을 볼 때는 `{"b": {"session_id": …}}` 만 보내면 된다 — a 는 그 세션의 계보(derived_from)에서, 파일은 주 덱에서 찾는다.
+    올릴 때 잰 메타만 읽으므로 바로 답한다. 값은 덱 단위 그대로다. `verdict` — broken(error 가 있다) · check(warn 이 있다) · ok. `checks[]` 의
+    낱말 — include_missing · not_measured · ref_dangling · element_collision · contact_side_empty · contact_lost · density_unit · modulus_unit ·
+    out_of_place · mass_shift · source_changed(warn 이상) · part_alone · mass_unknown · empty_part · orphan_nodes · contacts_unknown ·
+    contact_unresolved · same_file(info). 두 값의 목록은 늘 [a, b] 차례다."""
+    sb, fb, files_b = await _pick_deck(db, user, body.b, "b")
+    origin = sb.derived_from if isinstance(sb.derived_from, dict) else {}
+    pick, taken = body.a, None
+    if pick is None:
+        if not origin.get("session_id"):
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY,
+                                f"a: 세션 {sb.id} 에는 계보가 없어 원본을 찾을 수 없습니다 — a 에 원본 세션을 {{\"session_id\": …}} 로 적으십시오.")
+        from app.modules.sessions.schemas import DeckPick
+        pick, taken = DeckPick(session_id=origin["session_id"]), origin.get("files")
+    sa, fa, files_a = await _pick_deck(db, user, pick, "a", taken)
+
+    def missing(files, f) -> list[str]:
+        have = {x.filename for x in files}
+        scope = svc.pulled_in(files, f.filename)
+        return [n for x in files if x.filename in scope for n in svc.split_includes(x, have)[0]]
+    shas = {f.sha256 for f in files_a}
+    moved = [t["filename"] for t in origin.get("files") or [] if t.get("sha256") not in shas] if sa.id == origin.get("session_id") else []
+    out = deck_compare.compare(fa.meta, fb.meta, missing_a=missing(files_a, fa), missing_b=missing(files_b, fb), moved=moved,
+                               same_file=bool(fa.sha256) and fa.sha256 == fb.sha256, limit=body.limit)
+    who = lambda s, f: {"session_id": s.id, "session_name": s.name, "file_id": f.id, "filename": f.filename}
+    return ok({"a": who(sa, fa), "b": who(sb, fb), **out})
 
 
 @router.get("/sessions/{session_id}/files/{file_id}/parts/search")
