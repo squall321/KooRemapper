@@ -54,6 +54,9 @@ class Deck:
         self.contacts = self._contacts() if self.recipe else None
         self.joined = {int(p["pid"]) for p in self.recipe["parts"]
                        if (p.get("deck") or {}).get("contacts") or (p.get("deck") or {}).get("connections")} if self.recipe else set()
+        closure = self.mm.get("include_closure")
+        rows = closure.get("not_followed") if isinstance(closure, dict) else None
+        self.unread = list(dict.fromkeys((str(r.get("keyword")), str(r["name"])) for r in rows or [] if isinstance(r, dict) and r.get("name")))
         self.unresolved = {(u.get("id"), u.get("side")) for u in ((self.recipe or {}).get("deck") or {}).get("unresolved") or []
                            if isinstance(u, dict) and u.get("what") == "contact"}
 
@@ -177,6 +180,14 @@ def compare(meta_a: dict | None, meta_b: dict | None, *, missing_a: list[str] | 
     if moved:
         say("warn", "source_changed", f"덱을 가져간 뒤 원본 세션의 파일 {len(moved)}개가 바뀌거나 없어졌습니다 — {', '.join(moved[:5])}. "
                                       "아래 차이에는 그 변경도 섞여 있습니다.")
+    known = set(a.unread)
+    fresh_unread = [n for n in b.unread if n not in known]
+    if fresh_unread:
+        say("warn", "include_not_read", f"새 덱이 {fresh_unread[0][0]} 로 부르는 파일은 따라가 읽지 않습니다 — {', '.join(n for _, n in fresh_unread[:5])}. "
+                                        "그 안의 파트와 접촉은 아래 값에 없습니다. 번호와 자리를 옮겨 쓴 파일을 *INCLUDE 로 부르면 견줍니다.")
+    elif known or b.unread:
+        say("info", "include_not_read", f"따라가 읽지 않는 인클루드가 있습니다 — {', '.join(sorted(n for _, n in known | set(b.unread))[:5])}. "
+                                        "그 안의 파트와 접촉은 견주지 않았습니다.")
     for d, who in ((a, "원본"), (b, "새")):
         if not d.measured:
             say("error", "not_measured", f"{who} 덱의 파트 표를 재지 못해 견줄 수 없습니다 — {d.why_not()}")
@@ -296,7 +307,8 @@ def _contacts(a: Deck, b: Deck, common, removed, added, say, limit) -> dict | No
         else:
             same += 1
     for c, s in side_empty:
-        say("warn", "contact_side_empty", f"{_contact_name(c)}의 {s} 쪽에 요소 있는 파트가 하나도 없습니다. 원본에는 있었습니다. 세트나 파트 번호를 새 파트로 옮기십시오.")
+        say("warn", "contact_side_empty", f"{_contact_name(c)}의 {s} 쪽에 요소 있는 파트가 하나도 없습니다. 원본에는 있었습니다. "
+                                                + ("따라가지 않은 인클루드 안에 있는지 보십시오." if b.unread else "세트나 파트 번호를 새 파트로 옮기십시오."))
     lost = [c for c in gone if all(not c[s] or c[s] & common for s in ("slave", "master"))]
     for c in lost[:5]:
         say("warn", "contact_lost", f"{_contact_name(c)}이 새 덱에 없습니다. 남아 있는 파트가 쓰던 접촉입니다 — {_named(a, (c['slave'] | c['master']) & common)}.",

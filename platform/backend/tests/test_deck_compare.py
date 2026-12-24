@@ -258,6 +258,36 @@ async def test_wrong_asks_are_told_which_field_and_how(db):
         await drop(u, other)
 
 
+async def test_a_part_behind_a_transform_include_is_said_not_missed(db):
+    """방열 앱의 안내대로 `*INCLUDE_TRANSFORM` 으로 넣은 부품 — 바이너리가 그 카드를 따라가지 않으므로 못 봤다고 말하고, 그 파일을 주 덱으로 세지 않는다."""
+    u = await make_user(db, "G1")
+    try:
+        async with client() as c:
+            src = await new(c, u, "phone")
+            await up(c, u, src["id"], ("phone.k", deck(ONE)))
+            card = b"*INCLUDE_TRANSFORM\nvc.k\n    900000    900000    900000    900000    900000    900000    900000\n    900000\n       1.0       1.0       1.0                   1\n         0\n*END\n"
+            main = deck({1: ONE[1]}).replace(b"*END\n", card)
+            ret = await new(c, u, "phone + vc", derived_from={"session_id": src["id"], "app": "ThermalForge"})
+            await up(c, u, ret["id"], ("phone.k", main))
+            inc = (await c.get(f"/api/v1/sessions/{ret['id']}/includes", headers=auth(u))).json()["data"]
+            assert not inc["ok"] and inc["missing_by_file"]["phone.k"]["missing"] == ["vc.k"]
+            r = (await c.post("/api/v1/deck-compare", json={"b": {"session_id": ret["id"]}}, headers=auth(u))).json()["data"]
+            assert r["verdict"] == "broken" and [k["code"] for k in r["checks"][:2]] == ["include_missing", "include_not_read"]
+
+            await up(c, u, ret["id"], ("vc.k", deck({2: ONE[10]})))
+            inc = (await c.get(f"/api/v1/sessions/{ret['id']}/includes", headers=auth(u))).json()["data"]
+            assert inc["ok"] and {(f["filename"], f["role"]) for f in inc["files"]} == {("phone.k", "main"), ("vc.k", "include")}
+            row = next(s for s in (await c.get("/api/v1/sessions", params={"q": "phone + vc"}, headers=auth(u))).json()["data"]["items"] if s["id"] == ret["id"])
+            assert row["main_deck"]["filename"] == "phone.k"
+            r = (await c.post("/api/v1/deck-compare", json={"b": {"session_id": ret["id"]}}, headers=auth(u))).json()["data"]
+            assert r["verdict"] == "check" and "include_not_read" in [k["code"] for k in r["checks"]] and "vc.k" in r["checks"][0]["message"]
+            # 원본에도 있던 카드면 참고로만 말한다
+            same = (await c.post("/api/v1/deck-compare", json={"a": {"session_id": ret["id"]}, "b": {"session_id": ret["id"]}}, headers=auth(u))).json()["data"]
+            assert same["verdict"] == "ok" and [(k["level"], k["code"]) for k in same["checks"]] == [("info", "include_not_read"), ("info", "same_file")]
+    finally:
+        await drop(u)
+
+
 async def test_an_apply_job_run_by_hand_does_not_move_an_app_session(db):
     """부품 앱이 돌려준 세션에서 사용자가 적용 잡을 돌려도 그 산출이 입력 덱으로 올라가지 않는다(이월 파생의 걸음이 아니다)."""
     from types import SimpleNamespace

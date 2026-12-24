@@ -263,6 +263,19 @@ async def _reinspect_includers(db: AsyncSession, session: Session, new_filename:
     return redone
 
 
+def unread_includes(meta) -> list[str]:
+    """바이너리가 따라가지 않는 인클루드 카드(`*INCLUDE_TRANSFORM` 따위)가 부르는 이름 — 그 파일의 내용은 이 덱의 메타에 없다."""
+    mm = meta.get("modelmeta") if isinstance(meta, dict) else None
+    closure = mm.get("include_closure") if isinstance(mm, dict) else None
+    rows = closure.get("not_followed") if isinstance(closure, dict) else None
+    return list(dict.fromkeys(str(r["name"]) for r in rows or [] if isinstance(r, dict) and r.get("name")))
+
+
+def called_names(meta) -> list[str]:
+    """덱 하나가 부르는 파일 이름 전부 — 따라가 읽은 것(`meta.includes`)과 따라가지 않은 카드의 것."""
+    return [*(((meta or {}).get("includes") or []) if isinstance(meta, dict) else []), *unread_includes(meta)]
+
+
 def pulled_in(files, root: str) -> set[str]:
     """덱 root 와, 그 덱이 인클루드로(여러 겹이어도) 끌어오는 세션 파일의 이름. 맞춤 — root 의 폴더에서 적힌 길(바이너리가 찾는 차례) → 세션의 길 → 이름."""
     by_name = {f.filename: f for f in files}
@@ -274,8 +287,7 @@ def pulled_in(files, root: str) -> set[str]:
         if name in seen or name not in by_name:
             continue
         seen.add(name)
-        meta = by_name[name].meta
-        for raw in ((meta or {}).get("includes") or []) if isinstance(meta, dict) else []:
+        for raw in called_names(by_name[name].meta):
             exact = [n for n in (_norm_include(f"{folder}/{raw}"), _norm_include(raw)) if n in by_name]
             todo += exact[:1] or [n for n in by_name if n.rsplit("/", 1)[-1] == _norm_include(raw).rsplit("/", 1)[-1]]
     return seen
@@ -292,30 +304,32 @@ def deck_row(files) -> dict:
 
 
 async def deck_rows(db: AsyncSession, session_ids: list[str]) -> dict[str, dict]:
-    """세션마다의 주 덱 칸(목록 한 쪽) — 메타 전체가 아니라 쓰는 칸 셋만 읽는다."""
+    """세션마다의 주 덱 칸(목록 한 쪽) — 메타 전체가 아니라 쓰는 칸 넷만 읽는다."""
     if not session_ids:
         return {}
     F = SessionFile
     got: dict[str, list] = {}
-    for sid, fid, name, inc, parts, elems in (await db.execute(
-            select(F.session_id, F.id, F.filename, F.meta["includes"], F.meta["parts"], F.meta["elements"])
+    for sid, fid, name, inc, parts, elems, unread in (await db.execute(
+            select(F.session_id, F.id, F.filename, F.meta["includes"], F.meta["parts"], F.meta["elements"],
+                   F.meta["modelmeta"]["include_closure"]["not_followed"])
             .where(F.session_id.in_(session_ids), F.kind == "input").order_by(F.id))).all():
-        got.setdefault(sid, []).append(SimpleNamespace(id=fid, filename=name, kind="input", meta={"includes": inc, "parts": parts, "elements": elems}))
+        got.setdefault(sid, []).append(SimpleNamespace(id=fid, filename=name, kind="input", meta={
+            "includes": inc, "parts": parts, "elements": elems, "modelmeta": {"include_closure": {"not_followed": unread}}}))
     return {sid: deck_row(files) for sid, files in got.items()}
 
 
-def split_includes(f, have: set[str]) -> tuple[list[str], list[str]]:
+def split_includes(f, have: set[str], *, unread: bool = False) -> tuple[list[str], list[str]]:
     """파일 하나가 부르는 *INCLUDE 이름 → (세션에 없는 것, 있는 것). have 는 세션 파일의 이름들. 하위 경로 없이 올라온 것도 이름으로 맞춰
-    본다(옛 세션은 평탄화돼 있다)."""
+    본다(옛 세션은 평탄화돼 있다). unread 면 따라가지 않는 카드(`*INCLUDE_TRANSFORM` 따위)가 부르는 파일도 본다."""
     names = {n.rsplit("/", 1)[-1] for n in have}
     missing, satisfied = [], []
-    for raw in ((f.meta or {}).get("includes") or []) if isinstance(f.meta, dict) else []:
+    for raw in called_names(f.meta) if unread else ((f.meta or {}).get("includes") or []) if isinstance(f.meta, dict) else []:
         norm = _norm_include(raw)
         (satisfied if norm in have or norm.rsplit("/", 1)[-1] in names else missing).append(raw)
     return missing, satisfied
 
 
-async def include_status(db: AsyncSession, session_id: str, root: str | None = None) -> dict:
+async def include_status(db: AsyncSession, session_id: str, root: str | None = None, *, unread: bool = False) -> dict:
     """세션 안의 덱들이 참조하는 `*INCLUDE` 가 실제로 올라와 있나.
 
     ⚠ 왜 필요한가 — 덱을 고쳐 쓰는 op 은 주 덱만 고치고 **출력 덱에 그 `*INCLUDE` 줄을 보존한다**(분석 op 은 함께 읽는다).
@@ -323,7 +337,8 @@ async def include_status(db: AsyncSession, session_id: str, root: str | None = N
     넣는 순간 드러난다 — 도구가 말해 주지 않으면 사람은 해석을 돌리고 나서야 안다.
 
     반환: {"<덱 파일명>": {"missing": [...], "satisfied": [...]}} — 빠진 게 없으면 항목을 내지 않는다. root 를 주면 그 덱과 그 덱이
-    끌어오는 파일만 본다.
+    끌어오는 파일만 본다. unread 면 따라가지 않는 카드(`*INCLUDE_TRANSFORM` 따위)의 파일도 본다 — 잡을 막는 자리에서는 켜지 않는다(오퍼레이션은
+    그 카드를 그대로 두고 돈다).
     """
     files = await list_files(db, session_id)
     scope = None if root is None else pulled_in(files, root)
@@ -332,7 +347,7 @@ async def include_status(db: AsyncSession, session_id: str, root: str | None = N
     for f in files:
         if scope is not None and f.filename not in scope:
             continue
-        missing, satisfied = split_includes(f, have)
+        missing, satisfied = split_includes(f, have, unread=unread)
         if missing:
             out[f.filename] = {"missing": missing, "satisfied": satisfied}
     return out
@@ -362,7 +377,7 @@ async def dangling_status(db: AsyncSession, session_id: str) -> dict:
     # 이 세션 안에서 **누군가가 인클루드하는** 이름들. 그 파일은 조각이므로 단독 판정에서 뺀다.
     included: set[str] = set()
     for f in files:
-        for raw in (((f.meta or {}).get("includes") or []) if isinstance(f.meta, dict) else []):
+        for raw in called_names(f.meta):
             norm = _norm_include(raw)
             included.add(norm)
             included.add(norm.rsplit("/", 1)[-1])

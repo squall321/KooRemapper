@@ -47,6 +47,7 @@
 | `mass_unknown` | info | 질량을 못 잰 파트가 있다. 합계는 잰 것만이다 |
 | `empty_part` | info | 요소가 없는 `*PART` 가 남았다 |
 | `orphan_nodes` | info | 떠도는 절점이 늘었다 |
+| `include_not_read` | warn · info | 새 덱이 따라가 읽지 않는 카드(`*INCLUDE_TRANSFORM` 따위)로 파일을 부른다. 원본에도 있던 것이면 info |
 | `source_changed` | warn | 덱을 가져간 뒤 원본 세션의 파일이 바뀌거나 없어졌다 |
 | `contacts_unknown` | info | 접촉 표가 없는 옛 메타라 접촉을 못 견줬다 |
 | `contact_unresolved` | info | 어느 파트인지 풀지 못한 접촉 면이 있다 |

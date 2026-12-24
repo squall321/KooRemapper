@@ -1077,8 +1077,9 @@ async def session_includes(
     사용자가 원하면 config 에 `flatten_includes: true` 를 넣어 다시 돌린다(닫힘을 펼쳐 `*INCLUDE` 없는 한 덱으로 고친다). 넘김값
     `allow_missing_includes` 는 REST(`POST /sessions/{id}/jobs` 본문)에만 있고 이 MCP 도구로는 줄 수 없다.
 
-    반환: ok(빠진 것이 없으면 true) · missing_by_file(빠진 것이 있는 덱만) · main_deck · top_decks · files. 맞춤은 하위 경로째로, 또는 파일
-    이름만으로 한다(옛 세션은 경로 없이 올라와 있다)."""
+    반환: ok(빠진 것이 없으면 true — `*INCLUDE_TRANSFORM` 처럼 따라가지 않는 카드의 파일까지 본다) ·
+    missing_by_file(빠진 것이 있는 덱만) · main_deck · top_decks · files. 맞춤은 하위 경로째로, 또는 파일 이름만으로 한다(옛 세션은 경로 없이
+    올라와 있다)."""
     return await _get(ctx, f"/sessions/{_seg(session_id)}/includes")
 
 
@@ -1098,9 +1099,9 @@ async def compare_decks(
     mesh_section_figure, 덱 하나의 파트 표는 inspect_file 의 meta.modelmeta.
 
     먼저 verdict 와 checks 를 본다. broken 이면 그 덱으로 해석하지 않는다. check 면 줄마다 의도한 변경인지 사람에게 확인받는다. 점검
-    낱말 — include_missing(부르는 파일이 없음) · not_measured · ref_dangling(없는 것을 가리킴) · element_collision(번호 겹침) ·
-    contact_side_empty · contact_lost(접촉 끊김) · density_unit · modulus_unit(단위) · out_of_place(자리) · mass_shift · source_changed(가져간
-    뒤 원본이 바뀜) · part_alone · mass_unknown · empty_part · orphan_nodes · contacts_unknown · contact_unresolved · same_file. 걸린 것이
+    낱말 — include_missing(부르는 파일이 없음) · include_not_read(*INCLUDE_TRANSFORM 처럼 읽지 않은 파일이 있음) · not_measured ·
+    ref_dangling(없는 것을 가리킴) · element_collision(번호 겹침) · contact_side_empty · contact_lost(접촉 끊김) · density_unit ·
+    modulus_unit(단위) · out_of_place(자리) · mass_shift · source_changed(가져간 뒤 원본이 바뀜) · part_alone · mass_unknown · empty_part · orphan_nodes · contacts_unknown · contact_unresolved · same_file. 걸린 것이
     없어도 해석이 맞다는 뜻은 아니다 — 메시 품질 · 하중 · 경계 조건은 보지 않는다.
 
     반환: a · b · verdict · summary · totals · replaced · parts · contacts · checks. 값은 덱 단위 그대로, 두 값의 목록은 [원본, 새 덱]

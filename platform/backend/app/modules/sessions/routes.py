@@ -508,7 +508,7 @@ async def upload_files(
     # 깨진 것은 산출물이라 LS-DYNA 에 넣고 나서야 드러난다. 막지는 않는다(순서가 달라 아직 안
     # 올라왔을 수 있다). 자세한 목록은 GET /sessions/{id}/includes, 강제는 잡 생성 때.
     # ⚠ data 는 **리스트 그대로** 둔다 — 프론트·MCP·회귀가 `data[0]` 을 읽는다.
-    missing = await svc.include_status(db, session_id)
+    missing = await svc.include_status(db, session_id, unread=True)
     msg = f"{len(created)}개 파일 업로드됨"
     if missing:
         n = sum(len(v["missing"]) for v in missing.values())
@@ -562,7 +562,7 @@ async def import_files(
         await db.commit()
         await db.refresh(row)
         created.append(FileRead.model_validate(row).model_dump())
-    missing = await svc.include_status(db, session_id)
+    missing = await svc.include_status(db, session_id, unread=True)
     msg = f"{len(created)}개 파일을 가져옴(원본 {src.name})"
     if missing:
         n = sum(len(v["missing"]) for v in missing.values())
@@ -582,9 +582,10 @@ async def session_includes(
     경로인 filename · sha256 · size_bytes · role main(주 덱) · include(주 덱이 부름) · other).
 
     덱을 고쳐 쓰는 op 은 주 덱만 고치고 **출력 덱에 그 `*INCLUDE` 줄을 보존한다**(분석 op 은 함께 읽는다) —
-    그래서 인클루드가 빠져도 그 op 은 성공하고, 산출물을 LS-DYNA 에 넣을 때 깨진다. 실행 전에 이걸로 확인하라."""
+    그래서 인클루드가 빠져도 그 op 은 성공하고, 산출물을 LS-DYNA 에 넣을 때 깨진다. 실행 전에 이걸로 확인하라. `*INCLUDE_TRANSFORM` 처럼 따라가지
+    않는 카드가 부르는 파일도 함께 본다."""
     await _require_viewable(db, user, session_id)
-    st = await svc.include_status(db, session_id)
+    st = await svc.include_status(db, session_id, unread=True)
     files = [f for f in await svc.list_files(db, session_id) if f.kind == "input"]
     deck = svc.deck_row(files)
     main = (deck["main_deck"] or {}).get("filename")
@@ -774,7 +775,7 @@ async def compare_decks(
     부품 앱이 돌려준 덱을 볼 때는 `{"b": {"session_id": …}}` 만 보내면 된다 — a 는 그 세션의 계보(derived_from)에서, 파일은 주 덱에서 찾는다
     (b 의 주 덱 후보가 여럿이면 a 와 이름이 같은 것).
     올릴 때 잰 메타만 읽으므로 바로 답한다. 값은 덱 단위 그대로다. `verdict` — broken(error 가 있다) · check(warn 이 있다) · ok. `checks[]` 의
-    낱말 — include_missing · not_measured · ref_dangling · element_collision · contact_side_empty · contact_lost · density_unit · modulus_unit ·
+    낱말 — include_missing · include_not_read · not_measured · ref_dangling · element_collision · contact_side_empty · contact_lost · density_unit · modulus_unit ·
     out_of_place · mass_shift · source_changed(warn 이상) · part_alone · mass_unknown · empty_part · orphan_nodes · contacts_unknown ·
     contact_unresolved · same_file(info). 두 값의 목록은 늘 [a, b] 차례다."""
     sb = await _pick_session(db, user, body.b, "b")
@@ -793,7 +794,7 @@ async def compare_decks(
     def missing(files, f) -> list[str]:
         have = {x.filename for x in files}
         scope = svc.pulled_in(files, f.filename)
-        return [n for x in files if x.filename in scope for n in svc.split_includes(x, have)[0]]
+        return [n for x in files if x.filename in scope for n in svc.split_includes(x, have, unread=True)[0]]
     shas = {f.sha256 for f in files_a}
     moved = [t["filename"] for t in origin.get("files") or [] if t.get("sha256") not in shas] if sa.id == origin.get("session_id") else []
     out = deck_compare.compare(fa.meta, fb.meta, missing_a=missing(files_a, fa), missing_b=missing(files_b, fb), moved=moved,
