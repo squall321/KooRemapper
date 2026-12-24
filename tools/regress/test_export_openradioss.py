@@ -1278,6 +1278,10 @@ def unread(run):
         rc, o, _ = run(BASE + CV + cards + over(8, 7) + push)
         i = [c["keyword"] for c in run.rep["cards"]].count(CS) - 1
         check("★CIDL 이 %s — 그 좌표계와 그것을 쓰는 하중 줄을 뺀다" % name, CS not in o.keys() and run.cls(CS, i) == "dropped" and why in run.why(CS, i) and o.of(push[0]) == [push[2:]] and "좌표계 8" in run.why(push[0]), (o.keys(), run.why(CS, i), run.why(push[0])))
+    for name, cards in (("자기를", over(8, 8)), ("서로를", over(7, 8) + over(8, 7)), ("없는 것을 거쳐", over(7, 99) + over(8, 7))):
+        rc, o, _ = run(BASE + CV + cards + push)
+        w = run.why(CS, len(cards) // 3 - 1)
+        check("★CIDL 이 %s 바탕으로 둔다 — 까닭은 한 번만 말한다" % name, w.count("쓸 수 없다") == 1 and ("좌표계 99 이 덱에 없다" if name.startswith("없는") else "돌고 돈다") in w, w[:300])
     CVEC = turning[0]
     rc, o, _ = run(BASE + turning)
     check("★*DEFINE_COORDINATE_VECTOR 의 NID 를 말한다", run.cls(CVEC) == "approx" and "NID" in run.why(CVEC) and o.of(CVEC) == [turning[1:]], run.why(CVEC))
