@@ -8,7 +8,7 @@ from types import SimpleNamespace
 from typing import Optional
 
 import ulid
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import case, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import ImpactReport, Job, Session, SessionFile, User
@@ -303,26 +303,31 @@ def pulled_in(files, root: str) -> set[str]:
 
 def deck_row(files) -> dict:
     """주 덱 칸 — `main_deck` {file_id, filename, parts, elements} 와 `top_decks`(다른 덱이 부르지 않는 덱의 이름). 주 덱은 그 덱이 딱
-    하나일 때만 정한다. 입력 파일만 본다(잡의 산출 · 이월 묶음은 뺀다)."""
+    하나일 때만 정한다. 입력 파일만 본다(잡의 산출 · 이월 묶음은 뺀다). parts 는 덱 비교와 같이 요소가 있는 파트의 수다 — `info` 가 세는 수는
+    층 파트(*PART_COMPOSITE)를 빼고 요소 없는 *PART 를 넣는다. 표가 없는 옛 메타만 그 수를 쓴다."""
     top = auto_svc.top_decks([f for f in files if f.kind == "input"])
     one = top[0] if len(top) == 1 else None
     meta = one.meta if one is not None and isinstance(one.meta, dict) else {}
-    return {"main_deck": {"file_id": one.id, "filename": one.filename, "parts": meta.get("parts"), "elements": meta.get("elements")}
+    table = (meta.get("modelmeta") or {}).get("parts")
+    parts = (table if isinstance(table, int) else len(table) if isinstance(table, list) else 0) or meta.get("parts")
+    return {"main_deck": {"file_id": one.id, "filename": one.filename, "parts": parts, "elements": meta.get("elements")}
             if one is not None else None, "top_decks": [f.filename for f in top]}
 
 
 async def deck_rows(db: AsyncSession, session_ids: list[str]) -> dict[str, dict]:
-    """세션마다의 주 덱 칸(목록 한 쪽) — 메타 전체가 아니라 쓰는 칸 넷만 읽는다."""
+    """세션마다의 주 덱 칸(목록 한 쪽) — 메타 전체가 아니라 쓰는 칸만 읽는다(파트 표는 DB 가 센 줄 수로)."""
     if not session_ids:
         return {}
     F = SessionFile
+    table = F.meta["modelmeta"]["parts"]
     got: dict[str, list] = {}
-    for sid, fid, name, inc, parts, elems, unread in (await db.execute(
+    for sid, fid, name, inc, parts, elems, unread, rows in (await db.execute(
             select(F.session_id, F.id, F.filename, F.meta["includes"], F.meta["parts"], F.meta["elements"],
-                   F.meta["modelmeta"]["include_closure"]["not_followed"])
+                   F.meta["modelmeta"]["include_closure"]["not_followed"],
+                   case((func.jsonb_typeof(table) == "array", func.jsonb_array_length(table))))
             .where(F.session_id.in_(session_ids), F.kind == "input").order_by(F.id))).all():
         got.setdefault(sid, []).append(SimpleNamespace(id=fid, filename=name, kind="input", meta={
-            "includes": inc, "parts": parts, "elements": elems, "modelmeta": {"include_closure": {"not_followed": unread}}}))
+            "includes": inc, "parts": parts, "elements": elems, "modelmeta": {"include_closure": {"not_followed": unread}, "parts": rows}}))
     return {sid: deck_row(files) for sid, files in got.items()}
 
 

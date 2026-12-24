@@ -480,3 +480,25 @@ async def test_a_returned_session_is_not_opened_wider_than_its_source(db):
             assert (await c.post("/api/v1/deck-compare", json={"b": {"session_id": "a\u0000b"}}, headers=auth(u))).status_code == 422
     finally:
         await drop(u, mate)
+
+
+async def test_the_part_count_of_the_main_deck_is_the_one_the_comparison_shows(db):
+    """층 파트(*PART_COMPOSITE)를 세고 요소 없는 *PART 는 뺀다 — 세션 목록 · 세션 · 덱 비교가 같은 수를 말한다."""
+    from types import SimpleNamespace
+
+    from app.modules.sessions.services import deck_row
+    m = {"parts": 1, **swapped()}
+    f = SimpleNamespace(id=1, filename="phone.k", kind="input", meta=m)
+    assert deck_row([f])["main_deck"]["parts"] == 4 == compare(meta(PARTS, CONTACTS), m)["totals"]["parts"][1]
+    assert deck_row([SimpleNamespace(id=1, filename="phone.k", kind="input", meta={"parts": 7, "elements": 1})])["main_deck"]["parts"] == 7
+    u = await make_user(db, "G1")
+    try:
+        async with client() as c:
+            s = await new(c, u, "spare part")
+            await up(c, u, s["id"], ("phone.k", deck(ONE).replace(b"*NODE\n", cards([77]).encode() + b"*NODE\n", 1)))      # 요소 없는 *PART 하나
+            d = (await c.get(f"/api/v1/sessions/{s['id']}", headers=auth(u))).json()["data"]
+            row = next(x for x in (await c.get("/api/v1/sessions", params={"q": "spare part"}, headers=auth(u))).json()["data"]["items"] if x["id"] == s["id"])
+            table = d["files"][0]["meta"]["modelmeta"]["parts"]
+            assert row["main_deck"]["parts"] == d["main_deck"]["parts"] == len(table) == 2 and d["files"][0]["meta"]["parts"] == 3
+    finally:
+        await drop(u)
