@@ -214,6 +214,10 @@ void OrWriter::beamSection(size_t b, size_t card1, size_t card2, Ledger& led) {
         setCell(b, card1, 1, "1");
         led.mark(bi, Cls::Approx, "점용접 보(ELFORM 9)를 ELFORM 1 로 적었다 — starter 는 재질이 *MAT_SPOTWELD 가 아니면 이 보의 속성을 만들지 않고 멈춘다(오류 178 · 60)");
         rewrites_.push_back("*SECTION_BEAM " + std::to_string(intOf(f, 0)) + " 의 ELFORM 9 를 1 로");
+    } else if (ef == 6) {                              // starter 는 ±2 만 가려 읽는다 — 1 · 3 · 12 ~ 14 의 덤프가 0 과 같다(재 봄 2026-12-24)
+        if (const double v = realOf(f, 5); v != 0 && std::fabs(v) != 2)
+            led.mark(bi, Cls::Approx, "이산 보의 SCOOR " + real(v) + " 은 읽히지 않는다(±2 만 가려 읽는다) — 0 으로 풀어, 국소 좌표계를 돌리는 절점과 길이가 있는 보의 되돌리는 토크가 달라진다");
+        return;
     } else if (ef != 0 && ef != 1 && ef != 4) return;
     led.mark(bi, Cls::Approx, "전단 보정 계수는 덱의 값(빈 칸이면 1)이 아니라 5/6 이 된다");
     const std::string id = std::to_string(intOf(f, 0));

@@ -1346,6 +1346,9 @@ def unread(run):
         rc, o, _ = run(BASE + bar(ef, one, two_))
         why = run.why(SB)
         check("★ELFORM %d 보 — 읽지 않는 칸을 제 이름으로 말한다" % ef, run.cls(SB) == "approx" and all(w in why for w in say) and not any(w + " " in why or w + "(" in why for w in quiet), why)
+    for v, says in ((3.0, True), (-1.0, True), (14.0, True), (2.0, False), (-2.0, False), (0.0, False)):
+        rc, o, _ = run(BASE + bar(6, (1.0, 2, 0, v), (1.0, 0.1, 0, 0.5)))
+        check("%s이산 보의 SCOOR %g — %s" % ("★" if says else "", v, "starter 가 0 으로 읽는다고 말한다" if says else "말하지 않는다"), ("SCOOR" in run.why(SB)) == says and (not says or "SCOOR %g" % v in run.why(SB)), run.why(SB))
     rc, o, _ = run(BASE + ["*NODE", node(401, 0, 9, 0), "*PART", "bar", f10(4, 4, 1), SB, f10(4, 2, 1.0, 2), "SECTION_08" + f10(2.0, 3.0, 4.0, 5.0, 6.0)])
     check("꼴 이름(STYPE)으로 적은 보 단면은 칸의 뜻이 다르다", "SA" not in run.why(SB) and "IST" not in run.why(SB), run.why(SB))
     # 재질 · 감쇠
