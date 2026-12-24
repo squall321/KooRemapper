@@ -1369,18 +1369,20 @@ public:
                 "$ pouch biaxial tension: ratio=%.4f, sigma=%.1f MPa, %d elements\n",
                 cfg.pouchExpandRatio, sigma, (int)pouchEids.size());
             out << buf;
-            std::snprintf(buf, sizeof(buf),
-                "%10.1f%10.1f%10.1f%10.1f%10.1f%10.1f%10.1f\n",
-                sigma, sigma, 0.0, 0.0, 0.0, 0.0, 0.0);
-            std::string stressLine(buf);
+            // Card 2 = T SIGXX SIGYY SIGZZ SIGXY SIGYZ SIGZX EPS(Vol_I 28-95). T 는 두께 방향 자리(-1 ~ 1)다 — 예전엔 T 없이 응력부터 적어
+            // SIGXX 가 T 로, SIGYY 가 SIGXX 로 읽히고 SIGYY 는 0 이었다(2026-12-23)
+            std::string stressLines;
+            for (int ip = 0; ip < NPLANE*NTHICK; ++ip) {
+                std::snprintf(buf, sizeof(buf), "%10.1f%s%s%10.1f%10.1f%10.1f%10.1f%10.1f\n",
+                    -1.0 + 2.0 * ip / (NTHICK - 1), kw_realNear(sigma, "%10.1f").c_str(), kw_realNear(sigma, "%10.1f").c_str(), 0.0, 0.0, 0.0, 0.0, 0.0);
+                stressLines += buf;
+            }
             for (int eid : pouchEids) {
                 out << "*INITIAL_STRESS_SHELL\n";
                 std::snprintf(buf, sizeof(buf),
                     "%10d%10d%10d%10d%10d%10d\n",
                     eid, NPLANE, NTHICK, 0, 0, 0);
-                out << buf;
-                for (int ip = 0; ip < NPLANE*NTHICK; ++ip)
-                    out << stressLine;
+                out << buf << stressLines;
             }
         }
 

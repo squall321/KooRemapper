@@ -55,9 +55,11 @@ std::string relax_generateCards(int level, const std::string& mode,
     std::ostringstream ss;
     ss << "*CONTROL_DYNAMIC_RELAXATION\n";
     ss << "$#  nrcyck    drtol   drfctr   drterm   tssfdr   irelal    edttl    idrflg\n";
+    // 고정 소수 여섯 자리는 1e-7 을 0 으로 만든다 — 이 카드의 0 은 기본값(DRTOL 0.001 · EDTTL 0.04)이다(2026-12-23)
+    auto cell = [](double v) { return kw_realKeep(v, "%10.6f"); };
     char buf[128];
-    snprintf(buf, sizeof(buf), "%10d%10.6f%10.6f%10g%10.6f%10d%10.6f%10d",
-             nrcyck, drtol, drfctr, drterm, tssfdr, irelal, edttl, idrflg);
+    snprintf(buf, sizeof(buf), "%10d%s%s%s%s%10d%s%10d",
+             nrcyck, cell(drtol).c_str(), cell(drfctr).c_str(), kw_realKeep(drterm, "%10g").c_str(), cell(tssfdr).c_str(), irelal, cell(edttl).c_str(), idrflg);
     ss << buf << "\n";
 
     if (d3drlf) {
@@ -71,11 +73,11 @@ std::string relax_generateCards(int level, const std::string& mode,
     // 음해법으로 돌았다(2026-12-23)
     if (mode == "implicit") {
         ss << "*CONTROL_IMPLICIT_GENERAL\n";
-        ss << "$#  imflag       dt0    imform      nsbs       igs     cnstn      form  zero_v\n";
+        ss << "$#  imflag       dt0    imform      nsbs       igs     cnstn      form    zero_v\n";
         ss << "         0       1.0         2         1         2         0         0         0\n";
         ss << "*CONTROL_IMPLICIT_SOLUTION\n";
-        ss << "$#  nsolvr    ilimit    maxref    dctol     ectol     rctol     lstol    abstol\n";
-        ss << "        12        11        15 0.001000 0.010000 1.000e+10 0.900000       0.0\n";
+        ss << "$#  nsolvr    ilimit    maxref     dctol     ectol     rctol     lstol    abstol\n";
+        ss << "        12        11        15  0.001000  0.010000 1.000E+10  0.900000       0.0\n";   // 10 칸 여덟 — 예전엔 DCTOL 부터 9 칸이었다(2026-12-23)
     }
 
     return ss.str();

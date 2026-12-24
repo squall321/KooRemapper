@@ -21,6 +21,7 @@
 #include "parser/NodeRefs.h"           // 세트·경계조건이 가리키는 절점 — 칸 자리 정본
 #include "parser/DeckScan.h"
 #include "parser/DynainWriter.h"
+#include "parser/InitialStressCard.h"
 #include "parser/ShellReader.h"
 #include "mapper/MeshRemapper.h"
 #include "mapper/FlatMeshGenerator.h"
@@ -1267,7 +1268,8 @@ int runPrestress(const std::string& refFile, const std::string& defFile,
                  bool outputCSV,
                  const ConsoleOutput& console,
                  const std::vector<KooRemapper::output_guard::Input>* chainReads,
-                 const std::string& refLabel) {
+                 const std::string& refLabel,
+                 const std::string& materialDeck) {
     Timer timer;
 
     // Load reference mesh
@@ -1284,14 +1286,47 @@ int runPrestress(const std::string& refFile, const std::string& defFile,
     console.success("Loaded " + std::to_string(refMesh.getNodeCount()) + " nodes, " +
                    std::to_string(refMesh.getElementCount()) + " elements");
     
+    // 파트의 재질 — 주 덱 · 인클루드(assemble · squeeze 와 같은 읽기). 솔리드가 있는 파트 하나라도 재질이 없거나 값이 깨졌으면 멈춘다(2026-12-23 — 예전엔 인클루드의
+    //   재질을 안 읽고 그 파트에 0 응력을 썼다 · [WARN] · rc 0). 정의는 있고 우리가 응력을 세지 않는 종류(고무 · 폼 · NULL · 접착 …)의 파트는 0 으로 두고 [WARN]
+    //   한 줄로 댄다 — 이 명령은 파트를 고를 수 없다. 셀 파트가 하나도 없으면 멈춘다(2026-12-24). 응력은 0 <= nu < 0.5 일 때만 센다(ElementAnalyzer)
+    const bool hasCmdLineMaterial = (E > 0 && nu > 0 && nu < 0.5);
+    bool hasKFileMaterial = (refMesh.getMaterialCount() > 0);
+    std::map<int, std::string> uncounted;
+    if (!hasCmdLineMaterial) {
+        std::set<int> need;
+        for (const auto& [eid, el] : refMesh.elements) if (el.type != ElementType::QUAD4) need.insert(el.partId);
+        std::map<int, std::string> why;
+        const auto found = ModelAssembler::partMaterialsOf(materialDeck.empty() ? refFile : materialDeck, need, why, hasKFileMaterial, &uncounted);
+        for (const auto& [pid, m] : found) {
+            if (!m.isValid()) { why[pid] = "MID " + std::to_string(m.id) + " 의 E · nu 로 응력을 셀 수 없다(0 <= nu < 0.5)"; continue; }
+            refMesh.materials[m.id] = m;
+            refMesh.parts[pid].id = pid;
+            refMesh.parts[pid].materialId = m.id;
+        }
+        if (why.empty() && found.empty())   // 셀 파트가 하나도 없다 — 0 만 든 dynain 을 내지 않는다
+            for (const auto& [pid, m] : uncounted) why[pid] = m + "에서 E · nu 를 셀 수 없다";
+        if (hasKFileMaterial && !why.empty()) {
+            console.error(ModelAssembler::noMaterialText("prestress", why, chainReads ? "`prestress:` 아래 E · nu(0 보다 크고 0.5 보다 작다)를 주거나"
+                                                                                      : "--E · --nu(0 보다 크고 0.5 보다 작다)를 주거나"));
+            return 1;
+        }
+        if (hasKFileMaterial && !uncounted.empty()) {
+            std::map<std::string, std::string> by;   // 재질 → 그것을 쓰는 파트들
+            for (const auto& [pid, m] : uncounted) by[m] += (by[m].empty() ? "PID " : ", ") + std::to_string(pid);
+            std::string s;
+            for (const auto& [m, who] : by) s += (s.empty() ? "" : " / ") + who + ": " + m;
+            console.warning("prestress: 솔리드 파트 " + std::to_string(uncounted.size()) + " 개는 재질에서 E · nu 를 셀 수 없어 초기 응력이 0 이다 — " + s);
+        }
+    }
+
     // Report materials found in K-file (per-part)
     const auto& parts = refMesh.getParts();
     const auto& materials = refMesh.getMaterials();
 
     if (!parts.empty()) {
         console.info("Part-Material mapping:");
-        int missingMaterialCount = 0;
         for (const auto& [partId, part] : parts) {
+            if (uncounted.count(partId)) continue;   // 위의 한 줄이 댔다
             auto matIt = materials.find(part.materialId);
             if (matIt != materials.end()) {
                 std::ostringstream oss;
@@ -1302,7 +1337,6 @@ int runPrestress(const std::string& refFile, const std::string& defFile,
             } else {
                 console.warning("  Part " + std::to_string(partId) + " -> Material " +
                               std::to_string(part.materialId) + ": NOT FOUND");
-                missingMaterialCount++;
             }
         }
         // ⚠ **층별 강성비가 극단이면 말한다.** 운동학적 지정(절점 위치로 변형률을 박는 것)은
@@ -1335,9 +1369,6 @@ int runPrestress(const std::string& refFile, const std::string& defFile,
                                  " 바로잡힙니다 — 처방변위로 다시 성형할 필요는 없습니다.");
                 }
             }
-        }
-        if (missingMaterialCount > 0) {
-            console.warning(std::to_string(missingMaterialCount) + " part(s) have missing materials - stress will be 0");
         }
     } else if (refMesh.getMaterialCount() > 0) {
         // No parts but have materials (unusual case)
@@ -1379,8 +1410,6 @@ int runPrestress(const std::string& refFile, const std::string& defFile,
     analyzer.setUsePartMaterials(true);  // Enable per-part material lookup
 
     // Check if we have materials from command line or K-file
-    bool hasCmdLineMaterial = (E > 0 && nu > 0 && nu < 0.5);
-    bool hasKFileMaterial = (refMesh.getMaterialCount() > 0);
     bool hasMaterial = hasCmdLineMaterial || hasKFileMaterial;
 
     // ★쓰기 관문(2026-11-07 · 헤더 주석) — 계산 · 쓰기 전에. dynain 은 변형 메시를 다시 읽기 **전에** 쓰므로 예전엔
@@ -1481,6 +1510,14 @@ int runPrestress(const std::string& refFile, const std::string& defFile,
             return 1;
         }
         console.success("Dynain file written successfully");
+        {   // 변형 메시가 이미 가진 초기 응력과 겹친 요소를 말한다(덱은 그대로 · 2026-12-23)
+            std::set<int> solids;
+            for (const auto& er : results.elementResults) if (er.isValid) solids.insert(er.elementId);
+            const std::string w = KooRemapper::initial_stress::doubledInDeck(defFile, solids,
+                "한 벌로 쓰려면 변형 메시의 옛 카드를 strip 으로 지우고(keywords: [\"*INITIAL_STRESS_SOLID\"] · 인클루드에 있으면 flatten_includes: true) 다시 돌린다 — "
+                "prestress 는 ref 에서 def 까지의 변형만 셈하므로, 앞 단계의 변형까지 담으려면 그 앞의 메시를 ref 로 준다");
+            if (!w.empty()) console.warning(w);
+        }
 
         // Create a copy of deformed mesh with *INCLUDE for dynain
         // The dynain contains stress-only data, meant to be used with deformed mesh

@@ -70,6 +70,8 @@ PrestressOutputs prestressOutputs(const std::string& outputFile, bool hasMateria
 //   `chainReads` 가 있으면 map 의 prestress 고리다 — defFile 은 그 실행이 막 쓴 산출이라 메시 사본이 그 자리에 쓰는 것은 막지
 //   않고(`output: foo.k` + `prestress.output: foo.dynain` — 문서의 쓰임), dynain · CSV 가 그것을 덮는 것은 막는다. `chainReads` 는
 //   map 의 입력(bent · flat 과 그 인클루드)이다.
+// ★재질(2026-12-23) — E · nu 를 안 주면 솔리드가 있는 파트마다 `materialDeck`(비면 refFile — 고리는 임시 사본이 아니라 원래 평판)과 그 인클루드에서
+//   찾는다. 한 파트라도 재질이 없거나 값이 깨졌으면 rc 1, 응력을 세지 않는 종류(고무 · 폼 …)의 파트는 0 과 [WARN](2026-12-24), 닫힘 어디에도 *MAT 가 하나도 없을 때만 변형률 CSV 다
 int runPrestress(const std::string& refFile, const std::string& defFile,
                  const std::string& outputFile,
                  double E, double nu,
@@ -77,7 +79,8 @@ int runPrestress(const std::string& refFile, const std::string& defFile,
                  bool outputCSV,
                  const KooRemapper::ConsoleOutput& console,
                  const std::vector<KooRemapper::output_guard::Input>* chainReads = nullptr,
-                 const std::string& refLabel = "");   // dynain 머리줄의 기준 이름(비면 refFile — 고리가 임시 사본을 읽을 때 원래 이름)
+                 const std::string& refLabel = "",   // dynain 머리줄의 기준 이름(비면 refFile — 고리가 임시 사본을 읽을 때 원래 이름)
+                 const std::string& materialDeck = "");
 
 // `strict=true` 면 **LS-DYNA 가 키워드 단계에서 죽을 것**을 찾으면 rc=1 을 낸다.
 // ⚠ 기본값 false 를 바꾸면 안 된다 — `info` 의 rc=0 은 계약이다(플랫폼의 업로드 검사와

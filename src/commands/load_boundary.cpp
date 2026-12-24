@@ -27,7 +27,7 @@ int runLoad(const std::string& yamlFile, ConsoleOutput& console) {
         }
     }
 
-    KooRemapper::YamlIn f(yamlFile);   // 논리 줄 — 여러 줄 값을 이어 읽는다(2026-12-04)
+    KooRemapper::YamlIn f(yamlFile, {}, {"direction"});   // 논리 줄 — 여러 줄 값과 여러 줄 목록을 한 줄로 읽는다
     if (!f.is_open()) { console.error(f.error().empty() ? std::string("Cannot open: " + yamlFile) : f.error()); return 1; }
     KooRemapper::yamlSkipBOM(f);   // 윈도우 편집기가 붙인 BOM 이 첫 키를 망가뜨렸다
 
@@ -231,7 +231,7 @@ int runBoundary(const std::string& yamlFile, ConsoleOutput& console) {
         }
     }
 
-    KooRemapper::YamlIn f(yamlFile);   // 논리 줄 — 여러 줄 값을 이어 읽는다(2026-12-04)
+    KooRemapper::YamlIn f(yamlFile, {}, {"direction"});   // 논리 줄 — 여러 줄 값과 여러 줄 목록을 한 줄로 읽는다
     if (!f.is_open()) { console.error(f.error().empty() ? std::string("Cannot open: " + yamlFile) : f.error()); return 1; }
     KooRemapper::yamlSkipBOM(f);   // 윈도우 편집기가 붙인 BOM 이 첫 키를 망가뜨렸다
 
@@ -314,16 +314,16 @@ int runBoundary(const std::string& yamlFile, ConsoleOutput& console) {
             if (auto m = itemG.check(key, "boundaries[] 항목"); !m.empty()) console.warning(m);   // D12
             if (key == "part") {
                 KooRemapper::yamlPartRef(val, bc.pid, bc.partName);   // 값 전체가 정수면 PID · 아니면 이름(Q3 · U4)
-            } else if (key == "dof") bc.dof = val;
+            } else if (key == "dof") { bc.dof = val; bc.dofWritten = true; }
             else if (key == "select") bc.select = val;
             else if (key == "angle") { bc.angle = KooRemapper::yamlReal("angle", val); }
             else if (key == "set_id") { bc.setId = KooRemapper::yamlInt("set_id", val); }
-            else if (key == "dofx") { bc.dofx = KooRemapper::yamlInt("dofx", val); }
-            else if (key == "dofy") { bc.dofy = KooRemapper::yamlInt("dofy", val); }
-            else if (key == "dofz") { bc.dofz = KooRemapper::yamlInt("dofz", val); }
-            else if (key == "dofrx") { bc.dofrx = KooRemapper::yamlInt("dofrx", val); }
-            else if (key == "dofry") { bc.dofry = KooRemapper::yamlInt("dofry", val); }
-            else if (key == "dofrz") { bc.dofrz = KooRemapper::yamlInt("dofrz", val); }
+            else if (key == "dofx") { bc.dofx = KooRemapper::yamlInt("dofx", val); bc.dofCells |= 1; }
+            else if (key == "dofy") { bc.dofy = KooRemapper::yamlInt("dofy", val); bc.dofCells |= 2; }
+            else if (key == "dofz") { bc.dofz = KooRemapper::yamlInt("dofz", val); bc.dofCells |= 4; }
+            else if (key == "dofrx") { bc.dofrx = KooRemapper::yamlInt("dofrx", val); bc.dofCells |= 8; }
+            else if (key == "dofry") { bc.dofry = KooRemapper::yamlInt("dofry", val); bc.dofCells |= 16; }
+            else if (key == "dofrz") { bc.dofrz = KooRemapper::yamlInt("dofrz", val); bc.dofCells |= 32; }
             else if (key == "direction") {   // 괄호 목록 꼴로 수 셋(사용자 결정 Q5 — 그 밖 · 빈 목록 · 원소 수가 틀리면 rc 1 · 예전엔 말없이 버렸다)
                 const std::vector<double> d = KooRemapper::yamlRealList("direction", val, 3);
                 for (int di = 0; di < 3; ++di) bc.direction[di] = d[di];
@@ -349,6 +349,8 @@ int runBoundary(const std::string& yamlFile, ConsoleOutput& console) {
     std::string outputPrefix = outputFile;
     if (outputPrefix.size() >= 2 && outputPrefix.substr(outputPrefix.size()-2) == ".k")
         outputPrefix = outputPrefix.substr(0, outputPrefix.size()-2);
+
+    if (boundaryOp.boundaries.empty()) { console.error("[boundary] 'boundaries' list is empty"); return 1; }   // load 와 같다(2026-12-23 — 예전엔 구속 없는 덱 · rc 0)
 
     console.println("[boundary] Model: " + modelFile);
     console.println("[boundary] Output: " + outputPrefix + ".k");
@@ -390,7 +392,7 @@ int runRbe(const std::string& yamlFile, ConsoleOutput& console) {
         }
     }
 
-    KooRemapper::YamlIn f(yamlFile);   // 논리 줄 — 여러 줄 값을 이어 읽는다(2026-12-04)
+    KooRemapper::YamlIn f(yamlFile, {}, {"direction"});   // 논리 줄 — 여러 줄 값과 여러 줄 목록을 한 줄로 읽는다
     if (!f.is_open()) { console.error(f.error().empty() ? std::string("Cannot open: " + yamlFile) : f.error()); return 1; }
     KooRemapper::yamlSkipBOM(f);   // 윈도우 편집기가 붙인 BOM 이 첫 키를 망가뜨렸다
 
@@ -501,6 +503,8 @@ int runRbe(const std::string& yamlFile, ConsoleOutput& console) {
     std::string outputPrefix = outputFile;
     if (outputPrefix.size() >= 2 && outputPrefix.substr(outputPrefix.size()-2) == ".k")
         outputPrefix = outputPrefix.substr(0, outputPrefix.size()-2);
+
+    if (rbeOp.constraints.empty()) { console.error("[rbe] 'rbe' list is empty"); return 1; }   // load 와 같다(2026-12-23 — 예전엔 강체 요소 없는 덱 · rc 0)
 
     console.println("[rbe] Model: " + modelFile);
     console.println("[rbe] Output: " + outputPrefix + ".k");

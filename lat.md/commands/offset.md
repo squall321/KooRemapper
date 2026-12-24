@@ -16,6 +16,8 @@ Extrudes a shell surface into a solid layer (with optional CZM connection). Vari
 
 Quality validation integrated: AspectRatio warn>10/err>20, Jacobian warn<0.1/err<-1e-10, Warping warn>30°/err>45°.
 
+`prestress_mode: dual_offset` has no settled stress formula — flat sources, `czm` and `contact` always give 0. The op counts the elements with zero stress in one `[WARN]` line (2026-12-23 · `calculateDualOffsetPrestress`).
+
 ## Key references
 
 - [[modules/validation#Module: src/validation/]]
@@ -84,7 +86,8 @@ operations:
 | 파라미터 | 설명 | 기본값 |
 |----------|------|--------|
 | `source_pid` | 소스 파트 ID | — |
-| `offset_direction` | 압출 방향 | — |
+| `offset_direction` | 압출 방향 — ±normal · both · ±x · ±y · ±z. 부호를 뺀 축과 모르는 낱말은 종료 코드 1(2026-12-24) | `+normal` |
+| `prestress_mode` | `dual_offset` 뿐 — 모르는 낱말은 종료 코드 1(2026-12-24) | — |
 | `thickness` | 균일 두께 | — |
 | `thickness_formula` | 가변 두께 수식 (x,y,z 변수) | — |
 | `use_local_normals` | 곡면 노드별 법선 사용 | `false` |

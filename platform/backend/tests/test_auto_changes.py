@@ -178,6 +178,36 @@ async def test_inputs_carry_sha256_and_deck_ready_needs_exactly_one_deck(db):
         await _drop([u])
 
 
+async def test_main_deck_names_the_only_deck_no_other_deck_includes(db):
+    """사용자 결정 12-23 — `ready.main_deck` 은 다른 입력 덱이 부르지 않는 덱이 딱 하나일 때만 그 이름이다. 둘 이상이거나 못 정하면 칸이 없다."""
+    u = await _user(db)
+    cases = {   # 이름: (파일 {이름: 인클루드(None 이면 정보 없음)}, 기대)
+        "덱 하나": ({"main.k": []}, "main.k"),
+        "주 덱이 메시를 부른다": ({"mesh.k": [], "main.k": ["mesh.k"]}, "main.k"),
+        "두 겹 — 가운데는 덱 이름이 아니다": ({"main.k": ["a.inc"], "a.inc": ["mesh.k"], "mesh.k": []}, "main.k"),
+        "하위 폴더의 이름": ({"run/main.key": ["parts/m.k"], "run/parts/m.k": []}, "run/main.key"),
+        "따로인 덱 둘": ({"model.k": [], "model_1.k": []}, None),
+        "주 덱 둘이 한 메시를": ({"a.k": ["m.k"], "b.k": ["m.k"], "m.k": []}, None),
+        "주 덱의 인클루드 정보가 없다": ({"main.k": None, "mesh.k": []}, None),
+        "서로 부른다": ({"a.k": ["b.k"], "b.k": ["a.k"]}, None),
+        "덱이 없다": ({"part.inc": []}, None),
+    }
+    try:
+        want = {}
+        for name, (files, deck) in cases.items():
+            s = await _session(db, u, files=[(n, b"*KEYWORD\n", "ab" * 32) for n in files])
+            for f in (await db.execute(select(SessionFile).where(SessionFile.session_id == s.id))).scalars():
+                f.meta = None if files[f.filename] is None else {"includes": files[f.filename]}
+            await db.commit()
+            want[s.id] = (name, deck, sum(n.endswith((".k", ".key")) for n in files) == 1)
+        for i in _mine((await _all_pages(db, u))[0], set(want)):
+            name, deck, single = want[i["subject"]["refs"]["dynaforge"]]
+            assert i["ready"].get("main_deck") == deck and ("main_deck" in i["ready"]) == (deck is not None), (name, i["ready"])
+            assert i["ready"]["deck_ready"] is single, (name, "deck_ready 의 뜻이 바뀌었다")
+    finally:
+        await _drop([u])
+
+
 async def _since_now(db, u) -> str | None:
     return (await _all_pages(db, u))[1]
 

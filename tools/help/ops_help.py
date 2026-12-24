@@ -28,6 +28,11 @@ part_title: PLATE
 """
 
 BOX_CMD = "KooRemapper generate box box.yaml"
+# 초기 응력을 쓰는 op 이 함께 쓰는 글(2026-12-23 · 사용자 결정 「경고한다」)
+MAT_CELLS = ("  옵션 *PART(_CONTACT · _INERTIA …)의 파트 · 쉼표로 적은 재질 카드도 읽는다. PR 칸이 비면 0(Vol II). E 가 비었거나 0 · 음수, E · PR 칸이 &이름이거나 수가 아니면 못 찾은 것이다")
+STRESS_TWICE = ("★초기 응력 카드가 이미 있는 덱에 또 돌리면 같은 요소에 카드가 두 벌이 된다. 덱은 그대로 쓰고(rc 0) 「초기 응력 카드가 두 벌인 요소 N 개 …」 [WARN] 한 줄로 "
+                "수와 한 벌로 쓰는 법을 알린다(인클루드 안의 카드도 센다 · 세트로 적은 카드는 읽지 못한 블록으로 말한다 · 2026-12-23 — 전엔 말이 없었다). ")
+STRESS_ONE_RUN = STRESS_TWICE + "한 벌로 쓰려면 앞 단계와 이번 단계를 한 assemble 의 operations 에 차례로 적어 초기 응력이 없던 처음 덱에서 한 번에 돌린다"
 
 OPS = []
 
@@ -57,7 +62,7 @@ op("map", "메시 매핑", "평면 상세 메시를 굽힌 구조화 HEX8 참조
           "bent 참조는 구조화 HEX8 이어야 한다. generate 가 bent/flat/flat_fine/flat_tet 세트를 만든다.",
           "output(과 YAML 의 prestress.output 이 낼 dynain · 메시 사본 · CSV)이 bent · flat(그 인클루드까지) · 설정과 같은 파일이면",
           "  아무것도 쓰지 않고 rc 1 — 메시 사본이 map 산출 자리인 것(output: foo.k + prestress.output: foo.dynain)만은 받는다.",
-          "  재료가 없으면(E · nu 없음 · 기준에 K-파일 재료 없음) 고리는 prestress.output 자리에 CSV 만 쓴다 — 그것이 map 산출과",
+          "  재료가 없으면(E · nu 없음 · 기준과 그 인클루드에 *MAT 가 하나도 없음) 고리는 prestress.output 자리에 CSV 만 쓴다 — 그것이 map 산출과",
           "  겹치는 것도 map 이 쓰기 전에 거절한다(2026-11-07)",
           "bbox_align: source 가 평판의 크기를 바꾸면 그 평판(<output>.kr_tmp_preproc_flat.k · 평판의 카드를 그대로 · 성공이든 실패든 끝나면 지운다)이 고리",
           "  prestress 의 기준이다 — 2026-11-07 전엔 이 파일을 쓰지 않아 크기를 맞추기 전 평판을 기준으로 썼다. 그 파일을 못 쓰면(디스크 참 ·",
@@ -82,7 +87,7 @@ op("map", "메시 매핑", "평면 상세 메시를 굽힌 구조화 HEX8 참조
           "★옵션 변형 솔리드(*ELEMENT_SOLID_ORTHO · _DOF · _H20 · 변환 옵션 — D17)도 옮긴다 — 키워드 · 덧카드는 원본 그대로. 예전엔 그 요소만 쓰는 절점을 옮기지 않았다. COMPOSITE 셸은 맨 셸처럼 거절",
           "★_ORTHO 의 A · D(전역 재질 벡터)는 형상과 함께 돌린다 — 변형 전 · 후 요소 틀(절점 1 · 2 · 4 — AOPT 0 의 틀)로 R = T_후 · T_전ᵀ(2026-12-04 —",
           "  전엔 원문 그대로라 굽은 판의 재질 축이 평판의 전역 방향에 남았다). D 가 0(A1 = BETA 각)이면 그대로 · 고친 줄은 A · D 둘뿐",
-          "★2차 솔리드(_H20 변형 · ELFORM 23 맨 두 카드)의 중간절점도 옮기고 카드는 절점 전부로 쓴다(2026-12-04 — 예전엔 중간절점을 고아로 두었고 맨 카드는 코너 여덟 한 줄로 써 중간절점이 빠졌다)"])
+          "★2차 솔리드(_H20 변형 · ELFORM 23 맨 두 카드)의 중간절점도 옮기고 카드는 절점 전부로 쓴다(맨 카드의 20 절점 육면체도 산출에선 *ELEMENT_SOLID_H20 — 2026-12-23)(2026-12-04 — 예전엔 중간절점을 고아로 두었고 맨 카드는 코너 여덟 한 줄로 써 중간절점이 빠졌다)"])
 op("shellmap", "메시 매핑", "굽힌 QUAD4 셸을 참조로 평면 상세 메시를 매핑", "셸매핑 shell 곡면 전개",
    "KooRemapper shellmap [--thickness <t>] <bent_shell> <flat_detail> <output>",
    cmds=["KooRemapper generate --dim-i 20 --dim-j 5 arc demo",
@@ -110,7 +115,7 @@ op("unfold", "메시 매핑", "굽힌 구조화 HEX8 메시를 평면으로 전�
           "★옵션 변형 육면체(*ELEMENT_SOLID_ORTHO · _DOF · 변환 옵션 — D17)는 펴서 그 키워드 · 덧카드째 쓴다(예전엔 그 요소를 몰라 「격자가 아니다」)",
           "★_ORTHO 의 A · D 는 펴는 형상과 함께 돌린다(굽은 · 펼친 요소 틀 — 굽은 요소의 절점 1 · 2 · 4 · 2026-12-04 — 전엔 원문 그대로). D 가 0 이면 그대로",
           "★20 절점 2차 솔리드(_H20 · ELFORM 23 맨 카드)는 펼친 뒤 모서리 가운데에 중간절점을 다시 둔다(2026-12-04 — 같은 번호 · 펼친 두 코너의",
-          "  가운데). 면 · 몸 가운데 절점이 있는 2차(27 · 64 절점 …)는 rc 1 「중간절점 목록이 없다」(같은 날 앞 판은 20 절점도 rc 1)"])
+          "  가운데). 산출은 *ELEMENT_SOLID_H20 이라 섹션이 없어도 20 절점으로 읽힌다(2026-12-23). 면 · 몸 가운데 절점이 있는 2차(27 · 64 절점 …)는 rc 1 「중간절점 목록이 없다」(같은 날 앞 판은 20 절점도 rc 1)"])
 
 # ── 메시 생성 ──
 op("generate", "메시 생성", "시험용 곡면 메시 세트(teardrop·arc·torus…) 또는 YAML 박스 메시 생성", "생성 box 박스 teardrop arc",
@@ -207,6 +212,10 @@ op("battery", "메시 생성", "배터리 셀(적층·권취) 모델 + 스웰링
           "swelling.enabled 는 적으면 그 값이 이긴다 — false 면 mode: swell 덱의 열팽창 카드 · phase 2 덱의 초기 변형률(*INITIAL_STRAIN_*)을",
           "  쓰지 않는다. 생략하면 phase 2 · mode: swell 에서 켠다(2026-12-03 — 전엔 읽지 않아 false 여도 늘 켰다). 스웰링 덱이 하나도",
           "  없는 설정(phase 1 · dent …)에 true 면 경고 한 줄",
+          "materials.al_cc · cu_cc 의 E 나 nu 를 주면 *MAT_JOHNSON_COOK 의 G 를 E / 2(1 + nu) 로 셈하고, merge_cc: true 의 섞은 집전체(구리 0.4 ·",
+          "  알루미늄 0.6)도 준 E · nu · rho 로 섞는다(2026-12-23 — 전엔 G 와 섞은 집전체가 프리셋 그대로였다). 주지 않으면 전과 같은 덱",
+          "(stacked) pouch_expand_ratio 의 *INITIAL_STRESS_SHELL 은 두께 점마다 T(-1 ~ 1) · SIGXX · SIGYY 차례다(2026-12-23 — 전엔 T 칸을 빼고 적어 한",
+          "  칸씩 밀려 한 방향 응력으로 읽혔다)",
           "★(stacked) phase 2 의 부풂 변형률 ε_z = −CTE · SOC 는 지은 덱의 양극 · 음극 파트 요소에 그 꼴의 키워드로 쓴다 — 솔리드",
           "  *INITIAL_STRAIN_SOLID · 셸 *INITIAL_STRAIN_SHELL(T = −1 · +1) · 두께 셸 *INITIAL_STRAIN_TSHELL(안 · 바깥 층)(2026-12-04 — 전엔",
           "  번호를 짐작해 tier −1 의 *INITIAL_STRAIN_SOLID 5148 개가 셸 · 두께 셸 번호를 가리켰다)",
@@ -287,10 +296,13 @@ operations:
           "★나눠 쓰는 섹션(2026-12-06 · 사용자 결정 G2) — 바뀌는 파트가 대상 밖 파트와 한 섹션을 쓰면 바뀌는 파트만 새 SECID(인클루드까지 본 가장 큰",
           "  번호 다음 · 원 SECID 차례)의 섹션 사본(키워드 · 제목 · 나머지 칸 그대로)으로 옮겨 그 사본만 고친다. 그 섹션을 쓰는 파트가 모두 바뀌면",
           "  그대로. 전엔 대상 밖 파트의 1차 요소가 2차 ELFORM 아래 남았다(rc 0 · 되읽기 「기하를 믿을 수 없는 2차 솔리드」)",
+          "★섹션을 못 바꾸면 rc 1(2026-12-23) — 대상 파트의 *PART 나 섹션이 인클루드에만 있거나 옵션 섹션 · *PART_COMPOSITE 라 ELFORM 을 고쳐 쓸 수 없으면",
+          "  파일 이름과 두 길(flatten_includes: true · 카드를 주 덱으로)을 말하고 멈춘다. 인클루드의 섹션이 이미 그 ELFORM 이면 된다. *PART 카드가 덱",
+          "  어디에도 없는 조각 덱은 경고하고 요소만 바꾼다. 전엔 요소만 바꾸고 「ELFORM -> 23」 이라 말했다(rc 0)",
           "★값 규칙 · 거절(2026-12-04): 칸마다 따옴표를 푼다(['2'] · ['2-3'] · 「- '2'」). 파트 번호로 못 읽는 값(2, 3 · [2, x] · 2abc) · 빈 목록 [] ·",
           "  target_pid 와 target_pids 를 함께 주면 rc 1(전엔 모든 파트로 떨어지거나 뒤 키가 앞 키를 지웠다). 빈 「target_pids:」 는 경고 한 줄 뒤 생략과 같다",
           "★변형 요소(2026-12-04 · 물려주기 규칙) — _ORTHO · _DOF 는 키워드 · Card 1 · 덧카드(A · D · NS)를 두고 절점 줄만 10 · 20 절점으로.",
-          "  그 차수의 변환 옵션(_TET4TOTET10 + tet10 · _H8TOH20 + hex20)은 떼고 맨 *ELEMENT_SOLID 의 두 줄 카드로. 이미 2차(_H20 …) · 두께 셸",
+          "  그 차수의 변환 옵션(_TET4TOTET10 + tet10 · _H8TOH20 + hex20)은 떼고 맨 *ELEMENT_SOLID(hex20 은 _H20)의 카드로. 절점 수 옵션(_H27 …) · 두께 셸",
           "  변형 · 다른 차수의 변환 옵션 · 쌓은 옵션은 rc 1(결정 거리 — target_pid(s) 로 뺀다). 셸 *ELEMENT_SHELL_DOF 의 quad8 · tria6 는",
           "  Card 1 만 8 · 6 절점으로 · Card 5(NS1-NS4)는 그대로(전엔 Card 5 를 버려 그 키워드에 Card 5 가 없는 덱을 rc 0 으로 냈다)",
           "★셸 COMPOSITE 의 quad8 · tria6(2026-12-04) — 층 카드(MID · THICK · B) 그대로 Card 1 의 절점만(전엔 rc 1)",
@@ -300,8 +312,11 @@ operations:
           "  전엔 N8 = 1-4 · N9 = 2-4 · N10 = 3-4 로 썼다(rc 0 · OpenRadioss 로 잰 질량이 0.70 배) — 그 덱에 tet10 을 한 번 더 돌리면 뒤 세 절점만",
           "  바로잡고 수를 말한다(번호 · 좌표 · 다른 줄은 그대로 · 두 번째는 바뀌지 않는다 · 사용자 결정 12-22). 절점 자리로 못 가리는 요소와",
           "  N5 ~ N7 도 어긋난 요소는 그대로 두고 [WARN] 으로 수를 말한다. 그런 덱을 받은 다른 명령도 덱을 읽을 때 [WARN] 한 줄로 알린다",
-          "★이미 2차인 맨 카드(ELFORM 23 의 20 절점 두 줄 카드 · 27 · 64 절점)는 hex20 이 그대로 둔다(「N already second-order — unchanged」 ·",
-          "  2026-12-04). 전엔 코너로 중간절점을 새로 지어 고쳐 쓰고 옛 중간절점을 고아로 남겼다(rc 0)",
+          "★20 절점 육면체의 카드(2026-12-23 · 사용자 결정) — hex20 이 올린 요소는 *ELEMENT_SOLID_H20 에 쓴다(EID PID / N1-N10 / N11-N20 — Vol_I 의 옵션",
+          "  이름). 요소 차례는 그대로고 안 바꾼 요소는 원래 키워드 줄 아래 남는다. 전엔 옵션 없는 *ELEMENT_SOLID 에 같은 세 줄이었다 — 그 꼴의 덱도",
+          "  전처럼 읽고 손대지 않은 카드는 그대로 둔다. _ORTHO · _DOF 는 그 키워드 그대로(옵션을 쌓아도 되는지 Vol_I 이 정해 두지 않았다)",
+          "★이미 2차인 카드(*ELEMENT_SOLID_H20 · ELFORM 23 의 맨 두 줄 카드 · 27 · 64 절점 맨 카드)는 hex20 이 그대로 둔다(「N already second-order — unchanged」 ·",
+          "  2026-12-04 · _H20 은 2026-12-23 부터 — 그 전엔 rc 1). 전엔 코너로 중간절점을 새로 지어 고쳐 쓰고 옛 중간절점을 고아로 남겼다(rc 0)",
           "  셸도 같다(2026-12-05) — quad8 · tria6 은 N5-N8 에 절점이 있는 셸(8 · 6 절점 · 옛 꼴 삼각 포함)을 그대로 둔다",
           "맨 두께 셸(*ELEMENT_TSHELL)은 hex20 이 건너뛰고 경고 한 줄(2026-12-05 — 전엔 converted 로 세고 중간절점 열둘이 고아 · rc 0)",
           "★정의되지 않은 절점(2026-12-14 · 11차 검토 D2) — 대상 요소가 정의되지 않은 절점을 가리키면 rc 1 「<tet10 · hex20 · quad8 · tria6>: 대상 요소가",
@@ -319,6 +334,9 @@ operations:
           "★꼴이 섞인 파트(2026-12-09 · 사용자 결정 F4-1) — 솔리드는 그 꼴이 아닌 요소(hex20 이면 사면체 · 오면체 · tet10 이면 육면체 · 오면체)가",
           "  남는 파트면 rc 1 「파트에 꼴이 섞였다(PID … — 오면체 N 개 · 첫 EID …) — … target_pid(s) 로 빼거나 꼴마다 파트를 나눠 돌리십시오」.",
           "  셸 quad8 · tria6 은 그 꼴이 있는 파트의 사각 · 삼각을 둘 다 올린다(elform 23 · 24 와 같다). 전엔 그 꼴만 올려 나머지가 2차 섹션 아래(rc 0)",
+          "★2차 꼴이 없는 요소식(2026-12-23) — 응집(솔리드 19 ~ 22 · 셸 29 · 46 · 47) · ALE · 오일러(5 ~ 7 · 11 · 12) · 음향(8 · 14) · 2차원 셸(12 ~ 15 …) ·",
+          "  사용자 정의(101 ~ 105) 섹션의 파트는 올리지 않는다. 파트를 적지 않으면 그 파트를 그대로 두고 [WARN] 으로 PID 와 까닭을 말하고(맞닿은 면의",
+          "  이어지지 않는 새 중간절점 수도), 그 파트를 짚어 적었으면 rc 1 · 출력 없음. 전엔 접착층까지 20 절점 · ELFORM 23 으로 올렸다(rc 0)",
           "★6 절점 삼각형 카드는 Vol_I 꼴 N1 N2 N3 N3 m12 m23 m31 m31(2026-12-05 · G3 — 전엔 N1 N2 N3 m12 m23 m31 0 0). 리더는 옛 꼴",
           "  (N4 ≠ N3 · N5 · N6 양수 · N7 = N8 = 0)도 삼각형으로 읽는다 — 옛 꼴 카드는 그 요소를 다시 쓸 때만 새 꼴로",
           "★맨 셸 덧카드(2026-12-04) — *ELEMENT_SHELL_THICKNESS · _BETA · _MCID · _OFFSET · _DOF 는 차수를 바꿔도 Card 2 · 4 · 5 그대로 ·",
@@ -413,9 +431,13 @@ operations:
           "  버리고 target_pid 의 목록도 못 읽어 모든 파트를 고쳤다).",
           "★나눠 쓰는 섹션(2026-12-06 · 사용자 결정 G2) — 바뀌는 파트가 대상 밖 파트(건너뛴 파트 포함)와 한 섹션을 쓰면 바뀌는 파트만 새 SECID 의",
           "  섹션 사본으로 옮겨 그 사본만 고친다(convert 와 같다). 그 섹션을 쓰는 파트가 모두 바뀌면 그대로. 전엔 대상 밖 파트의 공식도 바뀌었다(rc 0)",
+          "*PART 카드가 인클루드에만 있는 파트 — target_pid 로 고르면 rc 1(그 파일을 말한다), 모든 파트면 까닭과 함께 건너뛴다(2026-12-23 — 전엔 말이 없었다)",
           "  값을 비우고 아래에 「- N」 줄로 적는 블록 목록도 읽는다(2026-12-03 — assemble 도 · 전엔 둘 다 읽지 않아 모든 파트였다)",
           "★값 규칙 · 거절(2026-12-04): 칸마다 따옴표를 푼다(['2'] · ['2-3'] · 「- '2'」). 파트 번호로 못 읽는 값(2, 3 · [2, x] · 2abc) · 빈 목록 [] ·",
           "  target_pid 와 target_pids 를 함께 주면 rc 1(전엔 모든 파트로 떨어지거나 뒤 키가 앞 키를 지웠다). 빈 「target_pids:」 는 경고 한 줄 뒤 생략과 같다",
+          "★23 올림의 20 절점 육면체는 convert 와 같이 *ELEMENT_SOLID_H20 에 쓴다(2026-12-23 · 전엔 옵션 없는 *ELEMENT_SOLID — 그 꼴의 덱도 전처럼 읽는다)",
+          "★카드가 모두 떠난 옵션 블록(*ELEMENT_SOLID_H20 …)은 키워드 줄도 쓰지 않는다(2026-12-23 — 전엔 카드 없는 줄이 남았고, 그 덱을 받은 다음",
+          "  refine · split · merge · restack 이 그 아래 8 절점 카드를 적어 rc 1 이었다 — 이제 그런 줄이 든 덱도 받는다)",
           "★변형 요소(2026-12-04 · 물려주기 규칙) — 올림은 convert 와 같다. 내림은 _ORTHO · _DOF(2차 파트)의 절점 줄만 8 절점으로(키워드 ·",
           "  덧카드 그대로) · 절점 수 옵션(_H20 …)은 떼고 맨 *ELEMENT_SOLID 의 8 절점 카드로. 두께 셸 변형 · 쌓은 옵션은 rc 1. 「내림」 은 메시에 2차",
           "  요소가 있을 때만이다(두 줄 꼴 1차 카드 · ORTHO 의 A · D 줄을 2차로 짐작해 한 줄로 고쳐 쓰던 것을 걷었다). 셸 *ELEMENT_SHELL_DOF 는",
@@ -434,6 +456,11 @@ operations:
           "★16 · 17 올림의 중간절점 차례는 convert tet10 과 같다(2026-12-22 — N8 = 2-4 · N9 = 3-4 · N10 = 1-4). 이미 10 절점인 옛 차례 요소도 convert 와 같이",
           "  뒤 세 절점만 바로잡는다(섹션만 바꾸는 파트도)",
           "★올림의 새 중간절점은 convert 와 같이 부모 절점 규칙으로 세트 · *INITIAL_VELOCITY_NODE · *BOUNDARY_SPC_NODE 에 든다(2026-12-19 · 사용자 결정 K23)",
+          "★2차 꼴이 없는 요소식(응집 · ALE · 음향 · 2차원 셸)의 파트에 16 · 17 · 23 · 셸 23 · 24 — convert 와 같이 모든 파트면 그대로 두고 [WARN],",
+          "  짚어 적었으면 rc 1(2026-12-23 — 전엔 접착층까지 올렸다 · rc 0). 2차원 셸의 55 는 그대로 받는다",
+          "★파트를 적지 않은 1차 요소식(2 · 1 …)도 그 파트들의 섹션은 바꾸지 않고 [WARN](2026-12-23 — 전엔 접착층의 19 가 말없이 2 가 됐다 · rc 0).",
+          "  같은 갈래끼리(응집 19 → 20)와 target_pid(s) 로 짚은 파트는 바꾼다",
+          "★내린 뒤 솔리드 · 셸이 더는 쓰지 않는 중간절점은 지우지 않고 수를 한 줄로 말한다(2026-12-23) — cleanup-nodes(mode: safe)로 지울 수 있다",
           "★덧카드가 따라야 하는 ELFORM(2026-12-09 · 사용자 결정 F4-2) — 101 ~ 105(사용자 정의 · NIPP … 카드) · 셸 201(IGA)을 받는 파트와 섹션이",
           "  101 ~ 105 인 파트는 섹션 그대로 + [WARN](rc 0) — elform 은 그 카드를 짓지도 지우지도 않는다. 전엔 ELFORM 칸만 고쳐 덧카드 없는 101",
           "  섹션 · 덧카드가 남은 1차 섹션(strict 「망가진 카드」)을 냈다(rc 0)",
@@ -495,6 +522,7 @@ operations:
           "★full 의 PERI 바꿔치기(2026-12-06 · N3) — 그 SECID 의 묶음만 지운다(쌓인 다른 묶음 그대로 · _TITLE 이면 *SECTION_SOLID_PERI_TITLE 로 제목 그대로).",
           "  인클루드 섹션 · *SECTION_SOLID_EFG · SPG · MISC 는 대상 파트를 새 SECID 로 옮겨 PERI(원 섹션은 남는다). 전엔 같은 SECID 가 둘이거나",
           "  첫 묶음이면 블록의 다른 묶음까지 지웠다(rc 0)",
+          "  대상 파트의 *PART 카드가 인클루드에만 있으면 rc 1(2026-12-23 — 전엔 요소만 떼고 PERI 섹션 없이 rc 0)",
           "★full 과 앞 op 이 지은 새 파트(2026-12-12 · R7) — offset · restack 의 층 · fillet 의 사면체 파트(그 *PART · 섹션은 덧붙인 블록)의 섹션도",
           "  *SECTION_SOLID_PERI 로 바꾼다(두 걸음과 같다). full 두 번이면 둘째는 그 파트를 새 SECID 로 옮겨 PERI(「원 섹션은 그대로 남는다」).",
           "  전엔 새 파트 섹션이 ELFORM 1 그대로(rc 0) · 두 번이면 같은 SECID 의 PERI 둘(되읽기 strict rc 1)",
@@ -546,6 +574,8 @@ operations:
           "  source_pid 와 함께 주거나 값을 비우면 rc 1. new_pid 를 못 박은 채 여럿을 적으면 둘째 파트에서 rc 1",
           "★new_pid 가 이미 쓰는 번호(요소만 있고 *PART 가 없는 PID · 보 · 인클루드의 파트까지)면 rc 1 · 출력 없음. 빼면 그 모두를 본 가장 큰",
           "  번호 다음이다(2026-12-23 — 전엔 새 층의 요소가 남의 파트에 섞인 덱을 rc 0 으로 냈다)",
+          "★offset_direction: +normal(기본) | -normal | both | +x | -x | +y | -y | +z | -z — 부호를 뺀 x · y · z 와 모르는 낱말은 rc 1 · 출력 없음(2026-12-24 — 전엔",
+          "  말없이 +z 로 돋웠다). prestress_mode 는 dual_offset 뿐이고 그 밖의 낱말도 rc 1(전엔 버리고 보통 층을 지었다)",
           "connection_mode: tied(기본) | czm | contact | none (assemble 경로도 none 허용)",
           "★contact 는 원본 면의 절점만 복제해 뗀다(2026-12-04) — 층 사이(num_layers > 1)는 이어진다. 전엔 층마다 아랫면을 복제해 둘째 층부터",
           "  앞 층에서 떨어졌다(rc 0)",
@@ -567,8 +597,10 @@ operations:
           "  정의되지 않은 재질을 가리킨 덱이 rc 0 으로 나갔다. 원 파트와 같은 재질이면 그 카드를 MID 칸만 @MID@ 로 바꿔 적는다",
           "dynain_embed: true 면 초기응력 카드(prestress_mode: dual_offset 의 *INITIAL_STRESS_SOLID)를 <output>.k 안에 넣고 .dynain 을 따로",
           "  쓰지 않는다 — assemble 과 같다(2026-12-03 — 전엔 단독 명령이 이 키를 버려 늘 <output>.dynain 을 따로 썼다)",
+          "★prestress_mode: dual_offset 의 초기 응력은 식이 정해지지 않았다(2026-12-23) — 층은 짓지만 평면 원천 · czm · contact 면 늘 0 이고 휜 원천도 0 인 요소가 있다.",
+          "  0 인 요소 수를 [WARN] 한 줄로 말한다(전엔 0 을 쓰고도 응력을 줬다고만 했다). 조이는 응력이 필요하면 층을 짓고 squeeze 로 준다",
           "★옵션 변형 솔리드(*ELEMENT_SOLID_ORTHO … — D17)로 된 파트도 원천으로 받는다(예전엔 「Source PID not found」)",
-          "★원천이 20 절점 육면체(ELFORM 23 · _H20)면 돋는 층도 20 절점(ELFORM 23 · 두 줄 카드)으로 짓고 붙는 면의 중간절점을 나눠 쓴다(tied ·",
+          "★원천이 20 절점 육면체(ELFORM 23 · _H20)면 돋는 층도 20 절점(ELFORM 23 · *ELEMENT_SOLID_H20)으로 짓고 붙는 면의 중간절점을 나눠 쓴다(tied ·",
           "  2026-12-04 — 전엔 코너만 써 8 절점 층이 중간절점과 떨어졌다 · rc 0). 새 중간절점은 이웃 · 위아래 층이 나눠 쓰고 휜 원천 면을 따른다.",
           "  2차 원천에 tshell · shell · czm · contact · both · dual_offset 은 rc 1(결정 거리) · 10 절점 사면체 · 1차와 섞인 원천도 rc 1",
           "★못 읽은 닫힘(2026-12-19 · C1) — 대상 요소의 절점을 못 찾으면(못 찾은 · *INCLUDE_TRANSFORM · 폭이 다른 인클루드) rc 1",
@@ -590,13 +622,15 @@ tension: 100.0
    cmds=["KooRemapper wrap wrap.yaml"], outputs=["cylinder_wrapped.k"],
    notes=["덱에 없는 파트 번호가 하나라도 있으면 rc 1 「PID N not found in model」 · 출력 없음(2026-12-22 — 전엔 아무것도 안 바꾸고 rc 0)",
           "입력은 축 방향 원통 솔리드 파트. tension 단위는 [힘/길이]",
+          "axis: x | y | z(대문자도 같다 · 기본 z) — 그 밖의 낱말은 rc 1 · 출력 없음이고 받는 낱말을 말한다(2026-12-23 — 전엔 모르는 낱말을 z 로 셈했다 · rc 0)",
           "dynain_embed: true 면 초기응력 카드(*INITIAL_STRESS_SOLID)를 <output>.k 안에 넣고 .dynain 을 따로 쓰지 않는다 — assemble 과 같다",
           "  (2026-12-03 — 전엔 단독 명령이 이 키를 버려 늘 <output>.dynain 을 따로 썼다)",
           "★assemble 의 「- type: wrap」 도 target_pid(하나 · [층 목록 안 → 밖]) · target_pids · 블록 목록을 읽는다(2026-12-12 · δ8a M13 — 전엔",
           "  설정 읽기의 공통 갈래가 키를 먹고 wrap 에 넘기지 않아 늘 「wrap: no target PIDs specified」 rc 1). all 은 층 목록이 아니라 rc 1",
           "center 는 괄호 목록 꼴로 수 둘([c1, c2] · 주지 않으면 자동 중심) — 괄호가 아니거나 빈 목록 · 원소 수가 틀리면 「center 를 수 목록으로 읽지 못했다」 rc 1(2026-12-13 · 사용자 결정 Q5 · YAML null(key: · ~)도 rc 1 — 전엔 말없이 버렸다 — center: 5 는 자동 중심으로 돌았다)",
           "★못 읽은 닫힘(2026-12-19 · C1) — 대상 요소의 절점을 못 찾으면(못 찾은 · *INCLUDE_TRANSFORM · 폭이 다른 인클루드) rc 1",
-          "  「wrap: 대상 요소가 정의되지 않은 절점 N 개를 가리킨다(…) — <까닭> — 초기 응력을 셈할 자리를 짐작하지 않는다」 · 출력 없음(전엔 원점으로 읽어 rc 0)"])
+          "  「wrap: 대상 요소가 정의되지 않은 절점 N 개를 가리킨다(…) — <까닭> — 초기 응력을 셈할 자리를 짐작하지 않는다」 · 출력 없음(전엔 원점으로 읽어 rc 0)",
+          STRESS_ONE_RUN])
 op("restack", "메시 편집", "extrude 된 솔리드를 두께·재질이 다른 층으로 다시 나눔", "적층 layer stack 두께분할",
    "KooRemapper restack <config.yaml> [--strict-no-write]",
    files=boxed({"restack.yaml": """base_model: box.k
@@ -641,12 +675,13 @@ operations:
           "대상 파트가 강체(*MAT_RIGID/*MAT_020 또는 *PART_INERTIA)면 층을 나누지 않고 rc=1 로 거절한다",
           "입력은 extrude 된 헥사 솔리드. 두께 방향 노드 수가 곳곳에서 같아야 하고, 아니면 not a valid extrusion 으로 멈춘다",
           "thickness 는 비율로 쓰인다 — 합이 실제 두께와 달라도 실제 두께에 맞춰 나눈다. 층마다 num_elements 로 두께 방향 요소 수를 준다 (첫 층이 아래쪽)",
+          "  합이 다르면 *INITIAL_STRAIN_SOLID 도 쓰는데 LS-DYNA 는 그 카드를 후처리에만 쓴다(Vol_I 28-73) — 두께 차이가 응력으로 들어가지 않는다",
           "평면 메시는 그대로 두고 두께 방향만 다시 만든다. 층마다 새 PID·SECID·MID 를 주므로 원래 *PART 는 요소 0 개인 빈 파트로 남는다",
           "★새 층 PID 는 *PART 없이 요소만 쓰는 PID · 보 · 인클루드의 파트까지 본 가장 큰 번호 다음이고, layers[].pid 가 그 가운데 하나면 rc 1",
           "  (2026-12-23 — 전엔 *PART 카드만 보아 *PART 가 없는 덱에서 새 층이 남의 파트에 섞였다 · rc 0)",
           "그 죽은 PID·지워진 요소(EID)·지워진 노드(NODE)를 가리키던 자리를 훑어 옮긴다 — 체적 의미로 쓰이는 *SET_PART_LIST·*SET_PART_TITLE 은 층 PID 전부로(한 줄 8개 규칙을 지켜 줄을 늘린다), *SET_PART_COLUMN 은 딸린 칸이 있어 죽은 PID 줄을 층마다 한 줄씩으로 늘린다(딸린 칸은 그대로 복사), tied 계열 접촉(*CONTACT_*TIED*/*TIEBREAK*/*SPOTWELD*/*CONTACT_CONSTRAINT_)은 상대측 기하를 적층 축에 투영해 층이 하나로 정해질 때만 그 층으로, 그 밖의 접촉(AUTOMATIC·ERODING·SINGLE_SURFACE)은 shell 층이 섞이지 않았을 때 층 전부를 담은 새 세트로(STYP 3→2)",
           "한 세트를 tied 와 체적 소비자가 함께 쓰면 세트를 복제해 가른다(새 SID 를 발급). 접촉은 tied 든 아니든 층이 애매하거나 shell 층이 섞이면 옮기지 않고 이유만 보고한다(left — rc 에 들어간다)",
-          "PID 칸이 하나뿐인 카드(*DAMPING_PART_MASS/_STIFFNESS, *DATABASE_HISTORY_PART, *MAT_ADD_THERMAL_EXPANSION, *PART_MOVE, *BOUNDARY_PRESCRIBED_MOTION_RIGID, *DEFORMABLE_TO_RIGID, *INITIAL_VELOCITY_GENERATION)는 한 칸에 층 N 개를 담을 수 없어 manual(직접 고치세요)로 남는다 — 새 PID 가 하나뿐인 merge 는 이 칸들을 옮긴다. *ELEMENT_MASS(_PART 포함)는 집중질량을 층에 나눌 수 없어 restack 에서 manual 이다",
+          "PID 칸이 하나뿐인 카드(*DAMPING_PART_MASS/_STIFFNESS, *DATABASE_HISTORY_PART, *MAT_ADD_THERMAL_EXPANSION, *PART_MOVE, *BOUNDARY_PRESCRIBED_MOTION_RIGID, *DEFORMABLE_TO_RIGID, *INITIAL_VELOCITY_GENERATION)는 한 칸에 층 N 개를 담을 수 없어 manual(직접 고치세요)로 남는다 — 새 PID 가 하나뿐인 merge 는 이 칸들을 옮긴다(열팽창 카드는 섞고 지운다). *ELEMENT_MASS(_PART 포함)는 집중질량을 층에 나눌 수 없어 restack 에서 manual 이다",
           "지운 중간면 노드(NODE 축)는 먼저 옮긴다 — 좌표가 똑같은 새 층 노드가 딱 하나일 때(층 두께 합·분할이 원안과 겹칠 때) *SET_NODE_LIST 구성원을 그 노드로 바꾼다",
           "옮길 곳이 없는 참조는 실제로 치운다 — *SET_NODE/_LIST/_LIST_SMOOTH 는 죽은 구성원을 빼고 남은 것만 다시 채우고, *SET_NODE_COLUMN·*SET_SEGMENT·*BOUNDARY_SPC_NODE·*LOAD_NODE_POINT·*INITIAL_VELOCITY_NODE·*CONSTRAINED_EXTRA_NODES_NODE·*ELEMENT_MASS 는 그 줄을 지우고, *DATABASE_HISTORY_NODE 는 목록에서 뺀다. 무엇을 몇 개 치웠는지 [정리] 로 찍는다",
           "*SET_NODE_*_GENERATE 범위는 고치지 않는다 — 매뉴얼이 '정의된 ID 만 들어가고 번호 구멍은 문제가 아니다' 를 명시한다(Vol_I 234577-234581). 범위가 통째로 지워져 빈 세트가 되면 [WARN] 으로 알린다. *SET_NODE_ADD 는 구성원이 노드 세트 ID 라 건드리지 않는다",
@@ -708,7 +743,9 @@ operations:
 """}),
    cmds=[BOX_CMD, "KooRemapper iga iga.yaml"], outputs=["box_iga.k"],
    notes=["IGA 재질은 원 파트 MID 의 구조 재질을 새 MID 로 베낀다(2026-11-08) — 같은 번호 TMID 의 열 재질 · *MAT_ADD_* 는 고르지 않고 _TITLE",
-          "  재질도 찾으며(주 덱에 없으면 인클루드) MID 칸만 칸 폭 그대로 바꾼다. 예전엔 첫 칸이 그 MID 인 첫 *MAT 블록을 베꼈다"])
+          "  재질도 찾으며(주 덱에 없으면 인클루드) MID 칸만 칸 폭 그대로 바꾼다. 예전엔 첫 칸이 그 MID 인 첫 *MAT 블록을 베꼈다",
+          "★대상 파트 요소의 절점을 덱과 인클루드 어디에서도 못 찾으면 rc 1 · 출력 없음 — 절점 번호와 못 읽은 인클루드 이름을 적는다(2026-12-23 — 전엔",
+          "  그 절점을 건너뛰어 상자가 1.8e+308 · 매개변수가 -nan 인 덱을 rc 0 으로 냈다). 따라간 인클루드에 있는 절점은 읽는다"])
 
 # ── 표면·재메시 ──
 op("extract-surface", "표면·재메시", "솔리드 파트의 윗면/아랫면/전체 표면을 셸로 추출", "표면추출 surface shell 면",
@@ -862,6 +899,7 @@ r_tolerance: 0.5
 """},
    cmds=["KooRemapper cnrb2solid cnrb.yaml"], outputs=["bolt_simple_solid.k"],
    notes=["입력 모델에 원형으로 배치된 *CONSTRAINED_NODAL_RIGID_BODY 가 있어야 한다. 헤드는 head_offset_r·head_thickness·head_position",
+          "axis_direction: auto(기본 — 구멍 절점의 PCA) | x | y | z. 모르는 낱말은 rc 1 · 출력 없음(2026-12-24 — 전엔 말없이 auto 로 돌았다)",
           "주 덱의 첫 *END 앞만 읽는다(CNRB · 절점 · 세트) — 그 뒤의(읽히지 않는) CNRB 는 바꾸지 않고 그 자리에 둔다",
           "키워드는 1열의 * 만(리더와 같다) — 들여 쓴 * 줄(제목 「  *Bolt」 등)은 데이터다(2026-11-22 — 전엔 그 제목에서 세트를",
           "  닫아 「NSID not found or empty」 로 CNRB 를 건너뛰고 rc 0)",
@@ -892,17 +930,24 @@ merge:
 """},
    cmds=["KooRemapper merge merge.yaml"], outputs=["three_layer_merged.k"],
    notes=["덱에 없는 파트 번호가 하나라도 있으면 rc 1 「PID N not found in model」 · 출력 없음(2026-12-22 — 전엔 목록에 섞인 없는 번호를 말없이 건너뛰었다)",
-          "입력은 direction 으로 쌓인 솔리드 · 두께 셸 층 파트들 (각 파트에 MAT_ELASTIC 계열 재질)",
+          "입력은 direction 으로 쌓인 솔리드 · 두께 셸 층 파트들 (섞을 수 있는 재질은 아래)",
           "★쌓는 방향으로 마주 보는 두 면이 있는 요소(육면체 · 두께 셸 · 선 쐐기)만 합친다. 사면체 · 피라미드 · 누운 쐐기 · 셸이 목록에 들면 합치지",
           "  않고 rc 1 — 그 파트와 요소 번호를 적는다(2026-12-23 고침 — 전엔 뒤집힌 육면체를 rc 0 으로 냈고 단독 merge 는 두께 셸을 말없이 뺐다)",
           "  합치면 뒤집히는 기둥(심하게 접힌 기둥)도 rc 1. 요소가 없는 파트는 경고 한 줄 · 나머지는 합친다",
           "★한 PID 를 두 묶음에 적으면 rc 1 · 출력 없음(2026-12-23 — 전엔 두 묶음이 저마다 합쳐 같은 자리에 겹친 두 파트를 rc 0 으로 냈다)",
+          "★merge 목록의 대시 하나가 묶음 하나다 — 키의 차례는 상관없고 대시만 있는 줄도 된다. pids 가 없는 묶음은 rc 1 · 몇째 묶음인지 적는다",
+          "  (2026-12-23 — 전엔 `- pids:` 만 묶음을 열어, name 을 먼저 적은 묶음 둘이 하나로 합쳐졌고 pids 없는 묶음은 말없이 버렸다 · rc 0)",
+          "★합칠 파트에 2차 솔리드(20 절점 … — *ELEMENT_SOLID_H20 이든 옵션 없는 옛 꼴이든 · assemble 의 앞 단계가 올린 것도)가 있으면 rc 1 — 먼저",
+          "  elform 으로 1차로 내린다(2026-12-23 — 전엔 _H20 만 거절하고 옛 꼴은 중간절점을 버린 1차 하나로 합쳤다 · rc 0)",
+          "★합치지 않는 파트가 20 절점 육면체(옵션 없는 *ELEMENT_SOLID 의 세 줄 카드 · ELFORM 23)여도 그 카드를 바르게 읽고 그대로 둔다(2026-12-23 —",
+          "  전의 단독 merge 는 셋째 줄을 요소로 세어 「Elements」 수가 불었고, 그 줄의 첫 절점과 번호가 같은 진짜 요소를 놓쳐 덜 합친 덱을 rc 0 으로 냈다)",
           "★새 요소 · 파트 · 섹션 · 재질 번호는 덱의 모든 요소(셸 · 보 …) · *PART 없이 쓰인 PID · 모든 재질 · 인클루드까지 본 가장 큰 번호 다음이다",
           "  (2026-12-23 — 전의 단독 merge 는 솔리드와 주 덱의 카드만 보아 셸 · 보 · 인클루드의 번호를 다시 냈다 · rc 0)",
           "★재질은 요소의 부피로 섞는다(2026-12-23 — 전엔 요소 수로 섞어 두께가 다른 층을 똑같이 쳤다). 합친 부피가 원본의 몇 % 인지 적고,",
           "  2 % 넘게 다르면 [WARN] — 휜 기둥을 곧은 육면체로 펴면 부피와 질량이 그만큼 달라진다",
+          "★섞은 E 는 단위계와 상관없이 칸 안에 적는다(2026-12-23 — 전엔 소수 한 자리라 GPa 의 0.02 가 0.0, kg-m-s 의 2.1e11 은 열네 자로 옆 칸을 밀었다)",
           "합친 파트들은 요소 0 개인 빈 파트로 남고 새 PID 하나가 생긴다 (위 사례는 PID 1,2,3 → 4)",
-          "그 죽은 PID·지워진 요소(EID)·지워진 노드(NODE)를 가리키던 자리를 훑어 옮긴다 — 세트·접촉은 물론, PID 칸이 하나뿐인 카드(*DAMPING_PART_MASS/_STIFFNESS, *DATABASE_HISTORY_PART, *MAT_ADD_THERMAL_EXPANSION, *PART_MOVE, *BOUNDARY_PRESCRIBED_MOTION_RIGID, *DEFORMABLE_TO_RIGID, *INITIAL_VELOCITY_GENERATION)도 새 PID 로 바꾼다. 새 PID 가 여럿인 restack 은 이 칸들을 manual 로 남긴다",
+          "그 죽은 PID·지워진 요소(EID)·지워진 노드(NODE)를 가리키던 자리를 훑어 옮긴다 — 세트·접촉은 물론, PID 칸이 하나뿐인 카드(*DAMPING_PART_MASS/_STIFFNESS, *DATABASE_HISTORY_PART, *PART_MOVE, *BOUNDARY_PRESCRIBED_MOTION_RIGID, *DEFORMABLE_TO_RIGID, *INITIAL_VELOCITY_GENERATION)도 새 PID 로 바꾼다. 새 PID 가 여럿인 restack 은 이 칸들을 manual 로 남긴다",
           "두 칸이 모두 이번 merge 로 사라지는 *CONSTRAINED_RIGID_BODIES 는 합치면 자기 자신을 가리키게 되므로 옮기지 않고 보고만 한다",
           "*ELEMENT_MASS(_PART 포함)는 merge 에서도 옮기지 않고 manual 로 남긴다 — 변형마다 PID 칸 자리가 달라(EID·노드 ID·MASS·PID / _PART 는 PID·MASS) 잘못 짚으면 노드 ID 를 덮어쓴다. 집중질량은 직접 배분해라",
           "합치며 지운 노드를 `info --strict` 가 읽는 카드(세트 · SPC · 하중 · 초기 속도 · 이력 · PNODE · 좌표계 · 온도 · 구속 …)가 가리키면 줄을 그대로 두고",
@@ -913,9 +958,17 @@ merge:
           "못 옮긴 자리가 하나라도 남으면 rc=1 이고 덱은 쓴다. 전체 목록은 덱 머리(*KEYWORD 바로 뒤)의 '$ KOOREMAPPER-PIDREF' 블록에 moved/left/manual/unknown/maybe 등급과 입력 덱 기준 줄 번호로 들어간다. maybe(화이트리스트 밖)는 rc 에 넣지 않는다",
           "pid_refs: strict(기본) | warn — warn 은 같은 보고를 하고 rc=0 으로 끝낸다. 그 밖의 값은 rc=1 + invalid pid_refs. assemble 은 operations[] 항목 안에, 단독 merge 는 YAML 에 그대로 적는다",
           "--strict-no-write(또는 YAML strict_no_write: true · 2026-12-03) — strict 에서 못 옮긴 자리가 남으면 덱 · dynain · IGA 를 하나도 쓰지 않고 rc 1 · 덱 머리에 실리던 $ KOOREMAPPER-PIDREF 목록을 콘솔로 낸다(마지막 줄 [ERROR]). 없으면 오늘과 같다(덱을 쓰고 rc 1) · warn 은 그대로",
-          "위 사례의 three_layer.k 는 *MAT_ADD_THERMAL_EXPANSION 2 건이 죽은 PID 를 가리켜 '옮김' 으로 보고된다 — 못 옮긴 자리가 없어 rc=0 이다",
-          "assemble 의 merge 는 모르는 *MAT_* 를 Card 1 = MID RO E PR 로 읽어 본다(GENERIC) — 열 재질(*MAT_THERMAL_* · *MAT_T01~T18)은 읽지 않는다",
-          "  (2026-11-08 — 예전엔 *MAT_T01 의 TMID TRO TGRLC 를 읽어 같은 번호 구조 재질의 E 를 TGRLC 로 덮었다)",
+          "위 사례의 three_layer.k 는 *MAT_ADD_THERMAL_EXPANSION 2 건이 죽은 PID 를 가리켜 '옮김'(섞고 지움) 으로 보고된다 — 못 옮긴 자리가 없어 rc=0 이다",
+          "★섞을 수 있는 재질(단독 · assemble 이 같다 · 2026-12-23) — 첫 카드에 밀도 · E · 푸아송비가 있는 등방 재질(ELASTIC · 003 · 024 · RIGID …)과",
+          "  GENERAL_VISCOELASTIC(076 — BETAI 가 0 인 GI 의 합) · VISCOELASTIC(006 — GI)는 다 풀린 뒤의 값으로. 그 밖(발포 · 허니컴 · 고무 …) ·",
+          "  E 가 0 이하 · 푸아송비가 -1 ~ 0.5 밖 · 수가 아닌 칸이면 합치지 않고 rc 1 과 까닭(전의 assemble 은 모르는 재질의 넷째 칸을 무조건 푸아송비로",
+          "  읽어 *MAT_LOW_DENSITY_FOAM 의 곡선 번호가 푸아송비가 됐다 · rc 0). 열 재질(*MAT_THERMAL_* · *MAT_T01~T18)은 읽지 않는다",
+          "★열팽창(*MAT_ADD_THERMAL_EXPANSION) — 파트마다의 계수를 부피 몫으로 섞어(α = Σ Vi·αi / Σ Vi · 카드가 없는 파트는 0) 합친 파트의 카드 한 장에",
+          "  PID · LCID 0 · MULT = α 로 쓰고 합친 파트들의 카드는 지운다(2026-12-23 — 전엔 첫 칸에 MID, MULT 에 1.0, α 를 매뉴얼에 없는 둘째 줄에",
+          "  적어 LS-DYNA 가 계수를 1.0 으로 읽었고, 덱의 카드도 그 꼴로만 읽었다 · rc 0). 쌓는 방향의 평균이다 — 층 안의 방향은 단단한 층 쪽으로 끌린다",
+          "  곡선(LCID)이 다 같으면 배율만 섞고, 갈리면 rc 1. LCID 와 MULT 가 둘 다 0 이거나 비면 · 한 파트에 값이 다른 카드가 둘이면 rc 1.",
+          "  카드가 인클루드 안이면 rc 1(flatten_includes: true)",
+          "  전의 merge 가 쓴 꼴(MULT 1.0 + 둘째 줄)은 알아보고 [WARN] · 둘째 줄의 값으로 섞는다. 합치지 않는 파트의 것은 그대로 두니 직접 고친다",
           "★옵션 변형 요소(D17)가 든 묶음은 부모가 모두 같은 솔리드 변형(키워드 · 덧카드)일 때만 합친 요소가 물려받는다(2026-12-04 · assemble 의",
           "  merge 도 같다) — 섞였다 · 덧카드가 갈린다 · 2차 · 사면체 변환 옵션이면 합치지 않고 rc 1. ORTHO 의 D = 0(BETA 각)도 물려준다",
           "  (2026-12-05 · 사용자 결정 「둘 다 물려준다」 — 그 전엔 rc 1)",
@@ -937,6 +990,8 @@ keywords:
    notes=["output 이 읽는 파일(설정 YAML · 주 덱 · 인클루드 · 따라가지 않는 변형 인클루드의 파일)과 같은 파일이면 **거절**한다 —",
           "  주 덱을 흘려 읽으니 입력이 비워진다(extract-parts · cleanup-nodes 와 같은 목록 · 공용 관문)",
           "assemble 의 strip 뒤 op 은 남은 카드를 다시 읽는다 — 지운 요소 · 절점 · 파트 · 재질을 보지 않는다(2026-12-23)",
+          "assemble 이 strip 으로 시작하면 「리더가 요소를 잃은 덱」(셸 1 과 솔리드 1 처럼 같은 요소 번호)의 거절은 맨 앞에 이어진 strip 들이 끝난 뒤에 판정한다 — 그때도 잃으면 rc 1 · 출력 없음(2026-12-23)",
+          "keywords 는 한 줄 [a, b] 와 여러 줄 「- 값」 을 같게 읽는다 — assemble 의 strip 도(2026-12-23 — 전의 assemble 은 여러 줄 꼴이면 rc 1)",
           "★펼치기만(2026-12-19) — keywords 가 없거나 비고 flatten_includes: true 면 인클루드 닫힘을 펼친 한 덱을 거르지 않고 쓴다(rc 0 ·",
           "  펼칠 수 없는 닫힘은 rc 1). keywords 도 flatten_includes 도 없으면 예전처럼 rc 1"])
 
@@ -953,8 +1008,15 @@ op("prestress", "변형·초기응력", "기준·변형 메시 쌍에서 Hooke �
    outputs=["demo_pre.k"],
    notes=["쓰는 파일 — <output>(dynain · `.k` 로 끝나면 <줄기>.dynain) · <줄기>.k(변형 메시 사본) · --csv 면 <줄기>.csv",
           "  <줄기> 는 output 에서 **파일 이름의 확장자**만 뗀 것이다 — ./pre → ./pre.k · a.d/pre → a.d/pre.k(예전엔 .k · a.k)",
-          "  (재료가 없으면 <output> 에 CSV 만). 이 가운데 하나가 기준 · 변형 메시(그 인클루드까지)와 같거나 서로 같으면 rc 1",
-          "  — 예전엔 `prestress ref def.key def.key` 가 변형 메시를 다시 읽기 전에 dynain 으로 덮었다(2026-11-07)"])
+          "  (덱에도 인클루드에도 *MAT 가 하나도 없으면 <output> 에 변형률 CSV 만). 이 가운데 하나가 기준 · 변형 메시(그 인클루드까지)와 같거나 서로 같으면 rc 1",
+          "  — 예전엔 `prestress ref def.key def.key` 가 변형 메시를 다시 읽기 전에 dynain 으로 덮었다(2026-11-07)",
+          "★재질 — --E · --nu(메시 전체) > 솔리드가 있는 파트마다 기준 메시의 제 재질(*MAT_ELASTIC · 003 · 006 · 017 · 020 · 024 · 027 — 인클루드에 있어도 읽는다).",
+          "  *MAT 가 있는 덱에서 한 파트라도 재질이 없거나 값이 깨졌으면 rc 1 · 출력 없음 · 글이 PID · MID · 까닭을 말한다(2026-12-23 — 전엔 인클루드의 재질을 못 읽어",
+          "  CSV 만 쓰거나 그 파트의 응력을 0 으로 냈다 · rc 0). map 의 prestress: 고리도 같다",
+          "  재질은 있는데 E · nu 를 셀 수 없는 종류(고무 · 폼 · *MAT_NULL · 접착 · *PART_COMPOSITE …)의 파트는 초기 응력이 0 이고 [WARN] 한 줄이 PID · MID · 재질을 댄다",
+          "  (rc 0 · 2026-12-24). 솔리드 파트가 모두 그런 종류면 rc 1",
+          MAT_CELLS,
+          STRESS_TWICE + "한 벌로 쓰려면 변형 메시의 옛 카드를 strip 으로 지우고 다시 돌린다"])
 op("squeeze", "변형·초기응력", "파트를 지정 변형률로 압축하고 역방향 초기응력 출력 (억지 끼움)", "압축 억지끼움 interference swelling",
    "KooRemapper squeeze <mesh.k> <config.yaml> <output_prefix>",
    files=boxed({"sq.yaml": """parts:
@@ -969,7 +1031,19 @@ material:
    cmds=[BOX_CMD, "KooRemapper squeeze box.k sq.yaml box_sq"], outputs=["box_sq.k", "box_sq.dynain"],
    invariants={"box_sq.k": {"bbox": [19.8, 9.9, 2.0]},
                "box_sq.dynain": {"keywords": ["*INITIAL_STRESS_SOLID"]}},
-   notes=["material 이 없으면 k 파일 재질을 쓴다 — 둘 다 없으면 실패. 등방 팽윤은 parts[].swelling",
+   notes=["parts 항목의 키는 어떤 차례로 적어도 같다(2026-12-23 — 전엔 대시 줄에 온 eps_x … 를 버렸다 · rc 0)",
+          "material 이 없으면 파트마다 제 재질(*MAT_ELASTIC · 003 · 006 · 017 · 020 · 024 · 027)의 E · nu 를 쓴다 — 인클루드에 있는 재질도 읽는다. 한 파트라도 못 찾으면",
+          "  rc 1 · 출력 없음 · 글이 PID · MID · 까닭을 말한다(2026-12-23 — 전엔 그 파트의 초기 응력만 말없이 빠졌다 · rc 0). strain_mode · swelling 은 묻지 않는다",
+          MAT_CELLS,
+          "등방 팽윤은 parts[].swelling — 축마다 늘어나는 비율이다(0.03 이면 길이 3 % · 부피로는 약 9.3 %)",
+          "★swelling 은 온도 하중까지 쓴다(2026-12-23 · 사용자 결정) — *DEFINE_CURVE 하나와 *LOAD_THERMAL_VARIABLE_NODE 로 그 파트의 온도를 0 에서 1 로 올린다.",
+          "  올리는 시간은 맨 위 키 swelling_time, 없으면 해석 끝 시간(relax.endtime · *CONTROL_TERMINATION 의 ENDTIM — 인클루드까지)이다. 그 뒤로는 1 을 지킨다",
+          "  전엔 *INITIAL_TEMPERATURE_NODE 만 써 구조 해석에서 부풀지 않았다(열 해석만 읽는다 Vol_I 28-115 · 팽창은 온도가 바뀐 만큼이다 Vol_II 2-140)",
+          "★온도 하중을 쓰지 않는 때는 예전 카드 그대로 두고 [WARN] 이 까닭을 말한다 — 시간을 모른다 · 덱에 *LOAD_THERMAL_* 이 이미 있다 · *CONTROL_SOLUTION 이 열 해석(SOLN 1 · 2)이다",
+          "  squeeze 뒤에 온도 하중을 손으로 더하던 덱은 그 카드를 빼거나 squeeze 앞에 둔다(두 벌이면 온도가 겹친다)",
+          "swelling 의 *MAT_ADD_THERMAL_EXPANSION 첫 칸은 그 파트의 PID 다(2026-12-23 — 전엔 MID 를 적어 PID ≠ MID 인 덱에서 다른 파트에 걸렸다 · rc 0)",
+          "★strain_mode: true 의 *INITIAL_STRAIN_SOLID 는 LS-DYNA 가 후처리에만 쓴다(Vol_I 28-73 — 응력은 생기지 않는다). 눌린 응력이 필요하면",
+          "  strain_mode 를 빼고 E · nu 를 준다(*INITIAL_STRESS_SOLID)",
           "squeeze 는 솔리드만 — parts 의 파트에 솔리드 요소가 없으면(셸 · 두께 셸뿐 · swelling 도) 아무것도 쓰지 않고 rc 1(2026-12-03 —",
           "  예전엔 셸 번호에 *INITIAL_STRESS_SOLID 를 rc 0 으로 썼다). assemble 의 type: squeeze 도 같다",
           "덱에 없는 파트 번호가 하나라도 있으면 rc 1 · 출력 없음(2026-12-22 — 전엔 경고하고 건너뛰어 rc 0)",
@@ -982,12 +1056,13 @@ material:
           "  (8칸 덱의 `*NODE %` 블록에 9자리 번호) 쓰지 않고 rc 1 — 예전엔 칸이 붙은 덱을 rc 0 으로 썼다(2026-11-21)",
           "재질은 material: 아래 E · nu 만 읽는다 — 맨 위(들여쓰지 않은) 키는 앞 구역을 닫는다(2026-12-04 — 전엔 material: 뒤 맨 위 E 를",
           "  「모르는 키 E」 로 알리고도 E 로 썼다)",
-          "★2차 솔리드(_H20 변형 · ELFORM 23 맨 카드)의 중간절점도 같은 변형으로 옮긴다(2026-12-04 — 예전엔 코너만 모아 중간절점이 제자리에 남았다) · 부풂 온도(*INITIAL_TEMPERATURE_NODE)도 중간절점에",
+          "★2차 솔리드(_H20 변형 · ELFORM 23 맨 카드)의 중간절점도 같은 변형으로 옮긴다(2026-12-04 — 예전엔 코너만 모아 중간절점이 제자리에 남았다) · swelling 의 온도 카드도 중간절점에",
           "★_ORTHO 의 재질 방향(A · D)을 형상과 함께 돌린다(2026-12-04 — 축마다 다른 eps 면 기운 모서리가 돈다 · d = 0 이면 그대로 · 전엔 원문 그대로)",
           "★인클루드 절점(2026-12-19 · B3 · 검토 결정 Q1 · Q4) — 주 덱만 고쳐 쓴다. 옮길 절점이 인클루드에만 있으면 rc 1 「squeeze: 옮길 절점 N 개가",
           "  인클루드 「f」 안에 정의돼 있다 …」, 어디에서도 못 찾으면(못 찾은 · *INCLUDE_TRANSFORM · 폭이 다른 인클루드) rc 1 「squeeze: 대상 요소가 정의되지",
           "  않은 절점 N 개를 가리킨다(…) — <까닭> — 옮길 자리를 짐작하지 않는다」, 주 덱과 인클루드에 겹치면 rc 1 「… 둘 다 정의돼 있다(겹친 M 개)」 ·",
-          "  출력 없음(전엔 원점으로 읽거나 건너뛰어 rc 0 무변경 · 찢긴 파트) · 이 op 엔 flatten_includes 가 없다 — 펼친 한 파일을 준다"])
+          "  출력 없음(전엔 원점으로 읽거나 건너뛰어 rc 0 무변경 · 찢긴 파트) · 이 op 엔 flatten_includes 가 없다 — 펼친 한 파일을 준다",
+          STRESS_ONE_RUN])
 op("formstrain", "변형·초기응력", "셸 이면각으로 성형 소성변형률 추정 → *INITIAL_STRESS_SHELL 의 EPS 칸", "성형 forming 곡률",
    "KooRemapper formstrain <config.yaml>",
    needs=["examples/formstrain/bent_shell.k"],
@@ -1000,6 +1075,8 @@ operations:
    cmds=["KooRemapper formstrain fs.yaml"],
    outputs=["bent_formstrain.k"],
    notes=["대상은 SECTION_SHELL + MAT_024(SIGY > 0) 셸 파트. 없으면 'no eligible shell parts' 로 아무것도 안 쓴다",
+          "  재질은 인클루드에 있어도 읽는다. 재질 카드를 못 찾은 파트는 [WARN] 한 줄로 까닭을 말하고 건너뛴다(rc 0 · 2026-12-23 — 전엔 인클루드의",
+          "  *MAT_024 를 못 보아 항복 응력이 없다고 했고, 모든 파트를 고르면 말이 없었다)",
           "★셸 두께는 shell_thickness > 요소 두께(*ELEMENT_SHELL_THICKNESS · _BETA · _MCID 의 THIC 칸 · _COMPOSITE 의 층 합) > *SECTION_SHELL T1 의 차례 ·",
           "  요소마다 제 두께로 · 못 읽는 THIC 칸은 rc 1(2026-12-22 — 전엔 섹션 T1 하나만 읽어 요소 두께가 다른 셸의 변형률이 틀렸다 · rc 0)",
           "산출 카드는 *INITIAL_STRESS_SHELL 이다(NPLANE 1 · NTHICK 2) — 응력 칸은 0 이고 소성 변형률은 두께 점 T = ±1 의 EPS 칸에 든다.",
@@ -1013,7 +1090,8 @@ operations:
           "★값 규칙 · 거절(2026-12-04): 칸마다 따옴표를 푼다(['2'] · ['2-3'] · 「- '2'」). 파트 번호로 못 읽는 값(2, 3 · [2, x] · 2abc) · 빈 목록 [] ·",
           "  target_pid 와 target_pids 를 함께 주면 rc 1(전엔 모든 파트로 떨어지거나 뒤 키가 앞 키를 지웠다). 빈 「target_pids:」 는 경고 한 줄 뒤 생략과 같다",
           "★주 덱에 없는 셸 절점(2026-12-19 · 검토 D8) — rc 1 「formstrain: PID p 의 요소가 가리키는 절점 N 개가 주 덱에 없다 … 곡률을",
-          "  셈하므로 …」(전엔 「Unhandled error: map::at」) · 겹친 번호도 rc 1 · flatten_includes: true 로 펼치면 지나간다"])
+          "  셈하므로 …」(전엔 「Unhandled error: map::at」) · 겹친 번호도 rc 1 · flatten_includes: true 로 펼치면 지나간다",
+          STRESS_ONE_RUN])
 op("warpage", "변형·초기응력", "측정 워피지 데이터(dat)로 셸·솔리드 파트 면외 변형", "워피지 휨 warp",
    "KooRemapper warpage <config.yaml>",
    files=boxed({"warpage.yaml": """base_model: box.k
@@ -1077,7 +1155,8 @@ operations:
           "★인클루드 절점(2026-12-19 · B3 · 검토 결정 Q1 · Q4) — 주 덱만 고쳐 쓴다. 옮길 절점이 인클루드에만 있으면 rc 1 「warpage: 옮길 절점 N 개가",
           "  인클루드 「f」 안에 정의돼 있다 …」, 어디에서도 못 찾으면(못 찾은 · *INCLUDE_TRANSFORM · 폭이 다른 인클루드) rc 1 「warpage: 대상 요소가 정의되지",
           "  않은 절점 N 개를 가리킨다(…) — <까닭> — 옮길 자리를 짐작하지 않는다」, 주 덱과 인클루드에 겹치면 rc 1 「… 둘 다 정의돼 있다(겹친 M 개)」 ·",
-          "  출력 없음(전엔 원점으로 읽거나 건너뛰어 rc 0 무변경 · 찢긴 파트) · flatten_includes: true 로 펼치면 지나간다"])
+          "  출력 없음(전엔 원점으로 읽거나 건너뛰어 rc 0 무변경 · 찢긴 파트) · flatten_includes: true 로 펼치면 지나간다",
+          STRESS_ONE_RUN])
 op("bend", "변형·초기응력", "처짐 함수 w(x1,x2) 로 파트를 굽히고 초기응력 계산", "굽힘 bending 곡률 formula",
    "KooRemapper bend <config.yaml>",
    files=boxed({"bend.yaml": """base_model: box.k
@@ -1097,8 +1176,13 @@ operations:
    cmds=[BOX_CMD, "KooRemapper bend bend.yaml"], outputs=["box_bent.k"],
    invariants={"box_bent.k": {"keywords": ["*INITIAL_STRESS_SOLID"]}},
    notes=["덱에 없는 파트 번호가 하나라도 있으면 rc 1 「PID N not found in model」 · 출력 없음(2026-12-22 — 전엔 목록에 섞인 없는 번호를 말없이 건너뛰었다)",
+          "★bend 는 솔리드만(2026-12-23 · squeeze 와 같다) — 대상에 솔리드 요소가 없으면(셸 · 두께 셸뿐) rc 1 · 출력 없음(전엔 셸 번호에",
+          "  *INITIAL_STRESS_SOLID 를 rc 0 으로 썼다 · 셸 판을 휘는 것은 warpage). 솔리드와 섞였으면 솔리드에만 초기 응력을 쓰고 [WARN] 한 줄 — 절점은 모두 옮긴다",
           "plane: xy | yz | zx (x1,x2 = X,Y | Y,Z | Z,X). L1·L2 는 파트 평면 길이",
           "mode: deform(노드 이동 + 역응력) | stress(응력만), source: formula | dat | dat_pair — 모두 필수 값 검사",
+          "★재질 — 맨 위 material:(E · nu) > 파트마다 제 재질(*MAT_ELASTIC · 003 · 006 · 017 · 020 · 024 · 027 · 인클루드까지). 한 파트라도 못 찾으면 두 mode 모두 rc 1 ·",
+          "  출력 없음 · 글이 PID · MID · 까닭을 말한다(2026-12-23 — 전엔 응력 없는 덱을 rc 0 으로 냈고, 여러 파트면 첫 파트의 재질로 셈했다)",
+          MAT_CELLS,
           "dynain_embed: true 면 초기응력(*INITIAL_STRESS_SOLID)을 <output>.k 안에 넣고 .dynain 을 따로 쓰지 않는다 — assemble 과 같다",
           "  (2026-12-03 — 전엔 단독 명령이 이 키를 버려 늘 <output>.dynain 을 따로 썼다)",
           "target_pid · target_pids 는 assemble 항목과 같은 규칙으로 읽는다 — all · N · N-M · [1, 3] (생략 · 0 = 모든 파트). 목록이면 PID 마다",
@@ -1111,7 +1195,8 @@ operations:
           "★인클루드 절점(2026-12-19 · B3 · 검토 결정 Q1 · Q4) — 주 덱만 고쳐 쓴다. 옮길 절점이 인클루드에만 있으면 rc 1 「bend: 옮길 절점 N 개가",
           "  인클루드 「f」 안에 정의돼 있다 …」, 어디에서도 못 찾으면(못 찾은 · *INCLUDE_TRANSFORM · 폭이 다른 인클루드) rc 1 「bend: 대상 요소가 정의되지",
           "  않은 절점 N 개를 가리킨다(…) — <까닭> — 옮길 자리를 짐작하지 않는다」, 주 덱과 인클루드에 겹치면 rc 1 「… 둘 다 정의돼 있다(겹친 M 개)」 ·",
-          "  출력 없음(전엔 원점으로 읽거나 건너뛰어 rc 0 무변경 · 찢긴 파트) · flatten_includes: true 로 펼치면 지나간다"])
+          "  출력 없음(전엔 원점으로 읽거나 건너뛰어 rc 0 무변경 · 찢긴 파트) · flatten_includes: true 로 펼치면 지나간다",
+          STRESS_ONE_RUN])
 op("indent", "변형·초기응력", "다각형·스플라인 펀치 윤곽에 필렛 압입(depth>0)/엠보싱(depth<0)", "압입 엠보싱 찍힘 dent emboss",
    "KooRemapper indent <config.yaml>",
    files=boxed({"indent.yaml": """base_model: box.k
@@ -1140,6 +1225,9 @@ operations:
           "  target_pid 와 target_pids 를 함께 주거나 값을 비우면 rc 1. 덱에 없는 PID 도 rc 1",
           "dynain_embed: true 면 초기응력 카드(stress: true 의 *INITIAL_STRESS_SOLID)를 <output>.k 안에 넣고 .dynain 을 따로 쓰지 않는다 — assemble 과 같다",
           "  (2026-12-03 — 전엔 단독 명령이 이 키를 버려 늘 <output>.dynain 을 따로 썼다)",
+          "★stress: true 의 재질 — 맨 위 material:(E · nu) > 그 파트의 재질(*MAT_ELASTIC · 003 · 006 · 017 · 020 · 024 · 027 · 인클루드까지). 못 찾으면 rc 1 · 출력 없음 ·",
+          "  글이 PID · MID · 까닭을 말한다(2026-12-23 — 전엔 응력 없는 덱을 rc 0 으로 냈다). stress: false 면 재질을 묻지 않는다",
+          MAT_CELLS,
           "★셸 응력의 두께는 shell_thickness > 요소 두께(*ELEMENT_SHELL_THICKNESS · _BETA · _MCID · _COMPOSITE) > *SECTION_SHELL T1 의 차례 · 요소마다 제 두께로 ·",
           "  못 읽는 THIC 칸은 rc 1(2026-12-22 — 전엔 섹션 T1 하나만 읽었다)",
           "★2차 솔리드(_H20 변형 · ELFORM 23 맨 카드)의 중간절점도 같은 변형으로 옮긴다(2026-12-04 — 예전엔 코너만 모아 중간절점이 제자리에 남았다)",
@@ -1148,7 +1236,8 @@ operations:
           "★인클루드 절점(2026-12-19 · B3 · 검토 결정 Q1 · Q4) — 주 덱만 고쳐 쓴다. 옮길 절점이 인클루드에만 있으면 rc 1 「indent: 옮길 절점 N 개가",
           "  인클루드 「f」 안에 정의돼 있다 …」, 어디에서도 못 찾으면(못 찾은 · *INCLUDE_TRANSFORM · 폭이 다른 인클루드) rc 1 「indent: 대상 요소가 정의되지",
           "  않은 절점 N 개를 가리킨다(…) — <까닭> — 옮길 자리를 짐작하지 않는다」, 주 덱과 인클루드에 겹치면 rc 1 「… 둘 다 정의돼 있다(겹친 M 개)」 ·",
-          "  출력 없음(전엔 원점으로 읽거나 건너뛰어 rc 0 무변경 · 찢긴 파트) · flatten_includes: true 로 펼치면 지나간다"])
+          "  출력 없음(전엔 원점으로 읽거나 건너뛰어 rc 0 무변경 · 찢긴 파트) · flatten_includes: true 로 펼치면 지나간다",
+          STRESS_ONE_RUN])
 
 # ── 재료·어셈블리 ──
 op("matdb", "재료·어셈블리", "JSON 재료 DB(번들 525종)로 *MAT 카드 일괄 교체", "재질 material database 재료교체",
@@ -1168,11 +1257,19 @@ materials:
           "  고르지 않은 파트와 나눠 쓰는 재질은 두고 고른 파트에 새 MID 를 준다. 열 재질 · 열팽창 · 감쇠도 고른 파트에만. 덱에 없는 PID · 빈 값은 rc 1",
           "사례처럼 database 를 생략하는 편이 이식성 있다 — 작업 폴더 materials/material_db.json → 실행 파일 기준 materials/·../materials/ 순으로 번들 DB 를 찾는다 (SIF 도 /opt/kooremapper/bin + /opt/kooremapper/materials 로 이 규칙에 걸린다)",
           "database 를 적으면 폴더가 붙은 값은 작업 폴더 기준, 폴더 없는 홑이름은 YAML 폴더 기준이다 — 번들 이름만 주는 형태는 없으니 절대 경로나 생략을 쓸 것",
-          "match: 파트/재질 제목 부분일치. mid: 로 MID 직접 지정. 한 재질에 여럿 맞으면 뒤에 적은 규칙이 이긴다",
+          "★mid 와 match 를 함께 적으면 mid 는 덱의 재질 번호, match 는 넣을 DB 재질의 이름이다(위 사례 · 2026-12-23 · 사용자 결정) — 이름 · 태그가 글자 그대로 같은",
+          "  재질, 없으면 그 글을 품은 첫 재질(DB 번호 차례)이고 고른 것을 [matdb] 줄로 말한다. DB 에 없는 이름이면 rc 1 · 출력 없음. match_part 도 적으면 그 제목이고",
+          "  덱의 번호가 mid 인 파트만. 전엔 match 를 버리고 DB 의 그 번호를 넣었다(위 사례의 강판이 DB 1 번 테이프가 됐다 · rc 0)",
+          "mid 만 적으면 덱의 그 번호 재질에 DB 의 같은 번호 재질을 넣는다(DB 에 없는 번호면 그대로 둔다). mid 가 덱에 없는 번호면 다른 규칙이 맞았어도",
+          "  [WARN] 한 줄로 그 규칙이 아무것도 바꾸지 않았다고 말한다(2026-12-23 — 전엔 다른 규칙이 맞으면 말이 없었다)",
+          "match 만 적으면 재질(*MAT) 제목의 일부일치 — 파트 제목은 보지 않고(그것은 match_part) 글롭도 아니다. 한 재질에 여럿 맞으면 뒤에 적은 규칙이 이긴다",
           "match: \"*\"(all) 는 다른 규칙이 고르지 않은 재질에만 — 적은 차례와 상관없다(2026-12-23 · 사용자 결정 — 전엔 끝에 적은 * 가 앞에서 고른 재질의 "
           "카드 · mat_type · thermal 을 덮었다). match_part · mid 와 함께 적은 * 는 그 파트 · 그 번호의 규칙이다",
           "match_part: *PART 제목 글롭 — 맞는 파트를 모두 새 MID 로 옮긴다(제목이 같은 파트들도 · 2026-12-23 — 전엔 그중 마지막 하나만)."
           " 제목이 빈 파트는 고르지 않고 [WARN] 한 줄로 PID 를 말한다",
+          "  함께 적은 match 는 넣을 DB 재질의 이름이다 — DB 에 없는 이름이면 rc 1 · 출력 없음(2026-12-24 — 전엔 이름을 버리고 제목으로 자동 맞춤했다 · rc 0)",
+          "  빈칸으로 나눈 토막마다 견준다(\"*E100* *CAM*\" 는 둘 다 품은 제목). 제목을 그대로 적은 것(\"Alu Frame\" · 대소문자 무시)도 맞는다",
+          "  (2026-12-23 — 전엔 빈칸이 든 제목을 그대로 적으면 맞지 않았다)",
           "match 가 DB 이름 · 태그와 글자 그대로 같으면(대소문자 무시) 제목 있는 재질 전부를 그 재질로 바꾼다 — 태그 유무와 상관없이 ·",
           "  제목 없는 재질은 MID 가 그 DB 열쇠일 때만(2026-12-05 · 사용자 결정 — 예전엔 태그가 빈 항목만 전부였다)",
           "damping_preset: smartphone_drop | smartphone_drop_aggressive | quasi_static | off (모르는 값은 rc=1)",
@@ -1202,7 +1299,8 @@ swaps:
     pid: 1
 """},
    cmds=["KooRemapper matswap swap.yaml"], outputs=["two_cubes_rubber.k"],
-   notes=["번들은 *PARAMETER 로 &PID1 &MID1 &SECID1 &HGID1 &LCID1 자리표시를 쓰는 k 파일 (examples/matswap/rubber.k 형식). ID 는 충돌 없게 자동 부여",
+   notes=["★번들의 곡선이 받는 번호는 덱(인클루드까지)의 곡선 · 표 · 함수 가운데 가장 큰 번호 다음이다(2026-12-23 — 셋은 번호를 나눠 쓴다 Vol_I 17-98. 전엔 곡선만 세어 표 8 번이 있는 덱에 곡선 8 번을 냈다 · rc 0)",
+          "번들은 *PARAMETER 로 &PID1 &MID1 &SECID1 &HGID1 &LCID1 자리표시를 쓰는 k 파일 (examples/matswap/rubber.k 형식). ID 는 충돌 없게 자동 부여",
           "  새 MID 는 공용 재질 훑기 위로(2026-11-08) — 열 재질 TMID · *MAT_ADD_* 는 세지 않고 쌓인 재질 묶음은 센다. assemble 안이면 앞 op 이 낸 MID · SECID 도 피한다",
           "옛 MID 를 다른 파트가 안 쓰면 그 MID 의 구조 재질 정의만 지운다(2026-11-08) — 같은 번호 TMID 의 열 재질 · PID 꼴 덧붙임(*MAT_ADD_THERMAL_EXPANSION 등) ·",
           "  쌓인 다른 재질은 둔다(예전엔 첫 칸이 그 MID 인 *MAT_ 블록을 다 지웠다). 번들이 그 번호를 다시 받고 MID 꼴 덧붙임(*MAT_ADD_EROSION 등)은 새 재질에 붙는다",
@@ -1230,6 +1328,8 @@ material:
 """}),
    cmds=[BOX_CMD, "KooRemapper assemble asm.yaml"], outputs=["box_assembled.k"],
    notes=["operations[].type 는 각 op 이름(replace squeeze restack offset disconnect update generate ...)",
+          "★항목의 키는 어떤 차례로 적어도 같다 — type 이 첫 키가 아니어도 되고 대시만 있는 줄 다음에 키를 적어도 된다(2026-12-23 — 전엔 type 이 먼저가",
+          "  아니면 rc 1, iga 의 targets · matdb 의 materials 는 대시 줄에 온 element_size · ir · mat_type …를 버렸다 · rc 0)",
           "★target_pid · target_pids 에 여럿을 적으면(2026-12-22 · 사용자 결정) — replace · squeeze · restack · indent · disconnect · offset · extract_surface · refine ·",
           "  split · formstrain · iga 는 적은 차례로 파트마다 돈다(같은 항목을 파트마다 하나씩 적은 것과 같은 산출 · 한 파트라도 멈추면 rc 1 · 출력 없음).",
           "  bend · warpage · wrap · merge · tet10 · hex20 · quad8 · tria6 · elform · fillet · cnrb2solid 는 고른 파트를 한 번에, matdb · matswap · hfdamp 는 고른",
@@ -1247,6 +1347,8 @@ material:
           "  「replace: 지운 절점을 가리키는 카드 N줄이 남는다 …」 와 목록 · 출력 없음(인클루드 안까지 · 2026-12-21 · 12-22 사용자 결정 — 전엔 rc 0)",
           "  이름이 갈린 변종(_ID …) · 조인트 · 보 · 이산 · 안전띠 요소도 같다. 절점 칸을 읽지 못한 줄(& 칸 · *AIRBAG_ …)은 [WARN] 한 줄로 센다",
           "  세그먼트 하중 · 열 경계 · 리벳 · 일반 용접 · 센서 · CNRB 와 파트의 INERTIA NODEID … 도 제 절점 칸만 읽어 rc 1(2026-12-22 — 전엔 [WARN] 이거나 말이 없었다)",
+          "★응력을 셀 재질을 못 찾으면 rc 1 · 출력 없음(squeeze · bend · indent stress: true · replace prestress: true · warpage prestress · 2026-12-23) — 맨 위",
+          "  material:(E · nu), 파트의 재질(주 덱 · 인클루드 · 앞 단계가 더하거나 바꾼 것)에서 찾고, 글이 PID · MID · 까닭을 말한다. 전엔 응력이 없거나 0 인 덱을 rc 0 으로 냈다",
           "replace 는 상세 메시를 1차 요소(코너)로 넣는다 — 대상 섹션이 2차 ELFORM 이면 rc 1 과 더할 elform 단계(target_elform 1 · 사면체면 10)를 말하고,",
           "  상세 메시가 2차 솔리드면 남는 중간절점 수를 [WARN] 한 줄로 센다(cleanup-nodes mode: safe 로 지운다 · 2026-12-23)",
           "  상세 메시에 그 파트의 *SECTION_SOLID 가 없고 절점이 열보다 많은 두 줄 카드가 있으면 rc 1(열 절점은 사면체로 읽는다 · 전엔 여덟 절점 육면체로 읽어 뒤집힌 요소를 넣었다 · rc 0)",
@@ -1307,6 +1409,8 @@ material:
           "절점 자리도 쌓인다 — 뒤 op 은 앞 op(squeeze · bend · indent · fillet · warpage deform · update)이 옮긴 자리를 읽는다(2026-12-05 · δ8a —",
           "  전엔 여러 op 이 주 덱 원 자리를 읽어 squeeze 둘을 이으면 첫 옮김이 사라졌고 fillet 뒤 split · refine · convert · disconnect · restack 이",
           "  새 절점을 옛 자리에 지었다 · rc 0). cnrb2solid 도 지금 자리로 볼트를 짓는다(2026-12-12 · δ8a M15 — 전엔 bend 뒤 옛 구멍 자리 · rc 0)",
+          "  면 · 법선 · 넓이 · 상자 · 곡률을 보는 자리도 같다(2026-12-23) — load 의 면과 넓이 · boundary · rbe 의 면과 주 절점 · contact 의 facing 과",
+          "  맞닿음 찾기 · formstrain 의 곡률 · restack 의 direction auto. 전엔 이 자리들만 옮기기 전 면을 골라 두 걸음과 다른 덱이었다(rc 0)",
           "★fillet 의 매끄럽게(smooth_iter)는 육면체 · 쐐기와, 그 둘이 든 파트의 사면체까지 본다(2026-12-23) — 전엔 육면체만 세어 쐐기뿐인 파트는 하나도",
           "  옮기지 않았고, 섞인 파트는 쐐기 · 사면체 쪽 안쪽 절점과 맞닿은 면을 두었다. 옮기면 요소가 뒤집히는 절점은 그 자리에 둔다.",
           "  사면체뿐인 파트는 예전처럼 옮기지 않는다",
@@ -1319,6 +1423,12 @@ material:
           "  자리에 자식 번호들(남은 자식은 그 블록 끝에 새 줄) · 요소 하나를 가리키는 칸(*DATABASE_HISTORY_SOLID · *DEFINE_ELEMENT_DEATH_SOLID ·",
           "  *INITIAL_STRESS_SOLID)은 rc 1 · 목록 · 칸 뜻을 단정하지 못한 블록(_GENERATE · *INITIAL_STRAIN_SOLID …) · 인클루드 안의 카드 · 자식 없이",
           "  지운 부모도 rc 1. refine · meshfix · 이월 적용은 K3(가리키면 rc 1) 그대로. 전엔 원문 그대로 실어 없는 요소를 가리키는 덱 rc 0",
+          "★초기 응력을 낸 요소를 뒤 단계가 지우면 rc 1(2026-12-23) — squeeze · bend · indent · warpage · formstrain · wrap · replace 가 낸 응력의 요소를",
+          "  refine · split · fillet(야코비안 고침) · restack · merge · replace · strip *ELEMENT 가 지우면 멈춘다 「<op>: 이 단계가 지운 요소 N 개 … 에 같은",
+          "  실행의 앞 단계(1 단계 squeeze)가 낸 초기 응력이 있다 …」. 응력을 새 요소에 나눠 주지 않으니 나누는(지우는) 단계를 응력을 내는 단계보다 앞에 둔다.",
+          "  전엔 dynain 이 없는 요소를 가리켰다(rc 0). restack · merge 의 pid_refs: warn 이면 [WARN] 만 낸다(응력은 그대로 — 두 걸음과 같다).",
+          "  앞 단계가 지운 요소에 뒤 단계가 응력을 내도(restack → 대상 없는 formstrain) rc 1 · 지운 단계의 번호와 이름을 댄다",
+          "  번호를 그대로 두는 disconnect · convert · elform 은 막지 않는다",
           "★정의되지 않은 절점(2026-12-14 · 11차 검토 D2) — split · refine · hex20 · tet10 · quad8 · tria6 · elform 올림의 대상 요소가 정의되지 않은",
           "  절점을 가리키면 rc 1 「<op>: 대상 요소가 정의되지 않은 절점 N 개를 가리킨다(첫째 절점 … · 요소 …) — 새 절점의 자리를 짐작하지 않는다 …」 ·",
           "  출력 없음. 펼치지 않은 인클루드의 *NODE 는 2026-12-19 부터 읽는다(펼친 덱과 같은 산출 · 겹친 번호 · 못 읽은 인클루드는 rc 1 · 인클루드에만",
@@ -1328,7 +1438,7 @@ material:
           "  자리를 읽는 모든 op 이 겹친 번호(같은 파일 두 번 인클루드 포함)를 읽으면 쓰기 앞에 rc 1(Q4) · cnrb2solid · load · boundary · rbe ·",
           "  formstrain 은 대상 절점이 주 덱에 없으면 rc 1(Q5 · D8)",
           "★리더가 잃은 요소가 있는 base_model(셸 1 과 솔리드 1 처럼 같은 요소 번호 · 절점 칸이 모자란 카드 · 두 줄로 적은 *ELEMENT_TSHELL)은 rc 1 · 출력 없음(2026-12-23 — 전엔 그 요소를",
-          "  지운 덱을 rc 0 으로 냈다 · DF-14 의 쓰기 거절을 이 길에도)",
+          "  지운 덱을 rc 0 으로 냈다 · DF-14 의 쓰기 거절을 이 길에도). 맨 앞의 항목이 strip 이면 이어진 strip 들이 끝난 뒤에 판정한다 — 셸을 지워 겹침이 없어지면 돈다",
           "★고칠 파트의 요소가 주 덱과 인클루드에 나뉘어 있으면 요소 · 절점을 고치는 항목은 rc 1 — 파일을 대고 flatten_includes: true 를 권한다(2026-12-23 —",
           "  전엔 주 덱의 것만 고쳤다). 파트를 적지 않은 때도 같다 · load · boundary · rbe · 카드만 다루는 항목은 예전 그대로",
           "★파트를 적지 않은 항목이 요소 · 절점을 파트째 고치는데(refine · convert · split · fillet · disconnect · bend · warpage · formstrain · 차수를 바꾸는 elform …) 요소가",
@@ -1349,7 +1459,8 @@ material:
           "  *LOAD_NODE_SET 처럼 그대로 + [WARN](넓히면 가중이 바뀐다). 넣은 새 절점이 그 세트 절점만으로 이룬 겉면 위가 아니면 그 수를 [WARN] 한 줄",
           "  (얇은 파트의 윗면 · 바닥 세트 — 그 파트의 꼭짓점을 모두 품은 덩어리 세트는 빼고 · 결정 G2). 매개변수(&) 세트 경고는 부모가 그 세트의 읽힌",
           "  멤버에 걸릴 때만 · 실행에 한 번. 전엔 이 카드들이 말 없이 지나갔다",
-          "  (rc 0 — 보간 구속의 독립 절점 사이 새 절점 · 세트를 말 없이 넓혀 RBE3 가중이 바뀜)"])
+          "  (rc 0 — 보간 구속의 독립 절점 사이 새 절점 · 세트를 말 없이 넓혀 RBE3 가중이 바뀜)",
+          STRESS_ONE_RUN])
 
 # ── 하중·경계·접촉 ──
 op("load", "하중·경계·접촉", "파트 면(방향/tied/세그먼트셋 선택)에 압력·힘 하중 + 곡선", "하중 pressure 압력 force",
@@ -1370,15 +1481,21 @@ loads:
 """}),
    cmds=[BOX_CMD, "KooRemapper load load.yaml"], outputs=["box_loaded.k"],
    invariants={"box_loaded.k": {"keywords": ["*LOAD_SEGMENT_SET", "*DEFINE_CURVE"]}},
-   notes=["part 에 덱에 없는 파트 번호를 적으면 rc 1 · 출력 없음(2026-12-22 — 전엔 면이 없다는 경고 뒤 하중 없는 덱을 rc 0 으로 냈다)",
+   notes=["★새 곡선 번호는 덱(인클루드까지)의 곡선 · 표 · 함수 가운데 가장 큰 번호 다음이다(2026-12-23 — 셋은 번호를 나눠 쓴다 Vol_I 17-98. 전엔 곡선만 세어 표 8 번이 있는 덱에 곡선 8 번을 냈다 · rc 0)",
+          "part 에 덱에 없는 파트 번호를 적으면 rc 1 · 출력 없음(2026-12-22 — 전엔 면이 없다는 경고 뒤 하중 없는 덱을 rc 0 으로 냈다)",
           "mode: pressure | normal_pressure(direction 없이 노출면 전체) | force(총 힘 N 을 투영면적으로 나눠 압력화)",
-          "★적은 방향의 면만(2026-12-23 · 사용자 결정) — 솔리드 · 두께 셸은 바깥 법선이 direction 과 angle 안인 면만 고른다([0, 0, 1] 은 윗면 · [0, 0, -1] 은 아랫면). 셸은 감김에 따라 법선이 뒤집힐 수 있어 양쪽을 본다. 맞는 면이 없으면 rc 1 · 출력 없음 — 반대 방향의 면 수도 말한다(전엔 마주 보는 두 면을 다 골라 압력의 합이 0 이었고 총 힘은 절반만 걸렸다 · 맞는 면이 없으면 하중 없는 덱을 rc 0). 양의 압력은 고른 면을 안쪽 — direction 의 반대쪽 — 으로 누른다",
+          "★작은 압력도 그대로 적는다(2026-12-23 — 전엔 소수 네 자리라 0.5 N ÷ 10500 mm2 가 0.0000 이 됐고, SF 의 0 은 기본값 1.0 이라 압력 1.0 이 걸렸다)",
+          "★적은 방향의 면만(2026-12-23 · 사용자 결정) — 솔리드 · 두께 셸은 바깥 법선이 direction 과 angle 안인 면만 고른다([0, 0, 1] 은 윗면 · [0, 0, -1] 은 아랫면). 셸은 감김에 따라 법선이 뒤집힐 수 있어 양쪽을 본다. 맞는 면이 없으면 rc 1 · 출력 없음 — 반대 방향의 면 수도 말한다(전엔 마주 보는 두 면을 다 골라 압력의 합이 0 이었고 총 힘은 절반만 걸렸다 · 맞는 면이 없으면 하중 없는 덱을 rc 0). 솔리드 · 두께 셸에서 양의 압력은 고른 면을 안쪽 — direction 의 반대쪽 — 으로 누른다",
+          "★셸은 direction 이 아니라 요소의 감김을 따라 눌린다 — 양의 압력은 셸 법선(N1→N2→N3 의 오른손 방향)의 반대쪽이다. 감김이 뒤집힌 셸은 direction 쪽으로 눌리고, "
+          "한 파트에 감김이 섞이면 압력이 서로 지워진다(걸기 전에 법선을 맞춘다)",
           "select: direction(바깥 법선이 direction 과 angle 안인 면) | tied(이 파트가 든 tied 접촉의 면 — 이 파트 쪽만) | set(기존 *SET_SEGMENT, set_id 필요)",
           "★select: tied 는 접촉 · 세트를 contact op 과 같은 정본으로 읽는다(_MPP · 파트 세트 · LONG · + - % · 콤마) · contact_id 는 ID 카드의 CID",
           "  (그 CID 가 없으면 덱에서 몇째 *CONTACT) · 없는 번호 · tied 가 아닌 접촉 · 면 0 개는 rc 1(2026-12-22 — 전엔 면 0 개인 세트를 rc 0 으로 냈다)",
           "★제 파트 쪽만(2026-12-23 · 사용자 결정) — 세그먼트 세트로 걸린 tied 접촉은 두 세트 가운데 part 로 적은 파트의 면에만 건다(압력 10 이면 합이 -10). "
           "같은 면은 한 번이다. 두 세트에 그 파트의 면이 없거나 direction 에 맞는 면이 다른 파트 쪽에만 있으면 rc 1 · 출력 없음"
           "(전엔 맞붙은 두 파트의 면에 모두 걸어 합이 0 이었다)",
+          "★select: tied 의 압력 부호(2026-12-23) — 접촉의 세그먼트를 어느 쪽으로 감았든 솔리드 · 두께 셸의 면은 바깥 법선으로 맞춰 낸다(양의 압력은 그 면을 안쪽으로 누른다). "
+          "전엔 감김을 그대로 옮겨 안쪽으로 감은 면이 당겨졌다. 셸은 적힌 감김 그대로다",
           "항목의 키는 어느 줄에 두어도 같게 읽는다(2026-12-13) — 대시 줄(- direction: …)도. 예전엔 대시 줄에서 몇 키만 읽어 첫 줄의 direction · curve · angle 을 말없이 버렸다",
           "direction 는 괄호 목록 꼴로 수 셋([x, y, z]) — 괄호가 아니거나 빈 목록 · 원소 수가 틀리면 「direction 를 수 목록으로 읽지 못했다」 rc 1(2026-12-13 · 사용자 결정 Q5 · YAML null(key: · ~)도 rc 1 — 전엔 말없이 버렸다)",
           "curve 항목 는 괄호 목록 꼴로 수 둘([t, v]) — 괄호가 아니거나 빈 목록 · 원소 수가 틀리면 「curve 항목 를 수 목록으로 읽지 못했다」 rc 1(2026-12-13 · 사용자 결정 Q5 · YAML null(key: · ~)도 rc 1 — 전엔 말없이 버렸다)",
@@ -1402,7 +1519,11 @@ boundaries:
    cmds=[BOX_CMD, "KooRemapper boundary bc.yaml"], outputs=["box_bc.k"],
    invariants={"box_bc.k": {"keywords": ["*BOUNDARY_SPC_SET", "*SET_NODE"]}},
    notes=["part 에 덱에 없는 파트 번호를 적으면 rc 1 · 출력 없음(2026-12-22 — 전엔 면이 없다는 경고 뒤 구속 없는 덱을 rc 0 으로 냈다)",
-          "dof: x y z xy xyz all ...",
+          "dof: all(여섯 자유도) · x y z 의 글자 모음(xyz · xz · z … — 차례는 상관없다, zx = xz) · rx · ry · rz · custom(dofx ~ dofrz 를 1 · 0 으로). "
+          "그 밖의 낱말은 rc 1 · 출력 없음 — 받는 낱말을 말한다(2026-12-23 — 전엔 모르는 낱말이 여섯 자유도를 모두 고정했다 · rc 0)",
+          "★dof 없이 dofx ~ dofrz 만 적으면 적은 대로만 고정한다(dof: custom 과 같다 · 2026-12-23 — 전엔 칸을 버리고 여섯을 모두 고정했다 · rc 0). dof 도 칸도 없으면 all.",
+          "  dof: xyz 처럼 다른 낱말과 어긋나는 칸은 쓰지 않고 [WARN] 한 줄 · 고정하는 자유도가 하나도 없어도 [WARN]",
+          "boundaries 가 없거나 비면 rc 1(2026-12-23 — 전엔 덱을 그대로 쓰고 rc 0)",
           "★적은 방향의 면만(2026-12-23 · 사용자 결정) — 솔리드 · 두께 셸은 바깥 법선이 direction 과 angle 안인 면만 고른다([0, 0, 1] 은 윗면 · [0, 0, -1] 은 아랫면). 셸은 감김에 따라 법선이 뒤집힐 수 있어 양쪽을 본다. 맞는 면이 없으면 rc 1 · 출력 없음 — 반대 방향의 면 수도 말한다(전엔 마주 보는 두 면을 다 골라 반대쪽 면까지 구속했다 · 맞는 면이 없으면 구속 없는 덱을 rc 0)",
           "select: direction(바깥 법선이 direction 과 angle 안인 면) | all(파트 노출면 전체) | set(기존 *SET_NODE, set_id 필요) "
           "— load 의 select(direction|set|tied)와 값이 다르다",
@@ -1434,7 +1555,9 @@ rbe:
 """}),
    cmds=[BOX_CMD, "KooRemapper rbe rbe.yaml"], outputs=["box_rbe.k"],
    notes=["part 에 덱에 없는 파트 번호를 적으면 rc 1 · 출력 없음(2026-12-22 — 전엔 면이 없다는 경고 뒤 강체 요소 없는 덱을 rc 0 으로 냈다)",
+          "rbe: 목록이 없거나 비면 rc 1(2026-12-23 — 전엔 덱을 그대로 쓰고 rc 0)",
           "mode: spider(면 전체 중심 1개) | face(면마다)",
+          "type: rbe2(강체) | rbe3(보간 · 기본) — 그 밖의 낱말은 rc 1 · 출력 없음(2026-12-23 — 전엔 rbe3 이 아니면 RBE3 같은 낱말도 모두 rbe2 로 묶었다 · rc 0)",
           "select: direction | all(파트 노출면 전체) — boundary 와 달리 set 은 없다",
           "★적은 방향의 면만(2026-12-23 · 사용자 결정) — 솔리드 · 두께 셸은 바깥 법선이 direction 과 angle 안인 면만 고른다([0, 0, 1] 은 윗면 · [0, 0, -1] 은 아랫면). 셸은 감김에 따라 법선이 뒤집힐 수 있어 양쪽을 본다. 맞는 면이 없으면 rc 1 · 출력 없음 — 반대 방향의 면 수도 말한다(전엔 마주 보는 두 면을 다 골라 반대쪽 면까지 묶었다 · 맞는 면이 없으면 강체 요소 없는 덱을 rc 0)",
           "output 은 필수 — 빼면 예전엔 model 자리에 그대로 덮어썼다(rc 0). 2026-11-07 부터 rc 1",
@@ -1472,7 +1595,8 @@ pid_refs: strict
    invariants={"two_plate_bolt_spring.k": {"keywords": ["*ELEMENT_BEAM", "*SECTION_BEAM",
                                                         "*MAT_NONLINEAR_ELASTIC_DISCRETE_BEAM",
                                                         "*DEFINE_COORDINATE_SYSTEM", "*DEFINE_CURVE"]}},
-   notes=["CNRB 하나를 Side A/B 두 강체로 쪼개고 같은 자리에 둔 팬텀 노드 2개를 제로길이 discrete beam"
+   notes=["★곡선이 쓸 번호대(card_id_start)가 덱의 표(*DEFINE_TABLE*) · 함수(*DEFINE_FUNCTION*) 번호와 겹쳐도 rc 1 · 출력 없음(2026-12-23 — 셋은 번호를 나눠 쓴다 Vol_I 17-98. 전엔 곡선끼리만 견줬다)",
+          "CNRB 하나를 Side A/B 두 강체로 쪼개고 같은 자리에 둔 팬텀 노드 2개를 제로길이 discrete beam"
           "(*SECTION_BEAM ELFORM=6 + *MAT_NONLINEAR_ELASTIC_DISCRETE_BEAM) 하나로 잇는다."
           " 원 CNRB 와 그 *SET_NODE_LIST 는 통째로 지운다.",
           "축 분리는 *DEFINE_COORDINATE_SYSTEM 이 세운다 — 로컬 r=axis(k_axial), s·t=전단(±gap 유격)."
@@ -1510,6 +1634,7 @@ contacts:
           "빈 줄도 카드 · 쉼표 줄은 자유 형식 · tiebreak 는 option(1 = 영구 고착, 2+ = 파손 — nfls · sfls 도) 필수",
           "카드 칸 값은 준 것만 쓰고(음수도 그대로) 반올림하지 않는다. 숫자로 못 읽는 값은 rc=1",
           "전체 자동: action: detect, scope: all, tolerance: 0.1, auto_create: true",
+          "  exclude 만 적고 scope · include · slave · master 를 빼면 나머지 모든 파트끼리다 — assemble 과 같다(2026-12-23 — 전엔 접촉을 만들지 않고 rc 0)",
           "세트를 가리키는 면(SET_PART·SET_SEGMENT)은 정본 해석기로 푼다(2026-10-23) — convert · detect 의 skip_existing ·",
           "  analyze 목록이 `_ADD`·`_INTERSECT`·`_COLLECT` 를 따라간다. 못 풀면(`_GENERAL` 등) 바꾸지 않고 까닭을 말한다",
           "접촉 · 세트 카드의 칸 폭은 덱의 `*KEYWORD` 선언과 키워드 끝 접미사를 따른다(맨 · I10 · `%` · `-` 는 10 · LONG=Y · `+` 는 20 — 제",
@@ -1530,7 +1655,9 @@ endtime: 1.0
 """}),
    cmds=[BOX_CMD, "KooRemapper relax relax.yaml"], outputs=["box_relaxed.k"],
    notes=["mode: implicit 은 예하중만 음해법(IDRFLG 5)으로 풀고 본 해석은 양해법이다 — *CONTROL_IMPLICIT_GENERAL 의 IMFLAG 0(2026-12-23 — 전엔 1 이라 "
-          "본 해석까지 음해법으로 돌았다)"])
+          "본 해석까지 음해법으로 돌았다)",
+          "  함께 넣는 *CONTROL_IMPLICIT_SOLUTION 은 10 칸 여덟이다(2026-12-23 — 전엔 DCTOL 부터 9 칸이라 읽으면 어긋났다)",
+          "★drtol · edttl 의 작은 값(1e-7)도 그대로 적는다(2026-12-23 — 전엔 0.000000 = 기본값이 됐다)"])
 op("stabilize", "하중·경계·접촉", "explicit 발산 대응 안정화 조치 12 단계 누적 적용", "안정화 발산 hourglass 호글래스",
    "KooRemapper stabilize <config.yaml>",
    files=boxed({"stab.yaml": """model: box.k
@@ -1540,7 +1667,11 @@ level: 3
 """}),
    cmds=[BOX_CMD, "KooRemapper stabilize stab.yaml"], outputs=["box_lv03.k"],
    notes=["level 은 0~12 (0 = manual, 그 밖의 값은 rc=1)",
-          "level 1 에너지 진단 → 3 TSSFAC → 4+ 호글래스 → 6+ 접촉 soft ... (상위가 하위 포함)"])
+          "level 1 에너지 진단 → 3 TSSFAC → 4+ 호글래스 → 6+ 접촉 soft ... (상위가 하위 포함)",
+          "level 11 · 12 와 0 보다 큰 erode: 는 요소를 지우는 ERODE 를 넣기 전에 「Apply ERODE? [y/N]」 를 묻는다. confirm_erosion: true 면 묻지 않고 넣는다 ·",
+          "  표준 입력이 터미널이 아니면(파이프 · 플랫폼 잡) 묻지 않고 기본값 N — ERODE 만 빼고 rc 0 · [WARN](2026-12-23 — 전엔 열어 둔 파이프에서",
+          "  답을 끝없이 기다렸다 · 파이프로 넣던 y 는 이제 읽지 않는다)",
+          "erode: 0(끄기)은 묻지 않고 쓴다(2026-12-23 — 전엔 터미널이 아니면 그 0 을 빼 덱의 ERODE 가 켜진 채 남았다 · rc 0)"])
 op("database", "하중·경계·접촉", "*DATABASE 출력 카드 삽입 (프리셋·개별 토글)", "출력 d3plot database glstat",
    "KooRemapper database <config.yaml>",
    files=boxed({"db.yaml": """model: box.k
@@ -1605,7 +1736,8 @@ endtime: 1.0
           "  optimize · stabilize 도 같다). 전엔 늘 10 칸이라 LONG 덱의 ENDTIM · TSSFAC 가 다른 칸에 들어갔다(rc 0)",
           "★빈 *CONTROL_* 카드(빈 줄 · 카드 없는 키워드)도 카드로 보고 채운다(2026-12-22 — relax · modal · optimize · stabilize · assemble 의 control 도).",
           "  전엔 빈 줄을 건너뛰어 값을 못 쓰고 (OK) 라 말하거나, control 은 다음 키워드의 카드에 썼다(rc 0)",
-          "DR 곡선 지우기는 SIDR 칸이 있는 *DEFINE_CURVE · _FUNCTION · _SMOOTH 만 본다(전엔 *DEFINE_CURVE_TRIM 의 TCTYPE 1 도 지웠다)"] + DR_CURVES)
+          "DR 곡선 지우기는 SIDR 칸이 있는 *DEFINE_CURVE · _FUNCTION · _SMOOTH 만 본다(전엔 *DEFINE_CURVE_TRIM 의 TCTYPE 1 도 지웠다)",
+          "★작은 dt0 · dctol · ectol · stab_scale 도 그대로 적는다(2026-12-23 — 전엔 소수 여섯 자리라 1e-7 이 0 = 기본값이 됐다. endtime 0.0002 의 DT0 4e-7 도 0 이었다)"] + DR_CURVES)
 op("explicit", "솔버 설정", "implicit/DR/modal 카드를 걷어내 순수 explicit 로 되돌림", "명시적 되돌리기 revert",
    "KooRemapper explicit <config.yaml>",
    files=boxed({"imp.yaml": """model: box.k
@@ -1640,8 +1772,11 @@ ale_parts:
           "같은 PID 가 ale_parts 와 fsi_pids 에 함께 있거나 ale_parts 에 두 번 있으면 rc 1 · 출력 없음(2026-12-23 — 전엔 커플링이 빠지거나 그룹이 겹친 채 rc 0)",
           "★ale_parts 파트의 *SECTION_SOLID 가 주 덱에 없으면(카드 없음 · 셸 · 두께 셸 섹션 · 인클루드 안) rc 1 · 출력 없음(2026-12-23 — 전엔 경고 한 줄 뒤",
           "  재질과 그룹만 ALE 이고 ELFORM 은 그대로인 덱을 rc 0 으로 냈다). 인클루드 안이면 flatten_includes: true",
+          "★ale_parts 파트의 요소가 2차(20 · 10 … 절점 카드 · 변환 옵션 _H8TOH20 · _TET4TOTET10)면 rc 1 · 출력 없음(2026-12-23 — 전엔 ELFORM 만 바꿔 8 절점",
+          "  요소식 아래 2차 카드가 남았다 · rc 0). 먼저 elform 으로 1차로 내린다(육면체 1 · 사면체 10)",
           "fsi_pids 를 주면 덱에 있던 *CONSTRAINED_LAGRANGE_IN_SOLID 를 갈아 넣는다 — 지운 수와 번호를 [WARN] 으로 말한다(2026-12-23 — 전엔 말없이 지웠다)",
           "fsi_pids: [..] 로 구조 파트와 커플링. 폭발은 detonation: {pid, x, y, z, lt}",
+          "★pfac 는 *CONSTRAINED_LAGRANGE_IN_SOLID 카드 2 의 셋째 칸(PFAC)에 적는다(2026-12-23 — 전엔 여덟째 칸 DAMP 에 적어, pfac 를 안 줘도 DAMP 0.1 이었다 · rc 0)",
           "사용자 재질 파일의 *EOS_…_TITLE 은 제목 줄을 그대로 두고 Card 1 의 EOSID 칸을 새 번호로 쓴다(2026-11-23 — 전엔 제목 줄에 썼다)",
           "*PART · *SECTION_SOLID 는 한 블록에 쌓인 것까지 · 그 키워드의 칸 폭으로 읽는다(2026-12-22). 섹션을 다른 파트가 같이 쓰면 사본을 만든다 —",
           "  전엔 블록의 첫 파트만 보아 쌓인 이웃 파트의 섹션까지 ALE 로 바꿨다(rc 0)"])

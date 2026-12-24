@@ -5824,7 +5824,8 @@ async def auto_changes(
 
     돌려주는 것 — items[] · next_since · complete. 항목마다 subject{project: 세션의 허브 과제명 | null, revision: 개발 단계 | null, refs:
     {dynaforge: 세션 id}} · links{step_forge?} · inputs[세션 입력 파일 — kind(deck · file) · ref(파일 id) · sha256 · at] ·
-    ready{deck_ready: 낼 덱이 정확히 하나 · final: 사람 판정이 남지 않은 모델(이월 파생이 review 를 남겼거나 새 파트가 덱에 안 들어갔으면 false · 그 밖은 늘 true)} ·
+    ready{deck_ready: 낼 덱이 정확히 하나 · final: 사람 판정이 남지 않은 모델(이월 파생이 review 를 남겼거나 새 파트가 덱에 안 들어갔으면 false · 그 밖은 늘 true) ·
+    main_deck?: 다른 입력 덱이 *INCLUDE 로 부르지 않는 덱이 딱 하나일 때 그 파일 이름 — 둘 이상이거나 못 정하면 칸이 없다} ·
     lineage{derived_from, state(final · draft), plan_key, kind(carryover · variant)}(파생 세션만) · updated_at(세션 수정과 마지막 파일 가운데 늦은 때). 과제 ·
     단계는 update_session 의 task_key · dev_rev 로 넣고, 비면 null 이다(짐작하지 않는다).
 

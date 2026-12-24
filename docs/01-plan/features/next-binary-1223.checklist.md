@@ -11,13 +11,15 @@
 - [x] 첫 걸음에서 새로 찾은 결함(`merge` · `ale` · `restack` · `offset` · `replace` · `map` · 이완)
 - [x] 솔버 내보내기 재검토의 고침(`export-int-1222`)
 - [x] `select: direction` · pyKooCAE 가 찾은 셋(`matdb "*"` · `cclip` · `generate-var`)
-- [ ] `*ELEMENT_SOLID_H20` · 초기 응력 두 벌 경고 · 맨 앞 `strip` 과 거절의 차례 · `select: tied` 의 압력 부호
+- [x] `*ELEMENT_SOLID_H20` · 초기 응력 두 벌 경고 · 맨 앞 `strip` 과 거절의 차례 · `select: tied` 의 압력 부호
 - [x] OpenRadioss — 정의가 없는 변수를 쓰는 카드를 뺀다(가지 export-int-1222 · 전체 회귀는 합친 뒤에)
+- [x] `squeeze` `swelling` 의 온도 하중(`swelling_time`) · 새 곡선 번호가 표 · 함수와 겹치던 것 · `ready.main_deck` · `merge` 의 이름 붙인 묶음
 
 ## 검토와 올리기
 - [ ] 통합 가지에 모두 합치기 · 도움말 · 카탈로그 · 설명서
 - [x] 내보내기 밖 C++ 의 적대적 검토(이 판이 들인 결함 0 · 앞 판부터 있던 것 15)
-- [ ] 그 열다섯과 `matdb` 의 `mid` + `match`
+- [x] 그 열다섯과 `matdb` 의 `mid` + `match`(작은 값 아홉과 같은 뿌리 스무 자리 · 단계 사이 여섯 — 모두 합침)
+- [ ] 고치다 새로 나온 것 — 접착 요소 식 · 셸의 `bend` · `ale` 2차 파트 등 여섯(next-relax-1223) · 열팽창 카드 · `merge` 푸아송비 등 여섯(next-format-1223) · `boundary` 의 `dofx` · `wrap` 의 `axis` · 응력 재질 종류 등 열(next-steps-1223)
 - [x] 내보내기의 적대적 검토(16건 — 말없이 틀림 일곱)
 - [ ] 그 16건 고침(가지 next-expfix-1223)
 - [ ] 말뭉치 대조(rc 가 바뀐 덱 · 산출이 바뀐 덱을 까닭별로)

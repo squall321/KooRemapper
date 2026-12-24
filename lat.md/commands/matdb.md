@@ -12,7 +12,7 @@ KooRemapper matdb <args>
 
 ## What it does
 
-Uses `materials/material_db.json` to replace `*MAT_*` cards. Auto-matches by title→name/tag substring (case-insensitive) or direct MID. Supports structural card type selection (MAT_ELASTIC/024/RIGID/…), optional thermal insertion (`*MAT_THERMAL_ISOTROPIC` + `*MAT_ADD_THERMAL_EXPANSION` with TMID linkage). `match: "*"` is catch-all.
+Uses `materials/material_db.json` to replace `*MAT_*` cards. Auto-matches by material (`*MAT`) title→name/tag substring (case-insensitive), by part title (`match_part`) or by direct MID. Supports structural card type selection (MAT_ELASTIC/024/RIGID/…), optional thermal insertion (`*MAT_THERMAL_ISOTROPIC` + `*MAT_ADD_THERMAL_EXPANSION` with TMID linkage). `match: "*"` is catch-all.
 
 ## Key references
 
@@ -29,7 +29,7 @@ _Excerpted from [`KooRemapper_Manual.md`](../../docs/KooRemapper_Manual.md) §24
 
 ### 용도
 JSON 재료 데이터베이스(`material_db.json`)를 기반으로 모델의 `*MAT` 카드를 일괄 교체합니다.
-파트 이름 자동 매칭 또는 직접 MID 지정을 지원합니다.
+재질 제목 자동 매칭, 파트 제목(`match_part`), 직접 MID 지정을 지원합니다.
 
 ### 사용법
 
@@ -48,9 +48,11 @@ thermal: false            # 열 재료 삽입 여부
 damping_preset: smartphone_drop   # 선택. smartphone_drop | smartphone_drop_aggressive | quasi_static | off
 
 materials:                # 개별 규칙 (선택)
-  - match: "steel*"       # 파트 이름 패턴 매칭
+  - match: "steel"        # 재질(*MAT) 제목의 일부 (글롭이 아니다 · 파트 제목은 match_part)
     mat_type: MAT_024     # 규칙별 오버라이드
-  - mid: 5                # 직접 MID 지정
+  - mid: 1                # 덱의 재질 번호
+    match: "SUS304"       # 넣을 DB 재질의 이름
+  - mid: 5                # 번호만 — 덱의 5 번에 DB 의 5 번을 넣는다
     thermal: true
   - match: "*"            # catch-all 자동 매칭
 ```
@@ -106,8 +108,10 @@ materials:                # 개별 규칙 (선택)
 > 이 검증은 단독 `matdb` 와 `assemble` 의 `- type: matdb` 양쪽에 걸립니다.
 
 ### 매칭 규칙
-- `match`: 파트 title과 DB의 name/tag 부분 문자열 매칭 (대소문자 무시)
-- `mid`: 직접 재료 ID 지정
+- `match`: 재질(`*MAT`) 제목에 그 글이 들어 있으면 이름 · 태그에 그 글이 든 첫 DB 재질로 (대소문자 무시). 파트 제목은 보지 않고 글롭도 아니다 — 파트 제목은 `match_part` (`md_matchRule`)
+- `match_part`: `*PART` 제목 글롭 — 빈칸으로 나눈 토막을 모두 만족하거나 제목을 그대로 적은 것(`md_globMatch` · 2026-12-23). 함께 적은 `match` 가 DB 에 없는 이름이면 종료 코드 1 (2026-12-24)
+- `mid` 만: 덱의 그 번호 재질에 DB 의 같은 번호 재질을 넣는다. 덱에 없는 번호면 다른 규칙이 맞았어도 `[WARN]` (2026-12-23)
+- `mid` + `match`: `mid` 는 덱의 재질 번호, `match` 는 넣을 DB 재질의 이름(글자 그대로가 먼저, 없으면 그 글을 품은 첫 것). 없는 이름이면 종료 코드 1 (2026-12-23 · `md_dbByName`)
 - `match: "*"`: 모든 미매칭 재료에 자동 매칭 시도
 
 ### 열 재료 삽입 (`thermal: true`)

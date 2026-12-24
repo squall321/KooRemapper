@@ -740,6 +740,8 @@ def part_j(bx):
     head = "model: m.k\noutput: o.k\n"
     U = uses()
     yaml = {op: (lambda v, op=op: (head + "target_pids: [%s]\n" % v + textwrap.dedent(U[op]))) for op in ("refine", "elform", "bend", "warpage", "hfdamp")}
+    soft = yaml["bend"]   # PID 2 의 재질은 E 를 읽지 않는 종류다 — 초기 응력을 셀 E · nu 를 준다(2026-12-23 부터 없으면 rc 1)
+    yaml["bend"] = lambda v: "material:\n  E: 210000.0\n  nu: 0.3\n" + soft(v)
     yaml.update({
         "matswap": lambda v: head + "bundle: b.k\npids: [%s]\n" % v, "convert": lambda v: head + "target_pids: [%s]\n" % v,
         "wrap": lambda v: head + "target_pid: [%s]\n" % v + textwrap.dedent(U["wrap"]),

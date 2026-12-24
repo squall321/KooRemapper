@@ -30,18 +30,13 @@ $#      c         p      lcss      lcsr        vp     lcf    unused
 $
 $ ==================== CTE ====================
 $
-*MAT_ADD_THERMAL_EXPANSION_TITLE
-Steel_CTE
+$ PID LCID MULT — LCID 0 이면 MULT 가 열팽창 계수다(Vol_II 2-139). Steel 1.2E-05 · Aluminum 2.3E-05
+*MAT_ADD_THERMAL_EXPANSION
 $#     pid      lcid      mult
-         1         0    1.0000
-$#                                   alpha
-  1.20E-05
-*MAT_ADD_THERMAL_EXPANSION_TITLE
-Aluminum_CTE
+         1         0  1.20E-05
+*MAT_ADD_THERMAL_EXPANSION
 $#     pid      lcid      mult
-         3         0    1.0000
-$#                                   alpha
-  2.30E-05
+         3         0  2.30E-05
 $
 $ ==================== SECTIONS ====================
 $

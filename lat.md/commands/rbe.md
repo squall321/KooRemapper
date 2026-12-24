@@ -12,7 +12,7 @@ KooRemapper rbe <args>
 
 ## What it does
 
-Emits `*CONSTRAINED_NODAL_RIGID_BODY` or related cards.
+Emits `*CONSTRAINED_NODAL_RIGID_BODY` or related cards. An empty or missing `rbe` list exits 1 (2026-12-23).
 
 ## Key references
 

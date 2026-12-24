@@ -54,7 +54,7 @@ void SqueezeConfigReader::readInto(const std::string& yamlContent, SqueezeConfig
     Section section = Section::NONE;
     bool inPartItem = false;
     // D12(2026-12-03) — 구역마다 아는 키 표(아래 분기가 읽는 그대로). 모르는 키는 경고 한 줄 · rc 그대로
-    YamlKeyGuard topG("squeeze", {"parts", "material", "relax", "strain_mode"});
+    YamlKeyGuard topG("squeeze", {"parts", "material", "relax", "strain_mode", "swelling_time"});
     YamlKeyGuard partG("squeeze", {"pid", "eps_x", "eps_y", "eps_z", "swelling"});
     YamlKeyGuard matG("squeeze", {"E", "nu"});
     YamlKeyGuard relaxG("squeeze", {"enabled", "level", "mode", "drterm", "endtime", "d3drlf", "nrcyck", "drtol", "drfctr",
@@ -116,6 +116,10 @@ void SqueezeConfigReader::readInto(const std::string& yamlContent, SqueezeConfig
                 warnKey(topG, key, "");   // D12
                 if (key == "strain_mode")
                     config.strainMode = (val == "true" || val == "yes" || val == "1");
+                else if (key == "swelling_time") {
+                    config.swellingTime = yamlReal("swelling_time", val);
+                    if (config.swellingTime <= 0.0) throw std::runtime_error("swelling_time 은 0 보다 커야 한다 — 온도를 0 에서 1 로 올리는 시간이다: " + val);
+                }
             }
             section = Section::NONE;
             inPartItem = false;
@@ -124,27 +128,11 @@ void SqueezeConfigReader::readInto(const std::string& yamlContent, SqueezeConfig
 
         // Parse based on current section
         if (section == Section::PARTS) {
-            // List item start: "- pid: N" or "  - pid: N"
-            if (trimmed.size() >= 2 && trimmed[0] == '-' && trimmed[1] == ' ') {
-                std::string afterDash = trim(trimmed.substr(2));
-
-                // Parse "pid: N"
-                size_t colonPos = afterDash.find(':');
-                if (colonPos != std::string::npos) {
-                    std::string key = trim(afterDash.substr(0, colonPos));
-                    std::string val = value(afterDash.substr(colonPos + 1));
-                    warnKey(partG, key, "parts[] 항목");   // D12
-
-                    PartSqueezeConfig part;
-                    // 수 칸은 값 전체가 수일 때만(사용자 결정 Q3 · U4 — 못 읽으면 「<키> 를 수로 읽지 못했다」 rc 1 · 예전엔 try { std::stoi ·
-                    //   std::stod } catch(...) {} 가 앞머리 수만 읽거나 못 읽은 값을 기본값으로 떨어뜨렸다 — 빈 값도 rc 1)
-                    if (key == "pid") {
-                        part.pid = yamlInt("pid", val);
-                    }
-                    config.parts.push_back(part);
-                    inPartItem = true;
-                }
-                continue;
+            // 대시 줄이 항목을 연다 — 그 줄의 키도 다른 줄과 같이 읽는다(2026-12-23 — 전엔 pid 만 읽어 「- eps_x: …」 로 시작한 항목의 그 값을 말없이 버렸다)
+            if (dashItem) {
+                trimmed = trim(trimmed.substr(2));
+                config.parts.push_back(PartSqueezeConfig());
+                inPartItem = true;
             }
 
             // Sub-key of current part item (e.g., "eps_x: -0.02")
@@ -156,6 +144,8 @@ void SqueezeConfigReader::readInto(const std::string& yamlContent, SqueezeConfig
 
                     auto& part = config.parts.back();
                     if (indent > 0) warnKey(partG, key, "parts[] 항목");   // D12 — 0칸 줄은 맨 위 키로 이미 봤다
+                    // 수 칸은 값 전체가 수일 때만(사용자 결정 Q3 · U4 — 못 읽으면 「<키> 를 수로 읽지 못했다」 rc 1 · 예전엔 try { std::stoi ·
+                    //   std::stod } catch(...) {} 가 앞머리 수만 읽거나 못 읽은 값을 기본값으로 떨어뜨렸다 — 빈 값도 rc 1)
                     if (key == "pid") part.pid = yamlInt("pid", val);
                     else if (key == "eps_x") part.eps_x = yamlReal("eps_x", val);
                     else if (key == "eps_y") part.eps_y = yamlReal("eps_y", val);

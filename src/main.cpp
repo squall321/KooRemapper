@@ -1118,8 +1118,9 @@ static bool printLegacyHelp(ConsoleOutput& console, const std::string& helpCmd) 
         console.println("    - match: \"steel\"          # Match by title substring");
         console.println("      mat_type: MAT_024        # Override per-material");
         console.println("      thermal: true");
-        console.println("    - mid: 3                   # Match by MID directly");
-        console.println("      match: \"rubber\"");
+        console.println("    - mid: 3                   # Deck MID 3 ...");
+        console.println("      match: \"rubber\"         # ... takes the DB material of this name (exit 1 when the DB has none)");
+        console.println("    - mid: 5                   # Without match: deck MID 5 takes DB material 5");
         console.println("    - match: \"*\"              # Catch-all auto-match");
         std::cout << "\n";
         console.println("Notes:");
@@ -1255,7 +1256,7 @@ static bool printLegacyHelp(ConsoleOutput& console, const std::string& helpCmd) 
         console.println("YAML Config Format:");
         console.println("  base_model: flat.k");
         console.println("  output: bent");
-        console.println("  material:                  # optional E, nu (default: the part's *MAT_ELASTIC)");
+        console.println("  material:                  # optional E, nu (default: each part's own *MAT; exit 1 when none)");
         console.println("    E: 210000");
         console.println("    nu: 0.3");
         console.println("  operations:");
@@ -1972,7 +1973,7 @@ static int runMain(int argc, char* argv[]) {
                     w.insert(w.end(), c.begin(), c.end());
                     return w;
                 };
-                // 재료 — E · nu 를 주면 있다. 아니면 평판의 K-파일 재료다(앞처리 · 뒤집은 기준도 평판의 카드를 싣는다 — 2026-11-07).
+                // 재료 — E · nu 를 주면 있다. 아니면 평판(과 그 인클루드)의 *MAT 다 — 하나라도 있으면 dynain 을 쓰거나 멈춘다(runPrestress 와 같다 · 2026-12-23).
                 // 두 경우의 판정이 갈릴 때만 평판을 읽어 정한다(큰 평판을 한 번 더 읽지 않게)
                 bool hasMaterial = true;
                 if (!(pre_E > 0 && pre_nu > 0 && pre_nu < 0.5)) {
@@ -1980,12 +1981,8 @@ static int runMain(int argc, char* argv[]) {
                     const bool clashWith = KooRemapper::output_guard::findClash(withChain(true), mapReads, why);
                     const bool clashWithout = KooRemapper::output_guard::findClash(withChain(false), mapReads, why);
                     if (clashWith != clashWithout) {
-                        try {
-                            KFileReader probe;
-                            hasMaterial = probe.readFile(flatPath).getMaterialCount() > 0;
-                        } catch (...) {
-                            // 못 읽으면 runMapping 이 같은 평판을 읽다가 아무것도 쓰기 전에 멈춘다
-                        }
+                        std::map<int, std::string> none;   // 못 읽는 평판이면 runMapping 이 아무것도 쓰기 전에 멈춘다
+                        ModelAssembler::partMaterialsOf(flatPath, {}, none, hasMaterial);
                     }
                 }
                 writes = withChain(hasMaterial);
@@ -2077,7 +2074,7 @@ static int runMain(int argc, char* argv[]) {
                 refLabel += " (" + how + " - a temporary copy, removed after the run)";
             }
             int prc = runPrestress(refFileForPrestress, outputPath, pre_output,
-                                    pre_E, pre_nu, strainType, pre_csv, console, &mapReads, refLabel);
+                                    pre_E, pre_nu, strainType, pre_csv, console, &mapReads, refLabel, flatPath);
             return prc;   // 임시 파일은 runTemps 가 지운다(성공 · 실패 모두)
         }
         return 0;   // 고리가 없으면 앞처리 평판은 더 쓸 데가 없다 — runTemps 가 지운다

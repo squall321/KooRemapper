@@ -330,7 +330,8 @@ int runContact(const std::string& yamlFile, ConsoleOutput& console) {
             }
             if (key == "slave_to") { curAction.slaveTo = val; continue; }
             if (key == "master_to") { curAction.masterTo = val; continue; }
-            if (key == "facing" && curAction.action == "convert") {
+            // convert 의 facing — action 보다 먼저 와도 읽는다(2026-12-23 — 전엔 그 뒤에 온 것만 읽어 거르지 않은 면이 전부 들어갔다 · rc 0)
+            if (key == "facing" && (currentSide.empty() || curAction.action == "convert")) {
                 curAction.convertFacing = (val=="true"||val=="yes"||val=="1"); continue;
             }
             // 카드 칸 숫자 — 표(`kNumKeys`)로 한 번에. 못 읽으면 rc 1(조용히 버리지 않는다).
@@ -1171,11 +1172,14 @@ int runContact(const std::string& yamlFile, ConsoleOutput& console) {
                 if (!applyMandatory(act, preset.keyword, probe, err)) { console.error("[contact] detect: " + err); return 1; }
             }
 
-            bool autoMode = (act.scope == "all" || !act.includeKeys.empty());
+            // exclude 만 적으면 「나머지 모두」 다 — assemble 과 같다(2026-12-23 · 전엔 빈 PID 쌍을 견줘 [WARN] 한 줄만 내고 접촉을 만들지 않았다 · rc 0). slave · master 를 짚었으면 그 쌍이다
+            const bool sides = act.slave.pid > 0 || act.master.pid > 0 || !act.slave.pids.empty() || !act.master.pids.empty();
+            const bool restOnly = act.includeKeys.empty() && !act.excludeKeys.empty() && !sides;
+            const bool autoMode = act.scope == "all" || !act.includeKeys.empty() || restOnly;
 
             if (autoMode) {
                 // --- Automatic mode: scope/include/exclude ---
-                auto sel = ct_selectParts(mesh, act.scope, act.includeKeys, act.excludeKeys);
+                auto sel = ct_selectParts(mesh, restOnly ? "all" : act.scope, act.includeKeys, act.excludeKeys);
                 if (sel.targetPids.empty()) {
                     console.warning("[contact] detect: no target parts matched");
                     continue;

@@ -160,7 +160,7 @@ def main():
         if not os.path.exists(op):
             check("%s 산출물이 생겼다" % name, False, out[-250:])
             continue
-        c1 = cards(op, "*ELEMENT_SOLID", 3)
+        c1 = cards(op, "*ELEMENT_SOLID_H20", 3)   # 20 절점 육면체의 키워드(2026-12-23)
         if len(c1) < 3:
             check("%s 요소 카드 3줄이 나왔다" % name, False, repr(c1))
             continue
@@ -228,7 +228,7 @@ def main():
     print("[8칸 덱 산출물은 예전과 한 글자도 다르면 안 된다 — 모양으로 못 박는다]")
     op8 = os.path.join(d, "std8_out.k")
     if os.path.exists(op8):
-        c = cards(op8, "*ELEMENT_SOLID", 1)
+        c = cards(op8, "*ELEMENT_SOLID_H20", 1)
         check("8칸 산출물의 Card1 이 정확히 '       1      77'",
               c and c[0] == "%8d%8d" % (1, PID), repr(c[0] if c else None))
 

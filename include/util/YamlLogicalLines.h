@@ -3,6 +3,7 @@
 
 #include "util/YamlComment.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <fstream>
 #include <sstream>
@@ -22,6 +23,9 @@ namespace KooRemapper {
 //     평문 스칼라        → 키 열(목록 항목 값이면 대시 열)보다 깊은 다음 줄들을 공백 하나로 잇는다(빈 줄은 \n)
 //     블록 스칼라 '|' '>' → 카드 키(keepBlockKeys — material_card 등)는 줄째 그대로 두고(파서가 카드 규칙으로 읽는다),
 //                          그 밖의 키는 값을 YAML 대로 풀어 한 줄 큰따옴표 값으로 바꾼다
+//     홑 값 블록 목록   → 접을 키(foldListKeys — op 마다 준다)의 「- 값」 줄들을 한 줄 목록 `키: [a, b]` 로(2026-12-23) — 한 줄 꼴만 읽던 칸이
+//                          여러 줄 꼴을 말없이 버리거나 빈 목록으로 읽었다. 항목이 홑 값이 아니면 거절한다
+//     키와 같은 열의 대시 → 키보다 두 칸 들여 쓴 꼴로 민다(2026-12-23 · 목록에 든 줄 모두) — 뜻은 같고, 대시가 더 깊을 때만 읽던 리더가 있었다
 //   이을 수 없는 꼴(닫히지 않은 따옴표 · 괄호, 이어지는 줄에 ': ' 가 있는 평문, 주석 뒤에 더 깊은 줄, 얕은 블록 내용)은 거절한다 —
 //   조용히 버리지 않는다(rc 1).
 //   이어 만든 값은 다시 YAML 한 줄 꼴로 적으므로(큰따옴표는 이스케이프 그대로, 작은따옴표는 '' 그대로) 파서의 값 풀기
@@ -440,24 +444,97 @@ inline bool decodeBlock(const std::vector<std::string>& lines, size_t li, int n,
 
 }  // namespace yaml_logical_detail
 
+namespace yaml_logical_detail {
+
+// 값이 빈 키(lines[at] — 키 열 keyCol) 아래의 「- 홑 값」 줄들을 한 줄 목록 `[a, b]` 로. 대시는 키와 같은 열에도 온다(YAML). 목록이 아니면(다음 줄이 대시가
+// 아니다) list 가 비고 참, 항목이 홑 값이 아니면(빈 항목 · 키 · 괄호 · 다음 줄로 이어진다) 거짓 + err. last 는 마지막 항목의 줄
+inline bool foldScalarList(const std::vector<std::string>& lines, size_t at, int keyCol, const std::string& key, std::string& list, size_t& last, std::string& err) {
+    int dash = -1;
+    last = at;
+    for (size_t j = at + 1; j < lines.size(); ++j) {
+        const std::string tr = yamlTrimEdges(lines[j]);
+        if (tr.empty() || tr[0] == '#') continue;
+        const LineShape d = shapeOf(lines[j]);
+        const bool item = tr[0] == '-' && (tr.size() == 1 || tr[1] == ' ' || tr[1] == '\t');
+        if (d.indent < keyCol || (d.indent == keyCol && !item)) break;   // 목록이 끝났다
+        if (dash < 0 && !item) return true;                              // 목록이 아니다
+        const std::string v = yamlTrimEdges(yamlStripComment(lines[j].substr(d.valueAt)));
+        const bool quoted = !v.empty() && (v[0] == '"' || v[0] == '\'');
+        if (!item || (dash >= 0 && d.indent != dash) || d.dashCol != d.indent || d.hasKey || v.empty() || std::string("[{|>").find(v[0]) != std::string::npos ||
+            (quoted && yamlQuoteClose(v, 0) + 1 != v.size()) || lines[j].find('\t') != std::string::npos) {
+            err = "YAML " + std::to_string(j + 1) + "번째 줄: " + key + " 목록의 항목을 홑 값으로 읽지 못했다 — 「- 값」 한 줄에 값 하나씩 적으라: " + tr;
+            return false;
+        }
+        dash = d.indent;
+        const std::string one = quoted ? yamlDecodeQuotedScalar(v) : v;
+        list += (list.empty() ? "[" : ", ") + (one.empty() || one.find_first_of(",[]{}\"'#:\\\n\t") != std::string::npos ? yamlDoubleQuote(one) : one);
+        last = j;
+    }
+    if (!list.empty()) list += "]";
+    return true;
+}
+
+// ★operations 항목의 `type` 을 대시 줄로 올린다(2026-12-23) — 매핑의 키 차례는 뜻이 없는데 리더들은 항목의 첫 줄에서 op 을 정한다. assemble 은 `type` 이
+//   첫 키가 아니면 rc 1 이었고 단독 indent 는 `shape:` 뒤의 `type` 을 모양 이름으로 읽었다. 줄째 둔 카드 블록의 내용은 항목의 키보다 깊어 걸리지 않는다
+inline void typeFirst(std::vector<std::string>& out, std::vector<int>& lineOf) {
+    int opsCol = -1, dash = -1;      // operations 키의 열 · 항목 대시의 열
+    size_t item = 0;                 // 지금 항목의 첫 줄
+    int keyCol = -1;                 // 그 항목 키의 열(-1 = 볼 것 없음)
+    for (size_t k = 0; k < out.size(); ++k) {
+        if (blankLine(out[k])) continue;
+        const LineShape s = shapeOf(out[k]);
+        if (out[k][(size_t)s.indent] == '#') continue;
+        if (opsCol >= 0 && s.indent <= opsCol) { opsCol = dash = keyCol = -1; }
+        if (opsCol < 0) {
+            if (s.hasKey && s.dashCol < 0 && s.key == "operations") opsCol = s.indent;
+            continue;
+        }
+        if (s.dashCol >= 0 && dash < 0) dash = s.indent;
+        if (s.dashCol >= 0 && s.indent == dash) {
+            item = k;
+            keyCol = (s.hasKey && s.key != "type") ? s.keyCol : -1;
+            continue;
+        }
+        if (keyCol < 0 || !s.hasKey || s.dashCol >= 0 || s.keyCol != keyCol || s.key != "type") continue;
+        const std::string head = out[item].substr(0, (size_t)keyCol) + out[k].substr((size_t)keyCol);
+        out[item].replace(0, (size_t)keyCol, std::string((size_t)keyCol, ' '));
+        std::rotate(out.begin() + item, out.begin() + k, out.begin() + k + 1);
+        std::rotate(lineOf.begin() + item, lineOf.begin() + k, lineOf.begin() + k + 1);
+        out[item] = head;
+        keyCol = -1;
+    }
+}
+
+}  // namespace yaml_logical_detail
+
 // 원문 줄(BOM · CR 을 뗀 줄)을 논리 줄로. lineOf[k] 는 논리 줄 k 가 시작한 원문 줄 번호(1부터).
 // keepBlockKeys 의 블록 스칼라는 줄째 그대로, 그 밖의 블록은 한 줄 큰따옴표 값으로. 이을 수 없으면 false + err.
+// foldListKeys 는 홑 값 블록 목록을 한 줄 목록으로 접을 키 — 「부모/키」 로 적으면 그 부모 바로 아래의 키만.
 // checkControl 이면 경로 · 이름 · 카드 글 키(yamlIsPathOrTextKey)의 푼 값에 제어 문자가 있을 때도 거절한다.
 inline bool yamlLogicalLines(const std::vector<std::string>& lines, std::vector<std::string>& out,
                              std::vector<int>& lineOf, std::string& err,
-                             const std::vector<std::string>& keepBlockKeys = {}, bool checkControl = true) {
+                             const std::vector<std::string>& keepBlockKeys = {}, bool checkControl = true,
+                             const std::vector<std::string>& foldListKeys = {}) {
     using namespace yaml_logical_detail;
     out.clear();
     lineOf.clear();
     // 값이 빈 키(하위 목록 · 매핑을 여는 키)의 열과 이름 — '- |' 목록 항목이 어느 키 밑인지 본다
     std::vector<std::pair<int, std::string>> openers;
+    // ★대시가 키와 같은 열에 온 목록(PyYAML 의 기본 꼴 · 2026-12-23)은 두 칸 들여 쓴 꼴로 고쳐 넘긴다 — 뜻은 같은데 op 의 리더 여럿이 대시가 키보다 깊을
+    //   때만 항목으로 읽어, 단독 boundary · rbe 는 목록을 통째로 버리고 rc 0 이었다. ownCols 는 지금 줄을 품은 그런 목록들의 열
+    std::vector<int> ownCols;
+    // ★대시만 있는 줄(「-」 다음 줄부터 키 · 2026-12-23)은 다음 키 줄과 한 줄로 합쳐 넘긴다 — 리더 여럿이 「- 키: 값」 만 항목으로 읽어 단독 boundary · rbe ·
+    //   matdb 는 그 항목을 버리고 rc 0 이었다. bareAt 은 대시를 옮겨 적을 줄, bareCol 은 그 열
+    size_t bareAt = std::string::npos;
+    int bareCol = -1;
     auto keepKey = [&](const std::string& k) {
         for (const auto& kk : keepBlockKeys)
             if (k == kk) return true;
         return false;
     };
     for (size_t i = 0; i < lines.size(); ++i) {
-        const std::string& ln = lines[i];
+        std::string ln = lines[i];
+        if (i == bareAt) ln[(size_t)bareCol] = '-';
         if (blankLine(ln)) {
             if (ln.find('\t') != std::string::npos) { err = strayTabMessage(i + 1, ln); return false; }   // 탭만 든 빈 줄(G6 · PyYAML 도 거절)
             out.push_back(ln);
@@ -486,6 +563,26 @@ inline bool yamlLogicalLines(const std::vector<std::string>& lines, std::vector<
             lineOf.push_back((int)i + 1);
             continue;
         }
+        if (!s.hasKey && s.dashCol == s.indent && (after.empty() || after[0] == '#')) {
+            size_t j = i + 1;
+            while (j < lines.size() && (blankLine(lines[j]) || yamlTrimEdges(lines[j])[0] == '#')) ++j;
+            if (j < lines.size()) {
+                const LineShape k = shapeOf(lines[j]);
+                if (k.hasKey && k.dashCol < 0 && k.indent > s.dashCol) {
+                    if (k.indent == s.dashCol + 1) {
+                        err = "YAML " + std::to_string(j + 1) + "번째 줄: 대시만 있는 줄 다음의 키는 대시보다 두 칸 넘게 들여 쓰라: " + yamlTrimEdges(lines[j]);
+                        return false;
+                    }
+                    bareAt = j;
+                    bareCol = s.dashCol;
+                    out.push_back(after);   // 빈 줄(또는 그 줄의 주석)
+                    lineOf.push_back((int)i + 1);
+                    continue;
+                }
+            }
+        }
+        while (!ownCols.empty() && (s.indent < ownCols.back() || (s.indent == ownCols.back() && s.dashCol < 0))) ownCols.pop_back();
+        const std::string pad(2 * ownCols.size(), ' ');
         // ★쌍점 뒤 탭('c:<TAB>2') · 값 뒤 탭('- x<TAB>' · 'c: 2<TAB>' · 'c: 2<TAB># 주석')(2026-12-04 사용자 결정 「말뭉치를 재고 rc 1」 —
         //   PyYAML 5.4.1 · 6 도 ScannerError). 예전엔 둘 다 빈칸처럼 읽어 rc 0 이었다(같은 YAML 을 PyYAML 쪽은 거절 — 두 읽기가 갈렸다).
         //   저장소 1,536 · /data 6,365 YAML 에 이 꼴은 0(탭 바이트가 든 55 는 모두 따옴표 · 블록 · 주석 안 — PyYAML 도 읽는다).
@@ -531,7 +628,20 @@ inline bool yamlLogicalLines(const std::vector<std::string>& lines, std::vector<
         size_t endLine = i;
 
         if (s.hasKey && value.empty()) {
-            openers.emplace_back(s.keyCol, s.key);
+            const std::string under = (openers.empty() ? std::string() : openers.back().second) + "/" + s.key;
+            for (const auto& fk : foldListKeys) {
+                if (fk != s.key && fk != under) continue;
+                std::string list;
+                if (!foldScalarList(lines, i, s.keyCol, s.key, list, endLine, err)) return false;
+                if (!list.empty()) logical = prefix + (prefix.back() == ' ' ? "" : " ") + list;
+                break;
+            }
+            if (endLine == i) {
+                openers.emplace_back(s.keyCol, s.key);
+                size_t j = i + 1;
+                while (j < lines.size() && (blankLine(lines[j]) || yamlTrimEdges(lines[j])[0] == '#')) ++j;
+                if (j < lines.size() && yamlCountIndent(lines[j]) == s.keyCol && shapeOf(lines[j]).dashCol >= 0) ownCols.push_back(s.keyCol);
+            }
         } else if (YamlBlockHeader h = yamlParseBlockHeader(value); h.isBlock) {
             {
                 int q = 0;   // 블록 머리 줄(키 · 표지 · 주석) — 몸은 블록 글이라 보지 않는다(G6)
@@ -547,7 +657,10 @@ inline bool yamlLogicalLines(const std::vector<std::string>& lines, std::vector<
                     if (!blankLine(lines[j])) last = j;
                     ++j;
                 }
-                for (size_t k = i; k <= last; ++k) { out.push_back(lines[k]); lineOf.push_back((int)k + 1); }
+                for (size_t k = i; k <= last; ++k) {
+                    out.push_back(blankLine(lines[k]) ? lines[k] : pad + (k == i ? ln : lines[k]));
+                    lineOf.push_back((int)k + 1);
+                }
                 i = last;
                 continue;
             }
@@ -638,16 +751,17 @@ inline bool yamlLogicalLines(const std::vector<std::string>& lines, std::vector<
                 }
             }
         }
-        out.push_back(logical);
+        out.push_back(pad + logical);
         lineOf.push_back((int)i + 1);
         i = endLine;
     }
+    typeFirst(out, lineOf);
     return true;
 }
 
 // 글 전체판 — BOM · CR 을 떼고 논리 줄을 '\n' 으로 이은 글을 돌려준다
 inline bool yamlLogicalText(const std::string& raw, std::string& text, std::string& err,
-                            const std::vector<std::string>& keepBlockKeys = {}) {
+                            const std::vector<std::string>& keepBlockKeys = {}, const std::vector<std::string>& foldListKeys = {}) {
     std::vector<std::string> lines;
     {
         std::istringstream in(raw);
@@ -660,7 +774,7 @@ inline bool yamlLogicalText(const std::string& raw, std::string& text, std::stri
     }
     std::vector<std::string> out;
     std::vector<int> lineOf;
-    if (!yamlLogicalLines(lines, out, lineOf, err, keepBlockKeys)) return false;
+    if (!yamlLogicalLines(lines, out, lineOf, err, keepBlockKeys, true, foldListKeys)) return false;
     text.clear();
     for (const auto& l : out) { text += l; text += '\n'; }
     return true;
@@ -693,13 +807,13 @@ inline bool yamlScanTabIndent(const std::string& path, std::string& badLine) {
 // (보통은 앞선 yamlScanTabIndent 가 같은 까닭으로 먼저 멈춘다 — 앞선 검사가 없는 op · 되감을 수 없는 입력(파이프)만 여기서 걸린다).
 class YamlIn : public std::istringstream {
 public:
-    explicit YamlIn(const std::string& path, const std::vector<std::string>& keepBlockKeys = {}) {
+    explicit YamlIn(const std::string& path, const std::vector<std::string>& keepBlockKeys = {}, const std::vector<std::string>& foldListKeys = {}) {
         std::ifstream f(path, std::ios::binary);
         if (!f.is_open()) return;
         std::stringstream buf;
         buf << f.rdbuf();
         std::string text;
-        if (!yamlLogicalText(buf.str(), text, err_, keepBlockKeys)) return;
+        if (!yamlLogicalText(buf.str(), text, err_, keepBlockKeys, foldListKeys)) return;
         str(text);
         open_ = true;
     }

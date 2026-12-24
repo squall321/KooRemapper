@@ -363,7 +363,7 @@ int runWrap(const std::string& yamlFile, ConsoleOutput& console) {
 
     WrapOperation op;
 
-    KooRemapper::YamlIn f(yamlFile);   // 논리 줄 — 여러 줄 값을 이어 읽는다(2026-12-04)
+    KooRemapper::YamlIn f(yamlFile, {}, {"target_pid", "center"});   // 논리 줄 — 여러 줄 값과 여러 줄 목록을 한 줄로 읽는다
     if (!f.is_open()) { console.error(f.error().empty() ? std::string("Cannot open: " + yamlFile) : f.error()); return 1; }
     KooRemapper::yamlSkipBOM(f);   // 윈도우 편집기가 붙인 BOM 이 첫 키를 망가뜨렸다
     auto keyGuard = standaloneKeys("wrap", {"target_pid", "axis", "tension", "center"});
@@ -1266,7 +1266,7 @@ int runIga(const std::string& yamlFile, ConsoleOutput& console) {
     y.resolveFiles(yamlFile);
     if (rejectMultiOperation(yamlFile, "iga", console)) return 1;
 
-    KooRemapper::YamlIn f(yamlFile);   // 논리 줄 — 여러 줄 값을 이어 읽는다(2026-12-04)
+    KooRemapper::YamlIn f(yamlFile, {}, {"targets/target_pids"});   // 논리 줄 — 여러 줄 값과 여러 줄 목록을 한 줄로 읽는다
     if (!f.is_open()) { console.error(f.error().empty() ? std::string("Cannot open: " + yamlFile) : f.error()); return 1; }
     KooRemapper::yamlSkipBOM(f);   // 윈도우 편집기가 붙인 BOM 이 첫 키를 망가뜨렸다
 
@@ -1653,7 +1653,7 @@ int runOffset(const std::string& yamlFile, ConsoleOutput& console) {
         if      (key == "source_pid") { op.sourcePid = yamlInt("source_pid", val); sawSourcePid = true; }
         else if (readTargetPid(key, val, pick, pidBlock, ln, tr)) {}
         else if (key == "material_cards" && val.empty()) { inMatCardsList = true; sawMatCardsKey = true; matCardsKeyIndent = y.keyIndent(tr, indent); }
-        else if (key == "offset_direction") op.offsetDirection = val;
+        else if (key == "offset_direction") { if (!val.empty()) op.offsetDirection = val; }   // 비우면 안 적은 것(+normal)
         else if (key == "thickness") { op.thickness = yamlReal("thickness", val); }
         else if (key == "thickness_formula") op.thicknessFormula = val;
         else if (key == "num_layers") { op.numLayers = yamlInt("num_layers", val); }

@@ -11,10 +11,10 @@
 덱 — examples/cnrb2solid/bolt_simple.k(셸 판 PID 1 · 구멍 고리 CNRB 하나).
 
 무엇을 보나.
-  N-1 ★bend(deform) → cnrb2solid — 한 번에 · 두 걸음의 요소(키워드 · PID · 코너 자리) · 쓰인 절점 자리가 같다
-  N-2 bend(stress — 절점을 옮기지 않는다) → cnrb2solid — 산출의 *NODE · *ELEMENT_SOLID 가 cnrb2solid 만 돌린 것과 같다(옮긴 절점이 없으면 그대로)
+  N-1 ★warpage(deform) → cnrb2solid — 한 번에 · 두 걸음의 요소(키워드 · PID · 코너 자리) · 쓰인 절점 자리가 같다
+  N-2 warpage(prestress — 절점을 옮기지 않는다) → cnrb2solid — 산출의 *NODE · *ELEMENT_SOLID 가 cnrb2solid 만 돌린 것과 같다(옮긴 절점이 없으면 그대로)
   N-3 assemble 의 cnrb2solid 만 = 단독 cnrb2solid(*NODE · *ELEMENT_SOLID 바이트 같다)
-  시작 판(3c451cd4)에서 빨강 — N-1.
+  시작 판(3c451cd4)에서 빨강 — N-1. 앞 op 은 처음에 bend 였다 — bend 가 셸 파트를 받지 않게 되어(2026-12-23) 같은 규칙을 쓰는 warpage 로 바꿨다.
 
 usage: test_cnrb2solid_moved_nodes.py <KooRemapper 바이너리>
 """
@@ -71,7 +71,8 @@ def block(text, kw):
 
 
 HDR = "material:\n  E: 210000.0\n  nu: 0.3\noperations:\n"
-BEND = "  - type: bend\n    target_pid: 1\n    plane: xy\n    mode: %s\n    source: formula\n    expression: \"0.02*x1*x1\"\n"
+WARP = "  - type: warpage\n    target_pid: 1\n    dat_file: w.dat\n    plane: xy\n    deflection_axis: \"+z\"\n    unit: mm\n    mode: %s\n"
+GRID = "".join(" ".join("%.4f" % (0.08 * i * i) for i in range(5)) + "\n" for _ in range(5))   # x 의 제곱으로 처진다
 CN = "  - type: cnrb2solid\n"
 
 
@@ -86,28 +87,30 @@ def main():
         for d in (dx, dy):
             os.makedirs(d)
             shutil.copy(DECK, os.path.join(d, "m.k"))
-        write(os.path.join(dx, "x.yaml"), "base_model: m.k\noutput: x\n" + HDR + BEND % "deform" + CN)
-        write(os.path.join(dy, "a.yaml"), "base_model: m.k\noutput: a\n" + HDR + BEND % "deform")
+            write(os.path.join(d, "w.dat"), GRID)
+        write(os.path.join(dx, "x.yaml"), "base_model: m.k\noutput: x\n" + HDR + WARP % "deform" + CN)
+        write(os.path.join(dy, "a.yaml"), "base_model: m.k\noutput: a\n" + HDR + WARP % "deform")
         write(os.path.join(dy, "y.yaml"), "base_model: a.k\noutput: y\n" + HDR + CN)
         rx, ox = run(binary, dx, "assemble", "x.yaml")
         ra, oa = run(binary, dy, "assemble", "a.yaml")
         ry, oy = run(binary, dy, "assemble", "y.yaml") if ra == 0 else (ra, oa)
         tx = open(os.path.join(dx, "x.k"), encoding="utf-8").read() if rx == 0 else ""
         ty = open(os.path.join(dy, "y.k"), encoding="utf-8").read() if ry == 0 else ""
-        check("N-1 ★bend(deform) → cnrb2solid — 한 번에 = 두 걸음(요소 · 쓰인 절점 자리)",
+        check("N-1 ★warpage(deform) → cnrb2solid — 한 번에 = 두 걸음(요소 · 쓰인 절점 자리)",
               rx == 0 and ry == 0 and "Converted 1 CNRB" in ox and sig(tx) == sig(ty) and MV.nodes_used(tx) == MV.nodes_used(ty),
               (rx, ry, len(block(tx, "*ELEMENT_SOLID")), len(block(ty, "*ELEMENT_SOLID")), ox[-300:]))
 
         d2 = os.path.join(root, "S")
         os.makedirs(d2)
         shutil.copy(DECK, os.path.join(d2, "m.k"))
-        write(os.path.join(d2, "s.yaml"), "base_model: m.k\noutput: s\n" + HDR + BEND % "stress" + CN)
+        write(os.path.join(d2, "w.dat"), GRID)
+        write(os.path.join(d2, "s.yaml"), "base_model: m.k\noutput: s\n" + HDR + WARP % "prestress" + CN)
         write(os.path.join(d2, "c.yaml"), "base_model: m.k\noutput: c\n" + HDR + CN)
         rs, os_ = run(binary, d2, "assemble", "s.yaml")
         rc, oc = run(binary, d2, "assemble", "c.yaml")
         ts = open(os.path.join(d2, "s.k"), encoding="utf-8").read() if rs == 0 else ""
         tc = open(os.path.join(d2, "c.k"), encoding="utf-8").read() if rc == 0 else ""
-        check("N-2 bend(stress) → cnrb2solid — *NODE · *ELEMENT_SOLID 가 cnrb2solid 만과 같다",
+        check("N-2 warpage(prestress) → cnrb2solid — *NODE · *ELEMENT_SOLID 가 cnrb2solid 만과 같다",
               rs == 0 and rc == 0 and block(ts, "*NODE") == block(tc, "*NODE") and block(ts, "*ELEMENT_SOLID") == block(tc, "*ELEMENT_SOLID") and
               block(tc, "*ELEMENT_SOLID"), (rs, rc, os_[-300:]))
 

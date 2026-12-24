@@ -70,6 +70,15 @@ std::string materialName(const std::string& keyword) {
     return best ? std::string("*MAT_") + best->name + keyword.substr(5 + len) : keyword;
 }
 
+bool elasticCells(const std::string& name, int& ro, int& e, int& pr) {
+    const MaterialForm* f = formOf(name);
+    if (!f || !f->ro || !f->e || !f->pr) return false;
+    ro = f->ro;
+    e = f->e;
+    pr = f->pr;
+    return true;
+}
+
 bool fluidMaterial(const std::string& name) {
     for (const char* k : {"*MAT_NULL", "*MAT_HIGH_EXPLOSIVE_BURN", "*MAT_VACUUM", "*MAT_GAS_MIXTURE"}) if (name == k) return true;
     return name.rfind("*MAT_ALE_", 0) == 0;

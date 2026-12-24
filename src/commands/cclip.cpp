@@ -246,7 +246,7 @@ void cc_applyCalibKey(CcCalib& c, const std::string& k, const std::string& v) {
 // ---------------------------------------------------------------------------
 
 bool parseCclipYaml(const std::string& yamlFile, CcConfig& cfg, ConsoleOutput& console) {
-    KooRemapper::YamlIn f(yamlFile);   // 논리 줄 — 여러 줄 값을 이어 읽는다(2026-12-04)
+    KooRemapper::YamlIn f(yamlFile, {}, {"keywords"});   // 논리 줄 — 여러 줄 값과 여러 줄 목록을 한 줄로 읽는다
     if (!f.is_open()) { console.error(f.error().empty() ? std::string("Cannot open: " + yamlFile) : f.error()); return false; }
     KooRemapper::yamlSkipBOM(f);   // 윈도우 편집기가 붙인 BOM 이 첫 키를 망가뜨렸다
 
@@ -906,7 +906,7 @@ void cc_writeMatElastic(std::ostream& out, int mid, double rho, double E, double
     char buf[128];
     out << "*MAT_ELASTIC_TITLE\n" << name << "\n"
         << "$#   mid        ro         e        pr\n";
-    snprintf(buf, sizeof(buf), "%10d%10s%10.1f%10.4f\n", mid, bat::sciField(rho).c_str(), E, nu);
+    snprintf(buf, sizeof(buf), "%10d%10s%s%s\n", mid, bat::sciField(rho).c_str(), kw_realKeep(E, "%10.1f").c_str(), kw_realKeep(nu, "%10.4f").c_str());
     out << buf;
 }
 

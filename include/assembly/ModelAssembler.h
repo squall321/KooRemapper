@@ -45,7 +45,10 @@ public:
                        warnedExtrapolation_(false), deflSign_(1.0) {}
 
     // 리더가 요소를 잃은 덱(DF-14)은 거짓 · errorMessage_. ownEidCheck — 겹친 요소 번호를 부르는 쪽이 제 글로 거절한다(이월 적용의 `eid_collision`)
-    bool loadBaseModel(const std::string& filename, bool ownEidCheck = false);
+    //   stripFirst — 맨 앞 처리가 strip 이라 그 판정을 부르는 쪽이 strip 뒤에 한다(readerLossRefused)
+    bool loadBaseModel(const std::string& filename, bool ownEidCheck = false, bool stripFirst = false);
+    // 지금 메시가 리더가 잃은 요소를 안고 있나 — 참이면 errorMessage_. what 은 글머리(「입력 덱의」 · 「strip 뒤에 남은 덱의」)
+    bool readerLossRefused(const std::string& what);
     // ★`flatten_includes: true`(2026-10-17 · 사용자 결정) — 두 로더가 인클루드 닫힘을 **홀로 서는 한 덱**으로 펼쳐 읽는다
     //   (`include_closure::inlined`). 고친 덱도 한 파일로 나간다. 로드 **전에** 정한다.
     void setFlattenIncludes(bool on) { flattenIncludes_ = on; }
@@ -72,11 +75,34 @@ public:
     bool partsPresent(const std::vector<int>& pids, const std::string& opName, bool refOnly = false);
     // 같은 규칙을 단독 명령에서 — 조립기를 거치지 않는 squeeze · contact · optimize · tetremesh · ale · merge · map 이 쓴다. 없는 번호(0 이하 포함)가 있으면 멈출
     //   까닭 글, 다 있으면 빈 글. mesh 는 그 명령이 이미 읽은 메시(없으면 필요할 때만 읽는다)
+    // 파트의 재질 값(E · nu · SIGY) — 같은 실행의 앞 단계가 더한 블록(added) · 주 덱 · 인클루드의 *PART 와 *MAT 에서 이 차례로 찾는다. 값은 리더가 읽는 다섯
+    //   종류와, elasticCard 면 카드 1 의 E · PR 자리가 *MAT_ELASTIC 과 같은 003 · 017 까지다(E · nu 만 · SIGY 는 싣지 않는다). 못 찾은 파트는 돌려주는
+    //   표에 없고 why 에 까닭이 있다(2026-12-23). uncounted 를 주면 정의는 있고 우리가 응력을 세지 않는 종류(고무 · 폼 · NULL · 접착 … · *PART_COMPOSITE)의
+    //   파트는 why 대신 거기에 「MID n(키워드)」 로 담는다(2026-12-24)
+    static std::map<int, MaterialData> partMaterialsIn(const std::vector<std::string>& mainLines, const include_closure::Closure& incl,
+                                                       const std::vector<std::string>& added, const std::set<int>& pids, std::map<int, std::string>& why,
+                                                       bool elasticCard = true, std::map<int, std::string>* uncounted = nullptr);
+    // 같은 것을 덱 파일에서 — 조립기를 거치지 않는 단독 squeeze · prestress 가 쓴다. anyMat — 덱에도 인클루드에도 *MAT 가 하나라도 있나(못 읽은 인클루드가
+    //   있으면 있다고 본다)
+    static std::map<int, MaterialData> partMaterialsOf(const std::string& deckFile, const std::set<int>& pids, std::map<int, std::string>& why, bool& anyMat,
+                                                       std::map<int, std::string>* uncounted = nullptr);
+    // why(위)를 op 의 오류 글로 — 「<op>: 초기 응력을 셀 재질을 찾지 못했다 — …」. how — E · nu 를 주는 길(비면 맨 위 `material:`)
+    static std::string noMaterialText(const std::string& opName, const std::map<int, std::string>& why, const std::string& how = "");
     static std::string missingPartsWhy(const std::string& opName, const std::vector<int>& pids, const std::string& modelPath, const Mesh* mesh,
                                        bool refOnly = false);
     // ★한 실행의 잇기(사용자 결정 F2-2 · 2026-12-05) — assemble 실행기가 처리 하나가 끝날 때마다 부른다. 그 처리가 더한 요소(솔리드 · 셸)와 차수를
     //   바꾼 주 덱 요소에 처리 이름을 단다 — 뒤 처리가 그 요소를 읽지 못하면 chainRefused 가 그 이름으로 거절한다
-    void noteOpFinished(const std::string& label);
+    //   settleNodes — 옮긴 주 덱 절점의 자리를 baseMesh_ 에도 적는다(뒤 처리가 메시로 자리를 읽어도 두 걸음과 같다 · 2026-12-23). deck_variants 는 baseMesh_
+    //   를 옮기기 전 기준으로 쓰므로 끈다
+    void noteOpFinished(const std::string& label, bool settleNodes = true);
+    // assemble 실행기가 처리마다 앞에서 부른다 — no 는 「Operation n/N」 의 그 번호. 앞 처리들이 지운 요소에 지운 단계를 적어 둔다(아래 resultsOnRemovedElements
+    //   의 글이 쓴다 · 처리가 하나면 하는 일이 없다)
+    void beginStep(int no, const std::string& label);
+    // ★지금 끝난 처리(opName)가 지운 요소에 앞 처리의 초기 응력이 있으면 errorMessage_ · true(rc 1 — 2026-12-23). 두 걸음이면 뒤 걸음이 그 응력 카드를
+    //   보고 멈추는데 한 번에 돌리면 결과가 덱 줄이 아니라 accumulatedResults_ 에 있어 없는 요소를 가리키는 dynain 을 냈다. 응력을 자식에게 나눠 주지는 않는다.
+    //   앞 처리가 이미 지운 요소에 이 처리가 응력을 낸 것(formstrain)도 같다 — 글은 지운 단계를 댄다
+    //   warnOnly — 그 처리가 pid_refs: warn(restack · merge)이면 두 걸음과 같게 [WARN] 만 내고 false
+    bool resultsOnRemovedElements(const std::string& opName, bool warnOnly);
     // 단독 op 이 쓰기 전에 제 이름을 단다 — 옮기는 op 관문(B3 · includeMovesRefused)이 noteOpFinished 가 이름 붙이지 않은 옮김을 이 이름으로 말한다
     void setOpLabel(const std::string& label) { opLabel_ = label; }
     // flatten_includes 키가 없는 단독 op(stackwrap) — B3 · B2 글 꼬리를 「닫힘을 펼친 한 파일을 주십시오(strip 의 flatten_includes: true 로 펼친다)」 로(12차 RD C3)
@@ -170,7 +196,10 @@ public:
     //   고쳐 쓰므로 옮기지 못한다) 옮긴 절점이 주 덱과 인클루드(또는 인클루드 둘)에 겹치면 errorMessage_ 와 참
     bool includeMovesRefused();
     // 파트들의 섹션 ELFORM 을 정한다(kind 0 = *SECTION_SOLID · 1 = *SECTION_SHELL · 2 = *SECTION_TSHELL) — convert 네 종류 · elform 이 같이 쓴다
-    bool setPartsSectionElform(const std::set<int>& pids, int kind, int elform, const std::string& opName);
+    //   ★고쳐 쓸 수 없는 섹션이면 rc 1(2026-12-23) — *PART · 섹션이 인클루드에만 있거나(파일 이름 · 두 길) 옵션 섹션 · *PART_COMPOSITE 라 ELFORM 을 못
+    //   바꾸면 요소만 올라간 덱이 된다. 덱 어디에도 그 카드가 없는 조각 덱은 [WARN]. said — 바꾼 섹션이 있으면 「, ELFORM -> N」(없으면 빈 글)
+    bool setPartsSectionElform(const std::set<int>& pids, int kind, int elform, const std::string& opName, std::string* said = nullptr);
+    std::map<int, std::string> includePartFiles() const;   // *PART 카드가 인클루드에 있는 PID → 그 파일
     // ★G2(사용자 결정 2026-12-06) — 대상 파트 가운데 대상 밖 파트와 섹션을 나눠 쓰는 것을 새 SECID(인클루드까지 본 가장 큰 번호 다음 · 원 SECID
     //   차례)로 옮긴다. copyBlock 이면 원 묶음(키워드 · 제목 · 나머지 칸 그대로 · SECID 만 새 번호)을 사본으로 짓는다(disconnect full 은 PERI 를
     //   따로 짓는다). 그 섹션을 쓰는 파트가 모두 대상이면 그대로. 사본 · 파트 카드를 못 지으면 errorMessage_ · false
@@ -182,6 +211,8 @@ public:
     // ★같은 실행의 앞 op 이 지은 새 파트(주 덱 *PART 에 없다 — 그 *PART · 섹션은 덧붙인 블록 addedKeywordBlocks_ 에 있다)의 SECID — 덧붙인 블록의
     //   *PART 묶음이 정한 PID → SECID(R4 · R7 · 2026-12-12). setAddedPartSection 은 그 *PART 카드의 SECID 칸을 newSec 으로 고쳐 쓴다(못 찾으면 false)
     std::map<int, int> addedPartSections() const;
+    // 응력을 셀 파트마다의 재질 — 맨 위 material: 이 있으면(E > 0 · 0 < nu < 0.5) 모두 그것, 없으면 파트의 재질. 하나라도 못 찾으면 까닭 글로 false
+    bool stressMaterials(const std::string& opName, const std::set<int>& pids, double E, double nu, std::map<int, MaterialData>& out);
     bool setAddedPartSection(int pid, int newSec);
     // 같은 규칙의 재질 축 — 대상 MID 가 인클루드에만 정의돼 있으면 멈춘다(matdb · matswap).
     bool materialsReachable(const std::vector<int>& mids, const std::string& opName);
@@ -379,6 +410,8 @@ public:
     // **묶음만** 지우기(블록이 비면 블록째 · 줄 수를 모르는 묶음은 두고 kept 를 올린다 — 지운 묶음 수). 단독 matswap · cclip · ale 도 쓴다
     static int sectionIdTop(const std::vector<std::string>& lines);
     static int hourglassIdTop(const std::vector<std::string>& lines);
+    // 가장 큰 곡선 번호 — 곡선 · 표 · 함수(`*DEFINE_CURVE*` · `_TABLE*` · `_FUNCTION*`)는 번호를 나눈다(Vol_I 17-98)
+    static int curveIdTop(const std::vector<std::string>& lines);
     static int removeSectionSets(std::vector<std::string>& lines, int secid, int& kept);
     static int removeHourglassSets(std::vector<std::string>& lines, int hgid, int& kept);
     // 같은 묶음 셈으로 SECID 마다 정의한 묶음의 Card 1 줄 전부(나온 차례) — 둘 이상이면 두 번 정의됐다(StepForge 권고 D-681 · 이월 적용 ·
@@ -489,6 +522,11 @@ private:
 
     // Dynain accumulation
     std::vector<ElementResult> accumulatedResults_;
+    std::vector<std::pair<size_t, std::string>> resultsBy_;   // (그 처리가 끝난 때의 결과 수, 처리 이름) — 결과를 낸 처리(noteOpFinished)
+    std::set<int> resultsLeft_;                               // pid_refs: warn 으로 말하고 둔 결과의 지운 요소 — 뒤 처리의 이름으로 다시 말하지 않는다
+    std::vector<std::string> steps_;                          // 단계의 이름(「2 단계 restack」) — 끝이 지금 단계(beginStep)
+    std::unordered_map<int, size_t> removedBy_;               // 지운 요소 EID → steps_ 자리(지금 단계가 지운 것은 없다)
+    size_t removedSeen_ = 0;                                  // 위를 적은 때의 removedElementIds_ 크기
 
     // ID management
     int maxNodeId_;
@@ -615,8 +653,15 @@ private:
     std::set<int> refinedTetPids_;
     // ★응집 솔리드(*SECTION_SOLID ELFORM ±19 ~ ±22)를 면 방향으로만 쪼갠 부모(2026-12-23 · 사용자 결정 「면 방향으로만 나눈다」)
     std::set<int> refinedLayers_;
+    // 파트 → 섹션의 ELFORM(shell 이면 *SECTION_SHELL · 아니면 *SECTION_SOLID — 같은 실행의 elform · 덧붙인 블록 · 인클루드까지). 섹션을 못 읽었는데
+    //   (없음 · 매개변수) 재질이 *MAT_COHESIVE_* 인 파트는 cohesiveMat 에
+    std::map<int, int> partElforms(const std::set<int>& pids, bool shell, std::vector<int>& cohesiveMat) const;
     // pids 가운데 응집 솔리드 파트 — 섹션을 못 읽으면(없음 · 매개변수) *MAT_COHESIVE_* 재질로 알고 그 PID 를 byMaterial 에 담는다
     std::set<int> cohesiveParts(const std::set<int>& pids, std::vector<int>& byMaterial) const;
+    // ★2차 꼴이 없는 요소식의 파트(응집 · ALE · 음향 · 2차원 셸 · 사용자 정의 · 2026-12-23) — 짚어 적었으면(named) errorMessage_ · true, 모든 파트면 그 파트와
+    //   까닭을 keep 에 담는다(그대로 둔다). target 은 줄 ELFORM(2차원 8 절점 55 는 2차원 파트에 준다). convert · elform 이 같이 쓴다
+    bool firstOrderOnlyRefused(const std::string& who, const std::set<int>& pids, bool named, bool shell, int target, std::map<int, std::string>& keep);
+    void warnLooseMidNodes(const std::string& who, const std::map<int, std::string>& keep);   // 그대로 둔 파트와 맞닿은 면의 새 중간절점 수
     // ★쪼갠 요소의 면을 절점으로 적은 세그먼트(*SET_SEGMENT · *LOAD_SEGMENT …)를 자식 면으로(2026-12-23 · 사용자 결정 「면도 같이 나눈다」 · 규칙은
     //   refinesegs::split) — applyNewNodeRefs 처럼 처리가 끝날 때(단독 op 은 쓰기 앞) 부른다. 주 덱 · 덧붙인 블록만 고치고 말은 warnRefineResult 가 낸다
     void applyRefineSegments();
@@ -981,6 +1026,10 @@ struct ElementCardView {
 };
 void forEachElementCard(const std::vector<std::string>& lines, const std::function<void(const ElementCardView&)>& onCard,
                         const std::function<void(size_t, const std::string&)>& onOpaque = {});
+
+// PID → 그 파트 솔리드의 절점 수(섹션 ELFORM 이 20 · 27 … 절점일 때만) — 옵션 없는 `*ELEMENT_SOLID` 의 2차 카드가 몇 줄인지는 이것이 정한다(위 걸음과
+// 같은 표 · 스스로 카드를 가르는 단독 merge 가 `elementCardSpan` 에 준다)
+std::map<int, int> partSolidNodeCounts(const std::vector<std::string>& lines);
 
 // ★절점 · 요소 번호를 두 번 정의했나(2026-11-08 · 사용자 결정) — 부르는 쪽이 합친 줄(주 덱 + 인클루드 닫힘)을 **같은 종류끼리** 본다.
 //   리더(`KFileReader` → `Mesh::addNode` · `addElement` 의 `map[id] =`)는 같은 번호를 뒤 정의로 덮어 앞 정의를 **말없이** 잃는다 —

@@ -259,7 +259,7 @@ async def _reinspect_includers(db: AsyncSession, session: Session, new_filename:
     return redone
 
 
-def _pulled_in(files, root: str) -> set[str]:
+def pulled_in(files, root: str) -> set[str]:
     """덱 root 와, 그 덱이 인클루드로(여러 겹이어도) 끌어오는 세션 파일의 이름. 맞춤 — root 의 폴더에서 적힌 길(바이너리가 찾는 차례) → 세션의 길 → 이름."""
     by_name = {f.filename: f for f in files}
     folder = root.rpartition("/")[0]
@@ -288,7 +288,7 @@ async def include_status(db: AsyncSession, session_id: str, root: str | None = N
     끌어오는 파일만 본다.
     """
     files = await list_files(db, session_id)
-    scope = None if root is None else _pulled_in(files, root)
+    scope = None if root is None else pulled_in(files, root)
     have = {f.filename for f in files}
     # 하위 경로 없이 올라온 것도 이름으로 맞춰 본다(옛 세션은 평탄화돼 있다)
     have_basenames = {f.filename.rsplit("/", 1)[-1] for f in files}

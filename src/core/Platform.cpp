@@ -8,6 +8,8 @@
 #ifdef PLATFORM_WINDOWS
     #include <windows.h>
     #include <direct.h>
+    #include <io.h>
+    #include <stdio.h>
     #define getcwd _getcwd
 #else
     #include <unistd.h>
@@ -106,6 +108,14 @@ bool enableAnsiColors() {
 #else
     // Unix-like systems support ANSI by default if connected to a terminal
     return isatty(STDOUT_FILENO) != 0;
+#endif
+}
+
+bool stdinIsTerminal() {
+#ifdef PLATFORM_WINDOWS
+    return _isatty(_fileno(stdin)) != 0;
+#else
+    return isatty(STDIN_FILENO) != 0;
 #endif
 }
 

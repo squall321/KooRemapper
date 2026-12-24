@@ -121,7 +121,7 @@ def sets(path):
 
 
 OPS = {"load": "loads:\n  - part: %s\n    mode: force\n    value: 8.0\n    direction: [%s]\n",
-       "boundary": "boundaries:\n  - part: %s\n    dof: fixed\n    direction: [%s]\n",
+       "boundary": "boundaries:\n  - part: %s\n    dof: all\n    direction: [%s]\n",
        "rbe": "rbe:\n  - part: %s\n    type: rbe2\n    mode: spider\n    select: direction\n    direction: [%s]\n"}
 SAID = "나뉘어 있어 둘을 모아 겉면을 정했다"
 

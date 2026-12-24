@@ -5,6 +5,7 @@
 #include "assembly/ModelAssembler.h"   // 섹션 · 모래시계 번호를 쌓인 묶음까지(조립기와 같은 가르기)
 #include "parser/MaterialIds.h"   // 재질 번호 공용 훑기(열 재질 · 덧붙임 카드 · 쌓인 묶음 — 2026-11-08)
 #include "parser/IncludeClosure.h" // FlatDeck · partFile — flatten_includes(2026-10-17)
+#include "parser/KFileReader.h"   // 2차 요소가 든 파트인지(2026-12-23)
 #include "ale.h"
 #include "kw_util.h"
 #include "cli/ConsoleOutput.h"
@@ -401,16 +402,16 @@ static std::string ale_generateCLIS(const std::vector<int>& fsiPids,
             char buf[1024]; int n = 0;
             n += snprintf(buf+n, sizeof(buf)-n,
                 "*CONSTRAINED_LAGRANGE_IN_SOLID\n"
-                "$    SLAVE    MASTER     SSTYP    MSTYP    NQUAD    CTYPE    DIREC     MCOUP\n"
+                "$  LSTRSID    ALESID  LSTRSTYP   ALESTYP     NQUAD     CTYPE     DIREC     MCOUP\n"
                 "%10d%10d         1         1%10d%10d%10d         0\n",
                 fpid, apid, nquad, ctype, direc);
             n += snprintf(buf+n, sizeof(buf)-n,
-                "$      MC      NORM  NORMTYP     DAMP        K     HMIN     HMAX     PFAC\n"
-                "         0  0.000000         0  0.000000  0.000000  0.000000  0.000000%10.6f\n",
-                pfac);
+                "$    START       END      PFAC      FRIC    FRCMIN      NORM   NORMTYP      DAMP\n"
+                "       0.0       0.0%s       0.0       0.0         0         0       0.0\n",
+                kw_realKeep(pfac, "%10.6f").c_str());   // 예전엔 pfac 가 여덟째 칸(DAMP)에 들어갔다(2026-12-23)
             n += snprintf(buf+n, sizeof(buf)-n,
-                "$   ILEAK    PLEAK  LCIDPOR     NVENT   IBLOCK\n"
-                "         0  0.000000         0         0         0\n");
+                "$        K      HMIN      HMAX     ILEAK     PLEAK   LCIDPOR     NVENT    IBLOCK\n"
+                "       0.0       0.0       0.0         0       0.0         0         0         0\n");
             s += std::string(buf, n);
         }
     }
@@ -422,8 +423,8 @@ static std::string ale_generateDetonation(int pid, double x, double y, double z,
     n += snprintf(buf+n, sizeof(buf)-n,
         "*INITIAL_DETONATION\n"
         "$      PID         X         Y         Z        LT\n"
-        "%10d%10.4f%10.4f%10.4f%10.4f\n",
-        pid, x, y, z, lt);
+        "%10d%s%s%s%s\n",
+        pid, kw_realKeep(x, "%10.4f").c_str(), kw_realKeep(y, "%10.4f").c_str(), kw_realKeep(z, "%10.4f").c_str(), kw_realKeep(lt, "%10.4f").c_str());
     return std::string(buf, n);
 }
 
@@ -716,6 +717,31 @@ int runAle(const std::string& yamlFile, ConsoleOutput& console) {
             console.error("[ale] ELFORM 을 바꿀 *SECTION_SOLID 를 찾지 못한 파트 — " + bad + ". ALE 는 솔리드 섹션에만 걸린다 — " +
                           (inInclude ? "인클루드 안의 섹션은 `flatten_includes: true` 로 펼쳐 고친다" : "셸 · 두께 셸 파트는 ale_parts 에서 빼고, 솔리드 파트면 *SECTION_SOLID 를 더하십시오") +
                           ". 출력 파일을 쓰지 않았습니다");
+            return 1;
+        }
+    }
+    {   // ★2차 솔리드의 파트면 멈춘다(2026-12-23) — ELFORM 만 바꾸고 카드는 고치지 않아, 예전엔 8 절점 요소식 아래 20 · 10 절점 카드가 남은 덱을 rc 0 으로 냈다
+        std::map<std::pair<int, std::string>, std::pair<size_t, int>> second;   // (PID, 어떤 요소인가) → 수 · 첫 EID
+        bool option = false;
+        const KooRemapper::Mesh mesh = KooRemapper::KFileReader().readFileWithIncludes(modelPath);
+        for (const auto& [eid, e] : mesh.getElements()) {
+            if (!alePidSet.count(e.partId)) continue;
+            const auto* all = mesh.allNodesOf(eid);
+            const auto* v = mesh.variantOf(eid);
+            const std::string kw = v ? mesh.variantKeywords[static_cast<size_t>(v->kw)] : std::string();
+            const bool grows = v && KooRemapper::parseElementKeyword(kw).conversion;   // LS-DYNA 가 읽으며 2차로 올리는 카드
+            if (!all && !grows) continue;
+            option = option || grows;
+            auto& [n, first] = second[{e.partId, grows ? kw : std::to_string(all->size()) + " 절점"}];
+            if (n++ == 0 || eid < first) first = eid;
+        }
+        std::string bad;
+        for (const auto& [k, v] : second)
+            bad += (bad.empty() ? "PID " : " · PID ") + std::to_string(k.first) + "(" + k.second + " " + std::to_string(v.first) + " 개 · 첫 EID " + std::to_string(v.second) + ")";
+        if (!bad.empty()) {
+            console.error("[ale] ALE 요소식(ELFORM " + std::to_string(elform) + ")은 1차 솔리드의 것인데 ale_parts 의 파트에 2차 요소가 있다 — " + bad +
+                          ". 요소식만 바꾸면 2차 카드가 남아 덱이 깨진다 — 먼저 elform 으로 1차로 내린 덱(육면체 target_elform: 1 · 사면체 target_elform: 10)에 ale 을 돌리십시오" +
+                          (option ? ". 변환 옵션(_H8TOH20 · _TET4TOTET10 …)은 그 키워드에서 옵션을 떼십시오" : "") + ". 출력 파일을 쓰지 않았습니다");
             return 1;
         }
     }

@@ -7,23 +7,25 @@
 # 동작:
 #   - 노드 이동 없음 (기하 형상 유지)
 #   - *MAT_ADD_THERMAL_EXPANSION (CTE = swelling값) 삽입
-#   - *INITIAL_TEMPERATURE_NODE (T=1.0) 삽입
-#   - LS-DYNA가 ΔT=1 × CTE = swelling만큼 열변형 적용
+#   - *LOAD_THERMAL_VARIABLE_NODE 로 온도를 0 에서 1 로 올린다 — 시간은 swelling_time, 없으면 덱의 해석 끝 시간
+#   - LS-DYNA가 ΔT=1 × CTE = swelling만큼 축마다 늘린다
 #
 # 제약:
-#   - K-파일에 해당 파트의 *MAT_* 카드 필수
-#     (MID를 *PART에서 읽어 *MAT_ADD_THERMAL_EXPANSION에 연결)
+#   - LS-DYNA 해석에는 해당 파트의 *MAT_* 카드가 있어야 한다
+#     (*MAT_ADD_THERMAL_EXPANSION 은 첫 칸의 PID 로 그 파트에 걸린다)
 #   - swelling과 eps_x/y/z는 같은 파트에 동시 사용 불가
 #
 # 출력:
-#   output_sw.k      원본 메시 + *MAT_ADD_THERMAL_EXPANSION + *INITIAL_TEMPERATURE_NODE
+#   output_sw.k      원본 메시 + *MAT_ADD_THERMAL_EXPANSION + *LOAD_THERMAL_VARIABLE_NODE
 
 parts:
   - pid: 1
-    swelling: 0.03    # 3% 등방 팽윤 (부피 팽창)
+    swelling: 0.03    # 축마다 3 % 팽윤 (부피로는 약 9.3 %)
 
   - pid: 2
-    swelling: 0.05    # 5% 팽윤
+    swelling: 0.05    # 축마다 5 % 팽윤
+
+swelling_time: 1.0    # 온도를 0 에서 1 로 올리는 시간 — 빼면 덱의 해석 끝 시간(*CONTROL_TERMINATION)
 
 # material: 섹션은 swelling에 사용되지 않음
-# K-파일의 *MAT_* 카드가 반드시 필요
+# LS-DYNA 해석에는 K-파일의 *MAT_* 카드가 필요

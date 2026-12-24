@@ -16,6 +16,8 @@ SURFA 를 0 으로 읽고, SURFATYP 2(파트 세트)의 번호를 세그먼트 �
   B. contact_id — CID 가 먼저 · 없으면 차례 · 없는 번호 · tied 가 아닌 접촉 · 없는 세트는 rc 1
   C. 제목의 PID 번호는 전체가 맞아야 한다(PID1 과 PID10) · 접촉이 없으면 경고 뒤 겉면
   D. assemble — 같은 실행의 contact create 뒤 load
+  F. 압력의 부호(2026-12-23) — 접촉의 세그먼트를 안쪽으로 감아 적은 덱에서도 압력 10 의 합이 -10 이다. 예전엔 감김을 그대로 옮겨 +10(당기는 쪽)이었다.
+     셸은 감김을 그대로 둔다(어느 쪽이 바깥인지 정할 수 없다)
   E. 제 파트 쪽만 — 압력 · 힘의 합(Fz)을 산출에서 센다 · 반대 파트 · 같은 면은 한 번 · 절점을 나눠 쓰는 경계 · 요소 면이 아닌 세그먼트 · 파트의 면이 없으면 rc 1
 
 usage: test_load_tied_select.py <KooRemapper 바이너리>
@@ -238,7 +240,7 @@ def fz(path):
     n, total = 0, 0.0
     for s, sf in loads:
         for q in sets[s]:
-            p = [xyz[i] for i in q]
+            p = [xyz[i or q[2]] for i in q]
             a, b = [p[2][k] - p[0][k] for k in (0, 1)], [p[3][k] - p[1][k] for k in (0, 1)]
             total -= sf * (a[0] * b[1] - a[1] * b[0]) / 2
             n += 1
@@ -297,6 +299,82 @@ def sec_e(d):
     check("E 다른 파트의 옆면은 절점이 다 제 것이어도 고르지 않는다 — rc 1", rc == 1 and not ex and "세그먼트 세트 45 에 파트 1 의 면이 없다" in out, (rc, got, out[-300:]))
 
 
+def sec_f(d):
+    print("[F 압력의 부호 — 바깥 법선]")
+    f = Form("std")
+    IN1, OUT1 = (5, 8, 7, 6), (5, 6, 7, 8)                              # 육면체 1 의 윗면을 안쪽 · 바깥으로 감은 것
+
+    def go(faces, body, part=1, other=((9, 12, 11, 10),), mesh=None, op="load"):
+        tail = ["*SET_SEGMENT", f.card(61)] + [f.card(*q) for q in faces] + ["*SET_SEGMENT", f.card(62)] + [f.card(*q) for q in other]
+        tail += ["*CONTACT_TIED_SURFACE_TO_SURFACE_ID", f.idcard(7, "AUTO_PID1_PID2"), f.card(61, 62, 0, 0), f.card("0.1"), f.card("1.0", "1.0")]
+        write(d, "m.k", (mesh or f.mesh()) + tail + ["*END"])
+        key = {"load": "loads", "boundary": "boundaries", "rbe": "rbe"}[op]
+        write(d, "a.yaml", ["model: m.k", "output: o.k", key + ":", "  - part: %d" % part] + ["    " + b for b in body])
+        p = os.path.join(d, "o.k")
+        if os.path.exists(p):
+            os.remove(p)
+        rc, out = run(d, op, "a.yaml")
+        txt = open(p, encoding="utf-8").read() if os.path.exists(p) else None
+        return rc, (fz(p) if rc == 0 and op == "load" else None), out, txt
+
+    P10 = ["select: tied", "mode: normal_pressure", "value: 10.0"]
+    for name, body in (("방향 없이", P10), ("direction +z", ["select: tied", "mode: pressure", "value: 10.0", "direction: [0, 0, 1]"]),
+                       ("총 힘 10", ["select: tied", "mode: force", "value: 10.0", "direction: [0, 0, 1]"])):
+        rc, got, out, t = go([IN1], body)
+        rc2, got2, out2, t2 = go([OUT1], body)
+        check("F 안쪽으로 감은 세그먼트 · %s — 합 -10(전엔 +10)" % name, rc == 0 and got == (1, -10.0, 10.0), (rc, got, out[-300:]))
+        check("F 바깥으로 감은 세그먼트 · %s — 합 -10 · 카드 그대로" % name, rc2 == 0 and got2 == (1, -10.0, 10.0) and t2.count(f.card(*OUT1)) == 3, (rc2, got2, out2[-300:]))
+        check("F 두 덱의 하중 세트 · %s — 같은 카드" % name, rc == rc2 == 0 and t.split("Load_PID")[1] == t2.split("Load_PID")[1], (rc, rc2))
+    rc, got, out, _ = go([IN1], P10, 2, [(9, 10, 11, 12)])
+    check("F 파트 2 의 아랫면(안쪽으로 감았다) — 합 +10", rc == 0 and got == (1, 10.0, 10.0), (rc, got, out[-300:]))
+    rc, got, out, _ = go([(5, 6, 7, 7), (5, 8, 7, 7)], P10)
+    check("F 세모 둘 가운데 하나만 거꾸로 — 면 2 · 합 -10(전엔 0)", rc == 0 and got == (2, -10.0, 10.0), (rc, got, out[-300:]))
+    rc, got, out, t = go([(5, 7, 6, 0), (5, 8, 7, 0)], P10)
+    zero = [l for l in t.split("Load_PID")[1].split("\n") if l[:1] == " "][1:3] if t else []
+    check("F 넷째 칸이 0 인 세모 둘을 거꾸로 — 면 2 · 합 -10 · 넷째 칸은 0 그대로", rc == 0 and got == (2, -10.0, 10.0) and
+          zero == [f.card(5, 6, 7, 0), f.card(5, 7, 8, 0)], (rc, got, zero, out[-300:]))
+    # 음의 야코비안(절점 차례가 뒤집힌) 육면체 — 바깥은 요소 중심에서 먼 쪽이다
+    flip = [l.replace("".join("%8d" % n for n in range(1, 9)), "".join("%8d" % n for n in (5, 6, 7, 8, 1, 2, 3, 4))) for l in f.mesh()]
+    rc, got, out, _ = go([IN1], P10, mesh=flip)
+    check("F 절점 차례가 뒤집힌 육면체 — 합 -10", rc == 0 and got == (1, -10.0, 10.0), (rc, got, out[-300:]))
+    # 셸 — 어느 쪽으로 감았든 적힌 그대로
+    sh = f.mesh()
+    at = sh.index("*PART")
+    shell = sh[:at] + ["*ELEMENT_SHELL", "".join("%8d" % v for v in (90, 20, 21, 22, 23, 24)), "*PART", "shell", f.g(20, 20, 1), "*SECTION_SHELL", f.g(20, 2), f.g("0.1", "0.1", "0.1", "0.1")] + sh[at:]
+    shell = [l.replace("AUTO_PID1_", "AUTO_PID20_") for l in shell]
+    for q, want in (((21, 22, 23, 24), -10.0), ((21, 24, 23, 22), 10.0)):
+        tail = ["*SET_SEGMENT", f.card(63), f.card(*q), "*CONTACT_TIED_SURFACE_TO_SURFACE_ID", f.idcard(7, "AUTO_PID20_PID2"), f.card(63, 42, 0, 0), f.card("0.1"), f.card("1.0", "1.0")]
+        write(d, "m.k", shell + tail + ["*END"])
+        write(d, "a.yaml", ["model: m.k", "output: o.k", "loads:", "  - part: 20"] + ["    " + b for b in P10])
+        rc, out = run(d, "load", "a.yaml")
+        check("F 셸 면은 적힌 감김 그대로(합 %+g)" % want, rc == 0 and fz(os.path.join(d, "o.k")) == (1, want, 10.0), (rc, out[-300:]))
+    # 안쪽 면 — 제 파트의 요소가 양쪽에 있으면 바깥이 없다. 적힌 그대로
+    two = [l.replace("%8d%8d%8d%8d%8d%8d" % (2, 2, 9, 10, 11, 12), "%8d%8d%8d%8d%8d%8d" % (2, 1, 5, 6, 7, 8)) for l in f.mesh()]
+    for q, want in ((OUT1, -10.0), (IN1, 10.0)):
+        rc, got, out, _ = go([q], P10, mesh=two)
+        check("F 제 파트의 요소가 양쪽에 있는 면은 적힌 감김 그대로(합 %+g)" % want, rc == 0 and got == (1, want, 10.0), (rc, got, out[-300:]))
+    # 요소가 주 덱과 인클루드에 나뉜 파트 — 그 면의 요소가 인클루드에 있어도 바깥을 안다
+    part = f.mesh()
+    at = part.index("*ELEMENT_SOLID") + 1
+    write(d, "i.k", ["*KEYWORD", "*ELEMENT_SOLID", part[at], "*END"])
+    part[at] = "".join("%8d" % v for v in (9, 1, 17, 18, 19, 20, 21, 22, 23, 24))
+    rc, got, out, _ = go([IN1], P10, mesh=part + ["*INCLUDE", "i.k"])
+    check("F 그 면의 요소가 인클루드에 있는 파트 — 합 -10", rc == 0 and got == (1, -10.0, 10.0) and "나뉘어 있어" in out, (rc, got, out[-300:]))
+    # assemble — 같은 실행의 contact create 가 낸 세그먼트
+    write(d, "m.k", f.mesh() + ["*END"])
+    for part, want in ((1, -10.0), (2, 10.0)):
+        write(d, "s.yaml", ["base_model: m.k", "output: s", "operations:", "  - type: contact", "    actions:", "      - action: create", "        contact_type: tied", "        mode: segment",
+                            "        slave: { pid: 1 }", "        master: { pid: 2 }", "        title: AUTO_PID1_PID2", "  - type: load", "    loads:", "      - part: %d" % part,
+                            "        mode: pressure", "        value: 10.0", "        direction: [0, 0, %d]" % (1 if part == 1 else -1), "        select: tied"])
+        rc, out = run(d, "assemble", "s.yaml")
+        got = fz(os.path.join(d, "s.k")) if rc == 0 else None
+        check("F assemble — contact 뒤 load · 파트 %d — 합 %+g" % (part, want), rc == 0 and got and got[1] == want, (rc, got, out[-400:]))
+    # 부호가 없는 op — select: tied 를 받지 않는다
+    for op, extra in (("boundary", ["dof: fixed"]), ("rbe", ["type: rbe2", "mode: spider"])):
+        rc, _, out, t = go([IN1], ["select: tied"] + extra, op=op)
+        check("F %s 의 select 에는 tied 가 없다 — rc 1 · 출력 없음" % op, rc == 1 and t is None and "tied" in out, (rc, out[-300:]))
+
+
 def main():
     global BIN
     if len(sys.argv) < 2:
@@ -305,7 +383,7 @@ def main():
     BIN = os.path.abspath(sys.argv[1])
     d = tempfile.mkdtemp(prefix="ldtied_")
     try:
-        for s in (sec_a, sec_b, sec_c, sec_d, sec_e):
+        for s in (sec_a, sec_b, sec_c, sec_d, sec_e, sec_f):
             s(d)
     finally:
         shutil.rmtree(d, ignore_errors=True)

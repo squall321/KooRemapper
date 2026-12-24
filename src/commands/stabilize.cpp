@@ -7,6 +7,7 @@
 #include "contact_helpers.h"
 #include "kw_util.h"
 #include "cli/ConsoleOutput.h"
+#include "core/Platform.h"   // stdinIsTerminal — 물을 사람이 있는지
 #include "util/MidNodeOrder.h"   // 옛 차례 10 절점 사면체 경고
 
 #include <string>
@@ -208,8 +209,8 @@ std::vector<std::string> stab_applyExplicit(
             int    bw  = cfg.bwc        >= 0       ? cfg.bwc        : 2;
             int    mi  = cfg.miter      >= 0       ? cfg.miter      : 1;
             char buf[90];
-            snprintf(buf, sizeof(buf), "%10.4f%10d%10d%10s%10s%10d%10d",
-                     wrp, es, iro, "", "", bw, mi);
+            snprintf(buf, sizeof(buf), "%s%10d%10d%10s%10s%10d%10d",
+                     kw_realKeep(wrp, "%10.4f").c_str(), es, iro, "", "", bw, mi);
             kw_insertBeforeEnd(lines,
                 "*CONTROL_SHELL\n"
                 "$   WRPANG     ESORT     IRNXX    ISTUPD    THEORY       BWC     MITER      PROJ\n" +
@@ -217,8 +218,8 @@ std::vector<std::string> stab_applyExplicit(
             msgs.push_back(tag("*CONTROL_SHELL: inserted"));
         } else {
             if (cfg.wrpang >= 0) {
-                char buf[16]; snprintf(buf, sizeof(buf), "%10.4f", cfg.wrpang);
-                if (kw_patchControlField(lines, "*CONTROL_SHELL",  0, 10, std::string(buf)) == 2) anyMod = true;
+                const std::string buf = kw_realKeep(cfg.wrpang, "%10.4f");
+                if (kw_patchControlField(lines, "*CONTROL_SHELL",  0, 10, buf) == 2) anyMod = true;
             }
             if (cfg.esortShell >= 0 && kw_patchControlField(lines, "*CONTROL_SHELL", 10, 10, std::to_string(cfg.esortShell)) == 2) anyMod = true;
             if (cfg.irnxx != INT_MIN && kw_patchControlField(lines, "*CONTROL_SHELL", 20, 10, std::to_string(cfg.irnxx)) == 2) anyMod = true;
@@ -235,8 +236,8 @@ std::vector<std::string> stab_applyExplicit(
             double ts = cfg.tssfac >= 0 ? cfg.tssfac : 0.9;
             int    er = cfg.erode  >= 0 ? cfg.erode  : 0;
             char buf[90];
-            snprintf(buf, sizeof(buf), "       0.0%10.6f         0       0.0       0.0         0%10d         0",
-                     ts, er);
+            snprintf(buf, sizeof(buf), "       0.0%s         0       0.0       0.0         0%10d         0",
+                     kw_realKeep(ts, "%10.6f").c_str(), er);
             kw_insertBeforeEnd(lines,
                 "*CONTROL_TIMESTEP\n"
                 "$   DTINIT    TSSFAC      ISDO    TSLIMT     DT2MS      LCTM     ERODE     MS1ST\n" +
@@ -244,8 +245,8 @@ std::vector<std::string> stab_applyExplicit(
             msgs.push_back(tag("*CONTROL_TIMESTEP: inserted"));
         } else {
             if (cfg.tssfac >= 0) {
-                char buf[16]; snprintf(buf, sizeof(buf), "%10.6f", cfg.tssfac);
-                int r = kw_patchControlField(lines, "*CONTROL_TIMESTEP", 10, 10, std::string(buf));
+                const std::string buf = kw_realKeep(cfg.tssfac, "%10.6f");
+                int r = kw_patchControlField(lines, "*CONTROL_TIMESTEP", 10, 10, buf);
                 if (r == 2) anyMod = true;
                 msgs.push_back(tag("*CONTROL_TIMESTEP: TSSFAC=" + std::to_string(cfg.tssfac) +
                                    (r == 2 ? " (modified)" : " (OK)")));
@@ -265,7 +266,7 @@ std::vector<std::string> stab_applyExplicit(
         if (!kw_hasKeyword(lines, "*CONTROL_HOURGLASS")) {
             int    h = cfg.ihq >= 0 ? cfg.ihq : 1;
             double q = cfg.qh  >= 0 ? cfg.qh  : 0.1;
-            char buf[90]; snprintf(buf, sizeof(buf), "%10d%10.4f", h, q);
+            char buf[90]; snprintf(buf, sizeof(buf), "%10d%s", h, kw_realKeep(q, "%10.4f").c_str());
             kw_insertBeforeEnd(lines,
                 "*CONTROL_HOURGLASS\n"
                 "$      IHQ        QH\n" + std::string(buf));
@@ -274,8 +275,8 @@ std::vector<std::string> stab_applyExplicit(
         } else {
             if (cfg.ihq >= 0 && kw_patchControlField(lines, "*CONTROL_HOURGLASS", 0, 10, std::to_string(cfg.ihq)) == 2) anyMod = true;
             if (cfg.qh  >= 0) {
-                char buf[16]; snprintf(buf, sizeof(buf), "%10.4f", cfg.qh);
-                if (kw_patchControlField(lines, "*CONTROL_HOURGLASS", 10, 10, std::string(buf)) == 2) anyMod = true;
+                const std::string buf = kw_realKeep(cfg.qh, "%10.4f");
+                if (kw_patchControlField(lines, "*CONTROL_HOURGLASS", 10, 10, buf) == 2) anyMod = true;
             }
             msgs.push_back(tag(std::string("*CONTROL_HOURGLASS: ") + (anyMod ? "modified" : "OK")));
         }
@@ -289,8 +290,8 @@ std::vector<std::string> stab_applyExplicit(
         std::string c2(80, ' ');
         if (cfg.nsbcs >= 0) c2 = kw_setField(c2, 20, 10, std::to_string(cfg.nsbcs));
         if (cfg.xpene >= 0) {
-            char buf[16]; snprintf(buf, sizeof(buf), "%10.4f", cfg.xpene);
-            c2 = kw_setField(c2, 40, 10, std::string(buf));
+            const std::string buf = kw_realKeep(cfg.xpene, "%10.4f");
+            c2 = kw_setField(c2, 40, 10, buf);
         }
         if (!kw_hasKeyword(lines, "*CONTROL_CONTACT")) {
             std::string c1(80, ' ');
@@ -313,8 +314,8 @@ std::vector<std::string> stab_applyExplicit(
             } else if (needCC2) {
                 if (cfg.nsbcs >= 0 && kw_patchControlField(lines, "*CONTROL_CONTACT", 20, 10, std::to_string(cfg.nsbcs), 1) == 2) anyMod = true;
                 if (cfg.xpene >= 0) {
-                    char buf[16]; snprintf(buf, sizeof(buf), "%10.4f", cfg.xpene);
-                    if (kw_patchControlField(lines, "*CONTROL_CONTACT", 40, 10, std::string(buf), 1) == 2) anyMod = true;
+                    const std::string buf = kw_realKeep(cfg.xpene, "%10.4f");
+                    if (kw_patchControlField(lines, "*CONTROL_CONTACT", 40, 10, buf, 1) == 2) anyMod = true;
                 }
             }
             msgs.push_back(tag(std::string("*CONTROL_CONTACT: ") + (anyMod ? "modified" : "OK")));
@@ -327,7 +328,7 @@ std::vector<std::string> stab_applyExplicit(
         if (!kw_hasKeyword(lines, "*CONTROL_BULK_VISCOSITY")) {
             double q1 = cfg.bulkQ1 >= 0 ? cfg.bulkQ1 : 1.5;
             double q2 = cfg.bulkQ2 >= 0 ? cfg.bulkQ2 : 0.06;
-            char buf[90]; snprintf(buf, sizeof(buf), "%10.4f%10.4f", q1, q2);
+            char buf[90]; snprintf(buf, sizeof(buf), "%s%s", kw_realKeep(q1, "%10.4f").c_str(), kw_realKeep(q2, "%10.4f").c_str());
             kw_insertBeforeEnd(lines,
                 "*CONTROL_BULK_VISCOSITY\n"
                 "$       Q1        Q2\n" + std::string(buf));
@@ -335,12 +336,12 @@ std::vector<std::string> stab_applyExplicit(
                                ",Q2=" + std::to_string(q2) + " (inserted)"));
         } else {
             if (cfg.bulkQ1 >= 0) {
-                char buf[16]; snprintf(buf, sizeof(buf), "%10.4f", cfg.bulkQ1);
-                if (kw_patchControlField(lines, "*CONTROL_BULK_VISCOSITY",  0, 10, std::string(buf)) == 2) anyMod = true;
+                const std::string buf = kw_realKeep(cfg.bulkQ1, "%10.4f");
+                if (kw_patchControlField(lines, "*CONTROL_BULK_VISCOSITY",  0, 10, buf) == 2) anyMod = true;
             }
             if (cfg.bulkQ2 >= 0) {
-                char buf[16]; snprintf(buf, sizeof(buf), "%10.4f", cfg.bulkQ2);
-                if (kw_patchControlField(lines, "*CONTROL_BULK_VISCOSITY", 10, 10, std::string(buf)) == 2) anyMod = true;
+                const std::string buf = kw_realKeep(cfg.bulkQ2, "%10.4f");
+                if (kw_patchControlField(lines, "*CONTROL_BULK_VISCOSITY", 10, 10, buf) == 2) anyMod = true;
             }
             msgs.push_back(tag(std::string("*CONTROL_BULK_VISCOSITY: ") + (anyMod ? "modified (forced)" : "OK")));
         }
@@ -472,13 +473,17 @@ int runStabilize(const std::string& yamlFile, ConsoleOutput& console) {
 
     stab_resolveLevel(cfg);
 
-    if (cfg.erode >= 0 && !cfg.confirmErosion) {
+    if (cfg.erode > 0 && !cfg.confirmErosion) {   // 0(끄기)은 묻지 않고 쓴다 — 확인은 요소를 지우는 쪽만(2026-12-23)
         console.warning("[stabilize] ERODE=" + std::to_string(cfg.erode) +
                         " will allow element deletion during the simulation.");
-        console.println("[stabilize] Add 'confirm_erosion: true' to YAML to skip this prompt.");
-        std::cout << "Apply ERODE? [y/N]: " << std::flush;
         std::string answer;
-        std::getline(std::cin, answer);
+        if (KooRemapper::Platform::stdinIsTerminal()) {
+            console.println("[stabilize] Add 'confirm_erosion: true' to YAML to skip this prompt.");
+            std::cout << "Apply ERODE? [y/N]: " << std::flush;
+            std::getline(std::cin, answer);
+        } else {   // ★터미널이 아니면 묻지 않는다(2026-12-23) — 예전엔 열어 둔 파이프에서 답을 끝없이 기다렸다. 물음의 기본값(N)으로 간다
+            console.warning("[stabilize] 표준 입력이 터미널이 아니라 묻지 않고 기본값(N)으로 간다 — ERODE 를 넣지 않는다. 넣으려면 YAML 에 confirm_erosion: true 를 적으십시오");
+        }
         for (auto& c : answer) c = (char)std::tolower((unsigned char)c);
         if (answer != "y" && answer != "yes") {
             cfg.erode = -1;

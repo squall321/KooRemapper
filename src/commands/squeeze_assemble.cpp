@@ -4,13 +4,16 @@
 #include "parser/DeckWriter.h"
 #include "parser/IncludeScan.h"   // emptyMeshWhy — 빈 메시를 거절하는 까닭 글
 #include "parser/IncludeClosure.h" // 인클루드 절점을 옮겨야 하는지(B3)
+#include "parser/IdAllocator.h"   // maxOverClosure — 새 곡선 번호는 인클루드까지 센다
 #include "util/YamlComment.h"
 #include "relax.h"
+#include "kw_util.h"   // kw_real — 값을 지키는 10 칸 글
 #include "core/Mesh.h"
 #include "parser/KFileReader.h"
 #include "parser/KFileWriter.h"
 #include "parser/OrthoRotation.h"   // ortho_rot — `_ORTHO` A · D 를 형상과 함께 돌린다(2026-12-04)
 #include "parser/DynainWriter.h"
+#include "parser/InitialStressCard.h"
 #include "squeeze/SqueezeConfig.h"
 #include "squeeze/SqueezeConfigReader.h"
 #include "assembly/AssemblyConfig.h"
@@ -26,6 +29,7 @@
 #include <vector>
 #include <memory>
 #include <limits>
+#include <algorithm>
 #include <set>
 #include <unordered_map>
 #include <iomanip>
@@ -37,6 +41,50 @@
 //   @lat: [[commands/squeeze]]
 
 using namespace KooRemapper;
+
+// swelling 의 온도 하중(2026-12-23 · 사용자 결정) — 팽창은 온도가 바뀐 만큼만 생기고(α · dT/dt, Vol_II 2-140) 구조 해석은 처음 온도 카드를 읽지
+// 않는다(Vol_I 28-115). T = TB + TS · f(t) 이고 기준 온도가 f(0) 이라(33-174) 곡선은 0 에서 시작해야 한다. 쓰지 않으면 why 가 까닭이다
+struct sq_SwellRamp { double time = 0.0, hold = 0.0; int lcid = 0; std::string why; };
+static sq_SwellRamp sq_swellRamp(const SqueezeConfig& config, const std::string& meshFile, const ConsoleOutput& console) {
+    std::vector<std::string> lines;
+    {
+        std::ifstream f(meshFile);
+        KooRemapper::yamlSkipBOM(f);
+        for (std::string l; std::getline(f, l);) {
+            if (!l.empty() && l.back() == '\r') l.pop_back();
+            lines.push_back(l);
+        }
+    }
+    const auto closure = KooRemapper::include_closure::read(meshFile, lines);
+    lines.resize(KooRemapper::deckscan::firstEndLine(lines));
+    std::vector<const std::vector<std::string>*> all{&lines};
+    for (const auto& f : closure.files) all.push_back(&f.lines);
+
+    sq_SwellRamp r;
+    double endtim = config.relax.enabled && config.relax.endtime > 0 ? config.relax.endtime : 0.0;   // 산출에 이 값의 *CONTROL_TERMINATION 을 쓴다
+    for (const auto* L : all) {
+        if (const kw_CardSlot s = kw_findCard(*L, "*CONTROL_SOLUTION"); s.line >= 0 && r.why.empty()) {
+            const std::string soln = kw_cardCell((*L)[s.line], s.w, 0);
+            if (soln == "1" || soln == "2") r.why = "열 해석을 켠 덱이라(*CONTROL_SOLUTION SOLN " + soln + ") 온도는 그 해석이 정한다";
+        }
+        for (const auto& l : *L) {
+            if (!r.why.empty() || !KooRemapper::deckscan::isKeywordLine(l)) continue;
+            const std::string kw = KooRemapper::deckscan::kwBare(KooRemapper::deckscan::keywordToken(l));
+            if (kw.rfind("*LOAD_THERMAL_", 0) == 0) r.why = "덱에 온도 하중(" + kw + ")이 이미 있다";
+        }
+        if (endtim <= 0) endtim = std::max(0.0, kw_readEndtime(*L));
+    }
+    if (!r.why.empty()) return r;
+    r.time = config.swellingTime > 0 ? config.swellingTime : endtim;
+    if (r.time <= 0) {
+        r.why = "온도를 올릴 시간을 모른다 — swelling_time 을 적거나 덱에 *CONTROL_TERMINATION 의 ENDTIM 을 둔다";
+        return r;
+    }
+    r.hold = std::max(10.0 * r.time, endtim);   // 해석이 끝날 때까지 곡선 안에 있게 한다
+    KooRemapper::ids::warnGaps(console, closure, "그 안의 곡선 번호와 겹칠 수 있습니다");
+    r.lcid = KooRemapper::ids::maxOverClosure(lines, closure, [](const std::vector<std::string>& L) { return ModelAssembler::curveIdTop(L); }) + 1;
+    return r;
+}
 
 int runSqueeze(const std::string& meshFile, const std::string& configFile,
                const std::string& outputPrefixArg, const ConsoleOutput& console) {
@@ -173,7 +221,16 @@ int runSqueeze(const std::string& meshFile, const std::string& configFile,
 
     // Determine material source
     bool hasYamlMaterial = config.hasMaterial();
-    bool hasKFileMaterial = (mesh.getMaterialCount() > 0);
+    // 파트의 재질 — 주 덱 · 인클루드(assemble 과 같은 읽기). 하나라도 못 찾으면 멈춘다(2026-12-23 — 예전엔 덱에 다른 재질이 있으면 그 파트의 응력을 말없이 뺐다)
+    std::map<int, MaterialData> partMats;
+    std::map<int, std::string> noMat;
+    if (!hasYamlMaterial && !config.strainMode) {
+        std::set<int> need;
+        for (const auto& pc : config.parts) if (!pc.hasSwelling()) need.insert(pc.pid);
+        bool anyMat = false;
+        partMats = ModelAssembler::partMaterialsOf(meshFile, need, noMat, anyMat);
+    }
+    bool hasKFileMaterial = (mesh.getMaterialCount() > 0 || !partMats.empty());
 
     if (hasYamlMaterial) {
         std::ostringstream oss;
@@ -189,6 +246,7 @@ int runSqueeze(const std::string& meshFile, const std::string& configFile,
         console.info("Add 'material:' section to YAML, include *MAT_ELASTIC in K-file, or set strain_mode: true");
         return 1;
     }
+    if (!noMat.empty()) { console.error(ModelAssembler::noMaterialText("squeeze", noMat)); return 1; }
 
     // Track shared nodes
     std::set<int> allSqueezeNodes;
@@ -327,7 +385,7 @@ int runSqueeze(const std::string& meshFile, const std::string& configFile,
     }
     // map/shellmap 과 같은 경로로 쓴다 — 예전엔 writeFile() 로 *NODE/*ELEMENT_SOLID 만 써서
     // *KEYWORD/*PART/*SECTION/*MAT 이 빠진, 해석에 바로 못 쓰는 덱이 나왔다
-    // (swelling 의 *MAT_ADD_THERMAL_EXPANSION 이 없는 MID 를 가리켰다)
+    // (swelling 의 *MAT_ADD_THERMAL_EXPANSION 이 없는 파트를 가리켰다)
     if (!writer.writeFileWithSource(meshOutputFile, mesh, meshFile, true)) {
         console.error("Failed to write mesh: " + writer.getErrorMessage());
         return 1;
@@ -350,7 +408,7 @@ int runSqueeze(const std::string& meshFile, const std::string& configFile,
         sf << "$ Source: " << configFile << "\n$\n";
         sf << "*INITIAL_STRAIN_SOLID\n";
         sf << "$#    eid    nint   nhisv   large\n";
-        sf << "$#       eps11        eps22        eps33        eps12        eps23        eps13\n";
+        sf << "$#   eps11     eps22     eps33     eps12     eps23     eps13\n";
         for (const auto& [eid, elem] : mesh.getElements()) {
             auto it = partConfigMap.find(elem.partId);
             if (it == partConfigMap.end()) continue;
@@ -362,14 +420,8 @@ int runSqueeze(const std::string& meshFile, const std::string& configFile,
                << std::setw(8)  << 1
                << std::setw(8)  << 0
                << std::setw(8)  << 0 << "\n";
-            // Card 2: reverse strain (eps_x/y/z negated, shear = 0)
-            sf << std::scientific << std::setprecision(4)
-               << std::setw(13) << -pc.eps_x
-               << std::setw(13) << -pc.eps_y
-               << std::setw(13) << -pc.eps_z
-               << std::setw(13) << 0.0
-               << std::setw(13) << 0.0
-               << std::setw(13) << 0.0 << "\n";
+            // Card 2: reverse strain (eps_x/y/z negated, shear = 0) — 10 칸 여섯(Vol_I). 예전엔 13 칸이라 읽으면 다른 값이었다(2026-12-23)
+            sf << kw_real(0.0 - pc.eps_x) << kw_real(0.0 - pc.eps_y) << kw_real(0.0 - pc.eps_z) << "       0.0       0.0       0.0\n";
             ++dynainElementCount;
         }
         sf << "*END\n";
@@ -393,12 +445,9 @@ int runSqueeze(const std::string& meshFile, const std::string& configFile,
             if (hasYamlMaterial) {
                 matE = config.E;
                 matNu = config.nu;
-            } else {
-                const MaterialData* matData = mesh.getElementMaterial(elem);
-                if (matData && matData->E > 0) {
-                    matE = matData->E;
-                    matNu = matData->nu;
-                }
+            } else if (const auto m = partMats.find(elem.partId); m != partMats.end()) {
+                matE = m->second.E;
+                matNu = m->second.nu;
             }
 
             if (matE <= 0) { results.invalidElements++; continue; }
@@ -427,41 +476,32 @@ int runSqueeze(const std::string& meshFile, const std::string& configFile,
         }
         dynainElementCount = results.validElements;
         console.success("Dynain written: " + std::to_string(dynainElementCount) + " elements");
+        std::set<int> solids;   // 메시가 이미 가진 초기 응력과 겹친 요소를 말한다(덱은 그대로 · 2026-12-23)
+        for (const auto& er : results.elementResults) solids.insert(er.elementId);
+        if (const std::string w = KooRemapper::initial_stress::doubledInDeck(meshFile, solids, KooRemapper::initial_stress::oneRunHow()); !w.empty()) console.warning(w);
     }
 
     // Build swelling thermal expansion cards
     std::string swellingCards;
     {
-        bool hasSwelling = false;
+        const bool hasSwelling = std::any_of(config.parts.begin(), config.parts.end(), [](const PartSqueezeConfig& p) { return p.hasSwelling(); });
+        sq_SwellRamp ramp;
+        if (hasSwelling) ramp = sq_swellRamp(config, meshFile, console);
+        else if (config.swellingTime > 0) console.warning("swelling_time 은 쓰지 않았다 — swelling 을 적은 파트가 없다");
+        std::set<int> rampNodes;   // 파트가 나눠 쓰는 절점도 한 번만
         for (const auto& partConfig : config.parts) {
             if (!partConfig.hasSwelling()) continue;
-            hasSwelling = true;
 
-            // Find MID for this part
-            int partMid = 0;
-            const auto& parts = mesh.getParts();
-            auto pit = parts.find(partConfig.pid);
-            if (pit != parts.end()) {
-                partMid = pit->second.materialId;
-            }
-
-            // Fallback: use PID as MID (common LS-DYNA convention)
-            if (partMid <= 0) {
-                partMid = partConfig.pid;
-                console.info("  Part " + std::to_string(partConfig.pid) +
-                            ": *PART not found, using PID as MID=" + std::to_string(partMid));
-            }
-
-            // *MAT_ADD_THERMAL_EXPANSION: CTE = swelling, will use DT=1.0
+            // *MAT_ADD_THERMAL_EXPANSION: CTE = swelling, will use DT=1.0. 첫 칸은 PID 다(Vol_II 2-139) — 예전엔 MID 를 적어 PID ≠ MID 인 덱에서
+            // 다른 파트에(그 번호의 파트가 없으면 아무 데도) 걸렸다(2026-12-23)
             char buf[256];
             swellingCards += "$\n";
-            swellingCards += "$ Swelling for Part " + std::to_string(partConfig.pid) +
-                           " (MID=" + std::to_string(partMid) + ")\n";
+            swellingCards += "$ Swelling for Part " + std::to_string(partConfig.pid) + "\n";
             swellingCards += "$\n";
             swellingCards += "*MAT_ADD_THERMAL_EXPANSION\n";
-            swellingCards += "$#     mid      lcid     mult     lcid2    mult2\n";
+            swellingCards += "$#     pid      lcid      mult     lcidy     multy\n";
             snprintf(buf, sizeof(buf), "%10d%10d%10.4g%10d%10.4g\n",
-                     partMid, 0, partConfig.swelling, 0, 0.0);
+                     partConfig.pid, 0, partConfig.swelling, 0, 0.0);
             swellingCards += buf;
 
             // Collect nodes for this part for *INITIAL_TEMPERATURE
@@ -470,17 +510,42 @@ int runSqueeze(const std::string& meshFile, const std::string& configFile,
             for (const auto& [eid, elem] : mesh.getElements()) {
                 if (elem.partId == partConfig.pid) mesh.forEachElementNode(elem, [&](int nid) { partNodeIds.insert(nid); });
             }
-            swellingCards += "*INITIAL_TEMPERATURE_NODE\n";
-            swellingCards += "$#     nid      temp       loc\n";
-            for (int nid : partNodeIds) {
-                snprintf(buf, sizeof(buf), "%10d%10.4g%10d\n", nid, 1.0, 0);
-                swellingCards += buf;
+            if (ramp.lcid > 0) {
+                rampNodes.insert(partNodeIds.begin(), partNodeIds.end());   // 처음 온도 1 은 0 에서 시작하는 곡선과 어긋나 쓰지 않는다
+            } else {
+                swellingCards += "*INITIAL_TEMPERATURE_NODE\n";
+                swellingCards += "$#     nid      temp       loc\n";
+                for (int nid : partNodeIds) {
+                    snprintf(buf, sizeof(buf), "%10d%10.4g%10d\n", nid, 1.0, 0);
+                    swellingCards += buf;
+                }
             }
 
             console.success("Swelling cards generated for Part " +
                           std::to_string(partConfig.pid) + ": " +
                           std::to_string(partNodeIds.size()) + " nodes, alpha=" +
                           std::to_string(partConfig.swelling));
+        }
+        if (ramp.lcid > 0) {
+            char buf[256];
+            snprintf(buf, sizeof(buf), "$\n$ Swelling temperature 0 -> 1 over time\n$\n*DEFINE_CURVE\n$#    lcid      sidr       sfa       sfo      offa      offo    dattyp\n%10d%10d%10s%10s%10s%10s%10d\n",
+                     ramp.lcid, 0, "1.0", "1.0", "0.0", "0.0", 0);
+            swellingCards += buf;
+            for (const auto& [t, v] : {std::pair<double, double>{0.0, 0.0}, {ramp.time, 1.0}, {ramp.hold, 1.0}}) {
+                snprintf(buf, sizeof(buf), "%20.10E%20.10E\n", t, v);
+                swellingCards += buf;
+            }
+            swellingCards += "*LOAD_THERMAL_VARIABLE_NODE\n$#     nid        ts        tb      lcid\n";
+            for (int nid : rampNodes) {
+                snprintf(buf, sizeof(buf), "%10d%10s%10s%10d\n", nid, "1.0", "0.0", ramp.lcid);
+                swellingCards += buf;
+            }
+            snprintf(buf, sizeof(buf), "Swelling temperature: 0 -> 1 over %g (*LOAD_THERMAL_VARIABLE_NODE, %zu nodes, LCID %d)%s", ramp.time, rampNodes.size(), ramp.lcid,
+                     config.relax.enabled ? " — 이완 단계에는 걸리지 않고 본 해석에서 오른다" : "");
+            console.success(buf);
+        } else if (hasSwelling) {
+            // 예전 산출 그대로 — 이 카드만으로는 부풀지 않는다
+            console.warning("swelling: 온도 하중(*LOAD_THERMAL_VARIABLE)을 쓰지 않았다 — " + ramp.why + ". 이 산출의 *INITIAL_TEMPERATURE_NODE 만으로는 부풀지 않는다(열 해석만 읽고, 팽창은 온도가 바뀐 만큼 생긴다)");
         }
     }
 
@@ -706,9 +771,12 @@ int runAssemble(const std::string& configFile, const ConsoleOutput& console, boo
     };
     bool firstIsGenerate = !config.operations.empty() &&
                            config.operations[0].type == AssemblyOperation::GENERATE;
+    // 맨 앞에 이어진 strip 의 수 — 리더가 요소를 잃은 덱의 거절은 그 strip 들이 끝난 뒤에 판정한다(2026-12-23 · 셸을 지우면 겹침이 없어지는 덱)
+    size_t leadingStrips = 0;
+    while (leadingStrips < config.operations.size() && config.operations[leadingStrips].type == AssemblyOperation::STRIP) ++leadingStrips;
     if (!firstIsGenerate) {
         console.info("Loading base model: " + baseModelPath);
-        if (!assembler.loadBaseModel(baseModelPath)) {
+        if (!assembler.loadBaseModel(baseModelPath, false, leadingStrips > 0)) {
             console.error(assembler.getErrorMessage());
             return 1;
         }
@@ -735,6 +803,7 @@ int runAssemble(const std::string& configFile, const ConsoleOutput& console, boo
         console.info("Operation " + std::to_string(op.item) + "/" + std::to_string(itemCount) + ":" +
                      (op.partNote.empty() ? "" : " " + op.partNote));
 
+        assembler.beginStep(op.item, asm_opLabel(op));
         bool ok = false;
         if (assembler.splitChainRefused(asm_opLabel(op), op)) {
             // 앞 disconnect 가 나눈 연결을 이 처리가 읽지 못한다(사용자 결정 12-22 · B1) — 판정은 이 한 곳 · 아래 !ok 가 멈춘다
@@ -811,13 +880,17 @@ int runAssemble(const std::string& configFile, const ConsoleOutput& console, boo
         } else if (op.type == AssemblyOperation::MERGE) {
             ok = assembler.applyMerge(op.merge);
         } else if (op.type == AssemblyOperation::STRIP) {
-            ok = assembler.applyStrip(op.strip);
+            ok = assembler.applyStrip(op.strip) && !(i + 1 == leadingStrips && assembler.readerLossRefused("strip 뒤에 남은 덱의"));
         } else if (op.type == AssemblyOperation::EXTRACT_SURFACE) {
             ok = assembler.applyExtractSurface(op.extractSurface);
         } else if (op.type == AssemblyOperation::IDENTITY) {
             ok = true;   // 아무것도 바꾸지 않는다 — 읽은 덱이 쓰기 경로를 그대로 지나간다
         }
 
+        // 이 처리가 지운 요소에 앞 처리의 초기 응력이 남으면 멈춘다(두 걸음과 같은 rc 1 · pid_refs: warn 이면 두 걸음처럼 경고만 — 2026-12-23)
+        const bool refsWarn = (op.type == AssemblyOperation::RESTACK && op.restack.pidRefs == "warn") ||
+                              (op.type == AssemblyOperation::MERGE && op.merge.pidRefs == "warn");
+        if (ok && assembler.resultsOnRemovedElements(asm_opLabel(op), refsWarn)) ok = false;
         if (!ok) return failRun((op.partNote.empty() ? "" : op.partNote + " — ") + assembler.getErrorMessage());
         // ★이 처리가 더한 요소 · 차수를 바꾼 요소에 이름을 단다 — 뒤 처리가 그것을 못 읽으면 그 이름으로 거절한다(사용자 결정 F2-2 · 2026-12-05)
         assembler.noteOpFinished(asm_opLabel(op));

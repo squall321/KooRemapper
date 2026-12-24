@@ -91,8 +91,8 @@ static void writeJohnsonCook(std::ostream& out, int mid,
     out << "*MAT_JOHNSON_COOK_TITLE\n" << name << "\n"
         << "$#   mid        ro         g         e        pr       dtf        vp    rateop\n";
     snprintf(buf, sizeof(buf),
-             "%10d%10s%10.1f%10.1f%10.4f%10d%10d%10d\n",
-             mid, sciField(m.rho).c_str(), m.G, m.E, m.nu, 0, 0, 0);
+             "%10d%10s%s%s%s%10d%10d%10d\n",
+             mid, sciField(m.rho).c_str(), kw_realNear(m.G, "%10.1f").c_str(), keepF(m.E, "%10.1f").c_str(), keepF(m.nu, "%10.4f").c_str(), 0, 0, 0);
     out << buf;
 
     out << "$#       a         b         n         c         m        tm        tr      epso\n";
@@ -122,8 +122,8 @@ static void writeViscoelastic(std::ostream& out, int mid, double rho,
     out << "*MAT_VISCOELASTIC_TITLE\n" << name << "\n"
         << "$#   mid        ro      bulk        g0      ginf      beta\n";
     snprintf(buf, sizeof(buf),
-             "%10d%10s%10.1f%10.1f%10.1f%10.1f\n",
-             mid, sciField(rho).c_str(), bulk, G0, Ginf, beta);
+             "%10d%10s%s%s%s%s\n",
+             mid, sciField(rho).c_str(), keepF(bulk, "%10.1f").c_str(), keepF(G0, "%10.1f").c_str(), keepF(Ginf, "%10.1f").c_str(), keepF(beta, "%10.1f").c_str());
     out << buf;
 }
 
@@ -137,8 +137,8 @@ static void writeElastic(std::ostream& out, int mid, double rho,
     out << "*MAT_ELASTIC_TITLE\n" << name << "\n"
         << "$#   mid        ro         e        pr\n";
     snprintf(buf, sizeof(buf),
-             "%10d%10s%10.1f%10.4f\n",
-             mid, sciField(rho).c_str(), E, nu);
+             "%10d%10s%s%s\n",
+             mid, sciField(rho).c_str(), keepF(E, "%10.1f").c_str(), keepF(nu, "%10.4f").c_str());
     out << buf;
 }
 
@@ -155,8 +155,8 @@ static void writePLP(std::ostream& out, int mid, double rho,
     out << "*MAT_PIECEWISE_LINEAR_PLASTICITY_TITLE\n" << name << "\n"
         << "$#   mid        ro         e        pr      sigy      etan      fail      tdel\n";
     snprintf(buf, sizeof(buf),
-             "%10d%10s%10.1f%10.4f%10.1f%10.1f%10.3f%10.3f\n",
-             mid, sciField(rho).c_str(), E, nu, sigy, 0.0, 0.0, 0.0);
+             "%10d%10s%s%s%10.1f%10.1f%10.3f%10.3f\n",
+             mid, sciField(rho).c_str(), keepF(E, "%10.1f").c_str(), keepF(nu, "%10.4f").c_str(), sigy, 0.0, 0.0, 0.0);
     out << buf;
     out << "$#       c         p      lcss      lcsr        vp\n"
         << fldG(0.0) << fldG(0.0) << iField(lcss) << iField(0) << iField(0) << "\n";

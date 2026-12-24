@@ -102,7 +102,7 @@ bool parseVec3(const std::string& v, Vector3D& out) {
 }
 
 bool readGroups(const std::string& path, std::vector<Group>& groups, ConsoleOutput& console) {
-    KooRemapper::YamlIn f(path);   // 논리 줄 — 여러 줄 값을 이어 읽는다(2026-12-04)
+    KooRemapper::YamlIn f(path, {}, {"parts", "axis", "pivot"});   // 논리 줄 — 여러 줄 값과 여러 줄 목록을 한 줄로 읽는다
     if (!f.is_open()) { console.error(f.error().empty() ? std::string("Cannot open groups file: " + path) : f.error()); return false; }
     KooRemapper::yamlSkipBOM(f);
     std::string ln;

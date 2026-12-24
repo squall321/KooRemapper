@@ -98,6 +98,16 @@ inline std::string kw_realKeep(double v, const char* legacyFmt, int w = 10) {
     return kw_real(v, w);
 }
 
+// 셈한 값(힘 ÷ 넓이 · 섞은 E …)의 칸 — 예전 글자가 상대 오차 tol 안이면 그 글자, 아니면 `kw_real`. 셈한 값은 자리 수가 길어 `kw_realKeep` 의
+// 「같은 값」 을 거의 못 지나 평범한 덱까지 바이트가 바뀐다. 1e-3 은 다른 카드의 `%10.3E`(유효 네 자리)가 버리는 크기다.
+inline std::string kw_realNear(double v, const char* legacyFmt, int w = 10, double tol = 1e-3) {
+    char buf[64];
+    snprintf(buf, sizeof(buf), legacyFmt, v);
+    const double back = std::strtod(buf, nullptr);
+    if ((int)std::strlen(buf) == w && (back == v || (back != 0.0 && std::fabs(back - v) <= tol * std::fabs(v)))) return buf;
+    return kw_real(v, w);
+}
+
 // ---------------------------------------------------------------------------
 // Fixed-width field manipulation
 // ---------------------------------------------------------------------------
@@ -233,8 +243,7 @@ inline bool kw_modifyTermination(std::vector<std::string>& lines, double endtime
     int w = 10;
     const int c = kw_ensureCard(lines, "*CONTROL_TERMINATION", w);
     if (c < 0) return false;
-    char buf[32]; snprintf(buf, sizeof(buf), "%g", endtime);
-    lines[c] = kw_setField(lines[c], 0, w, kw_trim(buf));
+    lines[c] = kw_setField(lines[c], 0, w, kw_trim(kw_realKeep(endtime, w == 20 ? "%20g" : "%10g", w)));   // 예전 "%g" 는 1.23457e-05(열한 자)의 앞을 잘랐다
     return true;
 }
 

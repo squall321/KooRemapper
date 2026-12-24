@@ -7,6 +7,7 @@
 #include "parser/IdAllocator.h"   // limitWhy — 정수 상한 까닭 글 · warnGaps
 #include "parser/MaterialIds.h"   // matids::maxId — 새 MID 의 바닥
 #include "merge.h"
+#include "kw_util.h"   // kw_realKeep · kw_realNear — 실수 칸의 값을 지킨다
 #include "util/YamlComment.h"
 #include "util/YamlUnknownKey.h"   // 모르는 키 경고 한 줄(D12)
 #include "cli/ConsoleOutput.h"
@@ -14,6 +15,7 @@
 #include "assembly/AssemblyConfig.h"   // pid_refs 허용값 표 — assemble 과 단독이 같은 표를 쓴다
 #include "assembly/ModelAssembler.h"  // 죽은 PID 참조 처리를 assemble 과 같은 코드로 한다
 #include "assembly/MergeShape.h"      // 기둥으로 합칠 수 있는 요소인가 · 합친 요소가 뒤집히나 — assemble 과 같은 자
+#include "assembly/MergeMaterial.h"   // 재질의 E · 푸아송비 칸과 열팽창 카드 — assemble 과 같은 자
 
 #include <string>
 #include <vector>
@@ -56,10 +58,6 @@ static std::string mg_toUpper(const std::string& s) {
     return r;
 }
 
-static double mg_toDouble(const std::string& s, double def = 0.0) {
-    try { return std::stod(s); } catch (...) { return def; }
-}
-
 static int mg_toInt(const std::string& s, int def = 0) {
     try { return std::stoi(s); } catch (...) { return def; }
 }
@@ -73,7 +71,7 @@ static std::vector<std::string> mg_tokenWS(const std::string& line) {
     return toks;
 }
 
-// MAT card data line — 정본 칸 읽기(`cardFields` — 콤마 자유 형식 · 고정폭 · 어긋난 줄은 공백 토큰). `w` 는 그 블록의 카드 칸 폭(LONG 20).
+// 카드 줄 — 정본 칸 읽기(`cardFields` — 콤마 자유 형식 · 고정폭 · 어긋난 줄은 공백 토큰). `w` 는 그 블록의 카드 칸 폭(LONG 20).
 // 칸이 `need` 개보다 적거나 첫 칸이 비면 공백 토큰으로(왼쪽으로 붙여 쓴 짧은 줄)
 // ⚠ 예전엔 콤마 줄도 10 자씩 잘라 `1,7.85E-9,210000.,0.3` 을 못 읽었다 — 재질 없이 E 0 · 새 PID 1 인 덱이 rc 0 이었다(2026-12-22)
 static std::vector<std::string> mg_cardToks(const std::string& s, int w, size_t need) {
@@ -105,6 +103,7 @@ struct mg_Elem {
     int id, pid;
     int nid[8];
     bool ten = false;       // 10 절점 사면체 — nid 의 뒤 넷이 중간절점이라 육면체로 보이면 안 된다
+    bool mid = false;       // 여덟째 뒤에 절점이 더 있다 — 2차 솔리드(20 절점 …)
     bool variant = false;   // 옵션 변형 블록(`*ELEMENT_SOLID_ORTHO` · `_DOF` … — `gridVariantKeyword`)의 요소(D17)
     std::string vkw;                  // 변형이면 블록 키워드(정규화 — 대문자 · 접미사 뗌)
     int vfw = 8;                      // 그 블록의 정수 칸 폭
@@ -117,10 +116,7 @@ struct mg_PartInfo {
 };
 
 struct mg_MatProps {
-    std::string type;       // "ELASTIC", "024", "VE076", "RIGID", etc.
     double E = 0, nu = 0, rho = 0;
-    double cte = 0;
-    bool hasCte = false;
 };
 
 struct mg_MergeGroup {
@@ -147,7 +143,7 @@ struct mg_Config {
 
 static mg_Config mg_parseConfig(const std::string& yamlFile, ConsoleOutput& console) {
     mg_Config cfg;
-    KooRemapper::YamlIn yf(yamlFile);   // 논리 줄 — 여러 줄 값을 이어 읽는다(2026-12-04)
+    KooRemapper::YamlIn yf(yamlFile, {}, {"merge/pids"});   // 논리 줄 — 여러 줄 값과 여러 줄 목록을 한 줄로 읽는다
     if (!yf.is_open()) {
         console.error(yf.error().empty() ? "Cannot open config: " + yamlFile : yf.error());
         return cfg;
@@ -161,13 +157,44 @@ static mg_Config mg_parseConfig(const std::string& yamlFile, ConsoleOutput& cons
     }
 
     bool inMergeList = false;
-    bool inPidsList = false;
     int mergeListIndent = 0;
     mg_MergeGroup curGroup;
     // D12(2026-12-03) — 맨 위 키와 merge[] 항목 키(아래 분기가 읽는 그대로). 모르는 키는 경고 한 줄 · rc 그대로
     KooRemapper::YamlKeyGuard topG("merge", {"model", "input", "flatten_includes", "output", "direction", "method", "pid_refs",
                                              "strict_no_write", "merge"});
     KooRemapper::YamlKeyGuard itemG("merge", {"pids", "name", "layers"});
+
+    // ★묶음은 대시가 연다 — 그 줄에 어떤 키가 오든, 대시만 있든(2026-12-23). 예전엔 `- pids:` 만 새 묶음을 열어 `- name:` 으로 시작한 묶음 둘이
+    //   하나로 합쳐졌고(rc 0 — 플랫폼은 키를 이름 차례로 담는다), pids 가 없는 묶음은 말없이 버렸다
+    int groupNo = 0;        // 지금 묶음의 순번(1부터)
+    bool inGroup = false;
+    int dashCol = -1, keyCol = -1;   // 묶음 대시의 열 · 묶음 키의 열 — 이보다 깊은 줄은 모르는 키의 하위 값이다(대시만 있는 줄은 앞단이 키 줄과 합쳐 준다)
+    auto closeGroup = [&]() {
+        if (!inGroup) return;
+        inGroup = false;
+        if (!curGroup.pids.empty()) { cfg.groups.push_back(curGroup); return; }
+        console.error("merge: " + std::to_string(groupNo) + "번째 묶음에 pids 가 없다 — 합칠 파트를 pids: [1, 2] 로 적으라");
+        cfg.badValue = true;
+    };
+    auto groupKey = [&](const std::string& text) {
+        const size_t colon = text.find(':');
+        if (colon == std::string::npos) return;
+        const std::string k = mg_trim(text.substr(0, colon));
+        const std::string v = mg_stripQuotes(mg_trim(KooRemapper::yamlStripComment(text.substr(colon + 1))));
+        if (k == "pids") {
+            // PID · layers 는 값 전체가 정수일 때만(사용자 결정 Q3 · U4 — 못 읽으면 「<키> 를 수로 읽지 못했다」 rc 1). 예전엔 못 읽은 칸을
+            //   말없이 버리거나(「[1, 2x]」 → [1]) 앞머리 수만 읽었다(「layers: 2,5」 → 2)
+            std::string inner = v;
+            if (!v.empty() && v[0] == '[') inner = v.substr(1, v.rfind(']') == std::string::npos ? std::string::npos : v.rfind(']') - 1);
+            std::istringstream ss(inner);
+            std::string tok;
+            while (std::getline(ss, tok, ',')) curGroup.pids.push_back(KooRemapper::yamlInt("pids", mg_trim(tok)));
+        } else if (k == "name") {
+            curGroup.name = v;
+        } else if (k == "layers") {
+            curGroup.layers = std::max(1, KooRemapper::yamlInt("layers", v));
+        } else if (auto m = itemG.check(k, "merge[] 항목"); !m.empty()) console.warning(m);   // D12
+    };
 
     std::string line;
     while (std::getline(yf, line)) {
@@ -177,88 +204,24 @@ static mg_Config mg_parseConfig(const std::string& yamlFile, ConsoleOutput& cons
         int indent = 0;
         while (indent < (int)line.size() && line[indent] == ' ') ++indent;
 
-        // PID list items
-        if (inPidsList && trimmed[0] == '-' && indent > mergeListIndent + 2) {
-            std::string val = mg_trim(KooRemapper::yamlStripComment(trimmed.substr(1)));
-            // PID · layers 는 값 전체가 정수일 때만(사용자 결정 Q3 · U4 — 못 읽으면 「<키> 를 수로 읽지 못했다」 rc 1). 예전엔 못 읽은 칸을
-            //   말없이 버리거나(「[1, 2x]」 → [1]) 앞머리 수만 읽었다(「layers: 2,5」 → 2)
-            int pid = KooRemapper::yamlInt("pids", val);
-            curGroup.pids.push_back(pid);
-            continue;
-        } else if (inPidsList && !(trimmed[0] == '-' && indent > mergeListIndent + 2)) {
-            inPidsList = false;
-        }
-
         // Merge list items
         if (inMergeList) {
-            if (indent <= mergeListIndent && trimmed[0] != '-') {
-                // End of merge list — save last group
-                if (!curGroup.pids.empty()) cfg.groups.push_back(curGroup);
+            const bool dash = trimmed[0] == '-' && (trimmed.size() == 1 || trimmed[1] == ' ');
+            if (indent <= mergeListIndent && !dash) {
+                closeGroup();
                 inMergeList = false;
-            } else if (trimmed.size() > 1 && trimmed[0] == '-' && indent >= mergeListIndent) {
-                // New merge item or continuation
-                // Check if "- pids:" or "- name:" or sub-key
-                std::string content = mg_trim(trimmed.substr(1));
-
-                // Start of new group item?
-                size_t colon = content.find(':');
-                if (colon != std::string::npos) {
-                    std::string k = mg_trim(content.substr(0, colon));
-                    std::string v = mg_trim(KooRemapper::yamlStripComment(content.substr(colon + 1)));
-                    v = mg_stripQuotes(v);
-
-                    if (k == "pids") {
-                        // Save previous group
-                        if (!curGroup.pids.empty()) cfg.groups.push_back(curGroup);
-                        curGroup = mg_MergeGroup{};
-
-                        // Inline array: [1, 2, 3]
-                        if (!v.empty() && v[0] == '[') {
-                            std::string inner = v.substr(1);
-                            size_t rb = inner.rfind(']');
-                            if (rb != std::string::npos) inner = inner.substr(0, rb);
-                            std::istringstream ss(inner);
-                            std::string tok;
-                            while (std::getline(ss, tok, ',')) {
-                                int pid = KooRemapper::yamlInt("pids", mg_trim(tok));
-                                curGroup.pids.push_back(pid);
-                            }
-                        } else {
-                            inPidsList = true;
-                        }
-                    } else if (k == "name") {
-                        curGroup.name = v;
-                    } else if (k == "layers") {
-                        curGroup.layers = std::max(1, KooRemapper::yamlInt("layers", v));
-                    } else if (auto m = itemG.check(k, "merge[] 항목"); !m.empty()) console.warning(m);   // D12
-                }
-                continue;
-            } else if (indent > mergeListIndent) {
-                // Sub-key of current merge item
-                size_t colon = trimmed.find(':');
-                if (colon != std::string::npos) {
-                    std::string k = mg_trim(trimmed.substr(0, colon));
-                    std::string v = mg_trim(KooRemapper::yamlStripComment(trimmed.substr(colon + 1)));
-                    v = mg_stripQuotes(v);
-                    if (k == "pids") {
-                        if (!v.empty() && v[0] == '[') {
-                            std::string inner = v.substr(1);
-                            size_t rb = inner.rfind(']');
-                            if (rb != std::string::npos) inner = inner.substr(0, rb);
-                            std::istringstream ss(inner);
-                            std::string tok;
-                            while (std::getline(ss, tok, ',')) {
-                                int pid = KooRemapper::yamlInt("pids", mg_trim(tok));
-                                curGroup.pids.push_back(pid);
-                            }
-                        } else {
-                            inPidsList = true;
-                        }
-                    } else if (k == "name") {
-                        curGroup.name = v;
-                    } else if (k == "layers") {
-                        curGroup.layers = std::max(1, KooRemapper::yamlInt("layers", v));
-                    } else if (auto m = itemG.check(k, "merge[] 항목"); !m.empty()) console.warning(m);   // D12
+            } else {
+                if (dash && (dashCol < 0 || indent <= dashCol)) {
+                    closeGroup();
+                    curGroup = mg_MergeGroup{};
+                    inGroup = true;
+                    ++groupNo;
+                    dashCol = indent;
+                    const std::string content = mg_trim(trimmed.substr(1));
+                    keyCol = content.empty() || content[0] == '#' ? -1 : indent + (int)trimmed.find_first_not_of(' ', 1);
+                    if (keyCol >= 0) groupKey(content);
+                } else if (!dash && indent <= keyCol) {
+                    groupKey(trimmed);
                 }
                 continue;
             }
@@ -318,13 +281,10 @@ static mg_Config mg_parseConfig(const std::string& yamlFile, ConsoleOutput& cons
         } else if (key == "merge") {
             inMergeList = true;
             mergeListIndent = indent;
-            curGroup = mg_MergeGroup{};
         }
     }
 
-    // Save last group
-    if (inMergeList && !curGroup.pids.empty())
-        cfg.groups.push_back(curGroup);
+    closeGroup();
 
     // Resolve paths
     auto resolve = [&](std::string& p) {
@@ -345,7 +305,7 @@ static mg_Config mg_parseConfig(const std::string& yamlFile, ConsoleOutput& cons
 }
 
 // ─────────────────────────────────────────────────────────────
-// K-file parser: extract nodes, elements, parts, materials, CTE
+// K-file parser: extract nodes, elements, parts
 // ─────────────────────────────────────────────────────────────
 
 struct mg_KModel {
@@ -353,9 +313,14 @@ struct mg_KModel {
     std::map<int, mg_Vec3> nodes;
     std::map<int, mg_Elem> elems;      // solid elements only — runMerge 가 합칠 파트의 두께 셸을 더한다
     std::map<int, mg_PartInfo> parts;   // pid → {secid, mid, title}
-    std::map<int, mg_MatProps> mats;    // mid → material props
-    std::map<int, std::string> unknownMats;  // mid → 재질 파서가 모르는 *MAT 키워드
     int maxElemId = 0, maxPartId = 0, maxMatId = 0, maxSecId = 0;
+    // ★PID → 솔리드 절점 수(2차 요소식의 파트만 · 2026-12-23) — 카드 줄 수가 여기서 정해진다. 예전엔 옵션 없는 20 절점 카드의 셋째 줄을 새 요소로 읽어
+    //   요소 수가 불고, 그 줄의 첫 절점과 번호가 같은 진짜 요소를 덮어 합치지 않았으며, 지울 때는 그 줄을 지웠다
+    std::map<int, int> pidNodes;
+    int solidNodes(const std::vector<std::string>& card1) const {
+        const auto it = pidNodes.find(KooRemapper::deckscan::fieldInt(card1, 1));
+        return it == pidNodes.end() ? 0 : it->second;
+    }
 };
 
 static bool mg_parseKFile(const std::string& path, mg_KModel& mdl, ConsoleOutput& console) {
@@ -366,7 +331,6 @@ static bool mg_parseKFile(const std::string& path, mg_KModel& mdl, ConsoleOutput
     }
     KooRemapper::yamlSkipBOM(inf);   // 맨 앞 BOM 은 건너뛴다(주 덱 리더와 같다) — 산출에 싣지 않는다
 
-    std::string line;
     std::string curKeyword;
     bool inNode = false, inElemSolid = false, inPart = false;
     bool partTitleRead = false;
@@ -374,58 +338,12 @@ static bool mg_parseKFile(const std::string& path, mg_KModel& mdl, ConsoleOutput
     int partPid = 0;
     std::string partTitle;
 
-    // Material parsing state
-    bool inMat = false;
-    std::string matType;
-    int matMid = 0;
-    int matCardNum = 0;
-    bool matTitleLine = false; // _TITLE suffix means next line is title
-
-    // 재질 파서가 모르는 *MAT 블록 — MID 만 주워 두었다가 그룹이 그 MID 를 쓰면 이유를 알려준다
-    bool inUnknownMat = false;
-    std::string unknownMatKw;
-    bool unknownMatTitleLine = false;
-
-    // VE076 Prony series
-    double veBulk = 0;
-    double veRho = 0;
-    std::vector<double> veGi, veBetai;
-
-    // CTE
-    bool inThermalExp = false;
-    int thermalExpMid = 0;
-    int thermalExpCard = 0;
-
-    auto finishVE = [&]() {
-        if (matMid > 0 && matType == "VE076") {
-            // Fully relaxed: G∞ = sum of Gi where betai == 0
-            double G_inf = 0;
-            for (size_t i = 0; i < veGi.size(); i++) {
-                if (veBetai[i] == 0.0) G_inf += veGi[i];
-            }
-            double K = veBulk;
-            double E = 0, nu = 0;
-            if (K > 0 && G_inf > 0) {
-                E = 9.0 * K * G_inf / (3.0 * K + G_inf);
-                nu = (3.0 * K - 2.0 * G_inf) / (2.0 * (3.0 * K + G_inf));
-            }
-            mdl.mats[matMid] = {"VE076", E, nu, veRho, 0, false};
-            console.info("  [mat-parse] VE076 MID=" + std::to_string(matMid) +
-                " BULK=" + std::to_string(K) + " G_inf=" + std::to_string(G_inf) +
-                " E=" + std::to_string(E) + " nu=" + std::to_string(nu));
-        }
-        veGi.clear();
-        veBetai.clear();
-        veBulk = 0;
-        veRho = 0;
-    };
-
     // ★요소 카드의 줄 수는 정본(`elementCardSpan`)이 정한다. 예전에는 공백 토큰이 10개 이상인 줄만 요소로
     //   봐서 **2줄 카드**(머리 줄 `EID PID` + 절점 줄)가 통째로 보이지 않았다 — 2줄 혼재 덱을 합치면 그 요소들이
     //   합쳐지지 않고 원래 PID 에 그대로 남았다(rc=0, 2줄 혼재 훑기 실측). 8자리 ID 가 붙은 고정폭 줄도 토큰이
     //   모자라 안 보였다. 칸은 `cardFields`(고정폭 → 자유형식)로 읽는다.
     int mgDeckFw = 8, mgKwFw = 8;
-    int mgCardW = 10;                 // *PART · *MAT 카드의 칸 폭(LONG · 키워드 끝 `+` 는 20)
+    int mgCardW = 10;                 // *PART 카드의 칸 폭(LONG · 키워드 끝 `+` 는 20)
     bool mgKwSeen = false;
     KooRemapper::ElementKeywordInfo mgElemInfo;
     bool mgElemVariant = false;   // 지금 *ELEMENT_SOLID 블록이 옵션 변형인가(D17)
@@ -434,14 +352,12 @@ static bool mg_parseKFile(const std::string& path, mg_KModel& mdl, ConsoleOutput
     int mgCardLine = 0, mgCardRemaining = 0, mgNodeK = 0;
     mg_Elem mgCur;
 
-    while (std::getline(inf, line)) {
-        mdl.rawLines.push_back(line);
+    for (std::string l; std::getline(inf, l);) mdl.rawLines.push_back(l);
+    mdl.pidNodes = KooRemapper::partSolidNodeCounts(mdl.rawLines);
+    for (const std::string& line : mdl.rawLines) {
         std::string trimmed = mg_trim(line);
-        if (trimmed.empty()) {   // 빈 줄도 카드다 — 제목 줄(파트 · `_TITLE`)이거나 칸이 다 0 인 카드(*MAT_076 Card 2). 세지 않으면 다음 줄이 그 자리로 밀린다
+        if (trimmed.empty()) {   // 빈 줄도 카드다 — 파트의 제목 줄일 수 있다. 세지 않으면 다음 줄이 그 자리로 밀린다
             if (inPart && !partTitleRead) { partTitle.clear(); partTitleRead = true; }
-            else if ((inMat || inThermalExp) && matTitleLine) matTitleLine = false;
-            else if (inUnknownMat && unknownMatTitleLine) unknownMatTitleLine = false;
-            else if (inMat && matCardNum > 0) ++matCardNum;
             continue;
         }
 
@@ -450,12 +366,8 @@ static bool mg_parseKFile(const std::string& path, mg_KModel& mdl, ConsoleOutput
 
         // Keyword line
         if (KooRemapper::deckscan::isKeywordLine(line)) {   // 1열 규칙(리더와 같다 — 들여 쓴 `*` 줄은 데이터 · 3차 6판)
-            // Finish previous VE material
-            if (inMat && matType == "VE076") finishVE();
-
             std::string up = mg_toUpper(trimmed);
-            inNode = inElemSolid = inPart = inMat = inThermalExp = false;
-            inUnknownMat = false;
+            inNode = inElemSolid = inPart = false;
             mgCardRemaining = 0;                      // 끝나지 않은 카드는 버린다(덱이 깨진 것이다)
             if (KooRemapper::isKeywordCardLine(line) && !mgKwSeen) {   // 첫 `*KEYWORD` 카드만(1 칸 · `_ID` · `_JOBID` — `deckFieldWidth` 와 같다)
                 const int w = KooRemapper::keywordCardDeckWidth(line);
@@ -477,45 +389,6 @@ static bool mg_parseKFile(const std::string& path, mg_KModel& mdl, ConsoleOutput
                 partTitleRead = false;
                 partPid = 0;
                 partTitle.clear();
-            } else if (up.find("*MAT_ELASTIC") == 0 &&
-                       up.find("*MAT_ELASTIC_PLASTIC") == std::string::npos &&
-                       up.find("*MAT_ELASTIC_VISCOPLASTIC") == std::string::npos) {
-                // Matches *MAT_ELASTIC and *MAT_ELASTIC_TITLE but not *MAT_ELASTIC_PLASTIC_*
-                inMat = true;
-                matType = "ELASTIC";
-                matCardNum = 0;
-                matMid = 0;
-                matTitleLine = (up.find("TITLE") != std::string::npos);
-            } else if (up.find("*MAT_PIECEWISE_LINEAR") == 0 || up.find("*MAT_024") == 0) {
-                inMat = true;
-                matType = "024";
-                matCardNum = 0;
-                matMid = 0;
-                matTitleLine = (up.find("TITLE") != std::string::npos);
-            } else if (up.find("*MAT_GENERAL_VISCOELASTIC") == 0 || up.find("*MAT_076") == 0) {
-                inMat = true;
-                matType = "VE076";
-                matCardNum = 0;
-                matMid = 0;
-                matTitleLine = (up.find("TITLE") != std::string::npos);
-            } else if (up.find("*MAT_RIGID") == 0 || up.find("*MAT_020") == 0) {
-                inMat = true;
-                matType = "RIGID";
-                matCardNum = 0;
-                matMid = 0;
-                matTitleLine = (up.find("TITLE") != std::string::npos);
-            } else if (up.find("*MAT_ADD_THERMAL_EXPANSION") == 0) {
-                inThermalExp = true;
-                thermalExpMid = 0;
-                thermalExpCard = 0;
-                matTitleLine = (up.find("TITLE") != std::string::npos);
-            } else if (up.find("*MAT_") == 0) {
-                // Unrecognized MAT keyword — log it, and remember its MID so the
-                // group that uses it can say *why* the material is missing
-                console.info("  [mat-parse] SKIP unrecognized: " + trimmed);
-                inUnknownMat = true;
-                unknownMatKw = mg_tokenWS(trimmed).empty() ? trimmed : mg_tokenWS(trimmed)[0];
-                unknownMatTitleLine = (up.find("TITLE") != std::string::npos);
             }
             continue;
         }
@@ -534,7 +407,7 @@ static bool mg_parseKFile(const std::string& path, mg_KModel& mdl, ConsoleOutput
             if (!raw.empty() && raw.back() == '\r') raw.pop_back();
             if (mgCardRemaining == 0) {
                 mgCard1 = KooRemapper::deckscan::cardFields(raw, mgKwFw);
-                mgSpan = KooRemapper::elementCardSpan(mgElemInfo, mgCard1, 0);
+                mgSpan = KooRemapper::elementCardSpan(mgElemInfo, mgCard1, mdl.solidNodes(mgCard1));
                 mgCardLine = 0;
                 mgCardRemaining = mgSpan.lines;
                 mgCur = mg_Elem();
@@ -550,7 +423,7 @@ static bool mg_parseKFile(const std::string& path, mg_KModel& mdl, ConsoleOutput
                 for (size_t q = from; q < f.size(); ++q) {
                     const int n = KooRemapper::deckscan::fieldInt(f, q);
                     if (mgNodeK < 8) mgCur.nid[mgNodeK] = n;
-                    else mgCur.ten = (n > 0 && mgNodeK < 10) || (mgCur.ten && n <= 0);   // 아홉 · 열째까지만 있으면 10 절점(20 절점이면 더 온다)
+                    else { mgCur.ten = (n > 0 && mgNodeK < 10) || (mgCur.ten && n <= 0); mgCur.mid = mgCur.mid || n > 0; }   // 아홉 · 열째까지만 있으면 10 절점(20 절점이면 더 온다)
                     ++mgNodeK;
                 }
             } else if (mgCardLine >= mgSpan.nodeFirst + mgSpan.nodeLines && mgCur.variant) {
@@ -586,132 +459,7 @@ static bool mg_parseKFile(const std::string& path, mg_KModel& mdl, ConsoleOutput
             continue;
         }
 
-        // 모르는 *MAT 의 첫 데이터 카드 첫 필드는 관례상 MID 다
-        if (inUnknownMat) {
-            if (unknownMatTitleLine) {
-                unknownMatTitleLine = false;
-                continue;
-            }
-            auto toks = mg_cardToks(line, mgCardW, 1);
-            if (!toks.empty()) {
-                int umid = mg_toInt(toks[0]);
-                if (umid > 0 && mdl.mats.find(umid) == mdl.mats.end())
-                    mdl.unknownMats[umid] = unknownMatKw;
-            }
-            inUnknownMat = false;
-            continue;
-        }
-
-        // Material data
-        if (inMat) {
-            if (matTitleLine) {
-                matTitleLine = false;
-                continue; // skip title line
-            }
-            matCardNum++;
-            auto toks = mg_cardToks(line, mgCardW, 4);
-
-            if (matType == "ELASTIC" && matCardNum == 1) {
-                // Card 1: MID, RO, E, PR, DA, DB
-                if (toks.size() >= 4) {
-                    matMid = mg_toInt(toks[0]);
-                    double rho = mg_toDouble(toks[1]);
-                    double E = mg_toDouble(toks[2]);
-                    double pr = mg_toDouble(toks[3]);
-                    console.info("  [mat-parse] ELASTIC MID=" + std::to_string(matMid) +
-                        " RO=" + toks[1] + " E=" + toks[2] + " PR=" + toks[3] +
-                        " (toks=" + std::to_string(toks.size()) + ")");
-                    if (matMid > 0) {
-                        mdl.mats[matMid] = {"ELASTIC", E, pr, rho, 0, false};
-                        if (matMid > mdl.maxMatId) mdl.maxMatId = matMid;
-                    }
-                } else {
-                    console.info("  [mat-parse] ELASTIC card1 too few tokens: " + std::to_string(toks.size()) + " raw=[" + trimmed + "]");
-                }
-                inMat = false;
-            } else if (matType == "024" && matCardNum == 1) {
-                // Card 1: MID, RO, E, PR, SIGY, ETAN, FAIL, TDEL
-                if (toks.size() >= 4) {
-                    matMid = mg_toInt(toks[0]);
-                    double rho = mg_toDouble(toks[1]);
-                    double E = mg_toDouble(toks[2]);
-                    double pr = mg_toDouble(toks[3]);
-                    console.info("  [mat-parse] MAT_024 MID=" + std::to_string(matMid) +
-                        " RO=" + toks[1] + " E=" + toks[2] + " PR=" + toks[3]);
-                    if (matMid > 0) {
-                        mdl.mats[matMid] = {"024", E, pr, rho, 0, false};
-                        if (matMid > mdl.maxMatId) mdl.maxMatId = matMid;
-                    }
-                } else {
-                    console.info("  [mat-parse] MAT_024 card1 too few tokens: " + std::to_string(toks.size()) + " raw=[" + trimmed + "]");
-                }
-                inMat = false;
-            } else if (matType == "RIGID" && matCardNum == 1) {
-                if (toks.size() >= 4) {
-                    matMid = mg_toInt(toks[0]);
-                    double rho = mg_toDouble(toks[1]);
-                    double E = mg_toDouble(toks[2]);
-                    double pr = mg_toDouble(toks[3]);
-                    console.info("  [mat-parse] RIGID MID=" + std::to_string(matMid) +
-                        " RO=" + toks[1] + " E=" + toks[2] + " PR=" + toks[3]);
-                    if (matMid > 0) {
-                        mdl.mats[matMid] = {"RIGID", E, pr, rho, 0, false};
-                        if (matMid > mdl.maxMatId) mdl.maxMatId = matMid;
-                    }
-                } else {
-                    console.info("  [mat-parse] RIGID card1 too few tokens: " + std::to_string(toks.size()) + " raw=[" + trimmed + "]");
-                }
-                inMat = false;
-            } else if (matType == "VE076") {
-                if (matCardNum == 1) {
-                    // Card 1: MID, RO, BULK, ...
-                    if (toks.size() >= 3) {
-                        matMid = mg_toInt(toks[0]);
-                        veRho = mg_toDouble(toks[1]);
-                        veBulk = mg_toDouble(toks[2]);
-                        if (matMid > mdl.maxMatId) mdl.maxMatId = matMid;
-                    }
-                } else if (matCardNum == 2) {
-                    // Card 2: LCID, NT, ... (skip)
-                } else {
-                    // Card 3+: GI, BETAI, KI, BETAKI
-                    if (toks.size() >= 2) {
-                        double gi = mg_toDouble(toks[0]);
-                        double bi = mg_toDouble(toks[1]);
-                        veGi.push_back(gi);
-                        veBetai.push_back(bi);
-                    }
-                }
-            }
-            continue;
-        }
-
-        // CTE data
-        if (inThermalExp) {
-            if (matTitleLine) {
-                matTitleLine = false;
-                continue;
-            }
-            thermalExpCard++;
-            auto toks = mg_cardToks(line, mgCardW, 2);
-            if (thermalExpCard == 1 && toks.size() >= 2) {
-                // Card 1: PID (actually MID reference), LCID, MULT
-                thermalExpMid = mg_toInt(toks[0]);
-            } else if (thermalExpCard == 2 && toks.size() >= 1) {
-                // Card 2: ALPHA (isotropic CTE)
-                double alpha = mg_toDouble(toks[0]);
-                if (thermalExpMid > 0 && mdl.mats.count(thermalExpMid)) {
-                    mdl.mats[thermalExpMid].cte = alpha;
-                    mdl.mats[thermalExpMid].hasCte = true;
-                }
-                inThermalExp = false;
-            }
-            continue;
-        }
     }
-
-    // Finish last VE material if file ended mid-parse
-    if (inMat && matType == "VE076") finishVE();
 
     inf.close();
     return true;
@@ -861,26 +609,17 @@ static mg_MatProps mg_homogenize(
 {
     // matsWithFrac: list of {material, volume_fraction}
     mg_MatProps result;
-    result.type = "ELASTIC";
-
     double E_voigt = 0, inv_E_reuss = 0;
     double nu_voigt = 0;
     double rho_mix = 0;
-    double cte_mix = 0;
-    bool anyCte = false;
     double totalFrac = 0;
 
     for (auto& [m, vf] : matsWithFrac) {
-        if (m.E <= 0) continue;
         totalFrac += vf;
         E_voigt += vf * m.E;
         inv_E_reuss += vf / m.E;
         nu_voigt += vf * m.nu;
         rho_mix += vf * m.rho;
-        if (m.hasCte) {
-            cte_mix += vf * m.cte;
-            anyCte = true;
-        }
     }
 
     if (totalFrac <= 0) return result;
@@ -897,8 +636,6 @@ static mg_MatProps mg_homogenize(
 
     result.nu = nu_voigt;
     result.rho = rho_mix;
-    result.cte = cte_mix;
-    result.hasCte = anyCte;
 
     return result;
 }
@@ -962,10 +699,13 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console, bool strictNoW
     //   「All section identifiers … must be unique」). 셸 · 보 섹션의 번호도 세지 않았다
     mdl.maxSecId = std::max(mdl.maxSecId, KooRemapper::ModelAssembler::sectionIdTop(mdl.rawLines));
 
+    std::vector<std::string> matLog;
+    const auto mats = KooRemapper::mergemat::materials(mdl.rawLines, &matLog);
+    for (const auto& l : matLog) console.info("  " + l);
     console.info("Nodes: " + std::to_string(mdl.nodes.size()) +
                  ", Elements: " + std::to_string(mdl.elems.size()) +
                  ", Parts: " + std::to_string(mdl.parts.size()) +
-                 ", Materials: " + std::to_string(mdl.mats.size()));
+                 ", Materials: " + std::to_string(mats.size()));
 
     // ★없는 파트 번호면 멈춘다(2026-12-22 · 사용자 결정 「모두 멈춘다」 — 예전엔 그룹에 하나라도 있으면 없는 번호를 말없이 건너뛰고 rc 0)
     {
@@ -1022,6 +762,7 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console, bool strictNoW
 
     // --- Phase 2: Process each merge group ---
     // 커서는 long long — 최대값이 정수 상한이면 `+ 1` 이 넘쳐 음수 MID 의 재질 카드를 냈다(2026-11-22). 끝 번호는 쓰기 전에 본다
+    std::vector<std::pair<std::string, std::vector<KooRemapper::mergemat::Expansion>>> inclExpansions;   // 인클루드 파일의 열팽창 카드
     {   // 새 번호의 바닥 — 솔리드 · `*PART` 만이 아니라 덱의 모든 요소 족 · 모르는 재질 · 인클루드 안의 번호까지 본다(2026-12-23 · assemble 의 merge 와 같다).
         // 예전엔 셸 · 보 · 인클루드의 번호를 새 요소 · 파트 · 재질이 다시 냈다(rc 0)
         const auto incl = KooRemapper::include_closure::read(modelPathRun, mdl.rawLines);
@@ -1041,7 +782,20 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console, bool strictNoW
         };
         raise(mdl.rawLines);
         for (const auto& f : incl.files) raise(f.lines);
+        for (const auto& f : incl.files) {
+            const auto x = KooRemapper::mergemat::expansions(f.lines, KooRemapper::deckFieldWidth(mdl.rawLines));
+            if (!x.empty()) inclExpansions.emplace_back(f.path, x);
+        }
     }
+    const auto expansions = KooRemapper::mergemat::expansions(mdl.rawLines, KooRemapper::deckFieldWidth(mdl.rawLines));
+    if (const std::string w = KooRemapper::mergemat::expansionWarning(expansions); !w.empty()) console.warning("merge: " + w);
+    std::map<int, int> midOf;
+    for (const auto& [pid, p] : mdl.parts) midOf[pid] = p.mid;
+    const KooRemapper::mergemat::PidsOfMid pidsOfMid = [&](int mid) {
+        std::vector<int> r;
+        for (const auto& [pid, m] : midOf) if (m == mid) r.push_back(pid);
+        return r;
+    };
     long long newPid = (long long)mdl.maxPartId + 1;
     long long newMid = (long long)mdl.maxMatId + 1;
     long long newSecId = (long long)mdl.maxSecId + 1;
@@ -1060,6 +814,7 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console, bool strictNoW
         std::string name;
         int pid, mid, secid;
         mg_MatProps matProps;
+        KooRemapper::mergemat::Mixed cte;
         int nColumns;
         int nOrigElems;
     };
@@ -1092,7 +847,7 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console, bool strictNoW
         // ★기둥으로 못 합치는 요소가 하나라도 있으면 그 그룹은 합치지 않는다(2026-12-23) — 예전엔 사면체 파트에서 뒤집힌 육면체를 내고 나머지를 말없이 남겼고,
         //   셸 · 두께 셸 파트는 읽지 않아 pids 에 있어도 말없이 뺐다. 두께 셸은 이제 assemble 의 merge 처럼 육면체로 합친다
         {
-            KooRemapper::mergeshape::Tally odd;
+            KooRemapper::mergeshape::Tally odd, second;
             std::set<int> seen;
             for (int eid : grpElemIds) {
                 const mg_Elem& e = mdl.elems[eid];
@@ -1100,6 +855,7 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console, bool strictNoW
                 int lo[4], hi[4];
                 mg_getStackFaces(e, mdl.nodes, cfg.dir, lo, hi);
                 if (e.ten || !KooRemapper::mergeshape::stackable(lo, hi)) odd.add(eid, e.pid);
+                else if (e.mid) second.add(eid, e.pid);
             }
             std::string idle;
             for (int pid : grpPids) {
@@ -1110,6 +866,11 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console, bool strictNoW
             if (!idle.empty()) console.warning("merge: PID " + idle + " 에는 이 단계가 바꿀 요소(셸 · 솔리드)가 없다 — 그 파트는 그대로 둔다");
             if (odd.n > 0) {
                 console.error("  merge: " + KooRemapper::mergeshape::shapeWhy(odd, dirName[cfg.dir]));
+                groupFailed = true;
+                continue;
+            }
+            if (second.n > 0) {   // 카드 꼴(맨 카드 · `_H20`)과 상관없이 assemble 과 같은 거절(2026-12-23) — 맨 카드면 1차 하나로 합쳤다(rc 0)
+                console.error("  merge: " + KooRemapper::mergeshape::secondOrderWhy(second));
                 groupFailed = true;
                 continue;
             }
@@ -1186,7 +947,7 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console, bool strictNoW
         };
 
         // Compute volume fractions per material — 요소의 부피로 센다(예전엔 요소 수 — 두께 1 : 9 의 두 층을 반반으로 섞었다 · 2026-12-23)
-        std::map<int, double> midVolume; // mid → 그 재질 요소의 부피 합
+        std::map<int, double> midVolume, pidVolume; // mid · pid → 그 요소의 부피 합
         std::set<int> noPart;        // *PART 카드를 못 읽은 PID — 재질을 모르니 빼고 세면 체적분율이 틀린다
         double totalInGroup = 0, mergedVolume = 0;
         for (auto& col : columns) {
@@ -1200,6 +961,7 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console, bool strictNoW
                 mg_getStackFaces(it->second, mdl.nodes, cfg.dir, c.lo.data(), c.hi.data());
                 const double v = KooRemapper::mergeshape::cellVolume(c, gc);
                 midVolume[pit->second.mid] += v;
+                pidVolume[pid] += v;
                 totalInGroup += v;
             }
         }
@@ -1214,28 +976,31 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console, bool strictNoW
         }
         for (auto& [mid, vol] : midVolume) {
             double vf = totalInGroup > 0 ? vol / totalInGroup : 0;
-            auto mit = mdl.mats.find(mid);
-            if (mit == mdl.mats.end()) {
-                auto uit = mdl.unknownMats.find(mid);
-                if (uit != mdl.unknownMats.end()) {
-                    // 'DB 에 없다' 가 아니라 '이 키워드를 merge 재질 파서가 모른다' 가 진짜 이유다
-                    console.error("  MID " + std::to_string(mid) + ": " + uit->second +
-                                  " is not understood by the merge material parser "
-                                  "(supported: *MAT_ELASTIC, *MAT_PIECEWISE_LINEAR_PLASTICITY/024, "
-                                  "*MAT_GENERAL_VISCOELASTIC/076, *MAT_RIGID/020)");
-                } else {
-                    console.error("  MID " + std::to_string(mid) + " not found in material DB");
-                }
+            if (const std::string why = KooRemapper::mergemat::materialWhy(mats, mid); !why.empty()) {
+                console.error("  merge: " + why);
                 groupFailed = true;   // 빠진 재질을 빼고 균질화하면 체적분율이 틀린다
                 matMissing = true;
                 continue;
             }
-            matsWithFrac.push_back({mit->second, vf});
+            const auto mit = mats.find(mid);
+            matsWithFrac.push_back({{mit->second.E, mit->second.nu, mit->second.rho}, vf});
             console.info("  MID " + std::to_string(mid) + " (" + mit->second.type +
                          "): E=" + std::to_string(mit->second.E) +
                          " nu=" + std::to_string(mit->second.nu) +
                          " rho=" + std::to_string(mit->second.rho) +
                          " vf=" + std::to_string(vf));
+        }
+
+        for (const auto& [path, xs] : inclExpansions)
+            for (const auto& [pid, v] : pidVolume)
+                if (std::any_of(xs.begin(), xs.end(), [&](const auto& x) { return KooRemapper::mergemat::owns(x, pid, midOf[pid], pidsOfMid); })) {
+                    console.error("  merge: PID " + std::to_string(pid) + " 의 *MAT_ADD_THERMAL_EXPANSION 이 인클루드 「" + path + "」 안에 있다 — 합친 파트에 섞지 못한다. `flatten_includes: true` 를 주면 펼쳐 한 덱에서 섞는다");
+                    groupFailed = matMissing = true;
+                }
+        const auto cte = KooRemapper::mergemat::mix(expansions, pidVolume, midOf, pidsOfMid);
+        if (!cte.why.empty()) {
+            console.error("  merge: " + cte.why);
+            groupFailed = matMissing = true;
         }
 
         // 재질이 빠진 그룹은 체적분율이 틀어져 있다 — 성공한 것처럼 보이는 Homogenized 요약을
@@ -1250,8 +1015,8 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console, bool strictNoW
         console.info("  Homogenized: E=" + std::to_string(hom.E) +
                      " nu=" + std::to_string(hom.nu) +
                      " rho=" + std::to_string(hom.rho));
-        if (hom.hasCte)
-            console.info("  CTE=" + std::to_string(hom.cte));
+        if (cte.card)
+            console.info("  CTE=" + KooRemapper::mergemat::text(cte));
 
         // Create merged elements
         int grpPidNew = (int)newPid++;
@@ -1301,7 +1066,7 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console, bool strictNoW
         if (const std::string w = KooRemapper::mergeshape::volumeWhy(totalInGroup, mergedVolume); !w.empty()) console.warning("merge: " + w);
 
         results.push_back({gname, grpPidNew, grpMidNew, grpSecNew,
-                           hom, (int)columns.size(), (int)grpElemIds.size()});
+                           hom, cte, (int)columns.size(), (int)grpElemIds.size()});
     }
 
     // ★정수 상한 — 새 파트 · 재질 · 섹션 · 요소 번호의 끝이 2147483647 을 넘으면 쓰지 않는다(예전엔 음수 번호가 실린 덱을 썼다)
@@ -1452,7 +1217,7 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console, bool strictNoW
                 std::string raw = rawLine;
                 if (!raw.empty() && raw.back() == '\r') raw.pop_back();
                 const auto c1 = KooRemapper::deckscan::cardFields(raw, cpKwFw);
-                cpRemaining = KooRemapper::elementCardSpan(cpInfo, c1, 0).lines;
+                cpRemaining = KooRemapper::elementCardSpan(cpInfo, c1, mdl.solidNodes(c1)).lines;
                 cpDrop = removeElemIds.count(KooRemapper::deckscan::fieldInt(c1, 0)) > 0;
             }
             --cpRemaining;
@@ -1488,23 +1253,12 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console, bool strictNoW
         gen << gr.name << "\n";
         char buf[256];
         // LS-DYNA 10-char fixed fields: MID, RO, E, PR
-        snprintf(buf, sizeof(buf), "%10d%10.3E%10.1f%10.4f       0.0       0.0       0.0",
-                 gr.mid, gr.matProps.rho, gr.matProps.E, gr.matProps.nu);
+        snprintf(buf, sizeof(buf), "%10d%10.3E%s%s       0.0       0.0       0.0",   // 섞은 값 — kg-m-s 의 E 2.1e11 은 열네 자, GPa 의 0.02 는 0.0 이었다
+                 gr.mid, gr.matProps.rho, kw_realNear(gr.matProps.E, "%10.1f").c_str(), kw_realNear(gr.matProps.nu, "%10.4f").c_str());
         gen << "$#     mid        ro         e        pr        da        db  not used\n";
         gen << buf << "\n";
 
-        // CTE if present
-        if (gr.matProps.hasCte) {
-            gen << "*MAT_ADD_THERMAL_EXPANSION_TITLE\n";
-            gen << gr.name << "_CTE\n";
-            snprintf(buf, sizeof(buf), "%10d%10d%10.3E",
-                     gr.mid, 0, 1.0);
-            gen << "$#     pid      lcid      mult\n";
-            gen << buf << "\n";
-            snprintf(buf, sizeof(buf), "%10.3E", gr.matProps.cte);
-            gen << "$#                                   alpha\n";
-            gen << buf << "\n";
-        }
+        gen << KooRemapper::mergemat::card(gr.pid, gr.cte);
 
         // SECTION_SOLID
         gen << "*SECTION_SOLID\n";
@@ -1586,10 +1340,7 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console, bool strictNoW
         snprintf(sb, sizeof(sb), "    E=%.1f  nu=%.4f  rho=%.4E",
                  gr.matProps.E, gr.matProps.nu, gr.matProps.rho);
         console.info(sb);
-        if (gr.matProps.hasCte) {
-            snprintf(sb, sizeof(sb), "    CTE=%.4E", gr.matProps.cte);
-            console.info(sb);
-        }
+        if (gr.cte.card) console.info("    CTE=" + KooRemapper::mergemat::text(gr.cte));
     }
 
     // 옮기지 못한 참조가 남았으면 덱은 쓰되 rc=1 로 끝낸다 — 체인이 조용히 솔버까지 가지 않게(assemble 과 같다).

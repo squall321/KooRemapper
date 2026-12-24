@@ -152,10 +152,9 @@ void writeSwellingStrains(std::ostream& out,
             const double t[6] = {d[0] * d[0], d[1] * d[1], d[2] * d[2], d[0] * d[1], d[1] * d[2], d[2] * d[0]};
             for (int k = 0; k < 6; ++k) e[k] = (t[k] == 0.0) ? 0.0 : eps_z * t[k];   // −0 을 쓰지 않는다
         }
+        const std::string strain = strainCells(e, eps_z);
         if (el.kind == SwellKind::Solid) {
-            writeInitialStrainSolid(out, el.eid,
-                                    e[0], e[1], e[2],   // exx eyy ezz
-                                    e[3], e[4], e[5]);  // exy eyz exz
+            writeInitialStrainSolid(out, el.eid, strain);
         } else if (el.kind == SwellKind::Shell) {
             out << "*INITIAL_STRAIN_SHELL\n"
                 << "$#     eid\n"
@@ -163,7 +162,7 @@ void writeSwellingStrains(std::ostream& out,
             std::snprintf(buf, sizeof(buf), "%10d\n", el.eid);
             out << buf;
             for (double t : {-1.0, 1.0}) {
-                std::snprintf(buf, sizeof(buf), "%10.6f%10.6f%10.6f%10.6f%10.6f%10.6f%10.1f\n", e[0], e[1], e[2], e[3], e[4], e[5], t);
+                std::snprintf(buf, sizeof(buf), "%s%10.1f\n", strain.c_str(), t);
                 out << buf;
             }
         } else {
@@ -173,8 +172,7 @@ void writeSwellingStrains(std::ostream& out,
             std::snprintf(buf, sizeof(buf), "%10d\n", el.eid);
             out << buf;
             for (int layer = 0; layer < 2; ++layer) {   // 안 층 · 바깥 층
-                std::snprintf(buf, sizeof(buf), "%10.6f%10.6f%10.6f%10.6f%10.6f%10.6f\n", e[0], e[1], e[2], e[3], e[4], e[5]);
-                out << buf;
+                out << strain << "\n";
             }
         }
     }
@@ -218,15 +216,15 @@ void writeSwellingThermal(std::ostream& out,
     for (int pid : catPids) {
         out << "*MAT_ADD_THERMAL_EXPANSION\n"
             << "$#     pid      lcid      mult\n";
-        std::snprintf(buf, sizeof(buf), "%10d%10d%10.6f\n",
-                      pid, 0, catAlpha);
+        std::snprintf(buf, sizeof(buf), "%10d%10d%s\n",
+                      pid, 0, kw_realNear(catAlpha, "%10.6f").c_str());
         out << buf;
     }
     for (int pid : anoPids) {
         out << "*MAT_ADD_THERMAL_EXPANSION\n"
             << "$#     pid      lcid      mult\n";
-        std::snprintf(buf, sizeof(buf), "%10d%10d%10.6f\n",
-                      pid, 0, anoAlpha);
+        std::snprintf(buf, sizeof(buf), "%10d%10d%s\n",
+                      pid, 0, kw_realNear(anoAlpha, "%10.6f").c_str());
         out << buf;
     }
 

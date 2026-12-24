@@ -62,6 +62,7 @@ set(PARSER_SOURCES
     src/parser/NodeRefs.cpp
     src/parser/NewNodeRefs.cpp
     src/parser/IdRefs.cpp
+    src/parser/InitialStressCard.cpp
     src/parser/ElemRefScan.cpp
     src/parser/MaterialIds.cpp
     src/parser/KFileReader.cpp
@@ -126,6 +127,7 @@ set(ASSEMBLY_SOURCES
     src/assembly/CadSolidMerge.cpp
     src/assembly/CarryoverApply.cpp
     src/assembly/CarryoverRebind.cpp
+    src/assembly/MergeMaterial.cpp
     src/assembly/RefineForms.cpp
     src/assembly/RefineSegments.cpp
     src/assembly/CarryoverCards.cpp

@@ -12,7 +12,7 @@ KooRemapper boundary <args>
 
 ## What it does
 
-Emits `*BOUNDARY_SPC_*` cards from YAML.
+Emits `*BOUNDARY_SPC_*` cards from YAML. An empty or missing `boundaries` list exits 1 (2026-12-23).
 
 ## Key references
 
@@ -67,7 +67,8 @@ boundaries:
 | 파라미터 | 설명 |
 |----------|------|
 | `part` | 경계 대상 파트 ID |
-| `dof` | 구속 자유도 — `all`(6 DOF 전체) / `x`·`y`·`z`(단일 병진) / `xy`·`xz`·`yz`·`xyz`(다중 병진) |
+| `dof` | 구속 자유도 — `all`(6 DOF 전체) / `x`·`y`·`z`(단일 병진) / `xy`·`xz`·`yz`·`xyz`(다중 병진 — 글자 차례는 상관없다) / `rx`·`ry`·`rz` / `custom`. 그 밖의 낱말은 종료 코드 1 |
+| `dofx` ~ `dofrz` | 자유도마다 1 · 0 — `dof` 없이 이 칸만 적으면 적은 대로만 고정(`custom` 과 같다 · 2026-12-23), 다른 낱말과 어긋나는 칸은 `[WARN]` |
 | `direction` | 면 선택 방향 벡터 (`select: direction` 에서만 쓰임) |
 | `select` | `direction`(방향 면) / `all`(파트 노출면 전체) / `set`(기존 `*SET_NODE`, `set_id` 필수) |
 | `angle` | 면 선택 각도 허용치(°) |

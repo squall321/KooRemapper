@@ -284,7 +284,9 @@ void AssemblyConfigReader::readInto(const std::string& yamlContent, AssemblyConf
         if (!raw.empty()) KooRemapper::yamlStripBOM(raw[0]);
         std::vector<int> lineOf;
         std::string why;
-        if (!KooRemapper::yamlLogicalLines(raw, lines, lineOf, why, KooRemapper::yamlCardBlockKeys()))
+        // 한 줄 목록만 읽는 칸의 여러 줄 꼴도 한 줄로 접어 받는다(2026-12-23 — 예전엔 strip 의 keywords 는 rc 1, fillet 의 faces 는 말없이 모든 면이었다)
+        static const std::vector<std::string> kFold = {"keywords", "faces", "pids", "mids", "center", "direction", "include", "exclude", "targets/target_pids"};
+        if (!KooRemapper::yamlLogicalLines(raw, lines, lineOf, why, KooRemapper::yamlCardBlockKeys(), true, kFold))
             throw std::runtime_error(KooRemapper::yamlTabIndentMessage("assemble", why));
     }
 
@@ -646,29 +648,14 @@ void AssemblyConfigReader::readInto(const std::string& yamlContent, AssemblyConf
             // --- IGA targets list items: "    - target_pid: 3" ---
             if (inTargetsList && indent > targetsKeyIndent && trimmed[0] == '-' && trimmed.size() >= 2 && trimmed[1] == ' ') {
                 std::string afterDash = trim(trimmed.substr(2));
-                size_t colonPos = afterDash.find(':');
-                if (colonPos != std::string::npos) {
-                    std::string key = trim(afterDash.substr(0, colonPos));
-                    std::string val = trim(stripComment(afterDash.substr(colonPos + 1)));
-
-                    if (!config.operations.empty() &&
-                        config.operations.back().type == AssemblyOperation::IGA) {
-                        warnKey(igaTargetGuard, key, "targets[] 항목");   // D12
-                        IGATargetConfig tgt;
-                        if (key == "target_pid") {
-                            tgt.targetPid = yamlInt("target_pid", val);
-                        } else if (key == "target_pids") {
-                            tgt.targetPids = parsePidList(val, "target_pids");
-                        } else if (key == "target_name") {
-                            tgt.targetName = stripQuotes(val);
-                        } else if (key == "exclude_name") {
-                            tgt.excludeName = stripQuotes(val);
-                        }
-                        config.operations.back().iga.targets.push_back(tgt);
-                        inTargetItem = true;
-                    }
-                }
-                continue;
+                if (afterDash.find(':') == std::string::npos || config.operations.empty() ||
+                    config.operations.back().type != AssemblyOperation::IGA)
+                    continue;
+                config.operations.back().iga.targets.push_back(IGATargetConfig());
+                inTargetItem = true;
+                // ★대시 줄 키도 하위 줄과 같은 집합으로 읽는다(2026-12-23) — 전엔 target_pid · target_pids · target_name · exclude_name 만 읽어 첫 줄의
+                //   element_size · ir · pr …를 말없이 버렸다(플랫폼의 키 차례(짧은 것부터)로는 ir · pr 이 첫 줄에 온다)
+                trimmed = afterDash;
             }
 
             // --- IGA target item sub-keys ---
@@ -780,23 +767,13 @@ void AssemblyConfigReader::readInto(const std::string& yamlContent, AssemblyConf
             // --- Matdb materials rule list items: "      - match: STS304" ---
             if (inMatdbRulesList && indent > matdbRulesKeyIndent && trimmed[0] == '-' && trimmed.size() >= 2 && trimmed[1] == ' ') {
                 std::string afterDash = trim(trimmed.substr(2));
-                size_t colonPos = afterDash.find(':');
-                if (colonPos != std::string::npos) {
-                    std::string key = trim(afterDash.substr(0, colonPos));
-                    std::string val = trim(stripComment(afterDash.substr(colonPos + 1)));
-
-                    if (!config.operations.empty() &&
-                        config.operations.back().type == AssemblyOperation::MATDB) {
-                        warnKey(matdbRuleGuard, key, "materials[] 항목");   // D12
-                        MatdbMaterialRule rule;
-                        if (key == "match") rule.match = stripQuotes(val);
-                        else if (key == "match_part") rule.matchPart = stripQuotes(val);
-                        else if (key == "mid") { rule.mid = yamlInt("mid", val); }
-                        config.operations.back().matdb.rules.push_back(rule);
-                        inMatdbRuleItem = true;
-                    }
-                }
-                continue;
+                if (afterDash.find(':') == std::string::npos || config.operations.empty() ||
+                    config.operations.back().type != AssemblyOperation::MATDB)
+                    continue;
+                config.operations.back().matdb.rules.push_back(MatdbMaterialRule());
+                inMatdbRuleItem = true;
+                // ★대시 줄 키도 하위 줄과 같은 집합으로 읽는다(2026-12-23) — 전엔 match · match_part · mid 만 읽어 첫 줄의 mat_type · thermal 을 말없이 버렸다
+                trimmed = afterDash;
             }
 
             // --- Matdb rule item sub-keys ---
@@ -972,12 +949,10 @@ void AssemblyConfigReader::readInto(const std::string& yamlContent, AssemblyConf
                     else if (key == "subtract_existing") cact.subtractExisting = truthy(val);
                     // 흐름 목록 칸은 따옴표 밖 쉼표에서만 가르고 칸마다 따옴표를 푼다(공통 규칙 · util/YamlComment.h — 예전엔
                     //   쉼표마다 갈랐고 칸의 따옴표도 남아 '["CUBE"]' 가 '"CUBE"' 로 아무 파트와도 맞지 않았다 · 2026-12-03)
-                    else if (key == "include" && !val.empty() && val.front() == '[' && val.back() == ']') {
-                        for (const std::string& tok : yamlFlowListItems(val.substr(1, val.size()-2)))
-                            cact.includeKeys.push_back(tok);
-                    } else if (key == "exclude" && !val.empty() && val.front() == '[' && val.back() == ']') {
-                        for (const std::string& tok : yamlFlowListItems(val.substr(1, val.size()-2)))
-                            cact.excludeKeys.push_back(tok);
+                    else if (key == "include" || key == "exclude") {   // 목록이 아닌 한 낱말도 받는다 — 단독 contact 와 같다(2026-12-23 · 예전엔 말없이 버렸다)
+                        const bool list = val.size() >= 2 && val.front() == '[' && val.back() == ']';
+                        for (const std::string& tok : yamlFlowListItems(list ? val.substr(1, val.size() - 2) : val))
+                            if (!tok.empty()) (key == "include" ? cact.includeKeys : cact.excludeKeys).push_back(tok);
                     }
                     // 필수 카드(TIEBREAK Card 4 · THRM 1) — 단독 contact 와 같은 키 · 같은 규칙(ct_applyMandatory, 10-24)
                     else if (key == "option") oint(cact.card.option);
@@ -1087,16 +1062,16 @@ void AssemblyConfigReader::readInto(const std::string& yamlContent, AssemblyConf
 
                     if (key == "part") {
                         yamlPartRef(val, bcase.pid, bcase.partName);
-                    } else if (key == "dof") bcase.dof = val;
+                    } else if (key == "dof") { bcase.dof = val; bcase.dofWritten = true; }
                     else if (key == "select") bcase.select = val;
                     else if (key == "angle") { bcase.angle = yamlReal("angle", val); }
                     else if (key == "set_id") { bcase.setId = yamlInt("set_id", val); }
-                    else if (key == "dofx") { bcase.dofx = yamlInt("dofx", val); }
-                    else if (key == "dofy") { bcase.dofy = yamlInt("dofy", val); }
-                    else if (key == "dofz") { bcase.dofz = yamlInt("dofz", val); }
-                    else if (key == "dofrx") { bcase.dofrx = yamlInt("dofrx", val); }
-                    else if (key == "dofry") { bcase.dofry = yamlInt("dofry", val); }
-                    else if (key == "dofrz") { bcase.dofrz = yamlInt("dofrz", val); }
+                    else if (key == "dofx") { bcase.dofx = yamlInt("dofx", val); bcase.dofCells |= 1; }
+                    else if (key == "dofy") { bcase.dofy = yamlInt("dofy", val); bcase.dofCells |= 2; }
+                    else if (key == "dofz") { bcase.dofz = yamlInt("dofz", val); bcase.dofCells |= 4; }
+                    else if (key == "dofrx") { bcase.dofrx = yamlInt("dofrx", val); bcase.dofCells |= 8; }
+                    else if (key == "dofry") { bcase.dofry = yamlInt("dofry", val); bcase.dofCells |= 16; }
+                    else if (key == "dofrz") { bcase.dofrz = yamlInt("dofrz", val); bcase.dofCells |= 32; }
                     else if (key == "direction") {   // 괄호 목록 꼴로 수 셋(사용자 결정 Q5 — 그 밖 · 빈 목록 · 원소 수가 틀리면 rc 1 · 예전엔 말없이 버렸다)
                         const std::vector<double> d = yamlRealList("direction", val, 3);
                         for (int di = 0; di < 3; ++di) bcase.direction[di] = d[di];
@@ -1527,7 +1502,7 @@ void AssemblyConfigReader::readInto(const std::string& yamlContent, AssemblyConf
                                 op.warpage.hasDataBbox = true;
                             }
                         } else if (op.type == AssemblyOperation::OFFSET) {
-                            if (key == "offset_direction") op.offset.offsetDirection = val;
+                            if (key == "offset_direction") { if (!val.empty()) op.offset.offsetDirection = val; }   // 비우면 안 적은 것(+normal)
                             else if (key == "thickness") op.offset.thickness = yamlReal("thickness", val);
                             else if (key == "thickness_formula") op.offset.thicknessFormula = val;
                             else if (key == "num_layers") op.offset.numLayers = yamlInt("num_layers", val);

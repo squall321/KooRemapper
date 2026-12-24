@@ -22,7 +22,7 @@
       옵션을 떼고 맨 *ELEMENT_SOLID 의 20 절점 카드로(그 블록에서 빠진다)
   I-6 ★convert tet10 — `_TET4TOTET10` 사면체는 옵션을 떼고 맨 *ELEMENT_SOLID 의 10 절점 카드로
   I-7 ★elform 내림 — 904(`_H20`)는 옵션을 떼고 맨 8 절점 · ELFORM 23 파트의 2차 `_ORTHO` 는 키워드 · A · D 그대로 8 절점
-  I-8 거절 — refine 903(`_DOF`) · 904(`_H20`) · 905(두께 셸 `_BETA`) · convert hex20 904 → rc 1 · 산출 없음
+  I-8 거절 — refine 903(`_DOF`) · 904(`_H20`) · 905(두께 셸 `_BETA`) → rc 1 · 산출 없음(convert hex20 904 는 2026-12-23 부터 「이미 2차」 로 그대로 둔다 — test_variant_elements F-1b)
   I-9 ★셸 `_DOF`(맨 셸 갈래가 읽는다 — Card 5 의 NS1-NS4) — refine 은 NS 를 쪼갠 자식에 나눌 뜻이 없어 rc 1(예전엔 자식을 맨 *ELEMENT_SHELL
       로 써 NS 가 글 없이 사라졌다) · convert quad8 · tria6 · elform 내림은 같은 요소라 Card 5 를 그대로(예전엔 Card 5 를 버려 _DOF
       키워드에 Card 5 가 없는 덱 — rc 0) · 새 중간절점은 모서리 가운데
@@ -181,9 +181,9 @@ def main():
               rc == 0 and len(orth) == 2 and all(c[3:5] == orthoAD for c in orth) and len(dof) == 2
               and all(c[3] == cards["*ELEMENT_SOLID_DOF"][0][2] for c in dof) and dev and max(dev) < 1e-9, (rc, len(orth), len(dof), out[-300:]))
         h8, _ = cards_in(o, "*ELEMENT_SOLID_H8TOH20", 2)
-        plain = [rs for k, rs in blocks(o) if k == "*ELEMENT_SOLID"]
-        moved = any(any(r.startswith("  900800") for r in rs) for rs in plain)
-        check("★I-5 hex20 — 908 _H8TOH20 은 옵션을 떼고 맨 *ELEMENT_SOLID 의 20 절점 카드로(그 블록에서 빠졌다)",
+        new20 = [rs for k, rs in blocks(o) if k == "*ELEMENT_SOLID_H20"]
+        moved = any(any(r.startswith("  900800") for r in rs) for rs in new20)
+        check("★I-5 hex20 — 908 _H8TOH20 은 변환 옵션을 떼고 *ELEMENT_SOLID_H20 의 20 절점 카드로(그 블록에서 빠졌다 · 2026-12-23)",
               rc == 0 and not h8 and moved, (rc, len(h8), out[-300:]))
         dt = os.path.join(root, "t")
         os.makedirs(dt)
@@ -234,8 +234,7 @@ def main():
         print("[I-8 거절 — 물려줄 뜻이 정해지지 않은 것]")
         for tag, body in (("x903", "  - type: refine\n    target_pid: 903\n    ratio: 2\n"),
                           ("x904", "  - type: refine\n    target_pid: 904\n    ratio: 2\n"),
-                          ("x905", "  - type: refine\n    target_pid: 905\n    ratio: 2\n"),
-                          ("xh20", "  - type: hex20\n    target_pid: 904\n")):
+                          ("x905", "  - type: refine\n    target_pid: 905\n    ratio: 2\n")):
             rc, out, o = assemble(binary, d, tag, "m.k", body)
             check("I-8 %s → rc 1 · 「옵션 변형 요소」 · 산출 없음" % tag, rc == 1 and "옵션 변형 요소" in out and not o, (rc, out[-300:]))
         print("[I-9 셸 _DOF — 맨 셸 갈래]")

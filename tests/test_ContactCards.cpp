@@ -59,6 +59,20 @@ TEST(ContactCards_실수_표기는_값을_바꾸지_않는다) {
     ASSERT_EQ(kw_real(1.0).size(), (size_t)10);
 }
 
+// 셈한 값의 칸 — 예전 글자가 상대 1e-3 안이면 그대로, 0 이 되거나 · 칸을 넘거나 · 더 어긋나면 값을 지키는 글자(2026-12-23)
+TEST(실수칸_셈한_값은_어긋날_때만_글자가_바뀐다) {
+    ASSERT_EQ(kw_realNear(1.0 / 3.0, "%10.4f"), std::string("    0.3333"));          // 0.01 %
+    ASSERT_EQ(kw_realNear(0.001 / 500.0, "%10.6f"), std::string("  0.000002"));
+    ASSERT_EQ(kw_realNear(0.0, "%10.4f"), std::string("    0.0000"));                // 0 은 0
+    ASSERT_NEAR(std::strtod(kw_realNear(0.5 / 10500.0, "%10.4f").c_str(), nullptr), 0.5 / 10500.0, 1e-9);   // 예전엔 0.0000(= 기본값)
+    ASSERT_NEAR(std::strtod(kw_realNear(10.0 / 10500.0, "%10.4f").c_str(), nullptr), 10.0 / 10500.0, 1e-8); // 예전엔 0.0010(5 %)
+    ASSERT_EQ(kw_realNear(2.1e11, "%10.1f"), std::string("   2.1e+11"));             // 예전엔 열네 자
+    ASSERT_EQ(kw_realNear(-0.0019960079840319, "%10g"), std::string(" -0.001996"));  // 예전엔 열한 자
+    ASSERT_EQ(kw_realNear(0.0015625, "%10.4f"), std::string(" 0.0015625"));
+    ASSERT_EQ(kw_realNear(0.0015625, "%10.4f", 10, 0.03), std::string("    0.0016"));   // 문턱을 넓힌 칸
+    for (double v : {1.23456789e-7, -9.87654321e-5, 123456789.0, -1.5e300, 4.9e-5}) ASSERT_EQ(kw_realNear(v, "%10.4f").size(), (size_t)10);
+}
+
 TEST(ContactCards_형마다_필수_카드) {
     auto tb = ct_cardSpec("AUTOMATIC_SURFACE_TO_SURFACE_TIEBREAK");
     ASSERT_TRUE(tb.known);

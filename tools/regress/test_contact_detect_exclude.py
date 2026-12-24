@@ -1,0 +1,121 @@
+#!/usr/bin/env python3
+# contact detect 의 exclude 만 적은 꼴이 단독과 assemble 에서 같은 뜻(나머지 모두)인지 산출의 면으로 잰다
+"""**detect 의 exclude** (2026-12-23).
+
+왜 이 시험이 있나 — exclude 만 적은 detect 를 assemble 은 「그 파트를 뺀 나머지 모두」 로 읽는데, 단독 contact 는 PID 쌍을 짚은 꼴로 보아 빈 두 면을 견주고
+[WARN] 한 줄만 낸 채 접촉을 만들지 않았다(rc 0).
+
+무엇을 보나 — 네 파트를 z 로 쌓은 덱(BASE · MID · TOP · LID).
+  X-1 ★exclude 만 — 단독과 assemble 이 같은 쌍 · 같은 면을 만든다(세그먼트의 절점 묶음으로 견준다)
+  X-2 ★단독의 exclude 만 = scope: all + exclude(산출 바이트)
+  X-3 slave · master 를 짚고 exclude 를 함께 적으면 전처럼 그 쌍이다 · include 와 함께면 전과 같다
+  X-4 아무 파트도 빼지 않는 exclude 는 scope: all 과 같고, 다 빼면 쌍이 없다
+
+usage: test_contact_detect_exclude.py <KooRemapper 바이너리>
+"""
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+
+FAILS, N = [], [0]
+
+
+def check(name, cond, detail=""):
+    N[0] += 1
+    print("  %-104s %s" % (name, "OK" if cond else "FAIL"))
+    if not cond:
+        FAILS.append("%s   %s" % (name, str(detail).strip()[-600:]))
+
+
+def deck():
+    """파트마다 제 절점 — 쌓은 네 판의 맞닿은 면은 자리가 같고 절점이 다르다"""
+    o, e = ["*KEYWORD", "*NODE"], ["*ELEMENT_SOLID"]
+    n = 0
+    for p in range(4):
+        base = n
+        for z in (p, p + 1):
+            for y in range(3):
+                for x in range(3):
+                    n += 1
+                    o.append("%8d%16.6f%16.6f%16.6f" % (n, x, y, z))
+        for j in range(2):
+            for i in range(2):
+                a = base + 3 * j + i + 1
+                q = (a, a + 1, a + 4, a + 3)
+                e.append("%8d%8d" % (len(e), p + 1) + "".join("%8d" % (v + d) for d in (0, 9) for v in q))
+    o += e
+    for p, t in enumerate(("BASE", "MID", "TOP", "LID"), 1):
+        o += ["*PART", t, "%10d%10d%10d" % (p, 1, 1)]
+    return "\n".join(o + ["*SECTION_SOLID", "%10d%10d" % (1, 1), "*MAT_ELASTIC", "%10d%10s%10.1f%10.2f" % (1, "1.0E-9", 1000, 0.3), "*END"]) + "\n"
+
+
+def pairs(text):
+    """접촉마다 두 세그먼트 세트의 절점 묶음 — 세트 번호 · 줄 차례와 상관없이"""
+    sets, cur, sid, out, L = {}, None, 0, [], (text or "").split("\n")
+    for i, l in enumerate(L):
+        if l.startswith("*"):
+            cur = l.split()[0]
+            data = [x for x in L[i + 1:i + 9] if x and x[0] != "$"]
+            if cur.startswith("*CONTACT"):
+                d = [x for x in data if x[0] != "*"][1 if ("_ID" in cur or "_TITLE" in cur) else 0]
+                out.append((int(d[:10]), int(d[10:20])))
+            sid = 0
+        elif cur and cur.startswith("*SET_SEGMENT") and l.strip() and l[0] != "$":
+            f = l.split()
+            if not sid:
+                if f[0].isdigit():
+                    sid = int(f[0])
+                    sets[sid] = set()
+            else:
+                sets[sid].add(frozenset(int(v) for v in f[:4]))
+    return sorted(sorted(sorted(sorted(s) for s in sets[k]) for k in p) for p in out)
+
+
+def main():
+    if len(sys.argv) < 2:
+        print(__doc__.strip().splitlines()[-1])
+        return 2
+    b, d = os.path.abspath(sys.argv[1]), tempfile.mkdtemp(prefix="cdx_")
+    try:
+        def run(keys, asm=False):
+            for f in os.listdir(d):
+                os.remove(os.path.join(d, f))
+            with open(os.path.join(d, "m.k"), "w") as f:
+                f.write(deck())
+            item = ["- action: detect", "  auto_create: true", "  contact_type: tied", "  tolerance: 0.01"] + ["  " + k for k in keys]
+            y = (["base_model: m.k", "output: o.k", "operations:", "  - type: contact", "    actions:"] + ["      " + x for x in item]) if asm else \
+                (["model: m.k", "output: o.k", "contacts:"] + ["  " + x for x in item])
+            with open(os.path.join(d, "c.yaml"), "w") as f:
+                f.write("\n".join(y) + "\n")
+            r = subprocess.run([b, "assemble" if asm else "contact", "c.yaml"], cwd=d, capture_output=True, text=True, timeout=120)
+            p = os.path.join(d, "o.k")
+            t = "\n".join(x for x in open(p).read().split("\n") if "Date" not in x) if os.path.exists(p) else None
+            return r.returncode, t, r.stdout + r.stderr
+
+        for ex, n in (("[MID]", 1), ("[BASE]", 2), ("[LID]", 2), ("[MID, LID]", 0), ("[NOPE]", 3), ("mid", 1)):
+            s, a = run(["exclude: " + ex]), run(["exclude: " + ex], True)
+            check("X-1 ★exclude: %s — 단독의 쌍 %d · assemble 과 같은 면" % (ex, n), s[0] == a[0] == 0 and len(pairs(s[1])) == n and pairs(s[1]) == pairs(a[1]),
+                  (s[0], a[0], len(pairs(s[1])), len(pairs(a[1])), s[2][-300:]))
+            z = run(["scope: all", "exclude: " + ex])
+            check("X-2 ★exclude: %s — scope: all 을 함께 적은 것과 바이트까지 같다" % ex, s[:2] == z[:2], (s[0], z[0], s[2][-300:]))
+        z = run(["scope: all"])
+        check("X-4 아무 파트도 빼지 않는 exclude = scope: all", run(["exclude: [NOPE]"])[1] == z[1] and len(pairs(z[1])) == 3, z[2])
+        check("X-4 다 빼면 쌍이 없다 · rc 0", run(["exclude: [BASE, MID, TOP, LID]"])[0] == 0 and not pairs(run(["exclude: [BASE, MID, TOP, LID]"])[1]))
+        q = ["slave: { pid: 1 }", "master: { pid: 2 }"]
+        check("X-3 slave · master 를 짚었으면 그 쌍이다(exclude 는 보지 않는다)", run(q + ["exclude: [LID]"])[1] == run(q)[1] and len(pairs(run(q)[1])) == 1, run(q)[2])
+        q = ["slave: { pids: [1, 2] }", "master: { pids: [3] }"]
+        check("X-3 pids 목록으로 짚어도 같다", run(q + ["exclude: [LID]"])[1] == run(q)[1] and len(pairs(run(q)[1])) == 1, run(q)[2])
+        check("X-3 아무것도 적지 않으면 전처럼 쌍이 없다", run([])[0] == 0 and not pairs(run([])[1]), run([])[2])
+        check("X-3 include 와 함께면 고른 파트와 남은 이웃 전부", len(pairs(run(["include: [TOP]", "exclude: [LID]"])[1])) == 1 and len(pairs(run(["include: [TOP]"])[1])) == 2)
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+    print("\n%s — %d 항" % ("ALL PASS" if not FAILS else "FAIL %d" % len(FAILS), N[0]))
+    for f in FAILS:
+        print("  - " + f.replace("\n", " ⏎ "))
+    return 1 if FAILS else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

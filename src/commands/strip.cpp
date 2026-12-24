@@ -57,7 +57,7 @@ int runStrip(const std::string& yamlFile, ConsoleOutput& console)
         }
     }
     // --- Parse YAML config ---
-    KooRemapper::YamlIn yf(yamlFile);   // 논리 줄 — 여러 줄 값을 이어 읽는다(2026-12-04)
+    KooRemapper::YamlIn yf(yamlFile, {}, {"keywords"});   // 논리 줄 — 여러 줄 값과 여러 줄 목록을 한 줄로 읽는다
     if (!yf.is_open()) {
         console.error(yf.error().empty() ? "Cannot open config: " + yamlFile : yf.error());
         return 1;
