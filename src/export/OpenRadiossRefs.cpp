@@ -256,10 +256,27 @@ const Set* OrWriter::modelSet(Set::Kind kind, int sid) const {
 // 줄 자리를 바꾸지 않고 덱의 글자만 고친다(own_) — 뒤의 고쳐 쓰기는 모두 이 글자를 본다
 void OrWriter::plainCards(Ledger& led) {
     auto own = [&](size_t j) -> std::string& { if (own_.empty()) own_ = m_.deck.lines; return own_[j]; };
+    size_t remarks = 0;
     for (size_t b = 0; b < out_.size(); ++b) {
         if (B(b).begin == B(b).end) continue;
         const std::string& kw = B(b).keyword;
         const int bi = static_cast<int>(b), w = width(b);
+        // 카드 줄 끝의 주석 — starter 는 80 칸 안의 `$` 를 수로 읽으려다 멈추고(오류 100104), 칸 뒤에 있어도 그 안의 쉼표가 여기서 칸 구분으로 읽힌다. 제목의 `$` 는 글이다
+        bool remark = false;
+        for (size_t j = B(b).begin + 1; j < B(b).end && !remark; ++j) remark = L()[j].find('$') != std::string::npos && !cardcut::isCommentLine(L()[j]);
+        if (remark && kw != "*TITLE") {
+            std::vector<size_t> at = cardsOf(b);
+            if (const auto parts = partCards(b); !parts.empty()) { at.clear(); for (const Card& c : parts) at.insert(at.end(), c.all.begin() + 1, c.all.end()); }
+            else if (starts(kw, "*PART_") && !at.empty()) at.erase(at.begin());
+            for (const size_t j : at) {
+                const size_t c = L()[j].find('$');
+                if (c == std::string::npos) continue;
+                std::string& l = own(j);
+                l.resize(c);
+                l.resize(l.find_last_not_of(" \t") + 1);
+                ++remarks;
+            }
+        }
         const std::string token = deckscan::keywordToken(L()[B(b).begin]);      // 대문자다
         if (const std::string& head = L()[B(b).begin]; head.compare(head.find('*'), token.size(), token) != 0) own(B(b).begin).replace(head.find('*'), token.size(), token);      // 소문자 이름 — starter 는 *define_table 에 딸린 곡선을 찾지 못한다(오류 781)
         const std::string name = bare(kw);
@@ -390,6 +407,7 @@ void OrWriter::plainCards(Ledger& led) {
         }
         if (n) rewrites_.push_back(kw + " " + std::to_string(n) + " 줄을 칸에 맞춰(빈 VID · DEATH 와 쉼표를 starter 가 잘못 읽는다)");
     }
+    if (remarks) rewrites_.push_back("카드 줄 끝의 주석 " + std::to_string(remarks) + " 줄을 뗌(80 칸 안의 주석은 starter 가 멈춘다)");
 }
 
 // ── 세트 ────────────────────────────────────────────────────────────────────

@@ -25,6 +25,7 @@
   O 읽지 않는 칸 — 보의 끝 풀림 · 좌표계 위의 좌표계 · 용접 벽 · 한 블록의 둘째 벽 · 보 단면(t 방향 두께 · 관 · 단위 길이 질량)
   U 재질의 빈 칸 — 0 으로 채움 · 0 도 기본값으로 읽지 않는 칸 · 비면 멈추는 칸 · 멈추는 쓰임
   P2 새 번호 — 덱이 정수의 끝 번호를 써도 넘치지 않는다
+  U3 카드 줄 끝의 주석 — 뗀다(제목의 `$` 는 글이다)
   R 옵션 붙은 *PART — 남는 이름 · 떼는 옵션 · 강체의 무게중심과 관성의 축 · 적층의 변형
   Q 걸 데를 잃은 카드 — 파트 세트를 잃은 중력 · & 뒤를 띄운 글 · 파일에 없는 곡선이나 표를 쓰는 재질
   P 세트의 글자 · _COLLECT · 보간 구속의 세트 · 출력 요청(남기는 것 · 뺀 것 · 없는 번호)
@@ -1872,6 +1873,25 @@ def blanks(run):
         check("★%s — starter 가 멈추는 쓰임(%s)이면 쓰지 않고 까닭을 말한다" % (name, word), rc == 1 and o is None and word in rep["error"], (rc, rep.get("error")))
 
 
+def remarks(run):
+    """카드 줄 끝의 주석 — 80 칸 안의 `$` 는 starter 가 수로 읽으려다 멈추고(오류 100104), 칸 뒤의 주석은 그 안의 쉼표가 칸 구분으로 읽혀 카드가 깨졌다."""
+    print("U3 줄 끝의 주석")
+    skin = ["*PART_COMPOSITE", "ply $1", f10(5, 2, 0.8333), f10(4, 0.5, 0.0, 0, 4, 0.7, 30.0, 0), "*ELEMENT_SHELL", el(51, 5, 1, 2, 3, 4), "*MAT_PIECEWISE_LINEAR_PLASTICITY_TITLE", "steel $2", f10(4, "2.7E-09", "7.0E+04", 0.33, 200.0), f10(0.0), f10(0.0), f10(0.0)]
+    tet = ["*NODE"] + [node(61 + i, *c) for i, c in enumerate(((9, 0, 0), (10, 0, 0), (9, 1, 0), (9, 0, 1), (9.5, 0, 0), (9.5, .5, 0), (9, .5, 0), (9.5, 0, .5), (9, .5, .5), (9, 0, .5)))] + ["*PART", "tet $3", f10(6, 6, 1), "*SECTION_SOLID", f10(6, 16), "*ELEMENT_SOLID", el(61, 6), el(*range(61, 71))]
+    deck = BASE + skin + tet + ["*SET_NODE_LIST", f10(5), f10(1, 2, 3, 4), "*DEFINE_CURVE", f10(3), "%20g%20g" % (0, 0), "%20g%20g" % (0.2, 1), "*LOAD_NODE_SET", f10(5, 3, 3, 1.0), "*CONTACT_AUTOMATIC_SINGLE_SURFACE_ID", f10(7) + "self $4", f10(0, 0, 5, 5), f10(0.1), f10(1.0, 1.0)]
+    titles = ("block", "ply $1", "steel $2", "tet $3", f10(7) + "self $4")
+    add = lambda text, wide: [l if l[:1] == "*" or l in titles else l.ljust(80 if wide else 0) + text for l in deck]
+    values = lambda o: [(k, [[x for x in l.split()] for l in b if l.strip()]) for k, b in o.blocks]
+    want = values(run(deck)[1])
+    for name, text, wide in (("칸 안에 든", " $ remark", False), ("칸 뒤에 있는", " $ remark", True), ("쉼표가 든 칸 뒤의", " $ see a, b, c", True)):
+        rc, o, _ = run(add(text, wide))
+        got = values(o) if o else []
+        check("★%s 주석 — 주석이 없는 덱과 같은 카드를 낸다" % name, rc == 3 and got == want and not any("remark" in l or "see a" in l for l in o.raw.split("\n")), [(a, b) for a, b in zip(got, want) if a != b][:2])
+    rc, o, _ = run(BASE + ["*CONTACT_AUTOMATIC_SINGLE_SURFACE", " " * 80 + "$ all", f10(0.1), f10(2.0, 3.0)])
+    got = o.raw.split("*CONTACT_AUTOMATIC_SINGLE_SURFACE\n")[1].split("\n")[:2] if o else []
+    check("★빈 카드 줄에 달린 주석 — 줄 전체를 주석으로 보지 않는다", [l.strip() for l in got] == ["", "0.1"], got)
+
+
 def named_away(run):
     print("U 이름 묶음으로 지우던 카드 — starter 가 읽는 것은 남긴다")
     def one(kw, *rows, extra=(), base=BASE):
@@ -2408,7 +2428,7 @@ def main():
     root = tempfile.mkdtemp(prefix="koorm_export_or_")
     try:
         run = Run(os.path.abspath(sys.argv[1]), root)
-        for f in (mesh, curve, rigid, contact, parts, laminate, substitutes, viscous, loads, refs, forms, variables, undefined, pointers, lost, unread, named, numbers, scoped, options, received, blanks, named_away, beam_cards, marks, stacked, commas, frictions, particles, erosion, ledger):
+        for f in (mesh, curve, rigid, contact, parts, laminate, substitutes, viscous, loads, refs, forms, variables, undefined, pointers, lost, unread, named, numbers, scoped, options, received, blanks, remarks, named_away, beam_cards, marks, stacked, commas, frictions, particles, erosion, ledger):
             f(run)
     finally:
         shutil.rmtree(root, ignore_errors=True)

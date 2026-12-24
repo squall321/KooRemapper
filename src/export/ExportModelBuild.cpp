@@ -348,6 +348,8 @@ bool Builder::openDeck(const std::string& path, std::string& why) {
         for (const auto& o : org)
             d.origin.push_back({o.file == include_closure::LineOrigin::kMain ? 0 : static_cast<int>(o.file) + 1, static_cast<int>(o.line + 1)});
     }
+    for (std::string& l : d.lines)                         // 칸이 끝난 뒤(80 칸)의 주석 — 그 안의 쉼표를 칸 구분으로 읽지 않게 뗀다
+        if (const size_t c = l.find('$', 80); c != std::string::npos && l[0] != '$') l.resize(c);
     deckFw = d.fieldWidth = deckFieldWidth(d.lines);
 
     blockOfLine.assign(d.lines.size(), -1);
