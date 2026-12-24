@@ -1952,8 +1952,9 @@ def particles(run):
         rc, o = one(two, extra=rows)
         check("★입자가 든 접촉(%s)은 두고 입자가 닿지 않는다고 말한다" % name, o is not None and "*CONTACT_" + kw in o.keys() and run.cls("*CONTACT_" + kw) == grade and "입자" in run.why("*CONTACT_" + kw), (o and o.keys(), run.cls("*CONTACT_" + kw), run.why("*CONTACT_" + kw)))
     for name, kw, rows in (("절점 대 면", "AUTOMATIC_NODES_TO_SURFACE", cards("AUTOMATIC_NODES_TO_SURFACE", 8, 1, 3, 3)), ("입자와 솔리드의 절점", "ERODING_NODES_TO_SURFACE", both + cards("ERODING_NODES_TO_SURFACE", 4, 1, 2, 3) + [f10(0, 1, 0)]), ("묶음", "TIED_SURFACE_TO_SURFACE", cards("TIED_SURFACE_TO_SURFACE", 8, 1, 3, 3)),
-                           ("입자를 뺀 세트", "AUTOMATIC_GENERAL", only + cards("AUTOMATIC_GENERAL", 4, 0, 6)), ("입자 없는 파트", "AUTOMATIC_SINGLE_SURFACE", cards("AUTOMATIC_SINGLE_SURFACE", 1, 0, 3))):
-        rc, o = one(two, extra=rows)
+                           ("입자를 뺀 세트", "AUTOMATIC_GENERAL", only + cards("AUTOMATIC_GENERAL", 4, 0, 6)), ("입자 없는 파트", "AUTOMATIC_SINGLE_SURFACE", cards("AUTOMATIC_SINGLE_SURFACE", 1, 0, 3)),
+                           ("자기 접촉의 안 쓰는 SURFB", "AUTOMATIC_SINGLE_SURFACE", cards("AUTOMATIC_SINGLE_SURFACE", 1, 8, 3, 3)), ("빠진 입자 파트", "AUTOMATIC_SINGLE_SURFACE", cards("AUTOMATIC_SINGLE_SURFACE", 0))):
+        rc, o = one(two, extra=rows, part=(8, 8, 99) if name == "빠진 입자 파트" else (8, 8, 9))
         check("입자가 닿는 · 들지 않은 접촉(%s)에는 말하지 않는다" % name, o is not None and any(k.startswith("*CONTACT_") for k in o.keys()) and "입자" not in run.why("*CONTACT_" + kw), (o and o.keys(), run.why("*CONTACT_" + kw)))
     # 꼴
     rc, o = one(["700,8,-2.0", "701,8,1.0E-09"])
