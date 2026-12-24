@@ -26,6 +26,7 @@ usage: test_ortho_chain.py <KooRemapper 바이너리>
 import itertools
 import math
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -299,6 +300,27 @@ def main():
             check("G PID %d %s → strip — 덧카드가 원문 그대로" % (p, ops), o1 and all(r[0][3] == ref[1][e][0][3] for e, r in o1[1].items() if r[0][1] == p))
         for p in (THK, BET, MCI):
             x.both("G PID %d indent → refine → strip" % p, [MOVE["indent"](p), CUT["refine"](p), STRIP("*MAT_NULL")], src, (p,))
+        print("[H] 나눈 연결 · 여럿을 하나로")
+        rows, k = src.split("\n"), 0
+        for i, l in enumerate(rows):   # HEX 의 뒤 여섯을 INV 로 — 두 _ORTHO 파트가 절점을 나눠 쓴다
+            if l[8:] == I8(HEX) and int(l[:8]) > 6 and i:
+                rows[i], k = I8(int(l[:8]), INV), k + 1
+        near = "\n".join(rows)
+        rc, un, _ = x.chain([FULL(INV)], near)
+        o1, _ = x.both("H disconnect full(INV) → squeeze(HEX)", [FULL(INV), MOVE["squeeze"](HEX)], near, (HEX, INV))
+        a, b = [worst(un, o1, p) if o1 and un else (0, 9, 9) for p in (HEX, INV)]
+        check("H disconnect full 로 떨어진 이웃의 A · D 는 그대로다", k == 6 and a[0] == 6 and a[1] < 2e-5 and a[2] > 1e-2 and b[0] == 18 and b[2] == 0.0, (k, a, b))
+        rc, _, log = x.chain([CUT["refine"](HEX), MOVE["squeeze"](HEX)], src)
+        check("H refine → squeeze — 살아 있는 자식의 수만 말한다", rc == 0 and "요소 96 개를 요소의 국소 회전으로" in log, [l for l in log.splitlines() if "_ORTHO" in l])
+        same = re.sub(r"(?m)^((?: +\d+){8}\n) .*\n .*$", lambda m: m.group(1) + R16(1, 0, 0.1) + "\n" + R16(0, 1, 0), src[:src.index("*ELEMENT_SOLID_DOF")]) + src[src.index("*ELEMENT_SOLID_DOF"):]
+        layer = "      - thickness: 1.0\n        material_card: |\n          *MAT_ELASTIC\n               @MID@  7.85E-09    210000       0.3\n"
+        for name, op in (("restack", "  - type: restack\n    target_pid: %d\n    direction: z\n    element_type: solid\n    pid_refs: warn\n    layers:\n%s" % (HEX, layer * 2)),
+                         ("merge", "  - type: merge\n    pids: [%d]\n    direction: z\n    pid_refs: warn\n" % HEX)):
+            o1, _ = x.both("H 모두 같은 A · D squeeze → %s" % name, [MOVE["squeeze"](HEX), op], same, range(1, 99))
+            new = [r[0] for r in (o1 or ({}, {}))[1].values() if r[0][0] == "*ELEMENT_SOLID_ORTHO" and r[0][1] not in range(1, 5)]
+            check("H squeeze → %s — 새 요소가 돌린 A · D 를 받는다" % name, new and len({tuple(r[3]) for r in new}) == 1 and new[0][3][0] != (1.0, 0.0, 0.1), new[:1])
+            rc, _, log = x.chain([MOVE["bend"](HEX), op], same)
+            check("H bend → %s — 요소마다 달라진 A · D 는 하나로 물려주지 못한다고 멈춘다" % name, rc == 1 and "부모마다 덧카드가 다르다" in log, "rc %d %s" % (rc, log[-300:]))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     print("%d 항 · 실패 %d" % (N[0], len(FAILS)))

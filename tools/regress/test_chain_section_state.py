@@ -11,7 +11,7 @@
     · 앞 단계가 지은 섹션 사본을 나눠 쓰는 파트 하나만 다시 바꾸면 남은 파트까지 바뀌었고, 셸 사본은 두께를 못 찾았다
 신탁 — 같은 일을 걸음마다(앞 산출을 다음 base_model 로)로 한 덱. 파트마다 섹션(키워드 · ELFORM · 두께) · 재질 카드 · 요소의 족과 수, 요소마다의
 *INITIAL_STRESS 카드가 같다. 고른 칸은 값으로도 본다(두 길이 함께 틀리는 것을 막는다).
-  A matswap 뒤 — elform · hex20 · tet10 · quad8 · restack · warpage prestress · squeeze(응력) · disconnect full · matswap 한 번 더
+  A matswap 뒤 — elform · hex20 · tet10 · quad8 · restack(ELFORM · 강체인지) · warpage prestress · squeeze(응력) · disconnect full · matswap 한 번 더
   B elform 뒤 — restack · warpage prestress · matswap
   C 섹션을 나눠 쓰는 세 파트 — elform(1 · 2) 뒤 elform(1) · 셸의 elform 뒤 warpage prestress · formstrain
   D 인클루드에만 있는 섹션의 ELFORM — restack · warpage prestress
@@ -233,6 +233,17 @@ def main():
             check("%s — 두 걸음과 같다" % name, not why, why)
             if want:
                 check("%s — 값" % name, bool(m) and want(m), "" if not m else "%s" % {q: v for q, v in m.items() if q.startswith("응력") or q.startswith("PID")})
+        # 강체인지는 지금 재질로 본다 — PID 1 · 2 가 재질을 나눠 써 matswap 이 PID 1 에 새 MID 를 준다
+        both = apart.replace(I10(HEX2, HEX2, HEX2), I10(HEX2, HEX2, HEX))
+        root = os.path.join(d, "r")
+        os.makedirs(root)
+        open(root + "/m.k", "w").write(both)
+        open(root + "/bR.k", "w").write(bundle(1, 7000.0).replace("*MAT_ELASTIC", "*MAT_RIGID").replace("*SECTION", "%s\n%s\n*SECTION" % (I10("0.0", 0, 0), I10("0.0")), 1))
+        rc, log = run(binary, root, "m.k", "one", [swap(HEX, "bR"), restack(HEX)])
+        check("A matswap(강체 재질) → restack — 강체라고 멈춘다", rc == 1 and "강체 파트" in log, "rc %d %s" % (rc, log[-300:]))
+        rigid = both.replace("*MAT_ELASTIC\n" + I10(HEX, "7.85e-9", "1000.0", "0.3"), "*MAT_RIGID\n" + I10(HEX, "7.85e-9", "1000.0", "0.3") + "\n%s\n%s" % (I10("0.0", 0, 0), I10("0.0")))
+        m, why = chain(binary, d, "r2", rigid, [swap(HEX, "b2"), restack(HEX)])
+        check("A 강체 파트 → matswap(탄성) → restack — 두 걸음과 같다", rigid != both and not why and newparts(m), why)
         # 재질 — 바꾼 재질(E 7000)로 응력을 센다: 옛 재질(E 1000)의 일곱 배
         a, _ = chain(binary, d, "m0", apart, [squeeze(HEX)])
         b, why = chain(binary, d, "m1", apart, [swap(HEX, "b2"), squeeze(HEX)])

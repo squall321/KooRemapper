@@ -113,6 +113,9 @@ def main():
                 l = line(out)
                 ok = rc == 0 and (not l if want is None else len(l) == 1 and want in l[0] and "[WARN]" in l[0] and "flatten_includes" in l[0])
                 check("I %s [%s]" % (name, "assemble" if chain else "단독"), ok, "rc %d %s %s" % (rc, l, out[-200:]))
+        for chain in (False, True):
+            rc, out = go("split.k", "target_pid: 1\n" + rule('match: "*"'), chain)
+            check("I 파트를 고르면 다른 파트의 인클루드 재질은 말하지 않는다 [%s]" % ("assemble" if chain else "단독"), rc == 0 and not line(out), "rc %d %s" % (rc, line(out) or out[-200:]))
         rc, out = go("split.k", rule('match: "*"'), True, "flatten_includes: true\n")
         got = W.got(os.path.join(d, "o.k"))
         check("I flatten_includes 로 펼치면 말이 없고 그 재질도 바뀐다", rc == 0 and not line(out) and got[3][0] == 703, "rc %d %s %s" % (rc, line(out), got))

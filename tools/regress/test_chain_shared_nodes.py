@@ -146,6 +146,16 @@ def main():
                 k += 1
                 why, _, _ = chain(binary, d, "a%d" % k, text, [OPS[op](p, how), OPS[post](p, ph)])
                 check("A %s → %s — 두 걸음과 같고 없는 절점이 없다" % (name, (post + " " + ph).strip()), not why, " · ".join(why))
+        # 2차 원천의 층(20 절점)은 원천의 중간절점까지 나눠 쓴다
+        root = os.path.join(d, "q")
+        os.makedirs(root)
+        for f, t in (("m.k", text), ("flat.k", deck([(1, 0)])), ("shell.k", bent_shell())):
+            open(os.path.join(root, f), "w").write(t)
+        run(binary, root, "m.k", "q", ["  - type: hex20\n    target_pid: 1\n"])
+        for how in ("solid +z tied", "solid -y tied"):
+            rc, log = run(binary, root, "q.k", "one", [OPS["offset"](1, how), OPS["replace"](1), "  - type: elform\n    target_pid: 1\n    target_elform: 1\n"])
+            r = subprocess.run([binary, "info", "one.k", "--strict"], cwd=root, capture_output=True, text=True)
+            check("A 2차 솔리드의 offset 층(%s) → replace — 없는 절점이 없다" % how, rc == 0 and r.returncode == 0, "rc %d · 점검 %d %s" % (rc, r.returncode, (log + r.stdout)[-300:]))
         print("[B] 앞 단계가 지운 요소의 절점")
         for k, (a, ah, b, bh) in enumerate([("replace", "", "replace", ""), ("restack", "solid", "replace", ""), ("replace", "", "restack", "solid")]):
             why, _, _ = chain(binary, d, "b%d" % k, text, [OPS[a](1, ah), OPS[b](2, bh)])

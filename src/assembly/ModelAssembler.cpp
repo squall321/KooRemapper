@@ -17845,7 +17845,6 @@ bool ModelAssembler::applyMatswap(const MatswapOperation& op, const std::string&
                 const size_t copies = sectionCopies_.size();   // 앞 단계가 지은 사본(G2)도 옛 섹션이다 — 두 걸음이면 덱에 있어 지워진다
                 sectionCopies_.erase(std::remove_if(sectionCopies_.begin(), sectionCopies_.end(), [&](const SectionCopy& c) { return c.secid == secid; }), sectionCopies_.end());
                 n += static_cast<int>(copies - sectionCopies_.size());
-                if (kept == 0) for (auto* mp : {&solidSectionElforms_, &shellSectionElforms_, &tshellSectionElforms_}) mp->erase(secid);
                 if (n > 0) infoMessages.push_back("[matswap] Removed *SECTION SECID=" + std::to_string(secid) + " (묶음 " + std::to_string(n) + ")");
                 if (kept > 0)
                     infoMessages.push_back("[matswap] *SECTION SECID=" + std::to_string(secid) + " 은 줄 수를 모르는 묶음이라 지우지 않았다(쌓인 이웃을 잃지 않게)");
@@ -19371,7 +19370,7 @@ bool ModelAssembler::applyMatdb(const MatdbOperation& op, const std::string& con
                     const auto nm = named.find(&r);
                     hit = hit || md_isRestRule(r) || md_matchRule(blk, r, db, nm == named.end() ? 0 : nm->second) > 0;
                 }
-                if (hit && !deckMids.count(blk.mid)) mids.insert(blk.mid);
+                if (hit) mids.insert(blk.mid);
             }
             for (const auto& p : md_partsAt(f.lines))
                 for (const auto& r : op.rules)
@@ -24259,12 +24258,8 @@ bool ModelAssembler::moveToSectionCopies(const std::set<int>& pids, const std::s
             std::vector<const std::vector<std::string>*> secSrcs{&rawLines_};
             for (const auto& f : incl_.files) secSrcs.push_back(&f.lines);
             std::string why;
-            for (const auto& before : sectionCopies_) {   // 앞 단계가 지은 사본(주 덱에는 아직 없다) — 그때까지 정한 ELFORM 째 베낀다(2026-12-23)
-                if (before.secid != sec) continue;
-                cp = before;
-                const auto& mp = cp.kind == 0 ? solidSectionElforms_ : cp.kind == 1 ? shellSectionElforms_ : tshellSectionElforms_;
-                if (const auto ef = mp.find(sec); ef != mp.end()) cp.lines[cp.card1] = g2_spliceField(cp.lines[cp.card1], 10, 1, ef->second);
-            }
+            for (const auto& before : sectionCopies_)   // 앞 단계가 지은 사본(주 덱에는 아직 없다) — 새 ELFORM 은 부르는 쪽이 곧 정한다(2026-12-23)
+                if (before.secid == sec) cp = before;
             for (const auto* L : secSrcs) {
                 if (!cp.lines.empty()) break;   // 앞 단계의 사본에서 베꼈다
                 for (const auto& blk : cur_sectionBlocks(*L)) {
