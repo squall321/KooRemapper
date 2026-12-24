@@ -808,7 +808,7 @@ void OrWriter::erosion(size_t b, Ledger& led) {
     }
     if (!zero.empty()) led.mark(bi, Cls::Dropped, "제외 번호(EXCL)가 있는 카드에서 0 으로 적은 파손 조건(" + zero + ")은 옮기지 못했다 — starter 는 0 을 조건이 없는 것으로 읽는다");
     if (rows.size() < 3 || intOf(cut(b, rows[2]), 0) != 0) return;      // 손상 모형(IDAM)은 줄의 뜻이 다르다
-    const struct { size_t row, col; const char* name; bool criterion; } unseen[] = {{2, 7, "LCREGD", false}, {3, 0, "LCFLD", true}, {3, 3, "ENGCRT", true}, {3, 4, "RADCRT", false}, {4, 0, "DTEFLT", false}, {4, 1, "VOLFRAC", false}};
+    const struct { size_t row, col; const char* name; bool criterion; } unseen[] = {{3, 0, "LCFLD", true}, {3, 3, "ENGCRT", true}, {3, 4, "RADCRT", false}, {4, 0, "DTEFLT", false}, {4, 1, "VOLFRAC", false}};
     for (const auto& u : unseen) {
         if (u.row >= rows.size()) break;
         const auto f = cut(b, rows[u.row]);

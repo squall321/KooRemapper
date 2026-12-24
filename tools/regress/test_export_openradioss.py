@@ -1944,7 +1944,7 @@ def erosion(run):
     r = one(f10(1, 0.0, 100.0), f10(0.0, -5.0, -5.0, -5.0))
     check("★SIGP1 을 곡선으로 주면 그 조건을 뺀다 — 곡선 번호가 응력(5 MPa)으로 읽힌다", num(r[1]) == [0, 0, -5, -5, 0, 0, 0, 0] and run.cls(A) == "dropped" and "SIGP1" in run.why(A) and "곡선 5" in run.why(A), (r, run.why(A)))
     r = one(*plain, f10(0, 0, 0, 0, 0, 0, 0, 5), f10(5, 20, 0.3, 2.0, 1.5), f10("1.0E-05", 0.7))
-    check("★읽히지 않는 파손 조건(LCFLD · ENGCRT)은 dropped 로, 나머지 칸도 말한다", run.cls(A) == "dropped" and all(x in run.why(A) for x in ("LCFLD 5", "ENGCRT 2", "LCREGD 5", "RADCRT 1.5", "DTEFLT", "VOLFRAC 0.7")) and "EPSTHIN" not in run.why(A), run.why(A))
+    check("★읽히지 않는 파손 조건(LCFLD · ENGCRT)은 dropped 로, 나머지 칸도 말한다", run.cls(A) == "dropped" and all(x in run.why(A) for x in ("LCFLD 5", "ENGCRT 2", "RADCRT 1.5", "DTEFLT", "VOLFRAC 0.7")) and "EPSTHIN" not in run.why(A) and "LCREGD" not in run.why(A), run.why(A))
     r = one("1,1234,1234,0.5", "-50,1234")
     check("★쉼표로 적은 카드에서도", [float(x or 0) for x in cells(r[0])[:4]] == [1, 0, 0, 0.5] and [float(x or 0) for x in cells(r[1])[:2]] == [-50, 0], r)
     r = one(f10(1, 1234.0, 1234.0), f10(-50.0, 1234.0), wide=True)
