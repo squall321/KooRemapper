@@ -279,13 +279,18 @@ def unfound_includes(meta) -> set[str]:
     return {str(r["name"]) for r in rows or [] if isinstance(r, dict) and r.get("name") and r.get("found") is False}
 
 
+def _called(meta, unread: bool) -> list[str]:
+    return [*((meta.get("includes") or []) if isinstance(meta, dict) else []), *(unread_includes(meta) if unread else [])]
+
+
 def called_names(meta) -> list[str]:
     """덱 하나가 부르는 파일 이름 전부 — 따라가 읽은 것(`meta.includes`)과 따라가지 않은 카드의 것."""
-    return [*(((meta or {}).get("includes") or []) if isinstance(meta, dict) else []), *unread_includes(meta)]
+    return _called(meta, True)
 
 
-def pulled_in(files, root: str) -> set[str]:
-    """덱 root 와, 그 덱이 인클루드로(여러 겹이어도) 끌어오는 세션 파일의 이름. 맞춤 — root 의 폴더에서 적힌 길(바이너리가 찾는 차례) → 세션의 길 → 이름."""
+def pulled_in(files, root: str, *, unread: bool = True) -> set[str]:
+    """덱 root 와, 그 덱이 인클루드로(여러 겹이어도) 끌어오는 세션 파일의 이름. 맞춤 — root 의 폴더에서 적힌 길(바이너리가 찾는 차례) → 세션의 길 → 이름.
+    unread 를 끄면 따라가지 않는 카드(`*INCLUDE_TRANSFORM` 따위)의 파일은 세지 않는다."""
     by_name = {f.filename: f for f in files}
     folder = root.rpartition("/")[0]
     seen: set[str] = set()
@@ -295,7 +300,7 @@ def pulled_in(files, root: str) -> set[str]:
         if name in seen or name not in by_name:
             continue
         seen.add(name)
-        for raw in called_names(by_name[name].meta):
+        for raw in _called(by_name[name].meta, unread):
             exact = [n for n in (_norm_include(f"{folder}/{raw}"), _norm_include(raw)) if n in by_name]
             todo += exact[:1] or [n for n in by_name if n.rsplit("/", 1)[-1] == _norm_include(raw).rsplit("/", 1)[-1]]
     return seen
@@ -339,7 +344,7 @@ def split_includes(f, have: set[str], *, unread: bool = False, top: bool = False
     names = {n.rsplit("/", 1)[-1] for n in have}
     lost = unfound_includes(f.meta) if top else set()
     missing, satisfied = [], []
-    for raw in called_names(f.meta) if unread else ((f.meta or {}).get("includes") or []) if isinstance(f.meta, dict) else []:
+    for raw in _called(f.meta, unread):
         norm = _norm_include(raw)
         (satisfied if raw not in lost and (norm in have or norm.rsplit("/", 1)[-1] in names) else missing).append(raw)
     return missing, satisfied
@@ -358,7 +363,7 @@ async def include_status(db: AsyncSession, session_id: str, root: str | None = N
     """
     files = await list_files(db, session_id)
     called = {_norm_include(raw).rsplit("/", 1)[-1] for f in files for raw in called_names(f.meta)} if unread else set()
-    scope = None if root is None else pulled_in(files, root)
+    scope = None if root is None else pulled_in(files, root, unread=unread)
     have = {f.filename for f in files}
     out: dict[str, dict] = {}
     for f in files:

@@ -779,9 +779,10 @@ async def compare_decks(
     부품 앱이 돌려준 덱을 볼 때는 `{"b": {"session_id": …}}` 만 보내면 된다 — a 는 그 세션의 계보(derived_from)에서, 파일은 주 덱에서 찾는다
     (b 의 주 덱 후보가 여럿이면 a 와 이름이 같은 것).
     올릴 때 잰 메타만 읽으므로 바로 답한다. 값은 덱 단위 그대로다. `verdict` — broken(error 가 있다) · check(warn 이 있다) · ok. `checks[]` 의
-    낱말 — include_missing · include_not_read · include_repeated · newer_upload · end_missing · not_measured · mesh_invalid · ref_dangling · element_collision · contact_side_empty · contact_lost ·
-    density_unit · modulus_unit · out_of_place · sticks_out · mass_shift · part_without_elements · source_changed(warn 이상) · part_alone · mass_unknown · empty_part · line_part ·
-    orphan_nodes · contacts_unknown · contact_unresolved · same_file(info). 두 값의 목록은 늘 [a, b] 차례다."""
+    낱말 — include_missing · include_not_read · include_repeated · newer_upload · end_missing · not_measured · mesh_invalid · ref_dangling · element_collision · part_duplicate ·
+    contact_side_empty · contact_lost · card_gone · density_unit · modulus_unit · out_of_place · sticks_out · mass_shift · part_gone · part_without_elements · source_changed(warn 이상) ·
+    part_alone · mass_unknown · empty_part · line_part · orphan_nodes · contacts_unknown · contacts_partial · contact_unresolved · same_file(info). 두 값의 목록은 늘
+    [a, b] 차례다. 견주지 않는 것 — 하중 곡선과 표의 값, 접촉의 마찰 말고 나머지 칸, 섹션의 옵션, 세트의 구성, 빔 · 스프링 · 집중 질량의 수와 값."""
     sb = await _pick_session(db, user, body.b, "b")
     origin = sb.derived_from if isinstance(sb.derived_from, dict) else {}
     pick, taken = body.a, None
@@ -813,7 +814,23 @@ async def compare_decks(
         was = old.get(m[1] + m[2]) if m and f.kind == "input" and f.filename not in used else None
         if was is not None and f.id > was.id and f.sha256 != was.sha256:
             newer.append((was.filename, f.filename))
+
+    def cards(files, f) -> dict | None:
+        """덱과 그 인클루드에 든 키워드의 수 — 끝까지 세지 않은 파일이 하나라도 있으면 None."""
+        total: dict[str, int] = {}
+        scope = svc.pulled_in(files, f.filename)
+        for x in (x for x in files if x.id == f.id or (x.kind == "input" and x.filename in scope)):
+            got = deck_compare.whole_counts(x.meta)
+            if got is None:
+                return None
+            for k, n in got.items():
+                total[k] = total.get(k, 0) + n
+        return total
+    # 원본에도 있던 파일은 새 덱의 탓이 아니다
+    no_end = [(f.filename, bool(f.meta.get("final_newline"))) for f in old.values() if f.id != fb.id and f.sha256 not in shas
+              and (got := deck_compare.whole_counts(f.meta)) and not got.get("*END")]
     out = await asyncio.to_thread(deck_compare.compare, fa.meta, fb.meta, missing_a=missing(files_a, fa), missing_b=missing(files_b, fb), moved=moved, newer=newer,
+                               cards_a=cards(files_a, fa), cards_b=cards(files_b, fb), no_end=no_end,
                                same_file=bool(fa.sha256) and fa.sha256 == fb.sha256, limit=body.limit)
     who = lambda s, f: {"session_id": s.id, "session_name": s.name, "file_id": f.id, "filename": f.filename}
     return ok({"a": who(sa, fa), "b": who(sb, fb), **out})

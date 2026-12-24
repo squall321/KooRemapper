@@ -47,7 +47,7 @@ class AppOrigin(BaseModel):
     app_version: Text | None = Field(default=None, min_length=1, max_length=64, description="그 앱의 판이나 커밋")
     item: Text | None = Field(default=None, min_length=1, max_length=200, description="그 앱 안의 항목이나 작업 번호")
     revision: Text | None = Field(default=None, min_length=1, max_length=64, description="그 항목의 판")
-    url: str | None = Field(default=None, max_length=500, pattern=r"^(https?://\S+|/[^/\\\s]\S*)$", description="그 항목을 여는 주소 — http(s):// 또는 / 로 시작")
+    url: Text | None = Field(default=None, max_length=500, pattern=r"^(https?://\S+|/[^/\\\s]\S*)$", description="그 항목을 여는 주소 — http(s):// 또는 / 로 시작")
     actor: Literal["person", "ai", "script"] | None = Field(default=None, description="누가 고쳤나 — person(화면) · ai(MCP) · script(토큰)")
     files: list[OriginFile] = Field(default_factory=list, max_length=200, description="가져간 파일의 이름과 sha256 — 그 뒤 원본이 바뀌었는지 비교가 말한다")
     notes: list[Text] = Field(default_factory=list, max_length=100, description="사람이 읽을 줄(한 줄 300자까지) — 옮긴 접촉 · 세트, 자리 차이")

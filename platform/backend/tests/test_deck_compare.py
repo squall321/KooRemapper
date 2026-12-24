@@ -288,8 +288,112 @@ async def test_a_new_part_without_elements_is_a_warning_and_the_emptied_old_part
     b = swapped()
     b["modelmeta"]["modeling_recipe"]["parts"] += [{"pid": 103, "deck": {"section": "solid"}}, {"pid": 104, "deck": {"section": "tshell"}}]
     r = compare(meta(PARTS, CONTACTS), b)
-    rows = {c["code"]: c for c in r["checks"]}
-    assert rows["part_without_elements"]["pids"] == [103] and rows["empty_part"]["pids"] == [10, 104] and r["verdict"] == "check", r["checks"]
+    rows = [(c["code"], c["pids"]) for c in r["checks"]]
+    assert rows == [("part_without_elements", [103]), ("empty_part", [10]), ("empty_part", [104])] and r["verdict"] == "check", r["checks"]
+
+
+async def test_a_kept_part_left_out_of_a_shared_contact_is_said():
+    """접촉이 그대로 있어도 남은 파트가 그 세트에서 빠지면 그 파트는 아무것에도 닿지 않는다 — 묶는 접촉만 보던 자리다."""
+    a = meta(PARTS, [(1, SELF, "all", {1, 2, 10}, set())])
+    r = compare(a, swapped(contacts=[(1, SELF, "all", {1, 101, 102}, set())]))
+    line = next(c for c in r["checks"] if c["code"] == "contact_lost")
+    assert r["verdict"] == "check" and line["pids"] == [2] and "접촉 1(all)에서 빠졌습니다" in line["message"], r["checks"]
+    # 다른 접촉으로 옮긴 파트는 빠진 것이 아니다 · 세트를 풀지 못한 접촉은 말하지 않는다
+    assert not codes(compare(a, swapped(contacts=[(1, SELF, "all", {1, 101, 102}, set()), (5, SELF, "rails", {1, 2}, set())])), "warn")
+    b = swapped(contacts=[(1, SELF, "all", {1, 101, 102}, set())])
+    b["modelmeta"]["modeling_recipe"]["deck"]["unresolved"] = [{"what": "contact", "id": 1, "side": "slave"}]
+    assert "contact_lost" not in codes(compare(a, b))
+
+
+async def test_a_place_left_empty_is_said():
+    """없어진 파트 자리에 아무것도 오지 않았다 — 요소 줄이 빠진 덱은 *PART 만 남는다."""
+    a, b = meta(PARTS, CONTACTS), swapped()
+    b["modelmeta"]["parts"] = [p for p in b["modelmeta"]["parts"] if p["pid"] != 2]                 # 레일의 요소가 빠졌다
+    rows = {c["code"]: c for c in compare(a, b)["checks"]}
+    assert rows["part_gone"]["pids"] == [2] and rows["empty_part"]["pids"] == [2, 10] and "새 부품으로 바꿔 넣었으면" in rows["empty_part"]["message"]
+    r = compare(a, meta({i: p for i, p in PARTS.items() if i != 10}, [(1, SELF, "all", {1, 2}, set()), CONTACTS[2]]))       # 빼기만 했다
+    assert r["verdict"] == "check" and codes(r, "warn") == ["part_gone"], r["checks"]
+    # 두 파트를 하나로 합쳐도 자리를 이어받았으면 말하지 않는다
+    two = {1: PARTS[1], 10: ("a", ((20, 20, 2), (40, 80, 6)), 2.6e-9, 1500, 1.2e-5), 11: ("b", ((40, 20, 2), (60, 80, 6)), 2.6e-9, 1500, 1.2e-5)}
+    one = {1: PARTS[1], 10: ("a", CELL, 2.6e-9, 1500, 2.4e-5)}
+    assert "part_gone" not in codes(compare(meta(two), meta(one)))
+
+
+async def test_yield_stress_poisson_ratio_and_friction_are_compared():
+    a, b = meta(PARTS, CONTACTS), meta(PARTS, CONTACTS)
+    for m, sigy, nu in ((a, 200.0, .3), (b, .2, .45)):
+        m["modelmeta"]["parts"][0]["material"]["kfile"].update(sigy=sigy, nu=nu)
+    for m, fs in ((a, .2), (b, .9)):
+        m["modelmeta"]["connectivity"]["single_surface"][0]["fs"] = fs
+    r = compare(a, b)
+    assert r["parts"]["changed"]["items"] == [{"pid": 1, "title": "base", "changes": {"poisson": [.3, .45], "yield": [200.0, .2]}}]
+    assert codes(r, "warn") == ["modulus_unit"] and "항복응력" in r["checks"][0]["message"]
+    [row] = r["contacts"]["changed"]["items"]
+    assert row["friction"] == [.2, .9] and row["follows"] is None and "slave" not in row and r["contacts"]["same"] == 2
+
+
+async def test_a_reused_part_number_is_an_error():
+    b = swapped()
+    b["modelmeta"]["duplicate_parts"] = [2]
+    r = compare(meta(PARTS, CONTACTS), b)
+    assert r["verdict"] == "broken" and codes(r, "error") == ["part_duplicate"] and r["checks"][0]["pids"] == [2]
+    old = copy.deepcopy(b)
+    assert "part_duplicate" not in codes(compare(old, b))
+
+
+async def test_card_kinds_that_disappeared_are_named():
+    """하중 · 구속 · 해석 설정 · 집중 질량은 파트 표에 없다 — 종류째 없어졌으면 말한다. 부품과 함께 바뀌는 재질 · 섹션 카드는 뺀다."""
+    base = meta(PARTS, CONTACTS, keyword_counts={"*INITIAL_VELOCITY_GENERATION": 1, "*ELEMENT_MASS": 1, "*CONTROL_TERMINATION": 1, "*MAT_ELASTIC": 3, "*END": 1})
+    b = swapped(keyword_counts={"*CONTROL_TERMINATION": 1, "*INITIAL_STRESS_SOLID": 1, "*END": 1})
+    r = compare(base, b)
+    assert codes(r, "warn") == ["card_gone"] and "*ELEMENT_MASS, *INITIAL_VELOCITY_GENERATION." in r["checks"][0]["message"], r["checks"]
+    # 이름만 다른 같은 종류 · 인클루드로 옮긴 카드 · 앞부분만 센 파일은 말하지 않는다
+    assert "card_gone" not in codes(compare(base, b, cards_b={"*INITIAL_VELOCITY": 1, "*ELEMENT_MASS_PART": 1, "*CONTROL_TERMINATION": 1}))
+    assert "card_gone" not in codes(compare(base, {**b, "truncated_scan": True}))
+    assert "card_gone" in codes(compare(base, {**b, "truncated_scan": True, "keyword_counts_whole": True}))
+
+
+async def test_a_cut_off_include_is_said_only_when_something_else_shows_it():
+    """인클루드는 *END 없이도 바르다."""
+    a, b = meta(PARTS, CONTACTS), swapped()
+    assert "end_missing" not in codes(compare(a, b, no_end=[("cell.k", True)]))
+    assert "줄바꿈 없이" in next(c["message"] for c in compare(a, b, no_end=[("cell.k", False)])["checks"] if c["code"] == "end_missing")
+    b["modelmeta"]["orphan_nodes"] = 16
+    assert "cell.k" in next(c["message"] for c in compare(a, b, no_end=[("cell.k", True)])["checks"] if c["code"] == "end_missing")
+
+
+async def test_a_cut_contact_table_does_not_invent_renamed_contacts():
+    a, b = meta(PARTS, CONTACTS), meta(PARTS, CONTACTS)
+    b["modelmeta"]["connectivity"].update(single_surface=[], edges_truncated=True)
+    r = compare(a, b)
+    assert r["contacts"]["changed"]["total"] == 0 and r["contacts"]["same"] == 3 and codes(r) == ["contacts_partial"], r["contacts"]
+
+
+async def test_a_deck_of_beams_says_why_it_cannot_be_compared():
+    m = {"modelmeta": {"parts": [], "modeling_recipe": {"parts": [{"pid": 5, "deck": {"section": "beam"}}], "deck": {"unresolved": []}}}}
+    assert "빔 · 스프링" in compare(m, m)["checks"][0]["message"]
+
+
+async def test_big_files_are_counted_to_their_end(tmp_path):
+    """앞 8 MB 만 세면 뒤에 있는 하중 · 해석 설정 · *END 가 없는 덱으로 보인다."""
+    from app.runner.kfile_inspect import _scan_keywords
+    f = tmp_path / "big.k"
+    text = "*KEYWORD\n*TITLE\n a\n" + "$ pad\n  *PART\n* x\n" * 40 + "*CONTROL_TERMINATION\n 1.0\n*NODE\n*NODE\n*END\n"
+    f.write_text(text)
+    small, big = _scan_keywords(f), _scan_keywords(f, max_bytes=60)
+    assert big["keyword_counts"] == small["keyword_counts"] == {"*KEYWORD": 1, "*TITLE": 1, "*CONTROL_TERMINATION": 1, "*NODE": 2, "*END": 1}
+    assert big["truncated_scan"] and not small["truncated_scan"] and big["final_newline"] and big["keyword_counts_whole"]
+    f.write_text(text.rstrip("\n"))
+    assert not _scan_keywords(f, max_bytes=60)["final_newline"]
+
+
+async def test_the_address_of_the_item_takes_no_control_characters():
+    from pydantic import ValidationError
+
+    from app.modules.sessions.schemas import AppOrigin
+    assert AppOrigin(session_id="S", app="A", url="https://x/y").url == "https://x/y"
+    with pytest.raises(ValidationError):
+        AppOrigin(session_id="S", app="A", url="https://x/\x00")
 
 
 # ── REST ─────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -472,7 +576,7 @@ async def test_an_include_the_reader_could_not_open_is_missing(db):
             d = (await c.get(f"/api/v1/sessions/{ret['id']}", headers=auth(u))).json()["data"]
             main = next(f for f in d["files"] if f["filename"] == "phone.k")["meta"]
             inc = (await c.get(f"/api/v1/sessions/{ret['id']}/includes", headers=auth(u))).json()["data"]
-            assert inc["ok"] is (main["parts"] == 2), (main["parts"], main["modelmeta"]["include_closure"], inc)
+            assert main["parts"] == 2 and inc["ok"] is True, (main["parts"], main["modelmeta"]["include_closure"], inc)
             # 같은 이름을 두 파일이 불러도 한 번만 센다
             ret = await new(c, u, "twice", derived_from={"session_id": src["id"], "app": "A"})
             await up(c, u, ret["id"], ("phone.k", deck({1: ONE[1]}, include=["mid.k"])), ("mid.k", b"*KEYWORD\n*INCLUDE\nleaf.k\n*END\n"))
@@ -558,6 +662,42 @@ async def test_a_file_uploaded_again_under_the_same_name_is_not_compared_in_sile
             assert r.status_code == 404 and "계보에 적힌 원본" in r.json()["message"]
     finally:
         await drop(u)
+
+
+async def test_a_truncated_part_file_and_a_lost_load_are_said_over_rest(db):
+    u = await make_user(db, "G1")
+    try:
+        async with client() as c:
+            src = await new(c, u, "src")
+            load = b"*INITIAL_VELOCITY_GENERATION\n         1         2       0.0       0.0       0.0   -4900.0\n\n"
+            await up(c, u, src["id"], ("phone.k", deck(ONE).replace(b"*NODE\n", load + b"*NODE\n", 1)))
+            cell = deck({101: ONE[10], 102: ((60, 20, 2), (70, 80, 6))})
+            main = deck({1: ONE[1]}, include=["cell.k"])
+            ask = lambda sid: c.post("/api/v1/deck-compare", json={"b": {"session_id": sid}}, headers=auth(u))
+
+            async def back(cell_bytes, main_bytes):
+                ret = await new(c, u, "ret", derived_from={"session_id": src["id"], "app": "A"})
+                await up(c, u, ret["id"], ("phone.k", main_bytes), ("cell.k", cell_bytes))
+                return {k["code"]: k["message"] for k in (await ask(ret["id"])).json()["data"]["checks"]}
+            whole = main.replace(b"*NODE\n", load + b"*NODE\n", 1)
+            assert not {"end_missing", "card_gone"} & set(await back(cell, whole))
+            assert not {"end_missing", "card_gone"} & set(await back(cell + load.replace(b"4900", b"1000"), main))       # 인클루드로 옮긴 하중
+            assert "*INITIAL_VELOCITY_GENERATION" in (await back(cell, main))["card_gone"]
+            cut = cell[:cell.rindex(b"\n", 0, cell.rindex(b"\n*END"))] + b"\n"                                           # 마지막 요소 줄과 *END 가 없다
+            assert "cell.k" in (await back(cut, whole))["end_missing"]
+    finally:
+        await drop(u)
+
+
+async def test_a_job_is_not_blocked_by_a_file_behind_a_transform_include(db):
+    """오퍼레이션은 `*INCLUDE_TRANSFORM` 을 그대로 두고 돈다 — 그 안에서 빠진 파일로 잡을 막지 않는다."""
+    from types import SimpleNamespace
+
+    from app.modules.sessions.services import pulled_in
+    row = lambda i, n, inc=(), far=(): SimpleNamespace(id=i, filename=n, kind="input", meta={
+        "includes": list(inc), "modelmeta": {"include_closure": {"not_followed": [{"keyword": "*INCLUDE_TRANSFORM", "name": x} for x in far]}}})
+    files = [row(1, "phone.k", ["a.k"], ["part.k"]), row(2, "a.k"), row(3, "part.k", ["gone.k"])]
+    assert pulled_in(files, "phone.k") == {"phone.k", "a.k", "part.k"} and pulled_in(files, "phone.k", unread=False) == {"phone.k", "a.k"}
 
 
 async def test_the_part_count_of_the_main_deck_is_the_one_the_comparison_shows(db):

@@ -11,6 +11,7 @@ The result is cached in session_files.meta so the frontend / MCP can answer
 """
 from __future__ import annotations
 
+import mmap
 import re
 from pathlib import Path
 
@@ -100,6 +101,32 @@ def _is_keyword_line(line: str) -> bool:
     return len(line) > 1 and line[0] == "*" and line[1].isascii() and line[1].isalpha()
 
 
+def _last_byte(path: Path) -> bytes:
+    with path.open("rb") as fh:
+        fh.seek(0, 2)
+        if not fh.tell():
+            return b""
+        fh.seek(-1, 2)
+        return fh.read(1)
+
+
+def _count_keywords(path: Path) -> dict[str, int]:
+    """파일 전체의 키워드 수 — 1열의 `*` 를 바이트로 찾아 그 줄만 푼다(수백 MB 도 메모리에 올리지 않는다)."""
+    out: dict[str, int] = {}
+    with path.open("rb") as fh, mmap.mmap(fh.fileno(), 0, access=mmap.ACCESS_READ) as mm:
+        at = 0 if mm[:1] == b"*" else mm.find(b"\n*") + 1
+        while mm[at:at + 1] == b"*":
+            line = mm[at:at + 200].split(b"\n", 1)[0].decode("latin-1")
+            if _is_keyword_line(line):
+                kw = line.split()[0].upper()
+                out[kw] = out.get(kw, 0) + 1
+            hit = mm.find(b"\n*", at)
+            if hit < 0:
+                break
+            at = hit + 1
+    return out
+
+
 def _scan_keywords(path: Path, max_bytes: int = 8_000_000) -> dict:
     """Lightweight text scan for newline kind, *PART titles, and keyword counts (1열 규칙).
 
@@ -126,7 +153,7 @@ def _scan_keywords(path: Path, max_bytes: int = 8_000_000) -> dict:
     n_crlf = raw.count(b"\r\n")
     n_lf = raw.count(b"\n")
     newline = "crlf" if n_crlf * 2 > n_lf else "lf"
-    final_newline = bool(raw) and raw.endswith(b"\n")
+    final_newline = _last_byte(path) == b"\n"
 
     lines = text.splitlines()
     i = 0
@@ -152,6 +179,10 @@ def _scan_keywords(path: Path, max_bytes: int = 8_000_000) -> dict:
                     part_titles.append(lines[j].strip())
         i += 1
 
+    whole = size <= max_bytes
+    if not whole:                    # 큰 파일의 카드는 끝까지 센다 — 앞 8 MB 만 세면 뒤에 있는 하중 · 해석 설정 · *END 가 없는 것으로 보인다
+        keywords = _count_keywords(path)
+
     return {
         "newline": newline,
         "n_crlf": n_crlf,
@@ -160,7 +191,8 @@ def _scan_keywords(path: Path, max_bytes: int = 8_000_000) -> dict:
         "includes": includes,
         "part_titles": part_titles[:50],
         "keyword_counts": keywords,
-        "truncated_scan": size > max_bytes,
+        "keyword_counts_whole": True,
+        "truncated_scan": not whole,
     }
 
 
