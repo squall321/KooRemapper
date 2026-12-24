@@ -2662,7 +2662,7 @@ strict: false            # true = 근사 · 못 옮김이 하나라도 있으면
           "  말한다(값은 target_detail.elastic_substitutes). 값을 읽을 수 없으면 쓰지 않는다(rc 1). 섹션(PERI · EFG · SPG)은 여느 솔리드(ELFORM 1)로",
           "  starter 가 받는 재질(081 · 034 · 스프링 · 안전띠 · 점용접 …)은 카드를 그대로 두고 어느 /MAT/LAW 로 읽히는지 approx 로 말한다. starter 가 멈추는 쓰임(적층 아닌 셸의 054 ·",
           "  곡선 없는 037 …)만 받지 못하는 재질처럼 다룬다. 점용접 보(ELFORM 9)는 원 단면으로 적고 *CONTROL_UNITS 를 더한다(값은 그대로). 재질 표는 설명서 §54.4",
-          "  그 재질의 빈 칸은 0 으로 적고(starter 는 정해지지 않은 값으로 읽기도 한다), 0 을 LS-DYNA 처럼 읽지 않는 칸(098 의 EPSO · 105 의 EPSD · S · DC …)에는 LS-DYNA 가 쓰는 값을 적는다.",
+          "  그 재질의 빈 칸은 0 으로 적고(starter 는 정해지지 않은 값으로 읽기도 한다), 0 을 LS-DYNA 처럼 읽지 않는 칸(098 의 EPSO · 100 의 EH · 105 의 EPSD · S · DC …)에는 LS-DYNA 가 쓰는 값을 적는다.",
           "  비면 starter 가 멈추는 칸은 채우지 않고 어느 칸인지 dropped 로 말한다. 점용접 보의 섹션을 함께 쓰는 다른 재질의 파트에는 ELFORM 1 의 사본을 건다.",
           "★유리(페리다이나믹스 — *SECTION_SOLID_PERI · ELFORM 48 · *MAT_ELASTIC_PERI)는 네 대상 모두 같은 자리 절점을 파트 안에서 합쳐 이어진 메시로 낸다",
           "  (푸아송비 0.25 · 문턱 = 그 파트의 가장 짧은 변 × 0.001). 합친 수와 문턱은 보고의 parts[].joined_nodes · join_tolerance",

@@ -1492,6 +1492,10 @@ void OrWriter::materialBlanks(Ledger& led) {
         {"*MAT_DAMAGE_2", 2, 1, "", "S"},                // 항복 응력 / 200 — 아래에서 셈한다
         {"*MAT_DAMAGE_2", 2, 2, "0.5", "DC"},
         {"*MAT_SPRING_MUSCLE", 0, 1, "1.0", "L0"},
+        {"*MAT_SPOTWELD", 0, 5, "E", "EH"},             // E 의 1 % (Vol_II EH) — 아래에서 셈한다
+        {"*MAT_SPOTWELD_DAMAGE-FAILURE", 0, 5, "E", "EH"},
+        {"*MAT_TABULATED_JOHNSON_COOK", 0, 6, "1.0", "BETA"},      // 소성 일이 열이 되는 몫
+        {"*MAT_TABULATED_JOHNSON_COOK_LOG_INTERPOLATION", 0, 6, "1.0", "BETA"},
     };
     size_t filled = 0;
     for (size_t b = 0; b < out_.size(); ++b) {
@@ -1515,6 +1519,10 @@ void OrWriter::materialBlanks(Ledger& led) {
                 const double yield = realOf(cardcut::cut(t[rows[0]], width(b)).f, 4);
                 if (yield <= 0 || intOf(cardcut::cut(t[rows[1]], width(b)).f, 2)) { led.mark(static_cast<int>(b), Cls::Dropped, "손상 상수(S)가 비어 있다 — LS-DYNA 는 처음 항복 응력의 1/200 을 쓰는데 starter 는 손상이 없는 것으로 읽는다. S 를 적어야 한다"); continue; }
                 v = deckscan::trim(newnoderefs::realField(yield / 200, width(b)));
+            } else if (v == "E") {
+                const double e = realOf(f, 2);
+                if (e <= 0) continue;
+                v = deckscan::trim(newnoderefs::realField(e / 100, width(b)));
             }
             give[{d.row, d.col}] = v;
             said += (said.empty() ? "" : " · ") + std::string(d.cell) + " " + v;

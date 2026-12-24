@@ -1674,7 +1674,7 @@ READ = [("SOIL_AND_FOAM", "005", "S", "LAW21", [f10(1, "1.0E-09", 10.0, 20.0, 1.
         ("SPRING_NONLINEAR_ELASTIC", "S04", "d", "LAW108", [f10(1, 5)]), ("DAMPER_NONLINEAR_VISCOUS", "S05", "d", "LAW108", [f10(1, 5)]), ("SPRING_GENERAL_NONLINEAR", "S06", "d", "LAW108", [f10(1, 5, 5)]),
         ("SPRING_INELASTIC", "S08", "d", "LAW108", [f10(1, 5, 100.0)]), ("SPRING_MUSCLE", "S15", "d", "TYPE46", [f10(1, 10.0)]), ("SEATBELT", "B01", "t", "LAW114", [f10(1, "1.0E-06", 5, 5, 0.1)])]
 # 0 도 LS-DYNA 의 기본값으로 읽지 않는 칸 — 비면 매뉴얼의 기본값을 적는다
-GIVE = {"SIMPLIFIED_JOHNSON_COOK": {"r2c8": "1.0"}, "SIMPLIFIED_JOHNSON_COOK_ORTHOTROPIC_DAMAGE": {"r2c8": "1.0"}, "DAMAGE_2": {"r3c1": "1.0e-10", "r3c2": "1.5", "r3c3": "0.5"}, "SPRING_MUSCLE": {"r1c2": "1.0"}}
+GIVE = {"SIMPLIFIED_JOHNSON_COOK": {"r2c8": "1.0"}, "SIMPLIFIED_JOHNSON_COOK_ORTHOTROPIC_DAMAGE": {"r2c8": "1.0"}, "DAMAGE_2": {"r3c1": "1.0e-10", "r3c2": "1.5", "r3c3": "0.5"}, "SPRING_MUSCLE": {"r1c2": "1.0"}, "TABULATED_JOHNSON_COOK": {"r1c7": "1.0"}}
 # 받지 않는 재질 · 멈추는 쓰임 — 이름, 요소(4 사면체 · T 두꺼운 셸까지), 까닭의 낱말, 탄성으로 대신하나, 카드
 STOP = [("PLASTICITY_WITH_DAMAGE_ORTHO", "S", "옮기지 못한다", True, [BASIC]), ("082", "S", "옮기지 못한다", True, [BASIC]), ("PLASTICITY_WITH_DAMAGE_STOCHASTIC", "S", "옮기지 못한다", True, [BASIC]), ("GURSON", "S", "옮기지 못한다", True, [BASIC]),
         ("TABULATED_JOHNSON_COOK_GYS", "S", "옮기지 못한다", True, [f10(1, RO, YM, 0.3), f10(5, 0, 5)]), ("TABULATED_JOHNSON_COOK", "S", "LCF", True, [f10(1, RO, YM, 0.3), f10(5, 0, 0)]), ("HILL_3R", "s", "LCID", True, [f10(1, RO, YM, 0.3, 2), f10(1.5)]),
@@ -1818,15 +1818,18 @@ def blanks(run):
         check("%s 은 글자 그대로 — 빈 칸이 0 으로 읽힌다" % kw, o.of(kw) == [rows] and run.rep["target_detail"]["rewrites"] == [], (o.of(kw), run.rep["target_detail"]))
 
     # 0 도 기본값으로 읽지 않는 칸
-    JC, D2, SM = "*MAT_SIMPLIFIED_JOHNSON_COOK", "*MAT_DAMAGE_2", "*MAT_SPRING_MUSCLE"
+    JC, D2, SM, SW, TJ = "*MAT_SIMPLIFIED_JOHNSON_COOK", "*MAT_DAMAGE_2", "*MAT_SPRING_MUSCLE", "*MAT_SPOTWELD", "*MAT_TABULATED_JOHNSON_COOK"
     hard = f10(1, RO, YM, 0.3, 300.0, 1000.0)
     for name, kw, use, rows, r, c, want, word in (
             ("EPSO 가 비면 1.0", JC, "S", [f10(1, RO, YM, 0.3), f10(300.0, 500.0, 0.3, 0.01)], 1, 7, 1.0, "EPSO 1.0"), ("EPSO 가 0 이어도", JC, "S", [f10(1, RO, YM, 0.3), f10(300.0, 500.0, 0.3, 0.01, 0, 0, 0, 0.0)], 1, 7, 1.0, "EPSO 1.0"),
             ("적은 EPSO 는 그대로", JC, "S", [f10(1, RO, YM, 0.3), f10(300.0, 500.0, 0.3, 0.01, 0, 0, 0, 0.001)], 1, 7, 0.001, None),
             ("105 의 EPSD 가 0 이면 아주 작은 값으로 — 0 이면 손상이 통째로 사라진다", D2, "S", [hard, f10(0.0), f10(0.0, 2.0, 0.4)], 2, 0, 1e-10, "EPSD 1.0e-10"),
             ("105 의 빈 S 는 처음 항복 응력의 1/200", D2, "S", [hard, f10(0.0), f10(0.1, "", 0.4)], 2, 1, 1.5, "S 1.5"), ("105 의 빈 DC 는 0.5", D2, "S", [hard, f10(0.0), f10(0.1, 2.0)], 2, 2, 0.5, "DC 0.5"),
-            ("105 의 적은 값은 그대로", D2, "S", [hard, f10(0.0), f10(0.1, 2.0, 0.4)], 2, 0, 0.1, None), ("근육 스프링의 빈 L0 은 1.0", SM, "d", [f10(1, "", 1.0, 2.0)], 0, 1, 1.0, "L0 1.0")):
-        rc, o, _ = run(base(use) + [kw] + rows)
+            ("105 의 적은 값은 그대로", D2, "S", [hard, f10(0.0), f10(0.1, 2.0, 0.4)], 2, 0, 0.1, None), ("근육 스프링의 빈 L0 은 1.0", SM, "d", [f10(1, "", 1.0, 2.0)], 0, 1, 1.0, "L0 1.0"),
+            ("점용접 솔리드의 빈 EH 는 E 의 1 %", SW, "S", [f10(1, RO, YM, 0.3, 300.0), f10(0.0)], 0, 5, 2100.0, "EH 2100"), ("점용접 보의 EH 가 0 이어도", SW, "w", [f10(1, RO, YM, 0.3, 300.0, 0.0), f10(0.0)], 0, 5, 2100.0, "EH 2100"),
+            ("손상이 붙은 점용접도", SW + "_DAMAGE-FAILURE", "S", [f10(1, RO, YM, 0.3, 300.0), f10(0.0)], 0, 5, 2100.0, "EH 2100"), ("적은 EH 는 그대로", SW, "S", [f10(1, RO, YM, 0.3, 300.0, 50.0), f10(0.0)], 0, 5, 50.0, None),
+            ("224 의 빈 BETA 는 1.0 — 0 이면 소성 일이 열이 되지 않는다", TJ, "S", [f10(1, RO, YM, 0.3), f10(5, 0, 5)], 0, 6, 1.0, "BETA 1.0"), ("보간만 다른 224 도", TJ + "_LOG_INTERPOLATION", "S", [f10(1, RO, YM, 0.3), f10(5, 0, 5)], 0, 6, 1.0, "BETA 1.0")):
+        rc, o, _ = run(base(use) + [kw] + rows + CURVES)
         b = (o.of(kw) or [[]])[0] if o else []
         check("★%s" % name, len(b) > r and num(b[r])[c] == want and (word in run.why(kw) if word else "LS-DYNA 가 그때 쓰는 값" not in run.why(kw)) and run.cls(kw) == "approx", (b, run.why(kw)))
     rc, o, _ = run(base("S") + [D2, hard, f10(0.0, 0.0, 5), f10(0.1, "", 0.4)])
