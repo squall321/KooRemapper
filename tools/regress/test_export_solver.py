@@ -1401,10 +1401,18 @@ def section_r(binary, wd):
         if t == "gmsh": check("R-4 메시는 그대로 옮겼으므로 분류와 종료 코드는 그대로다", rc == 0 and kws(rep)["*ELEMENT_SOLID"]["exact"] == 9, (rc, rep["summary"]))
     check("R-5 ★네 대상이 같은 말이다", said["abaqus"] and all(said[t] == said["abaqus"] for t in four), said)
 
-    # 두께가 0 인 요소(응집 층)는 뒤집힌 것이 아니다 — 부피 0 과 반올림
-    write(path("d.k"), "*KEYWORD\n" + make([(1, 1, "hex", False), (2, 1, "hex", True)], flat=True) + "*END\n")
-    rc, out, m, rep = run(binary, wd, "gmsh")
-    check("R-6 두께가 0 인 요소는 세지 않는다", rep.get("warnings") == [] and "음수" not in out, rep.get("warnings"))
+    # 두께가 0 인 요소는 뒤집힌 것이 아니다 — 응집 층이면 말하지 않고, 아니면 부피가 0 이라고 말한다
+    void = make([(1, 1, "hex", False), (2, 1, "hex", True), (3, 2, "tshell", False)], flat=True)
+    coh = "*SECTION_SOLID\n" + c(1, 1)
+    for t in four:
+        write(path("d.k"), "*KEYWORD\n" + void + "*END\n")
+        rc, out, m, rep = run(binary, wd, t)
+        w = rep.get("warnings") or []
+        check("R-6 ★%s — 응집 층이 아닌 요소의 부피가 0 이면 파트마다 한 줄로 말한다" % t, len(w) == 2 and all("부피가 0" in l and "음수" not in l for l in w) and "파트 1" in w[0] and "2 개(첫 EID 1)" in w[0] and "파트 2" in w[1] and "1 개(첫 EID 3)" in w[1] and all(flat(l) in flat(out) for l in w), w)
+    for name, sec in (("응집 정식", void.replace(coh, "*SECTION_SOLID\n" + c(1, 20))), ("섹션이 없는 것", void.replace(coh, "*SECTION_SOLID\n" + c(9, 1)))):
+        write(path("d.k"), "*KEYWORD\n" + sec + "*END\n")
+        rc, out, m, rep = run(binary, wd, "gmsh")
+        check("R-6 두께가 0 인 솔리드 — %s 은 세지 않는다" % name, sec != void and len(rep.get("warnings") or []) == 1 and "파트 2" in rep["warnings"][0], rep.get("warnings"))
     z = 0.123456789
     tilt = "*NODE\n" + "".join("%8d%16.9g%16.9g%16.9g\n" % (i + 1, 1000 + x + z * y, 700 + y - z * x, 300 + 0.3 * x + 0.7 * y) for i, (x, y, _) in enumerate(HEX))
     for n in (list(range(1, 9)), [4, 3, 2, 1, 8, 7, 6, 5]):

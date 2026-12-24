@@ -1034,23 +1034,29 @@ void Builder::readSets() {
         if (!s.resolved) for (int bi : s.blocks) mark(bi, Cls::Dropped, "세트의 멤버를 정하지 못했다 — " + (s.why.empty() ? std::string("까닭 모름") : s.why));
 }
 
-// 덱 자체의 탈 — 부피가 음수인 요소는 파트마다 한 줄. 두께가 0 인 응집 층은 반올림만큼 음수일 수 있어 요소 크기의 세제곱에 견준다
+// 덱 자체의 탈 — 부피가 음수이거나 0 인 요소는 파트마다 한 줄. 두께가 0 인 응집 층(섹션이 없어 모르는 것까지)은 탈이 아니고 반올림만큼 음수일 수 있어 요소 크기의 세제곱에 견준다
 void Builder::warn() {
     if (const std::string w = midorder::tet10OrderWarning(tets); !w.empty()) m.warnings.push_back(w);
-    std::map<int, std::pair<size_t, int>> bad;               // PID → 요소 수 · 첫 EID
+    std::map<std::pair<int, bool>, std::pair<size_t, int>> bad;               // PID · 부피가 0 인가 → 요소 수 · 첫 EID
     for (const Elem& e : m.elems) {
         if (e.family != Family::Solid && e.family != Family::TShell) continue;
         const int* n = m.nodesOf(e);
         const Node& o = *m.node(n[0]);
         double L = 0;
         for (int k = 1; k < e.n; ++k) { const Node& q = *m.node(n[k]); L = std::max({L, std::fabs(q.x - o.x), std::fabs(q.y - o.y), std::fabs(q.z - o.z)}); }
-        if (!(signedVolume(m, e) < -1e-6 * L * L * L)) continue;
-        auto& [count, first] = bad[e.pid];
+        const double v = signedVolume(m, e);
+        const bool flat = v >= -1e-6 * L * L * L;
+        if (flat) {
+            const auto p = m.parts.find(e.pid);
+            const auto s = v > 1e-9 * L * L * L || p == m.parts.end() ? m.sections.end() : m.sections.find(p->second.secid);
+            if (s == m.sections.end() || (e.family == Family::Solid && cohesiveForm(s->second.elform))) continue;
+        }
+        auto& [count, first] = bad[{e.pid, flat}];
         if (!count++ || e.id < first) first = e.id;
     }
-    for (const auto& [pid, b] : bad)
-        m.warnings.push_back(std::string(kDeckFault) + "파트 " + std::to_string(pid) + " 의 솔리드 · 두께 셸 " + std::to_string(b.first) + " 개(첫 EID " + std::to_string(b.second) +
-                             ")의 부피가 음수다. 절점 차례가 뒤집혔거나 요소가 꼬였다 — 덱에 적힌 차례 그대로 냈다. 솔버가 그 요소에서 멈출 수 있다");
+    for (const auto& [key, b] : bad)
+        m.warnings.push_back(std::string(kDeckFault) + "파트 " + std::to_string(key.first) + " 의 솔리드 · 두께 셸 " + std::to_string(b.first) + " 개(첫 EID " + std::to_string(b.second) +
+                             (key.second ? ")의 부피가 0 이다. 절점이 한 면에 모였다" : ")의 부피가 음수다. 절점 차례가 뒤집혔거나 요소가 꼬였다") + " — 덱에 적힌 차례 그대로 냈다. 솔버가 그 요소에서 멈출 수 있다");
 }
 
 }  // namespace
