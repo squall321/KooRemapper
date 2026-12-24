@@ -210,6 +210,7 @@ def main():
         for name, card, words in (("*MAT_LOW_DENSITY_FOAM(넷째 칸은 LCID)", foam, ("LOW_DENSITY_FOAM",)), ("*MAT_057", ["*MAT_057"] + foam[1:], ("LOW_DENSITY_FOAM",)),
                                   ("*MAT_LOW_DENSITY_FOAM(LCID 0)", ["*MAT_LOW_DENSITY_FOAM", I10(1, "1.0E-10", 50.0, 0)], ("LOW_DENSITY_FOAM",)),
                                   ("*MAT_ELASTIC_FLUID", mat("*MAT_ELASTIC_FLUID", "1.0E-09", 0.0, 0.0, 0.0, 0.0, 2000.0), ("ELASTIC_FLUID",)),
+                                  ("*MAT_ELASTIC_FLUID(E · PR 을 적었다)", mat("*MAT_ELASTIC_FLUID", "1.0E-09", 100.0, 0.3, 0.0, 0.0, 2000.0), ("ELASTIC_FLUID", "전단 강성")),
                                   ("*MAT_ELASTIC_PERI(푸아송비 칸이 없다)", mat("*MAT_ELASTIC_PERI", "1.0E-09", 3000.0, 5.0), ("ELASTIC_PERI",)),
                                   ("*MAT_HONEYCOMB(E 는 다 눌린 뒤의 값)", mat("*MAT_HONEYCOMB", "1.0E-10", 70000.0, 0.3), ("HONEYCOMB",)),
                                   ("*MAT_ORTHOTROPIC_ELASTIC", mat("*MAT_ORTHOTROPIC_ELASTIC", "1.0E-09", 3000.0, 2000.0, 1000.0), ("ORTHOTROPIC_ELASTIC",)),

@@ -7355,7 +7355,7 @@ operations:
 | `*MAT_GENERAL_VISCOELASTIC`(076) | BULK 와 BETAI 가 0 인 GI 의 합 — 다 풀린 뒤의 E · 푸아송비 |
 | `*MAT_VISCOELASTIC`(006) | BULK 와 GI — 다 풀린 뒤의 E · 푸아송비 |
 
-그 밖의 재질(발포 · 허니컴 · 고무 …), 0 이하의 E, -1 ~ 0.5 밖의 푸아송비, 수가 아닌 칸은 합치지 않고 rc 1 과 까닭이다(산출 없음). 이 전의
+그 밖의 재질(발포 · 허니컴 · 고무 · 유체 …), 0 이하의 E, -1 ~ 0.5 밖의 푸아송비, 수가 아닌 칸은 합치지 않고 rc 1 과 까닭이다(산출 없음). 이 전의
 `assemble` 은 모르는 재질의 넷째 칸을 무조건 푸아송비로 읽어, `*MAT_LOW_DENSITY_FOAM` 의 넷째 칸(곡선 번호)이 푸아송비가 된 재질을 종료 코드 0 으로
 냈다. 이 전의 단독 merge 는 다섯 재질만 알았고 E 가 0 인 재질을 말없이 뺐다. 열 재질(`*MAT_THERMAL_*` · 번호 이름 `*MAT_T01`~`*MAT_T18`)은
 읽지 않는다(`[merge-mat] SKIP` 줄 · 2026-11-08 · 회귀 `test_thermal_mat_ids.py` E). 회귀 `test_merge_materials.py`.
