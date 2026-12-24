@@ -231,8 +231,21 @@ void OrWriter::beamSection(size_t b, size_t card1, size_t card2, Ledger& led) {
 // 섹션 — 요소 식이 무엇이 되나(convertprops.cxx:329-460 · 583-786)
 void OrWriter::sectionNotes(size_t b, Ledger& led) {
     const std::string kw = bare(B(b).keyword);
-    if (kw != "*SECTION_SOLID" && kw != "*SECTION_SHELL" && kw != "*SECTION_BEAM") return;
+    if (kw != "*SECTION_SOLID" && kw != "*SECTION_SHELL" && kw != "*SECTION_BEAM" && kw != "*SECTION_SPH") return;
     const auto rows = cardsOf(b);
+    if (kw == "*SECTION_SPH") {
+        const bool control = std::any_of(m_.deck.blocks.begin(), m_.deck.blocks.end(), [](const Block& k) { return k.keyword == "*CONTROL_HOURGLASS"; });
+        for (const size_t r : rows) {
+            const auto f = cut(b, r);
+            if (!unread(f, 1) && realOf(f, 1) <= 0) {
+                setCell(b, r, 1, "1.2");
+                led.mark(static_cast<int>(b), Cls::Exact, "빈 CSLH 에 LS-DYNA 의 기본값 1.2 를 적었다 — 비워 두면 starter 가 다듬기 길이를 처음 값에 붙박아 둔다");
+            }
+            if (control && realOf(f, 4) > 0)
+                led.mark(static_cast<int>(b), Cls::Approx, "처음 다듬기 길이(SPHINI " + real(realOf(f, 4)) + ")가 듣지 않는다 — *CONTROL_HOURGLASS 가 있는 덱에서는 starter 가 그 값을 지우고 입자의 부피에서 셈한다");
+        }
+        return;
+    }
     if (kw == "*SECTION_BEAM") {
         for (const size_t r : headsOf(b, rows, 2)) if (r + 1 < rows.size()) beamSection(b, rows[r], rows[r + 1], led);
         return;
@@ -744,7 +757,7 @@ void OrWriter::prony(size_t b, Ledger& led) {
     }
     if (no.empty() && (L()[rows[0]].find('&') != std::string::npos || k <= 0 || sumG <= 0)) no = "읽지 못한 값";
     if (no.empty() && term.size() > 12) no = "이완 항이 12 개를 넘는 것";       // Vol_II *MAT_077_H — 점탄성 카드는 12 장까지
-    if (no.empty() && usedBy(static_cast<int>(intOf(c1, 0)), "sc")) no = "셸 파트가 쓰는 재질";       // 바꾼 꼴(LAW95)은 셸을 받지 않아 오류 3046 으로 멈춘다(재 봄)
+    if (no.empty() && usedBy(static_cast<int>(intOf(c1, 0)), "scp")) no = usedBy(static_cast<int>(intOf(c1, 0)), "p") ? "입자(SPH)가 쓰는 재질" : "셸 파트가 쓰는 재질";       // 바꾼 꼴(LAW95)은 셸과 입자를 받지 않아 오류 3046 으로 멈춘다(재 봄)
     if (!no.empty()) {
         led.mark(bi, Cls::Dropped, no + "은(는) 옮길 칸이 없어 카드를 그대로 두었다 — starter 는 LAW42 로 풀어 전단 이완이 17 ~ 30 % 뻣뻣하고 부피 강성이 두 배쯤 된다(재 봄)");
         return;
@@ -1272,7 +1285,7 @@ void OrWriter::otherNotes(size_t b, Ledger& led) {
 // ── 파트의 재질 · 섹션 ──────────────────────────────────────────────────────
 
 namespace {
-// 규칙이 받는다고 한 재질에서 starter 가 멈추는 쓰임(재질 × 요소 × 칸 — 잼 2026-12-23). use 는 그 재질을 쓰는 요소의 글자(S 솔리드 · 4 사면체 · T 두꺼운 셸 · s 셸 · c 적층 · b 보 · w 점용접 보 · B 네 절점 안전띠)이거나
+// 규칙이 받는다고 한 재질에서 starter 가 멈추는 쓰임(재질 × 요소 × 칸 — 잼 2026-12-23). use 는 그 재질을 쓰는 요소의 글자(S 솔리드 · 4 사면체 · T 두꺼운 셸 · s 셸 · c 적층 · b 보 · w 점용접 보 · B 네 절점 안전띠 · p 입자)이거나
 // 카드의 칸(row · col — 0 부터)이 지켜야 할 것이다('+' 양수 · '0' 빈 칸이나 0)
 struct Stop { const char* name; const char* use; int row, col; const char* why; };
 const Stop kStops[] = {
@@ -1300,9 +1313,17 @@ const Stop kStops[] = {
 };
 }  // namespace
 
+// 입자(SPH)에 쓸 수 있는 재질 — 하나씩 입자 파트에 넣어 starter 가 받는 것을 봤다(2026-12-24). 나머지는 멈춘다(3046 · 179 · 658)
+const std::set<std::string> kParticle = {
+    "*MAT_ELASTIC", "*MAT_VISCOELASTIC", "*MAT_GENERAL_VISCOELASTIC", "*MAT_ORTHOTROPIC_ELASTIC", "*MAT_MOONEY-RIVLIN_RUBBER", "*MAT_OGDEN_RUBBER", "*MAT_BLATZ-KO_RUBBER", "*MAT_SOFT_TISSUE", "*MAT_KELVIN-MAXWELL_VISCOELASTIC",
+    "*MAT_CRUSHABLE_FOAM", "*MAT_SOIL_AND_FOAM", "*MAT_NULL", "*MAT_ELASTIC_FLUID", "*MAT_JOHNSON_COOK", "*MAT_SIMPLIFIED_JOHNSON_COOK", "*MAT_SIMPLIFIED_JOHNSON_COOK_ORTHOTROPIC_DAMAGE", "*MAT_TABULATED_JOHNSON_COOK",
+    "*MAT_TABULATED_JOHNSON_COOK_LOG_INTERPOLATION", "*MAT_ISOTROPIC_ELASTIC_PLASTIC", "*MAT_STRAIN_RATE_DEPENDENT_PLASTICITY", "*MAT_PLASTICITY_COMPRESSION_TENSION", "*MAT_JOHNSON_HOLMQUIST_CONCRETE",
+};
+
 // 이 덱에서 이 재질을 그대로 두면 starter 가 멈추는 까닭 — 없으면 빈 글자
 std::string OrWriter::stopsAt(int mid) const {
     const Material& k = *material(mid);
+    if (usedBy(mid, "p") && !kParticle.count(k.name)) return "입자(SPH)에 쓰면 starter 가 멈춘다(오류 3046 · 179)";
     const size_t b = static_cast<size_t>(k.block);
     const auto rows = cardsOf(b);
     for (const Stop& s : kStops) {
@@ -1613,6 +1634,15 @@ std::string OrWriter::plan(Ledger& led) {
         if (p != m_.parts.end() && seen.insert({e.pid, use}).second)
             for (const int mid : materialsOf(p->second)) uses_[mid] += use == 's' && p->second.composite ? 'c' : use;
     }
+    for (size_t b = 0; b < out_.size(); ++b) {        // 입자는 가운데 모델에 없다 — 그 파트의 재질도 요소의 것처럼 정한다
+        if (!starts(B(b).keyword, "*ELEMENT_SPH") || !stays(b, led) || undefined_.count(b)) continue;
+        for (const size_t j : dataOf(b)) {
+            const auto p = m_.parts.find(idOf(cut(b, j), 1));
+            const auto sec = p == m_.parts.end() || p->second.block < 0 ? m_.sections.end() : m_.sections.find(p->second.secid);
+            if (sec == m_.sections.end() || sec->second.keyword != "*SECTION_SPH" || undefined_.count(static_cast<size_t>(sec->second.block))) continue;
+            if (sph_.insert(p->first).second) uses_[p->second.mid] += 'p';
+        }
+    }
     const auto received = [&](int mid) {
         const auto& e = led.entries()[static_cast<size_t>(material(mid)->block)];
         return e.rule && (e.rule->cls == Cls::Exact || e.rule->cls == Cls::Approx);
@@ -1627,7 +1657,7 @@ std::string OrWriter::plan(Ledger& led) {
         const auto c = curveless_.find(static_cast<size_t>(k.block));
         const std::string why = u != undefined_.end() ? undefinedWhy(u->second) : c != curveless_.end() ? c->second : received(mid) ? stopsAt(mid) : std::string();
         return k.noElastic + (why.empty() ? "" : " · " + why);
-    });
+    }, sph_);
     if (!mat_.refuse.empty()) return mat_.refuse;
     for (const auto& [pid, p] : m_.parts) if (p.kind == PartKind::Flow) flow_.insert(pid);
     if (std::all_of(m_.elems.begin(), m_.elems.end(), [&](const Elem& e) { return flow_.count(e.pid) != 0; }))
@@ -1721,6 +1751,7 @@ std::string OrWriter::plan(Ledger& led) {
     laterCards(led);
     leaveOutFlow(led);
     const std::string refused = checkParts(led);
+    particles(led);
     definedAxes(led);
     misread(led);
     refs(led);

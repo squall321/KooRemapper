@@ -358,9 +358,9 @@ void joinGlassNodes(Model& m) {
 
 // ── 재질을 어떻게 낼까 ──────────────────────────────────────────────────────
 
-MaterialPlan planMaterials(const Model& m, const std::function<bool(int)>& takes, bool springs, const std::function<std::string(int)>& cannot) {
+MaterialPlan planMaterials(const Model& m, const std::function<bool(int)>& takes, bool springs, const std::function<std::string(int)>& cannot, const std::set<int>& more) {
     MaterialPlan r;
-    std::set<int> used;
+    std::set<int> used = more;
     for (const Elem& e : m.elems) if (springs ? e.family != Family::Mass && e.family != Family::Plotel : carriesMaterial(e.family)) used.insert(e.pid);
     std::string bad;
     size_t n = 0;

@@ -345,7 +345,8 @@ std::string written(const Value& v, bool minus, size_t w, bool& rounded) {
 // 칸 폭이 고르지 않은 절점 · 요소 카드 — i 정수 칸(표준 8 · I10 10 · LONG 20) · r 실수 칸(16 · 16 · 20)
 static const std::pair<const char*, const char*> kMeshCells[] = {
     {"*NODE", "irrrii"},              {"*ELEMENT_MASS", "iiri"},      {"*ELEMENT_MASS_NODE_SET", "iiri"}, {"*ELEMENT_MASS_PART", "irrii"},
-    {"*ELEMENT_MASS_PART_SET", "irrii"}, {"*ELEMENT_DISCRETE", "iiiiirir"}, {"*ELEMENT_SEATBELT", "iiiiirii"},
+    {"*ELEMENT_MASS_PART_SET", "irrii"}, {"*ELEMENT_DISCRETE", "iiiiirir"}, {"*ELEMENT_SEATBELT", "iiiiirii"}, {"*ELEMENT_SPH", "iiri"},
+    {"*ELEMENT_SPH_VOLUME", "iiri"},
 };
 const char* meshCells(const std::string& kw) {
     for (const auto& [k, p] : kMeshCells) if (kw == k) return p;

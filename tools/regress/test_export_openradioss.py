@@ -611,7 +611,7 @@ def longer(lines):
             out.append(l)
             continue
         n += 1
-        w = [8, 16, 16, 16, 8, 8] if kw == "*NODE" else [8] * 10 if kw.startswith("*ELEMENT_") else [10] * 8
+        w = [8, 16, 16, 16, 8, 8] if kw == "*NODE" else [8, 8, 16, 8] if kw.startswith("*ELEMENT_SPH") else [8] * 10 if kw.startswith("*ELEMENT_") else [10] * 8
         if (kw == "*PART" and n % 2) or (kw.startswith("*DEFINE_CURVE") and n > 1):
             out.append(l)
             continue
@@ -1863,6 +1863,68 @@ def frictions(run):
     check("★LONG 덱의 접촉에도 제 칸에 적는다", [float(x) for x in cells(rows(o, D)[0], 20)[:3]] == [0.1, 0.05, 1.0], rows(o, D))
 
 
+def particles(run):
+    print("X 입자(SPH) — starter 가 읽는 NID · PID · 질량으로 남기고, 읽지 못할 입자는 뺀다")
+    E, P = "*ELEMENT_SPH", "*SECTION_SPH"
+    row = lambda n, m="1.0E-09", p=8, *end: el(n, p) + "%16s" % m + el(*end)
+    def one(rows, sec=(8, 1.2, 0.2, 2.0), mat=("*MAT_ELASTIC", f10(9, "7.85E-09", 2.1e5, 0.3)), part=(8, 8, 9), kw=E, sname=P, base=BASE, wide=False, extra=(), **k):
+        lines = base + ["*NODE"] + [node(700 + i, 50 + i, 0, 0) for i in range(4)] + [kw] + rows + ["*PART", "bird", f10(*part), sname] + [f10(*sec)] + list(mat) + list(extra)
+        rc, o, _ = run(longer(lines) if wide else lines, **k)
+        return rc, o
+    two = [row(700), row(701)]
+    at = lambda l, i: (cells(l) + [""] * 8)[i]
+    cslh = lambda o, kw=P, i=0: float(at(first(o, kw)[i], 1) or 0)
+    bird = lambda o: ((o.of("*PART") if o else []) + [["", ""]] * 2)[1][1]
+    rc, o = one(two)
+    check("★입자와 그 섹션 · 파트를 그대로 남긴다", rc == 3 and o.of(E) == [two] and o.of(P) == [[f10(8, 1.2, 0.2, 2.0)]] and run.cls(E) == "exact" and run.cls(P) == "approx" and "읽지 않는 칸" not in run.why(P), (rc, o and o.of(E), run.why(E), run.why(P)))
+    check("입자의 재질 카드를 그대로 쓴다", o is not None and len(o.of("*MAT_ELASTIC")) == 2 and run.cls("*MAT_ELASTIC", 1) == "exact", o and o.keys())
+    rc, o = one(two, (8, 1.1, 0.5, 3.0, 0.0, 1.0, 0.1, 2))
+    check("★읽지 않는 섹션 칸을 말한다", all(x in run.why(P) for x in ("CSLH 1.1", "HMIN 0.5", "HMAX 3", "DEATH 1", "START 0.1", "SPHKERN 2")), run.why(P))
+    rc, o = one(two, (8,))
+    check("★빈 CSLH 는 기본값 1.2 로 적는다(starter 는 빈 칸이면 다듬기 길이를 붙박아 둔다)", cslh(o) == 1.2 and "CSLH" in run.why(P), (first(o, P), run.why(P)))
+    # 질량
+    mass = lambda o: [(int(l[:8]), int(l[8:16]), float(l[16:32])) for b in o.of(E) for l in b] if o else None
+    rc, o = one([row(700, "-2.0"), row(701, "2.0E-09")])
+    check("★음수로 적은 부피에 재질의 밀도를 곱해 질량으로 적는다(그대로면 입자마다 1)", mass(o) == [(700, 8, 1.57e-8), (701, 8, 2e-9)] and run.cls(E) == "exact" and "부피" in run.why(E), (mass(o), run.why(E)))
+    rc, o = one([row(700, "2.0")], kw=E + "_VOLUME")
+    check("★부피로 적는 이름(_VOLUME)도", mass(o) == [(700, 8, 1.57e-8)] and run.cls(E + "_VOLUME") == "exact", (o and o.keys(), mass(o), run.why(E + "_VOLUME")))
+    rc, o = one([row(700, "0.0"), row(701)])
+    check("★질량이 없는 입자는 빼고 말한다", mass(o) == [(701, 8, 1e-9)] and run.cls(E) == "dropped" and "질량" in run.why(E), (mass(o), run.why(E)))
+    rc, o = one([row(700, "1.0E-09", 8, 702)])
+    check("★NEND 까지의 입자를 하나씩 적는다(starter 는 이 칸을 읽지 않는다)", mass(o) == [(n, 8, 1e-9) for n in (700, 701, 702)] and run.cls(E) == "exact" and "NEND" in run.why(E), (mass(o), run.why(E)))
+    # 서지 않는 입자
+    for name, bad, word in (("절점", row(799), "절점"), ("파트", row(702, "1.0E-09", 88), "*PART 88"), ("입자 섹션", row(702, "1.0E-09", 1), "*SECTION_SPH")):
+        rc, o = one(two + [bad])
+        check("★%s — 없는 입자는 그 줄만 뺀다(starter 가 멈추거나 다른 파트에 붙인다)" % name, o is not None and o.of(E) == [two] and run.cls(E) == "dropped" and word in run.why(E), (o and o.of(E), run.why(E)))
+    rc, o = one(two, (8, 1.2, 0.2, 2.0), sname=P + "_INTERACTION")
+    check("★섹션을 옮기지 못하면 입자도 파트도 뺀다", o is not None and not o.of(E) and len(o.of("*PART")) == 1 and run.cls(E) == "dropped", (o and o.keys(), run.why(E)))
+    # 재질
+    M24 = "*MAT_PIECEWISE_LINEAR_PLASTICITY"
+    rc, o = one(two, mat=(M24, f10(9, "7.85E-09", 2.1e5, 0.3, 300.0), f10(0.0), f10(0.0), f10(0.0)))
+    check("★입자에 쓰면 starter 가 멈추는 재질은 탄성으로 대신한다", rc == 3 and not o.of(M24) and [cells(b[0])[0] for b in o.of("*MAT_ELASTIC")] == ["1", "9"] and o.of(E) == [two] and run.cls(M24) == "dropped" and "입자" in run.why(M24), (rc, o and o.keys(), run.why(M24)))
+    JC = "*MAT_JOHNSON_COOK"
+    rc, o = one(two, part=(8, 8, 9, 6), mat=(JC, f10(9, "7.85E-09", 8.0e4, 2.1e5, 0.3), f10(300.0, 500.0, 0.3, 0.01, 1.0, 1500.0, 20.0, 1.0), f10("4.5E+08"), f10(0.0), "*EOS_GRUNEISEN", f10(6, 3900.0, 1.49), f10(0.0)))
+    check("입자의 상태식은 그대로 쓴다", rc == 3 and o.of(JC) and at(bird(o), 3) == "6" and o.of("*EOS_GRUNEISEN"), o and o.of("*PART"))
+    GV = "*MAT_GENERAL_VISCOELASTIC"
+    rc, o = one(two, mat=(GV, f10(9, "1.0E-09", 2000.0), f10(0), f10(10.0, 100.0), f10(1.0, 0.0)))
+    check("★입자의 일반 점탄성 재질은 초탄성 식으로 바꾸지 않는다(오류 3046)", o is not None and o.of(GV) and not o.of("*MAT_HYPERELASTIC_RUBBER") and "입자" in run.why(GV), (o and o.keys(), run.why(GV)))
+    rc, o = one(two, part=(8, 8, 9, 0, 3), extra=["*HOURGLASS", f10(3, 4, 0.03)])
+    check("★입자 파트의 HGID 는 0 으로 — starter 는 그 계수를 다듬기 길이로 읽는다", at(bird(o), 4) == "0" and "HGID" in run.why("*PART", 1), (o and o.of("*PART"), run.why("*PART", 1)))
+    rc, o = one(two, (8, 1.2, 0.2, 2.0, 1.3))
+    free = run.why(P)
+    rc, o = one(two, (8, 1.2, 0.2, 2.0, 1.3), extra=["*CONTROL_HOURGLASS", f10(4, 0.05)])
+    check("★*CONTROL_HOURGLASS 가 지우는 SPHINI 를 말한다", "SPHINI 1.3" in run.why(P) and "SPHINI 1.3" not in free, (free, run.why(P)))
+    # 꼴
+    rc, o = one(["700,8,-2.0", "701,8,1.0E-09"])
+    check("★쉼표로 적은 입자", mass(o) == [(700, 8, 1.57e-8), (701, 8, 1e-9)], o and o.of(E))
+    rc, o = one([row(700, "-2.0"), row(701)], wide=True, head="*KEYWORD LONG=Y")
+    check("★LONG 덱의 입자", o is not None and [[float(x) for x in cells(l, 20)[:3]] for l in first(o, E)[:2]] == [[700, 8, 1.57e-8], [701, 8, 1e-9]], o and o.of(E))
+    rc, o = one([el(700) + "%8s%16s" % ("&p", "&m")], extra=["*PARAMETER", f10("I p", 8, "R m", "3.0E-09")])
+    check("★변수로 적은 칸", mass(o) == [(700, 8, 3e-9)], o and o.of(E))
+    rc, o = run(BASE + ["*NODE", node(700, 50, 0, 0), E, row(700), "*PART", "bird", f10(8, 8, 1), P + "_TITLE", "soft", f10(8)])[:2]
+    check("★제목이 붙은 섹션", o is not None and [at(l, 0) for l in first(o, P + "_TITLE")[:2]] == ["soft", "8"] and mass(o) == [(700, 8, 1e-9)] and cslh(o, P + "_TITLE", 1) == 1.2, o and o.of(P + "_TITLE"))
+
+
 def main():
     if len(sys.argv) != 2:
         print(__doc__)
@@ -1870,7 +1932,7 @@ def main():
     root = tempfile.mkdtemp(prefix="koorm_export_or_")
     try:
         run = Run(os.path.abspath(sys.argv[1]), root)
-        for f in (mesh, curve, rigid, contact, parts, laminate, substitutes, viscous, loads, refs, forms, variables, undefined, pointers, lost, unread, named, scoped, options, received, named_away, beam_cards, frictions, ledger):
+        for f in (mesh, curve, rigid, contact, parts, laminate, substitutes, viscous, loads, refs, forms, variables, undefined, pointers, lost, unread, named, scoped, options, received, named_away, beam_cards, frictions, particles, ledger):
             f(run)
     finally:
         shutil.rmtree(root, ignore_errors=True)

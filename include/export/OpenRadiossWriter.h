@@ -94,6 +94,7 @@ private:
     std::set<char> open_;                  // 번호를 풀지 못한 카드가 있는 갈래(rules/openradioss_refs.inc 의 글자) — 덱에 없는 번호라고 단정하지 않는다
     std::map<size_t, std::set<std::string>> undefined_;   // 정의가 어디에도 없는 변수를 써서 뺀 블록 → 그 변수들
     std::map<size_t, std::string> curveless_;             // 낸 파일에 없는 곡선을 써서 뺀 블록 → 그 까닭(정의 없는 변수 때문이면 undefined_ 에 든다)
+    std::set<int> sph_;                    // 입자(*ELEMENT_SPH)가 쓰는 파트 가운데 섹션이 남는 *SECTION_SPH 인 것
     std::set<int> gone_;                   // 요소도 재질 · 섹션도 없어 뺀 파트
     int stop_ = -1;                        // 끝 시각을 정하는 *CONTROL_TERMINATION 블록 — 뒤의 것
     int stiff_ = 0;                        // 터무니없이 단단한 재질(stiffMaterial)
@@ -206,6 +207,7 @@ private:
     void definedAxes(Ledger& led);
     void misread(Ledger& led);
     void frictions(Ledger& led);
+    void particles(Ledger& led);
     void histories(Ledger& led);
     void localAxes(Ledger& led);
     void inertias(Ledger& led);

@@ -886,6 +886,51 @@ void OrWriter::refs(Ledger& led) {
         if (blocks.size() > 1) for (const int b : blocks) led.mark(b, Cls::Dropped, twice(names.at(key.first) + std::to_string(key.second)));
 }
 
+// 입자 — starter 는 NID · PID · MASS 만 읽는다. 양수가 아닌 질량은 입자마다 1 로 치고(경고 138), 없는 절점에서는 멈추고, 없는 파트의 입자는 다른 파트에 붙인다(재 봄). 부피로 적은 질량과 NEND 는 여기서 푼다(Vol_I 165080)
+void OrWriter::particles(Ledger& led) {
+    for (size_t b = 0; b < out_.size(); ++b) {
+        if (!out_[b].keep || !starts(B(b).keyword, "*ELEMENT_SPH")) continue;
+        const int bi = static_cast<int>(b), iw = keywordFieldWidth(L()[B(b).begin], m_.deck.fieldWidth), rw = realFieldWidth(iw);
+        const bool named = B(b).keyword == "*ELEMENT_SPH_VOLUME";
+        std::map<std::string, size_t> lost;            // 까닭 → 뺀 입자
+        std::vector<std::string> more = {"*ELEMENT_SPH"};
+        size_t weighed = 0;
+        for (const size_t j : dataOf(b)) {
+            const auto f = cut(b, j);
+            const int pid = idOf(f, 1);
+            const auto p = m_.parts.find(pid);
+            const double given = realOf(f, 2);
+            const Material* k = p == m_.parts.end() ? nullptr : material(p->second.mid);
+            const bool volume = named || given < 0;
+            const double mass = volume ? std::fabs(given) * (k ? k->ro : 0) : given;
+            const std::string id = std::to_string(pid);
+            const std::string why = p == m_.parts.end() || p->second.block < 0 ? "*PART " + id + " 가 덱에 없는 입자" : !sph_.count(pid) || gone_.count(pid) ? "파트 " + id + " 의 섹션이 *SECTION_SPH 로 남지 않는 입자"
+                                  : !m_.node(idOf(f, 0)) ? std::string("절점이 덱에 없는 입자") : mass <= 0 ? std::string("질량(MASS)이 없는 입자") : std::string();
+            if (!why.empty()) { cutLines(b, {j}); ++lost[why]; continue; }
+            bool ok = true, rounded = false;
+            auto line = [&](int nid) { return cell(std::to_string(nid), iw, ok, rounded) + cell(id, iw, ok, rounded) + cell(volume ? newnoderefs::realField(mass, rw) : deckscan::trim(f[2]), rw, ok, rounded); };
+            if (volume || L()[j].find(',') != std::string::npos) lineOf(b, j) = line(idOf(f, 0));
+            weighed += volume;
+            if (idOf(f, 3) > idOf(f, 0)) for (const Node& n : m_.nodes) if (n.id > idOf(f, 0) && n.id <= idOf(f, 3)) more.push_back(line(n.id));
+        }
+        if (named) dropOption(b, "_VOLUME");
+        if (weighed) led.mark(bi, Cls::Exact, "부피로 적은 입자 " + std::to_string(weighed) + " 개의 질량을 재질의 밀도를 곱해 적었다");
+        if (more.size() > 1) {
+            led.mark(bi, Cls::Exact, "NEND 로 줄여 적은 입자 " + std::to_string(more.size() - 1) + " 개를 하나씩 적었다");
+            rewrites_.push_back(B(b).keyword + " 의 NEND 를 입자 " + std::to_string(more.size() - 1) + " 개로");
+            addCards(more);
+        }
+        for (const auto& [why, n] : lost) led.leave(bi, Cls::Dropped, why + " " + std::to_string(n) + " 개를 뺐다", n);
+        if (allCut(b)) leaveOut(b, "none of its particles could be used");
+    }
+    for (size_t b = 0; b < out_.size(); ++b)
+        for (const Card& c : partCards(b))
+            if (const auto f = cut(b, c.line); out_[b].keep && sph_.count(idOf(f, 0)) && intOf(f, 4) != 0) {
+                setCell(b, c.line, 4, "0");
+                led.mark(static_cast<int>(b), Cls::Exact, "입자 파트 " + std::to_string(idOf(f, 0)) + " 의 HGID 를 0 으로 적었다 — 입자에는 모래시계가 없고, starter 는 그 계수를 다듬기 길이로 읽는다");
+            }
+}
+
 // 마찰표 — 변환기는 FS −2 인 접촉 하나에만 표를 건다(표를 훑는 자리가 접촉마다 처음으로 돌아가지 않는다 — convertcontacts.cxx:354-376 · 재 봄). 나머지는 −2 를 마찰계수로
 // 읽어 마찰이 말없이 사라지므로(엔진으로 재 봄) 표의 기본값을 접촉에 적는다. 파트마다의 마찰(−1)도 사라지고, 압력과 속도의 표(2)는 마찰계수 2 가 된다 — 마찰 없이 적고 말한다
 void OrWriter::frictions(Ledger& led) {

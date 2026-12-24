@@ -9457,6 +9457,9 @@ UG = Abaqus Analysis User's Guide 2016, ER = ANSYS Element Reference 18.2, gmsh 
   - 마찰표(`*DEFINE_FRICTION`)는 그것을 쓰는 접촉(FS −2) 하나에만 걸린다 — starter 는 나머지 접촉의 −2 를 마찰계수로 읽어 마찰을 말없이 없앤다(2026-12-24, 미끄러지는 상자로 재 봄). 그래서 뒤의 접촉에는 표의
     기본값(FS_D · FD_D · DC_D)을 적고 파트 짝마다의 마찰을 잃는다고 `dropped` 로 말한다. 짝이 없는 표는 값을 접촉에 적으면 같은 것이라 잃는 것이 없다. 없는 파트를 쓰는 짝은 그 줄만 뺀다. 파트마다의 마찰(FS −1)과
     압력 · 속도의 표(FS 2)는 읽히지 않아 마찰 없이 적고 말한다.
+  - 입자(`*ELEMENT_SPH` · `*SECTION_SPH`)는 남긴다(2026-12-24, 붙박이 판에 부딪히는 입자 덩이로 재 봄). starter 는 절점 · 파트 · 질량만 읽으므로 부피로 적은 질량(음수 · `_VOLUME`)은 재질의 밀도를 곱해 적고(그대로면
+    입자마다 질량이 1 이다), `NEND` 로 줄인 입자는 하나씩 적는다. 다듬기 길이의 계수와 위아래 한계(CSLH · HMIN · HMAX) · 시각(START · DEATH) · 커널(SPHKERN)은 읽히지 않아 `approx` 로 말한다. 입자에 쓰면 starter 가
+    멈추는 재질(`*MAT_PIECEWISE_LINEAR_PLASTICITY` · `*MAT_PLASTIC_KINEMATIC` 들)은 받지 못하는 재질처럼 탄성으로 대신한다. 입자 사이의 설정(`*CONTROL_SPH` · `*SECTION_SPH_INTERACTION` 들)은 옮겨지지 않는다.
   - 재질 · 섹션 · `*PART` 카드가 덱에 아예 없으면 파일은 쓰되 `dropped` 와 `target_detail.parts_without_material` · `parts_without_section` 으로 말한다 — starter 는
     그 파일에서 멈춘다.
 

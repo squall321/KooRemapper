@@ -38,6 +38,8 @@
 {"*ELEMENT_MASS_NODE_SET", Cls::Exact, "", "d2r convertelementmasses.cxx:66-77"},
 {"*ELEMENT_MASS_PART", Cls::Exact, "", "잼(더하는 질량 ADDMASS)"},
 {"*ELEMENT_MASS_PART_SET", Cls::Exact, "", "잼(더하는 질량 ADDMASS)"},
+{"*ELEMENT_SPH", Cls::Exact, "", "d2r convertelements.cxx:64 · 313 · 잼(NID · PID · MASS)"},
+{"*ELEMENT_SPH_VOLUME", Cls::Exact, "", "Vol_I 165036 — 질량으로 고쳐 *ELEMENT_SPH 로 적는다(OpenRadiossRefs.cpp 의 particles)"},
 {"*PART", Cls::Exact, "", "d2r convertparts.cxx:101-150 · 잼"},
 // 옵션이 붙은 *PART — 남는 이름 · 읽지 않는 칸은 partOptions · inertias 가 정한다
 {"*PART_INERTIA*", Cls::Exact, "질량 · 무게중심 · 관성 · 처음 속도가 강체(/RBODY)의 값으로 읽힌다", "d2r convertrigids.cxx:525-639 · 잼"},
@@ -56,6 +58,7 @@
 {"*SECTION_BEAM", Cls::Approx, "보 식이 OpenRadioss 것으로 바뀐다", "d2r convertprops.cxx:1148-1460"},
 {"*SECTION_DISCRETE", Cls::Approx, "스프링 속성(/PROP/TYPE4 류)으로 바뀐다", "d2r convertprops.cxx:788-1006"},
 {"*SECTION_SEATBELT", Cls::Approx, "스프링 속성(/PROP/TYPE23)으로 바뀐다", "잼"},
+{"*SECTION_SPH", Cls::Approx, "입자 속성(/PROP/SPH)으로 바뀐다 — 입자 식과 인공 점성은 OpenRadioss 의 것이고, 처음 다듬기 길이는 SPHINI 가 없으면 입자의 부피에서 셈하며 위아래 한계가 없다", "d2r convertprops.cxx:4126-4172 · 잼"},
 {"*SECTION_SOLID_*", Cls::Dropped, "이 섹션(EFG · SPG · PERI …)은 starter 가 거절한다 — 그 정식은 옮겨지지 않는다", "잼 — 오류 100210(PERI) · 200001(EFG · SPG)"},
 // ── 세트 · 곡선 · 좌표계 ──
 // 세트 — 꼴마다 OpenRadiossRefs.cpp 의 sets 가 정한다: 읽는 꼴은 그대로, 읽지 못하거나 틀리게 읽는 꼴은 푼 목록으로, 풀지 못하면 못 옮김(가리키는 카드까지)
