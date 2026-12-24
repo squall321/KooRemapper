@@ -1970,8 +1970,16 @@ def erosion(run):
     check("★SIGP1 을 곡선으로 주면 그 조건을 뺀다 — 곡선 번호가 응력(5 MPa)으로 읽힌다", num(r[1]) == [0, 0, -5, -5, 0, 0, 0, 0] and run.cls(A) == "dropped" and "SIGP1" in run.why(A) and "곡선 5" in run.why(A), (r, run.why(A)))
     r = one(*plain, f10(0, 0, 0, 0, 0, 0, 0, 5), f10(5, 20, 0.3, 2.0, 1.5), f10("1.0E-05", 0.7))
     check("★읽히지 않는 파손 조건(LCFLD · ENGCRT)은 dropped 로, 나머지 칸도 말한다", run.cls(A) == "dropped" and all(x in run.why(A) for x in ("LCFLD 5", "ENGCRT 2", "RADCRT 1.5", "DTEFLT", "VOLFRAC 0.7")) and "EPSTHIN" not in run.why(A) and "LCREGD" not in run.why(A), run.why(A))
-    one(*plain, f10(1, 0, 0, 0, 0, 0, 0, 0), f10(5, 20, 0.3, 2.0, 1.5), f10("1.0E-05", 0.7))
-    check("손상 모형(IDAM 1)의 줄은 칸의 뜻이 다르다 — 파손 조건의 이름으로 말하지 않는다", all(x not in run.why(A) for x in ("LCFLD", "ENGCRT", "RADCRT", "VOLFRAC")), run.why(A))
+    # 손상 모형 — starter 는 IDAM 이 있고 NCS 가 1 이하면 /FAIL/TAB2 · INIEVO 만 만들고 카드 1 · 2 의 파손값을 하나도 읽지 않는다(안쪽 값으로 재 봄)
+    model = {1: [f10(1, 1.0, 5, 0.3, 2.0), f10(5, 20, 0.3, 2.0, 1.5), f10("1.0E-05", 0.7)], -1: [f10(-1, 0.0), f10(0.0, 5), f10(0.0, 0.0, 0.1)]}
+    for idam, rows in model.items():
+        one(f10(1, 1234.0, 100.0, 1234.0, 0.3), f10(0.0, 1234.0, 300.0), *rows)
+        check("★손상 모형(IDAM %d)과 함께 적은 파손값은 읽히지 않는다고 말한다" % idam, run.cls(A) == "dropped" and all(x in run.why(A) for x in ("IDAM %d" % idam, "MXPRES 100", "EFFEPS 0.3", "SIGVM 300")) and "SIGP1" not in run.why(A) and "MNEPS" not in run.why(A), run.why(A))
+        check("손상 모형(IDAM %d)의 줄은 칸의 뜻이 다르다 — 파손 조건의 이름으로 말하지 않는다" % idam, all(x not in run.why(A) for x in ("LCFLD", "ENGCRT", "RADCRT", "VOLFRAC")), run.why(A))
+        one(f10(1), f10(0.0), *rows)
+        check("손상 모형(IDAM %d)뿐인 카드 — 손상 법칙의 이름을 대고, 못 읽은 파손값은 없다" % idam, run.cls(A) == "approx" and "/FAIL/TAB2" in run.why(A) and "칸마다는 재지 않았다" in run.why(A), run.why(A))
+        one(f10(1, 0.0, 100.0, 0.0, 0.0, 0.0, 0.0, 2.0), f10(0.0, 0.0, 300.0), *rows)
+        check("NCS 가 1 보다 크면 파손값도 읽힌다(IDAM %d)" % idam, run.cls(A) == "approx" and "SIGVM" not in run.why(A), run.why(A))
     r = one("1,1234,1234,0.5", "-50,1234")
     check("★쉼표로 적은 카드에서도", [float(x or 0) for x in cells(r[0])[:4]] == [1, 0, 0, 0.5] and [float(x or 0) for x in cells(r[1])[:2]] == [-50, 0], r)
     r = one(f10(1, 1234.0, 1234.0), f10(-50.0, 1234.0), wide=True)

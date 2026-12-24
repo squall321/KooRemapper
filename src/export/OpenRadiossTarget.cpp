@@ -808,7 +808,19 @@ void OrWriter::erosion(size_t b, Ledger& led) {
         rewrites_.push_back("*MAT_ADD_EROSION " + std::to_string(intOf(cut(b, rows[0]), 0)) + " 의 제외 번호(EXCL)를 적은 칸을 빈 칸으로");
     }
     if (!zero.empty()) led.mark(bi, Cls::Dropped, "제외 번호(EXCL)가 있는 카드에서 0 으로 적은 파손 조건(" + zero + ")은 옮기지 못했다 — starter 는 0 을 조건이 없는 것으로 읽는다");
-    if (rows.size() < 3 || intOf(cut(b, rows[2]), 0) != 0) return;      // 손상 모형(IDAM)은 줄의 뜻이 다르다
+    if (rows.size() < 3) return;
+    if (const long long idam = intOf(cut(b, rows[2]), 0)) {              // 손상 모형 — 셋째 줄부터 뜻이 다르고, NCS 가 1 이하면 그 모형만 읽힌다(재 봄 · convertmats.cxx:7126-7400)
+        static const char* const names[2][8] = {{"", "", "MXPRES", "MNEPS", "EFFEPS", "VOLEPS", "", ""}, {"MNPRES", "SIGP1", "SIGVM", "MXEPS", "EPSSH", "SIGTH", "IMPULSE", "FAILTM"}};
+        std::string set;
+        for (size_t r = 0; r < 2; ++r) {
+            const auto f = cut(b, rows[r]);
+            for (size_t k = 0; k < 8; ++k)
+                if (const double v = realOf(f, k); *names[r][k] && v != 0 && v != excl) set += (set.empty() ? "" : " · ") + std::string(names[r][k]) + " " + deckscan::trim(f[k]);
+        }
+        const std::string model = "손상 모형(IDAM " + std::to_string(idam) + ")";
+        if (!set.empty() && realOf(cut(b, rows[0]), 7) <= 1) led.mark(bi, Cls::Dropped, model + "과 함께 적은 파손 조건은 읽히지 않는다 — " + set + "(NCS 가 1 이하면 starter 는 손상 모형만 만든다)");
+        return led.mark(bi, Cls::Approx, model + "의 줄은 칸마다는 재지 않았다");
+    }
     const struct { size_t row, col; const char* name; bool criterion; } unseen[] = {{3, 0, "LCFLD", true}, {3, 3, "ENGCRT", true}, {3, 4, "RADCRT", false}, {4, 0, "DTEFLT", false}, {4, 1, "VOLFRAC", false}};
     for (const auto& u : unseen) {
         if (u.row >= rows.size()) break;
