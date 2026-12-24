@@ -602,6 +602,11 @@ def loads(run):
     check("쉼표가 든 제목 줄은 건드리지 않는다", o.of("*DEFINE_CURVE_TITLE")[0][0] == "name, with, comma")
 
 
+def titled(kw, n):
+    """이 카드의 n 째 줄이 제목인가"""
+    return n % 2 == 1 if kw == "*PART" else n == 1 and (kw.startswith("*PART_") or kw.endswith("_TITLE"))
+
+
 def longer(lines):
     """표준 폭 덱의 줄을 LONG=Y 꼴(칸마다 20)로 — *DEFINE_CURVE 의 점은 이미 20 칸이다"""
     out, kw, n = [], "", 0
@@ -612,11 +617,21 @@ def longer(lines):
             continue
         n += 1
         w = [8, 16, 16, 16, 8, 8] if kw == "*NODE" else [8, 8, 16, 8] if kw.startswith("*ELEMENT_SPH") else [8] * 10 if kw.startswith("*ELEMENT_") else [10] * 8
-        if (kw == "*PART" and n % 2) or (kw.startswith("*DEFINE_CURVE") and n > 1):
+        if titled(kw, n) or (kw.startswith(("*DEFINE_CURVE", "*DEFINE_TABLE")) and n > 1 + kw.endswith("_TITLE")):
             out.append(l)
             continue
         at = [sum(w[:i]) for i in range(len(w))]
         out.append("".join("%20s" % l[a:a + b].strip() for a, b in zip(at, w) if a < len(l)))
+    return out
+
+
+def tenth(lines):
+    """요소 · 절점의 여덟 칸을 열 칸으로(I10) — 다른 카드는 표준과 같다"""
+    out, kw = [], ""
+    for l in lines:
+        kw = l if l[0] == "*" else kw
+        w = [8, 16, 16, 16, 8, 8] if kw == "*NODE" else [8, 8, 16, 8] if kw.startswith("*ELEMENT_SPH") else [8] * 10 if kw.startswith("*ELEMENT_") else None
+        out.append(l if l[0] in "*$" or not w else "".join("%*s" % (max(b, 10), l[sum(w[:i]):sum(w[:i + 1])].strip()) for i, b in enumerate(w) if sum(w[:i]) < len(l)))
     return out
 
 
@@ -1833,6 +1848,104 @@ def beam_cards(run):
         check("%s — starter 가 받지 않거나 뜻이 다른 보는 뺀다" % kw[1:], got[:2] == ([], "dropped"), got)
 
 
+def reading(raw):
+    """낸 덱을 LS-DYNA 처럼 읽는다 — 카드마다 (이름, 칸들). 칸 폭은 덱의 머리와 이름 끝의 표지가 정한다(Vol_I 19315)"""
+    deck, out = 8, []
+    for l in raw.split("\n"):
+        if l.startswith("*KEYWORD"):
+            deck = 20 if "LONG=Y" in l else 10 if "I10=Y" in l else 8
+        elif l.startswith("*"):
+            mark = l.strip()[-1]
+            out.append((l.split()[0].upper().rstrip("+-%"), []))
+            iw = {"+": 20, "%": 10, "-": 8}.get(mark, deck)
+        elif l and l[0] != "$" and out:
+            kw, rows = out[-1]
+            rw, w = 20 if iw == 20 else 16, [max(iw, 10)] * 8
+            if titled(kw, len(rows) + 1):
+                rows.append([l.strip()])
+                continue
+            if kw.startswith("*ELEMENT_"):
+                w = [iw, iw, rw, iw] if kw.startswith("*ELEMENT_SPH") else [iw] * 10
+            elif kw == "*NODE":
+                w = [iw, rw, rw, rw, iw, iw]
+            elif kw.startswith(("*DEFINE_CURVE", "*DEFINE_TABLE")) and len(rows) >= 1 + kw.endswith("_TITLE"):
+                w = [20] * 4
+            f = [l[sum(w[:i]):sum(w[:i + 1])].strip() for i in range(len(w))]
+            for i, t in enumerate(f):
+                try:
+                    f[i] = float("%.6g" % float(t)) if t else 0.0
+                except ValueError:
+                    pass
+            while f and f[-1] == 0.0:
+                f.pop()
+            rows.append(f + ["넘침"] * (len(l.rstrip()) > sum(w)))
+    return out
+
+
+def marks(run):
+    """이름 끝의 폭 표지(` +` · ` %` · ` -`) — 새로 짓거나 갈아 적는 카드도 자료 줄의 폭과 표지가 맞아야 한다(검토 F-3). 표지가 빠지면 오류 없이 다른 값으로 읽힌다."""
+    print("V 폭 표지")
+    shells = ["*PART", "skin", f10(5, 5, 1), "*SECTION_SHELL", f10(5, 2), f10(0.5, 0.5, 0.5, 0.5)]
+    plate = shells + ["*ELEMENT_SHELL", el(51, 5, 1, 2, 3, 4), el(52, 5, 5, 6, 7, 8)]
+    spare = ["*NODE"] + [node(700 + i, 50 + i, 0, 0) for i in range(4)]
+    beam = ["*NODE", node(61, 9, 0, 0), node(62, 10, 0, 0), node(63, 9, 5, 0)]
+    bird = ["*SECTION_SPH", f10(8, 1.2, 0.2, 2.0), "*PART", "bird", f10(8, 8, 1)]
+    touch = lambda kw, *more: ["*CONTACT_" + kw, f10(1, 2, 3, 3), f10(0.1, 0.05), f10(1.0, 1.0)] + list(more)
+    held = [node(i + 1, *c, *((7, 0) if i < 4 else (0, 0))) for i, c in enumerate(CUBE)]
+    rigid3 = TWO + RIGID3
+    M, V = "*MAT_GURSON", "*MAT_GENERAL_VISCOELASTIC"
+    gurson = [f10(9, "7.85E-09", 2.1e5, 0.3, 250.0), f10(0.3, 0.1), f10(0.0), f10(0.0), f10(0.0), f10(0.0)]
+    visco = [f10(9, "1.0E-09", 2000.0), f10(0), f10(10.0, 100.0), f10(1.0, 0.0)]
+    soft = TWO[:-1] + [f10(2, 1, 9)]
+    early = ["*DEFINE_CURVE", f10(7), "%20g%20g" % (0, 1), "%20g%20g" % (0.5, 1)]
+    q8 = ["*NODE"] + [node(80 + i, *c) for i, c in enumerate([(0.5, 0, 0), (1, 0.5, 0), (0.5, 1, 0), (0, 0.5, 0)])]
+    cases = {                                          # 이름 → (표준 폭의 바탕, 표지를 붙여 볼 카드)
+        "관성의 축 → *DEFINE_COORDINATE_VECTOR": (TWO + RIGID3[:RIGID3.index("*PART")] + RIGID3[RIGID3.index("*PART") + 3:], ["*PART_INERTIA", "r", f10(3, 1, 3), f10(1.0, 2.0, 3.0, 0.7, 1, 0), f10(10.0, 1.0, 0.0, 12.0, 0.0, 14.0), f10(0.0), f10(1.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0)]),
+        "입자의 NEND": (TWO + spare + bird, ["*ELEMENT_SPH", el(700, 8) + "%16s" % "2.0E-06" + el(702)]),
+        "부피로 적은 입자의 NEND": (TWO + spare + bird, ["*ELEMENT_SPH_VOLUME", el(700, 8) + "%16s" % "2.0" + el(702)]),
+        "값 하나인 *DEFINE_TABLE_2D": (TWO + CV, ["*DEFINE_TABLE_2D", f10(30), "%20s%20s" % ("2.5", "3")]),
+        "값 하나인 *DEFINE_TABLE": (TWO, ["*DEFINE_TABLE_TITLE", "rates", f10(30), "%20s" % "2.5"] + CV),
+        "세트 — *SET_SEGMENT_COLLECT": (TWO, ["*SET_SEGMENT_COLLECT", f10(4), f10(5, 6, 7, 8), "*SET_SEGMENT_COLLECT", f10(4), f10(1, 2, 3, 4)]),
+        "세트 — *SET_PART_ADD": (TWO, ["*SET_PART_LIST", f10(6), f10(1), "*SET_PART_ADD_TITLE", "both", f10(7), f10(6)]),
+        "세트 — *SET_SOLID_LIST": (TWO, ["*SET_SOLID_LIST", f10(6), f10(1, 2)]),
+        "강체 절점의 구속": (rigid3, ["*BOUNDARY_SPC_NODE", f10(301, 0, 1, 1), "*SET_NODE_LIST", f10(4), f10(302, 1, 2), "*BOUNDARY_SPC_SET", f10(4, 0, 1, 0, 1)]),
+        "강체 절점의 강제 운동": (rigid3 + CV, ["*SET_NODE_LIST", f10(4), f10(301, 302, 1), "*BOUNDARY_PRESCRIBED_MOTION_SET", f10(4, 3, 0, 3, 2.0, 0, "1.0E+28", 0.0)]),
+        "받지 않는 재질": (soft, [M + "_TITLE", "porous"] + gurson),
+        "일반 점탄성 재질": (soft, [V + "_TITLE", "gel"] + visco),
+        "받지 않는 솔리드 섹션": (TWO[:-1] + [f10(2, 6, 1)], ["*SECTION_SOLID_EFG", f10(6, 41), f10(1.1, 1.1, 1.1)]),
+        "셸 세트의 압력": (TWO + CV + plate, ["*SET_SHELL_LIST", f10(4), f10(51, 52), "*LOAD_SHELL_SET", f10(4, 3, 2.0)]),
+        "셸 요소의 압력": (TWO + CV + plate, ["*LOAD_SHELL_ELEMENT", f10(51, 3, 2.0)]),
+        "이름을 바꾼 접촉": (TWO, touch("SURFACE_TO_SURFACE")),
+        "열전달 접촉": (TWO, touch("AUTOMATIC_SURFACE_TO_SURFACE_THERMAL", f10(1.0))),
+        "깨지는 접착": (TWO, touch("AUTOMATIC_SURFACE_TO_SURFACE_TIEBREAK", f10(2, 10.0, 10.0))),
+        "읽지 않는 접촉 칸": (TWO, ["*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE", f10(1, 2, 3, 3), f10(0.1, 0.05, 1.0, 0.0, 20.0), f10(1.0, 1.0)]),
+        "깨지는 묶음": (TWO, ["*SET_NODE_LIST", f10(4), f10(1, 101), "*CONSTRAINED_TIED_NODES_FAILURE", f10(4, 0.1, 1)]),
+        "2차 셸": (TWO + shells + q8, ["*ELEMENT_SHELL", el(51, 5, 1, 2, 3, 4, 80, 81, 82, 83)]),
+        "마찰표의 기본값": (TWO, touch("AUTOMATIC_SURFACE_TO_SURFACE")[:2] + [f10(-2.0, 3), f10(1.0, 1.0)] + touch("AUTOMATIC_SINGLE_SURFACE")[:2] + [f10(-2.0, 3), f10(1.0, 1.0)] + ["*DEFINE_FRICTION", f10(3, 0.1, 0.05, 1.0), f10(1, 2, 0.3, 0.2)]),
+        "숫자 이름의 재질": (soft, ["*MAT_003", f10(9, "7.85E-09", 2.1e5, 0.3, 250.0), f10(0.0)]),
+        "구속의 켜고 끄는 시각": (TWO, ["*BOUNDARY_SPC_NODE_BIRTH_DEATH", f10(1, 0, 1, 1), f10(0.0, "1.0E+20")]),
+        "해석보다 먼저 끝나는 곡선": (TWO, early + ["*LOAD_NODE_POINT", f10(1, 3, 7, 2.0)]),
+        "상수 열팽창": (TWO, ["*MAT_ADD_THERMAL_EXPANSION", f10(1, 0, "1.0E-05")]),
+        "상자로 고른 초기 속도": (TWO, ["*DEFINE_BOX", f10(7, -1.0, 9.0, -1.0, 9.0, 0.9, 1.1), "*INITIAL_VELOCITY", f10(0, 0, 7), f10(0.0, 0.0, -100.0)]),
+        "국소 좌표계의 초기 속도": (TWO, ["*DEFINE_COORDINATE_SYSTEM", f10(20, 1.0, 0.0, 0.0, 1.0, 1.0, 0.0), f10(0.0, 1.0, 0.0), "*INITIAL_VELOCITY_NODE", f10(5, 10.0, 20.0, 30.0, 0.0, 0.0, 0.0, 20)]),
+        "바탕 좌표계": (TWO, ["*DEFINE_COORDINATE_SYSTEM", f10(10, 1.0, 0.0, 0.0, 2.0, 0.0, 0.0), f10(1.0, 1.0, 0.0), "*DEFINE_COORDINATE_SYSTEM", f10(20, 1.0, 0.0, 0.0, 1.0, 1.0, 0.0, 10), f10(0.0, 1.0, 0.0)]),
+        "절점 카드의 구속 칸": (BASE[9:], ["*NODE"] + held),
+        "적층의 탄성 층": (TWO + ["*NODE"] + [node(71 + i, 30 + c[0], c[1], 0) for i, c in enumerate(CUBE[:4])] + ["*ELEMENT_SHELL", el(51, 5, 71, 72, 73, 74)], ["*PART_COMPOSITE", "ply", f10(5, 2, 0.8333), f10(1, 0.5, 0.0, 0, 1, 0.7, 30.0, 0)]),
+        "보의 단면": (TWO + beam + ["*PART", "bar", f10(6, 6, 1), "*ELEMENT_BEAM", el(61, 6, 61, 62, 63)], ["*SECTION_BEAM", f10(6, 1, 1.0, 2, 0), f10(3.0, 3.0, 1.0, 1.0)]),
+        "파손값의 제외 번호": (TWO, ["*MAT_ADD_EROSION", f10(1, 1234.0, 1234.0, 0.5), f10(-50.0, 1234.0)]),
+    }
+    signed = lambda cards, m: [l + m if l[0] == "*" else l for l in cards]
+    for name, (base, cards) in cases.items():
+        rc, o, _ = run(base + cards)
+        want, says = o and reading(o.raw), [(c["keyword"], c["class"]) for c in run.rep["cards"]] if o else []
+        check("%s — 표준 폭" % name, o is not None and not any("넘침" in r for _, rows in want for r in rows), run.log[-300:])
+        for how, head, lines in (("` +`", "*KEYWORD", base + signed(longer(cards), " +")), ("` %`", "*KEYWORD", base + signed(tenth(cards), " %")), ("LONG 덱의 ` -`", "*KEYWORD LONG=Y", longer(base) + signed(cards, " -")),
+                                 ("LONG 덱의 ` %`", "*KEYWORD LONG=Y", longer(base) + signed(tenth(cards), " %")), ("LONG=Y", "*KEYWORD LONG=Y", longer(base + cards))):
+            rc, o, _ = run(lines, head=head)
+            got = o and reading(o.raw)
+            check("★%s — %s 도 같은 값이다" % (name, how), got == want and [(c["keyword"], c["class"]) for c in run.rep["cards"]] == says, [x for x in zip(got or [], want or []) if x[0] != x[1]][:3] or (len(got or []), run.log[-200:]))
+
+
 def frictions(run):
     print("W 마찰표 — 접촉 하나에만 걸리고 나머지 접촉의 마찰은 말없이 사라진다")
     F, S, D = "*DEFINE_FRICTION", "*CONTACT_AUTOMATIC_SINGLE_SURFACE", "*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE"
@@ -2016,7 +2129,7 @@ def main():
     root = tempfile.mkdtemp(prefix="koorm_export_or_")
     try:
         run = Run(os.path.abspath(sys.argv[1]), root)
-        for f in (mesh, curve, rigid, contact, parts, laminate, substitutes, viscous, loads, refs, forms, variables, undefined, pointers, lost, unread, named, scoped, options, received, named_away, beam_cards, frictions, particles, erosion, ledger):
+        for f in (mesh, curve, rigid, contact, parts, laminate, substitutes, viscous, loads, refs, forms, variables, undefined, pointers, lost, unread, named, scoped, options, received, named_away, beam_cards, marks, frictions, particles, erosion, ledger):
             f(run)
     finally:
         shutil.rmtree(root, ignore_errors=True)

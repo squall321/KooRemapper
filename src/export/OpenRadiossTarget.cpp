@@ -115,7 +115,7 @@ std::vector<ContactDef> OrWriter::contactOf(size_t b, bool now) const {
 // ── 읽지 않는 칸 ────────────────────────────────────────────────────────────
 
 void OrWriter::lostFields(size_t b, Ledger& led) {
-    std::string kw = bare(starts(B(b).keyword, "*CONTACT_") ? lineNow(b, B(b).begin) : B(b).keyword);   // 접촉은 고쳐 적은 이름으로 본다(renameContact)
+    std::string kw = bare(starts(B(b).keyword, "*CONTACT_") ? nameNow(b) : B(b).keyword);   // 접촉은 고쳐 적은 이름으로 본다(renameContact)
     std::map<int, size_t> contactRow;
     std::vector<size_t> rows;
     if (starts(kw, "*CONTACT_")) {
@@ -530,11 +530,8 @@ void OrWriter::quadratic(size_t b, Ledger& led) {
             if (const auto e = isCut(b, j) ? second.end() : second.find(static_cast<int>(intOf(cardcut::cut(L()[j], iw).f, 0))); e != second.end()) { lineOf(b, j) = corner(e->second); ++done; }
     } else if (it != quad_.end() && it->second.size() + lostIn(b) == B(b).items && (kw == "*ELEMENT_SOLID" || h20)) {
         std::vector<std::string> v = {"*ELEMENT_SOLID"};
-        if (m_.deck.fieldWidth == 8 && iw == 10) v[0] += "%";
         for (const uint32_t i : it->second) if (!flow_.count(m_.elems[i].pid)) v.push_back(corner(i));      // 흐르는 파트는 leaveOutFlow 가 말한다
-        out_[b].changed = out_[b].whole = true;
-        out_[b].cut.clear();
-        out_[b].text = v;
+        rewrite(b, v);
         done = it->second.size();
     }
     if (it == quad_.end() || done != it->second.size()) {
@@ -773,8 +770,7 @@ void OrWriter::prony(size_t b, Ledger& led) {
     v.push_back(std::string(static_cast<size_t>(w) - std::min(id.size(), static_cast<size_t>(w)), ' ') + id + num(realOf(c1, 1)) + num((3 * k - 2 * longG) / (6 * k + 2 * longG)) + zero + zero);
     v.push_back(num(longG / 2) + zero + zero + zero + zero + zero);
     for (const auto& [g, beta] : term) v.push_back(num(g) + num(beta));
-    out_[b].changed = out_[b].whole = true;
-    out_[b].text = v;
+    rewrite(b, v);
     led.mark(bi, Cls::Approx, "*MAT_HYPERELASTIC_RUBBER(N 0)로 바꿔 적었다 — 장기 전단 강성이 신후크 고무 식이 된다(작은 변형률에서 같다)");
     if (none) led.mark(bi, Cls::Approx, "장기 항(BETA 0)이 없어 순간 전단 강성의 0.0001 배를 장기 강성으로 넣었다");
     rewrites_.push_back(kw + " " + id + " 을 *MAT_HYPERELASTIC_RUBBER 로");
@@ -869,13 +865,13 @@ void OrWriter::renameContact(size_t b) {
             std::vector<std::string>& t = textOf(b);
             for (auto it = c[0].thrmLines.rbegin(); it != c[0].thrmLines.rend(); ++it) t.erase(t.begin() + *it);
             kw.erase(th, 8);
-            t[0] = kw;
+            rename(b, kw);
             rewrites_.push_back(B(b).keyword + " 의 열전달 카드를 떼어 " + kw + " 로");
         }
     }
     for (const auto& [from, to] : kRename) {
         if (!starts(kw, from)) continue;
-        textOf(b)[0] = to + kw.substr(std::strlen(from));
+        rename(b, to + kw.substr(std::strlen(from)));
         rewrites_.push_back(kw + " 를 " + to + kw.substr(std::strlen(from)) + " 로");
         return;
     }
@@ -908,7 +904,7 @@ int OrWriter::stiffMaterial() const {
 // 내부 에너지 이력이 LS-DYNA 와 6 % 안이다
 void OrWriter::softStiffness(size_t b, Ledger& led) {
     if (!starts(B(b).keyword, "*CONTACT_")) return;
-    const std::string kw = deckscan::upper(deckscan::trim(lineNow(b, B(b).begin)));
+    const std::string kw = nameNow(b);
     if ((!starts(kw, "*CONTACT_AUTOMATIC_") && !starts(kw, "*CONTACT_ERODING_")) || kw.find("_TIEBREAK") != std::string::npos || kw.find("_TIED") != std::string::npos) return;
     const auto c = contactOf(b, true);
     const bool known = !c.empty() && c[0].layoutKnown && c[0].cardLine[2] >= 0;
@@ -1053,7 +1049,7 @@ void OrWriter::unbreakable(size_t b, Ledger& led) {
         const auto rows = cardsOf(b);
         if (rows.empty()) return;
         lineOf(b, rows[0]) = kw_setField(kw_setField(L()[rows[0]], width(b), width(b), "7"), 2 * width(b), width(b), "0");
-        textOf(b)[0] = "*CONSTRAINED_NODE_SET";
+        rename(b, "*CONSTRAINED_NODE_SET");
         if (rows.size() > 1) {
             out_[b].cut.assign(B(b).end - B(b).begin, 0);
             for (size_t k = 1; k < rows.size(); ++k) out_[b].cut[rows[k] - B(b).begin] = 1;
@@ -1074,8 +1070,8 @@ void OrWriter::unbreakable(size_t b, Ledger& led) {
     const bool oneSided = kw.find("SINGLE_SURFACE") != std::string::npos || kw.find("GENERAL") != std::string::npos;
     std::string name = oneSided ? kw.substr(0, at - 1) : kw.find("NODES") != std::string::npos ? "*CONTACT_TIED_NODES_TO_SURFACE_OFFSET" : "*CONTACT_TIED_SURFACE_TO_SURFACE_OFFSET";
     for (const char* tail : {"_MPP", "_ID"}) if (kw.find(tail, at) != std::string::npos) name += tail;
+    rename(b, name);
     std::vector<std::string>& t = textOf(b);
-    t[0] = name;
     for (int k = static_cast<int>(t.size()) - 1; k > c[0].cardLine[2]; --k)         // 보통 접촉은 선택 카드를 읽는다
         if (!oneSided || std::find(c[0].optLines.begin(), c[0].optLines.end(), k) == c[0].optLines.end()) t.erase(t.begin() + k);
     rewrites_.push_back(kw + " 를 " + name + " 로");
@@ -1417,9 +1413,8 @@ void OrWriter::substitute(size_t b, const Material& k, Ledger& led) {
     if (endsWith(B(b).keyword, "_TITLE")) { v[0] += "_TITLE"; v.push_back(L()[dataOf(b)[0]]); }
     const std::string id = std::to_string(k.id);
     v.push_back(std::string(static_cast<size_t>(w) - std::min(id.size(), static_cast<size_t>(w)), ' ') + id + num(k.ro) + num(k.e) + num(k.pr));
-    Out& o = out_[b];
-    o.keep = o.changed = o.whole = true;
-    o.text = v;
+    out_[b].keep = true;
+    rewrite(b, v);
     led.mark(static_cast<int>(b), Cls::Dropped, elasticNote(k));
     rewrites_.push_back(k.name + " " + id + " 을 *MAT_ELASTIC 으로");
 }
@@ -1436,9 +1431,8 @@ void OrWriter::solidSection(size_t b, Ledger& led) {
             ids += (ids.empty() ? "" : " · ") + id;
         }
     if (ids.empty()) return;
-    Out& o = out_[b];
-    o.keep = o.changed = o.whole = true;
-    o.text = v;
+    out_[b].keep = true;
+    rewrite(b, v);
     led.mark(static_cast<int>(b), Cls::Dropped, "대신 여느 솔리드 섹션(ELFORM 1)을 넣었다");
     rewrites_.push_back(B(b).keyword + " " + ids + " 을 *SECTION_SOLID ELFORM 1 로");
 }
@@ -1645,9 +1639,7 @@ void OrWriter::shellPressure(Ledger& led) {
         const std::string what = one ? "셸 요소" : "셸 세트";
         if (lost) led.mark(static_cast<int>(b), Cls::Dropped, what + " " + std::to_string(lost) + " 개를 풀지 못해 옮기지 못했다 — starter 는 이 카드에서 멈춘다(오류 3066)");
         if (v.size() == 1) { if (out_[b].keep) leaveOut(b, "its shells are not in the mesh"); continue; }
-        out_[b].changed = out_[b].whole = true;
-        out_[b].cut.clear();
-        out_[b].text = v;
+        rewrite(b, v);
         led.mark(static_cast<int>(b), Cls::Exact, what + (one ? "의 절점으로 *LOAD_SEGMENT 를 적었다" : "를 세그먼트 세트로 옮겨 *LOAD_SEGMENT_SET 으로 적었다"));
         rewrites_.push_back(kw + " 을 " + v[0] + " 으로");
     }

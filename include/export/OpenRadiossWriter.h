@@ -105,7 +105,10 @@ private:
 
     const std::vector<std::string>& L() const { return own_.empty() ? m_.deck.lines : own_; }
     const Block& B(size_t b) const { return m_.deck.blocks[b]; }
-    int width(size_t b) const { return keywordFieldWidth(L()[B(b).begin], m_.deck.fieldWidth) >= 20 ? 20 : 10; }
+    int fieldWidth(size_t b) const { return keywordFieldWidth(L()[B(b).begin], m_.deck.fieldWidth); }      // 이 블록의 폭(8 · 10 · 20) — 덱의 폭과 이름 끝의 표지가 정한다
+    int width(size_t b) const { return fieldWidth(b) >= 20 ? 20 : 10; }
+    // 새로 짓거나 갈아 적는 카드의 머리는 모두 여기서 짓는다 — 자료 줄의 폭(8 · 10 · 20)이 덱의 폭과 다르면 표지를 붙인다(Vol_I 19315-19360). 빠지면 starter 가 오류 없이 다른 값으로 읽는다(재 봄)
+    std::string headOf(const std::string& name, int fw) const { return name + (fw == m_.deck.fieldWidth ? "" : fw >= 20 ? " +" : fw == 10 ? " %" : " -"); }
     std::vector<ContactDef> contactOf(size_t b, bool now) const;
     std::vector<std::string> cut(size_t b, size_t line) const;   // 카드 줄을 칸으로 — 질량 · 스프링처럼 칸 폭이 고르지 않은 요소 카드까지
     std::vector<std::string> beamCard(size_t b, size_t line) const;       // 보의 Card 1 — 정수 칸 열(빈 칸이 있어도 뒤 칸이 당겨지지 않는다)
@@ -138,6 +141,15 @@ private:
         }
         return o.text;
     }
+    void rename(size_t b, const std::string& name) { textOf(b)[0] = headOf(name, fieldWidth(b)); }      // 이름만 간다
+    void rewrite(size_t b, std::vector<std::string> v) {         // 블록을 통째로 새로 적는다 — 첫 줄은 이름, 자료 줄은 블록의 폭이다
+        Out& o = out_[b];
+        v[0] = headOf(v[0], fieldWidth(b));
+        o.changed = o.whole = true;
+        o.cut.clear();
+        o.text = std::move(v);
+    }
+    std::string nameNow(size_t b) const { return deckscan::kwBare(deckscan::keywordToken(lineNow(b, B(b).begin))); }      // 여기까지 고쳐 적은 이름(대문자 · 표지 뗌)
     std::string& dropOption(size_t b, const char* option) {      // 이름에서 옵션 하나를 뗀다 — 덱은 소문자로도 적는다
         std::string& head = textOf(b)[0];
         std::transform(head.begin(), head.end(), head.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
@@ -157,7 +169,10 @@ private:
         if (m_.deck.fieldWidth >= 20) widenGeneratedCards(v, m_.deck.fieldWidth);
         added_.insert(added_.end(), v.begin(), v.end());
     }
-    void addCopied(const std::vector<std::string>& v) { added_.insert(added_.end(), v.begin(), v.end()); }   // 덱의 줄에서 베낀 카드 — 이미 덱의 폭이다(다시 넓히면 깨진다)
+    void addCopied(std::vector<std::string> v, int fw) {        // 덱의 줄에서 베낀 카드 — 자료 줄이 이미 fw 폭이다(다시 넓히면 깨진다)
+        v[0] = headOf(v[0], fw);
+        added_.insert(added_.end(), v.begin(), v.end());
+    }
 
     struct Curve { double sfa = 1, sfo = 1, offa = 0, offo = 0; std::vector<std::pair<double, double>> pt; bool ok = true; };
     Curve curveOf(size_t b) const;
@@ -217,7 +232,7 @@ private:
     const Set* modelSet(Set::Kind kind, int sid) const;
     bool resolveNodes(const std::vector<size_t>& blocks, std::vector<int>& ids, std::string& why, Ledger& led) const;
     int wholeBody(Body& body);
-    void holdNodes(const std::vector<int>& nodes, const std::string& title, const std::vector<std::string>& cells, int w, std::set<std::string>& done);
+    void holdNodes(const std::vector<int>& nodes, const std::string& title, const std::vector<std::string>& cells, int fw, std::set<std::string>& done);
 };
 
 }  // namespace rad

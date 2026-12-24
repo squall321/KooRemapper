@@ -524,7 +524,7 @@ void OrWriter::sets(Ledger& led) {
             for (const size_t b : x.blocks)
                 if (kindOf(B(b).keyword, form) == Set::Kind::Solid && form == "_LIST") {      // starter 가 거절하는 이름 — 설명서 이름은 *SET_SOLID 다(자료 줄 꼴은 같다)
                     std::string kw = B(b).keyword;
-                    textOf(b)[0] = kw.erase(10, 5);
+                    rename(b, kw.erase(10, 5));
                     rewrites_.push_back(B(b).keyword + " 를 " + kw + " 로");
                 }
             continue;
@@ -540,8 +540,7 @@ void OrWriter::sets(Ledger& led) {
         if (key.first == Set::Kind::Segment) for (const auto& s : x.set->segments) { for (const int n : s) put(n, 4); }
         else for (const int n : key.first == Set::Kind::Node && nodeSets_.count(key.second) ? nodeSets_[key.second] : x.set->ids) put(n, 8);
         if (!row.empty()) v.push_back(rowOf(row, w));
-        out_[b].changed = out_[b].whole = true;
-        out_[b].text = v;
+        rewrite(b, v);
         for (size_t i = 0; i < x.blocks.size(); ++i) {
             if (i) leaveOut(x.blocks[i], "merged into the first card of set " + id);
             led.mark(static_cast<int>(x.blocks[i]), Cls::Exact, i ? "세트 " + id + " 의 첫 카드에 합쳐 적었다" : "starter 가 읽지 못하거나 틀리게 읽는 꼴(" + x.why + ")이라 푼 목록으로 적었다");
@@ -713,9 +712,7 @@ void OrWriter::tables(Ledger& led) {
         v.push_back(lineNow(b, rows[0]));
         v.push_back(rowOf({value.empty() ? "0.0" : value, std::to_string(id)}, 20));
         v.push_back(rowOf({real(x + std::max(1.0, std::fabs(x))), std::to_string(id)}, 20));
-        out_[b].changed = out_[b].whole = true;
-        out_[b].cut.clear();
-        out_[b].text = v;
+        rewrite(b, v);
         led.mark(static_cast<int>(b), Cls::Exact, "값이 하나뿐인 표라 같은 곡선 " + std::to_string(id) + " 을 더 큰 값에 한 번 더 적었다 — starter 는 값 하나인 표에서 멈춘다(오류 778)");
         rewrites_.push_back(B(b).keyword + " 의 값 하나를 *DEFINE_TABLE_2D 의 값 둘로");
     }
@@ -748,7 +745,7 @@ void OrWriter::refs(Ledger& led) {
             const std::string& kw = B(b).keyword;
             if (starts(kw, "*CONSTRAINED_NODAL_RIGID_BODY")) { for (const Card& c : nodalBodies(b)) add('R', b, c.line); continue; }
             if (endsWith(kw, "_ID") && (starts(kw, "*RIGIDWALL_") || starts(kw, "*CONSTRAINED_NODE_SET"))) {
-                if (endsWith(out_[b].changed ? out_[b].text[0] : kw, "_ID")) for (const size_t j : dataOf(b)) if (const auto r = cardsOf(b); std::find(r.begin(), r.end(), j) == r.end()) add(kw[1] == 'R' ? 'w' : 'l', b, j);
+                if (endsWith(nameNow(b), "_ID")) for (const size_t j : dataOf(b)) if (const auto r = cardsOf(b); std::find(r.begin(), r.end(), j) == r.end()) add(kw[1] == 'R' ? 'w' : 'l', b, j);
                 continue;
             }
             const auto [k, cards] = definitions(b);
@@ -890,7 +887,7 @@ void OrWriter::refs(Ledger& led) {
 void OrWriter::particles(Ledger& led) {
     for (size_t b = 0; b < out_.size(); ++b) {
         if (!out_[b].keep || !starts(B(b).keyword, "*ELEMENT_SPH")) continue;
-        const int bi = static_cast<int>(b), iw = keywordFieldWidth(L()[B(b).begin], m_.deck.fieldWidth), rw = realFieldWidth(iw);
+        const int bi = static_cast<int>(b), iw = fieldWidth(b), rw = realFieldWidth(iw);
         const bool named = B(b).keyword == "*ELEMENT_SPH_VOLUME";
         std::map<std::string, size_t> lost;            // 까닭 → 뺀 입자
         std::vector<std::string> more = {"*ELEMENT_SPH"};
@@ -919,7 +916,7 @@ void OrWriter::particles(Ledger& led) {
         if (more.size() > 1) {
             led.mark(bi, Cls::Exact, "NEND 로 줄여 적은 입자 " + std::to_string(more.size() - 1) + " 개를 하나씩 적었다");
             rewrites_.push_back(B(b).keyword + " 의 NEND 를 입자 " + std::to_string(more.size() - 1) + " 개로");
-            addCards(more);
+            addCopied(more, iw);
         }
         for (const auto& [why, n] : lost) led.leave(bi, Cls::Dropped, why + " " + std::to_string(n) + " 개를 뺐다", n);
         if (allCut(b)) leaveOut(b, "none of its particles could be used");
@@ -947,7 +944,7 @@ void OrWriter::particles(Ledger& led) {
         return std::any_of(m_.elems.begin(), m_.elems.end(), [&](const Elem& e) { return in(e.pid); }) ? Whole : Only;
     };
     for (size_t b = 0; b < out_.size() && !sph_.empty(); ++b) {
-        const std::string kw = out_[b].keep && starts(B(b).keyword, "*CONTACT_") ? deckscan::upper(deckscan::trim(lineNow(b, B(b).begin))) : std::string();
+        const std::string kw = out_[b].keep && starts(B(b).keyword, "*CONTACT_") ? nameNow(b) : std::string();
         if (kw.empty() || starts(kw, "*CONTACT_TIED")) continue;
         const auto c = contactOf(b, false);
         if (c.empty()) continue;
@@ -984,7 +981,7 @@ void OrWriter::frictions(Ledger& led) {
     }
     bool used = false;
     for (size_t b = 0; b < out_.size(); ++b) {
-        if (!out_[b].keep || !starts(B(b).keyword, "*CONTACT_") || starts(deckscan::upper(deckscan::trim(lineNow(b, B(b).begin))), "*CONTACT_TIED")) continue;
+        if (!out_[b].keep || !starts(B(b).keyword, "*CONTACT_") || starts(nameNow(b), "*CONTACT_TIED")) continue;
         const auto c = contactOf(b, true);
         if (c.empty() || c[0].cardLine[1] < 0) continue;
         const size_t line = B(b).begin + static_cast<size_t>(c[0].cardLine[1]);
@@ -1261,7 +1258,7 @@ void OrWriter::inertias(Ledger& led) {
                 coords_.insert(id);
                 std::vector<std::string> v = {std::to_string(id)};
                 for (size_t k = 0; k < 6; ++k) v.push_back(deckscan::trim(g[k]).empty() ? "0.0" : deckscan::trim(g[k]));
-                addCopied({"*DEFINE_COORDINATE_VECTOR", rowOf(v, w)});
+                addCopied({"*DEFINE_COORDINATE_VECTOR", rowOf(v, w)}, fieldWidth(b));
                 setCell(b, row, 6, std::to_string(id));
                 led.mark(bi, Cls::Exact, "관성의 축(XL · YL · ZL · XLIP · YLIP · ZLIP)을 좌표계 " + std::to_string(id) + " 로 적었다(벡터는 읽히지 않는다)");
                 continue;
@@ -1338,7 +1335,7 @@ static const char* const kRigidHeld = "강체에 든 절점의 구속은 그 강
                                       "starter 는 강체 절점의 일부만 담은 세트의 구속을 말없이 잃는다(재 봄)";
 
 // 절점들의 구속을 새 카드로 — 연성 절점은 세트 하나로, 강체에 든 몫은 강체마다 절점 모두의 세트로. cells 는 세트 뒤의 칸(CID · DOFX …), done 은 이미 건 (강체, 칸)
-void OrWriter::holdNodes(const std::vector<int>& nodes, const std::string& title, const std::vector<std::string>& cells, int w, std::set<std::string>& done) {
+void OrWriter::holdNodes(const std::vector<int>& nodes, const std::string& title, const std::vector<std::string>& cells, int fw, std::set<std::string>& done) {
     std::vector<int> soft;
     std::set<int> hard;
     for (const int n : nodes) if (const auto it = bodyOf_.find(n); it == bodyOf_.end()) soft.push_back(n); else hard.insert(it->second);
@@ -1350,7 +1347,7 @@ void OrWriter::holdNodes(const std::vector<int>& nodes, const std::string& title
     for (const int sid : ids) {
         std::vector<std::string> f = {std::to_string(sid)};
         f.insert(f.end(), cells.begin(), cells.end());
-        addCopied({"*BOUNDARY_SPC_SET", rowOf(f, w)});
+        addCopied({"*BOUNDARY_SPC_SET", rowOf(f, fw >= 20 ? 20 : 10)}, fw);
     }
 }
 
@@ -1396,7 +1393,7 @@ void OrWriter::rigidSets(Ledger& led) {
                 const std::vector<std::string> cells(f.begin() + 1, f.begin() + 8);
                 if (spc) {
                     cutLines(b, c.all);
-                    holdNodes(*ids, "export_solver: nodes of set " + std::to_string(id) + " that are not on a rigid body", cells, w, held);
+                    holdNodes(*ids, "export_solver: nodes of set " + std::to_string(id) + " that are not on a rigid body", cells, fieldWidth(b), held);
                     led.mark(bi, Cls::Approx, kRigidHeld);
                     rewrites_.push_back(kw + " " + std::to_string(id) + " 을 연성 절점과 강체로 가름");
                     continue;
@@ -1418,7 +1415,7 @@ void OrWriter::rigidSets(Ledger& led) {
                     if (!moved.insert(std::to_string(k) + code).second) continue;
                     std::vector<std::string> g = {std::to_string(bodies_[static_cast<size_t>(k)].lead)};
                     g.insert(g.end(), cells.begin(), cells.end());
-                    addCopied({"*BOUNDARY_PRESCRIBED_MOTION_RIGID", rowOf(g, w)});
+                    addCopied({"*BOUNDARY_PRESCRIBED_MOTION_RIGID", rowOf(g, w)}, fieldWidth(b));
                 }
                 led.mark(bi, Cls::Approx, "강체 절점의 강제 운동은 그 강체의 *BOUNDARY_PRESCRIBED_MOTION_RIGID 로 적었다 — 절점 세트로 걸면 강체가 말없이 서 있다(재 봄). 강체가 돌고 있으면 절점의 속도와 무게중심의 속도가 다르다");
                 rewrites_.push_back(kw + " " + std::to_string(id) + " 의 강체 몫을 *BOUNDARY_PRESCRIBED_MOTION_RIGID 로");
@@ -1469,7 +1466,7 @@ void OrWriter::rigidSets(Ledger& led) {
         const std::string name = "TC " + std::to_string(code.first) + " RC " + std::to_string(code.second);
         std::vector<std::string> cells = {"0"};
         for (const char* d : {t, r}) for (int k = 0; k < 3; ++k) cells.push_back(std::string(1, d[k]));
-        holdNodes(ids, "export_solver: nodes with " + name, cells, m_.deck.fieldWidth >= 20 ? 20 : 10, held);
+        holdNodes(ids, "export_solver: nodes with " + name, cells, m_.deck.fieldWidth, held);
         if (std::any_of(ids.begin(), ids.end(), [&](int n) { return bodyOf_.count(n) != 0; }))
             for (size_t b = 0; b < out_.size(); ++b)
                 if (B(b).keyword == "*NODE" && std::any_of(m_.nodeFix.begin(), m_.nodeFix.end(), [&](const NodeFix& f) { return f.block == static_cast<int>(b) && bodyOf_.count(f.node); }))
