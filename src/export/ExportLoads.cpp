@@ -411,13 +411,14 @@ struct Planner {
         if (r(3) != 0) d.near(bi, "출력용 절점(PNODE " + str(r.id(3)) + ")을 무게중심으로 옮기는 일은 하지 않았다");
         if (freed) d.lost(bi, "풀어 준 자유도(DRFLAG · RRFLAG)는 옮기지 않았다 — 온 강체로 냈다");
         if (inertia) d.lost(bi, "지정한 질량 · 관성 · 처음 속도(INERTIA)는 옮기지 않았다 — 무게중심과 관성은 메시에서 셈한다");
+        else if (d.cards[b].data.size() > from + 1 + (spcCard ? 1 : 0)) d.lost(bi, "둘째 카드부터는 읽지 않았다");
         if (spcCard) {
             if (cmo == 0) return;
             if (cmo != 1 || con1 < 0 || con1 > 7 || con2 < 0 || con2 > 7) { d.lost(bi, "국소 좌표계나 지정 점의 구속(CMO " + str(cmo) + ")은 옮기지 않았다"); return; }
             const auto u = codeDofs(con1), w = codeDofs(con2);
             Dofs& f = plan.fixed[plan.rigids.back().ref];
             for (size_t k = 0; k < 3; ++k) { f[k] = u[k]; f[k + 3] = w[k]; }
-        } else if (!inertia && d.cards[b].data.size() > from + 1) d.lost(bi, "둘째 카드부터는 읽지 않았다");
+        }
     }
 
     // ── SPC ─────────────────────────────────────────────────────────────────
