@@ -1663,8 +1663,8 @@ def received(run):
     rc, o, _ = run(belt)
     check("★안전띠 요소 — 읽히지 않는 처음 늘어짐(SLEN)과 감개(SBRID)를 말한다", rc == 3 and run.cls("*ELEMENT_SEATBELT") == "approx" and "SBRID 7" in run.why("*ELEMENT_SEATBELT") and "SLEN(처음 늘어짐) 2.5" in run.why("*ELEMENT_SEATBELT") and len(o.of("*ELEMENT_SEATBELT")) == 1,
           run.why("*ELEMENT_SEATBELT"))
-    rc, o, _ = run(belt[:9] + ["*ELEMENT_SEATBELT", el(1, 1, 1, 2) + "%8s%16s" % ("&r", "&slack")] + belt[11:] + ["*PARAMETER", "R slack   2.5", "*PARAMETER", "I r       7"])
-    check("안전띠 요소 — 8 · 16 자 칸의 변수를 제 칸에서 푼다", o is not None and [(l[32:40].strip(), float(l[40:56])) for l in o.of("*ELEMENT_SEATBELT")[0]] == [("7", 2.5)] and "SLEN(처음 늘어짐) 2.5" in run.why("*ELEMENT_SEATBELT"), o and o.of("*ELEMENT_SEATBELT"))
+    rc, o, _ = run(belt[:9] + ["*ELEMENT_SEATBELT", el(1, 1, 1, 2) + "%8s%16s" % ("&r", "&slack")] + belt[11:] + ["*PARAMETER", "R slack   2.1234567", "*PARAMETER", "I r       7"])
+    check("안전띠 요소 — 8 · 16 자 칸의 변수를 제 칸에서 푼다", o is not None and [(l[32:40].strip(), float(l[40:56])) for l in o.of("*ELEMENT_SEATBELT")[0]] == [("7", 2.1234567)] and "SLEN(처음 늘어짐) 2.12" in run.why("*ELEMENT_SEATBELT"), o and o.of("*ELEMENT_SEATBELT"))
     rc, o, rep = run(base("S") + ["*MAT_SOIL_AND_FOAM", f10(1, "1.0E-09", 10.0, 20.0, 1.0, 0.1, 0.01, -1.0), f10(0.0, 0, 6), "*DEFINE_CURVE", f10(6), "%20g%20g" % (0, 0), "%20g%20g" % (-1, 9)])
     check("흙 재질 — 부피 변형률이 거꾸로 적힌 곡선은 받지 않는다", rc == 1 and "부피 변형률" in rep["error"], (rc, rep.get("error")))
 
