@@ -9,7 +9,8 @@
 무엇을 보나 — 덱의 절점 자리와 카드를 이 시험의 제 판독기로 읽는다
   I-1 ★자리 — dent 는 윗면 바깥에서, side(원통 · 못)는 +X 면 바깥에서 처음 틈만큼. 적층 · 권취 · 나선 권취. 압입자는 셀의 가운데를 겨눈다
   I-2 ★구속 — 압입자 세트의 SPC 는 처방 운동의 방향 하나만 풀고 나머지 다섯을 묶는다 · 곡선은 셀 쪽(-)으로 민다
-  I-3 ★처음 틈 — 안 적으면 0.1 · plate_gap 만 · indenter.offset 만 · 둘 다(offset 이 이긴다 · 다르면 [WARN]) · 0 · 음수 [WARN]
+  I-3 ★처음 틈 — 안 적으면 0.1 · plate_gap 만 · indenter.offset 만 · 둘 다(offset 이 이긴다 · 다르면 [WARN]) · 0 · 음수 [WARN] · 압입자가 없는 덱은 말하지 않는다 ·
+      둘레 요소가 홀수여도 · tier 0 에서도
   I-4 ★열 해석 — phase 2 는 어떤 꼴도 *CONTROL_SOLUTION 이 0 하나이고 *CONTROL_THERMAL_* 이 없다(dynain 을 받는 판 · 부풂을 끈 판)
   I-5 ★권취 파우치 — 얇은 셀에서도 셀을 감싼다 · 반지름을 줄였으면 [WARN] · 두꺼운 셀은 적은 반지름 그대로
   I-6 assemble 에 얹은 side battery 도 같은 자리 · 같은 구속
@@ -98,7 +99,7 @@ def build(binary, d, text, name="b"):
         if f.startswith(name):
             os.remove(os.path.join(d, f))
     with open(os.path.join(d, name + ".yaml"), "w", newline="\n") as f:
-        f.write("output: %s\ntier: -1\n%s" % (name, text))
+        f.write("output: %s\n%s%s" % (name, "" if text.startswith("tier:") else "tier: -1\n", text))
     rc, out = run(binary, d, "battery", name + ".yaml")
     deck = [os.path.join(d, f) for f in sorted(os.listdir(d)) if f.startswith(name) and f.endswith(".k")]
     return rc, out, deck
@@ -147,6 +148,20 @@ def main():
                     check("★%s · %s · %s — 틈 %g%s" % (kind, mode, label, want, " · [WARN]" if word else " · 말이 없다"),
                           rc == 0 and g is not None and abs(g - want) < 2e-3 and (len(said) == 1 and word in said[0] if word else not said), (rc, g, said))
 
+        for kind in ("적층", "권취"):
+            for label, text in (("bare", "mode: bare\n"), ("swell", "mode: swell\n"), ("dent · 압입자 없이", "mode: dent\nno_impactor: true\n"), ("side · 압입자 없이", "mode: side\nno_impactor: true\n")):
+                rc, out, k = build(binary, d, text + KINDS[kind] + "plate_gap: -0.2\nindenter:\n  offset: 0.7\n")
+                check("%s · %s — 압입자가 없는 덱은 처음 틈을 말하지 않는다" % (kind, label), rc == 0 and k and not Deck(k[0]).nodes("Impactor") and "처음 틈" not in out, (rc, out[-400:]))
+            for n in (7, 15):
+                rc, out, k = build(binary, d, "mode: side\n%sindenter:\n  n_circ: %d\n" % (KINDS[kind], n))
+                g = Deck(k[0]).gap("side") if k else None
+                check("%s · side · n_circ %d(홀수) — 틈 0.1" % (kind, n), rc == 0 and g is not None and abs(g - 0.1) < 2e-3, (rc, g))
+        for kind, geo in (("적층", "geometry:\n  n_unit_cells: 1\n"), ("권취", WOUND)):
+            for mode in ("dent", "side"):
+                rc, out, k = build(binary, d, "tier: 0\nmode: %s\n%s" % (mode, geo))
+                g = Deck(k[0]).gap(mode) if k else None
+                check("%s · %s · tier 0 — 틈 0.1" % (kind, mode), rc == 0 and g is not None and abs(g - 0.1) < 2e-3, (rc, g, out[-300:]))
+
         print("[I-4] 열 해석")
         ph2 = {"부풂": "", "dynain 을 받는다": "use_dynain: true\ndynain_file: p1.dynain\n", "부풂을 끈다": "swelling:\n  enabled: false\n"}
         for kind in ("적층", "권취"):
@@ -159,7 +174,7 @@ def main():
                           rc == 0 and soln == [0] and not [c for c, _ in C if c.startswith("*CONTROL_THERMAL")], (rc, soln))
 
         print("[I-5] 권취 파우치")
-        for winds, extra, said in ((2, "", True), (5, "", True), (8, "", True), (10, "", False), (2, "pouch:\n  r_fillet: 0.5\n", False), (2, "wound_flat", True)):
+        for winds, extra, said in ((2, "", True), (5, "", True), (8, "", True), (9, "", True), (10, "", False), (2, "pouch:\n  r_fillet: 0.5\n", False), (2, "wound_flat", True)):
             geo = "model_type: wound\nwound:\n  n_winds: %d\n%s" % (winds, "  flat: false\n" if extra == "wound_flat" else extra)
             rc, out, k = build(binary, d, "mode: bare\n" + geo)
             D = Deck(k[0]) if k else None

@@ -412,19 +412,6 @@ BatteryConfig parseBatteryConfig(const std::string& yamlFile) {
         cfg.layerGapFrac = gapTop;
     }
 
-    // 처음 틈 — plate_gap 과 indenter.offset 은 같은 것이다. offset 이 이긴다. 둘 다 적었고 값이 다르면 어느 쪽을 썼는지 알린다(rc 그대로 · 2026-12-24)
-    if (cfg.plateGapGiven && cfg.indenter.offsetGiven && cfg.plateGap != cfg.indenter.offset) {
-        char buf[400];
-        snprintf(buf, sizeof(buf), "[battery] 압입자의 처음 틈을 plate_gap(%g)과 indenter.offset(%g) 둘 다 다른 값으로 적었다 — indenter.offset 의 %g 을 쓴다",
-                 cfg.plateGap, cfg.indenter.offset, cfg.indenter.offset);
-        cfg.warnings.push_back(buf);
-    }
-    if (batteryIndenterGap(cfg) < 0.0) {
-        char buf[400];
-        snprintf(buf, sizeof(buf), "[battery] 압입자의 처음 틈이 %g 이다 — 압입자가 셀과 겹친 채로 시작한다", batteryIndenterGap(cfg));
-        cfg.warnings.push_back(buf);
-    }
-
     // Phase 2 swelling: enable if phase==2 — ★swelling.enabled 를 적었으면 그 값이 이긴다(2026-12-03 · 사용자 결정 「모두 읽게 고친다」).
     //   예전엔 enabled 를 읽지 않아 phase 2 · mode: swell 은 늘 켜고 그 밖은 늘 껐다
     if (cfg.phase == 2 && !cfg.swelling.enabledSet) {
@@ -564,6 +551,20 @@ static bool buildBatteryDeck(const BatteryConfig& cfg, ConsoleOutput& console, c
         if (batteryBuildsImpactor(cfg) && batteryPressTime(cfg) < cfg.rampTime) {
             snprintf(buf, sizeof(buf), "[battery] ramp_time %g 이 압입에 쓰는 뒤 절반 %g(termination_time %g)보다 길어 %g 로 줄였다 — 압입이 %.3g 배 빨라진다. 적은 속도로 누르려면 termination_time 을 %g 로 적는다",
                      cfg.rampTime, batteryPressTime(cfg), cfg.terminationTime, batteryPressTime(cfg), cfg.rampTime / batteryPressTime(cfg), 2.0 * cfg.rampTime);
+            console.warning(buf);
+        }
+    }
+    // 처음 틈 — plate_gap 과 indenter.offset 은 같은 것이다. offset 이 이긴다. 둘 다 적었고 값이 다르면 어느 쪽을 썼는지, 0 보다 작으면 겹친다고 말한다
+    //   (2026-12-24 · 압입자를 짓는 덱에서만)
+    if (batteryBuildsImpactor(cfg)) {
+        char buf[400];
+        if (cfg.plateGapGiven && cfg.indenter.offsetGiven && cfg.plateGap != cfg.indenter.offset) {
+            snprintf(buf, sizeof(buf), "[battery] 압입자의 처음 틈을 plate_gap(%.9g)과 indenter.offset(%.9g) 둘 다 다른 값으로 적었다 — indenter.offset 의 %.9g 을 쓴다",
+                     cfg.plateGap, cfg.indenter.offset, cfg.indenter.offset);
+            console.warning(buf);
+        }
+        if (batteryIndenterGap(cfg) < 0.0) {
+            snprintf(buf, sizeof(buf), "[battery] 압입자의 처음 틈이 %.9g 이다 — 압입자가 셀과 겹친 채로 시작한다", batteryIndenterGap(cfg));
             console.warning(buf);
         }
     }
