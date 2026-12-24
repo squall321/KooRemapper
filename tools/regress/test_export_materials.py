@@ -707,6 +707,9 @@ def section_j(binary, wd):
               rep["target_detail"]["materials"][0]["as"] != "substitute_elastic", (rc, rep["error"], b and (b.tb, b.mp)))
         rc, text, rep = run(binary, wd, "ansys", deck(one, SOLID + kw + cards.replace("0.495", "&pr  ") + bent))
         check("J-7 상수를 적은 %s 를 읽지 못하면 전처럼 파일을 쓰지 않는다" % name, rc == 1 and not text and "나란히" in rep["error"], (rc, rep["error"]))
+    for target in ("abaqus", "ansys"):
+        rc, text, rep = run(binary, wd, target, deck(one, SOLID + M77H + c10(1, 1e-9, .495) + "\n" + c10(9, 9, 0, 0, 0, 0, 1.0) + "\n" + bent))
+        check("J-8 ★THERML 이 있는 77_H 는 상수 칸이 곡선 번호다 — 번호를 상수로 적지 않는다(%s)" % target, rc == 1 and not text and "THERML" in why(rep, M77H[:-1]), (rc, why(rep, M77H[:-1]), text and [l for l in text.split("\n") if "HYPER" in l]))
 
 
 def section_i(binary, wd):
