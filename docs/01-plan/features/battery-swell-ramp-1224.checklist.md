@@ -1,0 +1,15 @@
+# `battery` 부풂 온도 올리기 — 체크리스트
+
+## 짓기
+- [x] 시험 먼저 — `test_battery_swell_ramp.py` 24 항 가운데 18 항이 옛 바이너리(`cf8ec376`)에서 빨갛다
+- [x] 온도 곡선 · 이미 부푼 사슬 · `dr_endtim` 검사
+- [x] `contact` 의 `detect` 전용 키 경고(단독 · `assemble` 같은 글) · `test_contact_detect_exclude.py` X-6
+- [x] 배터리 예제 19 덱 대조(온도 곡선만 바뀜) · 다른 mode 24 덱은 바이트까지 같음
+- [x] 도움말 · 카탈로그 · 설명서
+
+## 검토와 올리기
+- [ ] 적대적 검토
+- [ ] 단위 · 전체 회귀 · 백엔드 · MCP 계약
+- [ ] pyKooCAE 의 v147 굽기가 끝났다는 알림(그 전에는 `build/linux/bin` 을 바꾸지 않는다)
+- [ ] 호환 빌드 · dev · 스모크 · Drive
+- [ ] cae00 문서 §1-30 · 알림
