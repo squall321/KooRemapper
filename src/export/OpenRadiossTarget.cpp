@@ -1498,10 +1498,12 @@ void OrWriter::materialBlanks(Ledger& led) {
         std::vector<size_t> rows;                      // 자료 줄 — 제목은 뺀다
         for (size_t i = 1; i < t.size(); ++i) if (!cardcut::isCommentLine(t[i])) rows.push_back(i);
         if (endsWith(B(b).keyword, "_TITLE") && !rows.empty()) rows.erase(rows.begin());
+        auto text = [&](size_t r) { return t[rows[r]].substr(0, t[rows[r]].find('$')); };      // 줄 끝의 주석은 뗀다 — 채운 칸과 겹친다
+        auto placed = [&](size_t r) { return text(r).find(',') != std::string::npos || cardcut::cut(text(r), width(b)).fixed; };      // 칸이 어긋난 줄은 빈 칸이 어디인지 알 수 없다
         std::map<std::pair<size_t, size_t>, std::string> give;
         std::string said;
         for (const auto& d : kDefaults) {
-            if (kw != d.name || d.row >= rows.size()) continue;
+            if (kw != d.name || d.row >= rows.size() || !placed(d.row)) continue;
             const auto f = cardcut::cut(t[rows[d.row]], width(b)).f;
             if (unread(f, d.col) || realOf(f, d.col) != 0) continue;
             std::string v = d.value;
@@ -1517,20 +1519,26 @@ void OrWriter::materialBlanks(Ledger& led) {
         while (!rows.empty() && cardcut::isBlank(t[rows.back()]) && (give.empty() || give.rbegin()->first.first < rows.size() - 1)) rows.pop_back();      // 끝의 빈 줄은 emit 이 뗀다
         bool any = false;
         for (size_t r = 0; r < rows.size(); ++r) {
-            std::string& l = t[rows[r]];
-            auto f = cardcut::cut(l, width(b)).f;
+            if (!placed(r)) continue;
+            std::string now = text(r);
+            auto f = cardcut::cut(now, width(b)).f;
             f.resize(std::max<size_t>(f.size(), 8));
-            const bool comma = l.find(',') != std::string::npos;
-            for (size_t c = 0; c < f.size(); ++c) {
+            const bool comma = now.find(',') != std::string::npos;
+            bool blank = false;
+            for (size_t c = 0; c < 8; ++c) {
                 const auto d = give.find({r, c});
                 if (d == give.end() && !deckscan::trim(f[c]).empty()) continue;
                 f[c] = d == give.end() ? "0" : d->second;
-                any = true;
-                if (!comma) l = kw_setField(l, static_cast<int>(c) * width(b), width(b), f[c]);
+                blank = true;
+                if (!comma) now = kw_setField(now, static_cast<int>(c) * width(b), width(b), f[c]);
             }
-            if (!comma) continue;
-            l.clear();
-            for (const auto& x : f) l += (l.empty() ? "" : ",") + deckscan::trim(x);
+            if (!blank) continue;
+            if (comma) {
+                now.clear();
+                for (const auto& x : f) now += (now.empty() ? "" : ",") + deckscan::trim(x);
+            }
+            t[rows[r]] = now;
+            any = true;
         }
         filled += any;
     }

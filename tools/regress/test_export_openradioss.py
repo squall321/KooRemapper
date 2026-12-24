@@ -1803,6 +1803,11 @@ def blanks(run):
     b = (o.of(HF) or [[""]])[0]
     check("★LONG 덱은 스무 칸으로", [num(l, 20) for l in b] == full, b)
     rc, o, _ = run(base("S") + [HF, foam[0], "$ alpha", foam[1], foam[2]])
+    rc2, o2, _ = run(base("S") + [HF, foam[0] + "   $ density, modulus and a long remark that runs over the empty cells", foam[1], foam[2]])
+    check("★줄 끝의 주석이 빈 칸에 걸쳐 있으면 주석을 뗀다", [num(l) for l in o2.of(HF)[0]] == full, o2.of(HF))
+    odd = f10(1, "1.0E-10") + "  10.0   0.3"
+    rc2, o2, _ = run(base("S") + [HF, odd, foam[1], foam[2]])
+    check("★칸이 어긋난 줄은 건드리지 않는다 — 빈 칸이 어디인지 알 수 없다", o2 is not None and o2.of(HF)[0][0] == odd and [num(l) for l in o2.of(HF)[0][1:]] == full[1:], (rc2, o2 and o2.of(HF)))
     check("주석 줄은 건드리지 않는다", "$ alpha\n" in o.raw and [num(l) for l in o.of(HF)[0]] == full, o.raw[-600:])
     for kw, rows in (("*MAT_ELASTIC", [f10(1, RO, YM, 0.3)]), ("*MAT_RIGID", [f10(1, RO, YM, 0.3), f10(1.0, 7, 7), f10(0.0)])):
         rc, o, _ = run(base("S") + [kw] + rows)
