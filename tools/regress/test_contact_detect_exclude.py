@@ -11,6 +11,8 @@
   X-3 slave · master 를 짚고 exclude 를 함께 적으면 전처럼 그 쌍이다 · include 와 함께면 전과 같다
   X-4 아무 파트도 빼지 않는 exclude 는 scope: all 과 같고, 다 빼면 쌍이 없다
   X-5 ★scope: all + exclude — assemble 도 그 파트를 뺀다(2026-12-24 · 전엔 scope: all 이면 exclude 를 읽고도 쓰지 않아 뺀 파트의 접촉까지 만들었다 · rc 0)
+  X-6 ★detect 가 아닌 동작에 적은 scope · include · exclude 는 [WARN] 한 줄로 알린다 — 단독 · assemble 이 같은 글 · 산출은 그 키를 뺀 것과 같다
+      (2026-12-24 · 전엔 `action: create` 의 exclude 를 말없이 버려 뺄 파트까지 든 접촉을 만들었다 · rc 0)
 
 usage: test_contact_detect_exclude.py <KooRemapper 바이너리>
 """
@@ -80,12 +82,12 @@ def main():
         return 2
     b, d = os.path.abspath(sys.argv[1]), tempfile.mkdtemp(prefix="cdx_")
     try:
-        def run(keys, asm=False):
+        def run(keys, asm=False, head=("- action: detect", "  auto_create: true", "  contact_type: tied", "  tolerance: 0.01")):
             for f in os.listdir(d):
                 os.remove(os.path.join(d, f))
             with open(os.path.join(d, "m.k"), "w") as f:
                 f.write(deck())
-            item = ["- action: detect", "  auto_create: true", "  contact_type: tied", "  tolerance: 0.01"] + ["  " + k for k in keys]
+            item = list(head) + ["  " + k for k in keys]
             y = (["base_model: m.k", "output: o.k", "operations:", "  - type: contact", "    actions:"] + ["      " + x for x in item]) if asm else \
                 (["model: m.k", "output: o.k", "contacts:"] + ["  " + x for x in item])
             with open(os.path.join(d, "c.yaml"), "w") as f:
@@ -114,6 +116,16 @@ def main():
         check("X-3 pids 목록으로 짚어도 같다", run(q + ["exclude: [LID]"])[1] == run(q)[1] and len(pairs(run(q)[1])) == 1, run(q)[2])
         check("X-3 아무것도 적지 않으면 전처럼 쌍이 없다", run([])[0] == 0 and not pairs(run([])[1]), run([])[2])
         check("X-3 include 와 함께면 고른 파트와 남은 이웃 전부", len(pairs(run(["include: [TOP]", "exclude: [LID]"])[1])) == 1 and len(pairs(run(["include: [TOP]"])[1])) == 2)
+        note = lambda out: [l[l.index("[contact] ["):] for l in out.split("\n") if "detect 만 쓴다" in l and "WARN" in l]
+        single, pair = ("- action: create", "  type: automatic_single_surface"), ("- action: create", "  type: auto", "  slave: { pid: 1 }", "  master: { pid: 2 }")
+        for head, keys, names in ((single, ["exclude: [LID]"], "exclude"), (single, ["include: [MID]", "exclude: LID"], "include · exclude"), (pair, ["scope: all"], "scope")):
+            s, a, plain = run(keys, head=head), run(keys, True, head), run([], head=head)
+            check("X-6 ★create + %s — [WARN] 한 줄이 단독 · assemble 에서 같다" % names,
+                  s[0] == a[0] == 0 and len(note(s[2])) == 1 and note(s[2]) == note(a[2]) and note(s[2])[0].startswith("[contact] [0] create: %s 는" % names), (note(s[2]), note(a[2]), s[2][-300:]))
+            check("X-6 create + %s — 산출은 그 키가 없는 것과 같고, 그때는 말이 없다" % names, s[1] == plain[1] and s[1] and not note(plain[2]) and not note(run([], True, head)[2]))
+        rm = run(["exclude: [LID]"], head=("- action: analyze",))
+        check("X-6 analyze 에 적어도 알린다 — slave · master 를 적으라는 말은 create 만 한다", rm[0] == 0 and len(note(rm[2])) == 1 and "slave" not in note(rm[2])[0], rm)
+        check("X-6 detect 는 말하지 않는다", not note(run(["scope: all", "exclude: [LID]"])[2]) and not note(run(["exclude: [LID]"], True)[2]))
     finally:
         shutil.rmtree(d, ignore_errors=True)
     print("\n%s — %d 항" % ("ALL PASS" if not FAILS else "FAIL %d" % len(FAILS), N[0]))

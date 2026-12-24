@@ -2,6 +2,7 @@
 #pragma once
 
 #include <string>
+#include <utility>
 
 namespace KooRemapper {
 
@@ -51,6 +52,17 @@ inline std::string ctUnknownContactKeywordWarning(const std::string& given, cons
            "writing *CONTACT_" + keyword + " as-is (LS-DYNA will reject it if the keyword does not exist). "
            "Short names: auto, automatic, tied, tied_thermal, thermal, tiebreak, mortar, tied_mortar, "
            "single, eroding, forming";
+}
+
+// 파트를 이름으로 고르는 키(scope · include · exclude)는 detect 만 쓴다 — 다른 동작에 적으면 버려지므로 알린다(단독 contact·assemble 공용).
+// 예전엔 말없이 버려 `action: create` + `exclude` 가 뺄 파트까지 든 접촉을 만들었다(rc 0 · 2026-12-24)
+inline std::string ctSelectKeysUnusedWarning(size_t index, const std::string& action, bool scope, bool include, bool exclude) {
+    if (action == "detect" || !(scope || include || exclude)) return "";
+    std::string keys;
+    for (const auto& [on, name] : {std::pair<bool, const char*>{scope, "scope"}, {include, "include"}, {exclude, "exclude"}})
+        if (on) keys += (keys.empty() ? "" : " · ") + std::string(name);
+    return "[contact] [" + std::to_string(index) + "] " + action + ": " + keys + " 는 detect 만 쓴다 — 쓰지 않았다" +
+           (action == "create" ? ". 파트를 고르려면 slave · master 에 pid 나 pids 를 적는다(단일 면 접촉에 slave 가 없으면 모든 파트다)" : "");
 }
 
 }  // namespace KooRemapper

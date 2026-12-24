@@ -21134,6 +21134,8 @@ bool ModelAssembler::applyContact(const ContactOperation& op) {
 
     for (int ai = 0; ai < (int)op.actions.size(); ++ai) {
         const auto& act = op.actions[ai];
+        if (const std::string w = ctSelectKeysUnusedWarning(ai, act.action, !act.scope.empty(), !act.includeKeys.empty(), !act.excludeKeys.empty()); !w.empty())
+            std::cout << "[WARN] " << w << "\n";
 
         if (act.action == "create") {
             // --- CREATE ---

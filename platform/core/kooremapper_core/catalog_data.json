@@ -11128,7 +11128,7 @@
           "type": "array",
           "required": false,
           "default": null,
-          "desc": "(contact action detect) Part name keywords to exclude from auto-detection."
+          "desc": "(contact action detect) Part name keywords to exclude from auto-detection. Not used by action create - a [WARN] says so (since 2026-12-24); pick parts with slave / master."
         },
         {
           "path": "operations[].actions[].tolerance",
@@ -13596,7 +13596,7 @@
           "path": "contacts[].exclude",
           "type": "array",
           "required": false,
-          "desc": "For detect action only. Part name keywords to exclude (case-insensitive substring match). Any part matching any keyword is skipped entirely (removed from both target and counter sets). Alone — no scope, include, slave or master — it means every remaining part."
+          "desc": "For detect action only. Part name keywords to exclude (case-insensitive substring match). Any part matching any keyword is skipped entirely (removed from both target and counter sets). On any other action (create, convert, modify, remove, analyze) scope, include and exclude are not used and a [WARN] says so (since 2026-12-24; before, they were dropped silently) - pick parts with slave / master there. Alone — no scope, include, slave or master — it means every remaining part."
         },
         {
           "path": "contacts[].tolerance",

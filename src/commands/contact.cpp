@@ -479,6 +479,10 @@ int runContact(const std::string& yamlFile, ConsoleOutput& console) {
                           " (allowed: analyze, create, convert, modify, remove, detect)");
             return 1;
         }
+        for (size_t i = 0; i < actions.size(); ++i)
+            if (const std::string w = KooRemapper::ctSelectKeysUnusedWarning(i, actions[i].action, !actions[i].scope.empty(),
+                                                                             !actions[i].includeKeys.empty(), !actions[i].excludeKeys.empty()); !w.empty())
+                console.warning(w);
     }
 
     std::string modelPath = resolvePath(modelFile);
