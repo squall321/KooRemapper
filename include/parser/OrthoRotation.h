@@ -18,6 +18,7 @@
 #include "parser/ElementCardLayout.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -117,19 +118,35 @@ inline bool isOrthoKeyword(const std::string& kw) {
     return ("_" + kw + "_").find("_ORTHO_") != std::string::npos;
 }
 
-// 요소의 서로 다른 코너 절점(0 은 뺀다)
-inline std::vector<int> uniqueCorners(const Element& e) {
-    std::set<int> s;
-    for (int n : e.nodeIds) if (n > 0) s.insert(n);
-    return std::vector<int>(s.begin(), s.end());
-}
-
 // R 이 항등에 가깝나(돌리지 않아도 되나)
 inline bool nearIdentity(const double R[3][3]) {
     for (int r = 0; r < 3; ++r)
         for (int c = 0; c < 3; ++c)
             if (std::fabs(R[r][c] - (r == c ? 1.0 : 0.0)) > 1e-12) return false;
     return true;
+}
+
+// 요소 하나 — 절점 ids(변형 전 차례 · 여덟 칸)의 전 · 후 자리로 잰 회전으로 A · D 줄을 돌린다. Same — 돌 것이 없다(항등 · d 가 영벡터 = BETA 각 ·
+// 못 읽는 줄), NoFrame — 요소 틀(절점 1 · 2 · 4)을 세울 수 없다(줄 그대로)
+enum class Turn { Done, Same, NoFrame };
+inline Turn turnElement(const std::array<int, 8>& ids, const std::function<bool(int, Vector3D&)>& before,
+                        const std::function<bool(int, Vector3D&)>& after, int fw, std::string& aLine, std::string& dLine) {
+    Vector3D b[3], a[3];
+    bool ok = true;
+    const int pick[3] = {ids[0], ids[1], ids[3]};   // 절점 1 · 2 · 4 — 사면체([n1 n2 n3 n4 n4 …]) · 쐐기도 그 자리
+    for (int k = 0; k < 3 && ok; ++k) ok = pick[k] > 0 && before(pick[k], b[k]) && after(pick[k], a[k]);
+    // 거울인가 — 요소의 무게중심이 1-2-4 평면의 어느 쪽인지가 앞뒤로 다르다
+    double side[2] = {0.0, 0.0};
+    for (int nid : std::set<int>(ids.begin(), ids.end())) {
+        Vector3D p0, p1;
+        if (!ok || nid <= 0 || !before(nid, p0) || !after(nid, p1)) continue;
+        side[0] += (p0 - b[0]).dot((b[1] - b[0]).cross(b[2] - b[0]));
+        side[1] += (p1 - a[0]).dot((a[1] - a[0]).cross(a[2] - a[0]));
+    }
+    double R[3][3];
+    if (!ok || !frameRotation(b, a, R, side[0] * side[1] < 0.0)) return Turn::NoFrame;
+    if (nearIdentity(R)) return Turn::Same;
+    return rotatePair(aLine, dLine, R, fw) ? Turn::Done : Turn::Same;
 }
 
 // 메시의 `_ORTHO` 변형 요소마다 — before(nid, p) · after(nid, p) 로 전 · 후 좌표를 얻어 요소 틀의 회전으로 돌린 덧카드(앞 두 줄 A · D 만 고친
@@ -147,27 +164,10 @@ inline size_t rotateOrthoElements(const Mesh& m, const Mesh& orderMesh, const st
         if (!isOrthoKeyword(m.variantKeywords[static_cast<size_t>(v.kw)])) continue;
         auto it = orderMesh.elements.find(eid);
         if (it == orderMesh.elements.end()) continue;
-        const auto& ids = it->second.nodeIds;   // 절점 1 · 2 · 4 — 사면체([n1 n2 n3 n4 n4 …]) · 쐐기도 그 자리
-        Vector3D b[3], a[3];
-        bool ok = true;
-        const int pick[3] = {ids[0], ids[1], ids[3]};
-        for (int k = 0; k < 3 && ok; ++k) ok = pick[k] > 0 && before(pick[k], b[k]) && after(pick[k], a[k]);
-        // 거울인가 — 요소의 무게중심이 1-2-4 평면의 어느 쪽인지가 앞뒤로 다르다
-        double side[2] = {0.0, 0.0};
-        for (int nid : uniqueCorners(it->second)) {
-            Vector3D p0, p1;
-            if (!ok || !before(nid, p0) || !after(nid, p1)) continue;
-            side[0] += (p0 - b[0]).dot((b[1] - b[0]).cross(b[2] - b[0]));
-            side[1] += (p1 - a[0]).dot((a[1] - a[0]).cross(a[2] - a[0]));
-        }
-        double R[3][3];
-        if (!ok || !frameRotation(b, a, R, side[0] * side[1] < 0.0)) {
-            if (failed) failed->push_back(eid);
-            continue;
-        }
-        if (nearIdentity(R)) continue;
         std::vector<std::string> ex = v.extra;
-        if (rotatePair(ex[0], ex[1], R, v.fw)) {
+        const Turn t = turnElement(it->second.nodeIds, before, after, v.fw, ex[0], ex[1]);
+        if (t == Turn::NoFrame && failed) failed->push_back(eid);
+        if (t == Turn::Done) {
             out[eid] = std::move(ex);
             ++n;
         }

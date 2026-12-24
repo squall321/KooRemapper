@@ -400,7 +400,7 @@ struct ContactAction {
     std::string type = "auto";            // auto|tied|mortar|tied_mortar|single|eroding|forming
     ContactSide slave;
     ContactSide master;
-    double friction = -1.0;               // -1 = not set
+    std::optional<double> friction;       // FS — 음수도 뜻이 있어(−1 · −2, Vol_I 11-27) 안 준 것과 가른다
     std::string title;
     // 형이 요구하는 필수 카드(TIEBREAK Card 4 · THRM 1)의 키 — 단독 contact 와 같은 규칙(ct_applyMandatory, 10-24)
     ct_MandatoryKeys card;
