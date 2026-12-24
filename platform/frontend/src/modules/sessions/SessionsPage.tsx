@@ -98,6 +98,12 @@ export function SessionsPage() {
                         ? <Badge tone="running"><Users size={11} className="mr-1" aria-hidden />공유받음</Badge>
                         : s.visibility && <Badge>{VIS_LABEL[s.visibility]}</Badge>}
                     </div>
+                    {s.derived_from?.kind === 'app' && (
+                      <p className="text-xs mb-1 truncate"><Badge tone="running" title="부품 앱이 돌려준 덱">{s.derived_from.app}</Badge> {[s.derived_from.item, s.derived_from.revision].filter(Boolean).join(' · ')}</p>
+                    )}
+                    {s.main_deck && (
+                      <p className="text-xs text-muted mb-2 truncate" title="주 덱">{s.main_deck.filename}{s.main_deck.parts != null && ` · 파트 ${s.main_deck.parts.toLocaleString()}개`}</p>
+                    )}
                     {s.description && <p className="text-xs text-muted line-clamp-2 mb-2">{s.description}</p>}
                     <div className="flex items-center gap-3 text-xs text-muted">
                       <span className="flex items-center gap-1"><FileText size={12} aria-hidden /> {s.file_count ?? 0} 파일</span>

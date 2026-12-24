@@ -4,7 +4,7 @@ import type {
   AngleGroupStats, Job, ModelMeta, OperationDetail, OperationSummary, PartEnergySeries, Report,
   ReportCase, ReportDirectional, ReportEnergy, ReportFactQuery, ReportGeometry, ReportListItem,
   Page, ReportKind, ReportPartRisk, ReportPartSeries, ReportScatter, ScatterMetric, SessionDetail,
-  SessionFile, SessionSummary, SessionVisibility, TokenCreated, TokenInfo, User, DeriveResult, SessionLineage,
+  SessionFile, SessionSummary, SessionVisibility, TokenCreated, TokenInfo, User, DeckCompareResult, DeriveResult, SessionLineage,
   DeckRef, PartSearch, SectionCompareResult, SurfaceMesh,
   ContactMetric, ReportAnalytics, ReportBehaviorClusters, ReportBlocks, ReportContactProfile, ReportHotspots, ReportMedia,
 } from './types'
@@ -885,5 +885,11 @@ export async function sectionCompare(body: {
 }): Promise<SectionCompareResult> {
   const { data } = await api.post('/section-compare', body)
   return unwrap<SectionCompareResult>(data)
+}
+// 덱 비교 — a 를 비우면 서버가 b 세션의 계보에서 원본을, file_id 를 비우면 주 덱을 찾는다
+export type DeckPick = { session_id: string; file_id?: number }
+export async function deckCompare(body: { a?: DeckPick; b: DeckPick; limit?: number }): Promise<DeckCompareResult> {
+  const { data } = await api.post('/deck-compare', body)
+  return unwrap<DeckCompareResult>(data)
 }
 

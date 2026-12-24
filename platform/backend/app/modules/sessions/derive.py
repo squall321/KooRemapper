@@ -766,7 +766,8 @@ async def lineage(db, user: User, session_id: str, *, view: str = "summary", cur
     kids_q = kids_q.where(or_(vis.visible_filter(user), linked_expr) if auto_svc.is_service(user) else vis.visible_filter(user))
     out["children_total"] = (await db.execute(select(func.count()).select_from(kids_q.subquery()))).scalar_one()
     if d is not None:
-        head = await head_of(db, d.get("session_id"), d.get("step_forge_project"))
+        # 부품 앱이 돌려준 세션은 이월의 머리를 따지지 않는다
+        head = None if d.get("kind") == "app" else await head_of(db, d.get("session_id"), d.get("step_forge_project"))
         # 부른 사람이 볼 수 없는 머리는 null(사용자 결정 12-20 Q-F — 범위 밖 형제 세션 id 를 알려 주던 것)
         out["head_session_id"] = head if head is not None and await _viewable(db, user, await db.get(Session, head)) else None
         out["job"] = job_view(await derive_job(db, s))

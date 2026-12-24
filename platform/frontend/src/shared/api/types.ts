@@ -60,18 +60,54 @@ export interface SessionSummary {
   owner?: { email: string; display_name: string | null } | null
   // 계보 — 이월 계획으로 지은 파생 세션이면 앞 세션 · 계획 열쇠 · 새 판 과제 · 때 · 지은 신원 · 상태(final · draft), 아니면 null(DF-RL1)
   derived_from?: DerivedFrom | null
+  // 주 덱(다른 덱이 부르지 않는 입력 덱이 딱 하나일 때만, 아니면 null)
+  main_deck?: MainDeck | null
 }
+
+export interface MainDeck { file_id: number; filename: string; parts: number | null; elements: number | null }
 
 export interface DerivedFrom {
   session_id: string
-  plan_key: string
-  step_forge_project: string | null
+  // 이월 계획의 칸 셋 — 이월로 지은 파생에만 있다
+  plan_key?: string
+  step_forge_project?: string | null
+  state?: 'final' | 'draft'
   at: string
-  state: 'final' | 'draft'
-  // 이월로 지었나 · 일괄 후보를 올렸나 — 이 칸이 생기기 전(12-23) 세션에는 없다
-  kind?: 'carryover' | 'variant'
+  // 이월로 지었나 · 일괄 후보를 올렸나 · 부품 앱이 돌려준 덱인가 — 이 칸이 생기기 전(12-23) 세션에는 없다
+  kind?: 'carryover' | 'variant' | 'app'
+  // 부품 앱이 적은 출처(kind app 에만). url 은 http(s) 나 `/` 로 시작하는 주소만 서버가 받는다. files · notes 는 세션 상세에만 있다
+  app?: string
+  app_version?: string
+  item?: string
+  revision?: string
+  url?: string
+  actor?: 'person' | 'ai' | 'script'
+  files?: { filename: string; sha256: string }[]
+  notes?: string[]
   // 인클루드 덱이면 시스템이 건 펼침 잡 — 그 잡만 파생의 걸음이다(사용자 strip 은 닿지 않는다)
   flatten_job_id?: string
+}
+
+// 두 덱의 차이와 점검 줄(POST /deck-compare) — 두 값은 늘 [기준, 대상] 차례, 값은 덱 단위 그대로
+export interface DeckSide { session_id: string; session_name: string; file_id: number; filename: string }
+export interface DeckPart { pid: number; title: string; type: string | null; elements: number | null; thickness: number | null; mass: number | null; material: string | null }
+export interface DeckContact { id: number | null; type: string; title: string; slave: number[]; slave_total: number; master: number[]; master_total: number }
+export interface DeckContactMove { removed: number[]; removed_total: number; added: number[]; added_total: number }
+type Cut<R> = { total: number; items: R[] }
+export interface DeckCompareResult {
+  a: DeckSide
+  b: DeckSide
+  verdict: 'ok' | 'check' | 'broken'
+  summary: string
+  totals: {
+    nodes: (number | null)[]; elements: (number | null)[]; parts: number[]; contacts: number[] | null
+    mass: number[]; mass_unknown: number[]; size: (number[] | null)[]
+  } | null
+  replaced: { mass: number[]; mass_unknown: number[][]; box: unknown; center_shift: number | null } | null
+  parts: { same: number; removed: Cut<DeckPart>; added: Cut<DeckPart>; changed: Cut<{ pid: number; title: string; changes: Record<string, unknown[]> }> } | null
+  contacts: { same: number; removed: Cut<DeckContact>; added: Cut<DeckContact>
+              changed: Cut<{ id: number | null; type: string; title: string; follows: boolean; slave?: DeckContactMove; master?: DeckContactMove }> } | null
+  checks: { level: 'error' | 'warn' | 'info'; code: string; message: string; pids?: number[] }[]
 }
 
 export type FoldedWords = Record<string, { count: number; pids: number[] }>
@@ -110,7 +146,8 @@ export interface SessionLineage {
   refusals?: { items: { pid: number | null; kind: string; text: string }[]; total: number; next_cursor: string | null }
   children?: {
     items: { session_id: string; name: string; plan_key: string | null; state: string | null; step_forge_project: string | null;
-             at: string | null; job_state: DeriveJobState | null; head: boolean }[]
+             at: string | null; job_state: DeriveJobState | null; head: boolean
+             kind?: string; app?: string | null; item?: string | null; revision?: string | null }[]
     total: number
     next_cursor: string | null
   }

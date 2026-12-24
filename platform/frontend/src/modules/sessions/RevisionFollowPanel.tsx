@@ -6,7 +6,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { GitFork, Upload } from 'lucide-react'
 import { deriveSession, sessionJsonFile, sessionLineage, type DeriveOpts } from '@/shared/api/endpoints'
 import { errorMessage } from '@/shared/api/client'
-import type { FoldedWords, SessionFile, SessionLineage, SessionSummary } from '@/shared/api/types'
+import type { DerivedFrom, FoldedWords, SessionFile, SessionLineage, SessionSummary } from '@/shared/api/types'
 import { Badge, Button, Card, CardBody, CardHeader, Input, Select, Spinner } from '@/shared/ui/ui'
 import { QueryError } from '@/shared/components/QueryError'
 
@@ -64,6 +64,23 @@ function Summary({ data }: { data: SessionLineage }) {
       <Folded title="거절(낱말별)" words={s.refusals} />
       <Folded title="경고(낱말별)" words={s.warnings} />
       {s.truncated && <div className="text-warning">요약이 1,500 자를 넘어 적은 낱말을 덜었습니다 — 거절 줄 전체는 아래 「거절 줄 보기」 에 있습니다.</div>}
+    </div>
+  )
+}
+
+const ACTOR_LABEL: Record<string, string> = { person: '사람이 보냄', ai: 'AI가 보냄', script: '스크립트가 보냄' }
+
+/** 부품 앱이 돌려준 덱의 출처 — 앱 · 항목 · 판, 앱의 화면 주소, 앱이 적은 바뀐 점. */
+function AppOrigin({ d }: { d: DerivedFrom }) {
+  return (
+    <div className="space-y-1">
+      <div>
+        <Badge tone="running">{d.app}</Badge> {[d.item, d.revision].filter(Boolean).join(' · ')}
+        {d.url && <> · <a href={d.url} target="_blank" rel="noreferrer" className="text-primary hover:underline">앱에서 보기</a></>}
+      </div>
+      <div className="text-muted">{[d.actor && ACTOR_LABEL[d.actor], d.app_version && `앱 ${d.app_version}`, d.at].filter(Boolean).join(' · ')}</div>
+      {!!d.notes?.length && <ul className="list-disc pl-4" aria-label="앱이 적은 바뀐 점">{d.notes.map((n, i) => <li key={i} className="break-words">{n}</li>)}</ul>}
+      <div className="text-muted">원본과 무엇이 다른지는 아래 「덱 비교」 에 있습니다.</div>
     </div>
   )
 }
@@ -217,7 +234,8 @@ function Children({ sessionId }: { sessionId: string }) {
         {page.items.map((c) => (
           <li key={c.session_id} className="flex flex-wrap items-center gap-2">
             <Link to={`/sessions/${c.session_id}`} className="text-primary hover:underline">{c.name}</Link>
-            <span className="font-mono text-muted">{c.plan_key}</span>
+            {c.plan_key && <span className="font-mono text-muted">{c.plan_key}</span>}
+            {c.kind === 'app' && <span className="text-muted">{[c.app, c.item, c.revision].filter(Boolean).join(' · ')}</span>}
             {c.state && <Badge tone={c.state === 'draft' ? 'canceled' : 'default'}>{STATE_LABEL[c.state] ?? c.state}</Badge>}
             {c.job_state && <Badge tone={JOB_TONE[c.job_state]}>{JOB_LABEL[c.job_state] ?? c.job_state}</Badge>}
             {c.head && <Badge tone="succeeded" title="같은 앞 세션 · 같은 새 판에서 적용이 끝난 가장 늦은 확정 파생 — 다음 판의 원천">계보의 머리</Badge>}
@@ -332,11 +350,12 @@ export function RevisionFollowPanel({ session, files = [], readOnly }: { session
           <div className="space-y-2">
             <div className="flex flex-wrap items-center gap-2">
               <span>앞 세션 <Link to={`/sessions/${df.session_id}`} className="text-primary hover:underline font-mono">{df.session_id}</Link></span>
-              <span className="text-muted">계획 <span className="font-mono">{df.plan_key}</span></span>
-              <Badge tone={df.state === 'draft' ? 'canceled' : 'default'}>{STATE_LABEL[df.state] ?? df.state}</Badge>
+              {df.plan_key && <span className="text-muted">계획 <span className="font-mono">{df.plan_key}</span></span>}
+              {df.state && <Badge tone={df.state === 'draft' ? 'canceled' : 'default'}>{STATE_LABEL[df.state] ?? df.state}</Badge>}
               {d.job && <Badge tone={JOB_TONE[d.job.state]}>{JOB_LABEL[d.job.state] ?? d.job.state}</Badge>}
             </div>
-            <div className="text-muted">새 판 과제 {df.step_forge_project ?? '—'} · {df.at}</div>
+            {df.kind === 'app' ? <AppOrigin d={session.derived_from?.kind === 'app' ? session.derived_from : df} />
+              : <div className="text-muted">새 판 과제 {df.step_forge_project ?? '—'} · {df.at}</div>}
             {d.job?.detail && <div className="text-danger whitespace-pre-line">{d.job.detail}</div>}
             {d.head_session_id === session.id && <div className="text-success">이 세션이 계보의 머리입니다 — 다음 판의 원천입니다.</div>}
             {d.head_session_id && d.head_session_id !== session.id && (

@@ -99,7 +99,7 @@ export function SessionDetailPage() {
           <div className="space-y-4">
             <PanelBoundary name="파일"><FilePanel sessionId={id} files={files} readOnly /></PanelBoundary>
             <PanelBoundary name="개정 따라가기"><RevisionFollowPanel session={session.data} files={files} readOnly /></PanelBoundary>
-            {files.length >= 2 && <PanelBoundary name="비교"><ComparePanel files={files} /></PanelBoundary>}
+            {files.length > 0 && <PanelBoundary name="덱 비교"><ComparePanel key={id} session={session.data} files={files} /></PanelBoundary>}
           </div>
           <PanelBoundary name="작업 이력"><JobPanel sessionId={id} readOnly /></PanelBoundary>
         </div>
@@ -126,7 +126,7 @@ export function SessionDetailPage() {
           <PanelBoundary name="파일"><FilePanel sessionId={id} files={files} /></PanelBoundary>
           <PanelBoundary name="개정 따라가기"><RevisionFollowPanel session={session.data} files={files} /></PanelBoundary>
           <PanelBoundary name="설계 반복"><DesignIterationPanel sessionId={id} files={files} /></PanelBoundary>
-          {files.length >= 2 && <PanelBoundary name="비교"><ComparePanel files={files} /></PanelBoundary>}
+          {files.length > 0 && <PanelBoundary name="덱 비교"><ComparePanel key={id} session={session.data} files={files} /></PanelBoundary>}
           <PanelBoundary name="작업 이력"><JobPanel sessionId={id} /></PanelBoundary>
         </div>
 

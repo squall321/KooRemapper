@@ -1,119 +1,227 @@
-import { useMemo, useState } from 'react'
-import { Card, CardBody, CardHeader, EmptyState, FormField, Select } from '@/shared/ui/ui'
-import { fmtBytes } from '@/shared/lib/cn'
-import type { SessionFile } from '@/shared/api/types'
-
-type Row = {
-  label: string
-  a: number | null
-  b: number | null
-  unit?: string
-  fmt?: (n: number) => string
-}
-
-// bbox extent = max - min per axis; returns null if either bound missing or reversed.
-function extent(meta: SessionFile['meta'], axis: number): number | null {
-  const lo = meta?.bbox_min?.[axis]
-  const hi = meta?.bbox_max?.[axis]
-  if (typeof lo !== 'number' || typeof hi !== 'number') return null
-  if (lo > hi) return null
-  return hi - lo
-}
+// 세션의 「덱 비교」 — 이 세션의 덱을 원본 세션(계보) · 이 세션의 다른 파일 · 다른 세션의 덱과 견준다(합계 · 점검 줄 · 파트 · 접촉)
+import { useState } from 'react'
+import { Link } from 'react-router-dom'
+import { useQuery } from '@tanstack/react-query'
+import { GitCompare } from 'lucide-react'
+import { deckCompare, getSession, type DeckPick } from '@/shared/api/endpoints'
+import type { DeckCompareResult, DeckContact, DeckContactMove, DeckPart, SessionDetail, SessionFile } from '@/shared/api/types'
+import { Badge, Card, CardBody, CardHeader, FormField, Select, Spinner } from '@/shared/ui/ui'
+import { QueryError } from '@/shared/components/QueryError'
+import { SessionPicker } from './SessionPicker'
 
 const DASH = '—'
+const VERDICT: Record<DeckCompareResult['verdict'], [string, string]> = {
+  ok: ['succeeded', '걸린 것 없음'], check: ['canceled', '확인할 것 있음'], broken: ['failed', '덱이 깨졌습니다'],
+}
+const LEVEL: Record<string, [string, string]> = { error: ['failed', '오류'], warn: ['canceled', '경고'], info: ['default', '참고'] }
+const FIELD: Record<string, string> = {
+  title: '제목', type: '요소 종류', elements: '요소', nodes: '절점', thickness: '두께', mass: '질량', material: '재질', density: '밀도', modulus: '탄성계수', bbox: '자리',
+}
 
-export function ComparePanel({ files }: { files: SessionFile[] }) {
-  const [aId, setAId] = useState<number | null>(files[0]?.id ?? null)
-  const [bId, setBId] = useState<number | null>(files[1]?.id ?? files[0]?.id ?? null)
+const baseName = (n: string) => n.split(/[\\/]/).pop()!.toLowerCase()
+const isDeck = (f: SessionFile) => typeof f.meta?.elements === 'number' && f.meta.elements > 0
+const num = (v: unknown): string => (typeof v !== 'number' ? (v == null || v === '' ? DASH : String(v))
+  : Number.isInteger(v) && Math.abs(v) < 1e9 ? v.toLocaleString() : Number(v.toPrecision(4)).toString())
+const pids = (list: number[], total: number) => (list.length ? list.join(' · ') + (total > list.length ? ` 외 ${total - list.length}개` : '') : DASH)
 
-  const a = useMemo(() => files.find((f) => f.id === aId) ?? null, [files, aId])
-  const b = useMemo(() => files.find((f) => f.id === bId) ?? null, [files, bId])
+function Totals({ r }: { r: DeckCompareResult }) {
+  const t = r.totals
+  if (!t) return null
+  const rows: [string, (number | null)[]][] = [['절점', t.nodes], ['요소', t.elements], ['파트', t.parts],
+    ...(t.contacts ? [['접촉', t.contacts] as [string, number[]]] : []), ['질량', t.mass],
+    ...(['X', 'Y', 'Z'].map((n, k) => [`크기 ${n}`, t.size.map((s) => s?.[k] ?? null)] as [string, (number | null)[]]))]
+  if (r.replaced) rows.push(['바꾼 자리의 질량', r.replaced.mass])
+  return (
+    <table className="w-full text-sm">
+      <thead>
+        <tr className="text-xs text-muted border-b border-border">
+          <th className="text-left font-medium py-1.5">항목</th><th className="text-right font-medium py-1.5">기준</th>
+          <th className="text-right font-medium py-1.5">대상</th><th className="text-right font-medium py-1.5 w-28">차이</th>
+        </tr>
+      </thead>
+      <tbody className="divide-y divide-border">
+        {rows.map(([label, [a, b]]) => {
+          // 보이는 글자가 같으면 차이도 없는 것으로 적는다
+          const same = a == null || b == null || num(a) === num(b)
+          return (
+            <tr key={label}>
+              <td className="py-1.5 text-muted">{label}</td>
+              <td className="py-1.5 text-right mono">{num(a)}</td><td className="py-1.5 text-right mono">{num(b)}</td>
+              <td className={`py-1.5 text-right mono ${same ? 'text-muted' : ''}`}>{same ? DASH : `${b! > a! ? '+' : '−'}${num(Math.abs(b! - a!))}`}</td>
+            </tr>
+          )
+        })}
+      </tbody>
+    </table>
+  )
+}
 
-  // Keep A and B distinct: when one is set to the other's value, shift the other.
-  const pickA = (id: number) => {
-    setAId(id)
-    if (id === bId) setBId(files.find((f) => f.id !== id)?.id ?? null)
-  }
-  const pickB = (id: number) => {
-    setBId(id)
-    if (id === aId) setAId(files.find((f) => f.id !== id)?.id ?? null)
-  }
+function More({ total, shown }: { total: number; shown: number }) {
+  return total > shown ? <div className="text-muted">나머지 {(total - shown).toLocaleString()}개는 줄였습니다.</div> : null
+}
 
-  const rows: Row[] = useMemo(() => {
-    const num = (v: number | undefined) => (typeof v === 'number' ? v : null)
-    return [
-      { label: '노드', a: num(a?.meta?.nodes), b: num(b?.meta?.nodes) },
-      { label: '요소', a: num(a?.meta?.elements), b: num(b?.meta?.elements) },
-      { label: '파트', a: num(a?.meta?.parts), b: num(b?.meta?.parts) },
-      { label: '크기', a: a ? a.size_bytes : null, b: b ? b.size_bytes : null, fmt: fmtBytes },
-      { label: 'bbox X', a: extent(a?.meta ?? null, 0), b: extent(b?.meta ?? null, 0), fmt: (n) => n.toFixed(2) },
-      { label: 'bbox Y', a: extent(a?.meta ?? null, 1), b: extent(b?.meta ?? null, 1), fmt: (n) => n.toFixed(2) },
-      { label: 'bbox Z', a: extent(a?.meta ?? null, 2), b: extent(b?.meta ?? null, 2), fmt: (n) => n.toFixed(2) },
-    ]
-  }, [a, b])
+function Fold({ title, total, children }: { title: string; total: number; children: React.ReactNode }) {
+  if (!total) return null
+  return (
+    <details>
+      <summary className="cursor-pointer select-none">{title} {total.toLocaleString()}개</summary>
+      <div className="mt-1 pl-3 overflow-x-auto">{children}</div>
+    </details>
+  )
+}
 
-  const show = (v: number | null, fmt?: (n: number) => string) =>
-    v === null ? DASH : fmt ? fmt(v) : v.toLocaleString()
+function Parts({ items, total }: { items: DeckPart[]; total: number }) {
+  return (
+    <>
+      <table className="w-full text-[11px]">
+        <thead><tr className="text-muted text-left">{['PID', '제목', '종류', '요소', '두께', '질량', '재질'].map((h) => <th key={h} className="font-normal pr-2">{h}</th>)}</tr></thead>
+        <tbody>
+          {items.map((p) => (
+            <tr key={p.pid} className="border-t border-border/50">
+              <td className="font-mono pr-2">{p.pid}</td><td className="pr-2 break-all">{p.title || DASH}</td><td className="pr-2">{p.type ?? DASH}</td>
+              <td className="font-mono pr-2">{num(p.elements)}</td><td className="font-mono pr-2">{num(p.thickness)}</td><td className="font-mono pr-2">{num(p.mass)}</td><td className="font-mono break-all">{p.material ?? DASH}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <More total={total} shown={items.length} />
+    </>
+  )
+}
+
+const contactName = (c: { id: number | null; type: string; title: string }) => <><span className="font-mono">{c.id ?? DASH}</span> {c.title || c.type}</>
+
+function Contacts({ items, total }: { items: DeckContact[]; total: number }) {
+  return (
+    <>
+      <ul className="space-y-0.5 text-[11px]">
+        {items.map((c, i) => <li key={i}>{contactName(c)} <span className="text-muted">— slave {pids(c.slave, c.slave_total)} / master {pids(c.master, c.master_total)}</span></li>)}
+      </ul>
+      <More total={total} shown={items.length} />
+    </>
+  )
+}
+
+function Move({ side, m }: { side: string; m?: DeckContactMove }) {
+  if (!m) return null
+  return <span className="text-muted"> · {side}{m.removed_total > 0 && ` − ${pids(m.removed, m.removed_total)}`}{m.added_total > 0 && ` + ${pids(m.added, m.added_total)}`}</span>
+}
+
+function Result({ r }: { r: DeckCompareResult }) {
+  const [tone, label] = VERDICT[r.verdict]
+  return (
+    <div className="space-y-3 text-xs">
+      <div className="flex flex-wrap items-start gap-2" aria-live="polite"><Badge tone={tone}>{label}</Badge><span className="flex-1 min-w-48">{r.summary}</span></div>
+      {r.checks.length > 0 && (
+        <ul className="space-y-1" aria-label="점검 줄">
+          {r.checks.map((c, i) => (
+            <li key={i} className="flex items-start gap-2"><Badge tone={LEVEL[c.level]?.[0]} className="shrink-0">{LEVEL[c.level]?.[1] ?? c.level}</Badge><span className="break-words min-w-0">{c.message}</span></li>
+          ))}
+        </ul>
+      )}
+      <Totals r={r} />
+      {r.parts && (
+        <div className="space-y-1">
+          <div className="font-medium">파트 <span className="font-normal text-muted">— 그대로 {r.parts.same.toLocaleString()}개</span></div>
+          <Fold title="없어진 파트" total={r.parts.removed.total}><Parts {...r.parts.removed} /></Fold>
+          <Fold title="새로 생긴 파트" total={r.parts.added.total}><Parts {...r.parts.added} /></Fold>
+          <Fold title="바뀐 파트" total={r.parts.changed.total}>
+            <ul className="space-y-0.5 text-[11px]">
+              {r.parts.changed.items.map((p) => (
+                <li key={p.pid}><span className="font-mono">{p.pid}</span> {p.title}
+                  <span className="text-muted"> — {Object.entries(p.changes).map(([k, [x, y]]) => (k === 'bbox' ? '자리가 바뀜' : `${FIELD[k] ?? k} ${num(x)} → ${num(y)}`)).join(' · ')}</span></li>
+              ))}
+            </ul>
+            <More total={r.parts.changed.total} shown={r.parts.changed.items.length} />
+          </Fold>
+        </div>
+      )}
+      {r.contacts && (
+        <div className="space-y-1">
+          <div className="font-medium">접촉 <span className="font-normal text-muted">— 그대로 {r.contacts.same.toLocaleString()}개</span></div>
+          <Fold title="없어진 접촉" total={r.contacts.removed.total}><Contacts {...r.contacts.removed} /></Fold>
+          <Fold title="새로 생긴 접촉" total={r.contacts.added.total}><Contacts {...r.contacts.added} /></Fold>
+          <Fold title="상대가 바뀐 접촉" total={r.contacts.changed.total}>
+            <ul className="space-y-0.5 text-[11px]">
+              {r.contacts.changed.items.map((c, i) => (
+                <li key={i}>{contactName(c)} <Badge tone={c.follows ? 'succeeded' : 'canceled'}>{c.follows ? '바꾼 파트를 따라감' : '남은 파트까지 바뀜'}</Badge>
+                  <Move side="slave" m={c.slave} /><Move side="master" m={c.master} /></li>
+              ))}
+            </ul>
+            <More total={r.contacts.changed.total} shown={r.contacts.changed.items.length} />
+          </Fold>
+        </div>
+      )}
+      <div className="text-muted">값은 덱 단위 그대로입니다. 올릴 때 잰 표를 견준 것이라 카드 한 줄까지의 차이는 보지 않습니다.</div>
+    </div>
+  )
+}
+
+type Base = 'source' | 'here' | 'other'
+
+export function ComparePanel({ session, files }: { session: SessionDetail; files: SessionFile[] }) {
+  const source = session.derived_from?.session_id
+  const decks = files.filter(isDeck)
+  // 다른 덱이 부르는 인클루드는 처음 고르는 자리에서 뺀다(목록에는 남는다)
+  const called = new Set(decks.flatMap((f) => f.meta?.includes ?? []).map(baseName))
+  const tops = decks.filter((f) => !called.has(baseName(f.filename)))
+  const main = session.main_deck?.file_id ?? tops[0]?.id ?? decks[0]?.id
+  const [base, setBase] = useState<Base>(source ? 'source' : tops.length > 1 ? 'here' : 'other')
+  const [other, setOther] = useState('')
+  const [aPick, setA] = useState<number | null>(null)
+  const [bPick, setB] = useState<number | null>(null)
+
+  // 이 세션 안에서 견줄 때는 주 덱이 기준이고 가장 나중 덱이 대상이다
+  const newest = [...tops, ...decks].filter((f) => f.id !== main).sort((x, y) => Number(tops.includes(y)) - Number(tops.includes(x)) || y.id - x.id)[0]?.id
+  const bId = bPick ?? (base === 'here' ? newest : main) ?? null
+  const baseId = base === 'source' ? source : base === 'other' ? other : session.id
+  // 다른 세션의 덱을 고르게 그 세션의 파일들을 읽는다(이 세션이면 가진 것을 쓴다)
+  const far = useQuery({ queryKey: ['session', baseId], queryFn: () => getSession(baseId!), enabled: base !== 'here' && !!baseId, retry: false })
+  const baseDecks = base === 'here' ? decks.filter((f) => f.id !== bId) : (far.data?.files ?? []).filter(isDeck)
+  // 원본 세션이면 서버가 가져간 파일을 찾는다 — 사람이 고르기 전에는 비워 보낸다
+  const aId = aPick !== null && baseDecks.some((f) => f.id === aPick) ? aPick : base === 'here' ? (baseDecks.find((f) => f.id === main) ?? baseDecks[0])?.id ?? null : null
+  const a: DeckPick | undefined = !baseId || (base === 'source' && aId === null) ? undefined : { session_id: baseId, ...(aId !== null ? { file_id: aId } : {}) }
+  const ready = bId !== null && !!baseId && (base !== 'here' || aId !== null)
+  const q = useQuery({
+    queryKey: ['deck-compare', session.id, bId, base, baseId, aId, session.updated_at, files.length],
+    queryFn: () => deckCompare({ a, b: { session_id: session.id, file_id: bId! } }),
+    enabled: ready, retry: false,
+  })
 
   return (
     <Card>
-      <CardHeader>
-        <span className="font-medium text-sm">파일 비교</span>
-      </CardHeader>
-      <CardBody>
-        {files.length < 2 ? (
-          <EmptyState title="비교할 파일 부족" hint="파일이 2개 이상일 때 비교할 수 있습니다." />
-        ) : (
+      <CardHeader className="font-medium text-sm flex items-center gap-2"><GitCompare size={14} className="text-primary" aria-hidden /> 덱 비교</CardHeader>
+      <CardBody className="space-y-3">
+        {!decks.length ? <div className="text-xs text-muted">견줄 덱이 없습니다. 요소가 있는 K파일을 올리면 견줄 수 있습니다.</div> : (
           <>
-            <div className="grid grid-cols-2 gap-3 mb-3">
-              <FormField label="A (기준)">
-                <Select value={aId ?? ''} onChange={(e) => pickA(Number(e.target.value))}>
-                  {files.map((f) => (
-                    <option key={f.id} value={f.id} disabled={f.id === bId}>{f.filename}</option>
-                  ))}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <FormField label="기준">
+                <Select value={base} onChange={(e) => { setBase(e.target.value as Base); setA(null) }}>
+                  {source && <option value="source">원본 세션</option>}
+                  {decks.length > 1 && <option value="here">이 세션의 다른 파일</option>}
+                  <option value="other">다른 세션</option>
                 </Select>
               </FormField>
-              <FormField label="B (대상)">
-                <Select value={bId ?? ''} onChange={(e) => pickB(Number(e.target.value))}>
-                  {files.map((f) => (
-                    <option key={f.id} value={f.id} disabled={f.id === aId}>{f.filename}</option>
-                  ))}
+              <FormField label="대상(이 세션의 덱)">
+                <Select value={bId ?? ''} onChange={(e) => { setB(Number(e.target.value)); setA(null) }}>
+                  {decks.map((f) => <option key={f.id} value={f.id}>{f.filename}</option>)}
                 </Select>
               </FormField>
+              {base === 'other' && <div className="sm:col-span-2"><SessionPicker exclude={session.id} value={other} onChange={(v) => { setOther(v); setA(null) }} placeholder="견줄 세션…" /></div>}
+              {baseId && baseDecks.length > 0 && (
+                <FormField label="기준 덱">
+                  <Select value={aId ?? q.data?.a.file_id ?? ''} onChange={(e) => setA(Number(e.target.value) || null)}>
+                    {aId === null && !q.data && <option value="">주 덱</option>}
+                    {baseDecks.map((f) => <option key={f.id} value={f.id}>{f.filename}</option>)}
+                  </Select>
+                </FormField>
+              )}
+              {base !== 'here' && far.data && <div className="text-xs self-end pb-2 truncate"><Link to={`/sessions/${far.data.id}`} className="text-primary hover:underline">{far.data.name}</Link></div>}
             </div>
-
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="text-xs text-muted border-b border-border">
-                  <th className="text-left font-medium py-1.5">항목</th>
-                  <th className="text-right font-medium py-1.5">A</th>
-                  <th className="text-right font-medium py-1.5">B</th>
-                  <th className="text-right font-medium py-1.5 w-28">Δ (B−A)</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {rows.map((r) => {
-                  const fa = show(r.a, r.fmt)
-                  const fb = show(r.b, r.fmt)
-                  const delta = r.a !== null && r.b !== null ? r.b - r.a : null
-                  // Treat as equal when the *displayed* (rounded) values match, so
-                  // we never show a colored Δ while the A and B columns look identical.
-                  const eq = delta === null || fa === fb
-                  const dColor = eq ? 'text-muted' : delta! > 0 ? 'text-success' : 'text-danger'
-                  const dMag = delta === null ? '' : r.fmt ? r.fmt(Math.abs(delta)) : Math.abs(delta).toLocaleString()
-                  return (
-                    <tr key={r.label}>
-                      <td className="py-1.5 text-muted">{r.label}</td>
-                      <td className="py-1.5 text-right mono">{fa}</td>
-                      <td className="py-1.5 text-right mono">{fb}</td>
-                      <td className={`py-1.5 text-right mono ${dColor}`}>
-                        {eq ? DASH : `${delta! > 0 ? '+' : '−'}${dMag}`}
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
+            {!ready && <div className="text-xs text-muted">{base === 'other' ? '견줄 세션을 고르십시오.' : '견줄 덱이 하나 더 있어야 합니다.'}</div>}
+            {q.isLoading && <Spinner />}
+            {q.isError && <QueryError error={q.error} onRetry={() => q.refetch()} what="덱을 견주지 못했습니다" />}
+            {q.data && <Result r={q.data} />}
           </>
         )}
       </CardBody>

@@ -1,0 +1,92 @@
+// 「덱 비교」 와 부품 앱의 출처 칸 시험 — 계보가 있으면 원본을 서버가 찾게 비워 보내고, 다른 덱을 고르면 그 번호를 보내며, 점검 줄 · 파트 · 접촉을 보인다
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import type { DeckCompareResult, SessionDetail, SessionFile } from '@/shared/api/types'
+
+const compare = vi.fn()
+const get = vi.fn()
+const list = vi.fn()
+const lineage = vi.fn()
+vi.mock('@/shared/api/endpoints', () => ({
+  deckCompare: (...a: unknown[]) => compare(...a),
+  getSession: (...a: unknown[]) => get(...a),
+  listSessions: (...a: unknown[]) => list(...a),
+  sessionLineage: (...a: unknown[]) => lineage(...a),
+}))
+const { ComparePanel } = await import('./ComparePanel')
+const { RevisionFollowPanel } = await import('./RevisionFollowPanel')
+
+afterEach(() => { cleanup(); [compare, get, list, lineage].forEach((f) => f.mockReset()) })
+
+const file = (id: number, filename: string, meta: object = { elements: 10, nodes: 20 }) => ({ id, filename, kind: 'input', size_bytes: 1, meta }) as unknown as SessionFile
+const sess = (over: object) => ({ id: 'NEW', name: '돌려받은 덱', updated_at: 't', files: [], ...over }) as unknown as SessionDetail
+const part = (pid: number, title: string, mass: number | null) => ({ pid, title, type: 'solid', elements: 8, thickness: null, mass, material: 'MAT_ELASTIC' })
+const RESULT: DeckCompareResult = {
+  a: { session_id: 'SRC', session_name: '원본', file_id: 1, filename: 'phone.k' }, b: { session_id: 'NEW', session_name: '새', file_id: 5, filename: 'phone.k' },
+  verdict: 'check', summary: '파트 2 → 3개.',
+  totals: { nodes: [100, 120], elements: [50, 64], parts: [2, 3], contacts: [1, 1], mass: [2e-5, 2.4e-5], mass_unknown: [0, 1], size: [[70, 150, 8], [70, 150, 8]] },
+  replaced: { mass: [1e-5, 1.4e-5], mass_unknown: [[], []], box: null, center_shift: 0 },
+  parts: { same: 1, removed: { total: 1, items: [part(2, 'BATTERY', 1e-5)] }, added: { total: 40, items: [part(1001, 'CELL', null)] },
+           changed: { total: 1, items: [{ pid: 7, title: 'LID', changes: { thickness: [0.1, 0.2], bbox: [[], []] } }] } },
+  contacts: { same: 0, removed: { total: 0, items: [] }, added: { total: 0, items: [] },
+              changed: { total: 1, items: [{ id: 3, type: 'TIED', title: 'TAPE', follows: true, slave: { removed: [2], removed_total: 1, added: [1001], added_total: 1 } }] } },
+  checks: [{ level: 'warn', code: 'mass_shift', message: '질량이 1.4 배가 됐습니다.', pids: [1001] }, { level: 'info', code: 'part_alone', message: '접촉이 없습니다.' }],
+}
+const wrap = (el: React.ReactNode) => render(<MemoryRouter><QueryClientProvider client={new QueryClient()}>{el}</QueryClientProvider></MemoryRouter>)
+
+describe('덱 비교', () => {
+  it('계보가 있으면 원본을 비워 보내고, 결과의 점검 줄 · 파트 · 접촉을 보인다', async () => {
+    compare.mockResolvedValue(RESULT)
+    get.mockResolvedValue(sess({ id: 'SRC', name: '원본', files: [file(1, 'phone.k'), file(2, 'other.k')] }))
+    const files = [file(5, 'phone.k')]
+    wrap(<ComparePanel files={files} session={sess({ files, derived_from: { session_id: 'SRC', at: '', kind: 'app', app: 'BatteryForge' }, main_deck: { file_id: 5, filename: 'phone.k', parts: 3, elements: 64 } })} />)
+    await screen.findByText('확인할 것 있음')
+    expect(compare.mock.calls[0][0]).toEqual({ a: undefined, b: { session_id: 'NEW', file_id: 5 } })
+    const text = document.body.textContent!
+    for (const s of ['질량이 1.4 배가 됐습니다.', '없어진 파트 1개', '새로 생긴 파트 40개', '나머지 39개는 줄였습니다.', '두께 0.1 → 0.2 · 자리가 바뀜',
+                     '바꾼 파트를 따라감', 'slave − 2 + 1001', '+14', '바꾼 자리의 질량']) expect(text).toContain(s)
+    // 기준 덱을 사람이 고르면 그 세션 · 파일을 적어 보낸다
+    fireEvent.change(await screen.findByLabelText('기준 덱'), { target: { value: '2' } })
+    await waitFor(() => expect(compare).toHaveBeenLastCalledWith({ a: { session_id: 'SRC', file_id: 2 }, b: { session_id: 'NEW', file_id: 5 } }))
+  })
+
+  it('계보가 없고 덱이 둘이면 주 덱을 기준으로 나중 덱을 견준다. 인클루드는 처음에 고르지 않는다', async () => {
+    compare.mockResolvedValue({ ...RESULT, totals: null, replaced: null, parts: null, contacts: null, verdict: 'broken', summary: '못 견줌' })
+    const files = [file(1, 'main.k', { elements: 10, includes: ['mesh/body.k'] }), file(2, 'out.k'), file(3, 'mesh/body.k'), file(4, 'note.txt', {})]
+    wrap(<ComparePanel files={files} session={sess({ files, main_deck: { file_id: 1, filename: 'main.k', parts: 1, elements: 10 } })} />)
+    await screen.findByText('덱이 깨졌습니다')
+    expect(compare.mock.calls[0][0]).toEqual({ a: { session_id: 'NEW', file_id: 1 }, b: { session_id: 'NEW', file_id: 2 } })
+    expect((screen.getByLabelText('대상(이 세션의 덱)') as HTMLSelectElement).options.length).toBe(3)
+  })
+
+  it('덱이 하나뿐이면 다른 세션을 고르게 하고, 고르기 전에는 묻지 않는다', async () => {
+    list.mockResolvedValue({ items: [sess({ id: 'X', name: '옆 세션' })], total: 1, truncated: false, limit: 50, offset: 0 })
+    get.mockResolvedValue(sess({ id: 'X', name: '옆 세션', files: [file(9, 'x.k')] }))
+    compare.mockResolvedValue(RESULT)
+    const files = [file(5, 'phone.k')]
+    wrap(<ComparePanel files={files} session={sess({ files })} />)
+    fireEvent.change(await screen.findByLabelText('세션 고르기'), { target: { value: 'X' } })
+    await waitFor(() => expect(compare).toHaveBeenCalledWith({ a: { session_id: 'X' }, b: { session_id: 'NEW', file_id: 5 } }))
+    cleanup()
+    wrap(<ComparePanel files={[file(8, 'note.txt', {})]} session={sess({})} />)
+    expect(document.body.textContent).toContain('견줄 덱이 없습니다')
+  })
+})
+
+describe('부품 앱의 출처', () => {
+  it('앱 · 항목 · 판 · 주소 · 바뀐 점을 보이고 이월의 칸은 보이지 않는다', async () => {
+    const d = { session_id: 'SRC', at: '2026-12-24T10:00:00Z', kind: 'app', app: 'BatteryForge', item: 'pouch-4000', revision: 'r3' }
+    lineage.mockResolvedValue({ derived_from: d, head_session_id: null, job: null, ancestors: [], children_total: 1, summary: null,
+      children: { items: [{ session_id: 'C', name: '자식', plan_key: null, state: null, kind: 'app', app: 'ThermalForge', item: 'vc', revision: 'r1' }], total: 1, next_cursor: null } })
+    wrap(<RevisionFollowPanel readOnly session={sess({ derived_from: { ...d, actor: 'ai', url: '/apps/battery/i/3', notes: ['셀을 갈음'] } })} />)
+    const a = await screen.findByRole('link', { name: '앱에서 보기' })
+    expect(a.getAttribute('href')).toBe('/apps/battery/i/3')
+    expect(await screen.findByText('자식')).toBeTruthy()
+    const text = document.body.textContent!
+    for (const s of ['BatteryForge', 'pouch-4000 · r3', 'AI가 보냄', '셀을 갈음', 'ThermalForge · vc · r1']) expect(text).toContain(s)
+    expect(text).not.toContain('새 판 과제')
+    expect(text).not.toContain('계획')
+  })
+})
