@@ -137,6 +137,94 @@ async def test_density_units_do_not_overlap(rho, unit):
     assert density_unit(rho)[0] == unit
 
 
+# ── 적대적 검토(12-24)에서 나온 것 ───────────────────────────────────────────────────────────────────────────────
+async def test_elements_without_their_nodes_break_the_deck():
+    good, bad = meta(PARTS, CONTACTS, valid=True), swapped(valid=False, mesh_errors={"count": 24, "top": ["요소 900 → 절점 77"]})
+    r = compare(good, bad)
+    assert r["verdict"] == "broken" and codes(r, "error") == ["mesh_invalid"] and "요소 900 → 절점 77" in r["checks"][0]["message"]
+    assert codes(compare(good, swapped(valid=False)), "error") == ["mesh_invalid"]                    # 수를 남기기 전에 잰 파일
+    assert "mesh_invalid" not in codes(compare(good, swapped(valid=False, info_error="timeout")))      # 점검을 끝내지 못한 것은 걸린 것이 아니다
+    assert "mesh_invalid" not in codes(compare(good, bad, missing_b=["cell.k"]), "error")              # 절점이 빠진 파일에 있을 수 있다
+    old = meta(PARTS, CONTACTS, valid=False, mesh_errors={"count": 24, "top": []})
+    assert codes(compare(old, bad), "info").count("mesh_invalid") == 1 and compare(old, bad)["verdict"] == "ok"
+
+
+@pytest.mark.parametrize("slave, warns", [({2}, True), ({2, 101}, False)])
+async def test_a_new_part_left_out_of_a_shared_tie_is_said(slave, warns):
+    """묶는 접촉의 세트에 다른 파트가 남아 있으면 접촉 수는 줄지 않는다 — 상대로 본다."""
+    a = meta(PARTS, [(1, SELF, "all", {1, 2, 10}, set()), (2, TIE, "glue", {2, 10}, {1})])
+    r = compare(a, swapped(contacts=[(1, SELF, "all", {1, 2, 101, 102}, set()), (2, TIE, "glue", slave, {1})]))
+    assert ("contact_lost" in codes(r, "warn")) is warns, r["checks"]
+
+
+async def test_replacing_two_tied_parts_with_one_is_not_a_lost_tie():
+    two = {**PARTS, 11: ("cell 2", CELL, 2.6e-9, 1500, 1e-6)}
+    a = meta(two, [(1, SELF, "all", {1, 2, 10, 11}, set()), (2, TIE, "x", {10}, {1}), (3, TIE, "y", {11}, {1})])
+    b = swapped(new=(101,), mass=2.6e-5, contacts=[(1, SELF, "all", {1, 2, 101}, set()), (2, TIE, "x", {101}, {1})])
+    assert not codes(compare(a, b), "warn"), compare(a, b)["checks"]
+
+
+async def test_a_part_that_kept_its_pid_is_checked_for_place_and_mass():
+    a = meta(PARTS, CONTACTS)
+    keep = lambda box=CELL, mass=2.5e-5, extra=None: meta({**PARTS, 10: ("cell", box, 2.6e-9, 1500, mass), **(extra or {})}, CONTACTS)
+    r = compare(a, keep(((20000, 20000, 2000), (60000, 80000, 6000)), 2.5e4))
+    assert codes(r, "warn") == ["mass_shift", "out_of_place"] and r["replaced"]["kept"] == [10] and r["replaced"]["mass"] == [2.5e-5, 2.5e4]
+    r = compare(a, keep(((61, 20, 2), (89, 80, 6))))                                                    # 원본 안에서 옮겨짐
+    assert codes(r, "warn") == ["out_of_place"] and "10(cell)" in r["checks"][0]["message"]
+    r = compare(a, keep(mass=2.5e-6, extra={101: ("jelly roll", CELL, 2.4e-9, 900, 2.2e-5)}))             # 껍데기만 남기고 속을 새로 넣음
+    assert "mass_shift" not in codes(r) and r["replaced"]["mass"] == [2.5e-5, pytest.approx(2.45e-5)]
+
+
+async def test_a_sum_with_unknown_parts_is_only_a_lower_bound():
+    a = swapped()
+    a["modelmeta"]["parts"][-1]["mass"] = None
+    assert "mass_shift" not in codes(compare(a, meta(PARTS, CONTACTS)))                                  # 1.2e-5 + ? → 2.5e-5
+
+
+async def test_an_inserted_contact_does_not_shift_the_pairs():
+    parts = {i: (f"p{i}", ((i, 0, 0), (i + 1, 1, 1)), 1e-9, 100.0, 1e-9) for i in range(1, 9)}
+    a = meta(parts, [(1, TIE, "", {1}, {2}), (2, TIE, "", {3}, {4}), (3, TIE, "", {5}, {6})])
+    b = meta(parts, [(1, TIE, "", {7}, {8}), (2, TIE, "", {1}, {2}), (3, TIE, "", {3}, {4}), (4, TIE, "", {5}, {6})])
+    for m in (a, b):                                                                                    # `_ID` 가 없는 접촉은 표에 번호가 없다
+        for c in m["modelmeta"]["connectivity"]["single_surface"]:
+            c["cid"] = None
+    r = compare(a, b)["contacts"]
+    assert r["same"] == 3 and r["changed"]["total"] == 0 and [c["slave"] for c in r["added"]["items"]] == [[7]]
+
+
+async def test_parts_of_beams_are_named():
+    a, b = meta(PARTS, CONTACTS, cards=(50, 51)), meta(PARTS, CONTACTS, cards=(51, 60, 61))
+    for m, beams in ((a, (50, 51)), (b, (51, 60))):
+        for p in m["modelmeta"]["modeling_recipe"]["parts"]:
+            p["deck"]["section"] = "beam" if p["pid"] in beams else "solid"
+    r = compare(a, b)
+    assert r["verdict"] == "ok" and [(c["code"], c["pids"]) for c in r["checks"]] == [("line_part", [50]), ("line_part", [60]), ("empty_part", [61])]
+
+
+async def test_values_the_older_reader_left_blank_are_not_changes():
+    old, new = meta(PARTS, CONTACTS), meta(PARTS, CONTACTS)
+    old["modelmeta"]["parts"][0].update(n_node=None, mass=None)
+    r = compare(old, new)
+    assert r["parts"]["changed"]["items"][0]["changes"] == {"nodes": [None, 27], "mass": [None, 5.4e-5]}
+    new["modelmeta"]["modeling_recipe"]["source"] = {"deck_by": "dynaforge@9"}
+    assert compare(old, new)["parts"]["changed"]["total"] == 0
+
+
+async def test_the_small_wordings():
+    big = lambda n: {**(m := meta(PARTS, CONTACTS)), "modelmeta": {**m["modelmeta"], "parts": [{**p, "n_elems": n} for p in m["modelmeta"]["parts"]]}}
+    assert compare(big(1_000_000), big(1_000_009))["parts"]["changed"]["total"] == 3                      # 수는 어림하지 않는다
+    r = compare(meta(PARTS, CONTACTS), swapped(ref_dangling={"count": 0, "grade": "certain", "damaged": 2, "top": []}))
+    assert "망가진 카드가 0건에서 2건으로 늘었습니다" in r["checks"][0]["message"] and "없는 것을" not in r["checks"][0]["message"]
+    r = compare(meta(PARTS, CONTACTS), {"modelmeta": {"error": "=====\n KooRemapper 1.8\n" + "x" * 400 + "\n[ERROR] read failed: 줄 7\n"}})
+    assert r["checks"][0]["message"].endswith("[ERROR] read failed: 줄 7")
+    b = swapped()
+    b["modelmeta"]["parts"][-1].update(mass=None, mass_reason="부피가 0 이다")
+    assert any("부피가 0 이다" in c["message"] for c in compare(meta(PARTS, CONTACTS), b)["checks"])
+    many = [(i, TIE, f"t{i}", {10}, {1}) for i in range(1, 41)]
+    r = compare(meta(PARTS, many), swapped(contacts=many))
+    assert codes(r).count("contact_side_empty") == 6 and "35개 더" in r["checks"][5]["message"]
+
+
 # ── REST ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 def brick(pid, box, first) -> tuple[str, str]:
     (x0, y0, z0), (x1, y1, z1) = box
@@ -293,3 +381,88 @@ async def test_an_apply_job_run_by_hand_does_not_move_an_app_session(db):
     from types import SimpleNamespace
     from app.modules.sessions import derive as D
     assert await D.apply_job(None, SimpleNamespace(id="x", derived_from={"kind": "app", "session_id": "y"})) is None
+
+
+async def test_an_include_the_reader_could_not_open_is_missing(db):
+    """이름의 끝만 같은 파일은 덱이 부르는 파일이 아니다 — 폴더가 다르거나, 올릴 때 이름이 바뀐(공백 · 한글 → _) 파일."""
+    u = await make_user(db, "G1")
+    try:
+        async with client() as c:
+            src = await new(c, u, "phone")
+            await up(c, u, src["id"], ("phone.k", deck(ONE)))
+            cell = deck({101: ONE[10]})
+            for name, sent in (("parts/cell.k", "cell.k"), ("my cell.k", "my cell.k"), ("셀.k", "셀.k")):
+                ret = await new(c, u, "back", derived_from={"session_id": src["id"], "app": "A"})
+                await up(c, u, ret["id"], ("phone.k", deck({1: ONE[1]}, include=[name])), (sent, cell))
+                inc = (await c.get(f"/api/v1/sessions/{ret['id']}/includes", headers=auth(u))).json()["data"]
+                assert not inc["ok"] and len(inc["missing_by_file"]["phone.k"]["missing"]) == 1, (name, inc)
+                r = (await c.post("/api/v1/deck-compare", json={"b": {"session_id": ret["id"]}}, headers=auth(u))).json()["data"]
+                assert r["verdict"] == "broken" and [k["code"] for k in r["checks"] if k["level"] == "error"] == ["include_missing"], (name, r["checks"])
+                assert ("영문과 숫자" in r["checks"][0]["message"]) is (name != "parts/cell.k")
+            # 여러 겹 — 안쪽 파일이 바깥 폴더의 파일을 불러도, 주 덱이 다 읽었으면 빠진 것이 없다
+            ret = await new(c, u, "nested", derived_from={"session_id": src["id"], "app": "A"})
+            await up(c, u, ret["id"], ("phone.k", deck({1: ONE[1]}, include=["parts/mid.k"])), ("parts/mid.k", b"*KEYWORD\n*INCLUDE\nleaf.k\n*END\n"), ("leaf.k", cell))
+            d = (await c.get(f"/api/v1/sessions/{ret['id']}", headers=auth(u))).json()["data"]
+            main = next(f for f in d["files"] if f["filename"] == "phone.k")["meta"]
+            inc = (await c.get(f"/api/v1/sessions/{ret['id']}/includes", headers=auth(u))).json()["data"]
+            assert inc["ok"] is (main["parts"] == 2), (main["parts"], main["modelmeta"]["include_closure"], inc)
+            # 같은 이름을 두 파일이 불러도 한 번만 센다
+            ret = await new(c, u, "twice", derived_from={"session_id": src["id"], "app": "A"})
+            await up(c, u, ret["id"], ("phone.k", deck({1: ONE[1]}, include=["mid.k"])), ("mid.k", b"*KEYWORD\n*INCLUDE\nleaf.k\n*END\n"))
+            r = (await c.post("/api/v1/deck-compare", json={"b": {"session_id": ret["id"]}}, headers=auth(u))).json()["data"]
+            assert "파일 1개를" in r["checks"][0]["message"] and r["checks"][0]["message"].count("leaf.k") == 1
+    finally:
+        await drop(u)
+
+
+async def test_elements_whose_nodes_were_not_moved_break_the_returned_deck(db):
+    u = await make_user(db, "G1")
+    try:
+        async with client() as c:
+            src = await new(c, u, "phone")
+            await up(c, u, src["id"], ("phone.k", deck(ONE)))
+            body = deck({1: ONE[1], 101: ONE[10]}).decode().splitlines(keepends=True)
+            ret = await new(c, u, "back", derived_from={"session_id": src["id"], "app": "A"})
+            await up(c, u, ret["id"], ("phone.k", "".join(x for x in body if not (x.startswith("   10104") and "." in x)).encode()))
+            r = (await c.post("/api/v1/deck-compare", json={"b": {"session_id": ret["id"]}}, headers=auth(u))).json()["data"]
+            assert r["verdict"] == "broken" and "mesh_invalid" in [k["code"] for k in r["checks"]], r["checks"]
+            assert "요소 10101 → 절점 10104" in r["checks"][0]["message"]
+    finally:
+        await drop(u)
+
+
+async def test_the_source_deck_that_changed_after_it_was_taken_is_still_the_source(db):
+    """가져간 뒤 주 덱이 바뀌면 sha256 이 맞는 것은 안 바뀐 인클루드뿐이다 — 그 조각을 원본으로 고르지 않는다."""
+    u = await make_user(db, "G1")
+    try:
+        async with client() as c:
+            src = await new(c, u, "phone")
+            took = await up(c, u, src["id"], ("phone.k", deck({1: ONE[1]}, include=["battery.k"])), ("battery.k", deck({10: ONE[10]})))
+            files = [{"filename": n, "sha256": f["sha256"]} for n, f in took.items()]
+            ret = await new(c, u, "back", derived_from={"session_id": src["id"], "app": "A", "files": files})
+            await up(c, u, ret["id"], ("phone.k", deck({1: ONE[1]}, include=["battery.k"])), ("battery.k", deck({101: ONE[10]})))
+            await c.patch(f"/api/v1/sessions/{src['id']}/parts/1", json={"file_id": took["phone.k"]["id"], "title": "renamed"}, headers=auth(u))
+            r = (await c.post("/api/v1/deck-compare", json={"b": {"session_id": ret["id"]}}, headers=auth(u))).json()["data"]
+            assert r["a"]["filename"] == "phone.k" and r["totals"]["parts"] == [2, 2] and [k["code"] for k in r["checks"] if k["level"] == "warn"] == ["source_changed"]
+    finally:
+        await drop(u)
+
+
+async def test_a_returned_session_is_not_opened_wider_than_its_source(db):
+    u, mate = await make_user(db, "G1"), await make_user(db, "G1")
+    try:
+        async with client() as c:
+            made = {}
+            for level in ("private", "team", "department", "company"):
+                src = await new(c, u, level, visibility=level)
+                made[level] = await new(c, u, "back", derived_from={"session_id": src["id"], "app": "A"})
+            assert {k: v["visibility"] for k, v in made.items()} == {"private": "private", "team": "team", "department": "department", "company": "department"}
+            assert (await c.get(f"/api/v1/sessions/{made['private']['id']}", headers=auth(mate))).status_code == 404
+            src = await new(c, u, "s", visibility="private")
+            assert (await new(c, u, "back", visibility="department", derived_from={"session_id": src["id"], "app": "A"}))["visibility"] == "department"   # 적으면 적은 대로
+            for bad in ({"app": "  "}, {"app": "A\u0000"}, {"session_id": "a\u0000b"}, {"notes": ["x\u0000"]}, {"files": [{"filename": "a\u0000.k", "sha256": "0" * 64}]}):
+                r = await c.post("/api/v1/sessions", json={"name": "x", "derived_from": {"session_id": src["id"], "app": "A", **bad}}, headers=auth(u))
+                assert r.status_code == 422, bad
+            assert (await c.post("/api/v1/deck-compare", json={"b": {"session_id": "a\u0000b"}}, headers=auth(u))).status_code == 422
+    finally:
+        await drop(u, mate)

@@ -42,6 +42,11 @@ def _parse_info_stdout(text: str) -> dict:
     if m := _RE_SIZE.search(text):
         out["size"] = [float(m.group(i)) for i in (1, 2, 3)]
     out["valid"] = "[OK] Mesh is valid" in text
+    if (at := text.find("Mesh has validation errors:")) >= 0:
+        # 없는 절점을 가리키는 요소 — 수와 앞의 몇 줄(덱 비교가 원본보다 늘었는지 본다)
+        lines = re.findall(r"^  - (.+)$", text[at:], re.M)
+        out["mesh_errors"] = {"count": len(lines), "top": [re.sub(r"^Element (\d+) references non-existent node (-?\d+)$", r"요소 \1 → 절점 \2", x)[:200]
+                                                          for x in lines[:3]]}
     if ref := _parse_ref_dangling(text):
         out["ref_dangling"] = ref
     return out

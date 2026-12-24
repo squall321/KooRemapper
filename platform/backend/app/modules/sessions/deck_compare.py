@@ -1,12 +1,13 @@
 # 두 덱의 차이와 점검 줄 — 올릴 때 잰 메타(파트 표 · 접촉)만 읽어 파트 · 접촉 · 질량 · 자리 · 단위를 견준다
 """부품 앱(배터리 · FPCB · 방열 …)이 돌려준 덱을 원본과 견준다(계획 docs/01-plan/features/forge-roundtrip-1224.plan.md).
 
-덱을 다시 열지 않는다 — 업로드 때 `kfile_inspect` 가 남긴 meta 만 본다. 값은 덱 단위 그대로다. 파트는 PID 로, 접촉은 번호 · 형 · 제목으로 짝짓고
-번호가 밀린 접촉(`_ID` 없는 접촉은 덱 차례가 번호다)은 형과 두 덱에 다 있는 파트의 겹침으로 짝짓는다.
+덱을 다시 열지 않는다 — 업로드 때 `kfile_inspect` 가 남긴 meta 만 본다. 값은 덱 단위 그대로다. 파트는 PID 로 짝짓는다. 접촉은 `_ID` 로 적은
+번호나 제목으로 짝짓고, 둘 다 없는 접촉(덱 차례가 번호라 하나 끼면 다 밀린다)은 형과 두 덱에 다 있는 파트의 겹침으로 짝짓는다.
 """
 from __future__ import annotations
 
 import math
+import re
 
 LIMIT = 30                 # 목록마다 싣는 줄(기본)
 LIMIT_MAX = 200
@@ -19,6 +20,8 @@ SOUND_MAX = 3.0e4          # 재질의 음속 상한(m/s) — 흑연 시트의 �
 DENSITY_UNITS = ((2e-11, "ton/mm³", 1e-3), (2.5e-8, "kg/mm³", 1.0), (2.5e-5, "g/mm³", 1.0), (2.5e-2, "g/cm³", None),
                  (25.0, "kg/m³", 1.0), (2.5e4, None, None))
 LEVELS = ("error", "warn", "info")
+LINES_MAX = 5              # 같은 점검을 접촉마다 말할 때의 줄 수
+LINE_SECTIONS = ("beam", "discrete", "seatbelt")      # 파트 표(솔리드 · 셸)에 들지 않는 요소의 섹션
 
 
 def _num(v) -> float | None:
@@ -26,6 +29,8 @@ def _num(v) -> float | None:
 
 
 def _same(x, y) -> bool:
+    if isinstance(x, int) and isinstance(y, int):
+        return x == y
     if isinstance(x, (int, float)) and isinstance(y, (int, float)):
         return math.isclose(x, y, rel_tol=REL_TOL, abs_tol=1e-30)
     return x == y
@@ -51,6 +56,8 @@ class Deck:
         recipe = self.mm.get("modeling_recipe")
         self.recipe = recipe if isinstance(recipe, dict) and isinstance(recipe.get("parts"), list) else None
         self.cards = {int(p["pid"]) for p in self.recipe["parts"]} if self.recipe else set(self.parts)
+        self.lines = {int(p["pid"]) for p in self.recipe["parts"] if (p.get("deck") or {}).get("section") in LINE_SECTIONS} if self.recipe else set()
+        self.measured_by = ((self.recipe or {}).get("source") or {}).get("deck_by")
         self.contacts = self._contacts() if self.recipe else None
         self.joined = {int(p["pid"]) for p in self.recipe["parts"]
                        if (p.get("deck") or {}).get("contacts") or (p.get("deck") or {}).get("connections")} if self.recipe else set()
@@ -65,17 +72,24 @@ class Deck:
         return bool(self.parts) and not self.mm.get("error")
 
     def why_not(self) -> str:
-        return str(self.mm.get("error") or self.meta.get("info_error") or "파트가 있는 K파일이 아닙니다")[:300]
+        lines = [x.strip() for x in str(self.mm.get("error") or self.meta.get("info_error") or "파트가 있는 K파일이 아닙니다").splitlines() if x.strip()]
+        return " ".join([x for x in lines if "[ERROR]" in x][-2:] or lines[-2:])[-300:]
+
+    @property
+    def mesh_errors(self) -> int:
+        """없는 절점을 가리키는 요소 따위 메시 점검(info)에 걸린 수 — 수를 남기기 전에 잰 파일은 걸렸으면 1."""
+        got = self.meta.get("mesh_errors")
+        return int(got.get("count") or 0) if isinstance(got, dict) else int(self.meta.get("valid") is False and not self.meta.get("info_error"))
 
     def _contacts(self) -> list[dict]:
         conn = self.mm.get("connectivity") if isinstance(self.mm.get("connectivity"), dict) else {}
-        titles = {(c.get("cid"), c.get("type")): c.get("title") or ""
+        titles = {(c.get("cid"), c.get("type")): c.get("title") or ""          # `_ID` 가 없는 접촉은 cid 가 null 이라 여기 없다
                   for k in ("contact_edges", "single_surface") for c in conn.get(k) or [] if isinstance(c, dict)}
         out: dict[tuple, dict] = {}
         for p in self.recipe["parts"]:
             for c in (p.get("deck") or {}).get("contacts") or []:
                 key = (c.get("id"), c.get("type"))
-                row = out.setdefault(key, {"id": key[0], "type": key[1], "title": titles.get(key, ""), "slave": set(), "master": set()})
+                row = out.setdefault(key, {"id": key[0], "type": key[1], "title": titles.get(key, ""), "own_id": key in titles, "slave": set(), "master": set()})
                 if int(p["pid"]) in self.parts and c.get("side") in ("slave", "master"):       # 요소 없는 *PART 는 닿을 것이 없다
                     row[c["side"]].add(int(p["pid"]))
         return list(out.values())
@@ -94,7 +108,7 @@ def _part(p: dict) -> dict:
     lo, hi = p.get("bbox_min"), p.get("bbox_max")
     box = ([float(v) for v in lo], [float(v) for v in hi]) if isinstance(lo, list) and isinstance(hi, list) and len(lo) == len(hi) == 3 else None
     return {"pid": int(p["pid"]), "title": str(p.get("title") or ""), "type": p.get("elem_class"), "elements": p.get("n_elems"),
-            "nodes": p.get("n_node"), "thickness": _num(p.get("thickness")), "mass": _num(p.get("mass")),
+            "nodes": p.get("n_node"), "thickness": _num(p.get("thickness")), "mass": _num(p.get("mass")), "mass_why": p.get("mass_reason"),
             "material": (kf.get("keyword") or "").removeprefix("*").removesuffix("_TITLE") or None,
             "density": _num(kf.get("rho")) or None, "modulus": _num(kf.get("E")) or None, "bbox": box}
 
@@ -103,9 +117,10 @@ def _brief(p: dict) -> dict:
     return {k: p[k] for k in ("pid", "title", "type", "elements", "thickness", "mass", "material")}
 
 
-def _changes(x: dict, y: dict, slack: float) -> dict:
+def _changes(x: dict, y: dict, slack: float, same_reader: bool) -> dict:
+    """달라진 칸. 두 덱을 잰 판이 다르면 한쪽만 빈 칸은 세지 않는다 — 덱이 아니라 읽는 판이 달라진 것이다."""
     out = {k: [x[k], y[k]] for k in ("title", "type", "elements", "nodes", "thickness", "mass", "material", "density", "modulus")
-           if not _same(x[k], y[k])}
+           if not _same(x[k], y[k]) and (same_reader or (x[k] not in (None, "") and y[k] not in (None, "")))}
     if x["bbox"] and y["bbox"] and any(abs(p - q) > slack for a, b in zip(x["bbox"], y["bbox"]) for p, q in zip(a, b)):
         out["bbox"] = [x["bbox"], y["bbox"]]
     return out
@@ -127,15 +142,19 @@ def _cut(rows: list, limit: int) -> dict:
 
 
 def _pair(a: list[dict], b: list[dict], common: set[int]) -> list[tuple[dict | None, dict | None]]:
-    """접촉 짝 — 번호 · 형 · 제목이 같은 것, 번호 · 형, 그리고 형이 같고 두 덱에 다 있는 파트가 절반 넘게 겹치는 것."""
+    """접촉 짝 — 덱이 적은 번호와 제목, 제목, 형이 같고 두 덱에 다 있는 파트가 절반 넘게 겹치는 것(비기면 번호가 같은 것), 끝으로 번호."""
     left, right, pairs = list(a), list(b), []
-    for key in (lambda c: (c["id"], c["type"], c["title"]), lambda c: (c["title"] or None, c["type"]), lambda c: (c["id"], c["type"])):
+
+    def by(key) -> None:
         index: dict = {}
         for c in right:
             index.setdefault(key(c), []).append(c)
+        count: dict = {}
+        for c in left:
+            count[key(c)] = count.get(key(c), 0) + 1
         for c in list(left):
             k = key(c)
-            if k[0] is not None and len(index.get(k, ())) == 1 and sum(key(x) == k for x in left) == 1:
+            if k is not None and len(index.get(k, ())) == 1 and count[k] == 1:
                 pairs.append((c, index[k][0]))
                 left.remove(c)
                 right.remove(index.pop(k)[0])
@@ -143,15 +162,33 @@ def _pair(a: list[dict], b: list[dict], common: set[int]) -> list[tuple[dict | N
     def overlap(x, y) -> float:
         x, y = ({(s, i) for s in ("slave", "master") for i in c[s] & common} for c in (x, y))
         return len(x & y) / len(x | y) if x | y else 0.0
-    scored = sorted(((overlap(x, y), i, j) for i, x in enumerate(left) for j, y in enumerate(right) if x["type"] == y["type"]), key=lambda t: (-t[0], t[1], t[2]))
+    by(lambda c: (c["id"], c["type"], c["title"]) if c["own_id"] else None)
+    by(lambda c: (c["title"], c["type"]) if c["title"] else None)
+    scored = sorted(((-overlap(x, y), x["id"] != y["id"], i, j) for i, x in enumerate(left) for j, y in enumerate(right) if x["type"] == y["type"]))
     ui, uj = set(), set()
-    for s, i, j in scored:
-        if s >= 0.5 and i not in ui and j not in uj:
+    for s, _, i, j in scored:
+        if s <= -0.5 and i not in ui and j not in uj:
             pairs.append((left[i], right[j]))
             ui.add(i)
             uj.add(j)
-    pairs += [(c, None) for i, c in enumerate(left) if i not in ui] + [(None, c) for j, c in enumerate(right) if j not in uj]
-    return pairs
+    left, right = [c for i, c in enumerate(left) if i not in ui], [c for j, c in enumerate(right) if j not in uj]
+    by(lambda c: (c["id"], c["type"]))
+    return pairs + [(c, None) for c in left] + [(None, c) for c in right]
+
+
+def _tie_partners(d: Deck, bit: dict[int, int]) -> dict[int, int]:
+    """파트 → 묶는 접촉(tied)으로 이어진 상대 파트들(비트 묶음)."""
+    mask = lambda pids: sum(1 << bit[i] for i in pids)
+    out: dict[int, int] = {}
+    for c in d.contacts:
+        if "TIED" not in str(c["type"]) and "TIEBREAK" not in str(c["type"]):
+            continue
+        sides = (c["slave"], c["master"]) if c["master"] else (c["slave"], c["slave"])
+        for own, other in (sides, sides[::-1]):
+            m = mask(other)
+            for i in own:
+                out[i] = out.get(i, 0) | (m & ~(1 << bit[i]))
+    return out
 
 
 def _contact_name(c: dict) -> str:
@@ -174,9 +211,12 @@ def compare(meta_a: dict | None, meta_b: dict | None, *, missing_a: list[str] | 
         checks.append({"level": level, "code": code, "message": message, **({"pids": _pids(pids)} if pids else {})})
 
     if missing_b:
-        say("error", "include_missing", f"새 덱이 부르는 파일 {len(missing_b)}개가 세션에 없습니다 — {', '.join(missing_b[:5])}. 같은 이름(하위 폴더까지)으로 올리십시오.")
+        odd = any(not re.fullmatch(r"[A-Za-z0-9._/\\-]+", n) for n in missing_b)
+        say("error", "include_missing", f"새 덱이 부르는 파일 {len(missing_b)}개를 세션에서 찾지 못했습니다 — {', '.join(missing_b[:5])}. "
+                                        "덱에 적힌 이름 그대로(하위 폴더까지) 올리십시오."
+                                        + (" 올릴 때 공백과 한글은 _ 로 바뀌므로, 덱이 부르는 이름과 파일 이름을 영문과 숫자로 바꾸십시오." if odd else ""))
     if missing_a:
-        say("warn", "include_missing", f"원본 덱이 부르는 파일 {len(missing_a)}개가 세션에 없어 원본의 값이 온전하지 않습니다 — {', '.join(missing_a[:5])}.")
+        say("warn", "include_missing", f"원본 덱이 부르는 파일 {len(missing_a)}개를 세션에서 찾지 못해 원본의 값이 온전하지 않습니다 — {', '.join(missing_a[:5])}.")
     if moved:
         say("warn", "source_changed", f"덱을 가져간 뒤 원본 세션의 파일 {len(moved)}개가 바뀌거나 없어졌습니다 — {', '.join(moved[:5])}. "
                                       "아래 차이에는 그 변경도 섞여 있습니다.")
@@ -198,25 +238,37 @@ def compare(meta_a: dict | None, meta_b: dict | None, *, missing_a: list[str] | 
     common, removed, added = pa & pb, pa - pb, pb - pa
     box_a, box_b = a.box(), b.box()
     diag = math.dist(*box_a) if box_a else 0.0
-    changed = {i: c for i in sorted(common) if (c := _changes(a.parts[i], b.parts[i], max(diag * REL_TOL, 1e-9)))}
+    same_reader = a.measured_by == b.measured_by
+    changed = {i: c for i in sorted(common) if (c := _changes(a.parts[i], b.parts[i], max(diag * REL_TOL, 1e-9), same_reader))}
     mass_a, unknown_a = a.mass()
     mass_b, unknown_b = b.mass()
 
-    # 바꿔 넣은 자리 — 없어진 파트들과 새 파트들
+    # 바꿔 넣은 자리 — 없어진 파트들과 새 파트들. PID 를 그대로 쓴 파트는 질량이 크게 달라졌을 때 두 쪽에 다 넣는다(껍데기만 남기고 속을 새로 넣은 꼴)
+    apart = lambda x, y: any(y[0][k] > x[1][k] + 1e-9 * diag or x[0][k] > y[1][k] + 1e-9 * diag for k in range(3))
+    off = lambda x, y: x > 0 and not 1 / MASS_FACTOR <= y / x <= MASS_FACTOR
+    kept = {i for i, c in changed.items() if "mass" in c and None not in c["mass"] and off(*c["mass"])}
     replaced = None
-    if removed and added:
-        (ma, ua), (mb, ub) = a.mass(removed), b.mass(added)
-        ba, bb = a.box(removed), b.box(added)
+    if (removed and added) or kept:
+        before, after = removed | kept, added | kept
+        (ma, ua), (mb, ub) = a.mass(before), b.mass(after)
+        ba, bb = a.box(before), b.box(after)
         shift = math.dist(*([(p + q) / 2 for p, q in zip(*x)] for x in (ba, bb))) if ba and bb else None
-        replaced = {"mass": [ma, mb], "mass_unknown": [_pids(ua), _pids(ub)], "box": [ba, bb], "center_shift": shift}
-        if ba and bb and any(bb[0][k] > ba[1][k] + 1e-9 * diag or ba[0][k] > bb[1][k] + 1e-9 * diag for k in range(3)):
-            say("warn", "out_of_place", f"새 파트들의 자리가 없어진 파트들의 자리와 겹치지 않습니다(중심이 {shift:.4g} 떨어짐). 좌표계를 확인하십시오.", added)
-        if ma > 0 and (mb > MASS_FACTOR * ma or (not ub and mb * MASS_FACTOR < ma)):
-            say("warn", "mass_shift", f"바꿔 넣은 자리의 질량이 {ma:.4g} 에서 {mb:.4g} 로 {mb / ma:.3g} 배가 됐습니다. 밀도와 두께를 확인하십시오.", added)
+        replaced = {"mass": [ma, mb], "mass_unknown": [_pids(ua), _pids(ub)], "box": [ba, bb], "center_shift": shift, "kept": _pids(kept)}
+        # 못 잰 파트가 있는 쪽의 합은 아래 끝일 뿐이다 — 그쪽이 더 컸을 수 있으면 말하지 않는다
+        if ma > 0 and ((not ua and mb > MASS_FACTOR * ma) or (not ub and mb * MASS_FACTOR < ma)):
+            say("warn", "mass_shift", f"바꿔 넣은 자리의 질량이 {ma:.4g} 에서 {mb:.4g} 로 {mb / ma:.3g} 배가 됐습니다. 밀도와 두께, 길이 단위를 확인하십시오.", after)
+        old, came = a.box(removed), b.box(added)
+        if old and came and apart(old, came):
+            say("warn", "out_of_place", "새 파트들의 자리가 없어진 파트들의 자리와 겹치지 않습니다"
+                                        f"(중심이 {math.dist(*([(p + q) / 2 for p, q in zip(*x)] for x in (old, came))):.4g} 떨어짐). 좌표계를 확인하십시오.", added)
+    placed = added | {i for i, c in changed.items() if "bbox" in c}
     if box_a:
-        far = [i for i in added if (p := b.parts[i]["bbox"]) and max(max(box_a[0][k] - p[0][k], p[1][k] - box_a[1][k]) for k in range(3)) > PLACE_TOL * diag]
+        far = {i for i in placed if (p := b.parts[i]["bbox"]) and max(max(box_a[0][k] - p[0][k], p[1][k] - box_a[1][k]) for k in range(3)) > PLACE_TOL * diag}
         if far:
-            say("warn", "out_of_place", f"새 파트가 원본 모델의 바깥으로 나갔습니다 — {_named(b, far)}. 좌표계와 길이 단위를 확인하십시오.", far)
+            say("warn", "out_of_place", f"원본 모델의 바깥으로 나간 파트가 있습니다 — {_named(b, far)}. 좌표계와 길이 단위를 확인하십시오.", far)
+        gone = {i for i in placed - added - far if apart(a.parts[i]["bbox"], b.parts[i]["bbox"])}
+        if gone:
+            say("warn", "out_of_place", f"원본에서 있던 자리를 벗어난 파트가 있습니다 — {_named(b, gone)}. 좌표계를 확인하십시오.", gone)
 
     # 재질의 단위 — 새 파트와 재질 값이 바뀐 파트만
     units = [u for p in a.parts.values() if p["density"] and (u := density_unit(p["density"])[0])]
@@ -246,17 +298,32 @@ def compare(meta_a: dict | None, meta_b: dict | None, *, missing_a: list[str] | 
     more = (b.mm.get("element_id_collisions") or 0, a.mm.get("element_id_collisions") or 0)
     if more[0] > more[1]:
         say("error", "element_collision", f"요소 번호가 겹쳐 {more[0]:,}개를 잃었습니다(원본 {more[1]:,}개). 새 부품의 요소 번호를 원본의 가장 큰 번호 위로 옮기십시오.")
+    ma, mb = a.mesh_errors, b.mesh_errors
+    if mb > ma and not missing_b:                                     # 인클루드가 빠졌으면 절점이 거기 있을 수 있고, 그 줄이 이미 있다
+        top = "; ".join((b.meta.get("mesh_errors") or {}).get("top") or [])
+        say("warn" if b.unread else "error", "mesh_invalid", "없는 절점을 가리키는 요소가 있습니다" + (f" — {top}" if top else "") + ". 새 부품의 절점을 빠짐없이 옮겼는지 확인하십시오.")
+    elif mb:
+        say("info", "mesh_invalid", "없는 절점을 가리키는 요소가 있습니다." + (" 원본에도 있던 것입니다." if ma else ""))
     ra, rb = ((d.meta.get("ref_dangling") or {}) for d in (a, b))
-    if (rb.get("count") or 0) + (rb.get("damaged") or 0) > (ra.get("count") or 0) + (ra.get("damaged") or 0):
+    rose = [f"{what} {ra.get(k) or 0}건에서 {rb.get(k) or 0}건으로" for k, what in (("count", "없는 것을 가리키는 카드가"), ("damaged", "망가진 카드가"))
+            if (rb.get(k) or 0) > (ra.get(k) or 0)]
+    if rose:
         top = "; ".join(f"{t.get('line')}행 {t.get('keyword')} {t.get('what')}" for t in (rb.get("top") or [])[:3])
-        say("error" if rb.get("grade") == "certain" else "warn", "ref_dangling",
-            f"없는 것을 가리키는 카드가 {ra.get('count') or 0}건에서 {rb.get('count') or 0}건으로 늘었습니다" + (f" — {top}" if top else "") + ".")
-    empty = (b.cards - pb) - (a.cards - pa)
+        say("error" if rb.get("grade") == "certain" else "warn", "ref_dangling", " · ".join(rose) + " 늘었습니다" + (f" — {top}" if top else "") + ".")
+    # 파트 표에 없는 *PART — 솔리드 · 셸 요소가 없다
+    bare_a, bare_b = a.cards - pa, b.cards - pb
+    names = lambda pids: " · ".join(map(str, sorted(pids)[:LINES_MAX])) + (f" 외 {len(pids) - LINES_MAX}개" if len(pids) > LINES_MAX else "")
+    for pids, text in (((bare_a - b.cards) & a.lines, "없어졌습니다"), ((bare_b - a.cards) & b.lines, "새로 생겼습니다")):
+        if pids:
+            say("info", "line_part", f"빔 · 스프링 · 안전띠 파트가 {text} — {names(pids)}. 이 비교는 솔리드와 셸만 재므로 그 요소의 값은 아래에 없습니다.", pids)
+    empty = bare_b - bare_a - b.lines
     if empty:
-        say("info", "empty_part", f"요소가 없는 *PART 가 남았습니다 — {' · '.join(map(str, _pids(empty)))}. 풀이에는 영향이 없습니다.", empty)
+        say("info", "empty_part", f"솔리드 · 셸 요소가 없는 *PART 가 있습니다 — {names(empty)}. 다른 요소도 쓰지 않으면 풀이에 영향이 없습니다.", empty)
     new_unknown = [i for i in unknown_b if i not in unknown_a]
     if new_unknown:
-        say("info", "mass_unknown", f"밀도를 읽지 못해 질량이 빈 파트가 있습니다 — {_named(b, new_unknown)}. 질량 합계는 잰 파트만의 값입니다.", new_unknown)
+        why = next((w for i in new_unknown if (w := b.parts[i]["mass_why"])), None)
+        say("info", "mass_unknown", f"질량을 셈하지 못한 파트가 있습니다 — {_named(b, new_unknown)}" + (f"(예: {why})" if why else "")
+                                    + ". 질량 합계는 잰 파트만의 값입니다.", new_unknown)
     oa, ob = a.mm.get("orphan_nodes") or 0, b.mm.get("orphan_nodes") or 0
     if ob > oa:
         say("info", "orphan_nodes", f"요소가 쓰지 않는 절점이 {oa:,}개에서 {ob:,}개로 늘었습니다.")
@@ -306,18 +373,26 @@ def _contacts(a: Deck, b: Deck, common, removed, added, say, limit) -> dict | No
             diff.append({"id": y["id"], "type": y["type"], "title": y["title"], "follows": follows, **sides})
         else:
             same += 1
-    for c, s in side_empty:
-        say("warn", "contact_side_empty", f"{_contact_name(c)}의 {s} 쪽에 요소 있는 파트가 하나도 없습니다. 원본에는 있었습니다. "
+    for c, s in side_empty[:LINES_MAX]:
+        say("warn", "contact_side_empty", f"{_contact_name(c)}의 {s} 쪽에 솔리드 · 셸 요소가 있는 파트가 하나도 없습니다. 원본에는 있었습니다. "
                                                 + ("따라가지 않은 인클루드 안에 있는지 보십시오." if b.unread else "세트나 파트 번호를 새 파트로 옮기십시오."))
+    if len(side_empty) > LINES_MAX:
+        say("warn", "contact_side_empty", f"한쪽이 빈 접촉이 그 밖에 {len(side_empty) - LINES_MAX}개 더 있습니다.")
     lost = [c for c in gone if all(not c[s] or c[s] & common for s in ("slave", "master"))]
-    for c in lost[:5]:
+    for c in lost[:LINES_MAX]:
         say("warn", "contact_lost", f"{_contact_name(c)}이 새 덱에 없습니다. 남아 있는 파트가 쓰던 접촉입니다 — {_named(a, (c['slave'] | c['master']) & common)}.",
             (c["slave"] | c["master"]) & common)
-    ties = lambda d: {i: sum(1 for c in d.contacts if "TIED" in str(c["type"]) or "TIEBREAK" in str(c["type"]) if i in c["slave"] | c["master"]) for i in common}
-    ta, tb = ties(a), ties(b)
-    loose = {i for i in common if tb[i] < ta[i]} - {i for c in lost for i in c["slave"] | c["master"]} - {i for c, _ in side_empty for i in c["slave"] | c["master"]}
+    if len(lost) > LINES_MAX:
+        say("warn", "contact_lost", f"남아 있는 파트가 쓰던 접촉이 그 밖에 {len(lost) - LINES_MAX}개 더 없어졌습니다.")
+    # 묶는 접촉의 상대 — 남은 파트끼리의 묶임이 풀렸거나, 없어진 파트와 묶여 있었는데 새 파트 어느 것과도 묶이지 않았다
+    bit = {i: k for k, i in enumerate(sorted(common | removed | added))}
+    ta, tb = _tie_partners(a, bit), _tie_partners(b, bit)
+    group = lambda pids: sum(1 << bit[i] for i in pids)
+    stay, left_out, came_in = group(common), group(removed), group(added)
+    loose = {i for i in common if ta.get(i, 0) & stay & ~tb.get(i, 0) or (added and ta.get(i, 0) & left_out and not tb.get(i, 0) & came_in)}
+    loose -= {i for c in lost for i in c["slave"] | c["master"]} | {i for c, _ in side_empty for i in c["slave"] | c["master"]}
     if loose:
-        say("warn", "contact_lost", f"묶는 접촉(tied)이 줄어든 파트가 있습니다 — {_named(b, loose)}. 새 부품과 이어졌는지 확인하십시오.", loose)
+        say("warn", "contact_lost", f"묶는 접촉(tied)의 상대를 잃은 파트가 있습니다 — {_named(b, loose)}. 새 부품과 이어졌는지 확인하십시오.", loose)
     alone = {i for i in added if i not in b.joined}
     if alone:
         say("info", "part_alone", f"새 파트에 접촉도 연결도 없습니다 — {_named(b, alone)}. 이웃과 절점을 나눠 쓰면 정상입니다.", alone)

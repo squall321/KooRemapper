@@ -110,17 +110,20 @@ async def create_session(
     db: AsyncSession = Depends(get_db),
 ):
     """새 세션. 부품 앱이 고친 덱을 돌려줄 때는 derived_from 에 원본 세션 · 앱 · 항목을 적는다 — 계보에 이어지고 `/deck-compare` 가 원본을 스스로
-    찾는다. 원본 세션의 과제 · 개발 단계는 물려받지 않는다(사람이 정한다)."""
-    origin = None
+    찾는다. 원본 세션의 과제 · 개발 단계는 물려받지 않는다(사람이 정한다). visibility 를 비우면 같은 그룹 공개이고, derived_from 이 있으면 원본보다
+    넓게 열지 않는다(원본이 비공개면 비공개)."""
+    origin, level = None, body.visibility or vis.DEPARTMENT   # 사용자 결정 12-01 — 같은 그룹 공개로 시작
     if body.derived_from is not None:
-        if await svc.get_viewable_session(db, user, body.derived_from.session_id) is None:
+        src = await svc.get_viewable_session(db, user, body.derived_from.session_id)
+        if src is None:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY,
                                 f"derived_from.session_id: 세션 {body.derived_from.session_id} 이 없거나 볼 수 없습니다 — 덱을 가져간 세션의 id 를 적으십시오.")
+        if body.visibility is None:
+            level = max(level, src.visibility or vis.PRIVATE, key=vis.LEVELS.index)
         origin = {"kind": "app", **body.derived_from.model_dump(exclude_none=True), "by": user.email,
                   "at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
     s = await svc.create_session(db, user.id, body.name, body.description,
-                                 visibility=body.visibility or vis.DEPARTMENT,   # 사용자 결정 12-01 — 같은 그룹 공개로 시작
-                                 derived_from=origin)
+                                 visibility=level, derived_from=origin)
     return ok(_session_out(s, viewer=user), message="세션 생성됨", status_code=201)
 
 
@@ -742,8 +745,8 @@ async def _pick_session(db, user, pick, what: str):
 
 
 async def _pick_deck(db, s, pick, what: str, *, taken: list[dict] | None = None, like: str | None = None) -> tuple:
-    """견줄 덱 하나 → (파일, 그 세션의 파일들). file_id 가 없으면 주 덱 — 부품 앱이 가져간 파일(taken)이 적혀 있으면 그 가운데서 먼저 찾고,
-    후보가 여럿이면(앱이 참고용 덱도 같이 올린 세션) 원본의 주 덱과 이름이 같은 것(like)을 고른다."""
+    """견줄 덱 하나 → (파일, 그 세션의 파일들). file_id 가 없으면 주 덱 — 부품 앱이 가져간 파일(taken)이 적혀 있으면 그 가운데서 먼저 찾고
+    (가져간 뒤 바뀐 파일은 이름으로 — sha256 만 보면 안 바뀐 인클루드 조각을 원본으로 고른다), 후보가 여럿이면(앱이 참고용 덱도 같이 올린 세션) 원본의 주 덱과 이름이 같은 것(like)을 고른다."""
     files = await svc.list_files(db, s.id)
     if pick.file_id is not None:
         f = next((x for x in files if x.id == pick.file_id), None)
@@ -751,8 +754,8 @@ async def _pick_deck(db, s, pick, what: str, *, taken: list[dict] | None = None,
             raise HTTPException(status.HTTP_404_NOT_FOUND, f"{what}: 세션 {s.id} 에 파일 {pick.file_id} 이 없습니다.")
         return f, files
     inputs = [f for f in files if f.kind == "input"]
-    shas = {t.get("sha256") for t in taken or []}
-    top = auto_svc.top_decks([f for f in inputs if f.sha256 in shas]) if shas else []
+    shas, names = ({t.get(k) for t in taken or []} for k in ("sha256", "filename"))
+    top = auto_svc.top_decks([f for f in inputs if f.sha256 in shas or f.filename in names]) if taken else []
     if len(top) != 1:
         top = auto_svc.top_decks(inputs)
     if len(top) > 1 and like:
@@ -775,9 +778,9 @@ async def compare_decks(
     부품 앱이 돌려준 덱을 볼 때는 `{"b": {"session_id": …}}` 만 보내면 된다 — a 는 그 세션의 계보(derived_from)에서, 파일은 주 덱에서 찾는다
     (b 의 주 덱 후보가 여럿이면 a 와 이름이 같은 것).
     올릴 때 잰 메타만 읽으므로 바로 답한다. 값은 덱 단위 그대로다. `verdict` — broken(error 가 있다) · check(warn 이 있다) · ok. `checks[]` 의
-    낱말 — include_missing · include_not_read · not_measured · ref_dangling · element_collision · contact_side_empty · contact_lost · density_unit · modulus_unit ·
-    out_of_place · mass_shift · source_changed(warn 이상) · part_alone · mass_unknown · empty_part · orphan_nodes · contacts_unknown ·
-    contact_unresolved · same_file(info). 두 값의 목록은 늘 [a, b] 차례다."""
+    낱말 — include_missing · include_not_read · not_measured · mesh_invalid · ref_dangling · element_collision · contact_side_empty · contact_lost ·
+    density_unit · modulus_unit · out_of_place · mass_shift · source_changed(warn 이상) · part_alone · mass_unknown · empty_part · line_part ·
+    orphan_nodes · contacts_unknown · contact_unresolved · same_file(info). 두 값의 목록은 늘 [a, b] 차례다."""
     sb = await _pick_session(db, user, body.b, "b")
     origin = sb.derived_from if isinstance(sb.derived_from, dict) else {}
     pick, taken = body.a, None
@@ -794,10 +797,11 @@ async def compare_decks(
     def missing(files, f) -> list[str]:
         have = {x.filename for x in files}
         scope = svc.pulled_in(files, f.filename)
-        return [n for x in files if x.filename in scope for n in svc.split_includes(x, have, unread=True)[0]]
+        lost = [n for x in sorted(files, key=lambda x: x.id != f.id) if x.filename in scope for n in svc.split_includes(x, have, unread=True, top=x.id == f.id)[0]]
+        return list(dict.fromkeys(lost))
     shas = {f.sha256 for f in files_a}
     moved = [t["filename"] for t in origin.get("files") or [] if t.get("sha256") not in shas] if sa.id == origin.get("session_id") else []
-    out = deck_compare.compare(fa.meta, fb.meta, missing_a=missing(files_a, fa), missing_b=missing(files_b, fb), moved=moved,
+    out = await asyncio.to_thread(deck_compare.compare, fa.meta, fb.meta, missing_a=missing(files_a, fa), missing_b=missing(files_b, fb), moved=moved,
                                same_file=bool(fa.sha256) and fa.sha256 == fb.sha256, limit=body.limit)
     who = lambda s, f: {"session_id": s.id, "session_name": s.name, "file_id": f.id, "filename": f.filename}
     return ok({"a": who(sa, fa), "b": who(sb, fb), **out})

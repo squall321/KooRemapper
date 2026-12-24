@@ -1,9 +1,9 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import AfterValidator, BaseModel, Field, field_validator
 
 
 def public_origin(d: dict | None, *, full: bool = False) -> dict | None:
@@ -20,9 +20,21 @@ def kind_of(d: dict) -> dict:
     return {"kind": d["kind"]} if d.get("kind") else {}
 
 
+def _plain(v: str) -> str:
+    """앱이 적는 글 — 앞뒤 빈칸을 떼고, 빈 글과 제어 문자(DB 의 JSON 칸이 받지 못하는 NUL 따위)는 거절한다."""
+    v = v.strip()
+    if not v or any(ord(c) < 32 and c not in "\n\t" for c in v):
+        raise ValueError("빈 글이거나 쓸 수 없는 제어 문자가 있습니다")
+    return v
+
+
+Text = Annotated[str, AfterValidator(_plain)]
+SESSION_ID = "^[0-9A-Za-z]{1,26}$"
+
+
 class OriginFile(BaseModel):
     model_config = {"extra": "forbid"}
-    filename: str = Field(min_length=1, max_length=512)
+    filename: Text = Field(min_length=1, max_length=512)
     sha256: str = Field(pattern="^[0-9a-f]{64}$")
 
 
@@ -30,15 +42,15 @@ class AppOrigin(BaseModel):
     """이 세션이 어느 세션의 덱을 어느 앱에서 고친 것인가 — 부품 앱이 새 세션을 만들 때 적는다(sessions.derived_from 의 kind app)."""
 
     model_config = {"extra": "forbid"}
-    session_id: str = Field(min_length=1, max_length=26, description="덱을 가져간 DynaForge 세션 — 부른 사람이 볼 수 있어야 한다")
-    app: str = Field(min_length=1, max_length=40, description="고친 앱의 이름(예 BatteryForge)")
-    app_version: str | None = Field(default=None, min_length=1, max_length=64, description="그 앱의 판이나 커밋")
-    item: str | None = Field(default=None, min_length=1, max_length=200, description="그 앱 안의 항목이나 작업 번호")
-    revision: str | None = Field(default=None, min_length=1, max_length=64, description="그 항목의 판")
+    session_id: str = Field(pattern=SESSION_ID, description="덱을 가져간 DynaForge 세션 — 부른 사람이 볼 수 있어야 한다")
+    app: Text = Field(min_length=1, max_length=40, description="고친 앱의 이름(예 BatteryForge)")
+    app_version: Text | None = Field(default=None, min_length=1, max_length=64, description="그 앱의 판이나 커밋")
+    item: Text | None = Field(default=None, min_length=1, max_length=200, description="그 앱 안의 항목이나 작업 번호")
+    revision: Text | None = Field(default=None, min_length=1, max_length=64, description="그 항목의 판")
     url: str | None = Field(default=None, max_length=500, pattern=r"^(https?://\S+|/[^/\\\s]\S*)$", description="그 항목을 여는 주소 — http(s):// 또는 / 로 시작")
     actor: Literal["person", "ai", "script"] | None = Field(default=None, description="누가 고쳤나 — person(화면) · ai(MCP) · script(토큰)")
     files: list[OriginFile] = Field(default_factory=list, max_length=200, description="가져간 파일의 이름과 sha256 — 그 뒤 원본이 바뀌었는지 비교가 말한다")
-    notes: list[str] = Field(default_factory=list, max_length=100, description="사람이 읽을 줄(한 줄 300자까지) — 옮긴 접촉 · 세트, 자리 차이")
+    notes: list[Text] = Field(default_factory=list, max_length=100, description="사람이 읽을 줄(한 줄 300자까지) — 옮긴 접촉 · 세트, 자리 차이")
 
     @field_validator("notes")
     @classmethod
@@ -83,7 +95,7 @@ class SectionCompare(BaseModel):
 class DeckPick(BaseModel):
     """견줄 덱 — file_id 를 비우면 그 세션의 주 덱(다른 덱이 부르지 않는 덱이 딱 하나일 때)."""
     model_config = {"extra": "forbid"}
-    session_id: str = Field(min_length=1, max_length=26)
+    session_id: str = Field(pattern=SESSION_ID)
     file_id: int | None = Field(default=None, ge=1)
 
 
