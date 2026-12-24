@@ -1988,6 +1988,68 @@ def marks(run):
             check("★%s — %s 도 같은 값이다" % (name, how), got == want and [(c["keyword"], c["class"]) for c in run.rep["cards"]] == says, [x for x in zip(got or [], want or []) if x[0] != x[1]][:3] or (len(got or []), run.log[-200:]))
 
 
+def stacked(run):
+    """한 키워드 아래 겹쳐 적은 섹션(Vol_I 「For each … section add one set of cards」) — 갈라 적은 덱과 같은 카드 · 같은 보고여야 한다(검토 F-8)."""
+    print("V 겹쳐 적은 섹션")
+    more = [node(i + 201, c[0] + 5, c[1], c[2]) for i, c in enumerate(CUBE)]
+    beams = ["*ELEMENT_BEAM", el(21, 5, 1, 2, 3), el(22, 6, 5, 6, 7)]
+    lamp = ["*SECTION_SPH", f10(8, 1.2, 0.2, 2.0)]
+    steel = ["*MAT_ELASTIC", f10(9, 7.85e-9, 2.1e5, 0.3)]
+    weld = ["*MAT_SPOTWELD", f10(9, 7.85e-9, 2.1e5, 0.3, 300.0)]
+    cases = {
+        "*SECTION_BEAM 1(네모)": ("*SECTION_BEAM", [f10(5, 1, 1.0, 2, 0), f10(1.0, 1.0, 3.0, 3.0)], [f10(6, 1, 1.0, 2, 0), f10(2.0, 2.0, 3.0, 3.0)], beams + steel),
+        "*SECTION_BEAM 9(점용접)": ("*SECTION_BEAM", [f10(5, 9, 1.0, 2, 1), f10(0.3)], [f10(6, 9, 1.0, 2, 1), f10(0.2)], beams + weld),
+        "*SECTION_BEAM 2 · 단면 이름": ("*SECTION_BEAM", [f10(5, 2, 1.0, 2, 0), "SECTION_11" + f10(2.0, 3.0), "OPTCARD"], [f10(6, 2, 1.0), f10(1.0, 0.1, 0.1, 0.2)], beams + steel),
+        "*SECTION_BEAM 12(세 줄)": ("*SECTION_BEAM", [f10(5, 12, 1.0), f10(1.0, 0.1, 0.1, 0.2), f10(0.0, 0.0)], [f10(6, 1, 1.0, 2, 0), f10(1.0, 1.0, 3.0, 3.0)], beams + steel),
+        "*SECTION_DISCRETE": ("*SECTION_DISCRETE", [f10(5, 0), f10(0.0)], [f10(6, 0), f10(0.0)], ["*ELEMENT_DISCRETE", el(21, 5, 1, 2), el(22, 6, 5, 6), "*MAT_SPRING_ELASTIC", f10(9, 100.0)]),
+        "*SECTION_SEATBELT": ("*SECTION_SEATBELT", [f10(5)], [f10(6)], CV + ["*ELEMENT_SEATBELT", el(21, 5, 1, 2), el(22, 6, 5, 6), "*MAT_SEATBELT", f10(9, "1.0E-06", 3, 3, 0.1)]),
+        "*SECTION_SPH": ("*SECTION_SPH", [f10(5, 1.2, 0.2, 2.0)], [f10(6, 1.5, 0.2, 2.0)], ["*NODE"] + more + ["*ELEMENT_SPH"] + [el(201 + i, 5 + i % 2) + "%16s" % "1.0E-09" for i in range(8)] + steel),
+        "*SECTION_SHELL": ("*SECTION_SHELL", [f10(5, 2), f10(0.5)], [f10(6, 16), f10(0.7)], ["*ELEMENT_SHELL", el(21, 5, 1, 2, 3, 4), el(22, 6, 5, 6, 7, 8)] + steel),
+        "*SECTION_SOLID": ("*SECTION_SOLID", [f10(5, 1)], [f10(6, -1)], ["*NODE"] + more + ["*ELEMENT_SOLID", el(22, 6, *range(201, 209))] + steel),
+        "*SECTION_TSHELL": ("*SECTION_TSHELL", [f10(5, 1, 1.0, 2)], [f10(6, 1, 1.0, 3)], ["*NODE"] + more + ["*ELEMENT_TSHELL", el(22, 6, *range(201, 209))] + steel),
+    }
+    free = lambda rows: [",".join(x for x in cells(l)).rstrip(",") if not l.startswith(("SECTION", "OPT")) else l for l in rows]
+    val = lambda l: tuple(float("%.6g" % float(x)) if x.strip() and x.strip()[0] in "-.0123456789" else x.strip() for x in (l.split(",") if "," in l else cells(l)))
+    for name, (kw, one, two, rest) in cases.items():
+        parts = ["*PART", "p", f10(5, 5, 9), "*PART", "q", f10(6, 6, 9)]
+        got = {}
+        for form, cards in (("갈라서", [kw] + one + [kw] + two), ("겹쳐서", [kw] + one + two), ("제목마다", [kw + "_TITLE", "first"] + one + ["second"] + two), ("쉼표로", [kw] + free(one) + free(two))):
+            rc, o, _ = run(BASE + parts + cards + rest)
+            rows = [] if o is None else [tuple(v for v in val(l)) for k, b in o.blocks if k in (kw, kw + "_TITLE") for l in b if l not in ("first", "second") and l.strip()]
+            rows = [r[:len(r) - next((i for i, v in enumerate(reversed(r)) if v not in ("", 0.0)), len(r))] for r in rows]
+            why = {k: run.why(k) for k in ("*PART",)}
+            got[form] = (rc, rows, run.cls(kw + ("_TITLE" if form == "제목마다" else "")) , why)
+        for form in ("겹쳐서", "제목마다", "쉼표로"):
+            check("★%s 두 벌을 %s — 갈라 적은 덱과 같다" % (name, form), got[form] == got["갈라서"] and len(got[form][1]) >= len(one + two) - 1, (got["갈라서"], got[form]))
+
+
+def commas(run):
+    """쉼표로 적은 카드 — starter 가 다르게 읽는 것은 고정 칸으로(검토 F-1 · F-2). 값은 표준 폭으로 적은 덱의 것과 같아야 한다."""
+    print("V 쉼표로 적은 카드")
+    free = lambda rows, skip=0: rows[:skip] + [",".join(cells(l)).rstrip(",") for l in rows[skip:]]
+    val = lambda rows: [[float(x) if x[:1] in "-.0123456789" and x else x for x in cells(l)] for l in rows]
+    trim = lambda rows: [r[:max([i + 1 for i, x in enumerate(r) if x not in ("", 0.0)] or [0])] for r in rows]
+    skin = ["*NODE"] + [node(71 + i, 30 + c[0], c[1], 0) for i, c in enumerate(CUBE[:4])] + ["*ELEMENT_SHELL", el(51, 5, 71, 72, 73, 74)]
+    rate = ["*MAT_PIECEWISE_LINEAR_PLASTICITY", f10(4, "2.7E-09", "7.0E+04", 0.33, 200.0), f10(0.0), f10(0.0), f10(0.0)]
+    cases = (("*DEFINE_FRICTION", 0, [f10(3, 0.1, 0.05, 1.0), f10(1, 2, 0.3, 0.2)], ["*CONTACT_AUTOMATIC_SINGLE_SURFACE", f10(0, 0, 0, 0), f10(-2.0), f10(1.0, 1.0)]),
+             ("*DEFINE_FRICTION_TITLE", 1, ["steel, on foam", f10(3, 0.1, 0.05, 1.0), f10(1, 2, 0.3, 0.2)], ["*CONTACT_AUTOMATIC_SINGLE_SURFACE", f10(0, 0, 0, 0), f10(-2.0), f10(1.0, 1.0)]),
+             ("*DEFINE_TRANSFORMATION", 0, [f10(5), f10("TRANSL", 1.0, 2.0, 3.0), f10("ROTATE", 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 90.0)], ["*SET_NODE_LIST", f10(7), f10(1, 2), "*NODE_TRANSFORM", f10(5, 7)]),
+             ("*PART_COMPOSITE", 1, ["ply, one", f10(5, 2, 0.8333), f10(4, 0.5, 0.0, 0, 4, 0.7, 30.0, 0), f10(4, 0.2, 60.0, 0)], skin + rate),
+             ("*PART_COMPOSITE_CONTACT", 1, ["ply", f10(5, 2, 0.8333), f10(0.1, 0.05, 1.0), f10(4, 0.5, 0.0, 0, 4, 0.7, 30.0, 0)], skin + rate))
+    for kw, skip, rows, rest in cases:
+        got = [run(TWO + rest + [kw] + r)[1] for r in (rows, free(rows, skip))]
+        want, r = [first(o, kw) if o else [] for o in got]
+        check("★쉼표로 적은 %s — 고정 칸으로, 표준 폭의 덱과 같은 값" % kw, r and r[:skip] == rows[:skip] and not any("," in l for l in r[skip:]) and trim(val(r[skip:])) == trim(val(want[skip:])) and run.cls(kw) in ("exact", "approx"), (want, r))
+    rc, o, _ = run(TWO + ["*DEFINE_TRANSFORMATION", "5", "TRANSL,1.23456789012,2.0,3.0", "*SET_NODE_LIST", f10(7), f10(1, 2), "*NODE_TRANSFORM", f10(5, 7)])
+    check("★쉼표로 적은 값의 자릿수가 칸에 들지 않으면 줄였다고 말한다", run.cls("*DEFINE_TRANSFORMATION") == "approx" and "자릿수" in run.why("*DEFINE_TRANSFORMATION"), run.why("*DEFINE_TRANSFORMATION"))
+    # 요소 줄 — 쉼표여도 절점의 차례는 고친다
+    tri = lambda *c: ["*PART", "t", f10(7, 7, 1), "*SECTION_SHELL", f10(7, 2), f10(0.5), "*ELEMENT_SHELL", ",".join(str(x) for x in c)]
+    for name, c, want in (("첫 절점을 넷째에 다시 적은", (71, 7, 1, 2, 3, 1), [71, 7, 1, 2, 3, 3]), ("넷째가 0 인", (71, 7, 1, 2, 3, 0), [71, 7, 1, 2, 3, 3]), ("넷째가 빈", (71, 7, 1, 2, 3), [71, 7, 1, 2, 3, 3]), ("사각인", (71, 7, 1, 2, 3, 4), [71, 7, 1, 2, 3, 4])):
+        rc, o, _ = run(BASE + tri(*c))
+        r = [x for x in (o.of("*ELEMENT_SHELL") or [[""]])[0]]
+        check("★쉼표로 적은 삼각 셸 — %s 줄" % name, [int(x) for x in (r[0].split(",") if "," in r[0] else cells(r[0], 8)) if x] == want, r)
+
+
 def frictions(run):
     print("W 마찰표 — 접촉 하나에만 걸리고 나머지 접촉의 마찰은 말없이 사라진다")
     F, S, D = "*DEFINE_FRICTION", "*CONTACT_AUTOMATIC_SINGLE_SURFACE", "*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE"
