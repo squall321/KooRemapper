@@ -896,6 +896,8 @@ def test_file_listings_leave_the_part_tables_out_and_say_so():
     for name in ("get_session full", "list_session_files full"):
         assert got[name] == [{"nodes": 8, "modelmeta": {"parts": [{"pid": 1}]}}, None], name
     rename, upload, check = got["upload"]
-    assert rename["command"] == "mv -n -- '코일 모듈.k' renamed_1.k" and "*INCLUDE" in rename["what"]
-    assert "코일" not in upload["command"] and 'files=@"renamed_1.k";filename="renamed_1.k"' in upload["command"] and "sub/cell.k" in upload["command"]
+    # 부를 때마다 다른 이름이다 — 같은 폴더에서 다시 돌려도 지난번에 바꾼 파일을 다시 올리지 않는다
+    moved = re.fullmatch(r"mv -n -- '코일 모듈\.k' (renamed_[0-9a-f]{6}_1\.k)", rename["command"])
+    assert moved and "*INCLUDE" in rename["what"], rename
+    assert "코일" not in upload["command"] and f'files=@"{moved[1]}";filename="{moved[1]}"' in upload["command"] and "sub/cell.k" in upload["command"]
     assert check["command"].count("/sessions/S1/includes") == 1

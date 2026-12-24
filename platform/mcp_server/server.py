@@ -22,6 +22,7 @@ import hashlib
 import json
 import os
 import re
+import secrets
 import sys
 import time
 from typing import Annotated, Any, Literal  # noqa: F401 — Literal 은 닫힌 어휘 인자(계약 C3)
@@ -508,7 +509,8 @@ CompareDecksOut = _shape("CompareDecksOut", {
     "replaced": "바꿔 넣은 자리 {mass[a, b], mass_unknown, box, center_shift, kept(PID 를 그대로 썼는데 질량이 두 배 넘게 달라져 두 쪽에 다 넣은 파트)} — "
                 "없어진 파트와 새 파트가 다 있거나 kept 가 있을 때만, 아니면 null.",
     "parts": "{same(그대로인 수), removed · added · changed 는 {total, items}} — changed 행의 changes 는 {칸: [a, b]}.",
-    "contacts": "parts 와 같은 꼴 — changed 행의 follows 가 true 면 없어진 파트 자리를 새 파트가 이어받은 것뿐이다. 접촉 표가 없는 덱이면 null.",
+    "contacts": "parts 와 같은 꼴 — changed 행의 follows 가 true 면 없어진 파트 자리를 새 파트가 이어받은 것뿐이다(파트가 그대로면 null). 마찰 · 이름이 "
+                "달라졌으면 friction · renamed 가 [a, b]. 접촉 표가 없는 덱이면 null.",
     "checks": "점검 줄 [{level(error · warn · info), code, message, pids?}] — 무엇이 왜 문제이고 어떻게 고치는지.",
 })
 DeckUploadOut = _shape("DeckUploadOut", {
@@ -890,7 +892,7 @@ SessionLineageOut = _shape("SessionLineageOut", {
     "session_id": "이 세션 id.",
     "derived_from": "이 세션의 계보 {session_id(앞 세션), plan_key, step_forge_project, at, state(final · draft), kind(carryover 이월 · variant "
                     "일괄 후보 · app 부품 앱이 돌려준 덱 — 이 칸이 생기기 전 세션에는 없다), flatten_job_id(인클루드 덱이면 시스템이 건 펼침 잡)} — 파생이 "
-                    "아니면 null. app 이면 plan_key · state 대신 app · app_version · item · revision · url · actor · files · notes 가 있다.",
+                    "아니면 null. app 이면 plan_key · state 대신 app · app_version · item · revision · url · actor 가 있다(files · notes 는 get_session 에).",
     "view": "쓴 보기 — summary · refusals · children.",
     "ancestors": "앞 세션 줄(가까운 것부터 다섯) [{session_id, plan_key, state}] — 볼 수 없거나 지운 앞 세션은 plan_key · state 가 null 이고 거기서 멈춘다(부품 앱이 돌려준 세션도 두 칸이 null). "
                  "summary 응답이 1,500 자를 넘으면 세션 id 글 목록(가까운 것만 남긴다).",
@@ -1119,9 +1121,12 @@ async def compare_decks(
     먼저 verdict 와 checks 를 본다. broken 이면 그 덱으로 해석하지 않는다. check 면 줄마다 의도한 변경인지 사람에게 확인받는다. 점검
     낱말 — include_missing(못 찾음) · include_not_read(*INCLUDE_TRANSFORM 등) · include_repeated(두 번 부름) · newer_upload(나중에 다시 올린
     파일을 덱이 안 씀) · end_missing(잘렸을 수 있음) · not_measured · mesh_invalid(없는 절점) · ref_dangling · element_collision ·
-    contact_side_empty · contact_lost · density_unit · modulus_unit · out_of_place · sticks_out(모델 밖으로 나옴) · part_without_elements · mass_shift ·
-    source_changed · part_alone · mass_unknown · empty_part · line_part · orphan_nodes · contacts_unknown · contact_unresolved · same_file.
-    걸린 것이 없어도 해석이 맞다는 뜻은 아니다 — 메시 품질 · 하중 · 경계 조건 · 층의 차례는 보지 않는다.
+    part_duplicate(같은 파트 번호 두 장) · contact_side_empty · contact_lost(접촉이 없어졌거나 남은 파트가 빠짐) · card_gone(하중 · 구속 · 해석 설정 따위
+    카드 종류가 없어짐) · density_unit · modulus_unit(탄성계수 · 항복응력) · out_of_place · sticks_out(모델 밖으로 나옴) · part_gone(자리가 빔) ·
+    part_without_elements · mass_shift · source_changed · part_alone · mass_unknown · empty_part · line_part · orphan_nodes · contacts_unknown ·
+    contacts_partial · contact_unresolved · same_file.
+    걸린 것이 없어도 해석이 맞다는 뜻은 아니다 — 메시 품질, 하중 곡선 · 경계 조건의 값, 접촉의 마찰 말고 나머지 칸, 섹션의 옵션, 층의 차례,
+    빔 · 스프링 · 집중 질량의 값은 보지 않는다.
 
     고쳐서 다시 낼 때는 같은 원본으로 새 세션을 만들어 올린다(같은 세션에 같은 이름으로 올리면 `_1` 이 붙고 덱은 옛 파일을 쓴다).
 
@@ -1165,10 +1170,15 @@ async def deck_upload_instructions(
                       "command": f"curl -sS -X POST {shlex.quote(api + '/sessions')} {auth} -H 'Content-Type: application/json' "
                                  f"-d {shlex.quote(json.dumps(body, ensure_ascii=False))}"})
     names = files or ["<주 덱.k>", "<하위 폴더/인클루드.k>"]
-    fixed = {n: f"renamed_{i}{os.path.splitext(n)[1]}" for i, n in enumerate((n for n in files or [] if not re.fullmatch(r"[A-Za-z0-9._/\\-]+", n)), 1)}
+    # 부를 때마다 다른 이름 — 같은 폴더에서 두 번째로 돌려도 지난번에 바꾼 파일을 다시 올리지 않는다. 폴더 이름이 영문이면 폴더는 그대로 둔다
+    odd, tag = re.compile(r"[^A-Za-z0-9._/\\-]"), secrets.token_hex(3)
+    fixed = {}
+    for i, n in enumerate((n for n in files or [] if odd.search(n)), 1):
+        folder = os.path.dirname(n)
+        fixed[n] = (f"{folder}/" if folder and not odd.search(folder) else "") + f"renamed_{tag}_{i}{os.path.splitext(n)[1]}"
     if fixed:
         steps.insert(0, {"what": "먼저 이름 바꾸기 — 올릴 때 공백과 한글이 _ 로 바뀌어 덱의 *INCLUDE 줄과 어긋납니다. 덱의 *INCLUDE 줄도 새 이름으로 고치십시오"
-                                 "(이름은 영문 · 숫자 · . _ - 면 됩니다)",
+                                 "(이름은 영문 · 숫자 · . _ - 면 됩니다). 폴더 이름에 한글이 있던 파일은 덱의 폴더로 옮겨집니다",
                          "command": " && ".join(f"mv -n -- {shlex.quote(a)} {shlex.quote(b)}" for a, b in fixed.items())})
         names = [fixed.get(n, n) for n in names]
     form = " ".join("-F " + shlex.quote(f'files=@"{_form(n)}";filename="{_form(n)}"') for n in names)
