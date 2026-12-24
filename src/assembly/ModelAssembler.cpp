@@ -18944,7 +18944,7 @@ bool ModelAssembler::applyMatdb(const MatdbOperation& op, const std::string& con
     std::map<const MatdbMaterialRule*, int> named;
     for (const auto& r : op.rules) {
         const bool byMid = md_isNamedRule(r);
-        if (!byMid && (r.matchPart.empty() || r.mid > 0 || r.match.empty() || r.match == "*" || r.match == "all")) continue;
+        if (!byMid && (r.matchPart.empty() || r.match.empty() || r.match == "*" || r.match == "all")) continue;
         int same = 0;
         const int key = md_dbByName(r.match, db, same);
         if (key <= 0) {

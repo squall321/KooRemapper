@@ -125,6 +125,7 @@ def main():
          ["「nosuch」", "match_part: *Frame*", "읽은 DB", "출력 파일을 쓰지 않았습니다"]),
         ("★M-22 맞는 파트가 없어도 · 다른 규칙이 맞아도 그 이름을 말하고 rc 1", [{"mid": 103}, {"match_part": "nope*", "match": "nosuch"}], (), None, ["「nosuch」", "match_part: nope*"]),
         ("M-23 match_part + * 는 이름이 아니다 — 그 파트만 자동 맞춤", [{"match_part": "Glass*", "match": "*"}], (), {**old, 3: (103, E)}, []),
+        ("M-25 match_part + all 도 이름이 아니다", [{"match_part": "Glass*", "match": "all"}], (), {**old, 3: (103, E)}, []),
         ("M-24 match_part 만 — 자동 맞춤 그대로", [{"match_part": "Glass*"}], (), {**old, 3: (103, E)}, []),
         ("M-19 덱에 없는 mid + 이름 — 바꾸지 않고 그렇다고 말한다", [{"mid": 999, "match": "Steel"}], (), old, ["No materials matched"]),
         ("★P-1 덱에 없는 mid 규칙 — 다른 규칙이 맞았어도 [WARN] 으로 그 번호를 말한다", [{"mid": 999, "match": "Steel"}, {"mid": 101}], (), {**old, 1: (101, E), 5: (101, E)},

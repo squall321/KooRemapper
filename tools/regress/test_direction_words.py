@@ -135,6 +135,8 @@ def main():
             solids = {w: (r[1] or "").count("*ELEMENT_SOLID") for w, r in res.items()}
             check("cnrb2solid axis_direction — auto · z · 안 적음은 같은 볼트(구멍 축이 z) · x · y 도 받는 낱말 [%s]" % how,
                   all(r[0] == 0 for r in res.values()) and solids["auto"] and body(res["auto"][1]) == body(res["z"][1]) == body(res[""][1]) != body(res["x"][1]), (solids, [r[2] for r in res.values()]))
+            blank = go("cnrb2solid", "axis_direction:\nz_tolerance: 0.1\n", "bolt.k", alone)
+            check("cnrb2solid axis_direction 의 값을 비우면 auto [%s]" % how, blank[0] == 0 and body(blank[1]) == body(res["auto"][1]), (blank[0], blank[2]))
             bad = []
             for w in ("zz", "+z", "Z", "pca"):
                 rc, text, e = go("cnrb2solid", "axis_direction: %s\n" % w, "bolt.k", alone)

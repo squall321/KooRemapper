@@ -398,6 +398,9 @@ def main():
         rc, log, _, got = pre("comp.k")
         a, c = split(got)
         check("★단독 prestress — *PART_COMPOSITE 의 파트도 0 · [WARN]", rc == 0 and zero(a) and c == split(want)[1] and len(warn(log)) == 1 and "PID 1: *PART_COMPOSITE" in warn(log)[0], (rc, len(a), warn(log), log[-300:]))
+        write("compb.k", bare.replace(el(2), "").replace("*PART\np1\n" + T.g(1, 1, 1) + "\n", "*PART_COMPOSITE\nc\n" + T.g(1, 2, 1) + "\n" + T.g(1, 0.1, 0, 0, 1, 0.1) + "\n"))
+        rc, log, made, _ = pre("compb.k")
+        check("단독 prestress — *MAT 가 하나도 없으면 *PART_COMPOSITE 가 있어도 변형률 CSV 만 · 응력이 0 이라고 말하지 않는다", rc == 0 and made == ["p.dynain"] and not warn(log), (rc, made, warn(log), log[-300:]))
         rub = "*MAT_OGDEN_RUBBER"
         four = T.deck({**BOXES, 4: ((40, 0, 0), (2, 2, 2), 1.0), 5: ((60, 0, 0), (2, 2, 2), 1.0)})
         write("def4.k", stretch(four))
