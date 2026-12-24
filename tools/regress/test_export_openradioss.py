@@ -1984,6 +1984,8 @@ def rubbers(run):
     check("★치수가 음수면 나누지 못했다고 말한다", run.cls(M) == "dropped" and "시편 치수" in run.why(M) and list(c) == [5], (run.cls(M), run.why(M)))
     rc, r, c = one(M, f10(1, "1.0E-09", 0.49), f10(1.0, "&nope", 3.0, 5), deck=base + UNSOLVED)
     check("★치수를 풀지 못해도 — 1 로 짐작해 나누지 않는다", run.cls(M) == "dropped" and "시편 치수" in run.why(M) and list(c) == [5], (run.cls(M), run.why(M)))
+    rc, r, c = one(M, f10(1, "1.0E-09", 0.49, 0.0, 0.0), f10(2.0, 2.0, 3.0, -5))
+    check("곡선을 찾지 못하면 빈 곡선을 짓지 않고 나누지 못했다고 말한다", list(c) == [5] and run.cls(M) == "dropped" and "나누지 못했다" in run.why(M), (list(c), run.why(M)))
     titled = base[:base.index("*DEFINE_CURVE")] + ["*DEFINE_CURVE_TITLE", "pull"] + base[base.index("*DEFINE_CURVE") + 1:]
     rc, r, c = one(M, f10(1, "1.0E-09", 0.49, 0.0, 0.0), f10(2.0, 2.0, 3.0, 5), deck=titled)
     check("제목이 있는 곡선도 나눈다", r[1][3] == 6 and pts(c.get(6, [""]))[2] == (0.5, 1), (r, c))
