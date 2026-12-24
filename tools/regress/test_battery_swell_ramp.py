@@ -11,7 +11,11 @@
       두 번 부푼다) · [dent, swell] 의 뒤 판은 올린다 · 판마다 tier · 종류가 바뀌면 처음부터 다시 센다
   R-3 사슬이 아닌 phase 2 는 전처럼 초기 변형률뿐 · swelling.enabled: false 면 온도 하중이 없다 · 앞 판을 끄면 붙들 것도 없다(두 판 다 없음)
   R-4 ★dr_endtim 0 · 음수는 rc 1 · 덱 없음 · 까닭을 말한다 — bare 는 이 검사를 받지 않는다(전과 같다)
-  R-5 assemble 의 battery — 번호가 옮겨져도 하중 카드가 그 곡선을 가리키고 모양이 같다
+  R-5 assemble 의 battery — 번호가 옮겨져도 하중 카드가 그 곡선을 가리키고 모양이 같다 · ★기존 덱의 ENDTIM 이 온도를 다 올리는 시간보다 짧거나 덱에 온도
+      하중이 이미 있으면 [WARN](battery 둘 · 기존 덱의 *LOAD_THERMAL_*) — 덱은 말만 다르고 같다
+  R-6 ★온도 하중이 있는 덱은 열 해석을 켜지 않는다 — *LOAD_THERMAL_* 은 열 · 연성 해석에서 무시된다(Vol_I 33-151). 예전엔 phase 2 의 온도 판이
+      SOLN 2 와 열 솔버 카드를 함께 적었다 · 온도 하중이 없는 phase 2 는 전과 같다(SOLN 2)
+  R-7 dr_endtim 이 아주 커도 곡선의 시간이 늘어난다 · 온도를 올리지 않는 덱(사슬 아닌 phase 2)은 dr_endtim 0 을 받는다
 
 usage: test_battery_swell_ramp.py <KooRemapper 바이너리>
 """
@@ -64,13 +68,19 @@ def thermal(text):
     return (pts[0] if len(pts) == 1 else []), float(r[:10]), float(r[10:20])
 
 
-def ramped(th, T):
+def ramped(th, T, far=10):
     return (th is not None and th[1:] == (1.0, 0.0) and bool(th[0]) and all(b[0] > a[0] for a, b in zip(th[0], th[0][1:]))
-            and all(abs(value(th[0], t) - v) < 1e-6 for t, v in ((0, 0), (T / 4, .5), (T / 2, 1), (T * .75, 1), (T, 1), (10 * T, 1))))
+            and all(abs(value(th[0], t) - v) < 1e-6 for t, v in ((0, 0), (T / 4, .5), (T / 2, 1), (T * .75, 1), (T, 1), (far * T, 1))))
 
 
 def held(th, T):
     return th is not None and th[1:] == (1.0, 0.0) and bool(th[0]) and all(value(th[0], t) == 1 for t in (0, T / 4, T / 2, T, 10 * T))
+
+
+def solution(text):
+    """(*CONTROL_SOLUTION 의 SOLN 들, 열 솔버 카드 수)"""
+    C = cards(text)
+    return [int(d[0][:10]) for k, d in C if k == "*CONTROL_SOLUTION"], sum(k.startswith("*CONTROL_THERMAL_") for k, d in C)
 
 
 BASE = {"stacked": "tier: -1\ngeometry:\n  n_unit_cells: 1\n", "wound": "tier: -1\nwound:\n  n_winds: 2\n"}
@@ -140,6 +150,46 @@ def main():
                          [("h.k", host), ("a.yaml", "base_model: h.k\noutput: m.k\noperations:\n  - type: battery\n    config: c.yaml\n    use_include: false\n")])
         th = thermal(k.get("m.k", ""))
         check("R-5 ★기존 덱의 곡선 9904 와 겹쳐 번호가 옮겨져도 하중 카드가 제 곡선을 가리킨다", rc == 0 and ramped(th, T), (rc, th, out[-300:]))
+
+        def asm(end=None, card="", twice=False, keys="mode: swell\n", more=()):
+            """기존 덱(ENDTIM · 더할 카드)에 battery 를 얹는다 — (rc, 온도 하중 수, [battery] 경고들)"""
+            h = host.replace("*END\n", ("" if end is None else "*CONTROL_TERMINATION\n%10s\n" % end) + card + "*END\n")
+            ops = "".join("  - type: battery\n    config: %s.yaml\n    use_include: false\n" % c for c in ("c", "e")[:1 + twice])
+            cfg = "output: %%s\nmodel_type: stacked\n%s%sdr_endtim: %s\n" % (BASE["stacked"], keys, T)
+            r = run(cfg % "o", "assemble", [("h.k", h), ("e.yaml", cfg % "p"), ("a.yaml", "base_model: h.k\noutput: m.k\noperations:\n" + ops), *more])
+            return r[0], r[1].get("m.k", "").count("*LOAD_THERMAL_VARIABLE\n"), [l for l in r[2].split("\n") if "[WARN] [battery]" in l and ("ENDTIM" in l or "온도 하중" in l)]
+        TV = "*LOAD_THERMAL_VARIABLE\n%10d\n%10s%10s%10d\n" % (0, "1.0", "0.0", 9904)
+        for name, a, want in (("없음", {}, []), (T, {"end": T}, []), (T / 2, {"end": T / 2}, []), (T / 4, {"end": T / 4}, ["0.5 배"])):
+            r = asm(**a)
+            check("R-5 ★기존 덱의 ENDTIM %s — %s" % (name, "절반에서 멈춘다고 말한다" if want else "말이 없다"), r[:2] == (0, 1) and len(r[2]) == len(want) and all(w in l for w, l in zip(want, r[2])), r)
+        r = asm(card=TV)
+        check("R-5 ★기존 덱에 온도 하중이 있으면 겹친다고 말한다", r[:2] == (0, 2) and len(r[2]) == 1 and "*LOAD_THERMAL_VARIABLE" in r[2][0], r)
+        r = asm(card="*INCLUDE\nl.k\n", more=[("l.k", "*KEYWORD\n*CONTROL_TERMINATION\n%10s\n%s*END\n" % (T / 4, TV))])
+        check("R-5 ★그 둘이 인클루드 파일에 있어도 말한다", r[:2] == (0, 1) and [w in l for w, l in zip(("0.5 배", "*LOAD_THERMAL_VARIABLE"), r[2])] == [True, True], r)
+        r = asm(twice=True)
+        check("R-5 ★부푸는 battery 둘 — 뒤 것에서 한 번 말한다", r[:2] == (0, 2) and len(r[2]) == 1 and "앞 battery" in r[2][0], r)
+        r = asm(end=T / 4, card=TV, keys="mode: bare\n")
+        check("R-5 온도로 부풀리지 않는 battery 는 말이 없다", r == (0, 1, []), r)
+
+        print("[R-6 열 해석]")
+        for kind in BASE:
+            for keys, want in (("mode: dent\nuse_dynain: true\nbatch:\n  phases: [1, 2]\n  phase_modes: [dent, swell]\n", (None, "up")),
+                               ("mode: swell\nuse_dynain: true\nbatch:\n  phases: [1, 2]\n", ("up", "hold")),
+                               ("mode: swell\nuse_dynain: true\nbatch:\n  phases: [2, 1]\n", ("hold", "up")),
+                               ("mode: swell\nphase: 2\nuse_dynain: true\ndynain_file: prev.dynain\n", ("up",)),
+                               ("mode: swell\nbatch:\n  phases: [1, 2]\n", ("up", "strain"))):
+                rc, k, out = one(kind, keys)
+                got = [(thermal(k[f]), solution(k[f])) for f in sorted(k)]
+                shape = {"up": lambda th: ramped(th, T), "hold": lambda th: held(th, T), None: lambda th: th is None, "strain": lambda th: th is None}
+                ok = [shape[w](th) and sl == (([0, 2], 2) if w == "strain" else ([0], 0)) for (th, sl), w in zip(got, want)]
+                check("R-6 ★%s · %s — %s" % (kind, " ".join(keys.split()).replace("batch: ", ""), want), rc == 0 and len(got) == len(want) and all(ok), (rc, got, out[-200:]))
+
+        print("[R-7 dr_endtim 의 끝]")
+        for t in ("3.0e20", "1.0e25"):
+            rc, k, out = one("stacked", "mode: swell\n", t)
+            check("R-7 ★dr_endtim %s — 곡선의 시간이 늘어나고 해석 끝까지 1 이다" % t, rc == 0 and ramped(thermal("".join(k.values())), float(t), 9), (rc, thermal("".join(k.values())), out[-200:]))
+        rc, k, out = one("stacked", "mode: swell\nphase: 2\n", "0")
+        check("R-7 ★사슬이 아닌 phase 2 는 온도를 올리지 않는다 — dr_endtim 0 도 전처럼 받는다", rc == 0 and len(k) == 1, (rc, out[-200:]))
     finally:
         shutil.rmtree(d, ignore_errors=True)
     print("\n%s — %d 항" % ("ALL PASS" if not FAILS else "FAIL %d" % len(FAILS), N[0]))

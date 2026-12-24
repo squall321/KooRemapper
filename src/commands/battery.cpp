@@ -534,7 +534,7 @@ static bool buildBatteryDeck(const BatteryConfig& cfg, ConsoleOutput& console, c
         return false;
     }
     // 온도를 dr_endtim 의 앞 절반에 올린다(2026-12-24) — 0 이하면 곡선의 시간이 늘지 않는다. ENDTIM 0 인 덱이라 풀 수도 없다
-    if (cfg.mode == "swell" && cfg.swelling.enabled && !(cfg.drEndtim > 0.0)) {
+    if (batterySwellsByTemperature(cfg) && !cfg.swellHeld && !(cfg.drEndtim > 0.0)) {
         char buf[200];
         snprintf(buf, sizeof(buf), "[battery] mode: swell 은 dr_endtim 이 0 보다 커야 한다(적은 값 %g) — 온도를 그 앞 절반에 0 에서 1 로 올린다", cfg.drEndtim);
         console.error(buf);
@@ -592,7 +592,7 @@ static bool buildBatteryDeck(const BatteryConfig& cfg, ConsoleOutput& console, c
             char buf[64];
             snprintf(buf, sizeof(buf), "%zu", elems.size());
             console.println(std::string("[battery]   swelling elements : ") + buf);
-        } else if (cfg.mode == "swell" && cfg.swelling.enabled) {
+        } else if (batterySwellsByTemperature(cfg)) {
             std::vector<int> catPids = {PID_W_CAT};
             std::vector<int> anoPids = {PID_W_ANO};
             bat::writeSwellingThermal(out, cfg, catPids, anoPids);
@@ -686,7 +686,7 @@ static bool buildBatteryDeck(const BatteryConfig& cfg, ConsoleOutput& console, c
         char buf[64];
         snprintf(buf, sizeof(buf), "%zu", elems.size());
         console.println(std::string("[battery]   swelling elements : ") + buf);
-    } else if (cfg.mode == "swell" && cfg.swelling.enabled) {
+    } else if (batterySwellsByTemperature(cfg)) {
         // Thermal expansion approach: MAT_ADD_THERMAL_EXPANSION + LOAD_THERMAL_VARIABLE
         // Build PID lists for cathode and anode
         std::vector<int> catPids, anoPids;
@@ -823,7 +823,7 @@ static int generateBatch(const BatteryConfig& baseCfg,
                                    + ".dynain";
                     cur.swellHeld = swelled;   // 앞 판의 dynain 이 이미 부푼 모양 · 응력이다 — 온도를 다시 올리면 두 번 부푼다
                 }
-                swelled = swelled || (cur.mode == "swell" && cur.swelling.enabled);
+                swelled = swelled || batterySwellsByTemperature(cur);
 
                 combos.push_back(cur);
                 chainHead.push_back(autoChain && pi == 0);

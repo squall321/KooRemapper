@@ -6519,7 +6519,12 @@ TET4 는 `*ELEMENT_SOLID` 8절점 칸에 LS-DYNA 규정대로 **N1, N2, N3, N4, 
 - 앞 단계에서 이미 부푼 batch 사슬(`use_dynain: true` 이고 `phase_modes: [swell, swell]` 이거나, 맨 위 `mode: swell` 에 `phases: [1, 2]`)의 뒤 데크는 온도를 1 로 붙든다.
   다시 올리면 두 번 부푼다. `[dent, swell]` 처럼 앞 단계가 부풀지 않았으면 올린다.
 - `dynain_file` 을 손으로 적은 데크는 그 파일이 이미 부푼 상태인지 알 수 없어 늘 올린다.
-- `mode: swell` 에서 `dr_endtim` 이 0 이하면 데크를 쓰지 않고 종료 코드 1 이다. 회귀 `test_battery_swell_ramp.py`.
+- 온도를 올리는 데크에서 `dr_endtim` 이 0 이하면 데크를 쓰지 않고 종료 코드 1 이다.
+- 온도로 부풀리는 `phase: 2` 데크(`use_dynain: true`)는 열 해석을 켜지 않는다. `*LOAD_THERMAL_*` 은 열 해석 · 열-구조 연성 해석에서 무시되기 때문이다(Vol_I 33-151).
+  2026-12-24 전엔 그 데크에 `*CONTROL_SOLUTION` 2 와 `*CONTROL_THERMAL_*` 이 함께 들어 온도 하중이 쓰이지 않았다. `use_dynain` 이 아닌 `phase: 2` 는 전과 같다.
+- `assemble` 의 `battery` 는 온도를 battery 설정의 `dr_endtim` 으로 올리고, 그 하중은 기존 데크의 절점까지 모두에 건다(팽창 계수는 전극 파트에만 있다). 기존 데크의
+  `ENDTIM` 이 `dr_endtim` 의 절반보다 짧으면 부풂이 중간에서 멈추므로 `[WARN]` 으로 얼마에서 멈추는지 말한다. 데크에 온도 하중(`*LOAD_THERMAL_*` — 앞에서 얹은
+  battery 의 것도)이 이미 있으면 겹친다고 `[WARN]` 으로 말한다. 회귀 `test_battery_swell_ramp.py`.
 
 **호출형태**: yaml-config op.
 

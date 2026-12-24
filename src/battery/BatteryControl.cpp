@@ -95,8 +95,8 @@ void writeControlCards(std::ostream& out, const BatteryConfig& cfg) {
         << "$#       q1        q2      type\n"
         << fldG(1.5) << fldG(0.06) << iField(1) << "\n";
 
-    // Phase 2 additional thermal control
-    if (cfg.phase == 2) {
+    // Phase 2 additional thermal control — 온도 하중으로 부풀리는 판은 빼고(2026-12-24). 열 해석을 켜면(SOLN 2) *LOAD_THERMAL_* 이 무시된다(Vol_I 33-151)
+    if (cfg.phase == 2 && !batterySwellsByTemperature(cfg)) {
         out << "*CONTROL_SOLUTION\n"
             << "$#  soln      nlq    isnan    lcint\n"
             << iField(2) << iField(0) << iField(0) << iField(0) << "\n";

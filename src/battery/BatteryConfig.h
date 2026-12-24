@@ -401,6 +401,12 @@ inline bool batteryBuildsImpactor(const BatteryConfig& c) {
     return !c.noImpactor && (c.mode == "dent" || c.mode == "side");
 }
 
+// 온도 하중(*MAT_ADD_THERMAL_EXPANSION · *LOAD_THERMAL_VARIABLE)으로 부풀리는 덱인가 — mode: swell 이고, 초기 변형률만 쓰는 판(dynain 을 받지 않는
+// phase 2)이 아닐 때. 그 하중은 구조 해석에서만 걸리고 열 · 연성 해석에서는 무시되므로(Vol_I 33-151) 이 덱은 열 해석을 켜지 않는다
+inline bool batterySwellsByTemperature(const BatteryConfig& c) {
+    return c.mode == "swell" && c.swelling.enabled && (c.phase != 2 || c.useDynain);
+}
+
 // 강체(압입자 · 바닥판 · PCM)를 하나라도 짓는가 — 없으면 그 몸만 쓰는 강체 섹션(SECID 11) · 재질(MID 7)도 쓰지 않는다(B11)
 inline bool batteryHasRigidBody(const BatteryConfig& c) {
     return !c.noPcm || batteryBuildsImpactor(c);

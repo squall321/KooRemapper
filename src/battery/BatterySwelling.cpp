@@ -10,6 +10,7 @@
 #include <array>
 #include <map>
 #include <unordered_map>
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 
@@ -205,7 +206,7 @@ void writeSwellingThermal(std::ostream& out,
     out << "$ Cathode alpha=" << catAlpha
         << "  Anode alpha=" << anoAlpha << "\n"
         << (cfg.swellHeld ? "$ T=1.0 held - the dynain of the previous phase is already swelled\n"
-                          : "$ T ramps 0 -> 1 over the first half of ENDTIM, then holds\n");
+                          : "$ T ramps 0 -> 1 over the first half of dr_endtim, then holds\n");
 
     // *MAT_ADD_THERMAL_EXPANSION per electrode PID
     // Isotropic: same alpha in all directions (physically correct for lattice expansion)
@@ -235,7 +236,7 @@ void writeSwellingThermal(std::ostream& out,
     std::vector<std::pair<double,double>> pts;
     if (!cfg.swellHeld) pts = {{0.0, 0.0}, {cfg.drEndtim * 0.5, 1.0}};
     else                pts = {{0.0, 1.0}};
-    pts.push_back({1.0e20, 1.0});
+    pts.push_back({std::max(1.0e20, 10.0 * cfg.drEndtim), 1.0});
     writeDefineCurve(out, LCID_SWELL_RAMP, cfg.swellHeld ? "Swell_Temp_Const" : "Swell_Temp_Ramp", pts);
 
     // *LOAD_THERMAL_VARIABLE: T = TB + TS × f(t) = f(t)
