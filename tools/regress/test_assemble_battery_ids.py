@@ -292,11 +292,6 @@ def facts(blocks):
             while q < len(ls):
                 r("elem", num(ls[q], 0, 10))
                 q += 1 + num(ls[q], 10, 20) * num(ls[q], 20, 30)
-        elif kw == "*INITIAL_STRAIN_SOLID":
-            q = 0
-            while q < len(ls):
-                r("elem", num(ls[q], 0, 10))
-                q += 1 + max(1, num(ls[q], 10, 20))
         elif kw == "*CONTROL_TIMESTEP":
             r("curve", num(ls[0], 50, 60))
         elif kw == "*DATABASE_BINARY_D3PLOT":

@@ -14,7 +14,7 @@
   K-2 단독 formstrain · bend 의 dynain_embed: true — 초기 카드가 <output>.k 안에 들고 .dynain · *INCLUDE 가 없다(예전엔 늘 .dynain).
       false · 생략은 그대로(.dynain + *INCLUDE). 단독 산출 == assemble 산출 · D12 경고 없음
   K-3 battery swelling.enabled — 적은 값이 이긴다: mode: swell 에 false 면 열팽창 카드(*MAT_ADD_THERMAL_EXPANSION ·
-      *LOAD_THERMAL_*)가 없고 phase 2 에 false 면 *INITIAL_STRAIN_SOLID 가 없다(예전엔 둘 다 늘 켰다). true · 생략은 예전과 같은 덱.
+      *LOAD_THERMAL_*)가 없고 phase 2 에 false 여도 없다(예전엔 둘 다 늘 켰다). true · 생략은 예전과 같은 덱.
       스웰링 덱이 없는 설정(phase 1 · dent)에 true 면 경고 한 줄 · 덱은 생략과 같다. D12 경고 없음
   K-4 battery wound: 아래 layer_gap_frac — 읽는다(권취 스웰 예제 아홉이 그 자리에 적는다 · 예전엔 버려 0). 맨 위에 적은 것과 같은 덱 ·
       둘 다 다른 값이면 wound: 쪽 + 경고 한 줄 · 같은 값이면 경고 없음 · D12 경고 없음
@@ -306,9 +306,9 @@ def k3_swelling_enabled(binary, root):
     check("swell · enabled: true — 생략과 같은 덱(이름만 다르다)", same("sw_none", "sw_on"))
     check("★swell · enabled: false — 열팽창 카드가 없다(예전엔 늘 켰다)", thermal(decks["sw_off"][2]) == 0 and decks["sw_none"][2],
           thermal(decks["sw_off"][2]))
-    n_none = decks["p2_none"][2].count("*INITIAL_STRAIN_SOLID")
-    n_off = decks["p2_off"][2].count("*INITIAL_STRAIN_SOLID")
-    check("★phase 2 · enabled: false — *INITIAL_STRAIN_SOLID 없음(생략은 %d 개 · 예전엔 false 여도 같았다)" % n_none,
+    n_none = thermal(decks["p2_none"][2])   # dynain 없는 phase 2 도 온도로 부푼다(2026-12-24)
+    n_off = thermal(decks["p2_off"][2])
+    check("★phase 2 · enabled: false — 열팽창 카드 없음(생략은 %d 개 · 예전엔 false 여도 같았다)" % n_none,
           n_none > 0 and n_off == 0, (n_none, n_off))
     warn = "swelling.enabled: true 는 phase 2 나 mode: swell 덱에서만 쓰인다"
     check("phase 1 · dent · enabled: true — 「%s」 경고 한 줄 · 덱은 생략과 같다" % warn[:24],
