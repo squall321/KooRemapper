@@ -942,7 +942,9 @@ void OrWriter::particles(Ledger& led) {
             const size_t n = static_cast<size_t>(std::count_if(s->ids.begin(), s->ids.end(), live));
             return !n ? None : n == s->ids.size() ? Only : Named;
         }
-        return std::any_of(sph_.begin(), sph_.end(), [&](int p) { return live(p) && !(s && std::binary_search(s->ids.begin(), s->ids.end(), p)); }) ? Whole : None;
+        const auto in = [&](int p) { return !(s && std::binary_search(s->ids.begin(), s->ids.end(), p)); };
+        if (std::none_of(sph_.begin(), sph_.end(), [&](int p) { return live(p) && in(p); })) return None;
+        return std::any_of(m_.elems.begin(), m_.elems.end(), [&](const Elem& e) { return in(e.pid); }) ? Whole : Only;
     };
     for (size_t b = 0; b < out_.size() && !sph_.empty(); ++b) {
         const std::string kw = out_[b].keep && starts(B(b).keyword, "*CONTACT_") ? deckscan::upper(deckscan::trim(lineNow(b, B(b).begin))) : std::string();

@@ -1943,10 +1943,11 @@ def particles(run):
     cards = lambda kw, *a: ["*CONTACT_" + kw, f10(*a), f10(0.0), f10(1.0, 1.0)]
     only, both = ["*SET_PART_LIST", f10(4), f10(8)], ["*SET_PART_LIST", f10(4), f10(1, 8)]
     for name, kw, rows in (("면 대 면", "AUTOMATIC_SURFACE_TO_SURFACE", cards("AUTOMATIC_SURFACE_TO_SURFACE", 8, 1, 3, 3)), ("한 방향(파트 세트)", "AUTOMATIC_ONE_WAY_SURFACE_TO_SURFACE", only + cards("AUTOMATIC_ONE_WAY_SURFACE_TO_SURFACE", 4, 1, 2, 3)),
-                           ("SURFB 가 입자", "AUTOMATIC_NODES_TO_SURFACE", cards("AUTOMATIC_NODES_TO_SURFACE", 1, 8, 3, 3)), ("자기 접촉", "AUTOMATIC_SINGLE_SURFACE", cards("AUTOMATIC_SINGLE_SURFACE", 8, 0, 3))):
+                           ("SURFB 가 입자", "AUTOMATIC_NODES_TO_SURFACE", cards("AUTOMATIC_NODES_TO_SURFACE", 1, 8, 3, 3)), ("자기 접촉", "AUTOMATIC_SINGLE_SURFACE", cards("AUTOMATIC_SINGLE_SURFACE", 8, 0, 3)),
+                           ("솔리드를 모두 뺀 제외 세트", "AUTOMATIC_GENERAL", ["*SET_PART_LIST", f10(4), f10(1)] + cards("AUTOMATIC_GENERAL", 4, 0, 6))):
         rc, o = one(two, extra=rows)
         check("★입자만 든 면의 접촉(%s)은 빼고 말한다" % name, o is not None and "*CONTACT_" + kw not in o.keys() and run.cls("*CONTACT_" + kw) == "dropped" and "NODES_TO_SURFACE" in run.why("*CONTACT_" + kw), (o and o.keys(), run.why("*CONTACT_" + kw)))
-    for name, kw, rows, grade in (("온 모델의 자기 접촉", "AUTOMATIC_SINGLE_SURFACE", cards("AUTOMATIC_SINGLE_SURFACE", 0), "approx"), ("입자를 빼지 않은 제외 세트", "AUTOMATIC_GENERAL", ["*SET_PART_LIST", f10(4), f10(1)] + cards("AUTOMATIC_GENERAL", 4, 0, 6), "approx"),
+    for name, kw, rows, grade in (("온 모델의 자기 접촉", "AUTOMATIC_SINGLE_SURFACE", cards("AUTOMATIC_SINGLE_SURFACE", 0), "approx"), ("입자를 빼지 않은 제외 세트", "AUTOMATIC_GENERAL", ["*SET_PART_LIST", f10(4), f10(77)] + cards("AUTOMATIC_GENERAL", 4, 0, 6), "approx"),
                                   ("입자와 솔리드의 파트 세트", "AUTOMATIC_SURFACE_TO_SURFACE", both + cards("AUTOMATIC_SURFACE_TO_SURFACE", 4, 1, 2, 3), "dropped")):
         rc, o = one(two, extra=rows)
         check("★입자가 든 접촉(%s)은 두고 입자가 닿지 않는다고 말한다" % name, o is not None and "*CONTACT_" + kw in o.keys() and run.cls("*CONTACT_" + kw) == grade and "입자" in run.why("*CONTACT_" + kw), (o and o.keys(), run.cls("*CONTACT_" + kw), run.why("*CONTACT_" + kw)))
