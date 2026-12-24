@@ -25,8 +25,8 @@ LS-DYNA `.k` 파일을 다루는 KooRemapper 플랫폼을 Claude에서 사용하
    상관없다 — 인클루드가 나중에 들어오면 그것을 가리키는 덱의 meta 를 다시 잰다. 빠진 것은
    `session_includes(session_id)` 로 본다 — 빠진 채로는 `run_operation` 이 422 로 막는다.
    수십 KB 를 넘는 덱은 대화로 나르지 않는다 — `deck_upload_instructions(files=[...])` 가 주는 curl 명령을 파일이 있는 곳에서 돌린다.
-   다른 도구(부품 앱 등)로 고친 덱이면 새 세션에 올리고 `create_session(name, derived_from={"session_id": 원본, "app": ...})` 로 출처를
-   적은 뒤, `compare_decks(session_id)` 로 원본과 견준다(`verdict` 가 broken 이면 넘기지 말고 `checks` 의 줄부터 고친다).
+   다른 도구(부품 앱 등)로 고친 덱을 돌려줄 때는 `create_session(name, derived_from={"session_id": 원본, "app": ...})` 로 출처를 적은 새
+   세션을 **먼저** 만들고, 거기에 덱과 인클루드를 올린 뒤, `compare_decks(session_id)` 로 원본과 견준다(`verdict` 가 broken 이면 넘기지 말고 `checks` 의 줄부터 고친다).
 4. **실행** — `run_operation(session_id, op, args)` → `job_id`.
    - 파일 인자(예: bent_mesh, flat_mesh, model)는 **세션 내 파일명**을 그대로 쓴다.
    - YAML 계열 op는 args가 곧 설정 키다. `config_style: "freeform"` op는

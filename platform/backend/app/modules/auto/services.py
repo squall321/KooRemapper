@@ -14,7 +14,7 @@
 - `ready.main_deck`(선택 칸 · 사용자 결정 12-23) — 다른 입력 덱이 부르지 않는 덱이 딱 하나일 때만 그 파일 이름. 둘 이상이거나 못 정하면 칸이 없다.
   `deck_ready` 의 뜻(덱 꼴 파일이 정확히 하나)은 그대로다.
 - 계약 v1.2 — 준비 키 `final`(이월 파생 세션이 초안이면 거짓 — review 가 남았거나 새 파트가 빠졌다 · 그 밖은 늘 참 — 칸을 비우지
-  않는다)과 선택 칸 `lineage` {derived_from, state, plan_key, kind}(파생 세션만 — 정보 칸 · kind 는 carryover · variant). 파생 세션의 묶음 · 옛 덱은 종류 carryover 라 입력 지문에 들지 않는다(DF-RL1).
+  않는다)과 선택 칸 `lineage` {derived_from, state, plan_key, kind}(파생 세션만 — 정보 칸 · kind 는 carryover · variant · app. app 은 부품 앱이 돌려준 덱이라 state · plan_key 가 null 이다). 파생 세션의 묶음 · 옛 덱은 종류 carryover 라 입력 지문에 들지 않는다(DF-RL1).
 """
 from __future__ import annotations
 

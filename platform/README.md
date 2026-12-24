@@ -45,11 +45,13 @@ DB는 **Apptainer + PostgreSQL**(로컬). 자세한 설계는 상위 [`KOOREMAPP
                      "url": "/apps/batteryforge/…", "actor": "person | ai | script",
                      "files": [{"filename": "phone.k", "sha256": "<가져간 바이트의 sha256>"}], "notes": ["접촉 2 의 slave 를 새 파트로 옮김"]}}
    ```
-   `session_id` 와 `app` 만 필수다. 보낸 사람이 볼 수 없는 원본이면 422.
-4. `POST /sessions/{id}/files` 에 주 덱과 인클루드를 **한 요청으로** 올린다(파일 이름은 상대 경로 그대로). 그러면 올리는 차례가 상관없다.
+   `session_id` 와 `app` 만 필수다. 보낸 사람이 볼 수 없는 원본이면 422. `visibility` 를 비우면 같은 그룹 공개이되 원본보다 넓지는 않다(원본이 비공개면
+   비공개).
+4. `POST /sessions/{id}/files` 에 주 덱과 인클루드를 **한 요청으로** 올린다(파일 이름은 상대 경로 그대로). 그러면 올리는 차례가 상관없다. 올릴 때 공백과
+   한글은 `_` 로 바뀌므로 덱이 부르는 파일의 이름은 영문 · 숫자 · `.` `_` `-` 로 짓는다. 파일마다 512 MB, 한 요청은 합쳐 1 GB 까지다.
    주 덱의 이름은 원본과 같게 둔다. 참고용 덱(펼친 형상 등)까지 올려 주 덱 후보가 여럿이 되면, 견줄 때 원본과 이름이 같은 덱을 고른다.
-5. `POST /deck-compare` 에 `{"b": {"session_id": "<새 세션>"}}` 만 보내면 원본과 견준다. `verdict` 가 broken 이면 덱이 온전하지 않다(빠진 파일 · 겹친 번호 …). check 면
-   `checks[]` 의 줄마다 의도한 변경인지 본다. 질량 변화는 `replaced.mass` 에 있다.
+5. `POST /deck-compare` 에 `{"b": {"session_id": "<새 세션>"}}` 만 보내면 원본과 견준다. `verdict` 가 broken 이면 덱이 온전하지 않다(못 찾은 파일 · 없는 절점 · 겹친 번호 …).
+   check 면 `checks[]` 의 줄마다 의도한 변경인지 본다. 바꿔 넣은 자리의 질량은 `replaced.mass`, PID 를 그대로 쓴 파트의 변화는 `parts.changed` 에 있다.
 
 ## 1) 바이너리 공급 (빌드 연동)
 

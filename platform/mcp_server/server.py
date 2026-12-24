@@ -21,6 +21,7 @@ import functools
 import hashlib
 import json
 import os
+import re
 import sys
 import time
 from typing import Annotated, Any, Literal  # noqa: F401 — Literal 은 닫힌 어휘 인자(계약 C3)
@@ -493,7 +494,8 @@ CompareDecksOut = _shape("CompareDecksOut", {
     "verdict": "broken(점검에 error 가 있다) · check(warn 이 있다) · ok.",
     "summary": "한 줄 요약 — 파트 · 접촉 · 질량의 변화와 점검 줄 수.",
     "totals": "합계 {nodes, elements, parts, contacts, mass, mass_unknown(질량을 못 잰 파트 수), size(크기 xyz)} — 값마다 [a, b]. 덱 단위 그대로.",
-    "replaced": "없어진 파트와 새 파트가 다 있을 때 그 자리 {mass[a, b], mass_unknown, box, center_shift} — 아니면 null.",
+    "replaced": "바꿔 넣은 자리 {mass[a, b], mass_unknown, box, center_shift, kept(PID 를 그대로 썼는데 질량이 두 배 넘게 달라져 두 쪽에 다 넣은 파트)} — "
+                "없어진 파트와 새 파트가 다 있거나 kept 가 있을 때만, 아니면 null.",
     "parts": "{same(그대로인 수), removed · added · changed 는 {total, items}} — changed 행의 changes 는 {칸: [a, b]}.",
     "contacts": "parts 와 같은 꼴 — changed 행의 follows 가 true 면 없어진 파트 자리를 새 파트가 이어받은 것뿐이다. 접촉 표가 없는 덱이면 null.",
     "checks": "점검 줄 [{level(error · warn · info), code, message, pids?}] — 무엇이 왜 문제이고 어떻게 고치는지.",
@@ -643,7 +645,7 @@ async def list_sessions(
         f"한 쪽의 최대 세션 수(1~{SESSIONS_LIST_MAX} · 기본 200). total 은 이 값과 무관한 전체 수다."))] = 200,
     offset: Annotated[int, Field(ge=0, le=LIST_OFFSET_MAX, description=(
         "건너뛸 세션 수(0 이상) — truncated 가 true 면 offset 을 offset + limit 로 올려 이어 받는다."))] = 0,
-    q: Annotated[str | None, Field(min_length=1, max_length=SESSIONS_Q_MAX, description="이름 · 설명 · 과제에 든 글로 거른다(대소문자 무시). 비우면 모두.")] = None,
+    q: Annotated[str | None, Field(max_length=SESSIONS_Q_MAX, description="이름 · 설명 · 과제에 든 글로 거른다(대소문자 무시). 비우면 모두.")] = None,
     scope: Annotated[Literal[SESSION_SCOPES], Field(description="all(기본 · 보이는 것 모두) · mine(내 세션) · shared(공유받은 세션).")] = "all",
 ) -> ListSessionsOut:
     """내가 볼 수 있는 세션 목록을 돌려준다 — 내 세션과 같은 그룹(department) · 전사(company)에 공개된 남의 세션이다.
@@ -664,7 +666,7 @@ async def create_session(
     ctx: Context,
     description: Annotated[str | None, Field(description="세션 설명(선택) — 무엇을 하는 세션인지 한 줄.")] = None,
     visibility: Annotated[Literal[SESSION_VISIBILITIES] | None, Field(description=(
-        _A_VISIBILITY + " 비우면 department(같은 그룹 공개로 시작)."))] = None,
+        _A_VISIBILITY + " 비우면 department(같은 그룹 공개로 시작) — derived_from 이 있으면 원본 세션보다 넓지 않게(원본이 private 면 private)."))] = None,
     derived_from: Annotated[dict | None, Field(description=(
         "다른 세션의 덱을 고쳐 새 세션으로 돌려줄 때 그 출처 — {session_id(덱을 가져온 세션 · 필수), app(고친 앱 이름 · 필수), app_version, item(그 앱의 "
         "항목 · 작업 번호), revision, url(http(s):// 또는 / 로 시작), files([{filename, sha256}] — 가져온 파일), notes([한 줄 300자까지] — 옮긴 접촉 등)}. "
@@ -874,9 +876,10 @@ LINEAGE_VIEWS = ("summary", "refusals", "children")      # 계보 보기(백엔�
 SessionLineageOut = _shape("SessionLineageOut", {
     "session_id": "이 세션 id.",
     "derived_from": "이 세션의 계보 {session_id(앞 세션), plan_key, step_forge_project, at, state(final · draft), kind(carryover 이월 · variant "
-                    "일괄 후보 — 이 칸이 생기기 전 세션에는 없다), flatten_job_id(인클루드 덱이면 시스템이 건 펼침 잡)} — 파생이 아니면 null.",
+                    "일괄 후보 · app 부품 앱이 돌려준 덱 — 이 칸이 생기기 전 세션에는 없다), flatten_job_id(인클루드 덱이면 시스템이 건 펼침 잡)} — 파생이 "
+                    "아니면 null. app 이면 plan_key · state 대신 app · app_version · item · revision · url · actor · files · notes 가 있다.",
     "view": "쓴 보기 — summary · refusals · children.",
-    "ancestors": "앞 세션 줄(가까운 것부터 다섯) [{session_id, plan_key, state}] — 볼 수 없거나 지운 앞 세션은 plan_key · state 가 null 이고 거기서 멈춘다. "
+    "ancestors": "앞 세션 줄(가까운 것부터 다섯) [{session_id, plan_key, state}] — 볼 수 없거나 지운 앞 세션은 plan_key · state 가 null 이고 거기서 멈춘다(부품 앱이 돌려준 세션도 두 칸이 null). "
                  "summary 응답이 1,500 자를 넘으면 세션 id 글 목록(가까운 것만 남긴다).",
     "children_total": "이 세션에서 지은 파생 세션 수(볼 수 있는 것).",
     "head_session_id": "계보의 머리 — 같은 앞 세션 · 같은 새 판에서 적용이 끝난 가장 늦은 final 파생(다음 판의 원천). 파생이 아니거나 없거나 "
@@ -1099,10 +1102,11 @@ async def compare_decks(
     mesh_section_figure, 덱 하나의 파트 표는 inspect_file 의 meta.modelmeta.
 
     먼저 verdict 와 checks 를 본다. broken 이면 그 덱으로 해석하지 않는다. check 면 줄마다 의도한 변경인지 사람에게 확인받는다. 점검
-    낱말 — include_missing(부르는 파일이 없음) · include_not_read(*INCLUDE_TRANSFORM 처럼 읽지 않은 파일이 있음) · not_measured ·
-    ref_dangling(없는 것을 가리킴) · element_collision(번호 겹침) · contact_side_empty · contact_lost(접촉 끊김) · density_unit ·
-    modulus_unit(단위) · out_of_place(자리) · mass_shift · source_changed(가져간 뒤 원본이 바뀜) · part_alone · mass_unknown · empty_part · orphan_nodes · contacts_unknown · contact_unresolved · same_file. 걸린 것이
-    없어도 해석이 맞다는 뜻은 아니다 — 메시 품질 · 하중 · 경계 조건은 보지 않는다.
+    낱말 — include_missing(부르는 파일을 못 찾음) · include_not_read(*INCLUDE_TRANSFORM 처럼 읽지 않은 파일이 있음) · not_measured ·
+    mesh_invalid(없는 절점을 가리키는 요소) · ref_dangling(없는 것을 가리키는 카드) · element_collision(번호 겹침) · contact_side_empty ·
+    contact_lost(접촉 · 묶임이 끊김) · density_unit · modulus_unit(단위) · out_of_place(자리) · mass_shift · source_changed(가져간 뒤 원본이
+    바뀜) · part_alone · mass_unknown · empty_part · line_part(빔 · 스프링 파트가 생기거나 없어짐) · orphan_nodes · contacts_unknown ·
+    contact_unresolved · same_file. 걸린 것이 없어도 해석이 맞다는 뜻은 아니다 — 메시 품질 · 하중 · 경계 조건은 보지 않는다.
 
     반환: a · b · verdict · summary · totals · replaced · parts · contacts · checks. 값은 덱 단위 그대로, 두 값의 목록은 [원본, 새 덱]
     차례다. 주 덱을 하나로 못 정하거나 계보가 없으면 422 — 메시지가 후보 파일 id 나 적을 인자를 말한다."""
@@ -1120,7 +1124,7 @@ async def deck_upload_instructions(
     files: Annotated[list[str] | None, Field(max_length=200, description=(
         "올릴 파일 — 덱이 있는 폴더에서의 상대 경로 그대로(예 [\"phone.k\", \"parts/cell.k\"]). 비우면 자리만 남긴다."))] = None,
     session_id: Annotated[str | None, Field(description="올릴 세션 id. 비우면 세션을 만드는 명령부터 준다.")] = None,
-    source_session_id: Annotated[str | None, Field(description="고친 덱을 돌려주는 것이면 덱을 가져온 원본 세션 id — 만드는 명령에 출처(derived_from)를 넣는다.")] = None,
+    source_session_id: Annotated[str | None, Field(description="고친 덱을 돌려주는 것이면 덱을 가져온 원본 세션 id — 만드는 명령에 출처(derived_from)를 넣는다. 출처는 세션을 만들 때만 적으므로 session_id 와 함께 주지 않는다.")] = None,
 ) -> DeckUploadOut:
     """큰 덱과 인클루드를 REST 로 올리는 명령(curl)을 차례대로 돌려준다 — 파일 내용은 대화로 나르지 않는다.
 
@@ -1130,6 +1134,9 @@ async def deck_upload_instructions(
     반환: steps(명령 차례 — 세션 만들기 · 올리기 · 빠진 파일 확인) · rules(지킬 것) · after(이어서 부를 도구) · token(토큰 받는 길) ·
     note(서버가 공개 주소를 모를 때 채우는 법)."""
     import shlex
+    if session_id and source_session_id:
+        raise ValueError("출처(source_session_id)는 세션을 만들 때만 적습니다. session_id 를 비워 새 세션을 만드는 명령부터 받거나, 이미 출처를 적어 만든 "
+                         "세션이면 source_session_id 를 빼십시오.")
     api, note = _public_api()
     auth = '-H "Authorization: Bearer $KR_PAT"'
     sid, steps = session_id or "<세션 id>", []
@@ -1141,15 +1148,18 @@ async def deck_upload_instructions(
                       "command": f"curl -sS -X POST {shlex.quote(api + '/sessions')} {auth} -H 'Content-Type: application/json' "
                                  f"-d {shlex.quote(json.dumps(body, ensure_ascii=False))}"})
     names = files or ["<주 덱.k>", "<하위 폴더/인클루드.k>"]
+    renamed = [n for n in files or [] if not re.fullmatch(r"[A-Za-z0-9._/\\-]+", n)]
     form = " ".join("-F " + shlex.quote(f'files=@"{_form(n)}";filename="{_form(n)}"') for n in names)
     steps.append({"what": "덱과 인클루드를 한 요청으로 올리기(덱이 있는 폴더에서)",
                   "command": f"curl -sS -X POST {shlex.quote(f'{api}/sessions/{sid}/files')} {auth} {form}"})
     steps.append({"what": "빠진 *INCLUDE 가 없는지 확인 — data.ok 가 true 여야 합니다",
                   "command": f"curl -sS {shlex.quote(f'{api}/sessions/{sid}/includes')} {auth}"})
     return {"steps": steps,
-            "rules": ["filename 은 덱의 *INCLUDE 줄에 적힌 상대 경로 그대로 두십시오(하위 폴더까지).",
+            "rules": [*([f"이름을 먼저 바꾸십시오 — {', '.join(renamed[:5])}. 올릴 때 공백과 한글은 _ 로 바뀌어 덱의 *INCLUDE 줄과 어긋납니다. 파일 이름과 그 줄을 "
+                         "영문 · 숫자 · . _ - 로 맞추십시오."] if renamed else []),
+                      "filename 은 덱의 *INCLUDE 줄에 적힌 상대 경로 그대로 두십시오(하위 폴더까지).",
                       "파일을 한 요청에 다 넣으면 올리는 차례가 상관없습니다. 나눠 올려도 되고, 인클루드가 나중에 오면 덱을 다시 잽니다.",
-                      "파일마다 512 MB 까지입니다(운영자가 바꿀 수 있고, 넘으면 413). 같은 이름을 또 올리면 `_1` 이 붙은 새 파일이 됩니다."],
+                      "파일마다 512 MB, 한 요청은 모두 합쳐 1 GB 까지입니다(운영자가 바꿀 수 있고, 넘으면 413). 넘으면 나눠 올리십시오. 같은 이름을 또 올리면 `_1` 이 붙은 새 파일이 됩니다."],
             "after": "session_includes 로 주 덱과 빠진 파일을 확인하고, 고친 덱이면 compare_decks 로 원본과 견주십시오.",
             "token": f"웹 콘솔에 로그인해 MCP 토큰 화면에서 kr_ 토큰을 받아 환경 변수 KR_PAT 에 두십시오(또는 POST {api}/me/tokens).",
             "note": note}
@@ -5952,7 +5962,7 @@ async def auto_changes(
     {dynaforge: 세션 id}} · links{step_forge?} · inputs[세션 입력 파일 — kind(deck · file) · ref(파일 id) · sha256 · at] ·
     ready{deck_ready: 낼 덱이 정확히 하나 · final: 사람 판정이 남지 않은 모델(이월 파생이 review 를 남겼거나 새 파트가 덱에 안 들어갔으면 false · 그 밖은 늘 true) ·
     main_deck?: 다른 입력 덱이 *INCLUDE 로 부르지 않는 덱이 딱 하나일 때 그 파일 이름 — 둘 이상이거나 못 정하면 칸이 없다} ·
-    lineage{derived_from, state(final · draft), plan_key, kind(carryover · variant)}(파생 세션만) · updated_at(세션 수정과 마지막 파일 가운데 늦은 때). 과제 ·
+    lineage{derived_from, state(final · draft), plan_key, kind(carryover · variant · app — app 은 state · plan_key 가 null)}(파생 세션만) · updated_at(세션 수정과 마지막 파일 가운데 늦은 때). 과제 ·
     단계는 update_session 의 task_key · dev_rev 로 넣고, 비면 null 이다(짐작하지 않는다).
 
     한도 — 한 쪽은 limit(1~500 · 기본 200) 세션. complete 가 false 면 같은 next_since 로 다시 부른다. 게이트웨이 서비스 계정(설정)으로
