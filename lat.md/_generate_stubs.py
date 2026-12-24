@@ -285,7 +285,7 @@ COMMANDS = {
         "[[src/commands/matdb.cpp]]",
         "#24-matdb--재료-db-교체",
         "Uses `materials/material_db.json` to replace `*MAT_*` cards. "
-        "Auto-matches by title→name/tag substring (case-insensitive) or "
+        "Auto-matches by material (`*MAT`) title→name/tag substring (case-insensitive), by part title (`match_part`) or by "
         "direct MID. Supports structural card type selection "
         "(MAT_ELASTIC/024/RIGID/…), optional thermal insertion "
         "(`*MAT_THERMAL_ISOTROPIC` + `*MAT_ADD_THERMAL_EXPANSION` with TMID "

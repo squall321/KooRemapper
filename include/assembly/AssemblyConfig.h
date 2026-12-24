@@ -374,6 +374,8 @@ struct BoundaryCase {
     std::string dof = "all";           // all|xyz|x|y|z|xy|xz|yz|rx|ry|rz|custom (x·y·z 는 글자 차례와 상관없다 · 그 밖은 rc 1)
     int dofx=0, dofy=0, dofz=0;
     int dofrx=0, dofry=0, dofrz=0;
+    bool dofWritten = false;           // dof 를 적었나 — 안 적고 칸만 적으면 custom 으로 읽는다(2026-12-23)
+    int dofCells = 0;                  // 적은 칸(비트 0 ~ 5 = dofx … dofrz)
     std::string select = "direction";  // direction | set
     double direction[3] = {0,0,0};
     double angle = 45.0;

@@ -33,7 +33,7 @@ struct MaterialData {
     MaterialData(int id, double E, double nu, double density = 0, const std::string& name = "")
         : id(id), E(E), nu(nu), density(density), sigy(0), name(name) {}
     
-    bool isValid() const { return E > 0 && nu > 0 && nu < 0.5; }
+    bool isValid() const { return E > 0 && nu >= 0 && nu < 0.5; }   // 0 도 값이다 — *MAT_ELASTIC 의 PR 기본값(Vol II 2-146)
 };
 
 /**

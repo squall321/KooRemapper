@@ -1062,16 +1062,16 @@ void AssemblyConfigReader::readInto(const std::string& yamlContent, AssemblyConf
 
                     if (key == "part") {
                         yamlPartRef(val, bcase.pid, bcase.partName);
-                    } else if (key == "dof") bcase.dof = val;
+                    } else if (key == "dof") { bcase.dof = val; bcase.dofWritten = true; }
                     else if (key == "select") bcase.select = val;
                     else if (key == "angle") { bcase.angle = yamlReal("angle", val); }
                     else if (key == "set_id") { bcase.setId = yamlInt("set_id", val); }
-                    else if (key == "dofx") { bcase.dofx = yamlInt("dofx", val); }
-                    else if (key == "dofy") { bcase.dofy = yamlInt("dofy", val); }
-                    else if (key == "dofz") { bcase.dofz = yamlInt("dofz", val); }
-                    else if (key == "dofrx") { bcase.dofrx = yamlInt("dofrx", val); }
-                    else if (key == "dofry") { bcase.dofry = yamlInt("dofry", val); }
-                    else if (key == "dofrz") { bcase.dofrz = yamlInt("dofrz", val); }
+                    else if (key == "dofx") { bcase.dofx = yamlInt("dofx", val); bcase.dofCells |= 1; }
+                    else if (key == "dofy") { bcase.dofy = yamlInt("dofy", val); bcase.dofCells |= 2; }
+                    else if (key == "dofz") { bcase.dofz = yamlInt("dofz", val); bcase.dofCells |= 4; }
+                    else if (key == "dofrx") { bcase.dofrx = yamlInt("dofrx", val); bcase.dofCells |= 8; }
+                    else if (key == "dofry") { bcase.dofry = yamlInt("dofry", val); bcase.dofCells |= 16; }
+                    else if (key == "dofrz") { bcase.dofrz = yamlInt("dofrz", val); bcase.dofCells |= 32; }
                     else if (key == "direction") {   // 괄호 목록 꼴로 수 셋(사용자 결정 Q5 — 그 밖 · 빈 목록 · 원소 수가 틀리면 rc 1 · 예전엔 말없이 버렸다)
                         const std::vector<double> d = yamlRealList("direction", val, 3);
                         for (int di = 0; di < 3; ++di) bcase.direction[di] = d[di];

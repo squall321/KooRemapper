@@ -83,13 +83,13 @@ $$\sigma_{ij} = \lambda \varepsilon_{kk} \delta_{ij} + 2\mu \varepsilon_{ij}$$
 세 번째 인자 `<output>` 은 dynain 파일 경로입니다.
 - `<output>`: `*INITIAL_STRESS_SOLID` 카드(dynain). `pre.k` 처럼 `.k` 로 끝나면 아래 메시 사본과 겹치지 않게 `pre.dynain` 으로 씁니다.
 - `<output 에서 확장자를 뗀 이름>.k`: 변형 메시 사본 + 위 dynain `*INCLUDE`
-- `<output 에서 확장자를 뗀 이름>.csv` (`--csv`): 요소별 변형률/응력 CSV. 재료(E·ν)를 찾지 못하면 dynain 대신 `<output>` 에 CSV 만 씁니다.
+- `<output 에서 확장자를 뗀 이름>.csv` (`--csv`): 요소별 변형률/응력 CSV. 덱과 인클루드에 `*MAT` 가 하나도 없고 `--E`/`--nu` 도 없으면 dynain 대신 `<output>` 에 변형률 CSV 만 씁니다.
 
 예: `KooRemapper prestress --E 210000 --nu 0.3 flat.k bent.k pre.dynain` → `pre.dynain` + `pre.k`
 
 ### 재료 우선순위
 1. 명령행 `--E`, `--nu` 인자 (전체 오버라이드)
-2. K-파일 내 `*MAT_ELASTIC` (파트별 자동 인식)
+2. 솔리드 파트마다 제 재질(`*MAT_ELASTIC` · 003 · 006 · 017 · 020 · 024 · 027 · 인클루드까지) — 하나라도 못 찾으면 종료 코드 1 (2026-12-23 · `ModelAssembler::partMaterialsOf`). 옵션 `*PART` 의 파트와 쉼표로 적은 재질 카드도 읽고, 빈 PR 칸은 0 입니다
 
 ---
 
