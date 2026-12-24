@@ -3,6 +3,8 @@
 {"001", "ELASTIC", 1, 2, 3, false, 18222},
 {"001_FLUID", "ELASTIC_FLUID", 1, 2, 3, false, 18222},
 {"002", "ORTHOTROPIC_ELASTIC", 0, 0, 0, false, 18571},
+{"002_ANIS", "ANISOTROPIC_ELASTIC", 0, 0, 0, false, 18494},
+{"002_ANISO", "ANISOTROPIC_ELASTIC", 0, 0, 0, false, 18494},
 {"003", "PLASTIC_KINEMATIC", 1, 2, 3, false, 19629},
 {"005", "SOIL_AND_FOAM", 0, 0, 0, false, 20115},
 {"006", "VISCOELASTIC", 0, 0, 0, false, 20431},

@@ -482,7 +482,7 @@ def section_d(binary, wd):
             rc, text, rep = run(binary, wd, t, deck([("SOLID", 1, 1)], SOLID + kw + "\n" + row + "\n" + "\n".join([c10(0.0)] * 6) + "\n"))
             ela = (Inp(text).get(1, "ELASTIC")[0][1][0] if t == "abaqus" else [Cdb(text).mp["EX", 1], Cdb(text).mp["PRXY", 1]]) if text else None
             check("D-9 ★%s %s — 그 값의 탄성으로 대신하고 못 옮김으로 말한다" % (t, kw), rc == 3 and ela == [210000.0, .3] and card(rep, kw)["class"] == "dropped" and "대신 탄성 재질" in why(rep, kw), (rc, ela, rep["error"]))
-        for kw, word in (("*MAT_012", "나란히 있는 재질이 아니다"), ("*MAT_FABRIC", "나란히 있는 재질이 아니다"), ("*MAT_054", "나란히 있는 재질이 아니다"), ("*MAT_MADE_UP_THING", "자리를 모르는 재질")):
+        for kw, word in (("*MAT_012", "나란히 있는 재질이 아니다"), ("*MAT_FABRIC", "나란히 있는 재질이 아니다"), ("*MAT_ANISOTROPIC_ELASTIC", "나란히 있는 재질이 아니다"), ("*MAT_002_ANIS", "나란히 있는 재질이 아니다"), ("*MAT_054", "나란히 있는 재질이 아니다"), ("*MAT_MADE_UP_THING", "자리를 모르는 재질")):
             rc, text, rep = run(binary, wd, t, deck([("SOLID", 1, 1)], SOLID + kw + "\n" + c10(1, "7.8E-9", 210000.0, .3) + "\n" + "\n".join([c10(0.0)] * 6) + "\n"))
             check("D-10 ★%s %s — 탄성으로 바꿀 값을 모르면 쓰지 않고, 표에 없는 재질을 「없다」 고 단정하지 않는다" % (t, kw), rc == 1 and not text and word in rep["error"], (rc, rep["error"]))
 
