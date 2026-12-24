@@ -671,6 +671,7 @@ private:
     struct NeighborMids {
         struct Mid { int mid = 0, other = 0; };
         std::map<std::pair<int, int>, Mid> at;   // 정렬한 코너 쌍 → 이웃의 중간절점
+        std::map<std::pair<int, int>, int> off;  // 정렬한 코너 쌍 → 이웃이 중간절점 칸에 적었지만 그 모서리의 것이 아닌 절점(1/4 ~ 3/4 밖)
         size_t unknown = 0;                      // 중간절점의 차례를 모르는 이웃(27 · 64 절점 …)의 수
         int firstUnknown = 0;
     };

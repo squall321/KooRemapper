@@ -9854,17 +9854,25 @@ ModelAssembler::NeighborMids ModelAssembler::neighborMids(const std::vector<std:
     NeighborMids out;
     std::unordered_set<int> corners;
     for (const auto& t : targets) corners.insert(t.second.begin(), t.second.end());
-    auto take = [&](int a, int b, int mid) {
-        if (mid <= 0 || !corners.count(a) || !corners.count(b)) return;
-        auto& m = out.at[{std::min(a, b), std::max(a, b)}];
-        if (m.mid == 0 || mid < m.mid) { m.other = m.mid; m.mid = mid; }
-        else if (mid != m.mid && (m.other == 0 || mid < m.other)) m.other = mid;
-    };
-    auto place = [&](int n, Vector3D& p) {   // 10 절점 사면체의 차례를 가릴 자리(주 덱 · 인클루드)
+    auto place = [&](int n, Vector3D& p) {   // 절점의 자리(주 덱 · 인클루드)
         if (const Node* nd = baseMesh_.getNode(n)) { p = nd->position; return true; }
         const auto it = inclNodes_.pos.find(n);
         if (it != inclNodes_.pos.end()) p = Vector3D(it->second.x, it->second.y, it->second.z);
         return it != inclNodes_.pos.end();
+    };
+    auto take = [&](int a, int b, int mid) {
+        if (mid <= 0 || !corners.count(a) || !corners.count(b)) return;
+        const auto key = std::make_pair(std::min(a, b), std::max(a, b));
+        // 모서리의 1/4 ~ 3/4 밖(이월 · 변형 덱과 같은 잣대 · 자리의 반올림만 봐준다)이면 그 모서리의 중간절점이 아니다 — 8 절점으로 적은 1차 셸은 뒤 네 칸이 윗면의 코너다
+        Vector3D pa, pb, pm;
+        if (place(a, pa) && place(b, pb) && place(mid, pm)) {
+            const Vector3D d = pb - pa;
+            const double at = (pm - pa).dot(d), len2 = d.dot(d);
+            if (at < 0.249 * len2 || at > 0.751 * len2) { out.off.emplace(key, mid); return; }
+        }
+        auto& m = out.at[key];
+        if (m.mid == 0 || mid < m.mid) { m.other = m.mid; m.mid = mid; }
+        else if (mid != m.mid && (m.other == 0 || mid < m.other)) m.other = mid;
     };
     auto solid = [&](const Mesh& m, const Element& e, const std::vector<int>& all) {
         if (std::count_if(all.begin(), all.end(), [&](int n) { return corners.count(n) > 0; }) < 2) return;   // 모서리를 나눠 쓰지 않는다
@@ -9977,10 +9985,10 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
     }
     auto notTarget = [&](int pid) { return (!wantPids.empty() && !wantPids.count(pid)) || keepWhy.count(pid) > 0; };
     // ★이미 2차인 이웃이 쓰는 모서리면 그 중간절점을 다시 쓴다(2026-12-24 · 사용자 결정 — 예전엔 파트를 나눠 올리면 맞닿은 면의 중간절점이 같은 자리에 두 벌이라
-    //   꼭짓점만 이어졌다). 자리는 보지 않는다 — 굽은 모서리면 그 굽은 절점을 쓴다
+    //   꼭짓점만 이어졌다). 굽은 모서리면 그 굽은 절점을 쓴다
     NeighborMids nbr;
-    size_t made = 0, reused = 0, twins = 0;
-    std::string firstTwin;
+    size_t made = 0, reused = 0, twins = 0, stray = 0;
+    std::string firstTwin, firstStray;
     // Build shared edge map: sorted(nA, nB) → midNodeId
     auto getOrCreateMidNode = [&](int nA, int nB) -> int {
         auto key = std::make_pair(std::min(nA, nB), std::max(nA, nB));
@@ -9994,6 +10002,8 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
                 firstTwin = "절점 " + std::to_string(key.first) + " - " + std::to_string(key.second) + " 의 " + std::to_string(have->second.mid) + " · " + std::to_string(have->second.other);
             return edgeMidNodeMap_[key] = have->second.mid;
         }
+        if (const auto o = nbr.off.find(key); o != nbr.off.end() && stray++ == 0)
+            firstStray = "절점 " + std::to_string(key.first) + " - " + std::to_string(key.second) + " 의 " + std::to_string(o->second);
         ++made;
         int newId = bumpId(maxNodeId_, "절점 번호");
         // 지금 자리 — 앞 op 이 옮긴 주 덱 절점까지(curNodePos · δ8a M7 — 예전엔 원 자리라 fillet · squeeze 뒤 중간절점이 옛 모서리 가운데에 섰다)
@@ -10220,6 +10230,9 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
     if (twins > 0)
         infoMessages.push_back("  [WARN] " + convertWho + ": 이웃끼리 서로 다른 중간절점을 쓰는 모서리가 " + std::to_string(twins) + " 곳 있다(첫째 " + firstTwin +
                                ") — 작은 번호를 썼다. 그 이웃끼리는 이미 떨어져 있다 — elform 1 로 내린 덱을 한 번에 다시 올리면 이어진다");
+    if (stray > 0)
+        infoMessages.push_back("  [WARN] " + convertWho + ": 이웃이 중간절점 칸에 적은 절점이 모서리의 1/4 ~ 3/4 밖에 있는 곳이 " + std::to_string(stray) + " 곳 있다(첫째 " + firstStray +
+                               ") — 그 모서리의 중간절점으로 보지 않고 새로 지었다. 두께 셸을 8 절점 셸로 바꿔 적은 덱이면 뒤 네 절점은 윗면의 코너다");
     if (nbr.unknown > 0 && made > 0)
         infoMessages.push_back("  [WARN] " + convertWho + ": 맞닿은 2차 요소 " + std::to_string(nbr.unknown) + " 개(첫 EID " + std::to_string(nbr.firstUnknown) +
                                ")는 중간절점의 차례를 모르는 꼴(27 절점 등)이라 그 중간절점을 다시 쓰지 못했다 — 맞닿은 면에 새 중간절점을 지었으니 꼭짓점만 이어진다");

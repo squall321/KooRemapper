@@ -5,7 +5,7 @@
 왜 이 시험이 있나 — 파트마다 따로 hex20 · tet10 · quad8 · tria6(· elform)을 걸면 맞닿은 면의 중간절점이 같은 자리에 두 벌 생겼다(rc 0 · 말 없음). 코너만
 이어지고 중간절점은 떨어진 채라 그 면이 벌어지거나 파고든다. 한 번에 올리거나 한 실행에서 단계로 나누면 맞았다.
 
-무엇을 보나 — 모서리는 절점 번호로만 맞춘다(좌표는 보지 않는다).
+무엇을 보나 — 모서리는 절점 번호로만 맞춘다(같은 자리의 다른 번호를 잇지 않는다).
   N-1 ★세 파트를 나눠 올린 덱 = 한 번에 올린 덱 — 절점 수 · 요소의 코너 · 모서리마다 중간절점 하나(번호의 차례는 달라도 된다). 꼴 넷 × 길 넷 × 차례 셋
   N-2 ★이웃의 카드 꼴(`_H20` · 옵션 없는 옛 꼴 · I10 덱) · 솔리드 면에 붙은 셸 · 옛 차례의 10 절점 사면체
   N-3 ★굽은 모서리 — 한가운데가 아닌 이웃의 중간절점도 그 번호를 쓰고 자리를 옮기지 않는다
@@ -14,6 +14,7 @@
   N-6 ★이웃이 인클루드에만 있을 때 — 읽히면 쓰고, 못 읽은 인클루드가 있으면 [WARN]
   N-7 ★내릴 때(elform 1) — 이웃이 쓰는 중간절점은 「쓰지 않는다」 로 세지 않는다 · cleanup-nodes 가 그 수만큼 지운다 · 이미 내린 이웃의 것은 다시 쓰지 않는다
   N-8 차례를 모르는 이웃(27 절점)은 [WARN] · 같은 실행의 뒤 op(boundary)이 다시 쓴 중간절점까지 고른다 · 응집 이웃의 [WARN] 은 새 중간절점만 센다
+  N-9 ★이웃이 중간절점 칸에 적은 절점이 모서리의 1/4 ~ 3/4 밖이면 다시 쓰지 않는다 — 8 절점으로 적은 1차 셸(뒤 네 칸이 윗면의 코너)
 
 usage: test_second_order_neighbor_mids.py <KooRemapper 바이너리>
 """
@@ -471,6 +472,30 @@ def main():
                           ("절점은 인클루드", coh2.replace("*ELEMENT_SOLID", h, 1).replace("*NODE", "*INCLUDE\np1.k\n*NODE", 1), "*KEYWORD\n*NODE\n%s\n*END\n" % cards)):
             r = ops(m, up("hex"), p1=i)
             check("N-8 ★다시 쓴 중간절점(이웃의 %s)은 응집 이웃의 [WARN] 에 세지 않는다" % tag, r[0] == 0 and "added 8 mid-edge" in r[2] and NEAR in r[2] and num(r) == [], (r[0], num(r), r[2][-500:]))
+
+        # ── N-9 이웃이 중간절점 칸에 적은 절점이 그 모서리의 것이 아니다 ──
+        OFF, own = "1/4 ~ 3/4 밖", lambda x: {q: v for q, v in read(x[1])[1].items() if v[0] == 2}
+        plain, by = deck({1: "quad", 2: "quad"}, elform={1: 16})
+        fatten = lambda l: l + ints(*[int(x) + 3 for x in l.split()[2:]])   # 두께 셸을 셸로 바꿔 적은 꼴 — 뒤 네 칸이 윗면(y = 1)의 코너
+        fat = plain.replace("\n".join(by[1]), "\n".join(map(fatten, by[1])))
+        a = ops(plain, up("quad", 2))
+        for tag, r in (("주 덱", ops(fat, up("quad", 2))), ("elform", ops(fat, ef(23, 2))),
+                       ("인클루드", ops(plain.replace("\n".join(by[1]) + "\n", "").replace("*NODE", "*INCLUDE\np1.k\n*NODE", 1), up("quad", 2),
+                                     p1="*KEYWORD\n*ELEMENT_SHELL\n%s\n*END\n" % "\n".join(map(fatten, by[1]))))):
+            w = warns(r, OFF)
+            check("N-9 ★8 절점으로 적은 1차 셸 이웃(%s) — 뒤 네 칸을 중간절점으로 쓰지 않는다: 이웃이 1차일 때와 같다" % tag,
+                  fat != plain and a[0] == r[0] == 0 and len(own(a)) == 2 and own(r) == own(a) and NEAR not in r[2], (own(a), own(r), r[2][-400:]))
+            check("N-9 ★[WARN] 한 줄이 두 모서리와 첫 모서리의 번호를 말한다(%s)" % tag, len(w) == 1 and "2 곳" in w[0] and "절점 7 - 8 의 11" in w[0], w or r[2][-400:])
+        good = ops(plain, up("quad", 1))[1]
+        r = ops(good.replace("*PART", "*ELEMENT_SHELL\n%s\n*PART" % (ints(900, 1) + fatten(by[1][0])[16:]), 1), up("quad", 2))
+        check("N-9 같은 모서리에 옳은 중간절점을 쓰는 이웃이 따로 있으면 그것을 쓰고 [WARN] 이 없다", r[0] == 0 and "added 5 mid-edge" in r[2] and not warns(r, OFF) and not warns(r, TWO), (r[0], r[2][-400:]))
+        rim = {next(iter(v)): k for k, v in mids(read(good)[1])[1].items() if all(base[n][2] == 1.0 for n in k)}
+        for t, n in ((0.25, 5), (0.75, 5), (0.2, 7), (0.8, 7)):
+            at = {m: (min(base[n][0] for n in k) + t, 0.0, 1.0) for m, k in rim.items()}
+            q = "\n".join(node(int(l[:8]), at[int(l[:8])]) if len(l) == 56 and l[:8].strip().isdigit() and int(l[:8]) in at else l for l in good.split("\n"))
+            r = ops(q, up("quad", 2))
+            check("N-9 ★이웃의 중간절점이 모서리의 %.2f 자리 — %s" % (t, "다시 쓴다" if n == 5 else "새로 짓고 [WARN]"), len(rim) == 2 and r[0] == 0 and "added %d mid-edge" % n in r[2]
+                  and len(warns(r, OFF)) == (n == 7), (r[0], warns(r, OFF), r[2][-300:]))
     finally:
         shutil.rmtree(d, ignore_errors=True)
     print("\n%s — %d 항" % ("ALL PASS" if not FAILS else "FAIL %d" % len(FAILS), N[0]))
