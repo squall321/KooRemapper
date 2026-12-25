@@ -1116,23 +1116,24 @@ async def compare_decks(
 ) -> CompareDecksOut:
     """두 덱의 차이(파트 · 접촉 · 질량 · 자리)와 점검 줄을 돌려준다 — 부품을 바꾼 덱을 올린 뒤 제대로 들어갔는지 볼 때 쓴다.
 
-    돌려받은 세션이면 session_id 하나면 된다. 올릴 때 잰 메타만 읽어 바로 답하고 아무것도 바꾸지 않는다. 그림으로 견주려면
+    돌려받은 세션이면 session_id 하나면 된다. 올릴 때 잰 메타만 읽고 아무것도 바꾸지 않는다. 그림으로 견주려면
     mesh_section_figure, 덱 하나의 파트 표는 inspect_file 의 meta.modelmeta.
 
     먼저 verdict 와 checks 를 본다. broken 이면 그 덱으로 해석하지 않는다. check 면 줄마다 의도한 변경인지 사람에게 확인받는다. 점검
-    낱말 — include_missing(못 찾음) · include_not_read(*INCLUDE_TRANSFORM 등) · include_repeated(두 번 부름) · newer_upload(나중에 다시 올린
+    낱말 — include_missing(못 찾음) · include_not_read(*INCLUDE_TRANSFORM 등) · include_repeated(두 번 부름) · newer_upload(다시 올린
     파일을 덱이 안 씀) · end_missing(잘렸을 수 있음) · not_measured · mesh_invalid(없는 절점) · ref_dangling · element_collision ·
-    part_duplicate(같은 파트 번호 두 장) · contact_side_empty · contact_lost(접촉이 없어졌거나 남은 파트가 빠짐) · part_fragment(덱 전체가 아니라 부품 조각 —
-    place_fragment 로 넣고 견준다) · card_gone(하중 · 구속 · 해석 설정 따위 카드 종류가 없어짐) · density_unit · modulus_unit(탄성계수 · 항복응력) · out_of_place · sticks_out(모델 밖으로 나옴) · part_gone(자리가 빔) ·
+    part_duplicate(같은 번호 두 장) · contact_side_empty · contact_lost(접촉이 없어졌거나 남은 파트가 빠짐) · part_fragment(부품 조각 —
+    place_fragment 로 넣고 견준다) · card_gone(하중 · 구속 따위 카드 종류가 없어짐) · density_unit · modulus_unit(탄성계수 ·
+    항복응력) · out_of_place · sticks_out(모델 밖) · part_gone(자리가 빔) ·
     part_without_elements · mass_shift · source_changed · part_alone · mass_unknown · empty_part · line_part · orphan_nodes · contacts_unknown ·
-    contacts_partial · contact_unresolved · materials_not_compared(옛 판이 읽은 파일이라 층과 재질 칸을 못 견줌 — 다시 올린다) · same_file.
+    contacts_partial · contact_unresolved · materials_not_compared(층 · 재질 칸을 못 견줌 — 파일을 다시 올린다) · same_file.
     걸린 것이 없어도 해석이 맞다는 뜻은 아니다 — 메시 품질, 곡선 · 경계 조건의 값, 접촉의 마찰 말고 나머지 칸, 섹션의 옵션,
     빔 · 스프링 · 집중 질량의 값은 보지 않는다.
 
-    고쳐서 다시 낼 때는 같은 원본으로 새 세션을 만들어 올린다(같은 세션에 같은 이름으로 올리면 `_1` 이 붙고 덱은 옛 파일을 쓴다).
+    고쳐서 다시 낼 때는 같은 원본으로 새 세션을 만들어 올린다(같은 세션에 올리면 이름에 `_1` 이 붙고 덱은 옛 파일을 쓴다).
 
     반환: a · b · verdict · summary · totals · replaced(없어진 파트와 새 파트의 질량 · 자리) · parts · contacts(follows 가 true 면 없어진 파트
-    자리를 새 파트가 이어받은 것) · checks. 값은 덱 단위 그대로, 두 값의 목록은 [원본, 새 덱] 차례다. 주 덱을 하나로 못 정하거나 계보가 없으면 422 — 메시지가 후보 파일 id 나 적을 인자를 말한다."""
+    자리를 새 파트가 이어받은 것) · checks. 값은 덱 단위, 두 값의 목록은 [원본, 새 덱] 차례다. 주 덱을 하나로 못 정하거나 계보가 없으면 422 — 메시지에 후보나 적을 인자가 있다."""
     b = {"session_id": session_id, **({"file_id": file_id} if file_id is not None else {})}
     body: dict = {"b": b, "limit": limit}
     if base_session_id is not None:
