@@ -1762,6 +1762,9 @@ SOFT · SBOPT 를 쓴 흔적이다(SFSA 0 = 기본 1.0 이라 준 배율이 지�
 파트 카드에서 하나를 본다 — `*PART` 의 TMID 가 가리키는 열 재질이 없다(2026-11-22 · 열 · 열-구조 연성 해석에만 필요하다 — 아래 「철자 · TMID
 참조」).
 
+**파트 번호를 두 번 정의했나도 본다(2026-12-25).** `*PART` · `*PART_COMPOSITE` 계열을 통틀어 같은 PID 를 카드 둘이 정의하면 SECID · MID 겹침과 같은
+망가진 카드다(`--strict` 면 rc=1). 앱이 새 부품에 이미 쓰인 번호를 다시 준 덱이 그렇다.
+
 **절점 · 요소 번호를 두 번 정의했나도 본다(2026-11-08).** 주 덱과 인클루드 닫힘을 통틀어 **같은 종류** 안에서 번호가 겹치면
 SECID · MID 겹침처럼 **망가진 카드**다(`--strict` 면 rc=1) — 종류는 절점(`*NODE` · 스칼라 절점) · 솔리드 · 셸 · 티쉘 · 보 족
 (`*ELEMENT_BEAM` · `_DISCRETE` · `_SEATBELT` · `_PLOTEL` — null beam 때문에 서로 달라야 한다). 겹친 블록과 처음 정의한 블록의 짝마다
@@ -1769,7 +1772,7 @@ SECID · MID 겹침처럼 **망가진 카드**다(`--strict` 면 rc=1) — 종�
 리더는 겹친 번호를 **뒤 정의 하나로** 읽으므로 위 `Nodes` · `Elements` 는 그것을 뺀 수이고, 그렇다고 한 줄 더 적는다.
 족을 건넌 같은 요소 번호(셸 1 · 솔리드 1)는 LS-DYNA 가 족마다 번호를 따로 두어 받으므로 **단정하지 않는 알림**(`알림 line N …` · rc ·
 `--strict` 와 무관)이다 — 이 도구의 리더는 그 둘도 한 표로 합친다. 그래서 덱을 쓰는 op 은 리더가 잃은 요소가 있는 덱을 거절하고,
-modelmeta 는 잃은 수(`model.element_id_collisions`)와 요소가 다 빠진 파트 수(`model.parts_missing`)를 싣는다(2026-11-17 · DF-14 —
+modelmeta 는 잃은 수(`model.element_id_collisions`)와 요소가 다 빠진 파트 수(`model.parts_missing`), 파트 카드 둘 이상이 정의한 PID(`model.duplicate_parts`)를 싣는다(2026-11-17 · DF-14 —
 회귀 `tools/regress/test_eid_collision_ops.py`). **2026-12-23 부터 assemble 과 그 길을 쓰는 단독 op(refine · convert · elform · split · offset …),
 extract-surface · contact(면을 읽을 때) · meshfix 도 거절한다** — 덱을 읽자마자 `입력 덱의 요소 번호가 겹쳐 리더가 앞 정의 N개를 잃었다(잃은 요소의 PID …)
 — 이대로 고치면 그 요소가 산출 덱에서 빠진다 …` 로 종료 코드 1(산출 없음). 이 전 판은 그 길에서만 거절이 빠져, 셸 1 과 솔리드 1 이 있는 덱의 refine 이
@@ -10325,5 +10328,21 @@ LONG=Y · I10=Y 덱에는 그 폭으로 적는다. 민 구간은 보고서의 `i
 - 칸 뜻을 모르는 구조 재질은 번호만 다룬다. 곡선 번호를 밀거나 돌려야 할 일이 생기면 그 이름을 대고 멈춘다.
 - 층 파트가 있는데 덱의 `*CONTROL_SHELL` LAMSHT 가 꺼져 있으면 경고한다. 구리와 접착제처럼 강성이 크게 다른 층은 LAMSHT 없이는 가로 전단이 틀린다. 셸은 3, 두께 셸은 4, 둘 다면 5 다.
 
-회귀 `tools/regress/test_place_fragment.py`(110항 — 손으로 지은 덱과 손 계산). 전화기 덱에 실제 앱 조각 셋(열 · 자석 · 패키지)을 차례로 넣은 결과는 따로 짠 스크립트의 결과와
+### 55.7 기준 형상 카드가 든 덱을 다른 op 으로 고칠 때
+
+`*INITIAL_FOAM_REFERENCE_GEOMETRY` 는 절점마다 응력이 없을 때의 자리를 적는다. LS-DYNA 는 지금 자리와의 차이를 처음 변형으로 본다. 메시만 바뀌고 이 줄이 그대로면
+그 부품이 없던 응력을 안고 시작한다. 그래서 2026-12-25 부터 메시를 고치는 op 은 이 카드를 이렇게 다룬다.
+
+| 메시가 바뀐 꼴 | op | 카드 |
+|---|---|---|
+| 통째로 옮기거나 돌렸다 | `deck_variants` 의 옮김 · 돌림, `applyfold` 의 강체 묶음, `place_fragment` | 줄도 같은 이동 · 회전을 받는다 |
+| 새 절점이 생겼다 | `refine` · `convert` · `disconnect` · `restack` | 부모 절점이 모두 줄을 가지면 보간한 줄을 더한다 |
+| 절점이 없어졌다 | `restack` · `place_fragment` | 그 절점의 줄을 빼고 수를 말한다 |
+| 모양이 변했다 | `map` · `shellmap` · `update` · `squeeze` · `warpage` · `bend` · `indent` · `stackwrap` | 줄은 그대로 두고 `[WARN]` 에 어긋난 줄의 수와 까닭을 적는다 |
+| 카드의 절점이 산출에 없다 | `merge` · `cnrb2solid` · `meshfix` · `offset` | `[WARN]` — 가리킬 절점이 없는 줄, 줄이 없는 새 절점의 수 |
+| 메시만 새로 낸다 | `unfold` · `tetremesh` | 카드가 산출에 없다고 `[WARN]` 으로 말한다 |
+
+`apply_carryover_plan` 은 이 카드가 고칠 절점을 가리키면 거절한다. 경고가 난 덱은 이 카드를 새 메시로 다시 만들거나 지우고 푼다.
+
+회귀 `tools/regress/test_place_fragment.py`(손으로 지은 덱과 손 계산) · `tools/regress/test_foam_reference.py`(55.7). 전화기 덱에 실제 앱 조각 셋(열 · 자석 · 패키지)을 차례로 넣은 결과는 따로 짠 스크립트의 결과와
 절점 자리 19,344 개 · 파트 97 개의 질량과 상자가 모두 같았다(2026-12-25).
