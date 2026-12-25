@@ -16,12 +16,19 @@ namespace part_cards {
 
 namespace {
 
-// 칸을 끝까지 실수로 읽는다(빈 칸 · &변수 · 글자는 거짓)
-bool realAt(const std::vector<std::string>& f, size_t k, double& v) {
-    const std::string t = k < f.size() ? deckscan::trim(f[k]) : std::string();
+// 칸을 끝까지 실수로 읽는다(빈 칸 · &변수 · 글자는 거짓). E 없는 지수(`7.85-9`)도 포트란처럼 읽고 shortExponent 로 알린다
+bool realAt(const std::vector<std::string>& f, size_t k, double& v, bool* shortExponent = nullptr) {
+    std::string t = k < f.size() ? deckscan::trim(f[k]) : std::string();
     if (t.empty()) return false;
     char* end = nullptr;
     v = std::strtod(t.c_str(), &end);
+    const size_t at = static_cast<size_t>(end - t.c_str());
+    if (at > 0 && at + 1 < t.size() && (t[at] == '+' || t[at] == '-') && t.find_first_not_of("0123456789", at + 1) == std::string::npos &&
+        t.find_first_of("eE") == std::string::npos) {
+        t.insert(at, "e");
+        v = std::strtod(t.c_str(), &end);
+        if (shortExponent) *shortExponent = true;
+    }
     return end == t.c_str() + t.size() && std::isfinite(v);
 }
 
@@ -60,11 +67,13 @@ void Box::add(const double p[3]) {
 }
 
 // 리더가 물성을 읽는 재질은 몇 가지뿐이라 나머지는 질량이 비었다(2026-12-24). 구조 재질은 Card 1 의 둘째 칸이 RO 다
-// (Vol II R16 의 카드 표 전수). 그렇지 않은 것만 뺀다 — 스프링 · 댐퍼 · 안전띠 · 가스 혼합 · 비국소 · 콘크리트 보강 · 복소 음향 · DMN(RO 가 Card 2).
+// (Vol II R16 의 카드 표 전수). 그렇지 않은 것만 뺀다 — 스프링 · 댐퍼 · 안전띠 · 가스 혼합 · 비국소 · 콘크리트 보강 · 복소 음향 · 밀도가 다른 자리에 있는 것(아래 kElsewhere).
 std::map<int, Density> densities(const std::vector<std::string>& lines) {
     static const char* kNoRo[] = {"*MAT_SPRING", "*MAT_DAMPER", "*MAT_S0", "*MAT_S1", "*MAT_SEATBELT", "*MAT_B01", "*MAT_GAS_MIXTURE", "*MAT_148",
                                   "*MAT_ALE_GAS_MIXTURE", "*MAT_ALE_02", "*MAT_NONLOCAL", "*MAT_WINFRITH_CONCRETE_REINFORCEMENT",
-                                  "*MAT_ACOUSTIC_COMPLEX", "*MAT_DMN_COMPOSITE_FRC", "*MAT_303"};
+                                  "*MAT_ACOUSTIC_COMPLEX"};
+    // 밀도가 다른 카드에 있거나(섬유 · 기지 따로) 기본값에서 온다 — 둘째 칸은 다른 값이다(4A 의 MMOPT · 네브래스카 흙의 시간 환산)
+    static const char* kElsewhere[] = {"*MAT_DMN_COMPOSITE_FRC", "*MAT_303", "*MAT_4A_MICROMEC", "*MAT_215", "*MAT_FHWA_SOIL_NEBRASKA", "*MAT_147_N"};
     // 셋째 칸이 ROFLG 인 코히시브 — 1 이면 RO 가 넓이당 밀도다(부피를 곱하면 틀린다)
     static const char* kRoFlag[] = {"*MAT_COHESIVE_", "*MAT_138", "*MAT_184", "*MAT_185", "*MAT_186", "*MAT_240", "*MAT_279", "*MAT_326"};
     auto any = [](const std::string& kw, const auto& list) {
@@ -81,7 +90,8 @@ std::map<int, Density> densities(const std::vector<std::string>& lines) {
             const auto f = cardcut::cut(lines[set.card1], b.width).f;
             double flag = 0;
             if (any(kw, kNoRo)) d.why = kw + " 에는 밀도 칸이 없다";
-            else if (!realAt(f, 1, d.rho)) { d.rho = 0; d.why = kw + " 의 RO 칸을 수로 읽지 못했다"; }
+            else if (any(kw, kElsewhere)) d.why = kw + " 은 첫 카드의 둘째 칸이 밀도가 아니다";
+            else if (!realAt(f, 1, d.rho, &d.shortExponent)) { d.rho = 0; d.why = kw + " 의 RO 칸을 수로 읽지 못했다"; }
             else if (any(kw, kRoFlag) && realAt(f, 2, flag) && flag == 1) { d.rho = 0; d.why = kw + " 의 RO 가 넓이당 밀도다(ROFLG 1)"; }
         }
     }
@@ -156,7 +166,8 @@ std::vector<Part> parts(const std::vector<std::string>& lines) {
         for (const char* o : {"_REPOSITION", "_CONTACT", "_PRINT", "_ATTACHMENT_NODES", "_FIELD"}) extra += cards::has(kw, o) ? 1 : 0;
         for (size_t k = 0; k < d.size();) {
             size_t j = k + 1;
-            while (j < d.size() && deckscan::fieldInt(fields(d[j]), 0) <= 0) ++j;
+            auto variable = [&](size_t q) { const auto f = fields(d[q]); return !f.empty() && deckscan::trim(f[0]).rfind('&', 0) == 0; };
+            while (j < d.size() && deckscan::fieldInt(fields(d[j]), 0) <= 0 && !variable(j)) ++j;
             if (j >= d.size()) break;
             const auto f = fields(d[j]);
             p.pid = deckscan::fieldInt(f, 0);
@@ -172,21 +183,15 @@ std::vector<Part> parts(const std::vector<std::string>& lines) {
             if (cards::has(kw, "_INERTIA")) n += 3 + (j + 1 < d.size() && deckscan::fieldInt(fields(d[j + 1]), 4) == 1 ? 1 : 0);
             k = j + 1 + n;
             p.last = d[std::min(k, d.size()) - 1];
-            out.push_back(p);
+            if (p.pid > 0) out.push_back(p);   // PID 가 `&변수` 인 카드는 번호를 모른다 — 그 카드의 자리만 건넌다(다음 파트의 제목을 번호로 읽지 않게)
         }
     }
     return out;
 }
 
-std::map<int, Body> bodies(const std::vector<std::string>& lines, const std::set<int>& pids) {
-    std::map<int, Body> out;
+std::map<int, ShellSection> shellSections(const std::vector<std::string>& lines) {
+    std::map<int, ShellSection> out;
     const int deckFw = deckFieldWidth(lines);
-    const auto layered = layeredParts(lines);
-    const auto rho = densities(lines);
-    struct Shell { double t = 0, nloc = 0; };
-    std::map<int, Shell> shells;   // SECID → 두께 · 기준면
-    std::map<int, Part> def;
-    for (const auto& p : parts(lines)) def.emplace(p.pid, p);
     const auto secs = ModelAssembler::sectionDefinitionLines(lines);
     auto widthAt = [&](size_t li) {   // 그 줄이 든 블록의 카드 칸 폭
         while (li > 0 && !deckscan::isKeywordLine(lines[li])) --li;
@@ -202,12 +207,24 @@ std::map<int, Body> bodies(const std::vector<std::string>& lines, const std::set
         while (j < lines.size() && !lines[j].empty() && lines[j][0] == '$') ++j;
         if (j >= lines.size() || deckscan::isKeywordLine(lines[j])) continue;
         const auto f = cardcut::cut(lines[j], widthAt(at.front())).f;
-        Shell s;
+        ShellSection s;
         const double t1 = cell(f, 0);
         for (size_t q = 0; q < 4; ++q) s.t += (cell(f, q) > 0 ? cell(f, q) : t1) / 4;   // T2 ~ T4 의 0 은 T1
+        for (size_t q = 1; q < 4; ++q) s.tapered = s.tapered || (cell(f, q) > 0 && cell(f, q) != t1);
         s.nloc = cell(f, 4);
-        shells[sid] = s;
+        out[sid] = s;
     }
+    return out;
+}
+
+std::map<int, Body> bodies(const std::vector<std::string>& lines, const std::set<int>& pids) {
+    std::map<int, Body> out;
+    const int deckFw = deckFieldWidth(lines);
+    const auto layered = layeredParts(lines);
+    const auto rho = densities(lines);
+    const auto shells = shellSections(lines);
+    std::map<int, Part> def;
+    for (const auto& p : parts(lines)) def.emplace(p.pid, p);
     struct Card { int pid; ElemFamily fam; std::vector<int> n; double t, off; bool hasOff; };
     std::vector<Card> cs;
     std::unordered_map<int, V> pos;
@@ -276,7 +293,7 @@ std::map<int, Body> bodies(const std::vector<std::string>& lines, const std::set
             if (vol < 0) b.massWhy = "부피를 모르는 요소 꼴이 있다";
             else if (lay != layered.end()) {   // 두께 셸의 층 두께는 몫이다 — 요소 두께가 형상에서 온다(Vol_I *PART_COMPOSITE THICKi)
                 double sum = 0, weigh = 0;
-                for (const auto& ply : lay->second.plies) { sum += ply.thick; weigh += ply.thick * rhoOf(ply.mid, b.massWhy); }
+                for (const auto& ply : lay->second.plies) { sum += ply.thick; if (ply.thick != 0) weigh += ply.thick * rhoOf(ply.mid, b.massWhy); }
                 if (sum > 0) b.mass += vol * weigh / sum;
                 else b.massWhy = "층 두께가 모두 0 이다";
             }
@@ -288,7 +305,7 @@ std::map<int, Body> bodies(const std::vector<std::string>& lines, const std::set
         double t = c.t, nloc = 0, perArea = 0;
         if (lay != layered.end()) {
             double sum = 0;
-            for (const auto& ply : lay->second.plies) { sum += ply.thick; perArea += ply.thick * rhoOf(ply.mid, b.massWhy); }
+            for (const auto& ply : lay->second.plies) { sum += ply.thick; if (ply.thick != 0) perArea += ply.thick * rhoOf(ply.mid, b.massWhy); }
             nloc = lay->second.nloc;
             if (t > 0 && sum > 0) perArea *= t / sum;   // 요소 두께가 있으면 층을 그 두께로 늘린다(Vol_I)
             else t = sum;

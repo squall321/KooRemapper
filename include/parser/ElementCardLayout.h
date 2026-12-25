@@ -328,7 +328,8 @@ bool compositePlyLine(const std::string& line, int intFw);
 std::set<int> compositePlyMids(const std::vector<std::string>& lines);
 
 // COMPOSITE 층 카드 한 줄의 층(적분점)들 — `_COMPOSITE` 는 (칸 1 MID1 · 칸 2 THICK1) · (칸 5 MID2 · 칸 6 THICK2), `_COMPOSITE_LONG` 은
-// (칸 1 · 칸 2) 하나(10 칸 표 · long 20 — Vol_I 162317 · 162354). MID 가 0 · 빈 칸인 층은 빼고, 못 읽은 두께는 NaN.
+// (칸 1 · 칸 2) 하나(10 칸 표 · long 20 — Vol_I 162317 · 162354). MID 가 0 · 빈 칸 · -1(빠진 층)인 층은 빼고, 못 읽은 두께는 NaN ·
+// 못 읽은 MID(`&변수` · 글자)는 0 이다(두께는 센다 — 예전엔 그 층이 통째로 빠져 두께 · 질량이 말없이 줄었다. 2026-12-25).
 // 셸 COMPOSITE 의 두께는 층 두께의 합이고(설명서 「The thickness of each shell is the summation of the integration point thicknesses」)
 // 층 MID 가 파트 MID 를 덮는다(「these values overrule values specified elsewhere」) — warpage · hfdamp 가 같이 쓴다(2026-12-04)
 struct CompositePly { int mid = 0; double thick = 0.0; };
