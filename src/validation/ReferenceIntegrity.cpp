@@ -273,8 +273,16 @@ ReferenceReport checkSetReferences(const std::vector<std::string>& lines) {
             bool okST = f.size() >= 3 && toInt(f[2], sstyp);
             bool okMT = f.size() >= 4 && toInt(f[3], mstyp);
             auto typeIsSet = [](int ty) { return ty == 0 || ty == 2 || ty == 4; };
-            if (okS && okST && typeIsSet(sstyp)) note(j, kw, ssid); else ++rep.notChecked;
-            if (okM && okMT && typeIsSet(mstyp)) note(j, kw, msid); else ++rep.notChecked;
+            // 3 은 파트 번호다 — Card 1 의 꼴이 같은 면 접촉만 넘긴다(2D · RIGID_SURFACE · ENTITY 는 셋째 칸의 뜻이 다르다)
+            const bool faces = (has(kw, "SURFACE") || has(kw, "AUTOMATIC_GENERAL") || has(kw, "FORCE_TRANSDUCER")) &&
+                               !starts(kw, "*CONTACT_2D") && !starts(kw, "*CONTACT_RIGID_SURFACE");
+            auto side = [&](bool ok, int id, int ty, const char* what) {
+                if (ok && typeIsSet(ty)) note(j, kw, id);
+                else if (ok && ty == 3 && id > 0 && faces) rep.partFaces.push_back({(int)j + 1, kw, what, id});
+                else ++rep.notChecked;
+            };
+            side(okS && okST, ssid, sstyp, "slave");
+            side(okM && okMT, msid, mstyp, "master");
             continue;
         }
 

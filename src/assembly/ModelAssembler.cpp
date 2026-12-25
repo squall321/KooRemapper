@@ -27682,6 +27682,7 @@ ReferenceReport checkElementPartReferences(const std::vector<std::string>& lines
     // 보고를 믿지 않는다.
     std::set<int> partIds, secIds, matIds, tmatIds;   // tmatIds — 열 재질의 TMID(`*MAT_THERMAL_*` · `*MAT_T<번호>`)
     std::vector<std::pair<size_t, std::array<int, 4>>> partCards;   // 줄, {pid, secid, mid, tmid}(tmid -1 = 못 읽음)
+    bool openPart = false;   // 번호를 매개변수로 적은 *PART 가 있다
 
     // ⚠ `*SECTION_*`·`*MAT_*` 는 **한 키워드 아래 정의가 여러 장** 올 수 있다. 매뉴얼이 못
     // 박아 뒀다 — "Card Sets. For each … include one set of data cards. This input ends at the
@@ -27723,7 +27724,7 @@ ReferenceReport checkElementPartReferences(const std::vector<std::string>& lines
             // **PID·SECID 가 모두 양수인 줄**만 데이터 카드로 본다(`ecBuildPidNodes` 와 같은 규칙).
             for (size_t m = 0; m < b.data.size(); ++m) {
                 const std::string& ln = lines[b.data[m]];
-                if (ln.find('&') != std::string::npos) { ++rep.notChecked; continue; }
+                if (ln.find('&') != std::string::npos) { ++rep.notChecked; openPart = true; continue; }
                 int pid = 0, sec = 0, mid = 0;
                 if (!epPartCard3(ln, pid, sec, mid)) continue;
                 if (pid > 0 && sec > 0) {
@@ -27744,9 +27745,11 @@ ReferenceReport checkElementPartReferences(const std::vector<std::string>& lines
             // 본다**. 다만 PID 는 넘치게 모은다: `*PART_COMPOSITE` 는 진짜로 파트를 정의하므로
             // 빼면 그 파트를 쓰는 요소 전부가 가짜 미정의 참조로 뜬다.
             collectFirstFields(b, partIds);
+            for (size_t m : b.data) openPart = openPart || lines[m].find('&') != std::string::npos;
             ++rep.notChecked;
         }
     }
+    if (!openPart) rep.definedParts = partIds;
 
     // ── ① 파트가 가리키는 섹션·재질 ────────────────────────────────────────
     for (const auto& [li, v] : partCards) {

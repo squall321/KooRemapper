@@ -1,6 +1,7 @@
 #pragma once
 #include "contact_defs.h"
 #include "set_members.h"
+#include "deck_recipe.h"
 #include <string>
 #include <vector>
 #include <map>
@@ -180,5 +181,5 @@ std::string ct_stypName(int styp);
 
 void ct_analyze(const std::vector<ContactDef>& contacts,
         const std::vector<SetDef>& sets,
-        const KooRemapper::Mesh& mesh,
+        const KooRemapper::recipe::DeckHalf& half,   // 파트마다의 접촉(면을 파트로 푼 것)
         KooRemapper::ConsoleOutput& console);

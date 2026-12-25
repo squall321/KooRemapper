@@ -1799,6 +1799,13 @@ int runInfo(const std::string& meshFile, const ConsoleOutput& console, bool stri
             ref.suspect.insert(ref.suspect.end(), ep.suspect.begin(), ep.suspect.end());   // 없는 TMID(단정하지 않는다 · L-15)
             ref.damaged.insert(ref.damaged.end(), ep.damaged.begin(), ep.damaged.end());   // 셸 _DOF 의 Card 5 빠짐(2026-12-04 · F5)
             ref.notChecked += ep.notChecked;
+            // 접촉의 파트 면이 덱에 없는 파트를 가리킨다(2026-12-25 — 예전엔 세트 면만 보고 「미정의 참조 0건」 이라 했다). 솔버가 멈추는지
+            //   재지 못해 단정하지 않는다(의심 — rc · --strict 와 무관)
+            if (!ep.definedParts.empty())
+                for (const auto& f : ref.partFaces)
+                    if (!ep.definedParts.count(f.id))
+                        ref.suspect.push_back({f.line, f.keyword, f.what + " 면이 가리키는 파트 " + std::to_string(f.id) + " 의 *PART 를 덱에서 못 찾았습니다 — " +
+                            (inclClosure.complete() ? "그 면이 비어 접촉이 걸리지 않습니다" : "읽지 못한 *INCLUDE 안에도 없으면 그 면이 비어 접촉이 걸리지 않습니다")});
             if (ep.hasUnreadIncludes) ref.hasUnreadIncludes = true;
             if (ref.includeNames.empty()) ref.includeNames = ep.includeNames;
         }
@@ -1857,6 +1864,7 @@ int runInfo(const std::string& meshFile, const ConsoleOutput& console, bool stri
                 ref.includeNames.push_back(n.keyword + (n.name.empty() ? "" : " " + n.name) + "(따라가지 않았다)");
             if (inclClosure.depthCut) ref.includeNames.push_back("(깊이 상한)");
         }
+        const std::string doubt = ref.suspect.empty() ? "" : " · 의심 " + std::to_string(ref.suspect.size()) + "건은 아래";
         std::cout << "\n";
         if (!ref.dangling.empty()) {
             // ⚠ 등급을 나눈다. `*INCLUDE` 가 있으면 그 안에 정의됐을 수 있으므로 **단정하면 오탐**이다.
@@ -1890,11 +1898,11 @@ int runInfo(const std::string& meshFile, const ConsoleOutput& console, bool stri
                 : "미정의 참조 0건 — 다만 *INCLUDE 를 읽지 못해 단정할 수 없습니다");
         } else if (!inclSegs.empty()) {
             console.success(std::string("참조 무결성 OK (세트·파트·섹션·재질") + (elemRefsChecked ? "·요소" : "") +
-                            (nodeRefsChecked ? "·절점" : "") + " 미정의 참조 0건 — 인클루드 " + std::to_string(inclSegs.size()) +
+                            (nodeRefsChecked ? "·절점" : "") + " 미정의 참조 0건" + doubt + " — 인클루드 " + std::to_string(inclSegs.size()) +
                             "개를 함께 읽었습니다)");
         } else {
             console.success(std::string("참조 무결성 OK (세트·파트·섹션·재질") + (elemRefsChecked ? "·요소" : "") +
-                            (nodeRefsChecked ? "·절점" : "") + " 미정의 참조 0건)");
+                            (nodeRefsChecked ? "·절점" : "") + " 미정의 참조 0건" + doubt + ")");
         }
         // 손상된 카드는 **참조와 다른 축**이다 — 가리킨 대상이 없는 것이 아니라 카드가 깨졌다.
         // `*INCLUDE` 와 무관하게 단정할 수 있다(이 덱 안에서 본 것이 전부다).

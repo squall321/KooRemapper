@@ -1588,7 +1588,7 @@ static std::string ct_memberSuffix(const std::vector<SetDef>& sets, int sid, con
 
 void ct_analyze(const std::vector<ContactDef>& contacts,
                        const std::vector<SetDef>& sets,
-                       const KooRemapper::Mesh& mesh,
+                       const KooRemapper::recipe::DeckHalf& half,
                        ConsoleOutput& console) {
     // Contacts
     console.println("\n--- Contacts (" + std::to_string(contacts.size()) + ") ---");
@@ -1597,7 +1597,8 @@ void ct_analyze(const std::vector<ContactDef>& contacts,
     }
     for (const auto& c : contacts) {
         console.println("  [" + std::to_string(c.index) + "] " + c.fullKeyword);
-        if (!c.title.empty()) console.println("      Title: " + c.title);
+        if (c.hasId) console.println("      Title: " + c.idTitle + (c.idCid > 0 ? " (CID " + std::to_string(c.idCid) + ")" : ""));
+        else if (!c.title.empty()) console.println("      Title: " + c.title);
 
         // Slave info
         std::string slaveInfo = "      Slave:  ";
@@ -1801,43 +1802,18 @@ void ct_analyze(const std::vector<ContactDef>& contacts,
 
     // Coverage analysis
     console.println("\n--- Coverage ---");
-    std::map<int, std::vector<std::string>> pidContacts;
-    for (const auto& [pid, part] : mesh.getParts()) {
-        pidContacts[pid];  // ensure entry exists
-    }
-    for (const auto& c : contacts) {
-        auto addCoverage = [&](int id, int styp, const std::string& role) {
-            if (styp == 3) {
-                // Direct PID
-                pidContacts[id].push_back(role + "[" + std::to_string(c.index) + "]");
-            } else if (styp == 2) {
-                // Part set — 정본 해석기로 푼다(`_ADD`·`_COLLECT` 를 따라간다 · 못 풀면 덧붙이지 않는다)
-                const SetMembers members = ct_setMembers(sets, id, "PART");
-                for (int pid : members.ids) {
-                    pidContacts[pid].push_back(role + "[" + std::to_string(c.index) + "]");
-                }
-            } else if (styp == 5) {
-                // All parts
-                for (auto& [pid, v] : pidContacts) {
-                    v.push_back(role + "[" + std::to_string(c.index) + "]");
-                }
-            }
-        };
-        addCoverage(c.ssid, c.sstyp, "slave");
-        addCoverage(c.msid, c.mstyp, "master");
+    // 면마다 파트로 푸는 일은 레시피와 한 규칙이다 — 세그먼트 · 절점 세트와 「뺀 파트 세트」 의 면까지 푼다(2026-12-25). 예전엔 파트 번호 · 파트 세트의
+    //   면만 세어, 세그먼트 세트로 묶인 파트를 「no contact (!)」 로 적고 덱에 없는 파트를 말없이 한 줄로 적었다
+    auto label = [&](const std::string& side, int index, long long id) {
+        return (side.empty() ? std::string("contact") : side) + "[" + (index >= 0 && index < static_cast<int>(contacts.size()) ? std::to_string(index) : "인클루드의 접촉 " + std::to_string(id)) + "]";
     };
-
-    for (const auto& [pid, roles] : pidContacts) {
-        std::string line = "  PID " + std::to_string(pid) + ": ";
-        if (roles.empty()) {
-            line += "no contact (!)";
-        } else {
-            for (size_t k = 0; k < roles.size(); ++k) {
-                if (k) line += ", ";
-                line += roles[k];
-            }
-        }
+    for (const auto& p : half.parts) {
+        std::string line = "  PID " + std::to_string(p.pid) + ": ";
+        if (p.contacts.empty()) line += "no contact (!)";
+        for (size_t k = 0; k < p.contacts.size(); ++k) line += (k ? ", " : "") + label(p.contacts[k].side, p.contacts[k].index, p.contacts[k].id);
         console.println(line);
     }
+    for (const auto& u : half.unresolved)
+        if (u.what == "contact") console.warning(label(u.side, u.index, u.id) + " — " + u.why + ". 어느 파트에 걸리는지 위 표에 없다");
     console.println("");
 }

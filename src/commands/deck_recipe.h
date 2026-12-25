@@ -25,6 +25,7 @@ struct Contact {
     std::string via;            // part · part_set · part_set_exempt · segment_set · shell_set · node_set · all
     bool hasSet = false;
     long long set = 0;
+    int index = -1;             // 덱에서 읽은 차례(0-기반 · ContactDef::index)
 };
 
 struct Connection {
@@ -54,6 +55,7 @@ struct Unresolved {
     long long id = 0;           // 접촉 id(접촉일 때)
     std::string side;           // slave · master(접촉일 때)
     std::string why;
+    int index = -1;             // 덱에서 읽은 차례(접촉일 때)
 };
 
 struct DeckHalf {

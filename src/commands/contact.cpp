@@ -696,7 +696,16 @@ int runContact(const std::string& yamlFile, ConsoleOutput& console) {
 
         // ── analyze ──
         if (act.action == "analyze") {
-            ct_analyze(contacts, sets, mesh, console);
+            // 인클루드까지 이은 덱으로 푼다 — 주 덱만 보면 인클루드의 파트를 없는 파트라고 한다
+            std::vector<std::string> all = lines;
+            for (const auto& f : inclClosure.files) all.insert(all.end(), f.lines.begin(), f.lines.end());
+            KooRemapper::Mesh whole = mesh;
+            if (!inclClosure.files.empty()) {
+                try { whole = KooRemapper::KFileReader().readFileWithIncludes(modelPath); }
+                catch (const std::exception& e) { console.warning("인클루드의 메시를 읽지 못해 그 파트의 접촉은 표에 없습니다: " + std::string(e.what())); }
+            }
+            ct_analyze(contacts, sets, KooRemapper::recipe::build(all, whole, KooRemapper::ModelAssembler::sectionDefinitionLines(all)), console);
+            if (!inclClosure.complete()) console.warning("[contact] 읽지 못한 *INCLUDE 가 있습니다 — 그 안의 파트 · 세트 · 접촉은 위 표에 없습니다");
             continue;
         }
 

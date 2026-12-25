@@ -331,7 +331,7 @@ DeckHalf build(const std::vector<std::string>& L, const Mesh& mesh, const std::m
         const bool single = has(type, "SINGLE_SURFACE") || type == "AUTOMATIC_GENERAL" || starts(type, "AUTOMATIC_GENERAL_");
         const bool tied = has(type, "TIED");
         if (c.cardLine[0] < 0) {
-            out.unresolved.push_back({"contact", c.fullKeyword, id, "", "Card 1 이 없다"});
+            out.unresolved.push_back({"contact", c.fullKeyword, id, "", "Card 1 이 없다", c.index});
             continue;
         }
         std::set<long long> both;
@@ -343,13 +343,17 @@ DeckHalf build(const std::vector<std::string>& L, const Mesh& mesh, const std::m
             const char* via = viaOf(st);
             bool hasSet = false;
             if (!via) {
-                out.unresolved.push_back({"contact", c.fullKeyword, id, side, "STYP " + std::to_string(st) + " 은 파트로 풀지 않는다"});
+                out.unresolved.push_back({"contact", c.fullKeyword, id, side, "STYP " + std::to_string(st) + " 은 파트로 풀지 않는다", c.index});
                 continue;
             }
             if (st == 5 || (sd == 0 && sid == 0 && single)) {   // 모든 파트(단일면의 SURFA 0 도 — Vol_I *CONTACT SURFA)
                 via = "all";
                 pids.insert(allPids.begin(), allPids.end());
             } else if (st == 3) {
+                if (sid > 0 && !rows.count(sid)) {   // 접촉 쌍 표는 그 번호를 제목 없는 파트로 적을 뿐이라 여기서 말한다(2026-12-25)
+                    out.unresolved.push_back({"contact", c.fullKeyword, id, side, "덱에 없는 파트 " + std::to_string(sid), c.index});
+                    continue;
+                }
                 pids.insert(sid);
             } else {
                 hasSet = true;
@@ -357,7 +361,7 @@ DeckHalf build(const std::vector<std::string>& L, const Mesh& mesh, const std::m
                 const SetMembers m = ct_setMembers(sets, sid, tname);
                 if (!m.found || !m.resolved) {
                     out.unresolved.push_back({"contact", c.fullKeyword, id, side,
-                                              std::string(tname) + " 세트 " + std::to_string(sid) + " — " + (m.found ? m.why : std::string("덱에 없다"))});
+                                              std::string(tname) + " 세트 " + std::to_string(sid) + " — " + (m.found ? m.why : std::string("덱에 없다")), c.index});
                     continue;
                 }
                 if (st == 2) pids.insert(m.ids.begin(), m.ids.end());
@@ -397,6 +401,7 @@ DeckHalf build(const std::vector<std::string>& L, const Mesh& mesh, const std::m
                 ct.via = via;
                 ct.hasSet = hasSet;
                 ct.set = hasSet ? sid : 0;
+                ct.index = c.index;
                 it->second.contacts.push_back(ct);
                 both.insert(p);
             }

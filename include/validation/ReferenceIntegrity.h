@@ -1,6 +1,7 @@
 // 덱이 가리키는 세트 ID 가 실제로 정의돼 있나 — 없으면 LS-DYNA 가 키워드 단계에서 즉사한다
 #pragma once
 
+#include <set>
 #include <string>
 #include <vector>
 
@@ -36,6 +37,9 @@ struct ReferenceReport {
     std::vector<std::string> includeNames;
     // 칸 뜻을 확신하지 못해 검사하지 않은 카드들 — 감추지 않고 세어 둔다.
     int notChecked = 0;
+    // 접촉의 파트 면(SSTYP · MSTYP 3)과 덱이 정의한 파트 — 세트 쪽 검사는 파트 표를, 요소 쪽 검사는 접촉을 안 보므로 부르는 쪽(`info`)이 견준다(2026-12-25)
+    std::vector<DanglingRef> partFaces;   // what — slave · master
+    std::set<int> definedParts;           // 번호를 매개변수로 적은 *PART 가 있으면 비운다(다 알지 못한다)
 };
 
 // 덱 원문에서 세트 ID 참조의 무결성을 본다.
