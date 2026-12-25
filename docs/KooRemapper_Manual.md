@@ -190,83 +190,91 @@ cmake --build build --config Release
 KooRemapper <command> [options] ...
 
 Commands:
-  # 메시 처리
-  map            HEX8 구조화 메시를 굽힘 참조 형상에 매핑
-  shellmap       QUAD4 셸 참조 기반 상세 메시 매핑
-  unfold         굽힘 구조화 메시로부터 평면 메시 전개
-  generate       테스트용 예제 메시 생성 (box 하위명령 포함)
-  generate-var   YAML 설정 기반 변밀도 메시 생성
-  battery        배터리 셀(stacked/wound) K파일 생성 + 스웰링 데크(준정적 과도해석)
-
-  # 분석 / 메타
-  strain         두 메시 간 변형률 계산
-  prestress      변형 형상 기반 초기 응력 계산 + dynain 출력
-  info           메시 파일 정보 출력
-  modelmeta      파트별 기하·재료·연결성 메타 JSON 추출
-  version        버전 정보
-
-  # 형상 변형 (단독 실행)
-  squeeze        간섭 끼워맞춤 초기 변형 계산
-  restack        레이어 재적층
-  bend           굽힘 변형 + 초기 응력
-  indent         압입 / 엠보싱 변형
-  formstrain     성형 소성 변형률 계산
-  warpage        워피지(면외 변형) 보정
-  offset         셸 오프셋 솔리드 생성
-  wrap           와인딩 인장 프리스트레스
-  cclip          육면체 파트를 F-δ 캘리브레이션된 C형 스프링 클립으로 치환 (눌린 상태+초기응력)
-
-  # 메시 변환 / 편집
-  convert        2차 요소 변환 (TET10/HEX20/QUAD8/TRIA6)
-  refine         메시 세분화 (1:2, 1:3)
-  elform         요소 공식(ELFORM) 변경
-  disconnect     파트 간 노드 분리 (full/czm/mefem)
-  iga            등기하해석(IGA) NURBS 박스 생성
-  cnrb2solid     CNRB 강체 볼트를 HEX8 솔리드 실린더로 변환
-  update         dynain/K파일 *NODE 블록으로 노드 좌표 갱신
-  place_fragment 부품 앱이 낸 조각 덱을 파트 자리에 넣기 (§55)
-
-  # 재료/접촉 관리
-  matswap        재료 번들 교체
-  matdb          재료 DB 교체
-  contact        접촉 정의 분석/생성/변환/수정/삭제/자동감지
-
-  # 하중/경계 조건
-  load           하중 적용
-  boundary       경계 조건 적용
-  rbe            RBE 구속 조건
-  cnrb2spring    CNRB 체결점을 두 강체 + 3축 이산 스프링(자유유격) 조인트로 분할
-
-  # 해석 설정
-  implicit       Explicit → Implicit 해석 변환
-  modal          고유진동수(모달) 해석 변환
-  relax          Dynamic Relaxation 설정
-  explicit       순수 Explicit 복원 (모든 비-Explicit 키워드 제거)
-  optimize       재료별 해석 최적화
-  ale            ALE(Arbitrary Lagrangian-Eulerian) 변환
-  stabilize      Explicit 솔버 안정화 (12단계)
-  database       DATABASE 출력 제어 키워드 삽입
-  hfdamp         고주파(스퓨리어스) 진동 댐핑 (*DAMPING_FREQUENCY_RANGE_DEFORM)
-
-  # 통합 실행
-  assemble       다중 오퍼레이션 통합 어셈블리
-
-  # 표면·재메시
-  extract-surface  솔리드에서 표면 셸 추출
-  tetremesh        TET4 로컬 재메시 (패치 기반, localimprove/tetgen 백엔드)
-  meshfix          TET4 파트 전체 재메시 (Gmsh 기반)
-  merge            적층 파트를 균질화(Voigt-Reuss-Hill) 단일 레이어로 병합
-  strip            지정 키워드(keywords 리스트)를 K파일에서 제거
-
-  # 유틸리티
-  help           도움말
+  [메시 매핑]
+    map              평면 상세 메시를 굽힌 구조화 HEX8 참조 메시에 매핑
+    shellmap         굽힌 QUAD4 셸을 참조로 평면 상세 메시를 매핑
+    unfold           굽힌 구조화 HEX8 메시를 평면으로 전개 (map 의 역)
+  [메시 생성]
+    generate         시험용 곡면 메시 세트(teardrop·arc·torus…) 또는 YAML 박스 메시 생성
+    generate-var     구간별 요소 밀도가 다른 평면/곡선 메시를 YAML 로 생성
+    battery          배터리 셀(적층·권취) 모델 + 스웰링 덱(준정적 과도해석) 생성
+    cclip            육면체 파트를 힘-변위로 보정한 C형 스프링 클립(눌린 상태 초기응력)으로 치환
+    refshell         2D 곡선을 폭으로 쓸어 QUAD4 기준 셸 생성
+  [메시 편집]
+    convert          1차 요소를 2차 요소로 (TET10·HEX20·QUAD8·TRIA6)
+    refine           요소를 변마다 1:2 또는 1:3 으로 균일 세분화
+    elform           *SECTION 의 ELFORM 변경 (필요하면 요소 차수도 변환)
+    disconnect       파트 경계 공유 절점을 분리 (CZM·파손 인터페이스)
+    offset           셸/표면에서 두께·방향을 지정해 솔리드 층을 돌출 (tied/CZM/contact 연결)
+    wrap             원통 파트에 와인딩 인장 초기응력(후프+반경) 부여
+    restack          extrude 된 솔리드를 두께·재질이 다른 층으로 다시 나눔
+    update           dynain·k 파일의 *NODE 좌표로 모델 절점 좌표 덮어쓰기
+    iga              솔리드 파트를 NURBS trivariate IGA 패치로 감싸 IGA 해석용으로 변환
+    id_floor         덱(인클루드 닫힘)의 번호 **바닥** — StepForge 조각을 요청할 때 줄 시작 번호 · 대응표 대조
+    rebind_entities_after_remesh 재메시 뒤 덧붙인 블록의 절점·파트·요소 번호를 새 덱 번호에 **다시 묶는다** — 절점은 (파트 이름, 좌표) · 파트는 제목 · 요소는 (파트, 절점 좌표)
+    cad_solid_merge_to_deck StepForge 조각(.k + 대응표)을 기존 덱에 **넣는다** — 계약 대조 · 번호 이동 · coord_sha 검산
+    place_fragment   부품 앱(방열 시트 · 무선충전 · 패키지 · 회로 기판)이 낸 조각 덱을 덱의 **파트 자리에 넣는다** — 번호 · 자리 · 단위를 바꾸고 참조를 새 파트로 옮긴다
+    apply_carryover_plan StepForge 이월 계획(plan.json 판 1 · 2 · 변위장 · 조각 · 새 셸 섹션)을 덱 PID 마다 **적용한다** — keep · transform · morph · remesh · delete · 새 파트
+    deck_variants    설계 변수 후보 N 개를 덱 N 개로 — 기준 덱을 한 번 읽어 모프 기저의 선형 합 · 덱 변수(셸 두께 · 옮김 · 회전 · 간격 · 접촉 FS · 질량)를 **번호 그대로** 건다
+    extract-parts    고른 파트만 뽑아 **돌아가는** 덱으로 (ID·칸폭·CRLF 보존)
+    cleanup-nodes    아무도 참조하지 않는 절점을 보고(기본)·삭제 + 세트 정리
+  [표면·재메시]
+    extract-surface  솔리드 파트의 윗면/아랫면/전체 표면을 셸로 추출
+    tetremesh        TET4 파트의 불량 요소 패치를 국소 재메시 (localimprove | tetgen)
+    meshfix          TET4 파트를 Gmsh 로 전체 재메시 (gmsh 실행 파일 필요)
+    cnrb2solid       CNRB(절점 강체) 볼트를 HEX8 솔리드 원통 + tied 접촉으로 변환
+    merge            적층 파트들을 하나의 균질화 재질 층으로 병합 (voigt/reuss/vrh)
+    strip            지정 키워드를 k 파일에서 제거 (메시 빼고 카드만 남기기 등)
+  [변형·초기응력]
+    strain           기준·변형 메시 쌍의 요소별 변형률(6성분) CSV
+    prestress        기준·변형 메시 쌍에서 Hooke 로 응력(지금 자리의 전역 성분) → *INITIAL_STRESS_SOLID
+    squeeze          파트를 지정 변형률로 압축하고 역방향 초기응력 출력 (억지 끼움)
+    formstrain       셸 이면각으로 성형 소성변형률 추정 → *INITIAL_STRESS_SHELL 의 EPS 칸
+    warpage          측정 워피지 데이터(dat)로 셸·솔리드 파트 면외 변형
+    bend             처짐 함수 w(x1,x2) 로 파트를 굽히고 초기응력 계산
+    indent           다각형·스플라인 펀치 윤곽에 필렛 압입(depth>0)/엠보싱(depth<0)
+    foldsurface      접힘 곡면(평면 elastica) 중심선 — 최소 곡률반경 고정
+    stackwrap        적층을 EI 중립축 기준으로 기준 셸에 감기
+    applyfold        linkage-fit 의 군별 변환을 덱에 찍기
+  [재료·어셈블리]
+    matdb            JSON 재료 DB(번들 525종)로 *MAT 카드 일괄 교체
+    matswap          MAT+HOURGLASS+CURVE+SECTION 번들을 파트에 통째로 교체
+    assemble         replace·squeeze·restack·update 등 여러 파트 연산을 순차 적용하고 초기응력 누적
+  [하중·경계·접촉]
+    load             파트 면(방향/tied/세그먼트셋 선택)에 압력·힘 하중 + 곡선
+    boundary         파트 면을 골라 SPC 구속
+    rbe              파트 면에 RBE2(CNRB)/RBE3(INTERPOLATION) 강체 요소
+    cnrb2spring      CNRB 체결점을 두 강체 + 유격 discrete beam 조인트로 분할
+    contact          접촉 정의 분석·생성·자동감지·변환·수정·삭제를 한 YAML 로 순차 실행
+    relax            초기응력 평형용 동적 이완(DR) 설정 (5단계 프리셋)
+    stabilize        explicit 발산 대응 안정화 조치 12 단계 누적 적용
+    database         *DATABASE 출력 카드 삽입 (프리셋·개별 토글)
+    hfdamp           작은 요소 고주파 진동 억제 *DAMPING_FREQUENCY_RANGE_DEFORM
+  [솔버 설정]
+    implicit         explicit 덱을 implicit(정적·동적) 설정으로 변환
+    explicit         implicit/DR/modal 카드를 걷어내 순수 explicit 로 되돌림
+    modal            고유진동수·모드 해석 설정으로 변환
+    ale              솔리드 파트를 ALE(공기·물·폭약 등 14 프리셋)로 변환 + FSI
+    optimize         재질별(현재 rubber) 전역 컨트롤 카드 최적화
+  [정보·메타]
+    info             메시 정보(절점·요소·파트 수, bbox 두 기준, 품질) 출력
+    modelmeta        파트별 기하 메트릭·재질·연결성(접촉 탐지 포함) JSON 추출
+    linkage-fit      접힌 덱에서 군별 강체변환 역산 (축·각·피벗·축이동)
+    section          메시를 평면으로 잘라 요소 다각형 + 매니페스트
+    surfview         자유면만 직교투영·깊이정렬로 그린다
+    surfmesh         파트별 경계면을 삼각형 메시(바이너리 + JSON)로 — 3D 뷰어용
+    decktables       파트·재질·섹션·접촉·세트 카드를 줄마다 표(JSON)로 — 덱 표(OData)용
+    meshtables       절점·요소·세트 멤버를 줄마다 표(TSV)로 — 덱 표(OData)용
+    stackdiagram     파트 축범위로 층 모식도 + 중립축
+    export_solver    덱을 다른 솔버가 읽는 파일로 — Abaqus · ANSYS · Gmsh · OpenRadioss + 카드마다 옮김 보고
+    neutralaxis      적층의 EI 가중 중립축·굽힘강성 계산
+    version          버전 출력
+  [도움말]
+    help             도움말(help <op> · help <검색어> · help all)
 ```
 
-> **명령 개수**: `KooRemapper --help` 첫 줄은 **48 op** 이라고 찍습니다(`version` 포함, `help` 제외).
-> 유틸리티 `help`/`version` 을 빼면 실제 작업 op 은 47개입니다.
+> **명령 개수**: `KooRemapper --help` 첫 줄은 **70 op** 이라고 찍습니다(`version` 포함, `help` 제외). 위 목록은 그 출력을 그대로 옮긴 것입니다.
 >
-> **'숨은 op' 은 없습니다** — 예전 판이 숨은 op 이라고 적었던 `extract-surface`·`tetremesh`·`meshfix`·`cnrb2solid`·`merge`·`strip` 은
-> `KooRemapper --help` 의 **`[표면·재메시]` 범주(29~35줄)에 그대로 표시**됩니다. 위 목록의 op 이름 집합은 `--help` 와 정확히 일치합니다.
 > 실제 리눅스 바이너리 경로는 `/opt/kooremapper/bin/KooRemapper` 이며, 아래 사용법의 `KooRemapper.exe` 표기는 Windows 빌드 기준입니다.
 
 ---
@@ -10291,6 +10299,13 @@ ThermalForge(방열 시트) · MagneticsForge(무선충전) · PackageForge(패�
 쓴다. 하나라도 겹치면 **그 종류를 통째로** 덱의 가장 큰 번호 위로 민다 — 겹친 것만 바꾸면 앱이 정한 차례가 섞인다. 칸에 안 들어가면(I8 은 99,999,999) 거절한다.
 LONG=Y · I10=Y 덱에는 그 폭으로 적는다. 민 구간은 보고서의 `ids` 에 있다.
 
+덱의 번호 **범위** 세트(`*SET_…_GENERATE` · `_GENERATE_INCREMENT`)도 피한다. 고정 지그를 절점 9000 ~ 9999 로 적어 구속한 덱에 새 절점이 9500 으로 들어가면
+부품이 함께 고정되기 때문이다. 다만 비운 파트의 번호가 이미 들어 있던 범위(1 ~ 99999999 처럼 「모두」 로 적은 것)는 새 조각도 들어가야 맞아 피하지 않는다. 피할 자리가 없으면
+55.5 의 못 옮긴 자리로 말한다.
+
+덱의 인클루드를 다 읽지 못하면(없는 파일 · 따라가지 않는 `*INCLUDE_TRANSFORM`) 그 안의 번호와 겹치는지 알 수 없어 거절한다. `pid_refs: warn` 이면 알리고 쓴다.
+인클루드가 남는 덱의 산출은 덱과 같은 폴더에 쓴다 — 다른 폴더면 인클루드의 이름이 어긋나 거절한다. `flatten_includes: true` 면 어디에 써도 된다.
+
 ### 55.4 단위
 
 - 두 칸을 다 빼면 바꾸지 않는다. 다만 구조 재질 밀도의 가운데 값이 조각과 덱에서 250 배 넘게 다르면 멈추고 각각 어느 단위로 보이는지 말한다. PackageForge 는
@@ -10304,18 +10319,24 @@ LONG=Y · I10=Y 덱에는 그 폭으로 적는다. 민 구간은 보고서의 `i
 | 비운 파트를 가리키던 자리 | 하는 일 |
 |---|---|
 | 파트 세트(목록 · `_COLUMN` · `_GENERAL` · `_GENERATE`) | 새 파트로 바꾼다. 범위 꼴에는 새 파트를 더한다 |
+| 절점 · 세그먼트 · 솔리드 · 셸 · 두께 셸 세트 `_GENERAL` 의 `PART` 줄 | 새 파트로 바꾼다 — 파트로 고른 세트라 새 메시에도 뜻이 같다 |
 | 접촉의 파트 면(면 종류 3) | 새 파트가 하나면 그 번호로, 여럿이면 새 파트 세트를 지어 면 종류 2 로 |
 | `*INITIAL_VELOCITY_GENERATION` 의 파트 | 같은 방법(STYP 2 → 1) |
-| 파트 감쇠 · 파트 이력 | 새 파트마다 한 줄 |
+| 파트 감쇠 · 파트 이력 · `*LOAD_GRAVITY_PART` | 새 파트마다 한 줄 |
 | `*MAT_ADD_THERMAL_EXPANSION` | 지운다 — 새 파트의 열팽창은 조각이 정한다 |
-| 세그먼트 · 절점 · 요소 세트, 절점 하중 · 구속, 초기 응력 | **못 옮긴다** — 새 메시는 옛 메시와 짝이 없다 |
+| 세그먼트 · 절점 · 요소 세트, 절점 하중 · 구속, 초기 응력, 요소 센서 | **못 옮긴다** — 새 메시는 옛 메시와 짝이 없다 |
+| 강체 강제 운동 · 강체 묶기 · 변형체 ↔ 강체 전환 · `*PART_MOVE` · `*CONTACT_ENTITY` | **사람이 정한다** — 새 조각에 옮길지 지울지. 한 키워드 아래 쌓인 줄을 모두 본다 |
+| 번호를 매개변수로 적은 줄(`&pid40` 의 값이 40) | **못 옮긴다** — 값으로 적어 다시 돌린다 |
+| 새 번호의 일부만 들어가는 번호 범위 | **못 옮긴다** — 범위를 고칠지 정한다 |
+| 인클루드 안의 줄 | **못 옮긴다** — 이 op 은 주 덱만 고친다. `flatten_includes: true` |
 | 이웃 파트와 나눠 쓰던 절점 | **못 옮긴다** — 새 조각은 그 절점에 붙지 않는다. 이웃의 번호와 절점 수를 말한다 |
 | 두 면이 모두 비운 파트인 접촉 | **못 옮긴다** — 새 파트 가운데 어느 둘인지 모른다 |
 
-`pid_refs: strict` 에서 못 옮긴 자리가 하나라도 있으면 목록을 화면에 내고 **아무것도 쓰지 않는다**(종료 코드 1). `warn` 은 그 자리에서 없어진 번호를 치우고 쓴다. 남은 자리는
-사람이 새로 지정한다. 이웃과 붙어 있던 자리는 새 파트와 이웃을 tied 접촉으로 묶는다(§25.2).
+`pid_refs: strict` 에서 못 옮긴 자리가 하나라도 있으면 목록을 화면에 내고 **아무것도 쓰지 않는다**(종료 코드 1). `warn` 은 세트에서 없어진 절점 · 요소를 치우고 쓴다. 치우면 뜻이
+바뀌는 카드(좌표계의 절점 · 이력 · 강제 운동의 파트 …)의 번호는 **그대로 남고** 경고가 말한다. 남은 자리는 풀기 전에 사람이 새로 지정한다. 이웃과 붙어 있던 자리는 새 파트와 이웃을
+tied 접촉으로 묶는다(§25.2).
 
-쓰기 전에 `info` 와 같은 참조 검사(§11)를 입력 덱과 만든 덱에 돌려, 입력에 없던 항목이 생기면 쓰지 않는다.
+쓰기 전에 `info` 와 같은 참조 검사(§11)를 입력 덱과 만든 덱에 돌려, 입력에 없던 항목이 생기면 쓰지 않는다. `warn` 이 남긴 자리는 이미 말한 것이라 경고로 넘긴다.
 
 ### 55.6 받는 조각
 
@@ -10325,7 +10346,10 @@ LONG=Y · I10=Y 덱에는 그 폭으로 적는다. 민 구간은 보고서의 `i
 
 - 해석 설정 · 하중 · 구속이 든 조각은 부품 앱에서 「부품만(part only)」 으로 다시 내보낸다. PCBForge 의 `pcb_dr.k` 는 홀로 도는 완화 덱이라 받지 않는다.
 - 조각 안에 정의되지 않은 번호를 가리키는 칸이 있으면 거절한다. 그대로 넣으면 덱의 같은 번호를 가리키게 된다.
-- 칸 뜻을 모르는 구조 재질은 번호만 다룬다. 곡선 번호를 밀거나 돌려야 할 일이 생기면 그 이름을 대고 멈춘다.
+- 칸 뜻을 모르는 구조 재질은 번호만 다룬다. 곡선 번호를 밀거나 돌려야 할 일이 생기면 그 이름을 대고 멈춘다. 그 카드의 정수가 덱의 곡선 번호와 같으면 경고한다.
+- 방향을 기준점으로 적은 재질(AOPT 1 · 4)은 그 점의 칸을 아는 재질만 옮긴다. 모르면 거절한다 — AOPT 2 의 벡터로 적은 조각은 옮겨도 그대로다. AOPT 가 음수면 좌표계 번호라 받지 않는다.
+- `*MAT_NONLOCAL` 은 파트와 대칭면의 자리를 함께 적는 카드라 받지 않는다.
+- 단위를 바꾼 값이 칸에 들어가지 않으면(10 칸에 -0.00000001234567) 0 으로 적지 않고 거절한다.
 - 층 파트가 있는데 덱의 `*CONTROL_SHELL` LAMSHT 가 꺼져 있으면 경고한다. 구리와 접착제처럼 강성이 크게 다른 층은 LAMSHT 없이는 가로 전단이 틀린다. 셸은 3, 두께 셸은 4, 둘 다면 5 다.
 
 ### 55.7 기준 형상 카드가 든 덱을 다른 op 으로 고칠 때

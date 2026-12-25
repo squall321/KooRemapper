@@ -16,12 +16,14 @@ Takes a deck fragment a part app exported (ThermalForge, MagneticsForge, Package
 1. Read the deck with its include closure and the fragment (one file, or two through `fragment_extra`).
 2. Refuse any fragment card outside the closed list, by name.
 3. Vacate the target: elements, `*PART`, nodes nobody else uses. Nodes shared with a neighbour stay and are reported.
-4. Per id category, keep the fragment's numbers when none collides, else shift the whole category above the deck's largest.
+4. Per id category, keep the fragment's numbers when none collides, else shift the whole category above the deck's largest. [RangeSets.cpp](../../src/parser/RangeSets.cpp) lists the deck's id-range sets; new ids stay out of a range that holds no vacated id.
 5. Units (both keys or neither), rotation about the fragment origin, then `at` or `align`.
 6. `ModelAssembler::processPlacedReferences` moves part references to the new PIDs; what cannot be moved follows `pid_refs`.
 7. Run the reference checks `info` uses on input and result; new findings stop the run.
 
-With `pid_refs: strict` an unmovable reference means nothing is written (rc 1).
+With `pid_refs: strict` an unmovable reference means nothing is written (rc 1). With `warn` dead members leave sets, and cards whose meaning would change keep the dead id with a warning.
+
+[PartRefCards.cpp](../../src/assembly/PartRefCards.cpp) knows the part-id cell of every stacked row; the other PID-vacating ops use it only for their existing keyword table.
 
 ## Key references
 
@@ -33,4 +35,6 @@ With `pid_refs: strict` an unmovable reference means nothing is written (rc 1).
 
 - Initial stress cards are in the global frame (Vol_I), so a rotated fragment rotates the tensor.
 - `*PART_COMPOSITE_TSHELL` layer thicknesses are scaled to the element, so box and mass come from the element.
-- A structural `*MAT` whose fields are unknown is renumbered only; it stops the run when it would have to turn, change units or follow a shifted curve.
+- A structural `*MAT` whose fields are unknown is renumbered only; it stops the run when it would have to turn, change units, follow a shifted curve, or move an AOPT 1/4 reference point.
+- An unread include (missing file, `*INCLUDE_TRANSFORM`) stops the run: its ids could collide and its references to the vacated part stay unseen.
+- `*PART_MOVE` has an I8 first field followed by three E16 fields, unlike the other 10-column cards.
