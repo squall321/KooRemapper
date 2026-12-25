@@ -6,6 +6,7 @@
 #include "place_fragment.h"
 
 #include "assembly/AssemblyConfigReader.h"   // parsePidValue — 파트 번호 값의 공용 규칙
+#include "assembly/CarryoverContacts.h"      // eachParam — *PARAMETER 의 이름 · 값
 #include "assembly/ModelAssembler.h"
 #include "cli/ConsoleOutput.h"
 #include "cli/Version.h"
@@ -43,6 +44,7 @@
 #include <map>
 #include <set>
 #include <sstream>
+#include <tuple>
 #include <unordered_set>
 #include <vector>
 
@@ -77,6 +79,8 @@ struct Earlier {
     double angle = 0;
     std::vector<std::array<double, 4>> probe;            // 한 줄에 있지 않은 절점 셋(번호 · 놓은 좌표) — 그 뒤로 옮겼나 · 돌렸나를 가린다
     std::map<std::string, int> cards;                    // 놓을 때의 키워드마다 블록 수(카드 수가 늘면 사람이 더한 것이다)
+    std::map<std::string, std::string> marks;            // 놓을 때의 키워드마다 내용의 표 — 그 뒤로 손댔나를 가린다
+    std::string edited;                                  // 놓은 뒤 내용이 바뀐 키워드의 이름
     std::vector<size_t> foreign;                         // 표시 사이에 있지만 조각이 담을 수 없는 카드의 키워드 줄 — 덱의 것으로 남긴다
     std::string added;                                   // 표시 사이에 늘어난, 조각도 담을 수 있는 카드의 이름
 };
@@ -218,10 +222,72 @@ std::vector<int> lineInts(const std::string& line) {
 std::string untitled(const std::string& kw) { return kw.size() > 6 && kw.compare(kw.size() - 6, 6, "_TITLE") == 0 ? kw.substr(0, kw.size() - 6) : kw; }
 
 int catOf(char kind) {
-    return cardids::isSet(kind) ? fragment::kSet : kind == 'f' ? fragment::kCurve : kind == 'S' ? fragment::kSection : kind == 'M' ? fragment::kMaterial : kind == 'H' ? fragment::kHourglass : fragment::kThermal;
+    return cardids::isSet(kind) ? fragment::kSet : kind == 'f' ? fragment::kCurve : kind == 'S' ? fragment::kSection : kind == 'M' ? fragment::kMaterial : kind == 'H' ? fragment::kHourglass : kind == 'K' ? fragment::kContact : fragment::kThermal;
+}
+// 번호를 물려받는 자리 — 세트는 종류마다 따로다
+using Slot = std::pair<int, char>;
+Slot slotOf(char kind) { return {catOf(kind), cardids::isSet(kind) ? kind : '\0'}; }
+std::string slotLabel(const Slot& s) { return s.second ? cardids::label(s.second) : fragment::catLabel(s.first); }
+std::string slotKey(const Slot& s) {
+    const char* const k = s.second == 'n' ? "node_" : s.second == 'p' ? "part_" : s.second == 's' ? "segment_" : s.second == 'e' ? "shell_" : s.second == 'h' ? "solid_" : s.second == 't' ? "tshell_" : "";
+    return std::string(k) + fragment::catKey(s.first);
 }
 
-Used usedIds(const Lines& L, int fw) {
+// 물려받으려면 이름과 함께 종류도 같아야 한다 — 셸 섹션 자리에 솔리드 섹션이, 강체 자리에 변형체가 들어가면 그 번호를 쓰던 카드가 뜻을 잃는다
+bool isRigid(const std::string& kw) { return kw.rfind("*MAT_RIGID", 0) == 0 || kw.rfind("*MAT_020", 0) == 0; }
+std::string typeOf(const cardids::Id& d) {
+    if (d.kind == 'S') return d.kw;
+    if (d.kind == 'M') return isRigid(d.kw) ? "rigid" : "";
+    if (d.kind == 'f') for (const char* p : {"*DEFINE_CURVE", "*DEFINE_TABLE", "*DEFINE_FUNCTION"}) if (d.kw.rfind(p, 0) == 0) return p;
+    return {};
+}
+std::string foldName(const std::string& s) {             // 대소문자 · 빈칸만 다른 이름은 같은 이름이다
+    std::istringstream is(deckscan::upper(s));
+    std::string out;
+    for (std::string t; is >> t;) out += (out.empty() ? "" : " ") + t;
+    return out;
+}
+// 접어서 보면 한쪽 안에서 서로 다른 이름이 겹치는 조각(Die · DIE)이면 적힌 대로 견준다
+bool foldable(const std::vector<std::pair<char, std::string>>& names) {
+    std::set<std::pair<char, std::string>> exact(names.begin(), names.end()), folded;
+    for (const auto& n : exact) folded.insert({n.first, foldName(n.second)});
+    return exact.size() == folded.size();
+}
+
+// `&이름` 으로 적은 번호를 값으로 — 세트 · 곡선의 번호를 매개변수로 적은 카드도 읽는다. 칸 자리는 지킨다(값이 칸에 안 들어가면 둔다)
+std::map<std::string, std::string> wholeParams(const Lines& L) {
+    std::map<std::string, std::string> out;
+    for (const auto& b : cardcut::blocks(L))
+        if (b.kw.rfind("*PARAMETER", 0) == 0)
+            newcontacts::eachParam(L, b, [&](const std::string& n, const std::string& v) { int x = 0; if (cards::toInt(deckscan::trim(v), x)) out.emplace(n, std::to_string(x)); });
+    return out;
+}
+void resolveParams(Lines& L, const std::map<std::string, std::string>& params, int fw) {
+    if (params.empty()) return;
+    size_t w = 10;
+    for (std::string& l : L) {
+        if (deckscan::isKeywordLine(l)) { w = keywordFieldWidth(l, fw) >= 20 ? 20 : 10; continue; }
+        if (l.empty() || l[0] == '$') continue;
+        for (size_t p = l.find('&'); p != std::string::npos; p = l.find('&', p + 1)) {
+            size_t e = p + 1;
+            while (e < l.size() && (std::isalnum(static_cast<unsigned char>(l[e])) || l[e] == '_')) ++e;
+            const auto it = params.find(deckscan::upper(l.substr(p + 1, e - p - 1)));
+            if (it == params.end()) continue;
+            if (l.find(',') != std::string::npos) { l.replace(p, e - p, it->second); continue; }
+            size_t a = p / w * w;                        // 그 칸에 그 이름만 있으면 칸을 다 쓴다
+            size_t n = std::min(w, l.size() - a);
+            std::string v = it->second;
+            const std::string cell = deckscan::trim(l.substr(a, n));
+            if (cell == "-" + l.substr(p, e - p)) v = "-" + v;
+            else if (cell != l.substr(p, e - p)) { a = p; n = e - p; }
+            if (v.size() > n && a + n == l.size() && v.size() <= w) { l.resize(a + v.size(), ' '); n = v.size(); }
+            if (v.size() <= n) l.replace(a, n, std::string(n - v.size(), ' ') + v);
+        }
+    }
+}
+
+// dangling 이 거짓이면 정의한 번호만 센다 — 조각을 갈 때다. 앞선 안내대로 새 번호를 미리 적어 둔 카드를 피하면 그 안내가 틀린 말이 된다
+Used usedIds(const Lines& L, int fw, bool dangling = true) {
     using namespace fragment;
     Used u;
     for (int n : noderefs::defined(L, fw)) u.add(kNode, n);
@@ -229,10 +295,11 @@ Used usedIds(const Lines& L, int fw) {
     auto loose = [&](size_t line) { for (int v : lineInts(L[line])) { u.raise(kElem, v); u.raise(kPart, v); } };
     forEachElementCard(L, [&](const ElementCardView& c) { u.add(kElem, c.eid); u.add(kPart, c.pid); }, [&](size_t line, const std::string&) { loose(line); });
     forEachNonGridElementCard(L, [&](const NonGridElementCard& c) { u.add(kElem, c.eid); for (int p : c.pids) u.add(kPart, p); for (int v : c.ints) u.raise(kElem, v); });
-    for (const auto& p : part_cards::parts(L)) { u.add(kPart, p.pid); u.add(kThermal, p.tmid); u.add(kHourglass, p.hgid); }
+    for (const auto& p : part_cards::parts(L)) { u.add(kPart, p.pid); if (dangling) { u.add(kThermal, p.tmid); u.add(kHourglass, p.hgid); } }
     for (const auto& [id, at] : ModelAssembler::sectionDefinitionLines(L)) { (void)at; u.add(kSection, id); }
     u.raise(kSection, ModelAssembler::sectionIdTop(L));
-    for (int m : matids::inUse(L)) u.add(kMaterial, m);
+    if (dangling) for (int m : matids::inUse(L)) u.add(kMaterial, m);
+    else for (const auto& [m, at] : matids::definitionLines(L)) { (void)at; u.add(kMaterial, m); }
     u.raise(kHourglass, ModelAssembler::hourglassIdTop(L));
     u.raise(kCurve, ModelAssembler::curveIdTop(L));
     for (const auto& c : ct_parseContacts(L, fw)) u.add(kContact, c.idCid);
@@ -245,7 +312,7 @@ Used usedIds(const Lines& L, int fw) {
         const size_t first = titled ? 1 : 0;
         if (b.kw.rfind("*SET_", 0) == 0) u.add(kSet, id(first));
         else if (cards::isThermalMaterialKeyword(untitled(b.kw))) for (size_t k = first; k < b.data.size(); ++k) u.add(kThermal, id(k));   // 줄 수가 재질마다 달라 줄마다 본다 — 넘쳐도 번호를 더 띄울 뿐이다
-        else if (b.kw.rfind("*PART_COMPOSITE", 0) == 0) for (size_t k = 2; k < b.data.size(); ++k) {   // 층의 열 재질 — 넷째 · 여덟째 칸
+        else if (dangling && b.kw.rfind("*PART_COMPOSITE", 0) == 0) for (size_t k = 2; k < b.data.size(); ++k) {   // 층의 열 재질 — 넷째 · 여덟째 칸
             const auto f = cardcut::cut(L[b.data[k]], w).f;
             u.add(kThermal, deckscan::fieldInt(f, 3));
             u.add(kThermal, deckscan::fieldInt(f, 7));
@@ -255,7 +322,7 @@ Used usedIds(const Lines& L, int fw) {
         else if (b.kw == "*CONSTRAINED_NODAL_RIGID_BODY") for (size_t k = 0; k < b.data.size(); ++k) u.add(kPart, id(k));   // PID 를 파트와 나눠 쓴다 · 줄마다 정의 하나
         else if (b.kw.rfind("*CONSTRAINED_NODAL_RIGID_BODY", 0) == 0) u.add(kPart, id(first));
     }
-    cardids::references(L, fw, [&](const cardids::Id& r) { u.add(catOf(r.kind), r.id); });   // 정의 없이 쓰인 번호 — 새 조각이 그 번호를 쓰면 말없이 그것에 걸린다
+    if (dangling) cardids::references(L, fw, [&](const cardids::Id& r) { u.add(catOf(r.kind), r.id); });   // 정의 없이 쓰인 번호 — 새 조각이 그 번호를 쓰면 말없이 그것에 걸린다
     return u;
 }
 
@@ -322,6 +389,23 @@ bool countedCard(const std::string& kw) {
     return false;
 }
 
+// 키워드마다 카드 내용의 표(주석 · 줄 끝 빈칸은 빼고) — 절점 · 요소는 다른 도구가 번호 · 자리를 바꾸는 것이라 보지 않는다
+std::map<std::string, std::string> cardMarks(const Lines& L, size_t from, size_t to) {
+    std::map<std::string, std::uint32_t> sum;
+    std::string kw;
+    bool on = false;
+    for (size_t i = from; i < to; ++i) {
+        const std::string& l = L[i];
+        if (deckscan::isKeywordLine(l)) { kw = deckscan::kwBare(deckscan::keywordToken(l)); on = countedCard(kw) || kw.rfind("*PART", 0) == 0; }
+        if (!on || l.empty() || l[0] == '$') continue;
+        std::uint32_t& h = sum.emplace(kw, 2166136261u).first->second;
+        for (size_t k = 0, n = l.find_last_not_of(" \t") + 1; k <= n; ++k) h = (h ^ (k < n ? static_cast<unsigned char>(l[k]) : 10u)) * 16777619u;
+    }
+    std::map<std::string, std::string> out;
+    for (const auto& [name, h] : sum) { char b[12]; std::snprintf(b, sizeof(b), "%08x", h); out[name] = b; }
+    return out;
+}
+
 // 덱에 표시 줄로 남은 앞 조각들. 끝 표시가 없으면(다른 도구가 줄을 옮겼다) 어디까지인지 몰라 세지 않는다
 std::vector<Earlier> earlierFragments(const Lines& deck, const std::vector<part_cards::Part>& parts) {
     std::vector<Earlier> out;
@@ -362,6 +446,8 @@ std::vector<Earlier> earlierFragments(const Lines& deck, const std::vector<part_
             }
             e.cards.clear();
             if (const json::Value* a = v.get("cards")) for (const auto& [kw, n] : a->obj) e.cards[kw] = static_cast<int>(n.i);
+            e.marks.clear();
+            if (const json::Value* a = v.get("marks")) for (const auto& [kw, m] : a->obj) e.marks[kw] = m.s;
             e.recorded = !e.at.empty() && !e.axis.empty() && !e.box.empty() && !turn.empty() && e.probe.size() == 3 && !e.cards.empty() && e.fragUnits.empty() == e.deckUnits.empty();
             continue;
         }
@@ -376,6 +462,8 @@ std::vector<Earlier> earlierFragments(const Lines& deck, const std::vector<part_
         }
         for (const auto& p : parts) if (p.kwLine > e.first && p.kwLine < e.last) { e.pids.insert(p.pid); ++now["*PART"]; }
         for (const auto& [kw, n] : now) if (e.recorded && n > (e.cards.count(kw) ? e.cards[kw] : 0)) e.added += (e.added.empty() ? "" : " · ") + kw;
+        const auto marks = cardMarks(deck, e.first, e.last);
+        for (const auto& [kw, m] : e.marks) if (const auto it = marks.find(kw); it == marks.end() || it->second != m) e.edited += (e.edited.empty() ? "" : " · ") + kw;
         out.push_back(e);
         open = false;
     }
@@ -445,6 +533,11 @@ std::string probeText(const Lines& placed, int fw) {
     for (const auto* p : {&a, &b, &c}) s += (s.empty() ? "[" : ", [") + num((*p)[0], "%.0f") + ", " + num((*p)[1], "%.10g") + ", " + num((*p)[2], "%.10g") + ", " + num((*p)[3], "%.10g") + "]";
     return s;
 }
+std::string marksText(const Lines& placed) {
+    std::string s;
+    for (const auto& [kw, m] : cardMarks(placed, 0, placed.size())) s += (s.empty() ? "" : ", ") + q(kw) + ": \"" + m + "\"";
+    return s;
+}
 std::string cardsText(const Lines& placed) {
     std::map<std::string, size_t> n;
     n["*PART"] = part_cards::parts(placed).size();
@@ -455,58 +548,83 @@ std::string cardsText(const Lines& placed) {
 }
 
 // 옛 조각의 세트 · 곡선 · 재질 …을 쓰던 조각 밖의 카드 — 새 판이 그 번호를 물려받지 않았으면 가리키는 것이 없어진다. 칸을 아는 카드는 못 옮긴 자리로,
-// 칸 뜻을 모르는 카드에 같은 수가 있으면 「모르는 자리」 로 담는다. rest 는 비울 줄을 치운 덱(줄 번호는 그대로)
-void staleIds(const Lines& rest, const std::function<bool(size_t)>& inside, const std::vector<cardids::Id>& had, const std::vector<cardids::Id>& has, const fragment::Placement& pl,
-              const include_closure::Closure& closure, int fw, std::vector<ModelAssembler::PidRefFinding>& found) {
+// 칸 뜻을 모르는 카드에 같은 수가 있으면 「모르는 자리」 로 담는다. 새 조각이 우연히 같은 번호를 쓰면 물려받은 것이 아니다 — 이름까지 같아야 한다.
+// 거꾸로, 입력 덱에서 아무것도 가리키지 않던 번호를 새 조각이 갖게 되면(앞선 안내대로 미리 고쳤거나 우연이다) caught 에 적는다
+struct Outside { std::string where; const Lines* text; Lines read; };   // 조각 밖의 줄 — 적힌 그대로 · 읽는 꼴(비운 줄을 치우고 매개변수를 푼 것)
+void staleIds(const std::vector<Outside>& outside, const std::vector<cardids::Id>& had, const std::vector<cardids::Id>& has, const fragment::Placement& pl, bool folds, int fw,
+              std::vector<ModelAssembler::PidRefFinding>& found, std::vector<std::string>& caught) {
     using cardids::Id;
-    std::set<std::pair<char, int>> have;
+    using Key = std::pair<char, int>;
+    auto same = [&](const std::string& a, const std::string& b) { return folds ? foldName(a) == foldName(b) : a == b; };
+    std::set<Key> have;
+    std::map<Key, const Id*> born, dead;
     std::map<char, std::string> offer;                   // 새 판에 있는 것 — 어디로 다시 지정할지 보인다
     std::map<char, size_t> many;
     for (const auto& d : has) {
-        const int id = static_cast<int>(pl.id(catOf(d.kind), d.id));
-        if (have.insert({d.kind, id}).second && ++many[d.kind] <= 6) offer[d.kind] += (offer[d.kind].empty() ? "" : ", ") + std::to_string(id) + (d.name.empty() ? "" : "(" + d.name + ")");
+        const Slot slot = slotOf(d.kind);
+        const int id = static_cast<int>(pl.id(slot.first, d.id, slot.second));
+        if (born.emplace(Key(d.kind, id), &d).second && ++many[d.kind] <= 6) offer[d.kind] += (offer[d.kind].empty() ? "" : ", ") + std::to_string(id) + (d.name.empty() ? "" : "(" + d.name + ")");
     }
-    Lines out = rest;
-    for (size_t i = 0; i < out.size(); ++i) if (inside(i)) out[i] = kRemoved;
-    for (const auto& d : cardids::defined(out, fw)) have.insert({d.kind, d.id});
-    for (const auto& f : closure.files) for (const auto& d : cardids::defined(f.lines, fw)) have.insert({d.kind, d.id});
-    std::map<std::pair<char, int>, std::string> dead;
-    for (const auto& d : had) if (!have.count({d.kind, d.id})) dead.emplace(std::make_pair(d.kind, d.id), d.name);
-    if (dead.empty()) return;
-    auto look = [&](const Lines& L, const std::string& where) {
+    for (const auto& o : outside) for (const auto& d : cardids::defined(o.read, fw)) have.insert({d.kind, d.id});
+    std::set<Key> old;
+    for (const auto& d : had) {
+        const Key key(d.kind, d.id);
+        old.insert(key);
+        const auto it = born.find(key);
+        if (!have.count(key) && (it == born.end() || !same(it->second->name, d.name) || typeOf(*it->second) != typeOf(d))) dead.emplace(key, &d);
+    }
+    for (const auto& o : outside) {
+        const Lines& L = o.read;
         auto put = [&](size_t line, const char* grade, const std::string& kw, const std::string& text) {
             ModelAssembler::PidRefFinding f;
             f.axis = "ID";
             f.keyword = kw;
             f.line = static_cast<int>(line) + 1;
-            f.text = L[line];
+            f.text = (*o.text)[line];
             f.grade = grade;
-            f.advice = where + text;
+            f.advice = (o.where.empty() ? "" : o.where + " 의 줄 — ") + text;
             found.push_back(f);
         };
         auto owner = [&](size_t line) { while (line > 0 && !deckscan::isKeywordLine(L[line])) --line; return deckscan::kwBare(deckscan::keywordToken(L[line])); };
-        std::set<std::pair<size_t, std::pair<char, int>>> said;
+        std::set<std::pair<size_t, Key>> said;
+        std::set<size_t> told;
+        std::vector<std::pair<size_t, std::pair<std::string, std::string>>> maybe;
         cardids::references(L, fw, [&](const Id& r) {
-            const auto it = dead.find({r.kind, r.id});
-            if (it == dead.end() || !said.insert({r.line, it->first}).second) return;
-            const auto o = offer.find(r.kind);
-            put(r.line, "left", owner(r.line), "옛 조각의 " + std::string(cardids::label(r.kind)) + " " + std::to_string(r.id) + (it->second.empty() ? "(이름 없음)" : "(" + it->second + ")") + " 을(를) 쓰는데 새 판에 같은 이름의 것이 없습니다 — " +
-                (o == offer.end() ? "새 판에는 " + std::string(cardids::label(r.kind)) + "이(가) 없습니다. 이 카드를 고치거나 앱에서 그것을 함께 내보내세요"
-                                  : "새 판에 있는 것 " + o->second + (many[r.kind] > 6 ? " …" : "") + " 가운데 하나로 다시 지정하거나, 앱에서 이름을 옛 판과 같게 내보내세요"));
+            const Key key(r.kind, r.id);
+            const auto it = dead.find(key);
+            if (it == dead.end()) {
+                const auto b = born.find(key);
+                if (b != born.end() && !have.count(key) && !old.count(key) && said.insert({r.line, key}).second)
+                    caught.push_back((o.where.empty() ? "" : o.where + " ") + "line " + std::to_string(r.line + 1) + " " + owner(r.line) + " → " + cardids::label(r.kind) + " " + std::to_string(r.id) + (b->second->name.empty() ? "(이름 없음)" : "(" + b->second->name + ")"));
+                return;
+            }
+            if (!said.insert({r.line, key}).second) return;
+            told.insert(r.line);
+            const Id& was = *it->second;
+            const std::string what = "옛 조각의 " + std::string(cardids::label(r.kind)) + " " + std::to_string(r.id) + (was.name.empty() ? "(이름 없음)" : "(" + was.name + ")");
+            for (const auto& [k, d] : born)
+                if (k.first == r.kind && !was.name.empty() && same(d->name, was.name) && typeOf(*d) != typeOf(was)) {
+                    put(r.line, "left", owner(r.line), what + " 을(를) 쓰는데 새 판에서 이름은 같지만 종류가 다릅니다(" + was.kw + " → " + d->kw + " · 새 번호 " + std::to_string(k.second) + ") — 이 카드에 맞는지 보고 다시 지정하세요");
+                    return;
+                }
+            const auto there = offer.find(r.kind);
+            put(r.line, "left", owner(r.line), what + " 을(를) 쓰는데 새 판에 같은 이름의 것이 없습니다 — " +
+                (there == offer.end() ? "새 판에는 " + std::string(cardids::label(r.kind)) + "이(가) 없습니다. 이 카드를 고치거나 앱에서 그것을 함께 내보내세요"
+                                  : "새 판에 있는 것 " + there->second + (many[r.kind] > 6 ? " …" : "") + " 가운데 하나로 다시 지정하거나, 앱에서 이름을 옛 판과 같게 내보내세요"));
         }, [&](const cardcut::Block& b, bool curves) {
+            if (dead.empty()) return;
             for (size_t li : b.data)
                 for (int v : lineInts(L[li])) {
                     std::string what;
-                    for (const auto& [k, n] : dead) if (k.second == v && (!curves || k.first == 'f')) { (void)n; what += (what.empty() ? "" : " · ") + std::string(cardids::label(k.first)); }
+                    for (const auto& [k, d] : dead) if (k.second == v && (curves ? k.first == 'f' : cardids::isSet(k.first) || k.first == 'f' || k.first == 'K')) { (void)d; what += (what.empty() ? "" : " · ") + std::string(cardids::label(k.first)); }
                     if (curves && li == b.data.front()) continue;   // 재질의 첫 줄은 재질 번호 · 밀도 · 탄성이다
                     if (what.empty()) continue;
-                    put(li, "maybe", b.kw, "없어진 " + what + " " + std::to_string(v) + " 과(와) 같은 수가 있습니다 — 칸 뜻을 모르는 카드입니다. 그 번호를 가리키는 칸이면 고치세요");
+                    maybe.push_back({li, {b.kw, "없어진 " + what + " " + std::to_string(v) + " 과(와) 같은 수가 있습니다 — 칸 뜻을 모르는 카드입니다. 그 번호를 가리키는 칸이면 고치세요"}});
                     return;
                 }
         });
-    };
-    look(out, "");
-    for (const auto& f : closure.files) look(f.lines, "인클루드 " + f.path + " 의 줄 — ");
+        for (const auto& m : maybe) if (!told.count(m.first)) put(m.first, "maybe", m.second.first, m.second.second);   // 아는 칸으로 이미 말한 줄은 되풀이하지 않는다
+    }
 }
 
 struct Span { int lo = INT_MAX, hi = 0; size_t n = 0; };
@@ -753,7 +871,18 @@ int runPlaceFragment(const std::string& yamlFile, ConsoleOutput& console, bool s
 
     // ── 3. 번호 · 단위 · 자리 ────────────────────────────────────────────────
     fragment::Placement pl;
-    Used used = usedIds(all, fw);
+    const auto params = wholeParams(all);
+    Lines known;                                         // 매개변수로 적은 번호까지 읽는 판(없으면 all 그대로)
+    if (!params.empty()) { known = all; resolveParams(known, params, fw); }
+    const Lines& seen = params.empty() ? all : known;
+    Used used = usedIds(seen, fw, replaced.empty());
+    if (!replaced.empty() && frag.curvesFixed()) {       // 곡선 번호를 바꿀 수 없는 조각 — 비우는 조각의 곡선은 없어질 번호라 피하지 않는다
+        Lines rest = seen;
+        for (size_t i = 0; i < mainEnd; ++i) if (inside(i)) rest[i].clear();
+        const Used u = usedIds(rest, fw, false);
+        used.ids[fragment::kCurve] = u.ids[fragment::kCurve];
+        used.top[fragment::kCurve] = u.top[fragment::kCurve];
+    }
     for (const auto& s : rangesets::find(all, fw)) {   // 비운 번호가 하나도 없는 범위만 피한다 — 비운 것이 든 범위(「모두」 로 적은 것)는 새 조각도 들어가야 맞다
         using Of = rangesets::RangeSet::Of;
         const std::set<int>* dead = s.of == Of::Part ? &refs.deadPids : s.of == Of::Node ? &refs.deadNodes : s.of == Of::Solid ? &refs.deadSolids : s.of == Of::Shell ? &refs.deadShells : s.of == Of::TShell ? &refs.deadTshells : nullptr;
@@ -789,44 +918,64 @@ int runPlaceFragment(const std::string& yamlFile, ConsoleOutput& console, bool s
     for (const auto& f : files) raw.insert(raw.end(), f.lines.begin(), f.lines.begin() + static_cast<std::ptrdiff_t>(std::min(f.lines.size(), deckscan::firstEndLine(f.lines))));
     const auto had = cardids::defined(came, fw), has = cardids::defined(raw, deckFieldWidth(raw));
     // 조각의 새 판이면 이름이 같은 파트 · 세트 · 곡선 · 재질 …이 옛 번호를 물려받는다 — 조각 밖의 접촉 · 구속 · 하중이 그 번호를 그대로 가리킨다.
-    // 이름이 같은 것이 여럿이면 수가 같을 때 차례로 짝짓는다. 물려받지 못한 옛 파트는 pidMap 이 갈 곳을 적는다(이름의 수가 달라졌으면 그 이름의 새 파트 전부 · 없으면 빈 목록)
+    // 이름이 같은 것이 여럿이면 수가 같을 때 차례로 짝짓는다. 종류(typeOf)까지 같은 것끼리만 물려준다. 물려받지 못한 옛 파트는 pidMap 이 갈 곳을 적는다(이름의 수가 달라졌으면 그 이름의 새 파트 전부 · 없으면 빈 목록)
     std::vector<int> lostParts, freshParts;
     bool noName = false;                                 // 이름이 맞는 파트가 하나도 없어 모두에게 옮긴다
+    bool folds = false;                                  // 이름을 대소문자 · 빈칸을 가리지 않고 견준다
     std::map<int, std::string> newNames;                 // 덱의 새 PID → 이름
     std::map<int, int> fragPid;                          // 덱의 새 PID → 조각의 PID
     if (!replaced.empty()) {
-        using Key = std::pair<char, std::string>;
-        std::map<Key, std::vector<int>> was, now;
-        for (const auto& d : had) if (!d.name.empty()) was[{d.kind, d.name}].push_back(d.id);
-        for (const auto& d : has) if (!d.name.empty() && !(d.kind == 'f' && frag.curvesFixed())) now[{d.kind, d.name}].push_back(d.id);
-        std::array<std::map<int, std::set<int>>, fragment::kCats> to, back;   // 종류가 다른 세트가 번호를 나눠 쓰면 한 곳으로 정할 수 없다
-        for (const auto& [k, v] : now) {
-            const auto it = was.find(k);
-            const size_t cat = static_cast<size_t>(catOf(k.first));
-            for (size_t n = 0; n < v.size(); ++n) {
-                const int id = it != was.end() && it->second.size() == v.size() ? it->second[n] : 0;
-                to[cat][v[n]].insert(id);
-                if (id) back[cat][id].insert(v[n]);
-            }
-        }
-        for (const auto& d : has) if (d.name.empty()) to[static_cast<size_t>(catOf(d.kind))][d.id].insert(0);
-        for (size_t cat = 0; cat < to.size(); ++cat)
-            for (const auto& [a, b] : to[cat]) if (b.size() == 1 && *b.begin() > 0 && back[cat][*b.begin()].size() == 1) pl.keep[cat][a] = *b.begin();
-
         std::set<int> oldPids;
         for (const auto& e : replaced) oldPids.insert(e.pids.begin(), e.pids.end());
-        std::map<std::string, std::vector<int>> before, after;
+        const auto partsNow = part_cards::parts(raw);
         std::map<int, std::string> names;
-        for (const auto& p : part_cards::parts(raw)) names.emplace(p.pid, p.name);
-        for (int p : oldPids) before[partName[p]].push_back(p);
-        for (const auto& [p, n] : names) after[n].push_back(p);
+        for (const auto& p : partsNow) names.emplace(p.pid, p.name);
+        {
+            std::vector<std::pair<char, std::string>> a, b;
+            for (const auto& d : had) a.push_back({d.kind, d.name});
+            for (const auto& d : has) b.push_back({d.kind, d.name});
+            for (int p : oldPids) a.push_back({'P', partName[p]});
+            for (const auto& [p, n] : names) { (void)p; b.push_back({'P', n}); }
+            folds = foldable(a) && foldable(b);
+        }
+        auto keyOf = [&](const std::string& n) { return folds ? foldName(n) : n; };
+        using Key = std::tuple<char, std::string, std::string>;   // 갈래 · 이름 · 종류
+        std::map<Key, std::vector<const cardids::Id*>> was, now;
+        for (const auto& d : had) if (!d.name.empty()) was[Key(d.kind, keyOf(d.name), typeOf(d))].push_back(&d);
+        for (const auto& d : has) if (!d.name.empty() && !(d.kind == 'f' && frag.curvesFixed())) now[Key(d.kind, keyOf(d.name), typeOf(d))].push_back(&d);
+        std::map<Slot, std::map<int, std::set<int>>> to, back;   // 곡선 · 표 · 함수처럼 번호를 나눠 쓰는 것이 한 번호로 겹치면 한 곳으로 정할 수 없다
+        for (const auto& [k, v] : now) {
+            const auto it = was.find(k);
+            const Slot slot = slotOf(std::get<0>(k));
+            for (size_t n = 0; n < v.size(); ++n) {
+                const int id = it != was.end() && it->second.size() == v.size() ? it->second[n]->id : 0;
+                to[slot][v[n]->id].insert(id);
+                if (id) back[slot][id].insert(v[n]->id);
+            }
+        }
+        for (const auto& d : has) if (d.name.empty()) to[slotOf(d.kind)][d.id].insert(0);
+        for (const auto& [slot, ids] : to)
+            for (const auto& [a, b] : ids) if (b.size() == 1 && *b.begin() > 0 && back[slot][*b.begin()].size() == 1) pl.keep[slot][a] = *b.begin();
+
+        std::map<std::string, std::vector<int>> before, after;
+        for (int p : oldPids) before[keyOf(partName[p])].push_back(p);
+        for (const auto& [p, n] : names) after[keyOf(n)].push_back(p);
         const bool one = oldPids.size() == 1 && c.targets.size() == 1 && names.size() == 1;   // 파트 하나가 파트 하나로 — 이름이 바뀌어도 그 파트다
         const bool same = one || std::any_of(before.begin(), before.end(), [&](const auto& x) { return !x.first.empty() && after.count(x.first) > 0; });
         noName = !same;
-        auto& keep = pl.keep[fragment::kPart];
+        refs.unmatched = noName;
+        auto& keep = pl.keep[Slot(fragment::kPart, '\0')];
         if (one) keep[names.begin()->first] = *oldPids.begin();
         else if (same) for (const auto& [n, v] : before) if (const auto it = after.find(n); it != after.end() && it->second.size() == v.size()) for (size_t k = 0; k < v.size(); ++k) keep[it->second[k]] = v[k];
         for (const auto& [a, b] : keep) { (void)a; refs.kept.insert(b); }
+        {   // 강체였다가 변형체가 된 파트
+            std::set<int> hard, soft;                    // 덱의 강체 재질 · 조각의 강체 재질
+            std::map<int, int> mid;                      // 옛 파트의 재질
+            for (const auto& d : cardids::defined(seen, fw)) if (d.kind == 'M' && isRigid(d.kw)) hard.insert(d.id);
+            for (const auto& d : has) if (d.kind == 'M' && isRigid(d.kw)) soft.insert(d.id);
+            for (const auto& p : part_cards::parts(came)) mid.emplace(p.pid, p.mid);
+            for (const auto& p : partsNow) if (const auto it = keep.find(p.pid); it != keep.end() && hard.count(mid[it->second]) && !soft.count(p.mid)) refs.softened.insert(it->second);
+        }
         if (same) {
             for (int p : c.targets) if (!oldPids.count(p)) for (const auto& [f, n] : names) { (void)n; refs.pidMap[p].push_back(static_cast<int>(pl.id(fragment::kPart, f))); }   // 조각의 것이 아닌 비운 파트(자리표시)
             for (const auto& [n, v] : before) {
@@ -910,7 +1059,7 @@ int runPlaceFragment(const std::string& yamlFile, ConsoleOutput& console, bool s
     const auto newBodies = part_cards::bodies(fragLines);
     const Total now = total(newBodies);
     for (const auto& p : part_cards::parts(fragLines)) newNames.emplace(p.pid, p.name);
-    for (const auto& b : cardcut::blocks(fragLines)) if (untitled(b.kw) == "*MAT_ADD_THERMAL_EXPANSION") for (size_t li : b.data) refs.expansion.insert(deckscan::fieldInt(cardcut::cut(fragLines[li], 10).f, 0));
+    for (const auto& b : cardcut::blocks(fragLines)) if (untitled(b.kw) == "*MAT_ADD_THERMAL_EXPANSION") for (size_t li : b.data) refs.expansion.insert(deckscan::fieldInt(cardcut::cut(fragLines[li], keywordFieldWidth(fragLines[b.kwLine], fw) >= 20 ? 20 : 10).f, 0));
 
     // ── 4. 비우고 참조를 옮긴다 ──────────────────────────────────────────────
     Lines work = deck;
@@ -925,7 +1074,7 @@ int runPlaceFragment(const std::string& yamlFile, ConsoleOutput& console, bool s
         for (size_t k = i; k < e; ++k) if (gone[k] || (n > 0 && kept == 0)) work[k] = kRemoved;
         i = e;
     }
-    std::vector<std::string> addedBlocks, refLines, notIn;
+    std::vector<std::string> addedBlocks, refLines, notIn, caught;
     std::string headerBlock;
     {   // 더하기만 해도 부른다 — 새 번호가 번호 범위 세트에 들어가는지 본다
         for (const auto& [pid, b] : neighbours) {
@@ -940,7 +1089,13 @@ int runPlaceFragment(const std::string& yamlFile, ConsoleOutput& console, bool s
                        "tied 접촉으로 묶는다(contact 명령 · SURFA 새 파트 " + std::to_string(refs.newPids.front()) + (refs.newPids.size() > 1 ? " …" : "") + " · SURFB " + (pid > 0 ? std::to_string(pid) : "그 파트") + ")";
             refs.extra.push_back(f);
         }
-        if (!replaced.empty()) staleIds(work, inside, had, has, pl, closure, fw, refs.extra);
+        if (!replaced.empty()) {
+            std::vector<Outside> outside{{"", &work, work}};
+            for (size_t i = 0; i < mainEnd; ++i) if (inside(i)) outside[0].read[i] = kRemoved;
+            for (const auto& f : closure.files) outside.push_back({"인클루드 " + f.path, &f.lines, f.lines});
+            for (auto& o : outside) resolveParams(o.read, params, fw);
+            staleIds(outside, had, has, pl, folds, fw, refs.extra, caught);
+        }
         refs.notIn = &notIn;
         ModelAssembler ma;
         const bool ok = ma.processPlacedReferences(work, refs, c.pidRefs, addedBlocks, headerBlock, refLines);
@@ -978,7 +1133,7 @@ int runPlaceFragment(const std::string& yamlFile, ConsoleOutput& console, bool s
         auto v3 = [](const double* p) { return num(p[0], "%.10g") + ", " + num(p[1], "%.10g") + ", " + num(p[2], "%.10g"); };
         const double z[3] = {0, 0, 1};
         out.push_back(std::string(kRecord) + "{\"at\": [" + v3(pl.at.data()) + "], \"axis\": [" + v3(c.axis.empty() ? z : c.axis.data()) + "], \"angle\": [" + num(c.angle, "%.10g") + "]" +
-                      (c.fragUnits.empty() ? std::string() : ", \"fragment_units\": \"" + c.fragUnits + "\", \"deck_units\": \"" + c.deckUnits + "\"") + ", \"box\": [" + v3(now.box.lo) + ", " + v3(now.box.hi) + "], \"probe\": [" + probeText(fragLines, fw) + "], \"cards\": {" + cardsText(fragLines) + "}}");
+                      (c.fragUnits.empty() ? std::string() : ", \"fragment_units\": \"" + c.fragUnits + "\", \"deck_units\": \"" + c.deckUnits + "\"") + ", \"box\": [" + v3(now.box.lo) + ", " + v3(now.box.hi) + "], \"probe\": [" + probeText(fragLines, fw) + "], \"cards\": {" + cardsText(fragLines) + "}, \"marks\": {" + marksText(placed) + "}}");
     }
     out.insert(out.end(), placed.begin(), placed.end());
     out.push_back(kMark + from + kTo);
@@ -1007,6 +1162,13 @@ int runPlaceFragment(const std::string& yamlFile, ConsoleOutput& console, bool s
 
     // ── 6. 알릴 것 ───────────────────────────────────────────────────────────
     std::vector<std::string> warnings;
+    for (const auto& e : replaced)
+        if (!e.edited.empty()) warnings.push_back("조각 " + e.name + " 의 카드가 넣은 뒤에 바뀌어 있었다(" + e.edited + ") — 새 판으로 갈아 그 고침은 남지 않았다. 필요하면 앱에서 고치거나 새 판에 다시 적는다");
+    if (!caught.empty()) {
+        std::string where;
+        for (size_t k = 0; k < caught.size() && k < 12; ++k) where += (k ? " · " : "") + caught[k];
+        warnings.push_back("입력 덱에서 아무것도 가리키지 않던 번호가 이제 새 조각의 것에 걸린다 — " + where + (caught.size() > 12 ? " … 모두 " + std::to_string(caught.size()) + " 곳" : "") + ". 새 조각을 가리키려고 적은 번호가 아니면 고친다");
+    }
     if (!notIn.empty()) {
         std::string who, where;
         for (size_t k = 0; k < freshParts.size() && k < 8; ++k) who += (k ? ", " : "") + std::to_string(freshParts[k]) + (newNames[freshParts[k]].empty() ? "" : "(" + newNames[freshParts[k]] + ")");
@@ -1039,7 +1201,8 @@ int runPlaceFragment(const std::string& yamlFile, ConsoleOutput& console, bool s
     std::array<Span, fragment::kCats> into;              // 덱에서 쓰는 번호의 범위
     for (int k = 0; k < fragment::kCats; ++k) {
         std::unordered_set<int> ids;
-        for (int v : frag.defined(k)) ids.insert(static_cast<int>(pl.id(k, v)));
+        if (k == fragment::kSet) for (const auto& [kind, v] : frag.sets()) ids.insert(static_cast<int>(pl.id(k, v, kind)));
+        else for (int v : frag.defined(k)) ids.insert(static_cast<int>(pl.id(k, v)));
         into[static_cast<size_t>(k)] = spanOf(ids);
     }
     double shiftBox[3] = {0, 0, 0};
@@ -1082,11 +1245,11 @@ int runPlaceFragment(const std::string& yamlFile, ConsoleOutput& console, bool s
     j << (replaced.empty() ? "" : "\n  ") << "],\n  \"kept_ids\": {";
     {   // 종류마다 조각의 번호 → 물려받은 덱의 번호
         size_t n = 0;
-        for (size_t k = 0; k < pl.keep.size(); ++k) {
-            if (pl.keep[k].empty()) continue;
+        for (const auto& [slot, ids] : pl.keep) {
+            if (ids.empty()) continue;
             size_t m = 0;
-            j << (n++ ? ", " : "") << "\"" << fragment::catKey(static_cast<int>(k)) << "\": {";
-            for (const auto& [a, b] : pl.keep[k]) j << (m++ ? ", " : "") << "\"" << a << "\": " << b;
+            j << (n++ ? ", " : "") << "\"" << slotKey(slot) << "\": {";
+            for (const auto& [a, b] : ids) j << (m++ ? ", " : "") << "\"" << a << "\": " << b;
             j << "}";
         }
     }
@@ -1144,7 +1307,7 @@ int runPlaceFragment(const std::string& yamlFile, ConsoleOutput& console, bool s
     };
     {
         std::string what;
-        for (size_t k = 0; k < pl.keep.size(); ++k) if (!pl.keep[k].empty()) what += (what.empty() ? "" : " · ") + std::string(fragment::catLabel(static_cast<int>(k))) + " " + std::to_string(pl.keep[k].size());
+        for (const auto& [slot, ids] : pl.keep) if (!ids.empty()) what += (what.empty() ? "" : " · ") + slotLabel(slot) + " " + std::to_string(ids.size());
         if (!what.empty()) console.info("  이름이 같은 것은 옛 번호를 그대로 쓴다(" + what + ") — 그 번호를 적은 접촉 · 구속 · 하중은 새 판에 그대로 이어진다");
     }
     if (noName) console.info("  옛 조각과 이름이 같은 파트가 없다 — 옛 파트를 가리키던 자리를 새 파트 모두로 옮겼다");
@@ -1163,8 +1326,9 @@ int runPlaceFragment(const std::string& yamlFile, ConsoleOutput& console, bool s
     for (int k = 0; k < fragment::kCats; ++k) {
         const Span& s = span[static_cast<size_t>(k)];
         const int add = pl.shift[static_cast<size_t>(k)];
-        const size_t kept = pl.keep[static_cast<size_t>(k)].size();
-        if (s.n && add && kept < s.n) console.info(std::string("  번호 ") + fragment::catLabel(k) + " " + std::to_string(s.lo) + " ~ " + std::to_string(s.hi) + " → " + std::to_string(into[static_cast<size_t>(k)].lo) + " ~ " + std::to_string(into[static_cast<size_t>(k)].hi) + (kept ? " (옛 번호를 물려받은 " + std::to_string(kept) + " 개 말고는 덱의 번호 · 번호 범위를 피해 밀었다)" : " (덱의 번호 · 번호 범위와 겹쳐 밀었다)"));
+        size_t kept = 0, all = k == fragment::kSet ? frag.sets().size() : s.n;   // 세트는 종류마다 번호가 따로라 수로 센다
+        for (const auto& [slot, ids] : pl.keep) if (slot.first == k) kept += ids.size();
+        if (s.n && add && kept < all) console.info(std::string("  번호 ") + fragment::catLabel(k) + " " + std::to_string(s.lo) + " ~ " + std::to_string(s.hi) + " → " + std::to_string(into[static_cast<size_t>(k)].lo) + " ~ " + std::to_string(into[static_cast<size_t>(k)].hi) + (kept ? " (옛 번호를 물려받은 " + std::to_string(kept) + " 개 말고는 덱의 번호 · 번호 범위를 피해 밀었다)" : " (덱의 번호 · 번호 범위와 겹쳐 밀었다)"));
     }
     for (const auto& w : warnings) console.warning(w);
     console.success("Output: " + outPath);

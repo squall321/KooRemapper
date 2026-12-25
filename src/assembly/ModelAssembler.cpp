@@ -4407,6 +4407,10 @@ bool ModelAssembler::processPlacedReferences(std::vector<std::string>& lines, co
     auto into = [&](const std::set<int>& gone, bool alone) {
         Goal g;
         g.all = gone.size() == r.deadPids.size() && !(alone && r.deadPids.size() == 1);
+        if (r.unmatched && !g.all && r.deadPids.size() > 1) {
+            g.why = "옛 조각과 이름이 같은 파트가 새 판에 하나도 없습니다 — 옛 파트 " + listed(gone) + " 만 적은 자리라 어느 파트로 옮길지 정해 직접 고치세요(앱에서 파트 이름을 옛 판과 같게 내보내면 이어집니다)";
+            return g;
+        }
         if (r.pidMap.empty() || g.all) { g.to = r.newPids; g.all = true; return g; }
         std::set<int> to, none;
         for (int p : gone) {
@@ -4441,13 +4445,15 @@ bool ModelAssembler::processPlacedReferences(std::vector<std::string>& lines, co
     // 옛 파트를 적었지만 새로 생긴 파트는 들어가지 않은 자리 — 부르는 쪽이 경고 하나로 묶어 말한다
     auto skipped = [&](const std::string& kw, size_t li) { if (r.notIn && !r.fresh.empty()) r.notIn->push_back("line " + std::to_string(li + 1) + " " + kw); };
     const char* const kLoose = "칸이 어긋난 줄이라 번호 칸의 자리를 확정할 수 없습니다 — 이 줄을 직접 고치세요";
-    // 접촉 · 초기 속도가 함께 쓰는 새 파트 세트 — 처음 필요할 때 하나만 짓는다
+    // 접촉 · 초기 속도가 함께 쓰는 새 파트 세트 — 처음 필요할 때 하나만 짓는다. 조각의 파트를 모두 담은 세트는 제목으로 알아본다 — 파트가 하나로 줄었다가
+    // 다시 늘어도 「모두」 다
+    const char* const kAllParts = "KooRemapper place_fragment parts";
     std::map<std::vector<int>, int> shared;
     auto newSet = [&](const std::vector<int>& pids) {
         int& id = shared[pids];
         if (id == 0) {
             id = bumpId(maxSetId_, "세트 번호");
-            addedKeywordBlocks_.push_back(rsMakePartSetBlock(id, "KooRemapper place_fragment parts", pids));
+            addedKeywordBlocks_.push_back(rsMakePartSetBlock(id, pids.size() == r.newPids.size() ? kAllParts : "KooRemapper place_fragment some parts", pids));
         }
         return id;
     };
@@ -4649,12 +4655,13 @@ bool ModelAssembler::processPlacedReferences(std::vector<std::string>& lines, co
                 if (hit == 0) continue;
                 const Goal g = into(gone, false);
                 if (!g.why.empty()) { record("left", "PID", kw, rows[hit - 1], set + g.why); continue; }
-                if (!g.all) skipped(kw, rows[hit - 1]);
-                std::vector<int> add;
-                for (int p : g.to)
-                    if (std::none_of(spans.begin(), spans.end(), [&](const std::array<int, 3>& s) { return p >= s[0] && p <= s[1] && (p - s[0]) % s[2] == 0; }))
-                        add.push_back(p);
+                auto within = [&](int p) { return std::any_of(spans.begin(), spans.end(), [&](const std::array<int, 3>& s) { return p >= s[0] && p <= s[1] && (p - s[0]) % s[2] == 0; }); };
+                std::vector<int> add, caught;
+                for (int p : g.to) if (!within(p)) add.push_back(p);
+                if (!g.all) for (int p : r.fresh) if (within(p)) caught.push_back(p);
+                if (!g.all && caught.size() < r.fresh.size()) skipped(kw, rows[hit - 1]);
                 for (size_t li : rows) handled.insert(li);
+                if (!caught.empty()) record("moved", "PID", kw, rows[hit - 1], set + "번호 범위가 새로 생긴 파트 " + list(caught) + " 도 담습니다 — 이 세트를 쓰는 접촉 · 하중이 그 파트에도 걸립니다");
                 if (add.empty()) continue;
                 std::vector<std::string> rep{rawLines_[rows.back()]};
                 std::vector<int> pairs;
@@ -4697,7 +4704,7 @@ bool ModelAssembler::processPlacedReferences(std::vector<std::string>& lines, co
                 }
             }
             if (gone.empty()) continue;
-            const Goal g = into(gone, !others);
+            const Goal g = into(gone, !others && !(head && deckscan::trim(rawLines_[b.data[0]]) == kAllParts));
             if (!g.why.empty()) { record("left", "PID", kw, rows[at], set + g.why); continue; }
             if (!g.all) skipped(kw, rows[at]);
             size_t stay = 0;                             // 비운 파트가 처음 있던 자리에 새 파트를 적는다. 물려받은 번호는 제자리에 둔다
@@ -4710,7 +4717,7 @@ bool ModelAssembler::processPlacedReferences(std::vector<std::string>& lines, co
                 for (int p : g.to) if (seen.insert(p).second) rest.push_back(p);
                 out.insert(out.begin() + static_cast<std::ptrdiff_t>(std::min(stay, out.size())), rest.begin(), rest.end());
             }
-            if (out == was) continue;
+            if (out == was) { for (size_t li : rows) handled.insert(li); continue; }
             if (!odd.empty()) { record("left", "PID", kw, rows[at], set + "번호가 아닌 구성원 " + odd + " 이 있어 목록을 다시 쓰면 그 구성원을 잃습니다"); continue; }
             for (size_t li : rows) { pidRefRewrites_[li] = {}; handled.insert(li); }
             pidRefRewrites_[rows.front()] = rsFormatSetMembers(out, b.w);
@@ -4733,7 +4740,7 @@ bool ModelAssembler::processPlacedReferences(std::vector<std::string>& lines, co
             if (!on[0] && !on[1]) continue;
             Goal g[2];
             for (size_t side = 0; side < 2; ++side) if (on[side]) g[side] = into({rsIntField(f, side)}, true);
-            if (on[0] && on[1] && g[0].why.empty() && g[0].to == g[1].to) { record("left", "PID", kw, li, "두 면이 모두 비운 파트입니다 — 새 파트 가운데 어느 둘의 접촉인지 정해 직접 고치세요"); continue; }
+            if (on[0] && on[1] && rsIntField(f, 0) != rsIntField(f, 1) && g[0].why.empty() && g[0].to == g[1].to) { record("left", "PID", kw, li, "두 면이 모두 비운 파트입니다 — 새 파트 가운데 어느 둘의 접촉인지 정해 직접 고치세요"); continue; }
             std::string line = rawLines_[li], how;
             bool stop = false, extra = false;
             for (size_t side = 0; side < 2 && !stop; ++side) {
@@ -4982,7 +4989,38 @@ bool ModelAssembler::processPlacedReferences(std::vector<std::string>& lines, co
         found[at.first].advice += (at.second > 1 ? " — 같은 카드의 줄 " + std::to_string(at.second) + " 개" : std::string()) + " — 새 조각의 절점으로 다시 지정하세요";
     }
 
-    // 8. 인클루드 안 — 이 op 은 주 덱만 고친다. 가리키는 자리가 있으면 못 옮긴 자리다
+    // 8. 번호를 물려받은 파트를 적은 카드 — 그대로 맞지만 새로 생긴 파트는 거기 없다. 강체였다가 변형체가 된 파트면 강체에만 쓰는 카드가 뜻을 잃는다
+    auto naming = [](const std::vector<std::string>& L, const std::set<int>& pids, const std::set<size_t>& skip) {
+        ModelAssembler m;
+        m.rawLines_ = L;
+        m.placed_ = true;
+        m.scanDeadReferences("place_fragment", pids, {}, {}, {}, skip, {});
+        std::vector<PidRefFinding> out;
+        for (auto& f : m.pidRefFindings_) if (f.grade != "maybe") out.push_back(std::move(f));
+        return out;
+    };
+    auto rigidOnly = [](const std::string& kw) {
+        for (const char* p : {"*CONSTRAINED_RIGID_BOD", "*CONSTRAINED_EXTRA_NODES", "*BOUNDARY_PRESCRIBED_MOTION_RIGID", "*BOUNDARY_PRESCRIBED_ORIENTATION_RIGID", "*BOUNDARY_PRESCRIBED_ACCELEROMETER_RIGID", "*LOAD_RIGID_BODY", "*INITIAL_VELOCITY_RIGID_BODY"})
+            if (rsStarts(kw, p)) return true;
+        return false;
+    };
+    const char* const kSoft = "강체에만 쓰는 카드인데, 이 파트가 새 판에서는 강체가 아닙니다(재질이 *MAT_RIGID 에서 바뀌었습니다) — 카드를 지우거나 고치세요";
+    if (!r.softened.empty())
+        for (auto f : naming(rawLines_, r.softened, {})) {
+            if (!rigidOnly(f.keyword)) continue;
+            f.grade = "left";
+            f.advice = kSoft;
+            handled.insert(static_cast<size_t>(f.line - 1));
+            found.push_back(f);
+        }
+    if (r.notIn && !r.fresh.empty()) {
+        std::set<size_t> skip = handled;                 // 접촉이 파트를 바로 적은 것은 위 2 가, 세트로 적은 것은 그 세트의 줄이 말한다
+        for (const auto& [kwLine, li] : contactCard1) { (void)kwLine; skip.insert(li); }
+        std::set<size_t> once;
+        for (const auto& f : naming(rawLines_, r.kept, skip)) if (once.insert(static_cast<size_t>(f.line)).second) skipped(f.keyword, static_cast<size_t>(f.line - 1));
+    }
+
+    // 9. 인클루드 안 — 이 op 은 주 덱만 고친다. 가리키는 자리가 있으면 못 옮긴 자리다
     if (r.closure)
         for (const auto& file : r.closure->files) {
             ModelAssembler sub;
@@ -5015,15 +5053,34 @@ bool ModelAssembler::processPlacedReferences(std::vector<std::string>& lines, co
             const auto ranges = rangesets::find(sub.rawLines_, deckFw);
             for (const auto& s : ranges) skip.insert(s.line);
             sub.scanDeadReferences("place_fragment", lost, {}, r.deadNodes, r.newPids, skip, std::move(elems));
-            if (r.notIn && !r.fresh.empty()) {           // 물려받은 파트를 적은 줄은 그대로 맞지만 새로 생긴 파트는 거기 없다
-                ModelAssembler kept;
-                kept.rawLines_ = sub.rawLines_;
-                kept.placed_ = true;
-                kept.scanDeadReferences("place_fragment", r.kept, {}, {}, {}, {}, {});
-                for (const auto& f : kept.pidRefFindings_) if (f.grade != "maybe") r.notIn->push_back("인클루드 " + file.path + " line " + std::to_string(f.line - 1) + " " + f.keyword);
-            }
             const std::string inside = "인클루드 " + file.path + " 의 줄";
             const char* const kFlat = " — 이 op 은 주 덱만 고칩니다. flatten_includes: true 로 한 덱으로 풀어 다시 돌리세요";
+            if (r.notIn && !r.fresh.empty())
+                for (const auto& f : naming(sub.rawLines_, r.kept, {})) r.notIn->push_back("인클루드 " + file.path + " line " + std::to_string(f.line - 1) + " " + f.keyword);
+            if (!r.softened.empty())
+                for (auto f : naming(sub.rawLines_, r.softened, {})) {
+                    if (!rigidOnly(f.keyword)) continue;
+                    f.line -= 1;
+                    f.grade = "left";
+                    f.advice = inside + " — " + kSoft;
+                    found.push_back(f);
+                }
+            if (!r.expansion.empty())                    // 주 덱의 것은 위 5 가 뺐다 — 인클루드의 것이 남으면 한 파트에 열팽창이 둘이다
+                for (const auto& b : rsCollectBlocks(sub.rawLines_)) {
+                    if (deckscan::kwBare(deckscan::keywordToken(b.kw)) != "*MAT_ADD_THERMAL_EXPANSION") continue;
+                    for (size_t li : b.data) {
+                        const int p = rsIntField(rsCardFields(sub.rawLines_[li], b.w), 0);
+                        if (!r.kept.count(p) || !r.expansion.count(p)) continue;
+                        PidRefFinding f;
+                        f.axis = "PID";
+                        f.keyword = "*MAT_ADD_THERMAL_EXPANSION";
+                        f.line = static_cast<int>(li);
+                        f.text = sub.rawLines_[li];
+                        f.grade = "left";
+                        f.advice = inside + "이 파트 " + std::to_string(p) + " 에 열팽창을 주는데 새 조각도 그 파트의 열팽창을 가져옵니다 — 하나만 남겨야 합니다" + kFlat;
+                        found.push_back(f);
+                    }
+                }
             for (auto f : sub.pidRefFindings_) {
                 f.line -= 1;
                 if (f.grade == "maybe") f.advice = inside + "에 비운 파트의 번호와 같은 값이 있습니다(칸 뜻은 확인하지 않았습니다)";

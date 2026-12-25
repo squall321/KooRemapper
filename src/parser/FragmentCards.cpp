@@ -3,6 +3,7 @@
 
 #include "assembly/ModelAssembler.h"     // forEachElementCard — 요소 카드 걸음 정본
 #include "commands/contact_helpers.h"    // ct_parseContacts — 접촉 카드 자리 정본
+#include "parser/CardIds.h"              // label — 세트의 종류
 #include "parser/CarryoverPlan.h"        // realField
 #include "parser/DeckScan.h"
 #include "parser/ElementCardLayout.h"
@@ -34,9 +35,9 @@ const char* catLabel(int c) {
 //        `:d` 단위가 있는 실수(r 밀도 · p 압력 · l 길이 · t 시간 · q 시간의 역수 · d 시간/길이 · m 넓이당 질량 · h 비열 · 잠열 · k 열전도율 ·
 //             g 부피당 발열 — 온도는 바꾸지 않는다)
 //        `P` 자리(세 칸이 한 점) · `V` 방향(세 칸이 한 벡터) · `T` 응력 텐서(XX YY ZZ XY YZ ZX 여섯 칸 — 줄을 넘어 이어질 수 있다)
-//   번호 글자 — N 절점 · E 요소 · P 파트 · S 섹션 · M 재질 · T 열 재질 · H 모래시계 · G 세트 · C 곡선 · K 접촉
+//   번호 글자 — N 절점 · E 요소 · P 파트 · S 섹션 · M 재질 · T 열 재질 · H 모래시계 · G 세트(뒤에 종류 — `Gs` 는 세그먼트 세트) · C 곡선 · K 접촉
 //   `*` 로 끝나면 여덟째 칸까지 나머지는 `.` 이다
-struct SchemaCell { char w, role, dim; int cat; };
+struct SchemaCell { char w, role, dim; int cat; };   // dim — 단위의 글자 · 세트면 그 종류
 struct Fragment::Schema { std::vector<SchemaCell> cells; bool text = false; };
 
 namespace {
@@ -60,7 +61,7 @@ const Fragment::Schema& schemaOf(const std::string& s) {
         if (t[1] == '*') { while (r.cells.size() < 8) r.cells.push_back({t[0], '.', 0, -1}); break; }
         SchemaCell c{t[0], t[0] == 'A' ? '.' : t[1], 0, -1};
         if (c.role == ':') c.dim = t[2];
-        if (c.role == '#' || c.role == '@' || c.role == '~') c.cat = catOf(t[2]);
+        if (c.role == '#' || c.role == '@' || c.role == '~') { c.cat = catOf(t[2]); if (c.cat == kSet && t.size() > 3) c.dim = t[3]; }
         r.cells.push_back(c);
     }
     return r;
@@ -226,8 +227,7 @@ std::string refusal(const std::string& kw) {
 struct Fragment::Reader {
     Fragment& F;
     std::string& why;
-    std::array<std::unordered_set<int>, kCats> refs{};
-    std::map<std::pair<int, int>, size_t> firstRef{};    // (종류 · 번호) → 처음 가리킨 줄 — 없는 번호를 말할 때 쓴다
+    std::map<std::pair<std::pair<int, char>, int>, size_t> firstRef{};   // ((종류 · 세트의 종류) · 번호) → 처음 가리킨 줄 — 없는 번호를 말할 때 쓴다
     Block* b = nullptr;
     std::vector<size_t> data{};                          // 이 블록의 카드 줄(주석을 뺀다 · 빈 줄은 카드다)
     size_t q = 0;
@@ -264,9 +264,10 @@ struct Fragment::Reader {
             if (c.role == '#') {
                 if (v <= 0) return fail(at, std::string(catLabel(c.cat)) + " 번호가 0 보다 커야 한다(" + f[k] + ")");
                 F.defs_[static_cast<size_t>(c.cat)].insert(v);
+                if (c.cat == kSet) F.sets_.insert({c.dim, v});
             } else if (v != 0) {
                 if (v < 0 && c.role != '~') return fail(at, std::string(catLabel(c.cat)) + " 번호가 음수다(" + f[k] + ")");
-                if (refs[static_cast<size_t>(c.cat)].insert(std::abs(v)).second) firstRef.emplace(std::make_pair(c.cat, std::abs(v)), at);
+                firstRef.emplace(std::make_pair(std::make_pair(c.cat, c.cat == kSet ? c.dim : '\0'), std::abs(v)), at);
             }
         }
         return true;
@@ -348,9 +349,9 @@ struct Fragment::Reader {
         while (more()) { if (titled) text(); if (!take(s)) return false; }
         return true;
     }
-    bool list(const std::string& member, bool titled) {
+    bool list(char kind, const std::string& member, bool titled) {
         if (titled) text();
-        if (!take("S#G S! S! S! S! S.")) return false;
+        if (!take(std::string("S#G") + kind + " S! S! S! S! S.")) return false;
         const Schema& s = schemaOf(member);
         while (more()) if (!take(s)) return false;
         return true;
@@ -511,7 +512,7 @@ struct Fragment::Reader {
         for (int k : c.cardLine) if (k < 0) return fail(static_cast<size_t>(c.startLine), "카드 1 ~ 3 이 모두 있어야 한다");
         auto side = [&](int id, int styp) -> std::string {
             if (id == 0) return "S.";
-            return styp == 3 ? "S@P" : "S@G";
+            return styp == 3 ? "S@P" : styp == 2 ? "S@Gp" : "S@Gs";
         };
         for (int s : {c.sstyp, c.mstyp}) if (s != 0 && s != 2 && s != 3) return fail(static_cast<size_t>(c.cardLine[0]), "면 종류(SURFATYP · SURFBTYP) " + std::to_string(s) + " 는 받지 않는다 — 0(세그먼트 세트) · 2(파트 세트) · 3(파트)만");
         if (c.ssid == 0) return fail(static_cast<size_t>(c.cardLine[0]), "SURFA 가 비어 있다 — 덱의 모든 파트를 잡는다");
@@ -600,10 +601,10 @@ bool Fragment::read(const std::vector<File>& files, std::string& why) {
         else if (k.rfind("*PART_COMPOSITE", 0) == 0) ok = r.composite();
         else if (k == "*SECTION_SOLID" || k == "*SECTION_SHELL") ok = r.section(k == "*SECTION_SHELL", titled);
         else if (k == "*HOURGLASS") ok = r.each("S#H S*", titled);
-        else if (k.rfind("*SET_PART", 0) == 0) ok = r.list("S@P S@P S@P S@P S@P S@P S@P S@P", titled);
-        else if (k.rfind("*SET_NODE", 0) == 0) ok = r.list("S@N S@N S@N S@N S@N S@N S@N S@N", titled);
-        else if (k == "*SET_SEGMENT") ok = r.list("S@N S@N S@N S@N S! S! S! S!", titled);
-        else if (k.rfind("*SET_S", 0) == 0) ok = r.list("S@E S@E S@E S@E S@E S@E S@E S@E", titled);
+        else if (k.rfind("*SET_PART", 0) == 0) ok = r.list('p', "S@P S@P S@P S@P S@P S@P S@P S@P", titled);
+        else if (k.rfind("*SET_NODE", 0) == 0) ok = r.list('n', "S@N S@N S@N S@N S@N S@N S@N S@N", titled);
+        else if (k == "*SET_SEGMENT") ok = r.list('s', "S@N S@N S@N S@N S! S! S! S!", titled);
+        else if (k.rfind("*SET_S", 0) == 0) ok = r.list(k.rfind("*SET_SHELL", 0) == 0 ? 'e' : 'h', "S@E S@E S@E S@E S@E S@E S@E S@E", titled);
         else if (k == "*DEFINE_CURVE") ok = r.curve(titled);
         else if (k == "*DEFINE_FUNCTION") ok = titled ? r.here("_TITLE 이 붙은 *DEFINE_FUNCTION 은 없다") : r.function();
         else if (k.rfind("*INITIAL_STRESS_", 0) == 0) ok = r.stress(k);
@@ -619,8 +620,8 @@ bool Fragment::read(const std::vector<File>& files, std::string& why) {
     if (defs_[kNode].empty() || defs_[kElem].empty() || defs_[kPart].empty()) { why = "조각에 절점 · 요소 · 파트가 모두 있어야 한다"; return false; }
     r.b = nullptr;
     for (const auto& [key, at] : r.firstRef)
-        if (!defs_[static_cast<size_t>(key.first)].count(key.second)) {
-            why = this->at(at) + " — " + catLabel(key.first) + " " + std::to_string(key.second) + " 을 가리키는데 조각 안에 없다. 덱의 같은 번호를 가리키게 되어 넣지 않는다";
+        if (key.first.first == kSet ? !sets_.count({key.first.second, key.second}) : !defs_[static_cast<size_t>(key.first.first)].count(key.second)) {
+            why = this->at(at) + " — " + (key.first.first == kSet ? cardids::label(key.first.second) : catLabel(key.first.first)) + " " + std::to_string(key.second) + " 을 가리키는데 조각 안에 없다. 덱의 같은 번호를 가리키게 되어 넣지 않는다";
             return false;
         }
     return true;
@@ -676,7 +677,7 @@ bool Fragment::place(const Placement& p, int deckFw, std::vector<std::string>& o
         if (p.turn && !b.noTurn.empty()) { why = where + b.noTurn + ". 돌려서 넣을 수 없다(angle 을 빼거나 앱에서 돌린 조각을 준다)"; return false; }
         if (move && !b.noMove.empty()) { why = where + b.noMove + ". 자리를 옮기면 그 점이 함께 가지 않는다(AOPT 2 의 벡터로 적은 조각을 준다)"; return false; }
         if (p.convert && !b.noUnits.empty()) { why = where + b.noUnits + ". 단위를 바꿔 넣을 수 없다(앱에서 덱과 같은 단위로 내보낸 조각을 준다)"; return false; }
-        if ((p.shift[kCurve] || !p.keep[kCurve].empty()) && !b.noCurveShift.empty()) { why = where + b.noCurveShift + ". 곡선 번호가 덱과 겹쳐 밀어야 하는데 이 카드는 함께 밀 수 없다(앱에서 곡선 번호를 바꿔 내보낸다)"; return false; }
+        if (!b.noCurveShift.empty() && std::any_of(defs_[kCurve].begin(), defs_[kCurve].end(), [&](int v) { return p.id(kCurve, v) != v; })) { why = where + b.noCurveShift + ". 곡선 번호가 덱과 겹쳐 밀어야 하는데 이 카드는 함께 밀 수 없다(앱에서 곡선 번호를 바꿔 내보낸다)"; return false; }
         const int fw = b.fw >= 20 ? 20 : deckFw;                        // 넓은 꼴의 조각은 그 키워드만 넓게 둔다(`+`)
         if (b.kw == "*DEFINE_FUNCTION" && fw >= 20) { why = where + "LONG 덱에는 넣지 않는다(번호 칸의 폭을 확인하지 못했다)"; return false; }
         out.push_back(b.fw >= 20 && deckFw < 20 ? b.kw + "+" : b.kw);
@@ -700,7 +701,7 @@ bool Fragment::place(const Placement& p, int deckFw, std::vector<std::string>& o
                 if (c.cat >= 0) {
                     int v = 0;
                     if (s.empty() || !cards::flagInt(s, v) || v == 0) continue;
-                    const long long to = v > 0 ? p.id(c.cat, v) : -p.id(c.cat, -v);
+                    const long long to = v > 0 ? p.id(c.cat, v, c.dim) : -p.id(c.cat, -v, c.dim);
                     if (to == v) continue;
                     s = std::to_string(to);
                     work[wi].dirty = true;

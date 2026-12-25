@@ -21,7 +21,8 @@
 namespace KooRemapper {
 namespace fragment {
 
-// 번호의 종류. 세트는 종류를 가리지 않고 한 통으로 센다(IdAllocator 의 Ns::Set 과 같은 규약) · 곡선 · 표 · 함수는 번호를 나눈다(Vol_I 17-98)
+// 번호의 종류. 새 번호로 밀 때 세트는 종류를 가리지 않고 한 통으로 센다(IdAllocator 의 Ns::Set 과 같은 규약) · 곡선 · 표 · 함수는 번호를 나눈다(Vol_I 17-98)
+// 물려받는 번호는 세트의 종류(p 파트 · n 절점 · s 세그먼트 · e 셸 · h 솔리드 — cardids 의 갈래와 같다)마다 따로다. 앱이 *SET_NODE 1 과 *SET_SEGMENT 1 을 함께 쓴다
 enum Cat { kNode, kElem, kPart, kSection, kMaterial, kThermal, kHourglass, kSet, kCurve, kContact, kCats };
 const char* catKey(int cat);     // JSON 이름(node · element …)
 const char* catLabel(int cat);   // 사람이 읽는 말
@@ -34,11 +35,11 @@ struct Placement {
     bool convert = false;                 // 단위를 바꾼다 — M · L · T 는 조각의 단위 하나가 덱의 단위로 얼마인가
     double M = 1, L = 1, T = 1;
     std::array<int, kCats> shift{};       // 종류마다 더할 값(0 이면 그대로)
-    std::array<std::map<int, int>, kCats> keep{};   // 전에 넣은 조각에서 물려받는 번호(조각의 번호 → 덱의 번호) — shift 보다 먼저 본다
-    long long id(int cat, int v) const {
-        const auto& k = keep[static_cast<size_t>(cat)];
-        const auto it = k.find(v);
-        return it != k.end() ? it->second : static_cast<long long>(v) + shift[static_cast<size_t>(cat)];
+    std::map<std::pair<int, char>, std::map<int, int>> keep;   // 전에 넣은 조각에서 물려받는 번호((종류 · 세트의 종류) → 조각의 번호 → 덱의 번호) — shift 보다 먼저 본다
+    long long id(int cat, int v, char kind = 0) const {        // kind 는 세트일 때만
+        const auto k = keep.find({cat, cat == kSet ? kind : '\0'});
+        if (k != keep.end()) if (const auto it = k->second.find(v); it != k->second.end()) return it->second;
+        return static_cast<long long>(v) + shift[static_cast<size_t>(cat)];
     }
 };
 
@@ -53,6 +54,7 @@ public:
     bool read(const std::vector<File>& files, std::string& why);
     // 그 종류로 정의한 번호
     const std::unordered_set<int>& defined(int cat) const { return defs_[static_cast<size_t>(cat)]; }
+    const std::set<std::pair<char, int>>& sets() const { return sets_; }    // 정의한 세트의 (종류 · 번호)
     bool layered(bool thick) const { return thick ? layeredThick_ : layered_; }   // *PART_COMPOSITE(얇은 셸 · _TSHELL)가 있다
     bool curvesFixed() const { return std::any_of(blocks_.begin(), blocks_.end(), [](const Block& b) { return !b.noCurveShift.empty(); }); }   // 곡선 번호를 바꿀 수 없는 카드가 있다
     const std::vector<std::string>& notes() const { return notes_; }        // 부르는 쪽이 콘솔에 낼 말
@@ -78,6 +80,7 @@ private:
     std::vector<std::string> lines_;
     std::vector<Block> blocks_;
     std::array<std::unordered_set<int>, kCats> defs_;
+    std::set<std::pair<char, int>> sets_;
     std::vector<std::string> notes_;
     std::vector<Loose> loose_;
     std::vector<std::pair<size_t, std::string>> files_;                     // (lines_ 에서 시작하는 줄 · 이름)
