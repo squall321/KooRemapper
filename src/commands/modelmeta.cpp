@@ -1,13 +1,13 @@
 // K파일 구조화 메타 추출 — 파트별 자유표면적/부피/정사영·재료(모델+DB)·접촉 connectivity JSON
 //
 // 출력 <output>_modelmeta.json 구조:
-//   model: {file, nodes, elements, parts, bbox, …,
+//   model: {file, nodes, elements, parts, bbox, duplicate_parts: [PID — 파트 카드 둘 이상이 정의한 번호], …,
 //           include_closure: {complete, depth_cut, names: [{name, file, line, found, what, why}], not_followed: [{keyword, name, file, line}]}}
 //     (include_closure — 2026-12-12 · 사용자 결정 Q4 · 플랫폼 업로드 메타 meta.includes 의 정본)
 //   parts: [{pid, title, elem_class, n_elems, bbox, area_ext, volume,
 //            proj: {x,y,z}, material: {mid, kfile:{...}, db:{...}, match_basis}}]
 //   connectivity: {contact_edges: [{a,b,a_title,b_title,contact,type,title,fs}],
-//                  single_surface: [...], geometric_edges (detect: true)}
+//                  single_surface: [{contact,cid,type,title,pids,fs}], geometric_edges (detect: true)}
 //
 // 관례:
 //   - 솔리드 파트: 자유면(공유 1회 면) 기준 외부 표면적, 정사영 = sum(area*|n·e|)/2
@@ -617,6 +617,7 @@ struct MmSingleSurface {
     int contactIndex = 0;
     int cid = 0;
     std::string type, title;
+    double fs = 0;
     std::vector<int> pids;   // 적용 범위 (빈 목록 = 전 파트)
 };
 
@@ -1099,6 +1100,7 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
             ss.type = c.type;
             ss.title = mm_contactTitle(c);
             ss.cid = c.idCid;
+            ss.fs = c.fs;
             if (c.sstyp != 5) ss.pids = sPids;
             singles.push_back(ss);
             continue;
@@ -1195,6 +1197,14 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
         if (!byPart.count(pid)) ++mmPartsMissing;
     }
     mmLostElements -= mesh.readerShortElements;
+    // 파트 카드 둘 이상이 정의한 PID(2026-12-25) — 앱이 새 부품에 이미 쓰인 번호를 다시 주면 그 덱에 같은 번호의 파트가 둘이다
+    std::string mmDuplicateParts;
+    {
+        std::map<int, int> cards;
+        const size_t end = KooRemapper::deckscan::firstEndLine(rawLines);   // 그 뒤는 LS-DYNA 가 읽지 않는다(인클루드는 제 *END 에서 이미 잘렸다)
+        for (const auto& p : KooRemapper::part_cards::parts(rawLines)) if (p.card < end) ++cards[p.pid];
+        for (const auto& [pid, n] : cards) if (n > 1) mmDuplicateParts += (mmDuplicateParts.empty() ? "" : ", ") + std::to_string(pid);
+    }
     if (mesh.readerShortElements > 0)
         console.warning("[modelmeta] 절점 칸이 모자란 요소 카드 " + std::to_string(mesh.readerShortElements) + "개를 리더가 담지 못했다(첫 요소 " +
                         std::to_string(mesh.readerShortFirstEid) + ")" + mesh.twoLineTshellText() + " — 요소 수와 파트 값에서 그 요소가 빠진다");
@@ -1240,6 +1250,7 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
                             "상한일 뿐이다(" + std::to_string(mmBox.orphanNodes) + "개)\""
                           : std::string("null")) << ",\n"
        << "    \"element_id_collisions\": " << mmLostElements << ",\n"
+       << "    \"duplicate_parts\": [" << mmDuplicateParts << "],\n"
        << "    \"parts_missing\": " << mmPartsMissing << ",\n"
        << "    \"second_order_solid_pids\": [";
     {
@@ -1439,7 +1450,7 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
            << ", \"pids\": [";
         for (size_t k = 0; k < s.pids.size(); ++k)
             rf << (k ? ", " : "") << s.pids[k];
-        rf << "]}" << (i + 1 < singles.size() ? "," : "") << "\n";
+        rf << "], \"fs\": " << num(s.fs) << "}" << (i + 1 < singles.size() ? "," : "") << "\n";
     }
     rf << "    ],\n";
     if (cfg.detect) {

@@ -9,6 +9,7 @@
 #include "parser/IncludeScan.h"
 #include "parser/DeckScan.h"
 #include "parser/MaterialIds.h"
+#include "parser/PartCards.h"
 #include "assembly/ModelAssembler.h"   // sectionDefinitionLines — 섹션 카드 묶음 셈의 정본
 
 #include <algorithm>
@@ -160,6 +161,9 @@ ReferenceReport checkSetReferences(const std::vector<std::string>& lines) {
                 if (st.mid > 0) mats[st.mid].push_back(st.card1);
         }
         report("MAT", mats);
+        std::map<int, std::vector<size_t>> pids;   // 파트(2026-12-25 — *PART: 「A unique number or label must be specified」 Vol_I 216168)
+        for (const auto& p : part_cards::parts(lines)) pids[p.pid].push_back(p.card);
+        report("PART", pids);
     }
 
     for (size_t i = 0; i < lines.size(); ++i) {

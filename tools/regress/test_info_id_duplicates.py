@@ -97,6 +97,8 @@ def main():
         rc, rcs, out = deck("d3", main_extra="*NODE\n" + node(7, 5.0, 5.0, 5.0))
         check("★D-3 주 덱 안에서 절점 7 을 두 번 → 망가진 카드(인클루드 없이도)",
               rcs == 1 and re.search(r"\*NODE: 절점 ID 7 가 line \d+ 과 겹칩니다", out) is not None, (rcs, out[-500:]))
+        rc, rcs, out = deck("d3p", "*PART\nagain\n         1         1         1\n")
+        check("★D-3 인클루드가 파트 1 을 다시 정의 → 망가진 카드 · --strict rc 1", rc == 0 and rcs == 1 and re.search(r"\*PART: ID 1 가 line \d+", out) is not None, (rc, rcs, out[-500:]))
         rc, rcs, out = deck("d4", "*SECTION_BEAM\n       201         1\n*PART\nB\n       201       201         1\n"
                                   "*ELEMENT_BEAM\n       1     201       1       2\n"
                                   "*ELEMENT_DISCRETE\n       1     201       3       4\n")

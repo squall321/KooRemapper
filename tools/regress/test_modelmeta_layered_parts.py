@@ -168,6 +168,14 @@ def main():
     check("층 파트가 있어도 파트 수 · 접촉이 그대로", out.get("model", {}).get("parts") == 1 and len(out.get("connectivity", {}).get("single_surface") or []) == 1,
           (out.get("model", {}).get("parts"), out.get("connectivity")))
 
+    contact[2] = card("0.35")
+    out = run(shell_mesh() + comp() + MATS + contact)[1]
+    check("단면 접촉에도 정지 마찰 fs 가 있다", [s.get("fs") for s in out["connectivity"]["single_surface"]] == [0.35], out["connectivity"]["single_surface"])
+    check("두 번 정의한 파트가 없으면 빈 목록", out["model"].get("duplicate_parts") == [], out["model"])
+    more = ["*PART", "again", card(1, 1, 7), "third", card(3, 1, 7), "third again", card(3, 1, 7), "*INCLUDE", "p.k", "*INCLUDE", "p.k"]
+    out = run(shell_mesh() + comp() + MATS + more, {"p.k": ["*PART", "five", card(5, 1, 7), "*END", "*PART", "past the end", card(6, 1, 7), "x", card(6, 1, 7)]})[1]
+    check("파트 카드 둘 이상이 정의한 PID(층 파트와 맨 파트 · 쌓인 카드 · 한 번만 세는 인클루드 · *END 앞까지)", out["model"].get("duplicate_parts") == [1, 3], out["model"].get("duplicate_parts"))
+
     print("\n%s" % ("모두 통과" if not FAILS else "실패 %d 건" % len(FAILS)))
     for f in FAILS:
         print("  - " + f)

@@ -33,10 +33,10 @@ def test_collision_counts_reach_the_platform(tmp_path, monkeypatch):
     deck = tmp_path / "d.k"
     deck.write_text("*KEYWORD\n*END\n")
     monkeypatch.setattr(km, "run_kooremapper", _fake_with(
-        {"orphan_nodes": 81765, "orphan_nodes_reason": None, "element_id_collisions": 37466, "parts_missing": 944}))
+        {"orphan_nodes": 81765, "orphan_nodes_reason": None, "element_id_collisions": 37466, "parts_missing": 944, "duplicate_parts": [2, 40]}))
     mm = km.run_modelmeta(deck)
     assert mm["element_id_collisions"] == 37466 and mm["parts_missing"] == 944, mm
-    assert mm["orphan_nodes"] == 81765, mm
+    assert mm["orphan_nodes"] == 81765 and mm["duplicate_parts"] == [2, 40], mm
 
 
 def test_old_binary_without_the_fields_gives_none(tmp_path, monkeypatch):
@@ -45,4 +45,4 @@ def test_old_binary_without_the_fields_gives_none(tmp_path, monkeypatch):
     deck.write_text("*KEYWORD\n*END\n")
     monkeypatch.setattr(km, "run_kooremapper", _fake_with({"orphan_nodes": 0, "orphan_nodes_reason": None}))
     mm = km.run_modelmeta(deck)
-    assert mm["element_id_collisions"] is None and mm["parts_missing"] is None, mm
+    assert mm["element_id_collisions"] is None and mm["parts_missing"] is None and mm["duplicate_parts"] is None, mm
