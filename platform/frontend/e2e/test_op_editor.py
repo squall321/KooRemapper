@@ -10,8 +10,13 @@ from conftest import DECK_A
 CM_INTERACTION_MS = 150
 
 
+def _option(page, option: str):
+    """편집기의 고르기 목록 안에서만 찾는다 — 「덱 비교」 의 고르기 칸에도 같은 파일 이름이 있다"""
+    return page.get_by_role("listbox").get_by_role("option", name=re.compile(option))
+
+
 def _choose(page, option: str, key: str = "Enter") -> None:
-    expect(page.get_by_role("option", name=re.compile(option))).to_be_visible()
+    expect(_option(page, option)).to_be_visible()
     page.wait_for_timeout(CM_INTERACTION_MS)
     page.keyboard.press(key)
 
@@ -45,7 +50,7 @@ def test_op_editor(open_as, stack):
         page.keyboard.press("ArrowDown")
     page.keyboard.press("End")
     page.keyboard.press("Control+Space")
-    expect(page.get_by_role("option", name=re.compile(r"^1BATTERY_PACK"))).to_be_visible()      # 덱 A 의 파트 1 · 2 · 3
+    expect(_option(page, r"^1BATTERY_PACK")).to_be_visible()      # 덱 A 의 파트 1 · 2 · 3
     page.keyboard.type("2")
     _choose(page, r"^2CAMERA_BRACKET")
 
@@ -53,7 +58,7 @@ def test_op_editor(open_as, stack):
     page.keyboard.press("ControlOrMeta+End")
     page.keyboard.type("fl")
     _choose(page, r"^flatten_includes", "Tab")
-    expect(page.get_by_role("option", name=re.compile(r"^false"))).to_be_visible()
+    expect(_option(page, r"^false")).to_be_visible()
     page.keyboard.type("tr")
     _choose(page, r"^true")
 
