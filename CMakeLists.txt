@@ -66,6 +66,7 @@ set(PARSER_SOURCES
     src/parser/ElemRefScan.cpp
     src/parser/MaterialIds.cpp
     src/parser/PartCards.cpp
+    src/parser/CardIds.cpp
     src/parser/FragmentCards.cpp
     src/parser/RangeSets.cpp
     src/parser/FoamReference.cpp

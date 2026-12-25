@@ -10,6 +10,7 @@
 //   · 가리킨 번호는 모두 조각 안에 있어야 한다. 없으면 덱의 다른 것을 가리키게 된다.
 //   · 초기 응력은 전역 성분이다(Vol_I *INITIAL_STRESS_SOLID · _SHELL 「GLOBAL Cartesian」) — 돌리면 텐서도 돌린다.
 
+#include <algorithm>
 #include <array>
 #include <map>
 #include <set>
@@ -33,12 +34,16 @@ struct Placement {
     bool convert = false;                 // 단위를 바꾼다 — M · L · T 는 조각의 단위 하나가 덱의 단위로 얼마인가
     double M = 1, L = 1, T = 1;
     std::array<int, kCats> shift{};       // 종류마다 더할 값(0 이면 그대로)
-    std::map<int, int> setId;             // 덱에서 이 번호를 쓸 세트(조각의 번호 → 덱의 번호) — shift 보다 먼저 본다
+    std::array<std::map<int, int>, kCats> keep{};   // 전에 넣은 조각에서 물려받는 번호(조각의 번호 → 덱의 번호) — shift 보다 먼저 본다
     long long id(int cat, int v) const {
-        const auto it = cat == kSet ? setId.find(v) : setId.end();
-        return it != setId.end() ? it->second : static_cast<long long>(v) + shift[static_cast<size_t>(cat)];
+        const auto& k = keep[static_cast<size_t>(cat)];
+        const auto it = k.find(v);
+        return it != k.end() ? it->second : static_cast<long long>(v) + shift[static_cast<size_t>(cat)];
     }
 };
+
+// 조각에 담을 수 없는 키워드(대문자)면 까닭, 담을 수 있으면 빈 글
+std::string refusal(const std::string& kw);
 
 class Fragment {
 public:
@@ -49,6 +54,7 @@ public:
     // 그 종류로 정의한 번호
     const std::unordered_set<int>& defined(int cat) const { return defs_[static_cast<size_t>(cat)]; }
     bool layered(bool thick) const { return thick ? layeredThick_ : layered_; }   // *PART_COMPOSITE(얇은 셸 · _TSHELL)가 있다
+    bool curvesFixed() const { return std::any_of(blocks_.begin(), blocks_.end(), [](const Block& b) { return !b.noCurveShift.empty(); }); }   // 곡선 번호를 바꿀 수 없는 카드가 있다
     const std::vector<std::string>& notes() const { return notes_; }        // 부르는 쪽이 콘솔에 낼 말
     // 칸 뜻을 모르는 재질 — 자리의 글과 그 카드의 정수 칸들. 덱의 곡선과 같은 번호면 덱의 곡선에 걸릴 수 있다(부르는 쪽이 말한다)
     struct Loose { std::string where; std::vector<int> ints; };

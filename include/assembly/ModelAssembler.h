@@ -415,7 +415,13 @@ public:
     struct PlacedRefs {
         std::set<int> deadPids, deadSolids, deadShells, deadTshells, deadNodes;
         std::vector<int> newPids;
-        std::map<int, std::vector<int>> pidMap;                // 전에 넣은 조각을 새 판으로 갈 때 — 비운 PID → 이름이 같은 새 PID(없으면 빈 목록). 비었으면 모두 newPids 로
+        // 전에 넣은 조각을 새 판으로 갈 때 — 비운 PID → 이름이 같은 새 PID(없으면 빈 목록). 비었으면 모두 newPids 로
+        std::map<int, std::vector<int>> pidMap;
+        std::set<int> kept;                                    // 이름이 같은 새 파트가 번호를 물려받은 옛 PID — 그 번호를 적은 자리는 그대로 맞다
+        std::map<int, std::set<int>> mates;                    // 이름이 같은 파트의 수가 달라진 옛 PID → 그 이름의 옛 PID 전부
+        std::vector<int> fresh;                                // 옛 조각에 같은 이름이 없던 새 PID
+        std::set<int> expansion;                               // 새 조각이 열팽창(*MAT_ADD_THERMAL_EXPANSION)을 준 새 PID
+        std::vector<std::string>* notIn = nullptr;             // 옛 파트를 적었지만 fresh 는 들어가지 않은 자리를 담는다
         std::set<int> newSolids, newShells, newTshells, newNodes;   // 번호 범위 세트에 들어가는지 본다
         int setFloor = 0;                                      // 새로 짓는 파트 세트의 번호는 이 위로
         std::vector<PidRefFinding> extra;                      // 부르는 쪽이 찾은 못 옮긴 자리(이웃과 나눠 쓰는 절점)

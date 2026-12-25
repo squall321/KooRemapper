@@ -3032,6 +3032,24 @@ bool rsCardFixed10(const std::string& line, size_t w = 0) {   // w — 칸 폭(0
     return true;
 }
 
+// 뒤가 제목 글인 줄(*DATABASE_HISTORY_…_ID)의 번호 — 첫 고정 칸(콤마 줄이면 첫 콤마 앞)만 본다. 글 속의 빈칸으로 가르면 「8 top cover」 의 뒤 낱말까지 칸이 된다
+size_t rsHeadEnd(const std::string& line, size_t w) { const size_t c = line.find(','); return c != std::string::npos && c < w ? c : std::min(w, line.size()); }
+int rsHeadInt(const std::string& line, size_t w) {
+    std::string t = line.substr(0, rsHeadEnd(line, w));
+    t.erase(0, std::min(t.find_first_not_of(" \t"), t.size()));
+    t.resize(std::min(t.find_first_of(" \t"), t.size()));
+    int v = 0;
+    return cards::toInt(t, v) && v > 0 ? v : -1;
+}
+std::string rsSetHead(const std::string& line, size_t w, int v) {
+    const size_t e = rsHeadEnd(line, w);
+    const std::string n = std::to_string(v), rest = line.substr(e);
+    const size_t keep = line.find(',') == e ? 0 : line.substr(0, e).find_first_of(" \t", std::min(line.find_first_not_of(" \t"), e));   // 첫 칸 안에 글이 들어와 있으면(「8 top」) 그 글도 남긴다
+    const std::string more = keep == 0 || keep == std::string::npos ? std::string() : line.substr(keep, e - keep);
+    const bool text = more.find_first_not_of(" \t") != std::string::npos;
+    return text ? n + more + rest : std::string(w > n.size() && !(rest.size() && rest[0] == ',') ? w - n.size() : 0, ' ') + n + rest;
+}
+
 // 칸 하나만 갈아 쓸 수 있는 줄인가(`rsSetField`) — 고정폭으로 읽히거나 콤마 줄. 어긋난 줄은 공백 토큰으로 읽혀 자리가 없다
 bool rsCardWritable(const std::string& line, size_t w) {
     return line.substr(0, line.find('$')).find(',') != std::string::npos || rsCardFixed10(line, w);
@@ -4375,19 +4393,37 @@ bool ModelAssembler::processPlacedReferences(std::vector<std::string>& lines, co
     pidRefPolicy_ = policy.empty() ? std::string("strict") : policy;
     placed_ = true;
     auto deadPid = [&](int v) { return v > 0 && r.deadPids.count(v) > 0; };
+    std::set<int> lost;                                  // 비운 파트 가운데 새 조각이 번호를 물려받지 않은 것 — 남아 있으면 없는 파트를 가리킨다
+    std::set_difference(r.deadPids.begin(), r.deadPids.end(), r.kept.begin(), r.kept.end(), std::inserter(lost, lost.end()));
     auto list = [](const std::vector<int>& v) {
         std::string s;
         for (size_t k = 0; k < v.size() && k < 8; ++k) s += (k ? "," : "") + std::to_string(v[k]);
         return v.size() > 8 ? s + " … (" + std::to_string(v.size()) + " 개)" : s;
     };
-    // 비운 파트들이 갈 새 파트 — 보통은 새 파트 전부다. 조각의 새 판으로 가는 것이면 이름이 같은 파트로 잇되, 비운 파트를 모두 적은 자리는 새로 생긴 파트까지 넣는다
-    auto into = [&](const std::set<int>& gone) {
-        if (r.pidMap.empty() || gone.size() == r.deadPids.size()) return r.newPids;
-        std::set<int> to;
-        for (int g : gone) if (const auto it = r.pidMap.find(g); it != r.pidMap.end()) to.insert(it->second.begin(), it->second.end());
-        return std::vector<int>(to.begin(), to.end());
+    auto listed = [&](const std::set<int>& v) { return list(std::vector<int>(v.begin(), v.end())); };
+    // 비운 파트들이 갈 새 파트. 보통은 새 파트 전부다. 조각의 새 판으로 가는 것이면 이름이 같은 파트로 잇고, 비운 파트를 모두 적은 자리는 새로 생긴
+    // 파트까지 넣는다. 옛 조각이 파트 하나뿐이면 「모두」 인지 「그 파트」 인지 알 수 없어, 그 파트만 가리키는 자리(alone)에는 새로 생긴 파트를 넣지 않는다
+    struct Goal { std::vector<int> to; bool all = false; std::string why, note; };
+    auto into = [&](const std::set<int>& gone, bool alone) {
+        Goal g;
+        g.all = gone.size() == r.deadPids.size() && !(alone && r.deadPids.size() == 1);
+        if (r.pidMap.empty() || g.all) { g.to = r.newPids; g.all = true; return g; }
+        std::set<int> to, none;
+        for (int p : gone) {
+            const auto it = r.pidMap.find(p);
+            if (it == r.pidMap.end() || it->second.empty()) { none.insert(p); continue; }
+            const auto m = r.mates.find(p);
+            if (m != r.mates.end() && !std::includes(gone.begin(), gone.end(), m->second.begin(), m->second.end())) {
+                g.why = "이름이 같은 옛 파트 " + listed(m->second) + " 가 새 판에서 " + list(it->second) + " 로 수가 달라졌는데 그 가운데 일부만 적은 자리입니다 — 어느 파트로 옮길지 정해 직접 고치세요";
+                return g;
+            }
+            to.insert(it->second.begin(), it->second.end());
+        }
+        g.to.assign(to.begin(), to.end());
+        if (to.empty()) g.why = "옛 조각의 파트 " + listed(none) + " 과(와) 이름이 같은 파트가 새 조각에 없습니다 — 어느 파트로 옮길지 정해 직접 고치세요";
+        else if (!none.empty()) g.note = " · 새 판에 없는 파트 " + listed(none) + " 은(는) 뺐습니다";
+        return g;
     };
-    auto noTwin = [&](const std::set<int>& gone) { return "옛 조각의 파트 " + list(std::vector<int>(gone.begin(), gone.end())) + " 과(와) 이름이 같은 파트가 새 조각에 없습니다 — 어느 파트로 옮길지 정해 직접 고치세요"; };
 
     std::set<size_t> handled;
     std::vector<PidRefFinding> found = r.extra;
@@ -4402,6 +4438,8 @@ bool ModelAssembler::processPlacedReferences(std::vector<std::string>& lines, co
         found.push_back(f);
         handled.insert(li);
     };
+    // 옛 파트를 적었지만 새로 생긴 파트는 들어가지 않은 자리 — 부르는 쪽이 경고 하나로 묶어 말한다
+    auto skipped = [&](const std::string& kw, size_t li) { if (r.notIn && !r.fresh.empty()) r.notIn->push_back("line " + std::to_string(li + 1) + " " + kw); };
     const char* const kLoose = "칸이 어긋난 줄이라 번호 칸의 자리를 확정할 수 없습니다 — 이 줄을 직접 고치세요";
     // 접촉 · 초기 속도가 함께 쓰는 새 파트 세트 — 처음 필요할 때 하나만 짓는다
     std::map<std::vector<int>, int> shared;
@@ -4413,70 +4451,110 @@ bool ModelAssembler::processPlacedReferences(std::vector<std::string>& lines, co
         }
         return id;
     };
-    // 한 줄의 PID 칸(q)이 비운 파트면 그 줄을 새 PID 마다 한 번씩 적는다. extra 는 그 줄에 딸린 뒤 줄 수. 비운 파트 여럿이 같은 새 파트로 가면 한 벌만
-    // 남긴다 — 값까지 같을 때만이고, 다르면 어느 값을 줄지 모른다
-    std::map<std::pair<std::string, int>, std::pair<int, std::set<std::string>>> given;   // (키워드 · 새 PID) → 준 옛 PID · 그 줄들
-    auto restOf = [&](const RsBlock& b, size_t m, size_t q, size_t extra) {
-        std::string rest = rsSetField(rawLines_[b.data[m]], q, b.w, 0);
-        for (size_t k = 1; k <= extra && m + k < b.data.size(); ++k) rest += "\n" + rawLines_[b.data[m + k]];
-        return rest;
-    };
-    // all — 같은 값의 줄이 이 블록에서 비운 파트를 모두 덮는다(전에 넣을 때 파트마다 한 줄로 펼친 것). 새로 생긴 파트에도 그 값을 준다
-    auto replicate = [&](const RsBlock& b, size_t m, size_t q, size_t extra, const std::string& kw, bool all) {
-        const size_t li = b.data[m];
-        if (!rsCardWritable(rawLines_[li], b.w)) { record("left", "PID", kw, li, kLoose); return; }
-        const std::set<int> gone{rsIntField(rsCardFields(rawLines_[li], b.w), q)};
-        const std::vector<int> to = all ? r.newPids : into(gone);
-        if (to.empty()) { record("left", "PID", kw, li, noTwin(gone)); return; }
-        const std::string rest = restOf(b, m, q, extra);
-        std::vector<std::string> rep;
-        for (int p : to) {
-            auto& g = given[{kw + (rsStarts(kw, "*SET_") ? " " + std::to_string(b.kwLine) : std::string()), p}];
-            if (g.first != 0 && g.first != *gone.begin()) {
-                if (g.second.count(rest)) continue;
-                record("left", "PID", kw, li, "비운 파트 " + std::to_string(g.first) + " 과(와) " + std::to_string(*gone.begin()) + " 의 값이 다른데 둘 다 새 파트 " + std::to_string(p) + " 로 갑니다 — 어느 값을 줄지 정해 직접 고치세요");
-                return;
-            }
-            g.first = *gone.begin();
-            g.second.insert(rest);
-            rep.push_back(rsSetField(rawLines_[li], q, b.w, p));
-            for (size_t k = 1; k <= extra && m + k < b.data.size(); ++k) rep.push_back(rawLines_[b.data[m + k]]);
+    // 파트 하나를 적는 줄(또는 옵션 줄)들을 새 파트에 나눈다. 값이 같은 줄은 한 묶음이라 블록이 갈려 있어도 함께 「모두」 인지 본다. 줄마다 제 파트의 짝을 받고,
+    // 남는 새 파트(새로 생긴 것)는 묶음의 마지막 줄이 받는다. 다른 값의 묶음이 이미 준 파트면 어느 값인지 몰라 남긴다
+    struct Spot { const RsBlock* b; size_t m, extra; std::set<int> gone; std::string value; bool others; };
+    // spread 가 거짓이면 새로 생긴 파트에 줄을 주지 않는다(이력의 제목 글은 옛 파트의 것이다)
+    auto share = [&](std::vector<Spot>& spots, const std::string& kw, bool alone, bool spread, const std::function<void(const Spot&, const std::vector<int>&, const Goal&)>& write) {
+        std::map<std::string, std::set<int>> gone;
+        std::map<std::string, size_t> last;
+        std::map<std::string, bool> others;
+        for (size_t k = 0; k < spots.size(); ++k) {
+            const Spot& s = spots[k];
+            gone[s.value].insert(s.gone.begin(), s.gone.end());
+            others[s.value] = others[s.value] || s.others;
+            if (!s.gone.empty()) last[s.value] = k;
         }
-        pidRefRewrites_[li] = rep;
-        for (size_t k = 1; k <= extra && m + k < b.data.size(); ++k) { pidRefRewrites_[b.data[m + k]] = {}; handled.insert(b.data[m + k]); }
-        record("moved", "PID", kw, li, "비운 파트의 줄을 새 PID " + list(to) + " 의 줄로 바꿨습니다(딸린 칸은 그대로 복사)");
+        std::map<int, std::pair<std::string, int>> given;   // 새 PID → 준 값 · 그 줄의 옛 PID
+        for (size_t k = 0; k < spots.size(); ++k) {
+            const Spot& s = spots[k];
+            if (s.gone.empty()) continue;
+            const size_t li = s.b->data[s.m];
+            const Goal g = into(gone[s.value], alone && !others[s.value]);
+            if (!g.why.empty()) { record("left", "PID", kw, li, g.why); continue; }
+            std::vector<int> to, want;
+            for (int p : s.gone) if (const auto it = r.pidMap.find(p); it != r.pidMap.end()) want.insert(want.end(), it->second.begin(), it->second.end());
+            if (last[s.value] == k && spread) want.insert(want.end(), g.to.begin(), g.to.end());
+            if (r.pidMap.empty()) want = g.to;           // 짝이 없으면 첫 줄이 모두 받고 나머지 줄은 빠진다
+            bool clash = false;
+            for (int p : want) {
+                const auto it = given.find(p);
+                if (it == given.end()) { given[p] = {s.value, *s.gone.begin()}; to.push_back(p); }
+                else if (it->second.first != s.value) {
+                    record("left", "PID", kw, li, "비운 파트 " + std::to_string(it->second.second) + " 과(와) " + std::to_string(*s.gone.begin()) + " 의 값이 다른데 둘 다 새 파트 " + std::to_string(p) + " 로 갑니다 — 어느 값을 줄지 정해 직접 고치세요");
+                    clash = true;
+                    break;
+                }
+            }
+            if (clash) continue;
+            std::sort(to.begin(), to.end());
+            if ((!g.all || !spread) && last[s.value] == k) skipped(kw, li);
+            if (std::equal(to.begin(), to.end(), s.gone.begin(), s.gone.end())) { handled.insert(li); continue; }   // 번호를 물려받은 파트뿐이다 — 줄을 그대로 둔다
+            write(s, to, g);
+        }
     };
-    auto perPart = [&](const RsBlock& b, const std::vector<std::pair<size_t, size_t>>& rows, const std::string& kw) {   // (줄 · 딸린 줄 수) — 첫 칸이 PID 다
-        auto pid = [&](size_t m) { return rsIntField(rsCardFields(rawLines_[b.data[m]], b.w), 0); };
-        std::map<std::string, std::set<int>> same;
-        for (const auto& [m, extra] : rows) if (deadPid(pid(m))) same[restOf(b, m, 0, extra)].insert(pid(m));
-        for (const auto& [m, extra] : rows) if (deadPid(pid(m))) replicate(b, m, 0, extra, kw, same[restOf(b, m, 0, extra)].size() == r.deadPids.size());
+    auto restOf = [&](const RsBlock& b, size_t m, size_t extra, bool set) {   // PID 칸을 뺀 나머지 값(빈칸 자리는 가리지 않는다)
+        std::string rest;
+        for (size_t k = 0; k <= extra && m + k < b.data.size(); ++k) {
+            const auto f = rsCardFields(rawLines_[b.data[m + k]], b.w);
+            for (size_t q = k == 0 ? 1 : 0; q < f.size(); ++q) rest += "|" + (f[q].empty() ? "0" : f[q]);
+            while (rest.size() > 1 && rest.compare(rest.size() - 2, 2, "|0") == 0) rest.resize(rest.size() - 2);
+            rest += "/";
+        }
+        return (set ? std::to_string(b.kwLine) : std::string()) + rest;
+    };
+    // 첫 칸이 PID 인 줄 — 새 파트마다 한 줄로 적는다(딸린 칸 · 줄은 그대로 복사)
+    auto writeRows = [&](const std::string& kw) {
+        return [&, kw](const Spot& s, const std::vector<int>& to, const Goal& g) {
+            const RsBlock& b = *s.b;
+            const size_t li = b.data[s.m];
+            const bool heading = kw == "*DATABASE_HISTORY_PART_ID";   // 뒤 칸이 제목 글이다 — 글의 빈칸이 칸을 어긋난 것으로 보이게 한다
+            if (!heading && !rsCardWritable(rawLines_[li], b.w)) { record("left", "PID", kw, li, kLoose); return; }
+            std::vector<std::string> rep;
+            for (int p : to) {
+                rep.push_back(heading ? rsSetHead(rawLines_[li], b.w, p) : rsSetField(rawLines_[li], 0, b.w, p));
+                for (size_t k = 1; k <= s.extra && s.m + k < b.data.size(); ++k) rep.push_back(rawLines_[b.data[s.m + k]]);
+            }
+            pidRefRewrites_[li] = rep;
+            for (size_t k = 1; k <= s.extra && s.m + k < b.data.size(); ++k) { pidRefRewrites_[b.data[s.m + k]] = {}; handled.insert(b.data[s.m + k]); }
+            record("moved", "PID", kw, li, (to.empty() ? std::string("비운 파트의 줄을 뺐습니다 — 새 파트의 값은 같은 값의 다른 줄이 줍니다") : "비운 파트의 줄을 새 PID " + list(to) + " 의 줄로 바꿨습니다(딸린 칸은 그대로 복사)") + g.note);
+        };
     };
 
-    // `*SET_…_GENERAL` 에서 파트로 고르는 줄(OPTION PART · DPART · PART_IO · PSLDFi) — 파트 · 절점 · 세그먼트 · 요소 세트가 같은 꼴이다. 옮긴 줄이 있으면 참
+    // `*SET_…_GENERAL` 에서 파트로 고르는 줄(OPTION PART · DPART · PART_IO · PSLDFi) — 파트 · 절점 · 세그먼트 · 요소 세트가 같은 꼴이다
     auto general = [&](const RsBlock& b, const std::string& kw, size_t head) {
-        bool any = false;
         const std::string set = "세트 " + std::to_string(rsIntField(rsCardFields(rawLines_[b.data[head]], b.w), 0)) + ": ";
+        std::vector<Spot> spots;
         for (size_t m = head + 1; m < b.data.size(); ++m) {
-            const size_t li = b.data[m];
-            const auto f = rsCardFields(rawLines_[li], b.w);
+            const auto f = rsCardFields(rawLines_[b.data[m]], b.w);
             const std::string opt = f.empty() ? std::string() : cards::upper(f[0]);
             const size_t cells = partrefs::generalPartCells(kw, opt);
+            Spot s{&b, m, 0, {}, opt, false};
             bool odd = false;
-            std::vector<int> mem;
-            size_t at = 0;                               // 비운 파트가 처음 있던 자리 — 새 파트를 그 자리에 적는다
-            std::set<int> gone;
-            for (size_t q = 1; q < f.size() && q <= cells; ++q) {
+            for (size_t q = 1; q < f.size(); ++q) {
+                if (q > cells) { s.value += "|" + f[q]; continue; }
                 const int v = rsIntField(f, q);
                 if (v < 0 && !f[q].empty()) odd = true;
-                if (deadPid(v)) { if (gone.empty()) at = mem.size(); gone.insert(v); }
-                else if (v > 0) mem.push_back(v);
+                if (deadPid(v)) s.gone.insert(v);
+                else if (v > 0) s.others = true;
             }
-            if (gone.empty()) continue;
-            if (odd) { record("left", "PID", kw, li, set + "번호가 아닌 구성원이 있어 줄을 다시 쓰면 그 구성원을 잃습니다"); continue; }
-            const std::vector<int> to = into(gone);
-            if (to.empty()) { record("left", "PID", kw, li, set + noTwin(gone)); continue; }
-            mem.insert(mem.begin() + static_cast<std::ptrdiff_t>(at), to.begin(), to.end());
+            if (cells == 0) continue;
+            if (odd && !s.gone.empty()) { record("left", "PID", kw, b.data[m], set + "번호가 아닌 구성원이 있어 줄을 다시 쓰면 그 구성원을 잃습니다"); continue; }
+            spots.push_back(s);
+        }
+        share(spots, kw, true, true, [&](const Spot& s, const std::vector<int>& to, const Goal& g) {
+            const size_t li = b.data[s.m];
+            const auto f = rsCardFields(rawLines_[li], b.w);
+            const std::string opt = cards::upper(f[0]);
+            const size_t cells = partrefs::generalPartCells(kw, opt);
+            std::vector<int> mem;
+            bool put = false;                            // 비운 파트가 처음 있던 자리에 새 파트를 적는다
+            for (size_t q = 1; q < f.size() && q <= cells; ++q) {
+                const int v = rsIntField(f, q);
+                if (!deadPid(v)) { if (v > 0) mem.push_back(v); continue; }
+                if (!put) mem.insert(mem.end(), to.begin(), to.end());
+                put = true;
+            }
             std::vector<std::string> rep;
             for (size_t k = 0; k < mem.size(); k += cells) {
                 std::string line = opt + std::string(b.w - opt.size(), ' ');
@@ -4486,10 +4564,8 @@ bool ModelAssembler::processPlacedReferences(std::vector<std::string>& lines, co
                 rep.push_back(line);
             }
             pidRefRewrites_[li] = rep;
-            any = true;
-            record("moved", "PID", kw, li, set + "비운 파트를 새 PID " + list(to) + " 로 바꿨습니다(OPTION " + opt + ")");
-        }
-        return any;
+            record("moved", "PID", kw, li, set + "비운 파트를 새 PID " + (to.empty() ? std::string("를 담은 다른 줄") : list(to)) + " 로 바꿨습니다(OPTION " + opt + ")" + g.note);
+        });
     };
 
     // 0. 매개변수로 적은 번호 — 값이 비운 파트인 `&이름` 을 파트 번호가 드는 카드가 쓰면 옮기지 못한다(글자라 아래 걸음들이 못 본다)
@@ -4506,7 +4582,7 @@ bool ModelAssembler::processPlacedReferences(std::vector<std::string>& lines, co
         auto read = [&](const std::vector<std::string>& L) {
             for (const auto& b : cardcut::blocks(L))
                 if (rsStarts(b.kw, "*PARAMETER"))
-                    newcontacts::eachParam(L, b, [&](const std::string& n, const std::string& v) { int x = 0; if (cards::toInt(deckscan::trim(v), x) && deadPid(x)) params.emplace(n, x); });
+                    newcontacts::eachParam(L, b, [&](const std::string& n, const std::string& v) { int x = 0; if (cards::toInt(deckscan::trim(v), x) && lost.count(x)) params.emplace(n, x); });
         };
         read(rawLines_);
         if (r.closure) for (const auto& file : r.closure->files) read(file.lines);
@@ -4543,6 +4619,8 @@ bool ModelAssembler::processPlacedReferences(std::vector<std::string>& lines, co
     const auto blocks = rsCollectBlocks(rawLines_);
     const auto contactCard1 = rsContactCard1(rawLines_);
     std::set<int> movedSets;
+    std::vector<Spot> speeds;                            // 초기 속도 · 파트마다 한 줄인 카드는 블록이 갈려 있어도 한데 모아 본다
+    std::map<std::string, std::vector<Spot>> perPart;
     for (const auto& b : blocks) {
         const std::string kw = deckscan::kwBare(deckscan::keywordToken(b.kw));
         auto fields = [&](size_t li) { return rsCardFields(rawLines_[li], b.w); };
@@ -4569,12 +4647,15 @@ bool ModelAssembler::processPlacedReferences(std::vector<std::string>& lines, co
                     }
                 }
                 if (hit == 0) continue;
-                const std::vector<int> to = into(gone);
-                if (to.empty()) { record("left", "PID", kw, rows[hit - 1], set + noTwin(gone)); continue; }
+                const Goal g = into(gone, false);
+                if (!g.why.empty()) { record("left", "PID", kw, rows[hit - 1], set + g.why); continue; }
+                if (!g.all) skipped(kw, rows[hit - 1]);
                 std::vector<int> add;
-                for (int p : to)
+                for (int p : g.to)
                     if (std::none_of(spans.begin(), spans.end(), [&](const std::array<int, 3>& s) { return p >= s[0] && p <= s[1] && (p - s[0]) % s[2] == 0; }))
                         add.push_back(p);
+                for (size_t li : rows) handled.insert(li);
+                if (add.empty()) continue;
                 std::vector<std::string> rep{rawLines_[rows.back()]};
                 std::vector<int> pairs;
                 for (int p : add) {
@@ -4584,40 +4665,57 @@ bool ModelAssembler::processPlacedReferences(std::vector<std::string>& lines, co
                 for (const auto& l : rsFormatSetMembers(pairs, b.w)) rep.push_back(l);
                 pidRefRewrites_[rows.back()] = rep;
                 movedSets.insert(sid);
-                record("moved", "PID", kw, rows[hit - 1], set + "번호 범위에 비운 파트가 들어 있어 새 PID " + list(to) + " 를 더했습니다(범위의 없는 번호는 솔버가 건너뜁니다)");
-                for (size_t li : rows) handled.insert(li);
+                record("moved", "PID", kw, rows[hit - 1], set + "번호 범위에 비운 파트가 들어 있어 새 PID " + list(add) + " 를 더했습니다(범위의 없는 번호는 솔버가 건너뜁니다)");
                 continue;
             }
             if (rsHas(kw, "_COLUMN")) {
-                std::vector<std::pair<size_t, size_t>> column;
-                for (size_t m = head + 1; m < b.data.size(); ++m) { column.push_back({m, 0}); if (deadPid(rsIntField(fields(b.data[m]), 0))) movedSets.insert(sid); }
-                perPart(b, column, kw);
+                std::vector<Spot> column;
+                bool others = false;
+                for (size_t m = head + 1; m < b.data.size(); ++m) {
+                    const int p = rsIntField(fields(b.data[m]), 0);
+                    if (deadPid(p)) { column.push_back({&b, m, 0, {p}, restOf(b, m, 0, true), false}); movedSets.insert(sid); }
+                    else others = others || p > 0;
+                }
+                for (Spot& c : column) c.others = others;
+                share(column, kw, true, true, writeRows(kw));
                 continue;
             }
-            if (rsHas(kw, "_GENERAL")) { if (general(b, kw, head)) movedSets.insert(sid); continue; }
-            std::vector<int> out;
+            if (rsHas(kw, "_GENERAL")) { general(b, kw, head); movedSets.insert(sid); continue; }
+            std::vector<int> out, was;
             std::set<int> seen, gone;
             std::string odd;
             size_t at = rows.size();
-            for (size_t li : rows) for (const auto& f : {fields(li)}) for (size_t q = 0; q < f.size(); ++q) if (deadPid(rsIntField(f, q))) gone.insert(rsIntField(f, q));
-            const std::vector<int> to = into(gone);
+            bool others = false;
             for (size_t k = 0; k < rows.size(); ++k) {
                 const auto f = fields(rows[k]);
                 for (size_t q = 0; q < f.size(); ++q) {
                     const int v = rsIntField(f, q);
                     if (v < 0 && !f[q].empty() && odd.empty()) odd = f[q];
                     if (v <= 0) continue;
-                    if (deadPid(v)) { at = std::min(at, k); for (int p : to) if (seen.insert(p).second) out.push_back(p); }
-                    else if (seen.insert(v).second) out.push_back(v);
+                    was.push_back(v);
+                    if (deadPid(v)) { at = std::min(at, k); gone.insert(v); } else others = true;
                 }
             }
-            if (at == rows.size()) continue;
+            if (gone.empty()) continue;
+            const Goal g = into(gone, !others);
+            if (!g.why.empty()) { record("left", "PID", kw, rows[at], set + g.why); continue; }
+            if (!g.all) skipped(kw, rows[at]);
+            size_t stay = 0;                             // 비운 파트가 처음 있던 자리에 새 파트를 적는다. 물려받은 번호는 제자리에 둔다
+            for (int v : was) {
+                if (!deadPid(v) || (r.kept.count(v) && std::find(g.to.begin(), g.to.end(), v) != g.to.end())) { if (seen.insert(v).second) out.push_back(v); stay = deadPid(v) ? out.size() : stay; continue; }
+                for (int p : g.to) if (!r.kept.count(p) && seen.insert(p).second) out.push_back(p);
+            }
+            {   // 새로 생긴 파트만 남았으면 물려받은 번호 바로 뒤에
+                std::vector<int> rest;
+                for (int p : g.to) if (seen.insert(p).second) rest.push_back(p);
+                out.insert(out.begin() + static_cast<std::ptrdiff_t>(std::min(stay, out.size())), rest.begin(), rest.end());
+            }
+            if (out == was) continue;
             if (!odd.empty()) { record("left", "PID", kw, rows[at], set + "번호가 아닌 구성원 " + odd + " 이 있어 목록을 다시 쓰면 그 구성원을 잃습니다"); continue; }
-            if (to.empty()) { record("left", "PID", kw, rows[at], set + noTwin(gone)); continue; }
             for (size_t li : rows) { pidRefRewrites_[li] = {}; handled.insert(li); }
             pidRefRewrites_[rows.front()] = rsFormatSetMembers(out, b.w);
             movedSets.insert(sid);
-            record("moved", "PID", kw, rows[at], set + "비운 파트를 새 PID " + list(to) + " 로 바꿨습니다(구성원 " + std::to_string(out.size()) + "개)");
+            record("moved", "PID", kw, rows[at], set + "비운 파트를 새 PID " + list(g.to) + " 로 바꿨습니다(구성원 " + std::to_string(out.size()) + "개)" + g.note);
             continue;
         }
         if (rsStarts(kw, "*SET_") && rsHas(kw, "_GENERAL")) {   // 절점 · 세그먼트 · 요소 세트가 파트로 고른 줄
@@ -4631,17 +4729,21 @@ bool ModelAssembler::processPlacedReferences(std::vector<std::string>& lines, co
             if (at == contactCard1.end()) continue;
             const size_t li = at->second;
             const auto f = fields(li);
-            const bool a = rsIntField(f, 2) == 3 && deadPid(rsIntField(f, 0)), c = rsIntField(f, 3) == 3 && deadPid(rsIntField(f, 1));
-            if (!a && !c) continue;
-            if (a && c && (r.pidMap.empty() || into({rsIntField(f, 0)}) == into({rsIntField(f, 1)}))) { record("left", "PID", kw, li, "두 면이 모두 비운 파트입니다 — 새 파트 가운데 어느 둘의 접촉인지 정해 직접 고치세요"); continue; }
-            if (!rsCardWritable(rawLines_[li], b.w)) { record("left", "PID", kw, li, kLoose); continue; }
+            const bool on[2] = {rsIntField(f, 2) == 3 && deadPid(rsIntField(f, 0)), rsIntField(f, 3) == 3 && deadPid(rsIntField(f, 1))};
+            if (!on[0] && !on[1]) continue;
+            Goal g[2];
+            for (size_t side = 0; side < 2; ++side) if (on[side]) g[side] = into({rsIntField(f, side)}, true);
+            if (on[0] && on[1] && g[0].why.empty() && g[0].to == g[1].to) { record("left", "PID", kw, li, "두 면이 모두 비운 파트입니다 — 새 파트 가운데 어느 둘의 접촉인지 정해 직접 고치세요"); continue; }
             std::string line = rawLines_[li], how;
-            bool lost = false;
-            for (size_t side = 0; side < 2; ++side) {
-                if (!(side == 0 ? a : c)) continue;
+            bool stop = false, extra = false;
+            for (size_t side = 0; side < 2 && !stop; ++side) {
+                if (!on[side]) continue;
                 const int was = rsIntField(f, side);
-                const std::vector<int> to = into({was});
-                if (to.empty()) { record("left", "PID", kw, li, noTwin({was})); lost = true; break; }
+                const std::vector<int>& to = g[side].to;
+                if (!g[side].why.empty()) { record("left", "PID", kw, li, g[side].why); stop = true; break; }
+                extra = extra || !g[side].all;
+                if (to == std::vector<int>{was}) continue;
+                if (!rsCardWritable(rawLines_[li], b.w)) { record("left", "PID", kw, li, kLoose); stop = true; break; }
                 how += std::string(how.empty() ? "" : " · ") + (side == 0 ? "SURFA" : "SURFB") + " 파트 " + std::to_string(was) + " → ";
                 if (to.size() == 1) { line = rsSetField(line, side, b.w, to.front()); how += "새 PID " + list(to); }
                 else {
@@ -4650,37 +4752,31 @@ bool ModelAssembler::processPlacedReferences(std::vector<std::string>& lines, co
                     how += "새 PID " + list(to) + " 를 담은 파트 세트 " + std::to_string(sid) + " (면 종류 3 → 2)";
                 }
             }
-            if (lost) continue;
+            if (stop) continue;
+            if (extra) skipped(kw, li);
+            if (how.empty()) { handled.insert(li); continue; }
             pidRefRewrites_[li] = {line};
             record("moved", "PID", kw, li, how);
             continue;
         }
         // 3. 초기 속도 — 두 줄이 한 벌(ID STYP OMEGA VX … / XC YC ZC …). STYP 1 파트 세트 · 2 파트 · 3 절점 세트(Vol_I *INITIAL_VELOCITY_GENERATION)
         if (kw == "*INITIAL_VELOCITY_GENERATION") {
-            std::map<std::string, std::set<int>> same;   // 같은 속도로 적은 비운 파트 — 모두 덮으면 새로 생긴 파트도 그 속도다
-            for (size_t m = 0; m < b.data.size(); m += 2) if (const auto f = fields(b.data[m]); rsIntField(f, 1) == 2 && deadPid(rsIntField(f, 0))) same[restOf(b, m, 0, 1)].insert(rsIntField(f, 0));
             for (size_t m = 0; m < b.data.size(); m += 2) {
-                const size_t li = b.data[m];
-                const auto f = fields(li);
-                handled.insert(li);
+                const auto f = fields(b.data[m]);
+                handled.insert(b.data[m]);
                 if (m + 1 < b.data.size()) handled.insert(b.data[m + 1]);
-                if (rsIntField(f, 1) != 2 || !deadPid(rsIntField(f, 0))) continue;
-                if (!rsCardWritable(rawLines_[li], b.w)) { record("left", "PID", kw, li, kLoose); continue; }
-                const std::vector<int> to = same[restOf(b, m, 0, 1)].size() == r.deadPids.size() ? r.newPids : into({rsIntField(f, 0)});
-                if (to.empty()) { record("left", "PID", kw, li, noTwin({rsIntField(f, 0)})); continue; }
-                const int sid = to.size() == 1 ? 0 : newSet(to);
-                std::string line = rsSetField(rawLines_[li], 0, b.w, sid ? sid : to.front());
-                if (sid) line = rsSetField(line, 1, b.w, 1);
-                pidRefRewrites_[li] = {line};
-                record("moved", "PID", kw, li, "초기 속도의 파트를 새 PID " + list(to) + (sid ? " 를 담은 파트 세트 " + std::to_string(sid) + " (STYP 2 → 1)" : std::string()) + " 로 바꿨습니다");
+                if (rsIntField(f, 1) == 2 && deadPid(rsIntField(f, 0))) speeds.push_back({&b, m, 1, {rsIntField(f, 0)}, restOf(b, m, 1, false), false});
             }
             continue;
         }
         // 4. 줄 하나가 파트 하나인 카드 — 새 파트마다 한 줄. MASS 는 FLAG 1 이면 카드가 한 장 더 온다(Vol_I 114601-114860)
         if (kw == "*DAMPING_PART_STIFFNESS" || kw == "*DAMPING_PART_MASS" || kw == "*DATABASE_HISTORY_PART_ID" || kw == "*LOAD_GRAVITY_PART") {
-            std::vector<std::pair<size_t, size_t>> rows;
-            for (size_t m = 0; m < b.data.size(); m += rows.back().second + 1) rows.push_back({m, kw == "*DAMPING_PART_MASS" && rsIntField(fields(b.data[m]), 3) == 1 ? 1 : 0});
-            perPart(b, rows, kw);
+            const bool heading = kw == "*DATABASE_HISTORY_PART_ID";
+            for (size_t m = 0, extra = 0; m < b.data.size(); m += extra + 1) {
+                extra = kw == "*DAMPING_PART_MASS" && rsIntField(fields(b.data[m]), 3) == 1 ? 1 : 0;
+                const int p = heading ? rsHeadInt(rawLines_[b.data[m]], b.w) : rsIntField(fields(b.data[m]), 0);
+                if (deadPid(p)) perPart[kw].push_back({&b, m, extra, {p}, heading ? std::string() : restOf(b, m, extra, false), false});   // 이력의 제목은 값이 아니다
+            }
             continue;
         }
         if (kw == "*DATABASE_HISTORY_PART") {
@@ -4689,31 +4785,62 @@ bool ModelAssembler::processPlacedReferences(std::vector<std::string>& lines, co
             size_t at = b.data.size();
             bool odd = false;
             for (size_t li : b.data) for (const auto& f : {fields(li)}) for (size_t q = 0; q < f.size(); ++q) if (deadPid(rsIntField(f, q))) gone.insert(rsIntField(f, q));
-            const std::vector<int> to = into(gone);
+            if (gone.empty()) continue;
+            const Goal g = into(gone, true);
             for (size_t m = 0; m < b.data.size(); ++m) {
                 const auto f = fields(b.data[m]);
                 for (size_t q = 0; q < f.size(); ++q) {
                     const int v = rsIntField(f, q);
                     if (v < 0 && !f[q].empty()) odd = true;
-                    if (deadPid(v)) { at = std::min(at, m); for (int p : to) if (seen.insert(p).second) out.push_back(p); }
+                    if (deadPid(v)) { at = std::min(at, m); for (int p : g.to) if (seen.insert(p).second) out.push_back(p); }
                     else if (v > 0 && seen.insert(v).second) out.push_back(v);
                 }
             }
-            if (at == b.data.size()) continue;
+            if (!g.why.empty()) { record("left", "PID", kw, b.data[at], g.why); continue; }
+            if (!g.all) skipped(kw, b.data[at]);
+            if (std::equal(g.to.begin(), g.to.end(), gone.begin(), gone.end())) { for (size_t li : b.data) handled.insert(li); continue; }
             if (odd) { record("left", "PID", kw, b.data[at], kLoose); continue; }
-            if (to.empty()) { record("left", "PID", kw, b.data[at], noTwin(gone)); continue; }
             for (size_t li : b.data) { pidRefRewrites_[li] = {}; handled.insert(li); }
             pidRefRewrites_[b.data.front()] = rsFormatSetMembers(out, b.w);
-            record("moved", "PID", kw, b.data[at], "파트 이력 목록의 비운 파트를 새 PID " + list(to) + " 로 바꿨습니다");
+            record("moved", "PID", kw, b.data[at], "파트 이력 목록의 비운 파트를 새 PID " + list(g.to) + " 로 바꿨습니다" + g.note);
             continue;
         }
-        // 5. 옛 재질에 붙은 열팽창 — 파트와 함께 간다(첫 칸이 PID 다). 새 조각의 것은 조각이 정한다
+        // 5. 옛 재질에 붙은 열팽창 — 파트와 함께 간다(첫 칸이 PID 다). 새 조각의 것은 조각이 정한다. 번호를 물려받은 파트에 조각이 열팽창을 주지 않으면 사람이 단 것을 남긴다
         if (kw == "*MAT_ADD_THERMAL_EXPANSION") {
             size_t gone = 0;
-            for (size_t li : b.data)
-                if (deadPid(rsIntField(fields(li), 0))) { ++gone; pidRefRewrites_[li] = {}; record("moved", "PID", kw, li, "비운 파트의 열팽창 카드라 지웠습니다 — 새 파트의 열팽창은 조각의 카드가 정합니다"); }
+            for (size_t li : b.data) {
+                const int p = rsIntField(fields(li), 0);
+                if (!deadPid(p) || (r.kept.count(p) && !r.expansion.count(p))) continue;
+                ++gone;
+                pidRefRewrites_[li] = {};
+                record("moved", "PID", kw, li, "비운 파트의 열팽창 카드라 지웠습니다 — 새 파트의 열팽창은 조각의 카드가 정합니다");
+            }
             if (gone > 0 && gone == b.data.size()) pidRefRewrites_[b.kwLine] = {};
         }
+    }
+    share(speeds, "*INITIAL_VELOCITY_GENERATION", false, true, [&](const Spot& s, const std::vector<int>& to, const Goal& g) {
+        const RsBlock& b = *s.b;
+        const size_t li = b.data[s.m];
+        const std::string kw = "*INITIAL_VELOCITY_GENERATION";
+        if (!rsCardWritable(rawLines_[li], b.w)) { record("left", "PID", kw, li, kLoose); return; }
+        if (to.empty()) {                                // 같은 속도의 다른 줄이 새 파트를 모두 받았다
+            pidRefRewrites_[li] = {};
+            if (s.m + 1 < b.data.size()) pidRefRewrites_[b.data[s.m + 1]] = {};
+            if (std::all_of(b.data.begin(), b.data.end(), [&](size_t d) { const auto it = pidRefRewrites_.find(d); return it != pidRefRewrites_.end() && it->second.empty(); })) pidRefRewrites_[b.kwLine] = {};
+            record("moved", "PID", kw, li, "비운 파트의 초기 속도를 뺐습니다 — 새 파트의 속도는 같은 값의 다른 줄이 줍니다" + g.note);
+            return;
+        }
+        const int sid = to.size() == 1 ? 0 : newSet(to);
+        std::string line = rsSetField(rawLines_[li], 0, b.w, sid ? sid : to.front());
+        if (sid) line = rsSetField(line, 1, b.w, 1);
+        pidRefRewrites_[li] = {line};
+        record("moved", "PID", kw, li, "초기 속도의 파트를 새 PID " + list(to) + (sid ? " 를 담은 파트 세트 " + std::to_string(sid) + " (STYP 2 → 1)" : std::string()) + " 로 바꿨습니다" + g.note);
+    });
+    for (auto& [kw, spots] : perPart) {
+        const bool heading = kw == "*DATABASE_HISTORY_PART_ID";
+        share(spots, kw, heading, !heading, writeRows(kw));
+        for (const Spot& s : spots)                      // 줄이 다 빠진 블록은 키워드까지 뺀다
+            if (std::all_of(s.b->data.begin(), s.b->data.end(), [&](size_t d) { const auto it = pidRefRewrites_.find(d); return it != pidRefRewrites_.end() && it->second.empty(); })) pidRefRewrites_[s.b->kwLine] = {};
     }
     // 옮긴 파트 세트를 쓰는 접촉은 그대로 새 파트를 잡는다 — 스캐너가 「세트에 비운 파트」 로 또 적지 않게 한다
     for (const auto& b : blocks) {
@@ -4802,13 +4929,14 @@ bool ModelAssembler::processPlacedReferences(std::vector<std::string>& lines, co
 
     // 7. 번호 범위 세트 — 비운 번호가 들었으면 세트가 뜻을 잃고, 새 번호가 들어가면 그 세트의 구속 · 하중 · 속도가 새 조각에도 걸린다.
     //    범위가 비운 것도 새것도 다 담으면(「모두」 로 적은 범위) 그대로 두는 것이 맞다
-    const std::set<int> born(r.newPids.begin(), r.newPids.end());
+    std::set<int> born;
+    for (int p : r.newPids) if (!r.kept.count(p)) born.insert(p);
     auto judge = [&](const rangesets::RangeSet& s, bool mainDeck, std::string& text) -> const char* {
         using Of = rangesets::RangeSet::Of;
         const std::set<int>*dead = nullptr, *made = nullptr;
         const char* what = "요소";
         switch (s.of) {
-            case Of::Part: dead = &r.deadPids; made = &born; what = "파트"; break;
+            case Of::Part: dead = &lost; made = &born; what = "파트"; break;
             case Of::Node: dead = &r.deadNodes; made = &r.newNodes; what = "절점"; break;
             case Of::Solid: dead = &r.deadSolids; made = &r.newSolids; break;
             case Of::Shell: dead = &r.deadShells; made = &r.newShells; break;
@@ -4817,7 +4945,7 @@ bool ModelAssembler::processPlacedReferences(std::vector<std::string>& lines, co
         }
         size_t gone = 0, in = 0;
         for (int v : *dead) gone += s.has(v) ? 1 : 0;
-        if (s.of == Of::Part && mainDeck && gone > 0) return nullptr;   // 위 1 이 새 파트를 더했다
+        if (s.of == Of::Part && mainDeck && std::any_of(r.deadPids.begin(), r.deadPids.end(), [&](int v) { return s.has(v); })) return nullptr;   // 위 1 이 새 파트를 더했다
         for (int v : *made) in += s.has(v) ? 1 : 0;
         if (gone == 0 && in == 0) return nullptr;
         const std::string set = "세트 " + std::to_string(s.sid) + " 의 번호 범위";
@@ -4886,7 +5014,14 @@ bool ModelAssembler::processPlacedReferences(std::vector<std::string>& lines, co
             }
             const auto ranges = rangesets::find(sub.rawLines_, deckFw);
             for (const auto& s : ranges) skip.insert(s.line);
-            sub.scanDeadReferences("place_fragment", r.deadPids, {}, r.deadNodes, r.newPids, skip, std::move(elems));
+            sub.scanDeadReferences("place_fragment", lost, {}, r.deadNodes, r.newPids, skip, std::move(elems));
+            if (r.notIn && !r.fresh.empty()) {           // 물려받은 파트를 적은 줄은 그대로 맞지만 새로 생긴 파트는 거기 없다
+                ModelAssembler kept;
+                kept.rawLines_ = sub.rawLines_;
+                kept.placed_ = true;
+                kept.scanDeadReferences("place_fragment", r.kept, {}, {}, {}, {}, {});
+                for (const auto& f : kept.pidRefFindings_) if (f.grade != "maybe") r.notIn->push_back("인클루드 " + file.path + " line " + std::to_string(f.line - 1) + " " + f.keyword);
+            }
             const std::string inside = "인클루드 " + file.path + " 의 줄";
             const char* const kFlat = " — 이 op 은 주 덱만 고칩니다. flatten_includes: true 로 한 덱으로 풀어 다시 돌리세요";
             for (auto f : sub.pidRefFindings_) {
@@ -4910,7 +5045,7 @@ bool ModelAssembler::processPlacedReferences(std::vector<std::string>& lines, co
             }
         }
 
-    scanDeadReferences("place_fragment", r.deadPids, {}, r.deadNodes, r.newPids, handled, std::move(found));
+    scanDeadReferences("place_fragment", lost, {}, r.deadNodes, r.newPids, handled, std::move(found));
     applyPidRefRewrites();
     lines = rawLines_;
     addedBlocks = addedKeywordBlocks_;
@@ -5801,8 +5936,9 @@ void ModelAssembler::scanDeadReferences(const std::string& opName,
         bool elemMass = rsStarts(b.kw, "*ELEMENT_MASS");
         if (!histPart && !elemMass) continue;
         handled[bi] = true;
+        const bool heading = histPart && rsHas(b.kw, "_ID");   // 번호 뒤가 제목 글이다 — 글의 낱말을 번호로 읽지도, 글의 빈칸 때문에 번호를 놓치지도 않는다(2026-12-25)
         for (size_t m = 0; m < b.data.size(); ++m) {
-            auto f = rsCardFields(rawLines_[b.data[m]]);
+            auto f = heading ? std::vector<std::string>{std::to_string(std::max(0, rsHeadInt(rawLines_[b.data[m]], b.w)))} : rsCardFields(rawLines_[b.data[m]]);
             for (size_t q = 0; q < f.size(); ++q) {
                 int v = rsIntField(f, q);
                 if (histPart && isDead(deadPids, v))

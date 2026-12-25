@@ -19,6 +19,9 @@
   H. 회로 기판 두 파일 — 메시 + 휨 기준 형상. 90도 · 단위 · 번호를 함께. REF 1.0 은 그대로
   I. 인클루드 · 설정 파일 — 비울 파트가 인클루드 안 · flatten_includes · at 과 align · 모르는 키 · 목록 꼴 · BOM · 탭
   J. 조용히 틀리던 자리 — 쌓인 둘째 줄 · *_GENERAL 의 PART 줄 · 번호 범위 세트 · 매개변수 · 못 읽은 인클루드 · 조각의 방향 · 곡선 · 열 재질 번호
+  K. 조각의 새 판으로 간다 — 옛 조각을 카드째 비우고, 이름이 같은 것은 번호를 물려받고, 자리 · 각도 · 단위는 지난번 값을 쓴다
+  L. 두께 셸의 초기 응력 · 응력의 단위
+  M. 새 판으로 갈 때 끊기던 자리 — 조각 밖의 카드가 쓰는 번호 · 따로 적은 줄 · 이름이 겹치는 파트 · 돌려진 조각 · 표시 줄 사이의 카드
 
 usage: test_place_fragment.py <KooRemapper 바이너리>
 """
@@ -672,7 +675,9 @@ def part_k():
         t = [b for b in o2.of("*SET_SEGMENT_TITLE")][0]
         near_top = {round(o2.nodes[int(n)][2], 6) for n in cells(t[2])[:4]}
         check("이름이 같은 세트는 옛 번호 그대로 — 새 판의 면을 담고, 접촉 · 구속은 손대지 않아도 이어진다", int(cells(t[1])[0]) == top and near_top == {7.0} and int(cells(o2.of("*SET_NODE_LIST_TITLE")[0][1])[0]) == base
-              and mine[2] in o2.raw and mine[6] in o2.raw and len(rep["kept_sets"]) == 2, (t, near_top, rep["kept_sets"]))
+              and mine[2] in o2.raw and mine[6] in o2.raw and rep["kept_ids"] == {"part": {"3": 42, "4": 41}, "section": {"1": 2}, "material": {"1": 3}, "set": {"21": 21, "30": 30}}, (t, near_top, rep["kept_ids"]))
+        check("이름이 같은 파트도 옛 번호 그대로 — 옮긴 자리만 있으면 덱에 표시를 쌓지 않는다", ids["die"] == 41 and ids["mold"] == 42 and "KOOREMAPPER-PIDREF" not in o2.raw, (ids, o2.raw[:900]))
+        check("모두 물려받은 번호는 「밀었다」 고 하지 않는다", "번호 세트" not in log and "번호 섹션" not in log and "번호 요소" in log, log)
         sets = {int(cells(b[0])[0]): [int(x) for l in b[1:] for x in cells(l) if x] for b in o2.of("*SET_PART_LIST")}
         check("파트 하나를 고른 세트 · 이력은 이름이 같은 파트로", sets[91] == [ids["mold"]] and [int(x) for x in cells(o2.of("*DATABASE_HISTORY_PART")[0][0]) if x] == [ids["die"]], (sets, o2.of("*DATABASE_HISTORY_PART")))
         check("모두를 담은 세트에는 새로 생긴 파트까지", sorted(sets[50]) == sorted([1] + list(ids.values())), sets)
@@ -686,19 +691,19 @@ def part_k():
     f = lambda frag=None, base=second, **kw: {"phone.k": base, "part_r2.k": frag or new}
     go2 = dict(drop=("target_pid", "at"), **keep)
     rc, log, o4, rep, d = run(f(), drop=("target_pid",), at="[10, 4, 1]", angle=0, **keep)
-    check("at · angle 을 적으면 그것을 쓴다", rc == 0 and rep["reused"] is None and o4.bbox(rep["new_parts"][0]["pid"]) == [8, 3, 1, 12, 5, 3], log)
+    check("at · angle 을 적으면 그것을 쓴다", rc == 0 and rep["reused"] is None and o4.bbox({p["title"]: p["pid"] for p in rep["new_parts"]}["mold"]) == [8, 3, 1, 12, 5, 3], log)
     rc, log, o4, rep, d = run(f(), drop=("at", "target_pid"), align="bottom", target_pids="[41, 42]", fragment="part_r2.k", angle=90)
-    check("target_pids 로 조각의 파트를 다 적어도 카드째 비운다", rc == 0 and len(o4.of("*SECTION_SOLID_TITLE")) == 1 and len(rep["kept_sets"]) == 2, log)
+    check("target_pids 로 조각의 파트를 다 적어도 카드째 비운다", rc == 0 and len(o4.of("*SECTION_SOLID_TITLE")) == 1 and len(rep["kept_ids"]["set"]) == 2, log)
     refused("한 조각의 일부 파트만 적으면 그 조각의 세트가 걸린다", f(), "*SET_NODE_LIST_TITLE", drop=("at", "target_pid"), align="bottom", target_pids="[41]", fragment="part_r2.k", angle=90)
     refused("없는 이름 — 있는 조각을 늘어놓는다", f(), ["part.k(파트 2 개 · PID 41 ~ 42)"], drop=("target_pid", "at"), target_fragment="chip.k", fragment="part_r2.k")
     refused("표시 줄이 지워진 덱", f(base=[l for l in second if not l.startswith("$")]), "표시 줄이 하나도 없다", **go2)
     refused("target_pids 와 함께 적으면 거절", f(), "함께 줬다", drop=("at",), **keep)
     refused("at 없이 처음 넣기", {"phone.k": deck(), "part.k": old}, "at 과 align 가운데", drop=("at",))
     lost = titled(["mold", "die"], tops=("UPPER",))
-    refused("새 판에 없는 세트를 밖에서 쓰고 있다", f(lost), ["그 카드를 먼저 고치거나"], **go2)
+    refused("새 판에 없는 세트를 밖에서 쓰고 있다", f(lost), ["*CONTACT_TIED_SURFACE_TO_SURFACE_ID (left)", "세그먼트 세트 21(TOP)", "(UPPER)"], **go2)
     refused("고른 파트가 새 판에 없다", f(titled(["die"])), ["*SET_PART_LIST (left)", "이름이 같은 파트가"], **go2)
     moved = [(nline(int(l[:8]), [float(l[8 + 16 * k:24 + 16 * k]) + (3 if k == 0 else 0) for k in range(3)]) if len(l) == 56 and l[:8].strip().isdigit() and int(l[:8]) >= 101 else l) for l in second]
-    refused("그 뒤로 옮긴 조각 — 지난번 자리를 쓰지 않는다", f(base=moved), ["옮겨지거나", "at 또는 align"], **go2)
+    refused("그 뒤로 옮긴 조각 — 지난번 자리를 쓰지 않는다", f(base=moved), ["(3, 0, 0) 만큼 옮겨졌다", "at: [9, 4, 1]"], **go2)
     rc, log, o4, rep, d = run(f(base=moved), drop=("target_pid", "at"), align="bottom", **keep)
     check("옮긴 조각도 align 이면 지금 자리에", rc == 0 and o4.bbox(rep["new_parts"][0]["pid"])[0] == 8, log)
     twice = {"phone.k": lines, "part.k": old}
@@ -759,13 +764,151 @@ def part_l():
     check("비운 두께 셸의 초기 응력 카드를 뺀다", rc == 0 and not o.of("*INITIAL_STRESS_TSHELL") and any(r["keyword"] == "*INITIAL_STRESS_TSHELL" and r["grade"] == "left" for r in rep["references"]), log)
 
 
+def second_edition(after, old=None, new=None, base=None, edit=None, **cfg):
+    """old 를 자리표시 파트에 넣고 after(산출) 이 준 카드를 덧붙인 덱에서 새 판 new 로 간다"""
+    old = old or titled(["die", "mold"])
+    rc, log, o, rep, d = run({"phone.k": base or deck(), "part.k": old})
+    L = o.raw.splitlines()
+    L = L[:L.index("*END")] + list(after(o) if after else []) + ["*END"]
+    drop = ["target_pid"] + [k for k in ("at",) if k not in cfg]
+    return run({"phone.k": edit(L) if edit else L, "part_r2.k": new or old}, drop=tuple(drop), **dict(dict(target_fragment="part.k", fragment="part_r2.k"), **cfg))
+
+
+def part_m():
+    print("── M. 새 판으로 갈 때 끊기던 자리")
+    def stops(name, after, words, **kv):
+        rc, log, o, rep, d = second_edition(after, **kv)
+        miss = [w for w in ([words] if isinstance(words, str) else words) if w not in log]
+        check(name, rc == 1 and not wrote(d) and not miss, "rc=%d 쓴 것=%s 빠진 말=%s\n%s" % (rc, wrote(d), miss, log))
+    amp = lambda t="amp", y=1: ["*DEFINE_CURVE_TITLE", t, c10(7), "%20s%20s" % (0, 0), "%20s%20s" % (1, y)]
+
+    # 1. 새 판에 없는 이름의 세트(TOP 21 · BASE 30)를 조각 밖의 카드가 쓴다 — 어느 카드든 말하고 멈춘다
+    new = titled(["die", "mold"], tops=("UPPER",))
+    new[new.index("BASE")] = "FLOOR"
+    outside = {
+        "BOUNDARY_FLUX_SET": [c10(21), c10(0, 5.0, 5.0, 5.0, 5.0)], "BOUNDARY_CONVECTION_SET": [c10(21), c10(0, 5.0, 0, 25.0)], "BOUNDARY_RADIATION_SET": [c10(21, 1), c10(0, 5.0, 0, 25.0)],
+        "BOUNDARY_TEMPERATURE_SET": [c10(30, 0, 25.0)], "INITIAL_TEMPERATURE_SET": [c10(30, 25.0)], "LOAD_SEGMENT_SET": [c10(21, 1, 1.0)], "LOAD_NODE_SET": [c10(30, 3, 1, 1.0)],
+        "LOAD_THERMAL_VARIABLE": [c10(30), c10(1.0, 25.0, 1)], "LOAD_THERMAL_CONSTANT": [c10(30), c10(25.0, 0.0)], "BOUNDARY_SPC_SET": [c10(30, 0, 1, 1, 1)],
+        "BOUNDARY_PRESCRIBED_MOTION_SET": [c10(30, 3, 0, 1)], "INITIAL_VELOCITY": [c10(30), c10(0.0, 0.0, -5.0)], "INITIAL_VELOCITY_GENERATION": [c10(30, 3, 0.0, 0.0, 0.0, -5.0), c10(0, 0, 0)],
+        "CONSTRAINED_NODAL_RIGID_BODY": [c10(800, 0, 30)], "CONSTRAINED_EXTRA_NODES_SET": [c10(1, 30)], "DATABASE_CROSS_SECTION_SET": [c10(30, 50)], "DATABASE_HISTORY_NODE_SET": [c10(30)],
+        "DATABASE_NODAL_FORCE_GROUP": [c10(30, 0)], "SET_NODE_ADD": [c10(300), c10(30)], "SENSOR_DEFINE_NODE_SET": [c10(3, 30, 1, 0, "X")], "RIGIDWALL_PLANAR": [c10(30, 0, 0), c10(0, 0, 0, 0, 0, 1, 0.1)],
+        "CONSTRAINED_INTERPOLATION": [c10(5, 1, 123456, 0, 1), c10(30, 123, 1.0)], "AIRBAG_SIMPLE_PRESSURE_VOLUME": [c10(21, 0), c10(1.0, 1.0)], "CONTACT_AUTOMATIC_NODES_TO_SURFACE": [c10(30, 1, 4, 3), c10(0.1), c10(1.0, 1.0)],
+        "CONSTRAINED_NODE_SET": [c10(30, 4)], "CONSTRAINED_TIED_NODES_FAILURE": [c10(30, 0.1)]}
+    silent = []
+    for k, rows in outside.items():
+        rc, log, o, rep, d = second_edition(lambda o: ["*" + k] + rows, new=new)
+        if rc != 1 or wrote(d) or "*%s (left)" % k not in log or ("UPPER" if "21" in cells(rows[0]) else "FLOOR") not in log:
+            silent.append(k)
+    check("없어진 세트를 쓰는 조각 밖의 카드 %d 가지 — 모두 이름을 대고 멈춘다" % len(outside), not silent, silent)
+    kept = []
+    for k, rows in outside.items():
+        rc, log, o, rep, d = second_edition(lambda o: ["*" + k] + rows)
+        if rc != 0 or "\n".join(["*" + k] + rows) not in o.raw:
+            kept.append((k, log[-300:]))
+    check("이름이 같으면 같은 카드가 모두 손대지 않은 채 이어진다", not kept, kept)
+
+    # 재질 · 섹션 · 곡선 · 모래시계 · 열 재질을 조각 밖에서 쓴다
+    N9, E9 = box(9001, 9001, 900, (30, 0, 0), (34, 4, 2))
+    bracket = lambda *v: ["*NODE"] + N9 + ["*ELEMENT_SOLID"] + E9 + ["*PART", "my bracket", c10(900, *v)]
+    rc, log, o, rep, d = second_edition(lambda o: bracket(2, 3))
+    check("조각의 섹션 · 재질을 쓰는 파트 — 이름이 같으면 이어진다", rc == 0 and [cells(b[1])[1:3] for b in o.of("*PART") if b[0] == "my bracket"] == [["2", "3"]] and cells(o.of("*MAT_ELASTIC_TITLE")[0][1])[0] == "3", log)
+    steel = titled(["die", "mold"])
+    steel[steel.index("copper")] = "steel"
+    stops("조각의 재질을 쓰는데 새 판에는 그 이름이 없다", lambda o: bracket(2, 3), ["*PART (left)", "재질 3(copper)", "(steel)"], new=steel)
+    stops("조각의 곡선을 쓰는데 새 판에는 없다", lambda o: ["*LOAD_NODE_SET", c10(50, 3, 7, 1.0)], ["*LOAD_NODE_SET (left)", "곡선 7(amp)"], old=titled(["die"], extra=amp()), new=titled(["die"]))
+    stops("이름이 다른 곡선에 조용히 붙지 않는다", lambda o: ["*LOAD_NODE_SET", c10(50, 3, 7, 1.0)], ["곡선 7(amp)", "k of T"], old=titled(["die"], extra=amp()), new=titled(["die"], extra=amp("k of T", 400)))
+    rc, log, o, rep, d = second_edition(lambda o: ["*LOAD_NODE_SET", c10(50, 3, 7, 1.0)], old=titled(["die"], extra=amp()), new=titled(["die"], extra=amp("amp", 5)))
+    check("이름이 같은 곡선 — 번호는 그대로, 값은 새 판", rc == 0 and [cells(b[1])[0] for b in o.of("*DEFINE_CURVE_TITLE")] == ["7"] and o.of("*DEFINE_CURVE_TITLE")[0][3].split() == ["1", "5"], log)
+    def hot():
+        L = titled(["die"], extra=["*HOURGLASS", c10(5, 4, 0.05), "*MAT_THERMAL_ISOTROPIC", c10(6, "8.9e-9"), c10("3.8e8", "400.")])
+        L[L.index("die") + 1] = c10(1, 1, 1, 0, 5, 0, 0, 6)
+        return L
+    rc, log, o, rep, d = second_edition(lambda o: bracket(1, 1, 0, 5, 0, 0, 6), old=hot())
+    check("모래시계 · 열 재질은 이름이 없어 이을 수 없다 — 있는 번호를 대고 멈춘다", rc == 1 and "모래시계 5" in log and "열 재질 6" in log and "38000000" not in log, log)
+
+    # 2. 파트마다 따로 적은 줄 · 카드 — 새로 생긴 파트에도 한 번씩
+    base = deck(contact=False)
+    i = base.index("*INITIAL_VELOCITY_GENERATION")
+    del base[i:i + 3]
+    vel = lambda p, v=-1000.0: [c10(p, 2, 0.0, 0.0, 0.0, v), c10(0, 0, 0)]
+    apart = lambda o: ["*INITIAL_VELOCITY_GENERATION"] + vel(41) + ["*INITIAL_VELOCITY_GENERATION"] + vel(42) + [DAMP, c10(41, 0.1), DAMP, c10(42, 0.1), "*SET_PART_GENERAL", c10(95), "%-10s" % "PART" + c10(41), "%-10s" % "PART" + c10(42)]
+    three = titled(["die", "mold", "ball"])
+    rc, log, o, rep, d = second_edition(apart, base=base, new=three)
+    check("카드를 나눠 적은 덱 — rc 0", rc == 0, log)
+    if o:
+        ball = {p["title"]: p["pid"] for p in rep["new_parts"]}["ball"]
+        sets = {int(cells(b[1])[0]): sorted(int(x) for x in cells(b[2]) if x) for b in o.of("*SET_PART_LIST_TITLE")}
+        moving = sorted(p for b in o.of("*INITIAL_VELOCITY_GENERATION") for p in ([int(cells(b[0])[0])] if cells(b[0])[1] == "2" else sets[int(cells(b[0])[0])]))
+        check("초기 속도 — 파트마다 정확히 한 번", moving == sorted([41, 42, ball]), (moving, o.of("*INITIAL_VELOCITY_GENERATION")))
+        check("감쇠 — 파트마다 한 줄", sorted(int(cells(l)[0]) for b in o.of(DAMP) for l in b) == sorted([41, 42, ball]), o.of(DAMP))
+        check("*SET_PART_GENERAL 의 PART 줄에도", sorted(int(x) for b in o.of("*SET_PART_GENERAL") for l in b[1:] for x in cells(l)[1:] if x) == sorted([41, 42, ball]), o.of("*SET_PART_GENERAL"))
+
+    # 3. 파트 하나짜리 조각 — 그 파트를 고른 자리에 새 파트를 조용히 넣지 않고 말한다
+    tie = lambda p, n=90: ["*CONTACT_TIED_SURFACE_TO_SURFACE_ID", "%10d%s" % (n, "die to plate"), c10(p, 1, 3, 3), c10(0.1), c10(1.0, 1.0)]
+    rc, log, o, rep, d = second_edition(lambda o: tie(41), base=base, old=titled(["die"]), new=titled(["die", "ball"]))
+    check("파트 하나짜리 조각의 접촉은 그 파트로 남고, 새 파트가 빠진 자리를 말한다", rc == 0 and cells(o.of("*CONTACT_TIED_SURFACE_TO_SURFACE_ID")[0][1])[:4] == ["41", "1", "3", "3"] and "들어가지 않은 자리" in log and "*CONTACT_TIED_SURFACE_TO_SURFACE_ID" in log.split("들어가지 않은 자리")[1], log)
+    rc, log, o, rep, d = second_edition(lambda o: tie(41), base=base, old=titled(["die"]), new=titled(["body"]))
+    check("파트 하나 → 하나면 이름이 달라도 같은 자리의 파트다", rc == 0 and rep["new_parts"][0]["pid"] == 41 and o.of("*PART")[-1][0] == "body", log)
+
+    # 4. 이름이 겹치는 파트의 수가 달라졌는데 값이 다른 줄이 있다 — 고르지 않고 멈춘다
+    twin = lambda n: titled(["ball"] * n)
+    split = lambda o: ["*INITIAL_VELOCITY_GENERATION"] + vel(41) + vel(42, -500.0)
+    stops("이름이 겹치는 파트 2 → 3, 속도가 다르다", split, ["*INITIAL_VELOCITY_GENERATION (left)", "수가 달라졌는데"], base=base, old=twin(2), new=twin(3))
+    stops("이름이 겹치는 파트 2 → 1", split, "*INITIAL_VELOCITY_GENERATION (left)", base=base, old=twin(2), new=twin(1))
+    rc, log, o, rep, d = second_edition(split, base=base, old=twin(2))
+    check("수가 같으면 번호 순서대로 잇는다", rc == 0 and [cells(l)[0] for l in o.of("*INITIAL_VELOCITY_GENERATION")[0][::2]] == ["41", "42"], log)
+
+    # 5. 넣은 뒤에 돌려진 조각 — 상자가 그대로여도 알아본다
+    def spun(L):                                          # 조각의 절점을 (6, 4) 둘레로 반 바퀴
+        out, on = [], False
+        for l in L:
+            on = "(시작)" in l or (on and "(끝)" not in l)
+            if on and len(l) == 56 and l[:8].strip().isdigit():
+                p = [float(l[8 + 16 * k:24 + 16 * k]) for k in range(3)]
+                l = nline(int(l[:8]), (12 - p[0], 8 - p[1], p[2]))
+            out.append(l)
+        return out
+    stops("반 바퀴 돌려진 조각 — 지난번 자리를 쓰지 않는다", None, ["돌려졌거나", "angle: 0"], edit=spun)
+    stops("align 만 적어도 각도를 묻는다", None, ["돌려졌거나", "angle"], edit=spun, align="bottom")
+    rc, log, o, rep, d = second_edition(None, edit=spun, align="bottom", angle=180)
+    check("자리와 각도를 함께 적으면 간다", rc == 0, log)
+    rc, log, o, rep, d = run({"phone.k": deck(), "part.k": titled(["die"])}, axis="[1, 0, 0]", angle=90)
+    rc, log, o, rep, d = run({"phone.k": o.raw.splitlines(), "part_r2.k": titled(["die"])}, drop=("target_pid", "at"), target_fragment="part.k", fragment="part_r2.k", angle=90)
+    check("angle 만 적으면 지난번 축 둘레다 — 그렇게 말한다", rc == 0 and rep["placement"]["axis"] == [1, 0, 0] and "축 (1, 0, 0)" in log, log)
+
+    # 6. 이름에 빈칸이 있는 파트 이력
+    rc, log, o, rep, d = run({"phone.k": deck(["*DATABASE_HISTORY_PART_ID", c10(1) + "base plate", c10(40) + "holder top"]), "part.k": titled(["die", "mold"])})
+    check("*DATABASE_HISTORY_PART_ID — 이름의 낱말을 번호로 읽지 않는다", rc == 0 and o.of("*DATABASE_HISTORY_PART_ID") == [[c10(1) + "base plate", c10(41) + "holder top", c10(42) + "holder top"]], (o and o.of("*DATABASE_HISTORY_PART_ID"), log))
+
+    # 7. 표시 줄 사이에 사람이 넣은 카드 — 함께 지우지 않고 멈춘다
+    def between(cards):
+        def e(L):
+            k = [i for i, l in enumerate(L) if l == "*SET_SEGMENT_TITLE"][0]
+            return L[:k] + cards + L[k:]
+        return e
+    stops("표시 줄 사이에 넣은 접촉", None, ["*CONTACT_TIED_SURFACE_TO_SURFACE_ID", "표시 줄 사이", "아래로 옮기고"], edit=between(tie(41)))
+    stops("표시 줄 사이에 넣은 파트", None, ["*PART", "표시 줄 사이"], edit=between(bracket(1, 1)))
+
+    # 8. 넣은 뒤 요소의 파트를 바꾼 덱 — 거절 글이 시키는 길이 정말 된다
+    move = lambda L: [l.replace(i8(103, 42), i8(103, 1), 1) if l.startswith(i8(103, 42)) else l for l in L]
+    stops("요소의 파트를 바꾼 덱", None, ["요소의 파트를 바꾼", "target_pids"], edit=move)
+    rc, log, o, rep, d = run({"phone.k": move(run({"phone.k": deck(), "part.k": titled(["die", "mold"])})[2].raw.splitlines()), "part_r2.k": titled(["die", "mold"])}, drop=("target_pid",), target_pids="[41, 42]", fragment="part_r2.k", pid_refs="warn")
+    check("target_pids 로 고른 파트만 비우면 간다 — 파트를 바꾼 요소는 남는다", rc == 0 and ("*ELEMENT_SOLID", 103) in o.elems and len(rep["new_parts"]) == 2, log)
+
+    # 9. 판을 거듭해도 옮긴 기록이 덱에 쌓이지 않는다
+    rc, log, o, rep, d = run({"phone.k": deck(), "part.k": titled(["die", "mold"])})
+    for n in range(3):
+        rc, log, o, rep, d = run({"phone.k": o.raw.splitlines(), "part.k": titled(["die", "mold"])}, drop=("target_pid", "at"), target_fragment="part.k")
+    check("같은 판으로 세 번 — 번호 · 파트 수 · 표시 줄이 그대로", rc == 0 and [p["pid"] for p in rep["new_parts"]] == [41, 42] and o.raw.count("place_fragment-record") == 1 and "KOOREMAPPER-PIDREF" not in o.raw and len(o.nodes) == 28, (log, o and o.raw[:600]))
+
+
 if __name__ == "__main__":
     if len(sys.argv) < 2:
         sys.exit(__doc__)
     BIN = os.path.abspath(sys.argv[1])
     ROOT = tempfile.mkdtemp(prefix="place_fragment_")
     try:
-        for part in (part_a, part_b, part_c, part_d, part_e, part_f, part_g, part_h, part_i, part_j, part_k, part_l):
+        for part in (part_a, part_b, part_c, part_d, part_e, part_f, part_g, part_h, part_i, part_j, part_k, part_l, part_m):
             part()
     finally:
         shutil.rmtree(ROOT, ignore_errors=True)

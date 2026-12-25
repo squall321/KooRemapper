@@ -202,7 +202,8 @@ std::string untitled(std::string kw) {
 
 bool skipped(const std::string& kw) { return kw == "*KEYWORD" || isKeywordCardName(kw) || kw == "*TITLE" || kw == "*COMMENT"; }
 
-// 받는 키워드인가. 아니면 왜(빈 글 = 받는다)
+}  // namespace
+
 std::string refusal(const std::string& kw) {
     static const std::set<std::string> known = {
         "*NODE", "*PART", "*SECTION_SOLID", "*SECTION_SHELL", "*HOURGLASS", "*DEFINE_CURVE", "*DEFINE_FUNCTION",
@@ -220,8 +221,6 @@ std::string refusal(const std::string& kw) {
         if (kw.rfind(p, 0) == 0) return "해석 설정 · 하중 카드는 덱이 정한다 — 부품 앱에서 「부품만(part only)」 으로 내보낸 조각을 준다";
     return "번호와 단위의 뜻을 확인하지 않은 카드라 넣지 않는다";
 }
-
-}  // namespace
 
 // ── 읽기 ─────────────────────────────────────────────────────────────────────
 struct Fragment::Reader {
@@ -677,7 +676,7 @@ bool Fragment::place(const Placement& p, int deckFw, std::vector<std::string>& o
         if (p.turn && !b.noTurn.empty()) { why = where + b.noTurn + ". 돌려서 넣을 수 없다(angle 을 빼거나 앱에서 돌린 조각을 준다)"; return false; }
         if (move && !b.noMove.empty()) { why = where + b.noMove + ". 자리를 옮기면 그 점이 함께 가지 않는다(AOPT 2 의 벡터로 적은 조각을 준다)"; return false; }
         if (p.convert && !b.noUnits.empty()) { why = where + b.noUnits + ". 단위를 바꿔 넣을 수 없다(앱에서 덱과 같은 단위로 내보낸 조각을 준다)"; return false; }
-        if (p.shift[kCurve] && !b.noCurveShift.empty()) { why = where + b.noCurveShift + ". 곡선 번호가 덱과 겹쳐 밀어야 하는데 이 카드는 함께 밀 수 없다(앱에서 곡선 번호를 바꿔 내보낸다)"; return false; }
+        if ((p.shift[kCurve] || !p.keep[kCurve].empty()) && !b.noCurveShift.empty()) { why = where + b.noCurveShift + ". 곡선 번호가 덱과 겹쳐 밀어야 하는데 이 카드는 함께 밀 수 없다(앱에서 곡선 번호를 바꿔 내보낸다)"; return false; }
         const int fw = b.fw >= 20 ? 20 : deckFw;                        // 넓은 꼴의 조각은 그 키워드만 넓게 둔다(`+`)
         if (b.kw == "*DEFINE_FUNCTION" && fw >= 20) { why = where + "LONG 덱에는 넣지 않는다(번호 칸의 폭을 확인하지 못했다)"; return false; }
         out.push_back(b.fw >= 20 && deckFw < 20 ? b.kw + "+" : b.kw);

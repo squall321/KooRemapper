@@ -1,3 +1,4 @@
+// 읽는 곳이 둘이다 — OpenRadioss 내보내기와 parser/CardIds.cpp(place_fragment 가 조각 밖의 카드가 쓰는 번호를 찾는다)
 // OpenRadioss 에 남기는 카드가 다른 카드를 가리키는 칸 — 가리키는 것이 낸 파일에 없으면 그 벌(또는 카드)을 뺀다. 그대로면 말없이 모델 전체에 걸리거나(속도 · 벽)
 // 사라지거나(강제 운동 · 절점 강체 · 스프링 방향) starter 가 멈춘다(모두 잼 — 2026-12-23).
 // {키워드(_TITLE · _ID 뗌 · 끝 '*' 는 머리 맞춤), 벌의 몇째 줄, 칸, 갈래, 벌의 줄 수(0 = 블록이 한 장)}. *BOUNDARY_SPC_ · _PRESCRIBED_MOTION_ 과 idPerCard 의 벌은 cardsWithId 가,
