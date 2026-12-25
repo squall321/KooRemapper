@@ -67,6 +67,7 @@ set(PARSER_SOURCES
     src/parser/MaterialIds.cpp
     src/parser/PartCards.cpp
     src/parser/FragmentCards.cpp
+    src/parser/FoamReference.cpp
     src/parser/KFileReader.cpp
     src/parser/MidNodeOrder.cpp
     src/parser/KFileWriter.cpp

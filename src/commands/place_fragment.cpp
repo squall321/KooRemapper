@@ -525,7 +525,7 @@ int runPlaceFragment(const std::string& yamlFile, ConsoleOutput& console, bool s
         }
         ModelAssembler ma;
         const bool ok = ma.processPlacedReferences(work, refs, c.pidRefs, addedBlocks, headerBlock, refLines);
-        for (const auto& l : refLines) console.info(l);
+        if (ok) for (const auto& l : refLines) console.info(l);   // 거절하면 아무것도 치우지 않았다 — 아래 목록만 낸다
         if (!ok) {
             std::istringstream hs(headerBlock);
             for (std::string l; std::getline(hs, l);) console.println(l);
@@ -586,7 +586,7 @@ int runPlaceFragment(const std::string& yamlFile, ConsoleOutput& console, bool s
         const bool wantThin = frag.layered(false) || thin3, wantThick = frag.layered(true) || thick4;   // 이미 켠 쪽을 끄라고 권하지 않는다
         if ((frag.layered(false) && !thin3) || (frag.layered(true) && !thick4))
             warnings.push_back(std::string("조각에 층 파트(*PART_COMPOSITE") + (frag.layered(true) ? "_TSHELL" : "") + ")가 있는데 덱의 *CONTROL_SHELL LAMSHT 가 " + std::to_string(lamsht) +
-                               " 이다 — 층마다 강성이 크게 다르면 가로 전단이 틀린다. LAMSHT 를 " + (wantThin && wantThick ? "5" : wantThick ? "4" : "3") + " 로 켠다(control 명령)");
+                               " 이다 — 층마다 강성이 크게 다르면 가로 전단이 틀린다. 덱의 *CONTROL_SHELL 둘째 카드 셋째 칸(LAMSHT)을 " + (wantThin && wantThick ? "5" : wantThick ? "4" : "3") + " 로 둔다");
     }
 
     // ── 7. 쓴다 ──────────────────────────────────────────────────────────────

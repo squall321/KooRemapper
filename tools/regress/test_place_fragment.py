@@ -476,6 +476,10 @@ def part_h():
 
     rc, log, o, rep, d = run(files, fragment_extra="warp.k", fragment_units="kg-mm-ms", deck_units="t-mm-s", at="[4, 2, 1]")
     check("돌리지 않아도 두 파일을 함께 넣는다", rc == 0 and rep["fragment_extra"] == "warp.k" and len(o.of("*INITIAL_FOAM_REFERENCE_GEOMETRY")[0]) == 10, log)
+    rows = ["*INITIAL_FOAM_REFERENCE_GEOMETRY"] + [nline(k, (0.0, 0.0, k)) for k in (1, 101, 105, 108)]
+    rc, log, o, rep, d = run({"phone.k": deck(rows), "part.k": solid_frag()})
+    check("덱에 있던 기준 형상 — 비운 파트의 줄만 빠지고 나머지는 바이트 그대로 · 몇 줄인지 말한다", rc == 0 and o.of(rows[0]) == [[rows[1]]] and "줄 3 개를 뺐다" in log, log)
+    refused("그 줄이 인클루드에 있으면 거절하고 펼치라고 말한다", {"phone.k": deck(["*INCLUDE", "ref.k"]), "ref.k": rows, "part.k": solid_frag()}, [rows[0], "flatten_includes"])
     refused("기준 형상이 어느 파일에도 없는 절점을 가리키면 거절", dict(files, **{"warp.k": board(["%8d%16.10g%16.10g%16.10g" % (77, 0, 0, 0)])[1]}), ["warp.k", "77"], **cfg)
     refused("fragment 에 목록을 주면 fragment_extra 를 말한다", files, "fragment_extra", fragment="[part.k, warp.k]", drop=("at",), align="bottom")
     refused("홀로 도는 완화 덱(인클루드 · 해석 설정)은 거절", dict(files, **{"warp.k": ["*KEYWORD", "*INCLUDE", "part.k", "*CONTROL_DYNAMIC_RELAXATION", c10(250), "*END"]}), ["*INCLUDE", "*CONTROL_DYNAMIC_RELAXATION"], **cfg)

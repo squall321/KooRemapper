@@ -1,3 +1,4 @@
+#include "parser/FoamReference.h"   // 기준 형상 카드가 산출의 메시와 맞나
 #include "parser/DeckWriter.h"
 #include "parser/DeckScan.h"      // insertBeforeFirstEnd — 덧붙이는 자리는 첫 *END
 #include "parser/OutputGuard.h"   // 쓸 파일이 읽는 파일을 덮는지(2026-11-07)
@@ -1388,6 +1389,8 @@ int runCnrb2Solid(const std::string& yamlFile, ConsoleOutput& console) {
     std::ostream& out = out_w.stream();
     if (!out_w.ok()) { console.error("Cannot write: " + outPath); return 1; }
     for (const auto& ln : lines) out << ln << "\n";
+    out_w.close();
+    if (const std::string w = KooRemapper::foamref::check("cnrb2solid", modelOrig, outPath); !w.empty()) console.warning(w);
     console.println("[cnrb2solid] Done   -> " + outPath);
     return 0;
 }

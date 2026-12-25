@@ -76,7 +76,7 @@ def to_long(text):
         if is_title_row(kw, nline):
             out.append(line.strip())
             continue
-        if kw.startswith("*NODE"):
+        if kw.startswith("*NODE") or kw == "*INITIAL_FOAM_REFERENCE_GEOMETRY":   # 기준 형상 줄은 절점 줄과 같은 칸이다
             cells = [line[0:8], line[8:24], line[24:40], line[40:56]] + chunks(line[56:], 8)
             if len(line.rstrip()) < 56 or any(c.strip() and num(c.strip()) is None for c in cells) or not cells[0].strip():
                 cells = line.split()                  # 칸이 어긋난 줄(예제 덱) — 낱말로
@@ -144,7 +144,7 @@ def values(text, strict=False, inherit=8):
             continue
         rw = 20 if w == 20 else 16
         cw = 20 if w == 20 else 10
-        if name.startswith("*NODE"):
+        if name.startswith("*NODE") or name == "*INITIAL_FOAM_REFERENCE_GEOMETRY":
             cells = [line[0:w], line[w:w + rw], line[w + rw:w + 2 * rw], line[w + 2 * rw:w + 3 * rw]] + chunks(line[w + 3 * rw:], w)
         elif name.startswith("*ELEMENT_"):
             cells = chunks(line, w)

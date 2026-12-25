@@ -2,6 +2,7 @@
 #include "parser/OutputGuard.h"   // 쓸 파일이 읽는 파일을 덮는지(2026-11-07)
 #include "parser/DeckScan.h"      // 덧붙이는 자리 — 주 덱의 첫 *END(insertBeforeFirstEnd)
 #include "parser/DeckWriter.h"
+#include "parser/FoamReference.h"   // 기준 형상 카드가 산출의 메시와 맞나
 #include "parser/IncludeScan.h"   // emptyMeshWhy — 빈 메시를 거절하는 까닭 글
 #include "parser/IncludeClosure.h" // 인클루드 절점을 옮겨야 하는지(B3)
 #include "parser/CardFields.h"    // flagInt — SOLN 칸
@@ -410,6 +411,7 @@ int runSqueeze(const std::string& meshFile, const std::string& configFile,
         return 1;
     }
     console.success("Compressed mesh written");
+    if (const std::string w = KooRemapper::foamref::check("squeeze", meshFile, meshOutputFile); !w.empty()) console.warning(w);
 
     // Write dynain: stress mode or strain mode
     std::string dynainFile = outputPrefix + ".dynain";

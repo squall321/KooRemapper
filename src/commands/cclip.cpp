@@ -9,6 +9,7 @@
 #include "parser/MaterialIds.h"   // 재질 번호 공용 훑기(열 재질 · 덧붙임 카드 · 쌓인 묶음 — 2026-11-08)
 #include "parser/ElementCardLayout.h"   // deckFieldWidth — 칸 폭 정본
 #include "parser/IncludeClosure.h"   // 충돌 코퍼스 — 인클루드 닫힘(정본)
+#include "parser/FoamReference.h"   // 기준 형상 카드가 산출의 메시와 맞나
 #include "parser/DeckWriter.h"
 #include "cli/ConsoleOutput.h"
 #include "util/MidNodeOrder.h"   // 옛 차례 10 절점 사면체 경고
@@ -1845,6 +1846,7 @@ int runCclip(const std::string& yamlFile, ConsoleOutput& console) {
     std::ostream& of = of_w.stream();
     for (const auto& l : lines) of << l << "\n";
     of_w.close();
+    if (const std::string w = KooRemapper::foamref::check("cclip", modelOrig, outPath); !w.empty()) console.warning(w);
     {   // 새 형상 경고(A4) — 이 실행이 낸 클립 절점 수
         const long long made = nextNid - nextNid0;
         const std::string w = KooRemapper::newnoderefs::newGeometryWarning("cclip", made > 0 ? (size_t)made : 0, a4Refs);

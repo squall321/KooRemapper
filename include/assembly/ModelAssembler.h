@@ -644,6 +644,11 @@ private:
     std::string bornOp_;                       // 지금 절점을 짓는 op 이름(글의 말머리)
     // weights — 부모마다 보간 가중(결정 B4 — 부모 안 보간 · parents 와 같은 차례 · 비면 고르게). 겹친 부모(퇴화 요소)는 가중을 더해 하나로
     void noteBorn(int id, std::vector<int> parents, std::vector<double> weights = {});
+    // 기준 형상 카드(parser/FoamReference.h · 2026-12-25) — 줄이 있는 덩어리가 강체로 움직였으면 줄도 옮기고 새 절점은 부모로 보간한다. 이 실행이 지은
+    //   절점의 부모를 쓰기까지 모아 둔다(옮긴 뒤의 부모 줄로 보간해야 차례와 상관없이 맞는다)
+    std::vector<newnoderefs::Born> foamBorn_;
+    bool hasFoamReference() const;             // 주 덱 · 인클루드에 그 카드가 있나
+    void followFoamReference();
     void applyNewNodeRefs();                   // noteOpFinished · writeOutput 이 부른다(넓힌 뒤 born_ 을 비운다 — 두 번 넣지 않는다)
     // ★Q1(12-20) — 새 절점마다 부모 꼴을 담는 덱 겉면(파트마다 한 번만 나온 면 · 셸은 그 요소)의 꼭짓점을 붙인다(세트 절점만으로 이룬 겉면 위인지)
     //   lumpParts 에 안쪽 꼭짓점이 있는 파트의 꼭짓점을 담는다(덩어리 세트 — 사용자 결정 G2)

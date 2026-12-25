@@ -793,7 +793,7 @@ DeadLines deadLines(const std::vector<std::string>& lines, int deckFw, const std
         "*DATABASE_RCFORC_MOMENT", "*DATABASE_TRACER", "*DEFINE_BOX_NODES_ADAPTIVE", "*DEFINE_BOX_SPH",
         "*DEFINE_CPM_VENT", "*DEFINE_DEATH_TIMES", "*DEFINE_DE_INJECTION", "*DEFINE_FORMING_BLANKMESH", "*DEFINE_PARTICLE_BLAST", "*DEFINE_SPH_",
         "*ELEMENT_BEARING", "*ELEMENT_GENERALIZED_", "*ELEMENT_LANCING", "*ELEMENT_SPH", "*FREQUENCY_DOMAIN_", "*INITIAL_CONTACT_WEAR",
-        "*INITIAL_FOAM_REFERENCE_GEOMETRY", "*INITIAL_HYDROSTATIC_ALE", "*INITIAL_IMPULSE_MINE", "*INITIAL_PWP_NODAL_DATA",
+        "*INITIAL_HYDROSTATIC_ALE", "*INITIAL_IMPULSE_MINE", "*INITIAL_PWP_NODAL_DATA",
         "*INTERFACE_COMPONENT", "*INTERFACE_LINKING_DISCRETE_NODE_NODE", "*INTERFACE_LINKING_NODE_NODE",
         "*LOAD_BLAST_CLEARING", "*LOAD_BLAST_ENHANCED", "*LOAD_BODY_GENERALIZED", "*LOAD_HEAT_CONTROLLER", "*LOAD_MOVING_PRESSURE",
         "*LOAD_SEGMENT_SET_ANGLE", "*LOAD_STEADY_STATE_ROLLING", "*LOAD_THERMAL_RSW", "*NODE_REFERENCE",
@@ -801,7 +801,7 @@ DeadLines deadLines(const std::vector<std::string>& lines, int deckFw, const std
     for (const auto& b : cardcut::blocks(lines)) {
         if (std::none_of(std::begin(kOutside), std::end(kOutside), [&](const char* k) { return starts(b.kw, k); })) continue;
         const int ifw = keywordFieldWidth(lines[b.kwLine], deckFw);
-        const bool eightWide = starts(b.kw, "*ELEMENT_") || starts(b.kw, "*NODE_") || starts(b.kw, "*INITIAL_FOAM_");   // 정수 칸이 8 인 표
+        const bool eightWide = starts(b.kw, "*ELEMENT_") || starts(b.kw, "*NODE_");   // 정수 칸이 8 인 표
         for (size_t li : b.data) {
             const Cut c = cut(lines[li], eightWide ? ifw : ifw >= 20 ? 20 : 10);
             int v = 0;

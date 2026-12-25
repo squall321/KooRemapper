@@ -15,6 +15,7 @@ keywords are kept in a `rawLines_` buffer for verbatim emit.
 | [ElemRefScan.cpp](../../src/parser/ElemRefScan.cpp) | cards pointing at removed elements (canonical IdRefs, per element family, main deck + includes) — tetremesh warn · meshfix / refine refuse |
 | [PartCards.cpp](../../src/parser/PartCards.cpp) | walks `*PART` / `*PART_COMPOSITE…`, material densities, layer stacks, per-part box and mass (shell thickness and NLOC counted) — modelmeta · place_fragment |
 | [FragmentCards.cpp](../../src/parser/FragmentCards.cpp) | closed list of cards an app fragment may hold; one text schema per card row (id category · reference · unit dimension · point / vector / tensor) drives renumber, unit conversion and rotation — [[commands/place_fragment#place_fragment — part-app fragment into a part's place (§55)]] |
+| [FoamReference.cpp](../../src/parser/FoamReference.cpp) | keeps `*INITIAL_FOAM_REFERENCE_GEOMETRY` in step with the mesh: rigid moves carry the rows, new nodes get interpolated rows, anything else is counted and warned (manual §55.7) |
 
 ## Tokenization
 

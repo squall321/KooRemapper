@@ -41,6 +41,7 @@
 #include "util/Validator.h"
 #include "util/MidNodeOrder.h"         // 10 절점 사면체의 중간절점 차례 경고(info · modelmeta 와 같은 글)
 #include "util/SolidWinding.h"         // replace 의 거울 — 절점 차례 바꿈
+#include "parser/FoamReference.h"       // 기준 형상 카드를 메시와 맞춘다
 #include "util/ContactKeywords.h"
 #include "util/YamlComment.h"          // yamlResolvePath — YAML 안 상대 경로 공통 규칙
 #include "util/RelPath.h"              // relpathOf — 주 덱 폴더 기준 상대 경로(이월 적용과 같은 셈)
@@ -3504,7 +3505,7 @@ const char* const kMaybeSkipKws[] = {
     "*DEFINE_CURVE", "*DEFINE_TABLE", "*DEFINE_COORDINATE", "*DEFINE_VECTOR",
     "*CONTROL", "*DATABASE_BINARY", "*DATABASE_EXTENT", "*KEYWORD", "*END",
     "*TITLE", "*INCLUDE", "*PARAMETER", "*COMMENT", "*INITIAL_STRESS",
-    "*INITIAL_STRAIN", "*SET_", "*CONTACT",
+    "*INITIAL_STRAIN", "*INITIAL_FOAM", "*SET_", "*CONTACT",
 };
 
 
@@ -4720,6 +4721,16 @@ bool ModelAssembler::processPlacedReferences(std::vector<std::string>& lines, co
                 f.text = sub.rawLines_[x.line];
                 elems.push_back(f);
             }
+            for (const auto& x : foamref::rows(sub.rawLines_, deckFw).rows) {   // 기준 형상 — 첫 줄 하나로 말한다
+                if (!r.deadNodes.count(x.nid)) continue;
+                PidRefFinding f;
+                f.axis = "NODE";
+                f.keyword = "*INITIAL_FOAM_REFERENCE_GEOMETRY";
+                f.line = static_cast<int>(x.line) + 1;
+                f.text = sub.rawLines_[x.line];
+                elems.push_back(f);
+                break;
+            }
             sub.scanDeadReferences("place_fragment", r.deadPids, {}, r.deadNodes, r.newPids, skip, std::move(elems));
             for (auto f : sub.pidRefFindings_) {
                 if (f.grade == "maybe") continue;
@@ -5102,6 +5113,17 @@ void ModelAssembler::cleanupDeadNodeRefs(const std::set<int>& deadNodes,
     if (!subst.empty()) {
         for (const auto& h : noderefs::deadLines(rawLines_, deckFwAux, dead, false).hits) moveLine(h);
     }
+
+    // ── 0-1. 기준 형상(`*INITIAL_FOAM_REFERENCE_GEOMETRY`) — 절점이 없어진 줄은 같은 자리의 새 절점으로 옮기고, 없으면 뺀다(요소가 함께 없어졌다) ──
+    size_t foamDropped = 0;
+    for (const auto& r : foamref::rows(rawLines_, deckFwAux).rows) {
+        if (!dead(r.nid) || pidRefRewrites_.count(r.line)) continue;
+        const auto to = subst.find(r.nid);
+        if (to == subst.end()) { pidRefRewrites_[r.line] = {}; ++foamDropped; }
+        else { pidRefRewrites_[r.line] = {foamref::rowLine(to->second, r.x, r.width)}; ++movedValues; }
+        handled.insert(r.line);
+    }
+    if (foamDropped) infoMessages.push_back("  [WARN] 없어진 절점의 기준 형상(*INITIAL_FOAM_REFERENCE_GEOMETRY) 줄 " + std::to_string(foamDropped) + " 개를 뺐다");
 
     // ── 0-2. 정본 표와 이름이 다른 변종 · 조인트 · 표 ④ 밖의 점용접 · 보 · 이산 · 안전띠 — 읽기는 정본(`noderefs::findLoose`)이다 ─────────
     //   줄을 지우지 않는다. 칸 자리를 아는 카드는 옮길 수 있으면 번호만 옮기고, 나머지는 사람이 볼 항목으로 남긴다(strict 에서 rc 1). 한 칸 카드의
@@ -7820,6 +7842,7 @@ void ModelAssembler::applyNewNodeRefs() {
     if (anySet) attachParentFaces(born_, lumpParts);
     const std::string op0 = born_.front().op.empty() ? std::string("새 절점") : born_.front().op;
     const auto res = newnoderefs::expand(src, deckFieldWidth(rawLines_), born_, [&](int id) { return removedNodeIds_.count(id) == 0; }, &lumpParts);
+    if (hasFoamReference()) foamBorn_.insert(foamBorn_.end(), born_.begin(), born_.end());
     born_.clear();   // 한 번만(쓰기를 다시 불러도 두 번 넣지 않는다)
     // 뒤 자리부터 넣어 앞 자리의 번호가 밀리지 않게
     std::vector<const newnoderefs::Insert*> order;
@@ -7853,6 +7876,27 @@ void ModelAssembler::applyNewNodeRefs() {
     for (int sid : res.opaqueSids)
         if (opaqueWarned_.insert(sid).second) fresh.push_back(sid);
     if (const std::string w = newnoderefs::opaqueWarning(op0, fresh); !w.empty()) infoMessages.push_back(w);
+}
+
+bool ModelAssembler::hasFoamReference() const {
+    auto in = [](const std::vector<std::string>& L) {
+        return std::any_of(L.begin(), L.end(), [](const std::string& l) {
+            return deckscan::isKeywordLine(l) && foamref::isCard(deckscan::kwBare(deckscan::keywordToken(l)));
+        });
+    };
+    return in(rawLines_) || std::any_of(incl_.files.begin(), incl_.files.end(), [&](const include_closure::File& f) { return in(f.lines); });
+}
+
+void ModelAssembler::followFoamReference() {
+    const int fw = deckFieldWidth(rawLines_);
+    const size_t moved = foamref::moveWithMesh(rawLines_, fw, baseMesh_,
+        [&](int n, Vector3D& p) { const Node* b = baseMesh_.getNode(n); if (b) p = b->position; return b != nullptr; },
+        [&](int n, Vector3D& p) { return deckNodePos(n, p); });
+    if (moved) infoMessages.push_back("  기준 형상(*INITIAL_FOAM_REFERENCE_GEOMETRY) 줄 " + std::to_string(moved) + " 개를 메시와 같은 이동 · 회전으로 옮겼다");
+    Vector3D p;
+    const size_t added = foamref::addForBorn(rawLines_, fw, foamBorn_, [&](int n) { return !removedNodeIds_.count(n) && deckNodePos(n, p); });
+    if (added) infoMessages.push_back("  기준 형상(*INITIAL_FOAM_REFERENCE_GEOMETRY) 줄 " + std::to_string(added) + " 개를 더했다 — 새 절점의 부모 자리로 보간했다");
+    foamBorn_.clear();
 }
 
 bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
@@ -7899,6 +7943,11 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
     //   noteOpFinished 가 이미 넣었다) — rawLines_ · 덧붙인 블록에 줄을 넣는다(아래 색인들이 그 뒤에 지어진다)
     applyNewNodeRefs();
     applyRefineSegments();
+    foamref::Snapshot foamBefore;   // 기준 형상 카드가 있을 때만 — 쓴 뒤 다시 읽어 견준다(제자리 쓰기라 입력은 지금 읽는다)
+    if (hasFoamReference()) {
+        foamBefore = foamref::read(baseModelPath_);
+        followFoamReference();
+    }
     warnRefineResult();   // 쪼갠 뒤 남은 매달린 절점 · 재질축 · 나눈 세그먼트(refine 이 있을 때만)
 
     // Get dynain basename for *INCLUDE
@@ -9238,6 +9287,7 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
             return false;
         }
     }
+    if (const std::string w = foamref::changes(opLabel_.empty() ? "assemble" : opLabel_, foamBefore, outputFile); !w.empty()) infoMessages.push_back("  [WARN] " + w);
 
     // Write accumulated dynain (separate file only if not embedded)
     if (!accumulatedResults_.empty() && !dynainEmbed_) {

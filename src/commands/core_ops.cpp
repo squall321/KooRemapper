@@ -1,5 +1,6 @@
 #include "validation/ReferenceIntegrity.h"
 #include "assembly/ModelAssembler.h"
+#include "parser/FoamReference.h"   // 기준 형상 카드가 산출의 메시와 맞나
 #include "parser/DeckWriter.h"
 #include "core_ops.h"
 #include "util/YamlComment.h"
@@ -663,6 +664,7 @@ int runMapping(const std::string& bentFile, const std::string& flatFile,
         console.error("Failed to write output: " + writer.getErrorMessage());
         return 1;
     }
+    if (const std::string w = foamref::check("map", flatFile, outputFile); !w.empty()) console.warning(w);
     if (!segments.reversed.empty()) console.info(segments.reversed);
     if (!segments.warning.empty()) console.warning(segments.warning);
     console.success("Output written successfully");
@@ -861,6 +863,7 @@ int runShellMapping(const std::string& bentShellFile, const std::string& flatFil
         console.error("Failed to write output: " + writer.getErrorMessage());
         return 1;
     }
+    if (const std::string w = foamref::check("shellmap", flatFile, outputFile); !w.empty()) console.warning(w);
     console.success("Output written successfully");
 
     timer.stop();
@@ -1223,6 +1226,7 @@ int runUnfold(const std::string& bentFile, const std::string& outputFile,
         console.error("Failed to write output: " + writer.getErrorMessage());
         return 1;
     }
+    if (const std::string w = foamref::check("unfold", bentFile, outputFile); !w.empty()) console.warning(w);
     console.success("Output written successfully");
 
     timer.stop();

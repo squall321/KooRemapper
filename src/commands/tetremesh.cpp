@@ -10,6 +10,7 @@
 #include "core/Mesh.h"
 #include "parser/KFileReader.h"
 #include "parser/KFileWriter.h"
+#include "parser/FoamReference.h"   // 기준 형상 카드가 산출의 메시와 맞나
 #include "parser/NewNodeRefs.h"   // 새 형상 경고(사용자 결정 A4)
 #include "remesh/PatchExtractor.h"
 #include "remesh/RemeshOrchestrator.h"
@@ -680,6 +681,7 @@ int runTetRemesh(const std::string& configPath,
                             (solid ? "(메시에 없어 사면체로 다시 나누지도 않았다)" : "(원본 덱에서 옮겨 붙인다)"));
         }
         console.success("Output written");
+        if (const std::string w = KooRemapper::foamref::check("tetremesh", modelOrig, cfg.output); !w.empty()) console.warning(w);
         // 새 절점 가운데 나눔 절점(LocalImprove — 부모가 모서리 두 끝)은 A3-2, 그 밖(TetGen 의 새 형상 절점)은 A4. 원본 카드는 리더가 읽은 덱(펼쳤으면
         //   펼친 덱 — H3 와 같다)에서 센다
         const size_t splitMade = summary.splitNodes.size();
