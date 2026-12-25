@@ -978,7 +978,7 @@ def part_l(b):
         ("*DAMPING_PART_STIFFNESS_SET", S, lambda i: [fields(i, "0.1")]),
         ("*DAMPING_PART_STRUCTURAL", P, lambda i: [fields(i, "0.1")]),
         ("*DAMPING_FREQUENCY_RANGE", S, lambda i: [fields("0.1", 1, 5, i)]),
-        ("*DAMPING_FREQUENCY_RANGE_DEFORM", S, lambda i: [fields("0.1", 1, 5, i, 0, 0, 1), fields(0, 0, 0, 5)]),
+        ("*DAMPING_FREQUENCY_RANGE_DEFORM", S, lambda i: [fields("0.1", 1, 5, i, 0, 0, 0, 1), fields(0, 0, 0, 5)]),   # ICARD2 는 여덟째 칸(Vol_I)
         ("*DAMPING_RELATIVE", S, lambda i: [fields("0.1", 1, 2, i)]),
         ("*DEFORMABLE_TO_RIGID", P, lambda i: [fields(i, 0, "PART")]),
         ("*DEFORMABLE_TO_RIGID", S, lambda i: [fields(i, 0, "PSET")]),
