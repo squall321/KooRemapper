@@ -617,7 +617,9 @@ TEST(CarryoverCards_cardRefs) {
     ASSERT_EQ(refs({"*INITIAL_VELOCITY", "      &set", "       1.0"}), "U0 ");
     ASSERT_EQ(refs({"*INITIAL_VELOCITY_GENERATION", "         5         1", "       0.0", "         6         2", "       0.0", "         7         3", "       0.0"}), "S5 P6@2 N7@4 ");
     ASSERT_EQ(refs({"*RIGIDWALL_PLANAR_FINITE_ID", "         1", "         5", "       0.0", "       0.0", "         2", "         6", "       0.0", "       0.0"}), "N5 N6 ");
-    ASSERT_EQ(refs({"*DAMPING_PART_MASS", "         5         9       1.0         1", "       1.0", "         6         9"}), "P5 P6 ");
+    ASSERT_EQ(refs({"*DAMPING_PART_MASS", "         5         9       1.0         1", "       1.0", "         6         9"}), "P5 P6@2 ");
+    ASSERT_EQ(refs({"*ELEMENT_MASS_PART", "       5     1.0", "       6     1.0"}), "P5 P6@1 ");
+    ASSERT_EQ(refs({"*BOUNDARY_PRESCRIBED_MOTION_RIGID", "         5         9", "       0.0", "         6         3"}), "P5 P6@2 ");
     ASSERT_EQ(refs({"*PART_INERTIA", "a", "         5         1         1", "       0.0       0.0       0.0       1.0         1", "       1.0", "       0.0", "       0.0",
                     "b", "         6         1         1", "       0.0", "       1.0", "       0.0      -2.0"}), "P5s P6@6 ");   // 속도가 모두 0 이면 s · IRCS 1 은 한 줄 길다
     ASSERT_EQ(refs({"*BOUNDARY_SPC_SYMMETRY_PLANE_SET", "         1         5", "       0.1", "         2         6"}), "S5 S6@2 ");
