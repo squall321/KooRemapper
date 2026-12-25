@@ -636,6 +636,8 @@ def part_h(b, d):
             skip = {"*SET_NODE_LIST_TITLE": 2, "*DATABASE_HISTORY_NODE": 0, "*DEFINE_COORDINATE_NODES": 0}.get(k, len(ls) - 1)
             keep = 10 if k in ("*SET_NODE_GENERAL", "*DEFINE_COORDINATE_NODES", "*SET_SEGMENT_GENERAL") else 0
             out[skip:] = [l[:keep] + "".join("%10d" % (n if int(l[i:i + 10]) == n else m) for i in range(keep, len(l), 10)) for l in out[skip:]]
+            if k == "*SET_SEGMENT_GENERAL":   # 파트 1 은 merge 가 비운다 — 그 줄은 아래 H-5 에서 따로 잰다
+                out = [l for l in out if l.split()[0] != "PART"]
         return [k] + out
     ex, cases, o = os.path.join(REPO, "examples"), delete_cases(), os.path.join(d, "x_o.k")
     my = cases[3][2]
@@ -660,6 +662,10 @@ def part_h(b, d):
         check("H-2 %s — 같은 카드가 남는 절점 %d 만 가리키면 rc 0" % (name, live), not over, over[:3])
     src = open(os.path.join(ex, "merge", "three_layer.k")).read()
     rc, out = go("merge", my + ("" if my.endswith("\n") else "\n") + "pid_refs: warn\n", src, card(DN.FAMILIES[6], 10, 1))
+    seg = lambda pid: ["*SET_SEGMENT_GENERAL", "%10d" % 66, "%10s%10d" % ("PART", pid)]
+    got = [go("merge", my, src, seg(p)) for p in (1, 77)]
+    check("H-6 merge — 면을 파트로 고른 세트가 비운 PID 를 적으면 그 줄을 말하고 rc 1 · 다른 파트면 rc 0(2026-12-25 — 전엔 세트가 말없이 비었다)",
+          got[0][0] == 1 and "*SET_SEGMENT_GENERAL (manual)" in got[0][1] and got[1][0] == 0, [(r, x[-300:]) for r, x in got])
     check("H-3 merge pid_refs: warn — 같은 목록 · rc 0", rc == 0 and "*LOAD_NODE_POINT (manual): 지운 노드 10" in out, out[-400:])
     # cnrb2solid — 두 CNRB 가 한 PNODE 를 쓰면 둘 다 바꿀 때는 매달린 것이 아니고, 하나를 건너뛰면 남는 CNRB 가 매달린다
     bs = open(os.path.join(ex, "cnrb2solid", "bolt_simple.k")).read()
