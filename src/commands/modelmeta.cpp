@@ -42,6 +42,7 @@
 #include <cmath>
 #include <cstdio>
 #include <fstream>
+#include <limits>
 #include <map>
 #include <set>
 #include <sstream>
@@ -746,9 +747,12 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
     const auto densities = KooRemapper::part_cards::densities(rawLines);
     // MID 의 밀도 — 리더가 읽은 것, 없으면 재질 카드의 RO 칸. 모르면 0 이고 까닭을 적는다
     auto rhoOf = [&](int mid, std::string& why) {
-        const auto m = mesh.getMaterials().find(mid);
-        if (m != mesh.getMaterials().end() && m->second.density > 0) return m->second.density;
         const auto d = densities.find(mid);
+        const auto m = mesh.getMaterials().find(mid);
+        if (mid <= 0) { why = " 번호를 읽지 못했다"; return 0.0; }
+        // RO 가 `7.85-9`(E 없는 지수) 꼴이면 리더의 값은 앞토막(7.85)이다 — 카드에서 읽은 값을 쓴다
+        const bool head = d != densities.end() && d->second.shortExponent;
+        if (!head && m != mesh.getMaterials().end() && m->second.density > 0) return m->second.density;
         if (d != densities.end() && d->second.rho > 0) return d->second.rho;
         why = "(MID " + std::to_string(mid) + ")" + (d != densities.end() && !d->second.why.empty() ? " — " + d->second.why : std::string());
         return 0.0;
@@ -769,11 +773,14 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
 
     // 요소가 제 두께를 가진 셸(섹션 T1 보다 앞선다) — EID → 두께(NaN = 못 읽음 · 0 = 섹션 T1 이 필요한데 없다 · COMPOSITE 는 아래 층마다). 예전엔
     // 보지 않아 셸 질량을 섹션 T1 하나로 셌다(말뭉치 덱에서 2.5 배까지 틀림 — 2026-12-22)
-    auto sectionT = [&](int pid) {
+    const auto shellSecs = KooRemapper::part_cards::shellSections(rawLines);
+    auto sectionT = [&](int pid) {   // 질량에 쓰는 섹션 두께 — 네 모서리(T1 ~ T4)의 평균. 모서리가 다 같으면 T1 그 값이다
         auto p = mesh.getParts().find(pid);
         if (p == mesh.getParts().end()) return 0.0;
         auto s = mesh.shellSections.find(p->second.sectionId);
-        return s == mesh.shellSections.end() ? 0.0 : s->second.thickness;
+        if (s == mesh.shellSections.end()) return 0.0;
+        const auto c = shellSecs.find(p->second.sectionId);
+        return c != shellSecs.end() && c->second.tapered ? c->second.t : s->second.thickness;
     };
     const std::map<int, double> elemT = KooRemapper::shellElementThickness(rawLines, mesh);
     // COMPOSITE 셸(*ELEMENT_SHELL_COMPOSITE · _LONG)의 층 카드 — 층 두께 · 층 MID 가 섹션 두께 · 파트 MID 를 덮는다(Vol_I)
@@ -964,6 +971,7 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
             for (const auto& ply : lay->second.plies) {
                 std::string why;
                 const double r = rhoOf(ply.mid, why);
+                if (ply.thick == 0.0) continue;   // 두께 0 인 층(빠진 층 — Vol_I 의 Zero Thickness)은 무게가 없다
                 if (!(ply.thick >= 0.0)) rhoWhy = " — 층 두께를 읽지 못했다";
                 else if (r <= 0) rhoWhy = " — 층 재질" + why;
                 t += ply.thick;
@@ -1018,6 +1026,7 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
                     for (const auto& ply : plies) {
                         std::string why;
                         const double plyRho = rhoOf(ply.mid, why);
+                        if (ply.thick == 0.0) continue;
                         if (!(ply.thick >= 0.0)) ownWhy = at + " 의 층 두께를 읽지 못했다";
                         else if (plyRho <= 0) ownWhy = at + " 의 층 재질 밀도를 모른다" + why;
                         else ownMass += area * ply.thick * plyRho;
@@ -1053,7 +1062,7 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
             po.massBasis = isLayered ? "volume*mean(rho_ply)" : "volume*rho";
         } else if (po.elemClass == "shell" && po.hasThickness && po.massArea > 0) {
             po.hasMass = true;
-            po.mass = po.massArea * po.thickness * rho;
+            po.mass = po.massArea * sectionT(pid) * rho;
             po.massBasis = isLayered ? "area*sum(t_ply*rho_ply)" : "area*t*rho";
         } else if (po.elemClass == "mixed") {
             po.massWhy = "솔리드와 셸이 섞인 파트다 — 한 기준으로 낼 수 없다";
@@ -1068,6 +1077,13 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
 
     // ── connectivity ──
     auto contacts = ct_parseContacts(rawLines);
+    // 정지 마찰 — Card 2 의 FS 칸이 `&변수` 면 값을 모른다(NaN → null). 0 으로 적으면 「마찰 없음」 으로 읽힌다
+    auto fsOf = [&](const ContactDef& c) {
+        const int li = c.cardLine[1];
+        if (li < 0 || li >= static_cast<int>(rawLines.size())) return c.fs;
+        const auto f = KooRemapper::deckscan::cardFields(rawLines[static_cast<size_t>(li)], c.cw);
+        return !f.empty() && f[0].find('&') != std::string::npos ? std::numeric_limits<double>::quiet_NaN() : c.fs;
+    };
     auto sets = ct_parseSets(rawLines);
     ct_resolveSetRanges(sets, mesh);   // `_GENERATE` 범위를 덱에 정의된 ID 로 좁힌다
     std::vector<MmEdge> edges;
@@ -1100,7 +1116,7 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
             ss.type = c.type;
             ss.title = mm_contactTitle(c);
             ss.cid = c.idCid;
-            ss.fs = c.fs;
+            ss.fs = fsOf(c);
             if (c.sstyp != 5) ss.pids = sPids;
             singles.push_back(ss);
             continue;
@@ -1121,7 +1137,7 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
                 MmEdge e;
                 e.a = key.first; e.b = key.second;
                 e.contactIndex = c.index;
-                e.type = c.type; e.title = mm_contactTitle(c); e.fs = c.fs; e.cid = c.idCid;
+                e.type = c.type; e.title = mm_contactTitle(c); e.fs = fsOf(c); e.cid = c.idCid;
                 edges.push_back(e);
             }
             if (edgesTruncated) break;
@@ -1228,6 +1244,7 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
         snprintf(nb, sizeof(nb), "%.6g", v);
         return std::string(nb);
     };
+    auto fsText = [&](double v) { return std::isnan(v) ? std::string("null") : num(v); };
 
     rf << "{\n";
     rf << "  \"model\": {\n"
@@ -1330,7 +1347,7 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
           "여러 번 쓰므로 n_elems*8 이 아니다 2차 솔리드는 중간절점까지 센다(절점 칸이 모자란 카드가 든 파트는 null)\",\n"
        << "    \"thickness\": \"셸만. *SECTION_SHELL Card 2 의 T1(요소가 제 두께를 가진 셸도 — 그 두께는 mass 에만 든다). "
           "*SECTION_TSHELL 에는 두께 칸이 **없어** TSHELL 은 null 이다. *PART_COMPOSITE 셸은 층 두께의 합이다\",\n"
-       << "    \"mass\": \"유도할 수 없으면 **0 이 아니라 null + reason** 이다. solid: volume*rho, shell: area*t*rho(섹션 T1), "
+       << "    \"mass\": \"유도할 수 없으면 **0 이 아니라 null + reason** 이다. solid: volume*rho, shell: area*t*rho(섹션 T1 — T2 ~ T4 가 다르면 네 모서리의 평균), "
           "요소가 제 두께를 가진 셸 파트: area*t_elem*rho — 요소마다 *ELEMENT_SHELL_THICKNESS 의 코너 두께 평균(0 은 섹션 T1) · "
           "COMPOSITE 는 층마다 두께 × 그 층 MID 의 밀도(2026-12-22 — 그 전엔 섹션 T1 하나로 셌다). 셸의 넓이는 LS-DYNA 가 질량에 쓰는 "
           "값이다 — 굽은 사각은 면적벡터를 네 코너의 법선에 정사영한 값의 평균이라 area_ext 보다 작다(2026-12-23). *PART_COMPOSITE: 셸은 "
@@ -1436,7 +1453,7 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
            << ", \"cid\": " << (e.cid ? std::to_string(e.cid) : std::string("null"))
            << ", \"type\": \"" << mm_jsonEsc(e.type) << "\""
            << ", \"title\": \"" << mm_jsonEsc(e.title) << "\""
-           << ", \"fs\": " << num(e.fs) << "}"
+           << ", \"fs\": " << fsText(e.fs) << "}"
            << (i + 1 < edges.size() ? "," : "") << "\n";
     }
     rf << "    ],\n";
@@ -1450,7 +1467,7 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
            << ", \"pids\": [";
         for (size_t k = 0; k < s.pids.size(); ++k)
             rf << (k ? ", " : "") << s.pids[k];
-        rf << "], \"fs\": " << num(s.fs) << "}" << (i + 1 < singles.size() ? "," : "") << "\n";
+        rf << "], \"fs\": " << fsText(s.fs) << "}" << (i + 1 < singles.size() ? "," : "") << "\n";
     }
     rf << "    ],\n";
     if (cfg.detect) {

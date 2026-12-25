@@ -140,6 +140,13 @@ def main():
     none("층 재질에 밀도 칸이 없다", run(shell_mesh() + comp() + EL(11, "2.0") + ["*MAT_SPRING_ELASTIC", card(12, "4.0")]), ["MID 12", "밀도 칸이 없다"])
     none("밀도 칸이 변수(&)", run(shell_mesh() + comp() + EL(11, "2.0") + ["*MAT_VISCOPLASTIC_MIXED_HARDENING", card(12, "&ro", "1.0")]), ["MID 12", "RO"])
     none("층이 없다", run(shell_mesh() + comp(plies=[]) + MATS), ["층이 없다"])
+    for bad in ("&mcore", "CORE"):
+        g = run(shell_mesh() + comp(plies=[card(11, "0.1", "0.0", 0, bad, "0.3", "0.0", 0), card(11, "0.1")]) + MATS)
+        none("층 재질 번호가 %s — 그 층을 빼고 세지 않는다" % bad, g, ["층 재질 번호를 읽지 못했다"])
+        check("  두께는 그 층까지 센다", g[0].get("thickness") is not None and abs(g[0]["thickness"] - 0.5) < 1e-9, g[0].get("thickness"))
+    lng = [card(11, "0.1", "0.0", 0, 501, "1.0"), card(77, "0.0", "0.0", 0, 502, "1.0"), card(12, "0.3", "0.0", 0, 503, "1.0"), card(11, "0.1", "0.0", 0, 504, "1.0")]
+    want("두께 0 인 층(빠진 층)의 재질은 몰라도 된다", run(shell_mesh() + comp("*PART_COMPOSITE_LONG", lng) + MATS), 3.2, AREA, 0.5)
+    want("MID -1 인 층은 빠진 층이다", run(shell_mesh() + comp(plies=PLIES + [card(-1, "0.0", "0.0", 0)]) + MATS), 3.2, AREA, 0.5)
     p = run(shell_mesh() + comp(plies=[card(11, "abc")]) + MATS)[0]
     check("층 두께를 못 읽으면 두께 · 질량이 null 이고 까닭이 있다", p.get("thickness") is None and p.get("mass") is None
           and "층 두께" in (p.get("thickness_reason") or "") and "층 두께" in (p.get("mass_reason") or ""), p)
@@ -159,9 +166,18 @@ def main():
     none("열 재질의 TRO 를 밀도로 읽지 않는다", run(hex_mesh() + part + ["*MAT_THERMAL_ISOTROPIC", card(7, "3.0", 0, "0.0")]), ["MID 7"])
     none("*MAT_ADD_EROSION 의 칸을 밀도로 읽지 않는다", run(hex_mesh() + part + ["*MAT_ADD_EROSION", card(7, "3.0")]), ["MID 7"])
 
+    for kw in ("*MAT_4A_MICROMEC", "*MAT_215", "*MAT_FHWA_SOIL_NEBRASKA", "*MAT_147_N"):   # 둘째 칸이 MMOPT · FCTIM 이다
+        none("%s 의 둘째 칸을 밀도로 읽지 않는다" % kw, run(hex_mesh() + part + [kw, card(7, "1.0", "1.0", "1.0")] + [card("0.0")] * 7), ["MID 7", "밀도가 아니다"])
+    want("*MAT_147(네브래스카가 아닌 흙)의 RO", run(hex_mesh() + part + ["*MAT_147", card(7, "3.0", "1.0")] + [card("0.0")] * 4), 3.0, vol)
+    for kw in ("*MAT_ELASTIC", "*MAT_ORTHOTROPIC_ELASTIC"):
+        want("%s — E 없는 지수 7.85-9" % kw, run(hex_mesh() + part + [kw, card(7, "7.85-9", "2.1+5", "0.3")] + [card("0.0")] * (0 if kw.endswith("T_ELASTIC") else 3)), 7.85e-9, vol)
+
     print("F. 예전 그대로")
     plain = ["*PART", "sheet", card(1, 1, 11), "*SECTION_SHELL", card(1, 2), card("0.5", "0.5", "0.5", "0.5")]
     want("맨 셸", run(shell_mesh() + plain + MATS), 2.0, "area*t*rho", 0.5, "sheet")
+    # 모서리 두께 0.5 · 1.0 · 0.5 · 1.0 — 평균 0.75 × 넓이 2 × 2.0
+    want("모서리 두께가 다른 섹션 — 평균으로 센다(thickness 는 T1 그대로)", run(shell_mesh() + plain[:-1] + [card("0.5", "1.0", "0.5", "1.0")] + MATS), 3.0, "area*t*rho", 0.5, "sheet")
+    want("T2 ~ T4 가 0 이면 T1", run(shell_mesh() + plain[:-1] + [card("0.5", "0.0", "0.0", "0.0")] + MATS), 2.0, "area*t*rho", 0.5, "sheet")
     want("맨 솔리드", run(hex_mesh() + part + EL(7, "3.0")), 3.0, vol, None, "block")
     contact = ["*CONTACT_AUTOMATIC_SINGLE_SURFACE", card(0, 0, 0, 0), card("0.1"), card("0.0")]
     out = run(shell_mesh() + comp() + MATS + contact)[1]
@@ -171,10 +187,20 @@ def main():
     contact[2] = card("0.35")
     out = run(shell_mesh() + comp() + MATS + contact)[1]
     check("단면 접촉에도 정지 마찰 fs 가 있다", [s.get("fs") for s in out["connectivity"]["single_surface"]] == [0.35], out["connectivity"]["single_surface"])
+    contact[2] = card("&fs", "0.1")
+    out = run(["*PARAMETER", "R       fs       0.3"] + shell_mesh() + comp() + MATS + contact)[1]
+    check("FS 가 &변수면 0 이 아니라 null", [s.get("fs", 9) for s in out["connectivity"]["single_surface"]] == [None], out["connectivity"]["single_surface"])
+    contact[2] = card("0.35")
+    out = run(shell_mesh() + comp() + MATS + contact)[1]
     check("두 번 정의한 파트가 없으면 빈 목록", out["model"].get("duplicate_parts") == [], out["model"])
     more = ["*PART", "again", card(1, 1, 7), "third", card(3, 1, 7), "third again", card(3, 1, 7), "*INCLUDE", "p.k", "*INCLUDE", "p.k"]
     out = run(shell_mesh() + comp() + MATS + more, {"p.k": ["*PART", "five", card(5, 1, 7), "*END", "*PART", "past the end", card(6, 1, 7), "x", card(6, 1, 7)]})[1]
     check("파트 카드 둘 이상이 정의한 PID(층 파트와 맨 파트 · 쌓인 카드 · 한 번만 세는 인클루드 · *END 앞까지)", out["model"].get("duplicate_parts") == [1, 3], out["model"].get("duplicate_parts"))
+
+    # PID 가 &변수인 카드 — 다음 파트의 제목 「       1  plate」 을 PID 1 로 읽지 않는다
+    amp = ["*PARAMETER", "I       pp        20", "*PART", "first", card("&pp", 1, 7), "       1  plate", card(30, 1, 7)]
+    out = run(shell_mesh() + comp() + MATS + amp)[1]
+    check("PID 가 &변수인 파트 다음의 제목을 번호로 읽지 않는다", out["model"].get("duplicate_parts") == [], out["model"].get("duplicate_parts"))
 
     print("\n%s" % ("모두 통과" if not FAILS else "실패 %d 건" % len(FAILS)))
     for f in FAILS:

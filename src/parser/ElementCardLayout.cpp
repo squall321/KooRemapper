@@ -980,7 +980,13 @@ std::vector<CompositePly> compositePlies(const std::string& plyLine, int intFw, 
         if (longForm && q == 4) continue;
         CompositePly p;
         p.mid = deckscan::fieldInt(f, q);
-        if (p.mid <= 0) continue;
+        if (p.mid <= 0) {
+            const std::string m = q < f.size() ? deckscan::trim(f[q]) : std::string();
+            char* end = nullptr;
+            const double v = std::strtod(m.c_str(), &end);
+            if (m.empty() || (end == m.c_str() + m.size() && v <= 0)) continue;   // 빈 칸 · 0 · -1
+            p.mid = 0;
+        }
         const std::string t = q + 1 < f.size() ? f[q + 1] : std::string();
         if (t.empty()) p.thick = 0.0;
         else {

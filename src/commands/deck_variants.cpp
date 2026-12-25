@@ -5,6 +5,7 @@
 #include "cli/ConsoleOutput.h"
 #include "parser/DeckScan.h"
 #include "parser/DeckVariants.h"
+#include "parser/FoamReference.h"   // 기준 형상 카드가 산출의 메시와 맞나
 #include "parser/IncludeClosure.h"
 #include "parser/OutputGuard.h"
 #include "util/RelPath.h"
@@ -368,6 +369,8 @@ int runDeckVariants(const std::string& yamlFile, ConsoleOutput& console) {
 
     // ── 후보마다 ─────────────────────────────────────────────────────────
     std::map<std::string, size_t> builtHere;   // 이번 실행에서 지은 지문 → 행
+    // 기준 형상 카드가 메시를 따라가지 못한 후보(변형 · 일부만 옮김) — 이미 있는 덱도 다시 말한다. 카드가 없는 덱은 메시를 읽지 않는다
+    auto foamWarning = [&](const std::string& file, const std::string& text) { if (!text.empty()) rep.warnings.push_back({"foam_reference", file + " — " + text}); };
     for (const auto& c : cands) {
         Row w;
         w.hasId = c.hasId;
@@ -404,6 +407,7 @@ int runDeckVariants(const std::string& yamlFile, ConsoleOutput& console) {
                 w.state = "existing";
                 w.sha256 = KooRemapper::util::sha256Hex(b);
                 w.bytes = static_cast<long long>(b.size());
+                if (bh == builtHere.end()) foamWarning(w.file, KooRemapper::foamref::check("deck_variants", model, deckPath));
                 rep.rows.push_back(w);
                 continue;
             }
@@ -420,6 +424,7 @@ int runDeckVariants(const std::string& yamlFile, ConsoleOutput& console) {
             if (!a.variantApply(edits, w.oc)) { w.why = w.oc.why; rep.rows.push_back(w); continue; }
             KooRemapper::staged_write::sweepStale(deckPath);
             if (!staged.reserve(deckPath, ".k", tmp, why)) { w.why = "산출 자리에 쓸 수 없다(" + why + ")"; rep.rows.push_back(w); continue; }
+            a.setOpLabel("deck_variants");
             if (!a.writeOutput(tmp.substr(0, tmp.size() - 2))) {
                 w.why = staged.unstage(a.getErrorMessage());
                 staged.discard(deckPath);
@@ -437,6 +442,8 @@ int runDeckVariants(const std::string& yamlFile, ConsoleOutput& console) {
             readFile(tmp, b);
             w.sha256 = KooRemapper::util::sha256Hex(b);
             w.bytes = static_cast<long long>(b.size());
+            for (const auto& m : a.infoMessages)   // 쓰기가 이미 견준 말(기준 형상 카드) — 카드 이름이 든 경고만
+                if (const size_t at = m.find("[WARN] "); at != std::string::npos && m.find("*INITIAL_FOAM_REFERENCE_GEOMETRY") != std::string::npos) foamWarning(w.file, m.substr(at + 7));
             if (!staged.commit(deckPath, why)) {
                 w.why = "덱을 바꿔 넣지 못했다(" + why + ")";
                 w.sha256.clear();

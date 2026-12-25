@@ -32,6 +32,8 @@
 
 namespace KooRemapper {
 
+namespace foamref { struct Snapshot; }
+
 class ModelAssembler {
 public:
     ModelAssembler() : maxNodeId_(0), maxElementId_(0),
@@ -649,7 +651,7 @@ private:
     //   절점의 부모를 쓰기까지 모아 둔다(옮긴 뒤의 부모 줄로 보간해야 차례와 상관없이 맞는다)
     std::vector<newnoderefs::Born> foamBorn_;
     bool hasFoamReference() const;             // 주 덱 · 인클루드에 그 카드가 있나
-    void followFoamReference();
+    void followFoamReference(const foamref::Snapshot& input);   // input — 고치기 전 덱(옮기기 전 자리)
     void applyNewNodeRefs();                   // noteOpFinished · writeOutput 이 부른다(넓힌 뒤 born_ 을 비운다 — 두 번 넣지 않는다)
     // ★Q1(12-20) — 새 절점마다 부모 꼴을 담는 덱 겉면(파트마다 한 번만 나온 면 · 셸은 그 요소)의 꼭짓점을 붙인다(세트 절점만으로 이룬 겉면 위인지)
     //   lumpParts 에 안쪽 꼭짓점이 있는 파트의 꼭짓점을 담는다(덩어리 세트 — 사용자 결정 G2)

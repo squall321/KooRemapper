@@ -108,6 +108,10 @@
 - [x] (다음 판 — `forge-roundtrip-1224.plan.md`) `modelmeta` 가 `*PART_COMPOSITE` 를 읽지 않아 그 파트의 제목 · 두께 · 질량이 비었고, 밀도를 읽는 재질도 여섯 가지뿐이었다.
 - [ ] `info` 가 `*PART_COMPOSITE` 파트를 세지 않고 요소 없는 `*PART` 는 센다(실측 — 합성 폰 덱이 `modelmeta` 97 · `info` 92). 플랫폼 화면은 `modelmeta` 의 수를 쓰도록 맞췄다.
 - [ ] `modelmeta` 의 질량이 `*SECTION_SHELL` 의 `MAREA`(면적당 비구조 질량)를 더하지 않는다.
+- [ ] `modelmeta` 의 질량이 `*MAT_ADD_COHESIVE` 의 `ROFLG` 1(밀도를 부피당이 아니라 면적당으로 읽는 스위치)을 보지 않고 부피로 센다.
+- [ ] `*CASE_BEGIN_n` 둘에 같은 PID 를 하나씩 정의한 덱을 「같은 PID 를 두 번 정의했다」 고 말한다. 경우마다 카드 한 벌만 읽히는 덱이라 틀린 말이다.
+- [ ] 리더(`KFileReader::parseDoubleRange`)가 `7.85-9`(E 없는 지수)를 7.85 로 읽는다. `modelmeta` 의 밀도만 고쳤다(12-25). E · 좌표 · 두께 등 다른 값은 그대로다.
+      모든 op 이 지나는 자리라 저장소 덱을 옛 판과 대조한 뒤에 고친다.
 - [ ] ★어느 op 도 `*INCLUDE_TRANSFORM` 을 따라가지 않는다. 읽지 않았다고 말하기는 한다. 부품을 옮겨 넣는 길은 새 op 이 맡고, 이 카드를 읽는 것은 따로 정한다.
 - [ ] 덱 비교가 묶인 면의 넓이, 셸의 층 순서, 접촉의 CNTCO 가 바뀐 것을 말하지 않는다.
 - [ ] MCP `system_status` 에 워커가 살아 있는지가 없고, 워커가 없을 때 `cancel_job` 이 `queued` 에 머문다.

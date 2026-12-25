@@ -11,6 +11,7 @@
 #include <cmath>
 #include <cstring>
 #include <fstream>
+#include <map>
 #include <unordered_set>
 
 namespace KooRemapper {
@@ -26,7 +27,7 @@ void sniff(const std::string& path, bool& card, bool& include) {
     const std::string want(kCard);
     const size_t keep = want.size() + 1;
     std::string buf(1 << 20, '\0'), tail = "\n";
-    while (f && !card) {
+    while (f && !(card && include)) {   // 카드가 앞에 있어도 뒤의 인클루드에 줄이 더 있을 수 있다
         f.read(&buf[0], static_cast<std::streamsize>(buf.size()));
         const size_t got = static_cast<size_t>(f.gcount());
         if (!got) break;
@@ -75,6 +76,21 @@ bool load(const std::string& path, bool always, Mesh& mesh, std::unordered_map<i
     }
     mesh = KFileReader().readFileWithIncludes(path);
     return card;
+}
+
+// 이 카드를 받는 요소 꼴 — 솔리드 ELFORM 1 · 2 · 10 · 15(Vol_I *INITIAL_FOAM_REFERENCE_GEOMETRY · 셸은 2차원 해석의 13 ~ 15 뿐). 받으면 빈 글
+std::string otherForm(const Mesh& mesh, const Element& e) {
+    if (mesh.thickShellIds.count(e.id)) return "두께 셸";
+    if (e.type == ElementType::QUAD4) return "셸";
+    const auto it = mesh.partSolidElform.find(e.partId);
+    const int form = it == mesh.partSolidElform.end() ? 1 : it->second;
+    return form == 0 || form == 1 || form == 2 || form == 10 || form == 15 ? std::string() : "솔리드 ELFORM " + std::to_string(form);
+}
+
+bool allRows(const Mesh& mesh, const Element& e, const std::unordered_map<int, Vector3D>& ref) {
+    bool all = true;
+    mesh.forEachElementNode(e, [&](int n) { all = all && ref.count(n) > 0; });
+    return all;
 }
 
 struct Rigid { Vector3D from, to, p[3], q[3]; };   // 점 하나와 앞뒤의 직교 틀
@@ -131,8 +147,9 @@ Rows rows(const std::vector<std::string>& L, int deckFw) {
         const int w = keywordFieldWidth(L[i], deckFw);
         bool ramp = kw != kCard;
         for (size_t j = i + 1; j < L.size() && !cardcut::isKeywordLine(L[j]); ++j) {
-            if (cardcut::isCommentLine(L[j]) || cardcut::isBlank(L[j])) continue;
-            if (ramp) { ramp = false; continue; }
+            if (cardcut::isCommentLine(L[j])) continue;
+            if (ramp) { ramp = false; continue; }   // NDTRRG 줄은 비어도 카드다(0 — Vol_I)
+            if (cardcut::isBlank(L[j])) continue;
             Row r;
             double x[3];
             if (!deckscan::readNodeLine(L[j], w, r.nid, x)) continue;   // *NODE 와 칸이 같다(NID · X · Y · Z)
@@ -155,7 +172,7 @@ std::string rowLine(int nid, const Vector3D& x, int width) {
 
 size_t moveWithMesh(std::vector<std::string>& L, int deckFw, const Mesh& mesh, const At& before, const At& after) {
     const Rows have = rows(L, deckFw);
-    std::unordered_map<int, int> up;   // 줄이 있는 요소의 절점 — 이어진 덩어리
+    std::unordered_map<int, int> up;   // 이어진 덩어리
     std::function<int(int)> root = [&](int n) {
         while (up[n] != n) n = up[n] = up[up[n]];
         return n;
@@ -167,14 +184,35 @@ size_t moveWithMesh(std::vector<std::string>& L, int deckFw, const Mesh& mesh, c
         moved = moved || (before(r.nid, a) && after(r.nid, b) && (b - a).magnitude() > 0);
     }
     if (!moved) return 0;
+    // 절점이 모두 줄을 가진 요소끼리 잇는다 — 줄 없는 이웃(절점을 나눠 쓰는 옆 부품)이 늘어나도 이 부품은 강체로 움직인 것이다
     const std::unordered_map<int, int> own = up;
+    std::unordered_set<int> inFull;
+    auto join = [&](const Element& e, bool loose) {
+        int first = 0;
+        mesh.forEachElementNode(e, [&](int n) {
+            if (loose && inFull.count(n)) return;
+            if (!first) first = n;
+            up.emplace(n, n);
+            up[root(n)] = root(first);
+        });
+    };
     for (const auto& [eid, e] : mesh.elements) {
         (void)eid;
-        int first = 0;
-        mesh.forEachElementNode(e, [&](int n) { if (!first && own.count(n)) first = n; });
-        if (!first) continue;
-        mesh.forEachElementNode(e, [&](int n) { up.emplace(n, n); up[root(n)] = root(first); });
+        bool full = true;
+        mesh.forEachElementNode(e, [&](int n) { full = full && own.count(n) > 0; });
+        if (!full) continue;
+        join(e, false);
+        mesh.forEachElementNode(e, [&](int n) { inFull.insert(n); });
     }
+    // 그런 요소가 하나도 없는 줄(일부 절점만 적은 카드 · 방금 쪼갠 파트)은 줄이나 새 절점이 하나라도 든 요소로 잇는다. 새 절점은 앞 자리가 없어
+    // 견주는 데서만 빠진다 — 잇는 데서도 빼면 덩어리가 절점 하나로 갈라져 돌린 것을 평행이동으로 읽는다
+    if (std::any_of(have.rows.begin(), have.rows.end(), [&](const Row& r) { return !inFull.count(r.nid); }))
+        for (const auto& [eid, e] : mesh.elements) {
+            (void)eid;
+            bool some = false;
+            mesh.forEachElementNode(e, [&](int n) { Vector3D p; some = some || (own.count(n) && !inFull.count(n)) || !before(n, p); });
+            if (some) join(e, true);
+        }
     std::unordered_map<int, std::pair<std::vector<Vector3D>, std::vector<Vector3D>>> groups;
     std::unordered_set<int> broken;   // 자리를 모르는 절점이 든 덩어리
     std::vector<int> nodes;
@@ -182,7 +220,8 @@ size_t moveWithMesh(std::vector<std::string>& L, int deckFw, const Mesh& mesh, c
     std::sort(nodes.begin(), nodes.end());
     for (int n : nodes) {
         Vector3D a, b;
-        if (!before(n, a) || !after(n, b)) { broken.insert(root(n)); continue; }
+        if (!before(n, a)) { if (own.count(n)) broken.insert(root(n)); continue; }   // 줄 없는 새 절점은 견줄 앞 자리가 없을 뿐이다
+        if (!after(n, b)) { broken.insert(root(n)); continue; }
         auto& g = groups[root(n)];
         g.first.push_back(a);
         g.second.push_back(b);
@@ -240,6 +279,11 @@ Snapshot read(const std::string& path) {
     Mesh mesh;
     if (path.empty() || !load(path, false, mesh, s.ref)) return s;
     for (const auto& [nid, n] : mesh.nodes) s.pos[nid] = n.position;
+    for (const auto& [eid, e] : mesh.elements) {
+        const bool full = s.elems[eid] = allRows(mesh, e, s.ref);
+        if (full) { s.parts.insert(e.partId); s.forms.insert(otherForm(mesh, e)); }
+    }
+    for (const auto& [eid, e] : mesh.elements) { (void)eid; if (!s.parts.count(e.partId)) s.plain.insert(e.partId); }
     return s;
 }
 
@@ -265,10 +309,17 @@ std::string changes(const std::string& op, const Snapshot& before, const std::st
         if (std::fabs((x - now->position).magnitude() - (r0->second - was->second).magnitude()) > tol) count(moved, firstMoved, nid);
     }
     std::unordered_set<int> seen;
+    std::map<std::string, std::set<int>> forms;   // 이 명령이 새로 만든 꼴 → 파트
     for (const auto& [eid, e] : mesh.elements) {
-        (void)eid;
-        bool some = false;
-        mesh.forEachElementNode(e, [&](int n) { some = some || ref.count(n) > 0; });
+        if (allRows(mesh, e, ref)) {
+            const std::string f = otherForm(mesh, e);
+            if (!f.empty() && !before.forms.count(f)) forms[f].insert(e.partId);
+            continue;
+        }
+        // 줄이 있던 요소만 센다 — 번호가 그대로면 그 요소의 앞 상태로, 새 요소면 줄이 하나라도 남았나로 본다(줄이 없던 파트의 새 요소는 뺀다)
+        const auto was = before.elems.find(eid);
+        bool some = was != before.elems.end() && was->second;
+        if (was == before.elems.end() && !before.plain.count(e.partId)) mesh.forEachElementNode(e, [&](int n) { some = some || ref.count(n) > 0; });
         if (!some) continue;
         mesh.forEachElementNode(e, [&](int n) {
             if (!ref.count(n) && !before.pos.count(n) && seen.insert(n).second) count(bare, firstBare, n);
@@ -282,9 +333,13 @@ std::string changes(const std::string& op, const Snapshot& before, const std::st
     if (moved) say("절점 " + std::to_string(moved) + " 개(첫 번호 " + std::to_string(firstMoved) + ")가 변형되며 옮겨졌는데 줄은 앞 메시의 것 그대로다");
     if (bare) say("줄이 있는 요소에 줄이 없는 새 절점이 " + std::to_string(bare) + " 개(첫 번호 " + std::to_string(firstBare) + ") 생겼다");
     if (lost) say("없어진 절점을 가리키는 줄이 " + std::to_string(lost) + " 개(첫 번호 " + std::to_string(firstLost) + ") 남았다");
-    if (what.empty()) return what;
+    std::string kinds;
+    for (const auto& [f, pids] : forms) kinds += (kinds.empty() ? "" : " · ") + f + "(PID " + std::to_string(*pids.begin()) + (pids.size() > 1 ? " 외 " + std::to_string(pids.size() - 1) + " 개" : "") + ")";
+    if (!kinds.empty())
+        kinds = " 줄이 있는 요소가 " + kinds + " 이 됐다 — 매뉴얼(Vol_I)이 이 카드를 받는다고 적은 것은 솔리드 ELFORM 1 · 2 · 10 · 15 뿐이라 LS-DYNA 가 줄을 쓰지 않을 수 있다";
+    if (what.empty()) return kinds.empty() ? what : head + " —" + kinds;
     return head + " 이 산출의 메시와 맞지 않는다 — " + what +
-           ". LS-DYNA 는 이 카드와 메시의 차이를 처음 변형으로 본다 — 고친 메시에 맞춰 카드를 다시 짓거나, 필요 없으면 strip(keywords: [\"" + kCard + "\"])으로 뺀다";
+           ". LS-DYNA 는 이 카드와 메시의 차이를 처음 변형으로 본다 — 고친 메시에 맞춰 카드를 다시 짓거나, 필요 없으면 strip(keywords: [\"" + kCard + "\"])으로 뺀다" + (kinds.empty() ? "" : "." + kinds);
 }
 
 }  // namespace foamref
