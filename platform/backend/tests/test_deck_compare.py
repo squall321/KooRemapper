@@ -61,6 +61,33 @@ async def test_a_clean_swap_says_what_changed_and_raises_nothing():
     assert "파트 3 → 4개(없어짐 1 · 새로 2 · 바뀜 0)" in r["summary"]
 
 
+def absent(m: dict, cid: int, side: str, pid: int) -> dict:
+    m["modelmeta"]["modeling_recipe"]["deck"]["unresolved"].append(
+        {"what": "contact", "keyword": "*CONTACT_" + TIE + "_ID", "id": cid, "side": side, "why": f"덱에 없는 파트 {pid}"})
+    return m
+
+
+async def test_a_contact_that_names_a_missing_part():
+    lone = (7, TIE, "cell to frame", {10}, set())                                    # 접촉 7 의 master 가 덱에 없는 파트 77
+    old = absent(meta(PARTS, [*CONTACTS, lone]), 7, "master", 77)
+    same = compare(old, copy.deepcopy(old))
+    assert same["verdict"] == "ok" and codes(same) == ["contact_side_empty"] and same["checks"][0]["level"] == "info"
+    assert "접촉 7(cell to frame)의 master 쪽(파트 77)" in same["checks"][0]["message"] and "원본에도 있던" in same["checks"][0]["message"]
+    came = compare(meta(PARTS, CONTACTS), old)                                       # 새로 온 접촉이면 경고
+    assert came["verdict"] == "check" and "새 접촉이 덱에 없는 파트" in came["checks"][0]["message"], came["checks"]
+    lost = compare(meta(PARTS, [*CONTACTS, (7, TIE, "cell to frame", {10}, {2})]), old)   # 원본에서는 걸리던 접촉
+    assert codes(lost, "warn")[0] == "contact_side_empty" and "77 번이 덱에 없음" in lost["checks"][0]["message"], lost["checks"]
+    both = absent(absent(meta(PARTS, CONTACTS), 8, "slave", 78), 8, "master", 79)    # 두 면이 다 없는 접촉은 표에 줄이 없다
+    assert "접촉 8의 master 쪽(파트 79) · 접촉 8의 slave 쪽(파트 78)" in compare(meta(PARTS, CONTACTS), both)["checks"][0]["message"]
+
+
+async def test_faults_the_source_already_had_are_said_as_notes():
+    bad = {"count": 2, "grade": "certain", "damaged": 1, "top": []}
+    r = compare(meta(PARTS, CONTACTS, ref_dangling=bad), meta(PARTS, CONTACTS, ref_dangling=bad))
+    assert r["verdict"] == "ok" and codes(r, "info") == ["ref_dangling"]
+    assert "없는 것을 가리키는 카드 2건 · 망가진 카드 1건" in r["checks"][0]["message"] and "원본에도 있던" in r["checks"][0]["message"]
+
+
 async def test_the_same_deck_has_no_difference():
     m = meta(PARTS, CONTACTS)
     r = compare(m, copy.deepcopy(m), same_file=True)

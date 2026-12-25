@@ -82,8 +82,11 @@ class Deck:
         self.unread = list(dict.fromkeys((str(r.get("keyword")), str(r["name"])) for r in rows or [] if isinstance(r, dict) and r.get("name")))
         conn = self.mm.get("connectivity")
         self.edges_cut = bool(isinstance(conn, dict) and conn.get("edges_truncated"))
-        self.unresolved = {(u.get("id"), u.get("side")) for u in ((self.recipe or {}).get("deck") or {}).get("unresolved") or []
-                           if isinstance(u, dict) and u.get("what") == "contact"}
+        open_sides = {(u.get("id"), u.get("side")): str(u.get("why") or "") for u in ((self.recipe or {}).get("deck") or {}).get("unresolved") or []
+                      if isinstance(u, dict) and u.get("what") == "contact"}
+        # 덱에 없는 파트를 가리키는 면은 못 푼 것이 아니라 빈 것이다
+        self.absent = {k: m[1] for k, why in open_sides.items() if (m := re.match(r"덱에 없는 파트 (\d+)$", why))}
+        self.unresolved = set(open_sides) - set(self.absent)
 
     @property
     def measured(self) -> bool:
@@ -461,6 +464,9 @@ def compare(meta_a: dict | None, meta_b: dict | None, *, missing_a: list[str] | 
     if rose:
         top = "; ".join(f"{t.get('line')}행 {t.get('keyword')} {t.get('what')}" for t in (rb.get("top") or [])[:3])
         say("error" if rb.get("grade") == "certain" else "warn", "ref_dangling", " · ".join(rose) + " 늘었습니다" + (f" — {top}" if top else "") + ".")
+    elif rb.get("grade") == "certain" and not missing_b:
+        had = [f"{what} {rb[k]}건" for k, what in (("count", "없는 것을 가리키는 카드"), ("damaged", "망가진 카드")) if rb.get(k)]
+        say("info", "ref_dangling", " · ".join(had) + "이 있습니다. 원본에도 있던 것이지만 LS-DYNA 가 그 자리에서 멈출 수 있습니다. 어느 줄인지는 info 가 말합니다.")
     # 파트 표에 없는 *PART — 솔리드 · 셸 요소가 없다
     bare_a, bare_b = a.cards - pa, b.cards - pb
     names = lambda pids: " · ".join(map(str, sorted(pids)[:LINES_MAX])) + (f" 외 {len(pids) - LINES_MAX}개" if len(pids) > LINES_MAX else "")
@@ -542,10 +548,25 @@ def _contacts(a: Deck, b: Deck, common, removed, added, say, limit) -> dict | No
         else:
             same += 1
     for c, s in side_empty[:LINES_MAX]:
-        say("warn", "contact_side_empty", f"{_contact_name(c)}의 {s} 쪽에 솔리드 · 셸 요소가 있는 파트가 하나도 없습니다. 원본에는 있었습니다. "
+        gone_pid = b.absent.get((c["id"], s))
+        say("warn", "contact_side_empty", f"{_contact_name(c)}의 {s} 쪽에 솔리드 · 셸 요소가 있는 파트가 하나도 없습니다"
+                                                + (f"(가리키는 파트 {gone_pid} 번이 덱에 없음)" if gone_pid else "") + ". 원본에는 있었습니다. "
                                                 + ("따라가지 않은 인클루드 안에 있는지 보십시오." if b.unread else "세트나 파트 번호를 새 파트로 옮기십시오."))
     if len(side_empty) > LINES_MAX:
         say("warn", "contact_side_empty", f"한쪽이 빈 접촉이 그 밖에 {len(side_empty) - LINES_MAX}개 더 있습니다.")
+    # 덱에 없는 파트를 가리키는 접촉 — 원본부터 그랬으면 참고로, 새로 온 접촉이면 경고로
+    told, new_gone, old_gone = {(c["id"], s) for c, s in side_empty}, [], []
+    for (cid, s), pid in sorted(b.absent.items(), key=str):
+        if (cid, s) in told:
+            continue
+        x, y = next(((x, y) for x, y in pairs if y is not None and y["id"] == cid), (None, None))
+        before = (cid, s) in a.absent or (x is not None and not x[s] and (x["id"], s) not in a.unresolved)
+        (old_gone if before else new_gone).append(f"{_contact_name(y) if y else f'접촉 {cid}'}의 {s} 쪽(파트 {pid})")
+    some = lambda rows: " · ".join(rows[:LINES_MAX]) + (f" 외 {len(rows) - LINES_MAX}개" if len(rows) > LINES_MAX else "")
+    if new_gone:
+        say("warn", "contact_side_empty", f"새 접촉이 덱에 없는 파트를 가리킵니다 — {some(new_gone)}. 그 접촉은 걸리지 않습니다. 파트 번호를 확인하십시오.")
+    if old_gone:
+        say("info", "contact_side_empty", f"덱에 없는 파트를 가리키는 접촉이 있습니다 — {some(old_gone)}. 원본에도 있던 것이지만 그 접촉은 걸리지 않습니다. 풀기 전에 상대 파트를 정하십시오.")
     # 남은 파트가 접촉에서 빠졌다 — 다른 접촉으로 옮겨 간 파트는 뺀다
     came_to = {i for c in new for i in c["slave"] | c["master"]} | {i for x, y in pairs if x and y for i in (y["slave"] | y["master"]) - (x["slave"] | x["master"])}
     empty_ids = {id(c) for c, _ in side_empty}

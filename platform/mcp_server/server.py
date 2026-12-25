@@ -1109,14 +1109,14 @@ async def compare_decks(
     session_id: Annotated[str, Field(description="새 덱이 든 세션 id — list_sessions · create_session 의 id.")],
     ctx: Context,
     file_id: Annotated[int | None, Field(description="새 덱의 파일 id. 비우면 그 세션의 주 덱(후보가 여럿이면 원본의 주 덱과 이름이 같은 것).")] = None,
-    base_session_id: Annotated[str | None, Field(description="견줄 원본 세션 id. 비우면 새 세션의 계보(derived_from)가 가리키는 세션.")] = None,
+    base_session_id: Annotated[str | None, Field(description="견줄 원본 세션 id. 비우면 새 세션의 계보(derived_from)가 가리키는 세션. 한 세션 안의 두 덱을 견줄 때는 session_id 와 같은 값을 주고 file_id · base_file_id 로 고른다.")] = None,
     base_file_id: Annotated[int | None, Field(description="원본 덱의 파일 id(base_session_id 와 함께). 비우면 원본 세션의 주 덱.")] = None,
     limit: Annotated[int, Field(ge=1, le=DECK_COMPARE_LIMIT_MAX, description=(
         f"목록마다 싣는 줄 수(1~{DECK_COMPARE_LIMIT_MAX} · 기본 10) — 전체 수는 total 에 있다."))] = 10,
 ) -> CompareDecksOut:
     """두 덱의 차이(파트 · 접촉 · 질량 · 자리)와 점검 줄을 돌려준다 — 부품을 바꾼 덱을 올린 뒤 제대로 들어갔는지 볼 때 쓴다.
 
-    돌려받은 세션이면 session_id 하나면 된다. 올릴 때 잰 메타만 읽고 아무것도 바꾸지 않는다. 그림으로 견주려면
+    돌려받은 세션이면 session_id 하나면 된다. 올릴 때 잰 메타만 읽고 바꾸는 것은 없다. 그림으로 견주려면
     mesh_section_figure, 덱 하나의 파트 표는 inspect_file 의 meta.modelmeta.
 
     먼저 verdict 와 checks 를 본다. broken 이면 그 덱으로 해석하지 않는다. check 면 줄마다 의도한 변경인지 사람에게 확인받는다. 점검
@@ -1127,8 +1127,8 @@ async def compare_decks(
     항복응력) · out_of_place · sticks_out(모델 밖) · part_gone(자리가 빔) ·
     part_without_elements · mass_shift · source_changed · part_alone · mass_unknown · empty_part · line_part · orphan_nodes · contacts_unknown ·
     contacts_partial · contact_unresolved · materials_not_compared(층 · 재질 칸을 못 견줌 — 파일을 다시 올린다) · same_file.
-    걸린 것이 없어도 해석이 맞다는 뜻은 아니다 — 메시 품질, 곡선 · 경계 조건의 값, 접촉의 마찰 말고 나머지 칸, 섹션의 옵션,
-    빔 · 스프링 · 집중 질량의 값은 보지 않는다.
+    걸린 것이 없어도 해석이 맞다는 뜻은 아니다 — 메시 품질, 곡선 · 경계 조건의 값, 묶는 접촉의 간격, 접촉의 마찰 말고 나머지 칸,
+    섹션 옵션, 빔 · 스프링 · 집중 질량의 값은 안 본다.
 
     고쳐서 다시 낼 때는 같은 원본으로 새 세션을 만들어 올린다(같은 세션에 올리면 이름에 `_1` 이 붙고 덱은 옛 파일을 쓴다).
 
@@ -1184,9 +1184,9 @@ async def deck_upload_instructions(
                          "command": " && ".join(f"mv -n -- {shlex.quote(a)} {shlex.quote(b)}" for a, b in fixed.items())})
         names = [fixed.get(n, n) for n in names]
     form = " ".join("-F " + shlex.quote(f'files=@"{_form(n)}";filename="{_form(n)}"') for n in names)
-    steps.append({"what": "덱과 인클루드를 한 요청으로 올리기(덱이 있는 폴더에서) — HTTP 201 이면 됐습니다. 아니면 까닭이 upload_reply.json 의 message 에 있습니다",
-                  "command": f"curl -sS -X POST {shlex.quote(f'{api}/sessions/{sid}/files')} {auth} {form} -o upload_reply.json -w 'HTTP %{{http_code}}\\n'"})
-    steps.append({"what": "빠진 *INCLUDE 가 없는지 확인 — data.ok 가 true 여야 합니다",
+    steps.append({"what": "덱과 인클루드를 한 요청으로 올리기(덱이 있는 폴더에서) — HTTP 201 이면 됐습니다. 아니면 까닭이 그 응답 파일의 message 에 있습니다",
+                  "command": f"curl -sS -X POST {shlex.quote(f'{api}/sessions/{sid}/files')} {auth} {form} -o \"${{TMPDIR:-/tmp}}/upload_reply_{tag}.json\" -w 'HTTP %{{http_code}}\\n'"})
+    steps.append({"what": "빠진 *INCLUDE 가 없는지 확인 — data.ok 가 true 이고 data.files 에 올린 파일이 다 있어야 합니다(올리기가 실패한 빈 세션도 ok 는 true 입니다)",
                   "command": f"curl -sS {shlex.quote(f'{api}/sessions/{sid}/includes')} {auth}"})
     return {"steps": steps,
             "rules": ["filename 은 덱의 *INCLUDE 줄에 적힌 상대 경로 그대로 두십시오(하위 폴더까지).",
