@@ -7891,10 +7891,11 @@ bool ModelAssembler::hasFoamReference() const {
     return in(rawLines_) || std::any_of(incl_.files.begin(), incl_.files.end(), [&](const include_closure::File& f) { return in(f.lines); });
 }
 
-void ModelAssembler::followFoamReference() {
+void ModelAssembler::followFoamReference(const foamref::Snapshot& input) {
     const int fw = deckFieldWidth(rawLines_);
     const size_t moved = foamref::moveWithMesh(rawLines_, fw, baseMesh_,
-        [&](int n, Vector3D& p) { const Node* b = baseMesh_.getNode(n); if (b) p = b->position; return b != nullptr; },
+        // 옮기기 전 자리는 입력 덱에서 — assemble 은 처리마다 옮긴 자리를 baseMesh_ 에 되적어(noteOpFinished) 거기엔 앞 자리가 남지 않는다
+        [&](int n, Vector3D& p) { const auto b = input.pos.find(n); if (b != input.pos.end()) p = b->second; return b != input.pos.end(); },
         [&](int n, Vector3D& p) { return deckNodePos(n, p); });
     if (moved) infoMessages.push_back("  기준 형상(*INITIAL_FOAM_REFERENCE_GEOMETRY) 줄 " + std::to_string(moved) + " 개를 메시와 같은 이동 · 회전으로 옮겼다");
     Vector3D p;
@@ -7950,7 +7951,7 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
     foamref::Snapshot foamBefore;   // 기준 형상 카드가 있을 때만 — 쓴 뒤 다시 읽어 견준다(제자리 쓰기라 입력은 지금 읽는다)
     if (hasFoamReference()) {
         foamBefore = foamref::read(baseModelPath_);
-        followFoamReference();
+        followFoamReference(foamBefore);
     }
     warnRefineResult();   // 쪼갠 뒤 남은 매달린 절점 · 재질축 · 나눈 세그먼트(refine 이 있을 때만)
 

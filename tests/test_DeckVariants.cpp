@@ -141,7 +141,7 @@ TEST(DeckVariants_일괄_열쇠는_정의_차례_모르는_칸_출력_꼴_판을
     x.d = 2.0;
     root.obj = {{"b", x}, {"a", x}};
     ASSERT_EQ(variants::keyJson(root), std::string("{\"a\":2,\"b\":2}"));
-    ASSERT_EQ(variants::kOutputFormat, 2LL);
+    ASSERT_EQ(variants::kOutputFormat, 3LL);
 }
 
 TEST(DeckVariants_대상_글은_다섯_꼴만_받는다) {
@@ -194,9 +194,9 @@ TEST(DeckVariants_일괄_열쇠는_정의_적힌_꼴과_무관하고_내용이_�
     ASSERT_TRUE(variants::batchKey(sha, {}, a, {}) != variants::batchKey(sha, {}, c, {}));
     ASSERT_TRUE(variants::batchKey(sha, {}, a, {}) != variants::batchKey(std::string(64, 'd'), {}, a, {}));
     ASSERT_EQ(variants::batchKey(sha, {}, a, {}).size(), size_t(12));
-    // 고정 값 — sha256({"bases":[],"deck":"c…","includes":[],"output_format":2,"variables":[{"bounds":[0.8,2],"name":"t","param":"shell_t","target":"pid:3"}]}) 앞 12
+    // 고정 값 — sha256({"bases":[],"deck":"c…","includes":[],"output_format":3,"variables":[{"bounds":[0.8,2],"name":"t","param":"shell_t","target":"pid:3"}]}) 앞 12
     // (출력 꼴 판이 열쇠에 든다 — Q-e · 수 글자 정규화 — D13)
-    ASSERT_EQ(variants::batchKey(sha, {}, a, {}), std::string("8436f48bb815"));
+    ASSERT_EQ(variants::batchKey(sha, {}, a, {}), std::string("1959876c6c2e"));
 }
 
 TEST(DeckVariants_op_칸은_assemble_설정_글로_값을_넣고_객체_칸은_거절한다) {

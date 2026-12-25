@@ -130,8 +130,9 @@ bool parseBasisHead(const std::string& text, BasisHead& out, std::vector<Problem
 
 // ── 일괄 열쇠 ───────────────────────────────────────────────────────────────
 // 출력 꼴 판 — 같은 정의 · 같은 덱이어도 이 op 이 쓰는 덱의 꼴(카드 칸 · 고침 셈)이 바뀌면 올린다(사용자 결정 12-19 Q-e — 바이너리 판이 아니라 꼴이 바뀔
-// 때만). 1 = 첫 판(칸 없음) · 2 = *ELEMENT_MASS_PART 를 I8 · F16 으로(D1 — 그 전의 10 칸 질량 카드 덱을 existing 으로 다시 쓰지 않게)
-constexpr long long kOutputFormat = 2;
+// 때만). 1 = 첫 판(칸 없음) · 2 = *ELEMENT_MASS_PART 를 I8 · F16 으로(D1 — 그 전의 10 칸 질량 카드 덱을 existing 으로 다시 쓰지 않게) ·
+// 3 = 옮긴 파트의 기준 형상 줄(*INITIAL_FOAM_REFERENCE_GEOMETRY)이 함께 움직인다(2026-12-25)
+constexpr long long kOutputFormat = 3;
 struct BasisDigest { std::string variable, headSha256, fieldSha256; };
 // sha256(keyJson({"bases": [[변수, 머리 sha256, 이진 sha256], …](변수 차례), "deck": <주 덱 sha256>, "includes": [[상대 경로, sha256], …],
 // "output_format": kOutputFormat, "variables": [<정의 그대로 — 모르는 칸 포함>, …](적힌 차례 — D2)})) 앞 12

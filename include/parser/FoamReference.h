@@ -6,6 +6,7 @@
 
 #include <cstddef>
 #include <functional>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -28,7 +29,7 @@ std::string rowLine(int nid, const Vector3D& x, int width);
 
 using At = std::function<bool(int, Vector3D&)>;   // 절점의 자리(모르면 false)
 
-// 줄이 있는 요소들이 절점으로 이어진 덩어리마다 — 통째로 강체로 움직였으면 줄도 같은 이동 · 회전을 받는다. 변형됐으면 그대로 둔다(`changes` 가 센다).
+// 절점이 모두 줄을 가진 요소들이 이어진 덩어리마다 — 통째로 강체로 움직였으면 줄도 같은 이동 · 회전을 받는다. 변형됐으면 그대로 둔다(`changes` 가 센다).
 // 옮긴 줄 수를 돌려준다
 size_t moveWithMesh(std::vector<std::string>& lines, int deckFw, const Mesh& mesh, const At& before, const At& after);
 // 새 절점의 줄 — 부모가 모두 줄을 가지면 부모의 기준 자리를 새 절점의 가중으로 보간해 마지막 줄 뒤에 넣는다. 더한 줄 수를 돌려준다
@@ -37,6 +38,9 @@ size_t addForBorn(std::vector<std::string>& lines, int deckFw, const std::vector
 // 덱 하나(인클루드까지)의 기준 형상과 절점 자리 — 카드가 없으면 비어 있고 메시를 읽지 않는다
 struct Snapshot {
     std::unordered_map<int, Vector3D> ref, pos;
+    std::unordered_map<int, bool> elems;   // 요소 → 절점이 모두 줄을 가졌나
+    std::set<int> parts, plain;            // 절점이 모두 줄을 가진 요소가 있는 파트 · 그런 요소가 없는 파트
+    std::set<std::string> forms;           // 줄이 있는 요소의 꼴 가운데 매뉴얼이 이 카드를 받는다고 적지 않은 것
     bool empty() const { return ref.empty(); }
 };
 Snapshot read(const std::string& path);
