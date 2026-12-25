@@ -16,9 +16,8 @@
 #include "parser/DeckScan.h"   // isKeywordLine — 리더와 같은 1열 키워드 규칙(들여 쓴 `*` 줄은 데이터 · 3차 6판)
 #include "parser/IncludeClosure.h"   // 인클루드 닫힘 — 정본
 #include "parser/DeckWriter.h"   // 쓰기 실패를 공용 기록에(3차 4판 L-18)
-#include "parser/CardCut.h"      // 카드 칸 자르기 — 재질 Card 1 의 RO · 층 파트의 PID
 #include "parser/ElementCardLayout.h"   // 칸 폭 · compositePlies(층 카드)
-#include "parser/MaterialIds.h"  // 재질 정의마다 Card 1 자리(쌓인 재질 · _TITLE 포함)
+#include "parser/PartCards.h"     // 재질 밀도 · 층 파트(*PART_COMPOSITE)
 #include "parser/GridCardWalk.h"   // 셸 요소 두께(*ELEMENT_SHELL_THICKNESS · _BETA · _MCID · _COMPOSITE)
 #include "parser/OutputGuard.h"   // 쓸 파일이 읽는 파일을 덮는지(2026-11-07)
 #include "modelmeta.h"
@@ -410,73 +409,6 @@ struct MmMatKfile {
     double E = 0, nu = 0, rho = 0, sigy = 0;
 };
 
-// 칸을 끝까지 실수로 읽는다(빈 칸 · &변수 · 글자는 거짓)
-bool mm_real(const std::vector<std::string>& f, size_t k, double& v) {
-    const std::string t = k < f.size() ? KooRemapper::deckscan::trim(f[k]) : std::string();
-    if (t.empty()) return false;
-    char* end = nullptr;
-    v = std::strtod(t.c_str(), &end);
-    return end == t.c_str() + t.size() && std::isfinite(v);
-}
-
-// 재질 밀도 — 리더가 물성을 읽는 재질은 몇 가지뿐이라 나머지는 질량이 비었다(2026-12-24). 구조 재질은 Card 1 의 둘째 칸이 RO 다
-// (Vol II R16 의 카드 표 전수). 그렇지 않은 것만 뺀다 — 스프링 · 댐퍼 · 안전띠 · 가스 혼합 · 비국소 · 콘크리트 보강 · 복소 음향 · DMN(RO 가 Card 2).
-struct MmDensity { double rho = 0; std::string why; };
-std::map<int, MmDensity> mm_scanDensities(const std::vector<std::string>& lines) {
-    static const char* kNoRo[] = {"*MAT_SPRING", "*MAT_DAMPER", "*MAT_S0", "*MAT_S1", "*MAT_SEATBELT", "*MAT_B01", "*MAT_GAS_MIXTURE", "*MAT_148",
-                                  "*MAT_ALE_GAS_MIXTURE", "*MAT_ALE_02", "*MAT_NONLOCAL", "*MAT_WINFRITH_CONCRETE_REINFORCEMENT",
-                                  "*MAT_ACOUSTIC_COMPLEX", "*MAT_DMN_COMPOSITE_FRC", "*MAT_303"};
-    // 셋째 칸이 ROFLG 인 코히시브 — 1 이면 RO 가 넓이당 밀도다(부피를 곱하면 틀린다)
-    static const char* kRoFlag[] = {"*MAT_COHESIVE_", "*MAT_138", "*MAT_184", "*MAT_185", "*MAT_186", "*MAT_240", "*MAT_279", "*MAT_326"};
-    auto any = [](const std::string& kw, const auto& list) {
-        for (const char* k : list) if (kw.rfind(k, 0) == 0) return true;
-        return false;
-    };
-    std::map<int, MmDensity> out;
-    for (const auto& b : KooRemapper::matids::scan(lines).blocks) {
-        const std::string kw = KooRemapper::deckscan::kwBare(KooRemapper::deckscan::keywordToken(lines[b.keyword]));
-        for (const auto& set : b.sets) {
-            const auto ins = out.emplace(set.mid, MmDensity{});
-            if (set.mid <= 0 || !ins.second) continue;
-            MmDensity& d = ins.first->second;
-            const auto f = KooRemapper::cardcut::cut(lines[set.card1], b.width).f;
-            double flag = 0;
-            if (any(kw, kNoRo)) d.why = kw + " 에는 밀도 칸이 없다";
-            else if (!mm_real(f, 1, d.rho)) { d.rho = 0; d.why = kw + " 의 RO 칸을 수로 읽지 못했다"; }
-            else if (any(kw, kRoFlag) && mm_real(f, 2, flag) && flag == 1) { d.rho = 0; d.why = kw + " 의 RO 가 넓이당 밀도다(ROFLG 1)"; }
-        }
-    }
-    return out;
-}
-
-// 층 파트(*PART_COMPOSITE) — 섹션 · 재질을 층마다 적는다(SECID · MID 칸이 없다). 리더의 파트 표에는 없어 제목 · 두께 · 질량이 비었다(2026-12-24).
-// 카드 차례: 제목 · (OPTCARD) · PID… · (_CONTACT 한 줄) · 층 줄이 다음 키워드까지(Vol_I *PART_COMPOSITE)
-struct MmLayered { std::string title; std::vector<KooRemapper::CompositePly> plies; };
-std::map<int, MmLayered> mm_scanLayeredParts(const std::vector<std::string>& lines) {
-    std::map<int, MmLayered> out;
-    const int deckFw = KooRemapper::deckFieldWidth(lines);
-    for (size_t i = 0; i < lines.size(); ++i) {
-        if (!KooRemapper::deckscan::isKeywordLine(lines[i])) continue;
-        const std::string kw = KooRemapper::deckscan::kwBare(KooRemapper::deckscan::keywordToken(lines[i]));
-        if (kw.rfind("*PART_COMPOSITE", 0) != 0) continue;
-        const int fw = KooRemapper::keywordFieldWidth(lines[i], deckFw);
-        std::vector<size_t> d;
-        for (size_t j = i + 1; j < lines.size() && !KooRemapper::deckscan::isKeywordLine(lines[j]); ++j)
-            if (lines[j].empty() || lines[j][0] != '$') d.push_back(j);
-        size_t c = 1;
-        if (c < d.size() && KooRemapper::deckscan::upper(KooRemapper::deckscan::trim(lines[d[c]])).rfind("OPTCARD", 0) == 0) ++c;
-        if (c >= d.size()) continue;
-        const int pid = KooRemapper::deckscan::fieldInt(KooRemapper::cardcut::cut(lines[d[c]], fw >= 20 ? 20 : 10).f, 0);
-        if (pid <= 0 || out.count(pid)) continue;
-        MmLayered& p = out[pid];
-        p.title = KooRemapper::deckscan::trim(lines[d[0]]);
-        if (kw.find("_CONTACT") != std::string::npos) ++c;
-        for (size_t k = c + 1; k < d.size(); ++k)
-            for (const auto& ply : KooRemapper::compositePlies(lines[d[k]], fw, kw.find("_LONG") != std::string::npos)) p.plies.push_back(ply);
-    }
-    return out;
-}
-
 // raw 라인에서 *MAT_ 키워드별 MID→{keyword,title} 수집
 std::map<int, MmMatKfile> mm_scanMatCards(const std::vector<std::string>& lines) {
     std::map<int, MmMatKfile> out;
@@ -810,7 +742,7 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
         console.warning("[modelmeta] material_db.json not found — db lookup skipped");
     }
 
-    const auto densities = mm_scanDensities(rawLines);
+    const auto densities = KooRemapper::part_cards::densities(rawLines);
     // MID 의 밀도 — 리더가 읽은 것, 없으면 재질 카드의 RO 칸. 모르면 0 이고 까닭을 적는다
     auto rhoOf = [&](int mid, std::string& why) {
         const auto m = mesh.getMaterials().find(mid);
@@ -821,7 +753,7 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
         return 0.0;
     };
     // 층 파트 — 제목과 두께(층의 합)를 이 op 의 메시에 얹어 아래의 셈(요소 두께 · 제목)이 같은 길로 읽게 한다. 섹션 번호는 덱에 없는 음수다
-    const auto layered = mm_scanLayeredParts(rawLines);
+    const auto layered = KooRemapper::part_cards::layeredParts(rawLines);
     for (const auto& [pid, lp] : layered) {
         if (mesh.getParts().count(pid)) continue;
         double t = 0;

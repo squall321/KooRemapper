@@ -1,0 +1,318 @@
+// 파트 카드 걸음 · 재질 밀도 · 층 파트 · 파트마다의 상자와 질량 구현
+#include "parser/PartCards.h"
+
+#include "assembly/ModelAssembler.h"   // forEachElementCard · sectionDefinitionLines — 요소 카드 걸음 · 섹션 묶음 정본
+#include "parser/CardCut.h"
+#include "parser/CarryoverPlan.h"      // realField
+#include "parser/DeckScan.h"
+#include "parser/MaterialIds.h"
+
+#include <algorithm>
+#include <cmath>
+#include <unordered_map>
+
+namespace KooRemapper {
+namespace part_cards {
+
+namespace {
+
+// 칸을 끝까지 실수로 읽는다(빈 칸 · &변수 · 글자는 거짓)
+bool realAt(const std::vector<std::string>& f, size_t k, double& v) {
+    const std::string t = k < f.size() ? deckscan::trim(f[k]) : std::string();
+    if (t.empty()) return false;
+    char* end = nullptr;
+    v = std::strtod(t.c_str(), &end);
+    return end == t.c_str() + t.size() && std::isfinite(v);
+}
+
+double cell(const std::vector<std::string>& f, size_t k) {
+    double v = 0;
+    return k < f.size() && carryover::realField(deckscan::trim(f[k]), v) ? v : 0.0;
+}
+
+struct V { double x = 0, y = 0, z = 0; };
+V sub(const V& a, const V& b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
+V cross(const V& a, const V& b) { return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; }
+double dot(const V& a, const V& b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+
+// 부피 — 8 절점(축퇴 꼴 포함)은 면마다 가운데로 가른 피라미드의 합(삼선형 육면체의 정확한 부피), 4 · 10 절점은 사면체. 그 밖은 -1
+double volumeOf(const std::vector<V>& p) {
+    if (p.size() == 4 || p.size() == 10) return std::fabs(dot(cross(sub(p[1], p[0]), sub(p[2], p[0])), sub(p[3], p[0]))) / 6.0;
+    if (p.size() < 8) return -1;
+    static const int F[6][4] = {{0, 3, 2, 1}, {4, 5, 6, 7}, {0, 1, 5, 4}, {1, 2, 6, 5}, {2, 3, 7, 6}, {3, 0, 4, 7}};
+    double vol = 0;
+    for (const auto& f : F) {
+        V c;
+        for (int k : f) { c.x += p[k].x / 4; c.y += p[k].y / 4; c.z += p[k].z / 4; }
+        for (int k = 0; k < 4; ++k) vol += dot(cross(sub(p[f[k]], p[0]), sub(p[f[(k + 1) % 4]], p[0])), sub(c, p[0])) / 6.0;
+    }
+    return std::fabs(vol);
+}
+
+}  // namespace
+
+void Box::add(const double p[3]) {
+    for (int k = 0; k < 3; ++k) {
+        lo[k] = any ? std::min(lo[k], p[k]) : p[k];
+        hi[k] = any ? std::max(hi[k], p[k]) : p[k];
+    }
+    any = true;
+}
+
+// 리더가 물성을 읽는 재질은 몇 가지뿐이라 나머지는 질량이 비었다(2026-12-24). 구조 재질은 Card 1 의 둘째 칸이 RO 다
+// (Vol II R16 의 카드 표 전수). 그렇지 않은 것만 뺀다 — 스프링 · 댐퍼 · 안전띠 · 가스 혼합 · 비국소 · 콘크리트 보강 · 복소 음향 · DMN(RO 가 Card 2).
+std::map<int, Density> densities(const std::vector<std::string>& lines) {
+    static const char* kNoRo[] = {"*MAT_SPRING", "*MAT_DAMPER", "*MAT_S0", "*MAT_S1", "*MAT_SEATBELT", "*MAT_B01", "*MAT_GAS_MIXTURE", "*MAT_148",
+                                  "*MAT_ALE_GAS_MIXTURE", "*MAT_ALE_02", "*MAT_NONLOCAL", "*MAT_WINFRITH_CONCRETE_REINFORCEMENT",
+                                  "*MAT_ACOUSTIC_COMPLEX", "*MAT_DMN_COMPOSITE_FRC", "*MAT_303"};
+    // 셋째 칸이 ROFLG 인 코히시브 — 1 이면 RO 가 넓이당 밀도다(부피를 곱하면 틀린다)
+    static const char* kRoFlag[] = {"*MAT_COHESIVE_", "*MAT_138", "*MAT_184", "*MAT_185", "*MAT_186", "*MAT_240", "*MAT_279", "*MAT_326"};
+    auto any = [](const std::string& kw, const auto& list) {
+        for (const char* k : list) if (kw.rfind(k, 0) == 0) return true;
+        return false;
+    };
+    std::map<int, Density> out;
+    for (const auto& b : matids::scan(lines).blocks) {
+        const std::string kw = deckscan::kwBare(deckscan::keywordToken(lines[b.keyword]));
+        for (const auto& set : b.sets) {
+            const auto ins = out.emplace(set.mid, Density{});
+            if (set.mid <= 0 || !ins.second) continue;
+            Density& d = ins.first->second;
+            const auto f = cardcut::cut(lines[set.card1], b.width).f;
+            double flag = 0;
+            if (any(kw, kNoRo)) d.why = kw + " 에는 밀도 칸이 없다";
+            else if (!realAt(f, 1, d.rho)) { d.rho = 0; d.why = kw + " 의 RO 칸을 수로 읽지 못했다"; }
+            else if (any(kw, kRoFlag) && realAt(f, 2, flag) && flag == 1) { d.rho = 0; d.why = kw + " 의 RO 가 넓이당 밀도다(ROFLG 1)"; }
+        }
+    }
+    return out;
+}
+
+// 카드 차례 — 제목 · (OPTCARD) · PID… · (_CONTACT 한 줄) · 층 줄이 다음 키워드까지(Vol_I *PART_COMPOSITE)
+std::map<int, Layered> layeredParts(const std::vector<std::string>& lines) {
+    std::map<int, Layered> out;
+    const int deckFw = deckFieldWidth(lines);
+    for (size_t i = 0; i < lines.size(); ++i) {
+        if (!deckscan::isKeywordLine(lines[i])) continue;
+        const std::string kw = deckscan::kwBare(deckscan::keywordToken(lines[i]));
+        if (kw.rfind("*PART_COMPOSITE", 0) != 0) continue;
+        const int fw = keywordFieldWidth(lines[i], deckFw);
+        std::vector<size_t> d;
+        for (size_t j = i + 1; j < lines.size() && !deckscan::isKeywordLine(lines[j]); ++j)
+            if (lines[j].empty() || lines[j][0] != '$') d.push_back(j);
+        size_t c = 1;
+        if (c < d.size() && deckscan::upper(deckscan::trim(lines[d[c]])).rfind("OPTCARD", 0) == 0) ++c;
+        if (c >= d.size()) continue;
+        const auto f = cardcut::cut(lines[d[c]], fw >= 20 ? 20 : 10).f;
+        const int pid = deckscan::fieldInt(f, 0);
+        if (pid <= 0 || out.count(pid)) continue;
+        Layered& p = out[pid];
+        p.title = deckscan::trim(lines[d[0]]);
+        if (kw.find("_TSHELL") == std::string::npos) p.nloc = cell(f, 3);   // 두께 셸의 그 칸은 HGID 다
+        if (kw.find("_CONTACT") != std::string::npos) ++c;
+        for (size_t k = c + 1; k < d.size(); ++k)
+            for (const auto& ply : compositePlies(lines[d[k]], fw, kw.find("_LONG") != std::string::npos)) p.plies.push_back(ply);
+    }
+    return out;
+}
+
+// 제목(빈 줄도 제목) 다음의 첫 「PID 가 양수인 줄」 이 카드다(리더 · 레시피 · 솔버 내보내기와 같은 규칙). 옵션 카드 수는 Vol_I *PART Card 3 ~ 11 —
+// INERTIA 셋(IRCS = 1 이면 넷) · REPOSITION · CONTACT · PRINT · ATTACHMENT_NODES · FIELD 하나씩
+std::vector<Part> parts(const std::vector<std::string>& lines) {
+    std::vector<Part> out;
+    const int deckFw = deckFieldWidth(lines);
+    for (size_t i = 0; i < lines.size(); ++i) {
+        if (!deckscan::isKeywordLine(lines[i])) continue;
+        const std::string kw = deckscan::kwBare(deckscan::keywordToken(lines[i]));
+        const bool layered = kw.rfind("*PART_COMPOSITE", 0) == 0;
+        bool known = kw == "*PART" || layered;
+        for (const char* o : {"*PART_INERTIA", "*PART_CONTACT", "*PART_AVERAGED", "*PART_PRINT", "*PART_REPOSITION", "*PART_ATTACHMENT_NODES", "*PART_FIELD"})
+            known = known || kw.rfind(o, 0) == 0;
+        if (!known) continue;
+        const int w = keywordFieldWidth(lines[i], deckFw) >= 20 ? 20 : 10;
+        std::vector<size_t> d;
+        for (size_t j = i + 1; j < lines.size() && !deckscan::isKeywordLine(lines[j]); ++j)
+            if (lines[j].empty() || lines[j][0] != '$') d.push_back(j);
+        auto fields = [&](size_t li) { return cardcut::cut(lines[li], w).f; };
+        Part p;
+        p.kwLine = i;
+        p.layered = layered;
+        if (layered) {
+            size_t c = 1;
+            if (c < d.size() && deckscan::upper(deckscan::trim(lines[d[c]])).rfind("OPTCARD", 0) == 0) ++c;
+            if (c >= d.size()) continue;
+            const auto f = fields(d[c]);
+            p.pid = deckscan::fieldInt(f, 0);
+            p.hgid = deckscan::fieldInt(f, kw.find("_TSHELL") == std::string::npos ? 5 : 3);
+            if (p.pid <= 0) continue;
+            p.title = d[0];
+            p.card = d[c];
+            p.last = d.back();
+            p.name = deckscan::trim(lines[d[0]]);
+            out.push_back(p);
+            continue;
+        }
+        size_t extra = 0;
+        for (const char* o : {"_REPOSITION", "_CONTACT", "_PRINT", "_ATTACHMENT_NODES", "_FIELD"}) extra += cards::has(kw, o) ? 1 : 0;
+        for (size_t k = 0; k < d.size();) {
+            size_t j = k + 1;
+            while (j < d.size() && deckscan::fieldInt(fields(d[j]), 0) <= 0) ++j;
+            if (j >= d.size()) break;
+            const auto f = fields(d[j]);
+            p.pid = deckscan::fieldInt(f, 0);
+            p.secid = deckscan::fieldInt(f, 1);
+            p.mid = deckscan::fieldInt(f, 2);
+            p.eosid = deckscan::fieldInt(f, 3);
+            p.hgid = deckscan::fieldInt(f, 4);
+            p.tmid = deckscan::fieldInt(f, 7);
+            p.title = d[k];
+            p.card = d[j];
+            p.name = deckscan::trim(lines[d[k]]);
+            size_t n = extra;
+            if (cards::has(kw, "_INERTIA")) n += 3 + (j + 1 < d.size() && deckscan::fieldInt(fields(d[j + 1]), 4) == 1 ? 1 : 0);
+            k = j + 1 + n;
+            p.last = d[std::min(k, d.size()) - 1];
+            out.push_back(p);
+        }
+    }
+    return out;
+}
+
+std::map<int, Body> bodies(const std::vector<std::string>& lines, const std::set<int>& pids) {
+    std::map<int, Body> out;
+    const int deckFw = deckFieldWidth(lines);
+    const auto layered = layeredParts(lines);
+    const auto rho = densities(lines);
+    struct Shell { double t = 0, nloc = 0; };
+    std::map<int, Shell> shells;   // SECID → 두께 · 기준면
+    std::map<int, Part> def;
+    for (const auto& p : parts(lines)) def.emplace(p.pid, p);
+    const auto secs = ModelAssembler::sectionDefinitionLines(lines);
+    auto widthAt = [&](size_t li) {   // 그 줄이 든 블록의 카드 칸 폭
+        while (li > 0 && !deckscan::isKeywordLine(lines[li])) --li;
+        return keywordFieldWidth(lines[li], deckFw) >= 20 ? 20 : 10;
+    };
+    auto keywordAt = [&](size_t li) {
+        while (li > 0 && !deckscan::isKeywordLine(lines[li])) --li;
+        return deckscan::kwBare(deckscan::keywordToken(lines[li]));
+    };
+    for (const auto& [sid, at] : secs) {
+        if (keywordAt(at.front()).rfind("*SECTION_SHELL", 0) != 0) continue;
+        size_t j = at.front() + 1;
+        while (j < lines.size() && !lines[j].empty() && lines[j][0] == '$') ++j;
+        if (j >= lines.size() || deckscan::isKeywordLine(lines[j])) continue;
+        const auto f = cardcut::cut(lines[j], widthAt(at.front())).f;
+        Shell s;
+        const double t1 = cell(f, 0);
+        for (size_t q = 0; q < 4; ++q) s.t += (cell(f, q) > 0 ? cell(f, q) : t1) / 4;   // T2 ~ T4 의 0 은 T1
+        s.nloc = cell(f, 4);
+        shells[sid] = s;
+    }
+    struct Card { int pid; ElemFamily fam; std::vector<int> n; double t, off; bool hasOff; };
+    std::vector<Card> cs;
+    std::unordered_map<int, V> pos;
+    forEachElementCard(lines, [&](const ElementCardView& c) {
+        if (!pids.empty() && !pids.count(c.pid)) return;
+        Card k{c.pid, c.family, c.nodes, 0, 0, false};
+        if (c.family == ElemFamily::SHELL) {
+            const std::string& kw = *c.keyword;
+            const auto& own = *c.own;
+            if (c.composite) {
+                for (size_t i = 1; i < own.size(); ++i)
+                    for (const auto& ply : compositePlies(lines[own[i]], c.fw, c.compositeLong)) k.t += ply.thick;
+            } else {
+                const int rw = realFieldWidth(c.fw);
+                const ElementKeywordInfo info = parseElementKeyword(kw);
+                if (info.thicknessCard && own.size() > 1) {
+                    const auto f = cardcut::cut(lines[own[1]], rw).f;
+                    int n = 0;
+                    for (size_t q = 0; q < 4; ++q) if (cell(f, q) > 0) { k.t += cell(f, q); ++n; }
+                    if (n) k.t /= n;
+                }
+                if (kw.find("_OFFSET") != std::string::npos && own.size() > 1) {
+                    k.off = cell(cardcut::cut(lines[own.back()], rw).f, 0);
+                    k.hasOff = true;
+                }
+            }
+        }
+        for (int n : k.n) pos.emplace(n, V{std::nan(""), 0, 0});
+        cs.push_back(std::move(k));
+    });
+    bool in = false;
+    int fw = deckFw;
+    for (const auto& l : lines) {
+        if (deckscan::isKeywordLine(l)) {
+            in = deckscan::kwBare(deckscan::keywordToken(l)) == "*NODE";
+            fw = keywordFieldWidth(l, deckFw);
+            continue;
+        }
+        if (!in || l.empty() || l[0] == '$') continue;
+        int nid = 0;
+        double p[3];
+        if (!deckscan::readNodeLine(l, fw, nid, p)) continue;
+        const auto it = pos.find(nid);
+        if (it != pos.end()) it->second = {p[0], p[1], p[2]};
+    }
+    auto rhoOf = [&](int mid, std::string& why) {
+        const auto d = rho.find(mid);
+        if (d != rho.end() && d->second.rho > 0) return d->second.rho;
+        why = "MID " + std::to_string(mid) + " 의 밀도를 모른다";
+        return 0.0;
+    };
+    for (const auto& c : cs) {
+        Body& b = out[c.pid];
+        ++b.elems;
+        std::vector<V> p;
+        for (int n : c.n) {
+            const V q = pos[n];
+            if (std::isnan(q.x)) { b.massWhy = "절점 " + std::to_string(n) + " 의 자리를 찾지 못했다"; continue; }
+            p.push_back(q);
+        }
+        const auto lay = layered.find(c.pid);
+        const auto d = def.find(c.pid);
+        if (c.fam != ElemFamily::SHELL) {
+            for (const V& q : p) { const double x[3] = {q.x, q.y, q.z}; b.box.add(x); }
+            const double vol = volumeOf(p);
+            if (vol < 0) b.massWhy = "부피를 모르는 요소 꼴이 있다";
+            else if (lay != layered.end()) {   // 두께 셸의 층 두께는 몫이다 — 요소 두께가 형상에서 온다(Vol_I *PART_COMPOSITE THICKi)
+                double sum = 0, weigh = 0;
+                for (const auto& ply : lay->second.plies) { sum += ply.thick; weigh += ply.thick * rhoOf(ply.mid, b.massWhy); }
+                if (sum > 0) b.mass += vol * weigh / sum;
+                else b.massWhy = "층 두께가 모두 0 이다";
+            }
+            else if (d == def.end()) b.massWhy = "*PART 카드가 없다";
+            else b.mass += vol * rhoOf(d->second.mid, b.massWhy);
+            continue;
+        }
+        if (p.size() < 3) continue;
+        double t = c.t, nloc = 0, perArea = 0;
+        if (lay != layered.end()) {
+            double sum = 0;
+            for (const auto& ply : lay->second.plies) { sum += ply.thick; perArea += ply.thick * rhoOf(ply.mid, b.massWhy); }
+            nloc = lay->second.nloc;
+            if (t > 0 && sum > 0) perArea *= t / sum;   // 요소 두께가 있으면 층을 그 두께로 늘린다(Vol_I)
+            else t = sum;
+        } else {
+            const auto s = d == def.end() ? shells.end() : shells.find(d->second.secid);
+            if (s != shells.end()) { nloc = s->second.nloc; if (!(t > 0)) t = s->second.t; }
+            if (d == def.end()) b.massWhy = "*PART 카드가 없다";
+            else perArea = t * rhoOf(d->second.mid, b.massWhy);
+        }
+        if (!std::isfinite(t)) t = 0;
+        const size_t nc = std::min<size_t>(p.size(), 4);   // 중간절점은 뺀다
+        const V nv = nc == 3 ? cross(sub(p[1], p[0]), sub(p[2], p[0])) : cross(sub(p[2], p[0]), sub(p[3], p[1]));
+        const double len = std::sqrt(dot(nv, nv));
+        b.mass += 0.5 * len * perArea;
+        const double at = c.hasOff ? c.off : -0.5 * nloc * t;   // 기준면이 절점면에서 비켜난 만큼(Vol_I NLOC)
+        for (const V& q : p)
+            for (double s : {-0.5, 0.5}) {
+                const double h = len > 0 ? (at + s * t) / len : 0.0;
+                const double x[3] = {q.x + nv.x * h, q.y + nv.y * h, q.z + nv.z * h};
+                b.box.add(x);
+            }
+    }
+    return out;
+}
+
+}  // namespace part_cards
+}  // namespace KooRemapper

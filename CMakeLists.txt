@@ -65,6 +65,7 @@ set(PARSER_SOURCES
     src/parser/InitialStressCard.cpp
     src/parser/ElemRefScan.cpp
     src/parser/MaterialIds.cpp
+    src/parser/PartCards.cpp
     src/parser/KFileReader.cpp
     src/parser/MidNodeOrder.cpp
     src/parser/KFileWriter.cpp
