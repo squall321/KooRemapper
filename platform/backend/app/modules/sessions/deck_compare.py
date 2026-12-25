@@ -279,6 +279,10 @@ def compare(meta_a: dict | None, meta_b: dict | None, *, missing_a: list[str] | 
     if cards_a and cards_b and not missing_b and not fresh_unread:
         kinds = lambda cards: {m[1]: k for k in sorted(cards) if (m := KEEP_CARDS.match(k))}
         ka, kb = kinds(cards_a), kinds(cards_b)
+        if len(ka) > 1 and not kb and len(b.parts) < len(a.parts):   # 부품 앱의 조각을 덱과 견준 것 — 줄마다 경고하는 대신 할 일을 말한다
+            say("warn", "part_fragment", f"하중 · 구속 · 해석 설정 카드가 하나도 없고 파트가 {len(b.parts):,}개뿐입니다 — 덱 전체가 아니라 부품 조각으로 보입니다. "
+                                         "조각이면 원본 덱에 place_fragment 로 넣고 그 산출을 견주십시오. 덱 전체를 보낸 것이면 앱에서 내보낼 때 그 카드들이 빠진 것입니다.")
+            return _done(checks, "부품 조각으로 보여 견주지 않았습니다.")
         if lost_cards := [ka[k] for k in ka if k not in kb]:
             say("warn", "card_gone", f"원본에 있던 카드가 새 덱에 하나도 없습니다 — {', '.join(lost_cards[:8])}" + (f" 외 {len(lost_cards) - 8}종" if len(lost_cards) > 8 else "")
                                      + ". 바꾼 부품에만 쓰이던 것이면 정상입니다.")

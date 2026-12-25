@@ -1121,8 +1121,8 @@ async def compare_decks(
     먼저 verdict 와 checks 를 본다. broken 이면 그 덱으로 해석하지 않는다. check 면 줄마다 의도한 변경인지 사람에게 확인받는다. 점검
     낱말 — include_missing(못 찾음) · include_not_read(*INCLUDE_TRANSFORM 등) · include_repeated(두 번 부름) · newer_upload(나중에 다시 올린
     파일을 덱이 안 씀) · end_missing(잘렸을 수 있음) · not_measured · mesh_invalid(없는 절점) · ref_dangling · element_collision ·
-    part_duplicate(같은 파트 번호 두 장) · contact_side_empty · contact_lost(접촉이 없어졌거나 남은 파트가 빠짐) · card_gone(하중 · 구속 · 해석 설정 따위
-    카드 종류가 없어짐) · density_unit · modulus_unit(탄성계수 · 항복응력) · out_of_place · sticks_out(모델 밖으로 나옴) · part_gone(자리가 빔) ·
+    part_duplicate(같은 파트 번호 두 장) · contact_side_empty · contact_lost(접촉이 없어졌거나 남은 파트가 빠짐) · part_fragment(덱 전체가 아니라 부품 조각 —
+    place_fragment 로 넣고 견준다) · card_gone(하중 · 구속 · 해석 설정 따위 카드 종류가 없어짐) · density_unit · modulus_unit(탄성계수 · 항복응력) · out_of_place · sticks_out(모델 밖으로 나옴) · part_gone(자리가 빔) ·
     part_without_elements · mass_shift · source_changed · part_alone · mass_unknown · empty_part · line_part · orphan_nodes · contacts_unknown ·
     contacts_partial · contact_unresolved · same_file.
     걸린 것이 없어도 해석이 맞다는 뜻은 아니다 — 메시 품질, 하중 곡선 · 경계 조건의 값, 접촉의 마찰 말고 나머지 칸, 섹션의 옵션, 층의 차례,

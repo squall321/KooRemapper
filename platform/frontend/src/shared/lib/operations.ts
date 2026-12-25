@@ -75,6 +75,7 @@ export const OP_KO: Record<string, string> = {
   rebind_entities_after_remesh: '재메시한 덱에 세트·하중·접촉 등 얹은 블록의 ID 다시 잇기',
   cad_solid_merge_to_deck: 'StepForge 파트 조각(.k + 맵)을 기존 덱에 끼워 넣기',
   place_fragment: '부품 앱이 낸 조각 덱을 파트 자리에 넣기(번호 · 자리 · 단위 · 참조)',
+  deck_variants: '설계 후보마다 덱 하나씩 짓기(모핑 · 두께 · 간격 · 마찰 · 재질)',
   apply_carryover_plan: 'StepForge 이월 계획을 덱에 적용 — 유지·강체 이동·모핑·재메시·삭제',
   stcx_fullangle_drop: '전각도 낙하 해석을 stcx 클러스터에 제출',
   postprocess: 'stcx 해석이 끝나면 결과 리포트를 받아 반입(예약)',

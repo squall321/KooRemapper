@@ -353,6 +353,18 @@ async def test_card_kinds_that_disappeared_are_named():
     assert "card_gone" in codes(compare(base, {**b, "truncated_scan": True, "keyword_counts_whole": True}))
 
 
+async def test_a_part_fragment_is_named_instead_of_compared():
+    """부품 앱의 조각을 덱과 견주면 없어진 파트 수백 개를 늘어놓지 않고 place_fragment 를 말한다. 덱을 고쳐 온 것이면 그대로 견준다."""
+    base = meta(PARTS, CONTACTS, keyword_counts={"*CONTROL_TERMINATION": 1, "*INITIAL_VELOCITY_GENERATION": 1, "*MAT_ELASTIC": 3, "*END": 1})
+    one = {1: PARTS[1]}
+    piece = meta(one, [], keyword_counts={"*MAT_ELASTIC": 1, "*SET_SEGMENT_TITLE": 2, "*END": 1})
+    r = compare(base, piece)
+    assert codes(r) == ["part_fragment"] and r["verdict"] == "check" and "place_fragment" in r["checks"][0]["message"] and r["totals"] is None, r
+    assert "part_fragment" not in codes(compare(base, meta(one, [], keyword_counts={"*CONTROL_TERMINATION": 1, "*END": 1})))
+    assert "part_fragment" not in codes(compare(base, meta(PARTS, CONTACTS, keyword_counts={"*MAT_ELASTIC": 3, "*END": 1})))
+    assert "part_fragment" not in codes(compare(piece, piece))
+
+
 async def test_a_cut_off_include_is_said_only_when_something_else_shows_it():
     """인클루드는 *END 없이도 바르다."""
     a, b = meta(PARTS, CONTACTS), swapped()
