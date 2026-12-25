@@ -240,9 +240,11 @@ def part_a():
     comp = solid_frag()[:-1] + ["*NODE", nline(50, (-2, -2, 2)), nline(51, (2, -2, 2)), nline(52, (2, 2, 2)), nline(53, (-2, 2, 2)), "*ELEMENT_SHELL", i8(9, 5, 50, 51, 52, 53),
                                 "*PART_COMPOSITE", "sheet", c10(5, 16), c10(1, 0.05, 0.0, 0, 1, 0.05, 0.0), "*END"]
     rc, log, o, rep, d = run({"phone.k": deck(), "part.k": comp})
-    check("층 파트 + LAMSHT 없음 → 알린다", rc == 0 and "LAMSHT" in log and near(rep["new_parts"][1]["mass"], 16 * 0.1 * 8.9e-9), log)
+    check("층 파트 + *CONTROL_SHELL 없음 → 카드를 더하라고 알린다", rc == 0 and "덱에 *CONTROL_SHELL 이 없다(LAMSHT 기본값 0)" in log and "*CONTROL_SHELL 을 더한다. *CONTROL_SHELL 둘째 카드 셋째 칸(LAMSHT)의 값은 3 이다" in log and near(rep["new_parts"][1]["mass"], 16 * 0.1 * 8.9e-9), log)
     rc, log, o, rep, d = run({"phone.k": deck(["*CONTROL_SHELL", c10(20.0), c10(0, 0, 3)]), "part.k": comp})
     check("층 파트 + LAMSHT 3 → 조용하다", rc == 0 and "LAMSHT" not in log, log)
+    rc, log, o, rep, d = run({"phone.k": deck(["*CONTROL_SHELL", c10(20.0), c10(0, 0, 0)]), "part.k": comp})
+    check("층 파트 + 있는 카드의 LAMSHT 0 → 카드를 더하라고 하지 않는다", rc == 0 and "덱의 *CONTROL_SHELL LAMSHT 가 0 이다" in log and "을 더한다" not in log and "값은 3 이다" in log, log)
 
 
 def part_b():
@@ -682,6 +684,7 @@ def part_k():
               and mine[2] in o2.raw and mine[6] in o2.raw and rep["kept_ids"] == {"part": {"3": 42, "4": 41}, "section": {"1": 2}, "material": {"1": 3}, "segment_set": {"21": 21}, "node_set": {"30": 30}}, (t, near_top, rep["kept_ids"]))
         check("이름이 같은 파트도 옛 번호 그대로 — 옮긴 자리만 있으면 덱에 표시를 쌓지 않는다", ids["die"] == 41 and ids["mold"] == 42 and "KOOREMAPPER-PIDREF" not in o2.raw, (ids, o2.raw[:900]))
         check("모두 물려받은 번호는 「밀었다」 고 하지 않는다", "번호 세트" not in log and "번호 섹션" not in log and "번호 요소" in log, log)
+        check("보고서 — 모두 물려받은 종류의 이동은 비우고, 민 종류는 그 값", rep["ids"]["section"]["shift"] is None and rep["ids"]["material"]["shift"] is None and rep["ids"]["element"]["shift"] > 0 and rep["ids"]["part"]["shift"] is not None, rep["ids"])
         sets = {int(cells(b[0])[0]): [int(x) for l in b[1:] for x in cells(l) if x] for b in o2.of("*SET_PART_LIST")}
         check("파트 하나를 고른 세트 · 이력은 이름이 같은 파트로", sets[91] == [ids["mold"]] and [int(x) for x in cells(o2.of("*DATABASE_HISTORY_PART")[0][0]) if x] == [ids["die"]], (sets, o2.of("*DATABASE_HISTORY_PART")))
         check("모두를 담은 세트에는 새로 생긴 파트까지", sorted(sets[50]) == sorted([1] + list(ids.values())), sets)

@@ -54,4 +54,5 @@ With `pid_refs: strict` an unmovable reference means nothing is written (rc 1). 
 - `&name` ids are resolved through `wholeParams`. An expression or a name with differing definitions has no known value, so its line is listed as `maybe`, not guessed.
 - An include with its own `*KEYWORD` is read at its own width; otherwise it inherits the main deck's.
 - The manual's card tables leave a blank cell as a line holding one space. Text extraction that drops it shifts every later cell by one; check cell positions against the default row.
+- The report's `ids.<category>.shift` is `null` when every number of that category was inherited: nothing was added to them.
 - `*PART_MOVE` has an I8 first field followed by three E16 fields, unlike the other 10-column cards.

@@ -1323,14 +1323,24 @@ int runPlaceFragment(const std::string& yamlFile, ConsoleOutput& console, bool s
     }
     if (frag.layered(false) || frag.layered(true)) {
         int lamsht = 0;
-        for (const auto& b : cardcut::blocks(all))
-            if (b.kw == "*CONTROL_SHELL" && b.data.size() > 1) lamsht = deckscan::fieldInt(cardcut::cut(all[b.data[1]], keywordFieldWidth(all[b.kwLine], fw) >= 20 ? 20 : 10).f, 2);
+        bool control = false;
+        for (const auto& b : cardcut::blocks(all)) {
+            if (b.kw != "*CONTROL_SHELL") continue;
+            control = true;
+            if (b.data.size() > 1) lamsht = deckscan::fieldInt(cardcut::cut(all[b.data[1]], keywordFieldWidth(all[b.kwLine], fw) >= 20 ? 20 : 10).f, 2);
+        }
         const bool thin3 = lamsht == 1 || lamsht == 3 || lamsht == 5, thick4 = lamsht == 4 || lamsht == 5;
         const bool wantThin = frag.layered(false) || thin3, wantThick = frag.layered(true) || thick4;   // 이미 켠 쪽을 끄라고 권하지 않는다
         if ((frag.layered(false) && !thin3) || (frag.layered(true) && !thick4))
-            warnings.push_back(std::string("조각에 층 파트(*PART_COMPOSITE") + (frag.layered(true) ? "_TSHELL" : "") + ")가 있는데 덱의 *CONTROL_SHELL LAMSHT 가 " + std::to_string(lamsht) +
-                               " 이다 — 층마다 강성이 크게 다르면 가로 전단이 틀린다. 덱의 *CONTROL_SHELL 둘째 카드 셋째 칸(LAMSHT)을 " + (wantThin && wantThick ? "5" : wantThick ? "4" : "3") + " 로 둔다");
+            warnings.push_back(std::string("조각에 층 파트(*PART_COMPOSITE") + (frag.layered(true) ? "_TSHELL" : "") + ")가 있는데 " + (control ? "덱의 *CONTROL_SHELL LAMSHT 가 " + std::to_string(lamsht) + " 이다" : std::string("덱에 *CONTROL_SHELL 이 없다(LAMSHT 기본값 0)")) +
+                               " — 층마다 강성이 크게 다르면 가로 전단이 틀린다. " + (control ? "" : "*CONTROL_SHELL 을 더한다. ") + "*CONTROL_SHELL 둘째 카드 셋째 칸(LAMSHT)의 값은 " + (wantThin && wantThick ? "5" : wantThick ? "4" : "3") + " 이다");
     }
+
+    auto keptOf = [&](int cat) {   // 옛 번호를 물려받은 수
+        size_t n = 0;
+        for (const auto& [slot, ids] : pl.keep) if (slot.first == cat) n += ids.size();
+        return n;
+    };
 
     // ── 7. 쓴다 ──────────────────────────────────────────────────────────────
     std::array<Span, fragment::kCats> into;              // 덱에서 쓰는 번호의 범위
@@ -1394,8 +1404,9 @@ int runPlaceFragment(const std::string& yamlFile, ConsoleOutput& console, bool s
         for (int k = 0; k < fragment::kCats; ++k) {
             const Span& s = span[static_cast<size_t>(k)];
             if (!s.n) continue;
-            const int add = pl.shift[static_cast<size_t>(k)];
-            j << (first ? "\n" : ",\n") << "    \"" << fragment::catKey(k) << "\": {\"count\": " << s.n << ", \"shift\": " << add << ", \"fragment\": [" << s.lo << ", " << s.hi << "], \"deck\": [" << into[static_cast<size_t>(k)].lo << ", " << into[static_cast<size_t>(k)].hi << "]}";
+            // 모두 옛 번호를 물려받았으면 민 것이 없다 — 번호의 짝은 kept_ids 에 있다
+            const bool moved = keptOf(k) < (k == fragment::kSet ? frag.sets().size() : s.n);
+            j << (first ? "\n" : ",\n") << "    \"" << fragment::catKey(k) << "\": {\"count\": " << s.n << ", \"shift\": " << (moved ? std::to_string(pl.shift[static_cast<size_t>(k)]) : "null") << ", \"fragment\": [" << s.lo << ", " << s.hi << "], \"deck\": [" << into[static_cast<size_t>(k)].lo << ", " << into[static_cast<size_t>(k)].hi << "]}";
             first = false;
         }
     }
@@ -1461,8 +1472,7 @@ int runPlaceFragment(const std::string& yamlFile, ConsoleOutput& console, bool s
     for (int k = 0; k < fragment::kCats; ++k) {
         const Span& s = span[static_cast<size_t>(k)];
         const int add = pl.shift[static_cast<size_t>(k)];
-        size_t kept = 0, all = k == fragment::kSet ? frag.sets().size() : s.n;   // 세트는 종류마다 번호가 따로라 수로 센다
-        for (const auto& [slot, ids] : pl.keep) if (slot.first == k) kept += ids.size();
+        const size_t kept = keptOf(k), all = k == fragment::kSet ? frag.sets().size() : s.n;   // 세트는 종류마다 번호가 따로라 수로 센다
         if (s.n && add && kept < all) console.info(std::string("  번호 ") + fragment::catLabel(k) + " " + std::to_string(s.lo) + " ~ " + std::to_string(s.hi) + " → " + std::to_string(into[static_cast<size_t>(k)].lo) + " ~ " + std::to_string(into[static_cast<size_t>(k)].hi) + (kept ? " (옛 번호를 물려받은 " + std::to_string(kept) + " 개 말고는 덱의 번호 · 번호 범위를 피해 밀었다)" : " (덱의 번호 · 번호 범위와 겹쳐 밀었다)"));
     }
     for (const auto& w : warnings) console.warning(w);
