@@ -310,9 +310,8 @@ struct Fragment::Reader {
         (thick ? F.layeredThick_ : F.layered_) = true;
         text();
         if (q < data.size() && deckscan::upper(deckscan::trim(F.lines_[data[q]])).rfind("OPTCARD", 0) == 0) text();
-        if (!take(thick ? "S#P S. S. S@H S. S. S. S." : "S#P S. S. S. S:m S@H S. S.")) return false;   // 두께 셸은 넷째 칸이 HGID 다(Card 3b)
-        if (thick && integer(3) == 0 && integer(5) != 0)
-            F.notes_.push_back(b->kw + " PID " + std::to_string(integer(0)) + " — 여섯째 칸(" + f[5] + ")은 매뉴얼에 없는 칸이라 솔버가 쓰지 않는다. 모래시계 번호는 넷째 칸이다(그대로 둔다)");
+        // 두께 셸(Vol_I Card 3b)은 PID · ELFORM · SHRF · 빈 칸 둘 · HGID · 빈 칸 · TSHEAR — 모래시계 번호는 얇은 셸과 같은 여섯째 칸이다
+        if (!take(thick ? "S#P S. S. S. S. S@H S. S." : "S#P S. S. S. S:m S@H S. S.")) return false;
         if (b->kw.find("_CONTACT") != std::string::npos && !take("S. S. S:d S:p S:l S. S.")) return false;
         const bool longForm = b->kw.find("_LONG") != std::string::npos;
         bool any = false;

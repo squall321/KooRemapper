@@ -108,7 +108,7 @@ std::map<int, Layered> layeredParts(const std::vector<std::string>& lines) {
         if (pid <= 0 || out.count(pid)) continue;
         Layered& p = out[pid];
         p.title = deckscan::trim(lines[d[0]]);
-        if (kw.find("_TSHELL") == std::string::npos) p.nloc = cell(f, 3);   // 두께 셸의 그 칸은 HGID 다
+        if (kw.find("_TSHELL") == std::string::npos) p.nloc = cell(f, 3);   // 두께 셸은 그 칸이 비어 있다(Vol_I Card 3b)
         if (kw.find("_CONTACT") != std::string::npos) ++c;
         for (size_t k = c + 1; k < d.size(); ++k)
             for (const auto& ply : compositePlies(lines[d[k]], fw, kw.find("_LONG") != std::string::npos)) p.plies.push_back(ply);
@@ -143,7 +143,7 @@ std::vector<Part> parts(const std::vector<std::string>& lines) {
             if (c >= d.size()) continue;
             const auto f = fields(d[c]);
             p.pid = deckscan::fieldInt(f, 0);
-            p.hgid = deckscan::fieldInt(f, kw.find("_TSHELL") == std::string::npos ? 5 : 3);
+            p.hgid = deckscan::fieldInt(f, 5);
             if (p.pid <= 0) continue;
             p.title = d[0];
             p.card = d[c];

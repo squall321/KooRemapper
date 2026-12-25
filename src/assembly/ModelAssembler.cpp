@@ -5788,21 +5788,25 @@ void ModelAssembler::reportPidRefFindings(const std::string& opName,
     pidRefFindings_.insert(pidRefFindings_.end(), found.begin(), found.end());
 
     // 콘솔 — 상위 20 건만 내고 나머지는 개수로 접는다
+    size_t movedCount = 0;
+    for (const auto& f : found) if (f.grade == "moved") ++movedCount;
     std::ostringstream head;
-    head << "  [WARN] " << opName << ": ";
+    // 조각을 넣을 때 다 옮긴 것은 바라던 결과다 — 경고로 적지 않는다
+    head << (placed_ && movedCount == found.size() ? "  [INFO] " : "  [WARN] ") << opName << ": ";
     if (!deadPids.empty()) {
         head << "PID ";
         bool first = true;
         for (int dp : deadPids) { head << (first ? "" : ",") << dp; first = false; }
         head << " 가 빈 파트가 됐습니다 — ";
     }
-    size_t movedCount = 0;
-    for (const auto& f : found) if (f.grade == "moved") ++movedCount;
     head << "지워진 PID·요소·노드를 가리키던 자리 " << found.size() << " 건 — 옮긴 것 "
          << movedCount << " 건, 못 옮긴 것 " << (found.size() - movedCount) << " 건";
     if (!newPids.empty()) {
         head << (placed_ ? " (새 PID: " : " (새 층 PID: ");
-        for (size_t r = 0; r < newPids.size(); ++r) head << (r ? "," : "") << newPids[r];
+        // 보드 조각은 파트가 수백 ~ 천 개다 — 다 적으면 한 줄이 몇 KB 가 된다(전부는 report 에 있다)
+        const size_t kPids = placed_ ? 12 : newPids.size();
+        for (size_t r = 0; r < newPids.size() && r < kPids; ++r) head << (r ? "," : "") << newPids[r];
+        if (newPids.size() > kPids) head << " … 모두 " << newPids.size() << " 개";
         head << ")";
     }
     infoMessages.push_back(head.str());

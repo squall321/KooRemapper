@@ -476,6 +476,10 @@ def part_h():
 
     rc, log, o, rep, d = run(files, fragment_extra="warp.k", fragment_units="kg-mm-ms", deck_units="t-mm-s", at="[4, 2, 1]")
     check("돌리지 않아도 두 파일을 함께 넣는다", rc == 0 and rep["fragment_extra"] == "warp.k" and len(o.of("*INITIAL_FOAM_REFERENCE_GEOMETRY")[0]) == 10, log)
+    rc, log, o, rep, d = run(dict(files, **{"phone.k": deck(["*HOURGLASS", c10(6, 4, 0.05)])}), **cfg)
+    hg = o and [int(cells(b[-1])[0]) for b in o.of("*HOURGLASS_TITLE")]
+    comp = o and cells(o.of("*PART_COMPOSITE_TSHELL")[0][1])
+    check("층 판의 모래시계 번호는 여섯째 칸이다(Vol_I Card 3b) — 덱에 6 번이 있으면 카드와 같이 밀린다", rc == 0 and o and hg[0] > 6 and comp[5] == str(hg[0]) and comp[3] == "", (hg, comp, log[-400:]))
     rows = ["*INITIAL_FOAM_REFERENCE_GEOMETRY"] + [nline(k, (0.0, 0.0, k)) for k in (1, 101, 105, 108)]
     rc, log, o, rep, d = run({"phone.k": deck(rows), "part.k": solid_frag()})
     check("덱에 있던 기준 형상 — 비운 파트의 줄만 빠지고 나머지는 바이트 그대로 · 몇 줄인지 말한다", rc == 0 and o.of(rows[0]) == [[rows[1]]] and "줄 3 개를 뺐다" in log, log)
