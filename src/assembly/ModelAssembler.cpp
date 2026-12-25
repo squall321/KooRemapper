@@ -3,6 +3,7 @@
 #include "parser/ElemRefScan.h"   // 지운 요소를 가리키는 카드(2026-12-05 · K3)
 #include "assembly/MergeShape.h"   // merge 가 합칠 수 있는 요소인가 · 뒤집히나(단독 merge 와 같은 자)
 #include "assembly/MergeMaterial.h"   // merge 가 섞는 재질의 E · 푸아송비 칸과 열팽창 카드 — 단독 merge 와 같은 자
+#include "parser/IdRefs.h"     // 요소를 가리키는 칸(processPlacedReferences)
 #include "parser/NodeRefs.h"   // 지운 절점을 가리키는 칸의 정본 표(oneFieldCards · definitionNodeCards · listCardOf)
 #include "parser/InitialStressCard.h"   // *INITIAL_STRESS_SOLID · _SHELL 카드 1 정본(I10×8)
 #include "parser/IncludeScan.h"
@@ -4297,7 +4298,7 @@ std::string ModelAssembler::buildPidRefHeaderBlock() const {
     } else {
     // maybe 는 rc 에 넣지 않으므로 '못 옮김' 에 섞으면 요약과 종료 코드가 어긋나 보인다 — 따로 센다
     blk << "$ KOOREMAPPER-PIDREF: " << pidRefFindings_.size()
-        << " reference(s) — restack/merge 가 비운 PID·지운 요소·지운 노드를 가리키던 자리입니다"
+        << " reference(s) — " << (placed_ ? "place_fragment" : "restack/merge") << " 가 비운 PID·지운 요소·지운 노드를 가리키던 자리입니다"
            " (옮김 " << movedN << ", 못 옮김 " << (pidRefFindings_.size() - movedN - maybeN)
         << ", 확인 안 함 " << maybeN << ")\n";
     blk << "$ KOOREMAPPER-PIDREF: 등급 moved=이 덱에서 옮겼습니다, left=옮기지 못했습니다(이유가 붙습니다),"
@@ -4355,6 +4356,389 @@ bool ModelAssembler::processDeadReferences(std::vector<std::string>& lines,
     for (const auto& f : pidRefFindings_)
         if (f.grade != "moved" && f.grade != "maybe") ++left;
     return !(left > 0 && pidRefPolicy_ != "warn");
+}
+
+// 파트를 통째로 다른 조각으로 갈아 끼운 자리의 참조 처리(place_fragment · 2026-12-24) — 층이 없으니 접촉 외피를 따지지 않고 새 PID 전부로 옮긴다.
+// 새 조각의 절점 · 요소는 옛것과 짝이 없다 — 옛 절점 · 요소를 가리키던 자리는 못 옮긴 자리(left)로 적고, warn 이면 그 자리를 치워 없는 번호를 남기지 않는다.
+bool ModelAssembler::processPlacedReferences(std::vector<std::string>& lines, const PlacedRefs& r, const std::string& policy,
+                                             std::vector<std::string>& addedBlocks, std::string& headerBlock, std::vector<std::string>& consoleLines) {
+    rawLines_ = lines;
+    infoMessages.clear();
+    pidRefFindings_.clear();
+    pidRefRewrites_.clear();
+    addedKeywordBlocks_.clear();
+    initMaxSetIdFromRawLines();
+    maxSetId_ = std::max(maxSetId_, r.setFloor);
+    pidRefPolicy_ = policy.empty() ? std::string("strict") : policy;
+    placed_ = true;
+    auto deadPid = [&](int v) { return v > 0 && r.deadPids.count(v) > 0; };
+    std::string names;
+    for (size_t k = 0; k < r.newPids.size() && k < 8; ++k) names += (k ? "," : "") + std::to_string(r.newPids[k]);
+    if (r.newPids.size() > 8) names += " … (" + std::to_string(r.newPids.size()) + " 개)";
+
+    std::set<size_t> handled;
+    std::vector<PidRefFinding> found = r.extra;
+    auto record = [&](const char* grade, const char* axis, const std::string& kw, size_t li, const std::string& text) {
+        PidRefFinding f;
+        f.axis = axis;
+        f.keyword = kw;
+        f.line = static_cast<int>(li) + 1;
+        f.text = rawLines_[li];
+        f.grade = grade;
+        f.advice = text;
+        found.push_back(f);
+        handled.insert(li);
+    };
+    const char* const kLoose = "칸이 어긋난 줄이라 번호 칸의 자리를 확정할 수 없습니다 — 이 줄을 직접 고치세요";
+    // 접촉 · 초기 속도가 함께 쓰는 새 파트 세트 — 처음 필요할 때 하나만 짓는다
+    int shared = 0;
+    auto newSet = [&]() {
+        if (shared == 0) {
+            shared = bumpId(maxSetId_, "세트 번호");
+            addedKeywordBlocks_.push_back(rsMakePartSetBlock(shared, "KooRemapper place_fragment parts", r.newPids));
+        }
+        return shared;
+    };
+    // 한 줄의 PID 칸(q)이 비운 파트면 그 줄을 새 PID 마다 한 번씩 적는다. extra 는 그 줄에 딸린 뒤 줄 수
+    auto replicate = [&](const RsBlock& b, size_t m, size_t q, size_t extra, const std::string& kw) {
+        const size_t li = b.data[m];
+        if (!rsCardWritable(rawLines_[li], b.w)) { record("left", "PID", kw, li, kLoose); return; }
+        std::vector<std::string> rep;
+        for (int p : r.newPids) {
+            rep.push_back(rsSetField(rawLines_[li], q, b.w, p));
+            for (size_t k = 1; k <= extra && m + k < b.data.size(); ++k) rep.push_back(rawLines_[b.data[m + k]]);
+        }
+        pidRefRewrites_[li] = rep;
+        for (size_t k = 1; k <= extra && m + k < b.data.size(); ++k) { pidRefRewrites_[b.data[m + k]] = {}; handled.insert(b.data[m + k]); }
+        record("moved", "PID", kw, li, "비운 파트의 줄을 새 PID " + names + " 의 줄로 바꿨습니다(딸린 칸은 그대로 복사)");
+    };
+
+    const auto blocks = rsCollectBlocks(rawLines_);
+    const auto contactCard1 = rsContactCard1(rawLines_);
+    std::set<int> movedSets;
+    for (const auto& b : blocks) {
+        const std::string kw = deckscan::kwBare(deckscan::keywordToken(b.kw));
+        auto fields = [&](size_t li) { return rsCardFields(rawLines_[li], b.w); };
+        // 1. 파트 세트 — 목록 · 칸(_COLUMN) · 옵션(_GENERAL 의 PART · DPART) · 범위(_GENERATE)
+        if (rsStarts(kw, "*SET_PART")) {
+            if (rsHas(kw, "_ADD") || rsHas(kw, "_INTERSECT") || rsHas(kw, "_TREE")) continue;   // 구성원이 세트 번호다
+            const size_t head = rsHas(kw, "_TITLE") ? 1u : 0u;
+            if (head >= b.data.size()) continue;
+            const int sid = rsIntField(fields(b.data[head]), 0);
+            const std::string set = "세트 " + std::to_string(sid) + ": ";
+            const std::vector<size_t> rows(b.data.begin() + static_cast<std::ptrdiff_t>(head) + 1, b.data.end());
+            if (rsHas(kw, "_GENERATE")) {
+                const bool step = rsHas(kw, "_INCREMENT");
+                std::vector<std::array<int, 3>> spans;
+                size_t hit = 0;
+                for (size_t k = 0; k < rows.size(); ++k) {
+                    const auto f = fields(rows[k]);
+                    for (size_t q = 0; q + 1 < f.size(); q += step ? f.size() : 2) {
+                        const int lo = rsIntField(f, q), hi = std::max(lo, rsIntField(f, q + 1)), inc = step ? std::max(1, rsIntField(f, 2)) : 1;
+                        if (lo <= 0) continue;
+                        spans.push_back({lo, hi, inc});
+                        for (int p : r.deadPids) if (p >= lo && p <= hi && (p - lo) % inc == 0) { hit = k + 1; break; }
+                    }
+                }
+                if (hit == 0) continue;
+                std::vector<int> add;
+                for (int p : r.newPids)
+                    if (std::none_of(spans.begin(), spans.end(), [&](const std::array<int, 3>& s) { return p >= s[0] && p <= s[1] && (p - s[0]) % s[2] == 0; }))
+                        add.push_back(p);
+                std::vector<std::string> rep{rawLines_[rows.back()]};
+                std::vector<int> pairs;
+                for (int p : add) {
+                    if (step) { for (const auto& l : rsFormatSetMembers({p, p, 1}, b.w)) rep.push_back(l); }
+                    else { pairs.push_back(p); pairs.push_back(p); }
+                }
+                for (const auto& l : rsFormatSetMembers(pairs, b.w)) rep.push_back(l);
+                pidRefRewrites_[rows.back()] = rep;
+                movedSets.insert(sid);
+                record("moved", "PID", kw, rows[hit - 1], set + "번호 범위에 비운 파트가 들어 있어 새 PID " + names + " 를 더했습니다(범위의 없는 번호는 솔버가 건너뜁니다)");
+                for (size_t li : rows) handled.insert(li);
+                continue;
+            }
+            if (rsHas(kw, "_COLUMN")) {
+                for (size_t m = head + 1; m < b.data.size(); ++m)
+                    if (deadPid(rsIntField(fields(b.data[m]), 0))) { replicate(b, m, 0, 0, kw); movedSets.insert(sid); }
+                continue;
+            }
+            if (rsHas(kw, "_GENERAL")) {
+                for (size_t li : rows) {
+                    const auto f = fields(li);
+                    bool dead = false, odd = false;
+                    std::vector<int> mem;
+                    for (size_t q = 1; q < f.size(); ++q) {
+                        const int v = rsIntField(f, q);
+                        if (v < 0 && !f[q].empty()) odd = true;
+                        if (deadPid(v)) { dead = true; for (int p : r.newPids) mem.push_back(p); }
+                        else if (v > 0) mem.push_back(v);
+                    }
+                    if (!dead) continue;
+                    const std::string opt = cards::upper(f[0]);
+                    if ((opt != "PART" && opt != "DPART") || odd) { record("left", "PID", kw, li, set + "OPTION " + opt + " 줄에 비운 파트가 있습니다 — 칸 뜻을 몰라 옮기지 못했습니다"); continue; }
+                    std::vector<std::string> rep;
+                    for (size_t k = 0; k < mem.size(); k += 7) {
+                        const std::vector<int> part(mem.begin() + static_cast<std::ptrdiff_t>(k), mem.begin() + static_cast<std::ptrdiff_t>(std::min(k + 7, mem.size())));
+                        rep.push_back(opt + std::string(b.w - opt.size(), ' ') + rsFormatSetMembers(part, b.w).front());
+                    }
+                    pidRefRewrites_[li] = rep;
+                    movedSets.insert(sid);
+                    record("moved", "PID", kw, li, set + "비운 파트를 새 PID " + names + " 로 바꿨습니다(OPTION " + opt + ")");
+                }
+                continue;
+            }
+            std::vector<int> out;
+            std::set<int> seen;
+            std::string odd;
+            size_t at = rows.size();
+            for (size_t k = 0; k < rows.size(); ++k) {
+                const auto f = fields(rows[k]);
+                for (size_t q = 0; q < f.size(); ++q) {
+                    const int v = rsIntField(f, q);
+                    if (v < 0 && !f[q].empty() && odd.empty()) odd = f[q];
+                    if (v <= 0) continue;
+                    if (deadPid(v)) { at = std::min(at, k); for (int p : r.newPids) if (seen.insert(p).second) out.push_back(p); }
+                    else if (seen.insert(v).second) out.push_back(v);
+                }
+            }
+            if (at == rows.size()) continue;
+            if (!odd.empty()) { record("left", "PID", kw, rows[at], set + "번호가 아닌 구성원 " + odd + " 이 있어 목록을 다시 쓰면 그 구성원을 잃습니다"); continue; }
+            for (size_t li : rows) { pidRefRewrites_[li] = {}; handled.insert(li); }
+            pidRefRewrites_[rows.front()] = rsFormatSetMembers(out, b.w);
+            movedSets.insert(sid);
+            record("moved", "PID", kw, rows[at], set + "비운 파트를 새 PID " + names + " 로 바꿨습니다(구성원 " + std::to_string(out.size()) + "개)");
+            continue;
+        }
+        // 2. 접촉 Card 1 — 파트를 바로 가리키는 면(STYP 3)
+        if (rsStarts(kw, "*CONTACT")) {
+            const auto at = contactCard1.find(b.kwLine);
+            if (at == contactCard1.end()) continue;
+            const size_t li = at->second;
+            const auto f = fields(li);
+            const bool a = rsIntField(f, 2) == 3 && deadPid(rsIntField(f, 0)), c = rsIntField(f, 3) == 3 && deadPid(rsIntField(f, 1));
+            if (!a && !c) continue;
+            if (a && c) { record("left", "PID", kw, li, "두 면이 모두 비운 파트입니다 — 새 파트 가운데 어느 둘의 접촉인지 정해 직접 고치세요"); continue; }
+            if (!rsCardWritable(rawLines_[li], b.w)) { record("left", "PID", kw, li, kLoose); continue; }
+            const size_t side = a ? 0 : 1;
+            std::string line = rawLines_[li];
+            std::string how = std::string(a ? "SURFA" : "SURFB") + " 파트 " + std::to_string(rsIntField(f, side)) + " → ";
+            if (r.newPids.size() == 1) { line = rsSetField(line, side, b.w, r.newPids.front()); how += "새 PID " + names; }
+            else {
+                line = rsSetField(rsSetField(line, side, b.w, newSet()), 2 + side, b.w, 2);
+                how += "새 PID " + names + " 를 담은 파트 세트 " + std::to_string(shared) + " (면 종류 3 → 2)";
+            }
+            pidRefRewrites_[li] = {line};
+            record("moved", "PID", kw, li, how);
+            continue;
+        }
+        // 3. 초기 속도 — 두 줄이 한 벌(ID STYP OMEGA VX … / XC YC ZC …). STYP 1 파트 세트 · 2 파트 · 3 절점 세트(Vol_I *INITIAL_VELOCITY_GENERATION)
+        if (kw == "*INITIAL_VELOCITY_GENERATION") {
+            for (size_t m = 0; m < b.data.size(); m += 2) {
+                const size_t li = b.data[m];
+                const auto f = fields(li);
+                handled.insert(li);
+                if (m + 1 < b.data.size()) handled.insert(b.data[m + 1]);
+                if (rsIntField(f, 1) != 2 || !deadPid(rsIntField(f, 0))) continue;
+                if (!rsCardWritable(rawLines_[li], b.w)) { record("left", "PID", kw, li, kLoose); continue; }
+                const bool one = r.newPids.size() == 1;
+                std::string line = rsSetField(rawLines_[li], 0, b.w, one ? r.newPids.front() : newSet());
+                if (!one) line = rsSetField(line, 1, b.w, 1);
+                pidRefRewrites_[li] = {line};
+                record("moved", "PID", kw, li, "초기 속도의 파트를 " + (one ? "새 PID " + names : "새 PID " + names + " 를 담은 파트 세트 " + std::to_string(shared) + " (STYP 2 → 1)") + " 로 바꿨습니다");
+            }
+            continue;
+        }
+        // 4. 줄 하나가 파트 하나인 카드 — 새 파트마다 한 줄. MASS 는 FLAG 1 이면 카드가 한 장 더 온다(Vol_I 114601-114860)
+        if (kw == "*DAMPING_PART_STIFFNESS" || kw == "*DAMPING_PART_MASS" || kw == "*DATABASE_HISTORY_PART_ID") {
+            for (size_t m = 0; m < b.data.size(); ++m) {
+                const auto f = fields(b.data[m]);
+                const size_t extra = kw == "*DAMPING_PART_MASS" && rsIntField(f, 3) == 1 ? 1 : 0;
+                if (deadPid(rsIntField(f, 0))) replicate(b, m, 0, extra, kw);
+                m += extra;
+            }
+            continue;
+        }
+        if (kw == "*DATABASE_HISTORY_PART") {
+            std::vector<int> out;
+            std::set<int> seen;
+            size_t at = b.data.size();
+            bool odd = false;
+            for (size_t m = 0; m < b.data.size(); ++m) {
+                const auto f = fields(b.data[m]);
+                for (size_t q = 0; q < f.size(); ++q) {
+                    const int v = rsIntField(f, q);
+                    if (v < 0 && !f[q].empty()) odd = true;
+                    if (deadPid(v)) { at = std::min(at, m); for (int p : r.newPids) if (seen.insert(p).second) out.push_back(p); }
+                    else if (v > 0 && seen.insert(v).second) out.push_back(v);
+                }
+            }
+            if (at == b.data.size()) continue;
+            if (odd) { record("left", "PID", kw, b.data[at], kLoose); continue; }
+            for (size_t li : b.data) { pidRefRewrites_[li] = {}; handled.insert(li); }
+            pidRefRewrites_[b.data.front()] = rsFormatSetMembers(out, b.w);
+            record("moved", "PID", kw, b.data[at], "파트 이력 목록의 비운 파트를 새 PID " + names + " 로 바꿨습니다");
+            continue;
+        }
+        // 5. 옛 재질에 붙은 열팽창 — 파트와 함께 간다(첫 칸이 PID 다). 새 조각의 것은 조각이 정한다
+        if (kw == "*MAT_ADD_THERMAL_EXPANSION") {
+            size_t gone = 0;
+            for (size_t li : b.data)
+                if (deadPid(rsIntField(fields(li), 0))) { ++gone; pidRefRewrites_[li] = {}; record("moved", "PID", kw, li, "비운 파트의 열팽창 카드라 지웠습니다 — 새 파트의 열팽창은 조각의 카드가 정합니다"); }
+            if (gone > 0 && gone == b.data.size()) pidRefRewrites_[b.kwLine] = {};
+        }
+    }
+    // 옮긴 파트 세트를 쓰는 접촉은 그대로 새 파트를 잡는다 — 스캐너가 「세트에 비운 파트」 로 또 적지 않게 한다
+    for (const auto& b : blocks) {
+        const auto at = contactCard1.find(b.kwLine);
+        if (at == contactCard1.end()) continue;
+        const auto f = rsCardFields(rawLines_[at->second], b.w);
+        for (size_t s = 0; s < 2; ++s)
+            if (rsIntField(f, 2 + s) == 2 && movedSets.count(rsIntField(f, s))) handled.insert(at->second);
+    }
+
+    // 6. 요소를 가리키는 카드 — 족이 같은 것만(요소 번호는 족마다 따로다)
+    auto deadOf = [&](const std::string& kw) -> const std::set<int>* {
+        switch (idrefs::elemFamily(kw)) {
+            case idrefs::ElemFamily::Solid: return &r.deadSolids;
+            case idrefs::ElemFamily::Shell: return &r.deadShells;
+            case idrefs::ElemFamily::TShell: return &r.deadTshells;
+            default: return nullptr;
+        }
+    };
+    const int deckFw = deckFieldWidth(rawLines_);
+    std::map<size_t, std::vector<size_t>> cardAt;   // 키워드 줄 → 초기응력 Card 1 줄 전부(정본이 카드 길이를 센다)
+    for (const auto& x : idrefs::find(rawLines_, deckFw, [](idrefs::Axis a, int) { return a == idrefs::Axis::Elem; }).refs) cardAt[x.kwLine].push_back(x.line);
+    const char* const kElem = " — 새 조각의 요소는 옛 요소와 짝이 없습니다. 새 요소 번호로 다시 지정하세요";
+    for (const auto& b : blocks) {
+        const std::string kw = deckscan::kwBare(deckscan::keywordToken(b.kw));
+        const std::set<int>* gone = deadOf(kw);
+        if (!gone || gone->empty() || b.data.empty()) continue;
+        const bool set = rsStarts(kw, "*SET_");
+        if ((!set && rsHas(kw, "_SET")) || rsHas(kw, "_ADD") || rsHas(kw, "_INTERSECT")) continue;   // 세트 번호다
+        const size_t first = set ? (rsHas(kw, "_TITLE") ? 2u : 1u) : 0u;
+        auto fields = [&](size_t li) { return rsCardFields(rawLines_[li], b.w); };
+        if (rsStarts(kw, "*INITIAL_STRESS_") && cardAt.count(b.kwLine)) {
+            const auto& c1 = cardAt[b.kwLine];
+            size_t n = 0, where = 0, m = 0;
+            for (size_t k = 0; k < c1.size(); ++k) {
+                const bool drop = gone->count(rsIntField(fields(c1[k]), 0)) > 0;
+                if (drop && ++n == 1) where = c1[k];
+                for (; m < b.data.size() && (k + 1 == c1.size() || b.data[m] < c1[k + 1]); ++m)
+                    if (drop) { pidRefRewrites_[b.data[m]] = {}; handled.insert(b.data[m]); }
+            }
+            if (n == c1.size()) pidRefRewrites_[b.kwLine] = {};
+            if (n > 0) record("left", "EID", kw, where, "비운 파트의 요소 " + std::to_string(n) + " 개의 초기 응력입니다 — 새 조각에는 옮길 수 없어 그 카드를 뺐습니다");
+            continue;
+        }
+        size_t n = 0, where = b.data.size();
+        std::vector<int> keep;
+        bool odd = false;
+        const bool range = rsHas(kw, "_GENERATE");
+        const bool plain = !range && !rsHas(kw, "_GENERAL") && !rsHas(kw, "_COLUMN") && (set || kw.rfind("*DATABASE_HISTORY_", 0) == 0) && !rsHas(kw, "_ID") && !rsHas(kw, "_LOCAL");
+        for (size_t m = first; m < b.data.size(); ++m) {
+            const auto f = fields(b.data[m]);
+            const size_t before = n;
+            if (range) {
+                for (size_t q = 0; q + 1 < f.size(); q += 2) {
+                    const int lo = rsIntField(f, q), hi = std::max(lo, rsIntField(f, q + 1));
+                    if (lo > 0) n += static_cast<size_t>(std::distance(gone->lower_bound(lo), gone->upper_bound(hi)));
+                    if (rsHas(kw, "_INCREMENT")) break;
+                }
+            } else {
+                const size_t to = plain || rsHas(kw, "_GENERAL") ? f.size() : std::min<size_t>(1, f.size());
+                for (size_t q = rsHas(kw, "_GENERAL") ? 1 : 0; q < to; ++q) {
+                    const int v = rsIntField(f, q);
+                    if (v < 0 && !f[q].empty()) odd = true;
+                    if (v > 0 && gone->count(v)) ++n;
+                    else if (v > 0) keep.push_back(v);
+                }
+            }
+            if (n > before && where == b.data.size()) where = m;
+            if (n > before) handled.insert(b.data[m]);
+        }
+        if (n == 0) continue;
+        if (plain && !odd) {   // 남은 번호로 다시 채운다 — 하나도 안 남으면 세트는 빈 채로 둔다
+            for (size_t m = first; m < b.data.size(); ++m) pidRefRewrites_[b.data[m]] = {};
+            auto rep = rsFormatSetMembers(keep, b.w);
+            if (rep.empty() && !set) pidRefRewrites_[b.kwLine] = {};
+            if (!rep.empty()) pidRefRewrites_[b.data[first]] = rep;
+        }
+        record("left", "EID", kw, b.data[where], "비운 파트의 요소 " + std::to_string(n) + " 개를 가리킵니다" + kElem);
+    }
+
+    // 7. 절점을 가리키는 카드 — 있는 정리(cleanupDeadNodeRefs)를 그대로 쓰되 모두 「못 옮긴 자리」 다. 한 카드의 줄은 하나로 접는다
+    std::vector<PidRefFinding> nodes;
+    for (const auto& b : blocks) {
+        const std::string kw = deckscan::kwBare(deckscan::keywordToken(b.kw));
+        if (!rsStarts(kw, "*SET_NODE") || !rsHas(kw, "_GENERATE")) continue;
+        size_t n = 0, where = 0;
+        for (size_t m = rsHas(kw, "_TITLE") ? 2u : 1u; m < b.data.size(); ++m) {
+            const auto f = rsCardFields(rawLines_[b.data[m]], b.w);
+            for (size_t q = 0; q + 1 < f.size(); q += 2) {
+                const int lo = rsIntField(f, q), hi = std::max(lo, rsIntField(f, q + 1));
+                if (lo > 0) n += static_cast<size_t>(std::distance(r.deadNodes.lower_bound(lo), r.deadNodes.upper_bound(hi)));
+                if (rsHas(kw, "_INCREMENT")) break;
+            }
+            if (n > 0 && where == 0) where = b.data[m];
+        }
+        if (n > 0) record("left", "NODE", kw, where, "번호 범위에 비운 파트의 절점 " + std::to_string(n) + " 개가 들어 있습니다 — 새 조각의 절점으로 다시 지정하세요");
+    }
+    cleanupDeadNodeRefs(r.deadNodes, {}, handled, nodes);
+    std::map<size_t, std::pair<size_t, size_t>> folded;   // 키워드 줄 → (found 자리 · 줄 수)
+    for (auto& f : nodes) {
+        size_t kwLine = static_cast<size_t>(f.line - 1);
+        while (kwLine > 0 && !deckscan::isKeywordLine(rawLines_[kwLine])) --kwLine;
+        const auto it = folded.find(kwLine);
+        if (it != folded.end()) { ++it->second.second; continue; }
+        folded[kwLine] = {found.size(), 1};
+        f.grade = "left";
+        found.push_back(f);
+    }
+    for (const auto& [kwLine, at] : folded) {
+        (void)kwLine;
+        found[at.first].advice += (at.second > 1 ? " — 같은 카드의 줄 " + std::to_string(at.second) + " 개" : std::string()) + " — 새 조각의 절점으로 다시 지정하세요";
+    }
+
+    // 8. 인클루드 안 — 이 op 은 주 덱만 고친다. 가리키는 자리가 있으면 못 옮긴 자리다
+    if (r.closure)
+        for (const auto& file : r.closure->files) {
+            ModelAssembler sub;
+            sub.rawLines_ = file.lines;
+            sub.rawLines_.insert(sub.rawLines_.begin(), deckFw >= 20 ? "*KEYWORD LONG=Y" : deckFw == 10 ? "*KEYWORD I10=Y" : "*KEYWORD");
+            sub.placed_ = true;
+            std::set<size_t> skip;
+            std::vector<PidRefFinding> elems;
+            for (const auto& x : idrefs::find(sub.rawLines_, deckFw, [](idrefs::Axis a, int) { return a == idrefs::Axis::Elem; }).refs) {
+                const std::string kw = idrefs::keywordOf(sub.rawLines_, x);
+                const std::set<int>* gone = deadOf(kw);
+                if (!gone || !gone->count(x.value) || !skip.insert(x.line).second) continue;
+                PidRefFinding f;
+                f.axis = "EID";
+                f.keyword = kw;
+                f.line = static_cast<int>(x.line) + 1;
+                f.text = sub.rawLines_[x.line];
+                elems.push_back(f);
+            }
+            sub.scanDeadReferences("place_fragment", r.deadPids, {}, r.deadNodes, r.newPids, skip, std::move(elems));
+            for (auto f : sub.pidRefFindings_) {
+                if (f.grade == "maybe") continue;
+                f.grade = "left";
+                f.line -= 1;
+                f.advice = "인클루드 " + file.path + " 의 줄이 비운 파트(또는 그 절점 · 요소)를 가리킵니다 — 이 op 은 주 덱만 고칩니다. flatten_includes: true 로 한 덱으로 풀어 다시 돌리세요";
+                found.push_back(f);
+            }
+        }
+
+    scanDeadReferences("place_fragment", r.deadPids, {}, r.deadNodes, r.newPids, handled, std::move(found));
+    applyPidRefRewrites();
+    lines = rawLines_;
+    addedBlocks = addedKeywordBlocks_;
+    headerBlock = buildPidRefHeaderBlock();
+    consoleLines = infoMessages;
+    placed_ = false;
+    const bool left = std::any_of(pidRefFindings_.begin(), pidRefFindings_.end(), [](const PidRefFinding& f) { return f.grade != "moved" && f.grade != "maybe"; });
+    return !left || pidRefPolicy_ == "warn";
 }
 
 void ModelAssembler::applyPidRefRewrites() {
@@ -4769,6 +5153,7 @@ void ModelAssembler::cleanupDeadNodeRefs(const std::set<int>& deadNodes,
             if (k < b.data.size()) sid = rsIntField(rsCardFields(rawLines_[b.data[k]]), 0);
             size_t first = k + 1;
             if (rsHas(kw, "_GENERATE")) {
+                if (placed_) continue;   // processPlacedReferences 가 이미 적었다(이 판정은 메시를 읽는다)
                 // 고칠 필요가 없다. 범위가 통째로 비면 그 세트를 쓰는 접촉·구속이 뜻을 잃으므로 알린다.
                 // 범위를 훑지 않는다 — 실제 덱의 범위는 수백만이다. 지운 노드와 남은 노드를 각각 훑는다.
                 bool anyLeft = false, anyDead = false;
@@ -5070,7 +5455,7 @@ void ModelAssembler::scanDeadReferences(const std::string& opName,
     {
         size_t inclFirst = 0;
         size_t inclCount = rsCountIncludes(rawLines_, inclFirst);
-        if (inclCount > 0) {
+        if (inclCount > 0 && !placed_) {   // place_fragment 는 닫힘을 읽어 따로 적는다
             PidRefFinding f;
             f.axis = "ALL";
             f.keyword = "*INCLUDE";
@@ -5099,7 +5484,7 @@ void ModelAssembler::scanDeadReferences(const std::string& opName,
         f.line = lineNo;
         f.text = rawLines_[li];
         f.grade = grade;
-        f.advice = advice;
+        f.advice = placed_ && axis == "PID" && f.grade != "maybe" ? "비운 파트를 가리킵니다 — 새 조각에 옮길지 지울지 정해 직접 고치세요" : advice;
         found.push_back(f);
     };
     auto isDead = [](const std::set<int>& s, int v) { return v > 0 && s.count(v) > 0; };
@@ -5264,7 +5649,7 @@ void ModelAssembler::scanDeadReferences(const std::string& opName,
     //     주 덱과 펼치지 않은 인클루드를 본다(덧붙인 블록까지 — 지금은 이 카드를 거기 짓는 op 이 없다)
     //     merge 는 정본이 읽는 모든 카드를 이 자리에서 적는다(12-22 「같이 막는다」 — 예전엔 하중 점 · 초기 속도 · 이력 · 규정 운동 · PNODE …
     //     가 말없이 남았다). restack 은 그 밖의 카드를 이미 옮기거나 치웠다(cleanupDeadNodeRefs)
-    const bool everyCard = opName == "merge";
+    const bool everyCard = opName == "merge" || placed_;
     if (!deadNodes.empty()) {
         std::vector<std::vector<std::string>> added;
         const auto src = refSources(added);
@@ -5394,7 +5779,7 @@ void ModelAssembler::reportPidRefFindings(const std::string& opName,
     head << "지워진 PID·요소·노드를 가리키던 자리 " << found.size() << " 건 — 옮긴 것 "
          << movedCount << " 건, 못 옮긴 것 " << (found.size() - movedCount) << " 건";
     if (!newPids.empty()) {
-        head << " (새 층 PID: ";
+        head << (placed_ ? " (새 PID: " : " (새 층 PID: ");
         for (size_t r = 0; r < newPids.size(); ++r) head << (r ? "," : "") << newPids[r];
         head << ")";
     }
@@ -5426,6 +5811,8 @@ void ModelAssembler::reportPidRefFindings(const std::string& opName,
         if (pidRefPolicy_ == "warn") {
             // 로그만 읽는 사람이 rc 를 잘못 읽지 않게 한다 — 예전엔 warn 으로 돌려도 'rc=1' 이라고 찍었다
             infoMessages.push_back("    못 옮긴 자리가 남았지만 pid_refs: warn 이라 rc=0 으로 끝냅니다(덱은 씁니다).");
+        } else if (placed_) {
+            infoMessages.push_back("    못 옮긴 자리가 남아 rc=1 로 끝냅니다 — 덱을 쓰지 않았습니다. pid_refs: warn 을 주면 위 자리를 치우고 씁니다.");
         } else if (strictNoWrite_) {
             infoMessages.push_back("    못 옮긴 자리가 남아 rc=1 로 끝냅니다 — --strict-no-write 라 덱 · dynain · IGA 를 쓰지 않습니다"
                                    "(목록은 콘솔의 $ KOOREMAPPER-PIDREF 줄).");

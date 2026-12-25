@@ -407,6 +407,19 @@ public:
                                std::string& headerBlock,
                                std::vector<std::string>& consoleLines);
 
+    // 파트를 통째로 다른 조각으로 갈아 끼운 자리(place_fragment · 2026-12-24)의 같은 처리 — 층이 없으니 접촉 외피를 따지지 않고 새 PID 전부로
+    // 옮긴다(파트 세트 네 꼴 · 접촉의 파트 면 · 파트 초기 속도 · 파트 감쇠 · 파트 이력). 새 조각의 절점 · 요소는 옛것과 짝이 없으니 옛 절점 · 요소를
+    // 가리키던 카드는 못 옮긴 자리다 — warn 이면 그 자리를 치워 없는 번호가 남지 않게 한다. 인클루드 안도 읽어 말한다(고치지는 않는다)
+    struct PlacedRefs {
+        std::set<int> deadPids, deadSolids, deadShells, deadTshells, deadNodes;
+        std::vector<int> newPids;
+        int setFloor = 0;                                      // 새로 짓는 파트 세트의 번호는 이 위로
+        std::vector<PidRefFinding> extra;                      // 부르는 쪽이 찾은 못 옮긴 자리(이웃과 나눠 쓰는 절점)
+        const include_closure::Closure* closure = nullptr;
+    };
+    bool processPlacedReferences(std::vector<std::string>& lines, const PlacedRefs& r, const std::string& policy,
+                                 std::vector<std::string>& addedBlocks, std::string& headerBlock, std::vector<std::string>& consoleLines);
+
     // ★섹션 · 모래시계 번호를 쌓인 묶음까지(2026-11-22 · 3차 3판 L-10) — 가장 큰 SECID(아래 `sectionIdsInUse` 와 같은 규칙) · 가장 큰
     // HGID(`*HOURGLASS` 묶음마다 · 첫 묶음만 세던 훑기가 쌓인 이웃을 놓쳐 matswap 이 그 번호를 다시 냈다), 그 번호의 섹션 · 모래시계
     // **묶음만** 지우기(블록이 비면 블록째 · 줄 수를 모르는 묶음은 두고 kept 를 올린다 — 지운 묶음 수). 단독 matswap · cclip · ale 도 쓴다
@@ -802,6 +815,7 @@ private:
     std::vector<PidRefFinding> pidRefFindings_;
     std::string pidRefPolicy_ = "strict";
     bool strictNoWrite_ = false;   // `--strict-no-write` — strictNoWriteRefusal
+    bool placed_ = false;          // processPlacedReferences 안 — 보고 글이 층이 아니라 새 조각을 말한다
     // offset 다층(material_cards)의 둘째 층부터 — 첫 층이 정한 방향을 물려받는다(원천이 앞 층의 닫힌 솔리드라 ±normal 의 평균이
     //   정해지지 않는다 · 2026-12-03). lastOffsetDir_ 은 applyOffset 이 마지막으로 쓴 방향
     bool inheritOffsetDir_ = false;
