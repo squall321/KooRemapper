@@ -1103,7 +1103,10 @@ int runPlaceFragment(const std::string& yamlFile, ConsoleOutput& console, bool s
         if (!ok) {
             std::istringstream hs(headerBlock);
             for (std::string l; std::getline(hs, l);) console.println(l);
-            return fail(std::string(c.targets.empty() ? "새 조각의 번호가 덱의 번호 범위 세트에 들어간다" : "비운 파트를 가리키던 자리를 다 옮기지 못했다") + "(목록은 위 $ KOOREMAPPER-PIDREF 줄). 알고도 넘기려면 pid_refs: warn");
+            std::string first;                                   // 화면 · AI 는 이 한 줄만 볼 때가 많다 — 첫 자리를 여기에도 적는다
+            size_t left = 0;
+            for (const auto& f : ma.getPidRefFindings()) if (f.grade != "moved" && f.grade != "maybe" && ++left == 1) first = (f.line > 0 ? "line " + std::to_string(f.line) + " " : "") + f.keyword + ": " + f.advice;
+            return fail(std::string(c.targets.empty() ? "새 조각의 번호가 덱의 번호 범위 세트에 들어간다" : "비운 파트를 가리키던 자리를 다 옮기지 못했다") + " — " + first + (left > 1 ? " · 그 밖에 " + std::to_string(left - 1) + " 곳" : "") + "(목록은 위 $ KOOREMAPPER-PIDREF 줄). 알고도 넘기려면 pid_refs: warn");
         }
         refs.extra = ma.getPidRefFindings();
     }

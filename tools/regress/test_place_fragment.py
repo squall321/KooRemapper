@@ -924,8 +924,9 @@ def part_n():
     # 1. 멈추면서 알려 준 번호로 고치면 그 번호가 맞아야 한다
     upper = titled(["die", "mold"], tops=("UPPER",))
     rc, log, o, rep, d = second_edition(lambda o: tie(21, 1, 0, 3), base=bare, new=upper)
-    told = [l.split("(UPPER)")[0].split()[-1] for l in log.splitlines() if "(UPPER)" in l]
+    told = sorted({l.split("(UPPER)")[0].split()[-1] for l in log.splitlines() if "(UPPER)" in l})
     check("이름이 바뀐 세트 — 새 번호를 알려 주며 멈춘다", rc == 1 and len(told) == 1 and told[0].isdigit(), log)
+    check("오류 줄 하나만 보아도 어느 카드인지 안다", any("[ERROR]" in l and "*CONTACT_TIED" in l and "(UPPER)" in l for l in log.splitlines()), log)
     if told:
         rc, log, o, rep, d = second_edition(lambda o: tie(told[0], 1, 0, 3), base=bare, new=upper)
         check("알려 준 번호로 고치면 그 세트에 걸린다", rc == 0 and contact(o)[0] == ids(o, "*SET_SEGMENT_TITLE")["UPPER"] == int(told[0]), log)
