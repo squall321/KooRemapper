@@ -11,6 +11,7 @@
 //   · 초기 응력은 전역 성분이다(Vol_I *INITIAL_STRESS_SOLID · _SHELL 「GLOBAL Cartesian」) — 돌리면 텐서도 돌린다.
 
 #include <array>
+#include <map>
 #include <set>
 #include <string>
 #include <unordered_set>
@@ -32,6 +33,11 @@ struct Placement {
     bool convert = false;                 // 단위를 바꾼다 — M · L · T 는 조각의 단위 하나가 덱의 단위로 얼마인가
     double M = 1, L = 1, T = 1;
     std::array<int, kCats> shift{};       // 종류마다 더할 값(0 이면 그대로)
+    std::map<int, int> setId;             // 덱에서 이 번호를 쓸 세트(조각의 번호 → 덱의 번호) — shift 보다 먼저 본다
+    long long id(int cat, int v) const {
+        const auto it = cat == kSet ? setId.find(v) : setId.end();
+        return it != setId.end() ? it->second : static_cast<long long>(v) + shift[static_cast<size_t>(cat)];
+    }
 };
 
 class Fragment {

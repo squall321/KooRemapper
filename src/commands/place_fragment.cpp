@@ -51,14 +51,28 @@ namespace {
 
 constexpr const char* kOp = "place_fragment";
 constexpr const char* kRemoved = "$ place_fragment: (비운 줄 자리 — 줄 번호를 지키는 표시)";
+constexpr const char* kMark = "$ place_fragment: ";                  // 뒤에 조각 이름 · 아래 두 꼬리. 다음에 이 조각의 새 판으로 갈 때 이 표시로 찾는다
+constexpr const char* kFrom = " 에서 넣은 카드 (시작)";
+constexpr const char* kTo = " 에서 넣은 카드 (끝)";
+constexpr const char* kRecord = "$ place_fragment-record: ";         // 넣은 자리 · 각도 · 단위(JSON 한 줄)
 using Lines = std::vector<std::string>;
 
 struct Config {
-    std::string model, output, fragment, extra, report, align, fragUnits, deckUnits, pidRefs = "strict";
+    std::string model, output, fragment, extra, report, align, fragUnits, deckUnits, pidRefs = "strict", targetFragment;
     std::set<int> targets;
     std::vector<double> at, axis;
     double angle = 0;
-    bool flatten = false, strictNoWrite = false;
+    bool flatten = false, strictNoWrite = false, angled = false;   // angled — angle 을 적었다
+};
+
+// 이 op 이 전에 넣은 조각 — 표시 줄 사이(처음 · 끝 표시를 넣어 센다)와 그때 적어 둔 자리
+struct Earlier {
+    std::string name, fragUnits, deckUnits;
+    size_t first = 0, last = 0;
+    std::set<int> pids;
+    bool recorded = false;
+    std::vector<double> at, axis, box;
+    double angle = 0;
 };
 
 // 단위 하나가 SI 로 얼마인가 — 질량(kg) · 길이(m) · 시간(s)
@@ -83,7 +97,7 @@ bool parseYaml(const std::string& path, Config& c, ConsoleOutput& console) {
         if (yamlScanTabIndent(path, tab)) { console.error(yamlTabIndentMessage(kOp, tab)); return false; }
     }
     YamlKeyGuard guard("place_fragment", {"model", "input", "output", "fragment", "fragment_extra", "target_pid", "target_pids", "at", "align", "axis", "angle",
-                             "fragment_units", "deck_units", "pid_refs", "flatten_includes", "strict_no_write", "report"});
+                             "fragment_units", "deck_units", "pid_refs", "flatten_includes", "strict_no_write", "report", "target_fragment"});
     YamlIn f(path);
     if (!f.is_open()) { console.error(f.error().empty() ? "Cannot open: " + path : f.error()); return false; }
     yamlSkipBOM(f);
@@ -125,6 +139,7 @@ bool parseYaml(const std::string& path, Config& c, ConsoleOutput& console) {
         else if (key == "fragment_units") c.fragUnits = val;
         else if (key == "deck_units") c.deckUnits = val;
         else if (key == "pid_refs") c.pidRefs = val;
+        else if (key == "target_fragment") c.targetFragment = Platform::getFilename(val);
         else if (key == "at") c.at = yamlRealList(key, val, 3);
         else if (key == "axis") c.axis = yamlRealList(key, val, 3);
         else if (key == "angle") c.angle = yamlReal(key, val);
@@ -146,17 +161,19 @@ bool parseYaml(const std::string& path, Config& c, ConsoleOutput& console) {
     if (c.model.empty()) return fail("model: 이 필요하다");
     if (c.output.empty()) return fail("output: 이 필요하다");
     if (c.fragment.empty()) return fail("fragment: 이 필요하다(부품 앱이 낸 조각 덱)");
-    if (c.at.empty() == c.align.empty())
-        return fail(c.at.empty() ? "at 과 align 가운데 하나가 필요하다 — at: [x, y, z] 는 조각의 원점이 갈 자리, align: bottom · center · top 은 비우는 파트에 맞춘다"
-                                 : "at 과 align 은 함께 쓰지 않는다 — 하나만 적는다");
+    if (!c.targetFragment.empty() && !c.targets.empty()) return fail("target_fragment 와 " + pidKey + " 를 함께 줬다 — 전에 넣은 조각을 통째로 갈면 target_fragment, 파트를 골라 비우면 " + pidKey + " 하나만 적는다");
+    if (!c.at.empty() && !c.align.empty()) return fail("at 과 align 은 함께 쓰지 않는다 — 하나만 적는다");
+    if (c.at.empty() && c.align.empty() && c.targetFragment.empty())
+        return fail("at 과 align 가운데 하나가 필요하다 — at: [x, y, z] 는 조각의 원점이 갈 자리, align: bottom · center · top 은 비우는 파트에 맞춘다");
     if (!c.align.empty() && c.align != "bottom" && c.align != "center" && c.align != "top") return fail("align 은 bottom · center · top 가운데 하나여야 한다: " + c.align);
-    if (!c.align.empty() && c.targets.empty()) return fail("align 은 비우는 파트에 맞추는 값이라 target_pid 가 필요하다 — 더하기만 하려면 at: [x, y, z] 를 준다");
+    if (!c.align.empty() && c.targets.empty() && c.targetFragment.empty()) return fail("align 은 비우는 파트에 맞추는 값이라 target_pid 가 필요하다 — 더하기만 하려면 at: [x, y, z] 를 준다");
     if (c.fragUnits.empty() != c.deckUnits.empty()) return fail("fragment_units 와 deck_units 는 둘 다 적거나 둘 다 뺀다");
     for (const std::string* u : {&c.fragUnits, &c.deckUnits})
         if (!u->empty() && !unitsOf(*u)) return fail("단위는 t-mm-s · kg-mm-ms · g-mm-ms · kg-m-s 가운데 하나여야 한다: " + *u);
     if (c.pidRefs != "strict" && c.pidRefs != "warn") return fail("pid_refs 는 strict 또는 warn 이어야 한다: " + c.pidRefs);
     if (!c.axis.empty() && !(std::fabs(c.axis[0]) + std::fabs(c.axis[1]) + std::fabs(c.axis[2]) > 0)) return fail("axis 의 길이가 0 이다");
-    if (!c.axis.empty() && !seen.count("angle")) return fail("axis 를 주면 angle(도)도 준다");
+    c.angled = seen.count("angle") > 0;
+    if (!c.axis.empty() && !c.angled) return fail("axis 를 주면 angle(도)도 준다");
     return true;
 }
 
@@ -288,6 +305,68 @@ std::array<double, 9> rotation(const Config& c) {
     return R;
 }
 
+// 덱에 표시 줄로 남은 앞 조각들. 끝 표시가 없으면(다른 도구가 줄을 옮겼다) 어디까지인지 몰라 세지 않는다
+std::vector<Earlier> earlierFragments(const Lines& deck, const std::vector<part_cards::Part>& parts) {
+    std::vector<Earlier> out;
+    const std::string mark = kMark, from = kFrom, to = kTo, rec = kRecord;
+    auto nameOf = [&](const std::string& l, const std::string& tail) {
+        return l.rfind(mark, 0) == 0 && l.size() > mark.size() + tail.size() && l.compare(l.size() - tail.size(), tail.size(), tail) == 0 ? l.substr(mark.size(), l.size() - mark.size() - tail.size()) : std::string();
+    };
+    bool open = false;
+    Earlier e;
+    for (size_t i = 0; i < deck.size(); ++i) {
+        const std::string& l = deck[i];
+        if (l.empty() || l[0] != '$') continue;
+        if (const std::string n = nameOf(l, from); !n.empty()) { e = Earlier(); e.name = n; e.first = i; open = true; continue; }
+        if (!open) continue;
+        if (l.rfind(rec, 0) == 0) {
+            json::Value v;
+            std::string err;
+            if (!json::parse(l.substr(rec.size()), v, err) || v.type != json::Value::Type::Object) continue;
+            auto reals = [&](const char* key, size_t n) {
+                std::vector<double> r;
+                const json::Value* a = v.get(key);
+                if (a) for (const auto& x : a->arr) r.push_back(x.type == json::Value::Type::Int ? static_cast<double>(x.i) : x.d);
+                return r.size() == n ? r : std::vector<double>();
+            };
+            auto text = [&](const char* key) { const json::Value* s = v.get(key); return s && unitsOf(s->s) ? s->s : std::string(); };
+            e.at = reals("at", 3);
+            e.axis = reals("axis", 3);
+            e.box = reals("box", 6);
+            const auto turn = reals("angle", 1);
+            e.angle = turn.empty() ? 0 : turn[0];
+            e.fragUnits = text("fragment_units");
+            e.deckUnits = text("deck_units");
+            e.recorded = !e.at.empty() && !e.axis.empty() && !e.box.empty() && !turn.empty() && e.fragUnits.empty() == e.deckUnits.empty();
+            continue;
+        }
+        if (nameOf(l, to) != e.name) continue;
+        e.last = i;
+        for (const auto& p : parts) if (p.kwLine > e.first && p.kwLine < e.last) e.pids.insert(p.pid);
+        out.push_back(e);
+        open = false;
+    }
+    return out;
+}
+// 이름 붙은 세트 — (종류 · 이름) → 번호(적힌 차례)
+std::map<std::pair<std::string, std::string>, std::vector<int>> namedSets(const Lines& L, int fw) {
+    std::map<std::pair<std::string, std::string>, std::vector<int>> out;
+    for (const auto& b : cardcut::blocks(L)) {
+        std::string kw = untitled(b.kw);
+        if (kw == b.kw || kw.rfind("*SET_", 0) != 0 || b.data.size() < 2) continue;
+        if (kw.size() > 5 && kw.compare(kw.size() - 5, 5, "_LIST") == 0) kw.resize(kw.size() - 5);
+        const std::string name = deckscan::trim(L[b.data[0]]);
+        const int id = deckscan::fieldInt(cardcut::cut(L[b.data[1]], keywordFieldWidth(L[b.kwLine], fw) >= 20 ? 20 : 10).f, 0);
+        if (id > 0 && !name.empty()) out[{kw, name}].push_back(id);
+    }
+    return out;
+}
+std::string describe(const Earlier& e) {
+    std::string s = e.name + "(파트 " + std::to_string(e.pids.size()) + " 개";
+    if (!e.pids.empty()) s += " · PID " + std::to_string(*e.pids.begin()) + (e.pids.size() > 1 ? " ~ " + std::to_string(*e.pids.rbegin()) : "");
+    return s + ")";
+}
+
 struct Span { int lo = INT_MAX, hi = 0; size_t n = 0; };
 Span spanOf(const std::unordered_set<int>& s) {
     Span r;
@@ -379,6 +458,43 @@ int runPlaceFragment(const std::string& yamlFile, ConsoleOutput& console, bool s
     Lines all = deck;
     for (const auto& f : closure.files) all.insert(all.end(), f.lines.begin(), f.lines.end());
     const char* const kFlat = " — 이 op 은 주 덱만 고친다. flatten_includes: true 로 한 덱으로 펼쳐 돌린다";
+    // 전에 넣은 조각 — 통째로 갈면 그 조각이 가져온 세트 · 접촉 · 재질까지 함께 비운다. target_pids 가 한 조각의 파트를 다 적었어도 같다
+    std::vector<Earlier> replaced;
+    std::string reused;                                  // 적지 않아 지난번 값을 쓴 칸
+    {
+        const auto was = earlierFragments(deck, part_cards::parts(deck));
+        if (!c.targetFragment.empty()) {
+            std::string have;
+            for (const auto& e : was) {
+                have += (have.empty() ? "" : ", ") + describe(e);
+                if (e.name == c.targetFragment || e.name.substr(0, e.name.find(" + ")) == c.targetFragment) replaced.push_back(e);
+            }
+            if (replaced.empty()) return fail("target_fragment " + c.targetFragment + " — 이 덱에 그 이름으로 넣은 조각이 없다. " +
+                                              (have.empty() ? "place_fragment 가 남긴 표시 줄이 " + std::string(closure.files.empty() ? "" : "주 덱에 ") + "하나도 없다(다른 도구가 주석을 지웠" + (closure.files.empty() ? "" : "거나 인클루드 안에 있") + "을 수 있다) — target_pids 로 비울 파트를 적는다" : "있는 조각 — " + have));
+            if (replaced.size() > 1) return fail("target_fragment " + c.targetFragment + " — 같은 이름으로 넣은 조각이 " + std::to_string(replaced.size()) + " 개다: " + have + ". 갈 것의 파트를 target_pids 로 적는다(N-M 도 된다)");
+            const Earlier& e = replaced.front();
+            if (e.pids.empty()) return fail("target_fragment " + e.name + " — 그 조각의 파트가 덱에 남아 있지 않다. target_pids 로 비울 파트를 적는다");
+            c.targets = e.pids;
+            const bool place = c.at.empty() && c.align.empty();
+            if (place && !e.recorded) return fail("target_fragment " + e.name + " — 지난번 자리를 적은 줄이 없다. at 또는 align 을 적는다");
+            if (place) { c.at = e.at; reused = "자리 " + point(e.at.data()); }
+            if (e.recorded && !c.angled) {
+                c.angle = e.angle;
+                c.axis = e.axis;
+                if (e.angle != 0) reused += (reused.empty() ? "" : " · ") + std::string("각도 ") + num(e.angle);
+            }
+            if (e.recorded && c.fragUnits.empty() && !e.fragUnits.empty()) {
+                c.fragUnits = e.fragUnits;
+                c.deckUnits = e.deckUnits;
+                reused += (reused.empty() ? "" : " · ") + std::string("단위 ") + e.fragUnits + " → " + e.deckUnits;
+            }
+            replaced.front().recorded = place;           // 아래 자리 확인은 지난번 자리를 쓸 때만 한다
+        } else {
+            for (const auto& e : was) if (!e.pids.empty() && std::includes(c.targets.begin(), c.targets.end(), e.pids.begin(), e.pids.end())) replaced.push_back(e);
+            for (auto& e : replaced) e.recorded = false;
+        }
+    }
+    auto inside = [&](size_t li) { for (const auto& e : replaced) if (li > e.first && li < e.last) return true; return false; };
     std::map<int, std::string> partName;
     std::vector<part_cards::Part> targetCards;
     for (const auto& p : part_cards::parts(all)) {
@@ -403,7 +519,10 @@ int runPlaceFragment(const std::string& yamlFile, ConsoleOutput& console, bool s
     std::string bad;
     if (!c.targets.empty()) {
         forEachElementCard(all, [&](const ElementCardView& e) {
-            if (!c.targets.count(e.pid)) return;
+            if (!c.targets.count(e.pid)) {
+                if (e.line < mainEnd && inside(e.line) && bad.empty()) bad = "전에 넣은 조각의 줄 안에 비우지 않는 파트 " + std::to_string(e.pid) + " 의 요소가 있다 — 넣은 뒤 요소의 파트를 바꾼 덱이다. target_pids 로 비울 파트를 골라 적는다";
+                return;
+            }
             if (e.line >= mainEnd) { if (bad.empty()) bad = "비울 파트 " + std::to_string(e.pid) + " 의 요소가 인클루드 안에 있다" + kFlat; return; }
             for (size_t li : *e.own) gone[li] = 1;
             ++removedElems;
@@ -416,6 +535,16 @@ int runPlaceFragment(const std::string& yamlFile, ConsoleOutput& console, bool s
             for (int p : e.pids) if (c.targets.count(p) && bad.empty()) bad = "비울 파트 " + std::to_string(p) + " 에 " + e.keyword + " 요소가 있다 — 솔리드 · 셸 · 두께 셸 파트만 비운다";
         });
         if (!bad.empty()) return fail(bad);
+    }
+    {   // 갈아 끼우는 조각이 가져온 절점은 요소가 안 써도 함께 비운다
+        bool in = false;
+        int w = fw;
+        for (size_t i = 0; i < mainEnd && !replaced.empty(); ++i) {
+            if (deckscan::isKeywordLine(deck[i])) { in = inside(i) && deckscan::kwBare(deckscan::keywordToken(deck[i])) == "*NODE"; w = keywordFieldWidth(deck[i], fw); continue; }
+            int nid = 0;
+            double p[3];
+            if (in && !deck[i].empty() && deck[i][0] != '$' && deckscan::readNodeLine(deck[i], w, nid, p)) mine.insert(nid);
+        }
     }
     // 이웃과 나눠 쓰는 절점 — 남긴다. 새 조각은 그 절점에 붙지 않으니 못 옮긴 자리다
     std::set<int> shared;
@@ -445,6 +574,16 @@ int runPlaceFragment(const std::string& yamlFile, ConsoleOutput& console, bool s
         if (outside && !closure.files.empty()) return fail("비울 파트의 절점 " + std::to_string(outside) + " 개가 인클루드 안에 있다" + kFlat);
     }
     for (const auto& p : targetCards) for (size_t i = p.title; i <= p.last; ++i) gone[i] = 1;
+    Lines came{fw >= 20 ? "*KEYWORD LONG=Y" : fw == 10 ? "*KEYWORD I10=Y" : "*KEYWORD"};   // 갈아 끼우는 조각이 가져온 줄
+    for (const auto& e : replaced) {   // 2 — 줄째 뺀다(1 은 데이터 줄 하나). 절점 블록은 이웃이 쓰는 절점이 남을 수 있어 위에서 고른 대로 둔다
+        bool node = false;
+        for (size_t i = e.first; i <= e.last; ++i) {
+            if (deckscan::isKeywordLine(deck[i])) node = deckscan::kwBare(deckscan::keywordToken(deck[i])) == "*NODE";
+            if (!node || i == e.last) gone[i] = 2;
+            came.push_back(deck[i]);
+        }
+    }
+    const Used brought = replaced.empty() ? Used{} : usedIds(came, fw);
 
     // ── 3. 번호 · 단위 · 자리 ────────────────────────────────────────────────
     fragment::Placement pl;
@@ -480,6 +619,22 @@ int runPlaceFragment(const std::string& yamlFile, ConsoleOutput& console, bool s
         if (add + span[s].hi > INT_MAX) return fail(ids::limitWhy(std::string("조각의 ") + fragment::catLabel(k) + " 번호", add + span[s].hi));
         pl.shift[s] = static_cast<int>(add);
     }
+    size_t keptSets = 0;                                 // 옛 조각의 같은 이름 세트의 번호를 물려받는다 — 조각 밖의 접촉 · 구속이 그 세트를 그대로 가리킨다
+    if (!replaced.empty()) {
+        Lines raw;
+        for (const auto& f : files) raw.insert(raw.end(), f.lines.begin(), f.lines.begin() + static_cast<std::ptrdiff_t>(std::min(f.lines.size(), deckscan::firstEndLine(f.lines))));
+        const auto was = namedSets(came, fw), now = namedSets(raw, deckFieldWidth(raw));
+        std::map<int, std::set<int>> to, back;           // 종류가 다른 세트가 번호를 나눠 쓰면 한 곳으로 정할 수 없다
+        for (const auto& [k, v] : now) {
+            const auto it = was.find(k);
+            for (size_t n = 0; n < v.size(); ++n) {
+                const int id = it != was.end() && it->second.size() == v.size() ? it->second[n] : 0;
+                to[v[n]].insert(id);
+                if (id) back[id].insert(v[n]);
+            }
+        }
+        for (const auto& [a, b] : to) if (b.size() == 1 && *b.begin() > 0 && back[*b.begin()].size() == 1) { pl.setId[a] = *b.begin(); ++keptSets; }
+    }
     refs.setFloor = std::max(used.top[fragment::kSet], span[fragment::kSet].n ? span[fragment::kSet].hi + pl.shift[fragment::kSet] : 0);
     {
         std::set<int> now;
@@ -494,10 +649,15 @@ int runPlaceFragment(const std::string& yamlFile, ConsoleOutput& console, bool s
         pl.L = a.L / b.L;
         pl.T = a.T / b.T;
         pl.convert = c.fragUnits != c.deckUnits;
-    } else {
+    }
+    const bool lastUnits = reused.find("단위") != std::string::npos;
+    if (c.fragUnits.empty() || lastUnits) {              // 손으로 적은 단위는 따지지 않는다. 지난번 단위로 바꾼 것은 옛 조각의 밀도와 견준다
         Lines raw;
         for (const auto& f : files) raw.insert(raw.end(), f.lines.begin(), f.lines.begin() + static_cast<std::ptrdiff_t>(std::min(f.lines.size(), deckscan::firstEndLine(f.lines))));
-        const double rf = median(raw), rd = median(all);
+        const double rf = median(raw) * pl.M / (pl.L * pl.L * pl.L), was = lastUnits ? median(came) : 0, rd = was > 0 ? was : median(all);
+        if (lastUnits && rf > 0 && rd > 0 && std::fabs(std::log10(rf / rd)) >= 2.4)
+            return fail("지난번 단위(" + c.fragUnits + " → " + c.deckUnits + ")로 바꾼 조각의 밀도 " + num(rf) + " 이 옛 조각의 " + num(rd) + " 과 " + num(rf / rd, "%.3g") +
+                        " 배 다르다 — 새 판의 단위가 바뀌었으면 fragment_units 와 deck_units 를 적는다");
         if (rf > 0 && rd > 0 && std::fabs(std::log10(rf / rd)) >= 2.4) {
             const std::string a = looksLike(rf).name, b = looksLike(rd).name;
             return fail("조각과 덱의 단위가 다르게 보인다 — 구조 재질 밀도의 가운데 값이 조각 " + num(rf) + "(" + a + " 로 보인다) · 덱 " + num(rd) + "(" + b +
@@ -511,6 +671,16 @@ int runPlaceFragment(const std::string& yamlFile, ConsoleOutput& console, bool s
     const Total old = c.targets.empty() ? Total{} : total(part_cards::bodies(all, c.targets));
     int thin = 2;
     if (old.box.any) for (int k = 1; k >= 0; --k) if (old.box.size(k) < old.box.size(thin) * (1 - 1e-9)) thin = k;
+    for (const auto& e : replaced) {   // 지난번 자리를 쓰려면 그 조각이 그 뒤로 움직이지 않았어야 한다
+        if (!e.recorded || !old.box.any) continue;
+        double off = 0, big = 0;
+        for (int k = 0; k < 3; ++k) {
+            const size_t s = static_cast<size_t>(k);
+            off = std::max({off, std::fabs(old.box.lo[k] - e.box[s]), std::fabs(old.box.hi[k] - e.box[s + 3])});
+            big = std::max(big, old.box.size(k));
+        }
+        if (off > 1e-4 * big) return fail("전에 넣은 조각 " + e.name + " 이 그 뒤로 옮겨지거나 모양이 바뀌었다(상자가 " + num(off) + " 다르다) — 지난번 자리를 쓸 수 없다. at 또는 align 을 적는다");
+    }
     const Lines head = fragLines;
     if (!c.align.empty()) {
         if (!old.box.any) return fail("비울 파트에 자리를 잴 요소가 없다 — align 대신 at: [x, y, z] 를 준다");
@@ -536,6 +706,32 @@ int runPlaceFragment(const std::string& yamlFile, ConsoleOutput& console, bool s
     for (int n : frag.defined(fragment::kNode)) refs.newNodes.insert(n + pl.shift[fragment::kNode]);
     const auto newBodies = part_cards::bodies(fragLines);
     const Total now = total(newBodies);
+    std::map<int, std::string> newNames;
+    for (const auto& p : part_cards::parts(fragLines)) newNames.emplace(p.pid, p.name);
+    // 조각의 새 판이면 파트를 이름으로 잇는다 — 이름이 같은 것이 여럿이면 수가 같을 때 차례로, 다르면 그 이름의 새 파트 전부로
+    std::vector<int> lostParts, freshParts;
+    bool noName = false;                                 // 이름이 맞는 파트가 하나도 없어 모두에게 옮긴다
+    if (!replaced.empty()) {
+        std::map<std::string, std::vector<int>> before, after;
+        for (const auto& e : replaced) for (int p : e.pids) before[partName[p]].push_back(p);
+        for (const auto& [p, n] : newNames) after[n].push_back(p);
+        const bool same = std::any_of(before.begin(), before.end(), [&](const auto& x) { return !x.first.empty() && after.count(x.first) > 0; });
+        noName = !same && (refs.newPids.size() > 1 || c.targets.size() > 1);
+        if (same) {
+            for (int p : c.targets) refs.pidMap[p] = refs.newPids;   // 조각의 것이 아닌 비운 파트(자리표시)
+            for (const auto& [n, v] : before) {
+                const auto it = after.find(n);
+                for (size_t k = 0; k < v.size(); ++k) {
+                    std::vector<int>& to = refs.pidMap[v[k]];
+                    to.clear();
+                    if (it == after.end()) lostParts.push_back(v[k]);
+                    else if (it->second.size() == v.size()) to.push_back(it->second[k]);
+                    else to = it->second;
+                }
+            }
+            for (const auto& [n, v] : after) if (!before.count(n)) freshParts.insert(freshParts.end(), v.begin(), v.end());
+        }
+    }
 
     // ── 4. 비우고 참조를 옮긴다 ──────────────────────────────────────────────
     Lines work = deck;
@@ -543,7 +739,8 @@ int runPlaceFragment(const std::string& yamlFile, ConsoleOutput& console, bool s
         if (!deckscan::isKeywordLine(deck[i])) { ++i; continue; }
         size_t e = i + 1, n = 0, kept = 0;
         for (; e < mainEnd && !deckscan::isKeywordLine(deck[e]); ++e) {
-            if (gone[e]) ++n;
+            if (gone[e] == 1) ++n;
+            else if (gone[e] == 2) continue;
             else if (!deck[e].empty() && deck[e][0] != '$') ++kept;
         }
         for (size_t k = i; k < e; ++k) if (gone[k] || (n > 0 && kept == 0)) work[k] = kRemoved;
@@ -594,9 +791,15 @@ int runPlaceFragment(const std::string& yamlFile, ConsoleOutput& console, bool s
     out.insert(out.end(), sets.begin(), sets.end());
     std::string from = files.front().name;
     if (files.size() > 1) from += " + " + files[1].name;
-    out.push_back("$ place_fragment: " + from + " 에서 넣은 카드 (시작)");
+    out.push_back(kMark + from + kFrom);
+    if (now.box.any) {   // 조각의 새 판이 오면 같은 자리 · 각도 · 단위로 갈 수 있게 적어 둔다(target_fragment)
+        auto v3 = [](const double* p) { return num(p[0], "%.10g") + ", " + num(p[1], "%.10g") + ", " + num(p[2], "%.10g"); };
+        const double z[3] = {0, 0, 1};
+        out.push_back(std::string(kRecord) + "{\"at\": [" + v3(pl.at.data()) + "], \"axis\": [" + v3(c.axis.empty() ? z : c.axis.data()) + "], \"angle\": [" + num(c.angle, "%.10g") + "]" +
+                      (c.fragUnits.empty() ? std::string() : ", \"fragment_units\": \"" + c.fragUnits + "\", \"deck_units\": \"" + c.deckUnits + "\"") + ", \"box\": [" + v3(now.box.lo) + ", " + v3(now.box.hi) + "]}");
+    }
     out.insert(out.end(), placed.begin(), placed.end());
-    out.push_back("$ place_fragment: " + from + " 에서 넣은 카드 (끝)");
+    out.push_back(kMark + from + kTo);
 
     // info 와 같은 참조 검사 — 입력 덱보다 늘었으면 이 op 이 만든 것이다
     {
@@ -608,12 +811,14 @@ int runPlaceFragment(const std::string& yamlFile, ConsoleOutput& console, bool s
         for (const auto& [k, t] : b) {
             const auto it = a.find(k);
             if (it != a.end() && it->second.n >= t.n) continue;
-            (c.pidRefs == "warn" && vacated(t.id) ? known : fresh).push_back(k);   // warn 이 두고 간 비운 번호 — 위 목록에 이미 적었다
+            const bool stale = vacated(t.id) || std::any_of(brought.ids.begin(), brought.ids.end(), [&](const auto& s) { return s.count(t.id) > 0; });
+            (c.pidRefs == "warn" && stale ? known : fresh).push_back(k);   // warn 이 두고 간 비운 번호 — 위 목록에 이미 적었다
         }
         if (!known.empty()) console.warning("없어진 번호를 가리키는 카드 " + std::to_string(known.size()) + " 가지가 산출에 남았다 — 풀기 전에 직접 고치거나 지운다: " + known.front() + (known.size() > 1 ? " …" : ""));
         if (!fresh.empty() && closure.complete()) {
             for (size_t k = 0; k < fresh.size() && k < 20; ++k) console.println("  " + fresh[k], ConsoleOutput::Color::RED);
             if (fresh.size() > 20) console.println("  … 외 " + std::to_string(fresh.size() - 20) + "건");
+            if (!replaced.empty()) console.println("  옛 조각이 가져온 번호(새 판에 같은 이름이 없는 세트 · 재질 · 섹션 …)를 조각 밖의 카드가 쓰고 있으면 이렇게 된다 — 그 카드를 먼저 고치거나, 알고도 넘기려면 pid_refs: warn");
             return fail("만든 덱의 참조 검사에서 입력 덱에 없던 항목 " + std::to_string(fresh.size()) + "건이 나왔다");
         }
     }
@@ -642,8 +847,12 @@ int runPlaceFragment(const std::string& yamlFile, ConsoleOutput& console, bool s
     }
 
     // ── 7. 쓴다 ──────────────────────────────────────────────────────────────
-    std::map<int, std::string> newNames;
-    for (const auto& p : part_cards::parts(fragLines)) newNames.emplace(p.pid, p.name);
+    std::array<Span, fragment::kCats> into;              // 덱에서 쓰는 번호의 범위
+    for (int k = 0; k < fragment::kCats; ++k) {
+        std::unordered_set<int> ids;
+        for (int v : frag.defined(k)) ids.insert(static_cast<int>(pl.id(k, v)));
+        into[static_cast<size_t>(k)] = spanOf(ids);
+    }
     double shiftBox[3] = {0, 0, 0};
     const bool both = old.box.any && now.box.any;
     if (both) for (int k = 0; k < 3; ++k) shiftBox[k] = now.box.mid(k) - old.box.mid(k);
@@ -668,14 +877,29 @@ int runPlaceFragment(const std::string& yamlFile, ConsoleOutput& console, bool s
         j << (k ? "," : "") << "\n    {\"pid\": " << p << ", \"fragment_pid\": " << p - pl.shift[fragment::kPart] << ", \"title\": " << q(newNames[p]) << ", \"elements\": " << (has ? b->second.elems : 0)
           << ", \"mass\": " << (has && b->second.massWhy.empty() ? num(b->second.mass, "%.10g") : "null") << ", \"box\": " << (has ? boxJson(b->second.box) : "null") << "}";
     }
-    j << "\n  ],\n  \"ids\": {";
+    j << "\n  ],\n  \"replaced\": [";
+    for (size_t k = 0; k < replaced.size(); ++k) {
+        j << (k ? "," : "") << "\n    {\"fragment\": " << q(replaced[k].name) << ", \"parts\": [";
+        size_t n = 0;
+        for (int p : replaced[k].pids) {
+            const auto it = refs.pidMap.find(p);
+            j << (n++ ? ", " : "") << "{\"pid\": " << p << ", \"title\": " << q(partName[p]) << ", \"to\": [";
+            const auto& to = it == refs.pidMap.end() ? refs.newPids : it->second;
+            for (size_t m = 0; m < to.size(); ++m) j << (m ? ", " : "") << to[m];
+            j << "]}";
+        }
+        j << "]}";
+    }
+    j << (replaced.empty() ? "" : "\n  ") << "],\n  \"kept_sets\": {";
+    { size_t n = 0; for (const auto& [a, b] : pl.setId) j << (n++ ? ", " : "") << "\"" << a << "\": " << b; }
+    j << "},\n  \"reused\": " << (reused.empty() ? std::string("null") : q(reused)) << ",\n  \"ids\": {";
     {
         bool first = true;
         for (int k = 0; k < fragment::kCats; ++k) {
             const Span& s = span[static_cast<size_t>(k)];
             if (!s.n) continue;
             const int add = pl.shift[static_cast<size_t>(k)];
-            j << (first ? "\n" : ",\n") << "    \"" << fragment::catKey(k) << "\": {\"count\": " << s.n << ", \"shift\": " << add << ", \"fragment\": [" << s.lo << ", " << s.hi << "], \"deck\": [" << s.lo + add << ", " << s.hi + add << "]}";
+            j << (first ? "\n" : ",\n") << "    \"" << fragment::catKey(k) << "\": {\"count\": " << s.n << ", \"shift\": " << add << ", \"fragment\": [" << s.lo << ", " << s.hi << "], \"deck\": [" << into[static_cast<size_t>(k)].lo << ", " << into[static_cast<size_t>(k)].hi << "]}";
             first = false;
         }
     }
@@ -705,18 +929,39 @@ int runPlaceFragment(const std::string& yamlFile, ConsoleOutput& console, bool s
 
     // ── 8. 콘솔 ──────────────────────────────────────────────────────────────
     std::string pids;
-    for (int p : c.targets) pids += (pids.empty() ? "" : ",") + std::to_string(p);
+    { size_t n = 0; for (int p : c.targets) if (++n <= 12) pids += (pids.empty() ? "" : ",") + std::to_string(p); }
+    if (c.targets.size() > 12) pids += " … 모두 " + std::to_string(c.targets.size()) + " 개";
     console.info(c.targets.empty() ? "조각 " + from + " 을(를) 덱에 더했다" : "파트 " + pids + " 자리에 조각 " + from + " 을(를) 넣었다 — 요소 " + std::to_string(removedElems) + " · 절점 " + std::to_string(refs.deadNodes.size()) + " 개를 비웠다");
+    for (const auto& e : replaced) {
+        std::string what;
+        for (int k : {static_cast<int>(fragment::kSection), static_cast<int>(fragment::kMaterial), static_cast<int>(fragment::kSet), static_cast<int>(fragment::kCurve)})
+            if (const size_t n = brought.ids[static_cast<size_t>(k)].size()) what += " · " + std::string(fragment::catLabel(k)) + " " + std::to_string(n);
+        if (&e == &replaced.front()) console.info("  전에 넣은 조각 " + e.name + " 을(를) 통째로 비웠다 — 파트 " + std::to_string(e.pids.size()) + what + (replaced.size() > 1 ? " (비운 조각 " + std::to_string(replaced.size()) + " 개의 합)" : ""));
+    }
+    if (!reused.empty()) console.info("  적지 않은 칸은 지난번 값을 썼다 — " + reused);
+    auto some = [&](const std::vector<int>& v, std::map<int, std::string>& name) {
+        std::string s;
+        for (size_t k = 0; k < v.size() && k < 8; ++k) s += (k ? ", " : "") + std::to_string(v[k]) + (name[v[k]].empty() ? "" : "(" + name[v[k]] + ")");
+        return s + (v.size() > 8 ? " … (" + std::to_string(v.size()) + " 개)" : "");
+    };
+    if (keptSets) console.info("  이름이 같은 세트 " + std::to_string(keptSets) + " 개는 옛 번호를 그대로 쓴다 — 그 세트를 가리키는 접촉 · 구속은 새 판에 이어진다");
+    if (noName) console.info("  옛 조각과 이름이 같은 파트가 없다 — 옛 파트를 가리키던 자리를 새 파트 모두로 옮겼다");
+    if (!lostParts.empty()) console.info("  옛 조각에만 있던 파트 " + some(lostParts, partName));
+    if (!freshParts.empty()) console.info("  새로 생긴 파트 " + some(freshParts, newNames) + " — 옛 파트를 골라 적은 세트 · 접촉에는 들어가지 않는다");
     if (old.box.any) console.info("  비운 상자   " + point(old.box.lo) + " ~ " + point(old.box.hi) + (old.why.empty() ? "  질량 " + num(old.mass) : ""));
     if (now.box.any) console.info("  넣은 상자   " + point(now.box.lo) + " ~ " + point(now.box.hi) + (now.why.empty() ? "  질량 " + num(now.mass) : ""));
     if (both) console.info("  가운데 이동 " + point(shiftBox) + (c.align.empty() ? "" : "  (align " + c.align + " · 얇은 축 " + std::string(1, "xyz"[thin]) + " · 조각 원점이 간 자리 " + point(pl.at.data()) + ")"));
     if (pl.convert) console.info("  단위 " + c.fragUnits + " → " + c.deckUnits);
     if (!now.why.empty()) console.info("  질량은 다 재지 못했다 — " + now.why);
-    for (int p : refs.newPids) console.info("  새 파트 " + std::to_string(p) + (pl.shift[fragment::kPart] ? " (조각의 " + std::to_string(p - pl.shift[fragment::kPart]) + ")" : "") + "  " + newNames[p]);
+    for (size_t k = 0; k < refs.newPids.size(); ++k) {   // 층마다 파트인 기판은 수천 개다 — 앞의 것만 적는다
+        const int p = refs.newPids[k];
+        if (k == 20 && refs.newPids.size() > 25) { console.info("  … 새 파트 모두 " + std::to_string(refs.newPids.size()) + " 개(" + std::to_string(refs.newPids.front()) + " ~ " + std::to_string(refs.newPids.back()) + ") — 나머지는 보고서의 new_parts"); break; }
+        console.info("  새 파트 " + std::to_string(p) + (pl.shift[fragment::kPart] ? " (조각의 " + std::to_string(p - pl.shift[fragment::kPart]) + ")" : "") + "  " + newNames[p]);
+    }
     for (int k = 0; k < fragment::kCats; ++k) {
         const Span& s = span[static_cast<size_t>(k)];
         const int add = pl.shift[static_cast<size_t>(k)];
-        if (s.n && add) console.info(std::string("  번호 ") + fragment::catLabel(k) + " " + std::to_string(s.lo) + " ~ " + std::to_string(s.hi) + " → " + std::to_string(s.lo + add) + " ~ " + std::to_string(s.hi + add) + " (덱의 번호 · 번호 범위와 겹쳐 밀었다)");
+        if (s.n && add) console.info(std::string("  번호 ") + fragment::catLabel(k) + " " + std::to_string(s.lo) + " ~ " + std::to_string(s.hi) + " → " + std::to_string(into[static_cast<size_t>(k)].lo) + " ~ " + std::to_string(into[static_cast<size_t>(k)].hi) + " (덱의 번호 · 번호 범위와 겹쳐 밀었다)");
     }
     for (const auto& w : warnings) console.warning(w);
     console.success("Output: " + outPath);

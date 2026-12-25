@@ -253,7 +253,7 @@ bool allowedKeyword(const std::string& kw, std::string& why) {
     if (kw == "*CONSTRAINED_RIGID_BODIES" || starts(kw, "*CONTACT_") || kw == "*DEFINE_BOX") return true;
     // (2026-10-17) 파트 감쇠(Card 1 칸 1 = PID) · 초기응력(카드 세트마다 Card 1 칸 1 = EID) — 칸 자리는 정본 `IdRefs`.
     //   `_SET` 은 블록의 세트 번호를 가리켜 그대로 둔다(그 `*SET_PART`·`*SET_SOLID` 가 위에서 옮겨진다).
-    for (const char* p : {"*DAMPING_PART_MASS", "*DAMPING_PART_STIFFNESS", "*INITIAL_STRESS_SOLID", "*INITIAL_STRESS_SHELL"})
+    for (const char* p : {"*DAMPING_PART_MASS", "*DAMPING_PART_STIFFNESS", "*INITIAL_STRESS_SOLID", "*INITIAL_STRESS_SHELL", "*INITIAL_STRESS_TSHELL"})
         if (kw == p || kw == std::string(p) + "_SET") return true;
     // (2026-12-11 · 사용자 결정 K5 (가)) 요소 죽임 — 맨 · `_TITLE` 은 Card 1 칸 1 = EID(정본 `IdRefs` 가 옮긴다 · 제목 뒤 줄이 둘 이상이면 정본이
     //   단정하지 않아 아래에서 거절한다) · `_SET` 은 블록의 세트 번호다. 나머지 칸(TIME · BOXID · INOUT · IDGRP · CID · PERCENT)에 메시 번호가

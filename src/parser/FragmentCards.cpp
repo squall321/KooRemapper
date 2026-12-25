@@ -207,7 +207,7 @@ std::string refusal(const std::string& kw) {
     static const std::set<std::string> known = {
         "*NODE", "*PART", "*SECTION_SOLID", "*SECTION_SHELL", "*HOURGLASS", "*DEFINE_CURVE", "*DEFINE_FUNCTION",
         "*SET_PART", "*SET_PART_LIST", "*SET_NODE", "*SET_NODE_LIST", "*SET_SEGMENT", "*SET_SHELL", "*SET_SHELL_LIST", "*SET_SOLID", "*SET_SOLID_LIST",
-        "*INITIAL_STRESS_SOLID", "*INITIAL_STRESS_SHELL", "*INITIAL_FOAM_REFERENCE_GEOMETRY", "*INITIAL_FOAM_REFERENCE_GEOMETRY_RAMP"};
+        "*INITIAL_STRESS_SOLID", "*INITIAL_STRESS_SHELL", "*INITIAL_STRESS_TSHELL", "*INITIAL_FOAM_REFERENCE_GEOMETRY", "*INITIAL_FOAM_REFERENCE_GEOMETRY_RAMP"};
     const std::string k = untitled(kw);
     if (skipped(kw) || known.count(k) || elementKeyword(kw) || contactKeyword(kw)) return {};
     if (k == "*PART_COMPOSITE" || k == "*PART_COMPOSITE_LONG" || k == "*PART_COMPOSITE_CONTACT" || k == "*PART_COMPOSITE_LONG_CONTACT" || k == "*PART_COMPOSITE_CONTACT_LONG" ||
@@ -473,17 +473,20 @@ struct Fragment::Reader {
         b->rows[at + 2].schema = &schemaOf(s);
         return true;
     }
-    bool stress(bool shell) {
-        b->noUnits = "초기 응력은 단위를 바꾸지 않는다";
+    // 두께 셸(Vol_I 28-112)은 셸과 같은 차례인데 칸이 다섯뿐이다 — NTENSR · 열 이력이 없고 LARGE 가 다섯째 칸이다
+    bool stress(const std::string& k) {
+        const bool thick = k == "*INITIAL_STRESS_TSHELL", shell = thick || k == "*INITIAL_STRESS_SHELL";
         while (more()) {
             if (!take("S@E S. S. S. S. S. S. S.")) return false;
             for (size_t k = 1; k < 8; ++k) { int v = 0; if (!f[k].empty() && (!cards::flagInt(f[k], v) || v < 0)) return here("카드 1 의 칸을 읽지 못했다(" + f[k] + ")"); }
-            const int np = shell ? integer(1) * integer(2) : integer(1), nh = integer(shell ? 3 : 2), large = integer(shell ? 5 : 3);
+            if (thick && (integer(5) != 0 || integer(6) != 0 || integer(7) != 0)) return here("두께 셸의 초기 응력은 카드 1 이 다섯 칸이다(EID NPLANE NTHICK NHISV LARGE) — 여섯째 칸부터 값이 있다");
+            const int np = shell ? integer(1) * integer(2) : integer(1), nh = integer(shell ? 3 : 2), large = integer(thick ? 4 : shell ? 5 : 3);
             const int thermal = integer(6) * ceilDiv(integer(7), 5);
             if (np <= 0 || large > 1) return here("적분점 수나 LARGE 칸을 읽지 못했다");
-            if (shell && integer(4) > 0) return here("NTENSR 이 있는 초기 응력은 받지 않는다");
+            if (shell && !thick && integer(4) > 0) return here("NTENSR 이 있는 초기 응력은 받지 않는다");
             if (large == 0 && ((!shell && nh > 0) || thermal > 0)) return here("이력 변수가 있으면 LARGE = 1 이어야 한다");
             if (nh > 0) b->noTurn = "초기 응력에 이력 변수가 있다 — 그 뜻을 몰라 돌릴 수 없다";
+            if (nh > 0 || thermal > 0) b->noUnits = "초기 응력에 이력 변수가 있다 — 그 뜻을 모른다";
             for (int i = 0; i < np; ++i) {
                 bool ok = true;
                 if (large == 0 && shell) {
@@ -604,7 +607,7 @@ bool Fragment::read(const std::vector<File>& files, std::string& why) {
         else if (k.rfind("*SET_S", 0) == 0) ok = r.list("S@E S@E S@E S@E S@E S@E S@E S@E", titled);
         else if (k == "*DEFINE_CURVE") ok = r.curve(titled);
         else if (k == "*DEFINE_FUNCTION") ok = titled ? r.here("_TITLE 이 붙은 *DEFINE_FUNCTION 은 없다") : r.function();
-        else if (k.rfind("*INITIAL_STRESS_", 0) == 0) ok = r.stress(k == "*INITIAL_STRESS_SHELL");
+        else if (k.rfind("*INITIAL_STRESS_", 0) == 0) ok = r.stress(k);
         else if (k.rfind("*INITIAL_FOAM", 0) == 0) {
             if (k.find("_RAMP") != std::string::npos) ok = r.take("S.");
             const Schema& s = schemaOf("I@N RP RP RP");
@@ -697,9 +700,9 @@ bool Fragment::place(const Placement& p, int deckFw, std::vector<std::string>& o
                 std::string& s = work[wi].f[k];
                 if (c.cat >= 0) {
                     int v = 0;
-                    const int add = p.shift[static_cast<size_t>(c.cat)];
-                    if (add == 0 || s.empty() || !cards::flagInt(s, v) || v == 0) continue;
-                    const long long to = v > 0 ? static_cast<long long>(v) + add : static_cast<long long>(v) - add;
+                    if (s.empty() || !cards::flagInt(s, v) || v == 0) continue;
+                    const long long to = v > 0 ? p.id(c.cat, v) : -p.id(c.cat, -v);
+                    if (to == v) continue;
                     s = std::to_string(to);
                     work[wi].dirty = true;
                     if (std::llabs(to) > INT_MAX || static_cast<int>(s.size()) > widthOf(c.w, fw)) {
@@ -737,10 +740,11 @@ bool Fragment::place(const Placement& p, int deckFw, std::vector<std::string>& o
                     double rt[3][3], m[3][3];
                     for (size_t i = 0; i < 3; ++i) for (size_t j = 0; j < 3; ++j) { rt[i][j] = 0; for (size_t n = 0; n < 3; ++n) rt[i][j] += p.R[i * 3 + n] * t[n][j]; }
                     for (size_t i = 0; i < 3; ++i) for (size_t j = 0; j < 3; ++j) { m[i][j] = 0; for (size_t n = 0; n < 3; ++n) m[i][j] += rt[i][n] * p.R[j * 3 + n]; }
+                    changed = p.turn || factor('p') != 1.0;
                     double mag = 0;
                     for (double v : x) mag += std::fabs(v);
                     const double z[6] = {m[0][0], m[1][1], m[2][2], m[0][1], m[1][2], m[0][2]};
-                    for (size_t g = 0; g < 6; ++g) y[g] = std::fabs(z[g]) < 1e-13 * mag ? 0.0 : z[g];
+                    for (size_t g = 0; g < 6; ++g) y[g] = std::fabs(z[g]) < 1e-13 * mag ? 0.0 : z[g] * factor('p');
                 }
                 for (size_t g = 0; changed && g < open.size(); ++g) {
                     Work& d = work[open[g].first];

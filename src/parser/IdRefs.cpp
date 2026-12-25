@@ -69,7 +69,7 @@ const char* const kElemDeath[] = {"*DEFINE_ELEMENT_DEATH_SOLID", "*DEFINE_ELEMEN
                                   "*DEFINE_ELEMENT_DEATH_BEAM", "*DEFINE_ELEMENT_DEATH_THICK_SHELL"};
 // PID·EID 를 가리키지만 칸 뜻을 여기서 단정하지 않는 갈래(`ModelAssembler::scanDeadReferences` 의 스칼라 PID 표 ·
 // EID 축과 같은 이름들) — 세어만 둔다.
-// (2026-10-17 — 파트 감쇠 `*DAMPING_PART_MASS`·`_STIFFNESS` 와 초기응력 `*INITIAL_STRESS_SOLID`·`_SHELL` 은 아래에서 읽는다)
+// (2026-10-17 — 파트 감쇠 `*DAMPING_PART_MASS`·`_STIFFNESS` 와 초기응력 `*INITIAL_STRESS_SOLID`·`_SHELL`·`_TSHELL` 은 아래에서 읽는다)
 const char* const kCounted[] = {
     "*PART_MOVE", "*BOUNDARY_PRESCRIBED_MOTION_RIGID",
     "*INITIAL_VELOCITY_GENERATION", "*MAT_ADD_THERMAL_EXPANSION", "*DEFORMABLE_TO_RIGID",
@@ -211,11 +211,12 @@ Scan find(const std::vector<std::string>& L, int deckFw, const std::function<boo
         //            LARGE 1: 1 + NINT×(2 + ⌈(NHISV−3)/5⌉) + NTHINT×⌈NTHHSV/5⌉
         //     SHELL  LARGE 0: 1 + NPLANE×NTHICK×(1 + ⌈NHISV/8⌉ + ⌈NTENSR/6⌉)
         //            LARGE 1: 1 + NPLANE×NTHICK×(2 + ⌈NHISV/5⌉ + 2⌈NTENSR/6⌉) + NTHINT×⌈NTHHSV/5⌉
+        //     TSHELL 은 셸에서 NTENSR · 열 이력을 뺀 것이고 LARGE 가 다섯째 칸이다(Vol_I 28-112)
         //   칸이 그 꼴이 아니거나(정수 아님 · 음수 · LARGE 가 0·1 이 아님) 세트를 다 걸었는데 줄이 남거나 모자라면
         //   그 블록은 **단정하지 않는다**(EID 를 엉뚱한 줄에서 읽느니 세어 둔다). `_NURBS_PATCH` 등 다른 꼬리도 같다.
-        if (starts(kw, "*INITIAL_STRESS_SOLID") || starts(kw, "*INITIAL_STRESS_SHELL")) {
-            const bool solid = starts(kw, "*INITIAL_STRESS_SOLID");
-            const std::string base = solid ? "*INITIAL_STRESS_SOLID" : "*INITIAL_STRESS_SHELL";
+        if (starts(kw, "*INITIAL_STRESS_SOLID") || starts(kw, "*INITIAL_STRESS_SHELL") || starts(kw, "*INITIAL_STRESS_TSHELL")) {
+            const bool solid = starts(kw, "*INITIAL_STRESS_SOLID"), thick = starts(kw, "*INITIAL_STRESS_TSHELL");
+            const std::string base = solid ? "*INITIAL_STRESS_SOLID" : thick ? "*INITIAL_STRESS_TSHELL" : "*INITIAL_STRESS_SHELL";
             const bool set = (kw == base + "_SET");
             if (kw != base && !set) { w.skipped(kw); continue; }
             std::vector<size_t> card1;
@@ -235,8 +236,8 @@ Scan find(const std::vector<std::string>& L, int deckFw, const std::function<boo
                                    : static_cast<long long>(nint) * (2 + ceilDiv(nhisv - 3, 5)) +
                                      static_cast<long long>(nthint) * ceilDiv(nthhsv, 5);
                 } else {
-                    const int np = f[1], nt = f[2], nhisv = f[3], ntensr = f[4], large = f[5], nthint = f[6], nthhsv = f[7];
-                    if (np <= 0 || nt <= 0 || (large != 0 && large != 1) || (large == 0 && nthint != 0)) { ok = false; break; }
+                    const int np = f[1], nt = f[2], nhisv = f[3], ntensr = thick ? 0 : f[4], large = f[thick ? 4 : 5], nthint = f[6], nthhsv = f[7];
+                    if (np <= 0 || nt <= 0 || (thick && (f[5] != 0 || nthint != 0 || nthhsv != 0)) || (large != 0 && large != 1) || (large == 0 && nthint != 0)) { ok = false; break; }
                     const long long ip = static_cast<long long>(np) * nt;
                     n = large == 0 ? ip * (1 + ceilDiv(nhisv, 8) + ceilDiv(ntensr, 6))
                                    : ip * (2 + ceilDiv(nhisv, 5) + 2 * ceilDiv(ntensr, 6)) +
@@ -263,7 +264,7 @@ bool mayReference(const std::string& kw) {
         "*SET_PART", "*SET_SOLID", "*SET_SHELL", "*SET_BEAM", "*SET_TSHELL",
         "*DATABASE_HISTORY_SOLID", "*DATABASE_HISTORY_SHELL", "*DATABASE_HISTORY_BEAM", "*DATABASE_HISTORY_TSHELL",
         "*CONTACT_", "*CONSTRAINED_RIGID_BODIES", "*ELEMENT_MASS",
-        "*DAMPING_PART_MASS", "*DAMPING_PART_STIFFNESS", "*INITIAL_STRESS_SOLID", "*INITIAL_STRESS_SHELL",
+        "*DAMPING_PART_MASS", "*DAMPING_PART_STIFFNESS", "*INITIAL_STRESS_SOLID", "*INITIAL_STRESS_SHELL", "*INITIAL_STRESS_TSHELL",
         "*DEFINE_ELEMENT_DEATH",
     };
     for (const char* f : kFam)
@@ -275,7 +276,8 @@ bool mayReference(const std::string& kw) {
 
 ElemFamily elemFamily(const std::string& kw) {
     // 두께 셸을 셸보다 먼저(`*SET_TSHELL` · `*DATABASE_HISTORY_TSHELL`)
-    if (starts(kw, "*SET_TSHELL") || starts(kw, "*DATABASE_HISTORY_TSHELL") || starts(kw, "*DEFINE_ELEMENT_DEATH_THICK_SHELL"))
+    if (starts(kw, "*SET_TSHELL") || starts(kw, "*DATABASE_HISTORY_TSHELL") || starts(kw, "*DEFINE_ELEMENT_DEATH_THICK_SHELL") ||
+        starts(kw, "*INITIAL_STRESS_TSHELL"))
         return ElemFamily::TShell;
     if (starts(kw, "*SET_SOLID") || starts(kw, "*DATABASE_HISTORY_SOLID") || starts(kw, "*INITIAL_STRESS_SOLID") ||
         starts(kw, "*INITIAL_STRAIN_SOLID") || starts(kw, "*DEFINE_ELEMENT_DEATH_SOLID"))
