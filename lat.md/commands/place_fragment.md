@@ -16,7 +16,7 @@ Takes a deck fragment a part app exported (ThermalForge, MagneticsForge, Package
 1. Read the deck with its include closure and the fragment (one file, or two through `fragment_extra`).
 2. Refuse any fragment card outside the closed list, by name.
 3. Vacate the target: elements, `*PART`, nodes nobody else uses. Nodes shared with a neighbour stay and are reported.
-4. Per id category, keep the fragment's numbers when none collides, else shift the whole category above the deck's largest. [RangeSets.cpp](../../src/parser/RangeSets.cpp) lists the deck's id-range sets; new ids stay out of a range that holds no vacated id.
+4. Per id category, keep the fragment's numbers when none collides, else shift the whole category above the deck's largest. [RangeSets.cpp](../../src/parser/RangeSets.cpp) lists the deck's id-range sets; new ids stay out of a range that holds no vacated id. Node, element and (on first placement) part ids a card names without a definition are avoided too: the card would otherwise catch the new fragment.
 5. Units (both keys or neither), rotation about the fragment origin, then `at` or `align`.
 6. `ModelAssembler::processPlacedReferences` moves part references to the new PIDs; what cannot be moved follows `pid_refs`.
 7. Run the reference checks `info` uses on input and result; new findings stop the run.
@@ -50,4 +50,8 @@ With `pid_refs: strict` an unmovable reference means nothing is written (rc 1). 
 - `*PART_COMPOSITE_TSHELL` layer thicknesses are scaled to the element, so box and mass come from the element.
 - A structural `*MAT` whose fields are unknown is renumbered only; it stops the run when it would have to turn, change units, follow a shifted curve, or move an AOPT 1/4 reference point.
 - An unread include (missing file, `*INCLUDE_TRANSFORM`) stops the run: its ids could collide and its references to the vacated part stay unseen.
+- An undefined id is skipped only on collision (`Used::spot`). It must not raise the category maximum: a stray 99999999 would push every new id out of an I8 field.
+- `&name` ids are resolved through `wholeParams`. An expression or a name with differing definitions has no known value, so its line is listed as `maybe`, not guessed.
+- An include with its own `*KEYWORD` is read at its own width; otherwise it inherits the main deck's.
+- The manual's card tables leave a blank cell as a line holding one space. Text extraction that drops it shifts every later cell by one; check cell positions against the default row.
 - `*PART_MOVE` has an I8 first field followed by three E16 fields, unlike the other 10-column cards.
