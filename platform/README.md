@@ -26,6 +26,7 @@ DB는 **Apptainer + PostgreSQL**(로컬). 자세한 설계는 상위 [`KOOREMAPP
 | 덱 올리기 | 파일 칸에 끌어 놓기 | `POST /sessions` → `POST /sessions/{id}/files`(한 요청에 여러 파일) | `create_session` · `upload_kfile`(작은 덱) · `deck_upload_instructions`(큰 덱은 REST 명령) |
 | 고친 덱을 돌려주기 | 원본 세션의 「돌려받은 덱 올리기」 | `POST /sessions` 의 `derived_from {session_id, app, item …}` | `create_session` 의 `derived_from` |
 | 원본과 견주기 | 세션의 「덱 비교」 | `POST /deck-compare` | `compare_decks` |
+| 부품 앱의 조각을 덱에 넣기 | 세션의 「오퍼레이션 실행」 → `place_fragment` | `POST /sessions/{id}/jobs`(operation `place_fragment`) | `run_operation`(`place_fragment`) |
 | 오퍼레이션 돌리기 | 세션의 「오퍼레이션 실행」 | `POST /sessions/{id}/jobs` · `GET /jobs/{id}` | `run_operation` · `get_job` |
 | 덱 모양 · 단면 | 3D 뷰어 · 단면 비교 | `GET …/files/{id}/surface-mesh` · `POST /section-compare` | `mesh_surface_figure` · `mesh_section_figure` |
 | 다른 솔버로 내보내기 | 오퍼레이션 `export_solver` | `POST /sessions/{id}/export_solver` | `export_solver` |
@@ -52,6 +53,21 @@ DB는 **Apptainer + PostgreSQL**(로컬). 자세한 설계는 상위 [`KOOREMAPP
    주 덱의 이름은 원본과 같게 둔다. 참고용 덱(펼친 형상 등)까지 올려 주 덱 후보가 여럿이 되면, 견줄 때 원본과 이름이 같은 덱을 고른다.
 5. `POST /deck-compare` 에 `{"b": {"session_id": "<새 세션>"}}` 만 보내면 원본과 견준다. `verdict` 가 broken 이면 덱이 온전하지 않다(못 찾은 파일 · 없는 절점 · 겹친 번호 …).
    check 면 `checks[]` 의 줄마다 의도한 변경인지 본다. 바꿔 넣은 자리의 질량은 `replaced.mass`, PID 를 그대로 쓴 파트의 변화는 `parts.changed` 에 있다.
+
+덱 전체가 아니라 **부품 조각**만 내는 앱(방열 · 코일 · 패키지 · 회로 기판)은 번호와 자리를 직접 맞추지 않아도 된다. `*INCLUDE_TRANSFORM` 으로 부르라고 안내하지
+않는다 — 그 카드를 펼치는 도구가 없고, 그 카드가 든 덱을 받지 않는 앱이 있다. 조각을 폰 덱과 같은 세션에 올리고 `place_fragment` 를 돌리면 산출 덱 하나에
+모두 들어 있다.
+
+```json
+POST /sessions/{id}/jobs
+{"operation": "place_fragment",
+ "args": {"model": "phone.k", "output": "phone_vc", "fragment": "vc_part.k", "target_pids": [40], "align": "bottom"}}
+```
+
+- 자리는 `align`(비운 파트에 맞춤 — bottom · center · top)이나 `at`(조각 원점이 갈 좌표) 가운데 하나다. 방향이 다르면 `axis` · `angle`.
+- 단위가 다르면 `fragment_units` · `deck_units` 를 함께 적는다. 적지 않았는데 밀도가 250배 넘게 다르면 멈춘다.
+- 조각이 두 파일이면(보드의 휨 `pcb_warpage.k`) 둘째는 `fragment_extra` 다.
+- 비운 파트를 가리키던 접촉 · 파트 세트 · 초기 속도는 새 파트로 옮긴다. 옮길 수 없는 자리가 있으면 덱을 쓰지 않고 그 목록을 말한다.
 
 ## 1) 바이너리 공급 (빌드 연동)
 
