@@ -37,7 +37,7 @@ const Row kRows[] = {
     {"*BOUNDARY_NON_REFLECTING", 0, 0, 's', 1}, {"*BOUNDARY_PRESCRIBED_MOTION_SET_BOX", 0, 0, 'n', 2}, {"*BOUNDARY_PRESCRIBED_MOTION_SET_BOX", 0, 3, 'f', 2}, {"*BOUNDARY_PRESCRIBED_MOTION_SET_BOX", 1, 2, 'f', 2},
     {"*BOUNDARY_PRESCRIBED_MOTION_SET_SEGMENT", 0, 0, 's', 1},
     {"*INITIAL_TEMPERATURE_SET", 0, 0, 'n', 1}, {"*INITIAL_AXIAL_FORCE_BEAM", 0, 0, 'x', 1}, {"*INITIAL_CONTACT_WEAR", 0, 0, 'K', 1},
-    {"*INITIAL_STRESS_DEPTH_SET", 0, 0, 'p', 1}, {"*INITIAL_STRESS_DEPTH*", 0, 4, 'f', 1}, {"*INITIAL_STRESS_DEPTH*", 0, 6, 'f', 1}, {"*INITIAL_STRESS_SECTION", 0, 3, 'p', 1},
+    {"*INITIAL_STRESS_DEPTH_SET", 0, 0, 'p', 1}, {"*INITIAL_STRESS_DEPTH*", 0, 4, 'f', 1}, {"*INITIAL_STRESS_DEPTH*", 0, 5, 'f', 1}, {"*INITIAL_STRESS_DEPTH*", 0, 6, 'f', 1}, {"*INITIAL_STRESS_SECTION", 0, 3, 'p', 1},
     {"*LOAD_THERMAL_VARIABLE", 0, 0, 'n', 2}, {"*LOAD_THERMAL_VARIABLE", 0, 1, 'n', 2}, {"*LOAD_THERMAL_VARIABLE", 1, 2, 'f', 2}, {"*LOAD_THERMAL_VARIABLE", 1, 5, 'f', 2},
     {"*LOAD_THERMAL_VARIABLE", 1, 6, 'f', 2}, {"*LOAD_THERMAL_VARIABLE", 1, 7, 'f', 2},
     {"*LOAD_THERMAL_CONSTANT", 0, 0, 'n', 2}, {"*LOAD_THERMAL_CONSTANT", 0, 1, 'n', 2},
@@ -64,9 +64,9 @@ const Row kRows[] = {
     {"*DAMPING_RELATIVE", 0, 3, 'p', 1}, {"*DAMPING_RELATIVE", 0, 5, 'f', 1}, {"*DAMPING_STRUCTURAL", 0, 1, 'f', 1}, {"*DAMPING_PART_MASS_SET", 0, 0, 'p', 0}, {"*DAMPING_PART_STRUCTURAL_SET", 0, 0, 'p', 1},
     {"*CONSTRAINED_SHELL_TO_SOLID", 0, 1, 'n', 1}, {"*CONSTRAINED_LAGRANGE_IN_SOLID*", 0, 0, 'L', 0}, {"*CONSTRAINED_LAGRANGE_IN_SOLID*", 0, 1, 'L', 0},
     {"*DEFORMABLE_TO_RIGID", 0, 0, 'D', 1}, {"*PART_DUPLICATE*", 0, 1, 'X', 1}, {"*PART_ANNEAL_SET", 0, 0, 'p', 1}, {"*PART_MODES", 0, 3, 'n', 0}, {"*SECTION_SHELL", 1, 7, 'n', 0},
-    {"*NODE_MERGE_SET", 0, 0, 'n', 1}, {"*NODE_THICKNESS_SET*", 0, 0, 'n', 1}, {"*NODE_THICKNESS_SET*", 0, 2, 'n', 1}, {"*ELEMENT_BLANKING", 0, 0, 'p', 1}, {"*ELEMENT_MASS_PART*", 0, 3, 'f', 1},
+    {"*NODE_MERGE_SET", 0, 0, 'n', 1}, {"*NODE_THICKNESS_SET*", 0, 0, 'n', 1}, {"*NODE_THICKNESS_SET*", 0, 2, 'n', 1}, {"*ELEMENT_BLANKING", 0, 0, 'p', 1},
     {"*ELEMENT_SEATBELT_RETRACTOR", 1, 2, 'f', 2}, {"*ELEMENT_SEATBELT_RETRACTOR", 1, 3, 'f', 2}, {"*ELEMENT_SEATBELT_RETRACTOR", 1, 5, 'f', 2}, {"*ELEMENT_SEATBELT_PRETENSIONER", 1, 2, 'f', 2},
-    {"*ELEMENT_SEATBELT_SLIPRING", 1, 1, 'f', 0}, {"*ELEMENT_SEATBELT_SLIPRING", 1, 4, 'f', 0}, {"*ELEMENT_SEATBELT_SLIPRING", 1, 5, 'f', 0},
+    {"*ELEMENT_SEATBELT_SLIPRING", 1, 1, 'f', 0}, {"*ELEMENT_SEATBELT_SLIPRING", 1, 5, 'f', 0}, {"*ELEMENT_SEATBELT_SLIPRING", 1, 6, 'f', 0},
     {"*CONTROL_ACCURACY", 0, 2, 'p', 0}, {"*CONTROL_ADAPTIVE", 0, 6, 'f', 0}, {"*CONTROL_ADAPTIVE", 1, 2, '-', 0}, {"*CONTROL_ADAPTIVE", 2, 7, 'f', 0}, {"*CONTROL_CHECK_SHELL", 0, 0, 'p', 1},
     {"*CONTROL_COARSEN", 0, 3, 'p', 0}, {"*CONTROL_CONTACT", 4, 0, '+', 0}, {"*CONTROL_DYNAMIC_RELAXATION", 1, 0, 'r', 0}, {"*CONTROL_DYNAMIC_RELAXATION", 2, 0, 'r', 0},
     {"*CONTROL_IMPLICIT_AUTO*", 0, 0, '-', 0}, {"*CONTROL_IMPLICIT_AUTO*", 0, 4, '-', 0}, {"*CONTROL_IMPLICIT_BUCKLE", 0, 0, '-', 0}, {"*CONTROL_IMPLICIT_DYNAMICS*", 0, 0, '-', 0},
@@ -80,6 +80,9 @@ const Row kRows[] = {
     {"*CONTROL_TERMINATION", 0, 4, '-', 0}, {"*CONTROL_THERMAL_SOLVER", 0, 4, '-', 0}, {"*CONTROL_THERMAL_TIMESTEP", 0, 3, '-', 0}, {"*CONTROL_THERMAL_TIMESTEP", 0, 4, '-', 0},
     {"*CONTROL_THERMAL_TIMESTEP", 0, 7, 'f', 0}, {"*CONTROL_TIMESTEP", 0, 1, '-', 0}, {"*CONTROL_TIMESTEP", 0, 5, 'f', 0}, {"*CONTROL_TIMESTEP", 1, 1, 'f', 0}, {"*CONTROL_TIMESTEP", 1, 2, '=', 0},
     {"*RIGIDWALL_FORCE_TRANSDUCER", -1, 0, 'n', 0},
+    {"*RIGIDWALL_PLANAR", 0, 0, 'n', 2}, {"*RIGIDWALL_PLANAR", 0, 1, 'n', 2},
+    {"*MAT_ELASTIC", 0, 2, '-', 0}, {"*MAT_001", 0, 2, '-', 0}, {"*MAT_VISCOELASTIC", 0, 2, '-', 0}, {"*MAT_VISCOELASTIC", 0, 3, '-', 0}, {"*MAT_VISCOELASTIC", 0, 4, '-', 0}, {"*MAT_VISCOELASTIC", 0, 5, '-', 0},
+    {"*MAT_006", 0, 2, '-', 0}, {"*MAT_006", 0, 3, '-', 0}, {"*MAT_006", 0, 4, '-', 0}, {"*MAT_006", 0, 5, '-', 0},
     {"*MAT_THERMAL_*", 0, 2, 'F', 0}, {"*MAT_THERMAL_ISOTROPIC_TD_LC", 1, 0, 'F', 0}, {"*MAT_THERMAL_ISOTROPIC_TD_LC", 1, 1, 'F', 0}, {"*MAT_THERMAL_ORTHOTROPIC_TD_LC", 1, 0, 'F', 0},
     {"*MAT_THERMAL_ORTHOTROPIC_TD_LC", 1, 1, 'F', 0}, {"*MAT_THERMAL_ORTHOTROPIC_TD_LC", 1, 2, 'F', 0}, {"*MAT_THERMAL_ORTHOTROPIC_TD_LC", 1, 3, 'F', 0},
     {"*MAT_024", 1, 2, 'F', 0}, {"*MAT_024", 1, 3, 'F', 0}, {"*MAT_057", 0, 3, 'F', 0}, {"*MAT_LOW_DENSITY_FOAM", 0, 3, 'F', 0}, {"*MAT_063", 0, 4, 'F', 0}, {"*MAT_CRUSHABLE_FOAM", 0, 4, 'F', 0},
@@ -130,7 +133,7 @@ char setKind(const std::string& word) {
     static const std::pair<const char*, char> k[] = {{"NODE", 'n'}, {"PART", 'p'}, {"SEGMENT", 's'}, {"SHELL", 'e'}, {"SOLID", 'h'}, {"TSHELL", 't'}};
     const std::string w = word.substr(0, word.find('_'));
     for (const auto& x : k) if (w == x.first) return x.second;
-    return 'x';
+    return w.rfind("SLD", 0) == 0 ? 'h' : w.rfind("TSH", 0) == 0 ? 't' : 'x';   // SET_SLDIO · SET_SLDF1 … · SET_TSHIO
 }
 int cellWidth(const std::vector<std::string>& L, size_t kwLine, int fw) { return keywordFieldWidth(L[kwLine], fw) >= 20 ? 20 : 10; }
 int whole(const std::vector<std::string>& f, size_t k) { int v = 0; return k < f.size() && cards::flagInt(f[k], v) ? v : 0; }
@@ -274,6 +277,17 @@ void references(const std::vector<std::string>& L, int fw, const std::function<v
             if (seen.empty()) say(kind, whole(cells(0), 0), b.data[0]);
             continue;
         }
+        if (kw.rfind("*ELEMENT_MASS_", 0) == 0) {         // 요소 카드의 폭이다 — 번호는 정수 칸(8), 질량은 실수 칸(16)
+            const size_t i = static_cast<size_t>(keywordFieldWidth(L[b.kwLine], fw)), r = static_cast<size_t>(realFieldWidth(static_cast<int>(i)));
+            for (size_t li : b.data) {
+                const auto comma = L[li].find(',') != std::string::npos ? cardcut::cut(L[li], w).f : std::vector<std::string>();
+                auto cell = [&](size_t at, size_t q) { return comma.empty() ? whole({at < L[li].size() ? deckscan::trim(L[li].substr(at, i)) : std::string()}, 0) : whole(comma, q); };
+                if (kw == "*ELEMENT_MASS_NODE_SET") say('n', cell(i, 1), li);
+                if (kw.rfind("*ELEMENT_MASS_PART", 0) == 0) say('f', cell(i + 2 * r, 3), li);
+                if (kw == "*ELEMENT_MASS_PART_SET") say('p', cell(0, 0), li);
+            }
+            continue;
+        }
         if (kw == "*PART_MOVE") {                         // PID(8) XMOV YMOV ZMOV(16) CID IFSET(8) — IFSET 1 이면 PID 가 파트 세트다
             for (size_t li : b.data) {
                 std::vector<std::string> f;
@@ -357,7 +371,12 @@ void references(const std::vector<std::string>& L, int fw, const std::function<v
                     else line(k + static_cast<size_t>(r->row));
                     continue;
                 }
-                if (nodal && b.kw != "*CONSTRAINED_NODAL_RIGID_BODY") { line(k + (withId ? 1 : 0)); continue; }   // 옵션이 붙으면 줄 수가 달라 첫 정의만 본다
+                if (nodal && b.kw != "*CONSTRAINED_NODAL_RIGID_BODY") {   // 옵션이 붙으면 줄 수가 달라 첫 정의만 본다 — 쌓은 나머지는 모르는 줄로 말한다
+                    k += withId ? 1 : 0;
+                    line(k);
+                    if (text.size() > k + 1 + (kw.find("_SPC") != std::string::npos ? 1 : 0) + (kw.find("_OVERRIDE") != std::string::npos ? 1 : 0) + (kw.find("_INERTIA") != std::string::npos ? 4 : 0)) known = false;
+                    continue;
+                }
                 while (k < text.size()) {
                     if (withId) ++k;                      // 벌마다 번호 줄이 앞선다
                     line(k + static_cast<size_t>(std::max(0, r->row)));

@@ -429,6 +429,8 @@ public:
         std::vector<PidRefFinding> extra;                      // 부르는 쪽이 찾은 못 옮긴 자리(이웃과 나눠 쓰는 절점)
         const include_closure::Closure* closure = nullptr;
     };
+    // pids 를 파트 번호 칸에 적은 자리(접촉 · 세트 · 하중 · 구속 …) — 칸 뜻을 모르는 자리는 뺀다. skip 은 보지 않을 줄(0-기반)
+    static std::vector<PidRefFinding> partCells(const std::vector<std::string>& lines, const std::set<int>& pids, const std::set<size_t>& skip = {});
     bool processPlacedReferences(std::vector<std::string>& lines, const PlacedRefs& r, const std::string& policy,
                                  std::vector<std::string>& addedBlocks, std::string& headerBlock, std::vector<std::string>& consoleLines);
 

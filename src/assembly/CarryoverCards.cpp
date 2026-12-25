@@ -284,7 +284,7 @@ bool cardRefs(const std::vector<std::string>& L, const cardcut::Block& b, int de
             const Fields f = row(k);
             ref(f, 3, By::PartSet, true);
             long long more = 0;
-            num(f, 6, more);
+            num(f, 7, more);                             // CDAMP FLOW FHIGH PSID (빈 칸) PIDREL IFLG ICARD2
             k += more == 1 && has(kw, "_DEFORM") ? 2 : 1;
         }
     } else if (kw == "*DAMPING_RELATIVE") {

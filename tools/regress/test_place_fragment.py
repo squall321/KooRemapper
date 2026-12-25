@@ -1070,13 +1070,98 @@ def part_n():
     check("손대지 않았으면 아무 말도 하지 않는다", rc == 0 and "[WARN]" not in log, log)
 
 
+def part_o():
+    print("── O. 정의 없이 적힌 번호 · 매개변수 · 인클루드의 폭")
+    bare = deck(contact=False)
+    pids = lambda rep: {p["title"]: p["pid"] for p in rep["new_parts"]}
+    warned = lambda log, *w: any("[WARN]" in l and all(x in l for x in w) for l in log.splitlines())
+    amp = lambda t="amp", i=7: ["*DEFINE_CURVE_TITLE", t, c10(i), "%20s%20s" % (0, 0), "%20s%20s" % (1, 1)]
+    w20 = lambda *v: "".join("%20s" % x for x in v)
+
+    # 1. 덱이 정의 없이 적은 번호 — 처음 넣을 때 새 조각이 그 번호를 갖지 않는다
+    free = run({"phone.k": bare, "part.k": titled(["die", "mold"])})[2]
+    first = {"n": min(n for n in free.nodes if n > 108), "e": min(e for k, e in free.elems if e > 101)}
+    plain = {"세트": ["*SET_PART_LIST", c10(700), c10(1, 41)], "초기 속도": ["*INITIAL_VELOCITY_GENERATION", c10(41, 2, 0, 0, 0, -1.0), c10(0, 0, 0)], "감쇠": ["*DAMPING_PART_STIFFNESS", c10(41, 0.1)],
+             "접촉": ["*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE", c10(1, 41, 3, 3), c10(0.1), c10(1.0, 1.0)], "규정 운동": ["*BOUNDARY_PRESCRIBED_MOTION_RIGID", c10(41, 3, 2, 9, 1.0)]}
+    took = []
+    for k, v in plain.items():
+        rc, log, o, rep, d = run({"phone.k": bare[:-1] + v + ["*END"], "part.k": titled(["die", "mold"])})
+        if rc != 0 or 41 in pids(rep).values():
+            took.append((k, rc, log[-200:]))
+    check("정의 없이 적힌 파트 번호 41 을 새 파트가 갖지 않는다(카드 %d 가지)" % len(plain), not took, took)
+    took = []
+    for k, v in {"구속": ["*BOUNDARY_SPC_NODE", c10(first["n"], 0, 1, 1, 1)], "세트": ["*SET_NODE_LIST", c10(700), c10(1, first["n"])], "출력": ["*DATABASE_HISTORY_NODE", c10(first["n"])]}.items():
+        rc, log, o, rep, d = run({"phone.k": bare[:-1] + v + ["*END"], "part.k": titled(["die", "mold"])})
+        if rc != 0 or first["n"] in o.nodes:
+            took.append((k, rc, log[-200:]))
+    check("정의 없이 적힌 절점 번호도 피한다", not took, took)
+    rc, log, o, rep, d = run({"phone.k": bare[:-1] + ["*DATABASE_HISTORY_SOLID", c10(first["e"]), "*END"], "part.k": titled(["die", "mold"])})
+    check("정의 없이 적힌 요소 번호도 피한다", rc == 0 and first["e"] not in {e for k, e in o.elems}, log)
+    rc, log, o, rep, d = run({"phone.k": bare[:-1] + ["*SET_NODE_LIST", c10(700), c10(1, 99999999), "*END"], "part.k": titled(["die", "mold"])})
+    check("멀리 있는 번호 하나가 새 번호를 칸 밖으로 밀지 않는다", rc == 0 and min(n for n in o.nodes if n > 108) == first["n"], log)
+
+    # 2. 조각을 갈 때 — 새로 생긴 파트가 이미 적힌 번호를 갖게 되면 말한다(앞선 안내대로 고친 것일 수 있어 피하지는 않는다)
+    rc, log, o, rep, d = second_edition(None, base=bare, new=titled(["die", "mold", "ball"]))
+    ball = pids(rep)["ball"]
+    rc, log, o, rep, d = second_edition(lambda o: ["*DAMPING_PART_STIFFNESS", c10(ball, 0.1)], base=bare, new=titled(["die", "mold", "ball"]))
+    check("새로 생긴 파트에 걸리게 된 카드를 말한다", rc == 0 and pids(rep)["ball"] == ball and warned(log, "*DAMPING_PART_STIFFNESS → 파트 %d(ball)" % ball), log)
+
+    # 3. 매개변수 — 실수로 적은 정수 · 식 · 정의마다 다른 값
+    load = ["*LOAD_SEGMENT_SET", c10("&SID", 1, 1.0)]
+    gone = titled(["die", "mold"], tops=("UPPER",))
+    hold = lambda rows: second_edition(lambda o: rows + load, base=bare, new=gone)
+    for name, rows in (("700. 꼴", ["*PARAMETER", "RSID             21."]), ("정수를 적은 식", ["*PARAMETER_EXPRESSION", "ISID      21"])):
+        rc, log, o, rep, d = hold(rows)
+        check("매개변수(%s)로 적은 세트를 읽는다" % name, rc == 1 and "*LOAD_SEGMENT_SET" in log and "21(TOP)" in log, log)
+    for name, rows, word in (("식", ["*PARAMETER", "IBASE             20", "*PARAMETER_EXPRESSION", "ISID      BASE+1"], "식으로 적혀"),
+                             ("겹친 정의", ["*PARAMETER_MUTABLE", "ISID               5", "*PARAMETER_MUTABLE", "ISID              21"], "5 · 21")):
+        rc, log, o, rep, d = hold(rows)
+        said = [r for r in rep["references"] if r["grade"] == "maybe" and "*LOAD_SEGMENT_SET" in r["keyword"]] if rep else []
+        check("값을 단정하지 못하는 매개변수(%s)를 말한다" % name, rc == 0 and len(said) == 1 and "&SID" in said[0]["note"] and word in said[0]["note"], log)
+    rc, log, o, rep, d = second_edition(lambda o: ["*PARAMETER_EXPRESSION", "RVZ       -1.0*3", "*INITIAL_VELOCITY_GENERATION", c10(1, 2, 0, 0, 0, "&VZ"), c10(0, 0, 0)], base=bare, new=gone)
+    check("번호 칸이 아닌 매개변수는 말하지 않는다", rc == 0 and not [r for r in rep["references"] if r["grade"] == "maybe"], log)
+    refused("비운 절점을 매개변수로 적은 구속", {"phone.k": deck(contact=False, extra=["*PARAMETER", "INID      %10d" % 101, "*BOUNDARY_SPC_NODE", c10("&NID", 0, 1, 1, 1)]), "part.k": solid_frag()}, ["*BOUNDARY_SPC_NODE", "매개변수로 적은 줄"])
+
+    # 4. 제 *KEYWORD 로 다른 칸 폭을 밝힌 인클루드
+    for main, inc, w in (("*KEYWORD", "*KEYWORD LONG=Y", w20), ("*KEYWORD", "*KEYWORD I10=Y", c10)):
+        phone = deck(contact=False, head=main, extra=["*INCLUDE", "inc.k"])
+        for kw, rows in (("*CONSTRAINED_RIGID_BODIES", [w(1, 40)]), ("*SET_PART_LIST", [w(700), w(1, 40)]), ("*INITIAL_VELOCITY_GENERATION", [w(40, 2, 0, 0, 0, -1.0), w(0, 0, 0)])):
+            refused("인클루드가 %s — %s 의 비운 파트" % (inc, kw), {"phone.k": phone, "part.k": solid_frag(), "inc.k": [inc, kw] + rows + ["*END"]}, ["인클루드", kw + " (left)"])
+
+    # 5. 이름이 같은 세트 여럿 — 파일에 적힌 차례가 바뀌어도 번호 차례로 짝짓는다
+    def pads(order):
+        L = titled(["die"], tops=())
+        faces = {21: (1, 2, 6, 5), 22: (3, 4, 8, 7)}
+        return L[:-1] + [x for n in order for x in ("*SET_SEGMENT_TITLE", "PAD", c10(n), c10(*faces[n]))] + ["*END"]
+    rc, log, o, rep, d = second_edition(None, base=bare, old=pads((21, 22)), new=pads((22, 21)))
+    where = {int(cells(b[1])[0]): sorted(o.nodes[int(x)] for x in cells(b[2])[:4]) for b in o.of("*SET_SEGMENT_TITLE")} if o else {}
+    rc2, log2, o2, rep2, d2 = run({"phone.k": bare, "part.k": pads((21, 22))})
+    was = {int(cells(b[1])[0]): sorted(o2.nodes[int(x)] for x in cells(b[2])[:4]) for b in o2.of("*SET_SEGMENT_TITLE")}
+    check("이름이 같은 세트 둘 — 차례가 바뀌어도 같은 면이 같은 번호다", rc == 0 and where == was, (where, was, log[-300:]))
+
+    # 6. 칸 표에 없던 자리
+    pid = {"DAMPING_FREQUENCY_RANGE": c10(0.01, 1.0, 30.0, 0, "", 40), "DAMPING_RELATIVE": c10(0.05, 20.0, 40, 0), "PART_ANNEAL": c10(40, 1), "PART_SENSOR": c10(40, 1, 0), "PART_ADAPTIVE_FAILURE": c10(40, 1.0)}
+    for k, row in pid.items():
+        refused("*%s 의 비운 파트" % k, {"phone.k": deck(contact=False, extra=["*" + k, row]), "part.k": solid_frag()}, "*%s (manual)" % k)
+    miss = []
+    solids = ["*SET_SOLID_TITLE", "ELS", c10(78), c10(1, 2)]
+    for k, rows in {"SET_SEGMENT_GENERAL": [c10(888), c10("SET_SLDIO", 78)], "INITIAL_STRESS_DEPTH": [c10(1, 1.0, 0.0, 0.0, 0, 7)], "MAT_VISCOELASTIC": [c10(66, "1.e-9", 1000.0, -7, 1.0)], "MAT_ELASTIC": [c10(66, "1.e-9", -7, 0.3)],
+                    "ELEMENT_MASS_NODE_SET": [i8(9001, 30) + "%16s" % "1.0e-6"], "ELEMENT_MASS_PART": [i8(1) + "%16s%16s" % (0.0, 0.0) + i8(7)], "ELEMENT_SEATBELT_SLIPRING": [i8(1, 1, 2, 3), c10(0, 0, 0, 0, 0, 7)]}.items():
+        fresh = titled(["die", "mold"])
+        fresh[fresh.index("BASE")] = "FLOOR"
+        rc, log, o, rep, d = second_edition(lambda o: ["*" + k] + rows, base=bare, old=titled(["die", "mold"], extra=solids + amp()), new=fresh)
+        if rc != 1 or "*%s (left)" % k not in log:
+            miss.append((k, rc, log[-300:]))
+    check("없어진 세트 · 곡선을 적은 자리", not miss, miss)
+
+
 if __name__ == "__main__":
     if len(sys.argv) < 2:
         sys.exit(__doc__)
     BIN = os.path.abspath(sys.argv[1])
     ROOT = tempfile.mkdtemp(prefix="place_fragment_")
     try:
-        for part in (part_a, part_b, part_c, part_d, part_e, part_f, part_g, part_h, part_i, part_j, part_k, part_l, part_m, part_n):
+        for part in (part_a, part_b, part_c, part_d, part_e, part_f, part_g, part_h, part_i, part_j, part_k, part_l, part_m, part_n, part_o):
             part()
     finally:
         shutil.rmtree(ROOT, ignore_errors=True)

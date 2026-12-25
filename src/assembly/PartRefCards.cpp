@@ -51,6 +51,12 @@ bool lines(const std::vector<std::string>& L, const cardcut::Block& b, int deckF
     } else if (kw == "*CONSTRAINED_EXTRA_NODES_NODE" || kw == "*CONSTRAINED_EXTRA_NODES_SET" || kw == "*TERMINATION_BODY" || kw == "*INITIAL_STRESS_DEPTH" ||
                kw == "*MAT_ADD_THERMAL_EXPANSION") {
         for (size_t k = title; k < n; ++k) cell(k, 0);
+    } else if (kw == "*PART_ANNEAL" || kw == "*PART_SENSOR" || kw == "*PART_ADAPTIVE_FAILURE") {
+        for (size_t k = title; k < n; ++k) cell(k, 0);
+    } else if (starts(kw, "*DAMPING_FREQUENCY_RANGE")) {   // CDAMP FLOW FHIGH PSID (빈 칸) PIDREL — 상대 운동의 기준 강체
+        for (size_t k = title; k < n; ++k) cell(k, 5);
+    } else if (kw == "*DAMPING_RELATIVE") {   // CDAMP FREQ PIDRB PSID
+        for (size_t k = title; k < n; ++k) cell(k, 2);
     } else if (kw == "*CONTACT_ENTITY") {
         cell(title, 0);
     } else if (kw == "*MAT_NONLOCAL") {   // IDNL · PID

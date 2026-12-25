@@ -4381,6 +4381,16 @@ bool ModelAssembler::processDeadReferences(std::vector<std::string>& lines,
 
 // 파트를 통째로 다른 조각으로 갈아 끼운 자리의 참조 처리(place_fragment · 2026-12-24) — 층이 없으니 접촉 외피를 따지지 않고 새 PID 전부로 옮긴다.
 // 새 조각의 절점 · 요소는 옛것과 짝이 없다 — 옛 절점 · 요소를 가리키던 자리는 못 옮긴 자리(left)로 적고, warn 이면 그 자리를 치워 없는 번호를 남기지 않는다.
+std::vector<ModelAssembler::PidRefFinding> ModelAssembler::partCells(const std::vector<std::string>& lines, const std::set<int>& pids, const std::set<size_t>& skip) {
+    ModelAssembler m;
+    m.rawLines_ = lines;
+    m.placed_ = true;
+    m.scanDeadReferences("place_fragment", pids, {}, {}, {}, skip, {});
+    std::vector<PidRefFinding> out;
+    for (auto& f : m.pidRefFindings_) if (f.grade != "maybe") out.push_back(std::move(f));
+    return out;
+}
+
 bool ModelAssembler::processPlacedReferences(std::vector<std::string>& lines, const PlacedRefs& r, const std::string& policy,
                                              std::vector<std::string>& addedBlocks, std::string& headerBlock, std::vector<std::string>& consoleLines) {
     rawLines_ = lines;
@@ -4588,7 +4598,7 @@ bool ModelAssembler::processPlacedReferences(std::vector<std::string>& lines, co
         auto read = [&](const std::vector<std::string>& L) {
             for (const auto& b : cardcut::blocks(L))
                 if (rsStarts(b.kw, "*PARAMETER"))
-                    newcontacts::eachParam(L, b, [&](const std::string& n, const std::string& v) { int x = 0; if (cards::toInt(deckscan::trim(v), x) && lost.count(x)) params.emplace(n, x); });
+                    newcontacts::eachParam(L, b, [&](const std::string& n, const std::string& v) { int x = 0; if (cards::flagInt(deckscan::trim(v), x) && lost.count(x)) params.emplace(n, x); });
         };
         read(rawLines_);
         if (r.closure) for (const auto& file : r.closure->files) read(file.lines);
@@ -4990,15 +5000,6 @@ bool ModelAssembler::processPlacedReferences(std::vector<std::string>& lines, co
     }
 
     // 8. 번호를 물려받은 파트를 적은 카드 — 그대로 맞지만 새로 생긴 파트는 거기 없다. 강체였다가 변형체가 된 파트면 강체에만 쓰는 카드가 뜻을 잃는다
-    auto naming = [](const std::vector<std::string>& L, const std::set<int>& pids, const std::set<size_t>& skip) {
-        ModelAssembler m;
-        m.rawLines_ = L;
-        m.placed_ = true;
-        m.scanDeadReferences("place_fragment", pids, {}, {}, {}, skip, {});
-        std::vector<PidRefFinding> out;
-        for (auto& f : m.pidRefFindings_) if (f.grade != "maybe") out.push_back(std::move(f));
-        return out;
-    };
     auto rigidOnly = [](const std::string& kw) {
         for (const char* p : {"*CONSTRAINED_RIGID_BOD", "*CONSTRAINED_EXTRA_NODES", "*BOUNDARY_PRESCRIBED_MOTION_RIGID", "*BOUNDARY_PRESCRIBED_ORIENTATION_RIGID", "*BOUNDARY_PRESCRIBED_ACCELEROMETER_RIGID", "*LOAD_RIGID_BODY", "*INITIAL_VELOCITY_RIGID_BODY"})
             if (rsStarts(kw, p)) return true;
@@ -5006,7 +5007,7 @@ bool ModelAssembler::processPlacedReferences(std::vector<std::string>& lines, co
     };
     const char* const kSoft = "강체에만 쓰는 카드인데, 이 파트가 새 판에서는 강체가 아닙니다(재질이 *MAT_RIGID 에서 바뀌었습니다) — 카드를 지우거나 고치세요";
     if (!r.softened.empty())
-        for (auto f : naming(rawLines_, r.softened, {})) {
+        for (auto f : partCells(rawLines_, r.softened)) {
             if (!rigidOnly(f.keyword)) continue;
             f.grade = "left";
             f.advice = kSoft;
@@ -5017,7 +5018,7 @@ bool ModelAssembler::processPlacedReferences(std::vector<std::string>& lines, co
         std::set<size_t> skip = handled;                 // 접촉이 파트를 바로 적은 것은 위 2 가, 세트로 적은 것은 그 세트의 줄이 말한다
         for (const auto& [kwLine, li] : contactCard1) { (void)kwLine; skip.insert(li); }
         std::set<size_t> once;
-        for (const auto& f : naming(rawLines_, r.kept, skip)) if (once.insert(static_cast<size_t>(f.line)).second) skipped(f.keyword, static_cast<size_t>(f.line - 1));
+        for (const auto& f : partCells(rawLines_, r.kept, skip)) if (once.insert(static_cast<size_t>(f.line)).second) skipped(f.keyword, static_cast<size_t>(f.line - 1));
     }
 
     // 9. 인클루드 안 — 이 op 은 주 덱만 고친다. 가리키는 자리가 있으면 못 옮긴 자리다
@@ -5056,9 +5057,9 @@ bool ModelAssembler::processPlacedReferences(std::vector<std::string>& lines, co
             const std::string inside = "인클루드 " + file.path + " 의 줄";
             const char* const kFlat = " — 이 op 은 주 덱만 고칩니다. flatten_includes: true 로 한 덱으로 풀어 다시 돌리세요";
             if (r.notIn && !r.fresh.empty())
-                for (const auto& f : naming(sub.rawLines_, r.kept, {})) r.notIn->push_back("인클루드 " + file.path + " line " + std::to_string(f.line - 1) + " " + f.keyword);
+                for (const auto& f : partCells(sub.rawLines_, r.kept)) r.notIn->push_back("인클루드 " + file.path + " line " + std::to_string(f.line - 1) + " " + f.keyword);
             if (!r.softened.empty())
-                for (auto f : naming(sub.rawLines_, r.softened, {})) {
+                for (auto f : partCells(sub.rawLines_, r.softened)) {
                     if (!rigidOnly(f.keyword)) continue;
                     f.line -= 1;
                     f.grade = "left";
@@ -5083,6 +5084,7 @@ bool ModelAssembler::processPlacedReferences(std::vector<std::string>& lines, co
                 }
             for (auto f : sub.pidRefFindings_) {
                 f.line -= 1;
+                f.keyword = deckscan::kwBare(deckscan::keywordToken(f.keyword));   // 폭을 맞추려 붙인 부호는 파일에 없다
                 if (f.grade == "maybe") f.advice = inside + "에 비운 파트의 번호와 같은 값이 있습니다(칸 뜻은 확인하지 않았습니다)";
                 else { f.grade = "left"; f.advice = inside + "이 비운 파트(또는 그 절점 · 요소)를 가리킵니다" + kFlat; }
                 found.push_back(f);
