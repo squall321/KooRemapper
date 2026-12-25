@@ -2145,6 +2145,7 @@ restack 은 대상 파트를 층으로 나누면서 **층마다 새 PID·SECID·
 | 한 세트를 tied 와 체적 소비자가 함께 쓰는 경우 | 세트를 **복제해 가릅니다**(새 SID 를 발급해 tied 쪽만 그 층을 담습니다) | 해당 없음(새 PID 가 하나뿐입니다) |
 | 그 밖의 접촉 — AUTOMATIC·ERODING·SINGLE_SURFACE 등 | 모든 층이 solid 일 때 **층 전부를 담은 새 세트**로 바꾸고 STYP 를 3→2 로 고칩니다 | 합친 PID 로 바꿉니다 |
 | 스칼라 PID 칸 — `*DAMPING_PART_MASS`·`_STIFFNESS`, `*DATABASE_HISTORY_PART`, `*MAT_ADD_THERMAL_EXPANSION`, `*PART_MOVE`, `*BOUNDARY_PRESCRIBED_MOTION_RIGID`, `*DEFORMABLE_TO_RIGID`, `*INITIAL_VELOCITY_GENERATION` 의 PID 칸 | **`manual`(직접 고치세요)** — 칸 하나에 층 N 개를 담을 수 없습니다 | **옮깁니다** — 새 PID 가 하나뿐이라 칸에 그대로 들어갑니다. `*MAT_ADD_THERMAL_EXPANSION` 만은 계수를 섞은 새 카드를 쓰고 옛 카드를 지웁니다([§43.9](#439-merge--적층-파트-균질화-병합)) |
+| 절점 · 세그먼트 · 요소 세트 `_GENERAL` 이 파트로 고르는 줄(PART · DPART …)(2026-12-25 — 전엔 말하지 않아 세트가 말없이 비었다) | `manual` | `manual` |
 | `*ELEMENT_MASS` | `manual` — `집중질량을 층에 나눌 수 없습니다 — 직접 배분하세요` | merge 에서도 옮기지 않고 `manual` 로 남깁니다. LS-DYNA `*ELEMENT_MASS` 는 `EID, 노드 ID, MASS, PID` 이고 `*ELEMENT_MASS_PART` 는 `PID, MASS` 라 변형마다 PID 칸 자리가 다릅니다 — 잘못 짚으면 노드 ID 를 덮어쓰므로 집중질량은 직접 배분하세요 |
 | `*CONSTRAINED_RIGID_BODIES` 의 두 칸이 모두 죽은 경우 | `manual` | 옮기지 않고 보고만 합니다(`left`) — 합치면 자기 자신을 가리키게 됩니다 |
 | `EID` 축 — `*SET_SOLID`·`_SHELL`·`_BEAM`·`_TSHELL`, `*INITIAL_STRESS_*`, `*INITIAL_STRAIN_SOLID`, `*DATABASE_HISTORY_SOLID` 등 | `manual` | `manual` |
@@ -10284,8 +10285,9 @@ ThermalForge(방열 시트) · MagneticsForge(무선충전) · PackageForge(패�
 | `fragment` | 조각 덱 하나 |
 | `fragment_extra` | 조각의 나머지 파일 하나 — PCBForge 의 `pcb_warpage.k`(휨 기준 형상). 두 파일을 한 조각으로 읽은 뒤 번호 · 회전 · 단위를 바꾼다 |
 | `target_pid` · `target_pids` | 비울 파트. 그 요소 · `*PART` · 남이 안 쓰는 절점을 지운다. 비운 PID 는 다시 쓰지 않는다 |
+| `target_fragment` | 전에 이 op 으로 넣은 조각의 이름(`vc_part.k`). 그 조각을 통째로 비우고 새 판을 넣는다(55.8). `target_pids` 와 함께 쓰지 않는다 |
 | `at: [x, y, z]` | 조각의 원점이 갈 자리(덱 좌표) |
-| `align: bottom · center · top` | 비운 파트에 맞춘다(55.2). `at` 과 `align` 은 **하나만** 적는다 |
+| `align: bottom · center · top` | 비운 파트에 맞춘다(55.2). `at` 과 `align` 은 **하나만** 적는다. `target_fragment` 면 둘 다 빼도 된다 |
 | `axis` · `angle` | 조각 원점을 지나는 축(기본 z)으로 도는 각(도). 돌린 뒤 옮긴다 |
 | `fragment_units` · `deck_units` | `t-mm-s` · `kg-mm-ms` · `g-mm-ms` · `kg-m-s`. 둘 다 적거나 둘 다 뺀다(55.4) |
 | `pid_refs: strict · warn` | 옮길 수 없는 자리가 있을 때(55.5). 기본 strict |
@@ -10320,7 +10322,8 @@ LONG=Y · I10=Y 덱에는 그 폭으로 적는다. 민 구간은 보고서의 `i
   kg-mm-ms, 나머지 셋은 t-mm-s 라 그냥 넣으면 밀도가 1000 배 어긋난다.
 - 두 칸을 적으면 바꾼다. 같은 값을 적으면 「단위는 같다」 는 뜻이라 검사 없이 그대로 넣는다.
 - 칸의 단위를 다 아는 카드만 바꾼다 — 절점 · 요소 · 파트 · 섹션 · `*MAT_ELASTIC` · `_RIGID` · `_PIECEWISE_LINEAR_PLASTICITY`(곡선 없이) · `_ORTHOTROPIC_ELASTIC` ·
-  `_ORTHOTROPIC_THERMAL` · 열 재질(등방 · 직교) · 접촉 · 기준 형상. 곡선 · 초기 응력 · 그 밖의 재질이 있으면 이름을 대고 거절한다. 그때는 앱에서 덱과 같은 단위로 내보낸다.
+  `_ORTHOTROPIC_THERMAL` · 열 재질(등방 · 직교) · 접촉 · 기준 형상 · 초기 응력(이력 변수가 없을 때). 곡선 · 이력 변수가 든 초기 응력 · 그 밖의 재질이 있으면 이름을 대고
+  거절한다. 그때는 앱에서 덱과 같은 단위로 내보낸다.
 
 ### 55.5 옮기는 자리와 못 옮기는 자리
 
@@ -10350,7 +10353,7 @@ tied 접촉으로 묶는다(§25.2).
 
 절점, 솔리드 · 셸 · 두께 셸 요소, `*PART`, `*PART_COMPOSITE`(`_LONG` · `_CONTACT` · `_TSHELL`), 솔리드 · 셸 섹션, 모래시계, 구조 재질, 열 재질(등방 · 직교 · 그 곡선 꼴 · 상변화),
 `*MAT_ADD_THERMAL_EXPANSION`, `*DEFINE_CURVE` · `_FUNCTION`, 파트 · 절점 · 세그먼트 · 셸 · 솔리드 세트, `*CONTACT_TIED_…` · `_AUTOMATIC_…`(면이 세그먼트 세트 · 파트 세트 · 파트일 때),
-`*INITIAL_STRESS_SOLID` · `_SHELL`, `*INITIAL_FOAM_REFERENCE_GEOMETRY`. 그 밖의 카드는 이름을 대고 거절한다.
+`*INITIAL_STRESS_SOLID` · `_SHELL` · `_TSHELL`, `*INITIAL_FOAM_REFERENCE_GEOMETRY`. 그 밖의 카드는 이름을 대고 거절한다.
 
 - 해석 설정 · 하중 · 구속이 든 조각은 부품 앱에서 「부품만(part only)」 으로 다시 내보낸다. PCBForge 의 `pcb_dr.k` 는 홀로 도는 완화 덱이라 받지 않는다.
 - 조각 안에 정의되지 않은 번호를 가리키는 칸이 있으면 거절한다. 그대로 넣으면 덱의 같은 번호를 가리키게 된다.
@@ -10378,6 +10381,31 @@ tied 접촉으로 묶는다(§25.2).
 줄은 보간해 두고 `[WARN]` 으로 그 꼴과 파트를 말한다. LS-DYNA 가 그 줄을 어떻게 다루는지는 재지 않았다.
 
 `apply_carryover_plan` 은 이 카드가 고칠 절점을 가리키면 거절한다. 경고가 난 덱은 이 카드를 새 메시로 다시 만들거나 지우고 푼다.
+
+### 55.8 조각의 새 판으로 갈기 — `target_fragment`
+
+부품 앱에서 설계를 고쳐 조각을 다시 내면, 이미 넣은 조각을 새 판으로 간다. 파트가 수백 개인 기판도 파트 번호를 늘어놓지 않는다.
+
+```yaml
+model: phone_vc.k           # 전에 place_fragment 가 낸 덱(그 뒤에 접촉 · 하중을 더해도 된다)
+output: phone_vc2
+fragment: vc_part_r2.k      # 새 판
+target_fragment: vc_part.k  # 전에 넣은 조각의 이름
+```
+
+이 op 은 넣은 카드의 앞뒤에 표시 줄(`$ place_fragment: vc_part.k 에서 넣은 카드 (시작)` · `(끝)`)을 두고, 그 다음 줄에 자리 · 각도 · 단위 · 상자를 적어 둔다.
+`target_fragment` 는 이 표시로 조각을 찾는다. 두 파일로 넣은 조각은 첫 파일의 이름(`pcb.k`)으로 부른다.
+
+- **통째로 비운다** — 요소 · 파트만이 아니라 그 조각이 가져온 재질 · 섹션 · 세트 · 곡선 · 접촉 · 초기 응력까지 뺀다. `target_pids` 에 한 조각의 파트를 다 적어도 같다.
+- **적지 않은 칸은 지난번 값** — `at` · `align` 을 다 빼면 조각의 원점이 지난번 자리로 간다. `angle` · 단위도 빼면 지난번 값이다. 쓴 값은 콘솔과 보고서의 `reused` 에 나온다.
+  부품 앱이 원점을 그대로 두어야 자리가 맞는다. 넣은 뒤 그 조각을 옮겼으면(상자가 적어 둔 것과 다르면) 멈추고 `at` · `align` 을 적으라고 한다.
+- **단위가 바뀐 새 판** — 지난번 단위로 바꾼 밀도가 옛 조각과 250 배 넘게 다르면 멈춘다. 새 판의 단위를 적는다.
+- **파트는 이름으로 잇는다** — 파트 하나를 고른 세트 · 접촉 · 이력은 `*PART` 의 제목이 같은 새 파트로 간다. 제목이 같은 파트가 여럿이면 수가 같을 때 차례로, 다르면 그 제목의 새 파트
+  모두로 간다. 옛 조각의 파트를 **모두** 담은 세트와 모두에게 같은 값을 준 카드(감쇠 · 중력 · 초기 속도)에는 새로 생긴 파트도 들어간다. 맞는 제목이 하나도 없으면 새 파트 모두로 옮기고 말한다.
+- **이름 붙은 세트는 번호를 물려받는다** — 옛 조각의 `*SET_SEGMENT_TITLE` 「TOP」 이 1003 번이었으면 새 판의 「TOP」 도 1003 번이다. 그 세트에 건 접촉 · 구속은 손대지 않아도 새 면에
+  이어진다. 종류와 이름이 같아야 한다. 이름 없는 세트와 재질 · 곡선 · 섹션은 새 번호를 받는다.
+- **멈추는 자리** — 고른 파트가 새 판에 없을 때, 조각 밖의 카드가 새 판에 없는 세트 · 재질을 쓸 때, 넣은 뒤 요소의 파트를 바꿨을 때, 같은 이름으로 두 번 넣어 어느 것인지 모를 때다.
+  어느 자리인지 목록으로 말하고 쓰지 않는다. 다른 도구가 주석을 지워 표시가 없으면 `target_pids` 를 쓴다.
 
 회귀 `tools/regress/test_place_fragment.py`(손으로 지은 덱과 손 계산) · `tools/regress/test_foam_reference.py`(55.7). 전화기 덱에 실제 앱 조각 셋(열 · 자석 · 패키지)을 차례로 넣은 결과는 따로 짠 스크립트의 결과와
 절점 자리 19,344 개 · 파트 97 개의 질량과 상자가 모두 같았다(2026-12-25).

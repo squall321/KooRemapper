@@ -16382,7 +16382,7 @@
       "name": "place_fragment",
       "category": "mesh",
       "summary": "Put a deck fragment exported by a part app (ThermalForge, MagneticsForge, PackageForge, PCBForge) into a deck in place of a simple part: renumber, move, rotate, convert units, and move the references of the vacated part to the new parts.",
-      "description": "A part app exports a small deck fragment with its own origin and its own numbers. This op writes the fragment's cards inline into a deck, normally where a placeholder part stood. The target part is vacated first: its elements, its *PART and the nodes nobody else uses are removed. Each number category (node, element, part, section, material, thermal material, hourglass, set, curve, contact) keeps the fragment's numbers when none of them is used by the deck or its *INCLUDE closure; otherwise the whole category is shifted above the deck's largest number. New numbers also stay out of the deck's number-range sets (*SET_..._GENERATE, e.g. a jig held by nodes 9000-9999) unless the range already held the vacated part. The fragment is rotated about its origin (axis, angle), then moved: 'at' says where its origin goes, 'align' lines it up with the vacated part (centred in the two wide axes, bottom / centre / top along the thinnest one, counting shell thickness and NLOC). Material directions (AOPT), element directions, initial stresses (global components) and *INITIAL_FOAM_REFERENCE_GEOMETRY turn with it; a material whose direction fields are not known is refused by name when a rotation is asked for. References to the vacated part move to the new parts: part sets (list, column, general, generate), PART rows of the other *_GENERAL sets, the part side of a contact (several new parts become a new part set), *INITIAL_VELOCITY_GENERATION, *LOAD_GRAVITY_PART, part damping and part history. What cannot be moved (node, segment and element sets or loads on the vacated mesh, nodes shared with a neighbouring part, prescribed rigid motion or rigid merges of the vacated part, a part number written as &parameter, lines inside an include) is listed; with pid_refs: strict nothing is written. Before writing, the same reference check that info runs is compared with the input deck, and any new finding stops the run.",
+      "description": "A part app exports a small deck fragment with its own origin and its own numbers. This op writes the fragment's cards inline into a deck, normally where a placeholder part stood. The target part is vacated first: its elements, its *PART and the nodes nobody else uses are removed. Each number category (node, element, part, section, material, thermal material, hourglass, set, curve, contact) keeps the fragment's numbers when none of them is used by the deck or its *INCLUDE closure; otherwise the whole category is shifted above the deck's largest number. New numbers also stay out of the deck's number-range sets (*SET_..._GENERATE, e.g. a jig held by nodes 9000-9999) unless the range already held the vacated part. The fragment is rotated about its origin (axis, angle), then moved: 'at' says where its origin goes, 'align' lines it up with the vacated part (centred in the two wide axes, bottom / centre / top along the thinnest one, counting shell thickness and NLOC). Material directions (AOPT), element directions, initial stresses (global components) and *INITIAL_FOAM_REFERENCE_GEOMETRY turn with it; a material whose direction fields are not known is refused by name when a rotation is asked for. References to the vacated part move to the new parts: part sets (list, column, general, generate), PART rows of the other *_GENERAL sets, the part side of a contact (several new parts become a new part set), *INITIAL_VELOCITY_GENERATION, *LOAD_GRAVITY_PART, part damping and part history. What cannot be moved (node, segment and element sets or loads on the vacated mesh, nodes shared with a neighbouring part, prescribed rigid motion or rigid merges of the vacated part, a part number written as &parameter, lines inside an include) is listed; with pid_refs: strict nothing is written. Before writing, the same reference check that info runs is compared with the input deck, and any new finding stops the run. When the part app sends a revised fragment, set target_fragment to the name of the one placed earlier: the whole old block goes (its materials, sets and contacts too), position, angle and units you leave out are taken from last time, parts are matched by *PART title, and titled sets keep their old numbers, so contacts and constraints you attached to them still hold.",
       "invocation": "yaml",
       "config_style": "structured",
       "takes_kfile": true,
@@ -16427,7 +16427,15 @@
           "role": "yaml_field",
           "yaml_path": "target_pids",
           "required": false,
-          "description": "Part(s) to vacate, e.g. [40]. Omit to add the fragment without removing anything (then 'at' is required)."
+          "description": "Part(s) to vacate, e.g. [40]. Omit to add the fragment without removing anything (then 'at' is required). To replace a fragment placed earlier with its revised version use target_fragment instead."
+        },
+        {
+          "name": "target_fragment",
+          "type": "string",
+          "role": "yaml_field",
+          "yaml_path": "target_fragment",
+          "required": false,
+          "description": "Name of a fragment this op placed earlier in the deck (its file name, e.g. pcb.k), to replace it with the revised file given in 'fragment'. Removes the whole old block and reuses the last position, angle and units for the keys you omit; stops if the old fragment was moved since. Not together with target_pids. A wrong name lists the fragments the deck holds."
         },
         {
           "name": "at",
@@ -16435,7 +16443,7 @@
           "role": "yaml_field",
           "yaml_path": "at",
           "required": false,
-          "description": "Where the fragment's origin goes, deck coordinates [x, y, z]. Give exactly one of at and align."
+          "description": "Where the fragment's origin goes, deck coordinates [x, y, z]. Give exactly one of at and align; with target_fragment both may be omitted (the last position is reused)."
         },
         {
           "name": "align",
@@ -16448,7 +16456,7 @@
             "center",
             "top"
           ],
-          "description": "Line the fragment up with the vacated part: centres match in the two wide axes, and along its thinnest axis the bottoms, centres or tops match. Exactly one of at and align."
+          "description": "Line the fragment up with the vacated part: centres match in the two wide axes, and along its thinnest axis the bottoms, centres or tops match. Exactly one of at and align (neither is needed with target_fragment)."
         },
         {
           "name": "axis",
@@ -16470,7 +16478,7 @@
           "yaml_path": "angle",
           "required": false,
           "default": 0,
-          "description": "Rotation in degrees, applied before moving."
+          "description": "Rotation in degrees, applied before moving. With target_fragment an omitted angle is the last one."
         },
         {
           "name": "fragment_units",
@@ -16484,7 +16492,7 @@
             "g-mm-ms",
             "kg-m-s"
           ],
-          "description": "Units the fragment is written in. Give both unit keys or neither. When neither is given nothing is converted, and the run stops if the structural densities differ by more than about 250 times."
+          "description": "Units the fragment is written in. Give both unit keys or neither. When neither is given nothing is converted, and the run stops if the structural densities differ by more than about 250 times. With target_fragment omitted units are the last ones."
         },
         {
           "name": "deck_units",
@@ -16528,7 +16536,7 @@
           "role": "yaml_field",
           "yaml_path": "report",
           "required": false,
-          "description": "Report JSON. Default <output>_place_fragment.json: boxes, centre shift, new parts with mass, number ranges, moved references, warnings."
+          "description": "Report JSON. Default <output>_place_fragment.json: boxes, centre shift, new parts with mass, number ranges, where each old part went, moved references, warnings."
         }
       ],
       "example": {
@@ -16544,7 +16552,7 @@
         "note": "실행 검증된 예제 — 자리표시 파트 40 을 솔리드 + 층 시트 조각으로 바꾼다"
       },
       "example_folder": "examples/place_fragment",
-      "notes": "FRAGMENT CARDS — accepted: *NODE, *ELEMENT_SOLID / _SHELL (_THICKNESS, _BETA, _OFFSET) / _TSHELL, *PART, *PART_COMPOSITE (_LONG, _CONTACT, _TSHELL), *SECTION_SOLID / _SHELL, *HOURGLASS, structural *MAT_*, *MAT_ADD_THERMAL_EXPANSION, thermal *MAT_THERMAL_* (isotropic, orthotropic, their curve forms, phase change), *DEFINE_CURVE, *DEFINE_FUNCTION, part / node / segment / shell / solid list sets, *CONTACT_TIED_* and *CONTACT_AUTOMATIC_* with sides given as segment set, part set or part, *INITIAL_STRESS_SOLID / _SHELL, *INITIAL_FOAM_REFERENCE_GEOMETRY. Anything else is refused by name, including *INCLUDE, *PARAMETER, control, database, load and boundary cards. A number that points outside the fragment is refused too.\n\nUNITS — only cards whose fields are all known are converted: nodes, elements, parts, solid and shell sections, *MAT_ELASTIC, *MAT_RIGID, *MAT_PIECEWISE_LINEAR_PLASTICITY without curves, *MAT_ORTHOTROPIC_ELASTIC, *MAT_ORTHOTROPIC_THERMAL, isotropic and orthotropic thermal materials, contacts and the reference geometry. A curve, an initial stress or another material refuses the conversion by name.\n\nWARNINGS — boxes of the vacated part and the fragment that do not meet; layered parts while *CONTROL_SHELL LAMSHT is off (3 for shells, 4 for thick shells, 5 for both).\n\nA vacated PID is never reused. Relative paths resolve against the YAML file's directory. If the output or the report is the same file as one the op reads, nothing is written and the run exits 1.",
+      "notes": "FRAGMENT CARDS — accepted: *NODE, *ELEMENT_SOLID / _SHELL (_THICKNESS, _BETA, _OFFSET) / _TSHELL, *PART, *PART_COMPOSITE (_LONG, _CONTACT, _TSHELL), *SECTION_SOLID / _SHELL, *HOURGLASS, structural *MAT_*, *MAT_ADD_THERMAL_EXPANSION, thermal *MAT_THERMAL_* (isotropic, orthotropic, their curve forms, phase change), *DEFINE_CURVE, *DEFINE_FUNCTION, part / node / segment / shell / solid list sets, *CONTACT_TIED_* and *CONTACT_AUTOMATIC_* with sides given as segment set, part set or part, *INITIAL_STRESS_SOLID / _SHELL / _TSHELL, *INITIAL_FOAM_REFERENCE_GEOMETRY. Anything else is refused by name, including *INCLUDE, *PARAMETER, control, database, load and boundary cards. A number that points outside the fragment is refused too.\n\nUNITS — only cards whose fields are all known are converted: nodes, elements, parts, solid and shell sections, *MAT_ELASTIC, *MAT_RIGID, *MAT_PIECEWISE_LINEAR_PLASTICITY without curves, *MAT_ORTHOTROPIC_ELASTIC, *MAT_ORTHOTROPIC_THERMAL, isotropic and orthotropic thermal materials, contacts, the reference geometry and initial stresses without history variables. A curve, an initial stress with history variables or another material refuses the conversion by name.\n\nWARNINGS — boxes of the vacated part and the fragment that do not meet; layered parts while *CONTROL_SHELL LAMSHT is off (3 for shells, 4 for thick shells, 5 for both).\n\nA vacated PID is never reused. Relative paths resolve against the YAML file's directory. If the output or the report is the same file as one the op reads, nothing is written and the run exits 1.",
       "keys": [
         {
           "path": "input",
