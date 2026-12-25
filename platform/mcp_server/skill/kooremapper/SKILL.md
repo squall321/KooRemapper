@@ -98,6 +98,7 @@ job 은 `failed` 로 보이지만 산출 덱은 있다 — `get_job(job_id, incl
 - `contact` / `load` / `boundary` / `rbe` : 접촉·하중·경계조건
 - `info` / `modelmeta` : 메쉬 정보 조회 · 파트 인벤토리(부피·면적·재질) — 인클루드 닫힘까지 읽는다
 - `id_floor` / `cad_solid_merge_to_deck` : StepForge 조각을 덱에 넣는다(아래)
+- `place_fragment` : 부품 앱(방열 시트 · 무선충전 · 패키지 · 회로 기판)이 낸 조각 덱을 파트 자리에 넣는다 — 번호 · 자리 · 단위 · 참조를 함께 바꾼다
 - `rebind_entities_after_remesh` : 재메시 뒤 덧붙인 블록을 새 번호에 다시 묶는다(아래)
 - `section` / `surfview` / `stackdiagram` : **격자를 그림으로 본다**(아래)
 - `neutralaxis` : 적층의 EI 가중 중립축·굽힘강성

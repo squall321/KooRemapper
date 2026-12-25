@@ -1,0 +1,10 @@
+# 두 파일로 된 회로 기판 조각 — 메시(fragment)와 휨 기준 형상(fragment_extra)을 한 조각으로 읽어 번호 · 자리 · 단위를 함께 바꾼다
+model: deck.k
+output: deck_board
+fragment: pcb.k
+fragment_extra: pcb_warpage.k
+target_pid: 40
+at: [7, 2, 1]
+angle: 90              # 조각 원점을 지나는 z 축(axis 의 기본값)으로 돌린 뒤 옮긴다
+fragment_units: kg-mm-ms
+deck_units: t-mm-s

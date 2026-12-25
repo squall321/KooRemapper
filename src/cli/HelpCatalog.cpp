@@ -152,6 +152,7 @@ void printOverview(std::ostream& os, const std::string& version) {
     os << "    --strict-no-write(YAML strict_no_write: true)를 주면 그때 덱 · dynain · IGA 를 하나도 쓰지 않고 목록을 콘솔로 낸다\n";
     os << "    (restack · merge · assemble · cnrb2spring · 2026-12-03 — 없으면 덱은 쓰고 rc=1). 이 넷의 모르는 플래그(오타)는\n";
     os << "    「Unknown option: X」 + 종료 코드 1(2026-12-04)\n";
+    os << "    place_fragment 도 같은 규칙이되, 못 옮긴 자리가 있으면 플래그와 상관없이 아무것도 쓰지 않는다(2026-12-25)\n";
     os << "  - 실패하면 [ERROR] 줄을 찍고 종료 코드 1\n";
     os << "  - SIF 안 경로: /opt/kooremapper/bin/KooRemapper, 번들 재질 DB /opt/kooremapper/materials/material_db.json\n";
 }

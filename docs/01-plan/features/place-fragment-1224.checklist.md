@@ -4,8 +4,8 @@
 - [x] FragmentCards — 닫힌 목록 · 칸 표 · 번호 · 단위 · 회전
 - [x] ModelAssembler::processPlacedReferences
 - [x] place_fragment 명령 · main · CMake
-- [ ] 도움말 · 카탈로그 · 설명서 · lat.md · 예제
-- [ ] 플랫폼 이름표 · 스모크 · op 수를 세는 시험
-- [ ] 회귀 test_place_fragment.py
+- [x] 도움말 · 카탈로그 · 설명서 · lat.md · 예제
+- [x] 플랫폼 이름표 · 스모크 · op 수를 세는 시험
+- [x] 회귀 test_place_fragment.py
 - [x] 원형과 대조(열 L0S · L2 · 자석 · 패키지)
 - [ ] *INITIAL_FOAM_REFERENCE_GEOMETRY 표 · 공용 도우미 · 회귀

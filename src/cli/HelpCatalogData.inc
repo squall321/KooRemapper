@@ -1152,6 +1152,25 @@ fragment_map: examples/cad_solid_merge_to_deck/stepforge_fragment.json
      {"KooRemapper cad_solid_merge_to_deck m.yaml"},
      {"examples/cad_solid_merge_to_deck/deck.k", "examples/cad_solid_merge_to_deck/stepforge_fragment.k", "examples/cad_solid_merge_to_deck/stepforge_fragment.json"},
      {"경계 합의(StepForge `docs/BOUNDARY-DYNAFORGE.md` §3-3) — 조각을 **쓰는** 것은 StepForge, 기존 덱에", "  **넣는** 것은 이 op 이다(이미 있는 덱의 바이트를 바꾸는 일이라서)", "★대응표는 **계약의 칸 그대로** 읽는다 — 맨 위 넷(unit·frame·ranges·parts) · ranges 넷 · parts 여덟.", "  모르는 칸·빠진 칸은 **거절**한다. `ranges` 의 `null`(그 번호를 안 썼다)은 받는다", "★넣기 전에 조각을 대응표와 **대조**한다 — 번호가 ranges 안이고 lo·hi 가 실제 최소·최대인가 · 파트", "  집합 · 파트마다 요소 수·구간 · 그 요소가 쓰는 절점 = 절점 구간 · **coord_sha**(저쪽과 같은 식 —", "  `%16.9e` 셋씩 이은 줄을 정렬해 sha256 앞 16자). 하나라도 어긋나면 넣지 않는다(rc=1)", "★조각 번호가 이 덱(**인클루드 닫힘까지** 센 최대값 · 요소는 보 · 이산 · 질량 요소까지) **위에 있으면 옮기지 않는다** — 대응표 번호 = 덱 번호", "  (요청 때 발행 — `id_floor` 가 낸 시작 번호로 받은 조각). 최대값 이하에 걸치면 그 위로 옮긴다(과도기 길 —", "  저쪽 기본값 1 로 받은 조각). PID·SECID·MID 는 **한 이동량**이다(저쪽이 셋을 같은 번호로 쓴다)", "좌표 글자는 **바이트 그대로** 두고 번호 칸만 이 덱의 폭(8 · i10 이면 10)으로 쓴다. 넣을 블록을", "  **다시 읽어** coord_sha 를 한 번 더 잰다. long 덱은 받지 않는다", "unit 은 `deck_unit`(기본 mm-t-s)과 같아야 하고 frame 은 world 여야 한다 — 환산·변환은 하지 않는다", "계약 밖 키워드(`*SET_*`·`*MAT_ADD_*`·열 재질 `*MAT_THERMAL_*` · 번호 이름 `*MAT_T01`~`T18` …)가 든 조각·`ranges.sid` 가 null 이 아닌 조각은 거절", "  (번호 이름은 2026-11-08 전엔 받았다)", "저쪽 자리표시 물성(RO = E = 1.0)은 그대로 넣되 MID 마다 **경고**한다 — 해석 전에 바꿀 것", "산출 둘 — `<output>.k` · `<output>_fragment_map.json`(같은 칸 집합의 대응표를 **덱 번호**로 옮긴 것)", "  둘 중 하나가 model · 그 인클루드 · fragment · fragment_map · 설정과 같은 파일이면 덱을 쓰기 전에 rc 1(2026-11-07)"}},
+    {"place_fragment", "메시 편집", "부품 앱(방열 시트 · 무선충전 · 패키지 · 회로 기판)이 낸 조각 덱을 덱의 **파트 자리에 넣는다** — 번호 · 자리 · 단위를 바꾸고 참조를 새 파트로 옮긴다", "조각 fragment 부품 파트 바꿔 넣기 교체 자리표시 placeholder ThermalForge MagneticsForge PackageForge PCBForge INCLUDE_TRANSFORM 단위 변환 회전 휨 warpage", "KooRemapper place_fragment <config.yaml>",
+     {{"p.yaml", R"KRH(model: examples/place_fragment/deck.k
+output: deck_vc
+fragment: examples/place_fragment/vc_part.k
+target_pid: 40
+align: bottom
+)KRH"}, {"b.yaml", R"KRH(model: examples/place_fragment/deck.k
+output: deck_board
+fragment: examples/place_fragment/pcb.k
+fragment_extra: examples/place_fragment/pcb_warpage.k
+target_pid: 40
+at: [7, 2, 1]
+angle: 90
+fragment_units: kg-mm-ms
+deck_units: t-mm-s
+)KRH"}},
+     {"KooRemapper place_fragment p.yaml", "KooRemapper place_fragment b.yaml"},
+     {"examples/place_fragment/deck.k", "examples/place_fragment/vc_part.k", "examples/place_fragment/pcb.k", "examples/place_fragment/pcb_warpage.k"},
+     {"model · output · fragment 가 필요하다. fragment_extra 는 조각의 나머지 파일 하나(PCBForge 의 pcb_warpage.k) — 두 파일을 한 조각으로 읽은 뒤 바꾼다", "target_pid(s) — 비울 파트. 그 요소 · `*PART` · 남이 안 쓰는 절점을 지운다. 빼면 더하기만 한다. 비운 PID 는 다시 쓰지 않는다", "자리는 하나만 — at: [x, y, z](조각의 원점이 갈 자리) 또는 align: bottom | center | top(비운 파트의 가장 얇은 축에서 바닥 · 가운데 · 윗면을", "  맞추고 나머지 두 축은 가운데를 맞춘다. 셸은 두께와 NLOC 를 센다). 둘 다 없거나 둘 다 있으면 rc 1", "axis(기본 [0, 0, 1]) · angle(도) — 조각 원점을 지나는 축으로 돌린 뒤 옮긴다. 재질 방향(AOPT) · 요소 방향 · 초기 응력(전역 성분) · 기준 형상도 함께 돈다.", "  방향 칸을 모르는 재질 · 이력 변수가 있는 초기 응력은 이름을 대고 거절한다", "번호 — 절점 · 요소 · 파트 · 섹션 · 재질 · 열 재질 · 모래시계 · 세트 · 곡선 · 접촉마다, 덱(인클루드까지)과 하나도 안 겹치면 그대로, 겹치면 그 종류를 통째로", "  덱의 가장 큰 번호 위로 민다. 칸에 안 들어가면(I8 은 99,999,999) rc 1", "단위 — fragment_units · deck_units 에 t-mm-s | kg-mm-ms | g-mm-ms | kg-m-s 를 **둘 다** 적으면 바꾼다. 둘 다 빼면 바꾸지 않되, 구조 재질의 밀도가 250 배", "  넘게 다르면 멈추고 무엇을 적을지 말한다. 단위를 다 아는 카드만 바꾼다 — 곡선 · 초기 응력 · 모르는 재질이 있으면 거절", "받는 카드 — 절점 · 솔리드 · 셸 · 두께 셸 요소, `*PART` · `*PART_COMPOSITE`(_LONG · _CONTACT · _TSHELL), 솔리드 · 셸 섹션, 모래시계, 구조 재질, 열 재질,", "  `*MAT_ADD_THERMAL_EXPANSION`, 곡선 · 함수, 파트 · 절점 · 세그먼트 · 셸 · 솔리드 세트, TIED · AUTOMATIC 접촉, 초기 응력, `*INITIAL_FOAM_REFERENCE_GEOMETRY`.", "  그 밖(해석 설정 · 하중 · 구속 · 인클루드 · 변수 …)은 이름을 대고 거절한다 — 부품 앱에서 「부품만(part only)」 으로 내보낸 조각을 준다", "참조 — 파트 세트(목록 · 열 · 옵션 · 범위) · 접촉의 파트 면(새 파트가 여럿이면 새 파트 세트로) · 파트 초기 속도 · 파트 감쇠 · 파트 이력을 새 파트로 옮긴다.", "  비운 파트의 절점 · 요소 · 면을 가리키던 자리와 이웃 파트와 나눠 쓰던 절점은 옮길 수 없다 — pid_refs: strict(기본)는 목록을 내고 **아무것도 쓰지 않고** rc 1,", "  warn 은 그 자리를 치우고 쓴다. 이웃과 붙어 있던 자리는 tied 접촉으로 묶는다(contact)", "쓰기 전에 info 와 같은 참조 검사를 앞뒤로 견줘, 입력 덱에 없던 항목이 생기면 rc 1(쓰지 않는다)", "비울 파트가 인클루드 안에 있으면 rc 1 — flatten_includes: true 로 한 덱으로 펼쳐 돌린다", "산출 둘 — `<output>.k` · `<output>_place_fragment.json`(report 로 바꾼다 — 상자 · 가운데 이동 · 새 파트와 질량 · 번호 구간 · 옮긴 자리 · 경고)", "층 파트가 있는데 덱의 `*CONTROL_SHELL` LAMSHT 가 꺼져 있으면(셸 3 · 두께 셸 4 · 둘 다 5) 경고한다"}},
     {"apply_carryover_plan", "메시 편집", "StepForge 이월 계획(plan.json 판 1 · 2 · 변위장 · 조각 · 새 셸 섹션)을 덱 PID 마다 **적용한다** — keep · transform · morph · remesh · delete · 새 파트", "이월 carryover 계획 plan CAD 개정 변위장 field morph transform remesh delete 바꿔 넣기 stepforge 적용", "KooRemapper apply_carryover_plan <config.yaml>",
      {{"c.yaml", R"KRH(model: examples/apply_carryover_plan/deck.k
 plan: examples/apply_carryover_plan/plan.json

@@ -13,6 +13,8 @@ keywords are kept in a `rawLines_` buffer for verbatim emit.
 | [DynainWriter.cpp](../../src/parser/DynainWriter.cpp) | emits `*INITIAL_STRESS_SOLID` dynain |
 | [ShellReader.cpp](../../src/parser/ShellReader.cpp) | shell-specific parsing helpers |
 | [ElemRefScan.cpp](../../src/parser/ElemRefScan.cpp) | cards pointing at removed elements (canonical IdRefs, per element family, main deck + includes) — tetremesh warn · meshfix / refine refuse |
+| [PartCards.cpp](../../src/parser/PartCards.cpp) | walks `*PART` / `*PART_COMPOSITE…`, material densities, layer stacks, per-part box and mass (shell thickness and NLOC counted) — modelmeta · place_fragment |
+| [FragmentCards.cpp](../../src/parser/FragmentCards.cpp) | closed list of cards an app fragment may hold; one text schema per card row (id category · reference · unit dimension · point / vector / tensor) drives renumber, unit conversion and rotation — [[commands/place_fragment#place_fragment — part-app fragment into a part's place (§55)]] |
 
 ## Tokenization
 

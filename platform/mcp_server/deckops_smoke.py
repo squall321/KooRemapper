@@ -62,6 +62,12 @@ CASES = [
      [REPO / "examples" / "apply_carryover_plan" / f
       for f in ("plan.json", "field_2.bin", "fragment_4.k", "fragment_5.k", "fragment_6.k")],
      {"plan": "plan.json", "output": "deck_applied.k", "report": "deck_applied_carryover.json"}),
+    # 부품 앱의 조각을 파트 자리에 — 두 파일로 된 회로 기판(단위 · 회전 · 번호를 함께 바꾼다)
+    ("place_fragment",
+     REPO / "examples" / "place_fragment" / "deck.k",
+     [REPO / "examples" / "place_fragment" / f for f in ("pcb.k", "pcb_warpage.k")],
+     {"output": "deck_board.k", "fragment": "pcb.k", "fragment_extra": "pcb_warpage.k", "target_pids": [40], "at": [7, 2, 1],
+      "angle": 90, "fragment_units": "kg-mm-ms", "deck_units": "t-mm-s", "report": "deck_board_place_fragment.json"}),
     ("rebind_entities_after_remesh",
      REPO / "examples" / "rebind_entities_after_remesh" / "ours.k",
      [REPO / "examples" / "rebind_entities_after_remesh" / f for f in ("v1.k", "v2.k", "range_diff.json")],

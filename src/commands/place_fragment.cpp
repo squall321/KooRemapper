@@ -81,7 +81,7 @@ bool parseYaml(const std::string& path, Config& c, ConsoleOutput& console) {
         std::string tab;
         if (yamlScanTabIndent(path, tab)) { console.error(yamlTabIndentMessage(kOp, tab)); return false; }
     }
-    YamlKeyGuard guard(kOp, {"model", "input", "output", "fragment", "fragment_extra", "target_pid", "target_pids", "at", "align", "axis", "angle",
+    YamlKeyGuard guard("place_fragment", {"model", "input", "output", "fragment", "fragment_extra", "target_pid", "target_pids", "at", "align", "axis", "angle",
                              "fragment_units", "deck_units", "pid_refs", "flatten_includes", "strict_no_write", "report"});
     YamlIn f(path);
     if (!f.is_open()) { console.error(f.error().empty() ? "Cannot open: " + path : f.error()); return false; }
@@ -583,9 +583,10 @@ int runPlaceFragment(const std::string& yamlFile, ConsoleOutput& console, bool s
         for (const auto& b : cardcut::blocks(all))
             if (b.kw == "*CONTROL_SHELL" && b.data.size() > 1) lamsht = deckscan::fieldInt(cardcut::cut(all[b.data[1]], keywordFieldWidth(all[b.kwLine], fw) >= 20 ? 20 : 10).f, 2);
         const bool thin3 = lamsht == 1 || lamsht == 3 || lamsht == 5, thick4 = lamsht == 4 || lamsht == 5;
+        const bool wantThin = frag.layered(false) || thin3, wantThick = frag.layered(true) || thick4;   // 이미 켠 쪽을 끄라고 권하지 않는다
         if ((frag.layered(false) && !thin3) || (frag.layered(true) && !thick4))
-            warnings.push_back(std::string("조각에 층 파트(*PART_COMPOSITE") + (frag.layered(true) ? "_TSHELL" : "") + ")가 있는데 덱의 *CONTROL_SHELL LAMSHT 가 " + std::to_string(lamsht) + " 다 — 층마다 강성이 크게 다르면 가로 전단이 틀린다. LAMSHT " +
-                               (frag.layered(true) ? (frag.layered(false) ? "5" : "4") : "3") + " 을(를) 켠다(control 명령)");
+            warnings.push_back(std::string("조각에 층 파트(*PART_COMPOSITE") + (frag.layered(true) ? "_TSHELL" : "") + ")가 있는데 덱의 *CONTROL_SHELL LAMSHT 가 " + std::to_string(lamsht) +
+                               " 이다 — 층마다 강성이 크게 다르면 가로 전단이 틀린다. LAMSHT 를 " + (wantThin && wantThick ? "5" : wantThick ? "4" : "3") + " 로 켠다(control 명령)");
     }
 
     // ── 7. 쓴다 ──────────────────────────────────────────────────────────────
