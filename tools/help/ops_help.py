@@ -1923,6 +1923,8 @@ gap_tol: 0.2
           "  말뭉치 덱에서 2.5 배까지 틀렸다(rc 0)",
           "★굽은 사각 셸(2026-12-23) — mass 의 넓이는 LS-DYNA 가 질량에 쓰는 값(면적벡터를 네 코너의 법선에 정사영한 값의 평균 · d3hsp 로 확인 · ELFORM 16) ·",
           "  area_ext 는 면 중심 4 분할이라 mass 의 넓이보다 크다. 평평하면 같다. 전엔 첫 절점의 대각선으로 나눠 성형 덱의 질량이 20 % 까지 컸다",
+          "★재질 표와 층(2026-12-25) — `model.materials` {MID: 읽은 값 · cards[카드마다 칸의 값]} · 층 파트의 `parts[].layers` [[MID, 두께, 각], …].",
+          "  플랫폼의 덱 비교가 이 둘로 층 재질과 재질 카드의 모든 칸을 견준다. 곡선은 번호만 있다",
           "★JSON 맨 위 `modeling_recipe` — 모델링 레시피 덱 반쪽(포털 계약 §3 hwax-modeling-recipe v1 · 2026-12-19 사용자 결정 「modelmeta 에 늘 더한다」) —",
           "  deck_sha256(덱 닫힘 지문 — StepForge 덱 등록과 같은 셈 · 닫힘을 다 못 읽으면 null) · deck{from own_deck · always_null · unresolved[]} ·",
           "  parts[{pid · title · deck{secid · section · t_mm · mid · mat · contacts[id(CID · 없으면 가장 큰 CID 뒤 덱 차례) · type · side · via · set] ·",

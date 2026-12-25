@@ -994,6 +994,11 @@ std::vector<CompositePly> compositePlies(const std::string& plyLine, int intFw, 
             p.thick = std::strtod(t.c_str(), &end);
             if (end != t.c_str() + t.size()) p.thick = std::numeric_limits<double>::quiet_NaN();
         }
+        if (const std::string b = q + 2 < f.size() ? f[q + 2] : std::string(); !b.empty()) {
+            char* end = nullptr;
+            p.angle = std::strtod(b.c_str(), &end);
+            if (end != b.c_str() + b.size()) p.angle = std::numeric_limits<double>::quiet_NaN();
+        }
         out.push_back(p);
     }
     return out;

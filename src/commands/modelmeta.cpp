@@ -408,11 +408,34 @@ struct MmMatKfile {
     // KFileReader 구조 파싱 (5종만)
     bool parsed = false;
     double E = 0, nu = 0, rho = 0, sigy = 0;
+    std::vector<std::string> cards;   // 카드마다 칸의 값(첫 카드의 MID 는 뺀다) — 위 넷에 안 드는 칸(직교 강성 · 감쇠 …)이 바뀐 것을 덱 비교가 안다
 };
 
-// raw 라인에서 *MAT_ 키워드별 MID→{keyword,title} 수집
+// 재질 카드 한 줄의 값 — 칸 폭과 적는 꼴(1.0 · 1.000E+00)이 달라도 같은 값이면 같은 글이다. 빈 칸은 0 이고 뒤의 0 은 버린다
+std::string mm_cardValues(const std::string& line, int width, bool first) {
+    const auto f = KooRemapper::deckscan::cardFields(line, width);
+    std::string out, zeros;
+    for (size_t k = first ? 1 : 0; k < f.size(); ++k) {
+        std::string v = mm_lower(f[k]);
+        char* end = nullptr;
+        const double d = std::strtod(v.c_str(), &end);
+        if (!v.empty() && end == v.c_str() + v.size()) {
+            char b[32];
+            std::snprintf(b, sizeof(b), "%.7g", d == 0 ? 0.0 : d);
+            v = b;
+        }
+        if (v.empty() || v == "0") { zeros += "0,"; continue; }
+        out += zeros + v + ",";
+        zeros.clear();
+    }
+    if (!out.empty()) out.pop_back();
+    return out;
+}
+
+// raw 라인에서 *MAT_ 키워드별 MID→{keyword,title,cards} 수집
 std::map<int, MmMatKfile> mm_scanMatCards(const std::vector<std::string>& lines) {
     std::map<int, MmMatKfile> out;
+    const int deckFw = KooRemapper::deckFieldWidth(lines);
     for (size_t i = 0; i < lines.size(); ++i) {
         std::string s = mm_trim(lines[i]);
         if (!KooRemapper::deckscan::isKeywordLine(lines[i])) continue;   // 1열 규칙(리더와 같다 — 들여 쓴 `*` 줄은 데이터 · 3차 6판)
@@ -459,6 +482,11 @@ std::map<int, MmMatKfile> mm_scanMatCards(const std::vector<std::string>& lines)
         auto& e = out[static_cast<int>(mid)];
         e.keyword = kw;
         if (!title.empty()) e.title = title;
+        const int width = KooRemapper::keywordFieldWidth(lines[i], deckFw) >= 20 ? 20 : 10;
+        e.cards = {mm_cardValues(data, width, true)};
+        for (; j < lines.size() && !KooRemapper::deckscan::isKeywordLine(lines[j]); ++j)
+            if (lines[j].empty() || lines[j][0] != '$') e.cards.push_back(mm_cardValues(lines[j], width, false));
+        while (e.cards.size() > 1 && e.cards.back().empty()) e.cards.pop_back();
     }
     return out;
 }
@@ -786,6 +814,22 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
     // COMPOSITE 셸(*ELEMENT_SHELL_COMPOSITE · _LONG)의 층 카드 — 층 두께 · 층 MID 가 섹션 두께 · 파트 MID 를 덮는다(Vol_I)
     auto shellPlies = [&](const KooRemapper::Element& e) { return KooRemapper::shellElementPlies(mesh, e.id); };
 
+    std::map<int, MmMatKfile> used;   // 파트와 층이 쓰는 재질
+    auto kfileOf = [&](int mid) {
+        MmMatKfile kf;
+        auto mc = matCards.find(mid);
+        if (mc != matCards.end()) kf = mc->second;
+        auto pm = mesh.getMaterials().find(mid);
+        if (pm != mesh.getMaterials().end()) {
+            kf.parsed = true;
+            kf.E = pm->second.E;
+            kf.nu = pm->second.nu;
+            kf.rho = pm->second.density;
+            kf.sigy = pm->second.sigy;
+        }
+        return kf;
+    };
+
     // ── 파트별 메트릭 ──
     struct PartOut {
         int pid = 0;
@@ -798,6 +842,7 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
         double proj[3] = {0, 0, 0};
         int mid = 0;
         MmMatKfile kf;
+        std::vector<KooRemapper::CompositePly> layers;   // 층 파트의 층
         MmMatDb dbm;
         // P1-7 에서 더한 것들. **전부 새 키다** — 기존 10키 값은 한 줄도 건드리지 않았다
         // (plan2 조건: "기존 키 값 불변(하류 파서 보호)").
@@ -949,16 +994,7 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
         }
 
         // 재료
-        auto mc = matCards.find(po.mid);
-        if (mc != matCards.end()) po.kf = mc->second;
-        auto pm = mesh.getMaterials().find(po.mid);
-        if (pm != mesh.getMaterials().end()) {
-            po.kf.parsed = true;
-            po.kf.E = pm->second.E;
-            po.kf.nu = pm->second.nu;
-            po.kf.rho = pm->second.density;
-            po.kf.sigy = pm->second.sigy;
-        }
+        po.kf = kfileOf(po.mid);
         // 밀도 — 층 파트는 층 두께로 평균한 값(두께가 다른 요소 · 두께 셸은 층을 그 비로 늘인다 — Vol_I *PART_COMPOSITE)
         std::string rhoWhy;
         const auto lay = layered.find(pid);
@@ -966,11 +1002,14 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
         double rho = 0;
         if (!isLayered) {
             rho = po.kf.rho = rhoOf(po.mid, rhoWhy);
+            if (po.mid > 0) used[po.mid] = po.kf;
         } else {
             double t = 0, m = 0;
             for (const auto& ply : lay->second.plies) {
                 std::string why;
                 const double r = rhoOf(ply.mid, why);
+                po.layers.push_back(ply);
+                if (ply.mid > 0) (used[ply.mid] = kfileOf(ply.mid)).rho = r;
                 if (ply.thick == 0.0) continue;   // 두께 0 인 층(빠진 층 — Vol_I 의 Zero Thickness)은 무게가 없다
                 if (!(ply.thick >= 0.0)) rhoWhy = " — 층 두께를 읽지 못했다";
                 else if (r <= 0) rhoWhy = " — 층 재질" + why;
@@ -1246,6 +1285,24 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
     };
     auto fsText = [&](double v) { return std::isnan(v) ? std::string("null") : num(v); };
 
+    auto kfile = [&](const MmMatKfile& kf) {
+        bool firstKv = true;
+        auto kv = [&](const std::string& k, const std::string& v, bool quote) {
+            if (!firstKv) rf << ", ";
+            firstKv = false;
+            rf << "\"" << k << "\": " << (quote ? "\"" + mm_jsonEsc(v) + "\"" : v);
+        };
+        if (!kf.keyword.empty()) kv("keyword", kf.keyword, true);
+        if (!kf.title.empty()) kv("name", kf.title, true);
+        if (kf.parsed) {
+            kv("E", num(kf.E), false);
+            kv("nu", num(kf.nu), false);
+            kv("rho", num(kf.rho), false);
+            if (kf.sigy > 0) kv("sigy", num(kf.sigy), false);
+        } else if (kf.rho > 0) {
+            kv("rho", num(kf.rho), false);
+        }
+    };
     rf << "{\n";
     rf << "  \"model\": {\n"
        << "    \"file\": \"" << mm_jsonEsc(cfg.model) << "\",\n"
@@ -1277,6 +1334,19 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
                << ", \"geometry_basis\": " << (mmBad2ndPids.count(pid) ? "null" : "\"corners\"") << "}";
     }
     rf << "],\n";
+    // 파트와 층이 쓰는 재질 카드의 칸 — 플랫폼의 덱 비교가 견준다. 최상위 키를 늘리지 않으려 `model` 안에 둔다(재고 계약)
+    rf << "    \"materials\": {";
+    {
+        size_t i = 0;
+        for (const auto& [mid, kf] : used) {
+            rf << (i++ ? ",\n" : "\n") << "      \"" << mid << "\": {";
+            kfile(kf);
+            rf << (kf.keyword.empty() && kf.title.empty() && !kf.parsed && kf.rho <= 0 ? "" : ", ") << "\"cards\": [";
+            for (size_t k = 0; k < kf.cards.size(); ++k) rf << (k ? ", " : "") << "\"" << mm_jsonEsc(kf.cards[k]) << "\"";
+            rf << "]}";
+        }
+        rf << (i ? "\n    " : "") << "},\n";
+    }
     // ★인클루드 닫힘(사용자 결정 Q4 · 2026-12-12) — 정본 include_closure 가 따라간 맨 `*INCLUDE` 이름마다(읽은 차례 · 중첩 포함) 적힌 그대로의 이름
     //   (`␣+` 이음은 붙인 이름) · 적힌 파일(주 덱 폴더 기준 상대 · 주 덱은 "") · 줄 · 찾았나 · 까닭, 그리고 따라가지 않은 인클루드 카드
     //   (`*INCLUDE_TRANSFORM` …). 플랫폼 업로드 메타의 meta.includes 는 이 names[].name 이다(Python 훑기는 이 칸이 없는 옛 바이너리에서만).
@@ -1353,6 +1423,9 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
           "값이다 — 굽은 사각은 면적벡터를 네 코너의 법선에 정사영한 값의 평균이라 area_ext 보다 작다(2026-12-23). *PART_COMPOSITE: 셸은 "
           "area*sum(t_ply*rho_ply), 두께 셸은 volume*mean(rho_ply)(층 두께로 평균). 밀도는 재질 카드의 RO 칸이다(어느 재질이든 — 2026-12-24). "
           "넓이당 비구조 질량(MAREA)과 *PART_INERTIA 의 질량은 들지 않는다\",\n"
+       << "    \"layers\": \"층 파트(*PART_COMPOSITE)에만 있다. 카드에 적힌 차례로 층마다 [MID, 두께, 재질 각(도)]. 층 파트의 material.mid 는 0 이다\",\n"
+       << "    \"materials\": \"model 안의 칸. 파트와 층이 쓰는 재질 — MID 마다 읽은 값과 cards(카드마다 칸의 값을 콤마로 이은 글. 첫 카드는 MID 를 뺀 RO 부터, 빈 칸은 0, "
+          "뒤쪽의 0 은 뺐다). 곡선 칸에는 번호가 있고 곡선의 값은 없다\",\n"
        << "    \"edge_len\": \"min/max 는 정확값, p50 은 버킷 2048개 히스토그램(오차 (max-min)/2048 "
           "이하). 축퇴 에지는 빼고 센다\",\n"
        << "    \"element_kinds\": \"BEAM/DISCRETE/SEATBELT 는 세지 않는다 — 추적 489장·실사용 "
@@ -1402,27 +1475,16 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
            << (p.hasEdge && geomOk ? "{\"min\": " + num(p.edgeMin) + ", \"p50\": " + num(p.edgeP50) +
                            ", \"max\": " + num(p.edgeMax) + "}"
                          : std::string("null")) << ",\n";
+        if (!p.layers.empty()) {
+            auto value = [&](double v) { return std::isfinite(v) ? num(v) : std::string("null"); };
+            rf << "      \"layers\": [";
+            for (size_t k = 0; k < p.layers.size(); ++k) rf << (k ? ", [" : "[") << p.layers[k].mid << ", " << value(p.layers[k].thick) << ", " << value(p.layers[k].angle) << "]";
+            rf << "],\n";
+        }
         rf << "      \"material\": {\n"
            << "        \"mid\": " << p.mid << ",\n"
            << "        \"kfile\": {";
-        {
-            bool firstKv = true;
-            auto kv = [&](const std::string& k, const std::string& v, bool quote) {
-                if (!firstKv) rf << ", ";
-                firstKv = false;
-                rf << "\"" << k << "\": " << (quote ? "\"" + mm_jsonEsc(v) + "\"" : v);
-            };
-            if (!p.kf.keyword.empty()) kv("keyword", p.kf.keyword, true);
-            if (!p.kf.title.empty()) kv("name", p.kf.title, true);
-            if (p.kf.parsed) {
-                kv("E", num(p.kf.E), false);
-                kv("nu", num(p.kf.nu), false);
-                kv("rho", num(p.kf.rho), false);
-                if (p.kf.sigy > 0) kv("sigy", num(p.kf.sigy), false);
-            } else if (p.kf.rho > 0) {
-                kv("rho", num(p.kf.rho), false);
-            }
-        }
+        kfile(p.kf);
         rf << "},\n";
         if (p.dbm.found) {
             rf << "        \"db\": {\"match_basis\": \"" << p.dbm.basis << "\", "

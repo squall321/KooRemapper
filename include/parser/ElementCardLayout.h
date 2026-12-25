@@ -332,7 +332,7 @@ std::set<int> compositePlyMids(const std::vector<std::string>& lines);
 // 못 읽은 MID(`&변수` · 글자)는 0 이다(두께는 센다 — 예전엔 그 층이 통째로 빠져 두께 · 질량이 말없이 줄었다. 2026-12-25).
 // 셸 COMPOSITE 의 두께는 층 두께의 합이고(설명서 「The thickness of each shell is the summation of the integration point thicknesses」)
 // 층 MID 가 파트 MID 를 덮는다(「these values overrule values specified elsewhere」) — warpage · hfdamp 가 같이 쓴다(2026-12-04)
-struct CompositePly { int mid = 0; double thick = 0.0; };
+struct CompositePly { int mid = 0; double thick = 0.0; double angle = 0.0; };   // angle — B(재질 각 · 도), 못 읽으면 NaN
 std::vector<CompositePly> compositePlies(const std::string& plyLine, int intFw, bool longForm);
 
 // ── 격자 리더가 메시에 담지 않는 `*ELEMENT_*` 카드 ──────────────────────────
