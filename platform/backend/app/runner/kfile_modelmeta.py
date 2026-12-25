@@ -52,6 +52,8 @@ def run_modelmeta(path: Path, *, detect: bool = False, timeout: int = 120) -> di
             return {
                 "parts": data.get("parts", []),
                 "connectivity": data.get("connectivity", {}),
+                # 파트와 층이 쓰는 재질 카드의 칸 — 덱 비교가 견준다. 옛 바이너리의 산출에는 없고, 없으면 비교가 못 견줬다고 말한다
+                **({"materials": model["materials"]} if isinstance(model.get("materials"), dict) else {}),
                 "conventions": data.get("conventions", {}),
                 "orphan_nodes": model.get("orphan_nodes"),
                 # 절점 칸이 모자란 2차 카드가 있으면 위 값이 null(상한일 뿐)이고 까닭이 여기 온다 — null 만 넘기면 까닭이 끊긴다.

@@ -27,6 +27,7 @@ KG_M3 = {"ton/mm³": 1e-12, "kg/mm³": 1e-9, "g/mm³": 1e-6, "kg/m³": 1.0}     
 LEVELS = ("error", "warn", "info")
 LINES_MAX = 5              # 같은 점검을 접촉마다 말할 때의 줄 수
 LINE_SECTIONS = ("beam", "discrete", "seatbelt")      # 파트 표(솔리드 · 셸)에 들지 않는 요소의 섹션
+CELLS_MAX = 6              # 파트 하나에 싣는 층 · 재질 칸의 차이
 YIELD_MIN = 1e-5           # 항복응력 / 탄성계수의 아래 끝 — 납과 순알루미늄이 3e-4 다. GPa 를 MPa 자리에 적으면 1,000 배 작다
 # 파트를 바꿔도 남아 있어야 할 카드 — 파트 · 재질 · 섹션 · 세트 · 접촉은 따로 보거나 부품과 함께 바뀐다
 KEEP_CARDS = re.compile(r"\*((?:ELEMENT_(?:BEAM|DISCRETE|MASS|INERTIA|SEATBELT)|INITIAL_(?!STRESS|STRAIN|FOAM|HISTORY)[A-Z]+|"
@@ -61,7 +62,9 @@ class Deck:
         self.meta = meta if isinstance(meta, dict) else {}
         mm = self.meta.get("modelmeta")
         self.mm = mm if isinstance(mm, dict) else {}
-        self.parts = {int(p["pid"]): _part(p) for p in self.mm.get("parts") or [] if isinstance(p, dict) and "pid" in p}
+        materials = self.mm.get("materials")
+        self.materials = materials if isinstance(materials, dict) else None
+        self.parts = {int(p["pid"]): _part(p, self.materials or {}) for p in self.mm.get("parts") or [] if isinstance(p, dict) and "pid" in p}
         recipe = self.mm.get("modeling_recipe")
         self.recipe = recipe if isinstance(recipe, dict) and isinstance(recipe.get("parts"), list) else None
         self.cards = {int(p["pid"]) for p in self.recipe["parts"]} if self.recipe else set(self.parts)
@@ -122,19 +125,62 @@ class Deck:
         return sum(m for _, m in rows if m is not None), [i for i, m in rows if m is None]
 
 
-def _part(p: dict) -> dict:
+def _stiffness(p: dict) -> list[tuple]:
+    """그 파트의 재질마다 (밀도, 탄성계수, 항복응력) — 층 파트는 층마다."""
+    return [(m["density"], m["modulus"], m["yield"]) for m in p["layers"] or [p]]
+
+
+def _material(kf: dict) -> dict:
+    return {"material": (kf.get("keyword") or "").removeprefix("*").removesuffix("_TITLE") or None, "density": _num(kf.get("rho")) or None,
+            "modulus": _num(kf.get("E")) or None, "poisson": _num(kf.get("nu")), "yield": _num(kf.get("sigy")) or None}
+
+
+def _part(p: dict, materials: dict) -> dict:
     kf = (p.get("material") or {}).get("kfile") or {}
+    card = lambda mid: materials.get(str(mid)) or {}
+    layers = [{"thickness": _num(t), "angle": _num(b), "name": card(mid).get("name") or "", **_material(card(mid)), "cards": card(mid).get("cards")}
+              for mid, t, b in p.get("layers") or []]
     lo, hi = p.get("bbox_min"), p.get("bbox_max")
     box = ([float(v) for v in lo], [float(v) for v in hi]) if isinstance(lo, list) and isinstance(hi, list) and len(lo) == len(hi) == 3 else None
     return {"pid": int(p["pid"]), "title": str(p.get("title") or ""), "type": p.get("elem_class"), "elements": p.get("n_elems"),
             "nodes": p.get("n_node"), "thickness": _num(p.get("thickness")), "mass": _num(p.get("mass")), "mass_why": p.get("mass_reason"),
-            "material": (kf.get("keyword") or "").removeprefix("*").removesuffix("_TITLE") or None,
-            "density": _num(kf.get("rho")) or None, "modulus": _num(kf.get("E")) or None, "poisson": _num(kf.get("nu")),
-            "yield": _num(kf.get("sigy")) or None, "bbox": box}
+            **_material(kf), **({"material": f"층 {len(layers)}개"} if layers else {}), "layers": layers, "cards": card((p.get("material") or {}).get("mid")).get("cards"), "bbox": box}
 
 
 def _brief(p: dict) -> dict:
     return {k: p[k] for k in ("pid", "title", "type", "elements", "thickness", "mass", "material")}
+
+
+def _cells(x: list | None, y: list | None) -> dict:
+    """재질 카드에서 값이 다른 칸 — {"카드.칸": [a, b]}. 첫 카드의 첫 칸(MID)은 표에 없어 둘째 칸부터다."""
+    out = {}
+    for i in range(max(len(x), len(y)) if x is not None and y is not None else 0):
+        a, b = ((v[i].split(",") if i < len(v) and v[i] else []) for v in (x, y))
+        for k in range(max(len(a), len(b))):
+            p, q = (v[k] if k < len(v) else "0" for v in (a, b))
+            try:
+                p, q = (float(re.sub(r"(?<=[\d.])([+-]\d+)$", r"e\1", v)) for v in (p, q))      # 7.733-4 는 LS-DYNA 가 받는 지수 꼴이다
+            except ValueError:
+                pass
+            if not _same(p, q):
+                out[f"{i + 1}.{k + (2 if i == 0 else 1)}"] = [p, q]
+    return out
+
+
+def _inside(x: dict, y: dict) -> dict:
+    """층과 재질 카드에서 달라진 칸 — 앞의 CELLS_MAX 개와 나머지 수."""
+    read = ("material", "density", "modulus", "poisson", "yield")
+    out: dict = {}
+    if len(x["layers"]) == len(y["layers"]):
+        for n, (p, q) in enumerate(zip(x["layers"], y["layers"]), 1):
+            got = {k: [p[k], q[k]] for k in ("thickness", "angle", "name", *read) if not _same(p[k], q[k])}
+            if not got.keys() & set(read):
+                got |= {f"card.{k}": v for k, v in _cells(p["cards"], q["cards"]).items()}
+            out |= {f"layer.{n}.{k}": v for k, v in got.items()}
+    if not x["layers"] and not y["layers"] and all(_same(x[k], y[k]) for k in read):
+        out |= {f"material_card.{k}": v for k, v in _cells(x["cards"], y["cards"]).items()}
+    more = len(out) - CELLS_MAX
+    return dict(list(out.items())[:CELLS_MAX]) | ({"more_cells": [None, more]} if more > 0 else {})
 
 
 def _changes(x: dict, y: dict, slack: float, same_reader: bool) -> dict:
@@ -143,7 +189,7 @@ def _changes(x: dict, y: dict, slack: float, same_reader: bool) -> dict:
            if not _same(x[k], y[k]) and (same_reader or (x[k] not in (None, "") and y[k] not in (None, "")))}
     if x["bbox"] and y["bbox"] and any(abs(p - q) > slack for a, b in zip(x["bbox"], y["bbox"]) for p, q in zip(a, b)):
         out["bbox"] = [x["bbox"], y["bbox"]]
-    return out
+    return out | _inside(x, y)
 
 
 def _pids(v) -> list[int]:
@@ -349,42 +395,48 @@ def compare(meta_a: dict | None, meta_b: dict | None, *, missing_a: list[str] | 
         if gone:
             say("warn", "out_of_place", f"원본에서 있던 자리를 벗어난 파트가 있습니다 — {_named(b, gone)}. 좌표계를 확인하십시오.", gone)
 
-    # 재질의 단위 — 새 파트와 재질 값이 바뀐 파트만
-    units = [u for p in a.parts.values() if p["density"] and (u := density_unit(p["density"])[0])]
+    # 재질의 단위 — 새 파트와 재질 값이 바뀐 파트만. 층 파트는 층마다 본다
+    if common and (a.materials is None or b.materials is None):
+        say("info", "materials_not_compared", f"재질 카드의 칸과 층은 견주지 못했습니다 — {' · '.join(n for n, d in (('원본', a), ('새 덱', b)) if d.materials is None)}이(가) "
+                                              "그 값을 읽기 전 판에서 올라온 파일입니다. 덱을 새로 올리면 견줍니다.")
+    units = [u for p in a.parts.values() for rho, *_ in _stiffness(p) if rho and (u := density_unit(rho)[0])]
     main_unit = max(set(units), key=units.count) if units else None
-    fresh = added | {i for i, c in changed.items() if c.keys() & {"density", "modulus", "yield"}}
-    odd: dict[str, list[int]] = {}
-    stiff, soft = [], []
-    weak = [i for i in sorted(fresh) if (p := b.parts[i])["modulus"] and p["yield"] and p["yield"] < YIELD_MIN * p["modulus"]]
+    fresh = added | {i for i, c in changed.items() if c.keys() & {"density", "modulus", "yield"} or any(k.startswith("layer.") for k in c)}
+    odd: dict[str, dict[int, tuple]] = {}
+    stiff, soft, weak = {}, {}, {}                 # 파트 → 걸린 첫 재질의 (밀도, 탄성계수, 항복응력)
     for i in sorted(fresh):
-        rho, e = b.parts[i]["density"], b.parts[i]["modulus"]
-        if not rho:
-            continue
-        unit, scale = density_unit(rho)
-        if main_unit and unit not in units:
-            odd.setdefault(unit or "고체의 밀도로 볼 수 없는 값", []).append(i)
-        elif e and scale and math.sqrt(e / rho) * scale > SOUND_MAX:
-            stiff.append(i)
-        elif e and scale and rho >= METAL * KG_M3[unit] and math.sqrt(e / rho) * scale < SOUND_MIN:
-            soft.append(i)
+        for row in _stiffness(b.parts[i]):
+            rho, e, sigy = row
+            if e and sigy and sigy < YIELD_MIN * e:
+                weak.setdefault(i, row)
+            if not rho:
+                continue
+            unit, scale = density_unit(rho)
+            if main_unit and unit not in units:
+                odd.setdefault(unit or "고체의 밀도로 볼 수 없는 값", {}).setdefault(i, row)
+            elif e and scale and math.sqrt(e / rho) * scale > SOUND_MAX:
+                stiff.setdefault(i, row)
+            elif e and scale and rho >= METAL * KG_M3[unit] and math.sqrt(e / rho) * scale < SOUND_MIN:
+                soft.setdefault(i, row)
+    first = lambda rows: next(iter(rows.values()))
     for unit, pids in odd.items():
         # kg · mm · ms 덱은 응력이 GPa 다 — 밀도만 고치면 1,000 배 무른 덱이 된다
         also = (" 이 단위계(kg · mm · ms)의 탄성계수와 응력은 GPa 입니다. 밀도만 고치면 1,000배 무른 덱이 됩니다. 밀도는 1/1000 배, 탄성계수와 응력은 1,000배로 "
                 "함께 바꾸십시오." if (unit, main_unit) == ("kg/mm³", "ton/mm³") else "")
         say("warn", "density_unit", f"새 재질의 밀도가 {unit} 크기입니다. 원본은 {main_unit} 크기입니다 — {_named(b, pids)}"
-                                    f"(예 {b.parts[pids[0]]['density']:.4g}). 단위를 확인하십시오.{also}", pids)
+                                    f"(예 {first(pids)[0]:.4g}). 단위를 확인하십시오.{also}", pids)
     # 바꿔 넣은 자리가 통째로 물러졌다 — 밀도만 고친 덱(음속으로는 고무와 가려지지 않는다)
-    ea, eb = ([d.parts[i]["modulus"] for i in ids] for d, ids in ((a, removed - vacant), (b, added)))
+    ea, eb = ([e for i in ids for _, e, _ in _stiffness(d.parts[i])] for d, ids in ((a, removed - vacant), (b, added)))
     if not odd and not soft and ea and eb and all(ea) and all(eb) and max(eb) * SOFTER < max(ea):
-        soft = sorted(added)
+        soft = {i: _stiffness(b.parts[i])[0] for i in sorted(added)}
     if stiff:
         say("warn", "modulus_unit", f"탄성계수가 밀도에 견줘 너무 큽니다(음속이 {SOUND_MAX:,.0f} m/s 를 넘습니다) — {_named(b, stiff)}"
-                                    f"(예 E {b.parts[stiff[0]]['modulus']:.4g}). Pa 와 MPa 를 확인하십시오.", stiff)
+                                    f"(예 E {first(stiff)[1]:.4g}). Pa 와 MPa 를 확인하십시오.", stiff)
     if soft:
-        say("warn", "modulus_unit", f"새 재질이 너무 무릅니다 — {_named(b, soft)}(예 E {b.parts[soft[0]]['modulus']:.4g}, 밀도 {b.parts[soft[0]]['density'] or 0:.4g}). "
+        say("warn", "modulus_unit", f"새 재질이 너무 무릅니다 — {_named(b, soft)}(예 E {first(soft)[1]:.4g}, 밀도 {first(soft)[0] or 0:.4g}). "
                                     "GPa 값을 MPa 자리에 적지 않았는지 확인하십시오.", soft)
     if weak:
-        say("warn", "modulus_unit", f"항복응력이 탄성계수에 견줘 너무 작습니다 — {_named(b, weak)}(예 항복응력 {b.parts[weak[0]]['yield']:.4g}, E {b.parts[weak[0]]['modulus']:.4g}). "
+        say("warn", "modulus_unit", f"항복응력이 탄성계수에 견줘 너무 작습니다 — {_named(b, weak)}(예 항복응력 {first(weak)[2]:.4g}, E {first(weak)[1]:.4g}). "
                                     "GPa 값을 MPa 자리에 적지 않았는지 확인하십시오.", weak)
 
     contacts = _contacts(a, b, common, removed, added, say, limit)

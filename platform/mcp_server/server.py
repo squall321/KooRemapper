@@ -508,7 +508,8 @@ CompareDecksOut = _shape("CompareDecksOut", {
     "totals": "합계 {nodes, elements, parts, contacts, mass, mass_unknown(질량을 못 잰 파트 수), size(크기 xyz)} — 값마다 [a, b]. 덱 단위 그대로.",
     "replaced": "바꿔 넣은 자리 {mass[a, b], mass_unknown, box, center_shift, kept(PID 를 그대로 썼는데 질량이 두 배 넘게 달라져 두 쪽에 다 넣은 파트)} — "
                 "없어진 파트와 새 파트가 다 있거나 kept 가 있을 때만, 아니면 null.",
-    "parts": "{same(그대로인 수), removed · added · changed 는 {total, items}} — changed 행의 changes 는 {칸: [a, b]}.",
+    "parts": "{same(그대로인 수), removed · added · changed 는 {total, items}} — changed 행의 changes 는 {칸: [a, b]}. layer.2.modulus 는 둘째 층의 탄성계수, "
+             "material_card.2.3 은 재질 카드 둘째 장의 셋째 칸, more_cells 는 줄인 칸 수.",
     "contacts": "parts 와 같은 꼴 — changed 행의 follows 가 true 면 없어진 파트 자리를 새 파트가 이어받은 것뿐이다(파트가 그대로면 null). 마찰 · 이름이 "
                 "달라졌으면 friction · renamed 가 [a, b]. 접촉 표가 없는 덱이면 null.",
     "checks": "점검 줄 [{level(error · warn · info), code, message, pids?}] — 무엇이 왜 문제이고 어떻게 고치는지.",
@@ -1124,8 +1125,8 @@ async def compare_decks(
     part_duplicate(같은 파트 번호 두 장) · contact_side_empty · contact_lost(접촉이 없어졌거나 남은 파트가 빠짐) · part_fragment(덱 전체가 아니라 부품 조각 —
     place_fragment 로 넣고 견준다) · card_gone(하중 · 구속 · 해석 설정 따위 카드 종류가 없어짐) · density_unit · modulus_unit(탄성계수 · 항복응력) · out_of_place · sticks_out(모델 밖으로 나옴) · part_gone(자리가 빔) ·
     part_without_elements · mass_shift · source_changed · part_alone · mass_unknown · empty_part · line_part · orphan_nodes · contacts_unknown ·
-    contacts_partial · contact_unresolved · same_file.
-    걸린 것이 없어도 해석이 맞다는 뜻은 아니다 — 메시 품질, 하중 곡선 · 경계 조건의 값, 접촉의 마찰 말고 나머지 칸, 섹션의 옵션, 층의 차례,
+    contacts_partial · contact_unresolved · materials_not_compared(옛 판이 읽은 파일이라 층과 재질 칸을 못 견줌 — 다시 올린다) · same_file.
+    걸린 것이 없어도 해석이 맞다는 뜻은 아니다 — 메시 품질, 곡선 · 경계 조건의 값, 접촉의 마찰 말고 나머지 칸, 섹션의 옵션,
     빔 · 스프링 · 집중 질량의 값은 보지 않는다.
 
     고쳐서 다시 낼 때는 같은 원본으로 새 세션을 만들어 올린다(같은 세션에 같은 이름으로 올리면 `_1` 이 붙고 덱은 옛 파일을 쓴다).

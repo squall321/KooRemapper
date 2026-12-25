@@ -29,7 +29,8 @@ const RESULT: DeckCompareResult = {
   totals: { nodes: [100, 120], elements: [50, 64], parts: [2, 3], contacts: [1, 1], mass: [2e-5, 2.4e-5], mass_unknown: [0, 1], size: [[70, 150, 8], [70, 150, 8]] },
   replaced: { mass: [1e-5, 1.4e-5], mass_unknown: [[], []], box: null, center_shift: 0 },
   parts: { same: 1, removed: { total: 1, items: [part(2, 'BATTERY', 1e-5)] }, added: { total: 40, items: [part(1001, 'CELL', null)] },
-           changed: { total: 1, items: [{ pid: 7, title: 'LID', changes: { thickness: [0.1, 0.2], bbox: [[], []] } }] } },
+           changed: { total: 2, items: [{ pid: 7, title: 'LID', changes: { thickness: [0.1, 0.2], bbox: [[], []] } },
+             { pid: 8, title: 'VC', changes: { 'layer.2.modulus': [23.86, 35.79], 'layer.3.card.1.4': [1, 2], 'material_card.2.1': [0.1, 0.25], more_cells: [null, 4] } }] } },
   contacts: { same: 0, removed: { total: 0, items: [] }, added: { total: 0, items: [] },
               changed: { total: 2, items: [{ id: 3, type: 'TIED', title: 'TAPE', follows: true, slave: { removed: [2], removed_total: 1, added: [1001], added_total: 1 } },
                 { id: 4, type: 'AUTOMATIC', title: 'all', follows: null, friction: [0.2, 0.9], renamed: ['old', 'all'] }] } },
@@ -47,6 +48,7 @@ describe('덱 비교', () => {
     expect(compare.mock.calls[0][0]).toEqual({ a: undefined, b: { session_id: 'NEW', file_id: 5 } })
     const text = document.body.textContent!
     for (const s of ['질량이 1.4 배가 됐습니다.', '없어진 파트 1개', '새로 생긴 파트 40개', '나머지 39개는 줄였습니다.', '두께 0.1 → 0.2 · 자리가 바뀜',
+                     '층 2 탄성계수 23.86 → 35.79 · 층 3 재질 카드 1 의 4째 칸 1 → 2 · 재질 카드 2 의 1째 칸 0.1 → 0.25 · 다른 칸 4곳 더',
                      '바꾼 파트를 따라감', 'slave − 2 + 1001', '+14', '바꾼 자리의 질량', '2.000e-5', '질량(잰 파트만)', '마찰 0.2 → 0.9', '이름 old → all', '(+20.0%)', '(+40.0%)']) expect(text).toContain(s)
     // 기준 덱을 사람이 고르면 그 세션 · 파일을 적어 보낸다
     fireEvent.change(await screen.findByLabelText('기준 덱'), { target: { value: '2' } })

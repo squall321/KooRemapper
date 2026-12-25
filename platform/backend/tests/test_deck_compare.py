@@ -30,7 +30,7 @@ def meta(parts: dict, contacts=(), cards=(), **more) -> dict:
                                   "connections": []}} for i in [*parts, *cards]]
     single = [{"cid": c, "type": k, "title": t} for c, k, t, *_ in contacts]
     return {"nodes": 100, "elements": 8 * len(parts), "modelmeta": {
-        "parts": rows, "connectivity": {"single_surface": single, "contact_edges": []}, "orphan_nodes": 0, "element_id_collisions": 0,
+        "parts": rows, "connectivity": {"single_surface": single, "contact_edges": []}, "orphan_nodes": 0, "element_id_collisions": 0, "materials": {},
         "modeling_recipe": {"parts": recipe, "deck": {"unresolved": []}}}, **more}
 
 
@@ -330,6 +330,43 @@ async def test_yield_stress_poisson_ratio_and_friction_are_compared():
     assert codes(r, "warn") == ["modulus_unit"] and "항복응력" in r["checks"][0]["message"]
     [row] = r["contacts"]["changed"]["items"]
     assert row["friction"] == [.2, .9] and row["follows"] is None and "slave" not in row and r["contacts"]["same"] == 2
+
+
+def layered(core=23.86, rho=1.712e-9, t=0.24, angle=0.0, plies=3, damp="0.1", materials=True) -> dict:
+    """층 파트 2 와, 읽는 값이 밀도뿐인 직교 재질의 파트 1."""
+    m = meta({1: ("sheet", BASE, 2.7e-9, None, 5.4e-5), 2: ("spreader", CELL, None, None, 1e-6)})["modelmeta"]
+    m["parts"][0]["material"] = {"mid": 5, "kfile": {"keyword": "*MAT_ORTHOTROPIC_ELASTIC", "rho": 2.7e-9}}
+    m["parts"][1] |= {"material": {"mid": 0, "kfile": {}}, "layers": [[11, 0.08, 0], [12, t, angle], [11, 0.08, 0]][:plies]}
+    m["materials"] = {"5": {"keyword": "*MAT_ORTHOTROPIC_ELASTIC", "rho": 2.7e-9, "cards": ["2.7e-09,1000,2000,3000", f"{damp},0,0.3"]},
+                      "11": {"keyword": "*MAT_ELASTIC_TITLE", "name": "wall", "rho": 8.9e-9, "E": 120000, "nu": 0.34, "cards": ["8.9e-09,120000,0.34"]},
+                      "12": {"keyword": "*MAT_ELASTIC_TITLE", "name": "core", "rho": rho, "E": core, "nu": 0, "cards": [f"{rho},{core}"]}}
+    if not materials:
+        del m["materials"]
+    return {"nodes": 100, "elements": 16, "modelmeta": m}
+
+
+async def test_layers_and_every_material_field_are_compared():
+    def changes(**kv):
+        r = compare(layered(), layered(**kv))
+        return {p["pid"]: p["changes"] for p in r["parts"]["changed"]["items"]}, r
+
+    assert changes() == ({}, compare(layered(), layered()))
+    assert changes(core=35.79)[0] == {2: {"layer.2.modulus": [23.86, 35.79]}}
+    assert changes(t=0.3, angle=45.0)[0] == {2: {"layer.2.thickness": [0.24, 0.3], "layer.2.angle": [0.0, 45.0]}}
+    assert changes(plies=2)[0] == {2: {"material": ["층 3개", "층 2개"]}}
+    assert changes(damp="0.25")[0] == {1: {"material_card.2.1": [0.1, 0.25]}}          # 읽는 값(밀도)은 같고 다른 칸만 다르다
+    assert compare(layered(damp="7.733-4"), layered(damp="7.733e-04"))["parts"]["changed"]["total"] == 0
+    got, r = changes(rho=1.712e-6)                                                     # 층 하나만 kg/mm³ 로 적음
+    assert "layer.2.density" in got[2] and codes(r, "warn") == ["density_unit"], r["checks"]
+    many = layered()
+    many["modelmeta"]["materials"]["5"]["cards"] = ["1,2,3,4,5,6,7,8"]
+    cut = compare(layered(), many)["parts"]["changed"]["items"][0]["changes"]
+    assert len(cut) == 7 and cut["more_cells"] == [None, 4], cut
+
+
+async def test_a_file_read_before_the_material_table_is_not_called_equal():
+    r = compare(layered(materials=False), layered(core=35.79))
+    assert codes(r) == ["materials_not_compared"] and "원본" in r["checks"][0]["message"] and r["verdict"] == "ok", r["checks"]
 
 
 async def test_a_reused_part_number_is_an_error():
