@@ -1,6 +1,6 @@
 # place_fragment — part-app fragment into a part's place (§55)
 
-Source: [place_fragment.cpp](../../src/commands/place_fragment.cpp), [FragmentCards.cpp](../../src/parser/FragmentCards.cpp), [PartCards.cpp](../../src/parser/PartCards.cpp)
+Source: [place_fragment.cpp](../../src/commands/place_fragment.cpp), [FragmentCards.cpp](../../src/parser/FragmentCards.cpp), [CardIds.cpp](../../src/parser/CardIds.cpp), [PartCards.cpp](../../src/parser/PartCards.cpp)
 Manual: [`KooRemapper_Manual.md`](../../docs/KooRemapper_Manual.md) §55
 
 ## Synopsis
@@ -21,7 +21,9 @@ Takes a deck fragment a part app exported (ThermalForge, MagneticsForge, Package
 6. `ModelAssembler::processPlacedReferences` moves part references to the new PIDs; what cannot be moved follows `pid_refs`.
 7. Run the reference checks `info` uses on input and result; new findings stop the run.
 
-`target_fragment: <name>` replaces a fragment this op placed earlier. The marker comments around the inserted cards bound the block; a JSON comment line after the start marker records origin, rotation, units and box. The whole block goes, omitted position / angle / units come from the record, parts are matched by title (`PlacedRefs::pidMap`), and titled sets keep their old ids (`Placement::setId`) so outside contacts still hold.
+`target_fragment: <name>` replaces a fragment this op placed earlier. The marker comments around the inserted cards bound the block; a JSON comment line after the start marker records origin, rotation, units, box, three probe nodes and card counts. The whole block goes, and omitted position / angle / units come from the record.
+
+Parts, sections, materials, sets and curves with the same title keep their old ids (`Placement::keep`, `PlacedRefs::kept`), so outside cards stay valid untouched. `cardids::references` lists what the cards outside the block use; an id that would dangle stops the run and names what the revision offers. The row-to-part table is shared with the OpenRadioss export ([openradioss_refs.inc](../../src/export/rules/openradioss_refs.inc)).
 
 With `pid_refs: strict` an unmovable reference means nothing is written (rc 1). With `warn` dead members leave sets, and cards whose meaning would change keep the dead id with a warning.
 
@@ -36,7 +38,9 @@ With `pid_refs: strict` an unmovable reference means nothing is written (rc 1). 
 ## Gotchas
 
 - Initial stress cards are in the global frame (Vol_I), so a rotated fragment rotates the tensor.
-- The recorded position is reused only while the old fragment's box still equals the recorded one.
+- The recorded position is reused only while the three probe nodes still sit where they were recorded. A box check alone misses a half turn.
+- Cards a person added between the markers stop the run: they would go with the block.
+- Same-title parts whose count changed stop the run when a card names only some of them.
 - `*INITIAL_STRESS_TSHELL` card 1 has five fields (LARGE is the fifth), unlike the shell card.
 - `*PART_COMPOSITE_TSHELL` layer thicknesses are scaled to the element, so box and mass come from the element.
 - A structural `*MAT` whose fields are unknown is renumbered only; it stops the run when it would have to turn, change units, follow a shifted curve, or move an AOPT 1/4 reference point.
