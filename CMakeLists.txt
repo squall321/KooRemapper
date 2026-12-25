@@ -65,6 +65,9 @@ set(PARSER_SOURCES
     src/parser/InitialStressCard.cpp
     src/parser/ElemRefScan.cpp
     src/parser/MaterialIds.cpp
+    src/parser/PartCards.cpp
+    src/parser/FragmentCards.cpp
+    src/parser/FoamReference.cpp
     src/parser/KFileReader.cpp
     src/parser/MidNodeOrder.cpp
     src/parser/KFileWriter.cpp
@@ -311,6 +314,7 @@ set(COMMAND_SOURCES
     src/commands/extract_parts.cpp
     src/commands/deck_variants.cpp
     src/commands/export_solver.cpp
+    src/commands/place_fragment.cpp
     src/battery/BatteryWriter.cpp
     src/battery/BatteryMaterials.cpp
     src/battery/BatteryContacts.cpp

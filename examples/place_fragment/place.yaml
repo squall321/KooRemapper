@@ -1,0 +1,6 @@
+# 자리표시 파트 40 을 비우고 부품 앱의 조각을 그 바닥에 맞춰 넣는다. 세트 · 접촉 · 초기 속도의 40 은 새 파트로 옮긴다
+model: deck.k
+output: deck_vc
+fragment: vc_part.k
+target_pid: 40
+align: bottom          # 또는 at: [6, 4, 1] — 조각의 원점이 갈 자리

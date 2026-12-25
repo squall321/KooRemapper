@@ -1,0 +1,186 @@
+#!/usr/bin/env python3
+# modelmeta 가 층 파트(*PART_COMPOSITE)의 제목 · 두께 · 질량과 재질 카드의 밀도 칸을 읽는지 손 계산과 견주는 회귀 시험
+"""modelmeta 의 층 파트와 재질 밀도 (2026-12-24).
+
+왜 이 시험이 있나.
+
+  부품 앱(방열 시트 · 무선충전 시트)이 돌려준 덱은 시트를 *PART_COMPOSITE 로 적는다. 리더의 파트 표는 이 카드를 읽지 않아 modelmeta 의
+  제목 · 두께 · 질량이 비었고, 덱 비교가 그 파트를 「이름 없는 파트」 로만 보였다. 밀도도 리더가 물성을 읽는 재질 몇 가지에서만 알아
+  나머지 재질의 파트는 질량이 비었다 — 구조 재질은 Card 1 의 둘째 칸이 RO 다(Vol II).
+
+무엇을 보나.
+  A. 층 파트 셸 — 제목 · 두께(층의 합) · 질량(넓이 × Σ 두께 × 밀도) · 두 층 한 줄 · _LONG · OPTCARD · _CONTACT · 콤마 · LONG=Y · 인클루드
+  B. 요소가 제 두께를 가지면 층을 그 비로 늘인다(Vol_I *PART_COMPOSITE) · 0 칸은 층의 합
+  C. 두께 셸(_TSHELL) — 부피 × 층 두께로 평균한 밀도
+  D. 못 세면 null + 까닭 — 층 재질이 없다 · 밀도 칸이 없는 재질 · 층이 없다
+  E. 리더가 물성을 읽지 않는 재질의 밀도(제목 붙은 것 · 쌓인 것 · 코히시브의 ROFLG) · 스프링의 강성을 밀도로 읽지 않는다
+  F. 접촉 · 층 없는 파트의 값은 예전 그대로
+
+usage: test_modelmeta_layered_parts.py <KooRemapper 바이너리>
+"""
+import glob
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+
+BIN = ""
+FAILS = []
+
+
+def check(name, ok, detail=""):
+    print("  %-96s %s" % (name, "OK" if ok else "FAIL"))
+    if not ok:
+        FAILS.append("%s   %s" % (name, detail))
+
+
+def card(*v, w=10):
+    return "".join(("%%%ds" % w) % x for x in v)
+
+
+def shell_mesh(kw="*ELEMENT_SHELL", thick=None, w=8, rw=16):
+    """2 × 1 사각 하나(파트 1)."""
+    ints = lambda *v: "".join(("%%%ds" % w) % x for x in v)
+    L = ["*NODE"] + [ints(i) + "".join(("%%%d.3f" % rw) % c for c in p) for i, p in
+                     enumerate([(0, 0, 0), (2, 0, 0), (2, 1, 0), (0, 1, 0)], 1)]
+    L += [kw, ints(1, 1, 1, 2, 3, 4)]
+    if thick:
+        L.append("".join(("%%%ds" % rw) % t for t in thick))
+    return L
+
+
+def hex_mesh(kw="*ELEMENT_SOLID", h=0.5):
+    """2 × 1 × h 육면체 하나(파트 1)."""
+    pts = [(x, y, z) for z in (0, h) for x, y in ((0, 0), (2, 0), (2, 1), (0, 1))]
+    return (["*NODE"] + ["%8d%16.3f%16.3f%16.3f" % ((i,) + p) for i, p in enumerate(pts, 1)]
+            + [kw, "".join("%8d" % x for x in (1, 1, 1, 2, 3, 4, 5, 6, 7, 8))])
+
+
+def run(blocks, extra=None, head="*KEYWORD"):
+    d = tempfile.mkdtemp(prefix="mml_")
+    try:
+        open(os.path.join(d, "m.k"), "w", encoding="utf-8").write("\n".join([head] + blocks + ["*END", ""]))
+        for n, t in (extra or {}).items():
+            open(os.path.join(d, n), "w", encoding="utf-8").write("\n".join(t + [""]))
+        open(os.path.join(d, "c.yaml"), "w").write("model: m.k\ndetect: false\n")
+        p = subprocess.run([BIN, "modelmeta", "c.yaml"], cwd=d, capture_output=True, text=True, timeout=300)
+        j = glob.glob(os.path.join(d, "*_modelmeta.json"))
+        out = json.load(open(j[0], encoding="utf-8")) if p.returncode == 0 and j else {}
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+    return (out.get("parts") or [{}])[0], out
+
+
+def want(name, got, mass, basis, t=None, title=None):
+    p = got[0]
+    ok = p.get("mass") is not None and abs(p["mass"] - mass) <= 1e-6 * abs(mass) and p.get("mass_basis") == basis
+    ok = ok and (t is None or (p.get("thickness") is not None and abs(p["thickness"] - t) < 1e-9))
+    ok = ok and (title is None or p.get("title") == title)
+    check("%s — 질량 %g · %s" % (name, mass, basis), ok,
+          {k: p.get(k) for k in ("title", "thickness", "thickness_reason", "mass", "mass_basis", "mass_reason")})
+
+
+def none(name, got, words):
+    p = got[0]
+    check(name, p != {} and p.get("mass") is None and all(w in (p.get("mass_reason") or "") for w in words),
+          {k: p.get(k) for k in ("mass", "mass_reason")})
+
+
+EL = lambda mid, ro: ["*MAT_ELASTIC", card(mid, ro, "1000.0", "0.3")]
+MATS = EL(11, "2.0") + EL(12, "4.0")
+AREA = "area*sum(t_ply*rho_ply)"
+# 층 셋 — 0.1 × 2 + 0.3 × 4 + 0.1 × 2 = 1.6 · 두께 0.5 · 넓이 2 → 3.2
+PLIES = [card(11, "0.1", "0.0", 0, 12, "0.3", "0.0", 0), card(11, "0.1", "0.0", 0)]
+
+
+def comp(kw="*PART_COMPOSITE", plies=PLIES, opt=(), contact=(), title="graphite sheet"):
+    return [kw, title] + list(opt) + [card(1, 16)] + list(contact) + list(plies)
+
+
+def main():
+    global BIN
+    if len(sys.argv) < 2:
+        print(__doc__)
+        return 2
+    BIN = os.path.abspath(sys.argv[1])
+
+    print("A. 층 파트 셸")
+    want("두 층 한 줄 · 홀수 층", run(shell_mesh() + comp() + MATS), 3.2, AREA, 0.5, "graphite sheet")
+    want("빈 층 칸(MID 0) 은 층이 아니다", run(shell_mesh() + comp(plies=PLIES[:1] + [card(11, "0.1", "0.0", 0, 0, "9.0")]) + MATS), 3.2, AREA, 0.5)
+    lng = [card(11, "0.1", "0.0", 0, 501, "1.0"), card(12, "0.3", "0.0", 0, 502, "1.0"), card(11, "0.1", "0.0", 0, 503, "1.0")]
+    want("_LONG(층마다 한 줄 — PLYID 를 층으로 읽지 않는다)", run(shell_mesh() + comp("*PART_COMPOSITE_LONG", lng) + MATS), 3.2, AREA, 0.5)
+    for name, opt in (("칸 왼쪽", "OPTCARD   " + card(103)), ("칸 오른쪽", card("OPTCARD", 103))):
+        g = run(shell_mesh() + comp(opt=[opt]) + MATS)
+        want("OPTCARD 줄(%s)" % name, g, 3.2, AREA, 0.5)
+        rec = [r for r in (g[1].get("modeling_recipe") or {}).get("parts", []) if r.get("pid") == 1]
+        check("  레시피도 그 파트를 층 파트로 읽는다", len(rec) == 1 and rec[0].get("title") == "graphite sheet", rec)
+    want("_CONTACT 줄을 층으로 읽지 않는다", run(shell_mesh() + comp("*PART_COMPOSITE_CONTACT", contact=[card("12", "0.2", "0.0", "0.0")]) + MATS), 3.2, AREA, 0.5)
+    want("콤마 줄", run(shell_mesh() + ["*PART_COMPOSITE", "g", "1,16", "11,0.1,0.0,0,12,0.3,0.0,0", "11,0.1"] + MATS), 3.2, AREA, 0.5)
+    want("주석이 낀 블록 · 빈 제목", run(shell_mesh() + ["*PART_COMPOSITE", "$ note", "", "$#     pid    elform", card(1, 16), "$ ply"] + PLIES + MATS), 3.2, AREA, 0.5, "")
+    c20 = lambda *v: card(*v, w=20)
+    want("LONG=Y 덱", run(shell_mesh(w=20, rw=20) + ["*PART_COMPOSITE", "g", c20(1, 16), c20(11, "0.1", "0.0", 0, 12, "0.3", "0.0", 0), c20(11, "0.1")]
+                         + ["*MAT_ELASTIC", c20(11, "2.0", "1000.0", "0.3"), "*MAT_ELASTIC", c20(12, "4.0", "1000.0", "0.3")],
+                         head="*KEYWORD LONG=Y"), 3.2, AREA, 0.5)
+    want("인클루드 안의 층 파트", run(shell_mesh() + ["*INCLUDE", "sheet.k"], {"sheet.k": ["*KEYWORD"] + comp() + MATS + ["*END"]}), 3.2, AREA, 0.5, "graphite sheet")
+
+    print("B. 요소가 제 두께를 가진 층 파트 — 층을 그 비로 늘인다")
+    want("두께 1.0(층의 합의 두 배)", run(shell_mesh("*ELEMENT_SHELL_THICKNESS", ("1.0",) * 4) + comp() + MATS), 6.4, "area*t_elem*rho", 0.5)
+    want("두께 칸 0 은 층의 합", run(shell_mesh("*ELEMENT_SHELL_THICKNESS", ("0.0",) * 4) + comp() + MATS), 3.2, "area*t_elem*rho", 0.5)
+
+    print("C. 두께 셸")
+    # 부피 1 × 평균 밀도 1.6 / 0.5 = 3.2
+    g = run(hex_mesh("*ELEMENT_TSHELL") + comp("*PART_COMPOSITE_TSHELL") + MATS)
+    want("부피 × 층 두께로 평균한 밀도", g, 3.2, "volume*mean(rho_ply)", None, "graphite sheet")
+    check("두께 셸의 thickness 는 null 그대로", g[0].get("thickness") is None, g[0].get("thickness"))
+
+    print("D. 못 세는 자리")
+    none("층 재질이 덱에 없다", run(shell_mesh() + comp() + EL(11, "2.0")), ["MID 12"])
+    none("층 재질에 밀도 칸이 없다", run(shell_mesh() + comp() + EL(11, "2.0") + ["*MAT_SPRING_ELASTIC", card(12, "4.0")]), ["MID 12", "밀도 칸이 없다"])
+    none("밀도 칸이 변수(&)", run(shell_mesh() + comp() + EL(11, "2.0") + ["*MAT_VISCOPLASTIC_MIXED_HARDENING", card(12, "&ro", "1.0")]), ["MID 12", "RO"])
+    none("층이 없다", run(shell_mesh() + comp(plies=[]) + MATS), ["층이 없다"])
+    p = run(shell_mesh() + comp(plies=[card(11, "abc")]) + MATS)[0]
+    check("층 두께를 못 읽으면 두께 · 질량이 null 이고 까닭이 있다", p.get("thickness") is None and p.get("mass") is None
+          and "층 두께" in (p.get("thickness_reason") or "") and "층 두께" in (p.get("mass_reason") or ""), p)
+
+    print("E. 재질 카드의 밀도 칸")
+    part = ["*PART", "block", card(1, 1, 7), "*SECTION_SOLID", card(1, 1)]
+    vol = "volume*rho"
+    for kw in ("*MAT_ORTHOTROPIC_ELASTIC", "*MAT_002", "*MAT_JOHNSON_COOK", "*MAT_OGDEN_RUBBER", "*MAT_SPOTWELD", "*MAT_FABRIC"):
+        want(kw, run(hex_mesh() + part + [kw, card(7, "3.0", "1000.0", "0.3")] + [card("0.0")] * 4), 3.0, vol)
+    g = run(hex_mesh() + part + ["*MAT_ORTHOTROPIC_ELASTIC_TITLE", "gasket", card(7, "3.0", "1.0"), card("0.0"), card("0.0"), card("0.0")])
+    want("_TITLE 재질", g, 3.0, vol)
+    check("material.kfile 에 rho 가 있고 E 는 없다", (g[0].get("material") or {}).get("kfile", {}).get("rho") == 3.0
+          and "E" not in g[0]["material"]["kfile"], g[0].get("material"))
+    coh = lambda flag: ["*MAT_COHESIVE_ELASTIC", card(7, "3.0", flag, 1, "1.0", "1.0")]
+    want("코히시브 ROFLG 0 — 부피당", run(hex_mesh() + part + coh(0)), 3.0, vol)
+    none("코히시브 ROFLG 1 — 넓이당이라 부피를 곱하지 않는다", run(hex_mesh() + part + coh(1)), ["넓이당"])
+    none("열 재질의 TRO 를 밀도로 읽지 않는다", run(hex_mesh() + part + ["*MAT_THERMAL_ISOTROPIC", card(7, "3.0", 0, "0.0")]), ["MID 7"])
+    none("*MAT_ADD_EROSION 의 칸을 밀도로 읽지 않는다", run(hex_mesh() + part + ["*MAT_ADD_EROSION", card(7, "3.0")]), ["MID 7"])
+
+    print("F. 예전 그대로")
+    plain = ["*PART", "sheet", card(1, 1, 11), "*SECTION_SHELL", card(1, 2), card("0.5", "0.5", "0.5", "0.5")]
+    want("맨 셸", run(shell_mesh() + plain + MATS), 2.0, "area*t*rho", 0.5, "sheet")
+    want("맨 솔리드", run(hex_mesh() + part + EL(7, "3.0")), 3.0, vol, None, "block")
+    contact = ["*CONTACT_AUTOMATIC_SINGLE_SURFACE", card(0, 0, 0, 0), card("0.1"), card("0.0")]
+    out = run(shell_mesh() + comp() + MATS + contact)[1]
+    check("층 파트가 있어도 파트 수 · 접촉이 그대로", out.get("model", {}).get("parts") == 1 and len(out.get("connectivity", {}).get("single_surface") or []) == 1,
+          (out.get("model", {}).get("parts"), out.get("connectivity")))
+
+    contact[2] = card("0.35")
+    out = run(shell_mesh() + comp() + MATS + contact)[1]
+    check("단면 접촉에도 정지 마찰 fs 가 있다", [s.get("fs") for s in out["connectivity"]["single_surface"]] == [0.35], out["connectivity"]["single_surface"])
+    check("두 번 정의한 파트가 없으면 빈 목록", out["model"].get("duplicate_parts") == [], out["model"])
+    more = ["*PART", "again", card(1, 1, 7), "third", card(3, 1, 7), "third again", card(3, 1, 7), "*INCLUDE", "p.k", "*INCLUDE", "p.k"]
+    out = run(shell_mesh() + comp() + MATS + more, {"p.k": ["*PART", "five", card(5, 1, 7), "*END", "*PART", "past the end", card(6, 1, 7), "x", card(6, 1, 7)]})[1]
+    check("파트 카드 둘 이상이 정의한 PID(층 파트와 맨 파트 · 쌓인 카드 · 한 번만 세는 인클루드 · *END 앞까지)", out["model"].get("duplicate_parts") == [1, 3], out["model"].get("duplicate_parts"))
+
+    print("\n%s" % ("모두 통과" if not FAILS else "실패 %d 건" % len(FAILS)))
+    for f in FAILS:
+        print("  - " + f)
+    return 1 if FAILS else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

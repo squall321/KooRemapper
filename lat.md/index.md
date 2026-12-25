@@ -49,6 +49,7 @@ prestress transfer, assembly composition, and explicit/implicit solver setup.
 
 ### Loads & BCs (§12, §26-28)
 - [[commands/restack#restack — layer restacking (§12)]] — layer restacking
+- [[commands/place_fragment#place_fragment — part-app fragment into a part's place (§55)]] — replace a placeholder part with an app-exported fragment
 - [[commands/load#load — load application (§26)]] — load application
 - [[commands/boundary#boundary — boundary conditions (§27)]] — SPC etc.
 - [[commands/rbe#rbe — RBE constraint (§28)]] — RBE constraint

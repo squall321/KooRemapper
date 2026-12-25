@@ -68,6 +68,7 @@
 #include "commands/squeeze_assemble.h"
 #include "commands/cnrb2solid.h"
 #include "commands/cnrb2spring.h"
+#include "commands/place_fragment.h"
 #include "commands/hfdamp.h"
 #include "commands/battery.h"
 #include "commands/strip.h"
@@ -2963,6 +2964,32 @@ static int runMain(int argc, char* argv[]) {
         }
         printBanner(console);
         return runCnrb2Spring(cfgPath, console, strictNoWrite);
+    }
+
+    // 부품 앱이 낸 조각 덱을 파트 자리에 넣는다(2026-12-24)
+    // @lat: [[commands/place_fragment]]
+    if (command == "place_fragment") {
+        bool strictNoWrite = false;
+        std::string badOpt;
+        const std::string cfgPath = configArgWithStrictNoWrite(argc, argv, strictNoWrite, badOpt);
+        if (!badOpt.empty()) {
+            console.error("Unknown option: " + badOpt + " — KooRemapper place_fragment <config.yaml>");
+            return 1;
+        }
+        if (cfgPath.empty()) {
+            console.error("Usage: KooRemapper place_fragment <config.yaml>");
+            console.info("Puts a part-app fragment (ThermalForge, MagneticsForge, PackageForge, PCBForge export) into a deck");
+            console.info("in place of a part, renumbered and written inline. References to the vacated part move to the new parts.");
+            console.info("Minimal config:");
+            console.info("  model: phone.k");
+            console.info("  output: phone_vc");
+            console.info("  fragment: vc_part.k");
+            console.info("  target_pid: 40");
+            console.info("  align: bottom          # or at: [x, y, z]");
+            return 1;
+        }
+        printBanner(console);
+        return runPlaceFragment(cfgPath, console, strictNoWrite);
     }
 
     // HFDamp command

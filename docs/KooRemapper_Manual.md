@@ -224,6 +224,7 @@ Commands:
   iga            등기하해석(IGA) NURBS 박스 생성
   cnrb2solid     CNRB 강체 볼트를 HEX8 솔리드 실린더로 변환
   update         dynain/K파일 *NODE 블록으로 노드 좌표 갱신
+  place_fragment 부품 앱이 낸 조각 덱을 파트 자리에 넣기 (§55)
 
   # 재료/접촉 관리
   matswap        재료 번들 교체
@@ -1761,6 +1762,9 @@ SOFT · SBOPT 를 쓴 흔적이다(SFSA 0 = 기본 1.0 이라 준 배율이 지�
 파트 카드에서 하나를 본다 — `*PART` 의 TMID 가 가리키는 열 재질이 없다(2026-11-22 · 열 · 열-구조 연성 해석에만 필요하다 — 아래 「철자 · TMID
 참조」).
 
+**파트 번호를 두 번 정의했나도 본다(2026-12-25).** `*PART` · `*PART_COMPOSITE` 계열을 통틀어 같은 PID 를 카드 둘이 정의하면 SECID · MID 겹침과 같은
+망가진 카드다(`--strict` 면 rc=1). 앱이 새 부품에 이미 쓰인 번호를 다시 준 덱이 그렇다.
+
 **절점 · 요소 번호를 두 번 정의했나도 본다(2026-11-08).** 주 덱과 인클루드 닫힘을 통틀어 **같은 종류** 안에서 번호가 겹치면
 SECID · MID 겹침처럼 **망가진 카드**다(`--strict` 면 rc=1) — 종류는 절점(`*NODE` · 스칼라 절점) · 솔리드 · 셸 · 티쉘 · 보 족
 (`*ELEMENT_BEAM` · `_DISCRETE` · `_SEATBELT` · `_PLOTEL` — null beam 때문에 서로 달라야 한다). 겹친 블록과 처음 정의한 블록의 짝마다
@@ -1768,7 +1772,7 @@ SECID · MID 겹침처럼 **망가진 카드**다(`--strict` 면 rc=1) — 종�
 리더는 겹친 번호를 **뒤 정의 하나로** 읽으므로 위 `Nodes` · `Elements` 는 그것을 뺀 수이고, 그렇다고 한 줄 더 적는다.
 족을 건넌 같은 요소 번호(셸 1 · 솔리드 1)는 LS-DYNA 가 족마다 번호를 따로 두어 받으므로 **단정하지 않는 알림**(`알림 line N …` · rc ·
 `--strict` 와 무관)이다 — 이 도구의 리더는 그 둘도 한 표로 합친다. 그래서 덱을 쓰는 op 은 리더가 잃은 요소가 있는 덱을 거절하고,
-modelmeta 는 잃은 수(`model.element_id_collisions`)와 요소가 다 빠진 파트 수(`model.parts_missing`)를 싣는다(2026-11-17 · DF-14 —
+modelmeta 는 잃은 수(`model.element_id_collisions`)와 요소가 다 빠진 파트 수(`model.parts_missing`), 파트 카드 둘 이상이 정의한 PID(`model.duplicate_parts`)를 싣는다(2026-11-17 · DF-14 —
 회귀 `tools/regress/test_eid_collision_ops.py`). **2026-12-23 부터 assemble 과 그 길을 쓰는 단독 op(refine · convert · elform · split · offset …),
 extract-surface · contact(면을 읽을 때) · meshfix 도 거절한다** — 덱을 읽자마자 `입력 덱의 요소 번호가 겹쳐 리더가 앞 정의 N개를 잃었다(잃은 요소의 PID …)
 — 이대로 고치면 그 요소가 산출 덱에서 빠진다 …` 로 종료 코드 1(산출 없음). 이 전 판은 그 길에서만 거절이 빠져, 셸 1 과 솔리드 1 이 있는 덱의 refine 이
@@ -10233,3 +10237,112 @@ engine_linux64_gf_ompi -i 04_rigid_drop_openradioss_0001.rad -nt 2     # NORMAL 
   `ds_import_mesh_dB_contact.html` · `ds_contact_scope.html` · `ds_contact_advanced.html` · `gds_import_mesh_dB_gui.html`(Body Grouping) · `ds_mod_assem_obj_rename.html` · `ds_solving_units.html` · `ds_using_cmds_obj_w_MAPDL.html` · `mech_obj/ds_Commands_o_r.html` · `ans_cmd/Hlp_C_GET.html`(ROUT).
 - Abaqus 2016 설명서 — `https://ceae-server.colorado.edu/v2016/books/usi/` 의 `pt02ch10s05s02.html`(가져오기) · `ap01s02.html`(리더가 받는 키워드), Analysis User's Guide 3.2.2(실행).
 - 확인하지 못한 것 — 두 프로그램의 본체. 하중 파일이 Mechanical 에서 도는 것 · 정적 해석이 시간 표로 준 `ACEL` 을 받는지 · `TB,BISO` 의 둘째 상수가 판마다 다르게 적혀 있어 두 직선 소성도 `TB,PLASTIC` 으로만 적었다.
+
+---
+
+## 55. `place_fragment` — 부품 앱이 낸 조각을 파트 자리에 넣기
+
+```
+KooRemapper place_fragment <config.yaml>
+```
+
+```yaml
+model: phone.k              # 넣을 덱
+output: phone_vc            # → phone_vc.k · phone_vc_place_fragment.json
+fragment: vc_part.k         # 부품 앱이 낸 조각(「부품만」 으로 내보낸 것)
+target_pid: 40              # 비울 파트(여럿이면 target_pids: [40, 41]). 빼면 더하기만 한다
+align: bottom               # 비운 파트의 바닥에 맞춘다. 또는 at: [90, 96, 7.44]
+```
+
+ThermalForge(방열 시트) · MagneticsForge(무선충전) · PackageForge(패키지) · PCBForge(회로 기판)는 제 원점과 제 번호로 된 작은 덱을 준다. 이 op 은 그 조각을
+전화기 덱의 자리표시 파트 자리에 넣는다. 번호 · 자리 · 단위를 덱에 맞추고, 비운 파트를 가리키던 세트 · 접촉 · 초기 속도를 새 파트로 옮긴다. 산출은 인클루드 없는
+카드로 적힌 덱 하나다. 부품 앱의 안내에 있는 `*INCLUDE_TRANSFORM` 은 쓰지 않는다 — 그 카드가 든 덱은 우리 op 과 다른 부품 앱이 읽지 못한다.
+
+예제는 `examples/place_fragment/` 다. `place.yaml` 은 솔리드 + 층 시트 조각, `place_board.yaml` 은 두 파일로 된 회로 기판(단위 · 90도 회전)이다.
+
+### 55.1 설정 칸
+
+| 칸 | 뜻 |
+|---|---|
+| `model` · `output` | 덱과 산출. 산출은 `<output>.k` |
+| `fragment` | 조각 덱 하나 |
+| `fragment_extra` | 조각의 나머지 파일 하나 — PCBForge 의 `pcb_warpage.k`(휨 기준 형상). 두 파일을 한 조각으로 읽은 뒤 번호 · 회전 · 단위를 바꾼다 |
+| `target_pid` · `target_pids` | 비울 파트. 그 요소 · `*PART` · 남이 안 쓰는 절점을 지운다. 비운 PID 는 다시 쓰지 않는다 |
+| `at: [x, y, z]` | 조각의 원점이 갈 자리(덱 좌표) |
+| `align: bottom · center · top` | 비운 파트에 맞춘다(55.2). `at` 과 `align` 은 **하나만** 적는다 |
+| `axis` · `angle` | 조각 원점을 지나는 축(기본 z)으로 도는 각(도). 돌린 뒤 옮긴다 |
+| `fragment_units` · `deck_units` | `t-mm-s` · `kg-mm-ms` · `g-mm-ms` · `kg-m-s`. 둘 다 적거나 둘 다 뺀다(55.4) |
+| `pid_refs: strict · warn` | 옮길 수 없는 자리가 있을 때(55.5). 기본 strict |
+| `flatten_includes` | 비울 파트가 인클루드 안에 있을 때 true — 한 덱으로 펼쳐 고친다 |
+| `report` | 보고서 JSON 의 자리. 기본 `<output>_place_fragment.json` |
+
+### 55.2 자리
+
+- `at` 은 조각 파일의 (0, 0, 0) 이 갈 자리다. 부품 앱의 원점이 부품의 바닥 가운데인지 모서리인지는 앱마다 다르다.
+- `align` 은 비운 파트의 상자를 쓴다. 가장 얇은 축에서 바닥 · 가운데 · 윗면을 맞추고, 나머지 두 축은 가운데를 맞춘다.
+- 상자는 셸의 두께를 센다. 섹션의 NLOC 와 `*PART_COMPOSITE` 의 층 두께 합도 본다. 두께 셸(`_TSHELL`)은 요소의 절점이 곧 두께다.
+- 콘솔과 보고서에 비운 상자 · 넣은 상자 · 가운데가 옮겨 간 양이 나온다. 두 상자가 만나지 않으면 경고한다.
+- 돌리면 재질 방향(AOPT 1 ~ 4 의 점과 벡터), 요소 방향(`*ELEMENT_SOLID_ORTHO`), 초기 응력의 텐서(카드의 성분은 전역이다 — Vol_I), 기준 형상의 좌표가 함께 돈다.
+  방향을 어느 칸에 적는지 모르는 재질과 이력 변수가 든 초기 응력은 이름을 대고 거절한다.
+
+### 55.3 번호
+
+절점 · 요소 · 파트 · 섹션 · 재질 · 열 재질 · 모래시계 · 세트 · 곡선(함수) · 접촉을 따로 본다. 조각의 번호가 덱(인클루드까지)과 하나도 안 겹치면 앱이 정한 번호를 그대로
+쓴다. 하나라도 겹치면 **그 종류를 통째로** 덱의 가장 큰 번호 위로 민다 — 겹친 것만 바꾸면 앱이 정한 차례가 섞인다. 칸에 안 들어가면(I8 은 99,999,999) 거절한다.
+LONG=Y · I10=Y 덱에는 그 폭으로 적는다. 민 구간은 보고서의 `ids` 에 있다.
+
+### 55.4 단위
+
+- 두 칸을 다 빼면 바꾸지 않는다. 다만 구조 재질 밀도의 가운데 값이 조각과 덱에서 250 배 넘게 다르면 멈추고 각각 어느 단위로 보이는지 말한다. PackageForge 는
+  kg-mm-ms, 나머지 셋은 t-mm-s 라 그냥 넣으면 밀도가 1000 배 어긋난다.
+- 두 칸을 적으면 바꾼다. 같은 값을 적으면 「단위는 같다」 는 뜻이라 검사 없이 그대로 넣는다.
+- 칸의 단위를 다 아는 카드만 바꾼다 — 절점 · 요소 · 파트 · 섹션 · `*MAT_ELASTIC` · `_RIGID` · `_PIECEWISE_LINEAR_PLASTICITY`(곡선 없이) · `_ORTHOTROPIC_ELASTIC` ·
+  `_ORTHOTROPIC_THERMAL` · 열 재질(등방 · 직교) · 접촉 · 기준 형상. 곡선 · 초기 응력 · 그 밖의 재질이 있으면 이름을 대고 거절한다. 그때는 앱에서 덱과 같은 단위로 내보낸다.
+
+### 55.5 옮기는 자리와 못 옮기는 자리
+
+| 비운 파트를 가리키던 자리 | 하는 일 |
+|---|---|
+| 파트 세트(목록 · `_COLUMN` · `_GENERAL` · `_GENERATE`) | 새 파트로 바꾼다. 범위 꼴에는 새 파트를 더한다 |
+| 접촉의 파트 면(면 종류 3) | 새 파트가 하나면 그 번호로, 여럿이면 새 파트 세트를 지어 면 종류 2 로 |
+| `*INITIAL_VELOCITY_GENERATION` 의 파트 | 같은 방법(STYP 2 → 1) |
+| 파트 감쇠 · 파트 이력 | 새 파트마다 한 줄 |
+| `*MAT_ADD_THERMAL_EXPANSION` | 지운다 — 새 파트의 열팽창은 조각이 정한다 |
+| 세그먼트 · 절점 · 요소 세트, 절점 하중 · 구속, 초기 응력 | **못 옮긴다** — 새 메시는 옛 메시와 짝이 없다 |
+| 이웃 파트와 나눠 쓰던 절점 | **못 옮긴다** — 새 조각은 그 절점에 붙지 않는다. 이웃의 번호와 절점 수를 말한다 |
+| 두 면이 모두 비운 파트인 접촉 | **못 옮긴다** — 새 파트 가운데 어느 둘인지 모른다 |
+
+`pid_refs: strict` 에서 못 옮긴 자리가 하나라도 있으면 목록을 화면에 내고 **아무것도 쓰지 않는다**(종료 코드 1). `warn` 은 그 자리에서 없어진 번호를 치우고 쓴다. 남은 자리는
+사람이 새로 지정한다. 이웃과 붙어 있던 자리는 새 파트와 이웃을 tied 접촉으로 묶는다(§25.2).
+
+쓰기 전에 `info` 와 같은 참조 검사(§11)를 입력 덱과 만든 덱에 돌려, 입력에 없던 항목이 생기면 쓰지 않는다.
+
+### 55.6 받는 조각
+
+절점, 솔리드 · 셸 · 두께 셸 요소, `*PART`, `*PART_COMPOSITE`(`_LONG` · `_CONTACT` · `_TSHELL`), 솔리드 · 셸 섹션, 모래시계, 구조 재질, 열 재질(등방 · 직교 · 그 곡선 꼴 · 상변화),
+`*MAT_ADD_THERMAL_EXPANSION`, `*DEFINE_CURVE` · `_FUNCTION`, 파트 · 절점 · 세그먼트 · 셸 · 솔리드 세트, `*CONTACT_TIED_…` · `_AUTOMATIC_…`(면이 세그먼트 세트 · 파트 세트 · 파트일 때),
+`*INITIAL_STRESS_SOLID` · `_SHELL`, `*INITIAL_FOAM_REFERENCE_GEOMETRY`. 그 밖의 카드는 이름을 대고 거절한다.
+
+- 해석 설정 · 하중 · 구속이 든 조각은 부품 앱에서 「부품만(part only)」 으로 다시 내보낸다. PCBForge 의 `pcb_dr.k` 는 홀로 도는 완화 덱이라 받지 않는다.
+- 조각 안에 정의되지 않은 번호를 가리키는 칸이 있으면 거절한다. 그대로 넣으면 덱의 같은 번호를 가리키게 된다.
+- 칸 뜻을 모르는 구조 재질은 번호만 다룬다. 곡선 번호를 밀거나 돌려야 할 일이 생기면 그 이름을 대고 멈춘다.
+- 층 파트가 있는데 덱의 `*CONTROL_SHELL` LAMSHT 가 꺼져 있으면 경고한다. 구리와 접착제처럼 강성이 크게 다른 층은 LAMSHT 없이는 가로 전단이 틀린다. 셸은 3, 두께 셸은 4, 둘 다면 5 다.
+
+### 55.7 기준 형상 카드가 든 덱을 다른 op 으로 고칠 때
+
+`*INITIAL_FOAM_REFERENCE_GEOMETRY` 는 절점마다 응력이 없을 때의 자리를 적는다. LS-DYNA 는 지금 자리와의 차이를 처음 변형으로 본다. 메시만 바뀌고 이 줄이 그대로면
+그 부품이 없던 응력을 안고 시작한다. 그래서 2026-12-25 부터 메시를 고치는 op 은 이 카드를 이렇게 다룬다.
+
+| 메시가 바뀐 꼴 | op | 카드 |
+|---|---|---|
+| 통째로 옮기거나 돌렸다 | `deck_variants` 의 옮김 · 돌림, `applyfold` 의 강체 묶음, `place_fragment` | 줄도 같은 이동 · 회전을 받는다 |
+| 새 절점이 생겼다 | `refine` · `convert` · `disconnect` · `restack` | 부모 절점이 모두 줄을 가지면 보간한 줄을 더한다 |
+| 절점이 없어졌다 | `restack` · `place_fragment` | 그 절점의 줄을 빼고 수를 말한다 |
+| 모양이 변했다 | `map` · `shellmap` · `update` · `squeeze` · `warpage` · `bend` · `indent` · `stackwrap` | 줄은 그대로 두고 `[WARN]` 에 어긋난 줄의 수와 까닭을 적는다 |
+| 카드의 절점이 산출에 없다 | `merge` · `cnrb2solid` · `meshfix` · `offset` | `[WARN]` — 가리킬 절점이 없는 줄, 줄이 없는 새 절점의 수 |
+| 메시만 새로 낸다 | `unfold` · `tetremesh` | 카드가 산출에 없다고 `[WARN]` 으로 말한다 |
+
+`apply_carryover_plan` 은 이 카드가 고칠 절점을 가리키면 거절한다. 경고가 난 덱은 이 카드를 새 메시로 다시 만들거나 지우고 푼다.
+
+회귀 `tools/regress/test_place_fragment.py`(손으로 지은 덱과 손 계산) · `tools/regress/test_foam_reference.py`(55.7). 전화기 덱에 실제 앱 조각 셋(열 · 자석 · 패키지)을 차례로 넣은 결과는 따로 짠 스크립트의 결과와
+절점 자리 19,344 개 · 파트 97 개의 질량과 상자가 모두 같았다(2026-12-25).

@@ -5,6 +5,7 @@
 #include "parser/IncludeClosure.h"   // FlatDeck — flatten_includes(2026-10-17)
 #include "parser/IdAllocator.h"   // 인클루드 닫힘 · 못 본 자리 경고
 #include "parser/MaterialIds.h"   // 재질 번호 공용 훑기(열 재질 · 덧붙임 카드 · 쌓인 묶음 — 2026-11-08)
+#include "parser/FoamReference.h"   // 기준 형상 카드가 산출의 메시와 맞나
 #include "parser/DeckWriter.h"
 #include "cnrb2spring.h"
 #include "cli/ConsoleOutput.h"
@@ -1491,6 +1492,8 @@ int runCnrb2Spring(const std::string& yamlFile, ConsoleOutput& console, bool str
     std::ostream& out = out_w.stream();
     if (!out_w.ok()) { console.error("[cnrb2spring] 쓸 수 없습니다: " + outPath); return 1; }
     for (const auto& ln : lines) out << ln << "\n";
+    out_w.close();
+    if (const std::string w = KooRemapper::foamref::check("cnrb2spring", modelOrig, outPath); !w.empty()) console.warning(w);
     console.println(cg_fmt("[cnrb2spring] 변환 %d개 -> %s", n, outPath.c_str()));
     return 0;
 }

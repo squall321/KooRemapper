@@ -3,6 +3,7 @@
 #include "parser/IncludeClosure.h"   // FlatDeck — flatten_includes(2026-10-17)
 #include "parser/IncludeScan.h"      // 덱이 쪼개져 있나 — 안내·거절
 #include "parser/DeckScan.h"            // cardFields · fieldInt — 칸 읽기 정본
+#include "parser/FoamReference.h"   // 기준 형상 카드가 산출의 메시와 맞나
 #include "parser/DeckWriter.h"
 #include "parser/IdAllocator.h"   // limitWhy — 정수 상한 까닭 글 · warnGaps
 #include "parser/MaterialIds.h"   // matids::maxId — 새 MID 의 바닥
@@ -1328,6 +1329,7 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console, bool strictNoW
 
     outf << "*END\n";
     outf_w.close();
+    if (const std::string w = KooRemapper::foamref::check("merge", cfg.modelPath, cfg.outputPath); !w.empty()) console.warning(w);
 
     // Summary
     console.info("\nSummary:");

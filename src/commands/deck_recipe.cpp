@@ -164,7 +164,8 @@ DeckHalf build(const std::vector<std::string>& L, const Mesh& mesh, const std::m
         const int w = w10(i);
         std::vector<std::pair<size_t, size_t>> pairs;
         if (composite) {   // 층 카드가 블록 끝까지 — 첫 파트만(그 뒤 줄은 층이다)
-            if (d.size() >= 2 && isCard(d[1], w)) pairs.push_back({d[0], d[1]});
+            const size_t c = d.size() >= 3 && deckscan::upper(deckscan::trim(L[d[1]])).rfind("OPTCARD", 0) == 0 ? 2 : 1;   // OPTCARD 줄은 제목과 PID 줄 사이에 온다
+            if (d.size() > c && isCard(d[c], w)) pairs.push_back({d[0], d[c]});
         } else {
             pairs = readParts(d, w, kw);
         }

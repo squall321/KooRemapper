@@ -407,6 +407,19 @@ public:
                                std::string& headerBlock,
                                std::vector<std::string>& consoleLines);
 
+    // 파트를 통째로 다른 조각으로 갈아 끼운 자리(place_fragment · 2026-12-24)의 같은 처리 — 층이 없으니 접촉 외피를 따지지 않고 새 PID 전부로
+    // 옮긴다(파트 세트 네 꼴 · 접촉의 파트 면 · 파트 초기 속도 · 파트 감쇠 · 파트 이력). 새 조각의 절점 · 요소는 옛것과 짝이 없으니 옛 절점 · 요소를
+    // 가리키던 카드는 못 옮긴 자리다 — warn 이면 그 자리를 치워 없는 번호가 남지 않게 한다. 인클루드 안도 읽어 말한다(고치지는 않는다)
+    struct PlacedRefs {
+        std::set<int> deadPids, deadSolids, deadShells, deadTshells, deadNodes;
+        std::vector<int> newPids;
+        int setFloor = 0;                                      // 새로 짓는 파트 세트의 번호는 이 위로
+        std::vector<PidRefFinding> extra;                      // 부르는 쪽이 찾은 못 옮긴 자리(이웃과 나눠 쓰는 절점)
+        const include_closure::Closure* closure = nullptr;
+    };
+    bool processPlacedReferences(std::vector<std::string>& lines, const PlacedRefs& r, const std::string& policy,
+                                 std::vector<std::string>& addedBlocks, std::string& headerBlock, std::vector<std::string>& consoleLines);
+
     // ★섹션 · 모래시계 번호를 쌓인 묶음까지(2026-11-22 · 3차 3판 L-10) — 가장 큰 SECID(아래 `sectionIdsInUse` 와 같은 규칙) · 가장 큰
     // HGID(`*HOURGLASS` 묶음마다 · 첫 묶음만 세던 훑기가 쌓인 이웃을 놓쳐 matswap 이 그 번호를 다시 냈다), 그 번호의 섹션 · 모래시계
     // **묶음만** 지우기(블록이 비면 블록째 · 줄 수를 모르는 묶음은 두고 kept 를 올린다 — 지운 묶음 수). 단독 matswap · cclip · ale 도 쓴다
@@ -631,6 +644,11 @@ private:
     std::string bornOp_;                       // 지금 절점을 짓는 op 이름(글의 말머리)
     // weights — 부모마다 보간 가중(결정 B4 — 부모 안 보간 · parents 와 같은 차례 · 비면 고르게). 겹친 부모(퇴화 요소)는 가중을 더해 하나로
     void noteBorn(int id, std::vector<int> parents, std::vector<double> weights = {});
+    // 기준 형상 카드(parser/FoamReference.h · 2026-12-25) — 줄이 있는 덩어리가 강체로 움직였으면 줄도 옮기고 새 절점은 부모로 보간한다. 이 실행이 지은
+    //   절점의 부모를 쓰기까지 모아 둔다(옮긴 뒤의 부모 줄로 보간해야 차례와 상관없이 맞는다)
+    std::vector<newnoderefs::Born> foamBorn_;
+    bool hasFoamReference() const;             // 주 덱 · 인클루드에 그 카드가 있나
+    void followFoamReference();
     void applyNewNodeRefs();                   // noteOpFinished · writeOutput 이 부른다(넓힌 뒤 born_ 을 비운다 — 두 번 넣지 않는다)
     // ★Q1(12-20) — 새 절점마다 부모 꼴을 담는 덱 겉면(파트마다 한 번만 나온 면 · 셸은 그 요소)의 꼭짓점을 붙인다(세트 절점만으로 이룬 겉면 위인지)
     //   lumpParts 에 안쪽 꼭짓점이 있는 파트의 꼭짓점을 담는다(덩어리 세트 — 사용자 결정 G2)
@@ -802,6 +820,7 @@ private:
     std::vector<PidRefFinding> pidRefFindings_;
     std::string pidRefPolicy_ = "strict";
     bool strictNoWrite_ = false;   // `--strict-no-write` — strictNoWriteRefusal
+    bool placed_ = false;          // processPlacedReferences 안 — 보고 글이 층이 아니라 새 조각을 말한다
     // offset 다층(material_cards)의 둘째 층부터 — 첫 층이 정한 방향을 물려받는다(원천이 앞 층의 닫힌 솔리드라 ±normal 의 평균이
     //   정해지지 않는다 · 2026-12-03). lastOffsetDir_ 은 applyOffset 이 마지막으로 쓴 방향
     bool inheritOffsetDir_ = false;

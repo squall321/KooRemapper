@@ -61,6 +61,8 @@ def run_modelmeta(path: Path, *, detect: bool = False, timeout: int = 120) -> di
                 #   거절한다. 옛 바이너리는 이 칸을 내지 않는다(None)
                 "element_id_collisions": model.get("element_id_collisions"),
                 "parts_missing": model.get("parts_missing"),
+                # 파트 카드 둘 이상이 정의한 PID — 없으면 빈 목록, 옛 바이너리는 이 칸을 내지 않는다(None)
+                "duplicate_parts": model.get("duplicate_parts"),
                 "bbox_basis": model.get("bbox_basis"),
                 "bbox_all_min": model.get("bbox_min"),
                 "bbox_all_max": model.get("bbox_max"),

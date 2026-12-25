@@ -16379,6 +16379,195 @@
       ]
     },
     {
+      "name": "place_fragment",
+      "category": "mesh",
+      "summary": "Put a deck fragment exported by a part app (ThermalForge, MagneticsForge, PackageForge, PCBForge) into a deck in place of a simple part: renumber, move, rotate, convert units, and move the references of the vacated part to the new parts.",
+      "description": "A part app exports a small deck fragment with its own origin and its own numbers. This op writes the fragment's cards inline into a deck, normally where a placeholder part stood. The target part is vacated first: its elements, its *PART and the nodes nobody else uses are removed. Each number category (node, element, part, section, material, thermal material, hourglass, set, curve, contact) keeps the fragment's numbers when none of them is used by the deck or its *INCLUDE closure; otherwise the whole category is shifted above the deck's largest number. The fragment is rotated about its origin (axis, angle), then moved: 'at' says where its origin goes, 'align' lines it up with the vacated part (centred in the two wide axes, bottom / centre / top along the thinnest one, counting shell thickness and NLOC). Material directions (AOPT), element directions, initial stresses (global components) and *INITIAL_FOAM_REFERENCE_GEOMETRY turn with it; a material whose direction fields are not known is refused by name when a rotation is asked for. References to the vacated part move to the new parts: part sets (list, column, general, generate), the part side of a contact (several new parts become a new part set), *INITIAL_VELOCITY_GENERATION, part damping and part history. What cannot be moved (node, segment and element sets or loads on the vacated mesh, nodes shared with a neighbouring part) is listed; with pid_refs: strict nothing is written. Before writing, the same reference check that info runs is compared with the input deck, and any new finding stops the run.",
+      "invocation": "yaml",
+      "config_style": "structured",
+      "takes_kfile": true,
+      "requires_gmsh": false,
+      "requires_tetgen": false,
+      "params": [
+        {
+          "name": "model",
+          "type": "file",
+          "role": "yaml_field",
+          "yaml_path": "model",
+          "required": true,
+          "description": "The deck the fragment goes into. Its *INCLUDE closure is read so the new numbers stay clear of included files."
+        },
+        {
+          "name": "output",
+          "type": "output",
+          "role": "yaml_field",
+          "yaml_path": "output",
+          "required": true,
+          "description": "Output deck (.k is added when missing). The report is written beside it."
+        },
+        {
+          "name": "fragment",
+          "type": "file",
+          "role": "yaml_field",
+          "yaml_path": "fragment",
+          "required": true,
+          "description": "The part app's fragment deck — the 'part only' export, without control, load or boundary cards. One file."
+        },
+        {
+          "name": "fragment_extra",
+          "type": "file",
+          "role": "yaml_field",
+          "yaml_path": "fragment_extra",
+          "required": false,
+          "description": "The rest of the fragment when the app writes two files, e.g. PCBForge pcb_warpage.k (*INITIAL_FOAM_REFERENCE_GEOMETRY). Both files are read as one fragment before numbering, rotation and unit conversion."
+        },
+        {
+          "name": "target_pids",
+          "type": "array",
+          "role": "yaml_field",
+          "yaml_path": "target_pids",
+          "required": false,
+          "description": "Part(s) to vacate, e.g. [40]. Omit to add the fragment without removing anything (then 'at' is required)."
+        },
+        {
+          "name": "at",
+          "type": "array",
+          "role": "yaml_field",
+          "yaml_path": "at",
+          "required": false,
+          "description": "Where the fragment's origin goes, deck coordinates [x, y, z]. Give exactly one of at and align."
+        },
+        {
+          "name": "align",
+          "type": "enum",
+          "role": "yaml_field",
+          "yaml_path": "align",
+          "required": false,
+          "enum": [
+            "bottom",
+            "center",
+            "top"
+          ],
+          "description": "Line the fragment up with the vacated part: centres match in the two wide axes, and along its thinnest axis the bottoms, centres or tops match. Exactly one of at and align."
+        },
+        {
+          "name": "axis",
+          "type": "array",
+          "role": "yaml_field",
+          "yaml_path": "axis",
+          "required": false,
+          "default": [
+            0,
+            0,
+            1
+          ],
+          "description": "Rotation axis through the fragment origin. Used with angle."
+        },
+        {
+          "name": "angle",
+          "type": "number",
+          "role": "yaml_field",
+          "yaml_path": "angle",
+          "required": false,
+          "default": 0,
+          "description": "Rotation in degrees, applied before moving."
+        },
+        {
+          "name": "fragment_units",
+          "type": "enum",
+          "role": "yaml_field",
+          "yaml_path": "fragment_units",
+          "required": false,
+          "enum": [
+            "t-mm-s",
+            "kg-mm-ms",
+            "g-mm-ms",
+            "kg-m-s"
+          ],
+          "description": "Units the fragment is written in. Give both unit keys or neither. When neither is given nothing is converted, and the run stops if the structural densities differ by more than about 250 times."
+        },
+        {
+          "name": "deck_units",
+          "type": "enum",
+          "role": "yaml_field",
+          "yaml_path": "deck_units",
+          "required": false,
+          "enum": [
+            "t-mm-s",
+            "kg-mm-ms",
+            "g-mm-ms",
+            "kg-m-s"
+          ],
+          "description": "Units of the deck. The same value as fragment_units means no conversion (use it when the densities really differ)."
+        },
+        {
+          "name": "pid_refs",
+          "type": "enum",
+          "role": "yaml_field",
+          "yaml_path": "pid_refs",
+          "required": false,
+          "default": "strict",
+          "enum": [
+            "strict",
+            "warn"
+          ],
+          "description": "What to do when a reference to the vacated part cannot be moved: strict = list them, write nothing, exit 1; warn = clear those places and write the deck."
+        },
+        {
+          "name": "flatten_includes",
+          "type": "boolean",
+          "role": "yaml_field",
+          "yaml_path": "flatten_includes",
+          "required": false,
+          "default": false,
+          "description": "Optional, default false (since 2026-10-17). When the model *INCLUDEs other files, read the whole closure flattened into one standalone deck — each *INCLUDE card replaced by its file's body in LS-DYNA reading order, the include files' *KEYWORD lines dropped — and write the result as one file without *INCLUDE. Without it the op edits only the main deck and stops with exit code 1 (naming this key) when its target parts, materials or cards live only inside an include. Refused when the closure cannot be read completely, has a cycle, or an *INCLUDE + / - or an include *KEYWORD changes the field width."
+        },
+        {
+          "name": "report",
+          "type": "output",
+          "role": "yaml_field",
+          "yaml_path": "report",
+          "required": false,
+          "description": "Report JSON. Default <output>_place_fragment.json: boxes, centre shift, new parts with mass, number ranges, moved references, warnings."
+        }
+      ],
+      "example": {
+        "args": {
+          "model": "deck.k",
+          "output": "deck_vc",
+          "fragment": "vc_part.k",
+          "target_pids": [
+            40
+          ],
+          "align": "bottom"
+        },
+        "note": "실행 검증된 예제 — 자리표시 파트 40 을 솔리드 + 층 시트 조각으로 바꾼다"
+      },
+      "example_folder": "examples/place_fragment",
+      "notes": "FRAGMENT CARDS — accepted: *NODE, *ELEMENT_SOLID / _SHELL (_THICKNESS, _BETA, _OFFSET) / _TSHELL, *PART, *PART_COMPOSITE (_LONG, _CONTACT, _TSHELL), *SECTION_SOLID / _SHELL, *HOURGLASS, structural *MAT_*, *MAT_ADD_THERMAL_EXPANSION, thermal *MAT_THERMAL_* (isotropic, orthotropic, their curve forms, phase change), *DEFINE_CURVE, *DEFINE_FUNCTION, part / node / segment / shell / solid list sets, *CONTACT_TIED_* and *CONTACT_AUTOMATIC_* with sides given as segment set, part set or part, *INITIAL_STRESS_SOLID / _SHELL, *INITIAL_FOAM_REFERENCE_GEOMETRY. Anything else is refused by name, including *INCLUDE, *PARAMETER, control, database, load and boundary cards. A number that points outside the fragment is refused too.\n\nUNITS — only cards whose fields are all known are converted: nodes, elements, parts, solid and shell sections, *MAT_ELASTIC, *MAT_RIGID, *MAT_PIECEWISE_LINEAR_PLASTICITY without curves, *MAT_ORTHOTROPIC_ELASTIC, *MAT_ORTHOTROPIC_THERMAL, isotropic and orthotropic thermal materials, contacts and the reference geometry. A curve, an initial stress or another material refuses the conversion by name.\n\nWARNINGS — boxes of the vacated part and the fragment that do not meet; layered parts while *CONTROL_SHELL LAMSHT is off (3 for shells, 4 for thick shells, 5 for both).\n\nA vacated PID is never reused. Relative paths resolve against the YAML file's directory. If the output or the report is the same file as one the op reads, nothing is written and the run exits 1.",
+      "keys": [
+        {
+          "path": "input",
+          "type": "file",
+          "required": false,
+          "desc": "Alias of model."
+        },
+        {
+          "path": "target_pid",
+          "type": "integer",
+          "required": false,
+          "desc": "One part to vacate (also N-M or a list). Give target_pid OR target_pids — both exits 1. 'all' is not accepted."
+        },
+        {
+          "path": "strict_no_write",
+          "type": "boolean",
+          "required": false,
+          "default": false,
+          "desc": "Accepted for the same configs as restack and merge (also the flag --strict-no-write). This op never writes the deck under pid_refs: strict when a reference is left, with or without it."
+        }
+      ]
+    },
+    {
       "name": "apply_carryover_plan",
       "category": "mesh",
       "summary": "Apply a StepForge carry-over plan (plan.json version 1 or 2, with its displacement fields, fragments and new shell sections) to the deck it was made for: per deck PID keep, rigid transform, morph, remesh or delete, and insert new parts.",

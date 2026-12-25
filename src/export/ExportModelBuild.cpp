@@ -457,7 +457,7 @@ void Builder::readParts() {
         };
         if (composite) {   // 층 카드가 블록 끝까지 — 파트 하나
             size_t c = 1;
-            if (c < d.size() && deckscan::upper(L()[d[c]]).rfind("OPTCARD", 0) == 0) ++c;
+            if (c < d.size() && deckscan::upper(deckscan::trim(L()[d[c]])).rfind("OPTCARD", 0) == 0) ++c;
             if (c >= d.size() || intAt(fields(d[c]), 0) <= 0) continue;
             const auto f = fields(d[c]);
             Part* p = add(d[0], f);

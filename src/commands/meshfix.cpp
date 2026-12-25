@@ -11,6 +11,7 @@
 #  endif
 #endif
 
+#include "parser/FoamReference.h"   // 기준 형상 카드가 산출의 메시와 맞나
 #include "parser/DeckWriter.h"
 #include "parser/OutputGuard.h"   // 쓸 파일이 읽는 파일을 덮는지(2026-11-07)
 #include "parser/IncludeClosure.h"   // sameFile — polish 임시 파일의 폴더가 산출 폴더인지(2026-11-07)
@@ -3142,6 +3143,7 @@ int runMeshFix(const char* configPath, ConsoleOutput& console) {
         return 1;
     }
     console.success("Output written");
+    if (const std::string w = KooRemapper::foamref::check("meshfix", cfg.model, cfg.output); !w.empty()) console.warning(w);
     if (!a4Warn.empty()) console.println(a4Warn);
 
     // 13. Cleanup temp files
