@@ -300,7 +300,7 @@ std::string copyDefinition(const std::vector<std::string>& lines, int mid, int n
     return out;
 }
 
-std::string elementAxesMaterial(const std::vector<std::string>& lines, int mid) {
+bool aoptOf(const std::vector<std::string>& lines, int mid, std::string& kw, std::string& cell) {
     // 키워드 → AOPT 칸(묶음 안의 카드 차례 · 칸 차례, 1 부터) — Vol II R16
     static const std::map<std::string, std::pair<size_t, size_t>> at = {
         {"*MAT_ORTHOTROPIC_ELASTIC", {2, 4}}, {"*MAT_002", {2, 4}}, {"*MAT_ANISOTROPIC_ELASTIC", {3, 8}}, {"*MAT_002_ANIS", {3, 8}},
@@ -324,22 +324,28 @@ std::string elementAxesMaterial(const std::vector<std::string>& lines, int mid) 
     };
     const Scan s = scan(lines);
     const auto d = s.defs.find(mid);
-    if (d == s.defs.end()) return {};
+    if (d == s.defs.end()) return false;
     const Block& blk = s.blocks[d->second.front().first];
     const Set& set = blk.sets[d->second.front().second];
-    std::string kw = deckscan::kwBare(deckscan::keywordToken(lines[blk.keyword]));
+    kw = deckscan::kwBare(deckscan::keywordToken(lines[blk.keyword]));
     if (kw.size() > 6 && kw.compare(kw.size() - 6, 6, "_TITLE") == 0) kw.resize(kw.size() - 6);
     const auto it = at.find(kw);
-    if (it == at.end()) return {};
+    if (it == at.end()) return false;
     size_t card = 0;
     for (size_t i = set.card1; i <= set.last; ++i) {
         if (commentLine(lines[i]) || ++card != it->second.first) continue;
         const auto f = deckscan::cardFields(lines[i], blk.width);
-        const std::string a = f.size() < it->second.second ? std::string() : deckscan::trim(f[it->second.second - 1]);
-        double v = 0;
-        return a.empty() || (carryover::realField(a, v) && v == 0) ? kw : std::string();
+        cell = f.size() < it->second.second ? std::string() : deckscan::trim(f[it->second.second - 1]);
+        return true;
     }
-    return {};
+    return false;
+}
+
+std::string elementAxesMaterial(const std::vector<std::string>& lines, int mid) {
+    std::string kw, a;
+    double v = 0;
+    if (!aoptOf(lines, mid, kw, a)) return {};
+    return a.empty() || (carryover::realField(a, v) && v == 0) ? kw : std::string();
 }
 
 }  // namespace matids

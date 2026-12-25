@@ -96,6 +96,8 @@ std::vector<bool> midAddOnMask(const std::vector<std::string>& lines, int mid, i
 // 그 MID 의 재질이 재질축을 요소 절점 차례(N1 · N2 · N4 — AOPT 0 · 빈 칸)로 잡는 이방성 솔리드 재질이면 그 키워드, 아니면 빈 글자.
 // 표에 있는 재질(Vol II R16 의 AOPT 카드 자리)만 본다 — 표에 없는 재질 · AOPT 칸이 수가 아니거나 그 카드가 없는 정의는 말하지 않는다.
 std::string elementAxesMaterial(const std::vector<std::string>& lines, int mid);
+// 같은 표로 그 재질의 AOPT 칸 글자(빈 칸이면 빈 글) — 표에 없는 재질 · 그 카드가 없는 정의면 false
+bool aoptOf(const std::vector<std::string>& lines, int mid, std::string& kw, std::string& cell);
 
 }  // namespace matids
 }  // namespace KooRemapper

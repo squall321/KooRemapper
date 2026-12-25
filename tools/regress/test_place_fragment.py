@@ -18,6 +18,7 @@
   G. 회전 — 재질 방향 · 초기 응력 텐서 · 기준 형상 · 방향을 모르는 재질은 이름을 대고 거절
   H. 회로 기판 두 파일 — 메시 + 휨 기준 형상. 90도 · 단위 · 번호를 함께. REF 1.0 은 그대로
   I. 인클루드 · 설정 파일 — 비울 파트가 인클루드 안 · flatten_includes · at 과 align · 모르는 키 · 목록 꼴 · BOM · 탭
+  J. 조용히 틀리던 자리 — 쌓인 둘째 줄 · *_GENERAL 의 PART 줄 · 번호 범위 세트 · 매개변수 · 못 읽은 인클루드 · 조각의 방향 · 곡선 · 열 재질 번호
 
 usage: test_place_fragment.py <KooRemapper 바이너리>
 """
@@ -476,10 +477,10 @@ def part_h():
 
     rc, log, o, rep, d = run(files, fragment_extra="warp.k", fragment_units="kg-mm-ms", deck_units="t-mm-s", at="[4, 2, 1]")
     check("돌리지 않아도 두 파일을 함께 넣는다", rc == 0 and rep["fragment_extra"] == "warp.k" and len(o.of("*INITIAL_FOAM_REFERENCE_GEOMETRY")[0]) == 10, log)
-    rc, log, o, rep, d = run(dict(files, **{"phone.k": deck(["*HOURGLASS", c10(6, 4, 0.05)])}), **cfg)
+    rc, log, o, rep, d = run(dict(files, **{"phone.k": deck(["*HOURGLASS", c10(1, 4, 0.05)])}), **cfg)
     hg = o and [int(cells(b[-1])[0]) for b in o.of("*HOURGLASS_TITLE")]
     comp = o and cells(o.of("*PART_COMPOSITE_TSHELL")[0][1])
-    check("층 판의 모래시계 번호는 여섯째 칸이다(Vol_I Card 3b) — 덱에 6 번이 있으면 카드와 같이 밀린다", rc == 0 and o and hg[0] > 6 and comp[5] == str(hg[0]) and comp[3] == "", (hg, comp, log[-400:]))
+    check("층 판의 모래시계 번호는 여섯째 칸이다(Vol_I Card 3b) — 덱에 같은 번호가 있으면 카드와 같이 밀린다", rc == 0 and o and hg[0] == 2 and comp[5] == str(hg[0]) and comp[3] == "", (hg, comp, log[-400:]))
     rows = ["*INITIAL_FOAM_REFERENCE_GEOMETRY"] + [nline(k, (0.0, 0.0, k)) for k in (1, 101, 105, 108)]
     rc, log, o, rep, d = run({"phone.k": deck(rows), "part.k": solid_frag()})
     check("덱에 있던 기준 형상 — 비운 파트의 줄만 빠지고 나머지는 바이트 그대로 · 몇 줄인지 말한다", rc == 0 and o.of(rows[0]) == [[rows[1]]] and "줄 3 개를 뺐다" in log, log)
@@ -537,13 +538,107 @@ def part_i():
     check("report 의 폴더가 없으면 덱도 쓰지 않는다", rc == 1 and not wrote(d), log)
 
 
+def part_j():
+    print("── J. 조용히 틀리던 자리")
+    f = lambda *extra, **kw: {"phone.k": deck(list(extra), **kw), "part.k": solid_frag()}
+    left = lambda name, card, *extra: refused(name, f(*extra), [card + " (left)"])
+    manual = lambda name, card, *extra: refused(name, f(*extra), [card + " (manual)"])   # 새 조각에 옮길지 지울지 사람이 정할 자리
+
+    # 한 키워드 아래 쌓인 둘째 줄 — 첫 줄만 보면 비운 파트가 남는다
+    curve = ["*DEFINE_CURVE", c10(7), "%20s%20s" % ("0.", "0."), "%20s%20s" % ("1.", "1.")]
+    manual("강제 운동의 둘째 줄", "*BOUNDARY_PRESCRIBED_MOTION_RIGID", "*BOUNDARY_PRESCRIBED_MOTION_RIGID", c10(1, 1, 0, 7, "1.0"), c10(40, 3, 0, 7, "1.0"), *curve)
+    manual("강체 묶기의 둘째 줄", "*CONSTRAINED_RIGID_BODIES", "*CONSTRAINED_RIGID_BODIES", c10(1, 5), c10(1, 40))
+    manual("변형체 → 강체의 둘째 줄", "*DEFORMABLE_TO_RIGID", "*DEFORMABLE_TO_RIGID", c10(1, 0), c10(40, 1))
+    manual("자동 전환의 D2R 줄", "*DEFORMABLE_TO_RIGID_AUTOMATIC", "*DEFORMABLE_TO_RIGID_AUTOMATIC", c10(1, 1, 0, "0.001"), c10(0, 0, 0, 0, 1, 0), c10(40, 1))
+    move = lambda pid, ifset: "%8d%16s%16s%16s%8d%8d" % (pid, 0.0, 0.0, 1.0, 0, ifset)
+    manual("파트 옮기기의 둘째 줄", "*PART_MOVE", "*PART_MOVE", move(1, 0), move(40, 0))
+    rc, log, o, rep, d = run(f("*PART_MOVE", move(1, 0), move(40, 1)))
+    check("파트 옮기기의 IFSET 1 은 파트 세트 번호다 — 비운 파트가 아니다", rc == 0, log)
+    manual("접촉 형상", "*CONTACT_ENTITY", "*CONTACT_ENTITY", c10(40, 1, 50, 2), *[c10(0)] * 5)
+    rc, log, o, rep, d = run({"phone.k": deck(["*LOAD_GRAVITY_PART", c10(1, 3, 7), c10(40, 3, 7)] + curve), "part.k": solid_frag((1, 2))})
+    g = [cells(l) for l in o.of("*LOAD_GRAVITY_PART")[0]] if o else []
+    check("파트별 중력은 새 파트마다 한 줄", [int(r[0]) for r in g] == [1, 41, 42] and all(r[1:3] == ["3", "7"] for r in g), (g, log))
+
+    # *_GENERAL 세트의 PART 줄
+    for i, kw in enumerate(("NODE", "SEGMENT", "SOLID", "SHELL")):
+        rc, log, o, rep, d = run(f("*SET_%s_GENERAL" % kw, c10(60 + i), c10("PART      ", 40)))
+        row = o.of("*SET_%s_GENERAL" % kw)[0][1] if o else ""
+        check("*SET_%s_GENERAL 의 PART 줄이 새 파트를 가리킨다" % kw, cells(row)[:2] == ["PART", "41"], (row, log))
+    left("일반 세트의 요소 줄", "*SET_SOLID_GENERAL", "*SET_SOLID_GENERAL", c10(62), c10("ELEM      ", 101))
+    left("요소 센서", "*SENSOR_DEFINE_ELEMENT", "*SENSOR_DEFINE_ELEMENT", c10(1, "SOLID", 101, "XX", "STRESS"))
+
+    # 번호 범위 세트 — 비운 것이 없는 범위(고정 지그)에는 새 번호가 들어가지 않는다. 비운 것이 든 범위는 「모두」 로 적은 것이라 새 조각도 들어간다
+    n9, e9 = box(9000, 9000, 9, (0, 0, -5), (20, 10, -1))
+    jig = ["*NODE"] + n9 + ["*ELEMENT_SOLID"] + e9 + ["*PART", "jig", c10(9, 1, 1)]
+    spc = lambda lo, hi: jig + ["*SET_NODE_LIST_GENERATE", c10(70), c10(lo, hi), "*BOUNDARY_SPC_SET", c10(70, 0, 1, 1, 1)]
+    rc, log, o, rep, d = run(f(*spc(9000, 9999)))
+    check("고정 지그의 절점 범위(9000 ~ 9999)를 피해 민다", rc == 0 and min(o.pid_nodes(41)) == 10000, (o and sorted(o.pid_nodes(41)), log))
+    rc, log, o, rep, d = run(f("*SET_PART_LIST_GENERATE", c10(71), c10(500, 599)) | {"part.k": solid_frag((510,))})
+    check("덱에 없는 번호라도 범위 안이면 민다(파트 510 → 600)", rc == 0 and o.bbox(600) == [4, 2, 1, 8, 6, 3], log)
+    rc, log, o, rep, d = run(f("*SET_NODE_LIST_GENERATE", c10(70), c10(1, 99999999)))
+    check("모든 절점을 적은 범위는 그대로 둔다 — 새 절점도 들어간다", rc == 0 and min(o.pid_nodes(41)) < 99999999 and "(left)" not in log, log)
+    refused("좁은 범위에 비운 절점과 새 절점의 일부만 든다", f("*SET_NODE_LIST_GENERATE", c10(70), c10(101, 110)), ["*SET_NODE_LIST_GENERATE (left)"])
+    everywhere = {"phone.k": deck(jig + ["*SET_PART_LIST_GENERATE", c10(72), c10(9, 9), c10(41, 99999999)]), "part.k": solid_frag()}
+    refused("피할 자리가 없는 범위면 말하고 멈춘다", everywhere, ["*SET_PART_LIST_GENERATE (left)"])
+    refused("더하기만 해도 범위를 본다", everywhere, ["*SET_PART_LIST_GENERATE (left)"], drop=("target_pid",), at="[6, 4, 9]")
+
+    # 번호로 읽히지 않는 구성원 · 매개변수
+    left("매개변수로 적은 비운 파트", "*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE", "*PARAMETER", "I pid40           40", "*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE", c10("&pid40", 1, 3, 3), c10(0.1), c10("1.0"))
+    rc, log, o, rep, d = run(f("*PARAMETER", "I n1               1", "*SET_NODE_LIST", c10(9), c10(101, "&n1", 2)), pid_refs="warn")
+    check("&n1 이 든 절점 목록은 지우지 않고 알린다", rc == 0 and cells(o.of("*SET_NODE_LIST")[0][1])[:3] == ["101", "&n1", "2"] and "&n1" in log, log)
+
+    # warn 으로 두고 간 자리는 산출을 막지 않는다 — 알린 것이기 때문이다
+    hist = f("*DATABASE_HISTORY_NODE_ID", c10(101, "corner"))
+    refused("비운 절점을 재는 카드 — strict", hist, ["*DATABASE_HISTORY_NODE_ID (manual)"])
+    rc, log, o, rep, d = run(hist, pid_refs="warn")
+    check("비운 절점을 재는 카드 — warn 이면 쓰고 남은 것을 말한다", rc == 0 and "산출에 남았다" in log, log)
+
+    # 인클루드 — 다 읽지 못하면 번호가 겹치는지 모른다. 산출을 다른 폴더에 쓰면 이름이 어긋난다
+    inc = f("*INCLUDE", "fix.k")
+    refused("없는 인클루드", inc, "fix.k")
+    rc, log, o, rep, d = run(inc, pid_refs="warn")
+    check("없는 인클루드 — warn 이면 알리고 쓴다", rc == 0 and "fix.k" in log, log)
+    inc["fix.k"] = ["*KEYWORD", "*SET_PART_LIST", c10(80), c10(1), "*END"]
+    refused("인클루드가 있는데 산출이 다른 폴더", inc, "flatten_includes", output="res/out")
+    inc["fix.k"] = ["*KEYWORD", "*LOAD_GRAVITY_PART", c10(40, 3, 0), "*END"]
+    refused("인클루드 안의 파트별 중력", inc, ["fix.k", "*LOAD_GRAVITY_PART (left)"])
+
+    # 조각의 재질 — 자리를 옮기면 못 따라가는 방향 · 조각 밖을 가리키는 곡선 · 바꾼 값이 칸에 안 들어감
+    comp = lambda aopt, vec: solid_frag(mat=["*MAT_COMPOSITE_DAMAGE", c10(1, "8.9e-9", "100000.", "10000.", "10000.", 0.02, 0.02, 0.02), c10("5000.", "5000.", "5000.", 0, aopt),
+                                             c10("0.0", "0.0", "0.0", *vec), c10("0.0", "0.0", "1.0", 0, 0, 0), c10("0.0")])
+    refused("AOPT 4 의 기준점은 옮기지 못한다", {"phone.k": deck(), "part.k": comp("4.0", (0, 0, 0))}, "AOPT")
+    refused("AOPT 가 좌표계 번호면(음수) 조각 밖을 가리킨다", {"phone.k": deck(), "part.k": comp("-3.0", (0, 0, 0))}, "AOPT")
+    rc, log, o, rep, d = run({"phone.k": deck(), "part.k": comp("2.0", ("1.0", "0.0", "0.0"))})
+    check("AOPT 2 의 벡터는 자리를 옮겨도 그대로다", rc == 0, log)
+    mpl = ["*MAT_MODIFIED_PIECEWISE_LINEAR_PLASTICITY", c10(1, "8.9e-9", "120000.", "0.34", "200.0", "0.0", "0.0", "0.0"), c10("0.0", "0.0", 5, 0, "0.0"), c10("0.0"), c10("0.0")]
+    refused("조각이 덱의 곡선에 걸린다", {"phone.k": deck(["*DEFINE_CURVE", c10(5)] + curve[2:]), "part.k": solid_frag(mat=mpl)}, "곡선")
+    rc, log, o, rep, d = run({"phone.k": deck(["*DEFINE_CURVE", c10(5)] + curve[2:]), "part.k": solid_frag(mat=mpl, extra=["*DEFINE_CURVE", c10(5)] + curve[2:])})
+    m = o.of("*MAT_MODIFIED_PIECEWISE_LINEAR_PLASTICITY") if o else []
+    check("곡선을 함께 주면 카드와 곡선이 같이 밀린다", rc == 0 and cells(m[0][1])[2] == "6" and [int(cells(b[0])[0]) for b in o.of("*DEFINE_CURVE")] == [5, 6], log)
+    refused("비국소 재질은 담지 않는다", {"phone.k": deck(), "part.k": solid_frag(extra=["*MAT_NONLOCAL", c10(5, 1, 8, 2, 0.5, 10), c10(1)])}, "*MAT_NONLOCAL")
+    th = ["*MAT_THERMAL_ISOTROPIC", c10(8, "8900.", 0, "-12.34567"), c10("385.", "400.")]
+    si = {"phone.k": deck(), "part.k": solid_frag(mat=["*MAT_ELASTIC", c10(1, "8900.", "1.2e11", "0.34")], extra=th)}
+    refused("바꾼 값이 칸에 들어가지 않으면 0 으로 적지 않는다", si, "칸에 들어가지 않는다", fragment_units="kg-m-s", deck_units="kg-mm-ms")
+
+    # 번호 — 한 키워드 아래 쌓인 열 재질 · 강체 묶음도 센다
+    stack = ["*MAT_THERMAL_ISOTROPIC", c10(7, "2.7e-9"), c10("9.0e8", "200."), c10(8, "1.0e-9"), c10("1.0e9", "0.2")]
+    part = solid_frag(extra=["*MAT_THERMAL_ISOTROPIC", c10(8, "8.9e-9"), c10("3.85e8", "400.")])
+    part = [c10(1, 1, 1, 0, 0, 0, 0, 8) if l == c10(1, 1, 1) else l for l in part]
+    rc, log, o, rep, d = run({"phone.k": deck(stack), "part.k": part})
+    t = o.of("*MAT_THERMAL_ISOTROPIC") if o else []
+    check("쌓인 둘째 열 재질의 번호를 피한다", rc == 0 and int(cells(t[-1][0])[0]) == 9 and cells(o.of("*PART")[-1][1])[7] == "9", log)
+    cnrb = ["*SET_NODE_LIST", c10(5), c10(1, 2), "*SET_NODE_LIST", c10(6), c10(3, 4), "*CONSTRAINED_NODAL_RIGID_BODY", c10(76, 0, 5), c10(77, 0, 6)]
+    rc, log, o, rep, d = run({"phone.k": deck(cnrb), "part.k": solid_frag((77,))})
+    check("쌓인 둘째 강체 묶음의 번호를 피한다", rc == 0 and o.bbox(78) == [4, 2, 1, 8, 6, 3], log)
+
+
 if __name__ == "__main__":
     if len(sys.argv) < 2:
         sys.exit(__doc__)
     BIN = os.path.abspath(sys.argv[1])
     ROOT = tempfile.mkdtemp(prefix="place_fragment_")
     try:
-        for part in (part_a, part_b, part_c, part_d, part_e, part_f, part_g, part_h, part_i):
+        for part in (part_a, part_b, part_c, part_d, part_e, part_f, part_g, part_h, part_i, part_j):
             part()
     finally:
         shutil.rmtree(ROOT, ignore_errors=True)

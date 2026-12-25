@@ -135,6 +135,14 @@ const std::vector<MatRule>& matRules() {
         {{"*MAT_PIECEWISE_LINEAR_PLASTICITY", "*MAT_024"}, 4, {"S#M S:r S:p S. S:p S:p S. S:t", "S:q S. S~C S~C S.", any, "S:p S:p S:p S:p S:p S:p S:p S:p"}, true},
         {{"*MAT_PLASTIC_KINEMATIC", "*MAT_003"}, 2, {"S#M S*", any}},
         {{"*MAT_NULL", "*MAT_009"}, 1, {"S#M S*"}},
+        // 아래 일곱은 곡선 칸만 안다(Vol II R16 카드 표) — 조각에 없는 곡선이면 거절하고, 밀면 함께 민다. 음수 rows 는 적어도 그만큼 · 나머지는 마지막 꼴
+        {{"*MAT_LOW_DENSITY_FOAM", "*MAT_057"}, -1, {"S#M S. S. S~C S*", any}},
+        {{"*MAT_CRUSHABLE_FOAM", "*MAT_063"}, -1, {"S#M S. S. S. S~C S*", any}},
+        {{"*MAT_PLASTICITY_WITH_DAMAGE", "*MAT_081"}, -4, {"S#M S*", "S. S. S~C S~C S. S. S~C S.", any}},
+        {{"*MAT_FU_CHANG_FOAM", "*MAT_083"}, -2, {"S#M S. S. S. S. S. S. S~C", "S. S. S. S. S~C S*", any}},
+        {{"*MAT_MODIFIED_PIECEWISE_LINEAR_PLASTICITY", "*MAT_123"}, -4, {"S#M S*", "S. S. S~C S~C S*", any}},
+        {{"*MAT_PLASTICITY_COMPRESSION_TENSION", "*MAT_124"}, -3, {"S#M S*", "S~C S~C S~C S~C S. S~C S*", any}},
+        {{"*MAT_SIMPLIFIED_RUBBER/FOAM", "*MAT_181"}, -2, {"S#M S*", "S. S. S. S~C S*", "S~C S*", any}},
         {{"*MAT_GENERAL_VISCOELASTIC", "*MAT_076"}, -2, {"S#M S*", "S~C S. S. S. S~C S*", any}},
         {{"*MAT_ORTHOTROPIC_ELASTIC", "*MAT_002"}, 4, {"S#M S:r S:p S:p S:p S. S. S.", "S:p S:p S:p S. S:p S:p S. S.", any, any}, true, 1, 3, 2},
         {{"*MAT_ORTHOTROPIC_THERMAL", "*MAT_021"}, 4, {"S#M S:r S:p S:p S:p S. S. S.", "S:p S:p S:p S*", any, any}, true, 1, 6, 2},
@@ -204,6 +212,7 @@ std::string refusal(const std::string& kw) {
     if (skipped(kw) || known.count(k) || elementKeyword(kw) || contactKeyword(kw)) return {};
     if (k == "*PART_COMPOSITE" || k == "*PART_COMPOSITE_LONG" || k == "*PART_COMPOSITE_CONTACT" || k == "*PART_COMPOSITE_LONG_CONTACT" || k == "*PART_COMPOSITE_CONTACT_LONG" ||
         k == "*PART_COMPOSITE_TSHELL" || k == "*MAT_ADD_THERMAL_EXPANSION") return {};
+    if (k.rfind("*MAT_NONLOCAL", 0) == 0) return "재질이 아니라 비국소 파괴의 설정이다(파트 번호와 이력 번호를 적는다) — 빼고 준다";
     if (matids::isStructuralKeyword(k) || (cards::isThermalMaterialKeyword(k) && matRule(k))) return {};
     if (kw.rfind("*INCLUDE", 0) == 0) return "조각은 한 파일이어야 한다 — 인클루드를 풀어서 준다";
     if (kw.rfind("*PARAMETER", 0) == 0) return "변수를 쓰는 조각은 받지 않는다 — 값으로 풀어서 준다";
@@ -409,9 +418,18 @@ struct Fragment::Reader {
             if (titled) text();
             if (!take("S#M S*")) return false;
             const int mid = integer(0);
-            while (more()) if (!take("S*")) return false;
-            if (!isotropic(name) && matids::elementAxesMaterial(F.lines_, mid).empty())
-                b->noTurn = "재질 방향을 어느 칸에 적는지 모르는 재질이다";
+            std::set<int> ints;
+            auto collect = [&](size_t from) { for (size_t k = from; k < f.size(); ++k) { int v = 0; if (cards::toInt(f[k], v) && v != 0) ints.insert(std::abs(v)); } };
+            collect(1);
+            while (more()) { if (!take("S*")) return false; collect(0); }
+            F.loose_.push_back({F.at(b->kwLine) + " " + b->kw + " MID " + std::to_string(mid), std::vector<int>(ints.begin(), ints.end())});
+            std::string kw, aopt;
+            double a = 0;
+            const bool known = matids::aoptOf(F.lines_, mid, kw, aopt);
+            if (known && !aopt.empty() && !realOf(aopt, a)) return here("AOPT 칸을 읽지 못했다(" + aopt + ")");
+            if (a < 0) return here("AOPT 가 음수면 좌표계를 가리킨다 — 조각에 넣을 수 없다");
+            if (!isotropic(name) && (!known || a != 0)) b->noTurn = "재질 방향을 어느 칸에 적는지 모르는 재질이다";
+            if (a == 1 || a == 4) b->noMove = "AOPT " + aopt + " 의 기준점을 어느 칸에 적는지 모르는 재질이다";
             F.notes_.push_back(b->kw + " MID " + std::to_string(mid) + " — 번호만 다룬다(방향 · 곡선 칸을 모르는 재질이라 돌리거나 곡선 번호를 밀 일이 생기면 멈춘다)");
             return true;
         }
@@ -420,7 +438,7 @@ struct Fragment::Reader {
         do {
             if (titled) text();
             const size_t at = b->rows.size();
-            for (size_t k = 0; k < need; ++k) if (!take(r->cards[k])) return false;
+            for (size_t k = 0; k < need; ++k) if (!take(r->cards[std::min(k, r->cards.size() - 1)])) return false;
             for (size_t k = need; r->rows < 0 && more(); ++k) {
                 if (name.find("054") != std::string::npos || name.find("055") != std::string::npos || name.find("ENHANCED") != std::string::npos)
                     if (k >= 9) return here("한 키워드 아래 재질을 여럿 쌓은 꼴은 받지 않는다");
@@ -654,6 +672,7 @@ bool Fragment::place(const Placement& p, int deckFw, std::vector<std::string>& o
     for (const Block& b : blocks_) {
         const std::string where = at(b.kwLine) + " " + b.kw + " — ";
         if (p.turn && !b.noTurn.empty()) { why = where + b.noTurn + ". 돌려서 넣을 수 없다(angle 을 빼거나 앱에서 돌린 조각을 준다)"; return false; }
+        if (move && !b.noMove.empty()) { why = where + b.noMove + ". 자리를 옮기면 그 점이 함께 가지 않는다(AOPT 2 의 벡터로 적은 조각을 준다)"; return false; }
         if (p.convert && !b.noUnits.empty()) { why = where + b.noUnits + ". 단위를 바꿔 넣을 수 없다(앱에서 덱과 같은 단위로 내보낸 조각을 준다)"; return false; }
         if (p.shift[kCurve] && !b.noCurveShift.empty()) { why = where + b.noCurveShift + ". 곡선 번호가 덱과 겹쳐 밀어야 하는데 이 카드는 함께 밀 수 없다(앱에서 곡선 번호를 바꿔 내보낸다)"; return false; }
         const int fw = b.fw >= 20 ? 20 : deckFw;                        // 넓은 꼴의 조각은 그 키워드만 넓게 둔다(`+`)
@@ -694,7 +713,9 @@ bool Fragment::place(const Placement& p, int deckFw, std::vector<std::string>& o
                     double v = 0;
                     if (!realOf(s, v)) { why = rowAt + std::to_string(k + 1) + " 번째 칸(" + s + ")을 수로 읽지 못했다"; return false; }
                     if (v == 0 || std::fabs(v) >= 1e18 || factor(c.dim) == 1.0) continue;      // 1e20 은 「끝까지」 다
+                    const std::string was = s;
                     s = fitReal(v * factor(c.dim), widthOf(c.w, fw), 10);
+                    if (s.empty()) { why = rowAt + "단위를 바꾼 값(" + was + " → " + std::to_string(v * factor(c.dim)) + ")이 " + std::to_string(widthOf(c.w, fw)) + " 칸에 들어가지 않는다 — LONG=Y 덱으로 주거나 앱에서 덱과 같은 단위로 내보낸다"; return false; }
                     work[wi].dirty = true;
                     continue;
                 }

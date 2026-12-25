@@ -413,6 +413,7 @@ public:
     struct PlacedRefs {
         std::set<int> deadPids, deadSolids, deadShells, deadTshells, deadNodes;
         std::vector<int> newPids;
+        std::set<int> newSolids, newShells, newTshells, newNodes;   // 번호 범위 세트에 들어가는지 본다
         int setFloor = 0;                                      // 새로 짓는 파트 세트의 번호는 이 위로
         std::vector<PidRefFinding> extra;                      // 부르는 쪽이 찾은 못 옮긴 자리(이웃과 나눠 쓰는 절점)
         const include_closure::Closure* closure = nullptr;

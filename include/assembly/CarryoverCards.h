@@ -24,7 +24,7 @@ struct CardRef {
     long long id = 0;
     long long box = 0;          // 상자 안의 절점만(0 이면 없음)
     bool except = false;        // 빼는 세트(NSIDEX)
-    size_t card = 0;            // 이 칸이 든 카드 묶음의 첫 줄(블록의 데이터 줄 차례) — 초기 속도 카드 · *PART_INERTIA 에서만 믿는다
+    size_t card = 0;            // 이 칸이 든 카드 묶음의 첫 줄(블록의 데이터 줄 차례) — 파트를 바로 가리키는 카드에서만 믿는다(세트를 가리키는 카드는 옮기지 않는 것이 있다)
     bool still = false;         // *PART_INERTIA 의 초기 속도가 모두 0 이다
 };
 // 세 값 셈(1 든다 · 0 안 든다 · -1 모른다)

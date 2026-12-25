@@ -24,6 +24,7 @@
 #include "parser/NodeRefs.h"
 #include "parser/OutputGuard.h"
 #include "parser/PartCards.h"
+#include "parser/RangeSets.h"
 #include "util/MidNodeOrder.h"
 #include "util/StagedWrite.h"
 #include "util/StrictJson.h"
@@ -171,6 +172,11 @@ bool readLines(const std::string& path, Lines& out) {
 struct Used {
     std::array<std::unordered_set<int>, fragment::kCats> ids;
     std::array<int, fragment::kCats> top{};
+    std::array<std::vector<std::pair<int, int>>, fragment::kCats> ranges;   // 번호 범위 세트의 구간 — 새 번호가 들어가면 그 세트의 구속 · 하중이 새 조각에도 걸린다
+    int rangeAt(int cat, int lo, int hi) const {   // [lo, hi] 와 겹치는 구간의 끝(없으면 0)
+        for (const auto& r : ranges[static_cast<size_t>(cat)]) if (lo <= r.second && hi >= r.first) return r.second;
+        return 0;
+    }
     void add(int cat, int v) { if (v > 0) { ids[static_cast<size_t>(cat)].insert(v); raise(cat, v); } }
     void raise(int cat, int v) { top[static_cast<size_t>(cat)] = std::max(top[static_cast<size_t>(cat)], v); }
 };
@@ -211,24 +217,31 @@ Used usedIds(const Lines& L, int fw) {
         auto id = [&](size_t k) { return k < b.data.size() ? deckscan::fieldInt(cardcut::cut(L[b.data[k]], w).f, 0) : 0; };
         const size_t first = titled ? 1 : 0;
         if (b.kw.rfind("*SET_", 0) == 0) u.add(kSet, id(first));
-        else if (cards::isThermalMaterialKeyword(untitled(b.kw))) u.add(kThermal, id(first));
+        else if (cards::isThermalMaterialKeyword(untitled(b.kw))) for (size_t k = first; k < b.data.size(); ++k) u.add(kThermal, id(k));   // 줄 수가 재질마다 달라 줄마다 본다 — 넘쳐도 번호를 더 띄울 뿐이다
+        else if (b.kw.rfind("*PART_COMPOSITE", 0) == 0) for (size_t k = 2; k < b.data.size(); ++k) {   // 층의 열 재질 — 넷째 · 여덟째 칸
+            const auto f = cardcut::cut(L[b.data[k]], w).f;
+            u.add(kThermal, deckscan::fieldInt(f, 3));
+            u.add(kThermal, deckscan::fieldInt(f, 7));
+        }
         else if (b.kw.rfind("*HOURGLASS", 0) == 0) for (size_t k = first; k < b.data.size(); k += first + 1) u.add(kHourglass, id(k));
         else if (b.kw.rfind("*DEFINE_CURVE", 0) == 0 || b.kw.rfind("*DEFINE_TABLE", 0) == 0 || b.kw.rfind("*DEFINE_FUNCTION", 0) == 0) u.add(kCurve, id(first));
-        else if (b.kw.rfind("*CONSTRAINED_NODAL_RIGID_BODY", 0) == 0) u.add(kPart, id(first));   // PID 를 파트와 나눠 쓴다
+        else if (b.kw == "*CONSTRAINED_NODAL_RIGID_BODY") for (size_t k = 0; k < b.data.size(); ++k) u.add(kPart, id(k));   // PID 를 파트와 나눠 쓴다 · 줄마다 정의 하나
+        else if (b.kw.rfind("*CONSTRAINED_NODAL_RIGID_BODY", 0) == 0) u.add(kPart, id(first));
     }
     return u;
 }
 
 // info 의 참조 무결성 — 정의되지 않은 것을 가리키는 카드 · 망가진 카드. 항목은 「키워드 · 무엇 · 번호」 로 견준다(줄 번호는 앞뒤가 다르다)
-std::map<std::string, int> integrity(const Lines& L, int fw) {
-    std::map<std::string, int> out;
-    auto dangling = [&](const DanglingRef& d) { ++out[d.keyword + ": " + d.what + " " + std::to_string(d.id) + " 이 정의되지 않았습니다"]; };
+struct Trouble { int n = 0; int id = 0; };   // id — 정의되지 않은 그 번호(망가진 카드면 0)
+std::map<std::string, Trouble> integrity(const Lines& L, int fw) {
+    std::map<std::string, Trouble> out;
+    auto dangling = [&](const DanglingRef& d) { Trouble& t = out[d.keyword + ": " + d.what + " " + std::to_string(d.id) + " 이 정의되지 않았습니다"]; ++t.n; t.id = d.id; };
     const auto sets = checkSetReferences(L), parts = checkElementPartReferences(L);
     for (const auto* r : {&sets, &parts}) {
         for (const auto& d : r->dangling) dangling(d);
-        for (const auto& d : r->damaged) ++out[d.keyword + ": " + d.what];
+        for (const auto& d : r->damaged) ++out[d.keyword + ": " + d.what].n;
     }
-    for (const auto& d : checkNodeElementDuplicates(L).damaged) ++out[d.keyword + ": " + d.what];
+    for (const auto& d : checkNodeElementDuplicates(L).damaged) ++out[d.keyword + ": " + d.what].n;
     bool any = false;
     const auto def = noderefs::defined(L, fw, &any);
     if (any) {
@@ -341,7 +354,15 @@ int runPlaceFragment(const std::string& yamlFile, ConsoleOutput& console, bool s
     deck.resize(deck.size() - tail.size());
     const size_t mainEnd = deck.size();
     const int fw = deckFieldWidth(deck);
-    ids::warnGaps(console, closure, "그 안의 번호와 겹칠 수 있고, 그 안에서 비운 파트를 가리켜도 찾지 못합니다");
+    if (!closure.complete()) {   // 못 본 파일의 번호와 겹쳐도, 그 안에서 비운 파트를 가리켜도 알 수 없다
+        if (c.pidRefs != "warn") return fail("덱의 인클루드를 다 읽지 못했다 — " + include_closure::unreadText(closure, nullptr) + ". 그 안의 번호와 겹치거나 그 안에서 비운 파트를 가리켜도 알 수 없다. 빠진 파일을 함께 주거나 한 덱으로 펼쳐 준다(알고도 넣으려면 pid_refs: warn)");
+        ids::warnGaps(console, closure, "그 안의 번호와 겹칠 수 있고, 그 안에서 비운 파트를 가리켜도 찾지 못합니다");
+    }
+    if (!closure.files.empty()) {
+        auto folder = [](const std::string& p) { const std::string d = deckscan::dirOf(p); return d.empty() ? std::string(".") : d; };
+        if (!include_closure::sameFile(folder(c.model), folder(outPath)))
+            return fail("덱에 *INCLUDE 가 " + std::to_string(closure.files.size()) + " 개 있는데 산출을 다른 폴더(" + folder(outPath) + ")에 쓰면 그 이름이 어긋난다 — output 을 덱과 같은 폴더로 두거나 flatten_includes: true 로 한 덱으로 펼친다");
+    }
 
     std::vector<Fragment::File> files;
     for (const std::string& p : {c.fragment, c.extra}) {
@@ -427,17 +448,35 @@ int runPlaceFragment(const std::string& yamlFile, ConsoleOutput& console, bool s
 
     // ── 3. 번호 · 단위 · 자리 ────────────────────────────────────────────────
     fragment::Placement pl;
-    const Used used = usedIds(all, fw);
+    Used used = usedIds(all, fw);
+    for (const auto& s : rangesets::find(all, fw)) {   // 비운 번호가 하나도 없는 범위만 피한다 — 비운 것이 든 범위(「모두」 로 적은 것)는 새 조각도 들어가야 맞다
+        using Of = rangesets::RangeSet::Of;
+        const std::set<int>* dead = s.of == Of::Part ? &refs.deadPids : s.of == Of::Node ? &refs.deadNodes : s.of == Of::Solid ? &refs.deadSolids : s.of == Of::Shell ? &refs.deadShells : s.of == Of::TShell ? &refs.deadTshells : nullptr;
+        if (!dead || std::any_of(dead->begin(), dead->end(), [&](int v) { return s.has(v); })) continue;
+        const int cat = s.of == Of::Part ? fragment::kPart : s.of == Of::Node ? fragment::kNode : fragment::kElem;
+        for (const auto& r : s.spans) used.ranges[static_cast<size_t>(cat)].push_back({r[0], r[1]});
+    }
     std::array<Span, fragment::kCats> span;
     for (int k = 0; k < fragment::kCats; ++k) {
         const size_t s = static_cast<size_t>(k);
         const auto& mineIds = frag.defined(k);
         span[s] = spanOf(mineIds);
-        if (span[s].n == 0 || used.top[s] == 0) continue;
+        if (span[s].n == 0) continue;
+        const int cap = k == fragment::kNode || k == fragment::kElem || k == fragment::kPart ? (fw >= 20 ? INT_MAX : fw == 10 ? 2147483646 : 99999999) : INT_MAX;
+        bool inRange = false;
+        for (int v : mineIds) if (used.rangeAt(k, v, v)) { inRange = true; break; }
+        if (used.top[s] == 0 && !inRange) continue;
         bool clash = !used.ids[s].count(used.top[s]) && span[s].lo <= used.top[s];   // 바닥을 낸 번호의 자리를 모른다 — 그 아래는 비었다고 말할 수 없다
         for (int v : mineIds) if (used.ids[s].count(v)) { clash = true; break; }
-        if (!clash) continue;
-        const long long add = static_cast<long long>(used.top[s]) + 1 - span[s].lo;
+        if (!clash && !inRange) continue;
+        long long add = static_cast<long long>(used.top[s]) + 1 - span[s].lo;
+        if (!clash) add = std::max(add, 0LL);
+        const long long past = add;
+        for (int hi = 0; add + span[s].hi <= cap && (hi = used.rangeAt(k, static_cast<int>(add + span[s].lo), static_cast<int>(add + span[s].hi))) > 0;) add = static_cast<long long>(hi) + 1 - span[s].lo;
+        if (add + span[s].hi > cap) {   // 범위를 피할 자리가 없다(1 ~ 99999999) — 겹치는 번호만 피하고, 들어간 세트는 아래 참조 처리가 말한다
+            if (!clash) continue;
+            add = past;
+        }
         if (add + span[s].hi > INT_MAX) return fail(ids::limitWhy(std::string("조각의 ") + fragment::catLabel(k) + " 번호", add + span[s].hi));
         pl.shift[s] = static_cast<int>(add);
     }
@@ -493,6 +532,8 @@ int runPlaceFragment(const std::string& yamlFile, ConsoleOutput& console, bool s
     Lines placed;
     if (!frag.place(pl, fw, placed, why)) return fail(why);
     fragLines.insert(fragLines.end(), placed.begin(), placed.end());
+    forEachElementCard(fragLines, [&](const ElementCardView& e) { (e.family == ElemFamily::SHELL ? refs.newShells : e.family == ElemFamily::TSHELL ? refs.newTshells : refs.newSolids).insert(e.eid); }, [](size_t, const std::string&) {});
+    for (int n : frag.defined(fragment::kNode)) refs.newNodes.insert(n + pl.shift[fragment::kNode]);
     const auto newBodies = part_cards::bodies(fragLines);
     const Total now = total(newBodies);
 
@@ -510,7 +551,7 @@ int runPlaceFragment(const std::string& yamlFile, ConsoleOutput& console, bool s
     }
     std::vector<std::string> addedBlocks, refLines;
     std::string headerBlock;
-    if (!c.targets.empty()) {
+    {   // 더하기만 해도 부른다 — 새 번호가 번호 범위 세트에 들어가는지 본다
         for (const auto& [pid, b] : neighbours) {
             ModelAssembler::PidRefFinding f;
             f.axis = "NODE";
@@ -529,7 +570,7 @@ int runPlaceFragment(const std::string& yamlFile, ConsoleOutput& console, bool s
         if (!ok) {
             std::istringstream hs(headerBlock);
             for (std::string l; std::getline(hs, l);) console.println(l);
-            return fail("비운 파트를 가리키던 자리를 다 옮기지 못했다(목록은 위 $ KOOREMAPPER-PIDREF 줄). 알고도 넘기려면 pid_refs: warn");
+            return fail(std::string(c.targets.empty() ? "새 조각의 번호가 덱의 번호 범위 세트에 들어간다" : "비운 파트를 가리키던 자리를 다 옮기지 못했다") + "(목록은 위 $ KOOREMAPPER-PIDREF 줄). 알고도 넘기려면 pid_refs: warn");
         }
         refs.extra = ma.getPidRefFindings();
     }
@@ -562,8 +603,14 @@ int runPlaceFragment(const std::string& yamlFile, ConsoleOutput& console, bool s
         Lines after = out;
         for (const auto& f : closure.files) after.insert(after.end(), f.lines.begin(), f.lines.end());
         const auto a = integrity(all, fw), b = integrity(after, fw);
-        std::vector<std::string> fresh;
-        for (const auto& [k, n] : b) { const auto it = a.find(k); if (it == a.end() || it->second < n) fresh.push_back(k); }
+        std::vector<std::string> fresh, known;
+        auto vacated = [&](int id) { return refs.deadNodes.count(id) || refs.deadPids.count(id) || refs.deadSolids.count(id) || refs.deadShells.count(id) || refs.deadTshells.count(id); };
+        for (const auto& [k, t] : b) {
+            const auto it = a.find(k);
+            if (it != a.end() && it->second.n >= t.n) continue;
+            (c.pidRefs == "warn" && vacated(t.id) ? known : fresh).push_back(k);   // warn 이 두고 간 비운 번호 — 위 목록에 이미 적었다
+        }
+        if (!known.empty()) console.warning("없어진 번호를 가리키는 카드 " + std::to_string(known.size()) + " 가지가 산출에 남았다 — 풀기 전에 직접 고치거나 지운다: " + known.front() + (known.size() > 1 ? " …" : ""));
         if (!fresh.empty() && closure.complete()) {
             for (size_t k = 0; k < fresh.size() && k < 20; ++k) console.println("  " + fresh[k], ConsoleOutput::Color::RED);
             if (fresh.size() > 20) console.println("  … 외 " + std::to_string(fresh.size() - 20) + "건");
@@ -573,6 +620,11 @@ int runPlaceFragment(const std::string& yamlFile, ConsoleOutput& console, bool s
 
     // ── 6. 알릴 것 ───────────────────────────────────────────────────────────
     std::vector<std::string> warnings;
+    for (const auto& l : frag.loose()) {
+        std::string hit;
+        for (int v : l.ints) if (used.ids[fragment::kCurve].count(v) && !frag.defined(fragment::kCurve).count(v)) hit += (hit.empty() ? "" : ", ") + std::to_string(v);
+        if (!hit.empty()) warnings.push_back(l.where + " — 칸 뜻을 모르는 재질인데 정수 " + hit + " 이(가) 덱의 곡선 번호와 같다. 곡선을 가리키는 칸이면 조각이 아니라 덱의 곡선에 걸린다 — 재질 카드를 확인한다");
+    }
     if (old.box.any && now.box.any) {
         bool apart = false;
         for (int k = 0; k < 3; ++k) apart = apart || now.box.lo[k] > old.box.hi[k] || now.box.hi[k] < old.box.lo[k];
@@ -664,7 +716,7 @@ int runPlaceFragment(const std::string& yamlFile, ConsoleOutput& console, bool s
     for (int k = 0; k < fragment::kCats; ++k) {
         const Span& s = span[static_cast<size_t>(k)];
         const int add = pl.shift[static_cast<size_t>(k)];
-        if (s.n && add) console.info(std::string("  번호 ") + fragment::catLabel(k) + " " + std::to_string(s.lo) + " ~ " + std::to_string(s.hi) + " → " + std::to_string(s.lo + add) + " ~ " + std::to_string(s.hi + add) + " (덱과 겹쳐 밀었다)");
+        if (s.n && add) console.info(std::string("  번호 ") + fragment::catLabel(k) + " " + std::to_string(s.lo) + " ~ " + std::to_string(s.hi) + " → " + std::to_string(s.lo + add) + " ~ " + std::to_string(s.hi + add) + " (덱의 번호 · 번호 범위와 겹쳐 밀었다)");
     }
     for (const auto& w : warnings) console.warning(w);
     console.success("Output: " + outPath);

@@ -67,6 +67,7 @@ set(PARSER_SOURCES
     src/parser/MaterialIds.cpp
     src/parser/PartCards.cpp
     src/parser/FragmentCards.cpp
+    src/parser/RangeSets.cpp
     src/parser/FoamReference.cpp
     src/parser/KFileReader.cpp
     src/parser/MidNodeOrder.cpp
@@ -134,6 +135,7 @@ set(ASSEMBLY_SOURCES
     src/assembly/RefineForms.cpp
     src/assembly/RefineSegments.cpp
     src/assembly/CarryoverCards.cpp
+    src/assembly/PartRefCards.cpp
     src/assembly/CarryoverContacts.cpp
     src/assembly/CarryoverVelocity.cpp
     src/assembly/DeckVariantsApply.cpp

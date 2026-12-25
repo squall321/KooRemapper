@@ -44,6 +44,9 @@ public:
     const std::unordered_set<int>& defined(int cat) const { return defs_[static_cast<size_t>(cat)]; }
     bool layered(bool thick) const { return thick ? layeredThick_ : layered_; }   // *PART_COMPOSITE(얇은 셸 · _TSHELL)가 있다
     const std::vector<std::string>& notes() const { return notes_; }        // 부르는 쪽이 콘솔에 낼 말
+    // 칸 뜻을 모르는 재질 — 자리의 글과 그 카드의 정수 칸들. 덱의 곡선과 같은 번호면 덱의 곡선에 걸릴 수 있다(부르는 쪽이 말한다)
+    struct Loose { std::string where; std::vector<int> ints; };
+    const std::vector<Loose>& loose() const { return loose_; }
     // 자리 · 번호 · 단위를 바꾼 줄(덱의 정수 칸 폭 deckFw). 못 하면 false 와 까닭
     bool place(const Placement& p, int deckFw, std::vector<std::string>& out, std::string& why) const;
 
@@ -57,13 +60,14 @@ private:
         std::string kw;
         int fw = 8;
         std::vector<Row> rows;
-        std::string noTurn, noUnits, noCurveShift;                          // 비어 있지 않으면 그 일을 못 하는 까닭
+        std::string noTurn, noMove, noUnits, noCurveShift;                  // 비어 있지 않으면 그 일을 못 하는 까닭
     };
     struct Reader;
     std::vector<std::string> lines_;
     std::vector<Block> blocks_;
     std::array<std::unordered_set<int>, kCats> defs_;
     std::vector<std::string> notes_;
+    std::vector<Loose> loose_;
     std::vector<std::pair<size_t, std::string>> files_;                     // (lines_ 에서 시작하는 줄 · 이름)
     bool layered_ = false, layeredThick_ = false;
     std::string at(size_t line) const;                                      // 「파일 line N」

@@ -246,7 +246,7 @@ bool cardRefs(const std::vector<std::string>& L, const cardcut::Block& b, int de
         const bool rigid = starts(kw, "*BOUNDARY_PRESCRIBED_MOTION_RIGID");
         if (!rigid && kw != "*BOUNDARY_PRESCRIBED_MOTION_SET") return false;   // _SET_BOX · _SET_SEGMENT … 는 카드 꼴이 다르다
         for (size_t k = 0; k < n;) {
-            const Fields f = row(k + idCard);
+            const Fields f = row(at = k + idCard);
             ref(f, 0, rigid ? By::Part : By::NodeSet, false);
             long long dof = 0, vad = 0;
             num(f, 1, dof);
@@ -273,7 +273,7 @@ bool cardRefs(const std::vector<std::string>& L, const cardcut::Block& b, int de
         each(1, [&](const Fields& f) { ref(f, 0, By::PartSet, false); });
     } else if (kw == "*DAMPING_PART_MASS" || kw == "*DAMPING_PART_MASS_SET") {   // FLAG 1 이면 배율 카드가 잇는다
         for (size_t k = 0; k < n;) {
-            const Fields f = row(k);
+            const Fields f = row(at = k);
             ref(f, 0, kw == "*DAMPING_PART_MASS" ? By::Part : By::PartSet, false);
             long long flag = 0;
             num(f, 3, flag);
@@ -292,7 +292,7 @@ bool cardRefs(const std::vector<std::string>& L, const cardcut::Block& b, int de
     } else if (kw == "*DEFORMABLE_TO_RIGID") {
         each(1, [&](const Fields& f) { ref(f, 0, f.size() > 2 && f[2] == "PSET" ? By::PartSet : By::Part, false); });
     } else if (kw == "*ELEMENT_MASS_PART" || kw == "*ELEMENT_MASS_PART_SET") {   // 정수 칸 여덟 글자(요소 카드 꼴)
-        for (size_t k = 0; k < n; ++k) ref(row(k, w), 0, kw == "*ELEMENT_MASS_PART" ? By::Part : By::PartSet, false);
+        for (size_t k = 0; k < n; ++k) ref(row(at = k, w), 0, kw == "*ELEMENT_MASS_PART" ? By::Part : By::PartSet, false);
     } else if (starts(kw, "*CONTROL_")) {
         std::vector<SetCell> cells;
         if (partSetCells(kw, cells) != SetUse::Cells) return false;
