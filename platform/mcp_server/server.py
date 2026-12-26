@@ -766,7 +766,7 @@ async def get_session(
 
     반환: id · name · description · status · visibility · deck_revision_label(덱 판 라벨) · linked_cad(연결된 StepForge 과제 · 판
     {project_id, revision}) · revision_warning(둘이 다르면 경고 글) · environment(dev · prod · unknown) · created_at · updated_at ·
-    main_deck(주 덱) · top_decks(주 덱 후보) · derived_from(출처 — 부품 앱이 적은 files · notes 까지) ·
+    main_deck(주 덱) · top_decks(주 덱 후보) · derived_from(출처 — 부품 앱이 적은 files · notes, 부착 검토의 moves · review 까지) ·
     file_count · files[{id, session_id, filename, kind, origin_job_id, size_bytes, sha256, meta, created_at}](id 순 · 자르지 않는다).
     라벨 · 연결은 이 MCP 로 바꿀 수 없다 — REST PATCH /sessions/{id} 로 둔다.
 
@@ -6100,7 +6100,8 @@ async def auto_changes(
     단계는 update_session 의 task_key · dev_rev 로 넣고, 비면 null 이다(짐작하지 않는다).
 
     한도 — 한 쪽은 limit(1~500 · 기본 200) 세션. complete 가 false 면 같은 next_since 로 다시 부른다. 게이트웨이 서비스 계정(설정)으로
-    부르면 모든 세션, 그 밖은 볼 수 있는 세션만. 실패는 isError 와 {error, detail} JSON(틀린 커서는 bad_cursor). 읽기만 한다."""
+    부르면 모든 세션, 그 밖은 볼 수 있는 세션만. 자동 실행이 만든 실행 세션과, 부착 검토에서 견주려고 옮겨 지은 안(사람이 고르기 전)은
+    원천이 아니라서 싣지 않는다. 실패는 isError 와 {error, detail} JSON(틀린 커서는 bad_cursor). 읽기만 한다."""
     params = {"limit": limit}
     if since:
         params["since"] = since
@@ -6144,9 +6145,10 @@ async def auto_check(
     언제 — auto_submit 전에 막히는 까닭을 미리 볼 때. subject 는 auto_changes 항목의 것 그대로, profile 은 auto_profiles 의 id.
 
     돌려주는 것 — ready · missing[{kind, name?, why}] · inputs. kind 는 project_key · revision(세션의 과제 · 단계 칸이 비었다 —
-    update_session 으로 넣는다) · input(세션 없음 · 덱이 정확히 하나가 아님 · 덱에 *INCLUDE) · infra(stcx 꺼짐 · 클러스터 공유 폴더가 아직
-    준비 전) · permission(제출 계정 없음) · campaign(campaign_id 의 캠페인이 없거나 못 본다). ready 면 inputs 가 이번에 낼 덱(이름 ·
-    sha256)이다.
+    update_session 으로 넣는다) · input(세션 없음 · 자동 실행이 만든 실행 세션 · 덱이 정확히 하나가 아님 · 덱에 *INCLUDE) · infra(stcx
+    꺼짐 · 클러스터 공유 폴더가 아직 준비 전) · permission(제출 계정 없음) · campaign(campaign_id 의 캠페인이 없거나 못 본다) ·
+    human_input(name touches_changed — 이월에서 이웃이 바뀌었는데 그대로 둔 덱 전용 부품이 있다 · 세션 주인이 콘솔의 「개정 따라가기」 에서
+    쓸 덱을 정해야 풀리고 이 MCP 로는 정할 수 없다). ready 면 inputs 가 이번에 낼 덱(이름 · sha256)이다.
 
     실패는 isError 와 {error, detail} JSON(모르는 profile 은 bad_profile). 본문이 커서 POST 로 보내지만 읽기만 한다."""
     return await _auto_call(ctx, "POST", "/auto/check", body={"subject": subject, "profile": profile, "upstream": upstream,

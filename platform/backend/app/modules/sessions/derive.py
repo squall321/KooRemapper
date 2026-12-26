@@ -335,7 +335,8 @@ async def may_derive(db, user: User, prior: Session | None) -> bool:
 
 
 async def derive(db, user: User, prior_id: str, plan_part: Part, parts: list[Part], *, linked_cad: dict | None = None,
-                 dev_rev: str | None = None, name: str | None = None, options: dict | None = None) -> dict:
+                 dev_rev: str | None = None, name: str | None = None, options: dict | None = None, moves: list[dict] | None = None) -> dict:
+    """moves 는 부착 검토에서 지은 옮긴 안의 이동이다(sessions/attachment.follow) — 새로 지은 세션의 계보에 적는다."""
     prior = await db.get(Session, prior_id)
     if not await may_derive(db, user, prior):
         raise DeriveError(404, "not_found", "세션을 찾을 수 없습니다.")
@@ -403,7 +404,8 @@ async def derive(db, user: User, prior_id: str, plan_part: Part, parts: list[Par
                       storage_path=storage.session_rel_dir(owner_id, sid), visibility=prior.visibility,
                       task_key=prior.task_key, dev_rev=dev_rev or prior.dev_rev, linked_cad=cad,
                       derived_from={"session_id": prior_sid, "plan_key": pk, "step_forge_project": new_project_of(plan),
-                                    "at": now_iso(), "by": user.email, "state": plan_state(plan), "kind": KIND})
+                                    "at": now_iso(), "by": user.email, "state": plan_state(plan), "kind": KIND,
+                                    **({"moves": moves} if moves else {})})
         db.add(row)
         await db.flush()
         for f in [deck, *incs]:
@@ -719,9 +721,10 @@ async def _viewable(db, user: User, s: Session | None) -> bool:
 
 
 async def head_of(db, prior_id: str, project: str | None) -> str | None:
-    """계보의 머리 — 같은 앞 세션 · 같은 새 판에서 적용이 끝난(입력 덱이 선) 가장 늦은 final 파생(결정 6)."""
+    """계보의 머리 — 같은 앞 세션 · 같은 새 판에서 적용이 끝난(입력 덱이 선) 가장 늦은 final 파생(결정 6). 견주려고 지은 옮긴 안은 사람이
+    고르기 전에는 머리가 아니다."""
     q = select(Session).where(Session.derived_from["session_id"].astext == prior_id,
-                              Session.derived_from["state"].astext == "final")
+                              Session.derived_from["state"].astext == "final", ~auto_svc.unchosen())
     q = q.where(Session.derived_from["step_forge_project"].astext == project) if project else \
         q.where(Session.derived_from["step_forge_project"].astext.is_(None))
     for s in (await db.execute(q.order_by(Session.created_at.desc(), Session.id.desc()))).scalars():

@@ -17,6 +17,7 @@ vi.mock('@/shared/api/endpoints', () => ({
   sessionLineage: (...a: unknown[]) => lineage(...a),
 }))
 const { ComparePanel } = await import('./ComparePanel')
+vi.mock('@/shared/api/attachment', () => ({ attachmentReview: async () => ({ status: 'none', candidates: [] }) }))
 const { RevisionFollowPanel } = await import('./RevisionFollowPanel')
 
 afterEach(() => { cleanup(); [compare, get, list, lineage].forEach((f) => f.mockReset()) })

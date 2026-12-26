@@ -1,0 +1,328 @@
+{
+ "format": "stepforge-carryover-plan",
+ "version": 2,
+ "unit": "mm-t-s",
+ "frame": "world",
+ "deck": {
+  "project_id": "001a29ad16c67f4f79f3e93",
+  "relpath": "decks/26b88e69f557/deck.k",
+  "deck_from": "raw",
+  "sha256": "a285833a04b14dfc1e3ea026207d29d1d926ed0ed62bd47c1302b6d045f506e4",
+  "includes": [],
+  "max": {
+   "node": 3420,
+   "elem": 2578,
+   "pid": 8,
+   "secid": 8,
+   "mid": 8
+  },
+  "unread_cards": []
+ },
+ "report_key": "cec9e09855bae61558791133a21cfcb225cbb814b0289e7a66d7805ff937fc67",
+ "cad": {
+  "old": {
+   "project_id": "001a29ad16c67f4f79f3e93",
+   "name": "새판-minor",
+   "shape_key": "14ca2c48516baad3"
+  },
+  "new": {
+   "project_id": "001a29ad1a2faf31d913e0d",
+   "name": "다음판-minor",
+   "shape_key": "5b3c4f174711ea26"
+  }
+ },
+ "floor_mm": 0.000364005,
+ "summary": {
+  "actions": {
+   "keep": 7,
+   "morph": 1
+  },
+  "added": 0,
+  "fields": 1,
+  "fragments": 0,
+  "sections": 0,
+  "failed": 0
+ },
+ "parts": [
+  {
+   "pid": 1,
+   "name": "HOUSING#1",
+   "action": "keep",
+   "why": "그대로",
+   "mapping": "one_to_one",
+   "members": [
+    "/새판-minor/v2.step/V2/HOUSING"
+   ],
+   "deck": {
+    "node": [
+     1,
+     2238
+    ],
+    "node_count": 2238,
+    "elem": [
+     1,
+     1376
+    ],
+    "elem_count": 1376,
+    "contiguous": true,
+    "secid": 1,
+    "mid": 1
+   }
+  },
+  {
+   "pid": 2,
+   "name": "RIB#2",
+   "action": "morph",
+   "why": "면 구성이 같고 변위가 요소 크기 안",
+   "mapping": "one_to_one",
+   "members": [
+    "/새판-minor/v2.step/V2/RIB"
+   ],
+   "deck": {
+    "node": [
+     2239,
+     2416
+    ],
+    "node_count": 178,
+    "elem": [
+     1377,
+     1444
+    ],
+    "elem_count": 68,
+    "contiguous": true,
+    "secid": 2,
+    "mid": 2
+   },
+   "field": {
+    "file": "field_2.bin",
+    "nodes": 178,
+    "bytes": 5162,
+    "layout": [
+     {
+      "name": "node",
+      "dtype": "<u4",
+      "offset": 0,
+      "count": 178
+     },
+     {
+      "name": "disp",
+      "dtype": "<f8",
+      "offset": 712,
+      "shape": [
+       178,
+       3
+      ],
+      "unit": "mm"
+     },
+     {
+      "name": "kind",
+      "dtype": "<u1",
+      "offset": 4984,
+      "count": 178,
+      "codes": {
+       "0": "interior",
+       "1": "face",
+       "2": "edge",
+       "3": "corner",
+       "4": "unlabeled"
+      },
+      "shared_bit": 8
+     }
+    ],
+    "surface_nodes": 178,
+    "kinds": {
+     "interior": 0,
+     "face": 98,
+     "edge": 72,
+     "corner": 8,
+     "unlabeled": 0
+    },
+    "max_disp": 0.05,
+    "faces": 6,
+    "face_pairs": {
+     "0": 0,
+     "1": 1,
+     "2": 2,
+     "3": 3,
+     "4": 4,
+     "5": 5
+    },
+    "dropped_directions": 0,
+    "projection_fallbacks": 0,
+    "solver": {
+     "iterations": 0,
+     "residual": 0.0,
+     "converged": true,
+     "unknowns": 268
+    },
+    "check": {
+     "on_new_surface_max_error": 0.0,
+     "on_new_surface_over": 0,
+     "elements": 68,
+     "inverted": 0,
+     "unchecked": 0,
+     "min_ratio": 1.083333333,
+     "ok": true
+    },
+    "new_section": null
+   }
+  },
+  {
+   "pid": 3,
+   "name": "BRACKET#3",
+   "action": "keep",
+   "why": "그대로",
+   "mapping": "one_to_one",
+   "members": [
+    "/새판-minor/v2.step/V2/BRACKET"
+   ],
+   "deck": {
+    "node": [
+     2417,
+     2620
+    ],
+    "node_count": 204,
+    "elem": [
+     1445,
+     1544
+    ],
+    "elem_count": 100,
+    "contiguous": true,
+    "secid": 3,
+    "mid": 3
+   }
+  },
+  {
+   "pid": 4,
+   "name": "CAN#4",
+   "action": "keep",
+   "why": "그대로",
+   "mapping": "one_to_one",
+   "members": [
+    "/새판-minor/v2.step/V2/CAN"
+   ],
+   "deck": {
+    "node": [
+     2621,
+     2852
+    ],
+    "node_count": 232,
+    "elem": [
+     1545,
+     1759
+    ],
+    "elem_count": 215,
+    "contiguous": true,
+    "secid": 4,
+    "mid": 4
+   }
+  },
+  {
+   "pid": 5,
+   "name": "PCB_ASM#5",
+   "action": "keep",
+   "why": "그대로",
+   "mapping": "merged",
+   "members": [
+    "/새판-minor/v2.step/V2/COMP",
+    "/새판-minor/v2.step/V2/PCB"
+   ],
+   "deck": {
+    "node": [
+     2853,
+     3102
+    ],
+    "node_count": 250,
+    "elem": [
+     1760,
+     2419
+    ],
+    "elem_count": 660,
+    "contiguous": true,
+    "secid": 5,
+    "mid": 5
+   }
+  },
+  {
+   "pid": 6,
+   "name": "BATTERY#6",
+   "action": "keep",
+   "why": "그대로",
+   "mapping": "one_to_one",
+   "members": [
+    "/새판-minor/v2.step/V2/BATTERY"
+   ],
+   "deck": {
+    "node": [
+     3103,
+     3322
+    ],
+    "node_count": 220,
+    "elem": [
+     2420,
+     2545
+    ],
+    "elem_count": 126,
+    "contiguous": true,
+    "secid": 6,
+    "mid": 6
+   }
+  },
+  {
+   "pid": 7,
+   "name": "SPACER_OLD#7",
+   "action": "keep",
+   "why": "그대로",
+   "mapping": "one_to_one",
+   "members": [
+    "/새판-minor/v2.step/V2/SPACER_OLD"
+   ],
+   "deck": {
+    "node": [
+     3323,
+     3382
+    ],
+    "node_count": 60,
+    "elem": [
+     2546,
+     2566
+    ],
+    "elem_count": 21,
+    "contiguous": true,
+    "secid": 7,
+    "mid": 7
+   }
+  },
+  {
+   "pid": 8,
+   "name": "MASS_LUMP#8",
+   "action": "keep",
+   "why": "덱에만 있는 파트(CAD 원천 없음)",
+   "mapping": "deck_only",
+   "members": [],
+   "deck": {
+    "node": [
+     3383,
+     3420
+    ],
+    "node_count": 38,
+    "elem": [
+     2567,
+     2578
+    ],
+    "elem_count": 12,
+    "contiguous": true,
+    "secid": 8,
+    "mid": 8
+   }
+  }
+ ],
+ "added": [],
+ "files": {
+  "field_2.bin": {
+   "sha256": "f772c69c7639d662358ee912e42e31bf9ff48c0cb92a8a214e91352d053ae0a1",
+   "bytes": 5162
+  }
+ },
+ "code_build": "340eacd354a2"
+}

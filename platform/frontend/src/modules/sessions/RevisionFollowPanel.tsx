@@ -10,6 +10,7 @@ import type { DerivedFrom, FoldedWords, SessionFile, SessionLineage, SessionSumm
 import { Badge, Button, Card, CardBody, CardHeader, Input, Select, Spinner } from '@/shared/ui/ui'
 import { QueryError } from '@/shared/components/QueryError'
 import { fmtDate } from '@/shared/lib/cn'
+import { AttachmentReview } from './AttachmentReview'
 
 const STATE_LABEL: Record<string, string> = { final: '확정', draft: '초안 — 사람 판정이 남았습니다' }
 // 파생의 지금 걸음(적용 잡, 인클루드 덱이면 적용 뒤 펼침 잡) — 펼침 실패를 「적용 실패」 로 말하지 않게 걸음 이름을 빼고 「파생」 으로
@@ -373,6 +374,7 @@ export function RevisionFollowPanel({ session, files = [], readOnly }: { session
             {d.head_session_id && d.head_session_id !== session.id && (
               <div className="text-warning">같은 개정의 머리는 다른 파생입니다 — <SessionLink id={d.head_session_id} /></div>
             )}
+            <AttachmentReview sessionId={session.id} />
             <Summary data={d} />
             {report && <RebindTable sessionId={session.id} report={report} />}
             {(d.summary?.refusals && Object.keys(d.summary.refusals).length > 0) || d.summary?.truncated ? (
