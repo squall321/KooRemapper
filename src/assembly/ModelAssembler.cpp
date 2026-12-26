@@ -736,6 +736,7 @@ static void ma_definedIdsIn(const std::vector<std::string>& lines, int fam, std:
 // 글자로 보이지 않는 번호도 센다(2026-12-26 — 예전엔 둘 다 새 곡선이 그 번호를 다시 냈다 · rc 0).
 //   매개변수(`&이름`)로 적은 번호 — *PARAMETER 의 정수 값. 같은 이름의 정의가 여럿이면 모두 센다(넘쳐도 번호를 더 띄울 뿐이다)
 //   `*DEFINE_TABLE_MATRIX` 의 곡선 — 표 번호 다음부터 잇따른다(Vol_I 17-444 비고 1 의 같은 꼴 — 표 1000 · 곡선 1001 ~ 1004)
+//   `*DEFINE_TABLE_COMPACT` 가 짓는 표 · 곡선 — 번호를 매뉴얼이 말하지 않는다(17-440 비고 1). 세지 못하므로 unknown 으로 말한다
 std::set<int> ModelAssembler::curveIds(const std::vector<const std::vector<std::string>*>& files, std::string& unknown) {
     std::set<int> ids;
     auto add = [&ids](long long id, long long more) {
@@ -743,13 +744,14 @@ std::set<int> ModelAssembler::curveIds(const std::vector<const std::vector<std::
     };
     std::vector<std::pair<std::string, long long>> named;   // 매개변수로 적은 번호 칸 · 그 뒤에 잇따르는 곡선 수
     for (const auto* L : files) {
-        bool glued = false, matrix = false, title = false;
+        bool glued = false, matrix = false, compact = false, title = false;
         int card = 0;        // 다음에 읽을 카드 — 1 번호 · 2 행렬의 크기 · 0 없음
         std::string cell;
         for (const auto& line : *L) {
             if (!line.empty() && line[0] == '*') {
                 const std::string up = kw_upper(line);
                 matrix = up.rfind("*DEFINE_TABLE_MATRIX", 0) == 0;
+                compact = up.rfind("*DEFINE_TABLE_COMPACT", 0) == 0;
                 // 번호 칸 바로 뒤에 글이 붙는 카드 — FID I10 · HEADING A70, TBID I10 · FILENAME A70
                 glued = matrix || up.rfind("*DEFINE_FUNCTION", 0) == 0;
                 card = glued || up.rfind("*DEFINE_CURVE", 0) == 0 || up.rfind("*DEFINE_TABLE", 0) == 0 ? 1 : 0;
@@ -766,6 +768,7 @@ std::set<int> ModelAssembler::curveIds(const std::vector<const std::vector<std::
                 const size_t at = head.find_first_not_of(" \t");
                 cell = at == std::string::npos ? std::string() : head.substr(at, head.find_first_of(" ,\t", at) - at);
                 card = matrix ? 2 : 0;
+                if (compact && unknown.empty()) unknown = "*DEFINE_TABLE_COMPACT " + cell + " 이 스스로 짓는 곡선 번호(매뉴얼에 규칙이 없다)";
             } else {                                        // NROW · NCOL — 곡선은 열마다 하나(NROW 가 음수면 행마다), 머리 하나는 뺀다
                 std::string t = line;
                 std::replace(t.begin(), t.end(), ',', ' ');

@@ -431,6 +431,12 @@ def part_g():
     base = deck(["*DEFINE_CURVE", c10(1), "%20s%20s" % (0.0, 1.0), "%20s%20s" % (1.0, 1.0)])
     rc, log, o, rep, d = run({"phone.k": base, "part.k": solid_frag(mat=m24(1))}, angle=37)
     check("024 의 곡선 번호는 곡선과 함께 밀린다", rc == 0 and cells(o.of("*MAT_PIECEWISE_LINEAR_PLASTICITY")[0][1])[2] == "2" and cells(o.of("*DEFINE_CURVE")[-1][0])[0] == "2", log)
+    # *DEFINE_TABLE_COMPACT 가 스스로 짓는 곡선 — 번호를 매뉴얼이 말하지 않는다(Vol_I 17-440 비고 1)
+    compact = deck(["*DEFINE_CURVE", c10(1), "%20s%20s" % (0.0, 1.0), "%20s%20s" % (1.0, 1.0), "*DEFINE_TABLE_COMPACT", c10(50, 0, 1, 1)])
+    for name, mat, want in (("★곡선을 가져오는", m24(1), 1), ("곡선이 없는", None, 0)):
+        rc, log, o, rep, d = run({"phone.k": compact, "part.k": solid_frag(mat=mat) if mat else solid_frag()}, angle=37)
+        says = [l for l in log.splitlines() if "*DEFINE_TABLE_COMPACT 50" in l and "[WARN]" in l]
+        check("%s 조각 — 덱의 표가 짓는 곡선과 겹칠 수 있다고 %s" % (name, "말한다" if want else "말하지 않는다"), rc == 0 and len(says) == want, (rc, says, log))
     odd_curve = odd + ["*DEFINE_CURVE", c10(1), "%20s%20s" % (0.0, 1.0)]
     refused("곡선 칸을 모르는 재질 + 곡선 번호가 겹침 → 거절", {"phone.k": base, "part.k": solid_frag(mat=odd_curve)}, ["*MAT_HONEYCOMB", "곡선"])
 

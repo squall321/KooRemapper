@@ -201,6 +201,7 @@ bool readLines(const std::string& path, Lines& out) {
 struct Used {
     std::array<std::unordered_set<int>, fragment::kCats> ids;
     std::array<int, fragment::kCats> top{};
+    std::string openCurve;   // 스스로 짓는 곡선의 번호를 알 수 없는 표(*DEFINE_TABLE_COMPACT)
     std::array<std::vector<std::pair<int, int>>, fragment::kCats> ranges;   // 번호 범위 세트의 구간 — 새 번호가 들어가면 그 세트의 구속 · 하중이 새 조각에도 걸린다
     int rangeAt(int cat, int lo, int hi) const {   // [lo, hi] 와 겹치는 구간의 끝(없으면 0)
         for (const auto& r : ranges[static_cast<size_t>(cat)]) if (lo <= r.second && hi >= r.first) return r.second;
@@ -330,6 +331,7 @@ Used usedIds(const Lines& L, int fw, bool dangling = true) {
     u.raise(kHourglass, ModelAssembler::hourglassIdTop(L));
     std::string unknownCurve;                            // 값을 단정하지 못하는 이름은 wholeParams 를 쓰는 걸음이 본다
     for (int id : ModelAssembler::curveIds({&L}, unknownCurve)) u.add(kCurve, id);
+    if (unknownCurve.rfind("*DEFINE_TABLE_COMPACT", 0) == 0) u.openCurve = unknownCurve;
     for (const auto& c : ct_parseContacts(L, fw)) u.add(kContact, c.idCid);
     u.raise(kContact, ct_findMaxContactId(L, fw));
     // 첫 칸이 번호인 정의 카드 — 한 키워드에 여럿 쌓는 것(모래시계)은 줄마다 본다
@@ -1362,6 +1364,10 @@ int runPlaceFragment(const std::string& yamlFile, ConsoleOutput& console, bool s
         for (size_t k = 0; k < notIn.size() && k < 12; ++k) where += (k ? " · " : "") + notIn[k];
         warnings.push_back("새로 생긴 파트 " + who + (freshParts.size() > 8 ? " … 모두 " + std::to_string(freshParts.size()) + " 개" : "") + " 이(가) 들어가지 않은 자리 — " + where + (notIn.size() > 12 ? " … 모두 " + std::to_string(notIn.size()) + " 곳" : "") +
                            ". 옛 파트를 골라 적은 카드라 새 파트를 넣지 않았다 — 들어가야 하면 직접 더한다(초기 속도가 없는 파트는 멈춘 채 시작한다)");
+    }
+    if (const auto& own = frag.defined(fragment::kCurve); !used.openCurve.empty() && !own.empty()) {
+        const auto [lo, hi] = std::minmax_element(own.begin(), own.end());
+        warnings.push_back(ModelAssembler::curveIdDoubt(used.openCurve, *lo + pl.shift[fragment::kCurve], *hi + pl.shift[fragment::kCurve]));
     }
     for (const auto& l : frag.loose()) {
         std::string hit;
