@@ -161,7 +161,7 @@ export interface DeckCompareResult {
   replaced: { mass: number[]; mass_g?: number[] | null; mass_unknown: number[][]; box: unknown; center_shift: number | null; kept?: number[] } | null
   parts: { same: number; removed: Cut<DeckPart>; added: Cut<DeckPart>; changed: Cut<{ pid: number; title: string; changes: Record<string, unknown[]> }> } | null
   contacts: { same: number; removed: Cut<DeckContact>; added: Cut<DeckContact>
-              changed: Cut<{ id: number | null; type: string; title: string; follows: boolean | null; slave?: DeckContactMove; master?: DeckContactMove; friction?: number[]; area?: number[]; renamed?: string[] }> } | null
+              changed: Cut<{ id: number | null; type: string; title: string; follows: boolean | null; slave?: DeckContactMove; master?: DeckContactMove; friction?: number[]; shloff?: number[]; area?: number[]; renamed?: string[] }> } | null
   checks: { level: 'error' | 'warn' | 'info'; code: string; message: string; pids?: number[] }[]
 }
 
