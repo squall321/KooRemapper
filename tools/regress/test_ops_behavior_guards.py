@@ -22,6 +22,7 @@
     meshfix algorithm → hxt, stabilize level -1 은 no-op, 13/99 는 12 로 클램프
     (level: 0 은 문서에 적힌 수동 모드라 계속 받는다).
 """
+import atexit
 import os
 import shutil
 import subprocess
@@ -31,7 +32,6 @@ import tempfile
 FAILS = []
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
-SCRATCH = os.path.join(REPO, "build", "scratch")
 
 BOX = ("output: box.k\nlx: 20.0\nly: 10.0\nlz: 2.0\nnx: 10\nny: 5\nnz: 2\nrho: 7.85e-9\nE: 210000.0\nnu: 0.3\n"
        "mid: 1\nsecid: 1\npid: 1\npart_title: PLATE\n")
@@ -49,8 +49,9 @@ def run(binary, cwd, *args):
 
 
 def mkd(prefix):
-    os.makedirs(SCRATCH, exist_ok=True)
-    return tempfile.mkdtemp(prefix=prefix, dir=SCRATCH)
+    d = tempfile.mkdtemp(prefix=prefix)
+    atexit.register(shutil.rmtree, d, True)
+    return d
 
 
 def write(d, name, text):

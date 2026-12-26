@@ -12,9 +12,11 @@
   - 강체 파트를 restack 하면 경고 없이 변형체 여러 층이 됐다.
   - 새 층이 원 파트의 ELFORM·HGID·TMID 를 물려받지 못했다.
 
-임시 산출물은 /tmp 가 아니라 저장소 build/scratch/regress 아래에 만든다.
+임시 산출물은 임시 폴더에 만들고 끝나면 지운다(2026-12-26 — 예전엔 바이너리 옆 폴더의 scratch/regress 아래에 남았다).
 """
+import atexit
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -65,20 +67,14 @@ def check(name, cond, detail=""):
         FAILS.append("%s %s" % (name, detail))
 
 
-def scratch_root(binary):
-    root = os.path.join(os.path.dirname(os.path.abspath(binary)), "..", "scratch", "regress")
-    root = os.path.normpath(root)
-    os.makedirs(root, exist_ok=True)
-    return root
-
-
 def run(binary, cwd, *args):
     p = subprocess.run([binary, *args], cwd=cwd, capture_output=True, text=True, timeout=300)
     return p.returncode, p.stdout + p.stderr
 
 
 def box_dir(binary, tag):
-    d = tempfile.mkdtemp(prefix="pidref_%s_" % tag, dir=scratch_root(binary))
+    d = tempfile.mkdtemp(prefix="pidref_%s_" % tag)
+    atexit.register(shutil.rmtree, d, True)
     open(os.path.join(d, "box.yaml"), "w").write(BOX)
     run(binary, d, "generate", "box", "box.yaml")
     return d
