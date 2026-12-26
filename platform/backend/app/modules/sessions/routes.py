@@ -738,6 +738,7 @@ async def deck_thumbnail(
 ):
     """덱의 작은 그림(PNG 480 × 320 · 배경이 비친다) — 3D 뷰어의 겉면과 같은 표면 · 같은 파트 색. 덱이 같으면 한 번만 그린다. 그릴 면이 없거나 덱이 너무 크면
     까닭과 함께 4xx 다."""
+    await db.commit()          # 차례를 기다리는 동안 DB 연결을 붙잡지 않는다(카드 스물넷이 한꺼번에 부른다)
     async with _THUMBS:
         sm, _ = await _surface(db, user, session_id, file_id, "outer", None)
         try:
