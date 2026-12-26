@@ -1,0 +1,126 @@
+# 그다음 바이너리 판 목록(12-26)
+
+`next-binary-1226` 판을 짓고 검토하며 찾았지만 넣지 않은 것이다. 대부분 게시된 판(`ace033f2`)에도 있던 것이고, 아닌 것은 그렇게 적었다. 12-24 목록(`deferred-defects-1224.plan.md`)의 98 건은
+이 판에서 닫혔거나 아래 3 절로 옮겼다. 항목마다 「무엇 — 어느 파일부터 — 어떻게 확인」 순서로 적는다. 착수할 때 다시 잰다. 「읽음」 은 코드로만 본 것이다.
+
+이어받는 순서 — ① 1 절(말없이 틀리는 것)부터, ② 사용자 결정이 난 3 절, ③ 나머지. 규칙과 시험하는 법은 `next-binary-1226.context-notes.md` 를 먼저 읽는다.
+
+## 1. 말없이 틀리는 것(종료 코드 0)
+
+### 굽힘 · 면
+
+- [ ] 한쪽 끝이 45° 넘게 기운 호에서 `simple_bent` 와 `extract-surface --face top` → `shell_bent` 가 끝 벽을 윗면에 넣는다(60° 호의 각 68.2° · 부피 32.344, 손 계산 25.717). 호의 가운데가 z 축을 보게
+  돌려 두면 90° 까지 맞는다 — `include/util/SurfaceSides.h` 의 `classify` — 40 ~ 180° 호를 손 계산(부피 4θ(R − 3/2))과 견준다. 회귀 `test_simple_bent_geometry.py` · `test_surface_sides.py`.
+- [ ] 간격이 고르지 않은 메시의 `simple_bent` 가 부피 0 인 요소를 낸다 — `src/commands/core_ops.cpp` 의 replace — 층 두께가 다른 판을 굽혀 요소 부피를 센다.
+- [ ] 모서리를 둥글리거나 모따기한 상자를 기준으로 준 `simple_bent` 의 부피가 23 ~ 24 % 크다(256 · 369, 전에는 네 배 넘게 컸다. `[WARN]` 은 나온다) — `include/util/SurfaceSides.h` 의 `findWalls` 와 replace 의 펼치기 — 둥글린 상자의 산출 부피를 기준과 견준다.
+- [ ] 옆벽이 둥글림 반지름의 반보다 낮으면 옆벽을 윗면에 두고 말하지 않는다(설명서에 적었다) — 같은 `findWalls` — 높이 1 · 반지름 3 인 상자의 윗면 장수.
+- [ ] 위아래를 다 둥글린 기둥을 30 ~ 40° 기울이면 옆벽의 4 ~ 10 % 가 윗면에 남고, 메시가 거친 공 · 낮은 돔은 옆 띠의 일부를 잃는다(2 % 넘게 잃는 15 개 가운데 넷은 말이 없다) — 같은 함수.
+- [ ] `extract-surface` · `boundary` 가 ELFORM 27(21 절점 쐐기)의 앞 여덟 절점을 육면체 꼭짓점으로 읽어 윗면이 72 장으로 나온다(맞는 수는 20) — `include/util/SurfaceSides.h` 와 요소 위상표 — 쐐기 20 개 덱의 윗면 장수.
+- [ ] `indent` 를 + 방향으로 누르면 초기 응력의 부호가 자기 굽힘과 반대다. 3 절 1 의 결정과 함께 본다 — `ModelAssembler.cpp` 의 indent 응력 — 양쪽 방향으로 눌러 윗면 응력의 부호를 견준다.
+
+### 재질 · 섹션
+
+- [ ] `squeeze` · `bend` · `indent` 가 음수 PR 을 받는다. `prestress` · `replace` 는 거절한다 — 재질 읽기를 `mergemat::elasticCard` 한 곳으로 — PR −0.3 인 덱을 다섯 op 에 넣어 종료 코드를 견준다.
+- [ ] `*MAT_027` 에 곡선을 주면 A · B 로 셈한 E 를 그대로 쓴다. 카드에서는 곡선이 이긴다(Vol_II) — `include/parser/MaterialElastic*` — 곡선이 있는 027 덱의 E 를 `modelmeta` 로 본다.
+- [ ] `offset` 의 `new_secid` 가 꼴을 모르는 `*SECTION_…` 블록의 뒤쪽 줄에 쌓인 번호와 겹쳐도 말하지 않는다(읽음 — 같은 틈을 `czm_mid` 에서는 `[WARN]` 으로 닫았다) — `ModelAssembler.cpp` 의 `sectionIdTaken` — 그런 블록의 둘째 번호를 `new_secid` 로 준다.
+- [ ] PR 이 `&변수` 면 0 으로 읽는다 — 같은 자리 — `*PARAMETER` 로 PR 을 준 덱.
+- [ ] restack 의 쌓인 옵션 섹션 검사가 첫 묶음만 본다 — `ModelAssembler.cpp` 의 restack 앞 검사 — 한 `*SECTION_SOLID` 아래 둘을 쌓고 둘째를 쓰는 파트.
+- [ ] `contact` 의 `detect` 가 맞닿은 면의 둘레에 있는 옆면까지 접촉 면으로 센다. 위아래로 쌓은 두 파트에서 맞닿은 면은 둘인데 여덟이 든다(접촉은 맞게 생긴다) — `src/commands/contact_helpers.cpp` 의 `ct_narrowPhaseCheck` — 정육면체 둘을 쌓아 세그먼트를 센다.
+- [ ] `refine` 의 이웃 검사가 주 덱의 폭을 물려받는 인클루드를 건너뛸 수 있다(읽음) — LONG 덱의 이웃 파트를 머리 줄 없는 인클루드에 두고 `refine`.
+- [ ] `damping_apply_to_all_parts` 가 `*PART +` 처럼 부호를 띄어 적은 덱에서 제목을 번호로 읽을 수 있다(읽음) — `ModelAssembler.cpp` 의 `md_enumerateAllPids`.
+
+### 지운 것을 가리키는 카드
+
+- [ ] 지운 파트를 `40.0` 으로 적은 칸이 카드 여덟에서 남는다(`*SET_PART_LIST` · `_GENERATE` · `*SET_NODE_GENERAL` 의 PART 줄 · `*CONTACT` · `*INITIAL_VELOCITY_GENERATION` · `*BOUNDARY_PRESCRIBED_MOTION_RIGID` ·
+  `*DATABASE_HISTORY_PART` · `*CONSTRAINED_RIGID_BODIES`) — `ModelAssembler.cpp` 의 `rsIntField`(여러 op 이 쓴다) — 그 카드마다 `40.0` 을 적고 파트 40 을 바꾸는 `place_fragment`. 옮길지 멈출지는 3 절.
+- [ ] 밖의 `*MAT_ADD_EROSION` 하나에 재질 둘을 쌓은 덱은 블록째 지워 둘째 재질의 줄도 사라지고 첫 재질만 말한다. 매뉴얼(Vol_II 2-80)은 MID 하나까지다 — `processPlacedReferences`.
+- [ ] `fillet` 이 원 파트를 번호로 적은 `*CONTACT_ENTITY` · `_SPG` 에 새 파트가 들지 않는 것을 말하지 않는다 — `filletPidRefs`.
+
+### 내보내기(OpenRadioss · Abaqus · ANSYS)
+
+- [ ] 묶는 접촉의 종속 절점도 starter 가 강체 벽에서 뺀다(읽음) — 같은 파일의 `wallNodes` — 묶은 판 둘과 벽 하나.
+- [ ] 세트 번호 칸에 글자가 있으면 그 칸을 말없이 버리고, 절점 일부만 없는 세트를 말하지 않는다 — `src/export/ExportSets*`.
+- [ ] `*ELEMENT_SHELL_COMPOSITE_SHL4_TO_SHL8` 을 읽지 않는다 — `src/parser` 의 요소 옵션 표.
+- [ ] 허니컴 재질의 E 는 다 눌린 뒤의 값이다(말은 한다). 누르기 전 값을 쓸지는 3 절.
+
+### 설정과 읽기
+
+- [ ] 음수를 말없이 버리는 수 칸이 더 있다(후보 253 자리를 뽑아 두었다 — 대부분 뜻이 없는 칸이다). 이 판은 implicit · relax · stabilize 만 막았다 — op 마다 `x > 0` 으로 거르는 자리 — 음수를 적고 산출이 그대로인지 본다.
+- [ ] 단독 `squeeze` 는 덱에 `*LOAD_THERMAL_…` 이 하나라도 있으면 제 온도 하중을 거절한다. 상관없는 절점 세트의 하중이어도 그렇다 — `src/commands/core_ops.cpp` 의 squeeze.
+- [ ] `modelmeta` 가 주 덱과 폭이 다른 인클루드(제 `*KEYWORD` 를 단 것)를 주 덱의 폭으로 읽는다 — `src/commands/modelmeta.cpp` 의 인클루드 훑기 — 표준 덱 + LONG 인클루드의 파트 제목 · MID · 질량.
+- [ ] 섹션이 없는 20 절점 육면체의 `second_order` 가 거짓이다 — `modelmeta.cpp`.
+- [ ] `*DEFINE_TABLE_COMPACT` 의 곡선 번호를 번호 셈에 넣지 않는다 — `src/parser/MaterialIds.cpp` 의 곡선 훑기.
+- [ ] 목록 항목을 `- {…}` 꼴로 적으면 `contact` 는 까닭이 흐린 rc 1 이고, `matdb` 는 `[WARN]` 만 하고 아무것도 바꾸지 않은 덱을 rc 0 으로 낸다 — 두 op 의 YAML 읽기 — `rules: [{…}]` 와 줄 꼴을 견준다.
+- [ ] `_ID` 카드에 ID 줄 하나와 카드 여럿을 적은 덱에서 번호가 값 없는 `&변수` 인 카드를 제목으로 보고 뺀다 — `src/export/DeckParameters.cpp` 의 `idLinesOf` — LS-DYNA 도 멈출 덱이라 급하지 않다.
+- [ ] `IMFLAG` 를 읽지 않는다. 음해석 판정(덱 요지의 `run.implicit`)이 카드가 있는지만 본다 — `modelmeta.cpp` 와 `platform/backend/app/modules/sessions/deck_overview.py` — `IMFLAG = 0` 을 적은 덱.
+- [ ] 단독 `cnrb2spring` 이 새 세트 번호를 첫 카드만 보고 정하는지 확인한다(읽음) — `src/commands/cnrb2spring.cpp`.
+- [ ] 인클루드 안의 접촉은 `skip_existing` · `subtract_existing` 이 보지 않는다(설명서에 적었다) — `src/commands/contact_helpers.cpp`.
+
+### 짜임
+
+- [ ] `restack` 대상의 `*PART` 가 인클루드에만 있으면 산출을 쓴 뒤 까닭이 흐린 rc 1 로 끝난다 — restack 의 파트 찾기 — 까닭을 앞에서 말하고 쓰지 않는다.
+- [ ] 권취 배터리의 `merge_cc` 가 쓰이지 않는 재질 카드를 적는다(말은 한다).
+- [ ] MCP `compare_decks` 는 `file_id` 없이 부르면 두 세션에 입력 덱이 여럿일 때 후보만 주고 멈춘다. 주 덱을 고르는 규칙을 콘솔과 맞춘다 — `platform/backend/app/modules/sessions/deck_compare.py`.
+- [ ] 캠페인 분석 표(파트 여유 · 비교)는 모든 각도를 메모리에 올린다. 200 런 × 26 방향 × 300 파트에서 1 GB 쯤이다(첫 화면은 이 판에서 고쳤다) — `campaigns/analysis_routes.py` 의 `_rows` 를 `read=` 로 흘려 읽는다.
+- [ ] SI(Pa · m) 리포트의 변위는 캠페인 표와 묶음에서 m 그대로다(응력은 이 판에서 MPa 로 바꿨다) — `campaigns/analysis.py` 의 `in_mpa` 옆 — Pa 리포트 하나로 변위 칸의 단위를 본다.
+- [ ] 리포트 저장소로 내보내는 표(`modules/analysis/ndjson.py`)는 응력을 바꾸지 않고 적으면서 단위 표에는 MPa 라 적는다 — GPa 리포트를 내보내 값을 본다. 허브에 이미 간 값도 같은 꼴이다.
+- [ ] MCP `compare_reports` 는 `/reports/compare` 가 실패하면 파트 표까지 잃는다 — `platform/mcp_server/server.py` 의 `compare_reports` — 그 주소를 막고 불러 본다.
+- [ ] 판 두께 방향을 모르는 리포트의 방향 낱말은 Z 로 짐작하고 말하지 않는다(읽음) — `app/reports/headline.py`.
+- [ ] 속도 카드 둘이 서로 다른 방향이면 덱 요지가 큰 쪽만 말한다(읽음) — `deck_overview.py`.
+- [ ] `matswap` 이 쉼표로 적은 `*PART` 카드를 고정 칸으로 다시 적는다(값은 같다) — `src/commands/matswap.cpp` 의 `msw_updatePartLine`.
+- [ ] 부르는 곳이 없는 `ca_subtractFaces`(`ModelAssembler.cpp`)가 남아 있다.
+- [ ] 저장소의 옛 시험 산출 덱 13 개는 카드가 어긋나 있고, 기록해 둔 옛 산출 28 개에는 부피가 음수인 요소가 있다. 다시 낼지 지울지 정한다.
+
+## 2. 실제 솔버로 재야 하는 것
+
+이 박스의 LS-DYNA 라이선스가 만료됐고 Abaqus · ANSYS 는 없다. 라이선스가 서면 아래를 먼저 잰다.
+- [ ] `squeeze` 초기 응력의 부호(3 절 1) — 요소 하나를 x 로 1 % 줄인 덱.
+- [ ] 접촉 — AUTOMATIC TIEBREAK 의 묶는 거리, `SECOFFSET` 의 부호, 응집 쐐기의 `INTER205` 꼴.
+- [ ] 배터리 — 셀 받침과 묶기, 집전체의 기준 온도, 부풂.
+- [ ] Abaqus · ANSYS 내보내기 — `build/export_check_kit` 의 덱을 열어 본다.
+
+## 3. 사용자가 정할 것
+
+답이 나면 그 줄을 1 절로 옮겨 짓는다. 권하는 쪽을 앞에 적었다.
+
+### 산출이 바뀌는 것
+
+1. **`squeeze` 초기 응력의 부호** — x 로 1 % 줄이면 +2,827 MPa(인장)를 적는다. OpenRadioss 에서는 양수가 줄어들고 음수가 늘어났다. LS-DYNA 로 확인한 뒤 뒤집는 쪽을 권한다. 아니면 지금 값을 두고 설명서의 글을 바로잡는다. `indent` 의 + 방향도 같은 물음이다.
+2. **배터리의 셀 받침과 묶기** — 쌓은 배터리에서 파우치와 전극을 묶는 접촉이 가장 거친 메시부터 묶이지 않는다(틈 0.2765 mm, 묶는 거리 0.175 mm 이하). 강체 PCM 파트 둘은 절점을 나눠 쓰는데 합치는 카드가 없다. `dent` · `side` 의 받침은 되살리는 쪽을 권한다.
+3. **집전체의 기준 온도 · 파우치의 초기 인장 식**(138 과 206 MPa) — 어느 쪽이 의도한 값인지.
+4. **`dual_offset` 의 응력 식** — 두 층의 두께 비를 어떻게 넣을지.
+5. **`wrap`** — 권취 축이 지나가는 요소의 응력은 적지 않는 쪽을 권한다.
+6. **허니컴의 E** — 다 눌린 뒤의 값(지금)과 누르기 전 값.
+7. **회전 하중 여럿** — 축 하나의 `*LOAD_BODY_RZ` 로 합칠지(식과 0.13 % 안에서 맞는다), 지금처럼 따로 내고 approx 로 말할지.
+8. **파트 번호를 `40.0` 으로 적은 칸** — 옮기는 쪽을 권한다. 아니면 멈춘다.
+9. **`simple_bent` 를 사면체 · 여러 층 쐐기 기준에도 쓸지** — 한 줄이면 열리고 재 보았다.
+10. **출력 카드의 기본값** — `database` 의 NEIPH(단독 0 · assemble 6), D3DUMP · RUNRSF · D3DRLF 의 주기.
+
+### 멈출지 알리기만 할지
+
+11. 옛 꼴의 열팽창 카드를 `--strict` 에서 rc 1 로.
+12. 강체 재질끼리 합치는 `merge`.
+13. 옵션 꼴 파트를 남기는 `disconnect full`.
+14. `restack` 이 응집 파트에 여느 재질을 넣을 때 — 지금처럼 멈추는 쪽을 권한다.
+15. 맨 위 `material:` 의 `nu: 0`.
+16. `matdb` 의 `damping_apply_to_all_parts` 에 옵션 꼴 파트를 넣을지.
+
+### 면 고르기
+
+17. 윗면 · 아랫면의 문턱 45°.
+18. 낮게 자른 공(솔더 볼)의 옆 — 지금은 옆면으로 본다(패드에 닿는 면을 뽑기에 맞다).
+19. 벌어진 옆벽을 가르는 규칙이 200 줄이다. 부담되면 `findWalls` 를 부르는 한 줄을 빼면 예전 규칙으로 돌아간다.
+
+### 내보내기
+
+20. 보 요소식 5 를 1 로, 13 을 2 로 적을지.
+21. 얇은 셸의 ICOMP 각을 `*PART_COMPOSITE` 로 적을지.
+22. op 이 `*INCLUDE_TRANSFORM` 을 정말 따라갈지.
+
+### 플랫폼
+
+23. codex 가 지은 것 — 핫스팟 좌표를 채울지(12-22 결정은 비워 둔다), 새 이름(`attachment-review` · `derived_from.moves` · `human_input` …), 토큰 규칙은 포털 쪽이 먼저다.
+24. 이월 판정의 기억 넷 — `docs/02-design/features/carryover-judgment-memory-1221.design.md` 8 절.
+25. 밝은 테마를 기본으로 둔 것.
+26. 낙하 덱 생성기의 F3 ~ F6 이름은 덱의 x · y 와 반대다. 콘솔이 덱의 축을 함께 적으므로 이름은 두는 쪽을 권한다. 아니면 pyKooCAE 에서 바꾼다.
+27. bkit 플러그인을 1.6.1 에서 2.1.41 로 올릴지 — 여러 세션이 함께 쓴다.

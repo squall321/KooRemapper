@@ -47,6 +47,24 @@
 | `cclip` · `cleanup-nodes` | 옵션 꼴 파트가 있는 덱. 새 번호가 커지고, 쓰이는 절점을 지우지 않는다 |
 | `implicit` 의 `endtime: 0` | 그 키를 적지 않은 것과 같다 |
 | `database` | `dt_dump` 의 정수가 정수로 적힌다. 기본 프리셋은 `[WARN]` 한 줄이 늘고 값은 그대로다 |
+| **`replace` 의 `simple_bent`** | **모든 산출. 게시 판이 낸 것도 다시 만들어야 한다** — 휜 판이 납작하게 접혀 부피가 32 에서 0.489 로 줄었다. 양 끝이 45° 안인 호까지 맞는다 |
+| `extract-surface` · `assemble` 의 표면 뽑기 | 모서리를 둥글리거나 모따기한 파트. 벌어진 옆벽이 윗면에서 빠진다 |
+| `shellmap` · `replace` 의 `shell_bent` | N4 를 0 으로 적은 삼각형 셸이 있는 덱. 전에는 그 셸을 버렸다 |
+| `offset` | 한 키워드 아래 쌓인 둘째 응집 재질을 `czm_mid` 로 준 설정. 이제 받는다 |
+| `mid:` 로 고른 `matswap` · `matdb` | MID 를 `&변수` 로 적은 파트도 바꾼다. 바꾸지 않는 `&변수` 칸은 0 이 아니라 그대로 남는다 |
+| `match_part` 만 적은 `matdb` 규칙 | 나눠 쓰는 재질이면 맞은 파트만 새 MID 로 옮긴다 |
+| `contact` 의 `detect` · `skip_existing` | 옵션 꼴 파트의 쌍이 늘고, `skip_existing` 이 이미 있는 접촉을 정말 건너뛴다. `slave` · `master` 로 짚은 쌍은 다른 키를 함께 적어도 그 쌍만 본다 |
+| 왼쪽으로 붙여 적은 `*PART` 카드 | 고친 줄이 오른쪽 맞춤으로 나온다. 읽는 쪽은 칸 자리로 읽는다 |
+| 재질 DB 의 빈 카드 · `match: ALL` · `"E":210000` | 빈 카드가 남고, `ALL` 이 모든 재질을 고르고, 붙여 적은 키를 읽는다 |
+| 머리 줄 없는 인클루드가 있는 LONG · I10 덱 | 인클루드를 주 덱의 폭으로 읽는다. 새 번호가 전보다 커질 수 있다(전에는 겹쳤다) |
+| `restack` 의 두께 셸 층 | 대상의 요소식을 잇는다(전에는 늘 1) |
+| `implicit` · `relax` 의 `endtime` | `*CONTROL_TERMINATION` 이 없는 덱에 그 카드를 넣는다 |
+| 참 · 거짓 칸(`strip: True` · `energy: on` …) | 40 곳 남짓이 `True` · `on` 을 꺼진 것으로 읽었다. 이제 켜진다 |
+| `export_solver`(OpenRadioss) | 점용접 절점이 고정 세트 · 강제 운동 · 중력 파트에 든 덱. 전에는 붙든 판이 풀려났다(42.46 mm → 0) |
+| `export_solver`(OpenRadioss)의 초기 속도 | 모두나 세트에 준 속도와 절점마다 적은 속도가 겹치는 덱, 뒤 세트에 0 을 준 덱. 전에는 앞의 속도로 움직였다 |
+| `export_solver`(Abaqus · ANSYS · Gmsh) | 번호를 읽지 못한 세트가 있는 덱. 그 세트가 들 수 있는 것만 빠진다 |
+| `place_fragment` · `restack` · `merge` · `fillet` | 셋째 · 넷째 칸이 면 종류가 아닌 접촉(`*CONTACT_INTERIOR` · `_RIGID_SURFACE`)이 있는 덱. 카드를 그대로 둔다 |
+| `modelmeta` 의 `dt_len` | 10 절점 사면체. 이 판에서 새로 생긴 칸이라 게시 판에는 없다. 가장 짧은 높이의 절반이다(Vol_I 41-101 Remark 11) |
 
 ## 새로 종료 코드 1 이 되는 설정
 
@@ -69,3 +87,26 @@
 - `iga` 에서 제목으로 고른 파트의 요소가 주 덱과 인클루드에 갈렸을 때.
 - `flatten_includes: true` 에서 `CID = n` 으로 끌어온 파일 안에 다른 `CID = m` 이 있을 때.
 - 그림을 그리는 op 이 섹션 없는 20 절점 사면체를 만났을 때, `neutralaxis` 가 읽을 수 있는 E 를 하나도 못 찾았을 때.
+- 참 · 거짓 칸에 읽을 수 없는 낱말을 적었을 때. `true` · `yes` · `on` · `1` 과 `false` · `no` · `off` · `0` 은 대소문자를 가리지 않고 받고, 빈 값 · `~` · `null` 은 적지 않은 것과 같다.
+- `skip_existing` · `subtract_existing` 에 모르는 낱말을 적었을 때(`all` · `tied` · `false` 와 그 비슷한 말만 받는다).
+- `squeeze` 의 `parts` 에 한 파트의 압착이나 팽윤을 두 번 적었을 때.
+- 카드 수를 가르지 못하는 재질 블록에서 옛 재질을 지우면 다른 파트의 재질까지 사라질 때(`matswap` · `matdb` · `cclip`), `matdb` 의 규칙이 그 안의 재질을 가리킬 때.
+- 기준 셸이 이어진 한 장이 아닐 때의 `shellmap` · `shell_bent` · `simple_bent`. 사면체와 여러 층 쐐기를 기준으로 한 `simple_bent` 도 여기에 든다.
+- 두께로 쌓인 재질을 가를 수 없는 `simple_bent`.
+- LONG 덱에서 `matdb` 가 고칠 재질이 머리 줄 없는 인클루드 안에 있을 때.
+- `place_fragment` — 새 재질 · 파트를 `3.0` 이나 `&mid` 로 가리키는 파손 · 열팽창 카드가 인클루드에 있을 때와 지운 파트를 가리키는 `*CONTACT_ENTITY` 계열이 있을 때(둘 다 strict),
+  단위를 바꾼 값이 EXCL 과 같아질 때(늘).
+
+## 플랫폼과 콘솔에서 바뀐 것(게시할 때 알릴 것)
+
+- **이관 0036** — 리포트 케이스의 방향을 고쳐 적는다. 되돌리는 이관도 있다. MCP 도구는 143 → 146(`deck_overview` · `report_headline` · `campaign_overview`)이다.
+- **방향** — 리포트의 방향 지도와 캠페인의 방향 이름이 실제 낙하와 달랐다. 실제 덱 11 개의 속도 방향과 맞췄다. 낱말(윗면 · 오른쪽 …)은 두고 옆에 덱의 축을 적는다(`sides[].deck`).
+- **응력의 단위** — 캠페인의 표와 묶음이 GPa · Pa 리포트를 MPa 기준값과 그대로 견줬다. 이제 MPa 로 바꾼다. 묶음은 다음 판부터 값이 달라진다. 단위를 짐작한 리포트는 그렇게 적는다.
+- **새 주소** — `GET /reports/{id}/headline` · `GET /reports/compare` · `GET /campaigns/{id}/overview`. MCP `compare_reports` 에 `verdicts`(두 쪽에 다 있는 파트로만 · 기준이 0 이면 `ratio` 는 null),
+  `get_guide` 에 `attention`, 캠페인 답의 머리에 `runs_reported` · `excluded_with_report` · `superseded_without_report`.
+- **꼴이 바뀐 답** — `frequent_findings`(갈래로 모으고 리포트 수로 센다 · 파트 이름을 싣지 않는다), 덱 비교의 `size_mm` · `mass_g`, 덱 요지의 `facts.bulk` · `core_mass_g` · `run.implicit`(음해석이면 `time_step` 은 null),
+  `brief.mass_g` · `brief.bulk`, `modelmeta` 의 `run.endcyc` · `d3plot_lcdt` · `d3plot_npltc` · 접촉의 `shloff`.
+- **자동 파이프라인이 더 멈춘다** — 부착이 바뀐 이월 덱(`touches_changed`)은 세션 주인이 콘솔에서 덱을 고를 때까지 기다린다. 부모 세션을 이 판 전에 지운 파생 세션도 그렇다.
+- **DB 가 끊긴 작업** — 워커가 다시 붙고, 그 사이 끝난 작업의 상태를 맞춘다. 끊겨 남은 작업은 닫는다.
+- **콘솔** — 밝은 테마가 기본이다. 세션 · 리포트 · 캠페인의 첫 화면이 결론과 할 일부터 말한다. 작은 그림은 덱이 바뀌면 바로 바뀐다.
+- **InterconnectForge · MagneticsForge 에 알릴 것** — `*LOAD_SEGMENT_SET` 의 헛알림이 없어졌다. `place_fragment` 가 `*MAT_ADD_EROSION` · `*PART_COMPOSITE_TSHELL_LONG` · `*ELEMENT_TSHELL_BETA` 를 받는다.
