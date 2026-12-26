@@ -2,6 +2,7 @@
 #include "util/Logger.h"
 #include "util/Validator.h"
 #include <cmath>
+#include <cstdio>
 
 // Knowledge graph (lat.md):
 //   @lat: [[modules/mapper]]
@@ -44,6 +45,13 @@ bool ShellMapper::build(const ShellMesh& bentShell) {
     // Step 1: Unfold bent shell to flat 2D
     if (!unfolder_.unfold(bentShell)) {
         errorMessage_ = "Failed to unfold shell mesh";
+        return false;
+    }
+    // 펼친 조각이 셸의 일부뿐이면 멈춘다(2026-12-26 — 예전엔 그 조각에 상세 메시 전체를 맞춰 찌그러진 모양을 rc 0 으로 냈다)
+    if (unfolder_.getUnfoldedCount() < bentShell.getElementCount()) {
+        errorMessage_ = "셸 요소 " + std::to_string(bentShell.getElementCount()) + " 개 가운데 " + std::to_string(unfolder_.getUnfoldedCount()) +
+                        " 개만 펼쳤다 — 모서리로 이어진 한 장이 아니다(조각이 나뉘었거나, 맞닿은 자리의 절점을 합치지 않았거나, 한 모서리를 셋 이상이 쓴다). "
+                        "한 장으로 이어진 셸을 주십시오. 출력 파일을 쓰지 않았습니다";
         return false;
     }
 
@@ -159,6 +167,17 @@ void ShellMapper::computeAlignment(const Mesh& flatDetail) const {
     }
 
     alignmentComputed_ = true;
+}
+
+std::string ShellMapper::stretchText() const {
+    const double tol = 5e-4;
+    if (!(std::abs(scaleX_ - 1.0) > tol || std::abs(scaleY_ - 1.0) > tol)) return "";
+    char buf[256];
+    snprintf(buf, sizeof(buf),
+             "정합이 디테일을 늘렸습니다: %+.4f%% / %+.4f%% (두 축) — 디테일의 펴진 길이가 "
+             "기준 셸과 다릅니다. 이 차이는 **가짜 변형률**로 남습니다.",
+             (scaleX_ - 1.0) * 100.0, (scaleY_ - 1.0) * 100.0);
+    return buf;
 }
 
 void ShellMapper::transformToUnfolded(double flatX, double flatY,

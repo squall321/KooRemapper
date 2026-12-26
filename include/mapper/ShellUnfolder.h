@@ -33,6 +33,7 @@ public:
 
     // Results
     const std::map<int, Vector2D>& getFlatPositions() const { return flatPositions_; }
+    size_t getUnfoldedCount() const { return unfoldedCount_; }   // 시작 요소에서 모서리로 이어져 펼친 요소 수
 
     // Get bounding box of unfolded mesh
     void getBoundingBox(Vector2D& minP, Vector2D& maxP) const;
@@ -48,6 +49,7 @@ public:
 
 private:
     std::map<int, Vector2D> flatPositions_;  // nodeId -> 2D position
+    size_t unfoldedCount_ = 0;
     double maxDistortion_ = 0.0;
     double avgDistortion_ = 0.0;
 

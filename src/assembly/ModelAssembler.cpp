@@ -2190,6 +2190,7 @@ bool ModelAssembler::applyReplaceImpl(const ReplaceOperation& op, double E, doub
             const auto& p = simpleBent.nodes.at(nid).position;
             bentShell.addNode(nid, p.x, p.y, p.z);
         }
+        bentShell.buildConnectivity();   // 파일에서 읽은 셸은 리더가 짓는다 — 예전엔 이 길에 빠져 요소 하나만 펼치고 상세 메시를 거기에 뭉갰다(rc 0 · 2026-12-26)
     } else {
         // 2b. shell_bent — load QUAD4 .k file via ShellReader (existing path).
         ShellReader shellReader;
@@ -2274,6 +2275,7 @@ bool ModelAssembler::applyReplaceImpl(const ReplaceOperation& op, double E, doub
         errorMessage_ = "Mapping failed: " + mapper.getErrorMessage();
         return false;
     }
+    if (const std::string w = mapper.stretchText(); !w.empty()) infoMessages.push_back("  [WARN] replace: " + w);   // shellmap 과 같은 글
     if (!flatMesh.solidAllNodes.empty()) {   // 2차 솔리드는 코너만 넣는다(AddedElement 는 8 칸) — 예전엔 중간절점이 말없이 남았다(2026-12-23)
         std::set<int> corner, mid;
         for (const auto& [eid, e] : flatMesh.elements) corner.insert(e.nodeIds.begin(), e.nodeIds.end());

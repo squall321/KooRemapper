@@ -802,18 +802,9 @@ int runShellMapping(const std::string& bentShellFile, const std::string& flatFil
 
     // §1-4 — bbox 정합은 디테일을 셸의 펴진 길이에 **맞춰 늘린다.** 길이가 어긋나면 그 차이가
     //        그대로 가짜 변형률이 된다. 임계는 0.05%(보고가 제안한 값).
-    {
-        const double sx = mapper.getScaleX(), sy = mapper.getScaleY();
-        const double tol = 5e-4;
-        if (std::abs(sx - 1.0) > tol || std::abs(sy - 1.0) > tol) {
-            char buf[256];
-            snprintf(buf, sizeof(buf),
-                     "정합이 디테일을 늘렸습니다: %+.4f%% / %+.4f%% (두 축) — 디테일의 펴진 길이가 "
-                     "기준 셸과 다릅니다. 이 차이는 **가짜 변형률**로 남습니다.",
-                     (sx - 1.0) * 100.0, (sy - 1.0) * 100.0);
-            console.warning(buf);
-            console.info("  → 기준 셸의 펴진 길이를 디테일 실측 길이에 맞추면 0 에 가까워집니다.");
-        }
+    if (const std::string w = mapper.stretchText(); !w.empty()) {
+        console.warning(w);
+        console.info("  → 기준 셸의 펴진 길이를 디테일 실측 길이에 맞추면 0 에 가까워집니다.");
     }
 
     // §1-6 — `flat_detail` 의 z 가 **그대로 법선 오프셋**이다(`mapPoint`: surfacePos + normal*z).

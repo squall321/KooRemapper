@@ -56,9 +56,12 @@ run_standalone.bat   # Windows
 
 Under the hood:
 ```bash
-KooRemapper map       simple_bent_display.k detail_flat_display.k detail_bent_display.k
-KooRemapper prestress detail_flat_display.k detail_bent_display.k detail_bent_display.dynain
+KooRemapper map       simple_bent_display.k detail_flat_display.k detail_bent_map.k
+KooRemapper prestress detail_flat_display.k detail_bent_map.k     detail_bent_display.dynain
 ```
+`prestress` also writes the deck that goes with the dynain — `detail_bent_display.k`, the bent mesh plus
+`*INCLUDE detail_bent_display.dynain`. The mapped mesh therefore needs a name of its own (`detail_bent_map.k`, an
+intermediate file); with the same name `prestress` stops instead of overwriting its input.
 
 Either path produces the same output files. Pick whichever fits your workflow.
 
@@ -70,8 +73,9 @@ Either path produces the same output files. Pick whichever fits your workflow.
 2. The `replace` op sees `simple_bent:`. It loads
    `simple_bent_display.k` as a 3D mesh, walks every HEX8 face,
    keeps only those that appear in exactly one element (free faces),
-   filters to the top side via element-centroid Z, and builds an
-   in-memory `ShellMesh` from them.
+   filters to the top side by outward normal, and builds an in-memory
+   `ShellMesh` from them. If that shell is not one connected sheet the
+   op stops with an error.
 3. `ShellMapper` consumes that shell, builds the parametric bent-shell
    map, projects `detail_flat_display.k`'s nodes onto it, and produces
    the bent mesh. With `prestress: true` it also runs Kirchhoff plate
