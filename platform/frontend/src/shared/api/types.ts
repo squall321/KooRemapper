@@ -62,6 +62,49 @@ export interface SessionSummary {
   derived_from?: DerivedFrom | null
   // 주 덱(다른 덱이 부르지 않는 입력 덱이 딱 하나일 때만, 아니면 null)
   main_deck?: MainDeck | null
+  // 덱의 요지와 작업 · 리포트 수 — 목록을 brief 로 물었을 때만 있다
+  brief?: DeckBrief | null
+  activity?: SessionActivity | null
+}
+
+// guessed — 주 덱을 정하지 못해 후보 가운데 요소가 가장 많은 덱을 골랐다. dt_s 는 시간 간격 어림(초)
+export interface DeckBrief {
+  file_id: number; filename: string; guessed: boolean
+  parts: number | null; mass_g: number | null; size_mm: number[] | null; dt_s: number | null; contacts: number | null
+  ready: number; ready_total: number; errors: number; warnings: number; top: string | null
+}
+export interface SessionActivity {
+  jobs: number; running: number; reports: number
+  last_job: { id: string; operation: string; status: string; created_at: string } | null
+}
+
+// 덱 하나의 요지(GET …/files/{id}/overview) — 올릴 때 잰 값만 읽는다. 단위를 알 수 없으면 g · mm · 초 칸이 null 이고 덱 단위의 값만 있다
+export interface DeckFinding { level: 'error' | 'warn' | 'info'; code: string; title: string; detail: string; pids: number[]; op: string | null }
+export interface DeckStep { pid: number; title: string; dt: number; seconds: number | null; length: number; element: number | null; speed: number; material: string | null }
+export interface DeckOverview {
+  session_id: string; file_id: number; filename: string
+  measured: boolean; why: string | null; headline: string
+  purpose: string | null         // 무엇을 푸는 덱인지 한 문장(모르면 null)
+  unit: { density: string | null; system: string | null; mixed: boolean } | null
+  facts: {
+    parts: number; elements: number | null; nodes: number | null; elements_by_type: Record<string, number>; materials: number
+    contacts: number | null; ties: number | null; mass: number | null; mass_g: number | null; mass_unknown: number
+    size: number[] | null; size_mm: number[] | null
+  } | null
+  mass_parts: { pid: number; title: string; mass: number; grams: number | null; share: number }[]
+  materials: { material: string | null; parts: number; share: number | null }[]
+  time_step: {
+    dt: number; seconds: number | null; natural: number; scaled: boolean; governing: DeckStep; gain: number | null; parts: DeckStep[]
+    // 가벼운데(질량의 합이 전체의 1% 아래) 시간 간격을 붙잡는 파트들 · after 는 그 묶음 다음의 셋
+    light: { count: number; pids: number[]; share: number; gain: number; dt: number; seconds: number | null } | null; after: DeckStep[]
+    cycles: number | null; per_ms: number | null; rigid: number[]; unknown: number[]; poisson_assumed: number; basis: 'element' | 'edge'
+  } | null
+  run: {
+    end: number | null; end_s: number | null; frames: number | null; plot: number | null; plot_s: number | null; mass_scaling: boolean; unread: string[]
+    velocity: { vector: number[]; speed: number; m_s: number | null; drop_height_m: number | null; direction: string; local: boolean } | null
+  } | null
+  ready: { key: string; state: 'ok' | 'missing' | 'unknown'; text: string; op: string | null }[]
+  findings: DeckFinding[]
 }
 
 export interface MainDeck { file_id: number; filename: string; parts: number | null; elements: number | null }

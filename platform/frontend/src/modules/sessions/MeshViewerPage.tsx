@@ -1,6 +1,6 @@
 // K파일 3D 뷰어 페이지 — 표면 보기 · 부품 찾기(사전 + LLM) → 그 부품 단면을 방향만 골라 넘겨 보기 · 다른 과제 덱과 겹쳐 단면 비교
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { ArrowLeft, ChevronLeft, ChevronRight, Crosshair, Download, Eye, EyeOff, Pause, Play, Scissors, Search } from 'lucide-react'
 import {
@@ -92,6 +92,9 @@ export function MeshViewerPage() {
   const [focusB, setFocusB] = useState<number | null>(null)
   const [B, setB] = useState<DeckRef | null>(null)
   const [picksA, setPicksA] = useState<number[]>([])
+  // 주소의 ?part=<PID>(개요의 「3D에서 보기」) — 덱을 받으면 한 번 그 부품을 짚는다
+  const [sp] = useSearchParams()
+  const asked = useRef(Number(sp.get('part')) || null)
   const a = useDeck(A, focusA, picksA)
   const b = useDeck(B, focusB, focusB != null ? [focusB] : [])
   const [hiddenA, setHiddenA] = useState<Set<number>>(new Set())
@@ -197,6 +200,16 @@ export function MeshViewerPage() {
     }
     setFrame((f) => f + 1)
   }
+
+  useEffect(() => {
+    const pid = asked.current
+    if (pid == null || !(a.base.data || a.tooBig)) return
+    asked.current = null
+    if (a.tooBig) setPicksA((s) => (s.includes(pid) ? s : [...s, pid]))
+    setFocusA(pid)
+    setXray(true)                    // 속에 든 부품도 보이게
+    setFrame((f) => f + 1)
+  }, [a.base.data, a.tooBig])
 
   const exact = useMutation({
     mutationFn: () => sectionCompare({ a: A, b: B && showB ? B : null, axis: dir === 'view' ? 'auto' : dir, at: dir === 'view' ? null : d,

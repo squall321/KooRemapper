@@ -1,11 +1,11 @@
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
-import { Upload, Download, Trash2, ChevronRight, FileText, FolderUp, AlertTriangle, CopyPlus, Box } from 'lucide-react'
-import { deleteFile, downloadFile, getIncludeStatus, uploadFiles } from '@/shared/api/endpoints'
+import { Download, Trash2, ChevronRight, FileText, AlertTriangle, CopyPlus, Box } from 'lucide-react'
+import { deleteFile, downloadFile, getIncludeStatus } from '@/shared/api/endpoints'
 import type { SessionFile } from '@/shared/api/types'
 import type { RefDangling } from '@/shared/api/endpoints'
-import { Button, Card, CardBody, CardHeader, EmptyState, Spinner } from '@/shared/ui/ui'
+import { Badge, Button, Card, CardBody, CardHeader, EmptyState } from '@/shared/ui/ui'
 import { fmtBytes } from '@/shared/lib/cn'
 import { errorMessage } from '@/shared/api/client'
 import { ConfirmDialog } from '@/shared/components/ConfirmDialog'
@@ -14,15 +14,13 @@ import { ImportPicker } from './sharing'
 import { TableAddress, hasTables } from './TableAddress'
 import { QueryError } from '@/shared/components/QueryError'
 import { FileKindBadge } from '@/shared/components/Labels'
-import axios from 'axios'
-import type { UploadProgress } from '@/shared/api/endpoints'
-import { UploadBar } from '@/shared/components/UploadBar'
+import { DropArea, UploadButtons } from './UploadButtons'
+import type { Upload } from './useUpload'
 
-// readOnly — 공유받은 남의 세션(같은 그룹 공유): 올리기 · 지우기 대신 내 세션으로 가져오기를 둔다.
-export function FilePanel({ sessionId, files, readOnly = false }: { sessionId: string; files: SessionFile[]; readOnly?: boolean }) {
+// upload 가 없으면(공유받은 남의 세션) 올리기 · 지우기 대신 내 세션으로 가져오기를 둔다. mainId 는 주 덱.
+export function FilePanel({ sessionId, files, upload, mainId }: { sessionId: string; files: SessionFile[]; upload?: Upload; mainId?: number }) {
+  const readOnly = !upload
   const qc = useQueryClient()
-  const inputRef = useRef<HTMLInputElement>(null)
-  const dirInputRef = useRef<HTMLInputElement>(null)
   const [expanded, setExpanded] = useState<number | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const [pendingDelete, setPendingDelete] = useState<SessionFile | null>(null)
@@ -33,29 +31,15 @@ export function FilePanel({ sessionId, files, readOnly = false }: { sessionId: s
     queryKey: ['session', sessionId, 'includes'],
     queryFn: () => getIncludeStatus(sessionId),
   })
-  // 올리기 진행 · 멈추기 — 큰 덱은 몇 분이 걸린다(멈추면 서버는 아무것도 남기지 않는다)
-  const [prog, setProg] = useState<UploadProgress | null>(null)
-  const abortRef = useRef<AbortController | null>(null)
-  const upload = useMutation({
-    mutationFn: (fl: File[]) => {
-      const ac = new AbortController()
-      abortRef.current = ac
-      setProg({ loaded: 0, total: fl.reduce((n, f) => n + f.size, 0) || null })
-      return uploadFiles(sessionId, fl, { onProgress: setProg, signal: ac.signal })
-    },
-    onSuccess: () => { setErr(null); qc.invalidateQueries({ queryKey: ['session', sessionId] }); inc.refetch() },
-    onError: (e) => setErr(axios.isCancel(e) ? '올리기를 멈췄습니다.' : errorMessage(e)),
-    onSettled: () => { setProg(null); abortRef.current = null },
-  })
   // 받기 실패(주소 발급 · 받기 자체)를 화면에 — 받기 자체의 실패는 숨은 틀이 읽어 넘긴다(endpoints followLink)
   const download = (f: SessionFile) => downloadFile(sessionId, f.id, setErr).catch((e) => setErr(errorMessage(e)))
   const del = useMutation({
     mutationFn: (id: number) => deleteFile(sessionId, id),
-    onSuccess: () => { setErr(null); qc.invalidateQueries({ queryKey: ['session', sessionId] }); inc.refetch() },
+    onSuccess: () => { setErr(null); qc.invalidateQueries({ queryKey: ['session', sessionId] }) },
     onError: (e) => setErr(errorMessage(e)),
   })
 
-  return (
+  const card = (
     <Card>
       <CardHeader className="flex items-center justify-between">
         <span className="font-medium text-sm">파일 ({files.length})</span>
@@ -67,29 +51,7 @@ export function FilePanel({ sessionId, files, readOnly = false }: { sessionId: s
               <CopyPlus size={14} /> 올린 파일 {inputIds.length}개 가져오기
             </Button>
           )
-        ) : (
-        <div className="flex items-center gap-1.5">
-          <input ref={inputRef} type="file" multiple hidden onChange={(e) => {
-            const fl = Array.from(e.target.files ?? [])
-            if (fl.length) upload.mutate(fl)
-            e.target.value = ''
-          }} />
-          {/* 폴더 업로드 — 하위 폴더에 인클루드를 둔 덱은 이쪽으로 올려야 경로가 보존된다.
-              webkitdirectory 는 표준 속성이 아니라 React 타입에 없어 확장 속성으로 넘긴다. */}
-          <input ref={dirInputRef} type="file" multiple hidden onChange={(e) => {
-            const fl = Array.from(e.target.files ?? [])
-            if (fl.length) upload.mutate(fl)
-            e.target.value = ''
-          }} {...({ webkitdirectory: '', directory: '' } as Record<string, string>)} />
-          <Button size="sm" variant="ghost" onClick={() => dirInputRef.current?.click()} disabled={upload.isPending}
-                  title="폴더째 올립니다 — *INCLUDE 가 하위 폴더를 가리키면 이쪽을 쓰십시오">
-            <FolderUp size={14} /> 폴더
-          </Button>
-          <Button size="sm" variant="primary" onClick={() => inputRef.current?.click()} disabled={upload.isPending}>
-            {upload.isPending ? <Spinner /> : <Upload size={14} />} 업로드
-          </Button>
-        </div>
-        )}
+        ) : <UploadButtons upload={upload} />}
       </CardHeader>
       {readOnly && importing === 'inputs' && (
         <div className="px-3 py-2 border-b border-border">
@@ -97,7 +59,6 @@ export function FilePanel({ sessionId, files, readOnly = false }: { sessionId: s
         </div>
       )}
       <CardBody className="p-0">
-        {upload.isPending && <UploadBar progress={prog} label="파일을 올리는 중" onCancel={() => abortRef.current?.abort()} />}
         {err && <div role="alert" className="px-3 py-2 text-xs text-danger border-b border-border whitespace-pre-line">{err}</div>}
         {/* 인클루드 검사가 실패하면 「빠진 것 없음」 이 아니다 — 못 쟀다고 말한다 */}
         {inc.isError && <QueryError className="m-2" error={inc.error} onRetry={() => inc.refetch()} what="*INCLUDE 검사를 하지 못했습니다" />}
@@ -160,7 +121,7 @@ export function FilePanel({ sessionId, files, readOnly = false }: { sessionId: s
           )
         })()}
         {!files.length ? (
-          <EmptyState title="파일 없음" hint="K파일을 업로드하면 자동으로 정보를 분석합니다." />
+          <EmptyState title="파일 없음" hint={upload ? 'K파일을 이 자리에 끌어 놓거나 「업로드」 로 고르십시오. 올리면 질량 · 단위 · 시간 간격을 바로 셉니다.' : '이 세션에는 파일이 없습니다.'} />
         ) : (
           <ul className="divide-y divide-border">
             {files.map((f) => {
@@ -174,12 +135,13 @@ export function FilePanel({ sessionId, files, readOnly = false }: { sessionId: s
                     </button>
                     <FileText size={14} className="text-muted shrink-0" />
                     <span className="truncate flex-1">{f.filename}</span>
+                    {f.id === mainId && <Badge tone="running" title="다른 덱이 부르지 않는 하나뿐인 덱입니다">주 덱</Badge>}
                     <FileKindBadge kind={f.kind} />
-                    {typeof m.nodes === 'number' && <span className="text-xs text-muted">{m.nodes}N/{m.elements}E</span>}
+                    {typeof m.elements === 'number' && m.elements > 0 && <span className="hidden text-xs tabular-nums text-muted sm:inline">요소 {m.elements.toLocaleString()}</span>}
                     {/* 3D 뷰어 — 요소가 있는 덱만(돌려 보기 · 부품 찾기 · 단면 넘겨 보기 · 다른 과제 덱과 비교) */}
                     {typeof m.elements === 'number' && m.elements > 0 && (
                       <Link to={`/sessions/${sessionId}/files/${f.id}/view`} title="3D 로 보기 · 부품 찾기 · 단면" aria-label={`${f.filename} 3D 로 보기`}
-                            className="inline-flex h-8 items-center rounded-md px-2.5 text-fg hover:bg-surface">
+                            className="inline-flex h-8 items-center rounded-md px-2.5 text-fg hover:bg-soft">
                         <Box size={14} aria-hidden />
                       </Link>
                     )}
@@ -293,4 +255,5 @@ export function FilePanel({ sessionId, files, readOnly = false }: { sessionId: s
       />
     </Card>
   )
+  return upload ? <DropArea upload={upload} className="rounded-xl">{card}</DropArea> : card
 }

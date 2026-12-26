@@ -1,6 +1,7 @@
 // 「덱 비교」 와 부품 앱의 출처 칸 시험 — 계보가 있으면 원본을 서버가 찾게 비워 보내고, 다른 덱을 고르면 그 번호를 보내며, 점검 줄 · 파트 · 접촉을 보인다
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { AxiosError } from 'axios'
 import { MemoryRouter } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { DeckCompareResult, SessionDetail, SessionFile } from '@/shared/api/types'
@@ -80,11 +81,20 @@ describe('덱 비교', () => {
     compare.mockResolvedValue(RESULT)
     const files = [file(5, 'phone.k')]
     wrap(<ComparePanel files={files} session={sess({ files })} />)
-    fireEvent.change(await screen.findByLabelText('세션 고르기'), { target: { value: 'X' } })
+    fireEvent.change(await screen.findByLabelText('견줄 세션 고르기'), { target: { value: 'X' } })
     await waitFor(() => expect(compare).toHaveBeenCalledWith({ a: { session_id: 'X' }, b: { session_id: 'NEW', file_id: 5 } }))
     cleanup()
     wrap(<ComparePanel files={[file(8, 'note.txt', {})]} session={sess({})} />)
     expect(document.body.textContent).toContain('견줄 덱이 없습니다')
+  })
+
+  it('서버가 짝을 못 정하면(422) 고장이 아니라 고를 것이 남았다고 말한다', async () => {
+    compare.mockRejectedValue(Object.assign(new AxiosError('x'), { response: { status: 422, data: { message: 'b: file_id 를 적으십시오' } } }))
+    get.mockResolvedValue(sess({ id: 'SRC', name: '원본', files: [file(1, 'phone.k'), file(2, 'ref.k')] }))
+    const files = [file(5, 'phone.k'), file(6, 'ref.k')]
+    wrap(<ComparePanel files={files} session={sess({ files, derived_from: { session_id: 'SRC', at: '', kind: 'app', app: 'InterconnectForge' }, main_deck: null })} />)
+    expect((await screen.findByRole('status')).textContent).toContain('위에서 대상 덱을 고르십시오')
+    expect(document.body.textContent).not.toContain('견주지 못했습니다')
   })
 
   it('인클루드가 아직 없어 요소가 0 인 주 덱도 견준다 — 빠진 파일은 서버가 말한다', async () => {
@@ -110,7 +120,7 @@ describe('덱 비교', () => {
     await waitFor(() => expect(compare).toHaveBeenLastCalledWith({ a: { session_id: 'NEW', file_id: 1 }, b: { session_id: 'NEW', file_id: 3 } }))
     rerender(ui([all[0]]))
     expect((screen.getByLabelText('기준') as HTMLSelectElement).value).toBe('other')
-    expect(await screen.findByLabelText('세션 고르기')).toBeTruthy()
+    expect(await screen.findByLabelText('견줄 세션 고르기')).toBeTruthy()
   })
 })
 

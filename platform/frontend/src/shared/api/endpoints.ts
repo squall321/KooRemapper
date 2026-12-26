@@ -5,7 +5,7 @@ import type {
   ReportCase, ReportDirectional, ReportEnergy, ReportFactQuery, ReportGeometry, ReportListItem,
   Page, ReportKind, ReportPartRisk, ReportPartSeries, ReportScatter, ScatterMetric, SessionDetail,
   SessionFile, SessionSummary, SessionVisibility, TokenCreated, TokenInfo, User, DeckCompareResult, DeriveResult, SessionLineage,
-  DeckRef, PartSearch, SectionCompareResult, SurfaceMesh,
+  DeckOverview, DeckRef, PartSearch, SectionCompareResult, SurfaceMesh,
   ContactMetric, ReportAnalytics, ReportBehaviorClusters, ReportBlocks, ReportContactProfile, ReportHotspots, ReportMedia,
 } from './types'
 
@@ -48,7 +48,8 @@ export async function revokeToken(id: number): Promise<void> {
 // sessions
 // 한 쪽(서버 기본 200개) — items 와 함께 total(전체 수) · truncated(뒤에 더 있다)를 그대로 넘긴다. 화면이 잘렸다고 말한다(B2)
 // q — 이름 · 설명 · 과제에 든 글 · scope — all · mine · shared(서버가 자르기 전에 거른다 — total 은 거른 뒤의 수)
-export type SessionQuery = { q?: string; scope?: 'all' | 'mine' | 'shared'; limit?: number; offset?: number }
+// brief — 행마다 덱의 요지와 작업 · 리포트 수를 함께(앞의 60줄까지)
+export type SessionQuery = { q?: string; scope?: 'all' | 'mine' | 'shared'; limit?: number; offset?: number; brief?: boolean }
 export async function listSessions(p: SessionQuery = {}): Promise<Page<SessionSummary>> {
   const { data } = await api.get('/sessions', { params: { ...p, q: p.q?.trim() || undefined } })
   return unwrap<Page<SessionSummary>>(data)
@@ -62,6 +63,15 @@ export async function createSession(name: string, description?: string, visibili
 export async function getSession(id: string): Promise<SessionDetail> {
   const { data } = await api.get(`/sessions/${id}`)
   return unwrap<SessionDetail>(data)
+}
+// 덱의 요지 · 작은 그림(그릴 수 없으면 4xx — 화면은 상자 그림으로 대신한다)
+export async function deckOverview(sessionId: string, fileId: number): Promise<DeckOverview> {
+  const { data } = await api.get(`/sessions/${sessionId}/files/${fileId}/overview`)
+  return unwrap<DeckOverview>(data)
+}
+export async function deckThumbnail(sessionId: string, fileId: number): Promise<Blob> {
+  const { data } = await api.get(`/sessions/${sessionId}/files/${fileId}/thumbnail.png`, { responseType: 'blob' })
+  return data as Blob
 }
 export async function updateSession(id: string, patch: Partial<{ name: string; description: string; status: string; task_key: string | null; dev_rev: string | null; visibility: SessionVisibility }>): Promise<SessionSummary> {
   const { data } = await api.patch(`/sessions/${id}`, patch)

@@ -28,8 +28,8 @@ export function SessionActionButtons({ session, onEdit }: { session: SessionSumm
     <div className="flex flex-col items-end gap-1">
       <div className="flex gap-1.5">
         <Button size="sm" variant="outline" onClick={onEdit}><Pencil size={13} aria-hidden /> 이름 · 설명</Button>
-        <Button size="sm" variant="outline" className="hover:text-danger" onClick={() => setConfirm(true)} disabled={del.isPending}>
-          {del.isPending ? <Spinner /> : <Trash2 size={13} aria-hidden />} 세션 삭제
+        <Button size="sm" variant="ghost" className="px-2 text-muted hover:text-danger" onClick={() => setConfirm(true)} disabled={del.isPending} aria-label="세션 삭제" title="세션 삭제">
+          {del.isPending ? <Spinner /> : <Trash2 size={15} aria-hidden />}
         </Button>
       </div>
       {err && <div role="alert" className="text-xs text-danger whitespace-pre-line">{err}</div>}
@@ -71,7 +71,7 @@ export function SessionEditor({ session, onClose }: { session: SessionSummary; o
           <FormField label="설명" hint="비우면 설명을 지웁니다.">
             {/* 공용 Textarea 는 고정폭 글꼴(설정 편집용) — 설명은 보통 글꼴로 */}
             <textarea rows={3} value={desc} onChange={(e) => setDesc(e.target.value)}
-                      className="w-full rounded-md border border-border bg-bg px-3 py-2 text-sm outline-none focus:border-primary" />
+                      className="w-full rounded-md border border-border bg-surface px-3 py-2 text-sm outline-none focus:border-primary" />
           </FormField>
           {err && <div role="alert" className="text-xs text-danger whitespace-pre-line">{err}</div>}
           <div className="flex justify-end gap-2">

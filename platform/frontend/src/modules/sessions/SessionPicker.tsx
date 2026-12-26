@@ -9,7 +9,7 @@ import { QueryError } from '@/shared/components/QueryError'
 
 const LIMIT = 50
 
-export function SessionPicker({ scope = 'all', exclude, value, onChange, placeholder = '세션…', groupByTask = false, onEmpty }: {
+export function SessionPicker({ scope = 'all', exclude, value, onChange, placeholder = '세션…', groupByTask = false, onEmpty, label: name = '세션' }: {
   scope?: 'all' | 'mine' | 'shared'
   exclude?: string
   value: string
@@ -19,6 +19,8 @@ export function SessionPicker({ scope = 'all', exclude, value, onChange, placeho
   groupByTask?: boolean
   /** 찾는 글 없이도 고를 세션이 하나도 없을 때 대신 그릴 것 */
   onEmpty?: React.ReactNode
+  /** 한 화면에 고르기가 둘이면 무엇을 고르는 칸인지 — 「견줄 세션」 */
+  label?: string
 }) {
   const id = useId()
   const [text, setText] = useState('')
@@ -50,9 +52,9 @@ export function SessionPicker({ scope = 'all', exclude, value, onChange, placeho
   return (
     <div className="flex flex-wrap items-center gap-1.5">
       <Input type="search" className="h-8 w-40 text-xs" placeholder="세션 찾기" value={text} onChange={(e) => setText(e.target.value)}
-             aria-label="세션 찾기" aria-controls={id} />
+             aria-label={`${name} 찾기`} aria-controls={id} />
       <div className="w-56">
-        <Select id={id} value={value} className="h-8 text-xs" aria-label="세션 고르기"
+        <Select id={id} value={value} className="h-8 text-xs" aria-label={`${name} 고르기`}
                 onChange={(e) => { const s = items.find((x) => x.id === e.target.value) ?? null; setPicked(s); onChange(e.target.value, s) }}>
           <option value="">{items.length ? placeholder : q ? '걸리는 세션 없음' : '고를 세션 없음'}</option>
           {keepPicked && <option value={picked!.id}>{label(picked!)}</option>}

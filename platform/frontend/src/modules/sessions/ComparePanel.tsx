@@ -1,5 +1,6 @@
 // 세션의 「덱 비교」 — 이 세션의 덱을 원본 세션(계보) · 이 세션의 다른 파일 · 다른 세션의 덱과 견준다(합계 · 점검 줄 · 파트 · 접촉)
 import { useState } from 'react'
+import axios from 'axios'
 import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { GitCompare } from 'lucide-react'
@@ -8,6 +9,7 @@ import type { DeckCompareResult, DeckContact, DeckContactMove, DeckPart, Session
 import { Badge, Card, CardBody, CardHeader, FormField, Select, Spinner } from '@/shared/ui/ui'
 import { QueryError } from '@/shared/components/QueryError'
 import { SessionPicker } from './SessionPicker'
+import { isDeck, topDecks } from './decks'
 
 const DASH = '—'
 const VERDICT: Record<DeckCompareResult['verdict'], [string, string]> = {
@@ -25,9 +27,6 @@ const field = (k: string): string => {
   return k.startsWith('material_card.') ? cell(k.slice(14)) : FIELD[k] ?? k
 }
 
-const baseName = (n: string) => n.split(/[\\/]/).pop()!.toLowerCase()
-// 인클루드만 부르는 주 덱은 그 파일들이 오기 전까지 요소가 0 이다 — 주 덱이면 요소가 없어도 견준다(서버가 빠진 파일을 말한다)
-const isDeck = (f: SessionFile, main?: number) => f.id === main || (typeof f.meta?.elements === 'number' && f.meta.elements > 0)
 const num = (v: unknown): string => (typeof v !== 'number' ? (v == null || v === '' ? DASH : String(v))
   : Number.isInteger(v) && Math.abs(v) < 1e9 ? v.toLocaleString() : Math.abs(v) < 1e-3 ? v.toExponential(3) : Number(v.toPrecision(4)).toString())
 const pids = (list: number[], total: number) => (list.length ? list.join(' · ') + (total > list.length ? ` 외 ${total - list.length}개` : '') : DASH)
@@ -173,9 +172,7 @@ export function ComparePanel({ session, files }: { session: SessionDetail; files
   const source = session.derived_from?.session_id
   const known = session.main_deck?.file_id
   const decks = files.filter((f) => isDeck(f, known))
-  // 다른 덱이 부르는 인클루드는 처음 고르는 자리에서 뺀다(목록에는 남는다)
-  const called = new Set(decks.flatMap((f) => f.meta?.includes ?? []).map(baseName))
-  const tops = decks.filter((f) => !called.has(baseName(f.filename)))
+  const tops = topDecks(files, known)
   const main = known ?? tops[0]?.id ?? decks[0]?.id
   const [picked, setBase] = useState<Base>(source ? 'source' : tops.length > 1 ? 'here' : 'other')
   // 파일을 지워 덱이 하나만 남으면 「이 세션의 다른 파일」 은 고를 수 없다
@@ -222,7 +219,7 @@ export function ComparePanel({ session, files }: { session: SessionDetail; files
                   {decks.map((f) => <option key={f.id} value={f.id}>{f.filename}</option>)}
                 </Select>
               </FormField>
-              {base === 'other' && <div className="sm:col-span-2"><SessionPicker exclude={session.id} value={other} onChange={(v) => { setOther(v); setA(null) }} placeholder="견줄 세션…" /></div>}
+              {base === 'other' && <div className="sm:col-span-2"><SessionPicker exclude={session.id} value={other} onChange={(v) => { setOther(v); setA(null) }} placeholder="견줄 세션…" label="견줄 세션" /></div>}
               {baseId && baseDecks.length > 0 && (
                 <FormField label="기준 덱">
                   <Select value={aId ?? q.data?.a.file_id ?? ''} onChange={(e) => setA(Number(e.target.value) || null)}>
@@ -235,7 +232,12 @@ export function ComparePanel({ session, files }: { session: SessionDetail; files
             </div>
             {!ready && <div className="text-xs text-muted">{base === 'other' ? '견줄 세션을 고르십시오.' : '견줄 덱이 하나 더 있어야 합니다.'}</div>}
             {q.isLoading && <Spinner />}
-            {q.isError && <QueryError error={q.error} onRetry={() => q.refetch()} what="덱을 견주지 못했습니다" />}
+            {/* 422 는 고장이 아니라 고를 것이 남은 것이다 */}
+            {q.isError && (axios.isAxiosError(q.error) && q.error.response?.status === 422
+              ? <div className="rounded-lg border border-edge bg-soft px-3 py-2.5 text-[13px]" role="status">
+                  {baseDecks.length ? `덱이 여럿이라 견줄 짝을 저절로 정하지 못했습니다 — 위에서 ${bId === null ? '대상 덱' : '기준 덱'}을 고르십시오.` : '기준 세션에 견줄 덱이 없습니다 — 기준을 다른 세션으로 바꾸십시오.'}
+                </div>
+              : <QueryError error={q.error} onRetry={() => q.refetch()} what="덱을 견주지 못했습니다" />)}
             {q.data && <Result r={q.data} />}
           </>
         )}
