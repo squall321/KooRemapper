@@ -14,12 +14,13 @@ SI 는 Pa 를 MPa 로, ton-mm-ms 는 일관 단위계가 아니라 모름). 단�
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 import shutil
 
 import ulid
-from sqlalchemy import and_, func, or_, select, update
+from sqlalchemy import and_, func, or_, select, text, update
 from sqlalchemy.orm import aliased
 from sqlalchemy.exc import IntegrityError
 
@@ -147,6 +148,8 @@ async def check(db, user: User, subject: dict, profile: str, campaign_id: str | 
     deck = None
     if s is None:
         missing.append({"kind": "input", "name": "session", "why": "subject.refs.dynaforge 의 세션을 찾을 수 없거나 볼 수 없습니다"})
+    elif await db.scalar(select(src.run_copy(s.id))):
+        missing.append({"kind": "input", "name": "run_session", "why": "자동 실행이 만든 사본 세션입니다 — 덱을 올린 원천 세션을 지정하십시오"})
     else:
         decks = [f for f in await src.session_inputs(db, s) if src.is_deck(f.filename)]
         if len(decks) != 1:
@@ -178,6 +181,27 @@ async def _run(db, user: User, run_ref: str) -> AutoRun:
     return run
 
 
+def _copy_deck(origin, dest) -> str | None:
+    """덱을 복사하고 복사본의 sha256 을 잰다 — 원본이 없으면 None."""
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        shutil.copy2(origin, dest)
+    except FileNotFoundError:
+        return None
+    return storage.sha256_of(dest)
+
+
+def _deck_changed() -> AutoError:
+    why = "확인하는 사이에 원천 덱이 바뀌었습니다 — 다시 확인한 뒤 내십시오"
+    return AutoError("not_ready", why, missing=[{"kind": "input", "name": "deck", "why": why}])
+
+
+async def _rolled_back(xid: str) -> bool:
+    """그 트랜잭션이 되감겼나 — 커밋의 답을 잃었을 때 다른 연결로 묻는다. 아직 도는 중이거나 모르면 False."""
+    async with SessionLocal() as probe:
+        return await probe.scalar(text("SELECT pg_xact_status(CAST(CAST(:xid AS text) AS xid8))"), {"xid": xid}) == "aborted"
+
+
 async def submit(db, user: User, subject: dict, profile: str, idem_key: str, campaign_id: str | None = None) -> dict:
     p = _profile(profile)
     if not isinstance(idem_key, str) or not _IDEM.fullmatch(idem_key):
@@ -196,33 +220,40 @@ async def submit(db, user: User, subject: dict, profile: str, idem_key: str, cam
         raise AutoError("not_ready", "입력이 갖춰지지 않았습니다 — missing 을 보십시오", missing=got["missing"])
     owner = await submit_user(db)
     source = await _source_session(db, user, subject)
-    deck = next(f for f in await src.session_inputs(db, source) if src.is_deck(f.filename))
+    want = got["inputs"][0]                      # 확인한 그 덱만 낸다 — 그사이 갈린 덱은 이름이 같아도 내지 않는다
+    deck = next((f for f in await src.session_inputs(db, source) if str(f.id) == want["ref"]), None) if source is not None else None
+    if deck is None:
+        raise _deck_changed()
     run_ref = ulid.new().str
     sid = ulid.new().str
     run_session = Session(id=sid, user_id=owner.id, name=f"자동 실행 {run_ref}", visibility="private",
                           storage_path=storage.session_rel_dir(owner.id, sid),
                           description=f"자동 파이프라인 — 원천 세션 {source.id} · profile {profile}",
                           task_key=subject.get("project"), dev_rev=subject.get("revision"))
-    db.add(run_session)
-    await db.flush()
     rel = f"{run_session.storage_path}/{deck.filename}"
     dest = storage.abs_path(rel)
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(storage.abs_path(deck.rel_path), dest)
-    db.add(SessionFile(session_id=sid, filename=deck.filename, rel_path=rel, kind="input",
-                       size_bytes=deck.size_bytes, sha256=src.file_sha256(deck)))
-    args = {"model": deck.filename, "num_directions": p["num_directions"], "job_name": f"auto-{run_ref}",
-            "postprocess_enabled": True, "auto_sphere": True}
-    errs = catalog.validate_args(STCX_OP, args)
-    if errs:
-        raise AutoError("bad_args", "; ".join(errs))
-    job = Job(id=ulid.new().str, session_id=sid, user_id=owner.id, operation=STCX_OP, args=args, status="queued")
-    db.add(job)
-    run = AutoRun(run_ref=run_ref, idem_key=idem_key, profile=profile, subject=subject, inputs=got["inputs"],
-                  source_session_id=source.id, run_session_id=sid, stcx_job_id=job.id, stage="stcx", created_by=user.id,
-                  campaign_id=campaign_id or None)
-    db.add(run)
+    copied = await asyncio.to_thread(_copy_deck, storage.abs_path(deck.rel_path), dest)
+    if copied is None or copied != want["sha256"]:
+        dest.unlink(missing_ok=True)
+        raise _deck_changed()
+    xid = None                                   # 이 제출의 트랜잭션 — 커밋의 답을 잃었을 때 결과를 묻는다
     try:
+        db.add(run_session)
+        await db.flush()
+        xid = await db.scalar(text("SELECT pg_current_xact_id()::text"))
+        db.add(SessionFile(session_id=sid, filename=deck.filename, rel_path=rel, kind="input",
+                           size_bytes=deck.size_bytes, sha256=copied))
+        args = {"model": deck.filename, "num_directions": p["num_directions"], "job_name": f"auto-{run_ref}",
+                "postprocess_enabled": True, "auto_sphere": True}
+        errs = catalog.validate_args(STCX_OP, args)
+        if errs:
+            raise AutoError("bad_args", "; ".join(errs))
+        job = Job(id=ulid.new().str, session_id=sid, user_id=owner.id, operation=STCX_OP, args=args, status="queued")
+        db.add(job)
+        run = AutoRun(run_ref=run_ref, idem_key=idem_key, profile=profile, subject=subject, inputs=got["inputs"],
+                      source_session_id=source.id, run_session_id=sid, stcx_job_id=job.id, stage="stcx", created_by=user.id,
+                      campaign_id=campaign_id or None)
+        db.add(run)
         await db.commit()
     except IntegrityError:
         # 무엇이 어긋났는지는 다시 읽어 가린다 — 되감으면 읽은 객체(user …)가 만료돼 속성을 읽지 못한다(비동기 세션). 받은 글자만 쓴다.
@@ -237,6 +268,17 @@ async def submit(db, user: User, subject: dict, profile: str, idem_key: str, cam
         if campaign_id and await db.get(Campaign, str(campaign_id)) is None:
             # 확인 뒤 · 커밋 전에 캠페인이 지워졌다(FK) — 중복으로 읽어 없는 실행을 찾다 500 이던 것(검토 3차). 확인과 같은 답을 준다.
             raise AutoError("not_ready", "입력이 갖춰지지 않았습니다 — missing 을 보십시오", missing=[_missing_campaign(campaign_id)])
+        raise
+    except BaseException:
+        # 커밋의 답만 잃었을 수 있다 — 되감긴 것이 확인된 사본만 지운다. 실행이 섰는데 덱을 지우면 그 실행은 영영 덱이 없다
+        try:
+            await db.rollback()
+            if xid is None or await _rolled_back(xid):
+                dest.unlink(missing_ok=True)
+            else:
+                logger.warning("자동 실행 %s 의 커밋이 확인되지 않아 덱 사본을 남긴다", run_ref)
+        except Exception:  # noqa: BLE001 — 정리가 깨져도 처음 실패를 말한다
+            logger.exception("자동 실행 %s 의 커밋 결과를 묻지 못했다 — 덱 사본을 남긴다", run_ref)
         raise
     return {"run_ref": run_ref, "state": "queued", "created": True}
 

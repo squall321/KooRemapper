@@ -9,6 +9,8 @@
 - 입력 지문은 세션 입력 파일의 sha256 이다. 빈 옛 행은 처음 볼 때 한 번 재서 남긴다(포털 입력 지문은 sha 를 쓴다).
 - 시야 — 설정 `KOORM_AUTO_SERVICE_EMAILS` 의 사용자(게이트웨이 서비스 계정)는 모든 세션을, 그 밖은 볼 수 있는 세션만(사용자 결정
   「auto_* 만 모두 읽기」).
+- 자동 실행이 덱을 복사해 둔 실행 세션은 원천이 아니다 — 목록에도 확인에도 들지 않는다(`run_copy`). 과제 · 개발 단계가 원천과 같아 접는 쪽이
+  사본을 새 입력으로 읽었다.
 - 낸 사람의 읽기 — 자동 실행을 낸 사람(created_by)은 그 실행 세션의 리포트 · 잡 · 파일을 읽는다(`submitted_run_sessions` — 사용자 결정
   12-03 「낸 사람에게 그 리포트 읽기」). 실행 세션은 비공개 그대로다.
 - `ready.main_deck`(선택 칸 · 사용자 결정 12-23) — 다른 입력 덱이 부르지 않는 덱이 딱 하나일 때만 그 파일 이름. 둘 이상이거나 못 정하면 칸이 없다.
@@ -146,12 +148,18 @@ def input_item(f: SessionFile) -> dict:
             "sha256": file_sha256(f), "at": zulu(f.created_at)}
 
 
+def run_copy(session_id):
+    """자동 실행이 덱을 복사해 둔 실행 세션인가(SQL 식) — 누가 냈든 · 어디까지 갔든 새 해석의 원천이 아니다."""
+    return select(AutoRun.run_ref).where(AutoRun.run_session_id == session_id).exists()
+
+
 async def changes(db, user: User, *, since: str | None, limit: int) -> dict:
     limit = max(1, min(int(limit or 200), CHANGES_MAX))
     last_file = (select(SessionFile.session_id, func.max(SessionFile.created_at).label("last_file"))
                  .where(SessionFile.kind == "input").group_by(SessionFile.session_id).subquery())
     changed = func.greatest(Session.updated_at, func.coalesce(last_file.c.last_file, Session.updated_at))
-    q = select(Session, changed.label("changed_at")).outerjoin(last_file, last_file.c.session_id == Session.id)
+    q = (select(Session, changed.label("changed_at")).outerjoin(last_file, last_file.c.session_id == Session.id)
+         .where(~run_copy(Session.id)))
     if not is_service(user):
         q = q.where(visibility.visible_filter(user))
     if since:
