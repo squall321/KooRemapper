@@ -118,9 +118,8 @@ inline std::string kw_fixedFromFree(const std::string& line, int width = 10) {
     for (const std::string& t : kw_tok10(line)) {
         std::string v = t;
         if ((int)v.size() > width) {
-            char* end = nullptr;
-            const double d = std::strtod(v.c_str(), &end);
-            if (end && *end == '\0') v = kw_trim(kw_real(d, width));
+            double d = 0;
+            if (KooRemapper::cards::wholeReal(v, d)) v = kw_trim(kw_real(d, width));
         }
         if ((int)v.size() > width) v = v.substr(0, width);
         out += std::string(width - (int)v.size(), ' ') + v;
@@ -235,7 +234,9 @@ inline double kw_readEndtime(const std::vector<std::string>& lines) {
     const kw_CardSlot s = kw_findCard(lines, "*CONTROL_TERMINATION");
     if (s.kwLine < 0) return -1.0;
     if (s.line < 0) return 0.0;
-    try { return std::stod(kw_cardCell(lines[s.line], s.w, 0)); } catch (...) { return 0.0; }
+    double v = 0.0;
+    KooRemapper::cards::leadReal(kw_cardCell(lines[s.line], s.w, 0), v);
+    return v;
 }
 
 // Update *CONTROL_TERMINATION endtim field (칸 1)

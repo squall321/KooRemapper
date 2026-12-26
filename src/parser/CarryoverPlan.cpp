@@ -1421,7 +1421,7 @@ void compareSectionCards(const std::vector<std::string>& deck, const SectionFile
 }
 
 bool integralField(const std::string& s, long long& v) { return parseIntegral(s, v); }
-bool realField(const std::string& s, double& v) { return parseReal(s, v); }
+bool realField(const std::string& s, double& v) { return cards::wholeReal(s, v); }   // 계획 · 정수 칸의 읽기(parseReal)는 E 지수만 받는다
 
 bool bytesGiveLines(const std::string& bytes, const std::vector<std::string>& lines, bool include) {
     size_t k = 0;

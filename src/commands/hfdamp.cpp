@@ -64,7 +64,9 @@ static std::vector<std::string> hf_splitWS(const std::string& s) {
 
 // 10-char fixed-width field
 static double hf_parseDouble(const std::string& s) {
-    try { return std::stod(hf_trim(s)); } catch (...) { return 0.0; }
+    double v = 0.0;
+    KooRemapper::cards::leadReal(s, v);
+    return v;
 }
 
 // Format float in 12-char scientific notation
@@ -181,20 +183,11 @@ struct HFParseResult {
     std::string unreadText;
 };
 
-// 덱 칸의 실수 전체(앞뒤 빈칸만 · 유한) — std::stod 는 앞머리 수만 읽고(「1.0-2.0」 → 1.0) 못 읽으면 던졌다
-static bool hf_toReal(const std::string& raw, double& v) {
-    const std::string t = KooRemapper::cards::trim(raw);
-    if (t.empty()) return false;
-    char* end = nullptr;
-    v = std::strtod(t.c_str(), &end);
-    return end && *end == '\0' && std::isfinite(v);
-}
-
 static HFParseResult hf_parseKFile(const std::vector<std::string>& lines) {
     HFParseResult res;
     const int deckFw = KooRemapper::deckFieldWidth(lines);
     // 칸 폭은 **그 키워드의 것**이다(끝의 `+` 20 · `-` `%` 표준 — 아래 키워드 줄에서 정한다). 예전엔 덱 폭 하나로 읽어 `*PART-` · `*NODE+` 를 못 읽었다
-    int fw = 8, rw = 16, cw = 10;                                 // *NODE 번호 칸(8 · 10 · 20) · 좌표 칸 · *PART 카드 칸
+    int fw = 8, cw = 10;                                          // *NODE 번호 칸(8 · 10 · 20) · *PART 카드 칸
 
     std::string section;
     bool inPartTitle  = false;   // 다음 줄이 파트 제목(빈 줄도 제목)
@@ -216,7 +209,6 @@ static HFParseResult hf_parseKFile(const std::vector<std::string>& lines) {
             // Strip options to get base keyword
             const std::string base = KooRemapper::deckscan::kwBare(KooRemapper::deckscan::keywordToken(line));   // 폭 접미사 · 꼬리글을 뗀 이름
             fw = KooRemapper::keywordFieldWidth(line, deckFw);
-            rw = fw >= 20 ? 20 : 16;
             cw = fw >= 20 ? 20 : 10;
             inPartTitle = false;
 
@@ -272,24 +264,15 @@ static HFParseResult hf_parseKFile(const std::vector<std::string>& lines) {
         }
 
         // --- NODE ---
-        // NID X Y Z — 쉼표 · 빈칸으로 갈린 꼴을 먼저(예전과 같은 읽기), 안 되면 이 덱 폭의 고정 칸(번호 8 · 10 · 20 · 좌표 16 · 20).
-        //   둘 다 수가 아니면 그 줄을 세고 넘어간다(아래 selective 가 「다 보지 못했다」 로 다룬다 · C4 — 예전엔 「Unhandled error: stoi」 ·
-        //   std::stod 는 붙은 칸 「1.0-2.0」 의 앞머리만 읽었다)
+        // NID X Y Z — 칸 가르기는 덱 리더와 같다(`deckscan::splitNodeLine` · 빈 좌표 칸은 0). 번호가 정수가 아니거나 좌표가 수가 아니면 그 줄을 세고
+        //   넘어간다(아래 selective 가 「다 보지 못했다」 로 다룬다 · C4 — 예전엔 「Unhandled error: stoi」 · 붙은 칸 「1.0-2.0」 의 앞머리만 읽었다)
         if (section == "NODE") {
-            std::string norm = line;
-            for (char& ch : norm) if (ch == ',') ch = ' ';
-            auto toks = hf_splitWS(norm);
+            std::string_view f[6];
+            KooRemapper::deckscan::splitNodeLine(line, fw, f);
             int nid = 0;
             Vec3d p{0, 0, 0};
-            bool ok = toks.size() >= 4 && KooRemapper::cards::toInt(toks[0], nid) &&
-                      hf_toReal(toks[1], p.x) && hf_toReal(toks[2], p.y) && hf_toReal(toks[3], p.z);
-            if (!ok && line.find(',') == std::string::npos) {
-                ok = line.size() > static_cast<size_t>(fw) && KooRemapper::cards::toInt(KooRemapper::cards::trim(line.substr(0, fw)), nid);
-                const auto cell = [&](int k) { const size_t a = static_cast<size_t>(fw + k * rw); return a < line.size() ? line.substr(a, rw) : std::string(); };
-                // 빈 좌표 칸은 0(LS-DYNA 의 빈 칸 = 기본값 0)
-                const auto real = [&](int k, double& v) { const std::string c = cell(k); v = 0.0; return KooRemapper::cards::trim(c).empty() || hf_toReal(c, v); };
-                ok = ok && real(0, p.x) && real(1, p.y) && real(2, p.z);
-            }
+            const auto real = [&](int k, double& v) { return f[k].empty() || KooRemapper::cards::wholeReal(std::string(f[k]), v); };
+            const bool ok = KooRemapper::cards::toInt(std::string(f[0]), nid) && real(1, p.x) && real(2, p.y) && real(3, p.z);
             if (ok) res.nodes[nid] = p;
             else if (res.badNodes++ == 0) res.badNodeText = line;
         }

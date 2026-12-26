@@ -151,7 +151,7 @@ std::vector<std::string> opt_applyRubber(std::vector<std::string>& lines,
         std::string dt2ms = opt_readControlField(lines, "*CONTROL_TIMESTEP", 40);
         if (!dt2ms.empty()) {
             double dt2msVal = 0;
-            try { dt2msVal = std::stod(dt2ms); } catch(...) {}
+            KooRemapper::cards::leadReal(dt2ms, dt2msVal);
             if (dt2msVal != 0.0)
                 msgs.push_back("[WARN] [optimize] DT2MS=" + dt2ms + " (dynamic impact requires DT2MS=0)");
         }
@@ -165,8 +165,8 @@ std::vector<std::string> opt_applyRubber(std::vector<std::string>& lines,
             std::string q1s = opt_readControlField(lines, "*CONTROL_BULK_VISCOSITY", 0);
             std::string q2s = opt_readControlField(lines, "*CONTROL_BULK_VISCOSITY", 10);
             double q1v = 1.5, q2v = 0.06;
-            try { q1v = std::stod(q1s); } catch(...) {}
-            try { q2v = std::stod(q2s); } catch(...) {}
+            KooRemapper::cards::leadReal(q1s, q1v);
+            KooRemapper::cards::leadReal(q2s, q2v);
             if (std::abs(q1v - 1.5) < 0.01 && std::abs(q2v - 0.06) < 0.001) {
                 msgs.push_back("[optimize] *CONTROL_BULK_VISCOSITY: Q1=1.5, Q2=0.06 (OK)");
             } else {

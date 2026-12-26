@@ -2805,11 +2805,7 @@ bool matLineLooksLikeData(const std::string& raw) {
         size_t b = f.find_first_not_of(" \t");
         if (b == std::string::npos) continue;              // 빈 칸은 LS-DYNA 에서 0 이다
         size_t e = f.find_last_not_of(" \t");
-        std::string tok = f.substr(b, e - b + 1);
-        const char* p = tok.c_str();
-        char* endp = nullptr;
-        std::strtod(p, &endp);
-        if (endp == p || *endp != '\0') return false;      // 글자가 섞였다 = 제목
+        if (!cards::realText(f.data() + b, f.data() + e + 1)) return false;      // 글자가 섞였다 = 제목
         ++numeric;
     }
     return numeric >= 2;
@@ -3619,11 +3615,7 @@ static bool pronyNums(const std::string& line, size_t skip, size_t n, std::vecto
     out.assign(n, 0.0);
     for (size_t k = 0; k < n; ++k) {
         if (skip + k >= tok.size() || tok[skip + k].empty()) continue;
-        try {
-            size_t used = 0;
-            out[k] = std::stod(tok[skip + k], &used);
-            if (used != tok[skip + k].size()) return false;
-        } catch (...) { return false; }
+        if (!cards::wholeReal(tok[skip + k], out[k])) return false;
     }
     return true;
 }
@@ -8124,14 +8116,10 @@ std::string ModelAssembler::strictNoWriteRefusal(std::vector<std::string>& listi
 namespace {
 struct ShellThickLine { std::array<double, 4> t{}; std::string fifth; bool comma = false; };
 
-double shellThickReal(std::string f) {
-    const size_t a = f.find_first_not_of(" \t");
-    if (a == std::string::npos) return 0.0;
-    f = f.substr(a, f.find_last_not_of(" \t") - a + 1);
-    for (auto& c : f) if (c == 'd' || c == 'D') c = 'e';
-    char* end = nullptr;
-    const double v = std::strtod(f.c_str(), &end);
-    return (end == f.c_str()) ? 0.0 : v;
+double shellThickReal(const std::string& f) {
+    double v = 0.0;
+    cards::leadReal(f, v);
+    return v;
 }
 
 ShellThickLine shellThickParse(const std::string& line, int fw) {
@@ -18473,7 +18461,7 @@ static MwBundle mw_parseBundle(const std::string& path) {
                 if (p.name.empty()) continue;
                 try {
                     if      (p.type=='I') p.ivalue = std::stoi(toks[i+1]);
-                    else if (p.type=='R') p.ivalue = (int)std::stod(toks[i+1]);
+                    else if (double r = 0; p.type=='R' && cards::leadReal(toks[i+1], r)) p.ivalue = (int)r;
                 } catch(...) {}
                 bnd.params.push_back(p);
             }
@@ -19680,7 +19668,7 @@ static std::vector<std::string> md_substituteDampingCard(const std::string& card
             (std::fabs(alphaScale - 1.0) > 1e-12 || alphaFloor > 0.0) &&
             (int)toks.size() >= 3) {
             double oldAlpha = 0.0;
-            try { oldAlpha = std::stod(toks[2]); } catch (...) {}
+            cards::leadReal(toks[2], oldAlpha);
             if (oldAlpha > 0.0) {
                 double newAlpha = oldAlpha * alphaScale;
                 if (newAlpha < alphaFloor) newAlpha = alphaFloor;
@@ -23716,6 +23704,7 @@ bool ModelAssembler::applyUpdate(const UpdateOperation& op) {
     // Parse *NODE block from dynain file
     std::map<int, Vector3D> dynainNodes;
     bool inNodeSection = false;
+    int deckFw = 8, nodeFw = 8;   // 이 파일의 칸 폭(*KEYWORD 줄) · 지금 *NODE 블록의 칸 폭
     std::string line;
 
     while (std::getline(f, line)) {
@@ -23727,8 +23716,10 @@ bool ModelAssembler::applyUpdate(const UpdateOperation& op) {
 
         // Detect keyword transitions
         if (deckscan::isKeywordLine(line)) {
+            if (isKeywordCardLine(line)) { if (const int w = keywordCardDeckWidth(line); w > 0) deckFw = w; }
             if (trimmed.substr(0, 5) == "*NODE") {
                 inNodeSection = true;
+                nodeFw = keywordFieldWidth(line, deckFw);
                 continue;
             } else {
                 inNodeSection = false;
@@ -23742,18 +23733,10 @@ bool ModelAssembler::applyUpdate(const UpdateOperation& op) {
         // Skip comments
         if (!trimmed.empty() && trimmed[0] == '$') continue;
 
-        // Parse node line: NID, X, Y, Z  (fixed 8 or 16-char fields, or free-format)
-        // Use same approach as KFileReader: try fixed-width first, fallback to free-format
+        // Parse node line — 덱 리더와 같은 읽기(쉼표 줄 · 칸 · 낱말)
         int nid = 0;
-        double x = 0, y = 0, z = 0;
-
-        // Try to parse as space/comma-separated tokens
-        std::istringstream iss(line);
-        if (iss >> nid >> x >> y >> z) {
-            if (nid > 0) {
-                dynainNodes[nid] = Vector3D(x, y, z);
-            }
-        }
+        double p[3];
+        if (deckscan::readNodeLine(line, nodeFw, nid, p)) dynainNodes[nid] = Vector3D(p[0], p[1], p[2]);
     }
     f.close();
 
@@ -25148,7 +25131,7 @@ static bool ma_elasticFirstCard(const std::string& line) {
     if (kw.size() > 6 && kw.compare(kw.size() - 6, 6, "_TITLE") == 0) kw.resize(kw.size() - 6);
     return k.count(kw) > 0;
 }
-// 그 카드의 E(셋째 칸) · PR(넷째 칸 — 비면 0). 돌려주는 것은 값으로 쓰지 못하는 까닭(없으면 빈 글). D 지수(`2.1D+05`)는 리더처럼 받는다
+// 그 카드의 E(셋째 칸) · PR(넷째 칸 — 비면 0). 돌려주는 것은 값으로 쓰지 못하는 까닭(없으면 빈 글)
 static std::string ma_elasticCells(const std::string& card, int fw, double& e, double& pr) {
     const auto f = cardcut::cut(card, fw).f;
     e = pr = 0;
@@ -25156,11 +25139,9 @@ static std::string ma_elasticCells(const std::string& card, int fw, double& e, d
         const std::string t = i < f.size() ? deckscan::trim(f[i]) : std::string(), at = std::string("의 ") + name;
         if (t.empty() && i == 2) return at + " 칸이 비었다";
         if (t.empty()) continue;
-        std::string x = t;
-        for (char& c : x) if (c == 'D' || c == 'd') c = 'E';
         double& v = i == 2 ? e : pr;
         if (t.find('&') != std::string::npos) return at + " 칸이 매개변수(" + t + ")다 — 값을 풀어 읽지 않는다";
-        if (!carryover::realField(x, v)) return at + " 칸이 수가 아니다(" + t + ")";
+        if (!carryover::realField(t, v)) return at + " 칸이 수가 아니다(" + t + ")";
         if (i == 2 && v < 0) return at + " 가 음수(" + t + ")다 — 곡선 번호라 E 하나로 셀 수 없다";
         if (i == 2 && v == 0) return at + " 가 0 이다";
     }
@@ -25197,7 +25178,7 @@ std::map<int, MaterialData> ModelAssembler::partMaterialsIn(const std::vector<st
         });
         // 리더가 싣지 않은 것 — 등방 탄소성이고 카드 1 이 MID RO E PR … 인 003 · 017(Vol II 2-164 · 2-220)과, PR 칸을 비운 짧은 줄. 빈 PR 은 0 이다
         //   (*MAT_ELASTIC 의 기본값 0.0 — Vol II 2-146). 리더에 넣지 않는다 — 메시의 재질을 보는 다른 op 의 산출이 바뀐다. 거꾸로 E · PR 칸이 수가 아니면
-        //   리더가 앞머리만 읽은 값(`&pr` 은 0 · `2.1+5` 는 2.1)으로 세지 않는다
+        //   리더가 앞머리만 읽은 값(`&pr` 은 0 · `2.1x5` 는 2.1)으로 세지 않는다
         if (elasticCard)
             for (const auto& b : matids::scan(L).blocks) {
                 if (!ma_elasticFirstCard(L[b.keyword])) continue;
@@ -27841,11 +27822,7 @@ ReferenceReport checkElementPartReferences(const std::vector<std::string>& lines
         auto realOk = [](const std::string& raw) {   // 빈칸 · 수 하나(지수 D 허용)
             const size_t a = raw.find_first_not_of(" \t");
             if (a == std::string::npos) return true;
-            std::string f = raw.substr(a, raw.find_last_not_of(" \t") - a + 1);
-            for (auto& ch : f) if (ch == 'd' || ch == 'D') ch = 'e';
-            char* end = nullptr;
-            std::strtod(f.c_str(), &end);
-            return end != f.c_str() && *end == '\0';
+            return cards::realText(cards::trim(raw));
         };
         auto cardOk = [&](const std::string& line0, int fw, size_t nFields) {
             std::string body = line0;
@@ -27933,27 +27910,14 @@ IdDuplicateReport checkNodeElementDuplicates(const std::vector<std::string>& lin
             if (cardcut::isCommentLine(ln) || cardcut::isBlank(ln) || ln.find('&') != std::string::npos) continue;
             int v = 0;
             if (plain) {
-                // 두 읽기가 같은 번호를 낼 때만 센다 — 칸 폭대로(`readNodeLine` · LS-DYNA 의 고정폭) · 토큰 먼저(`KFileReader` — 좌표가
-                // 붙은 줄이면 고정폭). 둘이 다르면 그 줄은 칸이 어긋나 번호를 단정할 수 없다(8칸 덱에 10칸 번호를 쓴 예제 덱 넷 —
-                // `       100` 을 고정폭은 1 로 읽는다). 겹침이라고 말하지 않고 세어 둔다
-                double xyz[3];
-                if (!deckscan::readNodeLine(ln, fw, v, xyz)) v = 0;
-                std::vector<std::string> tok;
-                {
-                    std::string cur;
-                    for (char c : ln) {
-                        if (c == ',' || c == ' ' || c == '\t' || c == '\r') { if (!cur.empty()) { tok.push_back(cur); cur.clear(); } }
-                        else cur += c;
-                    }
-                    if (!cur.empty()) tok.push_back(cur);
-                }
-                bool glued = false;
-                for (size_t q = 1; q < 4 && q < tok.size() && !glued; ++q)
-                    for (size_t c = 1; c < tok[q].size(); ++c)
-                        if ((tok[q][c] == '+' || tok[q][c] == '-') && !std::strchr("eEdD", tok[q][c - 1])) { glued = true; break; }
-                int reader = v;   // 붙은 줄 · 토큰이 모자란 줄은 리더도 고정폭으로 읽는다
-                if (tok.size() >= 4 && !glued && !deckscan::toInt(tok[0], reader)) reader = 0;
-                if (v <= 0 || reader != v) { ++rep.notChecked; continue; }
+                // 두 읽기가 같은 번호를 낼 때만 센다 — 덱 리더의 읽기(`nodeLineId`)와 첫 칸 그대로(LS-DYNA 의 고정폭). 둘이 다르면 그 줄은
+                // 칸이 어긋나 번호를 단정할 수 없다(8칸 덱에 10칸 번호를 쓴 예제 덱 넷 — `       100` 의 첫 칸은 1 이다). 겹침이라고 말하지
+                // 않고 세어 둔다
+                v = deckscan::nodeLineId(ln, fw);
+                int column = v;
+                if (ln.find(',') == std::string::npos && ln.size() >= static_cast<size_t>(fw) &&
+                    (!deckscan::toInt(deckscan::trim(ln.substr(0, static_cast<size_t>(fw))), column) || column <= 0)) column = v;
+                if (v <= 0 || column != v) { ++rep.notChecked; continue; }
             } else {
                 std::string body = ln;
                 const size_t cm = body.find('$');

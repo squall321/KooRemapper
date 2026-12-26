@@ -87,9 +87,6 @@ static std::string cg_field8(const std::string& line, int idx)  { return cg_fiel
 static int cg_toInt(const std::string& s) {
     try { return std::stoi(cg_trim(s)); } catch (...) { return 0; }
 }
-static double cg_toDouble(const std::string& s) {
-    try { return std::stod(cg_trim(s)); } catch (...) { return 0.0; }
-}
 
 // 문자열이 '수 하나' 인가 — YAML 값 검증에서 조용히 기본값으로 떨어지지 않게 한다. 수 칸 한 규칙(사용자 결정 Q3 · U4 — util/YamlComment.h
 //   yamlNumberValue · yamlIntegerValue)과 같은 판정이다 — 실수는 유한한 수 전체, 정수는 정수 전체(int 범위 · 따옴표는 푼 값). 예전엔
@@ -134,11 +131,7 @@ static bool cg_looksLikeDataLine(const std::string& raw) {
         size_t b = f.find_first_not_of(" \t");
         if (b == std::string::npos) continue;
         size_t e = f.find_last_not_of(" \t");
-        std::string tok = f.substr(b, e - b + 1);
-        const char* p = tok.c_str();
-        char* endp = nullptr;
-        std::strtod(p, &endp);
-        if (endp == p || *endp != '\0') return false;
+        if (!KooRemapper::cards::realText(f.data() + b, f.data() + e + 1)) return false;
         ++numeric;
     }
     return numeric >= 2;
@@ -185,28 +178,19 @@ struct CgCnrbDef {
 static std::map<int, CgVec3> cg_parseNodes(const std::vector<std::string>& lines) {
     std::map<int, CgVec3> nodes;
     bool inNode = false;
+    int fw = cg_fieldWidth;
     for (const auto& ln : lines) {
         std::string tr = cg_trim(ln);
         if (tr.empty()) continue;
-        if (cg_isKeyword(ln)) { inNode = (cg_keyword(tr) == "*NODE"); continue; }
-        if (!inNode || tr[0] == '$') continue;
-        auto t = cg_splitWS(ln);
-        int nid = 0; CgVec3 p;
-        if (t.size() >= 4 && cg_toInt(t[0]) > 0) {
-            nid = cg_toInt(t[0]);
-            p = {cg_toDouble(t[1]), cg_toDouble(t[2]), cg_toDouble(t[3])};
-        } else {
-            // 고정폭 (I8,3F16) — 좌표가 칸을 꽉 채워 공백이 사라진 줄
-            nid = cg_toInt(cg_fieldN(ln, 0, 8));
-            if (nid <= 0) continue;
-            auto f = [&](int i) {
-                size_t pos = 8 + (size_t)i * 16;
-                if (pos >= ln.size()) return 0.0;
-                return cg_toDouble(cg_trim(ln.substr(pos, std::min<size_t>(16, ln.size() - pos))));
-            };
-            p = {f(0), f(1), f(2)};
+        if (cg_isKeyword(ln)) {
+            inNode = KooRemapper::deckscan::kwBare(cg_keyword(tr)) == "*NODE";
+            fw = KooRemapper::keywordFieldWidth(ln, cg_fieldWidth);
+            continue;
         }
-        if (nid > 0) nodes[nid] = p;
+        if (!inNode || tr[0] == '$') continue;
+        int nid = 0;
+        double p[3];
+        if (KooRemapper::deckscan::readNodeLine(ln, fw, nid, p)) nodes[nid] = {p[0], p[1], p[2]};   // 덱 리더와 같은 읽기
     }
     return nodes;
 }

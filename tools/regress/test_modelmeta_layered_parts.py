@@ -208,7 +208,7 @@ def main():
     p, out = run(shell_mesh() + comp(plies=tilt) + EL(11, "2.0") + ortho + EL(99, "7.0"))
     check("층마다 [MID, 두께, 각] — 못 읽는 각은 null", p.get("layers") == [[11, 0.1, 45], [12, 0.3, -45], [11, 0.1, None]], p.get("layers"))
     mats = out["model"].get("materials", {})
-    check("쓰는 재질만 · 카드의 모든 칸(빈 줄은 빈 카드 · 뒤의 0 은 뺀다)", set(mats) == {"11", "12"} and mats["12"].get("cards") == ["4,1500,2000", "", "0.1,0,7.73300-4"]
+    check("쓰는 재질만 · 카드의 모든 칸(빈 줄은 빈 카드 · 뒤의 0 은 뺀다)", set(mats) == {"11", "12"} and mats["12"].get("cards") == ["4,1500,2000", "", "0.1,0,0.0007733"]
           and mats["12"].get("name") == "sheet" and mats["12"].get("rho") == 4 and mats["11"].get("cards") == ["2,1000,0.3"], mats)
     c20 = lambda *f: "".join(str(x).rjust(20) for x in f)
     wide = run(shell_mesh(w=20, rw=20) + ["*PART_COMPOSITE", "g", c20(1, 16), c20(11, "0.1")] + ["*MAT_ELASTIC", c20(11, "2.000000E+00", "1.0E+3", "0.300")], head="*KEYWORD LONG=Y")[1]

@@ -105,9 +105,9 @@ std::vector<double> shellCardThickness(const std::vector<std::string>& L, const 
         const auto f = deckscan::cardFields(L[j], rw);
         for (size_t q = 0; q < 4; ++q) {
             if (q >= f.size() || f[q].empty()) { out.push_back(0.0); continue; }
-            char* end = nullptr;
-            const double t = std::strtod(f[q].c_str(), &end);
-            out.push_back(end == f[q].c_str() + f[q].size() ? t : std::numeric_limits<double>::quiet_NaN());
+            double t = std::numeric_limits<double>::quiet_NaN();
+            cards::wholeReal(f[q], t);
+            out.push_back(t);
         }
     }
     return out;

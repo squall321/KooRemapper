@@ -417,9 +417,8 @@ std::string mm_cardValues(const std::string& line, int width, bool first) {
     std::string out, zeros;
     for (size_t k = first ? 1 : 0; k < f.size(); ++k) {
         std::string v = mm_lower(f[k]);
-        char* end = nullptr;
-        const double d = std::strtod(v.c_str(), &end);
-        if (!v.empty() && end == v.c_str() + v.size()) {
+        double d = 0;
+        if (KooRemapper::cards::wholeReal(v, d)) {
             char b[32];
             std::snprintf(b, sizeof(b), "%.7g", d == 0 ? 0.0 : d);
             v = b;
@@ -778,9 +777,7 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
         const auto d = densities.find(mid);
         const auto m = mesh.getMaterials().find(mid);
         if (mid <= 0) { why = " 번호를 읽지 못했다"; return 0.0; }
-        // RO 가 `7.85-9`(E 없는 지수) 꼴이면 리더의 값은 앞토막(7.85)이다 — 카드에서 읽은 값을 쓴다
-        const bool head = d != densities.end() && d->second.shortExponent;
-        if (!head && m != mesh.getMaterials().end() && m->second.density > 0) return m->second.density;
+        if (m != mesh.getMaterials().end() && m->second.density > 0) return m->second.density;
         if (d != densities.end() && d->second.rho > 0) return d->second.rho;
         why = "(MID " + std::to_string(mid) + ")" + (d != densities.end() && !d->second.why.empty() ? " — " + d->second.why : std::string());
         return 0.0;

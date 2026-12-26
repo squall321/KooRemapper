@@ -15,7 +15,7 @@ namespace KooRemapper {
 namespace part_cards {
 
 // 재질 밀도 — 구조 재질은 Card 1 의 둘째 칸이 RO 다(Vol II R16 의 카드 표 전수). rho 가 0 이면 why 가 까닭이다
-struct Density { double rho = 0; std::string why; bool shortExponent = false; };   // shortExponent — `7.85-9` 꼴(LS-DYNA 는 7.85E-9 로 읽는다)
+struct Density { double rho = 0; std::string why; };
 std::map<int, Density> densities(const std::vector<std::string>& lines);
 
 // 층 파트(*PART_COMPOSITE) — 섹션 · 재질을 층마다 적는다(SECID · MID 칸이 없다)

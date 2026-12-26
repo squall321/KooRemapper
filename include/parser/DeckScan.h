@@ -22,6 +22,7 @@
 #include <cctype>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace KooRemapper {
@@ -221,43 +222,107 @@ inline std::string joinPath(const std::string& dir, const std::string& rel) {
 // 표준 포맷은 (I8,3F16,2I8), i10 은 (I10,3F16,2I10), long 은 (I20,3F20,2I20) — 정수 칸 폭이
 // 바뀌면 실수 칸 폭도 같이 바뀐다(`ElementCardLayout::realFieldWidth`).
 //
-// ⚠ 고정폭을 **먼저** 본다. 공백 토큰을 먼저 보면 `12345678-1.0000000E+01` 처럼 ID 8자리가
-// x 좌표와 붙은 줄에서 한 토큰으로 읽혀 ID 가 통째로 틀린다.
+// 한 줄을 NID · X · Y · Z · TC · RC 여섯 칸의 글로 — **빈 칸은 빈 글**이다(기본값 0 · Vol_I 35-2). 덱 리더(`KFileReader` · `ShellReader`)와
+// 줄을 훑는 op 이 모두 이것으로 읽는다(2026-12-26 — 예전엔 읽는 자리마다 규칙이 달랐다. 리더는 쉼표 · 빈칸으로 가른 낱말을 먼저 보아 빈 칸이 든
+// 줄의 뒤 값을 앞 칸으로 당기거나(`…  1.0  (빈 칸)  3.0  0  0` 의 y 가 3.0 · rc 0) 절점을 통째로 버렸고(`5,,1.0,` · 줄 끝의 빈 칸), 쉼표 줄의
+// `1.0+1` 을 붙은 두 수로 보아 버렸다).
+//   · 쉼표 줄(첫 쉼표 앞의 글이 하나)은 쉼표마다 한 칸이다.
+//   · 그 밖의 줄은 **칸대로** — 칸이 모두 수이거나 비었으면 LS-DYNA 가 읽는 그 읽기다. 좌표가 부호로 붙은 줄(`12345678-1.0E+01-2.0E+01`)도 여기다.
+//   · 칸에 맞춰 쓰지 않은 줄(8 칸 덱에 번호를 10 칸 · 좌표를 20 칸으로 적은 것 — 리포의 예제 · 자체 산출에 많다)은 빈칸으로 가른 낱말 차례다.
+//   · 둘 다 아니면(칸에 글자가 섞였다) 낱말이 넷 이상이고 붙은 수가 없으면 낱말, 아니면 칸 — 값은 앞머리만 수로 읽힌다.
+// `$` 뒤는 보지 않는다. 절점 줄로 볼 수 없으면 None · 낱말이 넷이 안 되는 줄은 Short(번호는 읽힌다 — 덱 리더는 담지 않는다)
+enum class NodeLineAs { None, Short, Cells, Words, Comma };
+inline NodeLineAs splitNodeLine(std::string_view s, int fw, std::string_view (&f)[6]) {
+    s = s.substr(0, s.find('$'));
+    for (auto& c : f) c = std::string_view();
+    const auto gap = [](char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; };
+    // 낱말(쉼표 · 빈칸으로 가름)과 그 자리 — 여섯 칸 뒤의 글은 하나만 더 센다
+    size_t at[7], to[7], n = 0, comma = std::string_view::npos;
+    bool commaLine = false;
+    for (size_t i = 0; i < s.size() && n < 7;) {
+        if (s[i] == ',' && comma == std::string_view::npos) { comma = i; commaLine = n <= 1; }
+        if (gap(s[i]) || s[i] == ',') { ++i; continue; }
+        size_t j = i + 1;
+        while (j < s.size() && !gap(s[j]) && s[j] != ',') ++j;
+        at[n] = i; to[n++] = j; i = j;
+    }
+    if (n == 0) return NodeLineAs::None;
+    const auto word = [&](size_t k) { return k < n ? s.substr(at[k], to[k] - at[k]) : std::string_view(); };
+    const auto words = [&](NodeLineAs as) { for (size_t k = 0; k < 6; ++k) f[k] = word(k); return as; };
+    const auto trimmed = [&](std::string_view t) {
+        while (!t.empty() && gap(t.front())) t.remove_prefix(1);
+        while (!t.empty() && gap(t.back())) t.remove_suffix(1);
+        return t;
+    };
+    const auto real = [](std::string_view t) { return cards::realText(t.data(), t.data() + t.size()); };
+    const auto whole = [](std::string_view t) {   // 정수 글
+        if (!t.empty() && (t.front() == '+' || t.front() == '-')) t.remove_prefix(1);
+        return !t.empty() && std::all_of(t.begin(), t.end(), [](char c) { return c >= '0' && c <= '9'; });
+    };
+    if (commaLine) {
+        bool mixed = false;                                  // 쉼표 사이에 낱말이 둘 — `1, 0.0 0.0 0.0`(예전처럼 낱말 차례)
+        for (size_t k = 0, p = 0; k < 6 && p <= s.size(); ++k) {
+            const size_t e = std::min(s.find(',', p), s.size());
+            f[k] = trimmed(s.substr(p, e - p));
+            mixed = mixed || std::any_of(f[k].begin(), f[k].end(), gap);
+            p = e + 1;
+        }
+        return mixed ? words(n >= 4 ? NodeLineAs::Words : NodeLineAs::Short) : NodeLineAs::Comma;
+    }
+    const size_t iw = static_cast<size_t>(fw), rw = static_cast<size_t>(KooRemapper::realFieldWidth(fw));
+    const size_t from[7] = {0, iw, iw + rw, iw + 2 * rw, iw + 3 * rw, 2 * iw + 3 * rw, 3 * iw + 3 * rw};
+    bool aligned = n >= 4;                                   // 낱말이 저마다 제 칸 안 — 보통의 줄. 두 읽기가 같다
+    for (size_t k = 0; aligned && k < n && k < 6; ++k) aligned = at[k] >= from[k] && to[k] <= from[k + 1];
+    if (aligned) return words(NodeLineAs::Cells);
+    const auto cells = [&] {
+        for (size_t k = 0; k < 6; ++k) f[k] = from[k] < s.size() ? trimmed(s.substr(from[k], from[k + 1] - from[k])) : std::string_view();
+        return NodeLineAs::Cells;
+    };
+    const bool byWord = n >= 4 && whole(word(0)) && real(word(1)) && real(word(2)) && real(word(3));
+    bool shares = false;                                     // 한 칸에 낱말이 둘 — 칸대로 쓴 줄이 아니다(값을 보지 않고 안다)
+    for (size_t k = 1, c = 0; !shares && k < n && k < 6; ++k) {
+        while (c < 6 && from[c + 1] < to[k - 1]) ++c;
+        shares = c < 6 && at[k] < from[c + 1];
+    }
+    if (!(shares && byWord)) {
+        cells();
+        const auto realOrBlank = [&](std::string_view t) { return t.empty() || real(t); };
+        const bool coords = whole(f[0]) && realOrBlank(f[1]) && realOrBlank(f[2]) && realOrBlank(f[3]);
+        const bool holds = (f[4].empty() || whole(f[4])) && (f[5].empty() || whole(f[5]));
+        size_t filled = 0, inside = 0;                       // 찬 칸과 낱말의 수가 다르면 낱말 하나가 두 칸에 걸쳤다
+        for (const auto& c : f) filled += c.empty() ? 0 : 1;
+        for (size_t k = 0; k < n; ++k) inside += at[k] < from[6] ? 1 : 0;
+        if (coords && (!byWord || (holds && filled == inside))) return NodeLineAs::Cells;
+    }
+    if (byWord) return words(NodeLineAs::Words);
+    // 어느 쪽으로도 수가 아닌 칸이 있다 — 예전처럼 낱말 넷 이상이고 붙은 수가 없으면 낱말, 아니면 칸
+    const auto glued = [&](std::string_view t) {             // 맨 앞도 지수 표기 뒤도 아닌 부호 — 수 두 개가 붙었다
+        for (size_t c = 1; c < t.size(); ++c)
+            if ((t[c] == '+' || t[c] == '-') && t[c - 1] != 'e' && t[c - 1] != 'E' && t[c - 1] != 'd' && t[c - 1] != 'D') return !real(t);
+        return false;
+    };
+    bool stuck = false;
+    for (size_t k = 0; k < n && k < 6; ++k) stuck = stuck || glued(word(k));
+    if (n >= 4 && !stuck) return words(NodeLineAs::Words);
+    if (s.size() >= from[4]) return cells();
+    return words(NodeLineAs::Short);
+}
+
+// *NODE 한 줄의 번호와 좌표 — 좌표를 못 읽은 칸은 0. 번호가 양의 정수가 아니면 false
 inline bool readNodeLine(const std::string& line, int fw, int& nid, double xyz[3]) {
-    std::string body = line;
-    while (!body.empty() && (body.back() == '\r' || body.back() == '\n')) body.pop_back();
-    const int rw = KooRemapper::realFieldWidth(fw);
     nid = 0;
     xyz[0] = xyz[1] = xyz[2] = 0.0;
-
-    if (body.find(',') == std::string::npos && (int)body.size() >= fw) {
-        std::string idf = trim(body.substr(0, (size_t)fw));
-        if (toInt(idf, nid) && nid > 0) {
-            for (int k = 0; k < 3; ++k) {
-                size_t off = (size_t)fw + (size_t)k * (size_t)rw;
-                if (off >= body.size()) break;
-                std::string c = trim(body.substr(off, (size_t)rw));
-                if (c.empty()) continue;
-                try { xyz[k] = std::stod(c); } catch (...) { }
-            }
-            return true;
-        }
-    }
-    // 자유형식(콤마·공백)
-    std::vector<std::string> t;
-    {
-        std::string cur;
-        for (char c : body) {
-            if (c == ',' || c == ' ' || c == '\t') { if (!cur.empty()) { t.push_back(cur); cur.clear(); } }
-            else cur += c;
-        }
-        if (!cur.empty()) t.push_back(cur);
-    }
-    if (t.empty() || !toInt(t[0], nid) || nid <= 0) return false;
-    for (size_t k = 0; k < 3 && k + 1 < t.size(); ++k) {
-        try { xyz[k] = std::stod(t[k + 1]); } catch (...) { }
-    }
+    std::string_view f[6];
+    if (splitNodeLine(line, fw, f) == NodeLineAs::None || !toInt(std::string(f[0]), nid) || nid <= 0) return false;
+    for (size_t k = 0; k < 3; ++k) cards::leadReal(f[k + 1].data(), f[k + 1].data() + f[k + 1].size(), xyz[k]);
     return true;
+}
+
+// *NODE 한 줄의 번호만(좌표를 셈하지 않는다) — 양의 정수가 아니면 0
+inline int nodeLineId(std::string_view line, int fw) {
+    std::string_view f[6];
+    int nid = 0;
+    return splitNodeLine(line, fw, f) != NodeLineAs::None && toInt(std::string(f[0]), nid) && nid > 0 ? nid : 0;
 }
 
 // ── `*SET_NODE_*` 변종 ───────────────────────────────────────────────────────

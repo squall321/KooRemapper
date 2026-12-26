@@ -982,23 +982,15 @@ std::vector<CompositePly> compositePlies(const std::string& plyLine, int intFw, 
         p.mid = deckscan::fieldInt(f, q);
         if (p.mid <= 0) {
             const std::string m = q < f.size() ? deckscan::trim(f[q]) : std::string();
-            char* end = nullptr;
-            const double v = std::strtod(m.c_str(), &end);
-            if (m.empty() || (end == m.c_str() + m.size() && v <= 0)) continue;   // 빈 칸 · 0 · -1
+            double v = 0;
+            if (m.empty() || (cards::wholeReal(m, v) && v <= 0)) continue;   // 빈 칸 · 0 · -1
             p.mid = 0;
         }
         const std::string t = q + 1 < f.size() ? f[q + 1] : std::string();
-        if (t.empty()) p.thick = 0.0;
-        else {
-            char* end = nullptr;
-            p.thick = std::strtod(t.c_str(), &end);
-            if (end != t.c_str() + t.size()) p.thick = std::numeric_limits<double>::quiet_NaN();
-        }
-        if (const std::string b = q + 2 < f.size() ? f[q + 2] : std::string(); !b.empty()) {
-            char* end = nullptr;
-            p.angle = std::strtod(b.c_str(), &end);
-            if (end != b.c_str() + b.size()) p.angle = std::numeric_limits<double>::quiet_NaN();
-        }
+        p.thick = 0.0;
+        if (!t.empty() && !cards::wholeReal(t, p.thick)) p.thick = std::numeric_limits<double>::quiet_NaN();
+        if (const std::string b = q + 2 < f.size() ? f[q + 2] : std::string(); !b.empty() && !cards::wholeReal(b, p.angle))
+            p.angle = std::numeric_limits<double>::quiet_NaN();
         out.push_back(p);
     }
     return out;
@@ -1027,9 +1019,7 @@ bool compositePlyLine(const std::string& line, int intFw) {
     const size_t a = f4.find_first_not_of(" \t");
     if (a == std::string::npos) return true;
     f4 = f4.substr(a, f4.find_last_not_of(" \t") - a + 1);
-    char* end = nullptr;
-    const double v = std::strtod(f4.c_str(), &end);
-    if (end != f4.c_str() && *end == '\0' && v == 0.0) return true;
+    if (double v = 0; cards::wholeReal(f4, v) && v == 0.0) return true;
     // 넷째 칸이 0 이 아니다 — 설명서대로면 다음 요소의 Card 1 이다. 다만 Card 1 꼴(정수 칸 폭으로 자른 EID · PID · N1-N4 가 모두 양의
     // 정수)이 아닌 줄은 층 카드로 읽는다 — 넷째 칸에 MID2 를 둔 덱(설명서 밖 · 「MID1 THICK1 B1 MID2 …」 를 칸마다 붙여 쓴 것)에서 층 줄을
     // EID = MID · PID = 두께인 요소로 읽어 진짜 요소를 덮었다(2026-12-04 · D17 시험 덱)

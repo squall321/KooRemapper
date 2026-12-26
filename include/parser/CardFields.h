@@ -11,7 +11,9 @@
 // @lat: [[modules/parser]]
 
 #include <cctype>
+#include <cerrno>
 #include <cstdlib>
+#include <cstring>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -85,6 +87,72 @@ inline bool flagInt(const std::string& s, int& v) {
     if (*end != '\0' || !(d > -2147483648.0 && d < 2147483648.0) || d != static_cast<double>(static_cast<int>(d))) return false;
     v = static_cast<int>(d);
     return true;
+}
+
+// ── 실수 칸 ─────────────────────────────────────────────────────────────────
+//
+// LS-DYNA 가 받는 실수의 글은 std::stod 보다 넓다 — 지수 글자 D(`1.0D+3`)와 **지수 글자를 뺀 꼴**(`2.1+5` = 2.1E+05 · `7.85-9`)이 있다. 뒤의 것은
+// 매뉴얼에 적혀 있지 않지만 솔버가 받는다(실제 풀이 기록이 입력 「 7.00000-4」 를 0.7000E-03 으로 · 밀도 「 7.73300-4」 를 7.73300E-04 로 되적었다).
+// 예전엔 읽는 자리마다 std::stod · strtod 를 따로 불러 `2.1+5` 를 2.1 로 읽었다(rc 0 · 2026-12-26). 덱의 실수는 아래 셋으로 읽는다.
+//
+// ★지수 글자를 뺀 꼴은 **가수에 소수점이 있고** 부호 뒤 숫자 1 ~ 3 자리로 글이 끝날 때만이다 — `1-2` · `12-34`(번호 둘 · 이름표)와 `1.0-2.5` ·
+//   `1.0E+00-2.0E+00`(칸을 꽉 채워 붙은 두 수)은 예전처럼 앞머리만 수다.
+
+// [b, e) 가 통째로 실수 하나의 글인가(값을 셈하지 않는다 — 절점 줄마다 부른다). 앞뒤 공백 · inf · nan 은 아니다
+inline bool realText(const char* b, const char* e) {
+    auto digits = [&] { const char* a = b; while (b < e && *b >= '0' && *b <= '9') ++b; return b - a; };
+    if (b < e && (*b == '+' || *b == '-')) ++b;
+    auto n = digits();
+    const bool dot = b < e && *b == '.';
+    if (dot) { ++b; n += digits(); }
+    if (n == 0) return false;
+    if (b == e) return true;
+    const bool letter = *b == 'e' || *b == 'E' || *b == 'd' || *b == 'D';
+    if (letter) ++b;
+    const bool sign = b < e && (*b == '+' || *b == '-');
+    if (sign) ++b;
+    const auto power = digits();
+    return power > 0 && b == e && (letter || (sign && dot && power <= 3));
+}
+inline bool realText(const std::string& s) { return realText(s.data(), s.data() + s.size()); }
+
+// 글의 앞머리 실수 — std::stod 와 같은 규칙(앞 공백은 넘기고, 수가 없거나 넘치면 false 이고 v 는 그대로)에 위의 두 꼴을 더한다
+inline bool leadReal(const char* b, const char* e, double& v) {
+    while (b < e && std::isspace(static_cast<unsigned char>(*b))) ++b;
+    while (e > b && std::isspace(static_cast<unsigned char>(e[-1]))) --e;
+    if (b == e) return false;
+    char buf[128];
+    const size_t n = static_cast<size_t>(e - b);
+    std::string longText;
+    char* text = buf;
+    if (n + 1 < sizeof(buf)) { std::memcpy(buf, b, n); buf[n] = '\0'; }     // 한 글자(지수 E)를 끼울 자리를 남긴다
+    else { longText.assign(b, e); longText += '\0'; text = &longText[0]; }
+    const int savedErrno = errno;
+    errno = 0;
+    char* end = nullptr;
+    double x = std::strtod(text, &end);
+    if (end != text && (*end == 'D' || *end == 'd')) {
+        *end = 'E';
+        errno = 0;
+        x = std::strtod(text, &end);
+    } else if (end != text && (*end == '+' || *end == '-') && realText(text, text + n)) {
+        std::memmove(end + 1, end, n - static_cast<size_t>(end - text) + 1);
+        *end = 'E';
+        errno = 0;
+        x = std::strtod(text, &end);
+    }
+    const bool range = errno == ERANGE;
+    errno = savedErrno;
+    if (end == text || range) return false;
+    v = x;
+    return true;
+}
+inline bool leadReal(const std::string& s, double& v) { return leadReal(s.data(), s.data() + s.size(), v); }
+
+// 글 전체(앞뒤 공백 빼고)가 실수 하나일 때만 — 빈 글 · 글자가 섞인 글 · `&변수` · inf · nan 은 false 이고 v 는 그대로
+inline bool wholeReal(const std::string& s, double& v) {
+    const std::string t = trim(s);
+    return realText(t) && leadReal(t, v);
 }
 
 inline bool starts(const std::string& kw, const char* p) { return kw.rfind(p, 0) == 0; }

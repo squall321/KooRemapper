@@ -970,7 +970,11 @@ struct Writer {
                 if (!inSorted(pk.nodes, nid)) break;
                 std::string o2 = line;
                 if (commaRefuse(line)) break;
-                if (rm.on && !putField(o2, fw, 0, rm.node(nid))) {
+                // 칸에 맞춰 쓰지 않은 줄(8 칸 덱에 번호를 10 칸으로)은 번호가 끝나는 자리까지 갈아 끼운다 — 첫 칸만 바꾸면 뒤 숫자가 남는다
+                std::string_view f[6];
+                splitNodeLine(line, fw, f);
+                const size_t nidEnd = static_cast<size_t>(f[0].data() - line.data()) + f[0].size();
+                if (rm.on && !putAt(o2, 0, std::max(static_cast<size_t>(fw), nidEnd), rm.node(nid))) {
                     console.error("renumber: 새 절점 번호가 칸 폭 " + std::to_string(fw) +
                                   " 를 넘는다 (NID " + std::to_string(nid) + ")");
                     failed = true;

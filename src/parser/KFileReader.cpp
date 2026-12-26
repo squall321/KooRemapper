@@ -653,36 +653,14 @@ size_t tokenizeRanges(const std::string& line, RdTok* out, size_t maxOut) {
 // 길거나 80 칸까지 빈칸을 채운 쉼표 줄을 칸으로 잘라 다른 번호의 요소로 읽었다(rc 0 · 2026-12-23). 그 뒤의 쉼표는 `$` 글의 것이다
 bool commaBefore(const std::string& line, size_t width) { return line.find(',') < width; }
 
-// 토큰 하나가 숫자 **여러 개**를 품고 있나 — 고정형식 칸이 부호로 붙어 버린 흔적이다.
-//
-// 판정은 좁게 한다. 부호(`+`/`-`)가 **토큰 맨 앞도 아니고 지수 표기(`E`/`D` 바로 뒤)도 아닌**
-// 자리에 나오면 그 토큰은 숫자 두 개가 붙은 것이다.
-//   `-1.5`            → 맨 앞 부호, 정상
-//   `1.0E-3`·`1.0D+3` → 지수 부호, 정상
-//   `1.23E+01-2.34E+01` → 붙었다
-// (범위 토큰에서 본다 — B16)
-bool nd_hasGluedNumbers(const RdTok* toks, size_t n, size_t from, size_t to) {
-    for (size_t i = from; i < to && i < n; ++i) {
-        for (const char* c = toks[i].b + 1; c < toks[i].e; ++c) {
-            if (*c != '+' && *c != '-') continue;
-            const char prev = c[-1];
-            if (prev == 'e' || prev == 'E' || prev == 'd' || prev == 'D') continue;
-            return true;
-        }
-    }
-    return false;
-}
-
-
 }  // namespace
 
 bool KFileReader::parseNodeSection(std::istream& file) {
     std::string line;
     std::streampos lastPos;
     std::streamoff pos = file.tellg();   // 다음 줄의 자리 — 줄마다 tellg 하지 않는다(getlineTracked)
-    int nodeCount = 0;
-    int skippedLines = 0;
-
+    // 번호 칸 폭은 섹션이 선언한 것이다 — 8 칸으로 자르면 i10 덱의 NID 칸(1-10)이 좌표 첫 글자를 물어 22 가 220 이 된다
+    const int nfw = sectionFieldWidth();
 
     while (true) {
         lastPos = pos;  // Save position BEFORE reading line
@@ -708,88 +686,18 @@ bool KFileReader::parseNodeSection(std::istream& file) {
             return true;
         }
 
-        // Parse node data
-        // LS-DYNA format: nid, x, y, z [, tc, rc] (can be fixed or free format)
-        // Fixed format: I8, 3E16.0, [2I8] (nid=8chars, x/y/z=16chars each, tc/rc=8chars each optional)
-        // Minimum length for fixed format: 8 + 16 + 16 + 16 = 56 chars (without tc/rc)
-        // With tc/rc: 56 + 8 + 8 = 72 chars
-        bool parsed = false;
-        try {
-            // Try free format first (comma or space separated)
-            // This handles most real-world k-files where data is space-separated
-            RdTok tokens[6];
-            const size_t ntok = tokenizeRanges(line, tokens, 6);   // tokenize 와 같은 가르기 — 줄마다 벡터를 짓지 않는다(B16)
-            // ⚠ 토큰이 4개여도 자유형식이 아닐 수 있다 — 칸이 꽉 찬 고정형식 줄에서 좌표가
-            // 부호로 **붙어 버리면** 한 토큰이 숫자 여러 개를 품는다. 그런데 TC/RC 칸의 `0` 두
-            // 개가 토큰 수를 4로 만들어 이 자유형식 가지가 이겼다(2026-09-25 실측).
-            //
-            //   `       2 1.234567890E+01-2.345678900E+01-3.456789000E+01       0       0`
-            //   → 토큰 ['2', '1.23…E+01-2.34…E+01-3.45…E+01', '0', '0']
-            //   → x=12.345679 · y=0 · z=0   (참값 y=-23.456789 · z=-34.567890)
-            //
-            // **rc=0 이고 아무 말도 안 했다.** 표준 Vol_I 카드인데 기하가 조용히 뭉개진다.
-            // 그래서 '붙은 숫자' 가 보이면 자유형식 결과를 채택하지 않고 고정폭으로 넘긴다.
-            // 자유형식 우선 자체는 그대로 둔다 — 리포의 자체 산출 덱들이 그 순서에 기대고 있다.
-            // ★번호 칸도 본다(2026-12-19 · 12차 K23 · deck_variants 두 갈래가 따로 잡음) — 음수 x 가 칸을 꽉 채우면 번호 칸에 붙는다
-            //   (`      16-1.599999960e-03 …` · `       1-1.084202172E-19 …       1       0`). 예전엔 좌표 칸만 보아 그 토큰을 번호(앞머리 읽기)로 · y 를 x 로
-            //   읽었다 — 다른 칸이 띄어 있으면 토큰 수가 맞아 자유형식이 이겼다(rc 0 · LS-PrePost 덱의 절점을 옮겨 다시 쓰면 생긴다 · 말뭉치 /data
-            //   drop_attitude/taylor_A.k 의 info bbox 최대 (0.0212, 3.0, 3.0) · applyfold 도 같은 덱에서 「요구한 변환과 다르다」 로 멈췄다).
-            //   NID · TC · RC 토큰 안의 부호는 숫자 둘이 붙은 흔적이다
-            if (ntok >= 4 && !nd_hasGluedNumbers(tokens, std::min<size_t>(ntok, 6), 0, 6)) {
-                int nid = parseIntRange(tokens[0].b, tokens[0].e);
-                double x = parseDoubleRange(tokens[1].b, tokens[1].e);
-                double y = parseDoubleRange(tokens[2].b, tokens[2].e);
-                double z = parseDoubleRange(tokens[3].b, tokens[3].e);
-                // TC/RC — 예전에는 버렸다. 그러면 `KFileWriter` 경로가 구속을 지운 덱을 낸다.
-                const int tc = ntok >= 5 ? parseIntRange(tokens[4].b, tokens[4].e) : 0;
-                const int rc = ntok >= 6 ? parseIntRange(tokens[5].b, tokens[5].e) : 0;
-
-                if (nid > 0) {
-                    mesh_.addNode(nid, x, y, z, tc, rc);
-                    nodeCount++;
-                    parsed = true;
-
-                    continue;
-                }
-            }
-
-            // Fallback to strict fixed format (for packed data without spaces)
-            // Fixed format has 8-char ID, then 16-char coordinate fields
-            // Coordinates may not have spaces between them (e.g., "-1.0e+00-2.0e+00")
-            // 칸이 붙어 있는 줄은 섹션이 선언한 폭 그대로 잘라야 한다 — 8 칸으로 자르면
-            // i10 덱의 NID 칸(1-10)이 좌표 첫 글자를 물어 22 가 220 이 된다.
-            const int nfw = sectionFieldWidth();
-            const int rfw = realFieldWidth(nfw);
-            if (!parsed && line.length() >= (size_t)(nfw + rfw * 3)) {
-                int nid = parseInt(line.substr(0, nfw));
-                double x = parseDouble(line.substr(nfw, rfw));
-                double y = parseDouble(line.substr(nfw + rfw, rfw));
-                double z = parseDouble(line.substr(nfw + rfw * 2, rfw));
-                // TC/RC 는 좌표 뒤에 정수 칸 둘로 온다. **칸 폭은 섹션이 정한 것**을 쓴다 —
-                // 56/64 로 못 박으면 i10 덱에서 자리가 어긋난다.
-                int tc = 0, rc = 0;
-                {
-                    const size_t base = (size_t)(nfw + rfw * 3);
-                    if (line.length() >= base + (size_t)nfw) tc = parseInt(line.substr(base, nfw));
-                    if (line.length() >= base + (size_t)nfw * 2) rc = parseInt(line.substr(base + nfw, nfw));
-                }
-
-                if (nid > 0) {
-                    mesh_.addNode(nid, x, y, z, tc, rc);
-                    nodeCount++;
-                    parsed = true;
-                }
-            }
-
-            if (!parsed) {
-                skippedLines++;
-            }
-        }
-        catch (const std::exception& e) {
-            errorMessage_ = "Error parsing node at line " + std::to_string(currentLine_) +
-                          ": " + e.what();
-            return false;
-        }
+        // 칸 가르기는 공용 자(`deckscan::splitNodeLine` — 쉼표 줄 · 칸 · 낱말) 하나다. 여기서 값을 치른 규율 둘 —
+        //   · 칸이 꽉 차 좌표가 부호로 붙은 줄(`2 1.234567890E+01-2.345678900E+01-3.456789000E+01       0       0`)에 TC/RC 의 `0` 둘이 있으면 낱말
+        //     수가 넷이 되어, 낱말 차례로 읽으면 y · z 가 0 이 된다(rc 0 · 2026-09-25). 번호 칸에 음수 x 가 붙은 줄(`       1-1.084202172E-19 …`)도
+        //     같다(2026-12-19 · 12차 K23 — 한 칸씩 밀렸다). 그런 줄은 칸대로 읽는다.
+        //   · 칸에 맞춰 쓰지 않은 줄(좌표를 10 · 20 칸으로 적은 리포의 예제 · 자체 산출)은 낱말 차례로 읽는다.
+        std::string_view f[6];
+        const auto as = deckscan::splitNodeLine(line, nfw, f);
+        const auto intOf = [&](std::string_view t) { return t.empty() ? 0 : parseIntRange(t.data(), t.data() + t.size()); };
+        const auto realOf = [&](std::string_view t) { return t.empty() ? 0.0 : parseDoubleRange(t.data(), t.data() + t.size()); };
+        const int nid = as == deckscan::NodeLineAs::None || as == deckscan::NodeLineAs::Short ? 0 : intOf(f[0]);
+        // TC/RC — 예전에는 버렸다. 그러면 `KFileWriter` 경로가 구속을 지운 덱을 낸다.
+        if (nid > 0) mesh_.addNode(nid, realOf(f[1]), realOf(f[2]), realOf(f[3]), intOf(f[4]), intOf(f[5]));
 
         reportProgress(pos);
     }
@@ -2209,28 +2117,10 @@ static void rdTrimRange(const char*& b, const char*& e) {
     while (e > b && std::isspace(static_cast<unsigned char>(e[-1]))) --e;
 }
 
-// std::stod 와 같은 규칙 — 숫자를 하나도 못 읽으면(invalid_argument) · strtod 가 ERANGE 면(out_of_range — 넘침 · 아래넘침 모두) 0.0.
-// 'D' · 'd' 지수는 'E' · 'e' 로 읽는다(LS-DYNA). 예전엔 칸마다 trim · 바꾼 글 두 벌을 지었다(B16 · 2026-12-04)
+// 앞머리 실수(`cards::leadReal` — std::stod 규칙에 D 지수 · 지수 글자를 뺀 `2.1+5`). 못 읽거나 넘치면 0.0
 double KFileReader::parseDoubleRange(const char* b, const char* e) const {
-    rdTrimRange(b, e);
-    if (b == e) return 0.0;
-    char buf[128];
-    const size_t n = static_cast<size_t>(e - b);
-    std::string longText;
-    char* text = buf;
-    if (n >= sizeof(buf)) { longText.assign(b, e); text = &longText[0]; }
-    else { std::memcpy(buf, b, n); buf[n] = '\0'; }
-    for (char* c = text; *c; ++c) {
-        if (*c == 'D') *c = 'E';
-        else if (*c == 'd') *c = 'e';
-    }
-    const int savedErrno = errno;
-    errno = 0;
-    char* end = nullptr;
-    const double v = std::strtod(text, &end);
-    const bool range = (errno == ERANGE);
-    errno = savedErrno;
-    if (end == text || range) return 0.0;
+    double v = 0.0;
+    cards::leadReal(b, e, v);
     return v;
 }
 

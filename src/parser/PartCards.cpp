@@ -3,7 +3,6 @@
 
 #include "assembly/ModelAssembler.h"   // forEachElementCard · sectionDefinitionLines — 요소 카드 걸음 · 섹션 묶음 정본
 #include "parser/CardCut.h"
-#include "parser/CarryoverPlan.h"      // realField
 #include "parser/DeckScan.h"
 #include "parser/MaterialIds.h"
 
@@ -16,25 +15,12 @@ namespace part_cards {
 
 namespace {
 
-// 칸을 끝까지 실수로 읽는다(빈 칸 · &변수 · 글자는 거짓). E 없는 지수(`7.85-9`)도 포트란처럼 읽고 shortExponent 로 알린다
-bool realAt(const std::vector<std::string>& f, size_t k, double& v, bool* shortExponent = nullptr) {
-    std::string t = k < f.size() ? deckscan::trim(f[k]) : std::string();
-    if (t.empty()) return false;
-    char* end = nullptr;
-    v = std::strtod(t.c_str(), &end);
-    const size_t at = static_cast<size_t>(end - t.c_str());
-    if (at > 0 && at + 1 < t.size() && (t[at] == '+' || t[at] == '-') && t.find_first_not_of("0123456789", at + 1) == std::string::npos &&
-        t.find_first_of("eE") == std::string::npos) {
-        t.insert(at, "e");
-        v = std::strtod(t.c_str(), &end);
-        if (shortExponent) *shortExponent = true;
-    }
-    return end == t.c_str() + t.size() && std::isfinite(v);
-}
+// 칸을 끝까지 실수로 읽는다(빈 칸 · &변수 · 글자는 거짓)
+bool realAt(const std::vector<std::string>& f, size_t k, double& v) { return k < f.size() && cards::wholeReal(f[k], v); }
 
 double cell(const std::vector<std::string>& f, size_t k) {
     double v = 0;
-    return k < f.size() && carryover::realField(deckscan::trim(f[k]), v) ? v : 0.0;
+    return realAt(f, k, v) ? v : 0.0;
 }
 
 struct V { double x = 0, y = 0, z = 0; };
@@ -91,7 +77,7 @@ std::map<int, Density> densities(const std::vector<std::string>& lines) {
             double flag = 0;
             if (any(kw, kNoRo)) d.why = kw + " 에는 밀도 칸이 없다";
             else if (any(kw, kElsewhere)) d.why = kw + " 은 첫 카드의 둘째 칸이 밀도가 아니다";
-            else if (!realAt(f, 1, d.rho, &d.shortExponent)) { d.rho = 0; d.why = kw + " 의 RO 칸을 수로 읽지 못했다"; }
+            else if (!realAt(f, 1, d.rho)) { d.rho = 0; d.why = kw + " 의 RO 칸을 수로 읽지 못했다"; }
             else if (any(kw, kRoFlag) && realAt(f, 2, flag) && flag == 1) { d.rho = 0; d.why = kw + " 의 RO 가 넓이당 밀도다(ROFLG 1)"; }
         }
     }

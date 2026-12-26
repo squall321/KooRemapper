@@ -77,12 +77,7 @@ inline bool readTriple(const std::string& line, int fw, double v[3]) {
     for (int k = 0; k < 3; ++k) {
         v[k] = 0.0;
         if (static_cast<size_t>(k) >= f.size() || f[static_cast<size_t>(k)].empty()) continue;
-        const std::string& t = f[static_cast<size_t>(k)];
-        char* end = nullptr;
-        std::string s = t;
-        for (char& ch : s) if (ch == 'd' || ch == 'D') ch = 'e';
-        v[k] = std::strtod(s.c_str(), &end);
-        if (end != s.c_str() + s.size()) return false;
+        if (!cards::wholeReal(f[static_cast<size_t>(k)], v[k])) return false;
     }
     return true;
 }
