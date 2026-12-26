@@ -1,0 +1,126 @@
+#!/usr/bin/env python3
+# wrap · indent 가 셸 · 두께 셸 번호에 *INITIAL_STRESS_SOLID 를 쓰지 않는지 보는 회귀
+"""초기 응력을 받을 수 있는 요소인가(2026-12-26).
+
+  W. wrap 은 솔리드에만 쓴다(squeeze D16 · bend 와 같은 규칙) — 대상이 셸 · 두께 셸뿐이면 rc 1 · 산출 없음, 섞였으면 솔리드에만 쓰고 [WARN] 한 줄. 예전엔 셸 번호에
+     *INITIAL_STRESS_SOLID 를 썼다(rc 0 · LS-DYNA 는 없는 솔리드를 가리키는 카드로 읽는다). 솔리드의 값은 예전 그대로다.
+  I. indent(stress: true)도 두께 셸 번호에 쓰지 않는다. stress: false 는 형상만 옮긴다.
+사용: python3 -B tools/regress/test_stress_solids_only.py <KooRemapper 바이너리>
+"""
+import math
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import test_results_on_removed_elements as T   # noqa: E402 — 그 시험의 덱 · 단계 글 그대로
+
+FAILS, N = [], [0]
+WRAP = "  - type: wrap\n    target_pid: %s\n    axis: z\n    center: [-10.0, 0.0]\n    tension: 100.0\n"
+BEND = {m: T.STRESS["bend"].replace("mode: stress", "mode: " + m) for m in ("stress", "deform")}
+INDENT = T.STRESS["indent"]
+
+
+def check(name, cond, detail=""):
+    N[0] += 1
+    print("  %-100s %s" % (name, "OK" if cond else "FAIL"))
+    if not cond:
+        FAILS.append("%s   %s" % (name, str(detail).strip()[:900]))
+
+
+def main():
+    if len(sys.argv) < 2:
+        print(__doc__.strip().splitlines()[-1])
+        return 2
+    b = os.path.abspath(sys.argv[1])
+    d = tempfile.mkdtemp(prefix="ssolid_")
+
+    def write(name, text):
+        with open(os.path.join(d, name), "w") as f:
+            f.write(text)
+
+    def run(op, ops, base, head=""):
+        """(rc, [ERROR], [WARN] 줄, 산출, {요소: 응력 여섯}) — op 이 assemble 이면 통합, 아니면 단독 명령"""
+        for f in ("o.k", "o.dynain"):
+            if os.path.exists(os.path.join(d, f)):
+                os.remove(os.path.join(d, f))
+        write("o.yaml", "base_model: %s\noutput: o\n%soperations:\n%s" % (base, head, ops))
+        r = subprocess.run([b, op, "o.yaml"], cwd=d, capture_output=True, text=True, errors="replace", timeout=120)
+        log, got, on, eid = r.stdout + r.stderr, {}, False, None
+        for f in ("o.k", "o.dynain"):
+            p = os.path.join(d, f)
+            for l in open(p, errors="replace") if os.path.exists(p) else []:
+                if l[:1] == "*":
+                    on, eid = l.startswith("*INITIAL_STRESS_SOLID"), None
+                elif on and l[:1] != "$":
+                    if eid is None:
+                        eid = int(l[:10])
+                    else:
+                        got[eid], eid = [float(l[k:k + 10]) for k in range(0, 60, 10)], None
+        return (r.returncode, " ".join(l for l in log.splitlines() if "[ERROR]" in l), [l.strip() for l in log.splitlines() if "[WARN]" in l],
+                [f for f in ("o.k", "o.dynain") if os.path.exists(os.path.join(d, f))], got)
+
+    two = T.deck({1: ((0, 0, 0), (4, 4, 2), 1.0)})
+    one = T.deck({1: ((0, 0, 0), (4, 4, 1), 1.0)})
+    sec = "*SECTION_SOLID\n" + T.g(1, 1) + "\n"
+    assert two.count(sec) == 1
+    shell_sec = "*SECTION_SHELL\n" + T.g(1, 2) + "\n" + T.g(0.1, 0.1, 0.1, 0.1) + "\n"
+    n = lambda i, j: 1 + i + 5 * j
+    skin = "".join("*ELEMENT_SHELL\n" + "".join("%8d" % v for v in (100 + 4 * j + i, 1, n(i, j), n(i + 1, j), n(i + 1, j + 1), n(i, j + 1))) + "\n" for j in range(4) for i in range(4))
+    cut = two.index("*ELEMENT_SOLID")
+    write("two.k", two)
+    write("one.k", one)
+    write("shell.k", two[:cut].replace(sec, shell_sec) + skin + "*END\n")
+    write("tshell.k", two.replace("*ELEMENT_SOLID", "*ELEMENT_TSHELL").replace(sec, "*SECTION_TSHELL\n" + T.g(1, 1) + "\n\n"))
+    write("mix.k", two.replace("*END", skin + "*END"))                                             # 솔리드 32 + 셸 16
+    half = two[cut:].replace("*ELEMENT_SOLID", "*ELEMENT_TSHELL", 16)                                   # 아래층 16 은 두께 셸 · 위층 16 은 솔리드
+    write("tmix.k", two[:cut] + half)
+    try:
+        print("[W wrap]")
+        rc, e, w, _, want = run("wrap", WRAP % "[1]", "two.k")
+        check("솔리드 파트는 예전 그대로 — 요소 32 개 · 경고 없음", rc == 0 and len(want) == 32 and not w, (rc, len(want), w, e))
+        for op in ("wrap", "assemble"):
+            bad = []
+            for deck, kind in (("shell.k", "셸 16 개 · 두께 셸 0 개"), ("tshell.k", "셸 0 개 · 두께 셸 32 개")):
+                rc, e, w, made, got = run(op, WRAP % "[1]", deck)
+                if rc != 1 or made or "wrap 은 솔리드만" not in e or kind not in e:
+                    bad.append((deck, rc, made, len(got), e[:200]))
+            check("★%s — 대상이 셸 · 두께 셸뿐이면 rc 1 · 수를 말한다 · 산출 없음" % op, not bad, bad)
+            bad = []
+            for deck, solids, kind in (("mix.k", range(1, 33), "솔리드 32 개에만 초기 응력을 쓰고 셸 16 개 · 두께 셸 0 개"), ("tmix.k", range(17, 33), "솔리드 16 개에만 초기 응력을 쓰고 셸 0 개 · 두께 셸 16 개")):
+                rc, e, w, _, got = run(op, WRAP % "[1]", deck)
+                if rc != 0 or set(got) != set(solids) or len(w) != 1 or kind not in w[0]:
+                    bad.append((deck, rc, sorted(got)[:3], len(got), w, e[:200]))
+            check("★%s — 섞였으면 솔리드에만 쓰고 [WARN] 한 줄이 수를 말한다" % op, not bad, bad)
+        rc, e, w, _, got = run("assemble", WRAP % "[1]", "tmix.k")
+        check("섞인 파트의 솔리드 값은 솔리드만 있을 때와 같다(반지름 · 중심은 모든 요소로 잰다)", rc == 0 and got and all(got[k] == want[k] for k in got), (rc, [(k, got[k], want[k]) for k in list(got)[:1]]))
+        # 앞 op 이 더한 요소도 같다 — restack 이 지은 두께 셸 층
+        layer = "      - thickness: 1.0\n" + T.MAT
+        for typ, okrc in (("solid", 0), ("tshell", 1)):
+            y = "  - type: restack\n    target_pid: 1\n    direction: z\n    element_type: %s\n    layers:\n" % typ + layer * 2
+            rc, e, w, made, got = run("assemble", y + WRAP % "[2, 3]", "two.k")
+            check("%s앞 단계(restack %s)가 지은 층 — rc %d" % ("★" if okrc else "", typ, okrc), rc == okrc and (bool(got) if okrc == 0 else not made and "두께 셸 32 개" in e), (rc, made, len(got), e[:300]))
+
+        print("[I indent 와 두께 셸]")
+        for op in ("indent", "assemble"):
+            rc, e, w, made, got = run(op, INDENT, "tshell.k")
+            check("★%s stress: true — 두께 셸뿐이면 rc 1 · stress: false 를 안내한다 · 산출 없음" % op, rc == 1 and not made and "두께 셸 32 개뿐" in e and "stress: false" in e, (rc, made, len(got), e[:300]))
+            rc, e, w, made, got = run(op, INDENT.replace("stress: true", "stress: false"), "tshell.k")
+            check("%s stress: false — 두께 셸도 형상은 옮긴다(rc 0 · 응력 없음)" % op, rc == 0 and made and not got, (rc, made, len(got), e[:300]))
+            rc, e, w, _, got = run(op, INDENT, "tmix.k")
+            _, _, _, _, all_ = run(op, INDENT, "two.k")
+            check("★%s — 두께 셸이 섞였으면 솔리드에만 쓰고(값 그대로) [WARN] 한 줄" % op, rc == 0 and got and got == {k: v for k, v in all_.items() if k > 16} and len(w) == 1 and "두께 셸 16 개" in w[0], (rc, len(got), len(all_), w, e[:200]))
+
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+    print("\n%d 항 가운데 실패 %d" % (N[0], len(FAILS)))
+    for f in FAILS:
+        print("FAIL " + f)
+    return 1 if FAILS else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

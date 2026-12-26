@@ -2635,6 +2635,10 @@ $$k = \frac{\text{depth}}{r_1 + r_2}$$
 > T1 1 인 셸의 굽힘 응력이 절반으로 나왔습니다(종료 코드 0). formstrain · neutralaxis · stackwrap · section · stackdiagram 도 같은 규칙입니다
 > (회귀 `test_shell_element_thickness.py`).
 
+> **두께 셸(2026-12-26)**: `stress: true` 의 초기 응력은 솔리드(`*INITIAL_STRESS_SOLID`)와 셸(`*INITIAL_STRESS_SHELL`)에만 씁니다. 대상이 두께 셸뿐이면 종료 코드 1 이고
+> 파일을 쓰지 않습니다 — 모양만 바꾸려면 `stress: false` 입니다. 솔리드 · 셸과 섞였으면 두께 셸은 뛰고 `[WARN]` 한 줄이 그 수를 말합니다. 이 전 판은 두께 셸 번호에
+> `*INITIAL_STRESS_SOLID` 를 썼습니다(종료 코드 0). 회귀 `test_stress_solids_only.py`.
+
 ---
 
 ## 15. formstrain — 성형 소성 변형률
@@ -5037,9 +5041,10 @@ material:
 
 ### 물리 모델
 
-원통 좌표계 (r, θ, z)에서:
-- **후프 응력** σ_θθ = tension (인장)
-- **반경 압축** σ_rr = -tension × (r_outer/r - 1) / ln(r_outer/r_inner)
+원통 좌표계 (r, θ, z)에서 요소마다 셉니다. 2026-12-26 에 글을 바로잡았습니다 — 셈은 예전 그대로이고, 앞 글이 코드와 다른 식을 적었습니다.
+- **후프 응력** σ_θθ = tension / t — t 는 그 요소가 반지름 방향으로 차지하는 폭(축에서 가장 먼 절점 − 가장 가까운 절점)입니다.
+- **반경 압축** σ_rr = −(tension / R) · (N − k) / N — R 은 그 층(파트)의 평균 반지름, N 은 층 수, k 는 안쪽부터 0 으로 센 층 번호입니다.
+- **축 응력** 은 0 입니다.
 
 전역 좌표 변환:
 $$\sigma_{xx} = \sigma_{rr}\cos^2\theta + \sigma_{\theta\theta}\sin^2\theta$$
@@ -5049,6 +5054,10 @@ $$\sigma_{xy} = (\sigma_{\theta\theta} - \sigma_{rr})\sin\theta\cos\theta$$
 > **못 읽은 닫힘(2026-12-19 · 12차 RD C1 (가))**: 대상 요소의 절점을 지금 자리로 못 찾으면(못 찾은 인클루드 · `*INCLUDE_TRANSFORM` · 폭이 다른
 > 파일 안) 새 절점 op 일곱과 같은 관문으로 종료 코드 1 · 출력 없음입니다 — `` wrap: 대상 요소가 정의되지 않은 절점 N 개를 가리킨다(첫째 …) — <까닭> —
 > 초기 응력을 셈할 자리를 짐작하지 않는다 ``(§39 B2). 예전엔 그 절점을 원점으로 읽어 틀린 초기 응력을 종료 코드 0 으로 냈습니다.
+
+> **솔리드만(2026-12-26)**: wrap 은 `*INITIAL_STRESS_SOLID` 만 씁니다. 대상에 솔리드가 하나도 없으면(셸 · 두께 셸뿐) `wrap 은 솔리드만 — …` 과 종료 코드 1 이고
+> 파일을 쓰지 않습니다. 섞였으면 솔리드에만 쓰고 뛴 셸 · 두께 셸 수를 `[WARN]` 한 줄로 말합니다(squeeze §7 · bend §13 과 같은 규칙). 이 전 판은 셸 번호에도
+> `*INITIAL_STRESS_SOLID` 를 썼습니다(종료 코드 0). 회귀 `test_stress_solids_only.py`.
 
 ---
 

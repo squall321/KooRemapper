@@ -10221,6 +10221,21 @@ bool ModelAssembler::applyIndentImpl(const IndentOperation& op, double E, double
     // 7. Compute bending stress (BEFORE deformation, like bend)
     bool doStress = op.stress && (thickness > 1e-12 || (isShellPart && (shellThk > 0 || !ownT.empty())));
     if (doStress) {
+        // ★두께 셸 번호에 *INITIAL_STRESS_SOLID 를 쓰지 않는다(2026-12-26 · squeeze D16 과 같은 규칙) — 대상이 두께 셸뿐이면 멈추고, 섞였으면 뛰고 한 줄로 말한다
+        size_t others = 0, tshells = 0;
+        for (const auto& [eid, elem] : baseMesh_.getElements())
+            if (elem.partId == op.targetPid && !removedElementIds_.count(eid)) ++(baseMesh_.thickShellIds.count(eid) ? tshells : others);
+        for (const auto& ae : addedElements_) if (ae.pid == op.targetPid) ++(ae.isTshell ? tshells : others);
+        for (const auto& ase : addedShellElements_) if (ase.pid == op.targetPid) ++others;
+        if (tshells > 0) {
+            if (others == 0) {
+                errorMessage_ = "indent 의 초기 응력은 솔리드 · 셸만 — PID " + std::to_string(op.targetPid) + " 은 두께 셸 " + std::to_string(tshells) + " 개뿐이다 — 두께 셸 번호에 "
+                                "*INITIAL_STRESS_SOLID 를 쓰지 않는다. 형상만 옮기려면 stress: false 로 준다. 출력 파일을 쓰지 않았습니다";
+                return false;
+            }
+            infoMessages.push_back("  [WARN] indent: PID " + std::to_string(op.targetPid) + " 에 두께 셸이 섞였다 — 솔리드 · 셸 " + std::to_string(others) + " 개에만 초기 응력을 쓰고 두께 셸 " +
+                                   std::to_string(tshells) + " 개는 뛰었다(절점은 모두 옮긴다)");
+        }
         double nMid = (nMin + nMax) * 0.5;  // neutral surface
         // 재질을 못 찾으면 멈춘다(2026-12-23 — 예전엔 말없이 응력 없는 덱을 냈다). 응력이 필요 없으면 stress: false
         std::map<int, MaterialData> mats;
@@ -10349,14 +10364,14 @@ bool ModelAssembler::applyIndentImpl(const IndentOperation& op, double E, double
 
         // Base model elements
         for (const auto& [eid, elem] : baseMesh_.getElements()) {
-            if (elem.partId == op.targetPid && removedElementIds_.count(eid) == 0) {
+            if (elem.partId == op.targetPid && removedElementIds_.count(eid) == 0 && !baseMesh_.thickShellIds.count(eid)) {
                 bool elemShell = (elem.type == ElementType::QUAD4);
                 computeIndentStress(eid, elem.nodeIds.data(), Element::NUM_NODES, elemShell);
             }
         }
         // Added solid elements
         for (const auto& ae : addedElements_) {
-            if (ae.pid == op.targetPid) {
+            if (ae.pid == op.targetPid && !ae.isTshell) {
                 computeIndentStress(ae.id, ae.nodeIds.data(), 8, false);
             }
         }
@@ -22951,6 +22966,26 @@ bool ModelAssembler::applyWrap(const WrapOperation& op, double E, double nu) {
         }
     }
 
+    // ★wrap 은 솔리드에만 초기 응력을 쓴다(2026-12-26 · squeeze D16 · bend 와 같은 규칙) — 대상에 솔리드가 하나도 없으면(셸 · 두께 셸뿐) 멈추고, 섞였으면 솔리드에만
+    //   쓰고 한 줄로 말한다(중심 · 층의 반지름은 전처럼 모든 요소로 잰다). 예전엔 셸 번호에 *INITIAL_STRESS_SOLID 를 썼다(rc 0)
+    const auto kindOf = [&](const LayerInfo& l, size_t ei) {   // 0 솔리드 · 1 셸 · 2 두께 셸
+        const int eid = l.elemIds[ei];
+        const AddedElement* ae = l.isAdded[ei] ? &addedElements_[l.addedIdx[ei]] : nullptr;
+        if ((ae ? ae->type : baseMesh_.getElements().at(eid).type) == ElementType::QUAD4) return 1;
+        return (ae ? ae->isTshell : baseMesh_.thickShellIds.count(eid) > 0) ? 2 : 0;
+    };
+    size_t count[3] = {0, 0, 0};
+    for (const auto& layer : layers)
+        for (size_t ei = 0; ei < layer.elemIds.size(); ++ei) ++count[kindOf(layer, ei)];
+    if (count[1] + count[2] > 0) {
+        const std::string skipped = "셸 " + std::to_string(count[1]) + " 개 · 두께 셸 " + std::to_string(count[2]) + " 개";
+        if (count[0] == 0) {
+            errorMessage_ = "wrap 은 솔리드만 — 대상에 솔리드 요소가 없다(" + skipped + ") — 셸 번호에 *INITIAL_STRESS_SOLID 를 쓰지 않는다. 출력 파일을 쓰지 않았습니다";
+            return false;
+        }
+        infoMessages.push_back("  [WARN] wrap: 대상에 솔리드와 셸이 섞였다 — 솔리드 " + std::to_string(count[0]) + " 개에만 초기 응력을 쓰고 " + skipped + "는 뛰었다");
+    }
+
     double cA = op.autoCenter ? (centerCount > 0 ? sumA / centerCount : 0.0) : op.centerA;
     double cB = op.autoCenter ? (centerCount > 0 ? sumB / centerCount : 0.0) : op.centerB;
 
@@ -22999,6 +23034,7 @@ bool ModelAssembler::applyWrap(const WrapOperation& op, double E, double nu) {
         double R = layer.avgRadius;
 
         for (size_t ei = 0; ei < layer.elemIds.size(); ++ei) {
+            if (kindOf(layer, ei) != 0) continue;   // 셸 · 두께 셸은 뛴다(위 관문)
             const int* nodeIds;
             int nNodes = 8;
             if (layer.isAdded[ei]) {
