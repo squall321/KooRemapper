@@ -1,6 +1,6 @@
 {
   "version": "2.0",
-  "lastUpdated": "2026-12-26T13:56:54+00:00",
+  "lastUpdated": "2026-12-26T16:09:05+00:00",
   "activeFeatures": [
     "next-binary-1227",
     "deferred-defects-1226",
@@ -28,8 +28,8 @@
         "notes": "docs/01-plan/features/next-binary-1227.context-notes.md"
       },
       "progress": {
-        "done": 10,
-        "left": 1
+        "done": 11,
+        "left": 3
       },
       "timestamps": {
         "started": "2026-12-26T10:33:07+00:00",
@@ -1432,7 +1432,7 @@
   },
   "history": [
     {
-      "timestamp": "2026-12-26T13:56:54+00:00",
+      "timestamp": "2026-12-26T16:09:05+00:00",
       "action": "synced",
       "from": "docs/01-plan/features",
       "features": 69
