@@ -1209,7 +1209,7 @@ async def compare_decks(
     고쳐서 다시 낼 때는 같은 원본으로 새 세션을 만들어 올린다(같은 세션에 올리면 이름에 `_1` 이 붙고 덱은 옛 파일을 쓴다).
 
     반환: a · b · verdict · summary · totals · replaced · parts · contacts · checks. 값은 덱 단위, 두 값은 [원본, 새 덱] 차례다.
-    주 덱을 하나로 못 정하거나 계보가 없으면 422 — 메시지에 후보나 적을 인자가 있다."""
+    주 덱을 하나로 못 정하거나 계보가 없으면 422 — 메시지에 후보(요소가 많은 차례)나 적을 인자가 있다."""
     b = {"session_id": session_id, **({"file_id": file_id} if file_id is not None else {})}
     body: dict = {"b": b, "limit": limit}
     if base_session_id is not None:

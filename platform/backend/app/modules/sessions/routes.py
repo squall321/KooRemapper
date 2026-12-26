@@ -881,9 +881,11 @@ async def _pick_deck(db, s, pick, what: str, *, taken: list[dict] | None = None,
     if len(top) > 1 and like:
         top = [f for f in top if f.filename in like] or top
     if len(top) != 1:
-        names = " · ".join(f"{f.id}({f.filename})" for f in top[:10])
+        size = lambda f: (f.meta or {}).get("elements") or 0
+        top = sorted(top, key=lambda f: (-size(f), f.id))                                     # 콘솔이 먼저 보이는 덱이 맨 앞이다
+        names = " · ".join(f"{f.id}({f.filename}{f', 요소 {size(f):,}개' if size(f) else ''})" for f in top[:10])
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY,
-                            f"{what}: 세션 {s.id} 의 주 덱을 하나로 정할 수 없습니다 — " + (f"file_id 를 적으십시오. 후보 {names}" if top else "올라온 덱이 없습니다."))
+                            f"{what}: 세션 {s.id} 의 주 덱을 하나로 정할 수 없습니다 — " + (f"file_id 를 적으십시오. 후보(요소가 많은 차례) {names}" if top else "올라온 덱이 없습니다."))
     return top[0], files
 
 
