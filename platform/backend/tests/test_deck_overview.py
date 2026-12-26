@@ -348,3 +348,31 @@ async def test_rest_overview_list_brief_and_thumbnail(db):
                 assert got.status_code == 200 and got.content[:8] == b"\x89PNG\r\n\x1a\n" and struct.unpack(">II", got.content[16:24]) == (480, 320)
     finally:
         await drop(me, other)
+
+
+@needs_bin
+async def test_a_thumbnail_is_asked_again_and_only_drawn_when_the_deck_changed(db, monkeypatch, tmp_path):
+    """브라우저가 하루 동안 묻지 않아, 인클루드를 올린 뒤에도 옛 그림이 보였다 — 이제 볼 때마다 묻고 그대로면 304 다."""
+    from app.runner import thumbnail
+    drawn = []
+    monkeypatch.setattr(thumbnail, "ensure", lambda mesh, summary: drawn.append(mesh) or png)
+    png = tmp_path / "t.png"
+    png.write_bytes(b"\x89PNG\r\n\x1a\n")
+    me = await make_user(db)
+    try:
+        async with client() as c:
+            sid = (await c.post("/api/v1/sessions", json={"name": "그림"}, headers=auth(me))).json()["data"]["id"]
+            await c.post(f"/api/v1/sessions/{sid}/files", files=[("files", ("a.k", deck()))], headers=auth(me))
+            fid = (await c.get(f"/api/v1/sessions/{sid}", headers=auth(me))).json()["data"]["files"][0]["id"]
+
+            async def look(tag=None):
+                return await c.get(f"/api/v1/sessions/{sid}/files/{fid}/thumbnail.png", headers=auth(me) | ({"If-None-Match": tag} if tag else {}))
+            first = await look()
+            assert first.status_code == 200 and first.headers["cache-control"] == "private, no-cache" and first.headers["etag"].endswith(f'-{thumbnail.VERSION}"')
+            same = await look(first.headers["etag"])
+            assert (same.status_code, same.content, same.headers["etag"], len(drawn)) == (304, b"", first.headers["etag"], 1)
+            await c.post(f"/api/v1/sessions/{sid}/files", files=[("files", ("more.k", b"*KEYWORD\n*END\n"))], headers=auth(me))
+            then = await look(first.headers["etag"])
+            assert then.status_code == 200 and then.headers["etag"] != first.headers["etag"] and len(drawn) == 2
+    finally:
+        await drop(me)

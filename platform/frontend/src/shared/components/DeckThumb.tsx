@@ -6,6 +6,22 @@ import { deckThumbnail } from '@/shared/api/endpoints'
 import { BlobImg } from './BlobImg'
 import { cn } from '@/shared/lib/cn'
 
+// 한 번에 둘까지만 받는다 — 처음 그리는 그림은 몇 초씩 걸리고 브라우저가 한 서버에 여는 연결은 여섯이라, 그림이 다 잡으면 누른 화면이 그동안 열리지 않는다
+const AT_ONCE = 2
+let taken = 0
+const line: (() => void)[] = []
+export async function inTurn<T>(signal: AbortSignal, get: () => Promise<T>): Promise<T> {
+  while (taken >= AT_ONCE) await new Promise<void>((go) => line.push(go))
+  taken++
+  try {
+    signal.throwIfAborted()                    // 기다리는 사이 화면을 떠났으면 받지 않고 다음 차례로
+    return await get()
+  } finally {
+    taken--
+    line.shift()?.()
+  }
+}
+
 export function DeckThumb({ sessionId, fileId, className, alt = '' }: { sessionId: string; fileId: number | null | undefined; className?: string; alt?: string }) {
   const box = useRef<HTMLSpanElement>(null)
   const [near, setNear] = useState(typeof IntersectionObserver === 'undefined')
@@ -16,8 +32,9 @@ export function DeckThumb({ sessionId, fileId, className, alt = '' }: { sessionI
     return () => io.disconnect()
   }, [near])
   const q = useQuery({
-    queryKey: ['deck-thumb', sessionId, fileId], queryFn: () => deckThumbnail(sessionId, fileId!),
-    enabled: near && !!fileId, staleTime: Infinity, gcTime: 30 * 60_000, retry: false,
+    // 열쇠가 세션으로 시작한다 — 파일을 올리거나 지우거나 작업이 끝나 세션을 다시 읽으면 그림도 다시 묻는다(그대로면 304)
+    queryKey: ['session', sessionId, 'thumb', fileId], queryFn: ({ signal }) => inTurn(signal, () => deckThumbnail(sessionId, fileId!, signal)),
+    enabled: near && !!fileId, staleTime: 30_000, gcTime: 30 * 60_000, retry: false,
   })
   return (
     <span ref={box} className={cn('relative grid shrink-0 place-items-center overflow-hidden rounded-lg border border-border bg-bg', className)}>

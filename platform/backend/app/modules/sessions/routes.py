@@ -5,13 +5,13 @@ import logging
 import re
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Query, Request, Response, UploadFile, status
 from fastapi.responses import FileResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
-from app.models import Session, User
+from app.models import Session, SessionFile, User
 from app.modules.ontology import services as onto_svc
 from app.modules.auto import services as auto_svc
 from app.modules.sessions import deck_compare, deck_overview
@@ -735,20 +735,24 @@ async def deck_overview_of_file(
                **await asyncio.to_thread(deck_overview.overview, f.meta, missing=lost, cards=cards, whole=whole)})
 
 
-async def _surface(db, user, session_id: str, file_id: int, mode: str, pids: str | None) -> tuple["surfmesh.SurfMesh", list[int] | None]:
-    """보이는 파일의 표면을 캐시에서 꺼내거나 만든다 — 세션의 올린 파일 지문 묶음이 열쇠에 든다(인클루드가 바뀌면 다시 잰다)."""
+async def _surface_of(db, user, session_id: str, file_id: int) -> tuple[SessionFile, str, str]:
+    """보이는 파일과 그 표면의 열쇠 조각 둘(덱의 지문 · 세션의 올린 파일 지문 묶음 — 인클루드가 바뀌면 다시 잰다)."""
     f = await svc.get_viewable_file(db, user, session_id, file_id)
     if f is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "파일을 찾을 수 없습니다.")
-    pl = _pid_list(pids)
     files = await svc.list_files(db, session_id)
-    sig = surfmesh.session_signature([(x.filename, x.sha256) for x in files if x.kind == "input" or x.id == f.id])
+    return f, f.sha256 or f"file:{f.id}", surfmesh.session_signature([(x.filename, x.sha256) for x in files if x.kind == "input" or x.id == f.id])
+
+
+async def _surface(db, user, session_id: str, file_id: int, mode: str, pids: str | None) -> tuple["surfmesh.SurfMesh", list[int] | None]:
+    """보이는 파일의 표면을 캐시에서 꺼내거나 만든다."""
+    f, sha, sig = await _surface_of(db, user, session_id, file_id)
+    pl = _pid_list(pids)
     # 읽기는 끝났다 — 표면을 만드는 바이너리(캐시가 없으면 최대 surface_mesh_timeout_s)가 도는 동안 트랜잭션을 열어 두지 않는다(바뀐 것
     # 목록의 울타리가 그 시작에 멈춘다 · changes/services.py 머리글). 읽은 객체는 만료되지 않는다(expire_on_commit=False).
     await db.commit()
     try:
-        sm = await surfmesh.get_surface(storage.abs_path(f.rel_path), file_sha=f.sha256 or f"file:{f.id}", session_sig=sig,
-                                        mode=mode, pids=pl)
+        sm = await surfmesh.get_surface(storage.abs_path(f.rel_path), file_sha=sha, session_sig=sig, mode=mode, pids=pl)
     except surfmesh.SurfMeshError as e:
         raise HTTPException(e.status, e.message)
     return sm, pl
@@ -795,19 +799,26 @@ _THUMBS = asyncio.Semaphore(1)       # 표면을 동시에 둘까지 만드는 �
 async def deck_thumbnail(
     session_id: str,
     file_id: int,
+    if_none_match: str | None = Header(None),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
     """덱의 작은 그림(PNG 480 × 320 · 배경이 비친다) — 3D 뷰어의 겉면과 같은 표면 · 같은 파트 색. 덱이 같으면 한 번만 그린다. 그릴 면이 없거나 덱이 너무 크면
-    까닭과 함께 4xx 다."""
+    까닭과 함께 4xx 다. 브라우저는 볼 때마다 묻고(ETag), 덱도 올린 파일도 그대로면 그리지 않고 304 다 — 하루 동안 묻지 않던 때는 인클루드를 올리거나 같은
+    이름의 산출을 다시 낸 뒤에도 옛 그림이 보였다."""
+    _, sha, sig = await _surface_of(db, user, session_id, file_id)
+    tag = f'"{surfmesh.cache_key(sha, sig, "outer", None, settings.surface_mesh_outer_max_triangles)}-{thumbnail.VERSION}"'
+    kept = {"Cache-Control": "private, no-cache", "ETag": tag}
     await db.commit()          # 차례를 기다리는 동안 DB 연결을 붙잡지 않는다(카드 스물넷이 한꺼번에 부른다)
+    if if_none_match and tag in if_none_match:
+        return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=kept)
     async with _THUMBS:
         sm, _ = await _surface(db, user, session_id, file_id, "outer", None)
         try:
             path = await asyncio.to_thread(thumbnail.ensure, sm.bin_path, sm.summary)
         except (ImportError, ValueError) as e:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, f"작은 그림을 그리지 못했습니다 — {e}")
-    return FileResponse(path, media_type="image/png", headers={"Cache-Control": "private, max-age=86400"})
+    return FileResponse(path, media_type="image/png", headers=kept)
 
 
 async def _deck_and_sig(db, user, ref) -> tuple:
