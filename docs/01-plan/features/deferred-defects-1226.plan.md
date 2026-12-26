@@ -21,26 +21,30 @@
 
 ### 재질 · 섹션
 
-- [ ] `squeeze` · `bend` · `indent` 가 음수 PR 을 받는다. `prestress` · `replace` 는 거절한다 — 재질 읽기를 `mergemat::elasticCard` 한 곳으로 — PR −0.3 인 덱을 다섯 op 에 넣어 종료 코드를 견준다.
-- [ ] `*MAT_027` 에 곡선을 주면 A · B 로 셈한 E 를 그대로 쓴다. 카드에서는 곡선이 이긴다(Vol_II) — `include/parser/MaterialElastic*` — 곡선이 있는 027 덱의 E 를 `modelmeta` 로 본다.
-- [ ] PR 이 `&변수` 면 0 으로 읽는다 — 같은 자리 — `*PARAMETER` 로 PR 을 준 덱.
-- [ ] restack 의 쌓인 옵션 섹션 검사가 첫 묶음만 본다 — `ModelAssembler.cpp` 의 restack 앞 검사 — 한 `*SECTION_SOLID` 아래 둘을 쌓고 둘째를 쓰는 파트.
-- [ ] `contact` 의 `detect` 가 맞닿은 면의 둘레에 있는 옆면까지 접촉 면으로 센다. 위아래로 쌓은 두 파트에서 맞닿은 면은 둘인데 여덟이 든다(접촉은 맞게 생긴다) — `src/commands/contact_helpers.cpp` 의 `ct_narrowPhaseCheck` — 정육면체 둘을 쌓아 세그먼트를 센다.
-- [ ] `refine` 의 이웃 검사가 주 덱의 폭을 물려받는 인클루드를 건너뛸 수 있다(읽음) — LONG 덱의 이웃 파트를 머리 줄 없는 인클루드에 두고 `refine`.
-- [ ] `damping_apply_to_all_parts` 가 `*PART +` 처럼 부호를 띄어 적은 덱에서 제목을 번호로 읽을 수 있다(읽음) — `ModelAssembler.cpp` 의 `md_enumerateAllPids`.
+- [x] `squeeze` · `bend` · `indent` 가 음수 PR 을 받는다. `prestress` · `replace` 는 거절한다 — 재질 읽기를 `mergemat::elasticCard` 한 곳으로 — PR −0.3 인 덱을 다섯 op 에 넣어 종료 코드를 견준다.
+  (12-26 고침 — `6f696d53`. 다섯 op 이 같은 범위 0 <= nu < 0.5 를 쓰고 같은 글로 거절한다)
+- [x] `*MAT_027` 에 곡선을 주면 A · B 로 셈한 E 를 그대로 쓴다. 카드에서는 곡선이 이긴다(Vol_II) — `include/parser/MaterialElastic*` — 곡선이 있는 027 덱의 E 를 `modelmeta` 로 본다.
+  (12-26 고침 — `b5486594`. 곡선이 있으면 E 를 모르는 것으로 두고 말한다. 곡선에서 E 를 뽑지는 않는다)
+- [x] PR 이 `&변수` 면 0 으로 읽는다 — 같은 자리 — `*PARAMETER` 로 PR 을 준 덱. (12-26 고침 — `b5486594`. `*PARAMETER` 의 값으로 풀고, 풀지 못하면 이름을 말하며 멈춘다)
+- [x] restack 의 쌓인 옵션 섹션 검사가 첫 묶음만 본다 — `ModelAssembler.cpp` 의 restack 앞 검사 — 한 `*SECTION_SOLID` 아래 둘을 쌓고 둘째를 쓰는 파트. (12-26 고침 — `fc7394ee`. 쌓인 벌을 끝까지 본다)
+- [x] `contact` 의 `detect` 가 맞닿은 면의 둘레에 있는 옆면까지 접촉 면으로 센다. 위아래로 쌓은 두 파트에서 맞닿은 면은 둘인데 여덟이 든다(접촉은 맞게 생긴다) — `src/commands/contact_helpers.cpp` 의 `ct_narrowPhaseCheck` — 정육면체 둘을 쌓아 세그먼트를 센다.
+  (12-26 고침 — `a2032c1f`. 둘레에서 이어지는 옆면을 뺀다. 큰 판 위 작은 블록에서 맞은쪽 면이 한 줄 더 드는 것은 그대로다)
+- [x] `refine` 의 이웃 검사가 주 덱의 폭을 물려받는 인클루드를 건너뛸 수 있다(읽음) — LONG 덱의 이웃 파트를 머리 줄 없는 인클루드에 두고 `refine`. (12-26 고침 — `0d16b72c`. 주 덱의 폭을 물려받아 읽는다)
+- [x] `damping_apply_to_all_parts` 가 `*PART +` 처럼 부호를 띄어 적은 덱에서 제목을 번호로 읽을 수 있다(읽음) — `ModelAssembler.cpp` 의 `md_enumerateAllPids`. (12-26 고침 — `bee71df2`. 파트를 공용 읽기로 센다)
 
 ### 지운 것을 가리키는 카드
 
 - [ ] 지운 파트를 `40.0` 으로 적은 칸이 카드 여덟에서 남는다(`*SET_PART_LIST` · `_GENERATE` · `*SET_NODE_GENERAL` 의 PART 줄 · `*CONTACT` · `*INITIAL_VELOCITY_GENERATION` · `*BOUNDARY_PRESCRIBED_MOTION_RIGID` ·
   `*DATABASE_HISTORY_PART` · `*CONSTRAINED_RIGID_BODIES`) — `ModelAssembler.cpp` 의 `rsIntField`(여러 op 이 쓴다) — 그 카드마다 `40.0` 을 적고 파트 40 을 바꾸는 `place_fragment`. 옮길지 멈출지는 3 절.
-- [ ] 밖의 `*MAT_ADD_EROSION` 하나에 재질 둘을 쌓은 덱은 블록째 지워 둘째 재질의 줄도 사라지고 첫 재질만 말한다. 매뉴얼(Vol_II 2-80)은 MID 하나까지다 — `processPlacedReferences`.
-- [ ] `fillet` 이 원 파트를 번호로 적은 `*CONTACT_ENTITY` · `_SPG` 에 새 파트가 들지 않는 것을 말하지 않는다 — `filletPidRefs`.
+- [x] 밖의 `*MAT_ADD_EROSION` 하나에 재질 둘을 쌓은 덱은 블록째 지워 둘째 재질의 줄도 사라지고 첫 재질만 말한다. 매뉴얼(Vol_II 2-80)은 MID 하나까지다 — `processPlacedReferences`.
+  (12-26 고침 — `652885d3`. 함께 지워지는 재질을 말하고 멈춘다. 다섯 줄 아래로 쌓은 꼴은 Card 3 과 가를 수 없어 그대로다)
+- [x] `fillet` 이 원 파트를 번호로 적은 `*CONTACT_ENTITY` · `_SPG` 에 새 파트가 들지 않는 것을 말하지 않는다 — `filletPidRefs`. (12-26 고침 — `b95c6256`. 두 카드와 쌓인 카드의 둘째 줄도 말한다)
 
 ### 내보내기(OpenRadioss · Abaqus · ANSYS)
 
-- [ ] 묶는 접촉의 종속 절점도 starter 가 강체 벽에서 뺀다(읽음) — 같은 파일의 `wallNodes` — 묶은 판 둘과 벽 하나.
-- [ ] 세트 번호 칸에 글자가 있으면 그 칸을 말없이 버리고, 절점 일부만 없는 세트를 말하지 않는다 — `src/export/ExportSets*`.
-- [ ] `*ELEMENT_SHELL_COMPOSITE_SHL4_TO_SHL8` 을 읽지 않는다 — `src/parser` 의 요소 옵션 표.
+- [x] 묶는 접촉의 종속 절점도 starter 가 강체 벽에서 뺀다(읽음) — 같은 파일의 `wallNodes` — 묶은 판 둘과 벽 하나. (12-26 고침 — `6d16afb5`. starter 와 엔진으로 재어 맞음을 확인했고, 벽을 `approx` 로 말한다. 카드는 그대로 낸다)
+- [x] 세트 번호 칸에 글자가 있으면 그 칸을 말없이 버리고, 절점 일부만 없는 세트를 말하지 않는다 — `src/export/ExportSets*`. (12-26 고침 — `265e3e0d`. 글이 든 세트와 거기 건 카드를 빼고 말한다. 없는 절점의 수도 말한다)
+- [x] `*ELEMENT_SHELL_COMPOSITE_SHL4_TO_SHL8` 을 읽지 않는다 — `src/parser` 의 요소 옵션 표. (12-26 고침 — `b44da200`. 읽게 넓히지는 않았다. `elform` 이 그 파트를 건너뛰고 까닭을 말한다 — 매뉴얼이 이 짝을 허락한다고 말하지 않는다)
 - [ ] 허니컴 재질의 E 는 다 눌린 뒤의 값이다(말은 한다). 누르기 전 값을 쓸지는 3 절.
 
 ### 설정과 읽기
@@ -51,18 +55,21 @@
   `squeeze_assemble` · `src/mapper/SegmentFlip.cpp` · `src/parser/GridCardWalk.cpp` — 표준 덱 + LONG 인클루드와 LONG 덱 + 표준 인클루드의 산출을 한 폭으로 적은 덱과 견준다(`test_modelmeta_includes.py` 의 G 절이 틀이다).
   `modelmeta` · `decktables` · `surfmesh` · `surfview` · `stackdiagram` 은 이 판에서 고쳤고, `implicit` · `relax` · `stabilize` 는 맞으며, `export_solver` · `meshtables` 는 까닭을 말하고 거절한다. (12-26 고침 — `5696628f`. `dr_curves`(explicit · implicit · modal) · `tetremesh` · `meshfix` · `rebind` · `GridCardWalk` 를 고쳤다. `strip` · `SegmentFlip` · `CarryoverApply` 는 맞았다)
 - [x] 섹션이 없는 20 절점 육면체의 `second_order` 가 거짓이다 — `modelmeta.cpp`. (12-26 고침 — `e0130956`)
-- [ ] `*DEFINE_TABLE_COMPACT` 의 곡선 번호를 번호 셈에 넣지 않는다 — `src/parser/MaterialIds.cpp` 의 곡선 훑기.
-- [ ] `_ID` 카드에 ID 줄 하나와 카드 여럿을 적은 덱에서 번호가 값 없는 `&변수` 인 카드를 제목으로 보고 뺀다 — `src/export/DeckParameters.cpp` 의 `idLinesOf` — LS-DYNA 도 멈출 덱이라 급하지 않다.
-- [ ] 단독 `cnrb2spring` 이 새 세트 번호를 첫 카드만 보고 정하는지 확인한다(읽음) — `src/commands/cnrb2spring.cpp`.
-- [ ] 인클루드 안의 접촉은 `skip_existing` · `subtract_existing` 이 보지 않는다(설명서에 적었다) — `src/commands/contact_helpers.cpp`.
+- [x] `*DEFINE_TABLE_COMPACT` 의 곡선 번호를 번호 셈에 넣지 않는다 — `src/parser/MaterialIds.cpp` 의 곡선 훑기. (12-26 고침 — `23b32696`. 매뉴얼에 번호 규칙이 없어 겹칠 수 있다고 말한다)
+- [x] `_ID` 카드에 ID 줄 하나와 카드 여럿을 적은 덱에서 번호가 값 없는 `&변수` 인 카드를 제목으로 보고 뺀다 — `src/export/DeckParameters.cpp` 의 `idLinesOf` — LS-DYNA 도 멈출 덱이라 급하지 않다.
+  (12-26 고침 — `ec08dd26`. ID 줄이 하나뿐인 블록으로 다시 읽는다. 카드가 셋이면 가를 수 없어 매뉴얼 꼴로 읽는다)
+- [x] 단독 `cnrb2spring` 이 새 세트 번호를 첫 카드만 보고 정하는지 확인한다(읽음) — `src/commands/cnrb2spring.cpp`.
+  (12-26 고침 — `40f3e2f3`. 번호는 첫 카드만 보고 정하지 않았다. 대신 빈 제목 · `+` · LONG=Y 인클루드의 번호를 놓치던 것과, 지운 세트를 가리키는 카드 열두 꼴이 rc 0 이던 것을 고쳤다)
+- [x] 인클루드 안의 접촉은 `skip_existing` · `subtract_existing` 이 보지 않는다(설명서에 적었다) — `src/commands/contact_helpers.cpp`. (12-26 고침 — `8893e988`. 단독과 `assemble` 모두 인클루드까지 본다)
 
 ### 짜임
 
-- [ ] `restack` 대상의 `*PART` 가 인클루드에만 있으면 산출을 쓴 뒤 까닭이 흐린 rc 1 로 끝난다 — restack 의 파트 찾기 — 까닭을 앞에서 말하고 쓰지 않는다.
-- [ ] 권취 배터리의 `merge_cc` 가 쓰이지 않는 재질 카드를 적는다(말은 한다).
+- [x] `restack` 대상의 `*PART` 가 인클루드에만 있으면 산출을 쓴 뒤 까닭이 흐린 rc 1 로 끝난다 — restack 의 파트 찾기 — 까닭을 앞에서 말하고 쓰지 않는다. (12-26 고침 — `ecd27deb`. 쓰기 전에 파일 이름을 말하고 멈춘다)
+- [x] 권취 배터리의 `merge_cc` 가 쓰이지 않는 재질 카드를 적는다(말은 한다). (12-26 고침 — `b83f3eb4`. 그 카드를 적지 않는다)
 - [x] MCP `compare_decks` 는 `file_id` 없이 부르면 두 세션에 입력 덱이 여럿일 때 후보만 주고 멈춘다. 주 덱을 고르는 규칙을 콘솔과 맞춘다 — `platform/backend/app/modules/sessions/deck_compare.py`. (12-26 고침 — `4454f75f`. 고르는 규칙은 그대로 「하나일 때만」 이고, 후보를 요소가 많은 차례로 수와 함께 준다 — 다음 부름에서 `file_id` 를 바로 고를 수 있다)
 - [x] 판 두께 방향을 모르는 리포트의 방향 낱말은 Z 로 짐작하고 말하지 않는다(읽음) — `app/reports/headline.py`. (12-26 고침 — `7be432e7`. 짐작은 캠페인 요약에만 있었고 이제 그렇게 말한다. 단건 리포트는 짐작하지 않고 덱의 축을 늘 옆에 적는다)
-- [ ] `matswap` 이 쉼표로 적은 `*PART` 카드를 고정 칸으로 다시 적는다(값은 같다) — `src/commands/matswap.cpp` 의 `msw_updatePartLine`.
+- [x] `matswap` 이 쉼표로 적은 `*PART` 카드를 고정 칸으로 다시 적는다(값은 같다) — `src/commands/matswap.cpp` 의 `msw_updatePartLine`.
+  (12-26 고침 — `d00145a1`. 바꾸는 토막만 갈아 쓴다. `cclip` · `ale` · `matdb` 의 같은 자리 셋은 값이 같아 남겼다)
 - [ ] 저장소의 옛 시험 산출 덱 13 개는 카드가 어긋나 있고, 기록해 둔 옛 산출 28 개에는 부피가 음수인 요소가 있다. 다시 낼지 지울지 정한다.
 
 ## 2. 실제 솔버로 재야 하는 것
