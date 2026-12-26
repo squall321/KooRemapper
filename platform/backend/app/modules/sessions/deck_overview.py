@@ -17,7 +17,8 @@ G = 9.80665
 SAFETY = 0.9               # TSSFAC 의 기본값
 OUTLIER = 3.0              # 몇 파트만 풀어 이 배 넘게 빨라지면 말한다
 LIGHT = 0.01               # 질량의 합이 제품의 이만큼이 안 되는 파트들은 「가벼운 묶음」 으로 본다
-BULK = 3.0                 # 남은 파트를 다 합친 것보다 이 배 넘게 무거우면 제품이 아니라 바닥판 따위로 보고 제품의 질량 · 크기에서 뺀다
+BULK = 3.0                 # 남은 파트를 다 합친 것보다 이 배 넘게 무겁고
+BULK_FACE = 1.5            # 강체이거나, 상자의 넓은 면이 남은 파트의 이 배를 넘으면 제품이 아니라 바닥판 따위로 보고 제품의 질량 · 크기에서 뺀다
 PLOTS = 20                 # *DATABASE_BINARY_D3PLOT 이 없으면 LS-DYNA 가 종료 시간의 20분의 1마다 쓴다(Vol_I 16-32)
 FEW_FRAMES = 10            # 이보다 적은 d3plot 은 충격의 봉우리를 놓치기 쉽다
 MANY_FRAMES = 1000
@@ -89,16 +90,22 @@ def _direction(v: list[float]) -> str:
     return label_of((v[0] / size, v[1] / size, v[2] / size))[0]
 
 
-def _bulk(parts: dict) -> set[int]:
-    """제품에 견줘 지나치게 무거운 파트(바닥판 따위) — 둘은 남긴다. 이것까지 합치면 휴대폰의 부품이 모두 「1% 도 안 되는 가벼운 파트」 가 된다."""
-    rows = sorted(((p["mass"], i) for i, p in parts.items() if p["mass"]), reverse=True)
-    left, out = sum(m for m, _ in rows), set()
-    for m, i in rows[:-2]:
-        left -= m
-        if m <= BULK * left:
-            break
-        out.add(i)
-    return out
+def _face(box) -> float:
+    """상자의 가장 넓은 면."""
+    a, b = sorted(q - p for p, q in zip(*box))[1:]
+    return a * b
+
+
+def _bulk(d: Deck) -> set[int]:
+    """제품이 아닌 무거운 파트(바닥판 · 지그) — 파트 둘은 남긴다. 이것까지 합치면 휴대폰의 부품이 모두 「1% 도 안 되는 가벼운 파트」 가 된다. 무겁기만 한 파트(제품과
+    크기가 같은 하우징)는 제품이다. 바닥이 여러 장일 수 있어 무거운 차례로 몇 개를 함께 본다."""
+    rows = sorted(((p["mass"], i) for i, p in d.parts.items() if p["mass"]), reverse=True)
+    for n in range(min(len(rows) - 2, 8), 0, -1):
+        out, rest = {i for _, i in rows[:n]}, d.box({i for _, i in rows[n:]})
+        apart = lambda p: bool(RIGID.search(p["material"] or "") or rest and p["bbox"] and _face(p["bbox"]) > BULK_FACE * _face(rest))
+        if rows[n - 1][0] > BULK * sum(m for m, _ in rows[n:]) and all(apart(d.parts[i]) for i in out):
+            return out
+    return set()
 
 
 def _count(meta) -> tuple[dict, bool]:
@@ -139,7 +146,7 @@ def overview(meta: dict | None, *, missing: list[str] | None = None, cards: dict
             f"이 파트의 밀도는 {u} 크기이고 나머지는 {unit} 크기입니다. 단위를 잘못 적으면 질량이 1,000배씩 어긋납니다.", ids, "matswap")
 
     # ── 사실
-    bulk = _bulk(parts)
+    bulk = _bulk(d)
     box = d.box(set(parts) - bulk)
     size = [q - p for p, q in zip(*box)] if box else None
     mass, unknown = d.mass()
@@ -245,10 +252,11 @@ def overview(meta: dict | None, *, missing: list[str] | None = None, cards: dict
                       ("덱이 부르는 파일이 빠져 있어 알 수 없습니다" if missing else "카드를 다 세지 못해 알 수 없습니다")})
 
     steps_only = val("endcyc")
-    terminated = True if end else has("*CONTROL_TERMINATION") if end is None else None if steps_only else False
+    garbled = next((t for u in setting["unread"] if (t := str(u).partition("*CONTROL_TERMINATION ENDTIM ")[2]) and "&" not in t), None)      # &변수 는 읽지 못해도 값이 있는 것이다
+    terminated = True if end else None if garbled else has("*CONTROL_TERMINATION") if end is None else None if steps_only else False
     check("end", terminated, f"종료 시간 {seconds_text(setting['end_s']) if setting['end_s'] else end or '있음'}" + (f", 약 {time_step['cycles']:,.0f}단계" if time_step and time_step["cycles"] else ""),
           "종료 시간(*CONTROL_TERMINATION)이 없습니다" if end is None else "종료 시간이 0 입니다", "explicit",
-          f"종료 시간이 0 이고 종료 단계(ENDCYC)만 {steps_only:,.0f} 입니다. LS-DYNA 매뉴얼은 종료 시간을 꼭 적으라고 합니다" if steps_only and end == 0 else None)
+          f"종료 시간 칸의 글({garbled})을 수로 읽지 못했습니다. 칸의 자리와 너비를 확인하십시오" if garbled else f"종료 시간이 0 이고 종료 단계(ENDCYC)만 {steps_only:,.0f} 입니다. LS-DYNA 매뉴얼은 종료 시간을 꼭 적으라고 합니다" if steps_only and end == 0 else None)
     # 속도 카드가 있어도 값이 모두 0 이면 움직이지 않는다 — 값을 읽지 못한 칸(&변수)이 있거나 값을 재지 않은 옛 측정이면 카드로만 본다
     still = run is not None and not any(SPEED.match(str(u).split(" ")[0]) for u in setting["unread"])
     moving = True if speed or (run or {}).get("spin") or any(MOTION.match(k) and not (still and SPEED.match(k)) for k in cards) else False if whole else None

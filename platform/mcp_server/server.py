@@ -525,7 +525,7 @@ DeckOverviewOut = _shape("DeckOverviewOut", {
     "purpose": "무엇을 푸는 덱인지 한 문장 — 읽지 못한 설정이 있으면 그것도 말한다.",
     "unit": "단위계 어림 {density, system, mixed(단위가 다른 재질이 섞였나)} — 밀도의 크기로 짐작한 것이고, 모르면 null.",
     "facts": "{parts, elements, nodes, elements_by_type, materials, contacts, ties, mass(덱 단위), mass_g, mass_unknown(질량을 못 잰 파트 수), "
-             "bulk(남은 파트를 다 합친 것의 3배가 넘게 무거운 바닥판 따위 [{pid, title, mass, grams}]), core_mass · core_mass_g(bulk 를 뺀 제품의 질량), size(제품의 크기 — 덱 단위 xyz), size_mm}.",
+             "bulk(남은 파트를 다 합친 것의 3배가 넘게 무겁고 강체이거나 제품보다 훨씬 넓은 바닥판 따위 [{pid, title, mass, grams}]), core_mass · core_mass_g(bulk 를 뺀 제품의 질량), size(제품의 크기 — 덱 단위 xyz), size_mm}.",
     "mass_parts": "bulk 를 뺀 파트 가운데 질량이 큰 여덟까지 [{pid, title, mass, grams, share(제품에서의 몫 0~1)}].",
     "materials": "재질 종류 [{material, parts, mass, share}].",
     "time_step": "시간 간격 어림(가장 작은 요소의 길이 ÷ 음속 × 0.9) {dt(덱 단위), seconds, natural(질량을 더하기 전 값), scaled(질량을 더해 키우는 덱인가), "

@@ -99,7 +99,7 @@ export interface DeckOverview {
   facts: {
     parts: number; elements: number | null; nodes: number | null; elements_by_type: Record<string, number>; materials: number
     contacts: number | null; ties: number | null; mass: number | null; mass_g: number | null; mass_unknown: number
-    // size · core_mass — bulk(남은 파트를 다 합친 것의 3배가 넘는 바닥판 따위)를 뺀 제품의 크기와 질량
+    // size · core_mass — bulk(남은 파트를 다 합친 것의 3배가 넘게 무겁고 강체이거나 제품보다 훨씬 넓은 바닥판 따위)를 뺀 제품의 크기와 질량
     size: number[] | null; size_mm: number[] | null; core_mass: number | null; core_mass_g: number | null
     bulk: { pid: number; title: string; mass: number; grams: number | null }[]
   } | null

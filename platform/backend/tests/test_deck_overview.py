@@ -115,6 +115,13 @@ async def test_the_values_on_the_cards_decide_not_just_their_presence():
     assert state(modal)["motion"] == "ok" and modal["purpose"] == "고유진동을 구하는 덱입니다."
 
 
+async def test_an_end_time_that_is_not_a_number_is_not_an_end_time():
+    """열한 글자로 적어 칸에서 잘린 종료 시간을 「있음」 이라 했다 — &변수 는 값이 있는 것이다."""
+    at = lambda text: overview(meta(part(1, "a"), part(2, "b"), run=RUN | {"endtim": None, "unread": [f"*CONTROL_TERMINATION ENDTIM {text}"]}))
+    assert state(at("2.0e-"))["end"] == "unknown" and "(2.0e-)" in said(at("2.0e-"))["end"]
+    assert state(at("&tend"))["end"] == "ok"
+
+
 async def test_what_was_not_read_is_unknown_not_absent():
     two = (part(1, "a"), part(2, "b"))
     none = {"endtim": None, "velocity": None, "spin": False, "unread": []}
@@ -142,7 +149,14 @@ async def test_the_floor_is_not_part_of_the_product():
     assert {p["pid"] for p in onto["mass_parts"][:4]} == {1, 2, 3, 4} and sum(p["share"] for p in onto["mass_parts"]) <= 1
     assert "90번 FLOOR 14.0 kg 빼고 200 g" in onto["headline"] and "제품의" in next(r for r in onto["findings"] if r["code"] == "small_element")["detail"]
     # 무거운 부품 하나가 제품의 절반인 것은 바닥이 아니다
-    assert overview(meta(part(1, "housing", ALU, 1.0, 6e-5), *phone[1:]))["facts"]["bulk"] == []
+    bulk = lambda *p: [b["pid"] for b in overview(meta(*p))["facts"]["bulk"]]
+    assert bulk(part(1, "housing", ALU, 1.0, 6e-5), *phone[1:]) == []
+    # 나머지의 몇 배나 무거워도 제품과 크기가 같은 하우징은 제품이다 — 바닥만 뺀다(12-26 — 하우징까지 빼 질량이 여섯에 하나로 보였다)
+    body, glass, cell = part(2, "BODY", ALU, 1.0, 1.7e-4), part(1, "GLASS", GLASS, 1.0, 2.6e-5), part(3, "BATTERY", ALU, 1.0, 7.6e-6, box=((20, 10, 1), (60, 40, 4)))
+    assert bulk(body, glass, cell, floor) == [90] and bulk(body, glass, cell) == []
+    # 바닥이 두 장이어도, 작아도 강체인 충돌체도 뺀다
+    assert bulk(*phone, floor, part(91, "MARBLE", STEEL, 5.0, 0.006, box=((-250, -250, -40), (250, 250, -20)))) == [90, 91]
+    assert bulk(glass, cell, part(8, "BALL", STEEL, 1.0, 1.3e-4, keyword="*MAT_RIGID", box=((40, 20, 5), (70, 50, 35)))) == [8]
 
 
 async def test_one_part_that_sets_the_time_step_is_called_out():
