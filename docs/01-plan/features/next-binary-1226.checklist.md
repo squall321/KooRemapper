@@ -9,7 +9,7 @@
 - [x] codex 가지 — `codex-carryover-1226.checklist.md`
 - [x] 리더와 메타(read)
 - [x] 요소와 섹션(elem) — 합친 코드로 전체 회귀 394 개 통과
-- [ ] 내보내기와 조각(expo)
+- [x] 내보내기와 조각(expo) — 합친 코드로 전체 회귀 395 개(하나는 위 `database` 의 어긋남이라 고친 뒤 다시 쟀다)
 - [ ] 새로 찾은 것 — 요소 · 리더 · 메타
 - [ ] 새로 찾은 것 — op · 배터리 · 설정 읽기
 
@@ -20,6 +20,6 @@
 - [ ] 카탈로그 op 의 산출을 게시 판과 대조
 - [ ] 실물 덱 말뭉치(`info` · `--strict` · `modelmeta`)를 게시 판과 대조
 - [ ] 적대적 검토와 그 고침
-- [ ] 98 줄의 결과를 계획에 적고 분석 문서를 쓴다
+- [x] 98 줄의 결과를 계획에 적고 분석 문서를 쓴다 — `docs/03-analysis/deferred-defects-1224.analysis.md`
 - [ ] bkit 기록 맞추기(`tools/bkit/sync_status.py`)
 - [ ] 게시할지 사용자에게 묻는다
