@@ -1976,7 +1976,7 @@
           "type": "integer",
           "required": true,
           "default": null,
-          "desc": "대상 파트 ID (메시에 반드시 존재해야 함). 1 이상의 양수. A PID not in the deck exits 1 and writes nothing (since 2026-12-22 — before, a warning and the part was skipped with exit 0)."
+          "desc": "대상 파트 ID (메시에 반드시 존재해야 함). 1 이상의 양수. A PID not in the deck exits 1 and writes nothing (since 2026-12-22 — before, a warning and the part was skipped with exit 0). The same PID in two entries that both give strain values, or both give swelling, exits 1 and writes nothing (since 2026-12-26 — before, only the last entry was used without a word)."
         },
         {
           "path": "parts[].eps_x",
@@ -5227,7 +5227,7 @@
           "type": "string",
           "required": false,
           "default": "null",
-          "desc": "파트 제목 와일드카드 패턴 (예: 'Lower*', '*FRONT*'). 옵션이 붙은 *PART 의 제목도 본다(층 파트는 빼고 말한다). target_pid 또는 target_name 중 하나 필수."
+          "desc": "파트 제목 와일드카드 패턴 (예: 'Lower*', '*FRONT*'). 옵션이 붙은 *PART 의 제목도 본다(층 파트는 빼고 말한다). target_pid 또는 target_name 중 하나 필수. When the pattern matches parts of the main deck and parts that sit in an include file, the include parts are not wrapped and a [WARN] lists them (since 2026-12-26); flatten_includes: true selects them all."
         },
         {
           "path": "targets[].exclude_name",
@@ -7237,7 +7237,7 @@
           "type": "number",
           "required": false,
           "default": null,
-          "desc": "Post-DR analysis endtime (optional); if specified and >0, modifies *CONTROL_TERMINATION to continue transient analysis after DR phase"
+          "desc": "Post-DR analysis endtime (optional); if specified and >0, modifies *CONTROL_TERMINATION to continue transient analysis after DR phase. If the deck has no *CONTROL_TERMINATION one is added and reported (since 2026-12-26 — before, the value was dropped without a word); a card in an include file is left alone with a [WARN]."
         },
         {
           "path": "nrcyck",
@@ -7672,7 +7672,7 @@
           "type": "number",
           "required": false,
           "default": null,
-          "desc": "Analysis end time (used as base for DT0/DTMAX/DTMIN scaling). If omitted, 0 or negative (0 and negative print a [WARN]), reads from *CONTROL_TERMINATION; if that ENDTIM is 0 (DR mode) or the card is missing, warns and uses 1.0"
+          "desc": "Analysis end time (used as base for DT0/DTMAX/DTMIN scaling). If omitted, 0 or negative (0 and negative print a [WARN]), reads from *CONTROL_TERMINATION; if that ENDTIM is 0 (DR mode) or the card is missing, warns and uses 1.0. A given endtime is written to *CONTROL_TERMINATION; if the deck has no such card one is added and reported (since 2026-12-26 — before, the value was dropped without a word). A card that sits in an include file is left alone and a [WARN] names the file."
         },
         {
           "path": "dctol",
@@ -11494,7 +11494,7 @@
           "type": "number",
           "required": false,
           "default": "0.1",
-          "desc": "(control) Hourglass coefficient (*CONTROL_HOURGLASS qh field)."
+          "desc": "(control) Hourglass coefficient (*CONTROL_HOURGLASS qh field). Used only with ihq > 0; without it a [WARN] says the value was not used (since 2026-12-26)."
         },
         {
           "path": "operations[].q1",
@@ -11515,7 +11515,7 @@
           "type": "integer",
           "required": false,
           "default": "0",
-          "desc": "(control) Bulk viscosity type (0=standard)."
+          "desc": "(control) Bulk viscosity type (0=standard). Used only with q1 or q2; without them a [WARN] says the value was not used (since 2026-12-26)."
         },
         {
           "path": "operations[].hgen",
@@ -13877,7 +13877,7 @@
             "stacked",
             "wound"
           ],
-          "desc": "Cell geometry: stacked (layer-by-layer) or wound (jelly-roll spiral)"
+          "desc": "Cell geometry: stacked (layer-by-layer) or wound (jelly-roll spiral). Keys that only the other kind reads (stacked: core_fill, core_void, layer_gap_frac, wound.*; wound: pouch.buf_x, buf_y, dome_cap, n_fillet_segs) print a [WARN] (since 2026-12-26)."
         },
         {
           "path": "tier",
@@ -14244,7 +14244,7 @@
           "type": "number",
           "required": false,
           "default": "0.005",
-          "desc": "Displacement ramp time (s). In a phase 2 dent / side deck without use_dynain the ramp starts at half of termination_time; if it does not fit in the second half it is shortened to it with a [WARN] (since 2026-12-24). Must be above 0 in every deck that builds the indenter (exit 1, no deck; before 2026-12-26 only in such a phase 2 deck)"
+          "desc": "Displacement ramp time (s). In a phase 2 dent / side deck without use_dynain the ramp starts at half of termination_time; if it does not fit in the second half it is shortened to it with a [WARN] (since 2026-12-24). Must be above 0 in every deck that builds the indenter (exit 1, no deck; before 2026-12-26 only in such a phase 2 deck). A ramp longer than termination_time in a deck without temperature swelling prints a [WARN] with the share of displacement that is reached (since 2026-12-26)."
         },
         {
           "path": "hold",
@@ -14665,7 +14665,7 @@
           "type": "boolean",
           "required": false,
           "default": "false",
-          "desc": "Fill inner core void with electrolyte solid (stacked only)"
+          "desc": "Fill inner core void with electrolyte solid (wound only — a stacked deck does not use it and says so with a [WARN], since 2026-12-26)"
         },
         {
           "path": "core_void",

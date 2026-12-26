@@ -16,6 +16,7 @@
 #include <cstring>
 
 #include "parser/DeckScan.h"   // isKeywordLine · firstEndLine — 리더와 같은 1열 키워드 규칙
+#include "parser/IncludeClosure.h"
 #include "parser/ElementCardLayout.h"   // deckFieldWidth · keywordFieldWidth — 칸 폭의 정본
 
 // Knowledge graph (lat.md):
@@ -267,6 +268,21 @@ inline bool kw_modifyTermination(std::vector<std::string>& lines, double endtime
     if (c < 0) return false;
     lines[c] = kw_setField(lines[c], 0, w, kw_trim(kw_realKeep(endtime, w == 20 ? "%20g" : "%10g", w)));   // 예전 "%g" 는 1.23457e-05(열한 자)의 앞을 잘랐다
     return true;
+}
+
+// 종료 시간을 덱에 적고 한 일을 돌려준다 — *CONTROL_TERMINATION 이 덱에도 인클루드에도 없으면 새로 넣는다(2026-12-26 — 예전엔 준 endtime 을 말없이 버렸다. ENDTIM 은 꼭 있어야
+//   하는 카드다 — Vol_I *CONTROL_TERMINATION). 카드가 인클루드에만 있으면 두고 빈 글을 준다(부르는 쪽이 이미 말했다 — `unreadCardWarning`)
+inline std::string kw_applyEndtime(std::vector<std::string>& lines, const std::string& modelPath, double endtime) {
+    char buf[128];
+    const double oldEnd = kw_readEndtime(lines);
+    if (kw_modifyTermination(lines, endtime)) {
+        snprintf(buf, sizeof(buf), "*CONTROL_TERMINATION (endtim: %g -> %g)", oldEnd, endtime);
+        return buf;
+    }
+    if (!KooRemapper::include_closure::unreadCardWarning(modelPath, {"*CONTROL_TERMINATION"}).empty()) return "";
+    kw_insertBeforeEnd(lines, "*CONTROL_TERMINATION\n$#  endtim    endcyc     dtmin    endeng    endmas     nosol\n" + kw_realKeep(endtime, "%10g") + "\n");
+    snprintf(buf, sizeof(buf), "*CONTROL_TERMINATION (새로 넣음 · endtim: %g)", endtime);
+    return buf;
 }
 
 // Modify *CONTROL_TIMESTEP: set TSSFAC (칸 2) and DT2MS (칸 5)

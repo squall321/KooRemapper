@@ -477,15 +477,8 @@ int runImplicit(const std::string& yamlFile, ConsoleOutput& console) {
     if (kw_modifyTimestep(lines))
         console.println("[implicit] Modified: *CONTROL_TIMESTEP (DT2MS=0.0, TSSFAC=0.90)");
 
-    if (endtimeYaml > 0) {
-        double oldEnd = kw_readEndtime(lines);
-        if (kw_modifyTermination(lines, endtimeYaml)) {
-            char buf[128];
-            snprintf(buf, sizeof(buf),
-                "[implicit] Modified: *CONTROL_TERMINATION (endtim: %g -> %g)", oldEnd, endtimeYaml);
-            console.println(buf);
-        }
-    }
+    if (endtimeYaml > 0)
+        if (const std::string did = kw_applyEndtime(lines, modelPath, endtimeYaml); !did.empty()) console.println("[implicit] Modified: " + did);
 
     std::vector<std::string> shellWarnings;
     kw_checkShellElform(lines, fixShellElform, shellWarnings);

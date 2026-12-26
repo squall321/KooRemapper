@@ -278,14 +278,8 @@ int runRelax(const std::string& yamlFile, ConsoleOutput& console) {
     // 6. NOTE: SIDR=1 DEFINE_CURVEs are preserved (DR needs them)
 
     // 7. Modify *CONTROL_TERMINATION if user specified endtime
-    if (endtimeYaml > 0) {
-        double oldEnd = kw_readEndtime(lines);
-        if (kw_modifyTermination(lines, endtimeYaml)) {
-            char buf[128];
-            snprintf(buf, sizeof(buf), "[relax] Modified : *CONTROL_TERMINATION (endtim: %g -> %g)", oldEnd, endtimeYaml);
-            console.println(buf);
-        }
-    }
+    if (endtimeYaml > 0)
+        if (const std::string did = kw_applyEndtime(lines, modelPath, endtimeYaml); !did.empty()) console.println("[relax] Modified : " + did);
 
     // 8. Check ELFORM
     if (fixShellElform) {

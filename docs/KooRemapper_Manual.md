@@ -1479,6 +1479,7 @@ material:           # 전역 재료 — 있으면 파트의 재질보다 앞선�
 
 > **한 파트에는 `swelling` 이나 `eps_x/y/z` 하나만 적습니다**(2026-12-26): 함께 적으면(항목 둘에 나눠 적어도) 종료 코드 1 이고 파일을 쓰지 않습니다. 이 전 판은 `eps_x/y/z` 를
 > 말없이 버렸습니다(종료 코드 0). 값이 0 이면 적지 않은 것과 같습니다. 회귀 `test_squeeze_swelling_load.py`.
+> 같은 PID 의 압착(`eps_x/y/z`)이나 팽윤을 항목 둘에 두 번 적어도 종료 코드 1 입니다(이 전 판은 뒤에 적은 것만 말없이 썼습니다). 회귀 `test_unused_settings.py` Q.
 
 ### 동작 원리
 
@@ -2548,6 +2549,8 @@ $#   ssid      msid     sstyp     mstyp
 | 값 | 어디서 | 물려받는가 |
 |---|---|---|
 | `ELFORM` | 원 `*SECTION_SOLID`/`*SECTION_SHELL` 의 칸 1 | **같은 요소 종류일 때만** 물려받습니다. 같은 실행의 앞 단계(elform · matswap)가 바꿨으면 바꾼 값입니다. 음수(−1 · −2 · −16 …)도 그대로입니다(2026-12-26 — 이 전 판은 솔리드 1 · 셸 2 로 적었습니다 · 회귀 `test_section_users_elform.py`) |
+| 두께 셸의 `ELFORM` | 원 `*SECTION_TSHELL` 의 칸 1 | 두께 셸 파트를 두께 셸 층으로 나눌 때 물려받습니다(2026-12-26 — 이 전 판은 늘 1 로 적었습니다 · 회귀 `test_unused_settings.py` T) |
+| `*PART_CONTACT` 의 마찰 줄 | 원 `*PART` 카드의 옵션 줄 | **물려받지 않습니다** — `[WARN]` 으로 말합니다. 접촉 카드의 FS 가 −1 이면 새 층에는 마찰 값이 없으니 새 층의 `*PART` 를 `*PART_CONTACT` 로 적어 줍니다 |
 | `HGID` | 원 `*PART` 카드의 5번째 칸 | 물려받습니다(0 이 아닐 때). 옵션이 붙은 카드(`*PART_CONTACT` …)의 값도 받습니다(2026-12-26 — 이 전 판은 받지 않았다 · TMID 도 같다) |
 | `TMID` | 원 `*PART` 카드의 8번째 칸 | 물려받습니다(0 이 아닐 때) |
 | `EOSID` | 원 `*PART` 카드의 4번째 칸 | **물려받지 않습니다** — 상태방정식은 원 재질에 매인 것이고 새 층은 새 MID 를 받습니다 |
@@ -3622,6 +3625,8 @@ targets:
 > 이 전 판은 주 덱의 맨 `*PART` 만 보아 그런 파트의 이름을 적으면 「matched 0 parts」 로 멈췄고(종료 코드 1), `"*"` 는 말없이 뺐습니다. `"*"` 로 적은 설정은 감싸는 파트가 늘 수
 > 있습니다 — 빼려면 `exclude_name` 을 적습니다. 층마다 재질을 적는 파트(`*PART_COMPOSITE`)는 카드에 재질 번호가 없어 제목으로는 고르지 않고 그 번호를 `[WARN]` 으로 말합니다.
 > 이름으로 고른 파트의 요소가 인클루드에 있으면 번호로 고를 때와 같은 까닭으로 종료 코드 1 입니다. 회귀 `test_part_card_places.py` I.
+> 같은 꼴에 주 덱의 파트와 인클루드의 파트가 함께 맞으면 주 덱의 것만 감싸고, 감싸지 않은 인클루드 파트의 번호를 `[WARN]` 으로 말합니다(이 전 판은 말이 없었습니다). 함께 고르려면
+> `flatten_includes: true` 를 적습니다. 회귀 `test_unused_settings.py` I.
 
 ---
 
@@ -4964,6 +4969,9 @@ strip: false          # true: 키워드 제거만 (삽입 없음)
 
 `endtime: 0` 도 쓰지 않습니다. 시간 간격(DT0 · DTMAX)을 종료 시간의 몫으로 정하는데 0 이면 둘 다 0 이 되기 때문입니다. 음수처럼 적지 않은 것으로 보고 덱의 종료 시간(덱에도 없거나 0 이면 1.0)을
 쓰며 `[WARN]` 한 줄로 말합니다(2026-12-26 — 예전에는 DT0 · DTMAX 가 0 인 카드를 말없이 적었습니다 · 종료 코드 0. 그런 설정의 산출은 달라집니다).
+
+`endtime` 을 적었는데 덱에 `*CONTROL_TERMINATION` 이 없으면 그 카드를 넣고 넣었다고 말합니다(2026-12-26 — 이 전 판은 말없이 버려 종료 시간이 없는 덱이 나왔습니다). 그 카드가 인클루드에
+있으면 고치지도 넣지도 않고 `[WARN]` 으로 파일을 말합니다. `relax` 도 같습니다. 회귀 `test_unused_settings.py` E.
 
 ### 레벨 스펙트럼
 
@@ -6390,6 +6398,8 @@ dynain 또는 K 파일의 `*NODE` 블록에서 일치하는 NID만 좌표 갱신
 「빈 카드」 와 같은 규칙). 같은 실행의 앞 op 이 덧붙인 카드도 고칩니다 — `type: control` 을 두 번 써도 `*CONTROL_TIMESTEP` 은 하나입니다. 이 전 판은 늘
 10칸으로 쓰고, 빈 카드면 **다음 키워드의 카드**에 썼습니다(2026-12-22 · 종료 코드 0).
 
+다른 카드는 고쳤는데 `ihq` 없이 적은 `qh`, `q1` · `q2` 없이 적은 `bulk_type` 은 쓰이지 않으므로 `[WARN] [control]` 로 알립니다(2026-12-26 — 이 전 판은 말없이 버렸습니다).
+
 고칠 카드가 하나도 없으면 — 읽는 키를 적지 않았거나(오타 포함) 값이 모두 0 · 꺼짐이면 — `[WARN] [control] 고친 카드가 없다` 한 줄이 읽는 키를 알려 줍니다(2026-12-26 — 예전에는
 `0 control card(s) applied` 뿐이었습니다 · 종료 코드는 0 그대로 · 회귀 `test_control_blank_card.py` F).
 
@@ -6954,6 +6964,8 @@ KooRemapper battery <config.yaml>
 | `materials.al_cc` / `.cu_cc` 의 `E` · `nu` · `rho` | 집전체 재질(`*MAT_JOHNSON_COOK`). E 나 nu 를 주면 G 를 E / 2(1 + nu) 로 셈한다. `merge_cc: true` 의 섞은 집전체도 준 값으로 섞는다(2026-12-23 고침 — 전엔 G 와 섞은 집전체가 프리셋 그대로여서 E 와 G 가 어긋난 카드였다). 섞는 몫은 두 포일의 두께 비다 — 구리는 `layer_thickness.cu_cc` / (`cu_cc` + `al_cc`)이고 기본 두께면 0.4 다(2026-12-26 고침 — 전엔 두께를 바꿔도 구리 0.4 · 알루미늄 0.6 이라 섞은 층의 무게와 강성이 두 포일의 합과 달랐다). 주지 않으면 프리셋 그대로다. 회귀 `test_added_card_fields.py` · `test_battery_given_values.py` |
 | `pouch_expand_ratio` | (stacked) 파우치의 처음 두 축 인장 변형률. 응력은 파우치 재질의 E(`materials.pouch.E` · 기본 69000) × 이 값이고, 셸마다 그 면 안의 두 축에 건다 — 윗면 · 아랫면은 XX = YY, 옆면은 그 면의 두 축, 둥근 모서리는 기운 면을 따른다(이 카드의 응력은 전역 좌표다 — Vol_I 28-98 · 2026-12-26 고침 — 전엔 E 를 어떻게 주어도 70000 을 곱했고, 옆면에도 XX = YY 로 적어 면 밖 응력이었다). `*INITIAL_STRESS_SHELL` 을 두께 점 다섯마다 T(-1 ~ 1) · SIGXX · SIGYY … 차례로 쓴다(Vol_I 28-95 · 2026-12-23 고침 — 전엔 T 칸을 빼고 적어 한 칸씩 밀린 한 방향 응력으로 읽혔다). 회귀 `test_added_card_fields.py` · `test_battery_given_values.py` |
 | 쓰이지 않는 값 | 권취(`model_type: wound`)에 준 `pouch_expand_ratio` · `merge_cc: true` 와 어느 꼴에나 준 `pouch_gap` 은 덱에 쓰이지 않는다 — 값마다 `[WARN]` 한 줄로 말한다(2026-12-26 — 전엔 말없이 버렸다 · 종료 코드는 0 그대로). `batch.model_types` 를 적었으면 그 목록이 모두 `wound` 일 때 말한다. 회귀 `test_battery_given_values.py` |
+| 다른 꼴의 키 | 적층 덱은 `core_fill` · `core_void` · `layer_gap_frac` · `wound:` 아래 키를, 권취 덱은 `pouch.buf_x` · `buf_y` · `dome_cap` · `n_fillet_segs` 를 쓰지 않는다 — `[WARN]` 한 줄로 말한다(2026-12-26 — 전엔 말이 없었다 · 회귀 `test_unused_settings.py` B) |
+| 끝나지 않는 압입 | 온도 스웰이 없는 덱에서 `ramp_time` 이 `termination_time` 보다 길면 해석이 끝날 때까지 `displacement` 의 몇 % 를 누르는지 `[WARN]` 으로 말한다(2026-12-26) |
 | `swelling.enabled` | 스웰링 카드를 쓸지 — 생략하면 `phase: 2` · `mode: swell` 덱에서 켠다(예전과 같다). **적으면 그 값이 이긴다**(2026-12-03 · 사용자 결정 「모두 읽게 고친다」): `false` 면 `mode: swell` · `phase: 2` 덱에 열팽창 카드(`*MAT_ADD_THERMAL_EXPANSION` · `*LOAD_THERMAL_*`)를 쓰지 않고, `phase: 2` 의 압입은 0 초부터 건다. `true` 는 스웰링 덱(`phase: 2` · `mode: swell` — batch 면 그 조합)에서만 쓰이고, 그런 덱이 하나도 없는 설정이면 경고 한 줄. 전엔 이 키를 읽지 않아(D12 경고 「모르는 키 enabled」 만) `false` 를 적어도 늘 켰다 |
 | `swelling.soc` / `.nmc_cte` / `.graphite_cte` | SOC · 양극 / 음극 팽창률. 온도로 부풀리는 덱(`mode: swell` · `use_dynain` 이 아닌 `phase: 2`)의 양극 · 음극 파트마다 `*MAT_ADD_THERMAL_EXPANSION` 의 계수를 팽창률 × SOC 로 적는다(적층 · 권취가 같다). 2026-12-24 전의 `phase: 2` 는 요소마다 `*INITIAL_STRAIN_*` 을 썼다 |
 | `dr_endtim` | `swell` · `bare` 데크의 끝 시간(`*CONTROL_TERMINATION` 의 `ENDTIM` · 기본 100.0). `bare` 의 외압과 `swell` 의 온도는 이 시간의 절반까지 오르고 그 뒤로 그대로다. 온도를 올리는 `swell` 과 `bare` 에서는 0 보다 커야 한다(종료 코드 1 · `bare` 는 2026-12-26 부터) |
@@ -7133,7 +7145,7 @@ KooRemapper cclip <config.yaml>
 `[ERROR] [cclip] clips[0].open must be +|- (got 'left')`. `mode` · `stress_output` · `element` · `axis` 는 전부터 이랬습니다. 예전엔 `attach: rigid` 가 발을 붙이지 않은
 클립을, `open: left` 가 `+` 쪽으로 벌어진 클립을 냈고, 묶음 칸의 낱말은 말없이 버렸습니다(종료 코드 0). 회귀 `test_cclip_words.py`.
 
-**발을 묶는 CNRB 의 번호(2026-12-26 고침).** `attach: cnrb` 가 내는 `*CONSTRAINED_NODAL_RIGID_BODY` 의 PID 는 덱과 인클루드의 모든 파트 번호보다 큽니다. 이 전 판은 옵션 카드 뒤 ·
+**발을 묶는 CNRB 의 번호(2026-12-26 고침).** `attach: cnrb` 가 내는 `*CONSTRAINED_NODAL_RIGID_BODY` 의 PID 는 덱과 인클루드의 모든 파트 번호, 한 키워드 아래 쌓인 CNRB 의 번호까지 모두보다 큽니다. 이 전 판은 옵션 카드 뒤 ·
 제목이 빈 카드 · `*PART +` 의 파트를 세지 못해 이미 있는 번호를 다시 썼습니다(종료 코드 0). 회귀 `test_part_card_places.py` K.
 
 **옛 재질 지우기(2026-11-08).** 클립 파트는 새 MID 를 받고, 옛 MID 를 다른 파트가 쓰지 않으면 그 MID 의 **구조 재질 정의만** 지운다 — 같은 번호

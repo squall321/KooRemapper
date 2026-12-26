@@ -201,8 +201,8 @@ void SqueezeConfigReader::readInto(const std::string& yamlContent, SqueezeConfig
         if (part.pid <= 0) {
             throw std::runtime_error("Invalid part ID in squeeze config");
         }
-        if (part.hasSwelling()) swells.insert(part.pid);
-        if (part.hasSqueeze()) presses.insert(part.pid);
+        if ((part.hasSwelling() && !swells.insert(part.pid).second) || (part.hasSqueeze() && !presses.insert(part.pid).second))      // 예전엔 뒤에 적은 것만 말없이 썼다
+            throw std::runtime_error("PID " + std::to_string(part.pid) + " 을 parts 에 두 번 적었다 — 한 항목으로 합쳐라(출력 파일을 쓰지 않았습니다)");
         if (swells.count(part.pid) && presses.count(part.pid))
             throw std::runtime_error("PID " + std::to_string(part.pid) + " 에 swelling 과 eps_x · eps_y · eps_z 를 함께 줬다 — 하나만 적어라(출력 파일을 쓰지 않았습니다)");
     }

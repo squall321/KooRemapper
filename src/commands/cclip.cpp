@@ -698,7 +698,8 @@ double cc_solvePressScale(const CcProfile& pr, double EI, double Fwork, double h
 // 「*PART line for pid 2 not found」 로 멈췄다)
 static int cc_cw = 10;
 
-int cc_scanMaxId(const std::vector<std::string>& lines, const std::string& prefix) {
+// every — 줄마다 정의 하나인 키워드(한 키워드 아래 카드가 쌓인다). 딸린 줄의 첫 칸까지 세어 번호가 커질 수 있지만 겹치지는 않는다
+int cc_scanMaxId(const std::vector<std::string>& lines, const std::string& prefix, bool every = false) {
     int maxId = 0;
     bool active = false, hasTitle = false, titleDone = false;
     for (const auto& ln : lines) {
@@ -717,7 +718,7 @@ int cc_scanMaxId(const std::vector<std::string>& lines, const std::string& prefi
         if (!titleDone) { titleDone = true; continue; }
         auto toks = kw_tok10(ln, cc_cw);
         if (!toks.empty()) { try { int id = std::stoi(toks[0]); if (id > maxId) maxId = id; } catch(...){} }
-        active = false;
+        active = every;
     }
     return maxId;
 }
@@ -1125,7 +1126,7 @@ int runCclip(const std::string& yamlFile, ConsoleOutput& console) {
     long long nextSet  = (long long)std::max(cc_scanMaxId(scanLines, "*SET"), 0) + 1;
     // extra part-like ids (CNRB shares the part id space with *PART variants)
     long long nextPidX = std::max(cc_scanMaxPartId(scanLines),
-                            cc_scanMaxId(scanLines, "*CONSTRAINED_NODAL_RIGID_BODY"));
+                            cc_scanMaxId(scanLines, "*CONSTRAINED_NODAL_RIGID_BODY", true));   // 쌓인 카드까지(2026-12-26 — 예전엔 첫 카드만 세어 겹치는 번호를 낼 수 있었다)
     for (const auto& [pid, p] : mesh.getParts()) nextPidX = std::max(nextPidX, (long long)pid);
     ++nextPidX;
 

@@ -1638,7 +1638,7 @@ void AssemblyConfigReader::readInto(const std::string& yamlContent, AssemblyConf
                             else if (key == "slnten")  { ct.slnten  = yamlInt("slnten", val); }
                             else if (key == "rylen")   { ct.rylen   = yamlInt("rylen", val); }
                             else if (key == "ihq")     { ct.ihq     = yamlInt("ihq", val); }
-                            else if (key == "qh")      { ct.qh      = yamlReal("qh", val); }
+                            else if (key == "qh")      { ct.qh      = yamlReal("qh", val); ct.qhGiven = true; }
                             else if (key == "q1")      { ct.q1      = yamlReal("q1", val); }
                             else if (key == "q2")      { ct.q2      = yamlReal("q2", val); }
                             else if (key == "bulk_type") { ct.bulkType = yamlInt("bulk_type", val); }

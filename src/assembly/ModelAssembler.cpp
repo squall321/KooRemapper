@@ -7008,12 +7008,18 @@ bool ModelAssembler::applyRestack(const RestackOperation& op, double E, double n
     // 원 파트에서 물려받을 값 — 지금까지 새 층은 ELFORM 1 로 태어나고 HGID·TMID 를 잃었다.
     // ELFORM 은 같은 종류의 *SECTION 끼리만 물려준다(solid 의 2 와 tshell 의 2 는 다른 정식이다).
     // 솔리드 층의 것(inheritSolidElform · inheritSolidTail)은 0e 가 정했다
-    int inheritShellElform = 0, inheritHgid = 0, inheritTmid = 0;
+    int inheritShellElform = 0, inheritTshellElform = 0, inheritHgid = 0, inheritTmid = 0;
     {
         inheritShellElform = partElformNow(op.targetPid, true);   // 음수 요소식(-16 …)도 그대로(2026-12-26 — 예전엔 0 으로 보아 기본값 2 로 적었다)
         const auto pf = rsFindPartCard(rawLines_, op.targetPid);
         inheritHgid = std::max(pf.hgid, 0);
         inheritTmid = std::max(pf.tmid, 0);
+        // 두께 셸 파트를 두께 셸 층으로 나눌 때(2026-12-26 — 예전엔 늘 1 이었다)
+        for (const auto& s : ma_mainElformSections(rawLines_, periSectionIds_)) if (s.kind == 2 && s.secid == pf.secid) inheritTshellElform = s.ef;
+        if (const auto changed = tshellSectionElforms_.find(pf.secid); changed != tshellSectionElforms_.end()) inheritTshellElform = changed->second;
+        if (pf.pid > 0 && deckscan::upper(rawLines_[pf.kwLine]).find("_CONTACT") != std::string::npos)
+            infoMessages.push_back("  [WARN] restack: PID " + std::to_string(op.targetPid) + " 은 *PART_CONTACT 다 — 그 파트의 마찰 줄(FS FD DC VC …)은 새 층에 옮기지 않는다. 접촉 카드의 FS 가 -1 이면 "
+                                   "새 층에는 마찰 값이 없으니 새 층의 *PART 를 *PART_CONTACT 로 적어 준다");
     }
 
     // 새 층 PID — 지정이 없으면 예전대로 모델 최대 PID 다음 번호다. layers[].pid 를 주면 그 번호를,
@@ -7150,7 +7156,7 @@ bool ModelAssembler::applyRestack(const RestackOperation& op, double E, double n
         } else if (isTshell) {
             kwBlock << "*SECTION_TSHELL\n";
             kwBlock << "$#  secid    elform\n";
-            kwBlock << std::setw(10) << newSecId << "         1\n";
+            kwBlock << std::setw(10) << newSecId << std::setw(10) << (inheritTshellElform != 0 ? inheritTshellElform : 1) << "\n";
         } else {
             kwBlock << "*SECTION_SOLID\n";
             kwBlock << "$#  secid    elform" << (inheritSolidTail.empty() ? "" : "       aet    unused    unused    unused    cohoff   gaskett") << "\n";
@@ -14809,6 +14815,11 @@ bool ModelAssembler::applyIGA(const IGAOperation& op, const std::string& outputP
         };
         auto hits = matched(titles);
         if (hits.empty()) hits = matched(includeTitles);
+        else {      // 주 덱에서 골랐다 — 같은 꼴에 맞는 인클루드의 파트는 감싸지 않는다(2026-12-26 — 예전엔 말이 없었다)
+            std::string away;
+            for (const auto& [pid, title] : matched(includeTitles)) if (!hits.count(pid)) away += (away.empty() ? "" : ", ") + std::to_string(pid);
+            if (!away.empty()) infoMessages.push_back("[WARN] iga: 제목이 '" + tgt.targetName + "' 에 맞는 PID " + away + " 은 인클루드에 있어 감싸지 않았다 — `flatten_includes: true` 로 한 덱으로 펼치면 함께 고른다");
+        }
         std::vector<int> pids;
         for (const auto& [pid, title] : hits) pids.push_back(pid);
         if (!pids.empty() && !targetsReachable(pids, "iga")) return false;
@@ -23815,6 +23826,10 @@ bool ModelAssembler::applyControl(const ControlOperation& op) {
     if (affected == 0)   // 예전엔 위의 0 한 줄뿐이었다(2026-12-26)
         infoMessages.push_back("[WARN] [control] 고친 카드가 없다 — 이 op 이 읽는 키를 적지 않았거나 그 값이 0 · 꺼짐이다. 읽는 키는 endtime · tssfac(0 보다 큰 수) · dt2ms · hgen · rwen · "
                                "slnten · rylen · ihq(0 보다 큰 수) · qh(ihq 와 함께) · q1 · q2 · bulk_type(q1 · q2 와 함께) · energy: true 다");
+    else {               // 다른 카드는 고쳤는데 짝이 없어 쓰이지 않은 값 — 예전엔 말없이 버렸다(2026-12-26)
+        if (op.qhGiven && op.ihq <= 0) infoMessages.push_back("[WARN] [control] qh 는 ihq(0 보다 큰 수)와 함께 적어야 쓰인다 — *CONTROL_HOURGLASS 를 고치지 않았다");
+        if (op.bulkType && op.q1 == 0.0 && op.q2 == 0.0) infoMessages.push_back("[WARN] [control] bulk_type 은 q1 이나 q2 와 함께 적어야 쓰인다 — *CONTROL_BULK_VISCOSITY 를 고치지 않았다");
+    }
     return true;
 }
 

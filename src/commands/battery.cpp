@@ -105,7 +105,9 @@ BatteryConfig parseBatteryConfig(const std::string& yamlFile) {
     // layer_gap_frac — 맨 위와 wound: 아래 둘 다 받는다(2026-12-03 · 권취 스웰 예제 아홉이 wound: 아래에 적는다). 둘 다면 wound: 쪽이 이긴다
     double gapTop = 0.0, gapWound = 0.0;
     bool gapTopSet = false, gapWoundSet = false, pouchGapGiven = false;
+    std::set<std::string> given;   // 적은 키 — 「구역.키」
     auto checkKey = [&](const std::string& where, const std::string& key) {
+        given.insert(where.empty() ? key : where + "." + key);
         const auto& known = batteryKnownKeys();
         auto it = known.find(where);
         if (it == known.end() || KooRemapper::yamlKnownKey(key, it->second)) return;
@@ -450,6 +452,16 @@ BatteryConfig parseBatteryConfig(const std::string& yamlFile) {
         if (cfg.mergeCc)
             cfg.warnings.push_back("[battery] merge_cc 는 적층(model_type: stacked) 덱에서만 쓰인다 — 권취(wound) 덱의 집전체는 합치지 않았다");
     }
+    {
+        const auto all = [&](const std::string& kind) { return kinds.empty() ? cfg.modelType == kind : std::all_of(kinds.begin(), kinds.end(), [&](const std::string& m) { return m == kind; }); };
+        const auto say = [&](const std::string& made, const std::string& other, std::initializer_list<const char*> keys) {
+            std::string unused;
+            for (const char* k : keys) if (given.count(k)) unused += (unused.empty() ? "" : " · ") + std::string(k);
+            if (!unused.empty()) cfg.warnings.push_back("[battery] " + unused + " 은 " + made + " 덱에 쓰이지 않는다 — " + other + " 덱의 값이다");
+        };
+        if (all("wound")) say("권취(wound)", "적층(stacked)", {"pouch.buf_x", "pouch.buf_y", "pouch.dome_cap", "pouch.n_fillet_segs"});
+        if (all("stacked")) say("적층(stacked)", "권취(wound)", {"core_fill", "core_void", "layer_gap_frac", "wound.flat", "wound.flat_ratio", "wound.n_winds", "wound.mandrel", "wound.mesh_size_path", "wound.layer_gap_frac"});
+    }
     if (pouchGapGiven)
         cfg.warnings.push_back("[battery] pouch_gap 은 쓰이지 않는다 — 어느 덱도 이 값으로 달라지지 않는다");
 
@@ -621,6 +633,11 @@ static bool buildBatteryDeck(const BatteryConfig& cfg, ConsoleOutput& console, c
                 snprintf(buf, sizeof(buf), "[battery] mode: %s 는 ramp_time 이 0 보다 커야 한다(적은 값 %g) — 압입 곡선의 시간이 늘지 않는다", cfg.mode.c_str(), cfg.rampTime);
             console.error(buf);
             return false;
+        }
+        if (!heats && batteryBuildsImpactor(cfg) && cfg.rampTime > cfg.terminationTime) {   // 예전엔 말이 없었다(2026-12-26)
+            snprintf(buf, sizeof(buf), "[battery] ramp_time %g 이 termination_time %g 보다 길다 — 해석이 끝날 때까지 displacement 의 %.0f%% 만 누른다", cfg.rampTime, cfg.terminationTime,
+                     100.0 * cfg.terminationTime / cfg.rampTime);
+            console.warning(buf);
         }
         if (heats && batteryBuildsImpactor(cfg) && batteryPressTime(cfg) < cfg.rampTime) {
             snprintf(buf, sizeof(buf), "[battery] ramp_time %g 이 압입에 쓰는 뒤 절반 %g(termination_time %g)보다 길어 %g 로 줄였다 — 압입이 %.3g 배 빨라진다. 적은 속도로 누르려면 termination_time 을 %g 로 적는다",

@@ -475,6 +475,7 @@ struct ControlOperation {
     // *CONTROL_HOURGLASS  (inserted if ihq != 0)
     int    ihq = 0;           // hourglass type (1-10, 0=skip)
     double qh  = 0.1;
+    bool   qhGiven = false;   // 적었는가 — ihq 없이 적으면 쓰이지 않는다고 말한다
 
     // *CONTROL_BULK_VISCOSITY  (inserted if q1 or q2 != 0)
     double q1       = 0.0;
