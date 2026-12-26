@@ -425,11 +425,12 @@ struct CgSidFinding {
 
 // 절점 세트 번호 칸의 자리는 공용 표(`cardids::references`)가 정한다. 예전엔 이 파일의 짧은 목록이라 `_ID` · `_BIRTH_DEATH` 가 붙은 경계 카드와 힘을 모으는 카드는
 // [maybe](rc 0)였고, 한 칸만 적은 줄(`*SET_NODE_ADD` · `*DATABASE_HISTORY_NODE_SET` · `*INITIAL_VELOCITY`)과 강체 벽은 말이 없었고, 곡선 · 세그먼트 세트 · 절점 번호 칸을 세트로
-// 의심했다(2026-12-26). [maybe] 는 그 표가 칸을 다 알지 못하는 카드에 같은 수가 있을 때다
-static void cg_scanDeadSids(const std::vector<std::string>& lines,
+// 의심했다(2026-12-26). [maybe] 는 그 표가 칸을 다 알지 못하는 카드에 같은 수가 정수로 적혀 있을 때다(실수 1.0 은 세트 1 이 아니다). 첫 `*END` 뒤는 읽히지 않는다
+static void cg_scanDeadSids(const std::vector<std::string>& deck,
                             const std::set<int>& deadSids,
                             std::vector<CgSidFinding>& out) {
     if (deadSids.empty()) return;
+    const std::vector<std::string> lines(deck.begin(), deck.begin() + static_cast<std::ptrdiff_t>(KooRemapper::deckscan::firstEndLine(deck)));
     std::map<size_t, const char*> hits;   // 줄 → 등급
     KooRemapper::cardids::references(lines, cg_fieldWidth,
         [&](const KooRemapper::cardids::Id& r) { if (r.kind == 'n' && deadSids.count(r.id)) hits[r.line] = "manual"; },
@@ -437,7 +438,7 @@ static void cg_scanDeadSids(const std::vector<std::string>& lines,
             if (curves) return;
             const int w = KooRemapper::keywordFieldWidth(lines[b.kwLine], cg_fieldWidth) >= 20 ? 20 : 10;
             for (size_t i : b.data)
-                for (const auto& f : KooRemapper::cardcut::cut(lines[i], w).f) if (deadSids.count(cg_toInt(f))) hits.emplace(i, "maybe");
+                for (const auto& f : KooRemapper::cardcut::cut(lines[i], w).f) if (int v = 0; KooRemapper::cards::toInt(cg_trim(f), v) && deadSids.count(v)) hits.emplace(i, "maybe");
         });
     for (const auto& [i, grade] : hits) {
         size_t k = i;

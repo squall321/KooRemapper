@@ -1,6 +1,7 @@
 // 세트 · 곡선 · 섹션 · 재질 · 모래시계 · 열 재질의 정의와 가리키는 칸 구현 — 칸 자리는 표(아래 kRows · 내보내기의 표)와 접촉 · 파트 카드의 정본이 정한다
 #include "parser/CardIds.h"
 
+#include "assembly/CarryoverContacts.h"  // eachParam — *PARAMETER 의 이름
 #include "assembly/ModelAssembler.h"     // sectionDefinitionLines
 #include "battery/BatteryIdShift.h"      // curveCells — 카드마다 곡선 번호 칸의 자리
 #include "commands/contact_helpers.h"    // ct_parseContacts
@@ -13,6 +14,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <map>
+#include <memory>
 #include <set>
 
 namespace KooRemapper {
@@ -233,6 +235,14 @@ void references(const std::vector<std::string>& L, int fw, const std::function<v
         side(c.msid, c.mstyp);
         if (!c.optLines.empty() && c.optLines[0] >= 0) say('f', whole(cardcut::cut(L[static_cast<size_t>(c.optLines[0])], cellWidth(L, static_cast<size_t>(c.startLine), fw)).f, 2), static_cast<size_t>(c.optLines[0]));
     }
+    std::unique_ptr<std::set<std::string>> named;         // 덱이 정의한 변수의 이름 — 쓸 때 한 번 모은다
+    const auto params = [&]() -> const std::set<std::string>& {
+        if (!named) {
+            named = std::make_unique<std::set<std::string>>();
+            for (const auto& b : cardcut::blocks(L)) if (b.kw.rfind("*PARAMETER", 0) == 0) newcontacts::eachParam(L, b, [&](const std::string& n, const std::string&) { named->insert(deckscan::upper(n)); });
+        }
+        return *named;
+    };
     std::map<size_t, std::vector<size_t>> stacked;        // 재질 키워드 줄 → 쌓인 재질마다의 카드 1 줄
     for (const auto& b : matids::scan(L).blocks) for (const auto& s : b.sets) stacked[b.keyword].push_back(s.card1);
 
@@ -315,6 +325,16 @@ void references(const std::vector<std::string>& L, int fw, const std::function<v
         // 곡선 칸을 이미 아는 카드(하중 · 감쇠 · 출력 …)
         std::vector<std::vector<std::string>> text;
         for (size_t k = 0; k < b.data.size(); ++k) text.push_back(cells(k));
+        const auto cellKind = [&](size_t row, size_t k) {   // 번호 줄을 가릴 때의 칸 갈래
+            const std::string s = k < text[row].size() ? text[row][k] : std::string();
+            double v = 0;
+            if (s.empty()) return IdCell::Blank;
+            if (cards::wholeReal(s, v)) return IdCell::Number;
+            const size_t at = s[0] == '-' || s[0] == '+' ? 1 : 0;
+            if (at < s.size() && s[at] == '<') return IdCell::Known;
+            if (at >= s.size() || s[at] != '&' || s.find(' ') != std::string::npos) return IdCell::Text;
+            return params().count(deckscan::upper(s.substr(at + 1))) ? IdCell::Known : IdCell::Unknown;
+        };
         std::vector<std::string> curves;
         const bool counted = bat::curveCells(b.kw, text, curves);
         if (counted) {
@@ -377,11 +397,15 @@ void references(const std::vector<std::string>& L, int fw, const std::function<v
                     if (text.size() > k + 1 + (kw.find("_SPC") != std::string::npos ? 1 : 0) + (kw.find("_OVERRIDE") != std::string::npos ? 1 : 0) + (kw.find("_INERTIA") != std::string::npos ? 4 : 0)) known = false;
                     continue;
                 }
+                const auto span = [&](size_t at) {
+                    const auto& f = text[at];
+                    return static_cast<size_t>(r->period) + (spc && birth ? 1 : 0) + (motion && ((std::abs(whole(f, 1)) >= 9 && std::abs(whole(f, 1)) <= 11) || whole(f, 2) == 4) ? 1 : 0);
+                };
+                const auto ids = withId ? idRows(b.kw, text, cellKind, span) : std::set<size_t>();   // 벌마다 하나거나 블록에 하나다 — 하나뿐인 블록의 둘째 카드를 번호 줄로 건너뛰었다(2026-12-26)
                 while (k < text.size()) {
-                    if (withId) ++k;                      // 벌마다 번호 줄이 앞선다
+                    if (ids.count(k) && ++k == text.size()) break;
                     line(k + static_cast<size_t>(std::max(0, r->row)));
-                    const auto f = k < text.size() ? text[k] : std::vector<std::string>();
-                    k += static_cast<size_t>(r->period) + (spc && birth ? 1 : 0) + (motion && ((std::abs(whole(f, 1)) >= 9 && std::abs(whole(f, 1)) <= 11) || whole(f, 2) == 4) ? 1 : 0);
+                    k += span(k);
                 }
             }
         };

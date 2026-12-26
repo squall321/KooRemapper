@@ -3,6 +3,7 @@
 #include "export/ExportModel.h"
 
 #include "parser/CardCut.h"
+#include "parser/CardIds.h"             // idRows — `_ID` 카드의 ID 줄
 #include "parser/CarryoverPlan.h"        // integralField · realField
 #include "parser/ElementCardLayout.h"
 #include "parser/NewNodeRefs.h"          // realField — 실수 하나를 칸에
@@ -366,50 +367,32 @@ std::string undefinedWhy(const std::set<std::string>& names) {
            (apart.empty() ? std::string() : "「" + joined(apart) + "」 은 변수로 읽히지 않는다(& 바로 뒤에 이름이 와야 한다)");
 }
 
-// `_ID` 가 붙어 벌마다 ID 줄(번호 · 제목)이 오는 카드의 ID 줄들. 매뉴얼은 벌마다 적으라 하지만(Vol_I 5-76 · 5-130 · 33-99 · 33-115) 하나만 적고 카드를 이어 적은 덱도 있어 둘째 벌부터는
-// 글로 가린다 — 값이 아닌 글이 있거나 번호뿐이면 ID 줄이다. 번호 뒤가 「&이름」 하나뿐이면, 두 칸으로는 서지 않는 구속 · 강제 운동 · *LOAD_SEGMENT 에서는 늘, 다른 카드에서는 그 이름의
-// 정의가 없을 때 제목이다. ID 줄 뒤에는 카드가 와야 하므로 마지막 줄은 카드다. 그렇게 읽어도 ID 줄 없이 이어지는 카드가 남으면 ID 줄을 하나만 적은 블록이라, 정의가 없는
-// 변수 하나뿐인 줄도 카드다(2026-12-26 — 예전엔 그 카드가 말없이 빠졌다)
+// `_ID` 카드의 ID 줄들 — 가리는 규칙은 cardids::idRows 가 정한다. 변수는 덱의 정의로 푼다
 static std::set<size_t> idLinesOf(const Deck& d, const Block& b, const Table& t) {
     const std::string& kw = b.keyword;
-    const bool full = starts(kw, "*BOUNDARY_SPC_") || starts(kw, "*BOUNDARY_PRESCRIBED_MOTION") || kw == "*LOAD_SEGMENT_ID";
     std::set<size_t> ids;
-    if (b.begin == b.end || kw.size() < 3 || kw.compare(kw.size() - 3, 3, "_ID") != 0 || !(full || idPerCard(kw))) return ids;
+    if (b.begin == b.end || kw.size() < 3 || kw.compare(kw.size() - 3, 3, "_ID") != 0 || !(cardids::idTwoCells(kw) || idPerCard(kw))) return ids;
     std::vector<size_t> rows;
     for (size_t j = b.begin + 1; j < b.end; ++j) if (!cardcut::isCommentLine(d.lines[j])) rows.push_back(j);
     while (!rows.empty() && cardcut::isBlank(d.lines[rows.back()])) rows.pop_back();
     const int w = keywordFieldWidth(d.lines[b.begin], d.fieldWidth) >= 20 ? 20 : 10;
-    enum Kind { Blank, Number, Known, Unknown, Text };  // 값을 아는 변수 · 정의가 없는 변수 · 글
-    auto kind = [&](const std::vector<std::string>& f, size_t k, size_t line, double& v) {
-        std::string s = k < f.size() ? deckscan::trim(f[k]) : std::string();
+    std::vector<std::vector<std::string>> f;
+    for (const size_t j : rows) f.push_back(cardcut::cut(stripped(d.lines[j]), w).f);
+    using Cell = cardids::IdCell;
+    auto cell = [&](size_t r, size_t k, double& v) {
+        std::string s = k < f[r].size() ? deckscan::trim(f[r][k]) : std::string();
         v = 0;
-        if (s.empty()) return Blank;
-        if (carryover::realField(s, v)) return Number;
+        if (s.empty()) return Cell::Blank;
+        if (carryover::realField(s, v)) return Cell::Number;
         const bool minus = s[0] == '-';
         if (minus || s[0] == '+') s.erase(0, 1);
-        if (s.empty() || (s[0] != '&' && s[0] != '<') || (s[0] == '&' && s.size() > 1 && nameChar(s[1]) && !std::all_of(s.begin() + 1, s.end(), nameChar))) return Text;      // 「&bolt M8」 은 글이다
-        const Value x = s[0] == '&' ? t.find(s.substr(1), line) : s.back() == '>' ? t.solve(s.substr(1, s.size() - 2), line) : Value();
+        if (s.empty() || (s[0] != '&' && s[0] != '<') || (s[0] == '&' && s.size() > 1 && nameChar(s[1]) && !std::all_of(s.begin() + 1, s.end(), nameChar))) return Cell::Text;      // 「&bolt M8」 은 글이다
+        const Value x = s[0] == '&' ? t.find(s.substr(1), rows[r]) : s.back() == '>' ? t.solve(s.substr(1, s.size() - 2), rows[r]) : Value();
         v = minus ? -x.real() : x.real();
-        return d.sealed || (s[0] == '<' ? x.type != 0 : t.at(s.substr(1), line) || t.half.count(deckscan::upper(s.substr(1)))) ? Known : Unknown;
+        return d.sealed || (s[0] == '<' ? x.type != 0 : t.at(s.substr(1), rows[r]) || t.half.count(deckscan::upper(s.substr(1)))) ? Cell::Known : Cell::Unknown;
     };
     double v = 0;
-    bool single = false;                                // ID 줄을 하나만 적은 블록
-    for (size_t i = 0; i < rows.size();) {
-        const auto f = cardcut::cut(stripped(d.lines[rows[i]]), w).f;
-        size_t cells = 0;
-        bool text = false;
-        for (size_t k = 1; k < f.size(); ++k) if (const Kind c = kind(f, k, rows[i], v); c != Blank) { ++cells; text = text || c == Text; }
-        const Kind second = kind(f, 1, rows[i], v);
-        const bool title = cells == 1 && i + 1 < rows.size() && ((second == Unknown && !single) || ((second == Unknown || second == Known) && full));
-        if (i == 0 || text || !cells || title) ids.insert(rows[i++]);
-        else if (!single && !full) {                    // 앞 카드에 바로 이어지는 카드 — 제목으로 본 줄이 있으면 처음부터 다시 읽는다
-            single = true;
-            if (ids.size() > 1) { ids.clear(); i = 0; continue; }
-        }
-        if (i == rows.size()) break;
-        const auto g = cardcut::cut(stripped(d.lines[rows[i]]), w).f;
-        i += cardsInSet(kw, [&](size_t k) { kind(g, k, rows[i], v); return v; });
-    }
+    for (const size_t r : cardids::idRows(kw, f, [&](size_t r, size_t k) { return cell(r, k, v); }, [&](size_t r) { return cardsInSet(kw, [&](size_t k) { cell(r, k, v); return v; }); })) ids.insert(rows[r]);
     return ids;
 }
 
