@@ -1334,6 +1334,8 @@ swaps:
 """},
    cmds=["KooRemapper matswap swap.yaml"], outputs=["two_cubes_rubber.k"],
    notes=["★번들의 곡선이 받는 번호는 덱(인클루드까지)의 곡선 · 표 · 함수 가운데 가장 큰 번호 다음이다(2026-12-23 — 셋은 번호를 나눠 쓴다 Vol_I 17-98. 전엔 곡선만 세어 표 8 번이 있는 덱에 곡선 8 번을 냈다 · rc 0)",
+          "  매개변수로 적은 번호(&LC1)는 그 값으로, *DEFINE_TABLE_MATRIX 는 뒤에 짓는 곡선 번호(표 1000 의 4 행이면 1001 ~ 1004)까지 센다(2026-12-26 — 전엔 세지 않아",
+          "  같은 번호를 또 냈다 · rc 0). 값을 읽지 못한 매개변수가 있으면 [WARN] 한 줄이 그 이름과 새 곡선 번호를 말한다",
           "번들은 *PARAMETER 로 &PID1 &MID1 &SECID1 &HGID1 &LCID1 자리표시를 쓰는 k 파일 (examples/matswap/rubber.k 형식). ID 는 충돌 없게 자동 부여",
           "  새 MID 는 공용 재질 훑기 위로(2026-11-08) — 열 재질 TMID · *MAT_ADD_* 는 세지 않고 쌓인 재질 묶음은 센다. assemble 안이면 앞 op 이 낸 MID · SECID 도 피한다",
           "옛 MID 를 다른 파트가 안 쓰면 그 MID 의 구조 재질 정의만 지운다(2026-11-08) — 같은 번호 TMID 의 열 재질 · PID 꼴 덧붙임(*MAT_ADD_THERMAL_EXPANSION 등) ·",
@@ -1521,6 +1523,8 @@ loads:
    cmds=[BOX_CMD, "KooRemapper load load.yaml"], outputs=["box_loaded.k"],
    invariants={"box_loaded.k": {"keywords": ["*LOAD_SEGMENT_SET", "*DEFINE_CURVE"]}},
    notes=["★새 곡선 번호는 덱(인클루드까지)의 곡선 · 표 · 함수 가운데 가장 큰 번호 다음이다(2026-12-23 — 셋은 번호를 나눠 쓴다 Vol_I 17-98. 전엔 곡선만 세어 표 8 번이 있는 덱에 곡선 8 번을 냈다 · rc 0)",
+          "  매개변수로 적은 번호(&LC1)는 그 값으로, *DEFINE_TABLE_MATRIX 는 뒤에 짓는 곡선 번호(표 1000 의 4 행이면 1001 ~ 1004)까지 센다(2026-12-26 — 전엔 세지 않아",
+          "  같은 번호를 또 냈다 · rc 0). 값을 읽지 못한 매개변수가 있으면 [WARN] 한 줄이 그 이름과 새 곡선 번호를 말한다",
           "part 에 덱에 없는 파트 번호를 적으면 rc 1 · 출력 없음(2026-12-22 — 전엔 면이 없다는 경고 뒤 하중 없는 덱을 rc 0 으로 냈다)",
           "mode: pressure | normal_pressure(direction 없이 노출면 전체) | force(총 힘 N 을 투영면적으로 나눠 압력화)",
           "★작은 압력도 그대로 적는다(2026-12-23 — 전엔 소수 네 자리라 0.5 N ÷ 10500 mm2 가 0.0000 이 됐고, SF 의 0 은 기본값 1.0 이라 압력 1.0 이 걸렸다)",
@@ -1636,6 +1640,7 @@ pid_refs: strict
                                                         "*MAT_NONLINEAR_ELASTIC_DISCRETE_BEAM",
                                                         "*DEFINE_COORDINATE_SYSTEM", "*DEFINE_CURVE"]}},
    notes=["★곡선이 쓸 번호대(card_id_start)가 덱의 표(*DEFINE_TABLE*) · 함수(*DEFINE_FUNCTION*) 번호와 겹쳐도 rc 1 · 출력 없음(2026-12-23 — 셋은 번호를 나눠 쓴다 Vol_I 17-98. 전엔 곡선끼리만 견줬다)",
+          "  매개변수로 적은 번호의 값 · *DEFINE_TABLE_MATRIX 가 짓는 곡선 번호와도 견준다(2026-12-26). 값을 읽지 못한 매개변수는 [WARN] 한 줄",
           "CNRB 하나를 Side A/B 두 강체로 쪼개고 같은 자리에 둔 팬텀 노드 2개를 제로길이 discrete beam"
           "(*SECTION_BEAM ELFORM=6 + *MAT_NONLINEAR_ELASTIC_DISCRETE_BEAM) 하나로 잇는다."
           " 원 CNRB 와 그 *SET_NODE_LIST 는 통째로 지운다.",

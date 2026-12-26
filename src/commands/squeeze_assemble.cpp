@@ -6,7 +6,7 @@
 #include "parser/IncludeScan.h"   // emptyMeshWhy — 빈 메시를 거절하는 까닭 글
 #include "parser/IncludeClosure.h" // 인클루드 절점을 옮겨야 하는지(B3)
 #include "parser/CardFields.h"    // flagInt — SOLN 칸
-#include "parser/IdAllocator.h"   // maxOverClosure — 새 곡선 번호는 인클루드까지 센다
+#include "parser/IdAllocator.h"   // warnGaps · limitWhy — 못 센 인클루드 · 번호 상한
 #include "util/YamlComment.h"
 #include "relax.h"
 #include "kw_util.h"   // kw_real — 값을 지키는 10 칸 글
@@ -95,14 +95,15 @@ static sq_SwellRamp sq_swellRamp(const SqueezeConfig& config, const std::string&
     // 끝까지 1 이다(12-24 — 예전 max(10 × 시간, ENDTIM)은 그런 덱에서 해석 도중에 끝났다)
     r.hold = std::max({1.0e10, 10.0 * r.time, 10.0 * endtim});
     KooRemapper::ids::warnGaps(console, closure, "그 안의 곡선 번호와 겹칠 수 있습니다");
-    std::vector<std::string> unread;
-    const int top = KooRemapper::ids::maxOverClosure(lines, closure, [&](const std::vector<std::string>& L) { return ModelAssembler::curveIdTopOf(L, &unread); });
+    std::string unknown;
+    const std::set<int> curves = ModelAssembler::curveIds(all, unknown);
+    const int top = curves.empty() ? 0 : *curves.rbegin();
     if (top == std::numeric_limits<int>::max()) {
         r.why = KooRemapper::ids::limitWhy("곡선 번호", (long long)top + 1);
         return r;
     }
     r.lcid = top + 1;
-    if (!unread.empty()) console.warning("swelling: 곡선 · 표 · 함수 번호가 매개변수(" + unread.front() + (unread.size() > 1 ? " 등" : "") + ")라 읽지 않았다 — 새 곡선 " + std::to_string(r.lcid) + " 과 겹치지 않는지 본다");
+    if (!unknown.empty()) console.warning("swelling: " + ModelAssembler::curveIdDoubt(unknown, r.lcid, r.lcid));
     return r;
 }
 

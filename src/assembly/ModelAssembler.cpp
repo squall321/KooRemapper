@@ -707,8 +707,7 @@ static void ma_firstIds(const std::string& line, int fw, std::vector<long long>&
 }
 
 // 줄들이 정의하는 번호 — battery 덱을 얹을 때 이미 쓰는 번호(`batteryTakenSpans`)를 모으는 몫 가운데 공용 커서가 없는 족(2026-11-08):
-// 열 재질(TMID — `cur_isThermalMaterial`) · 모래시계(HGID) · 곡선 이름공간(`*DEFINE_CURVE*` · `*DEFINE_TABLE*` · `*DEFINE_FUNCTION*` —
-// LS-DYNA 는 곡선 · 표 · 함수가 번호를 나눈다). 첫 데이터 카드(제목 다음)의 첫 칸 — `cur_scanMaterialDefs` 와 같은 칸 읽기
+// 열 재질(TMID — `cur_isThermalMaterial`) · 모래시계(HGID). 첫 데이터 카드(제목 다음)의 첫 칸 — `cur_scanMaterialDefs` 와 같은 칸 읽기
 static void ma_definedIdsIn(const std::vector<std::string>& lines, int fam, std::vector<long long>& out) {
     const int deckFw = deckFieldWidth(lines);
     for (size_t i = 0; i < lines.size(); ++i) {
@@ -717,8 +716,6 @@ static void ma_definedIdsIn(const std::vector<std::string>& lines, int fam, std:
         bool want = false;
         if (fam == bat::FAM_TMAT) want = kw.rfind("*MAT_", 0) == 0 && cur_isThermalMaterial(kw);
         else if (fam == bat::FAM_HOURGLASS) want = kw == "*HOURGLASS" || kw == "*HOURGLASS_TITLE";
-        else if (fam == bat::FAM_CURVE)
-            want = kw.rfind("*DEFINE_CURVE", 0) == 0 || kw.rfind("*DEFINE_TABLE", 0) == 0 || kw.rfind("*DEFINE_FUNCTION", 0) == 0;
         if (!want) continue;
         const int fw = keywordFieldWidth(lines[i], deckFw) == 20 ? 20 : 10;
         const bool titled = kw.find("_TITLE") != std::string::npos;
@@ -732,53 +729,90 @@ static void ma_definedIdsIn(const std::vector<std::string>& lines, int fam, std:
             if (h != std::string::npos && d[h] == '$') continue;
             const size_t k = pos++;
             if (titled && k % 2 == 0) continue;   // 제목 줄은 비어 있을 수 있다
-            ma_firstIds(d, fw, out);   // `*DEFINE_FUNCTION` 의 첫 카드는 FID + HEADING — 칸대로 읽는다(R1)
+            ma_firstIds(d, fw, out);
             if (!every) break;
         }
     }
 }
 
-// 곡선 이름공간의 가장 큰 번호 — 곡선 · 표 · 함수가 번호를 나눈다(Vol_I 17-98 · 17-116). 새 곡선을 내는 op 이 다 이것을 쓴다(2026-12-23 — 예전엔
+// 곡선 이름공간의 번호 — 곡선 · 표 · 함수가 번호를 나눈다(Vol_I 17-98 · 17-116). 새 곡선을 내는 op 이 다 이것을 쓴다(2026-12-23 — 예전엔
 // `*DEFINE_CURVE*` 만 세어 표 8 번이 있는 덱에 곡선 8 번을 냈다 · rc 0). 첫 칸을 빈칸으로 갈라 읽어 칸 폭(10 · 20)을 묻지 않는다
 // ⚠ **`_TITLE` 을 건너뛰어야 한다**(`ld_findMaxSetSegmentId` 와 같은 맹점이었다, 2026-10-16). 제목줄을
 // LCID 줄로 읽어 `*DEFINE_CURVE_TITLE` 의 LCID 를 못 셌다 — 새 곡선이 그 번호를 **다시** 냈다(재현: 덱의
 // `*DEFINE_CURVE_TITLE` LCID 1 옆에 load 가 LCID 1 을 또 냈다, rc 0). 같은 파일의 `mw_scanMaxId` 는 이미 건넌다.
-int ModelAssembler::curveIdTop(const std::vector<std::string>& rawLines) { return curveIdTopOf(rawLines, nullptr); }
-
-int ModelAssembler::curveIdTopOf(const std::vector<std::string>& rawLines, std::vector<std::string>* unread) {
-    int maxId = 0;
-    bool function = false;
-    bool inCurve = false;
-    bool needData = false;
-    bool needTitle = false;
-    for (const auto& line : rawLines) {
-        if (!line.empty() && line[0] == '*') {
-            std::string up = line;
-            for (auto& c : up) c = (char)std::toupper((unsigned char)c);
-            if (up.rfind("*DEFINE_CURVE", 0) == 0 || up.rfind("*DEFINE_TABLE", 0) == 0 || up.rfind("*DEFINE_FUNCTION", 0) == 0) {
-                inCurve = true;
-                function = up.rfind("*DEFINE_FUNCTION", 0) == 0;
-                needData = true;
-                needTitle = (up.find("_TITLE") != std::string::npos);
+// 글자로 보이지 않는 번호도 센다(2026-12-26 — 예전엔 둘 다 새 곡선이 그 번호를 다시 냈다 · rc 0).
+//   매개변수(`&이름`)로 적은 번호 — *PARAMETER 의 정수 값. 같은 이름의 정의가 여럿이면 모두 센다(넘쳐도 번호를 더 띄울 뿐이다)
+//   `*DEFINE_TABLE_MATRIX` 의 곡선 — 표 번호 다음부터 잇따른다(Vol_I 17-444 비고 1 의 같은 꼴 — 표 1000 · 곡선 1001 ~ 1004)
+std::set<int> ModelAssembler::curveIds(const std::vector<const std::vector<std::string>*>& files, std::string& unknown) {
+    std::set<int> ids;
+    auto add = [&ids](long long id, long long more) {
+        for (long long v = std::max(id, 1LL); v <= std::min<long long>(id + more, std::numeric_limits<int>::max()); ++v) ids.insert(static_cast<int>(v));
+    };
+    std::vector<std::pair<std::string, long long>> named;   // 매개변수로 적은 번호 칸 · 그 뒤에 잇따르는 곡선 수
+    for (const auto* L : files) {
+        bool glued = false, matrix = false, title = false;
+        int card = 0;        // 다음에 읽을 카드 — 1 번호 · 2 행렬의 크기 · 0 없음
+        std::string cell;
+        for (const auto& line : *L) {
+            if (!line.empty() && line[0] == '*') {
+                const std::string up = kw_upper(line);
+                matrix = up.rfind("*DEFINE_TABLE_MATRIX", 0) == 0;
+                // 번호 칸 바로 뒤에 글이 붙는 카드 — FID I10 · HEADING A70, TBID I10 · FILENAME A70
+                glued = matrix || up.rfind("*DEFINE_FUNCTION", 0) == 0;
+                card = glued || up.rfind("*DEFINE_CURVE", 0) == 0 || up.rfind("*DEFINE_TABLE", 0) == 0 ? 1 : 0;
+                title = up.find("_TITLE") != std::string::npos;
                 continue;
             }
-            inCurve = false;
-            continue;
+            if (card == 0 || (!line.empty() && line[0] == '$')) continue;
+            if (title) { title = false; continue; }
+            long long more = 0;
+            if (card == 1) {
+                // 앞 열 칸이 비면 LONG 의 스무 칸이다
+                const bool shortCell = line.substr(0, 10).find_first_not_of(' ') != std::string::npos;
+                const std::string head = glued ? line.substr(0, shortCell ? 10 : 20) : line;
+                const size_t at = head.find_first_not_of(" \t");
+                cell = at == std::string::npos ? std::string() : head.substr(at, head.find_first_of(" ,\t", at) - at);
+                card = matrix ? 2 : 0;
+            } else {                                        // NROW · NCOL — 곡선은 열마다 하나(NROW 가 음수면 행마다), 머리 하나는 뺀다
+                std::string t = line;
+                std::replace(t.begin(), t.end(), ',', ' ');
+                long long rows = 0, cols = 0;
+                std::istringstream is(t);
+                is >> rows >> cols;
+                more = (rows < 0 ? -rows : cols) - 1;
+                card = 0;
+                if (rows == 0 || cols <= 0 || more > 1000000) {
+                    if (unknown.empty()) unknown = "*DEFINE_TABLE_MATRIX " + cell + " 의 NROW · NCOL";
+                    continue;
+                }
+            }
+            int id = 0;
+            if (cell.size() > 1 && cell[0] == '&') named.emplace_back(cell, more);
+            else if (std::istringstream(cell) >> id) add(id, more);
         }
-        if (!inCurve || !needData) continue;
-        if (!line.empty() && line[0] == '$') continue;
-        if (needTitle) { needTitle = false; continue; }
-        needData = false;
-        inCurve = false;
-        // 함수는 번호 칸 바로 뒤에 제목이 붙는다(FID I10 · HEADING A70) — 앞 열 칸이 비면 LONG 의 스무 칸이다
-        const bool shortCell = function && line.substr(0, 10).find_first_not_of(' ') != std::string::npos;
-        std::istringstream iss(function ? line.substr(0, shortCell ? 10 : 20) : line);
-        int id = 0;
-        if (iss >> id) maxId = std::max(maxId, id);
-        else if (const size_t at = line.find('&'); unread && at != std::string::npos && line.find_first_not_of(' ') == at)
-            unread->push_back(line.substr(at, line.find_first_of(" ,", at) - at));   // 매개변수로 적은 번호 — 세지 못했다
     }
-    return maxId;
+    if (named.empty()) return ids;
+    std::map<std::string, std::set<int>> values;
+    std::set<std::string> formula;                          // 식으로 적은 이름 — 값을 셈하지 않는다
+    for (const auto* L : files)
+        for (const auto& b : cardcut::blocks(*L))
+            if (b.kw.rfind("*PARAMETER", 0) == 0)
+                newcontacts::eachParam(*L, b, [&](const std::string& n, const std::string& v) {
+                    int x = 0;
+                    if (b.kw.find("_EXPRESSION") != std::string::npos) formula.insert(n);
+                    else if (cards::flagInt(deckscan::trim(v), x)) values[n].insert(x);
+                });
+    for (const auto& [name, more] : named) {
+        const std::string n = kw_upper(name.substr(1));
+        for (int x : values[n]) add(x, more);
+        if (unknown.empty() && (values[n].empty() || formula.count(n))) unknown = name;
+    }
+    return ids;
+}
+
+std::string ModelAssembler::curveIdDoubt(const std::string& unknown, int first, int last) {
+    return "덱이 쓰는 곡선 · 표 · 함수 번호 가운데 " + unknown + " 의 값을 읽지 못했다 — 새 곡선 " + std::to_string(first) +
+           (last > first ? " ~ " + std::to_string(last) : std::string()) + " 과 겹치지 않는지 본다";
 }
 
 // 덱 글자에서 번호 발급이 보는 **정의 카드 머리**만 남긴다(2026-11-08 · `addedDecks_`) — 키워드 줄마다 그 블록의 주석 아닌 첫
@@ -1905,6 +1939,10 @@ int ModelAssembler::inclMax(const std::function<int(const std::vector<std::strin
 //   뒤 contact 가 또 냈다(rc 0 — 같은 번호의 세트 두 벌 · 두 걸음은 3 · 4). 인클루드와 따로 둔다 — inclMax 를 「인클루드 안에서 쓰인다」 판정에도 쓴다
 int ModelAssembler::addedMax(const std::function<int(const std::vector<std::string>&)>& scan) const {
     if (addedKeywordBlocks_.empty()) return 0;
+    return scan(addedLines());
+}
+
+std::vector<std::string> ModelAssembler::addedLines() const {
     std::vector<std::string> lines;
     for (const auto& b : addedKeywordBlocks_) {
         size_t a = 0;
@@ -1915,7 +1953,15 @@ int ModelAssembler::addedMax(const std::function<int(const std::vector<std::stri
             a = e + 1;
         }
     }
-    return scan(lines);
+    return lines;
+}
+
+std::set<int> ModelAssembler::curveIdsInUse(std::string& unknown) const {
+    const std::vector<std::string> added = addedLines();
+    std::vector<const std::vector<std::string>*> files{&rawLines_, &added};
+    for (const auto& f : incl_.files) files.push_back(&f.lines);
+    for (const auto& d : addedDecks_) files.push_back(&d);
+    return curveIds(files, unknown);
 }
 
 // 멤버 커서를 인클루드 파일마다 **주 덱과 같은 규칙으로** 센 값 위로 올린다 — 같은 `KFileReader`
@@ -18903,7 +18949,10 @@ bool ModelAssembler::applyMatswap(const MatswapOperation& op, const std::string&
     int maxHGID  = std::max({scanMax("*HOURGLASS"), hourglassIdTop(rawLines_),
                              inclMax([](const std::vector<std::string>& L) { return hourglassIdTop(L); }),
                              addedMax([](const std::vector<std::string>& L) { return hourglassIdTop(L); })});
-    int maxLCID  = std::max({curveIdTop(rawLines_), inclMax(curveIdTop), addedMax(curveIdTop)});   // 표 · 함수까지
+    std::string unknownCurve;   // 값을 모르는 곡선 번호
+    const std::set<int> curves = curveIdsInUse(unknownCurve);   // 표 · 함수까지
+    const int curveTop = curves.empty() ? 0 : *curves.rbegin();
+    int maxLCID  = curveTop;
     // SECID · MID 는 공용 커서(`maxSectionId_` · `maxMaterialId_` — 쌓인 섹션 · 재질 묶음까지 센 값 + 같은 assemble 의 앞 op 이 낸 번호)와
     // 견준다 — 앞 op 이 덧붙인 카드(새 재질 · 섹션)는 아직 rawLines_ 에 없어 이 훑기가 못 본다. 예전엔 offset 이 낸 MID 2 · SECID 2 를 뒤의
     // matswap 이 또 냈다(망가진 카드 2건 · 11-08 (d)). MID 는 공용 재질 훑기로 센다(열 재질 TMID · `*MAT_ADD_*` 는 MID 가 아니다)
@@ -18958,6 +19007,8 @@ bool ModelAssembler::applyMatswap(const MatswapOperation& op, const std::string&
         infoMessages.push_back("[matswap]   &" + p.name + " (" + idt + ") " +
                                std::to_string(p.ivalue) + " -> " + std::to_string(newVal));
     }
+
+    if (!unknownCurve.empty() && maxLCID > curveTop) infoMessages.push_back("[WARN] [matswap] " + curveIdDoubt(unknownCurve, curveTop + 1, maxLCID));
 
     // 낸 번호를 공용 커서에 올린다 — 뒤 op 이 같은 번호를 다시 내지 않게
     maxSectionId_  = std::max(maxSectionId_, maxSECID);
@@ -21357,7 +21408,10 @@ bool ModelAssembler::applyLoad(const LoadOperation& op) {
     // 인클루드 파일도 같은 스캐너로 센다(`inclMax`) — 이미 있는 번호를 다시 내지 않게
     // 세트 커서는 마지막으로 낸 번호를 든다 — 새 번호는 bumpId(정수 상한에서 멈추고 writeOutput 이 거절 · 2026-11-22)
     int setCursor = std::max({ld_findMaxSetSegmentId(rawLines_), inclMax(ld_findMaxSetSegmentId), addedMax(ld_findMaxSetSegmentId)});   // 앞 op 의 덧붙인 세트도(M16)
-    int curveCursor = std::max({curveIdTop(rawLines_), inclMax(curveIdTop), addedMax(curveIdTop)});
+    std::string unknownCurve;   // 값을 모르는 곡선 번호
+    const std::set<int> curves = curveIdsInUse(unknownCurve);
+    const int curveTop = curves.empty() ? 0 : *curves.rbegin();
+    int curveCursor = curveTop;
     std::vector<std::string> insertBlocks;
     int loadCount = 0;
 
@@ -21577,6 +21631,7 @@ bool ModelAssembler::applyLoad(const LoadOperation& op) {
     }
     maxSetId_ = std::max(maxSetId_, setCursor);   // 공용 세트 커서도 올린다 — 뒤 op(battery …)이 이 세트를 센다(2026-11-08 · G1)
 
+    if (!unknownCurve.empty() && curveCursor > curveTop) infoMessages.push_back("[WARN] [load] " + curveIdDoubt(unknownCurve, curveTop + 1, curveCursor));
     infoMessages.push_back("[load] Applied " + std::to_string(loadCount) + " load case(s)");
     return true;
 }
@@ -26171,7 +26226,7 @@ static void ma_contactIdsIn(const std::vector<std::string>& lines, std::vector<l
         if (c.hasId && c.idCid > 0) out.push_back(c.idCid);
 }
 
-std::vector<std::vector<std::pair<long long, long long>>> ModelAssembler::batteryTakenSpans() const {
+std::vector<std::vector<std::pair<long long, long long>>> ModelAssembler::batteryTakenSpans(std::string& unknownCurve) const {
     std::vector<std::vector<long long>> ids(bat::FAM_COUNT);
     auto scanLines = [&ids](const std::vector<std::string>& L) {
         ma_nodeIdsIn(L, ids[bat::FAM_NODE]);
@@ -26179,7 +26234,7 @@ std::vector<std::vector<std::pair<long long, long long>>> ModelAssembler::batter
         ma_partIdsIn(L, ids[bat::FAM_PART]);
         for (int v : cur_scanSectionIdsInUse(L)) ids[bat::FAM_SECTION].push_back(v);
         for (int v : matids::inUse(L)) ids[bat::FAM_MAT].push_back(v);
-        for (int fam : {bat::FAM_TMAT, bat::FAM_HOURGLASS, bat::FAM_CURVE}) ma_definedIdsIn(L, fam, ids[static_cast<size_t>(fam)]);
+        for (int fam : {bat::FAM_TMAT, bat::FAM_HOURGLASS}) ma_definedIdsIn(L, fam, ids[static_cast<size_t>(fam)]);
         cur_setIdsIn(L, ids[bat::FAM_SET]);
         ma_contactIdsIn(L, ids[bat::FAM_CONTACT]);
     };
@@ -26187,14 +26242,8 @@ std::vector<std::vector<std::pair<long long, long long>>> ModelAssembler::batter
     scanLines(rawLines_);
     for (const auto& f : incl_.files) scanLines(f.lines);
     for (const auto& d : addedDecks_) scanLines(d);
-    {
-        std::vector<std::string> pending;
-        for (const auto& blk : addedKeywordBlocks_) {
-            std::istringstream in(blk);
-            for (std::string l; std::getline(in, l);) pending.push_back(l);
-        }
-        scanLines(pending);
-    }
+    scanLines(addedLines());
+    for (int v : curveIdsInUse(unknownCurve)) ids[bat::FAM_CURVE].push_back(v);
     // 메모리 — 리더가 읽은 것(주 덱) · 앞 op 이 더한 절점 · 요소
     for (const auto& [nid, n] : baseMesh_.nodes) { (void)n; ids[bat::FAM_NODE].push_back(nid); }
     for (const auto& [eid, e] : baseMesh_.elements) { (void)e; ids[bat::FAM_ELEM].push_back(eid); }
@@ -26480,7 +26529,8 @@ bool ModelAssembler::applyBattery(const BatteryOperation& op, const std::string&
         errorMessage_ = "[battery] " + err;
         return false;
     }
-    const auto taken = batteryTakenSpans();
+    std::string unknownCurve;
+    const auto taken = batteryTakenSpans(unknownCurve);
     bat::IdShift by{};
     std::vector<std::vector<long long>> mine(bat::FAM_COUNT);   // battery 의 족마다 번호(정렬 · 중복 없음)
     for (int fam = 0; fam < bat::FAM_COUNT; ++fam) {
@@ -26496,6 +26546,8 @@ bool ModelAssembler::applyBattery(const BatteryOperation& op, const std::string&
             return false;
         }
     }
+    if (const auto& c = mine[bat::FAM_CURVE]; !unknownCurve.empty() && !c.empty())
+        infoMessages.push_back("[WARN] [battery] " + curveIdDoubt(unknownCurve, static_cast<int>(c.front() + by[bat::FAM_CURVE]), static_cast<int>(c.back() + by[bat::FAM_CURVE])));
     if (sr.includesDynain && (by[bat::FAM_NODE] != 0 || by[bat::FAM_ELEM] != 0)) {
         errorMessage_ = "[battery] battery 덱이 *INCLUDE_DYNAIN(" + cfg.dynainFile + ")을 끌어온다 — 번호를 옮기면(절점 +" +
                         std::to_string(by[bat::FAM_NODE]) + " · 요소 +" + std::to_string(by[bat::FAM_ELEM]) +

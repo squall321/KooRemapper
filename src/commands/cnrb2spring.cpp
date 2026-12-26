@@ -364,7 +364,7 @@ struct CgUsedIds {
 
 static CgUsedIds cg_scanUsedIds(const std::vector<std::string>& lines) {
     CgUsedIds u;
-    enum Kind { NONE, NODE, ELEM, PART, SECT, CURVE, COORD };   // MID 는 공용 재질 훑기(아래 `matids::inUse`)
+    enum Kind { NONE, NODE, ELEM, PART, SECT, COORD };   // MID 는 공용 재질 훑기(아래 `matids::inUse`) · 곡선은 부르는 쪽(ModelAssembler::curveIds)
     Kind kind = NONE;
     bool firstDataTaken = false;
     bool titlePending = false;   // '_TITLE' 카드의 제목 줄 한 줄
@@ -385,8 +385,6 @@ static CgUsedIds cg_scanUsedIds(const std::vector<std::string>& lines) {
                 kind = KooRemapper::parseElementKeyword(tr).family == KooRemapper::ElemFamily::NONE ? ELEM : NONE;
             else if (up.rfind("*PART", 0) == 0)               kind = PART;
             else if (up.rfind("*SECTION_", 0) == 0)           kind = SECT;
-            // 곡선 · 표 · 함수는 번호를 나눈다(Vol_I 17-98 · 17-116)
-            else if (up.rfind("*DEFINE_CURVE", 0) == 0 || up.rfind("*DEFINE_TABLE", 0) == 0 || up.rfind("*DEFINE_FUNCTION", 0) == 0) kind = CURVE;
             else if (up.rfind("*DEFINE_COORDINATE", 0) == 0)  kind = COORD;
             else                                              kind = NONE;
             coordPaired = (kind == COORD && up.find("_SYSTEM") != std::string::npos);
@@ -416,9 +414,7 @@ static CgUsedIds cg_scanUsedIds(const std::vector<std::string>& lines) {
             if (pid > 0) u.part.insert(pid);
             continue;
         }
-        // SECTION·DEFINE_CURVE·DEFINE_COORDINATE — 제목 줄은 '_TITLE 이면 한 줄' 로만 건넌다(cg_parseNodeSets 와 같은 판정).
-        // 여기서 cg_looksLikeDataLine 으로 거르면 칸이 하나뿐인 헤더 줄(예: *DEFINE_CURVE_TITLE 의 LCID)이
-        // 통째로 걸러지고 다음 데이터 줄이 ID 로 등록돼 충돌 검사가 죽는다.
+        // SECTION·DEFINE_COORDINATE — 제목 줄은 '_TITLE 이면 한 줄' 로만 건넌다(cg_parseNodeSets 와 같은 판정).
         if (titlePending) {
             titlePending = false;
             if (!cg_looksLikeDataLine(ln)) continue;   // 진짜 제목 줄만 건넌다
@@ -440,11 +436,7 @@ static CgUsedIds cg_scanUsedIds(const std::vector<std::string>& lines) {
         int id = cg_toInt(cg_field10(ln, 0));
         if (id <= 0) continue;
         firstDataTaken = true;
-        switch (kind) {
-            case SECT:  u.sect.insert(id);  break;
-            case CURVE: u.curve.insert(id); break;
-            default: break;
-        }
+        if (kind == SECT) u.sect.insert(id);
     }
     // 격자 요소(솔리드 · 셸 · 두께 셸 — 옵션 변형 · 2차 · COMPOSITE 까지)의 EID — 정본 걸음(2026-12-04 · 예전 토큰 셈은 ORTHO 의 방향 줄 ·
     // COMPOSITE 층 줄의 첫 칸을 EID 로 세었다). 줄 수를 모르는 블록은 데이터 줄마다 첫 칸을 넉넉히 센다(바닥은 높아질 뿐이다)
@@ -1039,7 +1031,7 @@ int cnrb2spring_apply(std::vector<std::string>& lines,
     for (const auto& f : incl.files) {
         const CgUsedIds u = cg_scanUsedIds(f.lines);
         for (auto [dst, src] : {std::pair{&used.node, &u.node}, {&used.elem, &u.elem}, {&used.part, &u.part},
-                                {&used.sect, &u.sect}, {&used.mat, &u.mat}, {&used.curve, &u.curve},
+                                {&used.sect, &u.sect}, {&used.mat, &u.mat},
                                 {&used.set, &u.set}, {&used.coord, &u.coord}})
             dst->insert(src->begin(), src->end());
         for (const auto& kv : cg_parseNodeSets(f.lines)) used.set.insert(kv.first);
@@ -1049,6 +1041,12 @@ int cnrb2spring_apply(std::vector<std::string>& lines,
     struct Ns { const char* name; const std::set<int>* mine; const std::set<int>* used; const char* key; };
     std::set<int> mySect{secId}, myMat{matId}, myCurve{lcAxial, lcShear}, myCoord{coordId};
     if (lcRotUse > 0) myCurve.insert(lcRot);
+    std::vector<const std::vector<std::string>*> deckFiles{&lines};
+    for (const auto& f : incl.files) deckFiles.push_back(&f.lines);
+    std::string unknownCurve;   // 값을 모르는 곡선 번호
+    used.curve = KooRemapper::ModelAssembler::curveIds(deckFiles, unknownCurve);
+    if (!unknownCurve.empty())
+        console.warning("[cnrb2spring] " + KooRemapper::ModelAssembler::curveIdDoubt(unknownCurve, *myCurve.begin(), *myCurve.rbegin()));
     Ns nss[] = {
         {"노드",   &newNodeIds, &used.node,  "node_id_start"},
         {"요소",   &newElemIds, &used.elem,  "elem_id_start"},
