@@ -180,11 +180,12 @@ def test_meshfix_gmsh(binary, gmsh):
     check("geo: 배경 크기장(Field[3])에도 '--' 없음",
           "--" not in geo.replace("// KooRemapper meshfix", ""), geo[:200])
 
+    # gmsh 를 -v 3 으로 부르므로 오류가 없으면 로그가 빈다 — 파일이 생겼는지만 본다(None 이면 래퍼가 안 돈 것)
     log = open(os.path.join(save, "saved.log"), encoding="utf-8", errors="replace").read() \
-        if os.path.exists(os.path.join(save, "saved.log")) else ""
-    bad = [ln for ln in log.splitlines()
+        if os.path.exists(os.path.join(save, "saved.log")) else None
+    bad = [ln for ln in (log or "").splitlines()
            if "matheval" in ln.lower() or "parse error" in ln.lower()]
-    check("gmsh 로그에 matheval·parse error 없음", log != "" and not bad, "; ".join(bad[:3]))
+    check("gmsh 로그에 matheval·parse error 없음", log is not None and not bad, "; ".join(bad[:3]))
 
     print("[meshfix: 공백·따옴표가 든 경로 (POSIX 셸 인용)]")
     qdir = os.path.join(d, "sp ace's $dir")
@@ -206,7 +207,7 @@ def main():
         return 2
     binary = os.path.abspath(sys.argv[1])
     gmsh = sys.argv[2] if len(sys.argv) > 2 else \
-        os.environ.get("KOOREMAPPER_TEST_GMSH") or os.path.join(REPO, "dist", "gmsh", "gmsh")
+        os.environ.get("KOOREMAPPER_TEST_GMSH") or os.environ.get("KOOREMAPPER_GMSH") or os.path.join(REPO, "dist", "gmsh", "gmsh")
 
     test_ale(binary)
     test_meshfix_source()

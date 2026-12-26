@@ -87,7 +87,7 @@ def write(path, text, bom=False):
 def find_gmsh(argv):
     if len(argv) > 2 and os.path.isfile(argv[2]):
         return os.path.abspath(argv[2])
-    env = os.environ.get("KOOREMAPPER_TEST_GMSH")
+    env = os.environ.get("KOOREMAPPER_TEST_GMSH") or os.environ.get("KOOREMAPPER_GMSH")
     if env and os.path.isfile(env):
         return os.path.abspath(env)
     cand = os.path.join(REPO, "dist", "gmsh", "gmsh")
