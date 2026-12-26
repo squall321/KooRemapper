@@ -2412,7 +2412,8 @@ deck_units: t-mm-s
           "비울 파트가 인클루드 안에 있으면 rc 1 — flatten_includes: true 로 한 덱으로 펼쳐 돌린다",
           "산출 둘 — `<output>.k` · `<output>_place_fragment.json`(report 로 바꾼다 — 상자 · 가운데 이동 · 새 파트와 질량 · 번호 구간 · 옛 파트가 간 곳 · 옮긴 자리 · 경고)",
           "층 파트가 있는데 덱의 `*CONTROL_SHELL` LAMSHT 가 꺼져 있으면(셸 3 · 두께 셸 4 · 둘 다 5) 경고한다",
-          "새 파트에 닿는 묶는 접촉(TIED · TIEBREAK)에서 새 파트의 면이 상대 면과 묶임 거리(Vol_I 11-124)보다 벌어져 묶일 절점이 하나도 없으면 접촉의 줄과 두 거리를 경고한다. 접촉 카드는 그대로 둔다"])
+          "새 파트에 닿는 묶는 접촉(TIED · TIEBREAK)에서 새 파트의 면이 상대 면과 묶임 거리(Vol_I 11-124)보다 벌어져 묶일 절점이 하나도 없으면 접촉의 줄과 두 거리를 경고한다.",
+          "  묶는 규칙이 다른 꼴(MORTAR · TIED_WELD · SPOTWELD · 한 면 안의 묶음)은 재지 못했다고 말한다. 접촉 카드는 그대로 둔다"])
 op("apply_carryover_plan", "메시 편집", "StepForge 이월 계획(plan.json 판 1 · 2 · 변위장 · 조각 · 새 셸 섹션)을 덱 PID 마다 **적용한다** — keep · transform · morph · remesh · delete · 새 파트",
    "이월 carryover 계획 plan CAD 개정 변위장 field morph transform remesh delete 바꿔 넣기 stepforge 적용",
    "KooRemapper apply_carryover_plan <config.yaml>",

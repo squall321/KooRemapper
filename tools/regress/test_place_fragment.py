@@ -1464,6 +1464,28 @@ def part_t():
     rc, w, log = one(seg(left, other), 3)
     check("다 요소의 면이면 거리를 말한다", rc == 0 and len(w) == 1 and "2 이고 묶임 거리는 0.7071" in w[0], log)
 
+    # 묶는 규칙이 다른 꼴 — 재지 못한다고 말한다. 새 파트에 닿지 않는 것과 나중에 켜지는 것은 말하지 않는다
+    four = lambda kw: [c10(0.0, 0.0, 0.0)] if "WELD" in kw and "SPOTWELD" not in kw else [c10(0.05)] if kw.endswith("SURFACE_TIED") else [c10(2, 30.0, 30.0)] if "TIEBREAK" in kw else []
+    blind = lambda kw, a=40, b=1, sa=3, sb=3: tie(a, b, sa, sb, kw="*CONTACT_" + kw, extra=four(kw))
+    for kw, page in (("AUTOMATIC_SURFACE_TO_SURFACE_TIED_WELD", "11-49"), ("AUTOMATIC_SURFACE_TO_SURFACE_MORTAR_TIED", "11-133"), ("AUTOMATIC_SURFACE_TO_SURFACE_TIEBREAK_MORTAR", "11-133"),
+                     ("SPOTWELD", "11-125"), ("SPOTWELD_WITH_TORSION", "11-125")):
+        rc, w, log = one(blind(kw), 2.5)
+        check("★재는 자가 없는 묶음 — *CONTACT_" + kw, rc == 0 and len(w) == 1 and "재지 못했다" in w[0] and page in w[0] and kw + ")" in w[0], log)
+        rc, w, log = one(lid + blind(kw, 70))
+        check("… 새 파트에 닿지 않으면 말하지 않는다", rc == 0 and not w, log)
+    for kw in ("AUTOMATIC_SINGLE_SURFACE_TIED", "AUTOMATIC_SINGLE_SURFACE_TIEBREAK", "AUTOMATIC_GENERAL_TIEBREAK"):
+        for name, (a, sa), wide in (("파트 세트", (50, 2), 1), ("모든 파트(SURFA 0)", (0, 0), 1), ("다른 파트의 세트", (60, 2), 0)):
+            rc, w, log = one(lid + pset(60, 1, 70) + blind(kw, a, 0, sa, 0), 2.5)
+            check("%s한 면 안의 묶음 — *CONTACT_%s · %s" % ("★" if wide else "", kw, name), rc == 0 and len(w) == wide and (not wide or "재지 못했다" in w[0] and "11-9" in w[0]), log)
+    rc, w, log = one(["*CONTACT_AUTOMATIC_SINGLE_SURFACE_TIED", c10(50, 0, 2, 0), c10(0.1, "", "", "", "", "", 0.5), c10(1.0, 1.0), c10(0.05)], 2.5)
+    check("나중에 켜지는 것은 말하지 않는다", rc == 0 and not w, log)
+    # 모형 전체(종류 5)를 한쪽으로 — 다른 파트 모두의 바깥면으로 잰다
+    for name, cards in (("SURFBTYP 5", tie(40, 0, 3, 5)), ("SURFATYP 5", tie(0, 1, 5, 3))):
+        rc, w, log = one(lid + cards)
+        check("한쪽이 모형 전체인 묶음 — 붙어 있으면 말하지 않는다(%s)" % name, rc == 0 and not w, log)
+        rc, w, log = one(lid + cards, 2.5)
+        check("★한쪽이 모형 전체인 묶음 — 떠 있으면 거리를 말한다(%s)" % name, rc == 0 and len(w) == 1 and "1.5 이고 묶임 거리는" in w[0], log)
+
 
 if __name__ == "__main__":
     if len(sys.argv) < 2:

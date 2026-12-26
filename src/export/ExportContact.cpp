@@ -63,6 +63,18 @@ Form formOf(std::string t) {
     return f;
 }
 
+// 묶거나 붙이는 접촉인데 벌어짐을 재는 자가 없는 꼴의 까닭. 재는 꼴이거나 묶지 않는 접촉이면 비었다
+std::string unruled(const std::string& t) {
+    auto has = [&](const char* w) { return t.find(w) != std::string::npos; };
+    if (starts(t, "2D_")) return {};
+    if (starts(t, "SPOTWELD")) return "보 용접의 절점을 면에 묶는 꼴이다(Vol_I 11-125)";
+    if (has("_TIED_WELD")) return "용접 온도에 이른 뒤에 닿은 절점을 묶는 꼴이다(Vol_I 11-49)";
+    if (!has("_TIED") && !has("TIEBREAK")) return {};
+    if (has("_MORTAR")) return "MORTAR 는 묶는 거리를 요소의 두께나 PENMAX 로 따로 정한다(Vol_I 11-133)";
+    if (has("SINGLE_SURFACE") || has("GENERAL")) return "한 면 안에서 가까운 곳끼리 묶는 꼴이라 짝이 되는 면이 적혀 있지 않다(Vol_I 11-9)";
+    return {};
+}
+
 struct Side { std::vector<Facet> faces; std::vector<int> nodes; bool whole = false; std::vector<std::array<int, 4>> stray; };   // stray 는 요소의 면이 아닌 세그먼트
 
 // 묶음의 주 면 하나와 그 둘레를 빨리 찾는 격자
@@ -495,7 +507,7 @@ struct Contacts {
         for (const int p : pids) if (const auto it = elemsOf.find(p); it != elemsOf.end()) for (const uint32_t i : it->second) own.insert(m.nodesOf(m.elems[i]), m.nodesOf(m.elems[i]) + m.elems[i].n);
         auto ours = [&](const std::array<int, 4>& g) { return std::any_of(g.begin(), g.end(), [&](int n) { return own.count(n) > 0; }); };
         auto touches = [&](const Side& s) {
-            return std::any_of(s.faces.begin(), s.faces.end(), [&](const Facet& q) { return pids.count(m.elems[q.elem].pid) > 0; }) || std::any_of(s.nodes.begin(), s.nodes.end(), [&](int n) { return own.count(n) > 0; }) || std::any_of(s.stray.begin(), s.stray.end(), ours);
+            return s.whole || std::any_of(s.faces.begin(), s.faces.end(), [&](const Facet& q) { return pids.count(m.elems[q.elem].pid) > 0; }) || std::any_of(s.nodes.begin(), s.nodes.end(), [&](int n) { return own.count(n) > 0; }) || std::any_of(s.stray.begin(), s.stray.end(), ours);
         };
         auto any = [](const Side& s) { return !s.faces.empty() || !s.nodes.empty() || !s.stray.empty(); };
         auto split = [&](const Side& s) {                    // pids 의 것 · 나머지
@@ -509,8 +521,11 @@ struct Contacts {
         auto unread = [](const Side& s, const char* name) { return s.stray.empty() ? std::string() : std::string(name) + " 의 세그먼트 " + str(static_cast<long long>(s.stray.size())) + " 개가 요소의 면이 아니다(면의 절점을 다 적지 않은 것 · 덱에 없는 절점)"; };
         for (const ContactDef& c : ct_parseContacts(m.deck.lines)) {
             Form f = formOf(c.type);
-            if (f.kind == Kind::Other && starts(c.type, "TIED_")) f.kind = Kind::Tie;                      // 옮기지 않는 꼴(_FAILURE · SHELL_EDGE_TO_SOLID)도 묶는 규칙은 같다
-            if ((f.kind != Kind::Tie && f.kind != Kind::Break) || c.cardLine[2] < 0) continue;
+            const std::string blind = unruled(c.type);
+            const bool self = !blind.empty() && (c.type.find("SINGLE_SURFACE") != std::string::npos || c.type.find("GENERAL") != std::string::npos);
+            if (self) f.kind = Kind::Self;
+            else if (!blind.empty() || (f.kind == Kind::Other && starts(c.type, "TIED_"))) f.kind = Kind::Tie;   // 옮기지 않는 꼴(_FAILURE · SHELL_EDGE_TO_SOLID)도 묶는 규칙은 같다
+            if ((f.kind != Kind::Tie && f.kind != Kind::Break && !self) || c.cardLine[2] < 0) continue;
             ApartTie t;
             t.block = blockAt.at(static_cast<size_t>(c.startLine));
             t.id = c.idCid;
@@ -519,8 +534,10 @@ struct Contacts {
             auto row = [&](int line) { return Row{cardcut::cut(m.deck.lines[static_cast<size_t>(line)], width).f, &odd}; };
             const Row one = row(c.cardLine[0]), two = row(c.cardLine[1]), three = row(c.cardLine[2]);
             if (two(6) != 0) continue;
-            const Side a = side(one, 0, f, t.block, badA), b = side(one, 1, f, t.block, badB);
-            if (a.whole || b.whole || (!touches(a) && !touches(b))) continue;
+            Side a = side(one, 0, f, t.block, badA), b = self ? Side() : side(one, 1, f, t.block, badB);
+            if (!touches(a) && !touches(b)) continue;
+            if (!blind.empty()) { t.why = blind; out.push_back(t); continue; }
+            for (Side* s : {&a, &b}) if (s->whole) for (const auto& p : elemsOf) { const auto& q = skin(p.first); s->faces.insert(s->faces.end(), q.begin(), q.end()); }   // 종류 5 — 모든 파트의 바깥면
             t.why = !badA.empty() ? (a.stray.empty() ? badA : unread(a, "SURFA")) : !badB.empty() ? (b.stray.empty() ? badB : unread(b, "SURFB")) : odd;
             if (!t.why.empty()) { out.push_back(t); continue; }
             // pids 와 나머지 사이만 본다 — 세트의 다른 파트가 묶여 있으면 이 파트가 떨어진 것이 가려진다. pids 끼리만 묶는 접촉이면 그대로 잰다

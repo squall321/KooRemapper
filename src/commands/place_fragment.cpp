@@ -787,7 +787,7 @@ std::vector<std::string> tiesApart(const std::string& deck, const std::string& s
         const size_t line = static_cast<size_t>(b.line);
         if ((main && line >= from && line <= to) || (t.others && loose.count(card(m, t.block)))) continue;
         const std::string who = "묶는 접촉" + (t.id ? " " + std::to_string(t.id) : std::string()) + "(" + (main ? "산출" : Platform::getFilename(b.file)) + " line " + std::to_string(line) + " " + b.keyword + ")";
-        if (!t.why.empty()) out.push_back(who + " — 두 면 사이를 재지 못했다: " + t.why);
+        if (!t.why.empty()) out.push_back(who + " — 두 면 사이를 재지 못했다: " + t.why + ". 새 파트가 상대 면에 붙어 있는지 직접 본다");
         else if (t.gap > t.reach)
             out.push_back(who + "에서 새 파트의 면이 상대 면과 벌어져 있다 — 가장 가까운 곳이 " + num(t.gap, "%.4g") + " 이고 묶임 거리는 " + num(t.reach, "%.4g") + " 이다(Vol_I 11-124). 솔버는 경고만 하고 묶지 않아 두 파트가 떨어진다. 조각의 자리(at · align)를 맞춘다 — 접촉 카드는 바꾸지 않았다");
         else
@@ -1405,7 +1405,7 @@ int runPlaceFragment(const std::string& yamlFile, ConsoleOutput& console, bool s
             return std::any_of(L.begin(), L.end(), [](const std::string& l) {
                 if (l.empty() || l[0] != '*') return false;
                 const std::string kw = deckscan::upper(l);
-                return kw.rfind("*CONTACT_", 0) == 0 && (kw.find("TIED_") != std::string::npos || kw.find("TIEBREAK") != std::string::npos);
+                return kw.rfind("*CONTACT_", 0) == 0 && (kw.find("TIED") != std::string::npos || kw.find("TIEBREAK") != std::string::npos || kw.find("SPOTWELD") != std::string::npos);
             });
         };
         if (ties(out) || std::any_of(closure.files.begin(), closure.files.end(), [&](const auto& f) { return ties(f.lines); }))
