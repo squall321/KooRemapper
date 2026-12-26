@@ -2,11 +2,11 @@
 
 `python3 tools/bkit/sync_status.py` 가 계획 문서의 체크 칸을 세어 적습니다. 손으로 고치지 마십시오.
 
-계획 68개 가운데 44개가 끝났습니다. 칸은 1,411개 가운데 1,312개를 채웠습니다.
+계획 68개 가운데 44개가 끝났습니다. 칸은 1,415개 가운데 1,316개를 채웠습니다.
 
 | 계획 | 단계 | 채운 칸 | 마지막 변경 | 남은 첫 줄 |
 |---|---|---|---|---|
-| [다음 판 — 미룬 결함 · codex 가지 · 웹 고도화 (2026-12-26)](features/next-binary-1226.plan.md) | 진행 | 25 / 26 | 2026-12-26 | 게시할지 사용자에게 묻는다 |
+| [다음 판 — 미룬 결함 · codex 가지 · 웹 고도화 (2026-12-26)](features/next-binary-1226.plan.md) | 진행 | 29 / 30 | 2026-12-26 | postprocess 스모크 — 이 박스의 KooSlurm(5010)이 뜬 뒤 다시 잰다 |
 | [그다음 바이너리 판 목록(12-26)](features/deferred-defects-1226.plan.md) | 계획 | 0 / 38 | 2026-12-26 | 한쪽 끝이 45° 넘게 기운 호에서 simple_bent 와 extract-surface --face top → shell_… |
 | [웹 콘솔 고도화 — 덱과 리포트가 무엇을 말하는지 먼저 보이기(12-26)](features/console-insight-1226.plan.md) | 끝 | 41 / 41 | 2026-12-26 |  |
 | [그다음 바이너리 판 목록(12-24)](features/deferred-defects-1224.plan.md) | 진행 | 99 / 108 | 2026-12-26 | (12-26 사용자 결정 대기 — dual_offset 의 식) 같은 문제가 offset 의 prestress_mode: d… |
