@@ -1499,6 +1499,67 @@ void OrWriter::rigidBodies() {
     }
 }
 
+// 두 절점의 점용접(*CONSTRAINED_SPOTWELD — Vol_I 10-210) → 절점 둘의 세트와 *CONSTRAINED_GENERALIZED_WELD_SPOT(힘으로 끊어지는 강체). starter 가 바꾸는 꼴은 단위에서 어림한 강성의 스프링이라
+// *CONTROL_UNITS 가 없으면 멈추고(오류 2000 · 200041), 있어도 무르게 늘어져 0.50 ms 에 끊어질 용접이 0.69 ms 에 끊어졌다. 바꾼 꼴은 0.50 ms 다(엔진으로 재 봄 2026-12-26)
+void OrWriter::spotWelds(Ledger& led) {
+    std::set<int> held;                                // 앞의 용접이 쥔 절점
+    // 절점 하나가 강체 둘에 들면 starter 는 뒤의 것을 걸지 않는다(경고 1026 뿐 — 용접이 말없이 사라진다. 재 봄)
+    auto shared = [&](const std::vector<int>& ids) -> std::string {
+        for (const int n : ids)
+            if (bodyOf_.count(n) || held.count(n))
+                return std::string(kDeckFault) + "절점 " + std::to_string(n) + " 이 " + (bodyOf_.count(n) ? "강체" : "다른 점용접") + "에도 들어 있다 — 절점 하나는 강체 둘에 들 수 없다(Vol_I 10-212 주석 1)";
+        held.insert(ids.begin(), ids.end());
+        return {};
+    };
+    for (size_t b = 0; b < out_.size(); ++b) {
+        const std::string& kw = B(b).keyword;
+        const int bi = static_cast<int>(b);
+        if (!out_[b].keep) continue;
+        if (bare(kw) == "*CONSTRAINED_GENERALIZED_WELD_SPOT") {
+            for (const Card& c : cardsWithId(b))
+                if (const Set* s = isCut(b, c.line) ? nullptr : modelSet(Set::Kind::Node, idOf(cut(b, c.line), 0)))
+                    if (const std::string why = shared(s->ids); !why.empty()) led.mark(bi, Cls::Dropped, why + ". starter 는 이 용접을 걸지 않는다");
+            continue;
+        }
+        if (!starts(kw, "*CONSTRAINED_SPOTWELD")) continue;
+        const size_t id = cards::has(kw, "_ID"), filter = cards::has(kw, "_FILTERED_FORCE");
+        const auto rows = dataOf(b);
+        std::set<std::string> say;                     // 잃는 것 — 용접마다 되풀이하지 않는다
+        size_t welds = 0;
+        for (size_t i = id; i < rows.size(); i += 1 + id + filter) {
+            const auto f = cut(b, rows[i]);
+            const std::vector<int> n = {idOf(f, 0), idOf(f, 1)};
+            std::string why;
+            for (const int x : n) if (why.empty() && !m_.node(x) && !m_.joinedKept.count(x)) why = std::string(kDeckFault) + "절점 " + std::to_string(x) + " 이 덱에 없거나 읽지 못한 줄이다";
+            if (why.empty()) why = shared(n);
+            if (!why.empty()) { led.mark(bi, Cls::Dropped, why + ". 그 용접을 뺐다"); continue; }
+            std::vector<std::string> g = {"0.0", "0.0", "0.0", "0.0", "2.0", "2.0"};      // TFAIL EPSF SN SS N M
+            bool breaks = false;
+            for (size_t k = 0; k < 2; ++k) {           // 0 이면 그쪽 힘으로는 끊어지지 않는다
+                const char* const force = k ? "SS " : "SN ";
+                const double s = realOf(f, 2 + k), e = realOf(f, 4 + k);
+                if (s < 0) say.insert("온도 곡선으로 준 세기(" + (force + deckscan::trim(f[2 + k])) + ")는 옮기지 못한다 — 그쪽 힘으로는 끊어지지 않는다");
+                if (!(s > 0)) continue;
+                breaks = true;
+                g[2 + k] = deckscan::trim(f[2 + k]);
+                if (e == 0) say.insert(std::string("지수 ") + (k ? "M" : "N") + " 이 비었다 — 매뉴얼에 기본값이 없어 2 로 적었다");
+                else if (g[4 + k] = deckscan::trim(f[4 + k]); e != 2) say.insert(std::string("지수 ") + (k ? "M " : "N ") + g[4 + k] + " 은 읽히지 않는다 — 2 로 푼다. 당김과 전단이 함께 걸릴 때만 다르다");
+            }
+            if (const double t = realOf(f, 6); t > 0 && t < end_) { g[0] = deckscan::trim(f[6]); say.insert("끊는 시각(TF " + g[0] + ")은 읽히지 않는다 — 그 뒤에도 붙어 있다"); }
+            if (const double e = realOf(f, 7); e > 0 && e < 1e10) { g[1] = deckscan::trim(f[7]); say.insert("소성 변형률로 끊는 조건(EP " + g[1] + ")은 읽히지 않는다"); }
+            if (filter && breaks) say.insert("힘을 시간으로 고르는 조건(FILTERED_FORCE)은 읽히지 않는다 — 순간의 힘으로 끊는다");
+            const int set = fresh(setIds_);
+            addCards({"*SET_NODE_LIST", i10(set), i10(n[0]) + i10(n[1]), "*CONSTRAINED_GENERALIZED_WELD_SPOT", i10(set), rowOf(g, 10)});
+            ++welds;
+        }
+        if (!welds) { if (!B(b).empty) leaveOut(b, "none of its welds could be used"); continue; }
+        for (const std::string& s : say) led.mark(bi, Cls::Approx, s);
+        led.mark(bi, Cls::Exact, "절점 둘의 세트와 *CONSTRAINED_GENERALIZED_WELD_SPOT 으로 바꿔 적었다(" + std::to_string(welds) + " 개) — 그대로면 starter 가 무른 스프링으로 바꾸거나 멈춘다");
+        rewrites_.push_back(kw + " 의 용접 " + std::to_string(welds) + " 개를 *CONSTRAINED_GENERALIZED_WELD_SPOT 으로");
+        leaveOut(b, "written as *CONSTRAINED_GENERALIZED_WELD_SPOT at the end of this file");
+    }
+}
+
 int OrWriter::wholeBody(Body& body) {                  // 그 강체의 절점을 모두 담은 세트
     if (!body.set) {
         body.set = fresh(setIds_);

@@ -31,6 +31,7 @@
   Q 걸 데를 잃은 카드 — 파트 세트를 잃은 중력 · & 뒤를 띄운 글 · 파일에 없는 곡선이나 표를 쓰는 재질
   P 세트의 글자 · _COLLECT · 보간 구속의 세트 · 출력 요청(남기는 것 · 뺀 것 · 없는 번호)
   Z 둘째 벌의 ID 줄 — `_ID` 카드의 제목이 &로 시작해도 글이다 · 큰 소리로 멈추는 것을 먼저 말하기(음수 곡선 번호 · 층마다의 각 · 보 요소 식 · 빠진 번호만 든 세트)
+  Z4 점용접(*CONSTRAINED_SPOTWELD → 힘으로 끊어지는 강체) · 일반 용접의 빈 칸
 
 usage: test_export_openradioss.py <KooRemapper 바이너리>
 """
@@ -1661,6 +1662,43 @@ def options(run):
     check("요소가 없는 두께 셸 적층은 뺀다", rc == 3 and "*PART_COMPOSITE_TSHELL" not in o.keys() and run.cls("*PART_COMPOSITE_TSHELL") == "dropped", run.why("*PART_COMPOSITE_TSHELL"))
 
 
+def spot_welds(run):
+    """두 절점의 점용접 — starter 의 스프링은 무르고 *CONTROL_UNITS 가 없으면 멈춘다. 힘으로 끊어지는 강체로 바꾼 꼴은 당김 · 전단이 200 N 에 닿는 때에 끊어졌다(엔진 2026-12-26)"""
+    print("Z4 점용접")
+    W, G = "*CONSTRAINED_SPOTWELD", "*CONSTRAINED_GENERALIZED_WELD_SPOT"
+    plate = ["*NODE"] + [node(21 + i, x + 3, y, z) for i, (x, y, z) in enumerate(CUBE)] + ["*ELEMENT_SHELL", el(21, 5, 21, 22, 23, 24), el(22, 5, 25, 26, 27, 28), "*PART", "sheets", f10(5, 5, 1), "*SECTION_SHELL", f10(5, 2), f10(1.0, 1.0, 1.0, 1.0)]
+    def one(kw, *rows, extra=(), base=None):
+        rc, o, _ = run((base or BASE + plate) + list(extra) + [kw] + list(rows))
+        sets = {int(c[0].split()[0]): [int(x) for x in c[1].split()] for c in o.of("*SET_NODE_LIST")} if o else {}
+        return rc, [(sets.get(int(c[0].split()[0])), [float(x or 0) for x in cells(c[1])[2:6]]) for c in o.of(G)] if o else None, run.cls(kw), run.why(kw), o
+    got = one(W, f10(21, 25, 200.0, 100.0, 2.0, 2.0), f10(22, 26, 0.0, 50.0, 2.0, 2.0))
+    check("★점용접마다 절점 둘의 세트와 *CONSTRAINED_GENERALIZED_WELD_SPOT 하나", got[1:3] == ([([21, 25], [200.0, 100.0, 2.0, 2.0]), ([22, 26], [0.0, 50.0, 2.0, 2.0])], "exact") and not got[4].of(W), got[:4])
+    got = one(W + "_ID", f10(9), f10(21, 25, 0.0, 0.0, 0.0, 0.0, "1.0E+20", "1.0E+20"), f10(10), f10(22, 26))
+    check("★_ID — 번호 줄이 벌마다 온다 · 세기가 0 이거나 비면 끊어지지 않는 용접이다", got[1:3] == ([([21, 25], [0.0, 0.0, 2.0, 2.0]), ([22, 26], [0.0, 0.0, 2.0, 2.0])], "exact"), got[:4])
+    got = one(W + "_FILTERED_FORCE_ID", f10(9), f10(21, 25, 200.0, 0.0, 2.0), f10(5, "1.0E-05"))
+    check("★_FILTERED_FORCE — 셋째 줄까지 한 벌이고 힘을 고르지 않는다고 말한다", got[1:3] == ([([21, 25], [200.0, 0.0, 2.0, 2.0])], "approx") and "FILTERED_FORCE" in got[3], got[:4])
+    got = one(W, f10(21, 25, -5, 100.0, 2.0, 3.0, 0.5, 0.2))
+    check("★읽히지 않는 것 — 온도 곡선 · 2 가 아닌 지수 · 끊는 시각 · 소성 변형률", got[1:3] == ([([21, 25], [0.0, 100.0, 2.0, 3.0])], "approx") and all(x in got[3] for x in ("SN -5", "M 3", "TF 0.5", "EP 0.2")), got[:4])
+    got = one(W, f10(21, 25, 100.0, 0.0))
+    check("★세기는 있는데 지수가 비면 2 로 적고 말한다", got[1:3] == ([([21, 25], [100.0, 0.0, 2.0, 2.0])], "approx") and "지수 N 이 비었다" in got[3], got[:4])
+    got = one(W, f10(21, 999), f10(22, 26))
+    check("★없는 절점의 용접은 빼고 말한다", got[1:3] == ([([22, 26], [0.0, 0.0, 2.0, 2.0])], "dropped") and "절점 999" in got[3], got[:4])
+    got = one(W, f10(21, 999))
+    check("★옮길 용접이 하나도 없으면 카드를 뺀다", not got[1] and got[2] == "dropped" and not got[4].of(W), got[:4])
+    got = one(W, f10(21, 25), f10(25, 26))
+    check("★절점 하나를 두 용접이 쥐면 뒤의 것을 뺀다(starter 는 말없이 걸지 않는다)", got[1:3] == ([([21, 25], [0.0, 0.0, 2.0, 2.0])], "dropped") and "절점 25 이 다른 점용접" in got[3], got[:4])
+    hard = ["*PART", "r", f10(8, 5, 8), "*MAT_RIGID", f10(8, "7.85E-09", 1000.0, 0.3), f10(0), f10(0), "*ELEMENT_SHELL", el(88, 8, 1, 2, 3, 4)]
+    got = one(W, f10(1, 21), extra=hard)
+    check("★강체의 절점에 건 용접도 뺀다", not got[1] and got[2] == "dropped" and "절점 1 이 강체" in got[3], got[:4])
+    pair = ["*SET_NODE_LIST", f10(3), f10(21, 25)]
+    for name, row, want in (("둘 다 빈", f10("", "", "", "", 2, 2), [0.0, 0.0, 2.0, 2.0]), ("SS 만 빈", f10("", "", 200.0), [200.0, 0.0, 0.0, 0.0]), ("다 적은", f10("", "", 200.0, 0.0, 2.0, 2.0), [200.0, 0.0, 2.0, 2.0])):
+        got = one(G, f10(3), row, extra=pair)
+        raw = cells(got[4].of(G)[0][1])[2:6] if got[1] else []
+        check("★일반 용접의 %s 칸 — 0 을 적는다(비면 앞에서 읽은 값을 물려받아 용접이 사라지거나 SS 가 SN 이 된다)" % name, got[1:3] == ([([21, 25], want)], "exact") and all(x.strip() for x in raw), (got[:4], raw))
+    got = one(G, f10(4), f10(0.0), extra=hard + ["*SET_NODE_LIST", f10(4), f10(2, 22)])
+    check("★강체의 절점을 쥔 일반 용접은 걸리지 않는다고 말한다", got[2] == "dropped" and "걸지 않는다" in got[3], got[:4])
+
+
 def ledger(run):
     print("H 대장 · 종료 코드")
     ctl = ["*CONTROL_CONTACT", f10(0.1), "*CONTROL_IMPLICIT_GENERAL", f10(1, 0.1), "*DATABASE_GLSTAT", f10(0.01), "*DATABASE_EXTENT_INTFOR", f10(1), "*INITIAL_STRAIN_SOLID", f10(1),
@@ -2221,8 +2259,10 @@ def named_away(run):
 
     # 점용접 — NSID · SN · SS 만 읽힌다
     weld = [f10(3), f10(0.0, 0.0, 10.0, 20.0, 2.0, 2.0)]
+    got = one("*CONSTRAINED_GENERALIZED_WELD_SPOT", *weld, f10(4), weld[1], extra=held + ["*SET_NODE_LIST", f10(4), f10(5, 6, 7, 8)])
+    check("★점용접(강체로 묶고 힘으로 끊는다)은 그대로 둔다", got[1:3] == ([weld + [f10(4), weld[1]]], "exact"), got[:4])
     got = one("*CONSTRAINED_GENERALIZED_WELD_SPOT", *weld, *weld, extra=held)
-    check("★점용접(강체로 묶고 힘으로 끊는다)은 그대로 둔다", got[1:3] == ([weld + weld], "exact"), got[:4])
+    check("★같은 절점을 두 용접이 쥐면 뒤의 것이 걸리지 않는다고 말한다", got[1:3] == ([weld + weld], "dropped") and "다른 점용접" in got[3] and "걸지 않는다" in got[3], got[:4])
     got = one("*CONSTRAINED_GENERALIZED_WELD_SPOT", f10(3, 0, 1, 0.1, 2, 1), f10(0.5, 0.2, 10.0, 20.0, 1.0, 3.0), extra=held)
     check("★점용접 — 읽히지 않는 칸을 말한다", got[1] and got[2] == "approx" and all(w in got[3] for w in ("FILTER 1", "WINDOW 0.1", "NPR 2", "TFAIL 0.5", "EPSF 0.2", "N 1", "M 3")) and "SN" not in got[3], got[:4])
     got = one("*CONSTRAINED_GENERALIZED_WELD_SPOT_ID", f10(1), *weld, f10(2), f10(77), weld[1], extra=held)
@@ -2867,7 +2907,7 @@ def main():
     root = tempfile.mkdtemp(prefix="koorm_export_or_")
     try:
         run = Run(os.path.abspath(sys.argv[1]), root)
-        for f in (mesh, curve, scales, rigid, contact, parts, laminate, substitutes, viscous, loads, refs, forms, variables, undefined, pointers, lost, unread, named, numbers, scoped, options, received, blanks, rubbers, remarks, named_away, beam_cards, marks, stacked, commas, frictions, particles, erosion, titles, stops, layers, ledger):
+        for f in (mesh, curve, scales, rigid, contact, parts, laminate, substitutes, viscous, loads, refs, forms, variables, undefined, pointers, lost, unread, named, numbers, scoped, options, received, blanks, rubbers, remarks, named_away, beam_cards, marks, stacked, commas, frictions, particles, erosion, titles, stops, layers, spot_welds, ledger):
             f(run)
     finally:
         shutil.rmtree(root, ignore_errors=True)

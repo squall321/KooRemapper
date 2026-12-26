@@ -192,6 +192,7 @@ private:
     void lostFields(size_t b, Ledger& led);
     void sectionNotes(size_t b, Ledger& led);
     void layerAngles(size_t b, Ledger& led);
+    void spotWelds(Ledger& led);
     void beamSection(size_t b, size_t card1, size_t card2, Ledger& led);
     void weldSection(size_t b, size_t card1, size_t card2, Ledger& led);
     void plainBeam(size_t b, size_t card1, size_t card2, const std::vector<int>& parts, Ledger& led);

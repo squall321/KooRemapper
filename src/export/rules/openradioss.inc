@@ -218,6 +218,7 @@
 {"*CONSTRAINED_NODAL_RIGID_BODY_SPC", Cls::Exact, "", "d2r convertrigids.cxx:641-761"},
 {"*CONSTRAINED_NODAL_RIGID_BODY_INERTIA", Cls::Exact, "", "d2r convertrigids.cxx:525-639"},
 {"*CONSTRAINED_NODAL_RIGID_BODY_SPC_INERTIA", Cls::Exact, "", "d2r convertrigids.cxx:525-761 · 잼"},
+{"*CONSTRAINED_SPOTWELD*", Cls::Exact, "", "Vol_I 65324 · 잼(엔진 — 끊어지는 시각. *CONSTRAINED_GENERALIZED_WELD_SPOT 으로 바꾼다 — OpenRadiossRefs.cpp 의 spotWelds)"},
 {"*CONSTRAINED_GENERALIZED_WELD_SPOT", Cls::Exact, "", "d2r convertrigids.cxx:448-522 · 잼(힘으로 끊어지는 /RBODY)"},
 {"*CONSTRAINED_GENERALIZED_WELD_SPOT_ID", Cls::Exact, "", "d2r convertrigids.cxx:448-522 · 잼(힘으로 끊어지는 /RBODY)"},
 {"*CONSTRAINED_NODE_SET", Cls::Exact, "", "d2r convertconstrainednode.cxx:35-160 · 잼"},

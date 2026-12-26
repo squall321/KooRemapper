@@ -1483,6 +1483,10 @@ void OrWriter::otherNotes(size_t b, Ledger& led) {
                                 : "좌표계(CID " + std::to_string(cid) + ") 안의 회전 중심(XC · YC · ZC)은 읽히지 않는다 — 좌표계의 원점을 지나는 축으로 돈다");
             leaveOut(b, "its axis of rotation would move");
         }
+    } else if (kw == "*CONSTRAINED_GENERALIZED_WELD_SPOT") {     // 빈 칸은 앞에서 읽은 값을 물려받는다(convertrigids.cxx:493-513) — 빈 SS 가 SN 이 되고, 둘 다 비면 용접이 처음부터 없다(엔진으로 재 봄 2026-12-26)
+        for (const Card& c : cardsWithId(b))
+            if (const auto f = cut(b, c.all.back()); c.all.back() != c.line)
+                for (size_t k = 2; k < 6; ++k) if (k >= f.size() || cardcut::isBlank(f[k])) setCell(b, c.all.back(), k, "0.0");
     } else if (starts(kw, "*DEFINE_ELEMENT_DEATH_")) {
         if (endsWith(B(b).keyword, "_TITLE")) {        // 제목이 붙은 이름은 말없이 버려진다(재 봄)
             cutLines(b, {dataOf(b)[0]});
@@ -2243,6 +2247,7 @@ std::string OrWriter::plan(Ledger& led) {
     timeCurves(led);
     shellPressure(led);
     rigidSets(led);
+    spotWelds(led);
     tables(led);
     plainCurves(led);
     weldUnits(led);

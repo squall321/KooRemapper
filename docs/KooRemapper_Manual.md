@@ -9966,7 +9966,11 @@ UG = Abaqus Analysis User's Guide 2016, ER = ANSYS Element Reference 18.2, gmsh 
   - 절점을 옮기는 `*NODE_TRANSFORM` 과 `*DEFINE_TRANSFORMATION` 은 그대로 둔다. starter 가 건너뛰는 `MATRIX` 와 다르게 읽는 `ROTATE3NA`(N3 가 N1 이 아닐 때) · `TRANSL2ND`(거리 0)를 쓰는 변환은 그것을 쓰는
     카드와 함께 뺀다. `POINT` 두 개로 축을 준 `ROTATE` 는 축을 바로 적은 꼴로 고친다(2026-12-24) — LS-DYNA 는 점을 앞의 변환까지 따라간 자리에 두는데 starter 는 적힌 자리를 쓴다. 앞의 변환이 절점으로 정한
     것(`ROTATE3NA` · `TRANSL2ND` · `POS6N` · `POS6P`)이라 자리를 셈하지 못하면 그 변환을 뺀다. 남긴 변환이 있으면 벽 · 초기 속도의 상자(BOXID)는 옮기기 앞의 좌표로 풀 수 없어 그 카드를 뺀다.
-  - 점용접(`*CONSTRAINED_GENERALIZED_WELD_SPOT`)은 힘(SN · SS)으로 끊어지는 강체로, 요소를 지우는 시각(`*DEFINE_ELEMENT_DEATH_SOLID` · `_SHELL` 과 그 `_SET`)은 그대로 읽힌다. 읽지 않는 칸(TFAIL · EPSF · 상자 …)은
+  - 두 절점의 점용접(`*CONSTRAINED_SPOTWELD` 와 `_ID` · `_FILTERED_FORCE`)은 절점 둘의 세트와 `*CONSTRAINED_GENERALIZED_WELD_SPOT` 으로 바꿔 적는다(2026-12-26) — starter 가 바꾸는 꼴은 단위에서 어림한 강성의 스프링이라
+    `*CONTROL_UNITS` 가 없으면 멈추고, 있어도 무르게 늘어져 200 N 에 끊어질 용접이 0.50 ms 가 아니라 0.69 ms 에 끊어졌다. 바꾼 꼴은 0.50 ms 다(엔진으로 재 봄 — 당김 · 전단). 끊는 시각(TF) · 소성 변형률(EP) · 2 가 아닌
+    지수(N · M) · 온도 곡선으로 준 세기(음수) · 힘을 시간으로 고르는 조건은 읽히지 않아 `approx` 로 말한다. 강체나 다른 용접에도 든 절점의 용접은 빼고 `dropped` 로 말한다(starter 는 경고 1026 만 내고 걸지 않는다).
+  - 점용접(`*CONSTRAINED_GENERALIZED_WELD_SPOT`)은 힘(SN · SS)으로 끊어지는 강체로 읽힌다. SN · SS · N · M 의 빈 칸은 0 으로 적는다(2026-12-26) — 비워 두면 starter 가 앞에서 읽은 값을 물려받아 빈 SS 가 SN 이 되고, 둘 다 비면
+    용접이 처음부터 없다. 요소를 지우는 시각(`*DEFINE_ELEMENT_DEATH_SOLID` · `_SHELL` 과 그 `_SET`)은 그대로 읽힌다. 읽지 않는 칸(TFAIL · EPSF · 상자 …)은
     `approx` 로 말한다. `*BOUNDARY_PRESCRIBED_MOTION_RIGID_LOCAL` 은 전역 축의 방향으로 읽히므로 뺀다.
   - 보의 옵션 카드 가운데 방향 벡터(`_ORIENTATION`)는 읽힌다. 단면 치수(`_THICKNESS` · `_SECTION`) · 용접이 잇는 파트(`_PID`) · 축의 옮김(`_OFFSET`)은 읽히지 않는다 — 요소는 남기고, 0 이 아닌 값을 적은 보의
     수를 `approx` 로 말한다. 그런 보의 섹션에 단면 치수가 0 이면 starter 가 멈추므로(오류 2092) 섹션을 `dropped` 로 말한다. starter 가 이름을 모르는 겹친 옵션(`_OFFSET_ORIENTATION` · 옵션 셋에 `_ORIENTATION`)과
