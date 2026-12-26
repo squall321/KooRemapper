@@ -686,7 +686,7 @@ std::vector<std::vector<size_t>> OrWriter::cardGroups(size_t b) const {
     else if (starts(kw, "*SECTION_")) for (const size_t j : rows) { if (v.empty() || m_.sectionCards.count(j)) v.emplace_back(); v.back().push_back(j); }
     else if (const auto parts = partCards(b); !parts.empty()) take(parts);
     else if (ref != std::end(kRefs)) every(ref->period ? static_cast<size_t>(ref->period) : rows.size());
-    else if (oneOf(kw.substr(0, kw.find('_')), {"*MAT", "*EOS", "*CONTROL", "*CONTACT", "*SET", "*PART", "*PARAMETER"}) || (starts(kw, "*DEFINE_") && !starts(kw, "*DEFINE_ELEMENT_DEATH_")) || (starts(kw, "*DATABASE_") && !starts(kw, "*DATABASE_HISTORY_"))) every(rows.size());
+    else if (oneOf(kw.substr(0, kw.find('_')), {"*MAT", "*EOS", "*CONTROL", "*CONTACT", "*SET", "*PART", "*PARAMETER", "*RIGIDWALL"}) || (starts(kw, "*DEFINE_") && !starts(kw, "*DEFINE_ELEMENT_DEATH_")) || (starts(kw, "*DATABASE_") && !starts(kw, "*DATABASE_HISTORY_"))) every(rows.size());
     else every(1);
     return v;
 }

@@ -1171,6 +1171,12 @@ def part_o():
         if rc != 1 or "*%s (left)" % k not in log:
             miss.append((k, rc, log[-300:]))
     check("없어진 세트 · 곡선을 적은 자리", not miss, miss)
+    fresh = titled(["die", "mold"])
+    fresh[fresh.index("BASE")] = "FLOOR"
+    W = "*RIGIDWALL_FORCE_TRANSDUCER"                      # Card 1 은 TID · RWID, 절점 세트는 이름 줄 뒤부터다(Vol_I 40-2)
+    for name, rows, want in (("★TID · RWID 가 없어진 절점 세트 30 과 같은 수", [c10(30, 30), "wall", c10(5)], 0), ("NSID 가 없어진 절점 세트 30", [c10(1, 1), "wall", c10(5), c10(30)], 1)):
+        rc, log, o, rep, d = second_edition(lambda o: [W] + rows, base=bare, old=titled(["die", "mold"]), new=fresh)
+        check("%s — 힘을 재는 강체 벽%s" % (name, "을 말하고 멈춘다" if want else "은 그 세트를 쓰지 않는다"), rc == want and ("%s (left)" % W in log) == bool(want), (rc, log[-400:]))
 
 
 ERODE = [c10(1, "", "", -0.005, 0, 0, 1, 1), c10(0, 50.0)]     # 자석 앱이 내는 꼴 — 변형률 −0.005(압축) · 주응력 50 MPa

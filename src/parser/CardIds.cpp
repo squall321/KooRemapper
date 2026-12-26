@@ -20,7 +20,7 @@ namespace cardids {
 
 namespace {
 
-// 가리키는 칸 — 키워드(_TITLE · _ID 뗌 · 끝 `*` 는 머리 맞춤) · 벌의 몇째 줄(-1 은 둘째 줄부터 끝까지) · 칸(-1 은 여덟 칸 모두) · 갈래 · 벌의 줄 수(0 은 블록이 한 벌)
+// 가리키는 칸 — 키워드(_TITLE · _ID 뗌 · 끝 `*` 는 머리 맞춤) · 벌의 몇째 줄(-1 은 둘째 줄부터, -2 는 셋째 줄부터 끝까지) · 칸(-1 은 여덟 칸 모두) · 갈래 · 벌의 줄 수(0 은 블록이 한 벌)
 struct Row { const char* key; int row, col; char kind; int period; };
 const Row kShared[] = {
 #include "export/rules/openradioss_refs.inc"
@@ -79,7 +79,7 @@ const Row kRows[] = {
     {"*CONTROL_SPOTWELD_BEAM", 0, 4, 'f', 0}, {"*CONTROL_SPOTWELD_BEAM", 0, 6, 'x', 0}, {"*CONTROL_STEADY_STATE_ROLLING", 0, 1, 'f', 0}, {"*CONTROL_STEADY_STATE_ROLLING", 0, 2, 'f', 0},
     {"*CONTROL_TERMINATION", 0, 4, '-', 0}, {"*CONTROL_THERMAL_SOLVER", 0, 4, '-', 0}, {"*CONTROL_THERMAL_TIMESTEP", 0, 3, '-', 0}, {"*CONTROL_THERMAL_TIMESTEP", 0, 4, '-', 0},
     {"*CONTROL_THERMAL_TIMESTEP", 0, 7, 'f', 0}, {"*CONTROL_TIMESTEP", 0, 1, '-', 0}, {"*CONTROL_TIMESTEP", 0, 5, 'f', 0}, {"*CONTROL_TIMESTEP", 1, 1, 'f', 0}, {"*CONTROL_TIMESTEP", 1, 2, '=', 0},
-    {"*RIGIDWALL_FORCE_TRANSDUCER", -1, 0, 'n', 0},
+    {"*RIGIDWALL_FORCE_TRANSDUCER", -2, 0, 'n', 0},
     {"*RIGIDWALL_PLANAR", 0, 0, 'n', 2}, {"*RIGIDWALL_PLANAR", 0, 1, 'n', 2},
     {"*MAT_ELASTIC", 0, 2, '-', 0}, {"*MAT_001", 0, 2, '-', 0}, {"*MAT_VISCOELASTIC", 0, 2, '-', 0}, {"*MAT_VISCOELASTIC", 0, 3, '-', 0}, {"*MAT_VISCOELASTIC", 0, 4, '-', 0}, {"*MAT_VISCOELASTIC", 0, 5, '-', 0},
     {"*MAT_006", 0, 2, '-', 0}, {"*MAT_006", 0, 3, '-', 0}, {"*MAT_006", 0, 4, '-', 0}, {"*MAT_006", 0, 5, '-', 0},
@@ -367,7 +367,7 @@ void references(const std::vector<std::string>& L, int fw, const std::function<v
                 size_t k = titled ? 1 : 0;
                 if (r->period == 0) {
                     if (withId) ++k;
-                    if (r->row < 0) for (++k; k < text.size(); ++k) line(k);
+                    if (r->row < 0) for (k += static_cast<size_t>(-r->row); k < text.size(); ++k) line(k);
                     else line(k + static_cast<size_t>(r->row));
                     continue;
                 }
