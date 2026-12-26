@@ -15,6 +15,7 @@ nu 0 을 냈다. 모두 rc 0 이고 말이 없었다.
   V-2 ★다섯 op 의 초기 응력이 수로 적은 덱과 같은 줄이다 · E 까지 변수여도
   V-3 ★값이 없거나 갈리는 변수 — 다섯 op 은 rc 1 · 이름을 말하고 산출이 없다. modelmeta 는 nu 를 빼고 [WARN]. decktables 는 null 과 value_not_read. E 는 그대로 낸다
   V-4 ★값이 없는 변수로 적은 RO — decktables 의 ro 는 0 이 아니라 null 과 value_not_read. 값이 있으면 modelmeta 의 질량도 난다(예전엔 null)
+  N-1 ★단독 prestress 의 콘솔에 nan 이나 지어낸 E 0 이 없다 · section 의 JSON 은 모르는 E 가 null 이고 [WARN] 이 파트를 댄다
 
 usage: test_material_curve_and_parameter.py <KooRemapper 바이너리>
 """
@@ -193,6 +194,27 @@ def main():
         meta("v.k")
         got.append([(r["ro"], r["values_reason"]) for r in js.get("materials") or js["tables"]["materials"] if r["mid"] == 1] + [json.load(open(c.path("mm_modelmeta.json"), encoding="utf-8"))["parts"][0]["mass"]])
     c.check("V-4 ★RO — 값 없는 변수는 null · 값 있는 변수는 그 값과 질량(한 변 1 의 육면체) · 0 과 빈 칸은 0", got == [[(None, "value_not_read"), None], [(7.85e-9, None), 7.85e-9], [(0, None), None], [(0, None), None]], got)
+    def section():
+        """(rc, 파트의 E, [WARN] 줄)"""
+        c.put("sec.yaml", "model: s.k\noutput: sec\naxis: z\n")
+        if os.path.exists(c.path("sec_section.json")):
+            os.remove(c.path("sec_section.json"))
+        rc, log = c.run("section", "sec.yaml")
+        js = json.load(open(c.path("sec_section.json"), encoding="utf-8")) if rc == 0 else {"parts": []}
+        return rc, {q["pid"]: q["E"] for q in js["parts"]}, [l for l in log.splitlines() if "[WARN]" in l and "E 를 읽지 못한" in l]
+
+    print("[N 모르는 값을 수로 적지 않는다]")
+    c.put("s.k", base.replace(m1, mat(1000.0, "&zz")))
+    c.put("def.k", stretch(open(c.path("s.k")).read()))
+    rc, log = c.run("prestress", "--E", "1000", "--nu", "0.3", "s.k", "def.k", "p.dynain")
+    c.put("s.k", base.replace(m1, gum))
+    c.put("def.k", stretch(open(c.path("s.k")).read()))
+    rc2, log2 = c.run("prestress", "--E", "1000", "--nu", "0.3", "s.k", "def.k", "p.dynain")
+    line = lambda text: [l for l in text.splitlines() if "Material 1:" in l]
+    s = section()
+    c.check("N-1 ★단독 prestress 의 콘솔은 모르는 PR 과 E 를 모른다고 적는다(nan · 0 이 아니라)", rc == rc2 == 0 and "=nan" not in (log + log2).lower() and "E=1.0000e+03" in line(log)[0] and "nu=모름" in line(log)[0]
+            and "E=모름" in line(log2)[0] and "nu=0.4900" in line(log2)[0], (rc, rc2, line(log), line(log2)))
+    c.check("N-1 ★section — 곡선으로 준 고무의 E 는 null 이고 [WARN] 이 PID 1 을 댄다", s[0] == 0 and s[1].get(1, 0) is None and len(s[2]) == 1 and "PID 1)" in s[2][0], s)
     return c.done()
 
 

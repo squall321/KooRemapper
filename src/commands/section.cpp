@@ -119,7 +119,7 @@ struct PartInfo {
     double tLo = 1e300, tHi = 0.0;   // 자른 셸 요소의 두께 범위(아는 것만)
     bool ownT = false;            // 자른 셸 요소 가운데 제 두께를 가진 것이 있다
     std::string thickWhy;
-    double E = 0.0;
+    double E = 0.0;               // 0 = 모른다 — 수로 적지 않는다
     bool titleNotUtf8 = false;    // 제목이 UTF-8 이 아니었다(CP949 등) — 그림을 죽이지 않으려면 알아야 한다
     std::string titleHex;         // 그때의 원본 바이트(복원용)
     // 단면 안에서 이 파트가 차지하는 2D 범위 — 그리는 쪽이 **최소 피처**를 알아야
@@ -555,6 +555,12 @@ bool computeSection(const Config& c, const std::string& deck, int axisPref,
     R.nudge = nudge;
     R.axisWhy = axisWhy;
     R.polys = polys;
+    std::string noE;
+    size_t nNoE = 0;
+    for (const auto& [pid, pi] : pinfo)
+        if (!(pi.E > 0) && ++nNoE <= 8) noE += (noE.empty() ? "" : ", ") + std::to_string(pid);
+    if (nNoE > 0)   // 2026-12-26 — 예전엔 0 으로 적고 말하지 않았다
+        console.warning("재질에서 E 를 읽지 못한 파트 " + std::to_string(nNoE) + " 개(PID " + noE + (nNoE > 8 ? " …" : "") + ") — JSON 의 E 는 null 이다");
     R.pinfo = pinfo;
     R.hitPids = hitPids;
     R.partsTotal = mesh.parts.size();
@@ -768,7 +774,8 @@ int runSection(const std::string& yamlFile, ConsoleOutput& console) {
                 o << ", \"title_not_utf8\": true, \"title_bytes_hex\": \"" << pi.titleHex << "\"";
             }
             if (titleDropped) o << ", \"title_control_chars_stripped\": true";
-            std::snprintf(buf, sizeof(buf), ", \"E\": %.17g", pi.E); o << buf;
+            if (pi.E > 0) std::snprintf(buf, sizeof(buf), ", \"E\": %.17g", pi.E);
+            o << (pi.E > 0 ? buf : ", \"E\": null");
             std::snprintf(buf, sizeof(buf), ", \"extent\": [%.9g, %.9g], \"thin\": %.9g",
                           pi.uExt(), pi.vExt(), pi.thin()); o << buf;
             o << "}";
@@ -988,8 +995,10 @@ int runSection(const std::string& yamlFile, ConsoleOutput& console) {
                 std::snprintf(b, sizeof(b), "<text x=\"%.1f\" y=\"%.1f\" font-size=\"10\" fill=\"#a33\">셸 두께 없음 — 점선</text>\n",
                               lx + 18, ly);
         } else {
-            std::snprintf(b, sizeof(b), "<text x=\"%.1f\" y=\"%.1f\" font-size=\"10\" fill=\"#666\">두께(단면) %.6g · E %.6g</text>\n",
-                          lx + 18, ly, pi.thin(), pi.E);
+            char e[32] = "모름";
+            if (pi.E > 0) std::snprintf(e, sizeof(e), "%.6g", pi.E);
+            std::snprintf(b, sizeof(b), "<text x=\"%.1f\" y=\"%.1f\" font-size=\"10\" fill=\"#666\">두께(단면) %.6g · E %s</text>\n",
+                          lx + 18, ly, pi.thin(), e);
         }
         g << b; ly += 14;
     }

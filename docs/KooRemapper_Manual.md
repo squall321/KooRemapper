@@ -7501,7 +7501,8 @@ KooRemapper modelmeta <config.yaml>
 > `cclip` · `replace` 도 같은 값을 씁니다. 회귀 `test_modelmeta_layered_parts.py` · `test_reader_material_cards.py`.
 > E · PR 칸의 `&변수` 는 덱과 인클루드의 `*PARAMETER` 값으로 풀어 읽습니다. 풀지 못한 PR 은 `nu` 칸을 빼고, 곡선(Card 2 의 LCID)으로 준 `*MAT_027` 은 A · B 가 쓰이지 않으므로(Vol II 2-279) `E`
 > 칸을 뺍니다. 두 경우 모두 `[WARN]` 한 줄이 MID 를 댑니다. `decktables` 는 그 칸이 `null` 이고 `values_reason` 이 `value_not_read` · `e_not_known` 입니다(2026-12-26 — 이 전 판은 `nu` 0 과 쓰이지
-> 않는 A · B 의 E 를 냈습니다). 읽지 못한 RO 도 `ro` 가 0 이 아니라 `null` 이고 까닭은 `value_not_read` 입니다. 회귀 `test_material_curve_and_parameter.py`.
+> 않는 A · B 의 E 를 냈습니다). 읽지 못한 RO 도 `ro` 가 0 이 아니라 `null` 이고 까닭은 `value_not_read` 입니다. `section` 은 E 를
+> 읽지 못한 파트의 `E` 를 `null` 로, 그림에는 「E 모름」 으로 적고 그 파트를 `[WARN]` 한 줄로 댑니다(이 전 판은 0). 회귀 `test_material_curve_and_parameter.py`.
 >
 > **쌓인 셸 섹션(2026-12-26)**: 한 `*SECTION_SHELL` 아래 쌓인 섹션은 두께를 모두 읽습니다. 셸 두께를 쓰는 다른 op 도 같습니다. 이 전 판은 첫 섹션만 읽어 둘째 섹션을 쓰는 파트의
 > `thickness` · `mass` 가 `null` 이었고, `formstrain` 은 그 파트를 말없이 건너뛰었습니다(종료 코드 0). 쉼표로 적은 `*SECTION_SHELL` · `_SOLID` · `_TSHELL` 도 같습니다. 이 전 판의 `elform` 은
