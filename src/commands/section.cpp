@@ -601,8 +601,8 @@ int runSection(const std::string& yamlFile, ConsoleOutput& console) {
                 else if (key == "max_parts") c.maxParts = KooRemapper::yamlInt("max_parts", val);
                 else if (key == "width")     c.width = KooRemapper::yamlInt("width", val);
                 else if (key == "height")    c.height = KooRemapper::yamlInt("height", val);
-                else if (key == "isotropic") c.isotropic = (val == "true" || val == "yes" || val == "1");
-                else if (key == "svg")       c.svg = !(val == "false" || val == "no" || val == "0");
+                else if (key == "isotropic") c.isotropic = KooRemapper::yamlBool(key, val, c.isotropic);
+                else if (key == "svg")       c.svg = KooRemapper::yamlBool(key, val, c.svg);
                 else if (key == "compare")   c.compare = val;
                 else if (key == "mode") {
                     if (val != "panels" && val != "overlay") {

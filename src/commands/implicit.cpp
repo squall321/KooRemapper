@@ -165,7 +165,7 @@ int runExplicit(const std::string& yamlFile, ConsoleOutput& console) {
         if (val.empty()) continue;
         if      (key == "model")           modelFile  = val;
         else if (key == "output")          outputFile = val;
-        else if (key == "keep_dr_curves")  keepDrCurves = (val == "true" || val == "yes" || val == "1");
+        else if (key == "keep_dr_curves")  keepDrCurves = KooRemapper::yamlBool(key, val, keepDrCurves);
         else if (key == "flatten_includes") { bool ok = true; flattenIncludes = KooRemapper::yamlBoolValue(val, ok); if (!ok) console.warning("flatten_includes 값 「" + val + "」 을 참·거짓으로 읽지 못했다 — true 로 주라(지금은 펼치지 않는다)"); }
     }
 
@@ -330,12 +330,12 @@ int runImplicit(const std::string& yamlFile, ConsoleOutput& console) {
         else if (key=="kfail")      kfailOvr     = KooRemapper::yamlInt("kfail", val);
         else if (key=="lsolvr")     lsolvrOvr    = KooRemapper::yamlInt("lsolvr", val);
         else if (key=="rctol")      rctolOvr     = KooRemapper::yamlReal("rctol", val);
-        else if (key=="stab")        stabOvr      = (val=="true"||val=="yes"||val=="1")?1:0;
+        else if (key=="stab")       { if (!KooRemapper::yamlBlank(val)) stabOvr = KooRemapper::yamlBool(key, val, false) ? 1 : 0; }
         else if (key=="stab_scale")  stabScaleOvr = KooRemapper::yamlReal("stab_scale", val);
-        else if (key=="arc_length")  arcOvr       = (val=="true"||val=="yes"||val=="1")?1:0;
-        else if (key=="fix_shell_elform") fixShellElform=(val=="true"||val=="yes"||val=="1");
-        else if (key=="keep_dr_curves")   keepDrCurves  =(val=="true"||val=="yes"||val=="1");
-        else if (key=="strip") stripMode=(val=="true"||val=="yes"||val=="1");
+        else if (key=="arc_length") { if (!KooRemapper::yamlBlank(val)) arcOvr = KooRemapper::yamlBool(key, val, false) ? 1 : 0; }
+        else if (key=="fix_shell_elform") fixShellElform = KooRemapper::yamlBool(key, val, fixShellElform);
+        else if (key=="keep_dr_curves")   keepDrCurves   = KooRemapper::yamlBool(key, val, keepDrCurves);
+        else if (key=="strip") stripMode = KooRemapper::yamlBool(key, val, stripMode);
         if (kNotNegative.count(key) && KooRemapper::yamlReal(key, val) < 0) negatives += (negatives.empty() ? "" : " · ") + key + ": " + val;
     }
 

@@ -109,7 +109,7 @@ bool parseYaml(const std::string& path, Config& c, ConsoleOutput& console) {
             else if (key == "height")     c.height = KooRemapper::yamlInt("height", val);
             else if (key == "max_parts")  c.maxParts = KooRemapper::yamlInt("max_parts", val);
             else if (key == "min_bar_px") c.minBarPx = KooRemapper::yamlReal("min_bar_px", val);
-            else if (key == "force")      c.force = (val == "true" || val == "yes" || val == "1");
+            else if (key == "force")      c.force = KooRemapper::yamlBool(key, val, c.force);
             else if (key == "enclosure_min_inside") c.enclosureMinInside = KooRemapper::yamlInt("enclosure_min_inside", val);
             else if (key == "axis") {
                 if      (val == "x") c.axis = 0;

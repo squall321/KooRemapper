@@ -480,6 +480,23 @@ inline double yamlReal(const std::string& key, const std::string& raw) {
     return v;
 }
 
+// 값을 적지 않은 칸인가 — `key:` · `key: ~` · `key: null`
+inline bool yamlBlank(const std::string& raw) {
+    std::string v;
+    for (char c : raw) if (c != ' ' && c != '\t') v += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return v.empty() || v == "~" || v == "null";
+}
+
+// 참 · 거짓 칸(2026-12-26) — true · yes · on · 1 과 false · no · off · 0(대소문자 무관). 값을 적지 않았으면 「안 준 것」 이라 now(지금 값)를 그대로 돌려주고, 그 밖이면 수 칸처럼
+//   멈춘다. 예전엔 op 마다 소문자 true · yes · 1 만 참으로 보고 나머지를 말없이 거짓으로 읽어, 「strip: True」 · 「energy: on」 이 꺼진 채 rc 0 으로 돌았다
+inline bool yamlBool(const std::string& key, const std::string& raw, bool now) {
+    if (yamlBlank(raw)) return now;
+    bool ok = false;
+    const bool v = yamlBoolValue(yamlDecodeQuotedScalar(raw), ok);
+    if (!ok) throw YamlNumberError(key + " 를 참 · 거짓으로 읽지 못했다 — '" + raw + "'(true 나 false 로 적는다)");
+    return v;
+}
+
 // 파트 칸(loads · boundaries · constraints 의 part — assemble 과 단독 load · boundary · rbe) — 값 전체가 정수면 PID, 아니면 파트 이름(사용자 결정
 //   Q3 의 정수 규칙 · 예전엔 std::stoi 가 앞머리 수만 읽어 「10abc」 를 PID 10 으로 읽었다). 2026-12-19 — 두 리더가 같이 쓰게 여기로 옮겼다(U4)
 inline void yamlPartRef(const std::string& val, int& pid, std::string& name) {

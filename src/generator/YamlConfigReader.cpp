@@ -231,9 +231,7 @@ VariableDensityConfig YamlConfigReader::nodeToConfig(const YamlNode& root) {
     // Parse options
     if (auto* opts = root.getChild("options")) {
         if (auto* center = opts->getChild("center_at_origin")) {
-            std::string val = center->asString("false");
-            std::transform(val.begin(), val.end(), val.begin(), [](unsigned char c){ return (char)std::tolower(c); });
-            config.centerAtOrigin = (val == "true" || val == "yes" || val == "1");
+            config.centerAtOrigin = KooRemapper::yamlBool("center_at_origin", center->asString(), config.centerAtOrigin);
         }
     }
     
@@ -392,9 +390,7 @@ CurvedMeshConfig YamlConfigReader::parseCurvedConfig(const YamlNode& root) {
     // Parse options
     if (auto* opts = root.getChild("options")) {
         if (auto* center = opts->getChild("center_at_origin")) {
-            std::string val = center->asString("false");
-            std::transform(val.begin(), val.end(), val.begin(), [](unsigned char c){ return (char)std::tolower(c); });
-            config.centerAtOrigin = (val == "true" || val == "yes" || val == "1");
+            config.centerAtOrigin = KooRemapper::yamlBool("center_at_origin", center->asString(), config.centerAtOrigin);
         }
     }
     

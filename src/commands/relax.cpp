@@ -150,9 +150,9 @@ int runRelax(const std::string& yamlFile, ConsoleOutput& console) {
         else if (key == "tssfdr")  tssfdrOvr = KooRemapper::yamlReal("tssfdr", val);
         else if (key == "irelal")  irelalOvr = KooRemapper::yamlInt("irelal", val);
         else if (key == "edttl")   edttlOvr  = KooRemapper::yamlReal("edttl", val);
-        else if (key == "d3drlf")  d3drlf = (val == "true" || val == "yes" || val == "1");
-        else if (key == "fix_shell_elform") fixShellElform = (val == "true" || val == "yes" || val == "1");
-        else if (key == "strip") stripMode = (val == "true" || val == "yes" || val == "1");
+        else if (key == "d3drlf")  d3drlf = KooRemapper::yamlBool(key, val, d3drlf);
+        else if (key == "fix_shell_elform") fixShellElform = KooRemapper::yamlBool(key, val, fixShellElform);
+        else if (key == "strip") stripMode = KooRemapper::yamlBool(key, val, stripMode);
         if (kNotNegative.count(key) && KooRemapper::yamlReal(key, val) < 0) negatives += (negatives.empty() ? "" : " · ") + key + ": " + val;
     }
 

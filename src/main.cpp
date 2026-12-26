@@ -1783,11 +1783,6 @@ static int runMain(int argc, char* argv[]) {
             auto stripQuotes = [](std::string s) {
                 return KooRemapper::yamlDecodeQuotedScalar(s);
             };
-            auto parseBool = [](const std::string& v) {
-                std::string t = v;
-                for (auto& c : t) c = (char)std::tolower((unsigned char)c);
-                return t == "true" || t == "yes" || t == "on" || t == "1";
-            };
             // Track which keys were set in YAML so CLI flags can override.
             bool yamlForce = false, yamlFlipX = false, yamlFlipY = false, yamlFlipZ = false;
             bool yamlFlipInX = false, yamlFlipInY = false, yamlFlipInZ = false;
@@ -1832,28 +1827,28 @@ static int runMain(int argc, char* argv[]) {
                 }
 
                 if (section == "prestress") {
-                    if      (key == "enabled")     pre_enabled = parseBool(val);
+                    if      (key == "enabled")     pre_enabled = KooRemapper::yamlBool(key, val, pre_enabled);
                     else if (key == "output")      pre_output = val;
                     else if (key == "strain_type") pre_strainType = val;
                     // 수 칸은 값 전체가 수일 때만(사용자 결정 Q3 · U4 — 못 읽으면 「<키> 를 수로 읽지 못했다」 rc 1 · 예전엔 「1,5」 를 1 로 ·
                     //   못 읽으면 기본값으로 떨어뜨렸다)
                     else if (key == "E")        { pre_E = KooRemapper::yamlReal("E", val); }
                     else if (key == "nu")       { pre_nu = KooRemapper::yamlReal("nu", val); }
-                    else if (key == "csv")         pre_csv = parseBool(val);
+                    else if (key == "csv")         pre_csv = KooRemapper::yamlBool(key, val, pre_csv);
                     continue;
                 }
 
                 if      (key == "bent")           bentPath = val;
                 else if (key == "flat")           flatPath = val;
                 else if (key == "output")         outputPath = val;
-                else if (key == "parallel")     { yamlParallel = parseBool(val); sawParallel = true; }
-                else if (key == "force_positive"){ yamlForce = parseBool(val); sawForce = true; }
-                else if (key == "flip_x")       { yamlFlipX = parseBool(val); sawFlipX = true; }
-                else if (key == "flip_y")       { yamlFlipY = parseBool(val); sawFlipY = true; }
-                else if (key == "flip_z")       { yamlFlipZ = parseBool(val); sawFlipZ = true; }
-                else if (key == "flip_input_x") { yamlFlipInX = parseBool(val); sawFlipInX = true; }
-                else if (key == "flip_input_y") { yamlFlipInY = parseBool(val); sawFlipInY = true; }
-                else if (key == "flip_input_z") { yamlFlipInZ = parseBool(val); sawFlipInZ = true; }
+                else if (key == "parallel")     { yamlParallel = KooRemapper::yamlBool(key, val, yamlParallel); sawParallel = true; }
+                else if (key == "force_positive"){ yamlForce = KooRemapper::yamlBool(key, val, yamlForce); sawForce = true; }
+                else if (key == "flip_x")       { yamlFlipX = KooRemapper::yamlBool(key, val, yamlFlipX); sawFlipX = true; }
+                else if (key == "flip_y")       { yamlFlipY = KooRemapper::yamlBool(key, val, yamlFlipY); sawFlipY = true; }
+                else if (key == "flip_z")       { yamlFlipZ = KooRemapper::yamlBool(key, val, yamlFlipZ); sawFlipZ = true; }
+                else if (key == "flip_input_x") { yamlFlipInX = KooRemapper::yamlBool(key, val, yamlFlipInX); sawFlipInX = true; }
+                else if (key == "flip_input_y") { yamlFlipInY = KooRemapper::yamlBool(key, val, yamlFlipInY); sawFlipInY = true; }
+                else if (key == "flip_input_z") { yamlFlipInZ = KooRemapper::yamlBool(key, val, yamlFlipInZ); sawFlipInZ = true; }
                 else if (key == "bbox_align")   { yamlBboxAlign = val; sawBboxAlignYaml = true; }
                 else if (key == "bbox_align_max_drift") {   // 값 전체가 수(Q3 · U4 — 예전엔 못 읽으면 경고 뒤 기본값 2 % 로 돌았다 · rc 0)
                     yamlBboxDrift = KooRemapper::yamlReal("bbox_align_max_drift", val);

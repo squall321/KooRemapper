@@ -916,7 +916,7 @@ int runIndent(const std::string& yamlFile, ConsoleOutput& console) {
         else if (key == "r1") { op.r1 = yamlReal("r1", val); }
         else if (key == "r2") { op.r2 = yamlReal("r2", val); }
         else if (key == "bottom_ratio") { op.bottomRatio = yamlReal("bottom_ratio", val); }
-        else if (key == "stress") op.stress = (val == "true" || val == "yes" || val == "1");
+        else if (key == "stress") op.stress = yamlBool(key, val, op.stress);
         else if (key == "shell_thickness") { op.shellThickness = yamlReal("shell_thickness", val); }
         else if (key == "type" && inShape) op.shapeType = val;
         else if (key == "shape") inShape = true;
@@ -1459,9 +1459,9 @@ int runWarpage(const std::string& yamlFile, ConsoleOutput& console) {
         else if (key == "noise_threshold") { op.noiseThreshold = yamlReal("noise_threshold", val); }
         else if (key == "morph_factor") { op.morphFactor = yamlReal("morph_factor", val); }
         else if (key == "mode") op.mode = val;
-        else if (key == "finite_strain") op.useFiniteStrain = (val == "true" || val == "yes" || val == "1");
+        else if (key == "finite_strain") op.useFiniteStrain = yamlBool(key, val, op.useFiniteStrain);
         else if (key == "outside_behavior") op.outsideBehavior = val;
-        else if (key == "debug") op.debug = (val == "true" || val == "yes" || val == "1");
+        else if (key == "debug") op.debug = yamlBool(key, val, op.debug);
         else if (key == "debug_prefix") op.debugPrefix = val;
         else if (key == "data_bbox") { inDataBbox = true; dataBboxIndent = y.keyIndent(tr, indent); }
     }
@@ -1657,7 +1657,7 @@ int runOffset(const std::string& yamlFile, ConsoleOutput& console) {
         else if (key == "thickness") { op.thickness = yamlReal("thickness", val); }
         else if (key == "thickness_formula") op.thicknessFormula = val;
         else if (key == "num_layers") { op.numLayers = yamlInt("num_layers", val); }
-        else if (key == "use_local_normals") op.useLocalNormals = (val == "true" || val == "yes" || val == "1");
+        else if (key == "use_local_normals") op.useLocalNormals = yamlBool(key, val, op.useLocalNormals);
         else if (key == "element_type") op.elementType = val;
         else if (key == "connection_mode") op.connectionMode = val;
         else if (key == "czm_part_id") { op.czmPartId = yamlInt("czm_part_id", val); }

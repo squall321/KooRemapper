@@ -116,7 +116,7 @@ void SqueezeConfigReader::readInto(const std::string& yamlContent, SqueezeConfig
                 std::string val = value(trimmed.substr(colonPos + 1));
                 warnKey(topG, key, "");   // D12
                 if (key == "strain_mode")
-                    config.strainMode = (val == "true" || val == "yes" || val == "1");
+                    config.strainMode = yamlBool(key, val, config.strainMode);
                 else if (key == "swelling_time") {
                     config.swellingTime = yamlReal("swelling_time", val);
                     if (config.swellingTime <= 0.0) throw std::runtime_error("swelling_time 은 0 보다 커야 한다 — 온도를 0 에서 1 로 올리는 시간이다: " + val);
@@ -174,12 +174,12 @@ void SqueezeConfigReader::readInto(const std::string& yamlContent, SqueezeConfig
                 if (indent > 0) warnKey(relaxG, key, "relax 아래");   // D12
                 auto& r = config.relax;
                 // nrcyck 는 쓰기 전에 정수로 자르는 칸이라 정수 칸으로 읽는다(단독 relax 와 같다 — 예전엔 「250.5」 를 250 으로 잘랐다)
-                if      (key == "enabled") r.enabled = (val == "true" || val == "yes" || val == "1");
+                if      (key == "enabled") r.enabled = yamlBool(key, val, r.enabled);
                 else if (key == "level")   r.level   = yamlInt("level", val);
                 else if (key == "mode")    r.mode    = val;
                 else if (key == "drterm")  r.drterm  = yamlReal("drterm", val);
                 else if (key == "endtime") r.endtime = yamlReal("endtime", val);
-                else if (key == "d3drlf")  r.d3drlf  = (val == "true" || val == "yes" || val == "1");
+                else if (key == "d3drlf")  r.d3drlf  = yamlBool(key, val, r.d3drlf);
                 else if (key == "nrcyck")  r.nrcyckOvr = yamlInt("nrcyck", val);
                 else if (key == "drtol")   r.drtolOvr  = yamlReal("drtol", val);
                 else if (key == "drfctr")  r.drfctrOvr = yamlReal("drfctr", val);

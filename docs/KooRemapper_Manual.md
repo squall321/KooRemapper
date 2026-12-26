@@ -569,6 +569,11 @@ PyYAML(플랫폼 argbuild · pyKooCAE — 기본 폭 80)은 긴 값을 여러 �
 `dynain_embed` · `dynamic_relaxation` 을 소문자 `true` · `yes` · `1` 만 참으로 읽어 `True` · `TRUE` · `on` 을 말없이 거짓으로 읽었습니다(초기
 카드를 `.dynain` 으로 따로 썼다). 회귀 `test_target_pid_values.py` ⑤ · ⑥(dynain_embed 를 읽는 단독 op 열다섯 모두).
 
+2026-12-26 부터 op 마다의 참 · 거짓 칸(relax · modal · implicit · stabilize · database · matdb · warpage · indent · offset · squeeze · cclip · battery · tetremesh · meshfix · modelmeta · 그림 op ·
+map 의 뒤집기 · assemble 의 op 안 칸 …)도 이 규칙입니다 — 그 밖의 값은 `<키> 를 참 · 거짓으로 읽지 못했다 — '<값>'` 과 종료 코드 1 이고 아무것도 쓰지 않습니다. 값을 적지 않은 칸
+(`strip:` · `~` · `null`)은 안 준 것으로 보고 기본값을 씁니다. 이 전 판은 소문자 `true` · `yes` · `1` 만 참으로 읽고 나머지를 모두 거짓으로 읽어, `strip: True` 나 `energy: on` 이 꺼진 채
+종료 코드 0 으로 돌았습니다. 회귀 `test_yaml_switch_values.py`.
+
 #### (s) 옵션 변형 요소 — 공용 리더가 읽고 쓴다 (2026-12-04 · D17)
 
 사용자 결정 「리더 전체 확장」 — 공용 리더(`KFileReader` · info · modelmeta · surfmesh(3D 뷰어) · map · 그림 op · 덱을 고치는 op 이 같이

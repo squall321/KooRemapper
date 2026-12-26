@@ -83,11 +83,6 @@ std::string mm_unquote(const std::string& s) {
     return KooRemapper::yamlDecodeQuotedScalar(s);
 }
 
-bool mm_toBool(const std::string& v) {
-    std::string s = mm_lower(v);
-    return s == "true" || s == "yes" || s == "on" || s == "1";
-}
-
 // UTF-8 한 글자의 바이트 수 — s[i] 에서 유효한 UTF-8 열(겹친 꼴 · 서로게이트 · U+10FFFF 넘음 · 잘린 열은 아니다)이 시작하면 그 길이, 아니면 0
 static size_t mm_utf8Len(const std::string& s, size_t i) {
     const unsigned char c = static_cast<unsigned char>(s[i]);
@@ -185,13 +180,13 @@ bool mm_parseConfig(const std::string& path, MmConfig& cfg, ConsoleOutput& conso
         std::string val = mm_unquote(mm_trim(KooRemapper::yamlStripComment(s.substr(c + 1))));
         if (key == "model") cfg.model = val;
         else if (key == "output") cfg.output = val;
-        else if (key == "detect") cfg.detect = mm_toBool(val);
+        else if (key == "detect") cfg.detect = KooRemapper::yamlBool(key, val, cfg.detect);
         // 수 칸은 값 전체가 수일 때만(사용자 결정 Q3 · U4 — 못 읽으면 「<키> 를 수로 읽지 못했다」 rc 1 · 예전엔 atof · atoi 가 앞머리 수만
         //   읽고 수가 아니면 0 으로 돌았다 — 「gap_tol: abc」 가 틈 0 으로 rc 0)
         else if (key == "gap_tol") cfg.gapTol = KooRemapper::yamlReal("gap_tol", val);
         else if (key == "normal_angle") cfg.normalAngleDeg = KooRemapper::yamlReal("normal_angle", val);
         else if (key == "material_db") cfg.materialDb = val;
-        else if (key == "db_mid_fallback") cfg.dbMidFallback = mm_toBool(val);
+        else if (key == "db_mid_fallback") cfg.dbMidFallback = KooRemapper::yamlBool(key, val, cfg.dbMidFallback);
         else if (key == "max_edges") cfg.maxEdges = KooRemapper::yamlInt("max_edges", val);
     }
     if (cfg.model.empty()) {

@@ -53,12 +53,6 @@ static int bat_countIndent(const std::string& line) {
     return n;
 }
 
-static bool bat_toBool(const std::string& s) {
-    std::string lo = s;
-    for (auto& c : lo) c = (char)tolower((unsigned char)c);
-    return (lo == "true" || lo == "yes" || lo == "1");
-}
-
 // ─────────────────────────────────────────────────────────────
 // Config parser
 // ─────────────────────────────────────────────────────────────
@@ -207,20 +201,20 @@ BatteryConfig parseBatteryConfig(const std::string& yamlFile) {
             else if (key == "mode")        cfg.mode       = val;
             else if (key == "displacement") cfg.displacement = KooRemapper::yamlReal("displacement", val);
             else if (key == "ramp_time")   cfg.rampTime   = KooRemapper::yamlReal("ramp_time", val);
-            else if (key == "hold")        cfg.hold       = bat_toBool(val);
+            else if (key == "hold")        cfg.hold       = KooRemapper::yamlBool(key, val, cfg.hold);
             else if (key == "plate_gap")   { cfg.plateGap = KooRemapper::yamlReal("plate_gap", val); cfg.plateGapGiven = true; }
-            else if (key == "airbag_fill")  cfg.airbagFill  = bat_toBool(val);
-            else if (key == "no_pcm")            cfg.noPcm            = bat_toBool(val);
-            else if (key == "core_fill")         cfg.coreFill         = bat_toBool(val);
-            else if (key == "no_impactor")       cfg.noImpactor       = bat_toBool(val);
-            else if (key == "all_shell")          cfg.allShell         = bat_toBool(val);
-            else if (key == "solid_electrode")    cfg.solidElectrode   = bat_toBool(val);
+            else if (key == "airbag_fill")  cfg.airbagFill  = KooRemapper::yamlBool(key, val, cfg.airbagFill);
+            else if (key == "no_pcm")            cfg.noPcm            = KooRemapper::yamlBool(key, val, cfg.noPcm);
+            else if (key == "core_fill")         cfg.coreFill         = KooRemapper::yamlBool(key, val, cfg.coreFill);
+            else if (key == "no_impactor")       cfg.noImpactor       = KooRemapper::yamlBool(key, val, cfg.noImpactor);
+            else if (key == "all_shell")          cfg.allShell         = KooRemapper::yamlBool(key, val, cfg.allShell);
+            else if (key == "solid_electrode")    cfg.solidElectrode   = KooRemapper::yamlBool(key, val, cfg.solidElectrode);
             else if (key == "solid_elform")       cfg.solidElform      = KooRemapper::yamlInt("solid_elform", val);
             else if (key == "pouch_expand_ratio") cfg.pouchExpandRatio = KooRemapper::yamlReal("pouch_expand_ratio", val);
-            else if (key == "em_randles")         cfg.emRandles        = bat_toBool(val);
-            else if (key == "merge_cc")           cfg.mergeCc          = bat_toBool(val);
-            else if (key == "no_thermal")         cfg.noThermal        = bat_toBool(val);
-            else if (key == "no_fixture")         cfg.noFixture        = bat_toBool(val);
+            else if (key == "em_randles")         cfg.emRandles        = KooRemapper::yamlBool(key, val, cfg.emRandles);
+            else if (key == "merge_cc")           cfg.mergeCc          = KooRemapper::yamlBool(key, val, cfg.mergeCc);
+            else if (key == "no_thermal")         cfg.noThermal        = KooRemapper::yamlBool(key, val, cfg.noThermal);
+            else if (key == "no_fixture")         cfg.noFixture        = KooRemapper::yamlBool(key, val, cfg.noFixture);
             else if (key == "termination_time") cfg.terminationTime = KooRemapper::yamlReal("termination_time", val);
             else if (key == "timestep_safety")  cfg.tssfac          = KooRemapper::yamlReal("timestep_safety", val);
             else if (key == "dt2ms")            cfg.dt2ms           = KooRemapper::yamlReal("dt2ms", val);
@@ -232,11 +226,11 @@ BatteryConfig parseBatteryConfig(const std::string& yamlFile) {
             else if (key == "dr_factor")         cfg.drFactor         = KooRemapper::yamlReal("dr_factor", val);
             else if (key == "dr_nrcyck")         cfg.drNrcyck         = KooRemapper::yamlInt("dr_nrcyck", val);
             else if (key == "pouch_gap")         { cfg.pouchGap = KooRemapper::yamlReal("pouch_gap", val); pouchGapGiven = true; }
-            else if (key == "core_void")         cfg.coreVoid         = bat_toBool(val);
+            else if (key == "core_void")         cfg.coreVoid         = KooRemapper::yamlBool(key, val, cfg.coreVoid);
             else if (key == "target_thickness")  cfg.targetThickness  = KooRemapper::yamlReal("target_thickness", val);
             else if (key == "layer_gap_frac")    { gapTop = KooRemapper::yamlReal("layer_gap_frac", val); gapTopSet = true; }
             // Phase chaining
-            else if (key == "use_dynain")  cfg.useDynain  = bat_toBool(val);
+            else if (key == "use_dynain")  cfg.useDynain  = KooRemapper::yamlBool(key, val, cfg.useDynain);
             else if (key == "dynain_file") cfg.dynainFile = val;
         }
         else if (section == "geometry" && indent == 2) {
@@ -279,11 +273,11 @@ BatteryConfig parseBatteryConfig(const std::string& yamlFile) {
         }
         else if (section == "swelling" && indent == 2) {
             // enabled — 카탈로그가 적는 키(2026-12-03 전엔 읽지 않아 D12 경고만 났고 phase 2 · swell 은 늘 켰다)
-            if      (key == "enabled")     { cfg.swelling.enabled = bat_toBool(val); cfg.swelling.enabledSet = true; }
+            if      (key == "enabled")     { cfg.swelling.enabled = KooRemapper::yamlBool(key, val, cfg.swelling.enabled); cfg.swelling.enabledSet = true; }
             else if (key == "soc")           cfg.swelling.soc          = KooRemapper::yamlReal("soc", val);
             else if (key == "graphite_cte")  cfg.swelling.graphiteCte  = KooRemapper::yamlReal("graphite_cte", val);
             else if (key == "nmc_cte")       cfg.swelling.nmcCte       = KooRemapper::yamlReal("nmc_cte", val);
-            else if (key == "sei_enabled")   cfg.swelling.seiEnabled   = bat_toBool(val);
+            else if (key == "sei_enabled")   cfg.swelling.seiEnabled   = KooRemapper::yamlBool(key, val, cfg.swelling.seiEnabled);
         }
         else if (section == "contact" && indent == 2) {
             if      (key == "soft")         { cfg.contact.soft = KooRemapper::yamlInt("soft", val); cfg.contact.softGiven = true; }
@@ -350,7 +344,7 @@ BatteryConfig parseBatteryConfig(const std::string& yamlFile) {
             else if (key == "n_fillet_segs")  cfg.pouch.nFilletSegs = KooRemapper::yamlInt("n_fillet_segs", val);
             else if (key == "buf_x")          cfg.pouch.bufX        = KooRemapper::yamlReal("buf_x", val);
             else if (key == "buf_y")          cfg.pouch.bufY        = KooRemapper::yamlReal("buf_y", val);
-            else if (key == "dome_cap")       cfg.pouch.domeCap     = bat_toBool(val);
+            else if (key == "dome_cap")       cfg.pouch.domeCap     = KooRemapper::yamlBool(key, val, cfg.pouch.domeCap);
         }
         else if (section == "tabs" && indent == 2) {
             if      (key == "width")          cfg.tabs.width        = KooRemapper::yamlReal("width", val);
@@ -364,7 +358,7 @@ BatteryConfig parseBatteryConfig(const std::string& yamlFile) {
             else if (key == "thickness")      cfg.pcm.thickness     = KooRemapper::yamlReal("thickness", val);
         }
         else if (section == "wound" && indent == 2) {
-            if      (key == "flat")            cfg.woundFlat         = bat_toBool(val);
+            if      (key == "flat")            cfg.woundFlat         = KooRemapper::yamlBool(key, val, cfg.woundFlat);
             else if (key == "flat_ratio")      cfg.woundFlatRatio    = KooRemapper::yamlReal("flat_ratio", val);
             else if (key == "n_winds")         cfg.woundNWinds       = KooRemapper::yamlInt("n_winds", val);
             else if (key == "mandrel")         cfg.woundMandrel      = KooRemapper::yamlReal("mandrel", val);

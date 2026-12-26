@@ -794,10 +794,7 @@ void AssemblyConfigReader::readInto(const std::string& yamlContent, AssemblyConf
                         else if (key == "match_part") rule.matchPart = stripQuotes(val);
                         else if (key == "mid") { rule.mid = yamlInt("mid", val); }
                         else if (key == "mat_type") rule.matType = stripQuotes(val);
-                        else if (key == "thermal") {
-                            if (val == "false" || val == "no" || val == "0") rule.thermalOverride = 0;
-                            else if (val == "true" || val == "yes" || val == "1") rule.thermalOverride = 1;
-                        }
+                        else if (key == "thermal") { if (!yamlBlank(val)) rule.thermalOverride = yamlBool(key, val, false) ? 1 : 0; }
                     }
                     continue;
                 }
@@ -877,7 +874,6 @@ void AssemblyConfigReader::readInto(const std::string& yamlContent, AssemblyConf
                     auto inum = [&](int& dst) { if (!caParseInt(val, dst)) throw bad(true); };
                     auto onum = [&](std::optional<double>& dst) { double v = 0; num(v); dst = v; };
                     auto oint = [&](std::optional<int>& dst) { int v = 0; inum(v); dst = v; };
-                    auto truthy = [](const std::string& v) { return v == "true" || v == "yes" || v == "1"; };
                     // slave/master 쪽 키 하나 — 블록 꼴(`pid: 3`)과 인라인 꼴(`{ pid: 3, as_segment: true }`)이 같은 규칙
                     auto sideKey = [&](ContactSide& side, const std::string& k, const std::string& v) {
                         refuseTargetPid(k);
@@ -898,9 +894,9 @@ void AssemblyConfigReader::readInto(const std::string& yamlContent, AssemblyConf
                                 side.pids.push_back(x);
                             }
                         } else if (k == "as_segment") {
-                            side.asSegment = truthy(v);
+                            side.asSegment = yamlBool(k, v, side.asSegment);
                         } else if (k == "facing") {
-                            side.facing = truthy(v);
+                            side.facing = yamlBool(k, v, side.facing);
                         }
                     };
 
@@ -946,9 +942,9 @@ void AssemblyConfigReader::readInto(const std::string& yamlContent, AssemblyConf
                     else if (key == "scope") cact.scope = val;
                     else if (key == "tolerance") num(cact.tolerance);
                     else if (key == "normal_angle") num(cact.normalAngle);
-                    else if (key == "auto_create") cact.autoCreate = truthy(val);
+                    else if (key == "auto_create") cact.autoCreate = yamlBool(key, val, cact.autoCreate);
                     else if (key == "skip_existing") cact.skipExisting = val;
-                    else if (key == "subtract_existing") cact.subtractExisting = truthy(val);
+                    else if (key == "subtract_existing") cact.subtractExisting = yamlBool(key, val, cact.subtractExisting);
                     // 흐름 목록 칸은 따옴표 밖 쉼표에서만 가르고 칸마다 따옴표를 푼다(공통 규칙 · util/YamlComment.h — 예전엔
                     //   쉼표마다 갈랐고 칸의 따옴표도 남아 '["CUBE"]' 가 '"CUBE"' 로 아무 파트와도 맞지 않았다 · 2026-12-03)
                     else if (key == "include" || key == "exclude") {   // 목록이 아닌 한 낱말도 받는다 — 단독 contact 와 같다(2026-12-23 · 예전엔 말없이 버렸다)
@@ -1390,19 +1386,16 @@ void AssemblyConfigReader::readInto(const std::string& yamlContent, AssemblyConf
                                 }
                             }
                         } else if (op.type == AssemblyOperation::REPLACE) {
-                            auto boolVal = [](const std::string& v) {
-                                return v == "true" || v == "yes" || v == "1";
-                            };
                             if (key == "detail_flat") op.replace.detailFlat = val;
                             else if (key == "shell_bent") op.replace.shellBent = val;
                             else if (key == "simple_bent") op.replace.simpleBent = val;
-                            else if (key == "prestress") op.replace.prestress = boolVal(val);
-                            else if (key == "flip_input_x") op.replace.flipInputX = boolVal(val);
-                            else if (key == "flip_input_y") op.replace.flipInputY = boolVal(val);
-                            else if (key == "flip_input_z") op.replace.flipInputZ = boolVal(val);
-                            else if (key == "flip_x")       op.replace.flipX      = boolVal(val);
-                            else if (key == "flip_y")       op.replace.flipY      = boolVal(val);
-                            else if (key == "flip_z")       op.replace.flipZ      = boolVal(val);
+                            else if (key == "prestress") op.replace.prestress = yamlBool(key, val, op.replace.prestress);
+                            else if (key == "flip_input_x") op.replace.flipInputX = yamlBool(key, val, op.replace.flipInputX);
+                            else if (key == "flip_input_y") op.replace.flipInputY = yamlBool(key, val, op.replace.flipInputY);
+                            else if (key == "flip_input_z") op.replace.flipInputZ = yamlBool(key, val, op.replace.flipInputZ);
+                            else if (key == "flip_x")       op.replace.flipX      = yamlBool(key, val, op.replace.flipX);
+                            else if (key == "flip_y")       op.replace.flipY      = yamlBool(key, val, op.replace.flipY);
+                            else if (key == "flip_z")       op.replace.flipZ      = yamlBool(key, val, op.replace.flipZ);
                         } else if (op.type == AssemblyOperation::SQUEEZE) {
                             if (key == "eps_x") op.squeeze.eps_x = yamlReal("eps_x", val);
                             else if (key == "eps_y") op.squeeze.eps_y = yamlReal("eps_y", val);
@@ -1438,7 +1431,7 @@ void AssemblyConfigReader::readInto(const std::string& yamlContent, AssemblyConf
                             else if (key == "r1") op.indent.r1 = yamlReal("r1", val);
                             else if (key == "r2") op.indent.r2 = yamlReal("r2", val);
                             else if (key == "bottom_ratio") op.indent.bottomRatio = yamlReal("bottom_ratio", val);
-                            else if (key == "stress") op.indent.stress = (val == "true" || val == "yes" || val == "1");
+                            else if (key == "stress") op.indent.stress = yamlBool(key, val, op.indent.stress);
                             else if (key == "shell_thickness") op.indent.shellThickness = yamlReal("shell_thickness", val);
                             else if (key == "shape") {
                                 inShapeSection = true;
@@ -1476,7 +1469,7 @@ void AssemblyConfigReader::readInto(const std::string& yamlContent, AssemblyConf
                             else if (key == "output_pid") op.extractSurface.outputPid = yamlInt("output_pid", val);
                             else if (key == "thickness") op.extractSurface.thickness = yamlReal("thickness", val);
                             else if (key == "mid_surface" || key == "midsurface")
-                                op.extractSurface.midSurface = (val == "true" || val == "yes" || val == "1");
+                                op.extractSurface.midSurface = yamlBool(key, val, op.extractSurface.midSurface);
                         } else if (op.type == AssemblyOperation::IGA) {
                             if (key == "targets") {
                                 inTargetsList = true;
@@ -1493,10 +1486,10 @@ void AssemblyConfigReader::readInto(const std::string& yamlContent, AssemblyConf
                             else if (key == "morph_factor") op.warpage.morphFactor = yamlReal("morph_factor", val);
                             else if (key == "mode") op.warpage.mode = val;
                             else if (key == "finite_strain") {
-                                op.warpage.useFiniteStrain = (val == "true" || val == "yes" || val == "1");
+                                op.warpage.useFiniteStrain = yamlBool(key, val, op.warpage.useFiniteStrain);
                             }
                             else if (key == "outside_behavior") op.warpage.outsideBehavior = val;
-                            else if (key == "debug") op.warpage.debug = (val == "true" || val == "yes" || val == "1");
+                            else if (key == "debug") op.warpage.debug = yamlBool(key, val, op.warpage.debug);
                             else if (key == "debug_prefix") op.warpage.debugPrefix = val;
                             else if (key == "data_bbox") {
                                 inDataBboxSection = true;
@@ -1508,7 +1501,7 @@ void AssemblyConfigReader::readInto(const std::string& yamlContent, AssemblyConf
                             else if (key == "thickness") op.offset.thickness = yamlReal("thickness", val);
                             else if (key == "thickness_formula") op.offset.thicknessFormula = val;
                             else if (key == "num_layers") op.offset.numLayers = yamlInt("num_layers", val);
-                            else if (key == "use_local_normals") op.offset.useLocalNormals = (val == "true" || val == "True" || val == "1");
+                            else if (key == "use_local_normals") op.offset.useLocalNormals = yamlBool(key, val, op.offset.useLocalNormals);
                             // Region selection
                             else if (key == "bbox_xmin") { op.offset.region.useBoundingBox = true; op.offset.region.xMin = yamlReal("bbox_xmin", val); }
                             else if (key == "bbox_xmax") { op.offset.region.useBoundingBox = true; op.offset.region.xMax = yamlReal("bbox_xmax", val); }
@@ -1570,7 +1563,7 @@ void AssemblyConfigReader::readInto(const std::string& yamlContent, AssemblyConf
                             } else if (key == "mids") {
                                 parseIntList(val, op.matswap.mids);
                             } else if (key == "swap_all") {
-                                op.matswap.swapAll = (val == "true" || val == "yes" || val == "1");
+                                op.matswap.swapAll = yamlBool(key, val, op.matswap.swapAll);
                             }
                         } else if (op.type == AssemblyOperation::LOAD) {
                             if (key == "loads") {
@@ -1651,7 +1644,7 @@ void AssemblyConfigReader::readInto(const std::string& yamlContent, AssemblyConf
                             else if (key == "bulk_type") { ct.bulkType = yamlInt("bulk_type", val); }
                             else if (key == "energy") {
                                 // shorthand: energy: true → hgen=rwen=2, slnten=rylen=1
-                                if (val == "true" || val == "yes" || val == "1") {
+                                if (yamlBool(key, val, false)) {
                                     ct.hgen = 2; ct.rwen = 2; ct.slnten = 1; ct.rylen = 1;
                                 }
                             }
@@ -1667,7 +1660,7 @@ void AssemblyConfigReader::readInto(const std::string& yamlContent, AssemblyConf
                             } else if (key == "dt_dump") {
                                 op.database.dtDump = yamlReal("dt_dump", val);
                             } else if (key == "extent") {
-                                op.database.extentBinary = (val == "true" || val == "yes" || val == "1");
+                                op.database.extentBinary = yamlBool(key, val, op.database.extentBinary);
                             } else if (key == "neiph") {
                                 op.database.neiph = yamlInt("neiph", val);
                             }
@@ -1695,7 +1688,7 @@ void AssemblyConfigReader::readInto(const std::string& yamlContent, AssemblyConf
                             } else if (key == "angle_max") {
                                 op.fillet.angleMax = yamlReal("angle_max", val);
                             } else if (key == "fix_jacobian") {
-                                op.fillet.fixJacobian = (val == "true" || val == "1" || val == "yes");
+                                op.fillet.fixJacobian = yamlBool(key, val, op.fillet.fixJacobian);
                             } else if (key == "smooth_iter") {
                                 op.fillet.smoothIter = yamlInt("smooth_iter", val);
                             }
@@ -1705,14 +1698,14 @@ void AssemblyConfigReader::readInto(const std::string& yamlContent, AssemblyConf
                             } else if (key == "mat_type") {
                                 op.matdb.globalMatType = val;
                             } else if (key == "thermal") {
-                                op.matdb.globalThermal = (val == "true" || val == "yes" || val == "1");
+                                op.matdb.globalThermal = yamlBool(key, val, op.matdb.globalThermal);
                             } else if (key == "damping_alpha_scale") {
                                 op.matdb.dampingAlphaScale = yamlReal("damping_alpha_scale", val);
                             } else if (key == "damping_alpha_floor") {
                                 op.matdb.dampingAlphaFloor = yamlReal("damping_alpha_floor", val);
                             } else if (key == "damping_apply_to_all_parts") {
                                 op.matdb.dampingApplyToAllParts =
-                                    (val == "true" || val == "yes" || val == "1");
+                                    yamlBool(key, val, op.matdb.dampingApplyToAllParts);
                             } else if (key == "damping_target_freq_hz" ||
                                        key == "damping_freq_hz") {
                                 op.matdb.dampingTargetFreqHz = yamlReal(key, val);
@@ -1788,7 +1781,7 @@ void AssemblyConfigReader::readInto(const std::string& yamlContent, AssemblyConf
                             else if (key == "output")         op.battery.output        = val;
                             else if (key == "node_id_offset") op.battery.nodeIdOffset  = yamlInt("node_id_offset", val);
                             else if (key == "elem_id_offset") op.battery.elemIdOffset  = yamlInt("elem_id_offset", val);
-                            else if (key == "use_include")    op.battery.useInclude    = (val == "true" || val == "yes" || val == "1");
+                            else if (key == "use_include")    op.battery.useInclude    = yamlBool(key, val, op.battery.useInclude);
                         }
                     } catch (const YamlNumberError&) {
                         throw;   // 수 칸을 못 읽으면 rc 1(사용자 결정 Q3) — 예전엔 이 catch 가 먹어 기본값으로 돌았다

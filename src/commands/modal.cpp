@@ -131,9 +131,9 @@ int runModal(const std::string& yamlFile, ConsoleOutput& console) {
             else if (key == "center")            center       = KooRemapper::yamlReal("center", val);
             else if (key == "eigmth")            eigmth       = KooRemapper::yamlInt("eigmth", val);
             else if (key == "solver")            lsolvr       = KooRemapper::yamlInt("solver", val);
-            else if (key == "fix_shell_elform")  fixElform    = (val == "true");
-            else if (key == "keep_dr_curves")    keepDrCurves = (val == "true");
-            else if (key == "strip")             stripMode    = (val == "true" || val == "yes" || val == "1");
+            else if (key == "fix_shell_elform")  fixElform    = KooRemapper::yamlBool(key, val, fixElform);
+            else if (key == "keep_dr_curves")    keepDrCurves = KooRemapper::yamlBool(key, val, keepDrCurves);
+            else if (key == "strip")             stripMode    = KooRemapper::yamlBool(key, val, stripMode);
         }
     }
 

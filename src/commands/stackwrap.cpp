@@ -71,7 +71,7 @@ bool parseYaml(const std::string& path, Config& c, ConsoleOutput& console) {
             else if (key == "flat_stack") c.flatStack = val;
             else if (key == "output")     c.output = val;
             else if (key == "thickness")  c.thickness = KooRemapper::yamlReal("thickness", val);
-            else if (key == "shift")      c.shift = (val == "true" || val == "yes" || val == "1");
+            else if (key == "shift")      c.shift = KooRemapper::yamlBool(key, val, c.shift);
             else if (key == "axis") {
                 if      (val == "x") c.axis = 0;
                 else if (val == "y") c.axis = 1;

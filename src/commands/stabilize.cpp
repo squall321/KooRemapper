@@ -402,7 +402,7 @@ int runStabilize(const std::string& yamlFile, ConsoleOutput& console) {
         //   std::stod } catch(...) {} 가 앞머리 수만 읽거나(「1,5」 → 1) 못 읽은 값을 기본값으로 떨어뜨렸다(rc 0)
         auto parseInt  = [&](int& v)    { v = KooRemapper::yamlInt(key, val); };
         auto parseDbl  = [&](double& v) { v = KooRemapper::yamlReal(key, val); };
-        auto parseBool = [&](bool& v)   { v = (val=="true"||val=="yes"||val=="1"); };
+        auto parseBool = [&](bool& v)   { v = KooRemapper::yamlBool(key, val, v); };
 
         if      (key == "model")           modelFile = val;
         else if (key == "output")          outputFile = val;

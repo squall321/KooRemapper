@@ -128,7 +128,6 @@ std::string cc_stripQuotes(const std::string& s) {
     return KooRemapper::yamlDecodeQuotedScalar(s);
 }
 
-bool cc_toBool(const std::string& v) { return v=="true" || v=="yes" || v=="1"; }
 
 // 수 칸 — 값 전체가 수일 때만(사용자 결정 Q3 · U4 · util/YamlComment.h yamlReal · yamlInt — 못 읽거나 빈 값이면 「<키> 를 수로 읽지 못했다」
 //   rc 1). 예전엔 std::stod · std::stoi 가 앞머리 수만 읽고(「1,5」 → 1) 못 읽은 값은 기본값으로 떨어뜨렸다(rc 0)
@@ -343,8 +342,8 @@ bool parseCclipYaml(const std::string& yamlFile, CcConfig& cfg, ConsoleOutput& c
             else if (key == "open")          cfg.open = val;
             else if (key == "element")       cfg.element = val;
             else if (key == "attach_tol")    cfg.attachTol = cc_toD(key, val);
-            else if (key == "report")        cfg.report = cc_toBool(val);
-            else if (key == "free_output")   cfg.freeOutput = cc_toBool(val);
+            else if (key == "report")        cfg.report = KooRemapper::yamlBool(key, val, cfg.report);
+            else if (key == "free_output")   cfg.freeOutput = KooRemapper::yamlBool(key, val, cfg.freeOutput);
             else if (key == "material") {
                 if (!isMap(key, val)) return false;
                 if (!val.empty()) { warnInline(matG, val, "material 아래"); for (const auto& kv : cc_parseInlineMap(val))
@@ -401,7 +400,7 @@ bool parseCclipYaml(const std::string& yamlFile, CcConfig& cfg, ConsoleOutput& c
 
         if      (key == "pid")         r.pid = cc_toI(key, val);
         else if (key == "match_part")  r.matchPart = val;
-        else if (key == "auto")        r.autoDetect = cc_toBool(val);
+        else if (key == "auto")        r.autoDetect = KooRemapper::yamlBool(key, val, r.autoDetect);
         else if (key == "keywords")    r.keywords = cc_parseInlineStrList(val);
         else if (key == "free_height") r.freeHeight = cc_toD(key, val);
         else if (key == "overtravel")  r.overtravel = cc_toD(key, val);
@@ -412,7 +411,7 @@ bool parseCclipYaml(const std::string& yamlFile, CcConfig& cfg, ConsoleOutput& c
         else if (key == "n_width")     r.nWidth = cc_toI(key, val);
         else if (key == "n_thick")     r.nThick = cc_toI(key, val);
         else if (key == "elform")      r.elform = cc_toI(key, val);
-        else if (key == "match_mass")  r.matchMass = cc_toBool(val);
+        else if (key == "match_mass")  r.matchMass = KooRemapper::yamlBool(key, val, r.matchMass);
         else if (key == "axis")        r.axis = val;
         else if (key == "open")        r.open = val;
         else if (key == "profile") {

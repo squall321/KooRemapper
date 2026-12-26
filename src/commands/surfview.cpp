@@ -94,7 +94,7 @@ bool parseYaml(const std::string& path, Config& c, ConsoleOutput& console) {
             else if (key == "width")     c.width = KooRemapper::yamlInt("width", val);
             else if (key == "height")    c.height = KooRemapper::yamlInt("height", val);
             else if (key == "max_parts") c.maxParts = KooRemapper::yamlInt("max_parts", val);
-            else if (key == "wire")      c.wire = (val == "true" || val == "yes" || val == "1");
+            else if (key == "wire")      c.wire = KooRemapper::yamlBool(key, val, c.wire);
             else console.warning("모르는 키는 무시한다: " + key);
         } catch (const KooRemapper::YamlNumberError& e) {
             // 수 칸(사용자 결정 Q3 · U4) — 다른 단독 op 과 같은 꼴 「[<op>] <키> 를 수로 읽지 못했다 — '<값>'」

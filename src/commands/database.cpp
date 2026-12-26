@@ -268,10 +268,10 @@ int runDatabase(const std::string& yamlFile, ConsoleOutput& console) {
             else if (key == "dt_dump") dt_dump = KooRemapper::yamlReal("dt_dump", val);
         } else if (section == Section::ASCII) {
             hasIndividual = true;
-            if (val == "true" || val == "1" || val == "on") enabledAscii.insert(key);
+            if (KooRemapper::yamlBool(key, val, false)) enabledAscii.insert(key);
         } else if (section == Section::BINARY) {
             hasIndividual = true;
-            if (val == "true" || val == "1" || val == "on") enabledBinary.insert(key);
+            if (KooRemapper::yamlBool(key, val, false)) enabledBinary.insert(key);
         } else if (section == Section::EXTENT) {
             extentBinary = true;
             // 수 칸은 값 전체가 정수일 때만 받는다(사용자 결정 Q3 · U4 — 못 읽으면 「<키> 를 수로 읽지 못했다」 rc 1). 예전엔 둘레의 말없는
