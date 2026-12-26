@@ -16396,6 +16396,11 @@ bool ModelAssembler::offsetNumbersRefused(const OffsetOperation& op) {
         const std::string m = "  [WARN] offset: " + std::string(key) + " " + std::to_string(mid) + " 이 한 벌이 몇 줄인지 모르는 재질 카드의 뒤쪽 줄 첫 칸에 있다 — " + then + ". 번호를 적은 그대로 쓴다";
         if (std::find(infoMessages.begin(), infoMessages.end(), m) == infoMessages.end()) infoMessages.push_back(m);   // 다층은 첫 층에서 한 번 더 온다
     };
+    if (op.newSecid > 0 && sectionIdTaken(op.newSecid, true)) {   // 꼴을 모르는 섹션 카드의 뒤쪽 줄이나, 섹션 카드가 덱에 없는 파트의 칸
+        const std::string m = "  [WARN] offset: new_secid " + std::to_string(op.newSecid) + " 이 한 벌이 몇 줄인지 모르는 *SECTION 카드의 뒤쪽 줄이나 정의가 없는 섹션을 가리키는 파트에 있다 — "
+                              "그 자리도 섹션 번호면 두 파트가 같은 번호의 섹션을 나눠 쓴다. 번호를 적은 그대로 쓴다";
+        if (std::find(infoMessages.begin(), infoMessages.end(), m) == infoMessages.end()) infoMessages.push_back(m);
+    }
     const char* const twice = "그 키워드 아래 쌓인 재질의 번호면 같은 번호의 재질이 둘이 된다";
     if (newMid == 1) unsure("new_mid", op.newMid, twice);
     if (czmMid == 1 && op.czmMid != op.newMid) unsure("czm_mid", op.czmMid, card ? twice : "그 키워드 아래 쌓인 재질이 아니면 응집 파트가 정의되지 않은 재질을 가리킨다");
@@ -22344,23 +22349,6 @@ static std::string ca_generateContact(const std::string& contactType,
              1.0, 1.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0);
     ss << buf << "\n";
     return ss.str();
-}
-
-// Subtract tied faces from detected faces
-static std::vector<std::array<int,4>> ca_subtractFaces(
-        const std::vector<std::array<int,4>>& allFaces,
-        const std::vector<std::array<int,4>>& tiedFaces) {
-    std::set<std::array<int,4>> tiedSet;
-    for (const auto& f : tiedFaces) {
-        auto key = f; std::sort(key.begin(), key.end());
-        tiedSet.insert(key);
-    }
-    std::vector<std::array<int,4>> result;
-    for (const auto& f : allFaces) {
-        auto key = f; std::sort(key.begin(), key.end());
-        if (!tiedSet.count(key)) result.push_back(f);
-    }
-    return result;
 }
 
 } // anonymous namespace
