@@ -136,12 +136,12 @@ function Facts({ o }: { o: DeckOverview }) {
 function Findings({ rows, mine, measured, go, view }: { rows: DeckFinding[]; mine: boolean; measured: boolean; go: Go; view: string }) {
   const [all, setAll] = useState(false)
   const shown = all ? rows : rows.slice(0, 5)
-  const loud = rows.filter((r) => r.level !== 'info').length
+  const counts = (['error', 'warn', 'info'] as const).map((l) => [LEVEL[l][2], rows.filter((r) => r.level === l).length] as const).filter(([, n]) => n > 0)
   return (
     <Card>
       <CardHeader className="flex items-center gap-2">
         <h2 className="text-sm font-semibold">먼저 볼 것</h2>
-        {loud > 0 && <span className="text-xs text-muted">{loud}건</span>}
+        <span className="text-xs text-muted">{counts.map(([name, n]) => `${name} ${n}`).join(' · ')}</span>
       </CardHeader>
       {!rows.length ? (
         <CardBody className="flex items-start gap-2.5 text-sm">

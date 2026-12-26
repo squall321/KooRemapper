@@ -38,7 +38,8 @@ def test_revision_follow(open_as, stack):
     derived = session_id_from(page)
 
     # 새 세션 — 앞 세션 · 적용 잡(작은 워커가 실제 바이너리로 돈다) · 요약 · 머리
-    expect(page.get_by_role("link", name=prior)).to_be_visible()
+    before = page.get_by_role("tabpanel", name="과제 · 개정").get_by_role("link", name=name, exact=True)      # 앞 세션은 번호가 아니라 이름으로 잇는다
+    expect(before).to_be_visible()
     expect(page.get_by_text("파생 끝")).to_be_visible(timeout=90_000)
     expect(page.get_by_text("보고 통과 · 덱 씀")).to_be_visible()
     expect(page.get_by_text("이 세션이 계보의 머리입니다 — 다음 판의 원천입니다.")).to_be_visible()
@@ -47,7 +48,7 @@ def test_revision_follow(open_as, stack):
     assert lin["derived_from"]["session_id"] == prior and lin["job"]["state"] == "done" and lin["summary"]["ok"] is True
 
     # 앞 세션 — 파생 목록에 새 세션이 계보의 머리로
-    page.get_by_role("link", name=prior).click()
+    before.click()
     expect(page).to_have_url(re.compile(rf"/sessions/{prior}$"))
     open_tab(page, "과제 · 개정")
     row = page.get_by_role("tabpanel", name="과제 · 개정").get_by_role("listitem").filter(has=page.get_by_role("link", name=re.compile(re.escape(name))))

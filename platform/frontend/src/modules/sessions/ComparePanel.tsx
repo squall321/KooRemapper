@@ -9,7 +9,7 @@ import type { DeckCompareResult, DeckContact, DeckContactMove, DeckPart, Session
 import { Badge, Card, CardBody, CardHeader, FormField, Select, Spinner } from '@/shared/ui/ui'
 import { QueryError } from '@/shared/components/QueryError'
 import { SessionPicker } from './SessionPicker'
-import { isDeck, topDecks } from './decks'
+import { firstDeck, isDeck, topDecks } from './decks'
 
 const DASH = '—'
 const VERDICT: Record<DeckCompareResult['verdict'], [string, string]> = {
@@ -167,6 +167,8 @@ function Result({ r }: { r: DeckCompareResult }) {
 }
 
 type Base = 'source' | 'here' | 'other'
+/** 고장이 아니라 고를 것이 남았다는 답(422) */
+const unpaired = (e: unknown) => axios.isAxiosError(e) && e.response?.status === 422
 
 export function ComparePanel({ session, files }: { session: SessionDetail; files: SessionFile[] }) {
   const source = session.derived_from?.session_id
@@ -185,6 +187,7 @@ export function ComparePanel({ session, files }: { session: SessionDetail; files
   const newest = [...tops, ...decks].filter((f) => f.id !== main).sort((x, y) => Number(tops.includes(y)) - Number(tops.includes(x)) || y.id - x.id)[0]?.id
   // 주 덱 후보가 여럿인 세션을 원본과 견줄 때는 비워 보낸다 — 서버가 원본의 주 덱과 이름이 같은 것을 고른다
   const bId = (decks.some((f) => f.id === bPick) ? bPick : null) ?? (base === 'here' ? newest : base === 'source' ? known : main) ?? null
+  const guess = firstDeck(session).file?.id
   const baseId = base === 'source' ? source : base === 'other' ? other : session.id
   // 다른 세션의 덱을 고르게 그 세션의 파일들을 읽는다(이 세션이면 가진 것을 쓴다)
   const far = useQuery({ queryKey: ['session', baseId], queryFn: () => getSession(baseId!), enabled: base !== 'here' && !!baseId, retry: false })
@@ -195,7 +198,14 @@ export function ComparePanel({ session, files }: { session: SessionDetail; files
   const ready = decks.length > 0 && !!baseId && (base === 'source' || bId !== null) && (base !== 'here' || aId !== null)
   const q = useQuery({
     queryKey: ['deck-compare', session.id, bId, base, baseId, aId, session.updated_at, files.length],
-    queryFn: () => deckCompare({ a, b: { session_id: session.id, ...(bId !== null ? { file_id: bId } : {}) } }),
+    queryFn: async () => {
+      const ask = (fileId: number | null) => deckCompare({ a, b: { session_id: session.id, ...(fileId !== null ? { file_id: fileId } : {}) } })
+      try { return await ask(bId) } catch (e) {
+        // 양쪽 다 덱이 여럿이라 짝을 못 정했다 — 개요가 먼저 보이는 덱으로 한 번 더 묻는다
+        if (bId !== null || guess === undefined || !unpaired(e)) throw e
+        return ask(guess)
+      }
+    },
     enabled: ready, retry: false,
   })
 
@@ -233,11 +243,12 @@ export function ComparePanel({ session, files }: { session: SessionDetail; files
             {!ready && <div className="text-xs text-muted">{base === 'other' ? '견줄 세션을 고르십시오.' : '견줄 덱이 하나 더 있어야 합니다.'}</div>}
             {q.isLoading && <Spinner />}
             {/* 422 는 고장이 아니라 고를 것이 남은 것이다 */}
-            {q.isError && (axios.isAxiosError(q.error) && q.error.response?.status === 422
+            {q.isError && (unpaired(q.error)
               ? <div className="rounded-lg border border-edge bg-soft px-3 py-2.5 text-[13px]" role="status">
                   {baseDecks.length ? `덱이 여럿이라 견줄 짝을 저절로 정하지 못했습니다 — 위에서 ${bId === null ? '대상 덱' : '기준 덱'}을 고르십시오.` : '기준 세션에 견줄 덱이 없습니다 — 기준을 다른 세션으로 바꾸십시오.'}
                 </div>
               : <QueryError error={q.error} onRetry={() => q.refetch()} what="덱을 견주지 못했습니다" />)}
+            {q.data && bId === null && tops.length > 1 && <div className="text-xs text-muted">덱이 여럿이라 「{q.data.b.filename}」 을 원본의 「{q.data.a.filename}」 과 견주었습니다. 다른 덱은 위에서 고르십시오.</div>}
             {q.data && <Result r={q.data} />}
           </>
         )}

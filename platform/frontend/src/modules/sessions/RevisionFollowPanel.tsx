@@ -4,11 +4,12 @@ import axios from 'axios'
 import { Link, useNavigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { GitFork, Upload } from 'lucide-react'
-import { deriveSession, sessionJsonFile, sessionLineage, type DeriveOpts } from '@/shared/api/endpoints'
+import { deriveSession, getSession, sessionJsonFile, sessionLineage, type DeriveOpts } from '@/shared/api/endpoints'
 import { errorMessage } from '@/shared/api/client'
 import type { DerivedFrom, FoldedWords, SessionFile, SessionLineage, SessionSummary } from '@/shared/api/types'
 import { Badge, Button, Card, CardBody, CardHeader, Input, Select, Spinner } from '@/shared/ui/ui'
 import { QueryError } from '@/shared/components/QueryError'
+import { fmtDate } from '@/shared/lib/cn'
 
 const STATE_LABEL: Record<string, string> = { final: '확정', draft: '초안 — 사람 판정이 남았습니다' }
 // 파생의 지금 걸음(적용 잡, 인클루드 덱이면 적용 뒤 펼침 잡) — 펼침 실패를 「적용 실패」 로 말하지 않게 걸음 이름을 빼고 「파생」 으로
@@ -68,6 +69,12 @@ function Summary({ data }: { data: SessionLineage }) {
   )
 }
 
+/** 세션을 이름으로 잇는다 — 읽지 못했으면(지워졌거나 볼 수 없으면) 번호로. 번호는 말풍선에 남긴다 */
+function SessionLink({ id }: { id: string }) {
+  const q = useQuery({ queryKey: ['session', id], queryFn: () => getSession(id), retry: false, staleTime: 60_000 })
+  return <Link to={`/sessions/${id}`} title={id} className={`text-primary hover:underline ${q.data ? 'font-medium' : 'font-mono'}`}>{q.data?.name ?? id}</Link>
+}
+
 const ACTOR_LABEL: Record<string, string> = { person: '사람이 보냄', ai: 'AI가 보냄', script: '스크립트가 보냄' }
 
 /** 다른 서버로 가는 주소면 그 서버 이름 — 앱이 적은 주소라 누르기 전에 어디로 가는지 보인다. */
@@ -76,16 +83,16 @@ const hostOf = (url: string): string | null => {
 }
 
 /** 부품 앱이 돌려준 덱의 출처 — 앱 · 항목 · 판, 앱의 화면 주소, 앱이 적은 바뀐 점. */
-function AppOrigin({ d }: { d: DerivedFrom }) {
+function AppOrigin({ d, sessionId }: { d: DerivedFrom; sessionId: string }) {
   return (
     <div className="space-y-1">
       <div>
         <Badge tone="running">{d.app}</Badge> {[d.item, d.revision].filter(Boolean).join(' · ')}
         {d.url && <> · <a href={d.url} target="_blank" rel="noreferrer" className="text-primary hover:underline">앱에서 보기</a>{hostOf(d.url) && <span className="text-muted"> ({hostOf(d.url)})</span>}</>}
       </div>
-      <div className="text-muted">{[d.actor && ACTOR_LABEL[d.actor], d.app_version && `앱 ${d.app_version}`, d.at].filter(Boolean).join(' · ')}</div>
+      <div className="text-muted">{[d.actor && ACTOR_LABEL[d.actor], d.app_version && `앱 ${d.app_version}`, d.at && fmtDate(d.at)].filter(Boolean).join(' · ')}</div>
       {!!d.notes?.length && <ul className="list-disc pl-4" aria-label="앱이 적은 바뀐 점">{d.notes.map((n, i) => <li key={i} className="break-words">{n}</li>)}</ul>}
-      <div className="text-muted">원본과 무엇이 다른지는 아래 「덱 비교」 에 있습니다.</div>
+      <Link to={`/sessions/${sessionId}?tab=compare`} className="font-medium text-primary hover:underline">원본과 무엇이 다른지 보기 →</Link>
     </div>
   )
 }
@@ -354,17 +361,17 @@ export function RevisionFollowPanel({ session, files = [], readOnly }: { session
         {d && df && (
           <div className="space-y-2">
             <div className="flex flex-wrap items-center gap-2">
-              <span>앞 세션 <Link to={`/sessions/${df.session_id}`} className="text-primary hover:underline font-mono">{df.session_id}</Link></span>
+              <span>앞 세션 <SessionLink id={df.session_id} /></span>
               {df.plan_key && <span className="text-muted">계획 <span className="font-mono">{df.plan_key}</span></span>}
               {df.state && <Badge tone={df.state === 'draft' ? 'canceled' : 'default'}>{STATE_LABEL[df.state] ?? df.state}</Badge>}
               {d.job && <Badge tone={JOB_TONE[d.job.state]}>{JOB_LABEL[d.job.state] ?? d.job.state}</Badge>}
             </div>
-            {df.kind === 'app' ? <AppOrigin d={session.derived_from?.kind === 'app' ? session.derived_from : df} />
-              : <div className="text-muted">새 판 과제 {df.step_forge_project ?? '—'} · {df.at}</div>}
+            {df.kind === 'app' ? <AppOrigin d={session.derived_from?.kind === 'app' ? session.derived_from : df} sessionId={session.id} />
+              : <div className="text-muted">새 판 과제 {df.step_forge_project ?? '—'}{df.at && ` · ${fmtDate(df.at)}`}</div>}
             {d.job?.detail && <div className="text-danger whitespace-pre-line">{d.job.detail}</div>}
             {d.head_session_id === session.id && <div className="text-success">이 세션이 계보의 머리입니다 — 다음 판의 원천입니다.</div>}
             {d.head_session_id && d.head_session_id !== session.id && (
-              <div className="text-warning">같은 개정의 머리는 다른 파생입니다 — <Link to={`/sessions/${d.head_session_id}`} className="text-primary hover:underline font-mono">{d.head_session_id}</Link></div>
+              <div className="text-warning">같은 개정의 머리는 다른 파생입니다 — <SessionLink id={d.head_session_id} /></div>
             )}
             <Summary data={d} />
             {report && <RebindTable sessionId={session.id} report={report} />}

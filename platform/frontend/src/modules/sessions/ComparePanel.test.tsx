@@ -88,7 +88,19 @@ describe('덱 비교', () => {
     expect(document.body.textContent).toContain('견줄 덱이 없습니다')
   })
 
-  it('서버가 짝을 못 정하면(422) 고장이 아니라 고를 것이 남았다고 말한다', async () => {
+  it('서버가 짝을 못 정하면(422) 개요가 먼저 보이는 덱으로 한 번 더 묻고, 무엇을 견주었는지 말한다', async () => {
+    compare.mockRejectedValueOnce(Object.assign(new AxiosError('x'), { response: { status: 422, data: {} } }))
+    compare.mockResolvedValue({ ...RESULT, b: { ...RESULT.b, file_id: 6 } })
+    get.mockResolvedValue(sess({ id: 'SRC', name: '원본', files: [file(1, 'phone.k'), file(2, 'ref.k')] }))
+    const files = [file(5, 'ref.k'), file(6, 'phone.k', { elements: 900 })]
+    wrap(<ComparePanel files={files} session={sess({ files, derived_from: { session_id: 'SRC', at: '', kind: 'app', app: 'PackageForge' }, main_deck: null })} />)
+    await screen.findByText('확인할 것 있음')
+    expect(compare.mock.calls.map((c) => c[0].b)).toEqual([{ session_id: 'NEW' }, { session_id: 'NEW', file_id: 6 }])
+    expect(document.body.textContent).toContain('덱이 여럿이라 「phone.k」 을 원본의 「phone.k」 과 견주었습니다')
+    expect((screen.getByLabelText('대상(이 세션의 덱)') as HTMLSelectElement).value).toBe('6')
+  })
+
+  it('그래도 짝을 못 정하면 고장이 아니라 고를 것이 남았다고 말한다', async () => {
     compare.mockRejectedValue(Object.assign(new AxiosError('x'), { response: { status: 422, data: { message: 'b: file_id 를 적으십시오' } } }))
     get.mockResolvedValue(sess({ id: 'SRC', name: '원본', files: [file(1, 'phone.k'), file(2, 'ref.k')] }))
     const files = [file(5, 'phone.k'), file(6, 'ref.k')]
@@ -125,6 +137,20 @@ describe('덱 비교', () => {
 })
 
 describe('부품 앱의 출처', () => {
+  it('앞 세션을 번호가 아니라 이름으로 잇고, 볼 수 없으면 번호로 남긴다', async () => {
+    const d = { session_id: 'SRC', at: '2026-12-24T10:00:00Z', kind: 'app', app: 'BatteryForge' }
+    lineage.mockResolvedValue({ derived_from: d, head_session_id: null, job: null, ancestors: [], children_total: 0, summary: null })
+    get.mockResolvedValue(sess({ id: 'SRC', name: '낙하 모델 원본' }))
+    wrap(<RevisionFollowPanel readOnly session={sess({ derived_from: d })} />)
+    expect((await screen.findByRole('link', { name: '낙하 모델 원본' })).getAttribute('href')).toBe('/sessions/SRC')
+    expect(screen.getByRole('link', { name: '원본과 무엇이 다른지 보기 →' }).getAttribute('href')).toBe('/sessions/NEW?tab=compare')
+    expect(document.body.textContent).not.toContain('2026-12-24T10:00:00Z')
+    cleanup()
+    get.mockRejectedValue(new Error('404'))
+    wrap(<RevisionFollowPanel readOnly session={sess({ derived_from: d })} />)
+    expect(await screen.findByRole('link', { name: 'SRC' })).toBeTruthy()
+  })
+
   it('앱 · 항목 · 판 · 주소 · 바뀐 점을 보이고 이월의 칸은 보이지 않는다', async () => {
     const d = { session_id: 'SRC', at: '2026-12-24T10:00:00Z', kind: 'app', app: 'BatteryForge', item: 'pouch-4000', revision: 'r3' }
     lineage.mockResolvedValue({ derived_from: d, head_session_id: null, job: null, ancestors: [], children_total: 1, summary: null,
