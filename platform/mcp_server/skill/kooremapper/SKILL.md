@@ -127,6 +127,7 @@ job 은 `failed` 로 보이지만 산출 덱은 있다 — `get_job(job_id, incl
   rc 1 로 멈추고 `flatten_includes` 를 안내한다(ale·convert·restack·load·tetremesh … 27개 op). 사용자가 원하면 config 에
   `flatten_includes: true` 를 넣어 다시 돌려라 — 닫힘을 펼쳐 `*INCLUDE` 없는 한 덱으로 고친다(안 쪼갠 덱과 같은 산출).
   「모든 파트」 op 은 주 덱에 파트가 있으면 그것만 고치고 인클루드 파트는 고치지 않았다고 `[WARN]` 으로 말한다 — 그 줄을 사용자에게 전하라.
+  주 덱만 읽는 op(map · strain · squeeze · database …)이 `*INCLUDE_TRANSFORM` · 못 찾은 인클루드를 지나칠 때 내는 `[WARN] 「덱」 — …` 도 같다.
 - 메시를 다시 쓰는 op(`map` · `shellmap` · `squeeze` · `unfold` · `tetremesh`) — 덱이 선언한 칸 폭 하나(맨 `*KEYWORD` 8 · `I10=Y` 10 ·
   `LONG=Y` 20)로 쓴다. 번호가 그 칸에 안 들어가면(맨 `*KEYWORD` 덱의 `*NODE %` 블록에 9자리 번호) 쓰지 않는다(rc 1) — 번호를 낮추거나
   `*KEYWORD I10=Y` 로 선언한 덱으로 다시 돌리게 하라. `tetremesh` 가 새로 낼 번호가 정수 상한 2147483647 을 넘는 덱도 rc 1 이다

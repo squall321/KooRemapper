@@ -1011,6 +1011,8 @@ keywords:
    cmds=[BOX_CMD, "KooRemapper strip strip.yaml"], outputs=["box_cards_only.k"],
    notes=["output 이 읽는 파일(설정 YAML · 주 덱 · 인클루드 · 따라가지 않는 변형 인클루드의 파일)과 같은 파일이면 **거절**한다 —",
           "  주 덱을 흘려 읽으니 입력이 비워진다(extract-parts · cleanup-nodes 와 같은 목록 · 공용 관문)",
+          "★지울 키워드가 인클루드 안에도 있으면 rc 1 — 주 덱만 거르면 그 카드가 그대로 남는다(flatten_includes: true 로 펼쳐 지운다). 따라가지",
+          "  않는 *INCLUDE_TRANSFORM · 못 찾은 인클루드는 [WARN] 으로 말한다(2026-12-26)",
           "assemble 의 strip 뒤 op 은 남은 카드를 다시 읽는다 — 지운 요소 · 절점 · 파트 · 재질을 보지 않는다(2026-12-23)",
           "assemble 이 strip 으로 시작하면 「리더가 요소를 잃은 덱」(셸 1 과 솔리드 1 처럼 같은 요소 번호)의 거절은 맨 앞에 이어진 strip 들이 끝난 뒤에 판정한다 — 그때도 잃으면 rc 1 · 출력 없음(2026-12-23)",
           "keywords 는 한 줄 [a, b] 와 여러 줄 「- 값」 을 같게 읽는다 — assemble 의 strip 도(2026-12-23 — 전의 assemble 은 여러 줄 꼴이면 rc 1)",

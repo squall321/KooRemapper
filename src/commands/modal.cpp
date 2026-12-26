@@ -1,6 +1,7 @@
 #include "parser/DeckScan.h"   // isKeywordLine — 리더와 같은 1열 키워드 규칙(3차 7판)
 #include "modal.h"
 #include "parser/OutputGuard.h"   // 쓸 파일이 읽는 파일을 덮는지(2026-11-07)
+#include "parser/IncludeClosure.h"   // unreadCardWarning — 읽지 않은 인클루드를 말한다([85])
 #include "parser/DeckWriter.h"
 #include "kw_util.h"
 #include "dr_curves.h"   // 이완 곡선 지우기 — 가리키는 카드가 있으면 남긴다
@@ -160,6 +161,9 @@ int runModal(const std::string& yamlFile, ConsoleOutput& console) {
         }
     }
     if (const std::string w = KooRemapper::midorder::tet10OrderWarning(modelFullPath); !w.empty()) console.warning("[modal] " + w);
+    if (const std::string w = KooRemapper::include_closure::unreadCardWarning(modelFullPath, stripMode ? std::vector<std::string>{} :
+            std::vector<std::string>{"*CONTROL_BULK_VISCOSITY", "*CONTROL_TIMESTEP"}); !w.empty())
+        console.warning("[modal] " + w);   // *CONTROL_IMPLICIT_* · 이완 카드는 아래에서 따로 말한다
 
     // Strip mode: remove modal keywords and exit
     if (stripMode) {

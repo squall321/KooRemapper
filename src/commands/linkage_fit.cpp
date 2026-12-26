@@ -2,6 +2,7 @@
 #include "linkage_fit.h"
 #include "parser/DeckWriter.h"   // 쓰기 실패를 공용 기록에(3차 4판 L-18)
 #include "parser/OutputGuard.h"   // 쓸 파일이 읽는 파일을 덮는지(2026-11-07)
+#include "parser/IncludeClosure.h"   // unreadMeshWarning — 읽지 않은 인클루드를 말한다([85])
 
 #include "cli/ConsoleOutput.h"
 #include "util/MidNodeOrder.h"   // 옛 차례 10 절점 사면체 경고
@@ -197,6 +198,8 @@ int runLinkageFit(const std::string& yamlFile, ConsoleOutput& console) {
     }
     for (const auto& [name, m] : {std::make_pair(c.reference, &ref), std::make_pair(c.folded, &def)})
         if (const std::string w = KooRemapper::midorder::tet10OrderWarning(*m); !w.empty()) console.warning(name + " — " + w);
+    for (const std::string& f : {c.reference, c.folded})
+        if (const std::string w = KooRemapper::include_closure::unreadMeshWarning(f); !w.empty()) console.warning(w);
 
     console.header("Linkage fit (per-part rigid transforms)");
     console.keyValue("Reference", c.reference);

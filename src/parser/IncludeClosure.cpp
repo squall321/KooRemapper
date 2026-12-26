@@ -734,5 +734,43 @@ std::string unreadText(const Closure& c, const IncludeNodes* nodes) {
     return t;
 }
 
+std::string unreadWarning(const std::string& mainPath, const std::string& tail, const std::vector<std::string>& cards) {
+    const Closure c = readPaths(mainPath);
+    std::string why = unreadText(c, nullptr);
+    size_t over = 0, said = 0;
+    for (const auto& f : c.files) {
+        if (cards.empty()) break;
+        std::set<std::string> found;
+        std::ifstream in(f.path);
+        for (std::string l; std::getline(in, l);) {
+            if (!deckscan::isKeywordLine(l)) continue;
+            const std::string kw = deckscan::kwBare(deckscan::keywordToken(l));
+            if (kw == "*END") break;
+            for (const auto& k : cards)
+                if (kw == k || kw.rfind(k + "_", 0) == 0) found.insert(kw);
+        }
+        if (found.empty()) continue;
+        if (said == 4) { ++over; continue; }
+        ++said;
+        std::string names;
+        size_t n = 0;
+        for (const auto& k : found) if (++n <= 5) names += (n > 1 ? " · " : "") + k;
+        if (n > 5) names += " 외 " + std::to_string(n - 5) + " 가지";
+        why += (why.empty() ? "" : " · ") + ("인클루드 「" + f.path + "」 의 카드(" + names + ")를 읽지 않는다");
+    }
+    if (over) why += " 외 " + std::to_string(over) + " 곳";
+    return why.empty() ? std::string() : "「" + mainPath + "」 — " + why + ". " + tail;
+}
+
+std::string unreadMeshWarning(const std::string& mainPath) {
+    return unreadWarning(mainPath, "그 안의 절점 · 요소는 옮기지도 셈하지도 않았다 — 함께 다루려면 닫힘을 펼친 한 파일을 주십시오(맨 *INCLUDE 는 strip 의 "
+                                   "flatten_includes: true 로 펼친다)",
+                         {"*NODE", "*ELEMENT_SOLID", "*ELEMENT_SHELL", "*ELEMENT_TSHELL", "*ELEMENT_BEAM"});
+}
+
+std::string unreadCardWarning(const std::string& mainPath, const std::vector<std::string>& cards) {
+    return unreadWarning(mainPath, "이 명령은 주 덱의 카드만 본다 — 같은 카드가 그 안에 있으면 두 장이 되거나 옛 값이 남는다", cards);
+}
+
 }  // namespace include_closure
 }  // namespace KooRemapper

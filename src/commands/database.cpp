@@ -1,5 +1,6 @@
 #include "database.h"
 #include "parser/OutputGuard.h"   // 쓸 파일이 읽는 파일을 덮는지(2026-11-07)
+#include "parser/IncludeClosure.h"   // unreadCardWarning — 읽지 않은 인클루드를 말한다([85])
 #include "parser/DeckWriter.h"
 #include "parser/DeckScan.h"      // firstEndLine — 덧붙이는 자리는 첫 *END
 #include "util/YamlComment.h"
@@ -426,6 +427,13 @@ int runDatabase(const std::string& yamlFile, ConsoleOutput& console) {
                                                  rltflg, engflg, cmpflg);
             insertedCount++;
         }
+    }
+
+    {   // 넣은 카드가 읽지 않은 인클루드에도 있으면 두 장이 된다
+        std::vector<std::string> added;
+        std::istringstream bs(insertBlock);
+        for (std::string x; std::getline(bs, x);) if (KooRemapper::deckscan::isKeywordLine(x)) added.push_back(x);
+        if (const std::string w = KooRemapper::include_closure::unreadCardWarning(modelPath, added); !w.empty()) console.warning(w);
     }
 
     insertBlock += "$\n";

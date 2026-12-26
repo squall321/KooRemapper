@@ -2160,6 +2160,8 @@ bool ModelAssembler::applyReplaceImpl(const ReplaceOperation& op, double E, doub
         errorMessage_ = "replace: 상세 메시(" + op.detailFlat + ") — " + why + ". 출력 파일을 쓰지 않았습니다";
         return false;
     }
+    for (const std::string& f : {simpleBentPath.empty() ? shellBentPath : simpleBentPath, detailFlatPath})
+        if (const std::string w = include_closure::unreadMeshWarning(f); !w.empty()) infoMessages.push_back("  [WARN] replace: " + w);
 
     // 3.5 Pre-map mirror of detail flat (about its bbox center). Matches the
     //     standalone `map` command's --flip-input-{x,y,z} semantics: use to
@@ -18819,6 +18821,8 @@ bool ModelAssembler::applyMatswap(const MatswapOperation& op, const std::string&
     infoMessages.push_back("[matswap] bundle: " + bundlePath +
                            "  params=" + std::to_string(bundle.params.size()) +
                            "  cards=" + std::to_string(bundle.cards.size()));
+    if (const std::string w = include_closure::unreadWarning(bundlePath, "그 *INCLUDE 카드는 산출에 그대로 실리고 그 안의 번호는 옮기지 않았다", {"*MAT", "*SECTION", "*HOURGLASS", "*EOS", "*DEFINE", "*PART"}); !w.empty())
+        infoMessages.push_back("  [WARN] matswap: 번들 " + w);
 
     // 3. Determine target PIDs  (pid/pids/swap_all or mid/mids)
     bool midMode = !op.mids.empty();
@@ -23789,6 +23793,8 @@ bool ModelAssembler::applyUpdate(const UpdateOperation& op) {
     }
 
     std::cout << "[INFO] Parsed " << dynainNodes.size() << " nodes from dynain\n";
+    if (const std::string w = include_closure::unreadWarning(op.dynainFile, "그 안의 절점은 옮기지 않았다", {"*NODE"}); !w.empty())
+        infoMessages.push_back("  [WARN] update: dynain " + w);
 
     // Update matching nodes
     int updatedBase = 0;

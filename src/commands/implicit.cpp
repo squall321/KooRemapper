@@ -209,6 +209,7 @@ int runExplicit(const std::string& yamlFile, ConsoleOutput& console) {
     //   *CONTROL_IMPLICIT_* 다섯 장이 그대로 남았다). 펼치지 않았으면 그 카드를 찾아 멈춘다.
     if (!flat.active()) {
         const auto clo = KooRemapper::include_closure::read(modelPath, lines);
+        if (const std::string w = KooRemapper::include_closure::unreadWarning(modelPath, "지울 카드가 그 안에 있으면 그대로 남는다"); !w.empty()) console.warning("[explicit] " + w);
         for (const auto& fl : clo.files)
             for (const auto& l : fl.lines) {
                 if (l.empty() || l[0] != '*') continue;
@@ -358,6 +359,9 @@ int runImplicit(const std::string& yamlFile, ConsoleOutput& console) {
         while (std::getline(mf, ln)) lines.push_back(ln);
     }
     if (const std::string w = KooRemapper::midorder::tet10OrderWarning(modelPath); !w.empty()) console.warning("[implicit] " + w);
+    if (const std::string w = KooRemapper::include_closure::unreadCardWarning(modelPath, stripMode ? std::vector<std::string>{"*CONTROL_IMPLICIT"} :
+            std::vector<std::string>{"*CONTROL_BULK_VISCOSITY", "*CONTROL_DYNAMICS", "*CONTROL_TIMESTEP", "*CONTROL_TERMINATION"}); !w.empty())
+        console.warning("[implicit] " + w);   // *CONTROL_IMPLICIT_* · 이완 카드는 아래에서 따로 말한다
 
     if (stripMode) {
         console.println("[implicit] Model   : " + modelPath);

@@ -1081,6 +1081,22 @@ flatten_includes: true
 - 값은 true·yes·1 / false·no·0 이다. 그 밖이면 「참·거짓으로 읽지 못했다」고 말하고 펼치지 않는다.
 - 분석 op(info·modelmeta·section·surfview·surfmesh·stackdiagram)은 이 키가 없어도 닫힘을 읽는다(§45). 제어 카드만 더하는 op(implicit·
   relax·stabilize·database·contact·hfdamp …)은 쪼갠 덱에서도 예전과 같다 — 이 키를 받지 않는다.
+- **읽지 않은 인클루드는 말한다(2026-12-26)** — `*INCLUDE_TRANSFORM` 은 번호와 자리를 바꿔 끌어오는 카드라 어느 op 도 따라가지 않는다. 그 카드 · 못 찾은
+  파일 · 깊이 상한에서 덱을 읽는 op 은 아래 셋 가운데 하나다. 전엔 셋째 줄의 op 이 말없이 종료 코드 0 이었다.
+
+  | 하는 일 | op |
+  |---|---|
+  | 종료 코드 1 | cleanup-nodes · extract-parts · merge · restack · cnrb2spring · export_solver · deck_variants · rebind_entities_after_remesh · place_fragment · apply_carryover_plan · cad_solid_merge_to_deck(조각) · `flatten_includes: true` 를 준 op |
+  | 「*INCLUDE N곳을 읽지 않았습니다 …」 와 그 자리, 또는 보고 칸 | 새 번호를 내는 op(assemble 계열 · matswap · tetremesh · meshfix · hfdamp · ale · contact …) · info · modelmeta · id_floor · surfmesh |
+  | `[WARN] 「<덱>」 — <까닭>. <그래서 무엇이 빠지나>` | 메시를 주 덱에서만 읽는 map · shellmap · unfold · strain · prestress · linkage-fit · stackwrap(기준 셸) · extract-surface · squeeze · neutralaxis · generate-var(기준 메시) · replace(상세 · 기준 메시) · update(dynain) — 주 덱의 카드만 보는 database · stabilize · optimize · implicit · modal · relax · explicit · strip — 그림을 그리는 section · surfview · stackdiagram — 재질 번들(matswap) |
+
+  셋째 줄의 op 은 맨 `*INCLUDE` 로 끌어온 파일도 그 op 이 다루는 카드가 그 안에 있으면 같은 글로 말한다 — 메시 op 은 절점 · 요소, 제어 카드 op 은 그 op 이
+  넣거나 고치는 카드, 번들은 번호를 가진 카드(그림 op 은 맨 `*INCLUDE` 를 읽는다). 다른 카드뿐인 인클루드에는 조용하다. 산출과 종료 코드는 그대로다.
+  ```
+  [WARN] 「flat.k」 — 인클루드 「mesh.k」 의 카드(*ELEMENT_SOLID · *NODE)를 읽지 않는다. 그 안의 절점 · 요소는 옮기지도 셈하지도 않았다 — …
+  [WARN] 「deck.k」 — `*INCLUDE_TRANSFORM` 「moved.k」 는 따라가지 않는다. 이 명령은 주 덱의 카드만 본다 — 같은 카드가 그 안에 있으면 두 장이 되거나 옛 값이 남는다
+  ```
+  회귀 `test_unread_includes.py`(카탈로그의 모든 op 에 그 카드를 넣어 본다).
 
 **인클루드 크기 관문(2026-11-22 · 미룬 결함 3차 4판 L-01).** 닫힘을 읽는 모든 op 은 끌어온 파일을 **열기 전에** 크기를 본다 — 줄로 담는
 읽기(info · 번호 커서 · 펼치기 …)는 주 덱과 끌어온 파일의 바이트 합 × 9(줄로 가르는 리더가 쓰는 메모리 어림 — StepForge 의 「큰 덱 크기 관문」

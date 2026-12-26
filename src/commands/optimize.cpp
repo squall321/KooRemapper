@@ -2,6 +2,7 @@
 #include "optimize.h"
 #include "assembly/ModelAssembler.h"   // missingPartsWhy — 없는 파트 번호(assemble 과 같은 규칙)
 #include "parser/OutputGuard.h"   // 쓸 파일이 읽는 파일을 덮는지(2026-11-07)
+#include "parser/IncludeClosure.h"   // unreadCardWarning — 읽지 않은 인클루드를 말한다([85])
 #include "parser/DeckWriter.h"
 #include "util/YamlComment.h"
 #include "util/YamlUnknownKey.h"   // 모르는 키 경고 한 줄(D12)
@@ -373,6 +374,9 @@ int runOptimize(const std::string& yamlFile, ConsoleOutput& console) {
         }
     }
     if (const std::string w = KooRemapper::midorder::tet10OrderWarning(modelPath); !w.empty()) console.warning("[optimize] " + w);
+    if (const std::string w = KooRemapper::include_closure::unreadCardWarning(modelPath, {"*CONTROL_ACCURACY", "*CONTROL_BULK_VISCOSITY", "*CONTROL_ENERGY",
+            "*CONTROL_IMPLICIT", "*CONTROL_TIMESTEP", "*CONTACT"}); !w.empty())
+        console.warning("[optimize] " + w);
 
     // ★없는 파트 번호면 멈춘다(2026-12-22 · 사용자 결정 「모두 멈춘다」 — 예전엔 고친 파트 0 개로 rc 0)
     if (const std::string why = KooRemapper::ModelAssembler::missingPartsWhy("optimize", cfg.pids, modelPath, nullptr); !why.empty()) {

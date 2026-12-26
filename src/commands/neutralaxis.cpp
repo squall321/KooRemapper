@@ -3,6 +3,7 @@
 
 #include "cli/ConsoleOutput.h"
 #include "util/MidNodeOrder.h"   // 옛 차례 10 절점 사면체 경고
+#include "parser/IncludeClosure.h"   // unreadMeshWarning — 읽지 않은 인클루드를 말한다([85])
 #include "core/Mesh.h"
 #include "core/Platform.h"
 #include "parser/GridCardWalk.h"
@@ -200,6 +201,7 @@ int runNeutralAxis(const std::string& meshFile, int axis, ConsoleOutput& console
         return 1;
     }
     if (const std::string w = KooRemapper::midorder::tet10OrderWarning(mesh); !w.empty()) console.warning(w);
+    if (const std::string w = KooRemapper::include_closure::unreadMeshWarning(meshFile); !w.empty()) console.warning(w);
 
     const NaResult R = computeNeutralAxis(mesh, axis, KooRemapper::shellElementThicknessOfDeck(meshFile, mesh, false));
 

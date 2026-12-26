@@ -211,6 +211,8 @@ int runStrip(const std::string& yamlFile, ConsoleOutput& console)
             for (std::string l; std::getline(mf, l);) { if (!l.empty() && l.back() == '\r') l.pop_back(); mainLines.push_back(l); }
         }
         const auto clo = KooRemapper::include_closure::read(modelPath, mainLines);
+        if (!stripSet.count("*INCLUDE"))   // *INCLUDE 를 지우라고 했으면 그 카드째 사라진다
+            if (const std::string w = KooRemapper::include_closure::unreadWarning(modelPath, "지울 키워드가 그 안에 있으면 그대로 남는다"); !w.empty()) console.warning(w);
         for (const auto& fl : clo.files)
             for (const auto& l : fl.lines) {
                 if (l.empty() || l[0] != '*') continue;

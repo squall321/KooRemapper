@@ -262,6 +262,14 @@ IncludeHit nodesInIncludes(const std::string& mainPath, const std::vector<int>& 
 // 닫힘에서 못 읽은 자리(B2) — 「인클루드 「x」 를 찾지 못했다 · `*INCLUDE_TRANSFORM` 「y」 는 따라가지 않는다 · 「z」 는 <까닭> · 인클루드 깊이 상한에
 //   걸려 더 따라가지 않았다」 를 넷까지 「 · 」 로 잇고 넘치면 「외 N 곳」(ModelAssembler 의 「정의되지 않은 절점」 글 · 단독 squeeze 가 같이 쓴다). 없으면 빈 글
 std::string unreadText(const Closure& c, const IncludeNodes* nodes);
+// ★주 덱만 읽는 op 이 지나친 인클루드를 말하는 글(2026-12-26 · 미룬 결함 [85]) — 「<덱>」 — <까닭들>. <tail>. 없으면 빈 글. 못 찾은 이름 · 따라가지 않는
+//   변형(`*INCLUDE_TRANSFORM` …) · 깊이 상한은 늘 말하고, `cards` 를 주면 찾은 맨 `*INCLUDE` 파일도 그 카드(같거나 `_` 로 이은 키워드)가 있을 때 말한다.
+//   예전엔 메시를 읽는 op · 제어 카드를 고치는 op 이 그 인클루드를 말없이 지나쳤다(rc 0). 흘려 읽는다
+std::string unreadWarning(const std::string& mainPath, const std::string& tail, const std::vector<std::string>& cards = {});
+// 메시를 주 덱에서만 읽는 op(map · shellmap · unfold · strain · prestress · linkage-fit · extract-surface · squeeze · neutralaxis · replace 의 상세 메시 …)
+std::string unreadMeshWarning(const std::string& mainPath);
+// 주 덱의 카드만 보고 넣거나 고치는 op(database · stabilize · optimize · implicit · modal · relax) — cards 는 그 op 이 보는 카드
+std::string unreadCardWarning(const std::string& mainPath, const std::vector<std::string>& cards);
 // 주 덱만 읽고 쓰는 단독 op(squeeze · shellmap · cclip · tetremesh)의 인클루드 절점 관문 — 대상 요소의 절점 가운데 주 덱에 있는 것(present)과
 //   없는 것(missing)을 닫힘에 묻는다. 주 덱과 인클루드에 겹치면 B4 글(검토 결정 Q4), 인클루드에만 있으면 B3 글 「<op>: 옮길 절점 N 개가 인클루드
 //   「f」 안에 정의돼 있다(첫째 절점 n) — 주 덱만 고쳐 쓰므로 옮기지 못한다 · <tail> — 출력 파일을 쓰지 않았습니다」(Q3 · C2)를 돌려준다. 걸리지
