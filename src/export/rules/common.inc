@@ -26,6 +26,7 @@
 {"*RIGIDWALL_*", Cls::Dropped, "강체 벽은 옮기지 않는다", "계획 solver-export-1222 §4"},
 {"*INTERFACE_*", Cls::Dropped, "경계 자료 · 스프링백 출력은 옮기지 않는다", "계획 solver-export-1222 §4"},
 {"*CONTROL_*", Cls::Dropped, "이 해석 설정은 옮기지 않는다 — 대상의 기본을 따른다", "계획 solver-export-1222 §4"},
+{"-----BEGIN PGP MESSAGE-----", Cls::Dropped, "암호문이다 — 풀 수 없어 옮기지 않았다. 다른 카드가 「덱에 없다」 고 한 재질 · 곡선 · 세트가 이 안에 있을 수 있다", "Vol_I 18573-18575 · 215354"},
 // ── 메시를 바꾸거나 다른 꼴로 적는 카드 ──
 {"*PARAMETER*", Cls::Dropped, "변수 정의다 — 이 판은 이 대상으로 낼 때 &변수를 값으로 풀지 않는다(변수를 쓴 카드는 저마다 말한다)", "Vol_I *PARAMETER"},
 {"*NODE_*", Cls::Dropped, "이 *NODE 변형은 옮기지 않는다", "Vol_I *NODE"},

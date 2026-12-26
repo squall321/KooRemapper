@@ -370,8 +370,7 @@ std::string undefinedWhy(const std::set<std::string>& names) {
 void resolveParameters(Deck& d, std::vector<Mark>& marks) {
     Table t(d);
     define(t, d.fieldWidth);
-    const bool sealed = std::any_of(d.lines.begin(), d.lines.end(), [](const std::string& l) { return starts(l, "-----BEGIN PGP MESSAGE-----"); });
-    auto undefined = [&](const Table::Names& used, size_t line) { return sealed ? Table::Names() : t.undefined(used, line); };
+    auto undefined = [&](const Table::Names& used, size_t line) { return d.sealed ? Table::Names() : t.undefined(used, line); };
     for (const auto& [key, defs] : t.defs)
         for (const auto& def : defs)
             if (!def.v.type) if (const auto no = undefined(def.uses, def.line); !no.empty()) d.undefined[def.line].insert(no.begin(), no.end());

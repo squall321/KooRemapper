@@ -348,6 +348,26 @@ bool Builder::openDeck(const std::string& path, std::string& why) {
         for (const auto& o : org)
             d.origin.push_back({o.file == include_closure::LineOrigin::kMain ? 0 : static_cast<int>(o.file) + 1, static_cast<int>(o.line + 1)});
     }
+    // 암호문(PGP) — LS-DYNA 는 푼 글을 그 자리에서 읽는다. 풀 수 없으므로 자리만 적어 두고 뺀다 — 남기면 앞 카드의 자료로 읽히고 낸 파일에도 적힌다. 끝 표시가 없으면 다음 키워드 앞까지다
+    static const char* const kSealed = "-----BEGIN PGP MESSAGE-----";
+    std::vector<std::pair<std::pair<int, int>, size_t>> sealed;      // (파일 · 줄, 뺀 뒤의 줄 자리)
+    if (std::any_of(d.lines.begin(), d.lines.end(), [](const std::string& l) { return l.rfind(kSealed, 0) == 0; })) {
+        size_t n = 0;
+        bool in = false;
+        for (size_t i = 0; i < d.lines.size(); ++i) {
+            if (!in && d.lines[i].rfind(kSealed, 0) == 0) { in = true; sealed.push_back({d.origin[i], n}); }
+            if (in && deckscan::isKeywordLine(d.lines[i])) in = false;
+            const bool last = in && d.lines[i].rfind("-----END PGP MESSAGE-----", 0) == 0;
+            if (!in) {
+                if (n != i) { d.lines[n] = std::move(d.lines[i]); d.origin[n] = d.origin[i]; }
+                ++n;
+            }
+            if (last) in = false;
+        }
+        d.lines.resize(n);
+        d.origin.resize(n);
+        d.sealed = true;
+    }
     for (std::string& l : d.lines)                         // 칸이 끝난 뒤(80 칸)의 주석 — 그 안의 쉼표를 칸 구분으로 읽지 않게 뗀다
         if (const size_t c = l.find('$', 80); c != std::string::npos && l[0] != '$') l.resize(c);
     deckFw = d.fieldWidth = deckFieldWidth(d.lines);
@@ -382,6 +402,18 @@ bool Builder::openDeck(const std::string& path, std::string& why) {
             mark(static_cast<int>(bi), Cls::Approx, std::string(kDeckFault) + "1 열에서 시작하지 않은 " + kw + " 는 키워드가 아니라 이 카드의 자료다 — LS-DYNA 도 그 카드를 읽지 않는다", false, !ofMesh(kw) && !ofMesh(b.keyword));
         }
     }
+    for (const auto& [at, line] : sealed) {   // 앞 카드의 줄이 암호문 안에서 이어질 수 있다 — 다른 파일의 처음에 있으면 이어지지 않는다
+        if (line == 0 || d.origin[line - 1].first != at.first || blockOfLine[line - 1] < 0) continue;
+        const int bi = blockOfLine[line - 1];
+        const Block& b = d.blocks[static_cast<size_t>(bi)];
+        if (b.keyword == "*KEYWORD" || b.keyword == "*TITLE" || b.keyword == "*COMMENT") continue;
+        const auto rows = dataOf(b);
+        const auto after = std::count_if(rows.begin(), rows.end(), [&, from = line](size_t j) { return j >= from; });
+        const std::string where = "(" + d.files[static_cast<size_t>(at.first)] + ":" + std::to_string(at.second) + ")";
+        mark(bi, rows.empty() ? Cls::Dropped : Cls::Approx, rows.empty() ? "이 카드의 자료가 암호문 안에 있다" + where + " — 읽지 못했다"
+             : "이 카드의 줄 뒤에 암호문이 있다" + where + " — 그 안에 이 카드의 나머지 줄이 있으면 빠졌다" + (after ? ". 암호문 뒤의 " + std::to_string(after) + " 줄은 이 카드의 것으로 읽었다 — 암호문 안에서 다른 카드가 시작하면 그 카드의 줄이다" : ""), false, !ofMesh(b.keyword));
+        m.marks.back().text = true;
+    }
     for (const auto& b : d.blocks)
         if (b.keyword == "*TITLE" && b.begin + 1 < b.end) { d.title = deckscan::trim(d.lines[b.begin + 1]); break; }
     for (const auto& r : clo.refs) {   // 펼쳐 없어진 *INCLUDE 카드도 대장에 오른다
@@ -390,6 +422,14 @@ bool Builder::openDeck(const std::string& path, std::string& why) {
         b.begin = b.end = d.lines.size();
         b.file = r.file;
         b.line = static_cast<int>(r.firstLine);
+        d.blocks.push_back(std::move(b));
+    }
+    for (const auto& [at, line] : sealed) {   // 뺀 암호문도 대장에 오른다
+        Block b;
+        b.keyword = kSealed;
+        b.begin = b.end = d.lines.size();
+        b.file = d.files[static_cast<size_t>(at.first)];
+        b.line = at.second;
         d.blocks.push_back(std::move(b));
     }
     for (const auto& f : clo.files) {   // 펼치며 뺀 인클루드의 *KEYWORD · *END 도 오른다. *END 뒤의 키워드는 주 덱처럼 센다
