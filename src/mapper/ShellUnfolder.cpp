@@ -27,28 +27,35 @@ bool ShellUnfolder::unfold(const ShellMesh& bentShell) {
         startElemId = bentShell.getElements().begin()->first;
     }
 
-    if (!spread(bentShell, startElemId)) return false;
+    return spread(bentShell, startElemId);
+}
 
-    // 펼 수 없는 면(두 방향으로 굽은 자리가 있는 셸 — 모퉁이를 둥글린 상자의 윗면)은 테두리에서 시작하면 첫 모퉁이의 찌그러짐이 판 전체로 번진다. 가장 안쪽 요소에서 다시 펴
-    //   뚜렷이(평균 10%) 덜 찌그러지면 그것을 쓴다(2026-12-26 — 20 x 12 상자의 윗면이 24.8 x 12.1 로 펴져 상세 메시를 23% 늘렸다 · 20.7 x 12.7). 펼 수 있는 면은 그대로다
-    if (maxDistortion_ <= 0.01) return true;
-    ShellUnfolder inner;
-    if (!inner.spread(bentShell, innermostElement(bentShell, boundary)) || inner.unfoldedCount_ < unfoldedCount_ || inner.avgDistortion_ > 0.9 * avgDistortion_) return true;
-    // 놓인 방향과 자리는 먼저 편 것에 맞춘다(90° 단위)
+// 펼 수 없는 면(두 방향으로 굽은 자리가 있는 셸 — 모퉁이를 둥글린 상자의 윗면)은 테두리에서 시작하면 첫 모퉁이의 찌그러짐이 판 전체로 번진다(2026-12-26 — 20 x 12 상자의
+//   윗면이 24.8 x 12.1 로 펴져 상세 메시를 23% 늘렸다 · 20.7 x 12.7). 가장 안쪽 요소에서 편다. first(테두리에서 편 것)보다 뚜렷이(평균 10%) 덜 찌그러지지 않으면 거짓이다
+//   놓인 방향과 자리는 first 에 맞춘다(90° 단위). 두 시작 요소의 감김이 반대면 거울상이라 뒤집어 맞춘다
+bool ShellUnfolder::unfoldFromInside(const ShellMesh& bentShell, const ShellUnfolder& first) {
+    if (first.maxDistortion_ <= 0.01) return false;                           // 펼 수 있는 면은 어디서 시작해도 같다
+    if (!spread(bentShell, innermostElement(bentShell, bentShell.getBoundaryElements())) || unfoldedCount_ < first.unfoldedCount_ || avgDistortion_ > 0.9 * first.avgDistortion_) return false;
     Vector2D c0, c1;
-    for (const auto& [id, p] : inner.flatPositions_) { c0 = c0 + p; c1 = c1 + flatPositions_[id]; }
-    c0 = c0 * (1.0 / inner.flatPositions_.size());
-    c1 = c1 * (1.0 / inner.flatPositions_.size());
-    double along = 0.0, across = 0.0;
-    for (const auto& [id, p] : inner.flatPositions_) {
-        const Vector2D a = p - c0, b = flatPositions_[id] - c1;
-        along += a.x * b.x + a.y * b.y;
-        across += a.x * b.y - a.y * b.x;
+    for (const auto& [id, p] : flatPositions_) { c0 += p; c1 += first.flatPositions_.at(id); }
+    c0 *= 1.0 / flatPositions_.size();
+    c1 *= 1.0 / flatPositions_.size();
+    double along[2] = {0.0, 0.0}, across[2] = {0.0, 0.0};                     // 그대로 · 거울상
+    for (const auto& [id, p] : flatPositions_) {
+        const Vector2D a = p - c0, b = first.flatPositions_.at(id) - c1;
+        for (const int m : {0, 1}) {
+            const double y = m ? -a.y : a.y;
+            along[m] += a.x * b.x + y * b.y;
+            across[m] += a.x * b.y - y * b.x;
+        }
     }
-    const int quarters = static_cast<int>(std::lround(std::atan2(across, along) / std::acos(0.0)));
+    const int m = std::hypot(along[1], across[1]) > std::hypot(along[0], across[0]);
+    const int quarters = static_cast<int>(std::lround(std::atan2(across[m], along[m]) / std::acos(0.0)));
     const double c = quarters % 2 ? 0.0 : quarters ? -1.0 : 1.0, s = quarters % 2 ? quarters : 0.0;
-    for (auto& [id, p] : inner.flatPositions_) p = Vector2D(c * (p.x - c0.x) - s * (p.y - c0.y) + c1.x, s * (p.x - c0.x) + c * (p.y - c0.y) + c1.y);
-    *this = std::move(inner);
+    for (auto& [id, p] : flatPositions_) {
+        const double x = p.x - c0.x, y = m ? c0.y - p.y : p.y - c0.y;
+        p = Vector2D(c * x - s * y + c1.x, s * x + c * y + c1.y);
+    }
     return true;
 }
 

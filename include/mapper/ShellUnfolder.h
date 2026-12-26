@@ -30,6 +30,7 @@ public:
      * @return true on success
      */
     bool unfold(const ShellMesh& bentShell);
+    bool unfoldFromInside(const ShellMesh& bentShell, const ShellUnfolder& first);   // 펼 수 없는 면을 가장 안쪽 요소에서 — first 보다 덜 찌그러질 때만 참
 
     // Results
     const std::map<int, Vector2D>& getFlatPositions() const { return flatPositions_; }

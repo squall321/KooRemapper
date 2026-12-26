@@ -1,6 +1,7 @@
 #include "mapper/ShellMapper.h"
 #include "util/Logger.h"
 #include "util/Validator.h"
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 
@@ -228,12 +229,9 @@ Vector3D ShellMapper::mapPoint(const Vector3D& flatPoint, double thickness) cons
     return surfacePos + normal * (w * thickness);
 }
 
-bool ShellMapper::mapMesh(const Mesh& flatDetail, Mesh& resultMesh, double thickness) const {
-    if (!bentShell_) {
-        errorMessage_ = "ShellMapper not built";
-        return false;
-    }
+double ShellMapper::stretch() const { return std::max(std::abs(scaleX_ - 1.0), std::abs(scaleY_ - 1.0)); }
 
+void ShellMapper::place(const Mesh& flatDetail, Mesh& resultMesh, double thickness) {
     // Compute alignment transform (flat detail BB → unfolded shell BB)
     computeAlignment(flatDetail);
 
@@ -246,15 +244,36 @@ bool ShellMapper::mapMesh(const Mesh& flatDetail, Mesh& resultMesh, double thick
         Vector3D bentPos = mapPoint(node.position, thickness);
         node.setMappedPosition(bentPos);
     }
+}
 
-    if (unmappedCount_ > 0) {
-        int inverted = 0;   // 매핑 뒤 뒤집힌 솔리드 — 옮긴 절점과 평판에 남은 절점을 함께 쓰는 요소가 찌그러진다
-        for (const auto& [eid, elem] : resultMesh.getElements())
-            if (Validator::jacobianApplies(elem) && Validator::calculateJacobian(resultMesh, elem) <= 0 &&
-                Validator::calculateJacobian(flatDetail, elem) > 0) ++inverted;
-        Logger::instance().warning("ShellMapper: 절점 " + std::to_string(resultMesh.getNodeCount()) + " 개 가운데 " + std::to_string(unmappedCount_) +
-                                   " 개가 펼친 셸 밖이라 옮기지 못했다 — 평판 자리에 그대로 뒀다. 음의 야코비안이 된 요소 " + std::to_string(inverted) + " 개");
+bool ShellMapper::mapMesh(const Mesh& flatDetail, Mesh& resultMesh, double thickness) {
+    if (!bentShell_) {
+        errorMessage_ = "ShellMapper not built";
+        return false;
     }
+
+    auto invertedIn = [&](const Mesh& mapped) {   // 매핑 뒤 뒤집힌 솔리드 — 옮긴 절점과 평판에 남은 절점을 함께 쓰는 요소가 찌그러진다
+        int count = 0;
+        for (const auto& [eid, elem] : mapped.getElements())
+            if (Validator::jacobianApplies(elem) && Validator::calculateJacobian(mapped, elem) <= 0 &&
+                Validator::calculateJacobian(flatDetail, elem) > 0) ++count;
+        return count;
+    };
+    place(flatDetail, resultMesh, thickness);
+    ShellMapper inside;   // 안쪽에서 다시 편 것 — 찌그러짐의 평균이 줄어도 상자가 커지거나 접힐 수 있어(평평한 테두리 안에 혹이 난 판) 매핑한 결과로 고른다
+    if (inside.unfolder_.unfoldFromInside(*bentShell_, unfolder_)) {
+        inside.bentShell_ = bentShell_;
+        inside.spatialHash_.build(bentShell_->getElements(), inside.unfolder_.getFlatPositions());
+        Mesh again;
+        inside.place(flatDetail, again, thickness);
+        if (inside.axesSwapped_ == axesSwapped_ && inside.stretch() <= stretch() && inside.unmappedCount_ <= unmappedCount_ && invertedIn(again) <= invertedIn(resultMesh)) {
+            resultMesh = std::move(again);
+            *this = std::move(inside);
+        }
+    }
+    if (unmappedCount_ > 0)
+        Logger::instance().warning("ShellMapper: 절점 " + std::to_string(resultMesh.getNodeCount()) + " 개 가운데 " + std::to_string(unmappedCount_) +
+                                   " 개가 펼친 셸 밖이라 옮기지 못했다 — 평판 자리에 그대로 뒀다. 음의 야코비안이 된 요소 " + std::to_string(invertedIn(resultMesh)) + " 개");
 
     return true;
 }
