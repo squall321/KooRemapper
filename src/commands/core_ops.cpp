@@ -1,5 +1,6 @@
 #include "validation/ReferenceIntegrity.h"
 #include "assembly/ModelAssembler.h"
+#include "parser/CaseScope.h"          // 케이스(*CASE)마다 읽히는 카드
 #include "parser/FoamReference.h"   // 기준 형상 카드가 산출의 메시와 맞나
 #include "parser/DeckWriter.h"
 #include "core_ops.h"
@@ -1790,7 +1791,16 @@ int runInfo(const std::string& meshFile, const ConsoleOutput& console, bool stri
                     return {line1 - static_cast<int>(inclSegs[k].start), inclSegs[k].file};
             return {line1, ""};
         };
-        auto ref = checkSetReferences(refLines);
+        // 케이스(*CASE)마다 읽히는 카드 — 인클루드는 주 덱 뒤에 붙였으니 그 파일을 끌어온 카드의 자리로 되돌려 본다(2026-12-26)
+        std::map<size_t, size_t> joined;
+        std::map<std::string, size_t> startOf = {{meshFile, 0}};
+        for (size_t k = 0; k < inclSegs.size(); ++k) {
+            const auto& f = inclClosure.files[k];
+            joined[inclSegs[k].start] = startOf[f.from] + f.fromLine - 1;
+            startOf[f.path] = inclSegs[k].start;
+        }
+        const CaseScope scope(refLines, joined);
+        auto ref = checkSetReferences(refLines, &scope);
         // 요소→파트 · 파트→섹션·재질 도 함께 본다(P1-6). 카드 경계 판정이 있는 자리에
         // 구현이 있어 거기서 부른다 — 베끼면 판정이 둘이 되고 갈린다.
         {
@@ -1813,7 +1823,7 @@ int runInfo(const std::string& meshFile, const ConsoleOutput& console, bool stri
         //   (LS-DYNA 가 키워드 단계에서 멈춘다 · --strict). 리더는 뒤 정의로 덮어 앞 정의를 말없이 잃으므로 위 Nodes · Elements 는
         //   겹침을 뺀 수다 — 예전엔 그 사실도 겹침도 말하지 않았다(상자 198 절점이 battery 덱의 절점과 다 겹친 덱이 「망가진 카드 2건」
         //   (SECID · MID)뿐이었다). 판정은 요소 카드 경계 정본 곁(`checkNodeElementDuplicates` · ModelAssembler.cpp)에 있다
-        const auto idDup = checkNodeElementDuplicates(refLines);
+        const auto idDup = checkNodeElementDuplicates(refLines, &scope);
         ref.damaged.insert(ref.damaged.end(), idDup.damaged.begin(), idDup.damaged.end());
         ref.notChecked += idDup.notChecked;
         // 세트·경계조건·이력이 가리키는 **절점**이 정의돼 있나(2026-10-16). 요소→절점은 검증기가 보지만 이쪽은

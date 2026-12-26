@@ -1108,6 +1108,7 @@ struct IdDuplicateReport {
     // 칸이 어긋나 두 읽기(고정폭 · 토큰)가 다른 번호를 낸 절점 줄 — 겹침을 단정하지 않고 센다
     int notChecked = 0;
 };
-IdDuplicateReport checkNodeElementDuplicates(const std::vector<std::string>& lines);
+// scope — 케이스(*CASE)마다 읽히는 카드. 서로 다른 케이스에서만 읽히는 두 정의는 `damaged` 에 들지 않는다. 주지 않으면 lines 에서 만든다
+IdDuplicateReport checkNodeElementDuplicates(const std::vector<std::string>& lines, const CaseScope* scope = nullptr);
 
 } // namespace KooRemapper

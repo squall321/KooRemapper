@@ -2,6 +2,7 @@
 #include "assembly/AssemblyConfigReader.h"   // 처리가 적은 파트 번호(pidsOf)
 #include "parser/ElemRefScan.h"   // 지운 요소를 가리키는 카드(2026-12-05 · K3)
 #include "assembly/MergeShape.h"   // merge 가 합칠 수 있는 요소인가 · 뒤집히나(단독 merge 와 같은 자)
+#include "parser/CaseScope.h"         // 케이스(*CASE)마다 읽히는 카드
 #include "assembly/MergeMaterial.h"   // merge 가 섞는 재질의 E · 푸아송비 칸과 열팽창 카드 — 단독 merge 와 같은 자
 #include "parser/IdRefs.h"     // 요소를 가리키는 칸(processPlacedReferences)
 #include "parser/NodeRefs.h"   // 지운 절점을 가리키는 칸의 정본 표(oneFieldCards · definitionNodeCards · listCardOf)
@@ -27785,8 +27786,9 @@ ReferenceReport checkElementPartReferences(const std::vector<std::string>& lines
     return rep;
 }
 
-IdDuplicateReport checkNodeElementDuplicates(const std::vector<std::string>& lines) {
+IdDuplicateReport checkNodeElementDuplicates(const std::vector<std::string>& lines, const CaseScope* given) {
     IdDuplicateReport rep;
+    const CaseScope scope = given ? *given : CaseScope(lines);
     enum : uint8_t { NS_NODE, NS_SOLID, NS_SHELL, NS_TSHELL, NS_BEAM, NS_COUNT };
     static const char* const kNsName[NS_COUNT] = {"절점", "솔리드 요소", "셸 요소", "티쉘 요소", "보 족 요소"};
     struct Def { int id; uint32_t line; uint8_t ns; };
@@ -27859,10 +27861,13 @@ IdDuplicateReport checkNodeElementDuplicates(const std::vector<std::string>& lin
         size_t b = a + 1;
         while (b < defs.size() && defs[b].ns == defs[a].ns && defs[b].id == defs[a].id) ++b;
         for (size_t d = a + 1; d < b; ++d) {
-            Grp& g = groups[std::make_tuple(defs[d].ns, blockOf(defs[d].line), blockOf(defs[a].line))];
+            size_t f = a;   // 함께 읽히는 첫 앞 정의 — 케이스가 없는 덱은 첫 정의다
+            while (f < d && !scope.together(defs[f].line, defs[d].line)) ++f;
+            if (f == d) continue;
+            Grp& g = groups[std::make_tuple(defs[d].ns, blockOf(defs[d].line), blockOf(defs[f].line))];
             if (g.count == 0 || defs[d].line < g.dupLine) {
                 g.dupLine = defs[d].line;
-                g.firstLine = defs[a].line;
+                g.firstLine = defs[f].line;
                 g.firstId = defs[d].id;
             }
             g.lo = g.count == 0 ? defs[d].id : std::min(g.lo, defs[d].id);

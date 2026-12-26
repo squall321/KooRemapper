@@ -7,6 +7,8 @@
 
 namespace KooRemapper {
 
+class CaseScope;   // parser/CaseScope.h — 케이스(*CASE)마다 읽히는 카드
+
 // 한 건의 미정의 참조.
 struct DanglingRef {
     int line = 0;             // 1-기반 줄 번호
@@ -54,7 +56,8 @@ struct ReferenceReport {
 //   · `*PARAMETER` 참조(`&name`)가 있는 줄은 건너뛴다 — 값이 기호다.
 //   · ID 0 은 "없음/전체" 의 관례라 절대 dangling 이 아니다.
 //   · `*INCLUDE` 가 있으면 0건을 단정하지 않는다.
-ReferenceReport checkSetReferences(const std::vector<std::string>& lines);
+// scope — 케이스(*CASE)마다 읽히는 카드. 서로 다른 케이스에서만 읽히는 두 정의는 겹침이 아니다. 주지 않으면 lines 에서 만든다
+ReferenceReport checkSetReferences(const std::vector<std::string>& lines, const CaseScope* scope = nullptr);
 
 // ★요소 번호 참조가 정의돼 있나(2026-12-12 · δ8b · 사용자 결정 K5-i (나)) — 번호 참조 정본(`parser/IdRefs`)의 요소 축(`*SET_SOLID`·`_SHELL`·
 //   `_BEAM`·`_TSHELL` 멤버 · `*DATABASE_HISTORY_SOLID`·`_SHELL`·`_BEAM`·`_TSHELL` · `*INITIAL_STRESS_SOLID`·`_SHELL` · 요소 죽임

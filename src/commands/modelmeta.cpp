@@ -19,6 +19,7 @@
 #include "parser/ElementCardLayout.h"   // 칸 폭 · compositePlies(층 카드)
 #include "parser/PartCards.h"     // 재질 밀도 · 층 파트(*PART_COMPOSITE)
 #include "parser/MaterialIds.h"   // 한 키워드 아래 쌓인 재질까지 가르는 묶음 셈
+#include "parser/CaseScope.h"     // 케이스(*CASE)마다 읽히는 카드
 #include "assembly/MergeMaterial.h"   // 재질의 E · 푸아송비 칸 — merge 와 같은 자
 #include "parser/GridCardWalk.h"   // 셸 요소 두께(*ELEMENT_SHELL_THICKNESS · _BETA · _MCID · _COMPOSITE)
 #include "parser/OutputGuard.h"   // 쓸 파일이 읽는 파일을 덮는지(2026-11-07)
@@ -1253,13 +1254,23 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
     }
     mmLostElements -= mesh.readerShortElements;
     // 파트 카드 둘 이상이 정의한 PID(2026-12-25) — 앱이 새 부품에 이미 쓰인 번호를 다시 주면 그 덱에 같은 번호의 파트가 둘이다
-    std::string mmDuplicateParts;
+    // 서로 다른 케이스(*CASE)에서만 읽히는 두 정의는 겹침이 아니다(2026-12-26) — 다만 이 보고의 그 파트는 뒤에 적힌 정의라 말해 둔다
+    std::string mmDuplicateParts, mmCaseParts;
     {
-        std::map<int, int> cards;
+        std::map<int, std::vector<size_t>> cards;
         const size_t end = KooRemapper::deckscan::firstEndLine(rawLines);   // 그 뒤는 LS-DYNA 가 읽지 않는다(인클루드는 제 *END 에서 이미 잘렸다)
-        for (const auto& p : KooRemapper::part_cards::parts(rawLines)) if (p.card < end) ++cards[p.pid];
-        for (const auto& [pid, n] : cards) if (n > 1) mmDuplicateParts += (mmDuplicateParts.empty() ? "" : ", ") + std::to_string(pid);
+        for (const auto& p : KooRemapper::part_cards::parts(rawLines)) if (p.card < end) cards[p.pid].push_back(p.card);
+        const KooRemapper::CaseScope scope(rawLines);
+        for (const auto& [pid, at] : cards) {
+            if (at.size() < 2) continue;
+            bool twice = false;
+            for (size_t k = 1; k < at.size() && !twice; ++k) twice = scope.firstTogether(at, k) < k;
+            std::string& to = twice ? mmDuplicateParts : mmCaseParts;
+            to += (to.empty() ? "" : ", ") + std::to_string(pid);
+        }
     }
+    if (!mmCaseParts.empty())
+        console.info("[modelmeta] 케이스(*CASE)마다 따로 정의한 파트가 있다(PID " + mmCaseParts + ") — 이 보고의 제목 · 재질 · 섹션은 덱에 뒤에 적힌 정의의 것이다");
     if (mesh.readerShortElements > 0)
         console.warning("[modelmeta] 절점 칸이 모자란 요소 카드 " + std::to_string(mesh.readerShortElements) + "개를 리더가 담지 못했다(첫 요소 " +
                         std::to_string(mesh.readerShortFirstEid) + ")" + mesh.twoLineTshellText() + " — 요소 수와 파트 값에서 그 요소가 빠진다");
