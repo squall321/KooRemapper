@@ -8,7 +8,8 @@
 무엇을 보나 — 네 파트를 z 로 쌓은 덱(BASE · MID · TOP · LID).
   X-1 ★exclude 만 — 단독과 assemble 이 같은 쌍 · 같은 면을 만든다(세그먼트의 절점 묶음으로 견준다)
   X-2 ★단독의 exclude 만 = scope: all + exclude(산출 바이트)
-  X-3 slave · master 를 짚고 exclude 를 함께 적으면 전처럼 그 쌍이다 · include 와 함께면 전과 같다
+  X-3 slave · master 를 짚고 exclude 를 함께 적으면 전처럼 그 쌍이다 · include 와 함께면 전과 같다 · ★파트를 고르지 않았거나 한쪽만 짚었으면 단독 · assemble 이
+      같은 까닭 한 줄과 rc 1(2026-12-26 · 전엔 단독이 빈 두 면을 견주고 rc 0, assemble 은 빈 [ERROR] 줄이었다)
   X-4 아무 파트도 빼지 않는 exclude 는 scope: all 과 같고, 다 빼면 쌍이 없다
   X-5 ★scope: all + exclude — assemble 도 그 파트를 뺀다(2026-12-24 · 전엔 scope: all 이면 exclude 를 읽고도 쓰지 않아 뺀 파트의 접촉까지 만들었다 · rc 0)
   X-6 ★detect 가 아닌 동작에 적은 scope · include · exclude 는 [WARN] 한 줄로 알린다 — 단독 · assemble 이 같은 글 · 산출은 그 키를 뺀 것과 같다
@@ -170,7 +171,11 @@ def main():
         check("X-3 slave · master 를 짚었으면 그 쌍이다(exclude 는 보지 않는다)", run(q + ["exclude: [LID]"])[1] == run(q)[1] and len(pairs(run(q)[1])) == 1, run(q)[2])
         q = ["slave: { pids: [1, 2] }", "master: { pids: [3] }"]
         check("X-3 pids 목록으로 짚어도 같다", run(q + ["exclude: [LID]"])[1] == run(q)[1] and len(pairs(run(q)[1])) == 1, run(q)[2])
-        check("X-3 아무것도 적지 않으면 전처럼 쌍이 없다", run([])[0] == 0 and not pairs(run([])[1]), run([])[2])
+        for keys, side in (([], ""), (["slave: { pid: 1 }"], "master 의 파트를"), (["master: { pids: [2, 3] }", "exclude: [LID]"], "slave 의 파트를")):
+            s, a = run(keys), run(keys, True)
+            why = [[l[l.index("[contact]"):] for l in r[2].split("\n") if "[ERROR]" in l and "찾을 파트가 없다" in l] for r in (s, a)]
+            check("X-3 ★%s — 단독 · assemble 이 같은 까닭 한 줄 · rc 1 · 산출 없음" % (" · ".join(keys) or "아무것도 적지 않으면"), (s[0], a[0], s[1], a[1]) == (1, 1, None, None) and
+                  len(why[0]) == 1 and why[0] == why[1] and side in why[0][0], (s[0], a[0], why, a[2][-300:]))
         check("X-3 include 와 함께면 고른 파트와 남은 이웃 전부", len(pairs(run(["include: [TOP]", "exclude: [LID]"])[1])) == 1 and len(pairs(run(["include: [TOP]"])[1])) == 2)
         note = lambda out: [l[l.index("[contact] ["):] for l in out.split("\n") if "detect 만 쓴다" in l and "WARN" in l]
         single, pair = ("- action: create", "  type: automatic_single_surface"), ("- action: create", "  type: auto", "  slave: { pid: 1 }", "  master: { pid: 2 }")

@@ -4364,6 +4364,10 @@ contacts:
 `contact_index` 로 접촉을 고른다. `assemble` 의 `contact` 도 같다. `pids` 에 파트를 둘 이상 적으면 그 파트를 다 든 `*SET_PART_LIST` 로 접촉을 만든다 — `assemble` 은
 2026-12-24 부터다(전엔 첫 파트만 쓰고 나머지를 말없이 버렸다 · 종료 코드 0).
 
+파트를 고르는 말이 하나도 없거나 `slave` · `master` 가운데 한쪽만 있으면 종료 코드 1 이고 빠진 쪽을 말한다(2026-12-26 — 전의 단독 명령은 빈 파트 쌍을 견주고 접촉이 없는 덱을
+종료 코드 0 으로 썼다). `convert` · `modify` · `remove` 의 `contact_index` 가 없거나 덱에 없는 번호면 종료 코드 1 이고, 덱의 접촉 수와 쓸 수 있는 번호를 말한다. 회귀
+`test_error_reason_line.py`.
+
 `subtract_existing` 은 자동 꼴(`scope` · `include` · `exclude`)에서만 쓰인다 — 그 쌍을 묶은 TIED 접촉(파트 · `SET_PART` · `SET_SEGMENT` 쪽)의 세그먼트를
 감지한 면에서 빼고 남은 면으로 세트를 만든다. **한쪽이라도 비면 그 쌍은 건너뛴다** — 세트 · 접촉을 쓰지 않고 화면에
 `PID a (…) <-> PID b (…): 다 묶여 있어 건너뛴다 — 묶이지 않고 남은 세그먼트 x/y(…)` 한 줄을 낸다(2026-12-03 — 전엔 두 쪽이 다 빌 때만

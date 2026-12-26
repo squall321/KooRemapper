@@ -14768,7 +14768,9 @@ bool ModelAssembler::validateWarpageOperation(const WarpageOperation& op, const 
     // deflection_axis validation
     std::set<std::string> validAxes = {"+x", "-x", "+y", "-y", "+z", "-z", "x", "y", "z"};
     if (validAxes.find(op.deflectionAxis) == validAxes.end()) {
-        errors.push_back("deflection_axis must be one of: +x, -x, +y, -y, +z, -z");
+        errors.push_back("deflection_axis must be one of: +x, -x, +y, -y, +z, -z (got '" + op.deflectionAxis + "')");
+    } else if (op.plane.find(op.deflectionAxis.back()) != std::string::npos) {
+        errors.push_back("deflection_axis '" + op.deflectionAxis + "' must be perpendicular to plane " + op.plane);
     }
 
     // unit validation
@@ -14808,10 +14810,8 @@ bool ModelAssembler::validateWarpageOperation(const WarpageOperation& op, const 
 
     // Output errors
     if (!errors.empty()) {
-        errorMessage_ = "Warpage validation failed:\n";
-        for (const auto& err : errors) {
-            errorMessage_ += "  - " + err + "\n";
-        }
+        errorMessage_ = "warpage: ";   // 까닭을 모두 [ERROR] 줄 하나에(2026-12-26 — 전엔 그 줄이 「Warpage validation failed:」 뿐이고 까닭은 다음 줄부터였다)
+        for (const auto& err : errors) errorMessage_ += (&err == &errors.front() ? "" : " · ") + err;
         return false;
     }
 
@@ -21821,11 +21821,11 @@ static std::string ca_getContactKeyword(const std::string& type) {
 // (`ct_applyMandatory` · `ct_writeMandatoryCards`, 10-24). Card 1-3(`ca_generateContact`) 바로 뒤에 붙인다.
 // 쓸 수 없는 형(필수 카드 꼴을 모르는 형 · ORFR · tiebreak 의 OPTION 이 없거나 13/14 …)이면 까닭을 찍고 false.
 // ⚠ 10-23 엔 필수 카드가 있는 형을 모두 거절했고, 그 전엔 Card 1-3 만 써서 필수 카드 없는 키워드를 냈다(rc 0).
-static bool ca_mandatoryCards(const ContactAction& act, const std::string& keyword, std::string& cards) {
+static bool ca_mandatoryCards(const ContactAction& act, const std::string& keyword, std::string& cards, std::string& why) {
     ContactDef d;
     std::string err;
     if (!ct_applyMandatory(act.card, keyword, d, err)) {
-        std::cout << "[ERROR] [contact] " << err << "\n";
+        why = "[contact] " + err;
         return false;
     }
     cards = ct_writeMandatoryCards(d);
@@ -21941,7 +21941,7 @@ bool ModelAssembler::applyContact(const ContactOperation& op) {
             // --- CREATE ---
             std::string contactKw = ca_getContactKeyword(act.type);
             std::string mandCards;   // 필수 카드(없는 형이면 빈 글자)
-            if (!ca_mandatoryCards(act, contactKw, mandCards)) return false;
+            if (!ca_mandatoryCards(act, contactKw, mandCards, errorMessage_)) return false;
             int ssid = 0, msid = 0, sstyp = 0, mstyp = 0;
 
             // Resolve slave side
@@ -21959,8 +21959,8 @@ bool ModelAssembler::applyContact(const ContactOperation& op) {
             // 인라인 `slave: { pid: 1 }` 을 못 읽던 때 그 접촉이 그렇게 사라졌다(10-24 실측).
             const bool isSingle = contactKw.find("SINGLE_SURFACE") != std::string::npos;
             if (!isSingle && (slavePids.empty() || masterPids.empty())) {
-                std::cout << "[ERROR] [contact] create: *CONTACT_" << contactKw << " 에 " << (slavePids.empty() ? "slave" : "master")
-                          << "(pid · pids)가 없다 — 단일면 형이 아니면 둘 다 주어야 한다\n";
+                errorMessage_ = "[contact] create: *CONTACT_" + contactKw + " 에 " + (slavePids.empty() ? "slave" : "master") +
+                                "(pid · pids)가 없다 — 단일면 형이 아니면 둘 다 주어야 한다";
                 return false;
             }
 
@@ -22092,7 +22092,7 @@ bool ModelAssembler::applyContact(const ContactOperation& op) {
 
                     std::string contactKw = ca_getContactKeyword(act.type);
                     std::string mandCards;   // 필수 카드(없는 형이면 빈 글자)
-                    if (!ca_mandatoryCards(act, contactKw, mandCards)) return false;
+                    if (!ca_mandatoryCards(act, contactKw, mandCards, errorMessage_)) return false;
                     std::string title = act.titlePrefix.empty() ? "" :
                         act.titlePrefix + "_PID" + std::to_string(slavePid) +
                         "_PID" + std::to_string(masterPid);
@@ -22102,7 +22102,7 @@ bool ModelAssembler::applyContact(const ContactOperation& op) {
                 }
                 continue;
             } else {
-                std::cout << "[contact] ERROR: detect needs scope, include/exclude, or slave+master PIDs\n";
+                errorMessage_ = ctDetectNoPartsWhy(ai, slavePid > 0, masterPid > 0);
                 return false;
             }
 
@@ -22193,7 +22193,7 @@ bool ModelAssembler::applyContact(const ContactOperation& op) {
 
                         std::string contactKw = ca_getContactKeyword(act.type);
                         std::string mandCards;   // 필수 카드(없는 형이면 빈 글자)
-                        if (!ca_mandatoryCards(act, contactKw, mandCards)) return false;
+                        if (!ca_mandatoryCards(act, contactKw, mandCards, errorMessage_)) return false;
                         std::string title;
                         if (!act.titlePrefix.empty())
                             title = act.titlePrefix + "_PID" + std::to_string(pidA) + "_PID" + std::to_string(pidB);
@@ -22207,8 +22207,8 @@ bool ModelAssembler::applyContact(const ContactOperation& op) {
                       << pids.size() << " parts\n";
 
         } else {
-            std::cout << "[contact] ERROR: Unknown action '" << act.action
-                      << "' (assemble supports: create, detect)\n";
+            errorMessage_ = "[contact] [" + std::to_string(ai) + "] " + (act.action.empty() ? std::string("action 이 없다") : "모르는 action '" + act.action + "'") +
+                            " (assemble supports: create, detect)";
             return false;
         }
     }

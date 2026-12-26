@@ -2204,10 +2204,8 @@ void AssemblyConfigReader::validateOperation(const AssemblyOperation& op, size_t
 
             // Errors are fatal
             if (!result.errors.empty()) {
-                std::string errMsg = pfx + "material_card validation failed:\n";
-                for (const auto& error : result.errors) {
-                    errMsg += "  - " + error + "\n";
-                }
+                std::string errMsg = pfx + "material_card: ";
+                for (const auto& error : result.errors) errMsg += (&error == &result.errors.front() ? "" : " · ") + error;
                 throw std::runtime_error(errMsg);
             }
         }
@@ -2224,10 +2222,8 @@ void AssemblyConfigReader::validateOperation(const AssemblyOperation& op, size_t
 
             // Errors are fatal
             if (!result.errors.empty()) {
-                std::string errMsg = pfx + "czm_material_card validation failed:\n";
-                for (const auto& error : result.errors) {
-                    errMsg += "  - " + error + "\n";
-                }
+                std::string errMsg = pfx + "czm_material_card: ";
+                for (const auto& error : result.errors) errMsg += (&error == &result.errors.front() ? "" : " · ") + error;
                 throw std::runtime_error(errMsg);
             }
         }

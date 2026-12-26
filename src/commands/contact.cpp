@@ -483,6 +483,13 @@ int runContact(const std::string& yamlFile, ConsoleOutput& console) {
             if (const std::string w = KooRemapper::ctSelectKeysUnusedWarning(i, actions[i].action, !actions[i].scope.empty(),
                                                                              !actions[i].includeKeys.empty(), !actions[i].excludeKeys.empty()); !w.empty())
                 console.warning(w);
+        for (size_t i = 0; i < actions.size(); ++i) {   // detect 는 파트를 고르는 말이 있어야 한다(카탈로그 — 이름으로 고르지 않으면 slave · master 가 필요)
+            const auto& a = actions[i];
+            const bool s = a.slave.pid > 0 || !a.slave.pids.empty(), m = a.master.pid > 0 || !a.master.pids.empty();
+            if (a.action != "detect" || a.scope == "all" || !a.includeKeys.empty() || (s && m) || (!a.excludeKeys.empty() && !s && !m)) continue;
+            console.error(KooRemapper::ctDetectNoPartsWhy(i, s, m));
+            return 1;
+        }
     }
 
     std::string modelPath = resolvePath(modelFile);
@@ -691,6 +698,13 @@ int runContact(const std::string& yamlFile, ConsoleOutput& console) {
     bool modified = false;
     bool analyzeOnly = true;
 
+    // contact_index 가 없거나 덱에 없는 번호일 때의 까닭(convert · modify · remove)
+    auto badIndex = [&](size_t i, const ContactAction& act) {
+        return "[contact] [" + std::to_string(i) + "] " + act.action + ": " + (act.contactIndex == -1 ? "contact_index 가 없다 — 고를 접촉의 번호를 적는다" : "contact_index " + std::to_string(act.contactIndex) + " 는 덱에 없다") +
+               (contacts.empty() ? ". 이 덱에는 접촉이 없다" : ". 이 덱의 접촉은 " + std::to_string(contacts.size()) + " 개이고 번호는 0 부터 " + std::to_string(contacts.size() - 1) + " 까지다") +
+               "(action: analyze 가 목록을 보인다). 출력 파일을 쓰지 않았습니다";
+    };
+
     for (size_t ai = 0; ai < actions.size(); ++ai) {
         const auto& act = actions[ai];
 
@@ -883,7 +897,7 @@ int runContact(const std::string& yamlFile, ConsoleOutput& console) {
         // ── convert ──
         if (act.action == "convert") {
             if (act.contactIndex < 0 || act.contactIndex >= (int)contacts.size()) {
-                console.error("[contact] Invalid contact_index: " + std::to_string(act.contactIndex));
+                console.error(badIndex(ai, act));
                 return 1;
             }
             auto& ct = contacts[act.contactIndex];
@@ -1056,7 +1070,7 @@ int runContact(const std::string& yamlFile, ConsoleOutput& console) {
         // ── modify ──
         if (act.action == "modify") {
             if (act.contactIndex < 0 || act.contactIndex >= (int)contacts.size()) {
-                console.error("[contact] Invalid contact_index: " + std::to_string(act.contactIndex));
+                console.error(badIndex(ai, act));
                 return 1;
             }
             auto& ct = contacts[act.contactIndex];
@@ -1156,7 +1170,7 @@ int runContact(const std::string& yamlFile, ConsoleOutput& console) {
         // ── remove ──
         if (act.action == "remove") {
             if (act.contactIndex < 0 || act.contactIndex >= (int)contacts.size()) {
-                console.error("[contact] Invalid contact_index: " + std::to_string(act.contactIndex));
+                console.error(badIndex(ai, act));
                 return 1;
             }
             auto& ct = contacts[act.contactIndex];

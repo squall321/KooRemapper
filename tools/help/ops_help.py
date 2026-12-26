@@ -1679,6 +1679,7 @@ contacts:
           "  exclude 만 적고 scope · include · slave · master 를 빼면 나머지 모든 파트끼리다 — assemble 과 같다(2026-12-23 — 전엔 접촉을 만들지 않고 rc 0)",
           "  include 는 고른 파트와 나머지 모든 파트의 쌍이다 · slave 와 master 를 짚으면 그 쌍만 본다(exclude 는 쓰지 않는다) — assemble 도 같다(2026-12-26 — 전엔 assemble 이",
           "  고른 파트끼리만 견주었고, 짚은 쌍에 exclude 를 함께 적으면 나머지 모든 쌍에 접촉을 만들었다 · rc 0)",
+          "  파트를 고르는 말이 없거나 slave · master 가운데 한쪽뿐이면 rc 1(2026-12-26 — 전엔 접촉이 없는 덱을 rc 0 으로 썼다)",
           "slave · master 의 pids 에 파트를 둘 이상 적으면 그 파트를 다 든 *SET_PART_LIST 로 만든다 — assemble 도 같다(2026-12-24 — 전엔 assemble 이 첫 파트만 썼다 · rc 0)",
           "세트를 가리키는 면(SET_PART·SET_SEGMENT)은 정본 해석기로 푼다(2026-10-23) — convert · detect 의 skip_existing ·",
           "  analyze 목록이 `_ADD`·`_INTERSECT`·`_COLLECT` 를 따라간다. 못 풀면(`_GENERAL` 등) 바꾸지 않고 까닭을 말한다",
