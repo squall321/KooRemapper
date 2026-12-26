@@ -12,6 +12,7 @@
   R-2 ★굽은 모서리 — 이웃의 중간절점을 옮기지 않고 그 자리에서 이어진다
   R-3 ★8 절점 셸 옆의 4 절점 셸도 같다
   R-4 1:3 과 1차 이웃에는 그 글이 없고 짝도 없다
+  R-6 ★그 이웃이 인클루드에 있을 때 — 쪼갠 면을 나눠 쓰는 요소가 쪼개지지 않았다고 말한다. 머리 줄(*KEYWORD)이 없어 덱의 폭을 물려받는 파일도(2026-12-26 — I10 덱에서 건너뛰었다)
   R-5 ★경계 셸을 refine 한 뒤 옆 솔리드를 hex20 — 짝이 없고 두 걸음과 같다
 
 usage: test_refine_neighbor_mids.py <KooRemapper 바이너리>
@@ -21,7 +22,7 @@ import sys
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from elem_decks import HEXM, QUADM, STEEL, Case, Grid, deck, rows, step  # noqa: E402
+from elem_decks import HEXM, QUADM, STEEL, Case, Grid, deck, rows, step, warned  # noqa: E402
 
 
 def make(kinds, shell=False, bow=0.0, fmt="표준"):
@@ -80,6 +81,18 @@ def main():
     c.check("R-5 ★경계 셸 refine → 옆 솔리드 hex20 — 짝 0 · 두 솔리드가 여덟 절점을 나눠 쓴다 · 두 걸음과 같다",
             one[0] == two[0] == 0 and not one[2].twins() and len(share(one[2], 1, 2)) == 8 and one[2].shape() == two[2].shape(),
             (one[0], two[0], one[2] and (one[2].twins(), len(share(one[2], 1, 2))), one[1][-300:]))
+    bad = []
+    for fmt in ("표준", "I10", "쉼표"):
+        for head in (True, False):
+            L = make(("hex20", "hex"), fmt=fmt).split("\n")
+            s = next(i for i, l in enumerate(L) if l.startswith("*ELEMENT"))
+            e = next(i for i in range(s + 1, len(L)) if L[i].startswith("*"))
+            c.put("m.k", "\n".join(L[:s] + ["*INCLUDE", "inc.k"] + L[e:]))
+            c.put("inc.k", "\n".join(([L[0]] if head else []) + L[s:e] + (["*END"] if head else [])) + "\n")
+            rc, log, _ = c.op("m.k", fine(2))
+            if rc != 0 or not warned(log, "나눠 쓰는 요소 1개(PID 1 1개)", "쪼개지 않았다"):
+                bad.append((fmt, "머리 있음" if head else "머리 없음", rc, log[-400:]))
+    c.check("R-6 ★인클루드의 20 절점 이웃 — 쪼개지 않은 요소 1개를 [WARN] 으로 말한다(폭 셋 · 머리 줄 유무)", not bad, bad[:2])
     return c.done()
 
 
