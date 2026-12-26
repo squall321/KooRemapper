@@ -1401,6 +1401,7 @@ material:
           "replace 는 상세 메시를 1차 요소(코너)로 넣는다 — 대상 섹션이 2차 ELFORM 이면 rc 1 과 더할 elform 단계(target_elform 1 · 사면체면 10)를 말하고,",
           "  상세 메시가 2차 솔리드면 남는 중간절점 수를 [WARN] 한 줄로 센다(cleanup-nodes mode: safe 로 지운다 · 2026-12-23)",
           "  상세 메시에 그 파트의 *SECTION_SOLID 가 없고 절점이 열보다 많은 두 줄 카드가 있으면 rc 1(열 절점은 사면체로 읽는다 · 전엔 여덟 절점 육면체로 읽어 뒤집힌 요소를 넣었다 · rc 0)",
+          "  prestress: true 인데 초기 응력을 셀 새 요소가 하나도 없으면(모두 뒤집혔거나 10 절점 사면체) rc 1 · 출력 없음(2026-12-26 — 전엔 [WARN] 뒤 응력 없는 덱 · rc 0)",
           "--strict-no-write(또는 맨 위 strict_no_write: true · 2026-12-03) — strict 에서 못 옮긴 자리가 남으면 덱 · dynain · IGA 를 하나도 쓰지 않고 rc 1 ·",
           "  목록($ KOOREMAPPER-PIDREF)은 콘솔로. 그 자리를 낸 처리 바로 뒤에 멈춘다(뒤 처리가 battery 덱 같은 곁 파일을 쓰기 전 — 뒤에",
           "  pid_refs: warn 인 restack · merge · fillet 이 있으면 끝까지 간다). 앞 처리가 이미 쓴 곁 파일(battery 덱 · warpage 진단 셋)은 이 실행이",

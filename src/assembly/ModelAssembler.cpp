@@ -2355,6 +2355,13 @@ bool ModelAssembler::applyReplaceImpl(const ReplaceOperation& op, double E, doub
         }
 
         MeshAnalysisResult prestressResult = analyzer.analyzeMesh(flatMesh, defMesh);
+        if (prestressResult.validElements == 0) {   // 단독 prestress 와 같은 rc 1(2026-12-26 — 예전엔 응력이 하나도 없는 덱을 [WARN] 과 rc 0 으로 냈다)
+            const auto* er = prestressResult.invalidToReport();
+            errorMessage_ = "replace: 초기 응력을 셀 수 있는 새 요소가 하나도 없다(" + std::to_string(prestressResult.invalidElements) + " 개 모두)" +
+                            (er ? " — 첫 요소(상세 덱의 EID " + std::to_string(er->elementId) + "): " + er->errorMessage : std::string()) +
+                            ". 상세 메시를 고치거나, 응력 없이 바꾸려면 prestress: false 로 준다 — 출력 파일을 쓰지 않았습니다";
+            return false;
+        }
 
         // Renumber element IDs in results and accumulate
         for (auto& er : prestressResult.elementResults) {

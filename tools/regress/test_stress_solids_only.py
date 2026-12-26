@@ -6,6 +6,8 @@
      *INITIAL_STRESS_SOLID 를 썼다(rc 0 · LS-DYNA 는 없는 솔리드를 가리키는 카드로 읽는다). 솔리드의 값은 예전 그대로다.
   I. indent(stress: true)도 두께 셸 번호에 쓰지 않는다. stress: false 는 형상만 옮긴다.
   L. bend(두 mode) · indent 의 대상이 두께 방향 한 층이면 요소 중심이 중면이라 응력이 모두 0 이다 — 덱은 그대로 쓰고 [WARN] 한 줄. 두 층이면 · 곡률이 없으면 말이 없다.
+  R. assemble 의 replace(prestress: true)는 새 요소가 하나도 응력을 셀 수 없으면(모두 뒤집혔다) 단독 prestress 처럼 rc 1 · 산출 없음이다. 예전엔 응력이 없는 덱을
+     [WARN] 과 rc 0 으로 냈다. 일부만 뒤집혔으면 나머지에 쓰고 수를 말한다(예전 그대로).
 사용: python3 -B tools/regress/test_stress_solids_only.py <KooRemapper 바이너리>
 """
 import math
@@ -134,6 +136,32 @@ def main():
         rc, e, w, _, got = run("assemble", BEND["stress"].replace("target_pid: 1", "target_pids: [1, 2]"), "stack.k")
         check("한 층짜리 파트 둘을 함께 굽히면 중면이 그 사이라 응력이 있다 — 말이 없다", rc == 0 and len(got) == 32 and not zero(got) and not says(w), (rc, len(got), w, e[:200]))
 
+        print("[R replace 의 뒤집힌 요소]")
+
+        def arc(r, half=1.0, cells=8):   # 반지름 r 의 원호로 굽은 셸 — 상세 메시의 두께 절반이 r 보다 크면 안쪽 요소가 뒤집힌다
+            L, k, ids = ["*KEYWORD", "*NODE"], 0, {}
+            for j in range(3):
+                for i in range(cells + 1):
+                    k, a = k + 1, half * (2.0 * i / cells - 1)
+                    ids[i, j] = k
+                    L.append("%8d%16.8f%16.8f%16.8f" % (k, r * math.sin(a), 2.0 * j, r - r * math.cos(a)))
+            for j in range(2):
+                for i in range(cells):
+                    L += ["*ELEMENT_SHELL", "".join("%8d" % v for v in (1 + i + cells * j, 1, ids[i, j], ids[i + 1, j], ids[i + 1, j + 1], ids[i, j + 1]))]
+            return "\n".join(L + ["*END"]) + "\n"
+
+        write("tight.k", arc(0.5))
+        write("wide.k", arc(8.0, 0.5))
+        write("thick.k", T.deck({1: ((0, 0, 0), (4, 2, 1), 4.0)}))
+        write("three.k", T.deck({1: ((0, 0, 0), (4, 2, 3), 1.0)}))
+        rep = "  - type: replace\n    target_pid: 1\n    detail_flat: %s\n    shell_bent: %s\n    prestress: %s\n"
+        rc, e, w, made, got = run("assemble", rep % ("thick.k", "tight.k", "true"), "two.k")
+        check("★새 요소 8 개가 모두 뒤집혔으면 rc 1 · 첫 요소와 까닭 · prestress: false 를 안내한다 · 산출 없음",
+              rc == 1 and not made and "replace:" in e and "8 개 모두" in e and "EID 1" in e and "뒤집힌 요소" in e and "prestress: false" in e, (rc, made, w, e))
+        rc, e, w, made, got = run("assemble", rep % ("thick.k", "tight.k", "false"), "two.k")
+        check("prestress: false 면 뒤집혔어도 예전 그대로 바꾼다(rc 0)", rc == 0 and made and not got, (rc, made, e))
+        rc, e, w, made, got = run("assemble", rep % ("three.k", "wide.k", "true"), "two.k")
+        check("뒤집히지 않은 상세 메시는 예전 그대로 — 요소 24 개에 쓴다", rc == 0 and len(got) == 24 and not [x for x in w if "초기 응력" in x], (rc, len(got), w, e))
     finally:
         shutil.rmtree(d, ignore_errors=True)
     print("\n%d 항 가운데 실패 %d" % (N[0], len(FAILS)))
