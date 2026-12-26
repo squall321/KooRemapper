@@ -2230,14 +2230,18 @@ std::string OrWriter::plan(Ledger& led) {
     definedAxes(led);
     misread(led);
     refs(led);
+    spinsTogether(led);
     frictions(led);
     histories(led);
     localAxes(led);
     inertias(led);
     timeCurves(led);
     shellPressure(led);
+    rigidBodies();
+    spotWelds(led);                                    // 용접도 강체로 등록한다 — 그 절점의 카드를 아래 둘이 가른다
     rigidSets(led);
-    spotWelds(led);
+    initialSpeeds(led);
+    wallNodes(led);
     tables(led);
     plainCurves(led);
     weldUnits(led);

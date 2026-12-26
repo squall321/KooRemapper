@@ -3124,10 +3124,12 @@ size_t rsFirstCard(const std::string& kw) {
 // ⚠ 예전엔 `rsFirstCard`(끝의 `_TITLE` · `_ID` 만)로 세어 `_MPP` 의 MPP 1 을 Card 1 로 읽었다(10-23 재현) — restack 이 `_MPP`
 //   접촉의 죽은 PID 를 못 보고 rc 0 으로 빈 파트에 걸린 접촉을 남겼고, MPP 1 의 BCKT 가 죽은 PID 와 같은 수면 MPP 1 줄을
 //   Card 1 로 알고 고쳐 썼다(NS2TRK 3→2).
+// Card 1 이 면 둘(SURFA SURFB SURFATYP SURFBTYP)이 아닌 접촉(*CONTACT_ENTITY · _SPG · _INTERIOR · _RIGID_SURFACE …)은 담지 않는다 — 셋째 · 넷째 칸이 3 이면
+//   앞 칸의 세트 · 접촉 번호를 파트로 알고 바꿔 썼다(2026-12-26). 그런 접촉의 파트 칸은 `partrefs` 가 안다
 std::map<size_t, size_t> rsContactCard1(const std::vector<std::string>& rawLines) {
     std::map<size_t, size_t> out;
     for (const auto& c : ct_parseContacts(rawLines))
-        if (c.cardLine[0] >= 0) out[static_cast<size_t>(c.startLine)] = static_cast<size_t>(c.cardLine[0]);
+        if (c.cardLine[0] >= 0 && !newcontacts::otherContactLayout(c.type)) out[static_cast<size_t>(c.startLine)] = static_cast<size_t>(c.cardLine[0]);
     return out;
 }
 
@@ -4368,6 +4370,14 @@ bool ModelAssembler::processPlacedReferences(std::vector<std::string>& lines, co
     pidRefPolicy_ = policy.empty() ? std::string("strict") : policy;
     placed_ = true;
     auto deadPid = [&](int v) { return v > 0 && r.deadPids.count(v) > 0; };
+    // 재질 · 파트에 붙이는 카드의 첫 칸 — 정수 · 소수점을 적은 정수(`3.0`) · 값이 하나로 정해진 매개변수(`&mid`). 그 밖은 -1
+    auto headId = [&](const std::string& line, size_t w) {
+        const auto f = rsCardFields(line, w);
+        std::string t = f.empty() ? std::string() : f[0];
+        if (!t.empty() && t[0] == '&') { const auto it = r.params.find(deckscan::upper(t.substr(1))); t = it == r.params.end() ? std::string() : it->second; }
+        double v = 0;
+        return cards::wholeReal(t, v) && v >= 1 && v <= INT_MAX && v == std::floor(v) ? static_cast<int>(v) : -1;
+    };
     std::set<int> lost;                                  // 비운 파트 가운데 새 조각이 번호를 물려받지 않은 것 — 남아 있으면 없는 파트를 가리킨다
     std::set_difference(r.deadPids.begin(), r.deadPids.end(), r.kept.begin(), r.kept.end(), std::inserter(lost, lost.end()));
     auto list = [](const std::vector<int>& v) {
@@ -4791,8 +4801,8 @@ bool ModelAssembler::processPlacedReferences(std::vector<std::string>& lines, co
         if (kw == "*MAT_ADD_THERMAL_EXPANSION") {
             size_t gone = 0;
             for (size_t li : b.data) {
-                const int p = rsIntField(fields(li), 0);
-                if (!deadPid(p) || (r.kept.count(p) && !r.expansion.count(p))) continue;
+                const int p = headId(rawLines_[li], b.w);
+                if (handled.count(li) || !deadPid(p) || (r.kept.count(p) && !r.expansion.count(p))) continue;   // 위 0 이 매개변수로 적은 줄이라고 말했으면 되풀이하지 않는다
                 ++gone;
                 pidRefRewrites_[li] = {};
                 record("moved", "PID", kw, li, "비운 파트의 열팽창 카드라 지웠습니다 — 새 파트의 열팽창은 조각의 카드가 정합니다");
@@ -4802,8 +4812,9 @@ bool ModelAssembler::processPlacedReferences(std::vector<std::string>& lines, co
         // 5a. 재질에 붙은 파손 기준 — 첫 칸이 MID 다. 새 조각이 번호를 물려받은 재질의 기준을 가져오면 밖에 적어 둔 것은 뺀다(한 재질에 두 장이 된다)
         if (kw == "*MAT_ADD_EROSION" || kw == "*MAT_ADD_EROSION_TITLE") {
             const size_t c1 = kw == "*MAT_ADD_EROSION" ? 0 : 1;
-            if (c1 >= b.data.size() || !r.erosion.count(rsIntField(fields(b.data[c1]), 0))) continue;
-            record("moved", "ID", kw, b.data[c1], "재질 " + std::to_string(rsIntField(fields(b.data[c1]), 0)) + " 의 파손 기준이라 지웠습니다 — 새 조각이 그 재질의 기준을 가져옵니다");
+            const int mid = c1 < b.data.size() ? headId(rawLines_[b.data[c1]], b.w) : -1;
+            if (!r.erosion.count(mid)) continue;
+            record("moved", "ID", kw, b.data[c1], "재질 " + std::to_string(mid) + " 의 파손 기준이라 지웠습니다 — 새 조각이 그 재질의 기준을 가져옵니다");
             pidRefRewrites_[b.kwLine] = {};
             for (size_t li : b.data) pidRefRewrites_[li] = {};
         }
@@ -5043,7 +5054,7 @@ bool ModelAssembler::processPlacedReferences(std::vector<std::string>& lines, co
                 for (const auto& b : rsCollectBlocks(sub.rawLines_)) {
                     if (deckscan::kwBare(deckscan::keywordToken(b.kw)) != "*MAT_ADD_THERMAL_EXPANSION") continue;
                     for (size_t li : b.data) {
-                        const int p = rsIntField(rsCardFields(sub.rawLines_[li], b.w), 0);
+                        const int p = headId(sub.rawLines_[li], b.w);
                         if (!r.kept.count(p) || !r.expansion.count(p)) continue;
                         PidRefFinding f;
                         f.axis = "PID";
@@ -5060,7 +5071,7 @@ bool ModelAssembler::processPlacedReferences(std::vector<std::string>& lines, co
                     const std::string kw = deckscan::kwBare(deckscan::keywordToken(b.kw));
                     const size_t c1 = kw == "*MAT_ADD_EROSION" ? 0 : 1;
                     if ((c1 && kw != "*MAT_ADD_EROSION_TITLE") || c1 >= b.data.size()) continue;
-                    const int mid = rsIntField(rsCardFields(sub.rawLines_[b.data[c1]], b.w), 0);
+                    const int mid = headId(sub.rawLines_[b.data[c1]], b.w);
                     if (!r.erosion.count(mid)) continue;
                     PidRefFinding f;
                     f.axis = "ID";
@@ -5913,7 +5924,7 @@ void ModelAssembler::scanDeadReferences(const std::string& opName,
         const auto& b = blocks[bi];
         g_rsCw = b.w;
         if (!rsStarts(b.kw, "*CONTACT")) continue;
-        handled[bi] = true;
+        handled[bi] = !partrefs::partContact(b.kw);
         const auto at = contactCard1.find(b.kwLine);
         if (at == contactCard1.end()) continue;
         const size_t li = at->second;
@@ -5943,7 +5954,7 @@ void ModelAssembler::scanDeadReferences(const std::string& opName,
     for (size_t bi = 0; bi < blocks.size(); ++bi) {
         const auto& b = blocks[bi];
         g_rsCw = b.w;
-        if (placed_ && (!handled[bi] || rsStarts(b.kw, "*CONTACT_ENTITY")) && partrefs::lines(rawLines_, cutBlocks[b.kwLine], scanFw, deadPids, [&](size_t li, int) { add("PID", b.kw, li, "manual", kAdviceSetVariant); })) {
+        if (placed_ && !handled[bi] && partrefs::lines(rawLines_, cutBlocks[b.kwLine], scanFw, deadPids, [&](size_t li, int) { add("PID", b.kw, li, "manual", kAdviceSetVariant); })) {
             handled[bi] = true;
             continue;
         }
@@ -6139,7 +6150,7 @@ void ModelAssembler::scanDeadReferences(const std::string& opName,
         g_rsCw = b.w;
         bool skip = false;
         for (const char* p : kMaybeSkipKws) if (rsStarts(b.kw, p)) { skip = true; break; }
-        if (skip || partrefs::noPartCell(b.kw)) continue;
+        if ((skip && !partrefs::partContact(b.kw)) || partrefs::noPartCell(b.kw)) continue;
         // 칸을 아는 카드는 파트 칸만 본다 — 곡선 · 세트 번호가 같은 수라고 적지 않는다
         if (partrefs::lines(rawLines_, cutBlocks[b.kwLine], scanFw, deadPids, [&](size_t li, int) { add("PID", b.kw, li, "maybe", kAdviceOutside); })) continue;
         for (size_t m = 0; m < b.data.size(); ++m) {

@@ -1126,13 +1126,15 @@ void OrWriter::frictions(Ledger& led) {
     }
 }
 
-// 남기는 *DATABASE_HISTORY_NODE · _SOLID 의 번호가 낸 파일에 없으면 starter 가 멈춘다(오류 78 · 69 — 셸 · 보는 지나간다. 재 봄). 그 칸을 0 으로, ID 줄마다의 꼴은 줄째 뺀다
+// 남기는 *DATABASE_HISTORY_NODE · _SOLID 의 번호가 낸 파일에 없으면 starter 가 멈춘다(오류 78 · 69 — 셸 · 보는 지나간다. 재 봄). 그 칸을 0 으로, ID 줄마다의 꼴은 줄째 뺀다.
+// _NODE_SET 은 세트의 절점마다 같다 — 있는 절점만 담은 세트로 바꾼다
 void OrWriter::histories(Ledger& led) {
     std::unordered_set<int> solids;
     for (size_t b = 0; b < out_.size(); ++b) {
         const std::string& kw = B(b).keyword;
-        const bool id = endsWith(kw, "_ID"), node = starts(kw, "*DATABASE_HISTORY_NODE");
-        if (!out_[b].keep || (!node && !starts(kw, "*DATABASE_HISTORY_SOLID")) || kw.find("_SET") != std::string::npos) continue;
+        const bool id = endsWith(kw, "_ID"), node = starts(kw, "*DATABASE_HISTORY_NODE"), set = kw == "*DATABASE_HISTORY_NODE_SET";
+        if (!out_[b].keep || (!node && !starts(kw, "*DATABASE_HISTORY_SOLID")) || (!set && kw.find("_SET") != std::string::npos)) continue;
+        const auto there = [&](int n) { return node ? m_.node(n) || m_.joinedKept.count(n) : solids.count(n) != 0; };
         if (!node && solids.empty())
             for (size_t i = 0; i < m_.elems.size(); ++i)
                 if (const Elem& e = m_.elems[i]; e.family == Family::Solid && !flow_.count(e.pid) && !(m_.cards[i].line >= 0 && isCut(static_cast<size_t>(e.block), static_cast<size_t>(m_.cards[i].line)))) solids.insert(e.id);
@@ -1144,7 +1146,19 @@ void OrWriter::histories(Ledger& led) {
             for (size_t k = 0; k < (id ? std::min<size_t>(f.size(), 1) : f.size()); ++k) {
                 const int n = idOf(f, k);
                 if (n <= 0) continue;
-                if (node ? m_.node(n) || m_.joinedKept.count(n) : solids.count(n) != 0) { ++here; continue; }
+                if (set) {
+                    const std::vector<int>* ids = nodesOf(n);
+                    std::vector<int> in;
+                    if (ids) for (int v : *ids) { if (there(v)) in.push_back(v); else if (!gone++) first = v; }
+                    const bool all = !ids || in.size() == ids->size();
+                    if (all || !in.empty()) ++here;
+                    if (all) continue;
+                    const int sid = in.empty() ? 0 : fresh(setIds_);
+                    if (sid) addNodeSet(sid, "export_solver: nodes of set " + std::to_string(n) + " that are in this file", in);
+                    setCell(b, j, k, std::to_string(sid));
+                    continue;
+                }
+                if (there(n)) { ++here; continue; }
                 if (!gone++) first = n;
                 if (!id) setCell(b, j, k, "0");
             }
@@ -1234,6 +1248,14 @@ void OrWriter::spin(size_t b, size_t line, Ledger& led) {
     setCell(b, line, 6, std::to_string(id));
     led.mark(bi, Cls::Exact, "도는 축이 Z 축인 새 좌표계 " + std::to_string(id) + (axis == 2 ? " 에 걸었다 — *DEFINE_COORDINATE_VECTOR 로 적은 좌표계는 이 하중에서 읽히지 않는다" : " 위의 *LOAD_BODY_RZ 로 적었다 — 엔진은 늘 Z 축으로 돌린다"));
     rewrites_.push_back(kw + " 를 새 좌표계 " + std::to_string(id) + " 위의 *LOAD_BODY_RZ 로");
+}
+
+// 회전 하중이 둘 넘게 함께 걸린 덱 — LS-DYNA 의 힘은 각속도 벡터의 ω×(ω×r) 이고(Vol_I 33-28) 엔진은 카드마다 따로 더한다(재 봄 2026-12-26). 두 축의 각속도가 곱해진 항이 빠진다
+void OrWriter::spinsTogether(Ledger& led) {
+    std::vector<int> all;
+    for (size_t b = 0; b < out_.size(); ++b) if (out_[b].keep && starts(B(b).keyword, "*LOAD_BODY_R")) all.push_back(static_cast<int>(b));
+    if (all.size() > 1)
+        for (const int b : all) led.mark(b, Cls::Approx, "회전 하중이 여럿이고 엔진은 하나씩 따로 더한다 — LS-DYNA 의 힘은 각속도 벡터의 ω×(ω×r) 이라 두 축의 각속도가 곱해진 항이 빠진다. 도는 방향이 Z 축인 좌표계 위의 *LOAD_BODY_RZ 하나로 합쳐 적으면 같다");
 }
 
 // 절점 변환 하나 — 틀리게 읽히면 그 까닭. ROTATE 의 두 POINT 는 앞의 변환을 모두 따라간 자리에 있는데(Vol_I 154478) starter 는 적힌 자리를 쓰고, POINT 가 하나라도 있으면
@@ -1542,14 +1564,18 @@ void OrWriter::rigidBodies() {
 // 두 절점의 점용접(*CONSTRAINED_SPOTWELD — Vol_I 10-210) → 절점 둘의 세트와 *CONSTRAINED_GENERALIZED_WELD_SPOT(힘으로 끊어지는 강체). starter 가 바꾸는 꼴은 단위에서 어림한 강성의 스프링이라
 // *CONTROL_UNITS 가 없으면 멈추고(오류 2000 · 200041), 있어도 무르게 늘어져 0.50 ms 에 끊어질 용접이 0.69 ms 에 끊어졌다. 바꾼 꼴은 0.50 ms 다(엔진으로 재 봄 2026-12-26)
 void OrWriter::spotWelds(Ledger& led) {
-    std::set<int> held;                                // 앞의 용접이 쥔 절점
     // 절점 하나가 강체 둘에 들면 starter 는 뒤의 것을 걸지 않는다(경고 1026 뿐 — 용접이 말없이 사라진다. 재 봄)
     auto shared = [&](const std::vector<int>& ids) -> std::string {
         for (const int n : ids)
-            if (bodyOf_.count(n) || held.count(n))
-                return std::string(kDeckFault) + "절점 " + std::to_string(n) + " 이 " + (bodyOf_.count(n) ? "강체" : "다른 점용접") + "에도 들어 있다 — 절점 하나는 강체 둘에 들 수 없다(Vol_I 10-212 주석 1)";
-        held.insert(ids.begin(), ids.end());
+            if (const auto it = bodyOf_.find(n); it != bodyOf_.end())
+                return std::string(kDeckFault) + "절점 " + std::to_string(n) + " 이 " + (bodies_[static_cast<size_t>(it->second)].weld == Weld::No ? "강체" : "다른 점용접") + "에도 들어 있다 — 절점 하나는 강체 둘에 들 수 없다(Vol_I 10-212 주석 1)";
         return {};
+    };
+    // 용접도 강체다 — 그 절점을 가리키는 구속 · 강제 운동 · 속도 · 중력을 rigidSets 가 가른다. 적지 않으면 그 카드가 말없이 사라진다(고정한 판이 42 mm 날아갔다 — 재 봄)
+    auto hold = [&](std::vector<int> ids, int set, double sn, double ss) {
+        std::sort(ids.begin(), ids.end());
+        for (const int n : ids) bodyOf_.emplace(n, static_cast<int>(bodies_.size()));
+        bodies_.push_back({0, set, std::move(ids), ss > 0 ? Weld::Shears : sn > 0 ? Weld::Pulls : Weld::Holds});
     };
     for (size_t b = 0; b < out_.size(); ++b) {
         const std::string& kw = B(b).keyword;
@@ -1557,8 +1583,11 @@ void OrWriter::spotWelds(Ledger& led) {
         if (!out_[b].keep) continue;
         if (bare(kw) == "*CONSTRAINED_GENERALIZED_WELD_SPOT") {
             for (const Card& c : cardsWithId(b))
-                if (const Set* s = isCut(b, c.line) ? nullptr : modelSet(Set::Kind::Node, idOf(cut(b, c.line), 0)))
-                    if (const std::string why = shared(s->ids); !why.empty()) led.mark(bi, Cls::Dropped, why + ". starter 는 이 용접을 걸지 않는다");
+                if (const Set* s = isCut(b, c.line) ? nullptr : modelSet(Set::Kind::Node, idOf(cut(b, c.line), 0))) {
+                    if (const std::string why = shared(s->ids); !why.empty()) { led.mark(bi, Cls::Dropped, why + ". starter 는 이 용접을 걸지 않는다"); continue; }
+                    const auto f = c.all.back() == c.line ? std::vector<std::string>() : cut(b, c.all.back());
+                    hold(s->ids, s->id, realOf(f, 2), realOf(f, 3));
+                }
             continue;
         }
         if (!starts(kw, "*CONSTRAINED_SPOTWELD")) continue;
@@ -1590,6 +1619,7 @@ void OrWriter::spotWelds(Ledger& led) {
             if (filter && breaks) say.insert("힘을 시간으로 고르는 조건(FILTERED_FORCE)은 읽히지 않는다 — 순간의 힘으로 끊는다");
             const int set = fresh(setIds_);
             addCards({"*SET_NODE_LIST", i10(set), i10(n[0]) + i10(n[1]), "*CONSTRAINED_GENERALIZED_WELD_SPOT", i10(set), rowOf(g, 10)});
+            hold(n, set, realOf(g, 2), realOf(g, 3));
             ++welds;
         }
         if (!welds) { if (!B(b).empty) leaveOut(b, "none of its welds could be used"); continue; }
@@ -1598,6 +1628,13 @@ void OrWriter::spotWelds(Ledger& led) {
         rewrites_.push_back(kw + " 의 용접 " + std::to_string(welds) + " 개를 *CONSTRAINED_GENERALIZED_WELD_SPOT 으로");
         leaveOut(b, "written as *CONSTRAINED_GENERALIZED_WELD_SPOT at the end of this file");
     }
+}
+
+std::string OrWriter::nameOf(const Body& body) {
+    if (body.weld == Weld::No) return "강체 " + std::to_string(body.lead);
+    std::string s;
+    for (size_t i = 0; i < body.nodes.size() && i < 4; ++i) s += (i ? " · " : "") + std::to_string(body.nodes[i]);
+    return "점용접(절점 " + s + (body.nodes.size() > 4 ? " 외 " + std::to_string(body.nodes.size() - 4) : "") + ")";
 }
 
 int OrWriter::wholeBody(Body& body) {                  // 그 강체의 절점을 모두 담은 세트
@@ -1610,38 +1647,157 @@ int OrWriter::wholeBody(Body& body) {                  // 그 강체의 절점�
 
 static const char* const kRigidHeld = "강체에 든 절점의 구속은 그 강체 전체에 걸었다(병진은 무게중심에 걸리고, 회전을 적지 않았으면 회전은 풀려 있다) — LS-DYNA 는 강체 절점에 걸지 말라고 한다. "
                                       "starter 는 강체 절점의 일부만 담은 세트의 구속을 말없이 잃는다(재 봄)";
+static const char* const kWeldRow = "점용접이 쥔 절점의 구속은 *BOUNDARY_SPC_NODE 로 갈라 적었다 — starter 는 용접 절점이 하나라도 든 세트의 구속을 말없이 잃는다(재 봄)";
+static const char* const kWeldFreed = "점용접이 끊어지면 그 절점의 구속도 함께 풀린다(재 봄) — 둘레의 절점이 붙들려 있으면 차이가 없다";
+static const char* const kWeldHeld = "전단(SS)으로 끊어지는 점용접의 절점 구속은 그 용접의 절점 모두에 걸었다 — 병진이 용접의 가운데에 걸려 그 절점은 조금 움직일 수 있고, 구속이 받는 힘까지 용접을 끊는 힘으로 세며, 끊어지면 구속도 풀린다. "
+                                     "절점에 걸면 OpenRadioss 가 당기는 힘을 전단으로 세어 SS 에서 끊는다(모두 재 봄)";
+static const char* const kWeldMoved = "점용접이 쥔 절점의 강제 운동은 *BOUNDARY_PRESCRIBED_MOTION_NODE 로 건다 — starter 는 용접의 가운데에 걸어 용접이 돌면 그 절점의 운동과 다르고, 끊어지면 운동도 풀린다. "
+                                      "세트로 걸면 세트의 나머지 절점이 서 있다(재 봄)";
 
-// 절점들의 구속을 새 카드로 — 연성 절점은 세트 하나로, 강체에 든 몫은 강체마다 절점 모두의 세트로. cells 는 세트 뒤의 칸(CID · DOFX …), done 은 이미 건 (강체, 칸)
-void OrWriter::holdNodes(const std::vector<int>& nodes, const std::string& title, const std::vector<std::string>& cells, int fw, std::set<std::string>& done) {
+// 절점들의 구속을 새 카드로 — 연성 절점은 세트 하나로, 강체에 든 몫은 강체마다 절점 모두의 세트로. 점용접은 절점 줄로 적는다(대표 절점이 그 절점으로 옮겨 가 붙든 자리가 그대로다). 다만 그러면 그 절점의
+// 힘이 모두 전단으로 세어져(SN 300 · SS 150 인 용접이 150 N 의 당김에 끊어졌다 — 재 봄) 전단으로도 끊어지는 용접은 절점 모두의 세트로 건다(대표 절점이 가운데에 남는다)
+// cells 는 세트 뒤의 칸(CID · DOFX …), done 은 이미 건 (강체 · 절점, 칸). 원본 카드에 적을 말을 돌려준다
+std::set<std::pair<Cls, std::string>> OrWriter::holdNodes(const std::vector<int>& nodes, const std::string& title, const std::vector<std::string>& cells, int fw, std::set<std::string>& done) {
+    std::set<std::pair<Cls, std::string>> say;
     std::vector<int> soft;
-    std::set<int> hard;
-    for (const int n : nodes) if (const auto it = bodyOf_.find(n); it == bodyOf_.end()) soft.push_back(n); else hard.insert(it->second);
+    std::map<int, std::vector<int>> hard;              // 강체 → 여기 든 그 절점
+    for (const int n : nodes) if (const auto it = bodyOf_.find(n); it == bodyOf_.end()) soft.push_back(n); else hard[it->second].push_back(n);
     std::vector<int> ids;
     if (!soft.empty()) { ids.push_back(fresh(setIds_)); addNodeSet(ids.back(), title, soft); }
     std::string code;
     for (const auto& c : cells) code += "|" + deckscan::trim(c);
-    for (const int k : hard) if (done.insert(std::to_string(k) + code).second) ids.push_back(wholeBody(bodies_[static_cast<size_t>(k)]));
-    for (const int sid : ids) {
-        std::vector<std::string> f = {std::to_string(sid)};
+    auto row = [&](int id) {
+        std::vector<std::string> f = {std::to_string(id)};
         f.insert(f.end(), cells.begin(), cells.end());
-        addCopied({"*BOUNDARY_SPC_SET", rowOf(f, fw >= 20 ? 20 : 10)}, fw);
+        return rowOf(f, fw >= 20 ? 20 : 10);
+    };
+    std::vector<std::string> points = {"*BOUNDARY_SPC_NODE"};
+    for (const auto& [k, held] : hard) {
+        Body& body = bodies_[static_cast<size_t>(k)];
+        if (body.weld == Weld::Holds || body.weld == Weld::Pulls) {
+            for (const int n : held) if (done.insert("n" + std::to_string(n) + code).second) points.push_back(row(n));
+            say.insert({Cls::Exact, kWeldRow});
+            if (body.weld == Weld::Pulls) say.insert({Cls::Approx, kWeldFreed});
+        } else {
+            if (done.insert(std::to_string(k) + code).second) ids.push_back(wholeBody(body));
+            say.insert({Cls::Approx, body.weld == Weld::No ? kRigidHeld : kWeldHeld});
+        }
+    }
+    for (const int sid : ids) addCopied({"*BOUNDARY_SPC_SET", row(sid)}, fw);
+    if (points.size() > 1) addCopied(points, fw);
+    return say;
+}
+
+const std::vector<int>* OrWriter::nodesOf(int sid) const {
+    if (const auto it = nodeSets_.find(sid); it != nodeSets_.end()) return &it->second;
+    const Set* s = modelSet(Set::Kind::Node, sid);
+    return s ? &s->ids : nullptr;
+}
+
+// 강체(점용접도)는 마지막에 적은 속도 하나를 통째로 받는다(재 봄 — 용접한 두 판 가운데 하나에만 1000 mm/s 를 주면 평균이 500 이 아니라 625 다). 절점마다 받을 속도가 다른 강체를 찾아 말한다
+void OrWriter::initialSpeeds(Ledger& led) {
+    std::unordered_map<int, std::string> speed;        // 강체에 든 절점 → 마지막에 받을 속도(0 이면 빈 글자)
+    std::map<int, std::set<int>> gives;                // 블록 → 그것이 속도를 주는 강체
+    std::map<int, std::vector<int>> inPart;            // 파트 → 강체에 든 그 절점(파트로 준 속도가 있을 때만 짓는다)
+    bool indexed = false;
+    auto velocity = [](const std::vector<std::string>& f, size_t from, size_t n) {
+        std::string s;
+        for (size_t k = from; k < from + n; ++k) { const double v = realOf(f, k); s += v == 0 ? "|" : real(v) + "|"; }
+        return s.find_first_not_of('|') == std::string::npos ? std::string() : s;
+    };
+    std::vector<int> every;
+    for (const auto& [n, k] : bodyOf_) { (void)k; every.push_back(n); }
+    std::sort(every.begin(), every.end());
+    for (size_t b = 0; b < out_.size() && !bodies_.empty(); ++b) {
+        const std::string kw = bare(B(b).keyword);
+        if (!out_[b].keep || out_[b].whole || !starts(kw, "*INITIAL_VELOCITY")) continue;
+        const int bi = static_cast<int>(b), w = width(b);
+        const auto rows = cardsOf(b);
+        auto now = [&](size_t r) { return cardcut::cut(lineNow(b, rows[r]), w).f; };
+        auto give = [&](const std::vector<int>& ids, const std::string& v) { for (const int n : ids) if (const auto it = bodyOf_.find(n); it != bodyOf_.end()) { speed[n] = v; gives[bi].insert(it->second); } };
+        if (kw == "*INITIAL_VELOCITY_NODE") {
+            for (size_t r = 0; r < rows.size(); ++r) if (!isCut(b, rows[r])) { const auto f = now(r); give({idOf(f, 0)}, velocity(f, 1, 6)); }
+        } else if (kw == "*INITIAL_VELOCITY" && rows.size() > 1) {
+            const auto f = now(0);
+            const std::vector<int>*in = idOf(f, 0) ? nodesOf(idOf(f, 0)) : &every, *no = idOf(f, 1) ? nodesOf(idOf(f, 1)) : nullptr;
+            std::vector<int> ids;
+            if (in) for (const int n : *in) if (!no || !std::binary_search(no->begin(), no->end(), n)) ids.push_back(n);
+            give(ids, velocity(now(1), 0, 6));
+        } else if (kw == "*INITIAL_VELOCITY_GENERATION") {
+            for (size_t r = 0; r < rows.size(); r += 2) {
+                if (isCut(b, rows[r])) continue;
+                const auto f = now(r);
+                const int id = idOf(f, 0);
+                const long long styp = intOf(f, 1);
+                std::string v = velocity(f, 3, 3);
+                if (realOf(f, 2) != 0) v += "w" + lineNow(b, rows[r]) + (r + 1 < rows.size() ? lineNow(b, rows[r + 1]) : std::string());     // 도는 속도 — 절점마다 다르다
+                else if (!v.empty()) v += "|||";       // 위의 두 꼴과 같은 여섯 칸
+                if (!id) { give(every, v); continue; }
+                if (styp == 3) { if (const auto* ids = nodesOf(id)) give(*ids, v); continue; }
+                if (!indexed) for (const Elem& e : m_.elems) for (int k = 0; k < e.n; ++k) if (bodyOf_.count(m_.nodesOf(e)[k])) inPart[e.pid].push_back(m_.nodesOf(e)[k]);
+                indexed = true;
+                std::vector<int> pids = {id};
+                if (styp == 1) { const Set* s = modelSet(Set::Kind::Part, id); pids = s ? s->ids : std::vector<int>(); }
+                for (const int p : pids) if (const auto it = inPart.find(p); it != inPart.end()) give(it->second, v);
+            }
+        }
+    }
+    std::map<int, bool> mixed;                         // 강체 → 절점마다 받을 속도가 다른가
+    auto uneven = [&](int k) {
+        const auto [it, fresh] = mixed.emplace(k, false);
+        if (fresh) {
+            const auto& ids = bodies_[static_cast<size_t>(k)].nodes;
+            auto of = [&](int n) { const auto v = speed.find(n); return v == speed.end() ? std::string() : v->second; };
+            const std::string first = of(ids.front());
+            it->second = std::any_of(ids.begin(), ids.end(), [&](int n) { return of(n) != first; });
+        }
+        return it->second;
+    };
+    for (const auto& [b, ks] : gives) {
+        std::string name;
+        size_t more = 0;
+        for (const int k : ks) if (uneven(k)) { if (name.empty()) name = nameOf(bodies_[static_cast<size_t>(k)]); else ++more; }
+        if (!name.empty()) led.mark(b, Cls::Approx, name + (more ? " 외 " + std::to_string(more) + " 개" : "") + " 의 절점마다 받을 초기 속도가 다르다 — starter 는 마지막에 적은 하나를 그 전체에 주어 운동량이 달라진다(재 봄). LS-DYNA 는 강체의 속도를 절점의 운동량에서 셈한다(Vol_I *INITIAL_VELOCITY)");
+    }
+}
+
+// 벽이 고르는 절점에 강체나 점용접의 절점이 든 것 — starter 는 그 절점을 벽에서 뺀다(메시지 446). 절점 모두에 거는 벽(NSID 0)은 강체의 대표 절점이 이를 때 서고, 세트에 거는 벽은 지나간다(엔진으로 재 봄 2026-12-26)
+// LS-DYNA 는 강체의 절점을 움직이지 않는 평면 벽에서, RWPNAL 이 0 이 아닐 때만 본다(Vol_I 40-1 · 12-68). 카드는 그대로 두고, LS-DYNA 와 달라지는 벽을 말한다
+void OrWriter::wallNodes(Ledger& led) {
+    const bool implicit = m_.deck.analysis == Analysis::Static || m_.deck.analysis == Analysis::Dynamic;     // RWPNAL 이 -1 로 바뀐다
+    bool penalty = implicit;
+    for (size_t b = 0; b < out_.size(); ++b)
+        if (B(b).keyword == "*CONTROL_CONTACT") if (const auto rows = cardsOf(b); !rows.empty()) penalty = implicit || realOf(cut(b, rows[0]), 1) != 0;
+    auto names = [&](const std::vector<size_t>& v) { return nameOf(bodies_[v.front()]) + (v.size() > 1 ? " 외 " + std::to_string(v.size() - 1) + " 개" : ""); };
+    for (size_t b = 0; b < out_.size() && !bodies_.empty(); ++b) {
+        const std::string& kw = B(b).keyword;
+        if (!out_[b].keep || !starts(kw, "*RIGIDWALL_")) continue;
+        const int bi = static_cast<int>(b);
+        const bool holds = penalty && starts(kw, "*RIGIDWALL_PLANAR") && kw.find("_MOVING") == std::string::npos;
+        for (const Card& c : walls(b)) {
+            if (isCut(b, c.line)) continue;
+            const auto f = cardcut::cut(lineNow(b, c.line), width(b)).f;
+            const int nsid = idOf(f, 0), ex = idOf(f, 1);
+            const std::vector<int>*in = nsid ? nodesOf(nsid) : nullptr, *no = ex ? nodesOf(ex) : nullptr;
+            if (nsid && !in) continue;
+            std::vector<size_t> lost, past, left;      // 벽이 세워야 하는데 놓치는 것 · LS-DYNA 는 지나가는데 서는 것 · NSIDEX 로 뺐는데 서는 것
+            for (size_t k = 0; k < bodies_.size(); ++k) {
+                const auto& ids = bodies_[k].nodes;
+                const bool tracked = std::any_of(ids.begin(), ids.end(), [&](int n) { return (!in || std::binary_search(in->begin(), in->end(), n)) && (!no || !std::binary_search(no->begin(), no->end(), n)); });
+                if (tracked && (holds || bodies_[k].weld != Weld::No)) lost.push_back(k);
+                else if (!nsid) (tracked ? past : left).push_back(k);
+            }
+            const std::string stops = " OpenRadioss 에서는 그 가운데(무게중심)가 벽에 이르면 선다(재 봄)";
+            if (!lost.empty()) led.mark(bi, Cls::Dropped, names(lost) + " 의 절점은 이 벽에 걸리지 않는다 — starter 가 강체에 든 절점을 벽에서 뺀다(메시지 446). " +
+                                                              (nsid ? "벽을 지나간다(재 봄)" : "절점이 아니라 그 가운데(무게중심)가 벽에 이를 때에야 선다(재 봄)"));
+            if (!past.empty()) led.mark(bi, Cls::Approx, names(past) + " 은 LS-DYNA 에서는 이 벽을 지나가는데(강체의 절점은 움직이지 않는 평면 벽에서, *CONTROL_CONTACT 의 RWPNAL 이 0 이 아닐 때만 본다 — Vol_I 40-1)" + stops);
+            if (!left.empty()) led.mark(bi, Cls::Approx, names(left) + " 은 NSIDEX 로 이 벽에서 뺐는데" + stops);
+        }
     }
 }
 
 void OrWriter::rigidSets(Ledger& led) {
-    rigidBodies();
     std::set<std::string> held, moved;                 // 이미 건 (강체, 칸들)
-    auto nodesOf = [&](int sid) -> const std::vector<int>* {
-        if (const auto it = nodeSets_.find(sid); it != nodeSets_.end()) return &it->second;
-        const Set* s = modelSet(Set::Kind::Node, sid);
-        return s ? &s->ids : nullptr;
-    };
-    auto partly = [&](const std::vector<int>& ids) {   // 절점의 일부만 든 강체(하나라도)
-        std::map<int, size_t> n;
-        for (const int x : ids) if (const auto it = bodyOf_.find(x); it != bodyOf_.end()) ++n[it->second];
-        for (const auto& [k, c] : n) if (c < bodies_[static_cast<size_t>(k)].nodes.size()) return bodies_[static_cast<size_t>(k)].lead;
-        return 0;
-    };
     for (size_t b = 0; b < out_.size() && !bodies_.empty(); ++b) {
         if (!out_[b].keep || out_[b].whole) continue;
         const int bi = static_cast<int>(b), w = width(b);
@@ -1666,12 +1822,17 @@ void OrWriter::rigidSets(Ledger& led) {
                 std::set<int> hard;
                 for (const int n : *ids) if (const auto it = bodyOf_.find(n); it == bodyOf_.end()) soft.push_back(n); else hard.insert(it->second);
                 if (hard.empty()) continue;
+                const Weld weld = bodies_[static_cast<size_t>(*hard.begin())].weld;
+                if (!set && weld != Weld::No && !(spc && weld == Weld::Shears)) {           // 용접 절점 하나의 줄 — 그대로 맞다
+                    if (motion) led.mark(bi, Cls::Approx, kWeldMoved);
+                    else if (weld == Weld::Pulls) led.mark(bi, Cls::Approx, kWeldFreed);
+                    continue;
+                }
                 f.resize(std::max<size_t>(f.size(), 8));
                 const std::vector<std::string> cells(f.begin() + 1, f.begin() + 8);
                 if (spc) {
                     cutLines(b, c.all);
-                    holdNodes(*ids, "export_solver: nodes of set " + std::to_string(id) + " that are not on a rigid body", cells, fieldWidth(b), held);
-                    led.mark(bi, Cls::Approx, kRigidHeld);
+                    for (const auto& [cls, why] : holdNodes(*ids, "export_solver: nodes of set " + std::to_string(id) + " that are not on a rigid body", cells, fieldWidth(b), held)) led.mark(bi, cls, why);
                     rewrites_.push_back(kw + " " + std::to_string(id) + " 을 연성 절점과 강체로 가름");
                     continue;
                 }
@@ -1685,45 +1846,35 @@ void OrWriter::rigidSets(Ledger& led) {
                     addNodeSet(sid, "export_solver: nodes of set " + std::to_string(id) + " that are not on a rigid body", soft);
                     setCell(b, c.line, 0, std::to_string(sid));
                 }
-                if (turn) { led.mark(bi, Cls::Dropped, "강체 절점의 회전 강제 운동은 옮기지 않았다 — LS-DYNA 도 강체 절점에는 병진만 받는다(Vol_I *BOUNDARY_PRESCRIBED_MOTION). *BOUNDARY_PRESCRIBED_MOTION_RIGID 로 건다"); continue; }
                 std::string code;
                 for (const auto& x : cells) code += "|" + deckscan::trim(x);
+                std::set<std::string> wrote;
                 for (const int k : hard) {
+                    const Body& body = bodies_[static_cast<size_t>(k)];
+                    const bool rigid = body.weld == Weld::No;
+                    if (rigid && turn) { led.mark(bi, Cls::Dropped, "강체 절점의 회전 강제 운동은 옮기지 않았다 — LS-DYNA 도 강체 절점에는 병진만 받는다(Vol_I *BOUNDARY_PRESCRIBED_MOTION). *BOUNDARY_PRESCRIBED_MOTION_RIGID 로 건다"); continue; }
+                    led.mark(bi, Cls::Approx, rigid ? "강체 절점의 강제 운동은 그 강체의 *BOUNDARY_PRESCRIBED_MOTION_RIGID 로 적었다 — 절점 세트로 걸면 강체가 말없이 서 있다(재 봄). 강체가 돌고 있으면 절점의 속도와 무게중심의 속도가 다르다" : kWeldMoved);
                     if (!moved.insert(std::to_string(k) + code).second) continue;
-                    std::vector<std::string> g = {std::to_string(bodies_[static_cast<size_t>(k)].lead)};
+                    const int at = rigid ? body.lead : *std::find_if(ids->begin(), ids->end(), [&](int n) { const auto it = bodyOf_.find(n); return it != bodyOf_.end() && it->second == k; });
+                    const std::string to = rigid ? "*BOUNDARY_PRESCRIBED_MOTION_RIGID" : "*BOUNDARY_PRESCRIBED_MOTION_NODE";
+                    std::vector<std::string> g = {std::to_string(at)};
                     g.insert(g.end(), cells.begin(), cells.end());
-                    addCopied({"*BOUNDARY_PRESCRIBED_MOTION_RIGID", rowOf(g, w)}, fieldWidth(b));
+                    addCopied({to, rowOf(g, w)}, fieldWidth(b));
+                    wrote.insert(std::string(rigid ? "강체" : "점용접") + " 몫을 " + to + " 로");
                 }
-                led.mark(bi, Cls::Approx, "강체 절점의 강제 운동은 그 강체의 *BOUNDARY_PRESCRIBED_MOTION_RIGID 로 적었다 — 절점 세트로 걸면 강체가 말없이 서 있다(재 봄). 강체가 돌고 있으면 절점의 속도와 무게중심의 속도가 다르다");
-                rewrites_.push_back(kw + " " + std::to_string(id) + " 의 강체 몫을 *BOUNDARY_PRESCRIBED_MOTION_RIGID 로");
+                for (const auto& x : wrote) rewrites_.push_back(kw + " " + std::to_string(id) + " 의 " + x);
             }
             if (allCut(b)) { out_[b].keep = false; out_[b].note = "$ [export_solver] moved to the added cards: " + B(b).keyword + " (" + std::to_string(B(b).line) + ")"; }
-        } else if (starts(kw, "*INITIAL_VELOCITY")) {
-            int pid = 0;
-            const auto rows = cardsOf(b);
-            if (kw == "*INITIAL_VELOCITY_NODE") {
-                std::vector<int> ids;
-                for (const size_t r : rows) if (!isCut(b, r)) ids.push_back(idOf(cut(b, r), 0));
-                std::sort(ids.begin(), ids.end());
-                ids.erase(std::unique(ids.begin(), ids.end()), ids.end());
-                pid = partly(ids);
-            } else if (kw == "*INITIAL_VELOCITY" || kw == "*INITIAL_VELOCITY_GENERATION")
-                for (size_t r = 0; r < rows.size() && !pid; r += kw == "*INITIAL_VELOCITY" ? rows.size() : 2) {
-                    const auto f = cardcut::cut(lineNow(b, rows[r]), w).f;
-                    if (kw == "*INITIAL_VELOCITY_GENERATION" && intOf(f, 1) != 3) continue;
-                    if (const auto* ids = nodesOf(idOf(f, 0))) pid = partly(*ids);
-                }
-            if (pid) led.mark(bi, Cls::Approx, "강체 " + std::to_string(pid) + " 의 절점 일부에만 준 속도가 강체 전체의 속도가 된다(재 봄) — LS-DYNA 는 준 절점의 운동량에서 강체의 속도를 셈한다(Vol_I *INITIAL_VELOCITY)");
         } else if (kw == "*LOAD_BODY_PARTS") {         // 고른 파트의 절점에만 걸려 강체의 대표 절점이 빠진다
             const auto rows = cardsOf(b);
             const Set* s = rows.empty() ? nullptr : modelSet(Set::Kind::Part, idOf(cut(b, rows[0]), 0));
             if (!s) continue;
-            std::set<int> touched, all;
+            std::set<int> touched, all;                // 고른 파트에 든 강체(bodies_ 의 차례) · 요소가 있는 파트
             for (const Elem& e : m_.elems) {
                 if (e.pid <= 0 || flow_.count(e.pid)) continue;
                 all.insert(e.pid);
                 if (!std::binary_search(s->ids.begin(), s->ids.end(), e.pid)) continue;
-                for (int k = 0; k < e.n; ++k) if (const auto it = bodyOf_.find(m_.nodesOf(e)[k]); it != bodyOf_.end()) touched.insert(bodies_[static_cast<size_t>(it->second)].lead);
+                for (int k = 0; k < e.n; ++k) if (const auto it = bodyOf_.find(m_.nodesOf(e)[k]); it != bodyOf_.end()) touched.insert(it->second);
             }
             if (touched.empty()) continue;
             if (std::includes(s->ids.begin(), s->ids.end(), all.begin(), all.end())) {
@@ -1732,9 +1883,14 @@ void OrWriter::rigidSets(Ledger& led) {
                 continue;
             }
             std::string list;
-            size_t n = 0;
-            for (const int pid : touched) if (++n <= 10) list += (list.empty() ? "" : " · ") + std::to_string(pid);
-            led.mark(bi, Cls::Dropped, "고른 파트에 든 강체(" + list + (n > 10 ? " 외 " + std::to_string(n - 10) : "") + ")에는 중력이 걸리지 않는다(재 봄) — 강체의 하중은 *LOAD_RIGID_BODY 로 따로 건다");
+            size_t n = 0, welds = 0;
+            for (const int k : touched) {
+                const Body& body = bodies_[static_cast<size_t>(k)];
+                if (body.weld != Weld::No) ++welds;
+                else if (++n <= 10) list += (list.empty() ? "" : " · ") + std::to_string(body.lead);
+            }
+            if (n) led.mark(bi, Cls::Dropped, "고른 파트에 든 강체(" + list + (n > 10 ? " 외 " + std::to_string(n - 10) : "") + ")에는 중력이 걸리지 않는다(재 봄) — 강체의 하중은 *LOAD_RIGID_BODY 로 따로 건다");
+            if (welds) led.mark(bi, Cls::Dropped, "고른 파트에 든 점용접 " + std::to_string(welds) + " 개의 절점에는 중력이 걸리지 않는다(재 봄) — 그 절점들의 무게만큼 하중이 모자란다");
         }
     }
     for (const auto& [code, ids] : held_) {
@@ -1743,11 +1899,10 @@ void OrWriter::rigidSets(Ledger& led) {
         const std::string name = "TC " + std::to_string(code.first) + " RC " + std::to_string(code.second);
         std::vector<std::string> cells = {"0"};
         for (const char* d : {t, r}) for (int k = 0; k < 3; ++k) cells.push_back(std::string(1, d[k]));
-        holdNodes(ids, "export_solver: nodes with " + name, cells, m_.deck.fieldWidth, held);
-        if (std::any_of(ids.begin(), ids.end(), [&](int n) { return bodyOf_.count(n) != 0; }))
-            for (size_t b = 0; b < out_.size(); ++b)
-                if (B(b).keyword == "*NODE" && std::any_of(m_.nodeFix.begin(), m_.nodeFix.end(), [&](const NodeFix& f) { return f.block == static_cast<int>(b) && bodyOf_.count(f.node); }))
-                    led.mark(static_cast<int>(b), Cls::Approx, kRigidHeld);
+        const auto say = holdNodes(ids, "export_solver: nodes with " + name, cells, m_.deck.fieldWidth, held);
+        for (size_t b = 0; b < out_.size() && !say.empty(); ++b)
+            if (B(b).keyword == "*NODE" && std::any_of(m_.nodeFix.begin(), m_.nodeFix.end(), [&](const NodeFix& f) { return f.block == static_cast<int>(b) && bodyOf_.count(f.node); }))
+                for (const auto& [cls, why] : say) led.mark(static_cast<int>(b), cls, why);
         rewrites_.push_back("*NODE 의 " + name + " 를 *BOUNDARY_SPC_SET 으로");
     }
 }

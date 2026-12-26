@@ -1105,13 +1105,19 @@ const Set* DeckRefs::set(Set::Kind kind, int id, std::string& why) const {
     }
     static const char* const names[] = {"절점", "파트", "세그먼트", "솔리드", "셸", "보", "두께 셸", "이산", ""};
     static const char* const heads[] = {"*SET_NODE", "*SET_PART", "*SET_SEGMENT", "*SET_SOLID", "*SET_SHELL", "*SET_BEAM", "*SET_TSHELL", "*SET_DISCRETE"};
+    std::string hidden;                                        // 번호를 읽지 못한(&변수) 세트 카드 — 없는 것인지 그것인지 알 수 없다
     if (static_cast<size_t>(kind) < std::size(heads))          // 가운데 모델의 리더가 모르는 꼴(*SET_NODE_LIST_SMOOTH …)이면 없는 것이 아니다
-        for (size_t b = 0; b < cards.size(); ++b)
-            if (std::string bad; starts(cards[b].kw, heads[static_cast<size_t>(kind)]) && row(b, bareTitle(cards[b].kw) == cards[b].kw ? 0 : 1, &bad).id(0) == id) {
+        for (size_t b = 0; b < cards.size(); ++b) {
+            if (!starts(cards[b].kw, heads[static_cast<size_t>(kind)])) continue;
+            std::string bad;
+            if (row(b, bareTitle(cards[b].kw) == cards[b].kw ? 0 : 1, &bad).id(0) == id) {
                 why = std::string(names[static_cast<size_t>(kind)]) + " 세트 " + str(id) + " 은 덱에 있지만 이 판이 멤버를 읽지 않는 꼴이다(" + cards[b].kw + ")";
                 return nullptr;
             }
-    why = std::string(kDeckFault) + names[static_cast<size_t>(kind)] + " 세트 " + str(id) + " 이 덱에 없다";
+            if (!bad.empty() && hidden.empty()) hidden = cards[b].kw;
+        }
+    const std::string name = std::string(names[static_cast<size_t>(kind)]) + " 세트 " + str(id);
+    why = hidden.empty() ? std::string(kDeckFault) + name + " 이 덱에 없다" : name + " 을 찾지 못했다 — 번호를 읽지 못한 " + hidden + " 가 있어 그것인지 알 수 없다";
     return nullptr;
 }
 

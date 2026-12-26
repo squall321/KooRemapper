@@ -761,8 +761,8 @@ std::string boxJson(const part_cards::Box& b) {
 }
 
 // 묶는 접촉 가운데 새 파트에 닿는데 두 면이 묶이지 않을 만큼 벌어진 것 — 카드를 이어 줘도 면이 떨어져 있으면 솔버는 경고만 하고 묶지 않는다(Vol_I 11-124).
-// 쓸 덱을 읽어 내보내기(export)와 같은 자로 잰다. from ~ to 는 산출에서 조각의 표시 줄 — 그 사이의 접촉은 앱이 정한 것이라 보지 않는다
-std::vector<std::string> tiesApart(const std::string& deck, const std::string& shown, const std::vector<int>& pids, size_t from, size_t to) {
+// 쓸 덱을 읽어 내보내기(export)와 같은 자로 잰다. from ~ to 는 산출에서 조각의 표시 줄 — 그 사이의 접촉은 앱이 정한 것이라 보지 않는다. was · gone 은 넣기 전의 덱과 비운 파트다
+std::vector<std::string> tiesApart(const std::string& deck, const std::string& shown, const std::vector<int>& pids, size_t from, size_t to, const std::string& was, const std::set<int>& gone) {
     solver_export::Model m;
     std::string why;
     if (!solver_export::buildModel(deck, m, why, true)) {
@@ -770,17 +770,33 @@ std::vector<std::string> tiesApart(const std::string& deck, const std::string& s
         return {"묶는 접촉의 두 면이 벌어졌는지 재지 못했다 — " + why};
     }
     std::vector<std::string> out;
-    for (const auto& t : solver_export::apartTies(m, std::set<int>(pids.begin(), pids.end()))) {
+    const auto apart = solver_export::apartTies(m, std::set<int>(pids.begin(), pids.end()));
+    // 파트 세트에 여럿이 든 접촉은 옛 파트도 묶이지 않던 것일 수 있다 — 넣기 전의 덱에서 같은 카드를 재어 그런 것은 말하지 않는다(세트로 적은 접촉은 카드의 글자가 그대로다)
+    auto card = [](const solver_export::Model& x, int block) {
+        const auto& b = x.deck.blocks[static_cast<size_t>(block)];
+        std::string s;
+        for (size_t i = b.begin; i < b.end; ++i) if (x.deck.lines[i].rfind('$', 0) != 0) s += x.deck.lines[i] + "\n";   // 블록 끝에는 조각의 표시 줄이 붙어 있을 수 있다
+        return s;
+    };
+    std::set<std::string> loose;
+    if (solver_export::Model x; !gone.empty() && std::any_of(apart.begin(), apart.end(), [](const auto& t) { return t.others && t.why.empty(); }) && solver_export::buildModel(was, x, why, true))
+        for (const auto& t : solver_export::apartTies(x, gone)) if (t.why.empty()) loose.insert(card(x, t.block));
+    for (const auto& t : apart) {
         const auto& b = m.deck.blocks[static_cast<size_t>(t.block)];
         const bool main = b.file == m.deck.files.front();
         const size_t line = static_cast<size_t>(b.line);
-        if (main && line >= from && line <= to) continue;
+        if ((main && line >= from && line <= to) || (t.others && loose.count(card(m, t.block)))) continue;
         const std::string who = "묶는 접촉" + (t.id ? " " + std::to_string(t.id) : std::string()) + "(" + (main ? "산출" : Platform::getFilename(b.file)) + " line " + std::to_string(line) + " " + b.keyword + ")";
-        if (!t.why.empty()) out.push_back(who + " — 두 면 사이를 재지 못했다: " + t.why);
-        else if (t.gap > t.reach)
-            out.push_back(who + "의 두 면이 벌어져 있다 — 가장 가까운 곳이 " + num(t.gap, "%.4g") + " 이고 묶임 거리는 " + num(t.reach, "%.4g") + " 이다(Vol_I 11-124). 솔버는 경고만 하고 묶지 않아 두 파트가 떨어진다. 조각의 자리(at · align)를 맞춘다 — 접촉 카드는 바꾸지 않았다");
-        else
-            out.push_back(who + "에 묶일 절점이 없다 — 두 면은 가깝지만(가장 가까운 곳 " + num(t.gap, "%.4g") + ") SURFA 의 절점 " + std::to_string(t.asked) + " 개를 SURFB 의 면에 내린 자리가 모두 면 밖이거나 묶임 거리 밖이다. SURFA 의 절점이 SURFB 의 면에 묶인다(Vol_I 11-6) — 성긴 쪽이 SURFA 면 두 면을 바꿔 적는다");
+        if (!t.why.empty()) out.push_back(who + " — 두 면 사이를 재지 못했다: " + t.why + ". 새 파트가 상대 면에 붙어 있는지 직접 본다");
+        else if (t.gap > t.reach) {
+            const int o = std::abs(t.option);
+            const std::string rule = !t.glue ? "Vol_I 11-124" : "Vol_I 11-41 의 MPP 값" + (t.smp > t.reach ? " — SMP 는 " + num(t.smp, "%.4g") : std::string());
+            const std::string then = !t.glue ? "솔버는 경고만 하고 묶지 않아 두 파트가 떨어진다" : o == 1 || o == 3 ? "닿기 전에는 붙지 않는다 — OPTION " + std::to_string(t.option) + " 이라 나중에 닿은 절점은 그때 붙는다"
+                                                                                               : "처음에 닿아 있지 않은 절점은 붙지 않아 두 파트가 떨어진다";
+            out.push_back(who + "에서 새 파트의 면이 상대 면과 벌어져 있다 — 가장 가까운 곳이 " + num(t.gap, "%.4g") + " 이고 묶임 거리는 " + num(t.reach, "%.4g") + " 이다(" + rule + "). " + then + ". 조각의 자리(at · align)를 맞춘다 — 접촉 카드는 바꾸지 않았다");
+        } else
+            out.push_back(who + "에 묶일 절점이 없다 — 두 면은 가깝지만(가장 가까운 곳 " + num(t.gap, "%.4g") + ") " + (t.both ? "두 면의 절점 " + std::to_string(t.asked) + " 개를 서로의" : "SURFA 의 절점 " + std::to_string(t.asked) + " 개를 SURFB 의") + " 면에 내린 자리가 모두 면 밖이거나 묶임 거리 밖이다" +
+                          (t.both ? std::string() : ". SURFA 의 절점이 SURFB 의 면에 묶인다(Vol_I 11-9) — 성긴 쪽이 SURFA 면 두 면을 바꿔 적는다"));
     }
     return out;
 }
@@ -1010,6 +1026,7 @@ int runPlaceFragment(const std::string& yamlFile, ConsoleOutput& console, bool s
     // ── 3. 번호 · 단위 · 자리 ────────────────────────────────────────────────
     fragment::Placement pl;
     const auto params = wholeParams(all, fw);
+    refs.params = params.known;
     Lines known;                                         // 매개변수로 적은 번호까지 읽는 판(없으면 all 그대로)
     if (!params.known.empty()) { known = all; resolveParams(known, params.known, fw); }
     const Lines& seen = params.known.empty() ? all : known;
@@ -1213,7 +1230,11 @@ int runPlaceFragment(const std::string& yamlFile, ConsoleOutput& console, bool s
     for (const auto& b : cardcut::blocks(fragLines)) {
         const std::string kw = untitled(b.kw);
         const size_t title = kw != b.kw ? 1 : 0;
-        auto first = [&](size_t li) { return deckscan::fieldInt(cardcut::cut(fragLines[li], keywordFieldWidth(fragLines[b.kwLine], fw) >= 20 ? 20 : 10).f, 0); };
+        auto first = [&](size_t li) {                    // 3.0 도 3 이다
+            const auto f = cardcut::cut(fragLines[li], keywordFieldWidth(fragLines[b.kwLine], fw) >= 20 ? 20 : 10).f;
+            int v = 0;
+            return !f.empty() && cards::flagInt(f[0], v) ? v : 0;
+        };
         if (kw == "*MAT_ADD_THERMAL_EXPANSION") for (size_t li : b.data) refs.expansion.insert(first(li));
         else if (kw == "*MAT_ADD_EROSION" && b.data.size() > title) refs.erosion.insert(first(b.data[title]));
     }
@@ -1394,11 +1415,11 @@ int runPlaceFragment(const std::string& yamlFile, ConsoleOutput& console, bool s
             return std::any_of(L.begin(), L.end(), [](const std::string& l) {
                 if (l.empty() || l[0] != '*') return false;
                 const std::string kw = deckscan::upper(l);
-                return kw.rfind("*CONTACT_", 0) == 0 && (kw.find("TIED_") != std::string::npos || kw.find("TIEBREAK") != std::string::npos);
+                return kw.rfind("*CONTACT_", 0) == 0 && (kw.find("TIED") != std::string::npos || kw.find("TIEBREAK") != std::string::npos || kw.find("SPOTWELD") != std::string::npos);
             });
         };
         if (ties(out) || std::any_of(closure.files.begin(), closure.files.end(), [&](const auto& f) { return ties(f.lines); }))
-            for (auto& s : tiesApart(tmp, outPath, refs.newPids, markFrom, markTo)) warnings.push_back(std::move(s));
+            for (auto& s : tiesApart(tmp, outPath, refs.newPids, markFrom, markTo, c.model, refs.deadPids)) warnings.push_back(std::move(s));
     }
     std::array<Span, fragment::kCats> into;              // 덱에서 쓰는 번호의 범위
     for (int k = 0; k < fragment::kCats; ++k) {

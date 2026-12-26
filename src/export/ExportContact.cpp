@@ -31,6 +31,9 @@ struct Form {
     Kind kind = Kind::Other;
     bool penalty = false, offset = false, rotation = false;      // 묶음 — 용수철(강체도 묶인다) · 틈을 남긴다 · 회전도 묶는다
     bool heat = false, mortar = false, oneSided = false, general = false;
+    // 재기만 하는 apart 가 채운다 — AUTOMATIC 의 TIEBREAK 가 붙는 거리로 잰다(Vol_I 11-41 주석 5) · 셸 두께를 세지 않는다(OPTION 2 의 PARAM 1) · 솔리드의 접촉 두께(SLDTHK)
+    bool glue = false, bare = false;
+    double brick = 0;
 };
 Form formOf(std::string t) {
     Form f;
@@ -63,10 +66,22 @@ Form formOf(std::string t) {
     return f;
 }
 
-struct Side { std::vector<Facet> faces; std::vector<int> nodes; bool whole = false; };
+// 묶거나 붙이는 접촉인데 벌어짐을 재는 자가 없는 꼴의 까닭. 재는 꼴이거나 묶지 않는 접촉이면 비었다
+std::string unruled(const std::string& t) {
+    auto has = [&](const char* w) { return t.find(w) != std::string::npos; };
+    if (starts(t, "2D_")) return {};
+    if (starts(t, "SPOTWELD")) return "보 용접의 절점을 면에 묶는 꼴이다(Vol_I 11-125)";
+    if (has("_TIED_WELD")) return "용접 온도에 이른 뒤에 닿은 절점을 묶는 꼴이다(Vol_I 11-49)";
+    if (!has("_TIED") && !has("TIEBREAK")) return {};
+    if (has("_MORTAR")) return "MORTAR 는 묶는 거리를 요소의 두께나 PENMAX 로 따로 정한다(Vol_I 11-133)";
+    if (has("SINGLE_SURFACE") || has("GENERAL")) return "한 면 안에서 가까운 곳끼리 묶는 꼴이라 짝이 되는 면이 적혀 있지 않다(Vol_I 11-9)";
+    return {};
+}
+
+struct Side { std::vector<Facet> faces; std::vector<int> nodes; bool whole = false; std::vector<std::array<int, 4>> stray; };   // stray 는 요소의 면이 아닌 세그먼트
 
 // 묶음의 주 면 하나와 그 둘레를 빨리 찾는 격자
-struct Plate { std::vector<int> ring; std::vector<Vec3> x; Vec3 n{{0, 0, 0}}, c{{0, 0, 0}}; double diagonal = 0, thick = 0; };
+struct Plate { std::vector<int> ring; std::vector<Vec3> x; Vec3 n{{0, 0, 0}}, c{{0, 0, 0}}; double diagonal = 0, thick = 0, area = 0, depth = 0; };   // depth 는 면 뒤 솔리드의 두께(glue 일 때만)
 struct Grid {
     double h = 1;
     std::unordered_map<uint64_t, std::vector<uint32_t>> cells;
@@ -155,16 +170,16 @@ struct Contacts {
                 const Set* g = d.set(Set::Kind::Segment, id, bad);
                 if (!g) return s;
                 std::set<Facet> once;
-                size_t missing = 0;
                 const auto hits = facesOfSegments(m, {&g->segments});
-                for (const FaceHit& h : hits[0]) {
-                    if (h.elem < 0) { ++missing; continue; }
+                for (size_t k = 0; k < hits[0].size(); ++k) {
+                    const FaceHit& h = hits[0][k];
+                    if (h.elem < 0) { s.stray.push_back(g->segments[k]); continue; }
                     const auto i = static_cast<uint32_t>(h.elem);
                     const bool shell = m.elems[i].family == Family::Shell;
                     const Facet f{i, shell && !form.oneSided ? -1 : h.face};                               // 자동 접촉은 셸의 양쪽을 본다(66841)
                     if (once.insert(f).second) s.faces.push_back(f);
                 }
-                if (missing) d.lost(block, name + " — 옮긴 요소의 면이 아닌 세그먼트는 뺐다", missing);
+                if (!s.stray.empty()) d.lost(block, name + " — 옮긴 요소의 면이 아닌 세그먼트는 뺐다", s.stray.size());
                 break;
             }
             case 1: {
@@ -244,10 +259,16 @@ struct Contacts {
         size_t stiff = 0, solids = 0;                        // 강체라 뺀 주 면 · 솔리드의 주 면
         double sa = 0, sb = 0, fa = 1;                       // 카드 3 의 SAST · SBST · SFSAT
         double mean = 0, top = 0;                            // 주 면 상자의 평균 · 가장 큰 크기
+        bool glue = false, bare = false;                     // Form 의 것 — 켜지면 접촉 두께의 절반씩에 0.01 √(2 × 면적)을 더한 거리다
+        double brick = 0;
         Grid grid;
-        double reach(const Plate& p, double tn) const { return sa < 0 || sb < 0 ? 0.6 * (std::fabs(sa) + std::fabs(sb)) : std::max(0.6 * (tn + p.thick), 0.05 * p.diagonal); }
+        double reach(const Plate& p, double tn) const { return glue ? 0.5 * (tn + p.thick) + 0.01 * std::sqrt(2 * p.area) : sa < 0 || sb < 0 ? 0.6 * (std::fabs(sa) + std::fabs(sb)) : std::max(0.6 * (tn + p.thick), 0.05 * p.diagonal); }
     };
-    double nodeThick(const Ruler& r, int n) const { if (r.sa > 0) return r.sa; const auto s = shellAt.find(n); return s == shellAt.end() ? 0 : r.fa * s->second; }
+    double nodeThick(const Ruler& r, int n) const {
+        const auto s = shellAt.find(n);
+        if (r.glue) return s == shellAt.end() ? r.brick : r.bare ? 0 : r.sa > 0 ? r.sa : r.fa * s->second;       // SAST 는 셸 · 보의 칸이다
+        return r.sa > 0 ? r.sa : s == shellAt.end() ? 0 : r.fa * s->second;
+    }
 
     Ruler ruler(const Form& f, const Side& a, const Side& b, const Row& three) {
         Ruler r;
@@ -256,6 +277,9 @@ struct Contacts {
         r.sa = three(2);
         r.sb = three(3);
         r.fa = three(4) == 0 ? 1 : three(4);
+        r.glue = f.glue;
+        r.bare = f.bare;
+        r.brick = f.brick;
         const double fb = three(5) == 0 ? 1 : three(5);
         for (Facet q : b.faces) {
             Plate p;
@@ -266,7 +290,10 @@ struct Contacts {
             p.c = centre(p.ring);
             const Vec3 u = minus(p.x[2], p.x[0]), v = minus(p.x.back(), p.x[1]);
             p.diagonal = p.x.size() > 3 ? std::min(norm(u), norm(v)) : std::min({norm(u), norm(v), norm(minus(p.x[1], p.x[0]))});
-            p.thick = r.sb > 0 ? r.sb : fb * thicknessOf(q.elem, 0.5 * norm(cross(u, v)));
+            p.area = 0.5 * norm(cross(u, v));
+            p.thick = r.sb > 0 ? r.sb : fb * thicknessOf(q.elem, p.area);
+            if (f.glue && m.elems[q.elem].family != Family::Shell) { p.depth = thicknessOf(q.elem, p.area); p.thick = f.brick; }
+            else if (f.bare) p.thick = 0;
             r.solids += m.elems[q.elem].family != Family::Shell;
             nodesOn(q, r.master);
             r.plates.push_back(std::move(p));
@@ -307,7 +334,7 @@ struct Contacts {
             }
             if (!inside) continue;
             best = std::fabs(h);
-            in = best <= r.reach(p, nodeThick(r, n));
+            in = best <= r.reach(p, nodeThick(r, n)) || (r.glue && h < 0 && best <= p.depth);                    // 솔리드에 파고든 절점은 닿은 것이다
         }
         return in ? best : -1;
     }
@@ -471,21 +498,49 @@ struct Contacts {
         return blockAt;
     }
 
-    // 묶는 접촉 가운데 파트 pids 에 닿는데 묶일 절점이 하나도 없는 것(처음부터 켜져 있는 것만 — 나중에 켜지면 그때의 자리를 모른다)
+    // 두 면 사이 가장 가까운 거리와 그 자리의 묶임 거리(가장 가까운 면의 것. 같은 거리면 큰 쪽) — t 에 적힌 것보다 가까우면 바꾼다
+    void nearest(const Side& a, const Ruler& r, double thick, ApartTie& t) const {
+        auto solid = [](const std::vector<Vec3>& x) { rebind::Face q; for (const Vec3& v : x) q.p[static_cast<size_t>(q.n++)] = Vector3D(v[0], v[1], v[2]); return q; };
+        std::vector<rebind::Face> mine;
+        for (const Facet& q : a.faces) { std::vector<Vec3> x; for (const int n : ringOf(q)) x.push_back(at(*m.node(n))); mine.push_back(solid(x)); }
+        for (const int n : a.nodes) mine.push_back(solid({at(*m.node(n))}));
+        const rebind::FaceTree tree(std::move(mine));
+        for (const Plate& p : r.plates) {
+            const double slack = 1e-9 * p.diagonal, g = tree.distance(solid(p.x), t.gap + slack);
+            if (g >= t.gap + slack) continue;
+            if (g < t.gap - slack || r.reach(p, thick) > t.reach) { t.reach = r.reach(p, thick); t.smp = 0.9 * (thick + p.thick); }
+            t.gap = std::min(t.gap, g);
+        }
+    }
+
+    // 묶는 접촉 가운데 파트 pids 에 닿는데 그 파트를 묶을 절점이 하나도 없는 것(처음부터 켜져 있는 것만 — 나중에 켜지면 그때의 자리를 모른다)
     std::vector<ApartTie> apart(const std::set<int>& pids) {
         std::vector<ApartTie> out;
         const auto blockAt = prepare();
         if (blockAt.empty()) return out;
         std::unordered_set<int> own;
         for (const int p : pids) if (const auto it = elemsOf.find(p); it != elemsOf.end()) for (const uint32_t i : it->second) own.insert(m.nodesOf(m.elems[i]), m.nodesOf(m.elems[i]) + m.elems[i].n);
+        auto ours = [&](const std::array<int, 4>& g) { return std::any_of(g.begin(), g.end(), [&](int n) { return own.count(n) > 0; }); };
         auto touches = [&](const Side& s) {
-            return std::any_of(s.faces.begin(), s.faces.end(), [&](const Facet& q) { return pids.count(m.elems[q.elem].pid) > 0; }) || std::any_of(s.nodes.begin(), s.nodes.end(), [&](int n) { return own.count(n) > 0; });
+            return s.whole || std::any_of(s.faces.begin(), s.faces.end(), [&](const Facet& q) { return pids.count(m.elems[q.elem].pid) > 0; }) || std::any_of(s.nodes.begin(), s.nodes.end(), [&](int n) { return own.count(n) > 0; }) || std::any_of(s.stray.begin(), s.stray.end(), ours);
         };
-        auto solid = [](const std::vector<Vec3>& x) { rebind::Face q; for (const Vec3& v : x) q.p[static_cast<size_t>(q.n++)] = Vector3D(v[0], v[1], v[2]); return q; };
+        auto any = [](const Side& s) { return !s.faces.empty() || !s.nodes.empty() || !s.stray.empty(); };
+        auto split = [&](const Side& s) {                    // pids 의 것 · 나머지
+            std::pair<Side, Side> r;
+            for (const Facet& q : s.faces) (pids.count(m.elems[q.elem].pid) ? r.first : r.second).faces.push_back(q);
+            for (const int n : s.nodes) (own.count(n) ? r.first : r.second).nodes.push_back(n);
+            for (const auto& g : s.stray) (ours(g) ? r.first : r.second).stray.push_back(g);
+            return r;
+        };
+        // 요소의 면이 아닌 세그먼트(육면체의 면을 세모 둘로 적은 것)도 솔버는 면으로 본다 — 그 자리는 두께를 몰라 재지 못한다
+        auto unread = [](const Side& s, const char* name) { return s.stray.empty() ? std::string() : std::string(name) + " 의 세그먼트 " + str(static_cast<long long>(s.stray.size())) + " 개가 요소의 면이 아니다(면의 절점을 다 적지 않은 것 · 덱에 없는 절점)"; };
         for (const ContactDef& c : ct_parseContacts(m.deck.lines)) {
             Form f = formOf(c.type);
-            if (f.kind == Kind::Other && starts(c.type, "TIED_")) f.kind = Kind::Tie;                      // 옮기지 않는 꼴(_FAILURE · SHELL_EDGE_TO_SOLID)도 묶는 규칙은 같다
-            if ((f.kind != Kind::Tie && f.kind != Kind::Break) || c.cardLine[2] < 0) continue;
+            const std::string blind = unruled(c.type);
+            const bool self = !blind.empty() && (c.type.find("SINGLE_SURFACE") != std::string::npos || c.type.find("GENERAL") != std::string::npos);
+            if (self) f.kind = Kind::Self;
+            else if (!blind.empty() || (f.kind == Kind::Other && starts(c.type, "TIED_"))) f.kind = Kind::Tie;   // 옮기지 않는 꼴(_FAILURE · SHELL_EDGE_TO_SOLID)도 묶는 규칙은 같다
+            if ((f.kind != Kind::Tie && f.kind != Kind::Break && !self) || c.cardLine[2] < 0) continue;
             ApartTie t;
             t.block = blockAt.at(static_cast<size_t>(c.startLine));
             t.id = c.idCid;
@@ -494,32 +549,53 @@ struct Contacts {
             auto row = [&](int line) { return Row{cardcut::cut(m.deck.lines[static_cast<size_t>(line)], width).f, &odd}; };
             const Row one = row(c.cardLine[0]), two = row(c.cardLine[1]), three = row(c.cardLine[2]);
             if (two(6) != 0) continue;
-            const Side a = side(one, 0, f, t.block, badA), b = side(one, 1, f, t.block, badB);
-            if (a.whole || b.whole || (!touches(a) && !touches(b))) continue;
-            t.why = !badA.empty() ? badA : !badB.empty() ? badB : odd;
+            if (f.kind == Kind::Break && starts(c.type, "AUTOMATIC_")) {
+                const Row four = c.card4Lines.empty() ? Row() : row(c.card4Lines[0]);
+                t.glue = f.glue = true;
+                t.both = !starts(c.type, "AUTOMATIC_ONE_WAY_");                                              // 두 방향 접촉은 어느 쪽을 SURFA 로 적어도 같다(Vol_I 11-8)
+                t.option = four.id(0);
+                f.bare = std::abs(t.option) == 2 && four(3) == 1;
+                f.brick = c.optLines.size() > 1 ? std::max(0.0, row(c.optLines[1])(6)) : 0;
+            }
+            Side a = side(one, 0, f, t.block, badA), b = self ? Side() : side(one, 1, f, t.block, badB);
+            if (!touches(a) && !touches(b)) continue;
+            if (!blind.empty()) { t.why = blind; out.push_back(t); continue; }
+            for (Side* s : {&a, &b}) if (s->whole) for (const auto& p : elemsOf) { const auto& q = skin(p.first); s->faces.insert(s->faces.end(), q.begin(), q.end()); }   // 종류 5 — 모든 파트의 바깥면
+            t.why = !badA.empty() ? (a.stray.empty() ? badA : unread(a, "SURFA")) : !badB.empty() ? (b.stray.empty() ? badB : unread(b, "SURFB")) : odd;
             if (!t.why.empty()) { out.push_back(t); continue; }
-            const Ruler r = ruler(f, a, b, three);
-            double thick = 0;
-            bool held = false;
-            for (auto n = r.asked.begin(); n != r.asked.end() && !held; ++n) {
-                if (r.master.count(*n)) continue;
-                ++t.asked;
-                thick = std::max(thick, nodeThick(r, *n));
-                held = drop(r, *n) >= 0;
-            }
-            if (held || !t.asked || r.plates.empty()) continue;
-            std::vector<rebind::Face> mine;
-            for (const Facet& q : a.faces) { std::vector<Vec3> x; for (const int n : ringOf(q)) x.push_back(at(*m.node(n))); mine.push_back(solid(x)); }
-            for (const int n : a.nodes) mine.push_back(solid({at(*m.node(n))}));
-            const rebind::FaceTree tree(std::move(mine));
+            // pids 와 나머지 사이만 본다 — 세트의 다른 파트가 묶여 있으면 이 파트가 떨어진 것이 가려진다. pids 끼리만 묶는 접촉이면 그대로 잰다
+            const std::pair<Side, Side> sa = split(a), sb = split(b);
+            std::vector<std::pair<const Side*, const Side*>> pairs;
+            if (any(sa.first) && any(sb.second)) pairs.push_back({&sa.first, &sb.second});
+            if (any(sa.second) && any(sb.first)) pairs.push_back({&sa.second, &sb.first});
+            if (pairs.empty()) pairs.push_back({&a, &b});
+            const size_t forward = pairs.size();
+            Row back = three;                                // 거꾸로 보는 쪽 — SURFA 와 SURFB 의 두께 칸도 바꾼다
+            back.f.resize(8);
+            std::swap(back.f[2], back.f[3]);
+            std::swap(back.f[4], back.f[5]);
+            if (t.both) for (size_t k = 0; k < forward; ++k) pairs.push_back({pairs[k].second, pairs[k].first});
+            t.others = (any(sa.first) && any(sa.second)) || (any(sb.first) && any(sb.second));
             t.gap = std::numeric_limits<double>::infinity();
-            for (const Plate& p : r.plates) {                                                              // 묶임 거리는 가장 가까운 면의 것(같은 거리면 큰 쪽)
-                const double slack = 1e-9 * p.diagonal, g = tree.distance(solid(p.x), t.gap + slack);
-                if (g >= t.gap + slack) continue;
-                t.reach = g < t.gap - slack ? r.reach(p, thick) : std::max(t.reach, r.reach(p, thick));
-                t.gap = std::min(t.gap, g);
+            std::vector<Ruler> rulers;
+            std::vector<double> thick(pairs.size(), 0);
+            bool held = false;
+            for (size_t k = 0; k < pairs.size() && !held; ++k) {
+                rulers.push_back(ruler(f, *pairs[k].first, *pairs[k].second, k < forward ? three : back));
+                const Ruler& r = rulers.back();
+                for (auto n = r.asked.begin(); n != r.asked.end() && !held; ++n) {
+                    if (r.master.count(*n)) continue;
+                    ++t.asked;
+                    thick[k] = std::max(thick[k], nodeThick(r, *n));
+                    held = drop(r, *n) >= 0;
+                }
             }
-            out.push_back(t);
+            if (held) continue;
+            for (size_t k = 0; k < forward && t.why.empty(); ++k) t.why = !pairs[k].first->stray.empty() ? unread(*pairs[k].first, "SURFA") : unread(*pairs[k].second, "SURFB");
+            if (!t.why.empty()) { out.push_back(t); continue; }
+            if (!t.asked) continue;
+            for (size_t k = 0; k < pairs.size(); ++k) nearest(*pairs[k].first, rulers[k], thick[k], t);
+            if (std::isfinite(t.gap)) out.push_back(t);
         }
         return out;
     }

@@ -74,7 +74,8 @@ private:
     };
     struct Card { size_t line = 0; std::vector<size_t> all; };       // 한 벌 — 첫 자료 줄 · 딸린 줄까지(ID 줄 · 둘째 카드)
     using SetKey = std::pair<Set::Kind, int>;
-    struct Body { int lead = 0, set = 0; std::vector<int> nodes; };  // 강체 — 이끄는 PID(파트 · CNRB) · 그 절점 모두의 세트(0 = 아직) · 절점(오름차순)
+    enum class Weld : uint8_t { No, Holds, Pulls, Shears };          // 점용접이 아니다 · 끊어지지 않는 점용접 · 당김(SN)으로만 끊어지는 것 · 전단(SS)으로도 끊어지는 것
+    struct Body { int lead = 0, set = 0; std::vector<int> nodes; Weld weld = Weld::No; };  // 강체 — 이끄는 PID(파트 · CNRB. 점용접은 0) · 그 절점 모두의 세트(0 = 아직) · 절점(오름차순)
     const Model& m_;
     std::vector<Out> out_;
     std::vector<std::string> own_;         // 폭 · 쉼표를 고쳐 적은 덱(plainCards) — 비었으면 덱 그대로다. 줄 자리는 같다
@@ -193,6 +194,7 @@ private:
     void sectionNotes(size_t b, Ledger& led);
     void layerAngles(size_t b, Ledger& led);
     void spin(size_t b, size_t line, Ledger& led);
+    void spinsTogether(Ledger& led);
     void spotWelds(Ledger& led);
     void beamSection(size_t b, size_t card1, size_t card2, Ledger& led);
     void weldSection(size_t b, size_t card1, size_t card2, Ledger& led);
@@ -255,9 +257,13 @@ private:
     void rigidBodies();
     void rigidSets(Ledger& led);
     const Set* modelSet(Set::Kind kind, int sid) const;
+    const std::vector<int>* nodesOf(int sid) const;    // 절점 세트의 절점(오름차순) — 정하지 못했으면 nullptr
     bool resolveNodes(const std::vector<size_t>& blocks, std::vector<int>& ids, std::string& why, Ledger& led) const;
+    static std::string nameOf(const Body& body);
     int wholeBody(Body& body);
-    void holdNodes(const std::vector<int>& nodes, const std::string& title, const std::vector<std::string>& cells, int fw, std::set<std::string>& done);
+    std::set<std::pair<Cls, std::string>> holdNodes(const std::vector<int>& nodes, const std::string& title, const std::vector<std::string>& cells, int fw, std::set<std::string>& done);
+    void initialSpeeds(Ledger& led);
+    void wallNodes(Ledger& led);
 };
 
 }  // namespace rad

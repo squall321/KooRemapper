@@ -71,8 +71,13 @@ bool lines(const std::vector<std::string>& L, const cardcut::Block& b, int deckF
         }
     } else if (kw == "*DAMPING_RELATIVE") {   // CDAMP FREQ PIDRB PSID
         for (size_t k = title; k < n; ++k) cell(k, 2);
-    } else if (kw == "*CONTACT_ENTITY") {
-        cell(title, 0);
+    } else if (partContact(kw)) {
+        const size_t k = title + (cards::has(kw, "_ID") ? 1 : 0);                              // _GUIDED_CABLE_ID 의 번호 줄
+        auto part = [&](size_t type) { return deckscan::fieldInt(row(k, w10), type) == 1; };   // SURFATYP 1 이면 SURFA 가 파트다
+        if (starts(kw, "*CONTACT_SPG")) { for (size_t q = 0; q < 8; ++q) cell(k, q); }         // PID1 ~ PID8(Vol_I 11-183)
+        else if (starts(kw, "*CONTACT_GEBOD")) { if (part(2)) cell(k, 1); }                    // DID SURFA SURFATYP(11-172)
+        else if (starts(kw, "*CONTACT_ENTITY")) { cell(k, 0); if (part(3)) cell(k, 2); }       // PID GEOTYP SURFA SURFATYP(11-157)
+        else cell(k, 1);                                                                       // NSID PID(11-175)
     } else if (kw == "*MAT_NONLOCAL") {   // IDNL · PID
         cell(title, 1);
     } else if (starts(kw, "*PART_DUPLICATE")) {   // PTYPE · TYPEID
@@ -99,6 +104,10 @@ bool noPartCell(const std::string& kw) {
         "*BOUNDARY_TEMPERATURE_NODE", "*BOUNDARY_TEMPERATURE_SET", "*BOUNDARY_TEMPERATURE_PERIODIC_SET", "*BOUNDARY_TEMPERATURE_RSW", "*BOUNDARY_THERMAL_BULKFLOW",
         "*BOUNDARY_USA_SURFACE"};
     return kw == "*LOAD_BLAST" || std::any_of(std::begin(kFree), std::end(kFree), [&](const char* p) { return starts(kw, p); });
+}
+
+bool partContact(const std::string& kw) {
+    return starts(kw, "*CONTACT_ENTITY") || starts(kw, "*CONTACT_GEBOD") || starts(kw, "*CONTACT_SPG") || (starts(kw, "*CONTACT_GUIDED_CABLE") && !cards::has(kw, "_SET"));
 }
 
 size_t generalPartCells(const std::string& setKeyword, const std::string& option) {

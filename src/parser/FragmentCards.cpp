@@ -735,6 +735,9 @@ bool Fragment::place(const Placement& p, int deckFw, std::vector<std::string>& o
         std::vector<Work> work;                                         // 여는 묶음(P · V · T)이 닫힐 때까지 들고 있는 줄
         std::vector<const Row*> held;
         std::vector<std::pair<size_t, size_t>> open;                    // 묶음의 (줄 · 칸)
+        double excl = 0;                                                // 파손 기준의 EXCL(첫 카드 둘째 칸) — 이 수와 같은 칸의 기준은 쓰지 않는다
+        if (p.convert && b.kw.rfind("*MAT_ADD_EROSION", 0) == 0)
+            for (const Row& row : b.rows) if (!row.schema->text && row.line != kBlank) { std::vector<std::string> f; split(lines_[row.line], *row.schema, b.fw, f); realOf(f[1], excl); break; }
         for (const Row& row : b.rows) {
             const std::string raw = row.line == kBlank ? std::string() : lines_[row.line];
             if (row.schema->text) { out.push_back(raw); continue; }
@@ -767,6 +770,10 @@ bool Fragment::place(const Placement& p, int deckFw, std::vector<std::string>& o
                     if (v == 0 || std::fabs(v) >= 1e18 || factor(c.dim) == 1.0) continue;      // 1e20 은 「끝까지」 다
                     const std::string was = s;
                     s = fitReal(v * factor(c.dim), widthOf(c.w, fw), 10);
+                    if (double to = 0; excl != 0 && realOf(s, to) && static_cast<float>(to) == static_cast<float>(excl)) {
+                        why = rowAt + "단위를 바꾼 값(" + was + " → " + s + ")이 EXCL 과 같아진다 — 솔버는 EXCL 과 같은 기준을 쓰지 않는다(Vol_II 2-81). 앱에서 EXCL 을 다른 수로 적거나 덱과 같은 단위로 내보낸다";
+                        return false;
+                    }
                     if (s.empty()) { why = rowAt + "단위를 바꾼 값(" + was + " → " + std::to_string(v * factor(c.dim)) + ")이 " + std::to_string(widthOf(c.w, fw)) + " 칸에 들어가지 않는다 — LONG=Y 덱으로 주거나 앱에서 덱과 같은 단위로 내보낸다"; return false; }
                     work[wi].dirty = true;
                     continue;
