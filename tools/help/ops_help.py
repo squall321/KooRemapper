@@ -167,7 +167,8 @@ variable_density:
           "--ref flat.k 를 주면 기준 메시 크기에 맞춰 스케일한다. 곡선형은 type: curved + centerline_points",
           "reference.flat_mesh 의 상대 경로는 그 YAML 의 폴더 기준이다(2026-12-23 · 사용자 결정 — 전엔 작업 폴더에서 찾았다). --ref 는 작업 폴더 기준",
           "★centerline_points 는 목록만(2026-12-19 · 검토 D7) — 이름 붙은 칸(start: [0, 0])은 rc 1 「centerline_points 는 목록만 받는다 —",
-          "  이름 붙은 칸 '<이름>'」(전엔 이름의 사전 차례로 점을 이어 p10 이 p2 앞이었다)"])
+          "  이름 붙은 칸 '<이름>'」(전엔 이름의 사전 차례로 점을 이어 p10 이 p2 앞이었다)",
+          "reference · variable_density · cross_section · options 는 두 겹까지 흐름 꼴(cross_section: {width: 3, thickness: 1.5})로 적어도 줄 꼴과 같다(2026-12-26 — 전엔 말없이 버렸다 · rc 0)"])
 op("battery", "메시 생성", "배터리 셀(적층·권취) 모델 + 스웰링 덱(준정적 과도해석) 생성", "배터리 셀 pouch swelling 스웰링",
    "KooRemapper battery <config.yaml>",
    needs=["examples/battery/swell/stacked/stacked_swell.yaml"],
@@ -262,7 +263,8 @@ op("battery", "메시 생성", "배터리 셀(적층·권취) 모델 + 스웰링
           "  끝에 모아 적는다(2026-11-07 전엔 실패를 버리고 rc 0)",
           "★batch 목록(2026-12-19 · 검토 결정 Q6) — tiers · phases · model_types · phase_modes 의 블록 꼴(값 없는 키 아래 「- a」 줄)을 흐름 꼴",
           "  [a, b] 과 똑같이 읽는다(같은 덱). 빈 칸([0, , 1] · 값 없는 대시 줄) · 값도 항목도 없는 키는 rc 1 · 끝 쉼표 [0, 1, ] 는 칸이 아니다",
-          "  (전엔 tiers · phases 블록 rc 1 · model_types · phase_modes 블록은 말없이 버려 한 판 rc 0 · 빈 칸은 건너뛰었다)"])
+          "  (전엔 tiers · phases 블록 rc 1 · model_types · phase_modes 블록은 말없이 버려 한 판 rc 0 · 빈 칸은 건너뛰었다)",
+          "구역(geometry · materials · contact …)은 두 겹까지 흐름 꼴(materials: {al_cc: {E: 50000}})로 적어도 줄 꼴과 같다(2026-12-26 — 전엔 말없이 버렸다 · rc 0)"])
 op("cclip", "메시 생성", "육면체 파트를 힘-변위로 보정한 C형 스프링 클립(눌린 상태 초기응력)으로 치환", "클립 spring 스프링 접점",
    "KooRemapper cclip <config.yaml>",
    files={"board.yaml": """output: clip_board.k
@@ -898,7 +900,8 @@ quality:
           "  셈만 해, 원본 카드를 옮겨 붙일 때 더할 것을 [WARN] 목록으로 말한다 — 「tetremesh localimprove: 나눔 절점 N 개는 산출이 메시만이라 원본 덱의 세트 ·",
           "  절점 줄에 넣지 않았다 — 원본 카드를 옮겨 붙일 때 부모 절점 규칙(모서리 두 끝)으로 더할 것(사용자 결정 A3-2)」 + 「  · 목록 절점 세트 SID S — 새 절점 K 개」",
           "  · 「  · *INITIAL_VELOCITY_NODE — 줄 A 개(두 끝 값의 가운데)」 · 「  · *BOUNDARY_SPC_NODE — 줄 B 개(두 끝이 함께 막은 자유도)」 · 하중 세트 경고.",
-          "  산출은 그대로 메시만. 전엔 나눔 절점에 말이 없었다(rc 0)"])
+          "  산출은 그대로 메시만. 전엔 나눔 절점에 말이 없었다(rc 0)",
+          "구역(selection · quality · iterate · patch · improve · tetgen)은 흐름 꼴(quality: {min_jacobian: 0.3})로 적어도 줄 꼴과 같다(2026-12-26 — 전엔 말없이 버렸다 · rc 0)"])
 op("meshfix", "표면·재메시", "TET4 파트를 Gmsh 로 전체 재메시 (gmsh 실행 파일 필요)", "gmsh 재메시",
    "KooRemapper meshfix <config.yaml>",
    files={"meshfix.yaml": """model: demo_flat_tet.k
@@ -936,7 +939,9 @@ warn_min_jac: 0.15
           "  셸 카드의 같은 번호는 다른 요소 · preview: true 도 같다 · 요소 죽임 *DEFINE_ELEMENT_DEATH_SOLID(맨 · _TITLE 의 칸 1)도 센다",
           "  (2026-12-11 · 사용자 결정 K5 — _SET 은 세트 번호)",
           "★새 형상 경고(2026-12-19 · 사용자 결정 A4) — 다시 짠 파트의 새 절점은 세트 · 절점 줄에 넣지 않고, 그 파트의 절점이 목록 세트 · IV ·",
-          "  SPC 줄에 있었으면 [WARN] 「meshfix: 새 형상의 새 절점 N 개는 …」(N 은 재결속으로 옛 절점의 세트 · 줄을 받은 같은 자리 새 절점을 뺀 수)"])
+          "  SPC 줄에 있었으면 [WARN] 「meshfix: 새 형상의 새 절점 N 개는 …」(N 은 재결속으로 옛 절점의 세트 · 줄을 받은 같은 자리 새 절점을 뺀 수)",
+          "구역(gmsh · adaptive · boundary · quality)은 흐름 꼴(gmsh: {algorithm: frontal3d})로 적어도 줄 꼴과 같다. adaptive: {…} 는 켠 것이다",
+          "  (2026-12-26 — 전엔 말없이 버렸고 adaptive: {…} 를 꺼짐으로 읽었다 · rc 0)"])
 op("cnrb2solid", "표면·재메시", "CNRB(절점 강체) 볼트를 HEX8 솔리드 원통 + tied 접촉으로 변환", "볼트 bolt cnrb 원통",
    "KooRemapper cnrb2solid <config.yaml>",
    needs=["examples/cnrb2solid/bolt_simple.k"],
@@ -1224,6 +1229,7 @@ operations:
           "  인클루드 「f」 안에 정의돼 있다 …」, 어디에서도 못 찾으면(못 찾은 · *INCLUDE_TRANSFORM · 폭이 다른 인클루드) rc 1 「warpage: 대상 요소가 정의되지",
           "  않은 절점 N 개를 가리킨다(…) — <까닭> — 옮길 자리를 짐작하지 않는다」, 주 덱과 인클루드에 겹치면 rc 1 「… 둘 다 정의돼 있다(겹친 M 개)」 ·",
           "  출력 없음(전엔 원점으로 읽거나 건너뛰어 rc 0 무변경 · 찢긴 파트) · flatten_includes: true 로 펼치면 지나간다",
+          "data_bbox 는 흐름 꼴({x_min: -2.0, x_max: 8.0, y_min: -2.0, y_max: 8.0})로 적어도 줄 꼴과 같다(2026-12-26 — 전엔 말없이 버렸다 · rc 0)",
           STRESS_ONE_RUN])
 op("bend", "변형·초기응력", "처짐 함수 w(x1,x2) 로 파트를 굽히고 초기응력 계산", "굽힘 bending 곡률 formula",
    "KooRemapper bend <config.yaml>",
@@ -1796,7 +1802,8 @@ dt_plot: 0.005
 """}),
    cmds=[BOX_CMD, "KooRemapper database db.yaml"], outputs=["box_drop_db.k"],
    notes=["덱에 이미 있는 *DATABASE_* 카드는 다시 넣지 않는다([SKIP]) — 그 카드의 간격 · 칸도 고치지 않는다. 인클루드에 든 카드와 assemble 의 앞 단계가 넣은 카드도 있는 카드다",
-          "  (2026-12-26 — 전엔 주 덱만 보아 같은 카드를 한 벌 더 넣었다 · rc 0)"])
+          "  (2026-12-26 — 전엔 주 덱만 보아 같은 카드를 한 벌 더 넣었다 · rc 0)",
+          "ascii · binary · extent 는 흐름 꼴(binary: {d3plot: 1.0e-5})로 적어도 줄 꼴과 같다(2026-12-26 — 전엔 말없이 버렸다 · rc 0)"])
 op("hfdamp", "하중·경계·접촉", "작은 요소 고주파 진동 억제 *DAMPING_FREQUENCY_RANGE_DEFORM", "감쇠 damping 고주파",
    "KooRemapper hfdamp <config.yaml>",
    files=boxed({"hf.yaml": """model: box.k
@@ -1897,7 +1904,8 @@ ale_parts:
           "★pfac 는 *CONSTRAINED_LAGRANGE_IN_SOLID 카드 2 의 셋째 칸(PFAC)에 적는다(2026-12-23 — 전엔 여덟째 칸 DAMP 에 적어, pfac 를 안 줘도 DAMP 0.1 이었다 · rc 0)",
           "사용자 재질 파일의 *EOS_…_TITLE 은 제목 줄을 그대로 두고 Card 1 의 EOSID 칸을 새 번호로 쓴다(2026-11-23 — 전엔 제목 줄에 썼다)",
           "*PART · *SECTION_SOLID 는 한 블록에 쌓인 것까지 · 그 키워드의 칸 폭으로 읽는다(2026-12-22). 섹션을 다른 파트가 같이 쓰면 사본을 만든다 —",
-          "  전엔 블록의 첫 파트만 보아 쌓인 이웃 파트의 섹션까지 ALE 로 바꿨다(rc 0). 같이 쓰는 파트는 옵션 꼴(*PART_CONTACT …) · 인클루드까지 센다(2026-12-26)"])
+          "  전엔 블록의 첫 파트만 보아 쌓인 이웃 파트의 섹션까지 ALE 로 바꿨다(rc 0). 같이 쓰는 파트는 옵션 꼴(*PART_CONTACT …) · 인클루드까지 센다(2026-12-26)",
+          "detonation 은 흐름 꼴({pid: 5, x: 100.0, y: 50.0, z: 0.0})로 적어도 줄 꼴과 같다(2026-12-26 — 전엔 말없이 버렸다 · rc 0)"])
 op("optimize", "솔버 설정", "재질별(현재 rubber) 전역 컨트롤 카드 최적화", "고무 rubber 최적화",
    "KooRemapper optimize <config.yaml>",
    files=boxed({"opt.yaml": """model: box.k

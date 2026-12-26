@@ -501,6 +501,11 @@ PyYAML(플랫폼 argbuild · pyKooCAE — 기본 폭 80)은 긴 값을 여러 �
 - **맨 위 구역의 흐름 꼴(2026-12-26).** `material: {E: 1000.0, nu: 0.2}` · squeeze 의 `relax: {level: 2}` · map 의 `prestress: {output: pre.dynain}` 을 키마다 한 줄로 적은
   꼴과 같게 읽습니다. 모르는 키의 경고와 못 읽는 수의 종료 코드 1 도 같습니다. 이 전 판의 squeeze · `assemble` · 단독 op 은 흐름 꼴의 `material` 을 말없이 버리고 덱의 재질로 초기
   응력을 셌고, squeeze 는 이완 카드를, map 은 초기 응력을 내지 않았습니다(모두 종료 코드 0). 회귀 `test_yaml_flow_sections.py`.
+- **흐름 꼴을 받는 다른 구역(2026-12-26).** meshfix 의 `gmsh` · `adaptive` · `boundary` · `quality`, tetremesh 의 `selection` · `quality` · `iterate` · `patch` · `improve` · `tetgen`,
+  battery 의 `geometry` · `layer_thickness` · `materials` · `pouch` · `wound` · `tabs` · `pcm` · `indenter` · `ground_plate` · `contact` · `swelling` · `batch`, database 의 `ascii` · `binary` ·
+  `extent`, ale 의 `detonation`, warpage 의 `data_bbox`(`assemble` 항목 안에서도), generate-var 의 `reference` · `variable_density` · `cross_section` · `options` 도 줄 꼴과 같습니다. 두 겹
+  (`materials: {al_cc: {E: 50000}}` · `reference:` 아래의 `dimensions: {…}`)도 됩니다. 이 전 판은 그 값을 말없이 버리고 기본값으로 돌았고 `adaptive: {…}` · `iterate: {…}` 는 꺼짐으로
+  읽었습니다(종료 코드 0). 그런 설정은 이제 적은 값대로 돌아 산출이 달라지고, 수로 못 읽는 값이 있으면 줄 꼴처럼 종료 코드 1 입니다.
 - **목록 칸은 한 줄 꼴과 여러 줄 꼴이 같은 뜻입니다(2026-12-23).** 대시는 키보다 들여 써도, 키와 같은 열에 두어도 됩니다(PyYAML 의 기본 꼴). 이 전
   판은 칸마다 읽는 꼴이 달라, 한 줄 꼴만 아는 칸이 여러 줄 목록을 버렸습니다 — `assemble` 의 strip `keywords` 는 「strip 에는 keywords 목록이
   필요하다」 며 멈췄고, 나머지는 **종료 코드 0** 이었습니다. fillet `faces` 는 모든 면을 둥글렸고, matswap `pids` · `mids` 는 번들을 덱 전체에
