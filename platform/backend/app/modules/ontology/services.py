@@ -26,6 +26,7 @@ from sqlalchemy.exc import DBAPIError
 from app.models import (SOURCE_HUB, SOURCE_SELF, ImpactReport, OntoAlias,
                         OntoObject, OntoPreviousKey, OntoRelation)
 from app.reports.datahub import DataHubError, parse_stage
+from app.reports.headline import worst_mpa
 from app.shared.errors import short_error
 
 logger = logging.getLogger("koorm.ontology")
@@ -1562,7 +1563,7 @@ async def compare(db, task_key: str, *, scope=None) -> dict:
     """한 과제의 개정을 **나란히** 놓는다 — 그것이 이 기능의 목적이다.
 
     숫자는 **리포트에 이미 승격된 칸**(`worst_stress`·`worst_g`·`max_severity`·`n_cases`)을
-    그대로 쓴다. 다시 계산하지 않는다 — 같은 값을 두 곳에서 계산하면 반드시 갈린다.
+    그대로 쓴다. 다시 계산하지 않는다 — 같은 값을 두 곳에서 계산하면 반드시 갈린다. 응력만 MPa 로 옮긴다.
 
     ★**판마다 리포트가 여럿일 수 있다.** 그때 하나를 골라 대표로 삼지 않는다 — 어느 것을
     골랐는지가 안 보이면 비교가 거짓이 된다. 최악값은 **그 판의 리포트 전부에서** 모으고,
@@ -1591,7 +1592,7 @@ async def compare(db, task_key: str, *, scope=None) -> dict:
     out = []
     for rev in line:
         reps = [rows[i] for i in rev["reports"] if i in rows]
-        stresses = [r.worst_stress for r in reps if r.worst_stress is not None]
+        stresses = [v for r in reps if (v := worst_mpa(r)) is not None]      # 단위계가 다른 판을 견준다
         gs = [r.worst_g for r in reps if r.worst_g is not None]
         sev = [r.max_severity for r in reps if r.max_severity]
         out.append({

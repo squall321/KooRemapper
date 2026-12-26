@@ -518,7 +518,7 @@ def export() -> dict:
 
 
 def verdicts() -> dict:
-    """compare_reports 가 리포트마다의 파트 값에 서버의 결론을 붙이는지 — 여덟을 넘으면 결론을 묻지 않는다."""
+    """compare_reports 가 리포트마다의 파트 값(MPa)에 서버의 결론을 붙이는지 — 여덟을 넘으면 결론을 묻지 않고, 결론을 못 받으면 까닭을 적는다."""
     import httpx
     server = _load()
     asked = []
@@ -527,9 +527,12 @@ def verdicts() -> dict:
         path = req.url.path
         if path.endswith("/reports/compare"):
             asked.append(req.url.params["ids"])
+            if "gone" in req.url.params["ids"]:
+                return httpx.Response(503, json={"detail": "잠시 뒤에"})
             data = {"unit": "MPa", "base": "a", "parts": [], "others": [{"id": "b", "headline": "최악 응력이 거의 같습니다 — 1 → 1 MPa.", "points": [], "caveats": []}]}
         elif path.endswith("/parts"):
-            data = {"parts": [{"part_id": 1, "part_name": "p", "worst_stress": {"value": 1.0, "case_key": "c"}}]}
+            gpa = "/b/" in path
+            data = {"stress_unit": "GPa" if gpa else "MPa", "parts": [{"part_id": 1, "part_name": "p", "worst_stress": {"value": 0.001 if gpa else 1.0, "case_key": "c"}}]}
         else:
             data = {"kind": "sphere"}
         return httpx.Response(200, json={"success": True, "message": "", "data": data})
@@ -539,7 +542,7 @@ def verdicts() -> dict:
     def call(ids) -> dict:
         r = asyncio.run(server.mcp.call_tool("compare_reports", {"report_ids": ids}))
         return json.loads((r[0] if isinstance(r, tuple) else getattr(r, "content", r))[0].text)
-    return {"two": call(["a", "b"]), "nine": call([f"r{i}" for i in range(9)]), "asked": asked}
+    return {"two": call(["a", "b"]), "nine": call([f"r{i}" for i in range(9)]), "gone": call(["a", "gone"]), "asked": asked}
 
 
 def wrapped() -> dict:

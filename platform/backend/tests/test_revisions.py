@@ -659,6 +659,11 @@ async def test_compare_puts_the_revisions_side_by_side(db, task):
         assert second["max_severity"] == "CRITICAL"
         assert second["d_worst_stress"] == 150, "앞 판 대비 변화를 내야 한다"
         assert first["d_worst_stress"] is None, "첫 판에는 앞이 없다"
+        # 둘째 판의 리포트가 GPa 단위계여도 MPa 로 견준다
+        b.worst_stress, b.summary = 0.95, {"unit_system": {"id": "kg-mm-ms", "detected": True}}
+        await db.commit()
+        again = (await onto.compare(db, task))["revisions"][1]
+        assert (again["worst_stress"], again["d_worst_stress"]) == (pytest.approx(950), pytest.approx(150)), "GPa 값을 그대로 뺐다"
     finally:
         await _drop_user_session(db, u, s)
         await _clean(db, task)

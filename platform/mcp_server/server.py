@@ -200,6 +200,8 @@ DECK_COMPARE_LIMIT_MAX = 200                            # DeckCompare.limit 상�
 SESSION_JOBS_LIST_MAX = 500                             # GET /sessions/{id}/jobs 의 limit 상한
 LIST_OFFSET_MAX = 1_000_000                             # 쪽 넘김 offset 상한 — 백엔드 OFFSET_MAX(app/shared/responses.py)와 같다
 UNIT_STRESS, UNIT_ACCEL, UNIT_LENGTH = "MPa", "G", "mm"   # SmartTwin ton-mm-s 관례
+OWN_STRESS = "단위 stress_unit"                              # 리포트 하나의 값은 그 리포트의 단위계 그대로다(견주는 도구만 MPa 로 옮긴다)
+TO_MPA = {"Pa": 1e-6, "GPa": 1e3}
 
 
 def _one_of(values) -> str:
@@ -4244,7 +4246,7 @@ async def report_hotspots(
 ) -> ReportHotspotsOut:
     """핫스팟 군집(deep · sphere)을 돌려준다 — 파트 × 판정 기준마다 응력이 높은 요소가 모인 곳, sphere 는 각도별 군집과 포락까지.
 
-    군집마다 중심 좌표(mm) · 둘러싼 반경 · 요소 수 · 최대 응력(MPa) · 피크 시각이 온다(deep 은 부피 · 평균 응력 · 피크 요소 ID 까지).
+    군집마다 중심 좌표 · 둘러싼 반경 · 요소 수 · 최대 응력 · 피크 시각이 덱의 단위로 온다(deep 은 부피 · 평균 응력 · 피크 요소 ID 까지).
     「어디가 뜨거운가」 를 볼 때 쓴다. sphere(전각도 낙하)는 각도 런마다 실린 군집을 각도와 함께 내고, envelope 에 파트 × 기준마다 전
     각도에서 가장 센 군집(그 각도 · |응력| · 군집이 난 각도 수 n_angles)을 붙인다 — 「어느 각도에서 어느 파트가 뜨거운가」 는 이것부터.
     캠페인의 여러 런을 덱 좌표로 묶기는 campaign_hotspot_sites, 파트 판정은 report_part_risk, 원본 레코드는 report_block(deep 은
@@ -4440,7 +4442,8 @@ _ReportSummaryOut = _shape("ReportSummaryOut", {
     "parts": "파트 목록 — part_id · name · group",
     "findings": f"위험 소견 목록({_one_of(SEVERITIES)})",
     "summary": "전역 최악 롤업 — 값 · 케이스 · 파트",
-    "worst_stress": f"전역 최악 응력({UNIT_STRESS})",
+    "worst_stress": f"전역 최악 응력({OWN_STRESS})",
+    "stress_unit": "응력의 단위 — 리포트의 단위계를 따른다(MPa · GPa · Pa). Pa 면 SI 라 변위도 m 다",
     "worst_g": f"전역 최악 가속({UNIT_ACCEL})",
     "max_severity": f"가장 높은 소견 심각도 — {_one_of(SEVERITIES)}",
     "n_cases": "케이스 수",
@@ -4458,8 +4461,8 @@ _ReportCaseOut = _shape("ReportCaseOut", {
                  "오른쪽 · ±180 앞면, 위도 90 위쪽. 오른쪽 · 위쪽은 리포트의 이름이고 덱의 축으로는 -X · -Y 다), impact 는 face · pos_id · pos_x · pos_y"),
     "num_states": "결과 상태(state) 수",
     "success": "정상 종료 여부",
-    "parts_metrics": f"파트 번호 → 지표(peak_stress {UNIT_STRESS} · peak_g {UNIT_ACCEL} · peak_disp {UNIT_LENGTH} · safety_factor …)",
-    "max_stress": f"케이스 안 파트 최악 응력({UNIT_STRESS})",
+    "parts_metrics": f"파트 번호 → 지표(peak_stress 리포트의 단위 · peak_g {UNIT_ACCEL} · peak_disp {UNIT_LENGTH} · safety_factor …)",
+    "max_stress": "케이스 안 파트 최악 응력(단위는 report_summary 의 stress_unit)",
     "max_g": f"케이스 안 파트 최악 가속({UNIT_ACCEL})",
     "max_disp": f"케이스 안 파트 최악 변위({UNIT_LENGTH})",
     "min_safety_factor": "케이스 안 파트 최소 안전율 — 작을수록 위험",
@@ -4482,7 +4485,8 @@ _ReportHeadlineOut = _shape("ReportHeadlineOut", {
 _ReportPartRiskOut = _shape("ReportPartRiskOut", {
     "report_id": "리포트 id",
     "kind": f"리포트 종류 — {_one_of(REPORT_KINDS)}",
-    "parts": (f"파트별 최악(최악 응력 큰 것부터) — part_id · part_name · worst_stress(value {UNIT_STRESS} · case_key · "
+    "stress_unit": "응력의 단위(MPa · GPa · Pa)",
+    "parts": (f"파트별 최악(최악 응력 큰 것부터) — part_id · part_name · worst_stress(value · case_key · "
               f"where 실제로 떨어진 쪽) · worst_g(value {UNIT_ACCEL} · …) · worst_disp(value {UNIT_LENGTH} · …) · "
               "min_safety_factor"),
     "peak_provenance": _OUT_PEAK_PROVENANCE,
@@ -4491,7 +4495,8 @@ _ReportDirectionalOut = _shape("ReportDirectionalOut", {
     "report_id": "리포트 id",
     "kind": f"리포트 종류 — {_one_of(REPORT_KINDS)}",
     "part_id": "준 파트 번호 — null 이면 모든 파트",
-    "directions": (f"범주별 최악(최악 응력 큰 것부터) — category · n_cases · worst_stress(value {UNIT_STRESS} · part_id · part_name · "
+    "stress_unit": "응력의 단위(MPa · GPa · Pa)",
+    "directions": (f"범주별 최악(최악 응력 큰 것부터) — category · n_cases · worst_stress(value · part_id · part_name · "
                    f"case_key) · worst_g(value {UNIT_ACCEL} · part_id · part_name · case_key)"),
     "peak_provenance": _OUT_PEAK_PROVENANCE,
 })
@@ -4681,7 +4686,7 @@ async def report_summary(report_id: Annotated[str, Field(description=_A_REPORT_I
 
     돌려주는 것 — id · session_id · kind(deep · sphere · impact) · label · project_name · eng_meta(과제 · 개발 단계 · 설계안 수동
     메타) · doe_strategy · scenario_type · scenario · drop_height(mm) · sim_params · parts[](part_id · name · group) · findings[] ·
-    summary(전역 최악 롤업) · worst_stress(MPa) · worst_g(G) · max_severity · n_cases · created_at · environment ·
+    summary(전역 최악 롤업) · worst_stress(단위 stress_unit) · worst_g(G) · max_severity · n_cases · created_at · environment ·
     peak_provenance(피크 출처 — report_extraction 참고). 후처리 예약으로 들어온 리포트면 `reservation` 에 예약 원장 — 잡 키 ·
     해석 조건 · 매니페스트 요약(이미지 출처가 실려 왔으면 `manifest.images` 원본 칸과 `manifest.images_observed` 관측 — get_job 의
     `external.images` 와 같은 꼴). 런마다 실제로 쓴 SIF 는 `images_used` — find_reports 행과 같은 칸 · 같은 꼴이다(런 폴더의
@@ -4694,7 +4699,7 @@ async def report_summary(report_id: Annotated[str, Field(description=_A_REPORT_I
 async def report_worst_cases(
     report_id: Annotated[str, Field(description=_A_REPORT_ID)], ctx: Context,
     metric: Annotated[Literal[WORST_CASE_METRICS], Field(
-        description=f"줄 세울 지표 — {_one_of(WORST_CASE_METRICS)}. max_stress(케이스 최악 응력 {UNIT_STRESS}) · max_g(최악 가속 "
+        description=f"줄 세울 지표 — {_one_of(WORST_CASE_METRICS)}. max_stress(케이스 최악 응력) · max_g(최악 가속 "
                     f"{UNIT_ACCEL}) · max_disp(최악 변위 {UNIT_LENGTH}) 는 큰 것부터, min_safety_factor(최소 안전율)는 작은 것부터"
                     "(작을수록 위험). 기본 max_stress.")] = "max_stress",
     top_n: Annotated[int, Field(ge=1, le=REPORT_CASES_LIMIT_MAX,
@@ -4707,7 +4712,7 @@ async def report_worst_cases(
     report_case, 고른 케이스를 그림과 함께 견주려면 report_compare 다.
 
     돌려주는 것 — 케이스 목록(최대 top_n 개, 값 없는 케이스는 맨 뒤). 항목마다 case_key · identity(sphere 는 angle — name · roll ·
-    pitch · yaw · category · lon · lat, impact 는 face · pos_id · pos_x · pos_y) · num_states · success · max_stress(MPa) · max_g(G) ·
+    pitch · yaw · category · lon · lat, impact 는 face · pos_id · pos_x · pos_y) · num_states · success · max_stress · max_g(G) ·
     max_disp(mm) · min_safety_factor · parts_metrics(파트 번호 → peak_stress · peak_g · peak_disp · safety_factor …) ·
     peak_provenance. 건너뛰기(페이지)는 없다 — 늘 맨 위 top_n 개이고, 전체 케이스 수는 report_summary 의 n_cases 다."""
     if metric not in _WORST_METRICS:
@@ -4728,8 +4733,8 @@ async def report_part_risk(report_id: Annotated[str, Field(description=_A_REPORT
     report_directional, 여러 리포트(개정 · 조건)의 파트별 최악을 나란히 놓으려면 compare_reports, 한 파트의 시간이력은
     report_part_series, 핫스팟 위치는 report_hotspots 다.
 
-    돌려주는 것 — report_id · kind · parts[] · peak_provenance. parts 는 최악 응력이 큰 것부터(값 없는 파트는 뒤)이고 항목마다
-    part_id · part_name · worst_stress{value(MPa) · case_key · where(실제로 떨어진 쪽 · 부딪힌 자리)} · worst_g{value(G) · …} ·
+    돌려주는 것 — report_id · kind · stress_unit · parts[] · peak_provenance. parts 는 최악 응력이 큰 것부터(값 없는 파트는 뒤)이고 항목마다
+    part_id · part_name · worst_stress{value(단위 stress_unit) · case_key · where(실제로 떨어진 쪽 · 부딪힌 자리)} · worst_g{value(G) · …} ·
     worst_disp{value(mm) · …} · min_safety_factor(없으면 null). 케이스를 모두 훑어 계산하고 자르지 않는다 — 파트가 많으면 응답이 길다. 없는 part_id 면
     parts 가 빈 목록이다."""
     params = {"part_id": part_id} if part_id is not None else None
@@ -4750,7 +4755,7 @@ async def report_case(
     report_image(case_key), 여러 케이스를 그림과 함께 견주려면 report_compare 다.
 
     돌려주는 것 — case_key · identity(sphere 는 angle — name · roll · pitch · yaw · category · lon · lat, impact 는 face · pos_id ·
-    pos_x · pos_y, deep 은 빈 객체) · num_states · success · parts_metrics(파트 번호 → peak_stress(MPa) · peak_g(G) · peak_disp(mm) ·
+    pos_x · pos_y, deep 은 빈 객체) · num_states · success · parts_metrics(파트 번호 → peak_stress(리포트의 단위) · peak_g(G) · peak_disp(mm) ·
     safety_factor 등 리포트가 실은 지표) · 케이스 최악 max_stress · max_g · max_disp · min_safety_factor · peak_provenance.
     없는 case_key 면 오류다(「케이스를 찾을 수 없습니다」)."""
     return await _get(ctx, f"/reports/{_seg(report_id)}/cases/{_seg(case_key)}")
@@ -4765,8 +4770,8 @@ async def report_directional(report_id: Annotated[str, Field(description=_A_REPO
     report_worst_cases, 파트별 최악은 report_part_risk, 범주 · 각도군의 분포 통계(평균 · 산포 · 부품별 분해)는 report_angle_stats,
     sphere 방향 섭동 산포는 report_scatter, 범주로 거른 낱값은 report_query(category) 다.
 
-    돌려주는 것 — report_id · kind · part_id(준 값, 없으면 null) · directions[] · peak_provenance. directions 는 최악 응력이 큰
-    것부터이고 항목마다 category · n_cases(그 범주의 케이스 수) · worst_stress{value(MPa) · part_id · part_name · case_key} ·
+    돌려주는 것 — report_id · kind · stress_unit · part_id(준 값, 없으면 null) · directions[] · peak_provenance. directions 는 최악 응력이 큰
+    것부터이고 항목마다 category · n_cases(그 범주의 케이스 수) · worst_stress{value(단위 stress_unit) · part_id · part_name · case_key} ·
     worst_g{value(G) · part_id · part_name · case_key}. 범주가 없는 케이스는 unknown 으로 묶인다. 자르지 않는다."""
     params = {"part_id": part_id} if part_id is not None else None
     return await _get(ctx, f"/reports/{_seg(report_id)}/directional", params=params)
@@ -4808,7 +4813,7 @@ _A_PEAK_PROV = "피크 출처 표지 — 캠페인 런에서 온 리포트만 �
 
 FindReportsOut = _shape("FindReportsOut", {
     "items": "리포트 행 — id · kind · label · focus · project_name · doe_strategy · scenario_type · drop_height(mm) · "
-             "worst_stress(MPa) · max_severity · source_kfile_id · eng_meta · n_cases · created_at · images_used(런마다 실제로 쓴 "
+             "worst_stress(단위 stress_unit) · max_severity · source_kfile_id · eng_meta · n_cases · created_at · images_used(런마다 실제로 쓴 "
              "SIF — 읽은 런 출처가 없으면 null) · environment",
     "total": "돌려준 행 수(items 의 길이) — 조건에 맞는 전체 수가 아니다",
     "reason": "0 건일 때 까닭 글(도구 실패가 아니라 맞는 리포트가 없다는 뜻). 있으면 null",
@@ -4882,7 +4887,7 @@ ReportFindingRow = _shape("ReportFindingRow", {
     "peak_provenance": _A_PEAK_PROV,
 })
 CompareReportsOut = _shape("CompareReportsOut", {
-    "kinds": "{리포트 id: kind}", "note": "kind 가 섞였을 때 경고(아니면 null)",
+    "kinds": "{리포트 id: kind}", "note": "kind 가 섞였거나 결론을 받지 못했을 때 경고(아니면 null)",
     "parts": "[part_id · part_name · by_report{리포트 id: {worst_stress(MPa) · worst_stress_case · min_safety_factor}}] — "
              "part_id 글자 순",
     "verdicts": "첫 리포트에 견준 결론 [{id, headline, points[{key, text}], caveats[], ratio(두 리포트에 다 있는 파트로 셈한 최악값의 배 — 함께 있는 파트가 없거나 기준의 값이 0 이면 null), same_places(같은 방향으로 짝지은 수), "
@@ -4917,7 +4922,7 @@ async def find_reports(
     severity: Annotated[Literal[SEVERITIES] | None, Field(description=f"심각도 — {_one_of(SEVERITIES)} 중 하나. 리포트의 최고 "
                                                       "소견 심각도가 이 심각도 **이상**인 리포트(WARNING 이면 CRITICAL 도 걸린다). "
                                                       "단 INFO 는 최고 심각도가 INFO 인 리포트만 건다. 비우면 거르지 않는다.")] = None,
-    min_worst_stress: Annotated[float | None, Field(description=f"최악 응력 하한({UNIT_STRESS}) — 리포트의 전역 최악 "
+    min_worst_stress: Annotated[float | None, Field(description=f"최악 응력 하한({UNIT_STRESS} — 단위계가 다른 리포트는 옮겨 견준다). 리포트의 전역 최악 "
                                                                 "응력이 이 값 이상. 비우면 하한 없음.")] = None,
     min_worst_g: Annotated[float | None, Field(description=f"최악 가속 하한({UNIT_ACCEL}) — 리포트의 전역 최악 가속이 "
                                                            "이 값 이상. 비우면 하한 없음.")] = None,
@@ -5240,11 +5245,13 @@ async def compare_reports(
         kinds[rid] = summ.get("kind")
         pr = await _get(ctx, f"/reports/{_seg(rid)}/parts",
                         params={"part_id": part_id} if part_id is not None else None)
+        k = TO_MPA.get(pr.get("stress_unit"), 1.0)
         for p in pr.get("parts", []):
             key = p.get("part_id")
+            worst = p.get("worst_stress", {}).get("value")
             slot = rows.setdefault(key, {"part_id": key, "part_name": p.get("part_name"), "by_report": {}})
             slot["by_report"][rid] = {
-                "worst_stress": p.get("worst_stress", {}).get("value"),
+                "worst_stress": worst if worst is None else worst * k,
                 "worst_stress_case": p.get("worst_stress", {}).get("case_key"),
                 "min_safety_factor": p.get("min_safety_factor"),
             }
@@ -5253,7 +5260,12 @@ async def compare_reports(
     else:
         note = None
     ids = list(dict.fromkeys(report_ids))
-    said = await _get(ctx, "/reports/compare", params={"ids": ",".join(ids)}) if 2 <= len(ids) <= 8 else {}
+    said = {}
+    if 2 <= len(ids) <= 8:
+        try:
+            said = await _get(ctx, "/reports/compare", params={"ids": ",".join(ids)})
+        except (RuntimeError, httpx.HTTPError) as exc:      # 파트 값은 이미 받았다 — 결론만 빼고 준다
+            note = " ".join(x for x in (note, f"⚠ 결론을 받지 못했습니다({exc}) — 파트별 값만 싣습니다.") if x)
     return {"kinds": kinds, "note": note, "parts": sorted(rows.values(), key=lambda r: str(r["part_id"])), "verdicts": said.get("others", []), "unit": said.get("unit")}
 
 

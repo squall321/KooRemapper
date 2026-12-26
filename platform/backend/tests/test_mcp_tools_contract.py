@@ -870,8 +870,10 @@ def test_report_compare_fills_the_metric_table():
 def test_compare_reports_carries_the_conclusion():
     """compare_reports — 파트 값에 서버가 낸 결론(verdicts)과 단위를 붙인다. 결론은 여덟 리포트까지고, 그보다 많으면 값만 준다."""
     got = _probe("verdicts")
-    assert got["asked"] == ["a,b"]
-    assert got["two"]["verdicts"][0]["headline"].startswith("최악 응력이") and got["two"]["unit"] == "MPa" and set(got["two"]["parts"][0]["by_report"]) == {"a", "b"}
+    assert got["asked"] == ["a,b", "a,gone"]
+    assert [v["worst_stress"] for v in got["two"]["parts"][0]["by_report"].values()] == [1.0, 1.0], "0.001 GPa 는 1 MPa 다"
+    assert len(got["gone"]["parts"]) == 1 and got["gone"]["verdicts"] == [] and "결론을 받지 못했습니다" in got["gone"]["note"], got["gone"]
+    assert got["two"]["note"] is None and got["two"]["verdicts"][0]["headline"].startswith("최악 응력이") and got["two"]["unit"] == "MPa" and set(got["two"]["parts"][0]["by_report"]) == {"a", "b"}
     assert got["nine"]["verdicts"] == [] and got["nine"]["unit"] is None and len(got["nine"]["kinds"]) == 9
 
 

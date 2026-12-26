@@ -312,7 +312,7 @@ function Chain({ taskKey, here, hereSource }: { taskKey: string; here: string; h
           <thead className="text-muted">
             <tr>
               <th className="pr-3 text-left">판</th>
-              <th className="pr-3 text-right">최악 응력</th>
+              <th className="pr-3 text-right">최악 응력(MPa)</th>
               <th className="pr-3 text-right">앞 판 대비</th>
               <th className="pr-3 text-right">최악 G</th>
               <th className="pr-3 text-left">심각도</th>

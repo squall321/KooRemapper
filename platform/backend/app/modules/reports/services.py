@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Optional
 
 import ulid
-from sqlalchemy import asc, delete, desc, func, select
+from sqlalchemy import asc, case, delete, desc, func, select
 from sqlalchemy.exc import InvalidRequestError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -690,7 +690,7 @@ async def part_risk(db: AsyncSession, report: ImpactReport, part_id: int | None 
         for k in ("worst_stress", "worst_g", "worst_disp"):
             a[k]["where"] = where.get(a[k]["case_key"])
     parts = sorted(acc.values(), key=lambda a: (a["worst_stress"]["value"] is None, -(a["worst_stress"]["value"] or 0)))
-    return {"report_id": report.id, "kind": report.kind, "parts": parts}
+    return {"report_id": report.id, "kind": report.kind, "stress_unit": headline.stress_unit(report.summary, report.sim_params), "parts": parts}
 
 
 async def publish_to_datahub(
@@ -898,9 +898,12 @@ async def query_facts(
     }
 
 
+# 최악 응력을 MPa 로 — 단위계가 다른 리포트를 한 잣대로 거르고 줄 세운다(headline.worst_mpa 와 같은 규칙)
+_UNIT_ID = func.coalesce(func.nullif(ImpactReport.summary[("unit_system", "id")].astext, ""), ImpactReport.sim_params["unit_system"].astext)
+_WORST_MPA = ImpactReport.worst_stress * case(*[(_UNIT_ID == uid, headline.TO_MPA[u]) for uid, u in headline.UNIT.items()], else_=1.0)
 _REPORT_SORTS = {
     "created_at": ImpactReport.created_at,
-    "worst_stress": ImpactReport.worst_stress,
+    "worst_stress": _WORST_MPA,
     "worst_g": ImpactReport.worst_g,
     "drop_height": ImpactReport.drop_height,
 }
@@ -1002,7 +1005,7 @@ def _find_reports_query(
         want = [k for k, v in _SEVERITY_RANK.items() if v >= _SEVERITY_RANK[sev]] if sev in _SEVERITY_RANK else [sev]
         stmt = stmt.where(ImpactReport.max_severity.in_(want))
     if min_worst_stress is not None:
-        stmt = stmt.where(ImpactReport.worst_stress >= min_worst_stress)
+        stmt = stmt.where(_WORST_MPA >= min_worst_stress)
     if min_worst_g is not None:
         stmt = stmt.where(ImpactReport.worst_g >= min_worst_g)
     if has_part:
@@ -1090,7 +1093,7 @@ async def directional(db: AsyncSession, report: ImpactReport, part_id: int | Non
         select(ImpactCase).where(ImpactCase.report_id == report.id)
     )).scalars())
     res = analyze.directional(cases, report.kind, report.parts, part_id)
-    return {"report_id": report.id, **res}
+    return {"report_id": report.id, "stress_unit": headline.stress_unit(report.summary, report.sim_params), **res}
 
 
 async def report_headline(db: AsyncSession, report: ImpactReport, *, user_id: int, affiliation: str = "", viewer=None) -> dict:

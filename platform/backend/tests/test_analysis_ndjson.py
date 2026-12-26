@@ -24,7 +24,7 @@ def _report_and_cases(html: str):
     report = SimpleNamespace(
         id="01TESTRUNKEY000000000000A", kind=study["kind"], label=study["project"]["name"],
         parts=study["parts"], findings=study["findings"],
-        project_name=study["project"]["name"], test_dir=study["project"]["test_dir"],
+        project_name=study["project"]["name"], test_dir=study["project"]["test_dir"], summary=study.get("summary"), sim_params=study.get("sim_params"),
         created_at=datetime(2026, 7, 31, 9, 12, tzinfo=timezone.utc),
     )
     cases = [SimpleNamespace(case_key=c["case_key"], identity=c["identity"],
@@ -70,7 +70,7 @@ def test_ndjson_site_provenance():
     # 여러 DynaForge → 하나의 ReportArchive: 출처 site 를 run 줄에 싣는다(run_key 는 그대로).
     report = SimpleNamespace(
         id="RUNKEY-1", kind="sphere", label="t", parts=[], findings=[],
-        project_name="p", test_dir=None, created_at=None,
+        project_name="p", test_dir=None, created_at=None, summary=None, sim_params=None,
     )
     run_with = json.loads(next(iter_ndjson_lines(report, [], site="dynaforge-cae00")))
     assert run_with["site"] == "dynaforge-cae00"
@@ -84,7 +84,7 @@ def test_ndjson_site_provenance():
 def test_ndjson_skips_nonnumeric_values():
     report = SimpleNamespace(
         id="X", kind="sphere", label="t", parts=[{"part_id": 1, "name": "A", "group": "G"}],
-        findings=[], project_name="p", test_dir=None, created_at=None,
+        findings=[], project_name="p", test_dir=None, created_at=None, summary=None, sim_params=None,
     )
     cases = [SimpleNamespace(case_key="c1", identity={"angle": {"roll": 0, "pitch": 90}},
                              parts_metrics={"1": {"peak_stress": None, "peak_g": 5.0}})]

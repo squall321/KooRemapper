@@ -26,6 +26,7 @@ WORDS = {"Back": "뒷면", "Front": "앞면", "Right": "오른쪽", "Left": "왼
 SHAPE = {"face": "", "edge": " 모서리", "corner": " 꼭짓점"}
 UNIT = {"SI": "Pa", "si": "Pa", "kg-mm-ms": "GPa"}      # 그 밖(ton-mm-s · g-mm-ms …)은 MPa
 TO_MPA = {"Pa": 1e-6, "MPa": 1.0, "GPa": 1e3}
+TO_MM = {"Pa": 1e3, "MPa": 1.0, "GPa": 1.0}             # 응력이 Pa 인 단위계(SI)만 길이가 m 다
 YIELDED = "항복을 넘은 파트"
 RANK = {"CRITICAL": 0, "WARNING": 1, "INFO": 2}
 FINDINGS = (      # (제목의 꼴, 묶음 이름, 할 일)
@@ -149,6 +150,12 @@ def unit_known(summary: dict | None, sim_params: dict | None) -> bool:
 def stress_unit(summary: dict | None, sim_params: dict | None) -> str:
     """리포트의 응력 단위 — 단위계가 적혀 있지 않으면 MPa(ton · mm · s)로 본다."""
     return UNIT.get(unit_system(summary, sim_params), "MPa")
+
+
+def worst_mpa(report) -> float | None:
+    """리포트 행의 최악 응력(MPa) — 단위계가 다른 리포트를 함께 셀 때 쓴다."""
+    v, k = report.worst_stress, TO_MPA[stress_unit(report.summary, report.sim_params)]
+    return v if v is None or k == 1.0 else float(f"{v * k:.9g}")
 
 
 def headline(kind: str, parts: list | None, cases: list, *, summary: dict | None = None, sim_params: dict | None = None, findings: list | None = None,
