@@ -10538,22 +10538,26 @@ bool ModelAssembler::applyFormStrain(const FormStrainOperation& op) {
                std::to_string(o->second.n) + " 개" + (secT > 0 ? " · 나머지는 섹션 T1 " + std::to_string(secT) : std::string()) + ")";
     };
 
+    // ★파트 → 섹션. 리더는 맨 *PART 만 담으므로 옵션이 붙은 꼴(*PART_CONTACT · _INERTIA …)을 덱 줄에서 더한다(2026-12-26 — 예전엔 대상을 안 적으면 그 파트를 건너뛰고 적으면
+    //   「not found」 rc 1 이었다). 층마다 재질을 적는 파트(*PART_COMPOSITE)는 항복 응력이 하나가 아니라 넣지 않는다
+    std::map<int, int> secOf;
+    for (const auto& [pid, part] : baseMesh_.parts) secOf[pid] = part.sectionId;
+    for (const auto& p : part_cards::parts(rawLines_)) if (p.pid > 0 && !p.layered) secOf.emplace(p.pid, p.secid);
+
     // 재질은 주 덱 · 앞 단계가 더한 블록 · 인클루드에서 찾는다(2026-12-23 — 예전엔 인클루드의 *MAT_024 를 항복 응력이 없는 것으로 보았다)
     std::map<int, std::string> noMat;
     std::set<int> matPids;
-    for (const auto& [pid, part] : baseMesh_.parts)
-        if (op.targetPid > 0 ? pid == op.targetPid : baseMesh_.shellSections.count(part.sectionId) || own.count(pid)) matPids.insert(pid);
+    for (const auto& [pid, secid] : secOf)
+        if (op.targetPid > 0 ? pid == op.targetPid : baseMesh_.shellSections.count(secid) || own.count(pid)) matPids.insert(pid);
     const auto partMats = partMaterialsIn(rawLines_, incl_, addedKeywordBlocks_, matPids, noMat, false);   // 리더가 SIGY 까지 읽는 종류만
 
     if (op.targetPid > 0) {
         // Single part mode
-        auto partIt = baseMesh_.parts.find(op.targetPid);
-        if (partIt == baseMesh_.parts.end()) {
+        const auto partIt = secOf.find(op.targetPid);
+        if (partIt == secOf.end()) {
             errorMessage_ = "FormStrain: target PID " + std::to_string(op.targetPid) + " not found";
             return false;
         }
-
-        const auto& part = partIt->second;
 
         // Get material for SIGY
         auto matIt = partMats.find(op.targetPid);
@@ -10573,7 +10577,7 @@ bool ModelAssembler::applyFormStrain(const FormStrainOperation& op) {
         // Get thickness
         double thickness = op.shellThickness;
         if (thickness <= 0) {
-            auto secIt = baseMesh_.shellSections.find(part.sectionId);
+            auto secIt = baseMesh_.shellSections.find(partIt->second);
             if (secIt != baseMesh_.shellSections.end()) {
                 thickness = secIt->second.thickness;
             }
@@ -10620,9 +10624,9 @@ bool ModelAssembler::applyFormStrain(const FormStrainOperation& op) {
 
     } else {
         // Auto-detect mode: scan all parts
-        for (const auto& [pid, part] : baseMesh_.parts) {
+        for (const auto& [pid, secid] : secOf) {
             // Check: shell section exists?
-            auto secIt = baseMesh_.shellSections.find(part.sectionId);
+            auto secIt = baseMesh_.shellSections.find(secid);
             if (secIt == baseMesh_.shellSections.end() && !own.count(pid)) continue;
 
             double thickness = op.shellThickness;

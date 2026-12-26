@@ -1112,6 +1112,7 @@ operations:
    notes=["대상은 SECTION_SHELL + MAT_024(SIGY > 0) 셸 파트. 없으면 'no eligible shell parts' 로 아무것도 안 쓴다",
           "  재질은 인클루드에 있어도 읽는다. 재질 카드를 못 찾은 파트는 [WARN] 한 줄로 까닭을 말하고 건너뛴다(rc 0 · 2026-12-23 — 전엔 인클루드의",
           "  *MAT_024 를 못 보아 항복 응력이 없다고 했고, 모든 파트를 고르면 말이 없었다)",
+          "옵션이 붙은 *PART(_CONTACT · _INERTIA …)의 셸 파트도 센다(2026-12-26 — 전엔 말없이 건너뛰었고 대상으로 짚으면 없는 파트라 했다). *PART_COMPOSITE 는 전처럼 아니다",
           "★셸 두께는 shell_thickness > 요소 두께(*ELEMENT_SHELL_THICKNESS · _BETA · _MCID 의 THIC 칸 · _COMPOSITE 의 층 합) > *SECTION_SHELL T1 의 차례 ·",
           "  요소마다 제 두께로 · 못 읽는 THIC 칸은 rc 1(2026-12-22 — 전엔 섹션 T1 하나만 읽어 요소 두께가 다른 셸의 변형률이 틀렸다 · rc 0)",
           "산출 카드는 *INITIAL_STRESS_SHELL 이다(NPLANE 1 · NTHICK 2) — 응력 칸은 0 이고 소성 변형률은 두께 점 T = ±1 의 EPS 칸에 든다.",
