@@ -617,6 +617,7 @@ _GetGuideOut = _shape("GetGuideOut", {
 _ATTENTION_TOOL = {
     "job_failed": lambda i: ("get_job", {"job_id": i["ref"], "include_logs": True}),
     "deck_error": lambda i: ("deck_overview", {"session_id": i["session_id"], "file_id": int(i["ref"])}),
+    "attachment_review": lambda i: ("session_lineage", {"session_id": i["session_id"]}),
     "deck_returned": lambda i: ("compare_decks", {"session_id": i["session_id"]}),
     "report_critical": lambda i: ("report_headline", {"report_id": i["ref"]}),
 }
@@ -631,8 +632,8 @@ def _attention_row(i: dict) -> dict:
 async def get_guide(ctx: Context) -> _GetGuideOut:
     """이 앱을 처음 부를 때 먼저 부른다 — 지금 사람 · 그룹 · 세션 수 · 켜진 기능, 지금 볼 것과 대표 업무 다섯을 돌려준다.
 
-    「뭐부터 볼까」 에는 attention 으로 답한다 — 실패한 채 남은 작업, 오류가 있는 덱, 부품 앱이 돌려준 덱, 위험 소견이 있는 새 리포트가 급한 차례로
-    있고, 줄마다 이어서 부를 도구(tool)와 인자(args)가 있다. 내 세션 것만 본다.
+    「뭐부터 볼까」 에는 attention 으로 답한다 — 실패한 채 남은 작업, 오류가 있는 덱, 사람이 쓸 덱을 정해야 하는 이월 덱(정하는 것은 콘솔에서만),
+    부품 앱이 돌려준 덱, 위험 소견이 있는 새 리포트가 급한 차례로 있고, 줄마다 이어서 부를 도구(tool)와 인자(args)가 있다. 내 세션 것만 본다.
 
     업무마다 목적 · 도구 차례 · 입구 도구 · 부르기 전에 사람에게 확인할 쓰기 도구가 있다(덱 올리기 → 오퍼레이션 · 리포트 보기 · 덱 모양
     보기 · 다른 과제 두 덱 단면 비교 · 자동 파이프라인). 업무를 고른 뒤 그 차례대로 부르고, 오퍼레이션 인자는 describe_operation 에서 본다.

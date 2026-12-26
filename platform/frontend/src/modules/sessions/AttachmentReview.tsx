@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { attachmentFaces, attachmentReview, buildMoved, chooseAttachment, type AttachmentReviewData, type AttachmentRow, type TiedFaces } from '@/shared/api/attachment'
 import { errorMessage } from '@/shared/api/client'
 import { QueryError } from '@/shared/components/QueryError'
+import { fmtDate } from '@/shared/lib/cn'
 import { Badge, Button, Input, Select, Spinner, Textarea } from '@/shared/ui/ui'
 import { TiedComparison, shiftText } from './TiedComparison'
 
@@ -52,7 +53,7 @@ function Choose({ d, done }: { d: AttachmentReviewData; done: () => void }) {
           </div>
           {c.stay.length > 0 && c.moves.length > 0 && <div className="text-warning">그대로 둔 부품이 남아 있습니다 — {c.stay.map((p) => `PID ${p}`).join(' · ')}</div>}
           {c.job?.detail && <div className="break-words text-danger">{c.job.detail}</div>}
-          {c.review && <div className="whitespace-pre-wrap break-words text-muted">{c.review.stale ? '정한 뒤 덱이 바뀌어 다시 정해야 합니다 — ' : ''}「{c.review.note}」 {c.review.at}</div>}
+          {c.review && <div className="whitespace-pre-wrap break-words text-muted">{c.review.stale ? '정한 뒤 덱이 바뀌어 다시 정해야 합니다 — ' : ''}「{c.review.note}」 {fmtDate(c.review.at)}</div>}
         </div>
       ))}
       {d.can_choose ? (

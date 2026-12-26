@@ -98,6 +98,13 @@ async def _held(u, s) -> list[str]:
     return [m["why"] for m in got["missing"] if (m["kind"], m["name"]) == ("human_input", "touches_changed")]
 
 
+async def _todo(u) -> list[tuple[str, str]]:
+    """대시보드의 「지금 볼 것」 가운데 부착 검토 — (세션, 까닭)."""
+    r = await _call(u, "GET", "/attention")
+    assert r.status_code == 200, r.text
+    return [(i["session_id"], i["detail"]) for i in r.json()["data"]["items"] if i["kind"] == "attachment_review"]
+
+
 async def _listed(db, u, since) -> list[str]:
     """바뀐 것 목록을 한 줄씩 끝까지 — 접어 읽는 쪽이 쓰는 마지막 줄까지."""
     out = []
@@ -227,6 +234,8 @@ async def test_a_moved_candidate_is_built_beside_and_only_the_chosen_deck_goes_o
         # 고르기 전 — 둘 다 멈춰 있고, 옮긴 안은 목록에도 머리에도 없다
         for x in (keep, follow):
             assert "PID 8 ↔ PID 3" in (await _held(u, x))[0]
+        (sid, why), = await _todo(u)                             # 할 일은 하나다 — 견주려고 지은 안은 따로 묻지 않는다
+        assert sid == keep.id and "PID 8 ↔ PID 3" in why and await _todo(other) == []
         assert follow.id not in await _listed(db, u, since) and await D.head_of(db, prior.id, keep.derived_from["step_forge_project"]) == keep.id
         view = await _view(u, follow)
         assert view["rows"] == [] and [(c["session_id"], c["stay"], bool(c["moves"])) for c in view["candidates"]] == [(keep.id, [8], False), (follow.id, [], True)]
@@ -235,7 +244,7 @@ async def test_a_moved_candidate_is_built_beside_and_only_the_chosen_deck_goes_o
             since = await _now(db, u)
             view = await _choose(db, u, chosen)
             assert {c["session_id"]: c["chosen"] for c in view["candidates"]} == {chosen.id: True, held.id: False}
-            assert await _held(u, chosen) == [] and len(await _held(u, held)) == 1
+            assert await _held(u, chosen) == [] and len(await _held(u, held)) == 1 and await _todo(u) == []
             assert (await _listed(db, u, since))[-1] == chosen.id
             assert await D.head_of(db, prior.id, keep.derived_from["step_forge_project"]) == chosen.id
         # 이동과 결정은 세션 하나를 볼 때만 보인다 — 계보 요약의 글자 수를 쓰지 않는다
