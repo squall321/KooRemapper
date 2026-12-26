@@ -485,6 +485,15 @@ def section_d(binary, wd):
         for kw, word in (("*MAT_012", "나란히 있는 재질이 아니다"), ("*MAT_FABRIC", "나란히 있는 재질이 아니다"), ("*MAT_ANISOTROPIC_ELASTIC", "나란히 있는 재질이 아니다"), ("*MAT_002_ANIS", "나란히 있는 재질이 아니다"), ("*MAT_054", "나란히 있는 재질이 아니다"), ("*MAT_MADE_UP_THING", "자리를 모르는 재질")):
             rc, text, rep = run(binary, wd, t, deck([("SOLID", 1, 1)], SOLID + kw + "\n" + c10(1, "7.8E-9", 210000.0, .3) + "\n" + "\n".join([c10(0.0)] * 6) + "\n"))
             check("D-10 ★%s %s — 탄성으로 바꿀 값을 모르면 쓰지 않고, 표에 없는 재질을 「없다」 고 단정하지 않는다" % (t, kw), rc == 1 and not text and word in rep["error"], (rc, rep["error"]))
+        # 허니컴의 E · 푸아송비는 다 눌린 뒤의 값이다(Vol_II 2-271 · 2-872) — 값은 그대로 쓰되 그렇게 말하고, 눌리기 전의 계수를 함께 적는다
+        for kw in ("*MAT_026", "*MAT_HONEYCOMB", "*MAT_126", "*MAT_MODIFIED_HONEYCOMB"):
+            rows = c10(1, "1.0E-10", 210000.0, .3, 300.0, .05) + "\n" + c10(11, 12, 13, 14) + "\n" + c10(901.0, 302.0, 303.0, 104.0) + "\n\n\n"
+            rc, text, rep = run(binary, wd, t, deck([("SOLID", 1, 1)], SOLID + kw + "\n" + rows))
+            ela = (Inp(text).get(1, "ELASTIC")[0][1][0] if t == "abaqus" else [Cdb(text).mp["EX", 1], Cdb(text).mp["PRXY", 1]]) if text else None
+            check("D-11 ★%s %s — 대신 넣은 E 가 다 눌린 뒤의 값이라고 말하고 눌리기 전의 계수를 적는다" % (t, kw), rc == 3 and ela == [210000.0, .3] and card(rep, kw)["class"] == "dropped" and
+                  all(x in why(rep, kw) for x in ("다 눌린 뒤의 값", "EAAU 901", "EBBU 302", "ECCU 303")), (rc, ela, why(rep, kw)))
+        rc, text, rep = run(binary, wd, t, deck([("SOLID", 1, 1)], SOLID + "*MAT_081\n" + c10(1, "7.8E-9", 210000.0, .3, 300.0) + "\n" + "\n".join([c10(0.0)] * 6) + "\n"))
+        check("D-12 %s — 다른 재질에는 그 말을 하지 않는다" % t, rc == 3 and "눌린" not in why(rep, "*MAT_081"), why(rep, "*MAT_081"))
 
 
 def section_e(binary, wd):

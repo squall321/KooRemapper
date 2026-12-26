@@ -90,6 +90,7 @@ struct Material {
     double ro = 0, e = 0, pr = 0;
     std::string noElastic;  // 빈 글자가 아니면 그 값을 읽지 못한 까닭 — 이 재질은 탄성으로 대신할 수 없다
     std::string how;        // 그 값을 셈한 말(시험 곡선으로 준 고무 · 폼) — 카드에서 그대로 읽었으면 빈 글자
+    std::string caution;    // 그 값이 탄성의 값으로 무엇인지 따로 알릴 말(허니컴의 E 는 다 눌린 뒤의 것이다)
 };
 
 struct Section {
