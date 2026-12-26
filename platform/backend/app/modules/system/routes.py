@@ -212,18 +212,18 @@ _PARITY = [
              "하중 경로 탭)"},
     {"feature": "해석 온톨로지 코어 다리(cae → 코어 · 사람 선 확정)", "web": True, "mcp": True,
      "note": "보기는 report_cae 의 bridges(선 · 끊긴 사람 선 · 후보) — 확정 · 지우기는 REST POST · DELETE /reports/{id}/cae/bridges"
-             "(리포트 주인 · 시스템 관리자). 웹은 리포트 화면의 해석 온톨로지 칸(코어 다리 — 보기 · 확정 · 지우기)"},
+             "(리포트 주인 · 시스템 관리자). 웹은 리포트 화면 「자료 · 설정」 의 해석 온톨로지(코어 다리 — 보기 · 확정 · 지우기)"},
     {"feature": "캠페인 묶음 적재(런 목록 · 적재 상태)", "web": True, "mcp": True,
      "note": "create_campaign · ingest_campaign_manifest · campaign_ingest_status · list_campaigns · get_campaign · update_campaign · "
              "delete_campaign(REST /campaigns … — 지우기는 리포트를 남깁니다) — 리포트 본문은 REST intake 에 campaign_id · run_key 를 붙여 "
              "보냅니다. 웹은 캠페인 작업대(/campaigns — 새 캠페인 · 「개요」 · 「반입」 탭)"},
     {"feature": "캠페인 런 출처 · 유효성(설정 세대 · 건강 판정)", "web": True, "mcp": True,
      "note": "campaign_provenance · campaign_health_table · report_health · set_campaign_health_thresholds — 출처 · 건강 수치는 "
-             "런 목록(ingest_campaign_manifest)에 싣습니다. 웹은 캠페인 「건강」 탭 · 리포트 화면의 「캠페인 런」 칸"},
+             "런 목록(ingest_campaign_manifest)에 싣습니다. 웹은 캠페인 「건강」 탭 · 리포트 화면 「개요」 의 「캠페인 런」"},
     {"feature": "캠페인 추출 완전성 · d3plot 삭제 허가(조회만)", "web": True, "mcp": True,
      "note": "campaign_deletion_clearance · report_extraction · set_campaign_required_extractions — 추출 목록은 런 목록에, 필수 "
              "목록은 캠페인에 싣습니다. 피크를 돌려주는 리포트 응답에 peak_provenance 가 실립니다. 지우기는 하지 않습니다. 웹은 캠페인 「건강」 탭"
-             "(필수 추출 · d3plot 삭제 허가) · 리포트 화면의 「캠페인 런」 칸(피크 출처)"},
+             "(필수 추출 · d3plot 삭제 허가) · 리포트 화면 「개요」 의 「캠페인 런」(피크 출처)"},
     {"feature": "보고서용 묶음(캠페인 숫자 · 그림 재료 · 판)", "web": True, "mcp": True,
      "note": "build_report_bundle · report_bundle · report_bundle_diff(REST /bundles · /campaigns/{id}/bundles/latest) — 숫자마다 "
              "출처 경로 · 판마다 바뀐 숫자. 렌더는 하지 않습니다. 웹은 캠페인 「묶음」 탭"},

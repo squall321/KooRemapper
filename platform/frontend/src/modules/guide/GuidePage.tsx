@@ -107,7 +107,7 @@ function Workflow({ w, n }: { w: GuideWorkflow; n: number }) {
 const CAMPAIGN_STEPS: Array<{ what: string; where: string; to: string }> = [
   { what: '캠페인 만들기', where: '캠페인 목록의 「새 캠페인」 — 이름 · 과제 · 개발 단계 · 두께 축 · 충격자', to: '/campaigns?new=1' },
   { what: '런 목록 올리기', where: '캠페인 화면 「반입」 탭 — 매니페스트 CSV · JSON(run_key · 각도 · 건강 · 출처)', to: '/campaigns' },
-  { what: '런마다 리포트 반입', where: '「반입」 탭의 리포트 반입, 또는 세션 리포트 칸 「K 한 번에」 의 캠페인 · 런 열쇠', to: '/campaigns' },
+  { what: '런마다 리포트 반입', where: '「반입」 탭의 리포트 반입, 또는 세션 화면 「리포트」 에서 「K 한 번에」 의 캠페인 · 런 열쇠', to: '/campaigns' },
   { what: '건강 · 출처 · 삭제 허가 보기', where: '「건강」 탭 — 문턱 · 런 판정 · 설정 세대 · 필수 추출', to: '/campaigns' },
   { what: '기준값 · 무리 정하기', where: '「설정」 탭 — 일곱 구역을 한 폼에서 한 번에 저장', to: '/campaigns' },
   { what: '각도 분석 · 여유 · 지도', where: '「분석」 탭 — 각도 표 · 통계 · 봉우리 · 여유 · 구면 지도 · 자리 · 핫스팟', to: '/campaigns' },

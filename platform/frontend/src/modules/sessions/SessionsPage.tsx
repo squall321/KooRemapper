@@ -84,7 +84,8 @@ export function SessionsPage() {
       ) : !data?.items.length ? (
         filtered
           ? <EmptyState title="걸리는 세션이 없습니다" hint="찾는 글을 바꾸거나 거르기를 「모두」 로 두십시오." />
-          : <EmptyState title="세션이 없습니다" hint="새 세션을 만들어 K파일을 업로드하십시오." />
+          : <EmptyState title="아직 세션이 없습니다" hint="세션을 만들고 덱(K파일)을 올리면 무엇이 문제인지부터 보입니다."
+                      action={!open && <Button variant="primary" onClick={() => set({ new: 1 })}><Plus size={16} aria-hidden /> 첫 세션 만들기</Button>} />
       ) : (
         <>
           <Card className="overflow-hidden">

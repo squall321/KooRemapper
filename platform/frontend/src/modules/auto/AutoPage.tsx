@@ -35,7 +35,7 @@ function StateBadge({ state }: { state: AutoState }) {
 /** 빠진 것 한 줄 → 고칠 곳(있으면) */
 function fixLink(m: AutoMissing, sessionId: string | null): { to: string; label: string } | null {
   if ((m.kind === 'project_key' || m.kind === 'revision') && sessionId) return { to: `/sessions/${sessionId}#subject`, label: '세션의 「허브 과제 · 개발 단계」 에서 정하기' }
-  if (m.kind === 'input' && sessionId && m.name !== 'session') return { to: `/sessions/${sessionId}`, label: '세션의 파일 칸에서 덱 고치기' }
+  if (m.kind === 'input' && sessionId && m.name !== 'session') return { to: `/sessions/${sessionId}?tab=files`, label: '세션의 「파일」 에서 덱 고치기' }
   if (m.kind === 'campaign') return { to: '/campaigns', label: '캠페인' }
   if (m.kind === 'infra' || m.kind === 'permission') return { to: '/system', label: '시스템 상태(운영이 정합니다)' }
   return null

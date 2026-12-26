@@ -183,7 +183,7 @@ export function ReportsPanel({ sessionId, files = [], readOnly = false }: { sess
         ) : reports.isError ? (
           <QueryError className="m-3" error={reports.error} onRetry={() => reports.refetch()} what="리포트 목록을 불러오지 못했습니다" />
         ) : !reports.data?.length ? (
-          <EmptyState title="리포트 없음" hint="deep/sphere/impact 리포트 HTML 을 올리면 자동 구조화됩니다." />
+          <EmptyState title="아직 리포트가 없습니다" hint="낙하 · 충격 리포트 HTML 을 올리면 어느 파트가 어느 방향에서 나쁜지부터 보입니다." />
         ) : (
           <ul className="divide-y divide-border">
             {reports.data.map((r) => (

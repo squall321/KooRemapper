@@ -122,11 +122,13 @@ export function Spinner({ className }: { className?: string }) {
   )
 }
 
-export function EmptyState({ title, hint }: { title: string; hint?: string }) {
+/** 빈 자리 — 왜 비었나(title) · 무엇을 하면 차나(hint) · 바로 할 수 있으면 단추(action) */
+export function EmptyState({ title, hint, action }: { title: string; hint?: string; action?: ReactNode }) {
   return (
     <div className="text-center py-10 text-muted">
       <div className="text-sm font-medium">{title}</div>
       {hint && <div className="text-xs mt-1 opacity-80">{hint}</div>}
+      {action && <div className="mt-4 flex justify-center">{action}</div>}
     </div>
   )
 }

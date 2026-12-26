@@ -24,7 +24,7 @@ export interface KeyYamlEditorProps {
 
 const theme = EditorView.theme({
   '&': { fontSize: '12px', border: '1px solid hsl(var(--border))', borderRadius: '6px', backgroundColor: 'hsl(var(--bg))', color: 'hsl(var(--fg))' },
-  '&.cm-focused': { outline: 'none', borderColor: 'hsl(var(--primary))' },
+  '&.cm-focused': { outline: 'none', borderColor: 'hsl(var(--primary))', boxShadow: '0 0 0 2px hsl(var(--primary) / 0.3)' },
   '.cm-scroller': { fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', minHeight: '12rem', maxHeight: '32rem', overflow: 'auto' },
   '.cm-gutters': { backgroundColor: 'hsl(var(--surface))', color: 'hsl(var(--muted))', borderRight: '1px solid hsl(var(--border))' },
   '.cm-content': { caretColor: 'hsl(var(--fg))' },

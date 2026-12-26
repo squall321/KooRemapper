@@ -121,7 +121,7 @@ export function CaeFindPage() {
             : q.isLoading ? <div className="p-6 text-center"><Spinner /></div>
             : q.isError || !q.data ? <QueryError className="m-3" error={q.error} onRetry={() => q.refetch()} what="해석 온톨로지를 찾지 못했습니다" />
             : !q.data.items.length ? <EmptyState title={filtered ? '걸리는 것이 없습니다' : '해석 온톨로지를 실은 리포트가 없습니다'}
-                                                 hint="리포트 화면의 「해석 온톨로지」 칸에서 꾸러미(<리포트 이름>.ontology.json)를 붙이면 여기에 나옵니다." />
+                                                 hint="리포트 화면 「자료 · 설정」 의 「해석 온톨로지」 에서 꾸러미(<리포트 이름>.ontology.json)를 붙이면 여기에 나옵니다." />
             : tab === 'parts' ? <PartsTable rows={parts.data?.items ?? []} /> : <PathsTable rows={paths.data?.items ?? []} />}
         </CardBody>
       </Card>

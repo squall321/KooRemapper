@@ -126,7 +126,7 @@ function RunIntake({ campaign: c }: { campaign: Campaign }) {
     <Section title="리포트 반입(런 하나)">
       <p className="text-xs text-muted">
         런 목록에 있는 run_key 로 리포트 HTML(.gz · 묶음 zip 도)을 받습니다. 세션을 고르지 않으면 「{c.name} 반입」 세션을 새로 만들고, 다음 반입은 그 세션에 넣습니다.
-        세션 화면 리포트 칸의 「K 한 번에」 에서도 캠페인 · 런 열쇠를 고를 수 있습니다.
+        세션 화면 「리포트」 의 「K 한 번에」 에서도 캠페인 · 런 열쇠를 고를 수 있습니다.
       </p>
       <CampaignRunFields fixedCampaign campaignId={c.campaign_id} runKey={runKey} onRunKey={setRunKey} />
       <FormField label="리포트 HTML">

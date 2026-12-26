@@ -219,7 +219,7 @@ export function ReportsSearchPage() {
       ) : !rows.length ? (
         filtered || offset
           ? <EmptyState title="걸리는 리포트가 없습니다" hint="거르기를 풀거나 넓혀 보십시오." />
-          : <EmptyState title="볼 수 있는 리포트가 없습니다" hint="세션 화면의 리포트 칸에서 리포트 HTML 을 올리면 여기서 찾을 수 있습니다." />
+          : <EmptyState title="볼 수 있는 리포트가 없습니다" hint="세션 화면의 「리포트」 에 리포트 HTML 을 올리면 여기서 찾을 수 있습니다." />
       ) : (
         <>
           <Card className="overflow-x-auto">
