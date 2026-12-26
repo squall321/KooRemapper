@@ -455,7 +455,8 @@ SystemStatusOut = _shape("SystemStatusOut", {
     "env": "실행 환경 이름(app_env).",
     "api": "{ok, port}.",
     "database": "{ok, port} — ok 가 false 면 DB 에 닿지 못했다(port 는 늘 null).",
-    "worker": "{concurrency, queued, running} — 동시 실행 자리 · 대기 · 실행 중 잡 수(전체 사용자).",
+    "worker": "{concurrency, queued, running, alive, last_beat_at, beat_age_s, note} — 동시 실행 자리 · 대기 · 실행 중 잡 수(전체 사용자) · "
+              "워커가 살아 있나 · 마지막 심장 박동(ISO 8601)과 그 뒤 지난 초(보통 2초 안쪽) · alive 가 false 인 까닭(아니면 null).",
     "binary": "{present} — KooRemapper 바이너리가 있는가.",
     "gmsh": "{available, note} — gmsh 를 쓸 수 있는가.",
     "mcp": "{port, url, url_note} — 공개 주소가 설정에 없으면 url 은 null 이고 url_note 가 까닭을 말한다.",
@@ -638,10 +639,11 @@ async def system_status(ctx: Context) -> SystemStatusOut:
 
     장애를 의심하거나 잡이 큐에서 안 움직일 때 먼저 본다. 웹 · MCP 기능 범위와 스위치는 system_capabilities, 내 정보는 whoami.
 
-    반환: version · env · api{ok, port} · database{ok} · worker{concurrency, queued, running} · binary{present} · gmsh{available,
-    note} · mcp{port, url, url_note} · rate_limit{enabled} · signup{enabled} · operations · postprocess_versions ·
-    postprocess_versions_total · postprocess_versions_truncated · postprocess_versions_window_days(90) · observed_images ·
-    observed_images_total · observed_images_truncated. 판 · 이미지 목록은 10줄에서 자르고 전체 수와 잘림을 함께 싣는다.
+    반환: version · env · api{ok, port} · database{ok} · worker{concurrency, queued, running, alive, last_beat_at, beat_age_s, note} —
+    alive 가 false 면 대기 잡이 돌지 않는다(까닭은 note) · binary{present} · gmsh{available, note} · mcp{port, url, url_note} ·
+    rate_limit{enabled} · signup{enabled} · operations · postprocess_versions · postprocess_versions_total ·
+    postprocess_versions_truncated · postprocess_versions_window_days(90) · observed_images · observed_images_total ·
+    observed_images_truncated. 판 · 이미지 목록은 10줄에서 자르고 전체 수와 잘림을 함께 싣는다.
     · postprocess_versions — 최근 90일 외부 잡으로 반입된(external_job_key 가 있는) 리포트가 실어 온 후처리 판
       [{name(producer.tool), adapter, version, n, last_at}] — 어댑터가 다르면 다른 줄, 빈 판은 안 센다, 글은 한 줄 80자, 최근 것부터
       10줄까지. stcx 에 닿지 않고도 운영에서 어느 후처리 판이 도는지 본다(None = 못 셌다, [] = 그 기간에 그런 리포트가 없다).
@@ -1334,9 +1336,10 @@ async def cancel_job(
     """대기 중이거나 도는 잡을 취소한다 — 잘못 낸 잡이나 매달린 잡을 멈출 때 쓴다.
 
     상태는 get_job 으로 보고, 다시 돌리려면 run_operation 으로 새 잡을 낸다(취소한 잡은 되살리지 않는다). 내 잡만 취소할 수 있다.
-    로컬 잡은 프로세스에 멈춤 신호를 보낸다 — 곧바로 canceled 가 되지 않을 수 있으니 get_job 으로 확인한다. 후처리 예약은 기다림만
-    멈추고 클러스터 잡은 그대로 둔다. 다른 클러스터에서 도는 외부 잡(stcx 제출)은 여기서 취소할 수 없다(501 — 제출한 클러스터에서
-    취소한다). 이미 끝난 잡(succeeded · failed · canceled)은 409 로 실패한다.
+    대기 중인 잡은 그 자리에서 canceled 가 된다(취소됨 — 워커가 멈춰 있어도). 도는 로컬 잡은 프로세스에 멈춤 신호를 보낸다(취소 요청됨) —
+    곧바로 canceled 가 되지 않을 수 있으니 get_job 으로 확인한다. 후처리 예약은 기다림만 멈추고 클러스터 잡은 그대로 둔다. 다른
+    클러스터에서 도는 외부 잡(stcx 제출)은 여기서 취소할 수 없다(501 — 제출한 클러스터에서 취소한다). 이미 끝난 잡(succeeded · failed ·
+    canceled)은 409 로 실패한다.
 
     반환: message(취소 요청됨 · 취소됨 등 백엔드 문구)."""
     return await _post(ctx, f"/jobs/{_seg(job_id)}/cancel", None)

@@ -23,7 +23,7 @@ import threading
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from sqlalchemy import func, select, text
+from sqlalchemy import func, select, text, update
 from sqlalchemy.orm.exc import StaleDataError
 
 from app.config import settings
@@ -998,6 +998,18 @@ def request_cancel(job_id: str) -> bool:
     return False  # queued (not yet running) — worker will see _CANCELED
 
 
+async def cancel_queued(db, job_id: str) -> bool:
+    """아직 아무도 집지 않은(queued) 잡을 그 자리에서 끝낸다 — 끝냈으면 True. 워커가 살아 있는지에 기대지 않는다.
+
+    집기(`_claim_one`)와 이 고침은 둘 다 queued 인 행만 바꾼다 — 같은 순간에 겹쳐도 한쪽만 이긴다. False 면 그사이 워커가 집었거나 이미 끝난
+    잡이다. 끝난 시각은 DB 시각이다 — 없으면 바뀐 것 목록에 job.finished 가 안 난다."""
+    got = await db.execute(update(Job).where(Job.id == job_id, Job.status == "queued")
+                           .values(status="canceled", finished_at=func.clock_timestamp())
+                           .execution_options(synchronize_session=False))
+    await db.commit()
+    return got.rowcount == 1
+
+
 # 실행기 정리 하위 명령(`--reap <id>`) 하나를 기다리는 상한. 계약은 10초 안에 끝나는 것이다(L10).
 _REAP_TIMEOUT_SEC = 15
 
@@ -1051,6 +1063,7 @@ async def reconcile_orphans() -> None:
 
 
 async def _loop() -> None:
+    global _beat_at
     sem = asyncio.Semaphore(settings.worker_concurrency)
     tasks: set[asyncio.Task] = set()
     await reconcile_orphans()
@@ -1063,6 +1076,7 @@ async def _loop() -> None:
     # 같은 순간에 섞여 로그에서 갈라지지 않는다.
     next_plm = asyncio.get_running_loop().time() + 30.0
     while not _stop.is_set():
+        _beat_at = datetime.now(timezone.utc)
         loop_now = asyncio.get_running_loop().time()
         if loop_now >= next_scan:
             next_scan = loop_now + max(5, settings.stcx_poll_min_sec // 2)
@@ -1090,6 +1104,12 @@ async def _loop() -> None:
                 await plm_sync.sync_once(full=await plm_sync.full_due())
             except Exception:       # 수신 실패가 워커를 멈추면 로컬 잡까지 선다
                 logger.exception("plm sync poll failed")
+
+        if sem.locked():
+            # 자리가 다 찼다 — 날 때까지 집지 않는다. 집어 놓고 기다리면 돌지도 않는 잡이 running 으로 보여 그 취소가 자리가 날 때까지 밀리고,
+            # 그동안 고리가 서서 심장 박동 · 바깥 일(위의 폴링들)도 멈춘다
+            await asyncio.wait(tasks, timeout=1.0, return_when=asyncio.FIRST_COMPLETED)
+            continue
 
         async with SessionLocal() as db:
             job_id = await _claim_one(db)
@@ -1132,12 +1152,34 @@ async def _loop() -> None:
 
 
 _worker_task: asyncio.Task | None = None
+_beat_at: datetime | None = None        # 고리가 마지막으로 돈 때(심장 박동) — 이 프로세스의 것이다
+
+
+def _log_worker_end(task: asyncio.Task) -> None:
+    """고리가 예외로 끝나면 그때 로그에 남긴다 — 서버가 내려갈 때까지 아무도 이 태스크를 기다리지 않는다."""
+    if not task.cancelled() and (exc := task.exception()) is not None:
+        logger.error("worker loop died — queued jobs will not run until the API is restarted", exc_info=exc)
 
 
 def start_worker() -> None:
     global _worker_task
     _stop.clear()
     _worker_task = asyncio.create_task(_loop())
+    _worker_task.add_done_callback(_log_worker_end)
+
+
+def worker_state() -> dict:
+    """이 서버의 워커가 살아 있나(system/status 의 worker 칸). 고리는 할 일이 없어도, 자리가 다 차도 1초쯤마다 돈다 — 바깥(외부 잡 ·
+    기준정보)을 기다리는 동안만 박동이 늦는다."""
+    note = None
+    if _worker_task is None:
+        note = "이 서버에는 워커가 없습니다 — 대기 중인 잡이 돌지 않습니다"
+    elif _worker_task.done():
+        exc = None if _worker_task.cancelled() else _worker_task.exception()
+        note = (f"워커가 멈췄습니다{f'({type(exc).__name__})' if exc else ''} — 대기 중인 잡이 돌지 않습니다. 까닭은 서버 로그에 있고, "
+                "API 를 다시 띄우면 다시 돕니다")
+    return {"alive": note is None, "last_beat_at": _beat_at.isoformat() if _beat_at else None,
+            "beat_age_s": round((datetime.now(timezone.utc) - _beat_at).total_seconds(), 1) if _beat_at else None, "note": note}
 
 
 # 종료 때 실행기에 SIGTERM 을 보내고 SIGKILL 까지 기다리는 초. lifespan 이 stop_worker 를 3.5초(main.py),
