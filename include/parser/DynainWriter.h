@@ -76,12 +76,16 @@ public:
      */
     void setLargeDeformation(bool large) { largeDeformation_ = large; }
 
+    // 머리의 「Strain type」 에 적을 글 — 두 가지로 센 결과를 한 파일에 담을 때(assemble). 비면 strainType 을 적는다
+    void setStrainNote(const std::string& note) { strainNote_ = note; }
+
 private:
     // 원본 덱의 개행. 이것이 없어서 .dynain 이 늘 LF 로 나갔다(원본이 CRLF 여도).
     DeckNewline newline_ = DeckNewline::LF;
     int fieldWidth_ = 8;
     std::string errorMessage_;
     bool largeDeformation_;
+    std::string strainNote_;
 
     std::string getCurrentDateTime();
 };

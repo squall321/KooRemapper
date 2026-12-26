@@ -2371,6 +2371,7 @@ bool ModelAssembler::applyReplaceImpl(const ReplaceOperation& op, double E, doub
             if (er.isValid && prestressResult.hasMaterial) {
                 er.elementId += elemIdOffset;
                 accumulatedResults_.push_back(er);
+                ++greenResults_;
             }
         }
 
@@ -8402,6 +8403,7 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
         }
     }
 
+    const bool allGreen = greenResults_ > 0 && greenResults_ == accumulatedResults_.size();   // 합치기 전의 수로 본다
     // Merge stress results: same element from multiple operations → sum stresses
     if (accumulatedResults_.size() > 1) {
         std::map<int, ElementResult> merged;
@@ -9819,7 +9821,10 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
             DynainWriter dynainWriter;
             dynainWriter.setNewline(deckNewline_);   // refFile 이 비어 있어 자동 판정이 안 된다
             dynainWriter.setFieldWidth(deckFieldWidth(rawLines_));   // LONG 덱이면 dynain 도 LONG=Y
-            if (!dynainWriter.writeFile(dynainFile, finalResult, StrainType::ENGINEERING,
+            // 머리 주석 — replace 는 Green-Lagrange, 그 밖의 op 은 작은 변형률로 센다(2026-12-26 — 예전엔 늘 Engineering 이라고 적었다)
+            if (greenResults_ > 0 && !allGreen) dynainWriter.setStrainNote("Engineering · Green-Lagrange (replace)");
+            dynainWriter.setLargeDeformation(allGreen);
+            if (!dynainWriter.writeFile(dynainFile, finalResult, allGreen ? StrainType::GREEN_LAGRANGE : StrainType::ENGINEERING,
                                          "", "assemble")) {
                 errorMessage_ = "Failed to write dynain: " + dynainWriter.getErrorMessage();
                 return false;

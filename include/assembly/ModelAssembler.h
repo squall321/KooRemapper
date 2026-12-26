@@ -569,6 +569,7 @@ private:
 
     // Dynain accumulation
     std::vector<ElementResult> accumulatedResults_;
+    size_t greenResults_ = 0;   // 그 가운데 Green-Lagrange 변형률로 센 것(replace 의 prestress) — dynain 머리의 주석이 말한다
     std::vector<std::pair<size_t, std::string>> resultsBy_;   // (그 처리가 끝난 때의 결과 수, 처리 이름) — 결과를 낸 처리(noteOpFinished)
     std::set<int> resultsLeft_;                               // pid_refs: warn 으로 말하고 둔 결과의 지운 요소 — 뒤 처리의 이름으로 다시 말하지 않는다
     std::vector<std::string> steps_;                          // 단계의 이름(「2 단계 restack」) — 끝이 지금 단계(beginStep)
