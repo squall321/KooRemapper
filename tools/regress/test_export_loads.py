@@ -1562,6 +1562,8 @@ def section_o(binary, wd):
             o, rep = read(binary, wd, t, base + rows(some, (10,), (5, 6)) + rows(other, ("&sid",), (1, 2)) + spc)
             check("O-12 %s%s — 번호를 읽지 못한 %s 세트가 있으면 같은 번호를 모으는 세트의 멤버가 %s" % ("★" if want == "dropped" else "", t, name, "다인지 알 수 없다고 말한다" if want == "dropped" else "다 있다"),
                   card(rep, "*BOUNDARY_SPC_SET")["class"] == want and ("번호를 읽지 못한" in why(rep, "*BOUNDARY_SPC_SET")) == (want == "dropped") and card(rep, some)["class"] == want, (why(rep, some), why(rep, "*BOUNDARY_SPC_SET")))
+        w = why(read(binary, wd, t, base + rows("*SET_NODE_LIST", ("&sid",), (1, 2, 3)) + spc)[1], "*BOUNDARY_SPC_SET")
+        check("O-13 ★%s — 번호를 읽지 못한 세트가 있으면 「덱에 없다」 고 덱 탓을 하지 않는다" % t, "세트 10" in w and "번호를 읽지 못한 *SET_NODE_LIST" in w and "덱 결함" not in w and "덱에 없다" not in w, w)
         for d, word in ((1, "가로축이 늘지 않는"), (6, "다각형"), (-2, "직물")):
             w = why(read(binary, wd, t, base + line(0, 0, 0, 0, 0, d))[1], "*LOAD_NODE_POINT")
             check("O-4 %s — DATTYP %d 인 곡선의 까닭은 응력이 아니라 그 자료의 뜻을 말한다" % (t, d), word in w and "응력 곡선이 아니다" not in w, w)
