@@ -10496,6 +10496,36 @@ bool ModelAssembler::applyFormStrain(const FormStrainOperation& op) {
     for (const auto& [pid, part] : baseMesh_.parts) secOf[pid] = part.sectionId;
     for (const auto& p : part_cards::parts(rawLines_)) if (p.pid > 0 && !p.layered) secOf.emplace(p.pid, p.secid);
 
+    // ★셸이 주 덱에 있는데 셈하지 못하는 파트와 그 까닭 — 층 파트 · *PART 나 *SECTION_SHELL 이 인클루드에만 있는 파트(2026-12-26 — 예전엔 대상을 안 적으면
+    //   「no eligible shell parts」 로 없는 *SECTION_SHELL · MAT_024 를 탓했고, 적으면 「not found」 였다)
+    std::map<int, std::string> cannot;
+    {
+        std::set<int> shellPids;
+        for (const auto& [eid, e] : baseMesh_.elements) { (void)eid; if (e.type == ElementType::QUAD4) shellPids.insert(e.partId); }
+        const int fw = deckFieldWidth(rawLines_);   // 머리(*KEYWORD) 없는 인클루드는 주 덱의 폭
+        auto look = [&](const std::vector<std::string>& L, const std::string& path) {
+            for (const auto& p : part_cards::parts(L, fw))
+                if (shellPids.count(p.pid) && !secOf.count(p.pid))
+                    cannot.emplace(p.pid, p.layered ? "층마다 재질을 적는 파트(" + deckscan::kwBare(deckscan::keywordToken(L[p.kwLine])) + ")라 항복 응력이 하나가 아니다"
+                                                    : "*PART 카드가 인클루드 「" + path + "」 안에 있다" + ma_flattenHint());
+        };
+        look(rawLines_, "");
+        std::map<int, int> noSection;               // 주 덱에 *SECTION_SHELL 이 없는 셸 파트 → SECID
+        for (const auto& [pid, secid] : secOf) if (shellPids.count(pid) && !baseMesh_.shellSections.count(secid) && !own.count(pid)) noSection.emplace(pid, secid);
+        for (const auto& f : incl_.files) {
+            look(f.lines, f.path);
+            if (noSection.empty()) continue;
+            std::vector<std::string> wide;
+            if (fw >= 20 && !hasKeywordCard(f.lines)) {
+                wide = {"*KEYWORD LONG=Y"};
+                wide.insert(wide.end(), f.lines.begin(), f.lines.end());
+            }
+            const auto secs = part_cards::shellSections(wide.empty() ? f.lines : wide);
+            for (const auto& [pid, secid] : noSection)
+                if (secs.count(secid)) cannot.emplace(pid, "*SECTION_SHELL(SECID " + std::to_string(secid) + ")이 인클루드 「" + f.path + "」 안에 있다" + ma_flattenHint());
+        }
+    }
+
     // 재질은 주 덱 · 앞 단계가 더한 블록 · 인클루드에서 찾는다(2026-12-23 — 예전엔 인클루드의 *MAT_024 를 항복 응력이 없는 것으로 보았다)
     std::map<int, std::string> noMat;
     std::set<int> matPids;
@@ -10507,7 +10537,9 @@ bool ModelAssembler::applyFormStrain(const FormStrainOperation& op) {
         // Single part mode
         const auto partIt = secOf.find(op.targetPid);
         if (partIt == secOf.end()) {
-            errorMessage_ = "FormStrain: target PID " + std::to_string(op.targetPid) + " not found";
+            const auto why = cannot.find(op.targetPid);
+            errorMessage_ = why == cannot.end() ? "FormStrain: target PID " + std::to_string(op.targetPid) + " not found"
+                                                : "FormStrain: PID " + std::to_string(op.targetPid) + " 의 소성 변형률을 셀 수 없다 — " + why->second;
             return false;
         }
 
@@ -10536,8 +10568,9 @@ bool ModelAssembler::applyFormStrain(const FormStrainOperation& op) {
         }
         if (ownBadRefused(op.targetPid)) return false;
         if (thickness <= 0 && !own.count(op.targetPid)) {
-            infoMessages.push_back("  FormStrain: PID " + std::to_string(op.targetPid) +
-                " has no shell thickness - skipped");
+            const auto why = cannot.find(op.targetPid);
+            infoMessages.push_back((why == cannot.end() ? "  FormStrain: PID " : "  [WARN] FormStrain: PID ") + std::to_string(op.targetPid) +
+                " has no shell thickness - skipped" + (why == cannot.end() ? "" : " — " + why->second));
             return true;
         }
 
@@ -10576,6 +10609,7 @@ bool ModelAssembler::applyFormStrain(const FormStrainOperation& op) {
 
     } else {
         // Auto-detect mode: scan all parts
+        for (const auto& [pid, why] : cannot) infoMessages.push_back("  [WARN] FormStrain: PID " + std::to_string(pid) + " - skipped — " + why);
         for (const auto& [pid, secid] : secOf) {
             // Check: shell section exists?
             auto secIt = baseMesh_.shellSections.find(secid);
@@ -10632,7 +10666,9 @@ bool ModelAssembler::applyFormStrain(const FormStrainOperation& op) {
 
     formStrainParts_ += processedParts;
 
-    if (processedParts == 0) {
+    if (processedParts == 0 && !cannot.empty()) {
+        infoMessages.push_back("  FormStrain: 소성 변형률을 낸 셸 파트가 없다 — 까닭은 위의 경고에 적었다");
+    } else if (processedParts == 0) {
         infoMessages.push_back("  FormStrain: no eligible shell parts found (need SECTION_SHELL + MAT_024 with SIGY > 0)");
     } else {
         infoMessages.push_back("  FormStrain total: " + std::to_string(processedParts) +
