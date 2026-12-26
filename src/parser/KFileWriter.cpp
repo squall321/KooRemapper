@@ -454,9 +454,7 @@ void KFileWriter::writeElementSection(std::ostream& file, const Mesh& mesh) {
     std::vector<std::pair<int, const Element*>> plain, hex20;
     for (const auto& se : sortedElements) {
         const auto* all = mesh.allNodesOf(se.first);
-        const auto ef = mesh.partSolidElform.find(se.second->partId);
-        const bool cubicTet = ef != mesh.partSolidElform.end() && ef->second == 27;
-        (all && all->size() == 20 && !cubicTet ? hex20 : plain).push_back(se);
+        (all && all->size() == 20 && !mesh.cubicTetPart(se.second->partId) ? hex20 : plain).push_back(se);
     }
     if (!plain.empty()) writeSolidBlock(file, mesh, plain, "*ELEMENT_SOLID");
     if (!hex20.empty()) writeSolidBlock(file, mesh, hex20, "*ELEMENT_SOLID_H20");

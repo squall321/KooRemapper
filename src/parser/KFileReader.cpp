@@ -289,6 +289,7 @@ Mesh KFileReader::readStream(std::istream& file, const std::string& filename) {
                         "없어 덱을 읽지 않는다 — 덱의 번호를 낮춘 뒤 다시 돌린다";
         throw std::runtime_error(errorMessage_);
     }
+    findCubicTets();
 
     return std::move(mesh_);
 }
@@ -299,7 +300,7 @@ Mesh KFileReader::readStream(std::istream& file, const std::string& filename) {
 //     절점 카드의 N9 · N10 이 찬 요소는 섹션이 다른 정식(10 · 13 …)이거나 없어도 10 절점 사면체다(2026-12-23 — 절점이 8 개 이하인 꼴은 두 칸이
 //     비고 20 개 이상은 절점 줄이 더 온다). 예전엔 앞 8칸을 육면체로 읽어 음의 야코비안 · 틀린 부피 · 틀린 면을 냈다.
 //   · 23·24·29(20·27·64절점 육면체) — 앞 8칸이 코너다(예전과 같다 — 실측으로 1차와 단면이 같았다).
-//   · 25·26·27·28 — 매뉴얼 본문에 코너 차례가 없다(「그림을 보라」뿐 · `*SECTION_SOLID` Remark 16 「개발 중」). 예전처럼
+//   · 25·26·27·28(섹션이 없는 20 절점은 `findCubicTets` 가 가른다) — 매뉴얼 본문에 코너 차례가 없다(「그림을 보라」뿐 · `*SECTION_SOLID` Remark 16 「개발 중」). 예전처럼
 //     앞 8칸을 담고 기하는 거절한다(`figure::secondOrderSolidPids`). 짐작한 코너로 그럴듯한 값을 내는 것이 가장 나쁘다.
 // 칸이 하나라도 0 이면 모자란 카드다 — `partIncompleteSolids` 에 센다(그 파트의 기하도 거절된다).
 void KFileReader::addSecondOrderSolid(int eid, int pid, const std::vector<int>& all, int count) {
@@ -330,6 +331,40 @@ void KFileReader::addSecondOrderSolid(int eid, int pid, const std::vector<int>& 
     addReadElement(mesh_, elem, turn);
     mesh_.solidAllNodes[eid] = std::move(full);
     if (!complete) mesh_.partIncompleteSolids[pid]++;
+}
+
+// 섹션이 이 덱에 없는 20 절점 솔리드 — 카드의 꼴은 육면체(ELFORM 23)와 사면체(ELFORM 27)가 같다. 육면체는 N9 ~ N20 이 저마다 어느 모서리의 가운데 둘레(모서리 길이의
+// 0.35 배 안 — 90 도로 휜 모서리가 0.21 배다)에 있고 열두 모서리가 모두 그런 절점을 갖는다. 중간절점의 차례는 묻지 않는다(아래 · 옆 · 위로 적는 도구가 있고, 코너로 재는
+// 값은 그 차례와 상관없다). 사면체의 스무 절점은 그렇지 않다. 요소마다 재어 파트마다 많은 쪽을 따른다. 절점 수 옵션(`_H20` · `_T20`)은 이름이 말하고, 절점이 이 덱에
+// 없는 요소는 세지 않는다
+void KFileReader::findCubicTets() {
+    std::map<int, long> votes;   // PID → 사면체 − 육면체
+    for (const auto& [eid, all] : mesh_.solidAllNodes) {
+        const Element* e = all.size() == 20 ? mesh_.getElement(eid) : nullptr;
+        if (!e || mesh_.partSolidElform.count(e->partId)) continue;
+        const auto* v = mesh_.variantOf(eid);
+        const std::string kw = v && v->kw >= 0 ? mesh_.variantKeywords[static_cast<size_t>(v->kw)] : std::string();
+        bool tet = kw.find("_T20") != std::string::npos, known = true;
+        if (!tet && kw.find("_H20") == std::string::npos) {
+            std::array<Vector3D, 20> p;
+            for (size_t i = 0; i < p.size() && known; ++i) {
+                const Node* n = mesh_.getNode(all[i]);
+                if (n) p[i] = n->position;
+                known = n != nullptr;
+            }
+            std::set<size_t> placed;   // 모서리 가운데 둘레에 있는 절점
+            for (const auto& [a, b] : topo::midEdgesOf(ElementType::HEX20)) {
+                const Vector3D from = p[static_cast<size_t>(a)], to = p[static_cast<size_t>(b)];
+                bool met = false;
+                for (size_t i = 8; i < p.size(); ++i)
+                    if (((from + to) * 0.5 - p[i]).magnitude() <= 0.35 * (to - from).magnitude()) { placed.insert(i); met = true; }
+                tet = tet || !met;
+            }
+            tet = tet || placed.size() < 12;
+        }
+        if (known) votes[e->partId] += tet ? 1 : -1;
+    }
+    for (const auto& [pid, n] : votes) if (n > 0) mesh_.cubicTetParts.insert(pid);
 }
 
 // *PART 와 *SECTION_SOLID 를 훑어 '이 파트 요소는 절점이 몇 개인가' 를 채운다. 섹션이 이 파일에 없는 파트는 옵션 없는 `*ELEMENT_SOLID` 카드의 꼴로

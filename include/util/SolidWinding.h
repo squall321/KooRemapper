@@ -30,9 +30,7 @@ inline std::array<int, 8> slots(const Mesh& m, const Element& e) {
 // 덱 차례 전체 절점의 중간절점 차례를 아는가(`topo::midEdgesOf`) — 10 절점 사면체와 20 절점 육면체. 27 · 64 절점과 20 절점 사면체(`_T20` · ELFORM 27)는 모른다
 inline bool midOrderKnown(const Mesh& m, const Element& e, const std::vector<int>& all) {
     const Mesh::ElementVariant* v = m.variantOf(e.id);
-    const auto ef = m.partSolidElform.find(e.partId);
-    const bool cubicTet = (v && v->kw >= 0 && m.variantKeywords[static_cast<size_t>(v->kw)].find("_T20") != std::string::npos) ||
-                          (ef != m.partSolidElform.end() && ef->second == 27);
+    const bool cubicTet = (v && v->kw >= 0 && m.variantKeywords[static_cast<size_t>(v->kw)].find("_T20") != std::string::npos) || m.cubicTetPart(e.partId);
     return e.type == ElementType::TET10 ? all.size() == 10 : all.size() == 20 && !cubicTet && e.type != ElementType::TET4;
 }
 

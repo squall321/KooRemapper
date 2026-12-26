@@ -1264,6 +1264,7 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
     std::map<int, int> mm2ndElform;                     // 2차 파트 → ELFORM(요소가 있는 파트만)
     for (const auto& pe : mesh.getPartSolidElform())
         if (KooRemapper::figure::isSecondOrderElform(pe.second) && byPart.count(pe.first)) mm2ndElform[pe.first] = pe.second;
+    for (const auto& pe : mmBad2nd) mm2ndElform.emplace(pe);   // 섹션이 덱에 없는 파트(ELFORM 0) — 값이 빈 까닭을 이 목록만 보는 화면도 말한다
     if (!mmBad2nd.empty()) {
         console.warning("[modelmeta] " + KooRemapper::figure::secondOrderSolidWhy(mmBad2nd, mesh));
         console.warning("[modelmeta] 그 파트의 volume·area_ext·proj·edge_len·mass 는 JSON 에 null 과 까닭(geometry_reason·"
@@ -1279,7 +1280,7 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
     for (auto& p : parts) {
         for (const auto& pe : mmBad2nd) {
             if (pe.first != p.pid) continue;
-            p.geomWhy = "2차 솔리드(ELFORM " + std::to_string(pe.second) + ") — " +
+            p.geomWhy = "2차 솔리드(" + (pe.second ? "ELFORM " + std::to_string(pe.second) : std::string("*SECTION_SOLID 가 덱에 없음")) + ") — " +
                         KooRemapper::figure::secondOrderSolidReason(mesh, pe.first, pe.second) +
                         "(그 기하로 잰 값은 믿을 수 없다)";
             p.hasMass = false;
@@ -1474,7 +1475,7 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
           "model.bbox_min.x = -40, bbox_used_min.x = 0). 낙하판·접촉면은 **used 기준**으로 "
           "놓아라 — 현장 덱에서 두 기준이 14.55mm vs 67.50mm 로 갈려 낙하판이 기기 밖 53mm 에 "
           "생겼다. 기준은 bbox_basis/bbox_used_basis 가 말한다\",\n"
-       << "    \"second_order\": \"part.second_order=true 면 2차(고차) 솔리드 파트다(ELFORM 16·17·23-29). "
+       << "    \"second_order\": \"part.second_order=true 면 2차(고차) 솔리드 파트다(ELFORM 16·17·23-29 — elform 0 은 섹션이 덱에 없어 카드의 절점으로 가린 것). "
           "리더가 절점 칸을 다 읽고 코너를 제자리에 놓으므로 volume·area_ext·proj·edge_len·mass 는 **코너로 잰 값**이다 — "
           "part.geometry_basis = corners. 모서리가 곧으면 정확하고, 중간절점이 휜 모서리는 곧게 본다. n_node·bbox·"
           "model.orphan_nodes 는 중간절점까지 세어 정확하다. 코너 차례를 매뉴얼 본문이 적지 않은 ELFORM(25·26·27·28)과 "
