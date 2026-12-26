@@ -26,6 +26,7 @@
   F-15 ★둥글린 상자의 mid_surface 도 옆벽을 쓰지 않는다
   F-16 ★한 띠에서 일부만 옆벽으로 보았으면 [WARN] 으로 말한다(메시가 고르지 않은 잘린 공 — 말없이 24% 를 잃었다)
   F-17 ★휜 판의 끝 벽 — 한쪽 끝을 눕힌 50 ~ 75 도 호, 가운데를 맞춘 100 ~ 150 도 호의 윗면 · 아랫면에 끝 벽이 들지 않는다(전엔 45 도 넘게 기운 끝의 벽이 들었다)
+       거친 물결의 각진 마루 너머 자락은 끝 벽이 아니다 — 가파른 면이 딸려 있다
   F-18 그릇의 테는 윗면이다 — 위를 똑바로 보는 테는 빼지 않고, 그 장수를 말한다. 비틀며 굽힌 네모 막대(예제 bendtwist)에서도 위를 보는 면을 빼지 않는다
   F-19 윗면을 빼지 않는다 — 비탈 45 도 · 48 도의 둥글린 사다리꼴 · 다리가 짧은 75 ~ 85 도 꺾은 판 · 바닥이 평평한 거친 돔 · 넓은 벽에 얹힌 두 단 모따기(22 · 47 도) · 사면체로 채운 공.
        둥글림보다 낮은 옆벽을 꺾이는 차례로 골라 빼던 규칙(2026-12-26 — 게시하지 않았다)이 이 꼴들의 맨 아래 줄을 말없이 뺐다. 낮은 옆벽은 설명서에 적은 한계다
@@ -239,6 +240,25 @@ def main():
             return r * math.sin(a), float(j), 5.0 - r * math.cos(a)
         return (16, 4, 2), at
     cells("F-17 ★한쪽 끝을 눕힌 50 · 60 · 75 도 호 · 가운데를 맞춘 100 · 120 · 150 도 호 — 끝 벽이 들지 않는다", [arc(d, d >= 100) + (tet, 0.0, False) for d in (50, 60, 75, 100, 120, 150) for tet in both])
+
+    def wavy(waves, nx, long):                              # 높이 1.8 의 물결을 거칠게 나눈 두께 0.5 의 판 — 마루가 각지고 비탈이 직각에 가깝게 꺾인다
+        def at(i, j, k):
+            x, f = long * (i / nx - 0.5), 2 * math.pi * waves / long
+            s, h = 1.8 * f * math.cos(f * x), 0.5 * (k - 0.5)
+            q = math.sqrt(1 + s * s)
+            return x - h * s / q, 1.5 * j, 1.8 * math.sin(f * x) + h / q
+        return (nx, 4, 1), at
+    bad = []
+    for n, at in (wavy(2, 24, 6.0), wavy(1, 9, 8.0)):
+        for tet in both:
+            text, over, under = solid(n, at, tet)
+            c.put("m.k", text)
+            pos = Deck(c.path("m.k")).nodes
+            for face, layer in (("top", over), ("bottom", under)):
+                rc, rc2, a, s, _, _ = pull(face)
+                if rc or rc2 or a != s or within(a, layer, pos) != n[0] * 4 * (2 if tet else 1):
+                    bad.append((n, tet, face, rc, rc2, a and within(a, layer, pos)))
+    c.check("F-17 거친 물결 둘 — 각진 마루 너머의 자락을 끝 벽으로 보지 않는다(겉 96 · 36 장 모두)", not bad, bad)
 
     def bowl(i, j, k):                                      # 반구 껍질(안쪽 반지름 3 · 두께 1)을 엎지 않은 그릇 — 테는 z = 0 에서 위를 본다
         x, y = (2 * (v / 8) - 1 for v in (i, j))
