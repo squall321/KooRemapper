@@ -129,6 +129,7 @@ struct Deck {
     std::map<size_t, std::set<std::string>> undefined;   // resolveParameters 뒤 — 줄 → 그 줄이 쓰는, 정의가 어디에도 없는 변수(보고에 적을 글). 줄의 글자는 그대로다
     std::set<size_t> idLines;                  // resolveParameters 뒤 — 벌마다 ID 줄이 오는 `_ID` 카드의 ID 줄(제목이 &이름 하나뿐이어도)
     bool sealed = false;                       // 암호문(PGP)을 뺀 덱이다 — 없는 정의가 그 안에 있을 수 있다
+    bool scattered = false;                    // 정의를 여러 파일에서 모아 차례와 파일을 잃은 덱이다 — 정의가 모두 같은 값인 이름만 풀고 *PARAMETER_LOCAL 의 이름은 풀지 않는다
     std::string title;                         // *TITLE 줄
     Analysis analysis = Analysis::None;
     std::string analysisUnread;                // 해석 종류를 정하는 칸인데 읽지 못한 것(「IMFLAG &imf」) — 비어 있지 않으면 analysis 는 Mixed 다

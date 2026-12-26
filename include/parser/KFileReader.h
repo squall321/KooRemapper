@@ -72,6 +72,9 @@ public:
     // 쓰려고 본다 — 예전엔 `I10=Y` · `LONG=Y` 덱을 맨 `*KEYWORD` 아래 8칸으로 썼다(2026-11-21)
     int deckFieldWidth() const { return deckFw_; }
 
+    // 메시에 싣는 재질의 키워드인가(맨 앞 `*` 없이) — modelmeta 가 「값을 못 읽었다」 를 싣지 않는 재질에 말하지 않으려고 본다
+    static bool isSupportedMaterial(const std::string& keyword);
+
     /**
      * Get number of lines processed
      */
@@ -93,6 +96,8 @@ private:
     mutable std::string intOverflow_;  // 정수 상한을 넘는 정수의 첫 자리(「N째 줄의 정수 …」) — 있으면 읽기 끝에 거절한다
     bool variableMaterial_ = false;    // 읽은 재질 카드에 `&변수` 가 있다 — 다 읽은 뒤 *PARAMETER 의 값으로 한 번 더 읽는다
     void solveVariableMaterials(std::istream& file);
+    std::string includesOf_;           // 읽는 줄의 *INCLUDE 를 풀 주 덱의 경로 — 비면 따라가지 않는다(줄로 받은 덱 · 이미 펼친 덱)
+    Mesh openDeck(const std::string& filename, const std::string& includesOf);
     // 지금 섹션의 정수 칸 폭. 키워드 접미사가 덱 기본값을 덮어쓴다(19342-19360).
     int sectionFieldWidth() const;
     int cardFieldWidth() const;   // 10 칸 카드의 칸 폭 — LONG 이면 20
@@ -130,7 +135,6 @@ private:
     void skipToNextKeyword(std::istream& file);
     void skipDataLines(std::istream& file, int count);
     bool isMaterialKeyword(const std::string& keyword) const;
-    bool isSupportedMaterial(const std::string& keyword) const;
 
     // Helper methods
     bool isKeywordLine(const std::string& line) const;

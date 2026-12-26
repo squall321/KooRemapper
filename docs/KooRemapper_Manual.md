@@ -5885,8 +5885,9 @@ operations:
   단독 prestress 의 `--E` · `--nu`, map 의 `prestress:` 도 같습니다. 이 전 판은 PR 0.6 으로 부호가 뒤집힌 응력을 종료 코드 0 으로 썼고(단독 squeeze 는 PR 0.5 에서 inf),
   `nu: 0` 이면 함께 준 E 까지 버리고 덱의 재질로 셌습니다. 음수 PR(-1 과 0 사이)은 replace 와 단독 prestress 가 거절했습니다.
   회귀 `test_stress_material_range.py`.
-- **`&변수` 와 곡선으로 준 재질(2026-12-26)**: E · PR 칸의 `&변수` 는 덱과 인클루드의 `*PARAMETER` 값으로 풀어 셉니다. 값이 없거나 하나로 정해지지 않으면(같은 이름의 다른 값 ·
-  `_LOCAL` · `_MUTABLE` · `_DUPLICATION` 카드가 있는 덱) 이름을 말하고 종료 코드 1 입니다. `*MAT_027` 의 Card 2 에 곡선(LCID)이 있으면 A · B 는 쓰이지 않으므로(Vol II 2-279) E 를 모르는
+- **`&변수` 와 곡선으로 준 재질(2026-12-26)**: E · PR 칸의 `&변수` 는 덱과 인클루드의 `*PARAMETER` 값으로 풀어 셉니다. 그 이름의 정의가 여럿이면 값이 모두 같을 때만 풉니다. 정의가 없거나,
+  값이 갈리거나(주 덱과 인클루드가 다른 값을 준 덱도 — LS-DYNA 는 먼저 읽은 것을 씁니다 · Vol_I 36-6), `*PARAMETER_LOCAL` 로 정의한 이름이면 이름을 말하고 종료 코드 1 입니다. 다른 이름의 정의는
+  상관없습니다. `*MAT_027` 의 Card 2 에 곡선(LCID)이 있으면 A · B 는 쓰이지 않으므로(Vol II 2-279) E 를 모르는
   것으로 보고 `PID 1: MID 1(…) 의 물성은 곡선(LCID 9)이 정한다 …` 와 종료 코드 1 입니다 — 맨 위 `material:` 에 E · nu 를 주십시오. 곡선에서 E 를 셈하지는 않습니다. 이 전 판은 쓰이지 않는
   A · B 로 셈한 응력을 냈고, replace 는 `&변수` 인 PR 을 0 으로 읽었습니다(둘 다 종료 코드 0). 회귀 `test_material_curve_and_parameter.py`.
 - **정의되지 않은 절점(2026-12-14 · 11차 검토 D2)**: split · refine · convert(hex20 · tet10 · quad8 · tria6) · elform 올림(16 · 17 · 23 · 셸 23 · 24)은
@@ -7499,9 +7500,9 @@ KooRemapper modelmeta <config.yaml>
 > `*MAT_RIGID` · `*MAT_PIECEWISE_LINEAR_PLASTICITY` 의 첫 줄에서도 E 를 읽고 `nu` 는 0(빈 칸의 값 — Vol_II 2-146)입니다. 이 전 판은 `E` 와 `nu` 가 없었습니다. 한 키워드 아래 쌓인
 > `*MAT_VISCOELASTIC`(006) · `*MAT_MOONEY-RIVLIN_RUBBER`(027)의 둘째 재질부터도 `E` 와 `nu` 를 셉니다. 메시를 읽는 공용 리더가 이렇게 읽으므로 재질 값을 쓰는 `neutralaxis` · `section` ·
 > `cclip` · `replace` 도 같은 값을 씁니다. 회귀 `test_modelmeta_layered_parts.py` · `test_reader_material_cards.py`.
-> E · PR 칸의 `&변수` 는 덱과 인클루드의 `*PARAMETER` 값으로 풀어 읽습니다. 풀지 못한 PR 은 `nu` 칸을 빼고, 곡선(Card 2 의 LCID)으로 준 `*MAT_027` 은 A · B 가 쓰이지 않으므로(Vol II 2-279) `E`
+> E · PR 칸의 `&변수` 는 덱과 인클루드의 `*PARAMETER` 값으로 풀어 읽습니다. 그 이름의 정의가 여럿이면 값이 모두 같을 때만 풉니다. 풀지 못한 PR 은 `nu` 칸을 빼고, 곡선(Card 2 의 LCID)으로 준 `*MAT_027` 은 A · B 가 쓰이지 않으므로(Vol II 2-279) `E`
 > 칸을 뺍니다. 두 경우 모두 `[WARN]` 한 줄이 MID 를 댑니다. `decktables` 는 그 칸이 `null` 이고 `values_reason` 이 `value_not_read` · `e_not_known` 입니다(2026-12-26 — 이 전 판은 `nu` 0 과 쓰이지
-> 않는 A · B 의 E 를 냈습니다). 읽지 못한 RO 도 `ro` 가 0 이 아니라 `null` 이고 까닭은 `value_not_read` 입니다. `section` 은 E 를
+> 않는 A · B 의 E 를 냈습니다). 읽지 못한 RO 도 `ro` 가 0 이 아니라 `null` 이고 까닭은 `value_not_read` 입니다(값이 0 인 `&변수` 는 0 입니다). `section` 은 E 를
 > 읽지 못한 파트의 `E` 를 `null` 로, 그림에는 「E 모름」 으로 적고 그 파트를 `[WARN]` 한 줄로 댑니다(이 전 판은 0). 회귀 `test_material_curve_and_parameter.py`.
 >
 > **쌓인 셸 섹션(2026-12-26)**: 한 `*SECTION_SHELL` 아래 쌓인 섹션은 두께를 모두 읽습니다. 셸 두께를 쓰는 다른 op 도 같습니다. 이 전 판은 첫 섹션만 읽어 둘째 섹션을 쓰는 파트의

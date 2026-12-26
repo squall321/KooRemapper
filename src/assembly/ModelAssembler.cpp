@@ -25606,7 +25606,9 @@ std::map<int, MaterialData> ModelAssembler::partMaterialsIn(const std::vector<st
                         if (name.rfind("*MAT_027", 0) == 0 || name.rfind("*MAT_MOONEY-RIVLIN_RUBBER", 0) == 0)
                             for (size_t r = s.card1 + 1; r <= s.last && cell.empty(); ++r)
                                 if (const std::string c = cardcut::isCommentLine(T[r]) ? std::string() : mergemat::rubberCurve(T[r], b.width); !c.empty())
-                                    cell = "의 물성은 곡선(LCID " + c + ")이 정한다 — A · B 는 쓰이지 않아(Vol_II *MAT_027) E 를 셀 수 없다";
+                                    cell = c.find('&') != std::string::npos
+                                               ? "의 곡선(LCID) 칸이 매개변수(" + c + ")다 — *PARAMETER 에서 값을 하나로 정하지 못해, 곡선이 있어 A · B 가 쓰이지 않는지 모른다"
+                                               : "의 물성은 곡선(LCID " + c + ")이 정한다 — A · B 는 쓰이지 않아(Vol_II *MAT_027) E 를 셀 수 없다";
                     }
             if (const auto v = cur_scanPartVariantIds(T); partKw.empty() && v.count(pid)) partKw = v.at(pid);
             const auto plain = partCardPids(T);
@@ -25633,18 +25635,23 @@ std::map<int, MaterialData> ModelAssembler::partMaterialsOf(const std::string& d
     yamlSkipBOM(f);   // 맨 앞 BOM 은 건너뛴다(리더와 같다) — 안 떼면 `*KEYWORD LONG=Y` 를 못 알아봐 칸 폭이 틀린다
     std::vector<std::string> L;
     bool bulk = false;   // 절점 · 요소 줄은 담지 않는다 — 단독 명령은 큰 덱을 흘려 읽는다
+    bool onMat = false, variable = false;   // *PART · *MAT 에 `&변수` 가 있다
     for (std::string l; std::getline(f, l);) {
         if (!l.empty() && l.back() == '\r') l.pop_back();
         if (deckscan::isKeywordLine(l)) {
             const std::string u = mw_upper(l);
             bulk = u.rfind("*NODE", 0) == 0 || u.rfind("*ELEMENT", 0) == 0;
+            onMat = u.rfind("*PART", 0) == 0 || u.rfind("*MAT", 0) == 0;
         } else if (bulk) continue;
+        variable = variable || (onMat && l.find('&') != std::string::npos);
         L.push_back(l);
     }
     std::map<int, std::string> miss;
     auto out = partMaterialsIn(L, {}, {}, pids, miss, true, uncounted);
     anyMat = !matids::defined(L).empty();
-    if (anyMat && miss.empty()) return out;   // 주 덱에 다 있으면 인클루드를 읽지 않는다
+    // 주 덱에 다 있으면 인클루드를 읽지 않는다. `&변수` 가 있으면 읽는다 — 같은 이름을 인클루드가 다른 값으로 정의하면 assemble 처럼 멈춘다(2026-12-26)
+    if (anyMat && miss.empty() && !variable) return out;
+    if (uncounted) uncounted->clear();
     const auto incl = include_closure::readScan(deckFile, L);
     anyMat = anyMat || !include_closure::unreadText(incl, nullptr).empty();
     for (const auto& i : incl.files) anyMat = anyMat || !matids::defined(i.lines).empty();

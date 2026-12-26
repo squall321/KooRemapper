@@ -294,15 +294,15 @@ int runSqueeze(const std::string& meshFile, const std::string& configFile,
     // 파트의 재질 — 주 덱 · 인클루드(assemble 과 같은 읽기). 하나라도 못 찾으면 멈춘다(2026-12-23 — 예전엔 덱에 다른 재질이 있으면 그 파트의 응력을 말없이 뺐다)
     std::map<int, MaterialData> partMats;
     std::map<int, std::string> noMat;
+    bool anyMat = false;   // 덱(인클루드까지)에 *MAT 정의가 있다 — 못 읽었으면 「재질이 없다」 가 아니라 까닭을 댄다
     if (!hasYamlMaterial && !config.strainMode) {
         std::set<int> need;
         for (const auto& pc : config.parts) if (!pc.hasSwelling()) need.insert(pc.pid);
         if (const std::string bad = ModelAssembler::givenMaterialRefusal("squeeze", config.E, config.nu); !need.empty() && !bad.empty()) { console.error(bad); return 1; }
-        bool anyMat = false;
         partMats = ModelAssembler::partMaterialsOf(meshFile, need, noMat, anyMat);
         ModelAssembler::dropBadPoisson(partMats, noMat);
     }
-    bool hasKFileMaterial = (mesh.getMaterialCount() > 0 || !partMats.empty());
+    bool hasKFileMaterial = (mesh.getMaterialCount() > 0 || anyMat);
 
     if (hasYamlMaterial) {
         std::ostringstream oss;
