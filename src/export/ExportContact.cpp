@@ -471,7 +471,22 @@ struct Contacts {
         return blockAt;
     }
 
-    // 묶는 접촉 가운데 파트 pids 에 닿는데 묶일 절점이 하나도 없는 것(처음부터 켜져 있는 것만 — 나중에 켜지면 그때의 자리를 모른다)
+    // 두 면 사이 가장 가까운 거리와 그 자리의 묶임 거리(가장 가까운 면의 것. 같은 거리면 큰 쪽) — t 에 적힌 것보다 가까우면 바꾼다
+    void nearest(const Side& a, const Ruler& r, double thick, ApartTie& t) const {
+        auto solid = [](const std::vector<Vec3>& x) { rebind::Face q; for (const Vec3& v : x) q.p[static_cast<size_t>(q.n++)] = Vector3D(v[0], v[1], v[2]); return q; };
+        std::vector<rebind::Face> mine;
+        for (const Facet& q : a.faces) { std::vector<Vec3> x; for (const int n : ringOf(q)) x.push_back(at(*m.node(n))); mine.push_back(solid(x)); }
+        for (const int n : a.nodes) mine.push_back(solid({at(*m.node(n))}));
+        const rebind::FaceTree tree(std::move(mine));
+        for (const Plate& p : r.plates) {
+            const double slack = 1e-9 * p.diagonal, g = tree.distance(solid(p.x), t.gap + slack);
+            if (g >= t.gap + slack) continue;
+            t.reach = g < t.gap - slack ? r.reach(p, thick) : std::max(t.reach, r.reach(p, thick));
+            t.gap = std::min(t.gap, g);
+        }
+    }
+
+    // 묶는 접촉 가운데 파트 pids 에 닿는데 그 파트를 묶을 절점이 하나도 없는 것(처음부터 켜져 있는 것만 — 나중에 켜지면 그때의 자리를 모른다)
     std::vector<ApartTie> apart(const std::set<int>& pids) {
         std::vector<ApartTie> out;
         const auto blockAt = prepare();
@@ -481,7 +496,13 @@ struct Contacts {
         auto touches = [&](const Side& s) {
             return std::any_of(s.faces.begin(), s.faces.end(), [&](const Facet& q) { return pids.count(m.elems[q.elem].pid) > 0; }) || std::any_of(s.nodes.begin(), s.nodes.end(), [&](int n) { return own.count(n) > 0; });
         };
-        auto solid = [](const std::vector<Vec3>& x) { rebind::Face q; for (const Vec3& v : x) q.p[static_cast<size_t>(q.n++)] = Vector3D(v[0], v[1], v[2]); return q; };
+        auto any = [](const Side& s) { return !s.faces.empty() || !s.nodes.empty(); };
+        auto split = [&](const Side& s) {                    // pids 의 것 · 나머지
+            std::pair<Side, Side> r;
+            for (const Facet& q : s.faces) (pids.count(m.elems[q.elem].pid) ? r.first : r.second).faces.push_back(q);
+            for (const int n : s.nodes) (own.count(n) ? r.first : r.second).nodes.push_back(n);
+            return r;
+        };
         for (const ContactDef& c : ct_parseContacts(m.deck.lines)) {
             Form f = formOf(c.type);
             if (f.kind == Kind::Other && starts(c.type, "TIED_")) f.kind = Kind::Tie;                      // 옮기지 않는 꼴(_FAILURE · SHELL_EDGE_TO_SOLID)도 묶는 규칙은 같다
@@ -498,28 +519,30 @@ struct Contacts {
             if (a.whole || b.whole || (!touches(a) && !touches(b))) continue;
             t.why = !badA.empty() ? badA : !badB.empty() ? badB : odd;
             if (!t.why.empty()) { out.push_back(t); continue; }
-            const Ruler r = ruler(f, a, b, three);
-            double thick = 0;
-            bool held = false;
-            for (auto n = r.asked.begin(); n != r.asked.end() && !held; ++n) {
-                if (r.master.count(*n)) continue;
-                ++t.asked;
-                thick = std::max(thick, nodeThick(r, *n));
-                held = drop(r, *n) >= 0;
-            }
-            if (held || !t.asked || r.plates.empty()) continue;
-            std::vector<rebind::Face> mine;
-            for (const Facet& q : a.faces) { std::vector<Vec3> x; for (const int n : ringOf(q)) x.push_back(at(*m.node(n))); mine.push_back(solid(x)); }
-            for (const int n : a.nodes) mine.push_back(solid({at(*m.node(n))}));
-            const rebind::FaceTree tree(std::move(mine));
+            // pids 와 나머지 사이만 본다 — 세트의 다른 파트가 묶여 있으면 이 파트가 떨어진 것이 가려진다. pids 끼리만 묶는 접촉이면 그대로 잰다
+            const std::pair<Side, Side> sa = split(a), sb = split(b);
+            std::vector<std::pair<const Side*, const Side*>> pairs;
+            if (any(sa.first) && any(sb.second)) pairs.push_back({&sa.first, &sb.second});
+            if (any(sa.second) && any(sb.first)) pairs.push_back({&sa.second, &sb.first});
+            if (pairs.empty()) pairs.push_back({&a, &b});
+            t.others = (any(sa.first) && any(sa.second)) || (any(sb.first) && any(sb.second));
             t.gap = std::numeric_limits<double>::infinity();
-            for (const Plate& p : r.plates) {                                                              // 묶임 거리는 가장 가까운 면의 것(같은 거리면 큰 쪽)
-                const double slack = 1e-9 * p.diagonal, g = tree.distance(solid(p.x), t.gap + slack);
-                if (g >= t.gap + slack) continue;
-                t.reach = g < t.gap - slack ? r.reach(p, thick) : std::max(t.reach, r.reach(p, thick));
-                t.gap = std::min(t.gap, g);
+            std::vector<Ruler> rulers;
+            std::vector<double> thick(pairs.size(), 0);
+            bool held = false;
+            for (size_t k = 0; k < pairs.size() && !held; ++k) {
+                rulers.push_back(ruler(f, *pairs[k].first, *pairs[k].second, three));
+                const Ruler& r = rulers.back();
+                for (auto n = r.asked.begin(); n != r.asked.end() && !held; ++n) {
+                    if (r.master.count(*n)) continue;
+                    ++t.asked;
+                    thick[k] = std::max(thick[k], nodeThick(r, *n));
+                    held = drop(r, *n) >= 0;
+                }
             }
-            out.push_back(t);
+            if (held || !t.asked) continue;
+            for (size_t k = 0; k < pairs.size(); ++k) nearest(*pairs[k].first, rulers[k], thick[k], t);
+            if (std::isfinite(t.gap)) out.push_back(t);
         }
         return out;
     }

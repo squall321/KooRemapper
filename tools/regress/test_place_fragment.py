@@ -28,6 +28,7 @@
   Q. 한 줄에 한 층인 두께 셸(*PART_COMPOSITE_TSHELL_LONG)과 요소마다의 각도(*ELEMENT_TSHELL_BETA)
   R. 파트 번호 칸이 없는 하중 · 경계 카드 — 곡선 · 세트 번호가 비운 파트와 같은 수여도 그 파트를 가리킨다고 하지 않는다. 강제 운동의 기준 강체(LRB)는 말한다
   S. 이어 준 묶는 접촉의 두 면이 묶임 거리(Vol_I 11-124)보다 벌어졌으면 말한다 — 접촉 카드는 그대로다
+  T. 그 거리를 재는 몫 — 세트의 다른 파트가 묶여 있어도 새 파트를 따로 잰다
 
 usage: test_place_fragment.py <KooRemapper 바이너리>
 """
@@ -1412,13 +1413,53 @@ def part_s():
     check("읽지 못하는 덱 — 재지 못했다고 하고 쓴다", rc == 0 and len(said(log)) == 1 and "재지 못했다" in said(log)[0] and "*INCLUDE_TRANSFORM" in said(log)[0], log)
 
 
+def part_t():
+    print("── T. 묶는 접촉에서 새 파트의 몫만 잰다")
+    said = lambda log: [l for l in log.splitlines() if "묶는 접촉" in l]
+    tie = lambda a, b, sa=3, sb=3, three=(1.0, 1.0), kw="*CONTACT_TIED_SURFACE_TO_SURFACE", extra=(): [kw, c10(a, b, sa, sb), c10(0.1), c10(*three)] + list(extra)
+    pset = lambda sid, *p: ["*SET_PART_LIST", c10(sid), c10(*p)]
+
+    def solid(n0, pid, lo, hi):
+        n, e = box(n0, n0, pid, lo, hi)
+        return ["*NODE"] + n + ["*ELEMENT_SOLID"] + e + ["*PART", "part %d" % pid, c10(pid, 1, 1)]
+    lid, cap = solid(401, 70, (12, 2, 1), (16, 6, 3)), solid(421, 71, (5, 3, 3), (7, 5, 5))   # 판 위에 붙은 이웃 · 비울 파트(z 1 ~ 3) 위에 얹힌 이웃
+
+    def one(extra, z=1, **k):
+        rc, log, o, rep, d = run({"phone.k": deck(extra, contact=False), "part.k": solid_frag(**k)}, at="[6, 4, %g]" % z)
+        return rc, said(log), log
+    # SURFA 가 파트 세트 — 이웃 70 은 판에 붙어 있다
+    a = lid + pset(60, 40, 70) + tie(60, 1, 2)
+    rc, w, log = one(a)
+    check("세트의 두 파트가 다 붙어 있으면 말하지 않는다", rc == 0 and not w, log)
+    rc, w, log = one(a, 2.5)
+    check("★이웃은 붙어 있고 새 파트만 1.5 떠 있다 — SURFA 의 세트", rc == 0 and len(w) == 1 and "1.5 이고 묶임 거리는 0.7071" in w[0], log)
+    rc, w, log = one(lid + pset(60, 1) + tie(60, 1, 6), 2.5)
+    check("★… 뺄 파트의 세트(SURFATYP 6)로 적은 것", rc == 0 and len(w) == 1 and "1.5 이고" in w[0], log)
+    rc, w, log = one(a, pids=(1, 2))
+    check("새 파트가 둘이고 아래 것만 닿는다 — 한 덩어리로 본다", rc == 0 and not w, log)
+    # SURFB 가 파트 세트 — 71 은 비울 파트 위에, 70 은 판 위에 묶여 있었다
+    b = lid + cap + pset(60, 70, 71) + pset(61, 1, 40) + tie(60, 61, 2, 2)
+    rc, w, log = one(b)
+    check("같은 높이의 새 파트에는 71 이 그대로 묶인다", rc == 0 and not w, log)
+    rc, w, log = one(b, size=(4, 4, 1))
+    check("★새 파트가 1 만큼 얇아 71 이 떴다 — SURFB 의 세트(70 은 판에 묶여 있다)", rc == 0 and len(w) == 1 and "1 이고 묶임 거리는 0.6" in w[0], log)
+    # 새 파트끼리 붙어 있는 것은 이웃에 묶인 것이 아니다
+    rc, w, log = one(lid + pset(60, 40, 70) + pset(61, 1, 40) + tie(60, 61, 2, 2), 2.5, pids=(1, 2))
+    check("★두 새 파트가 서로는 붙어 있고 함께 1.5 떠 있다", rc == 0 and len(w) == 1 and "1.5 이고" in w[0], log)
+    # 옛 파트도 그 접촉으로 묶이지 않았다 — 이 op 이 벌린 것이 아니다
+    c = lid + pset(61, 1, 40) + tie(70, 61, 3, 2)
+    for z in (1, 2.5):
+        rc, w, log = one(c, z)
+        check("SURFB 의 세트에 함께 들었을 뿐 옛 파트도 묶이지 않던 접촉은 말하지 않는다 — 높이 %g" % z, rc == 0 and not w, log)
+
+
 if __name__ == "__main__":
     if len(sys.argv) < 2:
         sys.exit(__doc__)
     BIN = os.path.abspath(sys.argv[1])
     ROOT = tempfile.mkdtemp(prefix="place_fragment_")
     try:
-        for part in (part_a, part_b, part_c, part_d, part_e, part_f, part_g, part_h, part_i, part_j, part_k, part_l, part_m, part_n, part_o, part_p, part_q, part_r, part_s):
+        for part in (part_a, part_b, part_c, part_d, part_e, part_f, part_g, part_h, part_i, part_j, part_k, part_l, part_m, part_n, part_o, part_p, part_q, part_r, part_s, part_t):
             part()
     finally:
         shutil.rmtree(ROOT, ignore_errors=True)
