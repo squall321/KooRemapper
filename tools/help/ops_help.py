@@ -1876,7 +1876,8 @@ endtime: 1.0
           "DR 곡선 지우기는 SIDR 칸이 있는 *DEFINE_CURVE · _FUNCTION · _SMOOTH 만 본다(전엔 *DEFINE_CURVE_TRIM 의 TCTYPE 1 도 지웠다)",
           "★작은 dt0 · dctol · ectol · stab_scale 도 그대로 적는다(2026-12-23 — 전엔 소수 여섯 자리라 1e-7 이 0 = 기본값이 됐다. endtime 0.0002 의 DT0 4e-7 도 0 이었다)",
           "endtime · dctol · ectol · rctol · dt0 · dtmax · kfail · lsolvr · stab_scale 의 음수는 쓰지 않는다 — 안 적은 것으로 보고 레벨의 값(endtime 은 덱의 종료 시간)을 쓰며 [WARN] 한 줄",
-          "  (2026-12-26 — 전엔 말없이 버렸다 · 산출은 그대로). LS-DYNA 의 DCTOL · ECTOL · RCTOL 음수(곡선 번호)는 이 명령으로 적을 수 없다. nsolvr 의 음수는 적은 대로 쓴다"] + DR_CURVES)
+          "  (2026-12-26 — 전엔 말없이 버렸다 · 산출은 그대로). LS-DYNA 의 DCTOL · ECTOL · RCTOL 음수(곡선 번호)는 이 명령으로 적을 수 없다. nsolvr 의 음수는 적은 대로 쓴다",
+          "endtime: 0 도 쓰지 않는다 — 시간 간격(DT0 · DTMAX)이 그 몫이라 0 이 된다. 안 적은 것으로 보고 [WARN] 한 줄(2026-12-26 — 전엔 0 인 카드를 말없이 적었다 · 그런 설정의 산출은 달라진다)"] + DR_CURVES)
 op("explicit", "솔버 설정", "implicit/DR/modal 카드를 걷어내 순수 explicit 로 되돌림", "명시적 되돌리기 revert",
    "KooRemapper explicit <config.yaml>",
    files=boxed({"imp.yaml": """model: box.k

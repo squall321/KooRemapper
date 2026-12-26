@@ -410,6 +410,10 @@ int runImplicit(const std::string& yamlFile, ConsoleOutput& console) {
     console.println("[implicit] Mode    : " + mode +
                     " (IMASS=" + (mode=="static"?"0":"1") + ")");
 
+    if (endtimeYaml == 0.0) {   // 예전엔 DT0 · DTMAX 가 0 인 카드를 말없이 적었다(2026-12-26)
+        console.warning("[implicit] endtime: 0 은 쓰지 않는다 — 시간 간격(DT0 · DTMAX)이 종료 시간의 몫이라 0 이 된다. 안 적은 것으로 보고 덱의 종료 시간을 쓴다");
+        endtimeYaml = -1.0;
+    }
     double endtime = endtimeYaml;
     std::string endtimeSource;
     if (endtime < 0) {
