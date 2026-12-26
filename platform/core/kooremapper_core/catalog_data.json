@@ -14862,7 +14862,7 @@
           "role": "yaml_field",
           "yaml_path": "material",
           "required": false,
-          "description": "Clip material {E, nu, rho, sigy} [MPa, -, t/mm3, MPa]. Default: inherit from the box part's K-file material, else BeCu (E=131000, nu=0.3, rho=8.36e-9, sigy=900)"
+          "description": "Clip material {E, nu, rho, sigy} [MPa, -, t/mm3, MPa]. Default: inherit from the box part's K-file material, else BeCu (E=131000, nu=0.3, rho=8.36e-9, sigy=900). If only the card's PR is unknown or out of range, its E is still used and nu=0.3 is written with a [WARN]"
         },
         {
           "name": "mode",

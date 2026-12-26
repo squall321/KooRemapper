@@ -1214,7 +1214,17 @@ int runCclip(const std::string& yamlFile, ConsoleOutput& console) {
         CcMaterial mat = r.material.set ? r.material : cfg.material;
         if (!r.material.set && !cfg.material.set) {
             const MaterialData* md = mesh.getMaterial(mesh.getParts().at(pid).materialId);
-            if (md && md->isValid()) { mat.E = md->E; mat.nu = md->nu; if (md->density>0) mat.rho = md->density; if (md->sigy>0) mat.sigy = md->sigy; }
+            if (md && md->E > 0) {
+                mat.E = md->E; if (md->density>0) mat.rho = md->density; if (md->sigy>0) mat.sigy = md->sigy;
+                if (md->isValid()) mat.nu = md->nu;
+                else {   // 두께 · 힘은 E 만 쓴다 — E 까지 버리지 않는다(2026-12-26). nu 는 새 *MAT_ELASTIC 카드의 PR 칸이다
+                    std::ostringstream s;
+                    s << "[cclip] pid " << pid << ": MID " << md->id << " 의 PR ";
+                    if (std::isnan(md->nu)) s << "칸에서 값을 정하지 못했다"; else s << md->nu << " 는 -1 < nu < 0.5 밖이다";
+                    s << " — E(" << mat.E << ")는 카드의 값이고, 새 재질 카드의 PR 은 기본값(" << mat.nu << ")으로 적는다(바꾸려면 material: 에 E · nu 를 준다)";
+                    console.warning(s.str());
+                }
+            }
             else console.warning("[cclip] pid " + std::to_string(pid) + ": no usable K-file material — using BeCu defaults");
         }
         b.sigy = mat.sigy;

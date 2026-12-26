@@ -21,6 +21,7 @@ nu 0 을 냈다. 모두 rc 0 이고 말이 없었다.
   L-1 ★027 의 LCID 가 `&변수` 면 그 값으로 가린다 — 0 이면 곡선이 없는 재질 그대로, 9 면 곡선, 값이 없으면 rc 1
   L-2 ★E · nu 를 싣지 않는 재질(003)의 `&변수` 에는 「모르는 것은 내지 않는다」 를 말하지 않는다
   N-1 ★단독 prestress 의 콘솔에 nan 이나 지어낸 E 0 이 없다 · section 의 JSON 은 모르는 E 가 null 이고 [WARN] 이 파트를 댄다
+  K-1 ★cclip — PR 만 모르면 카드의 E 로 짓고(판 두께가 수로 적은 덱과 같다) PR 의 기본값을 말한다. E 를 모를 때만 재질 기본값이다
 
 usage: test_material_curve_and_parameter.py <KooRemapper 바이너리>
 """
@@ -291,6 +292,33 @@ def main():
     c.check("N-1 ★단독 prestress 의 콘솔은 모르는 PR 과 E 를 모른다고 적는다(nan · 0 이 아니라)", rc == rc2 == 0 and "=nan" not in (log + log2).lower() and "E=1.0000e+03" in line(log)[0] and "nu=모름" in line(log)[0]
             and "E=모름" in line(log2)[0] and "nu=0.4900" in line(log2)[0], (rc, rc2, line(log), line(log2)))
     c.check("N-1 ★section — 곡선으로 준 고무의 E 는 null 이고 [WARN] 이 PID 1 을 댄다", s[0] == 0 and s[1].get(1, 0) is None and len(s[2]) == 1 and "PID 1)" in s[2][0], s)
+
+    print("[K cclip]")
+    g = Grid()
+    els = [q for i in range(18) for q in rows(i + 1, 2, g.hexa(0.5 * (i % 6), 0.5 * (i // 6), 0, 0.5, 0.5, 0.5))]
+    c.put("cc.yaml", "model: cc.k\noutput: cco\nmode: analytic\nattach: none\nstress_output: embed\ncalibration:\n  point: {deflection: 0.15, force: 1.2}\n  tolerance: 0.05\nclips:\n  - pid: 2\n    overtravel: 0.15\n")
+
+    def clip(e, pr, head=()):
+        """(rc, 새 재질 카드의 E · PR, 판 두께, [WARN] 의 재질 줄)"""
+        c.put("cc.k", deck(["*PART", "CCLIP_ANT_01", ("c", 2, 2, 2), "*SECTION_SOLID", ("c", 2, 1)] + list(head) + ["*MAT_ELASTIC", ("c", 2, "8.36e-9", e, pr), "*ELEMENT_SOLID"] + els, g))
+        rc, log = c.run("cclip", "cc.yaml")
+        L = [l for l in open(c.path("cco.k"), encoding="utf-8", errors="replace").read().splitlines() if l[:1] != "$"]
+        i, k = [next(j for j, l in enumerate(L) if l.startswith(w)) for w in ("*MAT_ELASTIC", "*SECTION_SHELL")]
+        card = L[i + 1 + ("_TITLE" in L[i])]
+        return rc, (float(card[20:30]), float(card[30:40])), float(L[k + 2 + ("_TITLE" in L[k])][:10]), [l for l in log.splitlines() if "[WARN]" in l and ("PR" in l or "BeCu" in l)]
+
+    want, bad = clip("200000.0", 0.3), []
+    if want[:2] != (0, (200000.0, 0.3)) or want[3]:
+        bad.append(("수", want))
+    c.put("i.k", "*KEYWORD\n" + P2(("R PR", "0.25")) + "*END\n")
+    for tag, got, nu, says in (("정의 없음", clip("200000.0", "&pr"), 0.3, "0.3"), ("값이 갈림", clip("200000.0", "&pr", ["*PARAMETER", "R PR           0.3", "R PR           0.4"]), 0.3, "0.3"), ("PR 0.6", clip("200000.0", 0.6), 0.3, "0.6"),
+                               ("인클루드의 정의", clip("200000.0", "&pr", ["*INCLUDE", "i.k"]), 0.25, None), ("음수", clip("200000.0", -0.3), -0.3, None)):
+        if got[:3] != (0, (200000.0, nu), want[2]) or (says is None) != (not got[3]) or (says and (says not in got[3][0] or "BeCu" in got[3][0] or "200000" not in got[3][0])):
+            bad.append((tag, got, want))
+    got = clip("&ee", 0.3)
+    if got[0] != 0 or got[1][0] == 200000.0 or len(got[3]) != 1 or "BeCu" not in got[3][0]:
+        bad.append(("E 를 모른다", got))
+    c.check("K-1 ★PR 만 모르면 카드의 E 200000 으로 짓고 판 두께가 수로 적은 덱과 같다 · 쓴 PR 을 말한다", not bad, bad[:2])
     return c.done()
 
 
