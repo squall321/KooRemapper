@@ -30,6 +30,8 @@ MARGIN_AXES: dict[str, tuple[tuple[str, ...], float, str, bool]] = {
     "board_strain_ue": (("peak_principal_strain",), 1e6, "µε", False),
     "effective_plastic_strain": (("peak_plastic_strain", "peak_strain"), 1.0, "", False),
 }
+AXIS_LABEL = {"tension_principal_stress": "최대 주응력(인장)", "von_mises": "von Mises 응력", "compressive_strain": "압축 변형률",
+              "board_strain_ue": "보드 변형률", "effective_plastic_strain": "유효 소성 변형률"}
 
 
 def resolve_metric(name: str) -> str | None:
@@ -277,8 +279,8 @@ def angle_stats(rows: list[dict], group_keys: list[str], metric: str, *, top: in
 
 # ── 여유(DF-08) ─────────────────────────────────────────────────────────────
 
-def axis_value(parts_metrics: dict, part_ids, axis: str) -> float | None:
-    """무리(또는 파트)의 지표 축 값 — 파트마다 축이 읽는 첫 지표를 배율 · 절댓값으로 바꿔 그 가운데 최댓값."""
+def axis_peak(parts_metrics: dict, part_ids, axis: str) -> tuple[float, str] | None:
+    """무리(또는 파트)의 지표 축 최댓값과 그 파트 — 파트마다 축이 읽는 첫 지표를 배율 · 절댓값으로 바꿔 견준다."""
     keys, scale, _unit, absolute = MARGIN_AXES[axis]
     want = None if part_ids is None else {str(p) for p in part_ids}
     best = None
@@ -289,8 +291,15 @@ def axis_value(parts_metrics: dict, part_ids, axis: str) -> float | None:
         if v is None:
             continue
         v = abs(v) * scale if absolute else v * scale
-        best = v if best is None or v > best else best
+        if best is None or v > best[0]:
+            best = (v, str(pid))
     return best
+
+
+def axis_value(parts_metrics: dict, part_ids, axis: str) -> float | None:
+    """`axis_peak` 의 값만."""
+    got = axis_peak(parts_metrics, part_ids, axis)
+    return got and got[0]
 
 
 def margin(values: list[tuple[dict, float]], criterion: float | None) -> dict:

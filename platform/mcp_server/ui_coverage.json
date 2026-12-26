@@ -65,6 +65,7 @@
   "report_bundle": {"ui": "src/modules/campaigns/BundlesTab.tsx", "note": "판 목록 · 숫자 항목 쪽 — 이 캠페인을 담은 마지막 묶음(GET …/bundles/latest)부터 연다"},
   "report_bundle_diff": {"ui": "src/modules/campaigns/BundlesTab.tsx"},
   "set_campaign_part_groups": {"ui": "src/modules/campaigns/SettingsTab.tsx", "note": "설정 탭의 한 폼이 PATCH …/settings 로 쓴다 — 구역 PUT 과 같은 검사 · 저장 꼴(바뀐 구역만 · 한 커밋)"},
+  "campaign_overview": {"ui": "src/modules/campaigns/OverviewTab.tsx", "note": "개요 탭 — 결론 · 기준마다의 여유 · 방향 지도 · 할 일"},
   "campaign_angle_table": {"ui": "src/modules/campaigns/AnalysisTab.tsx", "note": "분석 탭 「각도 표」"},
   "campaign_angle_stats": {"ui": "src/modules/campaigns/AnalysisTab.tsx", "note": "분석 탭 「통계」"},
   "campaign_peak_table": {"ui": "src/modules/campaigns/AnalysisTab.tsx", "note": "분석 탭 「봉우리」(충격 구간별 포함)"},

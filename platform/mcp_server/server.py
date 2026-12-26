@@ -2252,7 +2252,7 @@ CreateCampaignOut = _shape("CreateCampaignOut", {**_CAMPAIGN_CREATED_OUT, "envir
 ListCampaignsOut = _shape("ListCampaignsOut", {
     "total": "거른 전체 캠페인 수(쪽과 무관).",
     "limit": "이 쪽의 limit.", "offset": "이 쪽의 offset.",
-    "campaigns": "이 쪽의 캠페인(최근에 만든 것부터) — create_campaign 응답과 같은 칸 + runs_listed(런 목록의 런 수).",
+    "campaigns": "이 쪽의 캠페인(최근에 만든 것부터) — create_campaign 응답과 같은 칸 + runs_listed(런 목록의 런 수) · runs_reported(그 가운데 리포트를 가진 수).",
     "environment": "응답을 낸 서버 환경.",
 })
 _CAMPAIGN_COUNTS_OUT = "런 수 — {listed, pending, received, skipped, rejected, with_report}. listed = 넷의 합(campaign_ingest_status 와 같은 셈)."
@@ -2619,7 +2619,8 @@ async def list_campaigns(
     한 캠페인의 칸과 상태별 런 수는 `get_campaign`, 런마다의 적재 상태는 `campaign_ingest_status`. 캠페인은 만든 사람만 본다 — 남의
     캠페인은 목록에 없다. 과제(같은 글) · 이름 일부로 거를 수 있다.
 
-    돌려주는 것 — total(거른 전체 수) · limit · offset · campaigns[create_campaign 응답의 칸 + runs_listed(런 목록의 런 수)]."""
+    돌려주는 것 — total(거른 전체 수) · limit · offset · campaigns[create_campaign 응답의 칸 + runs_listed(런 목록의 런 수) · runs_reported(리포트를
+    가진 런 수)]."""
     params: dict = {"limit": limit, "offset": offset}
     if project:
         params["project"] = project
@@ -3148,6 +3149,23 @@ _SetCampaignCriteriaOut = _shape("SetCampaignCriteriaOut", {
     "criteria": ("저장된 기준값 [{part_id, group_key, failure_mode, metric_axis, criterion_value, unit(축의 표준 단위), source_platform, "
                  "source_record_id, version}]."),
     "environment": _CA_ENV})
+_CampaignOverviewOut = _shape("CampaignOverviewOut", {
+    "campaign_id": "캠페인 id.",
+    "measured": "결론을 낼 값이 있나 — false 면 headline 이 까닭을 말하고 표는 비어 있다.",
+    "headline": "가장 중요한 한 문장 — 기준값이 있으면 넘었는지와 가장 크게(또는 빠듯하게) 찬 기준, 없으면 응력이 가장 큰 파트.",
+    "points": ("이어서 볼 문장 [{key(over 넘은 케이스 수 · rest 그 밖에 넘은 기준 · top 응력이 가장 큰 파트 · where 가장 나쁜 방향 · crowd 나쁜 방향이 몰린 쪽 · "
+               "left_out 뺀 런), text}]."),
+    "caveats": "어디까지 믿을 수 있는지 — 오지 않은 런 · 주의 판정 · 섞인 설정 세대 · 덮지 않은 방향 · 재지 못한 기준 · 모르는 단위계(글 목록).",
+    "metric": "parts 의 물리량(peak_stress · peak_g).", "unit": "그 단위.",
+    "parts": "나쁜 파트 여덟까지 [{part_id, name, value, where(실제로 떨어진 쪽), label(덱 축 라벨), run_key, case_key, report_id}].",
+    "sides": "떨어진 쪽마다의 최악 [{side, n(케이스 수), value, where, in_top}] — headline 의 파트 값이다.",
+    "checks": ("기준마다 [{target, scope(무리 all 의 기준이면 「모든 파트」), axis, axis_label, unit, criterion, value, ratio(1 이상이면 넘음), n(케이스 수), over(넘은 케이스 수), part_id, part, where, label, "
+               "run_key, case_key, report_id, failure_mode, why(재지 못한 까닭)}] — 많이 찬 차례."),
+    "map": "headline 의 파트의 방향 지도 점 {part_id, name, what, metric, unit, limit, points[{key, name, lon, lat, value}]} — 방향이 셋보다 적으면 null.",
+    "left_out": "셈에서 뺀 런 [{reason, runs, text, fix(할 일), tab}].",
+    "counted": "런 수 {listed, with_report, included}.",
+    "next": "다음에 할 일 [{tab(콘솔 캠페인 탭), view, text}] — 급한 차례로 셋까지.",
+    "environment": _CA_ENV})
 _CampaignPartMarginOut = _shape("CampaignPartMarginOut", {
     "campaign_id": "캠페인 id.", "header": _CA_HEADER, "axes": "센 지표 축.", "criteria": "캠페인의 기준값 묶음(set_campaign_criteria 의 것).",
     "rows": ("여유 행 [{target{part_id 또는 group_key}, label, failure_mode, metric_axis, unit, status(ok · criterion_unset · group_unknown), "
@@ -3355,6 +3373,18 @@ async def set_campaign_criteria(
     돌려주는 것 — campaign_id · criteria(저장된 항목 — unit 은 축의 표준 단위 MPa · µε · 빈 글로 고쳐 적힌다) · environment.
     """
     return await _put(ctx, f"/campaigns/{_seg(campaign_id)}/criteria", {"criteria": criteria})
+
+
+@mcp.tool(annotations=_READ)
+async def campaign_overview(campaign_id: Annotated[str, Field(description=_A_CAMPAIGN_ID)], ctx: Context) -> _CampaignOverviewOut:
+    """캠페인이 말하는 결론을 문장으로 돌려준다 — 기준을 넘었는지, 어느 파트가 어느 방향에서 나쁜지, 무엇이 빠졌고 다음에 할 일이 무엇인지.
+
+    「이 캠페인 어때」 · 「통과했어」 · 「왜 숫자가 안 나와」 에 먼저 부른다. 사람에게는 headline 과 points 를 전하고 caveats 를 함께 말한다. 「지금까지 센 런 …
+    지킵니다」 는 뺀 런이나 오지 않은 런이 있다는 뜻이다 — 통과로 옮겨 말하지 않는다. 셈은 campaign_part_margin(기준마다) · campaign_angle_table(각도마다)과
+    같고 기본 거르기(유효 런만 · KE 튐 빼기)만 쓴다 — 거르기를 바꾸거나 표 전체가 필요하면 그 도구들로. 리포트 하나의 결론은 report_headline.
+
+    돌려주는 것 — headline · points · caveats · checks · parts · sides · map · left_out · counted · next · measured · environment."""
+    return await _get(ctx, f"/campaigns/{_seg(campaign_id)}/overview")
 
 
 @mcp.tool(annotations=_READ)

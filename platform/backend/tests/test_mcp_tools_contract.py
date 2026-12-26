@@ -239,7 +239,7 @@ CAMPAIGN_TOOLS = ("create_campaign", "ingest_campaign_manifest", "campaign_inges
                   # ④ 보고서용 묶음(DF-13 · 11-22)
                   "build_report_bundle", "report_bundle", "report_bundle_diff",
                   # ⑤ 캠페인 분석(DF-05 · 06 · 08 ~ 12 · 11-22)
-                  "set_campaign_part_groups", "campaign_angle_table", "campaign_angle_stats", "campaign_peak_table",
+                  "campaign_overview", "set_campaign_part_groups", "campaign_angle_table", "campaign_angle_stats", "campaign_peak_table",
                   "set_campaign_criteria", "campaign_part_margin", "campaign_sphere_map", "set_campaign_sites", "campaign_site_table",
                   "campaign_site_map", "import_part_map", "compare_campaigns", "set_campaign_pair_rule", "compare_config_pairs",
                   # ⑥ 핫스팟 자리 · 덱 세션(DF-07 · DF-15 · 11-22)

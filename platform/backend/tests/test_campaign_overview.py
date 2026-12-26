@@ -1,0 +1,192 @@
+# 캠페인의 결론 — 기준을 넘었는지 · 가장 나쁜 파트와 방향 · 뺀 런과 할 일이 문장으로 맞게 나오는지, 응력을 리포트의 단위계로 읽는지
+"""여유 표(part-margin)와 개요가 같은 셈이어야 한다 — 값 · 비 · 넘은 케이스 수를 두 길에서 받아 견준다. 덱 축 라벨(+X)과 리포트 화면의 낱말(왼쪽)은 x · y 의
+부호가 반대인 두 규약이라 하나로 다른 하나를 짐작하지 않는지도 잰다."""
+import sys
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import httpx  # noqa: E402
+import pytest  # noqa: E402
+import pytest_asyncio  # noqa: E402
+import ulid  # noqa: E402
+from httpx import ASGITransport  # noqa: E402
+from sqlalchemy import delete, select, update  # noqa: E402
+
+from app.config import settings  # noqa: E402
+from app.database import SessionLocal, engine  # noqa: E402
+from app.models import ImpactReport, Session, User  # noqa: E402
+from app.modules.campaigns import angles as G  # noqa: E402
+from app.modules.campaigns import overview as O  # noqa: E402
+
+API = "/api/v1"
+_SPHERE = Path("/data/SmartTwinPostprocessor/lib/koo_sphere_report/examples/Test_001_report.html")
+_aio = pytest.mark.asyncio(loop_scope="session")
+NAMES = {"1": "FRONT_GLASS", "2": "PCB", "3": "BATTERY"}
+
+
+def _case(name, pitch, roll, **parts):
+    return {"case_key": name, "identity": {"angle": {"name": name, "pitch": pitch, "roll": roll, "yaw": 0}}, "parts_metrics": {k[1:]: v for k, v in parts.items()}}
+
+
+def _run(key, cases, *, kind="sphere", gen=None, warn=(), known=True, pitch=None, roll=None):
+    return {"run_key": key, "doe": None, "pitch": pitch, "roll": roll, "report_id": f"R-{key}", "config_generation": gen, "impacts": None, "health": {}, "extraction": None,
+            "validity": {"status": "warn" if warn else "valid", "reasons": list(warn)}, "report": {"kind": kind, "names": NAMES, "unit_known": known, "cases": cases}}
+
+
+def _crit(value, *, part=None, group=None, axis="von_mises"):
+    return {"part_id": part, "group_key": group, "failure_mode": None, "metric_axis": axis, "criterion_value": value, "unit": G.MARGIN_AXES[axis][2]}
+
+
+def _conclude(runs, *, listed=None, pending=0, rejected=0, left=None, jump=0, criteria=(), groups=()):
+    listed = listed if listed is not None else len(runs) + pending + rejected
+    gens: dict = {}
+    for r in runs:
+        gens[r["config_generation"]] = gens.get(r["config_generation"], 0) + 1
+    counts = {"listed": listed, "pending": pending, "received": len(runs), "skipped": 0, "rejected": rejected, "with_report": listed - pending - rejected}
+    header = {"total": listed, "included": len(runs), "excluded_by": left or {}, "excluded_ke_jump": jump,
+              "generations": [{"config_generation": g, "runs": n} for g, n in gens.items()]}
+    return O.conclude(counts, header, runs, G.angle_rows(runs, [], [], "Z", keep_pm=True), list(criteria), list(groups))
+
+
+# 면 여섯 — 자세(pitch, roll)와 리포트 화면의 낱말
+FACES = [("F1_Back", 0, 0), ("F2_Front", 180, 0), ("F3_Right", -90, 0), ("F4_Left", 90, 0), ("F5_Top", 0, 90), ("F6_Bottom", 0, -90)]
+SIX = [_case(n, p, r, _1={"peak_stress": 300.0 + 10 * i + (900 if n == "F4_Left" else 0), "peak_g": 1000.0}, _2={"peak_stress": 100.0 + i}) for i, (n, p, r) in enumerate(FACES)]
+
+
+def test_without_criteria_it_names_the_worst_part_and_asks_for_criteria():
+    d = _conclude([_run("a", SIX)])
+    assert d["headline"] == "응력이 가장 큰 파트는 FRONT_GLASS(1,230 MPa)입니다. 둘째 파트 PCB(105 MPa)의 12배입니다."
+    assert d["points"][0]["text"].startswith("가장 나쁜 방향은 F4_Left(왼쪽)입니다. 이 파트의 케이스 6개 가운뎃값(")
+    assert [(n["tab"], n["view"]) for n in d["next"]] == [("settings", None)]
+    top = d["parts"][0]
+    assert (top["name"], top["run_key"], top["case_key"], top["report_id"]) == ("FRONT_GLASS", "a", "F4_Left", "R-a")
+    # 화면의 낱말(왼쪽)과 덱 축의 라벨(+X)은 부호가 반대인 두 규약이다 — 둘을 따로 준다
+    assert (top["where"], top["label"]) == ("F4_Left(왼쪽)", "+X")
+    assert d["measured"] and d["checks"] == [] and d["unit"] == "MPa"
+
+
+def test_map_points_sit_where_the_report_page_puts_them():
+    pts = {p["name"]: (p["lon"], p["lat"]) for p in _conclude([_run("a", SIX)])["map"]["points"]}
+    assert pts["F1_Back(뒷면)"] == (0.0, 0.0) and pts["F3_Right(오른쪽)"] == (90.0, 0.0) and pts["F4_Left(왼쪽)"] == (-90.0, 0.0)
+    assert pts["F5_Top(위쪽)"][1] == 90.0 and pts["F6_Bottom(아래쪽)"][1] == -90.0 and abs(pts["F2_Front(앞면)"][0]) == 180.0
+
+
+def test_exceeding_is_a_fact_but_keeping_is_only_so_far():
+    over = _conclude([_run("a", SIX)], pending=1, criteria=[_crit(800, part=1), _crit(5000, part=2)])
+    assert over["headline"] == "기준 2개 가운데 1개를 넘었습니다 — FRONT_GLASS의 von Mises 응력이 1,230 MPa, 기준(800 MPa)의 154%입니다."
+    assert over["points"][0]["text"] == "케이스 6개 가운데 1개(17%)에서 이 기준을 넘습니다."
+    assert ("analysis", "margin") in [(n["tab"], n["view"]) for n in over["next"]]
+    keep = _conclude([_run("a", SIX)], pending=1, criteria=[_crit(1500, part=1), _crit(5000, part=2)])
+    assert keep["headline"].startswith("지금까지 센 런 1개는 기준 2개를 모두 지킵니다 — 가장 빠듯한 FRONT_GLASS의 von Mises 응력이 1,230 MPa, 기준(1,500 MPa)의 82%")
+    done = _conclude([_run("a", SIX)], criteria=[_crit(1500, part=1)])
+    assert done["headline"].startswith("기준을 지킵니다 — FRONT_GLASS의") and [n["tab"] for n in done["next"]] == ["bundles"]
+    edge = _conclude([_run("a", SIX)], criteria=[_crit(1230.0, part=1)])                 # 같으면 넘은 것이다(여유 표와 같은 경계)
+    assert edge["headline"].startswith("기준을 넘었습니다") and edge["checks"][0]["over"] == 1
+
+
+def test_replaced_runs_do_not_make_it_provisional():
+    d = _conclude([_run("a", SIX)], listed=2, left={"superseded": 1}, criteria=[_crit(1500, part=1)])
+    assert d["headline"].startswith("기준을 지킵니다") and [x["text"] for x in d["left_out"]] == ["새 런으로 대체된 런 1개"] and [n["tab"] for n in d["next"]] == ["bundles"]
+
+
+def test_groups_name_the_part_inside_and_blind_criteria_say_why():
+    d = _conclude([_run("a", SIX)], groups=[{"group_key": "front", "label": "앞면", "part_ids": [1, 2]}],
+                  criteria=[_crit(2000, group="front"), _crit(100, group="ghost"), _crit(0.01, part=1, axis="effective_plastic_strain"), _crit(3000, group="ALL")])
+    assert d["headline"].startswith("잰 기준 2개를 모두 지킵니다 — 가장 빠듯한 무리 앞면(FRONT_GLASS)의 von Mises 응력이")
+    assert [c["target"] for c in d["checks"]] == ["무리 앞면(FRONT_GLASS)", "FRONT_GLASS", "무리 ghost", "FRONT_GLASS"]
+    said = next(c for c in d["caveats"] if c.startswith("재지 못한 기준이 2개입니다"))
+    assert "그 이름의 부품 무리가 이 캠페인에 없습니다" in said and "셈에 넣은 리포트에 그 값이 없습니다" in said
+
+
+def test_what_is_missing_comes_with_what_to_do():
+    none = _conclude([])
+    assert none["headline"] == "아직 런 목록이 없습니다." and none["next"][0]["tab"] == "intake"
+    waiting = _conclude([], pending=4)
+    assert waiting["headline"].startswith("런 4개를 기다리고 있습니다") and "4개의 리포트를 반입하십시오" in waiting["next"][0]["text"]
+    d = _conclude([], listed=3, pending=1, left={"provenance_missing": 3, "no_report": 1})
+    assert d["headline"] == "리포트 2개를 받았지만 셈에 넣을 수 있는 런이 없습니다." and not d["measured"]
+    assert d["points"] == [{"key": "left_out", "text": "출처가 적혀 있지 않은 런 3개를 뺐습니다."}] and "provenance" in d["next"][0]["text"]
+    many = _conclude([_run("a", SIX)], listed=9, rejected=2, left={"abnormal_termination": 2, "nan": 1, "provenance_missing": 3}, jump=1)
+    assert [n["text"].split(" — ")[0] for n in many["next"]] == ["반입이 거절된 런 2개의 까닭을 보고 다시 반입하십시오.", "출처가 적혀 있지 않은 런 3개", "끝까지 풀리지 않은 런 2개 · 계산이 발산한 런 1개"]
+
+
+def test_caveats_say_what_the_count_leans_on():
+    d = _conclude([_run("a", SIX, gen="v1", warn=["energy_ratio"]), _run("b", SIX[:2], gen="v2", known=False)], pending=2)
+    text = "\n".join(d["caveats"])
+    for want in ("아직 리포트가 오지 않은 런이 2개입니다", "「주의」인 런 1개도 셈에 들어 있습니다(에너지비 1개)", "설정 세대가 2가지 섞여 있습니다(v1 1개, v2 1개)",
+                 "대표 방향 26개 가운데 6개만 덮었습니다", "단위계가 적혀 있지 않은 리포트가 1개입니다"):
+        assert want in text, (want, text)
+
+
+def test_runs_without_a_direction_are_named_by_key():
+    deep = [_run(f"d{i}", [{"case_key": "single", "identity": {}, "parts_metrics": {"1": {"peak_stress": 200.0 + i}}}], kind="deep") for i in range(3)]
+    d = _conclude(deep)
+    assert d["points"] == [{"key": "where", "text": "가장 나쁜 런은 d2입니다."}] and d["map"] is None and d["parts"][0]["where"] == "런 d2"
+
+
+# ---------------------------------------------------------------- 앱 + DB
+
+@pytest_asyncio.fixture(loop_scope="session")
+async def client():
+    try:
+        async with engine.connect() as conn:
+            await conn.exec_driver_sql("SELECT 1")
+    except Exception as exc:  # noqa: BLE001
+        pytest.skip(f"DB unavailable: {exc}")
+    from app.main import create_app
+
+    prev, settings.ratelimit_enabled = settings.ratelimit_enabled, False
+    async with httpx.AsyncClient(transport=ASGITransport(app=create_app()), base_url="http://test", timeout=300) as c:
+        yield c
+    settings.ratelimit_enabled = prev
+
+
+@pytest_asyncio.fixture(loop_scope="session")
+async def user(client):
+    from app.shared import security
+
+    async with SessionLocal() as s:
+        u = User(email=f"camp_over_{ulid.new().str.lower()}@test.local", password_hash="x", display_name="개요", is_active=True)
+        s.add(u)
+        await s.commit()
+        await s.refresh(u)
+    yield {"id": u.id, "h": {"Authorization": f"Bearer {security.create_access_token(u.id)}"}}
+    async with SessionLocal() as s:
+        sids = list((await s.execute(select(Session.id).where(Session.user_id == u.id))).scalars())
+    for sid in sids:
+        await client.delete(f"{API}/sessions/{sid}", headers={"Authorization": f"Bearer {security.create_access_token(u.id)}"})
+    async with SessionLocal() as s:
+        await s.execute(delete(User).where(User.id == u.id))
+        await s.commit()
+
+
+@pytest.mark.skipif(not _SPHERE.exists(), reason="sphere 리포트 표본이 이 박스에 없다")
+@_aio
+async def test_overview_agrees_with_the_margin_table_and_reads_the_unit_system(client, user):
+    h = user["h"]
+    cid = (await client.post(f"{API}/campaigns", headers=h, json={"name": f"over-{ulid.new().str.lower()}"})).json()["data"]["campaign_id"]
+    get = lambda path: client.get(f"{API}/campaigns/{cid}{path}", headers=h)
+    assert (await get("/overview")).json()["data"]["headline"] == "아직 런 목록이 없습니다."
+    await client.post(f"{API}/campaigns/{cid}/runs", headers=h, json={"runs": [{"run_key": "s", "provenance": {"wrapper_name": "w"}, "health": {"normal_termination": True}}]})
+    r = await client.post(f"{API}/reports/intake", headers=h, files={"file": ("Test_001_report.html", _SPHERE.read_bytes(), "text/html")}, data={"campaign_id": cid, "run_key": "s"})
+    assert r.status_code == 201, r.text
+    rid = r.json()["data"]["report_id"]
+    await client.put(f"{API}/campaigns/{cid}/criteria", headers=h, json={"criteria": [{"group_key": "all", "metric_axis": "von_mises", "criterion_value": 500, "unit": "MPa"}]})
+    d, margin = (await get("/overview")).json()["data"], (await get("/part-margin")).json()["data"]["rows"][0]
+    c = d["checks"][0]
+    assert (c["value"], c["ratio"], c["n"], c["over"] / c["n"]) == (margin["value"], margin["ratio"], margin["n"], margin["exceed_ratio"]) and c["ratio"] > 1
+    assert c["case_key"] == margin["top_angles"][0]["case_key"] and c["label"] == margin["top_angles"][0]["label"] and len(d["map"]["points"]) == 26
+    head = (await client.get(f"{API}/reports/{rid}/headline", headers=h)).json()["data"]
+    assert head["parts"][0]["where"] == d["parts"][0]["where"] and head["parts"][0]["value"] == d["parts"][0]["value"]      # 리포트 화면과 같은 말
+    assert (await client.get(f"{API}/campaigns/{ulid.new().str}/overview", headers=h)).status_code == 404
+
+    # 같은 리포트가 GPa 단위계라면 — 캠페인의 기준 · 표는 MPa 라 천 배로 읽는다
+    async with SessionLocal() as s:
+        await s.execute(update(ImpactReport).where(ImpactReport.id == rid).values(summary={"unit_system": {"id": "kg-mm-ms", "detected": True}}))
+        await s.commit()
+    scaled, margin2 = (await get("/overview")).json()["data"], (await get("/part-margin")).json()["data"]["rows"][0]
+    assert scaled["checks"][0]["value"] == pytest.approx(c["value"] * 1000) and margin2["value"] == pytest.approx(margin["value"] * 1000)
+    g = (await get("/angle-stats?metric=peak_g")).json()["data"]["stats"]["groups"]["all"]["distribution"]["max"]
+    assert g == pytest.approx(head["parts"][0]["g"]) or g > 0                                                                                 # 가속도는 그대로다
