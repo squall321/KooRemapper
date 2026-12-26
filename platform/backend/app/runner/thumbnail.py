@@ -1,6 +1,6 @@
 # 덱의 작은 그림 — 캐시에 있는 표면(KRSM)을 numpy 로 그려 배경이 비치는 PNG 로 낸다(세션 목록 · 세션 머리)
 """3D 뷰어와 같은 표면 · 같은 파트 색을 쓴다. 그림은 표면 캐시 항목 옆(`<열쇠>/thumb-<판>.png`)에 두어 덱이 바뀌면 열쇠가 바뀌고, 캐시를 비울 때
-함께 지워진다. 삼각형마다 화면 칸보다 촘촘하게 점을 찍고 깊이 차례로 덮어 쓴다(가까운 것이 남는다) — 그리는 그림이 작아 이것으로 충분하다."""
+함께 지워진다. 작은 삼각형은 화면 칸보다 촘촘하게 점을 찍고, 큰 삼각형은 덮는 칸을 줄마다 편다. 어느 쪽이든 깊이로 덮어 쓴다(가까운 것이 남는다)."""
 from __future__ import annotations
 
 import os
@@ -12,7 +12,7 @@ VERSION = 2                    # 그리는 법을 고치면 올린다 — 캐시
 WIDTH, HEIGHT = 480, 320       # 화면에는 절반 크기로 보인다
 OVER = 2                       # 가장자리를 부드럽게 하려고 이 배로 그려 줄인다
 MARGIN = 0.05
-SPLIT_MAX = 1024               # 삼각형 하나를 나누는 칸의 상한(2 의 거듭제곱) — 그림 폭(960 칸)만 한 삼각형도 칸마다 점이 든다. 400 이던 때는 큰 판에 줄무늬가 났다
+BIG = 32                       # 나누는 칸이 이보다 많은 삼각형은 점을 찍지 않고 칸을 편다 — 점은 폭의 제곱으로 늘어 요소가 하나뿐인 판 예순 장에 CPU 27 초가 들었다
 CHUNK = 2_000_000              # 한 번에 찍는 점
 
 
@@ -34,6 +34,35 @@ def _colors(pids):
     a = 0.55 * 0.45
     k = (np.array([0.0, 8.0, 4.0])[None, :] + h[:, None]) % 12
     return 0.55 - a * np.clip(np.minimum(k - 3, 9 - k), -1, 1)
+
+
+def _cells(t, w: int, h: int):
+    """삼각형 하나(꼭짓점 셋의 x · y · 깊이)가 덮는 칸과 그 깊이 — 긴 쪽을 따라 한 줄씩, 칸의 가운데가 든 구간을 편다. 얇아서 가운데를 지나지 않는 줄은 그 자리의 칸 하나."""
+    import numpy as np
+    flat = np.ptp(t[:, 0]) >= np.ptp(t[:, 1])
+    along, across = (t[:, 0], t[:, 1]) if flat else (t[:, 1], t[:, 0])
+    line = np.arange(max(0, int(along.min())), min(w if flat else h, int(along.max()) + 1))
+    at = np.clip(line + 0.5, along.min(), along.max())
+    lo, hi = np.full(len(line), np.inf), np.full(len(line), -np.inf)
+    for i, j in ((0, 1), (1, 2), (2, 0)):
+        if along[i] != along[j]:
+            f = (at - along[i]) / (along[j] - along[i])
+            y, on = across[i] + f * (across[j] - across[i]), (f >= 0) & (f <= 1)
+            lo[on], hi[on] = np.minimum(lo[on], y[on]), np.maximum(hi[on], y[on])
+    first, last = np.ceil(lo - 0.5).astype(int), np.floor(hi - 0.5).astype(int)
+    thin = last < first
+    first[thin] = last[thin] = np.floor((lo[thin] + hi[thin]) / 2)
+    first, last = np.maximum(first, 0), np.minimum(last, (h if flat else w) - 1)
+    n = np.maximum(last - first + 1, 0)
+    row = np.repeat(np.arange(len(line)), n)
+    cross = first[row] + np.arange(n.sum()) - np.repeat(np.cumsum(n) - n, n)
+    x, y = (line[row], cross) if flat else (cross, line[row])
+    (ax, ay, az), (bx, by, bz) = t[1] - t[0], t[2] - t[0]
+    det = ax * by - ay * bx
+    if abs(det) < 1e-9:                                                   # 옆에서 본 면 — 가까운 쪽
+        return y * w + x, np.full(len(x), t[:, 2].min())
+    z = t[0, 2] + ((az * by - bz * ay) * (x + 0.5 - t[0, 0]) + (bz * ax - az * bx) * (y + 0.5 - t[0, 1])) / det
+    return y * w + x, np.clip(z, t[:, 2].min(), t[:, 2].max())
 
 
 def render(mesh_bin: Path, summary: dict) -> bytes:
@@ -81,11 +110,14 @@ def render(mesh_bin: Path, summary: dict) -> bytes:
     shade = 0.58 + 0.5 * np.clip(normal @ (light / np.linalg.norm(light)), 0, 1)
 
     reach = np.max(np.stack([np.abs(b - a), np.abs(c - a), np.abs(c - b)])[:, :, :2], axis=(0, 2))
-    split = np.clip(np.ceil(reach * 1.5).astype(int) + 1, 1, SPLIT_MAX)
-    split = 1 << np.ceil(np.log2(split)).astype(int)                      # 같은 수끼리 묶어 한 번에 찍는다
+    split = 1 << np.ceil(np.log2(np.ceil(reach * 1.5) + 1)).astype(int)   # 같은 수끼리 묶어 한 번에 찍는다
     depth = np.full(w * h, np.inf)
     front = np.full(w * h, -1, dtype=np.int64)
-    for n in np.unique(split):
+    for t in np.nonzero(split > BIG)[0]:
+        cell, z = _cells(q[tri[t]], w, h)
+        win = z < depth[cell]
+        depth[cell[win]], front[cell[win]] = z[win], t
+    for n in np.unique(split[split <= BIG]):
         ids = np.nonzero(split == n)[0]
         i, j = np.meshgrid(np.arange(n), np.arange(n), indexing="ij")
         keep = i + j < n

@@ -1,4 +1,4 @@
-# 덱의 작은 그림 — 크고 단순한 판에도 빈 줄이 나지 않는지(numpy 가 있는 곳에서만 돈다 · 운영 이미지에는 들어 있다)
+# 덱의 작은 그림 — 크고 단순한 판에도 빈 줄이 나지 않고 오래 걸리지 않는지(numpy 가 있는 곳에서만 돈다 · 운영 이미지에는 들어 있다)
 import struct
 import zlib
 
@@ -34,3 +34,22 @@ def test_a_plate_of_two_triangles_has_no_stripes(tmp_path, long, short):
     full = a >= 250
     inside = full[1:-1, :-2] & full[1:-1, 2:] & full[:-2, 1:-1] & full[2:, 1:-1]          # 네 이웃이 다 찬 칸
     assert full.sum() > 2_000 and not (inside & ~full[1:-1, 1:-1]).any()
+
+
+def test_a_few_huge_elements_are_drawn_quickly_without_holes(tmp_path):
+    """요소가 하나뿐인 판 예순 장 — 점을 찍던 때는 CPU 가 20 초를 넘었다. 옆에서 본 얇은 면도 끊기지 않는다."""
+    import time
+    pos, tri, parts = [], [], []
+    for k in range(60):
+        b = len(pos)
+        pos += [(x, y, 0.08 * k + z) for z in (0, 0.06) for x, y in ((0, 0), (70, 0), (70, 150), (0, 150))]
+        parts.append({"pid": k + 1, "first_triangle": len(tri), "triangle_count": 12})
+        for i, j, m, n in ((0, 1, 2, 3), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)):
+            tri += [(b + i, b + j, b + m), (b + i, b + m, b + n)]
+    f = tmp_path / "m.bin"
+    f.write_bytes(krsm(pos, tri))
+    t = time.process_time()
+    png = thumbnail.render(f, {"parts": parts})
+    assert time.process_time() - t < 8
+    a = alpha(png) >= 250
+    assert a.sum() > 20_000 and not (a[1:-1, :-2] & a[1:-1, 2:] & a[:-2, 1:-1] & a[2:, 1:-1] & ~a[1:-1, 1:-1]).any()
