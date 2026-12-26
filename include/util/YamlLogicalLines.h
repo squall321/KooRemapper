@@ -4,6 +4,7 @@
 #include "util/YamlComment.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <fstream>
 #include <sstream>
@@ -26,6 +27,7 @@ namespace KooRemapper {
 //     홑 값 블록 목록   → 접을 키(foldListKeys — op 마다 준다)의 「- 값」 줄들을 한 줄 목록 `키: [a, b]` 로(2026-12-23) — 한 줄 꼴만 읽던 칸이
 //                          여러 줄 꼴을 말없이 버리거나 빈 목록으로 읽었다. 항목이 홑 값이 아니면 거절한다
 //     키와 같은 열의 대시 → 키보다 두 칸 들여 쓴 꼴로 민다(2026-12-23 · 목록에 든 줄 모두) — 뜻은 같고, 대시가 더 깊을 때만 읽던 리더가 있었다
+//     따옴표로 감싼 키   → 맨 키로(2026-12-26 · 흐름 매핑 안도) — YAML 에서는 같은 키인데 리더들이 따옴표째 견줘 모르는 키로 보고 값을 버렸다
 //   이을 수 없는 꼴(닫히지 않은 따옴표 · 괄호, 이어지는 줄에 ': ' 가 있는 평문, 주석 뒤에 더 깊은 줄, 얕은 블록 내용)은 거절한다 —
 //   조용히 버리지 않는다(rc 1).
 //   이어 만든 값은 다시 YAML 한 줄 꼴로 적으므로(큰따옴표는 이스케이프 그대로, 작은따옴표는 '' 그대로) 파서의 값 풀기
@@ -177,6 +179,52 @@ inline void rstripUnescaped(std::string& t, bool dq) {
             if (bs % 2 == 1) break;
         }
         t.pop_back();
+    }
+}
+
+// 따옴표로 감싼 키를 맨 키로 적어도 되나 — 영문자 · 숫자 · 밑줄 · 점 · 빼기뿐일 때만(op 의 키가 모두 이 꼴이다). 다른 글자가 든 키는 따옴표째 둔다
+inline bool plainKey(const std::string& k) {
+    if (k.empty() || k[0] == '-') return false;
+    for (unsigned char c : k)
+        if (!std::isalnum(c) && c != '_' && c != '.' && c != '-') return false;
+    return true;
+}
+
+// 줄 ln 의 at 에서 시작하는 따옴표 키(「"pid"」)를 맨 키로 고쳐 적는다. 키가 아니거나 맨 키로 적을 수 없으면 그대로
+inline void bareKeyAt(std::string& ln, size_t at) {
+    if (at >= ln.size() || (ln[at] != '"' && ln[at] != '\'')) return;
+    const size_t close = yamlQuoteClose(ln, at);
+    if (close == std::string::npos) return;
+    const std::string k = yamlDecodeQuotedScalar(ln.substr(at, close - at + 1));
+    if (plainKey(k)) ln.replace(at, close - at + 1, k);
+}
+
+// 한 줄로 이은 흐름 매핑 · 목록(at 부터)의 따옴표 키를 맨 키로 — 「{ "pid": 1 }」 · JSON 꼴 「{"pid":1}」. 뒤의 것은 쌍점 뒤에 빈칸도 넣는다(맨 키는 「pid:1」 이
+// 한 글자열이다). 값의 따옴표는 건드리지 않는다
+inline void bareFlowKeys(std::string& ln, size_t at) {
+    std::string open;   // 열린 괄호의 차례
+    char prev = 0;      // 따옴표 밖의 앞 글자(빈칸 빼고)
+    for (size_t p = at; p < ln.size(); ++p) {
+        const char c = ln[p];
+        if (c == ' ') continue;
+        if ((c == '"' || c == '\'') && (prev == '[' || prev == '{' || prev == ',' || prev == ':')) {
+            size_t close = yamlQuoteClose(ln, p);
+            if (close == std::string::npos) return;
+            const size_t colon = ln.find_first_not_of(' ', close + 1);
+            if (open.back() == '{' && prev != ':' && colon != std::string::npos && ln[colon] == ':') {
+                const size_t was = ln.size();
+                bareKeyAt(ln, p);
+                close = colon - (was - ln.size());   // 이제 쌍점 자리
+                if (was != ln.size() && close + 1 < ln.size() && ln[close + 1] != ' ') ln.insert(close + 1, " ");
+            }
+            p = close;
+            prev = ln[p];
+            continue;
+        }
+        if (c == '[' || c == '{') open += c;
+        if ((c == ']' || c == '}') && !open.empty()) open.pop_back();
+        if (open.empty()) return;   // 괄호가 닫혔다 — 뒤는 주석이다
+        prev = c;
     }
 }
 
@@ -657,6 +705,7 @@ inline bool yamlLogicalLines(const std::vector<std::string>& lines, std::vector<
                     if (!blankLine(lines[j])) last = j;
                     ++j;
                 }
+                if (s.hasKey) bareKeyAt(ln, (size_t)s.keyCol);
                 for (size_t k = i; k <= last; ++k) {
                     out.push_back(blankLine(lines[k]) ? lines[k] : pad + (k == i ? ln : lines[k]));
                     lineOf.push_back((int)k + 1);
@@ -751,6 +800,8 @@ inline bool yamlLogicalLines(const std::vector<std::string>& lines, std::vector<
                 }
             }
         }
+        if (s.hasKey) bareKeyAt(logical, (size_t)s.keyCol);
+        if (!value.empty() && (value[0] == '[' || value[0] == '{')) bareFlowKeys(logical, shapeOf(logical).valueAt);
         out.push_back(pad + logical);
         lineOf.push_back((int)i + 1);
         i = endLine;
