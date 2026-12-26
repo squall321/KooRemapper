@@ -347,7 +347,8 @@ ElementKeywordInfo parseElementKeyword(const std::string& keywordLine) {
             else if (o == "OFFSET") info.extraCards += 1;  // Card 4 (162206-162219)
             else if (o == "DOF")    { info.extraCards += 1; info.dof = true; }  // Card 5 (162243-162261)
             else if (o == "COMPOSITE" || o == "LONG") info.dataDependent = true;
-            else if (o == "SHL4TOSHL8" || o == "SHL4" || o == "TO" || o == "SHL8") {}
+            // 변환 옵션 `_SHL4_TO_SHL8` — 덱에는 원래 3 · 4 절점 그대로다(Remark 9 · 줄 수는 바꾸지 않는다)
+            else if (o == "SHL4TOSHL8" || o == "SHL4" || o == "TO" || o == "SHL8") info.conversion = true;
             else unsupported("*ELEMENT_SHELL 의 옵션 '" + o + "' 은 카드 줄 수를 확정할 수 없습니다");
         } else {   // TSHELL — 옵션은 셋뿐이다(165153-165157)
             if      (o == "BETA")      info.extraCards += 1;   // Card 2a (165185-165189)
@@ -363,6 +364,14 @@ ElementKeywordInfo parseElementKeyword(const std::string& keywordLine) {
                     " 요소를 지우거나 새로 만드는 op 는 이 덱을 다루지 않습니다");
     }
     return info;
+}
+
+std::string withoutShellConversion(const std::string& keywordLine) {
+    std::string up = keywordLine;
+    for (char& c : up) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+    for (const std::string o : {"_SHL4_TO_SHL8", "_SHL4TOSHL8"})
+        if (const size_t p = up.find(o); p != std::string::npos) return keywordLine.substr(0, p) + keywordLine.substr(p + o.size());
+    return keywordLine;
 }
 
 namespace {

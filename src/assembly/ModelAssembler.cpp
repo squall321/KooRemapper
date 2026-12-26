@@ -8578,7 +8578,7 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
             auto it = addedShellOptFrom_.find(se.id);
             if (it == addedShellOptFrom_.end()) continue;
             const ShellOptSrc* src = shellOptSourceOf(it->second.parent);
-            if (src) groups[{src->keyword, src->fw}].push_back(&se);
+            if (src) groups[{it->second.noConversion ? withoutShellConversion(src->keyword) : src->keyword, src->fw}].push_back(&se);
         }
         for (const auto& [key, kids] : groups) {
             const int fw = key.second;
@@ -8630,6 +8630,11 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
         const ElementKeywordInfo k = parseElementKeyword(baseMesh_.variantKeywords[static_cast<size_t>(v->kw)]);
         return k.conversion || k.optionNodes > 0;
     };
+    // ★셸의 변환 옵션(`_SHL4_TO_SHL8`)도 같다(2026-12-26) — 2차로 올렸거나 1차 ELFORM 을 받은 카드는 그 옵션만 뗀 키워드 아래에 쓴다(다른 옵션 · 덧카드는 그대로).
+    //   예전엔 8 절점 카드도, 1차 섹션의 카드도 그 옵션 아래 그대로 두었다(rc 0)
+    std::string shellHead;                 // 지금 셸 블록의 원래 키워드 줄
+    bool shellPlain = false;               // 그 블록 안에서 옵션을 뗀 키워드를 열어 두었나
+    auto dropsConversion = [&](int eid) { return quad8Elements_.count(eid) || tria6Elements_.count(eid) || downgradeElementIds_.count(eid); };
     auto h20Head = [&]() {
         return std::string("*ELEMENT_SOLID_H20") + (curSecFw == deckFw ? "" : curSecFw >= 20 ? " +" : curSecFw == 10 ? " %" : " -");
     };
@@ -8783,6 +8788,26 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
                 currentSection = Section::SHELL_ELEMENT;
                 shellElementsHandled = true;
                 shellBlockInfo = parseElementKeyword(trimmed);
+                shellHead = line;
+                shellPlain = false;
+                if (shellBlockInfo.conversion) {
+                    size_t cards = 0, j = i + 1;
+                    int first = 0;   // 남는 첫 카드의 요소
+                    for (; j < nRaw && !deckscan::isKeywordLine(rawLines_[j]) && first == 0; ++j) {
+                        if (eidx.owner[j] != static_cast<int>(j)) continue;
+                        ++cards;
+                        if (!removedElementIds_.count(eidx.eidOf[j])) first = eidx.eidOf[j];
+                    }
+                    if (cards > 0 && first == 0) {   // 카드를 모두 지웠다 — 키워드 줄도 쓰지 않는다(솔리드의 옵션 블록과 같다)
+                        blankUntil = j;
+                        continue;
+                    }
+                    shellPlain = dropsConversion(first);
+                    if (shellPlain) {
+                        output << withoutShellConversion(line) << "\n";
+                        continue;
+                    }
+                }
             } else if (upper.substr(0, 4) == "*END") {
                 currentSection = Section::NONE;
                 // ★덧붙일 것은 주 덱의 **첫** *END 앞에만 넣는다 — LS-DYNA 는 첫 *END 에서 읽기를 멈춘다. *END 가 둘 이상인 덱에서 *END 마다
@@ -9267,6 +9292,10 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
             if (elemId > 0 && removedElementIds_.count(elemId) > 0) {
                 dropCurrentCard = true;
                 continue;
+            }
+            if (shellBlockInfo.conversion && elemId > 0 && dropsConversion(elemId) != shellPlain) {   // 변환 옵션을 뗀 카드 ↔ 그대로인 카드
+                shellPlain = !shellPlain;
+                output << (shellPlain ? withoutShellConversion(shellHead) : shellHead) << "\n";
             }
             // Shell downgrade: QUAD8→QUAD4 or TRIA6→TRIA3
             // Parse from raw line since baseMesh_ may have wrong n4 for TRIA6
@@ -11258,10 +11287,11 @@ const ModelAssembler::ShellOptSrc* ModelAssembler::shellOptSourceOf(int eid) {
     if (!shellOptBuilt_) {
         shellOptBuilt_ = true;
         forEachElementCard(rawLines_, [&](const ElementCardView& c) {
-            if (c.family != ElemFamily::SHELL || c.composite || !c.keyword || !c.own || c.own->size() < 2 || c.eid <= 0) return;
+            if (c.family != ElemFamily::SHELL || c.composite || !c.keyword || !c.own || c.own->empty() || c.eid <= 0) return;
             const ElementKeywordInfo ki = parseElementKeyword(*c.keyword);
-            if (!ki.thicknessCard && ki.extraCards == 0) return;
+            if (ki.thicknessCard || ki.extraCards > 0 ? c.own->size() < 2 : !ki.conversion) return;
             ShellOptSrc src;
+            src.conversion = ki.conversion;
             src.keyword = *c.keyword;
             src.fw = c.fw;
             src.rest.assign(c.own->begin() + 1, c.own->end());
@@ -12157,6 +12187,7 @@ bool ModelAssembler::applyRefine(const RefineOperation& op) {
         if (!curShellOpt) return;
         ShellOptChild ch;
         ch.parent = curShellOpt;
+        ch.noConversion = downgradeElementIds_.count(curShellOpt) > 0;   // 앞 단계(elform)가 변환 옵션을 뗀 부모(2026-12-26)
         for (size_t k = 0; k < 4; ++k) ch.thic[k] = thickAt(cn[k]);
         addedShellOptFrom_[eid] = ch;
     };
@@ -13088,6 +13119,26 @@ bool ModelAssembler::applyElform(const ElformOperation& op) {
         if (!convPids.empty() && variantInheritRefused(convPids, "elform", InheritOp::ElformDown)) return false;
     }
 
+    // 셸의 변환 옵션(`_SHL4_TO_SHL8`)도 뗀다(2026-12-26) — 그 옵션의 파트는 ELFORM 23 · 24 여야 한다(Vol_I *ELEMENT_SHELL Remark 9). 쓰기가 그 옵션만 뗀 키워드
+    //   아래에 쓴다(dropsConversion) — 두께 · OFFSET · DOF 를 같이 단 꼴도 덧카드는 그대로다. 예전엔 옵션을 둔 채 섹션만 1차로 바꿨다(rc 0)
+    std::vector<int> convShells;
+    size_t convShellKids = 0;   // 앞 단계(refine)가 지은 자식
+    {
+        std::set<int> want;
+        for (const auto& p : plans) if (p.kind == 1 && linear(p)) want.insert(p.pid);
+        if (!want.empty()) {
+            for (const auto& [eid, e] : baseMesh_.elements) {
+                if (e.type != ElementType::QUAD4 || !want.count(e.partId) || removedElementIds_.count(eid) || downgradeElementIds_.count(eid)) continue;
+                if (const ShellOptSrc* src = shellOptSourceOf(eid); src && src->conversion) convShells.push_back(eid);
+            }
+            for (const auto& se : addedShellElements_) {
+                const auto up = addedShellOptFrom_.find(se.id);
+                if (up == addedShellOptFrom_.end() || up->second.noConversion || !want.count(se.pid)) continue;
+                if (const ShellOptSrc* src = shellOptSourceOf(up->second.parent); src && src->conversion) { up->second.noConversion = true; ++convShellKids; }
+            }
+        }
+    }
+
     // 내림 — 2차인 요소만(1차 솔리드를 한 줄로 고쳐 쓰지 않는다 · D17 · 셸도 같다 — 예전엔 파트의 셸 요소 전부를 적어 1차 셸 카드까지 고쳐 썼다).
     //   변형 — `_ORTHO` · `_DOF` 는 그대로 절점 줄만 8 절점으로 · 절점 수 옵션(`_H20` …)은 떼고(2026-12-04 · 물려주기 규칙)
     std::vector<int> downEids;
@@ -13142,6 +13193,10 @@ bool ModelAssembler::applyElform(const ElformOperation& op) {
     if (!convEids.empty() || !convKids.empty())
         infoMessages.push_back("  ELFORM: conversion option dropped from " + std::to_string(convEids.size() + convKids.size()) +
                                " element(s) — written as plain *ELEMENT_SOLID cards (ELFORM " + tv + ")");
+    downgradeElementIds_.insert(convShells.begin(), convShells.end());
+    if (const size_t n = convShells.size() + convShellKids; n > 0)
+        infoMessages.push_back("  ELFORM: conversion option dropped from " + std::to_string(n) +
+                               " shell element(s) — _SHL4_TO_SHL8 taken off their keyword (ELFORM " + tv + ")");
     for (int eid : downEids) {
         downgradeElementIds_.insert(eid);
         const auto* v = baseMesh_.variantOf(eid);   // 절점 수 옵션(`_H20` …)도 뗀다 — `_ORTHO` · `_DOF` 는 남는다
