@@ -4853,6 +4853,9 @@ CompareReportsOut = _shape("CompareReportsOut", {
     "kinds": "{리포트 id: kind}", "note": "kind 가 섞였을 때 경고(아니면 null)",
     "parts": "[part_id · part_name · by_report{리포트 id: {worst_stress(MPa) · worst_stress_case · min_safety_factor}}] — "
              "part_id 글자 순",
+    "verdicts": "첫 리포트에 견준 결론 [{id, headline, points[{key, text}], caveats[], ratio(최악값의 배), same_places(같은 방향으로 짝지은 수), "
+                "same_set(방향 세트가 거의 같은가)}] — 리포트가 여덟을 넘으면 비어 있다",
+    "unit": "결론에 쓴 값의 단위(기준 리포트의 것)",
 })
 PublishReportToDatahubOut = _shape("PublishReportToDatahubOut", {
     "record_id": "DataHub 레코드 id(SIM-…)", "data_type": "SIM", "doc_type": "sim_report", "sim_domain": "시뮬 도메인",
@@ -5186,15 +5189,16 @@ async def compare_reports(
     ctx: Context,
     part_id: Annotated[int | None, Field(description=_A_PART_ID_OPT)] = None,
 ) -> CompareReportsOut:
-    """여러 리포트(개정 · 조건)를 파트별 최악 응력 · 최소 안전율로 나란히 놓는다 — 리포트마다 report_part_risk 를 불러 파트 번호로 맞춘다.
+    """여러 리포트(개정 · 조건)를 견준다 — 첫 리포트를 기준으로 나아졌는지를 문장으로 말하고, 파트별 최악 응력 · 최소 안전율을 번호로 맞춰 놓는다.
 
-    「개정 A 와 B 에서 같은 파트의 최악 응력이 어떻게 달라졌나」 를 물을 때 쓴다. 같은 kind 끼리라야 뜻이 있다(sphere ↔ sphere,
-    impact ↔ impact) — kind 가 섞이면 `note` 가 경고한다. 한 리포트 안의 케이스를 그림과 함께 견주려면 report_compare, 캠페인끼리는
+    「개정 A 와 B 에서 무엇이 달라졌나」 를 물을 때 쓴다. 답할 때는 `verdicts` 의 headline 과 caveats 를 먼저 읽는다 — 떨어뜨린 방향이 다르면
+    최댓값과 방향의 가운뎃값이 반대로 말할 수 있다. 같은 kind 끼리라야 뜻이 있다(sphere ↔ sphere, impact ↔ impact) — kind 가 섞이면 `note` 가 경고한다. 한 리포트 안의 케이스를 그림과 함께 견주려면 report_compare, 캠페인끼리는
     compare_campaigns, 한 과제의 개정끼리는 compare_task_revisions 다.
 
     돌려주는 것 — `kinds`{리포트 id: kind} · `note` · `parts`[part_id · part_name · by_report{리포트 id: {worst_stress(MPa) ·
-    worst_stress_case · min_safety_factor}}](part_id 글자 순). 어느 리포트에 없는 파트는 그 리포트 칸이 없다. report_ids 는 둘
-    이상이어야 한다 — 상한은 없지만 리포트마다 백엔드를 두 번 부르고 모두 도구 호출 한 번의 시간 한도 안이어야 한다."""
+    worst_stress_case · min_safety_factor}}](part_id 글자 순) · `verdicts` · `unit`. 어느 리포트에 없는 파트는 그 리포트 칸이 없다.
+    report_ids 는 둘 이상이어야 한다 — 상한은 없지만(결론은 여덟까지) 리포트마다 백엔드를 두 번 부르고 모두 도구 호출 한 번의 시간 한도
+    안이어야 한다."""
     if not report_ids or len(report_ids) < 2:
         raise RuntimeError("비교하려면 report_ids 가 2개 이상이어야 합니다.")
     rows = {}
@@ -5216,7 +5220,9 @@ async def compare_reports(
         note = f"⚠ 서로 다른 kind 비교({kinds}) — 물리적으로 다른 시험일 수 있습니다."
     else:
         note = None
-    return {"kinds": kinds, "note": note, "parts": sorted(rows.values(), key=lambda r: str(r["part_id"]))}
+    ids = list(dict.fromkeys(report_ids))
+    said = await _get(ctx, "/reports/compare", params={"ids": ",".join(ids)}) if 2 <= len(ids) <= 8 else {}
+    return {"kinds": kinds, "note": note, "parts": sorted(rows.values(), key=lambda r: str(r["part_id"])), "verdicts": said.get("others", []), "unit": said.get("unit")}
 
 
 @mcp.tool(annotations=_ADD_OUT)

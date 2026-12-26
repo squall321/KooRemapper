@@ -108,7 +108,7 @@ SmartTwin 파이프라인이 만든 deep(단건 심층)·sphere(전각도 낙하
 | `report_part_series` | report_id, case_key, part_id | GET /reports/{id}/cases/{key}/series | 케이스·파트 시계열(응력/변형률/G/변위, 다운샘플) |
 | `report_geometry` | report_id | GET /reports/{id}/geometry | impact 디바이스 외곽선+파트 footprint(XY)+z범위 — 부품 위치 시각화 |
 | `report_findings` | report_id, severity? | GET /reports/{id}/findings | 위험 소견(CRITICAL/WARNING/INFO) |
-| `compare_reports` | report_ids[], part_id? | (다중 GET) | 리비전/조건 간 파트별 최악값 비교(federate 식) |
+| `compare_reports` | report_ids[], part_id? | (다중 GET) · GET /reports/compare | 리비전/조건 간 파트별 최악값 비교 + 첫 리포트에 견준 결론(`verdicts` — 최댓값과 방향의 가운뎃값이 엇갈리는지 · 견줄 때 조심할 것) |
 | `publish_report_to_datahub` | report_id, project, stage, variation?, doe?, unit?, title? | POST /reports/{id}/publish-datahub | AI Data Hub 에 범용 sim_report 레코드로 등재(eng_meta 연계) |
 | `delete_report` | report_id | DELETE /reports/{id} | 리포트 삭제(원본 HTML 포함) |
 

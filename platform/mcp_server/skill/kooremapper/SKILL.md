@@ -269,7 +269,7 @@ impact 전위치 부분충격)을 인제스트해 구조화 분석한다.
    - `report_geometry(report_id)` : impact 디바이스 외곽선+파트 footprint(XY)+z범위 — "부품이 어디 있나" 시각화.
    - `report_query(report_id, part_id?, category?, angle_name?, near_roll/pitch+angle_tol_deg?, metric?, min/max_value?)` :
      리포트 안 fact 드릴다운 — "특정 부품이 특정 각도에서 응력 상위 N" 을 한 콜(서버 필터, yaw 는 무시).
-7. **리비전 비교** — `compare_reports([id1, id2, ...])` 로 조건/리비전 간 파트별 최악값을 나란히 본다.
+7. **리비전 비교** — `compare_reports([id1, id2, ...])` 로 조건/리비전 간 파트별 최악값을 나란히 본다. `verdicts` 의 headline · caveats 를 먼저 말한다 — 떨어뜨린 방향이 다르면 최댓값만으로 나아졌다고 말하지 않는다.
 8. **DataHub 등재** — `publish_report_to_datahub(report_id, project, stage)` 로 구조화 요약을
    AI Data Hub 데이터 자산(sim_report)으로 올린다(과제/개발단계/BOM 연계, 검색·리비전 비교용).
    deep·sphere 는 핫스팟 요약(포락 · 군집 상위 10 — `report_hotspots` 와 같은 계산)도 `content.outputs.hotspots` 에 실린다.

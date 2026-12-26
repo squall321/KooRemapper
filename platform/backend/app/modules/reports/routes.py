@@ -26,6 +26,7 @@ from app.shared.identity import shown_names, shown_note
 from app.shared.ratelimit import rate_limit
 from app.reports import bundle as bundle_mod
 from app.reports.cad_bundle import CadBundleError
+from app.reports.compare import COMPARE_MAX
 from app.reports.onto_package import OntoPackageError
 from app.reports.render_result import RenderResultError
 from app.shared import storage
@@ -488,6 +489,20 @@ async def report_facets(
         db, user.id, is_admin=user.is_system_admin,
         affiliation=verified_affiliation(request.headers, user.email, settings.heax_gateway_secret), viewer=user,
     ))
+
+
+@router.get("/reports/compare")
+async def compare_reports(
+    request: Request,
+    ids: str = Query(max_length=400, description="견줄 리포트 id — 쉼표로 둘에서 여덟. 첫 것이 기준"),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """리포트를 견준 결론 — 최악값이 얼마나 달라졌는지 · 같은 방향끼리도 그런지 · 어느 파트가 달라졌는지 · 견주어도 되는지를 문장으로, 파트별 값도 같이."""
+    want = list(dict.fromkeys(x.strip() for x in ids.split(",") if x.strip()))
+    if not 2 <= len(want) <= COMPARE_MAX:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"견줄 리포트는 둘에서 {COMPARE_MAX}개까지입니다.")
+    return ok(await svc.compare_reports(db, [await _require_report(db, user, i, request) for i in want]))
 
 
 def _parse_dt(v: str | None, field: str):

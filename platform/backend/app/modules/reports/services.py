@@ -23,7 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 import json
 
 from app.models import SOURCE_SELF, ImpactCase, ImpactReport, OntoObject, OntoRelation, Session, SessionFile
-from app.reports import analyze, blockstore, cad_bundle, headline, onto_package, parser, render_result
+from app.reports import analyze, blockstore, cad_bundle, compare, headline, onto_package, parser, render_result
 from app.modules.auto import services as auto_svc
 from app.modules.campaigns import services as camp_svc
 from app.modules.reports import bridges
@@ -1107,6 +1107,15 @@ async def report_headline(db: AsyncSession, report: ImpactReport, *, user_id: in
                          "unit_system": ((prev.summary or {}).get("unit_system") or {}).get("id")}
     return {"report_id": report.id, **headline.headline(report.kind, report.parts, cases, summary=report.summary, sim_params=report.sim_params, findings=report.findings, previous=previous),
             "previous": previous and {k: previous[k] for k in ("id", "label", "n_cases")}}
+
+
+async def compare_reports(db: AsyncSession, reports: list[ImpactReport]) -> dict:
+    """리포트를 견준 결론과 파트별 값(app/reports/compare.py). reports[0] 이 기준이다. 읽을 수 있는지는 부르는 쪽이 본다."""
+    cases: dict[str, list] = {r.id: [] for r in reports}
+    for c in (await db.execute(select(ImpactCase).where(ImpactCase.report_id.in_(list(cases))).order_by(ImpactCase.id))).scalars():
+        cases[c.report_id].append(c)
+    return compare.compare([{"id": r.id, "kind": r.kind, "drop_height": r.drop_height, "parts": r.parts, "summary": r.summary, "sim_params": r.sim_params,
+                             "cases": cases[r.id]} for r in reports])
 
 
 # 분석 프리미티브·각도군 코어는 analyze(DB-free)로 옮겼다 — 서비스·CLI 공유. 이름 하위호환 재노출.

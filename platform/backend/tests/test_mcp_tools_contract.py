@@ -867,6 +867,15 @@ def test_report_compare_fills_the_metric_table():
 
 
 @needs_mcp
+def test_compare_reports_carries_the_conclusion():
+    """compare_reports — 파트 값에 서버가 낸 결론(verdicts)과 단위를 붙인다. 결론은 여덟 리포트까지고, 그보다 많으면 값만 준다."""
+    got = _probe("verdicts")
+    assert got["asked"] == ["a,b"]
+    assert got["two"]["verdicts"][0]["headline"].startswith("최악 응력이") and got["two"]["unit"] == "MPa" and set(got["two"]["parts"][0]["by_report"]) == {"a", "b"}
+    assert got["nine"]["verdicts"] == [] and got["nine"]["unit"] is None and len(got["nine"]["kinds"]) == 9
+
+
+@needs_mcp
 def test_ingest_report_takes_scenario_json_text():
     """ingest_report 의 scenario_content — SDK 는 str 가 아닌 칸(str | None)에 온 JSON 꼴 글을 객체로 먼저 풀어 scenario.json 글이 늘
     「Input should be a valid string」 으로 막혔다(공통 계약 작업 중 발견 · 11-27 — 1.x · 2.x 같음). 객체로 와도 받아 글로 실어 보낸다."""

@@ -203,6 +203,8 @@ class _Slow(BaseHTTPRequestHandler):
         path = self.path.split("?")[0]
         if path == "/api/v1/reports":
             return self._send([{"id": "r"}], self.server.find_delay)
+        if path == "/api/v1/reports/compare":
+            return self._send({"unit": "MPa", "others": []}, 0.4)
         if path.startswith("/api/v1/reports/") and path.endswith("/parts"):     # compare_reports 가 읽는 꼴
             return self._send({"parts": [{"part_id": 1, "part_name": "p", "worst_stress": {"value": 1.0}}]}, 0.4)
         if path.startswith("/api/v1/reports/"):
@@ -515,6 +517,31 @@ def export() -> dict:
     return {"ansys": call(target="ansys", strict=True), "default": call(target="gmsh"), "unknown": call(target="nastran"), "sent": sent}
 
 
+def verdicts() -> dict:
+    """compare_reports 가 리포트마다의 파트 값에 서버의 결론을 붙이는지 — 여덟을 넘으면 결론을 묻지 않는다."""
+    import httpx
+    server = _load()
+    asked = []
+
+    def handler(req):
+        path = req.url.path
+        if path.endswith("/reports/compare"):
+            asked.append(req.url.params["ids"])
+            data = {"unit": "MPa", "base": "a", "parts": [], "others": [{"id": "b", "headline": "최악 응력이 거의 같습니다 — 1 → 1 MPa.", "points": [], "caveats": []}]}
+        elif path.endswith("/parts"):
+            data = {"parts": [{"part_id": 1, "part_name": "p", "worst_stress": {"value": 1.0, "case_key": "c"}}]}
+        else:
+            data = {"kind": "sphere"}
+        return httpx.Response(200, json={"success": True, "message": "", "data": data})
+    server._forward_headers = lambda ctx: {}
+    server._client = lambda: httpx.AsyncClient(base_url="http://fake/api/v1", transport=httpx.MockTransport(handler))
+
+    def call(ids) -> dict:
+        r = asyncio.run(server.mcp.call_tool("compare_reports", {"report_ids": ids}))
+        return json.loads((r[0] if isinstance(r, tuple) else getattr(r, "content", r))[0].text)
+    return {"two": call(["a", "b"]), "nine": call([f"r{i}" for i in range(9)]), "asked": asked}
+
+
 def wrapped() -> dict:
     """등록된 도구마다 FastMCP 가 부를 함수가 시간 한도 감싸개(`_bounded_tool` 의 `bounded`)인지 — 이름 · 설명은 `functools.wraps` 가 원래
     함수 것으로 옮겨 겉으로는 가를 수 없다. 함수의 코드 객체가 감싸개의 것과 같은지 본다(1.x · 2.x 모두 `_tool_manager._tools[이름].fn`)."""
@@ -557,6 +584,8 @@ if __name__ == "__main__":
         result = local(sys.argv[2])
     elif mode == "wrapped":
         result = wrapped()
+    elif mode == "verdicts":
+        result = verdicts()
     else:
         result = limits()
     print(json.dumps(result, ensure_ascii=False))
