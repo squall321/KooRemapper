@@ -380,6 +380,14 @@ void inlineInto(std::vector<std::string>& out, const std::vector<std::string>& l
             for (const File* f : kids)
                 if (f->fromLine == card)
                     inlineInto(out, f->lines, f->path, c, depth + 1, false, static_cast<size_t>(f - c.files.data()), origin);
+            // 마지막 이름 뒤의 주석은 이 카드 것이 아니라 **다음 블록의 머리**다 — 남긴다. 조각의 시작 표시 줄(place_fragment)이 여기 오면 표시가
+            // 하나만 남아 갈아 끼우기가 멈췄다(2026-12-26). 빈 줄은 넣지 않는다(앞 파일의 마지막 카드가 데이터 줄로 읽는다)
+            const auto names = namesFrom(lines, i + 1);
+            for (size_t m = names.empty() ? j : names.back().last + 1; m < j; ++m) {
+                if (lines[m].empty() || lines[m][0] != '$') continue;
+                out.push_back(lines[m]);
+                if (origin) origin->push_back({fileIdx, m});
+            }
             i = j;
             continue;
         }

@@ -149,7 +149,7 @@ std::vector<std::string> flatten(const std::vector<std::string>& mainLines, cons
 
 // ★닫힘을 **홀로 서는 한 덱**으로 펼친다(2026-10-17 · 고쳐 쓰는 op 의 `flatten_includes: true`). `flatten` 과 달리
 // 맨 `*INCLUDE` 카드(키워드 줄 + 이름 줄 · 그 사이 주석)를 **지우고** 그 자리에 끌어온 파일의 본문을 LS-DYNA 가 읽는
-// 차례로 넣는다(중첩도 같다). 인클루드 파일의 `*KEYWORD` 줄은 뺀다(폭은 주 덱이 정한다 — `readFileWithIncludes` 와 같은
+// 차례로 넣는다(중첩도 같다). 마지막 이름 **뒤의** 주석 줄은 다음 블록의 것이라 본문 뒤에 남긴다(2026-12-26). 인클루드 파일의 `*KEYWORD` 줄은 뺀다(폭은 주 덱이 정한다 — `readFileWithIncludes` 와 같은
 // 규칙). 인클루드 파일 안의 `*END` 뒤는 이미 닫힘이 담지 않았다. 주 덱의 `*INCLUDE_PATH` 는 남긴다(가리킬 파일이 없어 무해).
 // 펼칠 수 없으면 false 와 까닭 — 닫힘이 불완전하다(없는 파일 · `_TRANSFORM` 등 · 깊이) · 순환이 있다 · `*INCLUDE +`·`-`
 // (그 파일의 폭을 바꾼다) · 인클루드 파일 `*KEYWORD` 의 폭이 주 덱과 다르다. 짐작해 펼치지 않는다.
