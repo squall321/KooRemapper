@@ -183,8 +183,8 @@ def _part(p: dict, materials: dict) -> dict:
             "proj": None if None in proj else proj}
 
 
-def _brief(p: dict) -> dict:
-    return {k: p[k] for k in ("pid", "title", "type", "elements", "thickness", "mass", "material")}
+def _brief(p: dict, to_g: float | None) -> dict:
+    return {**{k: p[k] for k in ("pid", "title", "type", "elements", "thickness", "mass", "material")}, "mass_g": p["mass"] * to_g if to_g and p["mass"] is not None else None}
 
 
 def _cells(x: list | None, y: list | None) -> dict:
@@ -437,9 +437,9 @@ def compare(meta_a: dict | None, meta_b: dict | None, *, missing_a: list[str] | 
     changed = {i: c for i in sorted(common) if (c := _changes(a.parts[i], b.parts[i], max(diag * REL_TOL, 1e-9), same_reader))}
     mass_a, unknown_a = a.mass()
     mass_b, unknown_b = b.mass()
-    # 두 덱의 밀도가 모두 한 크기일 때만 질량을 g 로도 적는다
+    # 두 덱의 밀도가 모두 한 크기일 때만 질량을 g 로, 크기를 mm 로도 적는다
     units = {u for d in (a, b) for u in d.units()}
-    to_g = SYSTEMS[units.pop()][0] if len(units) == 1 else None
+    to_g, to_mm = SYSTEMS[units.pop()][:2] if len(units) == 1 else (None, None)
     in_g = lambda *m: [x * to_g for x in m] if to_g else None
     said = lambda x: grams(x * to_g, 4) if to_g else f"{x:.4g}"
 
@@ -610,10 +610,11 @@ def compare(meta_a: dict | None, meta_b: dict | None, *, missing_a: list[str] | 
     out = {
         "totals": {"nodes": [num(a, "nodes"), num(b, "nodes")], "elements": [num(a, "elements"), num(b, "elements")],
                    "parts": [len(pa), len(pb)], "contacts": [len(a.contacts), len(b.contacts)] if contacts is not None else None,
-                   "mass": [mass_a, mass_b], "mass_g": in_g(mass_a, mass_b), "mass_unknown": [len(unknown_a), len(unknown_b)], "size": [size(box_a), size(box_b)]},
+                   "mass": [mass_a, mass_b], "mass_g": in_g(mass_a, mass_b), "mass_unknown": [len(unknown_a), len(unknown_b)], "size": [size(box_a), size(box_b)],
+                   "size_mm": [[v * to_mm for v in size(x)] if x else None for x in (box_a, box_b)] if to_mm else None},
         "replaced": replaced,
-        "parts": {"same": len(common) - len(changed), "removed": _cut([_brief(a.parts[i]) for i in sorted(removed)], limit),
-                  "added": _cut([_brief(b.parts[i]) for i in sorted(added)], limit),
+        "parts": {"same": len(common) - len(changed), "removed": _cut([_brief(a.parts[i], to_g) for i in sorted(removed)], limit),
+                  "added": _cut([_brief(b.parts[i], to_g) for i in sorted(added)], limit),
                   "changed": _cut([{"pid": i, "title": b.parts[i]["title"], "changes": c} for i, c in changed.items()], limit)},
         "contacts": contacts}
     text = (f"파트 {len(pa)} → {len(pb)}개(없어짐 {len(removed)} · 새로 {len(added)} · 바뀜 {len(changed)})"

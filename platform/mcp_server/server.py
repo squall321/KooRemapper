@@ -506,7 +506,7 @@ CompareDecksOut = _shape("CompareDecksOut", {
     "b": "견준 새 덱 {session_id, session_name, file_id, filename}.",
     "verdict": "broken(점검에 error 가 있다) · check(warn 이 있다) · ok.",
     "summary": "한 줄 요약 — 파트 · 접촉 · 질량의 변화와 점검 줄 수.",
-    "totals": "합계 {nodes, elements, parts, contacts, mass, mass_g(그램 — 두 덱의 밀도가 한 단위로 읽힐 때만, 아니면 null), mass_unknown(질량을 못 잰 파트 수), size(크기 xyz)} — 값마다 [a, b]. mass_g 말고는 덱 단위 그대로.",
+    "totals": "합계 {nodes, elements, parts, contacts, mass, mass_g(그램 — 두 덱의 밀도가 한 단위로 읽힐 때만, 아니면 null), mass_unknown(질량을 못 잰 파트 수), size(크기 xyz), size_mm(mm — mass_g 와 같은 때만)} — 값마다 [a, b]. mass_g · size_mm 말고는 덱 단위 그대로.",
     "replaced": "바꿔 넣은 자리 {mass[a, b], mass_unknown, box, center_shift, kept(PID 를 그대로 썼는데 질량이 두 배 넘게 달라져 두 쪽에 다 넣은 파트)} — "
                 "없어진 파트와 새 파트가 다 있거나 kept 가 있을 때만, 아니면 null.",
     "parts": "{same(그대로인 수), removed · added · changed 는 {total, items}} — changed 행의 changes 는 {칸: [a, b]}. layer.2.modulus 는 둘째 층의 탄성계수, "

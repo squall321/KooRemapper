@@ -66,9 +66,16 @@ async def test_mass_is_said_in_grams_when_both_decks_use_one_unit():
     assert "질량 84.40 g → 83.40 g" in r["summary"], r["summary"]
     assert r["totals"]["mass_g"] == pytest.approx([84.4, 83.4]) and r["totals"]["mass"] == pytest.approx([8.44e-5, 8.34e-5])
     assert r["replaced"]["mass_g"] == pytest.approx([25.0, 24.0])
+    assert r["parts"]["removed"]["items"][0]["mass_g"] == pytest.approx(25.0) and r["parts"]["removed"]["items"][0]["mass"] == pytest.approx(2.5e-5)
+    assert r["totals"]["size_mm"] == r["totals"]["size"] and r["totals"]["size"][0]
     # 새 파트의 밀도만 다른 단위로 적혔으면 합계의 단위를 지어내지 않는다
     odd = compare(meta(PARTS, CONTACTS), swapped(rho=2.4e-6))
     assert odd["totals"]["mass_g"] is None and odd["replaced"]["mass_g"] is None and " g" not in odd["summary"], odd["summary"]
+    assert odd["totals"]["size_mm"] is None and odd["parts"]["added"]["items"][0]["mass_g"] is None
+    # 미터 덱은 크기를 mm 로 옮긴다
+    si = meta({i: (t, box, 7850.0, 2.1e11, m) for i, (t, box, _, _, m) in PARTS.items()}, CONTACTS)
+    metre = compare(si, si)
+    assert metre["totals"]["size_mm"][0] == pytest.approx([v * 1000 for v in metre["totals"]["size"][0]])
 
 
 def absent(m: dict, cid: int, side: str, pid: int) -> dict:

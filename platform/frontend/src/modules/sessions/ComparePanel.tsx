@@ -34,14 +34,14 @@ const pids = (list: number[], total: number) => (list.length ? list.join(' · ')
 function Totals({ r }: { r: DeckCompareResult }) {
   const t = r.totals
   if (!t) return null
-  // 두 덱의 밀도가 한 단위로 읽히면 서버가 g 로도 준다
+  // 두 덱의 밀도가 한 단위로 읽히면 서버가 g · mm 로도 준다
   const mass = (label: string, m: { mass: number[]; mass_g?: number[] | null }, partial: boolean): [string, number[]] => {
     const note = [m.mass_g && 'g', partial && '잰 파트만'].filter(Boolean).join(' · ')
     return [note ? `${label}(${note})` : label, m.mass_g ?? m.mass]
   }
   const rows: [string, (number | null)[]][] = [['절점', t.nodes], ['요소', t.elements], ['파트', t.parts],
     ...(t.contacts ? [['접촉', t.contacts] as [string, number[]]] : []), mass('질량', t, t.mass_unknown.some(Boolean)),
-    ...(['X', 'Y', 'Z'].map((n, k) => [`크기 ${n}`, t.size.map((s) => s?.[k] ?? null)] as [string, (number | null)[]]))]
+    ...(['X', 'Y', 'Z'].map((n, k) => [`크기 ${n}${t.size_mm ? '(mm)' : ''}`, (t.size_mm ?? t.size).map((s) => s?.[k] ?? null)] as [string, (number | null)[]]))]
   if (r.replaced) rows.push(mass('바꾼 자리의 질량', r.replaced, r.replaced.mass_unknown.some((u) => u.length > 0)))
   return (
     <table className="w-full text-sm">
@@ -83,15 +83,16 @@ function Fold({ title, total, children }: { title: string; total: number; childr
 }
 
 function Parts({ items, total }: { items: DeckPart[]; total: number }) {
+  const inGrams = items.some((p) => p.mass_g != null)
   return (
     <>
       <table className="w-full text-[11px]">
-        <thead><tr className="text-muted text-left">{['PID', '제목', '종류', '요소', '두께', '질량', '재질'].map((h) => <th key={h} className="font-normal pr-2">{h}</th>)}</tr></thead>
+        <thead><tr className="text-muted text-left">{['PID', '제목', '종류', '요소', '두께', inGrams ? '질량(g)' : '질량', '재질'].map((h) => <th key={h} className="font-normal pr-2">{h}</th>)}</tr></thead>
         <tbody>
           {items.map((p) => (
             <tr key={p.pid} className="border-t border-border/50">
               <td className="font-mono pr-2">{p.pid}</td><td className="pr-2 break-all">{p.title || DASH}</td><td className="pr-2">{p.type ?? DASH}</td>
-              <td className="font-mono pr-2">{num(p.elements)}</td><td className="font-mono pr-2">{num(p.thickness)}</td><td className="font-mono pr-2">{num(p.mass)}</td><td className="font-mono break-all">{p.material ?? DASH}</td>
+              <td className="font-mono pr-2">{num(p.elements)}</td><td className="font-mono pr-2">{num(p.thickness)}</td><td className="font-mono pr-2">{num(inGrams ? p.mass_g : p.mass)}</td><td className="font-mono break-all">{p.material ?? DASH}</td>
             </tr>
           ))}
         </tbody>
@@ -167,7 +168,7 @@ function Result({ r }: { r: DeckCompareResult }) {
           </Fold>
         </div>
       )}
-      <div className="text-muted">값은 덱 단위 그대로이고 파트는 요소가 있는 것만 셉니다. 올릴 때 잰 표를 견준 것이라 곡선의 값, 접촉의 마찰 말고 나머지 칸, 섹션의 옵션, 셸의 법선, 빔 · 스프링 · 집중 질량의 값, 묶는 접촉의 간격은 보지 않습니다.</div>
+      <div className="text-muted">(g) · (mm) 를 적은 값 말고는 덱 단위 그대로이고, 파트는 요소가 있는 것만 셉니다. 올릴 때 잰 표를 견준 것이라 곡선의 값, 접촉의 마찰 말고 나머지 칸, 섹션의 옵션, 셸의 법선, 빔 · 스프링 · 집중 질량의 값, 묶는 접촉의 간격은 보지 않습니다.</div>
     </div>
   )
 }

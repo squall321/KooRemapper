@@ -143,7 +143,7 @@ export interface DerivedFrom {
 
 // 두 덱의 차이와 점검 줄(POST /deck-compare) — 두 값은 늘 [기준, 대상] 차례, 값은 덱 단위 그대로
 export interface DeckSide { session_id: string; session_name: string; file_id: number; filename: string }
-export interface DeckPart { pid: number; title: string; type: string | null; elements: number | null; thickness: number | null; mass: number | null; material: string | null }
+export interface DeckPart { pid: number; title: string; type: string | null; elements: number | null; thickness: number | null; mass: number | null; mass_g?: number | null; material: string | null }
 export interface DeckContact { id: number | null; type: string; title: string; slave: number[]; slave_total: number; master: number[]; master_total: number }
 export interface DeckContactMove { removed: number[]; removed_total: number; added: number[]; added_total: number }
 type Cut<R> = { total: number; items: R[] }
@@ -154,7 +154,7 @@ export interface DeckCompareResult {
   summary: string
   totals: {
     nodes: (number | null)[]; elements: (number | null)[]; parts: number[]; contacts: number[] | null
-    mass: number[]; mass_g?: number[] | null; mass_unknown: number[]; size: (number[] | null)[]
+    mass: number[]; mass_g?: number[] | null; mass_unknown: number[]; size: (number[] | null)[]; size_mm?: (number[] | null)[] | null
   } | null
   replaced: { mass: number[]; mass_g?: number[] | null; mass_unknown: number[][]; box: unknown; center_shift: number | null; kept?: number[] } | null
   parts: { same: number; removed: Cut<DeckPart>; added: Cut<DeckPart>; changed: Cut<{ pid: number; title: string; changes: Record<string, unknown[]> }> } | null
