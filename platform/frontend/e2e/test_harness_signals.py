@@ -37,7 +37,7 @@ def _alive(pid: int) -> bool:
         return False
     try:                                   # 거두지 않은 좀비는 죽은 것으로 본다
         return Path(f"/proc/{pid}/stat").read_text().split(") ", 1)[1][0] != "Z"
-    except (FileNotFoundError, IndexError):
+    except (FileNotFoundError, ProcessLookupError, IndexError):      # 읽는 사이에 거둬지면 ESRCH 다
         return False
 
 

@@ -89,7 +89,7 @@ def test_op_editor(open_as, stack):
 
     # 서버가 거절하는 것만 막는다 — 필수 인자가 빈 info 는 실행이 막히고, 파일을 고르면 풀린다
     page.get_by_label("오퍼레이션 고르기").select_option("info")
-    expect(page).to_have_url(re.compile(rf"/sessions/{sid}\?op=info$"))
+    expect(page).to_have_url(re.compile(rf"/sessions/{sid}\?op=info&tab=run$"))
     expect(status).to_contain_text("표시한 칸을 채우면 서버가 미리 검사합니다")      # 아직 손대지 않았다 — 오류가 아니라 할 일로 보인다
     expect(run).to_be_disabled()
     page.get_by_label(re.compile(r"^mesh_file\*?\s*—")).select_option("e2e_deck_a.k")
@@ -98,7 +98,7 @@ def test_op_editor(open_as, stack):
 
     # 일부만 채우면 빠진 칸을 이름으로 말한다
     page.get_by_label("오퍼레이션 고르기").select_option("map")
-    expect(page).to_have_url(re.compile(rf"/sessions/{sid}\?op=map$"))
+    expect(page).to_have_url(re.compile(rf"/sessions/{sid}\?op=map&tab=run$"))
     page.get_by_label(re.compile(r"^bent_mesh\*?\s*—")).select_option("e2e_deck_a.k")
     expect(status).to_contain_text("서버 검사 — 오류")
     expect(status).to_contain_text("flat_mesh 칸이 비었습니다")

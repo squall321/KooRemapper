@@ -93,7 +93,8 @@ async def test_a_clean_crlf_job_gets_no_warning(db, sess):
     u, s = sess
     job = await _run(db, u, s, doctor_input_to_lf=False)
     assert job.status == "succeeded", f"{job.status} / {job.error_summary}"
-    assert not job.warnings, f"멀쩡한 왕복에 경고가 떴다 — {job.warnings}"
+    said = [w for w in job.warnings or [] if "LF" in w]      # database 의 기본 주기를 말하는 경고(D3DUMP)는 개행과 상관없다
+    assert not said, f"멀쩡한 왕복에 개행 경고가 떴다 — {said}"
     out = storage.session_abs_dir(u.id, s.id) / "model_db.k"
     raw = out.read_bytes()
     lone = raw.count(b"\n") - raw.count(b"\r\n")
