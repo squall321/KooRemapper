@@ -82,3 +82,15 @@
 - 끝 벽이 있는 휜 판의 `extract-surface` 윗면 · 아랫면과 `simple_bent`.
 - 두 방향으로 굽은 셸을 기준으로 준 `shellmap` · `stackwrap` · `replace` · `unfold`.
 - rc 1 — ELFORM 25 ~ 28 파트의 겉면을 쓰는 `extract-surface` · `boundary` · `load` · `rbe` · `contact` · `simple_bent`, 20 절점 사면체를 원천으로 준 `offset`.
+
+## 합친 코드의 시험(12-26 밤 — 소스 `904e2144`, 시험용 바이너리 `0c04f28a`)
+- 단위 345 통과 · 0 실패. 회귀 421 · 0 실패.
+- 카탈로그 op 68 가운데 61 이 게시 판과 바이트까지 같다. `contact` 는 의도한 옆면, `squeeze` 는 날짜 줄, `modelmeta` · `export_solver` · `place_fragment` 는 판 번호 줄만 다르다. 둘은 클러스터라 돌리지 않았다.
+- 저장소 덱과 실물 덱 1,155 의 `info` · `--strict` · `modelmeta` 는 게시 판과 다른 것이 0 이다. `decktables` 는 넷이 다르다 — 붙어 버린 밀도 칸을 0 이 아니라 「읽지 못함」 으로 적은 것 하나, 변수로 적은 E 를 풀게 된 것 셋.
+- 백엔드 시험 파일 150 — 2,407 통과 · 23 건너뜀 · 4 실패. 넷은 `test_supervisor_log` 이고 작업 트리에 `.env` 가 없어서다(이 판은 `platform/infra` 를 고치지 않았다). 건너뛴 것은 서브모듈 · `mcp.sif` · numpy 가 작업 트리에 없어서다.
+- 재지 못한 것 — LS-DYNA(라이선스 만료), Abaqus · ANSYS, 클러스터 op 둘, 배포용 컨테이너 빌드(게시를 승인받으면 짓는다).
+
+## 게시할 때 알릴 것
+- 새로 종료 코드 1 — ELFORM 25 ~ 28 의 겉면을 쓰는 op, 20 절점 사면체를 원천으로 준 `offset`, 지운 절점 세트를 가리키는 카드가 남는 `cnrb2spring`(`pid_refs: warn` 이면 쓴다), 곡선으로 준 027 의 초기 응력, 쌓인 옵션 섹션의 둘째 벌을 쓰는 `restack`.
+- 이제 도는 것 — 변수로 적은 PR · E, `material:` 의 음수와 0 인 `nu`, 상관없는 온도 하중이 있는 `squeeze`.
+- 산출이 바뀌는 덱은 위의 절 셋에 있다.
