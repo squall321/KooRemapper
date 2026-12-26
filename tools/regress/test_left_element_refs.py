@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-# replace · strip 이 지운 요소를 가리키는 카드(초기 응력 · 세트 · 이력)를 말없이 남기지 않는지 보는 회귀
+# replace · strip 이 지운 요소를 가리키는 카드(초기 응력 · 세트 · 이력)를 말없이 남기지 않는지, 앞 단계가 낸 초기 응력을 strip 이 남기지 않는지 보는 회귀
 """지운 요소를 가리키는 카드(2026-12-26).
 
   A. replace 는 바꾼 파트의 요소를 가리키는 카드가 덱(인클루드까지)에 있으면 rc 1 · 산출 없음 — 절점과 같은 규칙이고, squeeze → replace 를 한 번에 돌린 것과 같은 rc 다.
      예전엔 두 걸음으로 돌리면 *INITIAL_STRESS_SOLID 가 없는 요소를 가리킨 덱을 rc 0 으로 냈다. 칸 뜻을 단정하지 못한 블록만 있으면 막지 않고 [WARN] 한 줄이다.
   B. strip 이 *ELEMENT 를 지우고 그 요소를 가리키는 카드가 남으면 덱은 그대로 쓰고 [WARN] 한 줄이 키워드 · 수를 말한다(단독 · assemble 같은 글). 그 카드도 지우면 말이 없다.
+  C. 한 assemble 에서 앞 단계가 낸 초기 응력을 strip 으로 지우라고 하면 rc 1 이다(앞 단계가 더한 *MAT · *SECTION 과 같은 규칙). 예전엔 그 카드가 남았다(두 걸음은 지운다).
 사용: python3 -B tools/regress/test_left_element_refs.py <KooRemapper 바이너리>
 """
 import os
@@ -118,6 +119,19 @@ def main():
             got = [says(strip(["*ELEMENT_SOLID"], "c.k")[2]), says(asm(stripop("*ELEMENT_SOLID"), "c.k")[2])]
             check("★%s 덱도 같다" % name, all(len(s) == 1 and "지운 요소 1 개" in s[0] and "(첫 요소 9)" in s[0] for s in got), got)
 
+        print("[C 앞 단계가 낸 초기 응력]")
+        shell = T.STRESS["formstrain"].replace("target_pid: 3", "target_pid: 1")
+        write("p.k", T.deck({}, plate=1))
+        for emb in ("true", "false"):
+            for name, ops, base, kw in (("squeeze", T.STRESS["squeeze"], "m.k", "*INITIAL_STRESS_SOLID"), ("formstrain", shell, "p.k", "*INITIAL_STRESS_SHELL")):
+                rc, e, w, made = asm(ops + stripop(kw), base, "dynain_embed: %s\n" % emb)
+                check("★%s 뒤의 strip %s(dynain_embed %s) — rc 1 · 산출 없음 · 나눠 돌리라고 말한다" % (name, kw, emb), rc == 1 and not made and "strip:" in e and kw in e and "앞 op 이 덧붙인" in e, (rc, made, e[:300]))
+        old = with_(stress([33]))
+        write("a.k", old)
+        rc, e, w, made = asm(stripop("*INITIAL_STRESS_SOLID") + T.STRESS["squeeze"], "a.k", "dynain_embed: true\n")
+        check("strip 을 앞에 두면 덱의 옛 카드만 지우고 새 응력은 남는다", rc == 0 and made.count("*INITIAL_STRESS_SOLID") == 1 and not [x for x in w if "두 벌" in x], (rc, made, w, e[:300]))
+        rc, e, w, made = asm(T.STRESS["squeeze"] + stripop("*INITIAL_STRESS_SHELL"), "m.k", "dynain_embed: true\n")
+        check("다른 족의 응력을 지우라는 것은 막지 않는다", rc == 0 and "*INITIAL_STRESS_SOLID" in made, (rc, e[:300]))
     finally:
         shutil.rmtree(d, ignore_errors=True)
     print("\n%d 항 가운데 실패 %d" % (N[0], len(FAILS)))

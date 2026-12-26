@@ -5667,7 +5667,9 @@ operations:
   `PID 10 not found in model` · `part 10 has no elements` · `Source PID 10 not found` 로 멈추거나 iga 가 솔리드 층에 종료 코드 0 으로 다른 박스),
   squeeze · indent · bend · wrap 은 새 솔리드 파트를 읽어 두 걸음과 같습니다. strip 은 앞 op 이 덧붙인 카드(`*MAT` · `*SECTION` · `*SET` 블록 ·
   섹션 사본)가 지울 키워드에 걸리면 종료 코드 1 입니다(`strip: 같은 실행의 앞 op 이 덧붙인 카드(*MAT_ELASTIC 1 블록)가 지울 키워드에 걸린다 — …` ·
-  예전엔 그 카드가 남은 덱을 종료 코드 0). 덧붙인 블록 안의 키워드 줄을 모두 봅니다(2026-12-12 · 10차 재검토 R5) — 한 블록에 키워드가 여럿일 수
+  예전엔 그 카드가 남은 덱을 종료 코드 0). 앞 단계가 낸 초기 응력(`*INITIAL_STRESS_SOLID` · `*INITIAL_STRESS_SHELL`)도 덧붙인 카드로 봅니다
+  (2026-12-26 — `.dynain` 으로 따로 나가는 것도 같습니다 · 이 전 판은 그 응력이 남은 덱을 종료 코드 0). 덱에 있던 응력만 지우려면 strip 을 응력을 내는 단계보다 앞에 둡니다.
+  덧붙인 블록 안의 키워드 줄을 모두 봅니다(2026-12-12 · 10차 재검토 R5) — 한 블록에 키워드가 여럿일 수
   있습니다(restack 층의 `*MAT` + `*SECTION` + `*PART` · fillet 사면체 파트의 `*SECTION` + `*PART` · 층 재질 `*MAT_ELASTIC` + `*MAT_ADD_EROSION`).
   이 전 판은 블록의 첫 키워드만 보아 둘째 키워드(`*PART` · `*MAT_ADD_EROSION`)를 지우면 종료 코드 0 으로 그 카드가 남은 덱을 냈습니다.
   거꾸로 strip 뒤의 op 은 남은 카드를 다시 읽습니다(2026-12-23 고침). 그래서 지운 요소 · 절점 · 파트 · 섹션 · 재질을 보지 않고, 답은 두 걸음과

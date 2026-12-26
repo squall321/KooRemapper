@@ -27475,6 +27475,11 @@ bool ModelAssembler::applyStrip(const StripOperation& op) {
         };
         for (const auto& b : addedKeywordBlocks_) look(b);
         for (const auto& cp : sectionCopies_) if (!cp.lines.empty()) look(cp.lines.front());
+        // 앞 op 이 낸 초기 응력(쓸 때 덱이나 곁 dynain 에 실린다)도 같다(2026-12-26 — 예전엔 `*INITIAL_STRESS_SOLID` 를 지우라고 해도 그 카드가 남았다 · 두 걸음은 지운다)
+        const char* const kStress[2] = {"*INITIAL_STRESS_SOLID", "*INITIAL_STRESS_SHELL"};
+        bool have[2] = {false, false};
+        for (const auto& er : accumulatedResults_) if (er.isValid) have[er.isShell ? 1 : 0] = true;
+        for (int k = 0; k < 2; ++k) if (have[k]) look(kStress[k]);
         if (!hit.empty()) {
             std::string w;
             for (const auto& [k, n] : hit) w += (w.empty() ? "" : " · ") + k + " " + std::to_string(n) + " 블록";
