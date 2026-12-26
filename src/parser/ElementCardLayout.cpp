@@ -1108,14 +1108,18 @@ bool compositePlyLine(const std::string& line, int intFw) {
     // 넷째 칸이 0 이 아니다 — 설명서대로면 다음 요소의 Card 1 이다. 다만 Card 1 꼴(정수 칸 폭으로 자른 EID · PID · N1-N4 가 모두 양의
     // 정수)이 아닌 줄은 층 카드로 읽는다 — 넷째 칸에 MID2 를 둔 덱(설명서 밖 · 「MID1 THICK1 B1 MID2 …」 를 칸마다 붙여 쓴 것)에서 층 줄을
     // EID = MID · PID = 두께인 요소로 읽어 진짜 요소를 덮었다(2026-12-04 · D17 시험 덱)
+    // N4 가 0 이거나 (고정 칸에서) 빈 셸은 삼각형이다 — 그런 Card 1 을 앞 요소의 층 카드로 삼켜 요소를 잃었다(2026-12-26). 세 절점이 서로 다를 때만 그렇게 읽는다
     const std::vector<std::string> f = deckscan::cardFields(body, intFw);
-    if (f.size() < 6) return true;
-    for (size_t q = 0; q < 6; ++q) {
+    if (f.size() < (cards::commaCard(body) ? 6u : 5u)) return true;
+    for (size_t q = 0; q < 5; ++q) {
         const std::string& t = f[q];
         if (t.empty() || t.find_first_not_of("0123456789+") != std::string::npos) return true;
         if (deckscan::fieldInt(f, q) <= 0) return true;
     }
-    return false;
+    const std::string n4 = f.size() > 5 ? f[5] : std::string();
+    if (n4.find_first_not_of("0123456789+") != std::string::npos || (n4.empty() && cards::commaCard(body))) return true;
+    const int a1 = deckscan::fieldInt(f, 2), a2 = deckscan::fieldInt(f, 3), a3 = deckscan::fieldInt(f, 4);
+    return deckscan::fieldInt(f, 5) <= 0 && (a1 == a2 || a2 == a3 || a1 == a3);
 }
 
 void forEachNonGridElementCard(const std::vector<std::string>& lines,

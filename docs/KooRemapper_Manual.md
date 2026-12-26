@@ -595,7 +595,7 @@ map 의 뒤집기 · assemble 의 op 안 칸 …)도 이 규칙입니다 — 그
 - **카드 경계는 정본 한 곳**(`elementCardSpan` · COMPOSITE 는 `compositePlyLine`)입니다. 층 카드는 Card 1 뒤 데이터 줄 가운데 **넷째 칸(10 칸 표 ·
   long 20)이 0 이거나 빈 줄**입니다(Vol_I 「The fourth field must be zero or blank to be interpreted as a Card 6」). 넷째 칸이 0 이 아니어도 Card 1
   꼴(정수 칸 폭으로 자른 EID · PID · N1-N4 가 모두 양의 정수)이 아니면 층으로 읽습니다 — 넷째 칸에 MID2 를 둔 설명서 밖 덱에서 층 줄을 요소로 읽어
-  진짜 요소를 덮지 않습니다. COMPOSITE 를 다른 옵션과 쌓은 꼴(`_COMPOSITE_OFFSET` 따위) · 모르는 옵션은 예전처럼 읽지 않습니다.
+  진짜 요소를 덮지 않습니다. N4 가 0 이거나 빈 삼각형(N1 · N2 · N3 이 서로 다르다)도 Card 1 입니다(2026-12-26 — 이 전 판은 앞 요소의 층으로 삼켜 그 삼각형을 말없이 잃었습니다). COMPOSITE 를 다른 옵션과 쌓은 꼴(`_COMPOSITE_OFFSET` 따위) · 모르는 옵션은 예전처럼 읽지 않습니다.
 - **변환 옵션의 카드 줄 수는 그 파트의 ELFORM 을 보지 않습니다** — 이 전 판은 ELFORM 23 파트의 `_H8TOH20` 카드를 20 절점(세 줄)로 세어 다음
   카드를 삼켰고 info 가 「파트 미정의」 를 냈습니다(`/data` 의 TET4TOTET10 연구 덱 여섯은 사면체 4,000 · 5,760 개가 메시에 없었습니다 — LS-DYNA 는
   정상 종료).
