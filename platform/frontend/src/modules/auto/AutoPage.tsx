@@ -37,11 +37,12 @@ function fixLink(m: AutoMissing, sessionId: string | null): { to: string; label:
   if ((m.kind === 'project_key' || m.kind === 'revision') && sessionId) return { to: `/sessions/${sessionId}#subject`, label: '세션의 「허브 과제 · 개발 단계」 에서 정하기' }
   if (m.kind === 'input' && sessionId && m.name !== 'session') return { to: `/sessions/${sessionId}`, label: '세션의 파일 칸에서 덱 고치기' }
   if (m.kind === 'campaign') return { to: '/campaigns', label: '캠페인' }
+  if (m.kind === 'human_input' && sessionId) return { to: `/sessions/${sessionId}?tab=revision#attachment`, label: '세션의 「개정 따라가기」 에서 쓸 덱 정하기' }
   if (m.kind === 'infra' || m.kind === 'permission') return { to: '/system', label: '시스템 상태(운영이 정합니다)' }
   return null
 }
 const MISSING_LABEL: Record<string, string> = {
-  project_key: '허브 과제', revision: '개발 단계', input: '입력', campaign: '판정 캠페인', infra: '운영 설정', permission: '제출 계정',
+  project_key: '허브 과제', revision: '개발 단계', input: '입력', campaign: '판정 캠페인', infra: '운영 설정', permission: '제출 계정', human_input: '사람 판정',
 }
 
 export function AutoPage() {

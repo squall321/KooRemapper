@@ -13,6 +13,7 @@ vi.mock('@/shared/api/endpoints', () => ({
   sessionLineage: (...a: unknown[]) => lineage(...a),
   sessionJsonFile: (...a: unknown[]) => jsonFile(...a),
 }))
+vi.mock('@/shared/api/attachment', () => ({ attachmentReview: async () => ({ status: 'none', candidates: [] }) }))
 const { RevisionFollowPanel } = await import('./RevisionFollowPanel')
 
 afterEach(() => { cleanup(); derive.mockReset(); lineage.mockReset(); jsonFile.mockReset() })
