@@ -99,12 +99,16 @@ export function spherePlot(facts: ReportFact[], colorOf: (f: ReportFact) => stri
   // 글자 · 고리에 흰 둘레를 준다 — 진한 채움 위에서도 읽힌다
   const mark = (f: ReportFact, ring: number, color: string, text: string, dy: number) => {
     const { lon, lat } = sphereLonLat(f)
-    const x = sx(lon), y = sy(lat), left = x > L + mw * 0.68
+    const x = sx(lon), y = sy(lat), gap = ring + 5
+    // 이름표가 그림 밖으로 잘리지 않게 — 오른쪽에 들면 오른쪽, 아니면 왼쪽, 둘 다 좁으면 점의 위아래 가운데(폭은 어림: 한글 11.5 · 그 밖 7)
+    const tw = [...text].reduce((n, ch) => n + (ch.charCodeAt(0) > 0x2000 ? 11.5 : 7), 0)
+    const [tx, ty, anchor] = x + gap + tw <= W ? [x + gap, y + dy, 'start' as const] : x - gap - tw >= 0 ? [x - gap, y + dy, 'end' as const]
+      : [Math.max(tw / 2, Math.min(W - tw / 2, x)), lat > 0 ? y + ring + 15 : y - ring - 6, 'middle' as const]
     return (
       <g>
         <circle cx={x} cy={y} r={ring} fill="none" stroke="#fff" strokeWidth={4} />
         <circle cx={x} cy={y} r={ring} fill="none" stroke={color} strokeWidth={2} />
-        <text x={left ? x - ring - 5 : x + ring + 5} y={Math.max(T + 12, Math.min(T + mh - 5, y + dy))} textAnchor={left ? 'end' : 'start'}
+        <text x={tx} y={Math.max(T + 12, Math.min(T + mh - 5, ty))} textAnchor={anchor}
               fontSize="12" fontWeight="600" fill={color} stroke="#fff" strokeWidth={3} paintOrder="stroke" strokeLinejoin="round">{text}</text>
       </g>
     )
@@ -303,29 +307,35 @@ function gridImage(field: Field, nSamples: number, color: (v: number) => string)
 /** 개요에 놓는 작은 방향 지도 — 한 파트의 한 물리량을 고르기 없이. 값은 지도 갈래와 같은 조회를 쓴다(누르면 바로 열린다). */
 export function WorstMap({ report, partId, metric, onOpen }: { report: Report; partId: number; metric: string; onOpen: () => void }) {
   const q = useQuery({ queryKey: ['report-facts', report.id, partId, metric], queryFn: () => reportQuery(report.id, { part_id: partId, metric, limit: 3000 }) })
-  const fs = q.data?.facts ?? []
+  if (q.isLoading) return <div className="grid min-h-48 place-items-center"><Spinner /></div>
+  if (q.isError) return <QueryError error={q.error} onRetry={() => q.refetch()} what="방향 지도를 불러오지 못했습니다" />
+  const m = METRICS.find((x) => x.v === metric)
+  return <DirectionMap facts={q.data?.facts ?? NONE} name={niceName(report.parts?.find((p) => p.part_id === partId)?.name) || `파트 ${partId}`} what={m?.name ?? '값'}
+                       unit={m?.unit(reportUnits(report)) ?? ''} onOpen={onOpen} />
+}
+
+const NONE: ReportFact[] = []
+/** 방향마다의 값 하나 → 작은 방향 지도(리포트 개요 · 캠페인 개요). `limit` 을 주면 넘은 방향에 굵은 테두리를 두른다. */
+export function DirectionMap({ facts: fs, name, what, unit, limit, onOpen }: { facts: ReportFact[]; name: string; what: string; unit: string; limit?: number | null; onOpen: () => void }) {
   const [lo, hi] = [Math.min(...fs.map((f) => f.value)), Math.max(...fs.map((f) => f.value))]
   const [box, width] = useWidth(500)
   const color = useCallback((v: number) => heat(hi > lo ? (v - lo) / (hi - lo) : 0.5), [lo, hi])
   const fill = useMemo(() => {
-    const samples = (q.data?.facts ?? []).map((f) => ({ key: f.case_key, name: '', ...sphereLonLat(f), value: f.value }))
+    const samples = fs.map((f) => ({ key: f.case_key, name: '', ...sphereLonLat(f), value: f.value }))
     return samples.length >= 3 ? gridImage(makeField(samples), samples.length, color) : null
-  }, [q.data, color])
-  if (q.isLoading) return <div className="grid min-h-48 place-items-center"><Spinner /></div>
-  if (q.isError) return <QueryError error={q.error} onRetry={() => q.refetch()} what="방향 지도를 불러오지 못했습니다" />
+  }, [fs, color])
   if (!fs.length) return null
   const worst = fs.reduce((a, f) => (f.value > a.value ? f : a))
-  const m = METRICS.find((x) => x.v === metric), unit = m?.unit(reportUnits(report)) ?? ''
-  const plot = spherePlot(fs, (f) => color(f.value), worst, unit, fmtVal, { fill, levelOf: () => null, selectedKey: null, onSelect: onOpen }, Math.max(280, Math.min(width, 560)))
-  const name = niceName(report.parts?.find((p) => p.part_id === partId)?.name) || `파트 ${partId}`
+  const edge = limit != null && worst.value >= limit ? limit : null
+  const plot = spherePlot(fs, (f) => color(f.value), worst, unit, fmtVal, { fill, levelOf: (f) => (edge != null && f.value >= edge ? 'exceed' : null), selectedKey: null, onSelect: onOpen }, Math.max(280, Math.min(width, 560)))
   return (
     <figure ref={box} className="min-w-0">
       <figcaption className="mb-1.5 flex flex-wrap items-baseline justify-between gap-x-3 text-[13px]">
-        <span className="font-medium">{name} — 떨어진 방향마다의 {m?.name ?? '값'}</span>
+        <span className="font-medium">{name} — 떨어진 방향마다의 {what}</span>
         <button type="button" onClick={onOpen} className="text-primary hover:underline">지도 열기</button>
       </figcaption>
       <svg viewBox={`0 0 ${plot.w} ${plot.h}`} role="img" aria-label={`${name} 의 방향 지도 — 가장 나쁜 방향 ${angName(worst)}, ${fmtVal(worst.value)} ${unit}`} className="w-full rounded-lg border border-border" style={{ background: '#fff' }}>{plot.inner}</svg>
-      <p className="mt-1.5 text-xs text-muted">진할수록 큽니다({fmtVal(lo)} ~ {fmtVal(hi)} {unit}). 점이 계산한 방향이고, 점 사이의 색은 보간한 짐작입니다.</p>
+      <p className="mt-1.5 text-xs text-muted">진할수록 큽니다({fmtVal(lo)} ~ {fmtVal(hi)} {unit}). {edge != null && '굵은 테두리는 기준을 넘은 방향입니다. '}점이 계산한 방향이고, 점 사이의 색은 보간한 짐작입니다.</p>
     </figure>
   )
 }

@@ -2,13 +2,12 @@
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import axios from 'axios'
-import { ArrowLeft, BarChart3, FileStack, GitCompare, HeartPulse, Inbox, Info, Settings2 } from 'lucide-react'
-import type { LucideIcon } from 'lucide-react'
+import { ArrowLeft } from 'lucide-react'
 import { Badge, EmptyState, Spinner } from '@/shared/ui/ui'
 import { PageHeader } from '@/shared/components/PageHeader'
 import { QueryError } from '@/shared/components/QueryError'
 import { PanelBoundary } from '@/shared/components/ErrorBoundary'
-import { cn } from '@/shared/lib/cn'
+import { TabStrip } from '@/shared/components/Tabs'
 import { getCampaign } from './api'
 import { OverviewTab } from './OverviewTab'
 import { IntakeTab } from './IntakeTab'
@@ -18,14 +17,9 @@ import { CompareTab } from './CompareTab'
 import { SettingsTab } from './SettingsTab'
 import { BundlesTab } from './BundlesTab'
 
-const TABS: Array<{ key: string; label: string; icon: LucideIcon }> = [
-  { key: 'overview', label: '개요', icon: Info },
-  { key: 'intake', label: '반입', icon: Inbox },
-  { key: 'health', label: '건강', icon: HeartPulse },
-  { key: 'analysis', label: '분석', icon: BarChart3 },
-  { key: 'compare', label: '비교', icon: GitCompare },
-  { key: 'settings', label: '설정', icon: Settings2 },
-  { key: 'bundles', label: '묶음', icon: FileStack },
+const TABS = [
+  { key: 'overview', label: '개요' }, { key: 'intake', label: '반입' }, { key: 'health', label: '건강' }, { key: 'analysis', label: '분석' },
+  { key: 'compare', label: '비교' }, { key: 'settings', label: '설정' }, { key: 'bundles', label: '묶음' },
 ]
 
 export function CampaignPage() {
@@ -33,8 +27,8 @@ export function CampaignPage() {
   const [sp, setSp] = useSearchParams()
   const tab = TABS.some((t) => t.key === sp.get('tab')) ? sp.get('tab')! : 'overview'
   const camp = useQuery({ queryKey: ['campaign', id], queryFn: () => getCampaign(id) })
-  /** 탭을 바꾸면 그 탭의 주소 칸만 남긴다(다른 탭의 거르기는 버린다) */
-  const goTab = (k: string) => setSp(k === 'overview' ? new URLSearchParams() : new URLSearchParams({ tab: k }), { replace: true })
+  /** 탭을 바꾸면 그 탭의 주소 칸만 남긴다(다른 탭의 거르기는 버린다). view 는 분석 탭의 보기 */
+  const goTab = (k: string, view?: string | null) => setSp(k === 'overview' ? new URLSearchParams() : new URLSearchParams({ tab: k, ...(view ? { view } : {}) }), { replace: true })
 
   if (camp.isLoading) return <div className="p-10 text-center"><Spinner /></div>
   if (camp.isError || !camp.data) {
@@ -57,23 +51,12 @@ export function CampaignPage() {
         title={c.name}
         desc={<span className="inline-flex flex-wrap items-center gap-2">
           {c.project && <span>과제 {c.project}{c.dev_rev ? ` · ${c.dev_rev}` : ''}</span>}
-          {counts && <span>런 {counts.listed} · 리포트 {counts.with_report}</span>}
+          {counts && <span>런 {counts.listed}개 · 리포트 {counts.with_report}개</span>}
           {counts && counts.rejected > 0 && <Badge tone="failed">거절 {counts.rejected}</Badge>}
-          <span className="mono text-[11px] text-muted">{c.campaign_id}</span>
         </span>}
       />
-      <div role="tablist" aria-label="캠페인 작업대" className="flex flex-wrap gap-1 border-b border-border">
-        {TABS.map((t) => {
-          const on = t.key === tab
-          return (
-            <button key={t.key} role="tab" aria-selected={on} aria-controls="campaign-tabpanel" onClick={() => goTab(t.key)}
-                    className={cn('flex items-center gap-1.5 px-3 py-2 text-sm border-b-2 -mb-px', on ? 'border-primary text-primary font-medium' : 'border-transparent text-muted hover:text-fg')}>
-              <t.icon size={14} aria-hidden /> {t.label}
-            </button>
-          )
-        })}
-      </div>
-      <div role="tabpanel" id="campaign-tabpanel" aria-label={TABS.find((t) => t.key === tab)?.label}>
+      <TabStrip id="campaign" label="캠페인 작업대" tabs={TABS.map((t) => (t.key === 'intake' ? { ...t, count: counts?.listed } : t))} value={tab} onChange={goTab} />
+      <div role="tabpanel" id={`campaign-panel-${tab}`} aria-labelledby={`campaign-tab-${tab}`}>
         <PanelBoundary name={TABS.find((t) => t.key === tab)?.label ?? tab} resetKey={`${id}:${tab}`}>
           {tab === 'overview' && <OverviewTab campaign={c} onTab={goTab} />}
           {tab === 'intake' && <IntakeTab campaign={c} />}

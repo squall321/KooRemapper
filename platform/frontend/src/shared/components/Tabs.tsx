@@ -2,15 +2,14 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { cn } from '@/shared/lib/cn'
 
-export interface TabDef { key: string; label: string; count?: number | null; dot?: 'danger' | 'warning' | 'primary' | null; dotLabel?: string; panel: ReactNode }
+export interface TabHead { key: string; label: string; count?: number | null; dot?: 'danger' | 'warning' | 'primary' | null; dotLabel?: string }
+export interface TabDef extends TabHead { panel: ReactNode }
 
 const DOT = { danger: 'bg-danger', warning: 'bg-warning', primary: 'bg-primary' }
 
-export function Tabs({ id, label, tabs, value, onChange }: { id: string; label: string; tabs: TabDef[]; value: string; onChange: (key: string) => void }) {
+/** 갈래의 머리 줄만 — 몸을 부르는 쪽이 그릴 때(갈래마다 주소의 거르기가 달라 함께 띄워 둘 수 없는 캠페인 작업대). 몸의 id 는 `${id}-panel-${key}` */
+export function TabStrip({ id, label, tabs, value: current, onChange }: { id: string; label: string; tabs: TabHead[]; value: string; onChange: (key: string) => void }) {
   const list = useRef<HTMLDivElement>(null)
-  const current = tabs.some((t) => t.key === value) ? value : tabs[0].key
-  const [seen, setSeen] = useState<Set<string>>(() => new Set([current]))
-  useEffect(() => { setSeen((s) => (s.has(current) ? s : new Set(s).add(current))) }, [current])
   // 좁은 화면에서 고른 갈래가 줄 밖에 있으면 보이는 자리로(화면 전체는 움직이지 않는다)
   useEffect(() => {
     const box = list.current, el = box?.querySelector<HTMLElement>('[aria-selected="true"]')
@@ -26,23 +25,32 @@ export function Tabs({ id, label, tabs, value, onChange }: { id: string; label: 
     list.current?.querySelector<HTMLElement>(`#${id}-tab-${next.key}`)?.focus()
   }
   return (
+    <div ref={list} role="tablist" aria-label={label} onKeyDown={onKey}
+         className="relative mb-4 flex max-w-full gap-0.5 overflow-x-auto rounded-xl bg-fg/[0.06] p-1 [scrollbar-width:none] sm:w-fit">
+      {tabs.map((t) => {
+        const on = t.key === current
+        return (
+          <button key={t.key} type="button" role="tab" id={`${id}-tab-${t.key}`} aria-selected={on} aria-controls={`${id}-panel-${t.key}`} tabIndex={on ? 0 : -1}
+                  onClick={() => onChange(t.key)}
+                  className={cn('flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-sm transition sm:px-3.5',
+                    on ? 'bg-surface font-semibold text-fg shadow-sm dark:bg-soft' : 'text-muted hover:text-fg')}>
+            {t.label}
+            {t.count != null && t.count > 0 && <span className={cn('text-xs font-normal tabular-nums', on ? 'text-primary' : 'text-muted')}>{t.count}</span>}
+            {t.dot && <span className={cn('h-1.5 w-1.5 rounded-full', DOT[t.dot])} role="img" aria-label={t.dotLabel ?? '볼 것이 있음'} title={t.dotLabel} />}
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
+export function Tabs({ id, label, tabs, value, onChange }: { id: string; label: string; tabs: TabDef[]; value: string; onChange: (key: string) => void }) {
+  const current = tabs.some((t) => t.key === value) ? value : tabs[0].key
+  const [seen, setSeen] = useState<Set<string>>(() => new Set([current]))
+  useEffect(() => { setSeen((s) => (s.has(current) ? s : new Set(s).add(current))) }, [current])
+  return (
     <>
-      <div ref={list} role="tablist" aria-label={label} onKeyDown={onKey}
-           className="relative mb-4 flex max-w-full gap-0.5 overflow-x-auto rounded-xl bg-fg/[0.06] p-1 [scrollbar-width:none] sm:w-fit">
-        {tabs.map((t) => {
-          const on = t.key === current
-          return (
-            <button key={t.key} type="button" role="tab" id={`${id}-tab-${t.key}`} aria-selected={on} aria-controls={`${id}-panel-${t.key}`} tabIndex={on ? 0 : -1}
-                    onClick={() => onChange(t.key)}
-                    className={cn('flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-sm transition sm:px-3.5',
-                      on ? 'bg-surface font-semibold text-fg shadow-sm dark:bg-soft' : 'text-muted hover:text-fg')}>
-              {t.label}
-              {t.count != null && t.count > 0 && <span className={cn('text-xs font-normal tabular-nums', on ? 'text-primary' : 'text-muted')}>{t.count}</span>}
-              {t.dot && <span className={cn('h-1.5 w-1.5 rounded-full', DOT[t.dot])} role="img" aria-label={t.dotLabel ?? '볼 것이 있음'} title={t.dotLabel} />}
-            </button>
-          )
-        })}
-      </div>
+      <TabStrip id={id} label={label} tabs={tabs} value={current} onChange={onChange} />
       {tabs.map((t) => (seen.has(t.key) || t.key === current) && (
         <div key={t.key} role="tabpanel" id={`${id}-panel-${t.key}`} aria-labelledby={`${id}-tab-${t.key}`} hidden={t.key !== current}>{t.panel}</div>
       ))}
