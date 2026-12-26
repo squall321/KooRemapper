@@ -1,6 +1,6 @@
 {
   "version": "2.0",
-  "lastUpdated": "2026-12-26T07:48:17+00:00",
+  "lastUpdated": "2026-12-26T08:00:54+00:00",
   "activeFeatures": [
     "next-binary-1226",
     "deferred-defects-1226",
@@ -27,7 +27,7 @@
         "notes": "docs/01-plan/features/next-binary-1226.context-notes.md"
       },
       "progress": {
-        "done": 24,
+        "done": 25,
         "left": 1
       },
       "timestamps": {
@@ -1411,7 +1411,7 @@
   },
   "history": [
     {
-      "timestamp": "2026-12-26T07:48:17+00:00",
+      "timestamp": "2026-12-26T08:00:54+00:00",
       "action": "synced",
       "from": "docs/01-plan/features",
       "features": 68
