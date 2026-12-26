@@ -13,6 +13,7 @@ import { PanelBoundary } from '@/shared/components/ErrorBoundary'
 import { usePageTitle } from '@/shared/lib/title'
 import { OpForm, type OpRequest } from '@/modules/opeditor/OpForm'
 import { ComparePanel } from './ComparePanel'
+import { firstDeck } from './decks'
 import { DesignIterationPanel } from './DesignIterationPanel'
 import { FilePanel } from './FilePanel'
 import { JobPanel } from './JobPanel'
@@ -109,7 +110,7 @@ function SessionView({ session }: { session: SessionDetail }) {
           <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
             <Card>
               <CardHeader className="flex items-center gap-2 text-sm font-semibold"><Wand2 size={14} className="text-primary" aria-hidden /> 오퍼레이션 실행</CardHeader>
-              <CardBody><PanelBoundary name="오퍼레이션 실행"><OpForm sessionId={id} files={files} request={request} onOpChange={onOpChange} /></PanelBoundary></CardBody>
+              <CardBody><PanelBoundary name="오퍼레이션 실행"><OpForm sessionId={id} files={files} deckId={firstDeck(session).file?.id} request={request} onOpChange={onOpChange} /></PanelBoundary></CardBody>
             </Card>
             <PanelBoundary name="작업 이력"><JobPanel sessionId={id} /></PanelBoundary>
           </div>) }

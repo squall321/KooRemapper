@@ -12,6 +12,7 @@ import { InvocationBadges } from '@/shared/components/Labels'
 import { RichText } from '@/shared/components/RichText'
 import { CAT_LABEL, groupOps, opLabel } from '@/shared/lib/operations'
 import { OptionReference } from '@/modules/operations/OptionReference'
+import { OpStart } from './OpStart'
 import { argsFromEditor, editorValuesFromArgs, fieldWarnings, opModel, type DocSpec, type EditorValues, type FieldSpec } from './schema'
 import type { Diag, EditorCtx, PartRef } from './yamlLint'
 import { validateOperation } from './api'
@@ -30,9 +31,11 @@ export interface OpRequest {
 
 const EMPTY: EditorValues = { fields: {}, docs: {} }
 
-export function OpForm({ sessionId, files, request, onOpChange }: {
+export function OpForm({ sessionId, files, deckId, request, onOpChange }: {
   sessionId: string
   files: SessionFile[]
+  /** 고르기 전에 권할 일을 뽑을 덱 — 개요 탭이 처음 보이는 덱 */
+  deckId?: number
   request?: OpRequest | null
   /** 고른 오퍼레이션이 바뀌면(주소의 ?op= 를 맞춘다) */
   onOpChange?: (op: string) => void
@@ -145,6 +148,7 @@ export function OpForm({ sessionId, files, request, onOpChange }: {
         ))}
       </Select>
       {ops.isError && <QueryError error={ops.error} onRetry={() => ops.refetch()} what="오퍼레이션 목록을 불러오지 못했습니다" />}
+      {!opName && ops.data && <OpStart sessionId={sessionId} deckId={deckId} ops={ops.data} onPick={selectOp} />}
       {opName && opDetail.isLoading && <Spinner />}
       {opDetail.isError && <QueryError error={opDetail.error} onRetry={() => opDetail.refetch()} what="오퍼레이션 설명을 불러오지 못했습니다" />}
       {op && model && (

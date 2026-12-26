@@ -38,6 +38,7 @@ export function jobDuration(job: Pick<Job, 'started_at' | 'finished_at'>, now = 
   if (!job.started_at) return null
   const ms = (job.finished_at ? new Date(job.finished_at).getTime() : now) - new Date(job.started_at).getTime()
   if (!Number.isFinite(ms) || ms < 0) return null
+  if (ms < 1000) return '1초 미만'
   const s = Math.round(ms / 1000)
   if (s < 60) return `${s}초`
   if (s < 3600) return `${Math.floor(s / 60)}분 ${s % 60}초`

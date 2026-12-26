@@ -5,7 +5,7 @@ import {
 } from '@/shared/lib/labels'
 
 export function JobStatusBadge({ status }: { status: string }) {
-  return <Badge tone={status} title={status}>{label(JOB_STATUS_LABEL, status)}</Badge>
+  return <Badge tone={status} title={status} className="shrink-0 whitespace-nowrap">{label(JOB_STATUS_LABEL, status)}</Badge>
 }
 
 export function FileKindBadge({ kind }: { kind: string }) {
@@ -13,7 +13,7 @@ export function FileKindBadge({ kind }: { kind: string }) {
 }
 
 export function SeverityBadge({ severity }: { severity: string }) {
-  return <Badge tone={SEVERITY_TONE[severity] ?? 'default'} title={severity}>{label(SEVERITY_LABEL, severity)}</Badge>
+  return <Badge tone={SEVERITY_TONE[severity] ?? 'default'} title={severity} className="shrink-0 whitespace-nowrap">{label(SEVERITY_LABEL, severity)}</Badge>
 }
 
 export function InvocationBadges({ invocation, configStyle }: { invocation: string; configStyle?: string | null }) {

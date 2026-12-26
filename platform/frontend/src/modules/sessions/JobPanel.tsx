@@ -7,12 +7,13 @@ import { cancelJob, listSessionJobs } from '@/shared/api/endpoints'
 import type { Job, Page } from '@/shared/api/types'
 import { Button, Card, CardBody, CardHeader, EmptyState, Spinner } from '@/shared/ui/ui'
 import { fmtDate } from '@/shared/lib/cn'
+import { fmtAgo } from '@/shared/lib/quantity'
 import { errorMessage } from '@/shared/api/client'
 import { QueryError } from '@/shared/components/QueryError'
 import { JobStatusBadge } from '@/shared/components/Labels'
 import { opLabel } from '@/shared/lib/operations'
 import { OpName } from '@/shared/components/OpName'
-import { DiagnosticsActions, JobOutputs, JobWarnings, LogModal } from '@/modules/jobs/parts'
+import { DiagnosticsActions, JobOutputs, JobWarnings, LogModal, jobDuration } from '@/modules/jobs/parts'
 import { ExportReportView } from '@/modules/jobs/ExportReport'
 import { Pagination } from '@/shared/components/Pagination'
 
@@ -36,7 +37,7 @@ export function JobPanel({ sessionId, readOnly = false }: { sessionId: string; r
   return (
     <Card>
       <CardHeader className="font-medium text-sm flex items-center gap-2">
-        작업 히스토리{data && <span className="text-xs text-muted font-normal">전체 {data.total}</span>}
+        작업 이력{data && <span className="text-xs text-muted font-normal">전체 {data.total}</span>}
       </CardHeader>
       <CardBody className="p-0">
         {isLoading ? <div className="p-6 text-center"><Spinner /></div>
@@ -60,22 +61,27 @@ export function JobPanel({ sessionId, readOnly = false }: { sessionId: string; r
 function JobRow({ job, sessionId, readOnly, onLogs }: { job: Job; sessionId: string; readOnly: boolean; onLogs: () => void }) {
   const qc = useQueryClient()
   const active = job.status === 'queued' || job.status === 'running'
+  const took = jobDuration(job)
   const cancel = useMutation({
     mutationFn: () => cancelJob(job.id),
     onSettled: () => qc.invalidateQueries({ queryKey: ['jobs', sessionId] }),  // 쪽마다의 키를 머리로 함께
   })
   return (
-    <li className="px-3 py-2 text-sm">
-      <div className="flex items-center gap-2">
-        <JobStatusBadge status={job.status} />
-        {/* 작업 화면 — 인자 · 걸린 시간 · 로그 · 다시 돌리기 */}
-        <Link to={`/jobs/${job.id}`} className="min-w-0 truncate font-medium hover:text-primary hover:underline" title={`${opLabel(job.operation)} — 작업 화면 열기`}>
-          <OpName op={job.operation} />
-        </Link>
-        {job.status === 'running' && <Spinner className="text-primary" />}
-        <span className="flex-1" />
-        {job.exit_code !== null && <span className="text-xs text-muted" title="exit code">종료 코드 {job.exit_code}</span>}
-        <span className="text-xs text-muted">{fmtDate(job.created_at)}</span>
+    <li className="px-4 py-2.5 text-sm">
+      <div className="flex items-start gap-2.5">
+        <span className="pt-px"><JobStatusBadge status={job.status} /></span>
+        <div className="min-w-0 flex-1">
+          {/* 작업 화면 — 인자 · 걸린 시간 · 로그 · 다시 돌리기 */}
+          <Link to={`/jobs/${job.id}`} className="block truncate font-medium hover:text-primary hover:underline" title={`${opLabel(job.operation)} — 작업 화면 열기`}>
+            <OpName op={job.operation} />
+          </Link>
+          <div className="mt-0.5 text-xs text-muted">
+            <span title={fmtDate(job.created_at)}>{fmtAgo(job.created_at)}</span>
+            {took && <> · {active ? `${took}째` : took}</>}
+            {!!job.exit_code && <> · 종료 코드 {job.exit_code}</>}
+          </div>
+        </div>
+        {job.status === 'running' && <Spinner className="mt-1 text-primary" />}
         <Button size="sm" variant="ghost" onClick={onLogs} aria-label="로그 보기" title="로그 보기"><ScrollText size={14} aria-hidden /></Button>
         {active && !readOnly && <Button size="sm" variant="ghost" disabled={cancel.isPending} onClick={() => cancel.mutate()} aria-label="작업 취소" title="작업 취소"><Ban size={14} aria-hidden /></Button>}
       </div>
