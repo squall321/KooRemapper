@@ -9,6 +9,7 @@ API_PREFIX = "/api/v1"
 def register_routers(app: FastAPI) -> None:
     from app.modules.admin.routes import router as admin_router
     from app.modules.analysis.routes import router as analysis_router
+    from app.modules.attention.routes import router as attention_router
     from app.modules.auto.routes import router as auto_router
     from app.modules.auth.routes import router as auth_router
     from app.modules.campaigns.routes import router as campaigns_router
@@ -60,5 +61,7 @@ def register_routers(app: FastAPI) -> None:
     app.include_router(system_router, prefix=API_PREFIX)
     # 전사 통계 — 개인 식별 없는 집계라 인증만 되면 누구나(심의 근거용).
     app.include_router(corpus_router, prefix=API_PREFIX)
+    # 지금 볼 것(콘솔 대시보드 · MCP get_guide)
+    app.include_router(attention_router, prefix=API_PREFIX)
     # 바뀐 것 목록(포털 공통 계약 R1) — 게이트웨이가 커서로 묻고 이벤트로 다시 낸다
     app.include_router(changes_router, prefix=API_PREFIX)
