@@ -61,6 +61,16 @@ async def test_a_clean_swap_says_what_changed_and_raises_nothing():
     assert "파트 3 → 4개(없어짐 1 · 새로 2 · 바뀜 0)" in r["summary"]
 
 
+async def test_mass_is_said_in_grams_when_both_decks_use_one_unit():
+    r = compare(meta(PARTS, CONTACTS), swapped())
+    assert "질량 84.40 g → 83.40 g" in r["summary"], r["summary"]
+    assert r["totals"]["mass_g"] == pytest.approx([84.4, 83.4]) and r["totals"]["mass"] == pytest.approx([8.44e-5, 8.34e-5])
+    assert r["replaced"]["mass_g"] == pytest.approx([25.0, 24.0])
+    # 새 파트의 밀도만 다른 단위로 적혔으면 합계의 단위를 지어내지 않는다
+    odd = compare(meta(PARTS, CONTACTS), swapped(rho=2.4e-6))
+    assert odd["totals"]["mass_g"] is None and odd["replaced"]["mass_g"] is None and " g" not in odd["summary"], odd["summary"]
+
+
 def absent(m: dict, cid: int, side: str, pid: int) -> dict:
     m["modelmeta"]["modeling_recipe"]["deck"]["unresolved"].append(
         {"what": "contact", "keyword": "*CONTACT_" + TIE + "_ID", "id": cid, "side": side, "why": f"덱에 없는 파트 {pid}"})

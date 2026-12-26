@@ -9,7 +9,7 @@ from __future__ import annotations
 import math
 import re
 
-from app.modules.sessions.deck_compare import METAL, KG_M3, SOUND_MAX, SOUND_MIN, Deck, density_unit, whole_counts
+from app.modules.sessions.deck_compare import METAL, KG_M3, SOUND_MAX, SOUND_MIN, SYSTEMS, Deck, amount, density_unit, grams, whole_counts
 
 TOP = 8                    # 목록마다 싣는 줄
 G = 9.80665
@@ -20,9 +20,6 @@ FEW_FRAMES = 10            # 이보다 적은 d3plot 은 충격의 봉우리를 
 MANY_FRAMES = 1000
 POISSON = 0.3              # 푸아송비를 못 읽은 재질
 LEVELS = ("error", "warn", "info")
-# 밀도의 단위 → (질량을 g 로, 길이를 mm 로, 시간을 s 로, 단위계의 이름)
-SYSTEMS = {"ton/mm³": (1e6, 1.0, 1.0, "ton · mm · s"), "kg/mm³": (1e3, 1.0, 1e-3, "kg · mm · ms"), "g/mm³": (1.0, 1.0, 1e-3, "g · mm · ms"),
-           "kg/m³": (1e3, 1e3, 1.0, "kg · m · s"), "g/cm³": (1.0, 10.0, None, "g · cm")}
 RIGID = re.compile(r"MAT_(?:RIGID|0?20)$")
 NULLS = re.compile(r"MAT_(?:NULL|0*9)$")
 ELASTIC = re.compile(r"MAT_(?:ELASTIC|0*1|ORTHOTROPIC_ELASTIC|0*2)$")
@@ -78,24 +75,8 @@ def _steps(d: Deck, seconds: float | None) -> dict:
     return {"rows": rows, "rigid": sorted(rigid), "unknown": sorted(unknown), "poisson_assumed": guessed, "basis": "edge" if short else "element"}
 
 
-def _amount(x: float | None, units: tuple[tuple[float, str], ...]) -> str:
-    """사람이 읽을 크기 — 가장 큰 맞는 단위로 유효 숫자 세 자리."""
-    if x is None:
-        return "-"
-    for scale, name in units:
-        if abs(x) >= scale * 0.9995:
-            break
-    v = x / scale
-    digits = max(0, 2 - math.floor(math.log10(abs(float(f"{v:.3g}"))))) if v else 0          # 반올림한 값의 자릿수로 — 0.9997 은 1.00 이다
-    return f"{v:,.{min(digits, 4)}f}" + (f" {name}" if name else "")
-
-
-def grams(x: float | None) -> str:
-    return _amount(x, ((1e3, "kg"), (1.0, "g"), (1e-3, "mg"), (1e-6, "µg")))
-
-
 def seconds_text(x: float | None) -> str:
-    return _amount(x, ((1.0, "s"), (1e-3, "ms"), (1e-6, "µs"), (1e-9, "ns")))
+    return amount(x, ((1.0, "s"), (1e-3, "ms"), (1e-6, "µs"), (1e-9, "ns")))
 
 
 def _direction(v: list[float]) -> str:
@@ -123,11 +104,7 @@ def overview(meta: dict | None, *, missing: list[str] | None = None, cards: dict
 
     parts, mm = d.parts, d.mm
     # ── 단위 — 재질마다의 밀도 크기로 본 것 가운데 가장 많은 것
-    seen: dict[str, set[int]] = {}
-    for i, p in parts.items():
-        for m in p["layers"] or [p]:
-            if m["density"] and (u := density_unit(m["density"])[0]):
-                seen.setdefault(u, set()).add(i)
+    seen = d.units()
     unit = max(seen, key=lambda u: len(seen[u])) if seen else None
     to_g, to_mm, to_s, system = SYSTEMS.get(unit, (None, None, None, None))
     odd = {u: ids for u, ids in seen.items() if u != unit}

@@ -154,9 +154,9 @@ export interface DeckCompareResult {
   summary: string
   totals: {
     nodes: (number | null)[]; elements: (number | null)[]; parts: number[]; contacts: number[] | null
-    mass: number[]; mass_unknown: number[]; size: (number[] | null)[]
+    mass: number[]; mass_g?: number[] | null; mass_unknown: number[]; size: (number[] | null)[]
   } | null
-  replaced: { mass: number[]; mass_unknown: number[][]; box: unknown; center_shift: number | null; kept?: number[] } | null
+  replaced: { mass: number[]; mass_g?: number[] | null; mass_unknown: number[][]; box: unknown; center_shift: number | null; kept?: number[] } | null
   parts: { same: number; removed: Cut<DeckPart>; added: Cut<DeckPart>; changed: Cut<{ pid: number; title: string; changes: Record<string, unknown[]> }> } | null
   contacts: { same: number; removed: Cut<DeckContact>; added: Cut<DeckContact>
               changed: Cut<{ id: number | null; type: string; title: string; follows: boolean | null; slave?: DeckContactMove; master?: DeckContactMove; friction?: number[]; area?: number[]; renamed?: string[] }> } | null

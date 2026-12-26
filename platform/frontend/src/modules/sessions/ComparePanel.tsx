@@ -34,10 +34,15 @@ const pids = (list: number[], total: number) => (list.length ? list.join(' · ')
 function Totals({ r }: { r: DeckCompareResult }) {
   const t = r.totals
   if (!t) return null
+  // 두 덱의 밀도가 한 단위로 읽히면 서버가 g 로도 준다
+  const mass = (label: string, m: { mass: number[]; mass_g?: number[] | null }, partial: boolean): [string, number[]] => {
+    const note = [m.mass_g && 'g', partial && '잰 파트만'].filter(Boolean).join(' · ')
+    return [note ? `${label}(${note})` : label, m.mass_g ?? m.mass]
+  }
   const rows: [string, (number | null)[]][] = [['절점', t.nodes], ['요소', t.elements], ['파트', t.parts],
-    ...(t.contacts ? [['접촉', t.contacts] as [string, number[]]] : []), [`질량${t.mass_unknown.some(Boolean) ? '(잰 파트만)' : ''}`, t.mass],
+    ...(t.contacts ? [['접촉', t.contacts] as [string, number[]]] : []), mass('질량', t, t.mass_unknown.some(Boolean)),
     ...(['X', 'Y', 'Z'].map((n, k) => [`크기 ${n}`, t.size.map((s) => s?.[k] ?? null)] as [string, (number | null)[]]))]
-  if (r.replaced) rows.push([`바꾼 자리의 질량${r.replaced.mass_unknown.some((u) => u.length) ? '(잰 파트만)' : ''}`, r.replaced.mass])
+  if (r.replaced) rows.push(mass('바꾼 자리의 질량', r.replaced, r.replaced.mass_unknown.some((u) => u.length > 0)))
   return (
     <table className="w-full text-sm">
       <thead>

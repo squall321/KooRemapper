@@ -31,6 +31,9 @@ CELLS_MAX = 6              # 파트 하나에 싣는 층 · 재질 칸의 차이
 AREA_TOL = 0.01            # 묶는 접촉의 넓이가 이 몫 넘게 다르면 접촉 줄에 싣는다
 AREA_PAIRS = 5000          # 접촉 하나에서 맞대 보는 파트 짝 — 넘으면 넓이를 셈하지 않는다
 YIELD_MIN = 1e-5           # 항복응력 / 탄성계수의 아래 끝 — 납과 순알루미늄이 3e-4 다. GPa 를 MPa 자리에 적으면 1,000 배 작다
+# 밀도의 단위 → (질량을 g 로, 길이를 mm 로, 시간을 s 로, 단위계의 이름)
+SYSTEMS = {"ton/mm³": (1e6, 1.0, 1.0, "ton · mm · s"), "kg/mm³": (1e3, 1.0, 1e-3, "kg · mm · ms"), "g/mm³": (1.0, 1.0, 1e-3, "g · mm · ms"),
+           "kg/m³": (1e3, 1e3, 1.0, "kg · m · s"), "g/cm³": (1.0, 10.0, None, "g · cm")}
 # 파트를 바꿔도 남아 있어야 할 카드 — 파트 · 재질 · 섹션 · 세트 · 접촉은 따로 보거나 부품과 함께 바뀐다
 KEEP_CARDS = re.compile(r"\*((?:ELEMENT_(?:BEAM|DISCRETE|MASS|INERTIA|SEATBELT)|INITIAL_(?!STRESS|STRAIN|FOAM|HISTORY)[A-Z]+|"
                         r"(?:LOAD|BOUNDARY|CONSTRAINED|CONTROL|DATABASE|RIGIDWALL|DAMPING)_[A-Z0-9]+))")
@@ -55,6 +58,22 @@ def density_unit(rho: float) -> tuple[str | None, float | None]:
         if rho >= low:
             out = (unit, scale)
     return out
+
+
+def amount(x: float | None, units: tuple[tuple[float, str], ...], sig: int = 3) -> str:
+    """사람이 읽을 크기 — 가장 큰 맞는 단위로 유효 숫자 sig 자리."""
+    if x is None:
+        return "-"
+    for scale, name in units:
+        if abs(x) >= scale * 0.9995:
+            break
+    v = x / scale
+    digits = max(0, sig - 1 - math.floor(math.log10(abs(float(f"{v:.{sig}g}"))))) if v else 0          # 반올림한 값의 자릿수로 — 0.9997 은 1.00 이다
+    return f"{v:,.{min(digits, 4)}f}" + (f" {name}" if name else "")
+
+
+def grams(x: float | None, sig: int = 3) -> str:
+    return amount(x, ((1e3, "kg"), (1.0, "g"), (1e-3, "mg"), (1e-6, "µg")), sig)
 
 
 class Deck:
@@ -125,6 +144,15 @@ class Deck:
     def box(self, pids=None) -> tuple[list, list] | None:
         got = [p["bbox"] for i, p in self.parts.items() if (pids is None or i in pids) and p["bbox"]]
         return ([min(b[0][k] for b in got) for k in range(3)], [max(b[1][k] for b in got) for k in range(3)]) if got else None
+
+    def units(self) -> dict[str, set[int]]:
+        """밀도의 크기로 본 단위 → 그 크기인 파트."""
+        out: dict[str, set[int]] = {}
+        for i, p in self.parts.items():
+            for m in p["layers"] or [p]:
+                if m["density"] and (u := density_unit(m["density"])[0]):
+                    out.setdefault(u, set()).add(i)
+        return out
 
     def mass(self, pids=None) -> tuple[float, list[int]]:
         rows = [(i, p["mass"]) for i, p in sorted(self.parts.items()) if pids is None or i in pids]
@@ -409,6 +437,11 @@ def compare(meta_a: dict | None, meta_b: dict | None, *, missing_a: list[str] | 
     changed = {i: c for i in sorted(common) if (c := _changes(a.parts[i], b.parts[i], max(diag * REL_TOL, 1e-9), same_reader))}
     mass_a, unknown_a = a.mass()
     mass_b, unknown_b = b.mass()
+    # 두 덱의 밀도가 모두 한 크기일 때만 질량을 g 로도 적는다
+    units = {u for d in (a, b) for u in d.units()}
+    to_g = SYSTEMS[units.pop()][0] if len(units) == 1 else None
+    in_g = lambda *m: [x * to_g for x in m] if to_g else None
+    said = lambda x: grams(x * to_g, 4) if to_g else f"{x:.4g}"
 
     # 바꿔 넣은 자리 — 없어진 파트들과 새 파트들. PID 를 그대로 쓴 파트는 질량이 크게 달라졌을 때 두 쪽에 다 넣는다(껍데기만 남기고 속을 새로 넣은 꼴)
     # 셸의 상자는 절점 면이라 두께가 없다 — 같은 자리의 셸도 기준면(가운데 · 아랫면)이 다르면 두께만큼 어긋난다. 두께를 모르면 제 크기의 2 % 로 본다
@@ -423,10 +456,10 @@ def compare(meta_a: dict | None, meta_b: dict | None, *, missing_a: list[str] | 
         (ma, ua), (mb, ub) = a.mass(before), b.mass(after)
         ba, bb = a.box(before), b.box(after)
         shift = math.dist(*([(p + q) / 2 for p, q in zip(*x)] for x in (ba, bb))) if ba and bb else None
-        replaced = {"mass": [ma, mb], "mass_unknown": [_pids(ua), _pids(ub)], "box": [ba, bb], "center_shift": shift, "kept": _pids(kept)}
+        replaced = {"mass": [ma, mb], "mass_g": in_g(ma, mb), "mass_unknown": [_pids(ua), _pids(ub)], "box": [ba, bb], "center_shift": shift, "kept": _pids(kept)}
         # 못 잰 파트가 있는 쪽의 합은 아래 끝일 뿐이다 — 그쪽이 더 컸을 수 있으면 말하지 않는다
         if ma > 0 and ((not ua and mb > MASS_FACTOR * ma) or (not ub and mb * MASS_FACTOR < ma)):
-            say("warn", "mass_shift", f"바꿔 넣은 자리의 질량이 {ma:.4g} 에서 {mb:.4g} 로 {mb / ma:.3g} 배가 됐습니다. 밀도와 두께, 길이 단위를 확인하십시오.", after)
+            say("warn", "mass_shift", f"바꿔 넣은 자리의 질량이 {said(ma)} 에서 {said(mb)} 로 {mb / ma:.3g} 배가 됐습니다. 밀도와 두께, 길이 단위를 확인하십시오.", after)
         old, came = a.box(removed), b.box(added)
         if elsewhere := bool(old and came and apart(old, came, slab(a, removed) + slab(b, added))):
             say("warn", "out_of_place", "새 파트들의 자리가 없어진 파트들의 자리와 겹치지 않습니다"
@@ -577,14 +610,14 @@ def compare(meta_a: dict | None, meta_b: dict | None, *, missing_a: list[str] | 
     out = {
         "totals": {"nodes": [num(a, "nodes"), num(b, "nodes")], "elements": [num(a, "elements"), num(b, "elements")],
                    "parts": [len(pa), len(pb)], "contacts": [len(a.contacts), len(b.contacts)] if contacts is not None else None,
-                   "mass": [mass_a, mass_b], "mass_unknown": [len(unknown_a), len(unknown_b)], "size": [size(box_a), size(box_b)]},
+                   "mass": [mass_a, mass_b], "mass_g": in_g(mass_a, mass_b), "mass_unknown": [len(unknown_a), len(unknown_b)], "size": [size(box_a), size(box_b)]},
         "replaced": replaced,
         "parts": {"same": len(common) - len(changed), "removed": _cut([_brief(a.parts[i]) for i in sorted(removed)], limit),
                   "added": _cut([_brief(b.parts[i]) for i in sorted(added)], limit),
                   "changed": _cut([{"pid": i, "title": b.parts[i]["title"], "changes": c} for i, c in changed.items()], limit)},
         "contacts": contacts}
     text = (f"파트 {len(pa)} → {len(pb)}개(없어짐 {len(removed)} · 새로 {len(added)} · 바뀜 {len(changed)})"
-            + (f", 접촉 {len(a.contacts)} → {len(b.contacts)}개" if contacts is not None else "") + f", 질량 {mass_a:.4g} → {mass_b:.4g}"
+            + (f", 접촉 {len(a.contacts)} → {len(b.contacts)}개" if contacts is not None else "") + f", 질량 {said(mass_a)} → {said(mass_b)}"
             + (f"(못 잰 파트 {len(unknown_a)} → {len(unknown_b)}개)" if unknown_a or unknown_b else "") + ".")
     return _done(checks, text, **out)
 
