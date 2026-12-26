@@ -192,6 +192,7 @@ int runExtractSurface(const std::string& solidFile,
                  std::to_string(mesh.elements.size()) + " elements, " +
                  std::to_string(mesh.parts.size()) + " parts");
     if (const std::string w = KooRemapper::midorder::tet10OrderWarning(mesh); !w.empty()) console.warning(w);
+    if (const std::string w = KooRemapper::include_closure::unreadMeshWarning(solidFile); !w.empty()) console.warning(w);
     if (!mesh.readerLostElements.empty()) {   // DF-14(2026-12-23) — 예전엔 잃은 요소의 면이 빠지고 그 이웃의 안쪽 면이 겉면으로 나갔다(rc 0)
         console.error("입력 덱의 " + mesh.readerLossText() + " — 겉면을 바르게 셀 수 없다. " + mesh.readerLossAdvice() + " — 출력 파일을 쓰지 않았습니다: " + solidFile);
         return 1;

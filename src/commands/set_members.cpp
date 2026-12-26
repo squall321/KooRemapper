@@ -144,8 +144,8 @@ bool collect(const std::vector<SetDef>& sets, int sid, const std::string& type,
             why = tag(type, sid) + " 의 _GENERATE 범위를 덱에 정의된 ID 로 좁히지 않았다";
             ok = false;
         } else if (!d->membersKnown) {
-            why = tag(type, sid) + (d->dialect.empty() ? "" : "_" + d->dialect) +
-                  " — 멤버의 뜻을 확정하지 못했다";
+            why = tag(type, sid) + (d->dialect.empty() ? "" : "_" + d->dialect) + " — " +
+                  (d->unread.empty() ? "멤버의 뜻을 확정하지 못했다" : d->unread);
             ok = false;
         } else {
             acc.ids.insert(d->ids.begin(), d->ids.end());

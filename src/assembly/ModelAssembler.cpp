@@ -2223,6 +2223,8 @@ bool ModelAssembler::applyReplaceImpl(const ReplaceOperation& op, double E, doub
                         ". 상세 메시는 코너 절점만으로 넣으니 1차 요소로 만든 파일을 주십시오. 출력 파일을 쓰지 않았습니다";
         return false;
     }
+    for (const std::string& f : {simpleBentPath.empty() ? shellBentPath : simpleBentPath, detailFlatPath})
+        if (const std::string w = include_closure::unreadMeshWarning(f); !w.empty()) infoMessages.push_back("  [WARN] replace: " + w);
 
     // 3.5 Pre-map mirror of detail flat (about its bbox center). Matches the
     //     standalone `map` command's --flip-input-{x,y,z} semantics: use to
@@ -4825,6 +4827,14 @@ bool ModelAssembler::processPlacedReferences(std::vector<std::string>& lines, co
             }
             if (gone > 0 && gone == b.data.size()) pidRefRewrites_[b.kwLine] = {};
         }
+        // 5a. 재질에 붙은 파손 기준 — 첫 칸이 MID 다. 새 조각이 번호를 물려받은 재질의 기준을 가져오면 밖에 적어 둔 것은 뺀다(한 재질에 두 장이 된다)
+        if (kw == "*MAT_ADD_EROSION" || kw == "*MAT_ADD_EROSION_TITLE") {
+            const size_t c1 = kw == "*MAT_ADD_EROSION" ? 0 : 1;
+            if (c1 >= b.data.size() || !r.erosion.count(rsIntField(fields(b.data[c1]), 0))) continue;
+            record("moved", "ID", kw, b.data[c1], "재질 " + std::to_string(rsIntField(fields(b.data[c1]), 0)) + " 의 파손 기준이라 지웠습니다 — 새 조각이 그 재질의 기준을 가져옵니다");
+            pidRefRewrites_[b.kwLine] = {};
+            for (size_t li : b.data) pidRefRewrites_[li] = {};
+        }
     }
     share(speeds, "*INITIAL_VELOCITY_GENERATION", false, true, [&](const Spot& s, const std::vector<int>& to, const Goal& g) {
         const RsBlock& b = *s.b;
@@ -5072,6 +5082,22 @@ bool ModelAssembler::processPlacedReferences(std::vector<std::string>& lines, co
                         f.advice = inside + "이 파트 " + std::to_string(p) + " 에 열팽창을 주는데 새 조각도 그 파트의 열팽창을 가져옵니다 — 하나만 남겨야 합니다" + kFlat;
                         found.push_back(f);
                     }
+                }
+            if (!r.erosion.empty())
+                for (const auto& b : rsCollectBlocks(sub.rawLines_)) {
+                    const std::string kw = deckscan::kwBare(deckscan::keywordToken(b.kw));
+                    const size_t c1 = kw == "*MAT_ADD_EROSION" ? 0 : 1;
+                    if ((c1 && kw != "*MAT_ADD_EROSION_TITLE") || c1 >= b.data.size()) continue;
+                    const int mid = rsIntField(rsCardFields(sub.rawLines_[b.data[c1]], b.w), 0);
+                    if (!r.erosion.count(mid)) continue;
+                    PidRefFinding f;
+                    f.axis = "ID";
+                    f.keyword = kw;
+                    f.line = static_cast<int>(b.data[c1]);
+                    f.text = sub.rawLines_[b.data[c1]];
+                    f.grade = "left";
+                    f.advice = inside + "이 재질 " + std::to_string(mid) + " 에 파손 기준을 주는데 새 조각도 그 재질의 기준을 가져옵니다 — 하나만 남겨야 합니다" + kFlat;
+                    found.push_back(f);
                 }
             for (auto f : sub.pidRefFindings_) {
                 f.line -= 1;
@@ -6141,7 +6167,9 @@ void ModelAssembler::scanDeadReferences(const std::string& opName,
         g_rsCw = b.w;
         bool skip = false;
         for (const char* p : kMaybeSkipKws) if (rsStarts(b.kw, p)) { skip = true; break; }
-        if (skip) continue;
+        if (skip || partrefs::noPartCell(b.kw)) continue;
+        // 칸을 아는 카드는 파트 칸만 본다 — 곡선 · 세트 번호가 같은 수라고 적지 않는다
+        if (partrefs::lines(rawLines_, cutBlocks[b.kwLine], scanFw, deadPids, [&](size_t li, int) { add("PID", b.kw, li, "maybe", kAdviceOutside); })) continue;
         for (size_t m = 0; m < b.data.size(); ++m) {
             auto f = rsCardFields(rawLines_[b.data[m]]);
             for (size_t q = 0; q < f.size(); ++q)
@@ -18969,6 +18997,8 @@ bool ModelAssembler::applyMatswap(const MatswapOperation& op, const std::string&
     infoMessages.push_back("[matswap] bundle: " + bundlePath +
                            "  params=" + std::to_string(bundle.params.size()) +
                            "  cards=" + std::to_string(bundle.cards.size()));
+    if (const std::string w = include_closure::unreadWarning(bundlePath, "그 *INCLUDE 카드는 산출에 그대로 실리고 그 안의 번호는 옮기지 않았다", {"*MAT", "*SECTION", "*HOURGLASS", "*EOS", "*DEFINE", "*PART"}); !w.empty())
+        infoMessages.push_back("  [WARN] matswap: 번들 " + w);
 
     // 카드를 찾지 못한 파트의 글 — 층마다 재질을 적는 파트면 그 까닭을 말한다
     auto noCard = [&](int pid) {
@@ -23919,6 +23949,8 @@ bool ModelAssembler::applyUpdate(const UpdateOperation& op) {
     }
 
     std::cout << "[INFO] Parsed " << dynainNodes.size() << " nodes from dynain\n";
+    if (const std::string w = include_closure::unreadWarning(op.dynainFile, "그 안의 절점은 옮기지 않았다", {"*NODE"}); !w.empty())
+        infoMessages.push_back("  [WARN] update: dynain " + w);
 
     // Update matching nodes
     int updatedBase = 0;
@@ -26181,7 +26213,7 @@ void ModelAssembler::filletPidRefs(const std::map<int, int>& origToNew) {
         cw = static_cast<int>(g_rsCw = b.w);
         bool skip = false;
         for (const char* p : kMaybeSkipKws) if (rsStarts(b.kw, p)) { skip = true; break; }
-        if (skip) continue;
+        if (skip || partrefs::noPartCell(b.kw)) continue;
         for (size_t m = 0; m < b.data.size(); ++m) {
             const auto f = rsCardFields(rawLines_[b.data[m]]);
             for (size_t q = 0; q < f.size(); ++q)
@@ -27675,8 +27707,7 @@ bool ModelAssembler::applyMerge(const MergeOperation& op) {
 // ─────────────────────────────────────────────────────────────
 
 bool ModelAssembler::applyStrip(const StripOperation& op) {
-    // strip 은 남길 키워드만 남긴다 — 인클루드 안의 카드는 주 덱의 *INCLUDE 줄과 함께 사라진다(2026-10-17 실측: 산출에
-    //   메시가 없다). 인클루드가 있으면 펼치지 않는 한 멈춘다.
+    // strip 은 주 덱의 카드만 지운다 — 지울 키워드가 인클루드 안에도 있으면 그 카드는 *INCLUDE 줄을 따라 그대로 남으므로 펼치지 않는 한 멈춘다.
     if (!flattenIncludes_) {
         for (const auto& f : incl_.files)
             for (const auto& l : f.lines) {
@@ -27687,8 +27718,8 @@ bool ModelAssembler::applyStrip(const StripOperation& op) {
                     for (auto& c : up) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
                     if (!up.empty() && up[0] != '*') up = "*" + up;
                     if (kw.rfind(up, 0) != 0) continue;
-                    errorMessage_ = "strip: 남길 키워드 " + up + " 가 인클루드 「" + f.path + "」 안에도 있다 — 주 덱에서만 고르면 "
-                                    "그 카드가 조용히 빠진다. `flatten_includes: true` 를 주면 닫힘을 펼쳐 한 덱에서 고른다";
+                    errorMessage_ = "strip: 지울 키워드 " + up + " 가 인클루드 「" + f.path + "」 안에도 있다 — 주 덱에서만 지우면 "
+                                    "그 카드가 그대로 남는다. `flatten_includes: true` 를 주면 닫힘을 펼쳐 한 덱에서 지운다";
                     return false;
                 }
             }

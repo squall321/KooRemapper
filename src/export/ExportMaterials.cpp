@@ -126,6 +126,13 @@ void readMaterials(Model& m) {
             if (k.noElastic.empty() && !(k.e > 0)) k.noElastic = "탄성 계수(E)가 0 이하다 — 음수면 곡선 번호다";
             if (k.noElastic.empty() && !(k.pr > -1 && k.pr < 0.5)) k.noElastic = "푸아송비(PR)가 -1 ~ 0.5 밖이다";
         }
+        if (form && (k.name == "*MAT_HONEYCOMB" || k.name == "*MAT_MODIFIED_HONEYCOMB")) {      // E · PR 은 다 눌린 뒤의 것이고(Vol_II 2-271 · 2-872) 눌리기 전의 것은 셋째 카드에 있다
+            const auto g = d.size() > at + 2 ? cardcut::cut(m.deck.lines[d[at + 2]], w).f : std::vector<std::string>();
+            std::string before;
+            for (const auto& [c, n] : {std::pair<size_t, const char*>{0, "EAAU"}, {1, "EBBU"}, {2, "ECCU"}})
+                if (const std::string t = c < g.size() ? deckscan::trim(g[c]) : std::string(); !t.empty()) before += (before.empty() ? "" : " · ") + std::string(n) + " " + t;
+            k.caution = "이 E 와 푸아송비는 다 눌린 뒤의 값이다. 눌리기 전의 허니컴은 훨씬 무르다" + (before.empty() ? std::string() : "(" + before + ")") + " — 재질을 대상에서 직접 넣는 것이 낫다";
+        }
         if (!m.materials.emplace(k.id, std::move(k)).second)        // 앞 것을 쓴다 — OpenRadioss starter 도 오류 없이 앞 것을 쓴다(재 봄)
             m.marks.push_back({static_cast<int>(bi), Cls::Dropped, "MID " + std::to_string(id) + " 를 두 번 정의한다 — 앞 정의를 썼다", false, true});
     }
@@ -391,7 +398,7 @@ MaterialPlan planMaterials(const Model& m, const std::function<bool(int)>& takes
 
 std::string elasticNote(const Material& k) {
     auto say = [&](double v) { return k.how.empty() ? real(v) : sixDigits(v); };      // 셈한 값은 글에 여섯 자리만 — 파일에는 다 적는다
-    return "대신 탄성 재질(밀도 " + say(k.ro) + " · E " + say(k.e) + " · 푸아송비 " + say(k.pr) + ")을 넣었다" + (k.how.empty() ? "" : " — " + k.how);
+    return "대신 탄성 재질(밀도 " + say(k.ro) + " · E " + say(k.e) + " · 푸아송비 " + say(k.pr) + ")을 넣었다" + (k.how.empty() ? "" : " — " + k.how) + (k.caution.empty() ? "" : " — " + k.caution);
 }
 
 }  // namespace solver_export

@@ -1,6 +1,7 @@
 #include "parser/DeckScan.h"   // isKeywordLine — 리더와 같은 1열 키워드 규칙(들여 쓴 `*` 줄은 데이터 · 3차 6판)
 #include "matswap.h"
 #include "parser/OutputGuard.h"   // 쓸 파일이 읽는 파일을 덮는지(2026-11-07)
+#include "parser/IncludeClosure.h"   // unreadWarning — 읽지 않은 인클루드를 말한다([85])
 #include "parser/IdAllocator.h"   // 인클루드 닫힘까지 센 최대값 · 못 본 자리 경고
 #include "parser/MaterialIds.h"   // 재질 번호 공용 훑기(열 재질 · 덧붙임 카드 · 쌓인 묶음 — 2026-11-08)
 #include "parser/PartCards.h"     // 파트 카드 걸음 · 다른 파트가 쓰는 번호(2026-12-26)
@@ -230,6 +231,8 @@ int runMatswap(const std::string& modelFile, const std::string& bundleFile,
     MswBundle bundle;
     try { bundle = msw_parseBundle(bundleFile); }
     catch (const std::exception& e) { console.error(std::string(e.what())); return 1; }
+    if (const std::string w = KooRemapper::include_closure::unreadWarning(bundleFile, "그 *INCLUDE 카드는 산출에 그대로 실리고 그 안의 번호는 옮기지 않았다", {"*MAT", "*SECTION", "*HOURGLASS", "*EOS", "*DEFINE", "*PART"}); !w.empty())
+        console.warning("[matswap] 번들 " + w);
 
     console.println("[matswap] Bundle cards: " + std::to_string(bundle.cards.size()) +
                     "  params: " + std::to_string(bundle.params.size()));

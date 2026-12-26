@@ -13,6 +13,7 @@
 #include "surfview.h"
 #include "parser/DeckWriter.h"   // 쓰기 실패를 공용 기록에(3차 4판 L-18)
 #include "parser/OutputGuard.h"   // 쓸 파일이 읽는 파일을 덮는지(2026-11-07)
+#include "parser/IncludeClosure.h"   // unreadWarning — 읽지 않은 인클루드를 말한다([85])
 
 #include "cli/ConsoleOutput.h"
 #include "util/MidNodeOrder.h"   // 옛 차례 10 절점 사면체 경고
@@ -139,6 +140,7 @@ int runSurfView(const std::string& yamlFile, ConsoleOutput& console) {
         return 1;
     }
     if (const std::string w = KooRemapper::midorder::tet10OrderWarning(mesh); !w.empty()) console.warning(w);
+    if (const std::string w = KooRemapper::include_closure::unreadWarning(c.model, "그 안의 요소는 그림에 없다"); !w.empty()) console.warning(w);
     if (mesh.elements.empty()) {
         console.error("요소가 없다 — 이 덱에는 기하가 없다. 빈 그림을 내지 않는다.");
         if (!closureNote.empty()) console.info("  " + closureNote);

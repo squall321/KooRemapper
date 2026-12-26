@@ -155,23 +155,17 @@ std::vector<size_t> OrWriter::cardsOf(size_t b) const {
 std::vector<OrWriter::Card> OrWriter::cardsWithId(size_t b) const {
     const auto d = dataOf(b);
     const std::string& kw = B(b).keyword;
-    const bool id = endsWith(kw, "_ID"), motion = starts(kw, "*BOUNDARY_PRESCRIBED_MOTION"), timed = kw.find("_BIRTH_DEATH") != std::string::npos, face = bare(kw) == "*LOAD_SEGMENT", weld = starts(kw, "*CONSTRAINED_GENERALIZED_WELD_SPOT");
+    const bool id = endsWith(kw, "_ID");
     std::vector<Card> v;
     for (size_t i = 0; i < d.size();) {
         Card c;
-        if (id) {                                      // ID 줄 — 번호 하나와 글. 둘째 벌부터는 ID 줄이 낄 수도 안 낄 수도 있다
-            const auto f = cut(b, d[i]);
-            bool text = false, more = false;
-            double x = 0;
-            for (size_t k = 1; k < f.size(); ++k)
-                if (const std::string t = deckscan::trim(f[k]); !t.empty()) { more = true; text = text || (t[0] != '&' && !carryover::realField(t, x)); }
-            if (v.empty() || text || !more) c.all.push_back(d[i++]);
+        if (id) {                                      // 둘째 벌부터는 ID 줄이 낄 수도 안 낄 수도 있다 — resolveParameters 가 가렸다
+            if (v.empty() || m_.deck.idLines.count(d[i])) c.all.push_back(d[i++]);
             if (i == d.size()) break;
         }
         c.line = d[i];
         const auto f = cut(b, d[i]);
-        const long long dof = std::llabs(intOf(f, 1));
-        const size_t span = timed || weld || (motion && ((dof >= 9 && dof <= 11) || intOf(f, 2) == 4)) || (face && intOf(f, 7) != 0) ? 2 : 1;       // 둘째 카드(Vol_I 43328 · 208520)
+        const size_t span = cardsInSet(kw, [&](size_t k) { return static_cast<double>(intOf(f, k)); });
         for (size_t k = 0; k < span && i < d.size(); ++k) c.all.push_back(d[i++]);
         v.push_back(c);
     }
@@ -648,20 +642,23 @@ std::vector<std::vector<size_t>> OrWriter::cardGroups(size_t b) const {
     return v;
 }
 
+std::string OrWriter::noCurve(int id) const {
+    const auto c = curves_.find(id);
+    if (!id || (c == curves_.end() ? curvesOpen_ : c->second.in)) return {};
+    return c == curves_.end() ? std::string(kDeckFault) + "곡선 " + std::to_string(id) + " 이 덱에 없다" : "옮기지 못한 곡선 " + std::to_string(id) + " 을 가리킨다";
+}
+
 // 낸 파일에 없는 곡선(정의 없는 변수를 써서 뺀 것 · starter 가 받지 않는 꼴 · 덱에 없는 번호)을 쓰는 표와, 그런 곡선 · 표를 쓰는 재질도 뺀다 — 남기면 표의 값이 다음 곡선과
 // 짝이 되거나 starter 가 멈춘다(오류 781 · 2000 · 3088 — 재 봄). 재질은 탄성으로 대신한다
 void OrWriter::lostCurves(Ledger& led) {
-    struct State { size_t block; bool in; std::set<std::string> names; };
-    std::map<int, State> curves;                       // 곡선 · 표의 번호 → 그 첫 정의 — 블록 · 낸 파일에 있는가 · 그것이 쓰는 정의 없는 변수
-    bool unknown = false;                              // 번호를 풀지 못한 곡선이 있다 — 덱에 없는 번호라고 단정하지 않는다
     for (size_t b = 0; b < out_.size(); ++b) {
         const auto [k, cards] = definitions(b);
         const auto u = undefined_.find(b);
         const bool lost = u != undefined_.end();
         if (k == 'f') for (const Card& c : cards) {
             const auto f = cut(b, c.line);
-            if (unread(f, 0) && !lost) unknown = true;
-            else curves.emplace(idOf(f, 0), State{b, !lost && stays(b, led), lost ? u->second : std::set<std::string>()});
+            if (unread(f, 0) && !lost) curvesOpen_ = true;
+            else curves_.emplace(idOf(f, 0), CurveAt{b, !lost && stays(b, led), lost ? u->second : std::set<std::string>()});
         }
     }
     auto drop = [&](size_t b, const std::string& why, const std::set<std::string>& names) {
@@ -670,18 +667,18 @@ void OrWriter::lostCurves(Ledger& led) {
         if (names.empty()) curveless_[b] = why; else undefined_[b] = names;
     };
     auto lost = [&](size_t b, int id) {                // 그 곡선이 낸 파일에 없으면 카드를 뺀다
-        const auto c = curves.find(id);
-        if (!id || (c == curves.end() ? unknown : c->second.in)) return false;
-        if (c == curves.end()) drop(b, std::string(kDeckFault) + "곡선 " + std::to_string(id) + " 이 덱에 없다", {});
-        else drop(b, "옮기지 못한 곡선 " + std::to_string(id) + " 을 가리킨다", std::set<std::string>(c->second.names));
+        const std::string why = noCurve(id);
+        if (why.empty()) return false;
+        const auto c = curves_.find(id);
+        drop(b, why, c == curves_.end() ? std::set<std::string>() : std::set<std::string>(c->second.names));
         return true;
     };
     for (size_t b = 0; b < out_.size(); ++b) {
         const std::string kw = bareTitle(B(b).keyword);
         const auto rows = cardsOf(b);
         if ((kw != "*DEFINE_TABLE" && kw != "*DEFINE_TABLE_2D") || undefined_.count(b) || rows.empty()) continue;
-        const auto me = curves.find(idOf(cut(b, rows[0]), 0));
-        if (me != curves.end() && me->first && me->second.block != b) continue;      // 뒤에서 다시 정의한 표는 laterCards 가 뺀다
+        const auto me = curves_.find(idOf(cut(b, rows[0]), 0));
+        if (me != curves_.end() && me->first && me->second.block != b) continue;      // 뒤에서 다시 정의한 표는 laterCards 가 뺀다
         const size_t values = rows.size() - 1;
         bool gone = false;
         if (!values) { drop(b, std::string(kDeckFault) + "표에 값이 없다", {}); gone = true; }
@@ -700,7 +697,7 @@ void OrWriter::lostCurves(Ledger& led) {
                 gone = true;
             }
         }
-        if (const auto u = undefined_.find(b); gone && me != curves.end()) { me->second.in = false; if (u != undefined_.end()) me->second.names = u->second; }
+        if (const auto u = undefined_.find(b); gone && me != curves_.end()) { me->second.in = false; if (u != undefined_.end()) me->second.names = u->second; }
     }
     for (size_t b = 0; b < out_.size(); ++b)
         for (const Ref& f : kRefs) {
@@ -857,7 +854,7 @@ void OrWriter::refs(Ledger& led) {
         }
     };
     // 가리키는 것이 낸 파일에 없으면 까닭, 있으면 빈 글자. 덱에 없는 번호인데 그 갈래에 번호를 풀지 못한 카드가 있으면 말만 하고 남긴다
-    auto lost = [&](int at, char k, int id) -> std::string {
+    auto lost = [&](int at, char k, int id, bool applied = true) -> std::string {      // applied — 거는 데를 가리킨다(접촉 · 속도 · 벽에서 뺄 것을 가리키는 칸이면 거짓)
         if (k == 'k') return m_.node(id) || m_.joinedKept.count(id) ? std::string() : std::string(kDeckFault) + "절점 " + std::to_string(id) + " 이 덱에 없거나 읽지 못한 줄이다";
         static const std::map<char, std::pair<Set::Kind, const char*>> kinds = {{'n', {Set::Kind::Node, "세트 "}}, {'p', {Set::Kind::Part, "세트 "}}, {'s', {Set::Kind::Segment, "세트 "}}, {'e', {Set::Kind::Shell, "세트 "}}, {'h', {Set::Kind::Solid, "세트 "}}};
         bool there = false, known = false;
@@ -873,8 +870,14 @@ void OrWriter::refs(Ledger& led) {
             there = known && it->second;
             name = names.at(k);
         }
-        if (there) return {};
         name += std::to_string(id);
+        if (there && !applied) return {};
+        if (there) {                                   // 멤버가 하나도 덱에 없는 세트 — 아무 데도 걸리지 않고, 절점 하중이면 starter 가 멈춘다(오류 3026 — 재 봄)
+            const Set* s = k == 'n' ? modelSet(Set::Kind::Node, id) : k == 'p' ? modelSet(Set::Kind::Part, id) : nullptr;
+            const auto in = [&](int v) { return k == 'n' ? m_.node(v) || m_.joinedKept.count(v) : m_.parts.count(v) != 0; };
+            if (!s || s->ids.empty() || std::any_of(s->ids.begin(), s->ids.end(), in)) return {};
+            return std::string(kDeckFault) + name + (k == 'n' ? " 의 절점이" : " 의 파트가") + " 하나도 덱에 없다";
+        }
         if (k == 'R' && !known && have['P'].count(id)) {
             const Material* mat = material(m_.parts.at(id).mid);
             return mat->name == "*MAT_RIGID" ? "강체 재질을 옮기지 못한 파트 " + std::to_string(id) + " 을 가리킨다" : std::string(kDeckFault) + "파트 " + std::to_string(id) + " 은 강체(*MAT_RIGID)가 아니다";
@@ -898,7 +901,7 @@ void OrWriter::refs(Ledger& led) {
                 for (const auto& [type, id] : {std::make_pair(c[0].sstyp, c[0].ssid), std::make_pair(c[0].mstyp, c[0].msid)}) {
                     const char k = type == 0 ? 's' : type == 1 ? 'e' : type == 2 || type == 6 ? 'p' : type == 3 ? 'P' : type == 4 ? 'n' : 0;
                     if (!k || id <= 0) continue;
-                    const std::string why = lost(bi, k, id);
+                    const std::string why = lost(bi, k, id, type != 6);
                     if (why.empty()) continue;
                     led.drop(bi, why + " — 접촉을 뺐다");
                     leaveOut(b, type == 3 ? "its part is not in this file" : "its set is not in this file");
@@ -943,12 +946,12 @@ void OrWriter::refs(Ledger& led) {
                     if (const size_t at = static_cast<size_t>(f.col); k && !id && !unread(v, at) && at < v.size() && !cardcut::isBlank(v[at]) && !numOf(v, at, x))
                         led.mark(bi, Cls::Approx, "번호 칸의 「" + deckscan::trim(v[at]) + "」 을 읽지 못했다 — 이 카드가 가리키는 것을 확인하지 못했다");
                     if (!k || (id <= 0 && k != 'f') || id == 0) continue;
-                    const std::string why = id < 0 ? "LCID " + std::to_string(id) + " 은 곡선이 아니라 정해진 폭발 압력 식이다 — 옮기지 못한다" : lost(bi, k, id);
+                    const std::string why = id < 0 ? "LCID " + std::to_string(id) + " 은 곡선이 아니라 정해진 폭발 압력 식이다 — 옮기지 못한다" : lost(bi, k, id, !(f.col == 1 && (wall || kw == "*INITIAL_VELOCITY")));
                     if (why.empty()) continue;
                     if (only) { led.mark(bi, Cls::Dropped, why + (k == 'o' ? " — 스프링의 방향이 사라지고 두 절점을 잇는 방향이 된다" : "")); continue; }
                     any = true;
                     if (!f.period && !(wall && cards.size() > 1)) {
-                        led.drop(bi, why + " — 카드를 뺐다(그대로면 모델 전체에 걸리거나 starter 가 멈춘다)");
+                        led.drop(bi, why + (starts(kw, "*MAT_ADD_") ? " — 카드를 뺐다(그대로면 starter 가 말없이 지나친다)" : " — 카드를 뺐다(그대로면 모델 전체에 걸리거나 starter 가 멈춘다)"));
                         leaveOut(b, "what it points to is not in this file");
                         break;
                     }
@@ -1042,8 +1045,8 @@ void OrWriter::particles(Ledger& led) {
         const Set* s = type == 5 || id == 0 ? nullptr : modelSet(Set::Kind::Part, id);
         if (type == 2 && id > 0) {
             if (!s) return None;
-            const size_t n = static_cast<size_t>(std::count_if(s->ids.begin(), s->ids.end(), live));
-            return !n ? None : n == s->ids.size() ? Only : Named;
+            if (std::none_of(s->ids.begin(), s->ids.end(), live)) return None;
+            return std::any_of(m_.elems.begin(), m_.elems.end(), [&](const Elem& e) { return std::binary_search(s->ids.begin(), s->ids.end(), e.pid); }) ? Named : Only;      // 나머지가 덱에 없거나 요소가 없는 파트면 입자뿐이다
         }
         const auto in = [&](int p) { return !(s && std::binary_search(s->ids.begin(), s->ids.end(), p)); };
         if (std::none_of(sph_.begin(), sph_.end(), [&](int p) { return live(p) && in(p); })) return None;
@@ -1194,6 +1197,43 @@ void OrWriter::definedAxes(Ledger& led) {
         }
         if (allCut(b)) leaveOut(b, "its base coordinate system could not be read");
     }
+}
+
+// 회전 하중 — 엔진은 늘 Z 축으로 돌린다. 회전 중심은 CID 가 없을 때만, 좌표계는 *DEFINE_COORDINATE_SYSTEM · _NODES 로 적은 것만 읽힌다(재 봄 2026-12-23). 그 밖은 Z 축이 도는 축이고
+// 원점이 회전 중심인 좌표계를 새로 지어 _RZ 로 적는다(2026-12-26)
+void OrWriter::spin(size_t b, size_t line, Ledger& led) {
+    const std::string& kw = B(b).keyword;
+    const int bi = static_cast<int>(b);
+    const size_t axis = kw == "*LOAD_BODY_RX" ? 0 : kw == "*LOAD_BODY_RY" ? 1 : 2;
+    const auto f = cut(b, line);
+    const int cid = idOf(f, 6);
+    Vec3 o{{realOf(f, 3), realOf(f, 4), realOf(f, 5)}};
+    const bool off = dot(o, o) > 0;
+    bool vector = false;
+    for (size_t d = 0; d < out_.size() && cid; ++d)
+        if (starts(B(d).keyword, "*DEFINE_COORDINATE_VECTOR")) for (const Card& c : definitions(d).second) vector = vector || idOf(cut(d, c.line), 0) == cid;
+    if (axis == 2 && !vector && !(cid && off)) return;
+    if (cid && off) {                                  // 매뉴얼은 중심을 어느 좌표로 적는지 말하지 않는다(Vol_I 33-27)
+        led.drop(bi, "좌표계(CID " + std::to_string(cid) + ") 안의 회전 중심(XC · YC · ZC)은 읽히지 않는다 — 좌표계의 원점을 지나는 축으로 돈다");
+        return leaveOut(b, "its axis of rotation would move");
+    }
+    Frame a{{{{1, 0, 0}}, {{0, 1, 0}}, {{0, 0, 1}}}};
+    if (std::string why; cid && !DeckRefs(m_, led).frame(cid, a, why, &o)) {
+        led.drop(bi, "도는 축을 정하지 못했다 — " + why);
+        return leaveOut(b, "its axis of rotation could not be found");
+    }
+    const long long id = fresh(coords_);
+    const double size = std::max(1.0, std::sqrt(dot(o, o)));      // 원점에서 떨어진 만큼 멀리 잡는다 — 칸에 들며 잘린 자리가 축을 틀지 않게
+    std::vector<std::string> one = {std::to_string(id)}, two;
+    for (const double v : o) one.push_back(newnoderefs::realField(v, 20));
+    for (size_t k = 0; k < 3; ++k) one.push_back(newnoderefs::realField(o[k] + size * a[(axis + 1) % 3][k], 20));
+    for (size_t k = 0; k < 3; ++k) two.push_back(newnoderefs::realField(o[k] + size * a[(axis + 2) % 3][k], 20));
+    addCopied({"*DEFINE_COORDINATE_SYSTEM", rowOf(one, 20), rowOf(two, 20)}, 20);
+    if (axis != 2) rename(b, "*LOAD_BODY_RZ");
+    if (off) for (size_t k = 3; k < 6; ++k) setCell(b, line, k, "0.0");
+    setCell(b, line, 6, std::to_string(id));
+    led.mark(bi, Cls::Exact, "도는 축이 Z 축인 새 좌표계 " + std::to_string(id) + (axis == 2 ? " 에 걸었다 — *DEFINE_COORDINATE_VECTOR 로 적은 좌표계는 이 하중에서 읽히지 않는다" : " 위의 *LOAD_BODY_RZ 로 적었다 — 엔진은 늘 Z 축으로 돌린다"));
+    rewrites_.push_back(kw + " 를 새 좌표계 " + std::to_string(id) + " 위의 *LOAD_BODY_RZ 로");
 }
 
 // 절점 변환 하나 — 틀리게 읽히면 그 까닭. ROTATE 의 두 POINT 는 앞의 변환을 모두 따라간 자리에 있는데(Vol_I 154478) starter 는 적힌 자리를 쓰고, POINT 가 하나라도 있으면
@@ -1496,6 +1536,67 @@ void OrWriter::rigidBodies() {
         for (const int x : body.nodes) bodyOf_.emplace(x, at);
         for (const auto& [pid, t] : lead) if (t == top) leadOf_[pid] = at;
         bodies_.push_back(body);
+    }
+}
+
+// 두 절점의 점용접(*CONSTRAINED_SPOTWELD — Vol_I 10-210) → 절점 둘의 세트와 *CONSTRAINED_GENERALIZED_WELD_SPOT(힘으로 끊어지는 강체). starter 가 바꾸는 꼴은 단위에서 어림한 강성의 스프링이라
+// *CONTROL_UNITS 가 없으면 멈추고(오류 2000 · 200041), 있어도 무르게 늘어져 0.50 ms 에 끊어질 용접이 0.69 ms 에 끊어졌다. 바꾼 꼴은 0.50 ms 다(엔진으로 재 봄 2026-12-26)
+void OrWriter::spotWelds(Ledger& led) {
+    std::set<int> held;                                // 앞의 용접이 쥔 절점
+    // 절점 하나가 강체 둘에 들면 starter 는 뒤의 것을 걸지 않는다(경고 1026 뿐 — 용접이 말없이 사라진다. 재 봄)
+    auto shared = [&](const std::vector<int>& ids) -> std::string {
+        for (const int n : ids)
+            if (bodyOf_.count(n) || held.count(n))
+                return std::string(kDeckFault) + "절점 " + std::to_string(n) + " 이 " + (bodyOf_.count(n) ? "강체" : "다른 점용접") + "에도 들어 있다 — 절점 하나는 강체 둘에 들 수 없다(Vol_I 10-212 주석 1)";
+        held.insert(ids.begin(), ids.end());
+        return {};
+    };
+    for (size_t b = 0; b < out_.size(); ++b) {
+        const std::string& kw = B(b).keyword;
+        const int bi = static_cast<int>(b);
+        if (!out_[b].keep) continue;
+        if (bare(kw) == "*CONSTRAINED_GENERALIZED_WELD_SPOT") {
+            for (const Card& c : cardsWithId(b))
+                if (const Set* s = isCut(b, c.line) ? nullptr : modelSet(Set::Kind::Node, idOf(cut(b, c.line), 0)))
+                    if (const std::string why = shared(s->ids); !why.empty()) led.mark(bi, Cls::Dropped, why + ". starter 는 이 용접을 걸지 않는다");
+            continue;
+        }
+        if (!starts(kw, "*CONSTRAINED_SPOTWELD")) continue;
+        const size_t id = cards::has(kw, "_ID"), filter = cards::has(kw, "_FILTERED_FORCE");
+        const auto rows = dataOf(b);
+        std::set<std::string> say;                     // 잃는 것 — 용접마다 되풀이하지 않는다
+        size_t welds = 0;
+        for (size_t i = id; i < rows.size(); i += 1 + id + filter) {
+            const auto f = cut(b, rows[i]);
+            const std::vector<int> n = {idOf(f, 0), idOf(f, 1)};
+            std::string why;
+            for (const int x : n) if (why.empty() && !m_.node(x) && !m_.joinedKept.count(x)) why = std::string(kDeckFault) + "절점 " + std::to_string(x) + " 이 덱에 없거나 읽지 못한 줄이다";
+            if (why.empty()) why = shared(n);
+            if (!why.empty()) { led.mark(bi, Cls::Dropped, why + ". 그 용접을 뺐다"); continue; }
+            std::vector<std::string> g = {"0.0", "0.0", "0.0", "0.0", "2.0", "2.0"};      // TFAIL EPSF SN SS N M
+            bool breaks = false;
+            for (size_t k = 0; k < 2; ++k) {           // 0 이면 그쪽 힘으로는 끊어지지 않는다
+                const char* const force = k ? "SS " : "SN ";
+                const double s = realOf(f, 2 + k), e = realOf(f, 4 + k);
+                if (s < 0) say.insert("온도 곡선으로 준 세기(" + (force + deckscan::trim(f[2 + k])) + ")는 옮기지 못한다 — 그쪽 힘으로는 끊어지지 않는다");
+                if (!(s > 0)) continue;
+                breaks = true;
+                g[2 + k] = deckscan::trim(f[2 + k]);
+                if (e == 0) say.insert(std::string("지수 ") + (k ? "M" : "N") + " 이 비었다 — 매뉴얼에 기본값이 없어 2 로 적었다");
+                else if (g[4 + k] = deckscan::trim(f[4 + k]); e != 2) say.insert(std::string("지수 ") + (k ? "M " : "N ") + g[4 + k] + " 은 읽히지 않는다 — 2 로 푼다. 당김과 전단이 함께 걸릴 때만 다르다");
+            }
+            if (const double t = realOf(f, 6); t > 0 && t < end_) { g[0] = deckscan::trim(f[6]); say.insert("끊는 시각(TF " + g[0] + ")은 읽히지 않는다 — 그 뒤에도 붙어 있다"); }
+            if (const double e = realOf(f, 7); e > 0 && e < 1e10) { g[1] = deckscan::trim(f[7]); say.insert("소성 변형률로 끊는 조건(EP " + g[1] + ")은 읽히지 않는다"); }
+            if (filter && breaks) say.insert("힘을 시간으로 고르는 조건(FILTERED_FORCE)은 읽히지 않는다 — 순간의 힘으로 끊는다");
+            const int set = fresh(setIds_);
+            addCards({"*SET_NODE_LIST", i10(set), i10(n[0]) + i10(n[1]), "*CONSTRAINED_GENERALIZED_WELD_SPOT", i10(set), rowOf(g, 10)});
+            ++welds;
+        }
+        if (!welds) { if (!B(b).empty) leaveOut(b, "none of its welds could be used"); continue; }
+        for (const std::string& s : say) led.mark(bi, Cls::Approx, s);
+        led.mark(bi, Cls::Exact, "절점 둘의 세트와 *CONSTRAINED_GENERALIZED_WELD_SPOT 으로 바꿔 적었다(" + std::to_string(welds) + " 개) — 그대로면 starter 가 무른 스프링으로 바꾸거나 멈춘다");
+        rewrites_.push_back(kw + " 의 용접 " + std::to_string(welds) + " 개를 *CONSTRAINED_GENERALIZED_WELD_SPOT 으로");
+        leaveOut(b, "written as *CONSTRAINED_GENERALIZED_WELD_SPOT at the end of this file");
     }
 }
 

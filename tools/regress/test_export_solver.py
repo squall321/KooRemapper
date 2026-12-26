@@ -23,6 +23,7 @@
   M 칸 규칙 — 절점 · 요소 줄의 빈 칸은 기본값이고 뒤 값이 당겨지지 않는다 · 끝까지 수가 아닌 칸 · PID 가 없는 요소는 덱 결함이다 · N4 를 비운 삼각 셸
   N 카드 표 — 인클루드의 *KEYWORD · *END 도 오른다 · 두 번 적은 인클루드는 순환이 아니다 · 들여 쓴 키워드 · 빈 카드만 있는 접촉 · 읽은 뒤 2차로 바꾸는 셸
   O 명시 해석의 Abaqus — 10 절점 사면체는 C3D10M · Explicit 이 받지 않는 요소는 못 옮김 · 이름이 길어도 줄은 256 글자까지
+  T 암호문(PGP) — 앞 카드의 자료로 읽지 않고 낸 파일에도 적지 않는다 · 자리와 그 앞 카드를 말한다 · 끝 표시가 없는 것 · 인클루드 · 자료가 모두 암호문 안에 있는 카드
   P 파일 이름 — 표지 없는 `<산출>_loads.inp` 는 덮지 않고 멈춘다 · 보고의 기본 이름은 대상마다 다르다
   G gmsh 로 되읽기(KOOREMAPPER_GMSH 가 있을 때)
 
@@ -1491,11 +1492,63 @@ def section_s(binary, wd):
     check("S-4 ★끝 시각이 둘인 덱 — 뒤의 것을 쓰고 앞의 것을 같은 말로 알린다", all(r[0][0] == "approx" and r[0][3] == got["abaqus"][0][3] and "뒤의 것을 썼다" in r[0][3] and r[1][0] == "exact" for r in got.values()), got)
 
 
+def section_t(binary, wd):
+    print("[T 암호문 — LS-DYNA 는 푼 글을 그 자리에서 읽는다. 풀 수 없으면 빼고 말한다]")
+    c = lambda *v, w=10: "".join("%*s" % (w, x) for x in v)
+    head, tail = "-----BEGIN PGP MESSAGE-----", "-----END PGP MESSAGE-----"
+    body = "Version: 1\n\nhQEMA0abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ012345\n       9       1       1       2       3       4       5       6       7       8\n=abcd\n"
+    pgp = head + "\n" + body + tail + "\n"
+    blocks = [("*NODE", "*NODE\n" + "".join("%8d%16.6f%16.6f%16.6f\n" % ((i,) + tuple(p)) for i, p in enumerate(HEX, 1))), ("*ELEMENT_SOLID", "*ELEMENT_SOLID\n" + ints([1, 1] + list(range(1, 9))) + "\n"), ("*PART", "*PART\nbox\n" + c(1, 1, 1) + "\n"),
+              ("*SECTION_SOLID", "*SECTION_SOLID\n" + c(1, 1) + "\n"), ("*MAT_ELASTIC", "*MAT_ELASTIC\n" + c(1, "7.85E-9", "210000.", 0.3) + "\n"), ("*SET_NODE_LIST", "*SET_NODE_LIST\n" + c(3) + "\n" + c(1, 2) + "\n"),
+              ("*DEFINE_CURVE", "*DEFINE_CURVE\n" + c(9) + "\n%20g%20g\n%20g%20g\n" % (0, 0, 1, 1)), ("*LOAD_NODE_SET", "*LOAD_NODE_SET\n" + c(3, 1, 9, 5.0) + "\n"), ("*BOUNDARY_SPC_SET", "*BOUNDARY_SPC_SET\n" + c(3, 0, 0, 1) + "\n"),
+              ("*CONTROL_TERMINATION", "*CONTROL_TERMINATION\n" + c(1.0) + "\n")]
+    ext = {"abaqus": ".inp", "ansys": ".cdb", "gmsh": ".msh", "openradioss": ".k"}
+    note = {"abaqus": "**", "ansys": "!", "openradioss": "$"}
+    four = ("abaqus", "ansys", "gmsh", "openradioss")
+
+    def out(t, text, files=()):
+        """(종료 코드, 낸 파일의 줄 — 주석 뺌, 대장)"""
+        for n, x in files:
+            write(os.path.join(wd, n), x)
+        write(os.path.join(wd, "d.k"), "*KEYWORD\n" + text + "*END\n")
+        path = os.path.join(wd, t + ext[t])
+        if os.path.exists(path):
+            os.remove(path)
+        rc, log, m, rep = run(binary, wd, t)
+        text = re.sub(r"\$Comments\n.*?\$EndComments\n", "", open(path).read(), flags=re.S) if os.path.exists(path) else ""      # .msh 의 대장
+        return rc, [l for l in text.split("\n") if t not in note or not l.startswith(note[t])], rep["cards"]
+
+    whole = "".join(x for _, x in blocks)
+    plain = {t: out(t, whole) for t in four}
+    for i, (kw, _) in enumerate(blocks[:9]):
+        line = 2 + "".join(x for _, x in blocks[:i + 1]).count("\n")
+        text = "".join(x + (pgp if k == i else "") for k, (_, x) in enumerate(blocks))
+        for t in four:
+            rc, lines_, cards = out(t, text)
+            seal, me = [x for x in cards if x["keyword"] == head], [x for x in cards if x["keyword"] == kw][0]
+            check("T-1 ★%s — %s 뒤의 암호문: 암호문이 없는 덱과 같은 파일을 쓴다" % (t, kw), rc == 3 and lines_ == plain[t][1], [l for l in lines_ if l not in plain[t][1]][:5])
+            check("T-2 ★%s — %s 뒤의 암호문: 자리를 말하고, 앞 카드의 줄이 그 안에서 이어질 수 있다고 한다" % (t, kw), len(seal) == 1 and (seal[0]["class"], seal[0]["file"], seal[0]["line"]) == ("dropped", "d.k", line) and
+                  (me["class"] == "ignored" or (me["class"] in ("approx", "dropped") and "암호문이 있다(d.k:%d)" % line in " ".join(me["why"]))), (seal, me))
+    for t in four:
+        rc, lines_, cards = out(t, whole + head + "\n" + body)
+        check("T-3 ★%s — 끝 표시가 없으면 다음 키워드 앞까지가 암호문이다" % t, rc == 3 and lines_ == plain[t][1] and [x["class"] for x in cards if x["keyword"] == head] == ["dropped"], (rc, cards[-3:]))
+        cut_ = [b for b in blocks if b[0] != "*NODE"]
+        rc, lines_, cards = out(t, "*INCLUDE\nn.k\n" + "".join(x for _, x in cut_), [("n.k", blocks[0][1] + pgp)])
+        seal = [x for x in cards if x["keyword"] == head]
+        check("T-4 ★%s — 인클루드 끝의 암호문: 그 파일의 줄을 대고, 주 덱은 그대로다" % t, rc == 3 and lines_ == plain[t][1] and [(x["file"], x["line"]) for x in seal] == [("n.k", 10)], (rc, seal))
+        rc, lines_, cards = out(t, whole.replace(blocks[7][1], "*LOAD_NODE_SET\n" + pgp))
+        me = [x for x in cards if x["keyword"] == "*LOAD_NODE_SET"][0]
+        check("T-5 ★%s — 자료가 모두 암호문 안에 있는 카드는 옮기지 못했다고 한다" % t, me["class"] == ("ignored" if t == "gmsh" else "dropped") and (t == "gmsh" or "자료가 암호문 안에 있다" in " ".join(me["why"])), me)
+        rc, lines_, cards = out(t, whole.replace(blocks[1][1], blocks[1][1] + pgp + ints([2, 1] + list(range(1, 9))) + "\n"))
+        me = [x for x in cards if x["keyword"] == "*ELEMENT_SOLID"][0]
+        check("T-6 ★%s — 암호문 뒤에 키워드 없이 이어지는 줄은 앞 카드의 것으로 읽고 그렇게 말한다" % t, "암호문 뒤의 1 줄은 이 카드의 것으로 읽었다" in " ".join(me["why"]), me)
+
+
 def main():
     binary = os.path.abspath(sys.argv[1])
     root = tempfile.mkdtemp(prefix="export_solver_")
     try:
-        for name, fn in (("a", section_a), ("b", section_b), ("c", section_c), ("d", section_d), ("e", section_e), ("f", section_f), ("g", section_g), ("h", section_h), ("i", section_i), ("j", section_j), ("k", section_k), ("l", section_l), ("m", section_m), ("n", section_n), ("o", section_o), ("p", section_p), ("q", section_q), ("r", section_r), ("s", section_s)):
+        for name, fn in (("a", section_a), ("b", section_b), ("c", section_c), ("d", section_d), ("e", section_e), ("f", section_f), ("g", section_g), ("h", section_h), ("i", section_i), ("j", section_j), ("k", section_k), ("l", section_l), ("m", section_m), ("n", section_n), ("o", section_o), ("p", section_p), ("q", section_q), ("r", section_r), ("s", section_s), ("t", section_t)):
             wd = os.path.join(root, name)
             os.makedirs(wd)
             fn(binary, wd)

@@ -278,6 +278,9 @@ int runMapping(const std::string& bentFile, const std::string& flatFile,
     console.success("Loaded " + std::to_string(flatMesh.getNodeCount()) + " nodes, " +
                    std::to_string(flatMesh.getElementCount()) + " elements");
 
+    for (const std::string& f : {bentFile, flatFile})
+        if (const std::string w = KooRemapper::include_closure::unreadMeshWarning(f); !w.empty()) console.warning(w);
+
     // ★없는 파트 번호면 멈춘다(2026-12-22 · 사용자 결정 「모두 멈춘다」 — 예전엔 옮긴 절점 0 개로 rc 0 이거나 섞인 번호를 말없이 건너뛰었다)
     if (const std::string why = ModelAssembler::missingPartsWhy("map", std::vector<int>(targetPids.begin(), targetPids.end()), flatFile, &flatMesh); !why.empty()) {
         console.error(why);
@@ -736,6 +739,8 @@ int runShellMapping(const std::string& bentShellFile, const std::string& flatFil
         const std::string why = KooRemapper::include_closure::mainOnlyNodesRefusal("shellmap", flatFile, present, missing, "닫힘을 펼친 한 파일을 주십시오(strip 의 flatten_includes: true 로 펼친다)");
         if (!why.empty()) { console.error(why); return 1; }
     }
+    for (const std::string& f : {bentShellFile, flatFile})
+        if (const std::string w = KooRemapper::include_closure::unreadMeshWarning(f); !w.empty()) console.warning(w);
 
     // Auto-detect thickness from flat mesh Z-range if not specified
     if (thickness <= 0.0) {
@@ -1027,6 +1032,8 @@ int runStrain(const std::string& refFile, const std::string& defFile,
                    std::to_string(defMesh.getElementCount()) + " elements");
     for (const auto& [name, m] : {std::make_pair(refFile, &refMesh), std::make_pair(defFile, &defMesh)})
         if (const std::string w = KooRemapper::midorder::tet10OrderWarning(*m); !w.empty()) console.warning(name + " — " + w);
+    for (const std::string& f : {refFile, defFile})
+        if (const std::string w = KooRemapper::include_closure::unreadMeshWarning(f); !w.empty()) console.warning(w);
     // 빈 메시는 잴 것이 없다 — 예전엔 rc 0 으로 머리 한 줄뿐인 CSV 를 썼다(주 덱이 `*INCLUDE` 뿐일 때 · 2026-11-21)
     for (const auto& why : {KooRemapper::include_scan::emptyMeshWhy(refFile, refMesh.getNodeCount(), refMesh.getElementCount()),
                             KooRemapper::include_scan::emptyMeshWhy(defFile, defMesh.getNodeCount(), defMesh.getElementCount())}) {
@@ -1103,6 +1110,7 @@ int runUnfold(const std::string& bentFile, const std::string& outputFile,
     }
     console.success("Loaded " + std::to_string(bentMesh.getNodeCount()) + " nodes, " +
                    std::to_string(bentMesh.getElementCount()) + " elements");
+    if (const std::string w = KooRemapper::include_closure::unreadMeshWarning(bentFile); !w.empty()) console.warning(w);
 
     // Validate bent mesh
     auto bentValidation = Validator::validateBentMesh(bentMesh);
@@ -1403,6 +1411,9 @@ int runPrestress(const std::string& refFile, const std::string& defFile,
                    std::to_string(defMesh.getElementCount()) + " elements");
     for (const auto& [name, m] : {std::make_pair(refFile, &refMesh), std::make_pair(defFile, &defMesh)})
         if (const std::string w = KooRemapper::midorder::tet10OrderWarning(*m); !w.empty()) console.warning(name + " — " + w);
+    if (!chainReads)   // map 의 고리면 map 이 두 덱을 이미 말했다
+        for (const std::string& f : {refFile, defFile})
+            if (const std::string w = KooRemapper::include_closure::unreadMeshWarning(f); !w.empty()) console.warning(w);
 
     // Validate mesh pair
     std::string validationError;
@@ -2349,6 +2360,7 @@ int runGenerateVar(const std::string& configFile, const std::string& outputFile,
         KFileReader reader;
         try {
             Mesh refMesh = reader.readFile(refFile);
+            if (const std::string w = KooRemapper::include_closure::unreadMeshWarning(refFile); !w.empty()) console.warning(w);
             auto [minB, maxB] = refMesh.getBoundingBox();
             refLengthI = maxB.x - minB.x;
             refLengthJ = maxB.y - minB.y;
@@ -2367,6 +2379,7 @@ int runGenerateVar(const std::string& configFile, const std::string& outputFile,
         KFileReader reader;
         try {
             Mesh refMesh = reader.readFile(extConfig.reference.flatMeshFile);
+            if (const std::string w = KooRemapper::include_closure::unreadMeshWarning(extConfig.reference.flatMeshFile); !w.empty()) console.warning(w);
             auto [minB, maxB] = refMesh.getBoundingBox();
             refLengthI = maxB.x - minB.x;
             refLengthJ = maxB.y - minB.y;

@@ -128,6 +128,8 @@ mid plane nodes
          1         0
 *LOAD_SEGMENT_SET
          1         1       1.0
+*DEFINE_FUNCTION_TABULATED
+         1
 """
 
 
@@ -168,7 +170,9 @@ def three_axes(binary):
     check("등급 unknown: *RIGIDWALL_PLANAR 는 칸 자리 미확정으로 알린다",
           "*RIGIDWALL_PLANAR" in out and "(unknown)" in out, out[-900:])
     check("등급 maybe: 화이트리스트 밖 줄은 '모르는 자리' 로 접는다",
-          "(maybe)" in out and "모르는 자리" in out, out[-900:])
+          "*DEFINE_FUNCTION_TABULATED (maybe)" in out and "모르는 자리" in out, out[-900:])
+    check("파트 번호 칸이 없는 *LOAD_SEGMENT_SET(SSID · LCID · SF · AT)은 세지 않는다(2026-12-26)",
+          "*LOAD_SEGMENT_SET" not in out, out[-900:])
 
     body = read(deck)
     check("덱 머리에 $ KOOREMAPPER-PIDREF 블록을 박는다", "$ KOOREMAPPER-PIDREF" in body)

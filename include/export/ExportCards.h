@@ -35,6 +35,18 @@ struct Row {
     int id(size_t i) const { return static_cast<int>(std::lround((*this)(i))); }
 };
 
+// ID 줄 하나 뒤에 카드가 여럿이거나 ID 줄과 카드가 번갈아 오는 카드(구속 · 강제 운동 밖)
+inline bool idPerCard(const std::string& kw) {
+    for (const char* k : {"*LOAD_S", "*CONSTRAINED_NODE_SET", "*CONSTRAINED_JOINT_", "*CONSTRAINED_GENERALIZED_WELD_SPOT"}) if (kw.rfind(k, 0) == 0) return true;
+    return false;
+}
+// 그런 카드 한 벌의 줄 수(ID 줄 뺌) — 둘째 카드가 딸리는 꼴(Vol_I 43328 · 208520). cell(i) 는 첫 줄의 i 째 칸의 수
+template <class Cell> size_t cardsInSet(const std::string& kw, Cell&& cell) {
+    const bool motion = kw.rfind("*BOUNDARY_PRESCRIBED_MOTION", 0) == 0, face = kw == "*LOAD_SEGMENT" || kw == "*LOAD_SEGMENT_ID";
+    const double dof = motion ? std::fabs(cell(1)) : 0;
+    return kw.find("_BIRTH_DEATH") != std::string::npos || kw.rfind("*CONSTRAINED_GENERALIZED_WELD_SPOT", 0) == 0 || (motion && ((dof >= 9 && dof <= 11) || cell(2) == 4)) || (face && cell(7) != 0) ? 2 : 1;
+}
+
 // 키워드 줄이 정하는 카드의 칸 폭(10 · LONG 이면 20)
 inline int cardWidth(const Model& m, size_t kwLine) { return keywordFieldWidth(m.deck.lines[kwLine], m.deck.fieldWidth) >= 20 ? 20 : 10; }
 

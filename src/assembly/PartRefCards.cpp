@@ -2,7 +2,12 @@
 #include "assembly/PartRefCards.h"
 
 #include "assembly/CarryoverCards.h"     // 초기 속도 · 하중 · 감쇠 · 강제 운동의 칸 표
+#include "parser/CardFields.h"
 #include "parser/ElementCardLayout.h"    // keywordFieldWidth
+
+#include <algorithm>
+#include <cstdlib>
+#include <iterator>
 
 namespace KooRemapper {
 namespace partrefs {
@@ -55,6 +60,15 @@ bool lines(const std::vector<std::string>& L, const cardcut::Block& b, int deckF
         for (size_t k = title; k < n; ++k) cell(k, 0);
     } else if (starts(kw, "*DAMPING_FREQUENCY_RANGE")) {   // CDAMP FLOW FHIGH PSID (빈 칸) PIDREL — 상대 운동의 기준 강체
         for (size_t k = title; k < n; ++k) cell(k, 5);
+    } else if (starts(kw, "*BOUNDARY_PRESCRIBED_MOTION_RIGID")) {   // 강체 · DOF · VAD … — VAD 4(상대 변위)면 다음 카드의 셋째 칸 LRB(기준 강체)도 파트다(Vol_I 5-76 · 5-81)
+        const size_t id = cards::has(kw, "_ID") ? 1 : 0, option = cards::has(kw, "_BNDOUT2DYNAIN") ? 1 : 0;
+        for (size_t k = title; k < n;) {
+            const auto f = row(k + id, w10);
+            const int dof = std::abs(deckscan::fieldInt(f, 1)), vad = deckscan::fieldInt(f, 2);
+            cell(k + id, 0);
+            if (vad == 4) cell(k + id + 1, 2);
+            k += id + 1 + ((dof >= 9 && dof <= 11) || vad == 4 ? 1 : 0) + option;
+        }
     } else if (kw == "*DAMPING_RELATIVE") {   // CDAMP FREQ PIDRB PSID
         for (size_t k = title; k < n; ++k) cell(k, 2);
     } else if (kw == "*CONTACT_ENTITY") {
@@ -69,6 +83,22 @@ bool lines(const std::vector<std::string>& L, const cardcut::Block& b, int deckF
         });
     }
     return true;
+}
+
+bool noPartCell(const std::string& kw) {
+    static const char* const kFree[] = {
+        "*LOAD_ACOUSTIC_SOURCE", "*LOAD_BEAM_", "*LOAD_BLAST_CLEARING", "*LOAD_BLAST_ENHANCED", "*LOAD_BODY_X", "*LOAD_BODY_Y", "*LOAD_BODY_Z", "*LOAD_BODY_R",
+        "*LOAD_BODY_VECTOR", "*LOAD_BRODE", "*LOAD_DENSITY_DEPTH", "*LOAD_ERODING_PART_SET", "*LOAD_EXPANSION_PRESSURE", "*LOAD_HEAT_EXOTHERMIC_REACTION",
+        "*LOAD_HEAT_GENERATION_", "*LOAD_MOTION_NODE", "*LOAD_NODE_", "*LOAD_PYRO_ACTUATOR", "*LOAD_PZE", "*LOAD_SEGMENT", "*LOAD_SEISMIC_SSI", "*LOAD_SHELL_",
+        "*LOAD_SPCFORC", "*LOAD_SSA", "*LOAD_STEADY_STATE_ROLLING", "*LOAD_THERMAL_", "*LOAD_VOLUME_LOSS",
+        "*BOUNDARY_ACOUSTIC_COUPLING", "*BOUNDARY_ACOUSTIC_FREE_SURFACE", "*BOUNDARY_ACOUSTIC_IMPEDANCE", "*BOUNDARY_ACOUSTIC_INTERFACE",
+        "*BOUNDARY_ACOUSTIC_NON_REFLECTING", "*BOUNDARY_ACOUSTIC_PRESCRIBED_MOTION", "*BOUNDARY_ACOUSTIC_PRESSURE_SPECTRAL", "*BOUNDARY_CONVECTION_",
+        "*BOUNDARY_COUPLED", "*BOUNDARY_CYCLIC", "*BOUNDARY_DE_NON_REFLECTING", "*BOUNDARY_FLUIDM", "*BOUNDARY_FLUX_", "*BOUNDARY_NON_REFLECTING", "*BOUNDARY_PAP",
+        "*BOUNDARY_PRESCRIBED_FINAL_GEOMETRY", "*BOUNDARY_PRESCRIBED_MOTION_NODE", "*BOUNDARY_PRESCRIBED_MOTION_SET", "*BOUNDARY_PRESSURE_OUTFLOW_",
+        "*BOUNDARY_PZEPOT", "*BOUNDARY_RADIATION_", "*BOUNDARY_SLIDING_PLANE", "*BOUNDARY_SPC_NODE", "*BOUNDARY_SPC_SET", "*BOUNDARY_SYMMETRY_FAILURE",
+        "*BOUNDARY_TEMPERATURE_NODE", "*BOUNDARY_TEMPERATURE_SET", "*BOUNDARY_TEMPERATURE_PERIODIC_SET", "*BOUNDARY_TEMPERATURE_RSW", "*BOUNDARY_THERMAL_BULKFLOW",
+        "*BOUNDARY_USA_SURFACE"};
+    return kw == "*LOAD_BLAST" || std::any_of(std::begin(kFree), std::end(kFree), [&](const char* p) { return starts(kw, p); });
 }
 
 size_t generalPartCells(const std::string& setKeyword, const std::string& option) {

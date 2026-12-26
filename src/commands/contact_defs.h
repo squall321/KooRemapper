@@ -112,6 +112,7 @@ struct SetDef {
     // 옵션 코드(ALL·BOX·DELETE…)라 개체 ID 가 아니다. 그때는 `ids` 를 **비워 둔다** —
     // 채워 두면 소비자(`resolvePids` 등)가 그것을 파트 ID 로 쓴다. 닫히는 쪽으로 실패한다.
     bool membersKnown = true;
+    std::string unread;         // 방언 탓이 아니라 카드를 읽지 못해 membersKnown 이 false 인 까닭(변수 …) — 정본 해석기가 그대로 말한다
     // `_GENERATE` 계열의 **범위**(beg, end, inc). 파서는 이것을 **펼치지 않는다** —
     // 매뉴얼이 "All **defined** ID's between and including B[N]BEG to B[N]END are added to the
     // set. B[N]BEG and B[N]END may simply be **limits on the ID's** and not element ID's" 라고

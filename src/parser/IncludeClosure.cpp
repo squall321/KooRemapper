@@ -380,6 +380,14 @@ void inlineInto(std::vector<std::string>& out, const std::vector<std::string>& l
             for (const File* f : kids)
                 if (f->fromLine == card)
                     inlineInto(out, f->lines, f->path, c, depth + 1, false, static_cast<size_t>(f - c.files.data()), origin);
+            // 마지막 이름 뒤의 주석은 이 카드 것이 아니라 **다음 블록의 머리**다 — 남긴다. 조각의 시작 표시 줄(place_fragment)이 여기 오면 표시가
+            // 하나만 남아 갈아 끼우기가 멈췄다(2026-12-26). 빈 줄은 넣지 않는다(앞 파일의 마지막 카드가 데이터 줄로 읽는다)
+            const auto names = namesFrom(lines, i + 1);
+            for (size_t m = names.empty() ? j : names.back().last + 1; m < j; ++m) {
+                if (lines[m].empty() || lines[m][0] != '$') continue;
+                out.push_back(lines[m]);
+                if (origin) origin->push_back({fileIdx, m});
+            }
             i = j;
             continue;
         }
@@ -729,6 +737,44 @@ std::string unreadText(const Closure& c, const IncludeNodes* nodes) {
     for (size_t g = 0; g < gaps.size() && g < 4; ++g) t += (g ? " · " : "") + gaps[g];
     if (gaps.size() > 4) t += " 외 " + std::to_string(gaps.size() - 4) + " 곳";
     return t;
+}
+
+std::string unreadWarning(const std::string& mainPath, const std::string& tail, const std::vector<std::string>& cards) {
+    const Closure c = readPaths(mainPath);
+    std::string why = unreadText(c, nullptr);
+    size_t over = 0, said = 0;
+    for (const auto& f : c.files) {
+        if (cards.empty()) break;
+        std::set<std::string> found;
+        std::ifstream in(f.path);
+        for (std::string l; std::getline(in, l);) {
+            if (!deckscan::isKeywordLine(l)) continue;
+            const std::string kw = deckscan::kwBare(deckscan::keywordToken(l));
+            if (kw == "*END") break;
+            for (const auto& k : cards)
+                if (kw == k || kw.rfind(k + "_", 0) == 0) found.insert(kw);
+        }
+        if (found.empty()) continue;
+        if (said == 4) { ++over; continue; }
+        ++said;
+        std::string names;
+        size_t n = 0;
+        for (const auto& k : found) if (++n <= 5) names += (n > 1 ? " · " : "") + k;
+        if (n > 5) names += " 외 " + std::to_string(n - 5) + " 가지";
+        why += (why.empty() ? "" : " · ") + ("인클루드 「" + f.path + "」 의 카드(" + names + ")를 읽지 않는다");
+    }
+    if (over) why += " 외 " + std::to_string(over) + " 곳";
+    return why.empty() ? std::string() : "「" + mainPath + "」 — " + why + ". " + tail;
+}
+
+std::string unreadMeshWarning(const std::string& mainPath) {
+    return unreadWarning(mainPath, "그 안의 절점 · 요소는 옮기지도 셈하지도 않았다 — 함께 다루려면 닫힘을 펼친 한 파일을 주십시오(맨 *INCLUDE 는 strip 의 "
+                                   "flatten_includes: true 로 펼친다)",
+                         {"*NODE", "*ELEMENT_SOLID", "*ELEMENT_SHELL", "*ELEMENT_TSHELL", "*ELEMENT_BEAM"});
+}
+
+std::string unreadCardWarning(const std::string& mainPath, const std::vector<std::string>& cards) {
+    return unreadWarning(mainPath, "이 명령은 주 덱의 카드만 본다 — 같은 카드가 그 안에 있으면 두 장이 되거나 옛 값이 남는다", cards);
 }
 
 }  // namespace include_closure

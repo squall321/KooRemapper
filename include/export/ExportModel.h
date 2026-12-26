@@ -90,6 +90,7 @@ struct Material {
     double ro = 0, e = 0, pr = 0;
     std::string noElastic;  // 빈 글자가 아니면 그 값을 읽지 못한 까닭 — 이 재질은 탄성으로 대신할 수 없다
     std::string how;        // 그 값을 셈한 말(시험 곡선으로 준 고무 · 폼) — 카드에서 그대로 읽었으면 빈 글자
+    std::string caution;    // 그 값이 탄성의 값으로 무엇인지 따로 알릴 말(허니컴의 E 는 다 눌린 뒤의 것이다)
 };
 
 struct Section {
@@ -126,6 +127,8 @@ struct Deck {
     std::vector<int> includedBy;               // files 차례 — 그 파일을 끌어온 파일(주 덱은 -1)
     bool parametersLeft = false;               // resolveParameters 뒤 — 값으로 적지 못한 &변수가 남았다(*PARAMETER 카드가 아직 쓰인다)
     std::map<size_t, std::set<std::string>> undefined;   // resolveParameters 뒤 — 줄 → 그 줄이 쓰는, 정의가 어디에도 없는 변수(보고에 적을 글). 줄의 글자는 그대로다
+    std::set<size_t> idLines;                  // resolveParameters 뒤 — 벌마다 ID 줄이 오는 `_ID` 카드의 ID 줄(제목이 &이름 하나뿐이어도)
+    bool sealed = false;                       // 암호문(PGP)을 뺀 덱이다 — 없는 정의가 그 안에 있을 수 있다
     std::string title;                         // *TITLE 줄
     Analysis analysis = Analysis::None;
     std::string analysisUnread;                // 해석 종류를 정하는 칸인데 읽지 못한 것(「IMFLAG &imf」) — 비어 있지 않으면 analysis 는 Mixed 다

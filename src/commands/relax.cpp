@@ -1,5 +1,6 @@
 #include "parser/DeckWriter.h"
 #include "parser/OutputGuard.h"   // 쓸 파일이 읽는 파일을 덮는지(2026-11-07)
+#include "parser/IncludeClosure.h"   // unreadCardWarning — 읽지 않은 인클루드를 말한다([85])
 #include "relax.h"
 #include "dr_curves.h"   // readDrCards — 이완을 꺼 둔 덱(IDRFLG -999) · 지운 뒤에 남는 이완
 #include "kw_util.h"
@@ -184,6 +185,9 @@ int runRelax(const std::string& yamlFile, ConsoleOutput& console) {
         while (std::getline(mf, ln)) lines.push_back(ln);
     }
     if (const std::string w = KooRemapper::midorder::tet10OrderWarning(modelPath); !w.empty()) console.warning("[relax] " + w);
+    if (const std::string w = KooRemapper::include_closure::unreadCardWarning(modelPath, stripMode ? std::vector<std::string>{} :
+            std::vector<std::string>{"*CONTROL_DYNAMIC_RELAXATION", "*DATABASE_BINARY_D3DRLF", "*CONTROL_IMPLICIT", "*CONTROL_TERMINATION"}); !w.empty())
+        console.warning("[relax] " + w);   // strip 은 남은 이완 카드를 아래에서 따로 말한다
 
     // 3. Strip mode: remove DR keywords and exit
     if (stripMode) {

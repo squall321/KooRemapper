@@ -1,6 +1,7 @@
 #include "parser/DeckScan.h"   // isKeywordLine — 리더와 같은 1열 키워드 규칙(들여 쓴 `*` 줄은 데이터 · 3차 7판)
 #include "stabilize.h"
 #include "parser/OutputGuard.h"   // 쓸 파일이 읽는 파일을 덮는지(2026-11-07)
+#include "parser/IncludeClosure.h"   // unreadCardWarning — 읽지 않은 인클루드를 말한다([85])
 #include "parser/DeckWriter.h"
 #include "util/YamlComment.h"
 #include "util/YamlUnknownKey.h"   // 모르는 키 경고 한 줄(D12)
@@ -509,6 +510,9 @@ int runStabilize(const std::string& yamlFile, ConsoleOutput& console) {
         }
     }
     if (const std::string w = KooRemapper::midorder::tet10OrderWarning(modelPath); !w.empty()) console.warning("[stabilize] " + w);
+    if (const std::string w = KooRemapper::include_closure::unreadCardWarning(modelPath, {"*CONTROL_ACCURACY", "*CONTROL_BULK_VISCOSITY", "*CONTROL_CONTACT",
+            "*CONTROL_ENERGY", "*CONTROL_HOURGLASS", "*CONTROL_SHELL", "*CONTROL_SOLID", "*CONTROL_TIMESTEP", "*CONTACT"}); !w.empty())
+        console.warning("[stabilize] " + w);
 
     if (cfg.mode != "explicit") {
         console.error("Unknown stabilize mode: " + cfg.mode + " (only 'explicit' supported)");

@@ -145,6 +145,7 @@ int runSqueeze(const std::string& meshFile, const std::string& configFile,
                    std::to_string(mesh.getElementCount()) + " elements, " +
                    std::to_string(mesh.getPartCount()) + " parts");
     if (const std::string w = KooRemapper::midorder::tet10OrderWarning(mesh); !w.empty()) console.warning(w);
+    if (const std::string w = KooRemapper::include_closure::unreadMeshWarning(meshFile); !w.empty()) console.warning(w);
     // 빈 메시는 누를 것이 없다 — 예전엔 rc 0 으로 메시 없는 `.k` · 요소 0 인 `.dynain` 을 썼다(주 덱이 `*INCLUDE` 뿐일 때 · 2026-11-21)
     if (const std::string why = KooRemapper::include_scan::emptyMeshWhy(meshFile, mesh.getNodeCount(), mesh.getElementCount());
         !why.empty()) {

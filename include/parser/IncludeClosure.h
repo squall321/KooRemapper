@@ -149,7 +149,7 @@ std::vector<std::string> flatten(const std::vector<std::string>& mainLines, cons
 
 // ★닫힘을 **홀로 서는 한 덱**으로 펼친다(2026-10-17 · 고쳐 쓰는 op 의 `flatten_includes: true`). `flatten` 과 달리
 // 맨 `*INCLUDE` 카드(키워드 줄 + 이름 줄 · 그 사이 주석)를 **지우고** 그 자리에 끌어온 파일의 본문을 LS-DYNA 가 읽는
-// 차례로 넣는다(중첩도 같다). 인클루드 파일의 `*KEYWORD` 줄은 뺀다(폭은 주 덱이 정한다 — `readFileWithIncludes` 와 같은
+// 차례로 넣는다(중첩도 같다). 마지막 이름 **뒤의** 주석 줄은 다음 블록의 것이라 본문 뒤에 남긴다(2026-12-26). 인클루드 파일의 `*KEYWORD` 줄은 뺀다(폭은 주 덱이 정한다 — `readFileWithIncludes` 와 같은
 // 규칙). 인클루드 파일 안의 `*END` 뒤는 이미 닫힘이 담지 않았다. 주 덱의 `*INCLUDE_PATH` 는 남긴다(가리킬 파일이 없어 무해).
 // 펼칠 수 없으면 false 와 까닭 — 닫힘이 불완전하다(없는 파일 · `_TRANSFORM` 등 · 깊이) · 순환이 있다 · `*INCLUDE +`·`-`
 // (그 파일의 폭을 바꾼다) · 인클루드 파일 `*KEYWORD` 의 폭이 주 덱과 다르다. 짐작해 펼치지 않는다.
@@ -262,6 +262,14 @@ IncludeHit nodesInIncludes(const std::string& mainPath, const std::vector<int>& 
 // 닫힘에서 못 읽은 자리(B2) — 「인클루드 「x」 를 찾지 못했다 · `*INCLUDE_TRANSFORM` 「y」 는 따라가지 않는다 · 「z」 는 <까닭> · 인클루드 깊이 상한에
 //   걸려 더 따라가지 않았다」 를 넷까지 「 · 」 로 잇고 넘치면 「외 N 곳」(ModelAssembler 의 「정의되지 않은 절점」 글 · 단독 squeeze 가 같이 쓴다). 없으면 빈 글
 std::string unreadText(const Closure& c, const IncludeNodes* nodes);
+// ★주 덱만 읽는 op 이 지나친 인클루드를 말하는 글(2026-12-26 · 미룬 결함 [85]) — 「<덱>」 — <까닭들>. <tail>. 없으면 빈 글. 못 찾은 이름 · 따라가지 않는
+//   변형(`*INCLUDE_TRANSFORM` …) · 깊이 상한은 늘 말하고, `cards` 를 주면 찾은 맨 `*INCLUDE` 파일도 그 카드(같거나 `_` 로 이은 키워드)가 있을 때 말한다.
+//   예전엔 메시를 읽는 op · 제어 카드를 고치는 op 이 그 인클루드를 말없이 지나쳤다(rc 0). 흘려 읽는다
+std::string unreadWarning(const std::string& mainPath, const std::string& tail, const std::vector<std::string>& cards = {});
+// 메시를 주 덱에서만 읽는 op(map · shellmap · unfold · strain · prestress · linkage-fit · extract-surface · squeeze · neutralaxis · replace 의 상세 메시 …)
+std::string unreadMeshWarning(const std::string& mainPath);
+// 주 덱의 카드만 보고 넣거나 고치는 op(database · stabilize · optimize · implicit · modal · relax) — cards 는 그 op 이 보는 카드
+std::string unreadCardWarning(const std::string& mainPath, const std::vector<std::string>& cards);
 // 주 덱만 읽고 쓰는 단독 op(squeeze · shellmap · cclip · tetremesh)의 인클루드 절점 관문 — 대상 요소의 절점 가운데 주 덱에 있는 것(present)과
 //   없는 것(missing)을 닫힘에 묻는다. 주 덱과 인클루드에 겹치면 B4 글(검토 결정 Q4), 인클루드에만 있으면 B3 글 「<op>: 옮길 절점 N 개가 인클루드
 //   「f」 안에 정의돼 있다(첫째 절점 n) — 주 덱만 고쳐 쓰므로 옮기지 못한다 · <tail> — 출력 파일을 쓰지 않았습니다」(Q3 · C2)를 돌려준다. 걸리지

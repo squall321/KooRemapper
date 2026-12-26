@@ -7,7 +7,7 @@
   B  *CONTACT_CONSTRAINT_* 를 tied 가 아니라고 보아 전 층으로 펴, 내부 계면까지 묶였다.
   C  *INCLUDE 로 나뉜 덱은 tied 소비자가 안 보이는데도 세트를 전 층으로 펴고 rc=0 이었다.
   D  제목 줄이 빈 *SET_..._TITLE 은 옮기지도 보고하지도 않았고, maxSetId_ 도 어긋났다.
-  E  '모르는 자리'(maybe) 오탐(*BOUNDARY_SPC_SET 의 DOF 플래그 등)으로 멀쩡한 덱이 rc=1 이 됐다.
+  E  '모르는 자리'(maybe) 오탐(예전엔 *BOUNDARY_SPC_SET 의 DOF 플래그 등)으로 멀쩡한 덱이 rc=1 이 됐다.
   F  merge 가 합치는 두 파트 사이의 접촉을 자기 자신을 가리키는 축퇴 카드로 바꿨다.
 
 LS-DYNA 라이선스가 없어 덱을 풀 수 없다 — 덱 구조(세트 구성원·카드 1 칸)와 rc 를 직접 읽는다.
@@ -289,6 +289,7 @@ def maybe_not_rc(binary):
                "*BOUNDARY_SPC_SET\n"
                "       900         0         1         1         1         1         1         1\n"
                "*DATABASE_HISTORY_NODE\n         1\n"
+               "*DEFINE_FUNCTION_TABULATED\n         1\n"
                "*DEFINE_BOX\n"
                "         1       0.0      10.0       0.0       5.0       0.0      10.0\n")
     open(os.path.join(d, "mb.yaml"), "w").write(restack_yaml("mb.k", "mb_out.k"))
@@ -296,6 +297,7 @@ def maybe_not_rc(binary):
     deck = read(os.path.join(d, "mb_out.k"))
     blk = pidref_block(deck)
     check("maybe 로 보고는 남는다", sum(1 for ln in blk if "(maybe)" in ln) >= 3, "\n".join(blk))
+    check("파트 번호 칸이 없는 *BOUNDARY_SPC_SET 은 세지 않는다(2026-12-26 — 예전엔 DOF 플래그 1 을 원 PID 로 의심했다)", not any("*BOUNDARY_SPC_SET" in ln for ln in blk), "\n".join(blk))
     check("maybe 만 남으면 rc=0 (예전엔 target_pid 1 인 멀쩡한 덱이 rc=1)", rc == 0, out[-500:])
 
 
