@@ -1,19 +1,19 @@
 // 세션 목록 — 이름 · 설명 · 과제로 찾기 · 내 것/공유받은 것 거르기 · total 로 쪽 넘김(거르기 · 쪽은 주소에) · 새 세션(이름 · 설명 · 공개 범위 · 부품 앱에서 고쳐 온 덱이면 원본)
 import { useEffect, useState } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { FolderOpen, Plus, FileText, Search, Users } from 'lucide-react'
+import { Plus, Search } from 'lucide-react'
 import { createSession, getSession, listSessions } from '@/shared/api/endpoints'
 import type { SessionVisibility } from '@/shared/api/types'
-import { Badge, Button, Card, CardBody, EmptyState, FormField, Input, Select, Spinner } from '@/shared/ui/ui'
+import { Button, Card, CardBody, EmptyState, FormField, Input, Select, Spinner } from '@/shared/ui/ui'
 import { PageHeader } from '@/shared/components/PageHeader'
 import { Pagination } from '@/shared/components/Pagination'
 import { QueryError } from '@/shared/components/QueryError'
-import { fmtDate } from '@/shared/lib/cn'
 import { errorMessage } from '@/shared/api/client'
 import { useAuth } from '@/shared/auth/AuthContext'
 import { VIS_LABEL } from './sharing'
 import { SessionPicker } from './SessionPicker'
+import { SessionRow } from './SessionRow'
 
 const LIMIT = 24
 type Scope = 'all' | 'mine' | 'shared'
@@ -43,7 +43,7 @@ export function SessionsPage() {
 
   const { data, isLoading, isFetching, isError, error, refetch } = useQuery({
     queryKey: ['sessions', 'list', q, scope, offset],
-    queryFn: () => listSessions({ q, scope, limit: LIMIT, offset }),
+    queryFn: () => listSessions({ q, scope, limit: LIMIT, offset, brief: true }),
     placeholderData: (prev) => prev,
   })
   const open = sp.get('new') === '1'
@@ -87,36 +87,9 @@ export function SessionsPage() {
           : <EmptyState title="세션이 없습니다" hint="새 세션을 만들어 K파일을 업로드하십시오." />
       ) : (
         <>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {data.items.map((s) => (
-              <Link key={s.id} to={`/sessions/${s.id}`}>
-                <Card className="hover:border-primary transition h-full">
-                  <CardBody>
-                    <div className="flex items-center gap-2 mb-2">
-                      <FolderOpen size={18} className="text-primary shrink-0" aria-hidden />
-                      <span className="font-medium truncate flex-1">{s.name}</span>
-                      {s.mine === false
-                        ? <Badge tone="running"><Users size={11} className="mr-1" aria-hidden />공유받음</Badge>
-                        : s.visibility && <Badge>{VIS_LABEL[s.visibility]}</Badge>}
-                    </div>
-                    {s.derived_from?.kind === 'app' && (
-                      <p className="text-xs mb-1 truncate"><Badge tone="running" title="부품 앱이 돌려준 덱">{s.derived_from.app}</Badge> {[s.derived_from.item, s.derived_from.revision].filter(Boolean).join(' · ')}</p>
-                    )}
-                    {s.main_deck && (
-                      <p className="text-xs text-muted mb-2 truncate" title="주 덱">{s.main_deck.filename}{s.main_deck.parts != null && ` · 파트 ${s.main_deck.parts.toLocaleString()}개`}</p>
-                    )}
-                    {s.description && <p className="text-xs text-muted line-clamp-2 mb-2">{s.description}</p>}
-                    <div className="flex items-center gap-3 text-xs text-muted">
-                      <span className="flex items-center gap-1"><FileText size={12} aria-hidden /> {s.file_count ?? 0} 파일</span>
-                      <span>{fmtDate(s.updated_at)}</span>
-                      {s.task_key && <span className="truncate" title="허브 과제">{s.task_key}</span>}
-                      {s.mine === false && s.owner && <span className="truncate">{s.owner.display_name || s.owner.email}</span>}
-                    </div>
-                  </CardBody>
-                </Card>
-              </Link>
-            ))}
-          </div>
+          <Card className="overflow-hidden">
+            <ul className="divide-y divide-border">{data.items.map((s) => <li key={s.id}><SessionRow s={s} /></li>)}</ul>
+          </Card>
           <Pagination className="mt-4 flex items-center gap-2" offset={offset} limit={LIMIT} count={data.items.length}
                       total={data.total} onChange={(o) => set({ offset: o })} />
         </>

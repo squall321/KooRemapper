@@ -78,6 +78,16 @@ export interface SessionActivity {
   last_job: { id: string; operation: string; status: string; created_at: string } | null
 }
 
+// 지금 볼 것(GET /attention) — 급한 차례. kind — job_failed · deck_error · deck_returned · report_critical. href 는 콘솔 안의 주소다
+export interface AttentionItem {
+  level: 'error' | 'warn' | 'info'; kind: string; title: string; detail: string; href: string
+  session_id: string; session_name: string; at: string; ref: string | null
+}
+export interface Attention {
+  items: AttentionItem[]; total: number; capped: boolean; sessions: { mine: number; looked: number }
+  running: { id: string; operation: string; status: string; progress: number | null; session_id: string; session_name: string; at: string }[]
+}
+
 // 덱 하나의 요지(GET …/files/{id}/overview) — 올릴 때 잰 값만 읽는다. 단위를 알 수 없으면 g · mm · 초 칸이 null 이고 덱 단위의 값만 있다
 export interface DeckFinding { level: 'error' | 'warn' | 'info'; code: string; title: string; detail: string; pids: number[]; op: string | null }
 export interface DeckStep { pid: number; title: string; dt: number; seconds: number | null; length: number; element: number | null; speed: number; material: string | null }

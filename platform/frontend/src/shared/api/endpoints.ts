@@ -1,6 +1,7 @@
 // Typed API functions per resource.
 import { api, readBlobError, unwrap } from './client'
 import type {
+  Attention,
   AngleGroupStats, Job, ModelMeta, OperationDetail, OperationSummary, PartEnergySeries, Report,
   ReportCase, ReportDirectional, ReportEnergy, ReportFactQuery, ReportGeometry, ReportListItem,
   Page, ReportKind, ReportPartRisk, ReportPartSeries, ReportScatter, ScatterMetric, SessionDetail,
@@ -53,6 +54,11 @@ export type SessionQuery = { q?: string; scope?: 'all' | 'mine' | 'shared'; limi
 export async function listSessions(p: SessionQuery = {}): Promise<Page<SessionSummary>> {
   const { data } = await api.get('/sessions', { params: { ...p, q: p.q?.trim() || undefined } })
   return unwrap<Page<SessionSummary>>(data)
+}
+// 내 세션에서 지금 볼 것 — 실패로 남은 작업 · 오류 있는 덱 · 돌아온 덱 · 위험 소견, 그리고 도는 작업
+export async function getAttention(): Promise<Attention> {
+  const { data } = await api.get('/attention')
+  return unwrap<Attention>(data)
 }
 // 공개 범위를 비우면 서버가 같은 그룹으로 시작한다(사용자 결정 12-01)
 export async function createSession(name: string, description?: string, visibility?: SessionVisibility,
