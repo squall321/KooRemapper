@@ -178,6 +178,29 @@ inline std::string secondOrderSolidWhy(const std::vector<std::pair<int, int>>& b
     return "기하를 믿을 수 없는 **2차 솔리드** 파트가 있다 — " + pids;
 }
 
+// 겉면을 세는 op(extract-surface · simple_bent · boundary · load · rbe · contact)이 못 세는 파트 — `(pid, elform)`(2026-12-26). 코너 차례를 모르는 정식(25 ~ 28)의 요소는
+// 앞 여덟 절점을 육면체 꼭짓점으로 담아, 겉면을 세면 없는 면이 나온다(20 절점 사면체 상자의 겉면 20 장이 72 장이 됐다). 한 줄로 적은 사면체 · 쐐기 · 육면체는 꼭짓점을
+// 알아 세지 않는다. pids 가 비면 모든 파트
+inline std::vector<std::pair<int, int>> unknownFacePids(const Mesh& mesh, const std::vector<int>& pids = {}) {
+    std::map<int, int> bad;
+    for (const auto& [eid, all] : mesh.solidAllNodes) {
+        const Element* e = mesh.getElement(eid);
+        if (!e || e->type != ElementType::HEX8 || bad.count(e->partId) || std::count_if(all.begin(), all.end(), [](int n) { return n > 0; }) <= 8) continue;
+        if (!pids.empty() && std::find(pids.begin(), pids.end(), e->partId) == pids.end()) continue;
+        const auto it = mesh.getPartSolidElform().find(e->partId);
+        const int ef = it == mesh.getPartSolidElform().end() ? 0 : it->second;
+        if (ef ? isSecondOrderElform(ef) && !cornersKnownElform(ef) : all.size() == 15 || all.size() == 21 || all.size() == 40 || mesh.cubicTetParts.count(e->partId))
+            bad[e->partId] = ef;
+    }
+    return {bad.begin(), bad.end()};
+}
+
+// 그 거절 글 — 못 세는 파트가 없으면 빈 글
+inline std::string unknownFaceWhy(const Mesh& mesh, const std::vector<int>& pids = {}) {
+    const auto bad = unknownFacePids(mesh, pids);
+    return bad.empty() ? std::string() : secondOrderSolidWhy(bad, mesh) + ". 앞 여덟 절점을 육면체의 꼭짓점으로 보면 없는 면이 나와 겉면을 세지 못한다";
+}
+
 // 거절한 뒤 무엇을 하라고 할지 — 숫자를 함께 적는다. 그래야 읽는 사람이 **왜** 를 안다.
 inline std::vector<std::string> secondOrderSolidAdvice() {
     return {

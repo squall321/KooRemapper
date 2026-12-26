@@ -9,6 +9,7 @@
 #include "contact_helpers.h"
 #include "kw_util.h"
 #include "cli/ConsoleOutput.h"
+#include "util/FigureSvg.h"      // 겉면을 세지 못하는 2차 솔리드(figure::unknownFaceWhy)
 #include "util/MidNodeOrder.h"   // 옛 차례 10 절점 사면체 경고
 #include "util/YamlComment.h"
 #include "util/YamlUnknownKey.h"   // 모르는 키 경고 한 줄(D12)
@@ -712,6 +713,12 @@ int runContact(const std::string& yamlFile, ConsoleOutput& console) {
                (contacts.empty() ? ". 이 덱에는 접촉이 없다" : ". 이 덱의 접촉은 " + std::to_string(contacts.size()) + " 개이고 번호는 0 부터 " + std::to_string(contacts.size() - 1) + " 까지다") +
                "(action: analyze 가 목록을 보인다). 출력 파일을 쓰지 않았습니다";
     };
+    // 고른 파트의 겉면을 셀 수 있나 — 코너 차례를 모르는 2차 솔리드(ELFORM 25 ~ 28)가 있으면 까닭을 말한다(2026-12-26 · assemble 의 facesKnown 과 같다)
+    auto facesKnown = [&](const std::vector<int>& pids) {
+        const std::string why = pids.empty() ? std::string() : KooRemapper::figure::unknownFaceWhy(mesh, pids);
+        if (!why.empty()) console.error("[contact] " + why + ". 출력 파일을 쓰지 않았습니다");
+        return why.empty();
+    };
 
     for (size_t ai = 0; ai < actions.size(); ++ai) {
         const auto& act = actions[ai];
@@ -759,6 +766,8 @@ int runContact(const std::string& yamlFile, ConsoleOutput& console) {
             bool useFacingFilter = (act.slave.asSegment && act.slave.facing &&
                                     act.master.asSegment && act.master.facing &&
                                     slavePids.size() == 1 && masterPids.size() == 1);
+            for (const auto& [side, pids] : {std::make_pair(act.slave.asSegment, slavePids), std::make_pair(act.master.asSegment, masterPids)})
+                if (side && !facesKnown(pids)) return 1;
             // as_segment 는 그 쪽 파트 모두의 겉면이다(assemble 과 같다 · 2026-12-26 — 전엔 pids 로 적으면 말없이 파트 세트를 냈다)
             auto surfaceOf = [&](const std::vector<int>& pids, std::string& names) {
                 std::vector<std::array<int,4>> all;
@@ -944,6 +953,9 @@ int runContact(const std::string& yamlFile, ConsoleOutput& console) {
                 }
                 return {};
             };
+
+            for (const auto& [to, sid, styp] : {std::make_tuple(act.slaveTo, ct.ssid, ct.sstyp), std::make_tuple(act.masterTo, ct.msid, ct.mstyp)})
+                if (to == "segment" && (styp == 3 || styp == 2) && !facesKnown(styp == 3 ? std::vector<int>{sid} : ct_setMembers(sets, sid, "PART").ids)) return 1;
 
             // Facing filter: detect only mutually facing segments
             bool convertBothSegment = (act.slaveTo == "segment" && act.masterTo == "segment");
@@ -1241,6 +1253,9 @@ int runContact(const std::string& yamlFile, ConsoleOutput& console) {
                 // Extract surfaces for all relevant PIDs
                 std::set<int> allPids(sel.targetPids.begin(), sel.targetPids.end());
                 allPids.insert(sel.counterPids.begin(), sel.counterPids.end());
+                const std::string unknownWhy = KooRemapper::figure::unknownFaceWhy(mesh, {allPids.begin(), allPids.end()});
+                if (!unknownWhy.empty()) console.warning("[contact] " + unknownWhy + " — 그 파트를 빼고 감지했다");
+                for (const auto& u : KooRemapper::figure::unknownFacePids(mesh, {allPids.begin(), allPids.end()})) allPids.erase(u.first);
                 auto surfMap = ct_extractAllSurfaces(mesh,
                     std::vector<int>(allPids.begin(), allPids.end()));
 
@@ -1375,6 +1390,8 @@ int runContact(const std::string& yamlFile, ConsoleOutput& console) {
                 std::vector<std::array<int,4>> slaveFaces, masterFaces;
                 int slavePid = act.slave.pid;
                 int masterPid = act.master.pid;
+                for (const auto& s : {act.slave, act.master})
+                    if (!facesKnown(s.pids.empty() ? std::vector<int>{s.pid} : s.pids)) return 1;
 
                 if (!act.slave.pids.empty()) {
                     std::vector<std::vector<std::array<int,4>>> perPid;

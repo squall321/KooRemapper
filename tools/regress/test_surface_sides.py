@@ -25,10 +25,18 @@
   F-14 ★가리지 못한 자리는 [WARN] 으로 말한다(둥근 기둥의 위아래를 둥글려 30 도 기울인 것)
   F-15 ★둥글린 상자의 mid_surface 도 옆벽을 쓰지 않는다
   F-16 ★한 띠에서 일부만 옆벽으로 보았으면 [WARN] 으로 말한다(메시가 고르지 않은 잘린 공 — 말없이 24% 를 잃었다)
+  F-17 ★휜 판의 끝 벽 — 한쪽 끝을 눕힌 50 ~ 75 도 호, 가운데를 맞춘 100 ~ 150 도 호의 윗면 · 아랫면에 끝 벽이 들지 않는다(전엔 45 도 넘게 기운 끝의 벽이 들었다)
+  F-18 그릇의 테는 윗면이다 — 위를 똑바로 보는 테는 빼지 않고, 그 장수를 말한다. 비틀며 굽힌 네모 막대(예제 bendtwist)에서도 위를 보는 면을 빼지 않는다
+  F-19 ★둥글림보다 낮은 옆벽 — 위아래를 둥글린 상자의 벽이 둥글림 반지름의 0.15 ~ 0.88 배여도 들지 않는다(전엔 반보다 낮으면 둥글린 자리로 보아 말없이 윗면에 두었다)
+       이미 옆면인 넓은 벽에 얹힌 두 단 모따기(22 · 47 도)는 벽이 아니다 — 그대로 윗면 · 아랫면이다. 사면체로 채운 공에서 낱장이 우연히 맞아도 벽으로 보지 않는다
+  F-20 ★모서리를 둥글리거나 모따기한 상자를 simple_bent 로 — 상세를 늘린 양이 손으로 잰 펴진 길이(가운데 줄의 꺾은선)와 1.5%p 안에서 같고, 옮기지 못한 절점은 네 모퉁이의
+       기둥뿐이다. 전엔 펴기를 모퉁이에서 시작해 23 ~ 27% 를 늘리고 절점의 셋째 몫을 평판 자리에 남겼다
 
 usage: test_surface_sides.py <KooRemapper 바이너리>
 """
+import itertools
 import os
+import re
 import sys
 
 sys.dont_write_bytecode = True
@@ -224,6 +232,86 @@ def main():
     c.put("m.k", solid((8, 8, 8), drum, True)[0])
     logs = [log for face in ("top", "bottom") for log in pull(face)[4:]]
     c.check("F-16 ★고르지 않은 메시의 잘린 공 — 한 띠에서 일부만 옆벽으로 보았으면 남은 면을 [WARN]", all(warned(log, "PID 1", "가리지 못해") for log in logs), logs[0][-300:])
+
+    def arc(deg, mid):                                      # y 축 둘레로 휜 판 — 반지름 5 · 두께 1(두 층), 안쪽 면이 위다. mid 면 호의 가운데가 z 축을 본다
+        def at(i, j, k):
+            a, r = math.radians(deg) * (i / 16 - (0.5 if mid else 0)), 5.0 - k / 2
+            return r * math.sin(a), float(j), 5.0 - r * math.cos(a)
+        return (16, 4, 2), at
+    cells("F-17 ★한쪽 끝을 눕힌 50 · 60 · 75 도 호 · 가운데를 맞춘 100 · 120 · 150 도 호 — 끝 벽이 들지 않는다", [arc(d, d >= 100) + (tet, 0.0, False) for d in (50, 60, 75, 100, 120, 150) for tet in both])
+
+    def bowl(i, j, k):                                      # 반구 껍질(안쪽 반지름 3 · 두께 1)을 엎지 않은 그릇 — 테는 z = 0 에서 위를 본다
+        x, y = (2 * (v / 8) - 1 for v in (i, j))
+        q, r = max(abs(x), abs(y)), math.hypot(x, y)
+        a, r = q * math.pi / 2, (x / r, y / r) if r else (0.0, 0.0)
+        return tuple((4 - k / 2) * math.sin(a) * v for v in r) + (-(4 - k / 2) * math.cos(a),)
+    got = []
+    for tet in both:
+        c.put("m.k", solid((8, 8, 2), bowl, tet)[0])
+        m = 2 if tet else 1
+        rc, rc2, a, s, log, log2 = pull("top")
+        got.append((rc, rc2, a == s, len(a) - 64 * m == 32 * 2 * m, all(("장은 판의 끝 벽" if tet else "64 장은 판의 끝 벽") in t for t in (log, log2)), len(a), log[-200:]))
+    c.check("F-18 그릇의 테(둘레 32 칸 · 두 층)는 윗면에 들고 그 수를 말한다", all(g[:2] == (0, 0) and all(g[2:5]) for g in got), got)
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../examples/bendtwist/bendtwist_bent.k"), encoding="utf-8") as f:
+        c.put("m.k", f.read())
+    got = []
+    for face in ("all", "top"):
+        rc, log = c.run("extract-surface", "m.k", "s.k", "--face", face, "--thickness", "0.1", "--output-pid", "9")
+        got.append({tuple(sorted(ns)): ns for _, pid, ns in Deck(c.path("s.k")).elems.values()} if rc == 0 else {})
+
+    def up(ns):                                             # 바깥 법선의 z(all 은 솔리드 밖을 보게 감는다)
+        p, q, r, s = (where[n] for n in ns)
+        u, v = [r[a] - p[a] for a in range(3)], [s[a] - q[a] for a in range(3)]
+        w = (u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0])
+        return w[2] / math.hypot(*w)
+    where = Deck(c.path("m.k")).nodes
+    want = {k for k, ns in got[0].items() if up(ns) > math.cos(math.radians(44))}
+    c.check("F-18 비틀며 굽힌 네모 막대 — z 축에서 44 도 안을 보는 면이 모두 윗면에 있다", len(got[0]) == 250 and len(want) > 40 and want <= set(got[1]), (len(got[0]), len(want), len(want - set(got[1])), len(got[1])))
+    cells("F-19 ★낮은 옆벽 — 벽 0.4 · 0.8 · 1.4 에 둥글림 1.3 · 1.1 · 0.8 (위아래), 벌어진 각 2 · 5 도 · 벽 0.4 에 둥글림 2.6 (위), 2 도", [block(d, r, b) + (tet, 0.0, False) for d, r, b in
+          ((2, 1.3, 1.3), (5, 1.3, 1.3), (2, 1.1, 1.1), (5, 1.1, 1.1), (2, 0.8, 0.8), (5, 0.8, 0.8), (2, 2.6, 0.0)) for tet in both])
+    step1 = 0.2 * math.tan(math.radians(22))
+    step2 = step1 + 0.4 * math.tan(math.radians(47))
+    inset, high = (step2, step1, 0.0, 0.0, 0.0, step1, step2), (0.0, 0.4, 0.6, 2.1, 3.6, 3.8, 4.2)
+    got = []
+    for tet in both:
+        c.put("m.k", solid((10, 6, 6), lambda i, j, k: ((i / 5 - 1) * (10 - inset[k]), (j / 3 - 1) * (6 - inset[k]), high[k]), tet)[0])
+        got += [(tet, face, want * (2 if tet else 1), rc, rc2, a == s, a and len(a)) for face, want in (("top", 60 + 2 * 32), ("bottom", 60 + 2 * 32)) for rc, rc2, a, s, _, _ in [pull(face)]]
+    c.check("F-19 넓은 벽에 얹힌 위아래 두 단 모따기(22 · 47 도)는 윗면 · 아랫면이다 — 쪽마다 두 줄 32 장씩", all(g[3:5] == (0, 0) and g[5] and g[6] == g[2] for g in got), got)
+
+    g, f = (1 + math.sqrt(5)) / 2, math.radians(25)         # 정이십면체를 한 번 나눈 공(80 장) — y 축으로 25 도 돌린다
+    ball = [(-1, g, 0), (1, g, 0), (-1, -g, 0), (1, -g, 0), (0, -1, g), (0, 1, g), (0, -1, -g), (0, 1, -g), (g, 0, -1), (g, 0, 1), (-g, 0, -1), (-g, 0, 1)]
+    mid, tris = {}, []
+
+    def half(i, j):
+        if (min(i, j), max(i, j)) not in mid:
+            mid[min(i, j), max(i, j)] = len(ball)
+            ball.append(tuple(p + q for p, q in zip(ball[i], ball[j])))
+        return mid[min(i, j), max(i, j)]
+    for i, j, k in [t for t in itertools.combinations(range(12), 3) if all(abs(math.dist(ball[p], ball[q]) - 2) < 1e-9 for p, q in itertools.combinations(t, 2))]:
+        x, y, z = half(i, j), half(j, k), half(k, i)
+        tris += [(i, x, z), (j, y, x), (k, z, y), (x, y, z)]
+    pts = [(1, (0.0, 0.0, 0.0))]
+    for n, p in enumerate(ball):
+        x, y, z = (4 * v / math.hypot(*p) for v in p)
+        pts.append((n + 2, tuple(round(v, 4) for v in (x * math.cos(f) + z * math.sin(f), y, -x * math.sin(f) + z * math.cos(f)))))
+    c.put("m.k", deck(["*PART", "p", ("c", 1, 1, 1), "*SECTION_SOLID", ("c", 1, 10)] + STEEL + ["*ELEMENT_SOLID"] + [r for n, t in enumerate(tris) for r in rows(n + 1, 1, [1] + [v + 2 for v in t] + [t[2] + 2] * 4)], pts))
+    got = [(face, rc, rc2, a == s, a and len(a), "윗면 40 · 아랫면 40 · 옆면 0" in log2) for face in ("top", "bottom") for rc, rc2, a, s, _, log2 in [pull(face)]]
+    c.check("F-19 사면체로 채운 공(80 장)은 위 40 장 · 아래 40 장이다 — 낱장이 벽으로 빠지지 않는다", len(tris) == 80 and all(g[1:] == (0, 0, True, 40, True) for g in got), (len(tris), got))
+
+    c.put("det.k", solid((12, 6, 2), lambda i, j, k: (20.0 * i / 12, 2.0 * j, k / 2))[0])
+    bad = []
+    for kw in (dict(draft=2, top=0.8), dict(draft=0, top=0.8), dict(draft=2, top=0.3), dict(draft=2, top=0.8, cut=True)):
+        n, at = block(**kw)
+        row = lambda ps: sum(math.dist(p, q) for p, q in zip(ps, ps[1:]))
+        want = (row([at(i, n[1] // 2, 4) for i in range(n[0] + 1)]) / 20 - 1, row([at(n[0] // 2, j, 4) for j in range(n[1] + 1)]) / 12 - 1)
+        c.put("ref.k", solid(n, at)[0])
+        c.put("m.k", solid(n, at)[0])
+        rc, log, d = c.op("m.k", step("replace", 1, detail_flat="det.k", simple_bent="ref.k", prestress="false"))
+        said = re.search(r"정합이 디테일을 늘렸습니다: ([+-][\d.]+)% / ([+-][\d.]+)%", log)
+        left = re.search(r"절점 273 개 가운데 (\d+) 개가 펼친 셸 밖", log)
+        if rc or not said or any(abs(float(s) - 100 * w) > 1.5 for s, w in zip(said.groups(), want)) or not left or int(left[1]) > 12:
+            bad.append((kw, rc, [round(100 * w, 2) for w in want], said and said.groups(), left and left[1]))
+    c.check("F-20 ★둥글린 상자 셋 · 모따기한 상자의 simple_bent — 늘린 양이 펴진 길이와 같고 옮기지 못한 절점은 모퉁이뿐", not bad, bad)
 
     g, bad = Grid(), []                                                       # 휜 셸 여덟 장 — 예전엔 반올림 오차로 몇 장을 윗면이라 했다
     arc = lambda i, y: g.node((10 * math.sin(0.1 * i), y, 10 * math.cos(0.1 * i)))
