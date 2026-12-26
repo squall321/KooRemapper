@@ -2,7 +2,7 @@
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { Search, Box, Play } from 'lucide-react'
+import { Search, Play } from 'lucide-react'
 import { getOperation, listOperations } from '@/shared/api/endpoints'
 import type { OperationDetail } from '@/shared/api/types'
 import { Badge, Button, Card, CardBody, Input, Spinner } from '@/shared/ui/ui'
@@ -10,9 +10,12 @@ import { SessionPicker } from '@/modules/sessions/SessionPicker'
 import { OptionReference } from './OptionReference'
 import { PageHeader } from '@/shared/components/PageHeader'
 import { QueryError } from '@/shared/components/QueryError'
-import { CAT_LABEL, OP_KO, groupOps, opLabel } from '@/shared/lib/operations'
+import { CAT_LABEL, OP_KO, groupOps, opLabel, opTitle } from '@/shared/lib/operations'
 import { InvocationBadges } from '@/shared/components/Labels'
 import { Modal } from '@/shared/components/Modal'
+
+/** 줄표 뒤의 덧붙임(없으면 빈 글) */
+const more = (name: string, summary: string) => opLabel(name, summary).split(' — ').slice(1).join(' — ')
 
 export function OperationsPage() {
   const { data, isLoading, isError, error, refetch } = useQuery({ queryKey: ['operations'], queryFn: listOperations })
@@ -50,8 +53,8 @@ export function OperationsPage() {
         <div className="space-y-6">
           {groups.map(([cat, ops]) => (
             <div key={cat}>
-              <h2 className="text-sm font-semibold text-muted mb-2">
-                {CAT_LABEL[cat] ?? cat} ({ops.length})
+              <h2 className="mb-2 text-base font-semibold">
+                {CAT_LABEL[cat] ?? cat} <span className="text-[13px] font-normal text-muted">{ops.length}</span>
               </h2>
               <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
                 {ops.map((o) => (
@@ -65,13 +68,12 @@ export function OperationsPage() {
                     onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSel(o.name) } }}
                   >
                     <CardBody className="py-3">
-                      <div className="flex items-center gap-2 mb-1">
-                        <Box size={14} className="text-primary" aria-hidden />
-                        <code className="text-sm font-medium">{o.name}</code>
-                        <span className="flex-1" />
-                        {o.requires_gmsh && <Badge tone="canceled" title="gmsh 가 있어야 돕니다">gmsh 필요</Badge>}
+                      <h3 className="text-sm font-medium leading-snug">{opTitle(o.name, o.summary)}</h3>
+                      {more(o.name, o.summary) && <p className="mt-0.5 line-clamp-2 text-[13px] text-muted">{more(o.name, o.summary)}</p>}
+                      <div className="mt-1.5 flex items-center gap-2">
+                        <code className="text-xs text-muted">{o.name}</code>
+                        {o.requires_gmsh && <Badge title="gmsh 가 있어야 돕니다">gmsh 필요</Badge>}
                       </div>
-                      <p className="text-xs text-muted line-clamp-2">{opLabel(o.name, o.summary)}</p>
                     </CardBody>
                   </Card>
                 ))}
@@ -91,14 +93,14 @@ function OperationDetailModal({ op, onClose }: { op: string; onClose: () => void
   const navigate = useNavigate()
   const [sid, setSid] = useState('')
   return (
-    <Modal open onClose={onClose} className="max-w-2xl" title={<code>{op}</code>} titleClassName="text-lg">
+    <Modal open onClose={onClose} className="max-w-2xl" title={<>{opTitle(op)} <code className="text-sm font-normal text-muted">{op}</code></>} titleClassName="text-lg">
         <div>
           {error ? <QueryError error={error} what="오퍼레이션 설명을 불러오지 못했습니다" /> : !data ? <Spinner /> : (
             <>
               <div className="flex items-center gap-2 mb-1">
                 <InvocationBadges invocation={data.invocation} configStyle={data.config_style} />
               </div>
-              {OP_KO[data.name] && <p className="text-sm mb-1">{OP_KO[data.name]}</p>}
+              {more(data.name, data.summary) && <p className="text-sm mb-1">{more(data.name, data.summary)}</p>}
               <p className="text-sm text-muted mb-3">{data.description}</p>
               <div className="rounded-md border border-border bg-bg p-2 mb-3 space-y-1.5" role="group" aria-label="이 세션에서 돌리기">
                 <div className="text-xs font-medium">이 세션에서 돌리기 — 세션을 고르면 실행 폼이 예제로 채워진 채 열립니다</div>

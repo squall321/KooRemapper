@@ -9,6 +9,7 @@ import { errorMessage } from '@/shared/api/client'
 import type { DeckFinding, DeckOverview, DeckStep, SessionDetail, SessionFile } from '@/shared/api/types'
 import { Badge, Button, Card, CardBody, CardHeader, Select, Spinner, buttonClass } from '@/shared/ui/ui'
 import { FactList } from '@/shared/components/FactList'
+import { OpName } from '@/shared/components/OpName'
 import { BarList } from '@/shared/components/BarList'
 import { DeckThumb } from '@/shared/components/DeckThumb'
 import { JobStatusBadge } from '@/shared/components/Labels'
@@ -309,7 +310,7 @@ function RecentWork({ session, go, mine }: { session: SessionDetail; go: Go; min
             {q.data.items.map((j) => (
               <li key={j.id} className="flex items-center gap-2 px-4 py-2 text-sm">
                 <JobStatusBadge status={j.status} />
-                <Link to={`/jobs/${j.id}`} className="min-w-0 flex-1 truncate hover:text-primary hover:underline" title={OP_KO[j.operation]}>{j.operation}</Link>
+                <Link to={`/jobs/${j.id}`} className="min-w-0 flex-1 truncate hover:text-primary hover:underline" title={OP_KO[j.operation]}><OpName op={j.operation} /></Link>
                 <span className="shrink-0 text-xs text-muted" title={fmtDate(j.created_at)}>{fmtAgo(j.created_at)}</span>
               </li>
             ))}

@@ -9,11 +9,15 @@ import { Pagination } from '@/shared/components/Pagination'
 import { QueryError } from '@/shared/components/QueryError'
 import { JobStatusBadge } from '@/shared/components/Labels'
 import { fmtDate } from '@/shared/lib/cn'
-import { groupOps, opLabel, CAT_LABEL } from '@/shared/lib/operations'
+import { groupOps, opTitle, CAT_LABEL } from '@/shared/lib/operations'
+import { OpName } from '@/shared/components/OpName'
+import { fmtAgo } from '@/shared/lib/quantity'
 import { listMyJobs, type JobRow, type JobScope, type JobStatusFilter } from './api'
 import { jobDuration } from './parts'
 
 const LIMIT = 30
+/** 실패한 까닭의 첫 줄 — [ERROR] 가 붙은 줄이 있으면 그 줄 */
+const firstLine = (t: string) => (t.split('\n').find((l) => l.includes('[ERROR]')) ?? t.split('\n').find((l) => l.trim()) ?? t).replace(/^.*\[ERROR\]\s*/, '')
 const STATUS_OPTS: [JobStatusFilter, string][] = [
   ['', '모두'], ['active', '대기 · 실행 중'], ['succeeded', '성공'], ['failed', '실패'], ['canceled', '취소됨'],
 ]
@@ -69,7 +73,7 @@ export function JobsPage() {
               <option value="">모두</option>
               {groupOps(ops.data ?? []).map(([cat, list]) => (
                 <optgroup key={cat} label={CAT_LABEL[cat] ?? cat}>
-                  {list.map((o) => <option key={o.name} value={o.name}>{o.name} — {opLabel(o.name, o.summary)}</option>)}
+                  {list.map((o) => <option key={o.name} value={o.name}>{opTitle(o.name, o.summary)} · {o.name}</option>)}
                 </optgroup>
               ))}
             </Select>
@@ -93,13 +97,13 @@ export function JobsPage() {
                 <li key={j.id} className="px-4 py-2.5 text-sm flex flex-wrap items-center gap-x-3 gap-y-1">
                   <JobStatusBadge status={j.status} />
                   {!!j.warnings?.length && <Badge tone="canceled" title={j.warnings.join('\n')}>경고</Badge>}
-                  <Link to={`/jobs/${j.id}`} className="font-medium mono hover:text-primary hover:underline">{j.operation}</Link>
-                  <span className="text-xs text-muted truncate max-w-[22rem]">{opLabel(j.operation)}</span>
+                  <Link to={`/jobs/${j.id}`} className="max-w-full truncate font-medium hover:text-primary hover:underline"><OpName op={j.operation} /></Link>
                   {j.mine === false && <Badge tone="running" title="공유받은 세션의 작업 — 보기 · 내려받기만"><Users size={11} className="mr-1" aria-hidden />공유받음</Badge>}
                   <span className="flex-1" />
                   <Link to={`/sessions/${j.session_id}`} className="text-xs text-primary hover:underline truncate max-w-[14rem]">{j.session_name ?? j.session_id}</Link>
                   <span className="text-xs text-muted tabular-nums">{jobDuration(j) ?? '—'}</span>
-                  <span className="text-xs text-muted">{fmtDate(j.created_at)}</span>
+                  <span className="text-xs text-muted" title={fmtDate(j.created_at)}>{fmtAgo(j.created_at)}</span>
+                  {j.status === 'failed' && j.error_summary && <p className="w-full truncate text-[13px] text-danger" title={j.error_summary}>{firstLine(j.error_summary)}</p>}
                 </li>
               ))}
             </ul>

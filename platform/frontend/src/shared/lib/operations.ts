@@ -86,6 +86,9 @@ export function opLabel(name: string, summary?: string): string {
   return OP_KO[name] ?? summary ?? name
 }
 
+/** 목록에 쓰는 짧은 이름 — 한글 이름에서 줄표 앞까지(「525종 DB에서 부품 재료를 자동으로 찾아 교체」). */
+export const opTitle = (name: string, summary?: string) => opLabel(name, summary).split(' — ')[0]
+
 /** 분류 차례대로 묶는다 — 모르는 분류는 뒤에. */
 export function groupOps<T extends Pick<OperationSummary, 'category'>>(ops: T[]): [string, T[]][] {
   const by: Record<string, T[]> = {}

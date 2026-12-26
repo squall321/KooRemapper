@@ -17,10 +17,9 @@ import { RevisionPanel } from './RevisionPanel'
 import { ReportVisuals } from './ReportVisuals'
 import { ReportOverview } from '@/modules/reports/ReportOverview'
 import { WorstCases } from '@/modules/reports/WorstCases'
-import { reportUnits } from '@/modules/reports/units'
+import { doeName, fmtDrop, reportUnits } from '@/modules/reports/units'
 import { FactList, type Fact } from '@/shared/components/FactList'
 import { Tabs, type TabDef } from '@/shared/components/Tabs'
-import { sig } from '@/shared/lib/quantity'
 import { QueryError } from '@/shared/components/QueryError'
 import { PanelBoundary } from '@/shared/components/ErrorBoundary'
 import { SeverityBadge } from '@/shared/components/Labels'
@@ -226,13 +225,6 @@ export function ReportsPanel({ sessionId, files = [], readOnly = false }: { sess
 
 /** 지금 보는 자리 — 갈래(view) · 분석 갈래 안의 갈래(tab) · 지도에서 볼 파트. 리포트 화면은 이것을 주소에 둔다 */
 export interface ReportNav { view?: string | null; tab?: string | null; part?: number | null }
-
-/** 낙하 높이(mm)와 방향을 고른 방법을 사람 말로 */
-const fmtDrop = (mm: number) => (mm >= 1000 ? `${sig(mm / 1000)} m` : `${sig(mm)} mm`)
-function doeName(s: string): string {
-  const n = s.match(/_(\d+)$/)?.[1]
-  return s.startsWith('cuboid') && n ? `면 · 모서리 · 꼭짓점 ${n}방향` : s.startsWith('fibonacci') ? `고르게 편 ${n ? `${n}방향` : '방향'}` : s
-}
 
 /** 리포트 한 건의 본문 — 개요 · 방향(위치) 지도 · 케이스 · 분석 · 자료와 설정. 원본 보기는 어느 갈래에서나 연다.
  *  세션 화면의 펼침과 리포트 화면(/reports/:id)이 함께 쓴다. nav · onNav 를 주면 보는 자리가 주소에 산다. */

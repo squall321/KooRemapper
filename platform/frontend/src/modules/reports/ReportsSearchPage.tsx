@@ -10,6 +10,7 @@ import { Pagination } from '@/shared/components/Pagination'
 import { QueryError } from '@/shared/components/QueryError'
 import { SeverityBadge } from '@/shared/components/Labels'
 import { REPORT_KIND_LABEL, label } from '@/shared/lib/labels'
+import { doeName } from './units'
 import { fmtDate } from '@/shared/lib/cn'
 import { FIND_KEYS, findReports, reportFacets, type FacetValue, type FindFilters, type ImagesUsed, type ReportRow } from './api'
 
@@ -274,9 +275,9 @@ function Row({ r, picked, onPick }: { r: ReportRow; picked: boolean; onPick: () 
         {r.focus && <div className="text-xs text-muted">초점 {r.focus}</div>}
       </td>
       <td className="px-2 py-2 text-xs">{proj ?? '—'}{rev ? <span className="text-muted"> · {rev}</span> : null}</td>
-      <td className="px-2 py-2 text-xs mono">{r.doe_strategy ?? '—'}{r.scenario_type ? <div className="text-muted">{r.scenario_type}</div> : null}</td>
-      <td className="px-2 py-2 text-right tabular-nums">{r.drop_height ?? '—'}</td>
-      <td className="px-2 py-2 text-right tabular-nums">{r.worst_stress == null ? '—' : r.worst_stress.toFixed(1)}</td>
+      <td className="px-2 py-2 text-xs" title={r.doe_strategy ?? undefined}>{r.doe_strategy ? doeName(r.doe_strategy) : '—'}{r.scenario_type ? <div className="text-muted">{r.scenario_type}</div> : null}</td>
+      <td className="px-2 py-2 text-right tabular-nums">{r.drop_height?.toLocaleString('en-US') ?? '—'}</td>
+      <td className="px-2 py-2 text-right tabular-nums">{r.worst_stress == null ? '—' : r.worst_stress.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}</td>
       <td className="px-2 py-2">{r.max_severity ? <SeverityBadge severity={r.max_severity} /> : <span className="text-muted">—</span>}</td>
       <td className="px-2 py-2 text-right tabular-nums">{r.n_cases}</td>
       <td className="px-2 py-2 text-xs text-muted whitespace-nowrap">{fmtDate(r.created_at)}</td>

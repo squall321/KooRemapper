@@ -11,6 +11,7 @@ import { errorMessage } from '@/shared/api/client'
 import { QueryError } from '@/shared/components/QueryError'
 import { JobStatusBadge } from '@/shared/components/Labels'
 import { opLabel } from '@/shared/lib/operations'
+import { OpName } from '@/shared/components/OpName'
 import { DiagnosticsActions, JobOutputs, JobWarnings, LogModal } from '@/modules/jobs/parts'
 import { ExportReportView } from '@/modules/jobs/ExportReport'
 import { Pagination } from '@/shared/components/Pagination'
@@ -68,8 +69,8 @@ function JobRow({ job, sessionId, readOnly, onLogs }: { job: Job; sessionId: str
       <div className="flex items-center gap-2">
         <JobStatusBadge status={job.status} />
         {/* 작업 화면 — 인자 · 걸린 시간 · 로그 · 다시 돌리기 */}
-        <Link to={`/jobs/${job.id}`} className="font-medium mono hover:text-primary hover:underline" title={`${opLabel(job.operation)} — 작업 화면 열기`}>
-          {job.operation}
+        <Link to={`/jobs/${job.id}`} className="min-w-0 truncate font-medium hover:text-primary hover:underline" title={`${opLabel(job.operation)} — 작업 화면 열기`}>
+          <OpName op={job.operation} />
         </Link>
         {job.status === 'running' && <Spinner className="text-primary" />}
         <span className="flex-1" />

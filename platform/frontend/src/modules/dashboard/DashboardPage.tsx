@@ -11,7 +11,7 @@ import { PanelBoundary } from '@/shared/components/ErrorBoundary'
 import { JobStatusBadge } from '@/shared/components/Labels'
 import { fmtDate } from '@/shared/lib/cn'
 import { fmtAgo } from '@/shared/lib/quantity'
-import { opLabel } from '@/shared/lib/operations'
+import { OpName } from '@/shared/components/OpName'
 import { listMyJobs } from '@/modules/jobs/api'
 import { getGuide } from '@/modules/guide/api'
 import { GettingStarted } from '@/modules/guide/GettingStarted'
@@ -88,8 +88,7 @@ function RecentJobs() {
             {jobs.data.items.map((j) => (
               <li key={j.id}>
                 <Link to={`/jobs/${j.id}`} className="block px-4 py-2.5 hover:bg-soft">
-                  <span className="flex items-center gap-2 text-sm"><span className="mono truncate font-medium">{j.operation}</span><span className="flex-1" /><JobStatusBadge status={j.status} /></span>
-                  <span className="block truncate text-[13px] text-muted">{opLabel(j.operation)}</span>
+                  <span className="flex items-center gap-2 text-sm"><OpName op={j.operation} className="truncate font-medium" /><span className="flex-1" /><JobStatusBadge status={j.status} /></span>
                   <span className="block truncate text-xs text-muted">{j.session_name} · <span title={fmtDate(j.created_at)}>{fmtAgo(j.created_at)}</span></span>
                 </Link>
               </li>

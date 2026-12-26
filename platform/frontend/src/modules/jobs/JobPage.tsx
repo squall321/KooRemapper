@@ -14,7 +14,7 @@ import { PanelBoundary } from '@/shared/components/ErrorBoundary'
 import { JobStatusBadge } from '@/shared/components/Labels'
 import { errorMessage } from '@/shared/api/client'
 import { fmtBytes, fmtDate } from '@/shared/lib/cn'
-import { opLabel } from '@/shared/lib/operations'
+import { opLabel, opTitle } from '@/shared/lib/operations'
 import { DiagnosticsActions, JobOutputs, JobWarnings, LogModal, jobDuration } from './parts'
 import { ExportReportView } from './ExportReport'
 import { getJobLogChunk, type LogPiece } from './api'
@@ -64,8 +64,8 @@ export function JobPage() {
         <ArrowLeft size={12} aria-hidden /> {session.data?.name ?? j.session_name ?? '세션'}
       </Link>
       <PageHeader
-        title={`${j.operation} 작업`}
-        desc={opLabel(j.operation)}
+        title={opTitle(j.operation)}
+        desc={<><code>{j.operation}</code> 작업{opLabel(j.operation) !== opTitle(j.operation) && ` — ${opLabel(j.operation).slice(opTitle(j.operation).length + 3)}`}</>}
         actions={
           <>
             {active && mine && (
