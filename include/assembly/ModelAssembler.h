@@ -714,6 +714,14 @@ private:
         int firstUnknown = 0;
     };
     NeighborMids neighborMids(const std::vector<std::pair<int, std::vector<int>>>& targets);
+    // 새 중간절점을 짓기 전에 있는 것을 찾는다 — 차수 올림(convert · elform)과 1:2 refine 이 같이 쓴다(2026-12-26)
+    struct MidReuse {
+        NeighborMids nbr;
+        size_t reused = 0, twins = 0, stray = 0;
+        std::string firstTwin, firstStray;
+    };
+    int reuseMidNode(MidReuse& r, int nA, int nB);                 // 그 모서리의 중간절점 — 이 실행이 지은 것이나 이웃의 것(없으면 0)
+    void sayMidReuse(const std::string& who, const MidReuse& r);   // 다시 쓴 수 · 이웃끼리 서로 다른 모서리
     const std::vector<Mesh>& includeMeshes();             // 요소가 든 인클루드의 메시(절점 자리는 비운다 — inclNodes_ 에 있다) · 처음 부를 때 한 번 읽는다
     std::shared_ptr<std::vector<Mesh>> includeMeshes_;
     void warnLooseMidNodes(const std::string& who, const std::map<int, std::string>& keep);   // 그대로 둔 파트와 맞닿은 면의 새 중간절점 수

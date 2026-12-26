@@ -10790,6 +10790,28 @@ ModelAssembler::NeighborMids ModelAssembler::neighborMids(const std::vector<std:
     return out;
 }
 
+int ModelAssembler::reuseMidNode(MidReuse& r, int nA, int nB) {
+    const auto key = std::make_pair(std::min(nA, nB), std::max(nA, nB));
+    if (const auto it = edgeMidNodeMap_.find(key); it != edgeMidNodeMap_.end()) return it->second;
+    if (const auto have = r.nbr.at.find(key); have != r.nbr.at.end()) {
+        ++r.reused;
+        if (have->second.other > 0 && r.twins++ == 0)
+            r.firstTwin = "절점 " + std::to_string(key.first) + " - " + std::to_string(key.second) + " 의 " + std::to_string(have->second.mid) + " · " + std::to_string(have->second.other);
+        return edgeMidNodeMap_[key] = have->second.mid;
+    }
+    if (const auto o = r.nbr.off.find(key); o != r.nbr.off.end() && r.stray++ == 0)
+        r.firstStray = "절점 " + std::to_string(key.first) + " - " + std::to_string(key.second) + " 의 " + std::to_string(o->second);
+    return 0;
+}
+
+void ModelAssembler::sayMidReuse(const std::string& who, const MidReuse& r) {
+    if (r.reused > 0)
+        infoMessages.push_back("  " + who + ": 맞닿은 모서리 " + std::to_string(r.reused) + " 곳은 이미 2차인 이웃의 중간절점을 다시 썼다(새로 짓지 않았다)");
+    if (r.twins > 0)
+        infoMessages.push_back("  [WARN] " + who + ": 이웃끼리 서로 다른 중간절점을 쓰는 모서리가 " + std::to_string(r.twins) + " 곳 있다(첫째 " + r.firstTwin +
+                               ") — 작은 번호를 썼다. 그 이웃끼리는 이미 떨어져 있다 — elform 1 로 내린 덱을 한 번에 다시 올리면 이어진다");
+}
+
 bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
     // 대상이 인클루드 안에만 있으면 멈춘다 — 주 덱만 고쳐 아무것도 안 바뀐 덱을 내지 않는다(`targetsReachable` · 2026-10-17)
     if (!targetsReachable(op.targetPid > 0 ? std::vector<int>{op.targetPid} : op.targetPids, "convert")) return false;
@@ -10864,24 +10886,11 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
     auto notTarget = [&](int pid) { return (!wantPids.empty() && !wantPids.count(pid)) || keepWhy.count(pid) > 0; };
     // ★이미 2차인 이웃이 쓰는 모서리면 그 중간절점을 다시 쓴다(2026-12-24 · 사용자 결정 — 예전엔 파트를 나눠 올리면 맞닿은 면의 중간절점이 같은 자리에 두 벌이라
     //   꼭짓점만 이어졌다). 굽은 모서리면 그 굽은 절점을 쓴다
-    NeighborMids nbr;
-    size_t made = 0, reused = 0, twins = 0, stray = 0;
-    std::string firstTwin, firstStray;
+    MidReuse mids;
+    size_t made = 0;
     // Build shared edge map: sorted(nA, nB) → midNodeId
     auto getOrCreateMidNode = [&](int nA, int nB) -> int {
-        auto key = std::make_pair(std::min(nA, nB), std::max(nA, nB));
-        auto it = edgeMidNodeMap_.find(key);
-        if (it != edgeMidNodeMap_.end()) {
-            return it->second;
-        }
-        if (const auto have = nbr.at.find(key); have != nbr.at.end()) {
-            ++reused;
-            if (have->second.other > 0 && twins++ == 0)
-                firstTwin = "절점 " + std::to_string(key.first) + " - " + std::to_string(key.second) + " 의 " + std::to_string(have->second.mid) + " · " + std::to_string(have->second.other);
-            return edgeMidNodeMap_[key] = have->second.mid;
-        }
-        if (const auto o = nbr.off.find(key); o != nbr.off.end() && stray++ == 0)
-            firstStray = "절점 " + std::to_string(key.first) + " - " + std::to_string(key.second) + " 의 " + std::to_string(o->second);
+        if (const int have = reuseMidNode(mids, nA, nB)) return have;
         ++made;
         int newId = bumpId(maxNodeId_, "절점 번호");
         // 지금 자리 — 앞 op 이 옮긴 주 덱 절점까지(curNodePos · δ8a M7 — 예전엔 원 자리라 fillet · squeeze 뒤 중간절점이 옛 모서리 가운데에 섰다)
@@ -10891,7 +10900,7 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
             (posA.x + posB.x) * 0.5,
             (posA.y + posB.y) * 0.5,
             (posA.z + posB.z) * 0.5});
-        edgeMidNodeMap_[key] = newId;
+        edgeMidNodeMap_[std::make_pair(std::min(nA, nB), std::max(nA, nB))] = newId;
         noteBorn(newId, {nA, nB}, {0.5, 0.5});   // 부모 — 모서리 두 끝(K23)
         return newId;
     };
@@ -10925,7 +10934,7 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
             std::vector<std::pair<int, std::vector<int>>> chk;
             for (const auto& [eid, elem] : targets) chk.push_back({eid, std::vector<int>(elem->nodeIds.begin(), elem->nodeIds.begin() + 4)});
             if (undefinedNodesRefused(convertWho, chk)) return false;
-            nbr = neighborMids(chk);
+            mids.nbr = neighborMids(chk);
         }
         for (const auto& [eid, elem] : targets) {
             const auto& n = elem->nodeIds;
@@ -10988,7 +10997,7 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
             std::vector<std::pair<int, std::vector<int>>> chk;
             for (const auto& [eid, elem] : targets) chk.push_back({eid, std::vector<int>(elem->nodeIds.begin(), elem->nodeIds.begin() + 8)});
             if (undefinedNodesRefused(convertWho, chk)) return false;
-            nbr = neighborMids(chk);
+            mids.nbr = neighborMids(chk);
         }
         for (const auto& [eid, elem] : targets) {
             const auto& n = elem->nodeIds;
@@ -11062,7 +11071,7 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
             for (const auto* v : {&quads, &tris})
                 for (const auto& [eid, elem] : *v) chk.push_back({eid, std::vector<int>(elem->nodeIds.begin(), elem->nodeIds.begin() + 4)});
             if (undefinedNodesRefused(convertWho, chk)) return false;
-            nbr = neighborMids(chk);
+            mids.nbr = neighborMids(chk);
         }
         for (const auto& [eid, elem] : quads) {
             const auto& n = elem->nodeIds;
@@ -11103,16 +11112,12 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
         return false;
     }
 
-    if (reused > 0)
-        infoMessages.push_back("  " + convertWho + ": 맞닿은 모서리 " + std::to_string(reused) + " 곳은 이미 2차인 이웃의 중간절점을 다시 썼다(새로 짓지 않았다)");
-    if (twins > 0)
-        infoMessages.push_back("  [WARN] " + convertWho + ": 이웃끼리 서로 다른 중간절점을 쓰는 모서리가 " + std::to_string(twins) + " 곳 있다(첫째 " + firstTwin +
-                               ") — 작은 번호를 썼다. 그 이웃끼리는 이미 떨어져 있다 — elform 1 로 내린 덱을 한 번에 다시 올리면 이어진다");
-    if (stray > 0)
-        infoMessages.push_back("  [WARN] " + convertWho + ": 이웃이 중간절점 칸에 적은 절점이 모서리의 1/4 ~ 3/4 밖에 있거나 그 셸의 섹션이 1차 ELFORM 인 곳이 " + std::to_string(stray) + " 곳 있다(첫째 " + firstStray +
+    sayMidReuse(convertWho, mids);
+    if (mids.stray > 0)
+        infoMessages.push_back("  [WARN] " + convertWho + ": 이웃이 중간절점 칸에 적은 절점이 모서리의 1/4 ~ 3/4 밖에 있거나 그 셸의 섹션이 1차 ELFORM 인 곳이 " + std::to_string(mids.stray) + " 곳 있다(첫째 " + mids.firstStray +
                                ") — 그 모서리의 중간절점으로 보지 않고 새로 지었다. 두께 셸을 8 절점 셸로 바꿔 적은 덱이면 뒤 네 절점은 윗면의 코너다");
-    if (nbr.unknown > 0 && made > 0)
-        infoMessages.push_back("  [WARN] " + convertWho + ": 맞닿은 2차 요소 " + std::to_string(nbr.unknown) + " 개(첫 EID " + std::to_string(nbr.firstUnknown) +
+    if (mids.nbr.unknown > 0 && made > 0)
+        infoMessages.push_back("  [WARN] " + convertWho + ": 맞닿은 2차 요소 " + std::to_string(mids.nbr.unknown) + " 개(첫 EID " + std::to_string(mids.nbr.firstUnknown) +
                                ")는 중간절점의 차례를 모르는 꼴(27 절점 등)이라 그 중간절점을 다시 쓰지 못했다 — 맞닿은 면에 새 중간절점을 지었으니 꼭짓점만 이어진다");
     if (made > 0)
         if (const std::string gap = include_closure::unreadText(incl_, &inclNodes_); !gap.empty()) {
@@ -11456,9 +11461,26 @@ void ModelAssembler::warnRefineResult() {
         // 쪼개지 않은 요소 가운데 모서리의 두 끝이 모두 쪼갠 요소의 코너인 것
         std::vector<std::pair<int, std::vector<Edge>>> rest;   // PID · 모서리
         std::set<Edge> restEdges;
-        auto see = [&](int pid, const Element& e) {
+        // 쪼갠 모서리의 새 절점이 그 요소의 중간절점이면 이어져 있다(1:2 가 2차 이웃의 중간절점을 다시 썼다 · 2026-12-26). 사각 면은 가운데의 새 절점이 남으므로
+        //   그 면의 모서리는 센다. all — 그 요소의 지금 전체 절점
+        auto see = [&](int pid, const Element& e, const std::set<int>& all) {
             std::vector<Edge> ed;
             for (const auto& x : edgesOf(e)) if (cut.count(x.first) && cut.count(x.second)) ed.push_back(x);
+            auto joined = [&](const Edge& x) {
+                const auto m = edgeMidNodeMap_.find(x);
+                return m != edgeMidNodeMap_.end() && all.count(m->second) > 0 && !edgeThirdNodeMap_.count({x, 0});
+            };
+            if (std::any_of(ed.begin(), ed.end(), joined)) {
+                std::set<Edge> open;
+                for (int fi : e.getValidFaceIndices()) {
+                    const auto f = e.getFaceNodeIds(fi);
+                    const auto k = topo::faceKey(f);
+                    const auto c = faceCenterNodeMap_.find(std::make_tuple(k[0], k[1], k[2], k[3]));
+                    if (c == faceCenterNodeMap_.end() || all.count(c->second)) continue;
+                    for (size_t q = 0; q < 4; ++q) open.insert({std::min(f[q], f[(q + 1) % 4]), std::max(f[q], f[(q + 1) % 4])});
+                }
+                ed.erase(std::remove_if(ed.begin(), ed.end(), [&](const Edge& x) { return joined(x) && !open.count(x); }), ed.end());
+            }
             if (ed.empty()) return;
             restEdges.insert(ed.begin(), ed.end());
             rest.push_back({pid, std::move(ed)});
@@ -11474,7 +11496,12 @@ void ModelAssembler::warnRefineResult() {
             if (auto it = modifiedElementNodes_.find(eid); it != modifiedElementNodes_.end()) x.nodeIds = it->second;   // disconnect 가 바꾼 연결
             if (auto it = modifiedShellElementNodes_.find(eid); it != modifiedShellElementNodes_.end())
                 std::copy(it->second.begin(), it->second.end(), x.nodeIds.begin());
-            if (touches(x.nodeIds)) see(e.partId, x);
+            if (!touches(x.nodeIds)) continue;
+            std::set<int> all;   // 지금의 전체 절점 — 이 실행이 올린 것 · 나눈 것 · 덱의 것(내린 것은 코너뿐)
+            auto fill = [&](const auto& m) { const auto it = m.find(eid); if (it != m.end()) all.insert(it->second.begin(), it->second.end()); };
+            fill(tet10Elements_), fill(hex20Elements_), fill(quad8Elements_), fill(tria6Elements_), fill(modifiedSolidAllNodes_);
+            if (all.empty() && !downgradeElementIds_.count(eid)) baseMesh_.forEachElementNode(e, [&](int n) { all.insert(n); });
+            see(e.partId, x, all);
         }
         auto made = [](int pid, const std::array<int, 8>& n, ElementType type) {
             Element x(0, pid, n);
@@ -11489,10 +11516,10 @@ void ModelAssembler::warnRefineResult() {
                 const auto ed = edgesOf(x);
                 if (std::all_of(ed.begin(), ed.end(), [&](const Edge& y) { return uncut.count(y) || !cut.count(y.first) || !cut.count(y.second); })) continue;
             }
-            see(ae.pid, x);
+            see(ae.pid, x, {});
         }
         for (const auto& se : addedShellElements_)
-            if (!removedElementIds_.count(se.id) && touches(se.nodeIds)) see(se.pid, made(se.pid, se.nodeIds, ElementType::QUAD4));
+            if (!removedElementIds_.count(se.id) && touches(se.nodeIds)) see(se.pid, made(se.pid, se.nodeIds, ElementType::QUAD4), {});
         if (!flattenIncludes_ && !includeElemPidFile_.empty()) {   // 펼치지 않은 인클루드의 요소 — 폭을 주 덱에서 물려받는 파일은 보지 않는다
             const int fw = deckFieldWidth(rawLines_);
             for (const auto& f : incl_.files) {
@@ -11503,7 +11530,10 @@ void ModelAssembler::warnRefineResult() {
                     const Mesh m = reader.readFile(f.path);
                     for (const auto& [eid, e] : m.getElements()) {
                         (void)eid;
-                        if (touches(e.nodeIds)) see(e.partId, e);
+                        if (!touches(e.nodeIds)) continue;
+                        std::set<int> all;
+                        m.forEachElementNode(e, [&](int n) { all.insert(n); });
+                        see(e.partId, e, all);
                     }
                 } catch (const std::exception&) {
                     continue;   // 못 읽은 인클루드 — 불러올 때 이미 말했다
@@ -11867,15 +11897,15 @@ bool ModelAssembler::applyRefine(const RefineOperation& op) {
     auto P = [&](int nid) -> Vector3D { Vector3D q(0, 0, 0); curNodePos(nid, q); return q; };
 
     // Helper: get or create edge midpoint node (reuses edgeMidNodeMap_)
+    //   이미 2차인 이웃이 쓰는 모서리면 그 중간절점을 다시 쓴다(2026-12-26 · 차수 올림과 같은 규칙 — 예전엔 맞닿은 면의 절점이 같은 자리에 두 벌이라 꼭짓점만 이어졌다)
+    MidReuse mids;
     auto getOrCreateMidNode = [&](int nA, int nB) -> int {
-        auto key = std::make_pair(std::min(nA, nB), std::max(nA, nB));
-        auto it = edgeMidNodeMap_.find(key);
-        if (it != edgeMidNodeMap_.end()) return it->second;
+        if (const int have = reuseMidNode(mids, nA, nB)) return have;
         int newId = bumpId(maxNodeId_, "절점 번호");
         const Vector3D pA = P(nA);
         const Vector3D pB = P(nB);
         addedNodes_.push_back({newId, (pA.x+pB.x)*0.5, (pA.y+pB.y)*0.5, (pA.z+pB.z)*0.5});
-        edgeMidNodeMap_[key] = newId;
+        edgeMidNodeMap_[std::make_pair(std::min(nA, nB), std::max(nA, nB))] = newId;
         noteBorn(newId, {nA, nB}, {0.5, 0.5});
         return newId;
     };
@@ -12140,6 +12170,7 @@ bool ModelAssembler::applyRefine(const RefineOperation& op) {
             for (const auto& t : *v) chk.push_back({t.eid, std::vector<int>(t.elem->nodeIds.begin(), t.elem->nodeIds.end())});
         for (const auto& t : formTargets) chk.push_back({t.eid, std::vector<int>(t.elem->nodeIds.begin(), t.elem->nodeIds.end())});
         if (undefinedNodesRefused("refine", chk)) return false;
+        if (op.ratio == 2) mids.nbr = neighborMids(chk);
     }
     {   // 나눌 법이 없는 꼴은 rc 1(12-22 — 전엔 육면체로 쪼개 겹친 절점을 만들었다 · rc 0)
         std::map<std::string, size_t> why;
@@ -12562,6 +12593,7 @@ bool ModelAssembler::applyRefine(const RefineOperation& op) {
         infoMessages.push_back("  [WARN] refine: " + list + " 의 *SECTION_SOLID 를 읽지 못해(없음 · 매개변수) 응집 재질(*MAT_COHESIVE_…)을 보고 응집 요소로 쪼갰다 — "
                                "면 방향으로만 나누고 두께 방향은 한 겹이다");
     }
+    sayMidReuse("refine", mids);
 
     return true;
 }
