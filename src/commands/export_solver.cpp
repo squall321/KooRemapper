@@ -299,7 +299,8 @@ int runExportSolver(const std::string& yamlFile, ConsoleOutput& console) {
 
     std::string why;
     if (!buildModel(c.model, model, why, target->keepsCards)) return refuse(why);
-    if (model.nodes.empty() || model.elems.empty()) {
+    const bool particles = target->keepsCards && std::any_of(model.deck.blocks.begin(), model.deck.blocks.end(), [](const Block& b) { return !b.empty && b.keyword.rfind("*ELEMENT_SPH", 0) == 0; });      // 입자는 가운데 모델에 없다
+    if (model.nodes.empty() || (model.elems.empty() && !particles)) {
         std::vector<std::string> lost;         // 읽는 쪽이 못 읽었다고 한 절점 · 요소 줄 — 대장을 짓기 전이라 보고의 카드 표에는 없다
         for (const Mark& k : model.marks)
             if (const std::string& kw = model.deck.blocks[static_cast<size_t>(k.block)].keyword; k.cls == Cls::Dropped && (kw == "*NODE" || kw.rfind("*ELEMENT_", 0) == 0)) lost.push_back(k.why);

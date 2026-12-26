@@ -2132,8 +2132,8 @@ std::string OrWriter::plan(Ledger& led) {
     }, sph_);
     if (!mat_.refuse.empty()) return mat_.refuse;
     for (const auto& [pid, p] : m_.parts) if (p.kind == PartKind::Flow) flow_.insert(pid);
-    if (std::all_of(m_.elems.begin(), m_.elems.end(), [&](const Elem& e) { return flow_.count(e.pid) != 0; }))
-        return "재질이 메시를 지나 흐르는 파트(ALE · 오일러)뿐이다 — 빼면 남는 요소가 없다";
+    if (sph_.empty() && std::all_of(m_.elems.begin(), m_.elems.end(), [&](const Elem& e) { return flow_.count(e.pid) != 0; }))
+        return m_.elems.empty() ? "입자만 있는 덱인데 입자 섹션(*SECTION_SPH)을 쓰는 파트가 없다 — 옮길 수 있는 요소가 없다" : "재질이 메시를 지나 흐르는 파트(ALE · 오일러)뿐이다 — 빼면 남는 요소가 없다";
     std::map<size_t, const Material*> swap;            // 블록 → 탄성으로 대신할 재질
     for (const int mid : mat_.elastic) {
         const size_t b = static_cast<size_t>(material(mid)->block);

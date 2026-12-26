@@ -31,7 +31,7 @@
   Q 걸 데를 잃은 카드 — 파트 세트를 잃은 중력 · & 뒤를 띄운 글 · 파일에 없는 곡선이나 표를 쓰는 재질
   P 세트의 글자 · _COLLECT · 보간 구속의 세트 · 출력 요청(남기는 것 · 뺀 것 · 없는 번호)
   Z 둘째 벌의 ID 줄 — `_ID` 카드의 제목이 &로 시작해도 글이다 · 큰 소리로 멈추는 것을 먼저 말하기(음수 곡선 번호 · 층마다의 각 · 보 요소 식 · 빠진 번호만 든 세트)
-  Z4 점용접(*CONSTRAINED_SPOTWELD → 힘으로 끊어지는 강체) · 일반 용접의 빈 칸
+  Z4 점용접(*CONSTRAINED_SPOTWELD → 힘으로 끊어지는 강체) · 일반 용접의 빈 칸 · 입자만 있는 덱
 
 usage: test_export_openradioss.py <KooRemapper 바이너리>
 """
@@ -1664,7 +1664,7 @@ def options(run):
 
 def spot_welds(run):
     """두 절점의 점용접 — starter 의 스프링은 무르고 *CONTROL_UNITS 가 없으면 멈춘다. 힘으로 끊어지는 강체로 바꾼 꼴은 당김 · 전단이 200 N 에 닿는 때에 끊어졌다(엔진 2026-12-26)"""
-    print("Z4 점용접")
+    print("Z4 점용접 · 입자만 있는 덱")
     W, G = "*CONSTRAINED_SPOTWELD", "*CONSTRAINED_GENERALIZED_WELD_SPOT"
     plate = ["*NODE"] + [node(21 + i, x + 3, y, z) for i, (x, y, z) in enumerate(CUBE)] + ["*ELEMENT_SHELL", el(21, 5, 21, 22, 23, 24), el(22, 5, 25, 26, 27, 28), "*PART", "sheets", f10(5, 5, 1), "*SECTION_SHELL", f10(5, 2), f10(1.0, 1.0, 1.0, 1.0)]
     def one(kw, *rows, extra=(), base=None):
@@ -1697,6 +1697,12 @@ def spot_welds(run):
         check("★일반 용접의 %s 칸 — 0 을 적는다(비면 앞에서 읽은 값을 물려받아 용접이 사라지거나 SS 가 SN 이 된다)" % name, got[1:3] == ([([21, 25], want)], "exact") and all(x.strip() for x in raw), (got[:4], raw))
     got = one(G, f10(4), f10(0.0), extra=hard + ["*SET_NODE_LIST", f10(4), f10(2, 22)])
     check("★강체의 절점을 쥔 일반 용접은 걸리지 않는다고 말한다", got[2] == "dropped" and "걸지 않는다" in got[3], got[:4])
+    grid = [(x, y, z) for z in range(2) for y in range(2) for x in range(3)]
+    ball = ["*CONTROL_TERMINATION", f10("1.0E-05"), "*NODE"] + [node(i + 1, *p) for i, p in enumerate(grid)] + ["*ELEMENT_SPH"] + [el(i + 1, 1) + "%16s" % "2.7E-09" for i in range(12)] + ["*PART", "q", f10(1, 1, 1), "*MAT_ELASTIC", f10(1, "2.7E-09", 70000.0, 0.3)]
+    rc, o, rep = run(ball + ["*SECTION_SPH", f10(1, 1.2, 0.2, 2.0)])
+    check("★입자만 있는 덱을 쓴다", rc == 3 and o and len(o.of("*ELEMENT_SPH")[0]) == 12 and run.cls("*ELEMENT_SPH") == "exact", (rc, rep and rep.get("error")))
+    rc, o, rep = run(ball + ["*SECTION_SOLID", f10(1, 1)])
+    check("입자만 있는데 입자 섹션이 없으면 그렇게 말하고 쓰지 않는다", rc == 1 and not o and "*SECTION_SPH" in str(rep and rep.get("error")), (rc, rep and rep.get("error")))
 
 
 def ledger(run):
