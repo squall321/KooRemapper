@@ -8359,6 +8359,10 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
     //   noteOpFinished 가 이미 넣었다) — rawLines_ · 덧붙인 블록에 줄을 넣는다(아래 색인들이 그 뒤에 지어진다)
     applyNewNodeRefs();
     applyRefineSegments();
+    // 앞 단계가 짓고 뒤 단계가 지운 절점(quad8 → replace)은 주 덱의 지운 절점과 같이 쓰지 않는다(2026-12-26)
+    addedNodes_.erase(std::remove_if(addedNodes_.begin(), addedNodes_.end(), [&](const auto& n) { return removedNodeIds_.count(n.id) > 0; }), addedNodes_.end());
+    addedNodeIdx_.clear();
+    addedNodeIdxSeen_ = 0;
     foamref::Snapshot foamBefore;   // 기준 형상 카드가 있을 때만 — 쓴 뒤 다시 읽어 견준다(제자리 쓰기라 입력은 지금 읽는다)
     if (hasFoamReference()) {
         foamBefore = foamref::read(baseModelPath_);
@@ -9897,6 +9901,16 @@ std::set<int> ModelAssembler::getPartExclusiveNodeIds(int pid) const {
     // 않는다 — replace · restack 은 덱의 요소만 지운다). 예전엔 읽은 메시의 요소만 보아 extract_surface · offset 의 새 셸 · 층이 쓰는 절점을
     // 지웠다 — 산출의 요소가 없는 절점을 가리켰다(rc 0 · 두 걸음은 온전하다 · 2026-12-23)
     std::set<int> exclusive = getPartNodeIds(pid);
+    // 같은 실행에서 이 파트의 요소를 올리며 지은 중간절점도 이 파트의 것이다(2026-12-26 — 예전엔 quad8 → replace 가 그 절점을 아무도 쓰지 않는 채 남겼다)
+    const auto mine = [&](const auto& table) {
+        for (const auto& [eid, all] : table)
+            if (const Element* e = baseMesh_.getElement(eid); e && e->partId == pid)
+                for (int nid : all) if (nid > 0) exclusive.insert(nid);
+    };
+    mine(tet10Elements_);
+    mine(hex20Elements_);
+    mine(quad8Elements_);
+    mine(tria6Elements_);
     for (const auto& [eid, elem] : baseMesh_.getElements()) {
         if (elem.partId != pid && !removedElementIds_.count(eid)) baseMesh_.forEachElementNode(elem, [&](int nid) { exclusive.erase(nid); });
     }

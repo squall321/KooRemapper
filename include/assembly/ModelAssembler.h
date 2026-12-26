@@ -907,7 +907,7 @@ private:
     //   없는 번호면 false
     bool curNodePos(int nid, Vector3D& p) const;
     bool deckNodePos(int nid, Vector3D& p, bool* original = nullptr) const;   // 인클루드를 빼고 — 겹친 번호도 적지 않는다(찍기 · original — 옮기지 않은 덱 자리)
-    mutable std::unordered_map<int, size_t> addedNodeIdx_;   // curNodePos 의 더한 절점 자리 — addedNodes_ 는 늘기만 한다
+    mutable std::unordered_map<int, size_t> addedNodeIdx_;   // curNodePos 의 더한 절점 자리 — addedNodes_ 는 늘기만 한다(쓰기가 지운 절점을 뺄 때 이 표도 비운다)
     mutable size_t addedNodeIdxSeen_ = 0;
 
     /** 만든 HEX8 이 뒤집혔으면 **상·하 절점을 맞바꿔** 바로 세운다.
