@@ -48,6 +48,7 @@
 | `implicit` 의 `endtime: 0` | 그 키를 적지 않은 것과 같다 |
 | `database` | `dt_dump` 의 정수가 정수로 적힌다. 기본 프리셋은 `[WARN]` 한 줄이 늘고 값은 그대로다 |
 | **`replace` 의 `simple_bent`** | **모든 산출. 게시 판이 낸 것도 다시 만들어야 한다** — 휜 판이 납작하게 접혀 부피가 32 에서 0.489 로 줄었다. 양 끝이 45° 안인 호까지 맞는다 |
+| **`shellmap` · `replace`**(`shell_bent` · `simple_bent`)에 사각형이 반듯하지 않은 기준 셸을 준 것 | **다시 만들어야 한다** — 테두리 절점이 평판 자리에 남거나 엉뚱한 요소로 옮겨져 예마다 요소 24 ~ 80 개가 뒤집혔다(rc 0 · 앞 판은 「옮기지 못했다」 는 `[WARN]` 만 냈다). 해석으로 굽힌 덱의 윗면이 이렇다. 반듯한 기준의 산출은 그대로다 |
 | `extract-surface` · `assemble` 의 표면 뽑기 | 모서리를 둥글리거나 모따기한 파트. 벌어진 옆벽이 윗면에서 빠진다 |
 | `shellmap` · `replace` 의 `shell_bent` | N4 를 0 으로 적은 삼각형 셸이 있는 덱. 전에는 그 셸을 버렸다 |
 | `offset` | 한 키워드 아래 쌓인 둘째 응집 재질을 `czm_mid` 로 준 설정. 이제 받는다 |
@@ -83,6 +84,7 @@
 - `squeeze` 에서 한 파트에 `swelling` 과 `eps` 를 함께 줄 때.
 - `matswap` 의 번들이 `*KEYWORD LONG=Y` 덱일 때.
 - 흐름 꼴 구역에 읽을 수 없는 값을 적었을 때(줄 꼴과 같아졌다).
+- 목록 항목을 `- {키: 값, …}` 한 줄로 적었을 때 — 전에는 첫 키를 `{type` 으로 읽어 경고만 하고 다른 덱을 냈다(`formstrain` · `disconnect` · `matdb`). 플랫폼은 늘 줄 꼴로 쓴다.
 - 단독 `merge` 의 옵션 꼴 · 층 파트, 그 번호와 겹치는 `--output-pid`.
 - `iga` 에서 제목으로 고른 파트의 요소가 주 덱과 인클루드에 갈렸을 때.
 - `flatten_includes: true` 에서 `CID = n` 으로 끌어온 파일 안에 다른 `CID = m` 이 있을 때.
@@ -102,10 +104,12 @@
 - **이관 0036** — 리포트 케이스의 방향을 고쳐 적는다. 되돌리는 이관도 있다. MCP 도구는 143 → 146(`deck_overview` · `report_headline` · `campaign_overview`)이다.
 - **방향** — 리포트의 방향 지도와 캠페인의 방향 이름이 실제 낙하와 달랐다. 실제 덱 11 개의 속도 방향과 맞췄다. 낱말(윗면 · 오른쪽 …)은 두고 옆에 덱의 축을 적는다(`sides[].deck`).
 - **응력의 단위** — 캠페인의 표와 묶음이 GPa · Pa 리포트를 MPa 기준값과 그대로 견줬다. 이제 MPa 로 바꾼다. 묶음은 다음 판부터 값이 달라진다. 단위를 짐작한 리포트는 그렇게 적는다.
+  과제의 판 비교 · 리포트 검색의 응력 하한과 차례 · MCP `compare_reports` 의 파트 표도 MPa 로 맞췄고, SI 리포트의 변위는 mm 로, ms 단위계 리포트의 피크 시각은 초로 옮긴다(캠페인이 몇 번째 충격의 피크인지를 틀리게 셌다). 리포트 하나의 답은 제 단위 그대로이고 `stress_unit` 을 함께 준다.
+- **ReportArchive 로 이미 간 값** — `/analysis/runs/{id}/export.ndjson` 이 GPa · Pa 리포트의 응력을 바꾸지 않은 채 MPa 라 적었다. 이 판부터 맞다. 그 전에 가져간 그런 리포트는 다시 가져가야 한다(ReportArchive 쪽에 알릴 것).
 - **새 주소** — `GET /reports/{id}/headline` · `GET /reports/compare` · `GET /campaigns/{id}/overview`. MCP `compare_reports` 에 `verdicts`(두 쪽에 다 있는 파트로만 · 기준이 0 이면 `ratio` 는 null),
   `get_guide` 에 `attention`, 캠페인 답의 머리에 `runs_reported` · `excluded_with_report` · `superseded_without_report`.
-- **꼴이 바뀐 답** — `frequent_findings`(갈래로 모으고 리포트 수로 센다 · 파트 이름을 싣지 않는다), 덱 비교의 `size_mm` · `mass_g`, 덱 요지의 `facts.bulk` · `core_mass_g` · `run.implicit`(음해석이면 `time_step` 은 null),
-  `brief.mass_g` · `brief.bulk`, `modelmeta` 의 `run.endcyc` · `d3plot_lcdt` · `d3plot_npltc` · 접촉의 `shloff`.
+- **꼴이 바뀐 답** — `frequent_findings`(갈래로 모으고 리포트 수로 센다 · 파트 이름을 싣지 않는다), 덱 비교의 `size_mm` · `mass_g`, 덱 요지의 `facts.bulk` · `core_mass_g` · `run.implicit`(음해석이면 `time_step` 은 null · `IMFLAG` 가 0 · 2 · 6 이면 카드가 있어도 양해다) · `run.velocity.mixed`,
+  `brief.mass_g` · `brief.bulk`, `modelmeta` 의 `run.endcyc` · `d3plot_lcdt` · `d3plot_npltc` · `imflag` · `velocity.mixed` · 접촉의 `shloff`.
 - **자동 파이프라인이 더 멈춘다** — 부착이 바뀐 이월 덱(`touches_changed`)은 세션 주인이 콘솔에서 덱을 고를 때까지 기다린다. 부모 세션을 이 판 전에 지운 파생 세션도 그렇다.
 - **DB 가 끊긴 작업** — 워커가 다시 붙고, 그 사이 끝난 작업의 상태를 맞춘다. 끊겨 남은 작업은 닫는다.
 - **콘솔** — 밝은 테마가 기본이다. 세션 · 리포트 · 캠페인의 첫 화면이 결론과 할 일부터 말한다. 작은 그림은 덱이 바뀌면 바로 바뀐다.
