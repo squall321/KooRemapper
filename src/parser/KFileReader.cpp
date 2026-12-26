@@ -219,7 +219,7 @@ Mesh KFileReader::readFileWithIncludes(const std::string& filename, std::string*
     }
     Mesh m;
     try {
-        m = readFile(tmp.string());
+        m = openDeck(tmp.string(), "");   // 인클루드의 줄이 이미 들어 있다
     } catch (...) {
         fs::remove(tmp, ec);
         throw;
@@ -232,18 +232,22 @@ Mesh KFileReader::readFileWithIncludes(const std::string& filename, std::string*
     return m;
 }
 
-Mesh KFileReader::readFile(const std::string& filename) {
+Mesh KFileReader::readFile(const std::string& filename) { return openDeck(filename, filename); }
+
+Mesh KFileReader::openDeck(const std::string& filename, const std::string& includesOf) {
     std::ifstream file(filename, std::ios::binary);
     if (!file.is_open()) {
         errorMessage_ = "Cannot open file: " + filename;
         throw std::runtime_error(errorMessage_);
     }
+    includesOf_ = includesOf;
     return readStream(file, filename);
 }
 
 Mesh KFileReader::readLines(const std::vector<std::string>& lines, const std::string& name) {
     std::stringstream file;
     for (const auto& l : lines) file << l << '\n';
+    includesOf_.clear();
     return readStream(file, name);
 }
 
@@ -1673,6 +1677,7 @@ bool KFileReader::parsePartSection(std::istream& file) {
 void KFileReader::solveVariableMaterials(std::istream& file) {
     std::vector<std::string> mats{"*KEYWORD"}, rest, params;
     std::vector<std::string>* to = nullptr;
+    bool includes = false;
     file.clear();
     file.seekg(0, std::ios::beg);
     for (std::string l; std::getline(file, l);) {
@@ -1680,12 +1685,17 @@ void KFileReader::solveVariableMaterials(std::istream& file) {
         if (isKeywordLine(l)) {
             const std::string kw = extractKeyword(l);
             if (kw == "END") break;
+            includes = includes || kw.rfind("INCLUDE", 0) == 0;
             to = kw.rfind("PARAMETER", 0) == 0 ? &rest : isSupportedMaterial(kw) ? &mats : nullptr;
             if (to == &mats) l = "*" + kw + (keywordFieldWidth(l, deckFw_) >= 20 ? "+" : "-");   // 폭을 키워드 줄에 옮긴다
         }
         if (to) to->push_back(l);
     }
     mergemat::parameterBlocks(rest, deckFw_, params);
+    // 인클루드의 *PARAMETER 도 본다(2026-12-26) — 먼저 끌어온 파일의 정의가 이기므로(Vol_I 36-6) 주 덱의 값만 보고 정하면 틀린 E 다. 갈리면 풀지 않는다
+    if (includes && !includesOf_.empty()) {
+        try { mergemat::includedParameterBlocks(includesOf_, deckFw_, params); } catch (const include_closure::TooLarge&) { return; }
+    }
     if (params.empty()) return;
     const Mesh m = KFileReader().readLines(mergemat::withParameterValues(mats, params), "*MAT");
     for (const auto& [mid, mat] : m.materials) mesh_.materials[mid] = mat;
@@ -2211,7 +2221,7 @@ bool KFileReader::isMaterialKeyword(const std::string& keyword) const {
     return true;
 }
 
-bool KFileReader::isSupportedMaterial(const std::string& keyword) const {
+bool KFileReader::isSupportedMaterial(const std::string& keyword) {
     // List of supported material keywords
     if (keyword.find("MAT_ELASTIC") == 0 || keyword.find("MAT_001") == 0) return true;
     if (keyword.find("MAT_PIECEWISE_LINEAR_PLASTICITY") == 0 || keyword.find("MAT_024") == 0) return true;
@@ -2321,6 +2331,7 @@ bool KFileReader::parseMatMooneyRivlinSection(std::istream& file) {
                 mesh_.addMaterial(mat);
             }
         } else {
+            variableMaterial_ = variableMaterial_ || line.find('&') != std::string::npos;   // LCID 가 `&변수` 면 푼 값으로 다시 본다(0 이면 곡선이 없다)
             const auto it = mesh_.materials.find(mid);
             if (it != mesh_.materials.end() && !mergemat::rubberCurve(line, cardFieldWidth()).empty()) it->second.E = 0;
             return true;   // Card 2 까지가 묶음 한 벌이다

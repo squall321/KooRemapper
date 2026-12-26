@@ -1294,7 +1294,7 @@ int runPrestress(const std::string& refFile, const std::string& defFile,
     
     // 파트의 재질 — 주 덱 · 인클루드(assemble · squeeze 와 같은 읽기). 솔리드가 있는 파트 하나라도 재질이 없거나 값이 깨졌으면 멈춘다(2026-12-23 — 예전엔 인클루드의
     //   재질을 안 읽고 그 파트에 0 응력을 썼다 · [WARN] · rc 0). 정의는 있고 우리가 응력을 세지 않는 종류(고무 · 폼 · NULL · 접착 …)의 파트는 0 으로 두고 [WARN]
-    //   한 줄로 댄다 — 이 명령은 파트를 고를 수 없다. 셀 파트가 하나도 없으면 멈춘다(2026-12-24). 응력은 0 <= nu < 0.5 일 때만 센다(ElementAnalyzer)
+    //   한 줄로 댄다 — 이 명령은 파트를 고를 수 없다. 셀 파트가 하나도 없으면 멈춘다(2026-12-24). 응력은 -1 < nu < 0.5 일 때만 센다(ElementAnalyzer)
     if (const std::string bad = ModelAssembler::givenMaterialRefusal("prestress", E, nu, chainReads ? "`prestress:` 아래" : "--E · --nu"); !bad.empty()) { console.error(bad); return 1; }
     const bool hasCmdLineMaterial = E > 0;
     bool hasKFileMaterial = (refMesh.getMaterialCount() > 0);
@@ -1313,8 +1313,8 @@ int runPrestress(const std::string& refFile, const std::string& defFile,
         if (why.empty() && found.empty())   // 셀 파트가 하나도 없다 — 0 만 든 dynain 을 내지 않는다
             for (const auto& [pid, m] : uncounted) why[pid] = m + "에서 E · nu 를 셀 수 없다";
         if (hasKFileMaterial && !why.empty()) {
-            console.error(ModelAssembler::noMaterialText("prestress", why, chainReads ? "`prestress:` 아래 E · nu(0 보다 크고 0.5 보다 작다)를 주거나"
-                                                                                      : "--E · --nu(0 보다 크고 0.5 보다 작다)를 주거나"));
+            console.error(ModelAssembler::noMaterialText("prestress", why, chainReads ? "`prestress:` 아래 E · nu(E > 0 · -1 < nu < 0.5)를 주거나"
+                                                                                      : "--E · --nu(E > 0 · -1 < nu < 0.5)를 주거나"));
             return 1;
         }
         if (hasKFileMaterial && !uncounted.empty()) {
@@ -1329,6 +1329,12 @@ int runPrestress(const std::string& refFile, const std::string& defFile,
     // Report materials found in K-file (per-part)
     const auto& parts = refMesh.getParts();
     const auto& materials = refMesh.getMaterials();
+    const auto value = [](double v, bool known, const char* format) {   // 못 읽은 값(E 0 · nu NaN — 리더)을 수로 찍지 않는다
+        char b[48];
+        snprintf(b, sizeof(b), format, v);
+        return known ? std::string(b) : std::string("모름(카드에서 값을 정하지 못했다)");
+    };
+    const auto elastic = [&](const MaterialData& m) { return "E=" + value(m.E, m.E != 0, "%.4e") + ", nu=" + value(m.nu, !std::isnan(m.nu), "%.4f"); };
 
     if (!parts.empty()) {
         console.info("Part-Material mapping:");
@@ -1336,11 +1342,7 @@ int runPrestress(const std::string& refFile, const std::string& defFile,
             if (uncounted.count(partId)) continue;   // 위의 한 줄이 댔다
             auto matIt = materials.find(part.materialId);
             if (matIt != materials.end()) {
-                std::ostringstream oss;
-                oss << std::scientific << std::setprecision(4);
-                oss << "  Part " << partId << " -> Material " << part.materialId
-                    << ": E=" << matIt->second.E << ", nu=" << std::fixed << std::setprecision(4) << matIt->second.nu;
-                console.println(oss.str());
+                console.println("  Part " + std::to_string(partId) + " -> Material " + std::to_string(part.materialId) + ": " + elastic(matIt->second));
             } else {
                 console.warning("  Part " + std::to_string(partId) + " -> Material " +
                               std::to_string(part.materialId) + ": NOT FOUND");
@@ -1381,11 +1383,7 @@ int runPrestress(const std::string& refFile, const std::string& defFile,
         // No parts but have materials (unusual case)
         console.info("Found " + std::to_string(refMesh.getMaterialCount()) + " material(s) in K-file:");
         for (const auto& [matId, mat] : materials) {
-            std::ostringstream oss;
-            oss << std::scientific << std::setprecision(4);
-            oss << "  Material " << matId << ": E=" << mat.E
-                << ", nu=" << std::fixed << std::setprecision(4) << mat.nu;
-            console.println(oss.str());
+            console.println("  Material " + std::to_string(matId) + ": " + elastic(mat));
         }
     }
 

@@ -6,11 +6,13 @@
 #include "parser/CardCut.h"
 #include "parser/CarryoverPlan.h"        // integralField · realField
 #include "parser/ElementCardLayout.h"
+#include "parser/IncludeClosure.h"
 #include "parser/MaterialIds.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <fstream>
 #include <sstream>
 
 namespace KooRemapper {
@@ -124,6 +126,7 @@ std::vector<std::string> withParameterValues(const std::vector<std::string>& lin
     d.files = {""};
     d.includedBy = {-1};
     d.fieldWidth = deckFieldWidth(lines);
+    d.scattered = true;   // 차례와 파일을 잃었다 — 이름마다 정의가 모두 같은 값일 때만 풀린다
     d.lines = lines;
     d.lines.insert(d.lines.end(), params.begin(), params.end());   // 쓰는 자리 뒤의 정의도 읽는다
     for (size_t i = 0; i < d.lines.size(); ++i) {
@@ -134,12 +137,10 @@ std::vector<std::string> withParameterValues(const std::vector<std::string>& lin
         b.keyword = deckscan::kwBare(deckscan::keywordToken(d.lines[i]));
         b.begin = i;
         b.end = d.lines.size();
-        for (const char* o : {"_LOCAL", "_MUTABLE", "_DUPLICATION"}) if (i >= lines.size() && cards::has(b.keyword, o)) return lines;
         d.blocks.push_back(b);
     }
     std::vector<solver_export::Mark> marks;
     solver_export::resolveParameters(d, marks);
-    for (const auto& m : marks) if (d.blocks[static_cast<size_t>(m.block)].begin >= lines.size()) return lines;   // 같은 이름의 값이 갈린다
     d.lines.resize(lines.size());
     return d.lines;
 }
@@ -152,6 +153,24 @@ void parameterBlocks(const std::vector<std::string>& lines, int deckFw, std::vec
             const std::string kw = deckscan::kwBare(deckscan::keywordToken(lines[i]));
             if ((on = kw.rfind("*PARAMETER", 0) == 0)) out.push_back(kw + (keywordFieldWidth(lines[i], deckFw) >= 20 ? "+" : "-"));
         } else if (on) out.push_back(lines[i]);
+    }
+}
+
+void includedParameterBlocks(const std::string& mainDeck, int mainFw, std::vector<std::string>& out) {
+    for (const auto& f : include_closure::readPaths(mainDeck).files) {
+        std::ifstream in(f.path, std::ios::binary);
+        std::vector<std::string> keep;   // 키워드 줄과 *PARAMETER 의 카드만 — 큰 메시 파일의 절점 · 요소 줄은 담지 않는다
+        bool on = false;
+        for (std::string l; std::getline(in, l);) {
+            if (!l.empty() && l.back() == '\r') l.pop_back();
+            if (keep.empty() && l.compare(0, 3, "\xEF\xBB\xBF") == 0) l.erase(0, 3);
+            if (deckscan::isKeywordLine(l)) {
+                if (deckscan::kwBare(deckscan::keywordToken(l)) == "*END") break;
+                on = deckscan::keywordToken(l).rfind("*PARAMETER", 0) == 0;
+                keep.push_back(include_closure::signedKeyword(l, f.sign));
+            } else if (on) keep.push_back(l);
+        }
+        parameterBlocks(keep, hasKeywordCard(keep) ? deckFieldWidth(keep) : mainFw, out);
     }
 }
 

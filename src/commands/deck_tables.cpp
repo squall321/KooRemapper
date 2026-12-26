@@ -10,6 +10,7 @@
 //   · 주 덱은 첫 `*END` 앞까지 · 인클루드 닫힘까지 읽는다. 다 못 읽었으면 complete false 와 notes(못 담은 것).
 #include "deck_tables.h"
 
+#include "assembly/MergeMaterial.h"    // parameterBlocks · withParameterValues
 #include "assembly/ModelAssembler.h"
 #include "cli/ConsoleOutput.h"
 #include "contact_helpers.h"
@@ -161,7 +162,13 @@ Table materialTable(const Lines& L, const Mesh& mesh, const std::map<long long, 
             const auto card = deckscan::cardFields(L[s.card1], b.width);
             const std::string ro = card.size() > 1 ? deckscan::trim(card[1]) : "";
             double v = 0;
-            const bool noRo = known && m->second.density == 0 && !ro.empty() && !carryover::realField(ro, v);   // 못 읽은 밀도를 0 으로 적지 않는다(2026-12-26)
+            bool noRo = known && m->second.density == 0 && !ro.empty() && !carryover::realField(ro, v);   // 못 읽은 밀도를 0 으로 적지 않는다(2026-12-26)
+            if (noRo && ro.find('&') != std::string::npos) {   // `&변수` 의 값이 0 이면 읽은 0 이다
+                Lines params;
+                mergemat::parameterBlocks(L, deckFw, params);
+                const auto card1 = deckscan::cardFields(mergemat::withParameterValues({std::string("*MAT") + (b.width >= 20 ? "+" : "-"), L[s.card1]}, params)[1], b.width);
+                noRo = !carryover::realField(card1.size() > 1 ? deckscan::trim(card1[1]) : "", v);
+            }
             Row r;
             r.raw("kind", "\"structural\"").num("mid", s.mid).raw("tmid", "null").raw("pid", "null")
                 .text("keyword", stripTail(kw, "_TITLE")).text("title", s.first < s.card1 ? deckscan::trim(L[s.first]) : "")

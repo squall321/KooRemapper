@@ -39,7 +39,7 @@ using namespace KooRemapper;
 // Helper: common YAML parsing setup
 struct StandaloneYamlBase {
     std::string modelFile, outputFile, configDir;
-    double matE = 0.0, matNu = 0.0;
+    double matE = 0.0, matNu = std::nan("");   // 안 적은 nu 는 NaN — 0 은 적은 값이다
 
     static std::string trim(const std::string& s) {
         size_t a=0, b=s.size();

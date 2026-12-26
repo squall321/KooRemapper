@@ -14,7 +14,14 @@ nu 0 을 냈다. 모두 rc 0 이고 말이 없었다.
   V-1 ★PR `&pr1` — modelmeta 의 값이 수로 적은 덱과 같다. *PARAMETER 가 앞 · 뒤 · 쉼표 · 식 · 인클루드에 있어도, 재질이 인클루드에 있어도, 폭 넷
   V-2 ★다섯 op 의 초기 응력이 수로 적은 덱과 같은 줄이다 · E 까지 변수여도
   V-3 ★값이 없거나 갈리는 변수 — 다섯 op 은 rc 1 · 이름을 말하고 산출이 없다. modelmeta 는 nu 를 빼고 [WARN]. decktables 는 null 과 value_not_read. E 는 그대로 낸다
-  V-4 ★값이 없는 변수로 적은 RO — decktables 의 ro 는 0 이 아니라 null 과 value_not_read. 값이 있으면 modelmeta 의 질량도 난다(예전엔 null)
+  V-4 ★값이 없는 변수로 적은 RO — decktables 의 ro 는 0 이 아니라 null 과 value_not_read. 값이 있으면 modelmeta 의 질량도 난다(예전엔 null). 값이 0 이면 ro 는 0
+  V-5 ★같은 이름을 인클루드가 다른 값으로 정하면(_MUTABLE · _LOCAL 도) 여섯 입구가 rc 1 · neutralaxis 는 그 파트를 빼거나 멈춘다 · modelmeta · decktables · section 은 E 를 내지 않는다. LS-DYNA 의 기본은 먼저 나온
+      정의라(Vol_I 36-6 DFLAG 1) 주 덱의 값으로 세면 틀린다. 값이 어디서나 같거나 인클루드에만 있으면 모두 푼다
+  V-6 ★다른 이름의 중복 · _LOCAL · 깨진 값은 값이 하나인 이름을 막지 않는다 — 주 덱에 있든 인클루드에 있든 수로 적은 덱과 같다
+  L-1 ★027 의 LCID 가 `&변수` 면 그 값으로 가린다 — 0 이면 곡선이 없는 재질 그대로, 9 면 곡선, 값이 없으면 rc 1
+  L-2 ★E · nu 를 싣지 않는 재질(003)의 `&변수` 에는 「모르는 것은 내지 않는다」 를 말하지 않는다
+  N-1 ★단독 prestress 의 콘솔에 nan 이나 지어낸 E 0 이 없다 · section 의 JSON 은 모르는 E 가 null 이고 [WARN] 이 파트를 댄다
+  K-1 ★cclip — PR 만 모르면 카드의 E 로 짓고(판 두께가 수로 적은 덱과 같다) PR 의 기본값을 말한다. E 를 모를 때만 재질 기본값이다
 
 usage: test_material_curve_and_parameter.py <KooRemapper 바이너리>
 """
@@ -186,13 +193,132 @@ def main():
             bad.append((tag, "modelmeta · decktables", m, w, t))
     c.check("V-3 ★값이 없거나 갈리면 여섯 입구가 rc 1 · 이름을 말한다 · 산출 없음 — modelmeta · decktables 는 nu 를 내지 않는다", not bad, bad[:2])
     got = []
-    for ro, head in (("&dens", []), ("&dens", ["*PARAMETER", "R DENS     7.85E-9"]), (0, []), ("", [])):
+    for ro, head in (("&dens", []), ("&dens", ["*PARAMETER", "R DENS     7.85E-9"]), (0, []), ("", []), ("&dens", ["*PARAMETER", "R DENS         0.0"])):
         c.put("v.k", cube(head + ["*MAT_ELASTIC", ("c", 1, ro, "2.1e5", 0.3)] + two))
         table("v.k")
         js = json.load(open(c.path("dt_decktables.json"), encoding="utf-8"))
         meta("v.k")
         got.append([(r["ro"], r["values_reason"]) for r in js.get("materials") or js["tables"]["materials"] if r["mid"] == 1] + [json.load(open(c.path("mm_modelmeta.json"), encoding="utf-8"))["parts"][0]["mass"]])
-    c.check("V-4 ★RO — 값 없는 변수는 null · 값 있는 변수는 그 값과 질량(한 변 1 의 육면체) · 0 과 빈 칸은 0", got == [[(None, "value_not_read"), None], [(7.85e-9, None), 7.85e-9], [(0, None), None], [(0, None), None]], got)
+    c.check("V-4 ★RO — 값 없는 변수는 null · 값 있는 변수는 그 값과 질량(한 변 1 의 육면체) · 0 과 빈 칸과 값이 0 인 변수는 0",
+            got == [[(None, "value_not_read"), None], [(7.85e-9, None), 7.85e-9]] + [[(0, None), None]] * 3, got)
+
+    def section():
+        """(rc, 파트의 E, [WARN] 줄)"""
+        c.put("sec.yaml", "model: s.k\noutput: sec\naxis: z\n")
+        if os.path.exists(c.path("sec_section.json")):
+            os.remove(c.path("sec_section.json"))
+        rc, log = c.run("section", "sec.yaml")
+        js = json.load(open(c.path("sec_section.json"), encoding="utf-8")) if rc == 0 else {"parts": []}
+        return rc, {q["pid"]: q["E"] for q in js["parts"]}, [l for l in log.splitlines() if "[WARN]" in l and "E 를 읽지 못한" in l]
+
+    def axisE():
+        """neutralaxis 표의 파트 1 줄 E"""
+        rc, log = c.run("neutralaxis", "s.k", "--axis", "z")
+        return rc, [float(l.split()[4]) for l in log.splitlines() if l.split()[:1] == ["1"] and len(l.split()) == 6], log
+
+    e1 = mat("&e1", 0.3)
+    P2 = lambda *kv, kw="*PARAMETER": kw + "\n" + "".join("%-10s%10s\n" % x for x in kv)
+    inc = lambda *blocks: c.put("i.k", "*KEYWORD\n" + "".join(blocks) + "*END\n")
+    I, bad = "*INCLUDE\ni.k\n", []
+    for tag, other in (("먼저 7.0E+04", P2(("R E1", "7.0E+04"))), ("_MUTABLE 7.0E+04", P2(("R E1", "7.0E+04"), kw="*PARAMETER_MUTABLE")), ("_LOCAL 7.0E+04", P2(("R E1", "7.0E+04"), kw="*PARAMETER_LOCAL"))):
+        inc(other)
+        for name, r in stresses(base.replace(m1, I + P2(("R E1", "2.1E+05")) + e1)).items():
+            if r[0] != 1 or r[3] or "&e1" not in r[1]:
+                bad.append((tag, name, r[0], r[3], r[2][:2], r[1][-300:]))
+        rc, got, log = axisE()
+        m, w = meta("s.k")
+        s, t = section(), table("s.k")
+        if got or "PID 1: MID 1 의 E 를 못 읽었다" not in log or "E" in m.get(1, {"E": 0}) or len(w) != 1 or s[1].get(1, 0) is not None or len(s[2]) != 1 or t.get(1, (0,))[0] is not None:
+            bad.append((tag, "neutralaxis · modelmeta · section · decktables", rc, got, m, w, s, t.get(1)))
+        c.put("s.k", T.deck({1: ((0, 0, 0), (4, 4, 2), 1.0)}).replace(m1, I + P2(("R E1", "2.1E+05")) + e1))   # 파트가 하나뿐인 덱
+        rc, log = c.run("squeeze", "s.k", "q.yaml", "q")
+        rc2 = axisE()[0]
+        if rc != 1 or rc2 != 1 or "&e1" not in log:
+            bad.append((tag, "파트가 하나", rc, rc2, log[-300:]))
+    c.check("V-5 ★인클루드가 같은 이름을 다른 값으로 정하면 여섯 입구는 rc 1 · 이름을 말한다 · neutralaxis 는 그 파트를 빼거나 멈춘다 · modelmeta · decktables · section 은 E 를 내지 않는다", not bad, bad[:2])
+
+    bad = []
+    whole = (("둘 다 같은 값", (P2(("R E1", "2.1E+05")),), P2(("R E1", "210000.0"))), ("인클루드에만", (P2(("R E1", "2.1E+05")),), ""),
+             ("인클루드의 다른 이름이 갈린다", (P2(("R T", "1.0")), P2(("R T", "2.0"))), P2(("R E1", "2.1E+05"))),
+             ("인클루드의 다른 이름이 _LOCAL", (P2(("R T", "1.0"), kw="*PARAMETER_LOCAL"),), P2(("R E1", "2.1E+05"))),
+             ("주 덱의 다른 이름이 갈린다", ("*TITLE\nx\n",), P2(("R E1", "2.1E+05"), ("R T", "1.0")) + P2(("R T", "2.0"))),
+             ("주 덱의 다른 이름이 _LOCAL", ("*TITLE\nx\n",), P2(("R T", "1.0"), kw="*PARAMETER_LOCAL") + P2(("R E1", "2.1E+05"))),
+             ("주 덱의 다른 이름의 값이 글자", ("*TITLE\nx\n",), P2(("R E1", "2.1E+05"), ("R T", "abc"))))
+    for tag, blocks, head in whole:
+        inc(*blocks)
+        for name, r in stresses(base.replace(m1, I + head + e1)).items():
+            if r[0] != 0 or r[2] != ref[name][2]:
+                bad.append((tag, name, r[0], len(r[2]), r[2][:2], r[1][-200:]))
+        rc, got, log = axisE()
+        m, w = meta("s.k")
+        s, t = section(), table("s.k")
+        if (rc, got) != (0, [2.1e5]) or m.get(1, {}).get("E") != 2.1e5 or w or s[1].get(1) != 2.1e5 or s[2] or t.get(1) != (2.1e5, 0.3, None):
+            bad.append((tag, "neutralaxis · modelmeta · section · decktables", rc, got, m, w, s, t.get(1), log[-200:]))
+    c.check("V-6 ★값이 어디서나 하나면 푼다 — 다른 이름의 중복 · _LOCAL · 깨진 값이 막지 않는다(%d 꼴 · 여섯 입구와 표 넷이 수로 적은 덱과 같다)" % len(whole), not bad, bad[:2])
+
+    print("[L 곡선 번호가 변수]")
+    gumv = lambda lc, head: head + "*MAT_027\n" + T.g(1, 1.1e-9, NU, A, B) + "\n" + T.g(1.0, 1.0, 1.0, lc) + "\n"
+    plain = stresses(base.replace(m1, gumv(0, "")))
+    bad = [("수 0", k, r[0], r[1][-200:]) for k, r in plain.items() if r[0] != 0 or not r[2]]
+    for name, r in stresses(base.replace(m1, gumv("&lc", P2(("I LC", "0"))))).items():
+        if r[0] != 0 or r[2] != plain[name][2]:
+            bad.append(("&lc = 0", name, r[0], r[1][-200:]))
+    m, w = meta("s.k")
+    t = table("s.k")
+    if not near(m.get(1, {}).get("E"), E027) or w or not near(t[1][0], E027) or t[1][2] is not None:
+        bad.append(("&lc = 0", "modelmeta · decktables", m, w, t))
+    for tag, head, says in (("&lc = 9", P2(("I LC", "9")), "LCID 9"), ("값이 없다", "", "&lc")):
+        got = stresses(base.replace(m1, gumv("&lc", head)))
+        got.pop("단독 prestress")
+        bad += [(tag, k, r[0], r[3], r[1][-300:]) for k, r in got.items() if r[0] != 1 or r[3] or says not in r[1]]
+        m, w = meta("s.k")
+        t = table("s.k")
+        if "E" in m.get(1, {"E": 0}) or len(w) != 1 or t[1][0] is not None:
+            bad.append((tag, "modelmeta · decktables", m, w, t))
+    c.check("L-1 ★*MAT_027 의 LCID 가 변수면 그 값으로 가린다(0 · 9 · 값 없음)", not bad, bad[:2])
+    c.put("v.k", cube(["*PARAMETER", "R SY         250.0", "*MAT_PLASTIC_KINEMATIC", ("c", 1, "7.85e-9", "2.1e5", 0.3, "&sy"), ("c", 0, 0, 0)] + two))
+    m, w = meta("v.k")
+    c.check("L-2 ★003 의 항복 응력이 변수라고 E · nu 를 모른다고 말하지 않는다", not w and near(m.get(2, {}).get("E"), 1000.0), (m, w))
+
+    print("[N 모르는 값을 수로 적지 않는다]")
+    c.put("s.k", base.replace(m1, mat(1000.0, "&zz")))
+    c.put("def.k", stretch(open(c.path("s.k")).read()))
+    rc, log = c.run("prestress", "--E", "1000", "--nu", "0.3", "s.k", "def.k", "p.dynain")
+    c.put("s.k", base.replace(m1, gum))
+    c.put("def.k", stretch(open(c.path("s.k")).read()))
+    rc2, log2 = c.run("prestress", "--E", "1000", "--nu", "0.3", "s.k", "def.k", "p.dynain")
+    line = lambda text: [l for l in text.splitlines() if "Material 1:" in l]
+    s = section()
+    c.check("N-1 ★단독 prestress 의 콘솔은 모르는 PR 과 E 를 모른다고 적는다(nan · 0 이 아니라)", rc == rc2 == 0 and "=nan" not in (log + log2).lower() and "E=1.0000e+03" in line(log)[0] and "nu=모름" in line(log)[0]
+            and "E=모름" in line(log2)[0] and "nu=0.4900" in line(log2)[0], (rc, rc2, line(log), line(log2)))
+    c.check("N-1 ★section — 곡선으로 준 고무의 E 는 null 이고 [WARN] 이 PID 1 을 댄다", s[0] == 0 and s[1].get(1, 0) is None and len(s[2]) == 1 and "PID 1)" in s[2][0], s)
+
+    print("[K cclip]")
+    g = Grid()
+    els = [q for i in range(18) for q in rows(i + 1, 2, g.hexa(0.5 * (i % 6), 0.5 * (i // 6), 0, 0.5, 0.5, 0.5))]
+    c.put("cc.yaml", "model: cc.k\noutput: cco\nmode: analytic\nattach: none\nstress_output: embed\ncalibration:\n  point: {deflection: 0.15, force: 1.2}\n  tolerance: 0.05\nclips:\n  - pid: 2\n    overtravel: 0.15\n")
+
+    def clip(e, pr, head=()):
+        """(rc, 새 재질 카드의 E · PR, 판 두께, [WARN] 의 재질 줄)"""
+        c.put("cc.k", deck(["*PART", "CCLIP_ANT_01", ("c", 2, 2, 2), "*SECTION_SOLID", ("c", 2, 1)] + list(head) + ["*MAT_ELASTIC", ("c", 2, "8.36e-9", e, pr), "*ELEMENT_SOLID"] + els, g))
+        rc, log = c.run("cclip", "cc.yaml")
+        L = [l for l in open(c.path("cco.k"), encoding="utf-8", errors="replace").read().splitlines() if l[:1] != "$"]
+        i, k = [next(j for j, l in enumerate(L) if l.startswith(w)) for w in ("*MAT_ELASTIC", "*SECTION_SHELL")]
+        card = L[i + 1 + ("_TITLE" in L[i])]
+        return rc, (float(card[20:30]), float(card[30:40])), float(L[k + 2 + ("_TITLE" in L[k])][:10]), [l for l in log.splitlines() if "[WARN]" in l and ("PR" in l or "BeCu" in l)]
+
+    want, bad = clip("200000.0", 0.3), []
+    if want[:2] != (0, (200000.0, 0.3)) or want[3]:
+        bad.append(("수", want))
+    c.put("i.k", "*KEYWORD\n" + P2(("R PR", "0.25")) + "*END\n")
+    for tag, got, nu, says in (("정의 없음", clip("200000.0", "&pr"), 0.3, "0.3"), ("값이 갈림", clip("200000.0", "&pr", ["*PARAMETER", "R PR           0.3", "R PR           0.4"]), 0.3, "0.3"), ("PR 0.6", clip("200000.0", 0.6), 0.3, "0.6"),
+                               ("인클루드의 정의", clip("200000.0", "&pr", ["*INCLUDE", "i.k"]), 0.25, None), ("음수", clip("200000.0", -0.3), -0.3, None)):
+        if got[:3] != (0, (200000.0, nu), want[2]) or (says is None) != (not got[3]) or (says and (says not in got[3][0] or "BeCu" in got[3][0] or "200000" not in got[3][0])):
+            bad.append((tag, got, want))
+    got = clip("&ee", 0.3)
+    if got[0] != 0 or got[1][0] == 200000.0 or len(got[3]) != 1 or "BeCu" not in got[3][0]:
+        bad.append(("E 를 모른다", got))
+    c.check("K-1 ★PR 만 모르면 카드의 E 200000 으로 짓고 판 두께가 수로 적은 덱과 같다 · 쓴 PR 을 말한다", not bad, bad[:2])
     return c.done()
 
 

@@ -24,13 +24,14 @@ void ArgumentParser::addPositional(const std::string& name, const std::string& h
 
 void ArgumentParser::addOption(const std::string& shortFlag, const std::string& longFlag,
                                const std::string& help, const std::string& defaultValue,
-                               bool hasValue) {
+                               bool hasValue, bool negative) {
     Option opt;
     opt.shortFlag = shortFlag;
     opt.longFlag = longFlag;
     opt.help = help;
     opt.defaultValue = defaultValue;
     opt.hasValue = hasValue;
+    opt.negative = negative;
     opt.isFlag = false;
     opt.value = defaultValue;
     opt.wasSet = false;
@@ -121,7 +122,7 @@ bool ArgumentParser::parse(int argc, char* argv[]) {
             } else if (opt.hasValue) {
                 if (!value.empty()) {
                     opt.value = value;
-                } else if (i + 1 < args.size() && args[i + 1][0] != '-') {
+                } else if (i + 1 < args.size() && (args[i + 1][0] != '-' || (opt.negative && args[i + 1].find_first_of("0123456789") <= 2))) {
                     opt.value = args[++i];
                 } else {
                     errorMessage_ = "Option " + arg + " requires a value";

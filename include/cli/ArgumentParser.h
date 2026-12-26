@@ -28,7 +28,7 @@ public:
      */
     void addOption(const std::string& shortFlag, const std::string& longFlag,
                    const std::string& help, const std::string& defaultValue = "",
-                   bool hasValue = true);
+                   bool hasValue = true, bool negative = false);   // negative — 다음 인자가 `-0.2` 같은 음수여도 값으로 받는다
 
     /**
      * Add a boolean flag (no value)
@@ -101,6 +101,7 @@ private:
         std::string help;
         std::string defaultValue;
         bool hasValue;
+        bool negative = false;
         bool isFlag;
         std::string value;
         bool wasSet;

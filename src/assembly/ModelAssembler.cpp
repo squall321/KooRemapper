@@ -866,9 +866,10 @@ static bool ma_isPyramid(const std::array<int, 8>& n) {
     return n[4] == n[5] && n[5] == n[6] && n[6] == n[7] && std::set<int>(n.begin(), n.begin() + 5).size() == 5;
 }
 
-static std::string ma_flattenHint() {
-    return " — 고쳐 쓰는 op 은 주 덱만 고친다. `flatten_includes: true` 를 주면 인클루드 닫힘을 펼쳐 홀로 서는 한 덱으로 "
-           "고친다. 아니면 그 파일을 model 로 직접 주라";
+// whole — 그 파일이 대상의 요소까지 든 덱일 수 있다. *PART 카드만 든 파일이면 model 로 주라고 하지 않는다
+static std::string ma_flattenHint(bool whole = true) {
+    return std::string(" — 고쳐 쓰는 op 은 주 덱만 고친다. `flatten_includes: true` 를 주면 인클루드 닫힘을 펼쳐 홀로 서는 한 덱으로 고친다") +
+           (whole ? ". 아니면 그 파일을 model 로 직접 주라" : "");
 }
 
 // ★변형 요소 물려주기 규칙(2026-12-04 · 사용자 결정 「변형 요소 물려주기 규칙」) — 물려주는 뜻
@@ -2414,10 +2415,8 @@ bool ModelAssembler::applyReplaceImpl(const ReplaceOperation& op, double E, doub
                 mesh->parts[op.targetPid].materialId = m->second.id;
             }
         }
-        const auto tp = flatMesh.parts.find(op.targetPid);
-        const MaterialData* used = tp == flatMesh.parts.end() ? nullptr : flatMesh.getMaterial(tp->second.materialId);
-        const bool given = E > 0 && nu > 0 && nu < 0.5;
-        if (!(used && used->isValid()) && !given) {
+        const bool given = MaterialData::hooke(E, nu);
+        if (!mats.count(op.targetPid) && !given) {   // 여기서 못 정한 재질을 baseMesh_ 의 값(주 덱의 *PARAMETER 만 보았을 수 있다)으로 대신하지 않는다
             if (const std::string bad = givenMaterialRefusal("replace", E, nu); !bad.empty()) { errorMessage_ = bad; return false; }
             errorMessage_ = noMaterialText("replace", why);
             return false;
@@ -6357,7 +6356,7 @@ bool ModelAssembler::applyRestack(const RestackOperation& op, double E, double n
             for (const auto& f : incl_.files) {
                 if (!has(f.lines, hasKeywordCard(f.lines) ? 0 : fw)) continue;
                 errorMessage_ = "restack: PID " + std::to_string(op.targetPid) + " 의 *PART 카드가 인클루드 「" + f.path + "」 안에 있다 — 새 층으로 나눈 뒤 그 카드를 지울 수 없다" +
-                                ma_flattenHint() + " — 출력 파일을 쓰지 않았습니다";
+                                ma_flattenHint(false) + " — 출력 파일을 쓰지 않았습니다";
                 return false;
             }
     }
@@ -7774,7 +7773,7 @@ bool ModelAssembler::applyWarpage(const WarpageOperation& op, double E, double n
     if (chainRefused("warpage", op.targetPids.empty() ? std::vector<int>{op.targetPid} : op.targetPids, CK_ALL, op.mode == "deform" ? CK_ALL : 0u))
         return false;
     const auto snap = orthoSnapshot();
-    if (!applyWarpageImpl(op, E, nu, configDir)) return false;
+    if (!applyWarpageImpl(op, E, std::isnan(nu) ? 0.0 : nu, configDir)) return false;   // 안 적은 nu 는 0 이다(이 op 의 규칙)
     rotateOrthoSince(snap, "warpage");
     return true;
 }
@@ -16442,7 +16441,7 @@ bool ModelAssembler::applyOffset(const OffsetOperation& op, double E, double nu)
     std::vector<std::vector<std::string>> added;
     const auto ids = getPartNodeIds(op.sourcePid);
     const auto refs = newnoderefs::sourceRefs(refSources(added), deckFieldWidth(rawLines_), std::vector<int>(ids.begin(), ids.end()));
-    if (!applyOffsetImpl(op, E, nu)) return false;
+    if (!applyOffsetImpl(op, E, std::isnan(nu) ? 0.0 : nu)) return false;
     warnNewGeometry("offset", addedNodes_.size() - before, refs);
     return true;
 }
@@ -25652,7 +25651,9 @@ std::map<int, MaterialData> ModelAssembler::partMaterialsIn(const std::vector<st
                         if (name.rfind("*MAT_027", 0) == 0 || name.rfind("*MAT_MOONEY-RIVLIN_RUBBER", 0) == 0)
                             for (size_t r = s.card1 + 1; r <= s.last && cell.empty(); ++r)
                                 if (const std::string c = cardcut::isCommentLine(T[r]) ? std::string() : mergemat::rubberCurve(T[r], b.width); !c.empty())
-                                    cell = "의 물성은 곡선(LCID " + c + ")이 정한다 — A · B 는 쓰이지 않아(Vol_II *MAT_027) E 를 셀 수 없다";
+                                    cell = c.find('&') != std::string::npos
+                                               ? "의 곡선(LCID) 칸이 매개변수(" + c + ")다 — *PARAMETER 에서 값을 하나로 정하지 못해, 곡선이 있어 A · B 가 쓰이지 않는지 모른다"
+                                               : "의 물성은 곡선(LCID " + c + ")이 정한다 — A · B 는 쓰이지 않아(Vol_II *MAT_027) E 를 셀 수 없다";
                     }
             if (const auto v = cur_scanPartVariantIds(T); partKw.empty() && v.count(pid)) partKw = v.at(pid);
             const auto plain = partCardPids(T);
@@ -25679,18 +25680,23 @@ std::map<int, MaterialData> ModelAssembler::partMaterialsOf(const std::string& d
     yamlSkipBOM(f);   // 맨 앞 BOM 은 건너뛴다(리더와 같다) — 안 떼면 `*KEYWORD LONG=Y` 를 못 알아봐 칸 폭이 틀린다
     std::vector<std::string> L;
     bool bulk = false;   // 절점 · 요소 줄은 담지 않는다 — 단독 명령은 큰 덱을 흘려 읽는다
+    bool onMat = false, variable = false;   // *PART · *MAT 에 `&변수` 가 있다
     for (std::string l; std::getline(f, l);) {
         if (!l.empty() && l.back() == '\r') l.pop_back();
         if (deckscan::isKeywordLine(l)) {
             const std::string u = mw_upper(l);
             bulk = u.rfind("*NODE", 0) == 0 || u.rfind("*ELEMENT", 0) == 0;
+            onMat = u.rfind("*PART", 0) == 0 || u.rfind("*MAT", 0) == 0;
         } else if (bulk) continue;
+        variable = variable || (onMat && l.find('&') != std::string::npos);
         L.push_back(l);
     }
     std::map<int, std::string> miss;
     auto out = partMaterialsIn(L, {}, {}, pids, miss, true, uncounted);
     anyMat = !matids::defined(L).empty();
-    if (anyMat && miss.empty()) return out;   // 주 덱에 다 있으면 인클루드를 읽지 않는다
+    // 주 덱에 다 있으면 인클루드를 읽지 않는다. `&변수` 가 있으면 읽는다 — 같은 이름을 인클루드가 다른 값으로 정의하면 assemble 처럼 멈춘다(2026-12-26)
+    if (anyMat && miss.empty() && !variable) return out;
+    if (uncounted) uncounted->clear();
     const auto incl = include_closure::readScan(deckFile, L);
     anyMat = anyMat || !include_closure::unreadText(incl, nullptr).empty();
     for (const auto& i : incl.files) anyMat = anyMat || !matids::defined(i.lines).empty();
@@ -25701,14 +25707,16 @@ std::string ModelAssembler::noMaterialText(const std::string& opName, const std:
     std::string s;
     for (const auto& [pid, w] : why) s += (s.empty() ? "" : " / ") + ("PID " + std::to_string(pid) + ": " + w);
     return opName + ": 초기 응력을 셀 재질을 찾지 못했다 — " + s +
-           ". " + (how.empty() ? "맨 위 `material:` 아래 E · nu(0 보다 크고 0.5 보다 작다)를 주거나" : how) +
+           ". " + (how.empty() ? "맨 위 `material:` 아래 E · nu(E > 0 · -1 < nu < 0.5)를 주거나" : how) +
            " 그 파트의 재질 카드를 E 가 적힌 *MAT_ELASTIC(· 003 · 006 · 017 · 020 · 024 · 027)으로 하십시오 — 출력 파일을 쓰지 않았습니다";
 }
 
 std::string ModelAssembler::givenMaterialRefusal(const std::string& opName, double E, double nu, const std::string& from) {
-    if ((E == 0 && nu == 0) || (E > 0 && nu > 0 && nu < 0.5)) return "";
+    if ((E == 0 && (nu == 0 || std::isnan(nu))) || MaterialData::hooke(E, nu)) return "";
     std::ostringstream s;
-    s << opName << ": " << from << " 의 E " << E << " · nu " << nu << " 로는 초기 응력을 셀 수 없다(E 는 0 보다 크고 nu 는 0 보다 크고 0.5 보다 작다 · 안 적은 값은 0 이다). "
+    s << opName << ": " << from << " 의 E " << E << " · nu ";
+    if (std::isnan(nu)) s << "(안 적음)"; else s << nu;
+    s << " 로는 초기 응력을 셀 수 없다(E 는 0 보다 크고 nu 는 -1 보다 크고 0.5 보다 작다 · 안 적은 E 는 0 이다). "
       << "둘 다 바로 적거나, 덱의 재질로 셀 것이면 둘 다 지우십시오 — 출력 파일을 쓰지 않았습니다";
     return s.str();
 }
@@ -25717,7 +25725,7 @@ void ModelAssembler::dropBadPoisson(std::map<int, MaterialData>& mats, std::map<
     for (auto it = mats.begin(); it != mats.end();) {
         if (it->second.isValid()) { ++it; continue; }
         std::ostringstream s;
-        s << "MID " << it->second.id << " 의 PR " << it->second.nu << " 로는 응력을 셀 수 없다(0 <= nu < 0.5)";
+        s << "MID " << it->second.id << " 의 PR " << it->second.nu << " 로는 응력을 셀 수 없다(-1 < nu < 0.5)";
         why[it->first] = s.str();
         it = mats.erase(it);
     }

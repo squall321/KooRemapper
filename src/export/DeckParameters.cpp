@@ -168,6 +168,8 @@ private:
     }
 };
 
+bool differs(const Value& a, const Value& b) { return a.type != b.type || a.real() != b.real() || (a.type == 'C' && a.text != b.text); }
+
 // 변수 표 — 정의를 덱의 차례로 쌓고, 줄마다 그 자리에서 보이는 값을 준다
 struct Table {
     using Names = std::set<std::string>;
@@ -177,6 +179,7 @@ struct Table {
     Names half;                                                     // 정의 카드에 있으나 정의로 읽지 못한 이름(형 글자가 없거나 틀렸다)
     std::set<std::pair<int, std::string>> isMutable;
     std::map<size_t, std::string> twice;                            // 블록 → 앞에 이미 있어 쓰지 않은 이름
+    Names apart;                                                    // deck.scattered — 값을 정하지 않는 이름(_LOCAL 이거나 정의 하나가 읽히지 않는다)
 
     explicit Table(const Deck& d) : deck(d) {}
 
@@ -198,7 +201,17 @@ struct Table {
         });
         return got;
     }
-    Value find(const std::string& name, size_t line) const { const Def* d = at(name, line); return d ? d->v : Value(); }
+    Value find(const std::string& name, size_t line) const {
+        if (deck.scattered) return sole(deckscan::upper(name));
+        const Def* d = at(name, line);
+        return d ? d->v : Value();
+    }
+    Value sole(const std::string& key) const {                      // 정의가 모두 셈되고 같은 값일 때만 그 값
+        const auto it = defs.find({-1, key});
+        if (it == defs.end() || apart.count(key)) return Value();
+        const Value& v = it->second.front().v;
+        return std::any_of(it->second.begin(), it->second.end(), [&](const Def& d) { return !d.v.type || differs(d.v, v); }) ? Value() : v;
+    }
     Value solve(const std::string& text, size_t line, Names* uses = nullptr) const {
         const Expression::Lookup look = [&](const std::string& n) { if (uses) uses->insert(n); return find(n, line); };
         return Expression(text, look).value();
@@ -263,6 +276,7 @@ std::vector<Raw> rawDefs(const Deck& deck, const Block& b, bool expression, size
 void define(Table& t, int deckFw) {
     struct Late { std::pair<int, std::string> key; size_t at; char type; std::string text; size_t line; };
     std::vector<Late> late;
+    const bool scattered = t.deck.scattered;                 // 식은 모든 정의를 본 뒤(아래 late)에만 푼다 — 뒤에 갈리는 정의가 올 수 있다
     bool accept = false, flagged = false;                    // *PARAMETER_DUPLICATION — 2 · 4 면 새 정의를 받는다(첫 카드만 · 기본은 앞의 것)
     auto solve = [&](char type, const std::string& text, size_t line, Table::Names* uses = nullptr) {
         const Value v = t.solve(text, line, uses);
@@ -296,26 +310,32 @@ void define(Table& t, int deckFw) {
             const std::string name = deckscan::upper(deckscan::trim(r.cell.substr(1)));
             if ((type != 'I' && type != 'R' && type != 'C') || name.empty() || !std::all_of(name.begin(), name.end(), nameChar)) {
                 std::istringstream words(deckscan::upper(r.cell));      // 칸을 넘겨 적은 「R mb  2.5e-6」 이면 이름 칸이 「R mb  2.5e」 다
-                for (std::string x; words >> x;) { t.half.insert(x); t.half.insert(x.substr(1)); }
+                for (std::string x, first; words >> x;) {
+                    t.half.insert(x);
+                    t.half.insert(x.substr(1));
+                    if (first.empty() ? x.size() > 1 : first.size() == 1) t.apart.insert(first.empty() ? x.substr(1) : x);        // 이름은 형 글자 뒤의 첫 글이다
+                    first += x;
+                }
                 continue;
             }
-            const std::pair<int, std::string> key{local ? t.deck.origin[r.line].first : -1, name};
+            const std::pair<int, std::string> key{local && !scattered ? t.deck.origin[r.line].first : -1, name};
+            if (local) t.apart.insert(name);
             bool known = t.defs.count(key) != 0, changeable = t.isMutable.count(key) != 0;
             if (local) t.scopes(r.line, [&](int f) { if (f >= 0 && t.defs.count({f, name})) { known = true; changeable = changeable || t.isMutable.count({f, name}); } return f >= 0; });
             Value v;
             Table::Names uses;
+            const bool formula = expression || r.text.find_first_of("&<") != std::string::npos;
+            const std::string text = expression || r.text.find('<') == std::string::npos ? r.text : r.text.substr(1, r.text.rfind('>') - 1);
             if (type == 'C') { v.type = 'C'; v.text = deckscan::trim(r.text); }
-            else if (expression) v = solve(type, r.text, r.line, &uses);
-            else if (r.text.find_first_of("&<") != std::string::npos) v = solve(type, r.text.find('<') == std::string::npos ? r.text : r.text.substr(1, r.text.rfind('>') - 1), r.line, &uses);
+            else if (formula) { if (!scattered) v = solve(type, text, r.line, &uses); }
             else if (type == 'I' ? !r.text.empty() && carryover::integralField(r.text, v.i) : carryover::realField(r.text, v.r)) { v.type = type; v.text = r.text; }
-            if (known && !changeable && !accept) {
-                const Value old = t.find(name, r.line);
-                if (v.type != old.type || v.real() != old.real() || (v.type == 'C' && v.text != old.text)) t.twice[bi] += (t.twice[bi].empty() ? "" : " · ") + name;
+            if (known && !changeable && !accept && !scattered) {
+                if (differs(v, t.find(name, r.line))) t.twice[bi] += (t.twice[bi].empty() ? "" : " · ") + name;
                 continue;
             }
             if (!known && mut) t.isMutable.insert(key);
             t.defs[key].push_back({r.line, v, uses});
-            if (!v.type && expression) late.push_back({key, t.defs[key].size() - 1, type, r.text, r.line});
+            if (!v.type && (scattered ? formula : expression)) late.push_back({key, t.defs[key].size() - 1, type, text, r.line});
         }
     }
     for (bool again = !late.empty(); again;) {

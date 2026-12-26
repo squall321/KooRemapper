@@ -33,7 +33,9 @@ struct MaterialData {
     MaterialData(int id, double E, double nu, double density = 0, const std::string& name = "")
         : id(id), E(E), nu(nu), density(density), sigy(0), name(name) {}
     
-    bool isValid() const { return E > 0 && nu >= 0 && nu < 0.5; }   // 0 도 값이다 — *MAT_ELASTIC 의 PR 기본값(Vol II 2-146)
+    // 등방 후크 식이 서는 값인가 — 음수 푸아송비(오그제틱)도 값이고 0 은 *MAT_ELASTIC 의 PR 기본값이다(Vol_II 2-146). 모르는 값(NaN)은 아니다
+    static bool hooke(double E, double nu) { return E > 0 && nu > -1 && nu < 0.5; }
+    bool isValid() const { return hooke(E, nu); }
 };
 
 /**
