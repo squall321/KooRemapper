@@ -1,15 +1,303 @@
 {
   "version": "2.0",
-  "lastUpdated": "2026-12-26T02:42:52+00:00",
+  "lastUpdated": "2026-12-26T07:48:17+00:00",
   "activeFeatures": [
-    "drop-twin-1028",
+    "next-binary-1226",
+    "deferred-defects-1226",
     "deferred-defects-1224",
+    "q8-drop-prep",
     "next-binary-1223",
-    "solver-export-1222",
-    "cad-revision-loop-1212"
+    "mcp-figure-png-1102",
+    "dropline-1112",
+    "drop-twin-1028",
+    "cad-revision-loop-1212",
+    "solver-export-1222"
   ],
-  "primaryFeature": "drop-twin-1028",
+  "primaryFeature": "next-binary-1226",
   "features": {
+    "next-binary-1226": {
+      "phase": "do",
+      "phaseNumber": 3,
+      "matchRate": null,
+      "iterationCount": 0,
+      "requirements": [],
+      "documents": {
+        "plan": "docs/01-plan/features/next-binary-1226.plan.md",
+        "checklist": "docs/01-plan/features/next-binary-1226.checklist.md",
+        "notes": "docs/01-plan/features/next-binary-1226.context-notes.md"
+      },
+      "progress": {
+        "done": 24,
+        "left": 1
+      },
+      "timestamps": {
+        "started": "2026-12-26T03:07:52+00:00",
+        "lastUpdated": "2026-12-26T07:48:14+00:00"
+      }
+    },
+    "deferred-defects-1226": {
+      "phase": "plan",
+      "phaseNumber": 1,
+      "matchRate": null,
+      "iterationCount": 0,
+      "requirements": [],
+      "documents": {
+        "plan": "docs/01-plan/features/deferred-defects-1226.plan.md"
+      },
+      "progress": {
+        "done": 0,
+        "left": 38
+      },
+      "timestamps": {
+        "started": "2026-12-26T07:04:49+00:00",
+        "lastUpdated": "2026-12-26T07:48:14+00:00"
+      }
+    },
+    "console-insight-1226": {
+      "phase": "completed",
+      "phaseNumber": 6,
+      "matchRate": null,
+      "iterationCount": 0,
+      "requirements": [],
+      "documents": {
+        "plan": "docs/01-plan/features/console-insight-1226.plan.md",
+        "checklist": "docs/01-plan/features/console-insight-1226.checklist.md",
+        "notes": "docs/01-plan/features/console-insight-1226.context-notes.md"
+      },
+      "progress": {
+        "done": 41,
+        "left": 0
+      },
+      "timestamps": {
+        "started": "2026-12-26T00:18:33+00:00",
+        "lastUpdated": "2026-12-26T07:04:49+00:00",
+        "completed": "2026-12-26T07:04:49+00:00"
+      }
+    },
+    "deferred-defects-1224": {
+      "phase": "do",
+      "phaseNumber": 3,
+      "matchRate": 91.0,
+      "iterationCount": 0,
+      "requirements": [],
+      "documents": {
+        "plan": "docs/01-plan/features/deferred-defects-1224.plan.md",
+        "analysis": "docs/03-analysis/deferred-defects-1224.analysis.md"
+      },
+      "progress": {
+        "done": 99,
+        "left": 9
+      },
+      "timestamps": {
+        "started": "2026-12-24T00:29:31+00:00",
+        "lastUpdated": "2026-12-26T03:17:59+00:00"
+      }
+    },
+    "recipes-1026": {
+      "phase": "completed",
+      "phaseNumber": 6,
+      "matchRate": null,
+      "iterationCount": 0,
+      "requirements": [],
+      "documents": {
+        "plan": "docs/01-plan/features/recipes-1026.plan.md",
+        "checklist": "docs/01-plan/features/recipes-1026.checklist.md",
+        "notes": "docs/01-plan/features/recipes-1026.context-notes.md"
+      },
+      "progress": {
+        "done": 23,
+        "left": 0
+      },
+      "timestamps": {
+        "started": "2026-10-26T21:33:40+00:00",
+        "lastUpdated": "2026-12-26T02:43:09+00:00",
+        "completed": "2026-12-26T02:43:09+00:00"
+      }
+    },
+    "q8-drop-prep": {
+      "phase": "do",
+      "phaseNumber": 3,
+      "matchRate": null,
+      "iterationCount": 0,
+      "requirements": [],
+      "documents": {
+        "plan": "docs/01-plan/features/q8-drop-prep.plan.md",
+        "checklist": "docs/01-plan/features/q8-drop-prep.checklist.md",
+        "notes": "docs/01-plan/features/q8-drop-prep.context-notes.md",
+        "report": "docs/04-report/q8-drop-prep.report.md"
+      },
+      "progress": {
+        "done": 54,
+        "left": 1
+      },
+      "timestamps": {
+        "started": "2026-10-10T16:13:46+00:00",
+        "lastUpdated": "2026-12-26T02:43:09+00:00"
+      }
+    },
+    "next-binary-1223": {
+      "phase": "do",
+      "phaseNumber": 3,
+      "matchRate": null,
+      "iterationCount": 0,
+      "requirements": [],
+      "documents": {
+        "plan": "docs/01-plan/features/next-binary-1223.plan.md",
+        "checklist": "docs/01-plan/features/next-binary-1223.checklist.md",
+        "notes": "docs/01-plan/features/next-binary-1223.context-notes.md"
+      },
+      "progress": {
+        "done": 47,
+        "left": 1
+      },
+      "timestamps": {
+        "started": "2026-12-22T23:27:11+00:00",
+        "lastUpdated": "2026-12-26T02:43:09+00:00"
+      }
+    },
+    "mcp-figure-png-1102": {
+      "phase": "do",
+      "phaseNumber": 3,
+      "matchRate": null,
+      "iterationCount": 0,
+      "requirements": [],
+      "documents": {
+        "plan": "docs/01-plan/features/mcp-figure-png-1102.plan.md",
+        "checklist": "docs/01-plan/features/mcp-figure-png-1102.checklist.md",
+        "notes": "docs/01-plan/features/mcp-figure-png-1102.context-notes.md"
+      },
+      "progress": {
+        "done": 16,
+        "left": 1
+      },
+      "timestamps": {
+        "started": "2026-11-02T21:29:11+00:00",
+        "lastUpdated": "2026-12-26T02:43:09+00:00"
+      }
+    },
+    "finish-all-1203": {
+      "phase": "completed",
+      "phaseNumber": 6,
+      "matchRate": null,
+      "iterationCount": 0,
+      "requirements": [],
+      "documents": {
+        "plan": "docs/01-plan/features/finish-all-1203.plan.md",
+        "checklist": "docs/01-plan/features/finish-all-1203.checklist.md",
+        "notes": "docs/01-plan/features/finish-all-1203.context-notes.md"
+      },
+      "progress": {
+        "done": 5,
+        "left": 0
+      },
+      "timestamps": {
+        "started": "2026-12-03T05:48:53+00:00",
+        "lastUpdated": "2026-12-26T02:43:09+00:00",
+        "completed": "2026-12-26T02:43:09+00:00"
+      }
+    },
+    "dropline-1112": {
+      "phase": "do",
+      "phaseNumber": 3,
+      "matchRate": null,
+      "iterationCount": 0,
+      "requirements": [],
+      "documents": {
+        "plan": "docs/01-plan/features/dropline-1112.plan.md",
+        "checklist": "docs/01-plan/features/dropline-1112.checklist.md",
+        "notes": "docs/01-plan/features/dropline-1112.context-notes.md"
+      },
+      "progress": {
+        "done": 17,
+        "left": 1
+      },
+      "timestamps": {
+        "started": "2026-11-12T11:22:13+00:00",
+        "lastUpdated": "2026-12-26T02:43:09+00:00"
+      }
+    },
+    "drop-twin-1028": {
+      "phase": "do",
+      "phaseNumber": 3,
+      "matchRate": null,
+      "iterationCount": 0,
+      "requirements": [],
+      "documents": {
+        "plan": "docs/01-plan/features/drop-twin-1028.plan.md",
+        "checklist": "docs/01-plan/features/drop-twin-1028.checklist.md",
+        "notes": "docs/01-plan/features/drop-twin-1028.context-notes.md"
+      },
+      "progress": {
+        "done": 37,
+        "left": 19
+      },
+      "timestamps": {
+        "started": "2026-10-28T14:59:03+00:00",
+        "lastUpdated": "2026-12-26T02:43:09+00:00"
+      }
+    },
+    "console-ux-1203": {
+      "phase": "completed",
+      "phaseNumber": 6,
+      "matchRate": null,
+      "iterationCount": 0,
+      "requirements": [],
+      "documents": {
+        "plan": "docs/01-plan/features/console-ux-1203.plan.md",
+        "checklist": "docs/01-plan/features/console-ux-1203.checklist.md",
+        "notes": "docs/01-plan/features/console-ux-1203.context-notes.md"
+      },
+      "progress": {
+        "done": 18,
+        "left": 0
+      },
+      "timestamps": {
+        "started": "2026-12-03T21:26:50+00:00",
+        "lastUpdated": "2026-12-26T02:43:09+00:00",
+        "completed": "2026-12-26T02:43:09+00:00"
+      }
+    },
+    "cad-revision-loop-1212": {
+      "phase": "do",
+      "phaseNumber": 3,
+      "matchRate": null,
+      "iterationCount": 0,
+      "requirements": [],
+      "documents": {
+        "plan": "docs/01-plan/features/cad-revision-loop-1212.plan.md",
+        "checklist": "docs/01-plan/features/cad-revision-loop-1212.checklist.md",
+        "notes": "docs/01-plan/features/cad-revision-loop-1212.context-notes.md"
+      },
+      "progress": {
+        "done": 34,
+        "left": 3
+      },
+      "timestamps": {
+        "started": "2026-12-19T07:52:06+00:00",
+        "lastUpdated": "2026-12-26T02:43:09+00:00"
+      }
+    },
+    "auto-pipeline-1127": {
+      "phase": "completed",
+      "phaseNumber": 6,
+      "matchRate": null,
+      "iterationCount": 0,
+      "requirements": [],
+      "documents": {
+        "plan": "docs/01-plan/features/auto-pipeline-1127.plan.md",
+        "checklist": "docs/01-plan/features/auto-pipeline-1127.checklist.md",
+        "notes": "docs/01-plan/features/auto-pipeline-1127.context-notes.md"
+      },
+      "progress": {
+        "done": 5,
+        "left": 0
+      },
+      "timestamps": {
+        "started": "2026-11-27T06:51:28+00:00",
+        "lastUpdated": "2026-12-26T02:43:09+00:00",
+        "completed": "2026-12-26T02:43:09+00:00"
+      }
+    },
     "codex-carryover-1226": {
       "phase": "completed",
       "phaseNumber": 6,
@@ -50,26 +338,6 @@
         "completed": "2026-12-26T02:23:32+00:00"
       }
     },
-    "drop-twin-1028": {
-      "phase": "do",
-      "phaseNumber": 3,
-      "matchRate": null,
-      "iterationCount": 0,
-      "requirements": [],
-      "documents": {
-        "plan": "docs/01-plan/features/drop-twin-1028.plan.md",
-        "checklist": "docs/01-plan/features/drop-twin-1028.checklist.md",
-        "notes": "docs/01-plan/features/drop-twin-1028.context-notes.md"
-      },
-      "progress": {
-        "done": 37,
-        "left": 19
-      },
-      "timestamps": {
-        "started": "2026-10-28T14:59:03+00:00",
-        "lastUpdated": "2026-12-26T02:23:32+00:00"
-      }
-    },
     "df-campaign-analysis-1122": {
       "phase": "completed",
       "phaseNumber": 6,
@@ -87,27 +355,6 @@
       },
       "timestamps": {
         "started": "2026-11-22T09:01:29+00:00",
-        "lastUpdated": "2026-12-26T02:23:32+00:00",
-        "completed": "2026-12-26T02:23:32+00:00"
-      }
-    },
-    "console-insight-1226": {
-      "phase": "completed",
-      "phaseNumber": 6,
-      "matchRate": null,
-      "iterationCount": 0,
-      "requirements": [],
-      "documents": {
-        "plan": "docs/01-plan/features/console-insight-1226.plan.md",
-        "checklist": "docs/01-plan/features/console-insight-1226.checklist.md",
-        "notes": "docs/01-plan/features/console-insight-1226.context-notes.md"
-      },
-      "progress": {
-        "done": 17,
-        "left": 0
-      },
-      "timestamps": {
-        "started": "2026-12-26T00:18:33+00:00",
         "lastUpdated": "2026-12-26T02:23:32+00:00",
         "completed": "2026-12-26T02:23:32+00:00"
       }
@@ -131,24 +378,6 @@
         "started": "2026-12-24T22:21:14+00:00",
         "lastUpdated": "2026-12-26T00:04:03+00:00",
         "completed": "2026-12-26T00:04:03+00:00"
-      }
-    },
-    "deferred-defects-1224": {
-      "phase": "do",
-      "phaseNumber": 3,
-      "matchRate": null,
-      "iterationCount": 0,
-      "requirements": [],
-      "documents": {
-        "plan": "docs/01-plan/features/deferred-defects-1224.plan.md"
-      },
-      "progress": {
-        "done": 10,
-        "left": 98
-      },
-      "timestamps": {
-        "started": "2026-12-24T00:29:31+00:00",
-        "lastUpdated": "2026-12-25T05:28:31+00:00"
       }
     },
     "place-fragment-1224": {
@@ -235,26 +464,6 @@
         "completed": "2026-12-24T20:50:45+00:00"
       }
     },
-    "next-binary-1223": {
-      "phase": "do",
-      "phaseNumber": 3,
-      "matchRate": null,
-      "iterationCount": 0,
-      "requirements": [],
-      "documents": {
-        "plan": "docs/01-plan/features/next-binary-1223.plan.md",
-        "checklist": "docs/01-plan/features/next-binary-1223.checklist.md",
-        "notes": "docs/01-plan/features/next-binary-1223.context-notes.md"
-      },
-      "progress": {
-        "done": 47,
-        "left": 1
-      },
-      "timestamps": {
-        "started": "2026-12-22T23:27:11+00:00",
-        "lastUpdated": "2026-12-24T19:08:59+00:00"
-      }
-    },
     "solver-export-1222": {
       "phase": "do",
       "phaseNumber": 3,
@@ -273,47 +482,6 @@
       "timestamps": {
         "started": "2026-12-22T04:31:57+00:00",
         "lastUpdated": "2026-12-24T07:45:40+00:00"
-      }
-    },
-    "auto-pipeline-1127": {
-      "phase": "completed",
-      "phaseNumber": 6,
-      "matchRate": null,
-      "iterationCount": 0,
-      "requirements": [],
-      "documents": {
-        "plan": "docs/01-plan/features/auto-pipeline-1127.plan.md",
-        "checklist": "docs/01-plan/features/auto-pipeline-1127.checklist.md",
-        "notes": "docs/01-plan/features/auto-pipeline-1127.context-notes.md"
-      },
-      "progress": {
-        "done": 5,
-        "left": 0
-      },
-      "timestamps": {
-        "started": "2026-11-27T06:51:28+00:00",
-        "lastUpdated": "2026-12-23T23:03:46+00:00",
-        "completed": "2026-12-23T23:03:46+00:00"
-      }
-    },
-    "cad-revision-loop-1212": {
-      "phase": "do",
-      "phaseNumber": 3,
-      "matchRate": null,
-      "iterationCount": 0,
-      "requirements": [],
-      "documents": {
-        "plan": "docs/01-plan/features/cad-revision-loop-1212.plan.md",
-        "checklist": "docs/01-plan/features/cad-revision-loop-1212.checklist.md",
-        "notes": "docs/01-plan/features/cad-revision-loop-1212.context-notes.md"
-      },
-      "progress": {
-        "done": 34,
-        "left": 3
-      },
-      "timestamps": {
-        "started": "2026-12-19T07:52:06+00:00",
-        "lastUpdated": "2026-12-23T21:31:07+00:00"
       }
     },
     "confine-1222": {
@@ -356,48 +524,6 @@
         "started": "2026-12-19T07:52:06+00:00",
         "lastUpdated": "2026-12-22T23:36:50+00:00",
         "completed": "2026-12-22T23:36:50+00:00"
-      }
-    },
-    "finish-all-1203": {
-      "phase": "completed",
-      "phaseNumber": 6,
-      "matchRate": null,
-      "iterationCount": 0,
-      "requirements": [],
-      "documents": {
-        "plan": "docs/01-plan/features/finish-all-1203.plan.md",
-        "checklist": "docs/01-plan/features/finish-all-1203.checklist.md",
-        "notes": "docs/01-plan/features/finish-all-1203.context-notes.md"
-      },
-      "progress": {
-        "done": 5,
-        "left": 0
-      },
-      "timestamps": {
-        "started": "2026-12-03T05:48:53+00:00",
-        "lastUpdated": "2026-12-14T10:33:26+00:00",
-        "completed": "2026-12-14T10:33:26+00:00"
-      }
-    },
-    "console-ux-1203": {
-      "phase": "completed",
-      "phaseNumber": 6,
-      "matchRate": null,
-      "iterationCount": 0,
-      "requirements": [],
-      "documents": {
-        "plan": "docs/01-plan/features/console-ux-1203.plan.md",
-        "checklist": "docs/01-plan/features/console-ux-1203.checklist.md",
-        "notes": "docs/01-plan/features/console-ux-1203.context-notes.md"
-      },
-      "progress": {
-        "done": 18,
-        "left": 0
-      },
-      "timestamps": {
-        "started": "2026-12-03T21:26:50+00:00",
-        "lastUpdated": "2026-12-14T10:31:55+00:00",
-        "completed": "2026-12-14T10:31:55+00:00"
       }
     },
     "stepforge-carryover-apply": {
@@ -641,26 +767,6 @@
         "completed": "2026-11-23T09:48:01+00:00"
       }
     },
-    "dropline-1112": {
-      "phase": "do",
-      "phaseNumber": 3,
-      "matchRate": null,
-      "iterationCount": 0,
-      "requirements": [],
-      "documents": {
-        "plan": "docs/01-plan/features/dropline-1112.plan.md",
-        "checklist": "docs/01-plan/features/dropline-1112.checklist.md",
-        "notes": "docs/01-plan/features/dropline-1112.context-notes.md"
-      },
-      "progress": {
-        "done": 17,
-        "left": 1
-      },
-      "timestamps": {
-        "started": "2026-11-12T11:22:13+00:00",
-        "lastUpdated": "2026-11-22T13:56:11+00:00"
-      }
-    },
     "seatbelt-aux-walkers-1107": {
       "phase": "completed",
       "phaseNumber": 6,
@@ -886,26 +992,6 @@
         "lastUpdated": "2026-11-03T23:40:30+00:00"
       }
     },
-    "mcp-figure-png-1102": {
-      "phase": "do",
-      "phaseNumber": 3,
-      "matchRate": null,
-      "iterationCount": 0,
-      "requirements": [],
-      "documents": {
-        "plan": "docs/01-plan/features/mcp-figure-png-1102.plan.md",
-        "checklist": "docs/01-plan/features/mcp-figure-png-1102.checklist.md",
-        "notes": "docs/01-plan/features/mcp-figure-png-1102.context-notes.md"
-      },
-      "progress": {
-        "done": 16,
-        "left": 1
-      },
-      "timestamps": {
-        "started": "2026-11-02T21:29:11+00:00",
-        "lastUpdated": "2026-11-02T21:32:37+00:00"
-      }
-    },
     "deform-viewer-1030": {
       "phase": "completed",
       "phaseNumber": 6,
@@ -1000,27 +1086,6 @@
         "started": "2026-10-27T21:11:33+00:00",
         "lastUpdated": "2026-10-27T23:40:24+00:00",
         "completed": "2026-10-27T23:40:24+00:00"
-      }
-    },
-    "recipes-1026": {
-      "phase": "completed",
-      "phaseNumber": 6,
-      "matchRate": null,
-      "iterationCount": 0,
-      "requirements": [],
-      "documents": {
-        "plan": "docs/01-plan/features/recipes-1026.plan.md",
-        "checklist": "docs/01-plan/features/recipes-1026.checklist.md",
-        "notes": "docs/01-plan/features/recipes-1026.context-notes.md"
-      },
-      "progress": {
-        "done": 23,
-        "left": 0
-      },
-      "timestamps": {
-        "started": "2026-10-26T21:33:40+00:00",
-        "lastUpdated": "2026-10-27T13:15:51+00:00",
-        "completed": "2026-10-27T13:15:51+00:00"
       }
     },
     "next-1024": {
@@ -1294,27 +1359,6 @@
         "lastUpdated": "2026-10-15T03:32:01+00:00"
       }
     },
-    "q8-drop-prep": {
-      "phase": "do",
-      "phaseNumber": 3,
-      "matchRate": null,
-      "iterationCount": 0,
-      "requirements": [],
-      "documents": {
-        "plan": "docs/01-plan/features/q8-drop-prep.plan.md",
-        "checklist": "docs/01-plan/features/q8-drop-prep.checklist.md",
-        "notes": "docs/01-plan/features/q8-drop-prep.context-notes.md",
-        "report": "docs/04-report/q8-drop-prep.report.md"
-      },
-      "progress": {
-        "done": 54,
-        "left": 1
-      },
-      "timestamps": {
-        "started": "2026-10-10T16:13:46+00:00",
-        "lastUpdated": "2026-10-13T06:48:02+00:00"
-      }
-    },
     "report-blocks": {
       "phase": "completed",
       "phaseNumber": 6,
@@ -1367,10 +1411,10 @@
   },
   "history": [
     {
-      "timestamp": "2026-12-26T02:42:52+00:00",
+      "timestamp": "2026-12-26T07:48:17+00:00",
       "action": "synced",
       "from": "docs/01-plan/features",
-      "features": 66
+      "features": 68
     }
   ]
 }
