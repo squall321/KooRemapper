@@ -4,6 +4,7 @@
 // LS-DYNA R16.1.1 실행 둘(묶음 여덟, 솔리드)의 묶인 절점과 하나도 어긋나지 않았다. 셸 두께가 드는 묶음은 견주지 않았다. 줄 번호는 Vol_I(R16)의 것이다
 #include "export/ExportLoads.h"
 
+#include "assembly/CarryoverRebind.h"   // FaceTree — 면 묶음 사이 가장 가까운 거리
 #include "commands/contact_helpers.h"   // ct_parseContacts — 접촉 카드 자리의 정본
 #include "core/Element.h"               // topo::faceKey
 
@@ -235,76 +236,99 @@ struct Contacts {
         return e.family == Family::Shell ? meanThickness(m, i, even) : area > 0 ? solidVolume(m, e) / area : 0;
     }
 
-    void tie(const Form& f, int block, const Row& one, const Row& two, const Row& three, std::string& bad) {
-        const Side a = side(one, 0, f, block, bad), b = side(one, 1, f, block, bad);
-        if (bad.empty() && (a.whole || b.whole)) bad = "모형 전체를 한쪽으로 하는 묶음은 옮기지 않는다";
-        if (!bad.empty()) return;
-        std::set<int> asked(a.nodes.begin(), a.nodes.end());
-        for (const Facet& q : a.faces) nodesOn(q, asked);
-        LoadPlan::Tie out;
+    // 묶임의 자(73299 ~ 73325) — 쓸 주 면과 그 둘레의 격자, 묶일 절점. 묶음을 짓는 tie 와 재기만 하는 apart 가 함께 쓴다
+    struct Ruler {
+        std::set<int> asked, master;                         // 묶일 쪽의 절점 · 주 면의 절점
         std::vector<Facet> faces;
-        std::vector<Plate> plates;
-        std::set<int> master;
-        const double sa = three(2), sb = three(3), fa = three(4) == 0 ? 1 : three(4), fb = three(5) == 0 ? 1 : three(5);
-        size_t stiff = 0, solids = 0;
+        std::vector<Plate> plates;                           // faces 와 같은 차례
+        size_t stiff = 0, solids = 0;                        // 강체라 뺀 주 면 · 솔리드의 주 면
+        double sa = 0, sb = 0, fa = 1;                       // 카드 3 의 SAST · SBST · SFSAT
+        double mean = 0, top = 0;                            // 주 면 상자의 평균 · 가장 큰 크기
+        Grid grid;
+        double reach(const Plate& p, double tn) const { return sa < 0 || sb < 0 ? 0.6 * (std::fabs(sa) + std::fabs(sb)) : std::max(0.6 * (tn + p.thick), 0.05 * p.diagonal); }
+    };
+    double nodeThick(const Ruler& r, int n) const { if (r.sa > 0) return r.sa; const auto s = shellAt.find(n); return s == shellAt.end() ? 0 : r.fa * s->second; }
+
+    Ruler ruler(const Form& f, const Side& a, const Side& b, const Row& three) {
+        Ruler r;
+        r.asked.insert(a.nodes.begin(), a.nodes.end());
+        for (const Facet& q : a.faces) nodesOn(q, r.asked);
+        r.sa = three(2);
+        r.sb = three(3);
+        r.fa = three(4) == 0 ? 1 : three(4);
+        const double fb = three(5) == 0 ? 1 : three(5);
         for (Facet q : b.faces) {
             Plate p;
             if (q.face < 0) q.face = 0;
             p.n = facetRing(m, q, p.ring);
-            if (!f.penalty && std::all_of(p.ring.begin(), p.ring.end(), [&](int n) { return rigidOf.count(n) > 0; })) { ++stiff; continue; }
+            if (!f.penalty && std::all_of(p.ring.begin(), p.ring.end(), [&](int n) { return rigidOf.count(n) > 0; })) { ++r.stiff; continue; }
             for (const int n : p.ring) p.x.push_back(at(*m.node(n)));
             p.c = centre(p.ring);
             const Vec3 u = minus(p.x[2], p.x[0]), v = minus(p.x.back(), p.x[1]);
             p.diagonal = p.x.size() > 3 ? std::min(norm(u), norm(v)) : std::min({norm(u), norm(v), norm(minus(p.x[1], p.x[0]))});
-            p.thick = sb > 0 ? sb : fb * thicknessOf(q.elem, 0.5 * norm(cross(u, v)));
-            solids += m.elems[q.elem].family != Family::Shell;
-            nodesOn(q, master);
-            plates.push_back(std::move(p));
-            faces.push_back(q);
+            p.thick = r.sb > 0 ? r.sb : fb * thicknessOf(q.elem, 0.5 * norm(cross(u, v)));
+            r.solids += m.elems[q.elem].family != Family::Shell;
+            nodesOn(q, r.master);
+            r.plates.push_back(std::move(p));
+            r.faces.push_back(q);
         }
-        if (stiff) d.lost(block, "주 면이 강체 파트다 — 이 꼴은 구속식이라 강체에 묶이지 않는다(73415). LS-DYNA 에서도 묶이지 않는 면이라 묶지 않았다", stiff);
-        if (plates.empty()) return;
-        auto nodeThick = [&](int n) { if (sa > 0) return sa; const auto s = shellAt.find(n); return s == shellAt.end() ? 0 : fa * s->second; };
-        auto reach = [&](const Plate& p, double tn) { return sa < 0 || sb < 0 ? 0.6 * (std::fabs(sa) + std::fabs(sb)) : std::max(0.6 * (tn + p.thick), 0.05 * p.diagonal); };
         double most = 0;
-        for (const int n : asked) most = std::max(most, nodeThick(n));
+        for (const int n : r.asked) most = std::max(most, nodeThick(r, n));
         std::vector<std::pair<Vec3, Vec3>> bounds;
-        double mean = 0, top = 0;
-        for (const Plate& p : plates) {
-            const double r = reach(p, most) + 1e-6 * p.diagonal;
+        for (const Plate& p : r.plates) {
+            const double pad = r.reach(p, most) + 1e-6 * p.diagonal;
             Vec3 lo = p.x[0], hi = p.x[0];
             for (const Vec3& x : p.x) for (size_t k = 0; k < 3; ++k) { lo[k] = std::min(lo[k], x[k]); hi[k] = std::max(hi[k], x[k]); }
             double span = 0;
-            for (size_t k = 0; k < 3; ++k) { lo[k] -= r; hi[k] += r; span = std::max(span, hi[k] - lo[k]); }
+            for (size_t k = 0; k < 3; ++k) { lo[k] -= pad; hi[k] += pad; span = std::max(span, hi[k] - lo[k]); }
             bounds.push_back({lo, hi});
-            mean += span / static_cast<double>(plates.size());
-            top = std::max(top, span);
+            r.mean += span / static_cast<double>(r.plates.size());
+            r.top = std::max(r.top, span);
         }
-        Grid grid;
-        grid.h = std::max(mean, top / 32);
-        if (!(grid.h > 0)) grid.h = 1;
-        for (uint32_t i = 0; i < plates.size(); ++i) grid.add(i, bounds[i].first, bounds[i].second);
+        r.grid.h = std::max(r.mean, r.top / 32);
+        if (!(r.grid.h > 0)) r.grid.h = 1;
+        for (uint32_t i = 0; i < r.plates.size(); ++i) r.grid.add(i, bounds[i].first, bounds[i].second);
+        return r;
+    }
+
+    // 절점을 주 면에 내린 거리 — 내린 자리가 면 안인 것 가운데 가장 가까운 것. 묶임 거리 안이 아니면 음수
+    double drop(const Ruler& r, int n) const {
+        const Vec3 x = at(*m.node(n));
+        double best = std::numeric_limits<double>::infinity();
+        bool in = false;
+        for (const uint32_t i : r.grid.around(x)) {
+            const Plate& p = r.plates[i];
+            const double h = dot(minus(x, p.c), p.n);
+            if (std::fabs(h) >= best) continue;
+            bool inside = true;
+            for (size_t k = 0; k < p.x.size() && inside; ++k) {
+                const Vec3 edge = minus(p.x[(k + 1) % p.x.size()], p.x[k]), inward = cross(p.n, edge);
+                inside = dot(minus(x, p.x[k]), inward) >= -1e-6 * p.diagonal * norm(inward);
+            }
+            if (!inside) continue;
+            best = std::fabs(h);
+            in = best <= r.reach(p, nodeThick(r, n));
+        }
+        return in ? best : -1;
+    }
+
+    void tie(const Form& f, int block, const Row& one, const Row& two, const Row& three, std::string& bad) {
+        const Side a = side(one, 0, f, block, bad), b = side(one, 1, f, block, bad);
+        if (bad.empty() && (a.whole || b.whole)) bad = "모형 전체를 한쪽으로 하는 묶음은 옮기지 않는다";
+        if (!bad.empty()) return;
+        LoadPlan::Tie out;
+        Ruler q0 = ruler(f, a, b, three);
+        if (q0.stiff) d.lost(block, "주 면이 강체 파트다 — 이 꼴은 구속식이라 강체에 묶이지 않는다(73415). LS-DYNA 에서도 묶이지 않는 면이라 묶지 않았다", q0.stiff);
+        if (q0.plates.empty()) return;
+        const std::set<int>& asked = q0.asked;
+        std::vector<Facet>& faces = q0.faces;
+        const size_t solids = q0.solids;
         const int body = bodyOf(faces);
         size_t far = 0;
         for (const int n : asked) {
-            if (master.count(n)) { d.say(block, Cls::Exact, "주 면과 이미 나눠 쓰는 절점은 묶을 것이 없다"); continue; }
-            const Vec3 x = at(*m.node(n));
-            double best = std::numeric_limits<double>::infinity();
-            bool in = false;
-            for (const uint32_t i : grid.around(x)) {
-                const Plate& p = plates[i];
-                const double h = dot(minus(x, p.c), p.n);
-                if (std::fabs(h) >= best) continue;
-                bool inside = true;
-                for (size_t k = 0; k < p.x.size() && inside; ++k) {
-                    const Vec3 edge = minus(p.x[(k + 1) % p.x.size()], p.x[k]), inward = cross(p.n, edge);
-                    inside = dot(minus(x, p.x[k]), inward) >= -1e-6 * p.diagonal * norm(inward);
-                }
-                if (!inside) continue;
-                best = std::fabs(h);
-                in = best <= reach(p, nodeThick(n));
-            }
-            if (!in) { ++far; continue; }
+            if (q0.master.count(n)) { d.say(block, Cls::Exact, "주 면과 이미 나눠 쓰는 절점은 묶을 것이 없다"); continue; }
+            const double best = drop(q0, n);
+            if (best < 0) { ++far; continue; }
             const auto r = rigidOf.find(n);
             if (r != rigidOf.end() && !f.penalty) { d.lost(block, "강체에 든 절점은 이 꼴(구속식)로 묶이지 않는다(67038 · 73415) — 묶지 않았다"); continue; }
             if (r != rigidOf.end() && (t.ansys || plan.pairs)) { d.lost(block, "강체에 든 절점은 이 대상이 묶음의 종속으로 받지 않는다 — 묶지 않았다"); continue; }
@@ -325,7 +349,7 @@ struct Contacts {
         if (f.penalty && f.kind == Kind::Tie) d.near(block, "용수철 묶음(OFFSET)을 구속식 묶음으로 냈다 — 이음매의 무름이 없어진다");
         if (f.offset && plan.kind == Analysis::Explicit && !t.ansys && out.reach > 0) d.near(block, "틈을 남긴 묶음은 Abaqus/Explicit 에서 강체 회전을 틀리게 전한다(UG 35.3.1) — 크게 돌면 다르다");
         if (f.rotation && solids) d.near(block, "주 면이 솔리드라 묶인 셸 절점의 회전은 묶이지 않는다 — LS-DYNA 는 면의 움직임으로 회전도 묶는다");
-        if (t.ansys && out.move && out.reach > 1e-9 * std::max(mean, top)) d.near(block, "절점을 면으로 옮기지 않고 그 자리에서 묶었다 — LS-DYNA 는 시작할 때 면으로 옮긴다(가장 먼 것 " + real(out.reach) + ")");
+        if (t.ansys && out.move && out.reach > 1e-9 * std::max(q0.mean, q0.top)) d.near(block, "절점을 면으로 옮기지 않고 그 자리에서 묶었다 — LS-DYNA 는 시작할 때 면으로 옮긴다(가장 먼 것 " + real(out.reach) + ")");
         if (f.heat) d.lost(block, "열 칸(THRM)은 옮기지 않았다");
         if (f.penalty) stiffness(block, two, three);
         if (!shellAt.empty() && (std::any_of(out.nodes.begin(), out.nodes.end(), [&](int n) { return shellAt.count(n) > 0; }) || solids < faces.size()))
@@ -431,10 +455,11 @@ struct Contacts {
         plan.contacts.push_back(std::move(out));
     }
 
-    void run() {
+    // 접촉 카드의 자리(키워드 줄 → 블록)와 파트 · 셸 두께의 표. 접촉이 없으면 비었다
+    std::map<size_t, int> prepare() {
         std::map<size_t, int> blockAt;
         for (size_t b = 0; b < d.cards.size(); ++b) if (starts(d.cards[b].kw, "*CONTACT_")) blockAt[d.cards[b].kwLine] = static_cast<int>(b);
-        if (blockAt.empty()) return;
+        if (blockAt.empty()) return blockAt;
         for (uint32_t i = 0; i < m.elems.size(); ++i) {
             const Elem& e = m.elems[i];
             if (e.family == Family::Solid || e.family == Family::TShell || e.family == Family::Shell || e.family == Family::Beam) elemsOf[e.pid].push_back(i);
@@ -443,6 +468,65 @@ struct Contacts {
             const double thick = meanThickness(m, i, even);
             for (int k = 0; k < e.n; ++k) { double& v = shellAt[m.nodesOf(e)[k]]; v = std::max(v, thick); }
         }
+        return blockAt;
+    }
+
+    // 묶는 접촉 가운데 파트 pids 에 닿는데 묶일 절점이 하나도 없는 것(처음부터 켜져 있는 것만 — 나중에 켜지면 그때의 자리를 모른다)
+    std::vector<ApartTie> apart(const std::set<int>& pids) {
+        std::vector<ApartTie> out;
+        const auto blockAt = prepare();
+        if (blockAt.empty()) return out;
+        std::unordered_set<int> own;
+        for (const int p : pids) if (const auto it = elemsOf.find(p); it != elemsOf.end()) for (const uint32_t i : it->second) own.insert(m.nodesOf(m.elems[i]), m.nodesOf(m.elems[i]) + m.elems[i].n);
+        auto touches = [&](const Side& s) {
+            return std::any_of(s.faces.begin(), s.faces.end(), [&](const Facet& q) { return pids.count(m.elems[q.elem].pid) > 0; }) || std::any_of(s.nodes.begin(), s.nodes.end(), [&](int n) { return own.count(n) > 0; });
+        };
+        auto solid = [](const std::vector<Vec3>& x) { rebind::Face q; for (const Vec3& v : x) q.p[static_cast<size_t>(q.n++)] = Vector3D(v[0], v[1], v[2]); return q; };
+        for (const ContactDef& c : ct_parseContacts(m.deck.lines)) {
+            Form f = formOf(c.type);
+            if (f.kind == Kind::Other && starts(c.type, "TIED_")) f.kind = Kind::Tie;                      // 옮기지 않는 꼴(_FAILURE · SHELL_EDGE_TO_SOLID)도 묶는 규칙은 같다
+            if ((f.kind != Kind::Tie && f.kind != Kind::Break) || c.cardLine[2] < 0) continue;
+            ApartTie t;
+            t.block = blockAt.at(static_cast<size_t>(c.startLine));
+            t.id = c.idCid;
+            std::string odd, badA, badB;
+            const int width = cardWidth(m, d.cards[static_cast<size_t>(t.block)].kwLine);
+            auto row = [&](int line) { return Row{cardcut::cut(m.deck.lines[static_cast<size_t>(line)], width).f, &odd}; };
+            const Row one = row(c.cardLine[0]), two = row(c.cardLine[1]), three = row(c.cardLine[2]);
+            if (two(6) != 0) continue;
+            const Side a = side(one, 0, f, t.block, badA), b = side(one, 1, f, t.block, badB);
+            if (a.whole || b.whole || (!touches(a) && !touches(b))) continue;
+            t.why = !badA.empty() ? badA : !badB.empty() ? badB : odd;
+            if (!t.why.empty()) { out.push_back(t); continue; }
+            const Ruler r = ruler(f, a, b, three);
+            double thick = 0;
+            bool held = false;
+            for (auto n = r.asked.begin(); n != r.asked.end() && !held; ++n) {
+                if (r.master.count(*n)) continue;
+                ++t.asked;
+                thick = std::max(thick, nodeThick(r, *n));
+                held = drop(r, *n) >= 0;
+            }
+            if (held || !t.asked || r.plates.empty()) continue;
+            std::vector<rebind::Face> mine;
+            for (const Facet& q : a.faces) { std::vector<Vec3> x; for (const int n : ringOf(q)) x.push_back(at(*m.node(n))); mine.push_back(solid(x)); }
+            for (const int n : a.nodes) mine.push_back(solid({at(*m.node(n))}));
+            const rebind::FaceTree tree(std::move(mine));
+            t.gap = std::numeric_limits<double>::infinity();
+            for (const Plate& p : r.plates) {                                                              // 묶임 거리는 가장 가까운 면의 것(같은 거리면 큰 쪽)
+                const double slack = 1e-9 * p.diagonal, g = tree.distance(solid(p.x), t.gap + slack);
+                if (g >= t.gap + slack) continue;
+                t.reach = g < t.gap - slack ? r.reach(p, thick) : std::max(t.reach, r.reach(p, thick));
+                t.gap = std::min(t.gap, g);
+            }
+            out.push_back(t);
+        }
+        return out;
+    }
+
+    void run() {
+        const std::map<size_t, int> blockAt = prepare();
+        if (blockAt.empty()) return;
         for (const auto& q : plan.motions) moved.insert(q.nodes.begin(), q.nodes.end());
         for (const ContactDef& c : ct_parseContacts(m.deck.lines)) {
             const int block = blockAt.at(static_cast<size_t>(c.startLine));
@@ -486,6 +570,17 @@ struct Contacts {
 void planContacts(DeckRefs& d, const LoadTarget& t, const std::unordered_map<int, int>& rigidOf, const std::set<std::pair<int, int>>& gone, LoadPlan& plan) {
     Contacts c{d, t, rigidOf, gone, plan, d.m, {}, {}, {}, {}, {}, {}, {}};
     c.run();
+}
+
+std::vector<ApartTie> apartTies(const Model& m, const std::set<int>& pids) {
+    Ledger led(m.deck.blocks, commonRules(), {});
+    DeckRefs d(m, led);
+    LoadPlan plan;
+    const LoadTarget t;
+    const std::unordered_map<int, int> rigidOf;
+    const std::set<std::pair<int, int>> gone;
+    Contacts c{d, t, rigidOf, gone, plan, m, {}, {}, {}, {}, {}, {}, {}};
+    return c.apart(pids);
 }
 
 }  // namespace solver_export

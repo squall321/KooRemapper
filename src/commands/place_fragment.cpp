@@ -12,6 +12,7 @@
 #include "cli/Version.h"
 #include "commands/contact_helpers.h"
 #include "core/Platform.h"
+#include "export/ExportLoads.h"              // apartTies — 묶임 거리로 두 면 사이를 재는 자
 #include "parser/CardCut.h"
 #include "parser/CardFields.h"
 #include "parser/CardIds.h"
@@ -758,6 +759,31 @@ std::string boxJson(const part_cards::Box& b) {
     return "{\"min\": " + v(b.lo) + ", \"max\": " + v(b.hi) + "}";
 }
 
+// 묶는 접촉 가운데 새 파트에 닿는데 두 면이 묶이지 않을 만큼 벌어진 것 — 카드를 이어 줘도 면이 떨어져 있으면 솔버는 경고만 하고 묶지 않는다(Vol_I 11-124).
+// 쓸 덱을 읽어 내보내기(export)와 같은 자로 잰다. from ~ to 는 산출에서 조각의 표시 줄 — 그 사이의 접촉은 앱이 정한 것이라 보지 않는다
+std::vector<std::string> tiesApart(const std::string& deck, const std::string& shown, const std::vector<int>& pids, size_t from, size_t to) {
+    solver_export::Model m;
+    std::string why;
+    if (!solver_export::buildModel(deck, m, why, true)) {
+        if (const size_t p = why.find(deck); p != std::string::npos) why.replace(p, deck.size(), shown);
+        return {"묶는 접촉의 두 면이 벌어졌는지 재지 못했다 — " + why};
+    }
+    std::vector<std::string> out;
+    for (const auto& t : solver_export::apartTies(m, std::set<int>(pids.begin(), pids.end()))) {
+        const auto& b = m.deck.blocks[static_cast<size_t>(t.block)];
+        const bool main = b.file == m.deck.files.front();
+        const size_t line = static_cast<size_t>(b.line);
+        if (main && line >= from && line <= to) continue;
+        const std::string who = "묶는 접촉" + (t.id ? " " + std::to_string(t.id) : std::string()) + "(" + (main ? "산출" : Platform::getFilename(b.file)) + " line " + std::to_string(line) + " " + b.keyword + ")";
+        if (!t.why.empty()) out.push_back(who + " — 두 면 사이를 재지 못했다: " + t.why);
+        else if (t.gap > t.reach)
+            out.push_back(who + "의 두 면이 벌어져 있다 — 가장 가까운 곳이 " + num(t.gap, "%.4g") + " 이고 묶임 거리는 " + num(t.reach, "%.4g") + " 이다(Vol_I 11-124). 솔버는 경고만 하고 묶지 않아 두 파트가 떨어진다. 조각의 자리(at · align)를 맞춘다 — 접촉 카드는 바꾸지 않았다");
+        else
+            out.push_back(who + "에 묶일 절점이 없다 — 두 면은 가깝지만(가장 가까운 곳 " + num(t.gap, "%.4g") + ") SURFA 의 절점 " + std::to_string(t.asked) + " 개를 SURFB 의 면에 내린 자리가 모두 면 밖이거나 묶임 거리 밖이다. SURFA 의 절점이 SURFB 의 면에 묶인다(Vol_I 11-6) — 성긴 쪽이 SURFA 면 두 면을 바꿔 적는다");
+    }
+    return out;
+}
+
 }  // namespace
 
 int runPlaceFragment(const std::string& yamlFile, ConsoleOutput& console, bool strictNoWrite) {
@@ -1269,6 +1295,7 @@ int runPlaceFragment(const std::string& yamlFile, ConsoleOutput& console, bool s
     out.insert(out.end(), sets.begin(), sets.end());
     std::string from = files.front().name;
     if (files.size() > 1) from += " + " + files[1].name;
+    const size_t markFrom = out.size() + 1;               // 산출의 줄(1-기반) — 표시 사이
     out.push_back(kMark + from + kFrom);
     if (now.box.any) {   // 조각의 새 판이 오면 같은 자리 · 각도 · 단위로 갈 수 있게 적어 둔다(target_fragment)
         auto v3 = [](const double* p) { return num(p[0], "%.10g") + ", " + num(p[1], "%.10g") + ", " + num(p[2], "%.10g"); };
@@ -1278,6 +1305,7 @@ int runPlaceFragment(const std::string& yamlFile, ConsoleOutput& console, bool s
     }
     out.insert(out.end(), placed.begin(), placed.end());
     out.push_back(kMark + from + kTo);
+    const size_t markTo = out.size();
 
     // info 와 같은 참조 검사 — 입력 덱보다 늘었으면 이 op 이 만든 것이다
     {
@@ -1349,6 +1377,28 @@ int runPlaceFragment(const std::string& yamlFile, ConsoleOutput& console, bool s
     };
 
     // ── 7. 쓴다 ──────────────────────────────────────────────────────────────
+    staged_write::StagedFiles staged;
+    std::string tmp;
+    if (!staged.reserve(outPath, ".k", tmp, why)) return fail("산출을 열 수 없다(" + outPath + ") — " + why);
+    {
+        DeckWriter w(tmp, deck_newline::detect(modelOrig));   // 원본 덱의 개행을 따른다
+        if (!w.ok()) return fail("산출을 열 수 없다: " + outPath);
+        for (const auto& l : out) w.stream() << l << "\n";
+        for (const auto& l : tail) w.stream() << l << "\n";
+        if (tail.empty()) w.stream() << "*END\n";
+        if (!w.close()) return fail("산출을 쓰다 멈췄다: " + outPath);
+    }
+    if (tmp != outPath) {   // 쓸 덱을 다시 읽어 잰다 — 묶는 접촉이 없는 덱은 읽지 않는다. 장치(/dev/stdout …)에 바로 쓴 것은 다시 읽을 수 없다
+        auto ties = [](const Lines& L) {
+            return std::any_of(L.begin(), L.end(), [](const std::string& l) {
+                if (l.empty() || l[0] != '*') return false;
+                const std::string kw = deckscan::upper(l);
+                return kw.rfind("*CONTACT_", 0) == 0 && (kw.find("TIED_") != std::string::npos || kw.find("TIEBREAK") != std::string::npos);
+            });
+        };
+        if (ties(out) || std::any_of(closure.files.begin(), closure.files.end(), [&](const auto& f) { return ties(f.lines); }))
+            for (auto& s : tiesApart(tmp, outPath, refs.newPids, markFrom, markTo)) warnings.push_back(std::move(s));
+    }
     std::array<Span, fragment::kCats> into;              // 덱에서 쓰는 번호의 범위
     for (int k = 0; k < fragment::kCats; ++k) {
         std::unordered_set<int> ids;
@@ -1424,18 +1474,6 @@ int runPlaceFragment(const std::string& yamlFile, ConsoleOutput& console, bool s
     j << "\n  ],\n  \"warnings\": [";
     for (size_t k = 0; k < warnings.size(); ++k) j << (k ? ", " : "") << q(warnings[k]);
     j << "]\n}\n";
-
-    staged_write::StagedFiles staged;
-    std::string tmp;
-    if (!staged.reserve(outPath, ".k", tmp, why)) return fail("산출을 열 수 없다(" + outPath + ") — " + why);
-    {
-        DeckWriter w(tmp, deck_newline::detect(modelOrig));   // 원본 덱의 개행을 따른다
-        if (!w.ok()) return fail("산출을 열 수 없다: " + outPath);
-        for (const auto& l : out) w.stream() << l << "\n";
-        for (const auto& l : tail) w.stream() << l << "\n";
-        if (tail.empty()) w.stream() << "*END\n";
-        if (!w.close()) return fail("산출을 쓰다 멈췄다: " + outPath);
-    }
     if (!staged.writeText(reportPath, j.str(), why)) return fail("보고를 쓰지 못했다 — " + staged.unstage(why));
     if (!staged.commit(outPath, why) || !staged.commit(reportPath, why)) return fail("산출을 바꿔 넣지 못했다 — " + staged.unstage(why));
     for (const auto& n : staged.takeNotes()) n.warn ? console.warning(n.text) : console.info(n.text);

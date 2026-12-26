@@ -27,11 +27,13 @@
   P. 재질의 파손 기준(*MAT_ADD_EROSION) — 번호 · 단위 · 곡선 · 쓰지 않는 기준 · 새 판에서 한 재질에 두 장이 되지 않게
   Q. 한 줄에 한 층인 두께 셸(*PART_COMPOSITE_TSHELL_LONG)과 요소마다의 각도(*ELEMENT_TSHELL_BETA)
   R. 파트 번호 칸이 없는 하중 · 경계 카드 — 곡선 · 세트 번호가 비운 파트와 같은 수여도 그 파트를 가리킨다고 하지 않는다. 강제 운동의 기준 강체(LRB)는 말한다
+  S. 이어 준 묶는 접촉의 두 면이 묶임 거리(Vol_I 11-124)보다 벌어졌으면 말한다 — 접촉 카드는 그대로다
 
 usage: test_place_fragment.py <KooRemapper 바이너리>
 """
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -1338,13 +1340,85 @@ def part_r():
         check("기준 강체가 아닌 칸의 40 은 말하지 않는다 — " + name, rc == 0 and "PRESCRIBED_MOTION" not in log, log)
 
 
+def part_s():
+    print("── S. 묶는 접촉의 두 면이 벌어졌나")
+    said = lambda log: [l for l in log.splitlines() if "묶는 접촉" in l]
+    f = {"phone.k": deck(), "part.k": solid_frag()}
+    tie = lambda a, b, three=(1.0, 1.0), kw="*CONTACT_TIED_SURFACE_TO_SURFACE", extra=(): [kw, c10(a, b, 3, 3), c10(0.1), c10(*three)] + list(extra)
+    # 판은 두께 1(부피 ÷ 넓이) · 대각선 14.1 — 묶임 거리는 0.6 × 1 = 0.6 과 0.05 × 14.1 = 0.707 가운데 큰 쪽이다
+    for z in (1, 1.3, 1.7):
+        rc, log, o, rep, d = run(f, at="[6, 4, %g]" % z)
+        check("틈 %.1f — 묶임 거리 안이라 말하지 않는다" % (z - 1), rc == 0 and not said(log) and rep["warnings"] == [], log)
+    rc, log, o, rep, d = run(f, at="[6, 4, 1.75]")
+    m = re.search(r"묶는 접촉 11\(산출 line (\d+) \*CONTACT_TIED_SURFACE_TO_SURFACE_ID\)", log)
+    check("틈 0.75 — 접촉 번호 · 산출의 줄 · 두 거리를 말한다", rc == 0 and len(said(log)) == 1 and "[WARN]" in said(log)[0] and "0.75" in log and "0.7071" in log and m and o.raw.splitlines()[int(m.group(1)) - 1].startswith("*CONTACT_TIED"), log)
+    check("보고서에도 싣고, 접촉 카드는 새 파트로 이어만 준다", rep and any("묶는 접촉 11" in w for w in rep["warnings"]) and cells(o.of("*CONTACT_TIED_SURFACE_TO_SURFACE_ID")[0][1])[:4] == ["41", "1", "3", "3"], rep)
+
+    # 두께를 음수로 적으면 그 합의 0.6 배뿐이다. 양수면 그 두께를 쓴다
+    own = lambda *t: {"phone.k": deck(tie(40, 1, t), contact=False), "part.k": solid_frag()}
+    rc, log, *_ = run(own(1.0, 1.0, -0.1, -0.1), at="[6, 4, 1.3]")
+    check("SAST · SBST 가 음수 — 틈 0.3 이 0.12 보다 크다", rc == 0 and len(said(log)) == 1 and "0.3 이고 묶임 거리는 0.12" in log, log)
+    rc, log, *_ = run(own(1.0, 1.0, 0.5, 1.0), at="[6, 4, 1.85]")
+    check("SAST · SBST 가 양수 — 0.6 × 1.5 안이다", rc == 0 and not said(log), log)
+
+    # 셸 — 두께의 절반이 아니라 두 두께 합의 0.6 배
+    sh = [nline(200 + i, (3 + 2 * (i % 4), 1 + 2 * (i // 4), 1.0)) for i in range(16)]
+    skin = ["*NODE"] + sh + ["*ELEMENT_SHELL"] + [i8(300 + 3 * r + c, 60, 200 + 4 * r + c, 201 + 4 * r + c, 205 + 4 * r + c, 204 + 4 * r + c) for r in range(3) for c in range(3)]
+    skin += ["*PART", "skin", c10(60, 9, 1), "*SECTION_SHELL", c10(9, 16, 0.833, 5), c10(*[0.4] * 4)]
+    for z, wide in ((1.2, False), (1.3, True)):
+        rc, log, *_ = run({"phone.k": deck(skin + tie(40, 60), contact=False), "part.k": solid_frag()}, at="[6, 4, %g]" % z)
+        check("셸에 묶는 솔리드 — 두께 0.4 의 묶임 거리 0.24, 틈 %.1f" % (z - 1), rc == 0 and bool(said(log)) == wide and (not wide or "0.3 이고 묶임 거리는 0.24" in log), log)
+
+    # 면은 닿았는데 묶일 쪽이 성기다 — 판의 절점(x 0 · 10 · 20)이 하나도 조각의 면 위에 오지 않는다
+    rc, log, *_ = run({"phone.k": deck(tie(1, 40), contact=False), "part.k": solid_frag()})
+    check("닿았지만 SURFA 의 절점이 SURFB 의 면 위에 없다", rc == 0 and len(said(log)) == 1 and "묶일 절점이 없다" in log and "바꿔 적는다" in log, log)
+
+    # 그 밖의 꼴
+    for kw, extra in (("*CONTACT_TIED_NODES_TO_SURFACE", ()), ("*CONTACT_TIED_SURFACE_TO_SURFACE_OFFSET", ()), ("*CONTACT_TIED_SHELL_EDGE_TO_SURFACE_BEAM_OFFSET", ()), ("*CONTACT_TIED_SHELL_EDGE_TO_SOLID", ()),
+                      ("*CONTACT_TIED_SURFACE_TO_SURFACE_FAILURE", (c10(10.0, 10.0),)), ("*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE_TIEBREAK", (c10(2, 10.0, 10.0),)),
+                      ("*Contact_Tied_Surface_To_Surface", ())):
+        rc, log, *_ = run({"phone.k": deck(tie(40, 1, kw=kw, extra=extra), contact=False), "part.k": solid_frag()}, at="[6, 4, 2]")
+        check("꼴 — " + kw, rc == 0 and len(said(log)) == 1 and kw.upper() in said(log)[0].upper(), log)
+    rc, log, *_ = run({"phone.k": deck(tie(40, 1, kw="*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE"), contact=False), "part.k": solid_frag()}, at="[6, 4, 2]")
+    check("묶지 않는 접촉은 재지 않는다", rc == 0 and not said(log), log)
+    rc, log, *_ = run({"phone.k": deck(tie(40, 1, extra=())[:2] + [c10(0.1, "", "", "", "", "", 0.5), c10(1.0, 1.0)], contact=False), "part.k": solid_frag()}, at="[6, 4, 2]")
+    check("나중에 켜지는 접촉(BT 0.5)은 재지 않는다 — 그때의 자리를 모른다", rc == 0 and not said(log), log)
+
+    # 새 파트에 닿지 않는 접촉 · 조각이 가져온 접촉은 이 op 이 벌린 것이 아니다
+    n, e = box(401, 401, 70, (4, 2, 9), (8, 6, 11))
+    far = ["*NODE"] + n + ["*ELEMENT_SOLID"] + e + ["*PART", "lid", c10(70, 1, 1)] + tie(70, 1)
+    rc, log, *_ = run({"phone.k": deck(far), "part.k": solid_frag()})
+    check("새 파트에 닿지 않는 접촉은 말하지 않는다", rc == 0 and not said(log), log)
+    up = solid_frag(pids=(1, 2))
+    k = [i for i, l in enumerate(up) if l.startswith(i8(9)) or l.startswith(i8(10)) or l.startswith(i8(11)) or l.startswith(i8(12)) or l.startswith(i8(13)) or l.startswith(i8(14)) or l.startswith(i8(15)) or l.startswith(i8(16))][:8]
+    for i in k:
+        up[i] = up[i][:40] + "%16.6f" % (float(up[i][40:56]) + 5)
+    rc, log, *_ = run({"phone.k": deck(), "part.k": up[:-1] + tie(2, 1) + ["*END"]})
+    check("조각 안의 접촉은 앱이 정한 것이다", rc == 0 and not said(log), log)
+
+    # 새 판이 떠 있다 — 인클루드의 접촉이 물려받은 번호를 적었다
+    first = run({"phone.k": deck(["*INCLUDE", "inc.k"], contact=False), "part.k": titled(["die"]), "inc.k": ["*KEYWORD", "*END"]})[2]
+    inc = ["*KEYWORD", "$", "$"] + tie(41, 1) + ["*END"]
+    for z, wide in ((0, False), (1, True)):
+        new = titled(["die"])
+        a, b = new.index("*NODE") + 1, next(i for i, l in enumerate(new) if l.startswith("*ELEMENT"))
+        for i in range(a, b):
+            new[i] = new[i][:40] + "%16.6f" % (float(new[i][40:56]) + z)
+        rc, log, o, rep, d = run({"phone.k": first.raw.splitlines() if first else [], "part_r2.k": new, "inc.k": inc}, drop=("target_pid", "at"), target_fragment="part.k", fragment="part_r2.k")
+        check("새 판이 %d 위에 떠 있다 — 인클루드의 접촉은 그 파일의 줄로 말한다" % z, rc == 0 and bool(said(log)) == wide and (not wide or "(inc.k line 4 *CONTACT_TIED_SURFACE_TO_SURFACE)" in log), log)
+
+    # 재지 못하면 재지 못했다고 한다
+    rc, log, o, rep, d = run({"phone.k": deck(["*INCLUDE_TRANSFORM", "more.k", c10(1000)] + ["*DEFINE_CURVE", c10(3), "%20s%20s" % (0, 0)]), "part.k": solid_frag(), "more.k": ["*KEYWORD", "*END"]}, pid_refs="warn")
+    check("읽지 못하는 덱 — 재지 못했다고 하고 쓴다", rc == 0 and len(said(log)) == 1 and "재지 못했다" in said(log)[0] and "*INCLUDE_TRANSFORM" in said(log)[0], log)
+
+
 if __name__ == "__main__":
     if len(sys.argv) < 2:
         sys.exit(__doc__)
     BIN = os.path.abspath(sys.argv[1])
     ROOT = tempfile.mkdtemp(prefix="place_fragment_")
     try:
-        for part in (part_a, part_b, part_c, part_d, part_e, part_f, part_g, part_h, part_i, part_j, part_k, part_l, part_m, part_n, part_o, part_p, part_q, part_r):
+        for part in (part_a, part_b, part_c, part_d, part_e, part_f, part_g, part_h, part_i, part_j, part_k, part_l, part_m, part_n, part_o, part_p, part_q, part_r, part_s):
             part()
     finally:
         shutil.rmtree(ROOT, ignore_errors=True)
