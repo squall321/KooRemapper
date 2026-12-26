@@ -1183,7 +1183,13 @@ int runPlaceFragment(const std::string& yamlFile, ConsoleOutput& console, bool s
     const auto newBodies = part_cards::bodies(fragLines);
     const Total now = total(newBodies);
     for (const auto& p : part_cards::parts(fragLines)) newNames.emplace(p.pid, p.name);
-    for (const auto& b : cardcut::blocks(fragLines)) if (untitled(b.kw) == "*MAT_ADD_THERMAL_EXPANSION") for (size_t li : b.data) refs.expansion.insert(deckscan::fieldInt(cardcut::cut(fragLines[li], keywordFieldWidth(fragLines[b.kwLine], fw) >= 20 ? 20 : 10).f, 0));
+    for (const auto& b : cardcut::blocks(fragLines)) {
+        const std::string kw = untitled(b.kw);
+        const size_t title = kw != b.kw ? 1 : 0;
+        auto first = [&](size_t li) { return deckscan::fieldInt(cardcut::cut(fragLines[li], keywordFieldWidth(fragLines[b.kwLine], fw) >= 20 ? 20 : 10).f, 0); };
+        if (kw == "*MAT_ADD_THERMAL_EXPANSION") for (size_t li : b.data) refs.expansion.insert(first(li));
+        else if (kw == "*MAT_ADD_EROSION" && b.data.size() > title) refs.erosion.insert(first(b.data[title]));
+    }
 
     // ── 4. 비우고 참조를 옮긴다 ──────────────────────────────────────────────
     Lines work = deck;

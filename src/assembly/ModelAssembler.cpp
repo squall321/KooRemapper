@@ -4834,6 +4834,14 @@ bool ModelAssembler::processPlacedReferences(std::vector<std::string>& lines, co
             }
             if (gone > 0 && gone == b.data.size()) pidRefRewrites_[b.kwLine] = {};
         }
+        // 5a. 재질에 붙은 파손 기준 — 첫 칸이 MID 다. 새 조각이 번호를 물려받은 재질의 기준을 가져오면 밖에 적어 둔 것은 뺀다(한 재질에 두 장이 된다)
+        if (kw == "*MAT_ADD_EROSION" || kw == "*MAT_ADD_EROSION_TITLE") {
+            const size_t c1 = kw == "*MAT_ADD_EROSION" ? 0 : 1;
+            if (c1 >= b.data.size() || !r.erosion.count(rsIntField(fields(b.data[c1]), 0))) continue;
+            record("moved", "ID", kw, b.data[c1], "재질 " + std::to_string(rsIntField(fields(b.data[c1]), 0)) + " 의 파손 기준이라 지웠습니다 — 새 조각이 그 재질의 기준을 가져옵니다");
+            pidRefRewrites_[b.kwLine] = {};
+            for (size_t li : b.data) pidRefRewrites_[li] = {};
+        }
     }
     share(speeds, "*INITIAL_VELOCITY_GENERATION", false, true, [&](const Spot& s, const std::vector<int>& to, const Goal& g) {
         const RsBlock& b = *s.b;
@@ -5081,6 +5089,22 @@ bool ModelAssembler::processPlacedReferences(std::vector<std::string>& lines, co
                         f.advice = inside + "이 파트 " + std::to_string(p) + " 에 열팽창을 주는데 새 조각도 그 파트의 열팽창을 가져옵니다 — 하나만 남겨야 합니다" + kFlat;
                         found.push_back(f);
                     }
+                }
+            if (!r.erosion.empty())
+                for (const auto& b : rsCollectBlocks(sub.rawLines_)) {
+                    const std::string kw = deckscan::kwBare(deckscan::keywordToken(b.kw));
+                    const size_t c1 = kw == "*MAT_ADD_EROSION" ? 0 : 1;
+                    if ((c1 && kw != "*MAT_ADD_EROSION_TITLE") || c1 >= b.data.size()) continue;
+                    const int mid = rsIntField(rsCardFields(sub.rawLines_[b.data[c1]], b.w), 0);
+                    if (!r.erosion.count(mid)) continue;
+                    PidRefFinding f;
+                    f.axis = "ID";
+                    f.keyword = kw;
+                    f.line = static_cast<int>(b.data[c1]);
+                    f.text = sub.rawLines_[b.data[c1]];
+                    f.grade = "left";
+                    f.advice = inside + "이 재질 " + std::to_string(mid) + " 에 파손 기준을 주는데 새 조각도 그 재질의 기준을 가져옵니다 — 하나만 남겨야 합니다" + kFlat;
+                    found.push_back(f);
                 }
             for (auto f : sub.pidRefFindings_) {
                 f.line -= 1;

@@ -33,7 +33,7 @@ const char* catLabel(int c) {
 //   뜻 — `.` 바꾸지 않는다 · `!` 단위를 모르거나 바꾸지 않는다(단위를 바꿀 때 값이 있으면 거절) · `0` 비어 있어야 한다
 //        `#x` x 번호의 정의 · `@x` x 를 가리킨다 · `~x` 부호 있는 가리킴(절댓값이 번호)
 //        `:d` 단위가 있는 실수(r 밀도 · p 압력 · l 길이 · t 시간 · q 시간의 역수 · d 시간/길이 · m 넓이당 질량 · h 비열 · 잠열 · k 열전도율 ·
-//             g 부피당 발열 — 온도는 바꾸지 않는다)
+//             g 부피당 발열 · e 에너지 · i 응력² × 시간 — 온도는 바꾸지 않는다)
 //        `P` 자리(세 칸이 한 점) · `V` 방향(세 칸이 한 벡터) · `T` 응력 텐서(XX YY ZZ XY YZ ZX 여섯 칸 — 줄을 넘어 이어질 수 있다)
 //   번호 글자 — N 절점 · E 요소 · P 파트 · S 섹션 · M 재질 · T 열 재질 · H 모래시계 · G 세트(뒤에 종류 — `Gs` 는 세그먼트 세트) · C 곡선 · K 접촉
 //   `*` 로 끝나면 여덟째 칸까지 나머지는 `.` 이다
@@ -213,7 +213,7 @@ std::string refusal(const std::string& kw) {
     const std::string k = untitled(kw);
     if (skipped(kw) || known.count(k) || elementKeyword(kw) || contactKeyword(kw)) return {};
     if (k == "*PART_COMPOSITE" || k == "*PART_COMPOSITE_LONG" || k == "*PART_COMPOSITE_CONTACT" || k == "*PART_COMPOSITE_LONG_CONTACT" || k == "*PART_COMPOSITE_CONTACT_LONG" ||
-        k == "*PART_COMPOSITE_TSHELL" || k == "*MAT_ADD_THERMAL_EXPANSION") return {};
+        k == "*PART_COMPOSITE_TSHELL" || k == "*MAT_ADD_THERMAL_EXPANSION" || k == "*MAT_ADD_EROSION") return {};
     if (k.rfind("*MAT_NONLOCAL", 0) == 0) return "재질이 아니라 비국소 파괴의 설정이다(파트 번호와 이력 번호를 적는다) — 빼고 준다";
     if (matids::isStructuralKeyword(k) || (cards::isThermalMaterialKeyword(k) && matRule(k))) return {};
     if (kw.rfind("*INCLUDE", 0) == 0) return "조각은 한 파일이어야 한다 — 인클루드를 풀어서 준다";
@@ -408,6 +408,36 @@ struct Fragment::Reader {
             if (k != own.size()) return fail(own.front(), "요소 카드의 줄 수가 옵션과 맞지 않는다");
         }
         return true;
+    }
+    // *MAT_ADD_EROSION(Vol_II R16 2-80 ~ 2-88) — 칸의 뜻이 값에 달렸다. SIGP1 · SIGVM · MXEPS 는 음수면 곡선 번호고, EXCL 과 같은 값은 「그 기준을
+    // 쓰지 않는다」 는 표시라 단위가 없다. 기준이 모두 스칼라(압력 · 주응력 · 등가 응력 · 변형률 · 시간)라 돌려도 그대로다
+    bool erosion(bool titled) {
+        static const std::vector<std::vector<std::string>> cards = {
+            {"S@M", "S.", "S:p", "S.", "S.", "S.", "S.", "S."},       // MID EXCL MXPRES MNEPS EFFEPS VOLEPS NUMFIP NCS
+            {"S:p", "S:p", "S:p", "S.", "S.", "S:p", "S:i", "S:t"},   // MNPRES SIGP1 SIGVM MXEPS EPSSH SIGTH IMPULSE FAILTM
+            {"S.", "S0", "S0", "S0", "S0", "S0", "S0", "S~C"},        // IDAM … LCREGD
+            {"S~C", "S.", "S.", "S:e", "S:l", "S~C", "S~C", "S~C"},   // LCFLD NSFF EPSTHIN ENGCRT RADCRT LCEPS12 LCEPS13 LCEPSMX
+            {"S:t", "S.", "S.", "S:t", "S0", "S0", "S0", "S0"}};      // DTEFLT VOLFRAC MXTMP DTMIN
+        if (titled) text();
+        double excl = 0;
+        for (size_t k = 0; k < 2 || (k < cards.size() && more()); ++k) {
+            if (!take("S*")) return false;                            // 값부터 읽고 칸의 뜻을 고른다
+            if (k == 0 && integer(0) == 0) return here("MID 가 있어야 한다");
+            if (k == 0) excl = num(1);
+            if (k == 2 && num(0) != 0) return here("IDAM 이 0 이 아니면 손상 모형(GISSMO · DIEM)의 카드가 더 온다 — 받지 않는다");
+            std::string s;
+            for (size_t j = 0; j < 8; ++j) {
+                std::string c = cards[k][j];
+                const bool off = excl != 0 && num(j) == excl, unit = c[1] == ':';
+                if (off && unit) c = k < 2 ? "S." : "S!";
+                else if (k == 1 && j >= 1 && j <= 3 && num(j) < 0 && !off) c = "S~C";
+                s += (j ? " " : "") + c;
+            }
+            const size_t at = b->rows.back().line;
+            b->rows.pop_back();
+            if (!row(at, schemaOf(s))) return false;
+        }
+        return !more() || fail(data[q], "카드가 다섯을 넘는다 — 한 키워드 아래 재질을 여럿 쌓은 꼴은 받지 않는다");
     }
     bool material(const std::string& name, bool titled) {
         const MatRule* r = matRule(name);
@@ -613,6 +643,7 @@ bool Fragment::read(const std::vector<File>& files, std::string& why) {
             const Schema& s = schemaOf("I@N RP RP RP");
             while (ok && r.more()) ok = r.take(s);
         } else if (k == "*MAT_ADD_THERMAL_EXPANSION") ok = r.each("S@P S~C S. S~C S. S~C S. S.", titled);   // 첫 칸이 PID 다
+        else if (k == "*MAT_ADD_EROSION") ok = r.erosion(titled);
         else if (contactKeyword(kw)) ok = r.contact(contacts[static_cast<int>(i)]);
         else ok = r.material(k, titled);
         if (!ok) return false;
@@ -668,6 +699,8 @@ bool Fragment::place(const Placement& p, int deckFw, std::vector<std::string>& o
             case 'h': return p.L * p.L / (p.T * p.T);
             case 'k': return p.M * p.L / (p.T * p.T * p.T);
             case 'g': return p.M / (p.L * p.T * p.T * p.T);
+            case 'e': return p.M * p.L * p.L / (p.T * p.T);
+            case 'i': return p.M * p.M / (p.L * p.L * p.T * p.T * p.T);
         }
         return 1.0;
     };

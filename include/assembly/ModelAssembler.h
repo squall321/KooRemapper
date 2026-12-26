@@ -421,6 +421,7 @@ public:
         std::map<int, std::set<int>> mates;                    // 이름이 같은 파트의 수가 달라진 옛 PID → 그 이름의 옛 PID 전부
         std::vector<int> fresh;                                // 옛 조각에 같은 이름이 없던 새 PID
         std::set<int> expansion;                               // 새 조각이 열팽창(*MAT_ADD_THERMAL_EXPANSION)을 준 새 PID
+        std::set<int> erosion;                                 // 새 조각이 파손 기준(*MAT_ADD_EROSION)을 준 재질(덱의 번호)
         std::set<int> softened;                                // 번호를 물려받았지만 재질이 강체에서 변형체로 바뀐 PID — 강체에만 쓰는 카드가 뜻을 잃는다
         bool unmatched = false;                                // 갈아 끼우는데 이름이 같은 파트가 하나도 없다 — 일부만 적은 자리는 어디로 갈지 모른다
         std::vector<std::string>* notIn = nullptr;             // 옛 파트를 적었지만 fresh 는 들어가지 않은 자리를 담는다

@@ -23,6 +23,8 @@
   L. 두께 셸의 초기 응력 · 응력의 단위
   M. 새 판으로 갈 때 끊기던 자리 — 조각 밖의 카드가 쓰는 번호 · 따로 적은 줄 · 이름이 겹치는 파트 · 돌려진 조각 · 표시 줄 사이의 카드
   N. 번호를 물려받는 규칙 — 안내한 번호가 맞나 · 세트의 종류마다 · 종류가 달라진 섹션과 재질 · 새 파트가 빠진 강체 카드 · 매개변수로 적은 번호 · 접촉 번호
+  O. 정의 없이 적힌 번호 · 매개변수 · 인클루드의 폭
+  P. 재질의 파손 기준(*MAT_ADD_EROSION) — 번호 · 단위 · 곡선 · 쓰지 않는 기준 · 새 판에서 한 재질에 두 장이 되지 않게
 
 usage: test_place_fragment.py <KooRemapper 바이너리>
 """
@@ -369,7 +371,7 @@ def part_e():
             ("인클루드", ["*INCLUDE", "mesh.k"], "인클루드를 풀어서"),
             ("변수", ["*PARAMETER", "R t       0.1"], "값으로 풀어서"),
             ("모르는 카드", ["*CONSTRAINED_NODAL_RIGID_BODY", c10(9, 0, 1)], "*CONSTRAINED_NODAL_RIGID_BODY"),
-            ("재질에 붙는 카드", ["*MAT_ADD_EROSION", c10(1)], "*MAT_ADD_EROSION")):
+            ("재질에 붙는 카드", ["*MAT_ADD_DAMAGE_DIEM", c10(1)], "*MAT_ADD_DAMAGE_DIEM")):
         refused("거절 — " + name, {"phone.k": deck(), "part.k": solid_frag(extra=card)}, word)
     refused("거절 — 조각에 없는 파트를 가리키는 세트", {"phone.k": deck(), "part.k": solid_frag(extra=["*SET_PART_LIST", c10(9), c10(1, 40)])}, "조각 안에 없다")
     refused("거절 — SURFA 가 빈 접촉", {"phone.k": deck(), "part.k": solid_frag(extra=["*CONTACT_AUTOMATIC_SINGLE_SURFACE", c10(0, 0, 0, 0), "", ""])}, "SURFA")
@@ -1158,13 +1160,84 @@ def part_o():
     check("없어진 세트 · 곡선을 적은 자리", not miss, miss)
 
 
+ERODE = [c10(1, "", "", -0.005, 0, 0, 1, 1), c10(0, 50.0)]     # 자석 앱이 내는 꼴 — 변형률 −0.005(압축) · 주응력 50 MPa
+
+
+def part_p():
+    print("── P. 재질의 파손 기준")
+    val = lambda s: float(s) if s else 0.0
+    row = lambda o, k=0, n=0: [val(x) for x in (cells(o.of("*MAT_ADD_EROSION")[n][k]) + [""] * 8)[:8]] if o and len(o.of("*MAT_ADD_EROSION")) > n else None
+    frag = lambda e=ERODE, kw="*MAT_ADD_EROSION", **k: solid_frag(extra=[kw] + e, **k)
+    mid = lambda o: int(cells(o.of("*MAT_ELASTIC_TITLE")[0][1])[0]) if o else None
+    rc, log, o, rep, d = run({"phone.k": deck(), "part.k": frag()}, angle=90)
+    check("재질과 함께 번호가 밀리고 기준은 그대로다 — 돌려도 같다", rc == 0 and mid(o) == 3 and row(o) == [3, 0, 0, -0.005, 0, 0, 1, 1] and row(o, 1) == [0, 50] + [0] * 6, (row(o), log))
+    rc, log, o, rep, d = run({"phone.k": deck(), "part.k": frag(["copper limit"] + ["1,0,0,-0.005,0,0,1,1", "0,50"], "*MAT_ADD_EROSION_TITLE")})
+    b = o.of("*MAT_ADD_EROSION_TITLE") if o else []
+    check("_TITLE 의 제목 줄 · 콤마로 적은 줄", rc == 0 and b and b[0][0] == "copper limit" and [val(x) for x in cells(b[0][1])] == [3, 0, 0, -0.005, 0, 0, 1, 1], (b, log))
+    w20 = lambda *v: "".join("%20s" % x for x in v)
+    n, e = box(1, 1, 1, (-2, -2, 0), (2, 2, 2))
+    big = ["*KEYWORD LONG=Y", "*NODE"] + ["%20s" % l[:8].strip() + "".join("%20s" % l[8 + 16 * k:24 + 16 * k].strip() for k in range(3)) for l in n] + ["*ELEMENT_SOLID", w20(*cells(e[0], 8))[:200], "*PART", "chip", w20(1, 1, 1), "*SECTION_SOLID", w20(1, 1),
+           "*MAT_ELASTIC_TITLE", "copper", w20(1, "8.9e-9", "120000.", "0.34"), "*MAT_ADD_EROSION", w20(1, 0, 0, -0.005, 0, 0, 1, 1), w20(0, 50.0), "*END"]
+    rc, log, o, rep, d = run({"phone.k": deck(), "part.k": big})
+    b = o.of("*MAT_ADD_EROSION") if o else []
+    wide = [[val(x) for x in cells(l, 20)] for l in b[0]] if b else []
+    check("LONG 꼴 조각의 스무 칸 — 표준 폭 덱에도 스무 칸(`+`)으로 적는다", rc == 0 and wide == [[3, 0, 0, -0.005, 0, 0, 1, 1], [0, 50]] and "*MAT_ADD_EROSION+" in o.raw, (wide, log))
+
+    # 단위 — 손 셈. kg-mm-ms → t-mm-s 는 응력 × 1000 · 시간 ÷ 1000 · 에너지 × 1000 · 응력² × 시간은 10⁶ × 10⁻³, 길이는 그대로
+    kg = dict(fragment_units="kg-mm-ms", deck_units="t-mm-s")
+    el = ["*MAT_ELASTIC_TITLE", "copper", c10(1, "8.9e-6", "120.", "0.34")]
+    full = [c10(1, "1234.", 0.05, -0.005, 0.1, "1234.", 1, 1), c10(-0.02, 0.05, "1234.", 0.2, 0.3, 0.04, "2.0e-5", 5.0), c10(0), c10(0, 10.0, 0.4, 0.5, 3.0), c10(0.25, 0.1, 900.0, 0.004)]
+    rc, log, o, rep, d = run({"phone.k": deck(), "part.k": frag(full, mat=el)}, **kg)
+    got = [row(o, k) for k in range(5)] if o else None
+    want = [[3, 1234, 50, -0.005, 0.1, 1234, 1, 1], [-20, 50, 1234, 0.2, 0.3, 40, 0.02, 0.005], [0] * 8, [0, 10, 0.4, 500, 3, 0, 0, 0], [0.00025, 0.1, 900, 4e-6, 0, 0, 0, 0]]
+    check("다섯 카드의 단위 — 응력 · 시간 · 에너지 · 응력² × 시간만 바뀌고, 변형률 · 수 · 온도 · EXCL 과 같은 값은 그대로",
+          rc == 0 and all(near(a, b) or a == b for g, w in zip(got, want) for a, b in zip(g, w)), (got, log))
+    si = [c10(1), c10(0, "5.0e7", 0, 0, 0, 0, "1.0e12", 0.002), c10(0), c10(0, 0, 0, 0.5, 0.003)]
+    rc, log, o, rep, d = run({"phone.k": deck(), "part.k": frag(si, mat=["*MAT_ELASTIC_TITLE", "copper", c10(1, "8900.", "1.2e11", "0.34")], size=(0.004, 0.004, 0.002))}, fragment_units="kg-m-s", deck_units="t-mm-s")
+    check("kg-m-s → t-mm-s — Pa → MPa · Pa²·s → MPa²·s · J → mJ · m → mm · 초는 그대로", rc == 0 and near(row(o, 1)[1], 50) and near(row(o, 1)[6], 1.0) and row(o, 1)[7] == 0.002 and near(row(o, 3)[3], 500) and near(row(o, 3)[4], 3), (o and [row(o, k) for k in range(4)], log))
+    refused("넷째 카드에 EXCL 과 같은 값 — 쓰지 않는다는 뜻인지 매뉴얼이 말하지 않아 단위를 바꾸지 않는다", {"phone.k": deck(), "part.k": frag([c10(1, "1234."), c10(0), c10(0), c10(0, 0, 0, "1234.")], mat=el)}, "*MAT_ADD_EROSION", **kg)
+
+    # 곡선 — SIGP1 · SIGVM · MXEPS 의 음수는 곡선 번호다
+    lc = ["*DEFINE_CURVE", c10(7), "%20s%20s" % (0.0, 50.0), "%20s%20s" % (1.0, 60.0)]
+    busy = deck(["*DEFINE_CURVE", c10(7), "%20s%20s" % (0.0, 1.0), "%20s%20s" % (1.0, 1.0)])
+    for name, second, k in (("SIGP1", c10(0, -7), 1), ("SIGVM", c10(0, 0, "-7."), 2), ("MXEPS", c10(0, 0, 0, -7), 3)):
+        rc, log, o, rep, d = run({"phone.k": busy, "part.k": solid_frag(extra=["*MAT_ADD_EROSION", c10(1), second] + lc)})
+        check("%s 의 음수는 곡선과 함께 밀린다" % name, rc == 0 and row(o, 1)[k] == -8 and int(cells(o.of("*DEFINE_CURVE")[-1][0])[0]) == 8, (row(o, 1), log))
+    rc, log, o, rep, d = run({"phone.k": busy, "part.k": solid_frag(extra=["*MAT_ADD_EROSION", c10(1), c10(0, 0, 0, 0.1), c10(0, "", "", "", "", "", "", 7), c10(7, 0, 0, 0, 0, 7, -7, 7)] + lc)})
+    check("셋째 · 넷째 카드의 곡선 칸 다섯", rc == 0 and row(o, 2)[7] == 8 and [row(o, 3)[k] for k in (0, 5, 6, 7)] == [8, 8, -8, 8], (o and row(o, 3), log))
+    refused("조각에 없는 곡선을 가리키는 음수", {"phone.k": deck(), "part.k": frag([c10(1), c10(0, -7)])}, ["함수 7", "조각 안에 없다"])
+    refused("조각에 없는 재질", {"phone.k": deck(), "part.k": frag([c10(5, 0, 0, -0.005), c10(0, 50.0)])}, ["재질 5", "조각 안에 없다"])
+    refused("MID 가 0", {"phone.k": deck(), "part.k": frag([c10(0, 0, 0, -0.005), c10(0, 50.0)])}, "MID")
+    refused("손상 모형을 켠 카드(IDAM 1)", {"phone.k": deck(), "part.k": frag([c10(1), c10(0), c10(1, 1), c10(0)])}, ["*MAT_ADD_EROSION", "IDAM"])
+    refused("한 키워드 아래 둘째 재질", {"phone.k": deck(), "part.k": frag(ERODE + [c10(0), c10(0, 1.0), c10(0, 0.1), c10(1, 0, 0, 0.1)])}, "다섯을 넘는다")
+
+    # 새 판 — 한 재질에 두 장이 되지 않는다
+    old, new = titled(["die"], extra=["*MAT_ADD_EROSION"] + ERODE), titled(["die"], extra=["*MAT_ADD_EROSION", ERODE[0], c10(0, 60.0)])
+    rc, log, o, rep, d = second_edition(None, old=old, new=new)
+    check("새 판의 값으로 — 카드는 하나, 재질 번호는 물려받은 그대로", rc == 0 and len(o.of("*MAT_ADD_EROSION")) == 1 and row(o)[0] == mid(o) == 3 and row(o, 1)[1] == 60, (o and o.of("*MAT_ADD_EROSION"), log))
+    mine = lambda o: ["*MAT_ADD_EROSION_TITLE", "my limit", c10(3, 0, 0, 0.2), c10(0, 90.0), c10(0)]
+    rc, log, o, rep, d = second_edition(mine, old=titled(["die"]), new=new)
+    said = [r for r in rep["references"] if r["keyword"].startswith("*MAT_ADD_EROSION")] if rep else []
+    check("조각 밖에 적어 둔 기준은 새 조각이 제 기준을 가져오면 카드째 지우고 말한다", rc == 0 and len(o.of("*MAT_ADD_EROSION")) == 1 and "my limit" not in o.raw and c10(0, 90.0) not in o.raw and [r["grade"] for r in said] == ["moved"], (said, log))
+    rc, log, o, rep, d = second_edition(mine, old=titled(["die"]))
+    check("새 조각이 가져오지 않으면 조각 밖의 기준은 그대로 이어진다", rc == 0 and "\n".join(mine(o)) in o.raw, log)
+    rc, log, o, rep, d = second_edition(lambda o: ["*MAT_ADD_EROSION", c10(1, 0, 0, 0.2), c10(0)], old=titled(["die"]), new=new)
+    check("다른 재질의 기준은 건드리지 않는다", rc == 0 and [int(cells(b[0])[0]) for b in o.of("*MAT_ADD_EROSION")] in ([1, 3], [3, 1]), (o and o.of("*MAT_ADD_EROSION"), log))
+    first = run({"phone.k": deck(extra=["*INCLUDE", "inc.k"]), "part.k": titled(["die"]), "inc.k": ["*KEYWORD", "*END"]})[2]
+    inc = {"phone.k": first.raw.splitlines() if first else [], "part_r2.k": new, "inc.k": ["*KEYWORD", "*MAT_ADD_EROSION", c10(3, 0, 0, 0.2), c10(0), "*END"]}
+    again = dict(drop=("target_pid", "at"), target_fragment="part.k", fragment="part_r2.k")
+    refused("인클루드가 그 재질에 기준을 준다 — 멈추고 펼치라고 한다", inc, ["*MAT_ADD_EROSION", "flatten_includes"], **again)
+    rc, log, o, rep, d = run(inc, flatten_includes="true", **again)
+    check("펼치면 인클루드의 것도 지운다", rc == 0 and [row(o, 0, n)[0] for n in range(len(o.of("*MAT_ADD_EROSION")))] == [3], (o and o.of("*MAT_ADD_EROSION"), log))
+
+
 if __name__ == "__main__":
     if len(sys.argv) < 2:
         sys.exit(__doc__)
     BIN = os.path.abspath(sys.argv[1])
     ROOT = tempfile.mkdtemp(prefix="place_fragment_")
     try:
-        for part in (part_a, part_b, part_c, part_d, part_e, part_f, part_g, part_h, part_i, part_j, part_k, part_l, part_m, part_n, part_o):
+        for part in (part_a, part_b, part_c, part_d, part_e, part_f, part_g, part_h, part_i, part_j, part_k, part_l, part_m, part_n, part_o, part_p):
             part()
     finally:
         shutil.rmtree(ROOT, ignore_errors=True)
