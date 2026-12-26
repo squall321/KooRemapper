@@ -395,7 +395,8 @@ BatteryConfig parseBatteryConfig(const std::string& yamlFile) {
     // 관계가 깨진 카드였다). 주지 않으면 G 는 프리셋 그대로고 섞은 값도 예전과 같다
     for (BatteryMatCC* m : {&cfg.matAl, static_cast<BatteryMatCC*>(&cfg.matCu)})
         if (m->elasticGiven) m->G = m->E / (2.0 * (1.0 + m->nu));
-    cfg.matCuAl.mix(cfg.matCu, cfg.matAl);
+    const double cc = cfg.thick.cuCC + cfg.thick.alCC;
+    cfg.matCuAl.mix(cfg.matCu, cfg.matAl, cc > 0.0 ? cfg.thick.cuCC / cc : 0.4);
 
     // layer_gap_frac — wound: 아래 값이 이긴다. 둘 다 적었고 값이 다르면 어느 쪽을 썼는지 알린다(rc 그대로)
     if (gapWoundSet) {

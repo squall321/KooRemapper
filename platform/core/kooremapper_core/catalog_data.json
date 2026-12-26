@@ -14609,7 +14609,7 @@
           "type": "boolean",
           "required": false,
           "default": "false",
-          "desc": "Merge Al+Cu current collectors into composite (Cu 40% + Al 60% by volume) at unit cell boundaries"
+          "desc": "(stacked) Merge the Al and Cu current collectors at unit cell boundaries into one composite layer, mixed by the two foil thicknesses: Cu share = layer_thickness.cu_cc / (cu_cc + al_cc), 0.4 at the default thicknesses (since 2026-12-26 - before, always 40% Cu + 60% Al whatever the thicknesses were)"
         },
         {
           "path": "airbag_fill",
