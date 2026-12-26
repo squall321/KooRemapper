@@ -6757,7 +6757,7 @@
           "type": "array",
           "required": false,
           "default": null,
-          "desc": "List of per-material match rules, each with optional mat_type/thermal overrides. Rules processed in order; when several match one material the later one wins. A lone match: \"*\" applies only to materials no other rule picked."
+          "desc": "List of per-material match rules, each with optional mat_type/thermal overrides. Rules processed in order; when several match one material the later one wins. A lone match: \"*\" applies only to materials no other rule picked. Rules that changed nothing (no matching title or part, a mid not used by the target parts, a number the database does not have) are listed with the reason in one [WARN] line, also when other rules matched (since 2026-12-26)."
         },
         {
           "path": "materials[].match",

@@ -20061,7 +20061,7 @@ bool ModelAssembler::applyMatdb(const MatdbOperation& op, const std::string& con
     // 3. Scan model *MAT blocks
     auto matBlocks = md_scanMatBlocks(rawLines_);
     infoMessages.push_back("[matdb] Found " + std::to_string(matBlocks.size()) + " MAT blocks in model");
-    std::set<const MatdbMaterialRule*> usedInPart;   // 3c 에서 파트를 고른 규칙(그 파트의 MID 는 정의한 재질이 없는 번호일 수 있다)
+    std::set<const MatdbMaterialRule*> chose;   // 무언가를 고른 규칙 — 3c 의 파트(그 MID 는 정의한 재질이 없는 번호일 수 있다) · 4 의 재질 · 인클루드에 맞는 것
     std::set<int> deckMids;
     for (const auto& b : matBlocks) deckMids.insert(b.mid);
 
@@ -20135,7 +20135,7 @@ bool ModelAssembler::applyMatdb(const MatdbOperation& op, const std::string& con
                     }
                 }
                 if (dbMid <= 0) continue;
-                usedInPart.insert(&rule);
+                chose.insert(&rule);
 
                 // Always assign fresh MID so other parts sharing old MID are unaffected
                 int newMid = bumpId(maxMid, "재질 번호");
@@ -20236,6 +20236,7 @@ bool ModelAssembler::applyMatdb(const MatdbOperation& op, const std::string& con
                     const auto nm = named.find(&rule);
                     int m = md_matchRule(blk, rule, db, nm == named.end() ? 0 : nm->second);
                     if (m > 0) {
+                        chose.insert(&rule);
                         dbMid = m;
                         if (!rule.matType.empty()) matType = md_normalizeMatType(rule.matType);
                         if (rule.thermalOverride >= 0) thermal = (rule.thermalOverride != 0);
@@ -20306,14 +20307,6 @@ bool ModelAssembler::applyMatdb(const MatdbOperation& op, const std::string& con
     if (noMatchCount > 0)
         infoMessages.push_back("[WARN] [matdb] No DB match for " + std::to_string(noMatchCount) + " material(s), left as they are: MID=" + noMatch);
 
-    // 덱에 없는 번호를 mid 로 고른 규칙 — 다른 규칙이 맞았어도 말한다(2026-12-23 — 예전엔 말이 없었다). match_part 와 mid 만 적은 것의 mid 는 DB 의 번호다
-    std::string absent;
-    for (const auto& r : op.rules)
-        if (r.mid > 0 && !deckMids.count(r.mid) && !usedInPart.count(&r) && (r.matchPart.empty() || named.count(&r)))
-            absent += (absent.empty() ? "" : ", ") + std::to_string(r.mid);
-    if (!absent.empty())
-        infoMessages.push_back("[WARN] [matdb] materials 규칙의 mid: " + absent + " — 덱에 없는 재질 번호다. 그 규칙은 아무것도 바꾸지 않았다");
-
     // 인클루드 파일의 재질 · 파트는 고치지 않는다 — 규칙이 맞는 것이 있으면 말한다(2026-12-23 — 예전엔 `match: "*"` 가 말없이 두었다).
     //   파트를 골랐으면(target_pid) 그 파트의 재질이 인클루드에 있을 때 위에서 이미 rc 1 이다
     if (want.empty()) {
@@ -20323,13 +20316,15 @@ bool ModelAssembler::applyMatdb(const MatdbOperation& op, const std::string& con
                 bool hit = op.rules.empty();
                 for (const auto& r : op.rules) {
                     const auto nm = named.find(&r);
-                    hit = hit || md_isRestRule(r) || md_matchRule(blk, r, db, nm == named.end() ? 0 : nm->second) > 0;
+                    const bool m = md_matchRule(blk, r, db, nm == named.end() ? 0 : nm->second) > 0;
+                    if (m) chose.insert(&r);
+                    hit = hit || md_isRestRule(r) || m;
                 }
                 if (hit) mids.insert(blk.mid);
             }
             for (const auto& p : md_partsAt(f.lines, deckFieldWidth(rawLines_)))
                 for (const auto& r : op.rules)
-                    if (!r.matchPart.empty() && !p.title.empty() && md_globMatch(r.matchPart, p.title)) pids.insert(p.pid);
+                    if (!r.matchPart.empty() && !p.title.empty() && md_globMatch(r.matchPart, p.title)) { pids.insert(p.pid); chose.insert(&r); }
         }
         std::string what;
         for (const auto& [ids, name] : {std::make_pair(&mids, "재질"), std::make_pair(&pids, "파트")}) {
@@ -20342,6 +20337,49 @@ bool ModelAssembler::applyMatdb(const MatdbOperation& op, const std::string& con
         if (!what.empty())
             infoMessages.push_back("[WARN] [matdb] 인클루드 파일의 " + what + "는 규칙에 맞지만 그대로 두었다" + ma_flattenHint());
     }
+
+    // 아무것도 고르지 않은 규칙 — 다른 규칙이 맞았어도 말한다(mid 는 2026-12-23 · match · match_part 와 고르지 않은 파트의 mid 는 2026-12-26 — 예전엔 모든
+    //   재질이 다른 규칙에 맞으면 말이 없었다). `match: "*"` 는 남은 재질이 없으면 할 일이 없는 것이라 뺀다. match_part 와 mid 만 적은 것의 mid 는 DB 의 번호다
+    std::string absent, idle;
+    int idleCount = 0;
+    for (const auto& r : op.rules) {
+        if (chose.count(&r) || md_isRestRule(r)) continue;
+        const bool byPart = !r.matchPart.empty();
+        if (r.mid > 0 && !deckMids.count(r.mid) && (!byPart || named.count(&r))) {
+            absent += (absent.empty() ? "" : ", ") + std::to_string(r.mid);
+            continue;
+        }
+        const std::string of = want.empty() ? "" : "고른 파트 가운데 ";
+        std::string what, why;
+        if (byPart) {
+            what = "match_part: " + r.matchPart;
+            why = of + "제목이 맞는 파트가 없다";
+            for (const auto& p : md_partsAt(rawLines_)) {
+                if (p.title.empty() || (!want.empty() && !want.count(p.pid)) || !md_globMatch(r.matchPart, p.title)) continue;
+                why = md_layeredPart(p.kw)   ? "맞는 파트가 층마다 재질을 두는 " + p.kw + " 다(PID " + std::to_string(p.pid) + ") — materials 규칙의 mid 로 층의 재질을 골라라"
+                      : named.count(&r)      ? "그 제목이면서 MID 가 " + std::to_string(r.mid) + " 인 파트가 없다"
+                                             : "맞는 파트(PID " + std::to_string(p.pid) + ")에 넣을 DB 재질을 찾지 못했다";
+                if (!md_layeredPart(p.kw)) break;
+            }
+        } else if (r.mid > 0) {
+            what = "mid: " + std::to_string(r.mid);
+            why = !want.empty() && !pickedBy.count(r.mid) ? std::string("고른 파트가 쓰지 않는 재질이다")
+                                                          : std::string("재질 DB 에 그 번호가 없다(다른 재질을 넣으려면 match 로 이름을 적어라)");
+        } else if (!r.match.empty()) {
+            what = "match: " + r.match;
+            why = of.empty() ? "제목에 그 글이 있는 재질이 없다" : "고른 파트의 재질 가운데 제목에 그 글이 있는 것이 없다";
+            for (const auto& b : matBlocks)
+                if ((want.empty() || pickedBy.count(b.mid)) && md_lowerStr(b.titleText).find(md_lowerStr(r.match)) != std::string::npos) why = "그 글을 품은 DB 재질이 없다";
+        } else {
+            what = "고르는 칸(match · mid · match_part)이 없는 규칙";
+        }
+        idle += (idle.empty() ? "" : " / ") + what + (why.empty() ? "" : " — " + why);
+        ++idleCount;
+    }
+    if (!absent.empty())
+        infoMessages.push_back("[WARN] [matdb] materials 규칙의 mid: " + absent + " — 덱에 없는 재질 번호다. 그 규칙은 아무것도 바꾸지 않았다");
+    if (idleCount > 0)
+        infoMessages.push_back("[WARN] [matdb] materials 규칙 " + std::to_string(idleCount) + " 개가 아무것도 바꾸지 않았다: " + idle);
 
     if (matches.empty()) {
         infoMessages.push_back("[WARN] [matdb] No materials matched");
