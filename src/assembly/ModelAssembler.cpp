@@ -19444,13 +19444,13 @@ struct MdMaterialDatabase {
 // `hadBom` — 맨 앞 UTF-8 BOM 을 떼고 읽었으면 true(부르는 쪽이 경고한다 · 2026-12-03 B12 — 예전엔 BOM 앞에서 값을 못 읽어
 // 「Cannot load database」 로 멈췄다)
 // DB 카드 끝의 `$` 줄은 뺀다 — DB 를 만든 파일의 다음 재질 머리글(「$$ --- MID 2: … ---」)이라, 넣은 카드 뒤에 다른 재질의 이름이 따라왔다(2026-12-26).
-//   빈 줄은 카드일 수 있다(*MAT_RIGID 의 마지막 줄) — 거기서 멈춘다
+//   빈 줄은 카드다(*MAT_RIGID 의 둘째 · 셋째 줄 — 칸이 모두 기본값) — 거기서 멈춘다. 예전엔 글자가 하나도 없는 줄을 건너 그 위의 `$` 줄부터 함께 지웠다
 static std::string md_dropTail(std::string card) {
     for (;;) {
-        const size_t e = card.find_last_not_of("\r\n");
-        const size_t b = e == std::string::npos ? std::string::npos : card.rfind('\n', e);
+        const size_t e = card.size() - (!card.empty() && card.back() == '\n' ? 1 : 0);   // 마지막 줄의 끝
+        const size_t b = e == 0 ? std::string::npos : card.rfind('\n', e - 1);
         if (b == std::string::npos || card[b + 1] != '$') return card;
-        card.resize(b);
+        card.resize(b + 1);   // 앞 줄의 줄바꿈은 남긴다 — 앞 줄이 빈 카드면 그 줄바꿈이 그 줄이다
     }
 }
 
