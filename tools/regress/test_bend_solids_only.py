@@ -100,7 +100,7 @@ def main():
                 out[int(l[:8])] = tuple(float(l[8 + 16 * k:24 + 16 * k]) for k in range(3))
         return out
 
-    warns = lambda out: [l for l in out.splitlines() if "[WARN]" in l and "bend" in l]
+    warns = lambda out: [l for l in out.splitlines() if "[WARN]" in l and "bend" in l and "한 층이라" not in l]   # 이 덱의 솔리드는 두께 방향 한 층이다 — 그 말은 test_stress_solids_only L 이 본다
     try:
         for way in ("bend", "assemble"):
             for name, kinds, target, counts in (("셸 파트를 짚었다", {1: "solid", 2: "shell"}, "2", ("셸 4", "두께 셸 0")), ("두께 셸 파트를 짚었다", {1: "solid", 2: "tshell"}, "2", ("셸 0", "두께 셸 4")),

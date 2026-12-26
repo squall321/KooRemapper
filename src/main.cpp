@@ -1954,6 +1954,7 @@ static int runMain(int argc, char* argv[]) {
             if (flipInX || flipInY || flipInZ || alignLow == "source") writes.push_back(outputPath + ".kr_tmp_preproc_flat.k");
             const bool chain = yamlMode && pre_enabled && !pre_output.empty();
             if (chain) {
+                if (const std::string bad = ModelAssembler::givenMaterialRefusal("prestress", pre_E, pre_nu, "`prestress:` 아래"); !bad.empty()) { console.error(bad); return 1; }
                 if (flipX || flipY || flipZ) writes.push_back(outputPath + ".kr_tmp_flipped_ref.k");
                 // ★고리 prestress 가 쓸 이름은 재료가 있는지에 달렸다 — runPrestress 와 같은 판정을 map 이 쓰기 **전에** 한다(2026-11-07).
                 //   예전엔 재료가 없을 때 CSV(prestress.output 그 자리)가 map 산출을 덮는 것을 map 이 산출을 쓴 뒤에야 보았다.
@@ -1977,7 +1978,7 @@ static int runMain(int argc, char* argv[]) {
                 // 재료 — E · nu 를 주면 있다. 아니면 평판(과 그 인클루드)의 *MAT 다 — 하나라도 있으면 dynain 을 쓰거나 멈춘다(runPrestress 와 같다 · 2026-12-23).
                 // 두 경우의 판정이 갈릴 때만 평판을 읽어 정한다(큰 평판을 한 번 더 읽지 않게)
                 bool hasMaterial = true;
-                if (!(pre_E > 0 && pre_nu > 0 && pre_nu < 0.5)) {
+                if (!(pre_E > 0)) {
                     std::string why;
                     const bool clashWith = KooRemapper::output_guard::findClash(withChain(true), mapReads, why);
                     const bool clashWithout = KooRemapper::output_guard::findClash(withChain(false), mapReads, why);

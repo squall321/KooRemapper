@@ -59,7 +59,7 @@ bool DynainWriter::writeFile(
     }
 
     buffer << "$ Strain type: "
-           << (strainType == StrainType::ENGINEERING ? "Engineering" : "Green-Lagrange")
+           << (!strainNote_.empty() ? strainNote_ : strainType == StrainType::ENGINEERING ? "Engineering" : "Green-Lagrange")
            << "\n";
     buffer << "$ Large deformation: " << (largeDeformation_ ? "Yes" : "No") << "\n";
     buffer << "$\n";

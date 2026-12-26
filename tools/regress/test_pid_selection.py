@@ -873,16 +873,20 @@ def part_l(bx):
     U, deck = uses(), six_kinds()
     any_ = {1, 2, 3, 6, 7}
     takes = {"tet10": ({3}, "사면체"), "hex20": ({1, 6}, "육면체"), "quad8": ({2}, "사각 셸"), "tria6": ({7}, "삼각 셸"), "refine": (any_, "셸 · 솔리드"),
-             "split": ({1, 6}, "육면체 · 오면체 · 두께 셸"), "wrap": (any_, "셸 · 솔리드"), "fillet": ({1, 6}, "육면체 · 오면체 · 두께 셸"), "formstrain": ({2, 7}, "사각 셸 · 삼각 셸")}
+             "split": ({1, 6}, "육면체 · 오면체 · 두께 셸"), "wrap": ({1, 3}, "셸 · 솔리드"), "fillet": ({1, 6}, "육면체 · 오면체 · 두께 셸"), "formstrain": ({2, 7}, "사각 셸 · 삼각 셸")}
+    stops = {"wrap": {2, 6, 7}}   # wrap 은 솔리드만 — 셸 · 두께 셸뿐인 파트는 멈춘다(2026-12-26 · squeeze · bend 와 같은 규칙)
     warn = lambda r: [l.strip() for l in r.text.splitlines() if "바꿀 요소(" in l]
     line = lambda op, ids, what: "[WARN] %s: PID %s 에는 이 단계가 바꿀 요소(%s)가 없다 — 그 파트는 그대로 둔다" % (op, ", ".join(map(str, ids)), what)
     for op, (ok, what) in takes.items():
         bad = []
         for p in range(1, 8):
             r = bx.asm([item(op, one(p), U[op])], deck)
-            if r.rc != 0 or r.k is None or warn(r) != ([] if p in ok else [line(op, [p], what)]):
+            if p in stops.get(op, ()):
+                if r.rc != 1 or r.files or op + " 은 솔리드만" not in r.text:
+                    bad.append((p, r.rc, r.files, r.text[-200:]))
+            elif r.rc != 0 or r.k is None or warn(r) != ([] if p in ok else [line(op, [p], what)]):
                 bad.append((p, r.rc, warn(r), r.text[-200:]))
-        check("★%s — 바꿀 요소가 있는 파트 %s 는 말이 없고 나머지는 [WARN] 한 줄 · rc 0" % (op, sorted(ok)), not bad, bad[:2])
+        check("★%s — 바꿀 요소가 있는 파트 %s 는 말이 없고 나머지는 [WARN] 한 줄 · rc 0%s" % (op, sorted(ok), " · %s 는 rc 1" % sorted(stops[op]) if op in stops else ""), not bad, bad[:2])
         it = lambda sel: [item(op, sel, U[op])]
         good = min(ok)
         mix, lone, every = bx.asm(it(many([good, 5, 4])), deck), bx.asm(it(one(good)), deck), bx.asm(it(""), deck)

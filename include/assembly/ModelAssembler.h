@@ -10,6 +10,8 @@
 #include "assembly/CarryoverContacts.h"
 #include "parser/DeckVariants.h"   // deck_variants — 변수 정의 · 고침 · 결과(2026-12-19)
 #include "parser/ElementCardLayout.h"   // ElemFamily — 요소 카드 걸음 공개 창구(forEachElementCard)
+#include "parser/PartCards.h"           // Uses — 파트들이 쓰는 섹션 · 재질 · 모래시계 번호
+#include "parser/IdRefs.h"               // ElemFamily — strip 이 지운 요소를 족마다 모은다
 #include "parser/NewNodeRefs.h"         // 새 절점의 부모 절점 규칙(K23)
 #include "assembly/RefineSegments.h"   // 쪼갠 요소의 면을 적은 세그먼트를 자식 면으로(2026-12-23)
 #include "assembly/AssemblyConfig.h"
@@ -90,6 +92,11 @@ public:
                                                        std::map<int, std::string>* uncounted = nullptr);
     // why(위)를 op 의 오류 글로 — 「<op>: 초기 응력을 셀 재질을 찾지 못했다 — …」. how — E · nu 를 주는 길(비면 맨 위 `material:`)
     static std::string noMaterialText(const std::string& opName, const std::map<int, std::string>& why, const std::string& how = "");
+    // 준 E · nu 로 응력을 셀 수 없으면 그 까닭 글 — 둘 다 0(안 적음)이거나 쓸 수 있으면 빈 글. from — 그 값을 준 자리. 예전엔 nu 가 범위 밖이면 함께 준 E 까지
+    //   말없이 버리고 덱의 재질로 셌다(2026-12-26)
+    static std::string givenMaterialRefusal(const std::string& opName, double E, double nu, const std::string& from = "맨 위 `material:`");
+    // 3 차원 후크 식이 서지 않는 PR 의 파트를 mats 에서 빼고 why 에 까닭을 적는다 — 0.5 는 0 으로 나눠 inf 를, 그보다 크면 부호가 뒤집힌 응력을 썼다(2026-12-26)
+    static void dropBadPoisson(std::map<int, MaterialData>& mats, std::map<int, std::string>& why);
     static std::string missingPartsWhy(const std::string& opName, const std::vector<int>& pids, const std::string& modelPath, const Mesh* mesh,
                                        bool refOnly = false);
     // ★한 실행의 잇기(사용자 결정 F2-2 · 2026-12-05) — assemble 실행기가 처리 하나가 끝날 때마다 부른다. 그 처리가 더한 요소(솔리드 · 셸)와 차수를
@@ -215,6 +222,8 @@ public:
     std::map<int, int> addedPartSections() const;
     // 응력을 셀 파트마다의 재질 — 맨 위 material: 이 있으면(E > 0 · 0 < nu < 0.5) 모두 그것, 없으면 파트의 재질. 하나라도 못 찾으면 까닭 글로 false
     bool stressMaterials(const std::string& opName, const std::set<int>& pids, double E, double nu, std::map<int, MaterialData>& out);
+    // 굽는 자리의 솔리드 중심이 모두 중면이면(두께 방향 한 층) 응력이 모두 0 이라고 말한다(2026-12-26 — bend · indent · 예전엔 말없이 0 을 썼다)
+    void warnOneLayer(const std::string& opName, size_t bent, double farthest, double thickness, int normalAxis);
     bool setAddedPartSection(int pid, int newSec);
     // 파트 카드 · 섹션 · 재질을 고친 단계(matswap)의 끝 — 읽은 메시의 파트 표(SECID · MID · ELFORM)와 셸 두께 · 재질 표를 지금 덱으로 맞춘다
     void rereadPartTables(const std::vector<int>& pids);
@@ -307,6 +316,8 @@ public:
     // 고른 파트가 다 있나 — *PART 카드로 본다(주 덱 · 앞 op 이 덧붙인 블록 · 인클루드 · battery 덱). 없으면 「PID N not found in model」. mainOnly 면
     // 카드가 인클루드에만 있는 파트도 멈춘다(*PART 카드를 고치는 matdb). 거짓이면 errorMessage_ 를 채웠다(2026-12-22)
     bool selectedPartsPresent(const std::vector<int>& pids, const std::string& opName, bool mainOnly);
+    // except 말고 다른 파트가 쓰는 SECID · MID · HGID — 주 덱 · 인클루드 · 이 실행의 앞 op 이 덧붙인 카드까지(part_cards::addUses · 2026-12-26)
+    part_cards::Uses otherPartUses(const std::set<int>& except) const;
     // 그 파트의 MID — 리더의 파트 · `*PART` 카드(주 덱 · 인클루드 · 넣을 블록). 못 찾으면 0
     int partMidAnywhere(int pid) const;
     // 길이를 모르는 재질 묶음(꼴을 모름) 뒤쪽에 `*PART` 가 가리키는 다른 MID 가 쌓여 있으면 그 까닭(IGA 베끼기 — 빈 글이면 괜찮다)
@@ -453,6 +464,8 @@ public:
     //   번들 카드(PARAMETER · PART 뺀 줄)에서 번들 PART 의 SECID 섹션을 찾아 키워드 · ELFORM(매개변수는 resolve 로)을 낸다 — 없으면 false
     static bool matswapBundleSection(const std::vector<std::string>& cards, int bundleSecid, const std::function<int(const std::string&)>& resolve,
                                      std::string& keyword, int& elform);
+    // `*PART` 변형(옵션 · 층 꼴)이 정의하는 PID → 그 키워드 — 번호 커서와 같은 훑기(단독 matswap 의 거절 글도 쓴다)
+    static std::map<int, std::string> definedPartVariantIds(const std::vector<std::string>& lines);
     // 섹션 키워드 · ELFORM 의 종류(0 솔리드 · 1 셸 · -1 그 밖)와 차수(2 · 1 · 모름 0 — 사용자 정의 101 ~ 105 · 셸 201 · 두께 셸 · 옵션 섹션)
     static int matswapSectionOrder(const std::string& keyword, int elform, int& kind);
     // 파트의 그 종류 요소를 꼴 이름별로(2차 · 1차) 센다 — order(eid) 가 2 · 1 이면 그 차수(같은 실행의 앞 op 이 바꾼 차수 · 0 이면 메시대로),
@@ -533,8 +546,10 @@ private:
     // Tracking changes
     std::set<int> removedNodeIds_;
     std::set<int> removedElementIds_;
+    std::map<idrefs::ElemFamily, std::set<int>> strippedElems_;   // strip 이 덱 줄에서 지운 요소 — 그것을 가리키는 카드가 산출에 남으면 쓸 때 말한다
     // 이 op 이 지운 요소(removedBefore 뒤에 removedElementIds_ 에 든 것)를 가리키는 카드가 있으면 errorMessage_ 를 채우고 true(2026-12-05 · K3)
-    bool refusedRefsToRemoved(const std::set<int>& removedBefore, const std::string& opName);
+    //   byDetail — replace(자식이 아니라 상세 메시가 갈음한다). 칸 뜻을 단정하지 못한 블록은 막지 않고 [WARN] 한 줄
+    bool refusedRefsToRemoved(const std::set<int>& removedBefore, const std::string& opName, bool byDetail = false);
     // ★split · fillet(야코비안 고침)이 지운 부모를 가리키는 카드(사용자 결정 Q1 · 2026-12-12 — refine · meshfix · 이월 적용의 K3 와 다른 규칙) — 정본
     //   idrefs 의 목록 갈래(*SET_SOLID · *SET_SHELL · *SET_TSHELL · *SET_BEAM 의 멤버)는 부모 자리에 자식 번호들을 넣고, 요소 하나를 가리키는 칸(이력 ·
     //   죽임 · 초기 응력) · 칸 뜻을 단정하지 못한 블록 · 인클루드 안의 카드 · 자식 없이 지운 부모를 가리키는 카드가 있으면 errorMessage_ 에 목록을 채우고
@@ -554,6 +569,7 @@ private:
 
     // Dynain accumulation
     std::vector<ElementResult> accumulatedResults_;
+    size_t greenResults_ = 0;   // 그 가운데 Green-Lagrange 변형률로 센 것(replace 의 prestress) — dynain 머리의 주석이 말한다
     std::vector<std::pair<size_t, std::string>> resultsBy_;   // (그 처리가 끝난 때의 결과 수, 처리 이름) — 결과를 낸 처리(noteOpFinished)
     std::set<int> resultsLeft_;                               // pid_refs: warn 으로 말하고 둔 결과의 지운 요소 — 뒤 처리의 이름으로 다시 말하지 않는다
     std::vector<std::string> steps_;                          // 단계의 이름(「2 단계 restack」) — 끝이 지금 단계(beginStep)
@@ -573,10 +589,9 @@ private:
     int maxAuxElementId_ = 0;
 
     // ── 이월 계획 적용(CarryoverApply.cpp) ─────────────────────────────────────
-    // 그 줄들(주 덱이거나 펼친 닫힘)이 정의하는 MID · SECID(→ 그 키워드) · `*PART` 변형 PID(→ 그 키워드) — 번호 커서와 같은 훑기를 쓴다
+    // 그 줄들(주 덱이거나 펼친 닫힘)이 정의하는 MID · SECID(→ 그 키워드) — 번호 커서와 같은 훑기를 쓴다
     static std::set<int> definedMaterialIds(const std::vector<std::string>& lines);
     static std::map<int, std::string> definedSectionIds(const std::vector<std::string>& lines);
-    static std::map<int, std::string> definedPartVariantIds(const std::vector<std::string>& lines);
     // 같은 훑기로 번호마다 정의한 블록의 키워드 줄 전부(나온 차례) — 둘 이상이면 그 번호가 두 번 정의됐다(StepForge 권고 D-681)
     static std::map<int, std::vector<size_t>> materialDefinitionLines(const std::vector<std::string>& lines);
     // (sectionDefinitionLines 는 위 공개 자리)

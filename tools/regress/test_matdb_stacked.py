@@ -18,6 +18,8 @@
   B `match_part: "PLATE"` + `*MAT_ADD_EROSION` MID 1 — rc 0 · MID 1 정의가 없고 그 MID 를 가리키는 `*MAT_ADD_EROSION` 도 없다 · 파트의 새 MID 가
     정의돼 있다
   C `match: "*"` 대조 — 덧붙임이 있는 MID 를 바꿔 넣으면 덧붙임은 남는다(예전 그대로)
+  D `mid: 2` 만 — 쌓인 둘째 재질이 DB 의 2 번으로 바뀌고 첫째는 그대로 · 넣은 카드 뒤에 DB 의 다음 재질 이름이 적힌 `$` 줄이 따라오지 않는다
+    (2026-12-26 · 미룬 결함 72 — 예전엔 「$$ --- MID 3: … ---」 가 붙어, 넣지 않은 재질의 이름이 덱에 남았다 · 풀이에는 영향이 없다)
 
 usage: test_matdb_stacked.py <KooRemapper 바이너리>
 """
@@ -139,6 +141,12 @@ def main():
                 check("C — 바꿔 넣은 MID 1 의 덧붙임은 남는다(새 재질에 붙는다 · 예전 그대로)", 1 in ero, (sorted(mats), ero))
             else:
                 check("C — (대조) DB 에 맞는 재질이 없어 바꿔 넣지 않았다 — 덧붙임은 그대로", 1 in ero, (sorted(mats), ero, out[-200:]))
+        rc, out, txt, inp = setup(binary, top, "d", stacked, head.replace("materials:", "thermal: true\nmaterials:") + "  - mid: 2\n")
+        if check("D 쌓인 둘째 재질 · mid: 2 — rc 0 · 산출", rc == 0 and txt is not None, out[-300:]):
+            mats, _, _ = facts(txt)
+            orig, _, _ = facts(inp)
+            check("D — MID 2 는 DB 의 2 번으로 · MID 1 은 원래 값 그대로", len(mats.get(2, [])) >= 1 and mats[2][0][0] == "Mobile.STS304" and mats.get(1) == orig.get(1), mats)
+            check("D — 넣은 카드 뒤에 다른 재질의 이름이 적힌 주석이 없다", "$$ ---" not in txt, [l for l in txt.split("\n") if l.startswith("$$ ---")])
     finally:
         shutil.rmtree(top, ignore_errors=True)
     print()

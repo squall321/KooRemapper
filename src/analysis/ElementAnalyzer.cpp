@@ -142,7 +142,9 @@ ElementResult ElementAnalyzer::analyzeElement(
         return analyzeTet4(elem, refNodes, defNodes, elemMaterial);
     }
     else {
-        result.errorMessage = "Unsupported element type";
+        result.errorMessage = elem.type == ElementType::QUAD4 ? "셸은 셈하지 않는다(솔리드만)"
+                            : elem.type == ElementType::TET10 ? "10 절점 사면체는 셈하지 않는다(8 절점 육면체 · 6 절점 쐐기 · 4 절점 사면체만)"
+                                                              : "셈하지 않는 요소 종류다(8 절점 육면체 · 6 절점 쐐기 · 4 절점 사면체만)";
         return result;
     }
 }

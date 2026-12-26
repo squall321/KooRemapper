@@ -128,6 +128,18 @@ inline std::string kw_fixedFromFree(const std::string& line, int width = 10) {
     return out;
 }
 
+// 칸이 어긋난 줄(공백으로 벌린 카드 — 정본 리더는 토큰으로 읽는다)을 칸 폭에 맞춰 다시 적는다 — 칸 자리에 쓰기 전에. 고정폭 · 쉼표 줄은 그대로
+inline std::string kw_aligned(const std::string& line, int width = 10) {
+    const std::string body = line.substr(0, line.find('$'));
+    if (body.find(',') != std::string::npos) return line;
+    const auto cells = kw_tok10(body, width);
+    if (std::none_of(cells.begin(), cells.end(), [](const std::string& t) { return t.find_first_of(" \t") != std::string::npos; })) return line;
+    std::istringstream in(body);
+    std::string out, t;
+    while (in >> t) out += (out.empty() ? "" : ",") + t;
+    return kw_fixedFromFree(out, width);
+}
+
 // Set a fixed-width field at [pos, pos+width) in a line (right-aligned)
 // ⚠ 자유 형식(쉼표) 줄이면 먼저 고정폭으로 바꾼다 — 칸 위치에 그대로 쓰면 쉼표 줄이 깨진다.
 inline std::string kw_setField(const std::string& line, int pos, int width,

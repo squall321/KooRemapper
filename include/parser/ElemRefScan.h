@@ -43,6 +43,9 @@ Report scanLines(const std::vector<std::string>& lines, int deckFw, const std::s
 // 보고 한 줄 — 「*SET_SOLID(줄 12) 3 곳 · 첫 줄 13 · 요소 1, 2, 100」(인클루드면 「· 인클루드 <경로>」)
 std::string describe(const Block& b);
 
+// strip 이 지운 요소(removed 개)를 가리키는 카드가 남았으면 경고 글, 아니면 빈 글 — 키워드마다 한 칸으로 모은다. 단독 strip 과 assemble 의 strip 이 함께 쓴다(2026-12-26)
+std::string leftAfterStrip(const std::vector<Report>& reports, size_t removed);
+
 // 족 이름(글에 쓴다) — 솔리드 · 셸 · 두께 셸 · 보
 const char* familyName(idrefs::ElemFamily fam);
 

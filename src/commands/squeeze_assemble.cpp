@@ -247,8 +247,10 @@ int runSqueeze(const std::string& meshFile, const std::string& configFile,
     if (!hasYamlMaterial && !config.strainMode) {
         std::set<int> need;
         for (const auto& pc : config.parts) if (!pc.hasSwelling()) need.insert(pc.pid);
+        if (const std::string bad = ModelAssembler::givenMaterialRefusal("squeeze", config.E, config.nu); !need.empty() && !bad.empty()) { console.error(bad); return 1; }
         bool anyMat = false;
         partMats = ModelAssembler::partMaterialsOf(meshFile, need, noMat, anyMat);
+        ModelAssembler::dropBadPoisson(partMats, noMat);
     }
     bool hasKFileMaterial = (mesh.getMaterialCount() > 0 || !partMats.empty());
 

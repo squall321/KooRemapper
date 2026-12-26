@@ -3,6 +3,7 @@
 #include "parser/OutputGuard.h"   // 쓸 파일이 읽는 파일을 덮는지(2026-11-07)
 #include "parser/IdAllocator.h"   // 인클루드 닫힘까지 센 최대값 · 못 본 자리 경고
 #include "parser/MaterialIds.h"   // 재질 번호 공용 훑기(열 재질 · 덧붙임 카드 · 쌓인 묶음 — 2026-11-08)
+#include "parser/PartCards.h"     // 파트 카드 걸음 · 다른 파트가 쓰는 번호(2026-12-26)
 #include "parser/DeckWriter.h"
 #include "util/YamlComment.h"
 #include "util/YamlUnknownKey.h"   // 모르는 키 경고 한 줄(D12)
@@ -129,18 +130,6 @@ static MswBundle msw_parseBundle(const std::string& path) {
     return bnd;
 }
 
-// *PART(· _TITLE) 줄인가 — 폭 접미사 · 꼬리글을 떼고 보고, 그 블록의 칸 폭을 cw 에 준다(조립기 `mw_partKw` 와 같다 · 2026-12-22)
-static bool msw_partKw(const std::string& kwLine, int& cw) {
-    cw = kw_cardWidth(kwLine, msw_cw);
-    const std::string kw = KooRemapper::deckscan::kwBare(KooRemapper::deckscan::keywordToken(kwLine));
-    return kw == "*PART" || kw == "*PART_TITLE";
-}
-
-// *PART 카드 줄인가 — 첫 칸(PID)이 양수(카드 뒤 떠돌이 빈 줄 · 글 줄은 카드가 아니다 — 조립기 `mw_cardPid` 와 같다)
-static bool msw_cardPid(const std::vector<std::string>& toks) {
-    try { return !toks.empty() && std::stoi(toks[0]) > 0; } catch (...) { return false; }
-}
-
 static int msw_scanMaxId(const std::vector<std::string>& lines,
                           const std::string& prefix) {
     int maxId=0, cw=msw_cw;
@@ -167,57 +156,12 @@ static int msw_scanMaxId(const std::vector<std::string>& lines,
     return maxId;
 }
 
+// 파트 카드 — 옵션 꼴(*PART_CONTACT · _INERTIA …)도 Card 2 가 같다. 층마다 재질을 적는 파트는 뺀다(조립기 `mw_partCards` 와 같다)
 static MswPartInfo msw_getPartInfo(const std::vector<std::string>& lines, int targetPid) {
-    MswPartInfo info;
-    bool inPart=false; bool titleDone=false; int cw=msw_cw;
-    for (int i=0; i<(int)lines.size(); ++i) {
-        std::string tr = kw_trim(lines[i]);
-        if (tr.empty()) { if (inPart) titleDone=true; continue; }   // 제목 자리의 빈 줄은 빈 제목
-        if (KooRemapper::deckscan::isKeywordLine(lines[i])) {   // 1열 규칙(리더와 같다 — 들여 쓴 `*` 줄은 데이터 · 3차 6판)
-            inPart=msw_partKw(lines[i], cw); titleDone=false; continue;
-        }
-        if (!inPart || tr[0]=='$') continue;
-        if (!titleDone) { titleDone=true; continue; }
-        auto toks = kw_tok10(lines[i], cw);
-        // PID SECID MID 3필드만 쓴 PART 도 허용 (generate box 출력 등). EOSID·HGID 생략 = 0
-        if (toks.size()>=3) {
-            try {
-                int pid=std::stoi(toks[0]);
-                if (pid==targetPid) {
-                    info.pid=pid; info.secid=std::stoi(toks[1]);
-                    info.mid=std::stoi(toks[2]);
-                    info.hgid=(toks.size()>=5 && !toks[4].empty()) ? std::stoi(toks[4]) : 0;
-                    info.dataLine=i; info.w=cw; return info;
-                }
-            } catch(...) {}
-        }
-        if (msw_cardPid(toks)) titleDone=false;
-    }
-    return info;
-}
-
-static bool msw_isShared(const std::vector<std::string>& lines,
-                          int fieldIdx, int targetId, int excludePid) {
-    bool inPart=false; bool titleDone=false; int cw=msw_cw;
-    for (const auto& ln : lines) {
-        std::string tr = kw_trim(ln);
-        if (tr.empty()) { if (inPart) titleDone=true; continue; }   // 제목 자리의 빈 줄은 빈 제목
-        if (KooRemapper::deckscan::isKeywordLine(ln)) {   // 1열 규칙(리더와 같다 — 들여 쓴 `*` 줄은 데이터 · 3차 6판)
-            inPart=msw_partKw(ln, cw); titleDone=false; continue;
-        }
-        if (!inPart || tr[0]=='$') continue;
-        if (!titleDone) { titleDone=true; continue; }
-        auto toks = kw_tok10(ln, cw);
-        if ((int)toks.size()>fieldIdx) {
-            try {
-                int pid=std::stoi(toks[0]);
-                if (pid==excludePid) { titleDone=false; continue; }
-                if (std::stoi(toks[fieldIdx])==targetId) return true;
-            } catch(...) {}
-        }
-        if (msw_cardPid(toks)) titleDone=false;
-    }
-    return false;
+    for (const auto& p : KooRemapper::part_cards::parts(lines, msw_cw))
+        if (p.pid == targetPid && !p.layered)
+            return {p.pid, p.secid, p.mid, p.hgid, static_cast<int>(p.card), kw_cardWidth(lines[p.kwLine], msw_cw)};
+    return {};
 }
 
 static std::string msw_resolveLine(const std::string& line,
@@ -241,7 +185,7 @@ static std::string msw_resolveLine(const std::string& line,
 // 칸 폭 · 쉼표 줄은 `kw_setField` 가 맡는다(LONG · `+` 블록이면 w 20)
 static std::string msw_updatePartLine(const std::string& ln, int w,
                                        int newSecid, int newMid, int newHgid) {
-    std::string r = kw_setField(ln, w, w, std::to_string(newSecid));
+    std::string r = kw_setField(kw_aligned(ln, w), w, w, std::to_string(newSecid));
     r = kw_setField(r, 2*w, w, std::to_string(newMid));
     return kw_setField(r, 4*w, w, std::to_string(newHgid));
 }
@@ -296,7 +240,11 @@ int runMatswap(const std::string& modelFile, const std::string& bundleFile,
     // 3. Get target PART info
     MswPartInfo tp = msw_getPartInfo(modelLines, targetPid);
     if (tp.dataLine < 0) {
-        console.error("PID " + std::to_string(targetPid) + " not found in model");
+        const auto v = KooRemapper::ModelAssembler::definedPartVariantIds(modelLines);
+        const auto it = v.find(targetPid);
+        const bool layered = it != v.end() && (it->second.rfind("*PART_COMPOSITE", 0) == 0 || it->second.rfind("*PART_STACKED", 0) == 0);
+        console.error("PID " + std::to_string(targetPid) + (layered ? " 은 " + it->second + " 파트다 — 층마다 재질을 적어 번들 하나로 바꿀 수 없다. 출력 파일을 쓰지 않았습니다"
+                                                                   : std::string(" not found in model")));
         return 1;
     }
     console.println("[matswap] Current PART " + std::to_string(targetPid) +
@@ -330,10 +278,14 @@ int runMatswap(const std::string& modelFile, const std::string& bundleFile,
     }
 
     // 4. Check which IDs are shared with other PARTs
-    bool hgidShared  = msw_isShared(modelLines, 4, tp.hgid,  targetPid);
-    bool secidShared = msw_isShared(modelLines, 1, tp.secid, targetPid);
-    // COMPOSITE 층이 그 MID 를 가리키면 쓰이는 것이다 — 지우면 층 카드가 없는 재질을 가리킨다(D17 · 2026-12-04)
-    bool midShared   = msw_isShared(modelLines, 2, tp.mid,   targetPid) || KooRemapper::compositePlyMids(modelLines).count(tp.mid) > 0;
+    //    옵션 꼴(*PART_CONTACT …) · 층의 재질(D17 · 2026-12-04) · 인클루드의 파트까지(2026-12-26 — 예전엔 주 덱의 맨 *PART 만 보아 그 파트가 쓰는 것을 지웠다)
+    KooRemapper::part_cards::Uses others;
+    const int deckFw = KooRemapper::deckFieldWidth(modelLines);
+    KooRemapper::part_cards::addUses(modelLines, {targetPid}, others, deckFw);
+    for (const auto& f : inclClosure.files) KooRemapper::part_cards::addUses(f.lines, {targetPid}, others, deckFw);
+    bool hgidShared  = others.hgid(tp.hgid);
+    bool secidShared = others.secid(tp.secid);
+    bool midShared   = others.mid(tp.mid);
     console.println("[matswap] ID sharing -> MID:" + std::string(midShared?"shared":"orphan") +
                     "  SECID:" + std::string(secidShared?"shared":"orphan") +
                     "  HGID:" + std::string(hgidShared?"shared":"orphan"));

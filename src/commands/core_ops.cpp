@@ -1293,7 +1293,8 @@ int runPrestress(const std::string& refFile, const std::string& defFile,
     // 파트의 재질 — 주 덱 · 인클루드(assemble · squeeze 와 같은 읽기). 솔리드가 있는 파트 하나라도 재질이 없거나 값이 깨졌으면 멈춘다(2026-12-23 — 예전엔 인클루드의
     //   재질을 안 읽고 그 파트에 0 응력을 썼다 · [WARN] · rc 0). 정의는 있고 우리가 응력을 세지 않는 종류(고무 · 폼 · NULL · 접착 …)의 파트는 0 으로 두고 [WARN]
     //   한 줄로 댄다 — 이 명령은 파트를 고를 수 없다. 셀 파트가 하나도 없으면 멈춘다(2026-12-24). 응력은 0 <= nu < 0.5 일 때만 센다(ElementAnalyzer)
-    const bool hasCmdLineMaterial = (E > 0 && nu > 0 && nu < 0.5);
+    if (const std::string bad = ModelAssembler::givenMaterialRefusal("prestress", E, nu, chainReads ? "`prestress:` 아래" : "--E · --nu"); !bad.empty()) { console.error(bad); return 1; }
+    const bool hasCmdLineMaterial = E > 0;
     bool hasKFileMaterial = (refMesh.getMaterialCount() > 0);
     std::map<int, std::string> uncounted;
     if (!hasCmdLineMaterial) {
@@ -1473,7 +1474,7 @@ int runPrestress(const std::string& refFile, const std::string& defFile,
     // `*INITIAL_STRESS_SOLID` 블록**을 쓰고, 동반 `.k` 가 그것을 `*INCLUDE` 했다 — 셸 전용 덱
     // (`*ELEMENT_SHELL` 만)에 돌렸을 때 실제로 그렇게 나왔다(2026-10-02 검증 중 발견).
     // `prestress` 는 솔리드 네이티브다(`*INITIAL_STRESS_SOLID`). 셸은 `ElementAnalyzer` 가
-    // "Unsupported element type" 으로 전부 무효 처리하므로, 그 덱은 애초에 이 op 의 대상이 아니다.
+    // 전부 무효 처리하므로, 그 덱은 애초에 이 op 의 대상이 아니다.
     // 성공처럼 생긴 실패를 내보내지 않는다.
     if (results.validElements == 0) {
         const auto* er = results.invalidToReport();
@@ -1481,6 +1482,13 @@ int runPrestress(const std::string& refFile, const std::string& defFile,
             console.error("초기응력을 계산할 수 있는 요소가 하나도 없습니다(유효 0 / 무효 " + std::to_string(results.invalidElements) +
                           ") — 요소 " + std::to_string(er->elementId) + ": " + er->errorMessage);
             console.info("  → 두 메시를 `info` 로 보아 음수 부피(Negative Jacobian)가 있는 쪽을 바로 만든 뒤 다시 돌리세요.");
+            return 1;
+        }
+        for (const auto& [eid, e] : refMesh.elements) {   // 솔리드인데 2차다 — 「솔리드 전용」 은 까닭이 아니다(2026-12-26)
+            if (e.type != ElementType::TET10) continue;
+            console.error("초기응력을 계산할 수 있는 요소가 하나도 없습니다(유효 0 / 무효 " + std::to_string(results.invalidElements) +
+                          ") — 요소 " + std::to_string(eid) + ": 10 절점 사면체는 셈하지 않습니다(8 절점 육면체 · 6 절점 쐐기 · 4 절점 사면체만).");
+            console.info("  → 두 메시를 `elform`(target_elform: 10)으로 4 절점 사면체로 내린 뒤 다시 돌리세요 — 요소 번호는 그대로입니다.");
             return 1;
         }
         console.error("초기응력을 계산할 수 있는 요소가 하나도 없습니다(유효 0 / 무효 " +

@@ -325,7 +325,7 @@ bool compositePlyLine(const std::string& line, int intFw);
 
 // 덱 줄의 COMPOSITE 블록(쌓지 않은 꼴)이 층 카드로 가리키는 MID 전부 — `_COMPOSITE` 는 칸 1 · 5(MID1 · MID2), `_COMPOSITE_LONG` 은 칸 1
 // (10 칸 표 · long 20). 파트 MID 와 다를 수 있어 「다른 파트가 안 쓰는 MID」 를 지우는 쪽(matswap · matdb)이 쓰임으로 센다(D17 · 2026-12-04)
-std::set<int> compositePlyMids(const std::vector<std::string>& lines);
+std::set<int> compositePlyMids(const std::vector<std::string>& lines, int deckFw = 0);   // deckFw — 머리 없는 인클루드면 주 덱의 폭(0 이면 줄에서)
 
 // COMPOSITE 층 카드 한 줄의 층(적분점)들 — `_COMPOSITE` 는 (칸 1 MID1 · 칸 2 THICK1) · (칸 5 MID2 · 칸 6 THICK2), `_COMPOSITE_LONG` 은
 // (칸 1 · 칸 2) 하나(10 칸 표 · long 20 — Vol_I 162317 · 162354). MID 가 0 · 빈 칸 · -1(빠진 층)인 층은 빼고, 못 읽은 두께는 NaN ·

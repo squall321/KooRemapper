@@ -7,6 +7,9 @@
 #include "util/YamlUnknownKey.h"   // 모르는 키 경고 한 줄(D12)
 #include "cli/ConsoleOutput.h"
 #include "util/MidNodeOrder.h"   // 옛 차례 10 절점 사면체 경고
+#include "assembly/ModelAssembler.h"   // forEachElementCard — 요소 카드 걸음 정본
+#include "parser/DeckScan.h"
+#include "parser/ElemRefScan.h"      // 지운 요소를 가리키는 카드
 
 #include <string>
 #include <vector>
@@ -240,8 +243,20 @@ int runStrip(const std::string& yamlFile, ConsoleOutput& console)
     }
     std::ostream& outf = outf_w.stream();
 
+    auto shouldStrip = [&](const std::string& keywordLine) {
+        const std::string upper = st_toUpper(st_trim(keywordLine));
+        for (const auto& sk : stripSet) {
+            // Check if any strip keyword is a prefix of this keyword line, and a complete keyword match:
+            // either exact length, or next char is space/underscore/tab
+            if (upper.size() >= sk.size() && upper.compare(0, sk.size(), sk) == 0 &&
+                (upper.size() == sk.size() || upper[sk.size()] == ' ' || upper[sk.size()] == '_' || upper[sk.size()] == '\t')) return true;
+        }
+        return false;
+    };
+
     // Line-by-line processing
     bool skipping = false;
+    bool cutElements = false, keptRefs = false;   // *ELEMENT 를 지웠나 · 요소를 가리킬 수 있는 카드를 남겼나
     long long totalLines = 0;
     long long skippedLines = 0;
     std::string line;
@@ -251,31 +266,15 @@ int runStrip(const std::string& yamlFile, ConsoleOutput& console)
 
         // Check if this line starts a new keyword block
         if (!line.empty() && line[0] == '*') {
-            std::string upper = st_toUpper(st_trim(line));
-
-            // Check if any strip keyword is a prefix of this keyword line
-            bool shouldStrip = false;
-            for (const auto& sk : stripSet) {
-                if (upper.size() >= sk.size() &&
-                    upper.compare(0, sk.size(), sk) == 0) {
-                    // Make sure it's a complete keyword match:
-                    // either exact length, or next char is space/underscore/newline
-                    if (upper.size() == sk.size() ||
-                        upper[sk.size()] == ' ' ||
-                        upper[sk.size()] == '_' ||
-                        upper[sk.size()] == '\t') {
-                        shouldStrip = true;
-                        break;
-                    }
-                }
-            }
-
-            if (shouldStrip) {
+            const std::string kw = KooRemapper::deckscan::kwBare(KooRemapper::deckscan::keywordToken(line));
+            if (shouldStrip(line)) {
                 skipping = true;
+                cutElements = cutElements || kw.rfind("*ELEMENT", 0) == 0;
                 ++skippedLines;
                 continue;
             } else {
                 skipping = false;
+                keptRefs = keptRefs || kw == "*INCLUDE" || KooRemapper::idrefs::mayReference(kw);
             }
         }
 
@@ -294,6 +293,32 @@ int runStrip(const std::string& yamlFile, ConsoleOutput& console)
     console.info("  Total lines: " + std::to_string(totalLines));
     console.info("  Stripped:     " + std::to_string(skippedLines));
     console.info("  Remaining:    " + std::to_string(totalLines - skippedLines));
+
+    // ★지운 요소를 가리키는 카드(초기 응력 · 세트 · 이력 …)가 남았으면 말한다(2026-12-26 — assemble 의 strip 과 같은 글 · 예전엔 말이 없었다). 그런 카드가 있을
+    //   수 있을 때만 요소 블록을 다시 읽는다
+    if (cutElements && keptRefs) {
+        std::ifstream again(modelPath);
+        std::vector<std::string> cut;
+        bool on = false;
+        for (std::string l; std::getline(again, l);) {
+            if (!l.empty() && l.back() == '\r') l.pop_back();
+            if (!l.empty() && l[0] == '*') {
+                const std::string kw = KooRemapper::deckscan::kwBare(KooRemapper::deckscan::keywordToken(l));
+                on = KooRemapper::isKeywordCardName(kw) || (kw.rfind("*ELEMENT", 0) == 0 && shouldStrip(l));
+            }
+            if (on) cut.push_back(l);
+        }
+        std::map<KooRemapper::idrefs::ElemFamily, std::set<int>> gone;
+        size_t n = 0;
+        KooRemapper::forEachElementCard(cut, [&](const KooRemapper::ElementCardView& c) {
+            using F = KooRemapper::ElemFamily;
+            using G = KooRemapper::idrefs::ElemFamily;
+            if (c.eid > 0 && gone[c.family == F::SHELL ? G::Shell : c.family == F::TSHELL ? G::TShell : G::Solid].insert(c.eid).second) ++n;
+        });
+        std::vector<KooRemapper::elemrefs::Report> left;
+        for (const auto& [fam, eids] : gone) left.push_back(KooRemapper::elemrefs::scanDeck(outputPath, eids, fam));
+        if (const std::string w = KooRemapper::elemrefs::leftAfterStrip(left, n); !w.empty()) console.warning(w);
+    }
 
     return 0;
 }
