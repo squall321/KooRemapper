@@ -7,6 +7,7 @@
 #include "core/Vector3D.h"
 #include "cli/ConsoleOutput.h"
 #include "util/MidNodeOrder.h"   // 옛 차례 10 절점 사면체 경고
+#include "util/SurfaceSides.h"   // 자유면의 위 · 아래 · 옆(assemble 과 같은 가름)
 #include "parser/DeckScan.h"           // 파트 · 섹션 번호 훑기(칸 폭 · 키워드)
 #include "parser/ElementCardLayout.h"  // deckFieldWidth · keywordFieldWidth · formatRealField
 #include "parser/IdAllocator.h"        // ids::limitWhy — 새 SECID 가 정수 상한을 넘을 때
@@ -37,40 +38,6 @@ using FaceKey = std::array<int,4>;
 // LS-DYNA convention: write TRIA3 as QUAD4 with N4 = N3.
 bool isTriangle(const FaceKey& n) {
     return n[3] == n[2] || n[3] == 0 || n[3] == n[0];
-}
-
-// Mean Z of an element's nodes (unweighted centroid Z is enough for top/bottom
-// discrimination — we only need a reference point inside the element).
-double elementCentroidZ(const Element& elem, const Mesh& mesh) {
-    double sum = 0.0;
-    int count = 0;
-    for (int nid : elem.nodeIds) {
-        if (nid <= 0) continue;
-        auto it = mesh.nodes.find(nid);
-        if (it == mesh.nodes.end()) continue;
-        sum += it->second.position.z;
-        ++count;
-    }
-    return count > 0 ? sum / count : 0.0;
-}
-
-double faceCentroidZ(const FaceKey& nodes, const Mesh& mesh) {
-    double sum = 0.0;
-    int count = 0;
-    int seen[4] = {0, 0, 0, 0};
-    for (int i = 0; i < 4; ++i) {
-        int nid = nodes[i];
-        if (nid <= 0) continue;
-        bool dup = false;
-        for (int j = 0; j < i; ++j) if (seen[j] == nid) { dup = true; break; }
-        if (dup) continue;
-        seen[i] = nid;
-        auto it = mesh.nodes.find(nid);
-        if (it == mesh.nodes.end()) continue;
-        sum += it->second.position.z;
-        ++count;
-    }
-    return count > 0 ? sum / count : 0.0;
 }
 
 // 2D grid-based spatial hash for top↔bottom node pairing.
@@ -291,21 +258,25 @@ int runExtractSurface(const std::string& solidFile,
     };
 
     // ---- 2. Build face-count map ------------------------------------------
-    struct FaceVal { int count; FaceKey winding; double elemZ; int pid; };
+    struct FaceVal { int count; surfacesides::FreeFace face; };
+    auto meshPos = [&](int nid) {
+        const Node* nd = mesh.getNode(nid);
+        return nd ? nd->position : Vector3D(0, 0, 0);
+    };
     std::map<FaceKey, FaceVal> faceMap;
 
     int elemsScanned = 0;
     for (const auto& [eid, elem] : mesh.elements) {
         if (opts.filterPid > 0 && elem.partId != opts.filterPid) continue;
         ++elemsScanned;
-        double ezc = elementCentroidZ(elem, mesh);
+        const Vector3D inside = surfacesides::centerOf(elem.nodeIds, meshPos);
         for (int fi : elem.getValidFaceIndices()) {
             auto fn = elem.getFaceNodeIds(fi);
             FaceKey orig{fn[0], fn[1], fn[2], fn[3]};
             // 열쇠는 겹친 꼭짓점을 걷은 꼴(topo::faceKey · 12-19) — 정렬만 하면 맞닿은 두 사면체 · 쐐기의 삼각 면이 다른 면이 돼 안쪽 면이 겉면으로 나왔다
             const FaceKey key = topo::faceKey(fn);
             auto it = faceMap.find(key);
-            if (it == faceMap.end()) faceMap[key] = {1, orig, ezc, elem.partId};
+            if (it == faceMap.end()) faceMap[key] = {1, {orig, inside, elem.partId, elem.type}};
             else ++it->second.count;
         }
     }
@@ -321,15 +292,17 @@ int runExtractSurface(const std::string& solidFile,
     // ---- 3. Always partition free faces into top / bottom ----------------
     std::vector<FaceKey> topFaces, bottomFaces;
     std::set<int> topPids, bottomPids, allPids;   // 그 면을 가진 솔리드 요소의 PID — 새 셸 파트의 MID 를 정한다
-    for (const auto& [key, val] : faceMap) {
-        if (val.count != 1) continue;
-        allPids.insert(val.pid);
-        double dz = faceCentroidZ(val.winding, mesh) - val.elemZ;
-        if (dz > 0)      { topFaces.push_back(val.winding); topPids.insert(val.pid); }
-        else if (dz < 0) { bottomFaces.push_back(val.winding); bottomPids.insert(val.pid); }
-        // dz == 0 (face exactly on element centroid plane) is a degenerate
-        // corner case; treat as "side" and drop from top/bottom buckets.
+    std::vector<surfacesides::FreeFace> freeFaces;
+    for (const auto& [key, val] : faceMap)
+        if (val.count == 1) freeFaces.push_back(val.face);
+    const auto tilted = surfacesides::classify(freeFaces, meshPos);
+    for (const auto& f : freeFaces) {
+        allPids.insert(f.pid);
+        if (f.side > 0)      { topFaces.push_back(f.winding); topPids.insert(f.pid); }
+        else if (f.side < 0) { bottomFaces.push_back(f.winding); bottomPids.insert(f.pid); }
     }
+    for (const auto& t : tilted)
+        if (opts.midSurface || opts.face == (t.side > 0 ? "top" : "bottom")) console.warning(surfacesides::tiltedText(t));
 
     // ---------------------------------------------------------------------
     // Branch A — mid-surface mode: pair top↔bottom nodes by XY, average to
@@ -466,9 +439,8 @@ int runExtractSurface(const std::string& solidFile,
     std::vector<FaceKey> outFaces;
     if      (opts.face == "top")    outFaces = std::move(topFaces);
     else if (opts.face == "bottom") outFaces = std::move(bottomFaces);
-    else { // "all" — also include side faces (dz == 0 case)
-        for (const auto& [key, val] : faceMap)
-            if (val.count == 1) outFaces.push_back(val.winding);
+    else { // "all" — also include side faces
+        for (const auto& f : freeFaces) outFaces.push_back(f.winding);
     }
 
     if (outFaces.empty()) {
@@ -508,7 +480,8 @@ int runExtractSurface(const std::string& solidFile,
                     ? " (" + std::to_string(quadCount) + " QUAD4, "
                       + std::to_string(triCount) + " TRIA3 written as degenerate QUAD4)"
                     : "")
-                 + " across " + std::to_string(usedNodes.size()) + " nodes");
+                 + " across " + std::to_string(usedNodes.size()) + " nodes"
+                 + (opts.face == "all" ? "" : " — " + surfacesides::countText(freeFaces)));
     console.info("Written: " + outputFile);
     return 0;
 }

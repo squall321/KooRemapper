@@ -43,6 +43,7 @@
 #include "util/Validator.h"
 #include "util/MidNodeOrder.h"         // 10 절점 사면체의 중간절점 차례 경고(info · modelmeta 와 같은 글)
 #include "util/SolidWinding.h"         // replace 의 거울 — 절점 차례 바꿈
+#include "util/SurfaceSides.h"         // 자유면의 위 · 아래 · 옆(extract_surface · simple_bent)
 #include "parser/FoamReference.h"       // 기준 형상 카드를 메시와 맞춘다
 #include "util/ContactKeywords.h"
 #include "util/YamlComment.h"          // yamlResolvePath — YAML 안 상대 경로 공통 규칙
@@ -2082,55 +2083,38 @@ bool ModelAssembler::applyReplaceImpl(const ReplaceOperation& op, double E, doub
             return false;
         }
 
-        // Free-face extraction (top side, by element-centroid Z) — mirrors
-        // the standalone `extract-surface --face top` command.
+        // Free-face extraction (top side) — the same split as the standalone
+        // `extract-surface --face top` command (surfacesides::classify).
         using FaceKey = std::array<int,4>;
-        struct FaceVal { int count; FaceKey winding; double elemZ; };
+        struct FaceVal { int count; surfacesides::FreeFace face; };
         std::map<FaceKey, FaceVal> faceMap;
-        auto elemCentZ = [&](const Element& e) {
-            double s = 0.0; int n = 0;
-            for (int nid : e.nodeIds) {
-                if (nid <= 0) continue;
-                auto it = simpleBent.nodes.find(nid);
-                if (it == simpleBent.nodes.end()) continue;
-                s += it->second.position.z; ++n;
-            }
-            return n > 0 ? s / n : 0.0;
-        };
-        auto faceCentZ = [&](const FaceKey& f) {
-            double s = 0.0; int n = 0; int seen[4] = {0,0,0,0};
-            for (int i = 0; i < 4; ++i) {
-                int nid = f[i]; if (nid <= 0) continue;
-                bool dup = false;
-                for (int j = 0; j < i; ++j) if (seen[j] == nid) { dup = true; break; }
-                if (dup) continue;
-                seen[i] = nid;
-                auto it = simpleBent.nodes.find(nid);
-                if (it == simpleBent.nodes.end()) continue;
-                s += it->second.position.z; ++n;
-            }
-            return n > 0 ? s / n : 0.0;
+        auto bentPos = [&](int nid) {
+            const Node* nd = simpleBent.getNode(nid);
+            return nd ? nd->position : Vector3D(0, 0, 0);
         };
         for (const auto& [eid, elem] : simpleBent.elements) {
-            double ez = elemCentZ(elem);
+            const Vector3D inside = surfacesides::centerOf(elem.nodeIds, bentPos);
             for (int fi : elem.getValidFaceIndices()) {
                 auto fn = elem.getFaceNodeIds(fi);
                 FaceKey orig{fn[0], fn[1], fn[2], fn[3]};
                 std::sort(fn.begin(), fn.end());
                 FaceKey key{fn[0], fn[1], fn[2], fn[3]};
                 auto it = faceMap.find(key);
-                if (it == faceMap.end()) faceMap[key] = {1, orig, ez};
+                if (it == faceMap.end()) faceMap[key] = {1, {orig, inside, elem.partId, elem.type}};
                 else ++it->second.count;
             }
         }
         // Collect top free faces, build ShellMesh in-memory.
+        std::vector<surfacesides::FreeFace> freeFaces;
+        for (const auto& [key, val] : faceMap)
+            if (val.count == 1) freeFaces.push_back(val.face);
+        for (const auto& t : surfacesides::classify(freeFaces, bentPos))
+            if (t.side > 0) infoMessages.push_back("[WARN] replace: simple_bent 의 " + surfacesides::tiltedText(t));
         int shellEid = 1;
         std::set<int> usedNodes;
-        for (const auto& [key, val] : faceMap) {
-            if (val.count != 1) continue;
-            if (faceCentZ(val.winding) - val.elemZ <= 0) continue;  // top only
-            std::array<int,4> nids{val.winding[0], val.winding[1],
-                                    val.winding[2], val.winding[3]};
+        for (const auto& f : freeFaces) {
+            if (f.side <= 0) continue;  // top only
+            const std::array<int,4>& nids = f.winding;
             bentShell.addElement(shellEid++, 1, nids);
             for (int n : nids) if (n > 0) usedNodes.insert(n);
         }
@@ -14256,31 +14240,9 @@ bool ModelAssembler::applyExtractSurface(const ExtractSurfaceOperation& op) {
         return false;
     }
     using FaceKey = std::array<int,4>;
-    struct FaceVal { int count; FaceKey winding; double elemZ; int pid; };
-
-    // Lambda — element centroid Z (uses live position lookup, so previous
-    // ops' node movements propagate correctly).
-    auto elemCentroidZ = [&](const std::array<int,8>& nodeIds) -> double {
-        double sum = 0.0; int cnt = 0;
-        for (int nid : nodeIds) {
-            if (nid <= 0) continue;
-            sum += getNodePosition(nid).z;
-            ++cnt;
-        }
-        return cnt > 0 ? sum / cnt : 0.0;
-    };
-    auto faceCentroidZ = [&](const FaceKey& f) -> double {
-        double sum = 0.0; int cnt = 0; int seen[4] = {0,0,0,0};
-        for (int i = 0; i < 4; ++i) {
-            int nid = f[i]; if (nid <= 0) continue;
-            bool dup = false;
-            for (int j = 0; j < i; ++j) if (seen[j] == nid) { dup = true; break; }
-            if (dup) continue;
-            seen[i] = nid;
-            sum += getNodePosition(nid).z; ++cnt;
-        }
-        return cnt > 0 ? sum / cnt : 0.0;
-    };
+    struct FaceVal { int count; surfacesides::FreeFace face; };
+    // Live position lookup, so previous ops' node movements propagate correctly.
+    auto livePos = [&](int nid) { return getNodePosition(nid); };
 
     // ---- 1. Build face-count map over (baseMesh_ \ removed) + added ------
     std::map<FaceKey, FaceVal> faceMap;
@@ -14288,13 +14250,13 @@ bool ModelAssembler::applyExtractSurface(const ExtractSurfaceOperation& op) {
 
     auto processFaces = [&](const Element& e) {
         ++elemsScanned;
-        double ezc = elemCentroidZ(e.nodeIds);
+        const Vector3D inside = surfacesides::centerOf(e.nodeIds, livePos);
         for (int fi : e.getValidFaceIndices()) {
             auto fn = e.getFaceNodeIds(fi);
             FaceKey orig{fn[0], fn[1], fn[2], fn[3]};
             const FaceKey key = topo::faceKey(fn);   // 겹친 꼭짓점을 걷은 열쇠(맞닿은 삼각 면 — 12-19)
             auto it = faceMap.find(key);
-            if (it == faceMap.end()) faceMap[key] = {1, orig, ezc, e.partId};
+            if (it == faceMap.end()) faceMap[key] = {1, {orig, inside, e.partId, e.type}};
             else ++it->second.count;
         }
     };
@@ -14322,14 +14284,19 @@ bool ModelAssembler::applyExtractSurface(const ExtractSurfaceOperation& op) {
     // ---- 2. Partition free faces ----------------------------------------
     std::vector<FaceKey> topFaces, bottomFaces, allFreeFaces;
     std::set<int> topPids, bottomPids, allPids;   // 그 면을 가진 솔리드 요소의 PID — 새 셸 파트의 MID 를 정한다
-    for (const auto& [key, val] : faceMap) {
-        if (val.count != 1) continue;
-        allFreeFaces.push_back(val.winding);
-        allPids.insert(val.pid);
-        double dz = faceCentroidZ(val.winding) - val.elemZ;
-        if (dz > 0)      { topFaces.push_back(val.winding); topPids.insert(val.pid); }
-        else if (dz < 0) { bottomFaces.push_back(val.winding); bottomPids.insert(val.pid); }
+    std::vector<surfacesides::FreeFace> freeFaces;
+    for (const auto& [key, val] : faceMap)
+        if (val.count == 1) freeFaces.push_back(val.face);
+    const auto tilted = surfacesides::classify(freeFaces, livePos);
+    for (const auto& f : freeFaces) {
+        allFreeFaces.push_back(f.winding);
+        allPids.insert(f.pid);
+        if (f.side > 0)      { topFaces.push_back(f.winding); topPids.insert(f.pid); }
+        else if (f.side < 0) { bottomFaces.push_back(f.winding); bottomPids.insert(f.pid); }
     }
+    for (const auto& t : tilted)
+        if (op.midSurface || op.face == (t.side > 0 ? "top" : "bottom"))
+            infoMessages.push_back("[WARN] extract_surface: " + surfacesides::tiltedText(t));
 
     // ---- 2b. 새 셸 파트의 MID — 셸을 뽑은 솔리드 파트들의 MID 하나(없거나 서로 다르면 멈춘다) ----
     int shellMid = 0;
@@ -14506,7 +14473,8 @@ bool ModelAssembler::applyExtractSurface(const ExtractSurfaceOperation& op) {
         std::to_string(quadCount + triCount) + " shells emitted to PID " +
         std::to_string(outPid) + " (SECID " + std::to_string(secId) + " · MID " + std::to_string(shellMid) + ")" +
         (triCount > 0 ? " (" + std::to_string(quadCount) + " QUAD4, " +
-                        std::to_string(triCount) + " TRIA3)" : ""));
+                        std::to_string(triCount) + " TRIA3)" : "") +
+        (op.face == "all" ? "" : " — " + surfacesides::countText(freeFaces)));
     return true;
 }
 
