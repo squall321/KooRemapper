@@ -259,6 +259,24 @@ def main():
         err = [l for l in out.split("\n") if "[ERROR]" in l]
         check("★모두 뒤집혔으면 rc 1 · 파일 없음 · 오류 줄이 까닭을 말한다(「솔리드 전용」 이 아니다)",
               rc == 1 and not os.path.exists(os.path.join(d, "o3")) and len(err) == 1 and "요소 1: " in err[0] and "뒤집힌 요소" in err[0] and "전용" not in err[0], (rc, err))
+
+        print("[R-6] 10 절점 사면체")
+        C = {1: (0, 0, 0), 2: (2, 0, 0), 3: (0, 2, 0), 4: (0, 0, 2)}
+        C.update({5 + k: tuple((p + q) / 2 for p, q in zip(C[i], C[j])) for k, (i, j) in enumerate(((1, 2), (2, 3), (1, 3), (1, 4), (2, 4), (3, 4)))})
+        for name, scale in (("r5.k", 1.0), ("x5.k", 1.1)):
+            nodes = "".join("%8d%16.8f%16.8f%16.8f\n" % (n, x * scale, yy, z) for n, (x, yy, z) in C.items())
+            write(os.path.join(d, name), "*KEYWORD\n*NODE\n%s*PART\nt\n%10d%10d%10d\n*SECTION_SOLID\n%10d%10d\n*MAT_ELASTIC\n%10d%10s%10s%10s\n*ELEMENT_SOLID\n%8d%8d\n%s\n*END\n"
+                  % (nodes, 1, 1, 1, 1, 16, 1, "7.85e-9", "2.1e5", "0.3", 7, 1, "".join("%8d" % n for n in C)))
+        rc, out = run(binary, d, "prestress", "r5.k", "x5.k", "o5")
+        err = [l for l in out.split("\n") if "[ERROR]" in l]
+        check("★오류 줄이 10 절점 사면체라고 말한다(예전엔 「솔리드 전용」 이었다) · rc 1 · 파일 없음",
+              rc == 1 and not os.path.exists(os.path.join(d, "o5")) and len(err) == 1 and "요소 7: 10 절점 사면체" in err[0] and "전용" not in err[0] and "elform" in out, (rc, out[-500:]))
+        for name in ("r5", "x5"):
+            write(os.path.join(d, "e.yaml"), "model: %s.k\noutput: %s4.k\ntarget_elform: 10\n" % (name, name))
+            rc, out = run(binary, d, "elform", "e.yaml")
+        rc2, out2 = run(binary, d, "prestress", "r54.k", "x54.k", "o6")
+        got = stresses(os.path.join(d, "o6")) if os.path.exists(os.path.join(d, "o6")) else {}
+        check("안내대로 두 메시를 elform 으로 내리면 같은 요소 번호로 응력이 나온다", rc == 0 and rc2 == 0 and set(got) == {7}, (rc, rc2, got, out[-200:], out2[-300:]))
     finally:
         shutil.rmtree(d, ignore_errors=True)
 
