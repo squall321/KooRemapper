@@ -19312,15 +19312,19 @@ static bool md_globMatch(const std::string& pattern, const std::string& text) {
     return true;
 }
 
+// `match` 가 이름이 아니라 「자동 맞춤」 인가 — `*` 와 all 은 어느 규칙에서나 같다(2026-12-26 — 예전엔 match_part 와 함께 적은 all 을 이름으로 읽어
+//   「all」 을 품은 첫 DB 재질(Alloy …)을 넣었다 · rc 0)
+static bool md_anyMatch(const std::string& match) { return match == "*" || match == "all"; }
+
 // 나머지 재질에 거는 규칙인가 — `match: "*"`(all)만 적은 것. match_part · mid 와 함께 적은 `*` 는 그 파트 · 그 번호의 규칙이다
 static bool md_isRestRule(const MatdbMaterialRule& rule) {
-    return rule.matchPart.empty() && rule.mid <= 0 && (rule.match == "*" || rule.match == "all");
+    return rule.matchPart.empty() && rule.mid <= 0 && md_anyMatch(rule.match);
 }
 
 // mid 와 match 를 함께 적은 규칙인가 — mid 는 덱의 재질 번호, match 는 넣을 DB 재질의 이름이다(사용자 결정 A4 · 2026-12-23 — 예전엔 match 를 버리고 DB 의 그 번호를
 //   넣었다: 도움말 사례의 `mid: 1` · `match: "SUS304"` 가 강판을 DB 1 번 테이프로 바꿨다). `*` · all 은 이름이 아니라 mid 만 적은 것과 같다
 static bool md_isNamedRule(const MatdbMaterialRule& rule) {
-    return rule.mid > 0 && !rule.match.empty() && rule.match != "*" && rule.match != "all";
+    return rule.mid > 0 && !rule.match.empty() && !md_anyMatch(rule.match);
 }
 
 // 그 이름의 DB 재질(없으면 0) — 이름이나 태그가 글자 그대로 같은 것, 없으면 그 글을 품은 첫 것(DB 번호 차례 · match 만 적은 규칙의 견줌과 같다 · 대소문자
@@ -19355,7 +19359,7 @@ static int md_matchRule(const MdMatBlock& blk, const MatdbMaterialRule& rule,
             return it != db.materials.end() ? rule.mid : 0;
         }
         // Otherwise find DB entry by rule.match (material hint) or auto-match
-        if (!rule.match.empty() && rule.match != "*") {
+        if (!rule.match.empty() && !md_anyMatch(rule.match)) {
             std::string ml = md_lowerStr(rule.match);
             for (auto& kv : db.materials) {
                 if (md_lowerStr(kv.second.name).find(ml) != std::string::npos ||
@@ -19976,7 +19980,7 @@ bool ModelAssembler::applyMatdb(const MatdbOperation& op, const std::string& con
     std::map<const MatdbMaterialRule*, int> named;
     for (const auto& r : op.rules) {
         const bool byMid = md_isNamedRule(r);
-        if (!byMid && (r.matchPart.empty() || r.match.empty() || r.match == "*" || r.match == "all")) continue;
+        if (!byMid && (r.matchPart.empty() || r.match.empty() || md_anyMatch(r.match))) continue;
         int same = 0;
         const int key = md_dbByName(r.match, db, same);
         if (key <= 0) {
@@ -20120,7 +20124,7 @@ bool ModelAssembler::applyMatdb(const MatdbOperation& op, const std::string& con
                 } else if (rule.mid > 0) {
                     auto it = db.materials.find(rule.mid);
                     if (it != db.materials.end()) dbMid = rule.mid;
-                } else if (!rule.match.empty() && rule.match != "*") {
+                } else if (!rule.match.empty() && !md_anyMatch(rule.match)) {
                     std::string ml = md_lowerStr(rule.match);
                     for (auto& kv2 : db.materials) {
                         if (md_lowerStr(kv2.second.name).find(ml) != std::string::npos ||

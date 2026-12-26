@@ -6764,7 +6764,7 @@
           "type": "string",
           "required": false,
           "default": null,
-          "desc": "Text looked for in the title of each *MAT card of the deck (case-insensitive substring, not a wildcard pattern; the *PART title is not looked at — use match_part for that). A titled material that contains it takes the first database material whose name or tag contains it too. Use '*' (or all) for the materials no other rule picked — its position in the list does not matter. Together with mid it is the name of the database material for that deck MID (exits 1 when the database has no such name; '*' with mid is the same as mid alone). Together with match_part it is the name of the database material for those parts, and a name the database does not have exits 1 too (since 2026-12-24; before, the name was dropped and the title was auto-matched). Without mid, if the value equals a DB material's name or tag exactly (case-insensitive), every titled *MAT card in the model takes that material (untitled cards only when their MID equals the DB key)."
+          "desc": "Text looked for in the title of each *MAT card of the deck (case-insensitive substring, not a wildcard pattern; the *PART title is not looked at — use match_part for that). A titled material that contains it takes the first database material whose name or tag contains it too. Use '*' (or all — the same in every rule since 2026-12-26; before, all together with match_part was read as a name and took the first database material whose name contains 'all') for the materials no other rule picked — its position in the list does not matter. Together with mid it is the name of the database material for that deck MID (exits 1 when the database has no such name; '*' with mid is the same as mid alone). Together with match_part it is the name of the database material for those parts, and a name the database does not have exits 1 too (since 2026-12-24; before, the name was dropped and the title was auto-matched). Without mid, if the value equals a DB material's name or tag exactly (case-insensitive), every titled *MAT card in the model takes that material (untitled cards only when their MID equals the DB key)."
         },
         {
           "path": "materials[].match_part",
@@ -10892,7 +10892,7 @@
           "type": "string",
           "required": false,
           "default": null,
-          "desc": "(matdb rule) Text looked for in the *MAT title (substring, not the *PART title; '*' = catch-all). With mid: the name of the database material for that deck MID (exits 1 when the database has no such name). With match_part: the name of the database material for those parts (same)."
+          "desc": "(matdb rule) Text looked for in the *MAT title (substring, not the *PART title; '*' or all = catch-all). With mid: the name of the database material for that deck MID (exits 1 when the database has no such name). With match_part: the name of the database material for those parts (same)."
         },
         {
           "path": "operations[].materials[].match_part",

@@ -8,7 +8,8 @@
   덮었다 — `match_part: "*Frame*"` 로 AL7003H(밀도 2.70e-9)를 준 파트가 `*` 의 자동 매칭으로 AL6061 이 됐다(rc 0). mat_type 과 thermal 도 함께 덮였다.
 
   이제 `*` 는 이름 · 번호 · match_part 규칙이 하나도 고르지 않은 재질에만 걸린다. 규칙을 적은 차례와 상관없다. 이름을 적은 규칙끼리는 전처럼 뒤의 것이 이긴다.
-  `match_part` 에 `match: "*"` 를 함께 적은 것은 그 파트의 규칙이다.
+  `match_part` 에 `match: "*"` 를 함께 적은 것은 그 파트의 규칙이다. `all` 은 어느 규칙에서나 `*` 와 같다(2026-12-26 · 미룬 결함 44 — 예전엔 match_part 와 함께 적은
+  `match: all` 을 이름으로 읽어, 이름에 「all」 이 든 첫 DB 재질(Alloy …)을 넣었다 · rc 0).
 
 모델 — 파트 다섯. Alu Frame 과 Alu Plate 는 재질 101 을 나눠 쓴다(match_part 가 새 MID 를 주는 앞 단계). 단독 matdb 와 assemble 두 길을 같이 잰다.
 
@@ -27,7 +28,8 @@ FAILS, N = [], [0]
 PARTS = [(1, "Alu Frame", 101), (2, "OCA film", 102), (3, "Glass GG5", 103), (4, "Alu Plate", 101), (5, "Mystery", 105)]
 # DB — 열쇠 · 이름 · 태그 · 밀도(파트가 어느 항목을 받았는지 밀도로 읽는다). Alu 는 제목이 품는 이름(자동 매칭) · AL7003H 는 규칙으로만 고른다. 규칙의 글은 DB 이름의
 # 일부로 적는다(이름 그대로면 제목 있는 재질 전부를 고른다 — test_matdb_match_exact)
-DB = {700: ("AL7003H", "", 2.7e-9), 701: ("Alu", "", 5.43e-9), 702: ("OCA", "", 1.1e-9), 703: ("Glass", "", 2.5e-9), 103: ("GG5", "", 2.44e-9)}
+# 650 은 이름에 「all」 이 든다 — 제목이 품지 않으니 자동 매칭으로는 고르지 않는다
+DB = {650: ("Alloy base", "", 6.5e-9), 700: ("AL7003H", "", 2.7e-9), 701: ("Alu", "", 5.43e-9), 702: ("OCA", "", 1.1e-9), 703: ("Glass", "", 2.5e-9), 103: ("GG5", "", 2.44e-9)}
 
 
 def check(name, cond, detail=""):
@@ -112,6 +114,8 @@ def main():
          {1: (701, R, True), 2: (702, E, False), 3: (703, R, True), 4: (701, R, True), 5: old5}),
         ("W-5 mid 규칙도 덮이지 않는다", [{"mid": 103}, star], (), {**auto, 3: (103, E, False)}),
         ("W-6 match_part 와 함께 적은 * 는 그 파트의 규칙이다", [{"match_part": "*OCA*", "match": "*", "mat_type": "MAT_RIGID"}, {"match": "*", "mat_type": "MAT_ELASTIC"}], (), {**auto, 2: (702, R, False)}),
+        ("★W-6b match_part 와 함께 적은 all 도 * 다 — 이름에 all 이 든 DB 재질을 넣지 않는다", [{"match_part": "*OCA*", "match": "all", "mat_type": "MAT_RIGID"}, {"match": "*", "mat_type": "MAT_ELASTIC"}], (),
+         {**auto, 2: (702, R, False)}),
         ("W-7 mid 와 함께 적은 * 는 그 번호의 규칙이다", [{"mid": 103, "match": "*", "mat_type": "MAT_RIGID"}, star], (), {**auto, 3: (103, R, False)}),
         ("W-8 규칙이 고르지 않은 재질의 전역 mat_type 은 * 가 고른 것에도 그대로", [frame, star], ("mat_type: MAT_RIGID",),
          {1: (700, R, False), 2: (702, R, False), 3: (703, R, False), 4: (701, R, False), 5: old5}),
