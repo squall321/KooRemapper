@@ -3165,27 +3165,18 @@ std::set<int> rsCollectRigidMids(const std::vector<std::string>& rawLines) {
     return out;
 }
 
-// 그 PID 에 *PART_INERTIA 가 걸려 있는가 — 질량·관성을 카드에 직접 박아 둔 파트다.
-// 제목 줄이 비어 있으면 블록 수집에서 빠지므로 앞 두 데이터 줄을 모두 본다.
+// 그 PID 에 *PART_INERTIA 가 걸려 있는가 — 질량·관성을 카드에 직접 박아 둔 파트다. 한 키워드 아래 쌓인 둘째 파트부터도 본다
+// (2026-12-26 — 예전엔 블록의 앞 두 줄만 보아 그 파트의 관문을 지나갔다)
 bool rsHasPartInertia(const std::vector<std::string>& rawLines, int pid) {
-    for (const auto& b : rsCollectBlocks(rawLines)) {
-        if (!rsStarts(b.kw, "*PART_INERTIA")) continue;
-        for (size_t m = 0; m < b.data.size() && m < 2; ++m)
-            if (rsIntField(rsCardFields(rawLines[b.data[m]], b.w), 0) == pid) return true;
-    }
+    for (const auto& p : part_cards::parts(rawLines))
+        if (p.pid == pid && cards::has(deckscan::kwBare(deckscan::keywordToken(rawLines[p.kwLine])), "_INERTIA")) return true;
     return false;
 }
 
-// 그 PID 의 *PART 카드 1 칸들(PID SECID MID EOSID HGID GRAV ADPOPT TMID). 못 찾으면 빈 벡터.
-std::vector<std::string> rsFindPartCard(const std::vector<std::string>& rawLines, int pid) {
-    for (const auto& b : rsCollectBlocks(rawLines)) {
-        const std::string k = deckscan::kwBare(deckscan::keywordToken(b.kw));   // `*PART+` · `*PART -` 도 그 카드다
-        if (k != "*PART" && k != "*PART_TITLE") continue;
-        for (size_t m = 1; m < b.data.size(); m += 2) {   // 제목 줄 · Card 1 이 되풀이된다(빈 제목도 한 줄) — 제목이 숫자여도 카드로 보지 않는다
-            auto f = rsCardFields(rawLines[b.data[m]], b.w);
-            if (rsIntField(f, 0) == pid) return f;
-        }
-    }
+// 그 PID 의 파트 카드(옵션이 붙은 꼴까지 — 2026-12-26 전엔 맨 *PART 만 보아 *PART_CONTACT 파트의 HGID · TMID 를 새 층에 물려주지 못했다). 없으면 pid 0
+part_cards::Part rsFindPartCard(const std::vector<std::string>& rawLines, int pid) {
+    for (const auto& p : part_cards::parts(rawLines))
+        if (p.pid == pid && !p.layered) return p;
     return {};
 }
 
@@ -3281,19 +3272,8 @@ std::map<int, int> ecBuildPidNodes(const std::vector<std::string>& rawLines, int
     const std::map<int, int> secElform = solidSectionElforms(rawLines);
     std::map<int, int> partSec;        // PID → SECID
     const int deckFw = fw > 0 ? fw : deckFieldWidth(rawLines);
-    for (const auto& b : rsCollectBlocks(rawLines)) {
-        const std::string bareKw = deckscan::kwBare(deckscan::keywordToken(rawLines[b.kwLine]));   // `*PART +` 도 맨 파트다(L-15)
-        if (bareKw == "*PART" || bareKw == "*PART_TITLE") {
-            const size_t w = keywordFieldWidth(rawLines[b.kwLine], deckFw) >= 20 ? 20 : 10;
-            // *PART 는 '제목 줄 + 카드 2' 가 반복된다 — 카드 2 의 칸 0 이 PID, 칸 1 이 SECID.
-            // 제목 줄이 비어 있을 수 있으므로 'PID·SECID 가 모두 양수인 줄' 만 카드 2 로 본다.
-            for (size_t m = 0; m < b.data.size(); ++m) {
-                auto f = rsCardFields(rawLines[b.data[m]], w);
-                int pid = rsIntField(f, 0), sec = rsIntField(f, 1);
-                if (pid > 0 && sec > 0 && !partSec.count(pid)) partSec[pid] = sec;
-            }
-        }
-    }
+    for (const auto& p : part_cards::parts(rawLines, deckFw))   // 제목이 번호처럼 읽혀도(「2 1」) 제목은 제목이다(2026-12-26 — 예전엔 그 줄을 파트로 셌다)
+        if (!p.layered && p.secid > 0) partSec.emplace(p.pid, p.secid);
     std::map<int, int> out;
     for (const auto& [pid, sec] : partSec) {
         auto it = secElform.find(sec);
@@ -6281,8 +6261,7 @@ bool ModelAssembler::applyRestack(const RestackOperation& op, double E, double n
     //     *PART_INERTIA 는 질량·관성을 카드에 직접 박아 둔 파트다. 지금까지는 경고 한 줄 없이
     //     변형체 여러 층이 되어 강체 구속도 박아 둔 질량도 통째로 사라진 덱이 나갔다.
     {
-        auto pit = baseMesh_.parts.find(op.targetPid);
-        int targetMid = (pit != baseMesh_.parts.end()) ? pit->second.materialId : 0;
+        const int targetMid = partMidAnywhere(op.targetPid);   // 옵션이 붙은 *PART 도(2026-12-26 — 예전엔 *PART_CONTACT 강체 파트가 이 관문을 지나갔다)
         if (targetMid > 0) {
             std::set<int> rigidMids = rsCollectRigidMids(rawLines_);
             if (rigidMids.count(targetMid)) {
@@ -6937,13 +6916,9 @@ bool ModelAssembler::applyRestack(const RestackOperation& op, double E, double n
         // 음수 요소식(솔리드 -1 · -2 · -18 … · 셸 -16)도 그대로 — 예전엔 0 으로 보아 새 층을 기본값(1 · 2)으로 적었다(2026-12-26)
         inheritSolidElform = partElformNow(op.targetPid, false);   // 앞 단계(elform · matswap)가 바꾼 섹션이면 그 값(2026-12-23)
         inheritShellElform = partElformNow(op.targetPid, true);
-        auto pf = rsFindPartCard(rawLines_, op.targetPid);
-        if (!pf.empty()) {
-            int hg = rsIntField(pf, 4);   // HGID
-            int tm = rsIntField(pf, 7);   // TMID
-            if (hg > 0) inheritHgid = hg;
-            if (tm > 0) inheritTmid = tm;
-        }
+        const auto pf = rsFindPartCard(rawLines_, op.targetPid);
+        inheritHgid = std::max(pf.hgid, 0);
+        inheritTmid = std::max(pf.tmid, 0);
     }
 
     // 새 층 PID — 지정이 없으면 예전대로 모델 최대 PID 다음 번호다. layers[].pid 를 주면 그 번호를,
@@ -14131,7 +14106,7 @@ int ModelAssembler::partIdForCard(const std::string& line, int fw, int elemId) c
 int ModelAssembler::findPartMid(int pid) const {
     // `*PART` Card 1 의 셋째 칸(MID). 쌓인 파트 · 콤마 · 붙은 칸 · 키워드 끝 `+` 까지 파트 카드 찾기 하나가 읽는다 — 예전 사본은 블록의 첫
     // 파트만 · 공백 토큰으로만 보아 그 밖의 파트는 MID 를 못 찾았고 merge 가 그 재질을 뺀 채 rc 0 으로 균질화했다(2026-12-22)
-    return rsIntField(rsFindPartCard(rawLines_, pid), 2);
+    return rsFindPartCard(rawLines_, pid).mid;
 }
 
 std::string ModelAssembler::extractMaterialBlock(int origMid, int newMid, int fileFw) const {
@@ -14611,9 +14586,17 @@ bool ModelAssembler::applyIGA(const IGAOperation& op, const std::string& outputP
     // outputPrefix already has no extension, so basename is ready
 
     // Phase 1 — expand name-pattern targets into concrete (per-PID) targets.
-    // Each target with targetName is matched against baseMesh_.parts[*].name;
+    // Each target with targetName is matched against the part titles;
     // every hit becomes its own IGATargetConfig (preserving element_size etc.)
     // with targetPid set. PID-only targets pass through unchanged.
+    // ★제목은 리더의 파트 표(맨 *PART)와 파트 카드 걸음(*PART_CONTACT · _INERTIA …)에서 읽는다(2026-12-26 — 예전엔 옵션이 붙은 카드의 파트가 「matched 0 parts」 였다).
+    //   주 덱에 맞는 제목이 없으면 인클루드의 파트 카드를 본다. 고른 파트는 번호로 고른 때와 같은 관문을 지난다(요소가 인클루드에 있거나 나뉘어 있으면 멈춘다).
+    //   층 파트는 카드에 MID 가 없어 감싸면 물성이 0 인 재질이 된다 — 제목으로는 고르지 않고 그렇게 말한다
+    std::map<int, std::string> titles, includeTitles, layered;
+    for (const auto& [pid, part] : baseMesh_.parts) titles.emplace(pid, part.name);
+    for (const auto& p : part_cards::parts(rawLines_)) (p.layered ? layered : titles).emplace(p.pid, p.name);
+    for (const auto& f : incl_.files)
+        for (const auto& p : part_cards::parts(f.lines, deckFieldWidth(rawLines_))) if (!p.layered) includeTitles.emplace(p.pid, p.name);
     std::vector<IGATargetConfig> effectiveTargets;
     effectiveTargets.reserve(op.targets.size());
     for (const auto& tgt : op.targets) {
@@ -14621,22 +14604,33 @@ bool ModelAssembler::applyIGA(const IGAOperation& op, const std::string& outputP
             effectiveTargets.push_back(tgt);
             continue;
         }
-        int matchCount = 0;
-        for (const auto& [pid, part] : baseMesh_.parts) {
-            if (!wildcardMatch(tgt.targetName, part.name)) continue;
-            if (!tgt.excludeName.empty() && wildcardMatch(tgt.excludeName, part.name)) continue;
+        auto matched = [&](const std::map<int, std::string>& in) {
+            std::map<int, std::string> hits;
+            for (const auto& [pid, title] : in)
+                if (wildcardMatch(tgt.targetName, title) && (tgt.excludeName.empty() || !wildcardMatch(tgt.excludeName, title))) hits.emplace(pid, title);
+            return hits;
+        };
+        auto hits = matched(titles);
+        if (hits.empty()) hits = matched(includeTitles);
+        std::vector<int> pids;
+        for (const auto& [pid, title] : hits) pids.push_back(pid);
+        if (!pids.empty() && !targetsReachable(pids, "iga")) return false;
+        std::string plies;
+        for (const auto& [pid, title] : matched(layered)) plies += (plies.empty() ? "" : ", ") + std::to_string(pid);
+        if (!plies.empty()) plies = "PID " + plies + " 은 층마다 재질을 적는 파트라 제목으로 고르지 않는다(감싸려면 target_pid 로 적는다 — 그 재질은 물성이 0 이다)";
+        if (!plies.empty() && !hits.empty()) infoMessages.push_back("[WARN] iga: " + plies);
+        for (const auto& [pid, title] : hits) {
             IGATargetConfig resolved = tgt;
             resolved.targetPid = pid;
             resolved.targetName.clear();
             resolved.excludeName.clear();
             effectiveTargets.push_back(resolved);
-            ++matchCount;
             infoMessages.push_back("  IGA: matched '" + tgt.targetName + "' → PID " +
-                std::to_string(pid) + " ('" + part.name + "')");
+                std::to_string(pid) + " ('" + title + "')");
         }
-        if (matchCount == 0) {
+        if (hits.empty()) {
             errorMessage_ = "IGA: target_name pattern '" + tgt.targetName +
-                "' matched 0 parts";
+                "' matched 0 parts" + (plies.empty() ? "" : " — " + plies);
             return false;
         }
     }
@@ -21238,50 +21232,15 @@ static std::string ld_noFaceWhy(const std::string& what, const std::vector<LdFac
     return o.str();
 }
 
-// Resolve part name -> PID from rawLines
+// 제목에 그 글자가 든 첫 파트의 번호(대소문자를 가리지 않는다 · 없으면 0). 한 키워드 아래 쌓인 파트 · 옵션이 붙은 카드 · `*PART +` 도 본다(2026-12-26 — 예전엔 키워드마다
+// 첫 파트만 보아, 쌓인 둘째 파트부터는 「제목에 … 가 든 *PART 가 주 덱에 없다」 로 멈췄다)
 static int ld_resolvePid(const std::vector<std::string>& rawLines,
                           int pid, const std::string& partName) {
     if (pid > 0) return pid;
     if (partName.empty()) return 0;
-
-    std::string upperName = partName;
-    std::transform(upperName.begin(), upperName.end(), upperName.begin(),
-                   [](unsigned char c) { return (char)std::toupper(c); });
-
-    bool inPart = false;
-    bool needTitle = true;
-    bool titleMatched = false;
-    for (const auto& line : rawLines) {
-        if (!line.empty() && line[0] == '*') {
-            std::string up = line;
-            for (auto& c : up) c = (char)std::toupper((unsigned char)c);
-            if (up.find("*PART") == 0 && (up.size() == 5 || up[5] == '\r' || up[5] == '_')) {
-                inPart = true;
-                needTitle = true;
-                titleMatched = false;
-                continue;
-            }
-            inPart = false;
-            continue;
-        }
-        if (!inPart) continue;
-        if (!line.empty() && line[0] == '$') continue;
-        if (needTitle) {
-            std::string upperTitle = line;
-            std::transform(upperTitle.begin(), upperTitle.end(), upperTitle.begin(),
-                           [](unsigned char c) { return (char)std::toupper(c); });
-            titleMatched = (upperTitle.find(upperName) != std::string::npos);
-            needTitle = false;
-            continue;
-        }
-        // Data line
-        if (titleMatched) {
-            std::istringstream iss(line);
-            int foundPid = 0;
-            if (iss >> foundPid) return foundPid;
-        }
-        inPart = false;
-    }
+    const std::string want = deckscan::upper(partName);
+    for (const auto& p : part_cards::parts(rawLines))
+        if (deckscan::upper(p.name).find(want) != std::string::npos) return p.pid;
     return 0;
 }
 
@@ -26479,9 +26438,9 @@ bool ModelAssembler::partIdInUse(int pid) const {
 
 // 리더의 파트 표(맨 *PART · *PART_TITLE)에 없는 파트의 까닭 — 주 덱의 카드에 옵션이 붙었으면 그 키워드와 뜻(2026-12-26 — 예전엔 「파트가 없다」 거나 늘
 //   「*PART_COMPOSITE」 라 말했다). 그런 카드가 없으면 빈 글. 「PID n 의 」 뒤에 잇는다
-std::string ModelAssembler::optionPartWhy(int pid) const {
+std::string ModelAssembler::optionPartWhy(const std::vector<std::string>& lines, int pid) {
     std::string kw;
-    ft_forEachPartGroup(rawLines_, [&](const std::string& k, int fw, bool, const std::vector<std::string>& cards, const std::vector<size_t>&) {
+    ft_forEachPartGroup(lines, [&](const std::string& k, int fw, bool, const std::vector<std::string>& cards, const std::vector<size_t>&) {
         if (ma_notPartCard(k) || deckscan::fieldInt(deckscan::cardFields(cards[1], fw), 0) != pid) return false;
         kw = k;
         return true;
@@ -27498,7 +27457,13 @@ bool ModelAssembler::applyMerge(const MergeOperation& op) {
 
     // Pre-build PID→MID cache (avoids repeated rawLines_ scan per element)
     std::map<int, int> pidMidCache;
-    for (int pid : op.pids) pidMidCache[pid] = findPartMid(pid);
+    for (int pid : op.pids) {
+        if (const std::string opt = optionPartWhy(pid); !opt.empty()) {
+            errorMessage_ = "merge: PID " + std::to_string(pid) + " 의 " + opt + " — 재질을 빼고 균질화하면 틀리므로 합치지 않았다";
+            return false;
+        }
+        pidMidCache[pid] = findPartMid(pid);
+    }
 
     // Volume fractions — 요소의 부피로 센다(예전엔 요소 수 — 두께 1 : 9 의 두 층을 반반으로 섞었다 · 2026-12-23)
     std::map<int, double> midVolume, pidVolume;
@@ -27526,11 +27491,6 @@ bool ModelAssembler::applyMerge(const MergeOperation& op) {
             std::string noPart;   // *PART 카드(또는 그 MID)를 못 읽은 PID — 재질 번호부터 모른다
             for (auto& [pid, m] : pidMidCache)
                 if (m == mid && mid <= 0) noPart += (noPart.empty() ? "" : ", ") + std::to_string(pid);
-            for (auto& [pid, m] : pidMidCache)
-                if (const std::string opt = m == mid && mid <= 0 ? optionPartWhy(pid) : std::string(); !opt.empty()) {
-                    errorMessage_ = "merge: PID " + std::to_string(pid) + " 의 " + opt + " — 재질을 빼고 균질화하면 틀리므로 합치지 않았다";
-                    return false;
-                }
             errorMessage_ = (noPart.empty() ? "merge: " + why
                                             : "merge: PID " + noPart + " 의 *PART 카드에서 재질 번호(MID)를 읽지 못했다(이 덱에 없으면 `flatten_includes: true`)")
                           + " — 빼고 균질화하면 틀리므로 합치지 않았다";
@@ -27939,7 +27899,7 @@ ReferenceReport checkElementPartReferences(const std::vector<std::string>& lines
         const std::string bareKw = deckscan::kwBare(deckscan::keywordToken(lines[b.kwLine]));
         if (bareKw == "*PART" || bareKw == "*PART_TITLE") {
             // `*PART` 는 '제목 줄 + 데이터 카드' 가 반복된다. 제목이 비어 있을 수 있으므로
-            // **PID·SECID 가 모두 양수인 줄**만 데이터 카드로 본다(`ecBuildPidNodes` 와 같은 규칙).
+            // **PID·SECID 가 모두 양수인 줄**만 데이터 카드로 본다.
             for (size_t m = 0; m < b.data.size(); ++m) {
                 const std::string& ln = lines[b.data[m]];
                 if (ln.find('&') != std::string::npos) { ++rep.notChecked; openPart = true; continue; }

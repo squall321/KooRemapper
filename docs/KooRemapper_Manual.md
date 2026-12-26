@@ -724,7 +724,8 @@ warpage · offset — 그 op 의 키와 공통 `E` · `nu`)의 수 칸은 값 **
   와 함께 **종료 코드 1** 이고 아무것도 쓰지 않습니다(assemble 은 `[ERROR] Failed to read config: …`, 단독 op 은 `[ERROR] [<op>] …`).
   목록 칸(`target_pids` · `pids` · `mids` ·
   `direction` · `center` · `curve` · `points`)은 칸마다 같은 규칙입니다.
-- loads · boundaries · constraints 의 `part` 는 값 전체가 정수면 PID, 아니면 파트 이름입니다(`1abc` 는 이름 — 못 찾으면 그 op 이 멈춘다).
+- loads · boundaries · constraints 의 `part` 는 값 전체가 정수면 PID, 아니면 파트 이름입니다(`1abc` 는 이름 — 못 찾으면 그 op 이 멈춘다). 이름은 주 덱에서 제목에 그 글이 든 첫 파트를
+  고릅니다(대소문자 무시). 한 `*PART` 아래 쌓인 파트 · 옵션이 붙은 카드 · `*PART +` 도 봅니다(2026-12-26 — 이 전 판은 한 키워드의 첫 파트만 보아 나머지를 못 찾았습니다 · 종료 코드 1). 회귀 `test_part_card_places.py` L.
 - 이 전 판은 `std::stoi` · `std::stod` 가 앞머리 수만 읽어 `czm_normal: 5,0` 을 5 로, `num_layers: 1.5` 를 1 로, `part: 1abc` 를 PID 1 로
   받았고(종료 코드 0), 둘레의 말없는 `catch(...)` 가 못 읽은 값을 기본값으로 떨어뜨렸습니다(`endtime: 1,0` → 1 · `x_min: abc` → 기본 상자 ·
   따옴표를 풀지 않던 자리의 `E: "210000"` 은 버렸다).
@@ -2488,6 +2489,7 @@ $#   ssid      msid     sstyp     mstyp
 ```
 
 거절 조건은 둘입니다 — 파트의 MID 가 `*MAT_RIGID`(= `*MAT_020`)이거나, 그 파트에 `*PART_INERTIA` 가 걸린 경우입니다.
+강체를 옵션이 붙은 카드(`*PART_CONTACT` …)로 적었거나 한 `*PART_INERTIA` 아래 둘째로 쌓았어도 같습니다(2026-12-26 — 이 전 판은 그 둘을 말없이 나눴습니다 · 종료 코드 0). 회귀 `test_part_card_places.py` R.
 
 ### 새 층이 물려받는 것 — ELFORM·HGID·TMID
 
@@ -2496,7 +2498,7 @@ $#   ssid      msid     sstyp     mstyp
 | 값 | 어디서 | 물려받는가 |
 |---|---|---|
 | `ELFORM` | 원 `*SECTION_SOLID`/`*SECTION_SHELL` 의 칸 1 | **같은 요소 종류일 때만** 물려받습니다. 같은 실행의 앞 단계(elform · matswap)가 바꿨으면 바꾼 값입니다. 음수(−1 · −2 · −16 …)도 그대로입니다(2026-12-26 — 이 전 판은 솔리드 1 · 셸 2 로 적었습니다 · 회귀 `test_section_users_elform.py`) |
-| `HGID` | 원 `*PART` 카드의 5번째 칸 | 물려받습니다(0 이 아닐 때) |
+| `HGID` | 원 `*PART` 카드의 5번째 칸 | 물려받습니다(0 이 아닐 때). 옵션이 붙은 카드(`*PART_CONTACT` …)의 값도 받습니다(2026-12-26 — 이 전 판은 받지 않았다 · TMID 도 같다) |
 | `TMID` | 원 `*PART` 카드의 8번째 칸 | 물려받습니다(0 이 아닐 때) |
 | `EOSID` | 원 `*PART` 카드의 4번째 칸 | **물려받지 않습니다** — 상태방정식은 원 재질에 매인 것이고 새 층은 새 MID 를 받습니다 |
 
@@ -3558,6 +3560,11 @@ targets:
 > **절점을 못 찾는 파트(2026-12-23 고침)** — 상자는 대상 파트의 절점 자리로 잡습니다. 그 절점을 주 덱과 따라간 인클루드 어디에서도 못 찾으면(정의되지 않은
 > 번호 · 못 읽은 인클루드 안) 종료 코드 1 이고 산출이 없습니다. 까닭 글은 첫 절점 번호와 못 읽은 인클루드 이름을 댑니다. 이 전 판은 그 절점을 건너뛰어
 > 상자가 1.8e+308, 매개변수가 -nan 인 덱을 종료 코드 0 으로 냈습니다. 회귀 `test_iga_target_pids.py`.
+
+> **제목으로 고르기(2026-12-26 고침)** — `target_name` 은 옵션이 붙은 카드(`*PART_CONTACT` · `*PART_INERTIA` …)의 제목도 봅니다. 주 덱에 맞는 제목이 없으면 인클루드의 파트를 봅니다.
+> 이 전 판은 주 덱의 맨 `*PART` 만 보아 그런 파트의 이름을 적으면 「matched 0 parts」 로 멈췄고(종료 코드 1), `"*"` 는 말없이 뺐습니다. `"*"` 로 적은 설정은 감싸는 파트가 늘 수
+> 있습니다 — 빼려면 `exclude_name` 을 적습니다. 층마다 재질을 적는 파트(`*PART_COMPOSITE`)는 카드에 재질 번호가 없어 제목으로는 고르지 않고 그 번호를 `[WARN]` 으로 말합니다.
+> 이름으로 고른 파트의 요소가 인클루드에 있으면 번호로 고를 때와 같은 까닭으로 종료 코드 1 입니다. 회귀 `test_part_card_places.py` I.
 
 ---
 
@@ -7049,6 +7056,9 @@ KooRemapper cclip <config.yaml>
 `[ERROR] [cclip] clips[0].open must be +|- (got 'left')`. `mode` · `stress_output` · `element` · `axis` 는 전부터 이랬습니다. 예전엔 `attach: rigid` 가 발을 붙이지 않은
 클립을, `open: left` 가 `+` 쪽으로 벌어진 클립을 냈고, 묶음 칸의 낱말은 말없이 버렸습니다(종료 코드 0). 회귀 `test_cclip_words.py`.
 
+**발을 묶는 CNRB 의 번호(2026-12-26 고침).** `attach: cnrb` 가 내는 `*CONSTRAINED_NODAL_RIGID_BODY` 의 PID 는 덱과 인클루드의 모든 파트 번호보다 큽니다. 이 전 판은 옵션 카드 뒤 ·
+제목이 빈 카드 · `*PART +` 의 파트를 세지 못해 이미 있는 번호를 다시 썼습니다(종료 코드 0). 회귀 `test_part_card_places.py` K.
+
 **옛 재질 지우기(2026-11-08).** 클립 파트는 새 MID 를 받고, 옛 MID 를 다른 파트가 쓰지 않으면 그 MID 의 **구조 재질 정의만** 지운다 — 같은 번호
 TMID 의 열 재질 · PID 꼴 덧붙임(`*MAT_ADD_THERMAL_EXPANSION` 등 — 파트는 남는다) · 한 키워드 아래 쌓인 다른 재질은 둔다(§23 의 matswap 과
 같은 규칙 · 예전엔 첫 칸이 그 MID 인 `*MAT` 블록을 다 지웠다). 재질이 덱에서 사라지므로 그 MID 꼴 덧붙임(`*MAT_ADD_EROSION` 등 — 첫 칸이
@@ -7401,7 +7411,8 @@ KooRemapper extract-surface <solid.k> <output_shell.k> [--pid N] [--face top|bot
 | `--thickness T` | 새 셸 파트의 `*SECTION_SHELL` 두께 T1~T4 — **필수**(없거나 0 이하 · 수가 아니면 종료 코드 1) |
 
 **새 셸 파트(2026-11-22 · 사용자 결정)**: `--output-pid` 가 솔리드 덱(인클루드 닫힘까지)에 이미 있는 파트 번호면 아무 파일도 쓰지 않고
-종료 코드 1 입니다 — 기본값 1 도 덱에 PID 1 이 있으면 거절됩니다. 새 번호에는 `*PART`(SECID = 덱의 최대 SECID + 1 · MID = 셸을 뽑은
+종료 코드 1 입니다 — 기본값 1 도 덱에 PID 1 이 있으면 거절됩니다. 옵션이 붙은 카드(`*PART_CONTACT` …)와 층 파트의 번호도 셉니다(2026-12-26 — 이 전 판은 그
+번호를 받아 번호가 겹친 파트를 냈습니다 · 종료 코드 0). 새 번호에는 `*PART`(SECID = 덱의 최대 SECID + 1 · MID = 셸을 뽑은
 솔리드 파트의 MID — `*PART` 가 없는 메시(`generate arc` 의 덱)면 0 과 경고)와 `*SECTION_SHELL`(ELFORM 2 · SHRF 1.0 · NIP 2 · T1~T4 =
 `--thickness`)을 씁니다. 셸을 뽑은 파트들의 MID 가 서로
 다르면(`--pid` 없이 여러 파트의 면) 종료 코드 1 입니다 — `--pid` 로 한 파트만 고릅니다. 예전엔 `*PART` 의 SECID 칸에 PID 를, MID 칸에
@@ -7702,6 +7713,10 @@ KooRemapper merge <config.yaml>
 > 겹친 두 파트를 냈습니다(rc 0). 새 요소 · 파트 · 섹션 · 재질 번호는 덱의 모든 요소 족 · `*PART` 없이 요소만 쓰는 PID · 모든 재질 · 인클루드까지 본
 > 가장 큰 번호 다음입니다. 이 전의 단독 merge 는 솔리드와 주 덱의 카드만 보아 셸 · 보 · 인클루드의 요소와 같은 번호를 냈습니다(rc 0). 회귀
 > `test_merge_ids_volume.py`.
+>
+> ★**옵션이 붙은 파트**(2026-12-26 고침) — 합칠 목록에 옵션이 붙은 카드의 파트(`*PART_CONTACT` · `*PART_INERTIA` …)나 층 파트가 있으면 단독 merge 도 assemble 과 같은
+> 글로 rc 1 입니다. 이 전의 단독 merge 는 `*PART_CONTACT` 파트를 「*PART 카드가 이 덱에 없다」 고 했고, `*PART_INERTIA` 파트는 합쳐 그 카드에 박아 둔 질량을 말없이 잃었습니다(rc 0).
+> 「2 1」 처럼 번호로 읽히는 파트 제목도 제목으로 읽습니다 — 이 전 판은 그 줄을 파트 카드로 세어 합치지 못했습니다(rc 1). 회귀 `test_part_card_places.py` M.
 >
 > ★**2차 솔리드**(2026-12-23 고침) — 합칠 파트에 20 절점(과 27 · 64 절점) 육면체가 있으면 단독 · assemble 모두 rc 1 이고, 그 파트와 요소 번호를 적으며
 > 먼저 `elform` 으로 1차로 내리라고 말합니다. merge 는 모서리 절점만으로 1차 육면체를 짓기 때문입니다. 이 전 판은 `*ELEMENT_SOLID_H20` 으로 적은 덱만
@@ -8748,6 +8763,8 @@ KooRemapper cleanup-nodes <config.yaml>
   인클루드의 첫 줄이 `*PART` 면 **rc 0 으로 쓰이는 절점 둘을 지웠고**(보고 `used_by_elements` 20 → 18), 첫 줄이 `*ELEMENT_SOLID` 면 보고가
   `used_by_elements 0` 이었으며, 첫 줄이 `*NODE` 인 인클루드와 BOM 붙은 설정은 rc 1, 주 덱의 BOM 은 산출에 그대로 실렸다. 지금은 BOM 이
   있든 없든 rc · 보고 · 산출 바이트가 같다(회귀 N 절 여섯 꼴).
+- **번호처럼 읽히는 파트 제목**(2026-12-26) — 제목이 `2         1` 이어도 제목이다. 이 전 판은 이 op 과 메시 리더가 그 줄을 「파트 2 · 섹션 1」 로 읽어 20 절점 파트의 섹션을
+  잘못 짚었고, `safe` 가 요소가 쓰는 절점을 지웠다(rc 0). 회귀 `test_part_card_places.py` C.
 
 ### 47.4 되읽기 검증 — 이 op 의 유일한 강한 증거
 
