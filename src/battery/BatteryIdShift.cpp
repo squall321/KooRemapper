@@ -256,7 +256,7 @@ struct Walker {
             return shift(c[t0], 0, 10, FAM_CURVE, true, "LCID");
         }
         if (k == "*CONTACT_AUTOMATIC_SINGLE_SURFACE_ID" || k == "*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE_ID" ||
-            k == "*CONTACT_TIED_SURFACE_TO_SURFACE_ID") {
+            k == "*CONTACT_TIED_SHELL_EDGE_TO_SURFACE_BEAM_OFFSET_ID") {
             if (!count(kwLine, c, 4, 7)) return false;   // ID · Card 1 · 2 · 3 (+ 선택 Card A · B · C)
             if (!shift(c[0], 0, 10, FAM_CONTACT, true, "CID") || !contactSide(c[1], 0, 20, "SSID") ||
                 !contactSide(c[1], 10, 30, "MSID") || !zero(c[1], 40, 10, "SBOXID") || !zero(c[1], 50, 10, "MBOXID"))
@@ -281,6 +281,10 @@ struct Walker {
                 }
                 if (!zero(c[6], 70, 10, "CID_RCF(좌표계)")) return false;
             }
+            return true;
+        }
+        if (k == "*CONSTRAINED_RIGID_BODIES") {
+            for (size_t li : c) if (!shift(li, 0, 10, FAM_PART, false, "PIDL") || !shift(li, 10, 10, FAM_PART, false, "PIDC")) return false;
             return true;
         }
         if (k == "*BOUNDARY_SPC_NODE") {

@@ -653,6 +653,7 @@ public:
                 rings[kz][p]=addNode(ox,oy,zs[kz]);
             }
         for (int p=0;p<nP;++p) rings[nz][p]=top[perim[p].j][perim[p].i];
+        nsetFixBottomEdge = rings[0];   // side 덱이 고정하는 둘레(2026-12-27 — 예전엔 맨 처음 지은 면의 둘레라 전해질 · 집전체의 절점이었다)
 
         // bottom face shells
         for (int j=0;j<nj-1;++j)
@@ -1011,16 +1012,6 @@ public:
         }
     }
 
-    // ── _create_boundary_node_sets ───────────────────────────
-    void createBoundaryNodeSets() {
-        // first (nx+1)*(ny+1) nodes = first plane, take edge nodes
-        nsetFixBottomEdge.clear();
-        for (int iy=0;iy<=ny;++iy)
-            for (int ix=0;ix<=nx;++ix)
-                if (ix==0||ix==nx||iy==0||iy==ny)
-                    nsetFixBottomEdge.push_back(1 + iy*(nx+1) + ix);
-    }
-
     // ── main build ────────────────────────────────────────────
     void build() {
         const auto& geo  = cfg.geo;
@@ -1232,9 +1223,6 @@ public:
                 psetGroundPlate = {PID_GROUND};
             }
         }
-
-        // ---- Boundary node sets ----
-        createBoundaryNodeSets();
 
         stats.nNodes  = nNodes;
         stats.nShells = nShells;

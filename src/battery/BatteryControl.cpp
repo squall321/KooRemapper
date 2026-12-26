@@ -149,6 +149,15 @@ void writeBoundaryCards(std::ostream& out, const BatteryConfig& cfg) {
              SID_NODE_GROUND, 0, 1, 1, 1, 1, 1, 1);
     out << buf;
 
+    // 셀의 받침 — side 는 파우치 아랫면(권취는 -Y 마구리) 둘레를 고정한다. dent 는 바닥판 접촉이 받친다(2026-12-27 · 사용자 결정 — 예전엔 세트 1 을
+    // 짓기만 해서 압입자가 자유로운 셀을 밀었다)
+    if (cfg.mode == "side") {
+        out << "*BOUNDARY_SPC_SET\n";
+        snprintf(buf, sizeof(buf), "%10d%10d%10d%10d%10d%10d%10d%10d\n",
+                 SID_NODE_FIX_BOT, 0, 1, 1, 1, 1, 1, 1);
+        out << buf;
+    }
+
     // Indenter prescribed Z displacement (dent/side modes)
     if (cfg.mode == "dent" || cfg.mode == "side") {
         int dof = (cfg.mode == "dent") ? 3 : 1;  // dent=Z(3), side=-X(1)

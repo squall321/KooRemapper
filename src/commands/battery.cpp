@@ -668,6 +668,13 @@ static bool buildBatteryDeck(const BatteryConfig& cfg, ConsoleOutput& console, c
             snprintf(buf, sizeof(buf), "[battery] 압입자의 처음 틈이 %.9g 이다 — 압입자가 셀과 겹친 채로 시작한다", batteryIndenterGap(cfg));
             console.warning(buf);
         }
+        // dent 의 받침은 바닥판이다(2026-12-27) — 셀이 통째로 밀리는 거리가 바닥판까지의 틈을 넘지 않으면 압입이 끝날 때까지 받치는 것이 없다
+        const double push = std::fabs(cfg.displacement) - batteryIndenterGap(cfg);
+        if (cfg.mode == "dent" && push > 0.0 && cfg.plate.gap >= push) {
+            snprintf(buf, sizeof(buf), "[battery] 셀과 바닥판의 틈(ground_plate.gap %.9g)이 압입자가 셀에 닿은 뒤 미는 거리(%.9g)보다 짧지 않다 — 셀이 바닥판에 닿기 전에 압입이 "
+                     "끝나 받치는 것이 없다. ground_plate.gap 을 줄이거나 displacement 를 늘린다", cfg.plate.gap, push);
+            console.warning(buf);
+        }
     }
     // ★contact.depth 는 자동 접촉 Card A 의 DEPTH 칸에 쓴다(2026-11-22 · 3차 6판 · 사용자 결정 — 예전엔 읽기만 하고 늘 5). Vol_I 형 I 다 —
     //   음수는 하중 곡선 번호(이 덱에 없다)고, 정수가 아닌 값은 예전 읽기로 0 이 되었다. 정수 0 이상만 받는다(0 은 LS-DYNA 기본)

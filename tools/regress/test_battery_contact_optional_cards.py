@@ -126,7 +126,7 @@ def main():
                 f.write("model: %s\noutput: c_out.k\ncontacts:\n  - action: analyze\n" % decks[0])
             p = subprocess.run([binary, "contact", "c.yaml"], cwd=d, capture_output=True, text=True, timeout=900)
             text = p.stdout + p.stderr
-            n_bc = sum(1 for bc in want.values() if bc)
+            n_bc = sum(1 for kw, _ in contacts(deck) if want.get(kw))   # 같은 꼴이 둘일 수 있다 — 압입자 · 바닥판(2026-12-27)
             check("★%s — 우리 리더(contact analyze)도 Card B 에 PENMAX 가 없고 Card C: IGNORE=1 로 읽는다" % name,
                   p.returncode == 0 and "PENMAX=" not in text and text.count("Card C: IGNORE=1") == n_bc,
                   (p.returncode, re.findall(r"Card [BC]:[^\n]*", text)))

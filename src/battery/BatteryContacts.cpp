@@ -2,6 +2,7 @@
 #include "BatteryWriter.h"
 #include "BatteryIds.h"
 #include <ostream>
+#include <cmath>
 #include <cstdio>
 #include <vector>
 
@@ -111,14 +112,18 @@ static void writeASS(std::ostream& out, int cid, const std::string& title,
 }
 
 // ─────────────────────────────────────────────────────────────
-// Helper: CONTACT_TIED_SURFACE_TO_SURFACE_ID
-//   Used to bond adjacent layers in Phase 1 (SOLID+SHELL)
+// Helper: CONTACT_TIED_SHELL_EDGE_TO_SURFACE_BEAM_OFFSET_ID — 떨어진 두 셸 면을 그 틈 그대로 묶는다
+//   셸끼리는 회전까지 묶는 이 꼴을 쓴다(Vol_I 11-125 비고 5). OpenRadioss 도 이 꼴이면 아래 거리로 묶는다(TYPE2) — SURFACE_TO_SURFACE_OFFSET 은 두께가
+//   음수면 닿은 뒤에야 묶는 TYPE10 이 되었다(재 봄 2026-12-27)
 //   SSID = slave part PID, MSID = master part PID (SSTYP=MSTYP=3=part)
+//   gap = 두 중심면의 거리. 묶는 거리는 Card 3 의 두께가 음수면 0.60 × (|SST| + |MST|) 하나다(Vol_I 11-125) — 틈의 1.1 배가 되게 적는다
+//   (2026-12-27 · 사용자 결정 — 예전 *CONTACT_TIED_SURFACE_TO_SURFACE 는 두께로만 정한 거리가 틈보다 짧아 tier 0 부터 묶이지 않았고, 묶이는
+//   tier -1 에서는 파우치 절점을 전극 면까지 옮겼다)
 // ─────────────────────────────────────────────────────────────
 static void writeTied(std::ostream& out, int cid, const std::string& title,
-                      int slavePid, int masterPid) {
+                      int slavePid, int masterPid, double gap) {
     char buf[256];
-    out << "*CONTACT_TIED_SURFACE_TO_SURFACE_ID\n";
+    out << "*CONTACT_TIED_SHELL_EDGE_TO_SURFACE_BEAM_OFFSET_ID\n";
     // ID card: CID only (no HEADING to avoid plabel parse issues in R16.1)
     snprintf(buf, sizeof(buf), "$ %s\n%10d\n", title.c_str(), cid);
     out << buf;
@@ -137,11 +142,9 @@ static void writeTied(std::ostream& out, int cid, const std::string& title,
     // Mandatory Card 3: SFS SFM SST MST SFST SFMT FSF VSF — 실수 칸 여덟이라 실수꼴로 쓴다(2026-11-23 · 3차 7판 L-27). 예전 「1 1 0 0 1 1 1 1」
     //   은 값은 같지만 info 가 선택 카드 Card A 가 밀려 올라온 손상으로 의심했다(둘)
     out << "$#      sfs       sfm       sst       mst      sfst      sfmt       fsf       vsf\n";
-    {
-        char c3[96];
-        snprintf(c3, sizeof(c3), "%10.3f%10.3f%10.4f%10.4f%10.3f%10.3f%10.3f%10.3f\n", 1.0, 1.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0);
-        out << c3;
-    }
+    const std::string t = keepF(-std::ceil(1.1e4 * gap / 1.2) / 1.0e4, "%10.4f");   // 넷째 자리에서 올린다
+    snprintf(buf, sizeof(buf), "%10.3f%10.3f%s%s%10.3f%10.3f%10.3f%10.3f\n", 1.0, 1.0, t.c_str(), t.c_str(), 1.0, 1.0, 1.0, 1.0);
+    out << buf;
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -170,43 +173,29 @@ void writeContacts(std::ostream& out, const BatteryConfig& cfg,
                  2,                     // MSTYP=2 (part set)
                  sofscl,
                  cfg.contact.sst_ext, cfg.contact.sst_ext, cfg.contact.depth);
+        // 바닥판 → 셀 — dent 의 받침. 압입자 접촉과 같은 값(2026-12-27 · 사용자 결정 — 예전엔 셀을 받치는 것이 없었다). side 는 파우치 둘레를
+        //   고정한다(writeBoundaryCards)
+        if (cfg.mode == "dent")
+            writeA2S(out, CID_GROUND_TO_CELL, "Ground_Plate_to_Cell", PID_GROUND, SID_PART_CELL, 3, 2, sofscl,
+                     cfg.contact.sst_ext, cfg.contact.sst_ext, cfg.contact.depth);
     }
 
     // 2. Cell self-contact (part set 102)
     writeASS(out, CID_CELL_SELF, "Cell_Self_Contact",
              SID_PART_CELL, 2, sofscl, cfg.contact.sst_self, cfg.contact.depth);
 
-    // 3. TIED contacts (Phase 1: SOLID+SHELL need bonding)
-    //    Phase 2: TSHELL nodes are shared → no TIED needed in jellyroll
-    //    But both phases need TIED at pouch ↔ jellyroll boundary.
-    if (cfg.phase == 1) {
-        // Within each unit cell: Al↔Cathode, Sep↔Anode (SHELL slave, SOLID master)
-        // Between unit cells: Cu(uc) ↔ Al(uc+1) — but these SHARE nodes, no TIED needed
-        // (per P2 resolution: UC boundary Cu→Al shares nodes directly)
-        int cid = CID_TIED_BASE;
-        for (int uc = 0; uc < nUnitCells; ++uc) {
-            // Sep ↔ bottom of next UC Cathode (if Sep is modeled separately)
-            // In Phase 1 these are shared nodes, so no TIED needed at layer boundaries
-            // We only need TIED at the buffer ↔ jellyroll interface
-            (void)cid;
-            (void)uc;
-        }
-        // Pouch bottom ↔ jellyroll bottom (Al CC of UC0)
-        int alPid0 = bat_pid_stacked(0, LT_AL);
-        writeTied(out, CID_TIED_BASE,     "Pouch_Bot_to_Jelly",
-                  PID_POUCH_BOTTOM, alPid0);
-        // Pouch top ↔ jellyroll top (Cu CC of last UC)
-        int cuPidLast = bat_pid_stacked(nUnitCells - 1, LT_CU);
-        writeTied(out, CID_TIED_BASE + 1, "Pouch_Top_to_Jelly",
-                  PID_POUCH_TOP, cuPidLast);
-    } else {
-        // Phase 2: only pouch↔jellyroll TIED (TSHELL internal nodes shared)
-        int alPid0 = bat_pid_stacked(0, LT_AL);
-        writeTied(out, CID_TIED_BASE,     "Pouch_Bot_to_Jelly",
-                  PID_POUCH_BOTTOM, alPid0);
-        int cuPidLast = bat_pid_stacked(nUnitCells - 1, LT_CU);
-        writeTied(out, CID_TIED_BASE + 1, "Pouch_Top_to_Jelly",
-                  PID_POUCH_TOP, cuPidLast);
+    // 3. 파우치 ↔ 맨 바깥 집전체 — 층끼리는 절점을 나눠 묶을 것이 없다. 파우치의 중심면은 집전체에서 두께 절반 + 전해질 틈만큼 떨어져 있다
+    //    (dome_cap 의 가운데도 같고 둘레는 더 가깝다)
+    const double gap = cfg.thick.pouch / 2.0 + cfg.thick.buffer;
+    const double gapTop = gap + (cfg.allShell ? cfg.thick.anode / 2.0 : 0.0);   // all_shell 의 Cu 는 음극의 중심면에 있다
+    writeTied(out, CID_TIED_BASE,     "Pouch_Bot_to_Jelly", PID_POUCH_BOTTOM, bat_pid_stacked(0, LT_AL), gap);
+    writeTied(out, CID_TIED_BASE + 1, "Pouch_Top_to_Jelly", PID_POUCH_TOP, bat_pid_stacked(nUnitCells - 1, LT_CU), gapTop);
+
+    // 4. PCM 의 두 강체 파트는 가운데 절점을 나눠 쓴다 — 절점을 나누는 강체는 합쳐야 한다(Vol_I 10-169 · 2026-12-27 · 사용자 결정)
+    if (!cfg.noPcm) {
+        char buf[64];
+        snprintf(buf, sizeof(buf), "%10d%10d%10d\n", PID_PCM_POS, PID_PCM_NEG, 0);
+        out << "*CONSTRAINED_RIGID_BODIES\n$#    pidl      pidc     iflag\n" << buf;
     }
 
     (void)cellPids;

@@ -42,7 +42,7 @@ private:
     // (We stream directly; wound cells are large)
 
     // Node sets
-    std::vector<int> fixBotNids_;   // SID_NODE_FIX_BOT=1: bottom perimeter nodes
+    std::vector<int> fixBotNids_;   // SID_NODE_FIX_BOT=1: 파우치 -Y 마구리의 둘레
     std::vector<int> indenterNids_; // SID_NODE_INDENTER=2: impactor nodes
     std::vector<int> groundNids_;   // SID_NODE_GROUND=3: ground plate nodes
 
@@ -100,7 +100,6 @@ private:
     std::vector<int> flatLoopNodes(double h, double cx, double half_L,
                                    double flat_ratio, int n_str, int n_arc,
                                    int ny, double dy,
-                                   std::vector<int>* botPerim = nullptr,
                                    double y0 = 0.0);
 
     // Build separator grid with axial overhang: take a base grid (ny rows)
@@ -215,7 +214,6 @@ std::vector<int> WoundMeshGen::flatLoopNodes(
         double h, double cx, double half_L,
         double flat_ratio, int n_str, int n_arc,
         int ny, double dy,
-        std::vector<int>* botPerim,
         double y0) {
 
     // n_total = 2*n_str + 2*n_arc  (closed loop)
@@ -237,7 +235,6 @@ std::vector<int> WoundMeshGen::flatLoopNodes(
         for (int jy = 0; jy <= ny; ++jy) {
             int nid = addNode(x, y0 + jy * dy, z);
             G(jy, idx) = nid;
-            if (jy == 0 && botPerim) botPerim->push_back(nid);
         }
         ++idx;
     };
@@ -298,9 +295,9 @@ std::vector<int> WoundMeshGen::addAxialOverhang(
         int n_str, int n_arc) {
     // Generate two single-row grids at overhang y positions
     auto botRow = flatLoopNodes(h, cx, half_L, flat_ratio, n_str, n_arc,
-                                0, 1.0, nullptr, -oh);       // 1 row at y=-oh
+                                0, 1.0, -oh);       // 1 row at y=-oh
     auto topRow = flatLoopNodes(h, cx, half_L, flat_ratio, n_str, n_arc,
-                                0, 1.0, nullptr, cellHeight + oh); // 1 row at y=cH+oh
+                                0, 1.0, cellHeight + oh); // 1 row at y=cH+oh
 
     int stride = n_total + 1;
     int ny_new = ny + 2;
@@ -516,9 +513,8 @@ void WoundMeshGen::buildFlatCell() {
         {
             double h = base_h;
             int n_arc = nArcSegs(h, flatRatio, meshSizeP);
-            std::vector<int>* botPerim = (w == 0) ? &fixBotNids_ : nullptr;
             out_ << "*NODE\n";
-            auto grid = flatLoopNodes(h, cx, half_L, flatRatio, n_str, n_arc, ny, dy, botPerim);
+            auto grid = flatLoopNodes(h, cx, half_L, flatRatio, n_str, n_arc, ny, dy);
             int n_total = (n_arc > 0) ? (2*n_str + 2*n_arc) : (2*(n_str+1));
             out_ << "*ELEMENT_SHELL\n";
             shellFromGrid(PID_W_AL, grid, n_total, ny);
@@ -812,7 +808,7 @@ void WoundMeshGen::buildPouch(double h_outer, double cx, double half_L,
     emitFaceShells(gYbot, PID_W_POUCH_SIDE, true);   // -Y cap
     emitFaceShells(gYtop, PID_W_POUCH_SIDE, false);  // +Y cap
 
-    // Bottom cap perimeter → Fix_Bottom_Edge boundary set
+    // Bottom cap perimeter → Fix_Bottom_Edge boundary set — side 덱이 고정한다. 파우치 절점만(2026-12-27 — 예전엔 첫 바퀴 집전체의 끝 절점도 담았다)
     for (int ix = 0;        ix < nBX;      ++ix) fixBotNids_.push_back(gYbot[0][ix]);
     for (int jz = 1;        jz < nBZ;      ++jz) fixBotNids_.push_back(gYbot[jz][nBX-1]);
     for (int ix = nBX - 2;  ix >= 0;       --ix) fixBotNids_.push_back(gYbot[nBZ-1][ix]);
@@ -1277,7 +1273,7 @@ void WoundMeshGen::buildSpiralCell() {
         std::vector<int> alGrid;
         if (w == 0) {
             out_ << "*NODE\n";
-            alGrid = flatLoopNodes(base_h, cx, half_L, flatRatio, n_str, n_arc, ny, dy, &fixBotNids_);
+            alGrid = flatLoopNodes(base_h, cx, half_L, flatRatio, n_str, n_arc, ny, dy);
             tabAlZ_ = base_h;
             for (int js = 0; js < n_total; ++js)
                 alTabTopNids_.push_back(alGrid[ny*(n_total+1)+js]);
@@ -1568,15 +1564,15 @@ void WoundMeshGen::flushContacts() {
     double sst = cfg_.contact.sst_ext;
     char buf[256];
 
-    // STS: impactor-to-cell
-    if (!indenterNids_.empty()) {
+    // STS: 강체 파트 세트 → 셀
+    auto sts = [&](int cid, const char* title, int partSet) {
         out_ << "*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE_ID\n"
              << "$#   cid                                                             title\n"
-             << "         1  Impactor_to_Cell\n"
+             << iField(cid) << "  " << title << "\n"
              << "$#    ssid      msid     sstyp     mstyp    sboxid    mboxid       spr       mpr\n";
         // ★Card 1 은 10칸 여덟이다(2026-11-08) — 예전엔 8칸이라 10칸으로 읽는 LS-DYNA 에게 MSTYP 칸이 " 2       0" 이었다
         snprintf(buf, sizeof(buf), "%10d%10d%10d%10d%10d%10d%10d%10d\n",
-                 108, SID_PART_CELL, 2, 2, 0, 0, 0, 0);
+                 partSet, SID_PART_CELL, 2, 2, 0, 0, 0, 0);
         out_ << buf;
         out_ << "$#       fs        fd        dc        vc       vdc    penchk        bt        dt\n"
              << fldG(0.0) << fldG(0.0) << fldG(0.0) << fldG(0.0) << fldG(0.0)
@@ -1589,7 +1585,10 @@ void WoundMeshGen::flushContacts() {
         snprintf(buf, sizeof(buf), "%10d%s%10d%10.4f%10d%10d%10d%10d\n",
                  1, kw_realNear(sofscl, "%10.4f", 10, 1e-2).c_str(), 0, 1.375, 3, cfg_.contact.depth, 0, 1);   // DEPTH 는 contact.depth(3차 6판)
         out_ << buf;
-    }
+    };
+    if (!indenterNids_.empty()) sts(CID_INDENT_TO_CELL, "Impactor_to_Cell", 108);
+    // 바닥판 → 셀 — dent 의 받침. 압입자 접촉과 같은 값(2026-12-27 · 사용자 결정 — 적층의 writeContacts 와 같다)
+    if (cfg_.mode == "dent" && !groundNids_.empty()) sts(CID_GROUND_TO_CELL, "Ground_Plate_to_Cell", 109);
 
     // ASS: cell self-contact
     out_ << "*CONTACT_AUTOMATIC_SINGLE_SURFACE_ID\n"

@@ -126,6 +126,7 @@ constexpr int SID_NODE_TOPSTACK = 1002;  // top-of-stack nodes (Phase2 BC)
 // ─────────────────────────────────────────────────────────────
 constexpr int CID_INDENT_TO_CELL = 1;
 constexpr int CID_CELL_SELF      = 2;
+constexpr int CID_GROUND_TO_CELL = 3;     // 바닥판 → 셀(dent 의 받침 · 2026-12-27)
 // Tied contacts: CID_TIED_BASE + layer/uc index
 constexpr int CID_TIED_BASE      = 10;
 

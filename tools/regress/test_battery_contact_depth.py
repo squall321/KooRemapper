@@ -9,7 +9,7 @@
   DEPTH 는 Vol_I 형 I — 음수는 하중 곡선 번호(덱에 없다)라, 정수가 아닌 값은 예전에 0 으로 읽혀 거절한다(rc 1 · 덱 없음).
   soft 는 접촉마다 달라 키 하나로 정하지 않는다 — 읽기만 두고 적으면 [WARN].
 
-무엇을 보나(적층 · 권취 dent — 자동 접촉 둘씩).
+무엇을 보나(적층 · 권취 dent — 자동 접촉 셋씩 · 압입자 · 바닥판(2026-12-27) · 셀 자기 접촉).
   depth 를 안 주면 DEPTH 5 · soft 경고 없음
   ★depth: 3 → 모든 자동 접촉 DEPTH 3 · `info --strict` rc 0 · depth: 0 → DEPTH 0(LS-DYNA 기본)
   ★depth: -2 · 2.5 · abc · 1234567890 → rc 1 · 덱 없음 · 정수 0 이상을 말한다
@@ -72,13 +72,13 @@ def main():
             if check("%s · depth 안 줌 → rc 0 · 덱 하나" % mt, rc == 0 and len(ks) == 1, (rc, out[-300:])):
                 ca = card_a(ks[0])
                 check("%s · depth 안 줌 → 자동 접촉 %d 의 DEPTH 5 · contact.soft 경고 없음" % (mt, len(ca)),
-                      len(ca) == 2 and all(c[2] == "5" for c in ca) and "contact.soft" not in out, (ca, out[-200:]))
+                      len(ca) == 3 and all(c[2] == "5" for c in ca) and "contact.soft" not in out, (ca, out[-200:]))
             for v, want in (("3", "3"), ("0", "0")):
                 rc, out, ks = gen(mt, "contact:\n  depth: %s\n" % v)
                 if check("%s · depth: %s → rc 0 · 덱 하나" % (mt, v), rc == 0 and len(ks) == 1, (rc, out[-300:])):
                     ca = card_a(ks[0])
                     check("★%s · depth: %s → 자동 접촉 %d 의 DEPTH %s(예전엔 늘 5)" % (mt, v, len(ca), want),
-                          len(ca) == 2 and all(c[2] == want for c in ca), ca)
+                          len(ca) == 3 and all(c[2] == want for c in ca), ca)
                     if v == "3":
                         q = subprocess.run([binary, "info", ks[0], "--strict"], capture_output=True, text=True, timeout=900,
                                            encoding="utf-8", errors="replace")
@@ -92,7 +92,7 @@ def main():
                 ca = card_a(ks[0])
                 check("★%s · soft: 2 → [WARN] contact.soft · SOFT 칸 그대로(면 대 면 1 · 자기 접촉 2)" % mt,
                       "[WARN]" in out and "contact.soft" in out
-                      and sorted(c[1] for c in ca) == ["1", "2"], (ca, [l for l in out.splitlines() if "soft" in l][:3]))
+                      and sorted(c[1] for c in ca) == ["1", "1", "2"], (ca, [l for l in out.splitlines() if "soft" in l][:3]))
     finally:
         shutil.rmtree(root, ignore_errors=True)
     print()
