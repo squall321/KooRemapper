@@ -2260,6 +2260,7 @@ restack 은 대상 파트를 층으로 나누면서 **층마다 새 PID·SECID·
 | `*CONSTRAINED_INTERPOLATION` 의 절점 칸(2026-12-23) · ITYP 1 의 독립 절점 세트(2026-12-22) | 옮길 수 없는 노드를 담으면 파일을 쓰지 않고 rc=1 | 위 줄과 같다(세트의 구성원은 `manual`) |
 | 칸 뜻이 카드마다 다른 키워드 — `*DEFINE_FRICTION`, `*ALE_*`, `*CONSTRAINED_LAGRANGE_IN_SOLID`, `*RIGIDWALL_*`, `*AIRBAG_*`, `*SET_PART_*_GENERATE` | `unknown` | `unknown` |
 | 파트 번호 칸이 없는 하중 · 경계 카드(2026-12-26) — `*LOAD_SEGMENT_SET`·`_NODE_…`·`_BODY_X`…·`_THERMAL_…`, `*BOUNDARY_SPC_NODE`·`_SPC_SET`·`_TEMPERATURE_…`·`_CONVECTION_…`·`_FLUX_…` 등 | 말하지 않습니다 — 곡선 · 세트 번호가 비운 PID 와 같은 수일 뿐입니다(Vol_I 5 장 · 33 장의 카드 표). 전 판은 `maybe` 로 의심했습니다 | 같습니다 |
+| 면 둘(SURFA · SURFB) 대신 파트를 적는 접촉(2026-12-26) — `*CONTACT_ENTITY`·`_GEBOD_…`·`_SPG`·`_GUIDED_CABLE` 의 파트 칸 | `maybe` — 칸은 그대로 둡니다 | 같습니다 |
 | 화이트리스트 밖의 그 밖 키워드 | `maybe` — **rc 에는 넣지 않습니다** | `maybe` |
 | 덱에 `*INCLUDE` 가 있는 경우 | 소비자를 다 볼 수 없어 세트를 펴지 않고 **보고만** 합니다(`left`) | 같습니다 |
 
@@ -10688,7 +10689,8 @@ LONG=Y · I10=Y 덱에는 그 폭으로 적는다. 민 구간은 보고서의 `i
 | `*MAT_ADD_THERMAL_EXPANSION` | 지운다 — 새 파트의 열팽창은 조각이 정한다. PID 를 `40.0` 으로 적은 카드도 같다 |
 | 조각 밖에 적은 `*MAT_ADD_EROSION` | 새 판(`target_fragment`)이 그 재질의 파손 기준을 가져오면 지운다 — 한 재질에 두 장이 된다. 재질 번호를 `3.0` 이나 값이 하나로 정해진 `&매개변수` 로 적은 카드도 같다. 가져오지 않으면 그대로 이어진다 |
 | 세그먼트 · 절점 · 요소 세트, 절점 하중 · 구속, 초기 응력, 요소 센서 | **못 옮긴다** — 새 메시는 옛 메시와 짝이 없다 |
-| 강체 강제 운동(상대 변위의 기준 강체 LRB 까지) · 강체 묶기 · 변형체 ↔ 강체 전환 · `*PART_MOVE` · `*CONTACT_ENTITY` | **사람이 정한다** — 새 조각에 옮길지 지울지. 한 키워드 아래 쌓인 줄을 모두 본다 |
+| 강체 강제 운동(상대 변위의 기준 강체 LRB 까지) · 강체 묶기 · 변형체 ↔ 강체 전환 · `*PART_MOVE` · 면 둘 대신 파트를 적는 접촉(`*CONTACT_ENTITY` · `_GEBOD_…` · `_SPG` · `_GUIDED_CABLE`) | **사람이 정한다** — 새 조각에 옮길지 지울지. 한 키워드 아래 쌓인 줄을 모두 본다 |
+| 면 둘로 적지 않는 그 밖의 접촉(`*CONTACT_INTERIOR` · `_RIGID_SURFACE` · `_AUTO_MOVE` · `_1D` …) | 그대로 둔다 — 적힌 것은 세트 · 접촉 · 곡선의 번호다. 파트 세트는 위의 줄대로 바뀐다 |
 | 번호를 매개변수로 적은 줄(`&pid40` 의 값이 40) | **못 옮긴다** — 값으로 적어 다시 돌린다 |
 | 새 번호의 일부만 들어가는 번호 범위 | **못 옮긴다** — 범위를 고칠지 정한다 |
 | 인클루드 안의 줄 | **못 옮긴다** — 이 op 은 주 덱만 고친다. `flatten_includes: true` |

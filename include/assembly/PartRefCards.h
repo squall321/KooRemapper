@@ -19,6 +19,9 @@ bool lines(const std::vector<std::string>& deck, const cardcut::Block& b, int de
 // 것이 아니다. 파트 **세트** 칸(PSID · PSEROD)만 있는 카드도 든다. 파트 칸이 있는 것(_BLAST_SEGMENT · _MASK · _PWP · _SPH_FLOW …)과 매뉴얼에 없는 이름은 아니다
 bool noPartCell(const std::string& kw);
 
+// 면 둘(SURFA · SURFB) 대신 파트 번호를 바로 적는 접촉인가 — *CONTACT_ENTITY · _GEBOD_… · _SPG · _GUIDED_CABLE(파트 세트로 적는 _SET 은 아니다). 칸은 `lines` 가 안다
+bool partContact(const std::string& kw);
+
 // `*SET_…_GENERAL` 의 한 줄이 파트를 담거나 빼는 줄인가 — 파트 번호가 드는 칸 수(없으면 0). 세그먼트의 담는 옵션은 앞 셋만 파트고 뒤 넷은 속성이다
 size_t generalPartCells(const std::string& setKeyword, const std::string& option);
 

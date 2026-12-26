@@ -447,6 +447,23 @@ def merge_path(binary):
     check("rc=1 (못 옮긴 tied 가 남았다)", rc == 1, out[-600:])
 
 
+def other_layouts(binary):
+    """면 둘로 적지 않는 접촉 — 셋째 · 넷째 칸이 3 이면 Card 1 을 면 둘로 읽어 「못 옮겼다」(rc 1)고 했다(2026-12-26). 파트를 적은 칸은 말한다."""
+    print("[G 면 둘로 적지 않는 접촉 — 세트 번호를 파트로 읽지 않는다]")
+    ten = lambda *v: "".join("%10s" % x for x in v)
+    for k, (kw, row, part) in enumerate((("*CONTACT_RIGID_SURFACE", ten(9, 1, 0, 3), False), ("*CONTACT_INTERIOR", ten(1, 9, 3), False),
+                                         ("*CONTACT_ENTITY", ten(9, 2, 1, 1), True), ("*CONTACT_ENTITY", ten(1, 2, 9, 0), True), ("*CONTACT_SPG", ten(1, 9, 3), True))):
+        d = box_dir(binary, "lay%d" % k)
+        with_cards(d, "g.k", kw + "\n" + row + "\n")
+        open(os.path.join(d, "rs.yaml"), "w").write(restack_yaml("g.k", "g_out.k"))
+        rc, out = run(binary, d, "restack", "rs.yaml")
+        p = os.path.join(d, "g_out.k")
+        deck = read(p) if os.path.exists(p) else ""
+        told = [ln for ln in pidref_block(deck) if kw in ln]
+        check("%s%s — 카드는 그대로 · rc 0%s" % (kw, row.replace("         ", " "), " · 파트 칸이라 말한다" if part else ""),
+              rc == 0 and data_lines(deck, kw) == [row] and (len(told) == 1 and "(maybe)" in told[0] if part else not told), "rc %d · %s · %s" % (rc, data_lines(deck, kw), told))
+
+
 def main():
     if len(sys.argv) < 2:
         print(__doc__)
@@ -461,6 +478,7 @@ def main():
     mixed_set_split(binary)
     ambiguous_keeps_set(binary)
     merge_path(binary)
+    other_layouts(binary)
     print()
     if FAILS:
         print("FAILED %d" % len(FAILS))

@@ -3132,10 +3132,12 @@ size_t rsFirstCard(const std::string& kw) {
 // ⚠ 예전엔 `rsFirstCard`(끝의 `_TITLE` · `_ID` 만)로 세어 `_MPP` 의 MPP 1 을 Card 1 로 읽었다(10-23 재현) — restack 이 `_MPP`
 //   접촉의 죽은 PID 를 못 보고 rc 0 으로 빈 파트에 걸린 접촉을 남겼고, MPP 1 의 BCKT 가 죽은 PID 와 같은 수면 MPP 1 줄을
 //   Card 1 로 알고 고쳐 썼다(NS2TRK 3→2).
+// Card 1 이 면 둘(SURFA SURFB SURFATYP SURFBTYP)이 아닌 접촉(*CONTACT_ENTITY · _SPG · _INTERIOR · _RIGID_SURFACE …)은 담지 않는다 — 셋째 · 넷째 칸이 3 이면
+//   앞 칸의 세트 · 접촉 번호를 파트로 알고 바꿔 썼다(2026-12-26). 그런 접촉의 파트 칸은 `partrefs` 가 안다
 std::map<size_t, size_t> rsContactCard1(const std::vector<std::string>& rawLines) {
     std::map<size_t, size_t> out;
     for (const auto& c : ct_parseContacts(rawLines))
-        if (c.cardLine[0] >= 0) out[static_cast<size_t>(c.startLine)] = static_cast<size_t>(c.cardLine[0]);
+        if (c.cardLine[0] >= 0 && !newcontacts::otherContactLayout(c.type)) out[static_cast<size_t>(c.startLine)] = static_cast<size_t>(c.cardLine[0]);
     return out;
 }
 
@@ -5950,7 +5952,7 @@ void ModelAssembler::scanDeadReferences(const std::string& opName,
         const auto& b = blocks[bi];
         g_rsCw = b.w;
         if (!rsStarts(b.kw, "*CONTACT")) continue;
-        handled[bi] = true;
+        handled[bi] = !partrefs::partContact(b.kw);
         const auto at = contactCard1.find(b.kwLine);
         if (at == contactCard1.end()) continue;
         const size_t li = at->second;
@@ -5980,7 +5982,7 @@ void ModelAssembler::scanDeadReferences(const std::string& opName,
     for (size_t bi = 0; bi < blocks.size(); ++bi) {
         const auto& b = blocks[bi];
         g_rsCw = b.w;
-        if (placed_ && (!handled[bi] || rsStarts(b.kw, "*CONTACT_ENTITY")) && partrefs::lines(rawLines_, cutBlocks[b.kwLine], scanFw, deadPids, [&](size_t li, int) { add("PID", b.kw, li, "manual", kAdviceSetVariant); })) {
+        if (placed_ && !handled[bi] && partrefs::lines(rawLines_, cutBlocks[b.kwLine], scanFw, deadPids, [&](size_t li, int) { add("PID", b.kw, li, "manual", kAdviceSetVariant); })) {
             handled[bi] = true;
             continue;
         }
@@ -6176,7 +6178,7 @@ void ModelAssembler::scanDeadReferences(const std::string& opName,
         g_rsCw = b.w;
         bool skip = false;
         for (const char* p : kMaybeSkipKws) if (rsStarts(b.kw, p)) { skip = true; break; }
-        if (skip || partrefs::noPartCell(b.kw)) continue;
+        if ((skip && !partrefs::partContact(b.kw)) || partrefs::noPartCell(b.kw)) continue;
         // 칸을 아는 카드는 파트 칸만 본다 — 곡선 · 세트 번호가 같은 수라고 적지 않는다
         if (partrefs::lines(rawLines_, cutBlocks[b.kwLine], scanFw, deadPids, [&](size_t li, int) { add("PID", b.kw, li, "maybe", kAdviceOutside); })) continue;
         for (size_t m = 0; m < b.data.size(); ++m) {

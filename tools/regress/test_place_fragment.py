@@ -29,6 +29,7 @@
   R. 파트 번호 칸이 없는 하중 · 경계 카드 — 곡선 · 세트 번호가 비운 파트와 같은 수여도 그 파트를 가리킨다고 하지 않는다. 강제 운동의 기준 강체(LRB)는 말한다
   S. 이어 준 묶는 접촉의 두 면이 묶임 거리(Vol_I 11-124)보다 벌어졌으면 말한다 — 접촉 카드는 그대로다
   T. 그 거리를 재는 몫 — 세트의 다른 파트가 묶여 있어도 새 파트를 따로 잰다. 재지 못하는 면은 재지 못했다고 한다
+  U. 면 둘로 적지 않는 접촉(*CONTACT_ENTITY · _GEBOD · _SPG · _INTERIOR …) — 파트를 적은 칸은 말하고, 세트 · 접촉 번호 칸은 건드리지 않는다
 
 usage: test_place_fragment.py <KooRemapper 바이너리>
 """
@@ -1553,13 +1554,36 @@ def part_t():
         check("*CONTACT_TIEBREAK_SURFACE_TO_SURFACE · 틈 %g" % gap, rc == 0 and len(w) == (gap > 0.7) and (not w or "0.7071 이다(Vol_I 11-124)" in w[0]), log)
 
 
+def part_u():
+    print("── U. 면 둘로 적지 않는 접촉")
+    geo = [c10(0), c10(0, 0, 0, 1, 0, 0), c10(0, 1, 0), c10(0, 0, 0, 0, 5)]
+    f = lambda card, parts=(1,): {"phone.k": deck(card, contact=False), "part.k": solid_frag(pids=parts)}
+    entity, gebod, spg = lambda *v: ["*CONTACT_ENTITY", c10(*v)] + geo, lambda *v: ["*CONTACT_GEBOD_HEAD", c10(*v), c10(0, 0, 0)], lambda *v: ["*CONTACT_SPG", c10(*v), c10(1, 1, 1), c10("1.0", "1.0", "1.0"), c10("0.1")]
+    # 파트를 바로 적는 칸 — *CONTACT_ENTITY 의 PID · SURFA(면 종류 1), _GEBOD 의 SURFA(면 종류 1), _SPG 의 여덟 칸, _GUIDED_CABLE 의 PID(Vol_I 11-157 · 11-172 · 11-183 · 11-175)
+    for name, card in (("*CONTACT_ENTITY 의 SURFA", entity(1, 2, 40, 1)), ("*CONTACT_ENTITY 의 PID(셋째 칸이 3)", entity(40, 2, 3, 0)), ("*CONTACT_GEBOD_HEAD 의 SURFA", gebod(1, 40, 1, "1.0")),
+                       ("*CONTACT_SPG 의 둘째 칸", spg(2, 40)), ("*CONTACT_SPG 의 첫 칸(셋째 칸이 3)", spg(40, 2, 3)), ("*CONTACT_SPG 의 여덟째 칸", spg(2, 3, 4, 5, 6, 7, 8, 40)),
+                       ("*CONTACT_GUIDED_CABLE 의 PID", ["*CONTACT_GUIDED_CABLE", c10(5, 40, 0, "1.0", 0.1)]), ("*CONTACT_GUIDED_CABLE_ID 의 PID", ["*CONTACT_GUIDED_CABLE_ID", c10(7) + "cable", c10(5, 40, 0, "1.0", 0.1)])):
+        refused("★비운 파트를 적은 칸이면 멈춘다 — " + name, f(card), card[0] + " (manual)")
+    refused("★인클루드 안의 카드도 멈춘다", {"phone.k": deck(["*INCLUDE", "spg.k"], contact=False), "spg.k": ["*KEYWORD"] + spg(2, 40) + ["*END"], "part.k": solid_frag()}, ["*CONTACT_SPG", "spg.k"])
+    # 같은 수가 세트 · 접촉 · 스위치 칸에 있을 뿐이면 그대로다 — 셋째 · 넷째 칸이 3 이면 Card 1 을 면 둘로 읽어 앞 칸을 새 번호로 바꿨다
+    for name, card in (("*CONTACT_ENTITY 의 절점 세트", entity(1, 2, 40, 0)), ("*CONTACT_ENTITY 의 파트 세트", entity(1, 2, 40, 2)), ("*CONTACT_GEBOD_HEAD 의 절점 세트", gebod(1, 40, 0, "1.0")),
+                       ("*CONTACT_GUIDED_CABLE_SET 의 파트 세트", ["*CONTACT_GUIDED_CABLE_SET", c10(5, 40, 0, "1.0", 0.1)]), ("★*CONTACT_INTERIOR 의 파트 세트", ["*CONTACT_INTERIOR", c10(40, 2, 3)]),
+                       ("★*CONTACT_RIGID_SURFACE 의 파트 세트", ["*CONTACT_RIGID_SURFACE", c10(1, 40, 0, 3, 0.1, 0.1), c10(0), c10("1.0")]), ("★*CONTACT_RIGID_SURFACE 의 접촉 번호", ["*CONTACT_RIGID_SURFACE", c10(40, 1, 3, 7, 0.1, 0.1), c10(0), c10("1.0")]),
+                       ("★*CONTACT_AUTO_MOVE 의 번호", ["*CONTACT_AUTO_MOVE", c10(40, 5, 3, 0, "0.0")]), ("★*CONTACT_1D 의 절점 세트", ["*CONTACT_1D", c10(40, 41, 3)])):
+        rc, log, o, rep, d = run(f(card, (1, 2)))
+        check("파트가 아닌 칸의 40 은 그대로 둔다 — " + name, rc == 0 and "\n".join(card) + "\n" in o.raw and card[0] not in log, (log, o and "\n".join(l for l in o.raw.splitlines() if l.startswith("*CONTACT"))))
+    # 새 판 — 번호를 물려받으면 그대로 맞다. 새로 생긴 파트는 거기 없다고 말한다
+    rc, log, o, rep, d = second_edition(lambda o: spg(2, 41, 3), old=titled(["die"]), new=titled(["die", "lid"]), base=deck(contact=False))
+    check("★새 판 — *CONTACT_SPG 의 물려받은 번호는 그대로, 새로 생긴 파트가 빠졌다고 말한다", rc == 0 and c10(2, 41, 3) in o.raw and any("*CONTACT_SPG" in l and "새로 생긴 파트" in l for l in log.splitlines()), log)
+
+
 if __name__ == "__main__":
     if len(sys.argv) < 2:
         sys.exit(__doc__)
     BIN = os.path.abspath(sys.argv[1])
     ROOT = tempfile.mkdtemp(prefix="place_fragment_")
     try:
-        for part in (part_a, part_b, part_c, part_d, part_e, part_f, part_g, part_h, part_i, part_j, part_k, part_l, part_m, part_n, part_o, part_p, part_q, part_r, part_s, part_t):
+        for part in (part_a, part_b, part_c, part_d, part_e, part_f, part_g, part_h, part_i, part_j, part_k, part_l, part_m, part_n, part_o, part_p, part_q, part_r, part_s, part_t, part_u):
             part()
     finally:
         shutil.rmtree(ROOT, ignore_errors=True)

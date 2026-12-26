@@ -24,6 +24,8 @@
   G-11 ★refine(셸 THICKNESS · BETA) 뒤 fillet 의 세트 고침이 줄을 끼워도 refine 자식의 BETA 가 남는다(δ8a M8)
   G-12 ★fillet(못 더한 자리 · strict) → 뒤 fillet(pid_refs: warn) — --strict-no-write 를 줘도 플래그 없는 판정과 같다(rc 0 · 덱을 쓴다 · 2026-12-06 —
        끝까지 가는 「뒤에 warn」 셈에 fillet 이 빠져 플래그를 주면 첫 처리 뒤에 rc 1 이었다)
+  G-13 ★면 둘로 적지 않는 접촉(*CONTACT_RIGID_SURFACE · _INTERIOR · _SPG …) — 셋째 · 넷째 칸이 3 이어도 Card 1 을 고치지 않는다(2026-12-26 · 전엔 세트 번호를
+       새 파트 세트로 바꿨다)
   시작 판(3c451cd4)에서 빨강 — 시험 끝에 센다.
 
 usage: test_fillet_pidrefs.py <KooRemapper 바이너리>
@@ -196,6 +198,12 @@ def main():
         wrote2 = os.path.exists(os.path.join(d12, "f.k"))
         check("G-12 ★뒤 fillet 의 pid_refs: warn — 플래그 없이 rc 0 · --strict-no-write 도 rc 0 · 덱을 쓴다", rc1 == 0 and t1 and rc2 == 0 and wrote2,
               (rc1, rc2, wrote2, out2[-400:]))
+        # G-13 — 면 둘로 적지 않는 접촉
+        ten = lambda *v: "".join("%10s" % x for x in v)
+        for k, (kw, row) in enumerate((("*CONTACT_RIGID_SURFACE", ten(9, 1, 0, 3)), ("*CONTACT_INTERIOR", ten(1, 9, 3)), ("*CONTACT_AUTO_MOVE", ten(1, 5, 3)),
+                                       ("*CONTACT_ENTITY", ten(1, 2, 3, 0)), ("*CONTACT_SPG", ten(1, 9, 3)))):
+            rc, out, t = one(binary, root, "g13%d" % k, deck([kw, row]))
+            check("G-13 ★%s — Card 1 은 그대로" % kw, rc == 0 and [kw, [row]] in blocks(t) and not any(kw in l for l in pidref(t)), (rc, [b for b in blocks(t) if b[0] == kw], pidref(t), out[-300:]))
     finally:
         shutil.rmtree(root, ignore_errors=True)
     print()
