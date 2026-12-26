@@ -99,13 +99,18 @@ def main():
             check("모르는 키(%s)로 시작한 묶음 — [WARN] 이 그 키를 말하고 산출은 같다" % tag, same(r) and re.search(r"\[WARN\][^\n]*note", r[1]), r[1])
 
         # ── pids 가 없는 묶음 ──
-        for tag, bad in (("키가 없다", "  - name: XX\n"), ("값이 비었다", "  - name: XX\n    pids:\n"), ("빈 목록", "  - pids: []\n    name: XX\n"), ("대시만", "  -\n"),
-                         ("괄호 매핑", "  - {pids: [3, 4], name: XX}\n")):
+        for tag, bad in (("키가 없다", "  - name: XX\n"), ("값이 비었다", "  - name: XX\n    pids:\n"), ("빈 목록", "  - pids: []\n    name: XX\n"), ("대시만", "  -\n")):
             for at in (1, 2, 3):
                 gs = [item(G[0], base), item(G[2], base)]
                 gs.insert(at - 1, bad)
                 rc, log, out = run("".join(gs))
                 check("pids 가 없는 묶음(%s · %d번째) — rc 1 · 파일 없음 · 몇째인지 말한다" % (tag, at), rc == 1 and out is None and "%d번째 묶음" % at in log, "rc %d %s" % (rc, log))
+        # 한 줄 꼴은 pids 가 있어도 읽지 않는다 — 어떻게 적는지 말하고 멈춘다(2026-12-26, 모든 연산이 같은 글)
+        for at in (1, 2, 3):
+            gs = [item(G[0], base), item(G[2], base)]
+            gs.insert(at - 1, "  - {pids: [3, 4], name: XX}\n")
+            rc, log, out = run("".join(gs))
+            check("한 줄 꼴 묶음(%d번째) — rc 1 · 파일 없음 · 적는 꼴을 말한다" % at, rc == 1 and out is None and "한 줄 꼴 「- {pids: …}」" in log, "rc %d %s" % (rc, log))
         r = run("  - pids: 3\n    name: AA\n")
         w = run("  - pids: [3]\n    name: AA\n")
         check("pids 에 홑 수 하나 — [3] 과 같다", r[0] == 0 and w[0] == 0 and r[2] == w[2] and r[2] is not None, r[1])
