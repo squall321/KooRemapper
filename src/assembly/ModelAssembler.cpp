@@ -7533,7 +7533,7 @@ bool ModelAssembler::applyRestack(const RestackOperation& op, double E, double n
 
 // ★`_ORTHO` 의 A · D 를 형상과 함께 돌린다(2026-12-04 · 사용자 결정 「형상과 함께 돌린다」) — bend · warpage 가 절점을 옮기기 전 코너 좌표를
 //   찍고, 옮긴 뒤 요소마다 국소 회전(변형 전 · 후 요소 틀 — 절점 1 · 2 · 4 · parser/OrthoRotation.h)으로 A · D 를 돌린다. 여러 op 을 이으면 돌린 것을 또 돌린다
-//   (합성). d 가 0(A1 = BETA — 요소 기준)이면 그대로. 그 밖의 절점을 옮기는 op(squeeze · indent · applyfold …)은 돌리지 않는다(결정 범위 밖)
+//   (합성). d 가 0(A1 = BETA — 요소 기준)이면 그대로. squeeze · indent · applyfold(2026-12-04) · update(2026-12-26)도 같은 감쌈이다
 //   ★지금의 A · D 는 orthoNow_ 한 곳에 산다(2026-12-23) — 주 덱 요소도, refine · split · restack 이 더한 자식도(자식마다 제 것). 예전엔 돌린 값을
 //   baseMesh_ 의 덧카드에 적어, 뒤 strip 이 메시를 다시 읽으면 원문으로 돌아갔고 더한 자식은 돌리지 않았다(둘 다 rc 0)
 void ModelAssembler::forEachOrtho(const std::function<void(int, const std::array<int, 8>&, const Mesh::ElementVariant&)>& f) const {
@@ -23880,6 +23880,8 @@ bool ModelAssembler::applyUpdate(const UpdateOperation& op) {
         addedNodeIdx[addedNodes_[i].id] = i;
     }
 
+    // `_ORTHO` 의 재질 방향(A · D)을 형상과 함께 돌린다 — squeeze · bend · warpage 와 같은 감쌈(2026-12-26 — 예전엔 좌표만 옮겨 방향이 옛 자세에 남았다)
+    const auto snap = orthoSnapshot();
     for (const auto& [nid, pos] : dynainNodes) {
         // Check addedNodes_ first (from prior operations)
         auto ait = addedNodeIdx.find(nid);
@@ -23904,6 +23906,7 @@ bool ModelAssembler::applyUpdate(const UpdateOperation& op) {
         }
         // Nodes not in model are silently skipped
     }
+    rotateOrthoSince(snap, "update");
 
     int total = updatedBase + updatedAdded;
     int skipped = (int)dynainNodes.size() - total;
