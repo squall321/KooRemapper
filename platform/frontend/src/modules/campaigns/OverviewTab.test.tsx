@@ -10,7 +10,7 @@ vi.mock('./api', async (orig) => ({ ...(await orig<typeof import('./api')>()), c
 const { OverviewTab } = await import('./OverviewTab')
 
 const CAMPAIGN = { campaign_id: 'C1', name: '전각도 낙하', health_thresholds: { values: { energy_ratio_max: 1.05, hg_over_ie_max: 0.1, added_mass_pct_max: 0.5, ke0_rel_tol: 0.1, contact_energy_min_mJ: -100 }, changed: ['energy_ratio_max'], defaults: {} } } as unknown as Campaign
-const spot = { where: 'P0041(아래쪽 근처)', label: '+Y', run_key: 'stcx:1:p0', case_key: 'c41', report_id: 'R1' }
+const spot = { where: 'P0041(아래쪽 근처, 덱 +Y)', label: '+Y', run_key: 'stcx:1:p0', case_key: 'c41', report_id: 'R1' }
 const check = { ...spot, target: 'Front · Metal', scope: null, axis: 'von_mises', axis_label: 'von Mises 응력', unit: 'MPa', criterion: 3000, value: 4901, ratio: 4901 / 3000, n: 126, over: 4, part_id: 1, part: 'Front · Metal', failure_mode: null, why: null }
 const MEASURED: CampaignOverview = {
   measured: true, headline: '잰 기준 1개를 넘었습니다', caveats: ['아직 리포트가 오지 않은 런이 1개입니다'], metric: 'peak_stress', unit: 'MPa',

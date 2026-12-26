@@ -68,7 +68,7 @@ export function ReportOverview({ report, onMap }: { report: Report; onMap: (part
             <Card>
               <CardHeader><h2 className="text-base font-semibold">어느 쪽으로 떨어질 때 나쁜가</h2></CardHeader>
               <CardBody className="space-y-2">
-                <BarList label={`떨어진 쪽마다 가장 큰 ${what}`} rows={h.sides.map((s, i) => ({ key: s.side, name: s.side, hint: `${s.n}개`, value: s.value, text: val(s.value), strong: i === 0, title: `가장 나쁜 방향 ${s.where}` }))} />
+                <BarList label={`떨어진 쪽마다 가장 큰 ${what}`} rows={h.sides.map((s, i) => ({ key: s.side, name: s.side, hint: `${s.deck ? `덱 ${s.deck} · ` : ''}${s.n}개`, value: s.value, text: val(s.value), strong: i === 0, title: `가장 나쁜 방향 ${s.where}` }))} />
                 <p className="text-xs text-muted">{h.parts[0]?.name} 파트의 값입니다. 모서리와 꼭짓점은 닿는 면마다 셉니다.</p>
               </CardBody>
             </Card>

@@ -2,14 +2,14 @@
 """셈에 넣은 런만 본다(각도 표 · 여유 표와 같은 규칙 — `analysis.analysis_runs`). 기준은 여유 표와 같은 경계로 가른다 — 같거나 크면 넘은 것이다.
 
 기준을 넘은 것은 런이 더 와도 바뀌지 않는 사실이고 「지킨다」 는 지금까지 센 런의 말이다. 그래서 뺀 런이나 오지 않은 런이 있으면 뒤의 말에만 그 단서를 단다.
-방향은 리포트 화면과 같은 낱말(`headline.direction`)로 적고, 각도 표에서 찾을 수 있게 덱 축 라벨을 따로 준다. 콘솔의 캠페인 개요와 MCP campaign_overview 가
+방향은 리포트 화면과 같은 낱말(`headline.direction`)로 적고, 덱의 축은 각도 표의 라벨(캠페인의 두께 축까지 넣은 것)을 옆에 단다. 콘솔의 캠페인 개요와 MCP campaign_overview 가
 같은 글을 쓴다."""
 from __future__ import annotations
 
 import statistics
 
 from app.modules.campaigns import angles as G
-from app.reports.headline import _clean, _rank, _sides_table, _where, direction, josa, num, times
+from app.reports.headline import FACES, _clean, _crowd, _rank, _sides_table, _where, direction, josa, num, times
 from app.reports.parser import _angle_lonlat
 
 SHOW = 8
@@ -46,7 +46,16 @@ def _place(run: dict, row: dict) -> tuple[dict | None, dict | None]:
     if row["pitch"] is None or row["roll"] is None:
         return None, None
     angle = {**(identity.get("angle") or {}), "pitch": row["pitch"], "roll": row["roll"]}
-    return direction({"angle": angle}, "sphere"), angle
+    d = direction({"angle": angle}, "sphere")
+    return d and {**d, "deck": row["label"]}, angle
+
+
+def _side_axis(side: str, thickness_axis: str | None) -> str | None:
+    """떨어진 쪽(낱말)의 덱 축 — 낱말은 보는 사람 기준이라 x · y 를 뒤집고, 캠페인의 두께 축으로 덱 틀에 옮긴다."""
+    if side not in FACES:
+        return None
+    x, y, z = FACES[side]
+    return G.label_of(G.to_deck((-x, -y, z), thickness_axis or "Z"))[0]
 
 
 def _checks(criteria: list[dict], groups: list[dict], rows: list[dict], name) -> list[dict]:
@@ -86,7 +95,7 @@ def _verdict(checks: list[dict], blind: int, partial: str) -> str:
     return f"{lead} — {'' if len(checks) == 1 else '가장 빠듯한 '}{c['target']}의 {what} {value}, 기준({limit})의 {_share(c['ratio'])}입니다."
 
 
-def conclude(counts: dict, header: dict, runs: list[dict], rows: list[dict], criteria: list[dict], groups: list[dict]) -> dict:
+def conclude(counts: dict, header: dict, runs: list[dict], rows: list[dict], criteria: list[dict], groups: list[dict], thickness_axis: str | None = None) -> dict:
     """{measured, headline, points[], caveats[], metric, unit, parts[], sides[], checks[], left_out[], next[], map}.
 
     counts — `services.run_counts`, header · runs — `analysis.analysis_runs`, rows — `angles.angle_rows(…, keep_pm=True)`."""
@@ -170,8 +179,9 @@ def conclude(counts: dict, header: dict, runs: list[dict], rows: list[dict], cri
     elif len(values) > 1:
         say("where", f"가장 나쁜 런은 {subject['row']['run_key']}입니다.")
     sides, crowd = _sides_table([(v, at[id(row)]) for v, row in values], "impact" if impact else "sphere")
+    sides = [{**s, "deck": _side_axis(s["side"], thickness_axis)} for s in sides]
     if crowd:
-        say("crowd", f"{josa(subject['what'], '이', '가')} 큰 케이스 {crowd['top']}개 가운데 {', '.join(f'{n}개는 {s}' for s, n in crowd['sides'])}으로 떨어질 때입니다 — 전체 케이스에서 이쪽은 {crowd['share']:.0%}입니다.")
+        say("crowd", f"{josa(subject['what'], '이', '가')} 큰 케이스 {crowd['top']}개 가운데 {_crowd(crowd, sides)}으로 떨어질 때입니다 — 전체 케이스에서 이쪽은 {crowd['share']:.0%}입니다.")
 
     points_on_map = [{"key": f"{row['run_key']} {row['case_key']}", "name": where(row), "value": v, **dict(zip(("lon", "lat"), _angle_lonlat(pose[id(row)])))} for v, row in values if pose[id(row)]]
     parts = [{"part_id": p, "name": name(p, rows[int(i)]), "value": v, **spot(rows[int(i)])} for p, v, i in ranked[:SHOW]]

@@ -4453,7 +4453,7 @@ _ReportCaseOut = _shape("ReportCaseOut", {
     "report_id": "리포트 id",
     "case_key": "케이스 키 — sphere 는 각도 런 폴더, impact 는 위치 id(pos_id), deep 은 single",
     "identity": ("케이스 정체 — sphere 는 angle(name · roll · pitch · yaw · category · lon · lat — 실제로 떨어지는 방향: 경도 0 뒷면 · 90 "
-                 "오른쪽 · ±180 앞면, 위도 90 위쪽), impact 는 face · pos_id · pos_x · pos_y"),
+                 "오른쪽 · ±180 앞면, 위도 90 위쪽. 오른쪽 · 위쪽은 리포트의 이름이고 덱의 축으로는 -X · -Y 다), impact 는 face · pos_id · pos_x · pos_y"),
     "num_states": "결과 상태(state) 수",
     "success": "정상 종료 여부",
     "parts_metrics": f"파트 번호 → 지표(peak_stress {UNIT_STRESS} · peak_g {UNIT_ACCEL} · peak_disp {UNIT_LENGTH} · safety_factor …)",
@@ -4471,7 +4471,7 @@ _ReportHeadlineOut = _shape("ReportHeadlineOut", {
     "caveats": "어디까지 믿을 수 있는지 — 표본 간격 · 이름과 다른 방향 · 비어 있는 값 · 큰 응력의 뜻 (글 목록)",
     "metric": "결론을 낸 물리량(peak_stress · peak_g · peak_disp)", "unit": "그 물리량의 단위",
     "parts": "나쁜 파트 여덟까지 [{part_id, name, value, g, safety_factor, case_key, where(실제로 떨어진 쪽)}]",
-    "sides": "떨어진 쪽마다의 최악 [{side(앞면 · 뒷면 · 왼쪽 …), n(케이스 수), value, where, in_top(가장 나쁜 케이스들에 든 수)}] — 한 케이스가 여러 쪽에 들 수 있다. "
+    "sides": "떨어진 쪽마다의 최악 [{side(앞면 · 뒷면 · 왼쪽 …), deck(그 쪽의 덱 축 — 「-Y」), n(케이스 수), value, where, in_top(가장 나쁜 케이스들에 든 수)}] — 한 케이스가 여러 쪽에 들 수 있다. "
              "각도 낙하가 아니면 비어 있다",
     "findings": "같은 소견끼리 묶은 줄 [{severity, title, count, critical, parts[{part_id, name, severity, text, detail, safety_factor}], detail, recommendation}]",
     "previous": "견준 앞 리포트 {id, label, n_cases} — 같은 세션 · 종류 · 낙하 높이의 바로 앞 것, 없으면 null",

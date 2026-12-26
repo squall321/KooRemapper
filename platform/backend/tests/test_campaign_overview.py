@@ -58,19 +58,19 @@ SIX = [_case(n, p, r, _1={"peak_stress": 300.0 + 10 * i + (900 if n == "F4_Left"
 def test_without_criteria_it_names_the_worst_part_and_asks_for_criteria():
     d = _conclude([_run("a", SIX)])
     assert d["headline"] == "응력이 가장 큰 파트는 FRONT_GLASS(1,230 MPa)입니다. 둘째 파트 PCB(105 MPa)의 12배입니다."
-    assert d["points"][0]["text"].startswith("가장 나쁜 방향은 F4_Left(왼쪽)입니다. 이 파트의 케이스 6개 가운뎃값(")
+    assert d["points"][0]["text"].startswith("가장 나쁜 방향은 F4_Left(왼쪽, 덱 +X)입니다. 이 파트의 케이스 6개 가운뎃값(")
     assert [(n["tab"], n["view"]) for n in d["next"]] == [("settings", None)]
     top = d["parts"][0]
     assert (top["name"], top["run_key"], top["case_key"], top["report_id"]) == ("FRONT_GLASS", "a", "F4_Left", "R-a")
     # 화면의 낱말(왼쪽)과 덱 축의 라벨(+X)은 부호가 반대인 두 규약이다 — 둘을 따로 준다
-    assert (top["where"], top["label"]) == ("F4_Left(왼쪽)", "+X")
+    assert (top["where"], top["label"]) == ("F4_Left(왼쪽, 덱 +X)", "+X")
     assert d["measured"] and d["checks"] == [] and d["unit"] == "MPa"
 
 
 def test_map_points_sit_where_the_report_page_puts_them():
     pts = {p["name"]: (p["lon"], p["lat"]) for p in _conclude([_run("a", SIX)])["map"]["points"]}
-    assert pts["F1_Back(뒷면)"] == (0.0, 0.0) and pts["F3_Right(오른쪽)"] == (90.0, 0.0) and pts["F4_Left(왼쪽)"] == (-90.0, 0.0)
-    assert pts["F5_Top(위쪽)"][1] == 90.0 and pts["F6_Bottom(아래쪽)"][1] == -90.0 and abs(pts["F2_Front(앞면)"][0]) == 180.0
+    assert pts["F1_Back(뒷면, 덱 -Z)"] == (0.0, 0.0) and pts["F3_Right(오른쪽, 덱 -X)"] == (90.0, 0.0) and pts["F4_Left(왼쪽, 덱 +X)"] == (-90.0, 0.0)
+    assert pts["F5_Top(위쪽, 덱 -Y)"][1] == 90.0 and pts["F6_Bottom(아래쪽, 덱 +Y)"][1] == -90.0 and abs(pts["F2_Front(앞면, 덱 +Z)"][0]) == 180.0
 
 
 def test_exceeding_is_a_fact_but_keeping_is_only_so_far():

@@ -96,7 +96,7 @@ function Conclusion({ o, onTab }: { o: CampaignOverview; onTab: GoTab }) {
             <Card>
               <CardHeader><h2 className="text-base font-semibold">어느 쪽으로 떨어질 때 나쁜가</h2></CardHeader>
               <CardBody className="space-y-2">
-                <BarList label={`떨어진 쪽마다 가장 큰 ${o.map?.what ?? what}`} rows={o.sides.map((s, i) => ({ key: s.side, name: s.side, hint: `${s.n}개`, value: s.value, text: `${fmtVal(s.value)} ${o.map?.unit ?? o.unit}`, strong: i === 0, title: `가장 나쁜 방향 ${s.where}` }))} />
+                <BarList label={`떨어진 쪽마다 가장 큰 ${o.map?.what ?? what}`} rows={o.sides.map((s, i) => ({ key: s.side, name: s.side, hint: `${s.deck ? `덱 ${s.deck} · ` : ''}${s.n}개`, value: s.value, text: `${fmtVal(s.value)} ${o.map?.unit ?? o.unit}`, strong: i === 0, title: `가장 나쁜 방향 ${s.where}` }))} />
                 <p className="text-xs text-muted">{o.map?.name ?? o.parts[0]?.name} 파트의 값입니다. 모서리와 꼭짓점은 닿는 면마다 셉니다.</p>
               </CardBody>
             </Card>

@@ -101,7 +101,7 @@ async def campaign_overview(campaign_id: str, user: User = Depends(get_current_u
     counts, groups, crit = await svc.run_counts(db, c.id), await A.part_groups(db, c.id), await A.criteria(db, c.id)
     rows, hd, runs = await _rows(db, c, metrics=[], groups=[], thickness_axis=_axis(c, None), include_invalid=False, include_ke_jump=False,
                                  config_generation=None, keep_pm=True)
-    return ok({"campaign_id": campaign_id, **O.conclude(counts, hd, runs, rows, crit, groups), "environment": settings.environment}, message=hd["line"])
+    return ok({"campaign_id": campaign_id, **O.conclude(counts, hd, runs, rows, crit, groups, _axis(c, None)), "environment": settings.environment}, message=hd["line"])
 
 
 # ── ⑤-1 무리 · 각도 표 · 통계 · 피크(DF-05 · 06) ────────────────────────────

@@ -8,7 +8,7 @@ import type { Report, ReportFact, ReportGeometry } from '@/shared/api/types'
 import { Button, Input, Select, Spinner } from '@/shared/ui/ui'
 import type { GlobePoint } from './SphereGlobe3D'
 import { reportUnits, type ReportUnits } from '@/modules/reports/units'
-import { identityWay, niceName, wayOf } from './caseIdentity'
+import { deckAxis, identityWay, niceName, wayOf } from './caseIdentity'
 import { levelOf, lonLatGrid, makeField, ratioOf, topN, type Field, type Level, type Sample } from './sphereRisk'
 import { downloadBlob } from '@/shared/lib/download'
 import { cn } from '@/shared/lib/cn'
@@ -90,7 +90,7 @@ interface SphereExtras {
  *  채움(보간)은 표본 사이 추정이라 판정 · 최악은 표본 값으로만 한다. `width` 는 그림 안의 단위 — 좁은 자리에는 작게 주어 글자가 줄지 않게 한다. */
 export function spherePlot(facts: ReportFact[], colorOf: (f: ReportFact) => string, worst: ReportFact | null,
                            unit: string, fmt: (v: number) => string, ex: SphereExtras, width = 720): Plot {
-  const L = 48, R = 14, T = 14, B = 24, W = width, mw = W - L - R, mh = mw / 2, H = T + mh + B
+  const L = 48, R = 14, T = 14, B = 37, W = width, mw = W - L - R, mh = mw / 2, H = T + mh + B
   const sx = (lon: number) => L + ((lon + 180) / 360) * mw
   const sy = (lat: number) => T + ((90 - lat) / 180) * mh
   const r = facts.length > 400 ? 2.8 : 4.4
@@ -120,10 +120,13 @@ export function spherePlot(facts: ReportFact[], colorOf: (f: ReportFact) => stri
       {[-135, -90, -45, 0, 45, 90, 135].map((lon) => <line key={`lo${lon}`} y1={T} y2={T + mh} x1={sx(lon)} x2={sx(lon)} {...grid} strokeWidth={lon % 90 ? 0.6 : 1} />)}
       <rect x={L} y={T} width={mw} height={mh} fill="none" stroke="#c2c2c2" />
       {LANDMARKS.map(([name, lon], i) => (
-        <text key={i} x={sx(lon)} y={T + mh + 17} textAnchor={lon === -180 ? 'start' : lon === 180 ? 'end' : 'middle'} fontSize="12" fill="#555">{name}</text>
+        <text key={i} textAnchor={lon === -180 ? 'start' : lon === 180 ? 'end' : 'middle'} fontSize="12" fill="#555">
+          <tspan x={sx(lon)} y={T + mh + 17}>{name}</tspan><tspan x={sx(lon)} dy="13" fontSize="11" fill="#777">{deckAxis([name])}</tspan>
+        </text>
       ))}
-      <text x={L - 7} y={T + 10} textAnchor="end" fontSize="12" fill="#555">위쪽</text>
-      <text x={L - 7} y={T + mh} textAnchor="end" fontSize="12" fill="#555">아래쪽</text>
+      {([['위쪽', T + 10], ['아래쪽', T + mh - 13]] as const).map(([name, y]) => (
+        <text key={name} textAnchor="end" fontSize="12" fill="#555"><tspan x={L - 7} y={y}>{name}</tspan><tspan x={L - 7} dy="13" fontSize="11" fill="#777">{deckAxis([name])}</tspan></text>
+      ))}
       {facts.map((f, i) => {
         const { lon, lat } = sphereLonLat(f)
         const lv = ex.levelOf(f)
@@ -335,7 +338,7 @@ export function DirectionMap({ facts: fs, name, what, unit, limit, onOpen }: { f
         <button type="button" onClick={onOpen} className="text-primary hover:underline">지도 열기</button>
       </figcaption>
       <svg viewBox={`0 0 ${plot.w} ${plot.h}`} role="img" aria-label={`${name} 의 방향 지도 — 가장 나쁜 방향 ${angName(worst)}, ${fmtVal(worst.value)} ${unit}`} className="w-full rounded-lg border border-border" style={{ background: '#fff' }}>{plot.inner}</svg>
-      <p className="mt-1.5 text-xs text-muted">진할수록 큽니다({fmtVal(lo)} ~ {fmtVal(hi)} {unit}). {edge != null && '굵은 테두리는 기준을 넘은 방향입니다. '}점이 계산한 방향이고, 점 사이의 색은 보간한 짐작입니다.</p>
+      <p className="mt-1.5 text-xs text-muted">진할수록 큽니다({fmtVal(lo)} ~ {fmtVal(hi)} {unit}). {edge != null && '굵은 테두리는 기준을 넘은 방향입니다. '}점이 계산한 방향이고, 점 사이의 색은 보간한 짐작입니다. 쪽의 이름은 리포트의 것이고 아래 글자가 덱의 축입니다.</p>
     </figure>
   )
 }

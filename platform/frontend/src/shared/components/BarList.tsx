@@ -8,7 +8,7 @@ export function BarList({ label, rows, max, onPick }: { label: string; rows: Bar
   return (
     <ul aria-label={label} className="space-y-1.5">
       {rows.map((r) => {
-        const name = <><span className="block truncate">{r.name}{r.hint && <span className="ml-1.5 text-xs text-muted">{r.hint}</span>}</span>{r.note && <span className="block truncate text-xs text-muted">{r.note}</span>}</>
+        const name = <><span className="block truncate">{r.name}{r.hint && <span className="ml-1.5 text-xs text-muted">{r.hint}</span>}</span>{r.note && <span className="line-clamp-2 break-words text-xs text-muted">{r.note}</span>}</>
         return (
           <li key={r.key} title={r.title} className="grid grid-cols-[minmax(0,9.5rem)_1fr] items-center gap-3 rounded text-[13px] hover:bg-soft sm:grid-cols-[minmax(0,12rem)_1fr]">
             {onPick ? <button type="button" onClick={() => onPick(r.key)} className="min-w-0 rounded text-left hover:text-primary">{name}</button> : <span className="min-w-0">{name}</span>}

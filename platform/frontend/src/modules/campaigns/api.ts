@@ -72,7 +72,7 @@ export interface CampaignOverview {
   measured: boolean; headline: string; caveats: string[]; metric: 'peak_stress' | 'peak_g' | null; unit: string | null
   points: Array<{ key: 'over' | 'rest' | 'top' | 'where' | 'crowd' | 'left_out'; text: string }>
   parts: Array<Spot & { part_id: number; name: string; value: number }>
-  sides: Array<{ side: string; n: number; value: number; where: string; in_top: number }>
+  sides: Array<{ side: string; /** 그 쪽의 덱 축 */ deck: string | null; n: number; value: number; where: string; in_top: number }>
   checks: OverviewCheck[]
   map: { part_id: number | string; name: string; what: string; metric: string; unit: string; limit: number | null; points: Array<{ key: string; name: string; lon: number; lat: number; value: number }> } | null
   left_out: Array<{ reason: string; runs: number; text: string; fix: string | null; tab: string | null }>
