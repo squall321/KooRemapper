@@ -1236,6 +1236,30 @@ def part_p():
     rc, log, o, rep, d = run(inc, flatten_includes="true", **again)
     check("펼치면 인클루드의 것도 지운다", rc == 0 and [row(o, 0, n)[0] for n in range(len(o.of("*MAT_ADD_EROSION")))] == [3], (o and o.of("*MAT_ADD_EROSION"), log))
 
+    # 번호를 소수점이나 매개변수로 적어도 같은 재질이다. 열팽창의 파트 번호도 같다
+    par = lambda n, v, k="I": ["*PARAMETER", "%s%9s%10s" % (k, n, v)]
+    limit = lambda m: ["*MAT_ADD_EROSION", c10(m, 0, 0, 0.2), c10(0, 90.0)]
+    warm = lambda q: ["*MAT_ADD_THERMAL_EXPANSION", c10(q, 0, "1.7e-5")]
+    hot = titled(["die"], extra=["*MAT_ADD_THERMAL_EXPANSION", c10(1, 0, "9.9e-5")])
+    for name, cards, to, kw, mark in (("재질 3.0", limit("3.0"), new, "*MAT_ADD_EROSION", "90.0"), ("재질 &mid", par("mid", 3) + limit("&mid"), new, "*MAT_ADD_EROSION", "90.0"),
+                                      ("재질 &MID — 정의가 뒤에 있고 값이 3.0", limit("&MID") + par("mid", "3.0", "R"), new, "*MAT_ADD_EROSION", "90.0"),
+                                      ("재질 &mid — 콤마 · _TITLE", ["*PARAMETER", "I mid,3", "*MAT_ADD_EROSION_TITLE", "my limit", "&mid,0,0,0.2", "0,90.0"], new, "*MAT_ADD_EROSION", "90.0"),
+                                      ("파트 41.0", warm("41.0"), hot, "*MAT_ADD_THERMAL_EXPANSION", "1.7e-5"), ("파트 &pid", par("pid", 41) + warm("&pid"), hot, "*MAT_ADD_THERMAL_EXPANSION", "1.7e-5")):
+        rc, log, o, rep, d = second_edition(lambda o: cards, old=titled(["die"]), new=to)
+        said = [r["grade"] for r in rep["references"] if r["keyword"].startswith(kw)] if rep else []
+        check("★조각 밖의 카드가 번호를 달리 적어도 두 장이 되지 않는다 — " + name, rc == 0 and len(o.of(kw)) + len(o.of(kw + "_TITLE")) == 1 and mark not in o.raw and said == ["moved"], (said, log))
+    rc, log, o, rep, d = second_edition(lambda o: par("mid", 1) + limit("&mid"), old=titled(["die"]), new=new)
+    check("다른 재질을 가리키는 매개변수는 그대로 둔다", rc == 0 and len(o.of("*MAT_ADD_EROSION")) == 2 and c10("&mid", 0, 0, 0.2) in o.raw, log)
+    rc, log, o, rep, d = second_edition(lambda o: ["*PARAMETER_EXPRESSION", "I      mid1+2"] + limit("&mid"), old=titled(["die"]), new=new)
+    check("식으로 적은 매개변수는 값을 단정할 수 없다고 말한다", rc == 0 and [r["grade"] for r in rep["references"] if r["keyword"] == "*MAT_ADD_EROSION"] == ["maybe"], log)
+    three = [l.replace(c10(1, 1, 1), c10(1, 1, 3)).replace(c10(1, "8.9e-9"), c10(3, "8.9e-9")).replace(c10(1, "", ""), c10("3.0", "", "")) for l in new]
+    rc, log, o, rep, d = second_edition(lambda o: limit(3), old=titled(["die"]), new=three)
+    check("★새 조각이 제 재질 번호를 3.0 으로 적어도 같다", rc == 0 and len(o.of("*MAT_ADD_EROSION")) == 1 and "90.0" not in o.raw, (o and o.of("*MAT_ADD_EROSION"), log))
+    for name, m, head in (("3.0", "3.0", []), ("&mid", "&mid", par("mid", 3))):
+        base = first.raw.splitlines()
+        part = {"phone.k": base[:base.index("*NODE")] + head + base[base.index("*NODE"):], "part_r2.k": new, "inc.k": ["*KEYWORD"] + limit(m) + ["*END"]}
+        refused("★인클루드의 기준이 재질 번호를 %s 로 적은 것" % name, part, ["*MAT_ADD_EROSION", "flatten_includes"], **again)
+
 
 def wound(beta=" " * 64 + "%16.4f" % 37.5, head="*PART_COMPOSITE_TSHELL_LONG", layers=None, extra=(), rho="8.9e-9", kw="*KEYWORD", size=(4, 2, 1)):
     """감은 코일을 두께 셸 한 켜로 — 층마다 한 줄(재질 · 두께 · 각도 · 열 재질 · 겹 번호). 요소마다 각도 한 줄"""

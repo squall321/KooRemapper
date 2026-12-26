@@ -4396,6 +4396,14 @@ bool ModelAssembler::processPlacedReferences(std::vector<std::string>& lines, co
     pidRefPolicy_ = policy.empty() ? std::string("strict") : policy;
     placed_ = true;
     auto deadPid = [&](int v) { return v > 0 && r.deadPids.count(v) > 0; };
+    // 재질 · 파트에 붙이는 카드의 첫 칸 — 정수 · 소수점을 적은 정수(`3.0`) · 값이 하나로 정해진 매개변수(`&mid`). 그 밖은 -1
+    auto headId = [&](const std::string& line, size_t w) {
+        const auto f = rsCardFields(line, w);
+        std::string t = f.empty() ? std::string() : f[0];
+        if (!t.empty() && t[0] == '&') { const auto it = r.params.find(deckscan::upper(t.substr(1))); t = it == r.params.end() ? std::string() : it->second; }
+        double v = 0;
+        return cards::wholeReal(t, v) && v >= 1 && v <= INT_MAX && v == std::floor(v) ? static_cast<int>(v) : -1;
+    };
     std::set<int> lost;                                  // 비운 파트 가운데 새 조각이 번호를 물려받지 않은 것 — 남아 있으면 없는 파트를 가리킨다
     std::set_difference(r.deadPids.begin(), r.deadPids.end(), r.kept.begin(), r.kept.end(), std::inserter(lost, lost.end()));
     auto list = [](const std::vector<int>& v) {
@@ -4819,8 +4827,8 @@ bool ModelAssembler::processPlacedReferences(std::vector<std::string>& lines, co
         if (kw == "*MAT_ADD_THERMAL_EXPANSION") {
             size_t gone = 0;
             for (size_t li : b.data) {
-                const int p = rsIntField(fields(li), 0);
-                if (!deadPid(p) || (r.kept.count(p) && !r.expansion.count(p))) continue;
+                const int p = headId(rawLines_[li], b.w);
+                if (handled.count(li) || !deadPid(p) || (r.kept.count(p) && !r.expansion.count(p))) continue;   // 위 0 이 매개변수로 적은 줄이라고 말했으면 되풀이하지 않는다
                 ++gone;
                 pidRefRewrites_[li] = {};
                 record("moved", "PID", kw, li, "비운 파트의 열팽창 카드라 지웠습니다 — 새 파트의 열팽창은 조각의 카드가 정합니다");
@@ -4830,8 +4838,9 @@ bool ModelAssembler::processPlacedReferences(std::vector<std::string>& lines, co
         // 5a. 재질에 붙은 파손 기준 — 첫 칸이 MID 다. 새 조각이 번호를 물려받은 재질의 기준을 가져오면 밖에 적어 둔 것은 뺀다(한 재질에 두 장이 된다)
         if (kw == "*MAT_ADD_EROSION" || kw == "*MAT_ADD_EROSION_TITLE") {
             const size_t c1 = kw == "*MAT_ADD_EROSION" ? 0 : 1;
-            if (c1 >= b.data.size() || !r.erosion.count(rsIntField(fields(b.data[c1]), 0))) continue;
-            record("moved", "ID", kw, b.data[c1], "재질 " + std::to_string(rsIntField(fields(b.data[c1]), 0)) + " 의 파손 기준이라 지웠습니다 — 새 조각이 그 재질의 기준을 가져옵니다");
+            const int mid = c1 < b.data.size() ? headId(rawLines_[b.data[c1]], b.w) : -1;
+            if (!r.erosion.count(mid)) continue;
+            record("moved", "ID", kw, b.data[c1], "재질 " + std::to_string(mid) + " 의 파손 기준이라 지웠습니다 — 새 조각이 그 재질의 기준을 가져옵니다");
             pidRefRewrites_[b.kwLine] = {};
             for (size_t li : b.data) pidRefRewrites_[li] = {};
         }
@@ -5071,7 +5080,7 @@ bool ModelAssembler::processPlacedReferences(std::vector<std::string>& lines, co
                 for (const auto& b : rsCollectBlocks(sub.rawLines_)) {
                     if (deckscan::kwBare(deckscan::keywordToken(b.kw)) != "*MAT_ADD_THERMAL_EXPANSION") continue;
                     for (size_t li : b.data) {
-                        const int p = rsIntField(rsCardFields(sub.rawLines_[li], b.w), 0);
+                        const int p = headId(sub.rawLines_[li], b.w);
                         if (!r.kept.count(p) || !r.expansion.count(p)) continue;
                         PidRefFinding f;
                         f.axis = "PID";
@@ -5088,7 +5097,7 @@ bool ModelAssembler::processPlacedReferences(std::vector<std::string>& lines, co
                     const std::string kw = deckscan::kwBare(deckscan::keywordToken(b.kw));
                     const size_t c1 = kw == "*MAT_ADD_EROSION" ? 0 : 1;
                     if ((c1 && kw != "*MAT_ADD_EROSION_TITLE") || c1 >= b.data.size()) continue;
-                    const int mid = rsIntField(rsCardFields(sub.rawLines_[b.data[c1]], b.w), 0);
+                    const int mid = headId(sub.rawLines_[b.data[c1]], b.w);
                     if (!r.erosion.count(mid)) continue;
                     PidRefFinding f;
                     f.axis = "ID";

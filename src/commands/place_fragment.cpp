@@ -1026,6 +1026,7 @@ int runPlaceFragment(const std::string& yamlFile, ConsoleOutput& console, bool s
     // ── 3. 번호 · 단위 · 자리 ────────────────────────────────────────────────
     fragment::Placement pl;
     const auto params = wholeParams(all, fw);
+    refs.params = params.known;
     Lines known;                                         // 매개변수로 적은 번호까지 읽는 판(없으면 all 그대로)
     if (!params.known.empty()) { known = all; resolveParams(known, params.known, fw); }
     const Lines& seen = params.known.empty() ? all : known;
@@ -1229,7 +1230,11 @@ int runPlaceFragment(const std::string& yamlFile, ConsoleOutput& console, bool s
     for (const auto& b : cardcut::blocks(fragLines)) {
         const std::string kw = untitled(b.kw);
         const size_t title = kw != b.kw ? 1 : 0;
-        auto first = [&](size_t li) { return deckscan::fieldInt(cardcut::cut(fragLines[li], keywordFieldWidth(fragLines[b.kwLine], fw) >= 20 ? 20 : 10).f, 0); };
+        auto first = [&](size_t li) {                    // 3.0 도 3 이다
+            const auto f = cardcut::cut(fragLines[li], keywordFieldWidth(fragLines[b.kwLine], fw) >= 20 ? 20 : 10).f;
+            int v = 0;
+            return !f.empty() && cards::flagInt(f[0], v) ? v : 0;
+        };
         if (kw == "*MAT_ADD_THERMAL_EXPANSION") for (size_t li : b.data) refs.expansion.insert(first(li));
         else if (kw == "*MAT_ADD_EROSION" && b.data.size() > title) refs.erosion.insert(first(b.data[title]));
     }
