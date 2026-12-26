@@ -1542,6 +1542,26 @@ def section_o(binary, wd):
         check("O-8 %s — 정말 없는 세트를 더하면 전처럼 나머지로 만들고 그 번호를 말한다" % t, card(rep, "*SET_NODE_ADD")["class"] == "approx" and "세트 7" in why(rep, "*SET_NODE_ADD") and card(rep, "*BOUNDARY_SPC_SET")["class"] == "exact", why(rep, "*SET_NODE_ADD"))
         o, rep = read(binary, wd, t, base + rows("*SET_NODE_LIST", ("&sid",), (1, 2, 3)) + two + nset(1, (3, 4)) + both + spc)
         check("O-9 %s — 더하는 세트가 다 있으면 번호를 읽지 못한 다른 세트는 상관없다" % t, card(rep, "*SET_NODE_ADD")["class"] == "exact" and card(rep, "*BOUNDARY_SPC_SET")["class"] == "exact", (why(rep, "*SET_NODE_ADD"), why(rep, "*BOUNDARY_SPC_SET")))
+        # 번호를 읽지 못한 세트는 번호의 범위로 더하는 세트(Vol_I 43-48)와 같은 번호를 모으는 _COLLECT(43-2)에만 들 수 있다 — 종류째로 가르면 멀쩡한 세트까지 빠지고 모자란 세트는 지나간다
+        plist = lambda i, *q: rows("*SET_PART_LIST", (i,), q)
+        padd = lambda i, *q: rows("*SET_PART_ADD", (i,), q)
+        three = Mesh()
+        for i in (1, 2, 3):
+            three.box(i, (0, 0, 3 * i))
+        pbase, move = three.text() + MATS + endtim(1.), rows("*INITIAL_VELOCITY_GENERATION", (4, 1, 0., 0., 0., -4., 0), (0.,))
+        hidden, wide = plist("&psid", 1) + plist(2, 1) + plist(3, 2), padd(9, 2, -3)
+        o, rep = read(binary, wd, t, pbase + hidden + padd(4, 2, 3) + wide + move)
+        check("O-10 ★%s — 다른 세트가 번호의 범위로 더해도, 이름을 댄 세트만 더하는 세트는 그대로다" % t, card(rep, "*SET_PART_ADD")["class"] == "exact" and card(rep, "*SET_PART_ADD", 1)["class"] == "dropped" and "세트 4" not in why(rep, "*INITIAL_VELOCITY_GENERATION") and len(o.v0) > 0, (why(rep, "*SET_PART_ADD"), why(rep, "*INITIAL_VELOCITY_GENERATION")))
+        o, rep = read(binary, wd, t, base + rows("*SET_NODE_LIST", ("&sid",), (1, 2)) + two + nset(3, (7, 8)) + rows("*SET_NODE_ADD", (10,), (2, 3)) + rows("*SET_NODE_ADD", (9,), (2, -3)) + spc)
+        check("O-10 ★%s — 다른 절점 세트가 잘못 적은 음수를 들고 있어도 같다" % t, card(rep, "*SET_NODE_ADD")["class"] == "exact" and card(rep, "*BOUNDARY_SPC_SET")["class"] == "exact", (why(rep, "*SET_NODE_ADD"), why(rep, "*BOUNDARY_SPC_SET")))
+        for name, sets in (("스스로 범위를 적은", padd(4, 2, -3)), ("범위를 적은 세트를 더한", wide + padd(4, 9)), ("두 겹 위의", wide + padd(8, 9) + padd(4, 8, 2)),
+                           ("★한 블록만 범위인 _COLLECT", rows("*SET_PART_LIST_COLLECT", (4,), (3,)) + rows("*SET_PART_ADD_COLLECT", (4,), (2, -3)))):
+            o, rep = read(binary, wd, t, pbase + hidden + sets + move)
+            check("O-11 %s — %s 세트에는 번호를 읽지 못한 세트가 들 수 있다 — 옮기지 않고 말한다" % (t, name), "번호를 읽지 못한" in why(rep, "*INITIAL_VELOCITY_GENERATION") and not o.v0, why(rep, "*INITIAL_VELOCITY_GENERATION"))
+        for name, other, want in (("모으는", some, "dropped"), ("모으지 않는", "*SET_NODE_LIST", "exact")):
+            o, rep = read(binary, wd, t, base + rows(some, (10,), (5, 6)) + rows(other, ("&sid",), (1, 2)) + spc)
+            check("O-12 %s%s — 번호를 읽지 못한 %s 세트가 있으면 같은 번호를 모으는 세트의 멤버가 %s" % ("★" if want == "dropped" else "", t, name, "다인지 알 수 없다고 말한다" if want == "dropped" else "다 있다"),
+                  card(rep, "*BOUNDARY_SPC_SET")["class"] == want and ("번호를 읽지 못한" in why(rep, "*BOUNDARY_SPC_SET")) == (want == "dropped") and card(rep, some)["class"] == want, (why(rep, some), why(rep, "*BOUNDARY_SPC_SET")))
         for d, word in ((1, "가로축이 늘지 않는"), (6, "다각형"), (-2, "직물")):
             w = why(read(binary, wd, t, base + line(0, 0, 0, 0, 0, d))[1], "*LOAD_NODE_POINT")
             check("O-4 %s — DATTYP %d 인 곡선의 까닭은 응력이 아니라 그 자료의 뜻을 말한다" % (t, d), word in w and "응력 곡선이 아니다" not in w, w)
