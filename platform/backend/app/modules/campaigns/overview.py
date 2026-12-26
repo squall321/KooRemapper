@@ -9,7 +9,7 @@ from __future__ import annotations
 import statistics
 
 from app.modules.campaigns import angles as G
-from app.reports.headline import FACES, _clean, _crowd, _rank, _sides_table, _where, direction, josa, num, times
+from app.reports.headline import FACES, _clean, _crowd, _sides_table, _where, direction, josa, num, times
 from app.reports.parser import _angle_lonlat
 
 SHOW = 8
@@ -58,6 +58,11 @@ def _side_axis(side: str, thickness_axis: str | None) -> str | None:
     return G.label_of(G.to_deck((-x, -y, z), thickness_axis or "Z"))[0]
 
 
+def reader(criteria: list[dict]) -> G.ColumnReader:
+    """결론이 읽는 열 — 줄을 세우는 두 지표와 기준마다의 축."""
+    return G.ColumnReader(dict.fromkeys(["peak_stress", "peak_g", *(c["metric_axis"] for c in criteria)]))
+
+
 def _checks(criteria: list[dict], groups: list[dict], rows: list[dict], name) -> list[dict]:
     """기준마다 가장 큰 값 · 기준의 몇 배 · 넘은 방향 수 — 많이 찬 차례로. 재지 못한 기준은 까닭과 함께 뒤에."""
     out = []
@@ -71,7 +76,7 @@ def _checks(criteria: list[dict], groups: list[dict], rows: list[dict], name) ->
             continue
         ids = [b["part_id"]] if group is None else group["part_ids"]
         base["scope"] = "모든 파트" if ids is None else None
-        hits = [(*got, row) for row in rows if (got := G.axis_peak(row["_pm"], ids, axis))]
+        hits = [(*got, row) for row in rows if (got := row["_pm"].peak(ids, axis))]
         who = None if group is None or group["part_ids"] is None else f"무리 {group.get('label') or group['group_key']}"
         if not hits:
             out.append({**base, "target": who or (name(b["part_id"]) if group is None else "모든 파트"), "why": "셈에 넣은 리포트에 그 값이 없습니다"})
@@ -98,7 +103,7 @@ def _verdict(checks: list[dict], blind: int, partial: str) -> str:
 def conclude(counts: dict, header: dict, runs: list[dict], rows: list[dict], criteria: list[dict], groups: list[dict], thickness_axis: str | None = None) -> dict:
     """{measured, headline, points[], caveats[], metric, unit, parts[], sides[], checks[], left_out[], next[], map}.
 
-    counts — `services.run_counts`, header · runs — `analysis.analysis_runs`, rows — `angles.angle_rows(…, keep_pm=True)`."""
+    counts — `services.run_counts`, header · runs — `analysis.analysis_runs(…, read=reader(criteria))`, rows — `angles.angle_rows(…, keep_pm=True)`."""
     by_key = {r["run_key"]: r for r in runs}
     seen: dict[str, str] = {}
     for r in runs:
@@ -126,8 +131,8 @@ def conclude(counts: dict, header: dict, runs: list[dict], rows: list[dict], cri
                 else f"셈에 넣은 런 {header['included']}개의 리포트에 낙하 방향이 없습니다 — 부분충격이면 분석 탭의 자리 표에서 보십시오.")
         return {**out, "headline": lead, "points": [{"key": "left_out", "text": f"{x['text']}를 뺐습니다."} for x in left], "next": _next(counts, header, left, [], bool(criteria))}
 
-    cases = [{"case_key": str(i), "parts_metrics": row["_pm"]} for i, row in enumerate(rows)]
-    stress, accel = [r for r in _rank(cases, "peak_stress") if r[1] > 0], _rank(cases, "peak_g")
+    table = [row["_pm"] for row in rows]
+    stress, accel = [r for r in G.rank_columns(table, "peak_stress") if r[1] > 0], G.rank_columns(table, "peak_g")
     ranked, key, unit = (stress, "peak_stress", "MPa") if stress else (accel, "peak_g", "G")
     what = "응력" if stress else "가속도"
     checks = _checks(criteria, groups, rows, name)
@@ -140,11 +145,11 @@ def conclude(counts: dict, header: dict, runs: list[dict], rows: list[dict], cri
     top = None
     if ranked:
         pid, value, i = ranked[0]
-        row = rows[int(i)]
+        row = rows[i]
         top = {"part_id": pid, "name": name(pid, row), "value": value, "row": row}
         second = ranked[1] if len(ranked) > 1 else None
         gap = value / second[1] if second and second[1] > 0 else None
-        other = f"{name(second[0], rows[int(second[2])])}({_amount(second[1], unit)})" if second else None
+        other = f"{name(second[0], rows[second[2]])}({_amount(second[1], unit)})" if second else None
         worst = f"{josa(what, '이', '가')} 가장 큰 파트는 {top['name']}({_amount(value, unit)})입니다."
         beside = f" 둘째 파트 {other}의 {times(gap)}입니다." if gap and gap >= 2 else f" 그다음은 {other}입니다." if other else ""
     partial = f"지금까지 센 런 {header['included']}개는 " if counts["pending"] or counts["rejected"] or any(x["fix"] for x in left) else ""
@@ -160,13 +165,13 @@ def conclude(counts: dict, header: dict, runs: list[dict], rows: list[dict], cri
         if top and not (focus["part_id"] == top["part_id"] and focus["axis"] == "von_mises"):
             say("top", worst + beside)
         subject = {"part_id": focus["part_id"], "name": focus["part"], "what": focus["axis_label"].split("(")[0], "metric": focus["axis"], "unit": focus["unit"], "row": focus["row"], "limit": focus["criterion"]}
-        values = [(got[0], row) for row in rows if (got := G.axis_peak(row["_pm"], [focus["part_id"]], focus["axis"]))]
+        read = focus["axis"]
     else:
         lead = (partial and f"{partial}{josa(what, '이', '가')} {top['name']}에서 가장 큽니다({_amount(top['value'], unit)}).") or worst
         lead += beside
         subject = {"part_id": top["part_id"], "name": top["name"], "what": what, "metric": key, "unit": unit, "row": top["row"], "limit": None}
-        values = [(float(m[key]), row) for row in rows if isinstance(m := row["_pm"].get(str(top["part_id"])), dict) and isinstance(m.get(key), (int, float))
-                  and not isinstance(m.get(key), bool)]
+        read = key
+    values = [(v, row) for row in rows if (v := row["_pm"].value(subject["part_id"], read)) is not None]
 
     if at[id(subject["row"])]:
         text = f"가장 나쁜 {josa(place, '은', '는')} {where(subject['row'])}입니다."
@@ -183,8 +188,12 @@ def conclude(counts: dict, header: dict, runs: list[dict], rows: list[dict], cri
     if crowd:
         say("crowd", f"{josa(subject['what'], '이', '가')} 큰 케이스 {crowd['top']}개 가운데 {_crowd(crowd, sides)}으로 떨어질 때입니다 — 전체 케이스에서 이쪽은 {crowd['share']:.0%}입니다.")
 
-    points_on_map = [{"key": f"{row['run_key']} {row['case_key']}", "name": where(row), "value": v, **dict(zip(("lon", "lat"), _angle_lonlat(pose[id(row)])))} for v, row in values if pose[id(row)]]
-    parts = [{"part_id": p, "name": name(p, rows[int(i)]), "value": v, **spot(rows[int(i)])} for p, v, i in ranked[:SHOW]]
+    spots: dict[tuple, dict] = {}                 # 런이 여럿이면 같은 방향이 되풀이된다 — 방향마다 가장 나쁜 것 하나
+    for v, row in sorted(((v, row) for v, row in values if pose[id(row)]), key=lambda x: -x[0]):
+        lon, lat = _angle_lonlat(pose[id(row)])
+        spots.setdefault((round(lon, 1), round(lat, 1)), {"key": f"{row['run_key']} {row['case_key']}", "name": where(row), "value": v, "lon": lon, "lat": lat})
+    points_on_map = list(spots.values())
+    parts = [{"part_id": p, "name": name(p, rows[i]), "value": v, **spot(rows[i])} for p, v, i in ranked[:SHOW]]
     return {**out, "measured": True, "headline": lead, "points": points, "caveats": _caveats(counts, header, runs, rows, checks, bool(stress), place), "metric": key if ranked else None,
             "unit": unit if ranked else None, "parts": parts, "sides": sides,
             "checks": [{**{k: v for k, v in c.items() if k != "row"}, **(spot(c["row"]) if c["row"] else {})} for c in checks],

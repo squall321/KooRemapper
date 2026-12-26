@@ -1,6 +1,7 @@
 # 캠페인의 결론 — 기준을 넘었는지 · 가장 나쁜 파트와 방향 · 뺀 런과 할 일이 문장으로 맞게 나오는지, 응력을 리포트의 단위계로 읽는지
 """여유 표(part-margin)와 개요가 같은 셈이어야 한다 — 값 · 비 · 넘은 케이스 수를 두 길에서 받아 견준다. 덱 축 라벨(+X)과 리포트 화면의 낱말(왼쪽)은 x · y 의
 부호가 반대인 두 규약이라 하나로 다른 하나를 짐작하지 않는지도 잰다."""
+import random
 import sys
 from pathlib import Path
 
@@ -47,7 +48,9 @@ def _conclude(runs, *, listed=None, pending=0, rejected=0, left=None, jump=0, cr
     counts = {"listed": listed, "pending": pending, "received": len(runs), "skipped": 0, "rejected": rejected, "with_report": listed - pending - rejected}
     header = {"total": listed, "included": len(runs), "excluded_by": left or {}, "excluded_ke_jump": jump,
               "generations": [{"config_generation": g, "runs": n} for g, n in gens.items()]}
-    return O.conclude(counts, header, runs, G.angle_rows(runs, [], [], "Z", keep_pm=True), list(criteria), list(groups))
+    read = O.reader(list(criteria))
+    rows = [{**row, "_pm": read(row["_pm"])} for row in G.angle_rows(runs, [], [], "Z", keep_pm=True)]
+    return O.conclude(counts, header, runs, rows, list(criteria), list(groups))
 
 
 # 면 여섯 — 자세(pitch, roll)와 리포트 화면의 낱말
@@ -126,6 +129,31 @@ def test_runs_without_a_direction_are_named_by_key():
     assert d["points"] == [{"key": "where", "text": "가장 나쁜 런은 d2입니다."}] and d["map"] is None and d["parts"][0]["where"] == "런 d2"
 
 
+def test_columns_give_the_same_peaks_as_the_margin_table():
+    """열로 뽑아 센 것과 여유 표가 쓰는 `axis_peak` 가 같다 — 빠진 값 · 정수 · 참거짓 · 음수 · 같은 값 · 파트 줄이 다른 케이스까지."""
+    rnd = random.Random(7)
+    keys = [*{k for keys, *_ in G.MARGIN_AXES.values() for k in keys}, "peak_g"]
+    odd = lambda: rnd.choice([None, True, "x", 0, -3, 5, 5.0, float("nan"), rnd.uniform(-9, 9), rnd.uniform(0, 900)])
+    cases = [{str(p): ({k: odd() if n % 2 else rnd.uniform(0, 900) for k in keys if n % 3 or rnd.random() < .8} if rnd.random() < .95 else None) for p in rnd.sample(range(1, 40), rnd.randint(0, 30))}
+             for n in range(200)] + [{"7": {"peak_stress": 5.0}, "3": {"peak_stress": 5.0}, "층": {"peak_stress": 9.0}}, {}]
+    read = G.ColumnReader([*G.MARGIN_AXES, "peak_g"])
+    cols = [read(pm) for pm in cases]
+    for pm, col in zip(cases, cols):
+        for axis in G.MARGIN_AXES:
+            assert col.peak(None, axis) == G.axis_peak(pm, None, axis)
+            for ids in ([3], [7, 3], [1, 2, 3, 39, 77], []):
+                assert col.peak(ids, axis) == G.axis_peak(pm, ids, axis), (ids, axis)
+            assert col.value(7, axis) == (G.axis_peak(pm, [7], axis) or (None,))[0]
+    for axis in (*G.MARGIN_AXES, "peak_g"):
+        best = {}
+        for i, col in enumerate(cols):
+            for p in col.at:
+                v = col.value(p, axis)
+                if v is not None and p.isdigit() and (int(p) not in best or v > best[int(p)][0]):
+                    best[int(p)] = (v, i)
+        assert G.rank_columns(cols, axis) == sorted(((p, v, i) for p, (v, i) in best.items()), key=lambda r: (-r[1], r[0]))
+
+
 # ---------------------------------------------------------------- 앱 + DB
 
 @pytest_asyncio.fixture(loop_scope="session")
@@ -177,10 +205,21 @@ async def test_overview_agrees_with_the_margin_table_and_reads_the_unit_system(c
     d, margin = (await get("/overview")).json()["data"], (await get("/part-margin")).json()["data"]["rows"][0]
     c = d["checks"][0]
     assert (c["value"], c["ratio"], c["n"], c["over"] / c["n"]) == (margin["value"], margin["ratio"], margin["n"], margin["exceed_ratio"]) and c["ratio"] > 1
-    assert c["case_key"] == margin["top_angles"][0]["case_key"] and c["label"] == margin["top_angles"][0]["label"] and len(d["map"]["points"]) == 26
+    assert c["case_key"] == margin["top_angles"][0]["case_key"] and c["label"] == margin["top_angles"][0]["label"]
+    assert len(d["map"]["points"]) == 22 and max(p["value"] for p in d["map"]["points"]) == c["value"]      # 이 표본의 26 케이스에서 서로 다른 방향은 22개다
     head = (await client.get(f"{API}/reports/{rid}/headline", headers=h)).json()["data"]
     assert head["parts"][0]["where"] == d["parts"][0]["where"] and head["parts"][0]["value"] == d["parts"][0]["value"]      # 리포트 화면과 같은 말
     assert (await client.get(f"{API}/campaigns/{ulid.new().str}/overview", headers=h)).status_code == 404
+
+    # 그대로면 앞서 센 것을 쓰고, 기준값 · 무리 · 런을 고치면 다시 센다
+    from app.modules.campaigns import analysis_routes as R
+    kept = R._CONCLUDED[cid]
+    assert (await get("/overview")).json()["data"] == d and R._CONCLUDED[cid] is kept
+    await client.put(f"{API}/campaigns/{cid}/criteria", headers=h, json={"criteria": [{"group_key": "all", "metric_axis": "von_mises", "criterion_value": 5000, "unit": "MPa"}]})
+    assert (await get("/overview")).json()["data"]["checks"][0]["ratio"] == pytest.approx(c["value"] / 5000)
+    await client.post(f"{API}/campaigns/{cid}/runs", headers=h, json={"runs": [{"run_key": "later"}]})
+    assert (await get("/overview")).json()["data"]["counted"] == {"listed": 2, "with_report": 1, "included": 1}
+    await client.put(f"{API}/campaigns/{cid}/criteria", headers=h, json={"criteria": [{"group_key": "all", "metric_axis": "von_mises", "criterion_value": 500, "unit": "MPa"}]})
 
     # 같은 리포트가 GPa 단위계라면 — 캠페인의 기준 · 표는 MPa 라 천 배로 읽는다
     async with SessionLocal() as s:

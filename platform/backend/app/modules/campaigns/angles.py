@@ -6,7 +6,9 @@
 """
 from __future__ import annotations
 
+import itertools
 import math
+from array import array
 from itertools import product
 
 from app.modules.analysis.ndjson import FACTS, UNITS
@@ -287,13 +289,85 @@ def axis_peak(parts_metrics: dict, part_ids, axis: str) -> tuple[float, str] | N
     for pid, m in (parts_metrics or {}).items():
         if want is not None and str(pid) not in want or not isinstance(m, dict):
             continue
-        v = next((_num(m.get(k)) for k in keys if _num(m.get(k)) is not None), None)
-        if v is None:
-            continue
-        v = abs(v) * scale if absolute else v * scale
-        if best is None or v > best[0]:
+        v = _axis_num(m, keys, scale, absolute)
+        if v is not None and (best is None or v > best[0]):
             best = (v, str(pid))
     return best
+
+
+def _axis_num(m: dict, keys: tuple[str, ...], scale: float, absolute: bool) -> float | None:
+    """파트 하나의 축 값 — 축이 읽는 지표 가운데 앞의 것부터."""
+    v = next((x for k in keys if (x := _num(m.get(k))) is not None), None)
+    return None if v is None else abs(v) * scale if absolute else v * scale
+
+
+class Columns:
+    """케이스 하나의 파트 지표에서 쓸 축만 뽑은 열. 파트 300개 · 방향 5천 개를 dict 째 쥐면 GB 가 들고 열로는 수십 MB 다. 없는 값은 -inf.
+
+    `peak` 는 `axis_peak` 와 같은 답을 낸다."""
+    __slots__ = ("at", "cols")
+
+    def __init__(self, at: dict[str, int], cols: dict[str, array]):
+        self.at, self.cols = at, cols
+
+    def peak(self, part_ids, axis: str) -> tuple[float, str] | None:
+        col = self.cols[axis]
+        if part_ids is None:
+            best = max(col, default=-math.inf)
+            return None if best == -math.inf else (best, self._pid(col.index(best)))
+        at = sorted({self.at[p] for p in map(str, part_ids) if p in self.at})
+        i = max(at, key=col.__getitem__, default=None)
+        return None if i is None or col[i] == -math.inf else (col[i], self._pid(i))
+
+    def value(self, pid, axis: str) -> float | None:
+        i = self.at.get(str(pid))
+        return None if i is None or self.cols[axis][i] == -math.inf else self.cols[axis][i]
+
+    def _pid(self, i: int) -> str:
+        return next(itertools.islice(self.at, i, None))
+
+
+class ColumnReader:
+    """케이스마다의 파트 지표 → `Columns`. 축은 여유의 지표 축(`MARGIN_AXES`)이나 리포트 지표의 이름이다. 파트 번호의 줄은 같은 것끼리 하나를 나눠 쓴다."""
+
+    def __init__(self, axes):
+        self.axes = {a: (MARGIN_AXES[a][0], MARGIN_AXES[a][1], MARGIN_AXES[a][3]) if a in MARGIN_AXES else ((a,), 1.0, False) for a in axes}
+        self._at: dict[tuple, dict[str, int]] = {}
+
+    def __call__(self, parts_metrics: dict | None) -> Columns:
+        kept = {str(pid): m for pid, m in (parts_metrics or {}).items() if isinstance(m, dict)}
+        pids, ms = tuple(kept), list(kept.values())
+        at = self._at.get(pids)
+        if at is None:
+            at = self._at[pids] = {p: i for i, p in enumerate(pids)}
+        return Columns(at, {a: self._column(ms, *how) for a, how in self.axes.items()})
+
+    @staticmethod
+    def _column(ms: list[dict], keys: tuple[str, ...], scale: float, absolute: bool) -> array:
+        raw = [m.get(keys[0]) for m in ms]
+        if scale == 1.0 and not absolute and set(map(type, raw)) <= {float, int}:      # 보통은 모두 수다
+            col = array("d", raw)
+            if math.isfinite(sum(col)):
+                return col
+        return array("d", [-math.inf if v is None else v for v in (_axis_num(m, keys, scale, absolute) for m in ms)])
+
+
+def rank_columns(rows: list[Columns], axis: str) -> list[tuple[int, float, int]]:
+    """파트마다 가장 큰 값과 그 행의 차례 — 큰 차례로. 값이 같으면 앞 행이다."""
+    same: dict[int, list[int]] = {}
+    for i, row in enumerate(rows):
+        same.setdefault(id(row.at), []).append(i)
+    best: dict[str, tuple[float, int]] = {}
+    for ids in same.values():
+        cols = [rows[i].cols[axis] for i in ids]
+        for p, vals in zip(rows[ids[0]].at, zip(*cols)):
+            v = max(vals)
+            if v == -math.inf or not p.lstrip("-").isdigit():
+                continue
+            i, old = ids[vals.index(v)], best.get(p)
+            if old is None or (v, -i) > (old[0], -old[1]):
+                best[p] = (v, i)
+    return sorted(((int(p), v, i) for p, (v, i) in best.items()), key=lambda r: (-r[1], r[0]))
 
 
 def axis_value(parts_metrics: dict, part_ids, axis: str) -> float | None:

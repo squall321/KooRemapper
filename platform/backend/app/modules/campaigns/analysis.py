@@ -7,7 +7,7 @@
 from __future__ import annotations
 
 import ulid
-from sqlalchemy import delete, insert, select
+from sqlalchemy import delete, insert, literal_column, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import (Campaign, CampaignPartGroup, CampaignRun, CampaignSite, CampaignSiteMetric, CriteriaBinding,
@@ -18,6 +18,7 @@ from app.modules.campaigns import services as svc
 from app.reports.headline import TO_MPA, stress_unit, unit_system
 
 _STRESS_KEYS = [k for k, unit in G.METRIC_UNITS.items() if unit == "MPa"]
+CASE_STEP = 40                  # 한 번에 받아 푸는 케이스 수 — 사이사이에 다른 요청이 돈다
 
 
 async def _report_heads(db: AsyncSession, report_ids: set[str]) -> dict[str, dict]:
@@ -38,9 +39,20 @@ def _in_mpa(parts_metrics: dict | None, k: float) -> dict:
             for pid, m in parts_metrics.items()}
 
 
+async def version(db: AsyncSession, campaign_id: str) -> tuple:
+    """분석이 읽는 행의 판 — 캠페인 · 런 · 무리 · 기준값 · 리포트 가운데 한 행을 고치면 달라진다(그 행의 xmin 이나 ctid 가 바뀐다). 리포트의 케이스는 반입 때 한 번만 쓰인다."""
+    reports = select(CampaignRun.report_id).where(CampaignRun.campaign_id == campaign_id)
+    got = []
+    for T, mine in ((Campaign, Campaign.id == campaign_id), (CampaignRun, CampaignRun.campaign_id == campaign_id), (CampaignPartGroup, CampaignPartGroup.campaign_id == campaign_id),
+                    (CriteriaBinding, CriteriaBinding.campaign_id == campaign_id), (ImpactReport, ImpactReport.id.in_(reports))):
+        mark = literal_column(f"{T.__tablename__}.xmin::text || {T.__tablename__}.ctid::text")
+        got.append(tuple((await db.execute(select(mark).where(mine).order_by(T.id))).scalars()))
+    return tuple(got)
+
+
 async def analysis_runs(db: AsyncSession, campaign: Campaign, *, include_invalid: bool = False, include_ke_jump: bool = False,
-                        config_generation: str | None = None, ignore_superseded: bool = False) -> tuple[list[dict], dict]:
-    """넣는 런(리포트 케이스까지)과 머리 — `(runs, header)`."""
+                        config_generation: str | None = None, ignore_superseded: bool = False, read=dict) -> tuple[list[dict], dict]:
+    """넣는 런(리포트 케이스까지)과 머리 — `(runs, header)`. 케이스의 파트 지표는 읽는 대로 `read` 를 거친다(`angles.ColumnReader` 를 주면 쓸 열만 남는다)."""
     tb = H.bundle(campaign.health_thresholds)
     rows = list((await db.execute(
         select(CampaignRun).where(CampaignRun.campaign_id == campaign.id).order_by(CampaignRun.id)
@@ -74,11 +86,12 @@ async def analysis_runs(db: AsyncSession, campaign: Campaign, *, include_invalid
     rids = {r.report_id for r, _ in picked}
     heads = await _report_heads(db, rids)
     if rids:
-        for cs in (await db.execute(
-            select(ImpactCase).where(ImpactCase.report_id.in_(rids)).order_by(ImpactCase.report_id, ImpactCase.id)
-        )).scalars():
+        async for cs in await db.stream(
+            select(ImpactCase.report_id, ImpactCase.case_key, ImpactCase.identity, ImpactCase.parts_metrics)
+            .where(ImpactCase.report_id.in_(rids)).order_by(ImpactCase.report_id, ImpactCase.id).execution_options(yield_per=CASE_STEP)
+        ):
             cases.setdefault(cs.report_id, []).append({"case_key": cs.case_key, "identity": cs.identity,
-                                                       "parts_metrics": _in_mpa(cs.parts_metrics, heads[cs.report_id]["to_mpa"])})
+                                                       "parts_metrics": read(_in_mpa(cs.parts_metrics, heads[cs.report_id]["to_mpa"]))})
     runs = [{"run_key": r.run_key, "doe": r.doe, "pitch": r.pitch, "roll": r.roll, "report_id": r.report_id,
              "config_generation": r.config_generation, "impacts": r.impacts, "health": r.health, "extraction": r.extraction,
              "validity": j["validity"], "report": {**{k: heads.get(r.report_id, {}).get(k) for k in ("kind", "names", "unit_known")},

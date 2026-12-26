@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import math
+from collections import OrderedDict
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
@@ -85,23 +86,34 @@ _Filters = {"include_invalid": Query(default=False, description="참이면 제�
 
 
 async def _rows(db, c, *, metrics, groups, thickness_axis, include_invalid, include_ke_jump, config_generation,
-                keep_pm=False, ignore_superseded=False):
+                keep_pm=False, ignore_superseded=False, read=dict):
     runs, hd = await A.analysis_runs(db, c, include_invalid=include_invalid, include_ke_jump=include_ke_jump,
-                                     config_generation=config_generation, ignore_superseded=ignore_superseded)
+                                     config_generation=config_generation, ignore_superseded=ignore_superseded, read=read)
     return G.angle_rows(runs, groups, metrics, thickness_axis, keep_pm=keep_pm), hd, runs
 
 
 # ── 결론 ─────────────────────────────────────────────────────────────────────
+
+_CONCLUDED: OrderedDict[str, tuple[tuple, dict, str]] = OrderedDict()      # 캠페인 → (행의 판, 결론, 머리 줄) — 캠페인의 첫 화면이라 자주 부른다
+CONCLUDED_MAX = 64
+
 
 @router.get("/{campaign_id}/overview")
 async def campaign_overview(campaign_id: str, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     """캠페인의 결론 — 기준을 넘었는지(여유 표와 같은 셈) · 가장 나쁜 파트와 방향 · 믿을 수 있는 범위 · 셈에서 뺀 런과 까닭 · 다음에 할 일을 문장으로.
     표는 파트마다의 최댓값(`parts`) · 기준마다의 여유(`checks`) · 가장 나쁜 파트의 방향 지도 점(`map` — lon · lat 는 리포트의 방향 지도와 같다)."""
     c = await _campaign(db, user, campaign_id)
-    counts, groups, crit = await svc.run_counts(db, c.id), await A.part_groups(db, c.id), await A.criteria(db, c.id)
-    rows, hd, runs = await _rows(db, c, metrics=[], groups=[], thickness_axis=_axis(c, None), include_invalid=False, include_ke_jump=False,
-                                 config_generation=None, keep_pm=True)
-    return ok({"campaign_id": campaign_id, **O.conclude(counts, hd, runs, rows, crit, groups, _axis(c, None)), "environment": settings.environment}, message=hd["line"])
+    mark = await A.version(db, c.id)
+    kept = _CONCLUDED.get(c.id)
+    if kept is None or kept[0] != mark:
+        counts, groups, crit = await svc.run_counts(db, c.id), await A.part_groups(db, c.id), await A.criteria(db, c.id)
+        rows, hd, runs = await _rows(db, c, metrics=[], groups=[], thickness_axis=_axis(c, None), include_invalid=False, include_ke_jump=False,
+                                     config_generation=None, keep_pm=True, read=O.reader(crit))
+        kept = _CONCLUDED[c.id] = (mark, O.conclude(counts, hd, runs, rows, crit, groups, _axis(c, None)), hd["line"])
+    _CONCLUDED.move_to_end(c.id)
+    while len(_CONCLUDED) > CONCLUDED_MAX:
+        _CONCLUDED.popitem(last=False)
+    return ok({"campaign_id": campaign_id, **kept[1], "environment": settings.environment}, message=kept[2])
 
 
 # ── ⑤-1 무리 · 각도 표 · 통계 · 피크(DF-05 · 06) ────────────────────────────

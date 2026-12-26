@@ -3162,7 +3162,7 @@ _CampaignOverviewOut = _shape("CampaignOverviewOut", {
     "sides": "떨어진 쪽마다의 최악 [{side(앞면 · 왼쪽 …), deck(그 쪽의 덱 축 — 「-Y」), n(케이스 수), value, where, in_top}] — headline 의 파트 값이다.",
     "checks": ("기준마다 [{target, scope(무리 all 의 기준이면 「모든 파트」), axis, axis_label, unit, criterion, value, ratio(1 이상이면 넘음), n(케이스 수), over(넘은 케이스 수), part_id, part, where, label, "
                "run_key, case_key, report_id, failure_mode, why(재지 못한 까닭)}] — 많이 찬 차례."),
-    "map": "headline 의 파트의 방향 지도 점 {part_id, name, what, metric, unit, limit, points[{key, name, lon, lat, value}]} — 방향이 셋보다 적으면 null.",
+    "map": "headline 의 파트의 방향 지도 점 {part_id, name, what, metric, unit, limit, points[{key, name, lon, lat, value}]} — 방향마다 가장 나쁜 케이스 하나 · 방향이 셋보다 적으면 null.",
     "left_out": "셈에서 뺀 런 [{reason, runs, text, fix(할 일), tab}].",
     "counted": "런 수 {listed, with_report, included}.",
     "next": "다음에 할 일 [{tab(콘솔 캠페인 탭), view, text}] — 급한 차례로 셋까지.",
