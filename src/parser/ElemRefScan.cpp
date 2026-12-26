@@ -137,5 +137,20 @@ std::string describe(const Block& b) {
     return m.str();
 }
 
+std::string leftAfterStrip(const std::vector<Report>& reports, size_t removed) {
+    std::map<std::string, std::pair<long long, int>> byKw;   // 키워드(와 인클루드) → 가리킨 칸 수 · 가장 작은 요소
+    for (const auto& r : reports)
+        for (const auto& b : r.blocks) {
+            auto& [n, first] = byKw[b.kw + (b.file.empty() ? "" : "(인클루드 「" + b.file + "」)")];
+            first = n == 0 ? b.first.front() : std::min(first, b.first.front());
+            n += b.count;
+        }
+    if (byKw.empty()) return std::string();
+    std::string list;
+    for (const auto& [kw, v] : byKw) list += (list.empty() ? "" : " · ") + kw + " " + std::to_string(v.first) + " 곳(첫 요소 " + std::to_string(v.second) + ")";
+    return "strip: 지운 요소 " + std::to_string(removed) + " 개 가운데 산출이 아직 가리키는 것이 있다 — " + list +
+           ". 없는 요소를 가리키므로 요소를 다시 넣을 덱이 아니면 그 키워드도 keywords 에 적는다";
+}
+
 }  // namespace elemrefs
 }  // namespace KooRemapper

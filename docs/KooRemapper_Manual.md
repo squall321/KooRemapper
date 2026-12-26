@@ -5823,6 +5823,11 @@ operations:
 `flatten_includes` 로 펼친 덱이면 줄 번호는 원래 파일의 것이고 인클루드면 파일 이름이 붙습니다. 그 카드를 남는 절점이나 새 상세 메시의 절점으로 옮긴 뒤 돌리십시오. 새 형상 경고(A4)는 이웃 파트와 나눠 써 **남는** 절점이 세트 · IV · SPC 에
 있을 때만 납니다. 회귀 `test_node_line_cards.py` F · H · I.
 
+★옛 파트의 **요소**도 지웁니다. 그 요소를 가리키는 카드(`*INITIAL_STRESS_SOLID` · `*INITIAL_STRAIN_SOLID` · 요소 세트 · 요소 이력 …)가 덱이나 인클루드에 있으면
+`replace: 지운 요소(32 개 — 상세 메시의 요소가 새 번호로 갈음한다)를 가리키는 카드가 있다 — …` 와 카드 목록을 내고 종료 코드 1 입니다(2026-12-26 · refine 과 같은 읽기 · 출력 없음).
+한 번에 돌린 squeeze → replace 는 전부터 멈췄고, 이제 두 걸음으로 돌려도 같습니다. 그 카드를 지우거나(`strip`) 다른 요소로 옮긴 뒤 돌리십시오. 칸의 뜻을 단정하지 못한 블록만
+있으면 막지 않고 `[WARN]` 한 줄로 말합니다. 이 전 판은 없는 요소를 가리킨 덱을 종료 코드 0 으로 냈습니다. 회귀 `test_left_element_refs.py` A.
+
 ---
 
 ### 39.2 squeeze (assemble 내)
@@ -7664,6 +7669,11 @@ keywords:
 ```
 
 **근거**: help(`Usage:` 한 줄), pyKooCAE `surface_remesh.md`, `examples/strip/strip_test.yaml`.
+
+★**지운 요소를 가리키는 카드**(2026-12-26) — `*ELEMENT_…` 를 지우면 그 요소를 가리키던 초기 응력 · 세트 · 이력이 없는 요소를 가리킵니다. 덱은 적은 대로 지우고, 남은 카드를
+`[WARN]` 한 줄이 키워드 · 수 · 첫 요소 번호로 말합니다 — `strip: 지운 요소 32 개 가운데 산출이 아직 가리키는 것이 있다 — *INITIAL_STRESS_SOLID 32 곳(첫 요소 1). …`. 요소를 다시 넣을
+덱이 아니면 그 키워드도 `keywords` 에 적으십시오. 요소의 종류도 보므로, 셸을 지웠을 때 같은 번호의 솔리드를 가리키는 카드는 세지 않습니다. `assemble` 의 strip 도 같은 글이고
+모든 단계가 끝난 덱을 봅니다. 이 전 판은 말이 없었습니다. 회귀 `test_left_element_refs.py` B.
 
 ★**펼치기만**(2026-12-19 · 사용자 결정 「strip 이 `flatten_includes: true` 일 때 `keywords` 를 비워도 된다(펼치기만)」) — `keywords` 가 없거나 비었고
 (`keywords: []`) `flatten_includes: true` 이면 인클루드 닫힘을 펼친 한 덱을 거르지 않고 그대로 씁니다(종료 코드 0 · 산출에 `*INCLUDE` 카드가 없다 —

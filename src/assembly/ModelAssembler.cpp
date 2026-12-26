@@ -1979,8 +1979,11 @@ bool ModelAssembler::applyReplace(const ReplaceOperation& op, double E, double n
     std::vector<std::vector<std::string>> added;
     const auto ids = getPartNodeIds(op.targetPid);
     const auto refs = newnoderefs::sourceRefs(refSources(added), deckFieldWidth(rawLines_), std::vector<int>(ids.begin(), ids.end()));
-    const std::set<int> removedBefore = removedNodeIds_;
+    const std::set<int> removedBefore = removedNodeIds_, elemsBefore = removedElementIds_;
     if (!applyReplaceImpl(op, E, nu, configDir)) return false;
+    // ★바꾼 파트의 요소를 가리키는 카드(초기 응력 · 세트 · 이력 …)도 refine 과 같이 멈춘다(2026-12-26 — 예전엔 없는 요소를 가리키는 덱을 말없이 냈다 · 한 번에
+    //   돌리면 rc 1 인 squeeze → replace 를 두 걸음으로 돌리면 rc 0 이었다)
+    if (refusedRefsToRemoved(elemsBefore, "replace", true)) return false;
     // ★지운 절점을 정본이 읽는 카드(세트 · SPC · 하중 · 이력 · 보간 …)가 가리키면 멈춘다(사용자 결정 12-21 · 12-22 — 예전엔 없는 절점을 가리킨 채
     //   rc 0 · 아래 A4 경고보다 앞선다)
     std::string unread;
@@ -9834,6 +9837,18 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
         if (const std::string w = had.doubledWhy(solids, shells, initial_stress::oneRunHow()); !w.empty()) infoMessages.push_back("[WARN] " + w);
     }
 
+    if (!strippedElems_.empty()) {   // strip 이 지운 요소를 가리키는 카드가 남았으면 말한다 — 뒤의 strip 이 그 카드도 지웠을 수 있어 다 돌고 본다(2026-12-26 · 예전엔 말이 없었다)
+        std::vector<elemrefs::Report> left;
+        size_t gone = 0;
+        const int fw = deckFieldWidth(rawLines_);
+        for (const auto& [fam, eids] : strippedElems_) {
+            gone += eids.size();
+            left.push_back(elemrefs::scanLines(rawLines_, fw, eids, fam));
+            for (const auto& f : incl_.files) left.push_back(elemrefs::scanLines(f.lines, fw, eids, fam, f.path));
+        }
+        if (const std::string w = elemrefs::leftAfterStrip(left, gone); !w.empty()) infoMessages.push_back("[WARN] " + w);
+    }
+
     // Write IGA .k include files
     for (const auto& igaf : igaFiles_) {
         std::ofstream igaOut(igaf.fullpath, std::ios::binary);
@@ -11267,7 +11282,7 @@ const ModelAssembler::ShellOptSrc* ModelAssembler::shellOptSourceOf(int eid) {
 //   가리키는 카드(`*SET_SOLID` · `*SET_SHELL` · 이력 · 초기 응력 …)를 원문 그대로 실어 없는 요소를 가리키는 덱을 rc 0 · 경고 없이 냈다. 이제 그런
 //   카드가 있으면 쓰지 않는다(rc 1 · 목록 — 키워드 · 줄 · 수 · 앞의 번호 몇). 정본 idrefs 가 칸 뜻을 단정하지 못한 블록이 지운 요소의 족을 가리킬 수
 //   있으면 그것도 거절한다(이월 적용과 같은 규칙). 족은 요소마다(솔리드 · 셸 · 두께 셸 — LS-DYNA 는 번호를 족마다 따로 받는다). 주 덱과 인클루드 닫힘
-bool ModelAssembler::refusedRefsToRemoved(const std::set<int>& removedBefore, const std::string& opName) {
+bool ModelAssembler::refusedRefsToRemoved(const std::set<int>& removedBefore, const std::string& opName, bool byDetail) {
     std::map<idrefs::ElemFamily, std::set<int>> gone;
     for (int eid : removedElementIds_) {
         if (removedBefore.count(eid)) continue;
@@ -11275,7 +11290,7 @@ bool ModelAssembler::refusedRefsToRemoved(const std::set<int>& removedBefore, co
         if (fam == idrefs::ElemFamily::None) continue;
         gone[fam].insert(eid);
     }
-    std::string list;
+    std::string list, doubt;   // doubt — byDetail 이면 단정하지 못한 블록은 막지 않고 말만 한다(가리키지 않는 덱까지 막는다)
     size_t blocks = 0, total = 0;
     for (const auto& [fam, eids] : gone) {
         const int fw = deckFieldWidth(rawLines_);
@@ -11294,14 +11309,15 @@ bool ModelAssembler::refusedRefsToRemoved(const std::set<int>& removedBefore, co
         if (rep.unresolvedBlocks > 0) {
             std::string kws;
             for (const auto& kw : rep.unresolvedKeywords) kws += (kws.empty() ? "" : " · ") + kw;
-            list += "\n  · 칸 뜻을 단정하지 못한 " + std::string(elemrefs::familyName(fam)) + " 블록 " + std::to_string(rep.unresolvedBlocks) +
-                    " 개(" + kws + ") — 지운 요소를 가리키지 않는다고 증명할 수 없다";
+            (byDetail ? doubt : list) += std::string(byDetail ? doubt.empty() ? "" : " · " : "\n  · ") + "칸 뜻을 단정하지 못한 " + elemrefs::familyName(fam) + " 블록 " +
+                                         std::to_string(rep.unresolvedBlocks) + " 개(" + kws + ") — 지운 요소를 가리키지 않는다고 증명할 수 없다";
         }
     }
+    if (list.empty() && !doubt.empty()) infoMessages.push_back("  [WARN] " + opName + ": " + doubt);
     if (list.empty()) return false;
     if (blocks > 20) list += "\n  · 그 밖 " + std::to_string(blocks - 20) + " 블록";
-    errorMessage_ = opName + ": 지운 요소(" + std::to_string(total) + " 개 — 자식이 새 번호로 갈음한다)를 가리키는 카드가 있다 — 그대로 쓰면 없는"
-                    " 요소를 가리킨다. 그 카드를 자식 · 다른 세트로 옮기거나 지운 뒤 다시 돌린다 — 출력 파일을 쓰지 않았습니다" + list;
+    errorMessage_ = opName + ": 지운 요소(" + std::to_string(total) + " 개 — " + (byDetail ? "상세 메시의 요소가" : "자식이") + " 새 번호로 갈음한다)를 가리키는 카드가 있다 — 그대로 쓰면 없는"
+                    " 요소를 가리킨다. 그 카드를 " + (byDetail ? "새 요소" : "자식") + " · 다른 세트로 옮기거나 지운 뒤 다시 돌린다 — 출력 파일을 쓰지 않았습니다" + list;
     return true;
 }
 
@@ -27478,6 +27494,7 @@ bool ModelAssembler::applyStrip(const StripOperation& op) {
 
     bool skipping = false;
     bool meshCards = false;   // 지운 카드 가운데 메시 리더가 읽는 것이 있다
+    bool elemCards = false;   // 그 가운데 *ELEMENT 가 있다
     int stripped = 0;
     std::vector<std::string> newLines;
     newLines.reserve(rawLines_.size());
@@ -27499,6 +27516,7 @@ bool ModelAssembler::applyStrip(const StripOperation& op) {
                 skipping = true;
                 stripped++;
                 for (const char* k : {"*NODE", "*ELEMENT", "*PART", "*SECTION", "*MAT"}) meshCards = meshCards || up.rfind(k, 0) == 0;
+                elemCards = elemCards || up.rfind("*ELEMENT", 0) == 0;
                 continue;
             }
             else skipping = false;
@@ -27513,12 +27531,15 @@ bool ModelAssembler::applyStrip(const StripOperation& op) {
     //   쪼개거나 물고 그 요소를 덱에 되살렸다(rc 0). `*NODE` · `*PART` · `*SECTION` · `*MAT` 도 같다. 번호 커서는 내리지 않는다
     if (meshCards) {
         const auto kws = baseMesh_.variantKeywords;
+        std::map<int, idrefs::ElemFamily> was;   // 지우기 전의 요소와 족(다시 읽은 뒤 없는 것이 이 strip 이 지운 것이다)
+        if (elemCards) for (const auto& [eid, e] : baseMesh_.elements) { (void)e; was[eid] = idrefs::elemFamilyOf(baseMesh_, eid); }
         try {
             baseMesh_ = KFileReader().readLines(rawLines_, baseModelPath_);
         } catch (const std::exception& e) {
             errorMessage_ = "strip: 남은 카드를 다시 읽지 못했다 — " + std::string(e.what());
             return false;
         }
+        for (const auto& [eid, fam] : was) if (!baseMesh_.elements.count(eid)) strippedElems_[fam].insert(eid);
         for (auto& [id, kw] : addedVariantKw_) kw = baseMesh_.variantKeywordIndex(kws.at(static_cast<size_t>(kw)));   // 새 메시의 차례로
         // 겹쳐 잃었던 요소가 이제 보인다 — `*PART` 카드가 없는 그 PID 도 차지한 번호다(loadBaseModel 과 같은 규칙)
         for (const auto& [eid, e] : baseMesh_.elements) { (void)eid; maxPartId_ = std::max(maxPartId_, e.partId); }

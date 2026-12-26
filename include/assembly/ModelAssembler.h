@@ -11,6 +11,7 @@
 #include "parser/DeckVariants.h"   // deck_variants — 변수 정의 · 고침 · 결과(2026-12-19)
 #include "parser/ElementCardLayout.h"   // ElemFamily — 요소 카드 걸음 공개 창구(forEachElementCard)
 #include "parser/PartCards.h"           // Uses — 파트들이 쓰는 섹션 · 재질 · 모래시계 번호
+#include "parser/IdRefs.h"               // ElemFamily — strip 이 지운 요소를 족마다 모은다
 #include "parser/NewNodeRefs.h"         // 새 절점의 부모 절점 규칙(K23)
 #include "assembly/RefineSegments.h"   // 쪼갠 요소의 면을 적은 세그먼트를 자식 면으로(2026-12-23)
 #include "assembly/AssemblyConfig.h"
@@ -545,8 +546,10 @@ private:
     // Tracking changes
     std::set<int> removedNodeIds_;
     std::set<int> removedElementIds_;
+    std::map<idrefs::ElemFamily, std::set<int>> strippedElems_;   // strip 이 덱 줄에서 지운 요소 — 그것을 가리키는 카드가 산출에 남으면 쓸 때 말한다
     // 이 op 이 지운 요소(removedBefore 뒤에 removedElementIds_ 에 든 것)를 가리키는 카드가 있으면 errorMessage_ 를 채우고 true(2026-12-05 · K3)
-    bool refusedRefsToRemoved(const std::set<int>& removedBefore, const std::string& opName);
+    //   byDetail — replace(자식이 아니라 상세 메시가 갈음한다). 칸 뜻을 단정하지 못한 블록은 막지 않고 [WARN] 한 줄
+    bool refusedRefsToRemoved(const std::set<int>& removedBefore, const std::string& opName, bool byDetail = false);
     // ★split · fillet(야코비안 고침)이 지운 부모를 가리키는 카드(사용자 결정 Q1 · 2026-12-12 — refine · meshfix · 이월 적용의 K3 와 다른 규칙) — 정본
     //   idrefs 의 목록 갈래(*SET_SOLID · *SET_SHELL · *SET_TSHELL · *SET_BEAM 의 멤버)는 부모 자리에 자식 번호들을 넣고, 요소 하나를 가리키는 칸(이력 ·
     //   죽임 · 초기 응력) · 칸 뜻을 단정하지 못한 블록 · 인클루드 안의 카드 · 자식 없이 지운 부모를 가리키는 카드가 있으면 errorMessage_ 에 목록을 채우고
