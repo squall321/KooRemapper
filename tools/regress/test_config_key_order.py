@@ -67,7 +67,7 @@ CARD2 = "*MAT_ELASTIC\n         1 2.70E-09   70000.0      0.33"
 UP, DOWN = "[0, 0, 1]", "[0, 0, -1]"
 # 목록을 받는 op — (목록 키, 항목들, 목록 옆 키, assemble 에서도 받는가)
 LISTS = {
-    "squeeze": ("parts", [{"pid": 1, "eps_x": -0.01, "eps_y": -0.02, "eps_z": 0.03}, {"pid": 2, "eps_x": -0.04, "eps_z": 0.05, "swelling": 0.1}],
+    "squeeze": ("parts", [{"pid": 1, "eps_x": -0.01, "eps_y": -0.02, "eps_z": 0.03}, {"pid": 2, "eps_x": -0.04, "eps_z": 0.05}, {"pid": 3, "swelling": 0.1}],
                 {"material": {"E": 1000.0, "nu": 0.3}, "relax": {"level": 2, "mode": "explicit"}}, False),
     "iga": ("targets", [{"target_pid": 1, "element_size": 1.0, "bbox_scale": 1.1, "pr": 2}, {"target_pid": 3, "element_size": 2.0, "ir": 0, "ps": 2}], {}, True),
     "restack": ("layers", [{"thickness": 0.4, "num_elements": 2, "title": "LA", "material_card": CARD, "element_type": "solid"},
