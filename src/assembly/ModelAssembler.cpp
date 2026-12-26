@@ -19140,6 +19140,17 @@ struct MdMaterialDatabase {
 
 // `hadBom` — 맨 앞 UTF-8 BOM 을 떼고 읽었으면 true(부르는 쪽이 경고한다 · 2026-12-03 B12 — 예전엔 BOM 앞에서 값을 못 읽어
 // 「Cannot load database」 로 멈췄다)
+// DB 카드 끝의 `$` 줄은 뺀다 — DB 를 만든 파일의 다음 재질 머리글(「$$ --- MID 2: … ---」)이라, 넣은 카드 뒤에 다른 재질의 이름이 따라왔다(2026-12-26).
+//   빈 줄은 카드일 수 있다(*MAT_RIGID 의 마지막 줄) — 거기서 멈춘다
+static std::string md_dropTail(std::string card) {
+    for (;;) {
+        const size_t e = card.find_last_not_of("\r\n");
+        const size_t b = e == std::string::npos ? std::string::npos : card.rfind('\n', e);
+        if (b == std::string::npos || card[b + 1] != '$') return card;
+        card.resize(b);
+    }
+}
+
 static MdMaterialDatabase md_loadDatabase(const std::string& jsonPath, bool& hadBom) {
     MdMaterialDatabase db;
     hadBom = false;
@@ -19163,9 +19174,9 @@ static MdMaterialDatabase md_loadDatabase(const std::string& jsonPath, bool& had
         m.tag = jm.get("tag") ? jm.get("tag")->asStr() : "";
         m.category = jm.get("category") ? jm.get("category")->asStr() : "";
         m.defaultMatType = jm.get("mat_type") ? jm.get("mat_type")->asStr() : "MAT_ELASTIC";
-        m.cardThermal = jm.get("card_thermal") ? jm.get("card_thermal")->asStr() : "";
-        m.cardThermalExpansion = jm.get("card_thermal_expansion") ? jm.get("card_thermal_expansion")->asStr() : "";
-        m.cardDamping = jm.get("card_damping") ? jm.get("card_damping")->asStr() : "";
+        m.cardThermal = md_dropTail(jm.get("card_thermal") ? jm.get("card_thermal")->asStr() : "");
+        m.cardThermalExpansion = md_dropTail(jm.get("card_thermal_expansion") ? jm.get("card_thermal_expansion")->asStr() : "");
+        m.cardDamping = md_dropTail(jm.get("card_damping") ? jm.get("card_damping")->asStr() : "");
         if (auto* dmp = jm.get("damping")) {
             if (auto* z = dmp->get("zeta"))  m.dampZeta  = z->asNum();
             if (auto* a = dmp->get("alpha")) m.dampAlpha = a->asNum();
@@ -19174,7 +19185,7 @@ static MdMaterialDatabase md_loadDatabase(const std::string& jsonPath, bool& had
         auto* cs = jm.get("cards_structural");
         if (cs && cs->type == MdJsonValue::OBJECT) {
             for (auto& ck : cs->obj)
-                m.cardsStructural[ck.first] = ck.second.asStr();
+                m.cardsStructural[ck.first] = md_dropTail(ck.second.asStr());
         }
         db.materials[mid] = std::move(m);
     }
