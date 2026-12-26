@@ -200,14 +200,16 @@ def overview(meta: dict | None, *, missing: list[str] | None = None, cards: dict
 
     cards = {k.rstrip("+-%"): n for k, n in cards.items()}
     has = lambda *names: True if any(k.startswith(names) for k in cards) else False if whole else None
-    # 암시 해석은 요소 크기가 시간 간격을 정하지 않는다. 동적 이완 카드가 함께 있으면 예하중만 암시로 풀고 본 해석은 양해다(IDRFLG 5)
-    implicit = has("*CONTROL_IMPLICIT_GENERAL", "*CONTROL_IMPLICIT_EIGENVALUE") is True and not has("*CONTROL_DYNAMIC_RELAXATION")
+    run = mm.get("run") if isinstance(mm.get("run"), dict) else None
+    val = lambda k: float(run[k]) if run and isinstance(run.get(k), (int, float)) else None
+    # 암시 해석은 요소 크기가 시간 간격을 정하지 않는다. 동적 이완 카드가 함께 있으면 예하중만 암시로 풀고 본 해석은 양해다(IDRFLG 5).
+    # IMFLAG 가 0 · 2 · 6 이면 카드가 있어도 양해로 푼다(2 는 끝난 뒤에만 암시, 6 은 푸는 사이에 고유값을 뽑는다 — Vol_I 12-319)
+    explicit = val("imflag") in (0.0, 2.0, 6.0)
+    implicit = has("*CONTROL_IMPLICIT_GENERAL", "*CONTROL_IMPLICIT_EIGENVALUE") is True and not has("*CONTROL_DYNAMIC_RELAXATION") and not explicit
 
     # ── 시간 간격
     steps = _steps(d, to_s)
     rows = steps["rows"]
-    run = mm.get("run") if isinstance(mm.get("run"), dict) else None
-    val = lambda k: float(run[k]) if run and isinstance(run.get(k), (int, float)) else None
     end, plot = val("endtim"), val("d3plot_dt")
     lasts = end if end and end > 0 else None               # 푸는 시간 — 0 이나 음수는 적지 않은 것과 같다
     factor = val("tssfac") or SAFETY
@@ -252,7 +254,7 @@ def overview(meta: dict | None, *, missing: list[str] | None = None, cards: dict
     frames = None if curve else round(wanted) if wanted else round(lasts / plot) if lasts and plot else PLOTS if lasts and plotted is False else None
     setting = {"end": end, "end_s": lasts * to_s if lasts and to_s else None, "frames": frames, "plot": plot, "plot_s": plot * to_s if plot and to_s else None,
                "velocity": {"vector": velocity["vector"], "speed": speed, "m_s": ms, "drop_height_m": ms * ms / (2 * G) if ms else None,
-                            "direction": _direction([float(x) for x in velocity["vector"]]), "local": bool(velocity.get("local"))} if speed else None,
+                            "direction": _direction([float(x) for x in velocity["vector"]]), "local": bool(velocity.get("local")), "mixed": bool(velocity.get("mixed"))} if speed else None,
                "mass_scaling": floor > 0, "implicit": implicit, "unread": (run or {}).get("unread") or []}
 
     ready = []
@@ -271,8 +273,10 @@ def overview(meta: dict | None, *, missing: list[str] | None = None, cards: dict
     # 속도 카드가 있어도 값이 모두 0 이면 움직이지 않는다 — 값을 읽지 못한 칸(&변수)이 있거나 값을 재지 않은 옛 측정이면 카드로만 본다
     still = run is not None and not any(SPEED.match(str(u).split(" ")[0]) for u in setting["unread"])
     moving = True if speed or (run or {}).get("spin") or any(MOTION.match(k) and not (still and SPEED.match(k)) for k in cards) else False if whole else None
-    modal = has("*CONTROL_IMPLICIT_EIGENVALUE")
-    check("motion", True if modal else moving, (f"{setting['velocity']['direction']} 방향 {ms:.3g} m/s, {setting['velocity']['drop_height_m']:.3g} m 낙하에 해당합니다" if ms and not setting["velocity"]["local"]
+    modal = False if explicit else has("*CONTROL_IMPLICIT_EIGENVALUE")
+    mixed = bool(speed) and setting["velocity"]["mixed"]      # 방향이 다른 속도가 함께 있다 — 가장 빠른 것 하나로 덱의 움직임을 말하지 않는다
+    check("motion", True if modal else moving, (f"가장 빠른 속도가 {setting['velocity']['direction']} 방향 {ms:.3g} m/s 이고, 방향이 다른 속도도 있습니다" if ms and mixed and not setting["velocity"]["local"]
+                                                else f"{setting['velocity']['direction']} 방향 {ms:.3g} m/s, {setting['velocity']['drop_height_m']:.3g} m 낙하에 해당합니다" if ms and not setting["velocity"]["local"]
                                                 else "움직이게 하는 카드가 있습니다" if moving else "고유값 해석이라 하중이 없어도 됩니다"),
           "움직이게 하는 것(초기 속도, 하중, 강제 변위)이 없습니다" + (". 초기 속도 카드의 값은 모두 0 입니다" if any(k.startswith("*INITIAL_VELOCITY") for k in cards) else ""), "load")
     lone = len(parts) < 2
@@ -334,7 +338,9 @@ def overview(meta: dict | None, *, missing: list[str] | None = None, cards: dict
     apart = f"{_names(parts, bulk, 2)} {weigh(mass - core)} 빼고 " if bulk else ""
     what = [f"파트 {len(parts):,}개"] + ([apart + grams(facts["core_mass_g"])] if facts["mass_g"] else []) + (["×".join(f"{v:,.3g}" for v in facts["size_mm"]) + " mm"] if facts["size_mm"] else [])
     does = ""
-    if ms and not setting["velocity"]["local"]:
+    if ms and mixed:
+        does = "서로 다른 방향의 초기 속도로 " + (f"{seconds_text(setting['end_s'])} 동안 푸는 덱입니다." if setting["end_s"] else "움직이는 덱입니다.")
+    elif ms and not setting["velocity"]["local"]:
         does = f"{setting['velocity']['direction']} 방향 {ms:.3g} m/s({setting['velocity']['drop_height_m']:.2g} m 낙하)로 " + (f"{seconds_text(setting['end_s'])} 동안 푸는 덱입니다." if setting["end_s"] else "움직이는 덱입니다.")
     elif modal:
         does = "고유진동을 구하는 덱입니다."

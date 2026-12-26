@@ -1408,9 +1408,9 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
            << ", \"d3plot_lcdt\": " << fsText(run.lcdt) << ", \"d3plot_npltc\": " << fsText(run.npltc) << ", \"velocity\": ";
         if (run.velocityCards)
             rf << "{\"vector\": [" << num(run.v[0]) << ", " << num(run.v[1]) << ", " << num(run.v[2]) << "], \"keyword\": \"" << run.velocityKeyword
-               << "\", \"rows\": " << run.velocityCards << ", \"local\": " << (run.local ? "true" : "false") << "}";
+               << "\", \"rows\": " << run.velocityCards << ", \"local\": " << (run.local ? "true" : "false") << ", \"mixed\": " << (run.mixed ? "true" : "false") << "}";
         else rf << "null";
-        rf << ", \"spin\": " << (run.spin ? "true" : "false") << ", \"unread\": [";
+        rf << ", \"spin\": " << (run.spin ? "true" : "false") << ", \"imflag\": " << fsText(run.imflag) << ", \"unread\": [";
         for (size_t k = 0; k < run.unread.size(); ++k) rf << (k ? ", " : "") << "\"" << mm_jsonEsc(run.unread[k]) << "\"";
         rf << "]},\n";
     }
@@ -1513,7 +1513,7 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
           "셸은 넓이/min(가장 긴 변, 가장 긴 대각선), 삼각형 셸은 가장 짧은 높이다. 이 값을 재질의 음속으로 나누고 0.9 를 곱하면 그 파트의 "
           "시간 간격 어림이다(강체 파트는 시간 간격을 정하지 않는다). 응집 요소와 두께 셸은 null 이고 까닭은 dt_len_reason 에 있다\",\n"
        << "    \"model.run\": \"덱에 적힌 해석 설정 — endtim · endcyc(*CONTROL_TERMINATION) · tssfac · dt2ms(*CONTROL_TIMESTEP) · d3plot_dt · d3plot_lcdt · d3plot_npltc"
-          "(*DATABASE_BINARY_D3PLOT) · velocity(크기가 가장 큰 초기 속도 · *PART_INERTIA 의 것도 본다 · rows 는 0 이 아닌 속도를 적은 줄 수 · local 은 국소 좌표계). 카드가 없으면 null, 빈 칸은 0(기본값)이다. 수로 읽지 못한 칸(&변수 따위)은 null 이고 unread 에 있다\",\n"
+          "(*DATABASE_BINARY_D3PLOT) · velocity(크기가 가장 큰 초기 속도 · *PART_INERTIA 의 것도 본다 · rows 는 0 이 아닌 속도를 적은 줄 수 · local 은 국소 좌표계 · mixed 는 방향이 10° 넘게 다른 속도가 함께 있나) · imflag(*CONTROL_IMPLICIT_GENERAL — 0 · 6 은 양해다). 카드가 없으면 null, 빈 칸은 0(기본값)이다. 수로 읽지 못한 칸(&변수 따위)은 null 이고 unread 에 있다\",\n"
        << "    \"shares_nodes_with\": \"절점을 함께 쓰는 파트의 PID(50 개까지). 절점 하나를 셋 이상이 쓰면 가장 작은 PID 와의 짝만 적는다 — 빈 목록이면 어느 파트와도 "
           "절점을 나누지 않는다\",\n"
        << "    \"element_kinds\": \"BEAM/DISCRETE/SEATBELT 는 세지 않는다 — 추적 489장·실사용 "

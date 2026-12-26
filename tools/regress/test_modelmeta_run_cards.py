@@ -12,7 +12,7 @@
   B. 초기 속도 — _GENERATION(VX 는 넷째 칸 · 두 줄 하나) · 맨 카드(둘째 줄) · _NODE · _RIGID_BODY(줄마다) · *PART_INERTIA(다섯 줄, IRCS 1 이면
      여섯 줄에 하나) · 가장 빠른 것 · 0 뿐이면 null
   C. 못 읽은 칸(&변수)은 null + unread · 카드가 없으면 null · 빈 칸은 0 · *END 뒤와 들여쓴 줄은 읽지 않는다
-  D. 국소 좌표계(ICID) · 각속도 표지
+  D. 국소 좌표계(ICID) · 각속도 · 방향이 다른 속도가 섞였나 · IMFLAG
   E. shares_nodes_with — 절점을 나누는 이웃만 · 떨어진 파트는 빈 목록
 
 usage: test_modelmeta_run_cards.py <KooRemapper 바이너리>
@@ -142,6 +142,19 @@ def main():
     print("[D 표지]")
     speed("D 국소 좌표계", gen + f10("1", "1", "0.0", "0.0", "0.0", "-1.0", "0", "5") + "\n" + f10(*["0.0"] * 6) + "\n", [0, 0, -1], local=True)
     run("D 각속도만 있는 카드", deck(gen + f10("1", "1", "12.5", "0.0", "0.0", "0.0") + "\n" + f10(*["0.0"] * 5, "1.0") + "\n"), velocity=None, spin=True)
+
+    node = lambda *rows: "*INITIAL_VELOCITY_NODE\n" + "\n".join(f10(i + 1, *v) for i, v in enumerate(rows)) + "\n"
+    speed("D 같은 방향이면 빠르기가 달라도 섞인 것이 아니다", node(("0.0", "0.0", "-9.0"), ("0.0", "0.3", "-4.0")), [0, 0, -9], mixed=False)
+    speed("D 마주 오는 속도는 섞인 것이다", node(("0.0", "0.0", "-9.0"), ("0.0", "0.0", "4.0")), [0, 0, -9], mixed=True)
+    speed("D 뒤의 것이 더 빨라도 섞인 것이다", node(("0.0", "0.0", "-1.0"), ("5.0", "0.0", "0.0")), [5, 0, 0], mixed=True)
+    speed("D 전역과 국소 좌표계가 섞였다", gen + "".join(f10(i, "1", "0.0", "0.0", "0.0", "-1.0", "0", c) + "\n" + f10(*["0.0"] * 6) + "\n" for i, c in ((1, "0"), (2, "5"))),
+          [0, 0, -1], mixed=True, rows=2)
+    general = lambda v: deck("*CONTROL_IMPLICIT_GENERAL\n" + f10(v, "1.0E-4") + "\n")
+    run("D IMFLAG — 적힌 값 그대로", general("1"), imflag=1, unread=[])
+    run("D IMFLAG 0 은 양해 해석이다(카드가 있어도)", general("0"), imflag=0)
+    run("D IMFLAG 의 음수는 곡선 번호", general("-7"), imflag=-7)
+    run("D IMFLAG 를 못 읽으면 null", general("&imp"), imflag=None, unread=["*CONTROL_IMPLICIT_GENERAL IMFLAG &imp"])
+    run("D 카드가 없으면 null", deck(), imflag=None)
 
     print("[E 절점을 함께 쓰는 파트]")
     near = [p.get("shares_nodes_with") for p in meta(deck(parts=3)).get("parts", [])]

@@ -173,8 +173,24 @@ async def test_an_implicit_deck_has_no_element_size_limit_on_its_steps():
     o = overview(meta(*tiny, run=still, cards=CARDS | {"*CONTROL_IMPLICIT_GENERAL": 1}))
     assert o["time_step"] is None and o["run"]["implicit"] and "small_element" not in codes(o) and brief(o)["dt_s"] is None
     assert o["purpose"] == "1.00 s 동안 암시 해석으로 푸는 덱입니다." and said(o)["end"] == "종료 시간 1.00 s"
+    # 카드가 있어도 IMFLAG 가 0(기본값) · 2 · 6 이면 양해로 푼다. 1 · 4 · 곡선(음수)은 암시, 값을 재지 않은 옛 측정(None)은 카드로만 본다
+    flagged = lambda v, **c: overview(meta(*tiny, run=still | {"imflag": v}, cards=CARDS | {"*CONTROL_IMPLICIT_GENERAL": 1} | c))
+    assert [flagged(v)["run"]["implicit"] for v in (0, 2, 6, 1, 4, 5, -7, None)] == [False] * 3 + [True] * 5
+    o = flagged(0)
+    assert o["time_step"]["cycles"] > 1000 and "암시" not in o["purpose"] and "small_element" in codes(o)
+    assert flagged(1, **{"*CONTROL_IMPLICIT_EIGENVALUE": 1})["purpose"].startswith("고유진동") and "고유진동" not in flagged(6, **{"*CONTROL_IMPLICIT_EIGENVALUE": 1})["purpose"]
     # 예하중만 암시로 푸는 동적 이완(IDRFLG 5)의 본 해석은 양해다
     assert overview(meta(*tiny, cards=CARDS | {"*CONTROL_IMPLICIT_GENERAL": 1, "*CONTROL_DYNAMIC_RELAXATION": 1}))["time_step"]["cycles"] == explicit["time_step"]["cycles"]
+
+
+async def test_velocities_in_different_directions_are_not_called_a_drop():
+    """마주 오는 두 물체의 덱을 「-Z 방향 … 낙하」 라고 하지 않는다 — 가장 빠른 속도와 방향이 다른 속도가 함께 있다고 말한다."""
+    two = (part(1, "a", ALU), part(2, "b", ALU))
+    way = lambda mixed: overview(meta(*two, run=RUN | {"velocity": RUN["velocity"] | {"rows": 2, "mixed": mixed}}))
+    one, both = way(False), way(True)
+    assert "낙하" in one["purpose"] and "낙하" in said(one)["motion"]
+    assert both["purpose"] == "서로 다른 방향의 초기 속도로 2.00 ms 동안 푸는 덱입니다." and state(both)["motion"] == "ok", both["purpose"]
+    assert "가장 빠른 속도가 -Z 방향" in said(both)["motion"] and "방향이 다른 속도도 있습니다" in said(both)["motion"] and "낙하" not in said(both)["motion"]
 
 
 async def test_a_negative_end_time_is_not_an_end_time():

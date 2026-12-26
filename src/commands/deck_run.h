@@ -19,15 +19,18 @@ struct Run {
     double end = 0, tssfac = 0, dt2ms = 0, plot = 0;
     // 종료 단계 · d3plot 의 곡선(LCDT)과 장 수(NPLTC — 있으면 DT 대신 종료 시간 ÷ NPLTC, Vol_I 16-35). 카드가 없거나 못 읽으면 NaN(JSON 은 null)
     double endcyc = std::numeric_limits<double>::quiet_NaN(), lcdt = endcyc, npltc = endcyc;
+    double imflag = endcyc;                // *CONTROL_IMPLICIT_GENERAL 의 IMFLAG(0 · 6 은 양해다 — 카드가 있다고 음해가 아니다, Vol_I 12-319). 카드가 없으면 NaN
     int velocityCards = 0;                 // 0 이 아닌 속도를 적은 줄의 수
     double v[3] = {0, 0, 0};               // 크기가 가장 큰 것
     std::string velocityKeyword;
     bool local = false, spin = false;      // 그 줄이 국소 좌표계(ICID)를 쓰나 · 0 이 아닌 각속도가 하나라도 있나
+    bool mixed = false;                    // 방향이 10° 넘게 다른 속도가 함께 있나(국소 좌표계와 전역이 섞여도) — v 하나로 덱의 움직임을 말할 수 없다
     std::vector<std::string> unread;
 };
 
 inline Run read(const std::vector<std::string>& L) {
     Run r;
+    double way[3] = {0, 0, 0}, wayFrame = 0;      // 처음 나온 속도의 단위 방향과 좌표계
     const int deckFw = deckFieldWidth(L);
     auto number = [&](const std::string& kw, const std::string& line, int w, int i, const char* name, double& out) {
         const std::string t = kw_cardCell(line, w, i);
@@ -44,7 +47,7 @@ inline Run read(const std::vector<std::string>& L) {
         if (c != 'C' && c != 'D' && c != 'I' && c != 'P') continue;
         const std::string kw = deckscan::kwBare(deckscan::keywordToken(L[i]));
         const bool velocity = kw.rfind("*INITIAL_VELOCITY", 0) == 0 || kw == "*PART_INERTIA";
-        if (!velocity && kw != "*CONTROL_TERMINATION" && kw != "*CONTROL_TIMESTEP" && kw != "*DATABASE_BINARY_D3PLOT") continue;
+        if (!velocity && kw != "*CONTROL_TERMINATION" && kw != "*CONTROL_TIMESTEP" && kw != "*DATABASE_BINARY_D3PLOT" && kw != "*CONTROL_IMPLICIT_GENERAL") continue;
         const int w = kw_cardWidth(L[i], deckFw);
         std::vector<const std::string*> cards;
         size_t j = i + 1;
@@ -67,7 +70,9 @@ inline Run read(const std::vector<std::string>& L) {
             r.spin = r.spin || turn > 0;
             const double size = v[0] * v[0] + v[1] * v[1] + v[2] * v[2];
             if (!(size > 0)) return;
-            ++r.velocityCards;
+            const double len = std::sqrt(size);
+            if (r.velocityCards++ == 0) { for (int q = 0; q < 3; ++q) way[q] = v[q] / len; wayFrame = frame; }
+            else if (frame != wayFrame || (v[0] * way[0] + v[1] * way[1] + v[2] * way[2]) / len < 0.985) r.mixed = true;
             if (size <= r.v[0] * r.v[0] + r.v[1] * r.v[1] + r.v[2] * r.v[2]) return;
             for (int q = 0; q < 3; ++q) r.v[q] = v[q];
             r.velocityKeyword = kw;
@@ -79,6 +84,8 @@ inline Run read(const std::vector<std::string>& L) {
         } else if (kw == "*CONTROL_TIMESTEP") {
             const bool a = number(kw, first, w, 1, "TSSFAC", r.tssfac), b = number(kw, first, w, 4, "DT2MS", r.dt2ms);
             r.hasStep = a && b;
+        } else if (kw == "*CONTROL_IMPLICIT_GENERAL") {
+            also(0, "IMFLAG", r.imflag);
         } else if (kw == "*DATABASE_BINARY_D3PLOT") {
             r.hasPlot = number(kw, first, w, 0, "DT", r.plot);
             also(1, "LCDT", r.lcdt);
