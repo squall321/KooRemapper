@@ -28,7 +28,7 @@ export function ReportOverview({ report, onMap }: { report: Report; onMap: (part
   return (
     <div className="space-y-4">
       <Card>
-        <div className={cn('grid gap-6 p-4 sm:p-5', showMap && 'lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)]')}>
+        <section aria-label="리포트 결론" className={cn('grid gap-6 p-4 sm:p-5', showMap && 'lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)]')}>
           <div className="min-w-0 space-y-4">
             <p className="text-[19px] font-semibold leading-snug [text-wrap:pretty]">{h.headline}</p>
             {h.points.length > 0 && (
@@ -46,7 +46,7 @@ export function ReportOverview({ report, onMap }: { report: Report; onMap: (part
             )}
           </div>
           {showMap && <WorstMap report={report} partId={h.parts[0].part_id} metric={h.metric!} onOpen={() => onMap(h.parts[0].part_id)} />}
-        </div>
+        </section>
       </Card>
 
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">

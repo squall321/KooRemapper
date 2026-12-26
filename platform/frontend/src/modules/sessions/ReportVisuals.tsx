@@ -12,6 +12,7 @@ import { identityWay, niceName, wayOf } from './caseIdentity'
 import { levelOf, lonLatGrid, makeField, ratioOf, topN, type Field, type Level, type Sample } from './sphereRisk'
 import { downloadBlob } from '@/shared/lib/download'
 import { cn } from '@/shared/lib/cn'
+import { useWidth } from '@/shared/lib/useWidth'
 
 // 값이 없는 지표는 조회 시 빈 결과로 안내되므로, 리포트에 있으면 자동으로 채워진다.
 const METRICS: { v: string; name: string; unit: (u: ReportUnits) => string }[] = [
@@ -304,6 +305,7 @@ export function WorstMap({ report, partId, metric, onOpen }: { report: Report; p
   const q = useQuery({ queryKey: ['report-facts', report.id, partId, metric], queryFn: () => reportQuery(report.id, { part_id: partId, metric, limit: 3000 }) })
   const fs = q.data?.facts ?? []
   const [lo, hi] = [Math.min(...fs.map((f) => f.value)), Math.max(...fs.map((f) => f.value))]
+  const [box, width] = useWidth(500)
   const color = useCallback((v: number) => heat(hi > lo ? (v - lo) / (hi - lo) : 0.5), [lo, hi])
   const fill = useMemo(() => {
     const samples = (q.data?.facts ?? []).map((f) => ({ key: f.case_key, name: '', ...sphereLonLat(f), value: f.value }))
@@ -314,10 +316,10 @@ export function WorstMap({ report, partId, metric, onOpen }: { report: Report; p
   if (!fs.length) return null
   const worst = fs.reduce((a, f) => (f.value > a.value ? f : a))
   const m = METRICS.find((x) => x.v === metric), unit = m?.unit(reportUnits(report)) ?? ''
-  const plot = spherePlot(fs, (f) => color(f.value), worst, unit, fmtVal, { fill, levelOf: () => null, selectedKey: null, onSelect: onOpen }, 500)
+  const plot = spherePlot(fs, (f) => color(f.value), worst, unit, fmtVal, { fill, levelOf: () => null, selectedKey: null, onSelect: onOpen }, Math.max(280, Math.min(width, 560)))
   const name = niceName(report.parts?.find((p) => p.part_id === partId)?.name) || `파트 ${partId}`
   return (
-    <figure className="min-w-0">
+    <figure ref={box} className="min-w-0">
       <figcaption className="mb-1.5 flex flex-wrap items-baseline justify-between gap-x-3 text-[13px]">
         <span className="font-medium">{name} — 떨어진 방향마다의 {m?.name ?? '값'}</span>
         <button type="button" onClick={onOpen} className="text-primary hover:underline">지도 열기</button>
@@ -341,6 +343,7 @@ export function ReportVisuals({ report, part }: { report: Report; part?: number 
   const [metric, setMetric] = useState('peak_stress')
   const isSphere = report.kind === 'sphere'
   const [view, setView] = useState<'2d' | '3d'>('2d')
+  const [box, width] = useWidth(720)
   const [fillOn, setFillOn] = useState(true)
   const [warnRatio, setWarnRatio] = useState(0.8)
   const [nTop, setNTop] = useState(10)
@@ -408,7 +411,7 @@ export function ReportVisuals({ report, part }: { report: Report; part?: number 
 
   const plot: Plot | null = !fs.length ? null
     : isSphere ? spherePlot(fs, (f) => colorOfShown(shownOf(f.value)), worst, unit, fmtVal,
-                            { fill: fillHref, levelOf: levelOfFact, selectedKey: selected, onSelect: setSelected })
+                            { fill: fillHref, levelOf: levelOfFact, selectedKey: selected, onSelect: setSelected }, Math.max(300, Math.min(width, 720)))
     : devicePlot(fs, norm, worst, unit, fmtVal, geom.data, Number(partId))
 
   const topTable = isSphere && top.length > 0 && (
@@ -501,7 +504,7 @@ export function ReportVisuals({ report, part }: { report: Report; part?: number 
         : facts.isError ? <QueryError error={facts.error} onRetry={() => facts.refetch()} what="값을 불러오지 못했습니다" />
         : !plot ? <p className="text-muted">이 파트에는 {m.name} 값이 없습니다.</p> : (
         <div className={cn('grid items-start gap-5', isSphere && 'xl:grid-cols-[minmax(0,2.2fr)_minmax(260px,1fr)]')}>
-          <div className="min-w-0 space-y-1">
+          <div ref={box} className="min-w-0 space-y-1">
             {isSphere && view === '3d' ? (
               <Suspense fallback={<Spinner />}>
                 <SphereGlobe3D points={globePoints} field={field} fieldToShown={shownOf} colorOf={colorOfShown}

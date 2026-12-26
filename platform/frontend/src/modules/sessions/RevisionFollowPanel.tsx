@@ -273,7 +273,7 @@ function DeriveForm({ session }: { session: SessionSummary }) {
     onSuccess: (r) => {
       setErr(null)
       qc.invalidateQueries({ queryKey: ['lineage', session.id] })
-      nav(`/sessions/${r.session_id}`)
+      nav(`/sessions/${r.session_id}?tab=revision`)
     },
     onError: (e) => setErr(deriveError(e)),
   })

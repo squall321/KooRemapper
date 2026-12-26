@@ -6,7 +6,7 @@ export interface Fact { name: string; value: ReactNode; sub?: string | null; tit
 
 export function FactList({ rows, className }: { rows: Fact[]; className?: string }) {
   return (
-    <dl className={cn('grid grid-cols-2 gap-x-8 gap-y-3 sm:flex sm:flex-wrap', className)}>
+    <dl className={cn('grid grid-flow-row-dense grid-cols-2 gap-x-8 gap-y-3 sm:flex sm:flex-wrap', className)}>
       {rows.map((r) => (
         <div key={r.name} className={cn('min-w-0', r.wide && 'col-span-2 sm:col-span-1')}>
           <dt className="text-xs text-muted">{r.name}</dt>

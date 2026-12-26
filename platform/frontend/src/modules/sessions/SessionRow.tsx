@@ -25,7 +25,9 @@ export function SessionRow({ s }: { s: SessionSummary }) {
   const b = s.brief, a = s.activity, from = lineage(s)
   const bad = !!b?.errors
   return (
-    <Link to={`/sessions/${s.id}`} className="grid grid-cols-[84px_minmax(0,1fr)] items-center gap-x-4 gap-y-1 px-3 py-3 hover:bg-soft sm:grid-cols-[108px_minmax(0,1fr)_auto] sm:px-4">
+    // 폭은 화면이 아니라 이 줄이 놓인 자리로 잰다 — 대시보드의 좁은 칸에서는 오른쪽 칸을 아래로 내린다
+    <Link to={`/sessions/${s.id}`} className="block hover:bg-soft [container-type:inline-size]">
+    <span className="grid grid-cols-[84px_minmax(0,1fr)] items-center gap-x-4 gap-y-1 px-3 py-3 sm:grid-cols-[108px_minmax(0,1fr)] sm:px-4 [@container_(min-width:640px)]:grid-cols-[108px_minmax(0,1fr)_auto]">
       <DeckThumb sessionId={s.id} fileId={b?.file_id ?? s.main_deck?.file_id} className="h-14 w-[84px] sm:h-[72px] sm:w-[108px]" />
       <span className="min-w-0">
         <span className="flex items-center gap-2">
@@ -42,15 +44,16 @@ export function SessionRow({ s }: { s: SessionSummary }) {
             </span>
           : s.description && <span className="mt-0.5 block truncate text-[13px] text-muted">{s.description}</span>}
       </span>
-      <span className="col-start-2 flex flex-wrap items-center gap-x-3 text-xs text-muted sm:col-start-3 sm:flex-col sm:items-end sm:gap-1 sm:text-right">
+      <span className="col-start-2 flex min-w-0 flex-wrap items-center gap-x-3 text-xs text-muted [@container_(min-width:640px)]:col-start-3 [@container_(min-width:640px)]:flex-col [@container_(min-width:640px)]:items-end [@container_(min-width:640px)]:gap-1">
         {a && (a.running > 0
           ? <span className="inline-flex items-center gap-1.5 font-medium text-primary"><Spinner className="h-3 w-3" /> 작업 {fmtCount(a.running)}개 도는 중</span>
           : (a.jobs > 0 || a.reports > 0) && <span>{[a.jobs > 0 && `작업 ${fmtCount(a.jobs)}`, a.reports > 0 && `리포트 ${fmtCount(a.reports)}`].filter(Boolean).join(' · ')}</span>)}
-        {from && <span className="flex max-w-[16rem] items-center gap-1" title={from}><GitFork size={12} className="shrink-0" aria-hidden /><span className="truncate">{from}</span></span>}
+        {from && <span className="flex min-w-0 max-w-[min(16rem,100%)] items-center gap-1" title={from}><GitFork size={12} className="shrink-0" aria-hidden /><span className="truncate">{from}</span></span>}
         {s.mine === false && s.owner && <span className="max-w-[12rem] truncate">{s.owner.display_name || s.owner.email}</span>}
         {s.task_key && <span className="max-w-[12rem] truncate" title="허브 과제 · 개발 단계">{s.task_key}{s.dev_rev ? ` · ${s.dev_rev}` : ''}</span>}
         <span title={fmtDate(s.updated_at)}>{fmtAgo(s.updated_at)}</span>
       </span>
+    </span>
     </Link>
   )
 }

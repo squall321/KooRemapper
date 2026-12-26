@@ -73,7 +73,7 @@ export function ImportPicker({ fromSessionId, fileIds, label }: { fromSessionId:
           {run.isPending ? <Spinner /> : <CopyPlus size={13} aria-hidden />} {label}
         </Button>
       </div>
-      {done && <div className="text-success">{done.n}개를 <Link to={`/sessions/${done.id}`} className="underline">{done.name}</Link> 로 가져왔습니다.</div>}
+      {done && <div role="status" className="text-success">{done.n}개를 <Link to={`/sessions/${done.id}`} className="underline">{done.name}</Link> 로 가져왔습니다.</div>}
       {err && <div role="alert" className="text-danger whitespace-pre-wrap">{err}</div>}
     </div>
   )
