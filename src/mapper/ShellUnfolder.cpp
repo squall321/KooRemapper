@@ -27,6 +27,49 @@ bool ShellUnfolder::unfold(const ShellMesh& bentShell) {
         startElemId = bentShell.getElements().begin()->first;
     }
 
+    if (!spread(bentShell, startElemId)) return false;
+
+    // 펼 수 없는 면(두 방향으로 굽은 자리가 있는 셸 — 모퉁이를 둥글린 상자의 윗면)은 테두리에서 시작하면 첫 모퉁이의 찌그러짐이 판 전체로 번진다. 가장 안쪽 요소에서 다시 펴
+    //   뚜렷이(평균 10%) 덜 찌그러지면 그것을 쓴다(2026-12-26 — 20 x 12 상자의 윗면이 24.8 x 12.1 로 펴져 상세 메시를 23% 늘렸다 · 20.7 x 12.7). 펼 수 있는 면은 그대로다
+    if (maxDistortion_ <= 0.01) return true;
+    ShellUnfolder inner;
+    if (!inner.spread(bentShell, innermostElement(bentShell, boundary)) || inner.unfoldedCount_ < unfoldedCount_ || inner.avgDistortion_ > 0.9 * avgDistortion_) return true;
+    // 놓인 방향과 자리는 먼저 편 것에 맞춘다(90° 단위)
+    Vector2D c0, c1;
+    for (const auto& [id, p] : inner.flatPositions_) { c0 = c0 + p; c1 = c1 + flatPositions_[id]; }
+    c0 = c0 * (1.0 / inner.flatPositions_.size());
+    c1 = c1 * (1.0 / inner.flatPositions_.size());
+    double along = 0.0, across = 0.0;
+    for (const auto& [id, p] : inner.flatPositions_) {
+        const Vector2D a = p - c0, b = flatPositions_[id] - c1;
+        along += a.x * b.x + a.y * b.y;
+        across += a.x * b.y - a.y * b.x;
+    }
+    const int quarters = static_cast<int>(std::lround(std::atan2(across, along) / std::acos(0.0)));
+    const double c = quarters % 2 ? 0.0 : quarters ? -1.0 : 1.0, s = quarters % 2 ? quarters : 0.0;
+    for (auto& [id, p] : inner.flatPositions_) p = Vector2D(c * (p.x - c0.x) - s * (p.y - c0.y) + c1.x, s * (p.x - c0.x) + c * (p.y - c0.y) + c1.y);
+    *this = std::move(inner);
+    return true;
+}
+
+// 테두리에서 가장 먼(모서리를 건너는 걸음 수로) 요소 — 테두리가 없으면 첫 요소
+int ShellUnfolder::innermostElement(const ShellMesh& mesh, const std::vector<int>& boundary) const {
+    std::set<int> seen(boundary.begin(), boundary.end());
+    std::queue<int> queue;
+    for (int id : boundary) queue.push(id);
+    int last = boundary.empty() ? mesh.getElements().begin()->first : boundary[0];
+    for (; !queue.empty(); queue.pop()) {
+        last = queue.front();
+        for (int e = 0; e < ShellElement::NUM_EDGES; ++e) {
+            const int next = mesh.getNeighborAcrossEdge(last, e);
+            if (next >= 0 && seen.insert(next).second) queue.push(next);
+        }
+    }
+    return last;
+}
+
+// startElemId 를 평면에 놓고 모서리를 건너며 펴 나간다
+bool ShellUnfolder::spread(const ShellMesh& bentShell, int startElemId) {
     const auto* startElem = bentShell.getElement(startElemId);
     if (!startElem) return false;
 

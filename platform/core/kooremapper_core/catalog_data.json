@@ -9988,7 +9988,7 @@
           "type": "file",
           "required": false,
           "default": null,
-          "desc": "(replace) Path to bent (deformed) 3D HEX8 reference mesh. Auto-extracts top free faces to shell and maps detail flat; z = 0 of the detail lies on that top face (use map to fill the reference solid itself). Alternative to shell_bent. The top faces must form one sheet connected by edges, else exit 1; a reference with tet or wedge elements goes through extract-surface and shell_bent instead. End walls are left out: an arc with one end lying flat works up to 90 degrees, an arc whose middle faces Z up to 180. Fixed 2026-12-26: before, the whole detail was squeezed onto one shell element (exit 0), so make such decks again. A length difference over 0.05% is told in a [WARN] and goes into the prestress."
+          "desc": "(replace) Path to bent (deformed) 3D HEX8 reference mesh. Auto-extracts top free faces to shell and maps detail flat; z = 0 of the detail lies on that top face (use map to fill the reference solid itself). Alternative to shell_bent. The top faces must form one sheet connected by edges, else exit 1; a reference with tet or wedge elements goes through extract-surface and shell_bent instead. End walls are left out: an arc with one end lying flat works up to 90 degrees, an arc whose middle faces Z up to 180. A box with rounded or chamfered edges cannot be unrolled at its corners: the nodes there stay in place and a [WARN] gives their number. Fixed 2026-12-26: before, the whole detail was squeezed onto one shell element (exit 0), so make such decks again. A length difference over 0.05% is told in a [WARN] and goes into the prestress."
         },
         {
           "path": "operations[].prestress",

@@ -28,10 +28,13 @@
   F-17 ★휜 판의 끝 벽 — 한쪽 끝을 눕힌 50 ~ 75 도 호, 가운데를 맞춘 100 ~ 150 도 호의 윗면 · 아랫면에 끝 벽이 들지 않는다(전엔 45 도 넘게 기운 끝의 벽이 들었다)
   F-18 그릇의 테는 윗면이다 — 위를 똑바로 보는 테는 빼지 않고, 그 장수를 말한다
   F-19 ★둥글림보다 낮은 옆벽 — 위아래를 둥글린 상자의 벽이 둥글림 반지름의 0.15 ~ 0.88 배여도 들지 않는다(전엔 반보다 낮으면 둥글린 자리로 보아 말없이 윗면에 두었다)
+  F-20 ★모서리를 둥글리거나 모따기한 상자를 simple_bent 로 — 상세를 늘린 양이 손으로 잰 펴진 길이(가운데 줄의 꺾은선)와 1.5%p 안에서 같고, 옮기지 못한 절점은 네 모퉁이의
+       기둥뿐이다. 전엔 펴기를 모퉁이에서 시작해 23 ~ 27% 를 늘리고 절점의 셋째 몫을 평판 자리에 남겼다
 
 usage: test_surface_sides.py <KooRemapper 바이너리>
 """
 import os
+import re
 import sys
 
 sys.dont_write_bytecode = True
@@ -249,6 +252,21 @@ def main():
     c.check("F-18 그릇의 테(둘레 32 칸 · 두 층)는 윗면에 들고 그 수를 말한다", all(g[:2] == (0, 0) and all(g[2:5]) for g in got), got)
     cells("F-19 ★낮은 옆벽 — 벽 0.4 · 0.8 · 1.4 에 둥글림 1.3 · 1.1 · 0.8 (위아래), 벌어진 각 2 · 5 도 · 벽 0.4 에 둥글림 2.6 (위), 2 도", [block(d, r, b) + (tet, 0.0, False) for d, r, b in
           ((2, 1.3, 1.3), (5, 1.3, 1.3), (2, 1.1, 1.1), (5, 1.1, 1.1), (2, 0.8, 0.8), (5, 0.8, 0.8), (2, 2.6, 0.0)) for tet in both])
+
+    c.put("det.k", solid((12, 6, 2), lambda i, j, k: (20.0 * i / 12, 2.0 * j, k / 2))[0])
+    bad = []
+    for kw in (dict(draft=2, top=0.8), dict(draft=0, top=0.8), dict(draft=2, top=0.3), dict(draft=2, top=0.8, cut=True)):
+        n, at = block(**kw)
+        row = lambda ps: sum(math.dist(p, q) for p, q in zip(ps, ps[1:]))
+        want = (row([at(i, n[1] // 2, 4) for i in range(n[0] + 1)]) / 20 - 1, row([at(n[0] // 2, j, 4) for j in range(n[1] + 1)]) / 12 - 1)
+        c.put("ref.k", solid(n, at)[0])
+        c.put("m.k", solid(n, at)[0])
+        rc, log, d = c.op("m.k", step("replace", 1, detail_flat="det.k", simple_bent="ref.k", prestress="false"))
+        said = re.search(r"정합이 디테일을 늘렸습니다: ([+-][\d.]+)% / ([+-][\d.]+)%", log)
+        left = re.search(r"절점 273 개 가운데 (\d+) 개가 펼친 셸 밖", log)
+        if rc or not said or any(abs(float(s) - 100 * w) > 1.5 for s, w in zip(said.groups(), want)) or not left or int(left[1]) > 12:
+            bad.append((kw, rc, [round(100 * w, 2) for w in want], said and said.groups(), left and left[1]))
+    c.check("F-20 ★둥글린 상자 셋 · 모따기한 상자의 simple_bent — 늘린 양이 펴진 길이와 같고 옮기지 못한 절점은 모퉁이뿐", not bad, bad)
 
     g, bad = Grid(), []                                                       # 휜 셸 여덟 장 — 예전엔 반올림 오차로 몇 장을 윗면이라 했다
     arc = lambda i, y: g.node((10 * math.sin(0.1 * i), y, 10 * math.cos(0.1 * i)))

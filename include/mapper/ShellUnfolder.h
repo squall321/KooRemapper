@@ -53,6 +53,9 @@ private:
     double maxDistortion_ = 0.0;
     double avgDistortion_ = 0.0;
 
+    bool spread(const ShellMesh& bentShell, int startElemId);
+    int innermostElement(const ShellMesh& mesh, const std::vector<int>& boundary) const;
+
     // Place the first element on the XY plane
     void placeStartElement(const ShellMesh& mesh, const ShellElement& elem);
 
