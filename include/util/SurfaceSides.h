@@ -158,5 +158,11 @@ inline std::string countText(const std::vector<FreeFace>& faces) {
            std::to_string(faces.size() - up - down);
 }
 
+// 위 · 아래 면이 하나도 없을 때 덧붙일 까닭 — 대상이 셸뿐이다(솔리드가 있으면 빈 글). way 는 그 자리의 다른 길
+inline std::string shellOnlyText(const std::vector<FreeFace>& faces, const std::string& way = "") {
+    if (faces.empty() || std::any_of(faces.begin(), faces.end(), [](const FreeFace& f) { return f.type != ElementType::QUAD4; })) return std::string();
+    return " — 솔리드가 없다(셸 " + std::to_string(faces.size()) + " 장). 윗면 · 아랫면은 솔리드의 자유면에서 고른다" + (way.empty() ? "" : ". " + way);
+}
+
 }  // namespace surfacesides
 }  // namespace KooRemapper

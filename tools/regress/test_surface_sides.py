@@ -12,6 +12,7 @@
   F-2 ★같은 판의 사면체 메시 — 윗면 열여섯 · 아랫면 열여섯
   F-3 ★능선이 있는 판 — 45 도보다 가파른 윗면도 빠지지 않는다. 기울여도 같다
   F-4 ★50 도로 기운 판 — 가르지 못하므로 위를 보는 면을 모두 넣고 [WARN]
+  F-8 ★셸뿐인 파트 · F-9 ★셸 덱을 준 simple_bent — 위아래가 없으므로 rc 1 이고 까닭을 말한다(반올림 오차로 고르지 않는다)
   F-5 ★mid_surface — 0.001 도 기울어도 여덟 장이고 판의 가운데에 있다
   F-6 ★replace 의 simple_bent — 0.001 도 기운 기준과 그대로의 기준이 같은 메시를 낸다
   F-7 ★위로 솟은 자리의 비탈(60 도)은 윗면에 들고 판의 옆면은 들지 않는다
@@ -98,6 +99,19 @@ def main():
     c.put("m.k", plate(0, 0.001, up=bump, n=(5, 5))[0])
     rc, rc2, a, s, log, log2 = pull("top")
     c.check("F-7 ★솟은 자리의 비탈은 윗면 — 스물다섯 장 모두 · 옆면은 들지 않는다", rc == rc2 == 0 and len(a) == 25 and a == s, (rc, rc2, a and len(a), log[-300:]))
+    g, bad = Grid(), []                                                       # 휜 셸 여덟 장 — 예전엔 반올림 오차로 몇 장을 윗면이라 했다
+    arc = lambda i, y: g.node((10 * math.sin(0.1 * i), y, 10 * math.cos(0.1 * i)))
+    els = [r for i in range(8) for r in rows(i + 1, 1, [arc(i, 0), arc(i + 1, 0), arc(i + 1, 1), arc(i, 1)])]
+    c.put("m.k", deck(["*PART", "p", ("c", 1, 1, 1), "*SECTION_SHELL", ("c", 1, 2, "1.0", 3), ("c",) + ("0.4",) * 4] + STEEL + ["*ELEMENT_SHELL"] + els, g))
+    for face in ("top", "bottom", "mid"):
+        rc, rc2, a, s, log, log2 = pull(face)
+        if (rc, rc2, a, s) != (1, 1, None, None) or "솔리드가 없다(셸 8 장)" not in log or "솔리드가 없다(셸 8 장)" not in log2:
+            bad.append((face, rc, rc2, log[-300:], log2[-300:]))
+    c.put("ref.k", open(c.path("m.k"), encoding="utf-8").read())
+    c.check("F-8 ★셸뿐인 파트의 top · bottom · mid_surface — rc 1 · 산출 없음 · 까닭. all 은 여덟 장 그대로", not bad and [len(x) for x in pull("all")[2:4]] == [8, 8], bad[:2])
+    c.put("m.k", plate()[0])
+    rc, log, d = c.op("m.k", step("replace", 1, detail_flat="det.k", simple_bent="ref.k"))
+    c.check("F-9 ★simple_bent 에 셸 덱 — rc 1 · 까닭 · shell_bent 로 주라고 말한다", rc == 1 and d is None and "솔리드가 없다" in log and "shell_bent" in log, (rc, log[-300:]))
     return c.done()
 
 

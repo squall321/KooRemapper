@@ -320,7 +320,7 @@ int runExtractSurface(const std::string& solidFile,
             console.error("--mid-surface requires both top and bottom free faces "
                           "(found top=" + std::to_string(topFaces.size()) +
                           ", bottom=" + std::to_string(bottomFaces.size()) +
-                          "). Is the part actually a layered solid?");
+                          ")" + surfacesides::shellOnlyText(freeFaces) + ". Is the part actually a layered solid?");
             return 1;
         }
 
@@ -452,7 +452,8 @@ int runExtractSurface(const std::string& solidFile,
 
     if (outFaces.empty()) {
         console.error("No free faces matched filter '" + opts.face +
-                      "' (scanned " + std::to_string(elemsScanned) + " elements)");
+                      "' (scanned " + std::to_string(elemsScanned) + " elements)" +
+                      surfacesides::shellOnlyText(freeFaces, "셸을 그대로 옮기려면 --face all 로 두십시오"));
         return 1;
     }
 

@@ -2145,7 +2145,7 @@ bool ModelAssembler::applyReplaceImpl(const ReplaceOperation& op, double E, doub
             for (int n : nids) if (n > 0) usedNodes.insert(n);
         }
         if (bentShell.getElementCount() == 0) {
-            errorMessage_ = "simple_bent: no top free faces found in " + simpleBentPath;
+            errorMessage_ = "simple_bent: no top free faces found in " + simpleBentPath + surfacesides::shellOnlyText(freeFaces, "셸 덱은 shell_bent 로 주십시오");
             return false;
         }
         // Copy used nodes from the source 3D mesh into the shell.
@@ -14429,7 +14429,7 @@ bool ModelAssembler::applyExtractSurface(const ExtractSurfaceOperation& op) {
         if (topFaces.empty() || bottomFaces.empty()) {
             errorMessage_ = "extract_surface mid_surface: need both top and bottom "
                 "free faces (top=" + std::to_string(topFaces.size()) +
-                ", bottom=" + std::to_string(bottomFaces.size()) + ")";
+                ", bottom=" + std::to_string(bottomFaces.size()) + ")" + surfacesides::shellOnlyText(freeFaces);
             return false;
         }
 
@@ -14531,7 +14531,8 @@ bool ModelAssembler::applyExtractSurface(const ExtractSurfaceOperation& op) {
     else                          chosen = &allFreeFaces;
 
     if (chosen->empty()) {
-        errorMessage_ = "extract_surface: no free faces matched filter '" + op.face + "'";
+        errorMessage_ = "extract_surface: no free faces matched filter '" + op.face + "'" +
+                        surfacesides::shellOnlyText(freeFaces, "셸을 그대로 옮기려면 face 를 all 로 두십시오");
         return false;
     }
 
