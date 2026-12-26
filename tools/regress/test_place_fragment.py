@@ -1203,6 +1203,11 @@ def part_p():
     check("kg-m-s → t-mm-s — Pa → MPa · Pa²·s → MPa²·s · J → mJ · m → mm · 초는 그대로", rc == 0 and near(row(o, 1)[1], 50) and near(row(o, 1)[6], 1.0) and row(o, 1)[7] == 0.002 and near(row(o, 3)[3], 500) and near(row(o, 3)[4], 3), (o and [row(o, k) for k in range(4)], log))
     refused("넷째 카드에 EXCL 과 같은 값 — 쓰지 않는다는 뜻인지 매뉴얼이 말하지 않아 단위를 바꾸지 않는다", {"phone.k": deck(), "part.k": frag([c10(1, "1234."), c10(0), c10(0), c10(0, 0, 0, "1234.")], mat=el)}, "*MAT_ADD_EROSION", **kg)
 
+    for name, two in (("SIGP1", c10(0, 1.234)), ("SIGVM", c10(0, 0, "1.2340")), ("SIGTH", c10(0, 0, 0, 0, 0, "1234.e-3")), ("FAILTM", c10(0, 0, 0, 0, 0, 0, 0, "1234000."))):
+        refused("★단위를 바꾼 %s 가 EXCL(1234) 과 같아진다 — 그 기준이 꺼지므로 멈춘다" % name, {"phone.k": deck(), "part.k": frag([c10(1, "1234."), two], mat=el)}, ["*MAT_ADD_EROSION", "EXCL", "2-81"], **kg)
+    rc, log, o, rep, d = run({"phone.k": deck(), "part.k": frag([c10(1, "1234."), c10(0, 1.2341)], mat=el)}, **kg)
+    check("다르면 그대로 바꾼다", rc == 0 and near(row(o, 1)[1], 1234.1), (o and row(o, 1), log))
+
     # 곡선 — SIGP1 · SIGVM · MXEPS 의 음수는 곡선 번호다
     lc = ["*DEFINE_CURVE", c10(7), "%20s%20s" % (0.0, 50.0), "%20s%20s" % (1.0, 60.0)]
     busy = deck(["*DEFINE_CURVE", c10(7), "%20s%20s" % (0.0, 1.0), "%20s%20s" % (1.0, 1.0)])
