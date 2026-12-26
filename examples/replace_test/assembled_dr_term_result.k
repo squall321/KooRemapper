@@ -31,5 +31,5 @@ $#  endtim    endcyc     dtmin    endeng    endmas     nosol
 assembled_dr_term_result.dynain
 *CONTROL_DYNAMIC_RELAXATION
 $#  nrcyck    drtol   drfctr   drterm   tssfdr   irelal    edttl    idrflg
-       250 0.001000       0.0       0.0       0.0         0       0.0         0
+       250 0.001000       0.0       0.0       0.0         0       0.0         1
 *END

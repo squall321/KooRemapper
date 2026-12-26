@@ -43,8 +43,6 @@ REPO_CASES = [
      "평범한 온전한 덱"),
     ("examples/assemble_display/mat_all.k", False,
      "자재만 있는 덱 — `Mesh has no nodes` 는 결함이 아니다"),
-    ("examples/arc30/arc30_mapped.k", False,
-     "음수 자코비안이 있다 — 품질 경고이고 키워드 단계에서 죽지 않는다"),
     ("examples/wrap/cylinder_2layer.k", False,
      "한 키워드 아래 섹션 1·2 가 정의돼 있다(P1-6 이 오탐을 냈던 덱)"),
 ]
@@ -71,6 +69,7 @@ cube
 *END
 """
 ELEM = "       1       7       1       2       3       4       5       6       7       8"
+FLIP = "       1       7       5       6       7       8       1       2       3       4"   # 위 · 아래 면을 바꾼 요소 — 부피가 음수다
 ID_HEAD = "*CONTACT_TIED_SURFACE_TO_SURFACE_OFFSET_ID\n        11Contact_1\n"
 C1 = "         1         2         3         3         0         0         0         0\n"
 C2 = "       0.2       0.1       0.0       0.0       0.0         0       0.0  1.00E+20\n"
@@ -114,6 +113,7 @@ def main():
         ("필수 Card 3 가 사라졌다", CLEAN.replace("*END", ID_HEAD + C1 + C2 + "*END", 1), True),
         ("없는 노드를 가리키는 요소", CLEAN.replace(ELEM, ELEM.replace("       8", "      99", 1)), True),
         ("온전한 덱", CLEAN, False),
+        ("음수 자코비안 요소(품질 경고 — 키워드 단계에서 죽지 않는다)", CLEAN.replace(ELEM, FLIP), False),
     ]
 
     print("[A `info` 의 rc 는 0 그대로다 — 이것이 계약이다]")
@@ -121,6 +121,8 @@ def main():
         p = deck("a%d.k" % i, text)
         rc, out = run(binary, p, False, d)
         check("A " + name, rc == 0, "rc=%d / %s" % (rc, out[-200:]))
+        if FLIP in text:
+            check("   A 본보기의 요소는 음수 자코비안이다", "Negative Jacobian elements: 1" in out, out[-400:])
 
     print("[B `--strict` 는 키워드 단계에서 죽을 것만 막는다 — 심은 결함]")
     for i, (name, text, should_block) in enumerate(planted):

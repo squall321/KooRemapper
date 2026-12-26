@@ -45,6 +45,10 @@ CORE = os.path.join(REPO, "platform", "core")
 _spec = importlib.util.spec_from_file_location("nlm", os.path.join(HERE, "test_newline_matrix.py"))
 _nlm = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_nlm)
+_spec = importlib.util.spec_from_file_location("exo", os.path.join(HERE, "test_example_outputs.py"))
+_exo = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(_exo)
+EXAMPLE_OUTS = {os.path.normpath(os.path.join(REPO, where, o)) for where, _args, outs in _exo.RUNS for o in outs}
 
 # ── 변환기 — 8칸 정수 칸을 10칸으로 ──────────────────────────────────────────
 # 리더(`KFileReader`)와 같은 차례로 읽는다. 공백 토큰이 숫자 개수에 맞고 붙은 숫자가 없으면 토큰으로,
@@ -336,12 +340,25 @@ def eff_width(rel, d, imap, seen=()):
     return deck_width(open(os.path.join(d, rel), encoding="utf-8", errors="replace").read().splitlines())
 
 
+def _reads(v):
+    """인자에 적힌 파일 이름 가운데 산출(output…)이 아닌 것."""
+    if isinstance(v, dict):
+        return {x for k, w in v.items() if not k.startswith("output") for x in _reads(w)}
+    if isinstance(v, list):
+        return {x for w in v for x in _reads(w)}
+    return {os.path.basename(v)} if isinstance(v, str) else set()
+
+
 def run_variant(binary, o, folder, args, env, build_command, convert):
     d = tempfile.mkdtemp(prefix="i10w_")
     try:
         why = _nlm.stage(o["name"], folder, d)
         if why:
             return None, "stage: " + why
+        # 예제 폴더에 든 산출은 입력이 아니다 — 남겨 두면 op 이 쓴 줄이 모두 「입력에 그대로 있던 줄」 이 되어 한 줄도 보지 않는다(2026-12-26)
+        for fn in os.listdir(d):
+            if os.path.normpath(os.path.join(folder, fn)) in EXAMPLE_OUTS and fn not in _reads(args):
+                os.remove(os.path.join(d, fn))
         # ⚠ 사전 단계가 입력 덱을 **만드는** op 이 있다(cclip — `generate box`). 변환은 그 **뒤에**.
         if o["name"] in _nlm.PREP:
             argv, _w = _nlm.PREP[o["name"]]
