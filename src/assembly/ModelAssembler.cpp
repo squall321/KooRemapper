@@ -6230,6 +6230,9 @@ void ModelAssembler::reportPidRefFindings(const std::string& opName,
 }
 
 
+static bool ma_cohesiveMaterial(std::string kw);
+static std::string ma_specialFamily(int ef, bool shell);
+
 bool ModelAssembler::applyRestack(const RestackOperation& op, double E, double nu) {
     // 대상이 인클루드 안에만 있으면 멈춘다 — 주 덱만 고쳐 아무것도 안 바뀐 덱을 내지 않는다(`targetsReachable` · 2026-10-17)
     if (!targetsReachable({op.targetPid}, "restack")) return false;
@@ -6402,6 +6405,19 @@ bool ModelAssembler::applyRestack(const RestackOperation& op, double E, double n
         }
     }
 
+    // 층 재질 카드의 재질 키워드 — 첫 1열 `*MAT_` 줄(`*MAT_ADD_` 빼고). added — `*MAT_ADD_COHESIVE` 가 같이 있나
+    auto layerMaterial = [&](size_t li, bool* added = nullptr) {
+        std::string matKw;
+        std::istringstream cs(layerCards[li]);
+        for (std::string cl; std::getline(cs, cl);) {
+            if (!deckscan::isKeywordLine(cl)) continue;
+            const std::string u = deckscan::kwBare(deckscan::keywordToken(cl));
+            if (added && u.rfind("*MAT_ADD_COHESIVE", 0) == 0) *added = true;
+            if (matKw.empty() && u.rfind("*MAT_", 0) == 0 && u.rfind("*MAT_ADD_", 0) != 0) matKw = u;
+        }
+        return matKw;
+    };
+
     // 0d. ★czm · czm_auto 가 쓰는 값을 지킨다(2026-12-05 · 사용자 결정 J7 (가) — 단독 restack · assemble restack 이 함께 지나는 자리).
     //     예전엔 「필요」(카탈로그 · 안내서)를 아무도 검사하지 않아 없으면 접촉 카드에 FS · FD 0(실패 식의 분모 · Vol_I *CONTACT
     //     「If OPTION1 is TIED_SURFACE_TO_SURFACE_FAILURE」) · VC 0(czm_auto 를 고른 뜻이 사라진다)을 rc 0 으로 썼다. 값은 셸 층마다
@@ -6420,16 +6436,8 @@ bool ModelAssembler::applyRestack(const RestackOperation& op, double E, double n
             if (!((L.czmShear >= 0.0 ? L.czmShear : op.czmShear) > 0.0)) add(at + " 의 czm_shear 가 없거나 0 이하다(층 값이 없으면 op 값)");
             if (!autoVc) continue;
             // ★J8(2026-12-09 · 사용자 결정 (다) · THERMAL 은 J9) — 점탄성 키워드 카드면 Prony 항이 있어야 하고(없으면 rc 1), 점탄성이 아닌 재질의 셸 층은 VC 0
-            //   (G'' = 0 — 셈 그대로)으로 쓰되 층마다 안내 한 줄. 카드의 재질 키워드는 첫 1열 `*MAT_` 줄(`*MAT_ADD_` 빼고)
-            std::string matKw;
-            {
-                std::istringstream cs(layerCards[li]);
-                for (std::string cl; std::getline(cs, cl);) {
-                    if (!deckscan::isKeywordLine(cl)) continue;
-                    std::string u = deckscan::kwBare(deckscan::keywordToken(cl));
-                    if (u.rfind("*MAT_", 0) == 0 && u.rfind("*MAT_ADD_", 0) != 0) { matKw = u; break; }
-                }
-            }
+            //   (G'' = 0 — 셈 그대로)으로 쓰되 층마다 안내 한 줄
+            const std::string matKw = layerMaterial(li);
             if (pronyKeywordKind(matKw) != 0) {
                 if (parsePronyShear(layerCards[li]).empty())
                     add(at + " 의 점탄성 카드(" + matKw + ")에서 Prony 항(G_i > 0 · β_i > 0)을 하나도 못 읽었다");
@@ -6442,6 +6450,74 @@ bool ModelAssembler::applyRestack(const RestackOperation& op, double E, double n
                             " — 출력 파일을 쓰지 않았습니다 / values required by interface_contact are missing";
             return false;
         }
+    }
+
+    // 0e. ★새 솔리드 층이 물려받을 요소식(2026-12-26) — ELFORM 칸만 베껴서는 서지 않는 것은 rc 1 이다. 예전엔 딸린 카드가 따라야 하는 요소식(101 ~ 105 ·
+    //     *SECTION_SOLID_EFG · _SPG · _PERI …)을 맨 *SECTION_SOLID 에 그 수만 적었고, 응집 요소식을 보통 재질의 층에도 주었다(rc 0 · 말 없음).
+    //     Card 1 의 나머지 칸(AET · COHOFF · GASKETT)은 값이 있으면 같이 물려준다(예전엔 버렸다)
+    int inheritSolidElform = 0;       // 음수 요소식(-1 · -2 · -18 …)도 그대로(2026-12-26) — 앞 단계(elform · matswap)가 바꾼 섹션이면 그 값(2026-12-23)
+    std::string inheritSolidTail;
+    {
+        std::vector<size_t> solidLayers;
+        for (size_t li = 0; li < op.layers.size(); ++li)
+            if ((op.layers[li].elementType.empty() ? op.elementType : op.layers[li].elementType) == "solid") solidLayers.push_back(li);
+        const int ef = inheritSolidElform = solidLayers.empty() ? 0 : partElformNow(op.targetPid, false);
+        std::string kw;                    // 그 섹션의 키워드(`_TITLE` 뺌)
+        std::vector<std::string> card;     // Card 1 의 칸
+        const auto part = baseMesh_.parts.find(op.targetPid);
+        const int sec = part != baseMesh_.parts.end() ? part->second.sectionId : rsIntField(rsFindPartCard(rawLines_, op.targetPid), 1);
+        auto look = [&](const std::vector<std::string>& L) {
+            if (!card.empty()) return;
+            for (const auto& blk : cur_sectionBlocks(L))
+                for (const auto& st : blk.sets) {
+                    if (st.id != sec || !card.empty()) continue;
+                    kw = blk.t ? blk.kw.substr(0, blk.kw.size() - 6) : blk.kw;
+                    card = deckscan::cardFields(L[blk.rows[st.a + blk.t]], blk.w);
+                }
+        };
+        if (ef != 0 && sec > 0) {
+            for (const auto& cp : sectionCopies_) look(cp.lines);   // 앞 단계가 지은 섹션 사본이 먼저다
+            look(rawLines_);
+            for (const auto& f : incl_.files) look(f.lines);
+        }
+        const std::string who = "restack: PID " + std::to_string(op.targetPid) + " 의 섹션(SECID " + std::to_string(sec) + ")";
+        std::string why;
+        if (ef == 48) why = "은 페리다이나믹 요소식(ELFORM 48)이다 — 요소마다 제 절점을 가져야 하는데 새 층은 이웃과 절점을 나눠 쓴다. restack 을 먼저 하고 disconnect full 로 바꾸십시오";
+        else if (ef >= 101 && ef <= 105) why = "은 사용자 정의 요소식(ELFORM " + std::to_string(ef) + ")이다 — 그 요소식의 덧카드(적분점 · 재질 상수)를 새 층에 짓지 않는다";
+        else if (!card.empty() && kw != "*SECTION_SOLID") why = "은 " + kw + " 다 — 그 옵션의 덧카드를 새 층에 짓지 않는다";
+        if (!why.empty()) {
+            errorMessage_ = who + why + (ef == 48 ? "" : ". 그 파트에 맨 *SECTION_SOLID 를 준 덱으로 나눈 뒤 새 층의 섹션을 직접 적으십시오") + " — 출력 파일을 쓰지 않았습니다";
+            return false;
+        }
+        const std::string family = ma_specialFamily(ef, false);
+        if (family.rfind("응집", 0) == 0) {
+            for (size_t li : solidLayers) {
+                bool added = false;
+                const std::string mat = layerMaterial(li, &added);
+                const int num = mat.size() > 7 ? std::atoi(mat.c_str() + 5) : 0;
+                const bool user = mat.rfind("*MAT_USER_DEFINED_MATERIAL_MODELS", 0) == 0 || (num >= 41 && num <= 50);   // 응집 요소도 받는다(Vol II *MAT_ADD_COHESIVE)
+                if (added || user || ma_cohesiveMaterial(mat)) continue;
+                errorMessage_ = who + "은 응집 요소식(ELFORM " + std::to_string(ef) + ")인데 층 " + std::to_string(li + 1) + " 의 재질(" + mat +
+                                ")은 응집 재질이 아니다 — 응집 요소는 응집 재질(*MAT_COHESIVE_… · *MAT_ADD_COHESIVE 를 단 재질)만 받는다. 보통 솔리드 층으로 나누려면 먼저 elform 으로 "
+                                "그 파트에 보통 요소식(1 · 2 …)을 준 뒤 restack 하십시오 — 출력 파일을 쓰지 않았습니다";
+                return false;
+            }
+        } else if (!family.empty()) {
+            infoMessages.push_back("  [WARN] restack: 새 솔리드 층이 대상 파트의 " + family + "을 물려받는다(ELFORM " + std::to_string(ef) +
+                                   ") — 보통 솔리드 층으로 나누려면 먼저 elform 으로 그 파트에 보통 요소식(1 · 2 …)을 준 뒤 restack 하십시오");
+        }
+        // Card 1 의 나머지 칸 — AET(셋째) · COHOFF(일곱째) · GASKETT(여덟째 · Vol_I 41-84). 사이의 빈 칸도 제자리로 옮긴다
+        bool any = false;
+        for (size_t k = 2; k < 8 && k < card.size(); ++k) {
+            const std::string t = deckscan::trim(card[k]);
+            double v = 0.0;
+            const bool num = cards::wholeReal(t, v);
+            any = any || (num ? v != 0.0 : !t.empty());
+            std::ostringstream o;
+            o << std::setw(10) << (num && t.size() > 10 ? formatRealField(v, 10) : t);
+            inheritSolidTail += o.str();
+        }
+        if (!any) inheritSolidTail.clear();   // 값이 없으면 예전과 같은 두 칸짜리 카드
     }
 
     // 1. Collect target part elements
@@ -6932,11 +7008,10 @@ bool ModelAssembler::applyRestack(const RestackOperation& op, double E, double n
 
     // 원 파트에서 물려받을 값 — 지금까지 새 층은 ELFORM 1 로 태어나고 HGID·TMID 를 잃었다.
     // ELFORM 은 같은 종류의 *SECTION 끼리만 물려준다(solid 의 2 와 tshell 의 2 는 다른 정식이다).
-    int inheritSolidElform = 0, inheritShellElform = 0, inheritHgid = 0, inheritTmid = 0;
+    // 솔리드 층의 것(inheritSolidElform · inheritSolidTail)은 0e 가 정했다
+    int inheritShellElform = 0, inheritHgid = 0, inheritTmid = 0;
     {
-        // 음수 요소식(솔리드 -1 · -2 · -18 … · 셸 -16)도 그대로 — 예전엔 0 으로 보아 새 층을 기본값(1 · 2)으로 적었다(2026-12-26)
-        inheritSolidElform = partElformNow(op.targetPid, false);   // 앞 단계(elform · matswap)가 바꾼 섹션이면 그 값(2026-12-23)
-        inheritShellElform = partElformNow(op.targetPid, true);
+        inheritShellElform = partElformNow(op.targetPid, true);   // 음수 요소식(-16 …)도 그대로(2026-12-26 — 예전엔 0 으로 보아 기본값 2 로 적었다)
         auto pf = rsFindPartCard(rawLines_, op.targetPid);
         if (!pf.empty()) {
             int hg = rsIntField(pf, 4);   // HGID
@@ -7083,9 +7158,9 @@ bool ModelAssembler::applyRestack(const RestackOperation& op, double E, double n
             kwBlock << std::setw(10) << newSecId << "         1\n";
         } else {
             kwBlock << "*SECTION_SOLID\n";
-            kwBlock << "$#  secid    elform\n";
+            kwBlock << "$#  secid    elform" << (inheritSolidTail.empty() ? "" : "       aet    unused    unused    unused    cohoff   gaskett") << "\n";
             kwBlock << std::setw(10) << newSecId
-                    << std::setw(10) << (inheritSolidElform != 0 ? inheritSolidElform : 1) << "\n";
+                    << std::setw(10) << (inheritSolidElform != 0 ? inheritSolidElform : 1) << inheritSolidTail << "\n";
         }
 
         // Part card
@@ -11738,6 +11813,13 @@ static FaceInteriorSpot ma_faceInteriorSpot(const std::array<int, 4>& c, double 
     return out;
 }
 
+// 응집 요소에만 쓰는 재질인가(Vol II *MAT_COHESIVE_… — kw 는 `_TITLE` 까지의 키워드)
+static bool ma_cohesiveMaterial(std::string kw) {
+    static const std::set<std::string> kNumbers = {"*MAT_138", "*MAT_184", "*MAT_185", "*MAT_186", "*MAT_240", "*MAT_279", "*MAT_326"};
+    if (kw.size() > 6 && kw.compare(kw.size() - 6, 6, "_TITLE") == 0) kw.resize(kw.size() - 6);
+    return kw.rfind("*MAT_COHESIVE_", 0) == 0 || kNumbers.count(kw) > 0;
+}
+
 std::map<int, int> ModelAssembler::partElforms(const std::set<int>& pids, bool shell, std::vector<int>& cohesiveMat) const {
     std::map<int, int> out;
     std::set<int> rest;
@@ -11780,7 +11862,6 @@ std::map<int, int> ModelAssembler::partElforms(const std::set<int>& pids, bool s
                 if (blk.kw.rfind(shell ? "*SECTION_SHELL" : "*SECTION_SOLID", 0) != 0 || t.empty() || cards::toInt(t, ef)) elform.emplace(st.id, ef);
             }
     }
-    static const std::set<std::string> kNumbers = {"*MAT_138", "*MAT_184", "*MAT_185", "*MAT_186", "*MAT_240", "*MAT_279", "*MAT_326"};
     for (int pid : rest) {
         const auto me = own.find(pid);
         if (me == own.end()) continue;
@@ -11793,8 +11874,7 @@ std::map<int, int> ModelAssembler::partElforms(const std::set<int>& pids, bool s
             kw = deckscan::kwBare(deckscan::keywordToken((*L)[sc.blocks[d->second.front().first].keyword]));
             break;
         }
-        if (kw.size() > 6 && kw.compare(kw.size() - 6, 6, "_TITLE") == 0) kw.resize(kw.size() - 6);
-        if (kw.rfind("*MAT_COHESIVE_", 0) == 0 || kNumbers.count(kw)) cohesiveMat.push_back(pid);
+        if (ma_cohesiveMaterial(kw)) cohesiveMat.push_back(pid);
     }
     return out;
 }
