@@ -72,9 +72,10 @@ def main():
             for name, top in FLOWS:
                 got = go(args, cfg(top))
                 check("★%s — %s — 줄 꼴과 산출이 같다" % (op, name), got == want, (got[0], got[2], sorted(got[1])))
-            for name, flow, block, word in (("모르는 키", "material: {E: 1000.0, nu: 0.2, ro: 1}\n", MAT + "  ro: 1\n", "ro"), ("따옴표 붙은 키", "material: {\"E\": 1000.0, nu: 0.2}\n", MAT.replace("E:", '"E":'), '"E"')):
-                bad, badBlock = go(args, cfg(flow)), go(args, cfg(block))
-                check("★%s — %s의 말이 줄 꼴과 같다" % (op, name), bad == badBlock and any("모르는 키" in l and word in l for l in bad[2]), (bad[0], bad[2], badBlock[2]))
+            bad, badBlock = go(args, cfg("material: {E: 1000.0, nu: 0.2, ro: 1}\n")), go(args, cfg(MAT + "  ro: 1\n"))
+            check("★%s — 모르는 키의 말이 줄 꼴과 같다" % op, bad == badBlock and any("모르는 키" in l and "ro" in l for l in bad[2]), (bad[0], bad[2], badBlock[2]))
+            quoted, quotedBlock = go(args, cfg("material: {\"E\": 1000.0, nu: 0.2}\n")), go(args, cfg(MAT.replace("  E:", "  \"E\":")))
+            check("★%s — 따옴표로 감싼 키도 줄 꼴처럼 읽는다(말이 없고 산출이 같다)" % op, quoted == quotedBlock == want, (quoted[0], quoted[2], quotedBlock[2]))
             bad, badBlock = go(args, cfg("material: {E: abc, nu: 0.2}\n")), go(args, cfg(MAT.replace("1000.0", "abc")))
             check("★%s — 수로 못 읽는 값은 줄 꼴처럼 rc 1 · 산출 없음" % op, bad == badBlock and bad[0] == 1 and not bad[1], (bad, badBlock[0], badBlock[2]))
 
