@@ -13,6 +13,8 @@
   Z-3 ★matswap 뒤의 두께 셸 czm · 덱이 이미 쓰는 SECID 2 · 두 층 · dual_offset — 파트 · 섹션 · 재질 번호가 겹치지 않고 모두 정의되어 있다
   Z-4 ★이미 쓰는 번호를 적으면 rc 1 · 산출 없음 · 그 칸의 이름을 말한다(new_secid · new_mid · czm_part_id · czm_mid + 카드)
   Z-5 ★dual_offset 도 czm_mid 를 쓴다
+  Z-6 ★한 키워드 아래 쌓인 둘째 응집 재질(한 벌이 몇 줄인지 모르는 꼴)을 czm_mid 로 — rc 0 · 응집 파트가 그 번호 · [WARN] 이 번호를 말한다. 첫 재질은 말이 없다
+  Z-7 ★그 둘째 번호를 new_mid 나 czm_mid + 카드로 — rc 0 · [WARN] 이 재질이 둘이 될 수 있음을 말한다(카드를 읽은 번호는 Z-4 대로 rc 1)
 
 usage: test_offset_czm_numbers.py <KooRemapper 바이너리>
 """
@@ -91,6 +93,19 @@ def main():
         c.check("Z-4 ★이미 쓰는 %s 1 — rc 1 · 산출 없음 · 칸 이름" % key, rc == 1 and d is None and "offset: " + key + " 1" in log, (rc, log[-300:]))
     rc, log, d = c.op("m.k", offset("    czm_mid: 1\n" + DUAL), extra=top)
     c.check("Z-5 ★dual_offset + czm_mid 1 — 응집 파트가 재질 1 을 가리킨다", rc == 0 and sound(d, 2) == "" and sum(m == 1 for _, _, m in d.parts.values()) == 2, (rc, d and d.parts, log[-300:]))
+    two = "*MAT_COHESIVE_MIXED_MODE\n%10d       1.0         0       0.0     1.0E6     1.0E6       1.0       2.0\n       1.0      50.0      30.0\n"
+    stacked = two % 21 + (two % 22).split("\n", 1)[1]
+    c.put("m.k", make().replace("*END", stacked + "*END"))
+    for cmd in ("assemble", "offset"):
+        for mid, said in ((21, False), (22, True)):
+            rc, log, d = c.op("m.k", offset("    czm_mid: %d\n" % mid), cmd=cmd)
+            warn = [l for l in log.splitlines() if "[WARN]" in l and "czm_mid %d" % mid in l]
+            c.check("Z-6 %s%s · czm_mid %d — rc 0 · 응집 파트의 재질 %d · 경고 %d 줄" % ("★" if said else "", cmd, mid, mid, said),
+                    rc == 0 and d is not None and sorted(m for _, _, m in d.parts.values())[1] == mid and len(warn) == said, (rc, d and d.parts, warn, log[-300:]))
+        for key, extra in (("new_mid", CZM + "    new_mid: 22\n"), ("czm_mid", CZM + "    czm_mid: 22\n")):
+            rc, log, d = c.op("m.k", offset(extra), cmd=cmd)
+            warn = [l for l in log.splitlines() if "[WARN]" in l and key + " 22" in l]
+            c.check("Z-7 ★%s · 쌓인 둘째 재질과 같은 %s 22 — rc 0 · [WARN] 한 줄 「둘이 된다」" % (cmd, key), rc == 0 and len(warn) == 1 and "둘이 된다" in warn[0], (rc, warn, log[-300:]))
     return c.done()
 
 

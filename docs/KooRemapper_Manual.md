@@ -3794,7 +3794,8 @@ operations:
 
 > **응집 층의 재질과 번호(2026-12-26)**: `connection_mode: czm` 에는 응집 재질이 있어야 합니다. 그 `*MAT` 카드를 `czm_material_card` 로 주거나, 덱에 이미 있는 재질이면
 > 그 번호를 `czm_mid` 로 적습니다. 둘 다 없거나 그 번호의 재질이 덱에 없으면 종료 코드 1 이고 산출을 쓰지 않습니다. 적어 준 `new_secid` · `new_mid` · `czm_part_id` 와 카드를 함께
-> 준 `czm_mid` 는 모델이 쓰지 않는 번호여야 합니다(아니면 종료 코드 1). 빼면 새 층과 겹치지 않는 번호를 냅니다. `prestress_mode: dual_offset` 도 `czm_mid` 를 따릅니다. 이 전
+> 준 `czm_mid` 는 모델이 쓰지 않는 번호여야 합니다(아니면 종료 코드 1). 빼면 새 층과 겹치지 않는 번호를 냅니다. 한 키워드 아래 쌓인 재질 가운데 한 벌이 몇 줄인지 이 프로그램이 모르는 꼴(`*MAT_COHESIVE_…` 등)의 둘째 재질부터는
+> 번호인지 값인지 가릴 수 없어, 적어 준 번호가 그 줄에만 있으면 그대로 쓰고 `[WARN]` 으로 말합니다. `prestress_mode: dual_offset` 도 `czm_mid` 를 따릅니다. 이 전
 > 판은 정의되지 않은 재질을 가리키는 응집 파트를 냈고, matswap 뒤의 두께 셸 czm 은 두 섹션이 한 SECID 를 썼습니다(종료 코드 0). 회귀 `test_offset_czm_numbers.py`.
 
 > **새 층의 재질 카드는 필수입니다(2026-11-08).** `material_card`(층마다 다르면 `material_cards`)가 없으면 종료 코드 1 로 거절하고 아무것도

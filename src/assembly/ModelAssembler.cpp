@@ -16140,31 +16140,39 @@ bool ModelAssembler::sectionIdTaken(int secid, bool guess) const {
 // 층을 짓기 전에 볼 번호와 재질 — 적어 준 번호가 이미 쓰이거나(new_pid 는 applyOffset 이 본다) 응집 파트(connection_mode: czm)의 재질이 어디에도 없으면 참 ·
 //   errorMessage_(2026-12-26 — 예전엔 같은 번호의 카드가 둘이거나 *PART 가 정의되지 않은 MID 를 가리키는 덱을 rc 0 으로 냈다)
 bool ModelAssembler::offsetNumbersRefused(const OffsetOperation& op) {
+    // 재질 번호가 있나 — 2 그 번호의 카드를 읽었다 · 1 한 벌이 몇 줄인지 모르는 재질 카드의 뒤쪽 줄 첫 칸에만 있다(그 키워드 아래 쌓인 재질일 수도, 그냥 값일 수도 있다) · 0 없다
     const auto material = [&](int mid) {
-        const auto in = [&](const std::vector<std::string>& L) { return cur_scanMaterialIds(L).count(mid) > 0; };
-        if (in(rawLines_)) return true;
-        for (const auto& f : incl_.files) if (in(f.lines)) return true;
-        for (const auto& b : addedKeywordBlocks_) if (in(ma_blockLines(b))) return true;
-        return std::any_of(addedDecks_.begin(), addedDecks_.end(), in);
+        int got = 0;
+        const auto in = [&](const std::vector<std::string>& L) {
+            const auto s = matids::scan(L);
+            got = std::max(got, s.defs.count(mid) ? 2 : s.loose.count(mid) ? 1 : 0);
+            return got == 2;
+        };
+        if (in(rawLines_)) return got;
+        for (const auto& f : incl_.files) if (in(f.lines)) return got;
+        for (const auto& b : addedKeywordBlocks_) if (in(ma_blockLines(b))) return got;
+        for (const auto& L : addedDecks_) if (in(L)) return got;
+        return got;
     };
     const auto used = [](const char* key, int id, const char* what) {
         return std::string(key) + " " + std::to_string(id) + " 은 이 모델(주 덱 · 인클루드 · 앞 처리)이 이미 쓰는 " + what + " 번호다 — 새 번호를 주거나 빼십시오(빼면 최대값 위 새 번호)";
     };
+    const bool card = !deckscan::trim(op.czmMaterialCard).empty();
+    const int newMid = op.newMid > 0 ? material(op.newMid) : 0, czmMid = op.connectionMode == "czm" && op.czmMid > 0 ? material(op.czmMid) : 0;
     std::string why;
     if (op.newSecid > 0 && sectionIdTaken(op.newSecid, false)) why = used("new_secid", op.newSecid, "섹션");
-    else if (op.newMid > 0 && material(op.newMid)) why = used("new_mid", op.newMid, "재질");
+    else if (newMid == 2) why = used("new_mid", op.newMid, "재질");
     bool second = false;   // 2차 원천의 czm 은 아래에서 어차피 멈춘다 — 재질보다 그 까닭을 먼저 말한다
     if (why.empty() && op.connectionMode == "czm" && offsetSecondOrderSource(op.sourcePid, second) && !second) {
-        const bool card = !deckscan::trim(op.czmMaterialCard).empty();
         if (op.czmPartId > 0 && op.czmPartId == op.newPid) why = "czm_part_id 와 new_pid 가 같은 번호(" + std::to_string(op.newPid) + ")다 — 응집 층과 새 층은 다른 파트다";
         else if (op.czmPartId > 0 && partIdInUse(op.czmPartId)) why = used("czm_part_id", op.czmPartId, "파트");
         else if (card && op.czmMid > 0 && op.czmMid == op.newMid) why = "czm_mid 와 new_mid 가 같은 번호(" + std::to_string(op.newMid) + ")다 — 카드가 둘이면 번호도 달라야 한다";
-        else if (card && op.czmMid > 0 && material(op.czmMid))
+        else if (card && czmMid == 2)
             why = "czm_mid " + std::to_string(op.czmMid) + " 은 이 모델(주 덱 · 인클루드 · 앞 처리)에 이미 있는 재질이다 — 그 재질을 쓰려면 czm_material_card 를 빼고, 새 재질이면 다른 번호를 주십시오";
         else if (!card && op.czmMid <= 0)
             why = "connection_mode: czm 에 응집 재질이 없다 — 응집 파트의 *PART 가 정의되지 않은 MID 를 가리키게 된다. 응집 재질의 *MAT 카드를 czm_material_card 로 주거나, "
                   "모델에 이미 있는 응집 재질이면 그 번호를 czm_mid 로 적으십시오";
-        else if (!card && op.czmMid != op.newMid && !material(op.czmMid)) {
+        else if (!card && op.czmMid != op.newMid && czmMid == 0) {
             const std::string gap = include_closure::unreadText(incl_, nullptr);   // 못 읽은 인클루드가 있으면 없다고 단정하지 않는다
             if (gap.empty()) why = "czm_mid " + std::to_string(op.czmMid) + " 을 정의한 *MAT 카드가 주 덱에도 인클루드에도 없다 — 응집 재질의 카드를 czm_material_card 로 주십시오";
             else infoMessages.push_back("  [WARN] offset: czm_mid " + std::to_string(op.czmMid) + " 을 정의한 *MAT 카드를 찾지 못했다 — " + gap + ". 번호를 적은 그대로 쓴다");
@@ -16174,6 +16182,13 @@ bool ModelAssembler::offsetNumbersRefused(const OffsetOperation& op) {
         errorMessage_ = "offset: " + why + " — 출력 파일을 쓰지 않았습니다";
         return true;
     }
+    const auto unsure = [&](const char* key, int mid, const char* then) {
+        const std::string m = "  [WARN] offset: " + std::string(key) + " " + std::to_string(mid) + " 이 한 벌이 몇 줄인지 모르는 재질 카드의 뒤쪽 줄 첫 칸에 있다 — " + then + ". 번호를 적은 그대로 쓴다";
+        if (std::find(infoMessages.begin(), infoMessages.end(), m) == infoMessages.end()) infoMessages.push_back(m);   // 다층은 첫 층에서 한 번 더 온다
+    };
+    const char* const twice = "그 키워드 아래 쌓인 재질의 번호면 같은 번호의 재질이 둘이 된다";
+    if (newMid == 1) unsure("new_mid", op.newMid, twice);
+    if (czmMid == 1 && op.czmMid != op.newMid) unsure("czm_mid", op.czmMid, card ? twice : "그 키워드 아래 쌓인 재질이 아니면 응집 파트가 정의되지 않은 재질을 가리킨다");
     // 새 층이 저절로 받을 다음 번호가 적어 준 응집 번호면 건너뛴다
     if (op.connectionMode == "czm" && op.newPid <= 0 && op.czmPartId == maxPartId_ + 1) ++maxPartId_;
     if (op.connectionMode == "czm" && op.newMid <= 0 && op.czmMid == maxMaterialId_ + 1) ++maxMaterialId_;
