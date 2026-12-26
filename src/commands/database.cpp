@@ -1,8 +1,7 @@
 #include "database.h"
 #include "parser/OutputGuard.h"   // 쓸 파일이 읽는 파일을 덮는지(2026-11-07)
-#include "parser/IncludeClosure.h"   // unreadCardWarning — 읽지 않은 인클루드를 말한다([85])
 #include "parser/DeckWriter.h"
-#include "parser/IncludeClosure.h"   // 인클루드에 이미 있는 카드
+#include "parser/IncludeClosure.h"   // 인클루드에 이미 있는 카드 · 읽지 않은 인클루드를 말한다([85])
 #include "parser/DeckScan.h"      // firstEndLine — 덧붙이는 자리는 첫 *END
 #include "util/YamlComment.h"
 #include "util/YamlUnknownKey.h"   // 모르는 키 경고 한 줄(D12)
@@ -430,12 +429,8 @@ int runDatabase(const std::string& yamlFile, ConsoleOutput& console) {
         }
     }
 
-    {   // 넣은 카드가 읽지 않은 인클루드에도 있으면 두 장이 된다
-        std::vector<std::string> added;
-        std::istringstream bs(insertBlock);
-        for (std::string x; std::getline(bs, x);) if (KooRemapper::deckscan::isKeywordLine(x)) added.push_back(x);
-        if (const std::string w = KooRemapper::include_closure::unreadCardWarning(modelPath, added); !w.empty()) console.warning(w);
-    }
+    // 맨 *INCLUDE 의 카드는 위에서 이미 있는 카드로 셌다 — 남는 것은 따라가지 못한 인클루드(못 찾은 파일 · *INCLUDE_TRANSFORM)뿐이다
+    if (const std::string w = KooRemapper::include_closure::unreadWarning(modelPath, "같은 카드가 그 안에 있으면 두 장이 된다"); !w.empty()) console.warning(w);
 
     insertBlock += "$\n";
     insertBlock += "$ === END DATABASE OUTPUT CONTROL ===\n";

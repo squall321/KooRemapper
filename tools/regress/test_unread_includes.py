@@ -208,7 +208,7 @@ def section_plain(binary, tmp):
             ("strain", "bent_shell.k"), ("strain", "formstrain_result.k"), ("prestress", "arc30_flat.k"), ("prestress", "arc30_mapped.k"),
             ("linkage-fit", "arm_flat.k"), ("linkage-fit", "arm_folded.k"), ("stackwrap", "ref_shell.k"), ("extract-surface", "bolt_simple_solid.k"),
             ("squeeze", "model.k"), ("neutralaxis", "flat_stack.k")]
-    card = [("database", "test_model.k", "*DATABASE_GLSTAT"), ("stabilize", "base_model.k", "*CONTROL_ENERGY"), ("optimize", "model.k", "*CONTROL_TIMESTEP"),
+    card = [("stabilize", "base_model.k", "*CONTROL_ENERGY"), ("optimize", "model.k", "*CONTROL_TIMESTEP"),
             ("implicit", "explicit.k", "*CONTROL_TIMESTEP"), ("modal", "explicit.k", "*CONTROL_BULK_VISCOSITY"),
             ("relax", "cylinder_wrapped.k", "*CONTROL_DYNAMIC_RELAXATION"), ("matswap", "rubber.k", "*MAT_ELASTIC")]
     figure = [("section", "flat_stack.k"), ("surfview", "flat_stack.k"), ("stackdiagram", "flat_stack.k")]
@@ -241,6 +241,13 @@ def section_plain(binary, tmp):
 
     with ThreadPoolExecutor(4) as ex:
         list(ex.map(job, enumerate(jobs)))
+    # database 는 맨 *INCLUDE 를 읽어 그 안의 카드를 있는 카드로 센다(2026-12-26) — 못 찾은 파일만 말한다
+    rc, out, d = go(900, "database", "test_model.k", ["*DATABASE_GLSTAT", i10(0, 0)])
+    made = [f for f in d.glob("*.k") if f.name not in ("test_model.k", "more.k")]
+    check("P database — 끌어온 파일의 카드는 다시 넣지 않고 조용하다", rc == 0 and quiet(out) and "[SKIP] *DATABASE_GLSTAT" in out and made and
+          all("*DATABASE_GLSTAT" not in f.read_text() for f in made), (rc, out, made))
+    rc, out, _ = go(901, "database", "test_model.k", [])
+    check("P database — 못 찾은 파일을 말한다", rc == 0 and any("「more.k」 를 찾지 못했다" in l and "두 장이 된다" in l for l in out.splitlines()), (rc, out))
     csv = [(go(1000 + i, "strain", "bent_shell.k", b)[2] / "strain_output.csv").read_bytes() for i, b in enumerate((None, FAR))]
     check("P strain 의 산출은 바이트까지 그대로다", csv[0] == csv[1] and len(csv[0]) > 1000, [len(x) for x in csv])
 

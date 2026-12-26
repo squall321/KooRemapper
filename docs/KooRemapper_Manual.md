@@ -1153,6 +1153,7 @@ flatten_includes: true
 
   셋째 줄의 op 은 맨 `*INCLUDE` 로 끌어온 파일도 그 op 이 다루는 카드가 그 안에 있으면 같은 글로 말한다 — 메시 op 은 절점 · 요소, 제어 카드 op 은 그 op 이
   넣거나 고치는 카드, 번들은 번호를 가진 카드(그림 op 은 맨 `*INCLUDE` 를 읽는다). 다른 카드뿐인 인클루드에는 조용하다. 산출과 종료 코드는 그대로다.
+  database 는 맨 `*INCLUDE` 안의 `*DATABASE_*` 를 이미 있는 카드로 세어 다시 넣지 않으므로, 따라가지 못한 인클루드만 말한다.
   ```
   [WARN] 「flat.k」 — 인클루드 「mesh.k」 의 카드(*ELEMENT_SOLID · *NODE)를 읽지 않는다. 그 안의 절점 · 요소는 옮기지도 셈하지도 않았다 — …
   [WARN] 「deck.k」 — `*INCLUDE_TRANSFORM` 「moved.k」 는 따라가지 않는다. 이 명령은 주 덱의 카드만 본다 — 같은 카드가 그 안에 있으면 두 장이 되거나 옛 값이 남는다
