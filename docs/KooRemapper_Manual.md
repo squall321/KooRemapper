@@ -2847,7 +2847,7 @@ convert(tet10 · hex20 · quad8 · tria6)는 요소와 섹션 ELFORM 을 함께 
 - 섹션이 맨 `*SECTION_SOLID` · `*SECTION_SHELL` 이 아닐 때(`*SECTION_SOLID_EFG` 같은 옵션 섹션 · 섹션 번호 없이 카드가 ELFORM 을 드는
   `*PART_COMPOSITE`) — 그 파트를 빼고(`target_pid`) 돌리거나 맨 섹션으로 바꾼 덱을 줍니다.
 - 파트 카드에 옵션이 붙었을 때(`*PART_CONTACT` · `*PART_INERTIA` …) — 그 키워드를 말합니다. 그 파트를 빼거나 맨 `*PART` 로 바꾼 덱을 줍니다. 그런 파트를 짚어 적은
-  elform · formstrain 도 같은 까닭으로 종료 코드 1 이고, 파트를 적지 않은 elform 은 그 파트를 두고 `[WARN]` 을 냅니다. 이 전 판은 「파트가 없다」 거나
+  elform · formstrain 도 같은 까닭으로 종료 코드 1 이고, 파트를 적지 않은 elform · formstrain 은 그 파트를 두고 `[WARN]` 을 냅니다. 이 전 판은 「파트가 없다」 거나
   「*PART_COMPOSITE」 라고 말했습니다(2026-12-26 · 회귀 `test_option_part_cards.py`).
 - `*PART` 카드가 덱 어디에도 없을 때(메시만 담은 조각 덱) — 고칠 섹션이 없는 조각이므로 `[WARN]` 한 줄(그 조각을 담는 덱의 섹션을 그 ELFORM 으로
   두라)과 함께 종료 코드 0 입니다.
