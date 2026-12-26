@@ -8,11 +8,11 @@ import struct
 import zlib
 from pathlib import Path
 
-VERSION = 1
+VERSION = 2                    # 그리는 법을 고치면 올린다 — 캐시의 그림 이름과 브라우저가 견주는 표(ETag)에 든다
 WIDTH, HEIGHT = 480, 320       # 화면에는 절반 크기로 보인다
 OVER = 2                       # 가장자리를 부드럽게 하려고 이 배로 그려 줄인다
 MARGIN = 0.05
-SPLIT_MAX = 400                # 삼각형 하나를 나누는 칸의 상한
+SPLIT_MAX = 1024               # 삼각형 하나를 나누는 칸의 상한(2 의 거듭제곱) — 그림 폭(960 칸)만 한 삼각형도 칸마다 점이 든다. 400 이던 때는 큰 판에 줄무늬가 났다
 CHUNK = 2_000_000              # 한 번에 찍는 점
 
 
@@ -82,7 +82,7 @@ def render(mesh_bin: Path, summary: dict) -> bytes:
 
     reach = np.max(np.stack([np.abs(b - a), np.abs(c - a), np.abs(c - b)])[:, :, :2], axis=(0, 2))
     split = np.clip(np.ceil(reach * 1.5).astype(int) + 1, 1, SPLIT_MAX)
-    split = np.minimum(1 << np.ceil(np.log2(split)).astype(int), 512)     # 같은 수끼리 묶어 한 번에 찍는다
+    split = 1 << np.ceil(np.log2(split)).astype(int)                      # 같은 수끼리 묶어 한 번에 찍는다
     depth = np.full(w * h, np.inf)
     front = np.full(w * h, -1, dtype=np.int64)
     for n in np.unique(split):
