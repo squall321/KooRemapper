@@ -851,7 +851,7 @@ void OrWriter::refs(Ledger& led) {
         }
     };
     // 가리키는 것이 낸 파일에 없으면 까닭, 있으면 빈 글자. 덱에 없는 번호인데 그 갈래에 번호를 풀지 못한 카드가 있으면 말만 하고 남긴다
-    auto lost = [&](int at, char k, int id) -> std::string {
+    auto lost = [&](int at, char k, int id, bool applied = true) -> std::string {      // applied — 거는 데를 가리킨다(접촉 · 속도 · 벽에서 뺄 것을 가리키는 칸이면 거짓)
         if (k == 'k') return m_.node(id) || m_.joinedKept.count(id) ? std::string() : std::string(kDeckFault) + "절점 " + std::to_string(id) + " 이 덱에 없거나 읽지 못한 줄이다";
         static const std::map<char, std::pair<Set::Kind, const char*>> kinds = {{'n', {Set::Kind::Node, "세트 "}}, {'p', {Set::Kind::Part, "세트 "}}, {'s', {Set::Kind::Segment, "세트 "}}, {'e', {Set::Kind::Shell, "세트 "}}, {'h', {Set::Kind::Solid, "세트 "}}};
         bool there = false, known = false;
@@ -867,8 +867,14 @@ void OrWriter::refs(Ledger& led) {
             there = known && it->second;
             name = names.at(k);
         }
-        if (there) return {};
         name += std::to_string(id);
+        if (there && !applied) return {};
+        if (there) {                                   // 멤버가 하나도 덱에 없는 세트 — 아무 데도 걸리지 않고, 절점 하중이면 starter 가 멈춘다(오류 3026 — 재 봄)
+            const Set* s = k == 'n' ? modelSet(Set::Kind::Node, id) : k == 'p' ? modelSet(Set::Kind::Part, id) : nullptr;
+            const auto in = [&](int v) { return k == 'n' ? m_.node(v) || m_.joinedKept.count(v) : m_.parts.count(v) != 0; };
+            if (!s || s->ids.empty() || std::any_of(s->ids.begin(), s->ids.end(), in)) return {};
+            return std::string(kDeckFault) + name + (k == 'n' ? " 의 절점이" : " 의 파트가") + " 하나도 덱에 없다";
+        }
         if (k == 'R' && !known && have['P'].count(id)) {
             const Material* mat = material(m_.parts.at(id).mid);
             return mat->name == "*MAT_RIGID" ? "강체 재질을 옮기지 못한 파트 " + std::to_string(id) + " 을 가리킨다" : std::string(kDeckFault) + "파트 " + std::to_string(id) + " 은 강체(*MAT_RIGID)가 아니다";
@@ -892,7 +898,7 @@ void OrWriter::refs(Ledger& led) {
                 for (const auto& [type, id] : {std::make_pair(c[0].sstyp, c[0].ssid), std::make_pair(c[0].mstyp, c[0].msid)}) {
                     const char k = type == 0 ? 's' : type == 1 ? 'e' : type == 2 || type == 6 ? 'p' : type == 3 ? 'P' : type == 4 ? 'n' : 0;
                     if (!k || id <= 0) continue;
-                    const std::string why = lost(bi, k, id);
+                    const std::string why = lost(bi, k, id, type != 6);
                     if (why.empty()) continue;
                     led.drop(bi, why + " — 접촉을 뺐다");
                     leaveOut(b, type == 3 ? "its part is not in this file" : "its set is not in this file");
@@ -937,7 +943,7 @@ void OrWriter::refs(Ledger& led) {
                     if (const size_t at = static_cast<size_t>(f.col); k && !id && !unread(v, at) && at < v.size() && !cardcut::isBlank(v[at]) && !numOf(v, at, x))
                         led.mark(bi, Cls::Approx, "번호 칸의 「" + deckscan::trim(v[at]) + "」 을 읽지 못했다 — 이 카드가 가리키는 것을 확인하지 못했다");
                     if (!k || (id <= 0 && k != 'f') || id == 0) continue;
-                    const std::string why = id < 0 ? "LCID " + std::to_string(id) + " 은 곡선이 아니라 정해진 폭발 압력 식이다 — 옮기지 못한다" : lost(bi, k, id);
+                    const std::string why = id < 0 ? "LCID " + std::to_string(id) + " 은 곡선이 아니라 정해진 폭발 압력 식이다 — 옮기지 못한다" : lost(bi, k, id, !(f.col == 1 && (wall || kw == "*INITIAL_VELOCITY")));
                     if (why.empty()) continue;
                     if (only) { led.mark(bi, Cls::Dropped, why + (k == 'o' ? " — 스프링의 방향이 사라지고 두 절점을 잇는 방향이 된다" : "")); continue; }
                     any = true;
@@ -1036,8 +1042,8 @@ void OrWriter::particles(Ledger& led) {
         const Set* s = type == 5 || id == 0 ? nullptr : modelSet(Set::Kind::Part, id);
         if (type == 2 && id > 0) {
             if (!s) return None;
-            const size_t n = static_cast<size_t>(std::count_if(s->ids.begin(), s->ids.end(), live));
-            return !n ? None : n == s->ids.size() ? Only : Named;
+            if (std::none_of(s->ids.begin(), s->ids.end(), live)) return None;
+            return std::any_of(m_.elems.begin(), m_.elems.end(), [&](const Elem& e) { return std::binary_search(s->ids.begin(), s->ids.end(), e.pid); }) ? Named : Only;      // 나머지가 덱에 없거나 요소가 없는 파트면 입자뿐이다
         }
         const auto in = [&](int p) { return !(s && std::binary_search(s->ids.begin(), s->ids.end(), p)); };
         if (std::none_of(sph_.begin(), sph_.end(), [&](int p) { return live(p) && in(p); })) return None;

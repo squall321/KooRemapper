@@ -1994,7 +1994,7 @@ def rubbers(run):
     rc, r, c = one(M, f10(1, "1.0E-09", 0.49), f10(1.0, "&nope", 3.0, 5), deck=base + UNSOLVED)
     check("★치수를 풀지 못해도 — 1 로 짐작해 나누지 않는다", run.cls(M) == "dropped" and "시편 치수" in run.why(M) and list(c) == [5], (run.cls(M), run.why(M)))
     rc, r, c = one(M, f10(1, "1.0E-09", 0.49, 0.0, 0.0), f10(2.0, 2.0, 3.0, -5))
-    check("곡선을 찾지 못하면 빈 곡선을 짓지 않고 나누지 못했다고 말한다", list(c) == [5] and run.cls(M) == "dropped" and "나누지 못했다" in run.why(M), (list(c), run.why(M)))
+    check("★곡선 번호가 음수면 빈 곡선을 짓지 않고 그 번호 때문에 멈춘다고 말한다", list(c) == [5] and run.cls(M) == "dropped" and "LCID 에 음수(-5)" in run.why(M), (list(c), run.why(M)))
     titled = base[:base.index("*DEFINE_CURVE")] + ["*DEFINE_CURVE_TITLE", "pull"] + base[base.index("*DEFINE_CURVE") + 1:]
     rc, r, c = one(M, f10(1, "1.0E-09", 0.49, 0.0, 0.0), f10(2.0, 2.0, 3.0, 5), deck=titled)
     check("제목이 있는 곡선도 나눈다", r[1][3] == 6 and pts(c.get(6, [""]))[2] == (0.5, 1), (r, c))
@@ -2779,6 +2779,87 @@ def titles(run):
     check("★한 벌이 두 줄인 카드(BIRTH_DEATH) — 둘째 줄을 ID 줄로 읽지 않는다", "변수" not in run.why(BD) and "BIRTH 0. · DEATH 0.5" in run.why(BD) and "BIRTH 0.1 · DEATH 0.6" in run.why(BD), run.why(BD))
 
 
+def stops(run):
+    """starter 가 큰 소리로 멈추는데 우리가 먼저 말하지 않던 자리(모두 starter 로 재 봄, 2026-12-26)."""
+    print("Z2 멈추는 것을 먼저 말하기")
+    base = ["*NODE"] + NODES + SOLID + PART + SEC + END + ["*DEFINE_CURVE", f10(5)] + ["%20g%20g" % q for q in ((-0.5, -8), (0, 0), (1, 6))] + ["*DEFINE_CURVE", f10(6)] + ["%20g%20g" % q for q in ((0, 100), (1, 200))]
+    steel = lambda kw, *c2: [kw, f10(1, "7.80E-09", 2.0e5, 0.3, 100.0, 0.0, 0.5), f10(*c2), f10(0.0), f10(0.0)]
+    foam = lambda kw, *rows: [kw, f10(1, "1.0E-09", 1000.0, 0.0, 5.0)] + list(rows)
+    one = f10(1.0, 1.0, 1.0, 5)
+    cases = [("*MAT_MOONEY-RIVLIN_RUBBER", "LCID", lambda n: ["*MAT_MOONEY-RIVLIN_RUBBER", f10(1, "1.0E-09", 0.49), f10(1.0, 1.0, 1.0, 5 * n)]), ("*MAT_027", "LCID", lambda n: ["*MAT_027", f10(1, "1.0E-09", 0.49), f10(2.0, 1.0, 1.0, 5 * n)]),
+             ("*MAT_SIMPLIFIED_RUBBER/FOAM", "LC/TBID", lambda n: foam("*MAT_SIMPLIFIED_RUBBER/FOAM", f10(1.0, 1.0, 1.0, 5 * n), f10(0.0))), ("*MAT_SIMPLIFIED_RUBBER/FOAM", "LCUNLD", lambda n: foam("*MAT_SIMPLIFIED_RUBBER/FOAM", one, f10(5 * n))),
+             ("*MAT_SIMPLIFIED_RUBBER_WITH_DAMAGE", "LC/TBID", lambda n: foam("*MAT_SIMPLIFIED_RUBBER_WITH_DAMAGE", f10(1.0, 1.0, 1.0, 5 * n), f10(5))), ("*MAT_SIMPLIFIED_RUBBER_WITH_DAMAGE", "LCUNLD", lambda n: foam("*MAT_SIMPLIFIED_RUBBER_WITH_DAMAGE", one, f10(5 * n))),
+             ("*MAT_CRUSHABLE_FOAM", "LCID", lambda n: ["*MAT_CRUSHABLE_FOAM", f10(1, "1.0E-09", 10.0, 0.0, 6 * n, 1.0)])]
+    cases += [(kw, "LCSS", lambda n, kw=kw: steel(kw, 0.0, 0.0, 6 * n)) for kw in ("*MAT_PIECEWISE_LINEAR_PLASTICITY", "*MAT_024", "*MAT_PIECEWISE_LINEAR_PLASTICITY_LOG_INTERPOLATION", "*MAT_MODIFIED_PIECEWISE_LINEAR_PLASTICITY", "*MAT_PLASTICITY_WITH_DAMAGE")]
+    cases += [("*MAT_PLASTICITY_WITH_DAMAGE", "LCSR", lambda n: steel("*MAT_PLASTICITY_WITH_DAMAGE", 0.0, 0.0, 6, 6 * n))]
+    cases += [("*MAT_STRAIN_RATE_DEPENDENT_PLASTICITY", "LC%d" % k, lambda n, k=k: ["*MAT_STRAIN_RATE_DEPENDENT_PLASTICITY", f10(1, "7.80E-09", 2.0e5, 0.3), f10(*[6, 1000.0] + [6 * n if i == k else 0 for i in (2, 3, 4)])]) for k in (2, 3, 4)]
+    cases += [("*MAT_TABULATED_JOHNSON_COOK", "LCK1", lambda n: ["*MAT_TABULATED_JOHNSON_COOK", f10(1, "7.80E-09", 2.0e5, 0.3, 4.0e8, 300.0, 1.0), f10(6 * n, 0, 6)])]
+    link = ["*ELEMENT_DISCRETE", el(9, 2, 1, 7), "*PART", "s", f10(2, 2, 2), "*SECTION_DISCRETE", f10(2, 0), f10(0.0)] + MAT
+    cases += [("*MAT_SPRING_NONLINEAR_ELASTIC", "LCD", lambda n: link + ["*MAT_SPRING_NONLINEAR_ELASTIC", f10(2, 5 * n)]), ("*MAT_SPRING_NONLINEAR_ELASTIC", "LCR", lambda n: link + ["*MAT_SPRING_NONLINEAR_ELASTIC", f10(2, 5, 6 * n)]),
+              ("*MAT_DAMPER_NONLINEAR_VISCOUS", "LCDR", lambda n: link + ["*MAT_DAMPER_NONLINEAR_VISCOUS", f10(2, 5 * n)])]
+    for kw, cell, card in cases:
+        for n in (-1, 1):
+            rc, o, _ = run(base + card(n))
+            said = "덱 결함 — %s 에 음수(-" % cell in run.why(kw)
+            check("★%s 의 %s 가 음수면 starter 가 멈춘다고 먼저 말한다" % (kw, cell) if n < 0 else "%s 의 %s 가 양수면 말하지 않는다" % (kw, cell), rc == 3 and said == (n < 0) and (n > 0 or run.cls(kw) == "dropped"), (rc, run.cls(kw), run.why(kw)))
+    rc, o, _ = run(base + steel("*MAT_PIECEWISE_LINEAR_PLASTICITY", 0.0, 0.0, 6, -6))
+    check("024 의 음수 LCSR 은 매뉴얼에 뜻이 있다(이분 탐색) — 덱 결함이라 하지 않는다", "음수" not in run.why("*MAT_PIECEWISE_LINEAR_PLASTICITY"), run.why("*MAT_PIECEWISE_LINEAR_PLASTICITY"))
+    # 덱에 없는 번호만 든 세트 — 아무 데도 걸리지 않고, 절점 하중이면 멈춘다(오류 3026)
+    DECK = TWO + CV + ["*SET_NODE_LIST", f10(11), f10(901, 902), "*SET_NODE_LIST", f10(12), f10(1, 902), "*SET_PART_LIST", f10(21), f10(98, 99), "*SET_PART_LIST", f10(22), f10(1, 99)]
+    for kw, card, more, what in (("*LOAD_NODE_SET", lambda i: f10(i, 3, 3, 1.0), [], "절점이"), ("*BOUNDARY_SPC_SET", lambda i: f10(i, 0, 1, 1, 1), [], "절점이"), ("*BOUNDARY_PRESCRIBED_MOTION_SET", lambda i: f10(i, 3, 0, 3, 1.0), [], "절점이"), ("*INITIAL_VELOCITY", lambda i: f10(i), [f10(0.0, 0.0, -1.0)], "절점이"),
+                                 ("*INITIAL_VELOCITY_GENERATION", lambda i: f10(i + 10, 1, 0.0, 0.0, 0.0, -1.0), [f10(0.0)], "파트가"), ("*CONTACT_AUTOMATIC_SINGLE_SURFACE", lambda i: f10(i + 10, 0, 2), [f10(0.1), f10(0.0)], "파트가")):
+        for i in (11, 12):
+            rc, o, _ = run(DECK + [kw, card(i)] + more)
+            gone = i == 11
+            check("%s%s — %s" % ("★" if gone else "", kw, "덱에 없는 번호만 든 세트면 빼고 말한다" if gone else "하나라도 있으면 그대로다"), (kw in o.keys()) != gone and ("%s 하나도 덱에 없다" % what in run.why(kw)) == gone, (o.keys(), run.why(kw)))
+    for name, kw, rows in (("접촉에서 뺄 파트", "*CONTACT_AUTOMATIC_SINGLE_SURFACE", [f10(21, 0, 6), f10(0.1), f10(0.0)]), ("초기 속도에서 뺄 절점", "*INITIAL_VELOCITY", [f10(12, 11), f10(0.0, 0.0, -1.0), f10(0.0)]), ("벽에서 뺄 절점", "*RIGIDWALL_PLANAR", [f10(12, 11), f10(0.0, 0.0, -1.0, 0.0, 0.0, 1.0)])):
+        rc, o, _ = run(DECK + [kw] + rows)
+        check("%s의 세트는 빠진 번호뿐이어도 카드를 남긴다(뺄 것이 없을 뿐이다)" % name, kw in o.keys() and "하나도 덱에 없다" not in run.why(kw), (o.keys(), run.why(kw)))
+
+
+def layers(run):
+    """층마다의 재질 각(ICOMP 1) — starter 는 두께 셸에서만 읽고, LONG 카드면 한 줄에서 넷만 읽는다(starter 안쪽 값으로 재 봄, 2026-12-26)."""
+    print("Z3 층마다의 각")
+    more = [node(i + 201, c[0] + 5, c[1], c[2]) for i, c in enumerate(CUBE)]
+    ortho = ["*MAT_ORTHOTROPIC_ELASTIC", f10(9, "1.5E-09", 130000.0, 9000.0, 9000.0, 0.02, 0.02, 0.3), f10(5000.0, 5000.0, 3000.0, 0.0, 0.0), f10(0.0, 0.0, 0.0, 1.0, 0.0, 0.0), f10(0.0, 0.0, 0.0, 0.0, 1.0, 0.0)]
+    angle = lambda s, n: ["%g" % (10 * s + k) for k in range(n)]
+    def deck(kw, layers_, mat=ortho, icomp=1, turn=angle, title=False):
+        thick = kw == "*SECTION_TSHELL"
+        els = ["*ELEMENT_TSHELL", el(21, 5, *range(1, 9)), el(22, 6, *range(201, 209))] if thick else ["*ELEMENT_SHELL", el(21, 5, 1, 2, 3, 4), el(22, 6, 201, 202, 203, 204)]
+        sec = [kw + "_TITLE" * title]
+        for s, n in enumerate(layers_, 5):
+            a = turn(s, n)
+            sec += ["sec %d" % s] * title + [f10(s, 1 if thick else 2, 1.0, n, 0, 0, icomp)] + ([] if thick else [f10(1.0, 1.0, 1.0, 1.0)]) + ([f10(*a[i:i + 8]) for i in range(0, n, 8)] if icomp else [])
+        return ["*NODE"] + NODES + more + els + ["*PART", "p", f10(5, 5, 9), "*PART", "q", f10(6, 5 + (len(layers_) > 1), 9)] + sec + mat + END
+    def got(o, kw, title=False):
+        """낸 섹션 카드의 줄들 — 표준 폭 표지(-)와 칸"""
+        head = [l for l in o.raw.split("\n") if l.startswith(kw)]
+        return head, [[x for x in cells(l) if x] for l in first(o, kw + "_TITLE" * title)]
+    T, S = "*SECTION_TSHELL", "*SECTION_SHELL"
+    for title in (False, True):
+        rc, o, _ = run(longer(deck(T, (5, 9), title=title)), head="*KEYWORD LONG=Y")
+        head, rows = got(o, T, title)
+        check("★LONG 덱의 두께 셸 — 층의 각이 넷을 넘으면 그 카드를 표준 폭(` -`)으로 적는다%s" % (" · 제목마다" if title else ""), len(head) == 1 and head[0].split()[1:] == ["-"] and [r for r in rows if len(r) == 8][-1:] == [["%d" % (60 + k) for k in range(8)]] and rows[-1] == ["68"] and "표준 폭" in run.why(T + "_TITLE" * title), (head, rows, run.why(T + "_TITLE" * title)))
+    rc, o, _ = run(longer(deck(T, (4,))), head="*KEYWORD LONG=Y")
+    check("층이 넷이면 LONG 그대로다(제대로 읽힌다)", got(o, T)[0] == [T] and "표준 폭" not in run.why(T), (got(o, T), run.why(T)))
+    rc, o, _ = run(deck(T, (5, 9)))
+    check("표준 폭 덱은 그대로다 · 두께 셸의 각은 읽힌다", got(o, T)[0] == [T] and "표준 폭" not in run.why(T) and "재질 각" not in run.why(T), (got(o, T)[0], run.why(T)))
+    rc, o, _ = run(longer(deck(S, (9, 9))), head="*KEYWORD LONG=Y")
+    check("★LONG 덱에 겹쳐 적은 셸 섹션 — 그대로면 다음 섹션을 찾지 못하고 멈춘다(오류 178)", got(o, S)[0] == [S + " -"] and "오류 178" in run.why(S), (got(o, S), run.why(S)))
+    rc, o, _ = run(longer(deck(S, (9,))), head="*KEYWORD LONG=Y")
+    check("셸 섹션이 하나면 폭을 바꾸지 않는다", got(o, S)[0] == [S], got(o, S)[0])
+    for name, k, want in (("방향이 있는 재질이면 모든 층의 각이 0 이 된다고 말한다", {}, True), ("각이 모두 0 이면 말할 것이 없다", {"turn": lambda s, n: ["0"] * n}, False), ("방향이 없는 재질이면 각에 뜻이 없다", {"mat": ["*MAT_ELASTIC", f10(9, 7.85e-9, 2.1e5, 0.3)]}, False), ("ICOMP 가 0 이면 각의 줄이 없다", {"icomp": 0}, False)):
+        rc, o, _ = run(deck(S, (3,), **k))
+        check("%s셸의 층 각 — %s" % ("★" if want else "", name), ("재질 각" in run.why(S)) == want and (run.cls(S) == "dropped") == want and (not want or "50 · 51 · 52" in run.why(S)), (run.cls(S), run.why(S)))
+    # 보 요소 식
+    bar = lambda form: ["*ELEMENT_BEAM", el(9, 3, 1, 2, 3), "*PART", "bar", f10(3, 3, 1), "*SECTION_BEAM", f10(3, form, 1.0, 2, 0), f10(1.0, 1.0, 1.0, 1.0), f10(0.0)]
+    B_ = "*SECTION_BEAM"
+    for form in (5, 7, 8, 10, 11, 12, 13, 14, 1, 4):
+        rc, o, _ = run(BASE + bar(form))
+        bad = form not in (1, 4)
+        check("%sELFORM %d 인 보 — %s" % ("★" if bad else "", form, "starter 가 멈춘다고 먼저 말한다" if bad else "받는다"), ("받지 않는 보 요소 식" in run.why(B_)) == bad and (run.cls(B_) == "dropped") == bad, (run.cls(B_), run.why(B_)))
+
+
 def main():
     if len(sys.argv) != 2:
         print(__doc__)
@@ -2786,7 +2867,7 @@ def main():
     root = tempfile.mkdtemp(prefix="koorm_export_or_")
     try:
         run = Run(os.path.abspath(sys.argv[1]), root)
-        for f in (mesh, curve, scales, rigid, contact, parts, laminate, substitutes, viscous, loads, refs, forms, variables, undefined, pointers, lost, unread, named, numbers, scoped, options, received, blanks, rubbers, remarks, named_away, beam_cards, marks, stacked, commas, frictions, particles, erosion, titles, ledger):
+        for f in (mesh, curve, scales, rigid, contact, parts, laminate, substitutes, viscous, loads, refs, forms, variables, undefined, pointers, lost, unread, named, numbers, scoped, options, received, blanks, rubbers, remarks, named_away, beam_cards, marks, stacked, commas, frictions, particles, erosion, titles, stops, layers, ledger):
             f(run)
     finally:
         shutil.rmtree(root, ignore_errors=True)
