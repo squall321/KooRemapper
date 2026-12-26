@@ -1062,11 +1062,37 @@ async def reconcile_orphans() -> None:
             logger.warning("reconciled %d orphaned running job(s) → failed", result.rowcount)
 
 
+_DB_RETRY_SEC = 2.0
+_db_fails = 0           # 고리의 DB 일이 잇달아 실패한 수 — 끊긴 동안 는다
+
+
+async def _db_failed(what: str) -> None:
+    """DB 일이 실패했다 — 고리를 끝내지 않고 잠깐 뒤 다시 한다. 끊긴 동안 로그를 채우지 않게 처음과 1분쯤마다만 적는다."""
+    global _db_fails, _beat_at
+    if _db_fails % 30 == 0:
+        logger.exception("worker: %s failed (%d in a row) — trying again", what, _db_fails + 1)
+    _db_fails += 1
+    _beat_at = datetime.now(timezone.utc)
+    await asyncio.sleep(_DB_RETRY_SEC)
+
+
+async def _unclaim(db, since: datetime) -> None:
+    """집기의 답을 받지 못한 잡을 도로 줄에 세운다 — DB 에는 running 인데 돌리는 이가 없다. 그 뒤로 집은 잡은 없으니 그때부터의 것만 본다."""
+    await db.execute(update(Job).where(Job.status == "running", Job.external_kind.is_(None), Job.started_at >= since)
+                     .values(status="queued", started_at=None).execution_options(synchronize_session=False))
+    await db.commit()
+
+
 async def _loop() -> None:
-    global _beat_at
+    global _beat_at, _db_fails
     sem = asyncio.Semaphore(settings.worker_concurrency)
     tasks: set[asyncio.Task] = set()
-    await reconcile_orphans()
+    while not _stop.is_set():
+        try:
+            await reconcile_orphans()
+            break
+        except Exception:       # DB 가 아직 안 떴다 — 남은 running 을 닫기 전에는 집지 않는다
+            await _db_failed("closing orphaned jobs")
     logger.info("worker loop started (concurrency=%d)", settings.worker_concurrency)
     # 외부 잡 스캔은 **시간 기준**이다. "할 일이 없을 때만" 으로 하면 로컬 큐가 바쁜 동안
     # 외부 잡이 영영 마무리되지 않는다(기다리는 쪽은 그게 제일 답답하다).
@@ -1075,6 +1101,7 @@ async def _loop() -> None:
     # 첫 틱을 0 으로 두지 않는 이유 — 기동 직후에 바깥을 두드리면 기동 실패와 수신 실패가
     # 같은 순간에 섞여 로그에서 갈라지지 않는다.
     next_plm = asyncio.get_running_loop().time() + 30.0
+    lost_since: datetime | None = None      # 집다가 연결이 끊긴 때
     while not _stop.is_set():
         _beat_at = datetime.now(timezone.utc)
         loop_now = asyncio.get_running_loop().time()
@@ -1111,20 +1138,33 @@ async def _loop() -> None:
             await asyncio.wait(tasks, timeout=1.0, return_when=asyncio.FIRST_COMPLETED)
             continue
 
-        async with SessionLocal() as db:
-            job_id = await _claim_one(db)
+        asked = datetime.now(timezone.utc)
+        try:
+            async with SessionLocal() as db:
+                if lost_since is not None:
+                    await _unclaim(db, lost_since)
+                job_id = await _claim_one(db)
+            # honor cancel requested while queued
+            canceled = job_id in _CANCELED
+            if canceled:
+                async with SessionLocal() as db:
+                    j = await db.get(Job, job_id)
+                    if j:
+                        j.status = "canceled"
+                        j.finished_at = func.clock_timestamp()
+                        await db.commit()
+                _CANCELED.discard(job_id)
+        except Exception:       # DB 와 끊겼다 — 여기서 고리가 끝나면 API 를 다시 띄울 때까지 잡이 쌓인다
+            lost_since = lost_since or asked
+            await _db_failed("claiming a job")
+            continue
+        if _db_fails:
+            logger.warning("worker: the database answers again after %d failure(s)", _db_fails)
+        lost_since, _db_fails = None, 0
+        if canceled:
+            continue
         if job_id is None:
             await asyncio.sleep(1.0)
-            continue
-        # honor cancel requested while queued
-        if job_id in _CANCELED:
-            async with SessionLocal() as db:
-                j = await db.get(Job, job_id)
-                if j:
-                    j.status = "canceled"
-                    j.finished_at = func.clock_timestamp()
-                    await db.commit()
-            _CANCELED.discard(job_id)
             continue
 
         await sem.acquire()
@@ -1171,14 +1211,16 @@ def start_worker() -> None:
 def worker_state() -> dict:
     """이 서버의 워커가 살아 있나(system/status 의 worker 칸). 고리는 할 일이 없어도, 자리가 다 차도 1초쯤마다 돈다 — 바깥(외부 잡 ·
     기준정보)을 기다리는 동안만 박동이 늦는다."""
-    note = None
-    if _worker_task is None:
+    note, alive = None, _worker_task is not None and not _worker_task.done()
+    if alive and _db_fails:
+        note = "DB 에 닿지 못해 잡을 집지 못하고 있습니다 — 다시 이어지면 저절로 돕니다"
+    elif _worker_task is None:
         note = "이 서버에는 워커가 없습니다 — 대기 중인 잡이 돌지 않습니다"
-    elif _worker_task.done():
+    elif not alive:
         exc = None if _worker_task.cancelled() else _worker_task.exception()
         note = (f"워커가 멈췄습니다{f'({type(exc).__name__})' if exc else ''} — 대기 중인 잡이 돌지 않습니다. 까닭은 서버 로그에 있고, "
                 "API 를 다시 띄우면 다시 돕니다")
-    return {"alive": note is None, "last_beat_at": _beat_at.isoformat() if _beat_at else None,
+    return {"alive": alive, "last_beat_at": _beat_at.isoformat() if _beat_at else None,
             "beat_age_s": round((datetime.now(timezone.utc) - _beat_at).total_seconds(), 1) if _beat_at else None, "note": note}
 
 

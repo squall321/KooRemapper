@@ -264,6 +264,88 @@ async def test_the_status_says_whether_the_worker_beats(db, quiet_loop, caplog):
         await drop(u)
 
 
+async def test_a_broken_database_connection_does_not_end_the_worker(quiet_loop, caplog):
+    """기동 때 고아를 닫다가, 또 잡을 집다가 DB 와 끊겨도 고리는 다시 해 본다 — 예전에는 한 번에 끝나 API 를 다시 띄울 때까지 잡이 쌓였다."""
+    broken, jobs, ran, seen = 3, ["J1"], [], []
+
+    class NoDb:
+        async def __aenter__(self):
+            return None
+
+        async def __aexit__(self, *exc):
+            return False
+
+    async def orphans():
+        seen.append("orphans")
+        if len(seen) == 1:
+            raise OSError("Connect call failed")
+
+    async def pick(_db):
+        nonlocal broken
+        seen.append("claim")
+        if broken:
+            broken -= 1
+            state = rl.worker_state()
+            assert state["alive"] is True and (state["note"] is None or "DB 에 닿지 못해" in state["note"])
+            raise OSError("Connect call failed")
+        return jobs.pop(0) if jobs else None
+
+    async def unclaim(_db, since):
+        seen.append("unclaim")
+
+    async def execute(jid):
+        ran.append(jid)
+    for name, fake in (("SessionLocal", NoDb), ("reconcile_orphans", orphans), ("_claim_one", pick), ("_unclaim", unclaim), ("_execute", execute),
+                       ("_DB_RETRY_SEC", 0.02), ("_db_fails", 0)):
+        quiet_loop.setattr(rl, name, fake)
+    rl.start_worker()
+
+    async def done():
+        return ran == ["J1"] and rl.worker_state()["note"] is None
+    await until(done)
+    assert seen[:9] == ["orphans", "orphans", "claim", "unclaim", "claim", "unclaim", "claim", "unclaim", "claim"], seen
+    assert rl.worker_state()["alive"] is True
+    # 끊긴 동안 같은 줄로 로그를 채우지 않는다 — 처음 한 번과 돌아온 때
+    said = [r.getMessage() for r in caplog.records if r.getMessage().startswith("worker: ")]
+    assert len(said) == 2 and "closing orphaned jobs failed (1 in a row)" in said[0] and "answers again after 4 failure(s)" in said[1], said
+
+
+async def test_a_job_whose_claim_was_never_answered_is_still_run(db, quiet_loop):
+    """집기는 DB 에 남았는데 답이 오다 끊긴 잡 — 돌리는 이가 없는 채 running 으로 남아 그 세션을 막지 않는다."""
+    u, claims, ran = await make_user(db), [], []
+    try:
+        mine = (await queued(db, u))[0]
+        behind = (await queued(db, u, behind=True))[0]                         # 앞서 돌던 잡은 건드리지 않는다
+        real = rl._claim_one
+
+        async def pick(s):
+            if len(claims) >= 2:
+                return None
+            claims.append(await real(s))
+            if len(claims) == 1:
+                raise OSError("connection was closed in the middle of operation")
+            return claims[-1]
+
+        async def execute(jid):
+            ran.append(jid)
+        quiet_loop.setattr(rl, "_claim_one", pick)
+        quiet_loop.setattr(rl, "_execute", execute)
+        quiet_loop.setattr(rl, "_DB_RETRY_SEC", 0.02)
+        quiet_loop.setattr(rl, "_db_fails", 0)
+        rl.start_worker()
+
+        async def both():
+            return len(claims) == 2 and len(ran) == 1
+        await until(both)
+        assert claims == [mine, mine] and ran == [mine]
+        async with SessionLocal() as s:
+            front = (await s.execute(select(Job.status).where(Job.session_id == (await s.get(Job, behind)).session_id, Job.id != behind))).scalar_one()
+        assert front == "running" and (await state(behind))[0] == "queued"
+    finally:
+        await end_loop()
+        await drop(u)
+
+
 async def test_the_heart_beats_while_every_slot_is_busy(quiet_loop):
     """긴 잡이 자리를 다 채워도 워커가 멈춘 것처럼 보이지 않고, 자리가 없는 잡은 집지 않는다(queued 로 남아 취소가 바로 된다)."""
     jobs, busy, started = ["J1", "J2"], asyncio.Event(), []

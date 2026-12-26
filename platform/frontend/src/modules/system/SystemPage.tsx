@@ -18,7 +18,8 @@ type SystemStatus = {
   env: string
   api: { ok: boolean; port: number }
   database: { ok: boolean }
-  worker: { concurrency: number; queued: number; running: number }
+  /** alive 가 false 면 대기 잡이 돌지 않는다 — note 가 까닭이다. 심장 박동은 1초쯤마다 뛴다 */
+  worker: { concurrency: number; queued: number; running: number; alive?: boolean; beat_age_s?: number | null; note?: string | null }
   binary: { present: boolean; path: string }
   gmsh: { available: boolean; note?: string }
   mcp: { port: number; url: string | null; url_note?: string | null }
@@ -118,6 +119,17 @@ function ConnectBlock({ icon, title, cmd }: { icon: React.ReactNode; title: stri
   )
 }
 
+/** 워커가 도나 — 멈췄으면 까닭을 그대로 보인다. 바깥을 기다리는 동안은 박동만 늦으므로 1분을 넘을 때만 말한다. */
+export function WorkerBadge({ w }: { w: SystemStatus['worker'] }) {
+  const late = w.alive !== false && (w.beat_age_s ?? 0) > 60
+  return (
+    <>
+      <OkBadge ok={w.alive !== false} on="도는 중" off="멈춤" />
+      {(w.note || late) && <div className="mt-1.5 text-xs text-warning leading-snug">{w.note ?? `${Math.round(w.beat_age_s!)}초째 응답이 없습니다. 외부 잡의 답을 기다리는 중일 수 있습니다.`}</div>}
+    </>
+  )
+}
+
 export function SystemPage() {
   const status = useQuery({ queryKey: ['system', 'status'], queryFn: getStatus, refetchInterval: 3000 })
   const caps = useQuery({ queryKey: ['system', 'capabilities'], queryFn: getCapabilities })
@@ -170,11 +182,7 @@ export function SystemPage() {
                 <span>{s.worker.queued}</span><span className="text-muted text-xs font-normal">대기</span>
               </span>
             }
-            badge={
-              status.isFetching
-                ? <span className="inline-flex items-center gap-1 text-[11px] text-muted"><Spinner className="h-3 w-3" /> 실시간</span>
-                : <span className="text-[11px] text-muted">실시간 (3s)</span>
-            }
+            badge={<WorkerBadge w={s.worker} />}
           />
           <StatCard
             icon={<ListChecks size={20} />}
