@@ -64,10 +64,12 @@ def bent_shell():
 
 
 MAT = "material_card: |\n%s*MAT_ELASTIC\n%s     @MID@  7.85E-09    210000       0.3\n"
+CZM = ("    czm_material_card: |\n      *MAT_COHESIVE_MIXED_MODE\n           @MID@       1.0         0       0.0     1.0E6     1.0E6       1.0       2.0\n"
+       "             1.0      50.0      30.0\n")   # 응집 파트의 재질 — 없으면 rc 1(2026-12-26)
 OPS = {
     "xsurf": lambda p, how="": "  - type: extract_surface\n    target_pid: %d\n    output_pid: 33\n    thickness: 0.1\n" % p + ("    face: %s\n" % how if how else ""),
     "offset": lambda p, how: "  - type: offset\n    source_pid: %d\n    element_type: %s\n    offset_direction: %s\n    thickness: 0.2\n    num_layers: 1\n"
-                             "    connection_mode: %s\n    " % ((p,) + tuple(how.split())) + MAT % (" " * 6, " " * 6),
+                             "    connection_mode: %s\n    " % ((p,) + tuple(how.split())) + MAT % (" " * 6, " " * 6) + (CZM if how.endswith("czm") else ""),
     "restack": lambda p, how: "  - type: restack\n    target_pid: %d\n    direction: z\n    element_type: %s\n    pid_refs: warn\n    layers:\n" % (p, how)
                               + ("      - thickness: 0.5\n        " + MAT % (" " * 10, " " * 10)) * 2,
     "replace": lambda p, how="": "  - type: replace\n    target_pid: %d\n    detail_flat: flat.k\n    shell_bent: shell.k\n    pid_refs: warn\n" % p,

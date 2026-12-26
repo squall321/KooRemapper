@@ -1018,7 +1018,10 @@ private:
                             const std::vector<AddedElement>& offsetElements);
     void applyConnectionCZM(const std::vector<ShellElement>& sourceSurface,
                            std::vector<AddedElement>& offsetElements,
-                           const OffsetOperation& op);
+                           const OffsetOperation& op, int layerSecid);
+    bool sectionIdTaken(int secid, bool guess) const;
+    bool offsetNumbersRefused(const OffsetOperation& op);                                 // 적어 준 번호 · 응집 재질 — 층을 짓기 전에
+    int addCzmPart(const OffsetOperation& op, int layerSecid, const std::string& title);   // 응집 파트의 *PART · 섹션 · 재질 — PID 를 돌려준다
     void applyConnectionContact(const std::vector<ShellElement>& sourceSurface,
                                std::vector<AddedElement>& offsetElements,
                                int sourcePid, int newPid);
@@ -1029,7 +1032,7 @@ private:
                                      const MaterialModel& mat);
     void createCzmElementsForDualOffset(const std::vector<ShellElement>& sourceSurface,
                                        const std::map<int, int>& origToBottomNode,
-                                       const OffsetOperation& op);
+                                       const OffsetOperation& op, int layerSecid);
     void addContactHint(int sourcePid, int offsetPid);
 
     // Utility

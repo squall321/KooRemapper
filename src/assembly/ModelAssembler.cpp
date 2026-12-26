@@ -16048,6 +16048,62 @@ bool ModelAssembler::applyOffset(const OffsetOperation& op, double E, double nu)
     return true;
 }
 
+// 그 번호의 섹션이 있나 — 주 덱 · 인클루드 · 앞 단계가 더한 블록과 사본. guess 면 파트가 가리키기만 하는 번호와 꼴을 모르는 섹션 블록의 숫자까지 넉넉히(새 번호를 고를 때)
+bool ModelAssembler::sectionIdTaken(int secid, bool guess) const {
+    const auto in = [&](const std::vector<std::string>& L) {
+        return guess ? cur_scanSectionIdsInUse(L).count(secid) > 0 : cur_scanSectionIds(L).count(secid) > 0 || cur_scanSectionSets(L).defs.count(secid) > 0;
+    };
+    for (const auto& c : sectionCopies_) if (c.secid == secid) return true;
+    if (guess) for (const auto& [pid, p] : baseMesh_.parts) { (void)pid; if (p.sectionId == secid) return true; }
+    if (in(rawLines_)) return true;
+    for (const auto& f : incl_.files) if (in(f.lines)) return true;
+    for (const auto& b : addedKeywordBlocks_) if (in(ma_blockLines(b))) return true;
+    return std::any_of(addedDecks_.begin(), addedDecks_.end(), in);
+}
+
+// 층을 짓기 전에 볼 번호와 재질 — 적어 준 번호가 이미 쓰이거나(new_pid 는 applyOffset 이 본다) 응집 파트(connection_mode: czm)의 재질이 어디에도 없으면 참 ·
+//   errorMessage_(2026-12-26 — 예전엔 같은 번호의 카드가 둘이거나 *PART 가 정의되지 않은 MID 를 가리키는 덱을 rc 0 으로 냈다)
+bool ModelAssembler::offsetNumbersRefused(const OffsetOperation& op) {
+    const auto material = [&](int mid) {
+        const auto in = [&](const std::vector<std::string>& L) { return cur_scanMaterialIds(L).count(mid) > 0; };
+        if (in(rawLines_)) return true;
+        for (const auto& f : incl_.files) if (in(f.lines)) return true;
+        for (const auto& b : addedKeywordBlocks_) if (in(ma_blockLines(b))) return true;
+        return std::any_of(addedDecks_.begin(), addedDecks_.end(), in);
+    };
+    const auto used = [](const char* key, int id, const char* what) {
+        return std::string(key) + " " + std::to_string(id) + " 은 이 모델(주 덱 · 인클루드 · 앞 처리)이 이미 쓰는 " + what + " 번호다 — 새 번호를 주거나 빼십시오(빼면 최대값 위 새 번호)";
+    };
+    std::string why;
+    if (op.newSecid > 0 && sectionIdTaken(op.newSecid, false)) why = used("new_secid", op.newSecid, "섹션");
+    else if (op.newMid > 0 && material(op.newMid)) why = used("new_mid", op.newMid, "재질");
+    bool second = false;   // 2차 원천의 czm 은 아래에서 어차피 멈춘다 — 재질보다 그 까닭을 먼저 말한다
+    if (why.empty() && op.connectionMode == "czm" && offsetSecondOrderSource(op.sourcePid, second) && !second) {
+        const bool card = !deckscan::trim(op.czmMaterialCard).empty();
+        if (op.czmPartId > 0 && op.czmPartId == op.newPid) why = "czm_part_id 와 new_pid 가 같은 번호(" + std::to_string(op.newPid) + ")다 — 응집 층과 새 층은 다른 파트다";
+        else if (op.czmPartId > 0 && partIdInUse(op.czmPartId)) why = used("czm_part_id", op.czmPartId, "파트");
+        else if (card && op.czmMid > 0 && op.czmMid == op.newMid) why = "czm_mid 와 new_mid 가 같은 번호(" + std::to_string(op.newMid) + ")다 — 카드가 둘이면 번호도 달라야 한다";
+        else if (card && op.czmMid > 0 && material(op.czmMid))
+            why = "czm_mid " + std::to_string(op.czmMid) + " 은 이 모델(주 덱 · 인클루드 · 앞 처리)에 이미 있는 재질이다 — 그 재질을 쓰려면 czm_material_card 를 빼고, 새 재질이면 다른 번호를 주십시오";
+        else if (!card && op.czmMid <= 0)
+            why = "connection_mode: czm 에 응집 재질이 없다 — 응집 파트의 *PART 가 정의되지 않은 MID 를 가리키게 된다. 응집 재질의 *MAT 카드를 czm_material_card 로 주거나, "
+                  "모델에 이미 있는 응집 재질이면 그 번호를 czm_mid 로 적으십시오";
+        else if (!card && op.czmMid != op.newMid && !material(op.czmMid)) {
+            const std::string gap = include_closure::unreadText(incl_, nullptr);   // 못 읽은 인클루드가 있으면 없다고 단정하지 않는다
+            if (gap.empty()) why = "czm_mid " + std::to_string(op.czmMid) + " 을 정의한 *MAT 카드가 주 덱에도 인클루드에도 없다 — 응집 재질의 카드를 czm_material_card 로 주십시오";
+            else infoMessages.push_back("  [WARN] offset: czm_mid " + std::to_string(op.czmMid) + " 을 정의한 *MAT 카드를 찾지 못했다 — " + gap + ". 번호를 적은 그대로 쓴다");
+        }
+    }
+    if (!why.empty()) {
+        errorMessage_ = "offset: " + why + " — 출력 파일을 쓰지 않았습니다";
+        return true;
+    }
+    // 새 층이 저절로 받을 다음 번호가 적어 준 응집 번호면 건너뛴다
+    if (op.connectionMode == "czm" && op.newPid <= 0 && op.czmPartId == maxPartId_ + 1) ++maxPartId_;
+    if (op.connectionMode == "czm" && op.newMid <= 0 && op.czmMid == maxMaterialId_ + 1) ++maxMaterialId_;
+    return false;
+}
+
 bool ModelAssembler::applyOffsetImpl(const OffsetOperation& op, double E, double nu) {
     // 대상이 인클루드 안에만 있으면 멈춘다 — 주 덱만 고쳐 아무것도 안 바뀐 덱을 내지 않는다(`targetsReachable` · 2026-10-17)
     if (!targetsReachable({op.sourcePid}, "offset")) return false;
@@ -16110,6 +16166,7 @@ bool ModelAssembler::applyOffsetImpl(const OffsetOperation& op, double E, double
                         "새 층의 *MAT 카드를 material_card 로 주라(원 파트와 같은 재질이면 그 카드를 MID 칸만 @MID@ 로 바꿔 적는다)";
         return false;
     }
+    if (!inheritOffsetDir_ && offsetNumbersRefused(op)) return false;   // 다층의 둘째 층부터는 첫 층에서 이미 봤다
 
     // Check for dual offset mode
     bool isDualOffset = (op.prestressMode == "dual_offset");
@@ -16452,7 +16509,7 @@ bool ModelAssembler::applyOffsetImpl(const OffsetOperation& op, double E, double
             for (size_t i = 0; i < offsetElements.size(); ++i) {
                 addedElements_[startIdx + i] = offsetElements[i];
             }
-            applyConnectionCZM(sourceSurface, offsetElements, op);
+            applyConnectionCZM(sourceSurface, offsetElements, op, actualSecid);
 
             // Update again after CZM modifications
             for (size_t i = 0; i < offsetElements.size(); ++i) {
@@ -18043,14 +18100,31 @@ void ModelAssembler::applyConnectionTied(
     std::cout << "[INFO] Connection mode: tied (node sharing)\n";
 }
 
+// 응집 파트의 번호를 정하고 *PART · 섹션 · 재질을 적는다(솔리드 · 두께 셸 층과 dual_offset 이 같이 쓴다). 섹션은 응집 PID 와 같은 번호를 쓰고, 그 번호의 섹션이 이미
+//   있으면(덱 · 앞 단계 · 이 층) 새 번호다(2026-12-26 — 예전엔 늘 같은 번호라 matswap 뒤에는 두 섹션이 한 SECID 를 썼다). 다층은 층마다 부른다 — 적어 준 번호의 카드는
+//   첫 층에서 한 번만 쓴다
+int ModelAssembler::addCzmPart(const OffsetOperation& op, int layerSecid, const std::string& title) {
+    const bool later = inheritOffsetDir_;
+    if (later && op.czmPartId > 0) return op.czmPartId;
+    const int pid = op.czmPartId > 0 ? op.czmPartId : bumpId(maxPartId_, "파트 번호");
+    const int mid = op.czmMid > 0 ? op.czmMid : bumpId(maxMaterialId_, "재질 번호");
+    int secid = pid;
+    while ((secid == layerSecid || sectionIdTaken(secid, true)) && idOverflow_.empty()) secid = bumpId(maxSectionId_, "섹션 번호");
+    maxPartId_ = std::max(maxPartId_, pid);   // 적어 준 번호도 커서에 올린다 — 뒤 층 · 뒤 op 이 다시 내지 않게
+    maxSectionId_ = std::max(maxSectionId_, secid);
+    maxMaterialId_ = std::max(maxMaterialId_, mid);
+    addedKeywordBlocks_.push_back(formatPartBlock(pid, secid, mid, title));
+    addedKeywordBlocks_.push_back(formatCzmSectionBlock(secid));
+    if (!(later && op.czmMid > 0)) addedKeywordBlocks_.push_back(matCardAssignMid(op.czmMaterialCard, mid));
+    return pid;
+}
+
 void ModelAssembler::applyConnectionCZM(
     const std::vector<ShellElement>& sourceSurface,
     std::vector<AddedElement>& offsetElements,
-    const OffsetOperation& op) {
+    const OffsetOperation& op, int layerSecid) {
 
-    int czmPid = op.czmPartId > 0 ? op.czmPartId : bumpId(maxPartId_, "파트 번호");
-    int czmSecid = czmPid;
-    int czmMid = op.czmMid > 0 ? op.czmMid : bumpId(maxMaterialId_, "재질 번호");
+    const int czmPid = addCzmPart(op, layerSecid, "CZM_Layer");
 
     std::cout << "[INFO] Connection mode: czm (cohesive elements, PID=" << czmPid << ")\n";
 
@@ -18106,15 +18180,6 @@ void ModelAssembler::applyConnectionCZM(
 
         addedElements_.push_back(cohElem);
     }
-
-    // 4. CZM keywords
-    std::string partBlock = formatPartBlock(czmPid, czmSecid, czmMid, "CZM_Layer");
-    std::string sectionBlock = formatCzmSectionBlock(czmSecid);
-    std::string materialBlock = matCardAssignMid(op.czmMaterialCard, czmMid);
-
-    addedKeywordBlocks_.push_back(partBlock);
-    addedKeywordBlocks_.push_back(sectionBlock);
-    addedKeywordBlocks_.push_back(materialBlock);
 
     std::cout << "[INFO] Created " << sourceSurface.size() << " CZM elements\n";
 }
@@ -18264,6 +18329,9 @@ bool ModelAssembler::applyDualOffsetPrestress(const OffsetOperation& op, double 
     int actualPid = (op.newPid > 0) ? op.newPid : (bumpId(maxPartId_, "파트 번호"));
     int actualSecid = (op.newSecid > 0) ? op.newSecid : (bumpId(maxSectionId_, "섹션 번호"));
     int actualMid = (op.newMid > 0) ? op.newMid : (bumpId(maxMaterialId_, "재질 번호"));
+    maxPartId_ = std::max(maxPartId_, actualPid);   // 적어 준 번호도 커서에 올린다(보통 층과 같다 · 2026-12-26)
+    maxSectionId_ = std::max(maxSectionId_, actualSecid);
+    maxMaterialId_ = std::max(maxMaterialId_, actualMid);
 
     // 3. Extract source surface
     std::vector<ShellElement> sourceSurface;
@@ -18351,7 +18419,7 @@ bool ModelAssembler::applyDualOffsetPrestress(const OffsetOperation& op, double 
 
     // 9. Create CZM/Contact
     if (op.connectionMode == "czm") {
-        createCzmElementsForDualOffset(sourceSurface, origToBottomNode, op);
+        createCzmElementsForDualOffset(sourceSurface, origToBottomNode, op, actualSecid);
     } else if (op.connectionMode == "contact") {
         addContactHint(op.sourcePid, actualPid);
     }
@@ -18468,11 +18536,9 @@ void ModelAssembler::calculateDualOffsetPrestress(
 void ModelAssembler::createCzmElementsForDualOffset(
     const std::vector<ShellElement>& sourceSurface,
     const std::map<int, int>& origToBottomNode,
-    const OffsetOperation& op) {
+    const OffsetOperation& op, int layerSecid) {
 
-    int czmPid = op.czmPartId > 0 ? op.czmPartId : bumpId(maxPartId_, "파트 번호");
-    int czmSecid = czmPid;
-    int czmMid = bumpId(maxMaterialId_, "재질 번호");
+    const int czmPid = addCzmPart(op, layerSecid, "CZM_DualOffset");
 
     std::cout << "[INFO] Creating CZM elements for dual offset (PID=" << czmPid << ")\n";
 
@@ -18502,15 +18568,6 @@ void ModelAssembler::createCzmElementsForDualOffset(
 
         addedElements_.push_back(cohElem);
     }
-
-    // CZM keywords
-    std::string partBlock = formatPartBlock(czmPid, czmSecid, czmMid, "CZM_DualOffset");
-    std::string sectionBlock = formatCzmSectionBlock(czmSecid);
-    std::string materialBlock = matCardAssignMid(op.czmMaterialCard, czmMid);
-
-    addedKeywordBlocks_.push_back(partBlock);
-    addedKeywordBlocks_.push_back(sectionBlock);
-    addedKeywordBlocks_.push_back(materialBlock);
 
     std::cout << "[INFO] Created " << sourceSurface.size()
               << " CZM elements for dual offset\n";
