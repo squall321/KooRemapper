@@ -325,7 +325,7 @@ def deck_row(files) -> dict:
             if one is not None else None, "top_decks": [f.filename for f in top]}
 
 
-_KEPT: OrderedDict[str, dict] = OrderedDict()          # 세션 → {version, row, brief} — 입력 파일이 그대로면 다시 읽지 않는다(파일 하나의 메타가 수백 KB 다)
+_KEPT: OrderedDict[str, dict] = OrderedDict()          # 세션 → {version, row, brief} — 파일이 그대로면 다시 읽지 않는다(파일 하나의 메타가 수백 KB 다)
 KEPT_MAX = 2000
 BRIEF_STEP = 10                                        # 요지를 셀 때 한 번에 읽는 메타의 수
 
@@ -341,7 +341,7 @@ async def deck_briefs(db: AsyncSession, session_ids: list[str]) -> dict[str, dic
 
 
 async def _decks(db: AsyncSession, session_ids: list[str], *, brief: bool = False) -> dict[str, dict]:
-    """세션마다 센 것 — 입력 파일의 행이 그대로면 앞서 센 것이다."""
+    """세션마다 센 것 — 파일의 행이 그대로면 앞서 센 것이다. 입력 파일이 없는 세션은 없다."""
     if not session_ids:
         return {}
     versions = await _versions(db, session_ids)
@@ -360,13 +360,16 @@ async def _decks(db: AsyncSession, session_ids: list[str], *, brief: bool = Fals
 
 
 async def _versions(db: AsyncSession, session_ids: list[str]) -> dict[str, tuple]:
-    """세션마다 입력 파일 행의 판 — 행을 고치면 xmin 이나 ctid 가 바뀐다. 메타는 읽지 않는다."""
+    """입력 파일이 있는 세션마다 파일 행의 판 — 행을 고치면 xmin 이나 ctid 가 바뀐다. 덱이 작업의 산출을 부를 수 있어 산출도 센다. 메타는 읽지 않는다."""
     F = SessionFile
-    got: dict[str, tuple] = {}
+    got: dict[str, list] = {}
+    decks: set[str] = set()
     mark = literal_column(f"{F.__tablename__}.xmin::text || {F.__tablename__}.ctid::text")
-    for sid, fid, v in (await db.execute(select(F.session_id, F.id, mark).where(F.session_id.in_(session_ids), F.kind == "input").order_by(F.id))).all():
-        got[sid] = got.get(sid, ()) + ((fid, v),)
-    return got
+    for sid, fid, kind, v in (await db.execute(select(F.session_id, F.id, F.kind, mark).where(F.session_id.in_(session_ids)).order_by(F.id))).all():
+        got.setdefault(sid, []).append((fid, v))
+        if kind == "input":
+            decks.add(sid)
+    return {sid: tuple(v) for sid, v in got.items() if sid in decks}
 
 
 async def _count_briefs(db: AsyncSession, light: dict[str, list], out: dict[str, dict]) -> None:
@@ -375,7 +378,7 @@ async def _count_briefs(db: AsyncSession, light: dict[str, list], out: dict[str,
     picks = {}
     for sid, files in light.items():
         out[sid]["brief"] = None
-        if top := auto_svc.top_decks(files):
+        if top := auto_svc.top_decks([f for f in files if f.kind == "input"]):
             best = max(top, key=lambda f: (f.meta.get("elements") or 0, -f.id))
             picks[best.id] = (sid, best, len(top) > 1, deck_overview.closure(sys.modules[__name__], files, best))
 
@@ -391,19 +394,34 @@ async def _count_briefs(db: AsyncSession, light: dict[str, list], out: dict[str,
 
 
 async def _light_files(db: AsyncSession, session_ids: list[str]) -> dict[str, list]:
-    """세션마다의 입력 파일 — 메타 전체가 아니라 쓰는 칸만 읽는다(파트 표는 DB 가 센 줄 수로)."""
+    """세션마다의 파일 — 입력 파일은 메타 전체가 아니라 쓰는 칸만 읽는다(파트 표는 DB 가 센 줄 수로). 산출은 이름만 읽고, 덱이 부르는 것만 같은 칸을 읽는다(일괄 작업의 산출이
+    수백 개인 세션이 있다)."""
     if not session_ids:
         return {}
     F = SessionFile
     table, called = F.meta["modelmeta"]["parts"], F.meta["modelmeta"]["include_closure"]
     got: dict[str, list] = {}
-    for sid, fid, name, inc, parts, elems, cards, whole, cut, unread, names, rows in (await db.execute(
-            select(F.session_id, F.id, F.filename, F.meta["includes"], F.meta["parts"], F.meta["elements"], F.meta["keyword_counts"], F.meta["keyword_counts_whole"],
-                   F.meta["truncated_scan"], called["not_followed"], called["names"], case((func.jsonb_typeof(table) == "array", func.jsonb_array_length(table))))
-            .where(F.session_id.in_(session_ids), F.kind == "input").order_by(F.id))).all():
-        got.setdefault(sid, []).append(SimpleNamespace(id=fid, filename=name, kind="input", meta={
-            "includes": inc, "parts": parts, "elements": elems, "keyword_counts": cards, "keyword_counts_whole": whole, "truncated_scan": cut,
-            "modelmeta": {"include_closure": {"not_followed": unread, "names": names}, "parts": rows}}))
+    for sid, fid, name, kind in (await db.execute(select(F.session_id, F.id, F.filename, F.kind).where(F.session_id.in_(session_ids)).order_by(F.id))).all():
+        got.setdefault(sid, []).append(SimpleNamespace(id=fid, filename=name, kind=kind, meta=None))
+    base = lambda name: name.rsplit("/", 1)[-1]
+    todo, where = {f.id: f for files in got.values() for f in files if f.kind == "input"}, (F.session_id.in_(session_ids), F.kind == "input")
+    while todo:
+        for fid, inc, parts, elems, cards, whole, cut, unread, names, rows in (await db.execute(
+                select(F.id, F.meta["includes"], F.meta["parts"], F.meta["elements"], F.meta["keyword_counts"], F.meta["keyword_counts_whole"], F.meta["truncated_scan"],
+                       called["not_followed"], called["names"], case((func.jsonb_typeof(table) == "array", func.jsonb_array_length(table)))).where(*where))).all():
+            if fid in todo:
+                todo[fid].meta = {"includes": inc, "parts": parts, "elements": elems, "keyword_counts": cards, "keyword_counts_whole": whole, "truncated_scan": cut,
+                                  "modelmeta": {"include_closure": {"not_followed": unread, "names": names}, "parts": rows}}
+        for f in todo.values():
+            f.meta = f.meta or {}                      # 그사이 지워진 행
+        todo = {}
+        for files in got.values():
+            wanted = {base(_norm_include(raw)) for f in files if f.meta for raw in _called(f.meta, True)}
+            todo |= {f.id: f for f in files if f.meta is None and base(f.filename) in wanted}
+        where = (F.id.in_(list(todo)),)
+    for files in got.values():
+        for f in files:
+            f.meta = f.meta or {}
     return got
 
 

@@ -67,10 +67,10 @@ export interface SessionSummary {
   activity?: SessionActivity | null
 }
 
-// guessed — 주 덱을 정하지 못해 후보 가운데 요소가 가장 많은 덱을 골랐다. dt_s 는 시간 간격 어림(초)
+// guessed — 주 덱을 정하지 못해 후보 가운데 요소가 가장 많은 덱을 골랐다. mass_g · size_mm 은 제품의 것(바닥판 따위 bulk 개를 뺐다). dt_s 는 시간 간격 어림(초)
 export interface DeckBrief {
   file_id: number; filename: string; guessed: boolean
-  parts: number | null; mass_g: number | null; size_mm: number[] | null; dt_s: number | null; contacts: number | null
+  parts: number | null; mass_g: number | null; bulk: number; size_mm: number[] | null; dt_s: number | null; contacts: number | null
   ready: number; ready_total: number; errors: number; warnings: number; top: string | null
 }
 export interface SessionActivity {
@@ -99,7 +99,7 @@ export interface DeckOverview {
   facts: {
     parts: number; elements: number | null; nodes: number | null; elements_by_type: Record<string, number>; materials: number
     contacts: number | null; ties: number | null; mass: number | null; mass_g: number | null; mass_unknown: number
-    // size · core_mass — bulk(남은 파트를 다 합친 것의 3배가 넘게 무겁고 강체이거나 제품보다 훨씬 넓은 바닥판 따위)를 뺀 제품의 크기와 질량
+    // size · core_mass — bulk(남은 파트를 다 합친 것의 3배가 넘게 무겁고 제품의 상자 밖에 있는 강체이거나 제품보다 훨씬 넓은 바닥판 따위)를 뺀 제품의 크기와 질량
     size: number[] | null; size_mm: number[] | null; core_mass: number | null; core_mass_g: number | null
     bulk: { pid: number; title: string; mass: number; grams: number | null }[]
   } | null
@@ -113,6 +113,7 @@ export interface DeckOverview {
   } | null
   run: {
     end: number | null; end_s: number | null; frames: number | null; plot: number | null; plot_s: number | null; mass_scaling: boolean; unread: string[]
+    implicit: boolean            // 암시 해석 — 요소 크기가 시간 간격을 정하지 않아 time_step 이 null 이다
     velocity: { vector: number[]; speed: number; m_s: number | null; drop_height_m: number | null; direction: string; local: boolean } | null
   } | null
   ready: { key: string; state: 'ok' | 'missing' | 'unknown'; text: string; op: string | null }[]
@@ -465,7 +466,7 @@ export interface ReportComparison {
   base: string
   others: {
     id: string; headline: string; points: { key: 'same' | 'middle' | 'parts' | 'worst' | 'where'; text: string }[]; caveats: string[]
-    ratio: number | null             // 두 리포트에 다 있는 파트의 최악값이 기준의 몇 배인가(그런 파트가 없으면 null)
+    ratio: number | null             // 두 리포트에 다 있는 파트의 최악값이 기준의 몇 배인가(그런 파트가 없거나 기준의 값이 0 이면 null)
     same_places: number              // 같은 방향(위치)으로 짝지은 수
     same_set: boolean                // 두 리포트의 방향이 거의 같은 세트인가
   }[]

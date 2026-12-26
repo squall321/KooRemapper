@@ -11,7 +11,7 @@ import { VIS_LABEL } from './sharing'
 /** 덱의 한 줄 — 잰 칸만 적는다. 덱이 없으면 파일 수로 */
 function facts(s: SessionSummary): string {
   const b = s.brief
-  const out = b ? [b.parts != null && `파트 ${fmtCount(b.parts)}개`, b.mass_g != null && fmtMass(b.mass_g), b.size_mm && fmtSize(b.size_mm)] : []
+  const out = b ? [b.parts != null && `파트 ${fmtCount(b.parts)}개`, b.mass_g != null && fmtMass(b.mass_g) + (b.bulk ? '(바닥판 따위 빼고)' : ''), b.size_mm && fmtSize(b.size_mm)] : []
   return out.filter(Boolean).join(' · ') || (s.file_count ? `파일 ${fmtCount(s.file_count)}개` : '아직 올린 파일이 없습니다')
 }
 

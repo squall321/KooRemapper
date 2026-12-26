@@ -13,8 +13,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import pytest
+from sqlalchemy import update
 
 from app.config import settings
+from app.models import SessionFile
 from app.modules.sessions.deck_overview import brief, overview
 from group_helpers import auth, client, drop, make_user
 
@@ -157,6 +159,27 @@ async def test_the_floor_is_not_part_of_the_product():
     # 바닥이 두 장이어도, 작아도 강체인 충돌체도 뺀다
     assert bulk(*phone, floor, part(91, "MARBLE", STEEL, 5.0, 0.006, box=((-250, -250, -40), (250, 250, -20)))) == [90, 91]
     assert bulk(glass, cell, part(8, "BALL", STEEL, 1.0, 1.3e-4, keyword="*MAT_RIGID", box=((40, 20, 5), (70, 50, 35)))) == [8]
+    # 제품의 상자 안에 든 강체(내부 부품을 대신한 덩어리)는 아무리 무거워도 제품의 질량이다
+    inner = part(9, "INNER_MASS", STEEL, 1.0, 1.5e-4, keyword="*MAT_RIGID", box=((5, 5, 1), (95, 45, 4)))
+    o = overview(meta(part(1, "FRAME", ALU, 1.0, 2.5e-5), part(2, "GLASS", GLASS, 1.0, 2.0e-5), inner))
+    assert o["facts"]["bulk"] == [] and o["facts"]["core_mass_g"] == pytest.approx(195.0) and brief(o)["bulk"] == 0 and brief(onto)["bulk"] == 1
+
+
+async def test_an_implicit_deck_has_no_element_size_limit_on_its_steps():
+    tiny = (part(1, "frame", ALU, 1.0, 1.2e-5), part(2, "tiny", STEEL, 0.02, 1e-9))
+    explicit = overview(meta(*tiny))
+    assert explicit["time_step"]["cycles"] > 1000 and "small_element" in codes(explicit) and not explicit["run"]["implicit"]
+    still = RUN | {"velocity": None, "endtim": 1.0}
+    o = overview(meta(*tiny, run=still, cards=CARDS | {"*CONTROL_IMPLICIT_GENERAL": 1}))
+    assert o["time_step"] is None and o["run"]["implicit"] and "small_element" not in codes(o) and brief(o)["dt_s"] is None
+    assert o["purpose"] == "1.00 s 동안 암시 해석으로 푸는 덱입니다." and said(o)["end"] == "종료 시간 1.00 s"
+    # 예하중만 암시로 푸는 동적 이완(IDRFLG 5)의 본 해석은 양해다
+    assert overview(meta(*tiny, cards=CARDS | {"*CONTROL_IMPLICIT_GENERAL": 1, "*CONTROL_DYNAMIC_RELAXATION": 1}))["time_step"]["cycles"] == explicit["time_step"]["cycles"]
+
+
+async def test_a_negative_end_time_is_not_an_end_time():
+    o = overview(meta(part(1, "frame", ALU), part(2, "glass", GLASS), run=RUN | {"endtim": -0.002}))
+    assert (state(o)["end"], said(o)["end"]) == ("missing", "종료 시간이 -0.002 입니다") and o["time_step"]["cycles"] is None and o["run"]["frames"] is None and "동안" not in o["purpose"]
 
 
 async def test_one_part_that_sets_the_time_step_is_called_out():
@@ -323,7 +346,11 @@ async def test_the_list_says_what_the_overview_says_and_follows_the_files(db):
             assert await both() == none | {"files_n": 2}
             got = (await put("sub/setup.k", setup)).json()["data"][0]["id"]
             # 이제 setup.k 는 아무도 부르지 않는 덱이라 주 덱의 후보가 둘이다
-            assert await both(guessed=True) == {"end": "ok", "motion": "ok", "contact": "ok", "output": "ok", "files": "ok", "files_n": 3}
+            whole = {"end": "ok", "motion": "ok", "contact": "ok", "output": "ok", "files": "ok", "files_n": 3}
+            assert await both(guessed=True) == whole
+            await db.execute(update(SessionFile).where(SessionFile.id == got).values(kind="output"))      # 덱이 부르는 것이 앞 작업의 산출이어도 있는 파일이다
+            await db.commit()
+            assert await both() == whole                                                 # 주 덱은 입력 파일에서만 고른다 — 산출을 빼면 후보가 하나다
             assert (await c.delete(f"/api/v1/sessions/{sid}/files/{got}", headers=auth(me))).status_code == 200
             assert (await both())["files_n"] == 2
     finally:

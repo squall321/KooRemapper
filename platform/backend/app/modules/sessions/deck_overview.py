@@ -18,7 +18,7 @@ SAFETY = 0.9               # TSSFAC 의 기본값
 OUTLIER = 3.0              # 몇 파트만 풀어 이 배 넘게 빨라지면 말한다
 LIGHT = 0.01               # 질량의 합이 제품의 이만큼이 안 되는 파트들은 「가벼운 묶음」 으로 본다
 BULK = 3.0                 # 남은 파트를 다 합친 것보다 이 배 넘게 무겁고
-BULK_FACE = 1.5            # 강체이거나, 상자의 넓은 면이 남은 파트의 이 배를 넘으면 제품이 아니라 바닥판 따위로 보고 제품의 질량 · 크기에서 뺀다
+BULK_FACE = 1.5            # 남은 파트의 상자 밖에 있는 강체이거나, 상자의 넓은 면이 남은 파트의 이 배를 넘으면 제품이 아니라 바닥판 따위로 보고 제품의 질량 · 크기에서 뺀다
 PLOTS = 20                 # *DATABASE_BINARY_D3PLOT 이 없으면 LS-DYNA 가 종료 시간의 20분의 1마다 쓴다(Vol_I 16-32)
 FEW_FRAMES = 10            # 이보다 적은 d3plot 은 충격의 봉우리를 놓치기 쉽다
 MANY_FRAMES = 1000
@@ -96,13 +96,20 @@ def _face(box) -> float:
     return a * b
 
 
+def _within(box, rest) -> bool:
+    """box 가 rest 안에 있나 — 살짝(rest 의 긴 변의 1%) 나온 것은 안으로 본다."""
+    slack = 0.01 * max(q - p for p, q in zip(*rest))
+    return all(rest[0][k] - slack <= box[0][k] and box[1][k] <= rest[1][k] + slack for k in range(3))
+
+
 def _bulk(d: Deck) -> set[int]:
     """제품이 아닌 무거운 파트(바닥판 · 지그) — 파트 둘은 남긴다. 이것까지 합치면 휴대폰의 부품이 모두 「1% 도 안 되는 가벼운 파트」 가 된다. 무겁기만 한 파트(제품과
-    크기가 같은 하우징)는 제품이다. 바닥이 여러 장일 수 있어 무거운 차례로 몇 개를 함께 본다."""
+    크기가 같은 하우징)와 제품 안에 든 강체(내부 부품을 대신한 덩어리)는 제품이다. 바닥이 여러 장일 수 있어 무거운 차례로 몇 개를 함께 본다."""
     rows = sorted(((p["mass"], i) for i, p in d.parts.items() if p["mass"]), reverse=True)
     for n in range(min(len(rows) - 2, 8), 0, -1):
         out, rest = {i for _, i in rows[:n]}, d.box({i for _, i in rows[n:]})
-        apart = lambda p: bool(RIGID.search(p["material"] or "") or rest and p["bbox"] and _face(p["bbox"]) > BULK_FACE * _face(rest))
+        apart = lambda p: bool(RIGID.search(p["material"] or "") if not rest or not p["bbox"] else
+                               not _within(p["bbox"], rest) and (RIGID.search(p["material"] or "") or _face(p["bbox"]) > BULK_FACE * _face(rest)))
         if rows[n - 1][0] > BULK * sum(m for m, _ in rows[n:]) and all(apart(d.parts[i]) for i in out):
             return out
     return set()
@@ -191,20 +198,26 @@ def overview(meta: dict | None, *, missing: list[str] | None = None, cards: dict
     if slow:
         say("warn", "modulus_unit", f"금속의 밀도인데 너무 무릅니다 — {_names(parts, slow)}", "GPa 값을 MPa 자리에 적지 않았는지 확인하십시오.", slow, "matswap")
 
+    cards = {k.rstrip("+-%"): n for k, n in cards.items()}
+    has = lambda *names: True if any(k.startswith(names) for k in cards) else False if whole else None
+    # 암시 해석은 요소 크기가 시간 간격을 정하지 않는다. 동적 이완 카드가 함께 있으면 예하중만 암시로 풀고 본 해석은 양해다(IDRFLG 5)
+    implicit = has("*CONTROL_IMPLICIT_GENERAL", "*CONTROL_IMPLICIT_EIGENVALUE") is True and not has("*CONTROL_DYNAMIC_RELAXATION")
+
     # ── 시간 간격
     steps = _steps(d, to_s)
     rows = steps["rows"]
     run = mm.get("run") if isinstance(mm.get("run"), dict) else None
     val = lambda k: float(run[k]) if run and isinstance(run.get(k), (int, float)) else None
     end, plot = val("endtim"), val("d3plot_dt")
+    lasts = end if end and end > 0 else None               # 푸는 시간 — 0 이나 음수는 적지 않은 것과 같다
     factor = val("tssfac") or SAFETY
     floor = factor * abs(val("dt2ms") or 0.0)              # 질량 스케일링이 잡아 주는 아래 끝(Vol_I 12-579 DT2MS)
     time_step = None
-    if rows:
+    if rows and not implicit:
         natural = rows[0]["dt"] * factor / SAFETY
         used = max(natural, floor)
         gain = rows[1]["dt"] / rows[0]["dt"] if len(rows) > 1 else None
-        cycles = end / used if end else None
+        cycles = lasts / used if lasts else None
         # 가벼운데 시간 간격을 붙잡는 파트들 — 작은 것부터 질량의 합이 제품의 1% 에 닿기 전까지. 질량을 모르는 파트에서 멈춘다
         light, held = 0, 0.0
         for r in rows[:-1]:
@@ -231,18 +244,16 @@ def overview(meta: dict | None, *, missing: list[str] | None = None, cards: dict
                 say("warn", "small_element", f"{_title(r)} 하나가 시간 간격을 붙잡고 있습니다 — 이 파트만 풀면 {gain:.3g}배 빨라집니다", smallest + heavy, [r["pid"]])
 
     # ── 해석 설정
-    cards = {k.rstrip("+-%"): n for k, n in cards.items()}
-    has = lambda *names: True if any(k.startswith(names) for k in cards) else False if whole else None
     velocity = run.get("velocity") if run else None
     speed = math.sqrt(sum(float(x) ** 2 for x in velocity["vector"])) if isinstance(velocity, dict) else None
     ms = speed * to_mm / 1e3 / to_s if speed and to_mm and to_s else None
     curve, wanted, plotted = val("d3plot_lcdt"), val("d3plot_npltc"), has("*DATABASE_BINARY_D3PLOT")
     # NPLTC 가 있으면 DT 대신 종료 시간 ÷ NPLTC, 간격을 곡선(LCDT)으로 주면 장 수를 셈하지 않는다(Vol_I 16-35)
-    frames = None if curve else round(wanted) if wanted else round(end / plot) if end and plot else PLOTS if end and plotted is False else None
-    setting = {"end": end, "end_s": end * to_s if end and to_s else None, "frames": frames, "plot": plot, "plot_s": plot * to_s if plot and to_s else None,
+    frames = None if curve else round(wanted) if wanted else round(lasts / plot) if lasts and plot else PLOTS if lasts and plotted is False else None
+    setting = {"end": end, "end_s": lasts * to_s if lasts and to_s else None, "frames": frames, "plot": plot, "plot_s": plot * to_s if plot and to_s else None,
                "velocity": {"vector": velocity["vector"], "speed": speed, "m_s": ms, "drop_height_m": ms * ms / (2 * G) if ms else None,
                             "direction": _direction([float(x) for x in velocity["vector"]]), "local": bool(velocity.get("local"))} if speed else None,
-               "mass_scaling": floor > 0, "unread": (run or {}).get("unread") or []}
+               "mass_scaling": floor > 0, "implicit": implicit, "unread": (run or {}).get("unread") or []}
 
     ready = []
 
@@ -253,9 +264,9 @@ def overview(meta: dict | None, *, missing: list[str] | None = None, cards: dict
 
     steps_only = val("endcyc")
     garbled = next((t for u in setting["unread"] if (t := str(u).partition("*CONTROL_TERMINATION ENDTIM ")[2]) and "&" not in t), None)      # &변수 는 읽지 못해도 값이 있는 것이다
-    terminated = True if end else None if garbled else has("*CONTROL_TERMINATION") if end is None else None if steps_only else False
+    terminated = True if lasts else None if garbled else has("*CONTROL_TERMINATION") if end is None else None if steps_only else False
     check("end", terminated, f"종료 시간 {seconds_text(setting['end_s']) if setting['end_s'] else end or '있음'}" + (f", 약 {time_step['cycles']:,.0f}단계" if time_step and time_step["cycles"] else ""),
-          "종료 시간(*CONTROL_TERMINATION)이 없습니다" if end is None else "종료 시간이 0 입니다", "explicit",
+          "종료 시간(*CONTROL_TERMINATION)이 없습니다" if end is None else f"종료 시간이 {end:.3g} 입니다", "explicit",
           f"종료 시간 칸의 글({garbled})을 수로 읽지 못했습니다. 칸의 자리와 너비를 확인하십시오" if garbled else f"종료 시간이 0 이고 종료 단계(ENDCYC)만 {steps_only:,.0f} 입니다. LS-DYNA 매뉴얼은 종료 시간을 꼭 적으라고 합니다" if steps_only and end == 0 else None)
     # 속도 카드가 있어도 값이 모두 0 이면 움직이지 않는다 — 값을 읽지 못한 칸(&변수)이 있거나 값을 재지 않은 옛 측정이면 카드로만 본다
     still = run is not None and not any(SPEED.match(str(u).split(" ")[0]) for u in setting["unread"])
@@ -330,7 +341,7 @@ def overview(meta: dict | None, *, missing: list[str] | None = None, cards: dict
     elif not terminated and terminated is not None and moving is False:
         does = "해석 설정이 없는 모델입니다."
     elif setting["end_s"]:
-        does = f"{seconds_text(setting['end_s'])} 동안 푸는 덱입니다."
+        does = f"{seconds_text(setting['end_s'])} 동안 {'암시 해석으로 ' if implicit else ''}푸는 덱입니다."
     return {"measured": True, "why": None, "purpose": does or None, "unit": {"density": unit, "system": system, "mixed": bool(odd)}, "facts": facts, "mass_parts": mass_parts, "materials": materials,
             "time_step": time_step, "run": setting, "ready": ready, "findings": _ranked(findings), "headline": " · ".join(what) + "." + (f" {does}" if does else "")}
 
@@ -342,7 +353,7 @@ def _ranked(rows: list[dict]) -> list[dict]:
 def brief(o: dict) -> dict:
     """목록 한 줄에 싣는 칸."""
     f, t = o["facts"] or {}, o["time_step"] or {}
-    return {"parts": f.get("parts"), "mass_g": f.get("core_mass_g"), "size_mm": f.get("size_mm"), "dt_s": t.get("seconds"), "contacts": f.get("contacts"),
+    return {"parts": f.get("parts"), "mass_g": f.get("core_mass_g"), "bulk": len(f.get("bulk") or []), "size_mm": f.get("size_mm"), "dt_s": t.get("seconds"), "contacts": f.get("contacts"),
             "ready": sum(r["state"] == "ok" for r in o["ready"]), "ready_total": len(o["ready"]),
             "errors": sum(r["level"] == "error" for r in o["findings"]), "warnings": sum(r["level"] == "warn" for r in o["findings"]),
             "top": o["findings"][0]["title"] if o["findings"] and o["findings"][0]["level"] != "info" else None}
