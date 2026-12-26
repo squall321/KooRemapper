@@ -27,6 +27,7 @@
   G-13 ★면 둘로 적지 않는 접촉(*CONTACT_RIGID_SURFACE · _INTERIOR · _SPG …) — 셋째 · 넷째 칸이 3 이어도 Card 1 을 고치지 않는다(2026-12-26 · 전엔 세트 번호를
        새 파트 세트로 바꿨다). ★파트를 바로 적는 _ENTITY · _SPG 는 새 파트가 그 접촉에 들지 않는다고 말한다(maybe · rc 0)
   G-14 ★한 키워드에 쌓은 스칼라 카드(*DAMPING_PART_MASS) — 원 PID 가 둘째 줄에 있어도 말한다(전엔 첫 줄만 보고 rc 0)
+  G-15 ★기준 강체(LRB) 칸의 원 PID 는 말하지 않는다 — 원 PID 는 남고 LRB 는 하나뿐이다. PID 칸은 전처럼 말한다
   시작 판(3c451cd4)에서 빨강 — 시험 끝에 센다.
 
 usage: test_fillet_pidrefs.py <KooRemapper 바이너리>
@@ -213,6 +214,15 @@ def main():
         rc, out, t = one(binary, root, "g14", deck(["*DAMPING_PART_MASS", ten(2, 0), ten(1, 0)]))
         said = [l for l in pidref(t) if "*DAMPING_PART_MASS" in l]
         check("G-14 ★둘째 줄의 원 PID 1 을 말하고 rc 1", rc == 1 and len(said) == 1 and "(manual)" in said[0] and "원 PID 1 " in said[0], (rc, pidref(t), out[-300:]))
+        # G-15 — 기준 강체(LRB) 칸. 원 PID 는 남고 LRB 는 하나뿐이라(Vol_I 5-81) 새 PID 를 더할 자리가 아니다
+        for k, (name, rows, want) in enumerate((("*DEFORMABLE_TO_RIGID 의 LRB", ["*DEFORMABLE_TO_RIGID", ten(2, 1)], 0), ("*DEFORMABLE_TO_RIGID 의 PID", ["*DEFORMABLE_TO_RIGID", ten(1, 2)], 1),
+                                                ("_AUTOMATIC 의 LRB", ["*DEFORMABLE_TO_RIGID_AUTOMATIC", ten(3, 0, 0, 0, 0), ten("", 0, 0, "", 1, 0), ten(2, 1, "PART")], 0),
+                                                ("_AUTOMATIC 의 PID", ["*DEFORMABLE_TO_RIGID_AUTOMATIC", ten(3, 0, 0, 0, 0), ten("", 0, 0, "", 1, 0), ten(1, 2, "PART")], 1),
+                                                ("강제 운동(VAD 4)의 LRB", ["*BOUNDARY_PRESCRIBED_MOTION_RIGID", ten(2, 1, 4, 5), ten("0.0", "0.0", 1)], 0),
+                                                ("강제 운동의 PID", ["*BOUNDARY_PRESCRIBED_MOTION_RIGID", ten(2, 1, 2, 5), ten(1, 2, 2, 5)], 1))):
+            rc, out, t = one(binary, root, "g15%d" % k, deck(rows))
+            said = [l for l in pidref(t) if rows[0] in l]
+            check("G-15 %s%s — %s" % ("" if want else "★", name, "원 PID 1 을 말하고 rc 1" if want else "말하지 않는다"), rc == want and len(said) == want, (rc, pidref(t), out[-300:]))
     finally:
         shutil.rmtree(root, ignore_errors=True)
     print()

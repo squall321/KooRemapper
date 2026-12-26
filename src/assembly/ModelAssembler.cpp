@@ -26352,7 +26352,7 @@ void ModelAssembler::filletPidRefs(const std::map<int, int>& origToNew) {
                 add("PID", b.kw, li, "manual", "원 PID " + std::to_string(v) + " 하나만 가리킵니다 — 새 PID " + std::to_string(origToNew.at(v)) +
                     " 에도 같은 카드를 더하거나 `_SET` 변형으로 두 파트를 담으세요");
             };
-            if (partrefs::lines(rawLines_, cutBlocks[b.kwLine], scanFw, origs, one)) break;
+            if (partrefs::lines(rawLines_, cutBlocks[b.kwLine], scanFw, origs, one, false)) break;   // 기준 강체(LRB) 칸은 원 PID 가 남아 카드가 그대로 맞다
             const auto f = rsCardFields(rawLines_[b.data[k]]);
             for (int q = 0; q < 2 && sk.fields[q] >= 0; ++q) {
                 const int v = rsIntField(f, static_cast<size_t>(sk.fields[q]));
