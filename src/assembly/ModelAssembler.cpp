@@ -1428,6 +1428,8 @@ static std::string ma_missingPartsText(const std::string& opName, const std::str
 
 template <class Fn>
 static void ft_forEachPartGroup(const std::vector<std::string>& L, Fn fn);   // 정의는 아래
+static bool md_layeredPart(const std::string& kw);
+static bool ma_notPartCard(const std::string& kw);
 // *PART 카드의 번호가 매개변수(`&이름`)인 파트 — iga 가 내는 파일이 그렇다. *PARAMETER 의 정수 값으로 풀어 pids 에 넣는다(_LOCAL 은 그 파일 안에서만).
 // 돌려주는 것은 덱에 어떤 번호가 없다고 단정할 수 없는 까닭(값을 못 읽은 매개변수 · 못 읽은 인클루드) — 없으면 빈 글
 static std::string ma_partDoubt(const std::vector<const std::vector<std::string>*>& files, const include_closure::Closure& clo, std::set<int>& pids) {
@@ -11662,9 +11664,15 @@ std::map<int, int> ModelAssembler::partElforms(const std::set<int>& pids, bool s
     std::map<int, std::pair<int, int>> own;   // PID → SECID · MID
     std::map<int, int> elform;                // SECID → ELFORM(읽은 것만 — 매개변수는 담지 않는다)
     for (const auto* L : srcs) {
-        ft_forEachPartGroup(*L, [&](const std::string&, int fw, bool, const std::vector<std::string>& cards, const std::vector<size_t>&) {
+        ft_forEachPartGroup(*L, [&](const std::string& kw, int fw, bool, const std::vector<std::string>& cards, const std::vector<size_t>&) {
+            if (ma_notPartCard(kw)) return false;
             const auto f = deckscan::cardFields(cards[1], fw);
-            own.emplace(deckscan::fieldInt(f, 0), std::make_pair(deckscan::fieldInt(f, 1), deckscan::fieldInt(f, 2)));
+            const int pid = deckscan::fieldInt(f, 0);
+            if (md_layeredPart(kw)) {   // 층을 드는 카드 — 둘째 칸이 SECID 가 아니라 ELFORM 이다(Vol_I *PART_COMPOSITE Card 3a · 2026-12-26)
+                if (shell && kw.rfind("*PART_COMPOSITE", 0) == 0 && kw.find("_TSHELL") == std::string::npos && rest.count(pid)) out.emplace(pid, deckscan::fieldInt(f, 1));
+                return false;
+            }
+            own.emplace(pid, std::make_pair(deckscan::fieldInt(f, 1), deckscan::fieldInt(f, 2)));
             return false;
         });
         for (const auto& blk : cur_sectionBlocks(*L))
@@ -25497,7 +25505,9 @@ bool ModelAssembler::moveToSectionCopies(const std::set<int>& pids, const std::s
     for (const auto& f : incl_.files) partSrcs.push_back(&f.lines);
     for (const auto& v : addedLines) partSrcs.push_back(&v);
     for (const auto* L : partSrcs) {
-        ft_forEachPartGroup(*L, [&](const std::string&, int fw, bool, const std::vector<std::string>& cards, const std::vector<size_t>&) {
+        ft_forEachPartGroup(*L, [&](const std::string& kw, int fw, bool, const std::vector<std::string>& cards, const std::vector<size_t>&) {
+            // 섹션을 쓰지 않는 카드 — *PART_COMPOSITE 의 둘째 칸은 ELFORM 이다(2026-12-26 — 예전엔 ELFORM 16 을 SECID 16 으로 보아 혼자 쓰는 섹션의 사본을 지었다)
+            if (md_layeredPart(kw) || ma_notPartCard(kw)) return false;
             const auto c2 = deckscan::cardFields(cards[1], fw);
             const int pid = deckscan::fieldInt(c2, 0), sec = deckscan::fieldInt(c2, 1);
             if (pid > 0 && bySec.count(sec)) users[sec].insert(pid);
