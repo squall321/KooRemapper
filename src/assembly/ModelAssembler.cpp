@@ -2396,7 +2396,8 @@ bool ModelAssembler::applyReplaceImpl(const ReplaceOperation& op, double E, doub
         }
         // 대상 파트의 재질 — 인클루드 · 앞 단계가 더한 블록까지. 어디에도 없으면 멈춘다(2026-12-23 — 예전엔 다른 재질이 하나라도 있으면 0 응력을 썼다)
         std::map<int, std::string> why;
-        const auto mats = partMaterialsIn(rawLines_, incl_, addedKeywordBlocks_, {op.targetPid}, why);
+        auto mats = partMaterialsIn(rawLines_, incl_, addedKeywordBlocks_, {op.targetPid}, why);
+        dropBadPoisson(mats, why);
         if (const auto m = mats.find(op.targetPid); m != mats.end()) {
             for (Mesh* mesh : {&flatMesh, &defMesh}) {
                 mesh->materials[m->second.id] = m->second;
@@ -2408,7 +2409,6 @@ bool ModelAssembler::applyReplaceImpl(const ReplaceOperation& op, double E, doub
         const bool given = E > 0 && nu > 0 && nu < 0.5;
         if (!(used && used->isValid()) && !given) {
             if (const std::string bad = givenMaterialRefusal("replace", E, nu); !bad.empty()) { errorMessage_ = bad; return false; }
-            if (why.empty()) why[op.targetPid] = "재질의 E · nu 로 응력을 셀 수 없다(E > 0 · 0 <= nu < 0.5)";
             errorMessage_ = noMaterialText("replace", why);
             return false;
         }
@@ -25781,9 +25781,9 @@ std::string ModelAssembler::givenMaterialRefusal(const std::string& opName, doub
 
 void ModelAssembler::dropBadPoisson(std::map<int, MaterialData>& mats, std::map<int, std::string>& why) {
     for (auto it = mats.begin(); it != mats.end();) {
-        if (it->second.nu > -1.0 && it->second.nu < 0.5) { ++it; continue; }
+        if (it->second.isValid()) { ++it; continue; }
         std::ostringstream s;
-        s << "MID " << it->second.id << " 의 PR " << it->second.nu << " 로는 응력을 셀 수 없다(-1 보다 크고 0.5 보다 작아야 한다)";
+        s << "MID " << it->second.id << " 의 PR " << it->second.nu << " 로는 응력을 셀 수 없다(0 <= nu < 0.5)";
         why[it->first] = s.str();
         it = mats.erase(it);
     }

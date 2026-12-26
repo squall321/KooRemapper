@@ -2,8 +2,8 @@
 # 응력을 셀 수 없는 E · nu(덱의 PR 0.5 이상 · 맨 위 material: 의 nu 0 …)를 말없이 쓰거나 버리지 않고 종료 코드 1 로 말하는지 보는 회귀
 """초기 응력의 재질 값이 후크 식이 서는 범위 안인가(2026-12-26).
 
-  P. 덱의 PR 이 0.5 이상이거나 -1 이하면 squeeze · bend · indent(assemble · 단독)는 rc 1 · PID · MID · PR 을 말하고 파일을 쓰지 않는다. 예전엔 PR 0.6 으로
-     부호가 뒤집힌 응력을 rc 0 으로 썼고, 단독 squeeze 는 PR 0.5 에서 inf 를 썼다. 범위 안(0.499 · -0.2)은 예전 값 그대로다.
+  P. 덱의 PR 이 0.5 이상이거나 음수면 squeeze · bend · indent(assemble · 단독) · replace · 단독 prestress 는 rc 1 · PID · MID · PR 을 말하고 파일을 쓰지 않는다. 예전엔 PR 0.6
+     으로 부호가 뒤집힌 응력을 rc 0 으로 썼고, 단독 squeeze 는 PR 0.5 에서 inf 를 썼고, 음수는 replace · prestress 만 거절했다(2026-12-26 에 맞췄다). 범위 안(0.499 · 0)은 예전 값 그대로다.
   G. 맨 위 `material:` 의 E · nu 를 쓸 수 없으면(nu 0 · 0.6 · 하나만 적음) 그렇다고 말하고 rc 1. 예전엔 함께 준 E 까지 버리고 덱의 재질로 셌다. 둘 다 0 이면
      안 적은 것이다. 응력을 세지 않는 처리는 보지 않는다. replace 는 파트의 재질이 앞서므로 그것이 온전하면 보지 않는다.
   C. 단독 prestress 의 --E · --nu 와 map 고리의 prestress: E · nu 도 같다(map 은 제 산출을 쓰기 전에 멈춘다).
@@ -86,17 +86,22 @@ def main():
         calls = [("assemble " + k, lambda f, y=y, h="": asm(y, f, h)) for k, y in OPS.items()]
         calls += [("단독 " + k, lambda f, k=k, y=y, h="": one(k.split("(")[0], y, f, h)) for k, y in SINGLE.items()]
         calls += [("단독 squeeze", lambda f, h="": sq(f, h))]
-        for name, go in calls:
+        # replace · 단독 prestress 도 같은 범위 · 같은 글이다(맨 위 material: 은 이 둘의 규칙이 달라 [G] 가 따로 본다)
+        rep = (T.REMOVE["replace"] % 1).replace("prestress: false", "prestress: true")
+        write("flat.k", T.deck({1: ((0, 0, 0), (8, 4, 2), 1.0)}).replace(m1, ""))
+        write("bent.k", T.deck({}, plate=1))
+        both = calls + [("assemble replace", lambda f: asm(rep, f)), ("단독 prestress", lambda f: run(["prestress", f, "m.k", "pp.dynain"], ["pp.dynain", "pp.k", "pp.csv"]))]
+        for name, go in both:
             bad = []
-            for v in (0.5, 0.6, 2.0, -1.0, -3.0):
+            for v in (0.5, 0.6, 2.0, -0.001, -0.3, -1.0, -3.0):
                 write("p.k", pr(v))
                 rc, e, made, _ = go("p.k")
                 if rc != 1 or made or "PID 1: MID 1 의 PR %g" % v not in e:
                     bad.append((v, rc, made, e[:200]))
-            check("★%s — PR 0.5 · 0.6 · 2 · -1 · -3 이면 rc 1 · PID · MID · PR 을 말한다 · 산출 없음" % name, not bad, bad[:2])
+            check("★%s — PR 0.5 · 0.6 · 2 · -0.001 · -0.3 · -1 · -3 이면 rc 1 · PID · MID · PR 을 말한다 · 산출 없음" % name, not bad, bad[:2])
         # 범위 안은 셈한 값 그대로 — squeeze 의 σxx = −(λ·tr ε + 2µ·εxx)
         bad = []
-        for v in (0.499, 0.0, -0.2, -0.9):
+        for v in (0.499, 0.0, 0.2):
             lam, mu = 2.1e5 * v / ((1 + v) * (1 - 2 * v)), 2.1e5 / (2 * (1 + v))
             want = -(lam * (0.1 - 0.2) + 2 * mu * 0.1)
             write("p.k", pr(v))
@@ -104,21 +109,21 @@ def main():
                 rc, e, _, rows = go()
                 if rc != 0 or not rows or abs(float(rows[1][:10]) - want) > 1e-3 * abs(want):
                     bad.append((name, v, rc, rows[1:2], want, e[:200]))
-        check("범위 안(0.499 · 0 · -0.2 · -0.9)은 후크 식 값 그대로다(squeeze · assemble · 단독)", not bad, bad[:3])
+        check("범위 안(0.499 · 0 · 0.2)은 후크 식 값 그대로다(squeeze · assemble · 단독)", not bad, bad[:3])
         bad = []
-        for tag, text in (("쉼표", pr(0.6, lambda r: ",".join(map(str, r)))), ("긴 꼴(+)", deck.replace(m1, "*MAT_ELASTIC +\n" + "".join("%20s" % x for x in (1, 7.85e-9, 2.1e5, 0.6)) + "\n"))):
+        for tag, text in (("음수 · 쉼표", pr(-0.3, lambda r: ",".join(map(str, r)))), ("쉼표", pr(0.6, lambda r: ",".join(map(str, r)))), ("긴 꼴(+)", deck.replace(m1, "*MAT_ELASTIC +\n" + "".join("%20s" % x for x in (1, 7.85e-9, 2.1e5, 0.6)) + "\n"))):
             write("p.k", text)
-            for name, go in calls:
+            for name, go in both:
                 rc, e, made, _ = go("p.k")
-                if rc != 1 or made or "PR 0.6" not in e:
+                if rc != 1 or made or "PR %s" % ("-0.3" if "음수" in tag else "0.6") not in e:
                     bad.append((tag, name, rc, made, e[:200]))
         write("inc.k", "*KEYWORD\n*MAT_ELASTIC\n" + T.g(1, 7.85e-9, 2.1e5, 0.6) + "\n*END\n")
         write("p.k", deck.replace(m1, "*INCLUDE\ninc.k\n"))
-        for name, go in calls:
+        for name, go in both:
             rc, e, made, _ = go("p.k")
             if rc != 1 or made or "PR 0.6" not in e:
                 bad.append(("인클루드", name, rc, made, e[:200]))
-        check("쉼표 · 긴 꼴(+)로 적은 카드와 인클루드의 카드도 같다(%d 입구)" % len(calls), not bad, bad[:3])
+        check("쉼표 · 긴 꼴(+)로 적은 카드와 인클루드의 카드도 같다(%d 입구)" % len(both), not bad, bad[:3])
         write("p.k", pr(0.6))
         rc, e, _, rows = asm(OPS["indent"].replace("stress: true", "stress: false"), "p.k")
         rc2, e2, _, _ = sq("p.k", "strain_mode: true\n")
@@ -146,9 +151,6 @@ def main():
         check("응력을 세지 않는 처리(refine · indent stress: false · strain_mode · swelling)는 그 값을 묻지 않는다(rc 0)", (rc, rc2, rc3, rc4) == (0, 0, 0, 0), (rc, rc2, rc3, rc4, e, e2, e3, e4))
 
         # replace 의 prestress — 상세 평판에도 재질이 없다(있으면 그것이 앞선다)
-        rep = (T.REMOVE["replace"] % 1).replace("prestress: false", "prestress: true")
-        write("flat.k", T.deck({1: ((0, 0, 0), (8, 4, 2), 1.0)}).replace(m1, ""))
-        write("bent.k", T.deck({}, plate=1))
         write("rn.k", deck.replace(m1, ""))
         rc0, e0, _, r0 = asm(rep, "m.k")
         rc1, e1, _, r1 = asm(rep, "m.k", mat(1, 1000, 0.6))

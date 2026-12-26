@@ -1303,9 +1303,9 @@ int runPrestress(const std::string& refFile, const std::string& defFile,
         std::set<int> need;
         for (const auto& [eid, el] : refMesh.elements) if (el.type != ElementType::QUAD4) need.insert(el.partId);
         std::map<int, std::string> why;
-        const auto found = ModelAssembler::partMaterialsOf(materialDeck.empty() ? refFile : materialDeck, need, why, hasKFileMaterial, &uncounted);
+        auto found = ModelAssembler::partMaterialsOf(materialDeck.empty() ? refFile : materialDeck, need, why, hasKFileMaterial, &uncounted);
+        ModelAssembler::dropBadPoisson(found, why);
         for (const auto& [pid, m] : found) {
-            if (!m.isValid()) { why[pid] = "MID " + std::to_string(m.id) + " 의 E · nu 로 응력을 셀 수 없다(0 <= nu < 0.5)"; continue; }
             refMesh.materials[m.id] = m;
             refMesh.parts[pid].id = pid;
             refMesh.parts[pid].materialId = m.id;
