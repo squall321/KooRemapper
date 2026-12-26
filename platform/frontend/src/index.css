@@ -2,44 +2,54 @@
 @tailwind components;
 @tailwind utilities;
 
+/* 색은 형제 앱(PCBForge · PackageForge · DropForge …)과 같은 결이다 — 연한 회색 바탕에 흰 판, 강조색 하나. bg 는 화면 바탕, surface 는 그 위의 판이다 */
 :root {
-  --bg: 0 0% 100%;
-  --surface: 0 0% 98%;
-  --border: 220 13% 88%;
-  --muted: 220 9% 46%;
-  --fg: 222 47% 11%;
-  --primary: 222 89% 55%;
+  --bg: 228 33% 97%;
+  --surface: 0 0% 100%;
+  --border: 220 24% 90%;
+  --muted: 218 17% 40%;
+  --fg: 220 32% 15%;
+  --primary: 216 73% 45%;
   --primary-fg: 0 0% 100%;
-  --success: 142 71% 40%;
-  --warning: 38 92% 50%;
-  --danger: 0 72% 51%;
+  --soft: 216 79% 96%;
+  --edge: 216 67% 80%;
+  --success: 154 62% 29%;
+  --warning: 34 92% 31%;
+  --danger: 1 68% 46%;
 }
 
 .dark {
-  --bg: 222 47% 8%;
-  --surface: 222 33% 12%;
-  --border: 222 20% 22%;
-  --muted: 220 12% 60%;
-  --fg: 210 40% 96%;
-  --primary: 217 91% 60%;
+  --bg: 222 32% 8%;
+  --surface: 222 25% 12%;
+  --border: 221 18% 22%;
+  --muted: 217 15% 66%;
+  --fg: 214 30% 93%;
+  --primary: 214 88% 68%;
   --primary-fg: 222 47% 8%;
-  --success: 142 65% 47%;
-  --warning: 38 92% 55%;
-  --danger: 0 72% 58%;
+  --soft: 216 42% 18%;
+  --edge: 216 38% 36%;
+  --success: 150 48% 56%;
+  --warning: 38 84% 63%;
+  --danger: 2 82% 71%;
 }
 
 html, body, #root { height: 100%; }
 body {
   background-color: hsl(var(--bg));
   color: hsl(var(--fg));
-  font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans KR', sans-serif;
+  font-family: 'Pretendard Variable', Pretendard, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans KR', sans-serif;
+  letter-spacing: -0.012em;
 }
 
 /* code/log blocks */
-.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: 0; }
 
 /* 키보드 초점은 보여야 한다 — 마우스 누름에는 그리지 않는다(:focus-visible) */
 :focus-visible {
   outline: 2px solid hsl(var(--primary));
   outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
 }

@@ -11,8 +11,8 @@ type Size = 'sm' | 'md'
 
 const btnVariants: Record<Variant, string> = {
   primary: 'bg-primary text-primary-fg hover:opacity-90',
-  ghost: 'hover:bg-surface text-fg',
-  outline: 'border border-border hover:bg-surface text-fg',
+  ghost: 'hover:bg-soft text-fg',
+  outline: 'border border-border bg-surface hover:border-edge hover:bg-soft text-fg',
   danger: 'bg-danger text-white hover:opacity-90',
 }
 const btnSizes: Record<Size, string> = {
@@ -23,7 +23,7 @@ const btnSizes: Record<Size, string> = {
 /** 단추 모양 클래스 — 링크를 단추처럼 그릴 때(링크 안에 단추를 넣지 않는다 — 겹친 대화형) */
 export function buttonClass(variant: Variant = 'outline', size: Size = 'md', className?: string): string {
   return cn(
-    'inline-flex items-center justify-center gap-1.5 rounded-md font-medium transition disabled:opacity-50 disabled:pointer-events-none',
+    'inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-lg font-medium transition disabled:opacity-50 disabled:pointer-events-none',
     btnVariants[variant], btnSizes[size], className,
   )
 }
@@ -37,7 +37,7 @@ export const Button = forwardRef<
 Button.displayName = 'Button'
 
 export const Card = forwardRef<HTMLDivElement, HTMLAttributes<HTMLDivElement>>(({ className, ...props }, ref) => (
-  <div ref={ref} className={cn('rounded-lg border border-border bg-surface', className)} {...props} />
+  <div ref={ref} className={cn('rounded-xl border border-border bg-surface', className)} {...props} />
 ))
 Card.displayName = 'Card'
 export function CardHeader({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
@@ -51,7 +51,7 @@ export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputE
   ({ className, ...props }, ref) => (
     <input
       ref={ref}
-      className={cn('h-9 w-full rounded-md border border-border bg-bg px-3 text-sm outline-none focus:border-primary', className)}
+      className={cn('h-9 w-full rounded-lg border border-border bg-surface px-3 text-sm outline-none focus:border-primary', className)}
       {...props}
     />
   ),
@@ -62,7 +62,7 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaHTMLAttributes<H
   ({ className, ...props }, ref) => (
     <textarea
       ref={ref}
-      className={cn('w-full rounded-md border border-border bg-bg px-3 py-2 text-sm outline-none focus:border-primary mono', className)}
+      className={cn('w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm outline-none focus:border-primary mono', className)}
       {...props}
     />
   ),
@@ -73,7 +73,7 @@ export const Select = forwardRef<HTMLSelectElement, SelectHTMLAttributes<HTMLSel
   ({ className, ...props }, ref) => (
     <select
       ref={ref}
-      className={cn('h-9 w-full rounded-md border border-border bg-bg px-2 text-sm outline-none focus:border-primary', className)}
+      className={cn('h-9 w-full rounded-lg border border-border bg-surface px-2 text-sm outline-none focus:border-primary', className)}
       {...props}
     />
   ),

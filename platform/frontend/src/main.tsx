@@ -6,6 +6,7 @@ import { AuthProvider } from '@/shared/auth/AuthContext'
 import { ThemeProvider } from '@/shared/theme/ThemeContext'
 import { ErrorBoundary } from '@/shared/components/ErrorBoundary'
 import { App } from './App'
+import 'pretendard/dist/web/variable/pretendardvariable.css'
 import './index.css'
 
 const queryClient = new QueryClient({

@@ -13,6 +13,8 @@ export default {
         fg: 'hsl(var(--fg))',
         primary: 'hsl(var(--primary))',
         'primary-fg': 'hsl(var(--primary-fg))',
+        soft: 'hsl(var(--soft))',
+        edge: 'hsl(var(--edge))',
         success: 'hsl(var(--success))',
         warning: 'hsl(var(--warning))',
         danger: 'hsl(var(--danger))',
