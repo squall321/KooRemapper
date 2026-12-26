@@ -15,6 +15,7 @@
   4. `dof` 없이 `dofx` … `dofrz` 만 적으면 적은 칸만 고정한다(`dof: custom` 과 같은 덱 · 예전엔 칸을 버리고 여섯을 모두 고정했다). 아무것도 안 적으면 예전
      그대로 여섯. 낱말과 칸을 같이 적어 어긋나면 낱말을 따르고 [WARN] 한 줄 · 고정하는 자유도가 하나도 없어도 [WARN].
   5. 단독 rbe · boundary 는 목록이 비면 rc 1(load 와 같다) · 파트 이름이 없거나 set_id · 방향이 빠지면 `[ERROR]` 줄이 까닭을 말한다(예전엔 빈 줄이었다).
+     ★assemble 의 load · boundary · rbe · contact 도 목록이 비면 rc 1 이다(2026-12-26 · 예전엔 아무것도 하지 않은 덱을 rc 0 으로 냈다).
   6. ★`dofx` … `dofrz` 의 값은 1(고정)과 0 뿐이다 — 5 · -1 · 2 는 rc 1 · 산출 없음 · 항목과 칸을 말한다(2026-12-26 · 예전엔 그 수를 `*BOUNDARY_SPC_SET` 의
      칸에 그대로 썼다 · rc 0).
 
@@ -175,6 +176,16 @@ def main():
                 r = subprocess.run([b, op, "c.yaml"], cwd=d, capture_output=True, text=True, errors="replace", timeout=60)
                 err = " ".join(l for l in (r.stdout + r.stderr).splitlines() if "[ERROR]" in l)
                 check("★단독 %s — %s 이면 rc 1 · 산출 없음(load 와 같은 글)" % (op, what), r.returncode == 1 and not os.path.exists(out) and "[%s] '%s' list is empty" % (op, key) in err, (r.returncode, err))
+        for op, key in dict(TOP, load="loads", contact="actions").items():
+            for what, body in (("목록 키가 없음", ""), ("빈 목록", "    %s:\n" % key), ("빈 목록 []", "    %s: []\n" % key)):
+                if os.path.exists(out):
+                    os.remove(out)
+                with open(os.path.join(d, "c.yaml"), "w") as f:
+                    f.write("base_model: m.k\noutput: o.k\noperations:\n  - type: %s\n%s" % (op, body))
+                r = subprocess.run([b, "assemble", "c.yaml"], cwd=d, capture_output=True, text=True, errors="replace", timeout=60)
+                err = [l for l in (r.stdout + r.stderr).splitlines() if "[ERROR]" in l]
+                check("★assemble 의 %s — %s 이면 rc 1 · 산출 없음 · 까닭이 [ERROR] 줄에" % (op, what),
+                      r.returncode == 1 and not os.path.exists(out) and len(err) == 1 and "[%s] '%s' list is empty" % (op, key) in err[0], (r.returncode, err))
     finally:
         shutil.rmtree(d, ignore_errors=True)
     print("\n%d 항 · 실패 %d" % (N[0], len(FAILS)))

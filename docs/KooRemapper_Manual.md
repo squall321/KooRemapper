@@ -4590,6 +4590,8 @@ boundaries:
 > - **`boundary` 와 `rbe` 의 `select` 허용값이 다릅니다** — `boundary` 는 `direction|all|set`, `rbe` 는 `direction|all`(`set` 없음),
 >   `load` 는 `direction|tied|set`(`all` 없음). 바이너리의 `boundary` help 가 아직 `# direction | all` 만 찍는 것은 낡은 표기입니다.
 > - 단독 명령의 `boundaries` 가 없거나 비면 종료 코드 1 입니다(`load` 와 같다 · 2026-12-23 — 예전에는 덱을 그대로 쓰고 종료 코드 0 이었습니다).
+>   `assemble` 의 `load` · `boundary` · `rbe` · `contact` 단계도 제 목록(`loads` · `boundaries` · `rbe` · `actions`)이 없거나 비면 종료 코드 1 · 출력 없음입니다(2026-12-26 —
+>   예전에는 그 단계를 말없이 지나가 하중 · 구속 · 접촉이 없는 덱을 종료 코드 0 으로 냈습니다).
 > - 항목의 키는 어느 줄에 두어도 같게 읽습니다 — 대시 줄의 `direction` · `angle` · `set_id` · `dofx` … 도(2026-12-13 · [§26](#26-load--하중-적용) 의 N3).
 >
 > **v1.8.0 정정**: 구버전이 보이던 `type: spc/prescribed_motion` + `nid` + `dofx~dofrz` 노드 ID 직접지정 스키마 대신, v1.8.0 은 위 `part`/`dof`/`select`/`direction` **면-선택 스키마**를 씁니다(help·`examples/boundary`). `dof` 목록은 표 27-1 입니다.
@@ -4663,7 +4665,7 @@ rbe:
 > **종료 코드 1** 입니다(예전에는 조용히 `all` 로 떨어져 면 전체를 잡았습니다).
 > **`boundary` 에는 `set` 이 있고 `rbe` 에는 없습니다** — 두 op 의 help 가 오랫동안 같은 `direction | all` 을 찍어 혼동을 키웠으니 주의하세요.
 > 이 검증은 단독 `rbe` 와 `assemble` 양쪽에 걸립니다.
-> 단독 명령의 `rbe:` 목록이 없거나 비면 종료 코드 1 입니다(`load` 와 같다 · 2026-12-23 — 예전에는 덱을 그대로 쓰고 종료 코드 0 이었습니다).
+> `rbe:` 목록이 없거나 비면 종료 코드 1 입니다(`load` 와 같다 · 단독 명령은 2026-12-23, `assemble` 안에서는 2026-12-26 부터 — 예전에는 덱을 그대로 쓰고 종료 코드 0 이었습니다).
 > 항목의 키는 어느 줄에 두어도 같게 읽습니다 — 대시 줄의 `direction` · `angle` 도(2026-12-13 · [§26](#26-load--하중-적용) 의 N3).
 >
 > **v1.8.0 정정**: 구버전이 보이던 `type: rbe2/rbe3` + `master_nid`/`slave_nids`/`dof`/`weights` 노드 ID 직접지정 스키마 대신, v1.8.0 은 위 `part`/`select`/`mode` **면-선택 스키마**를 씁니다(help·`examples/boundary` 의 rbe_spider/rbe_face). 최상위 키는 `rbe:` 입니다.

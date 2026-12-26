@@ -21342,9 +21342,9 @@ bool ModelAssembler::applyLoad(const LoadOperation& op) {
         for (const auto& c : op.loads) if (c.pid <= 0) byName = true;
         if (chainRefused("load", byName ? std::vector<int>{} : pids, CK_ALL, 0)) return false;
     }
-    if (op.loads.empty()) {
-        std::cout << "[load] No load cases specified\n";
-        return true;
+    if (op.loads.empty()) {   // 단독 load 와 같다(2026-12-26 — 예전엔 assemble 이 아무것도 하지 않고 rc 0 · boundary · rbe · contact 도)
+        errorMessage_ = "[load] 'loads' list is empty — 하중을 한 항목 이상 적는다. 출력 파일을 쓰지 않았습니다";
+        return false;
     }
 
     // 나뉜 파트는 인클루드 쪽 요소까지 얹은 메시에서 면을 고른다(2026-12-23 — 예전엔 주 덱의 것만 봐 자른 자리의 안쪽 면을 겉면으로 골랐다 · rc 0)
@@ -21898,8 +21898,8 @@ static std::vector<std::array<int,4>> ca_subtractFaces(
 // ============================================================================
 bool ModelAssembler::applyContact(const ContactOperation& op) {
     if (op.actions.empty()) {
-        std::cout << "[contact] No contact actions specified\n";
-        return true;
+        errorMessage_ = "[contact] 'actions' list is empty — assemble 의 contact 는 actions 에 동작(create · detect)을 한 항목 이상 적는다. 출력 파일을 쓰지 않았습니다";
+        return false;
     }
     {   // ★slave · master 의 파트 번호가 덱에 없으면 rc 1(2026-12-22 — 예전엔 없는 파트를 가리키는 접촉 · 세트를 rc 0 으로 썼다)
         std::vector<int> named;
@@ -22464,8 +22464,8 @@ bool ModelAssembler::applyBoundary(const BoundaryOperation& op) {
         if (chainRefused("boundary", byName ? std::vector<int>{} : pids, CK_ALL, 0)) return false;
     }
     if (op.boundaries.empty()) {
-        std::cout << "[boundary] No boundary cases specified\n";
-        return true;
+        errorMessage_ = "[boundary] 'boundaries' list is empty — 고정할 자리를 한 항목 이상 적는다. 출력 파일을 쓰지 않았습니다";
+        return false;
     }
 
     // `dof` 없이 칸(dofx … dofrz)만 적은 항목은 dof: custom 이다(2026-12-23 — 예전엔 기본값 all 이 이겨 여섯을 모두 고정했다 · rc 0 · 경고 없음)
@@ -22740,8 +22740,8 @@ bool ModelAssembler::applyRbe(const RbeOperation& op) {
         if (chainRefused("rbe", byName ? std::vector<int>{} : pids, CK_ALL, 0)) return false;
     }
     if (op.constraints.empty()) {
-        std::cout << "[rbe] No RBE constraints specified\n";
-        return true;
+        errorMessage_ = "[rbe] 'rbe' list is empty — 묶을 자리를 한 항목 이상 적는다. 출력 파일을 쓰지 않았습니다";
+        return false;
     }
 
     // select 는 두 값뿐이다 — 아래 분기가 'direction' 만 갈라내므로 오타는 조용히 'all'(면 전체)이
