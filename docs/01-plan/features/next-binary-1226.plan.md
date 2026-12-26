@@ -26,7 +26,13 @@
 ## 게시할 때 알릴 것
 
 - 데이터베이스 이관이 하나 있다(`0036` — 낙하 방향의 값을 다시 적는다. 되돌릴 수 있다).
-- MCP 도구가 143 → 145 다(`deck_overview` · `report_headline`). `get_guide` 의 답에 `attention` 이 생긴다.
-- ★계획에 `touches_changed` 줄이 있는 이월 덱은 세션 주인이 콘솔에서 덱을 고르기 전까지 자동 해석에 나가지 않는다. 포털에는 `human_input` 으로 보인다.
+- MCP 도구가 143 → 146 이다(`deck_overview` · `report_headline` · `campaign_overview`). `get_guide` 의 답에 `attention`, `compare_reports` 의 답에 `verdicts` 가 생긴다.
+- REST 에 `GET /reports/{id}/headline` · `GET /reports/compare` · `GET /campaigns/{id}/overview` · `GET /attention` 이 생기고, 캠페인 목록에 `runs_reported`, 리포트 목록에 `stress_unit` 이 붙는다.
+- ★캠페인의 응력을 MPa 로 맞춰 견준다. GPa · Pa 단위계의 리포트가 든 캠페인은 표와 여유의 값이 바뀐다.
+- 자동 판정의 기준 이름이 「무리 all」 대신 「모든 파트」 로 온다. KPI 의 열쇠는 그대로다.
+- `modelmeta` 의 `model.run` 에 `endcyc` · `d3plot_lcdt` · `d3plot_npltc`, 접촉에 `shloff` · `shloff_read` 가 붙는다.
+- DB 가 끊긴 사이 깨진 작업을 이어진 뒤 실패로 닫는다. 전에는 다시 띄울 때까지 「도는 중」 으로 남았다.
+- ★계획에 `touches_changed` 줄이 있는 이월 덱은 세션 주인이 콘솔에서 덱을 고르기 전까지 자동 해석에 나가지 않는다. 포털에는 `human_input` 으로 보인다. 앞 세션을 이 판 전에 지운 이월 세션도
+  정할 때까지 멈춘다.
 - 산출이 바뀌는 덱과 새로 종료 코드 1 이 되는 설정은 맥락 기록의 표에 모았다.
 - 콘솔의 기본 화면이 밝은 쪽이다. 고른 적이 있는 사람은 그대로다.

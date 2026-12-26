@@ -36,6 +36,17 @@
 | 죽은 PID 의심 줄 | 파트 번호 칸이 없는 하중 · 경계 카드(곡선 번호를 파트로 보던 것)의 줄이 없어진다 |
 | `place_fragment` | 전에 거절하던 카드 셋(파손 기준 · 한 줄에 한 층인 두께 셸 · 요소마다의 각도)이 든 조각을 받는다 |
 | `export_solver` | 읽지 못한 세트를 더하는 세트와 그 하중, 암호문, 재질이나 곡선이 없는 파손 카드를 빼고 말한다. OpenRadioss 로는 점용접 · X · Y 축 회전 하중 · 입자만 있는 덱을 옮긴다 |
+| 흐름 꼴 구역(`meshfix: {…}`) | `meshfix` · `tetremesh` · `battery` · `database` · `ale` · `warpage` · `generate-var` 의 구역을 한 줄 `{…}` 로 적은 설정. 전에는 통째로 버리고 기본값으로 돌았다 |
+| 셸 변환 옵션 파트(`*ELEMENT_SHELL_SHL4_TO_SHL8`) | `elform` · `quad8` · `tria6` · `refine`. 덱에 적힌 요소식이 아니라 변환 뒤의 요소로 셈한다 |
+| `restack` | AET · COHOFF · GASKETT 이나 음수 셸 요소식이 있는 파트는 새 층이 그 값을 물려받는다. `*PART_CONTACT` 파트는 HGID · TMID 도 물려받는다 |
+| `extract-surface` | 솔리드에 셸이 붙었고 파트를 적지 않은 덱 |
+| `*CASE` 와 `*INCLUDE` 의 `CID = n` | `flatten_includes` · `modelmeta`. 케이스마다의 파일을 그 케이스의 것으로 본다 |
+| `matswap` 의 번들 | 머리 · `*TITLE` · `*END` 뒤의 카드가 있는 온전한 덱을 번들로 준 설정. 그 줄들이 산출에 들어가지 않는다 |
+| `iga` 의 이름 꼴 | 옵션이 붙은 파트와 인클루드의 파트도 고른다 |
+| `load` · `boundary` · `rbe` 의 제목 | 한 키워드 아래 쌓인 둘째 파트부터도 찾는다 |
+| `cclip` · `cleanup-nodes` | 옵션 꼴 파트가 있는 덱. 새 번호가 커지고, 쓰이는 절점을 지우지 않는다 |
+| `implicit` 의 `endtime: 0` | 그 키를 적지 않은 것과 같다 |
+| `database` | `dt_dump` 의 정수가 정수로 적힌다. 기본 프리셋은 `[WARN]` 한 줄이 늘고 값은 그대로다 |
 
 ## 새로 종료 코드 1 이 되는 설정
 
@@ -50,3 +61,11 @@
 - `offset` 의 `connection_mode: czm` 에 응집 재질이 없거나, 적어 준 번호가 이미 쓰이거나 서로 겹칠 때.
 - 셸뿐인 대상에 윗면 · 아랫면을 물을 때.
 - 강체의 움직임을 준 카드의 기준 강체(LRB)가 지운 파트일 때의 `place_fragment` · `restack` · `merge`.
+- `restack` 의 솔리드 층 — 대상이 ELFORM 48 · 101 ~ 105 나 옵션 섹션이거나, 응집 요소식인데 층의 재질이 응집 재질이 아닐 때. 쌓인 `*PART_INERTIA` 의 둘째 파트, 옵션 꼴 강체 파트.
+- `squeeze` 에서 한 파트에 `swelling` 과 `eps` 를 함께 줄 때.
+- `matswap` 의 번들이 `*KEYWORD LONG=Y` 덱일 때.
+- 흐름 꼴 구역에 읽을 수 없는 값을 적었을 때(줄 꼴과 같아졌다).
+- 단독 `merge` 의 옵션 꼴 · 층 파트, 그 번호와 겹치는 `--output-pid`.
+- `iga` 에서 제목으로 고른 파트의 요소가 주 덱과 인클루드에 갈렸을 때.
+- `flatten_includes: true` 에서 `CID = n` 으로 끌어온 파일 안에 다른 `CID = m` 이 있을 때.
+- 그림을 그리는 op 이 섹션 없는 20 절점 사면체를 만났을 때, `neutralaxis` 가 읽을 수 있는 E 를 하나도 못 찾았을 때.
