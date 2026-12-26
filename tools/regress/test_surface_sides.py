@@ -18,6 +18,13 @@
   F-7 ★위로 솟은 자리의 비탈(60 도)은 윗면에 들고 판의 옆면은 들지 않는다
   F-10 ★파트를 적지 않고 돌릴 때 솔리드에 붙은 셸(윗면 · 가운데 · 아랫면)이 솔리드의 자유면을 가리지 않는다 — 셸이 없는 덱과 같은 면. 떨어진 셸은 all 만 옮긴다. 단독이 assemble 과 같다
 
+벌어진 옆벽(2026-12-26 · 검토 1 · 2번) — 옆벽이 1 도만 벌어져 있어도 둥글린 모서리를 타고 옆벽이 모두 윗면으로 나갔다. 각진 모서리의 사면체 상자도 15 도부터 그랬다.
+  F-11 ★위 모서리를 둥글리거나 모따기한 상자 · 각진 상자, 벌어진 각 2 ~ 20 도, 육면체와 사면체 — 옆벽이 한 장도 들지 않고 둥글린 면은 모두 든다. assemble 과 단독이 같다
+  F-12 ★위아래를 다 둥글린 상자 · 기울인 상자 · 둥근 기둥도 같다
+  F-13 80 도로 휜 판과 공은 한 장도 잃지 않는다 · [WARN] 도 없다(각도만 보고 자르면 휜 판이 빈다)
+  F-14 ★가리지 못한 자리는 [WARN] 으로 말한다(둥근 기둥의 위아래를 둥글려 30 도 기울인 것)
+  F-15 ★둥글린 상자의 mid_surface 도 옆벽을 쓰지 않는다
+
 usage: test_surface_sides.py <KooRemapper 바이너리>
 """
 import os
@@ -47,6 +54,49 @@ def plate(ax=0.0, ay=0.0, up=None, tet=False, n=(4, 2)):
         pts.append((k, (x, y, z)))
     top = {k for k, p in g.pts if p[2] > 0.4}
     return deck(["*PART", "p", ("c", 1, 1, 1), "*SECTION_SOLID", ("c", 1, 10 if tet else 1)] + STEEL + ["*ELEMENT_SOLID"] + els, pts), top
+
+
+def solid(n, at, tet=False, tilt=0.0, ring=False):
+    """n = (x, y, z) 장의 격자를 at(i, j, k) 자리로 옮긴 솔리드 — y 축으로 tilt 도 돌린다. ring 이면 x 로 한 바퀴 이어진다. (덱, 가장 위 · 가장 아래 격자층의 절점)"""
+    a, ids, pts, els = math.radians(tilt), {}, [], []
+
+    def node(i, j, k):
+        q = (i % n[0] if ring else i, j, k)
+        if q not in ids:
+            ids[q] = len(ids) + 1
+            x, y, z = at(*q)
+            pts.append((ids[q], tuple(round(v, 4) for v in (x * math.cos(a) + z * math.sin(a), y, -x * math.sin(a) + z * math.cos(a)))))
+        return ids[q]
+    for i in range(n[0]):
+        for j in range(n[1]):
+            for k in range(n[2]):
+                h = [node(i + p, j + q, k + r) for r in (0, 1) for p, q in ((0, 0), (1, 0), (1, 1), (0, 1))]
+                for ns in ([[h[b] for b in t] + [h[t[3]]] * 4 for t in SIX] if tet else [h]):
+                    els += rows(len(els) + 1, 1, ns)
+    layer = lambda k: {v for q, v in ids.items() if q[2] == k}
+    return deck(["*PART", "p", ("c", 1, 1, 1), "*SECTION_SOLID", ("c", 1, 10 if tet else 1)] + STEEL + ["*ELEMENT_SOLID"] + els, pts), layer(n[2]), layer(0)
+
+
+def block(draft, top=0.0, bottom=0.0, cut=False, parts=4):
+    """20 x 12 x 3 상자의 격자 — 옆벽이 위로 draft 도 좁아지고 위 · 아래 모서리를 parts 조각으로 둥글린다(cut 이면 한 조각 모따기). 맨 위 · 맨 아래 층이 곧 윗면 · 아랫면이다"""
+    m, parts = max(top, bottom), 1 if cut else parts
+
+    def axis(w):
+        arc = [w - m + m * math.sin(math.pi / 2 * k / parts) for k in range(1, parts + 1)] if m else []
+        return [-v for v in reversed(arc)] + [(w - m) * (k / 3 - 1) for k in range(7)] + arc
+    X, Y = axis(10.0), axis(6.0)
+
+    def drop(v, w, r):                                      # 모서리에서 v 만큼 간 자리가 r 로 둥글린 면에서 내려앉은 깊이
+        e = abs(v) - (w - r)
+        return 0.0 if r == 0 or e < 1e-9 else e if cut else r - math.sqrt(max(r * r - e * e, 0.0))
+
+    def at(i, j, k):
+        x, y = X[i], Y[j]
+        hi, lo = (min(drop(x, 10.0, r) + drop(y, 6.0, r), r) for r in (top, bottom))
+        z = lo + (3 - hi - lo) * k / 4
+        t = z * math.tan(math.radians(draft))
+        return x * (10 - t) / 10, y * (6 - t) / 6, z
+    return (len(X) - 1, len(Y) - 1, 4), at
 
 
 def main():
@@ -100,6 +150,72 @@ def main():
     c.put("m.k", plate(0, 0.001, up=bump, n=(5, 5))[0])
     rc, rc2, a, s, log, log2 = pull("top")
     c.check("F-7 ★솟은 자리의 비탈은 윗면 — 스물다섯 장 모두 · 옆면은 들지 않는다", rc == rc2 == 0 and len(a) == 25 and a == s, (rc, rc2, a and len(a), log[-300:]))
+    # ── 벌어진 옆벽(검토 1 · 2번) — 격자의 맨 위 층이 윗면이고 맨 아래 층이 아랫면이다. 옆벽은 그 사이의 층이다
+    def within(a, layer, pos):                              # 절점이 모두 그 층에 있는 셸의 수
+        spots = {tuple(round(v, 5) for v in pos[k]) for k in layer}
+        return sum(set(q) <= spots for q in a)
+
+    def cells(tag, kinds):
+        bad = []
+        for n, at, tet, tilt, ring in kinds:
+            text, over, under = solid(n, at, tet, tilt, ring)
+            c.put("m.k", text)
+            pos = Deck(c.path("m.k")).nodes
+            for face, layer in (("top", over), ("bottom", under)):
+                rc, rc2, a, s, log, log2 = pull(face)
+                want = n[0] * n[1] * (2 if tet else 1)
+                if rc or rc2 or a != s or len(a) != want or within(a, layer, pos) != want or "[WARN]" in log + log2:
+                    bad.append((n, tet, tilt, face, rc, rc2, a and len(a), want, "[WARN]" in log))
+        c.check(tag, not bad, bad[:4])
+    both = [False, True]
+    for tag, kw in (("위 모서리를 둥글린", dict(top=0.8)), ("모따기한", dict(top=0.8, cut=True)), ("각진", {})):
+        cells("F-11 ★%s 상자 — 벌어진 각 2 · 5 · 12 · 20 도, 육면체 · 사면체 모두 옆벽이 들지 않는다" % tag, [block(d, **kw) + (tet, 0.0, False) for d in (2, 5, 12, 20) for tet in both])
+
+    def post(draft):                                        # 반지름 4 · 높이 3 인 기둥의 고리 격자(구멍 반지름 1) — 바깥 위아래를 0.8 로 둥글리고 위로 draft 도 좁아진다
+        def at(i, j, k):
+            r = ([1.0, 2.0, 3.2] + [3.2 + 0.8 * math.sin(math.pi / 8 * m) for m in (1, 2, 3, 4)])[j]
+            z = 0.8 - math.sqrt(max(0.64 - max(r - 3.2, 0.0) ** 2, 0.0))
+            z += (3 - 2 * z) * k / 4
+            r, a = 1 + (r - 1) * (1 - z * math.tan(math.radians(draft)) / 3), 2 * math.pi * i / 36
+            return r * math.cos(a), r * math.sin(a), z
+        return (36, 6, 4), at
+    cells("F-12 ★위아래를 다 둥글린 상자 · 7 도 기울인 상자 · 둥근 기둥", [block(d, 0.8, 0.8) + (tet, 0.0, False) for d in (2, 5) for tet in both] +
+          [block(2, 0.8) + (tet, 7.0, False) for tet in both] + [post(3) + (tet, 0.0, True) for tet in both])
+
+    def bent(i, j, k):                                      # 가운데 10 은 곧고 양끝이 80 도로 휘어 내려간 두께 0.5 의 판(안쪽 반지름 1.5 · 곧은 비탈 3)
+        q, turn = (i - 12) * 0.5, math.radians(80)
+        e = max(abs(q) - 1.5, 0.0) * 1.0
+        a = min(e / 2.0, turn)
+        x, z = min(abs(q), 1.5) + 2.0 * math.sin(a), 2.0 * math.cos(a) - 2.0
+        x, z = x + max(e - 2.0 * turn, 0.0) * math.cos(a), z - max(e - 2.0 * turn, 0.0) * math.sin(a)
+        d = 0.5 * (k - 1)
+        return math.copysign(1, q) * (x + d * math.sin(a)), float(j), z + d * math.cos(a)
+
+    def ball(i, j, k):                                      # 정육면체 격자의 껍질을 공의 껍질로
+        p = [v / 4 - 1 for v in (i, j, k)]
+        q, r = max(abs(v) for v in p), math.sqrt(sum(v * v for v in p))
+        return tuple(3 * q * v / r for v in p) if r else (0.0, 0.0, 0.0)
+    got = []
+    for n, at in (((24, 3, 1), bent), ((8, 8, 8), ball)):
+        for tet in both:
+            text, over, under = solid(n, at, tet)
+            c.put("m.k", text)
+            pos = Deck(c.path("m.k")).nodes
+            for face, s in (("top", 1), ("bottom", -1)):
+                rc, rc2, a, b, log, log2 = pull(face)
+                want = n[0] * n[1] * (2 if tet else 1)       # 공은 위로 든 면 — 위 한 장과 옆 넷의 위 반
+                full = len(a) == want * 3 if at is ball else within(a, over if s > 0 else under, pos) == want
+                got.append((rc, rc2, a == b, full, "[WARN]" in log + log2, len(a)))
+    c.check("F-13 80 도로 휜 판의 겉은 모두 · 공은 위 반 · 아래 반 그대로 · [WARN] 없음", all(g[:5] == (0, 0, True, True, False) for g in got), got)
+
+    c.put("m.k", solid(*post(0), tilt=30.0, ring=True)[0])
+    rc, rc2, a, s, log, log2 = pull("top")
+    c.check("F-14 ★30 도 기울인 둥근 기둥 — 가리지 못한 면이 남았다고 [WARN]", rc == rc2 == 0 and a == s and warned(log, "PID 1", "가리지 못해") and warned(log2, "PID 1", "가리지 못해"), (rc, rc2, a and len(a), log[-300:]))
+    n, at = block(5, 0.8)
+    c.put("m.k", solid(n, at)[0])
+    rc, rc2, a, s, log, log2 = pull("mid")
+    c.check("F-15 ★둥글린 상자의 mid_surface — 윗면만큼의 셸이고 단독과 같다", rc == rc2 == 0 and a == s and len(a) == n[0] * n[1], (rc, rc2, a and len(a), n[0] * n[1], log[-300:]))
+
     g, bad = Grid(), []                                                       # 휜 셸 여덟 장 — 예전엔 반올림 오차로 몇 장을 윗면이라 했다
     arc = lambda i, y: g.node((10 * math.sin(0.1 * i), y, 10 * math.cos(0.1 * i)))
     els = [r for i in range(8) for r in rows(i + 1, 1, [arc(i, 0), arc(i + 1, 0), arc(i + 1, 1), arc(i, 1)])]

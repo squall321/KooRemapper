@@ -849,6 +849,11 @@ static bool ma_isTet(const Mesh& m, const Element& e) {
     return all && (all->size() == 15 || (all->size() == 20 && !winding::midOrderKnown(m, e, *all)));
 }
 
+// 피라미드인가(밑 사각 + N5 = N6 = N7 = N8) — 메시는 이 꼴을 HEX8 로 담는다. 꼴을 세어 말하는 글이 육면체와 가른다
+static bool ma_isPyramid(const std::array<int, 8>& n) {
+    return n[4] == n[5] && n[5] == n[6] && n[6] == n[7] && std::set<int>(n.begin(), n.begin() + 5).size() == 5;
+}
+
 static std::string ma_flattenHint() {
     return " — 고쳐 쓰는 op 은 주 덱만 고친다. `flatten_includes: true` 를 주면 인클루드 닫힘을 펼쳐 홀로 서는 한 덱으로 "
            "고친다. 아니면 그 파일을 model 로 직접 주라";
@@ -1394,14 +1399,14 @@ bool ModelAssembler::splitChainRefused(const std::string& opName, const Assembly
 //   센다 — 주 덱의 지우지 않은 요소와 같은 실행의 앞 op 이 더한 요소(살아 있는 것뿐 — eraseAddedElements). 두께 셸은 N9 규칙(건너뛰고 경고)이 따로 본다
 bool ModelAssembler::mixedSolidRefused(const std::string& opName, const std::set<int>& pids, bool hexTarget) {
     if (pids.empty()) return false;
-    size_t nTet = 0, nHex = 0, nPenta = 0;
+    size_t nTet = 0, nHex = 0, nPyra = 0, nPenta = 0;
     int first = 0;
     std::set<int> hitPids;
-    auto see = [&](int eid, int pid, ElementType t) {
+    auto see = [&](int eid, int pid, ElementType t, const std::array<int, 8>& nodes) {
         size_t* c = nullptr;
         if (t == ElementType::PENTA6) c = &nPenta;
         else if (t == ElementType::TET4 || t == ElementType::TET10) { if (hexTarget) c = &nTet; }
-        else if (!hexTarget) c = &nHex;   // HEX8 · HEX20(20 · 27 · 64 절점 카드도 육면체)
+        else if (!hexTarget) c = ma_isPyramid(nodes) ? &nPyra : &nHex;   // HEX8 · HEX20(20 · 27 · 64 절점 카드도 육면체)
         if (!c) return;
         ++*c;
         hitPids.insert(pid);
@@ -1409,15 +1414,16 @@ bool ModelAssembler::mixedSolidRefused(const std::string& opName, const std::set
     };
     for (const auto& [eid, e] : baseMesh_.elements) {
         if (e.type == ElementType::QUAD4 || !pids.count(e.partId) || removedElementIds_.count(eid) || baseMesh_.thickShellIds.count(eid)) continue;
-        see(eid, e.partId, e.type);
+        see(eid, e.partId, e.type, e.nodeIds);
     }
     for (const auto& ae : addedElements_)
-        if (!ae.isTshell && pids.count(ae.pid)) see(ae.id, ae.pid, ae.type);
+        if (!ae.isTshell && pids.count(ae.pid)) see(ae.id, ae.pid, ae.type, ae.nodeIds);
     if (hitPids.empty()) return false;
     std::string pl, what;
     for (int p : hitPids) pl += (pl.empty() ? "" : ", ") + std::to_string(p);
     if (nTet) what += "사면체 " + std::to_string(nTet) + " 개";
     if (nHex) what += std::string(what.empty() ? "" : " · ") + "육면체 " + std::to_string(nHex) + " 개";
+    if (nPyra) what += std::string(what.empty() ? "" : " · ") + "피라미드 " + std::to_string(nPyra) + " 개";
     if (nPenta) what += std::string(what.empty() ? "" : " · ") + "오면체 " + std::to_string(nPenta) + " 개";
     errorMessage_ = opName + ": 파트에 꼴이 섞였다(PID " + pl + " — " + what + " · 첫 EID " + std::to_string(first) + ") — 그 꼴(" +
                     (hexTarget ? "육면체" : "사면체") + ")만 올리면 나머지가 2차 ELFORM 아래 남는다 — target_pid(s) 로 빼거나 꼴마다 파트를 나눠 "
@@ -12962,8 +12968,8 @@ bool ModelAssembler::applyElform(const ElformOperation& op) {
     }
 
     // 파트마다 꼴 셈(지운 요소 뺌) — 차수 올림은 그 꼴의 요소가 있는 파트에만(G1-1 바탕 2) · 2차 요소가 있는 파트에 1차 ELFORM 이면 내린다
-    //   tetN · pentaN — 15 · 20 절점 사면체와 21 · 40 절점 오면체(ELFORM 25 ~ 28)
-    struct Shapes { size_t tet1 = 0, tet2 = 0, tetN = 0, hex1 = 0, hex20 = 0, hexN = 0, penta = 0, pentaN = 0, quad1 = 0, quad2 = 0, tri1 = 0, tri2 = 0; };
+    //   tetN · pentaN — 15 · 20 절점 사면체와 21 · 40 절점 오면체(ELFORM 25 ~ 28) · pyra — hex1 · hex20 가운데 피라미드(글이 가른다)
+    struct Shapes { size_t tet1 = 0, tet2 = 0, tetN = 0, hex1 = 0, hex20 = 0, hexN = 0, pyra = 0, penta = 0, pentaN = 0, quad1 = 0, quad2 = 0, tri1 = 0, tri2 = 0; };
     std::map<int, Shapes> shp;
     for (const auto& [eid, e] : baseMesh_.elements) {
         if (removedElementIds_.count(eid)) continue;
@@ -12978,7 +12984,7 @@ bool ModelAssembler::applyElform(const ElformOperation& op) {
             const auto* all = baseMesh_.allNodesOf(eid);
             if (all && ma_isTet(baseMesh_, e)) ++s.tetN;
             else if (all && all->size() != 20) ++(all->size() == 21 || all->size() == 40 ? s.pentaN : s.hexN);
-            else ++((all || hex20Elements_.count(eid)) ? s.hex20 : s.hex1);
+            else { ++((all || hex20Elements_.count(eid)) ? s.hex20 : s.hex1); s.pyra += ma_isPyramid(e.nodeIds); }
         } else if (e.type == ElementType::PENTA6 && !baseMesh_.thickShellIds.count(eid)) {
             ++s.penta;
         }
@@ -12990,7 +12996,7 @@ bool ModelAssembler::applyElform(const ElformOperation& op) {
         Shapes& s = shp[ae.pid];
         const bool second = addedSolidAllNodes_.count(ae.id) > 0;
         if (ae.type == ElementType::TET4) ++(second ? s.tet2 : s.tet1);
-        else if (ae.type == ElementType::HEX8) ++(second ? s.hex20 : s.hex1);
+        else if (ae.type == ElementType::HEX8) { ++(second ? s.hex20 : s.hex1); s.pyra += ma_isPyramid(ae.nodeIds); }
         else if (ae.type == ElementType::PENTA6) ++s.penta;
     }
     for (const auto& se : addedShellElements_) {
@@ -13175,7 +13181,8 @@ bool ModelAssembler::applyElform(const ElformOperation& op) {
             const size_t hexes = s.hex1 + s.hex20 + s.hexN, rest = tet ? s.penta + s.pentaN : s.tet1 + s.tet2 + s.tetN;
             const std::string form = "ELFORM " + tv + " 은 " + (tet ? "4 절점 사면체" : "6 절점 오면체") + "라 ";
             if (hexes > 0) {
-                errorMessage_ = "elform: 파트에 꼴이 섞였다(PID " + std::to_string(p.pid) + " — 육면체 " + std::to_string(hexes) + " 개) — " + form + "육면체는 앞 " +
+                errorMessage_ = "elform: 파트에 꼴이 섞였다(PID " + std::to_string(p.pid) + " — " + (hexes > s.pyra ? "육면체 " + std::to_string(hexes - s.pyra) + " 개" : "") +
+                                (hexes > s.pyra && s.pyra > 0 ? " · " : "") + (s.pyra > 0 ? "피라미드 " + std::to_string(s.pyra) + " 개" : "") + ") — " + form + "그 요소는 앞 " +
                                 (tet ? "네" : "여섯") + " 절점만 읽혀 망가진다. target_pid(s) 로 빼거나 꼴마다 파트를 나눠 돌리십시오 — 출력 파일을 쓰지 않았습니다";
                 return false;
             }
@@ -16330,31 +16337,45 @@ bool ModelAssembler::sectionIdTaken(int secid, bool guess) const {
 // 층을 짓기 전에 볼 번호와 재질 — 적어 준 번호가 이미 쓰이거나(new_pid 는 applyOffset 이 본다) 응집 파트(connection_mode: czm)의 재질이 어디에도 없으면 참 ·
 //   errorMessage_(2026-12-26 — 예전엔 같은 번호의 카드가 둘이거나 *PART 가 정의되지 않은 MID 를 가리키는 덱을 rc 0 으로 냈다)
 bool ModelAssembler::offsetNumbersRefused(const OffsetOperation& op) {
+    // 재질 번호가 있나 — 2 그 번호의 카드를 읽었다 · 1 한 벌이 몇 줄인지 모르는 재질 카드의 뒤쪽 줄 첫 칸에만 있다(그 키워드 아래 쌓인 재질일 수도, 그냥 값일 수도 있다) · 0 없다
     const auto material = [&](int mid) {
-        const auto in = [&](const std::vector<std::string>& L) { return cur_scanMaterialIds(L).count(mid) > 0; };
-        if (in(rawLines_)) return true;
-        for (const auto& f : incl_.files) if (in(f.lines)) return true;
-        for (const auto& b : addedKeywordBlocks_) if (in(ma_blockLines(b))) return true;
-        return std::any_of(addedDecks_.begin(), addedDecks_.end(), in);
+        int got = 0;
+        const auto in = [&](const std::vector<std::string>& L) {
+            const auto s = matids::scan(L);
+            got = std::max(got, s.defs.count(mid) ? 2 : s.loose.count(mid) ? 1 : 0);
+            return got == 2;
+        };
+        if (in(rawLines_)) return got;
+        for (const auto& f : incl_.files) if (in(f.lines)) return got;
+        for (const auto& b : addedKeywordBlocks_) if (in(ma_blockLines(b))) return got;
+        for (const auto& L : addedDecks_) if (in(L)) return got;
+        return got;
     };
     const auto used = [](const char* key, int id, const char* what) {
         return std::string(key) + " " + std::to_string(id) + " 은 이 모델(주 덱 · 인클루드 · 앞 처리)이 이미 쓰는 " + what + " 번호다 — 새 번호를 주거나 빼십시오(빼면 최대값 위 새 번호)";
     };
+    const bool card = !deckscan::trim(op.czmMaterialCard).empty();
+    const int newMid = op.newMid > 0 ? material(op.newMid) : 0, czmMid = op.connectionMode == "czm" && op.czmMid > 0 ? material(op.czmMid) : 0;
     std::string why;
     if (op.newSecid > 0 && sectionIdTaken(op.newSecid, false)) why = used("new_secid", op.newSecid, "섹션");
-    else if (op.newMid > 0 && material(op.newMid)) why = used("new_mid", op.newMid, "재질");
+    else if (newMid == 2) why = used("new_mid", op.newMid, "재질");
     bool second = false;   // 2차 원천의 czm 은 아래에서 어차피 멈춘다 — 재질보다 그 까닭을 먼저 말한다
     if (why.empty() && op.connectionMode == "czm" && offsetSecondOrderSource(op.sourcePid, second) && !second) {
-        const bool card = !deckscan::trim(op.czmMaterialCard).empty();
         if (op.czmPartId > 0 && op.czmPartId == op.newPid) why = "czm_part_id 와 new_pid 가 같은 번호(" + std::to_string(op.newPid) + ")다 — 응집 층과 새 층은 다른 파트다";
         else if (op.czmPartId > 0 && partIdInUse(op.czmPartId)) why = used("czm_part_id", op.czmPartId, "파트");
         else if (card && op.czmMid > 0 && op.czmMid == op.newMid) why = "czm_mid 와 new_mid 가 같은 번호(" + std::to_string(op.newMid) + ")다 — 카드가 둘이면 번호도 달라야 한다";
-        else if (card && op.czmMid > 0 && material(op.czmMid))
-            why = "czm_mid " + std::to_string(op.czmMid) + " 은 이 모델(주 덱 · 인클루드 · 앞 처리)에 이미 있는 재질이다 — 그 재질을 쓰려면 czm_material_card 를 빼고, 새 재질이면 다른 번호를 주십시오";
+        else if (czmMid == 2 && card) {
+            // 앞 offset 이 이 번호로 이 카드를 이미 적었다 — 대상이 여럿이면 둘째 대상이 여기서 멈춘다. 카드를 빼라고 하면 이번엔 첫 대상이 「없다」 로 멈춘다
+            const bool mine = std::find(addedKeywordBlocks_.begin(), addedKeywordBlocks_.end(), matCardAssignMid(op.czmMaterialCard, op.czmMid)) != addedKeywordBlocks_.end();
+            why = "czm_mid " + std::to_string(op.czmMid) +
+                  (mine ? " 의 재질은 앞 offset(대상이 여럿이면 앞 대상)이 이 카드로 이미 적었다 — czm_mid 를 빼면 대상마다 새 번호를 받는다. 재질 하나를 같이 쓰려면 offset 을 대상마다 나누고 "
+                          "둘째부터 czm_material_card 를 빼십시오"
+                        : " 은 이 모델(주 덱 · 인클루드 · 앞 처리)에 이미 있는 재질이다 — 그 재질을 쓰려면 czm_material_card 를 빼고, 새 재질이면 다른 번호를 주십시오");
+        }
         else if (!card && op.czmMid <= 0)
             why = "connection_mode: czm 에 응집 재질이 없다 — 응집 파트의 *PART 가 정의되지 않은 MID 를 가리키게 된다. 응집 재질의 *MAT 카드를 czm_material_card 로 주거나, "
                   "모델에 이미 있는 응집 재질이면 그 번호를 czm_mid 로 적으십시오";
-        else if (!card && op.czmMid != op.newMid && !material(op.czmMid)) {
+        else if (!card && op.czmMid != op.newMid && czmMid == 0) {
             const std::string gap = include_closure::unreadText(incl_, nullptr);   // 못 읽은 인클루드가 있으면 없다고 단정하지 않는다
             if (gap.empty()) why = "czm_mid " + std::to_string(op.czmMid) + " 을 정의한 *MAT 카드가 주 덱에도 인클루드에도 없다 — 응집 재질의 카드를 czm_material_card 로 주십시오";
             else infoMessages.push_back("  [WARN] offset: czm_mid " + std::to_string(op.czmMid) + " 을 정의한 *MAT 카드를 찾지 못했다 — " + gap + ". 번호를 적은 그대로 쓴다");
@@ -16364,6 +16385,13 @@ bool ModelAssembler::offsetNumbersRefused(const OffsetOperation& op) {
         errorMessage_ = "offset: " + why + " — 출력 파일을 쓰지 않았습니다";
         return true;
     }
+    const auto unsure = [&](const char* key, int mid, const char* then) {
+        const std::string m = "  [WARN] offset: " + std::string(key) + " " + std::to_string(mid) + " 이 한 벌이 몇 줄인지 모르는 재질 카드의 뒤쪽 줄 첫 칸에 있다 — " + then + ". 번호를 적은 그대로 쓴다";
+        if (std::find(infoMessages.begin(), infoMessages.end(), m) == infoMessages.end()) infoMessages.push_back(m);   // 다층은 첫 층에서 한 번 더 온다
+    };
+    const char* const twice = "그 키워드 아래 쌓인 재질의 번호면 같은 번호의 재질이 둘이 된다";
+    if (newMid == 1) unsure("new_mid", op.newMid, twice);
+    if (czmMid == 1 && op.czmMid != op.newMid) unsure("czm_mid", op.czmMid, card ? twice : "그 키워드 아래 쌓인 재질이 아니면 응집 파트가 정의되지 않은 재질을 가리킨다");
     // 새 층이 저절로 받을 다음 번호가 적어 준 응집 번호면 건너뛴다
     if (op.connectionMode == "czm" && op.newPid <= 0 && op.czmPartId == maxPartId_ + 1) ++maxPartId_;
     if (op.connectionMode == "czm" && op.newMid <= 0 && op.czmMid == maxMaterialId_ + 1) ++maxMaterialId_;
