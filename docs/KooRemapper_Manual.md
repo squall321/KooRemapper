@@ -1773,6 +1773,11 @@ SOFT · SBOPT 를 쓴 흔적이다(SFSA 0 = 기본 1.0 이라 준 배율이 지�
 **파트 번호를 두 번 정의했나도 본다(2026-12-25).** `*PART` · `*PART_COMPOSITE` 계열을 통틀어 같은 PID 를 카드 둘이 정의하면 SECID · MID 겹침과 같은
 망가진 카드다(`--strict` 면 rc=1). 앱이 새 부품에 이미 쓰인 번호를 다시 준 덱이 그렇다.
 
+**옵션 꼴 파트의 섹션 · 재질도 본다(2026-12-26).** `*PART_CONTACT` · `_INERTIA` · `_PRINT` … 의 Card 2(SECID · MID)와 `*PART_COMPOSITE` 의 층마다 적은
+MID 가 덱과 인클루드에 없으면 `*PART` 와 같은 미정의 참조다(`--strict` 면 rc=1) — `line 41 *PART_CONTACT: 섹션 1 이 정의되지 않았습니다`. 이 전 판은 그 카드를
+「검사하지 않은 자리」 로 세기만 해, 앞 판의 matswap 이 옵션 꼴 파트의 섹션 · 재질을 지운 덱도 「참조 무결성 OK」 · rc 0 이었다. 옵션 카드의 수(마찰 · 질량 ·
+관성)를 번호로 읽지 않는다. 실사용 · 예제 덱 1,059 장에서 `--strict` 결과가 바뀐 덱 0. 회귀 `tools/regress/test_element_part_references.py`.
+
 **절점 · 요소 번호를 두 번 정의했나도 본다(2026-11-08).** 주 덱과 인클루드 닫힘을 통틀어 **같은 종류** 안에서 번호가 겹치면
 SECID · MID 겹침처럼 **망가진 카드**다(`--strict` 면 rc=1) — 종류는 절점(`*NODE` · 스칼라 절점) · 솔리드 · 셸 · 티쉘 · 보 족
 (`*ELEMENT_BEAM` · `_DISCRETE` · `_SEATBELT` · `_PLOTEL` — null beam 때문에 서로 달라야 한다). 겹친 블록과 처음 정의한 블록의 짝마다

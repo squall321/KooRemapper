@@ -27520,12 +27520,15 @@ ReferenceReport checkElementPartReferences(const std::vector<std::string>& lines
     }
 
     // ── 정의된 것 모으기 ──────────────────────────────────────────────────
-    // ⚠ 칸 뜻이 확실한 것만 본다. `*PART` 변종(_INERTIA 등)은 Card 1 이 같다고 **단정하지
-    // 않고** 세어만 둔다 — 애매한 것을 검사하면 오탐이 나고, 오탐이 한 번 나면 아무도 이
-    // 보고를 믿지 않는다.
+    // ⚠ 칸 뜻이 확실한 것만 본다 — 애매한 것을 검사하면 오탐이 나고, 오탐이 한 번 나면 아무도 이
+    // 보고를 믿지 않는다. `*PART` 변종은 정본 걸음(part_cards — 옵션 꼴 · 층)이 읽는 것만 본다(아래 ①). 나머지는 세어만 둔다.
     std::set<int> partIds, secIds, matIds, tmatIds;   // tmatIds — 열 재질의 TMID(`*MAT_THERMAL_*` · `*MAT_T<번호>`)
     std::vector<std::pair<size_t, std::array<int, 4>>> partCards;   // 줄, {pid, secid, mid, tmid}(tmid -1 = 못 읽음)
     bool openPart = false;   // 번호를 매개변수로 적은 *PART 가 있다
+    const int deckFwRef = deckFieldWidth(lines);
+    const auto walked = part_cards::parts(lines, deckFwRef);   // 옵션 꼴 · 층 파트까지
+    std::set<size_t> walkedKw;
+    for (const auto& p : walked) walkedKw.insert(p.kwLine);
 
     // ⚠ `*SECTION_*`·`*MAT_*` 는 **한 키워드 아래 정의가 여러 장** 올 수 있다. 매뉴얼이 못
     // 박아 뒀다 — "Card Sets. For each … include one set of data cards. This input ends at the
@@ -27537,7 +27540,6 @@ ReferenceReport checkElementPartReferences(const std::vector<std::string>& lines
     // **넘치게** 한다 — 데이터 줄 첫 칸의 양수를 전부 정의로 본다. 넘치면 **놓칠 뿐** 없는 것을
     // 있다고 말하지 않는다. 오탐과 누락 중 오탐이 훨씬 비싸다(한 번 나면 보고를 아무도 안 믿는다).
     // 블록마다 선언된 칸 폭으로 자른다 — LONG=Y 덱의 첫 칸(20)을 10 칸으로 자르면 빈 칸이라 섹션 · 재질이 다 「미정의」 였다(2026-11-22)
-    const int deckFwRef = deckFieldWidth(lines);
     auto collectFirstFields = [&lines, deckFwRef](const RsBlock& b, std::set<int>& into) {
         const size_t bw = keywordFieldWidth(lines[b.kwLine], deckFwRef) >= 20 ? 20 : 10;
         for (size_t m = 0; m < b.data.size(); ++m) {
@@ -27584,12 +27586,11 @@ ReferenceReport checkElementPartReferences(const std::vector<std::string>& lines
             continue;
         }
         if (rsStarts(b.kw, "*PART")) {
-            // `*PART_COMPOSITE`·`*PART_INERTIA` 등 — 칸 뜻이 변종마다 갈리므로 **섹션·재질은 안
-            // 본다**. 다만 PID 는 넘치게 모은다: `*PART_COMPOSITE` 는 진짜로 파트를 정의하므로
-            // 빼면 그 파트를 쓰는 요소 전부가 가짜 미정의 참조로 뜬다.
+            // `*PART_COMPOSITE`·`*PART_INERTIA` 등 — PID 는 넘치게 모은다: `*PART_COMPOSITE` 는 진짜로 파트를 정의하므로
+            // 빼면 그 파트를 쓰는 요소 전부가 가짜 미정의 참조로 뜬다. 섹션 · 재질은 아래 ① 이 본다.
             collectFirstFields(b, partIds);
             for (size_t m : b.data) openPart = openPart || lines[m].find('&') != std::string::npos;
-            ++rep.notChecked;
+            if (!walkedKw.count(b.kwLine)) ++rep.notChecked;
         }
     }
     if (!openPart) rep.definedParts = partIds;
@@ -27610,6 +27611,20 @@ ReferenceReport checkElementPartReferences(const std::vector<std::string>& lines
             rep.suspect.push_back({(int)li + 1, "*PART",
                 "열 재질(TMID) " + std::to_string(v[3]) + " 이 정의되지 않았습니다 — 열 · 열-구조 연성 해석이면 이 파트의 열 물성이 "
                 "없습니다(Vol I *PART TMID). 구조 해석은 LS-DYNA 가 받습니다"});
+    }
+    // 옵션 꼴(*PART_CONTACT · _INERTIA …)도 Card 2 의 SECID · MID 가 같은 칸이고(Vol_I 215905 ~), *PART_COMPOSITE 는 층마다 MID 를 적는다(217025 ~) —
+    //   2026-12-26 전엔 보지 않아, 그 파트가 쓰는 재질 · 섹션을 지운 덱이 「참조 무결성 OK」 · rc 0 이었다
+    const auto layered = part_cards::layeredParts(lines, deckFwRef);
+    for (const auto& p : walked) {
+        const std::string kw = deckscan::kwBare(deckscan::keywordToken(lines[p.kwLine]));
+        if (kw == "*PART" || kw == "*PART_TITLE") continue;   // 위에서 봤다
+        const int at = static_cast<int>(p.card) + 1;
+        if (p.secid > 0 && !secIds.count(p.secid)) rep.dangling.push_back({at, kw, "섹션", p.secid});
+        std::set<int> mids;
+        if (p.mid > 0) mids.insert(p.mid);
+        if (const auto it = layered.find(p.pid); p.layered && it != layered.end())
+            for (const auto& ply : it->second.plies) if (ply.mid > 0) mids.insert(ply.mid);
+        for (int m : mids) if (!matIds.count(m)) rep.dangling.push_back({at, kw, "재질", m});
     }
 
     // ── ② 요소가 가리키는 파트 ─────────────────────────────────────────────

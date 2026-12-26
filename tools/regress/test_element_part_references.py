@@ -160,8 +160,8 @@ def info(binary, path):
 
 
 def reports(out):
-    """이 검사가 낸 줄만 — `*PART:` / `*ELEMENT:` 로 시작하는 것."""
-    return [l.strip() for l in out.splitlines() if re.search(r"^\s+line \d+ \*(PART|ELEMENT):", l)]
+    """이 검사가 낸 줄만 — `*PART:` · `*PART_CONTACT:` … / `*ELEMENT:` 로 시작하는 것."""
+    return [l.strip() for l in out.splitlines() if re.search(r"^\s+line \d+ \*(PART[A-Z_]*|ELEMENT):", l)]
 
 
 def widen_to_i10(text, pid_override=None):
@@ -187,6 +187,15 @@ def widen_to_i10(text, pid_override=None):
             f[1] = str(pid_override)
         out.append("".join(x.rjust(10) for x in f))
     return "\n".join(out)
+
+
+INERTIA = "%10d%10d%10d\n         3         4         5         6\n       1.0       0.0       0.0       1.0       0.0       1.0\n         9         9         9"
+
+
+def part_as(kw, cards):
+    """CLEAN 의 *PART 하나를 옵션 꼴 kw 와 그 카드로 바꾼 덱"""
+    assert CLEAN.count("*PART\ncube\n       7       1       1") == 1
+    return CLEAN.replace("*PART\ncube\n       7       1       1", kw + "\ncube\n" + cards)
 
 
 def main():
@@ -221,6 +230,12 @@ def main():
         ("A-5 요소 PID 가 -1 이다 (P1-2 의 convert 가 실제로 써 낸 값)",
          CLEAN.replace(ELEM_LINE, ELEM_LINE.replace("       7", "      -1", 1)),
          r"\*ELEMENT: 파트 -1"),
+        # 옵션 꼴 *PART 의 섹션 · 재질과 *PART_COMPOSITE 의 층 재질(2026-12-26 — 예전엔 보지 않아 matswap 이 섹션을 지운 덱이 「참조 무결성 OK」 였다)
+        ("A-6 *PART_CONTACT 의 파트가 없는 섹션을 가리킨다", part_as("*PART_CONTACT", "%10d%10d%10d\n%10s%10s" % (7, 55, 1, "0.2", "0.1")), r"\*PART_CONTACT: 섹션 55"),
+        ("A-7 *PART_INERTIA 의 둘째 파트가 없는 재질을 가리킨다",
+         part_as("*PART_INERTIA", INERTIA % (7, 1, 1) + "\nsecond\n" + INERTIA % (8, 1, 66)), r"\*PART_INERTIA: 재질 66"),
+        ("A-8 *PART_COMPOSITE 의 둘째 층이 없는 재질을 가리킨다",
+         part_as("*PART_COMPOSITE", "%10d%10d\n%10d%10s%10s%10s%10d%10s%10s" % (7, 2, 1, "0.1", "0.0", "", 66, "0.1", "90.0")), r"\*PART_COMPOSITE: 재질 66"),
     ]
     for i, (name, text, pat) in enumerate(cases):
         p = write("a%d.k" % i, text)
@@ -275,6 +290,13 @@ def main():
     p = write("multi.k", multi)
     rc, out = info(binary, p)
     check("B-6 한 키워드 아래 둘째 정의도 본다", reports(out) == [], "보고=%r" % reports(out))
+
+    # 온전한 옵션 꼴 — 옵션 카드의 수(마찰 · 질량 · 관성)를 파트로 읽지 않는다. 읽은 카드는 「검사하지 않은 자리」 로 세지 않는다
+    for tag, text in (("*PART_CONTACT 둘", part_as("*PART_CONTACT", "%10d%10d%10d\n%10s%10s\nsecond\n%10d%10d%10d\n%10s%10s" % (7, 1, 1, "3", "4", 8, 1, 1, "5", "6"))),
+                      ("*PART_INERTIA 둘", part_as("*PART_INERTIA", INERTIA % (7, 1, 1) + "\nsecond\n" + INERTIA % (8, 1, 1))),
+                      ("*PART_COMPOSITE", part_as("*PART_COMPOSITE", "%10d%10d\n%10d%10s%10s%10s%10d%10s%10s" % (7, 2, 1, "0.1", "0.0", "", 1, "0.1", "90.0")))):
+        rc, out = info(binary, write("opt.k", text))
+        check("B-7 온전한 %s" % tag, reports(out) == [] and "검사하지 않은 자리" not in out, "보고=%r · %s" % (reports(out), out[-300:]))
 
     print("[C 리포의 실제 덱에 오탐이 없다]")
     for rel, why in QUIET:
