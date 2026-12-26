@@ -11501,14 +11501,14 @@
           "type": "number",
           "required": false,
           "default": "0.0",
-          "desc": "(control) Bulk viscosity coefficient q1 for *CONTROL_BULK_VISCOSITY. 0 = omit card."
+          "desc": "(control) Bulk viscosity coefficient q1 for *CONTROL_BULK_VISCOSITY. 0 = omit card. A negative value is not used and a [WARN] says so (since 2026-12-26; before, it was written to the card as is)."
         },
         {
           "path": "operations[].q2",
           "type": "number",
           "required": false,
           "default": "0.0",
-          "desc": "(control) Bulk viscosity coefficient q2. 0 = omit card."
+          "desc": "(control) Bulk viscosity coefficient q2. 0 = omit card. A negative value is not used and a [WARN] says so (since 2026-12-26; before, it was written to the card as is)."
         },
         {
           "path": "operations[].bulk_type",

@@ -103,10 +103,16 @@ inline std::string kw_realKeep(double v, const char* legacyFmt, int w = 10) {
 // 음수를 「안 적음」 으로 읽는 수 칸에 음수를 적었을 때의 한 줄(2026-12-26 — 예전엔 아무 말 없이 버렸다). given 은 kw_addNegative 로 모은 「dt_plot: -5 · …」 꼴(빈 글이면
 // 빈 글) · instead 는 그래서 대신 하는 것
 inline void kw_addNegative(std::string& given, const std::string& key, double v) {
+    const std::string sep = " · ", head = key + ": ";       // 같은 키를 두 번 적으면 뒤의 값만 쓰인다 — 앞 값의 말은 버린다
+    size_t at = given.rfind(head, 0) == 0 ? 0 : given.find(sep + head);
+    if (at != std::string::npos) {
+        const size_t next = given.find(sep, at + sep.size());
+        given.erase(at, next == std::string::npos ? std::string::npos : next - at + (at == 0 ? sep.size() : 0));
+    }
     if (!(v < 0)) return;
     char buf[40];
     snprintf(buf, sizeof(buf), "%.10g", v);
-    given += (given.empty() ? "" : " · ") + key + ": " + buf;
+    given += (given.empty() ? "" : sep) + head + buf;
 }
 inline std::string kw_negativeIgnoredNote(const std::string& op, const std::string& given, const std::string& instead) {
     return given.empty() ? "" : "[" + op + "] " + given + " — 음수는 쓰지 않는다. 안 적은 것으로 보고 " + instead;

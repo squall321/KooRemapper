@@ -16420,7 +16420,7 @@ bool ModelAssembler::applyOffset(const OffsetOperation& op, double E, double nu)
         ma_sayNegative(infoMessages, "offset", neg, "최대값 위 새 번호를 준다");
         std::string thick, last;
         kw_addNegative(thick, "shell_thickness", op.shellThickness);
-        ma_sayNegative(infoMessages, "offset", thick, "thickness 를 새 셸의 두께로 쓴다");
+        ma_sayNegative(infoMessages, "offset", thick, op.elementType == "solid" ? "넘어간다(element_type: solid 는 셸을 짓지 않아 이 칸을 쓰지 않는다)" : "thickness 를 새 셸의 두께로 쓴다");
         kw_addNegative(last, "node_id_max", op.region.nodeIdMax);
         kw_addNegative(last, "element_id_max", op.region.elementIdMax);
         ma_sayNegative(infoMessages, "offset", last, "번호의 위쪽 끝을 두지 않는다");
@@ -23773,11 +23773,13 @@ bool ModelAssembler::applyControl(const ControlOperation& op) {
         addedKeywordBlocks_.push_back(kw + "\n" + fresh + "\n");
     };
 
-    {   // 음수를 버리는 칸 — 쓰지 않는다고 말한다(2026-12-26). dt2ms · q1 · q2 의 음수는 뜻이 있어 그대로 적는다
+    {   // 음수를 버리는 칸 — 쓰지 않는다고 말한다(2026-12-26). dt2ms 와 bulk_type 의 음수는 뜻이 있어 그대로 적는다(Vol_I 12-60 에 Q1 · Q2 의 음수는 뜻이 없다)
         std::string neg;
         kw_addNegative(neg, "endtime", op.endtime);
         kw_addNegative(neg, "tssfac", op.tssfac);
         kw_addNegative(neg, "ihq", op.ihq);
+        kw_addNegative(neg, "q1", op.q1);
+        kw_addNegative(neg, "q2", op.q2);
         ma_sayNegative(infoMessages, "control", neg, "덱의 값을 그대로 둔다");
     }
 
@@ -23809,12 +23811,13 @@ bool ModelAssembler::applyControl(const ControlOperation& op) {
         apply("*CONTROL_HOURGLASS", {{0, fmt10i(op.ihq)}, {1, fmt10d(op.qh)}}, fmt10i(op.ihq) + fmt10d(op.qh));
 
     // --- *CONTROL_BULK_VISCOSITY ---
-    if (op.q1 != 0.0 || op.q2 != 0.0) {
+    const double q1 = std::max(op.q1, 0.0), q2 = std::max(op.q2, 0.0);
+    if (q1 > 0.0 || q2 > 0.0) {
         Cells c;
-        if (op.q1)       c.push_back({0, fmt10d(op.q1)});
-        if (op.q2)       c.push_back({1, fmt10d(op.q2)});
+        if (q1 > 0.0)    c.push_back({0, fmt10d(q1)});
+        if (q2 > 0.0)    c.push_back({1, fmt10d(q2)});
         if (op.bulkType) c.push_back({2, fmt10i(op.bulkType)});
-        apply("*CONTROL_BULK_VISCOSITY", c, fmt10d(op.q1) + fmt10d(op.q2) + fmt10i(op.bulkType));
+        apply("*CONTROL_BULK_VISCOSITY", c, fmt10d(q1) + fmt10d(q2) + fmt10i(op.bulkType));
     }
 
     // 10칸에 못 넣은 값이 있으면 **조용히 넘기지 않는다.** 자르면 부호나 자릿수가 사라지는데
@@ -23831,7 +23834,7 @@ bool ModelAssembler::applyControl(const ControlOperation& op) {
                                "slnten · rylen · ihq(0 보다 큰 수) · qh(ihq 와 함께) · q1 · q2 · bulk_type(q1 · q2 와 함께) · energy: true 다");
     else {               // 다른 카드는 고쳤는데 짝이 없어 쓰이지 않은 값 — 예전엔 말없이 버렸다(2026-12-26)
         if (op.qhGiven && op.ihq <= 0) infoMessages.push_back("[WARN] [control] qh 는 ihq(0 보다 큰 수)와 함께 적어야 쓰인다 — *CONTROL_HOURGLASS 를 고치지 않았다");
-        if (op.bulkType && op.q1 == 0.0 && op.q2 == 0.0) infoMessages.push_back("[WARN] [control] bulk_type 은 q1 이나 q2 와 함께 적어야 쓰인다 — *CONTROL_BULK_VISCOSITY 를 고치지 않았다");
+        if (op.bulkType && q1 == 0.0 && q2 == 0.0) infoMessages.push_back("[WARN] [control] bulk_type 은 q1 이나 q2 와 함께 적어야 쓰인다 — *CONTROL_BULK_VISCOSITY 를 고치지 않았다");
     }
     return true;
 }

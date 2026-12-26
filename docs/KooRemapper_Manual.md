@@ -5613,7 +5613,7 @@ level: 6               # 1 ~ 12
 
 | 명령 | 칸 |
 |------|----|
-| `stabilize` | `irnxx` 를 뺀 수 칸 모두 |
+| `stabilize` | 수 칸 모두(`irnxx` 는 -1 · -2 를 빼고) |
 | `implicit` · `relax` | 29장 · 31장의 목록 |
 | `database` | `dt` · `dt_plot` · `dt_thdt` · `dt_dump` |
 | `cnrb2solid` | `num_circum_nodes` · `head_offset_r` |
@@ -5623,7 +5623,7 @@ level: 6               # 1 ~ 12
 | `convert` | `elform` |
 | `indent` · `formstrain` | `shell_thickness` |
 | `merge` | `layers` · (assemble) `new_pid` · `new_mid` · `tolerance` |
-| `control`(assemble) | `endtime` · `tssfac` · `ihq` |
+| `control`(assemble) | `endtime` · `tssfac` · `ihq` · `q1` · `q2` |
 | `battery` | `pouch_expand_ratio` · `target_thickness` · `geometry.capacity` |
 
 회귀 `test_negative_ignored.py` · `test_negative_overrides.py`.

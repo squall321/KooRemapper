@@ -401,7 +401,7 @@ int runStabilize(const std::string& yamlFile, ConsoleOutput& console) {
 
         // 수 칸은 값 전체가 수일 때만 받는다(사용자 결정 Q3 · U4 — 못 읽으면 「<키> 를 수로 읽지 못했다」 rc 1). 예전엔 try { std::stoi ·
         //   std::stod } catch(...) {} 가 앞머리 수만 읽거나(「1,5」 → 1) 못 읽은 값을 기본값으로 떨어뜨렸다(rc 0)
-        auto parseInt  = [&](int& v)    { v = KooRemapper::yamlInt(key, val); if (key != "irnxx") kw_addNegative(negatives, key, v); };
+        auto parseInt  = [&](int& v)    { v = KooRemapper::yamlInt(key, val); const bool shellNormal = key == "irnxx" && v >= -2; kw_addNegative(negatives, key, shellNormal ? 0 : v); if (key == "irnxx" && !shellNormal) v = INT_MIN; };
         auto parseDbl  = [&](double& v) { v = KooRemapper::yamlReal(key, val); kw_addNegative(negatives, key, v); };
         auto parseBool = [&](bool& v)   { v = KooRemapper::yamlBool(key, val, v); };
 

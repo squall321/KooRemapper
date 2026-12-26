@@ -11,6 +11,7 @@ implicit · relax 는 `test_negative_overrides.py` 가 본다.
   G-2 ★여러 칸 — 한 줄에 모두
   G-3 양수에는 이 말이 없다
   G-4 음수에 뜻이 있는 칸(stabilize 의 irnxx · control 의 dt2ms)에는 말이 없고 산출에 들어간다
+  G-6 ★말이 사실이다 — irnxx 는 -2 아래를 쓰지 않는다 · 같은 키를 두 번 적으면 쓰인 값만 말한다 · 솔리드 offset 은 셸 두께를 쓴다고 하지 않는다
   G-5 ★assemble 의 database dt: 0 — 0.001 을 쓴다고 말한다(단독은 0 을 그대로 적는다)
 
 usage: test_negative_ignored.py <KooRemapper 바이너리>
@@ -50,6 +51,7 @@ CASES = [
     ("indent", "indent", "indent", SHELLS, INDENT, "", {"shell_thickness": "0.8"}),
     ("formstrain", "formstrain", "formstrain", SHELLS, "target_pid: 1\n", "", {"shell_thickness": "0.8"}),
     ("merge", "", "merge", STACK, "", "pids: [1, 2, 3]\n    direction: z\n", {"new_pid": "10", "new_mid": "10", "layers": "2", "tolerance": "0.001"}),
+    ("control 점성", "", "control", "box.k", "", "hgen: 2\n", {"q1": "1.4", "q2": "0.05"}),
     ("control", "", "control", "box.k", "", "q1: 1.4\n", {"endtime": "0.5", "tssfac": "0.8", "ihq": "4"}),
 ]
 SAID = {"damping_freq_hz": "damping_target_freq_hz"}   # 글에 나오는 이름이 적은 이름과 다른 칸
@@ -134,6 +136,18 @@ def main():
         for v in ("-1", "-2"):
             base, r = run(stab, False, [("level", "0"), ("wrpang", "15")]), run(stab, False, [("level", "0"), ("wrpang", "15"), ("irnxx", v)])
             check("G-4 stabilize irnxx: %s — 뜻이 있는 음수다 · 말이 없다" % v, r[0] == 0 and not r[2], (r[0], r[2], r[3][-300:]))
+        level0 = [("level", "0"), ("wrpang", "15")]
+        base, r = run(stab, False, level0), run(stab, False, level0 + [("irnxx", "-3")])
+        check("G-6 ★stabilize irnxx: -3 — 뜻이 없는 음수라 쓰지 않는다고 말한다 · 산출은 적지 않은 것과 같다", r[0] == 0 and r[1] == base[1] and len(r[2]) == 1 and " irnxx: -3 — " in r[2][0], (r[0], r[1] == base[1], r[2]))
+        once, r = run(stab, False, level0 + [("ihq", "4")]), run(stab, False, level0 + [("ihq", "-1"), ("ihq", "4")])
+        check("G-6 ★stabilize ihq: -1 뒤에 ihq: 4 — 쓰인 값이 양수라 음수 말이 없다", r[0] == 0 and r[1] == once[1] and not r[2], (r[0], r[1] == once[1], r[2]))
+        r = run(stab, False, level0 + [("qh", "-3"), ("ihq", "-1"), ("ihq", "-2"), ("hgen", "-4")])
+        check("G-6 stabilize — 두 번 적은 음수는 뒤의 값으로 한 번만", len(r[2]) == 1 and " qh: -3 · ihq: -2 · hgen: -4 — " in r[2][0], r[2])
+        solid = next(c for c in CASES if c[0] == "offset 솔리드")
+        for whole in (False, True):
+            base, r = run(solid, whole, []), run(solid, whole, [("shell_thickness", "-1")])
+            check("G-6 ★offset(%s) solid 에 shell_thickness: -1 — 쓰지 않는 칸이라고 말한다" % ("assemble" if whole else "단독"),
+                  r[0] == 0 and r[1] == base[1] and len(r[2]) == 1 and "새 셸의 두께로" not in r[2][0] and "셸을 짓지 않아" in r[2][0], (r[0], r[2]))
         base, r = run(ctrl, True, []), run(ctrl, True, [("dt2ms", "-1.0e-7")])
         check("G-4 control dt2ms: -1.0e-7 — 뜻이 있는 음수다 · 말이 없고 산출에 들어간다", r[0] == 0 and not r[2] and r[1] != base[1], (r[0], r[2], r[3][-300:]))
 
