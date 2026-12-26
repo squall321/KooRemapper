@@ -5,12 +5,12 @@
 """
 from collections import deque
 from itertools import product
-from math import cos, degrees, hypot, pi, radians, sin, sqrt
+from math import cos, degrees, dist, hypot, pi, radians, sin, sqrt
 
 if __package__:
-    from .tied_faces import EPS, NotEvaluated
+    from .tied_faces import EPS, NotEvaluated, edges, outline
 else:   # CLI 는 카탈로그 의존성 없이 모듈을 바로 읽는다
-    from tied_faces import EPS, NotEvaluated
+    from tied_faces import EPS, NotEvaluated, edges, outline
 
 STEPS = 50_000_000   # 절점 × 윤곽 변의 셈 수 상한 — 다 쓰면 그때까지 가장 나은 자리(budget_reached)
 BOXES_MIN = 500      # 이만큼도 못 훑는 큰 자리는 찾지 않는다
@@ -22,16 +22,27 @@ def _bounds(points):
     return min(x), max(x), min(y), max(y)
 
 
+def _straight(loop):
+    """곧은 변 위의 점을 뺀 고리 — 요소마다 끊긴 변을 하나로 이어 셈을 줄인다."""
+    k = max(range(len(loop)), key=lambda i: dist(loop[0], loop[i]))    # 가장 먼 점은 모서리다 — 거기서 시작한다
+    loop, out, at = loop[k:] + loop[:k+1], [], 0
+    while at < len(loop) - 1:
+        out.append(loop[at])
+        a, end = loop[at], at + 1
+        while end + 1 < len(loop):
+            b = loop[end + 1]
+            length = dist(a, b)
+            if length <= dist(a, loop[end]) or any(
+                    abs((b[0]-a[0])*(p[1]-a[1]) - (b[1]-a[1])*(p[0]-a[0])) > EPS / 10 * length for p in loop[at+1:end+1]):
+                break
+            end += 1
+        at = end
+    return out
+
+
 def _boundary(faces):
-    """기준 면들의 윤곽 — 두 면이 반대로 지나는 속 변을 뺀다(바깥 윤곽과 구멍은 도는 쪽이 반대다)."""
-    segments = {}
-    for face in faces:
-        ns, ps = face["nids"], face["xy"]
-        for i, b in enumerate(ns):
-            a = ns[i-1]
-            if segments.pop((b, a), None) is None:
-                segments[a, b] = ps[i-1], ps[i]
-    return [(a, b, x, y, x-a, y-b, (x-a)**2 + (y-b)**2) for (a, b), (x, y) in segments.values()]
+    """기준 면들의 윤곽 변을 거리 셈에 쓰는 꼴로 — 양 끝, 방향, 길이의 제곱."""
+    return [(a, b, x, y, x-a, y-b, (x-a)**2 + (y-b)**2) for loop in outline(faces) for (a, b), (x, y) in edges(_straight(loop))]
 
 
 def _distance(lines, x, y) -> float:
@@ -114,8 +125,9 @@ def search(deck: dict, *, rotate: bool, steps: int = STEPS) -> dict | None:
             queue.extend((x, y+k*hy/2, angle, hx, hy/2, ha) for k in (-1, 1))
     if best[:2] >= start[:2]:
         return None
-    for near, turn in product((2, 3, 4), (0, 1, 2, 3)):    # 나빠지지 않는 짧은 값으로 — 사람이 읽고 적는다
-        dx, dy, deg = round(best[4]-px, near), round(best[5]-py, near), round(degrees(best[6]), turn)
+    # 나빠지지 않는 짧은 값으로 — 사람이 읽고 적는다. 한 축만 옮겨도 되면 한 축만
+    for near, turn, (ax, ay) in product((2, 3, 4), (0, 1, 2, 3), ((1, 0), (0, 1), (1, 1))):
+        dx, dy, deg = round(best[4]-px, near)*ax, round(best[5]-py, near)*ay, round(degrees(best[6]), turn)
         tidy = measure(px+dx, py+dy, radians(deg))
         if tidy[:2] <= best[:2]:
             break

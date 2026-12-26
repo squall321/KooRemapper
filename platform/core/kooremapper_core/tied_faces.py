@@ -6,11 +6,11 @@
 못 재면 까닭을 적은 NotEvaluated 를 낸다.
 """
 import re
-from math import dist, hypot
+from math import dist, floor, hypot
 
 EPS = 1e-4          # mm — 같은 자리로 보는 거리. 덱 좌표의 자리수보다 크고 요소보다 훨씬 작다
 TIE_RATIO = 0.05    # 솔리드 면에 묶이는 거리 — 짧은 대각선의 5 %(LS-DYNA TIED 의 기본 규칙)
-PAIRS_MAX = 10_000_000   # 절점 · 면 대조 수의 상한(덱 하나에 몇 초)
+PAIRS_MAX = 10_000_000   # 벗어난 절점 · 면 대조 수의 상한(덱 하나에 몇 초)
 
 _HEX = ((0, 3, 2, 1), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7))   # 바깥 법선이 밖을 보는 차례
 _TET = ((0, 2, 1), (0, 1, 3), (1, 2, 3), (0, 3, 2))
@@ -63,6 +63,8 @@ def _read(raw: bytes, pids) -> tuple[dict, dict]:
     heads = [(m.start(), m.end(), m.group().split()[0].upper()) for m in re.finditer(rb"(?m)^\*[^\r\n]*", raw)]
     if any(h.endswith((b"+", b"%")) for *_, h in heads) or re.search(rb"(?mi)^\*KEYWORD\b[^\r\n]*\s(LONG|I10)\b(?!\s*=\s*[NS])", raw):
         raise NotEvaluated("칸 폭을 넓힌 덱(LONG · I10)은 읽지 않습니다")
+    if any(h.startswith(b"*INCLUDE") for *_, h in heads):
+        raise NotEvaluated("인클루드로 나뉜 덱은 읽지 않습니다")
 
     def rows(name):
         for k, (_, start, head) in enumerate(heads):
@@ -152,6 +154,24 @@ def _apart(a, b) -> float:
     return hypot(max(a[0]-b[2], b[0]-a[2], 0.), max(a[1]-b[3], b[1]-a[3], 0.))
 
 
+def _near(box, other) -> bool:
+    """other 가 box 의 언저리에 걸친다 — box 의 크기보다 멀리 있는 것은 견줄 상대가 아니다."""
+    return _apart(box, other) <= max(box[2] - box[0], box[3] - box[1])
+
+
+def _finder(faces: list[dict]):
+    """상자에 닿는 면을 찾는 함수 — 면을 가장 큰 면 크기의 칸에 담아 그 언저리만 견준다."""
+    size, cells = max((max(b[2]-b[0], b[3]-b[1]) for b in (f["box"] for f in faces)), default=1.), {}
+
+    def spots(b):
+        x0, y0, x1, y1 = (floor(v / size) for v in (b[0]-EPS, b[1]-EPS, b[2]+EPS, b[3]+EPS))
+        return ((x, y) for x in range(x0, x1 + 1) for y in range(y0, y1 + 1))
+    for f in faces:
+        for c in spots(f["box"]):
+            cells.setdefault(c, []).append(f)
+    return lambda box: [f for f in {id(f): f for c in spots(box) for f in cells.get(c, ())}.values() if _apart(f["box"], box) <= EPS]
+
+
 def _level_faces(parts: list[dict], xyz: dict, up: bool) -> list[dict]:
     """법선이 위(up) 또는 아래인 수평 바깥 면 — 두 요소가 함께 쓰는 속 면은 뺀다. xy 는 늘 반시계."""
     found = {}
@@ -194,55 +214,86 @@ def _planes(faces: list[dict]) -> list[list[dict]]:
     return planes
 
 
-def interface(raw: bytes, slave: int, masters, source: dict | None = None) -> dict:
+def interface(raw: bytes, slave: int, masters, source: dict | None = None, moved: dict[int, list[float]] | None = None) -> dict:
     """종속 부품의 맞닿은 면 절점마다 어느 기준 면에 묶일 자리인지, 아니면 얼마나 떨어졌는지.
 
-    원본에서는 기준 면과 가장 넓게 겹치는 높이의 면을 고르고, 후보에서는 원본에서 고른 그 면(source)을 잰다.
+    원본에서는 기준 면과 가장 넓게 겹치는 높이의 면을 고르고, 후보에서는 원본에서 고른 그 면(source)을 잰다. moved({PID: 4×4})를
+    주면 그 부품을 옮긴 덱을 짓지 않고 미리 잰다.
     """
     masters = [p for p in masters if p != slave]
     solids, xyz = _read(raw, {slave, *masters})
+    for pid, m in (moved or {}).items():
+        for n in {n for nodes in solids[pid].values() for n in nodes}:
+            p = xyz[n]
+            xyz[n] = tuple(sum(m[4*i+k] * p[k] for k in range(3)) + m[4*i+3] for i in range(3))
+    around = _box([xyz[n][:2] for nodes in solids[slave].values() for n in nodes])
+    beside = [{eid: nodes for eid, nodes in solids[p].items() if _near(around, _box([xyz[n][:2] for n in nodes]))} for p in masters]
     best = None
     for up in (False, True) if source is None else (source["up"],):
-        faces = _level_faces([solids[p] for p in masters], xyz, not up)
+        faces = _level_faces(beside, xyz, not up)
         own = _level_faces([solids[slave]], xyz, up)
         if source is not None:
             own = [f for f in own if f["eid"] in source["own"]]
             if len(own) != len(source["own"]):
                 raise NotEvaluated("옮긴 뒤 맞닿은 면이 XY 평면과 나란하지 않습니다")
         for plane in _planes(own):
-            z = plane[0]["z"]
-            level = [f for f in faces if abs(f["z"] - z) <= f["tie"] + EPS]
+            z, box = plane[0]["z"], _box([p for f in plane for p in f["xy"]])
+            level = [f for f in faces if abs(f["z"] - z) <= f["tie"] + EPS and _near(box, f["box"])]
             if source is None and not level:
                 continue
-            if len(plane) * len(level) > PAIRS_MAX:
-                raise NotEvaluated("맞닿은 면이 많아 재지 않습니다")
-            area = sum(overlap(f["xy"], g["xy"]) for f in plane for g in level if not _apart(f["box"], g["box"]))
+            touching = _finder(level)
+            area = sum(overlap(f["xy"], g["xy"]) for f in plane for g in touching(f["box"]))
             if best is None or area > best[0]:
-                best = area, up, z, plane, faces, level
+                best = area, up, z, plane, level, [f for f in faces if _near(box, f["box"])]
     if best is None or source is None and not best[0]:
         raise NotEvaluated("원본에서 두 부품이 묶일 거리 안에 수평으로 맞닿은 면이 없습니다")
 
-    area, up, z, own, faces, level = best
-    box = _box([p for f in own for p in f["xy"]])
-    near = max(box[2] - box[0], box[3] - box[1])    # 제 크기보다 멀리 있는 면은 견줄 상대가 아니다
-    faces = [f for f in faces if _apart(f["box"], box) <= near]
-    nids = sorted({n for f in own for n in f["nids"]})
-    if len(nids) * len(faces) > PAIRS_MAX:
-        raise NotEvaluated("맞닿은 면의 절점이 많아 재지 않습니다")
-    nodes = {}
-    for n in nids:
-        p = xyz[n][:2]
-        here = (*p, *p)
-        hits = [f["eid"] for f in level if _apart(f["box"], here) <= EPS and not _reach(f["xy"], p)]
-        gap = 0. if hits else float("inf")
-        if not hits:
-            for f in faces:
-                rise = abs(f["z"] - z)
-                if hypot(_apart(f["box"], here), rise) < gap:
-                    gap = min(gap, hypot(_reach(f["xy"], p), rise))
-        nodes[n] = {"xyz": xyz[n], "faces": hits, "gap_mm": gap if gap < float("inf") else None}
-    return {"up": up, "z_mm": z, "nodes": nodes, "own": {f["eid"]: f["xy"] for f in own}, "overlap_mm2": area,
-            "faces": {f["eid"]: {"nids": f["nids"], "xy": f["xy"]} for f in level if _apart(f["box"], box) <= near}}
+    area, up, z, own, level, faces = best
+    touching = _finder(level)
+    nodes = {n: {"xyz": xyz[n], "faces": sorted(f["eid"] for f in touching(xyz[n][:2] * 2) if not _reach(f["xy"], xyz[n][:2])), "gap_mm": 0.}
+             for n in sorted({n for f in own for n in f["nids"]})}
+    away = [row for row in nodes.values() if not row["faces"]]
+    if len(away) * len(faces) > PAIRS_MAX:
+        raise NotEvaluated("벗어난 절점과 견줄 면이 많아 재지 않습니다")
+    for row in away:
+        p, gap = row["xyz"][:2], float("inf")
+        for f in faces:
+            rise = abs(f["z"] - z)
+            if hypot(_apart(f["box"], p * 2), rise) < gap:
+                gap = min(gap, hypot(_reach(f["xy"], p), rise))
+        row["gap_mm"] = gap if gap < float("inf") else None
+    def drawn(rows):
+        return {f["eid"]: {"nids": f["nids"], "xy": f["xy"]} for f in rows}
+    return {"up": up, "z_mm": z, "nodes": nodes, "own": drawn(own), "overlap_mm2": area, "faces": drawn(level)}
+
+
+def boundary(faces) -> list[tuple]:
+    """면들의 윤곽 변 (절점 a, 절점 b, a 의 자리, b 의 자리) — 두 면이 반대로 지나는 속 변을 뺀다. 바깥 윤곽과 구멍은 도는 쪽이 반대다."""
+    segments = {}
+    for face in faces:
+        ns, ps = face["nids"], face["xy"]
+        for i, b in enumerate(ns):
+            a = ns[i-1]
+            if segments.pop((b, a), None) is None:
+                segments[a, b] = a, b, ps[i-1], ps[i]
+    return list(segments.values())
+
+
+def outline(faces) -> list[list]:
+    """그림에 쓸 윤곽 고리 — 바깥 하나와 구멍마다 점 목록 하나."""
+    after, loops = {}, []
+    for a, b, p, _ in boundary(faces):
+        after.setdefault(a, []).append((b, p))
+    while after:
+        at, loop = next(iter(after)), []
+        while at in after:
+            step, p = after[at].pop()
+            if not after[at]:
+                del after[at]
+            loop.append(p)
+            at = step
+        loops.append(loop)
+    return loops
 
 
 def summarize(deck: dict, source: dict) -> dict:
@@ -254,4 +305,4 @@ def summarize(deck: dict, source: dict) -> dict:
             "lost": [n for n in outside if before[n]["faces"]],
             "moved": [n for n, row in nodes.items() if row["faces"] != before[n]["faces"]],
             "max_gap_mm": None if None in gaps else max(gaps),
-            "overlap_mm2": deck["overlap_mm2"], "footprint_mm2": sum(map(_signed_area, deck["own"].values()))}
+            "overlap_mm2": deck["overlap_mm2"], "footprint_mm2": sum(_signed_area(f["xy"]) for f in deck["own"].values())}

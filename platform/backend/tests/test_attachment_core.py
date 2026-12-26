@@ -155,6 +155,11 @@ def test_interface_counts_nodes_over_the_master_faces():
     assert (row["tied"], row["max_gap_mm"], row["overlap_mm2"]) == (0, pytest.approx(.1), 0)
     with pytest.raises(NotEvaluated, match="묶일 거리 안에"):
         _seen(lift(.1))
+    # 덱을 짓지 않고 옮겨 본 것이 실제로 옮긴 덱과 같다 — 종속 쪽이든 기준 쪽이든
+    slide = lambda x: [1., 0., 0., x, 0., 1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1.]
+    assert tied_faces.interface(d.raw(), 1, [2], source, {1: slide(1.5)}) == moved
+    back = tied_faces.summarize(tied_faces.interface(d.raw(), 1, [2], source, {2: slide(-1.5)}), source)
+    assert back == tied_faces.summarize(moved, source)
     # 기준 면에서 제 크기보다 멀리 가면 거리를 적지 않는다
     assert _seen(d.raw(move=lambda n, p: (p[0] + 40 * (n > plate), p[1], p[2])), source)[1]["max_gap_mm"] is None
 
@@ -163,6 +168,8 @@ def test_interface_sees_holes_walls_and_the_underside():
     holed = pair(skip={(1, 1)})
     row = _seen(holed.raw())[1]
     assert (row["nodes"], row["tied"], row["overlap_mm2"]) == (9, 9, 3)    # 구멍 가장자리의 절점은 이웃 면에 걸린다
+    loops = tied_faces.outline(_seen(holed.raw())[0]["faces"].values())    # 바깥 16 변과 구멍 4 변 — 도는 쪽이 반대다
+    assert sorted((len(p), round(tied_faces._signed_area(p), 9)) for p in loops) == [(4, -1), (16, 16)]
     walls = Deck()    # 두 층 판 위의 벽 — 맨 위가 아니라 덩어리가 놓인 바닥을 고르고, 판의 속 면은 세지 않는다
     floor = walls.box(2, 0, 0, 0, 6, 4, nz=2, hz=.5)
     walls.solid(2, *(floor[i, j, 2] for i, j in ((0, 0), (1, 0), (1, 1), (0, 1))), *(walls.node(x, y, 9) for x, y in ((0, 0), (1, 0), (1, 1), (0, 1))))
@@ -200,6 +207,7 @@ def test_interface_says_why_it_does_not_measure():
     source = _seen(raw)[0]
     tilt = d.raw(move=lambda n, p: (p[0], p[1], p[2] + .1 * p[0] * (n > 50)))
     for bad, why in ((raw.replace(b"*KEYWORD\n", b"*KEYWORD LONG=Y\n"), "칸 폭을 넓힌 덱"), (raw.replace(b"*NODE\n", b"*NODE+\n"), "칸 폭을 넓힌 덱"),
+                     (raw.replace(b"*END", b"*INCLUDE\nmore.k\n*END"), "인클루드로 나뉜 덱"),
                      (raw.replace(b"*ELEMENT_SOLID\n", b"*ELEMENT_SHELL\n"), "솔리드만"), (raw.replace(b"*NODE\n", b"*NODE_MERGE\n"), "좌표가"),
                      (raw.replace(b"       1               1", b"1,1", 1), "고정 폭")):
         with pytest.raises(NotEvaluated, match=why):
@@ -235,3 +243,30 @@ def test_search_turns_when_moving_is_not_enough():
     assert len((tied_pose.search(deck, rotate=False) or {"outside": [1]})["outside"]) > 0
     pose = tied_pose.search(deck, rotate=True)
     assert pose["outside"] == [] and 20 < pose["turn_deg"] < 32 and pose["max_gap_mm"] == 0
+
+
+def test_a_small_block_on_a_large_plate():
+    """판이 커도 블록 언저리만 견준다 — 요소마다 끊긴 곧은 변은 하나로 이어 찾는다."""
+    d = Deck()
+    d.box(2, 0, 0, 0, 170, 170)
+    d.box(1, 2.25, 2.25, 1, 20, 20)
+    raw = d.raw()
+    source, row = _seen(raw)
+    assert (row["nodes"], row["tied"]) == (441, 441) and row["overlap_mm2"] == pytest.approx(400) and len(source["faces"]) < 2000
+    away = tied_faces.interface(raw, 1, [2], source, {1: [1, 0, 0, -5, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]})
+    pose = tied_pose.search(away, rotate=False, steps=10_000_000)
+    assert pose["outside"] == [] and pose["offset_mm"][0] == pytest.approx(2.75, abs=.02) and pose["offset_mm"][1:] == [0, 0]
+
+
+def test_straight_edges_join_and_corners_stay():
+    lines = lambda raw: tied_pose._boundary(_seen(raw)[0]["faces"].values())
+    assert len(lines(pair().raw())) == 4 and len(lines(pair(skip={(1, 1)}).raw())) == 8
+    bent = pair().raw(move=lambda n, p: (p[0], p[1] - .001, p[2]) if p[:2] == (2, 0) else p)       # 곧은 변 가운데가 0.001 mm 나왔다
+    assert sorted(round(a[4]**2 + a[5]**2, 3) for a in lines(bent)) == [1, 1, 1, 1, 16, 16, 16]
+
+
+@pytest.mark.parametrize("x, y", [(.3, -.3), (1., 0.), (.7771, 12.25)])
+def test_a_deck_moved_as_a_whole_changes_nothing(x, y):
+    source = _seen(pair().raw())[0]
+    _, row = _seen(pair().raw(move=lambda n, p: (p[0] + x, p[1] + y, p[2])), source)
+    assert (row["moved"], row["lost"], row["tied"]) == ([], [], 9)
