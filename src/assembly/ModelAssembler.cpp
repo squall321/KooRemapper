@@ -10513,7 +10513,9 @@ bool ModelAssembler::applyFormStrain(const FormStrainOperation& op) {
         // Single part mode
         auto partIt = baseMesh_.parts.find(op.targetPid);
         if (partIt == baseMesh_.parts.end()) {
-            errorMessage_ = "FormStrain: target PID " + std::to_string(op.targetPid) + " not found";
+            const std::string opt = optionPartWhy(op.targetPid);
+            errorMessage_ = opt.empty() ? "FormStrain: target PID " + std::to_string(op.targetPid) + " not found"
+                                        : "FormStrain: PID " + std::to_string(op.targetPid) + " 의 " + opt + " — 출력 파일을 쓰지 않았습니다";
             return false;
         }
 
@@ -11193,7 +11195,8 @@ bool ModelAssembler::setPartsSectionElform(const std::set<int>& pids, int kind, 
             }
             if (already) { set = true; continue; }   // 인클루드의 섹션이 이미 그 ELFORM 이다 — 고칠 것이 없다
         } else if (it == baseMesh_.parts.end() && std::find(mainPids.begin(), mainPids.end(), pid) != mainPids.end()) {
-            kw = "*PART_COMPOSITE";                  // 섹션 번호 없이 *PART 카드가 ELFORM 을 든다(리더의 파트 표에 없다)
+            kw = optionPartWhy(pid);                 // 옵션이 붙은 *PART(리더의 파트 표에 없다) — 2026-12-26 전에는 모두 *PART_COMPOSITE 라 말했다
+            if (kw.empty()) kw = "*PART 카드의 번호 칸을 읽지 못했다";
         } else if (auto f = inclPart.find(pid); f != inclPart.end()) {
             file = f->second;
         }
@@ -11207,8 +11210,8 @@ bool ModelAssembler::setPartsSectionElform(const std::set<int>& pids, int kind, 
         if (!away.empty())
             errorMessage_ += "인클루드에만 있다: " + away + " (고쳐 쓰는 op 은 주 덱만 고친다). 두 길이 있다 — `flatten_includes: true` 로 펼치거나, 그 *PART 와 섹션 카드를 주 덱으로 옮긴다";
         if (!locked.empty())
-            errorMessage_ += std::string(away.empty() ? "" : " / ") + "고쳐 쓰는 섹션(맨 *SECTION_SOLID · *SECTION_SHELL · *SECTION_TSHELL)이 아니다: " + locked +
-                             ". 그 파트를 빼고(target_pid) 돌리거나 맨 섹션으로 바꾼 덱으로 돌리십시오";
+            errorMessage_ += std::string(away.empty() ? "" : " / ") + "고쳐 쓰는 섹션(맨 *PART 가 가리키는 맨 *SECTION_SOLID · *SECTION_SHELL · *SECTION_TSHELL)이 아니다: " + locked +
+                             ". 그 파트를 빼고(target_pid) 돌리거나 맨 카드로 바꾼 덱으로 돌리십시오";
         errorMessage_ += ". 그대로 쓰면 요소만 바뀌고 섹션은 옛 ELFORM 이다 — 출력 파일을 쓰지 않았습니다";
         return false;
     }
@@ -12733,6 +12736,7 @@ bool ModelAssembler::applyElform(const ElformOperation& op) {
                 errorMessage_ = inclPart.count(pid) ? "elform: PID " + std::to_string(pid) + " 의 *PART 카드가 인클루드 「" + inclPart.at(pid) + "」 안에 있다" +
                                                           ma_flattenHint() + " — 출력 파일을 쓰지 않았습니다"
                                                     : "elform: part " + std::to_string(pid) + " not found";
+                if (const std::string opt = optionPartWhy(pid); !opt.empty()) errorMessage_ = "elform: PID " + std::to_string(pid) + " 의 " + opt + " — 출력 파일을 쓰지 않았습니다";
                 return false;
             }
             targetParts.push_back(pid);
@@ -12855,8 +12859,10 @@ bool ModelAssembler::applyElform(const ElformOperation& op) {
         }
         if (shellMidsOffRefused("elform", look, named, keepWhy)) return false;
     }
-    for (int pid : cardless)
-        skip(pid, inclPart.count(pid) ? "*PART 카드가 인클루드 「" + inclPart.at(pid) + "」 안에 있다" : std::string("*PART 카드에서 섹션 번호를 읽지 못했다(*PART_COMPOSITE 이거나 카드가 없다)"));
+    for (int pid : cardless) {
+        const std::string opt = optionPartWhy(pid);
+        skip(pid, !opt.empty() ? opt : inclPart.count(pid) ? "*PART 카드가 인클루드 「" + inclPart.at(pid) + "」 안에 있다" : std::string("*PART 카드에서 섹션 번호를 읽지 못했다(카드가 없거나 번호 칸이 수가 아니다)"));
+    }
     for (int pid : targetParts) {
         const bool fresh = newParts.count(pid) > 0;   // 앞 op 이 지은 새 파트(R4) — 섹션은 덧붙인 블록에서 찾는다
         const std::map<int, int>& kindOf = fresh ? newKind : secKind;
@@ -13622,6 +13628,10 @@ bool ModelAssembler::applyDisconnect(const DisconnectOperation& op) {
                 std::string away, none;
                 for (int p : pp) {
                     if (baseMesh_.parts.count(p) || fresh.count(p)) continue;
+                    if (const std::string opt = optionPartWhy(p); !opt.empty()) {
+                        infoMessages.push_back("  [WARN] disconnect full: PID " + std::to_string(p) + " 의 " + opt + ". 요소만 떼었고 섹션은 그대로다 — 그 섹션을 페리다이나믹(*SECTION_SOLID_PERI)으로 직접 바꾸십시오");
+                        continue;
+                    }
                     if (auto f = inclPart.find(p); f != inclPart.end()) away += (away.empty() ? "" : " · ") + ("PID " + std::to_string(p)) + " 의 *PART 카드 「" + f->second + "」";
                     else none += (none.empty() ? "" : ", ") + std::to_string(p);
                 }
@@ -14672,7 +14682,7 @@ bool ModelAssembler::applyIGA(const IGAOperation& op, const std::string& outputP
         if (newId > maxSectionId_) maxSectionId_ = newId;
 
         // 4. Find original MID and copy material
-        int origMid = findPartMid(pid);
+        int origMid = partMidAnywhere(pid);   // 옵션이 붙은 *PART · 인클루드 안의 *PART 도(2026-12-26 — 예전엔 맨 *PART 만 보아 0 물성 재질을 말없이 냈다)
         int newMid = bumpId(maxMaterialId_, "재질 번호");
         std::string matBlock;
         if (origMid > 0) {
@@ -14694,6 +14704,9 @@ bool ModelAssembler::applyIGA(const IGAOperation& op, const std::string& outputP
             tgt.pr, tgt.ps, tgt.pt,
             tgt.nisr, tgt.niss, tgt.nist,
             matBlock, deckFieldWidth(rawLines_));
+        if (matBlock.empty())
+            infoMessages.push_back("  [WARN] iga: PID " + std::to_string(pid) + " 의 재질을 찾지 못했다(" + (origMid > 0 ? "MID " + std::to_string(origMid) + " 의 *MAT 카드가 덱에도 인클루드에도 없다" :
+                                   std::string("*PART 카드에 MID 가 없다")) + ") — IGA 파일의 *MAT_ELASTIC 은 물성이 모두 0 이다. 직접 채우십시오");
 
         // 6. Build file paths
         std::string igaBasename = basename + "_iga_p" + std::to_string(pid) + ".k";
@@ -26505,6 +26518,32 @@ bool ModelAssembler::partIdInUse(int pid) const {
     return false;
 }
 
+// 옵션이 붙은 *PART(*PART_CONTACT · _INERTIA …)의 PID → MID — Card 2 의 자리는 맨 *PART 와 같다. 층마다 재질을 드는 카드(*PART_COMPOSITE …)는 없다
+std::map<int, int> ModelAssembler::optionPartMids(const std::vector<std::string>& lines) {
+    std::map<int, int> out;
+    ft_forEachPartGroup(lines, [&](const std::string& kw, int fw, bool, const std::vector<std::string>& cards, const std::vector<size_t>&) {
+        if (kw == "*PART" || kw == "*PART_TITLE" || md_layeredPart(kw) || ma_notPartCard(kw)) return false;
+        const auto f = deckscan::cardFields(cards[1], fw);
+        const int pid = deckscan::fieldInt(f, 0), mid = deckscan::fieldInt(f, 2);
+        if (pid > 0 && mid > 0) out.emplace(pid, mid);
+        return false;
+    });
+    return out;
+}
+
+// 리더의 파트 표(맨 *PART · *PART_TITLE)에 없는 파트의 까닭 — 주 덱의 카드에 옵션이 붙었으면 그 키워드와 뜻(2026-12-26 — 예전엔 「파트가 없다」 거나 늘
+//   「*PART_COMPOSITE」 라 말했다). 그런 카드가 없으면 빈 글. 「PID n 의 」 뒤에 잇는다
+std::string ModelAssembler::optionPartWhy(int pid) const {
+    std::string kw;
+    ft_forEachPartGroup(rawLines_, [&](const std::string& k, int fw, bool, const std::vector<std::string>& cards, const std::vector<size_t>&) {
+        if (ma_notPartCard(k) || deckscan::fieldInt(deckscan::cardFields(cards[1], fw), 0) != pid) return false;
+        kw = k;
+        return true;
+    });
+    if (kw.empty() || kw == "*PART" || kw == "*PART_TITLE") return std::string();
+    return "파트 카드가 " + kw + " 다(" + (md_layeredPart(kw) ? "섹션 없이 그 카드가 층과 요소식을 든다" : "옵션이 붙은 카드의 파트는 이 단계가 고치지 않는다") + ")";
+}
+
 std::vector<int> ModelAssembler::partCardPids(const std::vector<std::string>& lines) {
     std::vector<int> out;
     ft_forEachPartGroup(lines, [&](const std::string& kw, int fw, bool, const std::vector<std::string>& cards, const std::vector<size_t>&) {
@@ -26604,7 +26643,11 @@ int ModelAssembler::partMidAnywhere(int pid) const {
         return 0;
     };
     int m = scan(rawLines_);
-    for (size_t k = 0; m <= 0 && k < incl_.files.size(); ++k) m = scan(incl_.files[k].lines);
+    if (m <= 0) m = optionPartMids(rawLines_)[pid];
+    for (size_t k = 0; m <= 0 && k < incl_.files.size(); ++k) {
+        m = scan(incl_.files[k].lines);
+        if (m <= 0) m = optionPartMids(incl_.files[k].lines)[pid];
+    }
     if (m <= 0) {
         std::vector<std::string> pending;
         for (const auto& blk : addedKeywordBlocks_) {
@@ -27559,6 +27602,11 @@ bool ModelAssembler::applyMerge(const MergeOperation& op) {
             std::string noPart;   // *PART 카드(또는 그 MID)를 못 읽은 PID — 재질 번호부터 모른다
             for (auto& [pid, m] : pidMidCache)
                 if (m == mid && mid <= 0) noPart += (noPart.empty() ? "" : ", ") + std::to_string(pid);
+            for (auto& [pid, m] : pidMidCache)
+                if (const std::string opt = m == mid && mid <= 0 ? optionPartWhy(pid) : std::string(); !opt.empty()) {
+                    errorMessage_ = "merge: PID " + std::to_string(pid) + " 의 " + opt + " — 재질을 빼고 균질화하면 틀리므로 합치지 않았다";
+                    return false;
+                }
             errorMessage_ = (noPart.empty() ? "merge: " + why
                                             : "merge: PID " + noPart + " 의 *PART 카드에서 재질 번호(MID)를 읽지 못했다(이 덱에 없으면 `flatten_includes: true`)")
                           + " — 빼고 균질화하면 틀리므로 합치지 않았다";

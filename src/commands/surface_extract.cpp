@@ -1,6 +1,7 @@
 #include "parser/DeckWriter.h"
 #include "parser/OutputGuard.h"   // 쓸 파일이 읽는 파일을 덮는지(2026-11-07)
 #include "surface_extract.h"
+#include "assembly/ModelAssembler.h"   // 옵션이 붙은 *PART 의 재질(optionPartMids)
 #include "parser/KFileReader.h"
 #include "core/Mesh.h"
 #include "core/Element.h"
@@ -200,6 +201,7 @@ int runExtractSurface(const std::string& solidFile,
     //   덱(인클루드까지)에 이미 있는 파트 번호면 멈춘다(예전엔 rc 0 으로 그 번호의 *PART 를 하나 더 썼다). 새 번호에는 *PART 와
     //   *SECTION_SHELL 을 짓는다 — 예전 *PART 는 SECID 칸에 PID 를, MID 칸에 1 을 박아 정의 안 된 섹션 · 엉뚱한 재질을 가리켰다.
     std::set<int> usedPids;
+    std::map<int, int> optionMids;   // 옵션이 붙은 *PART(*PART_CONTACT · _INERTIA …)의 MID — 리더의 파트 표에 없다(2026-12-26 — 예전엔 새 셸 파트의 MID 가 0 이었다)
     long long maxSecId = 0;
     {
         std::vector<std::string> mainLines;
@@ -210,7 +212,11 @@ int runExtractSurface(const std::string& solidFile,
             mainLines.push_back(ln);
         }
         scanDeckIds(mainLines, usedPids, maxSecId);
-        for (const auto& inc : include_closure::read(solidFile, mainLines).files) scanDeckIds(inc.lines, usedPids, maxSecId);
+        optionMids = ModelAssembler::optionPartMids(mainLines);
+        for (const auto& inc : include_closure::read(solidFile, mainLines).files) {
+            scanDeckIds(inc.lines, usedPids, maxSecId);
+            optionMids.merge(ModelAssembler::optionPartMids(inc.lines));
+        }
     }
     for (const auto& [eid, e] : mesh.elements) { (void)eid; usedPids.insert(e.partId); }
     for (const auto& [pid, p] : mesh.parts) { (void)p; usedPids.insert(pid); }
@@ -239,7 +245,8 @@ int runExtractSurface(const std::string& solidFile,
         std::map<int, int> midOf;
         for (int pid : srcPids) {
             const auto it = mesh.parts.find(pid);
-            midOf[pid] = it == mesh.parts.end() ? 0 : std::max(0, it->second.materialId);
+            const auto opt = optionMids.find(pid);
+            midOf[pid] = it != mesh.parts.end() ? std::max(0, it->second.materialId) : opt != optionMids.end() ? opt->second : 0;
         }
         std::set<int> mids;
         for (const auto& [pid, m] : midOf) { (void)pid; mids.insert(m); }
