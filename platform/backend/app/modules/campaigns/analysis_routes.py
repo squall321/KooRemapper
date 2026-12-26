@@ -110,7 +110,7 @@ async def campaign_overview(campaign_id: str, user: User = Depends(get_current_u
         counts, groups, crit = await svc.run_counts(db, c.id), await A.part_groups(db, c.id), await A.criteria(db, c.id)
         rows, hd, runs = await _rows(db, c, metrics=[], groups=[], thickness_axis=_axis(c, None), include_invalid=False, include_ke_jump=False,
                                      config_generation=None, keep_pm=True, read=O.reader(crit))
-        kept = _CONCLUDED[c.id] = (mark, O.conclude(counts, hd, runs, rows, crit, groups, _axis(c, None)), hd["line"])
+        kept = _CONCLUDED[c.id] = (mark, O.conclude(counts, hd, runs, rows, crit, groups, c.thickness_axis), hd["line"])
     _CONCLUDED.move_to_end(c.id)
     while len(_CONCLUDED) > CONCLUDED_MAX:
         _CONCLUDED.popitem(last=False)

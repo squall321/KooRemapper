@@ -260,6 +260,14 @@ async def test_overview_agrees_with_the_margin_table_and_reads_the_unit_system(c
     assert head["parts"][0]["where"] == d["parts"][0]["where"] and head["parts"][0]["value"] == d["parts"][0]["value"]      # 리포트 화면과 같은 말
     assert (await client.get(f"{API}/campaigns/{ulid.new().str}/overview", headers=h)).status_code == 404
 
+    # 두께 축을 적지 않은 캠페인 — Z 로 짐작했다고 말하고, 적으면 그 말이 없어진다(경로가 짐작한 Z 를 넘기면 말이 나오지 않는다)
+    guess = [x for x in d["caveats"] if "두께 축이 적혀 있지 않아" in x]
+    assert len(guess) == 1, d["caveats"]
+    assert (await client.patch(f"{API}/campaigns/{cid}", headers=h, json={"thickness_axis": "Z"})).status_code == 200
+    told = (await get("/overview")).json()["data"]
+    assert told == {**d, "caveats": [x for x in d["caveats"] if x not in guess]}
+    d = told
+
     # 그대로면 앞서 센 것을 쓰고, 기준값 · 무리 · 런을 고치면 다시 센다
     from app.modules.campaigns import analysis_routes as R
     kept = R._CONCLUDED[cid]
