@@ -14216,7 +14216,7 @@
           "type": "number",
           "required": false,
           "default": "69000.0",
-          "desc": "Young's modulus for pouch laminate (MPa)"
+          "desc": "Young's modulus for pouch laminate (MPa); also sets the pre-tension of pouch_expand_ratio (since 2026-12-26)"
         },
         {
           "path": "materials.pouch.nu",
@@ -14630,7 +14630,7 @@
           "type": "number",
           "required": false,
           "default": "0.0",
-          "desc": "Biaxial pre-tension for pouch (strain fraction); creates INITIAL_STRESS_SHELL cards if > 0"
+          "desc": "(stacked) Biaxial pre-tension of the pouch (strain fraction); if > 0, *INITIAL_STRESS_SHELL gives every pouch shell the stress materials.pouch.E x this value along the two axes of its own plane (since 2026-12-26 - before, 70000 x this value whatever materials.pouch.E was, and global XX = YY on the side walls too, which is out of plane there)"
         },
         {
           "path": "no_pcm",

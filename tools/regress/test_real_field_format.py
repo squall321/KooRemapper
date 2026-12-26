@@ -450,9 +450,9 @@ def t_battery():
     check("battery nmc_cte 2.5e-7 — 열팽창 MULT 이 2.5e-7(예전 0.000000)", any(same(num(l, 2), 2.5e-7, 1e-6) for l in sw), sw[:4])
     check("battery graphite_cte 3.5e-6 — 열팽창 MULT 이 3.5e-6(예전 0.000003)", any(same(num(l, 2), 3.5e-6, 1e-6) for l in sw), sw[-4:])
     tp = go(src + "\npouch_expand_ratio: 0.0000005\n") or ""
-    r = cards(tp, "*INITIAL_STRESS_SHELL")
-    check("battery pouch_expand_ratio 5e-7 — 초기 응력 0.035 가 0 이 아니다(예전 0.0)", len(r) > 1 and num(r[1], 0) == -1.0 and same(num(r[1], 1), 0.035, 1e-6) and same(num(r[1], 2), 0.035, 1e-6), r[:2])
-    # 평범한 덱 — 기대 줄은 바탕 판(4d6cfc00)이 쓴 글자 그대로다(파우치 초기 응력 줄만 2026-12-23 에 맨 앞 T 칸이 더해졌다)
+    r = [l for l in tp.splitlines() if l.startswith("      -1.0    0.0345    0.0345       0.0")]   # 윗면 · 아랫면의 첫 두께 점 — 둥근 모서리는 기운다(2026-12-26)
+    check("battery pouch_expand_ratio 5e-7 — 초기 응력 0.0345 가 0 이 아니다(예전 0.0)", len(r) > 100, (len(r), cards(tp, "*INITIAL_STRESS_SHELL")[:2]))
+    # 평범한 덱 — 기대 줄은 바탕 판(4d6cfc00)이 쓴 글자 그대로다(파우치 초기 응력 줄만 2026-12-23 에 맨 앞 T 칸이 더해졌고, 2026-12-26 에 파우치 재질의 E 69000 을 쓴다)
     CONTACT = "     1.000     1.000    0.0%d00    0.0%d00     1.000     1.000     1.000     1.000"
     DENT = ("         12.7000E-09   26923.0   69000.0    0.3300         0         0         0", "         22.5000E-09     666.0     307.7     269.2    1000.0",
             "         39.0000E-10    3000.0    0.3500     100.0       0.0     0.000     0.000", "     0.000    0.6700         0  0.00E+00  0.00E+00         0         1         0",
@@ -466,8 +466,8 @@ def t_battery():
                           ("섞은 집전체", src + "\nmerge_cc: true\n", ("         95.2040E-09   32009.0   85400.0    0.3340         0         0         0",)),
                           ("셈한 열팽창 0.04137 · 0.10137 × 0.37", src.replace("nmc_cte:      0.04 ", "nmc_cte:      0.04137 ").replace("graphite_cte: 0.10", "graphite_cte: 0.10137").replace("soc:          1.0", "soc:          0.37"),
                            ("      1002         0  0.015307", "      1004         0  0.037507")),
-                          ("셈한 파우치 응력 70000 × 0.0012345", src + "\npouch_expand_ratio: 0.0012345\n", ("      -1.0      86.4      86.4       0.0       0.0       0.0       0.0       0.0",)),
-                          ("파우치 초기 응력", src + "\npouch_expand_ratio: 0.002\n", ("      -1.0     140.0     140.0       0.0       0.0       0.0       0.0       0.0",))):
+                          ("셈한 파우치 응력 69000 × 0.0012345", src + "\npouch_expand_ratio: 0.0012345\n", ("      -1.0      85.2      85.2       0.0       0.0       0.0       0.0       0.0",)),
+                          ("파우치 초기 응력", src + "\npouch_expand_ratio: 0.002\n", ("      -1.0     138.0     138.0       0.0       0.0       0.0       0.0       0.0",))):
         L = set((go(y) or "").splitlines())
         check("평범한 값 battery %s — 예전 글자의 줄 %d 개가 그대로" % (name, len(want)), all(l in L for l in want), [l for l in want if l not in L])
 
