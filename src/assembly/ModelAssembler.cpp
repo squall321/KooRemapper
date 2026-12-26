@@ -13076,6 +13076,20 @@ bool ModelAssembler::applyElform(const ElformOperation& op) {
         }
         if (shellMidsOffRefused("elform", look, named, keepWhy)) return false;
     }
+    else {   // 변환 옵션을 단 채 리더가 읽지 않는 셸 블록(COMPOSITE 와 쌓은 꼴) — 메시에 없어 옵션을 떼지 못한다. 예전엔 섹션만 1차로 바꿔 옵션과 어긋났다(2026-12-26 · rc 0)
+        std::string kw;
+        int fw = 8;
+        const int deckFw = deckFieldWidth(rawLines_);
+        for (const auto& l : rawLines_) {
+            if (deckscan::isKeywordLine(l)) {
+                const auto info = parseElementKeyword(l);
+                kw = info.family == ElemFamily::SHELL && info.conversion && !gridReaderReadsKeyword(l) ? info.keyword : std::string();
+                fw = keywordFieldWidth(l, deckFw);
+            } else if (!kw.empty() && !cardcut::isCommentLine(l) && !cardcut::isBlank(l) && !compositePlyLine(l, fw))
+                keepWhy.emplace(deckscan::fieldInt(deckscan::cardFields(l, fw), 1), "ELFORM 23 · 24 여야 하는 파트의 것이다(Vol_I *ELEMENT_SHELL Remark 9) — 셸이 " + kw +
+                                " 에 있고, 읽지 않는 꼴이라 elform 이 변환 옵션을 떼지 못한다");
+        }
+    }
     for (int pid : cardless) {
         const std::string opt = optionPartWhy(pid);
         skip(pid, !opt.empty() ? opt : inclPart.count(pid) ? "*PART 카드가 인클루드 「" + inclPart.at(pid) + "」 안에 있다" : std::string("*PART 카드에서 섹션 번호를 읽지 못했다(카드가 없거나 번호 칸이 수가 아니다)"));
