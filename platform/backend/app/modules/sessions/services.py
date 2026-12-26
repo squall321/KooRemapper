@@ -308,8 +308,8 @@ def pulled_in(files, root: str, *, unread: bool = True) -> set[str]:
 
 def deck_row(files) -> dict:
     """주 덱 칸 — `main_deck` {file_id, filename, parts, elements} 와 `top_decks`(다른 덱이 부르지 않는 덱의 이름). 주 덱은 그 덱이 딱
-    하나일 때만 정한다. 입력 파일만 본다(잡의 산출 · 이월 묶음은 뺀다). parts 는 덱 비교와 같이 요소가 있는 파트의 수다 — `info` 가 세는 수는
-    층 파트(*PART_COMPOSITE)를 빼고 요소 없는 *PART 를 넣는다. 표가 없는 옛 메타만 그 수를 쓴다."""
+    하나일 때만 정한다. 입력 파일만 본다(잡의 산출 · 이월 묶음은 뺀다). parts 는 덱 비교와 같이 요소가 있는 파트의 수다 — 12-26 전의 `info` 는
+    층 파트(*PART_COMPOSITE)를 빼고 요소 없는 *PART 를 셌다. 표가 없는 옛 메타만 그 수를 쓴다."""
     top = auto_svc.top_decks([f for f in files if f.kind == "input"])
     one = top[0] if len(top) == 1 else None
     meta = one.meta if one is not None and isinstance(one.meta, dict) else {}
