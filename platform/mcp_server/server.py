@@ -1198,9 +1198,9 @@ async def compare_decks(
     part_duplicate(같은 번호 두 장) · contact_side_empty · contact_lost(접촉이 없어졌거나 남은 파트가 빠짐) · part_fragment(부품 조각 —
     place_fragment 로 넣고 견준다) · card_gone(하중 · 구속 따위 카드가 없어짐) · density_unit · modulus_unit(탄성계수 ·
     항복응력) · out_of_place · sticks_out(모델 밖) · part_gone(자리가 빔) · tied_area(묶인 넓이) · layer_order(층의 차례) ·
-    contact_plane(셸의 접촉면 — CNTCO · 접촉의 SHLOFF) · part_without_elements · mass_shift · source_changed · part_alone · mass_unknown · empty_part · line_part ·
+    contact_plane(CNTCO · SHLOFF) · part_without_elements · mass_shift · source_changed · part_alone · mass_unknown · empty_part · line_part ·
     orphan_nodes · contacts_unknown · contacts_partial · contact_unresolved · materials_not_compared(층 · 재질 칸을 못 견줌 — 다시 올린다) · same_file.
-    걸린 것이 없어도 해석이 맞다는 뜻은 아니다 — 메시 품질, 곡선 · 경계 조건의 값, 묶는 접촉의 간격, 접촉의 마찰 · SHLOFF 말고 나머지 칸,
+    걸린 것이 없어도 해석이 맞다는 뜻은 아니다 — 메시 품질, 곡선 · 경계 조건의 값, 묶는 접촉의 간격, 접촉의 나머지 칸,
     섹션 옵션, 셸의 법선, 빔 · 스프링 · 집중 질량의 값은 안 본다.
 
     고쳐서 다시 낼 때는 같은 원본으로 새 세션을 만들어 올린다(같은 세션에 올리면 이름에 `_1` 이 붙고 덱은 옛 파일을 쓴다).
