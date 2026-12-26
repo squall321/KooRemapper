@@ -211,6 +211,12 @@ def map_case(binary, root, spec):
           [l for l in out.splitlines() if "ERROR" in l][-2:] or out[-300:])
 
 
+def body(path):
+    """산출의 바이트 — 쓴 시각 줄(「$ Date: … 초까지」)은 뺀다. 두 번 도는 사이 초가 넘어가면 같은 산출이 달라 보였다(2026-12-26)."""
+    with open(path, "rb") as f:
+        return re.sub(rb"^\$ Date: [^\r\n]*", b"", f.read(), flags=re.M)
+
+
 def same_output_case(binary, root, spec, edits, outputs):
     """경로 값이 없는 op — 값 하나를 ASCII 이스케이프로 쓴 산출이 그대로 쓴 산출과 같은가."""
     name = spec["name"]
@@ -221,9 +227,7 @@ def same_output_case(binary, root, spec, edits, outputs):
     target = [a for a in spec["cmds"][-1].split() if a.endswith((".yaml", ".yml"))][-1]
     args = spec["cmds"][-1].split()[1:]
     rc0, out0 = run_cmd(binary, tmp, args)
-    # 머리의 `$ Date:` 줄은 초 단위 시각이다 — 두 번 돌리는 사이 초가 넘어가면 같은 산출이 다르다고 나온다(12-26 회귀에서 한 번 빨갰다)
-    read = lambda: {o: [l for l in open(os.path.join(tmp, o), "rb") if not l.startswith(b"$ Date:")] for o in outputs if os.path.exists(os.path.join(tmp, o))}
-    base = read()
+    base = {o: body(os.path.join(tmp, o)) for o in outputs if os.path.exists(os.path.join(tmp, o))}
     text = spec["files"][target]
     for old, new in edits:
         assert old in text, (name, old)
@@ -234,7 +238,7 @@ def same_output_case(binary, root, spec, edits, outputs):
     with open(os.path.join(tmp, target), "w", newline="\n", encoding="utf-8") as f:
         f.write(text)
     rc, out = run_cmd(binary, tmp, args)
-    now = read()
+    now = {o: body(os.path.join(tmp, o)) for o in outputs if os.path.exists(os.path.join(tmp, o))}
     check("%s 이스케이프 값 %s — rc=0 · 산출이 이스케이프 없이 쓴 것과 같다" % (name, [n for _o, n in edits]),
           rc0 == 0 and rc == 0 and len(base) == len(outputs) and now == base,
           (rc0, rc, sorted(base), sorted(now), [l for l in out.splitlines() if "ERROR" in l][-2:]))

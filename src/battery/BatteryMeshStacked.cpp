@@ -95,8 +95,8 @@ public:
     struct SegQuad { int pid,n1,n2,n3,n4; };
     std::vector<SegQuad> pouchSegments;
 
-    // INITIAL_STRESS_SHELL: pouch element IDs
-    std::vector<int> pouchEids;
+    // INITIAL_STRESS_SHELL: 파우치 셸 (EID, N1~N4) — 응력의 방향은 그 면의 법선으로 정한다
+    std::vector<std::array<int, 5>> pouchShells;
 
     // EM RANDLES: Al_CC outer bottom grid (UC0), Cu_CC outer top grid (last UC)
     std::vector<int> emAlCCOuterNids;  // SID 201
@@ -175,7 +175,7 @@ public:
         if ((int)(std::unique(u,u+4)-u) < 3) return -1;
         // track pouch element IDs for INITIAL_STRESS_SHELL + airbag
         if (isPouchPid(pid)) {
-            pouchEids.push_back(nextEid);
+            pouchShells.push_back({nextEid, n1, n2, n3, n4});
             if (cfg.airbagFill || cfg.mode == "bare")
                 pouchSegments.push_back({pid, n1, n2, n3, n4});
         }
@@ -1363,29 +1363,39 @@ public:
         }
 
         // INITIAL_STRESS_SHELL (pouch pre-tension)
-        if (cfg.pouchExpandRatio > 0.0 && !pouchEids.empty()) {
-            double sigma = 70000.0 * cfg.pouchExpandRatio;  // E_pouch * ratio
+        if (cfg.pouchExpandRatio > 0.0 && !pouchShells.empty()) {
+            const double sigma = cfg.matPouch.E * cfg.pouchExpandRatio;   // 파우치 재질의 E × 변형률(2026-12-26 — 전엔 materials.pouch.E 를 보지 않고 70000)
             int NPLANE = 1, NTHICK = 5;
             writeComment(out, "INITIAL_STRESS_SHELL — Pouch pre-tension");
             char buf[128];
             std::snprintf(buf, sizeof(buf),
                 "$ pouch biaxial tension: ratio=%.4f, sigma=%.1f MPa, %d elements\n",
-                cfg.pouchExpandRatio, sigma, (int)pouchEids.size());
+                cfg.pouchExpandRatio, sigma, (int)pouchShells.size());
             out << buf;
             // Card 2 = T SIGXX SIGYY SIGZZ SIGXY SIGYZ SIGZX EPS(Vol_I 28-95). T 는 두께 방향 자리(-1 ~ 1)다 — 예전엔 T 없이 응력부터 적어
             // SIGXX 가 T 로, SIGYY 가 SIGXX 로 읽히고 SIGYY 는 0 이었다(2026-12-23)
-            std::string stressLines;
-            for (int ip = 0; ip < NPLANE*NTHICK; ++ip) {
-                std::snprintf(buf, sizeof(buf), "%10.1f%s%s%10.1f%10.1f%10.1f%10.1f%10.1f\n",
-                    -1.0 + 2.0 * ip / (NTHICK - 1), kw_realNear(sigma, "%10.1f").c_str(), kw_realNear(sigma, "%10.1f").c_str(), 0.0, 0.0, 0.0, 0.0, 0.0);
-                stressLines += buf;
-            }
-            for (int eid : pouchEids) {
+            // ★응력은 전역 좌표다(Vol_I 28-98) — 면 안의 두 축 인장은 법선 n 의 면에서 σ(I - n n) 이다. 윗면 · 아랫면은 XX = YY 지만 옆면은 그 면의 두 축이고
+            //   둥근 모서리는 기운다(2026-12-26 — 전엔 모든 면이 XX = YY 라 옆면에서는 면 밖 응력이었다)
+            for (const auto& s : pouchShells) {
+                const Vec3 &a = nodePos[s[1] - 1], &b = nodePos[s[2] - 1], &c = nodePos[s[3] - 1], &d = nodePos[s[4] - 1];
+                const double u[3] = {c.x - a.x, c.y - a.y, c.z - a.z}, v[3] = {d.x - b.x, d.y - b.y, d.z - b.z};   // 대각선 — 삼각형(겹친 절점)도 같은 식이다
+                double n[3] = {u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]};
+                const double len = std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+                if (len > 0.0) for (double& x : n) x /= len;
+                auto stress = [&](int i, int j) {
+                    const double t = sigma * ((i == j) - n[i] * n[j]);
+                    return kw_realNear(std::fabs(t) < 1e-9 * sigma ? 0.0 : t, "%10.1f");
+                };
+                const std::string sig = stress(0, 0) + stress(1, 1) + stress(2, 2) + stress(0, 1) + stress(1, 2) + stress(2, 0);
                 out << "*INITIAL_STRESS_SHELL\n";
                 std::snprintf(buf, sizeof(buf),
                     "%10d%10d%10d%10d%10d%10d\n",
-                    eid, NPLANE, NTHICK, 0, 0, 0);
-                out << buf << stressLines;
+                    s[0], NPLANE, NTHICK, 0, 0, 0);
+                out << buf;
+                for (int ip = 0; ip < NPLANE*NTHICK; ++ip) {
+                    std::snprintf(buf, sizeof(buf), "%10.1f%s%10.1f\n", -1.0 + 2.0 * ip / (NTHICK - 1), sig.c_str(), 0.0);
+                    out << buf;
+                }
             }
         }
 

@@ -92,13 +92,8 @@ KooRemapper는 LS-DYNA FEA 해석을 위한 **메시 전처리 도구**입니다
 > 이론·동작원리 서술은 보존했습니다.
 > `help all` 과 이 문서가 어긋나면 **바이너리의 실제 동작이 정본**입니다. 어긋난 곳을 발견하면 문서를 고쳐 주세요.
 
-> **이 커밋에서 op 별 help 문구가 실제 동작보다 뒤처진 자리 2곳** (2026-09-18 실행으로 확인, 문서는 실제 동작을 적었습니다).
-> 코드·help 문자열은 이 문서 작업의 범위 밖이라 그대로 두었습니다.
->
-> | 자리 | help 가 적은 말 | 실제 동작 |
-> |---|---|---|
-> | `help matdb` 주의 2번째 줄 | "database 를 적으면 폴더가 붙은 값은 작업 폴더 기준" | `database` 는 폴더가 붙든 말든 **YAML 폴더 기준**이다([§3.1(a)](#31-yaml-공통-규칙-모든-op)). `--help` 의 공통 규칙 쪽은 이미 고쳐져 있다 |
-> | `help squeeze` 주의 마지막 줄 | "이 op 만은 아직 BOM 이 붙으면 … rc=1" | BOM 이 붙어도 **무시하고 정상 동작한다**(rc=0) |
+> **op 별 help 문구가 실제 동작보다 뒤처졌던 자리 2곳은 2026-12-26 에 고쳤습니다** — `help matdb` 의 `database` 는 폴더가 붙든 말든 YAML 폴더 기준이고([§3.1(a)](#31-yaml-공통-규칙-모든-op)),
+> `squeeze` 는 설정에 BOM 이 붙어도 그대로 돕니다. 두 글은 그 전까지 거꾸로 적혀 있었습니다(2026-09-18 실행으로 확인).
 >
 > 회귀 시험은 이 커밋에서 **34개 파일 전부 통과**합니다(`test_help_truth.py` 포함). 단위시험도 52건 전부 통과합니다.
 
@@ -307,8 +302,8 @@ Commands:
   다른 폴더에서 부르면 열지 못하거나 작업 폴더에 있는 같은 이름의 다른 메시로 크기를 맞췄습니다. 명령행 `--ref` 는 작업 폴더 기준 그대로입니다.
 
 - **경로로 풀지 않는 키 하나** — `battery` 의 `dynain_file` 은 경로가 아니라
-  `*INCLUDE_DYNAIN` 다음 줄에 **적힌 문자열 그대로** 찍히는 값입니다. KooRemapper 는 이 파일을 열지 않고,
-  솔버가 산출 덱이 있는 폴더 기준으로 읽습니다. `cfg/b.yaml` 에 `dynain_file: ../state/my.dynain` 을 적으면
+  `*INCLUDE_DYNAIN` 다음 줄에 **적힌 문자열 그대로** 찍히는 값입니다.
+  솔버가 산출 덱이 있는 폴더 기준으로 읽습니다(KooRemapper 도 그 자리에 파일이 있으면 부푼 셀이 압입자와 겹치는지만 봅니다 — [§43.1](#431-battery--배터리-셀-생성)). `cfg/b.yaml` 에 `dynain_file: ../state/my.dynain` 을 적으면
   덱에도 `../state/my.dynain` 이 그대로 들어갑니다(2026-09-18 실행 확인) — **산출 덱 옆에서 솔버가 찾을 이름**으로 적으세요.
 
 > 이 규칙은 예전에 op 마다 달랐습니다. `load`·`boundary`·`rbe`·`contact`·`relax`·`explicit`·`implicit`·`modal`·`ale`·`database`·`cclip`·`matdb`·`generate box` 는
@@ -327,10 +322,12 @@ Commands:
 단독 op 명령에 `operations:` 가 2개 이상 들어 있는 YAML 을 주면 첫 항목만 조용히 적용하지 않고 **종료 코드 1** 로 거절하며,
 `KooRemapper assemble <같은 파일>` 로 실행하라고 안내합니다.
 
-#### (c) 줄 끝 `#` 주석 제거, 값을 감싼 따옴표 제거
+#### (c) 줄 끝 `#` 주석 제거, 값과 키를 감싼 따옴표 제거
 
 - 값 뒤에 공백 + `#` 로 인라인 주석을 달 수 있습니다(`model: box.k   # 입력`).
 - 값을 감싼 `"`·`'` 는 벗겨집니다(`model: "box.k"` → `box.k`).
+- **키를 감싼 따옴표도 벗겨집니다**(`"model": box.k` · `'target_pid': 1` · `slave: {"pid": 1}`) — 값에 `#` 나 특수 글자가 있어 키까지 따옴표로 내보내는 도구의 YAML 도
+  그대로 읽습니다(2026-12-26 — 예전에는 `모르는 키 "model"` 경고 뒤 `model` 이 없다고 종료 코드 1 이었습니다). 회귀 `test_yaml_quoted_keys.py`.
 - **따옴표 안의 `#` 는 값으로 남습니다**(`output: "out #1.k"` → 파일 이름 `out #1.k`).
 - 따옴표 안의 이스케이프는 따옴표를 닫지 않습니다 — 작은따옴표 안 `''`(작은따옴표 하나) · 큰따옴표 안 `\"`.
   `part_titles: ['it''s #1']` · 목록 항목 `- 'it''s #1'` · `"say \"hi\" #2"` 의 ` #` 뒤도 값입니다.
@@ -370,7 +367,6 @@ Commands:
   다시 읽을 수 없어 검사를 건너뛰고 파서로 그냥 넘깁니다(2026-09-18 실행 확인).
 - **`map`·`squeeze` 도 이제 이 검사를 합니다**(2026-09-18 실행 확인) —
   `[ERROR] [map] YAML 들여쓰기에 탭을 쓸 수 없습니다 …` / `[ERROR] [squeeze] …` 로 **종료 코드 1**.
-  바이너리의 `--help` 공통 규칙은 아직 "예외: map …에는 이 검사가 없다" 고 적고 있으나 **문구가 뒤처진 것**입니다([§1](#1-개요) 표 참조).
 
 #### (e) UTF-8 BOM 은 자동 제거
 
@@ -380,7 +376,6 @@ Commands:
 **예외는 없습니다.** 예전에 남아 있던 두 자리 — `map <config.yaml>`(`YAML config missing required keys (bent, flat, output)`)와
 `squeeze <mesh> <config> <prefix>`(`Failed to read config: No parts defined in squeeze config`) — 도 이 커밋에서 고쳐졌습니다.
 BOM 을 붙인 설정으로 둘 다 **종료 코드 0** 으로 정상 산출물을 냈습니다(2026-09-18 실행 확인).
-바이너리의 `--help` 공통 규칙과 `help squeeze` 주의는 아직 이 두 op 을 예외로 적고 있으나 **문구가 뒤처진 것**입니다([§1](#1-개요) 표 참조).
 
 **2026-11-21 에 다시 쟀습니다.** 도움말 예시가 있는 64 op 가운데 설정 YAML 을 받는 55 op 을 BOM 붙인 설정으로 돌려, 종료 코드 · 화면 ·
 산출이 BOM 없는 쪽과 **전부 같았습니다**. 그 전까지 `cleanup-nodes` 와 `extract-parts` 는 제 손으로 설정을 읽어 BOM 붙은 설정에
@@ -4381,12 +4376,12 @@ contacts:
 | 키 | 기본값 | 설명 |
 |---|---|---|
 | `scope` | — | `all`: 모든 파트 쌍 탐색 |
-| `include` | — | 대상 파트 이름 키워드 리스트 |
+| `include` | — | 대상 파트 이름 키워드 리스트 — 이름에 그 글이 든 파트와 나머지 모든 파트(`exclude` 로 뺀 것 빼고)의 쌍을 찾는다 |
 | `exclude` | — | 제외 파트 이름 키워드 리스트. 이것만 적으면 나머지 모든 파트끼리 찾는다(2026-12-23) |
 | `tolerance` | `0.1` | 접촉 간격 허용치 |
 | `normal_angle` | `45.0` | 법선 방향 허용 각도(°) |
 | `auto_create` | `false` | 검출 쌍마다 자동 생성 |
-| `skip_existing` | — | `tied`/`all`: 기존 접촉 쌍 건너뜀 |
+| `skip_existing` | — | `tied`/`all`: 기존 접촉 쌍 건너뜀 — 파트 · 파트 세트 · 세그먼트 세트로 걸린 접촉을 모두 본다(`assemble` 은 2026-12-26 부터 — 전엔 파트 번호로 걸린 접촉만 보아, 세트로 이미 묶인 쌍에 접촉을 하나 더 만들었다 · 종료 코드 0) |
 | `subtract_existing` | `false` | 기존 tied 세그먼트 차집합 제외 |
 
 `exclude` 만 적고 `scope` · `include` · `slave` · `master` 를 모두 빼면 `scope: all` 에 `exclude` 를 준 것과 같다 — `assemble` 의 `detect` 와 같은 뜻이다
@@ -4394,10 +4389,18 @@ contacts:
 쌍만 본다. `assemble` 의 `detect` 는 2026-12-24 부터 `scope: all` 과 함께 적은 `exclude` 도 뺀다 — 전엔 읽고도 쓰지 않아 뺀 파트의 접촉까지 만들었다
 (종료 코드 0). 회귀 `test_contact_detect_exclude.py`.
 
+`assemble` 의 `detect` 는 2026-12-26 부터 파트를 단독 명령과 같게 고른다. `include` 는 고른 파트와 나머지 모든 파트의 쌍이다 — 전엔 고른 파트끼리만 견주어,
+하나만 고르면 `Less than 2 parts` 경고 뒤에 접촉이 없는 덱을 썼다(종료 코드 0). `slave` · `master` 로 두 쪽을 짚으면 그 쌍만 보고 `exclude` 는 쓰지 않는다 — 전엔
+`exclude` 를 함께 적으면 짚은 쌍 대신 나머지 모든 쌍을 만들었다(종료 코드 0). `slave` · `master` 의 `pids` 목록도 받는다(전엔 종료 코드 1).
+
 `scope` · `include` · `exclude` 는 `detect` 만 쓴다. 다른 동작(`create` 등)에 적으면 쓰지 않고 `[WARN]` 한 줄로 알린다(2026-12-24 — 전엔 말없이 버려, `create` 에 `exclude` 를
 적은 단일 면 접촉이 뺄 파트까지 들고 종료 코드 0 이었다). `create` 는 `slave` · `master` 의 `pid` 나 `pids` 로 파트를 고르고, `convert` · `modify` · `remove` 는
 `contact_index` 로 접촉을 고른다. `assemble` 의 `contact` 도 같다. `pids` 에 파트를 둘 이상 적으면 그 파트를 다 든 `*SET_PART_LIST` 로 접촉을 만든다 — `assemble` 은
 2026-12-24 부터다(전엔 첫 파트만 쓰고 나머지를 말없이 버렸다 · 종료 코드 0).
+
+파트를 고르는 말이 하나도 없거나 `slave` · `master` 가운데 한쪽만 있으면 종료 코드 1 이고 빠진 쪽을 말한다(2026-12-26 — 전의 단독 명령은 빈 파트 쌍을 견주고 접촉이 없는 덱을
+종료 코드 0 으로 썼다). `convert` · `modify` · `remove` 의 `contact_index` 가 없거나 덱에 없는 번호면 종료 코드 1 이고, 덱의 접촉 수와 쓸 수 있는 번호를 말한다. 회귀
+`test_error_reason_line.py`.
 
 `subtract_existing` 은 자동 꼴(`scope` · `include` · `exclude`)에서만 쓰인다 — 그 쌍을 묶은 TIED 접촉(파트 · `SET_PART` · `SET_SEGMENT` 쪽)의 세그먼트를
 감지한 면에서 빼고 남은 면으로 세트를 만든다. **한쪽이라도 비면 그 쌍은 건너뛴다** — 세트 · 접촉을 쓰지 않고 화면에
@@ -4502,8 +4505,12 @@ loads:
 
 > **새 곡선 번호(2026-12-23)** — 덱과 인클루드의 곡선 · 표 · 함수 가운데 가장 큰 번호 다음을 씁니다. LS-DYNA 는 `*DEFINE_CURVE` · `*DEFINE_TABLE` ·
 > `*DEFINE_FUNCTION` 이 번호를 나눠 씁니다(Vol_I 17-98 · 17-116). 이 전 판은 곡선만 세어, 표 8 번이 있는 덱에 곡선 8 번을 냈습니다(종료 코드 0).
-> `matswap` 이 번들의 곡선에 주는 번호도 같은 규칙이고, `cnrb2spring` 은 쓸 번호대가 표 · 함수와 겹치면 종료 코드 1 로 멈춥니다. 회귀
-> `test_curve_title_ids.py`.
+> 새 곡선을 내는 자리 — `load` · `matswap`(번들의 곡선) · `squeeze`(swelling 의 온도 곡선) · `assemble` 의 battery — 가 모두 같은 규칙이고, `cnrb2spring` 과
+> `place_fragment` 는 쓸 번호가 덱의 것과 겹치지 않는지 같은 목록으로 봅니다. `cnrb2spring` 은 겹치면 종료 코드 1 입니다. 회귀 `test_curve_title_ids.py`.
+> - **매개변수로 적은 번호**(`&LC1`)도 `*PARAMETER` 의 값으로 셉니다(2026-12-26 — 예전에는 세지 않아 `&LC1` 이 1 인 덱에 곡선 1 번을 또 냈습니다 · 종료 코드 0). 값을 읽지 못한
+>   매개변수가 있으면 새 번호를 그대로 내되 `[WARN]` 한 줄로 그 이름과 새 곡선 번호를 말합니다.
+> - **`*DEFINE_TABLE_MATRIX`** 는 표 번호 뒤의 곡선 번호를 스스로 씁니다(Vol_I 17-443 — 표 1000 의 4 행 5 열 행렬은 곡선 1001 ~ 1004). 그 번호도 피합니다(2026-12-26 — 예전에는 1001 을
+>   냈습니다 · 종료 코드 0).
 
 > **`select: tied` 가 고르는 면(2026-12-22)** — 접촉과 세트를 `contact` op 과 같은 정본으로 읽습니다(`_MPP` · `_ID` · `_TITLE` · LONG · 키워드 끝
 > `+` `-` `%` · 콤마).
@@ -4610,7 +4617,7 @@ boundaries:
 |----------|------|
 | `part` | 경계 대상 파트 ID |
 | `dof` | 구속 자유도 — `all`(6 DOF 전체) / `x`·`y`·`z`(단일 병진) / `xy`·`xz`·`yz`·`xyz`(다중 병진 — 글자 차례는 상관없다, `zx` = `xz`) / `rx`·`ry`·`rz`(단일 회전) / `custom`(`dofx` ~ `dofrz` 를 1 · 0 으로). 그 밖의 낱말은 종료 코드 1 · 출력 없음(2026-12-23 — 예전에는 모르는 낱말이 여섯 자유도를 모두 고정했습니다) |
-| `dofx` ~ `dofrz` | 자유도마다 1(고정) · 0(자유). `dof` 를 적지 않고 이 칸만 적으면 적은 대로만 고정합니다(`dof: custom` 과 같다 · 2026-12-23 — 예전에는 칸을 버리고 여섯을 모두 고정했습니다). `dof` 도 칸도 없으면 `all` 입니다. `dof: xyz` 처럼 다른 낱말과 어긋나는 칸은 쓰지 않고 `[WARN]` 한 줄로 말하며, 고정하는 자유도가 하나도 없어도 `[WARN]` 입니다 |
+| `dofx` ~ `dofrz` | 자유도마다 1(고정) · 0(자유). 그 밖의 수(5 · -1 …)는 종료 코드 1 · 출력 없음입니다(2026-12-26 — 예전에는 그대로 `*BOUNDARY_SPC_SET` 칸에 적었습니다 · Vol_I 의 그 칸은 고정이면 1 입니다). `dof` 를 적지 않고 이 칸만 적으면 적은 대로만 고정합니다(`dof: custom` 과 같다 · 2026-12-23 — 예전에는 칸을 버리고 여섯을 모두 고정했습니다). `dof` 도 칸도 없으면 `all` 입니다. `dof: xyz` 처럼 다른 낱말과 어긋나는 칸은 쓰지 않고 `[WARN]` 한 줄로 말하며, 고정하는 자유도가 하나도 없어도 `[WARN]` 입니다 |
 | `direction` | 면 선택 방향 벡터 (`select: direction` 에서만 쓰임) — 솔리드는 바깥 법선이 이쪽을 향하는 면만 · 맞는 면이 없으면 종료 코드 1(2026-12-23 · [§26](#26-load--하중-적용)). 괄호 목록 꼴로 수 셋이 아니면 종료 코드 1(2026-12-13 · [§3.1 (t)](#t-수-칸은-값-전체가-수--정수-칸은-정수-전체-2026-12-12--사용자-결정-q3)) |
 | `select` | `direction`(방향 면) / `all`(파트 노출면 전체) / `set`(기존 `*SET_NODE`, `set_id` 필수) |
 | `angle` | 면 선택 각도 허용치(°) |
@@ -4625,6 +4632,8 @@ boundaries:
 > - **`boundary` 와 `rbe` 의 `select` 허용값이 다릅니다** — `boundary` 는 `direction|all|set`, `rbe` 는 `direction|all`(`set` 없음),
 >   `load` 는 `direction|tied|set`(`all` 없음). 바이너리의 `boundary` help 가 아직 `# direction | all` 만 찍는 것은 낡은 표기입니다.
 > - 단독 명령의 `boundaries` 가 없거나 비면 종료 코드 1 입니다(`load` 와 같다 · 2026-12-23 — 예전에는 덱을 그대로 쓰고 종료 코드 0 이었습니다).
+>   `assemble` 의 `load` · `boundary` · `rbe` · `contact` 단계도 제 목록(`loads` · `boundaries` · `rbe` · `actions`)이 없거나 비면 종료 코드 1 · 출력 없음입니다(2026-12-26 —
+>   예전에는 그 단계를 말없이 지나가 하중 · 구속 · 접촉이 없는 덱을 종료 코드 0 으로 냈습니다).
 > - 항목의 키는 어느 줄에 두어도 같게 읽습니다 — 대시 줄의 `direction` · `angle` · `set_id` · `dofx` … 도(2026-12-13 · [§26](#26-load--하중-적용) 의 N3).
 >
 > **v1.8.0 정정**: 구버전이 보이던 `type: spc/prescribed_motion` + `nid` + `dofx~dofrz` 노드 ID 직접지정 스키마 대신, v1.8.0 은 위 `part`/`dof`/`select`/`direction` **면-선택 스키마**를 씁니다(help·`examples/boundary`). `dof` 목록은 표 27-1 입니다.
@@ -4698,7 +4707,7 @@ rbe:
 > **종료 코드 1** 입니다(예전에는 조용히 `all` 로 떨어져 면 전체를 잡았습니다).
 > **`boundary` 에는 `set` 이 있고 `rbe` 에는 없습니다** — 두 op 의 help 가 오랫동안 같은 `direction | all` 을 찍어 혼동을 키웠으니 주의하세요.
 > 이 검증은 단독 `rbe` 와 `assemble` 양쪽에 걸립니다.
-> 단독 명령의 `rbe:` 목록이 없거나 비면 종료 코드 1 입니다(`load` 와 같다 · 2026-12-23 — 예전에는 덱을 그대로 쓰고 종료 코드 0 이었습니다).
+> `rbe:` 목록이 없거나 비면 종료 코드 1 입니다(`load` 와 같다 · 단독 명령은 2026-12-23, `assemble` 안에서는 2026-12-26 부터 — 예전에는 덱을 그대로 쓰고 종료 코드 0 이었습니다).
 > 항목의 키는 어느 줄에 두어도 같게 읽습니다 — 대시 줄의 `direction` · `angle` 도(2026-12-13 · [§26](#26-load--하중-적용) 의 N3).
 >
 > **v1.8.0 정정**: 구버전이 보이던 `type: rbe2/rbe3` + `master_nid`/`slave_nids`/`dof`/`weights` 노드 ID 직접지정 스키마 대신, v1.8.0 은 위 `part`/`select`/`mode` **면-선택 스키마**를 씁니다(help·`examples/boundary` 의 rbe_spider/rbe_face). 최상위 키는 `rbe:` 입니다.
@@ -4749,6 +4758,10 @@ strip: false          # true: 키워드 제거만 (삽입 없음)
 # dctol/ectol/dt0/dtmax/nsolvr/kfail/rctol/lsolvr/stab/stab_scale/arc_length
 # fix_shell_elform/keep_dr_curves
 ```
+
+`endtime` · `dctol` · `ectol` · `rctol` · `dt0` · `dtmax` · `kfail` · `lsolvr` · `stab_scale` 에 음수를 적으면 쓰지 않습니다. 적지 않은 것으로 보고 레벨의 값(`endtime` 은 덱의 종료 시간)을
+쓰며, `[WARN]` 한 줄로 그 키와 값을 말합니다(2026-12-26 — 예전에는 말없이 버렸습니다 · 산출은 그대로). LS-DYNA 의 DCTOL · ECTOL · RCTOL 음수는 곡선 번호라는 뜻인데, 이 명령은 곡선으로
+주는 꼴을 받지 않습니다. `nsolvr` 는 음수가 뜻이 있는 칸이라 적은 대로 씁니다. 회귀 `test_negative_overrides.py`.
 
 ### 레벨 스펙트럼
 
@@ -4944,6 +4957,8 @@ strip: false            # true: 키워드 제거만
 # 세부 오버라이드
 # nrcyck/drtol/drfctr/tssfdr/irelal/edttl
 ```
+
+`endtime` 과 세부 오버라이드 여섯에 음수를 적으면 쓰지 않습니다 — 적지 않은 것으로 보고 `[WARN]` 한 줄로 말합니다(2026-12-26 · [§29](#29-implicit--explicitimplicit-변환) 와 같다 · 산출은 그대로).
 
 ### 레벨 프리셋 (5단계)
 
@@ -5376,6 +5391,8 @@ extent:
 - 기존 `*DATABASE_*` 키워드를 스캔하여 중복 건너뛰기 (`[SKIP]` 표시) — 1열의 `*` 줄만 카드입니다. `*COMMENT` 글 · 제목 속 들여 쓴
   「  *DATABASE_GLSTAT」 은 카드가 아니라 그 카드를 넣습니다(2026-12-05 — 예전엔 줄을 다듬어 세어 그 카드를 빼먹었다 · assemble 의
   `- type: database` 도 같다)
+- 인클루드에 든 카드와 `assemble` 의 앞 단계가 넣은 카드도 있는 카드로 봅니다(2026-12-26 — 예전에는 주 덱만 보아, 인클루드에 `*DATABASE_GLSTAT` 이 있는 덱과
+  `database` 를 두 번 적은 설정에서 같은 카드를 한 벌 더 넣었습니다 · 종료 코드 0). 있는 카드의 간격 · 칸은 고치지 않습니다. 회귀 `test_database_twice.py`
 - `*END` 직전에 출력 블록 삽입
 - 프리셋 미지정 + 개별 미지정 시 `all` 프리셋 자동 적용
 
@@ -6626,10 +6643,12 @@ TET4 는 `*ELEMENT_SOLID` 8절점 칸에 LS-DYNA 규정대로 **N1, N2, N3, N4, 
 - 온도를 올리는 데크에서 해석 끝 시간(`dr_endtim` · `dent` 와 `side` 는 `termination_time`)이 0 이하면 데크를 쓰지 않고 종료 코드 1 이다.
 - battery 데크는 `phase: 2` 여도 열 해석을 켜지 않는다. `*LOAD_THERMAL_*` 은 열 해석 · 열-구조 연성 해석에서 무시되고(Vol_I 33-151), 열 해석은 모든 파트에 열
   재질을 요구하는데 전해질 · PCM · 압입자 · 바닥판에는 없다. 2026-12-24 전엔 모든 `phase: 2` 데크에 `*CONTROL_SOLUTION` 2 와 `*CONTROL_THERMAL_*` 이 들었다.
-- `assemble` 의 `battery` 는 온도를 battery 설정의 해석 끝 시간으로 올리고, 그 하중은 기존 데크의 절점까지 모두에 건다(팽창 계수는 전극 파트에만 있다). 기존 데크의
-  `ENDTIM` 이 부풂이나 압입이 끝나는 시간보다 짧으면 `[WARN]` 으로 몇 배에서 멈추는지 말한다. 데크에 온도 하중(`*LOAD_THERMAL_*` — 앞에서 얹은 battery 의 것도)이
-  이미 있으면 겹친다고(종류가 다르면 함께 쓸 수 없다고 — Vol_I 33-151) `[WARN]` 으로 말한다. 덱이 열 해석을 켜면(`*CONTROL_SOLUTION` 1 · 2) 온도 하중이
-  무시된다고, `ENDTIM` 이 압입 곡선보다 길면 그 뒤로 압입자가 처음 자리로 돌아간다고 `[WARN]` 으로 말한다. 회귀 `test_battery_swell_ramp.py` · `test_battery_phase2_swell.py`.
+- 온도 하중은 battery 가 지은 절점에만 건다(2026-12-26). 지은 절점을 모두 담은 절점 세트(SID 4 `Battery_All_Nodes`)를 `*LOAD_THERMAL_VARIABLE` 의 NSID 로 적는다. 전엔 NSID 0(모든
+  절점 — Vol_I 33-168)이었다. battery 하나로 된 덱의 온도는 전과 같다. `assemble` 에 얹으면 기존 데크의 절점은 빠진다 — 이 온도는 실제 온도가 아니라 충전에 따른 팽창의
+  크기(0 ~ 1)라 기존 데크에는 뜻이 없다. 전엔 기존 데크의 파트에 열팽창 계수가 있으면 그 파트도 1 도만큼 늘어났고, 부푸는 battery 를 둘 얹으면 하중이 겹쳤다.
+- `assemble` 의 `battery` 는 온도를 battery 설정의 해석 끝 시간으로 올린다. 기존 데크의 `ENDTIM` 이 부풂이나 압입이 끝나는 시간보다 짧으면 `[WARN]` 으로 몇 배에서 멈추는지
+  말한다. 기존 데크의 온도 하중이 모든 절점(NSID 0)에 걸려 있으면 battery 의 절점에서 겹친다고, 종류가 다르면 함께 쓸 수 없다고(Vol_I 33-151) `[WARN]` 으로 말한다. 덱이 열
+  해석을 켜면(`*CONTROL_SOLUTION` 1 · 2) 온도 하중이 무시된다고 `[WARN]` 으로 말한다. 회귀 `test_battery_swell_ramp.py` · `test_battery_phase2_swell.py` · `test_battery_swell_nodes.py`.
 
 **`phase: 2` 는 부풀린 다음 누른다(2026-12-24 · 사용자 결정).** `use_dynain` 이 아닌 `phase: 2` 데크는 `mode` 와 상관없이 위와 같은 온도 하중으로 부풀린다. `dent` · `side` 는
 `termination_time` 의 앞 절반에 부풀고, 압입자는 그동안 제자리에 붙들려 있다가 뒤 절반에 누른다. 전엔 0 초부터 눌렀고 부풂은 `*INITIAL_STRAIN_*` 카드뿐이었다. LS-DYNA 는 이 카드를
@@ -6646,6 +6665,16 @@ TET4 는 `*ELEMENT_SOLID` 8절점 칸에 LS-DYNA 규정대로 **N1, N2, N3, N4, 
 - `assemble` 에 얹은 기본 전극(두께 셸)의 `phase: 2` 는 전엔 종료 코드 1 이었다(번호를 옮기는 규칙이 `*INITIAL_STRAIN_TSHELL` 을 몰랐다). 이제 얹힌다.
   회귀 `test_battery_phase2_swell.py`.
 
+**하중 곡선은 끝값을 붙든다(2026-12-26).** LS-DYNA 의 하중 · 운동 곡선은 마지막 점 뒤에서 0 이다(Vol_I 17-100 비고 5). 그래서 붙드는 값의 마지막 점을 해석 끝보다 훨씬 멀리(1.0E+20)
+둔다. 이 곡선들은 LS-DYNA 가 다시 나누지 않으므로(`*CONTROL_SOLUTION` 의 `LCINT` 는 재질의 곡선에만 쓰인다 — Vol_I 12-527) 앞의 점은 그대로다.
+
+- `hold: true`(기본)의 압입 곡선 — 다 누른 자리를 해석이 끝날 때까지, 해석을 늘려도 붙든다. 전엔 누른 뒤 남는 시간이 `ramp_time` 의 10 % 이하면(기본값의 `phase: 1` 도) 붙드는 점이 없었다.
+  **`termination_time` 이 `ramp_time` 보다 길되 1.1 배 이하인 데크는 그 사이 압입자가 처음 자리로 돌아갔다 — 다시 지어 다시 푼다.** `hold: false` 는 전처럼 다 누른 때에 곡선이 끝나 압입자가 돌아간다.
+- `mode: bare` 의 외압 곡선 — 전엔 `dr_endtim` 에서 끝나, 해석 시간을 늘리거나 더 긴 덱에 얹으면 외압이 사라졌다.
+- `assemble` 에 얹은 battery 의 압입자는 기존 덱의 `ENDTIM` 이 `termination_time` 보다 길어도 누른 자리에 남는다. 그때 내던 `[WARN]` 은 없앴다.
+- 압입자를 짓는 데크의 `ramp_time` 과 `bare` 의 `dr_endtim` 이 0 이하면 데크를 쓰지 않고 종료 코드 1 이다. 전엔 시간이 늘지 않는 곡선을 종료 코드 0 으로 냈다(온도로 부풀리는 데크만 거절했다).
+- 회귀 `test_battery_load_curves.py`.
+
 **압입자의 자리와 처음 틈(2026-12-24 · 사용자 결정).** 처음 틈은 셀의 바깥 면(파우치 두께까지)에서 압입자까지의 거리다. `plate_gap`(기본 0.1 mm)이 정하고,
 `indenter.offset` 을 적으면 그 값이 이긴다. 둘을 다른 값으로 적으면 `[WARN]` 이 어느 쪽을 썼는지 말한다. 전엔 `plate_gap` 을 읽기만 하고 늘 `offset`(기본 1.0)을 썼다.
 **두 키를 적지 않은 덱은 처음 틈이 줄어 같은 `displacement` 로 그만큼 더 누른다**(적층 `dent` 는 1.0 에서 0.1 로 — 0.9 mm). 적층 `dent` 를 전과 같게 두려면
@@ -6657,7 +6686,8 @@ TET4 는 `*ELEMENT_SOLID` 8절점 칸에 LS-DYNA 규정대로 **N1, N2, N3, N4, 
 - 권취 파우치의 모서리 반지름은 셀 두께의 절반을 넘지 않는다. `pouch.r_fillet` 이 더 크면(기본 2.0 mm 에서는 9 바퀴 이하의 얇은 셀) 절반으로 줄여 짓고 `[WARN]` 이 말한다. 전엔
   파우치의 윗면이 솟거나 아랫면에 겹쳤다. 그런 덱은 절점 번호도 전과 다르다. 전에 푼 `phase: 1` 의 dynain 을 새로 지은 `phase: 2` 에 물리지 말고 `phase: 1` 부터 다시 짓는다.
 - `phase: 1` 의 dynain 을 받는 `phase: 2` 에서도 처음 틈은 부풀지 않은 면에서 잰다. `phase: 1` 의 부풂이 틈(기본 0.1 mm)보다 크면 압입자와 겹친 채로 시작한다. 그때는 `plate_gap` 을 부푼
-  만큼 늘린다.
+  만큼 늘린다. 덱을 지을 때 그 dynain 이 덱의 폴더에 이미 있으면 압입자의 앞면을 넘어온 깊이와 적을 틈을 `[WARN]` 이 말한다(2026-12-26 — 덱과 종료 코드는 그대로 · 회귀
+  `test_battery_dynain_overlap.py`). `phase: 1` 을 풀기 전에 두 덱을 같이 지으면 재지 못한다 — 푼 뒤 같은 설정으로 한 번 더 지으면 말한다.
 - 권취의 `side` 는 기본값이면 빈 파우치 모서리만 누른다. 압입자에서 가장 가까운 감은 층까지 2.45 mm 인데 `displacement` 는 1.1 mm 다. 층까지 누르려면 `pouch.r_fillet` 을 줄이거나(0.5 면
   0.95 mm) `displacement` 를 늘린다. 적층은 기본값에서 0.75 mm 다.
 - `indenter.cy` 는 `dent` 와 권취의 못에만 쓴다. `side` 의 원통은 Y 전체에 걸치고, 적층의 못은 늘 가운데다.
@@ -6695,12 +6725,12 @@ KooRemapper battery <config.yaml>
 | `plate_gap` / `indenter.offset` | `dent` · `side` 의 처음 틈 [mm] — 셀 바깥 면에서 압입자까지. 기본은 `plate_gap` 0.1 이고 `indenter.offset` 을 적으면 그 값이 이긴다(2026-12-24 — 전엔 `plate_gap` 을 쓰지 않았고 틈은 1.0 이었다). 0 보다 작으면 겹친 채로 시작한다고 `[WARN]` |
 | `wound.flat` / `.flat_ratio` / `.n_winds` | (wound) 편평·비율·권취 수 |
 | `wound.layer_gap_frac` (또는 맨 위 `layer_gap_frac`) | (wound · 편평) 감은 층 사이 틈 = 단위셀 두께 × 이 값. 두 자리 다 받는다 — 둘 다 적으면 `wound:` 아래 값이 이기고, 값이 다르면 경고 한 줄(2026-12-03 · 사용자 결정 「모두 읽게 고친다」). 전엔 맨 위만 읽어 `wound:` 아래에 적은 권취 스웰 예제 아홉(`examples/battery/swell/wound/`)의 0.1 이 말없이 0 이었다 — 이제 그 예제 덱은 감은 층 사이가 벌어져 셀이 두꺼워진다(`wound_swell_small` tier -1 에서 2.543 → 2.683 mm) |
-| `materials.al_cc` / `.cu_cc` 의 `E` · `nu` · `rho` | 집전체 재질(`*MAT_JOHNSON_COOK`). E 나 nu 를 주면 G 를 E / 2(1 + nu) 로 셈한다. `merge_cc: true` 의 섞은 집전체(구리 0.4 · 알루미늄 0.6)도 준 값으로 섞는다(2026-12-23 고침 — 전엔 G 와 섞은 집전체가 프리셋 그대로여서 E 와 G 가 어긋난 카드였다). 주지 않으면 프리셋 그대로다. 회귀 `test_added_card_fields.py` |
-| `pouch_expand_ratio` | (stacked) 파우치의 처음 두 축 인장 변형률. `*INITIAL_STRESS_SHELL` 을 두께 점 다섯마다 T(-1 ~ 1) · SIGXX · SIGYY … 차례로 쓴다(Vol_I 28-95 · 2026-12-23 고침 — 전엔 T 칸을 빼고 적어 한 칸씩 밀린 한 방향 응력으로 읽혔다). 회귀 `test_added_card_fields.py` |
+| `materials.al_cc` / `.cu_cc` 의 `E` · `nu` · `rho` | 집전체 재질(`*MAT_JOHNSON_COOK`). E 나 nu 를 주면 G 를 E / 2(1 + nu) 로 셈한다. `merge_cc: true` 의 섞은 집전체도 준 값으로 섞는다(2026-12-23 고침 — 전엔 G 와 섞은 집전체가 프리셋 그대로여서 E 와 G 가 어긋난 카드였다). 섞는 몫은 두 포일의 두께 비다 — 구리는 `layer_thickness.cu_cc` / (`cu_cc` + `al_cc`)이고 기본 두께면 0.4 다(2026-12-26 고침 — 전엔 두께를 바꿔도 구리 0.4 · 알루미늄 0.6 이라 섞은 층의 무게와 강성이 두 포일의 합과 달랐다). 주지 않으면 프리셋 그대로다. 회귀 `test_added_card_fields.py` · `test_battery_given_values.py` |
+| `pouch_expand_ratio` | (stacked) 파우치의 처음 두 축 인장 변형률. 응력은 파우치 재질의 E(`materials.pouch.E` · 기본 69000) × 이 값이고, 셸마다 그 면 안의 두 축에 건다 — 윗면 · 아랫면은 XX = YY, 옆면은 그 면의 두 축, 둥근 모서리는 기운 면을 따른다(이 카드의 응력은 전역 좌표다 — Vol_I 28-98 · 2026-12-26 고침 — 전엔 E 를 어떻게 주어도 70000 을 곱했고, 옆면에도 XX = YY 로 적어 면 밖 응력이었다). `*INITIAL_STRESS_SHELL` 을 두께 점 다섯마다 T(-1 ~ 1) · SIGXX · SIGYY … 차례로 쓴다(Vol_I 28-95 · 2026-12-23 고침 — 전엔 T 칸을 빼고 적어 한 칸씩 밀린 한 방향 응력으로 읽혔다). 회귀 `test_added_card_fields.py` · `test_battery_given_values.py` |
 | `swelling.enabled` | 스웰링 카드를 쓸지 — 생략하면 `phase: 2` · `mode: swell` 덱에서 켠다(예전과 같다). **적으면 그 값이 이긴다**(2026-12-03 · 사용자 결정 「모두 읽게 고친다」): `false` 면 `mode: swell` · `phase: 2` 덱에 열팽창 카드(`*MAT_ADD_THERMAL_EXPANSION` · `*LOAD_THERMAL_*`)를 쓰지 않고, `phase: 2` 의 압입은 0 초부터 건다. `true` 는 스웰링 덱(`phase: 2` · `mode: swell` — batch 면 그 조합)에서만 쓰이고, 그런 덱이 하나도 없는 설정이면 경고 한 줄. 전엔 이 키를 읽지 않아(D12 경고 「모르는 키 enabled」 만) `false` 를 적어도 늘 켰다 |
 | `swelling.soc` / `.nmc_cte` / `.graphite_cte` | SOC · 양극 / 음극 팽창률. 온도로 부풀리는 덱(`mode: swell` · `use_dynain` 이 아닌 `phase: 2`)의 양극 · 음극 파트마다 `*MAT_ADD_THERMAL_EXPANSION` 의 계수를 팽창률 × SOC 로 적는다(적층 · 권취가 같다). 2026-12-24 전의 `phase: 2` 는 요소마다 `*INITIAL_STRAIN_*` 을 썼다 |
-| `dr_endtim` | `swell` · `bare` 데크의 끝 시간(`*CONTROL_TERMINATION` 의 `ENDTIM` · 기본 100.0). `bare` 의 외압과 `swell` 의 온도는 이 시간의 절반까지 오르고 그 뒤로 그대로다. `swell` 과, `use_dynain` 이 아닌 `phase: 2` 의 `bare` 에서는 0 보다 커야 한다 |
-| `termination_time` / `ramp_time` / `displacement` / `hold` | `dent` · `side` 데크의 끝 시간(기본 0.005) · 압입에 걸리는 시간(기본 0.005) · 압입량(기본 −1.1 mm) · 다 누른 뒤 붙들지(기본 `true`). `use_dynain` 이 아닌 `phase: 2` 는 `termination_time` 의 뒤 절반에 누른다(위 글) |
+| `dr_endtim` | `swell` · `bare` 데크의 끝 시간(`*CONTROL_TERMINATION` 의 `ENDTIM` · 기본 100.0). `bare` 의 외압과 `swell` 의 온도는 이 시간의 절반까지 오르고 그 뒤로 그대로다. 온도를 올리는 `swell` 과 `bare` 에서는 0 보다 커야 한다(종료 코드 1 · `bare` 는 2026-12-26 부터) |
+| `termination_time` / `ramp_time` / `displacement` / `hold` | `dent` · `side` 데크의 끝 시간(기본 0.005) · 압입에 걸리는 시간(기본 0.005) · 압입량(기본 −1.1 mm) · 다 누른 뒤 붙들지(기본 `true` — 해석을 늘려도 붙든다 · `false` 면 압입자가 처음 자리로 돌아간다). 압입자를 짓는 데크의 `ramp_time` 은 0 보다 커야 한다(종료 코드 1). `use_dynain` 이 아닌 `phase: 2` 는 `termination_time` 의 뒤 절반에 누른다(위 글) |
 | `dr_tolerance` / `dr_factor` / `dr_nrcyck` | `*CONTROL_DYNAMIC_RELAXATION` 의 `DRTOL` · `DRFCTR` · `NRCYCK` 칸에 적는다. 카드의 `IDRFLG` 가 0 이라 해석에는 쓰이지 않는다 |
 | `tabs.width` / `.height` / `.pos_x_center` / `.neg_x_center` | 탭 폭 · 높이 · X 중심 [mm] — 기본 중심 17.5 · 52.5 는 폭 70 셀 기준. (stacked) 탭이 셀(0~`cell_width`)과 겹치지 않으면 종료 코드 1(`no_pcm` 이면 탭을 짓지 않는다 · 2026-11-08 전엔 덱에 없는 절점을 가리키고 종료 코드 0). 셀 끝을 넘으면 셀 안 격자 열로 좁혀 짓고 `[WARN]` 이 지은 범위를 댄다(2026-11-22 — 전엔 말없이 좁혔다) |
 
@@ -6799,7 +6829,7 @@ KooRemapper battery <config.yaml>
 > 적습니다. 예전에는 실패한 조합을 버리고 종료 코드 0 이었습니다.
 >
 > **`dynain_file` 만은 경로로 풀지 않습니다.** `*INCLUDE_DYNAIN` 다음 줄에 **적힌 문자열 그대로** 찍히고
-> KooRemapper 는 그 파일을 열지 않습니다(솔버가 산출 덱 기준으로 읽습니다).
+> 솔버가 산출 덱 기준으로 읽습니다. KooRemapper 는 그 자리에 파일이 이미 있을 때만 열어 부푼 셀이 압입자와 겹치는지 봅니다(2026-12-26).
 > `use_dynain: true` + `dynain_file: ../state/my.dynain` 을 주면 덱에도 `../state/my.dynain` 이 그대로 들어갑니다.
 > **산출 덱 옆에서 솔버가 찾을 이름**으로 적으세요. (배치 체이닝에서 자동 계산되는 값도 같은 규칙 — 폴더 없는 덱 옆 이름입니다.
 > 2026-11-07 까지는 YAML 이 다른 폴더에 있으면 그 폴더가 붙어 `battery cfg/b.yaml` 의 phase 2 덱에 `cfg/bt_tier0_phase1.dynain`

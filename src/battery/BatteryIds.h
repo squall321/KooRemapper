@@ -115,6 +115,7 @@ constexpr int HGID_SHELL = 2;   // IHQ=4, QH=0.10 for shells
 constexpr int SID_NODE_FIX_BOT  = 1;     // bottom edge fixed nodes (SPC)
 constexpr int SID_NODE_INDENTER = 2;     // impactor all nodes (prescribed motion)
 constexpr int SID_NODE_GROUND   = 3;     // ground plate nodes (SPC)
+constexpr int SID_NODE_ALL      = 4;     // battery 의 모든 절점 (온도 하중)
 constexpr int SID_PART_CELL     = 102;   // all cell parts (contact MSID)
 constexpr int SID_SEG_POUCH_LOAD = 503;  // pouch outer segments for bare-mode LOAD_SEGMENT_SET
 constexpr int SID_SEG_AIRBAG    = 504;   // airbag segments (matches Python SID_AIRBAG_ELEC)

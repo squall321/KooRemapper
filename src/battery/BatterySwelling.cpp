@@ -8,6 +8,7 @@
 #include <vector>
 #include <algorithm>
 #include <cstdio>
+#include <numeric>
 
 // Knowledge graph (lat.md):
 //   @lat: [[modules/battery]]
@@ -37,7 +38,8 @@ int countSwellElements(const std::string& deckText, const std::vector<int>& pids
 void writeSwellingThermal(std::ostream& out,
                           const BatteryConfig& cfg,
                           const std::vector<int>& catPids,
-                          const std::vector<int>& anoPids) {
+                          const std::vector<int>& anoPids,
+                          int nNodes) {
     double catCte = cfg.matCat.cte;
     double anoCte = cfg.matAno.cte;
     if (cfg.swelling.nmcCte > 0.0)     catCte = cfg.swelling.nmcCte;
@@ -77,19 +79,26 @@ void writeSwellingThermal(std::ostream& out,
 
     // ★온도는 해석 시간의 앞 절반에 0 → 1 로 오르고 그 뒤로 1 이다(2026-12-24 · 사용자 결정 — mode: bare 의 외압과 같은 시간). 기준 온도는
     //   TB + TS · f(0) 이고 열 변형률은 온도가 바뀐 만큼만 생긴다(Vol_I 33-169 · Vol_II 2-140) — 예전엔 처음부터 1 인 곡선이라 바뀌는 온도가
-    //   없었다. 하중 곡선은 범위 밖에서 0 이고(Vol_I 17-100) 다시 나누지 않아(*CONTROL_SOLUTION 의 LCINT) 끝점을 멀리 둔다.
+    //   없었다. 끝점은 멀리 둔다(farEnd).
     //   앞 판이 이미 부풀린 사슬(swellHeld)은 1 로 붙든다 — 다시 올리면 두 번 부푼다
     std::vector<std::pair<double,double>> pts;
     if (!cfg.swellHeld) pts = {{0.0, 0.0}, {tEnd * 0.5, 1.0}};
     else                pts = {{0.0, 1.0}};
-    pts.push_back({std::max(1.0e20, 10.0 * tEnd), 1.0});
+    pts.push_back({farEnd(tEnd), 1.0});
     writeDefineCurve(out, LCID_SWELL_RAMP, cfg.swellHeld ? "Swell_Temp_Const" : "Swell_Temp_Ramp", pts);
+
+    // ★온도는 battery 의 절점 세트에만 건다(2026-12-26) — 이 온도는 충전량(0 ~ 1)이지 진짜 온도가 아니다. NSID 0 은 덱의 모든 절점이라(Vol_I 33-168) 다른
+    //   덱에 얹으면 그 덱의 절점에도 걸리고, 부푸는 battery 가 둘이거나 덱에 온도 하중이 있으면 겹쳤다. 목록으로 적는다 — 뒤 op 이 지은 새 절점이 목록
+    //   세트에 저절로 든다(새 절점의 부모 규칙)
+    std::vector<int> nids(static_cast<size_t>(nNodes));
+    std::iota(nids.begin(), nids.end(), 1);
+    writeSetNodeList(out, SID_NODE_ALL, "Battery_All_Nodes", nids);
 
     // *LOAD_THERMAL_VARIABLE: T = TB + TS × f(t) = f(t)
     // LCID must reference a real curve (LCID=0 means no curve → f(t)=0)
     out << "*LOAD_THERMAL_VARIABLE\n"
         << "$#    nsid    nsidex     boxid\n";
-    std::snprintf(buf, sizeof(buf), "%10d%10d%10d\n", 0, 0, 0);
+    std::snprintf(buf, sizeof(buf), "%10d%10d%10d\n", SID_NODE_ALL, 0, 0);
     out << buf;
     out << "$#      ts        tb      lcid       tse       tbe     lcide     lcidr   lcidedr\n";
     std::snprintf(buf, sizeof(buf),

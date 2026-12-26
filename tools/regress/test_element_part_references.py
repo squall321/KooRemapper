@@ -82,6 +82,7 @@ DEFECT_DECKS = [
     "examples/offset/solid_tied_result.k",
     "examples/squeeze_interference/assembled_result.k",
     "examples/squeeze_interference/interference_model.k",
+    "examples/squeeze_interference/interference_squeezed.k",   # 위 덱의 산출 — 2026-12-26 에 다시 만들어 *PART 카드가 남는다(전 파일엔 없었다)
     "materials/test_matdb_pidmid.k",
     "materials/test_matdb_pidmid_result.k",
     "test_data/missing_mat_test_bent.k",

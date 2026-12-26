@@ -20,6 +20,12 @@
   E ~ H load — 표 · 함수 · 2차원 표(제목 · 인클루드 · 폭이 다른 LONG 칸) 위로
   I matswap(단독 · assemble) — 번들 곡선이 표 번호 위로 · J cnrb2spring — 고정 번호대가 표와 겹치면 rc 1
 
+글자로 보이지 않는 번호도 센다(2026-12-26). 아래 여섯 자리가 모두 그 번호를 다시 냈다(rc 0 · 말 없음).
+  K ★매개변수(`&이름`)로 적은 번호 — `*PARAMETER` 의 정수 값을 센다(뒤에 정의해도 · 인클루드에 있어도 · 콤마 꼴도). 값을 모르는 이름(정의가 없다 · 식으로 적었다)이면
+    [WARN] 한 줄에 그 이름과 새 번호를 적는다
+  L ★`*DEFINE_TABLE_MATRIX` 의 곡선 — 표 번호 다음부터 NCOL - 1 개(NROW 가 음수면 |NROW| - 1 개)를 쓴다(Vol_I 17-444 비고 1 — 표 1000 이 4 × 5 면 곡선 1001 ~ 1004)
+  M K · L 이 load · matswap(단독 · assemble) · squeeze · assemble 의 battery · cnrb2spring 에서 모두 같다
+
 usage: test_curve_title_ids.py <KooRemapper 바이너리>
 """
 import os
@@ -72,6 +78,103 @@ YAML = ("base_model: deck.k\noutput: out\noperations:\n"
         "  - type: load\n    loads:\n      - part: 2\n        mode: pressure\n        value: 1.0\n"
         "        direction: [0, 0, 1]\n        select: direction\n        angle: 45.0\n"
         "        curve:\n          - [0.0, 0.0]\n          - [0.001, 1.0]\n")
+
+
+def hidden(binary, base, k):
+    """K · L · M — 매개변수로 적은 번호와 표 행렬의 곡선 번호."""
+    amp = lambda name: ["*DEFINE_CURVE", "%10s" % name, "%20.6f%20.6f" % (0.0, 0.0), "%20.6f%20.6f" % (1.0, 1.0)]
+    par = lambda name, v: ["*PARAMETER", "I %-8s%10s" % (name, v)]
+    mat = lambda tid, rows, cols: ["*DEFINE_TABLE_MATRIX", "%10sm.csv" % tid, "%10d%10d" % (rows, cols)]
+    # 이름 → (덱에 넣을 줄, 곁 파일, 새 번호의 바닥(이보다 커야 한다), 모른다고 말할 이름)
+    cases = {
+        "K 매개변수 번호": (par("lcA", 7) + amp("&lcA"), {}, 7, None),
+        "K 뒤에 정의한 매개변수 · 표": (["*DEFINE_TABLE", "%10s" % "&tb", "%20.6f" % 0.0] + curve(3) + par("tb", 41), {}, 41, None),
+        "K 콤마 꼴 · 대소문자": (["*PARAMETER", "I LcB, 12"] + amp("&lcb"), {}, 12, None),
+        "K 인클루드의 매개변수": (["*INCLUDE", "p.k"] + amp("&lcC"), {"p.k": ["*KEYWORD"] + par("lcC", 21) + ["*END"]}, 21, None),
+        "K 인클루드의 곡선": (par("lcD", 22) + ["*INCLUDE", "p.k"], {"p.k": ["*KEYWORD"] + amp("&lcD") + ["*END"]}, 22, None),
+        "K 정의가 없는 매개변수": (curve(4) + amp("&none"), {}, 4, "&none"),
+        "K 식으로 적은 매개변수": (curve(4) + ["*PARAMETER_EXPRESSION", "I lcE      4+5"] + amp("&lcE"), {}, 4, "&lcE"),
+        "L 표 행렬 4 × 5": (mat(1000, 4, 5), {}, 1004, None),
+        "L 표 행렬 4 × 5 · 콤마": (["*DEFINE_TABLE_MATRIX", "1000,m.csv", "4,5"], {}, 1004, None),
+        "L 표 행렬 -4 × 5(행마다 곡선)": (mat(1000, -4, 5), {}, 1003, None),
+        "L 제목 · 숫자로 시작하는 파일 이름": (["*DEFINE_TABLE_MATRIX_TITLE", "77 rates", "%10d%s" % (1000, "9000.csv"), "%10d%10d" % (4, 5)], {}, 1004, None),
+        "L LONG 칸": (["*DEFINE_TABLE_MATRIX +", "%20dm.csv" % 1000, "%20d%20d" % (4, 5)], {}, 1004, None),
+        "L 매개변수로 적은 표 번호": (par("tm", 500) + mat("&tm", 4, 5), {}, 504, None),
+        "L 크기를 못 읽는 표 행렬": (mat(1000, 0, 0), {}, 1000, "*DEFINE_TABLE_MATRIX 1000"),
+    }
+    d = tempfile.mkdtemp(prefix="cti_")
+    try:
+        def put(name, lines):
+            open(os.path.join(d, name), "w", encoding="utf-8").write("\n".join(lines) + "\n")
+
+        def run(out, *a):
+            if os.path.exists(os.path.join(d, out)):
+                os.remove(os.path.join(d, out))
+            r = subprocess.run([binary, *a], cwd=d, capture_output=True, text=True, timeout=300, encoding="utf-8", errors="replace")
+            text = r.stdout + r.stderr
+            new = fresh(os.path.join(d, out)) if r.returncode == 0 and os.path.exists(os.path.join(d, out)) else None
+            return r.returncode, new, [l for l in text.splitlines() if "[WARN]" in l and "곡선 · 표 · 함수 번호" in l], text
+
+        def fresh(path):
+            """산출의 숫자 곡선 번호 — 덱이 숫자로 적은 것은 뺀다"""
+            L, out = open(path, encoding="utf-8", errors="replace").read().splitlines(), []
+            for i, l in enumerate(L):
+                if l.upper().startswith("*DEFINE_CURVE"):
+                    rows = [x for x in L[i + 1:i + 9] if x.strip() and x[0] != "$"]
+                    head = rows[1 if "_TITLE" in l.upper() else 0].split(",")[0].split()[0]
+                    if head.isdigit():
+                        out.append(int(head))
+            return [x for x in out if x not in known]
+        shutil.copy(os.path.join(REPO, "materials", "rubber.k"), os.path.join(d, "rubber.k"))
+        load = YAML[YAML.index("    loads:"):]
+        put("la.yaml", YAML.replace("output: out", "output: o.k").splitlines())
+        put("l.yaml", ["model: deck.k", "output: o.k"] + [x[4:] for x in load.splitlines()])
+        put("m.yaml", ["model: deck.k", "output: o.k", "swaps:", "  - bundle: rubber.k", "    pid: 1"])
+        put("ma.yaml", ["base_model: deck.k", "output: o.k", "operations:", "  - type: matswap", "    pid: 1", "    bundle: rubber.k"])
+        for name, (extra, files, floor, doubt) in cases.items():
+            for n, body in files.items():
+                put(n, body)
+            put("deck.k", base[:k + 1] + extra + base[k + 1:])
+            known = set(int(x) for x in ("3", "4"))
+            for how, a in (("load", ("load", "l.yaml")), ("assemble 의 load", ("assemble", "la.yaml")), ("matswap", ("matswap", "m.yaml")), ("assemble 의 matswap", ("assemble", "ma.yaml"))):
+                rc, new, warn, text = run("o.k", *a)
+                check("★%s — %s: 새 번호는 %d 위로%s" % (name, how, floor, " · 모르는 이름을 말한다" if doubt else ""),
+                      rc == 0 and new and min(new) == floor + 1 and (len(warn) == 1 and doubt in warn[0] and str(floor + 1) in warn[0] if doubt else not warn), (rc, new, warn, text[-300:]))
+        # squeeze · battery · cnrb2spring — 같은 셈을 쓴다
+        put("deck.k", base[:k + 1] + par("lcA", 7) + amp("&lcA") + mat(1000, 4, 5) + base[k + 1:])
+        known = set()
+        put("sq.yaml", ["parts:", "  - pid: 1", "    swelling: 0.05", "swelling_time: 0.001"])
+        rc, new, warn, text = run("o.k", "squeeze", "deck.k", "sq.yaml", "o")
+        check("★M squeeze — 새 곡선은 1005(표 행렬의 곡선 위)", rc == 0 and new == [1005] and not warn, (rc, new, warn, text[-400:]))
+        # battery 의 곡선은 9001 부터의 고정 번호다 — 그 번호를 매개변수 · 표 행렬로 쓰는 덱에 얹는다
+        bat = open(os.path.join(REPO, "examples", "battery", "swell", "stacked", "stacked_swell.yaml"), encoding="utf-8").read()
+        put("bat.yaml", re.sub(r"^output:.*$", "output: bt", bat, count=1, flags=re.M).splitlines())
+        put("ba.yaml", ["base_model: deck.k", "output: o.k", "operations:", "  - type: battery", "    config: bat.yaml", "    use_include: false"])
+        put("deck.k", base)
+        rc, plain, warn, text = run("o.k", "assemble", "ba.yaml")
+        check("M assemble 의 battery — 겹치는 번호가 없으면 제 번호 그대로", rc == 0 and plain and min(plain) > 1000 and not warn, (rc, plain, warn, text[-400:]))
+        first = min(plain or [9001])
+        for name, extra, used in (("매개변수 번호", par("lcA", first) + amp("&lcA"), {first}), ("표 행렬의 곡선", mat(first - 2, 4, 5), set(range(first - 2, first + 3)))):
+            put("deck.k", base[:k + 1] + extra + base[k + 1:])
+            rc, new, warn, text = run("o.k", "assemble", "ba.yaml")
+            check("★M assemble 의 battery — %s %d 와 겹치지 않는다" % (name, first), rc == 0 and new and len(new) == len(plain) and not set(new) & used and not warn, (rc, new, warn, text[-400:]))
+        bolt = open(os.path.join(REPO, "examples", "cnrb2spring", "two_plate_bolt.k"), encoding="utf-8").read().splitlines()
+        b = next(i for i, l in enumerate(bolt) if l.upper().startswith("*KEYWORD"))
+        cfg = ["model: deck.k", "output: o.k", "axis: z", "gap: 0.1", "k_engage: 1.0e5", "k_axial: 1.0e7", "k_rot: 1.0e7", "curve_range: 1.0", "target_pids: [1201]", "node_id_start: 90000001", "elem_id_start: 9900001", "card_id_start: 990001"]
+        put("s.yaml", cfg)
+        put("deck.k", bolt)
+        rc, ids, warn, text = run("o.k", "cnrb2spring", "s.yaml")
+        check("M cnrb2spring — 겹치지 않으면 그대로 쓴다", rc == 0 and ids, (rc, text[-300:]))
+        first = min(ids or [990001])
+        for name, extra in (("매개변수 번호", par("lcA", first) + amp("&lcA")), ("표 행렬의 곡선", mat(first - 2, 4, 5))):
+            put("deck.k", bolt[:b + 1] + extra + bolt[b + 1:])
+            rc, new, warn, text = run("o.k", "cnrb2spring", "s.yaml")
+            check("★M cnrb2spring — %s %d 와 겹치면 rc 1 · 산출 없음" % (name, first), rc == 1 and not os.path.exists(os.path.join(d, "o.k")) and str(first) in text, (rc, new, text[-300:]))
+        put("deck.k", bolt[:b + 1] + amp("&none") + bolt[b + 1:])
+        rc, new, warn, text = run("o.k", "cnrb2spring", "s.yaml")
+        check("★M cnrb2spring — 값을 모르는 이름이면 [WARN]", rc == 0 and len(warn) == 1 and "&none" in warn[0], (rc, warn, text[-300:]))
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
 
 
 def others(binary, base, k):
@@ -164,6 +267,7 @@ def main():
         finally:
             shutil.rmtree(d, ignore_errors=True)
     others(binary, base, k)
+    hidden(binary, base, k)
 
     print()
     if FAILS:

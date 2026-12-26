@@ -72,7 +72,7 @@ $#     pid     secid       mid
          5         4         2
 *CONTROL_DYNAMIC_RELAXATION
 $#  nrcyck    drtol   drfctr   drterm   tssfdr   irelal    edttl    idrflg
-       250 0.001000       0.0       0.0       0.0         0       0.0         0
+       250 0.001000       0.0       0.0       0.0         0       0.0         1
 *CONTROL_TERMINATION
 $#  endtim    endcyc     dtmin    endeng    endmas     nosol
        0.0         0       0.0       0.0   1.0E+20         0

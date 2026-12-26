@@ -14,8 +14,8 @@
   P-5 ★termination_time 0 · 음수는 rc 1 · 덱 없음 · 까닭 — 온도로 부풀리지 않는 덱은 전처럼 받는다
   P-6 ★batch phases [1, 2] · 사슬 아님 — 뒤 판이 스스로 부풀고 누른다 · 지은 덱은 info --strict rc 0
   P-7 ★assemble — 번호가 겹쳐도 얹힌다(예전엔 두께 셸 변형률 카드를 몰라 rc 1) · 기존 덱의 ENDTIM 이 짧으면 부풂이나 압입이 어디서 멈추는지 [WARN]
-  P-8 ★assemble — ENDTIM 이 압입 곡선보다 길면 · 기존 덱이 열 해석을 켰으면 [WARN] · 종류가 다른 온도 하중은 함께 쓸 수 없다고 말한다
-  P-9 ★유지 점은 덱에 적힌 ENDTIM 까지 간다(ENDTIM 칸은 다섯 자리라 적은 시간보다 클 수 있다) · ramp_time 이 0 이하거나 너무 짧으면 rc 1
+  P-8 ★assemble — 기존 덱이 열 해석을 켰으면 [WARN] · 종류가 다른 온도 하중은 함께 쓸 수 없다고 말한다 · ENDTIM 이 더 길면 말이 없다(압입자가 누른 자리에 남는다)
+  P-9 ★유지 점은 덱에 적힌 ENDTIM 을 넘는다(ENDTIM 칸은 다섯 자리라 적은 시간보다 클 수 있다) · ramp_time 이 0 이하거나 너무 짧으면 rc 1
 
 usage: test_battery_phase2_swell.py <KooRemapper 바이너리>
 """
@@ -53,17 +53,18 @@ def press(text):
 
 
 def applied(text, mode):
-    """온도 하중은 모든 절점 · 1 배, 압입은 압입자 절점 세트를 누르는 방향으로 처음부터(BIRTH 0) 변위로(VAD 2), 전극 재질은 *MAT_ELASTIC"""
+    """온도 하중은 battery 의 모든 절점(세트 · 2026-12-26) · 1 배, 압입은 압입자 절점 세트를 누르는 방향으로 처음부터(BIRTH 0) 변위로(VAD 2), 전극 재질은 *MAT_ELASTIC"""
     C = cards(text)
     load = [d for k, d in C if k == "*LOAD_THERMAL_VARIABLE"]
     mot = [[f for f in (d[0][i:i + 10] for i in range(0, 80, 10))] for k, d in C if k == "*BOUNDARY_PRESCRIBED_MOTION_SET"]
     sets = {int(d[1][:10]): d for k, d in C if k == "*SET_NODE_LIST_TITLE"}
+    warm = {int(l[i:i + 10]) for l in sets.get(int(load[0][0][:10]) if len(load) == 1 else 0, ["", ""])[2:] for i in range(0, len(l.rstrip()), 10)}
     part = {d[0].strip(): (int(d[1][:10]), int(d[1][20:30])) for k, d in C if k == "*PART"}
     held = {int(x) for l in sets.get(int(mot[0][0]), ["", ""])[2:] for x in (l[i:i + 10] for i in range(0, len(l.rstrip()), 10)) if x.strip() and int(x)} if mot else set()
     body = {int(x) for k, d in C if k == "*ELEMENT_SOLID" for l in d if int(l[8:16]) == part["Impactor"][0] for x in (l[i:i + 8] for i in range(16, 80, 8)) if x.strip()}
     mats = {int(d[k.endswith("_TITLE")][:10]): k for k, d in C if k.startswith("*MAT_") and not k.startswith("*MAT_ADD")}
     elec = {mats.get(m) for n, (_, m) in part.items() if "Cathode" in n or "Anode" in n}
-    return (len(load) == 1 and [int(load[0][0][i:i + 10]) for i in (0, 10, 20)] == [0, 0, 0] and [float(load[0][1][i:i + 10]) for i in (0, 10)] == [1, 0]
+    return (len(load) == 1 and [int(load[0][0][i:i + 10]) for i in (10, 20)] == [0, 0] and warm == {int(l[:8]) for k, d in C if k == "*NODE" for l in d} and [float(load[0][1][i:i + 10]) for i in (0, 10)] == [1, 0]
             and len(mot) == 1 and int(mot[0][1]) == {"dent": 3, "side": 1}[mode] and int(mot[0][2]) == 2 and float(mot[0][4]) == 1 and float(mot[0][7]) == 0
             and body and held == body and elec and all((k or "").startswith("*MAT_ELASTIC") for k in elec)), (load, mot, len(held), len(body), elec)
 
@@ -151,7 +152,7 @@ def main():
             rc, t, out = one(kind, "phase: 2\nmode: bare\ndr_endtim: 0.0075\n")
             C = cards(t)
             pr = [[(float(p[:20]), float(p[20:40])) for p in d_[2:]] for k, d_ in C if k == "*DEFINE_CURVE_TITLE" and d_[0].startswith("External_Pressure")]
-            check("P-3 ★%s · bare — 온도와 외압이 함께 앞 절반에 오른다" % kind, rc == 0 and ramped(thermal(t), .0075) and pr == [[(0, 0), (.00375, 1), (.0075, 1)]] and solution(t) == ([0], 0) and not warned(out), (rc, thermal(t), pr, solution(t)))
+            check("P-3 ★%s · bare — 온도와 외압이 함께 앞 절반에 오른다" % kind, rc == 0 and ramped(thermal(t), .0075) and len(pr) == 1 and pr[0][:2] == [(0, 0), (.00375, 1)] and value(pr[0], .0075) == value(pr[0], .075) == 1 and solution(t) == ([0], 0) and not warned(out), (rc, thermal(t), pr, solution(t)))
             two = [one(kind, "phase: %d\nmode: swell\ndr_endtim: 0.0075\n" % q) for q in (1, 2)]
             check("P-3 ★%s · swell — phase 1 과 같은 온도 하중 · 팽창 카드" % kind, all(r[0] == 0 for r in two) and ramped(thermal(two[1][1]), .0075) and thermal(two[0][1]) == thermal(two[1][1])
                   and expansion(two[0][1])[0] == expansion(two[1][1])[0], [r[0] for r in two])
@@ -164,7 +165,7 @@ def main():
             for name, keys, sol in (("phase 1", "phase: 1\n", ([0], 0)), ("phase 2 · use_dynain", "phase: 2\nuse_dynain: true\ndynain_file: p.dynain\n", ([0], 0)),
                                     ("phase 2 · swelling.enabled: false", "phase: 2\nswelling:\n  enabled: false\n", ([0], 0))):
                 rc, t, out = one(kind, keys)
-                check("P-4 %s · %s — 0 초부터 0.005 초에 걸쳐 누른다 · 온도 하중 없음" % (kind, name), rc == 0 and thermal(t) is None and press(t) == [(0, 0), (.005, -1.1)] and solution(t) == sol and not warned(out)
+                check("P-4 %s · %s — 0 초부터 0.005 초에 걸쳐 누른다 · 온도 하중 없음" % (kind, name), rc == 0 and thermal(t) is None and presses(press(t), 0, .005, -1.1, .05) and solution(t) == sol and not warned(out)
                       and "*MAT_ADD_THERMAL_EXPANSION" not in t and "*INITIAL_STRAIN_" not in t, (rc, press(t), solution(t), warned(out)))
 
         print("[P-5 termination_time]")
@@ -207,7 +208,7 @@ def main():
         P2, OFF, P1 = "phase: 2\ntermination_time: 0.01\n", "phase: 2\ntermination_time: 0.01\nswelling:\n  enabled: false\n", "phase: 1\n"
         END = "*CONTROL_TERMINATION\n%10s\n"
         for name, host, batts, want in (
-                ("ENDTIM 0.02 · phase 2", END % .02, [P2], [("압입자", "0.02", "0.01")]), ("ENDTIM 0.02 · phase 1", END % .02, [P1], [("압입자", "0.02", "0.005")]),
+                ("ENDTIM 0.02 · phase 2", END % .02, [P2], []), ("ENDTIM 0.02 · phase 1", END % .02, [P1], []),   # 압입 곡선이 끝값을 붙든다(2026-12-26)
                 ("ENDTIM 0.01 · phase 2", END % .01, [P2], []), ("ENDTIM 0.02 · phase 2 · hold: false", END % .02, [P2 + "hold: false\n"], []),
                 ("ENDTIM 0.02 · phase 2 · no_impactor", END % .02, [P2 + "no_impactor: true\n"], []),
                 ("SOLN 2 인 기존 덱", TH % 2, [P2], [("*CONTROL_SOLUTION", "열 해석", "33-151")]), ("SOLN 0 인 기존 덱", TH % 0, [P2], []), ("SOLN 2 인 기존 덱 · phase 1", TH % 2, [P1], []),

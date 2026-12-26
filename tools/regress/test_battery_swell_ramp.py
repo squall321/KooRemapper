@@ -10,9 +10,9 @@
   R-2 ★사슬(use_dynain · phases [1, 2]) — [swell, dent] 의 dent 판엔 온도 하중이 없다 · [swell, swell] · 맨 위 mode: swell 의 뒤 판은 1 로 붙든다(다시 올리면
       두 번 부푼다) · [dent, swell] 의 뒤 판은 올린다 · 판마다 tier · 종류가 바뀌면 처음부터 다시 센다
   R-3 swelling.enabled: false 면 온도 하중이 없다 · 앞 판을 끄면 붙들 것도 없다(두 판 다 없음)
-  R-4 ★dr_endtim 0 · 음수는 rc 1 · 덱 없음 · 까닭을 말한다 — bare 는 이 검사를 받지 않는다(전과 같다)
-  R-5 assemble 의 battery — 번호가 옮겨져도 하중 카드가 그 곡선을 가리키고 모양이 같다 · ★기존 덱의 ENDTIM 이 온도를 다 올리는 시간보다 짧거나 덱에 온도
-      하중이 이미 있으면 [WARN](battery 둘 · 기존 덱의 *LOAD_THERMAL_*) — 덱은 말만 다르고 같다
+  R-4 ★dr_endtim 0 · 음수는 rc 1 · 덱 없음 · 까닭을 말한다 — bare 도 같다(2026-12-26 부터 · test_battery_load_curves.py)
+  R-5 assemble 의 battery — 번호가 옮겨져도 하중 카드가 그 곡선을 가리키고 모양이 같다 · ★기존 덱의 ENDTIM 이 온도를 다 올리는 시간보다 짧거나 기존 덱의 온도
+      하중이 모든 절점에 걸리면 [WARN] — 덱은 말만 다르고 같다 · battery 둘은 저마다 제 절점에 걸려 말이 없다(2026-12-26 · test_battery_swell_nodes.py)
   R-6 ★온도 하중이 있는 덱은 열 해석을 켜지 않는다 — *LOAD_THERMAL_* 은 열 · 연성 해석에서 무시된다(Vol_I 33-151). 예전엔 phase 2 의 온도 판이
       SOLN 2 와 열 솔버 카드를 함께 적었다 · 사슬이 아닌 phase 2 도 온도로 부푼다(test_battery_phase2_swell.py)
   R-7 dr_endtim 이 아주 커도 곡선의 시간이 늘어난다
@@ -134,10 +134,10 @@ def main():
         check("R-3 사슬에서 swelling.enabled: false — 두 판 다 없다", rc == 0 and [thermal(v) for v in k.values()] == [None, None], (rc, out[-200:]))
 
         print("[R-4 dr_endtim]")
-        for v in ("0", "-1"):
-            rc, k, out = one("stacked", "mode: swell\n", v)
-            check("R-4 ★dr_endtim %s — rc 1 · 덱 없음 · 까닭" % v, rc == 1 and not k and "dr_endtim" in out and "[ERROR]" in out, (rc, list(k), out[-300:]))
-        check("R-4 bare 는 이 검사를 받지 않는다", one("stacked", "mode: bare\n", "0")[0] == 0)
+        for mode in ("swell", "bare"):
+            for v in ("0", "-1"):
+                rc, k, out = one("stacked", "mode: %s\n" % mode, v)
+                check("R-4 ★%s · dr_endtim %s — rc 1 · 덱 없음 · 까닭" % (mode, v), rc == 1 and not k and "dr_endtim" in out and "[ERROR]" in out, (rc, list(k), out[-300:]))
 
         print("[R-5 assemble]")
         host = "*KEYWORD\n*NODE\n" + "".join("%8d%16.6f%16.6f%16.6f\n" % (i + 1, 500 + x, y, z) for i, (x, y, z) in enumerate(((0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0), (0, 0, 1), (1, 0, 1), (1, 1, 1), (0, 1, 1)))) + \
@@ -164,7 +164,7 @@ def main():
         r = asm(card="*INCLUDE\nl.k\n", more=[("l.k", "*KEYWORD\n*CONTROL_TERMINATION\n%10s\n%s*END\n" % (T / 4, TV))])
         check("R-5 ★그 둘이 인클루드 파일에 있어도 말한다", r[:2] == (0, 1) and [w in l for w, l in zip(("0.5 배", "*LOAD_THERMAL_VARIABLE"), r[2])] == [True, True], r)
         r = asm(twice=True)
-        check("R-5 ★부푸는 battery 둘 — 뒤 것에서 한 번 말한다", r[:2] == (0, 2) and len(r[2]) == 1 and "앞 battery" in r[2][0], r)
+        check("R-5 ★부푸는 battery 둘 — 저마다 제 절점에 걸려 말이 없다", r == (0, 2, []), r)
         r = asm(end=T / 4, card=TV, keys="mode: bare\n")
         check("R-5 온도로 부풀리지 않는 battery 는 말이 없다", r == (0, 1, []), r)
 

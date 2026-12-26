@@ -65,4 +65,12 @@ inline std::string ctSelectKeysUnusedWarning(size_t index, const std::string& ac
            (action == "create" ? ". 파트를 고르려면 slave · master 에 pid 나 pids 를 적는다(단일 면 접촉에 slave 가 없으면 모든 파트다)" : "");
 }
 
+// detect 가 파트를 고르지 않았을 때의 까닭 — scope · include · exclude 도, slave · master 두 쪽의 파트도 없다(단독 contact·assemble 공용 · 2026-12-26).
+// 예전엔 단독이 빈 두 면을 견주고 [WARN] 한 줄만 냈고(rc 0) assemble 은 [ERROR] 줄이 비었다. slave · master 는 그 쪽 파트를 적었는지
+inline std::string ctDetectNoPartsWhy(size_t index, bool slave, bool master) {
+    return "[contact] [" + std::to_string(index) + "] detect: 찾을 파트가 없다" +
+           (slave == master ? "" : slave ? "(master 의 파트를 적지 않았다)" : "(slave 의 파트를 적지 않았다)") +
+           " — scope: all 이나 include · exclude 로 고르거나, slave 와 master 의 pid(· pids)를 둘 다 적는다. 출력 파일을 쓰지 않았습니다";
+}
+
 }  // namespace KooRemapper

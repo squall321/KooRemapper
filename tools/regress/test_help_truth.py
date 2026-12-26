@@ -737,6 +737,41 @@ def main():
     check("battery: 도움말이 「준정적 과도해석」 이라고 적고 「스웰링 DR」 이라고 하지 않는다",
           "준정적 과도해석" in help_text(binary, "battery") and "스웰링 DR" not in help_text(binary, "battery"))
 
+    print("[squeeze 의 BOM · matdb 의 database 폴더 · wrap 의 E · nu — 글과 실제 동작이 같은가(2026-12-26)]")
+    def body(path):   # 산출의 글 — 쓴 시각 줄은 뺀다
+        return [l for l in open(path, encoding="utf-8", errors="replace").read().split("\n") if not l.startswith("$ Date")] if os.path.exists(path) else None
+    sq = "parts:\n  - pid: 1\n    eps_x: -0.01\nmaterial:\n  E: 210000.0\n  nu: 0.3\n"
+    got = {}
+    for tag, head in (("plain", b""), ("bom", b"\xef\xbb\xbf")):
+        open(os.path.join(tmp, "sq_b.yaml"), "wb").write(head + sq.encode())   # 산출의 머리에 설정 이름이 적힌다
+        rc, out = run(binary, tmp, "squeeze", "box.k", "sq_b.yaml", "sq_out")
+        got[tag] = (rc, body(os.path.join(tmp, "sq_out.k")), body(os.path.join(tmp, "sq_out.dynain")))
+    check("squeeze: 설정에 BOM 이 붙어도 rc 0 · 산출이 같다", got["bom"][0] == 0 and None not in got["bom"] and got["bom"] == got["plain"], (got["bom"][0], got["plain"][0]))
+    check("squeeze: 도움말이 BOM 을 막는다고 하지 않는다", "BOM 없이 저장할 것" not in help_text(binary, "squeeze"))
+    for d in ("cfg/sub", "elsewhere"):
+        os.makedirs(os.path.join(tmp, d))
+    shutil.copy(os.path.join(REPO, "materials", "material_db.json"), os.path.join(tmp, "cfg", "sub", "db.json"))
+    shutil.copy(os.path.join(tmp, "box.k"), os.path.join(tmp, "cfg", "box.k"))
+    open(os.path.join(tmp, "cfg", "m.yaml"), "w").write("model: box.k\noutput: m_out.k\nmat_type: MAT_ELASTIC\nmaterials:\n  - mid: 1\n    match: SUS304\ndatabase: sub/db.json\n")
+    rc, out = run(binary, os.path.join(tmp, "elsewhere"), "matdb", "../cfg/m.yaml")
+    check("matdb: 폴더가 붙은 database 는 YAML 폴더에서 찾는다", rc == 0 and os.path.exists(os.path.join(tmp, "cfg", "m_out.k")), out[-200:])
+    line = [l for l in help_text(binary, "matdb").splitlines() if "database 를 적으면" in l]
+    check("matdb: 도움말의 그 줄이 YAML 폴더 기준이라고 적는다", len(line) == 1 and "YAML 폴더 기준" in line[0] and "작업 폴더 기준" not in line[0], line)
+    shutil.copy(os.path.join(REPO, "examples", "wrap", "cylinder_2layer.k"), os.path.join(tmp, "cyl.k"))
+    got = {}
+    for tag, mat in (("none", ""), ("top", "E: 210000.0\nnu: 0.3\n"), ("block", "material:\n  E: 1000.0\n  nu: 0.1\n")):
+        open(os.path.join(tmp, "wr_%s.yaml" % tag), "w").write("model: cyl.k\noutput: wr_out\ntarget_pid: [1, 2]\naxis: z\ntension: 100.0\n" + mat)
+        rc, out = run(binary, tmp, "wrap", "wr_%s.yaml" % tag)
+        got[tag] = (rc, body(os.path.join(tmp, "wr_out.k")), body(os.path.join(tmp, "wr_out.dynain")))
+    check("wrap: E · nu 를 빼거나 어디에 적어도 산출이 같다", got["none"][0] == 0 and got["none"][2] and got["none"] == got["top"] == got["block"], {k: v[0] for k, v in got.items()})
+    import json
+    cat = json.load(open(os.path.join(REPO, "platform", "core", "kooremapper_core", "catalog_data.json"), encoding="utf-8"))
+    def ops(o):   # 카탈로그 안의 op 정의
+        kids = o.values() if isinstance(o, dict) else o if isinstance(o, list) else ()
+        return ([o] if isinstance(o, dict) and "params" in o and "notes" in o else []) + [x for v in kids for x in ops(v)]
+    notes = [o["notes"] for o in ops(cat) if o.get("name") == "wrap"]
+    check("wrap: 카탈로그가 E · nu 를 맨 위에 꼭 적으라고 하지 않는다", len(notes) == 1 and "MUST be specified" not in notes[0] and "required if" not in notes[0], notes[:1])
+
     print("[HelpCatalogData.inc 가 ops_help.py 와 같은지]")
     p = subprocess.run([sys.executable, os.path.join(REPO, "tools", "help", "gen_help_cpp.py"), "--check"],
                        capture_output=True, text=True)

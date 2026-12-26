@@ -93,9 +93,10 @@ def main():
         # B
         rc, out, t = go("pouch_expand_ratio: 0.002\n")
         ex = blocks(t, "*INITIAL_STRESS_SHELL")
-        want = [["%.1f" % x, "140.0", "140.0", "0.0", "0.0", "0.0", "0.0", "0.0"] for x in (-1, -.5, 0, .5, 1)]
+        want = [["%.1f" % x, "138.0", "138.0", "0.0", "0.0", "0.0", "0.0", "0.0"] for x in (-1, -.5, 0, .5, 1)]   # 파우치 재질의 E 69000 × 0.002(2026-12-26 — 전엔 70000)
         check("B 파우치 초기 응력 — 요소마다 NPLANE 1 · NTHICK 5 와 다섯 줄", rc == 0 and ex and all(len(L) == 6 and cells(L[0])[1:3] == ["1", "5"] for L in ex), (rc, ex[:1], out[-300:]))
-        check("B 다섯 줄이 T -1 ~ 1 · SIGXX = SIGYY = 140 · 나머지 0(여덟 칸)", ex and all([cells(l) for l in L[1:]] == want for L in ex), ex[:1])
+        flat = sum([cells(l) for l in L[1:]] == want for L in ex)   # 윗면 · 아랫면 — 옆면은 그 면의 두 축이다(test_battery_given_values.py)
+        check("B 다섯 줄이 T -1 ~ 1 · 여덟 칸 · 윗면 · 아랫면은 SIGXX = SIGYY = 138 · 나머지 0", ex and flat > .5 * len(ex) and all([cells(l)[0] for l in L[1:]] == [w[0] for w in want] and all(len(cells(l)) == 8 for l in L[1:]) for L in ex), (flat, len(ex), ex[:1]))
 
         # C
         def jc(more):

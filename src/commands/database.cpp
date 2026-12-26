@@ -1,6 +1,7 @@
 #include "database.h"
 #include "parser/OutputGuard.h"   // 쓸 파일이 읽는 파일을 덮는지(2026-11-07)
 #include "parser/DeckWriter.h"
+#include "parser/IncludeClosure.h"   // 인클루드에 이미 있는 카드
 #include "parser/DeckScan.h"      // firstEndLine — 덧붙이는 자리는 첫 *END
 #include "util/YamlComment.h"
 #include "util/YamlUnknownKey.h"   // 모르는 키 경고 한 줄(D12)
@@ -348,18 +349,18 @@ int runDatabase(const std::string& yamlFile, ConsoleOutput& console) {
     if (const std::string w = KooRemapper::midorder::tet10OrderWarning(modelPath); !w.empty()) console.warning(w);
 
     std::set<std::string> existingKeywords;
-    for (const auto& ln : rawLines) {
-        if (!KooRemapper::deckscan::isKeywordLine(ln)) continue;   // 1열 규칙 — 들여 쓴 「  *DATABASE_…」 글(*COMMENT · 제목)은 있는 카드가 아니다
-        std::string up = ln;
-        for (auto& c : up) c = (char)toupper((unsigned char)c);
-        size_t s2 = up.find_first_not_of(" \t");
-        if (s2 != std::string::npos) up = up.substr(s2);
-        if (up.find("*DATABASE_") == 0) {
-            std::string kw = up;
-            size_t e2 = kw.find_first_of(" \t\r\n");
-            if (e2 != std::string::npos) kw = kw.substr(0, e2);
-            existingKeywords.insert(kw);
-        }
+    auto scanLine = [&existingKeywords](const std::string& ln) {
+        if (!KooRemapper::deckscan::isKeywordLine(ln)) return true;   // 1열 규칙 — 들여 쓴 「  *DATABASE_…」 글(*COMMENT · 제목)은 있는 카드가 아니다
+        const std::string kw = KooRemapper::deckscan::kwBare(KooRemapper::deckscan::keywordToken(ln));
+        if (kw.rfind("*DATABASE_", 0) == 0) existingKeywords.insert(kw);
+        return kw != "*END";
+    };
+    for (const auto& ln : rawLines) scanLine(ln);
+    // 인클루드에 든 카드도 이미 있는 카드다(2026-12-26 — 예전엔 주 덱만 보아 같은 카드를 한 벌 더 넣었다). 줄은 흘려 읽는다 · 그 파일의 *END 까지
+    for (const auto& inc : KooRemapper::include_closure::readPaths(modelPath).files) {
+        std::ifstream in(inc.path);
+        KooRemapper::yamlSkipBOM(in);
+        for (std::string ln; std::getline(in, ln) && scanLine(ln);) {}
     }
 
     if (!existingKeywords.empty()) {

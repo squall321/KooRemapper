@@ -41,3 +41,8 @@ bool writeBatteryKFileText(const std::string& path, const std::string& text, Koo
 // use_dynain: true 인데 dynain_file 이 비어 *INCLUDE_DYNAIN 을 쓰지 않는 덱이면 그 사실을 적은 경고 문장, 아니면 ""(2026-11-08) —
 // 홑 실행 · assemble 의 battery · 자동 이름이 없는 batch 조합이 낸다(batch 의 첫 phase 는 이어지는 사슬의 머리라 내지 않는다)
 std::string batteryDynainSkipWarning(const BatteryConfig& cfg);
+// 덱의 *INCLUDE_DYNAIN 이 가리키는 파일 — 이름은 덱의 폴더(deckDir) 기준이다. 그 카드를 쓰지 않는 덱이면 ""
+std::string batteryDynainPath(const BatteryConfig& cfg, const std::string& deckDir);
+// use_dynain 덱의 압입자가 앞 판에서 부푼 파우치와 겹친 채로 시작하면 그 사실을 적은 경고 문장, 아니면 ""(2026-12-26). deckText 는 지은 덱, deckDir 은 dynain_file 을
+// 찾을 폴더(솔버가 도는 덱의 폴더)다. dynain 이 아직 없으면(사슬의 덱은 앞 판을 풀기 전에 짓는다) 재지 못한다 — ""
+std::string batteryDynainOverlapWarning(const BatteryConfig& cfg, const std::string& deckText, const std::string& deckDir);

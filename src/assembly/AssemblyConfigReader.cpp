@@ -335,7 +335,7 @@ void AssemblyConfigReader::readInto(const std::string& yamlContent, AssemblyConf
     bool inRbeList = false;
     bool inRbeItem = false;
     int rbeListKeyIndent = 0;
-    int pendingOpDashIndent = -1;   // '-' 만 있는 줄로 연 operations 항목 — 키는 다음 줄부터다
+    int pendingOpDashIndent = -1;   // '-' 만 있는 줄의 열 — 앞단이 합치지 못한 것(빈 항목 · 목록 속 목록)
     int opPidBlockIndent = -1;      // 값이 빈 target_pid(s) 키의 열 — 그 아래 「- N」 줄이 블록 목록이다(2026-12-03)
     std::string opPidBlockKey;      // 그 키 이름(오류 글에 쓴다)
     int opPidBlockItems = 0;
@@ -566,6 +566,8 @@ void AssemblyConfigReader::readInto(const std::string& yamlContent, AssemblyConf
         // 'operations:' 아래 항목 대시를 열 0 에 쓰는 것도 YAML 에서 합법이다. 예전엔 열 0 줄을 무조건
         // 최상위 키로 보고 '- type: quad8' 을 키 '- type' 으로 버려 'No operations defined' 로 끝났고,
         // 단독 명령이 안내하는 'assemble <파일>' 도 그래서 함께 실패했다.
+        // 값이 빈 'operations:' 아래의 열 0 대시는 이제 앞단(yamlLogicalLines)이 두 칸 들여 넘긴다 — 여기에 닿는 것은 앵커 · 태그가 붙은
+        // 'operations: &ops' 꼴이다(2026-12-26 확인).
         bool zeroIndentOpItem = (indent == 0 && section == Section::OPERATIONS &&
                                  trimmed[0] == '-' && (trimmed.size() == 1 || trimmed[1] == ' '));
 
@@ -1137,8 +1139,8 @@ void AssemblyConfigReader::readInto(const std::string& yamlContent, AssemblyConf
                 inPointsList = false;
             }
 
-            // '-' 만 있는 줄로 여는 operations 항목도 정상 YAML 이다 — 키는 다음 줄부터 온다.
-            // 그 줄을 항목 첫 줄('- type: ...')처럼 다뤄 아래 분기가 그대로 op 을 만든다.
+            // '-' 만 있는 줄 — 키가 다음 줄에 오는 항목은 앞단(yamlLogicalLines)이 한 줄로 합쳐 넘긴다(2026-12-23). 여기 남는 것은 빈 항목(건너뛴다)과
+            // 목록 속 목록('-' 다음 줄이 '- type: …')이다 — 뒤의 것은 '- - type' 이 되어 아래에서 거절된다(2026-12-26 확인).
             if (pendingOpDashIndent >= 0) {
                 if (indent > pendingOpDashIndent) trimmed = "- " + trimmed;
                 pendingOpDashIndent = -1;
@@ -2204,10 +2206,8 @@ void AssemblyConfigReader::validateOperation(const AssemblyOperation& op, size_t
 
             // Errors are fatal
             if (!result.errors.empty()) {
-                std::string errMsg = pfx + "material_card validation failed:\n";
-                for (const auto& error : result.errors) {
-                    errMsg += "  - " + error + "\n";
-                }
+                std::string errMsg = pfx + "material_card: ";
+                for (const auto& error : result.errors) errMsg += (&error == &result.errors.front() ? "" : " · ") + error;
                 throw std::runtime_error(errMsg);
             }
         }
@@ -2224,10 +2224,8 @@ void AssemblyConfigReader::validateOperation(const AssemblyOperation& op, size_t
 
             // Errors are fatal
             if (!result.errors.empty()) {
-                std::string errMsg = pfx + "czm_material_card validation failed:\n";
-                for (const auto& error : result.errors) {
-                    errMsg += "  - " + error + "\n";
-                }
+                std::string errMsg = pfx + "czm_material_card: ";
+                for (const auto& error : result.errors) errMsg += (&error == &result.errors.front() ? "" : " · ") + error;
                 throw std::runtime_error(errMsg);
             }
         }

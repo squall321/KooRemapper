@@ -307,7 +307,7 @@ public:
     bool applyBattery(const BatteryOperation& op, const std::string& configDir, const std::string& outputPrefix);
     // battery 덱을 얹기 전 이 실행의 모델이 이미 쓰는 번호(족마다 `bat::IdFam` 차례 · 정렬된 닫힌 구간) — 주 덱 · 인클루드 · 덧붙인 덱의
     // 머리 · 덱 쓰기 때 넣을 블록 · 리더가 읽은 것 · 더한 절점 · 요소 · 로드 뒤 커서로 낸 번호 · 앞 battery 덱. 넘치게 센다(2026-11-08)
-    std::vector<std::vector<std::pair<long long, long long>>> batteryTakenSpans() const;
+    std::vector<std::vector<std::pair<long long, long long>>> batteryTakenSpans(std::string& unknownCurve) const;   // unknownCurve — curveIds 의 unknown
     // 그 파트 번호를 이 실행의 모델이 이미 쓰는가 — `*PART` 카드(주 덱 · 인클루드 · 덧붙인 덱 · 넣을 블록) · 리더의 파트 · 요소의 PID ·
     // 앞 battery 덱. 커서 창은 넣지 않는다(쓰인 번호만 — extract_surface 의 output_pid 거절 · 2026-11-22)
     bool partIdInUse(int pid) const;
@@ -450,10 +450,10 @@ public:
     // **묶음만** 지우기(블록이 비면 블록째 · 줄 수를 모르는 묶음은 두고 kept 를 올린다 — 지운 묶음 수). 단독 matswap · cclip · ale 도 쓴다
     static int sectionIdTop(const std::vector<std::string>& lines);
     static int hourglassIdTop(const std::vector<std::string>& lines);
-    // 가장 큰 곡선 번호 — 곡선 · 표 · 함수(`*DEFINE_CURVE*` · `_TABLE*` · `_FUNCTION*`)는 번호를 나눈다(Vol_I 17-98)
-    static int curveIdTop(const std::vector<std::string>& lines);
-    //   unread 가 있으면 매개변수(`&이름`)로 적어 세지 못한 번호 칸을 담는다
-    static int curveIdTopOf(const std::vector<std::string>& lines, std::vector<std::string>* unread);
+    // 그 파일들이 쓰는 곡선 번호 — 곡선 · 표 · 함수(`*DEFINE_CURVE*` · `_TABLE*` · `_FUNCTION*`)는 번호를 나눈다(Vol_I 17-98). 매개변수(`&이름`)로
+    // 적은 번호는 *PARAMETER 의 값으로 센다. 다 읽지 못했으면 unknown 에 그 자리를 적는다 — 새 번호를 내는 쪽이 curveIdDoubt 로 알린다
+    static std::set<int> curveIds(const std::vector<const std::vector<std::string>*>& files, std::string& unknown);
+    static std::string curveIdDoubt(const std::string& unknown, int first, int last);
     static int removeSectionSets(std::vector<std::string>& lines, int secid, int& kept);
     static int removeHourglassSets(std::vector<std::string>& lines, int hgid, int& kept);
     // 같은 묶음 셈으로 SECID 마다 정의한 묶음의 Card 1 줄 전부(나온 차례) — 둘 이상이면 두 번 정의됐다(StepForge 권고 D-681 · 이월 적용 ·
@@ -514,7 +514,6 @@ private:
     // 들었다). 절점 · 요소 번호는 커서(maxNodeId_ · maxElementId_)를 올려 지킨다
     std::vector<std::vector<std::string>> addedDecks_;
     std::vector<std::vector<std::pair<long long, long long>>> batteryIds_;   // 이 실행이 얹은 battery 덱의 번호(족마다 · 옮긴 뒤 · 구간) — 뒤 battery 의 겹침 판정
-    bool batterySwellLoad_ = false;   // 앞 battery 가 온도 하중(*LOAD_THERMAL_VARIABLE)을 얹었는가 — 둘이면 겹친다고 말한다
     IdMaxima loadMaxima_{};   // loadBaseModel 이 끝났을 때의 커서 — 그 위 ~ 지금 커서가 「이 실행이 커서로 낸 번호」다(battery 의 겹침 판정)
     std::string runOutputPrefix_;                    // planRunWrites 가 받은 덱 접두사 — 루프 안 쓰기 직전의 `.dynain` 견주기(R2)
     std::vector<std::string> midRunWritten_;         // 처리 루프가 덱보다 먼저 쓴 곁 파일(battery 덱 · 진단 셋) — 뒤에 멈추면 말에 적는다
@@ -844,6 +843,8 @@ private:
     // 같은 스캐너를 같은 실행의 앞 op 이 덧붙인 카드(addedKeywordBlocks_ — offset 의 tied 세트 · 접촉, restack 의 세트 …)에 돌린 최대값(없으면 0 ·
     //   δ8a M16) — load · contact · boundary · rbe · cnrb2solid · matswap 의 지역 번호 커서가 그 카드의 번호를 다시 내지 않게
     int addedMax(const std::function<int(const std::vector<std::string>&)>& scan) const;
+    std::vector<std::string> addedLines() const;                 // 그 카드를 줄로
+    std::set<int> curveIdsInUse(std::string& unknown) const;     // 이 실행의 덱이 쓰는 곡선 번호 — 주 덱 · 인클루드 · 앞 op 이 더한 카드(curveIds)
     // 덱 머리에 넣을 $ KOOREMAPPER-PIDREF 블록(발견이 없으면 빈 문자열)
     std::string buildPidRefHeaderBlock() const;
     std::vector<PidRefFinding> pidRefFindings_;

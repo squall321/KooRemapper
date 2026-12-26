@@ -4,7 +4,6 @@
 #include <ostream>
 #include <algorithm>
 #include <cstdio>
-#include <cstdlib>
 #include <vector>
 #include <utility>
 #include <cmath>
@@ -170,12 +169,12 @@ void writeCurves(std::ostream& out, const BatteryConfig& cfg) {
 
     if (cfg.mode == "bare" || cfg.mode == "swell") {
         if (cfg.mode == "bare") {
-            // Pressure ramp-up curve for LOAD_SEGMENT_SET
+            // Pressure ramp-up curve for LOAD_SEGMENT_SET — 앞 절반에 오르고 그 뒤로 붙든다(전엔 끝점이 dr_endtim 이라 해석을 늘리면 압력이 사라졌다)
             double tRamp = cfg.drEndtim * 0.5;
             std::vector<std::pair<double,double>> pts = {
                 {0.0,    0.0},
                 {tRamp,  1.0},
-                {cfg.drEndtim, 1.0}
+                {farEnd(cfg.drEndtim), 1.0}
             };
             writeDefineCurve(out, LCID_INDENT_DISP, "External_Pressure_Ramp", pts);
         }
@@ -201,7 +200,6 @@ void writeCurves(std::ostream& out, const BatteryConfig& cfg) {
     // Impact modes — Indenter displacement ramp + hold. 압입자를 짓지 않으면(no_impactor) 이 곡선을 가리키는 처방 운동도 없다
     //   (writeBoundaryCards) — 아무도 안 쓰는 곡선 9901 을 쓰지 않는다(2026-12-03 사용자 결정 「둘 다 뺀다」)
     if (!cfg.noImpactor) {
-        double tEnd = cfg.terminationTime;
         double tStart = batteryPressStart(cfg);   // 온도로 부풀리는 덱은 뒤 절반부터(2026-12-24) — 그때까지 압입자는 제자리다
         double tRamp = tStart + batteryPressTime(cfg);
         double disp  = cfg.displacement;
@@ -209,13 +207,8 @@ void writeCurves(std::ostream& out, const BatteryConfig& cfg) {
         pts.push_back({0.0,        0.0});
         if (tStart > 0.0) pts.push_back({tStart, 0.0});
         pts.push_back({tRamp,      disp});
-        // 곡선은 끝점 뒤에서 0 이다(Vol_I 17-100 비고 5) — 부풀리는 덱은 적힌 ENDTIM 이 적힌 끝점보다 뒤면 유지 점을 적는다. 적힌 수로 견준다 —
-        //   ENDTIM 칸은 다섯 자리라 적은 시간보다 뒤일 수 있고, 곡선 줄은 일곱 자리라 그보다 가까우면 같은 시각이 두 번 적힌다
-        auto written = [](const char* fmt, double v) { char b[40]; snprintf(b, sizeof(b), fmt, v); return std::atof(b); };
-        if (tStart > 0.0) tEnd = std::max(tEnd, written("%.4E", tEnd));
-        if (cfg.hold && (tStart > 0.0 ? written("%.6E", tEnd) > written("%.6E", tRamp) : tEnd > tRamp * 1.1)) {
-            pts.push_back({tEnd, disp});  // hold at peak
-        }
+        // hold — 다 누른 자리에 끝까지 붙든다. 전엔 누른 뒤 남는 시간이 10 % 이하면 유지 점을 적지 않아 압입자가 처음 자리로 돌아갔다(곡선은 끝점 뒤에서 0)
+        if (cfg.hold) pts.push_back({farEnd(std::max(tRamp, cfg.terminationTime)), disp});
         writeDefineCurve(out, LCID_INDENT_DISP, "Indenter_Displacement", pts);
     }
 

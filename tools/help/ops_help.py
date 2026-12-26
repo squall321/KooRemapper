@@ -187,10 +187,15 @@ op("battery", "메시 생성", "배터리 셀(적층·권취) 모델 + 스웰링
           "  termination_time 을 ramp_time 의 두 배 이상으로 적는다. bare 는 외압과 온도가 dr_endtim 의 앞 절반에 함께 오른다",
           "  압입자는 앞 절반 내내 제자리에 붙들려 있다 — 셀과의 처음 틈(plate_gap)보다 많이 부풀면 압입 전에 닿는다. ramp_time 이 0 이하면 rc 1",
           "  battery 덱은 열 해석 카드(*CONTROL_SOLUTION 2 · *CONTROL_THERMAL_*)를 쓰지 않는다 — 켜면 온도 하중이 무시된다(Vol_I 33-151 · 2026-12-24)",
-          "  assemble 의 battery 는 기존 덱의 ENDTIM 이 부풂이나 압입이 끝나는 시간보다 짧거나 압입 곡선보다 길 때, 덱에 온도 하중(*LOAD_THERMAL_*)이 이미 있거나 열 해석이 켜져 있을 때 [WARN] — 온도 하중은",
-          "  모든 절점에 걸리고 열 해석에서는 무시된다",
+          "  온도 하중은 battery 가 지은 절점(절점 세트 4 Battery_All_Nodes)에만 건다(2026-12-26 — 전엔 모든 절점이라 assemble 의 기존 덱까지 걸렸고 부푸는 battery 둘이면 겹쳤다)",
+          "  assemble 의 battery 는 기존 덱의 ENDTIM 이 부풂이나 압입이 끝나는 시간보다 짧을 때, 기존 덱의 온도 하중(*LOAD_THERMAL_*)이 모든 절점에 걸렸거나 종류가 다를 때,",
+          "  열 해석이 켜져 있을 때(온도 하중이 무시된다) [WARN]",
+          "★하중 곡선은 끝값을 붙든다(2026-12-26) — 하중 · 운동 곡선은 마지막 점 뒤에서 0 이라(Vol_I 17-100) 압입(hold: true) · bare 외압 곡선의 마지막 점을 멀리 둔다.",
+          "  전엔 누른 뒤 남는 시간이 ramp_time 의 10 % 이하면 압입자가 처음 자리로 돌아갔고(그런 덱은 다시 지어라), 해석을 dr_endtim 보다 늘리면 외압이 사라졌다. assemble 의 기존",
+          "  덱이 더 길어도 누른 자리에 남는다. 압입자를 짓는 덱의 ramp_time · bare 의 dr_endtim 이 0 이하면 rc 1 · 덱 없음(전엔 시간이 늘지 않는 곡선을 rc 0 으로 냈다)",
           "★압입자의 처음 틈은 plate_gap(기본 0.1 mm · 셀 바깥 면에서)이고 indenter.offset 을 적으면 그 값이 이긴다(2026-12-24 · 사용자 결정). 전엔 plate_gap 을 읽기만 하고",
           "  늘 offset(기본 1.0)을 썼다 — 두 키를 적지 않은 덱은 틈이 준 만큼 더 누른다(적층 dent 는 0.9 mm — 전과 같게 두려면 plate_gap: 1.0)",
+          "  use_dynain 덱의 틈도 부풀기 전 면에서 잰다 — 그 dynain 이 덱의 폴더에 이미 있으면 부푼 파우치가 압입자의 앞면을 넘어온 깊이와 적을 틈을 [WARN] 이 말한다(2026-12-26)",
           "★mode: side 의 압입자는 셀의 +X 바깥 면 옆에 놓이고 X 만 움직인다(2026-12-24). 전엔 권취 원통이 셀 아래 바닥판 속에 있었고, SPC 가 누르는 X 를 묶고 Z 를 풀었다 —",
           "  전의 side 덱으로 낸 결과는 쓰지 않는다. indenter.cx 는 side 에서 쓰지 않는다",
           "★dent · side 덱에는 셀을 받치는 것이 없다 — 고정된 것은 압입자와 바닥판뿐이고 바닥판과 셀 사이에 접촉이 없다. 압입자가 놓여 있는 셀을 민다. 쓰는 쪽에서 더한다 —",
@@ -238,10 +243,12 @@ op("battery", "메시 생성", "배터리 셀(적층·권취) 모델 + 스웰링
           "swelling.enabled 는 적으면 그 값이 이긴다 — false 면 mode: swell · phase 2 덱의 열팽창 카드와 온도 하중을",
           "  쓰지 않는다. 생략하면 phase 2 · mode: swell 에서 켠다(2026-12-03 — 전엔 읽지 않아 false 여도 늘 켰다). 스웰링 덱이 하나도",
           "  없는 설정(phase 1 · dent …)에 true 면 경고 한 줄",
-          "materials.al_cc · cu_cc 의 E 나 nu 를 주면 *MAT_JOHNSON_COOK 의 G 를 E / 2(1 + nu) 로 셈하고, merge_cc: true 의 섞은 집전체(구리 0.4 ·",
-          "  알루미늄 0.6)도 준 E · nu · rho 로 섞는다(2026-12-23 — 전엔 G 와 섞은 집전체가 프리셋 그대로였다). 주지 않으면 전과 같은 덱",
+          "materials.al_cc · cu_cc 의 E 나 nu 를 주면 *MAT_JOHNSON_COOK 의 G 를 E / 2(1 + nu) 로 셈하고, merge_cc: true 의 섞은 집전체도 준",
+          "  E · nu · rho 로 섞는다(2026-12-23 — 전엔 G 와 섞은 집전체가 프리셋 그대로였다). 주지 않으면 전과 같은 덱",
+          "merge_cc: true 의 섞는 몫은 두 포일의 두께 비다 — 구리 = cu_cc / (cu_cc + al_cc) · 기본 두께면 0.4(2026-12-26 — 전엔 두께를 바꿔도 구리 0.4 · 알루미늄 0.6)",
           "(stacked) pouch_expand_ratio 의 *INITIAL_STRESS_SHELL 은 두께 점마다 T(-1 ~ 1) · SIGXX · SIGYY 차례다(2026-12-23 — 전엔 T 칸을 빼고 적어 한",
-          "  칸씩 밀려 한 방향 응력으로 읽혔다)",
+          "  칸씩 밀려 한 방향 응력으로 읽혔다). 응력은 파우치 재질의 E × 비율이고 셸마다 그 면 안의 두 축에 건다(2026-12-26 — 전엔 materials.pouch.E 를 보지",
+          "  않고 70000 을 곱했고 옆면에도 XX = YY 라 면 밖 응력이었다)",
           "(wound) layer_gap_frac 은 맨 위와 wound: 아래 둘 다 받는다 — 둘 다면 wound: 쪽이 이기고 값이 다르면 경고 한 줄(2026-12-03 —",
           "  전엔 맨 위만 읽어 wound: 아래에 적은 권취 스웰 예제 아홉의 0.1 이 0 이었다 · 그 예제 덱은 감은 층 사이가 벌어진다)",
           "contact.depth 는 모든 자동 접촉 Card A 의 DEPTH 칸에 쓴다(기본 5 · 2026-11-22 · 사용자 결정 — 전엔 읽기만 하고 늘 5). 정수 0",
@@ -1089,8 +1096,6 @@ material:
           "덱에 없는 파트 번호가 하나라도 있으면 rc 1 · 출력 없음(2026-12-22 — 전엔 경고하고 건너뛰어 rc 0)",
           "솔리드와 셸 · 두께 셸이 섞인 파트는 솔리드 요소에만 초기 응력(strain_mode 면 초기 변형률)을 쓰고 「셸 n 개 · 두께 셸 m 개는",
           "  뛰었다」 경고 한 줄(2026-12-03 — 전엔 셸 번호에도 *INITIAL_STRESS_SOLID). 절점 이동(압축)은 그 파트의 절점 전부 그대로다",
-          "config YAML 은 BOM 없이 저장할 것 — 이 op 만은 아직 BOM 이 붙으면 "
-          "'No parts defined in squeeze config' 로 rc=1 이다(메모장은 BOM 을 붙인다)",
           "칸 폭은 입력 덱의 `*KEYWORD` 선언 하나를 따른다(맨 8 · I10=Y 10 · LONG=Y 20 — 실수 칸은 16 · 16 · 20). 다시 쓰는 *NODE ·",
           "  *ELEMENT_SOLID 블록은 맨 키워드 아래 그 폭으로 쓰고 셸 · 두께 셸 블록은 원본 줄 그대로다. 번호가 그 칸에 안 들어가면",
           "  (8칸 덱의 `*NODE %` 블록에 9자리 번호) 쓰지 않고 rc 1 — 예전엔 칸이 붙은 덱을 rc 0 으로 썼다(2026-11-21)",
@@ -1305,7 +1310,7 @@ materials:
    notes=["★target_pid · target_pids(all · N · N-M · [1, 3] · 「- N」 블록)는 그 파트들의 재질만 바꾼다(2026-12-22 — 전엔 말없이 버리고 덱 전체를 바꿨다).",
           "  고르지 않은 파트와 나눠 쓰는 재질은 두고 고른 파트에 새 MID 를 준다. 열 재질 · 열팽창 · 감쇠도 고른 파트에만. 덱에 없는 PID · 빈 값은 rc 1",
           "사례처럼 database 를 생략하는 편이 이식성 있다 — 작업 폴더 materials/material_db.json → 실행 파일 기준 materials/·../materials/ 순으로 번들 DB 를 찾는다 (SIF 도 /opt/kooremapper/bin + /opt/kooremapper/materials 로 이 규칙에 걸린다)",
-          "database 를 적으면 폴더가 붙은 값은 작업 폴더 기준, 폴더 없는 홑이름은 YAML 폴더 기준이다 — 번들 이름만 주는 형태는 없으니 절대 경로나 생략을 쓸 것",
+          "database 를 적으면 폴더가 붙었든 홑이름이든 YAML 폴더 기준이다. 홑이름이 그 폴더에 없으면 번들에서 찾고, 폴더가 붙은 값은 번들로 넘어가지 않는다",
           "★mid 와 match 를 함께 적으면 mid 는 덱의 재질 번호, match 는 넣을 DB 재질의 이름이다(위 사례 · 2026-12-23 · 사용자 결정) — 이름 · 태그가 글자 그대로 같은",
           "  재질, 없으면 그 글을 품은 첫 재질(DB 번호 차례)이고 고른 것을 [matdb] 줄로 말한다. DB 에 없는 이름이면 rc 1 · 출력 없음. match_part 도 적으면 그 제목이고",
           "  덱의 번호가 mid 인 파트만. 전엔 match 를 버리고 DB 의 그 번호를 넣었다(위 사례의 강판이 DB 1 번 테이프가 됐다 · rc 0)",
@@ -1353,6 +1358,8 @@ swaps:
 """},
    cmds=["KooRemapper matswap swap.yaml"], outputs=["two_cubes_rubber.k"],
    notes=["★번들의 곡선이 받는 번호는 덱(인클루드까지)의 곡선 · 표 · 함수 가운데 가장 큰 번호 다음이다(2026-12-23 — 셋은 번호를 나눠 쓴다 Vol_I 17-98. 전엔 곡선만 세어 표 8 번이 있는 덱에 곡선 8 번을 냈다 · rc 0)",
+          "  매개변수로 적은 번호(&LC1)는 그 값으로, *DEFINE_TABLE_MATRIX 는 뒤에 짓는 곡선 번호(표 1000 의 4 행이면 1001 ~ 1004)까지 센다(2026-12-26 — 전엔 세지 않아",
+          "  같은 번호를 또 냈다 · rc 0). 값을 읽지 못한 매개변수가 있으면 [WARN] 한 줄이 그 이름과 새 곡선 번호를 말한다",
           "번들은 *PARAMETER 로 &PID1 &MID1 &SECID1 &HGID1 &LCID1 자리표시를 쓰는 k 파일 (examples/matswap/rubber.k 형식). ID 는 충돌 없게 자동 부여",
           "  새 MID 는 공용 재질 훑기 위로(2026-11-08) — 열 재질 TMID · *MAT_ADD_* 는 세지 않고 쌓인 재질 묶음은 센다. assemble 안이면 앞 op 이 낸 MID · SECID 도 피한다",
           "옛 MID 를 다른 파트가 안 쓰면 그 MID 의 구조 재질 정의만 지운다(2026-11-08) — 같은 번호 TMID 의 열 재질 · PID 꼴 덧붙임(*MAT_ADD_THERMAL_EXPANSION 등) ·",
@@ -1398,6 +1405,8 @@ material:
           "★파트를 고르지 않는 단계에 적은 target_pid · target_pids 는 rc 1 「이 단계는 target_pid 를 쓰지 않는다」(2026-12-22 — 전엔 말없이 버렸다) — control ·",
           "  database · update · identity · strip · generate · battery · load · boundary · rbe · contact. 뒤 넷은 제 칸 이름(part · slave · master)을 알려 준다.",
           "  다른 이름 pid · pids 도 같다(2026-12-23 — 전엔 말없이 버렸다 · generate 의 pid 는 만들 파트의 번호)",
+          "load · boundary · rbe · contact 단계는 제 목록(loads · boundaries · rbe · actions)이 없거나 비면 rc 1 · 출력 없음 — 단독 명령과 같다(2026-12-26 — 전엔 그 단계를",
+          "  말없이 지나가 하중 · 구속 · 접촉이 없는 덱을 rc 0 으로 냈다)",
           "restack·merge 항목은 operations[] 안에 pid_refs: strict(기본) | warn 을 받는다 — 비운 PID 를 가리키던 자리를 못 옮기면 strict 는 rc=1(덱은 쓴다), warn 은 같은 보고에 rc=0. 자세한 것은 help restack·help merge",
           "replace 가 지운 절점을 `info --strict` 가 읽는 카드(세트 · SPC · 하중 · 초기 속도 · 이력 · PNODE · 좌표계 · 온도 · 구속 …)가 가리키면 rc 1",
           "  「replace: 지운 절점을 가리키는 카드 N줄이 남는다 …」 와 목록 · 출력 없음(인클루드 안까지 · 2026-12-21 · 12-22 사용자 결정 — 전엔 rc 0)",
@@ -1546,6 +1555,8 @@ loads:
    cmds=[BOX_CMD, "KooRemapper load load.yaml"], outputs=["box_loaded.k"],
    invariants={"box_loaded.k": {"keywords": ["*LOAD_SEGMENT_SET", "*DEFINE_CURVE"]}},
    notes=["★새 곡선 번호는 덱(인클루드까지)의 곡선 · 표 · 함수 가운데 가장 큰 번호 다음이다(2026-12-23 — 셋은 번호를 나눠 쓴다 Vol_I 17-98. 전엔 곡선만 세어 표 8 번이 있는 덱에 곡선 8 번을 냈다 · rc 0)",
+          "  매개변수로 적은 번호(&LC1)는 그 값으로, *DEFINE_TABLE_MATRIX 는 뒤에 짓는 곡선 번호(표 1000 의 4 행이면 1001 ~ 1004)까지 센다(2026-12-26 — 전엔 세지 않아",
+          "  같은 번호를 또 냈다 · rc 0). 값을 읽지 못한 매개변수가 있으면 [WARN] 한 줄이 그 이름과 새 곡선 번호를 말한다",
           "part 에 덱에 없는 파트 번호를 적으면 rc 1 · 출력 없음(2026-12-22 — 전엔 면이 없다는 경고 뒤 하중 없는 덱을 rc 0 으로 냈다)",
           "mode: pressure | normal_pressure(direction 없이 노출면 전체) | force(총 힘 N 을 투영면적으로 나눠 압력화)",
           "★작은 압력도 그대로 적는다(2026-12-23 — 전엔 소수 네 자리라 0.5 N ÷ 10500 mm2 가 0.0000 이 됐고, SF 의 0 은 기본값 1.0 이라 압력 1.0 이 걸렸다)",
@@ -1587,7 +1598,8 @@ boundaries:
           "그 밖의 낱말은 rc 1 · 출력 없음 — 받는 낱말을 말한다(2026-12-23 — 전엔 모르는 낱말이 여섯 자유도를 모두 고정했다 · rc 0)",
           "★dof 없이 dofx ~ dofrz 만 적으면 적은 대로만 고정한다(dof: custom 과 같다 · 2026-12-23 — 전엔 칸을 버리고 여섯을 모두 고정했다 · rc 0). dof 도 칸도 없으면 all.",
           "  dof: xyz 처럼 다른 낱말과 어긋나는 칸은 쓰지 않고 [WARN] 한 줄 · 고정하는 자유도가 하나도 없어도 [WARN]",
-          "boundaries 가 없거나 비면 rc 1(2026-12-23 — 전엔 덱을 그대로 쓰고 rc 0)",
+          "  dofx ~ dofrz 는 1 · 0 뿐이다 — 그 밖의 수는 rc 1 · 출력 없음(2026-12-26 — 전엔 5 · -1 도 SPC 카드에 그대로 적었다 · rc 0)",
+          "boundaries 가 없거나 비면 rc 1(2026-12-23 · assemble 안에서도 2026-12-26 — 전엔 덱을 그대로 쓰고 rc 0)",
           "★적은 방향의 면만(2026-12-23 · 사용자 결정) — 솔리드 · 두께 셸은 바깥 법선이 direction 과 angle 안인 면만 고른다([0, 0, 1] 은 윗면 · [0, 0, -1] 은 아랫면). 셸은 감김에 따라 법선이 뒤집힐 수 있어 양쪽을 본다. 맞는 면이 없으면 rc 1 · 출력 없음 — 반대 방향의 면 수도 말한다(전엔 마주 보는 두 면을 다 골라 반대쪽 면까지 구속했다 · 맞는 면이 없으면 구속 없는 덱을 rc 0)",
           "select: direction(바깥 법선이 direction 과 angle 안인 면) | all(파트 노출면 전체) | set(기존 *SET_NODE, set_id 필요) "
           "— load 의 select(direction|set|tied)와 값이 다르다",
@@ -1619,7 +1631,7 @@ rbe:
 """}),
    cmds=[BOX_CMD, "KooRemapper rbe rbe.yaml"], outputs=["box_rbe.k"],
    notes=["part 에 덱에 없는 파트 번호를 적으면 rc 1 · 출력 없음(2026-12-22 — 전엔 면이 없다는 경고 뒤 강체 요소 없는 덱을 rc 0 으로 냈다)",
-          "rbe: 목록이 없거나 비면 rc 1(2026-12-23 — 전엔 덱을 그대로 쓰고 rc 0)",
+          "rbe: 목록이 없거나 비면 rc 1(2026-12-23 · assemble 안에서도 2026-12-26 — 전엔 덱을 그대로 쓰고 rc 0)",
           "mode: spider(면 전체 중심 1개) | face(면마다)",
           "type: rbe2(강체) | rbe3(보간 · 기본) — 그 밖의 낱말은 rc 1 · 출력 없음(2026-12-23 — 전엔 rbe3 이 아니면 RBE3 같은 낱말도 모두 rbe2 로 묶었다 · rc 0)",
           "select: direction | all(파트 노출면 전체) — boundary 와 달리 set 은 없다",
@@ -1660,6 +1672,7 @@ pid_refs: strict
                                                         "*MAT_NONLINEAR_ELASTIC_DISCRETE_BEAM",
                                                         "*DEFINE_COORDINATE_SYSTEM", "*DEFINE_CURVE"]}},
    notes=["★곡선이 쓸 번호대(card_id_start)가 덱의 표(*DEFINE_TABLE*) · 함수(*DEFINE_FUNCTION*) 번호와 겹쳐도 rc 1 · 출력 없음(2026-12-23 — 셋은 번호를 나눠 쓴다 Vol_I 17-98. 전엔 곡선끼리만 견줬다)",
+          "  매개변수로 적은 번호의 값 · *DEFINE_TABLE_MATRIX 가 짓는 곡선 번호와도 견준다(2026-12-26). 값을 읽지 못한 매개변수는 [WARN] 한 줄",
           "CNRB 하나를 Side A/B 두 강체로 쪼개고 같은 자리에 둔 팬텀 노드 2개를 제로길이 discrete beam"
           "(*SECTION_BEAM ELFORM=6 + *MAT_NONLINEAR_ELASTIC_DISCRETE_BEAM) 하나로 잇는다."
           " 원 CNRB 와 그 *SET_NODE_LIST 는 통째로 지운다.",
@@ -1701,9 +1714,13 @@ contacts:
           "  (2026-12-23 — 전엔 assemble 이 음수를 모두 FS 0 으로 적었다 · rc 0)",
           "전체 자동: action: detect, scope: all, tolerance: 0.1, auto_create: true",
           "  exclude 만 적고 scope · include · slave · master 를 빼면 나머지 모든 파트끼리다 — assemble 과 같다(2026-12-23 — 전엔 접촉을 만들지 않고 rc 0)",
+          "  include 는 고른 파트와 나머지 모든 파트의 쌍이다 · slave 와 master 를 짚으면 그 쌍만 본다(exclude 는 쓰지 않는다) — assemble 도 같다(2026-12-26 — 전엔 assemble 이",
+          "  고른 파트끼리만 견주었고, 짚은 쌍에 exclude 를 함께 적으면 나머지 모든 쌍에 접촉을 만들었다 · rc 0)",
+          "  파트를 고르는 말이 없거나 slave · master 가운데 한쪽뿐이면 rc 1(2026-12-26 — 전엔 접촉이 없는 덱을 rc 0 으로 썼다)",
           "slave · master 의 pids 에 파트를 둘 이상 적으면 그 파트를 다 든 *SET_PART_LIST 로 만든다 — assemble 도 같다(2026-12-24 — 전엔 assemble 이 첫 파트만 썼다 · rc 0)",
           "세트를 가리키는 면(SET_PART·SET_SEGMENT)은 정본 해석기로 푼다(2026-10-23) — convert · detect 의 skip_existing ·",
           "  analyze 목록이 `_ADD`·`_INTERSECT`·`_COLLECT` 를 따라간다. 못 풀면(`_GENERAL` 등) 바꾸지 않고 까닭을 말한다",
+          "  assemble 의 skip_existing 도 세트로 걸린 접촉을 본다(2026-12-26 — 전엔 파트 번호로 걸린 접촉만 보아 이미 묶인 쌍에 접촉을 하나 더 만들었다 · rc 0)",
           "analyze 의 Coverage 는 파트마다의 접촉이다 — 세그먼트 · 절점 세트 · 뺀 파트 세트의 면과 인클루드의 파트 · 접촉까지 센다. 파트로 못 푼 면",
           "  (덱에 없는 파트 …)은 표 아래 [WARN] 으로 말한다(2026-12-25 — 전엔 세그먼트 세트로 묶인 파트를 no contact 로 적었다)",
           "접촉 · 세트 카드의 칸 폭은 덱의 `*KEYWORD` 선언과 키워드 끝 접미사를 따른다(맨 · I10 · `%` · `-` 는 10 · LONG=Y · `+` 는 20 — 제",
@@ -1726,7 +1743,8 @@ endtime: 1.0
    notes=["mode: implicit 은 예하중만 음해법(IDRFLG 5)으로 풀고 본 해석은 양해법이다 — *CONTROL_IMPLICIT_GENERAL 의 IMFLAG 0(2026-12-23 — 전엔 1 이라 "
           "본 해석까지 음해법으로 돌았다)",
           "  함께 넣는 *CONTROL_IMPLICIT_SOLUTION 은 10 칸 여덟이다(2026-12-23 — 전엔 DCTOL 부터 9 칸이라 읽으면 어긋났다)",
-          "★drtol · edttl 의 작은 값(1e-7)도 그대로 적는다(2026-12-23 — 전엔 0.000000 = 기본값이 됐다)"])
+          "★drtol · edttl 의 작은 값(1e-7)도 그대로 적는다(2026-12-23 — 전엔 0.000000 = 기본값이 됐다)",
+          "endtime · nrcyck · drtol · drfctr · tssfdr · irelal · edttl 의 음수는 쓰지 않는다 — 안 적은 것으로 보고 [WARN] 한 줄(2026-12-26 — 전엔 말없이 버렸다 · 산출은 그대로)"])
 op("stabilize", "하중·경계·접촉", "explicit 발산 대응 안정화 조치 12 단계 누적 적용", "안정화 발산 hourglass 호글래스",
    "KooRemapper stabilize <config.yaml>",
    files=boxed({"stab.yaml": """model: box.k
@@ -1749,7 +1767,9 @@ preset: drop
 dt: 0.0001
 dt_plot: 0.005
 """}),
-   cmds=[BOX_CMD, "KooRemapper database db.yaml"], outputs=["box_drop_db.k"])
+   cmds=[BOX_CMD, "KooRemapper database db.yaml"], outputs=["box_drop_db.k"],
+   notes=["덱에 이미 있는 *DATABASE_* 카드는 다시 넣지 않는다([SKIP]) — 그 카드의 간격 · 칸도 고치지 않는다. 인클루드에 든 카드와 assemble 의 앞 단계가 넣은 카드도 있는 카드다",
+          "  (2026-12-26 — 전엔 주 덱만 보아 같은 카드를 한 벌 더 넣었다 · rc 0)"])
 op("hfdamp", "하중·경계·접촉", "작은 요소 고주파 진동 억제 *DAMPING_FREQUENCY_RANGE_DEFORM", "감쇠 damping 고주파",
    "KooRemapper hfdamp <config.yaml>",
    files=boxed({"hf.yaml": """model: box.k
@@ -1806,7 +1826,9 @@ endtime: 1.0
           "★빈 *CONTROL_* 카드(빈 줄 · 카드 없는 키워드)도 카드로 보고 채운다(2026-12-22 — relax · modal · optimize · stabilize · assemble 의 control 도).",
           "  전엔 빈 줄을 건너뛰어 값을 못 쓰고 (OK) 라 말하거나, control 은 다음 키워드의 카드에 썼다(rc 0)",
           "DR 곡선 지우기는 SIDR 칸이 있는 *DEFINE_CURVE · _FUNCTION · _SMOOTH 만 본다(전엔 *DEFINE_CURVE_TRIM 의 TCTYPE 1 도 지웠다)",
-          "★작은 dt0 · dctol · ectol · stab_scale 도 그대로 적는다(2026-12-23 — 전엔 소수 여섯 자리라 1e-7 이 0 = 기본값이 됐다. endtime 0.0002 의 DT0 4e-7 도 0 이었다)"] + DR_CURVES)
+          "★작은 dt0 · dctol · ectol · stab_scale 도 그대로 적는다(2026-12-23 — 전엔 소수 여섯 자리라 1e-7 이 0 = 기본값이 됐다. endtime 0.0002 의 DT0 4e-7 도 0 이었다)",
+          "endtime · dctol · ectol · rctol · dt0 · dtmax · kfail · lsolvr · stab_scale 의 음수는 쓰지 않는다 — 안 적은 것으로 보고 레벨의 값(endtime 은 덱의 종료 시간)을 쓰며 [WARN] 한 줄",
+          "  (2026-12-26 — 전엔 말없이 버렸다 · 산출은 그대로). LS-DYNA 의 DCTOL · ECTOL · RCTOL 음수(곡선 번호)는 이 명령으로 적을 수 없다. nsolvr 의 음수는 적은 대로 쓴다"] + DR_CURVES)
 op("explicit", "솔버 설정", "implicit/DR/modal 카드를 걷어내 순수 explicit 로 되돌림", "명시적 되돌리기 revert",
    "KooRemapper explicit <config.yaml>",
    files=boxed({"imp.yaml": """model: box.k

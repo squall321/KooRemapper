@@ -707,8 +707,7 @@ static void ma_firstIds(const std::string& line, int fw, std::vector<long long>&
 }
 
 // 줄들이 정의하는 번호 — battery 덱을 얹을 때 이미 쓰는 번호(`batteryTakenSpans`)를 모으는 몫 가운데 공용 커서가 없는 족(2026-11-08):
-// 열 재질(TMID — `cur_isThermalMaterial`) · 모래시계(HGID) · 곡선 이름공간(`*DEFINE_CURVE*` · `*DEFINE_TABLE*` · `*DEFINE_FUNCTION*` —
-// LS-DYNA 는 곡선 · 표 · 함수가 번호를 나눈다). 첫 데이터 카드(제목 다음)의 첫 칸 — `cur_scanMaterialDefs` 와 같은 칸 읽기
+// 열 재질(TMID — `cur_isThermalMaterial`) · 모래시계(HGID). 첫 데이터 카드(제목 다음)의 첫 칸 — `cur_scanMaterialDefs` 와 같은 칸 읽기
 static void ma_definedIdsIn(const std::vector<std::string>& lines, int fam, std::vector<long long>& out) {
     const int deckFw = deckFieldWidth(lines);
     for (size_t i = 0; i < lines.size(); ++i) {
@@ -717,8 +716,6 @@ static void ma_definedIdsIn(const std::vector<std::string>& lines, int fam, std:
         bool want = false;
         if (fam == bat::FAM_TMAT) want = kw.rfind("*MAT_", 0) == 0 && cur_isThermalMaterial(kw);
         else if (fam == bat::FAM_HOURGLASS) want = kw == "*HOURGLASS" || kw == "*HOURGLASS_TITLE";
-        else if (fam == bat::FAM_CURVE)
-            want = kw.rfind("*DEFINE_CURVE", 0) == 0 || kw.rfind("*DEFINE_TABLE", 0) == 0 || kw.rfind("*DEFINE_FUNCTION", 0) == 0;
         if (!want) continue;
         const int fw = keywordFieldWidth(lines[i], deckFw) == 20 ? 20 : 10;
         const bool titled = kw.find("_TITLE") != std::string::npos;
@@ -732,53 +729,90 @@ static void ma_definedIdsIn(const std::vector<std::string>& lines, int fam, std:
             if (h != std::string::npos && d[h] == '$') continue;
             const size_t k = pos++;
             if (titled && k % 2 == 0) continue;   // 제목 줄은 비어 있을 수 있다
-            ma_firstIds(d, fw, out);   // `*DEFINE_FUNCTION` 의 첫 카드는 FID + HEADING — 칸대로 읽는다(R1)
+            ma_firstIds(d, fw, out);
             if (!every) break;
         }
     }
 }
 
-// 곡선 이름공간의 가장 큰 번호 — 곡선 · 표 · 함수가 번호를 나눈다(Vol_I 17-98 · 17-116). 새 곡선을 내는 op 이 다 이것을 쓴다(2026-12-23 — 예전엔
+// 곡선 이름공간의 번호 — 곡선 · 표 · 함수가 번호를 나눈다(Vol_I 17-98 · 17-116). 새 곡선을 내는 op 이 다 이것을 쓴다(2026-12-23 — 예전엔
 // `*DEFINE_CURVE*` 만 세어 표 8 번이 있는 덱에 곡선 8 번을 냈다 · rc 0). 첫 칸을 빈칸으로 갈라 읽어 칸 폭(10 · 20)을 묻지 않는다
 // ⚠ **`_TITLE` 을 건너뛰어야 한다**(`ld_findMaxSetSegmentId` 와 같은 맹점이었다, 2026-10-16). 제목줄을
 // LCID 줄로 읽어 `*DEFINE_CURVE_TITLE` 의 LCID 를 못 셌다 — 새 곡선이 그 번호를 **다시** 냈다(재현: 덱의
 // `*DEFINE_CURVE_TITLE` LCID 1 옆에 load 가 LCID 1 을 또 냈다, rc 0). 같은 파일의 `mw_scanMaxId` 는 이미 건넌다.
-int ModelAssembler::curveIdTop(const std::vector<std::string>& rawLines) { return curveIdTopOf(rawLines, nullptr); }
-
-int ModelAssembler::curveIdTopOf(const std::vector<std::string>& rawLines, std::vector<std::string>* unread) {
-    int maxId = 0;
-    bool function = false;
-    bool inCurve = false;
-    bool needData = false;
-    bool needTitle = false;
-    for (const auto& line : rawLines) {
-        if (!line.empty() && line[0] == '*') {
-            std::string up = line;
-            for (auto& c : up) c = (char)std::toupper((unsigned char)c);
-            if (up.rfind("*DEFINE_CURVE", 0) == 0 || up.rfind("*DEFINE_TABLE", 0) == 0 || up.rfind("*DEFINE_FUNCTION", 0) == 0) {
-                inCurve = true;
-                function = up.rfind("*DEFINE_FUNCTION", 0) == 0;
-                needData = true;
-                needTitle = (up.find("_TITLE") != std::string::npos);
+// 글자로 보이지 않는 번호도 센다(2026-12-26 — 예전엔 둘 다 새 곡선이 그 번호를 다시 냈다 · rc 0).
+//   매개변수(`&이름`)로 적은 번호 — *PARAMETER 의 정수 값. 같은 이름의 정의가 여럿이면 모두 센다(넘쳐도 번호를 더 띄울 뿐이다)
+//   `*DEFINE_TABLE_MATRIX` 의 곡선 — 표 번호 다음부터 잇따른다(Vol_I 17-444 비고 1 의 같은 꼴 — 표 1000 · 곡선 1001 ~ 1004)
+std::set<int> ModelAssembler::curveIds(const std::vector<const std::vector<std::string>*>& files, std::string& unknown) {
+    std::set<int> ids;
+    auto add = [&ids](long long id, long long more) {
+        for (long long v = std::max(id, 1LL); v <= std::min<long long>(id + more, std::numeric_limits<int>::max()); ++v) ids.insert(static_cast<int>(v));
+    };
+    std::vector<std::pair<std::string, long long>> named;   // 매개변수로 적은 번호 칸 · 그 뒤에 잇따르는 곡선 수
+    for (const auto* L : files) {
+        bool glued = false, matrix = false, title = false;
+        int card = 0;        // 다음에 읽을 카드 — 1 번호 · 2 행렬의 크기 · 0 없음
+        std::string cell;
+        for (const auto& line : *L) {
+            if (!line.empty() && line[0] == '*') {
+                const std::string up = kw_upper(line);
+                matrix = up.rfind("*DEFINE_TABLE_MATRIX", 0) == 0;
+                // 번호 칸 바로 뒤에 글이 붙는 카드 — FID I10 · HEADING A70, TBID I10 · FILENAME A70
+                glued = matrix || up.rfind("*DEFINE_FUNCTION", 0) == 0;
+                card = glued || up.rfind("*DEFINE_CURVE", 0) == 0 || up.rfind("*DEFINE_TABLE", 0) == 0 ? 1 : 0;
+                title = up.find("_TITLE") != std::string::npos;
                 continue;
             }
-            inCurve = false;
-            continue;
+            if (card == 0 || (!line.empty() && line[0] == '$')) continue;
+            if (title) { title = false; continue; }
+            long long more = 0;
+            if (card == 1) {
+                // 앞 열 칸이 비면 LONG 의 스무 칸이다
+                const bool shortCell = line.substr(0, 10).find_first_not_of(' ') != std::string::npos;
+                const std::string head = glued ? line.substr(0, shortCell ? 10 : 20) : line;
+                const size_t at = head.find_first_not_of(" \t");
+                cell = at == std::string::npos ? std::string() : head.substr(at, head.find_first_of(" ,\t", at) - at);
+                card = matrix ? 2 : 0;
+            } else {                                        // NROW · NCOL — 곡선은 열마다 하나(NROW 가 음수면 행마다), 머리 하나는 뺀다
+                std::string t = line;
+                std::replace(t.begin(), t.end(), ',', ' ');
+                long long rows = 0, cols = 0;
+                std::istringstream is(t);
+                is >> rows >> cols;
+                more = (rows < 0 ? -rows : cols) - 1;
+                card = 0;
+                if (rows == 0 || cols <= 0 || more > 1000000) {
+                    if (unknown.empty()) unknown = "*DEFINE_TABLE_MATRIX " + cell + " 의 NROW · NCOL";
+                    continue;
+                }
+            }
+            int id = 0;
+            if (cell.size() > 1 && cell[0] == '&') named.emplace_back(cell, more);
+            else if (std::istringstream(cell) >> id) add(id, more);
         }
-        if (!inCurve || !needData) continue;
-        if (!line.empty() && line[0] == '$') continue;
-        if (needTitle) { needTitle = false; continue; }
-        needData = false;
-        inCurve = false;
-        // 함수는 번호 칸 바로 뒤에 제목이 붙는다(FID I10 · HEADING A70) — 앞 열 칸이 비면 LONG 의 스무 칸이다
-        const bool shortCell = function && line.substr(0, 10).find_first_not_of(' ') != std::string::npos;
-        std::istringstream iss(function ? line.substr(0, shortCell ? 10 : 20) : line);
-        int id = 0;
-        if (iss >> id) maxId = std::max(maxId, id);
-        else if (const size_t at = line.find('&'); unread && at != std::string::npos && line.find_first_not_of(' ') == at)
-            unread->push_back(line.substr(at, line.find_first_of(" ,", at) - at));   // 매개변수로 적은 번호 — 세지 못했다
     }
-    return maxId;
+    if (named.empty()) return ids;
+    std::map<std::string, std::set<int>> values;
+    std::set<std::string> formula;                          // 식으로 적은 이름 — 값을 셈하지 않는다
+    for (const auto* L : files)
+        for (const auto& b : cardcut::blocks(*L))
+            if (b.kw.rfind("*PARAMETER", 0) == 0)
+                newcontacts::eachParam(*L, b, [&](const std::string& n, const std::string& v) {
+                    int x = 0;
+                    if (b.kw.find("_EXPRESSION") != std::string::npos) formula.insert(n);
+                    else if (cards::flagInt(deckscan::trim(v), x)) values[n].insert(x);
+                });
+    for (const auto& [name, more] : named) {
+        const std::string n = kw_upper(name.substr(1));
+        for (int x : values[n]) add(x, more);
+        if (unknown.empty() && (values[n].empty() || formula.count(n))) unknown = name;
+    }
+    return ids;
+}
+
+std::string ModelAssembler::curveIdDoubt(const std::string& unknown, int first, int last) {
+    return "덱이 쓰는 곡선 · 표 · 함수 번호 가운데 " + unknown + " 의 값을 읽지 못했다 — 새 곡선 " + std::to_string(first) +
+           (last > first ? " ~ " + std::to_string(last) : std::string()) + " 과 겹치지 않는지 본다";
 }
 
 // 덱 글자에서 번호 발급이 보는 **정의 카드 머리**만 남긴다(2026-11-08 · `addedDecks_`) — 키워드 줄마다 그 블록의 주석 아닌 첫
@@ -1209,6 +1243,13 @@ static bool elformNumber(const std::string& s, int& elform, int& aliasKind) {
     return false;
 }
 
+// detect 가 파트를 이름 · 전체로 고르나(아니면 slave · master 로 짚은 쌍) — 단독 contact 와 같은 규칙. exclude 만 적으면 「나머지 모두」 인데, slave · master 를
+//   짚었으면 그 쌍이다
+static bool detectByName(const ContactAction& a) {
+    const bool sides = a.slave.pid > 0 || a.master.pid > 0 || !a.slave.pids.empty() || !a.master.pids.empty();
+    return a.scope == "all" || !a.includeKeys.empty() || (!a.excludeKeys.empty() && !sides);
+}
+
 // contact 의 면을 읽는 동작(detect · 세그먼트 create · facing)이 있으면 참 — pids 는 그 동작의 파트, all 은 이름 · 전체로 고른 detect(모든 파트).
 //   파트 번호만 쓰는 create 는 요소를 읽지 않는다
 static bool contactReadsFaces(const ContactOperation& op, std::vector<int>& pids, bool& all) {
@@ -1217,7 +1258,7 @@ static bool contactReadsFaces(const ContactOperation& op, std::vector<int>& pids
         const bool det = a.action == "detect";
         if (!det && !(a.action == "create" && (a.slave.asSegment || a.master.asSegment || (a.slave.facing && a.master.facing)))) continue;
         geo = true;
-        if (det && (a.scope == "all" || !a.includeKeys.empty() || !a.excludeKeys.empty())) { all = true; continue; }
+        if (det && detectByName(a)) { all = true; continue; }
         for (const ContactSide* sd : {&a.slave, &a.master}) {
             if (sd->pid > 0) pids.push_back(sd->pid);
             for (int q : sd->pids) if (q > 0) pids.push_back(q);
@@ -1898,6 +1939,10 @@ int ModelAssembler::inclMax(const std::function<int(const std::vector<std::strin
 //   뒤 contact 가 또 냈다(rc 0 — 같은 번호의 세트 두 벌 · 두 걸음은 3 · 4). 인클루드와 따로 둔다 — inclMax 를 「인클루드 안에서 쓰인다」 판정에도 쓴다
 int ModelAssembler::addedMax(const std::function<int(const std::vector<std::string>&)>& scan) const {
     if (addedKeywordBlocks_.empty()) return 0;
+    return scan(addedLines());
+}
+
+std::vector<std::string> ModelAssembler::addedLines() const {
     std::vector<std::string> lines;
     for (const auto& b : addedKeywordBlocks_) {
         size_t a = 0;
@@ -1908,7 +1953,15 @@ int ModelAssembler::addedMax(const std::function<int(const std::vector<std::stri
             a = e + 1;
         }
     }
-    return scan(lines);
+    return lines;
+}
+
+std::set<int> ModelAssembler::curveIdsInUse(std::string& unknown) const {
+    const std::vector<std::string> added = addedLines();
+    std::vector<const std::vector<std::string>*> files{&rawLines_, &added};
+    for (const auto& f : incl_.files) files.push_back(&f.lines);
+    for (const auto& d : addedDecks_) files.push_back(&d);
+    return curveIds(files, unknown);
 }
 
 // 멤버 커서를 인클루드 파일마다 **주 덱과 같은 규칙으로** 센 값 위로 올린다 — 같은 `KFileReader`
@@ -14827,7 +14880,9 @@ bool ModelAssembler::validateWarpageOperation(const WarpageOperation& op, const 
     // deflection_axis validation
     std::set<std::string> validAxes = {"+x", "-x", "+y", "-y", "+z", "-z", "x", "y", "z"};
     if (validAxes.find(op.deflectionAxis) == validAxes.end()) {
-        errors.push_back("deflection_axis must be one of: +x, -x, +y, -y, +z, -z");
+        errors.push_back("deflection_axis must be one of: +x, -x, +y, -y, +z, -z (got '" + op.deflectionAxis + "')");
+    } else if (op.plane.find(op.deflectionAxis.back()) != std::string::npos) {
+        errors.push_back("deflection_axis '" + op.deflectionAxis + "' must be perpendicular to plane " + op.plane);
     }
 
     // unit validation
@@ -14867,10 +14922,8 @@ bool ModelAssembler::validateWarpageOperation(const WarpageOperation& op, const 
 
     // Output errors
     if (!errors.empty()) {
-        errorMessage_ = "Warpage validation failed:\n";
-        for (const auto& err : errors) {
-            errorMessage_ += "  - " + err + "\n";
-        }
+        errorMessage_ = "warpage: ";   // 까닭을 모두 [ERROR] 줄 하나에(2026-12-26 — 전엔 그 줄이 「Warpage validation failed:」 뿐이고 까닭은 다음 줄부터였다)
+        for (const auto& err : errors) errorMessage_ += (&err == &errors.front() ? "" : " · ") + err;
         return false;
     }
 
@@ -18895,7 +18948,10 @@ bool ModelAssembler::applyMatswap(const MatswapOperation& op, const std::string&
     int maxHGID  = std::max({scanMax("*HOURGLASS"), hourglassIdTop(rawLines_),
                              inclMax([](const std::vector<std::string>& L) { return hourglassIdTop(L); }),
                              addedMax([](const std::vector<std::string>& L) { return hourglassIdTop(L); })});
-    int maxLCID  = std::max({curveIdTop(rawLines_), inclMax(curveIdTop), addedMax(curveIdTop)});   // 표 · 함수까지
+    std::string unknownCurve;   // 값을 모르는 곡선 번호
+    const std::set<int> curves = curveIdsInUse(unknownCurve);   // 표 · 함수까지
+    const int curveTop = curves.empty() ? 0 : *curves.rbegin();
+    int maxLCID  = curveTop;
     // SECID · MID 는 공용 커서(`maxSectionId_` · `maxMaterialId_` — 쌓인 섹션 · 재질 묶음까지 센 값 + 같은 assemble 의 앞 op 이 낸 번호)와
     // 견준다 — 앞 op 이 덧붙인 카드(새 재질 · 섹션)는 아직 rawLines_ 에 없어 이 훑기가 못 본다. 예전엔 offset 이 낸 MID 2 · SECID 2 를 뒤의
     // matswap 이 또 냈다(망가진 카드 2건 · 11-08 (d)). MID 는 공용 재질 훑기로 센다(열 재질 TMID · `*MAT_ADD_*` 는 MID 가 아니다)
@@ -18961,6 +19017,8 @@ bool ModelAssembler::applyMatswap(const MatswapOperation& op, const std::string&
         infoMessages.push_back("[matswap]   &" + p.name + " (" + idt + ") " +
                                std::to_string(p.ivalue) + " -> " + std::to_string(newVal));
     }
+
+    if (!unknownCurve.empty() && maxLCID > curveTop) infoMessages.push_back("[WARN] [matswap] " + curveIdDoubt(unknownCurve, curveTop + 1, maxLCID));
 
     // 낸 번호를 공용 커서에 올린다 — 뒤 op 이 같은 번호를 다시 내지 않게
     maxSectionId_  = std::max(maxSectionId_, maxSECID);
@@ -21276,9 +21334,9 @@ bool ModelAssembler::applyLoad(const LoadOperation& op) {
         for (const auto& c : op.loads) if (c.pid <= 0) byName = true;
         if (chainRefused("load", byName ? std::vector<int>{} : pids, CK_ALL, 0)) return false;
     }
-    if (op.loads.empty()) {
-        std::cout << "[load] No load cases specified\n";
-        return true;
+    if (op.loads.empty()) {   // 단독 load 와 같다(2026-12-26 — 예전엔 assemble 이 아무것도 하지 않고 rc 0 · boundary · rbe · contact 도)
+        errorMessage_ = "[load] 'loads' list is empty — 하중을 한 항목 이상 적는다. 출력 파일을 쓰지 않았습니다";
+        return false;
     }
 
     // 나뉜 파트는 인클루드 쪽 요소까지 얹은 메시에서 면을 고른다(2026-12-23 — 예전엔 주 덱의 것만 봐 자른 자리의 안쪽 면을 겉면으로 골랐다 · rc 0)
@@ -21291,7 +21349,10 @@ bool ModelAssembler::applyLoad(const LoadOperation& op) {
     // 인클루드 파일도 같은 스캐너로 센다(`inclMax`) — 이미 있는 번호를 다시 내지 않게
     // 세트 커서는 마지막으로 낸 번호를 든다 — 새 번호는 bumpId(정수 상한에서 멈추고 writeOutput 이 거절 · 2026-11-22)
     int setCursor = std::max({ld_findMaxSetSegmentId(rawLines_), inclMax(ld_findMaxSetSegmentId), addedMax(ld_findMaxSetSegmentId)});   // 앞 op 의 덧붙인 세트도(M16)
-    int curveCursor = std::max({curveIdTop(rawLines_), inclMax(curveIdTop), addedMax(curveIdTop)});
+    std::string unknownCurve;   // 값을 모르는 곡선 번호
+    const std::set<int> curves = curveIdsInUse(unknownCurve);
+    const int curveTop = curves.empty() ? 0 : *curves.rbegin();
+    int curveCursor = curveTop;
     std::vector<std::string> insertBlocks;
     int loadCount = 0;
 
@@ -21511,6 +21572,7 @@ bool ModelAssembler::applyLoad(const LoadOperation& op) {
     }
     maxSetId_ = std::max(maxSetId_, setCursor);   // 공용 세트 커서도 올린다 — 뒤 op(battery …)이 이 세트를 센다(2026-11-08 · G1)
 
+    if (!unknownCurve.empty() && curveCursor > curveTop) infoMessages.push_back("[WARN] [load] " + curveIdDoubt(unknownCurve, curveTop + 1, curveCursor));
     infoMessages.push_back("[load] Applied " + std::to_string(loadCount) + " load case(s)");
     return true;
 }
@@ -21755,11 +21817,11 @@ static std::string ca_getContactKeyword(const std::string& type) {
 // (`ct_applyMandatory` · `ct_writeMandatoryCards`, 10-24). Card 1-3(`ca_generateContact`) 바로 뒤에 붙인다.
 // 쓸 수 없는 형(필수 카드 꼴을 모르는 형 · ORFR · tiebreak 의 OPTION 이 없거나 13/14 …)이면 까닭을 찍고 false.
 // ⚠ 10-23 엔 필수 카드가 있는 형을 모두 거절했고, 그 전엔 Card 1-3 만 써서 필수 카드 없는 키워드를 냈다(rc 0).
-static bool ca_mandatoryCards(const ContactAction& act, const std::string& keyword, std::string& cards) {
+static bool ca_mandatoryCards(const ContactAction& act, const std::string& keyword, std::string& cards, std::string& why) {
     ContactDef d;
     std::string err;
     if (!ct_applyMandatory(act.card, keyword, d, err)) {
-        std::cout << "[ERROR] [contact] " << err << "\n";
+        why = "[contact] " + err;
         return false;
     }
     cards = ct_writeMandatoryCards(d);
@@ -21808,59 +21870,6 @@ static std::string ca_generateContact(const std::string& contactType,
     return ss.str();
 }
 
-// Get all part PIDs and titles — 리더가 읽은 파트 표(단독 contact 의 `ct_selectParts` 와 같은 출처)
-// ⚠ 예전엔 덱 줄을 따로 훑어 블록마다 첫 파트의 앞 10 칸만 PID 로 읽었다 — LONG 덱(20 칸)의 파트 · 빈 제목의 파트 · 한 블록에 쌓인
-//   둘째 파트부터가 말없이 빠져 detect 가 그 파트를 보지 않았다(rc 0 · 2026-12-22)
-static std::vector<std::pair<int, std::string>> ca_getPartList(const Mesh& mesh) {
-    std::vector<std::pair<int, std::string>> parts;
-    for (const auto& [pid, part] : mesh.getParts()) parts.push_back({pid, part.name});
-    return parts;
-}
-
-// Filter PIDs by include/exclude keywords (case-insensitive substring match)
-static std::vector<int> ca_filterPids(
-        const std::vector<std::pair<int, std::string>>& partList,
-        const std::vector<std::string>& includeKeys,
-        const std::vector<std::string>& excludeKeys) {
-    std::vector<int> result;
-    for (const auto& [pid, title] : partList) {
-        std::string upTitle = title;
-        for (auto& c : upTitle) c = (char)std::tolower((unsigned char)c);
-
-        // Check include (if specified, at least one must match)
-        if (!includeKeys.empty()) {
-            bool found = false;
-            for (const auto& key : includeKeys) {
-                std::string lowKey = key;
-                for (auto& c : lowKey) c = (char)std::tolower((unsigned char)c);
-                if (upTitle.find(lowKey) != std::string::npos) { found = true; break; }
-            }
-            if (!found) continue;
-        }
-        // Check exclude (if any matches, skip)
-        bool excluded = false;
-        for (const auto& key : excludeKeys) {
-            std::string lowKey = key;
-            for (auto& c : lowKey) c = (char)std::tolower((unsigned char)c);
-            if (upTitle.find(lowKey) != std::string::npos) { excluded = true; break; }
-        }
-        if (excluded) continue;
-        result.push_back(pid);
-    }
-    return result;
-}
-
-// Check if a PID pair already has a contact — 접촉은 정본 파서(`ct_parseContacts`)가 읽은 것(칸 폭 · 쉼표 · MPP 카드를 안다). PID 로 건 면만 본다
-static bool ca_pairHasExistingContact(const std::vector<ContactDef>& contacts,
-        int pidA, int pidB, const std::string& mode) {
-    for (const auto& c : contacts) {
-        if (mode == "tied" && c.type.find("TIED") == std::string::npos) continue;
-        if (c.sstyp != 3 || c.mstyp != 3) continue;
-        if ((c.ssid == pidA && c.msid == pidB) || (c.ssid == pidB && c.msid == pidA)) return true;
-    }
-    return false;
-}
-
 // Subtract tied faces from detected faces
 static std::vector<std::array<int,4>> ca_subtractFaces(
         const std::vector<std::array<int,4>>& allFaces,
@@ -21885,8 +21894,8 @@ static std::vector<std::array<int,4>> ca_subtractFaces(
 // ============================================================================
 bool ModelAssembler::applyContact(const ContactOperation& op) {
     if (op.actions.empty()) {
-        std::cout << "[contact] No contact actions specified\n";
-        return true;
+        errorMessage_ = "[contact] 'actions' list is empty — assemble 의 contact 는 actions 에 동작(create · detect)을 한 항목 이상 적는다. 출력 파일을 쓰지 않았습니다";
+        return false;
     }
     {   // ★slave · master 의 파트 번호가 덱에 없으면 rc 1(2026-12-22 — 예전엔 없는 파트를 가리키는 접촉 · 세트를 rc 0 으로 썼다)
         std::vector<int> named;
@@ -21928,7 +21937,7 @@ bool ModelAssembler::applyContact(const ContactOperation& op) {
             // --- CREATE ---
             std::string contactKw = ca_getContactKeyword(act.type);
             std::string mandCards;   // 필수 카드(없는 형이면 빈 글자)
-            if (!ca_mandatoryCards(act, contactKw, mandCards)) return false;
+            if (!ca_mandatoryCards(act, contactKw, mandCards, errorMessage_)) return false;
             int ssid = 0, msid = 0, sstyp = 0, mstyp = 0;
 
             // Resolve slave side
@@ -21946,8 +21955,8 @@ bool ModelAssembler::applyContact(const ContactOperation& op) {
             // 인라인 `slave: { pid: 1 }` 을 못 읽던 때 그 접촉이 그렇게 사라졌다(10-24 실측).
             const bool isSingle = contactKw.find("SINGLE_SURFACE") != std::string::npos;
             if (!isSingle && (slavePids.empty() || masterPids.empty())) {
-                std::cout << "[ERROR] [contact] create: *CONTACT_" << contactKw << " 에 " << (slavePids.empty() ? "slave" : "master")
-                          << "(pid · pids)가 없다 — 단일면 형이 아니면 둘 다 주어야 한다\n";
+                errorMessage_ = "[contact] create: *CONTACT_" + contactKw + " 에 " + (slavePids.empty() ? "slave" : "master") +
+                                "(pid · pids)가 없다 — 단일면 형이 아니면 둘 다 주어야 한다";
                 return false;
             }
 
@@ -22041,22 +22050,28 @@ bool ModelAssembler::applyContact(const ContactOperation& op) {
 
         } else if (act.action == "detect") {
             // --- DETECT ---
-            auto partList = ca_getPartList(baseMesh_);
-            std::vector<int> targetPids;
+            // ★파트를 고르는 뜻은 단독 contact 와 같다(같은 함수 · 2026-12-26) — include 에 든 파트를 exclude 로 뺀 것 말고 모든 파트와 견준다. 전엔 include 에 든
+            //   파트끼리만 견줘 하나만 고르면 접촉을 만들지 않았고, slave · master 를 짚고 exclude 를 함께 적으면 짚은 쌍 대신 exclude 의 나머지 모두를 썼다(rc 0)
+            ct_PartSelection sel;
+            auto sidePid = [](const ContactSide& s) { return s.pids.empty() ? s.pid : s.pids[0]; };   // 짚은 쪽을 대표하는 파트
+            const int slavePid = sidePid(act.slave), masterPid = sidePid(act.master);
 
-            if (act.scope == "all") {
-                // exclude 의 파트를 뺀 모든 파트 — 단독 contact 와 같다(2026-12-24 · 전엔 exclude 를 읽고도 쓰지 않았다 · rc 0)
-                targetPids = ca_filterPids(partList, {}, act.excludeKeys);
-            } else if (!act.includeKeys.empty() || !act.excludeKeys.empty()) {
-                targetPids = ca_filterPids(partList, act.includeKeys, act.excludeKeys);
-            } else if (act.slave.pid > 0 && act.master.pid > 0) {
-                // Explicit pair mode
-                auto sFaces = ld_extractSurface(baseMesh_, act.slave.pid);
-                auto mFaces = ld_extractSurface(baseMesh_, act.master.pid);
+            if (detectByName(act)) {
+                sel = ct_selectParts(baseMesh_, act.includeKeys.empty() ? "all" : act.scope, act.includeKeys, act.excludeKeys);
+            } else if (slavePid > 0 && masterPid > 0) {
+                // Explicit pair mode — pids 목록이면 그 파트들의 면을 합친다(단독과 같다 · 전엔 거절했다)
+                auto surface = [&](const ContactSide& s) {
+                    if (s.pids.empty()) return ld_extractSurface(baseMesh_, s.pid);
+                    std::vector<std::vector<std::array<int,4>>> per;
+                    for (int p : s.pids) per.push_back(ld_extractSurface(baseMesh_, p));
+                    return ct_mergeFaces(per);
+                };
+                auto sFaces = surface(act.slave);
+                auto mFaces = surface(act.master);
                 auto pairs = ca_detectContacting(sFaces, mFaces, baseMesh_,
-                    act.slave.pid, act.master.pid, act.tolerance, act.normalAngle);
+                    slavePid, masterPid, act.tolerance, act.normalAngle);
                 std::cout << "[contact] Detected " << pairs.size() << " facing pairs between PID "
-                          << act.slave.pid << " and PID " << act.master.pid << "\n";
+                          << slavePid << " and PID " << masterPid << "\n";
                 if (act.autoCreate && !pairs.empty()) {
                     std::set<int> sIdxSet, mIdxSet;
                     for (const auto& p : pairs) { sIdxSet.insert(p.faceA); mIdxSet.insert(p.faceB); }
@@ -22066,35 +22081,36 @@ bool ModelAssembler::applyContact(const ContactOperation& op) {
 
                     int sid1 = bumpId(setCursor, "세트 번호");
                     insertBlocks.push_back(ld_generateSetSegment(sid1, sf,
-                        "Detect_Slave_PID" + std::to_string(act.slave.pid)));
+                        "Detect_Slave_PID" + std::to_string(slavePid)));
                     int sid2 = bumpId(setCursor, "세트 번호");
                     insertBlocks.push_back(ld_generateSetSegment(sid2, mf,
-                        "Detect_Master_PID" + std::to_string(act.master.pid)));
+                        "Detect_Master_PID" + std::to_string(masterPid)));
 
                     std::string contactKw = ca_getContactKeyword(act.type);
                     std::string mandCards;   // 필수 카드(없는 형이면 빈 글자)
-                    if (!ca_mandatoryCards(act, contactKw, mandCards)) return false;
+                    if (!ca_mandatoryCards(act, contactKw, mandCards, errorMessage_)) return false;
                     std::string title = act.titlePrefix.empty() ? "" :
-                        act.titlePrefix + "_PID" + std::to_string(act.slave.pid) +
-                        "_PID" + std::to_string(act.master.pid);
+                        act.titlePrefix + "_PID" + std::to_string(slavePid) +
+                        "_PID" + std::to_string(masterPid);
                     insertBlocks.push_back(ca_generateContact(contactKw, title,
                         sid1, sid2, 0, 0, act.friction.value_or(0.0), nextContactId++) + mandCards);
                     contactCount++;
                 }
                 continue;
             } else {
-                std::cout << "[contact] ERROR: detect needs scope, include/exclude, or slave+master PIDs\n";
+                errorMessage_ = ctDetectNoPartsWhy(ai, slavePid > 0, masterPid > 0);
                 return false;
             }
 
-            if (targetPids.size() < 2) {
-                std::cout << "[WARN] [contact] Less than 2 parts for detection, skipping\n";
+            if (sel.targetPids.empty() || sel.counterPids.size() < 2) {
+                std::cout << "[WARN] [contact] " << (sel.targetPids.empty() ? "detect: no target parts matched" : "Less than 2 parts for detection, skipping") << "\n";
                 continue;
             }
+            const std::set<int> target(sel.targetPids.begin(), sel.targetPids.end());
 
-            // Extract surfaces for all target PIDs
+            // Extract surfaces — 견줄 파트 모두(고른 파트는 그 가운데 든다)
             std::map<int, std::vector<std::array<int,4>>> pidFaces;
-            for (int pid : targetPids) {
+            for (int pid : sel.counterPids) {
                 auto faces = ld_extractSurface(baseMesh_, pid);
                 if (!faces.empty()) pidFaces[pid] = std::move(faces);
             }
@@ -22105,8 +22121,9 @@ bool ModelAssembler::applyContact(const ContactOperation& op) {
             std::vector<ContactDef> exContacts;
             std::vector<SetDef> exSets;
             ct_SegOwners segOwners;
-            if (act.subtractExisting || !act.skipExisting.empty()) exContacts = ct_parseContacts(rawLines_);
-            if (act.subtractExisting) {
+            // skip_existing 도 같은 읽기를 쓴다(2026-12-26 — 전엔 두 쪽을 파트 번호로 건 접촉만 알아봐, 파트 · 세그먼트 세트로 묶인 쌍에 접촉을 하나 더 만들었다 · rc 0)
+            if (act.subtractExisting || !act.skipExisting.empty()) {
+                exContacts = ct_parseContacts(rawLines_);
                 exSets = ct_parseSets(rawLines_);
                 ct_resolveSetRanges(exSets, baseMesh_);
                 segOwners = ct_segmentOwners(pidFaces);
@@ -22120,10 +22137,11 @@ bool ModelAssembler::applyContact(const ContactOperation& op) {
             for (int i = 0; i < (int)pids.size(); ++i) {
                 for (int j = i + 1; j < (int)pids.size(); ++j) {
                     int pidA = pids[i], pidB = pids[j];
+                    if (!target.count(pidA) && !target.count(pidB)) continue;   // 고른 파트가 낀 쌍만
 
                     // Skip existing check
                     if (!act.skipExisting.empty()) {
-                        if (ca_pairHasExistingContact(exContacts, pidA, pidB, act.skipExisting))
+                        if (ct_pairHasExisting(pidA, pidB, exContacts, exSets, act.skipExisting, &segOwners))
                             continue;
                     }
 
@@ -22171,7 +22189,7 @@ bool ModelAssembler::applyContact(const ContactOperation& op) {
 
                         std::string contactKw = ca_getContactKeyword(act.type);
                         std::string mandCards;   // 필수 카드(없는 형이면 빈 글자)
-                        if (!ca_mandatoryCards(act, contactKw, mandCards)) return false;
+                        if (!ca_mandatoryCards(act, contactKw, mandCards, errorMessage_)) return false;
                         std::string title;
                         if (!act.titlePrefix.empty())
                             title = act.titlePrefix + "_PID" + std::to_string(pidA) + "_PID" + std::to_string(pidB);
@@ -22185,8 +22203,8 @@ bool ModelAssembler::applyContact(const ContactOperation& op) {
                       << pids.size() << " parts\n";
 
         } else {
-            std::cout << "[contact] ERROR: Unknown action '" << act.action
-                      << "' (assemble supports: create, detect)\n";
+            errorMessage_ = "[contact] [" + std::to_string(ai) + "] " + (act.action.empty() ? std::string("action 이 없다") : "모르는 action '" + act.action + "'") +
+                            " (assemble supports: create, detect)";
             return false;
         }
     }
@@ -22442,8 +22460,8 @@ bool ModelAssembler::applyBoundary(const BoundaryOperation& op) {
         if (chainRefused("boundary", byName ? std::vector<int>{} : pids, CK_ALL, 0)) return false;
     }
     if (op.boundaries.empty()) {
-        std::cout << "[boundary] No boundary cases specified\n";
-        return true;
+        errorMessage_ = "[boundary] 'boundaries' list is empty — 고정할 자리를 한 항목 이상 적는다. 출력 파일을 쓰지 않았습니다";
+        return false;
     }
 
     // `dof` 없이 칸(dofx … dofrz)만 적은 항목은 dof: custom 이다(2026-12-23 — 예전엔 기본값 all 이 이겨 여섯을 모두 고정했다 · rc 0 · 경고 없음)
@@ -22469,6 +22487,13 @@ bool ModelAssembler::applyBoundary(const BoundaryOperation& op) {
         // 낱말과 어긋나는 칸은 쓰지 않는다 — 그렇다고 말한다 · 하나도 고정하지 않는 항목도(2026-12-23)
         static const char* const cellName[6] = {"dofx", "dofy", "dofz", "dofrx", "dofry", "dofrz"};
         const int cell[6] = {cases[i].dofx, cases[i].dofy, cases[i].dofz, cases[i].dofrx, cases[i].dofry, cases[i].dofrz};
+        // 칸의 값은 1(고정)과 0 뿐이다(Vol_I *BOUNDARY_SPC 「Insert 1 …」) — 그 밖의 수는 뜻이 없다(2026-12-26 — 예전엔 5 · -1 을 카드에 그대로 썼다 · rc 0)
+        for (int k = 0; k < 6; ++k)
+            if (cell[k] != 0 && cell[k] != 1) {
+                errorMessage_ = "boundary: boundaries[" + std::to_string(i) + "]: " + cellName[k] + ": " + std::to_string(cell[k]) +
+                                " 는 쓸 수 없다 — 1(고정)이나 0(고정하지 않음)을 적는다. 출력 파일을 쓰지 않았습니다";
+                return false;
+            }
         std::string lost;
         for (int k = 0; k < 6; ++k)
             if (((cases[i].dofCells >> k) & 1) && cell[k] != dof[k]) lost += (lost.empty() ? "" : " · ") + std::string(cellName[k]) + ": " + std::to_string(cell[k]);
@@ -22711,8 +22736,8 @@ bool ModelAssembler::applyRbe(const RbeOperation& op) {
         if (chainRefused("rbe", byName ? std::vector<int>{} : pids, CK_ALL, 0)) return false;
     }
     if (op.constraints.empty()) {
-        std::cout << "[rbe] No RBE constraints specified\n";
-        return true;
+        errorMessage_ = "[rbe] 'rbe' list is empty — 묶을 자리를 한 항목 이상 적는다. 출력 파일을 쓰지 않았습니다";
+        return false;
     }
 
     // select 는 두 값뿐이다 — 아래 분기가 'direction' 만 갈라내므로 오타는 조용히 'all'(면 전체)이
@@ -23522,19 +23547,19 @@ bool ModelAssembler::applyDatabase(const DatabaseOperation& op) {
     double dtPlot = op.dtPlot > 0 ? op.dtPlot : dt * 10.0;
     double dtThdt = op.dtThdt > 0 ? op.dtThdt : dt;
 
-    // Scan rawLines_ for already-existing *DATABASE_ keywords
+    // 이미 있는 *DATABASE_ 카드 — 주 덱 · 인클루드 · 앞 op 이 더한 카드(2026-12-26 — 예전엔 주 덱만 보아 database 를 두 번 적으면 두 벌을 냈다)
     std::set<std::string> existing;
-    for (const auto& line : rawLines_) {
-        if (!deckscan::isKeywordLine(line)) continue;   // 1열 규칙 — 들여 쓴 「  *DATABASE_…」 글(*COMMENT · 제목)은 있는 카드가 아니다
-        std::string up = line;
-        for (auto& c : up) c = (char)toupper((unsigned char)c);
-        std::string tr = up;
-        while (!tr.empty() && std::isspace((unsigned char)tr.front())) tr.erase(tr.begin());
-        if (tr.find("*DATABASE_") == 0) {
-            size_t e = tr.find_first_of(" \t\r\n");
-            existing.insert(e != std::string::npos ? tr.substr(0, e) : tr);
+    auto scan = [&existing](const std::vector<std::string>& L) {
+        for (const auto& line : L) {
+            if (!deckscan::isKeywordLine(line)) continue;   // 1열 규칙 — 들여 쓴 「  *DATABASE_…」 글(*COMMENT · 제목)은 있는 카드가 아니다
+            const std::string kw = deckscan::kwBare(deckscan::keywordToken(line));
+            if (kw.rfind("*DATABASE_", 0) == 0) existing.insert(kw);
         }
-    }
+    };
+    scan(rawLines_);
+    scan(addedLines());
+    for (const auto& f : incl_.files) scan(f.lines);
+    for (const auto& d : addedDecks_) scan(d);
 
     // ASCII keyword → *DATABASE_XXX map
     static const std::pair<const char*, const char*> ASCII_KW[] = {
@@ -23561,13 +23586,13 @@ bool ModelAssembler::applyDatabase(const DatabaseOperation& op) {
     std::ostringstream blk;
     blk << "$\n$ === DATABASE OUTPUT CONTROL (KooRemapper) ===\n$\n";
     char buf[128];
-    int inserted = 0;
+    int inserted = 0, kept = 0;
 
     for (const auto& [name, kw] : ASCII_KW) {
         if (!enabledAscii.count(name)) continue;
         std::string kwUp = kw;
         for (auto& c : kwUp) c = (char)toupper((unsigned char)c);
-        if (existing.count(kwUp)) continue;
+        if (existing.count(kwUp)) { ++kept; continue; }
         blk << kw << "\n";
         blk << "$#        dt    binary      lcur     ioopt\n";
         snprintf(buf, sizeof(buf), "%10.4g%10d%10d%10d\n", dt, 0, 0, 1);
@@ -23578,7 +23603,7 @@ bool ModelAssembler::applyDatabase(const DatabaseOperation& op) {
         if (!enabledBinary.count(name)) continue;
         std::string kwUp = kw;
         for (auto& c : kwUp) c = (char)toupper((unsigned char)c);
-        if (existing.count(kwUp)) continue;
+        if (existing.count(kwUp)) { ++kept; continue; }
         double interval = dt;
         if (std::string(name) == "d3plot") interval = dtPlot;
         else if (std::string(name) == "d3thdt") interval = dtThdt;
@@ -23588,7 +23613,8 @@ bool ModelAssembler::applyDatabase(const DatabaseOperation& op) {
         blk << buf;
         ++inserted;
     }
-    if (extentBinary && !existing.count("*DATABASE_EXTENT_BINARY")) {
+    if (extentBinary && existing.count("*DATABASE_EXTENT_BINARY")) ++kept;
+    else if (extentBinary) {
         blk << "*DATABASE_EXTENT_BINARY\n";
         blk << "$#   neiph     neips    maxint    strflg    sigflg    epsflg    rltflg    engflg\n";
         snprintf(buf, sizeof(buf), "%10d%10d%10d%10d%10d%10d%10d%10d\n",
@@ -23605,6 +23631,7 @@ bool ModelAssembler::applyDatabase(const DatabaseOperation& op) {
     std::ostringstream msg;
     msg << "[database] " << inserted << " keywords inserted (preset: "
         << (op.preset.empty() ? "custom" : op.preset) << ")";
+    if (kept > 0) msg << " · 이미 있는 카드 " << kept << " 개는 그대로 두었다(간격 · 칸을 고치지 않는다)";
     infoMessages.push_back(msg.str());
     return true;
 }
@@ -26207,7 +26234,7 @@ static void ma_contactIdsIn(const std::vector<std::string>& lines, std::vector<l
         if (c.hasId && c.idCid > 0) out.push_back(c.idCid);
 }
 
-std::vector<std::vector<std::pair<long long, long long>>> ModelAssembler::batteryTakenSpans() const {
+std::vector<std::vector<std::pair<long long, long long>>> ModelAssembler::batteryTakenSpans(std::string& unknownCurve) const {
     std::vector<std::vector<long long>> ids(bat::FAM_COUNT);
     auto scanLines = [&ids](const std::vector<std::string>& L) {
         ma_nodeIdsIn(L, ids[bat::FAM_NODE]);
@@ -26215,7 +26242,7 @@ std::vector<std::vector<std::pair<long long, long long>>> ModelAssembler::batter
         ma_partIdsIn(L, ids[bat::FAM_PART]);
         for (int v : cur_scanSectionIdsInUse(L)) ids[bat::FAM_SECTION].push_back(v);
         for (int v : matids::inUse(L)) ids[bat::FAM_MAT].push_back(v);
-        for (int fam : {bat::FAM_TMAT, bat::FAM_HOURGLASS, bat::FAM_CURVE}) ma_definedIdsIn(L, fam, ids[static_cast<size_t>(fam)]);
+        for (int fam : {bat::FAM_TMAT, bat::FAM_HOURGLASS}) ma_definedIdsIn(L, fam, ids[static_cast<size_t>(fam)]);
         cur_setIdsIn(L, ids[bat::FAM_SET]);
         ma_contactIdsIn(L, ids[bat::FAM_CONTACT]);
     };
@@ -26223,14 +26250,8 @@ std::vector<std::vector<std::pair<long long, long long>>> ModelAssembler::batter
     scanLines(rawLines_);
     for (const auto& f : incl_.files) scanLines(f.lines);
     for (const auto& d : addedDecks_) scanLines(d);
-    {
-        std::vector<std::string> pending;
-        for (const auto& blk : addedKeywordBlocks_) {
-            std::istringstream in(blk);
-            for (std::string l; std::getline(in, l);) pending.push_back(l);
-        }
-        scanLines(pending);
-    }
+    scanLines(addedLines());
+    for (int v : curveIdsInUse(unknownCurve)) ids[bat::FAM_CURVE].push_back(v);
     // 메모리 — 리더가 읽은 것(주 덱) · 앞 op 이 더한 절점 · 요소
     for (const auto& [nid, n] : baseMesh_.nodes) { (void)n; ids[bat::FAM_NODE].push_back(nid); }
     for (const auto& [eid, e] : baseMesh_.elements) { (void)e; ids[bat::FAM_ELEM].push_back(eid); }
@@ -26386,17 +26407,11 @@ bool ModelAssembler::applyBattery(const BatteryOperation& op, const std::string&
         return false;
     }
     for (const auto& w : cfg.warnings) infoMessages.push_back("[WARN] " + w);   // D12 — 모르는 키(rc 그대로)
-    // ★온도로 부풀리는 battery(2026-12-24) — 온도와 그 뒤의 압입은 battery 의 해석 시간으로 걸리는데 기존 덱의 해석 끝 시간은 따로다 · 온도 하중이 덱에
-    //   둘이면 겹친다
+    // ★온도로 부풀리는 battery(2026-12-24) — 온도와 그 뒤의 압입은 battery 의 해석 시간으로 걸리는데 기존 덱의 해석 끝 시간은 따로다(짧으면 말한다 — 길면 곡선이 끝
+    //   값을 붙든다) · 기존 덱의 온도 하중과 겹치거나 함께 쓸 수 없는지 본다
     const bool swells = batterySwellsByTemperature(cfg);
     double hostEnd = kw_readEndtime(rawLines_);   // 카드가 없으면 -1 — 인클루드에서 찾는다
     for (const auto& f : incl_.files) if (hostEnd < 0.0) hostEnd = kw_readEndtime(f.lines);
-    if (batteryBuildsImpactor(cfg) && cfg.hold && hostEnd > cfg.terminationTime * 1.0001) {   // ENDTIM 칸은 다섯 자리다
-        char w[400];
-        snprintf(w, sizeof(w), "[battery] 기존 덱의 해석 끝 시간(ENDTIM) %g 이 압입 곡선의 끝 %g(termination_time)보다 길다 — 하중 곡선은 끝점 뒤에서 0 이라(Vol_I 17-100) 그 뒤로 압입자가 처음 자리로 돌아간다. termination_time 을 기존 덱의 ENDTIM 과 같게 적는다",
-                 hostEnd, cfg.terminationTime);
-        infoMessages.push_back(std::string("[WARN] ") + w);
-    }
     if (swells) {
         const double ramp = batteryEndTime(cfg) * 0.5, press = batteryPressTime(cfg);
         const char* key = batteryEndTimeKey(cfg);
@@ -26410,11 +26425,25 @@ bool ModelAssembler::applyBattery(const BatteryOperation& op, const std::string&
         if (w[0]) infoMessages.push_back(std::string("[WARN] ") + w);
     }
     if (swells) {
-        std::string has = batterySwellLoad_ ? "앞 battery 의 *LOAD_THERMAL_VARIABLE" : "", solver;
+        // battery 의 온도 하중은 제 절점 세트에만 걸린다(2026-12-26) — 같은 종류(*LOAD_THERMAL_VARIABLE…)는 함께 쓸 수 있고(Vol_I 33-151), 기존 덱의 것이 모든
+        //   절점(NSID 0)에 걸 때만 battery 의 절점에서 겹친다
+        std::string has, solver;
         auto look = [&](const std::vector<std::string>& L) {
-            for (size_t i = 0, n = deckscan::firstEndLine(L); i < n && has.empty(); ++i)
-                if (deckscan::isKeywordLine(L[i]))
-                    if (const std::string kw = deckscan::kwBare(deckscan::keywordToken(L[i])); kw.rfind("*LOAD_THERMAL_", 0) == 0) has = kw;
+            for (size_t i = 0, n = deckscan::firstEndLine(L); i < n && has.empty(); ++i) {
+                if (!deckscan::isKeywordLine(L[i])) continue;
+                const std::string kw = deckscan::kwBare(deckscan::keywordToken(L[i]));
+                if (kw.rfind("*LOAD_THERMAL_", 0) != 0 || kw.rfind("*LOAD_THERMAL_VARIABLE_", 0) == 0) continue;
+                bool hits = kw != "*LOAD_THERMAL_VARIABLE";
+                size_t j = i + 1;
+                while (j < n && !deckscan::isKeywordLine(L[j])) ++j;
+                const std::vector<std::string> card(L.begin() + static_cast<long>(i), L.begin() + static_cast<long>(j));
+                const auto data = cardcut::blocks(card).front().data;
+                for (size_t k = 0; !hits && k < data.size(); k += 2) {   // 두 장이 한 벌 — 첫 장의 첫 칸이 NSID
+                    const auto f = cardcut::cut(card[data[k]], kw_cardWidth(L[i], deckFieldWidth(L))).f;
+                    hits = f.empty() || f[0].find_first_not_of("+0") == std::string::npos;
+                }
+                if (hits) has = kw;
+            }
             const kw_CardSlot s = kw_findCard(L, "*CONTROL_SOLUTION");
             const int soln = s.line < 0 ? 0 : std::atoi(kw_cardCell(L[s.line], s.w, 0).c_str());
             if (solver.empty() && (soln == 1 || soln == 2)) solver = "기존 덱의 *CONTROL_SOLUTION " + std::to_string(soln);
@@ -26423,21 +26452,21 @@ bool ModelAssembler::applyBattery(const BatteryOperation& op, const std::string&
         for (const auto& f : incl_.files) look(f.lines);
         if (!has.empty())
             infoMessages.push_back("[WARN] [battery] 덱에 온도 하중(" + has + ")이 이미 있다 — " +
-                                   (has.find("*LOAD_THERMAL_VARIABLE") != std::string::npos
-                                        ? "battery 의 온도 하중은 모든 절점에 걸려 둘이 겹친다. 겹친 절점의 온도를 어떻게 합치는지는 매뉴얼에 없다"
+                                   (has == "*LOAD_THERMAL_VARIABLE"
+                                        ? "모든 절점(NSID 0)에 걸려 battery 의 온도 하중과 battery 의 절점에서 겹친다. 겹친 절점의 온도를 어떻게 합치는지는 매뉴얼에 없다"
                                         : "battery 의 온도 하중(*LOAD_THERMAL_VARIABLE)과 종류가 다르다. 종류가 다른 온도 하중은 함께 쓸 수 없다(Vol_I 33-151)") +
                                    " — 하나만 남긴다");
         // 온도 하중은 구조 해석에서만 걸린다
         if (!solver.empty())
             infoMessages.push_back("[WARN] [battery] 덱이 열 해석을 켠다(" + solver + ") — 열 해석 · 열-구조 연성 해석은 *LOAD_THERMAL_* 을 무시한다(Vol_I 33-151). "
                                    "이 battery 는 부풀지 않는다 — 한 덱에 하나만 둔다");
-        batterySwellLoad_ = true;
     }
 
     // Output prefix override — 어느 쪽이든 그 값을 적은 YAML 의 폴더 기준(ma_batteryOutput · 2026-11-07)
     const std::string writtenOut = op.output.empty() ? cfg.output : op.output;   // YAML 에 적힌 그대로 — *INCLUDE 이름을 정할 때
     cfg.output = ma_batteryOutput(op.output, cfg.output, configDir, cfgPath);
     noteInput(cfgPath, "battery config");   // 쓰기 관문이 산출과 견준다(2026-11-07)
+    noteInput(batteryDynainPath(cfg, deckscan::dirOf(outputPrefix + ".k")), "dynain");
     const std::string deckPath = batteryKFilePath(cfg);
     if (op.nodeIdOffset < 0 || op.elemIdOffset < 0) {
         errorMessage_ = "[battery] node_id_offset · elem_id_offset 은 0(저절로 — 겹칠 때만 옮긴다) 또는 양수다";
@@ -26477,7 +26506,8 @@ bool ModelAssembler::applyBattery(const BatteryOperation& op, const std::string&
         errorMessage_ = "[battery] " + err;
         return false;
     }
-    const auto taken = batteryTakenSpans();
+    std::string unknownCurve;
+    const auto taken = batteryTakenSpans(unknownCurve);
     bat::IdShift by{};
     std::vector<std::vector<long long>> mine(bat::FAM_COUNT);   // battery 의 족마다 번호(정렬 · 중복 없음)
     for (int fam = 0; fam < bat::FAM_COUNT; ++fam) {
@@ -26493,12 +26523,15 @@ bool ModelAssembler::applyBattery(const BatteryOperation& op, const std::string&
             return false;
         }
     }
+    if (const auto& c = mine[bat::FAM_CURVE]; !unknownCurve.empty() && !c.empty())
+        infoMessages.push_back("[WARN] [battery] " + curveIdDoubt(unknownCurve, static_cast<int>(c.front() + by[bat::FAM_CURVE]), static_cast<int>(c.back() + by[bat::FAM_CURVE])));
     if (sr.includesDynain && (by[bat::FAM_NODE] != 0 || by[bat::FAM_ELEM] != 0)) {
         errorMessage_ = "[battery] battery 덱이 *INCLUDE_DYNAIN(" + cfg.dynainFile + ")을 끌어온다 — 번호를 옮기면(절점 +" +
                         std::to_string(by[bat::FAM_NODE]) + " · 요소 +" + std::to_string(by[bat::FAM_ELEM]) +
                         ") 다른 실행이 쓴 그 dynain 의 번호와 어긋난다. assemble 의 battery 에서는 use_dynain 을 끄라. 아무 파일도 쓰지 않았다";
         return false;
     }
+    const std::string overWarn = batteryDynainOverlapWarning(cfg, deckText, deckscan::dirOf(outputPrefix + ".k"));   // dynain 이 있으면 번호를 옮기지 않는다(위)
     std::string shifted;
     bat::ShiftResult srAfter;
     if (!bat::shiftBatteryIds(deckText, by, shifted, srAfter, err)) {
@@ -26582,6 +26615,7 @@ bool ModelAssembler::applyBattery(const BatteryOperation& op, const std::string&
     // ★use_dynain: true 인데 dynain_file 이 비면 battery 덱에 *INCLUDE_DYNAIN 이 빠진다 — 알린다(2026-11-08 · 예전엔 말없이)
     const std::string dynWarn = batteryDynainSkipWarning(cfg);
     if (!dynWarn.empty()) infoMessages.push_back("[WARN] " + dynWarn);
+    if (!overWarn.empty()) infoMessages.push_back("[WARN] " + overWarn);
     return true;
 }
 

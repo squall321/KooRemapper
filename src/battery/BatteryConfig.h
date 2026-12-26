@@ -80,23 +80,24 @@ struct BatteryMatCu : public BatteryMatCC {
 };
 
 // ── Material: CuAl composite CC (MID=9, merge_cc mode) ───────
-// Weighted average: Cu 40% + Al 60% (by volume)
+// Weighted average by volume — 섞은 솔리드의 두께가 cu_cc + al_cc 라 구리의 몫 f 는 두께의 비다(기본 두께 0.008 · 0.012 면 Cu 40% + Al 60%)
 struct BatteryMatCuAl : public BatteryMatCC {
-    BatteryMatCuAl() { mix(BatteryMatCu(), BatteryMatCC()); }
-    // 설정을 다 읽은 뒤 준 물성으로 다시 섞는다 — 예전엔 materials.al_cc · cu_cc 의 값이 섞은 재질에 닿지 않았다(2026-12-23)
-    void mix(const BatteryMatCC& cu, const BatteryMatCC& al) {
-        rho  = 0.4*cu.rho  + 0.6*al.rho;    // ~5.206e-9 ton/mm³
-        E    = 0.4*cu.E    + 0.6*al.E;      // 85400 MPa
-        nu   = 0.4*cu.nu   + 0.6*al.nu;     // 0.334
+    BatteryMatCuAl() { mix(BatteryMatCu(), BatteryMatCC(), 0.4); }
+    // 설정을 다 읽은 뒤 준 물성과 두께로 다시 섞는다 — 예전엔 materials.al_cc · cu_cc 의 값(2026-12-23)도, 준 두께(2026-12-26 — 늘 0.4 : 0.6)도 닿지 않았다
+    void mix(const BatteryMatCC& cu, const BatteryMatCC& al, double f) {
+        const double g = 1.0 - f;
+        rho  = f*cu.rho  + g*al.rho;    // ~5.206e-9 ton/mm³ (f 0.4 일 때 — 아래도)
+        E    = f*cu.E    + g*al.E;      // 85400 MPa
+        nu   = f*cu.nu   + g*al.nu;     // 0.334
         G    = E / (2.0*(1.0+nu));
-        A    = 0.4*cu.A    + 0.6*al.A;      // 78 MPa
-        B    = 0.4*cu.B    + 0.6*al.B;      // 182.8 MPa
-        N    = 0.4*cu.N    + 0.6*al.N;      // 0.232
-        C    = 0.4*cu.C    + 0.6*al.C;      // 0.0184
-        M    = 0.4*cu.M    + 0.6*al.M;      // 1.036
-        TM   = std::min(cu.TM, al.TM);      // lower melt point (Al limited)
-        CP   = 0.4*cu.CP   + 0.6*al.CP;     // 695.8e6 mJ/ton·K
-        cond = 0.4*cu.cond + 0.6*al.cond;   // 302.6 W/m·K
+        A    = f*cu.A    + g*al.A;      // 78 MPa
+        B    = f*cu.B    + g*al.B;      // 182.8 MPa
+        N    = f*cu.N    + g*al.N;      // 0.232
+        C    = f*cu.C    + g*al.C;      // 0.0184
+        M    = f*cu.M    + g*al.M;      // 1.036
+        TM   = std::min(cu.TM, al.TM);  // lower melt point (Al limited)
+        CP   = f*cu.CP   + g*al.CP;     // 695.8e6 mJ/ton·K
+        cond = f*cu.cond + g*al.cond;   // 302.6 W/m·K
     }
 };
 

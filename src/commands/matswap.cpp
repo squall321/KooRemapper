@@ -299,8 +299,12 @@ int runMatswap(const std::string& modelFile, const std::string& bundleFile,
     // 다시 받았다(옛 블록을 통째로 지운 뒤 다른 파트가 그 번호로 번들 섹션을 조용히 가리켰다)
     int maxHGID  = std::max(scanMax("*HOURGLASS"), KooRemapper::ids::maxOverClosure(modelLines, inclClosure,
         [](const std::vector<std::string>& L) { return KooRemapper::ModelAssembler::hourglassIdTop(L); }));
-    int maxLCID  = KooRemapper::ids::maxOverClosure(modelLines, inclClosure,
-        [](const std::vector<std::string>& L) { return KooRemapper::ModelAssembler::curveIdTop(L); });   // 표 · 함수까지
+    std::string unknownCurve;   // 값을 모르는 곡선 번호
+    std::vector<const std::vector<std::string>*> deckFiles{&modelLines};
+    for (const auto& f : inclClosure.files) deckFiles.push_back(&f.lines);
+    const std::set<int> curves = KooRemapper::ModelAssembler::curveIds(deckFiles, unknownCurve);   // 표 · 함수까지
+    const int curveTop = curves.empty() ? 0 : *curves.rbegin();
+    int maxLCID  = curveTop;
     int maxSECID = std::max(scanMax("*SECTION"), KooRemapper::ids::maxOverClosure(modelLines, inclClosure,
         [](const std::vector<std::string>& L) { return KooRemapper::ModelAssembler::sectionIdTop(L); }));
     // MID 는 공용 재질 훑기로 센다 — 열 재질의 TMID · `*MAT_ADD_*` 의 첫 칸(MID · PID)은 MID 가 아니고, 쌓인 재질 묶음은 센다(11-08 (d) ·
@@ -362,6 +366,7 @@ int runMatswap(const std::string& modelFile, const std::string& bundleFile,
         console.error("[matswap] " + idWhy + " — 출력 파일을 쓰지 않았습니다");
         return 1;
     }
+    if (!unknownCurve.empty() && maxLCID > curveTop) console.warning("[matswap] " + KooRemapper::ModelAssembler::curveIdDoubt(unknownCurve, curveTop + 1, maxLCID));
     // Sort by name length descending to avoid prefix collisions
     std::vector<std::pair<std::string,int>> sortedRemap(remap.begin(), remap.end());
     std::sort(sortedRemap.begin(), sortedRemap.end(),
