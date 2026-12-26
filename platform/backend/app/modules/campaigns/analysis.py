@@ -12,8 +12,30 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import (Campaign, CampaignPartGroup, CampaignRun, CampaignSite, CampaignSiteMetric, CriteriaBinding,
                         ImpactCase, ImpactReport, PartMap)
+from app.modules.campaigns import angles as G
 from app.modules.campaigns import health as H
 from app.modules.campaigns import services as svc
+from app.reports.headline import TO_MPA, stress_unit, unit_system
+
+_STRESS_KEYS = [k for k, unit in G.METRIC_UNITS.items() if unit == "MPa"]
+
+
+async def _report_heads(db: AsyncSession, report_ids: set[str]) -> dict[str, dict]:
+    """리포트마다 `{kind, names{파트 id: 이름}, unit_known, to_mpa}` — 캠페인의 기준값 · 지표는 MPa 라 응력을 리포트의 단위계에서 옮긴다."""
+    if not report_ids:
+        return {}
+    rows = await db.execute(select(ImpactReport.id, ImpactReport.kind, ImpactReport.parts, ImpactReport.summary, ImpactReport.sim_params)
+                            .where(ImpactReport.id.in_(report_ids)))
+    return {r.id: {"kind": r.kind, "names": {str(p.get("part_id")): p.get("name") for p in r.parts or [] if isinstance(p, dict)},
+                   "unit_known": bool(unit_system(r.summary, r.sim_params)), "to_mpa": TO_MPA[stress_unit(r.summary, r.sim_params)]} for r in rows}
+
+
+def _in_mpa(parts_metrics: dict | None, k: float) -> dict:
+    """응력 지표에 k 를 곱한 사본 — k 가 1 이면 그대로."""
+    if k == 1.0 or not parts_metrics:
+        return parts_metrics or {}
+    return {pid: {**m, **{s: m[s] * k for s in _STRESS_KEYS if isinstance(m.get(s), (int, float)) and not isinstance(m.get(s), bool)}} if isinstance(m, dict) else m
+            for pid, m in parts_metrics.items()}
 
 
 async def analysis_runs(db: AsyncSession, campaign: Campaign, *, include_invalid: bool = False, include_ke_jump: bool = False,
@@ -50,15 +72,17 @@ async def analysis_runs(db: AsyncSession, campaign: Campaign, *, include_invalid
         gens[r.config_generation] = gens.get(r.config_generation, 0) + 1
     cases: dict[str, list[dict]] = {}
     rids = {r.report_id for r, _ in picked}
+    heads = await _report_heads(db, rids)
     if rids:
         for cs in (await db.execute(
             select(ImpactCase).where(ImpactCase.report_id.in_(rids)).order_by(ImpactCase.report_id, ImpactCase.id)
         )).scalars():
             cases.setdefault(cs.report_id, []).append({"case_key": cs.case_key, "identity": cs.identity,
-                                                       "parts_metrics": cs.parts_metrics or {}})
+                                                       "parts_metrics": _in_mpa(cs.parts_metrics, heads[cs.report_id]["to_mpa"])})
     runs = [{"run_key": r.run_key, "doe": r.doe, "pitch": r.pitch, "roll": r.roll, "report_id": r.report_id,
              "config_generation": r.config_generation, "impacts": r.impacts, "health": r.health, "extraction": r.extraction,
-             "validity": j["validity"], "report": {"cases": cases.get(r.report_id, [])}} for r, j in picked]
+             "validity": j["validity"], "report": {**{k: heads.get(r.report_id, {}).get(k) for k in ("kind", "names", "unit_known")},
+                                                    "cases": cases.get(r.report_id, [])}} for r, j in picked]
     header = {"total": total, "included": len(runs), "excluded_by": by, "excluded_ke_jump": ke_jump,
               "include_invalid": include_invalid, "include_ke_jump": include_ke_jump, "config_generation": config_generation,
               "generations": [{"config_generation": g, "runs": n} for g, n in sorted(gens.items(), key=lambda kv: (kv[0] is None, kv[0] or ""))],
@@ -157,12 +181,14 @@ async def run_facts(db: AsyncSession, campaign_id: str, run_keys: set[str]) -> d
         select(CampaignRun).where(CampaignRun.campaign_id == campaign_id, CampaignRun.run_key.in_(run_keys))
     )).scalars())
     rids = {r.report_id for r in runs if r.report_id}
+    heads = await _report_heads(db, rids)
     first: dict[str, dict] = {}
     if rids:
         for cs in (await db.execute(
             select(ImpactCase).where(ImpactCase.report_id.in_(rids)).order_by(ImpactCase.report_id, ImpactCase.id)
         )).scalars():
-            first.setdefault(cs.report_id, cs.parts_metrics or {})
+            if cs.report_id not in first:
+                first[cs.report_id] = _in_mpa(cs.parts_metrics, heads[cs.report_id]["to_mpa"])
     return {r.run_key: {"report_id": r.report_id, "parts_metrics": first.get(r.report_id) if r.report_id else None,
                         "health": r.health} for r in runs}
 

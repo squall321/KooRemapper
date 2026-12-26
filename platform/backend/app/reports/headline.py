@@ -22,6 +22,7 @@ AXES = (("앞면", "뒷면"), ("위쪽", "아래쪽"), ("왼쪽", "오른쪽"))
 WORDS = {"Back": "뒷면", "Front": "앞면", "Right": "오른쪽", "Left": "왼쪽", "Top": "위쪽", "Bottom": "아래쪽"}
 SHAPE = {"face": "", "edge": " 모서리", "corner": " 꼭짓점"}
 UNIT = {"SI": "Pa", "si": "Pa", "kg-mm-ms": "GPa"}      # 그 밖(ton-mm-s · g-mm-ms …)은 MPa
+TO_MPA = {"Pa": 1e-6, "MPa": 1.0, "GPa": 1e3}
 YIELDED = "항복을 넘은 파트"
 RANK = {"CRITICAL": 0, "WARNING": 1, "INFO": 2}
 FINDINGS = (      # (제목의 꼴, 묶음 이름, 할 일)

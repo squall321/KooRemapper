@@ -11,14 +11,13 @@ from collections import defaultdict
 from itertools import product
 
 from app.reports import analyze, parser
-from app.reports.headline import _clean, _where, direction, josa, num, stress_unit, times
+from app.reports.headline import TO_MPA, _clean, _where, direction, josa, num, stress_unit, times
 
 COMPARE_MAX = 8
 MATCH_DEG = 3.0        # 이 안이면 같은 방향이다
 SAME = 0.1             # ±10 % 안은 비슷한 것으로 본다
 MIN_PLACES = 5         # 가운뎃값과 같은 방향의 셈은 이만큼은 있어야 말한다
 WHOLE = 0.8            # 두 세트의 이만큼이 같은 방향이면 같은 세트로 본다
-TO_MPA = {"Pa": 1e-6, "MPa": 1.0, "GPa": 1e3}
 KIND = {"deep": "단건 심층", "sphere": "전각도 낙하", "impact": "전위치 부분충격"}      # 콘솔의 종류 이름과 같다
 
 
