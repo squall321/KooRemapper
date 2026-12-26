@@ -23070,6 +23070,9 @@ bool ModelAssembler::applyWrap(const WrapOperation& op, double E, double nu) {
 
     int N = static_cast<int>(layers.size());
     int totalElements = 0;
+    size_t onAxis = 0;   // 감는 축이 지나가는 요소 수 · 첫 번호 · 그 요소에 쓴 가장 큰 후프 응력
+    int firstOnAxis = 0;
+    double axisHoop = 0.0;
 
     // Compute stress per element
     for (int k = 0; k < N; ++k) {
@@ -23091,6 +23094,7 @@ bool ModelAssembler::applyWrap(const WrapOperation& op, double E, double nu) {
             double cx1 = 0, cx2 = 0;
             double rMin = 1e30, rMax = -1e30;
             int validN = 0;
+            std::vector<std::pair<double, double>> around;   // 절점마다 (축까지의 거리, 축에서 본 방향)
             for (int i = 0; i < nNodes; ++i) {
                 double x, y, z;
                 if (!getNodePos(nodeIds[i], x, y, z)) continue;
@@ -23101,6 +23105,7 @@ bool ModelAssembler::applyWrap(const WrapOperation& op, double E, double nu) {
                 if (r > rMax) rMax = r;
                 cx1 += a; cx2 += b;
                 validN++;
+                around.emplace_back(r, std::atan2(b, a));
             }
             if (validN == 0) continue;
             cx1 /= validN; cx2 /= validN;
@@ -23113,6 +23118,18 @@ bool ModelAssembler::applyWrap(const WrapOperation& op, double E, double nu) {
 
             // Hoop tension (uniform through thickness)
             double sigma_theta = op.tension / t_elem;
+
+            // 절점의 방향이 축을 빙 두르면(가장 큰 틈이 반 바퀴보다 작다) 축이 요소 안을 지나간다 — 후프 방향도 반지름 두께도 정해지지 않는다.
+            //   축에 놓인 절점(모서리가 축을 지나는 요소)은 방향이 반올림으로 정해지므로 뺀다
+            std::vector<double> dirs;
+            for (const auto& [r, dir] : around) if (r > 1e-6 * rMax) dirs.push_back(dir);
+            std::sort(dirs.begin(), dirs.end());
+            double gap = dirs.empty() ? 2.0 * M_PI : dirs.front() + 2.0 * M_PI - dirs.back();
+            for (size_t q = 1; q < dirs.size(); ++q) gap = std::max(gap, dirs[q] - dirs[q - 1]);
+            if (gap < M_PI - 1e-6) {
+                if (onAxis++ == 0) firstOnAxis = layer.elemIds[ei];
+                axisHoop = std::max(axisHoop, std::fabs(sigma_theta));
+            }
 
             // Radial compression (layer-dependent)
             double sigma_r = -op.tension / R * static_cast<double>(N - k) / static_cast<double>(N);
@@ -23147,6 +23164,13 @@ bool ModelAssembler::applyWrap(const WrapOperation& op, double E, double nu) {
             accumulatedResults_.push_back(er);
             totalElements++;
         }
+    }
+
+    if (onAxis > 0) {   // 2026-12-26 — 예전엔 말이 없었다. 카드는 그대로 쓴다(값은 반올림에 달려 한 번에와 두 걸음이 다르다)
+        std::ostringstream w;
+        w << "  [WARN] wrap: 감는 축이 솔리드 " << onAxis << " 개(첫 EID " << firstOnAxis << ")의 안을 지나간다 — 그 요소는 후프 방향과 반지름 두께가 정해지지 않아 쓴 응력(가장 큰 후프 "
+          << axisHoop << ")에 뜻이 없다. 가운데가 빈 원통을 대상으로 주거나 center 로 감는 축을 옮긴다";
+        infoMessages.push_back(w.str());
     }
 
     std::ostringstream oss;
