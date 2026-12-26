@@ -2681,7 +2681,7 @@ int runMeshFix(const char* configPath, ConsoleOutput& console) {
             if (!ln.empty() && ln.back() == '\r') ln.pop_back();
             mainLines.push_back(ln);
         }
-        const auto incl = KooRemapper::include_closure::read(cfg.model, mainLines);
+        const auto incl = KooRemapper::include_closure::readScan(cfg.model, mainLines);
         KooRemapper::ids::warnGaps(console, incl, "그 안의 노드·요소 번호와 겹쳐 발급할 수 있습니다");
         const auto rm = KooRemapper::include_closure::readerMax(mainLines, incl);
         KooRemapper::ids::warnUnsure(console, rm.unsure);

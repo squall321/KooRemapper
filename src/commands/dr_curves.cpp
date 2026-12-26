@@ -105,7 +105,7 @@ void dropDrCurves(std::vector<std::string>& lines, const std::string& modelPath,
     if (dr.empty()) return;
 
     // 가리키는 카드 — 주 덱과 인클루드 닫힘을 LS-DYNA 가 읽는 차례로 이어 첫 *END 까지
-    const auto closure = include_closure::read(modelPath, lines);
+    const auto closure = include_closure::readScan(modelPath, lines);
     std::vector<std::string> all = closure.files.empty() ? lines : include_closure::flatten(lines, modelPath, closure);
     all.resize(deckscan::firstEndLine(all));
     const int deckFw = deckFieldWidth(all);
@@ -299,7 +299,7 @@ const std::vector<std::string> kDrCards = {"*CONTROL_DYNAMIC_RELAXATION", "*DATA
 
 DrCards readDrCards(const std::vector<std::string>& lines, const std::string& modelPath, const std::string& op, const KooRemapper::ConsoleOutput& console) {
     using namespace KooRemapper;
-    const auto closure = include_closure::read(modelPath, lines);
+    const auto closure = include_closure::readScan(modelPath, lines);
     const std::vector<std::string> flat = closure.files.empty() ? std::vector<std::string>() : include_closure::flatten(lines, modelPath, closure);
     const int deckFw = deckFieldWidth(flat.empty() ? lines : flat);
     const auto all = drFlags(flat.empty() ? lines : flat, deckFw);
@@ -313,12 +313,12 @@ DrCards readDrCards(const std::vector<std::string>& lines, const std::string& mo
 }
 
 std::string drLeftInIncludes(const std::vector<std::string>& lines, const std::string& modelPath) {
-    return leftIn(KooRemapper::include_closure::read(modelPath, lines), kDrCards);
+    return leftIn(KooRemapper::include_closure::readScan(modelPath, lines), kDrCards);
 }
 
 void warnImplicitLeft(const std::vector<std::string>& lines, const std::string& modelPath, const std::string& op, const std::vector<std::string>& kws,
                       const KooRemapper::ConsoleOutput& console) {
-    if (const std::string left = leftIn(KooRemapper::include_closure::read(modelPath, lines), kws); !left.empty()) console.warning(op + ": " + left);
+    if (const std::string left = leftIn(KooRemapper::include_closure::readScan(modelPath, lines), kws); !left.empty()) console.warning(op + ": " + left);
 }
 
 void warnDrLeft(const std::vector<std::string>& lines, const std::string& modelPath, const std::string& op, const DrCards& cards, int curves,
@@ -327,7 +327,7 @@ void warnDrLeft(const std::vector<std::string>& lines, const std::string& modelP
     if (!cards.on.empty())
         console.warning(op + ": 켜진 동적 이완(*CONTROL_DYNAMIC_RELAXATION, IDRFLG " + joined(cards.on, 5) + ")을 지웠다 — 다시 넣으려면 원본의 그 카드를 산출의 *END 앞에 옮겨 적으십시오" +
                         (op == "explicit" ? "(IDRFLG 1 이면 산출에 relax 를 걸어도 된다)" : "(relax 는 *CONTROL_IMPLICIT_* 를 지우므로 이 산출에는 맞지 않는다)"));
-    const auto closure = include_closure::read(modelPath, lines);
+    const auto closure = include_closure::readScan(modelPath, lines);
     if (const std::string left = leftIn(closure, kDrCards); !left.empty()) console.warning(op + ": " + left);
     if (curves == 0) return;
     const std::vector<std::string> flat = closure.files.empty() ? std::vector<std::string>() : include_closure::flatten(lines, modelPath, closure);

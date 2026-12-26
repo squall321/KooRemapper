@@ -170,7 +170,7 @@ std::map<int, double> shellElementThicknessOfDeck(const std::string& path, const
         L.push_back(std::move(ln));
     }
     if (withIncludes) {
-        const auto clo = include_closure::read(path, L);
+        const auto clo = include_closure::readScan(path, L);   // 이어 읽기만 한다 — 폭이 다른 인클루드도 제 폭으로
         if (!clo.files.empty()) L = include_closure::flatten(L, path, clo);
     }
     return shellElementThickness(L, m);

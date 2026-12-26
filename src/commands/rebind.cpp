@@ -141,7 +141,7 @@ bool loadDeck(const std::string& path, const char* role, Deck& d, std::string& e
     // ★인클루드로 쪼갠 덱(2026-10-17) — 닫힘을 **다** 읽어야 받는다. 절점·요소·파트는 닫힘 전체에서, 블록과 겹치면 안 되는
     //   번호(세트·곡선·좌표계 …)도 닫힘 전체에서 모은다. 하나라도 못 읽으면 거절한다 — 못 본 파일의 절점을 「없다」로 읽으면
     //   엉뚱한 짝을 짓거나 번호 충돌을 놓친다. (v1 은 한 파일 덱만 받았다 — 저쪽 덱은 한 파일이지만 우리 덱은 아니다.)
-    const auto clo = include_closure::read(path, d.lines);
+    const auto clo = include_closure::readScan(path, d.lines);   // 줄은 번호를 모을 때만 훑는다 — 폭이 다른 인클루드도 제 폭으로
     if (!clo.complete()) {
         std::string why;
         if (!clo.unresolved.empty())
