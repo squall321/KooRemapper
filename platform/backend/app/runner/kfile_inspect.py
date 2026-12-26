@@ -110,21 +110,64 @@ def _last_byte(path: Path) -> bytes:
         return fh.read(1)
 
 
+def _keyword_lines(mm: mmap.mmap):
+    """파일의 키워드 줄 (자리, 줄) — 1열의 `*` 를 바이트로 찾아 그 줄만 푼다(수백 MB 도 메모리에 올리지 않는다)."""
+    at = 0 if mm[:1] == b"*" else mm.find(b"\n*") + 1
+    while mm[at:at + 1] == b"*":
+        line = mm[at:at + 200].split(b"\n", 1)[0].decode("latin-1")
+        if _is_keyword_line(line):
+            yield at, line
+        hit = mm.find(b"\n*", at)
+        if hit < 0:
+            break
+        at = hit + 1
+
+
 def _count_keywords(path: Path) -> dict[str, int]:
-    """파일 전체의 키워드 수 — 1열의 `*` 를 바이트로 찾아 그 줄만 푼다(수백 MB 도 메모리에 올리지 않는다)."""
+    """파일 전체의 키워드 수."""
     out: dict[str, int] = {}
     with path.open("rb") as fh, mmap.mmap(fh.fileno(), 0, access=mmap.ACCESS_READ) as mm:
-        at = 0 if mm[:1] == b"*" else mm.find(b"\n*") + 1
-        while mm[at:at + 1] == b"*":
-            line = mm[at:at + 200].split(b"\n", 1)[0].decode("latin-1")
-            if _is_keyword_line(line):
-                kw = line.split()[0].upper()
-                out[kw] = out.get(kw, 0) + 1
-            hit = mm.find(b"\n*", at)
-            if hit < 0:
-                break
-            at = hit + 1
+        for _, line in _keyword_lines(mm):
+            kw = line.split()[0].upper()
+            out[kw] = out.get(kw, 0) + 1
     return out
+
+
+def _cell(mm: mmap.mmap, at: int, card: int, cell: int, width: int) -> str:
+    """키워드 줄(at) 아래 card 번째 줄의 cell 번째 칸 — 주석은 세지 않고, 쉼표로 적은 줄도 읽는다. 없으면 빈 글."""
+    rows = []
+    for row in mm[at:at + 8192].split(b"\n")[1:]:
+        if row[:1] == b"*":
+            break
+        if row[:1] != b"$":
+            rows.append(row.decode("latin-1"))
+    row = rows[card - 1] if len(rows) >= card else ""
+    cells = row.split(",") if "," in row else [row[k:k + width] for k in range(0, len(row), width)]
+    return cells[cell - 1].strip() if len(cells) >= cell else ""
+
+
+def shell_contact_plane(files: list[tuple[Path, int]]) -> int | None:
+    """덱의 CNTCO — `*CONTROL_SHELL` 셋째 카드의 셋째 칸(Vol_I 12-510 ~ 512). 카드나 칸이 없으면 기본 0, 카드끼리 다르거나 `&이름` 이면 None.
+
+    files 는 (파일, 그 안의 `*CONTROL_SHELL` 수) — 주 덱이 먼저다. 그 수를 채우면 뒤는 읽지 않는다."""
+    got, deck_long = set(), False
+    try:
+        for n, (path, left) in enumerate(files):
+            with path.open("rb") as fh, mmap.mmap(fh.fileno(), 0, access=mmap.ACCESS_READ) as mm:
+                long = deck_long                               # 인클루드는 주 덱의 칸 폭으로 읽는다
+                for at, line in _keyword_lines(mm):
+                    kw, end = line.split()[0].upper(), line.rstrip()[-1]
+                    if kw == "*KEYWORD":
+                        long |= bool(re.search(r"[\s,]LONG(=[YK]|[\s,]|$)", re.sub(r"\s*=\s*", "=", line.upper())))
+                        deck_long |= n == 0 and long
+                    if kw == "*END" or left <= 0:
+                        break
+                    if kw.rstrip("+-%") == "*CONTROL_SHELL":
+                        left -= 1                              # 키워드 끝의 + 와 - 는 그 카드만 20 칸 · 10 칸으로 바꾼다(Vol_I 2-30)
+                        got.add(int(_cell(mm, at, 3, 3, 20 if end == "+" or (long and end not in "-%") else 10) or 0))
+    except (OSError, ValueError):
+        return None
+    return (got or {0}).pop() if len(got) < 2 else None
 
 
 def _scan_keywords(path: Path, max_bytes: int = 8_000_000) -> dict:

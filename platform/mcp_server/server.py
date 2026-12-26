@@ -509,9 +509,9 @@ CompareDecksOut = _shape("CompareDecksOut", {
     "replaced": "바꿔 넣은 자리 {mass[a, b], mass_unknown, box, center_shift, kept(PID 를 그대로 썼는데 질량이 두 배 넘게 달라져 두 쪽에 다 넣은 파트)} — "
                 "없어진 파트와 새 파트가 다 있거나 kept 가 있을 때만, 아니면 null.",
     "parts": "{same(그대로인 수), removed · added · changed 는 {total, items}} — changed 행의 changes 는 {칸: [a, b]}. layer.2.modulus 는 둘째 층의 탄성계수, "
-             "material_card.2.3 은 재질 카드 둘째 장의 셋째 칸, more_cells 는 줄인 칸 수.",
+             "material_card.2.3 은 재질 카드 둘째 장의 셋째 칸, layer_order 는 층을 쌓은 차례(새 덱의 층마다 원본의 몇째 층인지), more_cells 는 줄인 칸 수.",
     "contacts": "parts 와 같은 꼴 — changed 행의 follows 가 true 면 없어진 파트 자리를 새 파트가 이어받은 것뿐이다(파트가 그대로면 null). 마찰 · 이름이 "
-                "달라졌으면 friction · renamed 가 [a, b]. 접촉 표가 없는 덱이면 null.",
+                "달라졌으면 friction · renamed 가, 묶는 접촉이 맞붙는 넓이(상자와 투영 면적으로 셈한 어림)가 달라졌으면 area 가 [a, b]. 접촉 표가 없는 덱이면 null.",
     "checks": "점검 줄 [{level(error · warn · info), code, message, pids?}] — 무엇이 왜 문제이고 어떻게 고치는지.",
 })
 DeckUploadOut = _shape("DeckUploadOut", {
@@ -1116,7 +1116,7 @@ async def compare_decks(
 ) -> CompareDecksOut:
     """두 덱의 차이(파트 · 접촉 · 질량 · 자리)와 점검 줄을 돌려준다 — 부품을 바꾼 덱을 올린 뒤 제대로 들어갔는지 볼 때 쓴다.
 
-    돌려받은 세션이면 session_id 하나면 된다. 올릴 때 잰 메타만 읽고 바꾸는 것은 없다. 그림으로 견주려면
+    돌려받은 세션이면 session_id 하나면 된다. 올릴 때 잰 메타를 읽고(CNTCO 만 파일에서) 바꾸는 것은 없다. 그림으로 견주려면
     mesh_section_figure, 덱 하나의 파트 표는 inspect_file 의 meta.modelmeta.
 
     먼저 verdict 와 checks 를 본다. broken 이면 그 덱으로 해석하지 않는다. check 면 줄마다 의도한 변경인지 사람에게 확인받는다. 점검
@@ -1124,11 +1124,12 @@ async def compare_decks(
     파일을 덱이 안 씀) · end_missing(잘렸을 수 있음) · not_measured · mesh_invalid(없는 절점) · ref_dangling · element_collision ·
     part_duplicate(같은 번호 두 장) · contact_side_empty · contact_lost(접촉이 없어졌거나 남은 파트가 빠짐) · part_fragment(부품 조각 —
     place_fragment 로 넣고 견준다) · card_gone(하중 · 구속 따위 카드 종류가 없어짐) · density_unit · modulus_unit(탄성계수 ·
-    항복응력) · out_of_place · sticks_out(모델 밖) · part_gone(자리가 빔) ·
+    항복응력) · out_of_place · sticks_out(모델 밖) · part_gone(자리가 빔) · tied_area(묶는 접촉이 맞붙는 넓이의 어림) ·
+    layer_order(층을 쌓은 차례) · contact_plane(셸의 접촉면을 정하는 CNTCO) ·
     part_without_elements · mass_shift · source_changed · part_alone · mass_unknown · empty_part · line_part · orphan_nodes · contacts_unknown ·
     contacts_partial · contact_unresolved · materials_not_compared(층 · 재질 칸을 못 견줌 — 파일을 다시 올린다) · same_file.
     걸린 것이 없어도 해석이 맞다는 뜻은 아니다 — 메시 품질, 곡선 · 경계 조건의 값, 묶는 접촉의 간격, 접촉의 마찰 말고 나머지 칸,
-    섹션 옵션, 빔 · 스프링 · 집중 질량의 값은 안 본다.
+    섹션 옵션, 셸의 법선, 빔 · 스프링 · 집중 질량의 값은 안 본다.
 
     고쳐서 다시 낼 때는 같은 원본으로 새 세션을 만들어 올린다(같은 세션에 올리면 이름에 `_1` 이 붙고 덱은 옛 파일을 쓴다).
 

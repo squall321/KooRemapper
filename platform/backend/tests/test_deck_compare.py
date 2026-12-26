@@ -391,6 +391,113 @@ async def test_layers_and_every_material_field_are_compared():
     assert len(cut) == 7 and cut["more_cells"] == [None, 4], cut
 
 
+async def test_a_stack_put_the_other_way_up_is_said():
+    """첫 층이 셸의 아랫면이다(Vol_I 37-26). 같은 층을 뒤집어 쌓으면 두께와 질량이 그대로라 다른 줄에는 걸리지 않는다."""
+    def stack(*layers, pid=2, **kv) -> dict:
+        m = layered(**kv)
+        m["modelmeta"]["materials"] |= {"13": {**m["modelmeta"]["materials"]["11"], "name": "copper"}}       # 값은 11 과 같고 이름만 다르다
+        m["modelmeta"]["parts"][1] |= {"pid": pid, "layers": [list(x) for x in layers]}
+        m["modelmeta"]["modeling_recipe"]["parts"][1]["pid"] = pid
+        return m
+    up, down = stack((11, .08, 0), (11, .08, 90), (12, .24, 0)), stack((12, .24, 0), (11, .08, 90), (11, .08, 0))
+    r = compare(up, down)
+    assert r["parts"]["changed"]["items"] == [{"pid": 2, "title": "spreader", "changes": {"layer_order": ["1 · 2 · 3", "3 · 2 · 1"]}}]
+    assert codes(r, "warn") == ["layer_order"] and r["verdict"] == "check" and "2(spreader) 3 · 2 · 1" in r["checks"][0]["message"], r["checks"]
+    # 차례만 다르고 뒤집은 것은 아니다 · 이름이 달라진 층은 그 칸도 말한다
+    assert compare(up, stack((11, .08, 90), (11, .08, 0), (12, .24, 0)))["parts"]["changed"]["items"][0]["changes"] == {"layer_order": ["1 · 2 · 3", "2 · 1 · 3"]}
+    assert compare(up, stack((12, .24, 0), (13, .08, 90), (11, .08, 0)))["parts"]["changed"]["items"][0]["changes"] == {
+        "layer_order": ["1 · 2 · 3", "3 · 2 · 1"], "layer.2.name": ["wall", "copper"]}
+    # 새 번호로 갈아 끼운 부품 — 없어진 파트와 자리가 겹치고 층이 같을 때 견준다
+    r = compare(up, stack((12, .24, 0), (11, .08, 90), (11, .08, 0), pid=102))
+    assert codes(r, "warn") == ["layer_order"] and r["checks"][0]["pids"] == [102], r["checks"]
+    far = stack((12, .24, 0), (11, .08, 90), (11, .08, 0), pid=102)
+    far["modelmeta"]["parts"][1] |= {"bbox_min": [70, 20, 2], "bbox_max": [90, 80, 6]}
+    for same in (stack((11, .08, 0), (11, .08, 90), (12, .24, 0), pid=102), far, stack((12, .24, 0), (11, .08, 90), (11, .09, 0), pid=102)):
+        assert "layer_order" not in codes(compare(up, same))
+    # 앞뒤가 같은 적층은 뒤집어도 같다
+    assert compare(layered(), layered())["parts"]["changed"]["total"] == 0 and codes(compare(layered(), stack((11, .08, 0), (12, .24, 0), (11, .08, 0)))) == []
+
+
+def faced(m: dict, via: str = "part_set", **thick) -> dict:
+    """파트마다 상자의 투영 면적(솔리드 — 한쪽 면)을 넣고, 접촉의 두 쪽을 가리킨 꼴을 적는다."""
+    for p in m["modelmeta"]["parts"]:
+        x, y, z = (b - a for a, b in zip(p["bbox_min"], p["bbox_max"]))
+        p["proj"] = {"x": y * z, "y": x * z, "z": x * y}
+    for p in m["modelmeta"]["modeling_recipe"]["parts"]:
+        for c in p["deck"]["contacts"]:
+            c["via"] = via
+    return m
+
+
+async def test_the_area_held_by_a_tied_contact_is_compared():
+    def tie(*boxes, slave=None, via="part_set", base=BASE) -> dict:
+        parts = {1: ("base", base, *PARTS[1][2:]), 2: PARTS[2]} | {101 + k: (f"new {k}", b, 2.6e-9, 1500, 2.5e-5 / len(boxes)) for k, b in enumerate(boxes)}
+        new = {101 + k for k in range(len(boxes))}
+        return faced(meta(parts, [(1, SELF, "all", {1, 2, *new}, set()), (2, TIE, "cell to base", slave or new, {1}), CONTACTS[2]], cards=(10,)), via)
+
+    def area(b, a=None):
+        r = compare(a or faced(meta(PARTS, CONTACTS)), b)
+        return next((c.get("area") for c in r["contacts"]["changed"]["items"] if c["id"] == 2), None), [(c["level"], c["message"]) for c in r["checks"] if c["code"] == "tied_area"]
+
+    assert area(tie(CELL)) == (None, [])                                                            # 같은 자리 · 같은 크기
+    assert area(tie(((20, 20, 2), (40, 80, 6)), ((40, 20, 2), (60, 80, 6)))) == (None, [])          # 둘로 나눠도 넓이는 같다
+    assert area(tie(((20, 20, 2), (60, 80, 3)), ((20, 20, 3), (60, 80, 6)))) == (None, [])          # 위층은 바닥에 닿지 않는다
+    lap = tie(((20, 20, 2), (60, 80, 6)), ((20, 20, 2), (60, 80, 5)), ((20, 20, 2), (60, 80, 4)), base=((30, 30, 0), (50, 60, 2)))
+    assert area(lap)[0] == [2400, 600]                                                              # 같은 높이에서 겹친 셋을 세 번 세지 않는다
+    assert area(tie(((20, 20, 2), (50, 80, 6)))) == ([2400, 1800], [])                              # 두 배 안쪽은 접촉 줄에만
+    got, [(level, text)] = area(tie(((20, 20, 2), (35, 80, 6))))
+    assert got == [2400, 900] and level == "info" and "접촉 2(cell to base) 2400 → 900" in text
+    # 파트가 그대로여도 크기가 바뀌었으면 말한다
+    small = faced(meta({**PARTS, 10: ("cell", ((20, 20, 2), (35, 80, 6)), 2.6e-9, 1500, 2.5e-5)}, CONTACTS))
+    assert area(small)[0] == [2400, 900]
+    # 두 방향으로 떨어진 두 쪽은 묶일 수 없다 — 세그먼트 세트로 적었어도 파트가 떨어져 있으면 마찬가지다
+    aside = dict(base=((85, 0, 0), (100, 100, 1.5)))
+    for via in ("part_set", "segment_set"):
+        got, [(level, text)] = area(tie(CELL, via=via, **aside), faced(meta(PARTS, CONTACTS), via))
+        assert level == "warn" and "접촉 2(cell to base)." in text and got == ([2400, 0] if via == "part_set" else None), (got, text)
+    assert area(tie(CELL, **aside), tie(CELL, **aside))[1] == []                                    # 원본도 그랬다
+    lost = tie(CELL, **aside)
+    lost["modelmeta"]["modeling_recipe"]["deck"]["unresolved"].append({"what": "contact", "id": 2, "side": "slave", "why": "세트가 없다"})
+    assert area(lost)[1] == [] and area(tie(CELL, slave={1}, **aside))[1] == []                     # 못 푼 면이 있다 · 한 파트가 저와 묶였다
+    # 셀 수 없으면 말하지 않는다 — 면의 일부만 적은 접촉 · 서로 파고든 상자 · 투영 면적을 재지 못한 파트
+    half = ((20, 20, 2), (35, 80, 6))
+    assert area(tie(half, via="segment_set"), faced(meta(PARTS, CONTACTS), "segment_set")) == (None, [])
+    assert area(tie(((20, 20, 1), (35, 80, 6)))) == (None, [])
+    blank = tie(half)
+    blank["modelmeta"]["parts"][-1]["proj"] = None
+    assert area(blank) == (None, []) and area(tie(half), meta(PARTS, CONTACTS)) == (None, [])
+
+
+async def test_the_plane_the_shell_contact_is_measured_from_is_compared(tmp_path):
+    """`*CONTROL_SHELL` 셋째 카드의 셋째 칸(CNTCO · Vol_I 12-510 ~ 512) — 카드가 있어도 종류만 세면 값이 바뀐 것을 모른다."""
+    from app.runner.kfile_inspect import shell_contact_plane
+
+    r = compare(meta(PARTS, CONTACTS), swapped(), cntco=(1, 0))
+    assert codes(r, "warn") == ["contact_plane"] and "CNTCO 1 → 0" in r["checks"][0]["message"], r["checks"]
+    for more in (dict(cntco=(1, 1)), dict(cntco=(None, 1)), dict(cntco=(0, None)), dict(cntco=(0, 1), missing_a=["x.k"]), dict(cntco=(0, 1), missing_b=["x.k"]), {}):
+        assert "contact_plane" not in codes(compare(meta(PARTS, CONTACTS), swapped(), **more)), more
+
+    def read(*texts) -> int | None:
+        files = []
+        for n, text in enumerate(texts):
+            (f := tmp_path / f"{n}.k").write_text(text)
+            files.append((f, text.upper().count("*CONTROL_SHELL")))
+        return shell_contact_plane(files)
+    one, two = "        20         2\n", "         1\n"
+    card = lambda v: "*CONTROL_SHELL\n" + one + two + f"         0         0{v:>10}\n"
+    wide = lambda v, kw="*CONTROL_SHELL": f"{kw}\n{20:20d}{2:20d}\n{1:20d}\n{0:20d}{0:20d}{v:>20}{7:20d}\n"
+    assert read("*KEYWORD\n" + card(1) + "*END\n") == 1
+    assert read("*KEYWORD\n*control_shell\n$ a\n" + one + "$ b\n" + two + "$ c\n0,0,3\n*END\n") == 3                 # 주석 · 쉼표 · 작은 글자
+    assert read("*KEYWORD\n*CONTROL_SHELL\n" + one + "*NODE\n         0         0         2\n") == 0                    # 셋째 카드가 없다
+    assert read("*KEYWORD\n" + card("")) == 0 and read("*KEYWORD\n") == 0
+    assert read("*KEYWORD LONG=Y\n" + wide(2)) == 2 and read("*KEYWORD\n" + wide(2, "*CONTROL_SHELL +")) == 2 and read("*KEYWORD\n" + wide(2, "*CONTROL_SHELL+")) == 2
+    assert read("*KEYWORD LONG=S\n" + card(1)) == 1 and read("*KEYWORD long = yes\n" + card(1).replace("SHELL", "SHELL -")) == 1
+    assert read("*KEYWORD LONG=Y\n*INCLUDE\nb.k\n", wide(4)) == 4 and read("*KEYWORD\n*INCLUDE\nb.k\n", "*KEYWORD LONG=Y\n" + wide(4)) == 4
+    assert read("*KEYWORD\n" + card(1) + card(1)) == 1 and read("*KEYWORD\n" + card(1), card(2)) is None                # 두 장이 다르면 모른다
+    assert read("*KEYWORD\n" + card("&plane")) is None and read("*KEYWORD\n*END\n" + card(1)) == 0
+    assert shell_contact_plane([(tmp_path / "gone.k", 1)]) is None
+
+
 async def test_a_file_read_before_the_material_table_is_not_called_equal():
     r = compare(layered(materials=False), layered(core=35.79))
     assert codes(r) == ["materials_not_compared"] and "원본" in r["checks"][0]["message"] and r["verdict"] == "ok", r["checks"]
@@ -761,6 +868,38 @@ async def test_a_truncated_part_file_and_a_lost_load_are_said_over_rest(db):
             assert "*INITIAL_VELOCITY_GENERATION" in (await back(cell, main))["card_gone"]
             cut = cell[:cell.rindex(b"\n", 0, cell.rindex(b"\n*END"))] + b"\n"                                           # 마지막 요소 줄과 *END 가 없다
             assert "cell.k" in (await back(cut, whole))["end_missing"]
+    finally:
+        await drop(u)
+
+
+def sheet(pid: int, first: int, *layers) -> str:
+    """층 셸 한 장(*PART_COMPOSITE) — layers 는 아랫면부터 (재질, 두께)."""
+    rows = "".join(f"{m:10d}{t:10.3f}{0.0:10.1f}{0:10d}" + ("\n" if k % 2 or k + 1 == len(layers) else "") for k, (m, t) in enumerate(layers))
+    pts = ((20, 20), (60, 20), (60, 80), (20, 80))
+    return (f"*PART_COMPOSITE\nsheet {pid}\n{pid:10d}{2:10d}\n{rows}*NODE\n" + "".join(f"{first + i:8d}{x:16.4f}{y:16.4f}{8.0:16.4f}\n" for i, (x, y) in enumerate(pts))
+            + f"*ELEMENT_SHELL\n{first:8d}{pid:8d}" + "".join(f"{first + i:8d}" for i in range(4)) + "\n")
+
+
+async def test_a_turned_stack_a_smaller_joint_and_another_contact_plane_are_said_over_rest(db):
+    """바이너리가 잰 투영 면적 · 층 표와, 인클루드에 든 `*CONTROL_SHELL` 의 값으로 — 세 가지 다 키워드 수와 질량으로는 보이지 않는다."""
+    mats = f"*MAT_ELASTIC\n{31:10d}{8.9e-9:10.3e}{120000.0:10.1f}{0.34:10.2f}\n*MAT_ELASTIC\n{32:10d}{1.4e-9:10.3e}{3000.0:10.1f}{0.34:10.2f}\n"
+    shell = lambda v: f"*KEYWORD\n*CONTROL_SHELL\n$ WRPANG\n        20         2\n         1\n         0         0{v:10d}\n*END\n".encode()
+    whole = lambda parts, ties, extra: deck(parts, ties=ties, include=["control.k"]).replace(b"*END\n", (mats + extra).encode() + b"*END\n")
+    u = await make_user(db, "G1")
+    try:
+        async with client() as c:
+            src = await new(c, u, "src")
+            await up(c, u, src["id"], ("phone.k", whole(ONE, [(2, 10, 1)], sheet(20, 9001, (31, .02), (32, .08)))), ("control.k", shell(1)))
+
+            async def back(box, *layers, plane=1):
+                ret = await new(c, u, "ret", derived_from={"session_id": src["id"], "app": "A"})
+                await up(c, u, ret["id"], ("phone.k", whole({1: ONE[1], 101: box}, [(2, 101, 1)], sheet(120, 9001, *layers))), ("control.k", shell(plane)))
+                r = (await c.post("/api/v1/deck-compare", json={"b": {"session_id": ret["id"]}}, headers=auth(u))).json()["data"]
+                return r, {k["code"]: k["level"] for k in r["checks"] if k["code"] in ("layer_order", "tied_area", "contact_plane")}
+            assert (await back(ONE[10], (31, .02), (32, .08)))[1] == {}
+            r, said = await back(((20, 20, 2), (35, 80, 6)), (32, .08), (31, .02), plane=0)
+            assert said == {"layer_order": "warn", "contact_plane": "warn", "tied_area": "info"} and r["verdict"] == "check", r["checks"]
+            assert next(x["area"] for x in r["contacts"]["changed"]["items"] if x["id"] == 2) == [2400, 900]
     finally:
         await drop(u)
 

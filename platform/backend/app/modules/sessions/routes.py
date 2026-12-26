@@ -31,6 +31,7 @@ from app.modules.sessions.schemas import (
 )
 from app.config import settings
 from app.runner import section_view, surfmesh
+from app.runner.kfile_inspect import shell_contact_plane
 from app.shared import part_search, storage
 from app.shared import visibility as vis
 from app.shared.auth import get_current_user
@@ -778,11 +779,12 @@ async def compare_decks(
 
     부품 앱이 돌려준 덱을 볼 때는 `{"b": {"session_id": …}}` 만 보내면 된다 — a 는 그 세션의 계보(derived_from)에서, 파일은 주 덱에서 찾는다
     (b 의 주 덱 후보가 여럿이면 a 와 이름이 같은 것).
-    올릴 때 잰 메타만 읽으므로 바로 답한다. 값은 덱 단위 그대로다. `verdict` — broken(error 가 있다) · check(warn 이 있다) · ok. `checks[]` 의
+    올릴 때 잰 메타를 읽으므로 바로 답한다(`*CONTROL_SHELL` 만 그 카드가 든 파일에서 읽는다). 값은 덱 단위 그대로다. `verdict` — broken(error 가 있다) · check(warn 이 있다) · ok. `checks[]` 의
     낱말 — include_missing · include_not_read · include_repeated · newer_upload · end_missing · not_measured · mesh_invalid · ref_dangling · element_collision · part_duplicate ·
-    contact_side_empty · contact_lost · card_gone · density_unit · modulus_unit · out_of_place · sticks_out · mass_shift · part_gone · part_without_elements · source_changed(warn 이상) ·
+    contact_side_empty · contact_lost · card_gone · density_unit · modulus_unit · out_of_place · sticks_out · mass_shift · part_gone · part_without_elements · layer_order · contact_plane ·
+    source_changed(warn 이상) · tied_area(두 쪽이 마주 보지 않으면 warn, 넓이만 달라졌으면 info) ·
     part_alone · mass_unknown · empty_part · line_part · orphan_nodes · contacts_unknown · contacts_partial · contact_unresolved · same_file(info). 두 값의 목록은 늘
-    [a, b] 차례다. 견주지 않는 것 — 하중 곡선과 표의 값, 접촉의 마찰 말고 나머지 칸, 섹션의 옵션, 세트의 구성, 빔 · 스프링 · 집중 질량의 수와 값."""
+    [a, b] 차례다. 견주지 않는 것 — 하중 곡선과 표의 값, 접촉의 마찰 말고 나머지 칸, 섹션의 옵션, 셸의 법선, 세트의 구성, 빔 · 스프링 · 집중 질량의 수와 값."""
     sb = await _pick_session(db, user, body.b, "b")
     origin = sb.derived_from if isinstance(sb.derived_from, dict) else {}
     pick, taken = body.a, None
@@ -815,22 +817,35 @@ async def compare_decks(
         if was is not None and f.id > was.id and f.sha256 != was.sha256:
             newer.append((was.filename, f.filename))
 
+    def deck_files(files, f) -> list:
+        """덱과 그 인클루드의 파일 — 덱이 먼저다."""
+        scope = svc.pulled_in(files, f.filename)
+        return [f, *(x for x in files if x.id != f.id and x.kind == "input" and x.filename in scope)]
+
     def cards(files, f) -> dict | None:
         """덱과 그 인클루드에 든 키워드의 수 — 끝까지 세지 않은 파일이 하나라도 있으면 None."""
         total: dict[str, int] = {}
-        scope = svc.pulled_in(files, f.filename)
-        for x in (x for x in files if x.id == f.id or (x.kind == "input" and x.filename in scope)):
+        for x in deck_files(files, f):
             got = deck_compare.whole_counts(x.meta)
             if got is None:
                 return None
             for k, n in got.items():
                 total[k] = total.get(k, 0) + n
         return total
+
+    async def cntco(files, f, counts: dict | None) -> int | None:
+        """셸의 접촉면을 정하는 CNTCO — `*CONTROL_SHELL` 이 없는 덱은 파일을 열지 않고 기본 0."""
+        if counts is None:
+            return None
+        shell = lambda got: sum(n for k, n in got.items() if k.rstrip("+-%") == "*CONTROL_SHELL")
+        rows = [(storage.abs_path(x.rel_path), shell(x.meta["keyword_counts"])) for x in deck_files(files, f)]
+        return await asyncio.to_thread(shell_contact_plane, rows) if shell(counts) else 0
     # 원본에도 있던 파일은 새 덱의 탓이 아니다
     no_end = [(f.filename, bool(f.meta.get("final_newline"))) for f in old.values() if f.id != fb.id and f.sha256 not in shas
               and (got := deck_compare.whole_counts(f.meta)) and not got.get("*END")]
+    cards_a, cards_b = cards(files_a, fa), cards(files_b, fb)
     out = await asyncio.to_thread(deck_compare.compare, fa.meta, fb.meta, missing_a=missing(files_a, fa), missing_b=missing(files_b, fb), moved=moved, newer=newer,
-                               cards_a=cards(files_a, fa), cards_b=cards(files_b, fb), no_end=no_end,
+                               cards_a=cards_a, cards_b=cards_b, no_end=no_end, cntco=(await cntco(files_a, fa, cards_a), await cntco(files_b, fb, cards_b)),
                                same_file=bool(fa.sha256) and fa.sha256 == fb.sha256, limit=body.limit)
     who = lambda s, f: {"session_id": s.id, "session_name": s.name, "file_id": f.id, "filename": f.filename}
     return ok({"a": who(sa, fa), "b": who(sb, fb), **out})
