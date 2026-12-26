@@ -390,8 +390,22 @@ def main():
             p0 = (md.get("parts") or [{}])[0]
             check("G-8 ★섹션 없는 %s — second_order · corners · 목록에 elform 0 · 부피 %g · 까닭을 말한다" % (name, vol),
                   p0.get("second_order") is True and p0.get("geometry_basis") == "corners" and abs((p0.get("volume") or 0) - vol) < 1e-6 and
-                  md["model"].get("second_order_solid_pids") == [{"pid": 1, "elform": 0, "geometry_basis": "corners"}] and "*SECTION_SOLID 가 덱에 없음" in out,
+                  md["model"].get("second_order_solid_pids") == [{"pid": 1, "elform": 0, "geometry_basis": "corners"}] and "*SECTION_SOLID 가 덱에 없거나" in out,
                   (p0.get("second_order"), p0.get("geometry_basis"), p0.get("volume"), md.get("model", {}).get("second_order_solid_pids"), out[-200:]))
+
+        # ★섹션이 있으면 「덱에 없다」 고 하지 않는다 — ELFORM 이 빈 칸이면 기본값 1 을 적은 덱과 같고(예전엔 2차로 셌다), 변수면 모른다고 말한다(2026-12-26)
+        head = open(os.path.join(d, "bare_h20.k"), encoding="utf-8").read().replace("*END", "*SECTION_SOLID\n%10d%10s\n*END")
+        seen = {}
+        for tag, ef in (("1", "1"), ("빈 칸", ""), ("변수", "&e")):
+            write(os.path.join(d, "sec_h20.k"), head % (9, ef))
+            write(os.path.join(d, "mm.yaml"), "model: sec_h20.k\noutput: sec_h20\n")
+            rc, out = run(binary, d, "modelmeta", "mm.yaml")
+            md = _json.load(open(os.path.join(d, "sec_h20_modelmeta.json")))
+            p0 = md["parts"][0]
+            seen[tag] = (rc, p0.get("second_order"), p0.get("geometry_basis"), p0.get("volume"), md["model"].get("second_order_solid_pids"))
+            check("G-9 ★ELFORM %s — *SECTION_SOLID 가 덱에 없다고 단정하지 않는다" % tag, rc == 0 and "가 덱에 없음" not in out, out[-300:])
+        check("G-9 ★ELFORM 빈 칸 = ELFORM 1", seen["빈 칸"] == seen["1"], seen)
+        check("G-9 ELFORM 변수 — 절점 수로 2차인 줄 안다", seen["변수"][1:3] == (True, "corners"), seen["변수"])
 
         # ── H: ★`info` — 고아는 중간절점까지 세어 정확하고, 야코비안은 코너로 잰다 ──
         # 예전에는 매뉴얼 꼴 TET10 둘이 코너 부피가 둘 다 양수인데 「Negative Jacobian elements: 2」, 고아 0 인데

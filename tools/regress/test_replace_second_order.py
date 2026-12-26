@@ -295,7 +295,7 @@ def part_i(d):
     print("\n[I] 코너 차례를 모르는 2차 솔리드")
     for n, ef in ((15, 26), (21, 25), (40, 28)):
         full = wide(deck("hex20", ef), n)
-        for tag, text, word in (("섹션 있음", full, "ELFORM %d" % ef), ("섹션 없음", cut(full, "*SECTION"), "*SECTION_SOLID 가 덱에 없음")):
+        for tag, text, word in (("섹션 있음", full, "ELFORM %d" % ef), ("섹션 없음", cut(full, "*SECTION"), "ELFORM 을 모름 · *SECTION_SOLID 가 덱에 없거나")):
             with open(os.path.join(d, "i.k"), "w") as f:
                 f.write(text)
             rc, log, out = assemble(d, "base.k", "i.k")

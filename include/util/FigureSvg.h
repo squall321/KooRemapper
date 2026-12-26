@@ -146,12 +146,12 @@ inline std::vector<std::pair<int, int>> secondOrderCornerPids(const Mesh& mesh) 
         if (mesh.getPartIncompleteSolids().count(pe.first)) continue;
         out.push_back(pe);
     }
-    // 섹션이 덱에 없는 파트 — 카드의 절점이 10 · 20 · 27 · 64 개면 코너를 안다(ELFORM 은 0 으로 싣는다)
+    // ELFORM 을 모르는 파트(섹션이 덱에 없거나 ELFORM 칸이 변수) — 카드의 절점이 10 · 20 · 27 · 64 개면 코너를 안다(ELFORM 은 0 으로 싣는다). 칸이 비었으면 1 이다
     std::set<int> bad, bare;
     for (const auto& pe : secondOrderSolidPids(mesh)) bad.insert(pe.first);
     for (const auto& nodes : mesh.solidAllNodes) {
         const Element* e = mesh.getElement(nodes.first);
-        if (e && !mesh.getPartSolidElform().count(e->partId) && !bad.count(e->partId)) bare.insert(e->partId);
+        if (e && !mesh.getPartSolidElform().count(e->partId) && !mesh.partBlankSolidElform.count(e->partId) && !bad.count(e->partId)) bare.insert(e->partId);
     }
     for (int pid : bare) out.emplace_back(pid, 0);
     return out;
@@ -166,12 +166,17 @@ inline std::string secondOrderSolidReason(const Mesh& mesh, int pid, int elform)
     return "매뉴얼 본문에 코너 차례가 없다";
 }
 
+// 그 파트의 정식 — 0 은 모르는 것이다(섹션이 덱에 없거나 · SECID 나 ELFORM 칸이 변수거나 · *PART 카드가 없다)
+inline std::string solidElformText(int elform) {
+    return elform ? "ELFORM " + std::to_string(elform) : "ELFORM 을 모름 · *SECTION_SOLID 가 덱에 없거나 읽지 못함";
+}
+
 // 거절 문구 — 세 그림 op 이 **같은 말**을 해야 한다(갈리면 어느 쪽을 믿을지 알 수 없다).
 inline std::string secondOrderSolidWhy(const std::vector<std::pair<int, int>>& bad, const Mesh& mesh) {
     std::string pids;
     for (size_t i = 0; i < bad.size() && i < 8; ++i) {
         if (i) pids += ", ";
-        pids += "PID " + std::to_string(bad[i].first) + "(" + (bad[i].second ? "ELFORM " + std::to_string(bad[i].second) : "*SECTION_SOLID 가 덱에 없음") +
+        pids += "PID " + std::to_string(bad[i].first) + "(" + solidElformText(bad[i].second) +
                 " — " + secondOrderSolidReason(mesh, bad[i].first, bad[i].second) + ")";
     }
     if (bad.size() > 8) pids += ", ... 총 " + std::to_string(bad.size()) + "개";
@@ -220,7 +225,7 @@ inline std::string secondOrderCornerNote(const std::vector<std::pair<int, int>>&
     std::string pids;
     for (size_t i = 0; i < ok.size() && i < 8; ++i) {
         if (i) pids += ", ";
-        pids += "PID " + std::to_string(ok[i].first) + "(" + (ok[i].second ? "ELFORM " + std::to_string(ok[i].second) : "*SECTION_SOLID 가 덱에 없음") + ")";
+        pids += "PID " + std::to_string(ok[i].first) + "(" + solidElformText(ok[i].second) + ")";
     }
     if (ok.size() > 8) pids += ", ... 총 " + std::to_string(ok.size()) + "개";
     return "2차 솔리드 " + pids + " 는 코너로 그린다 — 중간절점이 휜 모서리는 곧게 보인다";

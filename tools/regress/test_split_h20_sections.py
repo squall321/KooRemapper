@@ -269,7 +269,7 @@ def main(b):
 
         true = lambda q: q.get("volume") is not None and abs(q["volume"] - 2) < 1e-6 and abs(q["mass"] - 2 * 7.85e-9) < 1e-14
         blank = lambda q, why: q.get("volume") is None and q.get("mass") is None and q.get("second_order") is True and why in (q.get("geometry_reason") or "")
-        lost = "*SECTION_SOLID 가 덱에 없음"
+        lost = "*SECTION_SOLID 가 덱에 없거나"
         for name, kv in (("표준", {}), ("I10", {"fmt": "I10"}), ("LONG", {"fmt": "LONG"}), ("쉼표", {"fmt": "쉼표"}), ("_T20", {"kw": "*ELEMENT_SOLID_T20"})):
             q, m, t = meta(twenty("t", **kv))
             check("S-6 ★3차 사면체 · %s — 부피 · 질량을 비우고 까닭을 말한다" % name, blank(q.get(1, {}), lost), (q.get(1), t))

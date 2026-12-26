@@ -489,7 +489,10 @@ void KFileReader::prescanPartSections(std::istream& file) {
 
     for (const auto& ps : partSec) {
         auto it = secElform.find(ps.second);
-        if (it == secElform.end()) continue;
+        if (it == secElform.end()) {
+            if (sections.count(ps.second)) mesh_.partBlankSolidElform.insert(ps.first);
+            continue;
+        }
         // ELFORM 자체를 메시에 남긴다 — 리더가 코너를 제자리에 놓고(`addSecondOrderSolid`), 그림 op 이 거절 판단에도 쓴다.
         mesh_.partSolidElform[ps.first] = it->second;
         int n = solidNodesFromElform(it->second);

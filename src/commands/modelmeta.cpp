@@ -1299,7 +1299,7 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
     for (auto& p : parts) {
         for (const auto& pe : mmBad2nd) {
             if (pe.first != p.pid) continue;
-            p.geomWhy = "2차 솔리드(" + (pe.second ? "ELFORM " + std::to_string(pe.second) : std::string("*SECTION_SOLID 가 덱에 없음")) + ") — " +
+            p.geomWhy = "2차 솔리드(" + KooRemapper::figure::solidElformText(pe.second) + ") — " +
                         KooRemapper::figure::secondOrderSolidReason(mesh, pe.first, pe.second) +
                         "(그 기하로 잰 값은 믿을 수 없다)";
             p.hasMass = false;
