@@ -46,12 +46,12 @@ export const STEP_MAP: Record<string, ConsoleStep> = {
   variant_candidates: { what: '변수 후보 고르기', where: '세션 화면 「과제 · 개정」 의 「설계 반복」 — 덱을 고르고 후보 표에서 변수를 고르십시오', to: SESSION },
   deck_variants: { what: '후보 덱 일괄 짓기', where: '「설계 반복」 — 변수마다 값을 적고 「일괄 짓기」(값의 격자가 후보)', to: SESSION },
   promote_variant: { what: '후보를 모델로 올리기', where: '「설계 반복」 의 후보 덱 표 — 「세션으로 올리기」', to: SESSION },
-  auto_profiles: { what: '프로파일 고르기', where: '자동 파이프라인 ① 프로파일 — 방향 수 · 코어', to: '/auto' },
+  auto_profiles: { what: '낙하 방향 수 고르기', where: '자동 파이프라인 ① 낙하 방향 수 — 촘촘함과 쓰는 코어', to: '/auto' },
   auto_changes: { what: '원천 세션 고르기', where: '자동 파이프라인 ② 원천 세션 — 과제별로 찾기(세션 화면 「과제 · 개정」 의 「자동 파이프라인으로 내기」 로도)', to: '/auto' },
   auto_check: { what: '제출 전 확인', where: '자동 파이프라인 ④ 확인 — 빠진 것마다 고칠 곳 링크', to: '/auto' },
-  auto_submit: { what: '해석 내기', where: '자동 파이프라인 ⑤ 제출 — 같은 열쇠로 다시 내도 한 번만 돕니다', to: '/auto' },
+  auto_submit: { what: '해석 내기', where: '자동 파이프라인 ⑤ 제출 — 두 번 눌러도 한 번만 돕니다', to: '/auto' },
   auto_status: { what: '진행 보기', where: '자동 파이프라인 「내 실행」 — 상태(끝나면 알림)', to: '/auto' },
-  auto_result: { what: '판정 받기', where: '「내 실행」 에서 실행을 누르면 결과 봉투 — 판정 · 수치 · 기준 · 리포트', to: '/auto' },
+  auto_result: { what: '판정 받기', where: '「내 실행」 에서 실행을 누르면 판정 · 기준에 얼마나 찼나 · 리포트', to: '/auto' },
 }
 
 // 업무마다 콘솔에서 알아 둘 것 — guide.json 의 note 는 MCP 도구 말로 적혀 있어 콘솔 말로 따로 둔다

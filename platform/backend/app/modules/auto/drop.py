@@ -572,7 +572,7 @@ async def _judge(db, campaign_id: str, report: ImpactReport) -> tuple[str, list[
         if b["part_id"] is not None:
             ids, who, tag = [b["part_id"]], f"파트 {b['part_id']}", f"part{b['part_id']}"
         elif (g := G.resolve_group(b["group_key"], groups)) is not None:
-            ids, who, tag = g["part_ids"], f"무리 {b['group_key']}", b["group_key"]
+            ids, who, tag = g["part_ids"], "모든 파트" if b["group_key"] == "all" else f"무리 {b['group_key']}", b["group_key"]
         else:
             why = f"기준의 무리 {b['group_key']!r} 가 캠페인에 없습니다 — 그 기준은 재지 못했습니다"
             notes.append(why)

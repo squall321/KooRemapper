@@ -88,11 +88,11 @@ function toNote(e: ChangeEvent, sessions: Map<string, string>): Note {
   }
   // 자동 파이프라인 — stage done · failed · cancelled. 실행 세션은 제출 계정의 것이라(「공유받은 세션」 이 아니다) 세션 이름을 싣지 않고,
   // 리포트도 낸 사람이 못 여는 박스가 있어 실행 화면(판정 · 결과 봉투 · 리포트 링크)으로 보낸다
-  const st = e.state ?? ''
+  const st = e.state ?? '', directions = /_(\d+)$/.exec(e.profile ?? '')?.[1]
   return {
     key, at: e.at, mine, read: false,
     title: `자동 파이프라인 ${st === 'done' ? '끝남' : st === 'failed' ? '실패' : st === 'cancelled' ? '취소됨' : st}`,
-    body: e.profile ?? '',
+    body: directions ? `전각도 낙하 ${directions}방향` : e.profile ?? '',
     to: `/auto?run=${encodeURIComponent(e.id)}`, linkLabel: '실행 보기',
     tone: st === 'done' ? 'success' : st === 'failed' ? 'danger' : 'info',
   }
