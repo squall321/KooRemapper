@@ -244,7 +244,7 @@ def create_squeeze_guide():
     sub_p = doc.add_paragraph()
     sub_p.alignment = WD_ALIGN_PARAGRAPH.CENTER
     sub_p.paragraph_format.space_after = Pt(4)
-    sub_run = sub_p.add_run("KooRemapper v1.3.2 기준")
+    sub_run = sub_p.add_run("KooRemapper 1.8.0 · 2026-12-26 기준")
     sub_run.font.name = FONT_BODY
     sub_run.font.size = Pt(11)
     sub_run.font.color.rgb = COLOR_H3
@@ -274,7 +274,7 @@ def create_squeeze_guide():
     add_body(doc, "squeeze는 두 가지 정보를 동시에 생성하여 LS-DYNA에 전달한다.")
     add_bullet(doc, "압착·팽창된 기하 형상 — 노드 좌표를 스케일하여 이미 변형된 형상으로 표현")
     add_bullet(doc, "초기 조건 — 그 변형에 대응하는 응력 또는 변형률을 dynain 파일로 기록")
-    add_bullet(doc, "LS-DYNA가 해석 시 두 정보를 합산하여 올바른 평형 상태에서 시작")
+    add_bullet(doc, "LS-DYNA는 그 형상과 초기 조건에서 해석을 시작한다 — 평형은 Dynamic Relaxation으로 찾는다 (7절)")
 
     add_spacer(doc)
     add_heading2(doc, "1.2 실행 방법")
@@ -362,7 +362,9 @@ def create_squeeze_guide():
 
     add_body(doc,
         "K-파일에 *MAT_ELASTIC 등이 있을 때. material: 섹션 생략 가능. "
-        "파트별로 각자의 재료 자동 사용.")
+        "파트별로 각자의 재료 자동 사용. "
+        "읽는 재료는 *MAT_001 · 003 · 006 · 017 · 020 · 024 · 027이다 (인클루드 파일 포함). "
+        "한 파트라도 E · nu를 읽지 못하면 종료 코드 1이고 파일을 쓰지 않는다.")
 
     add_code_block(doc,
         "parts:\n"
@@ -383,12 +385,14 @@ def create_squeeze_guide():
 
     add_heading2(doc, "3.3 생성되는 *INITIAL_STRESS_SOLID 구조")
 
+    add_body(doc, "ex01의 첫 요소다. 1% 압축(-0.01)의 역변형률로 셈하므로 응력은 인장(+)으로 적힌다.")
+
     add_code_block(doc,
         "*INITIAL_STRESS_SOLID\n"
-        "$#    eid    nint   nhisv   large     ics   ncomp\n"
-        "       101       1       0       0       0       6\n"
-        "$#      sx        sy        sz       sxy       syz       sxz\n"
-        " -2.308e+03  -2.308e+03   0.000e+00  0.000e+00  0.000e+00  0.000e+00")
+        "$#     eid      nint     nhisv     large    iveflg    ialegp    nthint    nthhsv\n"
+        "         1         1         0         0         0         0         0         0\n"
+        "$#  sigxx     sigyy     sigzz     sigxy     sigyz     sigxz       eps\n"
+        " 4.038e+03 4.038e+03 2.423e+03 0.000e+00 0.000e+00 0.000e+00 0.000e+00")
 
     # ──────────────────────────────────────────
     # 4. 변형률 모드
@@ -452,12 +456,14 @@ def create_squeeze_guide():
 
     add_heading2(doc, "4.5 생성되는 *INITIAL_STRAIN_SOLID 구조")
 
+    add_body(doc, "ex03의 첫 요소다. eps의 부호를 뒤집은 역변형률이 적힌다.")
+
     add_code_block(doc,
         "*INITIAL_STRAIN_SOLID\n"
         "$#    eid    nint   nhisv   large\n"
-        "       101       1       0       0\n"
-        "$#       eps11        eps22        eps33        eps12        eps23        eps13\n"
-        "  -1.0000e-02  -1.0000e-02   0.0000e+00   0.0000e+00   0.0000e+00   0.0000e+00")
+        "$#   eps11     eps22     eps33     eps12     eps23     eps13\n"
+        "         1       1       0       0\n"
+        "      0.01      0.01        0.       0.0       0.0       0.0")
 
     # ──────────────────────────────────────────
     # 5. 열팽창 모드
@@ -510,18 +516,19 @@ def create_squeeze_guide():
         "         1         0       1.0       1.0       0.0       0.0         0\n"
         "    0.0000000000E+00    0.0000000000E+00\n"
         "    1.0000000000E+00    1.0000000000E+00\n"
-        "    1.0000000000E+01    1.0000000000E+00\n"
+        "    1.0000000000E+10    1.0000000000E+00\n"
         "*LOAD_THERMAL_VARIABLE_NODE\n"
         "$#     nid        ts        tb      lcid\n"
-        "      1001       1.0       0.0         1\n"
-        "      1002       1.0       0.0         1\n"
+        "         1       1.0       0.0         1\n"
+        "         2       1.0       0.0         1\n"
         "      ...")
 
     add_heading2(doc, "5.5 제약사항")
 
-    add_bullet(doc, "한 파트에 swelling과 eps_x/y/z 동시 사용 불가")
+    add_bullet(doc, "한 파트에 swelling과 eps_x/y/z 동시 사용 불가 (함께 적으면 swelling만 쓰인다)")
     add_bullet(doc, "LS-DYNA 해석에는 그 파트의 *MAT 카드가 있어야 한다 (열팽창 카드는 PID 로 걸려 MID 를 쓰지 않는다)")
-    add_bullet(doc, "swelling_time 도 해석 끝 시간도 없거나 덱에 *LOAD_THERMAL_… 이 이미 있으면 온도 하중을 쓰지 않는다 — [WARN] 이 까닭을 말하고 그 덱은 부풀지 않는다")
+    add_bullet(doc, "swelling_time 도 해석 끝 시간도 없거나, 덱에 *LOAD_THERMAL_… 이 이미 있거나, 덱이 열 해석(*CONTROL_SOLUTION 의 SOLN 1 · 2)이면 온도 하중을 쓰지 않는다 — [WARN] 이 까닭을 말한다")
+    add_bullet(doc, "relax: 와 함께 쓰면 온도는 이완 단계가 아니라 본 해석에서 오른다")
     add_bullet(doc, "dynain 파일에 포함되지 않음 — 카드가 직접 .k 파일에 삽입")
 
     # ──────────────────────────────────────────
@@ -548,7 +555,7 @@ def create_squeeze_guide():
         "                  │                              *INITIAL_STRESS_SOLID\n"
         "                  │\n"
         "                  └─ 재료 없음 ───────────────── ERROR\n"
-        "                                                  → strain_mode: true 사용 권장")
+        "                                                  → material: 에 E · nu 를 준다")
 
     # ──────────────────────────────────────────
     # 7. Dynamic Relaxation 연동
@@ -596,7 +603,7 @@ def create_squeeze_guide():
     add_code_block(doc,
         "*CONTROL_DYNAMIC_RELAXATION\n"
         "$#  nrcyck    drtol   drfctr   drterm   tssfdr   irelal    edttl    idrflg\n"
-        "       250  0.001000  0.995000       0.0  0.900000        0  0.040000        1\n"
+        "       250  0.001000  0.995000         0  0.900000         0  0.040000         1\n"
         "*DATABASE_BINARY_D3DRLF\n"
         "$#      dt      lcid\n"
         " 1.000e-03         0")
@@ -692,11 +699,26 @@ def create_squeeze_guide():
         ["증상", "원인", "해결"],
         [
             ["No material specified 에러",
-             "응력 모드인데 재료 없음",
-             "YAML material: 추가 또는 strain_mode: true"],
-            ["dynain 요소 수 = 0",
-             "K-파일에 해당 PID 없음",
+             "덱에 재료가 하나도 없음",
+             "YAML material: 추가 (변형률 기록만 필요하면 strain_mode: true)"],
+            ["「초기 응력을 셀 재질을 찾지 못했다」 에러",
+             "그 파트의 재료가 없거나 E · nu를 읽지 못함",
+             "에러가 말하는 PID · MID의 카드를 고치거나 YAML material: 추가"],
+            ["「PID 7 not found in model」 에러",
+             "덱에 없는 파트 번호 (하나라도 없으면 멈춘다)",
              "K-파일과 YAML의 PID 일치 확인"],
+            ["「squeeze 는 솔리드만」 에러",
+             "그 파트에 솔리드 요소가 없음 (셸 · 두께 셸뿐)",
+             "솔리드 파트에만 쓴다"],
+            ["절점을 읽지 못했다거나 인클루드 안에 정의돼 있다는 에러",
+             "옮길 절점이 *INCLUDE 파일에 있음",
+             "인클루드를 펼친 한 파일을 준다"],
+            ["「초기 응력 카드가 두 벌」 [WARN]",
+             "초기 응력이 이미 있는 덱에 또 실행",
+             "처음 덱에서 assemble의 operations로 한 번에 돌린다"],
+            ["dynain 요소 수 = 0",
+             "파트가 모두 swelling",
+             "정상 — 열팽창 카드는 .k 파일에 들어간다"],
             ["LS-DYNA가 초기 응력 무시",
              "dynain이 *INCLUDE 되지 않음",
              ".k 파일에 *INCLUDE <prefix>.dynain 확인"],

@@ -155,6 +155,64 @@ def test_dump_yaml_card_round_trip_preserves_columns():
     assert back["layers"][0]["material_card"] == card
 
 
+# ── 카드 목록(offset 의 material_cards) — 여러 줄 글이 든 목록은 `- |` 블록 항목으로 낸다. 예전엔 흐름 목록 안의 따옴표 한 줄이 되어
+#    바이너리가 카드를 하나도 못 읽고 늘 rc 1 이었다 — 콘솔과 MCP 로는 층마다 다른 재질을 줄 수 없었다. ─────────────────────────────
+_CARDS = ["*MAT_ELASTIC\n$#     mid        ro         e        pr\n     @MID@       2.0     12000      0.25\n",
+          "*MAT_ELASTIC\n$#     mid        ro         e        pr\n     @MID@       3.0     34000      0.30\n"]
+_LAYERS = {"source_pid": 1, "element_type": "solid", "thickness": 1, "num_layers": 1, "offset_direction": "+z",
+           "connection_mode": "tied", "new_pid": 10, "material_cards": _CARDS}
+
+
+def test_dump_yaml_list_of_cards_becomes_block_items():
+    text = _dump_yaml({"material_cards": _CARDS, "target_pids": [1, 2], "keywords": ["*NODE", "*PART"]})
+    assert text.count("  - |\n    *MAT_ELASTIC\n") == 2, text
+    assert "target_pids: [1, 2]\nkeywords: ['*NODE', '*PART']\n" in text, text      # 한 줄 값 목록은 예전 그대로 흐름 꼴
+    assert yaml.safe_load(text)["material_cards"] == _CARDS
+    crlf = [c.replace("\n", "\r\n") for c in _CARDS]
+    assert _dump_yaml({"material_cards": crlf}) == _dump_yaml({"material_cards": _CARDS})
+
+
+def test_dump_yaml_list_of_cards_rejects_a_tab_like_a_single_card():
+    with pytest.raises(CardSerializationError, match="TAB"):
+        _dump_yaml({"material_cards": [_CARDS[0], _CARDS[1].replace("       3.0", "\t3.0")]})
+
+
+def _layer_materials(deck: str) -> dict[int, tuple[int, str]]:
+    """새 파트 번호 → (MID, 그 *MAT_ELASTIC 의 E) — 파트가 가리키는 재질이 제 층의 카드인지 본다."""
+    lines, mids, young = deck.splitlines(), {}, {}
+    for i, line in enumerate(lines):
+        data = [x for x in lines[i + 1:i + 5] if not x.startswith("$")]
+        if line == "*PART":
+            pid, _, mid = data[1].split()[:3]
+            mids[int(pid)] = int(mid)
+        elif line == "*MAT_ELASTIC":
+            mid, _, e = data[0].split()[:3]
+            young[int(mid)] = e
+    return {pid: (mid, young.get(mid)) for pid, mid in mids.items() if pid >= 10}
+
+
+@pytest.mark.skipif(not settings.kooremapper_bin.exists(), reason="KooRemapper 바이너리 없음")
+@pytest.mark.parametrize("op, cfg", [
+    ("offset", {"model": "arc30_flat.k", "output": "o", **_LAYERS}),
+    ("offset", {"base_model": "arc30_flat.k", "output": "o", "operations": [{"type": "offset", **_LAYERS}]}),
+    ("assemble", {"base_model": "arc30_flat.k", "output": "o", "operations": [{"type": "offset", **_LAYERS}]}),
+], ids=["offset", "offset-operations", "assemble"])
+def test_offset_material_cards_reach_the_deck(op, cfg):
+    """바이너리까지 — 플랫폼이 적은 설정으로 층마다 제 재질 카드가 덱에 들어간다(세 길 모두)."""
+    import shutil
+    import subprocess
+
+    wd = _wd()
+    shutil.copy(Path(__file__).resolve().parents[3] / "examples" / "arc30" / "arc30_flat.k", wd / "arc30_flat.k")
+    b = build_command(op, {"config": cfg}, wd)
+    assert b.error is None, b.error
+    p = subprocess.run([str(settings.kooremapper_bin), *b.argv], cwd=wd, capture_output=True, text=True, timeout=300)
+    assert p.returncode == 0, (p.stdout + p.stderr)[-600:]
+    got = _layer_materials((wd / "o.k").read_text(encoding="utf-8"))
+    assert sorted(got) == [10, 11] and [got[10][1], got[11][1]] == ["12000", "34000"], got
+    assert got[10][0] != got[11][0], got
+
+
 def test_validation_error_propagates():
     b = build_command("map", {"bent_mesh": "b.k"}, _wd())
     assert b.error and "flat_mesh" in b.error
@@ -483,6 +541,7 @@ _MODULE_CASES = {
     "indent_points": ("indent", "indent/small/block.k", {"base_model": "block.k", "output": "indent_result", "material": {"E": 210000, "nu": 0.3}, "operations": [
         {"type": "indent", "target_pid": 1, "plane": "xy", "direction": "-z", "depth": 0.5, "r1": 0.5, "r2": 1, "bottom_ratio": None,
          "stress": True, "shape": {"type": "polygon", "points": [[3, 3], [7, 3], [7, 7], [3, 7]]}}]}),
+    "offset_material_cards": ("offset", "arc30/arc30_flat.k", {"model": "arc30_flat.k", "output": "o", **_LAYERS}),
 }
 
 

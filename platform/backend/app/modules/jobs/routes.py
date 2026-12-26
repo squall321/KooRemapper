@@ -21,7 +21,7 @@ from app.shared.affiliation import verified_affiliation
 from app.shared.auth import get_current_user
 from app.shared.responses import OFFSET_MAX, ok
 from app.worker import postprocess_return
-from app.worker.runner_loop import request_cancel
+from app.worker.runner_loop import cancel_queued, request_cancel
 
 router = APIRouter(tags=["jobs"])
 
@@ -608,6 +608,12 @@ async def cancel_job(
         postprocess_return.cancel(job)
         await db.commit()
         return ok(message="취소됨 — 기다림만 멈췄습니다(클러스터 잡은 그대로입니다)")
+    # 아무도 집지 않은 잡은 여기서 끝낸다 — 워커에게 맡기면 워커가 멈춰 있을 때 queued 로 남는다.
+    if job.status == "queued":
+        if await cancel_queued(db, job_id):
+            return ok(message="취소됨")
+        db.expire(job)              # 그사이 워커가 집었거나 다른 요청이 끝냈다 — 지금 상태로 다시 본다
+        return await cancel_job(job_id, user, db)
     # ⚠ 외부 잡은 **여기서 취소할 수 없다.** request_cancel 은 이 프로세스의 자식을
     #    죽이는 것인데, 그 잡은 다른 클러스터에서 돈다. 그대로 두면 "취소됨" 이라고
     #    답해 놓고 잡은 계속 도는 — 성공처럼 생긴 실패가 된다. 명시적으로 거절한다.

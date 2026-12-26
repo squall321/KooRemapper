@@ -1,7 +1,7 @@
 # 두 덱의 차이와 점검 줄 — 올릴 때 잰 메타(파트 표 · 접촉)만 읽어 파트 · 접촉 · 질량 · 자리 · 단위를 견준다
 """부품 앱(배터리 · FPCB · 방열 …)이 돌려준 덱을 원본과 견준다(계획 docs/01-plan/features/forge-roundtrip-1224.plan.md).
 
-덱을 다시 열지 않는다 — 업로드 때 `kfile_inspect` 가 남긴 meta 만 본다. 값은 덱 단위 그대로다. 파트는 PID 로 짝짓는다. 접촉은 `_ID` 로 적은
+덱을 다시 열지 않는다 — 업로드 때 `kfile_inspect` 가 남긴 meta 만 본다(CNTCO 는 부르는 쪽이 읽어 준다). 값은 덱 단위 그대로다. 파트는 PID 로 짝짓는다. 접촉은 `_ID` 로 적은
 번호나 제목으로 짝짓고, 둘 다 없는 접촉(덱 차례가 번호라 하나 끼면 다 밀린다)은 형과 두 덱에 다 있는 파트의 겹침으로 짝짓는다.
 """
 from __future__ import annotations
@@ -28,6 +28,8 @@ LEVELS = ("error", "warn", "info")
 LINES_MAX = 5              # 같은 점검을 접촉마다 말할 때의 줄 수
 LINE_SECTIONS = ("beam", "discrete", "seatbelt")      # 파트 표(솔리드 · 셸)에 들지 않는 요소의 섹션
 CELLS_MAX = 6              # 파트 하나에 싣는 층 · 재질 칸의 차이
+AREA_TOL = 0.01            # 묶는 접촉의 넓이가 이 몫 넘게 다르면 접촉 줄에 싣는다
+AREA_PAIRS = 5000          # 접촉 하나에서 맞대 보는 파트 짝 — 넘으면 넓이를 셈하지 않는다
 YIELD_MIN = 1e-5           # 항복응력 / 탄성계수의 아래 끝 — 납과 순알루미늄이 3e-4 다. GPa 를 MPa 자리에 적으면 1,000 배 작다
 # 파트를 바꿔도 남아 있어야 할 카드 — 파트 · 재질 · 섹션 · 세트 · 접촉은 따로 보거나 부품과 함께 바뀐다
 KEEP_CARDS = re.compile(r"\*((?:ELEMENT_(?:BEAM|DISCRETE|MASS|INERTIA|SEATBELT)|INITIAL_(?!STRESS|STRAIN|FOAM|HISTORY)[A-Z]+|"
@@ -114,7 +116,8 @@ class Deck:
             for c in (p.get("deck") or {}).get("contacts") or []:
                 key = (c.get("id"), c.get("type"))
                 row = out.setdefault(key, {"id": key[0], "type": key[1], "title": titles.get(key, ""), "own_id": key in titles,
-                                           "friction": friction.get(key), "slave": set(), "master": set()})
+                                           "friction": friction.get(key), "slave": set(), "master": set(), "whole": True})
+                row["whole"] &= c.get("via") in ("part", "part_set", "part_set_exempt")      # 세그먼트 · 셸 · 절점 세트는 파트의 일부다
                 if int(p["pid"]) in self.parts and c.get("side") in ("slave", "master"):       # 요소 없는 *PART 는 닿을 것이 없다
                     row[c["side"]].add(int(p["pid"]))
         return list(out.values())
@@ -145,9 +148,11 @@ def _part(p: dict, materials: dict) -> dict:
               for mid, t, b in p.get("layers") or []]
     lo, hi = p.get("bbox_min"), p.get("bbox_max")
     box = ([float(v) for v in lo], [float(v) for v in hi]) if isinstance(lo, list) and isinstance(hi, list) and len(lo) == len(hi) == 3 else None
+    proj = [_num((p.get("proj") or {}).get(k)) for k in "xyz"]
     return {"pid": int(p["pid"]), "title": str(p.get("title") or ""), "type": p.get("elem_class"), "elements": p.get("n_elems"),
             "nodes": p.get("n_node"), "thickness": _num(p.get("thickness")), "mass": _num(p.get("mass")), "mass_why": p.get("mass_reason"),
-            **_material(kf), **({"material": f"층 {len(layers)}개"} if layers else {}), "layers": layers, "cards": card((p.get("material") or {}).get("mid")).get("cards"), "bbox": box}
+            **_material(kf), **({"material": f"층 {len(layers)}개"} if layers else {}), "layers": layers, "cards": card((p.get("material") or {}).get("mid")).get("cards"), "bbox": box,
+            "proj": None if None in proj else proj}
 
 
 def _brief(p: dict) -> dict:
@@ -170,11 +175,33 @@ def _cells(x: list | None, y: list | None) -> dict:
     return out
 
 
+def _layer_order(x: dict, y: dict) -> list[int] | None:
+    """y 의 층마다 x 의 몇째 층인지(이름은 보지 않는다) — 층의 구성이 다르면 None."""
+    a, b = x["layers"], y["layers"]
+    same = lambda p, q: all(_same(p[k], q[k]) for k in ("thickness", "angle", "material", "density", "modulus", "poisson", "yield")) and not _cells(p["cards"], q["cards"])
+    if len(a) != len(b):
+        return None
+    for order in (range(len(a)), range(len(a))[::-1]):
+        if all(same(a[i], q) for i, q in zip(order, b)):
+            return [i + 1 for i in order]
+    left, out = list(range(len(a))), []
+    for q in b:
+        i = min((i for i in left if same(a[i], q)), key=lambda i: a[i]["name"] != q["name"], default=None)
+        if i is None:
+            return None
+        left.remove(i)
+        out.append(i + 1)
+    return out
+
+
 def _inside(x: dict, y: dict) -> dict:
     """층과 재질 카드에서 달라진 칸 — 앞의 CELLS_MAX 개와 나머지 수."""
     read = ("material", "density", "modulus", "poisson", "yield")
     out: dict = {}
-    if len(x["layers"]) == len(y["layers"]):
+    if (order := _layer_order(x, y)) and order != sorted(order):
+        out["layer_order"] = [" · ".join(map(str, v)) for v in (sorted(order), order)]
+        out |= {f"layer.{n}.name": [x["layers"][i - 1]["name"], q["name"]] for n, (i, q) in enumerate(zip(order, y["layers"]), 1) if x["layers"][i - 1]["name"] != q["name"]}
+    elif len(x["layers"]) == len(y["layers"]):
         for n, (p, q) in enumerate(zip(x["layers"], y["layers"]), 1):
             got = {k: [p[k], q[k]] for k in ("thickness", "angle", "name", *read) if not _same(p[k], q[k])}
             if not got.keys() & set(read):
@@ -249,6 +276,40 @@ def _tied(c: dict) -> bool:
     return "TIED" in str(c["type"]) or "TIEBREAK" in str(c["type"])
 
 
+def _tied_area(d: Deck, c: dict, pad: float) -> float | None:
+    """묶는 접촉의 두 쪽이 마주 보는 넓이의 어림 — 파트 짝마다 두 상자가 겹치는 네모를 더하되, 한 파트의 몫은 그 방향의 투영 면적까지다. 겹쳐 쌓은 층은
+    가장 가까운 짝만 센다.
+
+    어느 짝도 마주 보지 않으면(두 방향으로 pad 넘게 떨어짐) 0. 면을 파트의 일부로 적었거나, 상자끼리 파고들었거나(휜 파트 · 감싼 파트), 잰 값이 없으면 None."""
+    if not (c["slave"] and c["master"]) or len(c["slave"]) * len(c["master"]) > AREA_PAIRS:
+        return None
+    faces, edge = [], bool(c["slave"] & c["master"])      # 저와 묶인 파트와 모서리만 닿은 짝은 넓이를 말하지 못한다
+    for p, q in ((d.parts[i], d.parts[j]) for i in c["slave"] for j in c["master"] if i != j):
+        if not (p["bbox"] and q["bbox"] and p["proj"] and q["proj"]):
+            return None
+        over = [min(p["bbox"][1][k], q["bbox"][1][k]) - max(p["bbox"][0][k], q["bbox"][0][k]) for k in range(3)]
+        if sum(v < -pad for v in over) > 1:
+            continue
+        k = over.index(min(over))
+        thin = min(max(r["bbox"][1][k] - r["bbox"][0][k], r["thickness"] or 0.0) for r in (p, q))
+        if over[k] > .1 * thin:
+            return None
+        face = min(math.prod(max(v, 0.0) for i, v in enumerate(over) if i != k), p["proj"][k], q["proj"][k])
+        if face > 0:
+            faces.append((-over[k], thin, face, (p["pid"], k), (q["pid"], k)))
+        else:
+            edge = True
+    if not faces:
+        return None if edge else 0.0
+    near = min(gap for gap, *_ in faces)
+    sums: tuple[dict, dict] = {}, {}               # 쪽마다 {(파트, 방향): 넓이} — 같은 높이에서 상자가 겹친 파트들을 두 번 세지 않는다
+    for gap, thin, face, *keys in faces:
+        if gap <= near + .1 * thin:
+            for side, key in zip(sums, keys):
+                side[key] = side.get(key, 0.0) + face
+    return min(sum(min(v, d.parts[i]["proj"][k]) for (i, k), v in side.items()) for side in sums) if c["whole"] else None
+
+
 def _tie_partners(d: Deck, bit: dict[int, int]) -> dict[int, int]:
     """파트 → 묶는 접촉(tied)으로 이어진 상대 파트들(비트 묶음)."""
     mask = lambda pids: sum(1 << bit[i] for i in pids)
@@ -275,13 +336,14 @@ def _contact_row(c: dict) -> dict:
 
 def compare(meta_a: dict | None, meta_b: dict | None, *, missing_a: list[str] | None = None, missing_b: list[str] | None = None,
             moved: list[str] | None = None, newer: list[tuple[str, str]] | None = None, same_file: bool = False,
-            cards_a: dict | None = None, cards_b: dict | None = None, no_end: list[tuple[str, bool]] | None = None, limit: int = LIMIT) -> dict:
+            cards_a: dict | None = None, cards_b: dict | None = None, no_end: list[tuple[str, bool]] | None = None,
+            cntco: tuple[int | None, int | None] = (None, None), limit: int = LIMIT) -> dict:
     """a 를 기준으로 b 가 무엇이 다른지 — {verdict, summary, totals, replaced, parts, contacts, checks}.
 
     missing_* 는 덱이 부르는데 세션에 없는 파일, moved 는 새 덱을 지을 때와 지금이 다른 원본 파일의 이름, newer 는
     새 덱이 쓰는 파일과 나중에 같은 이름으로 다시 올린 파일의 짝이다(다시 올리면 `_1` 이 붙어 덱은 옛 파일을 계속 쓴다). cards_* 는 덱과 그
     인클루드에 든 키워드의 수(파일을 끝까지 센 것만 · 모르면 None), no_end 는 새 덱의 인클루드 가운데 *END 가 없는 것과 그 파일이 줄바꿈으로
-    끝나는지다."""
+    끝나는지, cntco 는 두 덱의 `*CONTROL_SHELL` CNTCO(모르면 None)다."""
     a, b, checks = Deck(meta_a), Deck(meta_b), []
 
     def say(level: str, code: str, message: str, pids=()) -> None:
@@ -335,6 +397,9 @@ def compare(meta_a: dict | None, meta_b: dict | None, *, missing_a: list[str] | 
         if lost_cards := [ka[k] for k in ka if k not in kb]:
             say("warn", "card_gone", f"원본에 있던 카드가 새 덱에 하나도 없습니다 — {', '.join(lost_cards[:8])}" + (f" 외 {len(lost_cards) - 8}종" if len(lost_cards) > 8 else "")
                                      + ". 바꾼 부품에만 쓰이던 것이면 정상입니다.")
+    if None not in cntco and cntco[0] != cntco[1] and not (missing_a or missing_b or fresh_unread):
+        say("warn", "contact_plane", f"셸의 접촉면을 정하는 값이 바뀌었습니다 — *CONTROL_SHELL 의 CNTCO {cntco[0]} → {cntco[1]}. 0 이면 접촉이 절점 면을 기준으로 재고, "
+                                     "1 이상이면 NLOC 나 OFFSET 이 접촉면도 옮깁니다. 기준면을 옮긴 셸이 있으면 처음부터 파고들거나 틈이 생깁니다. 일부러 바꾼 것이 아니면 원본의 값으로 되돌리십시오.")
 
     pa, pb = set(a.parts), set(b.parts)
     common, removed, added = pa & pb, pa - pb, pb - pa
@@ -398,6 +463,19 @@ def compare(meta_a: dict | None, meta_b: dict | None, *, missing_a: list[str] | 
         if gone:
             say("warn", "out_of_place", f"원본에서 있던 자리를 벗어난 파트가 있습니다 — {_named(b, gone)}. 좌표계를 확인하십시오.", gone)
 
+    # 층의 차례 — 두께와 질량이 그대로라 다른 줄에는 걸리지 않는다. 새 번호로 온 파트는 자리가 겹치는 없어진 파트와 견준다(하나라도 차례까지 같으면 그것이다)
+    turned = {i: _layer_order(a.parts[i], b.parts[i]) for i, c in changed.items() if "layer_order" in c}
+    for i in (i for i in added if b.parts[i]["layers"] and b.parts[i]["bbox"]):
+        orders = [o for j in removed if a.parts[j]["bbox"] and (o := _layer_order(a.parts[j], b.parts[i]))
+                  and not apart(a.parts[j]["bbox"], b.parts[i]["bbox"], slab(a, {j}) + slab(b, {i}))]
+        if orders and all(o != sorted(o) for o in orders):
+            turned[i] = orders[0]
+    if turned:
+        rows = " · ".join(f"{_named(b, {i})} {' · '.join(map(str, turned[i][:12]))}{' …' if len(turned[i]) > 12 else ''}" for i in sorted(turned)[:LINES_MAX])
+        say("warn", "layer_order", f"층의 구성은 같은데 쌓은 차례가 바뀐 파트가 있습니다 — {rows}(새 덱의 첫 층부터, 원본의 몇째 층인지)"
+                                   + (f" 외 {len(turned) - LINES_MAX}개" if len(turned) > LINES_MAX else "")
+                                   + ". 첫 층이 셸의 아랫면입니다. 요소의 법선도 함께 뒤집었으면 같은 부품이고, 아니면 굽힘과 휨이 달라집니다. 법선은 재지 않으니 확인하십시오.", turned)
+
     # 재질의 단위 — 새 파트와 재질 값이 바뀐 파트만. 층 파트는 층마다 본다
     if common and (a.materials is None or b.materials is None):
         say("info", "materials_not_compared", f"재질 카드의 칸과 층은 견주지 못했습니다 — {' · '.join(n for n, d in (('원본', a), ('새 덱', b)) if d.materials is None)}이(가) "
@@ -442,7 +520,7 @@ def compare(meta_a: dict | None, meta_b: dict | None, *, missing_a: list[str] | 
         say("warn", "modulus_unit", f"항복응력이 탄성계수에 견줘 너무 작습니다 — {_named(b, weak)}(예 항복응력 {first(weak)[2]:.4g}, E {first(weak)[1]:.4g}). "
                                     "GPa 값을 MPa 자리에 적지 않았는지 확인하십시오.", weak)
 
-    contacts = _contacts(a, b, common, removed, added, say, limit)
+    contacts = _contacts(a, b, common, removed, added, say, limit, STICK_TOL * diag)
 
     # 덱이 깨진 표지 — 원본보다 늘어난 것만
     twice = lambda d: {int(i) for i in d.mm.get("duplicate_parts") or [] if isinstance(i, int)}
@@ -511,7 +589,7 @@ def compare(meta_a: dict | None, meta_b: dict | None, *, missing_a: list[str] | 
     return _done(checks, text, **out)
 
 
-def _contacts(a: Deck, b: Deck, common, removed, added, say, limit) -> dict | None:
+def _contacts(a: Deck, b: Deck, common, removed, added, say, limit, pad: float) -> dict | None:
     """접촉의 차이 — 두 덱 가운데 하나라도 접촉 표가 없으면 null(그렇다고 말한다)."""
     if a.contacts is None or b.contacts is None:
         who = " · ".join(n for d, n in ((a, "원본"), (b, "새")) if d.contacts is None)
@@ -519,6 +597,8 @@ def _contacts(a: Deck, b: Deck, common, removed, added, say, limit) -> dict | No
         return None
     gone, new, diff, same, side_empty, dropped = [], [], [], 0, [], []
     pairs = _pair(a.contacts, b.contacts, common)
+    resized = {i for i in common if any(a.parts[i][k] != b.parts[i][k] for k in ("bbox", "proj"))}
+    unfaced, areas = [], []
     for x, y in pairs:
         if y is None:
             gone.append(x)
@@ -536,6 +616,15 @@ def _contacts(a: Deck, b: Deck, common, removed, added, say, limit) -> dict | No
                 follows &= out <= removed and came <= added and bool(came or not out)
         if None not in (x["friction"], y["friction"]) and not _same(x["friction"], y["friction"]):
             sides["friction"] = [x["friction"], y["friction"]]
+        # 묶는 접촉이 맞붙는 넓이 — 파트가 바뀌었거나 그 크기 · 자리가 바뀐 접촉만 셈한다
+        if _tied(x) and _tied(y) and (sides.keys() & {"slave", "master"} or (y["slave"] | y["master"]) & resized):
+            was, now = _tied_area(a, x, pad), _tied_area(b, y, pad)
+            if now == 0 and was != 0 and not any((y["id"], s) in b.unresolved for s in ("slave", "master")):
+                unfaced.append(y)
+            if None not in (was, now) and abs(now - was) > AREA_TOL * max(was, now):
+                sides["area"] = [was, now]
+                if now and was and not 1 / MASS_FACTOR <= now / was <= MASS_FACTOR:
+                    areas.append(f"{_contact_name(y)} {was:.4g} → {now:.4g}")
         # 묶는 접촉은 아래에서 상대까지 본다
         out = (x["slave"] | x["master"]) - (y["slave"] | y["master"])
         if (out := out & common) and not _tied(y) and not any((y["id"], s) in b.unresolved for s in ("slave", "master")):
@@ -563,6 +652,11 @@ def _contacts(a: Deck, b: Deck, common, removed, added, say, limit) -> dict | No
         before = (cid, s) in a.absent or (x is not None and not x[s] and (x["id"], s) not in a.unresolved)
         (old_gone if before else new_gone).append(f"{_contact_name(y) if y else f'접촉 {cid}'}의 {s} 쪽(파트 {pid})")
     some = lambda rows: " · ".join(rows[:LINES_MAX]) + (f" 외 {len(rows) - LINES_MAX}개" if len(rows) > LINES_MAX else "")
+    if unfaced:
+        say("warn", "tied_area", f"묶는 접촉의 두 쪽이 새 덱에서는 마주 보지 않습니다 — {some([_contact_name(c) for c in unfaced])}. 이 접촉은 아무것도 붙이지 못합니다. "
+                                 "새 부품의 자리와 접촉이 가리키는 파트를 확인하십시오.", {i for c in unfaced for i in c["slave"] | c["master"]})
+    if areas:
+        say("info", "tied_area", f"묶는 접촉이 맞붙는 넓이가 두 배 넘게 달라졌습니다 — {some(areas)}. 파트의 상자와 투영 면적으로 셈한 어림입니다. 붙는 자리의 크기가 의도한 것인지 확인하십시오.")
     if new_gone:
         say("warn", "contact_side_empty", f"새 접촉이 덱에 없는 파트를 가리킵니다 — {some(new_gone)}. 그 접촉은 걸리지 않습니다. 파트 번호를 확인하십시오.")
     if old_gone:

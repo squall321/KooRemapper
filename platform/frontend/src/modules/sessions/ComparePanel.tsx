@@ -17,7 +17,7 @@ const VERDICT: Record<DeckCompareResult['verdict'], [string, string]> = {
 }
 const LEVEL: Record<string, [string, string]> = { error: ['failed', '오류'], warn: ['canceled', '경고'], info: ['default', '참고'] }
 const FIELD: Record<string, string> = {
-  title: '제목', type: '요소 종류', elements: '요소', nodes: '절점', thickness: '두께', mass: '질량', material: '재질', density: '밀도', modulus: '탄성계수', poisson: '푸아송비', yield: '항복응력', bbox: '자리', angle: '재질 각', name: '재질 이름',
+  title: '제목', type: '요소 종류', elements: '요소', nodes: '절점', thickness: '두께', mass: '질량', material: '재질', density: '밀도', modulus: '탄성계수', poisson: '푸아송비', yield: '항복응력', bbox: '자리', angle: '재질 각', name: '재질 이름', layer_order: '층 차례',
 }
 // 층과 재질 카드의 칸 — layer.2.modulus · layer.2.card.1.3 · material_card.2.1(카드 번호 · 칸 번호)
 const field = (k: string): string => {
@@ -153,6 +153,7 @@ function Result({ r }: { r: DeckCompareResult }) {
               {r.contacts.changed.items.map((c, i) => (
                 <li key={i}>{contactName(c)} {c.follows != null && <Badge tone={c.follows ? 'succeeded' : 'canceled'}>{c.follows ? '바꾼 파트를 따라감' : '남은 파트까지 바뀜'}</Badge>}
                   {c.friction && <span className="ml-1">마찰 {num(c.friction[0])} → {num(c.friction[1])}</span>}
+                  {c.area && <span className="ml-1">맞붙는 넓이(어림) {num(c.area[0])} → {num(c.area[1])}</span>}
                   {c.renamed && <span className="ml-1">이름 {c.renamed[0] || DASH} → {c.renamed[1] || DASH}</span>}
                   <Move side="slave" m={c.slave} /><Move side="master" m={c.master} /></li>
               ))}
@@ -161,7 +162,7 @@ function Result({ r }: { r: DeckCompareResult }) {
           </Fold>
         </div>
       )}
-      <div className="text-muted">값은 덱 단위 그대로이고 파트는 요소가 있는 것만 셉니다. 올릴 때 잰 표를 견준 것이라 곡선의 값, 접촉의 마찰 말고 나머지 칸, 섹션의 옵션, 빔 · 스프링 · 집중 질량의 값, 묶는 접촉의 간격은 보지 않습니다.</div>
+      <div className="text-muted">값은 덱 단위 그대로이고 파트는 요소가 있는 것만 셉니다. 올릴 때 잰 표를 견준 것이라 곡선의 값, 접촉의 마찰 말고 나머지 칸, 섹션의 옵션, 셸의 법선, 빔 · 스프링 · 집중 질량의 값, 묶는 접촉의 간격은 보지 않습니다.</div>
     </div>
   )
 }

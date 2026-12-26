@@ -20,6 +20,7 @@ from app.modules.campaigns.services import STATES as CAMPAIGN_STATES
 from app.modules.users.routes import mcp_add_command, mcp_public_url
 from app.shared.responses import ok
 from app.shared.text import one_line
+from app.worker.runner_loop import worker_state
 
 router = APIRouter(tags=["system"])
 
@@ -170,7 +171,8 @@ async def system_status(request: Request, _user: User = Depends(get_current_user
         "env": settings.app_env,
         "api": {"ok": True, "port": settings.api_port},
         "database": {"ok": db_ok, "port": None},
-        "worker": {"concurrency": settings.worker_concurrency, "queued": queued, "running": running},
+        # 뒤 넷은 이 서버의 워커 고리 — alive 가 false 면 대기 잡이 돌지 않는다(note 가 까닭 · 심장 박동은 last_beat_at · beat_age_s)
+        "worker": {"concurrency": settings.worker_concurrency, "queued": queued, "running": running, **worker_state()},
         "binary": {"present": settings.kooremapper_bin.exists()},
         "gmsh": {"available": _gmsh_available(), "note": "meshfix 전용"},
         # 작업 프로그램 가두기 — 커널 규칙(Landlock)이 서나. 관리자에게만 낸다(없는 박스는 경로 검사만 선다 · `runner/confine.py`)

@@ -316,10 +316,15 @@ def brief(o: dict) -> dict:
             "top": o["findings"][0]["title"] if o["findings"] and o["findings"][0]["level"] != "info" else None}
 
 
+def deck_files(svc, files, f) -> list:
+    """덱과 그 인클루드의 파일 — 덱이 먼저다."""
+    scope = svc.pulled_in(files, f.filename)
+    return [f, *(x for x in files if x.id != f.id and x.filename in scope)]
+
+
 def closure(svc, files, f) -> tuple[list[str], dict | None]:
     """덱 f 와 그 인클루드가 부르는데 세션에 없는 파일, 그리고 거기 든 키워드의 수(끝까지 세지 않은 파일이 있으면 None)."""
-    have, scope = {x.filename for x in files}, svc.pulled_in(files, f.filename)
-    inside = [x for x in sorted(files, key=lambda x: x.id != f.id) if x.filename in scope]
+    have, inside = {x.filename for x in files}, deck_files(svc, files, f)
     lost = list(dict.fromkeys(n for x in inside for n in svc.split_includes(x, have, unread=True, top=x.id == f.id)[0]))
     total: dict[str, int] | None = {}
     for x in inside:

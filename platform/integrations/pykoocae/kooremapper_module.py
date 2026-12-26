@@ -134,7 +134,9 @@ try:
         # argbuild._represent_list 와 같은 규칙 — 스칼라만 든 목록은 흐름 꼴(`[0, 0, 1]` · `[1, 2]`), 묶음이나 목록이 든 목록은 들여 쓴 블록
         # (`- …` 항목마다 한 줄 · 안의 스칼라 목록은 다시 흐름 꼴). 바이너리의 수 목록 칸(direction · center · curve 항목 · points 항목)은
         # 괄호 목록 꼴만 받는다(2026-12-13 Q5) — 예전 블록 꼴(`- 0` 줄들)은 그 칸에서 rc 1 이었다(사용자 결정 2026-12-14 U3).
-        scalar = all(isinstance(x, (int, float, str, bool)) or x is None for x in data)
+        # 여러 줄 글이 든 목록(offset 의 material_cards)은 블록으로 낸다 — 바이너리는 `- |` 항목만 카드로 읽는다.
+        scalar = all(isinstance(x, (int, float, str, bool)) or x is None for x in data) and not any(
+            isinstance(x, str) and "\n" in _normalize_block_text(x).rstrip("\n") for x in data)
         return dumper.represent_sequence("tag:yaml.org,2002:seq", data, flow_style=scalar)
 
     _IndentDumper.add_representer(list, _represent_list)

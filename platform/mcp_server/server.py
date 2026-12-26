@@ -455,7 +455,8 @@ SystemStatusOut = _shape("SystemStatusOut", {
     "env": "실행 환경 이름(app_env).",
     "api": "{ok, port}.",
     "database": "{ok, port} — ok 가 false 면 DB 에 닿지 못했다(port 는 늘 null).",
-    "worker": "{concurrency, queued, running} — 동시 실행 자리 · 대기 · 실행 중 잡 수(전체 사용자).",
+    "worker": "{concurrency, queued, running, alive, last_beat_at, beat_age_s, note} — 동시 실행 자리 · 대기 · 실행 중 잡 수(전체 사용자) · "
+              "워커가 살아 있나 · 마지막 심장 박동(ISO 8601)과 그 뒤 지난 초(보통 2초 안쪽) · alive 가 false 인 까닭(아니면 null).",
     "binary": "{present} — KooRemapper 바이너리가 있는가.",
     "gmsh": "{available, note} — gmsh 를 쓸 수 있는가.",
     "mcp": "{port, url, url_note} — 공개 주소가 설정에 없으면 url 은 null 이고 url_note 가 까닭을 말한다.",
@@ -509,9 +510,9 @@ CompareDecksOut = _shape("CompareDecksOut", {
     "replaced": "바꿔 넣은 자리 {mass[a, b], mass_unknown, box, center_shift, kept(PID 를 그대로 썼는데 질량이 두 배 넘게 달라져 두 쪽에 다 넣은 파트)} — "
                 "없어진 파트와 새 파트가 다 있거나 kept 가 있을 때만, 아니면 null.",
     "parts": "{same(그대로인 수), removed · added · changed 는 {total, items}} — changed 행의 changes 는 {칸: [a, b]}. layer.2.modulus 는 둘째 층의 탄성계수, "
-             "material_card.2.3 은 재질 카드 둘째 장의 셋째 칸, more_cells 는 줄인 칸 수.",
+             "material_card.2.3 은 재질 카드 둘째 장의 셋째 칸, layer_order 는 층을 쌓은 차례(새 덱의 층마다 원본의 몇째 층인지), more_cells 는 줄인 칸 수.",
     "contacts": "parts 와 같은 꼴 — changed 행의 follows 가 true 면 없어진 파트 자리를 새 파트가 이어받은 것뿐이다(파트가 그대로면 null). 마찰 · 이름이 "
-                "달라졌으면 friction · renamed 가 [a, b]. 접촉 표가 없는 덱이면 null.",
+                "달라졌으면 friction · renamed 가, 묶는 접촉이 맞붙는 넓이(상자와 투영 면적으로 셈한 어림)가 달라졌으면 area 가 [a, b]. 접촉 표가 없는 덱이면 null.",
     "checks": "점검 줄 [{level(error · warn · info), code, message, pids?}] — 무엇이 왜 문제이고 어떻게 고치는지.",
 })
 DeckOverviewOut = _shape("DeckOverviewOut", {
@@ -682,10 +683,11 @@ async def system_status(ctx: Context) -> SystemStatusOut:
 
     장애를 의심하거나 잡이 큐에서 안 움직일 때 먼저 본다. 웹 · MCP 기능 범위와 스위치는 system_capabilities, 내 정보는 whoami.
 
-    반환: version · env · api{ok, port} · database{ok} · worker{concurrency, queued, running} · binary{present} · gmsh{available,
-    note} · mcp{port, url, url_note} · rate_limit{enabled} · signup{enabled} · operations · postprocess_versions ·
-    postprocess_versions_total · postprocess_versions_truncated · postprocess_versions_window_days(90) · observed_images ·
-    observed_images_total · observed_images_truncated. 판 · 이미지 목록은 10줄에서 자르고 전체 수와 잘림을 함께 싣는다.
+    반환: version · env · api{ok, port} · database{ok} · worker{concurrency, queued, running, alive, last_beat_at, beat_age_s, note} —
+    alive 가 false 면 대기 잡이 돌지 않는다(까닭은 note) · binary{present} · gmsh{available, note} · mcp{port, url, url_note} ·
+    rate_limit{enabled} · signup{enabled} · operations · postprocess_versions · postprocess_versions_total ·
+    postprocess_versions_truncated · postprocess_versions_window_days(90) · observed_images · observed_images_total ·
+    observed_images_truncated. 판 · 이미지 목록은 10줄에서 자르고 전체 수와 잘림을 함께 싣는다.
     · postprocess_versions — 최근 90일 외부 잡으로 반입된(external_job_key 가 있는) 리포트가 실어 온 후처리 판
       [{name(producer.tool), adapter, version, n, last_at}] — 어댑터가 다르면 다른 줄, 빈 판은 안 센다, 글은 한 줄 80자, 최근 것부터
       10줄까지. stcx 에 닿지 않고도 운영에서 어느 후처리 판이 도는지 본다(None = 못 셌다, [] = 그 기간에 그런 리포트가 없다).
@@ -1186,24 +1188,24 @@ async def compare_decks(
 ) -> CompareDecksOut:
     """두 덱의 차이(파트 · 접촉 · 질량 · 자리)와 점검 줄을 돌려준다 — 부품을 바꾼 덱을 올린 뒤 제대로 들어갔는지 볼 때 쓴다.
 
-    돌려받은 세션이면 session_id 하나면 된다. 올릴 때 잰 메타만 읽고 바꾸는 것은 없다. 그림으로 견주려면
+    돌려받은 세션이면 session_id 하나면 된다. 올릴 때 잰 메타를 읽고 바꾸는 것은 없다. 그림으로 견주려면
     mesh_section_figure, 덱 하나의 파트 표는 inspect_file 의 meta.modelmeta.
 
     먼저 verdict 와 checks 를 본다. broken 이면 그 덱으로 해석하지 않는다. check 면 줄마다 의도한 변경인지 사람에게 확인받는다. 점검
     낱말 — include_missing(못 찾음) · include_not_read(*INCLUDE_TRANSFORM 등) · include_repeated(두 번 부름) · newer_upload(다시 올린
     파일을 덱이 안 씀) · end_missing(잘렸을 수 있음) · not_measured · mesh_invalid(없는 절점) · ref_dangling · element_collision ·
     part_duplicate(같은 번호 두 장) · contact_side_empty · contact_lost(접촉이 없어졌거나 남은 파트가 빠짐) · part_fragment(부품 조각 —
-    place_fragment 로 넣고 견준다) · card_gone(하중 · 구속 따위 카드 종류가 없어짐) · density_unit · modulus_unit(탄성계수 ·
-    항복응력) · out_of_place · sticks_out(모델 밖) · part_gone(자리가 빔) ·
-    part_without_elements · mass_shift · source_changed · part_alone · mass_unknown · empty_part · line_part · orphan_nodes · contacts_unknown ·
-    contacts_partial · contact_unresolved · materials_not_compared(층 · 재질 칸을 못 견줌 — 파일을 다시 올린다) · same_file.
+    place_fragment 로 넣고 견준다) · card_gone(하중 · 구속 따위 카드가 없어짐) · density_unit · modulus_unit(탄성계수 ·
+    항복응력) · out_of_place · sticks_out(모델 밖) · part_gone(자리가 빔) · tied_area(묶인 넓이) · layer_order(층의 차례) ·
+    contact_plane(셸의 CNTCO) · part_without_elements · mass_shift · source_changed · part_alone · mass_unknown · empty_part · line_part ·
+    orphan_nodes · contacts_unknown · contacts_partial · contact_unresolved · materials_not_compared(층 · 재질 칸을 못 견줌 — 다시 올린다) · same_file.
     걸린 것이 없어도 해석이 맞다는 뜻은 아니다 — 메시 품질, 곡선 · 경계 조건의 값, 묶는 접촉의 간격, 접촉의 마찰 말고 나머지 칸,
-    섹션 옵션, 빔 · 스프링 · 집중 질량의 값은 안 본다.
+    섹션 옵션, 셸의 법선, 빔 · 스프링 · 집중 질량의 값은 안 본다.
 
     고쳐서 다시 낼 때는 같은 원본으로 새 세션을 만들어 올린다(같은 세션에 올리면 이름에 `_1` 이 붙고 덱은 옛 파일을 쓴다).
 
-    반환: a · b · verdict · summary · totals · replaced(없어진 파트와 새 파트의 질량 · 자리) · parts · contacts(follows 가 true 면 없어진 파트
-    자리를 새 파트가 이어받은 것) · checks. 값은 덱 단위, 두 값의 목록은 [원본, 새 덱] 차례다. 주 덱을 하나로 못 정하거나 계보가 없으면 422 — 메시지에 후보나 적을 인자가 있다."""
+    반환: a · b · verdict · summary · totals · replaced · parts · contacts · checks. 값은 덱 단위, 두 값은 [원본, 새 덱] 차례다.
+    주 덱을 하나로 못 정하거나 계보가 없으면 422 — 메시지에 후보나 적을 인자가 있다."""
     b = {"session_id": session_id, **({"file_id": file_id} if file_id is not None else {})}
     body: dict = {"b": b, "limit": limit}
     if base_session_id is not None:
@@ -1403,9 +1405,10 @@ async def cancel_job(
     """대기 중이거나 도는 잡을 취소한다 — 잘못 낸 잡이나 매달린 잡을 멈출 때 쓴다.
 
     상태는 get_job 으로 보고, 다시 돌리려면 run_operation 으로 새 잡을 낸다(취소한 잡은 되살리지 않는다). 내 잡만 취소할 수 있다.
-    로컬 잡은 프로세스에 멈춤 신호를 보낸다 — 곧바로 canceled 가 되지 않을 수 있으니 get_job 으로 확인한다. 후처리 예약은 기다림만
-    멈추고 클러스터 잡은 그대로 둔다. 다른 클러스터에서 도는 외부 잡(stcx 제출)은 여기서 취소할 수 없다(501 — 제출한 클러스터에서
-    취소한다). 이미 끝난 잡(succeeded · failed · canceled)은 409 로 실패한다.
+    대기 중인 잡은 그 자리에서 canceled 가 된다(취소됨 — 워커가 멈춰 있어도). 도는 로컬 잡은 프로세스에 멈춤 신호를 보낸다(취소 요청됨) —
+    곧바로 canceled 가 되지 않을 수 있으니 get_job 으로 확인한다. 후처리 예약은 기다림만 멈추고 클러스터 잡은 그대로 둔다. 다른
+    클러스터에서 도는 외부 잡(stcx 제출)은 여기서 취소할 수 없다(501 — 제출한 클러스터에서 취소한다). 이미 끝난 잡(succeeded · failed ·
+    canceled)은 409 로 실패한다.
 
     반환: message(취소 요청됨 · 취소됨 등 백엔드 문구)."""
     return await _post(ctx, f"/jobs/{_seg(job_id)}/cancel", None)
