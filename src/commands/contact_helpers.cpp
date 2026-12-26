@@ -633,17 +633,31 @@ static ct_CellKey ct_cellKey(const Vector3D& pos, double cellSize) {
              (int)std::floor(pos.z / cellSize) };
 }
 
-// 면 한 장에만 있는 변이 없으면 닫힌 겉면이다(솔리드의 겉면은 늘 그렇다)
-static bool ct_closedSurface(const std::vector<std::array<int,4>>& faces) {
-    std::unordered_map<unsigned long long, int> uses;
-    for (const auto& f : faces) {
+// 면마다 닫힌 겉면에 드는가(솔리드의 겉면은 늘 그렇다) — 면 한 장에만 있는 변을 가진 면을 더 없을 때까지 벗기고 남은 것이다. 한쪽에 열린 셸을 함께 담아도 솔리드의
+// 겉면은 닫힌 것으로 남는다(2026-12-26 — 처음엔 한쪽 전체로 보아, 떨어진 셸 한 장이 섞이면 솔리드의 옆면이 다시 들었다)
+static std::vector<char> ct_closedFaces(const std::vector<std::array<int,4>>& faces) {
+    struct Edge { int uses = 0; size_t faces = 0; };         // 그 변을 쓰는 면의 수 · 면 번호의 xor(하나 남으면 그 면이다)
+    std::unordered_map<unsigned long long, Edge> edges;
+    auto each = [&](size_t i, auto&& fn) {
+        const auto& f = faces[i];
         const int n = (f[3] == f[2] || f[3] == 0) ? 3 : 4;
         for (int k = 0; k < n; ++k) {
             const auto e = std::minmax(f[k], f[(k + 1) % n]);
-            if (e.first != e.second) ++uses[(unsigned long long)(unsigned)e.first << 32 | (unsigned)e.second];
+            if (e.first != e.second) fn(edges[(unsigned long long)(unsigned)e.first << 32 | (unsigned)e.second]);
         }
+    };
+    for (size_t i = 0; i < faces.size(); ++i) each(i, [&](Edge& e) { ++e.uses; e.faces ^= i; });
+    std::vector<char> closed(faces.size(), 1);
+    std::vector<size_t> open;
+    for (const auto& [key, e] : edges) if (e.uses == 1) open.push_back(e.faces);
+    while (!open.empty()) {
+        const size_t i = open.back();
+        open.pop_back();
+        if (!closed[i]) continue;
+        closed[i] = 0;
+        each(i, [&](Edge& e) { --e.uses; e.faces ^= i; if (e.uses == 1) open.push_back(e.faces); });
     }
-    return std::none_of(uses.begin(), uses.end(), [](const auto& u) { return u.second == 1; });
+    return closed;
 }
 
 static std::vector<ct_FaceInfo> ct_buildFaceInfo(
@@ -653,13 +667,13 @@ static std::vector<ct_FaceInfo> ct_buildFaceInfo(
     using namespace KooRemapper;
     std::vector<ct_FaceInfo> info;
     info.reserve(faces.size());
-    const bool closed = ct_closedSurface(faces);
+    const std::vector<char> closed = ct_closedFaces(faces);
     for (int idx = 0; idx < (int)faces.size(); ++idx) {
         ct_FaceInfo fi;
         fi.nodeIds = faces[idx];
         fi.pid = pid;
         fi.sourceIndex = idx;
-        fi.closed = closed;
+        fi.closed = closed[(size_t)idx] != 0;
 
         // Detect triangle (TET4 degenerate quad)
         bool isTri = (faces[idx][3] == faces[idx][2] ||
