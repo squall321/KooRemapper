@@ -30,6 +30,8 @@ part_title: PLATE
 BOX_CMD = "KooRemapper generate box box.yaml"
 # 초기 응력을 쓰는 op 이 함께 쓰는 글(2026-12-23 · 사용자 결정 「경고한다」)
 MAT_CELLS = ("  옵션 *PART(_CONTACT · _INERTIA …)의 파트 · 쉼표로 적은 재질 카드도 읽는다. PR 칸이 비면 0(Vol II). E 가 비었거나 0 · 음수, E · PR 칸이 &이름이거나 수가 아니면 못 찾은 것이다")
+MAT_RANGE = ("  준 E · nu 는 E > 0 · 0 < nu < 0.5 — 하나만 주거나 범위 밖이면 그 값을 말하고 rc 1(2026-12-26 — 전엔 함께 준 E 까지 버리고 덱의 재질로 셌다). 덱의 PR 이 0.5 이상이거나 -1 이하여도 "
+             "rc 1(전엔 0.6 으로 부호가 뒤집힌 응력을 썼다 · rc 0)")
 STRESS_TWICE = ("★초기 응력 카드가 이미 있는 덱에 또 돌리면 같은 요소에 카드가 두 벌이 된다. 덱은 그대로 쓰고(rc 0) 「초기 응력 카드가 두 벌인 요소 N 개 …」 [WARN] 한 줄로 "
                 "수와 한 벌로 쓰는 법을 알린다(인클루드 안의 카드도 센다 · 세트로 적은 카드는 읽지 못한 블록으로 말한다 · 2026-12-23 — 전엔 말이 없었다). ")
 STRESS_ONE_RUN = STRESS_TWICE + "한 벌로 쓰려면 앞 단계와 이번 단계를 한 assemble 의 operations 에 차례로 적어 초기 응력이 없던 처음 덱에서 한 번에 돌린다"
@@ -69,6 +71,7 @@ op("map", "메시 매핑", "평면 상세 메시를 굽힌 구조화 HEX8 참조
           "  크기 상한) [WARN] 을 내고 고리는 원래 평판을 쓴다 — 산출은 멀쩡해 종료 코드는 그대로다(2026-11-08)",
           "고리의 기준은 뒤집어도(flip_input_* · flip_x/y/z) 평판의 *PART · *SECTION · *MAT 카드를 싣는다 — E · nu 없이도 K-파일",
           "  재료로 응력(예전엔 뒤집은 기준이 메시만 실어 변형률만 냈다 · 2026-11-07)",
+          "  준 E · nu 는 E > 0 · 0 < nu < 0.5 — 하나만 주거나 범위 밖이면 map 산출을 쓰기 전에 rc 1(2026-12-26 — 전엔 말없이 평판의 재질로 셌다)",
           "★뒤집기(--flip-x/y/z · --flip-input-x/y/z · YAML flip_x … · replace 의 flip_*)는 홀수 축이면 모든 솔리드의 절점 차례를 바꿔 부피를 양수로",
           "  둔다 — 20 절점의 중간절점 차례 · _ORTHO 의 A · D 도 거울(2026-12-22 — 예전엔 8 절점 육면체만 바꿔 20 절점 육면체 · 사면체 · 쐐기 · 두께",
           "  셸 · 옵션 변형이 rc 0 으로 음수 부피였다). 바르게 바꿀 수 없는 꼴(27 · 64 절점 · _DOF 스칼라 절점 · 0 아닌 두께 셸 BETA · _COMPOSITE ·",
@@ -1042,6 +1045,7 @@ op("prestress", "변형·초기응력", "기준·변형 메시 쌍에서 Hooke �
           "  재질은 있는데 E · nu 를 셀 수 없는 종류(고무 · 폼 · *MAT_NULL · 접착 · *PART_COMPOSITE …)의 파트는 초기 응력이 0 이고 [WARN] 한 줄이 PID · MID · 재질을 댄다",
           "  (rc 0 · 2026-12-24). 솔리드 파트가 모두 그런 종류면 rc 1",
           MAT_CELLS,
+          "  --E · --nu 는 둘 다 주며 E > 0 · 0 < nu < 0.5 — 하나만 주거나 범위 밖이면 rc 1(2026-12-26 — 전엔 말없이 기준 메시의 재질로 셌다)",
           STRESS_TWICE + "한 벌로 쓰려면 변형 메시의 옛 카드를 strip 으로 지우고 다시 돌린다"])
 op("squeeze", "변형·초기응력", "파트를 지정 변형률로 압축하고 역방향 초기응력 출력 (억지 끼움)", "압축 억지끼움 interference swelling",
    "KooRemapper squeeze <mesh.k> <config.yaml> <output_prefix>",
@@ -1061,6 +1065,7 @@ material:
           "material 이 없으면 파트마다 제 재질(*MAT_ELASTIC · 003 · 006 · 017 · 020 · 024 · 027)의 E · nu 를 쓴다 — 인클루드에 있는 재질도 읽는다. 한 파트라도 못 찾으면",
           "  rc 1 · 출력 없음 · 글이 PID · MID · 까닭을 말한다(2026-12-23 — 전엔 그 파트의 초기 응력만 말없이 빠졌다 · rc 0). strain_mode · swelling 은 묻지 않는다",
           MAT_CELLS,
+          MAT_RANGE,
           "등방 팽윤은 parts[].swelling — 축마다 늘어나는 비율이다(0.03 이면 길이 3 % · 부피로는 약 9.3 %)",
           "★swelling 은 온도 하중까지 쓴다(2026-12-23 · 사용자 결정) — *DEFINE_CURVE 하나와 *LOAD_THERMAL_VARIABLE_NODE 로 그 파트의 온도를 0 에서 1 로 올린다.",
           "  올리는 시간은 맨 위 키 swelling_time, 없으면 해석 끝 시간(relax.endtime · *CONTROL_TERMINATION 의 ENDTIM — 인클루드까지)이다. 그 뒤로는 1 을 지킨다",
@@ -1209,6 +1214,7 @@ operations:
           "★재질 — 맨 위 material:(E · nu) > 파트마다 제 재질(*MAT_ELASTIC · 003 · 006 · 017 · 020 · 024 · 027 · 인클루드까지). 한 파트라도 못 찾으면 두 mode 모두 rc 1 ·",
           "  출력 없음 · 글이 PID · MID · 까닭을 말한다(2026-12-23 — 전엔 응력 없는 덱을 rc 0 으로 냈고, 여러 파트면 첫 파트의 재질로 셈했다)",
           MAT_CELLS,
+          MAT_RANGE,
           "dynain_embed: true 면 초기응력(*INITIAL_STRESS_SOLID)을 <output>.k 안에 넣고 .dynain 을 따로 쓰지 않는다 — assemble 과 같다",
           "  (2026-12-03 — 전엔 단독 명령이 이 키를 버려 늘 <output>.dynain 을 따로 썼다)",
           "target_pid · target_pids 는 assemble 항목과 같은 규칙으로 읽는다 — all · N · N-M · [1, 3] (생략 · 0 = 모든 파트). 목록이면 PID 마다",
@@ -1254,6 +1260,7 @@ operations:
           "★stress: true 의 재질 — 맨 위 material:(E · nu) > 그 파트의 재질(*MAT_ELASTIC · 003 · 006 · 017 · 020 · 024 · 027 · 인클루드까지). 못 찾으면 rc 1 · 출력 없음 ·",
           "  글이 PID · MID · 까닭을 말한다(2026-12-23 — 전엔 응력 없는 덱을 rc 0 으로 냈다). stress: false 면 재질을 묻지 않는다",
           MAT_CELLS,
+          MAT_RANGE,
           "★셸 응력의 두께는 shell_thickness > 요소 두께(*ELEMENT_SHELL_THICKNESS · _BETA · _MCID · _COMPOSITE) > *SECTION_SHELL T1 의 차례 · 요소마다 제 두께로 ·",
           "  못 읽는 THIC 칸은 rc 1(2026-12-22 — 전엔 섹션 T1 하나만 읽었다)",
           "★2차 솔리드(_H20 변형 · ELFORM 23 맨 카드)의 중간절점도 같은 변형으로 옮긴다(2026-12-04 — 예전엔 코너만 모아 중간절점이 제자리에 남았다)",
@@ -1382,6 +1389,7 @@ material:
           "  세그먼트 하중 · 열 경계 · 리벳 · 일반 용접 · 센서 · CNRB 와 파트의 INERTIA NODEID … 도 제 절점 칸만 읽어 rc 1(2026-12-22 — 전엔 [WARN] 이거나 말이 없었다)",
           "★응력을 셀 재질을 못 찾으면 rc 1 · 출력 없음(squeeze · bend · indent stress: true · replace prestress: true · warpage prestress · 2026-12-23) — 맨 위",
           "  material:(E · nu), 파트의 재질(주 덱 · 인클루드 · 앞 단계가 더하거나 바꾼 것)에서 찾고, 글이 PID · MID · 까닭을 말한다. 전엔 응력이 없거나 0 인 덱을 rc 0 으로 냈다",
+          MAT_RANGE + ". 응력을 세지 않는 단계는 묻지 않고 replace 는 파트의 재질이 온전하면 묻지 않는다. warpage 는 nu 가 0.5 를 넘거나 -1 이하면 rc 1",
           "replace 는 상세 메시를 1차 요소(코너)로 넣는다 — 대상 섹션이 2차 ELFORM 이면 rc 1 과 더할 elform 단계(target_elform 1 · 사면체면 10)를 말하고,",
           "  상세 메시가 2차 솔리드면 남는 중간절점 수를 [WARN] 한 줄로 센다(cleanup-nodes mode: safe 로 지운다 · 2026-12-23)",
           "  상세 메시에 그 파트의 *SECTION_SOLID 가 없고 절점이 열보다 많은 두 줄 카드가 있으면 rc 1(열 절점은 사면체로 읽는다 · 전엔 여덟 절점 육면체로 읽어 뒤집힌 요소를 넣었다 · rc 0)",

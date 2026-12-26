@@ -91,6 +91,11 @@ public:
                                                        std::map<int, std::string>* uncounted = nullptr);
     // why(위)를 op 의 오류 글로 — 「<op>: 초기 응력을 셀 재질을 찾지 못했다 — …」. how — E · nu 를 주는 길(비면 맨 위 `material:`)
     static std::string noMaterialText(const std::string& opName, const std::map<int, std::string>& why, const std::string& how = "");
+    // 준 E · nu 로 응력을 셀 수 없으면 그 까닭 글 — 둘 다 0(안 적음)이거나 쓸 수 있으면 빈 글. from — 그 값을 준 자리. 예전엔 nu 가 범위 밖이면 함께 준 E 까지
+    //   말없이 버리고 덱의 재질로 셌다(2026-12-26)
+    static std::string givenMaterialRefusal(const std::string& opName, double E, double nu, const std::string& from = "맨 위 `material:`");
+    // 3 차원 후크 식이 서지 않는 PR 의 파트를 mats 에서 빼고 why 에 까닭을 적는다 — 0.5 는 0 으로 나눠 inf 를, 그보다 크면 부호가 뒤집힌 응력을 썼다(2026-12-26)
+    static void dropBadPoisson(std::map<int, MaterialData>& mats, std::map<int, std::string>& why);
     static std::string missingPartsWhy(const std::string& opName, const std::vector<int>& pids, const std::string& modelPath, const Mesh* mesh,
                                        bool refOnly = false);
     // ★한 실행의 잇기(사용자 결정 F2-2 · 2026-12-05) — assemble 실행기가 처리 하나가 끝날 때마다 부른다. 그 처리가 더한 요소(솔리드 · 셸)와 차수를

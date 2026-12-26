@@ -2330,7 +2330,9 @@ bool ModelAssembler::applyReplaceImpl(const ReplaceOperation& op, double E, doub
         }
         const auto tp = flatMesh.parts.find(op.targetPid);
         const MaterialData* used = tp == flatMesh.parts.end() ? nullptr : flatMesh.getMaterial(tp->second.materialId);
-        if (!(used && used->isValid()) && !(E > 0 && nu > 0)) {
+        const bool given = E > 0 && nu > 0 && nu < 0.5;
+        if (!(used && used->isValid()) && !given) {
+            if (const std::string bad = givenMaterialRefusal("replace", E, nu); !bad.empty()) { errorMessage_ = bad; return false; }
             if (why.empty()) why[op.targetPid] = "재질의 E · nu 로 응력을 셀 수 없다(E > 0 · 0 <= nu < 0.5)";
             errorMessage_ = noMaterialText("replace", why);
             return false;
@@ -2345,7 +2347,7 @@ bool ModelAssembler::applyReplaceImpl(const ReplaceOperation& op, double E, doub
 
         ElementAnalyzer analyzer;
         analyzer.setStrainType(StrainType::GREEN_LAGRANGE);
-        if (E > 0 && nu > 0) {
+        if (given) {
             MaterialModel mat = MaterialModel::isotropicElastic(E, nu);
             analyzer.setMaterial(mat);
         } else {
@@ -14896,6 +14898,7 @@ bool ModelAssembler::calculateWarpagePrestress(
         errorMessage_ = "warpage prestress: 재질 E 가 없다(맨 위 material: 아래 E · nu 를 주라) — 응력을 셀 수 없다. 출력 파일을 쓰지 않았습니다";
         return false;
     }
+    if (!(nu > -1.0 && nu <= 0.5)) { errorMessage_ = givenMaterialRefusal("warpage prestress", E, nu); return false; }   // 있을 수 없는 재질이다(2026-12-26 — 예전엔 그 값으로 셌다)
 
     double factor = E / (1 - nu*nu);
     std::cout << "[INFO] Material: E=" << E << ", nu=" << nu << "\n";
@@ -18179,6 +18182,7 @@ bool ModelAssembler::applyDualOffsetPrestress(const OffsetOperation& op, double 
                    op.numLayers, actualPid, actualSecid, refElements);
 
     // 7. Calculate prestress
+    if (E > 0 && !(nu > -1.0 && nu < 0.5)) { errorMessage_ = givenMaterialRefusal("offset", E, nu); return false; }   // 식이 서지 않는다(2026-12-26)
     MaterialModel mat = MaterialModel::isotropicElastic(E, nu);
     calculateDualOffsetPrestress(refElements, deformedPositions, mat);
 
@@ -25177,13 +25181,33 @@ std::string ModelAssembler::noMaterialText(const std::string& opName, const std:
            " 그 파트의 재질 카드를 E 가 적힌 *MAT_ELASTIC(· 003 · 006 · 017 · 020 · 024 · 027)으로 하십시오 — 출력 파일을 쓰지 않았습니다";
 }
 
+std::string ModelAssembler::givenMaterialRefusal(const std::string& opName, double E, double nu, const std::string& from) {
+    if ((E == 0 && nu == 0) || (E > 0 && nu > 0 && nu < 0.5)) return "";
+    std::ostringstream s;
+    s << opName << ": " << from << " 의 E " << E << " · nu " << nu << " 로는 초기 응력을 셀 수 없다(E 는 0 보다 크고 nu 는 0 보다 크고 0.5 보다 작다 · 안 적은 값은 0 이다). "
+      << "둘 다 바로 적거나, 덱의 재질로 셀 것이면 둘 다 지우십시오 — 출력 파일을 쓰지 않았습니다";
+    return s.str();
+}
+
+void ModelAssembler::dropBadPoisson(std::map<int, MaterialData>& mats, std::map<int, std::string>& why) {
+    for (auto it = mats.begin(); it != mats.end();) {
+        if (it->second.nu > -1.0 && it->second.nu < 0.5) { ++it; continue; }
+        std::ostringstream s;
+        s << "MID " << it->second.id << " 의 PR " << it->second.nu << " 로는 응력을 셀 수 없다(-1 보다 크고 0.5 보다 작아야 한다)";
+        why[it->first] = s.str();
+        it = mats.erase(it);
+    }
+}
+
 bool ModelAssembler::stressMaterials(const std::string& opName, const std::set<int>& pids, double E, double nu, std::map<int, MaterialData>& out) {
-    if (E > 0 && nu > 0 && nu < 0.5) {
+    if (const std::string bad = givenMaterialRefusal(opName, E, nu); !bad.empty()) { errorMessage_ = bad; return false; }
+    if (E > 0) {
         for (int p : pids) out.emplace(p, MaterialData(0, E, nu));
         return true;
     }
     std::map<int, std::string> why;
     out = partMaterialsIn(rawLines_, incl_, addedKeywordBlocks_, pids, why);
+    dropBadPoisson(out, why);
     if (why.empty()) return true;
     errorMessage_ = noMaterialText(opName, why);
     return false;
