@@ -87,12 +87,19 @@ def test_op_editor(open_as, stack):
     expect(page.get_by_text(re.compile(r"다시 돌리기 — 작업 \w+ 의 인자를 채웠습니다")).last).to_be_visible()
     expect(page.get_by_role("textbox", name=re.compile(r"^config\*"))).to_contain_text("frction: 0.2")
 
-    # 서버가 거절하는 것만 막는다 — 필수 인자가 빈 info 는 서버 검사 오류로 실행이 막히고, 파일을 고르면 풀린다
+    # 서버가 거절하는 것만 막는다 — 필수 인자가 빈 info 는 실행이 막히고, 파일을 고르면 풀린다
     page.get_by_label("오퍼레이션 고르기").select_option("info")
     expect(page).to_have_url(re.compile(rf"/sessions/{sid}\?op=info$"))
-    expect(status).to_contain_text("서버 검사 — 오류 1건")
-    expect(status).to_contain_text("'mesh_file' is a required property")
+    expect(status).to_contain_text("표시한 칸을 채우면 서버가 미리 검사합니다")      # 아직 손대지 않았다 — 오류가 아니라 할 일로 보인다
     expect(run).to_be_disabled()
     page.get_by_label(re.compile(r"^mesh_file\*?\s*—")).select_option("e2e_deck_a.k")
     expect(status).to_contain_text("서버 검사 — 통과")
     expect(run).to_be_enabled()
+
+    # 일부만 채우면 빠진 칸을 이름으로 말한다
+    page.get_by_label("오퍼레이션 고르기").select_option("map")
+    expect(page).to_have_url(re.compile(rf"/sessions/{sid}\?op=map$"))
+    page.get_by_label(re.compile(r"^bent_mesh\*?\s*—")).select_option("e2e_deck_a.k")
+    expect(status).to_contain_text("서버 검사 — 오류")
+    expect(status).to_contain_text("flat_mesh 칸이 비었습니다")
+    expect(run).to_be_disabled()
