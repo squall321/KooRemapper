@@ -3,6 +3,7 @@
 ## 1. 제안서의 상당 부분은 이미 있었다 — 그 위에 얹는다
 제안서는 S1 리더로 PhysicsNeMo-Curator·PyDPF, 꼴로 Zarr, S2 를 새 화면으로 잡았다. 10-28 에 읽어 보니 이미 있었다.
 - **S2** — DynaForge 프런트 `spherePlot`(경위도 히트맵 · 최악 각도) · 각도별·파트별 최대(DB) · lon/lat(swap 반영).
+  (바로잡음 12-26 — `swap` 을 넣은 경도 · 위도는 실제 낙하 방향과 달랐다. 방향은 덱의 초기 속도로 셈한다. 자세한 것은 `console-insight-1226.context-notes.md` 의 「리포트」 절에 있다.)
 - **S1** — KooD3plotReader `SurfaceExtractor` · `HDF5Writer`(메시 1회 · 타임스텝마다 양자화 + int8 시간 델타 + gzip). 이미 후처리 사슬의 리더다.
 - **CAD 쪽** — StepForge `step_material`(STEP 재질 직접 읽기) · `gltf_batch`(정점 `_PARTID`) · `deck_step` · `match_parts_across`.
 그래서 리더를 하나로 유지하면 d3plot 호환성 리스크가 사라지고, PyDPF 의 라이선스 문제도 피한다.
