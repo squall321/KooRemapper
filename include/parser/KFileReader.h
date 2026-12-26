@@ -116,6 +116,7 @@ private:
     // 블록 키워드 · 덧카드 원문을 `Mesh::elementVariants` 에 담는다(2026-12-04 · D17)
     bool parseElementVariantSection(std::istream& file);
     bool parsePartSection(std::istream& file);
+    double addElasticMaterial(const std::string& card1);   // 재질 Card 1 의 밀도 · E · PR 을 메시에 — E 를 돌려준다
     bool parseMatElasticSection(std::istream& file);
     bool parseMatPlasticSection(std::istream& file);
     bool parseMatRigidSection(std::istream& file);

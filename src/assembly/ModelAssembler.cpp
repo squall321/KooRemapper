@@ -25481,9 +25481,8 @@ std::map<int, MaterialData> ModelAssembler::partMaterialsIn(const std::vector<st
             if (pid > 0 && mid > 0 && !md_layeredPart(kw) && !ma_notPartCard(kw) && !m.parts.count(pid)) m.addPart(pid, deckscan::fieldInt(f, 1), mid);
             return false;
         });
-        // 리더가 싣지 않은 것 — 등방 탄소성이고 카드 1 이 MID RO E PR … 인 003 · 017(Vol II 2-164 · 2-220)과, PR 칸을 비운 짧은 줄. 빈 PR 은 0 이다
-        //   (*MAT_ELASTIC 의 기본값 0.0 — Vol II 2-146). 리더에 넣지 않는다 — 메시의 재질을 보는 다른 op 의 산출이 바뀐다. 거꾸로 E · PR 칸이 수가 아니면
-        //   리더가 앞머리만 읽은 값(`&pr` 은 0 · `2.1x5` 는 2.1)으로 세지 않는다
+        // 리더가 싣지 않은 것 — 등방 탄소성이고 카드 1 이 MID RO E PR … 인 003 · 017(Vol II 2-164 · 2-220). 리더에 넣지 않는다 — 메시의 재질을 보는 다른
+        //   op 의 산출이 바뀐다. 거꾸로 PR 칸이 수가 아니면 리더가 0 으로 실은 값(`&pr`)으로 세지 않는다
         if (elasticCard)
             for (const auto& b : matids::scan(L).blocks) {
                 if (!ma_elasticFirstCard(L[b.keyword])) continue;

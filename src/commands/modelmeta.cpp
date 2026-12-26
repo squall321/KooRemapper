@@ -20,7 +20,6 @@
 #include "parser/PartCards.h"     // 재질 밀도 · 층 파트(*PART_COMPOSITE)
 #include "parser/MaterialIds.h"   // 한 키워드 아래 쌓인 재질까지 가르는 묶음 셈
 #include "parser/CaseScope.h"     // 케이스(*CASE)마다 읽히는 카드
-#include "assembly/MergeMaterial.h"   // 재질의 E · 푸아송비 칸 — merge 와 같은 자
 #include "parser/GridCardWalk.h"   // 셸 요소 두께(*ELEMENT_SHELL_THICKNESS · _BETA · _MCID · _COMPOSITE)
 #include "parser/OutputGuard.h"   // 쓸 파일이 읽는 파일을 덮는지(2026-11-07)
 #include "modelmeta.h"
@@ -439,7 +438,6 @@ std::string mm_cardValues(const std::string& line, int width, bool first) {
 // raw 라인에서 MID → {keyword, title, cards} 수집 — 한 키워드 아래 쌓인 재질도 하나하나(공용 묶음 셈 · 2026-12-26. 예전엔 블록의 첫 MID 만 보고 뒤 재질의 줄을 그
 // 재질의 cards 에 이어 붙였다). *MAT_NONLOCAL 의 첫 칸은 재질 번호가 아니다
 std::map<int, MmMatKfile> mm_scanMatCards(const std::vector<std::string>& lines) {
-    using Kind = KooRemapper::mergemat::Cell::Kind;
     std::map<int, MmMatKfile> out;
     for (const auto& b : KooRemapper::matids::scan(lines).blocks) {
         const std::string kw = KooRemapper::deckscan::kwBare(KooRemapper::deckscan::keywordToken(lines[b.keyword]));
@@ -465,15 +463,6 @@ std::map<int, MmMatKfile> mm_scanMatCards(const std::vector<std::string>& lines)
             for (size_t i = s.card1; i <= s.last; ++i)
                 if (lines[i].empty() || lines[i][0] != '$') e.cards.push_back(mm_cardValues(lines[i], b.width, i == s.card1));
             while (e.cards.size() > 1 && e.cards.back().empty()) e.cards.pop_back();
-            // PR 칸 앞에서 끝난 짧은 줄 — 빈 PR 은 0 이다(*MAT_ELASTIC 의 기본값 · Vol II 2-146). 리더는 네 칸이 다 있는 줄만 읽어 값이 빠졌다(2026-12-26). 리더가
-            // 읽은 재질은 그 값이 이긴다(kfileOf)
-            const auto c = KooRemapper::mergemat::elasticCard(kw, lines[s.card1], b.width);
-            if (!b.sets.empty() && (c.name == "*MAT_ELASTIC" || c.name == "*MAT_RIGID" || c.name == "*MAT_PIECEWISE_LINEAR_PLASTICITY") &&
-                c.E.kind == Kind::Number && c.E.v > 0 && c.nu.kind == Kind::Blank) {
-                e.parsed = true;
-                e.E = c.E.v;
-                e.rho = c.rho.v;
-            }
             out[s.mid] = e;
         }
     }
