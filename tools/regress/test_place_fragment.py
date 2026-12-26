@@ -25,6 +25,7 @@
   N. 번호를 물려받는 규칙 — 안내한 번호가 맞나 · 세트의 종류마다 · 종류가 달라진 섹션과 재질 · 새 파트가 빠진 강체 카드 · 매개변수로 적은 번호 · 접촉 번호
   O. 정의 없이 적힌 번호 · 매개변수 · 인클루드의 폭
   P. 재질의 파손 기준(*MAT_ADD_EROSION) — 번호 · 단위 · 곡선 · 쓰지 않는 기준 · 새 판에서 한 재질에 두 장이 되지 않게
+  Q. 한 줄에 한 층인 두께 셸(*PART_COMPOSITE_TSHELL_LONG)과 요소마다의 각도(*ELEMENT_TSHELL_BETA)
 
 usage: test_place_fragment.py <KooRemapper 바이너리>
 """
@@ -145,7 +146,7 @@ class Out:
                 for l in d:
                     self.nodes[int(l[:i])] = tuple(float(l[i + r * k:i + r * (k + 1)]) for k in range(3))
             if kw.startswith("*ELEMENT_") and "_MASS" not in kw:
-                for l in d:
+                for l in d[::2] if "_BETA" in kw else d:   # 둘째 줄은 각도다
                     v = [int(x) for x in cells(l, i) if x]
                     self.elems[(kw.rstrip("+"), v[0])] = v[1:]
         self.cw = cw
@@ -371,7 +372,8 @@ def part_e():
             ("인클루드", ["*INCLUDE", "mesh.k"], "인클루드를 풀어서"),
             ("변수", ["*PARAMETER", "R t       0.1"], "값으로 풀어서"),
             ("모르는 카드", ["*CONSTRAINED_NODAL_RIGID_BODY", c10(9, 0, 1)], "*CONSTRAINED_NODAL_RIGID_BODY"),
-            ("재질에 붙는 카드", ["*MAT_ADD_DAMAGE_DIEM", c10(1)], "*MAT_ADD_DAMAGE_DIEM")):
+            ("재질에 붙는 카드", ["*MAT_ADD_DAMAGE_DIEM", c10(1)], "*MAT_ADD_DAMAGE_DIEM"),
+            ("등기하 층 파트", ["*PART_COMPOSITE_IGA_SHELL", "x", c10(9, 0, 1)], "*PART_COMPOSITE_IGA_SHELL")):
         refused("거절 — " + name, {"phone.k": deck(), "part.k": solid_frag(extra=card)}, word)
     refused("거절 — 조각에 없는 파트를 가리키는 세트", {"phone.k": deck(), "part.k": solid_frag(extra=["*SET_PART_LIST", c10(9), c10(1, 40)])}, "조각 안에 없다")
     refused("거절 — SURFA 가 빈 접촉", {"phone.k": deck(), "part.k": solid_frag(extra=["*CONTACT_AUTOMATIC_SINGLE_SURFACE", c10(0, 0, 0, 0), "", ""])}, "SURFA")
@@ -1231,13 +1233,72 @@ def part_p():
     check("펼치면 인클루드의 것도 지운다", rc == 0 and [row(o, 0, n)[0] for n in range(len(o.of("*MAT_ADD_EROSION")))] == [3], (o and o.of("*MAT_ADD_EROSION"), log))
 
 
+def wound(beta=" " * 64 + "%16.4f" % 37.5, head="*PART_COMPOSITE_TSHELL_LONG", layers=None, extra=(), rho="8.9e-9", kw="*KEYWORD", size=(4, 2, 1)):
+    """감은 코일을 두께 셸 한 켜로 — 층마다 한 줄(재질 · 두께 · 각도 · 열 재질 · 겹 번호). 요소마다 각도 한 줄"""
+    x, y, z = size
+    N, E = box(1, 1, 1, (-x / 2, -y / 2, 0), (x / 2, y / 2, z))
+    return [kw, "*NODE"] + N + ["*ELEMENT_TSHELL_BETA", i8(1, 1, 1, 5, 6, 2, 4, 8, 7, 3), beta, head, "coil", c10(1, 1, 0.833, "", "", 0)] + (layers or [c10(1, 0.5, 10.0, 0, 1), c10(2, 0.3, 20.0, 0, 2), c10(1, 0.2, 30.0, 0, 3)]) + [
+        "*MAT_ELASTIC_TITLE", "copper", c10(1, rho, "120000.", 0.34), "*MAT_ELASTIC_TITLE", "tape", c10(2, "1.2e-9", "3000.", 0.4)] + list(extra) + ["*END"]
+
+
+def part_q():
+    print("── Q. 한 줄에 한 층인 두께 셸 · 요소마다의 각도")
+    num = lambda l, w=10: [float(x) if x else 0.0 for x in cells(l, w)]
+    rc, log, o, rep, d = run({"phone.k": deck(), "part.k": wound()}, angle=90)
+    lay = o.of("*PART_COMPOSITE_TSHELL_LONG")[0] if o else []
+    el = o.of("*ELEMENT_TSHELL_BETA")[0] if o else []
+    check("rc 0 — 층의 재질 번호는 재질과 함께 밀리고 두께 · 각도 · 겹 번호는 그대로", rc == 0 and [num(l)[:5] for l in lay[2:]] == [[3, 0.5, 10, 0, 1], [4, 0.3, 20, 0, 2], [3, 0.2, 30, 0, 3]]
+          and [int(cells(b[1])[0]) for b in o.of("*MAT_ELASTIC_TITLE")] == [3, 4], (lay, log))
+    check("요소의 번호 · 파트 · 절점은 함께 가고 각도 줄은 돌려도 글자 그대로", rc == 0 and len(el) == 2 and int(cells(el[0], 8)[1]) == int(cells(lay[1])[0]) == 41 and el[1] == " " * 64 + "%16.4f" % 37.5
+          and all(int(x) in o.nodes for x in cells(el[0], 8)[2:]), (el, log))
+    if rep:
+        pts = [o.nodes[int(x)] for x in cells(el[0], 8)[2:]]
+        box_ = [min(p[k] for p in pts) for k in range(3)] + [max(p[k] for p in pts) for k in range(3)]
+        check("상자 — x 4 · y 2 가 x 2 · y 4 로", box_ == [5, 2, 1, 7, 6, 2], box_)
+        check("질량 — 부피 8 × 층 두께로 나눈 밀도(0.5 + 0.2 구리 · 0.3 테이프)", near(rep["placed"]["mass"], 8 * (0.7 * 8.9e-9 + 0.3 * 1.2e-9), 1e-5), rep["placed"])
+        check("LAMSHT 를 말한다 — 두께 셸은 4", "[WARN]" in log and "LAMSHT" in log and "4" in log.split("LAMSHT")[-1], log)
+    hot = ["*MAT_THERMAL_ISOTROPIC", c10(5, "8.9e-9"), c10("3.8e8", "400.")]
+    warm = deck(["*MAT_THERMAL_ISOTROPIC", c10(5, "7.8e-9"), c10("4.6e8", "50.")])
+    rc, log, o, rep, d = run({"phone.k": warm, "part.k": wound(layers=[c10(1, 0.5, 0, 5, 1), c10(2, 0.5, 0, 5, 2)], extra=hot)})
+    check("층마다의 열 재질도 함께 밀린다", rc == 0 and [num(l)[3] for l in o.of("*PART_COMPOSITE_TSHELL_LONG")[0][2:]] == [6, 6], log)
+    rc, log, o, rep, d = run({"phone.k": deck(), "part.k": [l.replace("120000.", "1.2e11").replace("3000.", "3.0e9").replace("8.9e-9", "8900.").replace("1.2e-9", "1200.") for l in
+                              wound(size=(0.004, 0.002, 0.001), layers=[c10(1, "5.0e-4", 10.0, 0, 1), c10(2, "5.0e-4", 20.0, 0, 2)])]}, fragment_units="kg-m-s", deck_units="t-mm-s")
+    check("단위 — 층 두께는 길이라 바뀌고 각도는 그대로", rc == 0 and [num(l)[1:3] for l in o.of("*PART_COMPOSITE_TSHELL_LONG")[0][2:]] == [[0.5, 10], [0.5, 20]] and o.of("*ELEMENT_TSHELL_BETA")[0][1].split() == ["37.5000"], (o and o.of("*PART_COMPOSITE_TSHELL_LONG"), log))
+
+    # 각도의 자리 — 다섯째 칸(65 ~ 80). LS-PrePost 도 그 칸만 읽는다
+    refused("첫 칸에 적은 각도 — 솔버가 0 으로 읽는다고 말한다", {"phone.k": deck(), "part.k": wound(beta="%16.4f" % 37.5)}, ["*ELEMENT_TSHELL_BETA", "다섯째 칸", "65 ~ 80", "37.5"])
+    refused("서른 칸 뒤에 적은 각도", {"phone.k": deck(), "part.k": wound(beta=" " * 30 + "%10.3f" % 37.5)}, ["*ELEMENT_TSHELL_BETA", "다섯째 칸"])
+    for name, line in (("첫 칸의 0.0", "%16.4f" % 0.0), ("빈 줄", ""), ("콤마", ",,,,37.5"), ("다섯 칸을 다 적은 줄", "%16.1f" * 4 % (0, 0, 0, 0) + "%16.4f" % 37.5)):
+        rc, log, o, rep, d = run({"phone.k": deck(), "part.k": wound(beta=line)})
+        b = o.of("*ELEMENT_TSHELL_BETA")[0] if o else []
+        check("받는 꼴 — " + name, rc == 0 and len(b) == 2 and b[1].strip() == line.strip(), (b, log))
+    rows = [l for l in wound() if l != " " * 64 + "%16.4f" % 37.5]
+    refused("각도 줄이 빠진 요소", {"phone.k": deck(), "part.k": rows}, "*ELEMENT_TSHELL_BETA")
+
+    # 옵션의 조합 — 접촉 카드가 더 오는 꼴, 한 줄에 두 층인 꼴
+    skin = c10(0.2, 0.1, 0.0, 0.0, 0.0, 1.0, 1.0)
+    for head in ("*PART_COMPOSITE_TSHELL_LONG_CONTACT", "*PART_COMPOSITE_TSHELL_CONTACT_LONG"):
+        rc, log, o, rep, d = run({"phone.k": deck(), "part.k": wound(head=head, layers=[skin, c10(1, 0.5, 10.0, 0, 1), c10(2, 0.5, 20.0, 0, 2)])})
+        b = o.of(head)[0] if o else []
+        check("받는 꼴 — " + head, rc == 0 and num(b[2])[:2] == [0.2, 0.1] and [num(l)[0] for l in b[3:]] == [3, 4], (b, log))
+    rc, log, o, rep, d = run({"phone.k": deck(), "part.k": wound(head="*PART_COMPOSITE_TSHELL_CONTACT", layers=[skin, c10(1, 0.5, 10.0, 0, 2, 0.5, 20.0, 0)])})
+    b = o.of("*PART_COMPOSITE_TSHELL_CONTACT")[0] if o else []
+    check("받는 꼴 — *PART_COMPOSITE_TSHELL_CONTACT(한 줄에 두 층)", rc == 0 and num(b[3])[:7] == [3, 0.5, 10, 0, 4, 0.5, 20], (b, log))
+
+    # 새 판
+    rc, log, o, rep, d = second_edition(lambda o: ["*DATABASE_HISTORY_PART", c10(41)], old=wound(), new=wound(beta=" " * 64 + "%16.4f" % 40.0, layers=[c10(2, 0.4, 0, 0, 1), c10(1, 0.6, 5.0, 0, 2)]))
+    lay = o.of("*PART_COMPOSITE_TSHELL_LONG") if o else []
+    check("새 판 — 파트 · 재질 번호를 물려받고 층과 각도는 새 판의 것", rc == 0 and len(lay) == 1 and int(cells(lay[0][1])[0]) == 41 and [num(l)[:3] for l in lay[0][2:]] == [[4, 0.4, 0], [3, 0.6, 5]]
+          and len(o.of("*ELEMENT_TSHELL_BETA")) == 1 and o.of("*ELEMENT_TSHELL_BETA")[0][1].split() == ["40.0000"], (lay, log))
+
+
 if __name__ == "__main__":
     if len(sys.argv) < 2:
         sys.exit(__doc__)
     BIN = os.path.abspath(sys.argv[1])
     ROOT = tempfile.mkdtemp(prefix="place_fragment_")
     try:
-        for part in (part_a, part_b, part_c, part_d, part_e, part_f, part_g, part_h, part_i, part_j, part_k, part_l, part_m, part_n, part_o, part_p):
+        for part in (part_a, part_b, part_c, part_d, part_e, part_f, part_g, part_h, part_i, part_j, part_k, part_l, part_m, part_n, part_o, part_p, part_q):
             part()
     finally:
         shutil.rmtree(ROOT, ignore_errors=True)

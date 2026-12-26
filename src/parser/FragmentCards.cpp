@@ -179,12 +179,19 @@ bool isotropic(const std::string& name) {
 
 // 요소 카드 — 받는 키워드(뒤의 옵션까지 딱 이것뿐이다)
 bool elementKeyword(const std::string& kw) {
-    if (kw == "*ELEMENT_SOLID" || kw == "*ELEMENT_SOLID_ORTHO" || kw == "*ELEMENT_TSHELL") return true;
+    if (kw == "*ELEMENT_SOLID" || kw == "*ELEMENT_SOLID_ORTHO" || kw == "*ELEMENT_TSHELL" || kw == "*ELEMENT_TSHELL_BETA") return true;
     std::string s = kw;
     if (s.rfind("*ELEMENT_SHELL", 0) != 0) return false;
     for (const char* o : {"_THICKNESS", "_BETA", "_OFFSET"})
         if (const size_t p = s.find(o); p != std::string::npos) s.erase(p, std::string(o).size());
     return s == "*ELEMENT_SHELL";
+}
+
+// 층 파트 — 얇은 셸과 두께 셸(_TSHELL), 한 줄에 한 층(_LONG), 접촉 카드(_CONTACT). IGA 셸은 카드가 달라 받지 않는다(Vol_I 37-18)
+bool layeredKeyword(std::string kw) {
+    for (const char* o : {"_TSHELL", "_LONG", "_CONTACT"})
+        if (const size_t p = kw.find(o); p != std::string::npos) kw.erase(p, std::string(o).size());
+    return kw == "*PART_COMPOSITE";
 }
 
 // 받는 접촉 — TIED · AUTOMATIC 계열에서 카드 구성이 달라지는 꼴을 뺀다
@@ -212,8 +219,7 @@ std::string refusal(const std::string& kw) {
         "*INITIAL_STRESS_SOLID", "*INITIAL_STRESS_SHELL", "*INITIAL_STRESS_TSHELL", "*INITIAL_FOAM_REFERENCE_GEOMETRY", "*INITIAL_FOAM_REFERENCE_GEOMETRY_RAMP"};
     const std::string k = untitled(kw);
     if (skipped(kw) || known.count(k) || elementKeyword(kw) || contactKeyword(kw)) return {};
-    if (k == "*PART_COMPOSITE" || k == "*PART_COMPOSITE_LONG" || k == "*PART_COMPOSITE_CONTACT" || k == "*PART_COMPOSITE_LONG_CONTACT" || k == "*PART_COMPOSITE_CONTACT_LONG" ||
-        k == "*PART_COMPOSITE_TSHELL" || k == "*MAT_ADD_THERMAL_EXPANSION" || k == "*MAT_ADD_EROSION") return {};
+    if (layeredKeyword(k) || k == "*MAT_ADD_THERMAL_EXPANSION" || k == "*MAT_ADD_EROSION") return {};
     if (k.rfind("*MAT_NONLOCAL", 0) == 0) return "재질이 아니라 비국소 파괴의 설정이다(파트 번호와 이력 번호를 적는다) — 빼고 준다";
     if (matids::isStructuralKeyword(k) || (cards::isThermalMaterialKeyword(k) && matRule(k))) return {};
     if (kw.rfind("*INCLUDE", 0) == 0) return "조각은 한 파일이어야 한다 — 인클루드를 풀어서 준다";
@@ -315,7 +321,7 @@ struct Fragment::Reader {
         return true;
     }
     bool composite() {
-        const bool thick = b->kw == "*PART_COMPOSITE_TSHELL";
+        const bool thick = b->kw.find("_TSHELL") != std::string::npos;
         (thick ? F.layeredThick_ : F.layered_) = true;
         text();
         if (q < data.size() && deckscan::upper(deckscan::trim(F.lines_[data[q]])).rfind("OPTCARD", 0) == 0) text();
@@ -385,7 +391,16 @@ struct Fragment::Reader {
         const Schema& ten = schemaOf("I@N I@N I@N I@N I@N I@N I@N I@N I@N I@N");
         for (const auto& [own, family] : cards) {
             const bool shell = family == ElemFamily::SHELL;
-            if (family == ElemFamily::TSHELL && own.size() != 1) return fail(own.front(), "두께 셸 요소는 한 줄이어야 한다");
+            if (family == ElemFamily::TSHELL) {          // _BETA 는 각도 한 줄이 더 온다(Vol_I 19-140) — 요소의 축에서 잰 각이라 돌려도 그대로다
+                if (own.size() != (thick ? 2u : 1u)) return fail(own.front(), thick ? "두께 셸 요소는 두 줄(절점 · BETA)이어야 한다" : "두께 셸 요소는 한 줄이어야 한다");
+                if (!row(own[0], one) || (thick && !row(own[1], schemaOf("R. R. R. R. R.")))) return false;
+                if (thick && anyValue(f, 0, 4)) {
+                    const int w = realFieldWidth(b->fw);
+                    return fail(own[1], "각도(BETA)는 다섯째 칸(" + std::to_string(4 * w + 1) + " ~ " + std::to_string(5 * w) + " 자리)에 적는다. 이 줄은 앞의 네 칸에 적어(" +
+                                deckscan::trim(F.lines_[own[1]]) + ") 솔버가 각도를 0 으로 읽는다 — 조각을 낸 앱에서 자리를 고쳐 다시 낸다");
+                }
+                continue;
+            }
             size_t k = 0;
             auto next = [&](const Schema& s) {
                 if (k >= own.size()) return fail(own.front(), "요소 카드의 줄이 모자란다");
