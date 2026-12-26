@@ -10,7 +10,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Activity, AlertTriangle, Braces, Compass, Flame, Image as ImageIcon, Layers, LineChart, Network, Share2, Sigma, Table2, Zap } from 'lucide-react'
 import {
   mediaBlobUrl, reportAnalytics, reportAngleStats, reportBehaviorClusters, reportBlocks,
-  reportContactProfile, reportDirectional,
+  reportContactProfile, reportDirectional, reportHeadline,
   reportEnergy, reportHotspots, reportHotspotsContract, reportMedia, reportPartEnergy, reportPartRisk,
   reportPartSeries, reportScatter,
 } from '@/shared/api/endpoints'
@@ -272,10 +272,22 @@ function DirectionalView({ reportId }: { reportId: string }) {
   const q = useQuery<ReportDirectional>({
     queryKey: ['report-directional', reportId], queryFn: () => reportDirectional(reportId),
   })
+  const dirs = (q.data?.directions ?? []).filter((d) => d.n_cases > 0)
+  // 갈래가 하나뿐이면(방향을 고르게 편 리포트) 막대 하나로는 아무것도 말하지 못한다 — 실제로 떨어진 쪽으로 나눈 값을 쓴다
+  const h = useQuery({ queryKey: ['report', reportId, 'headline'], queryFn: () => reportHeadline(reportId), staleTime: 60_000, enabled: dirs.length === 1 })
   if (q.isLoading) return <Spinner />
   if (q.isError) return <QueryError error={q.error} onRetry={() => q.refetch()} what="방향 취약도를 불러오지 못했습니다" />
-  const dirs = (q.data?.directions ?? []).filter((d) => d.n_cases > 0)
   if (!dirs.length) return <EmptyState title="방향 정보 없음" hint="방향 범주가 있는 리포트에서만 표시됩니다." />
+  if (h.isLoading) return <Spinner />
+  const sides = h.data?.sides ?? []
+  if (h.data && sides.length > 1) {
+    return (
+      <div className="space-y-2 text-[13px]">
+        <div className="text-muted">방향을 고르게 편 리포트라 이름의 갈래가 하나입니다. 실제로 떨어진 쪽으로 나누어 {h.data.parts[0]?.name} 의 가장 큰 값({h.data.unit})을 보입니다. 모서리와 꼭짓점은 닿는 면마다 셉니다.</div>
+        {sides.map((s) => <BarRow key={s.side} label={`${s.side} ${s.n}개`} value={s.value} max={sides[0].value} hint={s.where} />)}
+      </div>
+    )
+  }
   const rows = [...dirs].sort((a, b) => (b.worst_stress.value ?? -1) - (a.worst_stress.value ?? -1))
   const max = rows[0]?.worst_stress.value ?? 0
   return (
