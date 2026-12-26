@@ -7267,8 +7267,8 @@ KooRemapper modelmeta <config.yaml>
 > **절점을 나누는 이웃(2026-12-26)**: `parts[].shares_nodes_with` 는 절점을 함께 쓰는 파트의 PID(50 개까지)입니다. 접촉이나 구속이 없어도 이어진 파트를 떨어져 있다고
 > 말하지 않게 하는 칸입니다. 절점 하나를 셋 이상이 쓰면 가장 작은 PID 와의 짝만 적습니다.
 >
-> **해석 설정 `model.run`(2026-12-26)**: 덱에 적힌 값 그대로입니다 — `endtim`(`*CONTROL_TERMINATION`), `tssfac` · `dt2ms`(`*CONTROL_TIMESTEP`), `d3plot_dt`(`*DATABASE_BINARY_D3PLOT`),
-> `velocity`(크기가 가장 큰 `*INITIAL_VELOCITY*` 의 벡터 · `rows` 는 0 이 아닌 속도를 적은 줄 수 · `local` 은 국소 좌표계), `spin`(각속도가 있나). 카드가 없으면 `null`, 빈 칸은 0
+> **해석 설정 `model.run`(2026-12-26)**: 덱에 적힌 값 그대로입니다 — `endtim` · `endcyc`(`*CONTROL_TERMINATION`), `tssfac` · `dt2ms`(`*CONTROL_TIMESTEP`), `d3plot_dt` · `d3plot_lcdt` ·
+> `d3plot_npltc`(`*DATABASE_BINARY_D3PLOT` 의 DT · LCDT · NPLTC), `velocity`(크기가 가장 큰 `*INITIAL_VELOCITY*` · `*PART_INERTIA` 의 벡터 · `rows` 는 0 이 아닌 속도를 적은 줄 수 · `local` 은 국소 좌표계), `spin`(각속도가 있나). 카드가 없으면 `null`, 빈 칸은 0
 > (기본값)입니다. `&변수` 처럼 수로 읽지 못한 칸은 `null` 이고 `unread` 에 글로 남습니다. 회귀 `test_modelmeta_run_cards.py`.
 >
 > **비구조 질량과 쌓인 재질(2026-12-26)**: 셸 파트의 `mass` 는 넓이당 비구조 질량(`*SECTION_SHELL` 의 MAREA — Vol_I 41-66 · `*PART_COMPOSITE` 의 MAREA — Vol_I 37-22)에 넓이를
