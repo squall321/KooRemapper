@@ -1486,6 +1486,43 @@ def part_t():
         rc, w, log = one(lid + cards, 2.5)
         check("★한쪽이 모형 전체인 묶음 — 떠 있으면 거리를 말한다(%s)" % name, rc == 0 and len(w) == 1 and "1.5 이고 묶임 거리는" in w[0], log)
 
+    # AUTOMATIC 의 TIEBREAK 는 TIED 보다 훨씬 가까워야 붙는다(Vol_I 11-41 주석 5) — 접촉 두께의 절반씩에 0.01 √(2 × 100) = 0.1414 를 더한 거리. 솔리드의 접촉 두께는 0 이다
+    way, both = "*CONTACT_AUTOMATIC_ONE_WAY_SURFACE_TO_SURFACE_TIEBREAK", "*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE_TIEBREAK"
+    glue = lambda a=40, b=1, kw=both, opt=(2, 30.0, 30.0), three=(1.0, 1.0), extra=(): tie(a, b, kw=kw, three=three, extra=[c10(*opt)] + list(extra))
+    for kw in (both, way):
+        for gap in (0, 0.1, 0.2, 0.3, 0.6):
+            rc, w, log = one(glue(kw=kw), 1 + gap)
+            wide = gap > 0.15
+            check("%s%s · 틈 %g" % ("★" if wide else "", kw, gap), rc == 0 and len(w) == wide and (not wide or "%g 이고 묶임 거리는 0.1414" % gap in w[0] and "11-41" in w[0]), log)
+    rc, w, log = one(glue(three=(1.0, 1.0, 0.5, 0.5)), 1.3)
+    check("★… SAST · SBST 는 셸과 보의 칸이다 — 솔리드의 두께로 세지 않는다", rc == 0 and len(w) == 1 and "0.3 이고 묶임 거리는 0.1414" in w[0], log)
+    for extra, gap, wide in (([c10(0)], 0.5, 1), ([c10(0), c10(0, 0, 0, 0, 0, 0, 0.4)], 0.5, 0), ([c10(0), c10(0, 0, 0, 0, 0, 0, 0.4)], 0.6, 1)):
+        rc, w, log = one(glue(extra=extra), 1 + gap)
+        check("%s… 솔리드의 접촉 두께(SLDTHK) %s · 틈 %g" % ("★" if wide else "", "0.4" if len(extra) > 1 else "없음", gap), rc == 0 and len(w) == wide and (not wide or ("0.5414" if len(extra) > 1 else "0.1414") in w[0]), log)
+    rc, w, log = one(glue(), 0.7)
+    check("0.3 만큼 파고든 것은 닿은 것이다", rc == 0 and not w, log)
+    rc, w, log = one(glue(opt=(1,)), 1.3)
+    check("★OPTION 1 은 닿기 전에 붙지 않을 뿐이라고 한다", rc == 0 and len(w) == 1 and "OPTION 1" in w[0] and "그때 붙는다" in w[0], log)
+    # 두 쪽을 다 보는 꼴은 성긴 쪽이 SURFA 여도 붙는다(11-8). 한쪽만 보는 꼴은 아니다
+    rc, w, log = one(glue(1, 40))
+    check("★두 방향 — 성긴 판이 SURFA 여도 새 파트의 절점이 판에 붙는다", rc == 0 and not w, log)
+    rc, w, log = one(glue(1, 40), 1.3)
+    check("★… 떠 있으면 말한다. 거리는 가장 가까운 면의 것이다", rc == 0 and len(w) == 1 and "0.3 이고 묶임 거리는" in w[0], log)
+    rc, w, log = one(glue(1, 40, way))
+    check("한 방향 — 성긴 판이 SURFA 면 묶일 절점이 없다", rc == 0 and len(w) == 1 and "묶일 절점이 없다" in w[0] and "바꿔 적는다" in w[0], log)
+    # 셸 — 두께 0.4 의 절반에 0.01 √(2 × 4) = 0.0283. SMP 는 0.9 × 0.4 = 0.36
+    sh = [nline(500 + i, (3 + 2 * (i % 4), 1 + 2 * (i // 4), 1.0)) for i in range(16)]
+    skin = ["*NODE"] + sh + ["*ELEMENT_SHELL"] + [i8(600 + 3 * r + c, 60, 500 + 4 * r + c, 501 + 4 * r + c, 505 + 4 * r + c, 504 + 4 * r + c) for r in range(3) for c in range(3)]
+    skin += ["*PART", "skin", c10(60, 9, 1), "*SECTION_SHELL", c10(9, 16, 0.833, 5), c10(*[0.4] * 4)]
+    for gap, opt, reach in ((0.2, (2, 30.0, 30.0), ""), (0.3, (2, 30.0, 30.0), "0.2283"), (0.2, (2, 30.0, 30.0, 1.0), "0.02828"), (0.2, (4, 30.0, 30.0, 1.0), "")):
+        rc, w, log = one(skin + glue(40, 60, way, opt), 1 + gap)
+        check("%s셸 두께 0.4 위 틈 %g · OPTION %d%s" % ("★" if reach else "", gap, opt[0], " · PARAM 1(두께를 세지 않는다)" if len(opt) > 3 and opt[0] == 2 else ""),
+              rc == 0 and len(w) == bool(reach) and (not reach or "%g 이고 묶임 거리는 %s" % (gap, reach) in w[0] and ("SMP 는 0.36" in w[0]) == (len(opt) == 3)), log)
+    # AUTOMATIC 이 아닌 TIEBREAK 에는 따로 적힌 거리가 없다 — TIED 와 같이 잰다
+    for gap in (0.6, 0.75):
+        rc, w, log = one(tie(40, 1, kw="*CONTACT_TIEBREAK_SURFACE_TO_SURFACE", extra=[c10(30.0, 30.0)]), 1 + gap)
+        check("*CONTACT_TIEBREAK_SURFACE_TO_SURFACE · 틈 %g" % gap, rc == 0 and len(w) == (gap > 0.7) and (not w or "0.7071 이다(Vol_I 11-124)" in w[0]), log)
+
 
 if __name__ == "__main__":
     if len(sys.argv) < 2:

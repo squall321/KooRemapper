@@ -110,8 +110,9 @@ LoadPlan planLoads(const Model& m, const Physics& ph, const Materials& mats, con
 // 묶음 · 접촉(ExportContact.cpp — planLoads 가 부른다). rigidOf 는 절점 → 강체 차례, gone 은 구속식이 지운 (절점, 자유도)
 void planContacts(DeckRefs& d, const LoadTarget& t, const std::unordered_map<int, int>& rigidOf, const std::set<std::pair<int, int>>& gone, LoadPlan& plan);
 // 묶는 접촉(TIED · TIEBREAK) 가운데 파트 pids 에 닿는데 그 파트를 묶을 절점이 하나도 없는 것 — 계획을 짓지 않고 같은 거리 규칙으로 재기만 한다(place_fragment 가 조각을
-// 놓은 뒤 본다). asked 는 묶일 쪽의 절점 수, gap 은 두 면 사이 가장 가까운 거리, reach 는 그 자리의 묶임 거리다. why 가 있으면 재지 못한 것이다. others 는 pids 가 든 면에 다른 파트도 있는 것이다
-struct ApartTie { int block = -1, id = 0; size_t asked = 0; double gap = 0, reach = 0; std::string why; bool others = false; };
+// 놓은 뒤 본다). asked 는 묶일 쪽의 절점 수, gap 은 두 면 사이 가장 가까운 거리, reach 는 그 자리의 묶임 거리다. why 가 있으면 재지 못한 것이다. others 는 pids 가 든 면에 다른 파트도 있는 것이다.
+// glue 는 AUTOMATIC 의 TIEBREAK 다 — reach 는 MPP, smp 는 SMP 의 거리(Vol_I 11-41 주석 5), option 은 그 응답 번호(±1 · ±3 은 나중에 닿아도 붙는다), both 는 두 쪽의 절점을 다 보는 꼴이다
+struct ApartTie { int block = -1, id = 0; size_t asked = 0; double gap = 0, reach = 0; std::string why; bool others = false, glue = false, both = false; double smp = 0; int option = 0; };
 std::vector<ApartTie> apartTies(const Model& m, const std::set<int>& pids);
 Vec3 facetRing(const Model& m, const LoadPlan::Facet& f, std::vector<int>& ring);   // 면의 코너(바깥에서 볼 때 반시계 — 셸의 -1 은 양의 쪽)와 단위 법선
 double solidVolume(const Model& m, const Elem& e);                                 // 부피 요소의 부피
