@@ -1225,7 +1225,7 @@ int runCnrb2Solid(const std::string& yamlFile, ConsoleOutput& console) {
     console.println("[cnrb2solid] Model  : " + modelPath);
     console.println("[cnrb2solid] Output : " + outPath);
     // 인클루드 닫힘을 읽어 그 안의 번호까지 센다(2026-10-16) — 못 본 자리만 말한다.
-    const auto inclClosure = KooRemapper::include_closure::read(modelPath, lines);
+    const auto inclClosure = KooRemapper::include_closure::readScan(modelPath, lines);
     KooRemapper::ids::warnGaps(console, inclClosure, "그 안의 노드·요소·섹션·재질·세트 번호와 겹쳐 낼 수 있습니다");
     // ★CNRB 가 인클루드 안에만 있으면 멈춘다(2026-10-17) — 주 덱만 보면 「CNRB 없음」 으로 아무것도 안 바꾼 덱을 rc 0 으로
     //   냈다(실측). 고쳐 쓰는 op 은 주 덱만 고치므로 펼치라고 말한다.

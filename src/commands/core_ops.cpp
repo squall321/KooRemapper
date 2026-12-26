@@ -802,18 +802,9 @@ int runShellMapping(const std::string& bentShellFile, const std::string& flatFil
 
     // §1-4 — bbox 정합은 디테일을 셸의 펴진 길이에 **맞춰 늘린다.** 길이가 어긋나면 그 차이가
     //        그대로 가짜 변형률이 된다. 임계는 0.05%(보고가 제안한 값).
-    {
-        const double sx = mapper.getScaleX(), sy = mapper.getScaleY();
-        const double tol = 5e-4;
-        if (std::abs(sx - 1.0) > tol || std::abs(sy - 1.0) > tol) {
-            char buf[256];
-            snprintf(buf, sizeof(buf),
-                     "정합이 디테일을 늘렸습니다: %+.4f%% / %+.4f%% (두 축) — 디테일의 펴진 길이가 "
-                     "기준 셸과 다릅니다. 이 차이는 **가짜 변형률**로 남습니다.",
-                     (sx - 1.0) * 100.0, (sy - 1.0) * 100.0);
-            console.warning(buf);
-            console.info("  → 기준 셸의 펴진 길이를 디테일 실측 길이에 맞추면 0 에 가까워집니다.");
-        }
+    if (const std::string w = mapper.stretchText(); !w.empty()) {
+        console.warning(w);
+        console.info("  → 기준 셸의 펴진 길이를 디테일 실측 길이에 맞추면 0 에 가까워집니다.");
     }
 
     // §1-6 — `flat_detail` 의 z 가 **그대로 법선 오프셋**이다(`mapPoint`: surfacePos + normal*z).
@@ -1789,7 +1780,7 @@ int runInfo(const std::string& meshFile, const ConsoleOutput& console, bool stri
         //   83장 전부가 「단정 불가」였다). 닫힘을 다 읽었으면 정의를 모두 모아 **단정한다.** 못 읽은
         //   것이 있으면 **그것만** 이름으로 말하고 예전처럼 단정하지 않는다.
         //   ⚠ 인클루드가 없으면 아래는 예전 그대로다(출력 바이트 동일 — 합친 줄을 만들지 않는다).
-        auto inclClosure = include_closure::read(meshFile, rawLines);
+        auto inclClosure = include_closure::readScan(meshFile, rawLines);   // 폭이 다른 인클루드도 주 덱과 한 줄로 이어 읽는다
         const bool deckHasIncludes = inclClosure.cards > 0 || !inclClosure.notFollowed.empty();
         // 합친 줄 — 주 덱 다음에 인클루드 파일을 **읽는 차례**로 붙인다(같은 종류 ID 가 파일을 건너
         // 겹치는 것도 LS-DYNA 는 거절하므로 한 덩어리로 봐야 잡힌다). 줄 번호를 되돌리려고 구간을 적는다.

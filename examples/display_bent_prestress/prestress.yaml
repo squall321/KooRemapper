@@ -27,9 +27,9 @@
 #   accumulate cleanly with any other ops you add later (squeeze, indent,
 #   restack, …).
 #
-# Pre-step (one-shot, run before `assemble`):
-#   simple_bent_display.k is 3D HEX8, but `replace` requires a QUAD4 shell
-#   reference. Extract the top-surface mid-plane shell once:
+# No pre-step: `simple_bent:` takes the 3D HEX8 reference as it is and extracts
+# its top-face shell in memory. To inspect or edit that shell first, extract it
+# once and give it as `shell_bent:` instead (see the legacy alternative below):
 #
 #     KooRemapper extract-surface simple_bent_display.k bent_shell.k --face top --output-pid 1001 --thickness 0.5
 #

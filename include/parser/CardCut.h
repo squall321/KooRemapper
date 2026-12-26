@@ -36,6 +36,17 @@ inline Cut cut(const std::string& line, int w) {
     return c;
 }
 
+// *PART 카드의 칸 — 칸으로 가른다(낱말로만 읽으면 왼쪽으로 붙여 적은 칸 옆에 오른쪽으로 붙여 적은 번호가 맞붙어 「2」 와 「0」 을 20 으로 읽는다 · 2026-12-26). 칸으로 읽어
+// SECID 가 빈 줄은 칸이 어긋난 카드로 보고 전처럼 낱말로 되돌린다. 리더(`KFileReader::parsePartSection`)와 `info --strict` 의 참조 검사가 같이 쓴다
+inline std::vector<std::string> partCells(const std::string& line, int w) {
+    std::vector<std::string> f = cut(line, w).f;
+    if (f.size() < 2 || !f[1].empty() || cards::commaCard(line)) return f;
+    f.clear();
+    std::istringstream in(line.substr(0, cards::cardLength(line, w)));
+    for (std::string t; in >> t;) f.push_back(t);
+    return f;
+}
+
 // 줄이 '데이터 줄 모양' 인가 — `$` 앞의 여덟 칸(10칸 고정폭 · 쉼표 줄은 쉼표마다)에서 빈 칸을 뺀 모든 칸이 수이고 둘 이상이면 데이터 줄이다.
 // `_TITLE` 카드에서 제목 줄이 빠졌는지 가리는 자리가 쓴다. 제목은 글자가 섞이므로(`7075-T6 aluminum` · `2024 T3`) 걸리지 않는다
 inline bool looksLikeData(const std::string& raw) {

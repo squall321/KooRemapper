@@ -2,8 +2,10 @@
 #include "parser/PartCards.h"
 
 #include "assembly/ModelAssembler.h"   // forEachElementCard · sectionDefinitionLines — 요소 카드 걸음 · 섹션 묶음 정본
+#include "core/Mesh.h"
 #include "parser/CardCut.h"
 #include "parser/DeckScan.h"
+#include "parser/IncludeClosure.h"
 #include "parser/MaterialIds.h"
 #include "parser/PartWalk.h"
 
@@ -180,6 +182,25 @@ void addUses(const std::vector<std::string>& lines, const std::set<int>& except,
             put(u.hgids, f, 3);
         }
     }
+}
+
+std::map<int, std::string> titled(const Mesh& mesh, const std::vector<std::string>& lines, const std::vector<include_closure::File>& includes) {
+    std::map<int, std::string> out;
+    for (const auto& [pid, p] : mesh.getParts()) out[pid] = p.name;
+    std::set<int> more;
+    for (const auto& [eid, e] : mesh.getElements()) {
+        (void)eid;
+        if (out.emplace(e.partId, "").second) more.insert(e.partId);
+    }
+    auto names = [&](const std::vector<std::string>& L, int deckFw) {
+        for (const Part& p : parts(L, deckFw)) if (more.erase(p.pid)) out[p.pid] = p.name;
+    };
+    if (!more.empty()) names(lines, 0);
+    for (const auto& f : includes) {
+        if (more.empty()) break;
+        names(f.lines, hasKeywordCard(f.lines) ? 0 : deckFieldWidth(lines));
+    }
+    return out;
 }
 
 std::map<int, ShellSection> shellSections(const std::vector<std::string>& lines) {

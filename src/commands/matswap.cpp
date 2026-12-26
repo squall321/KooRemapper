@@ -181,9 +181,12 @@ static std::string msw_resolveLine(const std::string& line,
 // 칸 폭 · 쉼표 줄은 `kw_setField` 가 맡는다(LONG · `+` 블록이면 w 20)
 static std::string msw_updatePartLine(const std::string& ln, int w,
                                        int newSecid, int newMid, int newHgid) {
-    std::string r = kw_setField(kw_aligned(ln, w), w, w, std::to_string(newSecid));
-    r = kw_setField(r, 2*w, w, std::to_string(newMid));
-    return kw_setField(r, 4*w, w, std::to_string(newHgid));
+    std::string r = kw_aligned(ln, w);
+    const auto was = kw_tok10(r, w);
+    for (const auto& [k, v] : {std::make_pair(1, newSecid), std::make_pair(2, newMid), std::make_pair(4, newHgid)})
+        if (v > 0 || k >= static_cast<int>(was.size()) || was[k].find('&') == std::string::npos)   // 바꾸지 않는 `&변수` 칸은 둔다(0 으로 읽힌다)
+            r = kw_setField(r, k*w, w, std::to_string(v));
+    return r;
 }
 
 // =====================================================================
@@ -219,7 +222,7 @@ int runMatswap(const std::string& modelFile, const std::string& bundleFile,
     msw_cw = KooRemapper::deckFieldWidth(modelLines) >= 20 ? 20 : 10;   // 모델 덱의 10 칸 카드 폭
 
     // 인클루드 닫힘을 읽어 그 안의 번호까지 센다(2026-10-16) — 못 본 자리만 말한다.
-    const auto inclClosure = KooRemapper::include_closure::read(modelFile, modelLines);
+    const auto inclClosure = KooRemapper::include_closure::readScan(modelFile, modelLines);
     KooRemapper::ids::warnGaps(console, inclClosure, "그 안의 재질·이력변수·곡선·섹션 번호와 겹칠 수 있습니다");
 
     // 2. Parse bundle
@@ -322,6 +325,10 @@ int runMatswap(const std::string& modelFile, const std::string& bundleFile,
     //     않고 새 번호를 낸다 — 같은 MID 가 둘이 된다
     bool reuseMid = false;
     if (!midShared && tp.mid > 0) {
+        if (const std::string why = KooRemapper::matids::sweptBy(modelLines, {tp.mid}, others.mids, {deckFiles.begin() + 1, deckFiles.end()}); !why.empty()) {
+            console.error("matswap: " + why);
+            return 1;
+        }
         const auto rm = KooRemapper::matids::removeDefinition(modelLines, tp.mid);
         bool inIncl = false;
         for (const auto& f : inclClosure.files)
@@ -524,7 +531,7 @@ int runMatswapYaml(const std::string& yamlFile, ConsoleOutput& console) {
                 std::string key = trim(rest.substr(0,cp));
                 std::string val = stripQuotes(trim(KooRemapper::yamlStripComment(rest.substr(cp+1))));
                 if (key=="bundle") swaps.back().bundleFile = val;
-                else if (key=="swap_all") swaps.back().swapAll = (val=="true"||val=="yes"||val=="1");
+                else if (key=="swap_all") swaps.back().swapAll = KooRemapper::yamlBool(key, val, swaps.back().swapAll);
                 else if (key=="pid")  parseId("pid", val, swaps.back().pids);
                 else if (key=="pids") { parseIL("pids", val, swaps.back().pids); if (val.empty()) { blockList = &swaps.back().pids; blockKey = "pids"; } }
                 else if (key=="mid")  parseId("mid", val, swaps.back().mids);
@@ -541,7 +548,7 @@ int runMatswapYaml(const std::string& yamlFile, ConsoleOutput& console) {
                 std::string key = trim(tr.substr(0,cp));
                 std::string val = stripQuotes(trim(KooRemapper::yamlStripComment(tr.substr(cp+1))));
                 if (key=="bundle") swaps.back().bundleFile = val;
-                else if (key=="swap_all") swaps.back().swapAll=(val=="true"||val=="yes"||val=="1");
+                else if (key=="swap_all") swaps.back().swapAll = KooRemapper::yamlBool(key, val, swaps.back().swapAll);
                 else if (key=="pid")  parseId("pid", val, swaps.back().pids);
                 else if (key=="pids") { parseIL("pids", val, swaps.back().pids); if (val.empty()) { blockList = &swaps.back().pids; blockKey = "pids"; } }
                 else if (key=="mid")  parseId("mid", val, swaps.back().mids);
@@ -587,7 +594,7 @@ int runMatswapYaml(const std::string& yamlFile, ConsoleOutput& console) {
             }
             else if (key=="swap_all") {
                 if (swaps.empty()) swaps.push_back(MatswapOperation{});
-                swaps.back().swapAll = (val=="true"||val=="yes"||val=="1");
+                swaps.back().swapAll = KooRemapper::yamlBool(key, val, swaps.back().swapAll);
             }
             else if (key=="optimize")       optimizeMode = val;
             else if (key=="tssfac")         { optimizeTssfac = KooRemapper::yamlReal("tssfac", val); }   // 값 전체가 수(Q3 · U4)

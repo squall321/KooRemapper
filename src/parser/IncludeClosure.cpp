@@ -313,6 +313,23 @@ Closure read(const std::string& mainPath, const std::vector<std::string>& mainLi
     return std::move(w.out);
 }
 
+std::string scanLine(const std::string& line, char given) {
+    if (!given || !deckscan::isKeywordLine(line) || deckscan::keywordToken(line).rfind("*INCLUDE", 0) == 0) return line;
+    return signedKeyword(line, given);
+}
+
+Closure readScan(const std::string& mainPath, const std::vector<std::string>& mainLines) {
+    Closure c = read(mainPath, mainLines);
+    const int mainFw = deckFieldWidth(mainLines);
+    for (auto& f : c.files) {
+        if (f.sign || deckFieldWidth(f.lines) == mainFw) continue;   // 제 `*KEYWORD` 가 없으면 deckFieldWidth 는 표준(8)이다
+        const int own = hasKeywordCard(f.lines) ? deckFieldWidth(f.lines) : mainFw;
+        f.given = own >= 20 ? '+' : own == 10 ? '%' : '-';
+        for (auto& l : f.lines) l = scanLine(l, f.given);
+    }
+    return c;
+}
+
 Closure readPaths(const std::string& mainPath, size_t maxDepth) {
     Walker w;
     w.mainPath = mainPath;

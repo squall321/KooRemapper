@@ -735,7 +735,7 @@ std::vector<std::string> cc_collectScanLines(const std::vector<std::string>& lin
                                              const std::string& modelPath,
                                              std::vector<std::string>* unopened = nullptr,
                                              KooRemapper::include_closure::Closure* closureOut = nullptr) {
-    const auto c = KooRemapper::include_closure::read(modelPath, lines);
+    const auto c = KooRemapper::include_closure::readScan(modelPath, lines);
     if (closureOut) *closureOut = c;   // 노드·요소를 같은 닫힘에서 세려고(`readerMax`)
     std::vector<std::string> all = lines;
     for (const auto& f : c.files) all.insert(all.end(), f.lines.begin(), f.lines.end());
@@ -1024,7 +1024,7 @@ int runCclip(const std::string& yamlFile, ConsoleOutput& console) {
             if (mesh.getParts().count(r.pid) == 0) {
                 // 인클루드 안에 있으면 까닭과 길을 말한다(고쳐 쓰는 op 은 주 덱만 고친다)
                 const std::string inc = KooRemapper::include_closure::partFile(
-                    KooRemapper::include_closure::read(modelPath, lines), r.pid);
+                    KooRemapper::include_closure::readScan(modelPath, lines), r.pid);
                 if (!inc.empty())
                     console.error("[cclip] pid " + std::to_string(r.pid) + " 의 *PART 가 인클루드 「" + inc + "」 안에 있다 — "
                                   "고쳐 쓰는 op 은 주 덱만 고친다. `flatten_includes: true` 를 주면 닫힘을 펼쳐 한 덱으로 고친다");
@@ -1705,6 +1705,9 @@ int runCclip(const std::string& yamlFile, ConsoleOutput& console) {
             // 그 MID 의 **구조 재질 정의만** 지운다(11-08 (b)) — 같은 번호 TMID 의 열 재질 · PID 꼴 덧붙임(`*MAT_ADD_THERMAL_EXPANSION` 등 —
             // 파트는 남는다) · 같은 블록에 쌓인 다른 재질은 둔다. 예전엔 첫 칸이 그 MID 인 `*MAT` 블록을 다 지웠다. 재질이 덱에서 사라지면
             // 그 MID 에 덧붙인 카드(EROSION · GISSMO … — 첫 칸이 MID)도 지운다 — 남기면 없는 재질을 가리킨다
+            std::vector<const std::vector<std::string>*> elsewhere;
+            for (const auto& f : inclClosure.files) elsewhere.push_back(&f.lines);
+            if (const std::string why = KooRemapper::matids::sweptBy(lines, {pl.mid}, others.mids, elsewhere); !why.empty()) { console.error("[cclip] " + why); return 1; }
             KooRemapper::matids::removeDefinition(lines, pl.mid);
             bool inIncl = false;
             for (const auto& f : inclClosure.files)

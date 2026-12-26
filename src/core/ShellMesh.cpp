@@ -12,6 +12,7 @@ void ShellMesh::buildConnectivity() {
     for (const auto& [elemId, elem] : elements_) {
         for (int e = 0; e < ShellElement::NUM_EDGES; ++e) {
             auto edgeKey = elem.getEdgeKey(e);
+            if (edgeKey.first == edgeKey.second) continue;   // 삼각형(N4 = N3)의 겹친 절점은 모서리가 아니다 — 그 절점만 나눈 셸이 이웃이 된다
             edgeToElements_[edgeKey].push_back(elemId);
         }
     }

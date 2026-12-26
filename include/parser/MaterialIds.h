@@ -77,6 +77,10 @@ struct Removed {
 Removed removeDefinition(std::vector<std::string>& lines, int mid);
 // 같은 규칙으로 지울 줄만 표시한다(줄 차례를 바꾸지 않는 op — matdb 의 지움 표지). 여러 MID 를 한 번에 — 한 블록의 묶음이 다 들면 블록째
 std::vector<bool> definitionMask(const std::vector<std::string>& lines, const std::set<int>& mids);
+// mids 의 정의를 지우면 같이 사라지는 재질의 글(없으면 빈 글) — 묶음 한 벌의 줄 수를 모르는 꼴은 블록 끝까지 지우므로, 그 줄의 첫 칸이 used(남는 파트가 쓰는 MID)인데
+// 남는 정의가 없으면 그 재질까지 지운 것이다. elsewhere 는 함께 읽히는 다른 파일. 지우는 op 은 먼저 이것을 묻고 rc 1 로 멈춘다(2026-12-26 — 예전엔 말없이 지웠다)
+std::string sweptBy(const std::vector<std::string>& lines, const std::set<int>& mids, const std::set<int>& used,
+                    const std::vector<const std::vector<std::string>*>& elsewhere);
 
 // 그 MID 의 첫 구조 재질 정의를 newMid 로 — 키워드 줄 · 그 묶음 줄(앞의 주석 포함 · 길이를 모르면 블록 끝까지). MID 칸만 바꾼다(칸 폭 그대로).
 // 없으면 빈 글자.

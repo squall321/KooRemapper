@@ -704,7 +704,7 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console, bool strictNoW
     std::vector<std::pair<std::string, std::vector<KooRemapper::mergemat::Expansion>>> inclExpansions;   // 인클루드 파일의 열팽창 카드
     {   // 새 번호의 바닥 — 솔리드 · `*PART` 만이 아니라 덱의 모든 요소 족 · 모르는 재질 · 인클루드 안의 번호까지 본다(2026-12-23 · assemble 의 merge 와 같다).
         // 예전엔 셸 · 보 · 인클루드의 번호를 새 요소 · 파트 · 재질이 다시 냈다(rc 0)
-        const auto incl = KooRemapper::include_closure::read(modelPathRun, mdl.rawLines);
+        const auto incl = KooRemapper::include_closure::readScan(modelPathRun, mdl.rawLines);
         KooRemapper::ids::warnGaps(console, incl, "그 안의 요소·파트·섹션·재질 번호와 겹칠 수 있습니다");
         const auto rm = KooRemapper::include_closure::readerMax(mdl.rawLines, incl);
         KooRemapper::ids::warnUnsure(console, rm.unsure);

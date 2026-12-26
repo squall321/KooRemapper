@@ -63,6 +63,7 @@ public:
     // bbox 정합이라 디테일 자신의 길이를 보존하지 않는다(2026-10-02 현장 보고 §1-4).
     double getScaleX() const { return scaleX_; }
     double getScaleY() const { return scaleY_; }
+    std::string stretchText() const;   // 0.05% 넘게 늘렸으면 그 글(shellmap · replace 가 같이 쓴다), 아니면 빈 글
 
     // Access unfolder results
     const ShellUnfolder& getUnfolder() const { return unfolder_; }

@@ -4,6 +4,7 @@
 #include "parser/OutputGuard.h"   // 쓸 파일이 읽는 파일을 덮는지(2026-11-07)
 #include "parser/IdAllocator.h"
 #include "parser/IncludeClosure.h"
+#include "parser/PartCards.h"     // titled — 옵션 꼴까지 든 파트 이름 표
 #include "contact.h"
 #include "contact_helpers.h"
 #include "kw_util.h"
@@ -332,7 +333,7 @@ int runContact(const std::string& yamlFile, ConsoleOutput& console) {
             if (key == "master_to") { curAction.masterTo = val; continue; }
             // convert 의 facing — action 보다 먼저 와도 읽는다(2026-12-23 — 전엔 그 뒤에 온 것만 읽어 거르지 않은 면이 전부 들어갔다 · rc 0)
             if (key == "facing" && (currentSide.empty() || curAction.action == "convert")) {
-                curAction.convertFacing = (val=="true"||val=="yes"||val=="1"); continue;
+                curAction.convertFacing = yamlBool(key, val, curAction.convertFacing); continue;
             }
             // 카드 칸 숫자 — 표(`kNumKeys`)로 한 번에. 못 읽으면 rc 1(조용히 버리지 않는다).
             {
@@ -382,10 +383,13 @@ int runContact(const std::string& yamlFile, ConsoleOutput& console) {
                 if (!parseNum(val, curAction.detectNormalAngle)) { badNumber(key, val, false); return 1; }
                 continue;
             }
-            if (key == "auto_create") { curAction.detectAutoCreate = (val=="true"||val=="yes"||val=="1"); continue; }
+            if (key == "auto_create") { curAction.detectAutoCreate = yamlBool(key, val, curAction.detectAutoCreate); continue; }
             if (key == "title_prefix") { curAction.titlePrefix = val; continue; }
-            if (key == "skip_existing") { curAction.skipExisting = val; continue; }
-            if (key == "subtract_existing") { curAction.subtractExisting = (val=="true"||val=="yes"||val=="1"); continue; }
+            if (key == "skip_existing") {
+                if (const std::string why = KooRemapper::ctSkipExisting(val, curAction.skipExisting); !why.empty()) { console.error(why); return 1; }
+                continue;
+            }
+            if (key == "subtract_existing") { curAction.subtractExisting = yamlBool(key, val, curAction.subtractExisting); continue; }
             if (key == "include" || key == "exclude") {
                 // Parse list: [kw1, kw2, ...] or bare value
                 std::vector<std::string>& tgt = (key == "include") ?
@@ -434,8 +438,8 @@ int runContact(const std::string& yamlFile, ConsoleOutput& console) {
                         std::string v2 = kw_trim(pr.substr(c2+1));
                         if (k2 == "pid") { if (!parseInt(v2, side.pid)) { badNumber(k2, v2, true); return 1; } }
                         else if (k2 == "pids") { side.pids = parsePidList(v2); }
-                        else if (k2 == "as_segment") { side.asSegment = (v2=="true"||v2=="yes"||v2=="1"); }
-                        else if (k2 == "facing") { side.facing = (v2=="true"||v2=="yes"||v2=="1"); }
+                        else if (k2 == "as_segment") { side.asSegment = yamlBool(k2, v2, side.asSegment); }
+                        else if (k2 == "facing") { side.facing = yamlBool(k2, v2, side.facing); }
                     }
                     currentSide.clear();
                 }
@@ -452,8 +456,8 @@ int runContact(const std::string& yamlFile, ConsoleOutput& console) {
                     else side.pids = parsePidList(val);
                     continue;
                 }
-                if (key == "as_segment") { side.asSegment = (val=="true"||val=="yes"||val=="1"); continue; }
-                if (key == "facing") { side.facing = (val=="true"||val=="yes"||val=="1"); continue; }
+                if (key == "as_segment") { side.asSegment = yamlBool(key, val, side.asSegment); continue; }
+                if (key == "facing") { side.facing = yamlBool(key, val, side.facing); continue; }
             }
             // D12 — 어느 분기도 읽지 않은 키. 표에 없으면 경고 한 줄(contacts 열 이하의 대시 없는 줄은 맨 위 키다)
             if (!itemStart && indent <= contactsIndent) {
@@ -485,10 +489,12 @@ int runContact(const std::string& yamlFile, ConsoleOutput& console) {
                 console.warning(w);
         for (size_t i = 0; i < actions.size(); ++i) {   // detect 는 파트를 고르는 말이 있어야 한다(카탈로그 — 이름으로 고르지 않으면 slave · master 가 필요)
             const auto& a = actions[i];
-            const bool s = a.slave.pid > 0 || !a.slave.pids.empty(), m = a.master.pid > 0 || !a.master.pids.empty();
-            if (a.action != "detect" || a.scope == "all" || !a.includeKeys.empty() || (s && m) || (!a.excludeKeys.empty() && !s && !m)) continue;
-            console.error(KooRemapper::ctDetectNoPartsWhy(i, s, m));
-            return 1;
+            if (a.action != "detect") continue;
+            if (KooRemapper::ctDetectBy(a) == KooRemapper::CtDetectBy::Nothing) {
+                console.error(KooRemapper::ctDetectNoPartsWhy(i, KooRemapper::ctSideGiven(a.slave), KooRemapper::ctSideGiven(a.master)));
+                return 1;
+            }
+            if (const std::string w = KooRemapper::ctDetectUnusedWarning(i, a); !w.empty()) console.warning(w);
         }
     }
 
@@ -517,7 +523,7 @@ int runContact(const std::string& yamlFile, ConsoleOutput& console) {
     // ⚠ 예전에는 이 덱 하나만 세고 경고만 했다. 그래서 인클루드에 `*SET_SEGMENT 11` 이 있는 덱에
     //   새 `*SET_SEGMENT 11` 을 냈다(재현 — 같은 종류의 SID 가 둘이면 LS-DYNA 가 키워드 단계에서
     //   멈춘다). 못 읽은 인클루드가 있으면 **그 자리만** 말한다 — 그 안의 번호는 못 봤다.
-    const auto inclClosure = KooRemapper::include_closure::read(modelPath, lines);
+    const auto inclClosure = KooRemapper::include_closure::readScan(modelPath, lines);
     if (!inclClosure.files.empty())
         console.info("[contact] 인클루드 " + std::to_string(inclClosure.files.size()) +
                      "개를 읽어 세트·접촉 번호를 그 위로 냅니다");
@@ -574,7 +580,7 @@ int runContact(const std::string& yamlFile, ConsoleOutput& console) {
             const bool cvf = a.action == "convert" && a.convertFacing;
             if (!det && !cvf && !(a.action == "create" && (a.slave.asSegment || a.master.asSegment || (a.slave.facing && a.master.facing)))) continue;
             geo = true;
-            if (cvf || (det && (a.scope == "all" || !a.includeKeys.empty() || !a.excludeKeys.empty()))) { all = true; continue; }
+            if (cvf || (det && KooRemapper::ctDetectBy(a) == KooRemapper::CtDetectBy::Names)) { all = true; continue; }
             for (const auto* sd : {&a.slave, &a.master}) {
                 if (sd->pid > 0) pids.insert(sd->pid);
                 for (int q : sd->pids) if (q > 0) pids.insert(q);
@@ -1200,19 +1206,19 @@ int runContact(const std::string& yamlFile, ConsoleOutput& console) {
             }
 
             // exclude 만 적으면 「나머지 모두」 다 — assemble 과 같다(2026-12-23 · 전엔 빈 PID 쌍을 견줘 [WARN] 한 줄만 내고 접촉을 만들지 않았다 · rc 0). slave · master 를 짚었으면 그 쌍이다
-            const bool sides = act.slave.pid > 0 || act.master.pid > 0 || !act.slave.pids.empty() || !act.master.pids.empty();
-            const bool restOnly = act.includeKeys.empty() && !act.excludeKeys.empty() && !sides;
-            const bool autoMode = act.scope == "all" || !act.includeKeys.empty() || restOnly;
+            const bool autoMode = KooRemapper::ctDetectBy(act) == KooRemapper::CtDetectBy::Names;
 
             if (autoMode) {
                 // --- Automatic mode: scope/include/exclude ---
-                auto sel = ct_selectParts(mesh, restOnly ? "all" : act.scope, act.includeKeys, act.excludeKeys);
+                // 옵션 꼴의 파트(*PART_CONTACT · _INERTIA …)도 고른다 — 리더가 파트로 담지 않아 그 파트가 낀 쌍이 말없이 빠졌다(rc 0 · 2026-12-26)
+                const std::map<int, std::string> titles = KooRemapper::part_cards::titled(mesh, lines, inclClosure.files);
+                auto sel = ct_selectParts(titles, act.includeKeys.empty() ? "all" : act.scope, act.includeKeys, act.excludeKeys);
                 if (sel.targetPids.empty()) {
                     console.warning("[contact] detect: no target parts matched");
                     continue;
                 }
 
-                int excludeCount = (int)mesh.getParts().size() -
+                int excludeCount = (int)titles.size() -
                     (int)std::set<int>(sel.counterPids.begin(), sel.counterPids.end()).size();
                 console.println("[contact] Part selection: " +
                     std::to_string(sel.targetPids.size()) + " target, " +
@@ -1227,8 +1233,12 @@ int runContact(const std::string& yamlFile, ConsoleOutput& console) {
 
                 int totalFaces = 0;
                 for (const auto& [pid, f] : surfMap) totalFaces += (int)f.size();
-                // 세그먼트 → 그 면을 가진 파트 — SET_SEGMENT 로 정의된 기존 접촉(detect 가 만든 것 전부)을 파트 쌍으로 비교한다(D13).
-                const ct_SegOwners segOwners = ct_segmentOwners(surfMap);
+                // 이미 있는 접촉 — 이 목록의 앞 동작이 만든 것(아직 덱에 넣지 않았다)도 보고, 지우기로 한 것은 뺀다(2026-12-26 — 전엔 앞 동작이 묶은 쌍에 접촉을 하나 더 만들었다 · rc 0)
+                ct_Existing existing;
+                if (!act.skipExisting.empty() || act.subtractExisting) {
+                    existing = ct_existingContacts(lines, insertBlocks, removeIdx, mesh, act.skipExisting != "all");
+                    if (!existing.unread.empty()) console.warning(existing.unread);
+                }
                 console.println("[contact] Extracted surfaces: " +
                     std::to_string(totalFaces) + " total faces");
 
@@ -1249,17 +1259,13 @@ int runContact(const std::string& yamlFile, ConsoleOutput& console) {
                 int subtractedPairs = 0;
                 for (const auto& pr : pairResults) {
                     // Get part names
-                    std::string nameA, nameB;
-                    auto itA = mesh.getParts().find(pr.pidA);
-                    auto itB = mesh.getParts().find(pr.pidB);
-                    if (itA != mesh.getParts().end()) nameA = itA->second.name;
-                    if (itB != mesh.getParts().end()) nameB = itB->second.name;
+                    std::string nameA = titles.at(pr.pidA), nameB = titles.at(pr.pidB);
                     if (nameA.empty()) nameA = "PID" + std::to_string(pr.pidA);
                     if (nameB.empty()) nameB = "PID" + std::to_string(pr.pidB);
 
                     // skip_existing: skip this pair if existing contact covers it
                     if (!act.skipExisting.empty()) {
-                        if (ct_pairHasExisting(pr.pidA, pr.pidB, contacts, sets, act.skipExisting, &segOwners)) {
+                        if (ct_pairHasExisting(pr.pidA, pr.pidB, existing, act.skipExisting)) {
                             console.println("  PID " + std::to_string(pr.pidA) +
                                 " (" + nameA + ") <-> PID " + std::to_string(pr.pidB) +
                                 " (" + nameB + "): skipped (existing " + act.skipExisting + ")");
@@ -1275,7 +1281,7 @@ int runContact(const std::string& yamlFile, ConsoleOutput& console) {
                     // subtract_existing: remove tied segments from detected faces
                     if (act.subtractExisting) {
                         auto [tiedA, tiedB] = ct_getExistingTiedSegments(
-                            pr.pidA, pr.pidB, contacts, sets, mesh, tol, nAngle, &segOwners);
+                            pr.pidA, pr.pidB, existing, surfMap, mesh, tol, nAngle);
                         if (!tiedA.empty() || !tiedB.empty()) {
                             auto newA = ct_subtractFaces(facesA, tiedA);
                             auto newB = ct_subtractFaces(facesB, tiedB);

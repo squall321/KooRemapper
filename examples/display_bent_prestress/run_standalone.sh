@@ -29,7 +29,7 @@ fi
 
 if [ "${1:-}" = "clean" ]; then
     echo "Cleaning generated files..."
-    rm -f detail_bent_display.k detail_bent_display.dynain
+    rm -f detail_bent_map.k detail_bent_display.k detail_bent_display.dynain
     echo "Done."; exit 0
 fi
 
@@ -38,11 +38,11 @@ fi
 
 echo
 echo "=== Step 1/2 ===  map  (3D bent ref + 3D flat detail -> 3D bent detail)"
-"$EXE" map simple_bent_display.k detail_flat_display.k detail_bent_display.k
+"$EXE" map simple_bent_display.k detail_flat_display.k detail_bent_map.k
 
 echo
-echo "=== Step 2/2 ===  prestress  (flat + bent -> *INITIAL_STRESS_SOLID dynain)"
-"$EXE" prestress detail_flat_display.k detail_bent_display.k detail_bent_display.dynain
+echo "=== Step 2/2 ===  prestress  (flat + bent -> *INITIAL_STRESS_SOLID dynain + the deck that includes it)"
+"$EXE" prestress detail_flat_display.k detail_bent_map.k detail_bent_display.dynain
 
 echo
 echo "============================================================"

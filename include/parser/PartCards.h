@@ -12,6 +12,8 @@
 #include <vector>
 
 namespace KooRemapper {
+class Mesh;
+namespace include_closure { struct File; }
 namespace part_cards {
 
 // 재질 밀도 — 구조 재질은 Card 1 의 둘째 칸이 RO 다(Vol II R16 의 카드 표 전수). rho 가 0 이면 why 가 까닭이다
@@ -46,6 +48,10 @@ struct Uses {
     bool hgid(int id) const { return variable || hgids.count(id) > 0; }
 };
 void addUses(const std::vector<std::string>& lines, const std::set<int>& except, Uses& u, int deckFw = 0);
+
+// 이 덱의 파트와 이름 — 리더가 파트로 담는 것(맨 *PART)에, 요소는 있는데 거기 없는 파트를 더한다(옵션 꼴 _CONTACT · _INERTIA … · 층 파트 · 인클루드에 적은 카드.
+// 카드를 찾지 못하면 이름만 빈다). 이름이나 전체로 파트를 고르는 op 이 쓴다
+std::map<int, std::string> titled(const Mesh& mesh, const std::vector<std::string>& lines, const std::vector<include_closure::File>& includes);
 
 // 셸 섹션(SECID) — t 는 네 모서리(T1 ~ T4)의 평균(0 은 T1), tapered 는 모서리가 다른가, nloc 은 기준면, marea 는 넓이당 비구조 질량(수로 읽지 못하면 NaN)
 struct ShellSection { double t = 0, nloc = 0, marea = 0; bool tapered = false; };

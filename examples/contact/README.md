@@ -262,7 +262,8 @@ contacts:
 PID 2↔3은 기존 TIED가 있으므로 건너뛰고, PID 1↔2만 일반 접촉 생성.
 
 - `skip_existing: tied` → TIED 접촉이 있는 쌍만 skip
-- `skip_existing: all` → 어떤 접촉이든 있으면 skip
+- `skip_existing: all`(`true` 도 같다) → 어떤 접촉이든 있으면 skip — 단일 면 접촉과 앞 액션이 만든 접촉도 본다
+- 그 밖의 값은 종료 코드 1 이다(`false` 는 건너뛰지 않는다)
 
 ---
 

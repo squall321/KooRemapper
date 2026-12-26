@@ -11,9 +11,11 @@ REM    simple_bent_display.k     3D HEX8 bent reference
 REM    detail_flat_display.k     3D HEX8 flat detail with *MAT_*
 REM
 REM  Outputs:
-REM    detail_bent_display.k         mapped bent geometry, MAT/PART/SECTION
-REM                                  preserved from detail_flat (commit bf53a7f)
+REM    detail_bent_map.k             mapped bent geometry (intermediate, from `map`)
+REM    detail_bent_display.k         the same mesh, MAT/PART/SECTION preserved
+REM                                  from detail_flat (commit bf53a7f)
 REM                                  + *INCLUDE detail_bent_display.dynain
+REM                                  (written by `prestress` next to the dynain)
 REM    detail_bent_display.dynain    *INITIAL_STRESS_SOLID, Green-Lagrange
 REM                                  → Hooke from detail_flat's *MAT_ELASTIC
 REM
@@ -33,7 +35,7 @@ cd /d "%~dp0"
 
 if /I "%1"=="clean" (
     echo Cleaning generated files...
-    del /q detail_bent_display.k detail_bent_display.dynain 2>nul
+    del /q detail_bent_map.k detail_bent_display.k detail_bent_display.dynain 2>nul
     echo Done.
     exit /b 0
 )
@@ -49,7 +51,7 @@ if not exist "detail_flat_display.k" (
 
 echo.
 echo === Step 1/2 ===  map  (3D bent ref + 3D flat detail ^-^> 3D bent detail)
-"%EXE%" map simple_bent_display.k detail_flat_display.k detail_bent_display.k
+"%EXE%" map simple_bent_display.k detail_flat_display.k detail_bent_map.k
 if errorlevel 1 (
     echo [FAIL] map failed.
     exit /b 1
@@ -57,7 +59,7 @@ if errorlevel 1 (
 
 echo.
 echo === Step 2/2 ===  prestress  (flat + bent ^-^> *INITIAL_STRESS_SOLID dynain)
-"%EXE%" prestress detail_flat_display.k detail_bent_display.k detail_bent_display.dynain
+"%EXE%" prestress detail_flat_display.k detail_bent_map.k detail_bent_display.dynain
 if errorlevel 1 (
     echo [FAIL] prestress failed.
     exit /b 1

@@ -11,6 +11,7 @@ namespace KooRemapper {
 
 bool ShellUnfolder::unfold(const ShellMesh& bentShell) {
     flatPositions_.clear();
+    unfoldedCount_ = 0;
     maxDistortion_ = 0.0;
     avgDistortion_ = 0.0;
 
@@ -72,6 +73,7 @@ bool ShellUnfolder::unfold(const ShellMesh& bentShell) {
             queue.push(neighborId);
         }
     }
+    unfoldedCount_ = processed.size();
 
     // Compute distortion metrics
     double totalDistortion = 0.0;

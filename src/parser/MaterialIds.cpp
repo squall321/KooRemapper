@@ -234,6 +234,28 @@ std::vector<bool> definitionMask(const std::vector<std::string>& lines, const st
     return maskFor(scan(lines), lines.size(), mids, nullptr);
 }
 
+std::string sweptBy(const std::vector<std::string>& lines, const std::set<int>& mids, const std::set<int>& used,
+                    const std::vector<const std::vector<std::string>*>& elsewhere) {
+    const Scan s = scan(lines);
+    const auto cut = maskFor(s, lines.size(), mids, nullptr);
+    std::set<int> safe = mids;   // 지우려는 번호 · 지운 뒤에도 정의가 남는 번호
+    for (const auto& b : s.blocks)
+        for (const auto& st : b.sets) if (!cut[st.card1]) safe.insert(st.mid);
+    for (const auto& b : s.blocks)
+        for (const auto& st : b.sets) {
+            if (st.exact || !cut[st.card1]) continue;
+            for (size_t l = st.card1 + 1; l < b.end; ++l) {
+                int v = 0;
+                if (commentLine(lines[l]) || !deckscan::digitsField(lines[l], b.width, v) || !used.count(v) || safe.count(v)) continue;
+                if (std::any_of(elsewhere.begin(), elsewhere.end(), [v](const auto* L) { return defined(*L).count(v) > 0; })) { safe.insert(v); continue; }
+                return "MID " + std::to_string(st.mid) + " 의 재질(" + deckscan::kwBare(deckscan::keywordToken(lines[b.keyword])) +
+                       ")은 묶음 한 벌의 카드 수를 몰라 블록 끝까지 지워야 하는데, 같은 키워드 아래에 다른 파트가 쓰는 재질(MID " + std::to_string(v) +
+                       ")이 쌓여 있어 그것까지 사라진다. 그 재질을 제 키워드로 떼어 다시 돌리십시오 — 출력 파일을 쓰지 않았습니다";
+            }
+        }
+    return "";
+}
+
 Removed removeDefinition(std::vector<std::string>& lines, int mid) {
     Removed r;
     const auto cut = maskFor(scan(lines), lines.size(), {mid}, &r.sets);

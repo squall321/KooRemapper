@@ -767,6 +767,7 @@ inline bool yamlLogicalLines(const std::vector<std::string>& lines, std::vector<
             // 그 줄에서 괄호가 닫히는지 본다(따옴표 · 주석 밖)
             std::string joined;
             if (!joinFlow(lines, i, s.valueAt, joined, endLine, err)) return false;
+            bareFlowKeys(joined, 0);   // JSON 꼴의 붙은 쌍점(「{"E":210000}」)도 — 아래에서 줄 꼴로 펴는 구역은 이 키를 못 알아보고 버렸다(rc 0 · 2026-12-26)
             logical = prefix + joined;
             // ★`material: {E: …, nu: …}` 같은 구역은 줄 꼴로 편다(2026-12-26 — `yamlIsBlockSection` 의 이름들) — 흐름 꼴로 적은 값을 말없이 버리고 덱의 재질로 셈했다
             const std::string body = yamlTrimEdges(yamlStripComment(joined));

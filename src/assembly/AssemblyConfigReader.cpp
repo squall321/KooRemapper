@@ -1,4 +1,5 @@
 #include "assembly/AssemblyConfigReader.h"
+#include "util/ContactKeywords.h"  // skip_existing 의 낱말
 #include "util/YamlComment.h"
 #include "util/YamlUnknownKey.h"   // 모르는 키 경고 한 줄(D12)
 #include "validation/MaterialCardValidator.h"
@@ -943,7 +944,7 @@ void AssemblyConfigReader::readInto(const std::string& yamlContent, AssemblyConf
                     else if (key == "tolerance") num(cact.tolerance);
                     else if (key == "normal_angle") num(cact.normalAngle);
                     else if (key == "auto_create") cact.autoCreate = yamlBool(key, val, cact.autoCreate);
-                    else if (key == "skip_existing") cact.skipExisting = val;
+                    else if (key == "skip_existing") { if (const std::string why = ctSkipExisting(val, cact.skipExisting); !why.empty()) throw std::runtime_error(why); }
                     else if (key == "subtract_existing") cact.subtractExisting = yamlBool(key, val, cact.subtractExisting);
                     // 흐름 목록 칸은 따옴표 밖 쉼표에서만 가르고 칸마다 따옴표를 푼다(공통 규칙 · util/YamlComment.h — 예전엔
                     //   쉼표마다 갈랐고 칸의 따옴표도 남아 '["CUBE"]' 가 '"CUBE"' 로 아무 파트와도 맞지 않았다 · 2026-12-03)

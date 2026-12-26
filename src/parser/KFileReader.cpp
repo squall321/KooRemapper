@@ -1,3 +1,4 @@
+#include "parser/CardCut.h"    // cardcut::cut — 파트 카드를 칸으로 가른다
 #include "parser/DeckScan.h"   // isKeywordLine — 리더와 같은 1열 키워드 규칙(들여 쓴 `*` 줄은 데이터 · 3차 7판)
 #include "parser/KFileReader.h"
 #include "assembly/MergeMaterial.h"   // elasticCard — 재질 Card 1 의 밀도 · E · PR 칸
@@ -1612,6 +1613,7 @@ bool KFileReader::parsePartSection(std::istream& file) {
         // Parse part data (second non-comment line)
         try {
             auto tokens = tokenize(line);
+            if (tokens.size() >= 3) tokens = cardcut::partCells(line, cardFieldWidth());   // 칸으로 읽는다(낱말로만 읽으면 맞붙은 두 칸이 한 번호가 된다)
             if (tokens.size() >= 3) {
                 pid = parseInt(tokens[0]);
                 secid = parseInt(tokens[1]);
