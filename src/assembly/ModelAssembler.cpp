@@ -27506,8 +27506,7 @@ bool ModelAssembler::applyMerge(const MergeOperation& op) {
 // ─────────────────────────────────────────────────────────────
 
 bool ModelAssembler::applyStrip(const StripOperation& op) {
-    // strip 은 남길 키워드만 남긴다 — 인클루드 안의 카드는 주 덱의 *INCLUDE 줄과 함께 사라진다(2026-10-17 실측: 산출에
-    //   메시가 없다). 인클루드가 있으면 펼치지 않는 한 멈춘다.
+    // strip 은 주 덱의 카드만 지운다 — 지울 키워드가 인클루드 안에도 있으면 그 카드는 *INCLUDE 줄을 따라 그대로 남으므로 펼치지 않는 한 멈춘다.
     if (!flattenIncludes_) {
         for (const auto& f : incl_.files)
             for (const auto& l : f.lines) {
@@ -27518,8 +27517,8 @@ bool ModelAssembler::applyStrip(const StripOperation& op) {
                     for (auto& c : up) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
                     if (!up.empty() && up[0] != '*') up = "*" + up;
                     if (kw.rfind(up, 0) != 0) continue;
-                    errorMessage_ = "strip: 남길 키워드 " + up + " 가 인클루드 「" + f.path + "」 안에도 있다 — 주 덱에서만 고르면 "
-                                    "그 카드가 조용히 빠진다. `flatten_includes: true` 를 주면 닫힘을 펼쳐 한 덱에서 고른다";
+                    errorMessage_ = "strip: 지울 키워드 " + up + " 가 인클루드 「" + f.path + "」 안에도 있다 — 주 덱에서만 지우면 "
+                                    "그 카드가 그대로 남는다. `flatten_includes: true` 를 주면 닫힘을 펼쳐 한 덱에서 지운다";
                     return false;
                 }
             }

@@ -204,7 +204,7 @@ int runStrip(const std::string& yamlFile, ConsoleOutput& console)
         }
     }
     if (!flat.active() && KooRemapper::include_scan::scanFile(modelPath).count > 0) {
-        // 남길 키워드가 인클루드 안에도 있을 때만 멈춘다 — 그 밖의 인클루드 카드는 strip 이 어차피 버리는 것이다
+        // 지울 키워드가 인클루드 안에도 있을 때만 멈춘다 — 그 밖의 인클루드 카드는 *INCLUDE 줄과 함께 그대로 남는 것이 맞다
         std::vector<std::string> mainLines;
         {
             std::ifstream mf(modelPath);
@@ -217,8 +217,8 @@ int runStrip(const std::string& yamlFile, ConsoleOutput& console)
                 const std::string up = st_toUpper(l.substr(0, l.find_first_of(" \t")));
                 for (const auto& want : stripSet) {
                     if (up.rfind(want, 0) != 0) continue;
-                    console.error("남길 키워드 " + want + " 가 인클루드 「" + fl.path + "」 안에도 있다 — 주 덱만 거르면 그 카드가 "
-                                  "조용히 빠진다. `flatten_includes: true` 를 주면 닫힘을 펼쳐 한 덱에서 거른다");
+                    console.error("지울 키워드 " + want + " 가 인클루드 「" + fl.path + "」 안에도 있다 — 주 덱만 거르면 그 카드가 "
+                                  "그대로 남는다. `flatten_includes: true` 를 주면 닫힘을 펼쳐 한 덱에서 지운다");
                     return 1;
                 }
             }

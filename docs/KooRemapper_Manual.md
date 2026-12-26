@@ -1062,8 +1062,8 @@ flatten_includes: true
   rc 1(까닭은 맞지만 길을 말하지 않았다), 10여 개가 rc 0 인데 **아무것도 안 바꾼 덱**을 냈다(convert·refine·elform·update·load·
   boundary·rbe·matdb · tetremesh 는 메시도 `*INCLUDE` 도 없는 **빈 덱** · explicit 은 인클루드의 `*CONTROL_IMPLICIT_*` 를 남겼다).
   지금은 27개 op 이 쪼갠 덱에서 멈추고 안내하며, 옵션을 주면 안 쪼갠 덱과 **같은 산출**을 낸다(회귀 `test_flatten_includes.py`).
-- **멈추는 자리.** 대상 파트의 요소 · 대상 재질(matswap·matdb) · CNRB(cnrb2spring·cnrb2solid) · 지울 카드(explicit) · 남길 키워드
-  (strip)가 인클루드 안에만 있을 때. 파트를 적지 않은(「모든 파트」) op 은 주 덱에 요소가 하나도 없으면 멈추고, 주 덱에 파트가 있으면
+- **멈추는 자리.** 대상 파트의 요소 · 대상 재질(matswap·matdb) · CNRB(cnrb2spring·cnrb2solid) · 지울 카드(explicit)가 인클루드 안에만
+  있을 때, 지울 키워드(strip)가 인클루드 안에도 있을 때(주 덱만 거르면 그 카드가 `*INCLUDE` 줄을 따라 그대로 남는다). 파트를 적지 않은(「모든 파트」) op 은 주 덱에 요소가 하나도 없으면 멈추고, 주 덱에 파트가 있으면
   아래 두 갈래다.
 - **파트를 적지 않았는데 인클루드에만 있는 파트가 있을 때(2026-12-23 · 사용자 결정 「멈추고 말한다」)** — 요소 · 절점을 파트째 고치는 op(아래 「한
   파트가 나뉘었을 때」 의 목록 · 차수를 바꾸는 elform)은 **종료 코드 1** 이고 파일을 쓰지 않는다 — `refine: 파트를 적지 않아 덱 전체에 거는데, 요소가

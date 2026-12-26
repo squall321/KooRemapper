@@ -230,12 +230,16 @@ def main():
         open(os.path.join(d, "strip.yaml"), "w").write(
             "model: box.k\noutput: box_cards_only.k\nkeywords:\n  - \"*SECTION_SOLID\"\n")
         rc, out = run(binary, d, "KooRemapper strip strip.yaml")
-        check("E-3 strip — 남길 키워드가 인클루드에 없으면 예전처럼 거른다(rc 0)", rc == 0, out[-300:])
+        check("E-3 strip — 지울 키워드가 인클루드에 없으면 예전처럼 거른다(rc 0)", rc == 0, out[-300:])
         open(os.path.join(d, "strip2.yaml"), "w").write(
             "model: box.k\noutput: box_cards_only2.k\nkeywords:\n  - \"*ELEMENT_SOLID\"\n")
         rc, out = run(binary, d, "KooRemapper strip strip2.yaml")
-        check("E-4 strip — 남길 키워드가 인클루드에도 있으면 멈추고 안내한다",
-              rc == 1 and "flatten_includes" in out and "other.k" in out, out[-300:])
+        check("E-4 strip — 지울 키워드가 인클루드에도 있으면 멈추고 안내한다(글이 「그대로 남는다」 — 2026-12-26 전엔 거꾸로 「조용히 빠진다」)",
+              rc == 1 and "flatten_includes" in out and "other.k" in out and "지울 키워드 *ELEMENT_SOLID" in out and "그대로 남는다" in out, out[-300:])
+        with open(os.path.join(d, "strip3.yaml"), "w") as f:
+            f.write("base_model: box.k\noutput: box_cards_only3\noperations:\n  - type: strip\n    keywords:\n      - \"*ELEMENT_SOLID\"\n")
+        rc, out = run(binary, d, "KooRemapper assemble strip3.yaml")
+        check("E-5 assemble 의 strip 도 같은 글", rc == 1 and "flatten_includes" in out and "지울 키워드 *ELEMENT_SOLID" in out and "그대로 남는다" in out, out[-300:])
     finally:
         shutil.rmtree(d, ignore_errors=True)
 
