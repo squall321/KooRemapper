@@ -121,6 +121,14 @@ inline std::vector<std::pair<int, int>> secondOrderSolidPids(const Mesh& mesh) {
         const bool incomplete = mesh.getPartIncompleteSolids().count(pe.first) > 0;
         if (!cornersKnownElform(ef) || incomplete) out.push_back(pe);
     }
+    // 섹션이 덱에 없는 파트(나눈 덱의 조각) — ELFORM 을 몰라 요소의 절점 수로 본다: 15 · 21 · 40 절점은 코너 차례가 없는 정식뿐이다(ELFORM 은 0 으로 싣는다)
+    std::map<int, bool> bare;
+    for (const auto& [eid, all] : mesh.solidAllNodes) {
+        const Element* e = mesh.getElement(eid);
+        if (!e || mesh.getPartSolidElform().count(e->partId)) continue;
+        if (all.size() == 15 || all.size() == 21 || all.size() == 40 || mesh.getPartIncompleteSolids().count(e->partId)) bare[e->partId] = true;
+    }
+    for (const auto& b : bare) out.emplace_back(b.first, 0);
     return out;
 }
 
@@ -152,8 +160,8 @@ inline std::string secondOrderSolidWhy(const std::vector<std::pair<int, int>>& b
     std::string pids;
     for (size_t i = 0; i < bad.size() && i < 8; ++i) {
         if (i) pids += ", ";
-        pids += "PID " + std::to_string(bad[i].first) + "(ELFORM " + std::to_string(bad[i].second) + " — " +
-                secondOrderSolidReason(mesh, bad[i].first, bad[i].second) + ")";
+        pids += "PID " + std::to_string(bad[i].first) + "(" + (bad[i].second ? "ELFORM " + std::to_string(bad[i].second) : "*SECTION_SOLID 가 덱에 없음") +
+                " — " + secondOrderSolidReason(mesh, bad[i].first, bad[i].second) + ")";
     }
     if (bad.size() > 8) pids += ", ... 총 " + std::to_string(bad.size()) + "개";
     return "기하를 믿을 수 없는 **2차 솔리드** 파트가 있다 — " + pids;

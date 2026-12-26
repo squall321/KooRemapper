@@ -21,6 +21,7 @@
 
 #include "extract_parts.h"
 
+#include "assembly/ModelAssembler.h"   // solidSectionElforms — *SECTION_SOLID 묶음 읽기의 정본
 #include "cli/ConsoleOutput.h"
 #include "util/MidNodeOrder.h"   // 옛 차례 10 절점 사면체 경고
 #include "parser/CardFields.h"
@@ -98,7 +99,8 @@ struct PartDef {
 
 struct DeckIndex {
     std::map<int, PartDef> parts;              // `*PART`/`*PART_TITLE` 로 정의된 것
-    std::map<int, int> secElform;              // SECID → ELFORM
+    std::map<int, int> secElform;              // SECID → ELFORM(빈 칸은 0)
+    KooRemapper::SolidCardNodeCounter shape;   // 옵션 없는 솔리드 카드의 꼴 — 섹션이 어느 파일에도 없는 파트의 절점 수
     std::vector<std::string> partVariants;     // `*PART_INERTIA` 등
     int fieldWidth = 8;
     // `*SET_PART`(목록 · 열 꼴)의 SID → PID — `*ELEMENT_MASS_PART_SET` 의 세트를 풀 때만 쓴다(2026-11-07 검토 #5)
@@ -172,16 +174,11 @@ void indexDeck(const std::string& path, DeckIndex& idx, std::set<std::string>& v
                 if (!idx.parts.count(pd.pid)) idx.parts[pd.pid] = pd;
             }
         } else if (starts(kw, "*SECTION_SOLID")) {
-            int want = titleLines(kw), di = 0;
-            for (const auto& l : buf) {
-                if (!isDataLine(l)) continue;
-                if (di == want) {
-                    auto f = cardFields(l, cardW);
-                    int sid = fieldInt(f, 0);
-                    if (sid > 0 && !idx.secElform.count(sid)) idx.secElform[sid] = fieldInt(f, 1);
-                }
-                ++di;
-            }
+            // 한 키워드 아래 쌓인 묶음까지(정본 `solidSectionElforms` · 2026-12-26). 예전엔 첫 묶음만 읽어, 둘째 묶음을 쓰는 20 절점 파트를 고르면 둘째
+            // 절점 줄과 그 절점이 빠진 덱이 나갔다(rc 0). 빈 줄은 `_TITLE` 의 빈 제목일 때만 한 줄이다
+            std::vector<std::string> block{cardW >= 20 ? "*KEYWORD LONG=Y" : "*KEYWORD", kw};
+            for (const auto& l : buf) if (isDataLine(l) || titleLines(kw) > 0) block.push_back(l);
+            for (const auto& [sid, ef] : KooRemapper::solidSectionElforms(block)) idx.secElform.emplace(sid, ef);
         } else if (starts(kw, "*SET_PART")) {
             // 목록 꼴 · 열 꼴만 멤버를 읽는다(열 꼴은 줄마다 칸 0 이 PID — 속성 A1-A4 는 멤버가 아니다)
             const auto kind = KooRemapper::deckscan::classifySetNode(kw);
@@ -226,6 +223,7 @@ void indexDeck(const std::string& path, DeckIndex& idx, std::set<std::string>& v
                 kwCardSeen = true;
             }
             cardW = KooRemapper::keywordFieldWidth(line, idx.fieldWidth) >= 20 ? 20 : 10;
+            idx.shape.keyword(line, idx.fieldWidth);
             if (starts(kw, "*PART") && kw != "*PART" && kw != "*PART_TITLE" &&
                 std::find(idx.partVariants.begin(), idx.partVariants.end(), kw) ==
                     idx.partVariants.end())
@@ -239,6 +237,7 @@ void indexDeck(const std::string& path, DeckIndex& idx, std::set<std::string>& v
             }
             continue;
         }
+        if (idx.shape.active() && isDataLine(line)) idx.shape.data(line);
         if (kw != "*PART" && kw != "*PART_TITLE" && !starts(kw, "*SECTION_SOLID") && !starts(kw, "*SET_PART")) continue;
         if (g != std::string::npos && line[g] == '$') continue;
         buf.push_back(line);
@@ -253,6 +252,10 @@ std::map<int, int> pidNodeCounts(const DeckIndex& idx) {
         if (it == idx.secElform.end()) continue;
         int n = KooRemapper::solidNodesFromElform(it->second);
         if (n > 0) out[kv.first] = n;
+    }
+    for (const auto& [pid, n] : idx.shape.counts()) {
+        const auto p = idx.parts.find(pid);
+        if (p == idx.parts.end() || !idx.secElform.count(p->second.secid)) out[pid] = n;
     }
     return out;
 }

@@ -33,6 +33,7 @@
 #include "parser/ShellReader.h"
 #include "parser/DynainWriter.h"
 #include "mapper/ShellMapper.h"
+#include "util/FigureSvg.h"          // secondOrderSolidPids — 코너 차례를 모르는 2차 솔리드(replace)
 #include "analysis/ElementAnalyzer.h"
 #include "analysis/StrainTensor.h"
 #include "analysis/StressTensor.h"
@@ -2160,6 +2161,12 @@ bool ModelAssembler::applyReplaceImpl(const ReplaceOperation& op, double E, doub
         errorMessage_ = "replace: 상세 메시(" + op.detailFlat + ") — " + why + ". 출력 파일을 쓰지 않았습니다";
         return false;
     }
+    // 코너 차례를 모르는 2차 솔리드(15 · 21 · 40 절점 …)는 코너만 떼어 넣을 수 없다 — 예전엔 앞 여덟 칸을 코너로 넣어 비틀린 요소를 냈다(rc 0 · 2026-12-26)
+    if (const auto bad = figure::secondOrderSolidPids(flatMesh); !bad.empty()) {
+        errorMessage_ = "replace: 상세 메시(" + op.detailFlat + ") — " + figure::secondOrderSolidWhy(bad, flatMesh) +
+                        ". 상세 메시는 코너 절점만으로 넣으니 1차 요소로 만든 파일을 주십시오. 출력 파일을 쓰지 않았습니다";
+        return false;
+    }
 
     // 3.5 Pre-map mirror of detail flat (about its bbox center). Matches the
     //     standalone `map` command's --flip-input-{x,y,z} semantics: use to
@@ -3182,21 +3189,32 @@ bool ecIsCardLine(const std::string& l) {
     return l[g] != '$' && !deckscan::isKeywordLine(l);   // 1열 규칙(3차 7판)
 }
 
-// PID → 그 파트 요소의 절점 수(고차 정식일 때만 > 0). *PART 카드 2 의 SECID 를 풀어
-// *SECTION_SOLID 의 ELFORM 을 본다(228671-228677).
-std::map<int, int> ecBuildPidNodes(const std::vector<std::string>& rawLines) {
-    std::map<int, int> secElform;      // SECID → ELFORM
-    std::map<int, int> partSec;        // PID → SECID
-    // ★섹션은 쌓인 묶음까지 · 블록 칸 폭으로(공용 가르기 `cur_sectionBlocks` — 3차 3판 L-12). 예전엔 첫 묶음 · 10 칸만 읽어 쌓인 2차
-    //   섹션과 LONG=Y 덱의 2차 파트를 못 알아봐 두 줄 꼴 요소의 절점 줄을 새 요소로 셌다(info 「정의되지 않은 파트」 100 건)
-    for (const auto& blk : cur_sectionBlocks(rawLines)) {
+}  // namespace
+
+// ★섹션은 쌓인 묶음까지 · 블록 칸 폭으로(공용 가르기 `cur_sectionBlocks` — 3차 3판 L-12). 예전엔 첫 묶음 · 10 칸만 읽어 쌓인 2차
+//   섹션과 LONG=Y 덱의 2차 파트를 못 알아봐 두 줄 꼴 요소의 절점 줄을 새 요소로 셌다(info 「정의되지 않은 파트」 100 건)
+std::map<int, int> solidSectionElforms(const std::vector<std::string>& lines) {
+    std::map<int, int> out;
+    for (const auto& blk : cur_sectionBlocks(lines)) {
         if (blk.kw.rfind("*SECTION_SOLID", 0) != 0) continue;
         for (const auto& st : blk.sets) {
-            const int ef = rsIntField(rsCardFields(rawLines[blk.rows[st.a + blk.t]], static_cast<size_t>(blk.w)), 1);
-            if (st.id > 0 && ef > 0) secElform[st.id] = ef;
+            const std::string& card = lines[blk.rows[st.a + blk.t]];
+            const int ef = rsIntField(rsCardFields(card, static_cast<size_t>(blk.w)), 1);
+            if (st.id > 0 && (ef > 0 || card.find('&') == std::string::npos)) out[st.id] = std::max(ef, 0);   // ELFORM 칸이 `&변수` 면 모르는 섹션이다
         }
     }
-    const int deckFw = deckFieldWidth(rawLines);
+    return out;
+}
+
+namespace {
+
+// PID → 그 파트 요소의 절점 수(고차 정식일 때만 > 0). *PART 카드 2 의 SECID 를 풀어
+// *SECTION_SOLID 의 ELFORM 을 본다(228671-228677). 섹션이 이 줄들에 없는 파트(나눈 덱)는 옵션 없는 요소 카드의 꼴로 센다(`SolidCardNodeCounter` — 리더와 같다).
+// 폭 `fw` 는 이 줄들의 기본 폭이다(0 이면 `*KEYWORD` 줄에서)
+std::map<int, int> ecBuildPidNodes(const std::vector<std::string>& rawLines, int fw = 0) {
+    const std::map<int, int> secElform = solidSectionElforms(rawLines);
+    std::map<int, int> partSec;        // PID → SECID
+    const int deckFw = fw > 0 ? fw : deckFieldWidth(rawLines);
     for (const auto& b : rsCollectBlocks(rawLines)) {
         const std::string bareKw = deckscan::kwBare(deckscan::keywordToken(rawLines[b.kwLine]));   // `*PART +` 도 맨 파트다(L-15)
         if (bareKw == "*PART" || bareKw == "*PART_TITLE") {
@@ -3217,6 +3235,15 @@ std::map<int, int> ecBuildPidNodes(const std::vector<std::string>& rawLines) {
         int n = solidNodesFromElform(it->second);
         if (n > 0) out[pid] = n;
     }
+    SolidCardNodeCounter shape;
+    for (const auto& l : rawLines) {
+        if (deckscan::isKeywordLine(l)) shape.keyword(l, deckFw);
+        else if (shape.active() && deckscan::isDataLine(l)) shape.data(l);
+    }
+    for (const auto& [pid, n] : shape.counts()) {
+        const auto ps = partSec.find(pid);
+        if (ps == partSec.end() || !secElform.count(ps->second)) out[pid] = n;
+    }
     return out;
 }
 
@@ -3224,15 +3251,17 @@ std::map<int, int> ecBuildPidNodes(const std::vector<std::string>& rawLines) {
 //   부터), 칸 폭, COMPOSITE 인가)` · 줄 수를 확정 못 한 섹션의 데이터 줄마다 `onOpaque(줄)` ·
 //   그 섹션 키워드마다 `onOpaqueKw(info)`. 색인(`ecBuildIndex`)과 줄마다 칸을 두지 않는 소비자(`batteryTakenSpans` 의 요소 번호 —
 //   3차 4판 L-18: 큰 덱에서 줄마다 18 바이트의 색인을 잠깐 지었다)가 같은 걸음을 쓴다 — 줄 수 판정이 둘이면 갈린다
+// `cardNodes` — 그 줄들을 읽은 리더의 `Mesh::partSolidCardNodes`. 이어진 op 이 섹션을 바꾼 `rawLines_` 를 걸을 때 준다(요소 줄은 읽은 그대로다)
 template <class OnCard, class OnOpaque, class OnOpaqueKw>
-void ecWalk(const std::vector<std::string>& rawLines, bool strict, int deckFw, OnCard onCard, OnOpaque onOpaque, OnOpaqueKw onOpaqueKw) {
+void ecWalk(const std::vector<std::string>& rawLines, bool strict, int deckFw, OnCard onCard, OnOpaque onOpaque, OnOpaqueKw onOpaqueKw,
+            const std::map<int, int>* cardNodes = nullptr) {
     const size_t n = rawLines.size();
     // 칸 폭은 매뉴얼 한 곳(ElementCardLayout)에서만 정한다 — *KEYWORD 의 i10/long(19305-19360)과
     // 키워드 줄 접미사('%','+','-')다. `deckFw` 를 주면 그것이 기본 폭이다 — `*KEYWORD` 줄이 없는 줄 묶음
     // (덱 폭으로 쓴, 넣을 블록)을 그 덱의 폭으로 읽을 때다.
     const int fw = deckFw > 0 ? deckFw : deckFieldWidth(rawLines);
 
-    const std::map<int, int> pidNodes = ecBuildPidNodes(rawLines);
+    const std::map<int, int> pidNodes = cardNodes ? *cardNodes : ecBuildPidNodes(rawLines, fw);
 
     ElementKeywordInfo info;
     bool inElem = false;
@@ -3315,7 +3344,7 @@ void ecWalk(const std::vector<std::string>& rawLines, bool strict, int deckFw, O
     }
 }
 
-ElemCardIndex ecBuildIndex(const std::vector<std::string>& rawLines, bool strict = false, int deckFw = 0) {
+ElemCardIndex ecBuildIndex(const std::vector<std::string>& rawLines, bool strict = false, int deckFw = 0, const std::map<int, int>* cardNodes = nullptr) {
     ElemCardIndex idx;
     size_t n = rawLines.size();
     idx.owner.assign(n, -1);
@@ -3338,7 +3367,8 @@ ElemCardIndex ecBuildIndex(const std::vector<std::string>& rawLines, bool strict
            [&idx](const ElementKeywordInfo& info) {
                idx.opaqueKws.push_back(info.keyword);
                if (idx.opaqueReason.empty()) idx.opaqueReason = info.reason;
-           });
+           },
+           cardNodes);
     return idx;
 }
 
@@ -6364,7 +6394,7 @@ bool ModelAssembler::applyRestack(const RestackOperation& op, double E, double n
         // 리더는 요소마다 8 절점 모서리만 담으므로 새 층을 만들면 중간 절점이 사라지고,
         // 물려받은 *SECTION_SOLID ELFORM 은 그대로 23 이라 '20 절점이라고 적힌 8 절점 덱' 이 나간다.
         {
-            auto hn = ecBuildPidNodes(rawLines_);
+            const auto& hn = baseMesh_.partSolidCardNodes;
             auto hit = hn.find(op.targetPid);
             // 문턱이 **8** 이다 — 사유("요소마다 8 절점만 담는다")가 10절점 사면체에도 그대로
             // 적용된다. 10 으로 두면 TET10 파트가 여기를 지나 뒤에서 '유효한 압출이 아니다' 라는
@@ -6379,7 +6409,7 @@ bool ModelAssembler::applyRestack(const RestackOperation& op, double E, double n
                 return false;
             }
         }
-        const ElemCardIndex ix = ecBuildIndex(rawLines_);
+        const ElemCardIndex ix = ecBuildIndex(rawLines_, false, 0, &baseMesh_.partSolidCardNodes);
         long long inDeck = 0;
         for (size_t c = 0; c < rawLines_.size(); ++c) {
             if (ix.owner[c] != static_cast<int>(c)) continue;
@@ -8341,7 +8371,7 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
     bool tshellElementsInserted = false;   // 새 tshell 층을 이미 썼나(솔리드와 따로 센다)
     bool endInsertsDone = false;           // *END 앞 덧붙임(셸 · 키워드 블록 · dynain · IGA · DR)을 이미 썼나 — 첫 *END 앞에만
 
-    const ElemCardIndex eidx = ecBuildIndex(rawLines_);
+    const ElemCardIndex eidx = ecBuildIndex(rawLines_, false, 0, &baseMesh_.partSolidCardNodes);
     // ★섹션 ELFORM 을 고쳐 쓸 줄(2026-12-04 · 사용자 결정 「열셋 모두 고친다」 F1) — 묶음마다 Card 1 을 정본 카드 묶음 가르기
     //   (cur_sectionBlocks — 섹션 훑기 · 묶음째 지우기와 같은 가르기)로 찾는다: `_TITLE` 이면 묶음마다 오는 제목 줄을 건너고(Vol_I *SECTION
     //   「An additional option TITLE … an addition line is read for each section」) 한 블록에 쌓인 묶음도 저마다. 예전엔 맨 *SECTION_SOLID ·
@@ -9421,7 +9451,7 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
             // 되돌리지 않는다(Vol_I 19342-19360). 관대한 재독은 i10 덱에 8 칸으로 쓴 줄도
             // 읽어 내므로 '층이 통째로 사라진 덱' 을 통과시킨다 — 그 구멍을 여기서 막는다.
             ElemCardIndex sOut = ecBuildIndex(outLines, /*strict=*/true);
-            ElemCardIndex sIn  = ecBuildIndex(rawLines_, /*strict=*/true);
+            ElemCardIndex sIn  = ecBuildIndex(rawLines_, /*strict=*/true, 0, &baseMesh_.partSolidCardNodes);
 
             std::ostringstream table;
             table << "  [요소 수 대조] 파트별 요소 수(입력 → 출력)";

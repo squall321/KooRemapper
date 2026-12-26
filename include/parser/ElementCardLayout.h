@@ -16,6 +16,7 @@
 
 #include <cstddef>
 #include <functional>
+#include <map>
 #include <set>
 #include <string>
 #include <vector>
@@ -409,5 +410,27 @@ ElementCardSpan elementCardSpan(const ElementKeywordInfo& info,
 // 솔리드 카드 줄 수 = Card 1(1줄) + 노드 카드 ceil(nodes/10) + 고정 추가 카드.
 // Card 3 은 "Include as many of this card as needed"(163632-163634)라 10 칸씩 반복한다.
 int solidCardLines(int nodes, int extraCards);
+
+// ★절점 수 옵션이 없는 `*ELEMENT_SOLID` 카드가 적은 절점 수를 **카드 꼴**로 센다(2026-12-26 · 미룬 결함 52 ~ 54).
+//   그 수는 *PART → *SECTION_SOLID 의 ELFORM 이 정하는데, 나눈 덱에서는 섹션이 다른 파일에 있다. 한 파일만 읽는 쪽(인클루드 조각 · 섹션을 뺀 주 덱)은
+//   ELFORM 을 몰라 둘째 절점 줄(N11 …)을 다음 요소의 Card 1 로 읽었다 — 없는 파트의 요소가 생기고(rc 1 의 까닭이 틀렸다) 그 줄이 고아로 남은 덱이
+//   나갔다(rc 0). 카드는 제 꼴로 말한다: Card 1 은 양의 정수가 **둘뿐**인 줄이고 다음 Card 1 까지가 절점 줄이다(ORTHO · DOF 의 덧카드는 뺀다). 마지막 말고는
+//   열 칸이 다 차므로 절점 수 = 10 x (줄 - 1) + 마지막 줄의 찬 칸이고, 15 · 20 · 21 · 27 · 40 · 64 만 센다.
+//   절점 줄이 하나인 카드(열 절점까지)가 있거나 카드마다 수가 다른 파트는 넣지 않는다 — 한 파트의 ELFORM 은 하나라 그런 덱은 단정하지 않는다.
+//   ★쓰는 쪽은 **ELFORM 을 찾지 못한 파트에만** 쓴다. 섹션이 있으면 그것이 정한다(ELFORM 1 에 20 절점 카드를 적은 덱은 틀린 덱이고, 그렇게 말해야 한다)
+class SolidCardNodeCounter {
+public:
+    void keyword(const std::string& line, int deckFw);   // 키워드 줄마다
+    bool active() const { return on_; }                  // 지금 블록의 데이터 줄을 받나
+    void data(const std::string& line);                  // 그 블록의 데이터 줄마다(주석 · 빈 줄은 빼고)
+    std::map<int, int> counts() const;                   // 넣은 데까지 — PID → 절점 수
+private:
+    void close();
+    bool on_ = false;
+    int fw_ = 8, extra_ = 0, pid_ = 0;                   // pid_ — 열린 카드의 파트(0 = 열린 카드가 없다)
+    std::vector<std::string> rows_;                      // 열린 카드의 Card 1 뒤 줄(used_ 개)
+    size_t used_ = 0;
+    std::map<int, int> nodes_;                           // PID → 절점 수(-1 = 단정하지 않는다)
+};
 
 }  // namespace KooRemapper

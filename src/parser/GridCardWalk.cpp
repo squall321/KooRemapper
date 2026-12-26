@@ -48,11 +48,7 @@ struct GridWalk {
             c.f = deckscan::cardFields(l, fw);
             c.fw = fw;
             c.thicknessCard = info.thicknessCard;
-            int pidN = 0;
-            if (info.family == ElemFamily::SOLID)
-                if (auto it = m.partSolidElform.find(deckscan::fieldInt(c.f, 1)); it != m.partSolidElform.end())
-                    pidN = solidNodesFromElform(it->second);
-            remaining = composite ? 1 : elementCardSpan(info, c.f, pidN).lines;
+            remaining = composite ? 1 : elementCardSpan(info, c.f, m.solidCardNodes(deckscan::fieldInt(c.f, 1))).lines;
             card1Seen = true;
             fn(c);
         }

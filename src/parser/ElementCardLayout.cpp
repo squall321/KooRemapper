@@ -384,7 +384,82 @@ bool ecsLegacyOneLine(const std::vector<std::string>& f) {
     return false;
 }
 
+// 「EID PID」 뿐인 줄인가 — 앞의 두 칸이 양의 정수이고 뒤는 비었거나 0 이다. limit 이 있으면 PID 가 그 열 안에서 끝나야 한다(ORTHO 의 A · D 줄을 가른다)
+bool ecsIdsOnly(const std::string& line, int fw, size_t limit, int& pid) {
+    if (cards::commaCard(line)) {
+        const auto f = deckscan::cardFields(line, fw);
+        pid = ecsInt(f, 1);
+        return ecsInt(f, 0) > 0 && pid > 0 &&
+               std::all_of(f.begin() + 2, f.end(), [](const std::string& t) { return t.find_first_not_of('0') == std::string::npos; });
+    }
+    size_t e = 0;
+    for (int k = 0; k < 2; ++k) {
+        const size_t a = line.find_first_not_of(" \t", e);
+        if (a == std::string::npos) return false;
+        e = std::min(line.find_first_of(" \t\r$", a), line.size());
+        const auto r = std::from_chars(line.data() + a, line.data() + e, pid);
+        if (r.ec != std::errc() || r.ptr != line.data() + e || pid <= 0) return false;
+    }
+    const size_t rest = line.find_first_not_of(" \t\r0", e);
+    return (rest == std::string::npos || line[rest] == '$') && (limit == 0 || e <= limit);
+}
+
+// 절점 줄의 찬 칸 수 — 앞에서부터 이어진 양의 정수. 그 뒤에 빈 칸 · 0 말고 다른 것이 있거나 열 칸을 넘으면 -1
+int ecsFilled(const std::string& line, int fw) {
+    const auto f = deckscan::cardFields(line, fw);
+    size_t n = 0;
+    while (n < f.size() && ecsInt(f, n) > 0) ++n;
+    for (size_t q = n; q < f.size(); ++q)
+        if (f[q].find_first_not_of('0') != std::string::npos) return -1;
+    return n <= 10 ? static_cast<int>(n) : -1;
+}
+
 }  // namespace
+
+void SolidCardNodeCounter::keyword(const std::string& line, int deckFw) {
+    close();
+    const ElementKeywordInfo info = parseElementKeyword(line);
+    on_ = info.family == ElemFamily::SOLID && info.supported && info.optionNodes == 0 && !info.conversion;
+    fw_ = keywordFieldWidth(line, deckFw);
+    extra_ = info.extraCards;
+}
+
+void SolidCardNodeCounter::data(const std::string& line) {
+    if (!on_) return;
+    int pid = 0;
+    if (ecsIdsOnly(line, fw_, extra_ > 0 ? static_cast<size_t>(2 * fw_) : 0, pid)) {
+        close();
+        pid_ = pid;
+        return;
+    }
+    if (pid_ == 0 || used_ > 10) return;                 // 한 줄 꼴(EID PID N1 … N8) · 64 절점의 일곱 줄 + 덧카드 셋보다 긴 카드(세지 않는다)
+    if (used_ == rows_.size()) rows_.emplace_back();
+    rows_[used_++] = line;
+}
+
+void SolidCardNodeCounter::close() {
+    const size_t rows = used_ > static_cast<size_t>(extra_) ? used_ - static_cast<size_t>(extra_) : 0;
+    const int pid = pid_;
+    used_ = 0;
+    pid_ = 0;
+    if (pid == 0 || rows == 0) return;
+    int& have = nodes_[pid];
+    if (have < 0) return;
+    if (rows == 1) { have = -1; return; }
+    const int full = 10 * static_cast<int>(rows - 1), last = ecsFilled(rows_[rows - 1], fw_);
+    if (last < 0 || full + last == have) return;
+    for (size_t k = 0; k + 1 < rows; ++k) if (ecsFilled(rows_[k], fw_) != 10) return;   // 칸이 모자란 카드는 아무 말도 하지 않는다
+    for (int ef = 23; ef <= 29; ++ef)
+        if (solidNodesFromElform(ef) == full + last) { have = have == 0 ? full + last : -1; return; }
+}
+
+std::map<int, int> SolidCardNodeCounter::counts() const {
+    SolidCardNodeCounter done = *this;
+    done.close();
+    std::map<int, int> out;
+    for (const auto& [pid, n] : done.nodes_) if (n > 0) out[pid] = n;
+    return out;
+}
 
 ElementCardSpan elementCardSpan(const ElementKeywordInfo& info,
                                 const std::vector<std::string>& f,

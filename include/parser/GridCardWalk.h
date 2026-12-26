@@ -27,7 +27,7 @@ struct GridCard {
 };
 
 // 리더가 담는 격자 요소 카드를 카드마다 한 번 — Card 1 줄과 그 칸. 카드 경계는 정본(`elementCardSpan`)이 정하고, 2차 솔리드의 절점
-// 수는 리더가 담은 PID → ELFORM(`Mesh::partSolidElform`)에서 온다. 주석은 건너뛰고 빈 줄은 카드 안에서만 카드다.
+// 수는 리더가 카드를 가른 수(`Mesh::partSolidCardNodes`)에서 온다. 주석은 건너뛰고 빈 줄은 카드 안에서만 카드다.
 void forEachGridCard(const std::vector<std::string>& L, const Mesh& m, const std::function<void(const GridCard&)>& fn);
 
 // 같은 걸음을 덱 글(한 문자열) 위에서 — 줄 묶음을 만들지 않는다(GridCard::line 은 글의 줄 번호). battery 가 지은 덱을 다시 걸을 때

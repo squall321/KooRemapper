@@ -651,8 +651,7 @@ bool Builder::readMesh(std::string& why) {
     if (gaps) {                                               // 비운 칸이 있는 요소 카드 — 카드 걸음이 자리를 알아야 해서 먼저 한 번 읽고, 채운 줄로 다시 읽는다
         const size_t before = feed.size();
         forEachGridCard(L(), all, [&](const GridCard& c) {
-            const auto elform = all.partSolidElform.find(deckscan::fieldInt(c.f, 1));
-            const auto span = elementCardSpan(parseElementKeyword(*c.keyword), c.f, elform == all.partSolidElform.end() ? 0 : solidNodesFromElform(elform->second));
+            const auto span = elementCardSpan(parseElementKeyword(*c.keyword), c.f, all.solidCardNodes(deckscan::fieldInt(c.f, 1)));
             for (size_t k = 0, i = c.line; k < static_cast<size_t>(span.nodeFirst + span.nodeLines) && i < L().size() && !deckscan::isKeywordLine(L()[i]); ++i) {
                 if (cardcut::isCommentLine(L()[i])) continue;
                 if (std::string s = filledCard(L()[i], c.fw, k ? 0 : c.family == ElemFamily::SHELL ? 6 : 2); !s.empty()) feed[i] = std::move(s);
@@ -818,8 +817,7 @@ bool Builder::readMesh(std::string& why) {
         m.elems.push_back(e);
         CardAt at;
         if (c) {
-            const auto elform = mesh.partSolidElform.find(deckscan::fieldInt(c->f, 1));
-            const auto span = elementCardSpan(parseElementKeyword(L()[b.begin]), c->f, elform == mesh.partSolidElform.end() ? 0 : solidNodesFromElform(elform->second));
+            const auto span = elementCardSpan(parseElementKeyword(L()[b.begin]), c->f, mesh.solidCardNodes(deckscan::fieldInt(c->f, 1)));
             at.line = static_cast<int>(c->line);
             at.lines = static_cast<uint8_t>(span.lines);
             at.nodeFirst = static_cast<uint8_t>(span.nodeFirst);
@@ -852,8 +850,7 @@ bool Builder::readMesh(std::string& why) {
     };
     std::map<std::pair<ElemFamily, int>, int> passed;         // 카드 걸음이 앞 줄의 둘째 줄로 보고 지나간 요소 → 그 블록
     auto rowsOf = [&](const GridCard& c) {                    // 그 카드의 자료 줄 수 — PID 가 빈 카드는 두 줄 꼴로 보이지만, 둘째 줄이 리더가 따로 읽은 요소면 그 앞까지다
-        const auto elform = all.partSolidElform.find(deckscan::fieldInt(c.f, 1));
-        const int span = elementCardSpan(parseElementKeyword(*c.keyword), c.f, elform == all.partSolidElform.end() ? 0 : solidNodesFromElform(elform->second)).lines;
+        const int span = elementCardSpan(parseElementKeyword(*c.keyword), c.f, all.solidCardNodes(deckscan::fieldInt(c.f, 1))).lines;
         int rows = 1;
         for (size_t i = c.line + 1; rows < span && i < m.deck.blocks[static_cast<size_t>(blockOfLine[c.line])].end; ++i) {
             if (cardcut::isCommentLine(L()[i])) continue;

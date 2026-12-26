@@ -331,11 +331,13 @@ void KFileReader::addSecondOrderSolid(int eid, int pid, const std::vector<int>& 
     if (!complete) mesh_.partIncompleteSolids[pid]++;
 }
 
-// *PART 와 *SECTION_SOLID 만 훑어 '이 파트 요소는 절점이 몇 개인가' 를 채운다.
-// 요소·노드 줄은 건너뛰기만 하므로 파일을 한 번 더 읽는 비용뿐이다.
+// *PART 와 *SECTION_SOLID 를 훑어 '이 파트 요소는 절점이 몇 개인가' 를 채운다. 섹션이 이 파일에 없는 파트는 옵션 없는 `*ELEMENT_SOLID` 카드의 꼴로
+// 센다(`SolidCardNodeCounter`). 파일을 한 번 더 읽는다.
 void KFileReader::prescanPartSections(std::istream& file) {
     std::map<int, int> secElform;   // SECID → ELFORM
     std::map<int, int> partSec;     // PID → SECID
+    std::set<int> sections;         // 이 파일에 있는 SECID — ELFORM 이 빈 칸(기본 정식)이어도
+    SolidCardNodeCounter cardNodes; // 섹션이 이 파일에 없는 파트의 카드가 적은 절점 수
 
     // ★칸 폭은 덱 선언(첫 `*KEYWORD` 카드)과 키워드 접미사를 따른다(2026-11-22 · 3차 3판 L-12) — 예전엔 늘 10 칸이라 LONG=Y 덱에서 2차 솔리드
     //   파트를 못 알아봐 두 줄 꼴 요소를 한 줄 꼴로 읽었다(HEX20 100 요소가 200 · 정의 안 된 카드 100 · 음의 야코비안 — rc 0)
@@ -410,6 +412,7 @@ void KFileReader::prescanPartSections(std::istream& file) {
                 if (w > 0) deckFw = w;
             }
             fw = keywordFieldWidth(line, deckFw) >= 20 ? 20 : 10;
+            cardNodes.keyword(line, deckFw);
             std::string up = line.substr(g);
             for (auto& c : up) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
             if (up.rfind("*PART", 0) == 0 && up.rfind("*PART_ADAPTIVE", 0) != 0) mode = 1;
@@ -428,6 +431,9 @@ void KFileReader::prescanPartSections(std::istream& file) {
             int sid = field(line, 0), ef = field(line, 1);
             if (ef == 0) ef = negativeField(line, 1);
             if (sid > 0 && ef != 0 && !secElform.count(sid)) secElform[sid] = ef;
+            if (sid > 0 && line.find('&') == std::string::npos) sections.insert(sid);   // ELFORM 칸이 `&변수` 면 모르는 섹션이다
+        } else {
+            cardNodes.data(line);
         }
     }
 
@@ -439,6 +445,11 @@ void KFileReader::prescanPartSections(std::istream& file) {
         int n = solidNodesFromElform(it->second);
         if (n > 0) pidHighOrderNodes_[ps.first] = n;
     }
+    for (const auto& [pid, n] : cardNodes.counts()) {   // 섹션이 이 파일에 없다(나눈 덱) — 카드 꼴이 말한다
+        const auto ps = partSec.find(pid);
+        if (ps == partSec.end() || !sections.count(ps->second)) pidHighOrderNodes_[pid] = n;
+    }
+    mesh_.partSolidCardNodes = pidHighOrderNodes_;
 }
 
 bool KFileReader::parseFile(std::istream& file) {

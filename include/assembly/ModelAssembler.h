@@ -1083,8 +1083,12 @@ void forEachElementCard(const std::vector<std::string>& lines, const std::functi
                         const std::function<void(size_t, const std::string&)>& onOpaque = {});
 
 // PID → 그 파트 솔리드의 절점 수(섹션 ELFORM 이 20 · 27 … 절점일 때만) — 옵션 없는 `*ELEMENT_SOLID` 의 2차 카드가 몇 줄인지는 이것이 정한다(위 걸음과
-// 같은 표 · 스스로 카드를 가르는 단독 merge 가 `elementCardSpan` 에 준다)
+// 같은 표 · 스스로 카드를 가르는 단독 merge 가 `elementCardSpan` 에 준다). 섹션이 그 줄들에 없으면 카드 꼴이 정한다(`SolidCardNodeCounter`)
 std::map<int, int> partSolidNodeCounts(const std::vector<std::string>& lines);
+
+// SECID → *SECTION_SOLID 의 ELFORM(빈 칸 · 음수는 0) — 한 키워드 아래 쌓인 묶음 · `_TITLE` 의 제목 줄 · 블록의 칸 폭까지. 덱을 흘려 읽는 쪽(cleanup-nodes ·
+// extract-parts)은 섹션 블록만 모아 부른다
+std::map<int, int> solidSectionElforms(const std::vector<std::string>& lines);
 
 // ★절점 · 요소 번호를 두 번 정의했나(2026-11-08 · 사용자 결정) — 부르는 쪽이 합친 줄(주 덱 + 인클루드 닫힘)을 **같은 종류끼리** 본다.
 //   리더(`KFileReader` → `Mesh::addNode` · `addElement` 의 `map[id] =`)는 같은 번호를 뒤 정의로 덮어 앞 정의를 **말없이** 잃는다 —

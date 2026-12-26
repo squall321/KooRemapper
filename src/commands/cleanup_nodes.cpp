@@ -20,7 +20,7 @@
 // 치명적이다. `safe` 는 못 읽은 인클루드가 하나라도 있으면 **쓰지 않는다**(rc=1).
 //
 // 패스 구성(2.32GB 덱 전제 — 문자열로 모으지 않는다):
-//   0) *SECTION_SOLID ELFORM + *PART → PID 별 고차 절점 수(카드 줄 수 판정에 필요)
+//   0) *SECTION_SOLID ELFORM + *PART(섹션이 없으면 요소 카드의 꼴) → PID 별 고차 절점 수(카드 줄 수 판정에 필요)
 //   1) 정의·요소 참조·키워드 정수·세트 멤버십 + bbox(전)
 //   2) bbox(후)
 //   3) 덱 재작성(쓰기 모드만)
@@ -33,6 +33,7 @@
 #include "parser/IncludeClosure.h"   // 인클루드를 찾는 규칙 — 정본(흘려 읽기는 그대로)
 #include "cleanup_nodes.h"
 
+#include "assembly/ModelAssembler.h"   // solidSectionElforms — *SECTION_SOLID 묶음 읽기의 정본
 #include "cli/ConsoleOutput.h"
 #include "util/MidNodeOrder.h"   // 옛 차례 10 절점 사면체 경고
 #include "parser/CardFields.h"
@@ -139,51 +140,66 @@ struct Scan {
 // 틀리면 연결 줄을 Card 1 로 읽어 **절점 참조를 놓치고 쓰이는 절점을 지운다.**
 
 struct SectionMap {
-    std::map<int, int> secElform;   // SECID → ELFORM
+    std::map<int, int> secElform;   // SECID → ELFORM(빈 칸은 0)
     std::map<int, int> partSec;     // PID → SECID
+    KooRemapper::SolidCardNodeCounter shape;   // 옵션 없는 솔리드 카드의 꼴 — 섹션이 어느 파일에도 없는 파트의 절점 수
+    int fieldWidth = 8;             // 덱의 정수 칸 폭 — 첫 `*KEYWORD` 카드가 정한다(패스 1 과 같다)
+    bool widthDeclared = false;
 };
-
-// 파일 하나만 훑는다 — 인클루드는 따라가지 않는다(닫힘은 정본 `include_closure::readPaths` 가 정하고 호출자가 파일마다 부른다).
-void scanSectionsStream(std::istream& in, SectionMap& sm) {
-    std::string line, kw;
-    int dataIdx = 0;
-    while (std::getline(in, line)) {
-        if (isKeywordLine(line)) {   // 1열 규칙(리더와 같다) — 들여쓴 `*` 줄은 데이터다
-            kw = keywordToken(line);
-            dataIdx = 0;
-            if (kw == "*END") return;   // 그 파일은 여기서 끝난다(Vol_I 179654) — 정본 닫힘과 같은 규칙
-            continue;
-        }
-        if (!isDataLine(line)) continue;
-        if (starts(kw, "*SECTION_SOLID")) {
-            // 제목줄(_TITLE) 뒤에 Card 1 = SECID, ELFORM …
-            int want = titleLines(kw);
-            if (dataIdx == want) {
-                auto f = fields10(line);
-                int secid = fieldInt(f, 0), elform = fieldInt(f, 1);
-                if (secid > 0 && !sm.secElform.count(secid)) sm.secElform[secid] = elform;
-            }
-            ++dataIdx;
-        } else if (kw == "*PART" || kw == "*PART_TITLE") {
-            // 제목줄 + 카드 2 가 반복된다 — PID·SECID 가 모두 양수인 줄만 카드 2 로 본다.
-            auto f = fields10(line);
-            int pid = fieldInt(f, 0), sec = fieldInt(f, 1);
-            if (pid > 0 && sec > 0 && !sm.partSec.count(pid)) sm.partSec[pid] = sec;
-        }
-    }
-}
-
-void scanSections(const std::string& path, SectionMap& sm) {
-    std::ifstream in(path);
-    if (!in.is_open()) return;
-    KooRemapper::yamlSkipBOM(in);   // 맨 앞 BOM 은 건너뛴다(정본 닫힘 · 주 덱 리더와 같다) — 안 떼면 첫 줄이 키워드로 안 읽힌다
-    scanSectionsStream(in, sm);
-}
 
 // 주 덱과 닫힘의 파일들 — 정본이 LS-DYNA 가 읽는 차례(깊이 우선)로 낸다. 주 덱이 맨 앞이다.
 // `sign` 은 `*INCLUDE +` · `-` 로 받은 폭 부호 — 흘려 읽는 쪽이 키워드 줄마다 `signedKeyword` 로 그 폭을 읽는다(2026-12-23 — 예전엔
 // 주 덱 폭으로 읽어 인클루드의 요소가 쓰는 절점을 고아로 지웠다).
 struct DeckFile { std::string path; char sign = 0; };
+
+// 파일 하나만 훑는다 — 인클루드는 따라가지 않는다(닫힘은 정본 `include_closure::readPaths` 가 정하고 호출자가 파일마다 부른다).
+// ★섹션은 한 키워드 아래 쌓인 묶음까지 읽는다(정본 `solidSectionElforms` · 2026-12-26). 예전엔 첫 묶음의 ELFORM 만 읽어, 둘째 묶음을 쓰는 20 절점 파트의
+//   둘째 절점 줄을 Card 1 로 읽고 N11 · N12 를 놓쳤다 — `safe` 가 쓰이는 절점을 지웠다(rc 0)
+void scanSectionsStream(std::istream& in, char sign, SectionMap& sm) {
+    std::string line, kw;
+    std::vector<std::string> section;   // 지금 *SECTION_SOLID 블록(폭을 말하는 *KEYWORD 줄부터) — 비었으면 다른 블록이다
+    const auto endSection = [&]() {
+        for (const auto& [sid, ef] : KooRemapper::solidSectionElforms(section)) sm.secElform.emplace(sid, ef);
+        section.clear();
+    };
+    while (std::getline(in, line)) {
+        if (isKeywordLine(line)) {   // 1열 규칙(리더와 같다) — 들여쓴 `*` 줄은 데이터다
+            endSection();
+            line = KooRemapper::include_closure::signedKeyword(line, sign);
+            kw = kwBare(keywordToken(line));
+            if (kw == "*END") return;   // 그 파일은 여기서 끝난다(Vol_I 179654) — 정본 닫힘과 같은 규칙
+            if (KooRemapper::isKeywordCardName(kw) && !sm.widthDeclared) {
+                if (const int w = KooRemapper::keywordCardDeckWidth(line); w > 0) sm.fieldWidth = w;
+                sm.widthDeclared = true;
+            }
+            sm.shape.keyword(line, sm.fieldWidth);
+            if (starts(kw, "*SECTION_SOLID")) section = {sm.fieldWidth >= 20 ? "*KEYWORD LONG=Y" : "*KEYWORD", line};
+            continue;
+        }
+        if (!section.empty()) {
+            if (isDataLine(line) || titleLines(kw) > 0) section.push_back(line);   // `_TITLE` 의 빈 제목 줄은 한 줄이다
+            continue;
+        }
+        if (!isDataLine(line)) continue;
+        if (kw == "*PART" || kw == "*PART_TITLE") {
+            // 제목줄 + 카드 2 가 반복된다 — PID·SECID 가 모두 양수인 줄만 카드 2 로 본다.
+            auto f = fields10(line);
+            int pid = fieldInt(f, 0), sec = fieldInt(f, 1);
+            if (pid > 0 && sec > 0 && !sm.partSec.count(pid)) sm.partSec[pid] = sec;
+        } else {
+            sm.shape.data(line);
+        }
+    }
+    endSection();
+}
+
+void scanSections(const DeckFile& file, SectionMap& sm) {
+    std::ifstream in(file.path);
+    if (!in.is_open()) return;
+    KooRemapper::yamlSkipBOM(in);   // 맨 앞 BOM 은 건너뛴다(정본 닫힘 · 주 덱 리더와 같다) — 안 떼면 첫 줄이 키워드로 안 읽힌다
+    scanSectionsStream(in, file.sign, sm);
+}
+
 std::vector<DeckFile> deckFiles(const std::string& mainPath, const KooRemapper::include_closure::Closure& c) {
     std::vector<DeckFile> out{{mainPath, 0}};
     for (const auto& f : c.files) out.push_back({f.path, f.sign});
@@ -197,6 +213,10 @@ std::map<int, int> buildPidNodes(const SectionMap& sm) {
         if (it == sm.secElform.end()) continue;
         int n = KooRemapper::solidNodesFromElform(it->second);
         if (n > 0) out[ps.first] = n;
+    }
+    for (const auto& [pid, n] : sm.shape.counts()) {
+        const auto ps = sm.partSec.find(pid);
+        if (ps == sm.partSec.end() || !sm.secElform.count(ps->second)) out[pid] = n;
     }
     return out;
 }
@@ -767,7 +787,7 @@ VerifyResult verifyDeck(const std::string& path, const Opts& o, const std::vecto
     // 산출 덱의 닫힘 — 쓴 덱이 가리키는 인클루드를 같은 정본으로 다시 찾는다(주 덱 폴더가 다를 수 있다)
     const std::vector<DeckFile> files = deckFiles(path, KooRemapper::include_closure::readPaths(path));
     SectionMap sm;
-    for (const auto& f : files) scanSections(f.path, sm);
+    for (const auto& f : files) scanSections(f, sm);
     const std::map<int, int> pidNodes = buildPidNodes(sm);
     Scan sc;
     Opts probe = o;
@@ -972,7 +992,7 @@ int runCleanupNodes(const std::string& yamlFile, ConsoleOutput& console) {
 
     // ── 패스 0·1 ─────────────────────────────────────────────────────────────
     SectionMap sm;
-    for (const auto& f : files) scanSections(f.path, sm);
+    for (const auto& f : files) scanSections(f, sm);
     const std::map<int, int> pidNodes = buildPidNodes(sm);
 
     if (const std::string w = KooRemapper::midorder::tet10OrderWarning(o.model); !w.empty()) console.warning(w);
