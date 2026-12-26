@@ -6503,12 +6503,16 @@ bool ModelAssembler::applyRestack(const RestackOperation& op, double E, double n
         {
             auto hn = ecBuildPidNodes(rawLines_);
             auto hit = hn.find(op.targetPid);
+            int cardNodes = hit == hn.end() ? 0 : hit->second;
+            // 앞 단계가 섹션 사본으로 옮긴 파트는 그 섹션이 아직 줄에 없어 절점 수를 모른다 — 읽은 요소로도 본다(2026-12-26 — 예전엔 「왕복 검증 실패」 로 멈췄다)
+            for (const auto* e : partElems)
+                if (const auto* all = baseMesh_.allNodesOf(e->id)) cardNodes = std::max(cardNodes, static_cast<int>(all->size()));
             // 문턱이 **8** 이다 — 사유("요소마다 8 절점만 담는다")가 10절점 사면체에도 그대로
             // 적용된다. 10 으로 두면 TET10 파트가 여기를 지나 뒤에서 '유효한 압출이 아니다' 라는
             // 엉뚱한 까닭으로 거절된다(실측).
-            if (hit != hn.end() && hit->second > 8) {
+            if (cardNodes > 8) {
                 errorMessage_ = "restack: PID " + std::to_string(op.targetPid) + " 는 " +
-                                std::to_string(hit->second) +
+                                std::to_string(cardNodes) +
                                 " 절점 고차 요소 파트입니다(*SECTION_SOLID ELFORM) — 이 도구는 요소마다"
                                 " 8 절점 모서리만 담아 중간 절점을 다시 만들 수 없습니다."
                                 " 조용히 틀린 덱을 내는 대신 여기서 멈춥니다"
