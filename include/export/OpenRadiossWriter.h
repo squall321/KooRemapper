@@ -194,6 +194,7 @@ private:
     void sectionNotes(size_t b, Ledger& led);
     void layerAngles(size_t b, Ledger& led);
     void spin(size_t b, size_t line, Ledger& led);
+    void spinsTogether(Ledger& led);
     void spotWelds(Ledger& led);
     void beamSection(size_t b, size_t card1, size_t card2, Ledger& led);
     void weldSection(size_t b, size_t card1, size_t card2, Ledger& led);

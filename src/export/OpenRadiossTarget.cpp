@@ -2230,6 +2230,7 @@ std::string OrWriter::plan(Ledger& led) {
     definedAxes(led);
     misread(led);
     refs(led);
+    spinsTogether(led);
     frictions(led);
     histories(led);
     localAxes(led);

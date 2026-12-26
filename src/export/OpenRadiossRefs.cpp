@@ -1250,6 +1250,14 @@ void OrWriter::spin(size_t b, size_t line, Ledger& led) {
     rewrites_.push_back(kw + " 를 새 좌표계 " + std::to_string(id) + " 위의 *LOAD_BODY_RZ 로");
 }
 
+// 회전 하중이 둘 넘게 함께 걸린 덱 — LS-DYNA 의 힘은 각속도 벡터의 ω×(ω×r) 이고(Vol_I 33-28) 엔진은 카드마다 따로 더한다(재 봄 2026-12-26). 두 축의 각속도가 곱해진 항이 빠진다
+void OrWriter::spinsTogether(Ledger& led) {
+    std::vector<int> all;
+    for (size_t b = 0; b < out_.size(); ++b) if (out_[b].keep && starts(B(b).keyword, "*LOAD_BODY_R")) all.push_back(static_cast<int>(b));
+    if (all.size() > 1)
+        for (const int b : all) led.mark(b, Cls::Approx, "회전 하중이 여럿이고 엔진은 하나씩 따로 더한다 — LS-DYNA 의 힘은 각속도 벡터의 ω×(ω×r) 이라 두 축의 각속도가 곱해진 항이 빠진다. 도는 방향이 Z 축인 좌표계 위의 *LOAD_BODY_RZ 하나로 합쳐 적으면 같다");
+}
+
 // 절점 변환 하나 — 틀리게 읽히면 그 까닭. ROTATE 의 두 POINT 는 앞의 변환을 모두 따라간 자리에 있는데(Vol_I 154478) starter 는 적힌 자리를 쓰고, POINT 가 하나라도 있으면
 // 축을 바로 적은 ROTATE 의 앞 두 칸까지 POINT 의 번호로 본다(convertdefinetransform.cxx:212-275 — 절점 좌표로 재 봄). 따라간 자리를 셈해 축을 바로 적는다 — 정수 부분이 0 인
 // 칸은 번호로 보지 않으므로 방향의 길이는 0.5 다

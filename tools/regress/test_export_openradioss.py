@@ -2388,6 +2388,13 @@ def named_away(run):
     got = one("*LOAD_BODY_RX", f10(5, 2.0, 5), extra=curve + ["*LOAD_BODY_RY", f10(5, 3.0), "*LOAD_BODY_RZ", f10(5, 4.0)])
     check("★셋을 함께 걸면 셋 다 옮기고, 읽히지 않는 LCIDDR 을 말한다", len(got[4].of("*LOAD_BODY_RZ")) == 3 and [turned(got, k)[1:] for k in (0, 2)] ==
           [([0.0, 1.0, 0.0], [0.0] * 3, [5.0, 3.0]), ([1.0, 0.0, 0.0], [0.0] * 3, [5.0, 2.0])] and turned(got, 1) == 0 and got[2] == "approx" and "LCIDDR 5" in got[3], got[:4])
+    # LS-DYNA 의 힘은 각속도 벡터의 ω×(ω×r) 이고(Vol_I 33-28) 엔진은 카드마다 따로 더한다 — ω (100, 150, 200) · r (10, 5, 3) 에서 z 가속도가 손식 −252500 이 아니라 +97510 이었다(2026-12-26)
+    for name, first, more, cls in (("두 축", "*LOAD_BODY_RX", ["*LOAD_BODY_RY", f10(5, 3.0)], "approx"), ("그대로 두는 _RZ 둘", "*LOAD_BODY_RZ", ["*LOAD_BODY_RZ", f10(5, 3.0)], "approx"),
+                                   ("다른 하나를 뺀 것", "*LOAD_BODY_RX", ["*LOAD_BODY_RY", f10(99, 3.0)], "exact"), ("중력과 함께", "*LOAD_BODY_RX", ["*LOAD_BODY_Z", f10(5, 3.0)], "exact")):
+        got = one(first, f10(5, 2.0), extra=curve + more)
+        both = [run.cls(first), run.cls(more[0], int(more[0] == first))] if cls == "approx" else [run.cls(first)]
+        check("%s회전 하중 — %s: 엔진이 따로 더하는 것을 %s" % ("★" if cls == "approx" else "", name, "말한다" if cls == "approx" else "말할 까닭이 없다"),
+              both == [cls] * len(both) and ("따로 더한다" in run.why(first)) == (cls == "approx") and len(got[4].of("*LOAD_BODY_RZ")) == (1 if cls == "exact" else 2), (both, run.why(first)))
     got = one("*LOAD_BODY_RZ", f10(99, 2.0))
     check("★LOAD_BODY_RZ — 없는 곡선이면 뺀다(starter 오류 883)", not got[1] and got[2] == "dropped" and "곡선 99" in got[3], got[:4])
     got = one("*LOAD_BODY_RZ", f10(5, 2.0, 5), extra=curve)
