@@ -127,6 +127,6 @@
 ## 3. 코드와 시험
 
 - [x] (12-26 고침 — 56f0ba72) 재질의 E · nu 를 읽는 자가 둘이다(`MergeMaterial` · `partMaterialsIn`). 하나로 모은다.
-- [ ] (12-26 그대로 둠 — 까닭은 2ce2ada7) `assemble` 리더의 대시 줄 처리 일부(`pendingOpDashIndent` 등)가 논리 줄 앞단 때문에 닿지 않는다.
+- [x] (12-26 고칠 것 없음 — 닿는 꼴이 있다. 주석을 바로잡고 시험을 두었다 · 2ce2ada7) `assemble` 리더의 대시 줄 처리 일부(`pendingOpDashIndent` 등)가 논리 줄 앞단 때문에 닿지 않는다.
 - [x] (12-26 고침 — 7d806a4e) `test_yaml_escaped_values` · `test_yaml_logical_lines` 가 산출의 날짜(초)까지 견줘 가끔 거짓으로 빨갛다.
 - [ ] (12-26 사용자 결정 대기 — 말은 한다(2f081c2b) · 감는 축 위 요소의 응력 카드를 쓸지) fillet → indent → wrap 의 응력이 한 번에와 두 걸음에서 크게 다른 사슬 넷. 감는 축 위 요소의 특이값으로 보인다.
