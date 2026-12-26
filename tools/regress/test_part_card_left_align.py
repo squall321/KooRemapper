@@ -12,6 +12,8 @@
   L-2 ★matdb 의 열재질(TMID) · ★match_part 의 새 MID · ale 의 EOS · HG — 같은 자
   L-3 ★산출이 `info --strict` 를 지난다
   L-4 카드 뒤의 `$` 글은 남는다 · 쉼표 카드도 같은 번호를 받는다
+  L-5 ★쉼표 카드는 쉼표 카드로 다시 적는다 — 바꾸지 않은 칸 · `$` 글은 바이트 그대로이고, 카드가 HGID 칸 앞에서 끝났고 번들에 *HOURGLASS 가 없으면 칸을 더하지 않는다(2026-12-26 —
+      고정 칸으로 다시 적었다)
   R-1 ★리더 — 왼쪽 · 오른쪽이 섞인 카드(전에 나간 산출의 꼴)와 가운데 칸이 빈 카드를 칸으로 읽는다(`info --strict` rc 0)
 
 usage: test_part_card_left_align.py <KooRemapper 바이너리>
@@ -123,6 +125,15 @@ def main():
             c.check("L-4 %s 뒤의 `$` 글이 남는다 · %s" % (name, fmt), rc == 0 and p.endswith("$ my, part 7") and len(p[:p.index("$")].split()) == 5, repr(p))
         rc, log, o = go("matswap · 단독", body(fmt, "1,1,1,0,0"))
         c.check("L-4 쉼표 카드도 오른쪽으로 붙인 덱과 같은 번호다 · %s" % fmt, rc == 0 and part(o, "p1").replace(",", " ").split() == part(go("matswap · 단독", body(fmt, right))[2], "p1").split(), repr(part(o, "p1")))
+
+        want = part(go("matswap · 단독", body(fmt, right))[2], "p1").split()
+        for op in [k for k in OPS if k.startswith("matswap")]:
+            got = [part(go(op, body(fmt, line))[2], "p1") for line in ("1,1, 1,0,7,,0  $ my, part 7", "1,1,1")]
+            c.put("b.k", BUNDLE.replace("I HGID1            1I", "I").replace("*HOURGLASS\n    &HGID1         6    0.0777\n", "").replace("         0    &HGID1", ""))
+            got.append(part(go(op, body(fmt, "1,1,1"))[2], "p1"))
+            c.put("b.k", BUNDLE)
+            say = ["1,%s,%s,0,%s,,0  $ my, part 7" % (want[1], want[2], want[4]), "1,%s,%s,,%s" % (want[1], want[2], want[4]), "1,%s,%s" % (want[1], want[2])]
+            c.check("L-5 ★%s · %s — 쉼표 카드는 쉼표 카드로" % (op, fmt), got == say, (got, say))
 
         mix = "1".ljust(w) + "%*d" % (w, 2) + "%*d" % (w, 2) + "0".ljust(w) + "%*d" % (w, 7)            # 섹션 2 · 재질 2 — 낱말로 읽으면 재질 20
         blank = "%*d" % (w, 1) + "%*d" % (w, 1) + "%*d" % (w, 2) + " " * w + "%*d" % (w, 7)              # EOSID 칸이 비었다

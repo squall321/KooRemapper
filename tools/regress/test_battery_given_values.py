@@ -128,7 +128,7 @@ def main():
         for kind, key, word in (("wound", "pouch_expand_ratio: 0.002\n", "pouch_expand_ratio"), ("wound", "merge_cc: true\n", "merge_cc"), ("wound", "pouch_gap: 0.5\n", "pouch_gap"), ("stacked", "pouch_gap: 0.5\n", "pouch_gap")):
             for cmd in ("battery", "assemble"):
                 rc, t, w = given(kind, key, cmd)
-                whole = cmd == "battery" and word != "merge_cc"   # 권취의 merge_cc 는 아무 파트도 쓰지 않는 재질 카드 한 장을 더 적는다
+                whole = cmd == "battery"
                 check("G-4 ★%s · %s · %s — [WARN] 한 줄%s" % (cmd, kind, key.strip(), " · 덱은 바이트까지 그대로" if whole else ""), rc == 0 and (not whole or t == plain[kind][1]) and len(w) == 1 and "[battery] %s " % word in w[0], (rc, w))
         check("G-4 안 준 값에는 말이 없다(두 꼴)", all(plain[k][0] == 0 and not plain[k][2] for k in plain), [plain[k][2] for k in plain])
         rc, t, w = given("stacked", "pouch_expand_ratio: 0.002\nmerge_cc: true\n")

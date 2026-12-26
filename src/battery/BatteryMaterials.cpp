@@ -239,7 +239,7 @@ void writeMaterials(std::ostream& out, const BatteryConfig& cfg) {
     // ── Al CC — MAT_015 Johnson-Cook ──────────────────────────
     writeJohnsonCook(out, MID_AL, a, a.name.c_str());
     writeJohnsonCook(out, MID_CU, cu, cu.name.c_str());
-    if (cfg.mergeCc)
+    if (cfg.mergeCc && cfg.modelType != "wound")   // 권취 덱에는 이 재질을 쓰는 파트가 없다(2026-12-26 — 예전엔 쓰이지 않는 카드를 적었다)
         writeJohnsonCook(out, MID_CUAL, cfg.matCuAl, "CuAl_CC_Composite");
 
     // ── Electrodes ────────────────────────────────────────────

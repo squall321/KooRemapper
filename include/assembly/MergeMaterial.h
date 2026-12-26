@@ -51,6 +51,14 @@ struct ElasticCard {
     Cell rho, E, nu;
 };
 ElasticCard elasticCard(const std::string& keyword, const std::string& card1, int width);
+// *MAT_027(MOONEY-RIVLIN) Card 2 의 LCID 칸 글 — 비었거나 0 이면 빈 글이다. 곡선을 주면 LS-DYNA 가 그것에 맞춘 값을 쓰고 Card 1 의 A · B 는 버린다(Vol_II 2-279)
+std::string rubberCurve(const std::string& card2, int width);
+// 줄에 든 `&변수` 를 params(덱 어디서든 모은 *PARAMETER 블록 — 키워드 줄이 제 칸 폭을 말한다)의 값으로 적는다 — 값의 규칙은 덱 내보내기와 같은 자
+// (`solver_export::resolveParameters`). 정의가 없는 이름은 글자 그대로 둔다. 모은 줄은 덱에서의 차례와 파일을 잃으므로, 그것이 값을 가르는 덱(_LOCAL · _MUTABLE ·
+// _DUPLICATION · 같은 이름의 다른 값)이면 아무것도 풀지 않는다
+std::vector<std::string> withParameterValues(const std::vector<std::string>& lines, const std::vector<std::string>& params);
+// 줄 묶음에서 *PARAMETER 블록만 — 키워드 끝에 칸 폭의 부호(`+` 20 · `-` 10)를 달아 out 에 잇는다. deckFw — 그 줄들의 덱 폭
+void parameterBlocks(const std::vector<std::string>& lines, int deckFw, std::vector<std::string>& out);
 
 using PidsOfMid = std::function<std::vector<int>(int)>;   // 그 MID 를 쓰는 파트들
 // 그 파트의 것인가. 옛 꼴의 첫 칸은 MID 다 — 그 MID 를 쓰는 파트가 덱에 없으면 PID 로 본다
