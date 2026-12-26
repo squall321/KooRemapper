@@ -6507,6 +6507,21 @@ bool ModelAssembler::applyRestack(const RestackOperation& op, double E, double n
             for (const auto& cp : sectionCopies_) look(cp.lines);   // 앞 단계가 지은 섹션 사본이 먼저다
             look(rawLines_);
             for (const auto& f : incl_.files) look(f.lines);
+            // 옵션 섹션(_EFG · _SPG …)은 한 벌의 줄 수를 몰라 첫 벌만 sets 에 든다 — 그 뒤 줄의 첫 칸이 이 번호면 쌓인 벌이다(2026-12-26 — 예전엔 둘째 벌을 쓰는
+            //   파트의 새 층에 맨 *SECTION_SOLID 를 주었다)
+            auto stacked = [&](const std::vector<std::string>& L) {
+                for (const auto& blk : cur_sectionBlocks(L)) {
+                    if (!card.empty() || blk.known || blk.kw.rfind("*SECTION_SOLID_", 0) != 0) continue;
+                    for (size_t r = blk.rest; r < blk.rows.size() && card.empty(); ++r) {
+                        const auto f = deckscan::cardFields(L[blk.rows[r]], blk.w);
+                        if (deckscan::fieldInt(f, 0) != sec || deckscan::fieldInt(f, 1) != ef) continue;
+                        kw = blk.t ? blk.kw.substr(0, blk.kw.size() - 6) : blk.kw;
+                        card = f;
+                    }
+                }
+            };
+            stacked(rawLines_);
+            for (const auto& f : incl_.files) stacked(f.lines);
         }
         const std::string who = "restack: PID " + std::to_string(op.targetPid) + " 의 섹션(SECID " + std::to_string(sec) + ")";
         std::string why;
