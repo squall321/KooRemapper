@@ -120,6 +120,8 @@ def main():
     stack = "*MAT_PLASTIC_KINEMATIC\n" + "".join(T.g(m, 7.85e-9, e, 0.3, 200.0, 100.0, 0.0) + "\n" + T.g(0.0, 0.0) + "\n" for m, e in ((9, 1.0), (1, 2.1e5), (3, 2.1e5)))
     write("stack.k", bare.replace("*END", inc.replace("inc.k", "stackmat.k")))
     write("stackmat.k", "*KEYWORD\n" + stack + "*END\n")
+    for two in (0, 1):   # 쌓인 *MAT_017 — Card 2(SOFT CVELO)를 뺀 것 · 적은 것
+        write("stack17%d.k" % two, bare.replace("*END", "*MAT_ORIENTED_CRACK\n" + "".join(T.g(m, 7.85e-9, e, 0.3, 200.0, 100.0, 0.0) + "\n" + (T.g(1.0, 0.0) + "\n") * two for m, e in ((9, 1.0), (1, 2.1e5), (3, 2.1e5))) + "*END"))
     write("w.dat", "\n".join(" ".join(str((i - 2) ** 2 * 100) for i in range(5)) for _ in range(5)) + "\n")
     ops = {k: T.STRESS[k] for k in ("squeeze", "bend", "indent")}
     ops["bend(deform)"] = ops["bend"].replace("mode: stress", "mode: deform")
@@ -145,6 +147,8 @@ def main():
             check("★%s — E · PR 자리가 같은 종류 %d 꼴은 *MAT_ELASTIC 과 같은 응력" % (name, len(same)), not bad, bad)
             rc, log, _, got = asm(y, "stack.k")
             check("★%s — 인클루드의 *MAT_003 한 키워드 아래 쌓인 둘째 재질도" % name, rc == 0 and got == want and got, (rc, len(got), log[-300:]))
+            both = [asm(y, "stack17%d.k" % two) for two in (0, 1)]
+            check("★%s — 쌓인 *MAT_017 의 둘째 재질도(Card 2 를 뺐거나 적었거나 · 2026-12-26)" % name, all(r[0] == 0 and r[3] == want and r[3] for r in both), [(r[0], len(r[3]), r[1][-300:]) for r in both])
             rc, log, _, got = asm(y, "none.k", mat=yaml_mat)
             rc2, _, _, main = asm(y, mat=yaml_mat)
             check("%s — 맨 위 material: 이 있으면 그것(덱에 재질이 없어도)" % name, rc == rc2 == 0 and got == main and got and got != want, (rc, rc2, len(got), log[-300:]))
@@ -213,15 +217,19 @@ def main():
         bad = []
         for kw, more in cards.items():
             for e, pr, says in (("", 0.3, "의 E 칸이 비었다"), (0.0, 0.3, "의 E 가 0 이다"), (-5.0, 0.3, "의 E 가 음수(-5.0)다"), ("&ee", 0.3, "의 E 칸이 매개변수(&ee)다"),
-                                ("2.1+5", 0.3, "의 E 칸이 수가 아니다(2.1+5)"), (2.1e5, "&pr", "의 PR 칸이 매개변수(&pr)다"), (2.1e5, "x3", "의 PR 칸이 수가 아니다(x3)")):
+                                ("2.1x5", 0.3, "의 E 칸이 수가 아니다(2.1x5)"), (2.1e5, "&pr", "의 PR 칸이 매개변수(&pr)다"), (2.1e5, "x3", "의 PR 칸이 수가 아니다(x3)")):
                 write("cell.k", m_of(kw, 1, 7.85e-9, e, pr, more=more + (e == -5.0 and kw == "*MAT_ELASTIC")))
                 rc, log, made, _ = asm(ops["squeeze"], "cell.k")
                 if rc != 1 or made or "MID 1(%s)%s" % (kw, says) not in err(log):
                     bad.append((kw, e, pr, rc, made, err(log)[:260]))
         check("★E · PR 칸이 값이 아니면 rc 1 이고 그 칸을 말한다(%d 가지)" % (len(cards) * 7), not bad, bad[:4])
-        write("dexp.k", m_of("*MAT_003", 1, 7.85e-9, "2.1D+05", 0.3, more=1))
-        rc, log, _, got = asm(ops["squeeze"], "dexp.k")
-        check("D 지수(2.1D+05)는 값이다", rc == 0 and got == want_squeeze and got, (rc, got[1:2], err(log)))
+        bad = []
+        for text in ("2.1D+05", "2.1+5", "2.1000+05"):       # 지수 글자를 뺀 꼴도 LS-DYNA 가 받는 실수다(2026-12-26 — 예전엔 「수가 아니다」 로 멈췄다)
+            write("dexp.k", m_of("*MAT_003", 1, 7.85e-9, text, 0.3, more=1))
+            rc, log, _, got = asm(ops["squeeze"], "dexp.k")
+            if rc != 0 or got != want_squeeze or not got:
+                bad.append((text, rc, got[1:2], err(log)))
+        check("D 지수(2.1D+05)와 지수 글자를 뺀 꼴(2.1+5)은 값이다", not bad, bad)
 
         # 쉼표로 적은 재질 카드
         rows = {"*MAT_ELASTIC": [(1, 7.85e-9, 2.1e5, 0.3)], "*MAT_024": [(1, 7.85e-9, 2.1e5, 0.3, 200.0, 1000.0), (0, 0), (0.0, 0.0), (0.0, 0.0)],
@@ -423,7 +431,7 @@ def main():
                                  ("MID 칸이 비었다", soft_.replace(p2_, "*PART\np2\n" + T.g(2, 2) + "\n"), "MID 칸에서"),
                                  ("E 가 비었다", soft_.replace(el(2), "*MAT_ELASTIC\n" + T.g(2, 7.85e-9) + "\n"), "E 칸이 비었다"),
                                  ("E 가 0", soft_.replace(el(2), el(2, 0.0)), "E 가 0"), ("E 가 음수", soft_.replace(el(2), "*MAT_003\n" + T.g(2, 7.85e-9, -5.0, 0.3) + "\n\n"), "E 가 음수"),
-                                 ("E 가 수가 아니다", soft_.replace(el(2), el(2, "2.1+5")), "수가 아니다"), ("nu 0.6", soft_.replace(el(2), "*MAT_ELASTIC\n" + T.g(2, 7.85e-9, 2.1e5, 0.6) + "\n"), "0 <= nu < 0.5"),
+                                 ("E 가 수가 아니다", soft_.replace(el(2), el(2, "2.1x5")), "수가 아니다"), ("nu 0.6", soft_.replace(el(2), "*MAT_ELASTIC\n" + T.g(2, 7.85e-9, 2.1e5, 0.6) + "\n"), "0 <= nu < 0.5"),
                                  ("못 읽은 인클루드", soft_.replace(el(2), "*INCLUDE\nnowhere.k\n"), "nowhere.k")):
             write("brk.k", text)
             rc, log, made, _ = pre("brk.k")

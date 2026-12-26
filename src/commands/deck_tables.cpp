@@ -260,7 +260,7 @@ void commaLongCards(Lines& L, int deckFw) {
         for (size_t j = i + 1; j < L.size() && !cardcut::isKeywordLine(L[j]); ++j) {
             if (cardcut::isCommentLine(L[j]) || (set && cardcut::isBlank(L[j]))) continue;
             if (words) { words = false; continue; }
-            if (L[j].find(',') != std::string::npos || cardcut::isBlank(L[j])) continue;
+            if (cards::commaCard(L[j]) || cardcut::isBlank(L[j])) continue;
             std::string o;
             for (const auto& f : cards::fieldsFixed(L[j], 20)) o += (o.empty() ? "" : ",") + (f.empty() ? std::string(" ") : f);
             L[j] = o;

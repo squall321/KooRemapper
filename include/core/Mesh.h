@@ -114,6 +114,15 @@ public:
     // 단면 면적이 0.12(참값 0.32)로 조용히 틀려 그림 op 이 이 값으로 **거절**했다. 지금은 코너를 제자리에 놓고
     // 코너 차례를 매뉴얼이 적지 않은 ELFORM(25·26·27·28)과 칸이 모자란 카드만 거절한다(`figure::secondOrderSolidPids`).
     std::map<int, int> partSolidElform;
+    // ★Part ID -> 덱의 (절점 수 옵션이 없는) `*ELEMENT_SOLID` 카드가 적은 절점 수 — 2차(10 · 20 · 27 …)일 때만(2026-12-26). 리더가 카드를 가른 그 수다: 섹션의
+    // ELFORM 이 정하고, 섹션이 그 파일에 없으면 카드 꼴이 정한다(`SolidCardNodeCounter`). 덱의 요소 줄을 다시 걷는 쪽(카드 걸음 · 쓰기 · 조립기)은 이것으로
+    // 줄 수를 센다 — ELFORM 은 op 이 바꾸지만(elform · matswap · disconnect) 원문 요소 줄은 읽은 그대로다. 예전엔 바뀐 ELFORM 으로 세어, 이어진 op 이
+    // 둘째 절점 줄을 다음 요소로 읽었다(rc 0 · 없는 파트의 요소 줄이 남은 덱)
+    std::map<int, int> partSolidCardNodes;
+    int solidCardNodes(int pid) const {
+        const auto it = partSolidCardNodes.find(pid);
+        return it == partSolidCardNodes.end() ? 0 : it->second;
+    }
     // ★2차 솔리드의 **덱 순서 전체 절점**(2026-10-17) — EID → N1..Nn(ELFORM 이 정한 n 칸, 못 읽은 칸은 0).
     // **2차 요소만** 담는다 — `Element` 에 벡터를 두면 1차 덱도 요소마다 24바이트가 는다(실사용 덱은 요소 수백만).
     // `Element::nodeIds` 는 위상 표가 기대하는 **코너 자리**만 담는다 — TET10(ELFORM 16·17)은 `[n1,n2,n3,n4,n4,n4,n4,n4]`
@@ -555,6 +564,7 @@ public:
         parts.clear();
         materials.clear();
         partSolidElform.clear();
+        partSolidCardNodes.clear();
         solidAllNodes.clear();
         shellMidNodes.clear();
         partIncompleteSolids.clear();

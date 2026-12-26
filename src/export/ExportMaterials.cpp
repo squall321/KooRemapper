@@ -162,7 +162,7 @@ using Range = std::pair<size_t, size_t>;
 std::vector<Range> fieldRanges(const std::string& l, size_t w, bool columns) {
     std::vector<Range> r;
     const size_t end = std::min(l.find('$'), l.size());
-    if (l.find(',') != std::string::npos) {
+    if (cards::commaCard(l)) {
         for (size_t p = 0; p <= end;) { const size_t q = std::min(l.find(',', p), end); r.push_back({p, q}); p = q + 1; }
     } else if (columns) {
         for (size_t p = 0; p < end; p += w) r.push_back({p, std::min(p + w, end)});

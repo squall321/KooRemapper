@@ -33,7 +33,7 @@ bool lines(const std::vector<std::string>& L, const cardcut::Block& b, int deckF
         for (size_t k = title; k < n; ++k) { cell(k, 0); if (kw == "*CONSTRAINED_RIGID_BODIES") cell(k, 1); }
     } else if (kw == "*PART_MOVE") {   // PID(8) · XMOV YMOV ZMOV(16) · CID(8) · IFSET(8) — 1 이면 파트 세트
         for (size_t k = title; k < n; ++k) {
-            const bool comma = L[b.data[k]].find(',') != std::string::npos;
+            const bool comma = cards::commaCard(L[b.data[k]]);
             const auto f = row(k, comma || fw >= 20 ? w10 : 8);
             if (deckscan::fieldInt(f, comma || fw >= 20 ? 5 : 8) != 1) note(k, deckscan::fieldInt(f, 0));
         }

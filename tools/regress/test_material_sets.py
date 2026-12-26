@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# 쌓인 재질 묶음 · 모르는 꼴 재질 · 사용자 재료 파일 · LONG 2차 솔리드를 리더 · iga · ale 가 제대로 읽는지 보는 회귀 시험(3차 3판 L-12)
+# 쌓인 재질 · 셸 섹션 묶음 · 모르는 꼴 재질 · 사용자 재료 파일 · LONG 2차 솔리드를 리더 · iga · ale 가 제대로 읽는지 보는 회귀 시험(3차 3판 L-12)
 """재질 묶음 읽기 (2026-11-22 · 미룬 결함 3차 3판 L-12).
 
 왜 이 시험이 있나 — 11-22 설치된 판(1106bef1)에서
@@ -12,6 +12,7 @@
     제목 줄에 새 MID 를 써 Card 1 의 옛 MID 가 남았다
   · LONG=Y 덱의 2차 솔리드(HEX20)를 리더 · 참조 검사가 10 칸으로 훑어 2차 파트를 못 알아봐 두 줄 꼴 요소를 한 줄 꼴로 읽었다(100 → 200
     요소 · 정의 안 된 파트 100 · 음의 야코비안)
+  · 리더가 `*SECTION_SHELL` 블록의 첫 묶음만 읽었다(2026-12-26) — 쌓인 둘째 섹션을 쓰는 셸 파트를 formstrain 이 말없이 건너뛰었다(rc 0)
 
 무엇을 보나
   A 리더 — 쌓인 `*MAT_ELASTIC` [1, 2] · 쌓인 `*MAT_RIGID_TITLE`(빈 제목 · 빈 Card 2 · 3) [3, 4] — prestress 의 파트-재질 표에 넷 다 있다
@@ -20,6 +21,7 @@
   C ale 재료 파일 — `*MAT_ADD_EROSION` 다음 `*MAT_NULL_TITLE`(제목 · MID 7) · `*EOS_LINEAR_POLYNOMIAL` — 산출의 새 재질은 `*MAT_NULL` 이고 Card 1
     첫 칸이 새 MID · 제목 줄은 그대로 · `*MAT_ADD_EROSION` 은 싣지 않는다
   D LONG=Y HEX20 상자 — info 의 요소 100 · 미정의 참조 0 · 음의 야코비안 없음(표준 덱과 같다)
+  E 쌓인 `*SECTION_SHELL` 둘 — formstrain 의 산출이 키워드를 따로 적은 덱과 같다(제목 있음 · 빈 제목 · LONG=Y · 각도 카드가 딸린 첫 묶음)
 
 usage: test_material_sets.py <KooRemapper 바이너리>
 """
@@ -76,6 +78,45 @@ def four_parts(t):
             l = l[:8] + "%8d" % ((int(l[:8]) - 1) // 25 + 1) + l[16:]
         out.append(l)
     return "\n".join(out)
+
+
+def plates(kind, stack):
+    """휜 셸 판 둘(PID · SECID · MID 1, 2 · 두께 0.1, 0.2) — 섹션 둘을 한 키워드 아래 쌓거나(stack) 따로 적는다."""
+    w = 20 if kind == "LONG" else 10
+    g = lambda *v: "".join(("%" + str(w) + "s") % x for x in v) + "\n"
+    out, el, n, e = "*KEYWORD%s\n*NODE\n" % (" LONG=Y" if w == 20 else ""), "", 0, 0
+    for p in (1, 2):
+        ids = {}
+        for j in range(3):
+            for i in range(5):
+                n += 1
+                ids[i, j] = n
+                out += ("%8d%16.8f%16.8f%16.8f\n" if w == 10 else "%20d%20.8f%20.8f%20.8f\n") % (n, 2.0 * i + 20 * (p - 1), 2.0 * j, 0.05 * (i - 2) ** 2)
+        for j in range(2):
+            for i in range(4):
+                e += 1
+                c = [e, p, ids[i, j], ids[i + 1, j], ids[i + 1, j + 1], ids[i, j + 1]]
+                el += "*ELEMENT_SHELL\n" + "".join(("%8d" if w == 10 else "%20d") % x for x in c) + "\n"
+    for p in (1, 2):
+        out += "*PART\np%d\n" % p + g(p, p, p) + "*MAT_PIECEWISE_LINEAR_PLASTICITY\n" + g(p, 7.85e-9, 2.1e5, 0.3, 200.0, 1000.0) + g(0) + g(0) + g(0)
+    titled = kind in ("제목", "빈 제목")
+    head = "*SECTION_SHELL%s\n" % ("_TITLE" if titled else "")
+    one = lambda p, t: (("" if kind == "빈 제목" else "s%d" % p) + "\n" if titled else "") + \
+        (g(p, 2, 1.0, 3, 0, 0, 1) + g(t, t, t, t) + g(0.0, 45.0, 90.0) if kind == "각도 카드" and p == 1 else g(p, 2) + g(t, t, t, t))
+    return out + head + one(1, 0.1) + ("" if stack else head) + one(2, 0.2) + el + "*END\n"
+
+
+def shell_stress(d):
+    """그 폴더의 산출에 있는 *INITIAL_STRESS_SHELL 블록의 줄."""
+    out = []
+    for f in sorted(os.listdir(d)):
+        on = False
+        for l in open(os.path.join(d, f), encoding="utf-8", errors="replace") if f not in ("in.k", "c.yaml") else ():
+            if l.startswith("*"):
+                on = l.startswith("*INITIAL_STRESS_SHELL")
+            elif on and not l.startswith("$"):
+                out.append(l.rstrip())
+    return out
 
 
 def main():
@@ -183,6 +224,22 @@ def main():
                 check("D info %s — 요소 100 · 미정의 참조 0 · 음의 야코비안 없음" % fn,
                       rc == 0 and "Elements:                100" in out and "정의되지 않은" not in out and "Negative Jacobian" not in out,
                       [l for l in out.splitlines() if "Elements" in l or "ERROR" in l or "Negative" in l])
+
+        print("[E — 쌓인 *SECTION_SHELL]")
+        for kind in ("맨 카드", "제목", "빈 제목", "LONG", "각도 카드"):
+            got = {}
+            for stack in (False, True):
+                d = os.path.join(top, "e_%s_%d" % (kind.replace(" ", ""), stack))
+                os.makedirs(d)
+                with open(os.path.join(d, "in.k"), "w", encoding="utf-8") as f:
+                    f.write(plates(kind, stack))
+                with open(os.path.join(d, "c.yaml"), "w", encoding="utf-8") as f:
+                    f.write("base_model: in.k\noutput: o.k\noperations:\n  - type: formstrain\n    min_curvature: 0.0001\n")
+                rc, out = run(binary, d, "assemble", "c.yaml")
+                got[stack] = (rc, shell_stress(d))
+            rows = got[False][1]
+            check("E %s — formstrain 이 두 파트의 셸 16 장에 변형률을 싣는다 · 따로 적은 덱과 같다" % kind,
+                  got[False][0] == 0 and got[False] == got[True] and len(rows) == 48, (got[True][0], len(rows), len(got[True][1])))
     finally:
         shutil.rmtree(top, ignore_errors=True)
     print()

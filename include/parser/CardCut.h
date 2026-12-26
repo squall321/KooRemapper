@@ -20,27 +20,33 @@ inline bool isCommentLine(const std::string& l) {
 }
 inline bool isBlank(const std::string& l) { return l.find_first_not_of(" \t\r\n") == std::string::npos; }
 
-// 카드 줄을 칸으로 — 콤마면 자유형식, 아니면 **고정폭**(칸 안에 공백이 남으면 어긋난 줄이라 공백 토큰).
+// 카드 줄을 칸으로 — 쉼표 줄이면 자유형식, 아니면 **고정폭**(칸 안에 공백이 남으면 어긋난 줄이라 공백 토큰).
 // 규율은 `deckscan::cardFields` 와 같다. `fixed` 가 참일 때만 칸 자리(열)가 뜻을 가진다.
 struct Cut { std::vector<std::string> f; bool fixed = false; };
 inline Cut cut(const std::string& line, int w) {
-    std::string body = line;
-    const size_t cm = body.find('$');
-    if (cm != std::string::npos) body = body.substr(0, cm);
+    std::string body = line.substr(0, cards::cardLength(line, w));
     while (!body.empty() && (body.back() == '\r' || body.back() == '\n')) body.pop_back();
     Cut c;
-    if (body.find(',') != std::string::npos) { c.f = deckscan::cardFields(body, w); return c; }
-    c.f = cards::fieldsFixed(body, w);
-    for (const auto& s : c.f) {
-        if (s.find(' ') == std::string::npos && s.find('\t') == std::string::npos) continue;
-        c.f.clear();
-        std::istringstream iss(body);
-        std::string t;
-        while (iss >> t) c.f.push_back(t);
-        return c;
+    c.fixed = !cards::commaCard(body);
+    if (c.fixed) {
+        c.f = cards::fieldsFixed(body, w);
+        c.fixed = !cards::misalignedCells(c.f, w);
     }
-    c.fixed = true;
+    if (!c.fixed) c.f = deckscan::cardFields(body, w);
     return c;
+}
+
+// 줄이 '데이터 줄 모양' 인가 — `$` 앞의 여덟 칸(10칸 고정폭 · 쉼표 줄은 쉼표마다)에서 빈 칸을 뺀 모든 칸이 수이고 둘 이상이면 데이터 줄이다.
+// `_TITLE` 카드에서 제목 줄이 빠졌는지 가리는 자리가 쓴다. 제목은 글자가 섞이므로(`7075-T6 aluminum` · `2024 T3`) 걸리지 않는다
+inline bool looksLikeData(const std::string& raw) {
+    const std::string line = raw.substr(0, raw.find('$'));
+    int numeric = 0;
+    for (const auto& f : cards::commaCard(line) ? deckscan::cardFields(line, 10) : cards::fieldsFixed(line.substr(0, 80), 10)) {
+        if (f.empty()) continue;              // 빈 칸은 LS-DYNA 에서 0 이다
+        if (!cards::realText(f)) return false;
+        ++numeric;
+    }
+    return numeric >= 2;
 }
 
 // 줄의 칸 하나를 바꿔 쓴다 — 칸은 `cut` 이 읽는 그 자리(콤마 줄의 토큰 · 고정폭 칸 · 어긋난 줄의 공백 토큰)이고 다른 칸 · `$` 뒤 글은 그대로다.
@@ -49,7 +55,7 @@ inline void setField(std::string& line, int w, size_t q, const std::string& text
     std::string body = line.substr(0, cm);
     const std::string tail = line.substr(cm);
     size_t b = 0, e = 0;   // 바꿀 자리 [b, e)
-    if (body.find(',') != std::string::npos) {
+    if (cards::commaCard(body)) {
         for (size_t k = 0; k < q; ++k) {
             b = body.find(',', b);
             if (b == std::string::npos) { body += ','; b = body.size() - 1; }

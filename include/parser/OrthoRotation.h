@@ -73,22 +73,17 @@ inline std::string fitReal(double v, int w) {
 
 // 원문 줄의 앞 세 칸(실수 칸 폭 realFieldWidth(fw) · 콤마면 자유형식)
 inline bool readTriple(const std::string& line, int fw, double v[3]) {
-    const auto f = deckscan::cardFields(line, line.find(',') != std::string::npos ? fw : realFieldWidth(fw));
+    const auto f = deckscan::cardFields(line, cards::commaCard(line) ? fw : realFieldWidth(fw));
     for (int k = 0; k < 3; ++k) {
         v[k] = 0.0;
         if (static_cast<size_t>(k) >= f.size() || f[static_cast<size_t>(k)].empty()) continue;
-        const std::string& t = f[static_cast<size_t>(k)];
-        char* end = nullptr;
-        std::string s = t;
-        for (char& ch : s) if (ch == 'd' || ch == 'D') ch = 'e';
-        v[k] = std::strtod(s.c_str(), &end);
-        if (end != s.c_str() + s.size()) return false;
+        if (!cards::wholeReal(f[static_cast<size_t>(k)], v[k])) return false;
     }
     return true;
 }
 
 inline std::string writeTriple(const std::string& like, int fw, const double v[3]) {
-    if (like.find(',') != std::string::npos) {
+    if (cards::commaCard(like)) {
         char buf[128];
         std::snprintf(buf, sizeof(buf), "%.10g,%.10g,%.10g", v[0], v[1], v[2]);
         return buf;

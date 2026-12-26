@@ -4,11 +4,19 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <stdexcept>
 
 // Knowledge graph (lat.md):
 //   @lat: [[modules/validation]]
 
 namespace KooRemapper {
+
+// 재질 카드의 실수 칸 — 덱 리더와 같은 읽기(D 지수 · 지수 글자를 뺀 `3.0-1`). 수가 아니면 던진다(예전의 std::stod 처럼)
+static double cardReal(const std::string& s) {
+    double v = 0;
+    if (!cards::leadReal(s, v)) throw std::invalid_argument(s);
+    return v;
+}
 
 MaterialCardValidator::ValidationResult MaterialCardValidator::validate(
     const std::string& materialCard) {
@@ -120,7 +128,7 @@ void MaterialCardValidator::validateElastic(
     // Validate RO (density) - must be positive
     if (!midIsPlaceholder) {
         try {
-            double ro = std::stod(fields[1]);
+            double ro = cardReal(fields[1]);
             if (ro <= 0) {
                 result.addWarning("*MAT_ELASTIC: Density (RO) should be positive, got " + fields[1]);
             }
@@ -134,7 +142,7 @@ void MaterialCardValidator::validateElastic(
 
     // Validate E (Young's modulus) - must be positive
     try {
-        double e = std::stod(fields[2]);
+        double e = cardReal(fields[2]);
         if (e <= 0) {
             result.addError("*MAT_ELASTIC: Young's modulus (E) must be positive, got " + fields[2]);
         }
@@ -146,7 +154,7 @@ void MaterialCardValidator::validateElastic(
 
     // Validate PR (Poisson's ratio) - must be in (0, 0.5)
     try {
-        double pr = std::stod(fields[3]);
+        double pr = cardReal(fields[3]);
         if (pr <= 0 || pr >= 0.5) {
             result.addError("*MAT_ELASTIC: Poisson's ratio (PR) must be in range (0, 0.5), got " + fields[3]);
         }
@@ -190,14 +198,14 @@ void MaterialCardValidator::validateCohesiveMixedMode(
     } else {
         // Validate EN, ET (cohesive stiffness) - must be positive
         try {
-            double en = std::stod(card2[0]);
+            double en = cardReal(card2[0]);
             if (en <= 0) {
                 result.addError("*MAT_COHESIVE_MIXED_MODE: Normal stiffness (EN) must be positive");
             }
         } catch (...) {}
 
         try {
-            double et = std::stod(card2[1]);
+            double et = cardReal(card2[1]);
             if (et <= 0) {
                 result.addError("*MAT_COHESIVE_MIXED_MODE: Tangential stiffness (ET) must be positive");
             }
@@ -226,14 +234,14 @@ void MaterialCardValidator::validatePlasticKinematic(
 
     // Validate E, PR (same as elastic)
     try {
-        double e = std::stod(fields[2]);
+        double e = cardReal(fields[2]);
         if (e <= 0) {
             result.addError("*MAT_PLASTIC_KINEMATIC: Young's modulus (E) must be positive");
         }
     } catch (...) {}
 
     try {
-        double pr = std::stod(fields[3]);
+        double pr = cardReal(fields[3]);
         if (pr <= 0 || pr >= 0.5) {
             result.addError("*MAT_PLASTIC_KINEMATIC: Poisson's ratio (PR) must be in range (0, 0.5)");
         }
@@ -241,7 +249,7 @@ void MaterialCardValidator::validatePlasticKinematic(
 
     // Validate SIGY (yield stress) - must be positive
     try {
-        double sigy = std::stod(fields[4]);
+        double sigy = cardReal(fields[4]);
         if (sigy <= 0) {
             result.addError("*MAT_PLASTIC_KINEMATIC: Yield stress (SIGY) must be positive");
         }
@@ -282,7 +290,7 @@ std::vector<std::string> MaterialCardValidator::parseDataLine(const std::string&
 
     // 자유 형식(콤마 구분) 카드도 LS-DYNA 가 받는 정상 표기다 — 공백으로만 나누면
     // '90,7.85E-09,2.10E+05,0.3' 이 한 칸으로 읽혀 칸 수가 모자라다고 잘못 짚었다.
-    if (line.find(',') != std::string::npos) {
+    if (cards::commaCard(line)) {
         size_t pos = 0;
         while (pos <= line.size()) {
             size_t c = line.find(',', pos);
@@ -310,7 +318,7 @@ std::vector<std::string> MaterialCardValidator::parseDataLine(const std::string&
 
     // 고정폭 카드에서 MID 칸(1~10열)에 다음 값이 공백 없이 붙어 있으면('        902.3300E-09')
     // 공백 분리가 한 칸으로 읽어 필드 수가 모자란다. 10열 앞이 정수일 때만 거기서 잘라 둘로 본다.
-    if (!fields.empty() && line.find(',') == std::string::npos) {
+    if (!fields.empty() && !cards::commaCard(line)) {
         size_t first = line.find_first_not_of(" \t");
         size_t tokEnd = (first == std::string::npos) ? std::string::npos
                                                      : line.find_first_of(" \t", first);

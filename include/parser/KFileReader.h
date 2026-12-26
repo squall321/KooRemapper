@@ -100,7 +100,7 @@ private:
     std::map<int, int> pidHighOrderNodes_;
     // 2차 솔리드 하나 — 코너를 위상 표 자리에, 전체 절점을 `Mesh::solidAllNodes` 에 담는다(정의의 주석 참조).
     void addSecondOrderSolid(int eid, int pid, const std::vector<int>& all, int count = 0);
-    // *PART·*SECTION_SOLID 만 훑어 pidHighOrderNodes_ 를 채운다(요소를 읽기 전에 한 번).
+    // *PART·*SECTION_SOLID(없으면 요소 카드의 꼴)를 훑어 pidHighOrderNodes_ 를 채운다(요소를 읽기 전에 한 번).
     void prescanPartSections(std::istream& file);
     ProgressCallback progressCallback_;
     std::vector<std::pair<int, std::string>> unsupportedMaterials_;  // (MID, keyword)

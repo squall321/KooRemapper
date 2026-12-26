@@ -978,7 +978,7 @@ bool scanFragment(const std::vector<std::string>& in, FragmentScan& s, std::vect
             }
             for (size_t k = 0; k + 1 < data.size(); k += 2) {
                 const std::string& card = in[data[k + 1]];
-                if (card.find(',') != std::string::npos) { bad(data[k + 1], "*PART 카드가 자유 형식(콤마)이다"); continue; }
+                if (cards::commaCard(card)) { bad(data[k + 1], "*PART 카드가 자유 형식(콤마)이다"); continue; }
                 const auto f = deckscan::fieldsFixed(card, 10);
                 FragmentScan::PartCard pc;
                 pc.title = deckscan::trim(in[data[k]]);
@@ -1005,7 +1005,7 @@ bool scanFragment(const std::vector<std::string>& in, FragmentScan& s, std::vect
                 FragmentScan::Section sec;
                 sec.shell = shell;
                 const std::string& c1 = in[data[1]];
-                if (c1.find(',') != std::string::npos || (shell && in[data[2]].find(',') != std::string::npos)) {
+                if (cards::commaCard(c1) || (shell && cards::commaCard(in[data[2]]))) {
                     bad(data[1], "섹션 카드가 자유 형식(콤마)이다");
                 } else {
                     const auto f = deckscan::fieldsFixed(c1, 10);
@@ -1091,7 +1091,7 @@ bool scanFragment(const std::vector<std::string>& in, FragmentScan& s, std::vect
             continue;
         }
         if (g == std::string::npos) { bad(i, "절점 · 요소 블록의 빈 줄"); L.kind = FragmentScan::LineKind::Skip; continue; }
-        if (l.find(',') != std::string::npos) { bad(i, "자유 형식(콤마) 줄 — 조각은 고정폭이어야 한다"); continue; }
+        if (cards::commaCard(l)) { bad(i, "자유 형식(콤마) 줄 — 조각은 고정폭이어야 한다"); continue; }
         if (l.find('\t') != std::string::npos) { bad(i, "탭이 든 줄 — 조각은 고정폭이어야 한다"); continue; }
         if (blk == Blk::Node) {
             // (I8, 3F16) — 그 뒤 TC · RC 칸은 계약에 없다(비어 있어야 한다)
@@ -1306,7 +1306,7 @@ bool shellSectionRows(const std::vector<std::string>& block, size_t& row1, size_
     row1 = data[title];
     row2 = data[title + 1];
     for (size_t r : {row1, row2})
-        if (block[r].find(',') != std::string::npos || block[r].find('\t') != std::string::npos) {
+        if (cards::commaCard(block[r]) || block[r].find('\t') != std::string::npos) {
             why = std::to_string(r + 1) + "째 줄 — 자유 형식(콤마 · 탭)이다(고정폭 10칸만 받는다)";
             return false;
         }
@@ -1421,7 +1421,7 @@ void compareSectionCards(const std::vector<std::string>& deck, const SectionFile
 }
 
 bool integralField(const std::string& s, long long& v) { return parseIntegral(s, v); }
-bool realField(const std::string& s, double& v) { return parseReal(s, v); }
+bool realField(const std::string& s, double& v) { return cards::wholeReal(s, v); }   // 계획 · 정수 칸의 읽기(parseReal)는 E 지수만 받는다
 
 bool bytesGiveLines(const std::string& bytes, const std::vector<std::string>& lines, bool include) {
     size_t k = 0;

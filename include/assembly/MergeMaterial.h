@@ -36,6 +36,20 @@ struct Expansion {
 };
 std::vector<Expansion> expansions(const std::vector<std::string>& lines, int deckFw);
 
+// 재질 카드 한 장의 밀도 · E · 푸아송비 칸 — 칸의 자리는 재질 표(export/rules/materials.inc)가 안다. 값으로 쓰지 못하는 칸의 처리는 부르는 쪽이 정한다(merge 는
+// 빈 E 를 0 으로 보고 거절하고 · 초기 응력은 까닭을 칸마다 적고 · modelmeta 는 빈 PR 을 0 으로 읽는다)
+struct Cell {
+    enum class Kind { Blank, Number, Variable, Text } kind = Kind::Blank;   // Variable — `&이름` 이 든 칸
+    double v = 0;
+    std::string text;
+};
+struct ElasticCard {
+    bool known = false;             // 그 칸들의 자리를 아는 재질인가
+    std::string name;               // 표준 이름 — 번호 이름을 풀고 _TITLE 을 뗐다(*MAT_024 → *MAT_PIECEWISE_LINEAR_PLASTICITY)
+    Cell rho, E, nu;
+};
+ElasticCard elasticCard(const std::string& keyword, const std::string& card1, int width);
+
 using PidsOfMid = std::function<std::vector<int>(int)>;   // 그 MID 를 쓰는 파트들
 // 그 파트의 것인가. 옛 꼴의 첫 칸은 MID 다 — 그 MID 를 쓰는 파트가 덱에 없으면 PID 로 본다
 bool owns(const Expansion& e, int pid, int mid, const PidsOfMid& pidsOfMid);

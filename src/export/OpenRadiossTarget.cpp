@@ -363,7 +363,7 @@ const Node* OrWriter::nodeLine(const std::string& l, int iw, std::vector<std::st
     };
     auto at = [&](const Node* n, const std::vector<std::string>& c) { return n && realOf(c, 1) == n->x && realOf(c, 2) == n->y && realOf(c, 3) == n->z; };
     std::vector<std::string> word;
-    if (l.find(',') != std::string::npos) word = cardcut::cut(l, 10).f;
+    if (cards::commaCard(l)) word = cardcut::cut(l, 10).f;
     else {
         f.clear();
         for (size_t p = 0, k = 0; p < l.size() && k < 6; ++k) { const size_t w = static_cast<size_t>(k >= 1 && k <= 3 ? rw : iw); f.push_back(deckscan::trim(l.substr(p, w))); p += w; }
@@ -371,7 +371,7 @@ const Node* OrWriter::nodeLine(const std::string& l, int iw, std::vector<std::st
     }
     const Node *a = f.empty() ? nullptr : hit(f), *b = hit(word);
     same = at(a, f);
-    if (l.find(',') != std::string::npos) { f = word; same = at(b, word); a = nullptr; }     // 쉼표 줄은 starter 도 낱말로 읽는다
+    if (cards::commaCard(l)) { f = word; same = at(b, word); a = nullptr; }     // 쉼표 줄은 starter 도 낱말로 읽는다
     else if (!same && (at(b, word) || !a)) f = word;
     else b = a;
     f.resize(std::max<size_t>(f.size(), 6));
@@ -458,7 +458,7 @@ void OrWriter::meshLines(size_t b, Ledger& led) {
         for (size_t j = B(b).begin + 1; j < B(b).end; ++j) {
             const std::string& l = L()[j];
             if (cardcut::isCommentLine(l) || cardcut::isBlank(l) || isCut(b, j)) continue;
-            const bool comma = l.find(',') != std::string::npos;       // starter 도 낱말로 읽는다 — 고칠 때도 쉼표로 적는다
+            const bool comma = cards::commaCard(l);                    // starter 도 낱말로 읽는다 — 고칠 때도 쉼표로 적는다
             const bool reals = l.find('.') != std::string::npos;       // 두께 · 각 줄은 실수 칸이고 빈 칸이 있을 수 있다
             const int w = reals ? rw : iw;
             const auto word = wordsOf(l);
@@ -866,7 +866,7 @@ void OrWriter::freeBlanks(size_t b) {
     size_t n = 0;
     for (const size_t j : dataOf(b)) {
         const std::string l = lineNow(b, j);
-        if (l.find(',') == std::string::npos) continue;
+        if (!cards::commaCard(l)) continue;
         std::vector<std::string> f;
         size_t p = 0;
         for (size_t q; (q = l.find(',', p)) != std::string::npos; p = q + 1) f.push_back(deckscan::trim(l.substr(p, q - p)));
@@ -1674,7 +1674,7 @@ void OrWriter::materialBlanks(Ledger& led) {
         std::vector<size_t> rows;                      // 자료 줄 — 제목은 뺀다
         for (size_t i = 1; i < t.size(); ++i) if (!cardcut::isCommentLine(t[i])) rows.push_back(i);
         if (endsWith(B(b).keyword, "_TITLE") && !rows.empty()) rows.erase(rows.begin());
-        auto placed = [&](size_t r) { return t[rows[r]].find(',') != std::string::npos || cardcut::cut(t[rows[r]], width(b)).fixed; };      // 칸이 어긋난 줄은 빈 칸이 어디인지 알 수 없다
+        auto placed = [&](size_t r) { return cards::commaCard(t[rows[r]]) || cardcut::cut(t[rows[r]], width(b)).fixed; };      // 칸이 어긋난 줄은 빈 칸이 어디인지 알 수 없다
         std::map<std::pair<size_t, size_t>, std::string> give;
         std::string said;
         for (const auto& d : kDefaults) {
@@ -1700,7 +1700,7 @@ void OrWriter::materialBlanks(Ledger& led) {
             std::string now = t[rows[r]];
             auto f = cardcut::cut(now, width(b)).f;
             f.resize(std::max<size_t>(f.size(), 8));
-            const bool comma = now.find(',') != std::string::npos;
+            const bool comma = cards::commaCard(now);
             bool blank = false;
             for (size_t c = 0; c < 8; ++c) {
                 const auto d = give.find({r, c});

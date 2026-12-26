@@ -18,9 +18,9 @@
   E. 파트 둘을 함께 갈아 끼워 하나만 2차면 — 옆 파트의 줄까지 먹혀 수가 어긋나도 — 까닭은 2차 파트만 말한다
   F. 덱의 섹션은 1차인데 같은 실행의 앞 elform 이 23 으로 바꿨으면, 바뀐 ELFORM 으로 까닭을 말한다
   G. 상세 메시의 번호가 띄엄띄엄하면 — 뒤 replace 가 앞 replace 가 낸 절점 · 요소 번호를 다시 내지 않는다(예전엔 개수만큼만 올려 같은 번호를 두 번 냈다 · rc 0)
-  H. 상세 메시에 그 파트의 *SECTION_SOLID 가 없고 절점이 열보다 많은 두 줄 카드가 있으면 rc 1 · 까닭(예전엔 여덟 절점 육면체로 읽어 뒤집힌 요소를 넣었다 · rc 0). 열 절점은
-     섹션이 없어도 사면체로 읽어 섹션이 있는 것과 같다.
+  H. 상세 메시에 그 파트의 *SECTION_SOLID 가 없어도 10 · 20 · 27 절점 카드는 카드의 줄 수로 읽어 섹션이 있는 것과 같은 산출이다(20 · 27 은 2026-12-26 — 그 전엔 rc 1).
      여덟 절점 카드(두 줄 · 한 줄) · 섹션이 있는 덱은 그대로다
+  I. 코너 차례를 모르는 2차 솔리드(15 · 21 · 40 절점 — ELFORM 26 · 25 · 28)의 상세 메시는 섹션이 있든 없든 rc 1 · 까닭(예전엔 섹션이 있으면 앞 여덟 칸을 코너로 넣었다 · rc 0)
 
 usage: test_replace_second_order.py <KooRemapper 바이너리>
 """
@@ -273,24 +273,51 @@ def cut(text, *kws):
     return "".join(b for b in re.split(r"(?m)^(?=\*)", text) if not b.startswith(kws))
 
 
+def wide(text, n):
+    """20 절점 카드를 n 절점 카드로 — 모자란 칸은 있는 절점 17 로 채운다(개수만 본다 · 15 면 자른다)"""
+    out, on = [], False
+    for l in text.split("\n"):
+        if l.startswith("*"):
+            on = l == "*ELEMENT_SOLID"
+        elif on and len(l.split()) == 2:
+            card = []
+        elif on and l:
+            card += l.split()
+            if len(card) == 20:
+                card = (card + ["17"] * n)[:n]
+                out += ["".join("%8s" % c for c in card[k:k + 10]) for k in range(0, n, 10)]
+            continue
+        out.append(l)
+    return "\n".join(out)
+
+
+def part_i(d):
+    print("\n[I] 코너 차례를 모르는 2차 솔리드")
+    for n, ef in ((15, 26), (21, 25), (40, 28)):
+        full = wide(deck("hex20", ef), n)
+        for tag, text, word in (("섹션 있음", full, "ELFORM %d" % ef), ("섹션 없음", cut(full, "*SECTION"), "*SECTION_SOLID 가 덱에 없음")):
+            with open(os.path.join(d, "i.k"), "w") as f:
+                f.write(text)
+            rc, log, out = assemble(d, "base.k", "i.k")
+            err = " ".join(l for l in log.split("\n") if "[ERROR]" in l)
+            check("%d 절점 · %s : rc 1 · 파일 없음 · PID 1 · 까닭 · 1차 요소로 만든 파일을 달라고 말한다" % (n, tag), rc == 1 and out is None and "PID 1(" + word in err and "1차 요소로 만든 파일" in err, err or log)
+
+
 def part_h(d):
     print("\n[H] 섹션이 없는 상세 메시")
     with open(os.path.join(d, "base.k"), "w") as f:
         f.write(deck("hex", 1))
-    for kind, ef, count in (("tet10", 16, 6 * NX), ("hex20", 23, NX)):
+    with open(os.path.join(d, "hex27.k"), "w") as f:
+        f.write(wide(deck("hex20", 24), 27))
+    for kind, ef, count in (("tet10", 16, 6 * NX), ("hex20", 23, NX), ("hex27", 24, NX)):
         for tag, kws in (("섹션 없음", ("*SECTION",)), ("파트 · 섹션 없음", ("*SECTION", "*PART"))):
             with open(os.path.join(d, "h.k"), "w") as f:
-                f.write(cut(deck(kind, ef), *kws))
+                f.write(cut(open(os.path.join(d, kind + ".k")).read(), *kws))
             rc, log, out = assemble(d, "base.k", "h.k")
-            if kind == "tet10":   # 절점 줄의 N9 · N10 이 찬 솔리드는 섹션이 없어도 10 절점 사면체로 읽는다(2026-12-23) — 섹션이 있는 상세 메시와 같은 산출
-                got = read(out) if rc == 0 and out else None
-                rc2, _, out2 = assemble(d, "base.k", "tet10.k")
-                check("tet10 · %s : 섹션이 있는 것과 같은 요소 %d 개 · 2차 솔리드를 코너만 넣었다고 말한다" % (tag, count), rc2 == 0 and got is not None and
-                      got[1] == read(out2)[1] and len(got[1]) == count and "2차 솔리드 %d 개를 코너 절점만으로 넣었다" % count in log, log)
-                continue
-            err = " ".join(l for l in log.split("\n") if "[ERROR]" in l)
-            check("%s · %s : rc 1 · 파일 없음 · 카드 %d 장(첫 EID 1) · PID 1 · 넣을 카드를 말한다" % (kind, tag, count), rc == 1 and out is None and
-                  "카드가 %d 장(첫 EID 1)" % count in err and "PID 1 의 *SECTION_SOLID 가 그 파일에 없어" in err and "ELFORM 16" in err, err or log)
+            got = read(out) if rc == 0 and out else None
+            rc2, _, out2 = assemble(d, "base.k", kind + ".k")
+            check("%s · %s : 섹션이 있는 것과 같은 요소 %d 개 · 2차 솔리드를 코너만 넣었다고 말한다" % (kind, tag, count), rc2 == 0 and got is not None and
+                  got[1] == read(out2)[1] and len(got[1]) == count and "2차 솔리드 %d 개를 코너 절점만으로 넣었다" % count in log, log)
     two = re.sub(r"(?m)^( {7}\d {7}1)((?: {6}[ \d]\d){8})$", r"\1\n\2", cut(deck("hex", 1), "*SECTION"))
     with open(os.path.join(d, "h.k"), "w") as f:
         f.write(two)
@@ -323,6 +350,7 @@ def main():
         part_f(d)
         part_g(d)
         part_h(d)
+        part_i(d)
     finally:
         shutil.rmtree(d, ignore_errors=True)
     print("\n%s" % ("ALL PASS" if not FAILS else "%d FAIL" % len(FAILS)))

@@ -1,4 +1,5 @@
 #include "parser/ShellReader.h"
+#include "parser/DeckScan.h"
 #include <sstream>
 #include <algorithm>
 #include <cctype>
@@ -115,46 +116,13 @@ bool ShellReader::parseNodeSection(std::ifstream& file) {
             return true;
         }
 
-        try {
-            // Try free format first — 단 토큰(NID · X · Y · Z) 안에 맨 앞도 지수 표기 뒤도 아닌 부호가 있으면 고정폭 칸이 붙은 줄이라 자유형식으로
-            // 읽지 않는다(2026-12-19 · 12차 K23 갈래 — `       1-1.084202172E-19 …       0       0` 를 NID 1 · X = 참 Y … 로 한 칸씩 밀어 읽었다 ·
-            // KFileReader 의 붙은 숫자 판정과 같다)
-            auto tokens = tokenize(line);
-            auto glued = [](const std::string& t) {
-                for (size_t c = 1; c < t.size(); ++c) {
-                    if (t[c] != '+' && t[c] != '-') continue;
-                    const char prev = t[c - 1];
-                    if (prev == 'e' || prev == 'E' || prev == 'd' || prev == 'D') continue;
-                    return true;
-                }
-                return false;
-            };
-            bool anyGlued = false;
-            for (size_t k = 0; k < 4 && k < tokens.size(); ++k) anyGlued = anyGlued || glued(tokens[k]);
-            if (tokens.size() >= 4 && !anyGlued) {
-                int nid = parseInt(tokens[0]);
-                double x = parseDouble(tokens[1]);
-                double y = parseDouble(tokens[2]);
-                double z = parseDouble(tokens[3]);
-                if (nid > 0) {
-                    mesh_.addNode(nid, x, y, z);
-                    continue;
-                }
-            }
-
-            // Fallback: fixed format (I8, 3E16.0)
-            if (line.length() >= 56) {
-                int nid = parseInt(line.substr(0, 8));
-                double x = parseDouble(line.substr(8, 16));
-                double y = parseDouble(line.substr(24, 16));
-                double z = parseDouble(line.substr(40, 16));
-                if (nid > 0) {
-                    mesh_.addNode(nid, x, y, z);
-                }
-            }
-        } catch (...) {
-            // Skip unparseable lines
-        }
+        // 칸 가르기는 덱 리더와 같은 공용 자다(`deckscan::splitNodeLine` — 쉼표 줄 · 칸 · 낱말). 붙은 줄(`       1-1.084202172E-19 …       0       0`)을
+        // 한 칸씩 밀어 읽지 않는다(2026-12-19 · 12차 K23 갈래)
+        std::string_view f[6];
+        const auto as = deckscan::splitNodeLine(line, 8, f);
+        if (as == deckscan::NodeLineAs::None || as == deckscan::NodeLineAs::Short) continue;
+        const int nid = parseInt(std::string(f[0]));
+        if (nid > 0) mesh_.addNode(nid, parseDouble(std::string(f[1])), parseDouble(std::string(f[2])), parseDouble(std::string(f[3])));
     }
     return true;
 }
@@ -364,29 +332,11 @@ std::string ShellReader::trim(const std::string& str) const {
     return str.substr(start, end - start + 1);
 }
 
+// 앞머리 실수(D 지수 · 지수 글자를 뺀 `1.0-3` 도 — `cards::leadReal`). 못 읽으면 0
 double ShellReader::parseDouble(const std::string& str) const {
-    std::string s = trim(str);
-    if (s.empty()) return 0.0;
-
-    // Handle LS-DYNA exponential notation (1.0-3 means 1.0e-3)
-    for (size_t i = 1; i < s.length(); ++i) {
-        if ((s[i] == '-' || s[i] == '+') && s[i-1] != 'e' && s[i-1] != 'E' &&
-            s[i-1] != 'd' && s[i-1] != 'D' && std::isdigit(s[i-1])) {
-            s.insert(i, "e");
-            break;
-        }
-    }
-
-    // Replace D/d with E/e
-    for (auto& c : s) {
-        if (c == 'd' || c == 'D') c = 'e';
-    }
-
-    try {
-        return std::stod(s);
-    } catch (...) {
-        return 0.0;
-    }
+    double v = 0.0;
+    cards::leadReal(str, v);
+    return v;
 }
 
 int ShellReader::parseInt(const std::string& str) const {

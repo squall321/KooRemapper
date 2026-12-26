@@ -5,6 +5,7 @@
 
 #include "commands/contact_helpers.h"
 
+#include "parser/CaseScope.h"
 #include "parser/IdRefs.h"
 #include "parser/IncludeScan.h"
 #include "parser/DeckScan.h"
@@ -126,15 +127,16 @@ void contactDamage(const std::vector<std::string>& lines, size_t i, const std::s
 
 }  // namespace
 
-ReferenceReport checkSetReferences(const std::vector<std::string>& lines) {
+ReferenceReport checkSetReferences(const std::vector<std::string>& lines, const CaseScope* given) {
     ReferenceReport rep;
+    const CaseScope scope = given ? *given : CaseScope(lines);
 
     // ── 1단계: 정의된 세트 ID 를 모은다 ─────────────────────────────────────
     // `*SET_<종류>[_옵션][_TITLE]` 의 **첫 데이터 카드 첫 칸**이 SID 다. `_GENERATE`/`_ADD`/
     // `_COLUMN`/`_GENERAL` 은 멤버 해석만 바꾸고 SID 자리는 같다 — 그래서 정의 수집은 안전하다.
     std::set<int> definedSets;
-    // 종류 → (SID → 처음 본 줄). 같은 종류 안에서 SID 가 겹치는지 보려고 둔다.
-    std::map<std::string, std::map<int, int>> seenSetIds;
+    // 종류 → (SID → 정의한 줄들). 같은 종류 안에서 SID 가 겹치는지 보려고 둔다.
+    std::map<std::string, std::map<int, std::vector<size_t>>> seenSetIds;
     // `*SECTION_*`·`*MAT_*` 도 **같은 종류 안에서 ID 가 유일해야 한다.** 겹치면 LS-DYNA 가 키워드 단계에서 멈춘다. 실측(2026-09-28):
     // `restack` 이 파트가 참조하지 않는 `*SECTION` 을 못 보고 그 번호를 재발행해 SECID 를 겹치게 만들었다(rc=0 이었다).
     // ★공용 카드 묶음 셈으로 센다(2026-11-22 · 미룬 결함 3차 3판 L-09) — 섹션은 `ModelAssembler::sectionDefinitionLines`, 재질은
@@ -144,12 +146,13 @@ ReferenceReport checkSetReferences(const std::vector<std::string>& lines) {
     //   정의로 단정하지 않는다(놓치는 쪽 — 오탐이 더 비싸다).
     // ⚠ `*MAT_NONLOCAL` 의 첫 칸은 제 번호 체계(IDNL)다 — 재질 번호와 견주지 않는다(예전 그대로).
     {
-        auto report = [&rep](const char* ns, const std::map<int, std::vector<size_t>>& defs) {
+        auto report = [&rep, &scope](const char* ns, const std::map<int, std::vector<size_t>>& defs) {
             std::vector<std::pair<size_t, std::string>> found;
             for (const auto& [id, at] : defs)
                 for (size_t k = 1; k < at.size(); ++k)
-                    found.push_back({at[k], "ID " + std::to_string(id) + " 가 line " + std::to_string(at[0] + 1) +
-                                                " 과 겹칩니다 — 같은 종류의 ID 는 유일해야 합니다"});
+                    if (const size_t m = scope.firstTogether(at, k); m < k)
+                        found.push_back({at[k], "ID " + std::to_string(id) + " 가 line " + std::to_string(at[m] + 1) +
+                                                    " 과 겹칩니다 — 같은 종류의 ID 는 유일해야 합니다"});
             std::sort(found.begin(), found.end());
             for (const auto& [li, what] : found) rep.damaged.push_back({(int)li + 1, std::string("*") + ns, what});
         };
@@ -192,7 +195,7 @@ ReferenceReport checkSetReferences(const std::vector<std::string>& lines) {
                 // **312장(24%)** 이 그렇다(2026-09-27 실측). 한 통으로 보면 넷 중 하나가 오탐이다.
                 if (!has(kw, "_COLLECT")) {
                     // `*SET_<종류>[_LIST][_방언][_TITLE]` 에서 **종류**만 남긴다.
-                    std::string ns = kw.substr(5);
+                    std::string ns = deckscan::kwBare(deckscan::keywordToken(kw)).substr(5);   // 줄 끝의 `CID = n` · 칸폭 표지는 종류가 아니다
                     for (const char* suf : {"_TITLE", "_COLLECT", "_GENERATE_INCREMENT",
                                             "_GENERATE", "_GENERAL", "_INTERSECT", "_ADD",
                                             "_COLUMN", "_LIST"}) {
@@ -203,13 +206,12 @@ ReferenceReport checkSetReferences(const std::vector<std::string>& lines) {
                             at = ns.find(suf);
                         }
                     }
-                    auto& slot = seenSetIds[ns][sid];
-                    if (slot > 0)
+                    auto& at = seenSetIds[ns][sid];
+                    at.push_back(j);
+                    if (const size_t m = scope.firstTogether(at, at.size() - 1); m + 1 < at.size())
                         rep.damaged.push_back({(int)j + 1, "*SET_" + ns,
-                            "SID " + std::to_string(sid) + " 가 line " + std::to_string(slot) +
+                            "SID " + std::to_string(sid) + " 가 line " + std::to_string(at[m] + 1) +
                             " 과 겹칩니다 — 같은 종류의 세트 ID 는 유일해야 합니다"});
-                    else
-                        slot = (int)j + 1;
                 }
             }
             break;                       // 첫 데이터 카드만 본다

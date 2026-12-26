@@ -71,10 +71,8 @@ struct Tally {
 std::string upperOf(std::string s) { return cards::upper(std::move(s)); }
 
 bool parseReal(const std::string& s, double& out) {
-    if (s.empty()) { out = 0.0; return true; }   // 빈 칸 = 기본값 0
-    char* end = nullptr;
-    out = std::strtod(s.c_str(), &end);
-    return end && *end == '\0';
+    out = 0.0;
+    return s.empty() || cards::wholeReal(s, out);   // 빈 칸 = 기본값 0
 }
 bool parseIntField(const std::string& s, int& out) {
     if (s.empty()) { out = 0; return true; }

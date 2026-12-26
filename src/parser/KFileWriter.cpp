@@ -97,7 +97,7 @@ static bool idsFitField(const Mesh& mesh, int fw, bool shellsFromMesh, std::stri
 // 절점 줄의 칸 from 부터를 nodes[at…] 로 바꾼 줄 — 다른 칸(EID · PID)은 그대로. 콤마 줄은 콤마로 잇는다
 static std::string withNodes(const std::string& line, int fw, int from, int at, const std::vector<int>& nodes) {
     auto f = deckscan::cardFields(line, fw);
-    const bool comma = line.find(',') != std::string::npos;
+    const bool comma = cards::commaCard(line);
     std::ostringstream out;
     for (size_t q = 0; q < f.size(); ++q) {
         const size_t n = static_cast<size_t>(at) + q - static_cast<size_t>(from);
@@ -185,11 +185,7 @@ bool KFileWriter::writeFileWithSource(const std::string& filename, const Mesh& m
             if (title) { title = false; continue; }
             if (remaining == 0) {
                 const auto f = deckscan::cardFields(l, fw);
-                int pidN = 0;
-                if (info.family == ElemFamily::SOLID && !info.conversion)
-                    if (auto it = mesh.partSolidElform.find(deckscan::fieldInt(f, 1)); it != mesh.partSolidElform.end())
-                        pidN = solidNodesFromElform(it->second);
-                span = elementCardSpan(info, f, pidN);
+                span = elementCardSpan(info, f, mesh.solidCardNodes(deckscan::fieldInt(f, 1)));
                 remaining = span.lines;
                 k = 0;
                 const int eid = deckscan::fieldInt(f, 0);

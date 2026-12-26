@@ -112,7 +112,7 @@ bool remapFragment(const std::vector<std::string>& in, const Shift& sh, int fw, 
             err = where + " — 절점·요소 블록의 빈 줄";
             return false;
         }
-        if (l.find(',') != std::string::npos) { err = where + " — 자유 형식(콤마) 줄 — 조각은 고정폭이어야 한다"; return false; }
+        if (cards::commaCard(l)) { err = where + " — 자유 형식(콤마) 줄 — 조각은 고정폭이어야 한다"; return false; }
         const int pos = setLen > 0 ? setPos % setLen : setPos;
         ++setPos;
         switch (blk) {

@@ -132,21 +132,19 @@ int intAt(const std::vector<std::string>& f, size_t i) {
     long long v = 0;
     return i < f.size() && carryover::integralField(f[i], v) ? static_cast<int>(v) : 0;
 }
-// 칸 하나 — 빈 칸은 0(기본값), 지수의 D 는 E 로(리더와 같다). 끝까지 수가 아니면 거짓
+// 칸 하나 — 빈 칸은 0(기본값). 끝까지 수가 아니면 거짓
 bool realCell(const std::vector<std::string>& f, size_t i, double& v) {
     v = 0;
-    std::string t = i < f.size() ? deckscan::trim(f[i]) : std::string();
-    std::replace_if(t.begin(), t.end(), [](char c) { return c == 'D' || c == 'd'; }, 'E');
+    const std::string t = i < f.size() ? deckscan::trim(f[i]) : std::string();
     return t.empty() || carryover::realField(t, v);
 }
 double realAt(const std::vector<std::string>& f, size_t i) { double v = 0; return realCell(f, i, v) ? v : 0.0; }
 
 // ── 리더에 먹일 줄을 칸 규칙대로 다시 적기 ──────────────────────────────────
 //
-// 리더(KFileReader)는 빈칸 · 쉼표로 가른 토큰을 칸 자리보다 먼저 본다 — 비운 칸(기본값 0 — Vol_I 19252)이 사라져 뒤 값이 앞 칸으로 당겨지고,
-// `150-2` · `1.x` 는 앞머리만 읽는다. 여러 op 이 함께 쓰는 리더라 고치지 않고 먹이는 줄을 고친다. 덱의 줄(Deck::lines)은 그대로다.
+// 리더(KFileReader)는 `150-2` · `1.x` 의 앞머리만 읽는다 — 여기서는 그런 줄을 말하고(내보낸 덱이 달라진다) 칸을 다 채워 먹인다. 덱의 줄(Deck::lines)은 그대로다.
 
-// 끝까지 수인가 — 지수는 E 또는 D(리더가 받는 꼴). 넘치는 수는 아니다. inf · nan 은 리더가 그대로 읽어 유한하지 않은 좌표로 거절한다
+// 끝까지 수인가 — 지수는 E · D · 글자를 뺀 꼴(`1.5+2`)(리더가 받는 꼴). 넘치는 수는 아니다. inf · nan 은 리더가 그대로 읽어 유한하지 않은 좌표로 거절한다
 bool wholeNumber(std::string_view s) {
     size_t i = 0, digits = 0;
     if (s.size() >= 3 && s.size() <= 9 && s.find_first_of("nN") != std::string_view::npos) {
@@ -161,7 +159,7 @@ bool wholeNumber(std::string_view s) {
     if (i < s.size() && s[i] == '.') { ++i; digits += run(); }
     if (!digits) return false;
     if (i == s.size()) return digits < 300;
-    if (s[i] != 'e' && s[i] != 'E' && s[i] != 'd' && s[i] != 'D') return false;
+    if (s[i] != 'e' && s[i] != 'E' && s[i] != 'd' && s[i] != 'D') { double v = 0; return cards::wholeReal(std::string(s), v); }
     ++i;
     if (i < s.size() && (s[i] == '+' || s[i] == '-')) ++i;
     const size_t power = run();
@@ -173,15 +171,15 @@ enum class NodeAs { Same, Cells, Odd, NoHold, Bad };   // 그대로 먹인다 ·
 // *NODE 한 줄 — NID X Y Z TC RC. 칸이 모두 수이거나 비었으면 칸이 이긴다(왼쪽 · 가운데 맞춤도). 칸에 맞춰 쓰지 않은 줄(낱말 하나가 두 칸에 걸친다)은 리더처럼 띄어쓰기로 본다
 NodeAs nodeByCells(const std::string& line, int fw, std::string& out) {
     using sv = std::string_view;
+    const bool comma = cards::commaCard(line);
     sv body(line);
-    body = body.substr(0, body.find('$'));
+    body = body.substr(0, cards::readLength(line, static_cast<size_t>(3 * fw + 3 * realFieldWidth(fw))));      // 여섯 칸 뒤의 글은 뺀다
     auto gap = [](char c) { return c == ' ' || c == '\t' || c == '\r'; };
     auto trimmed = [&](sv s) { while (!s.empty() && gap(s.front())) s.remove_prefix(1); while (!s.empty() && gap(s.back())) s.remove_suffix(1); return s; };
     std::array<sv, 6> cell{}, word{};
     size_t words = 0;
-    bool comma = false;
     for (size_t i = 0; i < body.size();) {
-        if (gap(body[i]) || body[i] == ',') { comma = comma || body[i] == ','; ++i; continue; }
+        if (gap(body[i]) || body[i] == ',') { ++i; continue; }
         size_t j = i;
         while (j < body.size() && !gap(body[j]) && body[j] != ',') ++j;
         if (words < 6) word[words] = body.substr(i, j - i);
@@ -235,7 +233,7 @@ std::string filledCard(const std::string& line, int fw, size_t least) {
 }
 // 그럴 줄인지 빨리 보는 것 — 셸은 여섯 칸이 안 되는 줄도 든다(걸음이 카드마다 다시 본다)
 bool mayHaveBlank(const std::string& line, int fw, bool shell) {
-    if (const size_t c = line.find(','); c != std::string::npos) {
+    if (cards::commaCard(line)) {
         size_t commas = 0;
         bool empty = true;
         for (const char ch : line) {
@@ -515,7 +513,7 @@ std::map<int, std::vector<size_t>> Builder::sectionLines() const {
         const bool section = b.begin < b.end && b.keyword.rfind("*SECTION_", 0) == 0;
         if (!section && b.keyword.rfind("*KEYWORD", 0) != 0) continue;
         for (size_t i = b.begin; i < b.end; ++i) {
-            text.push_back(i > b.begin && !cardcut::isCommentLine(L()[i]) && L()[i].find(',') != std::string::npos ? kw_fixedFromFree(L()[i], cardWidth(b)) : L()[i]);
+            text.push_back(i > b.begin && !cardcut::isCommentLine(L()[i]) && cards::commaCard(L()[i]) ? kw_fixedFromFree(L()[i], cardWidth(b)) : L()[i]);
             at.push_back(i);
         }
         const std::string kw = bareTitle(b.keyword);
@@ -653,8 +651,7 @@ bool Builder::readMesh(std::string& why) {
     if (gaps) {                                               // 비운 칸이 있는 요소 카드 — 카드 걸음이 자리를 알아야 해서 먼저 한 번 읽고, 채운 줄로 다시 읽는다
         const size_t before = feed.size();
         forEachGridCard(L(), all, [&](const GridCard& c) {
-            const auto elform = all.partSolidElform.find(deckscan::fieldInt(c.f, 1));
-            const auto span = elementCardSpan(parseElementKeyword(*c.keyword), c.f, elform == all.partSolidElform.end() ? 0 : solidNodesFromElform(elform->second));
+            const auto span = elementCardSpan(parseElementKeyword(*c.keyword), c.f, all.solidCardNodes(deckscan::fieldInt(c.f, 1)));
             for (size_t k = 0, i = c.line; k < static_cast<size_t>(span.nodeFirst + span.nodeLines) && i < L().size() && !deckscan::isKeywordLine(L()[i]); ++i) {
                 if (cardcut::isCommentLine(L()[i])) continue;
                 if (std::string s = filledCard(L()[i], c.fw, k ? 0 : c.family == ElemFamily::SHELL ? 6 : 2); !s.empty()) feed[i] = std::move(s);
@@ -820,8 +817,7 @@ bool Builder::readMesh(std::string& why) {
         m.elems.push_back(e);
         CardAt at;
         if (c) {
-            const auto elform = mesh.partSolidElform.find(deckscan::fieldInt(c->f, 1));
-            const auto span = elementCardSpan(parseElementKeyword(L()[b.begin]), c->f, elform == mesh.partSolidElform.end() ? 0 : solidNodesFromElform(elform->second));
+            const auto span = elementCardSpan(parseElementKeyword(L()[b.begin]), c->f, mesh.solidCardNodes(deckscan::fieldInt(c->f, 1)));
             at.line = static_cast<int>(c->line);
             at.lines = static_cast<uint8_t>(span.lines);
             at.nodeFirst = static_cast<uint8_t>(span.nodeFirst);
@@ -854,8 +850,7 @@ bool Builder::readMesh(std::string& why) {
     };
     std::map<std::pair<ElemFamily, int>, int> passed;         // 카드 걸음이 앞 줄의 둘째 줄로 보고 지나간 요소 → 그 블록
     auto rowsOf = [&](const GridCard& c) {                    // 그 카드의 자료 줄 수 — PID 가 빈 카드는 두 줄 꼴로 보이지만, 둘째 줄이 리더가 따로 읽은 요소면 그 앞까지다
-        const auto elform = all.partSolidElform.find(deckscan::fieldInt(c.f, 1));
-        const int span = elementCardSpan(parseElementKeyword(*c.keyword), c.f, elform == all.partSolidElform.end() ? 0 : solidNodesFromElform(elform->second)).lines;
+        const int span = elementCardSpan(parseElementKeyword(*c.keyword), c.f, all.solidCardNodes(deckscan::fieldInt(c.f, 1))).lines;
         int rows = 1;
         for (size_t i = c.line + 1; rows < span && i < m.deck.blocks[static_cast<size_t>(blockOfLine[c.line])].end; ++i) {
             if (cardcut::isCommentLine(L()[i])) continue;
@@ -1017,7 +1012,7 @@ void Builder::readSets() {
             const std::string& line = L()[d[k]];
             if (title && k == 0) { rows.push_back(cardcut::isBlank(line) ? std::string(kBlankTitle) : line); continue; }
             if (cards::hasParameterRef(line)) { trouble = std::string("세트 카드에 변수 참조(&)가 있다 — ") + kNoVariables; break; }
-            if (w == 10 || line.find(',') != std::string::npos) { rows.push_back(line); continue; }
+            if (w == 10 || cards::commaCard(line)) { rows.push_back(line); continue; }
             std::string row;
             for (const auto& f : cards::fieldsFixed(line, w)) {
                 if (f.size() > 10) { trouble = "20 칸 세트 카드의 값이 10 칸을 넘는다: " + f; break; }

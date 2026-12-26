@@ -32,14 +32,23 @@ std::vector<std::string> fields(const std::string& line, int w) {
 }
 std::string cell(const std::vector<std::string>& f, size_t i) { return i < f.size() ? deckscan::trim(f[i]) : std::string(); }
 
-// 실수 칸(빈 칸은 0) — 수가 아니면 처음 것을 why 에
-double number(const std::vector<std::string>& f, size_t i, const char* what, std::string& why) {
-    const std::string t = cell(f, i);
-    double v = 0;
-    if (!t.empty() && !carryover::realField(t, v) && why.empty())
-        why = std::string(what) + " 칸이 수가 아니다(" + t + (t[0] == '&' ? " — 값을 모르는 변수다)" : ")");
-    return v;
+Cell realCell(const std::vector<std::string>& f, size_t i) {
+    Cell c;
+    c.text = cell(f, i);
+    if (c.text.empty()) return c;
+    c.kind = carryover::realField(c.text, c.v) ? Cell::Kind::Number : c.text.find('&') != std::string::npos ? Cell::Kind::Variable : Cell::Kind::Text;
+    return c;
 }
+
+// 실수 칸(빈 칸은 0) — 수가 아니면 처음 것을 why 에
+double number(const Cell& c, const char* what, std::string& why) {
+    if (c.kind == Cell::Kind::Variable || c.kind == Cell::Kind::Text) {
+        if (why.empty()) why = std::string(what) + " 칸이 수가 아니다(" + c.text + (c.text[0] == '&' ? " — 값을 모르는 변수다)" : ")");
+        return 0;
+    }
+    return c.v;
+}
+double number(const std::vector<std::string>& f, size_t i, const char* what, std::string& why) { return number(realCell(f, i), what, why); }
 
 // 체적탄성률과 다 풀린 뒤의 전단탄성률로 E · 푸아송비
 void relaxed(Material& m, double K, double G, const char* what) {
@@ -51,11 +60,10 @@ void relaxed(Material& m, double K, double G, const char* what) {
 
 Material readOne(const std::string& keyword, const std::vector<std::string>& L, const matids::Set& s, int w) {
     Material m;
-    std::string name = solver_export::materialName(keyword);   // *MAT_024 → *MAT_PIECEWISE_LINEAR_PLASTICITY
-    if (endsTitle(name)) name.resize(name.size() - 6);
+    const ElasticCard c = elasticCard(keyword, L[s.card1], w);
+    const std::string& name = c.name;
     m.type = name.substr(5);
     const auto f = fields(L[s.card1], w);
-    int ro = 0, e = 0, pr = 0;
     if (name == "*MAT_GENERAL_VISCOELASTIC") {                  // Card 1 MID RO BULK … · Card 2 이완 곡선 · Card 3 ~ GI BETAI …
         m.rho = number(f, 1, "밀도(RO)", m.why);
         const double K = number(f, 2, "BULK", m.why);
@@ -76,19 +84,32 @@ Material readOne(const std::string& keyword, const std::vector<std::string>& L, 
         m.why = "이 재질의 E 는 다 눌린 뒤의 값이다 — 눌리기 전의 층에 쓰면 단단해진다";
     } else if (m.type == "ELASTIC_FLUID") {                     // Vol_II 18222 — 압력은 K 가 정하고 전단은 점성뿐이다
         m.why = "유체라 전단 강성이 없다 — E · 푸아송비로 섞으면 솔리드가 된다";
-    } else if (!solver_export::elasticCells(name, ro, e, pr)) {
+    } else if (!c.known) {
         m.why = "첫 카드에 밀도 · E · 푸아송비가 있는 재질이 아니거나 칸을 모르는 재질이다";
     } else {
-        m.rho = number(f, static_cast<size_t>(ro), "밀도(RO)", m.why);
-        m.E = number(f, static_cast<size_t>(e), "탄성 계수(E)", m.why);
-        m.nu = number(f, static_cast<size_t>(pr), "푸아송비(PR)", m.why);
+        m.rho = number(c.rho, "밀도(RO)", m.why);
+        m.E = number(c.E, "탄성 계수(E)", m.why);
+        m.nu = number(c.nu, "푸아송비(PR)", m.why);
         if (m.why.empty() && !(m.E > 0)) m.why = "탄성 계수(E)가 0 이하다 — 음수면 곡선 번호다";
-        if (m.why.empty() && !(m.nu > -1 && m.nu <= 0.5)) m.why = "푸아송비(PR) " + cell(f, static_cast<size_t>(pr)) + " 가 -1 ~ 0.5 밖이다";
+        if (m.why.empty() && !(m.nu > -1 && m.nu <= 0.5)) m.why = "푸아송비(PR) " + c.nu.text + " 가 -1 ~ 0.5 밖이다";
     }
     return m;
 }
 
 }  // namespace
+
+ElasticCard elasticCard(const std::string& keyword, const std::string& card1, int width) {
+    ElasticCard c;
+    c.name = solver_export::materialName(keyword);
+    if (endsTitle(c.name)) c.name.resize(c.name.size() - 6);
+    int ro = 0, e = 0, pr = 0;
+    if (!(c.known = solver_export::elasticCells(c.name, ro, e, pr))) return c;
+    const auto f = fields(card1, width);
+    c.rho = realCell(f, static_cast<size_t>(ro));
+    c.E = realCell(f, static_cast<size_t>(e));
+    c.nu = realCell(f, static_cast<size_t>(pr));
+    return c;
+}
 
 std::map<int, Material> materials(const std::vector<std::string>& lines, std::vector<std::string>* log) {
     std::map<int, Material> out;

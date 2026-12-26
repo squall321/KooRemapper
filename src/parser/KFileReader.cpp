@@ -331,11 +331,13 @@ void KFileReader::addSecondOrderSolid(int eid, int pid, const std::vector<int>& 
     if (!complete) mesh_.partIncompleteSolids[pid]++;
 }
 
-// *PART 와 *SECTION_SOLID 만 훑어 '이 파트 요소는 절점이 몇 개인가' 를 채운다.
-// 요소·노드 줄은 건너뛰기만 하므로 파일을 한 번 더 읽는 비용뿐이다.
+// *PART 와 *SECTION_SOLID 를 훑어 '이 파트 요소는 절점이 몇 개인가' 를 채운다. 섹션이 이 파일에 없는 파트는 옵션 없는 `*ELEMENT_SOLID` 카드의 꼴로
+// 센다(`SolidCardNodeCounter`). 파일을 한 번 더 읽는다.
 void KFileReader::prescanPartSections(std::istream& file) {
     std::map<int, int> secElform;   // SECID → ELFORM
     std::map<int, int> partSec;     // PID → SECID
+    std::set<int> sections;         // 이 파일에 있는 SECID — ELFORM 이 빈 칸(기본 정식)이어도
+    SolidCardNodeCounter cardNodes; // 섹션이 이 파일에 없는 파트의 카드가 적은 절점 수
 
     // ★칸 폭은 덱 선언(첫 `*KEYWORD` 카드)과 키워드 접미사를 따른다(2026-11-22 · 3차 3판 L-12) — 예전엔 늘 10 칸이라 LONG=Y 덱에서 2차 솔리드
     //   파트를 못 알아봐 두 줄 꼴 요소를 한 줄 꼴로 읽었다(HEX20 100 요소가 200 · 정의 안 된 카드 100 · 음의 야코비안 — rc 0)
@@ -347,7 +349,7 @@ void KFileReader::prescanPartSections(std::istream& file) {
         if (cm != std::string::npos) body = body.substr(0, cm);
         while (!body.empty() && (body.back() == '\r' || body.back() == '\n')) body.pop_back();
         std::string f;
-        if (body.find(',') == std::string::npos && body.size() > idx * static_cast<size_t>(fw)) {
+        if (!cards::commaCard(body) && body.size() > idx * static_cast<size_t>(fw)) {
             f = body.substr(idx * static_cast<size_t>(fw), static_cast<size_t>(fw));
         } else {
             std::vector<std::string> toks;
@@ -374,7 +376,7 @@ void KFileReader::prescanPartSections(std::istream& file) {
         const size_t cm = body.find('$');
         if (cm != std::string::npos) body = body.substr(0, cm);
         std::string f;
-        if (body.find(',') == std::string::npos && body.size() > idx * static_cast<size_t>(fw)) {
+        if (!cards::commaCard(body) && body.size() > idx * static_cast<size_t>(fw)) {
             f = body.substr(idx * static_cast<size_t>(fw), static_cast<size_t>(fw));
         } else {
             std::vector<std::string> toks;
@@ -410,6 +412,7 @@ void KFileReader::prescanPartSections(std::istream& file) {
                 if (w > 0) deckFw = w;
             }
             fw = keywordFieldWidth(line, deckFw) >= 20 ? 20 : 10;
+            cardNodes.keyword(line, deckFw);
             std::string up = line.substr(g);
             for (auto& c : up) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
             if (up.rfind("*PART", 0) == 0 && up.rfind("*PART_ADAPTIVE", 0) != 0) mode = 1;
@@ -428,6 +431,9 @@ void KFileReader::prescanPartSections(std::istream& file) {
             int sid = field(line, 0), ef = field(line, 1);
             if (ef == 0) ef = negativeField(line, 1);
             if (sid > 0 && ef != 0 && !secElform.count(sid)) secElform[sid] = ef;
+            if (sid > 0 && line.find('&') == std::string::npos) sections.insert(sid);   // ELFORM 칸이 `&변수` 면 모르는 섹션이다
+        } else {
+            cardNodes.data(line);
         }
     }
 
@@ -439,6 +445,11 @@ void KFileReader::prescanPartSections(std::istream& file) {
         int n = solidNodesFromElform(it->second);
         if (n > 0) pidHighOrderNodes_[ps.first] = n;
     }
+    for (const auto& [pid, n] : cardNodes.counts()) {   // 섹션이 이 파일에 없다(나눈 덱) — 카드 꼴이 말한다
+        const auto ps = partSec.find(pid);
+        if (ps == partSec.end() || !sections.count(ps->second)) pidHighOrderNodes_[pid] = n;
+    }
+    mesh_.partSolidCardNodes = pidHighOrderNodes_;
 }
 
 bool KFileReader::parseFile(std::istream& file) {
@@ -653,26 +664,24 @@ size_t tokenizeRanges(const std::string& line, RdTok* out, size_t maxOut) {
 // 길거나 80 칸까지 빈칸을 채운 쉼표 줄을 칸으로 잘라 다른 번호의 요소로 읽었다(rc 0 · 2026-12-23). 그 뒤의 쉼표는 `$` 글의 것이다
 bool commaBefore(const std::string& line, size_t width) { return line.find(',') < width; }
 
-// 토큰 하나가 숫자 **여러 개**를 품고 있나 — 고정형식 칸이 부호로 붙어 버린 흔적이다.
-//
-// 판정은 좁게 한다. 부호(`+`/`-`)가 **토큰 맨 앞도 아니고 지수 표기(`E`/`D` 바로 뒤)도 아닌**
-// 자리에 나오면 그 토큰은 숫자 두 개가 붙은 것이다.
-//   `-1.5`            → 맨 앞 부호, 정상
-//   `1.0E-3`·`1.0D+3` → 지수 부호, 정상
-//   `1.23E+01-2.34E+01` → 붙었다
-// (범위 토큰에서 본다 — B16)
-bool nd_hasGluedNumbers(const RdTok* toks, size_t n, size_t from, size_t to) {
-    for (size_t i = from; i < to && i < n; ++i) {
-        for (const char* c = toks[i].b + 1; c < toks[i].e; ++c) {
-            if (*c != '+' && *c != '-') continue;
-            const char prev = c[-1];
-            if (prev == 'e' || prev == 'E' || prev == 'd' || prev == 'D') continue;
-            return true;
-        }
-    }
-    return false;
-}
+// 요소 줄에서 카드 뒤의 글(`$` · 80 칸 뒤)을 뗀다. 예전엔 그 글까지 칸으로 세어, 두 줄 꼴의 첫 줄 「       1       1  $ 판, 위」 를 절점 칸이 모자란
+// 카드로 보고 그 요소를 잃었다(2026-12-26)
+void dropTrailingText(std::string& line, int fw) { line.resize(cards::cardLength(line, fw)); }
 
+// 고정 칸으로 읽을 요소 줄인가 — 앞 need 칸을 채울 만큼 길고 그 안에 쉼표가 없다(cells 는 그 카드의 칸 수). 칸보다 좁게 띄어 쓴 줄(`     5    1    5    6 …`)은
+// 뒤에 빈칸이 80 칸까지 붙거나 뒤 칸을 0 으로 채우면 길이로는 고정 칸과 같다. 한 칸에 낱말이 둘이면 띄어쓰기로 읽는다 — 예전엔 칸으로 잘라 다른 절점을
+// 이은 요소로 읽었다(rc 0 · 2026-12-26). 찬 글이 need 칸이나 cells 칸에서 끝나는 보통의 줄은 더 보지 않는다
+bool fixedCard(const std::string& line, int fw, int need, int cells) {
+    const size_t w = static_cast<size_t>(fw), n = static_cast<size_t>(need);
+    if (line.size() < n * w || commaBefore(line, n * w)) return false;
+    const size_t end = line.find_last_not_of(" \t") + 1;
+    if (end > (static_cast<size_t>(cells) - 1) * w || (end > (n - 1) * w && end <= n * w)) return true;
+    for (size_t p = 1, word = 0; p < end; ++p)                    // word — 이 칸에서 끝난 낱말이 있다
+        if (p % w == 0) word = 0;
+        else if (line[p] == ' ' || line[p] == '\t') word = word || (line[p - 1] != ' ' && line[p - 1] != '\t');
+        else if (word) return false;
+    return true;
+}
 
 }  // namespace
 
@@ -680,9 +689,8 @@ bool KFileReader::parseNodeSection(std::istream& file) {
     std::string line;
     std::streampos lastPos;
     std::streamoff pos = file.tellg();   // 다음 줄의 자리 — 줄마다 tellg 하지 않는다(getlineTracked)
-    int nodeCount = 0;
-    int skippedLines = 0;
-
+    // 번호 칸 폭은 섹션이 선언한 것이다 — 8 칸으로 자르면 i10 덱의 NID 칸(1-10)이 좌표 첫 글자를 물어 22 가 220 이 된다
+    const int nfw = sectionFieldWidth();
 
     while (true) {
         lastPos = pos;  // Save position BEFORE reading line
@@ -708,88 +716,18 @@ bool KFileReader::parseNodeSection(std::istream& file) {
             return true;
         }
 
-        // Parse node data
-        // LS-DYNA format: nid, x, y, z [, tc, rc] (can be fixed or free format)
-        // Fixed format: I8, 3E16.0, [2I8] (nid=8chars, x/y/z=16chars each, tc/rc=8chars each optional)
-        // Minimum length for fixed format: 8 + 16 + 16 + 16 = 56 chars (without tc/rc)
-        // With tc/rc: 56 + 8 + 8 = 72 chars
-        bool parsed = false;
-        try {
-            // Try free format first (comma or space separated)
-            // This handles most real-world k-files where data is space-separated
-            RdTok tokens[6];
-            const size_t ntok = tokenizeRanges(line, tokens, 6);   // tokenize 와 같은 가르기 — 줄마다 벡터를 짓지 않는다(B16)
-            // ⚠ 토큰이 4개여도 자유형식이 아닐 수 있다 — 칸이 꽉 찬 고정형식 줄에서 좌표가
-            // 부호로 **붙어 버리면** 한 토큰이 숫자 여러 개를 품는다. 그런데 TC/RC 칸의 `0` 두
-            // 개가 토큰 수를 4로 만들어 이 자유형식 가지가 이겼다(2026-09-25 실측).
-            //
-            //   `       2 1.234567890E+01-2.345678900E+01-3.456789000E+01       0       0`
-            //   → 토큰 ['2', '1.23…E+01-2.34…E+01-3.45…E+01', '0', '0']
-            //   → x=12.345679 · y=0 · z=0   (참값 y=-23.456789 · z=-34.567890)
-            //
-            // **rc=0 이고 아무 말도 안 했다.** 표준 Vol_I 카드인데 기하가 조용히 뭉개진다.
-            // 그래서 '붙은 숫자' 가 보이면 자유형식 결과를 채택하지 않고 고정폭으로 넘긴다.
-            // 자유형식 우선 자체는 그대로 둔다 — 리포의 자체 산출 덱들이 그 순서에 기대고 있다.
-            // ★번호 칸도 본다(2026-12-19 · 12차 K23 · deck_variants 두 갈래가 따로 잡음) — 음수 x 가 칸을 꽉 채우면 번호 칸에 붙는다
-            //   (`      16-1.599999960e-03 …` · `       1-1.084202172E-19 …       1       0`). 예전엔 좌표 칸만 보아 그 토큰을 번호(앞머리 읽기)로 · y 를 x 로
-            //   읽었다 — 다른 칸이 띄어 있으면 토큰 수가 맞아 자유형식이 이겼다(rc 0 · LS-PrePost 덱의 절점을 옮겨 다시 쓰면 생긴다 · 말뭉치 /data
-            //   drop_attitude/taylor_A.k 의 info bbox 최대 (0.0212, 3.0, 3.0) · applyfold 도 같은 덱에서 「요구한 변환과 다르다」 로 멈췄다).
-            //   NID · TC · RC 토큰 안의 부호는 숫자 둘이 붙은 흔적이다
-            if (ntok >= 4 && !nd_hasGluedNumbers(tokens, std::min<size_t>(ntok, 6), 0, 6)) {
-                int nid = parseIntRange(tokens[0].b, tokens[0].e);
-                double x = parseDoubleRange(tokens[1].b, tokens[1].e);
-                double y = parseDoubleRange(tokens[2].b, tokens[2].e);
-                double z = parseDoubleRange(tokens[3].b, tokens[3].e);
-                // TC/RC — 예전에는 버렸다. 그러면 `KFileWriter` 경로가 구속을 지운 덱을 낸다.
-                const int tc = ntok >= 5 ? parseIntRange(tokens[4].b, tokens[4].e) : 0;
-                const int rc = ntok >= 6 ? parseIntRange(tokens[5].b, tokens[5].e) : 0;
-
-                if (nid > 0) {
-                    mesh_.addNode(nid, x, y, z, tc, rc);
-                    nodeCount++;
-                    parsed = true;
-
-                    continue;
-                }
-            }
-
-            // Fallback to strict fixed format (for packed data without spaces)
-            // Fixed format has 8-char ID, then 16-char coordinate fields
-            // Coordinates may not have spaces between them (e.g., "-1.0e+00-2.0e+00")
-            // 칸이 붙어 있는 줄은 섹션이 선언한 폭 그대로 잘라야 한다 — 8 칸으로 자르면
-            // i10 덱의 NID 칸(1-10)이 좌표 첫 글자를 물어 22 가 220 이 된다.
-            const int nfw = sectionFieldWidth();
-            const int rfw = realFieldWidth(nfw);
-            if (!parsed && line.length() >= (size_t)(nfw + rfw * 3)) {
-                int nid = parseInt(line.substr(0, nfw));
-                double x = parseDouble(line.substr(nfw, rfw));
-                double y = parseDouble(line.substr(nfw + rfw, rfw));
-                double z = parseDouble(line.substr(nfw + rfw * 2, rfw));
-                // TC/RC 는 좌표 뒤에 정수 칸 둘로 온다. **칸 폭은 섹션이 정한 것**을 쓴다 —
-                // 56/64 로 못 박으면 i10 덱에서 자리가 어긋난다.
-                int tc = 0, rc = 0;
-                {
-                    const size_t base = (size_t)(nfw + rfw * 3);
-                    if (line.length() >= base + (size_t)nfw) tc = parseInt(line.substr(base, nfw));
-                    if (line.length() >= base + (size_t)nfw * 2) rc = parseInt(line.substr(base + nfw, nfw));
-                }
-
-                if (nid > 0) {
-                    mesh_.addNode(nid, x, y, z, tc, rc);
-                    nodeCount++;
-                    parsed = true;
-                }
-            }
-
-            if (!parsed) {
-                skippedLines++;
-            }
-        }
-        catch (const std::exception& e) {
-            errorMessage_ = "Error parsing node at line " + std::to_string(currentLine_) +
-                          ": " + e.what();
-            return false;
-        }
+        // 칸 가르기는 공용 자(`deckscan::splitNodeLine` — 쉼표 줄 · 칸 · 낱말) 하나다. 여기서 값을 치른 규율 둘 —
+        //   · 칸이 꽉 차 좌표가 부호로 붙은 줄(`2 1.234567890E+01-2.345678900E+01-3.456789000E+01       0       0`)에 TC/RC 의 `0` 둘이 있으면 낱말
+        //     수가 넷이 되어, 낱말 차례로 읽으면 y · z 가 0 이 된다(rc 0 · 2026-09-25). 번호 칸에 음수 x 가 붙은 줄(`       1-1.084202172E-19 …`)도
+        //     같다(2026-12-19 · 12차 K23 — 한 칸씩 밀렸다). 그런 줄은 칸대로 읽는다.
+        //   · 칸에 맞춰 쓰지 않은 줄(좌표를 10 · 20 칸으로 적은 리포의 예제 · 자체 산출)은 낱말 차례로 읽는다.
+        std::string_view f[6];
+        const auto as = deckscan::splitNodeLine(line, nfw, f);
+        const auto intOf = [&](std::string_view t) { return t.empty() ? 0 : parseIntRange(t.data(), t.data() + t.size()); };
+        const auto realOf = [&](std::string_view t) { return t.empty() ? 0.0 : parseDoubleRange(t.data(), t.data() + t.size()); };
+        const int nid = as == deckscan::NodeLineAs::None || as == deckscan::NodeLineAs::Short ? 0 : intOf(f[0]);
+        // TC/RC — 예전에는 버렸다. 그러면 `KFileWriter` 경로가 구속을 지운 덱을 낸다.
+        if (nid > 0) mesh_.addNode(nid, realOf(f[1]), realOf(f[2]), realOf(f[3]), intOf(f[4]), intOf(f[5]));
 
         reportProgress(pos);
     }
@@ -836,13 +774,15 @@ bool KFileReader::parseElementSolidSection(std::istream& file) {
             return true;
         }
 
+        dropTrailingText(line, sectionFieldWidth());
+
         const bool uncounted = uncountedNext;
         uncountedNext = false;
         const bool afterIds = tshellIds;
         tshellIds = false;
         if (afterIds) {   // 앞 줄이 「EID PID」 — 이 줄이 절점 줄(「N1 … N8」 · 뒤에 0 둘을 단 솔리드의 둘째 줄 꼴)이면 두 줄로 적은 두께 셸이다
             const auto t = tokenize(line);
-            if (t.size() < 4 ? line.size() > static_cast<size_t>(sectionFieldWidth()) * 7 : t.size() < 10 || (t[8] == "0" && t[9] == "0"))
+            if (t.size() < 4 ? line.find_last_not_of(" \t") + 1 > static_cast<size_t>(sectionFieldWidth()) * 7 : t.size() < 10 || (t[8] == "0" && t[9] == "0"))
                 ++mesh_.readerTwoLineTshells;
         }
 
@@ -862,8 +802,7 @@ bool KFileReader::parseElementSolidSection(std::istream& file) {
             // normal: eid(8)+pid(8)+n1-n8(8*8) = 80 chars
             {
                 int fw = sectionFieldWidth();
-                int minLen = fw * 10;  // eid + pid + 8 nodes
-                if (line.length() >= (size_t)minLen && !commaBefore(line, (size_t)minLen)) {
+                if (fixedCard(line, fw, 10, 10)) {
                     int eid = parseIntAt(line, 0, fw);
                     int pid = parseIntAt(line, fw, fw);
                     std::array<int, 8> nodeIds;
@@ -976,6 +915,7 @@ bool KFileReader::parseElementSolidSection(std::istream& file) {
                     }
 
                     // Got a non-comment, non-empty line
+                    if (!isKeywordLine(nodeLine)) dropTrailingText(nodeLine, sectionFieldWidth());
                     break;
                 }
 
@@ -1010,8 +950,8 @@ bool KFileReader::parseElementSolidSection(std::istream& file) {
                             if (want <= 0) return;
                             // 고정폭을 먼저 본다(붙은 절점 번호는 공백으로 가를 수 없다) — 쉼표가 없고 그 카드의 마지막 칸이
                             // 시작하는 길이면 고정폭이다. 모자란 칸은 0 으로 둔다(카드가 모자랐다는 표시).
-                            const bool fixed = ln.find(',') == std::string::npos &&
-                                               ln.length() > static_cast<size_t>(fwN * (want - 1));
+                            const bool fixed = !cards::commaCard(ln) &&
+                                               ln.find_last_not_of(" \t") + 1 > static_cast<size_t>(fwN * (want - 1));
                             if (fixed) {
                                 for (int q = 0; q < want; ++q) {
                                     const size_t off = static_cast<size_t>(q * fwN);
@@ -1046,6 +986,7 @@ bool KFileReader::parseElementSolidSection(std::istream& file) {
                                 sectionEnded = true;
                                 break;
                             }
+                            dropTrailingText(more, fwN);
                             take(more);
                         }
                         while (static_cast<int>(all.size()) < n) all.push_back(0);
@@ -1096,7 +1037,7 @@ bool KFileReader::parseElementSolidSection(std::istream& file) {
                 bool parsedNodeLine = false;
                 {
                     int fw = sectionFieldWidth();
-                    if (nodeLine.length() >= (size_t)(fw * 8) && !commaBefore(nodeLine, (size_t)(fw * 8))) {
+                    if (fixedCard(nodeLine, fw, 8, 10)) {
                         std::array<int, 8> nodeIds;
                         for (int i = 0; i < 8; ++i) {
                             nodeIds[i] = parseInt(nodeLine.substr(i * fw, fw));
@@ -1280,6 +1221,8 @@ bool KFileReader::parseElementShellSection(std::istream& file) {
             break;
         }
 
+        dropTrailingText(line, fw);
+
         const bool uncounted = uncountedNext;
         uncountedNext = false;
 
@@ -1298,7 +1241,7 @@ bool KFileReader::parseElementShellSection(std::istream& file) {
             // 고정 칸: EID PID N1..N4 = 칸 6 개. 폭은 섹션이 선언한 값이다(8 / 10 / 20).
             // 8 칸으로 못박으면 i10 덱에서 "      7001         4" 를 eid=70, pid=1 로 읽어
             // 덱에 없던 유령 요소가 실제 파트에 들어간다.
-            if (line.length() >= (size_t)(fw * 6) && !commaBefore(line, (size_t)(fw * 6))) {
+            if (fixedCard(line, fw, 6, 10)) {
                 int eid = parseInt(line.substr(0, (size_t)fw));
                 int pid = parseInt(line.substr((size_t)fw, (size_t)fw));
                 if (eid > 0 && pid > 0) {
@@ -1521,74 +1464,43 @@ bool KFileReader::parseSectionShellSection(std::istream& file) {
     // Card 1: SECID(10) ELFORM(10) SHRF(10) NIP(10) PROPT(10) QR/IRID(10) ICOMP(10) SETYP(10)
     // Card 2: T1(10) T2(10) T3(10) T4(10) NLOC(10) MAREA(10) IDOF(10) EDGSET(10)
     // We extract SECID from card 1 and T1 from card 2.
+    // ★한 키워드 아래 쌓인 묶음마다(2026-12-26) — 묶음의 줄 수는 번호 훑기와 같은 셈이다(sectionSetRows). 예전엔 첫 묶음만 읽어 둘째 섹션을 쓰는 셸의 두께를 몰랐고
+    //   (formstrain 은 그 파트를 말없이 건너뛰었다 · rc 0), 빈 제목 줄을 건너뛰어 Card 1 을 제목으로 읽었다
+    const int cw = cardFieldWidth();   // LONG 이면 20
+    const size_t title = currentKeyword_.find("TITLE") != std::string::npos ? 1 : 0;
+    std::vector<std::string> rows;   // 블록의 데이터 줄 — 빈 줄도 카드다
     std::string line;
-    std::streampos lastPos;
-    bool hasTitle = (currentKeyword_.find("TITLE") != std::string::npos);
-
-    // Skip title line if _TITLE variant
-    if (hasTitle) {
-        while (true) {
-            lastPos = file.tellg();
-            if (!std::getline(file, line)) return true;
-            currentLine_++;
-            linesProcessed_++;
-            if (!line.empty() && line.back() == '\r') line.pop_back();
-            if (line.empty() || isCommentLine(line)) continue;
-            if (isKeywordLine(line)) { file.seekg(lastPos); currentLine_--; linesProcessed_--; return true; }
-            break; // consumed title line
-        }
-    }
-
-    // Card 1: read SECID
-    int secId = 0;
-    while (true) {
-        lastPos = file.tellg();
-        if (!std::getline(file, line)) return true;
+    for (std::streampos at = file.tellg(); std::getline(file, line); at = file.tellg()) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (isKeywordLine(line)) { file.seekg(at); break; }
         currentLine_++;
         linesProcessed_++;
-        if (!line.empty() && line.back() == '\r') line.pop_back();
-        if (line.empty() || isCommentLine(line)) continue;
-        if (isKeywordLine(line)) { file.seekg(lastPos); currentLine_--; linesProcessed_--; return true; }
-        try {
-            const int cw = cardFieldWidth();   // LONG 이면 20
-            if ((int)line.length() >= cw) {
-                secId = parseInt(line.substr(0, cw));
-            } else {
-                auto tokens = tokenize(line);
-                if (!tokens.empty()) secId = parseInt(tokens[0]);
-            }
-        } catch (...) {}
-        break;
+        if (!isCommentLine(line)) rows.push_back(line);
     }
-
-    // Card 2: read T1 (first field)
-    double thickness = 0.0;
-    while (true) {
-        lastPos = file.tellg();
-        if (!std::getline(file, line)) break;
-        currentLine_++;
-        linesProcessed_++;
-        if (!line.empty() && line.back() == '\r') line.pop_back();
-        if (line.empty() || isCommentLine(line)) continue;
-        if (isKeywordLine(line)) { file.seekg(lastPos); currentLine_--; linesProcessed_--; break; }
-        try {
-            const int cw = cardFieldWidth();
-            if ((int)line.length() >= cw) {
-                thickness = parseDouble(line.substr(0, cw));
-            } else {
-                auto tokens = tokenize(line);
-                if (!tokens.empty()) thickness = parseDouble(tokens[0]);
-            }
-        } catch (...) {}
-        break;
+    auto first = [&](const std::string& l) {   // 첫 칸 — 칸보다 짧은 줄은 첫 낱말
+        if ((int)l.length() >= cw) return l.substr(0, cw);
+        const auto words = tokenize(l);
+        return words.empty() ? std::string() : words[0];
+    };
+    auto keep = [&](size_t card1) {   // 그 묶음의 섹션을 담는다 — 번호나 두께를 못 읽으면 false
+        int id = 0;
+        double t = 0.0;
+        try { id = parseInt(first(rows[card1])); } catch (...) {}
+        try { t = parseDouble(first(rows[card1 + 1])); } catch (...) {}
+        if (id > 0 && t > 0) mesh_.shellSections[id] = SectionShellData(id, t);
+        return id > 0 && t > 0;
+    };
+    bool any = false;
+    for (size_t a = 0; a + title + 1 < rows.size();) {
+        any = keep(a + title) || any;
+        const int n = sectionSetRows("*SECTION_SHELL", rows[a + title], cw);
+        if (n < 0) break;
+        a += title + static_cast<size_t>(n);
     }
-
-    if (secId > 0 && thickness > 0) {
-        mesh_.shellSections[secId] = SectionShellData(secId, thickness);
+    if (!any) {   // 카드 사이에 빈 줄이 낀 덱 — 예전처럼 빈 줄을 건너 첫 묶음만
+        rows.erase(std::remove(rows.begin(), rows.end(), std::string()), rows.end());
+        if (rows.size() > title + 1) keep(title);
     }
-
-    // Skip remaining cards
-    skipToNextKeyword(file);
     return true;
 }
 
@@ -2167,9 +2079,7 @@ std::vector<std::string> KFileReader::tokenize(const std::string& line) const {
 }
 
 std::vector<std::string> KFileReader::tokenizeFixed(const std::string& line, int fieldWidth) const {
-    // 쉼표 줄은 자유 형식(Vol_I) — 재질 카드가 이 길로 온다. 첫 쉼표 앞에 칸이 둘 이상이면 고정 칸 카드 뒤에 붙은 글(`… 0.3  $ steel, mild`)의 쉼표다
-    if (const size_t c = line.find(','); c != std::string::npos && trim(line.substr(0, c)).find_first_of(" \t") == std::string::npos)
-        return deckscan::cardFields(line, fieldWidth);
+    if (cards::commaCard(line)) return deckscan::cardFields(line, fieldWidth);   // 쉼표 줄은 자유 형식(Vol_I) — 재질 카드가 이 길로 온다
     std::vector<std::string> tokens;
 
     for (size_t i = 0; i < line.length(); i += fieldWidth) {
@@ -2209,28 +2119,10 @@ static void rdTrimRange(const char*& b, const char*& e) {
     while (e > b && std::isspace(static_cast<unsigned char>(e[-1]))) --e;
 }
 
-// std::stod 와 같은 규칙 — 숫자를 하나도 못 읽으면(invalid_argument) · strtod 가 ERANGE 면(out_of_range — 넘침 · 아래넘침 모두) 0.0.
-// 'D' · 'd' 지수는 'E' · 'e' 로 읽는다(LS-DYNA). 예전엔 칸마다 trim · 바꾼 글 두 벌을 지었다(B16 · 2026-12-04)
+// 앞머리 실수(`cards::leadReal` — std::stod 규칙에 D 지수 · 지수 글자를 뺀 `2.1+5`). 못 읽거나 넘치면 0.0
 double KFileReader::parseDoubleRange(const char* b, const char* e) const {
-    rdTrimRange(b, e);
-    if (b == e) return 0.0;
-    char buf[128];
-    const size_t n = static_cast<size_t>(e - b);
-    std::string longText;
-    char* text = buf;
-    if (n >= sizeof(buf)) { longText.assign(b, e); text = &longText[0]; }
-    else { std::memcpy(buf, b, n); buf[n] = '\0'; }
-    for (char* c = text; *c; ++c) {
-        if (*c == 'D') *c = 'E';
-        else if (*c == 'd') *c = 'e';
-    }
-    const int savedErrno = errno;
-    errno = 0;
-    char* end = nullptr;
-    const double v = std::strtod(text, &end);
-    const bool range = (errno == ERANGE);
-    errno = savedErrno;
-    if (end == text || range) return 0.0;
+    double v = 0.0;
+    cards::leadReal(b, e, v);
     return v;
 }
 

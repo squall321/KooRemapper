@@ -81,7 +81,7 @@ bool split(const std::string& raw, const Fragment::Schema& s, int fw, std::vecto
     std::string body = tail ? raw : raw.substr(0, raw.find('$'));
     while (!body.empty() && std::isspace(static_cast<unsigned char>(body.back()))) body.pop_back();
     const size_t n = s.cells.size();
-    if (body.find(',') != std::string::npos && !(tail && body.find(',') > static_cast<size_t>(widthOf(s.cells[0].w, fw)))) {
+    if (cards::commaCard(body) && !(tail && body.find(',') > static_cast<size_t>(widthOf(s.cells[0].w, fw)))) {
         for (size_t p = 0; p <= body.size();) {
             size_t e = std::min(body.find(',', p), body.size());
             if (tail && f.size() + 1 == n) e = body.size();
@@ -97,7 +97,8 @@ bool split(const std::string& raw, const Fragment::Schema& s, int fw, std::vecto
             if (s.cells[k].w != 'A' && f.back().find_first_of(" \t") != std::string::npos) loose = true;
             p += w;
         }
-        if (p < body.size()) f.push_back(deckscan::trim(body.substr(p)));
+        const size_t read = fw >= 20 ? 160 : 80;             // 그 뒤의 글은 LS-DYNA 가 읽지 않는다(Vol_I 2-27)
+        if (p < std::min(body.size(), read)) f.push_back(deckscan::trim(body.substr(p, read - p)));
         if (loose) {
             f.clear();
             for (size_t a = body.find_first_not_of(" \t"); a != std::string::npos;) {

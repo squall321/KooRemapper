@@ -25,9 +25,27 @@ bool keywordLine(const std::string& l) { return deckscan::isKeywordLine(l); }
 // 진짜 Card 1 을 건넜다(11-08 S8 · S10 의 퇴행)
 bool commentLine(const std::string& l) { return !l.empty() && l[0] == '$'; }
 
-// 묶음 한 벌의 데이터 줄 수(`_TITLE` 제목 줄은 뺀다) — 모르면 -1. Vol II R16 의 카드 요약 그대로(MaterialIds.h 머리말)
-int setRows(const std::string& base, const std::string& card1, int w) {
-    if (card1.find(',') != std::string::npos) return -1;   // 자유 형식 — 칸 자리를 모른다
+// `*MAT_ORIENTED_CRACK` 의 Card 2(SOFT CVELO)는 선택이다(Vol II 2-220) — Card 1 다음 줄이 그 카드인가. 칸이 둘뿐이라 셋째 칸부터 차 있으면 다음 묶음의 Card 1
+// 이고(E 가 셋째 칸이다), 앞 두 칸이 수가 아니면 다음 묶음의 제목이다. 제목이 있는 블록에서 그다음 줄이 Card 1 꼴이면(번호 · E) 그 줄은 수로 적은 · 빈 제목이다
+bool crackCard2(const std::vector<std::string>& lines, const std::vector<size_t>& rows, size_t card1, int w, bool title) {
+    if (card1 + 1 >= rows.size()) return false;
+    double v = 0;
+    const auto f = deckscan::cardFields(lines[rows[card1 + 1]], w);
+    for (size_t k = 0; k < f.size(); ++k) {
+        const std::string t = deckscan::trim(f[k]);
+        if (!t.empty() && (k >= 2 || (t[0] != '&' && !carryover::realField(t, v)))) return false;
+    }
+    if (!title || card1 + 2 >= rows.size()) return true;
+    const auto g = deckscan::cardFields(lines[rows[card1 + 2]], w);
+    long long id = 0;
+    return !(g.size() > 2 && carryover::integralField(g[0], id) && carryover::realField(deckscan::trim(g[2]), v));
+}
+
+// 묶음 한 벌의 데이터 줄 수(`_TITLE` 제목 줄은 뺀다) — 모르면 -1. Vol II R16 의 카드 요약 그대로(MaterialIds.h 머리말). at — rows 에서 Card 1 의 차례
+int setRows(const std::string& base, const std::vector<std::string>& lines, const std::vector<size_t>& rows, size_t at, int w, bool title) {
+    const std::string& card1 = lines[rows[at]];
+    if (cards::commaCard(card1)) return -1;   // 자유 형식 — 칸 자리를 모른다
+    if (base == "*MAT_ORIENTED_CRACK" || base == "*MAT_017") return crackCard2(lines, rows, at, w, title) ? 2 : 1;
     const bool fluid = base == "*MAT_ELASTIC_FLUID" || base == "*MAT_001_FLUID";
     if (fluid || base == "*MAT_ELASTIC" || base == "*MAT_001") {
         // Card 1.1(EFUNC CNVT ITERLM)은 E < 0 일 때 온다 · Card 2(VC CP)는 `_FLUID` 일 때 온다
@@ -62,8 +80,7 @@ int midOf(const std::string& card1, int w) {
 // 어긋난 줄이면 첫 토큰을 바꾼다(토큰 길이가 바뀌면 고정폭 줄의 뒤 칸이 밀린다 — 칸이 맞는 줄은 그 길로 가지 않는다)
 std::string withMid(const std::string& line, int w, int newMid) {
     const std::string val = std::to_string(newMid);
-    const size_t comma = line.find(',');
-    if (comma != std::string::npos) return val + line.substr(comma);
+    if (cards::commaCard(line)) return val + line.substr(line.find(','));
     const std::string head0 = deckscan::trim(line.substr(0, std::min(line.size(), static_cast<size_t>(w))));
     long long probe = 0;
     if (!head0.empty() && carryover::integralField(head0, probe) && val.size() <= static_cast<size_t>(w)) {
@@ -107,7 +124,7 @@ Scan scan(const std::vector<std::string>& lines) {
         for (size_t a = 0; a < rows.size();) {
             if (a + t >= rows.size()) break;                                  // 묶음이 제목 줄에서 끝났다 — Card 1 이 없다
             const int mid = midOf(lines[rows[a + t]], w);
-            const int n = setRows(base, lines[rows[a + t]], w);
+            const int n = setRows(base, lines, rows, a + t, w, title);
             if (mid <= 0) { rest = a; break; }                                // 묶음의 MID 칸이 정수가 아니다(빈 칸 · 이름표)
             Set s;
             s.mid = mid;

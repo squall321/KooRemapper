@@ -179,7 +179,7 @@ std::vector<ContactDef> ct_parseContacts(const std::vector<std::string>& lines, 
         for (int k = 0; k < 3; ++k) c.cardLine[k] = next();
 
         auto num = [](const std::vector<std::string>& toks, size_t k, double& dst) {
-            if (k < toks.size()) try { dst = std::stod(toks[k]); } catch (...) {}
+            if (k < toks.size()) KooRemapper::cards::leadReal(toks[k], dst);
         };
         auto inum = [](const std::vector<std::string>& toks, size_t k, int& dst) {
             if (k < toks.size()) try { dst = std::stoi(toks[k]); } catch (...) {}
@@ -392,10 +392,10 @@ std::vector<SetDef> ct_parseSets(const std::vector<std::string>& lines, int inhe
                 // Header line: SID [DA1 DA2 DA3 DA4] [SOLVER]
                 if (!toks.empty()) try { s.id = std::stoi(toks[0]); } catch(...){}
                 if (s.type == "SEGMENT") {
-                    if (toks.size() >= 2) try { s.da1 = std::stod(toks[1]); } catch(...){}
-                    if (toks.size() >= 3) try { s.da2 = std::stod(toks[2]); } catch(...){}
-                    if (toks.size() >= 4) try { s.da3 = std::stod(toks[3]); } catch(...){}
-                    if (toks.size() >= 5) try { s.da4 = std::stod(toks[4]); } catch(...){}
+                    if (toks.size() >= 2) KooRemapper::cards::leadReal(toks[1], s.da1);
+                    if (toks.size() >= 3) KooRemapper::cards::leadReal(toks[2], s.da2);
+                    if (toks.size() >= 4) KooRemapper::cards::leadReal(toks[3], s.da3);
+                    if (toks.size() >= 5) KooRemapper::cards::leadReal(toks[4], s.da4);
                 }
                 headerRead = true;
                 s.headerLine = k;

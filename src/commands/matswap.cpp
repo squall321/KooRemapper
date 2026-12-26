@@ -105,7 +105,7 @@ static MswBundle msw_parseBundle(const std::string& path) {
                 if (p.name.empty()) continue;
                 try {
                     if      (p.type=='I') p.ivalue = std::stoi(toks[i+1]);
-                    else if (p.type=='R') p.ivalue = (int)std::stod(toks[i+1]);
+                    else if (double r = 0; p.type=='R' && KooRemapper::cards::leadReal(toks[i+1], r)) p.ivalue = (int)r;
                 } catch(...) {}
                 bnd.params.push_back(p);
             }

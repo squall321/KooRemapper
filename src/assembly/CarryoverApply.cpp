@@ -170,7 +170,7 @@ PartIndex indexParts(const std::vector<std::string>& L) {
             loc.pairs = blk.data.size() / 2;
             loc.secid = sec;
             loc.mid = mid;
-            loc.fixedCard = c.fixed && card.find(',') == std::string::npos;
+            loc.fixedCard = c.fixed;
             loc.fieldW = w;
             if (!idx.plain.emplace(pid, loc).second) idx.duplicate.insert(pid);
         }
@@ -2244,7 +2244,7 @@ bool ModelAssembler::applyCarryoverPlan(const std::string& planPath, const std::
         std::map<size_t, std::vector<std::string>> appendAfter;   // 주 덱 줄 → 그 뒤에 붙일 줄
         auto stripValues = [&](size_t li, int w, const std::set<long long>& drop, std::vector<long long>& kept) {
             const std::string& src = S[li];
-            const bool comma = src.find(',') != std::string::npos;
+            const bool comma = cards::commaCard(src);
             const auto c = cardcut::cut(src, w);
             std::string line;
             size_t n = 0;
@@ -2361,7 +2361,7 @@ bool ModelAssembler::applyCarryoverPlan(const std::string& planPath, const std::
                     newSegsAll.push_back(n);
                     const std::string& src = S[best->line];
                     std::string l;
-                    if (src.find(',') != std::string::npos) {
+                    if (cards::commaCard(src)) {
                         const auto c = cardcut::cut(src, w);
                         l = std::to_string(n[0]) + "," + std::to_string(n[1]) + "," + std::to_string(n[2]) + "," + std::to_string(n[3]);
                         for (size_t q = 4; q < 8 && q < c.f.size(); ++q) l += "," + deckscan::trim(c.f[q]);
@@ -2881,7 +2881,7 @@ bool ModelAssembler::applyCarryoverPlan(const std::string& planPath, const std::
                 return line;
             }
             const int wd = r.width > 0 ? r.width : 10;   // 쉼표 꼴 · 칸이 어긋난 줄 — 그 칸 폭으로 칸을 다시 잇는다(칸 고침과 같은 꼴)
-            const bool comma = src.find(',') != std::string::npos;
+            const bool comma = cards::commaCard(src);
             const auto c = cardcut::cut(src, wd);
             std::string line;
             for (size_t q = 0; q < c.f.size(); ++q) {
@@ -2982,7 +2982,7 @@ bool ModelAssembler::applyCarryoverPlan(const std::string& planPath, const std::
                 }
             } else {   // 쉼표 꼴 · 칸이 어긋난 줄 — 그 칸 폭으로 칸을 다시 잇는다(remapRefsToChildren 과 같은 꼴)
                 const int wd = es.front().width > 0 ? es.front().width : 10;
-                const bool comma = src.find(',') != std::string::npos;
+                const bool comma = cards::commaCard(src);
                 const auto c = cardcut::cut(src, wd);
                 std::map<long long, long long> to;
                 for (const auto& e : es) to[e.oldV] = e.newV;

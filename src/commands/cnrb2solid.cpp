@@ -63,10 +63,6 @@ static int cs_parseInt(const std::string& s) {
     try { return std::stoi(cs_trim(s)); } catch (...) { return 0; }
 }
 
-static double cs_parseDouble(const std::string& s) {
-    try { return std::stod(cs_trim(s)); } catch (...) { return 0.0; }
-}
-
 // Fixed-width 10-char field token — LONG(20 칸) 카드는 `w` 로 준다(2026-11-22)
 static std::string cs_field10(const std::string& line, int idx, int w = 10) {
     int pos = idx * w;
@@ -199,27 +195,29 @@ struct NodeXYZ {
 // Parsing helpers (operate on raw line buffer)
 // ============================================================
 
+// 절점을 정의하는 키워드(NID X Y Z) — `*NODE_SCALAR` · `_THICKNESS` · `_TRANSFORM` 따위는 칸이 다르다
+static bool cs_isNodeCard(const std::string& keywordLine) {
+    const std::string kw = KooRemapper::deckscan::kwBare(KooRemapper::deckscan::keywordToken(keywordLine));
+    return kw == "*NODE" || kw == "*NODE_MERGE";
+}
+
 static std::map<int, NodeXYZ> cs_parseNodes(const std::vector<std::string>& lines) {
     std::map<int, NodeXYZ> nodes;
     bool inNode = false;
+    int fw = cs_fieldWidth;
     for (const auto& ln : lines) {
         std::string tr = cs_trim(ln);
         if (tr.empty()) continue;
         if (KooRemapper::deckscan::isKeywordLine(ln)) {   // 1열 규칙(리더와 같다 — 들여쓴 `*` 줄은 데이터 · 3차 5판 L-14)
-            inNode = (cs_upper(tr).rfind("*NODE", 0) == 0 &&
-                      cs_upper(tr).find("SET") == std::string::npos);
+            inNode = cs_isNodeCard(ln);
+            fw = KooRemapper::keywordFieldWidth(ln, cs_fieldWidth);
             continue;
         }
         if (!inNode || tr[0] == '$') continue;
-        auto toks = cs_splitWS(ln);
-        if (toks.size() >= 4) {
-            int nid = cs_parseInt(toks[0]);
-            if (nid > 0) {
-                nodes[nid] = {cs_parseDouble(toks[1]),
-                              cs_parseDouble(toks[2]),
-                              cs_parseDouble(toks[3])};
-            }
-        }
+        // 덱 리더와 같은 읽기 — 예전엔 빈칸으로 가른 낱말만 보아 쉼표 줄 · 좌표가 부호로 붙은 줄의 절점을 빼거나 한 칸씩 밀었다
+        int nid = 0;
+        double p[3];
+        if (KooRemapper::deckscan::readNodeLine(ln, fw, nid, p)) nodes[nid] = {p[0], p[1], p[2]};
     }
     return nodes;
 }
@@ -1095,22 +1093,22 @@ int cnrb2solid_convert(std::vector<std::string>& lines,
     }
 
     // --- Remove PNODE lines from *NODE section (첫 *END 앞만 — 그 뒤 줄은 그대로 둔다) ---
-    bool inNodeSection = false;
+    bool inNodeSection = false, nodeCard = false;
+    int nodeFw = cs_fieldWidth;
     for (size_t i = 0; i < liveEnd; ++i) {
         if (rm[i]) continue;
         std::string tr = cs_trim(lines[i]);
         if (tr.empty()) continue;
         if (KooRemapper::deckscan::isKeywordLine(lines[i])) {   // 1열 규칙
-            inNodeSection = (cs_upper(tr).rfind("*NODE", 0) == 0 &&
-                             cs_upper(tr).find("SET") == std::string::npos);
+            // 첫 칸이 절점 번호인 블록만(2026-12-26) — `*NODE_TRANSFORM` 의 변환 번호가 지운 PNODE 와 같으면 그 카드를 지웠다
+            inNodeSection = KooRemapper::nodeRows(KooRemapper::deckscan::kwBare(KooRemapper::deckscan::keywordToken(lines[i]))) != KooRemapper::NodeRows::Other;
+            nodeCard = cs_isNodeCard(lines[i]);
+            nodeFw = KooRemapper::keywordFieldWidth(lines[i], cs_fieldWidth);
             continue;
         }
         if (!inNodeSection || tr[0] == '$') continue;
-        auto toks = cs_splitWS(lines[i]);
-        if (!toks.empty()) {
-            int nid = cs_parseInt(toks[0]);
-            if (allRemovedNodeIds.count(nid)) rm[i] = true;
-        }
+        const int nid = nodeCard ? KooRemapper::deckscan::nodeLineId(lines[i], nodeFw) : cs_parseInt(cs_splitWS(lines[i])[0]);
+        if (allRemovedNodeIds.count(nid)) rm[i] = true;
     }
 
     // Build new line buffer — 지운 줄을 빼고, 새 카드는 주 덱의 **첫** *END 앞에 한 번(없으면 끝에). 예전엔 *END 마다 넣어 *END 가
@@ -1284,17 +1282,19 @@ int runCnrb2Solid(const std::string& yamlFile, ConsoleOutput& console) {
         }
         // Simple pass: max node ID
         {
-            bool inN = false;
+            bool inN = false, nodeCard = false;
+            int w = scanDeckFw;
             for (const auto& ln : lines) {
                 std::string tr = cs_trim(ln);
                 if (tr.empty()) continue;
                 if (KooRemapper::deckscan::isKeywordLine(ln)) {   // 1열 규칙
                     inN = (cs_upper(tr).rfind("*NODE", 0) == 0 && cs_upper(tr).find("SET") == std::string::npos);
+                    nodeCard = cs_isNodeCard(ln);
+                    w = KooRemapper::keywordFieldWidth(ln, scanDeckFw);
                     continue;
                 }
                 if (!inN || tr[0] == '$') continue;
-                auto toks = cs_splitWS(ln);
-                if (!toks.empty()) maxNodeId = std::max(maxNodeId, cs_parseInt(toks[0]));
+                maxNodeId = std::max(maxNodeId, nodeCard ? KooRemapper::deckscan::nodeLineId(ln, w) : cs_parseInt(cs_splitWS(ln)[0]));
             }
         }
         // 네임스페이스별 최대 ID (P1-13 ①).

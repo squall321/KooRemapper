@@ -48,11 +48,7 @@ struct GridWalk {
             c.f = deckscan::cardFields(l, fw);
             c.fw = fw;
             c.thicknessCard = info.thicknessCard;
-            int pidN = 0;
-            if (info.family == ElemFamily::SOLID)
-                if (auto it = m.partSolidElform.find(deckscan::fieldInt(c.f, 1)); it != m.partSolidElform.end())
-                    pidN = solidNodesFromElform(it->second);
-            remaining = composite ? 1 : elementCardSpan(info, c.f, pidN).lines;
+            remaining = composite ? 1 : elementCardSpan(info, c.f, m.solidCardNodes(deckscan::fieldInt(c.f, 1))).lines;
             card1Seen = true;
             fn(c);
         }
@@ -105,9 +101,9 @@ std::vector<double> shellCardThickness(const std::vector<std::string>& L, const 
         const auto f = deckscan::cardFields(L[j], rw);
         for (size_t q = 0; q < 4; ++q) {
             if (q >= f.size() || f[q].empty()) { out.push_back(0.0); continue; }
-            char* end = nullptr;
-            const double t = std::strtod(f[q].c_str(), &end);
-            out.push_back(end == f[q].c_str() + f[q].size() ? t : std::numeric_limits<double>::quiet_NaN());
+            double t = std::numeric_limits<double>::quiet_NaN();
+            cards::wholeReal(f[q], t);
+            out.push_back(t);
         }
     }
     return out;

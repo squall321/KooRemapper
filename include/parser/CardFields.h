@@ -10,10 +10,14 @@
 //
 // @lat: [[modules/parser]]
 
+#include <algorithm>
 #include <cctype>
+#include <cerrno>
 #include <cstdlib>
+#include <cstring>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace KooRemapper {
@@ -64,6 +68,29 @@ inline std::vector<std::string> fieldsFixed(const std::string& line, int fw) {
     return out;
 }
 
+// 쉼표로 가른 자유 형식의 카드 줄인가 — 덱의 카드를 읽고 고쳐 쓰는 자리는 모두 이것으로 가른다(2026-12-26).
+// 한 카드 안에서 고정 칸과 쉼표를 섞지 못하고 80 칸 뒤는 읽히지 않는다(Vol_I 2-27). 그래서 쉼표 줄은 **첫 쉼표 앞이 낱말 하나(또는 빈 칸)**인 줄이다.
+// 고정 칸 카드 뒤에 붙은 글(`… 0.3  $ 강철, 상온` · 80 칸 뒤의 메모)의 쉼표는 표지가 아니다. 예전엔 자리마다 `find(',')` 로 보아 그런 줄을 쉼표로
+// 갈랐다 — 첫 칸이 「1  7.85E-9 …  $ 강철」 이 되어 재질 · 파트 · 섹션을 못 찾거나(rc 1) 새 번호가 있는 번호와 겹쳤다(rc 0).
+// `*PARAMETER` 의 이름 칸만 낱말이 둘이다 — 「R   SHLTHK, 2.0」(형 글자와 이름을 띄어 적어도 같은 이름이다 · Vol_I 36-3)
+inline bool commaCard(const std::string& line) {
+    const size_t c = line.find(',');
+    if (c == std::string::npos || line.find('$') < c) return false;
+    const auto next = [&](size_t p) { return line.find_first_not_of(" \t", std::min(line.find_first_of(" \t", p), c)); };   // p 의 낱말 뒤 첫 글자
+    const size_t a = line.find_first_not_of(" \t"), b = next(a);
+    if (b == c) return true;
+    const bool parameter = std::string("RrIiCc").find(line[a]) != std::string::npos && (line[a + 1] == ' ' || line[a + 1] == '\t');
+    return parameter && next(b) == c;
+}
+
+// 고정폭으로 자른 칸 안에 빈칸이 남았나 — 칸이 어긋난 줄이다. 80 칸(20 칸 카드는 여덟 칸)에서 시작하는 칸부터는 LS-DYNA 가 읽지 않아 보지 않는다
+inline bool misalignedCells(const std::vector<std::string>& f, int fw) {
+    const size_t read = static_cast<size_t>(std::max(80, 8 * fw));
+    for (size_t k = 0; k < f.size() && k * static_cast<size_t>(fw) < read; ++k)
+        if (f[k].find_first_of(" \t") != std::string::npos) return true;
+    return false;
+}
+
 inline bool toInt(const std::string& s, int& v) {
     if (s.empty()) return false;
     size_t i = 0;
@@ -85,6 +112,92 @@ inline bool flagInt(const std::string& s, int& v) {
     if (*end != '\0' || !(d > -2147483648.0 && d < 2147483648.0) || d != static_cast<double>(static_cast<int>(d))) return false;
     v = static_cast<int>(d);
     return true;
+}
+
+// ── 실수 칸 ─────────────────────────────────────────────────────────────────
+//
+// LS-DYNA 가 받는 실수의 글은 std::stod 보다 넓다 — 지수 글자 D(`1.0D+3`)와 **지수 글자를 뺀 꼴**(`2.1+5` = 2.1E+05 · `7.85-9`)이 있다. 뒤의 것은
+// 매뉴얼에 적혀 있지 않지만 솔버가 받는다(실제 풀이 기록이 입력 「 7.00000-4」 를 0.7000E-03 으로 · 밀도 「 7.73300-4」 를 7.73300E-04 로 되적었다).
+// 예전엔 읽는 자리마다 std::stod · strtod 를 따로 불러 `2.1+5` 를 2.1 로 읽었다(rc 0 · 2026-12-26). 덱의 실수는 아래 셋으로 읽는다.
+//
+// ★지수 글자를 뺀 꼴은 **가수에 소수점이 있고** 부호 뒤 숫자 1 ~ 3 자리로 글이 끝날 때만이다 — `1-2` · `12-34`(번호 둘 · 이름표)와 `1.0-2.5` ·
+//   `1.0E+00-2.0E+00`(칸을 꽉 채워 붙은 두 수)은 예전처럼 앞머리만 수다.
+
+// [b, e) 가 통째로 실수 하나의 글인가(값을 셈하지 않는다 — 절점 줄마다 부른다). 앞뒤 공백 · inf · nan 은 아니다
+inline bool realText(const char* b, const char* e) {
+    auto digits = [&] { const char* a = b; while (b < e && *b >= '0' && *b <= '9') ++b; return b - a; };
+    if (b < e && (*b == '+' || *b == '-')) ++b;
+    auto n = digits();
+    const bool dot = b < e && *b == '.';
+    if (dot) { ++b; n += digits(); }
+    if (n == 0) return false;
+    if (b == e) return true;
+    const bool letter = *b == 'e' || *b == 'E' || *b == 'd' || *b == 'D';
+    if (letter) ++b;
+    const bool sign = b < e && (*b == '+' || *b == '-');
+    if (sign) ++b;
+    const auto power = digits();
+    return power > 0 && b == e && (letter || (sign && dot && power <= 3));
+}
+inline bool realText(const std::string& s) { return realText(s.data(), s.data() + s.size()); }
+
+// 줄에서 카드로 읽는 앞부분의 길이 — `$` 뒤는 글이다. 쉼표 줄이 아니면 columns 뒤에서 **수가 아닌 낱말**부터도 글이다. 수는 남긴다 — 칸보다 넓게 띄어 쓴 줄
+// (리포의 예제 · 자체 산출)과 I10 덱의 요소 줄(열 칸 = 100 칸)의 값이다
+inline size_t readLength(const std::string& line, size_t columns) {
+    const size_t end = std::min(line.find('$'), line.size());
+    if (end <= columns || commaCard(line)) return end;
+    const auto gap = [&](size_t p) { return line[p] == ' ' || line[p] == '\t' || line[p] == '\r' || line[p] == '\n'; };
+    size_t a = columns;
+    if (!gap(a - 1))                                         // 끝 칸에 걸친 낱말 — 붙여 쓴 번호면 남기고, 끝 칸에 바로 붙은 글이면 그 칸까지다
+        for (; a < end && !gap(a); ++a)
+            if (std::string_view("0123456789+-.eEdD").find(line[a]) == std::string_view::npos) return columns;
+    while ((a = line.find_first_not_of(" \t\r\n", a)) < end) {
+        const size_t b = std::min(line.find_first_of(" \t\r\n", a), end);
+        if (!realText(line.data() + a, line.data() + b)) return a;
+        a = b;
+    }
+    return end;
+}
+// 보통의 카드는 80 칸(20 칸 카드는 여덟 칸 = 160 칸)까지 읽힌다(Vol_I 2-27)
+inline size_t cardLength(const std::string& line, int fw) { return readLength(line, static_cast<size_t>(std::max(80, 8 * fw))); }
+
+// 글의 앞머리 실수 — std::stod 와 같은 규칙(앞 공백은 넘기고, 수가 없거나 넘치면 false 이고 v 는 그대로)에 위의 두 꼴을 더한다
+inline bool leadReal(const char* b, const char* e, double& v) {
+    while (b < e && std::isspace(static_cast<unsigned char>(*b))) ++b;
+    while (e > b && std::isspace(static_cast<unsigned char>(e[-1]))) --e;
+    if (b == e) return false;
+    char buf[128];
+    const size_t n = static_cast<size_t>(e - b);
+    std::string longText;
+    char* text = buf;
+    if (n + 1 < sizeof(buf)) { std::memcpy(buf, b, n); buf[n] = '\0'; }     // 한 글자(지수 E)를 끼울 자리를 남긴다
+    else { longText.assign(b, e); longText += '\0'; text = &longText[0]; }
+    const int savedErrno = errno;
+    errno = 0;
+    char* end = nullptr;
+    double x = std::strtod(text, &end);
+    if (end != text && (*end == 'D' || *end == 'd')) {
+        *end = 'E';
+        errno = 0;
+        x = std::strtod(text, &end);
+    } else if (end != text && (*end == '+' || *end == '-') && realText(text, text + n)) {
+        std::memmove(end + 1, end, n - static_cast<size_t>(end - text) + 1);
+        *end = 'E';
+        errno = 0;
+        x = std::strtod(text, &end);
+    }
+    const bool range = errno == ERANGE;
+    errno = savedErrno;
+    if (end == text || range) return false;
+    v = x;
+    return true;
+}
+inline bool leadReal(const std::string& s, double& v) { return leadReal(s.data(), s.data() + s.size(), v); }
+
+// 글 전체(앞뒤 공백 빼고)가 실수 하나일 때만 — 빈 글 · 글자가 섞인 글 · `&변수` · inf · nan 은 false 이고 v 는 그대로
+inline bool wholeReal(const std::string& s, double& v) {
+    const std::string t = trim(s);
+    return realText(t) && leadReal(t, v);
 }
 
 inline bool starts(const std::string& kw, const char* p) { return kw.rfind(p, 0) == 0; }

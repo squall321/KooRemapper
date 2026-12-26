@@ -819,7 +819,7 @@ bool ModelAssembler::variantPrecheck(const std::vector<variants::Variable>& vars
                 const std::string& l2 = rawLines_[static_cast<size_t>(c.cardLine[1])];
                 size_t kwl = static_cast<size_t>(std::max(0, c.cardLine[0]));   // 그 접촉의 키워드 줄(`+` 꼴은 키워드 줄이 말한다 · 적대적 검토 12-19 #10)
                 while (kwl > 0 && !deckscan::isKeywordLine(rawLines_[kwl])) --kwl;
-                if (l2.find(',') != std::string::npos || keywordFieldWidth(rawLines_[kwl], deckFw) == 20 || deckFw == 20) {
+                if (cards::commaCard(l2) || keywordFieldWidth(rawLines_[kwl], deckFw) == 20 || deckFw == 20) {
                     bad("friction_format", who + " — 접촉 " + v.target.text + " 의 카드가 쉼표 꼴 · 20 칸 꼴이다 — 이 op 은 10 칸 고정폭만 고쳐 쓴다");
                     break;
                 }

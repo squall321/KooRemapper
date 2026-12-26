@@ -81,19 +81,6 @@ static std::vector<std::string> mg_cardToks(const std::string& s, int w, size_t 
     return t;
 }
 
-// *NODE 줄 — 덱 리더(`KFileReader`)와 같은 차례다. 앞 네 칸이 저마다 수 하나면 토큰대로, 아니면(좌표가 부호로 붙은 줄 · 빈 칸) 칸 폭대로.
-// ⚠ 칸 폭을 먼저 보면 좌표를 10 · 20 칸으로 적은 덱(리포의 예제 · 자체 산출에 많다)의 좌표가 어긋나 합친 요소가 꼬인다
-static bool mg_nodeLine(const std::string& line, int fw, int& nid, double xyz[3]) {
-    const auto t = line.find(',') != std::string::npos ? KooRemapper::deckscan::cardFields(line, fw) : mg_tokenWS(line);
-    bool ok = t.size() >= 4 && KooRemapper::deckscan::toInt(t[0], nid) && nid > 0;
-    for (size_t k = 0; ok && k < 3; ++k) {
-        char* end = nullptr;
-        xyz[k] = std::strtod(t[k + 1].c_str(), &end);   // 빈 칸(콤마 덱)은 0
-        ok = *end == '\0';
-    }
-    return ok || KooRemapper::deckscan::readNodeLine(line, fw, nid, xyz);
-}
-
 // ─────────────────────────────────────────────────────────────
 // Data structures
 // ─────────────────────────────────────────────────────────────
@@ -398,7 +385,7 @@ static bool mg_parseKFile(const std::string& path, mg_KModel& mdl, ConsoleOutput
         if (inNode) {
             int nid = 0;
             double xyz[3];
-            if (mg_nodeLine(line, mgKwFw, nid, xyz)) mdl.nodes[nid] = {xyz[0], xyz[1], xyz[2]};
+            if (KooRemapper::deckscan::readNodeLine(line, mgKwFw, nid, xyz)) mdl.nodes[nid] = {xyz[0], xyz[1], xyz[2]};
             continue;
         }
 
@@ -1228,7 +1215,7 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console, bool strictNoW
         if (inNodeBlock && !rawLine.empty() && rawLine[0] != '*' && rawLine[0] != '$') {
             int nid = 0;
             double xyz[3];
-            if (mg_nodeLine(rawLine, cpKwFw, nid, xyz) && deadNodes.count(nid)) continue; // orphan node
+            if (KooRemapper::deckscan::readNodeLine(rawLine, cpKwFw, nid, xyz) && deadNodes.count(nid)) continue; // orphan node
         }
 
         outf << rawLine << "\n";

@@ -1,6 +1,7 @@
 // *ELEMENT_* 키워드 옵션을 매뉴얼 표대로 카드 줄 수로 바꾸는 판정기 (헤더의 인용 참조)
 #include "parser/ElementCardLayout.h"
 
+#include "parser/CarryoverPlan.h"   // integralField — 실수 꼴로 적은 정수 칸
 #include "parser/DeckScan.h"   // 카드 칸 읽기(cardFields · fieldInt) — 격자 밖 요소 걸음이 쓴다
 #include "util/YamlComment.h"  // yamlSkipBOM — 덱 맨 앞의 BOM
 
@@ -384,7 +385,82 @@ bool ecsLegacyOneLine(const std::vector<std::string>& f) {
     return false;
 }
 
+// 「EID PID」 뿐인 줄인가 — 앞의 두 칸이 양의 정수이고 뒤는 비었거나 0 이다. limit 이 있으면 PID 가 그 열 안에서 끝나야 한다(ORTHO 의 A · D 줄을 가른다)
+bool ecsIdsOnly(const std::string& line, int fw, size_t limit, int& pid) {
+    if (cards::commaCard(line)) {
+        const auto f = deckscan::cardFields(line, fw);
+        pid = ecsInt(f, 1);
+        return ecsInt(f, 0) > 0 && pid > 0 &&
+               std::all_of(f.begin() + 2, f.end(), [](const std::string& t) { return t.find_first_not_of('0') == std::string::npos; });
+    }
+    size_t e = 0;
+    for (int k = 0; k < 2; ++k) {
+        const size_t a = line.find_first_not_of(" \t", e);
+        if (a == std::string::npos) return false;
+        e = std::min(line.find_first_of(" \t\r$", a), line.size());
+        const auto r = std::from_chars(line.data() + a, line.data() + e, pid);
+        if (r.ec != std::errc() || r.ptr != line.data() + e || pid <= 0) return false;
+    }
+    const size_t rest = line.find_first_not_of(" \t\r0", e);
+    return (rest == std::string::npos || line[rest] == '$') && (limit == 0 || e <= limit);
+}
+
+// 절점 줄의 찬 칸 수 — 앞에서부터 이어진 양의 정수. 그 뒤에 빈 칸 · 0 말고 다른 것이 있거나 열 칸을 넘으면 -1
+int ecsFilled(const std::string& line, int fw) {
+    const auto f = deckscan::cardFields(line, fw);
+    size_t n = 0;
+    while (n < f.size() && ecsInt(f, n) > 0) ++n;
+    for (size_t q = n; q < f.size(); ++q)
+        if (f[q].find_first_not_of('0') != std::string::npos) return -1;
+    return n <= 10 ? static_cast<int>(n) : -1;
+}
+
 }  // namespace
+
+void SolidCardNodeCounter::keyword(const std::string& line, int deckFw) {
+    close();
+    const ElementKeywordInfo info = parseElementKeyword(line);
+    on_ = info.family == ElemFamily::SOLID && info.supported && info.optionNodes == 0 && !info.conversion;
+    fw_ = keywordFieldWidth(line, deckFw);
+    extra_ = info.extraCards;
+}
+
+void SolidCardNodeCounter::data(const std::string& line) {
+    if (!on_) return;
+    int pid = 0;
+    if (ecsIdsOnly(line, fw_, extra_ > 0 ? static_cast<size_t>(2 * fw_) : 0, pid)) {
+        close();
+        pid_ = pid;
+        return;
+    }
+    if (pid_ == 0 || used_ > 10) return;                 // 한 줄 꼴(EID PID N1 … N8) · 64 절점의 일곱 줄 + 덧카드 셋보다 긴 카드(세지 않는다)
+    if (used_ == rows_.size()) rows_.emplace_back();
+    rows_[used_++] = line;
+}
+
+void SolidCardNodeCounter::close() {
+    const size_t rows = used_ > static_cast<size_t>(extra_) ? used_ - static_cast<size_t>(extra_) : 0;
+    const int pid = pid_;
+    used_ = 0;
+    pid_ = 0;
+    if (pid == 0 || rows == 0) return;
+    int& have = nodes_[pid];
+    if (have < 0) return;
+    if (rows == 1) { have = -1; return; }
+    const int full = 10 * static_cast<int>(rows - 1), last = ecsFilled(rows_[rows - 1], fw_);
+    if (last < 0 || full + last == have) return;
+    for (size_t k = 0; k + 1 < rows; ++k) if (ecsFilled(rows_[k], fw_) != 10) return;   // 칸이 모자란 카드는 아무 말도 하지 않는다
+    for (int ef = 23; ef <= 29; ++ef)
+        if (solidNodesFromElform(ef) == full + last) { have = have == 0 ? full + last : -1; return; }
+}
+
+std::map<int, int> SolidCardNodeCounter::counts() const {
+    SolidCardNodeCounter done = *this;
+    done.close();
+    std::map<int, int> out;
+    for (const auto& [pid, n] : done.nodes_) if (n > 0) out[pid] = n;
+    return out;
+}
 
 ElementCardSpan elementCardSpan(const ElementKeywordInfo& info,
                                 const std::vector<std::string>& f,
@@ -657,7 +733,7 @@ AuxCardReadings auxCardReadings(const AuxElementCard& a, const std::string& line
     if (cmt != std::string::npos) body.erase(cmt);
     while (!body.empty() && (body.back() == ' ' || body.back() == '\t')) body.pop_back();
     r.contentLen = body.size();
-    if (body.find(',') != std::string::npos) {               // 자유형식 — 콤마 토큰이 곧 칸 차례 · 열 자리 없음
+    if (cards::commaCard(body)) {               // 자유형식 — 콤마 토큰이 곧 칸 차례 · 열 자리 없음
         r.comma = true;
         r.manual.f = deckscan::cardFields(body, fw);
         r.manualClean = std::none_of(r.manual.f.begin(), r.manual.f.end(), hasInnerBlank);
@@ -820,7 +896,7 @@ bool auxOptNodesPlaceable(const AuxElementCard& a, int cardLine, const std::stri
     while (!body.empty() && (body.back() == '\r' || body.back() == '\n')) body.pop_back();
     const size_t cmt = body.find('$');
     if (cmt != std::string::npos) body.erase(cmt);
-    if (body.find(',') != std::string::npos) return false;   // 콤마 자유형식 — 칸 자리가 없다
+    if (cards::commaCard(body)) return false;   // 콤마 자유형식 — 칸 자리가 없다
     const size_t w = static_cast<size_t>(auxOptTableWidth(fw));
     for (int q : *fields) {
         const size_t c0 = static_cast<size_t>(q) * w;
@@ -845,7 +921,7 @@ AuxOptNodeReadings auxOptNodeReadings(const AuxElementCard& a, int cardLine, con
     const size_t cmt = body.find('$');
     if (cmt != std::string::npos) body.erase(cmt);
     const int w = auxOptTableWidth(fw);
-    const bool comma = body.find(',') != std::string::npos;
+    const bool comma = cards::commaCard(body);
     const auto fx = comma ? deckscan::cardFields(body, w) : cards::fieldsFixed(body, w);
     for (int q : *fields) {
         const size_t k = static_cast<size_t>(q);
@@ -982,23 +1058,15 @@ std::vector<CompositePly> compositePlies(const std::string& plyLine, int intFw, 
         p.mid = deckscan::fieldInt(f, q);
         if (p.mid <= 0) {
             const std::string m = q < f.size() ? deckscan::trim(f[q]) : std::string();
-            char* end = nullptr;
-            const double v = std::strtod(m.c_str(), &end);
-            if (m.empty() || (end == m.c_str() + m.size() && v <= 0)) continue;   // 빈 칸 · 0 · -1
+            double v = 0;
+            if (m.empty() || (cards::wholeReal(m, v) && v <= 0)) continue;   // 빈 칸 · 0 · -1
             p.mid = 0;
         }
         const std::string t = q + 1 < f.size() ? f[q + 1] : std::string();
-        if (t.empty()) p.thick = 0.0;
-        else {
-            char* end = nullptr;
-            p.thick = std::strtod(t.c_str(), &end);
-            if (end != t.c_str() + t.size()) p.thick = std::numeric_limits<double>::quiet_NaN();
-        }
-        if (const std::string b = q + 2 < f.size() ? f[q + 2] : std::string(); !b.empty()) {
-            char* end = nullptr;
-            p.angle = std::strtod(b.c_str(), &end);
-            if (end != b.c_str() + b.size()) p.angle = std::numeric_limits<double>::quiet_NaN();
-        }
+        p.thick = 0.0;
+        if (!t.empty() && !cards::wholeReal(t, p.thick)) p.thick = std::numeric_limits<double>::quiet_NaN();
+        if (const std::string b = q + 2 < f.size() ? f[q + 2] : std::string(); !b.empty() && !cards::wholeReal(b, p.angle))
+            p.angle = std::numeric_limits<double>::quiet_NaN();
         out.push_back(p);
     }
     return out;
@@ -1010,7 +1078,7 @@ bool compositePlyLine(const std::string& line, int intFw) {
     const size_t cm = body.find('$');   // 꼬리 주석은 칸이 아니다
     if (cm != std::string::npos) body.erase(cm);
     std::string f4;
-    if (body.find(',') != std::string::npos) {
+    if (cards::commaCard(body)) {
         size_t a = 0;
         for (int k = 0; k < 3 && a != std::string::npos; ++k) {
             a = body.find(',', a);
@@ -1027,9 +1095,7 @@ bool compositePlyLine(const std::string& line, int intFw) {
     const size_t a = f4.find_first_not_of(" \t");
     if (a == std::string::npos) return true;
     f4 = f4.substr(a, f4.find_last_not_of(" \t") - a + 1);
-    char* end = nullptr;
-    const double v = std::strtod(f4.c_str(), &end);
-    if (end != f4.c_str() && *end == '\0' && v == 0.0) return true;
+    if (double v = 0; cards::wholeReal(f4, v) && v == 0.0) return true;
     // 넷째 칸이 0 이 아니다 — 설명서대로면 다음 요소의 Card 1 이다. 다만 Card 1 꼴(정수 칸 폭으로 자른 EID · PID · N1-N4 가 모두 양의
     // 정수)이 아닌 줄은 층 카드로 읽는다 — 넷째 칸에 MID2 를 둔 덱(설명서 밖 · 「MID1 THICK1 B1 MID2 …」 를 칸마다 붙여 쓴 것)에서 층 줄을
     // EID = MID · PID = 두께인 요소로 읽어 진짜 요소를 덮었다(2026-12-04 · D17 시험 덱)
@@ -1176,6 +1242,29 @@ int nonGridElementMaxPid(const std::vector<std::string>& lines) {
 }
 
 bool isScalarNodeKeyword(const std::string& kw) { return kw == "*NODE_SCALAR" || kw == "*NODE_SCALAR_VALUE"; }
+
+int sectionSetRows(const std::string& base, const std::string& card1, int w) {
+    if (base != "*SECTION_SOLID" && base != "*SECTION_SHELL" && base != "*SECTION_TSHELL") return -1;
+    if (cards::commaCard(card1)) return -1;   // 자유 형식 — 칸 자리를 모른다
+    auto at = [&](size_t k, long long& v) {
+        const std::string f = card1.size() > k * static_cast<size_t>(w) ? card1.substr(k * static_cast<size_t>(w), static_cast<size_t>(w)) : "";
+        return carryover::integralField(f, v);              // 빈 칸은 0
+    };
+    long long elform = 0, nip = 0, icomp = 0;
+    if (!at(1, elform)) return -1;
+    if (base != "*SECTION_TSHELL" && elform >= 101 && elform <= 105) return -1;   // 사용자 정의 요소 — 딸린 카드 수를 그 카드의 값이 정한다
+    if (base == "*SECTION_SOLID") return 1;
+    if (!at(3, nip) || !at(6, icomp) || (icomp != 0 && icomp != 1)) return -1;
+    const long long angles = icomp == 1 ? ((nip > 0 ? nip : 2) + 7) / 8 : 0;
+    if (angles > 1000000) return -1;
+    return (base == "*SECTION_SHELL" ? 2 : 1) + static_cast<int>(angles);
+}
+
+NodeRows nodeRows(const std::string& kw) {
+    if (kw == "*NODE" || kw == "*NODE_MERGE") return NodeRows::Define;
+    if (isScalarNodeKeyword(kw) || kw == "*NODE_RIGID_SURFACE" || kw == "*NODE_THICKNESS" || kw == "*NODE_REFERENCE") return NodeRows::ById;
+    return NodeRows::Other;
+}
 
 int scalarNodeMaxIdFile(const std::string& path) {
     std::ifstream in(path);
