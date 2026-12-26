@@ -74,6 +74,7 @@ bool ShellUnfolder::unfold(const ShellMesh& bentShell) {
         }
     }
     unfoldedCount_ = processed.size();
+    alignToBoundary(bentShell);
 
     // Compute distortion metrics
     double totalDistortion = 0.0;
@@ -211,6 +212,45 @@ void ShellUnfolder::placeNeighborElement(const ShellMesh& mesh,
 
         flatPositions_[nodeId] = candidate;
     }
+}
+
+// 시작 요소의 첫 모서리를 +X 에 놓았으니, 그 모서리가 비뚤면(고르지 않은 메시 · 둥근 모퉁이의 요소) 판 전체가 그만큼 돌아 있다. shellmap · replace 는 상세 메시의
+//   외곽 상자를 펼친 판의 상자에 맞추므로 돈 판에서는 모퉁이 절점이 셸 밖에 떨어져 평판 자리에 남았다(rc 0 · 뒤집힌 요소 수십 개 · 2026-12-26).
+//   테두리 모서리의 길이를 방향(90° 로 접은 각)마다 모아 가장 긴 방향을 축에 둔다. 두드러진 방향이 없으면(원판) 그대로 둔다
+void ShellUnfolder::alignToBoundary(const ShellMesh& mesh) {
+    const double quarter = std::acos(0.0), window = quarter / 45.0;          // 90° · 2°
+    std::vector<std::pair<double, double>> edges;                             // (각 -45° ~ 45° · 길이)
+    double total = 0.0, atZero = 0.0;
+    for (const auto& [id, elem] : mesh.getElements())
+        for (int e = 0; e < ShellElement::NUM_EDGES; ++e) {
+            if (mesh.getNeighborAcrossEdge(id, e) >= 0) continue;
+            const auto n = elem.getEdgeNodes(e);
+            const auto a = flatPositions_.find(n[0]), b = flatPositions_.find(n[1]);
+            if (a == flatPositions_.end() || b == flatPositions_.end()) continue;
+            const Vector2D d = b->second - a->second;
+            const double len = d.magnitude();
+            if (len < 1e-15) continue;                                        // 삼각형의 접힌 모서리
+            const double angle = std::remainder(std::atan2(d.y, d.x), quarter);
+            edges.emplace_back(angle, len);
+            total += len;
+            if (std::fabs(angle) <= window / 2) atZero += len;
+        }
+    if (edges.empty()) return;
+    std::sort(edges.begin(), edges.end());
+    const size_t n = edges.size();
+    double best = 0.0, turn = 0.0, sum = 0.0, moment = 0.0;
+    const auto at = [&](size_t i) { return edges[i % n].first + (i < n ? 0.0 : quarter); };   // 45° 를 넘어 잇는다
+    for (size_t lo = 0, hi = 0; lo < n; ++lo) {
+        for (; hi < lo + n && at(hi) <= at(lo) + window; ++hi) { sum += edges[hi % n].second; moment += edges[hi % n].second * at(hi); }
+        if (sum > best) { best = sum; turn = moment / sum; }
+        sum -= edges[lo].second;
+        moment -= edges[lo].second * at(lo);
+    }
+    turn = std::remainder(turn, quarter);
+    if (best < 0.25 * total || std::fabs(turn) < 1e-6) return;
+    if (std::fabs(turn) > window && best <= 2.0 * atZero) return;              // 지금 방향도 테두리의 한 방향이다(평행사변형) — 첫 요소의 것을 둔다
+    const double c = std::cos(turn), s = std::sin(turn);
+    for (auto& [id, p] : flatPositions_) p = Vector2D(c * p.x + s * p.y, -s * p.x + c * p.y);
 }
 
 Vector2D ShellUnfolder::triangulate(const Vector2D& p0, const Vector2D& p1,

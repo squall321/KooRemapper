@@ -70,6 +70,9 @@ private:
     Vector2D triangulate(const Vector2D& p0, const Vector2D& p1,
                          double d0, double d1) const;
 
+    // 펼친 판을 돌려 테두리의 주된 방향을 축에 맞춘다
+    void alignToBoundary(const ShellMesh& mesh);
+
     // Compute area distortion between bent and flat element
     double computeDistortion(const ShellMesh& mesh, const ShellElement& elem) const;
 };

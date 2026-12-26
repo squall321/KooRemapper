@@ -34,6 +34,8 @@ public:
 
     /**
      * Find the element containing point (x,y) and compute local coordinates
+     *
+     * 어느 요소 안도 아니면 가장 가까운 요소의 5 % 안쪽 거리까지 그 요소를 늘여 쓴다(xi · eta 가 ±1 을 조금 넘는다).
      * @param x X coordinate
      * @param y Y coordinate
      * @param xi Output: local xi coordinate [-1, 1]
@@ -75,7 +77,12 @@ private:
     // Point-in-quad test using cross products
     bool isPointInQuad(double x, double y, const std::array<Vector2D, 4>& verts) const;
 
-    // Compute bilinear local coordinates (xi, eta) via Newton-Raphson
+    // Solve for the bilinear local coordinates (xi, eta) via Newton-Raphson — 풀렸는가만 돌려준다(요소 밖이어도 참)
+    bool solveLocalCoords(double x, double y,
+                          const std::array<Vector2D, 4>& verts,
+                          double& xi, double& eta) const;
+
+    // 풀렸고 요소 안(테두리 포함)인가
     bool computeLocalCoords(double x, double y,
                            const std::array<Vector2D, 4>& verts,
                            double& xi, double& eta) const;

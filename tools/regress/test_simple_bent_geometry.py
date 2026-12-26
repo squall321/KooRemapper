@@ -20,12 +20,15 @@
   S-5 map 의 산출은 기준 솔리드의 자리를 채운다
   S-6 ★한 장으로 이어지지 않은 기준(조각이 둘 · 한 절점만 나눈 삼각형)은 simple_bent · shell_bent · shellmap 모두 rc 1 이고 산출이 없다. 사면체 기준의 simple_bent 는
       멈추면서 extract-surface → shell_bent 를 말하고(육면체 기준만 받는 자리 — 사용자 결정 F1 (나)), 그 길은 손 계산과 같은 모양을 낸다
+  S-8 ★사각형이 반듯하지 않은 기준(안쪽 절점을 칸의 0.3 까지 흔든 것 — 해석으로 굽힌 덱이 이렇다)도 같은 모양을 낸다. 전엔 펼친 테두리에서 0.4 µm 밖인 절점을 평판 자리에
+      남기고, 수렴하지 않은 자리를 받아들여 뒤집힌 요소 24 ~ 80 개를 rc 0 으로 냈다 · 첫 요소의 첫 모서리가 비뚠 셸(펼친 판이 통째로 돈다)도 같다
   S-7 예제 display_bent_prestress 를 글자 그대로 — ★prestress.yaml · README 의 두 명령 · run_standalone.sh 가 rc 0 이고 덱이 저를 뺀 파일(dynain)을 가리킨다
 
 usage: test_simple_bent_geometry.py <KooRemapper 바이너리>
 """
 import math
 import os
+import random
 import re
 import shutil
 import subprocess
@@ -42,11 +45,14 @@ CARDS = ["*PART", "panel", ("c", 1, 1, 1), "*SECTION_SOLID", ("c", 1, 1), "*MAT_
 YAML = "base_model: d.k\noutput: %s\noperations:\n  - type: replace\n    target_pid: 1\n    detail_flat: d.k\n    %s: %s\n    prestress: true\n"
 
 
-def bent(deg, tet=False, skip=(), coat=False):
-    """기준 솔리드 — 호 deg°, 두께 두 층. skip 은 뺄 길이 칸(조각을 가르려고) · coat 면 윗면에 셸을 붙인다(절점을 나눠 쓴다)"""
+def bent(deg, tet=False, skip=(), coat=False, seed=None):
+    """기준 솔리드 — 호 deg°, 두께 두 층. skip 은 뺄 길이 칸(조각을 가르려고) · coat 면 윗면에 셸을 붙인다(절점을 나눠 쓴다) · seed 면 칸의 0.3 까지 절점을 면 안에서 흔든다"""
     th = math.radians(deg)
     R, g, els, skin = L / th, Grid(), [], []
-    at = lambda i, j, k: g.node((((R - k / 2) * math.sin(th * i / NX)), W * j / NY, R - (R - k / 2) * math.cos(th * i / NX)))
+    r = random.Random(seed)
+    off = lambda n, m: r.uniform(-0.3, 0.3) if seed is not None and 0 < n < m else 0
+    uv = {(i, j): (th * (i + off(i, NX)) / NX, W * (j + off(j, NY)) / NY) for i in range(NX + 1) for j in range(NY + 1)}
+    at = lambda i, j, k: g.node((((R - k / 2) * math.sin(uv[i, j][0])), uv[i, j][1], R - (R - k / 2) * math.cos(uv[i, j][0])))
     for i in range(NX):
         for j in range(NY):
             for k in range(2):
@@ -176,6 +182,28 @@ def main():
     for ref in ("gap.k", "corner.k"):
         rc, log = go("shellmap", ref, "d.k", "o.k")
         c.check("S-6 ★shellmap %s — 같다" % ref, rc == 1 and not has("o.k") and "한 장으로 이어진" in log, (rc, log[-400:]))
+
+    # 사각형이 반듯하지 않은 기준 — 부피 1 % · 반지름 0.01 · 너비 0.005(비뚠 면의 법선이 두께 1 을 가며 비키는 몫) 안에서 맞고, 뒤집힌 요소도 평판 자리에 남은 절점도 없다
+    skewed = lambda s, deg, a: s and abs(s[0] / (W * math.radians(deg) * (a - 0.5)) - 1) < 0.01 and s[1] > 0 and s[4][0] > a - 1.01 and s[4][1] < a + 0.01 and abs(s[3][0]) < 5e-3 and abs(s[3][1] - W) < 5e-3
+    for deg, seed in ((10, 1), (10, 2), (30, 1), (30, 2)):
+        a = L / math.radians(deg) - 1
+        c.put("b.k", bent(deg, seed=seed))
+        c.put("c.yaml", YAML % ("o", "simple_bent", "b.k"))
+        rc, log = go("assemble", "c.yaml")
+        s = shape(c.path("o.k"), deg) if has("o.k") else None
+        c.check("S-8 ★%d° · 흔든 기준 %d — 부피 %.3f · 뒤집힌 요소 없음 · 모두 옮긴다" % (deg, seed, W * math.radians(deg) * (a - 0.5)), rc == 0 and skewed(s, deg, a) and "옮기지 못했다" not in log, (rc, s, log[-400:]))
+        # 첫 요소의 첫 모서리를 안쪽(비뚠) 모서리로 — 절점 차례만 돌린 같은 셸이다
+        r1 = go("extract-surface", "b.k", "s.k", "--face", "top", "--thickness", "0.1", "--output-pid", "9")
+        t = open(c.path("s.k"), encoding="utf-8").read().split("\n")
+        i = next(k for k, l in enumerate(t) if l.startswith("*ELEMENT_SHELL")) + 1
+        while t[i].startswith("$"):
+            i += 1
+        t[i] = t[i][:16] + t[i][32:48] + t[i][16:32]
+        c.put("s2.k", "\n".join(t))
+        c.put("c2.yaml", YAML % ("o", "shell_bent", "s2.k"))
+        rc, log = c.run("assemble", "c2.yaml")
+        s = shape(c.path("o.k"), deg) if has("o.k") else None
+        c.check("S-8 ★%d° · 흔든 기준 %d · 첫 모서리가 비뚠 셸 — 같다" % (deg, seed), r1[0] == rc == 0 and skewed(s, deg, a) and "옮기지 못했다" not in log, (r1[0], rc, s, log[-400:]))
 
     # 예제 — 사용자가 두는 두 파일의 이름으로 짓고 글자 그대로 돌린다
     readme = open(os.path.join(EXAMPLE, "README.md"), encoding="utf-8").read()
