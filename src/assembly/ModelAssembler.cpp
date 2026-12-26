@@ -26412,7 +26412,7 @@ bool ModelAssembler::applyBattery(const BatteryOperation& op, const std::string&
     }
     for (const auto& w : cfg.warnings) infoMessages.push_back("[WARN] " + w);   // D12 — 모르는 키(rc 그대로)
     // ★온도로 부풀리는 battery(2026-12-24) — 온도와 그 뒤의 압입은 battery 의 해석 시간으로 걸리는데 기존 덱의 해석 끝 시간은 따로다(짧으면 말한다 — 길면 곡선이 끝
-    //   값을 붙든다) · 온도 하중이 덱에 둘이면 겹친다
+    //   값을 붙든다) · 기존 덱의 온도 하중과 겹치거나 함께 쓸 수 없는지 본다
     const bool swells = batterySwellsByTemperature(cfg);
     double hostEnd = kw_readEndtime(rawLines_);   // 카드가 없으면 -1 — 인클루드에서 찾는다
     for (const auto& f : incl_.files) if (hostEnd < 0.0) hostEnd = kw_readEndtime(f.lines);
@@ -26429,11 +26429,25 @@ bool ModelAssembler::applyBattery(const BatteryOperation& op, const std::string&
         if (w[0]) infoMessages.push_back(std::string("[WARN] ") + w);
     }
     if (swells) {
-        std::string has = batterySwellLoad_ ? "앞 battery 의 *LOAD_THERMAL_VARIABLE" : "", solver;
+        // battery 의 온도 하중은 제 절점 세트에만 걸린다(2026-12-26) — 같은 종류(*LOAD_THERMAL_VARIABLE…)는 함께 쓸 수 있고(Vol_I 33-151), 기존 덱의 것이 모든
+        //   절점(NSID 0)에 걸 때만 battery 의 절점에서 겹친다
+        std::string has, solver;
         auto look = [&](const std::vector<std::string>& L) {
-            for (size_t i = 0, n = deckscan::firstEndLine(L); i < n && has.empty(); ++i)
-                if (deckscan::isKeywordLine(L[i]))
-                    if (const std::string kw = deckscan::kwBare(deckscan::keywordToken(L[i])); kw.rfind("*LOAD_THERMAL_", 0) == 0) has = kw;
+            for (size_t i = 0, n = deckscan::firstEndLine(L); i < n && has.empty(); ++i) {
+                if (!deckscan::isKeywordLine(L[i])) continue;
+                const std::string kw = deckscan::kwBare(deckscan::keywordToken(L[i]));
+                if (kw.rfind("*LOAD_THERMAL_", 0) != 0 || kw.rfind("*LOAD_THERMAL_VARIABLE_", 0) == 0) continue;
+                bool hits = kw != "*LOAD_THERMAL_VARIABLE";
+                size_t j = i + 1;
+                while (j < n && !deckscan::isKeywordLine(L[j])) ++j;
+                const std::vector<std::string> card(L.begin() + static_cast<long>(i), L.begin() + static_cast<long>(j));
+                const auto data = cardcut::blocks(card).front().data;
+                for (size_t k = 0; !hits && k < data.size(); k += 2) {   // 두 장이 한 벌 — 첫 장의 첫 칸이 NSID
+                    const auto f = cardcut::cut(card[data[k]], kw_cardWidth(L[i], deckFieldWidth(L))).f;
+                    hits = f.empty() || f[0].find_first_not_of("+0") == std::string::npos;
+                }
+                if (hits) has = kw;
+            }
             const kw_CardSlot s = kw_findCard(L, "*CONTROL_SOLUTION");
             const int soln = s.line < 0 ? 0 : std::atoi(kw_cardCell(L[s.line], s.w, 0).c_str());
             if (solver.empty() && (soln == 1 || soln == 2)) solver = "기존 덱의 *CONTROL_SOLUTION " + std::to_string(soln);
@@ -26442,15 +26456,14 @@ bool ModelAssembler::applyBattery(const BatteryOperation& op, const std::string&
         for (const auto& f : incl_.files) look(f.lines);
         if (!has.empty())
             infoMessages.push_back("[WARN] [battery] 덱에 온도 하중(" + has + ")이 이미 있다 — " +
-                                   (has.find("*LOAD_THERMAL_VARIABLE") != std::string::npos
-                                        ? "battery 의 온도 하중은 모든 절점에 걸려 둘이 겹친다. 겹친 절점의 온도를 어떻게 합치는지는 매뉴얼에 없다"
+                                   (has == "*LOAD_THERMAL_VARIABLE"
+                                        ? "모든 절점(NSID 0)에 걸려 battery 의 온도 하중과 battery 의 절점에서 겹친다. 겹친 절점의 온도를 어떻게 합치는지는 매뉴얼에 없다"
                                         : "battery 의 온도 하중(*LOAD_THERMAL_VARIABLE)과 종류가 다르다. 종류가 다른 온도 하중은 함께 쓸 수 없다(Vol_I 33-151)") +
                                    " — 하나만 남긴다");
         // 온도 하중은 구조 해석에서만 걸린다
         if (!solver.empty())
             infoMessages.push_back("[WARN] [battery] 덱이 열 해석을 켠다(" + solver + ") — 열 해석 · 열-구조 연성 해석은 *LOAD_THERMAL_* 을 무시한다(Vol_I 33-151). "
                                    "이 battery 는 부풀지 않는다 — 한 덱에 하나만 둔다");
-        batterySwellLoad_ = true;
     }
 
     // Output prefix override — 어느 쪽이든 그 값을 적은 YAML 의 폴더 기준(ma_batteryOutput · 2026-11-07)

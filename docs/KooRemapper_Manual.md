@@ -6560,10 +6560,12 @@ TET4 는 `*ELEMENT_SOLID` 8절점 칸에 LS-DYNA 규정대로 **N1, N2, N3, N4, 
 - 온도를 올리는 데크에서 해석 끝 시간(`dr_endtim` · `dent` 와 `side` 는 `termination_time`)이 0 이하면 데크를 쓰지 않고 종료 코드 1 이다.
 - battery 데크는 `phase: 2` 여도 열 해석을 켜지 않는다. `*LOAD_THERMAL_*` 은 열 해석 · 열-구조 연성 해석에서 무시되고(Vol_I 33-151), 열 해석은 모든 파트에 열
   재질을 요구하는데 전해질 · PCM · 압입자 · 바닥판에는 없다. 2026-12-24 전엔 모든 `phase: 2` 데크에 `*CONTROL_SOLUTION` 2 와 `*CONTROL_THERMAL_*` 이 들었다.
-- `assemble` 의 `battery` 는 온도를 battery 설정의 해석 끝 시간으로 올리고, 그 하중은 기존 데크의 절점까지 모두에 건다(팽창 계수는 전극 파트에만 있다). 기존 데크의
-  `ENDTIM` 이 부풂이나 압입이 끝나는 시간보다 짧으면 `[WARN]` 으로 몇 배에서 멈추는지 말한다. 데크에 온도 하중(`*LOAD_THERMAL_*` — 앞에서 얹은 battery 의 것도)이
-  이미 있으면 겹친다고(종류가 다르면 함께 쓸 수 없다고 — Vol_I 33-151) `[WARN]` 으로 말한다. 덱이 열 해석을 켜면(`*CONTROL_SOLUTION` 1 · 2) 온도 하중이
-  무시된다고 `[WARN]` 으로 말한다. 회귀 `test_battery_swell_ramp.py` · `test_battery_phase2_swell.py`.
+- 온도 하중은 battery 가 지은 절점에만 건다(2026-12-26). 지은 절점을 모두 담은 절점 세트(SID 4 `Battery_All_Nodes`)를 `*LOAD_THERMAL_VARIABLE` 의 NSID 로 적는다. 전엔 NSID 0(모든
+  절점 — Vol_I 33-168)이었다. battery 하나로 된 덱의 온도는 전과 같다. `assemble` 에 얹으면 기존 데크의 절점은 빠진다 — 이 온도는 실제 온도가 아니라 충전에 따른 팽창의
+  크기(0 ~ 1)라 기존 데크에는 뜻이 없다. 전엔 기존 데크의 파트에 열팽창 계수가 있으면 그 파트도 1 도만큼 늘어났고, 부푸는 battery 를 둘 얹으면 하중이 겹쳤다.
+- `assemble` 의 `battery` 는 온도를 battery 설정의 해석 끝 시간으로 올린다. 기존 데크의 `ENDTIM` 이 부풂이나 압입이 끝나는 시간보다 짧으면 `[WARN]` 으로 몇 배에서 멈추는지
+  말한다. 기존 데크의 온도 하중이 모든 절점(NSID 0)에 걸려 있으면 battery 의 절점에서 겹친다고, 종류가 다르면 함께 쓸 수 없다고(Vol_I 33-151) `[WARN]` 으로 말한다. 덱이 열
+  해석을 켜면(`*CONTROL_SOLUTION` 1 · 2) 온도 하중이 무시된다고 `[WARN]` 으로 말한다. 회귀 `test_battery_swell_ramp.py` · `test_battery_phase2_swell.py` · `test_battery_swell_nodes.py`.
 
 **`phase: 2` 는 부풀린 다음 누른다(2026-12-24 · 사용자 결정).** `use_dynain` 이 아닌 `phase: 2` 데크는 `mode` 와 상관없이 위와 같은 온도 하중으로 부풀린다. `dent` · `side` 는
 `termination_time` 의 앞 절반에 부풀고, 압입자는 그동안 제자리에 붙들려 있다가 뒤 절반에 누른다. 전엔 0 초부터 눌렀고 부풂은 `*INITIAL_STRAIN_*` 카드뿐이었다. LS-DYNA 는 이 카드를

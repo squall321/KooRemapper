@@ -53,17 +53,18 @@ def press(text):
 
 
 def applied(text, mode):
-    """온도 하중은 모든 절점 · 1 배, 압입은 압입자 절점 세트를 누르는 방향으로 처음부터(BIRTH 0) 변위로(VAD 2), 전극 재질은 *MAT_ELASTIC"""
+    """온도 하중은 battery 의 모든 절점(세트 · 2026-12-26) · 1 배, 압입은 압입자 절점 세트를 누르는 방향으로 처음부터(BIRTH 0) 변위로(VAD 2), 전극 재질은 *MAT_ELASTIC"""
     C = cards(text)
     load = [d for k, d in C if k == "*LOAD_THERMAL_VARIABLE"]
     mot = [[f for f in (d[0][i:i + 10] for i in range(0, 80, 10))] for k, d in C if k == "*BOUNDARY_PRESCRIBED_MOTION_SET"]
     sets = {int(d[1][:10]): d for k, d in C if k == "*SET_NODE_LIST_TITLE"}
+    warm = {int(l[i:i + 10]) for l in sets.get(int(load[0][0][:10]) if len(load) == 1 else 0, ["", ""])[2:] for i in range(0, len(l.rstrip()), 10)}
     part = {d[0].strip(): (int(d[1][:10]), int(d[1][20:30])) for k, d in C if k == "*PART"}
     held = {int(x) for l in sets.get(int(mot[0][0]), ["", ""])[2:] for x in (l[i:i + 10] for i in range(0, len(l.rstrip()), 10)) if x.strip() and int(x)} if mot else set()
     body = {int(x) for k, d in C if k == "*ELEMENT_SOLID" for l in d if int(l[8:16]) == part["Impactor"][0] for x in (l[i:i + 8] for i in range(16, 80, 8)) if x.strip()}
     mats = {int(d[k.endswith("_TITLE")][:10]): k for k, d in C if k.startswith("*MAT_") and not k.startswith("*MAT_ADD")}
     elec = {mats.get(m) for n, (_, m) in part.items() if "Cathode" in n or "Anode" in n}
-    return (len(load) == 1 and [int(load[0][0][i:i + 10]) for i in (0, 10, 20)] == [0, 0, 0] and [float(load[0][1][i:i + 10]) for i in (0, 10)] == [1, 0]
+    return (len(load) == 1 and [int(load[0][0][i:i + 10]) for i in (10, 20)] == [0, 0] and warm == {int(l[:8]) for k, d in C if k == "*NODE" for l in d} and [float(load[0][1][i:i + 10]) for i in (0, 10)] == [1, 0]
             and len(mot) == 1 and int(mot[0][1]) == {"dent": 3, "side": 1}[mode] and int(mot[0][2]) == 2 and float(mot[0][4]) == 1 and float(mot[0][7]) == 0
             and body and held == body and elec and all((k or "").startswith("*MAT_ELASTIC") for k in elec)), (load, mot, len(held), len(body), elec)
 

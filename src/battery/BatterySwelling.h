@@ -23,9 +23,11 @@ int countSwellElements(const std::string& deckText, const std::vector<int>& pids
 // Write *MAT_ADD_THERMAL_EXPANSION + *LOAD_THERMAL_VARIABLE (ramped)
 // Drives actual structural swelling deformation with gradual temperature ramp.
 // catPids/anoPids: electrode part IDs to apply thermal expansion
+// nNodes: 덱의 절점 수(번호 1 ~ nNodes) — 온도는 그 절점 세트에만 건다
 void writeSwellingThermal(std::ostream& out,
                           const BatteryConfig& cfg,
                           const std::vector<int>& catPids,
-                          const std::vector<int>& anoPids);
+                          const std::vector<int>& anoPids,
+                          int nNodes);
 
 } // namespace bat

@@ -622,7 +622,7 @@ static bool buildBatteryDeck(const BatteryConfig& cfg, ConsoleOutput& console, c
         if (batterySwellsByTemperature(cfg)) {
             std::vector<int> catPids = {PID_W_CAT};
             std::vector<int> anoPids = {PID_W_ANO};
-            bat::writeSwellingThermal(out, cfg, catPids, anoPids);
+            bat::writeSwellingThermal(out, cfg, catPids, anoPids, stats.nNodes);
             console.println("[battery]   swelling: thermal expansion (wound)");
         }
 
@@ -717,7 +717,7 @@ static bool buildBatteryDeck(const BatteryConfig& cfg, ConsoleOutput& console, c
             catPids.push_back(PID_W_CAT);
             anoPids.push_back(PID_W_ANO);
         }
-        bat::writeSwellingThermal(out, cfg, catPids, anoPids);
+        bat::writeSwellingThermal(out, cfg, catPids, anoPids, stats.nNodes);
 
         char buf[64];
         catPids.insert(catPids.end(), anoPids.begin(), anoPids.end());
