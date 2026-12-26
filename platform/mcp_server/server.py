@@ -4347,7 +4347,8 @@ _ReportCaseOut = _shape("ReportCaseOut", {
     "id": "케이스 행 번호",
     "report_id": "리포트 id",
     "case_key": "케이스 키 — sphere 는 각도 런 폴더, impact 는 위치 id(pos_id), deep 은 single",
-    "identity": "케이스 정체 — sphere 는 angle(name · roll · pitch · yaw · category · lon · lat), impact 는 face · pos_id · pos_x · pos_y",
+    "identity": ("케이스 정체 — sphere 는 angle(name · roll · pitch · yaw · category · lon · lat — 실제로 떨어지는 방향: 경도 0 뒷면 · 90 "
+                 "오른쪽 · ±180 앞면, 위도 90 위쪽), impact 는 face · pos_id · pos_x · pos_y"),
     "num_states": "결과 상태(state) 수",
     "success": "정상 종료 여부",
     "parts_metrics": f"파트 번호 → 지표(peak_stress {UNIT_STRESS} · peak_g {UNIT_ACCEL} · peak_disp {UNIT_LENGTH} · safety_factor …)",
@@ -4690,7 +4691,7 @@ ReportQueryOut = _shape("ReportQueryOut", {
 ReportScatterOut = _shape("ReportScatterOut", {
     "kind": "리포트 종류(sphere 가 아니면 note 만 온다)", "metric": "지표", "part_id": "고른 파트(null 이면 케이스마다 파트 최댓값)",
     "n_cases": "묶은 케이스 수", "n_bases": "표본이 있는 정준 방향 수",
-    "degenerate": "방향당 표본이 하나뿐이라 산포가 0 이면 true",
+    "degenerate": "방향마다 서로 다른 낙하가 하나뿐이라 산포를 잴 수 없으면 true",
     "note": "까닭 글(degenerate · sphere 가 아님)",
     "most_severe": "평균이 가장 큰 방향(groups 의 한 행)", "most_scattered": "CoV 가 가장 큰 방향(표본 2 이상)",
     "groups": "[base · category · representative · n · mean · std · cov · min · max · worst_value · worst_case_key] — 평균 큰 순",
@@ -4856,8 +4857,8 @@ async def report_query(
                                                          "의 케이스만. 근접 거르기를 켰는데 비우면 0 으로 친다.")] = None,
     near_pitch: Annotated[float | None, Field(description="근접 기준 pitch(도) — near_roll 과 같다. 근접 거르기를 켰는데 "
                                                           "비우면 0 으로 친다.")] = None,
-    near_yaw: Annotated[float | None, Field(description="근접 기준 yaw(도) — 보내기만 하고 서버가 쓰지 않는다(yaw 는 낙하 "
-                                                        "방향을 바꾸지 않는다). 이것만으로는 근접 거르기가 켜지지 않는다.")] = None,
+    near_yaw: Annotated[float | None, Field(description="근접 기준 yaw(도) — near_roll · near_pitch 와 함께 자세가 된다. 비우면 0 "
+                                                        "이고, 이것만으로는 근접 거르기가 켜지지 않는다.")] = None,
     angle_tol_deg: Annotated[float | None, Field(ge=0, le=REPORT_ANGLE_TOL_MAX_DEG,
                                                  description=f"근접 허용 대원거리(도, 0~{REPORT_ANGLE_TOL_MAX_DEG}). "
                                                              "near_roll · near_pitch · 이것 중 하나라도 주면 근접 거르기가 "
@@ -4883,8 +4884,7 @@ async def report_query(
     report_scatter, 케이스 순위만은 report_worst_cases, 파트별 최악 한 줄은 report_part_risk, 한 케이스의 시간이력은
     report_part_series 다.
 
-    각도 근접 — near_roll · near_pitch 를 리포트의 각도 규약(swap 포함)대로 방향으로 바꿔 대원거리 angle_tol_deg 안의 케이스를 고른다.
-    near_yaw 는 서버가 보지 않는다.
+    각도 근접 — near_roll · near_pitch · near_yaw 의 자세가 떨어지는 방향에서 대원거리 angle_tol_deg 안의 케이스를 고른다.
 
     돌려주는 것 — `facts`[case_key · identity · part_id · part_name · quantity · value · at_time(피크 시각, 있으면)](value 순,
     limit 개까지) + `n_matched`(자르기 전 맞은 수) · `returned` · `truncated`. 한 질의가 훑는 케이스 × 파트는 20000 까지다 — 넘으면
@@ -4912,12 +4912,13 @@ async def report_scatter(
     """방향 섭동 산포를 낸다(sphere 전용) — 케이스를 가장 가까운 26 정준 방향(면 6 · 엣지 12 · 코너 8)으로 묶어 방향별 지표 산포를 잰다.
 
     「같은 낙하 방향을 조금 틀면 결과가 얼마나 흔들리나」(방향 민감도)를 물을 때 쓴다. 방향마다 여러 런이 있는 섭동 DOE 라야 뜻이 있다 —
-    방향당 표본이 하나뿐(순수 26면)이면 `degenerate:true`(산포 0)다. 고른 각도군(범주 · 기준 방향 · 원하는 방향의 콘)의 분포 통계는
-    report_angle_stats, 개별 값은 report_query, 범주별 최악만은 report_directional 이다.
+    방향마다 서로 다른 낙하가 하나뿐(순수 26면)이면 `degenerate:true` 다 — 이름만 다른 같은 방향의 반복은 산포로 세지 않는다. 고른
+    각도군(범주 · 기준 방향 · 원하는 방향의 콘)의 분포 통계는 report_angle_stats, 개별 값은 report_query, 범주별 최악만은
+    report_directional 이다.
 
     돌려주는 것 — `groups`[base(정준 방향 x,y,z) · category(face · edge · corner) · representative(가장 가까운 각도 이름) · n · mean ·
     std(표본) · cov · min · max · worst_value · worst_case_key](평균 큰 순) + `most_severe`(평균이 가장 큰 방향) ·
-    `most_scattered`(CoV 가 가장 큰 방향, 표본 2 이상) · n_cases · n_bases · degenerate · note. 지표가 리포트에 없으면 groups 가 빈다.
+    `most_scattered`(CoV 가 가장 큰 방향, 서로 다른 낙하 2 이상) · n_cases · n_bases · degenerate · note. 지표가 리포트에 없으면 groups 가 빈다.
     sphere 가 아닌 리포트는 `note` 만 온다(지표를 보지 않는다)."""
     params = {"metric": metric}
     if part_id is not None:
@@ -4960,10 +4961,10 @@ async def report_angle_stats(
     angle_name: Annotated[str | None, Field(description="각도 이름(sphere) — 그 각도와 같은 26 정준 방향에 묶인 케이스들을 "
                                                         "고른다(report_case 의 identity.angle.name). near_lon · near_lat 이 "
                                                         "있으면 무시된다. 비우면 고르지 않는다.")] = None,
-    near_lon: Annotated[float | None, Field(description="콘 중심 경도(도, sphere) — 리포트 각도의 등장방형 투영 경도"
-                                                        "(-180 ~ 180). near_lat 과 둘 다 있어야 콘으로 고른다.")] = None,
-    near_lat: Annotated[float | None, Field(description="콘 중심 위도(도, sphere, -90 ~ 90). near_lon 과 둘 다 있어야 "
-                                                        "콘으로 고른다.")] = None,
+    near_lon: Annotated[float | None, Field(description="콘 중심 경도(도, sphere, -180 ~ 180) — 방향 지도의 경도: 0 뒷면 · 90 오른쪽 · "
+                                                        "-90 왼쪽 · ±180 앞면. near_lat 과 둘 다 있어야 콘으로 고른다.")] = None,
+    near_lat: Annotated[float | None, Field(description="콘 중심 위도(도, sphere, -90 ~ 90) — 90 위쪽 · -90 아래쪽. near_lon 과 둘 다 "
+                                                        "있어야 콘으로 고른다.")] = None,
     tol_deg: Annotated[float, Field(ge=0, le=REPORT_ANGLE_TOL_MAX_DEG,
                                     description=f"콘 반경(대원거리, 도, 0~{REPORT_ANGLE_TOL_MAX_DEG}) · 기본 15. near_lon · "
                                                 "near_lat 을 줄 때만 쓴다.")] = 15.0,

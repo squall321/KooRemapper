@@ -315,12 +315,13 @@ async def test_angle_table_stats_peaks_on_sphere_sample(client, user):
     rows = d["rows"]
     assert d["matched"] == 26 and len(rows) == 26 and d["metrics"] == ["peak_stress", "peak_g"]
     assert sorted({r["category"] for r in rows}) == ["corner", "edge", "face"]
-    assert len({r["label"] for r in rows}) == 26                     # 26 방향 표본 — 라벨이 다 다르다
+    # 이름은 26 이지만 옆 모서리 넷(roll ±90 · pitch ±45)은 위쪽 · 아래쪽 면과 같은 낙하다 — 라벨은 22
+    assert len({r["label"] for r in rows}) == 22
     assert all(r["n_impacts"] == 2 and r["second_impact_ms"] == 6.0 for r in rows)
     one = rows[0]["peaks"]["all"]["peak_stress"]
     assert one["value"] is not None and one["t_peak_ms"] is None and one["peak_impact"] is None   # 표본에 피크 시각이 없다
     st = (await client.get(f"{API}/campaigns/{cid}/angle-stats", headers=h)).json()["data"]["stats"]
-    assert st["n"] == 26 and st["multi_impact_ratio"] == 1.0 and st["coverage"]["labels_hit"] == 26
+    assert st["n"] == 26 and st["multi_impact_ratio"] == 1.0 and st["coverage"]["labels_hit"] == 22
     st2 = (await client.get(f"{API}/campaigns/{cid}/angle-stats", headers=h, params={"include_ke_jump": True})).json()["data"]
     assert st2["header"]["included"] == 2 and st2["stats"]["n"] == 52
     pk = (await client.get(f"{API}/campaigns/{cid}/peaks", headers=h)).json()["data"]

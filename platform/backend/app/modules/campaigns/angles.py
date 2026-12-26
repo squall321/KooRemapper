@@ -1,7 +1,7 @@
 # 캠페인 각도 행(방향 · 26 방향 라벨 · 무리 피크 · 충격 차수)과 그 위의 통계 · 여유 · 리비전 비교 · 설정 쌍 셈 — 순수 함수(DB 를 모른다)
 """캠페인 분석의 공용 바탕(요청서 DF-05 · 06 · 08 · 11 · 12 · 계획 docs/01-plan/features/df-campaign-analysis-1122.plan.md 3 · 4절).
 
-각도 행 하나는 런(또는 전각도 리포트의 케이스) 하나다. 방향은 요청서 식 그대로 두께 틀에서 d = (sin p·cos r, −sin r, −cos p·cos r)이고,
+각도 행 하나는 런(또는 전각도 리포트의 케이스) 하나다. 방향은 요청서 식 그대로 두께 틀에서 d = (sin p·cos r, −sin r, −cos p·cos r)이고(케이스에 yaw 가 있으면 두께축 둘레로 더 돌린다),
 덱 틀로는 두께축에 따라 오른손 순환으로 옮긴다. 라벨 · 범주는 덱 틀에서 가장 가까운 26 방향이다.
 """
 from __future__ import annotations
@@ -50,10 +50,11 @@ def _num(v) -> float | None:
 
 # ── 방향 ─────────────────────────────────────────────────────────────────────
 
-def frame_vec(pitch_deg: float, roll_deg: float) -> tuple[float, float, float]:
-    """두께 틀의 방향 — d = (sin p·cos r, −sin r, −cos p·cos r)."""
-    p, r = math.radians(pitch_deg), math.radians(roll_deg)
-    return (math.sin(p) * math.cos(r), -math.sin(r), -math.cos(p) * math.cos(r))
+def frame_vec(pitch_deg: float, roll_deg: float, yaw_deg: float = 0.0) -> tuple[float, float, float]:
+    """두께 틀의 방향 — d = (sin p·cos r, −sin r, −cos p·cos r). yaw 가 있으면 낙하 덱을 짓는 식(Rz(−yaw))대로 두께축 둘레로 돌린다."""
+    p, r, y = math.radians(pitch_deg), math.radians(roll_deg), math.radians(yaw_deg)
+    a, b = math.sin(p) * math.cos(r), -math.sin(r)
+    return (a * math.cos(y) + b * math.sin(y), b * math.cos(y) - a * math.sin(y), -math.cos(p) * math.cos(r))
 
 
 def to_deck(f: tuple[float, float, float], thickness_axis: str) -> tuple[float, float, float]:
@@ -190,9 +191,8 @@ def angle_rows(runs: list[dict], groups: list[dict], metrics: list[str], thickne
             ang = ((cs.get("identity") or {}).get("angle") or {}) if isinstance(cs.get("identity"), dict) else {}
             if multi and (ang.get("pitch") is None or ang.get("roll") is None):
                 continue
-            # 케이스 각도는 생성기 규약 — `swap` 이면 roll · pitch 칸이 바뀌어 있다(roll 칸이 식의 p). 전각도 표본 26 방향의 범주가 생성기의
-            # 범주와 26 / 26 맞는다(맥락 노트). 런 목록의 pitch · roll 은 그대로 식의 p · r 이다
-            cp, cr = (ang.get("roll"), ang.get("pitch")) if ang.get("swap") else (ang.get("pitch"), ang.get("roll"))
+            # 케이스의 pitch · roll 도 식의 p · r 이다 — 생성기의 `swap` 은 각도 범위로 짐작한 표지라 쓰지 않는다(parser._angle_vec 의 글)
+            cp, cr = ang.get("pitch"), ang.get("roll")
             pitch = _num(cp) if multi else (_num(r.get("pitch")) if r.get("pitch") is not None else _num(cp))
             roll = _num(cr) if multi else (_num(r.get("roll")) if r.get("roll") is not None else _num(cr))
             row = {"run_key": r["run_key"], "case_key": cs.get("case_key"), "doe": r.get("doe"), "report_id": r.get("report_id"),
@@ -200,7 +200,7 @@ def angle_rows(runs: list[dict], groups: list[dict], metrics: list[str], thickne
                    "ke0": _num((r.get("health") or {}).get("ke0_measured")),
                    "peak_source": (r.get("extraction") or {}).get("peak_source")}
             if pitch is not None and roll is not None:
-                f = frame_vec(pitch, roll)
+                f = frame_vec(pitch, roll, _num(ang.get("yaw")) or 0.0)
                 d = to_deck(f, thickness_axis)
                 row["direction"] = [round(c, 12) for c in d]
                 row["lon"], row["lat"] = lonlat(f)

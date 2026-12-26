@@ -162,8 +162,7 @@ def angle_group_stats(cases: list, kind: str, parts, *, metric: str = "peak_stre
             return {**base, "groups": [], "n_cases_total": len(recs),
                     "selection": {"mode": "near"}, "note": "near 각도 콘은 sphere 전용입니다."}
         selection = {"mode": "near", "near_lon": near_lon, "near_lat": near_lat, "tol_deg": tol_deg}
-        la, lo = math.radians(near_lat), math.radians(near_lon)
-        tvec = (math.cos(la) * math.cos(lo), math.cos(la) * math.sin(lo), math.sin(la))
+        tvec = parser._lonlat_vec(near_lon, near_lat)
         picked = [r for r in recs if math.degrees(math.acos(
             max(-1.0, min(1.0, sum(a * b for a, b in zip(r["vec"], tvec)))))) <= tol_deg]
         if picked:

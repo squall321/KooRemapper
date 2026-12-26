@@ -62,7 +62,7 @@ def test_sphere_normalizes():
     # 각 케이스는 각도 identity 를 갖는다(마커 투영용 lon/lat/swap 포함).
     a0 = study["cases"][0]["identity"]["angle"]
     assert set(a0) == {"name", "roll", "pitch", "yaw", "category", "swap", "lon", "lat"}
-    # lon/lat 은 swap 규약을 반영한 등장방형 좌표(정의역 안).
+    # lon/lat 은 방향 지도의 좌표(정의역 안).
     assert -180.0 <= a0["lon"] <= 180.0 and -90.0 <= a0["lat"] <= 90.0
     # 전역 최악 응력이 어느 각도에서 났는지 롤업.
     ws = study["summary"]["worst_stress"]
@@ -99,16 +99,79 @@ def test_impact_normalizes():
 
 @pytest.mark.skipif(not _SPHERE.exists(), reason="sphere 샘플 없음")
 def test_sphere_lonlat_all_on_canvas():
-    # cuboid_26 은 roll 이 ±90 을 넘는 방향(Front 반구)이 있어, swap 무시한 raw
-    # roll/pitch 를 위경도로 쓰면 9/26 이 캔버스 밖으로 잘렸다. lon/lat 저장으로 정합.
+    # cuboid_26 은 roll 이 ±90 을 넘는 방향(Front 반구)이 있어, roll/pitch 를 그대로 위경도로 쓰면
+    # 9/26 이 캔버스 밖으로 잘렸다. 지도의 자리는 이름이 말하는 자리다(뒷면이 가운데 · 오른쪽이 동쪽 · 위쪽이 북쪽).
     study = parser.parse_html(_read(_SPHERE))
     angs = [c["identity"]["angle"] for c in study["cases"]]
     assert all(-180.0 <= a["lon"] <= 180.0 for a in angs)
     assert all(-90.0 <= a["lat"] <= 90.0 for a in angs)
-    # swap=True 케이스에서 lat 은 roll 이 아니라 pitch 에서 온다(축 전치 방지).
-    sw = next(a for a in angs if a["swap"])
-    assert sw["lat"] == pytest.approx(max(-90.0, min(90.0, sw["pitch"])))
-    assert sw["lon"] == pytest.approx(((sw["roll"] + 180.0) % 360.0) - 180.0)
+    at = {a["name"]: (a["lon"], a["lat"]) for a in angs}
+    assert all(a["swap"] for a in angs)      # 생성기의 swap 표지는 자리에 쓰지 않는다 — 이 표본은 모두 참이다
+    for name, where in {"F1_Back": (0, 0), "F2_Front": (-180, 0), "F3_Right": (90, 0), "F4_Left": (-90, 0), "F5_Top": (0, 90), "F6_Bottom": (0, -90),
+                        "E05_Front_Right": (135, 0), "E08_Front_Bottom": (-180, -45), "C5_Front_Right_Top": (135, 45)}.items():
+        assert at[name] == pytest.approx(where), name
+
+
+# 실제 낙하 덱 열한 개(Test_010_Sequential_Quick)의 DropSet.json 자세와 *INITIAL_VELOCITY 의 세 성분(mm/s)
+_REAL_DROPS = [
+    ((0.0, 0.0), (0.0, 0.0, -5425.0)), ((-8.13, -137.51), (-3628.0, 767.2, 3960.0)), ((-11.51, 84.98), (5295.0, 1082.0, -465.2)),
+    ((-14.11, -52.52), (-4175.0, 1323.0, -3201.0)), ((-16.3, 169.97), (906.9, 1523.0, 5127.0)), ((-18.24, 32.46), (2765.0, 1698.0, -4347.0)),
+    ((-20.0, -105.05), (-4923.0, 1855.0, 1324.0)), ((-21.62, 117.45), (4475.0, 1999.0, 2325.0)), ((-23.13, -20.06), (-1711.0, 2131.0, -4686.0)),
+    ((-24.56, -157.57), (-1883.0, 2255.0, 4561.0)), ((-25.91, 64.92), (4420.0, 2370.0, -2068.0))]
+
+
+@pytest.mark.parametrize("swap", [False, True])
+def test_the_direction_is_the_one_the_deck_falls_in(swap):
+    """방향은 덱의 초기 속도다 — 이름은 보는 사람 기준이라 x · y 의 부호만 반대다. swap 표지는 답을 바꾸지 않는다."""
+    for (roll, pitch), v in _REAL_DROPS:
+        a = {"roll": roll, "pitch": pitch, "yaw": 0.0, "swap": swap}
+        got, size = parser._angle_vec(a), sum(c * c for c in v) ** 0.5
+        assert got == pytest.approx((-v[0] / size, -v[1] / size, v[2] / size), abs=2e-4), (roll, pitch)
+        assert parser._lonlat_vec(*parser._angle_lonlat(a)) == pytest.approx(got, abs=1e-6)
+
+
+def test_yaw_turns_the_direction_the_way_the_deck_does():
+    # Rz(-yaw)·Ry(-pitch)·Rx(-roll)·(0,0,-1) 을 행렬로 곱한 값과 같다(yaw 가 있는 자세)
+    import math
+    def rot(axis, deg):
+        c, s = math.cos(math.radians(deg)), math.sin(math.radians(deg))
+        return {"x": ((1, 0, 0), (0, c, -s), (0, s, c)), "y": ((c, 0, s), (0, 1, 0), (-s, 0, c)), "z": ((c, -s, 0), (s, c, 0), (0, 0, 1))}[axis]
+    for roll, pitch, yaw in ((30, -50, 70), (135, 45, -20), (-10, 160, 180)):
+        v = (0, 0, -1)
+        for m in (rot("x", -roll), rot("y", -pitch), rot("z", -yaw)):
+            v = tuple(sum(a * b for a, b in zip(row, v)) for row in m)
+        assert parser._angle_vec({"roll": roll, "pitch": pitch, "yaw": yaw}) == pytest.approx((-v[0], -v[1], v[2]), abs=1e-12)
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_stored_cases_are_rewritten_with_the_same_formula(db):
+    """0036 — 이미 저장된 케이스의 lon/lat 을 파서와 같은 식으로 다시 적고, 되돌리면 예전 값이 된다. 임시 표에서만 돈다."""
+    import importlib.util
+    import json
+    from sqlalchemy import text
+    path = next((Path(__file__).resolve().parents[1] / "alembic" / "versions").glob("0036_*.py"))
+    spec = importlib.util.spec_from_file_location("m0036", path)
+    mig = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mig)
+    angles = [{"name": "a", "roll": r, "pitch": p, "yaw": y, "swap": swap, "lon": 1.0, "lat": 2.0, "category": "edge"}
+              for r, p in [*(d[0] for d in _REAL_DROPS), (180.0, 0.0), (180.0, 45.0), (90.0, -45.0), (-90.0, 0.0), (0.0, 180.0), (135.0, 45.0)] for y in (0.0, 30.0) for swap in (False, True)]
+    others = [None, {"face": "F1", "pos_id": "P1"}, {"angle": {"name": "x", "roll": None, "pitch": 3.0}}]
+    await db.execute(text("CREATE TEMP TABLE impact_cases (id int, identity jsonb) ON COMMIT DROP"))
+    for i, ident in enumerate([*({"angle": a} for a in angles), *others]):
+        await db.execute(text("INSERT INTO impact_cases VALUES (:i, CAST(:v AS jsonb))"), {"i": i, "v": None if ident is None else json.dumps(ident)})
+    read = lambda: db.execute(text("SELECT identity FROM impact_cases ORDER BY id"))
+    await db.execute(text(mig.UP))
+    got = [r[0] for r in await read()]
+    for a, g in zip(angles, got):
+        lon, lat = parser._angle_lonlat(a)
+        assert (g["angle"]["lon"], g["angle"]["lat"]) == pytest.approx((lon, lat), abs=2e-6), a
+        assert {k: v for k, v in g["angle"].items() if k not in ("lon", "lat")} == {k: v for k, v in a.items() if k not in ("lon", "lat")}
+    assert got[len(angles):] == others
+    await db.execute(text(mig.DOWN))
+    for a, (g,) in zip(angles, await read()):
+        lat, lon = (a["pitch"], a["roll"]) if a["swap"] else (a["roll"], a["pitch"])
+        assert (g["angle"]["lon"], g["angle"]["lat"]) == pytest.approx(((lon + 180) % 360 - 180, max(-90.0, min(90.0, lat)))), a
+    await db.rollback()
 
 
 @pytest.mark.skipif(not any(p.exists() for p in _IMPACT_CANDIDATES), reason="impact 샘플 없음")
@@ -269,11 +332,14 @@ def test_wrong_kind_hint_on_real_sphere_html():
 
 @pytest.mark.skipif(not _SPHERE.exists(), reason="sphere 샘플 없음")
 def test_scatter_pure26_is_degenerate():
-    # 순수 26면(방향당 1 run) → 26방향 배정 + degenerate(산포 0).
+    # 순수 26면(방향당 1 run) → degenerate. 이름은 26 이지만 옆 모서리 넷(roll ±90 · pitch ±45)은 위쪽 · 아래쪽 면과 같은 낙하라 방향은 22 다 —
+    # 값도 같다(Front\Metal 605.5 · 605.4 · 603.7 MPa). 같은 낙하의 반복은 산포가 아니다.
     data = parser.extract_embedded_data(_read(_SPHERE))
     r = parser.scatter_analysis(data, "sphere", metric="peak_stress")
-    assert r["kind"] == "sphere" and r["n_bases"] == 26
+    assert r["kind"] == "sphere" and r["n_bases"] == 22 and r["n_cases"] == 26
     assert r["degenerate"] is True and r["most_scattered"] is None
+    top = next(g for g in r["groups"] if g["base"] == "0,1,0")
+    assert (top["n"], top["category"], top["representative"]) == (3, "face", "F5_Top") and top["cov"] < 0.01
     assert r["most_severe"]["mean"] == pytest.approx(1046.2, rel=1e-3)
 
 
@@ -413,9 +479,9 @@ def test_cli_analyzes_standalone(capsys):
     out = json.loads(capsys.readouterr().out)
     assert out["summary"]["kind"] == "sphere" and out["summary"]["n_cases"] == 26
     assert "peak_stress" in out["available-metrics"]
-    assert out["angle-stats"]["n_groups"] == 26 and out["angle-stats"]["groups"]
+    assert out["angle-stats"]["n_groups"] == 22 and out["angle-stats"]["groups"]
     assert out["directional"]["directions"]
-    assert out["scatter"]["n_bases"] == 26
+    assert out["scatter"]["n_bases"] == 22
     # 코어 1벌 — CLI 결과가 analyze 직접 호출과 동일(서비스도 같은 함수에 위임).
     study = parser.parse_data(parser.extract_embedded_data(_read(_SPHERE)), kind_hint="sphere")
     direct = analyze.angle_group_stats(study["cases"], "sphere", study["parts"], metric="peak_stress")

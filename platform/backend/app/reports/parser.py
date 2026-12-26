@@ -308,8 +308,7 @@ def normalize_sphere(data: dict) -> dict:
         pm = {}
         for pid, p in (r.get("parts") or {}).items():
             pm[str(pid)] = _sphere_part_metrics(p)
-        # 등장방형 마커용 방향 좌표(lon/lat). swap 규약을 여기서 한 번만 반영해
-        # 저장한다 — 소비자(웹 마커·근접필터)가 Euler+swap 을 재계산하지 않도록.
+        # 방향 지도의 좌표(lon/lat)는 여기서 한 번만 세어 저장한다 — 소비자(웹 마커)가 자세 식을 다시 갖지 않게.
         _lon_deg, _lat_deg = _angle_lonlat(angle)
         cases.append({
             "case_key": r.get("folder") or angle.get("name") or f"run_{len(cases)}",
@@ -1657,31 +1656,28 @@ def _cube_bases():
 
 
 def _angle_vec(a: dict) -> tuple[float, float, float]:
-    """각도(roll/pitch/yaw[+swap]) → 단위 방향벡터. sphere 리포트 변환과 동일."""
-    swap = bool(a.get("swap"))
-    roll = _num(a.get("roll")) or 0.0
-    pitch = _num(a.get("pitch")) or 0.0
-    if swap:
-        lat, lon = math.radians(pitch), math.radians(roll)
-    else:
-        lat, lon = math.radians(roll), math.radians(pitch)
-    lat = max(-math.pi / 2, min(math.pi / 2, lat))
-    return (math.cos(lat) * math.cos(lon), math.cos(lat) * math.sin(lon), math.sin(lat))
+    """자세(roll · pitch · yaw, 도) → 땅에 닿는 쪽을 가리키는 단위 벡터. 축은 낙하 시나리오의 이름이다 — +x 오른쪽 · +y 위쪽 · +z 앞면(-z 뒷면).
+
+    낙하 덱의 *INITIAL_VELOCITY 를 돌리는 식(pyKooCAE DropAttitude — Rz(-yaw)·Ry(-pitch)·Rx(-roll)·(0,0,-1))에서, 이름이 보는 사람 기준이라 x · y 의 부호만
+    뒤집었다. sphere 리포트의 지도(impactDirBody · chartDir)와 같다. 생성기가 싣는 `swap` 은 각도 범위로 짐작한 표지라 쓰지 않는다 — 그 표지로 위도와 경도를
+    바꿔 읽던 때(2026-12-26 전)에는 roll 이 90° 를 넘는 묶음의 점이 실제 낙하 방향이 아닌 자리에 찍혔다.
+    """
+    r, p, y = (math.radians(_num(a.get(k)) or 0.0) for k in ("roll", "pitch", "yaw"))
+    side, up = math.cos(r) * math.sin(p), math.sin(r)
+    return (up * math.sin(y) - side * math.cos(y), up * math.cos(y) + side * math.sin(y), -math.cos(r) * math.cos(p))
 
 
 def _angle_lonlat(a: dict) -> tuple[float, float]:
-    """각도 → 등장방형 투영 좌표(경도 lon∈[-180,180], 위도 lat∈[-90,90], 도).
+    """자세 → 방향 지도의 (경도, 위도) — 가운데(0, 0)가 뒷면, 경도 90° 가 오른쪽, ±180° 가 앞면, 위도 90° 가 위쪽이다."""
+    x, y, z = _angle_vec(a)
+    lon = 0.0 if math.hypot(x, z) < 1e-9 else round(math.degrees(math.atan2(x, -z)), 6)
+    return ((lon + 180.0) % 360.0 - 180.0, round(math.degrees(math.asin(max(-1.0, min(1.0, y)))), 6))
 
-    _angle_vec 과 동일한 규약(swap 반영)이라 방향벡터↔lon/lat 이 정합한다.
-    lat=asin(vz), lon=atan2(vy,vx) 이지만 clamp 후 항등이므로 직접 계산한다.
-    """
-    swap = bool(a.get("swap"))
-    roll = _num(a.get("roll")) or 0.0
-    pitch = _num(a.get("pitch")) or 0.0
-    lat, lon = (pitch, roll) if swap else (roll, pitch)
-    lat = max(-90.0, min(90.0, lat))
-    lon = ((lon + 180.0) % 360.0) - 180.0  # [-180,180] 로 래핑
-    return (lon, lat)
+
+def _lonlat_vec(lon: float, lat: float) -> tuple[float, float, float]:
+    """방향 지도의 (경도, 위도) → `_angle_vec` 과 같은 축의 단위 벡터."""
+    lo, la = math.radians(lon), math.radians(lat)
+    return (math.cos(la) * math.sin(lo), math.sin(la), -math.cos(la) * math.cos(lo))
 
 
 def _nearest_base(v):
@@ -1704,7 +1700,8 @@ def scatter_analysis(data: dict, kind: str, *, metric: str = "peak_stress",
 
     각 케이스를 최근접 26 정준방향으로 묶어 방향별 metric 산포(n/mean/std/CoV/min/max/
     최악 케이스)를 계산한다. part_id 미지정 시 케이스별 파트 최댓값을 쓴다.
-    방향당 표본이 1개뿐이면(순수 26면) 산포=0 이라 degenerate 로 표시한다.
+    한 묶음에 서로 다른 방향이 둘 이상 없으면(순수 26면) 섭동이 아니므로 degenerate 로 표시한다. 이름만 다른 같은 방향의 반복은 묶음의 표본(n)에는
+    들어가지만 산포로 세지 않는다 — 옛 26 방향 시나리오의 옆 모서리 넷(roll ±90 · pitch ±45)은 실제로는 위쪽 · 아래쪽 면으로 떨어진다.
     """
     if kind != "sphere":
         return {"kind": kind, "note": "스캐터 분석은 sphere(전각도) 리포트에서만 지원됩니다."}
@@ -1726,16 +1723,18 @@ def scatter_analysis(data: dict, kind: str, *, metric: str = "peak_stress",
             val = max(vals) if vals else None
         if val is None:
             continue
-        key, err = _nearest_base(_angle_vec(a))
+        vec = _angle_vec(a)
+        key, err = _nearest_base(vec)
         case_key = r.get("folder") or a.get("name") or f"run_{n_cases}"
-        g = groups.setdefault(key, {"values": [], "cases": [], "rep_name": None, "rep_err": 1e9})
+        g = groups.setdefault(key, {"values": [], "cases": [], "ways": set(), "rep_name": None, "rep_err": 1e9})
+        g["ways"].add(tuple(round(c, 4) + 0.0 for c in vec))
         g["values"].append(val)
         g["cases"].append((val, case_key))
         if err < g["rep_err"]:
             g["rep_err"], g["rep_name"] = err, a.get("name")
         n_cases += 1
 
-    out_groups = []
+    out_groups, spread = [], []
     for key, g in groups.items():
         vals = g["values"]
         mean = statistics.fmean(vals)
@@ -1754,19 +1753,18 @@ def scatter_analysis(data: dict, kind: str, *, metric: str = "peak_stress",
             "worst_value": worst[0],
             "worst_case_key": worst[1],
         })
+        if len(g["ways"]) >= 2:
+            spread.append(out_groups[-1])
     out_groups.sort(key=lambda d: -d["mean"])
 
-    degenerate = all(g["n"] <= 1 for g in out_groups)
-    most_scattered = None
-    scat = [g for g in out_groups if g["n"] >= 2 and g["cov"] is not None]
-    if scat:
-        most_scattered = max(scat, key=lambda d: d["cov"])
+    degenerate = not spread
+    most_scattered = max((g for g in spread if g["cov"] is not None), key=lambda d: d["cov"], default=None)
     return {
         "kind": "sphere", "metric": metric, "part_id": part_id,
         "n_cases": n_cases, "n_bases": len(out_groups),
         "degenerate": degenerate,
-        "note": ("방향당 표본이 1개뿐이라 산포가 0입니다 — 섭동 DOE(방향당 여러 run)가 아니면 "
-                 "민감도가 나오지 않습니다.") if degenerate else None,
+        "note": ("방향마다 서로 다른 낙하가 하나뿐이라 산포를 잴 수 없습니다 — 섭동 DOE(방향 둘레로 조금씩 튼 여러 run)가 "
+                 "아니면 민감도가 나오지 않습니다.") if degenerate else None,
         "most_severe": out_groups[0] if out_groups else None,
         "most_scattered": most_scattered,
         "groups": out_groups,

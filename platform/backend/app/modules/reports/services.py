@@ -815,10 +815,10 @@ async def query_facts(
     """리포트 내부를 서버에서 필터해 (케이스=각도 × 부품 × 물리량 = 값) fact 슬라이스를 준다.
 
     필터: part_id(특정 부품) · category(면/엣지/코너·F1~F6) · angle_name(F1_Back 등) ·
-    near_(roll,pitch)+angle_tol_deg(각도 근접, 대원거리; yaw 는 낙하방향 무영향이라 무시) · metric · min/max_value.
+    near_(roll,pitch,yaw)+angle_tol_deg(그 자세의 낙하 방향에서 대원거리) · metric · min/max_value.
     정렬·limit 까지 서버에서 처리 — LLM 은 걸러진 결과만 받는다. 대형 sphere 안전.
     """
-    from math import acos, cos, radians, sin
+    from math import acos, degrees
     if metric not in _QUERY_METRICS:
         raise ValueError(f"metric 은 {sorted(_QUERY_METRICS)} 중 하나여야 합니다.")
 
@@ -827,17 +827,10 @@ async def query_facts(
         select(ImpactCase).where(ImpactCase.report_id == report.id)
     )).scalars())
 
-    # 각도 근접 타깃 벡터 — 후보는 저장 lon/lat(swap 반영)을 쓰므로, 타깃도 같은 규약으로
-    # 투영해야 정합한다(과거엔 raw roll/pitch 를 lat/lon 으로 직접 써 swap=true 서 어긋났다).
-    # 리포트 단위 swap 은 케이스에서 취득(같은 DOE → 동일). yaw 는 낙하 방향 무영향이라 무시.
+    # 각도 근접 — 물은 자세와 케이스의 자세를 같은 식(parser._angle_vec)으로 낙하 방향으로 바꿔 견준다
     target_vec = None
     if angle_tol_deg is not None or any(x is not None for x in (near_roll, near_pitch)):
-        rep_swap = next((bool(_angle_of(c.identity).get("swap")) for c in cases
-                         if _angle_of(c.identity).get("swap") is not None), False)
-        t_lon, t_lat = parser._angle_lonlat(
-            {"roll": near_roll or 0.0, "pitch": near_pitch or 0.0, "swap": rep_swap})
-        lat, lon = radians(t_lat), radians(t_lon)
-        target_vec = (cos(lat) * cos(lon), cos(lat) * sin(lon), sin(lat))
+        target_vec = parser._angle_vec({"roll": near_roll, "pitch": near_pitch, "yaw": near_yaw})
         tol = angle_tol_deg if angle_tol_deg is not None else 15.0
 
     name_of = {int(p["part_id"]): p.get("name") for p in (report.parts or []) if _isint(p.get("part_id"))}
@@ -853,14 +846,8 @@ async def query_facts(
         if angle_name and ang.get("name") != angle_name:
             continue
         if target_vec is not None:
-            # 저장된 lon/lat(swap 규약 반영)을 우선 사용. 구버전 리포트는 raw 로 폴백.
-            a_lat, a_lon = ang.get("lat"), ang.get("lon")
-            if a_lat is None or a_lon is None:
-                a_lat, a_lon = ang.get("roll") or 0.0, ang.get("pitch") or 0.0
-            lat, lon = radians(a_lat), radians(a_lon)
-            v = (cos(lat) * cos(lon), cos(lat) * sin(lon), sin(lat))
-            dot = max(-1.0, min(1.0, sum(a * b for a, b in zip(v, target_vec))))
-            if acos(dot) * 180.0 / 3.141592653589793 > tol:
+            dot = max(-1.0, min(1.0, sum(a * b for a, b in zip(parser._angle_vec(ang), target_vec))))
+            if degrees(acos(dot)) > tol:
                 continue
         pm = c.parts_metrics or {}
         pids = [str(part_id)] if part_id is not None else list(pm.keys())
@@ -1388,7 +1375,7 @@ async def geometry(db: AsyncSession, report: ImpactReport) -> dict:
 
 async def scatter(db: AsyncSession, report: ImpactReport, *, metric: str = "peak_stress",
                   part_id: int | None = None) -> dict:
-    """방향 섭동 산포 분석(sphere) — 각도(swap 포함)와 스칼라만 쓴다."""
+    """방향 섭동 산포 분석(sphere) — 각도와 스칼라만 쓴다."""
     data, kind = await _load_detail_data(db, report)
     return await asyncio.to_thread(parser.scatter_analysis, data, kind, metric=metric, part_id=part_id)
 

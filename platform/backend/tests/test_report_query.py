@@ -119,8 +119,8 @@ async def test_angle_group_stats(db):
         assert {"peak_disp", "peak_g", "peak_strain", "peak_stress",
                 "peak_plastic_strain", "peak_vel"} <= set(r0["available_metrics"])
 
-        # ① 전체(미지정) — sphere 는 base별 그룹, 26방향, 동일 통계 스키마 + mean 내림차순.
-        assert r0["selection"]["mode"] == "all_bases" and r0["n_groups"] == 26
+        # ① 전체(미지정) — sphere 는 base별 그룹, 동일 통계 스키마 + mean 내림차순. 이름은 26 이지만 넷은 위쪽 · 아래쪽 면과 같은 낙하라 방향은 22 다.
+        assert r0["selection"]["mode"] == "all_bases" and r0["n_groups"] == 22
         assert all(_STAT_KEYS <= set(g["stats"]) for g in r0["groups"])
         means = [g["stats"]["mean"] for g in r0["groups"]]
         assert means == sorted(means, reverse=True)
