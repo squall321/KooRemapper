@@ -14,6 +14,7 @@ nu 0 을 냈다. 모두 rc 0 이고 말이 없었다.
   V-1 ★PR `&pr1` — modelmeta 의 값이 수로 적은 덱과 같다. *PARAMETER 가 앞 · 뒤 · 쉼표 · 식 · 인클루드에 있어도, 재질이 인클루드에 있어도, 폭 넷
   V-2 ★다섯 op 의 초기 응력이 수로 적은 덱과 같은 줄이다 · E 까지 변수여도
   V-3 ★값이 없거나 갈리는 변수 — 다섯 op 은 rc 1 · 이름을 말하고 산출이 없다. modelmeta 는 nu 를 빼고 [WARN]. decktables 는 null 과 value_not_read. E 는 그대로 낸다
+  V-4 ★값이 없는 변수로 적은 RO — decktables 의 ro 는 0 이 아니라 null 과 value_not_read. 값이 있으면 modelmeta 의 질량도 난다(예전엔 null)
 
 usage: test_material_curve_and_parameter.py <KooRemapper 바이너리>
 """
@@ -184,6 +185,14 @@ def main():
         if "nu" in m.get(1, {"nu": 0}) or not near(m[1].get("E"), 2.1e5) or len(w) != 1 or "MID 1(" not in w[0] or t.get(1) != (2.1e5, None, "value_not_read"):
             bad.append((tag, "modelmeta · decktables", m, w, t))
     c.check("V-3 ★값이 없거나 갈리면 여섯 입구가 rc 1 · 이름을 말한다 · 산출 없음 — modelmeta · decktables 는 nu 를 내지 않는다", not bad, bad[:2])
+    got = []
+    for ro, head in (("&dens", []), ("&dens", ["*PARAMETER", "R DENS     7.85E-9"]), (0, []), ("", [])):
+        c.put("v.k", cube(head + ["*MAT_ELASTIC", ("c", 1, ro, "2.1e5", 0.3)] + two))
+        table("v.k")
+        js = json.load(open(c.path("dt_decktables.json"), encoding="utf-8"))
+        meta("v.k")
+        got.append([(r["ro"], r["values_reason"]) for r in js.get("materials") or js["tables"]["materials"] if r["mid"] == 1] + [json.load(open(c.path("mm_modelmeta.json"), encoding="utf-8"))["parts"][0]["mass"]])
+    c.check("V-4 ★RO — 값 없는 변수는 null · 값 있는 변수는 그 값과 질량(한 변 1 의 육면체) · 0 과 빈 칸은 0", got == [[(None, "value_not_read"), None], [(7.85e-9, None), 7.85e-9], [(0, None), None], [(0, None), None]], got)
     return c.done()
 
 

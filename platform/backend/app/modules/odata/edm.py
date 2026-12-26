@@ -78,7 +78,7 @@ MATERIALS = EntitySet("Materials", "Material", "materials", "row", "재질 카�
     Col("e", NUM, "영률"),
     Col("pr", NUM, "푸아송비"),
     Col("sigy", NUM, "항복 응력"),
-    Col("values_reason", STR, "값 칸이 null 인 까닭 — keyword_not_read 칸 자리를 읽지 않는 재질 꼴 · duplicate_material 두 번 정의 · id_not_read 번호 칸을 정수로 읽지 못함 · value_not_read PR 칸을 수로 읽지 못함(풀지 못한 변수) · e_not_known E 를 모름(곡선으로 준 *MAT_027)"),
+    Col("values_reason", STR, "값 칸이 null 인 까닭 — keyword_not_read 칸 자리를 읽지 않는 재질 꼴 · duplicate_material 두 번 정의 · id_not_read 번호 칸을 정수로 읽지 못함 · value_not_read RO 나 PR 칸을 수로 읽지 못함(풀지 못한 변수) · e_not_known E 를 모름(곡선으로 준 *MAT_027)"),
     Col("n_defs", INT, "덱이 이 번호를 정의한 횟수(구조 재질)"),
     Col("n_parts", INT, "이 재질을 쓰는 파트 수(구조 재질)"),
 ))
