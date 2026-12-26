@@ -33,7 +33,7 @@
   Z 둘째 벌의 ID 줄 — `_ID` 카드의 제목이 &로 시작해도 글이다 · 큰 소리로 멈추는 것을 먼저 말하기(음수 곡선 번호 · 층마다의 각 · 보 요소 식 · 빠진 번호만 든 세트)
   Z4 점용접(*CONSTRAINED_SPOTWELD → 힘으로 끊어지는 강체) · 일반 용접의 빈 칸 · 입자만 있는 덱
   Z5 점용접 절점을 가리키는 카드 — 구속 · 강제 운동 · 초기 속도 · 파트를 고른 중력이 용접(강체) 때문에 사라지지 않는다
-  Z6 강체 벽과 강체 · 점용접의 절점 — starter 가 벽에서 뺀다. LS-DYNA 와 달라지는 벽만 그렇게 말한다
+  Z6 강체 벽과 강체 · 점용접 · 묶는 접촉의 절점 — starter 가 벽에서 뺀다. LS-DYNA 와 달라지는 벽만 그렇게 말한다
   Z7 초기 속도 — 절점마다 적은 속도를 세트의 속도가 덮지 않는다 · 뒤 세트에 준 0 이 먹는다
 
 usage: test_export_openradioss.py <KooRemapper 바이너리>
@@ -1814,6 +1814,19 @@ def wall_nodes(run):
     weld = ["*CONSTRAINED_SPOTWELD", f10(5, 101)]
     cn = ["*CONSTRAINED_NODAL_RIGID_BODY", f10(90, 0, 40)] + st(40, 5, 101)
     R, S9, S8 = TWO + RIGID3, st(9, 1, 2, 3, 301), st(8, *range(1, 9))
+    # 묶는 접촉 — starter 는 묶인 종속(SURFA) 절점을 벽에서 뺀다(메시지 446). 두께 2 의 판을 종속 쪽으로 묶어 -0.5 의 벽에 1 m/s 로 떨어뜨리면 -2.0 까지 지나가고, 주 쪽으로 묶으면 -0.5 에서 선다(엔진, 2026-12-26)
+    tie = lambda a, b, ta=3, kw="*CONTACT_TIED_SURFACE_TO_SURFACE": [kw, f10(a, b, ta, 3), f10(0.0), f10(1.0, 1.0)]
+    for name, deck, says in (
+            ("종속 파트 · 절점 모두", TWO + tie(1, 2) + plane(), True), ("종속 파트 · _OFFSET", TWO + tie(1, 2, kw="*CONTACT_TIED_SURFACE_TO_SURFACE_OFFSET") + plane(), True),
+            ("종속 절점 세트", TWO + st(6, 101, 102) + tie(6, 1, 4, "*CONTACT_TIED_NODES_TO_SURFACE") + plane(), True), ("종속 세그먼트 세트", TWO + ["*SET_SEGMENT", f10(6), f10(5, 6, 7, 8)] + tie(6, 2, 0) + plane(), True),
+            ("종속 파트 세트", TWO + ["*SET_PART_LIST", f10(6), f10(1)] + tie(6, 2, 2) + plane(), True), ("종속 절점이 든 세트의 벽", TWO + S8 + tie(1, 2) + plane(8), True), ("네모 판", TWO + tie(1, 2) + flat(), True),
+            ("벽의 세트에 주 쪽만 들었다", TWO + S8 + tie(2, 1) + plane(8), False), ("종속 쪽을 NSIDEX 로 뺀 벽", TWO + S8 + tie(1, 2) + plane(0, 8), False),
+            ("묶지 않는 접촉", TWO + tie(1, 2, kw="*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE") + plane(), False)):
+        rc, o, _ = run(deck)
+        kw = next(l for l in deck if l.startswith("*RIGIDWALL"))
+        say = run.why(kw)
+        check("%s묶음 · %s — %s" % ("★" if says else "", name, "묶인 절점은 벽에 걸리지 않는다고 말한다" if says else "말할 것이 없다"),
+              kw in o.keys() and run.cls(kw) == ("approx" if says else "exact") and ("446" in say and "*CONTACT_TIED" in say) == says, (run.cls(kw), say))
     for name, deck, cls, words in (
             ("강체 · RWPNAL 없음 · 절점 모두", R + plane(), "approx", ("강체 3", "RWPNAL", "무게중심")),
             ("강체 · RWPNAL 1 · 절점 모두", R + pen(1.0) + plane(), "dropped", ("강체 3", "무게중심")),

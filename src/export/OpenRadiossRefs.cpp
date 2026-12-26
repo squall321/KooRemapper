@@ -1816,13 +1816,34 @@ void OrWriter::initialSpeeds(Ledger& led) {
 
 // 벽이 고르는 절점에 강체나 점용접의 절점이 든 것 — starter 는 그 절점을 벽에서 뺀다(메시지 446). 절점 모두에 거는 벽(NSID 0)은 강체의 대표 절점이 이를 때 서고, 세트에 거는 벽은 지나간다(엔진으로 재 봄 2026-12-26)
 // LS-DYNA 는 강체의 절점을 움직이지 않는 평면 벽에서, RWPNAL 이 0 이 아닐 때만 본다(Vol_I 40-1 · 12-68). 카드는 그대로 두고, LS-DYNA 와 달라지는 벽을 말한다
+// 묶는 접촉의 종속 절점도 같다 — 실제로 묶인 것만 뺀다(kinchk.F 의 ITF). 아래 판(두께 2)을 종속 쪽으로 묶어 벽 -0.5 로 1 m/s 로 떨어뜨리면 -2.0 까지 지나가고, 주 쪽으로 묶으면 -0.5 에서 선다(엔진으로 재 봄 2026-12-26)
 void OrWriter::wallNodes(Ledger& led) {
     const bool implicit = m_.deck.analysis == Analysis::Static || m_.deck.analysis == Analysis::Dynamic;     // RWPNAL 이 -1 로 바뀐다
     bool penalty = implicit;
     for (size_t b = 0; b < out_.size(); ++b)
         if (B(b).keyword == "*CONTROL_CONTACT") if (const auto rows = cardsOf(b); !rows.empty()) penalty = implicit || realOf(cut(b, rows[0]), 1) != 0;
     auto names = [&](const std::vector<size_t>& v) { return nameOf(bodies_[v.front()]) + (v.size() > 1 ? " 외 " + std::to_string(v.size() - 1) + " 개" : ""); };
-    for (size_t b = 0; b < out_.size() && !bodies_.empty(); ++b) {
+    struct Tie { std::string name; bool known = false; std::vector<int> nodes; };      // 묶는 접촉의 종속(SURFA) 쪽 절점 — known 이 아니면 세트를 풀지 못했다
+    std::vector<Tie> ties;
+    for (size_t b = 0; b < out_.size(); ++b) {
+        if (!out_[b].keep || !starts(nameNow(b), "*CONTACT_TIED")) continue;
+        const auto c = contactOf(b, true);
+        if (c.empty()) continue;
+        Tie t;
+        t.name = B(b).keyword + "(줄 " + std::to_string(B(b).line) + ")";
+        const int type = c[0].sstyp, id = c[0].ssid;
+        const Set* s = type == 4 || type == 3 ? nullptr : modelSet(type == 2 ? Set::Kind::Part : type == 1 ? Set::Kind::Shell : Set::Kind::Segment, id);
+        if (type == 4) { if (const auto* v = nodesOf(id)) { t.known = true; t.nodes = *v; } }
+        else if (s && type == 0) { t.known = true; for (const auto& g : s->segments) t.nodes.insert(t.nodes.end(), g.begin(), g.end()); }
+        else if (s || type == 3) {
+            t.known = true;
+            for (const Elem& e : m_.elems)
+                if (type == 3 ? e.pid == id : (type == 2 || e.family == Family::Shell) && std::binary_search(s->ids.begin(), s->ids.end(), type == 2 ? e.pid : e.id)) t.nodes.insert(t.nodes.end(), m_.nodesOf(e), m_.nodesOf(e) + e.n);
+        }
+        std::sort(t.nodes.begin(), t.nodes.end());
+        ties.push_back(std::move(t));
+    }
+    for (size_t b = 0; b < out_.size() && !(bodies_.empty() && ties.empty()); ++b) {
         const std::string& kw = B(b).keyword;
         if (!out_[b].keep || !starts(kw, "*RIGIDWALL_")) continue;
         const int bi = static_cast<int>(b);
@@ -1833,10 +1854,16 @@ void OrWriter::wallNodes(Ledger& led) {
             const int nsid = idOf(f, 0), ex = idOf(f, 1);
             const std::vector<int>*in = nsid ? nodesOf(nsid) : nullptr, *no = ex ? nodesOf(ex) : nullptr;
             if (nsid && !in) continue;
+            const auto picks = [&](int n) { return (!in || std::binary_search(in->begin(), in->end(), n)) && (!no || !std::binary_search(no->begin(), no->end(), n)); };
+            std::string tied;
+            size_t more = 0;
+            for (const Tie& t : ties) if (!t.known || std::any_of(t.nodes.begin(), t.nodes.end(), picks)) { if (tied.empty()) tied = t.name; else ++more; }
+            if (!tied.empty()) led.mark(bi, Cls::Approx, tied + (more ? " 외 " + std::to_string(more) + " 개" : "") + " 의 종속(SURFA) 쪽에서 묶인 절점은 이 벽에 걸리지 않는다 — starter 가 묶인 절점을 벽에서 뺀다(메시지 446). "
+                                                                     "그 절점이 벽에 닿는 모델이면 벽을 지나간다(재 봄). 벽에 닿는 쪽을 주(SURFB) 쪽으로 적으면 선다(재 봄)");
             std::vector<size_t> lost, past, left;      // 벽이 세워야 하는데 놓치는 것 · LS-DYNA 는 지나가는데 서는 것 · NSIDEX 로 뺐는데 서는 것
             for (size_t k = 0; k < bodies_.size(); ++k) {
                 const auto& ids = bodies_[k].nodes;
-                const bool tracked = std::any_of(ids.begin(), ids.end(), [&](int n) { return (!in || std::binary_search(in->begin(), in->end(), n)) && (!no || !std::binary_search(no->begin(), no->end(), n)); });
+                const bool tracked = std::any_of(ids.begin(), ids.end(), picks);
                 if (tracked && (holds || bodies_[k].weld != Weld::No)) lost.push_back(k);
                 else if (!nsid) (tracked ? past : left).push_back(k);
             }
