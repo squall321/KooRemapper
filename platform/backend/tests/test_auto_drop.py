@@ -278,14 +278,17 @@ async def test_the_chain_runs_to_a_result_with_units_and_an_unknown_verdict(db, 
 
 @pytest.mark.parametrize("us,want", [(None, set()), ({"id": "ton-mm-s", "detected": False, "note": "밀도 없음"}, set()),
                                      ({"id": "ton-mm-ms", "detected": True}, {"peak_acceleration"}),
-                                     ({"id": "SI", "detected": True}, {"peak_stress", "peak_acceleration"})])
+                                     ({"id": "SI", "detected": True}, {"peak_stress", "peak_acceleration"}),
+                                     ({"id": "kg-mm-ms", "detected": True}, {"peak_stress", "peak_acceleration"})])
 async def test_metrics_carry_a_unit_or_are_left_out_with_a_note(us, want):
     r = ImpactReport(id="R", session_id="S", user_id=1, kind="sphere", n_cases=1,
                      summary={"worst_stress": {"value": 5.0e8}, "worst_g": {"value": 10.0}, "unit_system": us})
     metrics, notes = drop._metrics(r)
     assert {x["name"] for x in metrics} - {"successful_runs", "failed_runs"} == want, (us, metrics)
-    if us and us["id"] == "SI":
-        assert next(x for x in metrics if x["name"] == "peak_stress") ["value"] == 500.0, "SI 응력을 MPa 로 바꾸지 않았다"
+    mpa = {"SI": 500.0, "kg-mm-ms": 5.0e11}.get(us["id"]) if us else None      # Pa · GPa 를 MPa 로
+    if mpa:
+        got = next(x for x in metrics if x["name"] == "peak_stress")
+        assert (got["value"], got["unit"]) == (mpa, "MPa"), "응력을 MPa 로 바꾸지 않았다"
     if want != {"peak_stress", "peak_acceleration"}:
         assert any("싣지 않았습니다" in n for n in notes), notes
 

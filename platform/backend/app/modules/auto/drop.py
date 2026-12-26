@@ -52,7 +52,7 @@ TERMINAL = {"done", "failed", "cancelled"}
 _CRASH_LIMIT = 3
 _CRASHES: dict[str, int] = {}
 # 단위계(sphere summary.unit_system.id) → 응력 단위 · 배수(MPa 로) — KooD3plotReader ontology/package.py 의 환산표
-_STRESS = {"ton-mm-s": ("MPa", 1.0), "g-mm-ms": ("MPa", 1.0), "SI": ("MPa", 1e-6), "si": ("MPa", 1e-6)}
+_STRESS = {"ton-mm-s": ("MPa", 1.0), "g-mm-ms": ("MPa", 1.0), "kg-mm-ms": ("MPa", 1e3), "SI": ("MPa", 1e-6), "si": ("MPa", 1e-6)}
 CRITERIA_SOURCE = ("요청의 campaign_id — DynaForge 캠페인 기준값 묶음(set_campaign_criteria). 주지 않으면 기준이 없습니다(verdict unknown)")
 _STRESS_AXES = {"tension_principal_stress", "von_mises"}
 
