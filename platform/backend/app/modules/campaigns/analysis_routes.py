@@ -313,7 +313,8 @@ async def campaign_part_margin(
     crit = await A.criteria(db, c.id)
     axes = [metric_axis] if metric_axis else sorted({b["metric_axis"] for b in crit})
     rows, hd, _ = await _rows(db, c, metrics=[], groups=groups, thickness_axis=_axis(c, None), include_invalid=include_invalid,
-                              include_ke_jump=include_ke_jump, config_generation=config_generation, keep_pm=True)
+                              include_ke_jump=include_ke_jump, config_generation=config_generation, keep_pm=True, read=G.ColumnReader(axes))
+    peaks = lambda ids, ax: [(r, got[0]) for r in rows if (got := r["_pm"].peak(ids, ax))]
     out = []
     for b in crit:
         if b["metric_axis"] not in axes:
@@ -327,7 +328,7 @@ async def campaign_part_margin(
                 out.append({"target": target, "metric_axis": b["metric_axis"], "status": "group_unknown", "criterion": b["criterion_value"]})
                 continue
             ids = g["part_ids"]
-        vals = [(r, v) for r in rows if (v := G.axis_value(r["_pm"], ids, b["metric_axis"])) is not None]
+        vals = peaks(ids, b["metric_axis"])
         out.append({"target": target, "label": label, "failure_mode": b["failure_mode"], "metric_axis": b["metric_axis"],
                     "unit": G.MARGIN_AXES[b["metric_axis"]][2], "status": "ok",
                     "criterion_source": {k: b[k] for k in ("source_platform", "source_record_id", "version")},
@@ -337,7 +338,7 @@ async def campaign_part_margin(
         for g in groups or [G.all_parts_group()]:
             if (g["group_key"], ax) in bound:
                 continue
-            vals = [(r, v) for r in rows if (v := G.axis_value(r["_pm"], g["part_ids"], ax)) is not None]
+            vals = peaks(g["part_ids"], ax)
             out.append({"target": {"group_key": g["group_key"]}, "label": g.get("label"), "failure_mode": None, "metric_axis": ax,
                         "unit": G.MARGIN_AXES[ax][2], "status": "criterion_unset", "criterion_source": None, **G.margin(vals, None)})
     msg = hd["line"] if axes else "기준값이 없습니다 — set_campaign_criteria 로 기준값 묶음을 두거나 metric_axis 를 고르십시오."
@@ -631,9 +632,9 @@ async def compare_campaigns(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "파트 짝 표를 찾을 수 없습니다.")
     m = _metric(metric)
     ra, ha, runs_a = await _rows(db, ca, metrics=[], groups=[], thickness_axis=_axis(ca, None), include_invalid=False,
-                                 include_ke_jump=False, config_generation=None, keep_pm=True)
+                                 include_ke_jump=False, config_generation=None, keep_pm=True, read=G.ColumnReader([m]))
     rb, hb, runs_b = await _rows(db, cb, metrics=[], groups=[], thickness_axis=_axis(cb, None), include_invalid=False,
-                                 include_ke_jump=False, config_generation=None, keep_pm=True)
+                                 include_ke_jump=False, config_generation=None, keep_pm=True, read=G.ColumnReader([m]))
     pairs = G.match_angles(ra, rb, mode=match, tol_deg=tol_deg)
     used, name_only, unmatched, results = [], 0, [], []
     for row in pm.rows:
@@ -643,8 +644,8 @@ async def compare_campaigns(
         if row.get("a_pid") is None or row.get("b_pid") is None:
             continue
         ap, bp = str(row["a_pid"]), str(row["b_pid"])
-        va = [G._num((x["_pm"].get(ap) or {}).get(m)) for x, _y in pairs]
-        vb = [G._num((y["_pm"].get(bp) or {}).get(m)) for _x, y in pairs]
+        va = [x["_pm"].value(ap, m) for x, _y in pairs]
+        vb = [y["_pm"].value(bp, m) for _x, y in pairs]
         both = [(p, q) for p, q in zip(va, vb) if p is not None and q is not None]
         if not both:
             unmatched.append({"a_pid": row["a_pid"], "b_pid": row["b_pid"], "basis": row.get("basis")})
@@ -662,8 +663,8 @@ async def compare_campaigns(
                and r.get("basis", "").strip().lower() != "name"]
     a_ids = {str(r["a_pid"]) for r in trusted}
     b_ids = {str(r["b_pid"]) for r in trusted}
-    pa = {pid for x in ra for pid in x["_pm"]}
-    pb = {pid for x in rb for pid in x["_pm"]}
+    pa = {pid for x in ra for pid in x["_pm"].at}
+    pb = {pid for x in rb for pid in x["_pm"].at}
     size = {k: sum(1 for r in results if r["size"] == k) for k in ("high", "mid", "low")}
     top5 = sorted((r for r in results if r["median_ratio"]), key=lambda r: -abs(math.log2(r["median_ratio"])))[:5]
     head = {"common_angles": len(pairs), "match": match, "tol_deg": tol_deg if match == "angle" else None, "metric": m,
