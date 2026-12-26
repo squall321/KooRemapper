@@ -50,7 +50,7 @@ operations:
   - type: bend
     target_pid: 1           # 0 또는 생략 = 모든 파트
     plane: xy               # xy | yz | zx  (x1,x2 = X,Y | Y,Z | Z,X)
-    mode: deform            # deform(노드 이동 + 역응력) | stress(노드 그대로, 정응력)
+    mode: deform            # deform(노드 이동 + 그 굽힘의 응력) | stress(노드 그대로 · 부호가 반대인 응력)
     source: formula         # formula | dat | dat_pair
     expression: "0.5 * sin(pi * x1 / L1) * sin(pi * x2 / L2)"   # 처짐 w(x1,x2)
 

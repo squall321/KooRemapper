@@ -7876,12 +7876,9 @@ bool ModelAssembler::applyBendImpl(const BendOperation& op, double E, double nu,
         grid.getCurvature(x1_c, x2_c, k11, k22, k12);
         if (std::max({std::fabs(k11), std::fabs(k22), std::fabs(k12)}) * (nMax - nMin) > 1e-9) { ++bent; farthest = std::max(farthest, std::fabs(d)); }   // 반올림 찌꺼기는 곡률이 아니다
 
-        // Bending strain (plate theory)
-        // strain_11 = -d * kappa_11, but kappa already has sign convention kappa = -d2w/dx2
-        // so strain_11 = -d * kappa_11 = -d * (-d2w/dx1^2) = d * d2w/dx1^2
-        // Actually with our sign convention kappa = -d2w/dx^2:
-        //   eps = -d * kappa = -d * (-d2w/dx^2) = d * d2w/dx^2
-        // This gives tension (+) on the side away from center of curvature, which is correct.
+        // Bending strain (plate theory) — with our sign convention kappa = -d2w/dx^2:
+        //   eps = -d * kappa = d * d2w/dx^2
+        // 실제 굽힘 변형은 -d * d2w/dx^2(곡률 중심 쪽이 줄어든다)이라 이 eps 는 그 반대 부호다 — mode: deform 이 아래에서 뒤집는다
         double eps_11 = -d * k11;
         double eps_22 = -d * k22;
         double gamma_12 = -2.0 * d * k12;
@@ -7914,11 +7911,11 @@ bool ModelAssembler::applyBendImpl(const BendOperation& op, double E, double nu,
         // Stress sign convention
         StressTensor stress;
         if (op.mode == "deform") {
-            // Reverse stress (like squeeze): holds bent shape during DR
+            // 옮긴 형상의 굽힘이 만드는 응력 그대로(오목한 쪽이 압축) — 잡는 것이 없으면 풀릴 때 평평한 쪽으로 되돌아간다
             StrainTensor reverseStrain = strain * (-1.0);
             stress = StressTensor::fromStrain(reverseStrain, matE, matNu);
         } else {
-            // Forward stress: drives flat→bent during DR
+            // 그 반대 부호 — 절점을 그대로 둔 평판이 풀릴 때 w 쪽으로 휜다
             stress = StressTensor::fromStrain(strain, matE, matNu);
         }
 
@@ -10337,7 +10334,8 @@ bool ModelAssembler::applyIndentImpl(const IndentOperation& op, double E, double
                 computeStrainFromCurvature(hpp, gradient, dTop, strainTop);
                 computeStrainFromCurvature(hpp, gradient, dBot, strainBot);
 
-                // Reverse stress (holds indented shape during DR)
+                // 눌린 형상의 굽힘이 만드는 응력(bend 의 deform 과 같은 규칙 · 아래 솔리드도).
+                // ⚠ direction 이 + 축이면 형상은 뒤집히는데 응력의 부호는 그대로다 — 그 굽힘의 반대 부호로 나온다(2026-12-26 확인 · 아직 고치지 않았다)
                 StressTensor stressTop = StressTensor::fromStrain(strainTop * (-1.0), matE, matNu);
                 StressTensor stressBot = StressTensor::fromStrain(strainBot * (-1.0), matE, matNu);
 
