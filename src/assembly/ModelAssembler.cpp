@@ -26819,30 +26819,38 @@ part_cards::Uses ModelAssembler::otherPartUses(const std::set<int>& except) cons
 ModelAssembler::MidVars ModelAssembler::midVars() const {
     using Table = std::map<std::string, std::set<int>>;   // 이름 → 적힌 값(정수가 아니거나 식이면 -1)
     Table global;
-    std::map<const std::vector<std::string>*, Table> local;   // _LOCAL 은 적힌 파일 안에서만
-    const std::vector<std::string> added = addedLines();
-    std::vector<const std::vector<std::string>*> files{&rawLines_, &added};
-    for (const auto& f : incl_.files) files.push_back(&f.lines);
-    for (const auto& d : addedDecks_) files.push_back(&d);
-    for (const auto* L : files)
-        for (const auto& b : cardcut::blocks(*L)) {
+    std::map<const std::vector<std::string>*, Table> local;   // _LOCAL 은 적힌 파일과 그 파일이 끌어온 파일에서만 보인다(Vol_I *PARAMETER Remark 5)
+    // 칸대로 읽은 짝만(형 글자 + 이름 · 값) — `eachParam` 은 칸이 어긋난 줄을 빈칸으로도 갈라 내서(번호를 띄우는 데는 넘쳐도 된다) 값을 하나로 정하는 데는 못 쓴다
+    auto read = [&](const std::vector<std::string>& L, int fw, const std::vector<std::string>* file) {
+        for (const auto& b : cardcut::blocks(L)) {
             if (b.kw.rfind("*PARAMETER", 0) != 0) continue;
-            Table& to = b.kw.find("_LOCAL") != std::string::npos ? local[L] : global;
+            Table& to = b.kw.find("_LOCAL") != std::string::npos ? local[file] : global;
             const bool formula = b.kw.find("_EXPRESSION") != std::string::npos;
-            newcontacts::eachParam(*L, b, [&](const std::string& n, const std::string& v) {
-                int x = 0;
-                to[n].insert(!formula && cards::flagInt(deckscan::trim(v), x) && x > 0 ? x : -1);
-            });
+            for (size_t j : b.data) {
+                const auto f = kw_tok10(L[j], keywordFieldWidth(L[b.kwLine], fw) >= 20 ? 20 : 10);
+                for (size_t k = 0; k + 1 < f.size() && !(formula && k); k += 2) {
+                    int x = 0;
+                    if (f[k].size() > 1 && std::string("IRCirc").find(f[k][0]) != std::string::npos)
+                        to[kw_upper(kw_trim(f[k].substr(1)))].insert(!formula && cards::flagInt(f[k + 1], x) && x > 0 ? x : -1);
+                }
+            }
         }
-    return [global, local](const std::vector<std::string>& lines, size_t row, int w) {
+    };
+    const int fw = deckFieldWidth(rawLines_);
+    read(rawLines_, fw, &rawLines_);
+    read(addedLines(), fw, &rawLines_);   // 넣을 블록은 주 덱에 나간다
+    for (const auto& f : incl_.files) read(f.lines, fw, &f.lines);
+    for (const auto& d : addedDecks_) read(d, deckFieldWidth(d), &d);
+    return [global, local, main = &rawLines_](const std::vector<std::string>& lines, size_t row, int w) {
         const auto f = cardcut::cut(lines[row], w).f;
         const std::string cell = f.size() > 2 ? deckscan::trim(f[2]) : "";
         if (cell.find('&') == std::string::npos) return 0;
         const std::string name = kw_upper(cell.substr(1));
-        const auto own = local.find(&lines);
-        const Table& t = own != local.end() && own->second.count(name) ? own->second : global;
-        const auto it = t.find(name);
-        return cell[0] == '&' && it != t.end() && it->second.size() == 1 ? *it->second.begin() : -1;
+        const Table* t = &global;
+        for (const auto* file : {main, &lines})
+            if (const auto own = local.find(file); own != local.end() && own->second.count(name)) t = &own->second;
+        const auto it = t->find(name);
+        return cell[0] == '&' && it != t->end() && it->second.size() == 1 ? *it->second.begin() : -1;
     };
 }
 
