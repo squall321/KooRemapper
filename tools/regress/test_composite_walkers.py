@@ -19,6 +19,8 @@
       잰다(층 재질의 E 를 4 배로 하면 그 파트의 min_dt 가 0.5 배 — 파트 MID 는 그대로)
   C-4 ★cclip — `_ORTHO` · `_H20` 대상 솔리드를 지우면 그 블록에 줄이 남지 않는다 · COMPOSITE 셸 대상은 rc 1 「솔리드 파트가 아니다」
 
+  C-5 ★N4 를 0 이나 빈칸으로 적은 삼각형 COMPOSITE 셸을 앞 요소의 층 카드로 삼키지 않는다(2026-12-26 — 셋 가운데 하나만 셌다)
+
 usage: test_composite_walkers.py <KooRemapper 바이너리>
 """
 import importlib.util
@@ -239,6 +241,18 @@ def main():
         rc, out = run(binary, d, "cclip", "c906.yaml")
         check("C-4 cclip — COMPOSITE 셸 대상(906)은 rc 1 · 「솔리드 파트가 아니다」(예전엔 글 없이 rc 1)",
               rc == 1 and "솔리드 파트가 아니다" in out and not os.path.exists(os.path.join(d, "o906.k")), (rc, out[-300:]))
+
+        # ── C-5 N4 가 0 · 빈칸인 삼각형 ─────────────────────────────────
+        print("[C-5 COMPOSITE 삼각형]")
+        cell = lambda n, *v: "".join("%*s" % (n, x) for x in v)
+        for name, card in (("0", lambda *v: cell(8, *v, 0)), ("빈칸", lambda *v: cell(8, *v)), ("콤마로 적은 0", lambda *v: ",".join(map(str, v + (0,)))), ("N3 과 같은 번호", lambda *v: cell(8, *v, v[-1]))):
+            rows = [x for i, q in enumerate(((1, 2, 3), (1, 3, 4), (4, 3, 5))) for x in (card(i + 1, 1, *q), cell(10, 1, 0.5, 0.0, "", 1, 0.5, 90.0))]
+            pts = ((0, 0), (1, 0), (1, 1), (0, 1), (0.5, 2))
+            write(os.path.join(root, "tri.k"), "\n".join(["*KEYWORD", "*NODE"] + ["%8d%16.6f%16.6f%16.6f" % (i + 1, x, y, 0) for i, (x, y) in enumerate(pts)] + [
+                "*PART", "p", cell(10, 1, 1, 1), "*SECTION_SHELL", cell(10, 1, 2), cell(10, 1.0, 1.0, 1.0, 1.0), "*MAT_ELASTIC", cell(10, 1, "7.8e-9", "2.1e5", 0.3), "*ELEMENT_SHELL_COMPOSITE"] + rows + ["*END", ""]))
+            rc, out = run(binary, root, "info", "tri.k")
+            n = re.search(r"^Elements:\s+(\d+)", out, re.M)
+            check("%sC-5 N4 가 %s 인 삼각형 셋을 다 센다" % ("" if name[0] == "N" else "★", name), n and n.group(1) == "3", (rc, n and n.group(0)))
     finally:
         shutil.rmtree(root, ignore_errors=True)
     print()

@@ -508,6 +508,33 @@ def body2(binary, d):
     for kw, (what, cards) in others.items():
         rc, out = one_card(binary, d, kw, cards)
         check(f"★{kw} — {what} 번호가 지운 세트와 같은 수여도 의심하지 않는다", rc == 0 and "지운 *SET_NODE_LIST 를 가리키는 자리" not in out, f"rc={rc} {out[-300:]}")
+    # ID 줄 하나에 카드를 이어 적은 `_ID` 블록 — 둘째 카드를 ID 줄로 건너뛰었다(내보내기와 같은 판정을 쓴다)
+    for kw, cards in {"*BOUNDARY_SPC_SET_ID": (f(77, 0, 1, 1, 1), f(9001, 0, 1, 1, 1)), "*LOAD_NODE_SET_ID": (f(77, 1, 3, "1.0"), f(9001, 1, 3, "1.0")),
+                      "*BOUNDARY_PRESCRIBED_MOTION_SET_ID": (f(77, 1, 2, 3), f(9001, 1, 2, 3))}.items():
+        for name, rows in (("ID 줄 하나에 카드 둘", (f(1) + "clamp",) + cards), ("벌마다 ID 줄", (f(1) + "clamp", cards[0], f(2) + "clamp", cards[1]))):
+            rc, out = one_card(binary, d, kw, rows)
+            check(f"★{kw} — {name}: 둘째 카드의 지운 세트도 [manual] · rc=1", rc == 1 and out.count("가리키는 자리 [manual] line") == 1 and kw + ":" in out, f"rc={rc} {out[-300:]}")
+        rc, out = one_card(binary, d, kw, (f(1) + "clamp", cards[0], f(9001) + "clamp", cards[0]))
+        check(f"{kw} — 둘째 ID 줄의 번호가 지운 세트와 같은 수여도 세트로 보지 않는다", rc == 0 and "지운 *SET_NODE_LIST 를 가리키는 자리" not in out, f"rc={rc} {out[-300:]}")
+    # 힘을 재는 강체 벽(Vol_I 40-2) — Card 1 은 TID · RWID, 절점 세트는 이름 줄 뒤부터다
+    T = "*RIGIDWALL_FORCE_TRANSDUCER"
+    for name, row in (("TID", f(9001, 3)), ("RWID", f(3, 9001))):
+        rc, out = one_card(binary, d, T, (row, "wall force", f(55)))
+        check(f"★{T} — {name} 가 지운 세트와 같은 수여도 의심하지 않는다", rc == 0 and "지운 *SET_NODE_LIST 를 가리키는 자리" not in out, f"rc={rc} {out[-300:]}")
+    rc, out = one_card(binary, d, T, (f(3, 1), "      9001 wall", f(55), f(9001)))
+    check(f"★{T} — 둘째 NSID 줄은 [manual] · rc=1 이고 이름 줄은 세지 않는다", rc == 1 and out.count("가리키는 자리 [manual] line") == 1, f"rc={rc} {out[-300:]}")
+    # 첫 *END 뒤는 LS-DYNA 가 읽지 않는다
+    w(os.path.join(d, "ae.k"), shell_deck() + "*DATABASE_NODAL_FORCE_GROUP\n" + f(9001) + "\n*DATABASE_HISTORY_NODE_SET\n" + f(9001) + "\n")
+    w(os.path.join(d, "ae.yaml"), "model: ae.k\noutput: ae_out.k\naxis: z\n")
+    rc, out = run(binary, d, "cnrb2spring", "ae.yaml")
+    check("★첫 *END 뒤의 카드는 보지 않는다", rc == 0 and "지운 *SET_NODE_LIST 를 가리키는 자리" not in out, f"rc={rc} {out[-300:]}")
+    # [maybe] 는 정수로 적힌 칸만 본다 — 세트 1 을 지우면 배율 1.0 · 1.99 인 카드마다 의심했다
+    loose = ("*EOS_GRUNEISEN", f(5, "1500.0", "1.92", "0.0", "0.0", "1.99", "0.4"), f("1.0"), "*DEFINE_TRANSFORMATION", f(5), f("SCALE", "1.0", "1.0", "1.0"), "*PERTURBATION_NODE", f(1, 2, "1.0"), f("1.0"))
+    w(os.path.join(d, "mb.k"), shell_deck(nsid=1, extra_cards="\n".join(loose)))
+    w(os.path.join(d, "mb.yaml"), "model: mb.k\noutput: mb_out.k\naxis: z\n")
+    rc, out = run(binary, d, "cnrb2spring", "mb.yaml")
+    said = [l for l in out.splitlines() if "가리키는 자리 [maybe]" in l]
+    check("★[maybe] 는 정수 1 만 의심하고 1.0 · 1.99 는 의심하지 않는다", rc == 0 and len(said) == 1 and "*PERTURBATION_NODE" in said[0], f"rc={rc} {said}")
     return d
 
 

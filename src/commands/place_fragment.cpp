@@ -331,7 +331,7 @@ Used usedIds(const Lines& L, int fw, bool dangling = true) {
     u.raise(kHourglass, ModelAssembler::hourglassIdTop(L));
     std::string unknownCurve;                            // 값을 단정하지 못하는 이름은 wholeParams 를 쓰는 걸음이 본다
     for (int id : ModelAssembler::curveIds({&L}, unknownCurve)) u.add(kCurve, id);
-    if (unknownCurve.rfind("*DEFINE_TABLE_COMPACT", 0) == 0) u.openCurve = unknownCurve;
+    if (unknownCurve.rfind("*DEFINE_TABLE_COMPACT", 0) == 0) u.openCurve = unknownCurve.substr(0, unknownCurve.find(" · "));
     for (const auto& c : ct_parseContacts(L, fw)) u.add(kContact, c.idCid);
     u.raise(kContact, ct_findMaxContactId(L, fw));
     // 첫 칸이 번호인 정의 카드 — 한 키워드에 여럿 쌓는 것(모래시계)은 줄마다 본다

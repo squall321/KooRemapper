@@ -3030,6 +3030,38 @@ def members(run):
           (o.of("*SET_SEGMENT"), run.why("*SET_SEGMENT")))
     rc, o, _ = run(TWO + CV + ["*SET_SEGMENT", f10(11), f10(5, 6, 7, 9999)] + PRESS)
     check("★그런 세그먼트뿐이면 세트와 압력을 뺀다", all(k not in o.keys() and run.cls(k) == "dropped" for k in ("*SET_SEGMENT", PRESS[0])), [(k, run.why(k)) for k in ("*SET_SEGMENT", PRESS[0])])
+    # 두께 셸은 솔리드 세트에, 안전띠는 보 세트에 든다 — starter 는 경고 1902 를 내지 않는다(재 봄)
+    far = ["*NODE"] + [node(i + 101, c[0] + 5, c[1], c[2]) for i, c in enumerate(CUBE)]
+    thick = BASE + far + ["*SECTION_TSHELL", f10(9, 1), "*ELEMENT_TSHELL", el(90, 9, *range(101, 109)), "*PART", "ts", f10(9, 9, 1)]
+    belt = TWO + ["*SECTION_SEATBELT", f10(8), "*MAT_SEATBELT", f10(8, 1.0, 0, 0), "*ELEMENT_SEATBELT", el(80, 8, 1, 101), "*PART", "sb", f10(8, 8, 8)]
+    for name, deck, kw, ids, want in (("솔리드 세트의 두께 셸", thick, "*SET_SOLID", (1, 90), "exact"), ("보 세트의 안전띠", belt, "*SET_BEAM", (80,), "exact"), ("솔리드 세트의 없는 요소", thick, "*SET_SOLID", (1, 90, 999), "approx")):
+        run(deck + [kw, f10(11), f10(*ids)])
+        check("%s%s — %s" % ("★" if want == "exact" else "", name, "「덱에 없는 요소」 라 하지 않는다" if want == "exact" else "하나만 센다"), run.cls(kw) == want and ("요소 1 개" in run.why(kw)) == (want == "approx"), run.why(kw))
+    # LONG 칸 — 열 칸을 넘는 글도 글이다. int 를 넘는 번호는 덱에 없는 번호다(starter 도 경고 1902)
+    L20 = lambda *v: "".join("%20s" % x for x in v)
+    for cell in ("abcdefghijklm", "3xxxxxxxxxxxx"):
+        rc, o, _ = run(TWO + ["*SET_NODE_LIST +", L20(11), L20(1, cell, 3)] + SPC)
+        check("★LONG 번호 칸의 글 「%s」" % cell, all(run.cls(k) == "dropped" and k not in o.keys() for k in ("*SET_NODE_LIST", SPC[0])) and cell in run.why("*SET_NODE_LIST"), run.why("*SET_NODE_LIST"))
+    for name, rows in (("표준", ["*SET_NODE_LIST", f10(11), f10(1, 2, 9999999999)]), ("LONG", ["*SET_NODE_LIST +", L20(11), L20(1, 2, 99999999999)])):
+        run(TWO + rows + SPC)
+        check("%s정수의 범위를 넘는 번호(%s)는 덱에 없는 절점으로 센다" % ("" if name == "LONG" else "★", name), run.cls("*SET_NODE_LIST") == "approx" and "절점 1 개" in run.why("*SET_NODE_LIST"), run.why("*SET_NODE_LIST"))
+    run(TWO + ["*SET_NODE_LIST +", L20(11), L20(1, 2, "000000000003")] + SPC)
+    check("LONG 칸에 0 을 채워 적은 번호는 그 번호다", run.cls("*SET_NODE_LIST") == "exact" and run.cls(SPC[0]) == "exact", run.why("*SET_NODE_LIST"))
+    # _GENERAL — 멤버 줄의 번호 칸은 옵션마다 다르다(Vol_I 43-35 ~ 43-37 · 43-55 ~ 43-58)
+    row = lambda o, *v: "%-10s" % o + f10(*v)
+    N, S = "*SET_NODE_GENERAL", "*SET_SEGMENT_GENERAL"
+    for kw, member, use, word in ((N, row("NODE", 1, 2, "abc"), SPC, "abc"), (N, row("NODE", 1, 2, "3x"), SPC, "3x"), (N, row("PART", 1, "abc"), SPC, "abc"), (S, row("SEG", 1, 2, 3, "4x"), PRESS, "4x"), (S, row("PART", 1, "abc"), PRESS, "abc")):
+        rc, o, _ = run(TWO + CV + [kw, f10(11), member] + use)
+        check("★%s 의 %s 줄에 적은 글 「%s」 — 세트와 그 세트에 건 카드를 뺀다" % (kw, member.split()[0], word), all(run.cls(k) == "dropped" and k not in o.keys() for k in (kw, use[0])) and word in run.why(kw), run.why(kw))
+    rc, o, _ = run(TWO + CV + [N, f10(11), row("PART", 1, 77)] + SPC)
+    check("★%s 의 없는 파트를 말한다(starter 경고 1902)" % N, run.cls(N) == "approx" and "파트 1 개" in run.why(N) and o.of(N) == [[f10(11), row("PART", 1, 77)]], (o.of(N), run.why(N)))
+    rc, o, _ = run(TWO + CV + [S, f10(11), row("SEG", 1, 2, 3, 4), row("SEG", 5, 6, 7, 9999)] + PRESS)
+    check("★%s — 없는 절점을 쓰는 SEG 줄만 빼고 말한다(두면 starter 가 오류 1903)" % S, run.cls(S) == "approx" and "세그먼트 1 개" in run.why(S) and o.of(S) == [[f10(11), row("SEG", 1, 2, 3, 4)]] and PRESS[0] in o.keys(), (o.of(S), run.why(S)))
+    rc, o, _ = run(TWO + CV + [S, f10(11), row("SEG", 5, 6, 7, 9999)] + PRESS)
+    check("★%s — 그런 줄뿐이면 세트와 압력을 뺀다" % S, all(k not in o.keys() and run.cls(k) == "dropped" for k in (S, PRESS[0])), [(k, run.why(k)) for k in (S, PRESS[0])])
+    for kw, members, use in ((S, [row("PART", 1, 0, 0, 0.5, 1.5)], PRESS), (S, [row("SEG", 1, 2, 3, 0), row("SEG", 5, 6, 7, 7)], PRESS), (N, [row("NODE", 1, 2, 3), row("DPART", 77), row("DNODE", 9999)], SPC)):
+        rc, o, _ = run(TWO + CV + [kw, f10(11)] + members + use)
+        check("%s 의 %s — 그대로 두고 말하지 않는다" % (kw, " · ".join(m.split()[0] for m in members)), run.cls(kw) == "exact" and o.of(kw) == [[f10(11)] + members], (o.of(kw), run.why(kw)))
 
 
 def titles(run):

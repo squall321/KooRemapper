@@ -743,6 +743,7 @@ std::set<int> ModelAssembler::curveIds(const std::vector<const std::vector<std::
         for (long long v = std::max(id, 1LL); v <= std::min<long long>(id + more, std::numeric_limits<int>::max()); ++v) ids.insert(static_cast<int>(v));
     };
     std::vector<std::pair<std::string, long long>> named;   // 매개변수로 적은 번호 칸 · 그 뒤에 잇따르는 곡선 수
+    std::string packed;                                     // 먼저 만난 *DEFINE_TABLE_COMPACT — 값을 모르는 번호가 따로 있으면 둘 다 말한다
     for (const auto* L : files) {
         bool glued = false, matrix = false, compact = false, title = false;
         int card = 0;        // 다음에 읽을 카드 — 1 번호 · 2 행렬의 크기 · 0 없음
@@ -768,7 +769,7 @@ std::set<int> ModelAssembler::curveIds(const std::vector<const std::vector<std::
                 const size_t at = head.find_first_not_of(" \t");
                 cell = at == std::string::npos ? std::string() : head.substr(at, head.find_first_of(" ,\t", at) - at);
                 card = matrix ? 2 : 0;
-                if (compact && unknown.empty()) unknown = "*DEFINE_TABLE_COMPACT " + cell + " 이 스스로 짓는 곡선 번호(매뉴얼에 규칙이 없다)";
+                if (compact && packed.empty()) packed = "*DEFINE_TABLE_COMPACT " + cell + " 이 스스로 짓는 곡선 번호(매뉴얼에 규칙이 없다)";
             } else {                                        // NROW · NCOL — 곡선은 열마다 하나(NROW 가 음수면 행마다), 머리 하나는 뺀다
                 std::string t = line;
                 std::replace(t.begin(), t.end(), ',', ' ');
@@ -787,7 +788,8 @@ std::set<int> ModelAssembler::curveIds(const std::vector<const std::vector<std::
             else if (std::istringstream(cell) >> id) add(id, more);
         }
     }
-    if (named.empty()) return ids;
+    auto done = [&] { if (!packed.empty()) unknown = packed + (unknown.empty() ? "" : " · ") + unknown; return ids; };
+    if (named.empty()) return done();
     std::map<std::string, std::set<int>> values;
     std::set<std::string> formula;                          // 식으로 적은 이름 — 값을 셈하지 않는다
     for (const auto* L : files)
@@ -803,7 +805,7 @@ std::set<int> ModelAssembler::curveIds(const std::vector<const std::vector<std::
         for (int x : values[n]) add(x, more);
         if (unknown.empty() && (values[n].empty() || formula.count(n))) unknown = name;
     }
-    return ids;
+    return done();
 }
 
 std::string ModelAssembler::curveIdDoubt(const std::string& unknown, int first, int last) {
@@ -4838,8 +4840,19 @@ bool ModelAssembler::processPlacedReferences(std::vector<std::string>& lines, co
         // 5a. 재질에 붙은 파손 기준 — 첫 칸이 MID 다. 새 조각이 번호를 물려받은 재질의 기준을 가져오면 밖에 적어 둔 것은 뺀다(한 재질에 두 장이 된다)
         if (kw == "*MAT_ADD_EROSION" || kw == "*MAT_ADD_EROSION_TITLE") {
             const size_t c1 = kw == "*MAT_ADD_EROSION" ? 0 : 1;
-            std::vector<int> mids;                       // 카드는 재질 하나에 다섯 장까지다(Vol_II 2-80) — 더 있으면 그 뒤는 다른 재질의 것이다
-            for (size_t k = c1; k < b.data.size(); k += c1 + 5) mids.push_back(headId(rawLines_[b.data[k]], b.w));
+            // 카드는 재질 하나에 다섯 장까지다(Vol_II 2-80) — 더 있으면 그 뒤는 다른 재질의 것이다. 셋째 카드의 IDAM 이 0 이 아니면 손상 모형(GISSMO · DIEM)의
+            // 카드가 몇 장 더 와 어디서 끝나는지 모른다 — 나머지를 그 재질의 것으로 본다(2026-12-26 — 예전엔 여섯째 카드의 DITYP · LCFLD 를 재질 번호로 읽었다)
+            auto damage = [&](size_t k) {
+                if (k >= b.data.size()) return false;
+                const auto f = rsCardFields(rawLines_[b.data[k]], b.w);
+                double v = 0;
+                return !f.empty() && !f[0].empty() && (!cards::wholeReal(f[0], v) || v != 0);
+            };
+            std::vector<int> mids;
+            for (size_t k = c1; k < b.data.size(); k += c1 + 5) {
+                mids.push_back(headId(rawLines_[b.data[k]], b.w));
+                if (damage(k + 2)) break;
+            }
             const auto mid = std::find_if(mids.begin(), mids.end(), [&](int m) { return r.erosion.count(m) > 0; });
             if (mid == mids.end()) continue;
             const std::string what = "재질 " + std::to_string(*mid) + " 의 파손 기준이라 지웠습니다 — 새 조각이 그 재질의 기준을 가져옵니다";
@@ -26373,7 +26386,7 @@ void ModelAssembler::filletPidRefs(const std::map<int, int>& origToNew) {
                 add("PID", b.kw, li, "manual", "원 PID " + std::to_string(v) + " 하나만 가리킵니다 — 새 PID " + std::to_string(origToNew.at(v)) +
                     " 에도 같은 카드를 더하거나 `_SET` 변형으로 두 파트를 담으세요");
             };
-            if (partrefs::lines(rawLines_, cutBlocks[b.kwLine], scanFw, origs, one)) break;
+            if (partrefs::lines(rawLines_, cutBlocks[b.kwLine], scanFw, origs, one, false)) break;   // 기준 강체(LRB) 칸은 원 PID 가 남아 카드가 그대로 맞다
             const auto f = rsCardFields(rawLines_[b.data[k]]);
             for (int q = 0; q < 2 && sk.fields[q] >= 0; ++q) {
                 const int v = rsIntField(f, static_cast<size_t>(sk.fields[q]));

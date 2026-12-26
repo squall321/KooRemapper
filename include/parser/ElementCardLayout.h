@@ -323,8 +323,8 @@ bool gridVariantKeyword(const std::string& keywordLine);
 // COMPOSITE 계열(셸 `_COMPOSITE` · `_COMPOSITE_LONG` · 두께 셸 `_COMPOSITE`)의 층 카드인가 — Card 1 뒤 데이터 줄의 넷째 칸(10 칸 표 ·
 // long 이면 20 칸 · 콤마 줄은 넷째 토큰)이 0 이거나 비었다(Vol_I 162317 · 162354 · 165336-165337 「The fourth field must be zero or blank to
 // be interpreted as a Card 6」). 넷째 칸이 0 이 아닌 줄은 다음 요소의 Card 1 이다 — Card 1 의 그 자리는 절점 N2 · N3 이다. 다만 그 줄이
-// Card 1 꼴(정수 칸 폭으로 자른 EID · PID · N1-N4 가 모두 양의 정수)이 아니면 층 카드로 읽는다(넷째 칸에 MID2 를 둔 설명서 밖 덱 — 층 줄을
-// 요소로 읽어 진짜 요소를 덮지 않는다). 빈 줄 · 주석은 층 카드가 아니다(부르는 쪽이 거른다)
+// Card 1 꼴(정수 칸 폭으로 자른 EID · PID · N1-N4 가 모두 양의 정수. N4 만 0 이거나 고정 칸에서 빈 삼각형도)이 아니면 층 카드로 읽는다(넷째 칸에 MID2 를
+// 둔 설명서 밖 덱 — 층 줄을 요소로 읽어 진짜 요소를 덮지 않는다). 빈 줄 · 주석은 층 카드가 아니다(부르는 쪽이 거른다)
 bool compositePlyLine(const std::string& line, int intFw);
 
 // 덱 줄의 COMPOSITE 블록(쌓지 않은 꼴)이 층 카드로 가리키는 MID 전부 — `_COMPOSITE` 는 칸 1 · 5(MID1 · MID2), `_COMPOSITE_LONG` 은 칸 1

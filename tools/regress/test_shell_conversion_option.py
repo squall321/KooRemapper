@@ -234,6 +234,18 @@ def main():
             if rc or got != [want, 2] or told != bool(conv) or "*ELEMENT_SHELL_COMPOSITE" + conv not in o:
                 bad.append((fmt, conv, rc, got, log[-300:]))
     c.check("S-8 ★COMPOSITE 와 쌓은 옵션 — elform 2 는 섹션을 그대로 두고 까닭을 말한다(칸 폭 넷)", not bad, bad[:2])
+    # 삼각형 — N4 는 N3 과 같거나 0 이다. 0 이면 그 Card 1 을 층 카드로 읽어 말없이 섹션만 바꿨다(2026-12-26)
+    text = model("_COMPOSITE", tri=True)
+    head = "*ELEMENT_SHELL_COMPOSITE" + CONV
+    L = text.splitlines()
+    zero = lambda l: l[:40] + "%8d" % 0 if len(l) == 48 and l[8:16].split() == ["1"] and l[32:40] == l[40:48] else l
+    cut = L.index(head)
+    c.put("m.k", "\n".join(L[:cut] + [zero(l) for l in L[cut:]]) + "\n")
+    c.put("a.yaml", "base_model: m.k\noutput: out\noperations:\n" + elform(2))
+    rc, log = c.run("assemble", "a.yaml")
+    o = open(c.path("out.k"), encoding="utf-8").read().splitlines() if os.path.exists(c.path("out.k")) else []
+    got = [int(float(o[i + 1].split()[1])) for i, l in enumerate(o) if l.startswith("*SECTION_SHELL")]
+    c.check("S-8 ★그 삼각형의 N4 가 0 이어도 같다", rc == 0 and got == [24, 2] and "변환 옵션을 떼지 못한다" in log and any(zero(l) != l for l in L[cut:]), (rc, got, log[-300:]))
     return c.done()
 
 

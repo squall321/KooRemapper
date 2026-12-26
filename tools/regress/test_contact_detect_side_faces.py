@@ -11,6 +11,7 @@
   D-1 ★맞댄 면만 고른다 — 정육면체 · 3x3x2 블록 · 틈 · 엇갈린 메시 · 옆으로 나란한 블록 · 사면체 · 5 도 · 40 도 기운 맞댐
   D-2 ★허용보다 멀리 떨어진 블록 사이에는 접촉을 만들지 않는다
   D-3 있어야 할 면을 잃지 않는다 — 큰 판 위의 작은 블록 · 어긋나게 놓은 블록 · 절점 차례가 뒤집힌 블록 · 셸을 얹은 블록 · 겹친 셸
+  D-5 ★한쪽에 묶은 파트 가운데 열린 셸이 있어도 닫힌 블록의 옆면은 뺀다
   D-4 끝끼리 맞댄 셸과 솔리드 옆면을 잇는 셸은 전과 같다(셸은 두께가 없는 면이라 끝의 이음을 가를 근거가 없다)
 
 usage: test_contact_detect_side_faces.py <KooRemapper 바이너리>
@@ -122,6 +123,13 @@ def main():
     d = lower(3, 3, 1).grid(2, (3, 3, 0), (3, 0, 2), (6, 3, 2))
     g = sides(d)
     r.check("D-4 솔리드 윗면을 옆으로 잇는 셸 — 이음의 세 면씩(전과 같다)", isinstance(g, list) and [len(s) for s in g] == [3, 3], g)
+    # D-5 — 한쪽에 여러 파트를 묶어도 닫힘은 이어진 면끼리 본다. 떨어진 셸 한 장이 끼면 그쪽 전체를 열린 면으로 보아 옆면이 남았다(2026-12-26)
+    act = lambda pids: [["action: detect", "auto_create: true", "contact_type: auto", "tolerance: 0.1", "slave: {pids: [%s]}" % ", ".join(map(str, pids)), "master: {pid: 2}"]]
+    d = lower(3, 3, 2).grid(2, (3, 3, 2), (0, 0, 2), (3, 3, 4)).grid(3, (1, 1, 0), (20, 0, 0), (21, 1, 0))
+    for pids in ((1,), (1, 3)):
+        got = [None if rc else [s for _, two in contacts(text) for s in two] for rc, text, _ in (r.run(act(pids), asm=a, body=d.text()) for a in (False, True))]
+        r.check("D-5 %s파트 %s 쪽과 파트 2 — 맞댄 아홉 면씩" % ("★" if len(pids) > 1 else "", " · ".join(map(str, pids))), all(g and [len(s) for s in g] == [9, 9] and on(d, g[0], 2, 2) and on(d, g[1], 2, 2) for g in got),
+                [g and [len(s) for s in g] for g in got])
     return r.done()
 
 

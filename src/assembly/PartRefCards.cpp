@@ -18,7 +18,7 @@ bool starts(const std::string& s, const char* p) { return s.rfind(p, 0) == 0; }
 
 }  // namespace
 
-bool lines(const std::vector<std::string>& L, const cardcut::Block& b, int deckFw, const std::set<int>& pids, const std::function<void(size_t, int)>& fn) {
+bool lines(const std::vector<std::string>& L, const cardcut::Block& b, int deckFw, const std::set<int>& pids, const std::function<void(size_t, int)>& fn, bool leaders) {
     const std::string kw = b.kw.size() > 6 && b.kw.compare(b.kw.size() - 6, 6, "_TITLE") == 0 ? b.kw.substr(0, b.kw.size() - 6) : b.kw;
     const size_t title = kw != b.kw ? 1 : 0;
     const int fw = keywordFieldWidth(L[b.kwLine], deckFw);
@@ -43,7 +43,7 @@ bool lines(const std::vector<std::string>& L, const cardcut::Block& b, int deckF
             if (deckscan::fieldInt(f, comma || fw >= 20 ? 5 : 8) != 1) note(k, deckscan::fieldInt(f, 0));
         }
     } else if (kw == "*DEFORMABLE_TO_RIGID") {   // PID · LRB · PTYPE
-        for (size_t k = title; k < n; ++k) { if (word(k, 2) != "PSET") cell(k, 0); cell(k, 1); }
+        for (size_t k = title; k < n; ++k) { if (word(k, 2) != "PSET") cell(k, 0); if (leaders) cell(k, 1); }
     } else if (kw == "*DEFORMABLE_TO_RIGID_INERTIA") {
         cell(title, 0);
     } else if (kw == "*DEFORMABLE_TO_RIGID_AUTOMATIC") {   // 두 줄 뒤에 D2R 줄(PID LRB PTYPE) · R2D 줄(PID PTYPE)
@@ -51,7 +51,7 @@ bool lines(const std::vector<std::string>& L, const cardcut::Block& b, int deckF
         for (size_t k = title + 2; k < n; ++k) {
             const bool rigid = static_cast<int>(k - title - 2) < d2r;
             if (word(k, rigid ? 2 : 1) != "PSET") cell(k, 0);
-            if (rigid) cell(k, 1);
+            if (rigid && leaders) cell(k, 1);
         }
     } else if (kw == "*CONSTRAINED_EXTRA_NODES_NODE" || kw == "*CONSTRAINED_EXTRA_NODES_SET" || kw == "*TERMINATION_BODY" || kw == "*INITIAL_STRESS_DEPTH" ||
                kw == "*MAT_ADD_THERMAL_EXPANSION") {
@@ -66,7 +66,7 @@ bool lines(const std::vector<std::string>& L, const cardcut::Block& b, int deckF
             const auto f = row(k + id, w10);
             const int dof = std::abs(deckscan::fieldInt(f, 1)), vad = deckscan::fieldInt(f, 2);
             cell(k + id, 0);
-            if (vad == 4) cell(k + id + 1, 2);
+            if (vad == 4 && leaders) cell(k + id + 1, 2);
             k += id + 1 + ((dof >= 9 && dof <= 11) || vad == 4 ? 1 : 0) + option;
         }
     } else if (kw == "*DAMPING_RELATIVE") {   // CDAMP FREQ PIDRB PSID
