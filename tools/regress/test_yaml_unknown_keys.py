@@ -21,6 +21,8 @@
   U-7 ★구조 op(convert · elform · disconnect)의 `config:` 감싸기(2026-12-04 사용자 결정 「바이너리가 감싸기를 안다」) — 플랫폼
       argbuild 는 이 셋의 설정을 맨 위 `config:` 아래로 감싸 쓴다. 감싼 설정은 「모르는 키」 0 줄 · 산출이 감싸지 않은 설정과 같다(예전엔
       플랫폼 잡마다 「모르는 키 config」 거짓 경고) · 감싼 안의 오타는 그대로 경고 · 값을 준 `config: x` 와 들여 쓴 `config:` 는 모르는 키
+  U-8 ★목록 항목을 한 줄 꼴 `- {키: 값, …}` 로 적으면 읽는 op 말고는 모두 rc 1 · 산출 없음(2026-12-26 — formstrain · disconnect · matdb 는 첫 키를
+      「{type」 으로 읽어 경고 한 줄 뒤 다른 덱을 rc 0 으로 냈다). 같은 설정의 줄 꼴은 rc 0
 
 usage: test_yaml_unknown_keys.py <KooRemapper 바이너리>
 """
@@ -277,6 +279,25 @@ def main():
         rc, out = run_yaml(binary, d, "convert", "type: tet10\nbase_model: two_tets.k\noutput: o\nnote:\n  config:\n")
         check("U-7 convert 들여 쓴 `config:` — 맨 위가 아니다 · 「모르는 키 config」",
               "[WARN] [convert] 모르는 키 config" in unknown_lines(out), unknown_lines(out))
+
+        print("[U-8 목록 항목의 한 줄 꼴]")
+        flow_cases = {
+            "disconnect": (wrap_cases["disconnect"][0], wrap_cases["disconnect"][1]),
+            "matdb": (wrap_cases["disconnect"][0], ["model: two_hex_2part.k", "output: o", "materials:", "  - mid: 1", "    mat_type: MAT_ELASTIC", "    match: steel"]),
+        }
+        for op, (deck, body) in flow_cases.items():
+            at = next(i for i, l in enumerate(body) if l.startswith("  - "))
+            one = body[:at] + ["  - {" + ", ".join(l.strip().lstrip("- ") for l in body[at:]) + "}"]
+            got = {}
+            for tag, lines in (("줄", body), ("한 줄", one)):
+                d = os.path.join(root, "f_%s_%s" % (op, len(got)))
+                os.makedirs(d)
+                shutil.copy(deck, d)
+                rc, out = run_yaml(binary, d, op, "\n".join(lines) + "\n")
+                got[tag] = (rc, os.path.exists(os.path.join(d, "o.k")), out)
+            check("U-8 %s 줄 꼴 — rc 0 · 산출이 있다(대조)" % op, got["줄"][:2] == (0, True), got["줄"][2][-300:])
+            check("★U-8 %s 한 줄 꼴 — rc 1 · 산출 없음 · 적는 법을 말한다" % op,
+                  got["한 줄"][:2] == (1, False) and "한 줄 꼴" in got["한 줄"][2] and "키마다 한 줄로" in got["한 줄"][2], got["한 줄"][2][-300:])
 
         print("[U-5 거절하던 op 은 그대로]")
         d = os.path.join(root, "idf")

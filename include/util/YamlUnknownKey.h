@@ -117,6 +117,10 @@ struct YamlKeyGuard {
     // 모르는 키를 처음 보면 경고 글, 아니면 빈 문자열. 빈 키(대시만 있는 줄 · 콜론으로 시작하는 줄)는 보지 않는다
     std::string check(const std::string& key, const std::string& where = "") {
         if (key.empty() || yamlKnownKey(key, known)) return std::string();
+        // 목록 항목을 「- {키: 값, …}」 로 적으면 첫 키가 「{키」 로 읽혀 그 칸이 빠진 채 돈다(2026-12-26 — formstrain · disconnect · matdb 가 경고 한 줄 뒤 다른 덱을 rc 0 으로 냈다)
+        if (key[0] == '{')
+            throw YamlNumberError(tag + ": 목록 항목을 한 줄 꼴 「- {" + key.substr(1) + ": …}」 로 적었다 — 이 꼴은 읽지 않는다. 「- " + key.substr(1) +
+                                  ": 값」 처럼 키마다 한 줄로 적으십시오(다음 줄부터 들여 쓴다)");
         yamlRefusePidKey(tag, key, known, where);
         const std::string id = where + "\x1f" + key;
         if (yamlKnownKey(id, warned)) return std::string();
