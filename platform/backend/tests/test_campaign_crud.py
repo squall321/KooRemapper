@@ -105,9 +105,9 @@ async def test_the_list_is_mine_newest_first_with_total_paging_and_filters(db):
                 assert d["limit"] == 2 and d["offset"] == off and len(d["campaigns"]) == min(2, max(0, 6 - off)), d
                 seen += [x["campaign_id"] for x in d["campaigns"]]
             assert total == 6 and seen == newest_first, (total, seen)
-            runs = {x["campaign_id"]: x["runs_listed"]
+            runs = {x["campaign_id"]: (x["runs_listed"], x["runs_reported"])
                     for x in (await c.get(API, params={"limit": 200}, headers=auth(u))).json()["data"]["campaigns"]}
-            assert runs[made[0]["campaign_id"]] == 3 and runs[made[1]["campaign_id"]] == 0, runs
+            assert runs[made[0]["campaign_id"]] == (3, 0) and runs[made[1]["campaign_id"]] == (0, 0), runs
             # 과제 · 이름 일부(대소문자 무시 · % 와 _ 는 글자 그대로)
             d = (await c.get(API, params={"project": "P-A"}, headers=auth(u))).json()["data"]
             assert d["total"] == 2 and {x["campaign_id"] for x in d["campaigns"]} == {made[1]["campaign_id"], made[3]["campaign_id"]}

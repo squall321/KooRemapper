@@ -276,14 +276,14 @@ async def list_campaigns(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """내 캠페인 목록 — 최근에 만든 것부터. `total` 은 거른 전체 수고, 줄마다 만들기 응답의 칸과 런 수(`runs_listed`).
+    """내 캠페인 목록 — 최근에 만든 것부터. `total` 은 거른 전체 수고, 줄마다 만들기 응답의 칸과 런 수(`runs_listed`) · 그 가운데 리포트를 가진 수(`runs_reported`).
 
     캠페인은 만든 사람만 본다(남의 캠페인은 목록에 없다). 한 캠페인의 상태별 런 수는 `GET /campaigns/{id}`.
     """
     total, rows = await svc.list_owned(db, user.id, project=project or None, q=(q or "").strip() or None,
                                        limit=limit, offset=offset)
     return ok({"total": total, "limit": limit, "offset": offset,
-               "campaigns": [{**_campaign_dict(c), "runs_listed": n} for c, n in rows], "environment": settings.environment},
+               "campaigns": [{**_campaign_dict(c), "runs_listed": n, "runs_reported": k} for c, n, k in rows], "environment": settings.environment},
               message=f"캠페인 {len(rows)}건(전체 {total})")
 
 
