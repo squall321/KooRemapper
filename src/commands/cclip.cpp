@@ -1714,6 +1714,9 @@ int runCclip(const std::string& yamlFile, ConsoleOutput& console) {
             // 그 MID 의 **구조 재질 정의만** 지운다(11-08 (b)) — 같은 번호 TMID 의 열 재질 · PID 꼴 덧붙임(`*MAT_ADD_THERMAL_EXPANSION` 등 —
             // 파트는 남는다) · 같은 블록에 쌓인 다른 재질은 둔다. 예전엔 첫 칸이 그 MID 인 `*MAT` 블록을 다 지웠다. 재질이 덱에서 사라지면
             // 그 MID 에 덧붙인 카드(EROSION · GISSMO … — 첫 칸이 MID)도 지운다 — 남기면 없는 재질을 가리킨다
+            std::vector<const std::vector<std::string>*> elsewhere;
+            for (const auto& f : inclClosure.files) elsewhere.push_back(&f.lines);
+            if (const std::string why = KooRemapper::matids::sweptBy(lines, {pl.mid}, others.mids, elsewhere); !why.empty()) { console.error("[cclip] " + why); return 1; }
             KooRemapper::matids::removeDefinition(lines, pl.mid);
             bool inIncl = false;
             for (const auto& f : inclClosure.files)

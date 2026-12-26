@@ -329,6 +329,10 @@ int runMatswap(const std::string& modelFile, const std::string& bundleFile,
     //     않고 새 번호를 낸다 — 같은 MID 가 둘이 된다
     bool reuseMid = false;
     if (!midShared && tp.mid > 0) {
+        if (const std::string why = KooRemapper::matids::sweptBy(modelLines, {tp.mid}, others.mids, {deckFiles.begin() + 1, deckFiles.end()}); !why.empty()) {
+            console.error("matswap: " + why);
+            return 1;
+        }
         const auto rm = KooRemapper::matids::removeDefinition(modelLines, tp.mid);
         bool inIncl = false;
         for (const auto& f : inclClosure.files)

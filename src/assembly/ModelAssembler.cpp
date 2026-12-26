@@ -19158,12 +19158,19 @@ bool ModelAssembler::applyMatswap(const MatswapOperation& op, const std::string&
     if (oldMids.size() == 1) followers.insert(includeUsers.begin(), includeUsers.end());
     const part_cards::Uses othersOfMid = includeUsers.empty() ? others : otherPartUses(followers);
     std::set<int> freedMids;
+    const std::vector<std::string> added = addedLines();
+    std::vector<const std::vector<std::string>*> elsewhere{&added};
+    for (const auto& f : incl_.files) elsewhere.push_back(&f.lines);
     for (int mid : oldMids) {
         if (othersOfMid.mid(mid)) {
             infoMessages.push_back(std::string(midMode && op.pids.empty() && includeUsers.empty() ? "[WARN] " : "") + "[matswap] MID " + std::to_string(mid) +
                                    (othersOfMid.mids.count(mid) ? " 은 고르지 않은 파트 · 층도 쓴다"
                                    : " 을 쓰는 파트가 더 있는지 알 수 없다(번호를 변수로 적은 *PART 가 있다)") + " — 옛 재질을 두고 번들 재질에 새 번호를 준다");
             continue;
+        }
+        if (const std::string why = matids::sweptBy(rawLines_, {mid}, others.mids, elsewhere); !why.empty()) {
+            errorMessage_ = "matswap: " + why;
+            return false;
         }
         const auto rm = matids::removeDefinition(rawLines_, mid);
         const auto usedIn = [mid](const std::vector<std::string>& L) { return matids::inUse(L).count(mid) ? 1 : 0; };
@@ -20547,6 +20554,22 @@ bool ModelAssembler::applyMatdb(const MatdbOperation& op, const std::string& con
     if (const std::string w = unsolvedMids(vars, want); !w.empty())
         infoMessages.push_back("[WARN] [matdb] " + w + " — 어느 재질의 파트인지 몰라 그 *PART 는 고치지 않았고, 재질을 따라 파트마다 넣는 카드(TMID · 열팽창 · 감쇠)에서도 뺐다");
 
+    // 한 키워드 아래 쌓였는데 묶음 한 벌의 카드 수를 몰라 가르지 못한 재질을 파트가 쓰면 말없이 건너뛰지 않는다(2026-12-26 — 예전엔 rc 0)
+    if (const auto sc = matids::scan(rawLines_); !sc.loose.empty() && incl_.complete()) {
+        std::set<int> known = deckMids;
+        for (const auto& f : incl_.files) for (int m : matids::defined(f.lines)) known.insert(m);
+        for (const auto& [row, p] : partAt) {
+            (void)row;
+            if (p.mid <= 0 || known.count(p.mid) || !sc.loose.count(p.mid)) continue;
+            const bool chosen = !want.empty() || op.rules.empty() || std::any_of(op.rules.begin(), op.rules.end(), [&, mid = p.mid, title = p.title](const auto& r) {
+                return md_isRestRule(r) || r.mid == mid || (md_isAutoPartRule(r) && md_globMatch(r.matchPart, title)); });
+            if (!chosen) continue;
+            errorMessage_ = "matdb: PID " + std::to_string(p.pid) + " 의 재질(MID " + std::to_string(p.mid) + ")은 다른 재질과 한 키워드 아래 쌓여 있는데, 그 재질 꼴은 묶음 한 벌의 "
+                            "카드 수를 몰라 가르지 못한다. 그 재질을 제 키워드로 떼어 다시 돌리십시오 — 출력 파일을 쓰지 않았습니다";
+            return false;
+        }
+    }
+
     // 4. Match each MAT block to DB
     struct MatchInfo {
         int modelMid;
@@ -20792,6 +20815,13 @@ bool ModelAssembler::applyMatdb(const MatdbOperation& op, const std::string& con
     // 맞춘 MID 의 구조 재질 정의만 지운다 — 한 키워드 아래 쌓인 다른 재질은 둔다(공용 재질 훑기 `matids` · 11-08 (g)). 예전엔 블록의 첫 카드
     // MID 가 맞으면 블록째 지워 쌓인 둘째 재질이 사라졌다(그 재질을 쓰던 파트가 미정의 재질 · rc 0). 블록의 묶음이 다 맞으면 블록째다
     {
+        const std::vector<std::string> added = addedLines();
+        std::vector<const std::vector<std::string>*> elsewhere{&added};
+        for (const auto& f : incl_.files) elsewhere.push_back(&f.lines);
+        if (const std::string why = matids::sweptBy(rawLines_, matchedMids, otherPartUses({}).mids, elsewhere); !why.empty()) {
+            errorMessage_ = "matdb: " + why;
+            return false;
+        }
         const auto cut = matids::definitionMask(rawLines_, matchedMids);
         for (size_t li = 0; li < cut.size(); ++li)
             if (cut[li]) rawLines_[li] = DEL;
