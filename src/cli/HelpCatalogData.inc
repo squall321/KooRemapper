@@ -838,7 +838,7 @@ dt_plot: 0.005
 )KRH"}},
      {"KooRemapper generate box box.yaml", "KooRemapper database db.yaml"},
      {},
-     {}},
+     {"덱에 이미 있는 *DATABASE_* 카드는 다시 넣지 않는다([SKIP]) — 그 카드의 간격 · 칸도 고치지 않는다. 인클루드에 든 카드와 assemble 의 앞 단계가 넣은 카드도 있는 카드다", "  (2026-12-26 — 전엔 주 덱만 보아 같은 카드를 한 벌 더 넣었다 · rc 0)"}},
     {"hfdamp", "하중·경계·접촉", "작은 요소 고주파 진동 억제 *DAMPING_FREQUENCY_RANGE_DEFORM", "감쇠 damping 고주파", "KooRemapper hfdamp <config.yaml>",
      {{"box.yaml", R"KRH(output: box.k
 lx: 20.0

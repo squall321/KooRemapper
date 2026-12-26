@@ -23561,19 +23561,19 @@ bool ModelAssembler::applyDatabase(const DatabaseOperation& op) {
     double dtPlot = op.dtPlot > 0 ? op.dtPlot : dt * 10.0;
     double dtThdt = op.dtThdt > 0 ? op.dtThdt : dt;
 
-    // Scan rawLines_ for already-existing *DATABASE_ keywords
+    // 이미 있는 *DATABASE_ 카드 — 주 덱 · 인클루드 · 앞 op 이 더한 카드(2026-12-26 — 예전엔 주 덱만 보아 database 를 두 번 적으면 두 벌을 냈다)
     std::set<std::string> existing;
-    for (const auto& line : rawLines_) {
-        if (!deckscan::isKeywordLine(line)) continue;   // 1열 규칙 — 들여 쓴 「  *DATABASE_…」 글(*COMMENT · 제목)은 있는 카드가 아니다
-        std::string up = line;
-        for (auto& c : up) c = (char)toupper((unsigned char)c);
-        std::string tr = up;
-        while (!tr.empty() && std::isspace((unsigned char)tr.front())) tr.erase(tr.begin());
-        if (tr.find("*DATABASE_") == 0) {
-            size_t e = tr.find_first_of(" \t\r\n");
-            existing.insert(e != std::string::npos ? tr.substr(0, e) : tr);
+    auto scan = [&existing](const std::vector<std::string>& L) {
+        for (const auto& line : L) {
+            if (!deckscan::isKeywordLine(line)) continue;   // 1열 규칙 — 들여 쓴 「  *DATABASE_…」 글(*COMMENT · 제목)은 있는 카드가 아니다
+            const std::string kw = deckscan::kwBare(deckscan::keywordToken(line));
+            if (kw.rfind("*DATABASE_", 0) == 0) existing.insert(kw);
         }
-    }
+    };
+    scan(rawLines_);
+    scan(addedLines());
+    for (const auto& f : incl_.files) scan(f.lines);
+    for (const auto& d : addedDecks_) scan(d);
 
     // ASCII keyword → *DATABASE_XXX map
     static const std::pair<const char*, const char*> ASCII_KW[] = {
@@ -23600,13 +23600,13 @@ bool ModelAssembler::applyDatabase(const DatabaseOperation& op) {
     std::ostringstream blk;
     blk << "$\n$ === DATABASE OUTPUT CONTROL (KooRemapper) ===\n$\n";
     char buf[128];
-    int inserted = 0;
+    int inserted = 0, kept = 0;
 
     for (const auto& [name, kw] : ASCII_KW) {
         if (!enabledAscii.count(name)) continue;
         std::string kwUp = kw;
         for (auto& c : kwUp) c = (char)toupper((unsigned char)c);
-        if (existing.count(kwUp)) continue;
+        if (existing.count(kwUp)) { ++kept; continue; }
         blk << kw << "\n";
         blk << "$#        dt    binary      lcur     ioopt\n";
         snprintf(buf, sizeof(buf), "%10.4g%10d%10d%10d\n", dt, 0, 0, 1);
@@ -23617,7 +23617,7 @@ bool ModelAssembler::applyDatabase(const DatabaseOperation& op) {
         if (!enabledBinary.count(name)) continue;
         std::string kwUp = kw;
         for (auto& c : kwUp) c = (char)toupper((unsigned char)c);
-        if (existing.count(kwUp)) continue;
+        if (existing.count(kwUp)) { ++kept; continue; }
         double interval = dt;
         if (std::string(name) == "d3plot") interval = dtPlot;
         else if (std::string(name) == "d3thdt") interval = dtThdt;
@@ -23627,7 +23627,8 @@ bool ModelAssembler::applyDatabase(const DatabaseOperation& op) {
         blk << buf;
         ++inserted;
     }
-    if (extentBinary && !existing.count("*DATABASE_EXTENT_BINARY")) {
+    if (extentBinary && existing.count("*DATABASE_EXTENT_BINARY")) ++kept;
+    else if (extentBinary) {
         blk << "*DATABASE_EXTENT_BINARY\n";
         blk << "$#   neiph     neips    maxint    strflg    sigflg    epsflg    rltflg    engflg\n";
         snprintf(buf, sizeof(buf), "%10d%10d%10d%10d%10d%10d%10d%10d\n",
@@ -23644,6 +23645,7 @@ bool ModelAssembler::applyDatabase(const DatabaseOperation& op) {
     std::ostringstream msg;
     msg << "[database] " << inserted << " keywords inserted (preset: "
         << (op.preset.empty() ? "custom" : op.preset) << ")";
+    if (kept > 0) msg << " · 이미 있는 카드 " << kept << " 개는 그대로 두었다(간격 · 칸을 고치지 않는다)";
     infoMessages.push_back(msg.str());
     return true;
 }
