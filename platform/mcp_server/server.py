@@ -3832,7 +3832,8 @@ ReportListRow = _shape("ReportListRow", {
     "doe_strategy": "방향 컨셉(cuboid_26 등)",
     "scenario_type": "방향 조건 종류",
     "drop_height": "낙하 높이(mm)",
-    "worst_stress": "전역 최악 응력(MPa)",
+    "worst_stress": "전역 최악 응력(단위는 stress_unit)",
+    "stress_unit": "worst_stress 의 단위 — 리포트의 단위계를 따른다(MPa · GPa · Pa)",
     "max_severity": "가장 높은 소견 심각도",
     "source_kfile_id": "이어진 원본 K파일 id",
     "eng_meta": "과제 · rev · 설계안 수동 메타",
@@ -4132,8 +4133,8 @@ async def list_reports(
     ⚠ 그 세션 스코프다 — 빈 배열은 「전사에 리포트가 없다」 가 아니라 「이 세션에 없다」 는 뜻이다. 빈 배열을 부재
     증거로 읽지 말라. 전사 규모의 유사 해석 유무는 corpus_summary · report_corpus(개인 식별 없는 집계)로 물어라.
 
-    돌려주는 것 — 행마다 id · kind · label · focus · project_name · doe_strategy · scenario_type · drop_height(mm) · worst_stress(MPa) ·
-    max_severity · source_kfile_id · eng_meta(과제 · rev 수동 메타) · n_cases · created_at · images_used(런마다 실제로 쓴 SIF —
+    돌려주는 것 — 행마다 id · kind · label · focus · project_name · doe_strategy · scenario_type · drop_height(mm) · worst_stress(단위
+    stress_unit) · max_severity · source_kfile_id · eng_meta(과제 · rev 수동 메타) · n_cases · created_at · images_used(런마다 실제로 쓴 SIF —
     find_reports 행과 같은 칸) · environment. 자르지 않고 전부 준다."""
     params = {"kfile_id": kfile_id} if kfile_id is not None else None
     return await _get(ctx, f"/sessions/{_seg(session_id)}/reports", params=params)

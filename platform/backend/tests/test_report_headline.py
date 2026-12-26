@@ -162,3 +162,36 @@ async def test_endpoint_core_finds_the_previous_report_it_may_read(db):
         await db.execute(delete(Session).where(Session.id.in_((sid, other))))
         await db.execute(delete(User).where(User.id.in_((owner.id, reader.id))))
         await db.commit()
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_part_table_says_where_each_worst_value_fell(db):
+    """파트별 최악 표의 where — 케이스 이름이 아니라 그 값이 난 케이스의 자세에서 센 쪽을 이름 옆에 적는다. 자세가 없으면 null."""
+    owner, sid = await _mk(db)
+    try:
+        r = ImpactReport(id=ulid.new().str, session_id=sid, user_id=owner.id, kind="sphere", label="쪽", n_cases=3, parts=PARTS)
+        db.add(r)
+        await db.flush()
+        for key, angle, stress, g in (("F5_Top", {"roll": 90, "pitch": 0}, 300.0, 10.0), ("E09_Right_Top", {"roll": 0, "pitch": -90}, 100.0, 90.0), ("이름뿐", None, 50.0, 5.0)):
+            db.add(ImpactCase(report_id=r.id, case_key=key, identity={"angle": {"name": key, **angle}} if angle else {},
+                              parts_metrics={"1": {"peak_stress": stress, "peak_g": g, "peak_disp": 9.0 if angle is None else 1.0}}))
+        await db.commit()
+        row = (await svc.part_risk(db, r, 1))["parts"][0]
+        assert [(row[k]["case_key"], row[k]["where"]) for k in ("worst_stress", "worst_g", "worst_disp")] == [("F5_Top", "F5_Top(위쪽)"), ("E09_Right_Top", "E09_Right_Top(실제로는 오른쪽)"), ("이름뿐", None)]
+    finally:
+        await db.execute(delete(ImpactReport).where(ImpactReport.user_id == owner.id))
+        await db.execute(delete(Session).where(Session.id == sid))
+        await db.execute(delete(User).where(User.id == owner.id))
+        await db.commit()
+
+
+@pytest.mark.parametrize("summary,sim_params,unit", [
+    (None, None, "MPa"), ({"unit_system": {"id": "ton-mm-s"}}, None, "MPa"), ({"unit_system": {"id": "SI"}}, None, "Pa"),
+    ({}, {"unit_system": "kg-mm-ms"}, "GPa"), ({"unit_system": {"id": "ton-mm-s"}}, {"unit_system": "SI"}, "MPa")])
+def test_list_row_names_the_unit_of_its_worst_stress(summary, sim_params, unit):
+    from types import SimpleNamespace
+
+    from app.modules.reports.schemas import ReportListItem
+    row = SimpleNamespace(id="r1", kind="sphere", label=None, project_name=None, n_cases=1, created_at=datetime.now(timezone.utc), worst_stress=1.0, summary=summary, sim_params=sim_params)
+    out = ReportListItem.model_validate(row).model_dump()
+    assert out["stress_unit"] == unit and "summary" not in out and "sim_params" not in out

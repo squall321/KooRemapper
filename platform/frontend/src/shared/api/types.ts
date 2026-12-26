@@ -462,6 +462,10 @@ export interface ReportListItem {
   project_name: string | null
   n_cases: number
   created_at: string
+  drop_height?: number | null
+  worst_stress?: number | null
+  stress_unit?: string               // worst_stress 의 단위 — 목록 · 찾기 행에만 있다(MPa · GPa · Pa)
+  max_severity?: string | null
 }
 export interface Report extends ReportListItem {
   session_id: string

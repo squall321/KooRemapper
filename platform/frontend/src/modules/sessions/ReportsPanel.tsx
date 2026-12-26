@@ -18,6 +18,7 @@ import { ReportVisuals } from './ReportVisuals'
 import { ReportOverview } from '@/modules/reports/ReportOverview'
 import { WorstCases } from '@/modules/reports/WorstCases'
 import { doeName, fmtDrop, reportUnits } from '@/modules/reports/units'
+import { sig } from '@/shared/lib/quantity'
 import { FactList, type Fact } from '@/shared/components/FactList'
 import { Tabs, type TabDef } from '@/shared/components/Tabs'
 import { QueryError } from '@/shared/components/QueryError'
@@ -192,8 +193,14 @@ export function ReportsPanel({ sessionId, files = [], readOnly = false }: { sess
                     <ChevronRight size={14} className={openId === r.id ? 'rotate-90 transition' : 'transition'} />
                   </button>
                   <Badge tone="running">{REPORT_KIND_LABEL[r.kind] ?? r.kind}</Badge>
-                  <span className="truncate flex-1">{r.label ?? r.project_name ?? r.id}</span>
-                  <span className="text-xs text-muted">{r.n_cases} 케이스</span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate font-medium">{r.label ?? r.project_name ?? r.id}</span>
+                    <span className="block truncate text-xs text-muted">
+                      {[`${r.n_cases.toLocaleString('en-US')} 케이스`, r.drop_height != null && `${fmtDrop(r.drop_height)} 낙하`,
+                        r.worst_stress != null && `최대 응력 ${Math.round(r.worst_stress) >= 10 ? Math.round(r.worst_stress).toLocaleString('en-US') : sig(r.worst_stress)} ${r.stress_unit ?? 'MPa'}`].filter(Boolean).join(' · ')}
+                    </span>
+                  </span>
+                  {r.max_severity && <SeverityBadge severity={r.max_severity} />}
                   {/* 리포트 화면 — 넓은 화면 · 탭이 주소에 남아 링크로 건넬 수 있다 */}
                   <Link to={`/reports/${r.id}`} className="text-muted hover:text-primary" aria-label={`리포트 ${r.label ?? r.id} 화면으로 열기`} title="리포트 화면으로 열기">
                     <Maximize2 size={13} aria-hidden />

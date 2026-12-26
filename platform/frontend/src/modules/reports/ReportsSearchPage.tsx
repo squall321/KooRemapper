@@ -235,7 +235,7 @@ export function ReportsSearchPage() {
                   <th className="px-2 py-2">과제 · 단계</th>
                   <th className="px-2 py-2">방향 컨셉</th>
                   <th className="px-2 py-2 text-right">높이(mm)</th>
-                  <th className="px-2 py-2 text-right">최악 응력(MPa)</th>
+                  <th className="px-2 py-2 text-right">최악 응력</th>
                   <th className="px-2 py-2">최고 심각도</th>
                   <th className="px-2 py-2 text-right">케이스</th>
                   <th className="px-2 py-2">반입</th>
@@ -277,7 +277,7 @@ function Row({ r, picked, onPick }: { r: ReportRow; picked: boolean; onPick: () 
       <td className="px-2 py-2 text-xs">{proj ?? '—'}{rev ? <span className="text-muted"> · {rev}</span> : null}</td>
       <td className="px-2 py-2 text-xs" title={r.doe_strategy ?? undefined}>{r.doe_strategy ? doeName(r.doe_strategy) : '—'}{r.scenario_type ? <div className="text-muted">{r.scenario_type}</div> : null}</td>
       <td className="px-2 py-2 text-right tabular-nums">{r.drop_height?.toLocaleString('en-US') ?? '—'}</td>
-      <td className="px-2 py-2 text-right tabular-nums">{r.worst_stress == null ? '—' : r.worst_stress.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}</td>
+      <td className="px-2 py-2 text-right tabular-nums">{r.worst_stress == null ? '—' : <>{r.worst_stress.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} <span className="text-xs text-muted">{r.stress_unit ?? 'MPa'}</span></>}</td>
       <td className="px-2 py-2">{r.max_severity ? <SeverityBadge severity={r.max_severity} /> : <span className="text-muted">—</span>}</td>
       <td className="px-2 py-2 text-right tabular-nums">{r.n_cases}</td>
       <td className="px-2 py-2 text-xs text-muted whitespace-nowrap">{fmtDate(r.created_at)}</td>

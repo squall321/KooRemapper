@@ -125,6 +125,17 @@ def group_findings(findings: list | None) -> list[dict]:
     return sorted(groups.values(), key=lambda g: (rank.get(g["severity"], 2), -g["count"]))
 
 
+def unit_system(summary: dict | None, sim_params: dict | None) -> str:
+    """생성기가 적은 단위계의 이름 — 적혀 있지 않으면 빈 글."""
+    us = (summary or {}).get("unit_system")
+    return (us.get("id") if isinstance(us, dict) else None) or (sim_params or {}).get("unit_system") or ""
+
+
+def stress_unit(summary: dict | None, sim_params: dict | None) -> str:
+    """리포트의 응력 단위 — 단위계가 적혀 있지 않으면 MPa(ton · mm · s)로 본다."""
+    return UNIT.get(unit_system(summary, sim_params), "MPa")
+
+
 def headline(kind: str, parts: list | None, cases: list, *, summary: dict | None = None, sim_params: dict | None = None, findings: list | None = None,
              previous: dict | None = None) -> dict:
     """{measured, headline, points[], caveats[], metric, unit, parts[], sides[], findings[]}. previous — {id, label, n_cases, unit_system, peak_stress, peak_g}
@@ -134,11 +145,11 @@ def headline(kind: str, parts: list | None, cases: list, *, summary: dict | None
     name = lambda p: names.get(p, f"파트 {p}")
     where = {analyze._view(c)[0]: direction(analyze._view(c)[1], kind) for c in cases}
     us = summary.get("unit_system") if isinstance(summary.get("unit_system"), dict) else {}
-    uid = us.get("id") or sim_params.get("unit_system") or ""
+    uid = unit_system(summary, sim_params)
     stress, accel, margin = _rank(cases, "peak_stress"), _rank(cases, "peak_g"), _rank(cases, "safety_factor", lower=True)
     stress = [r for r in stress if r[1] > 0]
     grouped = group_findings(findings)
-    ranked, key, unit = (stress, "peak_stress", UNIT.get(uid, "MPa")) if stress else (accel, "peak_g", "G")
+    ranked, key, unit = (stress, "peak_stress", stress_unit(summary, sim_params)) if stress else (accel, "peak_g", "G")
     if not ranked:
         return {"measured": False, "headline": "파트마다의 최댓값이 없는 리포트입니다.", "points": [], "caveats": [], "metric": None, "unit": None, "parts": [], "sides": [], "findings": grouped}
     what, place = ("응력" if stress else "가속도"), ("위치" if kind == "impact" else "방향")

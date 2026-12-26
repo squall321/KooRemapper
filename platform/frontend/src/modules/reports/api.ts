@@ -20,6 +20,7 @@ export interface ReportRow {
   scenario_type: string | null
   drop_height: number | null
   worst_stress: number | null
+  stress_unit?: string
   max_severity: string | null
   source_kfile_id: number | null
   eng_meta: { project?: string; dev_revision?: { code?: string }; design_variation?: string; doe?: unknown } | null

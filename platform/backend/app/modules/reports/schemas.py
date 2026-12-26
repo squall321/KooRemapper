@@ -6,6 +6,7 @@ from datetime import datetime
 from pydantic import BaseModel, Field, computed_field
 
 from app.config import settings
+from app.reports.headline import stress_unit
 
 
 def _images_used(reservation) -> dict | None:
@@ -82,8 +83,16 @@ class ReportListItem(BaseModel):
     n_cases: int
     created_at: datetime
     reservation: dict | None = Field(default=None, exclude=True)   # images_used 를 꺼내려고만 읽는다 — 행에 원장 전체를 싣지 않는다
+    summary: dict | None = Field(default=None, exclude=True)       # 응력 단위를 꺼내려고만 읽는다
+    sim_params: dict | None = Field(default=None, exclude=True)
 
     model_config = {"from_attributes": True}
+
+    # worst_stress 의 단위(MPa · GPa · Pa) — 리포트의 단위계를 따른다
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def stress_unit(self) -> str:
+        return stress_unit(self.summary, self.sim_params)
 
     # 이 응답을 낸 서버의 환경 — dev · prod · unknown(2026-11-17 · 결정 문서 D5). 리포트를 인용하는 쪽(리스크 앱 등)이
     # 어느 환경의 report_id 인지 응답마다 안다
