@@ -273,6 +273,13 @@ std::vector<CurElformSection> cur_elformSections(const std::vector<std::string>&
     }
     return out;
 }
+// 주 덱의 그 섹션들 — 앞 단계(disconnect full)가 페리다이나믹으로 바꾼 번호는 뺀다. 그 옛 카드는 아직 줄에 있지만 쓰기가 지우고 PERI 카드가 그 자리를 갖는다
+//   (2026-12-26 — 예전엔 뒤의 elform 이 그 옛 카드를 보고 「changed to 1」 이라 말했고 산출은 PERI 48 그대로였다)
+std::vector<CurElformSection> ma_mainElformSections(const std::vector<std::string>& lines, const std::set<int>& peri) {
+    auto out = cur_elformSections(lines);
+    out.erase(std::remove_if(out.begin(), out.end(), [&](const CurElformSection& s) { return peri.count(s.secid) > 0; }), out.end());
+    return out;
+}
 
 // 카드의 k 째 칸을 그 폭 그대로 새 수로 — 쉼표 꼴은 칸을 다시 잇는다(주 덱 줄을 제자리에서 고친다 · 나머지 글은 바이트 그대로)
 static std::string g2_spliceField(const std::string& line, int fw, size_t k, long long v) {
@@ -11127,7 +11134,7 @@ bool ModelAssembler::setPartsSectionElform(const std::set<int>& pids, int kind, 
     // 쓰기가 고치는 섹션 — 주 덱의 맨 섹션과 이 실행이 지은 사본. 그 밖이면 요소만 바뀌므로 까닭을 모아 멈춘다(2026-12-23 — 예전엔 「ELFORM -> 23」 이라
     //   말하고 섹션은 그대로 둔 덱을 rc 0 으로 냈다)
     std::set<int> editable;
-    for (const auto& es : cur_elformSections(rawLines_)) if (es.kind == kind) editable.insert(es.secid);
+    for (const auto& es : ma_mainElformSections(rawLines_, periSectionIds_)) if (es.kind == kind) editable.insert(es.secid);
     for (const auto& cp : sectionCopies_) if (cp.kind == kind) editable.insert(cp.secid);
     const auto inclPart = includePartFiles();
     const auto mainSecs = cur_scanSectionIds(rawLines_);
@@ -11142,7 +11149,7 @@ bool ModelAssembler::setPartsSectionElform(const std::set<int>& pids, int kind, 
         std::string file, kw;
         bool already = false;
         if (sec > 0) {
-            if (auto m = mainSecs.find(sec); m != mainSecs.end()) kw = m->second;
+            if (auto m = mainSecs.find(sec); m != mainSecs.end() && !periSectionIds_.count(sec)) kw = m->second;
             for (const auto& b : addedKeywordBlocks_)   // 같은 실행의 앞 op 이 지은 섹션(disconnect full 의 PERI)
                 if (kw.empty()) if (const auto ids = cur_scanSectionIds(ma_blockLines(b)); ids.count(sec)) kw = ids.at(sec);
             for (const auto& f : incl_.files) {
@@ -11640,7 +11647,8 @@ std::map<int, int> ModelAssembler::partElforms(const std::set<int>& pids, bool s
         const auto part = baseMesh_.parts.find(pid);
         const auto changed = part == baseMesh_.parts.end() ? done.end() : done.find(part->second.sectionId);   // 같은 실행의 elform
         const auto read = baseMesh_.partSolidElform.find(pid);
-        if (changed != done.end()) out[pid] = changed->second;
+        if (!shell && part != baseMesh_.parts.end() && periSectionIds_.count(part->second.sectionId)) out[pid] = 48;   // 같은 실행의 disconnect full
+        else if (changed != done.end()) out[pid] = changed->second;
         else if (!shell && read != baseMesh_.partSolidElform.end()) out[pid] = read->second;
         else rest.insert(pid);
     }
@@ -12694,12 +12702,15 @@ bool ModelAssembler::applyElform(const ElformOperation& op) {
 
     // 섹션 종류 — 주 덱에서 ELFORM 을 고쳐 쓸 수 있는 묶음(쓰기와 같은 가르기). 옵션 섹션 · 인클루드 안의 섹션은 고쳐 쓰지 못하므로 건너뛴다
     std::map<int, int> secKind, secEf;   // SECID → 종류 · 지금 ELFORM
-    for (const auto& es : cur_elformSections(rawLines_)) { secKind.emplace(es.secid, es.kind); secEf.emplace(es.secid, es.ef); }
+    for (const auto& es : ma_mainElformSections(rawLines_, periSectionIds_)) { secKind.emplace(es.secid, es.kind); secEf.emplace(es.secid, es.ef); }
     for (const auto& cp : sectionCopies_) {   // 같은 실행의 앞 op 이 지은 섹션 사본(G2) — 두 걸음이면 덱에 있다
         secKind[cp.secid] = cp.kind;
         secEf[cp.secid] = deckscan::fieldInt(deckscan::cardFields(cp.lines[cp.card1], 10), 1);
     }
-    const auto secDefs = cur_scanSectionIds(rawLines_);
+    auto secDefs = cur_scanSectionIds(rawLines_);
+    if (!periSectionIds_.empty())   // 앞 단계가 페리다이나믹으로 바꾼 섹션 — 두 걸음이면 덱에 있는 키워드(덧붙인 블록)
+        for (const auto& b : addedKeywordBlocks_)
+            for (const auto& [sid, kw] : cur_scanSectionIds(ma_blockLines(b))) if (periSectionIds_.count(sid)) secDefs[sid] = kw;
     // 새 파트(R4)의 섹션 — 덧붙인 블록의 *PART 가 정한 SECID · 그 블록들의 섹션 묶음(같은 가르기)
     std::map<int, int> newSec, newKind, newEf;   // PID → SECID · SECID → 종류 · 지금 ELFORM
     std::map<int, std::string> newDefs;          // SECID → 키워드
@@ -25507,8 +25518,13 @@ bool ModelAssembler::moveToSectionCopies(const std::set<int>& pids, const std::s
         // 사본 — 원 묶음(키워드 · 제목 · 나머지 칸 그대로)에 SECID 만 새 번호. 주 덱 → 인클루드 차례로 찾는다
         SectionCopy cp;
         if (copyBlock) {
-            std::vector<const std::vector<std::string>*> secSrcs{&rawLines_};
-            for (const auto& f : incl_.files) secSrcs.push_back(&f.lines);
+            std::vector<const std::vector<std::string>*> secSrcs;
+            if (periSectionIds_.count(sec)) {   // 앞 단계가 페리다이나믹으로 바꾼 섹션은 덧붙인 블록에 있다 — 덱의 옛 카드는 쓰기가 지운다
+                for (const auto& v : addedLines) secSrcs.push_back(&v);
+            } else {
+                secSrcs.push_back(&rawLines_);
+                for (const auto& f : incl_.files) secSrcs.push_back(&f.lines);
+            }
             std::string why;
             for (const auto& before : sectionCopies_)   // 앞 단계가 지은 사본(주 덱에는 아직 없다) — 새 ELFORM 은 부르는 쪽이 곧 정한다(2026-12-23)
                 if (before.secid == sec) cp = before;
