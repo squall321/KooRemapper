@@ -4,6 +4,7 @@
 #include "parser/IdAllocator.h"   // 인클루드 닫힘까지 센 최대값 · 못 본 자리 경고
 #include "assembly/ModelAssembler.h"   // 섹션 · 모래시계 번호를 쌓인 묶음까지(조립기와 같은 가르기)
 #include "parser/MaterialIds.h"   // 재질 번호 공용 훑기(열 재질 · 덧붙임 카드 · 쌓인 묶음 — 2026-11-08)
+#include "parser/PartCards.h"     // 파트 카드 걸음 · 다른 파트가 쓰는 번호(2026-12-26)
 #include "parser/IncludeClosure.h" // FlatDeck · partFile — flatten_includes(2026-10-17)
 #include "parser/KFileReader.h"   // 2차 요소가 든 파트인지(2026-12-23)
 #include "ale.h"
@@ -54,45 +55,23 @@ static int ale_cw = 10;
 // 고칠 카드 한 줄 — 줄 번호와 그 블록의 칸 폭(키워드 끝 `+` 는 20 · `-` `%` 는 10)
 struct AleCard { int line = -1; int w = 10; };
 
-// 모든 *PART(· _TITLE) 카드 — 한 블록에 「제목 + 카드」 가 되풀이된다. 예전엔 블록의 첫 파트만 보고 덱 폭 하나로 읽어, 쌓인 둘째 파트가 같이 쓰는
-// 섹션을 ALE 로 바꾸고(rc 0) LONG 덱의 `*PART-` 카드에 엉뚱한 칸을 썼다(2026-12-22)
-static std::vector<AleCard> ale_partCards(const std::vector<std::string>& lines) {
-    std::vector<AleCard> out;
-    for (int i = 0; i < (int)lines.size(); ++i) {
-        if (!kw_isKeyword(lines[i])) continue;
-        const std::string kw = KooRemapper::deckscan::kwBare(KooRemapper::deckscan::keywordToken(lines[i]));
-        if (kw != "*PART" && kw != "*PART_TITLE") continue;
-        const int w = kw_cardWidth(lines[i], ale_cw);
-        bool title = true;
-        for (int j = i + 1; j < (int)lines.size() && !kw_isKeyword(lines[j]); ++j) {
-            if (!lines[j].empty() && lines[j][0] == '$') continue;
-            if (title) { title = false; continue; }
-            const auto toks = kw_tok10(lines[j], w);
-            int pid = 0;
-            try { pid = toks.empty() ? 0 : std::stoi(toks[0]); } catch (...) {}
-            if (pid <= 0) continue;   // 카드 뒤 떠돌이 줄은 카드가 아니다
-            out.push_back({j, w});
-            title = true;
-        }
-    }
-    return out;
+// 고칠 수 있는 파트 — 맨 *PART(· _TITLE)만(옵션 꼴은 아래 관문이 멈춘다). 쌓인 둘째 파트 · 블록의 칸 폭까지 정본 걸음(part_cards::parts)이 읽는다. 다른 파트가
+// 같이 쓰는 섹션인지는 옵션 꼴까지 따로 센다(part_cards::addUses · 2026-12-26 — 예전엔 이 표로만 보아 *PART_CONTACT 파트 · 빈 칸이 있는 카드의 섹션을 ALE 로 바꿨다 · rc 0)
+static bool ale_plainPart(const std::vector<std::string>& lines, const KooRemapper::part_cards::Part& p) {
+    const std::string kw = KooRemapper::deckscan::kwBare(KooRemapper::deckscan::keywordToken(lines[p.kwLine]));
+    return kw == "*PART" || kw == "*PART_TITLE";
 }
-
 static std::map<int, AlePartInfo> ale_buildPartMap(
     const std::vector<std::string>& lines) {
     std::map<int, AlePartInfo> pm;
-    for (const AleCard& c : ale_partCards(lines)) {
-        auto toks = kw_tok10(lines[c.line], c.w);
-        if (toks.size() < 3) continue;
+    for (const auto& p : KooRemapper::part_cards::parts(lines, ale_cw)) {
+        if (!ale_plainPart(lines, p)) continue;
         AlePartInfo info{};
-        try {
-            int pid = std::stoi(toks[0]);
-            info.secid = (toks.size() > 1) ? std::stoi(toks[1]) : 0;
-            info.mid   = (toks.size() > 2) ? std::stoi(toks[2]) : 0;
-            info.eosid = (toks.size() > 3) ? std::stoi(toks[3]) : 0;
-            info.hgid  = (toks.size() > 4) ? std::stoi(toks[4]) : 0;
-            pm[pid] = info;
-        } catch (...) {}
+        info.secid = p.secid;
+        info.mid   = p.mid;
+        info.eosid = p.eosid;
+        info.hgid  = p.hgid;
+        pm[p.pid] = info;
     }
     return pm;
 }
@@ -127,15 +106,6 @@ static void ale_findMaxIds(const std::vector<std::string>& lines,
     // MID 는 공용 재질 훑기로 센다 — 열 재질의 TMID · `*MAT_ADD_*` 의 첫 칸은 MID 가 아니고, 한 키워드 아래 쌓인 재질 묶음은 센다
     // (11-08 (d) — 예전엔 `*MAT_` 블록마다 첫 카드를 세어 TMID 로 커서를 올리고 쌓인 둘째 MID 를 다시 냈다)
     maxMid = KooRemapper::matids::maxId(lines);
-}
-
-static bool ale_isSharedSection(const std::map<int, AlePartInfo>& partMap,
-    int secid, const std::set<int>& alePids) {
-    for (const auto& kv : partMap) {
-        if (alePids.count(kv.first) == 0 && kv.second.secid == secid)
-            return true;
-    }
-    return false;
 }
 
 // SECID 의 *SECTION_SOLID Card 1 — 쌓인 묶음도(조립기의 섹션 묶음 가르기). 없으면 line -1
@@ -178,9 +148,10 @@ static std::string ale_duplicateSection(const std::vector<std::string>& lines,
 
 static bool ale_updatePartField(std::vector<std::string>& lines,
     int pid, int fieldPos, int newValue) {
-    for (const AleCard& c : ale_partCards(lines)) {
-        if (std::stoi(kw_tok10(lines[c.line], c.w)[0]) != pid) continue;   // 첫 칸이 양수인 줄만 온다
-        lines[c.line] = kw_setField(lines[c.line], fieldPos / 10 * c.w, c.w, std::to_string(newValue));   // fieldPos 는 표준 자리
+    for (const auto& p : KooRemapper::part_cards::parts(lines, ale_cw)) {
+        if (p.pid != pid || !ale_plainPart(lines, p)) continue;
+        const int w = kw_cardWidth(lines[p.kwLine], ale_cw);
+        lines[p.card] = kw_setField(kw_aligned(lines[p.card], w), fieldPos / 10 * w, w, std::to_string(newValue));   // fieldPos 는 표준 자리
         return true;
     }
     return false;
@@ -780,6 +751,12 @@ int runAle(const std::string& yamlFile, ConsoleOutput& console) {
     int nextHgid  = maxHgid + 1;
     int aleHgid = nextHgid++;
 
+    // ALE 가 아닌 파트도 쓰는 섹션은 사본을 고친다 — 옵션 꼴 · 층 파트 · 인클루드의 파트까지 센다
+    KooRemapper::part_cards::Uses others;
+    const int deckFw = KooRemapper::deckFieldWidth(lines);
+    KooRemapper::part_cards::addUses(lines, alePidSet, others, deckFw);
+    for (const auto& f : inclClosure.files) KooRemapper::part_cards::addUses(f.lines, alePidSet, others, deckFw);
+
     std::string insertCards;
     std::string copiedCards;   // 덱에서 베낀 카드(섹션 사본) — 이미 덱 폭이라 넓히지 않는다
     bool hasHe = false;
@@ -788,7 +765,7 @@ int runAle(const std::string& yamlFile, ConsoleOutput& console) {
         if (partMap.find(entry.pid) == partMap.end()) continue;
         const auto& info = partMap[entry.pid];
 
-        if (ale_isSharedSection(partMap, info.secid, alePidSet)) {
+        if (others.secid(info.secid)) {
             int newSecid = nextSecid++;
             std::string secCard = ale_duplicateSection(lines, info.secid, newSecid, elform);
             copiedCards += secCard;

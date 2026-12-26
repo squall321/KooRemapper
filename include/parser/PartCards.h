@@ -20,7 +20,7 @@ std::map<int, Density> densities(const std::vector<std::string>& lines);
 
 // 층 파트(*PART_COMPOSITE) — 섹션 · 재질을 층마다 적는다(SECID · MID 칸이 없다)
 struct Layered { std::string title; std::vector<CompositePly> plies; double nloc = 0; };
-std::map<int, Layered> layeredParts(const std::vector<std::string>& lines);
+std::map<int, Layered> layeredParts(const std::vector<std::string>& lines, int deckFw = 0);   // deckFw — 아래 parts 와 같다
 
 // 파트 정의 하나 — title ~ last 가 그 파트의 줄이다(같은 키워드 아래 쌓인 이웃은 따로)
 struct Part {
@@ -29,7 +29,20 @@ struct Part {
     size_t kwLine = 0, title = 0, card = 0, last = 0;
     std::string name;
 };
-std::vector<Part> parts(const std::vector<std::string>& lines);
+// deckFw — 그 줄들의 덱 칸 폭. 머리(*KEYWORD) 없는 인클루드는 주 덱의 폭을 준다. 0 이면 줄에서 읽는다
+std::vector<Part> parts(const std::vector<std::string>& lines, int deckFw = 0);
+
+// 파트들이 가리키는 SECID · MID · HGID 를 u 에 더한다 — except 의 파트는 뺀다. 옵션 꼴(_CONTACT · _INERTIA …) · 층 파트(_COMPOSITE · _STACKED_ELEMENTS)의
+// 층 · 요소마다 적은 층(*ELEMENT_…_COMPOSITE)까지 본다. 「이 재질 · 섹션 · 모래시계를 다른 파트도 쓰나」 를 묻고 지우거나 고치는 op 이 함께 쓴다(2026-12-26 —
+// op 마다 맨 *PART 만 세어, *PART_CONTACT 파트가 쓰는 재질 · 섹션을 지웠다 · rc 0)
+struct Uses {
+    std::set<int> secids, mids, hgids;
+    bool variable = false;   // 그 칸이 `&변수` 인 파트가 있다 — 어느 번호인지 모른다(지우지 않는 쪽으로 쓴다)
+    bool secid(int id) const { return variable || secids.count(id) > 0; }
+    bool mid(int id) const { return variable || mids.count(id) > 0; }
+    bool hgid(int id) const { return variable || hgids.count(id) > 0; }
+};
+void addUses(const std::vector<std::string>& lines, const std::set<int>& except, Uses& u, int deckFw = 0);
 
 // 셸 섹션(SECID) — t 는 네 모서리(T1 ~ T4)의 평균(0 은 T1), tapered 는 모서리가 다른가, nloc 은 기준면
 struct ShellSection { double t = 0, nloc = 0; bool tapered = false; };

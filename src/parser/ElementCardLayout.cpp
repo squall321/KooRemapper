@@ -951,9 +951,9 @@ bool gridReaderReadsKeyword(const std::string& keywordLine) {
     return false;
 }
 
-std::set<int> compositePlyMids(const std::vector<std::string>& lines) {
+std::set<int> compositePlyMids(const std::vector<std::string>& lines, int deckWidth) {
     std::set<int> out;
-    const int deckFw = deckFieldWidth(lines);
+    const int deckFw = deckWidth > 0 ? deckWidth : deckFieldWidth(lines);
     bool comp = false, lng = false, card1 = false;
     int fw = deckFw;
     for (const auto& l : lines) {

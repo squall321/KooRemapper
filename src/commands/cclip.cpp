@@ -9,6 +9,7 @@
 #include "parser/MaterialIds.h"   // 재질 번호 공용 훑기(열 재질 · 덧붙임 카드 · 쌓인 묶음 — 2026-11-08)
 #include "parser/ElementCardLayout.h"   // deckFieldWidth — 칸 폭 정본
 #include "parser/IncludeClosure.h"   // 충돌 코퍼스 — 인클루드 닫힘(정본)
+#include "parser/PartCards.h"   // 파트 카드 걸음 · 다른 파트가 쓰는 번호(2026-12-26)
 #include "parser/FoamReference.h"   // 기준 형상 카드가 산출의 메시와 맞나
 #include "parser/DeckWriter.h"
 #include "cli/ConsoleOutput.h"
@@ -765,60 +766,15 @@ int cc_scanMaxPartId(const std::vector<std::string>& lines) {
     return maxId;
 }
 
-struct CcPartLine { int lineIdx = -1; int secid = 0, mid = 0, hgid = 0; };
+struct CcPartLine { int lineIdx = -1; int secid = 0, mid = 0, hgid = 0, w = 10; };   // w — 그 *PART 블록의 칸 폭
 
+// 정본 걸음(part_cards::parts — 옵션 꼴 · 빈 제목 · 블록에 쌓인 둘째 파트 · 블록의 칸 폭까지). 예전엔 제목과 카드를 한 줄씩 번갈아 세어, 옵션 카드나 빈 제목이
+// 있으면 그 뒤 파트를 놓쳤다 — 그 파트가 같이 쓰는 섹션 · 재질을 지웠다(rc 0 · 2026-12-26)
 CcPartLine cc_findPartLine(const std::vector<std::string>& lines, int targetPid) {
-    CcPartLine info;
-    bool inPart = false, titleDone = false;
-    for (int i = 0; i < (int)lines.size(); ++i) {
-        std::string tr = kw_trim(lines[i]);
-        if (tr.empty()) continue;
-        if (KooRemapper::deckscan::isKeywordLine(lines[i])) {   // 1열 규칙(리더와 같다 — 들여 쓴 `*` 줄은 데이터 · 3차 6판)
-            std::string up = kw_upper(tr);
-            inPart = (up.rfind("*PART",0)==0);   // any *PART variant (TITLE/CONTACT/INERTIA...)
-            titleDone = false; continue;
-        }
-        if (!inPart || tr[0]=='$') continue;
-        if (!titleDone) { titleDone = true; continue; }
-        auto toks = kw_tok10(lines[i], cc_cw);
-        if (toks.size() >= 3) {
-            try {
-                if (std::stoi(toks[0]) == targetPid) {
-                    info.lineIdx = i;
-                    info.secid = std::stoi(toks[1]);
-                    info.mid = std::stoi(toks[2]);
-                    if (toks.size() >= 5 && !toks[4].empty()) info.hgid = std::stoi(toks[4]);
-                    return info;
-                }
-            } catch(...) {}
-        }
-        titleDone = false;
-    }
-    return info;
-}
-
-bool cc_idShared(const std::vector<std::string>& lines, int fieldIdx, int targetId, int excludePid) {
-    bool inPart = false, titleDone = false;
-    for (const auto& ln : lines) {
-        std::string tr = kw_trim(ln);
-        if (tr.empty()) continue;
-        if (KooRemapper::deckscan::isKeywordLine(ln)) {   // 1열 규칙(리더와 같다 — 들여 쓴 `*` 줄은 데이터 · 3차 6판)
-            std::string up = kw_upper(tr);
-            inPart = (up.rfind("*PART",0)==0);   // any *PART variant (TITLE/CONTACT/INERTIA...)
-            titleDone = false; continue;
-        }
-        if (!inPart || tr[0]=='$') continue;
-        if (!titleDone) { titleDone = true; continue; }
-        auto toks = kw_tok10(ln, cc_cw);
-        if ((int)toks.size() > fieldIdx) {
-            try {
-                int pid = std::stoi(toks[0]);
-                if (pid != excludePid && std::stoi(toks[fieldIdx]) == targetId) return true;
-            } catch(...) {}
-        }
-        titleDone = false;
-    }
-    return false;
+    for (const auto& p : KooRemapper::part_cards::parts(lines, cc_cw))
+        if (p.pid == targetPid && !p.layered)
+            return {static_cast<int>(p.card), p.secid, p.mid, p.hgid, kw_cardWidth(lines[p.kwLine], cc_cw)};
+    return {};
 }
 
 // Remove *ELEMENT_SOLID elements whose PID is in pids — 카드 경계는 정본 걸음(`forEachElementCard` — 공용 리더의 카드 자리)이 정한다
@@ -855,10 +811,10 @@ int cc_removeSolidElements(std::vector<std::string>& lines, const std::set<int>&
     return removed;
 }
 
-std::string cc_updatePartLine(const std::string& ln, int newSecid, int newMid) {
-    std::string r = ln;
-    r = kw_setField(r, cc_cw, cc_cw, std::to_string(newSecid));       // 카드 폭으로(LONG 이면 20)
-    r = kw_setField(r, 2 * cc_cw, cc_cw, std::to_string(newMid));
+std::string cc_updatePartLine(const std::string& ln, int newSecid, int newMid, int w) {
+    std::string r = kw_aligned(ln, w);
+    r = kw_setField(r, w, w, std::to_string(newSecid));       // 카드 폭으로(LONG 이면 20)
+    r = kw_setField(r, 2 * w, w, std::to_string(newMid));
     return r;
 }
 
@@ -1741,15 +1697,20 @@ int runCclip(const std::string& yamlFile, ConsoleOutput& console) {
     for (const auto& b : builds) {
         CcPartLine pl = cc_findPartLine(lines, b.pid);
         if (pl.lineIdx < 0) { console.error("[cclip] *PART line for pid " + std::to_string(b.pid) + " not found"); return 1; }
-        lines[pl.lineIdx] = cc_updatePartLine(lines[pl.lineIdx], b.newSecid, b.newMid);
-        if (pl.secid > 0 && !cc_idShared(lines, 1, pl.secid, b.pid)) {
+        lines[pl.lineIdx] = cc_updatePartLine(lines[pl.lineIdx], b.newSecid, b.newMid, pl.w);
+        // 다른 파트가 쓰는 번호 — 층의 재질 · 인클루드의 파트까지
+        KooRemapper::part_cards::Uses others;
+        const int deckFw = KooRemapper::deckFieldWidth(lines);
+        KooRemapper::part_cards::addUses(lines, {b.pid}, others, deckFw);
+        for (const auto& f : inclClosure.files) KooRemapper::part_cards::addUses(f.lines, {b.pid}, others, deckFw);
+        if (pl.secid > 0 && !others.secid(pl.secid)) {
             // 그 SECID 의 **묶음만** 지운다(3차 3판 L-10 — 예전엔 첫 묶음이 같으면 블록을 통째로 지워 쌓인 다른 파트의 섹션을 잃었다)
             int kept = 0;
             KooRemapper::ModelAssembler::removeSectionSets(lines, pl.secid, kept);
             if (kept > 0)
                 console.warning("[cclip] *SECTION SECID=" + std::to_string(pl.secid) + " 은 줄 수를 모르는 묶음이라 지우지 않았다(쌓인 이웃을 잃지 않게)");
         }
-        if (pl.mid > 0 && !cc_idShared(lines, 2, pl.mid, b.pid)) {
+        if (pl.mid > 0 && !others.mid(pl.mid)) {
             // 그 MID 의 **구조 재질 정의만** 지운다(11-08 (b)) — 같은 번호 TMID 의 열 재질 · PID 꼴 덧붙임(`*MAT_ADD_THERMAL_EXPANSION` 등 —
             // 파트는 남는다) · 같은 블록에 쌓인 다른 재질은 둔다. 예전엔 첫 칸이 그 MID 인 `*MAT` 블록을 다 지웠다. 재질이 덱에서 사라지면
             // 그 MID 에 덧붙인 카드(EROSION · GISSMO … — 첫 칸이 MID)도 지운다 — 남기면 없는 재질을 가리킨다

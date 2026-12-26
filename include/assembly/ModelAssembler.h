@@ -10,6 +10,7 @@
 #include "assembly/CarryoverContacts.h"
 #include "parser/DeckVariants.h"   // deck_variants — 변수 정의 · 고침 · 결과(2026-12-19)
 #include "parser/ElementCardLayout.h"   // ElemFamily — 요소 카드 걸음 공개 창구(forEachElementCard)
+#include "parser/PartCards.h"           // Uses — 파트들이 쓰는 섹션 · 재질 · 모래시계 번호
 #include "parser/NewNodeRefs.h"         // 새 절점의 부모 절점 규칙(K23)
 #include "assembly/RefineSegments.h"   // 쪼갠 요소의 면을 적은 세그먼트를 자식 면으로(2026-12-23)
 #include "assembly/AssemblyConfig.h"
@@ -307,6 +308,8 @@ public:
     // 고른 파트가 다 있나 — *PART 카드로 본다(주 덱 · 앞 op 이 덧붙인 블록 · 인클루드 · battery 덱). 없으면 「PID N not found in model」. mainOnly 면
     // 카드가 인클루드에만 있는 파트도 멈춘다(*PART 카드를 고치는 matdb). 거짓이면 errorMessage_ 를 채웠다(2026-12-22)
     bool selectedPartsPresent(const std::vector<int>& pids, const std::string& opName, bool mainOnly);
+    // except 말고 다른 파트가 쓰는 SECID · MID · HGID — 주 덱 · 인클루드 · 이 실행의 앞 op 이 덧붙인 카드까지(part_cards::addUses · 2026-12-26)
+    part_cards::Uses otherPartUses(const std::set<int>& except) const;
     // 그 파트의 MID — 리더의 파트 · `*PART` 카드(주 덱 · 인클루드 · 넣을 블록). 못 찾으면 0
     int partMidAnywhere(int pid) const;
     // 길이를 모르는 재질 묶음(꼴을 모름) 뒤쪽에 `*PART` 가 가리키는 다른 MID 가 쌓여 있으면 그 까닭(IGA 베끼기 — 빈 글이면 괜찮다)
@@ -453,6 +456,8 @@ public:
     //   번들 카드(PARAMETER · PART 뺀 줄)에서 번들 PART 의 SECID 섹션을 찾아 키워드 · ELFORM(매개변수는 resolve 로)을 낸다 — 없으면 false
     static bool matswapBundleSection(const std::vector<std::string>& cards, int bundleSecid, const std::function<int(const std::string&)>& resolve,
                                      std::string& keyword, int& elform);
+    // `*PART` 변형(옵션 · 층 꼴)이 정의하는 PID → 그 키워드 — 번호 커서와 같은 훑기(단독 matswap 의 거절 글도 쓴다)
+    static std::map<int, std::string> definedPartVariantIds(const std::vector<std::string>& lines);
     // 섹션 키워드 · ELFORM 의 종류(0 솔리드 · 1 셸 · -1 그 밖)와 차수(2 · 1 · 모름 0 — 사용자 정의 101 ~ 105 · 셸 201 · 두께 셸 · 옵션 섹션)
     static int matswapSectionOrder(const std::string& keyword, int elform, int& kind);
     // 파트의 그 종류 요소를 꼴 이름별로(2차 · 1차) 센다 — order(eid) 가 2 · 1 이면 그 차수(같은 실행의 앞 op 이 바꾼 차수 · 0 이면 메시대로),
@@ -573,10 +578,9 @@ private:
     int maxAuxElementId_ = 0;
 
     // ── 이월 계획 적용(CarryoverApply.cpp) ─────────────────────────────────────
-    // 그 줄들(주 덱이거나 펼친 닫힘)이 정의하는 MID · SECID(→ 그 키워드) · `*PART` 변형 PID(→ 그 키워드) — 번호 커서와 같은 훑기를 쓴다
+    // 그 줄들(주 덱이거나 펼친 닫힘)이 정의하는 MID · SECID(→ 그 키워드) — 번호 커서와 같은 훑기를 쓴다
     static std::set<int> definedMaterialIds(const std::vector<std::string>& lines);
     static std::map<int, std::string> definedSectionIds(const std::vector<std::string>& lines);
-    static std::map<int, std::string> definedPartVariantIds(const std::vector<std::string>& lines);
     // 같은 훑기로 번호마다 정의한 블록의 키워드 줄 전부(나온 차례) — 둘 이상이면 그 번호가 두 번 정의됐다(StepForge 권고 D-681)
     static std::map<int, std::vector<size_t>> materialDefinitionLines(const std::vector<std::string>& lines);
     // (sectionDefinitionLines 는 위 공개 자리)

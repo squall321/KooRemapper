@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <unordered_map>
 
 namespace KooRemapper {
@@ -99,9 +100,9 @@ std::map<int, Density> densities(const std::vector<std::string>& lines) {
 }
 
 // 카드 차례 — 제목 · (OPTCARD) · PID… · (_CONTACT 한 줄) · 층 줄이 다음 키워드까지(Vol_I *PART_COMPOSITE)
-std::map<int, Layered> layeredParts(const std::vector<std::string>& lines) {
+std::map<int, Layered> layeredParts(const std::vector<std::string>& lines, int deckWidth) {
     std::map<int, Layered> out;
-    const int deckFw = deckFieldWidth(lines);
+    const int deckFw = deckWidth > 0 ? deckWidth : deckFieldWidth(lines);
     for (size_t i = 0; i < lines.size(); ++i) {
         if (!deckscan::isKeywordLine(lines[i])) continue;
         const std::string kw = deckscan::kwBare(deckscan::keywordToken(lines[i]));
@@ -127,15 +128,14 @@ std::map<int, Layered> layeredParts(const std::vector<std::string>& lines) {
 }
 
 // 제목(빈 줄도 제목) 다음의 첫 「PID 가 양수인 줄」 이 카드다(리더 · 레시피 · 솔버 내보내기와 같은 규칙). 옵션 카드 수는 Vol_I *PART Card 3 ~ 11 —
-// INERTIA 셋(IRCS = 1 이면 넷) · REPOSITION · CONTACT · PRINT · ATTACHMENT_NODES · FIELD 하나씩
-std::vector<Part> parts(const std::vector<std::string>& lines) {
-    std::vector<Part> out;
-    const int deckFw = deckFieldWidth(lines);
+// INERTIA 셋(IRCS = 1 이면 넷) · REPOSITION · CONTACT · PRINT · ATTACHMENT_NODES · FIELD 하나씩. fn(파트, 그 카드의 칸) — PID 가 `&변수` 면 pid 0 이다
+static void walkParts(const std::vector<std::string>& lines, int deckWidth, const std::function<void(const Part&, const std::vector<std::string>&)>& fn) {
+    const int deckFw = deckWidth > 0 ? deckWidth : deckFieldWidth(lines);
     for (size_t i = 0; i < lines.size(); ++i) {
         if (!deckscan::isKeywordLine(lines[i])) continue;
         const std::string kw = deckscan::kwBare(deckscan::keywordToken(lines[i]));
         const bool layered = kw.rfind("*PART_COMPOSITE", 0) == 0;
-        bool known = kw == "*PART" || layered;
+        bool known = kw == "*PART" || kw == "*PART_TITLE" || layered;
         for (const char* o : {"*PART_INERTIA", "*PART_CONTACT", "*PART_AVERAGED", "*PART_PRINT", "*PART_REPOSITION", "*PART_ATTACHMENT_NODES", "*PART_FIELD"})
             known = known || kw.rfind(o, 0) == 0;
         if (!known) continue;
@@ -154,12 +154,11 @@ std::vector<Part> parts(const std::vector<std::string>& lines) {
             const auto f = fields(d[c]);
             p.pid = deckscan::fieldInt(f, 0);
             p.hgid = deckscan::fieldInt(f, 5);
-            if (p.pid <= 0) continue;
             p.title = d[0];
             p.card = d[c];
             p.last = d.back();
             p.name = deckscan::trim(lines[d[0]]);
-            out.push_back(p);
+            fn(p, f);
             continue;
         }
         size_t extra = 0;
@@ -183,10 +182,48 @@ std::vector<Part> parts(const std::vector<std::string>& lines) {
             if (cards::has(kw, "_INERTIA")) n += 3 + (j + 1 < d.size() && deckscan::fieldInt(fields(d[j + 1]), 4) == 1 ? 1 : 0);
             k = j + 1 + n;
             p.last = d[std::min(k, d.size()) - 1];
-            if (p.pid > 0) out.push_back(p);   // PID 가 `&변수` 인 카드는 번호를 모른다 — 그 카드의 자리만 건넌다(다음 파트의 제목을 번호로 읽지 않게)
+            fn(p, f);
         }
     }
-    return out;
+}
+
+std::vector<Part> parts(const std::vector<std::string>& lines, int deckFw) {
+    std::vector<Part> out;
+    walkParts(lines, deckFw, [&](const Part& p, const std::vector<std::string>&) { if (p.pid > 0) out.push_back(p); });
+    return out;   // PID 가 `&변수` 인 카드는 번호를 모른다 — 그 카드의 자리만 건넌다(다음 파트의 제목을 번호로 읽지 않게)
+}
+
+void addUses(const std::vector<std::string>& lines, const std::set<int>& except, Uses& u, int deckWidth) {
+    const int deckFw = deckWidth > 0 ? deckWidth : deckFieldWidth(lines);
+    auto put = [&](std::set<int>& to, const std::vector<std::string>& f, size_t k) {
+        if (const int v = deckscan::fieldInt(f, k); v > 0) to.insert(v);
+        else if (k < f.size() && f[k].find('&') != std::string::npos) u.variable = true;
+    };
+    walkParts(lines, deckFw, [&](const Part& p, const std::vector<std::string>& f) {
+        if (p.pid > 0 && except.count(p.pid)) return;
+        if (!p.layered) { put(u.secids, f, 1); put(u.mids, f, 2); put(u.hgids, f, 4); return; }
+        put(u.hgids, f, 5);
+        for (size_t i = p.card + 1; i <= p.last; ++i)   // 층의 MID 가 변수다
+            if (deckscan::isDataLine(lines[i]) && lines[i].find('&') != std::string::npos) u.variable = true;
+    });
+    for (const auto& [pid, l] : layeredParts(lines, deckFw)) {
+        if (except.count(pid)) continue;
+        for (const auto& ply : l.plies) if (ply.mid > 0) u.mids.insert(ply.mid);
+    }
+    for (int m : compositePlyMids(lines, deckFw)) u.mids.insert(m);
+    for (size_t i = 0; i < lines.size(); ++i) {   // 제목 · PIDREF 카드 다음의 층마다 새 파트 — PIDi SIDi MIDi HGIDi(Vol_I 37-43)
+        if (!deckscan::isKeywordLine(lines[i]) || deckscan::kwBare(deckscan::keywordToken(lines[i])) != "*PART_STACKED_ELEMENTS") continue;
+        const int w = keywordFieldWidth(lines[i], deckFw) >= 20 ? 20 : 10;
+        int seen = 0;
+        for (size_t j = i + 1; j < lines.size() && !deckscan::isKeywordLine(lines[j]); ++j) {
+            if ((!lines[j].empty() && lines[j][0] == '$') || ++seen <= 2) continue;
+            const auto f = cardcut::cut(lines[j], w).f;
+            if (except.count(deckscan::fieldInt(f, 0))) continue;
+            put(u.secids, f, 1);
+            put(u.mids, f, 2);
+            put(u.hgids, f, 3);
+        }
+    }
 }
 
 std::map<int, ShellSection> shellSections(const std::vector<std::string>& lines) {
