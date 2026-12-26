@@ -52,7 +52,7 @@ def test_task_links_and_aliases(open_as, stack):
     expect(form.get_by_role("status")).to_contain_text(f"「{free}」 → {task} 별칭을 붙였습니다")
     # 그 과제가 거울에 없어 별칭으로는 잇지 않는다 — 계획이 그렇게 말한다
     expect(admin.get_by_role("listitem").filter(has_text=free).get_by_text(f"과제 「{task}」 가 거울에 없어")).to_be_visible()
-    aliases = admin.get_by_role("heading", name=re.compile("^별칭\\(시스템 관리자\\)")).locator("xpath=ancestor::div[contains(@class,'rounded-lg')][1]")
+    aliases = admin.get_by_role("heading", name=re.compile("^별칭\\(시스템 관리자\\)")).locator("xpath=ancestor::div[contains(@class,'rounded-xl')][1]")
     aliases.get_by_label("별칭 찾기").fill(free)
     expect(aliases.get_by_role("row").filter(has_text=task)).to_have_count(1)
     aliases.get_by_role("button", name=f"별칭 {free} 떼기").click()

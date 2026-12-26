@@ -129,9 +129,8 @@ def test_cad_viewer_reads_the_glb_texture_through_a_blob_url(open_as, stack):
         logs: list[str] = []
         page.on("console", lambda m: logs.append(m.text))
         page.add_init_script(WATCH)
-        page.goto(f"/reports/{rid}")
-        angles = page.locator("table").filter(has=page.get_by_role("columnheader", name="경도 / 위도"))
-        angles.locator("tbody tr").first.click()                 # 각도를 고르면 「형상 보기」 가 생긴다
+        page.goto(f"/reports/{rid}?view=map")
+        page.get_by_role("table", name="가장 나쁜 방향").get_by_role("button").first.click()                 # 방향을 고르면 「형상 보기」 가 생긴다
         page.get_by_role("button", name="형상 보기").click()
         expect(page.get_by_text("glb 받는 중…")).to_have_count(0, timeout=60_000)
         expect(page.get_by_text("glb 를 열지 못했습니다")).to_have_count(0)

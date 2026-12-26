@@ -421,7 +421,7 @@ export function ReportVisuals({ report, part }: { report: Report; part?: number 
         <div className="w-24"><Select value={String(nTop)} onChange={(e) => setNTop(Number(e.target.value))} aria-label="보일 방향의 수" className="h-7 text-xs">{[5, 10, 20, 50].map((n) => <option key={n} value={n}>{n}개</option>)}</Select></div>
       </div>
       <div className="max-h-[520px] overflow-auto rounded-lg border border-border">
-        <table className="w-full text-[13px]">
+        <table aria-label="가장 나쁜 방향" className="w-full text-[13px]">
           <thead className="sticky top-0 bg-surface text-left text-xs text-muted">
             <tr className="border-b border-border">
               <th className="py-1.5 pl-3 pr-2 font-normal">방향</th>
