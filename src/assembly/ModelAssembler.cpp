@@ -16167,8 +16167,14 @@ bool ModelAssembler::offsetNumbersRefused(const OffsetOperation& op) {
         if (op.czmPartId > 0 && op.czmPartId == op.newPid) why = "czm_part_id 와 new_pid 가 같은 번호(" + std::to_string(op.newPid) + ")다 — 응집 층과 새 층은 다른 파트다";
         else if (op.czmPartId > 0 && partIdInUse(op.czmPartId)) why = used("czm_part_id", op.czmPartId, "파트");
         else if (card && op.czmMid > 0 && op.czmMid == op.newMid) why = "czm_mid 와 new_mid 가 같은 번호(" + std::to_string(op.newMid) + ")다 — 카드가 둘이면 번호도 달라야 한다";
-        else if (card && czmMid == 2)
-            why = "czm_mid " + std::to_string(op.czmMid) + " 은 이 모델(주 덱 · 인클루드 · 앞 처리)에 이미 있는 재질이다 — 그 재질을 쓰려면 czm_material_card 를 빼고, 새 재질이면 다른 번호를 주십시오";
+        else if (czmMid == 2 && card) {
+            // 앞 offset 이 이 번호로 이 카드를 이미 적었다 — 대상이 여럿이면 둘째 대상이 여기서 멈춘다. 카드를 빼라고 하면 이번엔 첫 대상이 「없다」 로 멈춘다
+            const bool mine = std::find(addedKeywordBlocks_.begin(), addedKeywordBlocks_.end(), matCardAssignMid(op.czmMaterialCard, op.czmMid)) != addedKeywordBlocks_.end();
+            why = "czm_mid " + std::to_string(op.czmMid) +
+                  (mine ? " 의 재질은 앞 offset(대상이 여럿이면 앞 대상)이 이 카드로 이미 적었다 — czm_mid 를 빼면 대상마다 새 번호를 받는다. 재질 하나를 같이 쓰려면 offset 을 대상마다 나누고 "
+                          "둘째부터 czm_material_card 를 빼십시오"
+                        : " 은 이 모델(주 덱 · 인클루드 · 앞 처리)에 이미 있는 재질이다 — 그 재질을 쓰려면 czm_material_card 를 빼고, 새 재질이면 다른 번호를 주십시오");
+        }
         else if (!card && op.czmMid <= 0)
             why = "connection_mode: czm 에 응집 재질이 없다 — 응집 파트의 *PART 가 정의되지 않은 MID 를 가리키게 된다. 응집 재질의 *MAT 카드를 czm_material_card 로 주거나, "
                   "모델에 이미 있는 응집 재질이면 그 번호를 czm_mid 로 적으십시오";

@@ -15,6 +15,7 @@
   Z-5 ★dual_offset 도 czm_mid 를 쓴다
   Z-6 ★한 키워드 아래 쌓인 둘째 응집 재질(한 벌이 몇 줄인지 모르는 꼴)을 czm_mid 로 — rc 0 · 응집 파트가 그 번호 · [WARN] 이 번호를 말한다. 첫 재질은 말이 없다
   Z-7 ★그 둘째 번호를 new_mid 나 czm_mid + 카드로 — rc 0 · [WARN] 이 재질이 둘이 될 수 있음을 말한다(카드를 읽은 번호는 Z-4 대로 rc 1)
+  Z-8 ★대상 둘에 czm_mid + 카드 — rc 1 의 글이 말하는 두 길(czm_mid 를 뺀다 · offset 을 나누고 둘째부터 카드를 뺀다)이 둘 다 rc 0 이다
 
 usage: test_offset_czm_numbers.py <KooRemapper 바이너리>
 """
@@ -106,6 +107,16 @@ def main():
             rc, log, d = c.op("m.k", offset(extra), cmd=cmd)
             warn = [l for l in log.splitlines() if "[WARN]" in l and key + " 22" in l]
             c.check("Z-7 ★%s · 쌓인 둘째 재질과 같은 %s 22 — rc 0 · [WARN] 한 줄 「둘이 된다」" % (cmd, key), rc == 0 and len(warn) == 1 and "둘이 된다" in warn[0], (rc, warn, log[-300:]))
+    c.put("m.k", make().replace("*PART\n", "*PART\nb\n         2         1         1\n*PART\n", 1).replace("       3       1", "       3       2"))
+    pair = offset(CZM + "    czm_mid: 22\n").replace("source_pid: 1", "target_pids: [1, 2]")
+    for cmd in ("assemble", "offset"):
+        rc, log, d = c.op("m.k", pair, cmd=cmd)
+        c.check("Z-8 %s · 대상 둘 + czm_mid + 카드 — rc 1 · ★두 길을 말한다" % cmd, rc == 1 and d is None and "czm_mid 를 빼면" in log and "둘째부터 czm_material_card 를" in log, (rc, log[-400:]))
+        rc, log, d = c.op("m.k", pair.replace("    czm_mid: 22\n", ""), cmd=cmd)
+        c.check("Z-8 %s · 첫 길 — czm_mid 를 빼면 rc 0 · 대상마다 제 재질" % cmd, rc == 0 and sound(d, 5) == "", (rc, d and d.parts, log[-300:]))
+    one = offset(CZM + "    czm_mid: 22\n")
+    rc, log, d = c.op("m.k", one + one.replace("source_pid: 1", "source_pid: 2").replace(CZM, ""))
+    c.check("Z-8 둘째 길 — offset 을 나누고 둘째에서 카드를 빼면 rc 0 · 두 응집 파트가 재질 22", rc == 0 and sound(d, 5) == "" and sum(m == 22 for _, _, m in d.parts.values()) == 2, (rc, d and d.parts, log[-300:]))
     return c.done()
 
 
