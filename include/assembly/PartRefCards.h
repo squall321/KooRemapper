@@ -15,6 +15,10 @@ namespace partrefs {
 //   카드 칸은 Vol_I(R16) — 강체 묶기 · 강체 강제 운동 · 파트 이동 · 강체 전환(자동 포함) · 강체의 더한 절점 · 초기 속도 · 감쇠 · 중력 · 종료 조건 …
 bool lines(const std::vector<std::string>& deck, const cardcut::Block& b, int deckFw, const std::set<int>& pids, const std::function<void(size_t, int)>& fn);
 
+// 어느 칸도 파트 번호가 아닌 하중 · 경계 카드인가(Vol_I R16 5 장 · 33 장의 카드 표를 훑었다) — 곡선 · 세트 번호가 비운 파트와 같은 수여도 그 파트를 가리키는
+// 것이 아니다. 파트 **세트** 칸(PSID · PSEROD)만 있는 카드도 든다. 파트 칸이 있는 것(_BLAST_SEGMENT · _MASK · _PWP · _SPH_FLOW …)과 매뉴얼에 없는 이름은 아니다
+bool noPartCell(const std::string& kw);
+
 // `*SET_…_GENERAL` 의 한 줄이 파트를 담거나 빼는 줄인가 — 파트 번호가 드는 칸 수(없으면 0). 세그먼트의 담는 옵션은 앞 셋만 파트고 뒤 넷은 속성이다
 size_t generalPartCells(const std::string& setKeyword, const std::string& option);
 

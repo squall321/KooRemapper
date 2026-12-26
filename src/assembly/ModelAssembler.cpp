@@ -6188,7 +6188,9 @@ void ModelAssembler::scanDeadReferences(const std::string& opName,
         g_rsCw = b.w;
         bool skip = false;
         for (const char* p : kMaybeSkipKws) if (rsStarts(b.kw, p)) { skip = true; break; }
-        if (skip) continue;
+        if (skip || partrefs::noPartCell(b.kw)) continue;
+        // 칸을 아는 카드는 파트 칸만 본다 — 곡선 · 세트 번호가 같은 수라고 적지 않는다
+        if (partrefs::lines(rawLines_, cutBlocks[b.kwLine], scanFw, deadPids, [&](size_t li, int) { add("PID", b.kw, li, "maybe", kAdviceOutside); })) continue;
         for (size_t m = 0; m < b.data.size(); ++m) {
             auto f = rsCardFields(rawLines_[b.data[m]]);
             for (size_t q = 0; q < f.size(); ++q)
@@ -26024,7 +26026,7 @@ void ModelAssembler::filletPidRefs(const std::map<int, int>& origToNew) {
         cw = static_cast<int>(g_rsCw = b.w);
         bool skip = false;
         for (const char* p : kMaybeSkipKws) if (rsStarts(b.kw, p)) { skip = true; break; }
-        if (skip) continue;
+        if (skip || partrefs::noPartCell(b.kw)) continue;
         for (size_t m = 0; m < b.data.size(); ++m) {
             const auto f = rsCardFields(rawLines_[b.data[m]]);
             for (size_t q = 0; q < f.size(); ++q)

@@ -2163,6 +2163,7 @@ restack 은 대상 파트를 층으로 나누면서 **층마다 새 PID·SECID·
 | `NODE` 축 — 이름이 갈린 변종(`_ID` · `_BIRTH_DEATH` …) · 조인트 · 보 · 이산 · 안전띠 요소 · 세그먼트 하중 · 열 경계 · 리벳 · 일반 용접 · 센서 · 강체의 INERTIA NODEID …(2026-12-22) | 한 칸 카드의 변종과 보 · 이산 · 안전띠 요소는 `manual`, 나머지는 같은 자리의 새 층 노드가 있으면 번호만(`moved`) 없으면 `manual` | `manual`(이 전 판은 말이 없었다) |
 | `*CONSTRAINED_INTERPOLATION` 의 절점 칸(2026-12-23) · ITYP 1 의 독립 절점 세트(2026-12-22) | 옮길 수 없는 노드를 담으면 파일을 쓰지 않고 rc=1 | 위 줄과 같다(세트의 구성원은 `manual`) |
 | 칸 뜻이 카드마다 다른 키워드 — `*DEFINE_FRICTION`, `*ALE_*`, `*CONSTRAINED_LAGRANGE_IN_SOLID`, `*RIGIDWALL_*`, `*AIRBAG_*`, `*SET_PART_*_GENERATE` | `unknown` | `unknown` |
+| 파트 번호 칸이 없는 하중 · 경계 카드(2026-12-26) — `*LOAD_SEGMENT_SET`·`_NODE_…`·`_BODY_X`…·`_THERMAL_…`, `*BOUNDARY_SPC_NODE`·`_SPC_SET`·`_TEMPERATURE_…`·`_CONVECTION_…`·`_FLUX_…` 등 | 말하지 않습니다 — 곡선 · 세트 번호가 비운 PID 와 같은 수일 뿐입니다(Vol_I 5 장 · 33 장의 카드 표). 전 판은 `maybe` 로 의심했습니다 | 같습니다 |
 | 화이트리스트 밖의 그 밖 키워드 | `maybe` — **rc 에는 넣지 않습니다** | `maybe` |
 | 덱에 `*INCLUDE` 가 있는 경우 | 소비자를 다 볼 수 없어 세트를 펴지 않고 **보고만** 합니다(`left`) | 같습니다 |
 
@@ -2215,7 +2216,7 @@ $ KOOREMAPPER-PIDREF-END
 > 위 예의 `line 70` 은 **입력** `model.k` 의 70 행(`*SET_PART_LIST` 의 구성원 줄)입니다.
 
 > `maybe` 를 rc 에서 뺀 이유는 오탐입니다 — 화이트리스트 밖 줄의 아무 정수 칸이나 죽은 PID 와 견주므로,
-> 흔한 `target_pid: 1` 이면 `*BOUNDARY_SPC_SET` 의 DOF 플래그 같은 값이 그대로 걸립니다.
+> 흔한 `target_pid: 1` 이면 `*DEFINE_BOX` 의 상자 번호 같은 값이 그대로 걸립니다.
 > 보고는 남기되 rc 는 올리지 않습니다.
 
 ### `pid_refs` — 못 옮긴 자리가 남았을 때의 종료 코드
@@ -10356,7 +10357,7 @@ LONG=Y · I10=Y 덱에는 그 폭으로 적는다. 민 구간은 보고서의 `i
 | `*MAT_ADD_THERMAL_EXPANSION` | 지운다 — 새 파트의 열팽창은 조각이 정한다 |
 | 조각 밖에 적은 `*MAT_ADD_EROSION` | 새 판(`target_fragment`)이 그 재질의 파손 기준을 가져오면 지운다 — 한 재질에 두 장이 된다. 가져오지 않으면 그대로 이어진다 |
 | 세그먼트 · 절점 · 요소 세트, 절점 하중 · 구속, 초기 응력, 요소 센서 | **못 옮긴다** — 새 메시는 옛 메시와 짝이 없다 |
-| 강체 강제 운동 · 강체 묶기 · 변형체 ↔ 강체 전환 · `*PART_MOVE` · `*CONTACT_ENTITY` | **사람이 정한다** — 새 조각에 옮길지 지울지. 한 키워드 아래 쌓인 줄을 모두 본다 |
+| 강체 강제 운동(상대 변위의 기준 강체 LRB 까지) · 강체 묶기 · 변형체 ↔ 강체 전환 · `*PART_MOVE` · `*CONTACT_ENTITY` | **사람이 정한다** — 새 조각에 옮길지 지울지. 한 키워드 아래 쌓인 줄을 모두 본다 |
 | 번호를 매개변수로 적은 줄(`&pid40` 의 값이 40) | **못 옮긴다** — 값으로 적어 다시 돌린다 |
 | 새 번호의 일부만 들어가는 번호 범위 | **못 옮긴다** — 범위를 고칠지 정한다 |
 | 인클루드 안의 줄 | **못 옮긴다** — 이 op 은 주 덱만 고친다. `flatten_includes: true` |

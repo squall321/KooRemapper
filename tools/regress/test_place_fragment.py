@@ -26,6 +26,7 @@
   O. 정의 없이 적힌 번호 · 매개변수 · 인클루드의 폭
   P. 재질의 파손 기준(*MAT_ADD_EROSION) — 번호 · 단위 · 곡선 · 쓰지 않는 기준 · 새 판에서 한 재질에 두 장이 되지 않게
   Q. 한 줄에 한 층인 두께 셸(*PART_COMPOSITE_TSHELL_LONG)과 요소마다의 각도(*ELEMENT_TSHELL_BETA)
+  R. 파트 번호 칸이 없는 하중 · 경계 카드 — 곡선 · 세트 번호가 비운 파트와 같은 수여도 그 파트를 가리킨다고 하지 않는다. 강제 운동의 기준 강체(LRB)는 말한다
 
 usage: test_place_fragment.py <KooRemapper 바이너리>
 """
@@ -1292,13 +1293,58 @@ def part_q():
           and len(o.of("*ELEMENT_TSHELL_BETA")) == 1 and o.of("*ELEMENT_TSHELL_BETA")[0][1].split() == ["40.0000"], (lay, log))
 
 
+# 어느 칸도 파트 번호가 아닌 하중 · 경계 카드(Vol_I R16 5 장 · 33 장) — 곡선 · 세트 · 절점 · 요소 번호, 또는 파트 세트만 적는다
+NO_PART_CELL = """LOAD_ACOUSTIC_SOURCE LOAD_BEAM_ELEMENT LOAD_BEAM_SET LOAD_BLAST LOAD_BLAST_CLEARING LOAD_BLAST_ENHANCED LOAD_BODY_X LOAD_BODY_Y LOAD_BODY_Z LOAD_BODY_RX LOAD_BODY_RY LOAD_BODY_RZ
+LOAD_BODY_VECTOR LOAD_BRODE LOAD_DENSITY_DEPTH LOAD_ERODING_PART_SET LOAD_EXPANSION_PRESSURE LOAD_HEAT_EXOTHERMIC_REACTION LOAD_HEAT_GENERATION_SET LOAD_HEAT_GENERATION_SOLID LOAD_MOTION_NODE
+LOAD_NODE_POINT LOAD_NODE_SET LOAD_NODE_SET_ONCE LOAD_PYRO_ACTUATOR LOAD_PZE LOAD_SEGMENT LOAD_SEGMENT_SET LOAD_SEGMENT_SET_ID LOAD_SEGMENT_CONTACT_MASK LOAD_SEGMENT_FILE LOAD_SEGMENT_FSILNK
+LOAD_SEGMENT_NONUNIFORM LOAD_SEGMENT_SET_NONUNIFORM LOAD_SEGMENT_SET_ANGLE LOAD_SEISMIC_SSI_NODE LOAD_SHELL_ELEMENT LOAD_SHELL_SET LOAD_SPCFORC LOAD_SSA LOAD_STEADY_STATE_ROLLING
+LOAD_THERMAL_CONSTANT LOAD_THERMAL_CONSTANT_NODE LOAD_THERMAL_LOAD_CURVE LOAD_THERMAL_VARIABLE LOAD_THERMAL_VARIABLE_NODE LOAD_THERMAL_D3PLOT LOAD_VOLUME_LOSS
+BOUNDARY_ACOUSTIC_COUPLING BOUNDARY_ACOUSTIC_FREE_SURFACE BOUNDARY_ACOUSTIC_IMPEDANCE BOUNDARY_CONVECTION_SET BOUNDARY_CONVECTION_SEGMENT BOUNDARY_COUPLED BOUNDARY_CYCLIC BOUNDARY_FLUX_SET
+BOUNDARY_FLUX_SEGMENT BOUNDARY_NON_REFLECTING BOUNDARY_PAP BOUNDARY_PRESCRIBED_FINAL_GEOMETRY BOUNDARY_PRESCRIBED_MOTION_NODE BOUNDARY_PRESCRIBED_MOTION_SET BOUNDARY_PRESCRIBED_MOTION_SET_BOX
+BOUNDARY_PRESCRIBED_MOTION_SET_SEGMENT BOUNDARY_PRESSURE_OUTFLOW_SET BOUNDARY_PZEPOT BOUNDARY_RADIATION_SET BOUNDARY_RADIATION_SEGMENT BOUNDARY_SLIDING_PLANE BOUNDARY_SPC_NODE BOUNDARY_SPC_SET
+BOUNDARY_SPC_NODE_ID BOUNDARY_SPC_SET_BIRTH_DEATH BOUNDARY_SYMMETRY_FAILURE BOUNDARY_TEMPERATURE_NODE BOUNDARY_TEMPERATURE_SET BOUNDARY_TEMPERATURE_RSW BOUNDARY_THERMAL_BULKFLOW_SET BOUNDARY_USA_SURFACE""".split()
+# 파트 번호를 적는 칸이 있는 카드 — 앞의 것과 이름의 앞머리가 같은 것도 있다(*LOAD_BLAST 와 _SEGMENT, *BOUNDARY_SPC_… 와 _SYMMETRY_PLANE)
+WITH_PART_CELL = """LOAD_ALE_CONVECTION LOAD_BLAST_SEGMENT LOAD_BLAST_SEGMENT_SET LOAD_BODY_POROUS LOAD_EXTERNAL_VARIABLE LOAD_GRAVITY_PART LOAD_HEAT_CONTROLLER LOAD_MASK LOAD_MOVING_PRESSURE LOAD_REMOVE_PART
+LOAD_RIGID_BODY LOAD_STIFFEN_PART LOAD_SURFACE_STRESS BOUNDARY_ACOUSTIC_MAPPING BOUNDARY_ALE_MAPPING BOUNDARY_AMBIENT_EOS BOUNDARY_MCOL BOUNDARY_PORE_FLUID_PART BOUNDARY_PRECRACK
+BOUNDARY_PRESCRIBED_ACCELEROMETER_RIGID BOUNDARY_PRESCRIBED_MOTION_RIGID BOUNDARY_PRESCRIBED_MOTION_RIGID_LOCAL BOUNDARY_PRESCRIBED_ORIENTATION_RIGID_DIRCOS BOUNDARY_PWP_TABLE BOUNDARY_SPC_SYMMETRY_PLANE
+BOUNDARY_SPH_FLOW BOUNDARY_SPH_NOSLIP BOUNDARY_TEMPERATURE_TRAJECTORY BOUNDARY_THERMAL_BULKNODE BOUNDARY_THERMAL_WELD BOUNDARY_THERMAL_WELD_TRAJECTORY""".split()
+
+
+def part_r():
+    print("── R. 파트 번호 칸이 없는 카드")
+    amp = ["*DEFINE_CURVE", c10(40), "%20s%20s" % (0, 0), "%20s%20s" % (1, 1)]
+    load = ["*LOAD_SEGMENT_SET", c10(77, 40, 1.0, 0.0), "*SET_SEGMENT", c10(77), c10(1, 2, 3, 4)] + amp   # 곡선 번호가 비운 파트와 같은 40
+    rc, log, o, rep, d = run({"phone.k": deck(load), "part.k": solid_frag()})
+    check("곡선 40 을 쓰는 압력 하중 — 비운 파트 40 을 가리킨다고 하지 않는다", rc == 0 and "*LOAD_SEGMENT_SET" not in log and not [r for r in rep["references"] if "LOAD" in r["keyword"]] and load[1] in o.raw, log)
+    first = run({"phone.k": deck(contact=False), "part.k": titled(["die"], pid0=41)})[2]
+    rc, log, o, rep, d = run({"phone.k": first.raw.splitlines()[:-1] + [load[0], c10(77, 41, 1.0, 0.0)] + load[2:5] + ["*DEFINE_CURVE", c10(41)] + amp[2:] + ["*END"], "part_r2.k": titled(["lid", "die 2"], pid0=1)}, drop=("target_pid", "at"), target_fragment="part.k", fragment="part_r2.k")
+    check("새 판으로 갈 때도 같다", rc == 0 and "*LOAD_SEGMENT_SET" not in log, log)
+
+    def told(name):
+        rc, log, o, rep, d = run({"phone.k": deck(["*" + name, c10(*[40] * 8), c10(*[40] * 8)]), "part.k": solid_frag()}, pid_refs="warn")
+        return rc, [r["grade"] for r in rep["references"] if r["keyword"].startswith("*" + name)] if rep else [], log
+    loud = [k for k in NO_PART_CELL if told(k)[:2] != (0, [])]
+    check("파트 칸이 없는 하중 · 경계 카드 %d 가지 — 모든 칸이 비운 파트와 같은 수여도 조용하다" % len(NO_PART_CELL), not loud, loud)
+    mute = [k for k in WITH_PART_CELL if not told(k)[1]]
+    check("파트 칸이 있는 카드 %d 가지는 그대로 말한다" % len(WITH_PART_CELL), not mute, mute)
+
+    # 강체 강제 운동 — VAD 4(상대 변위)면 다음 카드의 셋째 칸 LRB 도 파트다
+    lc = ["*DEFINE_CURVE", c10(5), "%20s%20s" % (0, 0), "%20s%20s" % (1, 1)]
+    for name, rows in (("한 묶음", [c10(1, 1, 4, 5, 1.0), c10(0, 0, 40)]), ("둘째 묶음", [c10(1, 1, 2, 5, 1.0), c10(7, 1, 4, 5, 1.0), c10(0, 0, 40)]), ("_ID 의 제목 줄", None)):
+        kw = "*BOUNDARY_PRESCRIBED_MOTION_RIGID" + ("_ID" if rows is None else "")
+        refused("상대 운동의 기준 강체(LRB)가 비운 파트 — " + name, {"phone.k": deck([kw] + (rows or [c10(3) + "push", c10(1, 1, 4, 5, 1.0), c10(0, 0, 40)]) + lc), "part.k": solid_frag()}, kw + " (manual)")
+    for name, rows in (("VAD 2 뒤의 둘째 묶음", [c10(1, 1, 2, 5, 1.0), c10(1, 2, 2, 40, 1.0)]), ("회전(DOF 9)의 다음 카드", [c10(1, 9, 2, 5, 1.0), c10(0.5, 0.5, 40, 0, 0)])):
+        rc, log, o, rep, d = run({"phone.k": deck(["*BOUNDARY_PRESCRIBED_MOTION_RIGID"] + rows + lc + amp), "part.k": solid_frag()})
+        check("기준 강체가 아닌 칸의 40 은 말하지 않는다 — " + name, rc == 0 and "PRESCRIBED_MOTION" not in log, log)
+
+
 if __name__ == "__main__":
     if len(sys.argv) < 2:
         sys.exit(__doc__)
     BIN = os.path.abspath(sys.argv[1])
     ROOT = tempfile.mkdtemp(prefix="place_fragment_")
     try:
-        for part in (part_a, part_b, part_c, part_d, part_e, part_f, part_g, part_h, part_i, part_j, part_k, part_l, part_m, part_n, part_o, part_p, part_q):
+        for part in (part_a, part_b, part_c, part_d, part_e, part_f, part_g, part_h, part_i, part_j, part_k, part_l, part_m, part_n, part_o, part_p, part_q, part_r):
             part()
     finally:
         shutil.rmtree(ROOT, ignore_errors=True)
