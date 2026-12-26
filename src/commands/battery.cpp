@@ -533,22 +533,30 @@ static bool buildBatteryDeck(const BatteryConfig& cfg, ConsoleOutput& console, c
                       "indenter: type: nail 이다");
         return false;
     }
-    // 온도를 해석 시간의 앞 절반에 올린다(2026-12-24) — 0 이하면 곡선의 시간이 늘지 않는다. ENDTIM 0 인 덱이라 풀 수도 없다
-    if (batterySwellsByTemperature(cfg) && !cfg.swellHeld) {
+    // ★시간이 늘지 않는 하중 곡선은 쓰지 않는다 — 온도(2026-12-24)와 bare 의 외압은 해석 시간의 앞 절반에, 압입은 ramp_time 동안 오른다. 0 이하면 같은 시각이 두 번이거나
+    //   시간이 거꾸로 간다(전엔 bare 의 외압과 온도로 부풀리지 않는 압입을 재지 않아 그 곡선을 rc 0 으로 냈다)
+    {
+        const bool heats = batterySwellsByTemperature(cfg) && !cfg.swellHeld;
         char buf[400];
-        if (!(batteryEndTime(cfg) > 0.0)) {
-            snprintf(buf, sizeof(buf), "[battery] 온도로 부풀리는 덱(mode: swell · use_dynain 이 아닌 phase: 2)은 %s 이 0 보다 커야 한다(적은 값 %g) — 온도를 그 앞 절반에 0 에서 1 로 올린다",
-                     batteryEndTimeKey(cfg), batteryEndTime(cfg));
+        if ((heats || cfg.mode == "bare") && !(batteryEndTime(cfg) > 0.0)) {
+            if (heats)
+                snprintf(buf, sizeof(buf), "[battery] 온도로 부풀리는 덱(mode: swell · use_dynain 이 아닌 phase: 2)은 %s 이 0 보다 커야 한다(적은 값 %g) — 온도를 그 앞 절반에 0 에서 1 로 올린다",
+                         batteryEndTimeKey(cfg), batteryEndTime(cfg));
+            else
+                snprintf(buf, sizeof(buf), "[battery] mode: bare 는 dr_endtim 이 0 보다 커야 한다(적은 값 %g) — 외압을 그 앞 절반에 0 에서 external_pressure 로 올린다", cfg.drEndtim);
             console.error(buf);
             return false;
         }
-        if (batteryBuildsImpactor(cfg) && !(cfg.rampTime > 1e-6 * cfg.terminationTime)) {   // 곡선의 시간은 일곱 자리로 적는다 — 그보다 짧으면 같은 시각이 두 번이다
-            snprintf(buf, sizeof(buf), "[battery] use_dynain 이 아닌 phase: 2 는 ramp_time 이 0 보다 커야 한다(적은 값 %g · termination_time 의 백만 분의 일보다 길게) — 압입 곡선의 시간이 늘지 않는다",
-                     cfg.rampTime);
+        if (batteryBuildsImpactor(cfg) && !(cfg.rampTime > (heats ? 1e-6 * cfg.terminationTime : 0.0))) {   // 곡선의 시간은 일곱 자리로 적는다 — 뒤 절반에 누르는 덱은 그보다 짧으면 같은 시각이 두 번이다
+            if (heats)
+                snprintf(buf, sizeof(buf), "[battery] use_dynain 이 아닌 phase: 2 는 ramp_time 이 0 보다 커야 한다(적은 값 %g · termination_time 의 백만 분의 일보다 길게) — 압입 곡선의 시간이 늘지 않는다",
+                         cfg.rampTime);
+            else
+                snprintf(buf, sizeof(buf), "[battery] mode: %s 는 ramp_time 이 0 보다 커야 한다(적은 값 %g) — 압입 곡선의 시간이 늘지 않는다", cfg.mode.c_str(), cfg.rampTime);
             console.error(buf);
             return false;
         }
-        if (batteryBuildsImpactor(cfg) && batteryPressTime(cfg) < cfg.rampTime) {
+        if (heats && batteryBuildsImpactor(cfg) && batteryPressTime(cfg) < cfg.rampTime) {
             snprintf(buf, sizeof(buf), "[battery] ramp_time %g 이 압입에 쓰는 뒤 절반 %g(termination_time %g)보다 길어 %g 로 줄였다 — 압입이 %.3g 배 빨라진다. 적은 속도로 누르려면 termination_time 을 %g 로 적는다",
                      cfg.rampTime, batteryPressTime(cfg), cfg.terminationTime, batteryPressTime(cfg), cfg.rampTime / batteryPressTime(cfg), 2.0 * cfg.rampTime);
             console.warning(buf);

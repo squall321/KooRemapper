@@ -9,6 +9,7 @@
 
 #include "parser/ElementCardLayout.h"   // realFieldWidth — 칸 폭 정본
 #include "commands/kw_util.h"   // kw_realKeep · kw_realNear — 실수 칸의 값을 지킨다
+#include <algorithm>
 #include <array>
 #include <limits>
 #include <ostream>
@@ -211,6 +212,10 @@ void writeSetNodeList(std::ostream& out, int sid,
 void writeSetPartList(std::ostream& out, int sid,
                       const std::string& title,
                       const std::vector<int>& pids);
+
+// 하중 곡선이 끝까지 붙드는 값의 마지막 시간 — 하중 · 운동 곡선은 끝점 뒤에서 0 이다(Vol_I 17-100 비고 5). 끝점을 해석 끝에 두면 해석을 늘리거나 더 긴
+//   덱에 얹었을 때 하중이 사라진다. 이 곡선들은 다시 나누지 않아(LCINT 는 재질의 곡선에만 — Vol_I 12-527) 끝점이 멀어도 앞의 점이 뭉개지지 않는다
+inline double farEnd(double tEnd) { return std::max(1.0e20, 10.0 * tEnd); }
 
 // *DEFINE_CURVE_TITLE  LCID, then (time, value) pairs
 void writeDefineCurve(std::ostream& out, int lcid,

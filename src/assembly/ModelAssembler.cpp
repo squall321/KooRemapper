@@ -26411,17 +26411,11 @@ bool ModelAssembler::applyBattery(const BatteryOperation& op, const std::string&
         return false;
     }
     for (const auto& w : cfg.warnings) infoMessages.push_back("[WARN] " + w);   // D12 — 모르는 키(rc 그대로)
-    // ★온도로 부풀리는 battery(2026-12-24) — 온도와 그 뒤의 압입은 battery 의 해석 시간으로 걸리는데 기존 덱의 해석 끝 시간은 따로다 · 온도 하중이 덱에
-    //   둘이면 겹친다
+    // ★온도로 부풀리는 battery(2026-12-24) — 온도와 그 뒤의 압입은 battery 의 해석 시간으로 걸리는데 기존 덱의 해석 끝 시간은 따로다(짧으면 말한다 — 길면 곡선이 끝
+    //   값을 붙든다) · 온도 하중이 덱에 둘이면 겹친다
     const bool swells = batterySwellsByTemperature(cfg);
     double hostEnd = kw_readEndtime(rawLines_);   // 카드가 없으면 -1 — 인클루드에서 찾는다
     for (const auto& f : incl_.files) if (hostEnd < 0.0) hostEnd = kw_readEndtime(f.lines);
-    if (batteryBuildsImpactor(cfg) && cfg.hold && hostEnd > cfg.terminationTime * 1.0001) {   // ENDTIM 칸은 다섯 자리다
-        char w[400];
-        snprintf(w, sizeof(w), "[battery] 기존 덱의 해석 끝 시간(ENDTIM) %g 이 압입 곡선의 끝 %g(termination_time)보다 길다 — 하중 곡선은 끝점 뒤에서 0 이라(Vol_I 17-100) 그 뒤로 압입자가 처음 자리로 돌아간다. termination_time 을 기존 덱의 ENDTIM 과 같게 적는다",
-                 hostEnd, cfg.terminationTime);
-        infoMessages.push_back(std::string("[WARN] ") + w);
-    }
     if (swells) {
         const double ramp = batteryEndTime(cfg) * 0.5, press = batteryPressTime(cfg);
         const char* key = batteryEndTimeKey(cfg);

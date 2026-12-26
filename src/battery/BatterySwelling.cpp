@@ -77,12 +77,12 @@ void writeSwellingThermal(std::ostream& out,
 
     // ★온도는 해석 시간의 앞 절반에 0 → 1 로 오르고 그 뒤로 1 이다(2026-12-24 · 사용자 결정 — mode: bare 의 외압과 같은 시간). 기준 온도는
     //   TB + TS · f(0) 이고 열 변형률은 온도가 바뀐 만큼만 생긴다(Vol_I 33-169 · Vol_II 2-140) — 예전엔 처음부터 1 인 곡선이라 바뀌는 온도가
-    //   없었다. 하중 곡선은 범위 밖에서 0 이고(Vol_I 17-100) 다시 나누지 않아(*CONTROL_SOLUTION 의 LCINT) 끝점을 멀리 둔다.
+    //   없었다. 끝점은 멀리 둔다(farEnd).
     //   앞 판이 이미 부풀린 사슬(swellHeld)은 1 로 붙든다 — 다시 올리면 두 번 부푼다
     std::vector<std::pair<double,double>> pts;
     if (!cfg.swellHeld) pts = {{0.0, 0.0}, {tEnd * 0.5, 1.0}};
     else                pts = {{0.0, 1.0}};
-    pts.push_back({std::max(1.0e20, 10.0 * tEnd), 1.0});
+    pts.push_back({farEnd(tEnd), 1.0});
     writeDefineCurve(out, LCID_SWELL_RAMP, cfg.swellHeld ? "Swell_Temp_Const" : "Swell_Temp_Ramp", pts);
 
     // *LOAD_THERMAL_VARIABLE: T = TB + TS × f(t) = f(t)

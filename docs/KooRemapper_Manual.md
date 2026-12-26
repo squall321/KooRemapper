@@ -6563,7 +6563,7 @@ TET4 는 `*ELEMENT_SOLID` 8절점 칸에 LS-DYNA 규정대로 **N1, N2, N3, N4, 
 - `assemble` 의 `battery` 는 온도를 battery 설정의 해석 끝 시간으로 올리고, 그 하중은 기존 데크의 절점까지 모두에 건다(팽창 계수는 전극 파트에만 있다). 기존 데크의
   `ENDTIM` 이 부풂이나 압입이 끝나는 시간보다 짧으면 `[WARN]` 으로 몇 배에서 멈추는지 말한다. 데크에 온도 하중(`*LOAD_THERMAL_*` — 앞에서 얹은 battery 의 것도)이
   이미 있으면 겹친다고(종류가 다르면 함께 쓸 수 없다고 — Vol_I 33-151) `[WARN]` 으로 말한다. 덱이 열 해석을 켜면(`*CONTROL_SOLUTION` 1 · 2) 온도 하중이
-  무시된다고, `ENDTIM` 이 압입 곡선보다 길면 그 뒤로 압입자가 처음 자리로 돌아간다고 `[WARN]` 으로 말한다. 회귀 `test_battery_swell_ramp.py` · `test_battery_phase2_swell.py`.
+  무시된다고 `[WARN]` 으로 말한다. 회귀 `test_battery_swell_ramp.py` · `test_battery_phase2_swell.py`.
 
 **`phase: 2` 는 부풀린 다음 누른다(2026-12-24 · 사용자 결정).** `use_dynain` 이 아닌 `phase: 2` 데크는 `mode` 와 상관없이 위와 같은 온도 하중으로 부풀린다. `dent` · `side` 는
 `termination_time` 의 앞 절반에 부풀고, 압입자는 그동안 제자리에 붙들려 있다가 뒤 절반에 누른다. 전엔 0 초부터 눌렀고 부풂은 `*INITIAL_STRAIN_*` 카드뿐이었다. LS-DYNA 는 이 카드를
@@ -6579,6 +6579,16 @@ TET4 는 `*ELEMENT_SOLID` 8절점 칸에 LS-DYNA 규정대로 **N1, N2, N3, N4, 
   해석을 켜지 않는다.
 - `assemble` 에 얹은 기본 전극(두께 셸)의 `phase: 2` 는 전엔 종료 코드 1 이었다(번호를 옮기는 규칙이 `*INITIAL_STRAIN_TSHELL` 을 몰랐다). 이제 얹힌다.
   회귀 `test_battery_phase2_swell.py`.
+
+**하중 곡선은 끝값을 붙든다(2026-12-26).** LS-DYNA 의 하중 · 운동 곡선은 마지막 점 뒤에서 0 이다(Vol_I 17-100 비고 5). 그래서 붙드는 값의 마지막 점을 해석 끝보다 훨씬 멀리(1.0E+20)
+둔다. 이 곡선들은 LS-DYNA 가 다시 나누지 않으므로(`*CONTROL_SOLUTION` 의 `LCINT` 는 재질의 곡선에만 쓰인다 — Vol_I 12-527) 앞의 점은 그대로다.
+
+- `hold: true`(기본)의 압입 곡선 — 다 누른 자리를 해석이 끝날 때까지, 해석을 늘려도 붙든다. 전엔 누른 뒤 남는 시간이 `ramp_time` 의 10 % 이하면(기본값의 `phase: 1` 도) 붙드는 점이 없었다.
+  **`termination_time` 이 `ramp_time` 보다 길되 1.1 배 이하인 데크는 그 사이 압입자가 처음 자리로 돌아갔다 — 다시 지어 다시 푼다.** `hold: false` 는 전처럼 다 누른 때에 곡선이 끝나 압입자가 돌아간다.
+- `mode: bare` 의 외압 곡선 — 전엔 `dr_endtim` 에서 끝나, 해석 시간을 늘리거나 더 긴 덱에 얹으면 외압이 사라졌다.
+- `assemble` 에 얹은 battery 의 압입자는 기존 덱의 `ENDTIM` 이 `termination_time` 보다 길어도 누른 자리에 남는다. 그때 내던 `[WARN]` 은 없앴다.
+- 압입자를 짓는 데크의 `ramp_time` 과 `bare` 의 `dr_endtim` 이 0 이하면 데크를 쓰지 않고 종료 코드 1 이다. 전엔 시간이 늘지 않는 곡선을 종료 코드 0 으로 냈다(온도로 부풀리는 데크만 거절했다).
+- 회귀 `test_battery_load_curves.py`.
 
 **압입자의 자리와 처음 틈(2026-12-24 · 사용자 결정).** 처음 틈은 셀의 바깥 면(파우치 두께까지)에서 압입자까지의 거리다. `plate_gap`(기본 0.1 mm)이 정하고,
 `indenter.offset` 을 적으면 그 값이 이긴다. 둘을 다른 값으로 적으면 `[WARN]` 이 어느 쪽을 썼는지 말한다. 전엔 `plate_gap` 을 읽기만 하고 늘 `offset`(기본 1.0)을 썼다.
@@ -6633,8 +6643,8 @@ KooRemapper battery <config.yaml>
 | `pouch_expand_ratio` | (stacked) 파우치의 처음 두 축 인장 변형률. `*INITIAL_STRESS_SHELL` 을 두께 점 다섯마다 T(-1 ~ 1) · SIGXX · SIGYY … 차례로 쓴다(Vol_I 28-95 · 2026-12-23 고침 — 전엔 T 칸을 빼고 적어 한 칸씩 밀린 한 방향 응력으로 읽혔다). 회귀 `test_added_card_fields.py` |
 | `swelling.enabled` | 스웰링 카드를 쓸지 — 생략하면 `phase: 2` · `mode: swell` 덱에서 켠다(예전과 같다). **적으면 그 값이 이긴다**(2026-12-03 · 사용자 결정 「모두 읽게 고친다」): `false` 면 `mode: swell` · `phase: 2` 덱에 열팽창 카드(`*MAT_ADD_THERMAL_EXPANSION` · `*LOAD_THERMAL_*`)를 쓰지 않고, `phase: 2` 의 압입은 0 초부터 건다. `true` 는 스웰링 덱(`phase: 2` · `mode: swell` — batch 면 그 조합)에서만 쓰이고, 그런 덱이 하나도 없는 설정이면 경고 한 줄. 전엔 이 키를 읽지 않아(D12 경고 「모르는 키 enabled」 만) `false` 를 적어도 늘 켰다 |
 | `swelling.soc` / `.nmc_cte` / `.graphite_cte` | SOC · 양극 / 음극 팽창률. 온도로 부풀리는 덱(`mode: swell` · `use_dynain` 이 아닌 `phase: 2`)의 양극 · 음극 파트마다 `*MAT_ADD_THERMAL_EXPANSION` 의 계수를 팽창률 × SOC 로 적는다(적층 · 권취가 같다). 2026-12-24 전의 `phase: 2` 는 요소마다 `*INITIAL_STRAIN_*` 을 썼다 |
-| `dr_endtim` | `swell` · `bare` 데크의 끝 시간(`*CONTROL_TERMINATION` 의 `ENDTIM` · 기본 100.0). `bare` 의 외압과 `swell` 의 온도는 이 시간의 절반까지 오르고 그 뒤로 그대로다. `swell` 과, `use_dynain` 이 아닌 `phase: 2` 의 `bare` 에서는 0 보다 커야 한다 |
-| `termination_time` / `ramp_time` / `displacement` / `hold` | `dent` · `side` 데크의 끝 시간(기본 0.005) · 압입에 걸리는 시간(기본 0.005) · 압입량(기본 −1.1 mm) · 다 누른 뒤 붙들지(기본 `true`). `use_dynain` 이 아닌 `phase: 2` 는 `termination_time` 의 뒤 절반에 누른다(위 글) |
+| `dr_endtim` | `swell` · `bare` 데크의 끝 시간(`*CONTROL_TERMINATION` 의 `ENDTIM` · 기본 100.0). `bare` 의 외압과 `swell` 의 온도는 이 시간의 절반까지 오르고 그 뒤로 그대로다. 온도를 올리는 `swell` 과 `bare` 에서는 0 보다 커야 한다(종료 코드 1 · `bare` 는 2026-12-26 부터) |
+| `termination_time` / `ramp_time` / `displacement` / `hold` | `dent` · `side` 데크의 끝 시간(기본 0.005) · 압입에 걸리는 시간(기본 0.005) · 압입량(기본 −1.1 mm) · 다 누른 뒤 붙들지(기본 `true` — 해석을 늘려도 붙든다 · `false` 면 압입자가 처음 자리로 돌아간다). 압입자를 짓는 데크의 `ramp_time` 은 0 보다 커야 한다(종료 코드 1). `use_dynain` 이 아닌 `phase: 2` 는 `termination_time` 의 뒤 절반에 누른다(위 글) |
 | `dr_tolerance` / `dr_factor` / `dr_nrcyck` | `*CONTROL_DYNAMIC_RELAXATION` 의 `DRTOL` · `DRFCTR` · `NRCYCK` 칸에 적는다. 카드의 `IDRFLG` 가 0 이라 해석에는 쓰이지 않는다 |
 | `tabs.width` / `.height` / `.pos_x_center` / `.neg_x_center` | 탭 폭 · 높이 · X 중심 [mm] — 기본 중심 17.5 · 52.5 는 폭 70 셀 기준. (stacked) 탭이 셀(0~`cell_width`)과 겹치지 않으면 종료 코드 1(`no_pcm` 이면 탭을 짓지 않는다 · 2026-11-08 전엔 덱에 없는 절점을 가리키고 종료 코드 0). 셀 끝을 넘으면 셀 안 격자 열로 좁혀 짓고 `[WARN]` 이 지은 범위를 댄다(2026-11-22 — 전엔 말없이 좁혔다) |
 
