@@ -1149,14 +1149,18 @@ static std::array<int,4> ct_segKey(std::array<int,4> f) {
     return topo::faceKey(f);
 }
 
-ct_Existing ct_existingContacts(const std::vector<std::string>& lines, const std::vector<std::string>& made, const std::vector<int>& gone,
-        const Mesh& mesh, bool tiedOnly) {
+ct_Existing ct_existingContacts(const std::vector<std::string>& lines, const include_closure::Closure& incl, const std::vector<std::string>& made,
+        const std::vector<int>& gone, const Mesh& mesh, bool tiedOnly) {
     std::vector<std::string> joined;
-    if (!made.empty()) {
+    const bool more = !made.empty() || !incl.files.empty();
+    if (more) {
         joined = lines;
-        deckscan::insertBeforeFirstEnd(joined, made);
+        if (!made.empty()) deckscan::insertBeforeFirstEnd(joined, made);
+        std::vector<std::string> in;   // 인클루드 안의 접촉 · 세트 — 주 덱 접촉 뒤에 이어 주 덱의 번호(gone)를 밀지 않는다
+        for (const auto& f : incl.files) in.insert(in.end(), f.lines.begin(), f.lines.end());
+        joined.insert(joined.begin() + static_cast<std::ptrdiff_t>(deckscan::firstEndLine(joined)), in.begin(), in.end());
     }
-    const std::vector<std::string>& L = made.empty() ? lines : joined;
+    const std::vector<std::string>& L = more ? joined : lines;
     const size_t end = deckscan::firstEndLine(L);
 
     ct_Existing ex;
@@ -1171,6 +1175,8 @@ ct_Existing ct_existingContacts(const std::vector<std::string>& lines, const std
         at[c.index] = ex.contacts.size();
         ex.contacts.push_back({c, tied, {}});
     }
+    const std::string blind = incl.complete() ? "" : "[contact] detect: 읽지 못한 *INCLUDE 가 있어 그 안의 접촉은 견주지 않았다 — 그 접촉이 덮은 쌍에 접촉을 하나 더 만들 수 있다";
+    ex.unread = blind;
     if (ex.contacts.empty()) return ex;
     ex.sets = ct_parseSets(L);
     ct_resolveSetRanges(ex.sets, mesh);
@@ -1184,16 +1190,17 @@ ct_Existing ct_existingContacts(const std::vector<std::string>& lines, const std
         if (ct_isSingle(e.def.type)) e.pids[1] = e.pids[0];
 
     size_t lost = 0;
+    std::string why;
     for (const auto& u : half.unresolved) {
         const auto it = u.what == "contact" ? at.find(u.index) : at.end();
         if (it == at.end()) continue;
         const ContactDef& c = ex.contacts[it->second].def;
         if (!u.side.empty() && (u.side == "slave" ? c.sstyp : c.mstyp) == 3) continue;   // 이 덱에 없는 파트 번호 — 견줄 쌍에 들지 않는다
-        if (lost++ == 0) ex.unread = " — [" + std::to_string(u.index) + "] " + c.fullKeyword + (u.side.empty() ? "" : " 의 " + u.side) + ": " + u.why;
+        if (lost++ == 0) why = " — [" + std::to_string(u.index) + "] " + c.fullKeyword + (u.side.empty() ? "" : " 의 " + u.side) + ": " + u.why;
     }
     if (lost > 0)
-        ex.unread = "[contact] detect: 이미 있는 접촉의 면 " + std::to_string(lost) +
-                    " 개를 파트로 풀지 못했다 — 그 접촉이 덮은 쌍에 접촉을 하나 더 만들 수 있다" + ex.unread;
+        ex.unread = "[contact] detect: 이미 있는 접촉의 면 " + std::to_string(lost) + " 개를 파트로 풀지 못했다 — 그 접촉이 덮은 쌍에 접촉을 하나 더 만들 수 있다" + why +
+                    (blind.empty() ? "" : ". 읽지 못한 *INCLUDE 안의 접촉도 견주지 않았다");
     return ex;
 }
 

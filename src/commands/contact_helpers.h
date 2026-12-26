@@ -2,6 +2,7 @@
 #include "contact_defs.h"
 #include "set_members.h"
 #include "deck_recipe.h"
+#include "parser/IncludeClosure.h"   // 인클루드 닫힘 — 그 안의 접촉도 이미 있는 접촉이다
 #include <string>
 #include <vector>
 #include <map>
@@ -123,9 +124,10 @@ struct ct_Existing {
     std::vector<SetDef> sets;
     std::string unread;   // 파트로 풀지 못한 면이 있으면 한 줄(부르는 쪽이 [WARN] 으로 낸다) — 그 접촉은 견주지 못했다
 };
+// incl — 주 덱의 인클루드 닫힘(readScan). 그 안의 접촉 · 세트도 본다.
 // made — 같은 실행이 만들었지만 아직 덱에 넣지 않은 카드 블록(앞 동작의 접촉 · 세트), gone — 지우기로 한 접촉의 번호. tiedOnly — 묶는 접촉(TIED)만
-ct_Existing ct_existingContacts(const std::vector<std::string>& lines, const std::vector<std::string>& made, const std::vector<int>& gone,
-        const KooRemapper::Mesh& mesh, bool tiedOnly);
+ct_Existing ct_existingContacts(const std::vector<std::string>& lines, const KooRemapper::include_closure::Closure& incl, const std::vector<std::string>& made,
+        const std::vector<int>& gone, const KooRemapper::Mesh& mesh, bool tiedOnly);
 
 // 이 쌍을 묶은 TIED 접촉이 덮는 면(pidA 쪽 · pidB 쪽) — surfaces 는 파트의 겉면
 std::pair<std::vector<std::array<int,4>>, std::vector<std::array<int,4>>>
