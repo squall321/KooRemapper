@@ -144,6 +144,12 @@ def hidden(binary, base, k):
                 rc, new, warn, text = run("o.k", *a)
                 check("★%s — %s: 새 번호는 %d 위로%s" % (name, how, floor, " · 모르는 이름을 말한다" if doubt else ""),
                       rc == 0 and new and min(new) == floor + 1 and (len(warn) == 1 and doubt in warn[0] and str(floor + 1) in warn[0] if doubt else not warn), (rc, new, warn, text[-300:]))
+        # 둘 다 있는 덱 — 표 묶음 하나가 값을 모르는 이름의 경고를 가렸다(2026-12-26)
+        for name, extra in (("곡선이 앞", amp("&none") + ["*DEFINE_TABLE_COMPACT", "%10d%10d" % (1000, 2)] + pack), ("표 묶음이 앞", ["*DEFINE_TABLE_COMPACT", "%10d%10d" % (1000, 2)] + pack + amp("&none"))):
+            put("deck.k", base[:k + 1] + extra + base[k + 1:])
+            for how, a in (("load", ("load", "l.yaml")), ("assemble 의 matswap", ("assemble", "ma.yaml"))):
+                rc, new, warn, text = run("o.k", *a)
+                check("★N 표 묶음과 값을 모르는 이름(%s) — %s: 둘 다 말한다" % (name, how), rc == 0 and len(warn) == 1 and "&none" in warn[0] and "*DEFINE_TABLE_COMPACT 1000" in warn[0], (rc, warn, text[-300:]))
         # squeeze · battery · cnrb2spring — 같은 셈을 쓴다
         put("deck.k", base[:k + 1] + par("lcA", 7) + amp("&lcA") + mat(1000, 4, 5) + base[k + 1:])
         known = set()

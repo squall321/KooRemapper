@@ -743,6 +743,7 @@ std::set<int> ModelAssembler::curveIds(const std::vector<const std::vector<std::
         for (long long v = std::max(id, 1LL); v <= std::min<long long>(id + more, std::numeric_limits<int>::max()); ++v) ids.insert(static_cast<int>(v));
     };
     std::vector<std::pair<std::string, long long>> named;   // 매개변수로 적은 번호 칸 · 그 뒤에 잇따르는 곡선 수
+    std::string packed;                                     // 먼저 만난 *DEFINE_TABLE_COMPACT — 값을 모르는 번호가 따로 있으면 둘 다 말한다
     for (const auto* L : files) {
         bool glued = false, matrix = false, compact = false, title = false;
         int card = 0;        // 다음에 읽을 카드 — 1 번호 · 2 행렬의 크기 · 0 없음
@@ -768,7 +769,7 @@ std::set<int> ModelAssembler::curveIds(const std::vector<const std::vector<std::
                 const size_t at = head.find_first_not_of(" \t");
                 cell = at == std::string::npos ? std::string() : head.substr(at, head.find_first_of(" ,\t", at) - at);
                 card = matrix ? 2 : 0;
-                if (compact && unknown.empty()) unknown = "*DEFINE_TABLE_COMPACT " + cell + " 이 스스로 짓는 곡선 번호(매뉴얼에 규칙이 없다)";
+                if (compact && packed.empty()) packed = "*DEFINE_TABLE_COMPACT " + cell + " 이 스스로 짓는 곡선 번호(매뉴얼에 규칙이 없다)";
             } else {                                        // NROW · NCOL — 곡선은 열마다 하나(NROW 가 음수면 행마다), 머리 하나는 뺀다
                 std::string t = line;
                 std::replace(t.begin(), t.end(), ',', ' ');
@@ -787,7 +788,8 @@ std::set<int> ModelAssembler::curveIds(const std::vector<const std::vector<std::
             else if (std::istringstream(cell) >> id) add(id, more);
         }
     }
-    if (named.empty()) return ids;
+    auto done = [&] { if (!packed.empty()) unknown = packed + (unknown.empty() ? "" : " · ") + unknown; return ids; };
+    if (named.empty()) return done();
     std::map<std::string, std::set<int>> values;
     std::set<std::string> formula;                          // 식으로 적은 이름 — 값을 셈하지 않는다
     for (const auto* L : files)
@@ -803,7 +805,7 @@ std::set<int> ModelAssembler::curveIds(const std::vector<const std::vector<std::
         for (int x : values[n]) add(x, more);
         if (unknown.empty() && (values[n].empty() || formula.count(n))) unknown = name;
     }
-    return ids;
+    return done();
 }
 
 std::string ModelAssembler::curveIdDoubt(const std::string& unknown, int first, int last) {
