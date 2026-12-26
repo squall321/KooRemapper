@@ -305,9 +305,9 @@ static std::string g2_standardCard(const std::string& line, int fw) {
 // 섹션 사본을 뜰 때의 가르기 — 쉼표 Card 1 도 칸을 읽어 묶음을 가른다(2026-12-26 — 사본은 표준 10 칸으로 다시 쓴다). 번호 훑기(cur_sectionBlocks)는 그대로 둔다
 static std::vector<CurCardSetBlock> g2_sectionBlocks(const std::vector<std::string>& lines) {
     return cur_cardSetBlocks(lines, "*SECTION_", [](const std::string& base, const std::string& c1, int w) {
-        if (c1.find(',') == std::string::npos) return cur_sectionSetRows(base, c1, w);
+        if (!cards::commaCard(c1)) return sectionSetRows(base, c1, w);
         const std::string c = g2_standardCard(c1, w);
-        return c.empty() ? -1 : cur_sectionSetRows(base, c, 10);
+        return c.empty() ? -1 : sectionSetRows(base, c, 10);
     });
 }
 
