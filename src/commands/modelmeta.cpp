@@ -22,6 +22,7 @@
 #include "parser/OutputGuard.h"   // 쓸 파일이 읽는 파일을 덮는지(2026-11-07)
 #include "modelmeta.h"
 #include "contact_helpers.h"
+#include "deck_run.h"            // 해석 설정(종료 시간 · 시간 간격 · 초기 속도 — JSON 의 model.run 칸)
 #include "deck_recipe.h"          // 레시피 덱 반쪽(DF-RL3 · 사용자 결정 12-19 물음 3 — modelmeta JSON 의 modeling_recipe 칸 · 이름은 검토 Q7)
 #include "assembly/ModelAssembler.h"   // sectionDefinitionLines — 번호 커서와 같은 섹션 묶음 셈(레시피가 쓴다)
 #include "cli/ConsoleOutput.h"
@@ -47,6 +48,7 @@
 #include <set>
 #include <sstream>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #ifdef __linux__
@@ -856,10 +858,17 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
         std::string massWhy;                // 유도 못 한 이유
         bool hasEdge = false;
         double edgeMin = 0, edgeP50 = 0, edgeMax = 0;
+        double dtLen = 0;                   // 시간 간격에 쓰는 요소 길이의 가장 작은 값(0 = 못 쟀다)
+        int dtEid = 0;
+        std::string dtWhy;
         std::string geomWhy;                // 기하 값을 낼 수 없는 이유(2차 솔리드) — 비었으면 냈다
     };
     std::vector<PartOut> parts;
 
+    // 절점을 함께 쓰는 파트들(2026-12-26) — 접촉이나 구속이 없어도 이어진 파트를 덱 요지가 「떨어져 있다」 고 말하지 않게. 절점 하나를 셋이 쓰면
+    // 가장 작은 PID 와의 짝만 적는다(이어졌는지는 그것으로 안다)
+    std::unordered_map<int, int> nodeOwner;
+    std::map<int, std::set<int>> sharesNodes;
     for (int pid : allPids) {
         PartOut po;
         po.pid = pid;
@@ -900,6 +909,11 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
             for (const auto* e : byPart[pid])
                 mesh.forEachElementNode(*e, [&](int nid) { uniq.insert(nid); });
             po.nNode = static_cast<int>(uniq.size());
+            for (int nid : uniq)
+                if (const auto [own, fresh] = nodeOwner.emplace(nid, pid); !fresh) {
+                    sharesNodes[pid].insert(own->second);
+                    sharesNodes[own->second].insert(pid);
+                }
         }
 
         // 에지 길이 — min·max 는 정확히, p50 은 **고정 버킷 히스토그램**으로.
@@ -957,6 +971,41 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
                     }
                 }
             }
+        }
+
+        // 시간 간격에 쓰는 요소 길이(2026-12-26) — 솔리드는 부피 ÷ 가장 넓은 면, 사면체는 가장 짧은 높이, 셸은 넓이 ÷ min(가장 긴 변, 가장 긴
+        // 대각선), 삼각형 셸은 가장 짧은 높이(이론서 26.1 · 26.3 · Vol_I 12-579 ISDO 0). 응집 요소는 길이가 아니라 강성과 밀도로 세고(Vol_I 12-525),
+        // 두께 셸은 매뉴얼에 식이 없어 재지 않는다.
+        {
+            const auto ef = mesh.getPartSolidElform().find(pid);
+            const bool cohesive = ef != mesh.getPartSolidElform().end() && ef->second >= 19 && ef->second <= 22;
+            int tshell = 0;
+            for (const auto* e : byPart[pid]) {
+                MmFaceGeom fg;
+                double L = 0;
+                if (e->type == KooRemapper::ElementType::QUAD4) {
+                    const std::array<int, 4> f = {e->nodeIds[0], e->nodeIds[1], e->nodeIds[2], e->nodeIds[3]};
+                    V3 v[4];
+                    if (!mm_faceGeom(mesh, f, fg)) continue;
+                    for (int k = 0; k < fg.nVerts; ++k) mm_nodePos(mesh, f[k], v[k]);
+                    auto dist = [&](int a, int b) { const V3 d = mm_sub(v[a], v[b]); return std::sqrt(mm_dot(d, d)); };
+                    double side = 0;
+                    for (int k = 0; k < fg.nVerts; ++k) side = std::max(side, dist(k, (k + 1) % fg.nVerts));
+                    const double base = fg.nVerts == 4 ? std::min(side, std::max(dist(0, 2), dist(1, 3))) : 0.5 * side;
+                    if (base > 0) L = fg.area / base;
+                } else {
+                    if (cohesive) continue;
+                    if (mesh.thickShellIds.count(e->id)) { ++tshell; continue; }
+                    double widest = 0;
+                    for (int fi : e->getValidFaceIndices())
+                        if (mm_faceGeom(mesh, e->getFaceNodeIds(fi), fg)) widest = std::max(widest, fg.area);
+                    if (widest > 0) L = (e->topoType() == KooRemapper::ElementType::TET4 ? 3.0 : 1.0) * mm_elementVolume(mesh, *e) / widest;
+                }
+                if (L > 0 && (po.dtLen <= 0 || L < po.dtLen)) { po.dtLen = L; po.dtEid = e->id; }
+            }
+            if (cohesive) po.dtWhy = "응집 요소는 길이가 아니라 강성과 밀도로 시간 간격을 센다";
+            else if (tshell && po.dtLen <= 0) po.dtWhy = "두께 셸은 매뉴얼에 식이 없어 재지 않았다";
+            else if (po.dtLen <= 0) po.dtWhy = "부피나 넓이가 있는 요소가 없다";
         }
 
         // 솔리드: 자유면 기준 (닫힌 표면 → 정사영 /2)
@@ -1334,6 +1383,20 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
                << ", \"geometry_basis\": " << (mmBad2ndPids.count(pid) ? "null" : "\"corners\"") << "}";
     }
     rf << "],\n";
+    // 해석 설정(2026-12-26) — 덱에 적힌 값 그대로 · 카드가 없거나 수로 읽지 못하면 null. materials 와 같은 까닭으로 `model` 안에 둔다
+    {
+        const auto run = KooRemapper::deckrun::read(rawLines);
+        auto cell = [&](bool has, double v) { return has ? num(v) : std::string("null"); };
+        rf << "    \"run\": {\"endtim\": " << cell(run.hasEnd, run.end) << ", \"tssfac\": " << cell(run.hasStep, run.tssfac)
+           << ", \"dt2ms\": " << cell(run.hasStep, run.dt2ms) << ", \"d3plot_dt\": " << cell(run.hasPlot, run.plot) << ", \"velocity\": ";
+        if (run.velocityCards)
+            rf << "{\"vector\": [" << num(run.v[0]) << ", " << num(run.v[1]) << ", " << num(run.v[2]) << "], \"keyword\": \"" << run.velocityKeyword
+               << "\", \"rows\": " << run.velocityCards << ", \"local\": " << (run.local ? "true" : "false") << "}";
+        else rf << "null";
+        rf << ", \"spin\": " << (run.spin ? "true" : "false") << ", \"unread\": [";
+        for (size_t k = 0; k < run.unread.size(); ++k) rf << (k ? ", " : "") << "\"" << mm_jsonEsc(run.unread[k]) << "\"";
+        rf << "]},\n";
+    }
     // 파트와 층이 쓰는 재질 카드의 칸 — 플랫폼의 덱 비교가 견준다. 최상위 키를 늘리지 않으려 `model` 안에 둔다(재고 계약)
     rf << "    \"materials\": {";
     {
@@ -1428,6 +1491,13 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
           "뒤쪽의 0 은 뺐다). 곡선 칸에는 번호가 있고 곡선의 값은 없다\",\n"
        << "    \"edge_len\": \"min/max 는 정확값, p50 은 버킷 2048개 히스토그램(오차 (max-min)/2048 "
           "이하). 축퇴 에지는 빼고 센다\",\n"
+       << "    \"dt_len\": \"LS-DYNA 가 시간 간격에 쓰는 요소 길이의 가장 작은 값과 그 요소 번호. 솔리드는 부피/가장 넓은 면, 사면체는 가장 짧은 높이, "
+          "셸은 넓이/min(가장 긴 변, 가장 긴 대각선), 삼각형 셸은 가장 짧은 높이다. 이 값을 재질의 음속으로 나누고 0.9 를 곱하면 그 파트의 "
+          "시간 간격 어림이다(강체 파트는 시간 간격을 정하지 않는다). 응집 요소와 두께 셸은 null 이고 까닭은 dt_len_reason 에 있다\",\n"
+       << "    \"model.run\": \"덱에 적힌 해석 설정 — endtim(*CONTROL_TERMINATION) · tssfac · dt2ms(*CONTROL_TIMESTEP) · d3plot_dt · velocity(크기가 가장 큰 초기 속도 · "
+          "rows 는 0 이 아닌 속도를 적은 줄 수 · local 은 국소 좌표계). 카드가 없으면 null, 빈 칸은 0(기본값)이다. 수로 읽지 못한 칸(&변수 따위)은 null 이고 unread 에 있다\",\n"
+       << "    \"shares_nodes_with\": \"절점을 함께 쓰는 파트의 PID(50 개까지). 절점 하나를 셋 이상이 쓰면 가장 작은 PID 와의 짝만 적는다 — 빈 목록이면 어느 파트와도 "
+          "절점을 나누지 않는다\",\n"
        << "    \"element_kinds\": \"BEAM/DISCRETE/SEATBELT 는 세지 않는다 — 추적 489장·실사용 "
           "1,303장 전수에서 **0장**이라 확정할 근거가 없었다(2026-09-27 실측)\"\n"
        << "  },\n";
@@ -1474,7 +1544,17 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
            << "      \"edge_len\": "
            << (p.hasEdge && geomOk ? "{\"min\": " + num(p.edgeMin) + ", \"p50\": " + num(p.edgeP50) +
                            ", \"max\": " + num(p.edgeMax) + "}"
-                         : std::string("null")) << ",\n";
+                         : std::string("null")) << ",\n"
+           << "      \"shares_nodes_with\": [";
+        {
+            size_t k = 0;
+            for (int other : sharesNodes[p.pid]) { if (k == 50) break; rf << (k++ ? ", " : "") << other; }
+        }
+        rf << "],\n"
+           << "      \"dt_len\": "
+           << (p.dtLen > 0 && geomOk ? "{\"min\": " + num(p.dtLen) + ", \"eid\": " + std::to_string(p.dtEid) + "}" : std::string("null")) << ",\n"
+           << "      \"dt_len_reason\": "
+           << (p.dtLen > 0 && geomOk ? std::string("null") : "\"" + mm_jsonEsc(geomOk ? p.dtWhy : p.geomWhy) + "\"") << ",\n";
         if (!p.layers.empty()) {
             auto value = [&](double v) { return std::isfinite(v) ? num(v) : std::string("null"); };
             rf << "      \"layers\": [";

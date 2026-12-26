@@ -86,7 +86,7 @@ def run_modelmeta(path: Path, *, detect: bool = False, timeout: int = 120) -> di
                 #   옛 바이너리는 이 칸을 내지 않는다(None)
                 "modeling_recipe": data.get("modeling_recipe"),
                 # 덱에 적힌 해석 설정(종료 시간 · 시간 간격 · 초기 속도) — 덱 요지가 읽는다. 옛 바이너리는 이 칸을 내지 않는다(None)
-                "run": data.get("run"),
+                "run": model.get("run"),
                 "detect": detect,
             }
         return {"error": (res.stderr or res.stdout or "modelmeta produced no output")[-500:]}
