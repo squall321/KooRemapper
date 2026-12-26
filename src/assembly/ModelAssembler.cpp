@@ -2192,7 +2192,7 @@ bool ModelAssembler::applyReplaceImpl(const ReplaceOperation& op, double E, doub
         int shellEid = 1;
         std::set<int> usedNodes;
         for (const auto& f : freeFaces) {
-            if (f.side <= 0) continue;  // top only
+            if (f.side <= 0 || f.rim) continue;  // top only — 판의 끝 벽은 뺀다(그 면까지 편 메시가 끝을 넘어갔다 — 60° 호의 각이 68°)
             const std::array<int,4>& nids = f.winding;
             bentShell.addElement(shellEid++, 1, nids);
             for (int n : nids) if (n > 0) usedNodes.insert(n);

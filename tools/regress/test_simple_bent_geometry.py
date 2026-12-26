@@ -22,6 +22,8 @@
       멈추면서 extract-surface → shell_bent 를 말하고(육면체 기준만 받는 자리 — 사용자 결정 F1 (나)), 그 길은 손 계산과 같은 모양을 낸다
   S-8 ★사각형이 반듯하지 않은 기준(안쪽 절점을 칸의 0.3 까지 흔든 것 — 해석으로 굽힌 덱이 이렇다)도 같은 모양을 낸다. 전엔 펼친 테두리에서 0.4 µm 밖인 절점을 평판 자리에
       남기고, 수렴하지 않은 자리를 받아들여 뒤집힌 요소 24 ~ 80 개를 rc 0 으로 냈다 · 첫 요소의 첫 모서리가 비뚠 셸(펼친 판이 통째로 돈다)도 같다
+  S-9 ★한쪽 끝을 눕혀 둔 50 ~ 90° 호와 가운데를 z 축에 맞춘 100 ~ 180° 호도 손 계산과 같다. 전엔 45° 넘게 기운 끝의 벽이 윗면에 들어 메시가 그 끝을 넘어갔다(60° 호의 각 68°
+      · 부피 25.7 자리에 32.3 · rc 0). 눕힌 75° 까지는 extract-surface → shell_bent 도 같다
   S-7 예제 display_bent_prestress 를 글자 그대로 — ★prestress.yaml · README 의 두 명령 · run_standalone.sh 가 rc 0 이고 덱이 저를 뺀 파일(dynain)을 가리킨다
 
 usage: test_simple_bent_geometry.py <KooRemapper 바이너리>
@@ -45,13 +47,13 @@ CARDS = ["*PART", "panel", ("c", 1, 1, 1), "*SECTION_SOLID", ("c", 1, 1), "*MAT_
 YAML = "base_model: d.k\noutput: %s\noperations:\n  - type: replace\n    target_pid: 1\n    detail_flat: d.k\n    %s: %s\n    prestress: true\n"
 
 
-def bent(deg, tet=False, skip=(), coat=False, seed=None):
-    """기준 솔리드 — 호 deg°, 두께 두 층. skip 은 뺄 길이 칸(조각을 가르려고) · coat 면 윗면에 셸을 붙인다(절점을 나눠 쓴다) · seed 면 칸의 0.3 까지 절점을 면 안에서 흔든다"""
+def bent(deg, tet=False, skip=(), coat=False, seed=None, mid=False):
+    """기준 솔리드 — 호 deg°, 두께 두 층. mid 면 호의 가운데가 z 축을 본다(아니면 한쪽 끝이 누워 있다). skip 은 뺄 길이 칸(조각을 가르려고) · coat 면 윗면에 셸을 붙인다(절점을 나눠 쓴다) · seed 면 칸의 0.3 까지 절점을 면 안에서 흔든다"""
     th = math.radians(deg)
     R, g, els, skin = L / th, Grid(), [], []
     r = random.Random(seed)
     off = lambda n, m: r.uniform(-0.3, 0.3) if seed is not None and 0 < n < m else 0
-    uv = {(i, j): (th * (i + off(i, NX)) / NX, W * (j + off(j, NY)) / NY) for i in range(NX + 1) for j in range(NY + 1)}
+    uv = {(i, j): (th * ((i + off(i, NX)) / NX - (0.5 if mid else 0)), W * (j + off(j, NY)) / NY) for i in range(NX + 1) for j in range(NY + 1)}
     at = lambda i, j, k: g.node((((R - k / 2) * math.sin(uv[i, j][0])), uv[i, j][1], R - (R - k / 2) * math.cos(uv[i, j][0])))
     for i in range(NX):
         for j in range(NY):
@@ -165,6 +167,22 @@ def main():
     rc, log = c.run("assemble", "c.yaml")
     s, a = shape(c.path("o.k"), 30) if has("o.k") else None, L / math.radians(30) - 1
     c.check("S-6 ★그 길 — 부피 %.3f · 각 0 ~ 30° · 반지름 %.3f ~ %.3f" % (W * math.radians(30) * (a - 0.5), a - 1, a), r1[0] == rc == 0 and s and fits(s, 30, a - 1, a), (r1[0], rc, s, log[-300:]))
+
+    for deg, mid in ((50, False), (60, False), (75, False), (90, False), (100, True), (120, True), (180, True)):
+        c.put("b.k", bent(deg, mid=mid))
+        a, off = L / math.radians(deg) - 1, deg / 2 if mid else 0
+        for key in ("simple_bent", "shell_bent") if deg <= 75 else ("simple_bent",):
+            r1 = go("extract-surface", "b.k", "s.k", "--face", "top", "--thickness", "0.1", "--output-pid", "9") if key == "shell_bent" else (0, "")
+            c.put("c.yaml", YAML % ("o", key, "s.k" if key == "shell_bent" else "b.k"))
+            rc, log = c.run("assemble", "c.yaml")
+            s = shape(c.path("o.k"), deg) if has("o.k") else None
+            ends = W * math.sin(math.radians(deg) / NX / 2)                        # 양끝의 법선이 끝 현을 따라가 반지름에서 반 칸 비켜난 쐐기 둘(너비 4 · 두께 1)
+            ok = s and fits((s[0] - ends, s[1], (s[2][0] + off, s[2][1] + off)) + s[3:], deg, a - 1, a)
+            c.check("S-9 ★%d° 호(%s) · %s — 부피 %.3f · 각 %.0f ~ %.0f° · 반지름 %.3f ~ %.3f" % (deg, "가운데를 맞춘" if mid else "한쪽 끝을 눕힌", key, W * math.radians(deg) * (a - 0.5), -off, deg - off, a - 1, a),
+                    r1[0] == rc == 0 and ok, (r1[0], rc, s, log[-300:]))
+            for f in ("o.k", "o.dynain"):
+                if has(f):
+                    os.remove(c.path(f))
 
     # 한 장이 아닌 기준 — 길이 칸 하나를 뺐다 · 삼각형 둘이 한 절점만 나눈다(N4 = N3 으로 적어 그 절점이 겹친다)
     c.put("b.k", bent(30, skip=(7,)))

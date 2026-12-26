@@ -25,6 +25,8 @@
   F-14 ★가리지 못한 자리는 [WARN] 으로 말한다(둥근 기둥의 위아래를 둥글려 30 도 기울인 것)
   F-15 ★둥글린 상자의 mid_surface 도 옆벽을 쓰지 않는다
   F-16 ★한 띠에서 일부만 옆벽으로 보았으면 [WARN] 으로 말한다(메시가 고르지 않은 잘린 공 — 말없이 24% 를 잃었다)
+  F-17 ★휜 판의 끝 벽 — 한쪽 끝을 눕힌 50 ~ 75 도 호, 가운데를 맞춘 100 ~ 150 도 호의 윗면 · 아랫면에 끝 벽이 들지 않는다(전엔 45 도 넘게 기운 끝의 벽이 들었다)
+  F-18 그릇의 테는 윗면이다 — 위를 똑바로 보는 테는 빼지 않고, 그 장수를 말한다
 
 usage: test_surface_sides.py <KooRemapper 바이너리>
 """
@@ -224,6 +226,26 @@ def main():
     c.put("m.k", solid((8, 8, 8), drum, True)[0])
     logs = [log for face in ("top", "bottom") for log in pull(face)[4:]]
     c.check("F-16 ★고르지 않은 메시의 잘린 공 — 한 띠에서 일부만 옆벽으로 보았으면 남은 면을 [WARN]", all(warned(log, "PID 1", "가리지 못해") for log in logs), logs[0][-300:])
+
+    def arc(deg, mid):                                      # y 축 둘레로 휜 판 — 반지름 5 · 두께 1(두 층), 안쪽 면이 위다. mid 면 호의 가운데가 z 축을 본다
+        def at(i, j, k):
+            a, r = math.radians(deg) * (i / 16 - (0.5 if mid else 0)), 5.0 - k / 2
+            return r * math.sin(a), float(j), 5.0 - r * math.cos(a)
+        return (16, 4, 2), at
+    cells("F-17 ★한쪽 끝을 눕힌 50 · 60 · 75 도 호 · 가운데를 맞춘 100 · 120 · 150 도 호 — 끝 벽이 들지 않는다", [arc(d, d >= 100) + (tet, 0.0, False) for d in (50, 60, 75, 100, 120, 150) for tet in both])
+
+    def bowl(i, j, k):                                      # 반구 껍질(안쪽 반지름 3 · 두께 1)을 엎지 않은 그릇 — 테는 z = 0 에서 위를 본다
+        x, y = (2 * (v / 8) - 1 for v in (i, j))
+        q, r = max(abs(x), abs(y)), math.hypot(x, y)
+        a, r = q * math.pi / 2, (x / r, y / r) if r else (0.0, 0.0)
+        return tuple((4 - k / 2) * math.sin(a) * v for v in r) + (-(4 - k / 2) * math.cos(a),)
+    got = []
+    for tet in both:
+        c.put("m.k", solid((8, 8, 2), bowl, tet)[0])
+        m = 2 if tet else 1
+        rc, rc2, a, s, log, log2 = pull("top")
+        got.append((rc, rc2, a == s, len(a) - 64 * m == 32 * 2 * m, all(("장은 판의 끝 벽" if tet else "64 장은 판의 끝 벽") in t for t in (log, log2)), len(a), log[-200:]))
+    c.check("F-18 그릇의 테(둘레 32 칸 · 두 층)는 윗면에 들고 그 수를 말한다", all(g[:2] == (0, 0) and all(g[2:5]) for g in got), got)
 
     g, bad = Grid(), []                                                       # 휜 셸 여덟 장 — 예전엔 반올림 오차로 몇 장을 윗면이라 했다
     arc = lambda i, y: g.node((10 * math.sin(0.1 * i), y, 10 * math.cos(0.1 * i)))

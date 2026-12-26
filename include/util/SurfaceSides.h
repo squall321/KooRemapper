@@ -22,6 +22,7 @@ struct FreeFace {
     int pid = 0;
     ElementType type = ElementType::HEX8;
     int side = 0;        // classify 가 적는다 — 1 윗면(+z) · -1 아랫면(-z) · 0 옆면
+    bool rim = false;    // 윗면(아랫면)에 두었지만 판의 끝 벽이다 — 윗면과 아랫면을 잇는데 그 쪽을 15° 안으로 본다(그릇의 테 · 90° 로 휜 판의 끝)
 };
 
 // 요소의 중심(있는 절점의 평균)
@@ -242,6 +243,7 @@ inline void findWalls(const Skin& k, const std::vector<FreeFace>& faces, const s
 //   ② 거기서 모서리로 이어져 그 쪽을 보는 면 — 직각(90° ± 15°)으로 꺾인 모서리는 판의 가장자리라 넘지 않는다. 45° 넘게 꺾인 모서리는 요소 중심보다
 //      그 쪽에 놓인 면만 넘는다(예전 기준 — 비스듬한 끝벽을 거른다. 사면체는 면 중심의 높이가 모양을 말하지 않아 보지 않는다)
 //      그렇게 딸려 온 옆벽은 되돌린다(findWalls — 둥글리거나 모따기한 모서리 아래의 벌어진 벽)
+//      ① 의 면이라도 넓은 윗면과도 아랫면과도 볼록한 직각으로 만나는 무리는 판의 끝 벽이다 — 15° 넘게 기울었으면 옆면으로, 아니면 그 쪽에 두고 rim 을 적는다
 //   ③ 남은 면 가운데 이어진 무리가 반대쪽 면에 닿지 않는 것 — 도드라진 자리의 가파른 벽이다. 옆면은 윗면과 아랫면을 잇는 벽이다
 //   ④ 그 쪽으로 가장 넓은 면이 남았거나 ① 이 한 장도 없으면 파트가 45° 넘게 기운 것이다 — 가르지 않고 그 쪽을 보는 면을 모두 담아 돌려준다(부르는 쪽이 말한다)
 // 「그 쪽을 본다」 와 45° 에는 1° 를 비켜 둔다 — 좌표의 반올림으로 답이 갈리지 않게
@@ -260,6 +262,7 @@ std::vector<Tilted> classify(std::vector<FreeFace>& faces, const PosOf& pos) {
     skin.near.resize(faces.size());
     std::vector<Vector3D>& n = skin.n;           // 바깥 단위 법선(넓이가 없는 면 · 셸은 0 — 셸은 바깥이 없다)
     std::vector<double>& area = skin.area;
+    std::vector<Vector3D> mids(faces.size());    // 면의 가운데
     std::vector<double> rise(faces.size(), 0.0); // 요소 중심에서 면 중심으로 가는 방향의 z(사면체는 법선의 z)
     std::vector<std::pair<Edge, size_t>> edges;  // (모서리, 면) — 정렬해 이웃 면을 찾는다
     for (size_t i = 0; i < faces.size(); ++i) {
@@ -272,7 +275,8 @@ std::vector<Tilted> classify(std::vector<FreeFace>& faces, const PosOf& pos) {
         area[i] = a.magnitude();
         if (!(area[i] > 0.0)) continue;
         n[i] = a / area[i];
-        const Vector3D out = mid / static_cast<double>(p.size()) - faces[i].inside;
+        mids[i] = mid / static_cast<double>(p.size());
+        const Vector3D out = mids[i] - faces[i].inside;
         if (n[i].dot(out) < 0.0) n[i] = -n[i];
         const bool tet = faces[i].type == ElementType::TET4 || faces[i].type == ElementType::TET10;
         rise[i] = tet || !(out.magnitude() > 0.0) ? n[i].z : out.z / out.magnitude();
@@ -329,6 +333,27 @@ std::vector<Tilted> classify(std::vector<FreeFace>& faces, const PosOf& pos) {
     findWalls(skin, faces, core, wide, wall, doubt);
     for (size_t i = 0; i < faces.size(); ++i)
         if (wall[i]) faces[i].side = 0;
+    // 판의 끝 벽(2026-12-26 — 한쪽 끝이 45° 넘게 기운 호의 끝 벽이 윗면에 들어, 그 면에 편 메시가 끝을 넘어갔다)
+    std::vector<double> flat(wide.size(), 0.0), sheet(wide.size(), 0.0);   // 본면의 넓이 · 거기에 딸린 면까지의 넓이
+    std::vector<char> meets(wide.size(), 0);                               // 볼록한 직각으로 만나는 것 — 1 두 배 넘게 넓은 같은 쪽 · 2 반대쪽 · 4 같은 쪽과 직각이 아니게 만난다
+    for (size_t i = 0; i < faces.size(); ++i) {
+        if (faces[i].side == 0) continue;
+        sheet[core[i]] += area[i];
+        if (std::abs(n[i].z) >= within45) flat[core[i]] += area[i];
+    }
+    for (size_t i = 0; i < faces.size(); ++i)
+        if (faces[i].side != 0)
+            eachNeighbor(i, [&](size_t j) {
+                if (faces[j].side == 0 || core[j] == core[i]) return;
+                if (std::abs(n[i].dot(n[j])) > square || n[i].dot(mids[j] - mids[i]) >= 0.0) { if (faces[j].side == faces[i].side) meets[core[i]] |= 4; }
+                else if (faces[j].side != faces[i].side) meets[core[i]] |= 2;
+                else if (sheet[core[j]] > 2.0 * sheet[core[i]]) meets[core[i]] |= 1;
+            });
+    for (size_t i = 0; i < faces.size(); ++i)
+        if (faces[i].side != 0 && meets[core[i]] == 3) {
+            if (wide[core[i]] >= flat[core[i]] * std::cos(14.0 * deg)) faces[i].rim = true;
+            else { wall[i] = 1; faces[i].side = 0; }
+        }
     std::vector<char> seen(faces.size(), 0);
     std::vector<std::pair<size_t, int>> more;       // ③ 이 담을 (면, 쪽) — 무리를 다 가른 뒤에 적는다
     for (size_t i0 = 0; i0 < faces.size(); ++i0) {
@@ -389,10 +414,11 @@ inline std::string tiltedText(const Tilted& t) {
 
 // 「자유면 28 장 — 윗면 8 · 아랫면 8 · 옆면 12」
 inline std::string countText(const std::vector<FreeFace>& faces) {
-    size_t up = 0, down = 0;
-    for (const auto& f : faces) { up += f.side > 0; down += f.side < 0; }
+    size_t up = 0, down = 0, rim = 0;
+    for (const auto& f : faces) { up += f.side > 0; down += f.side < 0; rim += f.rim; }
     return "자유면 " + std::to_string(faces.size()) + " 장 — 윗면 " + std::to_string(up) + " · 아랫면 " + std::to_string(down) + " · 옆면 " +
-           std::to_string(faces.size() - up - down);
+           std::to_string(faces.size() - up - down) +
+           (rim ? "(윗면 · 아랫면 가운데 " + std::to_string(rim) + " 장은 판의 끝 벽인데 z 축에서 15° 안이라 그 쪽에 두었다)" : "");
 }
 
 // 위 · 아래 면이 하나도 없을 때 덧붙일 까닭 — 대상이 셸뿐이다(솔리드가 있으면 빈 글). way 는 그 자리의 다른 길
