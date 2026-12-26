@@ -1,4 +1,5 @@
 // 덱의 변수 — *PARAMETER 류의 정의와 식을 매뉴얼의 규칙으로 풀어 카드의 &변수 칸을 값으로 적는다
+#include "export/ExportCards.h"
 #include "export/ExportModel.h"
 
 #include "parser/CardCut.h"
@@ -365,12 +366,54 @@ std::string undefinedWhy(const std::set<std::string>& names) {
            (apart.empty() ? std::string() : "「" + joined(apart) + "」 은 변수로 읽히지 않는다(& 바로 뒤에 이름이 와야 한다)");
 }
 
+// `_ID` 가 붙어 벌마다 ID 줄(번호 · 제목)이 오는 카드의 ID 줄들. 매뉴얼은 벌마다 적으라 하지만(Vol_I 5-76 · 5-130 · 33-99 · 33-115) 하나만 적고 카드를 이어 적은 덱도 있어 둘째 벌부터는
+// 글로 가린다 — 값이 아닌 글이 있거나 번호뿐이면 ID 줄이다. 번호 뒤가 「&이름」 하나뿐이면, 두 칸으로는 서지 않는 구속 · 강제 운동 · *LOAD_SEGMENT 에서는 늘, 다른 카드에서는 그 이름의
+// 정의가 없을 때 제목이다. ID 줄 뒤에는 카드가 와야 하므로 마지막 줄은 카드다
+static std::set<size_t> idLinesOf(const Deck& d, const Block& b, const Table& t) {
+    const std::string& kw = b.keyword;
+    const bool full = starts(kw, "*BOUNDARY_SPC_") || starts(kw, "*BOUNDARY_PRESCRIBED_MOTION") || kw == "*LOAD_SEGMENT_ID";
+    std::set<size_t> ids;
+    if (b.begin == b.end || kw.size() < 3 || kw.compare(kw.size() - 3, 3, "_ID") != 0 || !(full || idPerCard(kw))) return ids;
+    std::vector<size_t> rows;
+    for (size_t j = b.begin + 1; j < b.end; ++j) if (!cardcut::isCommentLine(d.lines[j])) rows.push_back(j);
+    while (!rows.empty() && cardcut::isBlank(d.lines[rows.back()])) rows.pop_back();
+    const int w = keywordFieldWidth(d.lines[b.begin], d.fieldWidth) >= 20 ? 20 : 10;
+    enum Kind { Blank, Number, Known, Unknown, Text };  // 값을 아는 변수 · 정의가 없는 변수 · 글
+    auto kind = [&](const std::vector<std::string>& f, size_t k, size_t line, double& v) {
+        std::string s = k < f.size() ? deckscan::trim(f[k]) : std::string();
+        v = 0;
+        if (s.empty()) return Blank;
+        if (carryover::realField(s, v)) return Number;
+        const bool minus = s[0] == '-';
+        if (minus || s[0] == '+') s.erase(0, 1);
+        if (s.empty() || (s[0] != '&' && s[0] != '<') || (s[0] == '&' && s.size() > 1 && nameChar(s[1]) && !std::all_of(s.begin() + 1, s.end(), nameChar))) return Text;      // 「&bolt M8」 은 글이다
+        const Value x = s[0] == '&' ? t.find(s.substr(1), line) : s.back() == '>' ? t.solve(s.substr(1, s.size() - 2), line) : Value();
+        v = minus ? -x.real() : x.real();
+        return d.sealed || (s[0] == '<' ? x.type != 0 : t.at(s.substr(1), line) || t.half.count(deckscan::upper(s.substr(1)))) ? Known : Unknown;
+    };
+    double v = 0;
+    for (size_t i = 0; i < rows.size();) {
+        const auto f = cardcut::cut(stripped(d.lines[rows[i]]), w).f;
+        size_t cells = 0;
+        bool text = false;
+        for (size_t k = 1; k < f.size(); ++k) if (const Kind c = kind(f, k, rows[i], v); c != Blank) { ++cells; text = text || c == Text; }
+        const Kind second = kind(f, 1, rows[i], v);
+        const bool title = cells == 1 && i + 1 < rows.size() && (second == Unknown || (second == Known && full));
+        if (i == 0 || text || !cells || title) ids.insert(rows[i++]);
+        if (i == rows.size()) break;
+        const auto g = cardcut::cut(stripped(d.lines[rows[i]]), w).f;
+        i += cardsInSet(kw, [&](size_t k) { kind(g, k, rows[i], v); return v; });
+    }
+    return ids;
+}
+
 // 카드의 &변수 · -&변수 · <식> 을 값으로 적는다(Vol_I *PARAMETER Remark 1 · *PARAMETER_EXPRESSION Remark 1). 값을 모르거나 칸에 들지 않으면 글자를 그대로 두고 말한다.
 // 정의가 어디에도 없는 이름은 d.undefined 에 줄마다 적는다 — 읽지 못한 글(암호문)이 있는 덱이면 정의가 거기 있을 수 있어 적지 않는다(Vol_I *PARAMETER Remark 7)
 void resolveParameters(Deck& d, std::vector<Mark>& marks) {
     Table t(d);
     define(t, d.fieldWidth);
     auto undefined = [&](const Table::Names& used, size_t line) { return d.sealed ? Table::Names() : t.undefined(used, line); };
+    for (const Block& b : d.blocks) d.idLines.merge(idLinesOf(d, b, t));
     for (const auto& [key, defs] : t.defs)
         for (const auto& def : defs)
             if (!def.v.type) if (const auto no = undefined(def.uses, def.line); !no.empty()) d.undefined[def.line].insert(no.begin(), no.end());
@@ -389,7 +432,7 @@ void resolveParameters(Deck& d, std::vector<Mark>& marks) {
             std::string& l = d.lines[j];
             if (l.find('&') == std::string::npos && l.find('<') == std::string::npos) continue;
             const std::string body = stripped(l);
-            const bool title = r < titles || (kw == "*PART" && r % 2 == 0) || (r == 0 && starts(kw, "*PART_")), idRow = !title && cards::has(kw, "_ID") && (r == 0 || starts(kw, "*DATABASE_HISTORY_"));     // 글이 오는 줄(ID 줄은 번호 칸 뒤) — &이름 이 변수가 아닐 수 있다
+            const bool title = r < titles || (kw == "*PART" && r % 2 == 0) || (r == 0 && starts(kw, "*PART_")), idRow = !title && cards::has(kw, "_ID") && (r == 0 || starts(kw, "*DATABASE_HISTORY_") || d.idLines.count(j));     // 글이 오는 줄(ID 줄은 번호 칸 뒤) — &이름 이 변수가 아닐 수 있다
             std::map<size_t, std::string> cell;              // 값을 적지 못한 칸 — & 의 자리 → 칸을 통째로 차지한 변수
             // 글 하나(줄의 at 째 글자부터)가 통째로 변수나 식인가 — 그러면 그 값을, 아니면 빈 글
             auto valueOf = [&](std::string s, size_t w, size_t at) {

@@ -30,6 +30,7 @@
   R 옵션 붙은 *PART — 남는 이름 · 떼는 옵션 · 강체의 무게중심과 관성의 축 · 적층의 변형
   Q 걸 데를 잃은 카드 — 파트 세트를 잃은 중력 · & 뒤를 띄운 글 · 파일에 없는 곡선이나 표를 쓰는 재질
   P 세트의 글자 · _COLLECT · 보간 구속의 세트 · 출력 요청(남기는 것 · 뺀 것 · 없는 번호)
+  Z 둘째 벌의 ID 줄 — `_ID` 카드의 제목이 &로 시작해도 글이다 · 큰 소리로 멈추는 것을 먼저 말하기(음수 곡선 번호 · 층마다의 각 · 보 요소 식 · 빠진 번호만 든 세트)
 
 usage: test_export_openradioss.py <KooRemapper 바이너리>
 """
@@ -2728,7 +2729,7 @@ def erosion(run):
     g = one(f10(1, -9.0, -9.0, -9.0, 0.3), f10(0.0, -9.0, -9.0, -9.0))
     check("제외 번호와 같은 칸은 곡선 번호가 아니다", num(g[1])[1:4] == [0, 0, 0] and "곡선 9" not in run.why(A), (g, run.why(A)))
     g = one("1,0,0,0,0.3", "0,0,-9")
-    check("★쉼표로 적은 카드의 없는 곡선도", float(cells(g[1])[2] or 0) == 0 and "곡선 9 이 덱에 없다(SIGVM)" in run.why(A), (g, run.why(A)))
+    check("★쉼표로 적은 카드의 없는 곡선도", float((cells(g[1]) + [""] * 3)[2] or 0) == 0 and "곡선 9 이 덱에 없다(SIGVM)" in run.why(A), (g, run.why(A)))
     g = one(Z, put(O, 2, -9), wide=True)
     check("★LONG 덱의 없는 곡선도", float(cells(g[1], 20)[2] or 0) == 0 and "곡선 9 이 덱에 없다(SIGVM)" in run.why(A), (g, run.why(A)))
     X = "*MAT_ADD_THERMAL_EXPANSION"
@@ -2743,6 +2744,41 @@ def erosion(run):
     check("★*SECTION_TSHELL 의 SHRF 를 말한다", "SHRF 0.5" in run.why(T), run.why(T))
 
 
+def titles(run):
+    """`_ID` 카드는 벌마다 ID 줄(번호 · 제목)이 온다(Vol_I 5-76 · 5-130 · 33-99 · 33-115). 둘째 벌의 제목이 &로 시작하면 자료의 줄로 읽어, 없는 변수를 쓴다며 블록을 통째로 뺐다."""
+    print("Z 둘째 벌의 ID 줄")
+    DECK = TWO + CV + ["*SET_NODE_LIST", f10(11), f10(1, 2), "*SET_NODE_LIST", f10(12), f10(3, 4), "*SET_SEGMENT", f10(13), f10(1, 2, 3, 4)]
+    kinds = {"*BOUNDARY_SPC_SET_ID": (f10(11, 0, 1), f10(12, 0, 0, 1)), "*BOUNDARY_SPC_NODE_ID": (f10(5, 0, 1), f10(6, 0, 0, 1)), "*BOUNDARY_PRESCRIBED_MOTION_SET_ID": (f10(11, 1, 0, 3, 1.0), f10(12, 2, 0, 3, 1.0)),
+             "*LOAD_SEGMENT_ID": (f10(3, 1.0, 0.0, 1, 2, 3, 4), f10(3, 2.0, 0.0, 5, 6, 7, 8)), "*LOAD_SEGMENT_SET_ID": (f10(13, 3, 1.0), f10(13, 3, 2.0)), "*CONSTRAINED_JOINT_SPHERICAL_ID": (f10(5, 101), f10(6, 102))}
+    full = list(kinds)[:4]                             # 번호 뒤에 칸 하나뿐이면 카드로 서지 않는 것 — 정의가 있는 이름이어도 제목이다
+    v = par(("I v", 7))
+    for kw, (a, b) in kinds.items():
+        if kw in full:
+            rc, o, _ = run(DECK + v + [kw, f10(1) + "first", a, f10(2) + "&v", b])
+            check("★%s — 둘째 벌의 제목이 정의가 있는 이름 하나여도 카드로 읽지 않는다" % kw, [first(o, kw)[i] for i in (0, 1, 3)] == [f10(1) + "first", a, b] and len(first(o, kw)) == 4 and run.cls(kw) in ("exact", "approx"), (o.of(kw), run.why(kw)))
+        for title in ("bolt", "&bolt", "&bolt M8", "& bolt", "&rate of loading bolt A", "<bolt>"):
+            rows = [f10(1) + "first", a, f10(2) + title, b]
+            rc, o, _ = run(DECK + [kw] + rows)
+            check("%s%s — 둘째 벌의 제목 「%s」: 글자 그대로 남긴다" % ("" if title == "bolt" else "★", kw, title), rc == 3 and o.of(kw) == [rows] and run.cls(kw) in ("exact", "approx") and "변수" not in run.why(kw), (rc, o and o.of(kw), run.why(kw)))
+    SPC, PRE = "*BOUNDARY_SPC_SET_ID", "*LOAD_SEGMENT_SET_ID"
+    # 여전히 변수인 것 — 카드의 칸 · ID 줄의 번호 칸 · 뒤에 카드가 없는 줄
+    for name, kw, rows in (("둘째 벌의 카드 칸", SPC, [f10(1) + "a", f10(11, 0, 1), f10(2) + "b", f10(12, "&nope", 1)]), ("둘째 ID 줄의 번호 칸", SPC, [f10(1) + "a", f10(11, 0, 1), f10("&nope") + "b", f10(12, 0, 1)]),
+                           ("마지막 줄", SPC, [f10(1) + "a", f10(11, 0, 1), f10(12, "&nope")]), ("ID 줄 하나에 카드 둘", PRE, [f10(1) + "a", f10(13, 3, 1.0), f10(13, "&nope", 1.0)])):
+        rc, o, _ = run(DECK + [kw] + rows)
+        check("%s에 적은 없는 변수는 그대로 변수다" % name, kw not in o.keys() and run.cls(kw) == "dropped" and "변수 &nope" in run.why(kw), (o.of(kw), run.why(kw)))
+    rc, o, _ = run(DECK + v + [PRE, f10(1) + "a", f10(13, 3, 1.0), f10(13, "&v"), f10(13, 3, 2.0)])
+    check("두 칸으로도 서는 카드(압력)에서 정의가 있는 이름은 카드의 칸이다", "변수 &v" not in run.why(PRE) and "곡선 7" in run.why(PRE), (o.of(PRE), run.why(PRE)))
+    rows = ["1,first", "11,0,1", "2,&bolt", "12,0,0,1"]
+    rc, o, _ = run(DECK + [SPC] + rows)
+    check("★쉼표로 적은 카드에서도", len(first(o, SPC)) == 4 and "&bolt" in first(o, SPC)[2] and "변수" not in run.why(SPC), (o.of(SPC), run.why(SPC)))
+    rc, o, _ = run(longer(DECK + [SPC, f10(1) + "first", f10(11, 0, 1), f10(2) + "&bolt", f10(12, 0, 0, 1)]), head="*KEYWORD LONG=Y")
+    check("★LONG 덱에서도", len(first(o, SPC)) == 4 and "&bolt" in first(o, SPC)[2] and "변수" not in run.why(SPC), (o and o.of(SPC), run.why(SPC)))
+    BD = "*BOUNDARY_SPC_SET_BIRTH_DEATH_ID"
+    rows = [f10(1) + "a", f10(11, 0, 1), f10(0.0, 0.5), f10(2) + "&bolt", f10(12, 0, 0, 1), f10(0.1, 0.6)]
+    rc, o, _ = run(DECK + [BD] + rows)
+    check("★한 벌이 두 줄인 카드(BIRTH_DEATH) — 둘째 줄을 ID 줄로 읽지 않는다", "변수" not in run.why(BD) and "BIRTH 0. · DEATH 0.5" in run.why(BD) and "BIRTH 0.1 · DEATH 0.6" in run.why(BD), run.why(BD))
+
+
 def main():
     if len(sys.argv) != 2:
         print(__doc__)
@@ -2750,7 +2786,7 @@ def main():
     root = tempfile.mkdtemp(prefix="koorm_export_or_")
     try:
         run = Run(os.path.abspath(sys.argv[1]), root)
-        for f in (mesh, curve, scales, rigid, contact, parts, laminate, substitutes, viscous, loads, refs, forms, variables, undefined, pointers, lost, unread, named, numbers, scoped, options, received, blanks, rubbers, remarks, named_away, beam_cards, marks, stacked, commas, frictions, particles, erosion, ledger):
+        for f in (mesh, curve, scales, rigid, contact, parts, laminate, substitutes, viscous, loads, refs, forms, variables, undefined, pointers, lost, unread, named, numbers, scoped, options, received, blanks, rubbers, remarks, named_away, beam_cards, marks, stacked, commas, frictions, particles, erosion, titles, ledger):
             f(run)
     finally:
         shutil.rmtree(root, ignore_errors=True)

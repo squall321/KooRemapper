@@ -2,6 +2,7 @@
 #pragma once
 
 #include "commands/contact_defs.h"        // ContactDef
+#include "export/ExportCards.h"          // idPerCard · cardsInSet
 #include "export/ExportMaterials.h"
 #include "export/ExportTarget.h"
 #include "parser/CardCut.h"
@@ -31,9 +32,6 @@ inline bool endsWith(const std::string& s, const char* tail) {
 inline std::string bare(std::string kw) {
     for (const char* t : {"_TITLE", "_ID"}) if (endsWith(kw, t)) kw.resize(kw.size() - std::strlen(t));
     return materialName(kw);
-}
-inline bool idPerCard(const std::string& kw) {      // ID 줄 하나 뒤에 카드가 여럿이거나 ID 줄과 카드가 번갈아 오는 카드(구속 · 강제 운동 밖) — 벌은 cardsWithId 가 센다
-    return starts(kw, "*LOAD_S") || starts(kw, "*CONSTRAINED_NODE_SET") || starts(kw, "*CONSTRAINED_JOINT_") || starts(kw, "*CONSTRAINED_GENERALIZED_WELD_SPOT");
 }
 inline long long intOf(const std::vector<std::string>& f, size_t i) {
     long long v = 0;

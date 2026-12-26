@@ -155,23 +155,17 @@ std::vector<size_t> OrWriter::cardsOf(size_t b) const {
 std::vector<OrWriter::Card> OrWriter::cardsWithId(size_t b) const {
     const auto d = dataOf(b);
     const std::string& kw = B(b).keyword;
-    const bool id = endsWith(kw, "_ID"), motion = starts(kw, "*BOUNDARY_PRESCRIBED_MOTION"), timed = kw.find("_BIRTH_DEATH") != std::string::npos, face = bare(kw) == "*LOAD_SEGMENT", weld = starts(kw, "*CONSTRAINED_GENERALIZED_WELD_SPOT");
+    const bool id = endsWith(kw, "_ID");
     std::vector<Card> v;
     for (size_t i = 0; i < d.size();) {
         Card c;
-        if (id) {                                      // ID 줄 — 번호 하나와 글. 둘째 벌부터는 ID 줄이 낄 수도 안 낄 수도 있다
-            const auto f = cut(b, d[i]);
-            bool text = false, more = false;
-            double x = 0;
-            for (size_t k = 1; k < f.size(); ++k)
-                if (const std::string t = deckscan::trim(f[k]); !t.empty()) { more = true; text = text || (t[0] != '&' && !carryover::realField(t, x)); }
-            if (v.empty() || text || !more) c.all.push_back(d[i++]);
+        if (id) {                                      // 둘째 벌부터는 ID 줄이 낄 수도 안 낄 수도 있다 — resolveParameters 가 가렸다
+            if (v.empty() || m_.deck.idLines.count(d[i])) c.all.push_back(d[i++]);
             if (i == d.size()) break;
         }
         c.line = d[i];
         const auto f = cut(b, d[i]);
-        const long long dof = std::llabs(intOf(f, 1));
-        const size_t span = timed || weld || (motion && ((dof >= 9 && dof <= 11) || intOf(f, 2) == 4)) || (face && intOf(f, 7) != 0) ? 2 : 1;       // 둘째 카드(Vol_I 43328 · 208520)
+        const size_t span = cardsInSet(kw, [&](size_t k) { return static_cast<double>(intOf(f, k)); });
         for (size_t k = 0; k < span && i < d.size(); ++k) c.all.push_back(d[i++]);
         v.push_back(c);
     }
