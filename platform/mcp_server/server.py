@@ -524,11 +524,12 @@ DeckOverviewOut = _shape("DeckOverviewOut", {
     "headline": "덱이 무엇인지 한 줄 — 파트 수 · 질량 · 크기 · 해석의 종류.",
     "purpose": "무엇을 푸는 덱인지 한 문장 — 읽지 못한 설정이 있으면 그것도 말한다.",
     "unit": "단위계 어림 {density, system, mixed(단위가 다른 재질이 섞였나)} — 밀도의 크기로 짐작한 것이고, 모르면 null.",
-    "facts": "{parts, elements, nodes, elements_by_type, materials, contacts, ties, mass(덱 단위), mass_g, mass_unknown(질량을 못 잰 파트 수), size(덱 단위 xyz), size_mm}.",
-    "mass_parts": "질량이 큰 파트 여덟까지 [{pid, title, mass, grams, share(전체에서의 몫 0~1)}].",
+    "facts": "{parts, elements, nodes, elements_by_type, materials, contacts, ties, mass(덱 단위), mass_g, mass_unknown(질량을 못 잰 파트 수), "
+             "bulk(남은 파트를 다 합친 것의 3배가 넘게 무거운 바닥판 따위 [{pid, title, mass, grams}]), core_mass · core_mass_g(bulk 를 뺀 제품의 질량), size(제품의 크기 — 덱 단위 xyz), size_mm}.",
+    "mass_parts": "bulk 를 뺀 파트 가운데 질량이 큰 여덟까지 [{pid, title, mass, grams, share(제품에서의 몫 0~1)}].",
     "materials": "재질 종류 [{material, parts, mass, share}].",
     "time_step": "시간 간격 어림(가장 작은 요소의 길이 ÷ 음속 × 0.9) {dt(덱 단위), seconds, natural(질량을 더하기 전 값), scaled(질량을 더해 키우는 덱인가), "
-                 "governing(정하는 파트 {pid, title, element, length, material …}), gain(그 파트만 풀면 몇 배 커지나), light(전체 질량의 1% 가 안 되는데 간격을 정하는 "
+                 "governing(정하는 파트 {pid, title, element, length, material …}), gain(그 파트만 풀면 몇 배 커지나), light(제품 질량의 1% 가 안 되는데 간격을 정하는 "
                  "파트 묶음 {count, pids, share, gain, dt, seconds} — 없으면 null), parts · after(간격이 작은 차례), cycles(전체 걸음 수), per_ms, rigid · unknown(셈에서 뺀 "
                  "파트), poisson_assumed(포아송비를 0.3 으로 둔 파트 수)}. 재지 못했으면 null.",
     "run": "해석 설정 {end · end_s(종료 시간), frames(결과 그림 장 수), plot · plot_s(그림 간격), velocity(초기 속도 {vector, speed, m_s, drop_height_m, direction}), "

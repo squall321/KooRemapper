@@ -102,9 +102,9 @@ async def list_sessions(
                  if any(needle in x.casefold() for x in (s.name, s.description, s.task_key) if x)]
     rows = every[offset : offset + limit]
     owners = await _owners(db, {s.user_id for s, _ in rows if s.user_id != user.id})
-    decks = await svc.deck_rows(db, [s.id for s, _ in rows])
     shown = [s.id for s, _ in rows[:BRIEF_MAX]] if brief else []
     briefs, done = await svc.deck_briefs(db, shown), await svc.activity(db, shown)
+    decks = await svc.deck_rows(db, [s.id for s, _ in rows])
     data = []
     for s, count in rows:
         data.append(_session_out(s, viewer=user, owner=owners.get(s.user_id), file_count=count,
@@ -730,9 +730,9 @@ async def deck_overview_of_file(
     오퍼레이션 `op`), 눈에 띄는 것(`findings[]` — error · warn · info 차례), 한 줄 요지(`headline`). 올릴 때 잰 메타만 읽어 바로 답한다. 합격 · 불합격은
     가르지 않는다. K파일이 아니거나 재지 못했으면 `measured` 가 false 이고 까닭이 `why` 에 있다."""
     f = await _require_viewable_file(db, user, session_id, file_id)
-    lost, cards = deck_overview.closure(svc, await svc.list_files(db, session_id), f)
+    lost, cards, whole = deck_overview.closure(svc, await svc.list_files(db, session_id), f)
     return ok({"session_id": session_id, "file_id": f.id, "filename": f.filename,
-               **await asyncio.to_thread(deck_overview.overview, f.meta, missing=lost, cards=cards)})
+               **await asyncio.to_thread(deck_overview.overview, f.meta, missing=lost, cards=cards, whole=whole)})
 
 
 async def _surface(db, user, session_id: str, file_id: int, mode: str, pids: str | None) -> tuple["surfmesh.SurfMesh", list[int] | None]:
@@ -935,7 +935,8 @@ async def compare_decks(
     # 원본에도 있던 파일은 새 덱의 탓이 아니다
     no_end = [(f.filename, bool(f.meta.get("final_newline"))) for f in old.values() if f.id != fb.id and f.sha256 not in shas
               and (got := deck_compare.whole_counts(f.meta)) and not got.get("*END")]
-    (missing_a, cards_a), (missing_b, cards_b) = deck_overview.closure(svc, files_a, fa), deck_overview.closure(svc, files_b, fb)
+    (missing_a, cards_a, whole_a), (missing_b, cards_b, whole_b) = deck_overview.closure(svc, files_a, fa), deck_overview.closure(svc, files_b, fb)
+    cards_a, cards_b = cards_a if whole_a else None, cards_b if whole_b else None          # 다 세지 못한 덱끼리는 카드 수를 견주지 않는다
     out = await asyncio.to_thread(deck_compare.compare, fa.meta, fb.meta, missing_a=missing_a, missing_b=missing_b, moved=moved, newer=newer,
                                cards_a=cards_a, cards_b=cards_b, no_end=no_end, cntco=(await cntco(files_a, fa, cards_a), await cntco(files_b, fb, cards_b)),
                                same_file=bool(fa.sha256) and fa.sha256 == fb.sha256, limit=body.limit)

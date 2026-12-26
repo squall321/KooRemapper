@@ -120,14 +120,21 @@ function DeckView({ session, deck, decks, guessed, onPick, go, mine }: {
   )
 }
 
+/** 제품에서 뺀 무거운 파트의 이름과 질량 — 「15번 FLOOR 14.0 kg」. */
+function bulkText(rows: NonNullable<DeckOverview['facts']>['bulk']): string {
+  const first = rows[0]
+  return `${first.pid}번 ${first.title}`.trim() + (rows.length > 1 ? ` 외 ${rows.length - 1}개` : first.grams != null ? ` ${fmtMass(first.grams)}` : '')
+}
+
 function Facts({ o }: { o: DeckOverview }) {
   const f = o.facts!
   const types = Object.entries(f.elements_by_type).filter(([, n]) => n).sort((x, y) => y[1] - x[1])
   const rows: [string, string, string?][] = [
     ['파트', fmtCount(f.parts), `재질 ${fmtCount(f.materials)}가지`],
     ['요소', fmtCount(f.elements), types.map(([k, n]) => `${TYPE_KO[k] ?? k} ${fmtCount(n)}`).join(' · ')],
-    ['질량', f.mass_g != null ? fmtMass(f.mass_g) : f.mass != null ? sig(f.mass) : '—', f.mass_unknown ? `못 센 파트 ${f.mass_unknown}개` : f.mass_g == null && f.mass != null ? '덱 단위' : undefined],
-    ['크기', f.size_mm ? fmtSize(f.size_mm, '') : fmtSize(f.size, ''), f.size_mm ? 'mm' : f.size ? '덱 단위' : undefined],
+    ['질량', f.core_mass_g != null ? fmtMass(f.core_mass_g) : f.core_mass != null ? sig(f.core_mass) : '—',
+      f.mass_unknown ? `못 센 파트 ${f.mass_unknown}개` : f.bulk.length ? `${bulkText(f.bulk)} 빼고` : f.mass_g == null && f.mass != null ? '덱 단위' : undefined],
+    ['크기', f.size_mm ? fmtSize(f.size_mm, '') : fmtSize(f.size, ''), f.size_mm ? (f.bulk.length ? 'mm · 바닥판 따위 빼고' : 'mm') : f.size ? '덱 단위' : undefined],
     ['접촉', fmtCount(f.contacts), f.ties ? `묶는 접촉 ${f.ties}개` : undefined],
   ]
   return <FactList className="mt-auto border-t border-border pt-3" rows={rows.map(([name, value, sub]) => ({ name, value, sub, wide: name === '크기' }))} />
@@ -211,7 +218,7 @@ function TimeStep({ t }: { t: NonNullable<DeckOverview['time_step']> }) {
             <BarList label="파트마다 필요한 단계 수" rows={t.parts.slice(0, skip ? 5 : 8).map((p) => row(p, held.has(p.pid) || p.pid === g.pid))} />
             {skip > 0 && (
               <>
-                <div className="my-2 text-xs text-muted">비슷하게 가벼운 파트 {skip}개를 줄였습니다. 묶음의 질량은 모두 합쳐 전체의 {(light!.share * 100).toPrecision(2)}%입니다. 그다음 파트는 아래와 같습니다.</div>
+                <div className="my-2 text-xs text-muted">비슷하게 가벼운 파트 {skip}개를 줄였습니다. 묶음의 질량은 모두 합쳐 제품의 {(light!.share * 100).toPrecision(2)}%입니다. 그다음 파트는 아래와 같습니다.</div>
                 <BarList label="가벼운 묶음 다음 파트의 단계 수" max={cost(t.parts[0])} rows={t.after.map((p) => row(p, false))} />
               </>
             )}
@@ -238,12 +245,13 @@ function Mass({ o }: { o: DeckOverview }) {
       <CardHeader><h2 className="text-sm font-semibold">질량</h2></CardHeader>
       <CardBody className="space-y-4">
         <div className="flex flex-wrap items-baseline gap-x-6 gap-y-2">
-          <div><span className="text-2xl font-bold tabular-nums">{g ? fmtMass(f.mass_g) : sig(f.mass)}</span>{!g && <span className="text-xs text-muted"> 덱 단위</span>}</div>
+          <div><span className="text-2xl font-bold tabular-nums">{g ? fmtMass(f.core_mass_g) : sig(f.core_mass)}</span>{!g && <span className="text-xs text-muted"> 덱 단위</span>}</div>
+          {f.bulk.length > 0 && <div className="text-sm text-muted">{bulkText(f.bulk)}은 뺐습니다</div>}
           {o.mass_parts[0].share >= 0.25 && <div className="text-sm text-muted"><b className="font-semibold text-fg">{o.mass_parts[0].title || `파트 ${o.mass_parts[0].pid}`}</b> 하나가 {Math.round(o.mass_parts[0].share * 100)}%입니다</div>}
         </div>
         <BarList label="질량이 큰 파트" rows={o.mass_parts.map((p) => ({
           key: p.pid, name: p.title || `파트 ${p.pid}`, hint: String(p.pid), value: p.share, strong: false, text: g ? fmtMass(p.grams) : sig(p.mass),
-          title: `${p.pid}번 ${p.title}\n${g ? fmtMass(p.grams) : sig(p.mass)} · 전체의 ${(p.share * 100).toFixed(1)}%`,
+          title: `${p.pid}번 ${p.title}\n${g ? fmtMass(p.grams) : sig(p.mass)} · 제품의 ${(p.share * 100).toFixed(1)}%`,
         }))} />
         <p className="text-xs text-muted">
           {rest > 0.005 && `나머지 파트의 합은 ${(rest * 100).toFixed(rest < 0.1 ? 1 : 0)}%입니다. `}
@@ -327,7 +335,7 @@ function Trust({ o }: { o: DeckOverview }) {
       <ul className="list-disc space-y-1.5 px-4 pb-4 pl-8 text-muted">
         <li>{o.unit?.system ? `단위계는 재질의 밀도 크기로 짐작했습니다(${o.unit.system}). 덱에는 단위가 적혀 있지 않습니다.` : '밀도로 단위계를 짐작하지 못해 값을 덱 단위 그대로 보입니다.'}</li>
         <li>시간 간격은 요소의 길이와 재질의 음속으로 어림한 처음 값입니다. 접촉의 강성과 변형 뒤에 줄어드는 것은 셈에 없습니다.</li>
-        <li>질량은 요소의 부피와 밀도로 셌습니다. 집중 질량과 비구조 질량은 들어 있지 않습니다.</li>
+        <li>질량은 요소의 부피와 밀도, 셸의 넓이당 비구조 질량(MAREA)으로 셌습니다. 집중 질량(*ELEMENT_MASS)과 *PART_INERTIA에 적은 질량은 들어 있지 않습니다.</li>
         <li>파일을 올릴 때 잰 값입니다. 해석이 맞는지, 결과가 맞는지는 판정하지 않습니다.</li>
       </ul>
     </details>

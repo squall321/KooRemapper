@@ -50,6 +50,10 @@ def state(o):
     return {r["key"]: r["state"] for r in o["ready"]}
 
 
+def said(o):
+    return {r["key"]: r["text"] for r in o["ready"]}
+
+
 async def test_units_mass_and_time_step_are_what_a_hand_count_gives():
     o = overview(meta(part(1, "frame", ALU, 1.0, 1.2e-5), part(2, "glass", GLASS, 0.4, 6e-6, "shell"), part(3, "screw", STEEL, 0.5, 2e-6)))
     assert o["measured"] and o["unit"] == {"density": "ton/mm³", "system": "ton · mm · s", "mixed": False}
@@ -69,14 +73,15 @@ async def test_the_run_settings_become_a_drop_height_and_a_frame_count():
     assert v["m_s"] == pytest.approx(5.42) and v["drop_height_m"] == pytest.approx(5.42 ** 2 / 2 / 9.80665) and v["direction"] == "-Z" and o["run"]["frames"] == 40
     assert set(state(o).values()) == {"ok"} and "-Z 방향 5.42 m/s" in o["headline"] and "2.00 ms 동안" in o["headline"], (o["headline"], o["ready"])
     tilted = overview(meta(part(1, "a"), run=RUN | {"velocity": {"vector": [3000.0, 0, -4000.0], "local": False}}))
-    assert tilted["run"]["velocity"]["direction"] == "기울어진" and tilted["run"]["velocity"]["m_s"] == pytest.approx(5.0)
+    assert tilted["run"]["velocity"]["direction"] == "+X-Z" and tilted["run"]["velocity"]["m_s"] == pytest.approx(5.0)
     assert "few_frames" in codes(overview(meta(part(1, "a"), run=RUN | {"d3plot_dt": 4e-4}))) and "few_frames" not in codes(o)
 
 
 async def test_what_a_run_still_needs_names_the_operation_that_adds_it():
     bare = overview(meta(part(1, "a"), part(2, "b"), contacts=(), run={"endtim": None, "velocity": None, "spin": False, "unread": []}, cards={"*KEYWORD": 1, "*END": 1}))
-    assert state(bare) == {"end": "missing", "motion": "missing", "contact": "missing", "output": "missing", "files": "ok"}
-    assert {r["key"]: r["op"] for r in bare["ready"] if r["op"]} == {"end": "explicit", "motion": "load", "contact": "contact", "output": "database"}
+    # d3plot 카드가 없어도 LS-DYNA 는 종료 시간의 20분의 1마다 쓴다(Vol_I 16-32)
+    assert state(bare) == {"end": "missing", "motion": "missing", "contact": "missing", "output": "ok", "files": "ok"}
+    assert {r["key"]: r["op"] for r in bare["ready"] if r["op"]} == {"end": "explicit", "motion": "load", "contact": "contact"} and "20분의 1" in said(bare)["output"]
     assert bare["headline"].endswith("해석 설정이 없는 모델입니다.")
     # 카드를 다 세지 못했으면 없다고 말하지 않는다
     blind = overview(meta(part(1, "a"), run=None, cards=None))
@@ -84,6 +89,60 @@ async def test_what_a_run_still_needs_names_the_operation_that_adds_it():
     # 옛 측정(run 칸이 없다) — 카드의 수로만 안다
     old = overview(meta(part(1, "a"), run=None))
     assert set(state(old).values()) == {"ok"} and old["run"]["end"] is None and old["time_step"]["cycles"] is None
+
+
+async def test_the_values_on_the_cards_decide_not_just_their_presence():
+    two = (part(1, "a"), part(2, "b"))
+    at = lambda **run: overview(meta(*two, run=RUN | run))
+    # 종료 시간 0 — 종료 단계만 있으면 단정하지 않는다
+    assert state(at(endtim=0))["end"] == "missing" and "0 입니다" in said(at(endtim=0))["end"]
+    assert state(at(endtim=0, endcyc=1000))["end"] == "unknown" and "1,000" in said(at(endtim=0, endcyc=1000))["end"]
+    # 초기 속도 카드가 있어도 값이 0 이면 움직이지 않는다 — 못 읽은 칸이 있으면 카드로만 본다
+    still = at(velocity=None)
+    assert state(still)["motion"] == "missing" and "모두 0" in said(still)["motion"]
+    assert state(at(velocity=None, unread=["*INITIAL_VELOCITY_GENERATION VZ &v0"]))["motion"] == "ok"
+    for card in ("*RIGIDWALL_PLANAR_MOVING", "*RIGIDWALL_GEOMETRIC_SPHERE_MOTION_DISPLAY", "*LOAD_THERMAL_LOAD_CURVE", "*INITIAL_VELOCITY_GENERATION_START_TIME", "*BOUNDARY_PRESCRIBED_MOTION_RIGID_ID"):
+        assert state(overview(meta(*two, run=RUN | {"velocity": None}, cards={"*KEYWORD": 1, card: 1})))["motion"] == "ok", card
+    for card in ("*RIGIDWALL_PLANAR", "*PART_INERTIA", "*INITIAL_VELOCITY_NODE"):
+        assert state(overview(meta(*two, run=RUN | {"velocity": None}, cards={"*KEYWORD": 1, card: 1})))["motion"] == "missing", card
+    # 그림의 장 수 — NPLTC 는 DT 를 덮고, 간격이 곡선이면 셈하지 않는다
+    assert at(d3plot_dt=0.002, d3plot_npltc=100, d3plot_lcdt=0)["run"]["frames"] == 100 and at(d3plot_dt=5e-5, d3plot_npltc=0, d3plot_lcdt=0)["run"]["frames"] == 40
+    curved = at(d3plot_dt=0.002, d3plot_npltc=0, d3plot_lcdt=5)
+    assert curved["run"]["frames"] is None and "곡선 5번" in said(curved)["output"] and "few_frames" not in codes(curved)
+    assert state(at(d3plot_dt=0, d3plot_npltc=0, d3plot_lcdt=0))["output"] == "unknown"
+    # 고유값 해석은 하중이 없어도 된다
+    modal = overview(meta(*two, run=RUN | {"velocity": None}, cards={"*KEYWORD": 1, "*CONTROL_TERMINATION": 1, "*CONTROL_IMPLICIT_EIGENVALUE": 1}))
+    assert state(modal)["motion"] == "ok" and modal["purpose"] == "고유진동을 구하는 덱입니다."
+
+
+async def test_what_was_not_read_is_unknown_not_absent():
+    two = (part(1, "a"), part(2, "b"))
+    none = {"endtim": None, "velocity": None, "spin": False, "unread": []}
+    here = {"*KEYWORD": 1, "*INCLUDE": 1}
+    lost = overview(meta(*two, contacts=(), run=none), missing=["setup.k"], cards=here)
+    assert state(lost) == {"end": "unknown", "motion": "unknown", "contact": "unknown", "output": "unknown", "files": "missing"} and "빠져 있어" in said(lost)["end"]
+    assert not any(r["op"] for r in lost["ready"]) and "해석 설정이 없는" not in lost["headline"]
+    # 끝까지 세지 않은 파일이 있다 — 센 데까지에 있는 것은 있다
+    part_way = overview(meta(*two, contacts=(), run=None), cards=here | {"*LOAD_BODY_Z": 1}, whole=False)
+    assert state(part_way)["motion"] == "ok" and state(part_way)["end"] == "unknown" and "다 세지 못해" in said(part_way)["end"]
+    # 인클루드의 수를 건네지 않으면 이 파일의 수가 다라고 보지 않는다
+    assert state(overview(meta(*two, run=none, cards=here, includes=["setup.k"])))["end"] == "unknown"
+
+
+async def test_the_floor_is_not_part_of_the_product():
+    phone = [part(i, f"p{i}", ALU, 1.0, 5e-5) for i in (1, 2, 3, 4)]
+    chips = [part(i, f"chip{i}", ALU, 0.05 + i * 1e-4, 5e-8) for i in range(10, 16)]
+    floor = part(90, "FLOOR", STEEL, 5.0, 0.014, box=((-250, -250, -20), (250, 250, -10)))
+    alone, onto = overview(meta(*phone, *chips)), overview(meta(*phone, *chips, floor))
+    for k in ("core_mass_g", "size_mm"):
+        assert onto["facts"][k] == pytest.approx(alone["facts"][k]), k
+    assert [b["pid"] for b in onto["facts"]["bulk"]] == [90] and onto["facts"]["mass_g"] == pytest.approx(14200.3) and not alone["facts"]["bulk"]
+    # 바닥판까지 합치면 휴대폰의 부품이 모두 1% 가 안 된다 — 가벼운 묶음이 같아야 한다
+    assert onto["time_step"]["light"]["count"] == alone["time_step"]["light"]["count"] == 6 and onto["time_step"]["light"]["share"] == pytest.approx(alone["time_step"]["light"]["share"])
+    assert {p["pid"] for p in onto["mass_parts"][:4]} == {1, 2, 3, 4} and sum(p["share"] for p in onto["mass_parts"]) <= 1
+    assert "90번 FLOOR 14.0 kg 빼고 200 g" in onto["headline"] and "제품의" in next(r for r in onto["findings"] if r["code"] == "small_element")["detail"]
+    # 무거운 부품 하나가 제품의 절반인 것은 바닥이 아니다
+    assert overview(meta(part(1, "housing", ALU, 1.0, 6e-5), *phone[1:]))["facts"]["bulk"] == []
 
 
 async def test_one_part_that_sets_the_time_step_is_called_out():
@@ -223,6 +282,36 @@ async def test_comparing_with_the_source_pairs_the_deck_of_the_same_name(db):
             assert (both["a"]["file_id"], both["b"]["file_id"]) == (fa["phone.k"], fb["phone.k"])
             twin, _ = await new("둘 다 겹침", [("phone.k", "frame"), ("ref.k", "ref")], derived_from={"session_id": a, "app": "MagneticsForge", "actor": "person"})
             assert (await c.post("/api/v1/deck-compare", json={"b": {"session_id": twin}}, headers=auth(me))).status_code == 422
+    finally:
+        await drop(me)
+
+
+@needs_bin
+async def test_the_list_says_what_the_overview_says_and_follows_the_files(db):
+    """목록의 요지는 센 것을 들고 있다가 다시 쓴다 — 파일이 바뀌면 다시 세고, 개요와 같은 수를 낸다."""
+    me = await make_user(db)
+    setup = b"*KEYWORD\n*CONTROL_TERMINATION\n     0.001\n*LOAD_BODY_Z\n         1       1.0\n*DEFINE_CURVE\n         1\n                 0.0              9810.0\n                 1.0              9810.0\n*END\n"
+    try:
+        async with client() as c:
+            sid = (await c.post("/api/v1/sessions", json={"name": "인클루드"}, headers=auth(me))).json()["data"]["id"]
+            put = lambda name, raw: c.post(f"/api/v1/sessions/{sid}/files", files=[("files", (name, raw))], headers=auth(me))
+            await put("main.k", deck(end=False).replace(b"*KEYWORD\n", b"*KEYWORD\n*INCLUDE\nsub/setup.k\n", 1))
+
+            async def both(guessed=False) -> dict:
+                files = {f["filename"]: f["id"] for f in (await c.get(f"/api/v1/sessions/{sid}", headers=auth(me))).json()["data"]["files"]}
+                o = (await c.get(f"/api/v1/sessions/{sid}/files/{files['main.k']}/overview", headers=auth(me))).json()["data"]
+                rows = [(await c.get("/api/v1/sessions?brief=true", headers=auth(me))).json()["data"]["items"][0]["brief"] for _ in range(2)]      # 둘째는 들고 있던 것
+                assert rows[0] == rows[1] == {"file_id": files["main.k"], "filename": "main.k", "guessed": guessed, **brief(o)}, (rows, o)
+                return state(o) | {"files_n": len(files)}
+            none = {"end": "unknown", "motion": "unknown", "contact": "ok", "output": "unknown", "files": "missing"}
+            assert await both() == none | {"files_n": 1}
+            assert (await put("setup.k", setup)).status_code == 201                      # 이름은 같지만 폴더가 다르다 — LS-DYNA 는 못 찾는다
+            assert await both() == none | {"files_n": 2}
+            got = (await put("sub/setup.k", setup)).json()["data"][0]["id"]
+            # 이제 setup.k 는 아무도 부르지 않는 덱이라 주 덱의 후보가 둘이다
+            assert await both(guessed=True) == {"end": "ok", "motion": "ok", "contact": "ok", "output": "ok", "files": "ok", "files_n": 3}
+            assert (await c.delete(f"/api/v1/sessions/{sid}/files/{got}", headers=auth(me))).status_code == 200
+            assert (await both())["files_n"] == 2
     finally:
         await drop(me)
 
