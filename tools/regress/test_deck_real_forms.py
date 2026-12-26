@@ -13,7 +13,7 @@
   R-1 재질의 E · nu · 밀도 — 고정 칸 · 쉼표 · I10 · LONG
   R-2 절점 좌표 — 네 꼴 · 좌표가 부호로 붙은 줄
   R-3 빈 좌표 칸 — 쉼표 · 쉼표+TC/RC · 고정 칸+TC/RC · 줄 끝을 잘라 낸 것 · I10 · LONG
-  R-4 실수로 읽으면 안 되는 글 — `1-2` · `12-34` · `1.0-2.5`(앞머리만 수다 · 예전 그대로)
+  R-4 실수로 읽으면 안 되는 글 — `1-2` · `12-34` · `1.0-2.5`(앞머리만 수다 · 예전 그대로). 재질의 E 는 응력 op 과 같은 자로 읽어, 수가 아니면 값이 없다(전에는 앞머리였다)
   R-5 셸 두께 · 요소 두께 · 접촉 FS
   R-6 절점 줄을 읽는 다른 op 도 같은 답을 낸다 — cleanup-nodes · extract-parts · merge · cnrb2solid · cnrb2spring · shellmap
 
@@ -163,13 +163,6 @@ def r3():
             check("칸에 맞춰 쓰지 않은 줄(%s%s)은 낱말 차례 그대로" % (name, " · TC/RC" if tail else ""), rc == 0 and n == 8 and box == [(0, 0, 0), (1, 1, 1)], (rc, n, box))
 
 
-def r4():
-    print("[R-4] 실수 하나가 아닌 글은 앞머리만 수다(예전 그대로)")
-    for text, want in (("12-34", 12.0), ("1-2", 1.0), ("1.0-2.5", 1.0), ("2.1+5x", 2.1), ("1.0E0-2.0", 1.0), ("5.+1234", 5.0)):
-        p, _ = meta(solid(mat=("*MAT_ELASTIC", "7.85E-9", text, "0.3")))
-        check("E 칸의 `%s` 는 %g" % (text, want), near(((p.get("material") or {}).get("kfile") or {}).get("E"), want), p.get("material"))
-
-
 SHELL = """*KEYWORD
 *NODE
        1             0.0             0.0             0.0
@@ -191,6 +184,16 @@ p
          0         0         0         0         0         0         0         0
 *END
 """
+
+
+def r4():
+    print("[R-4] 실수 하나가 아닌 글 — 섹션 두께는 앞머리만 수다(예전 그대로) · 재질의 E 는 읽지 않는다")
+    for text, want in (("12-34", 12.0), ("1-2", 1.0), ("1.0-2.5", 1.0), ("2.1+5x", 2.1), ("1.0E0-2.0", 1.0), ("5.+1234", 5.0)):
+        p, _ = meta(SHELL % ("%10s" % text * 4, "*ELEMENT_SHELL\n       1       1       1       2       3       4", "%10s" % "0.3"))
+        check("두께 칸의 `%s` 는 %g" % (text, want), near(p.get("thickness"), want), p.get("thickness"))
+        p, _ = meta(solid(mat=("*MAT_ELASTIC", "7.85E-9", text, "0.3")))
+        k = (p.get("material") or {}).get("kfile") or {}
+        check("E 칸의 `%s` 는 수가 아니다 — 앞머리를 E 로 보이지 않는다" % text, k.get("rho") == 7.85e-9 and "E" not in k, k)
 
 
 def r5():
