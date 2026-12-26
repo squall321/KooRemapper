@@ -44,7 +44,10 @@ def _represent_list(dumper, data):  # noqa: ANN001
     # Scalar-only sequences → flow ([0, 0, 1] / [1, 2, 3]); anything containing a
     # mapping or nested list → block (one indented `- ` per item). Mappings always
     # stay block (the C++ parser is line-oriented).
-    scalar = all(isinstance(x, (int, float, str, bool)) or x is None for x in data)
+    # 여러 줄 글이 든 목록(offset 의 material_cards)도 블록으로 낸다 — 흐름 목록 안에서는 `|` 를 쓸 수 없어 카드가 따옴표 한 줄이 되고,
+    # 바이너리는 `- |` 항목만 카드로 읽으므로 늘 rc 1 이었다.
+    scalar = all(isinstance(x, (int, float, str, bool)) or x is None for x in data) and not any(
+        isinstance(x, str) and "\n" in _normalize_block_text(x).rstrip("\n") for x in data)
     return dumper.represent_sequence(
         "tag:yaml.org,2002:seq", data, flow_style=scalar
     )
