@@ -1449,6 +1449,7 @@ material:
           "  다른 이름 pid · pids 도 같다(2026-12-23 — 전엔 말없이 버렸다 · generate 의 pid 는 만들 파트의 번호)",
           "load · boundary · rbe · contact 단계는 제 목록(loads · boundaries · rbe · actions)이 없거나 비면 rc 1 · 출력 없음 — 단독 명령과 같다(2026-12-26 — 전엔 그 단계를",
           "  말없이 지나가 하중 · 구속 · 접촉이 없는 덱을 rc 0 으로 냈다)",
+          "control 단계가 고칠 카드가 없으면(읽는 키가 없거나 모두 0 · 꺼짐) [WARN] 이 읽는 키를 말한다(2026-12-26 — 전엔 「0 control card(s) applied」 뿐 · rc 0 그대로)",
           "restack·merge 항목은 operations[] 안에 pid_refs: strict(기본) | warn 을 받는다 — 비운 PID 를 가리키던 자리를 못 옮기면 strict 는 rc=1(덱은 쓴다), warn 은 같은 보고에 rc=0. 자세한 것은 help restack·help merge",
           "replace 가 지운 절점을 `info --strict` 가 읽는 카드(세트 · SPC · 하중 · 초기 속도 · 이력 · PNODE · 좌표계 · 온도 · 구속 …)가 가리키면 rc 1",
           "  「replace: 지운 절점을 가리키는 카드 N줄이 남는다 …」 와 목록 · 출력 없음(인클루드 안까지 · 2026-12-21 · 12-22 사용자 결정 — 전엔 rc 0)",

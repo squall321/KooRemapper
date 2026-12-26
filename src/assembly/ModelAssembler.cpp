@@ -23650,6 +23650,9 @@ bool ModelAssembler::applyControl(const ControlOperation& op) {
     }
 
     infoMessages.push_back("[control] " + std::to_string(affected) + " control card(s) applied");
+    if (affected == 0)   // 예전엔 위의 0 한 줄뿐이었다(2026-12-26)
+        infoMessages.push_back("[WARN] [control] 고친 카드가 없다 — 이 op 이 읽는 키를 적지 않았거나 그 값이 0 · 꺼짐이다. 읽는 키는 endtime · tssfac(0 보다 큰 수) · dt2ms · hgen · rwen · "
+                               "slnten · rylen · ihq(0 보다 큰 수) · qh(ihq 와 함께) · q1 · q2 · bulk_type(q1 · q2 와 함께) · energy: true 다");
     return true;
 }
 
