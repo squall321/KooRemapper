@@ -52,7 +52,7 @@ struct Skin {
 // 둥글린 상자의 옆벽이 모두 윗면으로 나갔다). 각도 하나로는 가르지 못한다 — 80° 로 휜 판의 비탈은 윗면이고 10° 벌어진 옆벽은 옆면이다. 그래서 자리와 너비를 본다.
 //   옆벽은 반대쪽 본면에 닿는다. 닿은 줄에서 올라가며 띠를 나눈다 — 띠는 들린 각(수평에서 그 쪽으로 든 각)이 씨와 4° 안인 면들이다. 벽의 띠는 그 위 띠보다 넓고
 //   2.4 배 넘게 덜 굽었다(너비 ÷ 위 띠로 꺾인 각). 둥글림 · 공 · 휜 판은 띠마다 비슷해 남는다. 위로 28° 넘게 꺾이면 모따기라 1.5 배로 본다
-//   core 는 면이 딸린 본면(①), wide 는 본면의 위에서 본 넓이. 거의 벽인데 못 미친 자리와 둥글림치고 너무 곧은 자리는 doubt 에 적는다
+//   core 는 면이 딸린 본면(①), wide 는 본면의 위에서 본 넓이. 거의 벽인데 못 미친 자리 · 둥글림치고 너무 곧은 자리 · 한 띠에서 일부만 벽인 자리는 doubt 에 적는다
 inline void findWalls(const Skin& k, const std::vector<FreeFace>& faces, const std::vector<int>& core, const std::vector<double>& wide, std::vector<char>& wall,
                       std::vector<char>& doubt) {
     const double deg = 3.14159265358979323846 / 180.0;
@@ -217,6 +217,22 @@ inline void findWalls(const Skin& k, const std::vector<FreeFace>& faces, const s
                 for (size_t i = top + 1; i < bands.size(); ++i)
                     for (size_t f : bands[i].faces)
                         if (bands[i].steep && steep(f)) doubt[f] = 1;
+        }
+        // 한 띠에서 일부만 벽으로 골랐으면 고르지 않은 메시라 가리지 못한 것이다 — 남은 면을 적는다(벽이 그 10% 도 안 되면 낱장의 흔들림이다)
+        std::fill(seen.begin(), seen.end(), 0);
+        for (size_t i0 = 0; i0 < N; ++i0) {
+            if (!wall[i0] || seen[i0] || faces[i0].side != s) continue;
+            std::vector<size_t> ring{i0};
+            double out = 0.0, in = 0.0;
+            mark[i0] = ++walk;
+            for (size_t q = 0; q < ring.size(); ++q) {
+                (wall[ring[q]] ? out : in) += k.area[ring[q]];
+                if (wall[ring[q]]) seen[ring[q]] = 1;
+                for (const auto& [j, len] : k.near[ring[q]])
+                    if (mark[j] != walk && faces[j].side == s && steep(j) && turn(ring[q], j) > smooth && std::abs(lift[j] - lift[i0]) <= 4.0) { mark[j] = walk; ring.push_back(j); }
+            }
+            if (out > 0.1 * in)
+                for (size_t i : ring) doubt[i] |= !wall[i];
         }
     }
 }

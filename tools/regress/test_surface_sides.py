@@ -23,6 +23,7 @@
   F-13 80 도로 휜 판과 공은 한 장도 잃지 않는다 · [WARN] 도 없다(각도만 보고 자르면 휜 판이 빈다)
   F-14 ★가리지 못한 자리는 [WARN] 으로 말한다(둥근 기둥의 위아래를 둥글려 30 도 기울인 것)
   F-15 ★둥글린 상자의 mid_surface 도 옆벽을 쓰지 않는다
+  F-16 ★한 띠에서 일부만 옆벽으로 보았으면 [WARN] 으로 말한다(메시가 고르지 않은 잘린 공 — 말없이 24% 를 잃었다)
 
 usage: test_surface_sides.py <KooRemapper 바이너리>
 """
@@ -214,6 +215,14 @@ def main():
     c.put("m.k", solid(n, at)[0])
     rc, rc2, a, s, log, log2 = pull("mid")
     c.check("F-15 ★둥글린 상자의 mid_surface — 윗면만큼의 셸이고 단독과 같다", rc == rc2 == 0 and a == s and len(a) == n[0] * n[1], (rc, rc2, a and len(a), n[0] * n[1], log[-300:]))
+
+    def drum(i, j, k):                                      # 공을 세로로 늘려 위아래를 자른 꼴 — 절점을 0.1 안에서 흔들어 메시를 고르지 않게 한다
+        shake = lambda a, b: 0.1 * math.sin(12.9898 * i * a + 78.233 * j * b + 37.719 * k)
+        x, y, z = ball(i, j, k)
+        return x + shake(1, 1), y + shake(1, 2), max(-2.2, min(2.2, 1.6 * z + shake(2, 1)))
+    c.put("m.k", solid((8, 8, 8), drum, True)[0])
+    logs = [log for face in ("top", "bottom") for log in pull(face)[4:]]
+    c.check("F-16 ★고르지 않은 메시의 잘린 공 — 한 띠에서 일부만 옆벽으로 보았으면 남은 면을 [WARN]", all(warned(log, "PID 1", "가리지 못해") for log in logs), logs[0][-300:])
 
     g, bad = Grid(), []                                                       # 휜 셸 여덟 장 — 예전엔 반올림 오차로 몇 장을 윗면이라 했다
     arc = lambda i, y: g.node((10 * math.sin(0.1 * i), y, 10 * math.cos(0.1 * i)))
