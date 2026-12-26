@@ -26106,6 +26106,11 @@ void ModelAssembler::filletPidRefs(const std::map<int, int>& origToNew) {
     };
     const auto blocks = rsCollectBlocks(rawLines_);
     std::vector<bool> handled(blocks.size(), false);
+    std::set<int> origs;                          // 칸을 아는 카드(partrefs)에서 찾을 원 PID — restack 의 훑기와 같다
+    for (const auto& [o, n] : origToNew) origs.insert(o);
+    std::map<size_t, cardcut::Block> cutBlocks;
+    for (auto& cb : cardcut::blocks(rawLines_)) { const size_t at = cb.kwLine; cutBlocks.emplace(at, std::move(cb)); }
+    const int scanFw = deckFieldWidth(rawLines_);
 
     // 0. *INCLUDE — 그 안은 읽지 않았다(원 PID 를 가리키는 자리가 있어도 새 PID 를 더하지 못한다)
     {
@@ -26202,7 +26207,7 @@ void ModelAssembler::filletPidRefs(const std::map<int, int>& origToNew) {
         const auto& b = blocks[bi];
         cw = static_cast<int>(g_rsCw = b.w);
         if (!rsStarts(b.kw, "*CONTACT")) continue;
-        handled[bi] = true;
+        handled[bi] = !partrefs::partContact(b.kw);
         const auto at = contactCard1.find(b.kwLine);
         if (at == contactCard1.end()) continue;
         const size_t li = at->second;
@@ -26236,7 +26241,7 @@ void ModelAssembler::filletPidRefs(const std::map<int, int>& origToNew) {
         add("PID", b.kw, li, "moved", how);
     }
 
-    // 3. 스칼라 PID 칸 — 원 PID 하나만 가리킨다(보고만)
+    // 3. 스칼라 PID 칸 — 원 PID 하나만 가리킨다(보고만). 쌓인 줄까지 본다(restack 과 같다)
     for (size_t bi = 0; bi < blocks.size(); ++bi) {
         const auto& b = blocks[bi];
         cw = static_cast<int>(g_rsCw = b.w);
@@ -26246,12 +26251,15 @@ void ModelAssembler::filletPidRefs(const std::map<int, int>& origToNew) {
             handled[bi] = true;
             const size_t k = rsFirstCard(b.kw);
             if (k >= b.data.size()) break;
+            auto one = [&](size_t li, int v) {
+                add("PID", b.kw, li, "manual", "원 PID " + std::to_string(v) + " 하나만 가리킵니다 — 새 PID " + std::to_string(origToNew.at(v)) +
+                    " 에도 같은 카드를 더하거나 `_SET` 변형으로 두 파트를 담으세요");
+            };
+            if (partrefs::lines(rawLines_, cutBlocks[b.kwLine], scanFw, origs, one)) break;
             const auto f = rsCardFields(rawLines_[b.data[k]]);
             for (int q = 0; q < 2 && sk.fields[q] >= 0; ++q) {
                 const int v = rsIntField(f, static_cast<size_t>(sk.fields[q]));
-                if (isOrig(v))
-                    add("PID", b.kw, b.data[k], "manual", "원 PID " + std::to_string(v) + " 하나만 가리킵니다 — 새 PID " + std::to_string(origToNew.at(v)) +
-                        " 에도 같은 카드를 더하거나 `_SET` 변형으로 두 파트를 담으세요");
+                if (isOrig(v)) one(b.data[k], v);
             }
             break;
         }
@@ -26298,7 +26306,12 @@ void ModelAssembler::filletPidRefs(const std::map<int, int>& origToNew) {
         cw = static_cast<int>(g_rsCw = b.w);
         bool skip = false;
         for (const char* p : kMaybeSkipKws) if (rsStarts(b.kw, p)) { skip = true; break; }
-        if (skip || partrefs::noPartCell(b.kw)) continue;
+        const bool contact = partrefs::partContact(b.kw);   // *CONTACT_ENTITY · _SPG … — 원 파트가 남아 카드는 맞지만 새 파트는 그 접촉에 들지 않는다
+        if ((skip && !contact) || partrefs::noPartCell(b.kw)) continue;
+        if (partrefs::lines(rawLines_, cutBlocks[b.kwLine], scanFw, origs, [&](size_t li, int v) {
+                add("PID", b.kw, li, "maybe", contact ? "원 PID " + std::to_string(v) + " 을 바로 적는 접촉입니다 — 새 PID " + std::to_string(origToNew.at(v)) + " 은 이 접촉에 들지 않습니다"
+                                                      : "화이트리스트 밖입니다 — 이 줄이 원 PID " + std::to_string(v) + " 을 가리킵니다");
+            })) continue;
         for (size_t m = 0; m < b.data.size(); ++m) {
             const auto f = rsCardFields(rawLines_[b.data[m]]);
             for (size_t q = 0; q < f.size(); ++q)

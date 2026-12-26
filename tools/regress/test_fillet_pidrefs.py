@@ -25,7 +25,8 @@
   G-12 ★fillet(못 더한 자리 · strict) → 뒤 fillet(pid_refs: warn) — --strict-no-write 를 줘도 플래그 없는 판정과 같다(rc 0 · 덱을 쓴다 · 2026-12-06 —
        끝까지 가는 「뒤에 warn」 셈에 fillet 이 빠져 플래그를 주면 첫 처리 뒤에 rc 1 이었다)
   G-13 ★면 둘로 적지 않는 접촉(*CONTACT_RIGID_SURFACE · _INTERIOR · _SPG …) — 셋째 · 넷째 칸이 3 이어도 Card 1 을 고치지 않는다(2026-12-26 · 전엔 세트 번호를
-       새 파트 세트로 바꿨다)
+       새 파트 세트로 바꿨다). ★파트를 바로 적는 _ENTITY · _SPG 는 새 파트가 그 접촉에 들지 않는다고 말한다(maybe · rc 0)
+  G-14 ★한 키워드에 쌓은 스칼라 카드(*DAMPING_PART_MASS) — 원 PID 가 둘째 줄에 있어도 말한다(전엔 첫 줄만 보고 rc 0)
   시작 판(3c451cd4)에서 빨강 — 시험 끝에 센다.
 
 usage: test_fillet_pidrefs.py <KooRemapper 바이너리>
@@ -203,7 +204,15 @@ def main():
         for k, (kw, row) in enumerate((("*CONTACT_RIGID_SURFACE", ten(9, 1, 0, 3)), ("*CONTACT_INTERIOR", ten(1, 9, 3)), ("*CONTACT_AUTO_MOVE", ten(1, 5, 3)),
                                        ("*CONTACT_ENTITY", ten(1, 2, 3, 0)), ("*CONTACT_SPG", ten(1, 9, 3)))):
             rc, out, t = one(binary, root, "g13%d" % k, deck([kw, row]))
-            check("G-13 ★%s — Card 1 은 그대로" % kw, rc == 0 and [kw, [row]] in blocks(t) and not any(kw in l for l in pidref(t)), (rc, [b for b in blocks(t) if b[0] == kw], pidref(t), out[-300:]))
+            said = [l for l in pidref(t) if kw in l]
+            part = kw in ("*CONTACT_ENTITY", "*CONTACT_SPG")      # 첫 칸이 PID 다(Vol_I 11-157 · 11-183) — 나머지 셋의 1 은 PSID · 세트 번호다
+            check("G-13 ★%s — Card 1 은 그대로" % kw, rc == 0 and [kw, [row]] in blocks(t), (rc, [b for b in blocks(t) if b[0] == kw], out[-300:]))
+            check("G-13 ★%s — %s" % (kw, "새 PID 3 이 그 접촉에 들지 않는다고 말한다" if part else "말하지 않는다"),
+                  len(said) == 1 and "(maybe)" in said[0] and "원 PID 1 " in said[0] and "새 PID 3 " in said[0] if part else not said, pidref(t))
+        # G-14 — 쌓인 스칼라 카드
+        rc, out, t = one(binary, root, "g14", deck(["*DAMPING_PART_MASS", ten(2, 0), ten(1, 0)]))
+        said = [l for l in pidref(t) if "*DAMPING_PART_MASS" in l]
+        check("G-14 ★둘째 줄의 원 PID 1 을 말하고 rc 1", rc == 1 and len(said) == 1 and "(manual)" in said[0] and "원 PID 1 " in said[0], (rc, pidref(t), out[-300:]))
     finally:
         shutil.rmtree(root, ignore_errors=True)
     print()
