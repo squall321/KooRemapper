@@ -24,6 +24,8 @@ struct Material {
 std::map<int, Material> materials(const std::vector<std::string>& lines, std::vector<std::string>* log = nullptr);
 // 그 MID 를 섞을 수 없는 까닭(빈 글자 = 섞을 수 있다)
 std::string materialWhy(const std::map<int, Material>& mats, int mid);
+// 강체 재질(*MAT_RIGID · *MAT_RIGID_DISCRETE) 파트를 섞으면 경고 글(없으면 빈 글자) — 합친 파트는 탄성 재질이다
+std::string rigidWarning(const std::map<int, Material>& mats, const std::map<int, double>& pidVolume, const std::map<int, int>& midOf);
 
 // *MAT_ADD_THERMAL_EXPANSION(Vol_II 2-139) — PID · LCID · MULT. LCID 가 0 이면 계수는 상수이고 그 값이 MULT 다. 자료 카드는 한 장이다
 struct Expansion {

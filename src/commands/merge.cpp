@@ -805,6 +805,7 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console, bool strictNoW
         KooRemapper::mergemat::Mixed cte;
         int nColumns;
         int nOrigElems;
+        int elform;
     };
     std::vector<GroupResult> results;
     bool groupFailed = false;   // [ERROR] 를 찍은 그룹이 하나라도 있으면 출력을 쓰지 않고 rc=1
@@ -985,6 +986,7 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console, bool strictNoW
                     console.error("  merge: PID " + std::to_string(pid) + " 의 *MAT_ADD_THERMAL_EXPANSION 이 인클루드 「" + path + "」 안에 있다 — 합친 파트에 섞지 못한다. `flatten_includes: true` 를 주면 펼쳐 한 덱에서 섞는다");
                     groupFailed = matMissing = true;
                 }
+        if (const std::string w = KooRemapper::mergemat::rigidWarning(mats, pidVolume, midOf); !w.empty()) console.warning("merge: " + w);
         const auto cte = KooRemapper::mergemat::mix(expansions, pidVolume, midOf, pidsOfMid);
         if (!cte.why.empty()) {
             console.error("  merge: " + cte.why);
@@ -1054,7 +1056,8 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console, bool strictNoW
         if (const std::string w = KooRemapper::mergeshape::volumeWhy(totalInGroup, mergedVolume); !w.empty()) console.warning("merge: " + w);
 
         results.push_back({gname, grpPidNew, grpMidNew, grpSecNew,
-                           hom, cte, (int)columns.size(), (int)grpElemIds.size()});
+                           hom, cte, (int)columns.size(), (int)grpElemIds.size(),
+                           KooRemapper::mergeshape::sectionElform(grpVariant >= 0 ? inherited[static_cast<size_t>(grpVariant)].kw : "")});
     }
 
     // ★정수 상한 — 새 파트 · 재질 · 섹션 · 요소 번호의 끝이 2147483647 을 넘으면 쓰지 않는다(예전엔 음수 번호가 실린 덱을 썼다)
@@ -1250,7 +1253,7 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console, bool strictNoW
 
         // SECTION_SOLID
         gen << "*SECTION_SOLID\n";
-        snprintf(buf, sizeof(buf), "%10d%10d", gr.secid, 1);
+        snprintf(buf, sizeof(buf), "%10d%10d", gr.secid, gr.elform);
         gen << "$#   secid    elform\n";
         gen << buf << "\n";
 

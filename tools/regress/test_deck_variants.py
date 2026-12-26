@@ -1112,20 +1112,27 @@ def body(binary, tmp):
                        preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_AS, (1536 << 20, 1536 << 20)))
     rep = json.load(open(os.path.join(d, "report.json"), encoding="utf-8")) if os.path.isfile(os.path.join(d, "report.json")) else None
     check("R-10b 상대 쪽에 고운 상자 30³ 과 1000 판이 섞였다 → 1.5 GB 안에서 짓는다", p.returncode == 0 and rep and rep["counts"]["built"] == 1, (p.returncode, (p.stdout + p.stderr)[-300:]))
-    # R-11 후보와 무관한 거절은 사전 검사로(D14) — 쉼표 꼴 섹션을 나눠 쓰는 shell_t
-    d = os.path.join(tmp, "r11")
-    os.makedirs(d)
-    mixed_deck(os.path.join(d, "deck.k"), [], [(1, 0, 1, 0, 1, 0.0, 2), (2, 0, 1, 0, 1, 2.0, 2)])
-    s11 = open(os.path.join(d, "deck.k"), encoding="utf-8").read()
-    s11 = s11.replace("*SECTION_SHELL\n%10d%10d\n%10.3f%10.3f%10.3f%10.3f\n" % (2, 2, 1, 1, 1, 1), "")
-    s11 = s11.replace("*SECTION_SHELL\n%10d%10d\n%10.3f%10.3f%10.3f%10.3f\n" % (1, 2, 1, 1, 1, 1), "*SECTION_SHELL\n1,2\n1.0,1.0,1.0,1.0\n")
-    s11 = s11.replace("PLATE2\n%10d%10d%10d\n" % (2, 2, 2), "PLATE2\n%10d%10d%10d\n" % (2, 1, 2))
-    open(os.path.join(d, "deck.k"), "w", encoding="utf-8", newline="\n").write(s11)
-    write_json(d, "variables.json", [{"name": "t", "param": "shell_t", "target": "pid:1", "bounds": [0.5, 3]}])
-    write_json(d, "candidates.json", [{"values": {"t": 2.5}}, {"values": {"t": 1.5}}])
-    write_cfg(d, bases=())
-    rc, out, rep = run(binary, d)
-    refused_pre("R-11 쉼표 꼴 섹션을 나눠 쓰는 shell_t → 사전 검사 shell_t_section(후보마다 같은 거절이 아니다)", rc, out, rep, d, "shell_t_section")
+    # R-11 나눠 쓰는 섹션의 shell_t — 쉼표 꼴은 사본을 지어 그 두께만 바꾼다(2026-12-26). 사본을 지을 수 없는 섹션(ELFORM 101 — 덧카드 수를 모른다)은 후보와 무관하므로 사전 검사가 거절한다(D14)
+    for tag, sec in (("r11", "1,2\n1.0,1.0,1.0,1.0\n"), ("r11u", "%10d%10d\n%10.3f%10.3f%10.3f%10.3f\n" % (1, 101, 1, 1, 1, 1))):
+        d = os.path.join(tmp, tag)
+        os.makedirs(d)
+        mixed_deck(os.path.join(d, "deck.k"), [], [(1, 0, 1, 0, 1, 0.0, 2), (2, 0, 1, 0, 1, 2.0, 2)])
+        s11 = open(os.path.join(d, "deck.k"), encoding="utf-8").read()
+        s11 = s11.replace("*SECTION_SHELL\n%10d%10d\n%10.3f%10.3f%10.3f%10.3f\n" % (2, 2, 1, 1, 1, 1), "")
+        s11 = s11.replace("*SECTION_SHELL\n%10d%10d\n%10.3f%10.3f%10.3f%10.3f\n" % (1, 2, 1, 1, 1, 1), "*SECTION_SHELL\n" + sec)
+        s11 = s11.replace("PLATE2\n%10d%10d%10d\n" % (2, 2, 2), "PLATE2\n%10d%10d%10d\n" % (2, 1, 2))
+        open(os.path.join(d, "deck.k"), "w", encoding="utf-8", newline="\n").write(s11)
+        write_json(d, "variables.json", [{"name": "t", "param": "shell_t", "target": "pid:1", "bounds": [0.5, 3]}])
+        write_json(d, "candidates.json", [{"values": {"t": 2.5}}, {"values": {"t": 1.5}}])
+        write_cfg(d, bases=())
+        rc, out, rep = run(binary, d)
+        if tag == "r11u":
+            refused_pre("R-11 사본을 지을 수 없는 섹션(ELFORM 101)을 나눠 쓰는 shell_t → 사전 검사 shell_t_section(후보마다 같은 거절이 아니다)", rc, out, rep, d, "shell_t_section")
+            continue
+        two = [open(os.path.join(d, rep["output_dir"], c["file"]), encoding="utf-8").read() for c in rep["candidates"]] if rc == 0 and rep else []
+        check("R-11 쉼표 꼴 섹션을 나눠 쓰는 shell_t → 둘 다 짓는다 · 원 섹션은 글자 그대로 · 대상만 새 두께의 사본으로",
+              len(two) == 2 and all("*SECTION_SHELL\n" + sec in k and "PLATE1\n%10d%10d%10d" % (1, 2, 1) in k and "%10d%10d\n" % (2, 2) + ("%10s" % t) * 4 in k
+                                      for k, t in zip(two, ("2.5", "1.5"))), (rc, rep and rep.get("problems"), out[-300:]))
     # R-12 모프가 삼각 셸을 제 평면에서 거울로 뒤집는다(코너 거리 그대로 · 법선 반대 — Q-b) → 거절
     d = os.path.join(tmp, "r12")
     os.makedirs(d)

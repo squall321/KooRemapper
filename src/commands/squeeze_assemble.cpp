@@ -849,6 +849,10 @@ int runAssemble(const std::string& configFile, const ConsoleOutput& console, boo
         } else if (op.type == AssemblyOperation::REFINE) {
             ok = assembler.applyRefine(op.refine);
         } else if (op.type == AssemblyOperation::ELFORM) {
+            std::set<int> later;
+            for (size_t j = i + 1; j < config.operations.size(); ++j)
+                if (config.operations[j].type == AssemblyOperation::REPLACE) later.insert(config.operations[j].replace.targetPid);
+            assembler.setReplacedLater(later);
             ok = assembler.applyElform(op.elform);   // target_pids 는 한 처리로(convert 와 같은 까닭 · G2)
         } else if (op.type == AssemblyOperation::DISCONNECT) {
             ok = assembler.applyDisconnect(op.disconnect);

@@ -276,6 +276,7 @@ public:
     bool applyTet10Convert(const Tet10ConvertOperation& op);
     bool applyRefine(const RefineOperation& op);
     bool applyElform(const ElformOperation& op);
+    void setReplacedLater(std::set<int> pids) { replacedLater_ = std::move(pids); }   // 뒤의 replace 가 요소를 갈아 끼울 파트 — elform 은 그 파트의 지금 꼴을 따지지 않는다
     bool applyDisconnect(const DisconnectOperation& op);
     bool applyExtractSurface(const ExtractSurfaceOperation& op);
     bool applyIGA(const IGAOperation& op, const std::string& outputPrefix);
@@ -320,6 +321,7 @@ public:
     part_cards::Uses otherPartUses(const std::set<int>& except) const;
     // 그 파트의 MID — 리더의 파트 · `*PART` 카드(주 덱 · 인클루드 · 넣을 블록). 못 찾으면 0
     int partMidAnywhere(int pid) const;
+    std::string optionPartWhy(int pid) const;                                          // 옵션이 붙은 *PART 라 못 고치는 까닭(아니면 빈 글)
     // 길이를 모르는 재질 묶음(꼴을 모름) 뒤쪽에 `*PART` 가 가리키는 다른 MID 가 쌓여 있으면 그 까닭(IGA 베끼기 — 빈 글이면 괜찮다)
     std::string stackedNeighborAfter(int mid) const;
     bool applySplit(const SplitOperation& op);
@@ -544,6 +546,7 @@ private:
 
     // Tracking changes
     std::set<int> removedNodeIds_;
+    std::set<int> replacedLater_;
     std::set<int> removedElementIds_;
     std::map<idrefs::ElemFamily, std::set<int>> strippedElems_;   // strip 이 덱 줄에서 지운 요소 — 그것을 가리키는 카드가 산출에 남으면 쓸 때 말한다
     // 이 op 이 지운 요소(removedBefore 뒤에 removedElementIds_ 에 든 것)를 가리키는 카드가 있으면 errorMessage_ 를 채우고 true(2026-12-05 · K3)
@@ -713,6 +716,9 @@ private:
     // ★2차 꼴이 없는 요소식의 파트(응집 · ALE · 음향 · 2차원 셸 · 사용자 정의 · 2026-12-23) — 짚어 적었으면(named) errorMessage_ · true, 모든 파트면 그 파트와
     //   까닭을 keep 에 담는다(그대로 둔다). target 은 줄 ELFORM(2차원 8 절점 55 는 2차원 파트에 준다). convert · elform 이 같이 쓴다
     bool firstOrderOnlyRefused(const std::string& who, const std::set<int>& pids, bool named, bool shell, int target, std::map<int, std::string>& keep);
+    // 섹션이 2차 ELFORM 이 아닌데 뒤 절점(N5 ~ N8)이 모서리 가운데에 있지 않은 셸을 든 파트 → 까닭(2026-12-26) — 두께 셸을 8 절점 셸로 적은 덱의 윗면 코너다.
+    //   2차 ELFORM 을 주면 그 절점이 중간절점으로 읽힌다. 짚어 적은 파트면 errorMessage_ · true, 아니면 keep 에 담는다(위와 같다)
+    bool shellMidsOffRefused(const std::string& who, const std::set<int>& pids, bool named, std::map<int, std::string>& keep);
     // ★차수 올림이 다시 쓸 이웃의 중간절점(2026-12-24 · 사용자 결정) — 대상 요소(EID, 코너)의 모서리를 이미 2차인 이웃(주 덱 · 인클루드)이
     //   쓰고 있으면 그 중간절점. 모서리는 절점 번호로만 맞춘다. 이웃끼리 다르면 작은 번호를 쓰고 둘째를 other 에 담는다
     struct NeighborMids {
@@ -723,6 +729,14 @@ private:
         int firstUnknown = 0;
     };
     NeighborMids neighborMids(const std::vector<std::pair<int, std::vector<int>>>& targets);
+    // 새 중간절점을 짓기 전에 있는 것을 찾는다 — 차수 올림(convert · elform)과 1:2 refine 이 같이 쓴다(2026-12-26)
+    struct MidReuse {
+        NeighborMids nbr;
+        size_t reused = 0, twins = 0, stray = 0;
+        std::string firstTwin, firstStray;
+    };
+    int reuseMidNode(MidReuse& r, int nA, int nB);                 // 그 모서리의 중간절점 — 이 실행이 지은 것이나 이웃의 것(없으면 0)
+    void sayMidReuse(const std::string& who, const MidReuse& r);   // 다시 쓴 수 · 이웃끼리 서로 다른 모서리
     const std::vector<Mesh>& includeMeshes();             // 요소가 든 인클루드의 메시(절점 자리는 비운다 — inclNodes_ 에 있다) · 처음 부를 때 한 번 읽는다
     std::shared_ptr<std::vector<Mesh>> includeMeshes_;
     void warnLooseMidNodes(const std::string& who, const std::map<int, std::string>& keep);   // 그대로 둔 파트와 맞닿은 면의 새 중간절점 수
@@ -750,7 +764,7 @@ private:
     std::vector<std::string> variantExtra(int eid) const;
     void inheritVariant(int child, int from);
     int variantRoot(int eid) const;
-    std::set<int> bareAgain_;   // 옵션 카드였다가 disconnect full 이 옵션을 버리고 같은 번호의 맨 요소로 다시 넣은 것
+    std::set<int> bareAgain_;   // 옵션 카드였다가 앞 단계가 옵션을 뗀 것 — disconnect full(같은 번호의 맨 요소로 다시 넣는다) · elform 내림(변환 · 절점 수 옵션)
     void forEachOrtho(const std::function<void(int, const std::array<int, 8>&, const Mesh::ElementVariant&)>& f) const;   // 살아 있는 `_ORTHO` 솔리드
     // op 이 절점을 옮기기 전 `_ORTHO` 요소 코너의 지금 좌표(찍기)와, 옮긴 뒤 그 찍기로 돌리기 — bend · warpage 가 쓴다
     std::unordered_map<int, Vector3D> orthoSnapshot() const;
@@ -910,7 +924,7 @@ private:
     //   없는 번호면 false
     bool curNodePos(int nid, Vector3D& p) const;
     bool deckNodePos(int nid, Vector3D& p, bool* original = nullptr) const;   // 인클루드를 빼고 — 겹친 번호도 적지 않는다(찍기 · original — 옮기지 않은 덱 자리)
-    mutable std::unordered_map<int, size_t> addedNodeIdx_;   // curNodePos 의 더한 절점 자리 — addedNodes_ 는 늘기만 한다
+    mutable std::unordered_map<int, size_t> addedNodeIdx_;   // curNodePos 의 더한 절점 자리 — addedNodes_ 는 늘기만 한다(쓰기가 지운 절점을 뺄 때 이 표도 비운다)
     mutable size_t addedNodeIdxSeen_ = 0;
 
     /** 만든 HEX8 이 뒤집혔으면 **상·하 절점을 맞바꿔** 바로 세운다.
@@ -1021,7 +1035,10 @@ private:
                             const std::vector<AddedElement>& offsetElements);
     void applyConnectionCZM(const std::vector<ShellElement>& sourceSurface,
                            std::vector<AddedElement>& offsetElements,
-                           const OffsetOperation& op);
+                           const OffsetOperation& op, int layerSecid);
+    bool sectionIdTaken(int secid, bool guess) const;
+    bool offsetNumbersRefused(const OffsetOperation& op);                                 // 적어 준 번호 · 응집 재질 — 층을 짓기 전에
+    int addCzmPart(const OffsetOperation& op, int layerSecid, const std::string& title);   // 응집 파트의 *PART · 섹션 · 재질 — PID 를 돌려준다
     void applyConnectionContact(const std::vector<ShellElement>& sourceSurface,
                                std::vector<AddedElement>& offsetElements,
                                int sourcePid, int newPid);
@@ -1032,7 +1049,7 @@ private:
                                      const MaterialModel& mat);
     void createCzmElementsForDualOffset(const std::vector<ShellElement>& sourceSurface,
                                        const std::map<int, int>& origToBottomNode,
-                                       const OffsetOperation& op);
+                                       const OffsetOperation& op, int layerSecid);
     void addContactHint(int sourcePid, int offsetPid);
 
     // Utility
