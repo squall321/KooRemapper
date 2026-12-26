@@ -959,12 +959,22 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
             }
         }
 
-        // 시간 간격에 쓰는 요소 길이(2026-12-26) — 솔리드는 부피 ÷ 가장 넓은 면, 사면체는 가장 짧은 높이, 셸은 넓이 ÷ min(가장 긴 변, 가장 긴
+        // 시간 간격에 쓰는 요소 길이(2026-12-26) — 솔리드는 부피 ÷ 가장 넓은 면, 사면체는 가장 짧은 높이(10 절점이면 그 절반), 셸은 넓이 ÷ min(가장 긴 변, 가장 긴
         // 대각선), 삼각형 셸은 가장 짧은 높이(이론서 26.1 · 26.3 · Vol_I 12-579 ISDO 0). 응집 요소는 길이가 아니라 강성과 밀도로 세고(Vol_I 12-525),
         // 두께 셸은 매뉴얼에 식이 없어 재지 않는다.
         {
             const auto ef = mesh.getPartSolidElform().find(pid);
             const bool cohesive = ef != mesh.getPartSolidElform().end() && ef->second >= 19 && ef->second <= 22;
+            // 10 절점 사면체(ELFORM 16 · 17)의 길이는 4 절점 사면체의 절반이다(Vol_I 41-101 Remark 11). 섹션을 모르면 카드가 말한다 — 10 절점 카드이거나
+            // 풀 때 10 절점이 되는 `_TET4TOTET10`(섹션은 16 이나 17 이어야 한다 — Vol_I 19-122)
+            const auto tetHeights = [&](const KooRemapper::Element& e) {
+                const auto t = e.topoType();
+                if (t != KooRemapper::ElementType::TET4 && t != KooRemapper::ElementType::TET10) return 1.0;
+                const auto* v = mesh.variantOf(e.id);
+                const bool ten = ef != mesh.getPartSolidElform().end() ? ef->second == 16 || ef->second == 17
+                               : t == KooRemapper::ElementType::TET10 || (v && v->kw >= 0 && mesh.variantKeywords[static_cast<size_t>(v->kw)].find("_TET4TOTET10") != std::string::npos);
+                return ten ? 1.5 : 3.0;
+            };
             int tshell = 0;
             for (const auto* e : byPart[pid]) {
                 MmFaceGeom fg;
@@ -985,7 +995,7 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
                     double widest = 0;
                     for (int fi : e->getValidFaceIndices())
                         if (mm_faceGeom(mesh, e->getFaceNodeIds(fi), fg)) widest = std::max(widest, fg.area);
-                    if (widest > 0) L = (e->topoType() == KooRemapper::ElementType::TET4 ? 3.0 : 1.0) * mm_elementVolume(mesh, *e) / widest;
+                    if (widest > 0) L = tetHeights(*e) * mm_elementVolume(mesh, *e) / widest;
                 }
                 if (L > 0 && (po.dtLen <= 0 || L < po.dtLen)) { po.dtLen = L; po.dtEid = e->id; }
             }
