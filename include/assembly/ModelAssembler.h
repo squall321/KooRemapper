@@ -464,6 +464,8 @@ public:
     // 적은 번호는 *PARAMETER 의 값으로 센다. 다 읽지 못했으면 unknown 에 그 자리를 적는다 — 새 번호를 내는 쪽이 curveIdDoubt 로 알린다
     static std::set<int> curveIds(const std::vector<const std::vector<std::string>*>& files, std::string& unknown);
     static std::string curveIdDoubt(const std::string& unknown, int first, int last);
+    // 번호를 글자로 박은 matswap 번들의 곡선이 덱의 번호(deck)와 겹치면 그 글 — 안 겹치면 빈 글
+    static std::string bundleCurveClash(const std::set<int>& deck, const std::vector<std::string>& cards);
     static int removeSectionSets(std::vector<std::string>& lines, int secid, int& kept);
     static int removeHourglassSets(std::vector<std::string>& lines, int hgid, int& kept);
     // 같은 묶음 셈으로 SECID 마다 정의한 묶음의 Card 1 줄 전부(나온 차례) — 둘 이상이면 두 번 정의됐다(StepForge 권고 D-681 · 이월 적용 ·

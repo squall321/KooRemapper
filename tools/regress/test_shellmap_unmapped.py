@@ -11,6 +11,7 @@
   A. 못 옮긴 절점이 있는 덱 — [WARN] 한 줄의 두 수가 산출에서 잰 수(자리가 평판과 같은 절점 · `info` 가 세는 음의 야코비안)와 같다 · 끝줄은 옮긴 수다 ·
      assemble 의 replace(shell_bent)도 같은 줄을 낸다 · 평판에서 이미 뒤집혀 있던 요소는 세지 않는다
   B. 모두 옮긴 덱(examples/shellmap_arc) — 그 글이 없고 끝줄은 전체 수다
+  C. 삼각형 셸(2026-12-26) — N4 를 0 으로 적은 셸도 읽는다. 전엔 rc 0 으로 버려 옮긴 자리가 틀렸다
 
 usage: test_shellmap_unmapped.py <KooRemapper 바이너리>
 """
@@ -91,6 +92,26 @@ def main():
             shutil.copy(os.path.join(EX, n), d)
         rc, log = run("shellmap", "arc_shell.k", "arc_flat.k", "o2.k")
         check("B 모두 옮긴 덱 — 그 글이 없고 끝줄은 전체 수다", rc == 0 and not said(log) and done(log) == [str(len(nodes(os.path.join(d, "arc_flat.k"), 10)))], (rc, log))
+        # C 삼각형으로 가른 같은 셸 — N4 를 N3 으로 적든 0 으로 적든 산출이 같다(전엔 0 으로 적은 셸을 말없이 버려 이웃한 절점을 못 옮겼다)
+        shell, kw = {True: [], False: []}, ""
+        for l in open(os.path.join(d, "arc_shell.k"), encoding="utf-8").read().split("\n"):
+            if l[:1] == "*":
+                kw = l.strip()
+            if kw == "*ELEMENT_SHELL" and l[:1] not in ("*", "$") and l.strip():
+                eid, pid, a1, a2, a3, a4 = (int(v) for v in l.split()[:6])
+                for zero, rows in shell.items():
+                    rows += ["".join("%10d" % v for v in (2 * eid + k, pid, *t, 0 if zero else t[2])) for k, t in enumerate(((a1, a2, a3), (a1, a3, a4)))]
+            else:
+                for rows in shell.values():
+                    rows.append(l)
+        got = {}
+        for zero, rows in shell.items():
+            with open(os.path.join(d, "tri.k"), "w", encoding="utf-8") as f:
+                f.write("\n".join(rows))
+            rc, log = run("shellmap", "tri.k", "arc_flat.k", "o4.k")
+            got[zero] = (rc, done(log), len(said(log)), nodes(os.path.join(d, "o4.k")) if rc == 0 else log[-400:])
+        check("C 삼각형 셸 — N4 를 0 으로 적어도 N3 으로 적은 것과 산출이 같고 절점을 모두 옮긴다", got[True] == got[False] and got[False][:3] == (0, done(log), 0) and
+              done(log) == [str(len(nodes(os.path.join(d, "arc_flat.k"), 10)))], {k: v[:3] for k, v in got.items()})
     finally:
         shutil.rmtree(d, ignore_errors=True)
     print("\n%s" % ("FAILED %d" % len(FAILS) if FAILS else "ALL PASS"))

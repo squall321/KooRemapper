@@ -177,6 +177,7 @@ bool ShellReader::parseElementShellSection(std::ifstream& file) {
                 // ★옛 6 절점 삼각형 꼴(N1 N2 N3 m12 m23 m31 0 0 — 2026-12-05 전 이 도구의 tria6)은 삼각형(N4 = N3)으로 — KFileReader 와 같은 규칙(G3)
                 if (tokens.size() >= 10 && n4 != n3 && parseInt(tokens[6]) > 0 && parseInt(tokens[7]) > 0 && parseInt(tokens[8]) == 0 && parseInt(tokens[9]) == 0)
                     n4 = n3;
+                if (n4 == 0) n4 = n3;   // N4 를 0 으로 적은 삼각형 — 전엔 그 셸을 말없이 버렸다(2026-12-26)
 
                 if (eid > 0 && n1 > 0 && n2 > 0 && n3 > 0 && n4 > 0) {
                     std::array<int, 4> nodeIds = {n1, n2, n3, n4};
@@ -193,6 +194,7 @@ bool ShellReader::parseElementShellSection(std::ifstream& file) {
                 int n2 = parseInt(line.substr(30, 10));
                 int n3 = parseInt(line.substr(40, 10));
                 int n4 = parseInt(line.substr(50, 10));
+                if (n4 == 0) n4 = n3;
 
                 if (eid > 0 && n1 > 0 && n2 > 0 && n3 > 0 && n4 > 0) {
                     std::array<int, 4> nodeIds = {n1, n2, n3, n4};

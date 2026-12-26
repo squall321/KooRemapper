@@ -7,6 +7,7 @@
   H  머리의 꼴마다 — 맨 번들과 산출이 같다(주석 줄은 빼고 견준다) · 모델의 칸 폭 셋
   E  첫 *END 뒤 — 쓰지 않는다(LS-DYNA 도 거기서 읽기를 멈춘다) · [WARN] 한 줄이 키워드 수를 말한다
   L  LONG=Y 번들 — rc 1 · 산출 없음 · 까닭
+  K  번호를 글자로 적은 번들 곡선 — 덱에 같은 번호(곡선 · 표)가 있으면 [WARN] 이 그 번호를 말한다
   X  동봉한 번들(examples/matswap/rubber.k) — 머리를 붙여도 같다
 사용: python3 -B tools/regress/test_matswap_bundle_head.py <KooRemapper 바이너리>
 """
@@ -73,6 +74,14 @@ def main():
             c.check("★L %s — LONG=Y 번들은 rc 1 · 산출 없음 · 파일과 까닭을 말한다" % way, rc == 1 and got is None and "r.k" in log and "LONG=Y" in log, (rc, got is None, log[-300:]))
             rc, log, got = go(way, "*KEYWORD LONG=S\n" + BODY)
             c.check("L %s — LONG=S(표준 폭)는 맨 번들과 같다" % way, rc == 0 and got == want, (rc, log[-300:]))
+
+        # K 번호를 글자로 적은 번들 곡선 — 덱에 같은 번호가 있으면 둘 다 남으니 말한다(전엔 말이 없었다 · LS-DYNA 는 겹친 번호로 멈춘다)
+        for own, hit in ((77, True), (78, False)):
+            for card in ("*DEFINE_CURVE", "*DEFINE_TABLE"):
+                c.put("k.k", deck(cards + [card, ("c", own)] + ([("c", 0.0, 0.0), ("c", 1.0, 1.0)] if card == "*DEFINE_CURVE" else [("c", 0.0)]), g))
+                for way in WAYS:
+                    rc, log, got = go(way, BODY + CURVE, "k.k")
+                    c.check("★K %s · 덱의 %s %d — %s" % (way, card, own, "번호를 말한다" if hit else "말이 없다"), rc == 0 and got and bool(warned(log, "[matswap]", "덱에 이미 있다", " 77 ")) == hit, (rc, log[-300:]))
 
         ex = open(os.path.join(HERE, "..", "..", "examples", "matswap", "rubber.k"), encoding="utf-8").read()
         c.check("X 동봉한 번들은 머리 없이 시작한다", not ex.lstrip().upper().startswith("*KEYWORD"), ex[:60])

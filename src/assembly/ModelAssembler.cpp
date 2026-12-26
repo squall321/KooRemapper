@@ -808,6 +808,13 @@ std::string ModelAssembler::curveIdDoubt(const std::string& unknown, int first, 
            (last > first ? " ~ " + std::to_string(last) : std::string()) + " 과 겹치지 않는지 본다";
 }
 
+std::string ModelAssembler::bundleCurveClash(const std::set<int>& deck, const std::vector<std::string>& cards) {
+    std::string unknown, same;
+    for (int id : curveIds({&cards}, unknown))
+        if (deck.count(id)) same += (same.empty() ? "" : " · ") + std::to_string(id);
+    return same.empty() ? same : "번들이 번호를 글자로 적은 곡선 · 표 · 함수 " + same + " 이(가) 덱에 이미 있다 — 같은 번호가 둘 남는다. 번들에서 그 번호를 *PARAMETER 의 &LCID1 꼴로 적으면 새 번호를 받는다";
+}
+
 // 덱 글자에서 번호 발급이 보는 **정의 카드 머리**만 남긴다(2026-11-08 · `addedDecks_`) — 키워드 줄마다 그 블록의 주석 아닌 첫
 // 데이터 줄 셋(제목 · Card 1 · Card 2). `inclMax` 의 훑기들(세트 · 곡선 · 접촉 · CNRB · ICID · 재질 · 모래시계 · 열 재질)은 모두 제목
 // 다음 첫 카드만 읽는다 — `*HOURGLASS` 는 카드마다 정의라 다 둔다. 번호가 커서로 지켜지는 큰 블록(`*NODE` · `*ELEMENT_*` ·
@@ -19477,6 +19484,7 @@ bool ModelAssembler::applyMatswap(const MatswapOperation& op, const std::string&
     std::vector<std::string> resolvedCards;
     for (const auto& c : bundle.cards)
         resolvedCards.push_back(mw_resolveLine(c, sortedRemap));
+    if (const std::string clash = bundleCurveClash(curves, resolvedCards); !clash.empty()) infoMessages.push_back("[WARN] [matswap] " + clash);
 
     // 9. Remove orphaned old keyword blocks — 재질은 위에서 지웠다(구조 재질 정의만)
     if (!midMode) {
@@ -22400,7 +22408,7 @@ bool ModelAssembler::applyContact(const ContactOperation& op) {
         const auto& act = op.actions[ai];
         if (const std::string w = ctSelectKeysUnusedWarning(ai, act.action, !act.scope.empty(), !act.includeKeys.empty(), !act.excludeKeys.empty()); !w.empty())
             std::cout << "[WARN] " << w << "\n";
-        if (const std::string w = act.action == "detect" ? ctDetectUnusedWarning(ai, act) : std::string(); !w.empty()) std::cout << "[WARN] " << w << "\n";
+        if (const std::string w = act.action == "detect" ? ctDetectUnusedWarning(ai, act) : ctFacingUnusedWarning(ai, act); !w.empty()) std::cout << "[WARN] " << w << "\n";
 
         if (act.action == "create") {
             // --- CREATE ---

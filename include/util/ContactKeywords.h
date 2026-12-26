@@ -111,6 +111,14 @@ std::string ctDetectUnusedWarning(size_t index, const Action& a) {
     return keys.empty() ? "" : "[contact] [" + std::to_string(index) + "] detect: " + keys + " 는 쓰지 않았다 — " + why;
 }
 
+// create 의 facing 은 양쪽에 as_segment 와 facing 이 있고 파트가 하나씩일 때만 쓴다 — 그 밖에 적은 facing 은 말한다(2026-12-26 — 전엔 말없이 겉면 전부를 썼다)
+template <class Action>
+std::string ctFacingUnusedWarning(size_t index, const Action& a) {
+    auto usable = [](const auto& s) { return s.asSegment && s.facing && (s.pids.empty() ? s.pid > 0 : s.pids.size() == 1); };
+    if (a.action != "create" || !(a.slave.facing || a.master.facing) || (usable(a.slave) && usable(a.master))) return "";
+    return "[contact] [" + std::to_string(index) + "] create: facing 은 slave 와 master 에 as_segment 와 함께 적고 파트가 하나씩일 때만 쓴다 — 이 접촉은 마주 보는 면만 고르지 않았다";
+}
+
 // skip_existing 의 값을 정한 낱말로 — all(· true · yes · on · 1)은 이미 있는 접촉 모두, tied 는 묶는 접촉만, 빈 값(· false · no · none · off · 0 · null · ~)은 건너뛰지
 // 않는다. 대소문자는 가리지 않고, 모르는 값이면 까닭을 돌려준다(단독 contact·assemble 공용). 예전엔 적은 글자를 tied · all 과만 견주어 true · All 이 아무것도 건너뛰지
 // 않았다 — 이미 묶인 쌍에 접촉을 하나 더 만들었다(rc 0 · 2026-12-26)

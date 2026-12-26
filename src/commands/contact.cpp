@@ -496,6 +496,8 @@ int runContact(const std::string& yamlFile, ConsoleOutput& console) {
             }
             if (const std::string w = KooRemapper::ctDetectUnusedWarning(i, a); !w.empty()) console.warning(w);
         }
+        for (size_t i = 0; i < actions.size(); ++i)
+            if (const std::string w = KooRemapper::ctFacingUnusedWarning(i, actions[i]); !w.empty()) console.warning(w);
     }
 
     std::string modelPath = resolvePath(modelFile);
@@ -752,24 +754,37 @@ int runContact(const std::string& yamlFile, ConsoleOutput& console) {
 
             // Facing filter: when both slave and master have as_segment+facing,
             // use detect algorithm to extract only mutually facing segments
+            auto partsOf = [](const ContactAction::Side& s) { return !s.pids.empty() ? s.pids : s.pid > 0 ? std::vector<int>{s.pid} : std::vector<int>{}; };
+            const std::vector<int> slavePids = partsOf(act.slave), masterPids = partsOf(act.master);
             bool useFacingFilter = (act.slave.asSegment && act.slave.facing &&
                                     act.master.asSegment && act.master.facing &&
-                                    act.slave.pid > 0 && act.master.pid > 0);
+                                    slavePids.size() == 1 && masterPids.size() == 1);
+            // as_segment 는 그 쪽 파트 모두의 겉면이다(assemble 과 같다 · 2026-12-26 — 전엔 pids 로 적으면 말없이 파트 세트를 냈다)
+            auto surfaceOf = [&](const std::vector<int>& pids, std::string& names) {
+                std::vector<std::array<int,4>> all;
+                for (int p : pids) {
+                    names += (names.empty() ? "" : " · ") + std::to_string(p);
+                    const auto f = ct_extractSurface(mesh, p);
+                    all.insert(all.end(), f.begin(), f.end());
+                }
+                return all;
+            };
 
             if (useFacingFilter) {
                 double tol = act.detectTolerance;
                 double angle = act.detectNormalAngle;
-                auto slaveFacesAll = ct_extractSurface(mesh, act.slave.pid);
-                auto masterFacesAll = ct_extractSurface(mesh, act.master.pid);
+                const int slavePid = slavePids[0], masterPid = masterPids[0];
+                auto slaveFacesAll = ct_extractSurface(mesh, slavePid);
+                auto masterFacesAll = ct_extractSurface(mesh, masterPid);
                 if (slaveFacesAll.empty() || masterFacesAll.empty()) {
                     console.warning("[contact] No surface found for facing filter (slave:" +
-                        std::to_string(act.slave.pid) + " master:" + std::to_string(act.master.pid) + ")");
+                        std::to_string(slavePid) + " master:" + std::to_string(masterPid) + ")");
                 } else {
                     auto pairs = ct_detectContacting(slaveFacesAll, masterFacesAll, mesh,
-                        act.slave.pid, act.master.pid, tol, angle);
+                        slavePid, masterPid, tol, angle);
                     if (pairs.empty()) {
                         console.warning("[contact] No facing segments found between PID " +
-                            std::to_string(act.slave.pid) + " and PID " + std::to_string(act.master.pid));
+                            std::to_string(slavePid) + " and PID " + std::to_string(masterPid));
                     } else {
                         // Collect unique facing faces for each side
                         std::set<int> sIdxSet, mIdxSet;
@@ -780,11 +795,11 @@ int runContact(const std::string& yamlFile, ConsoleOutput& console) {
 
                         ssid = ids.issue(KooRemapper::ids::Ns::Set);
                         insertBlocks.push_back(ct_generateSetSegment(ssid, sFaces,
-                            "Slave_PID" + std::to_string(act.slave.pid) + "_facing"));
+                            "Slave_PID" + std::to_string(slavePid) + "_facing"));
                         sstyp = 0;
                         msid = ids.issue(KooRemapper::ids::Ns::Set);
                         insertBlocks.push_back(ct_generateSetSegment(msid, mFaces,
-                            "Master_PID" + std::to_string(act.master.pid) + "_facing"));
+                            "Master_PID" + std::to_string(masterPid) + "_facing"));
                         mstyp = 0;
                         console.println("[contact] Facing filter: " +
                             std::to_string(slaveFacesAll.size()) + " -> " + std::to_string(sFaces.size()) +
@@ -794,20 +809,19 @@ int runContact(const std::string& yamlFile, ConsoleOutput& console) {
                 }
             } else {
             // Determine slave side
-            if (act.slave.asSegment && act.slave.pid > 0) {
+            std::string names;
+            if (act.slave.asSegment && !slavePids.empty()) {
                 // Extract surface → SET_SEGMENT
-                auto faces = ct_extractSurface(mesh, act.slave.pid);
+                auto faces = surfaceOf(slavePids, names);
                 if (faces.empty()) {
-                    console.warning("[contact] No surface found for slave PID " +
-                                std::to_string(act.slave.pid));
+                    console.warning("[contact] No surface found for slave PID " + names);
                 } else {
                     ssid = ids.issue(KooRemapper::ids::Ns::Set);
                     insertBlocks.push_back(ct_generateSetSegment(ssid, faces,
-                        "Slave_PID" + std::to_string(act.slave.pid)));
+                        "Slave_PID" + std::to_string(slavePids[0])));
                     sstyp = 0;
                     console.println("[contact] Created SET_SEGMENT " + std::to_string(ssid) +
-                                  " (" + std::to_string(faces.size()) + " faces) for slave PID " +
-                                  std::to_string(act.slave.pid));
+                                  " (" + std::to_string(faces.size()) + " faces) for slave PID " + names);
                 }
             } else if (!act.slave.pids.empty()) {
                 // Multiple PIDs → SET_PART
@@ -823,19 +837,18 @@ int runContact(const std::string& yamlFile, ConsoleOutput& console) {
             }
 
             // Determine master side (similar logic)
-            if (act.master.asSegment && act.master.pid > 0) {
-                auto faces = ct_extractSurface(mesh, act.master.pid);
+            names.clear();
+            if (act.master.asSegment && !masterPids.empty()) {
+                auto faces = surfaceOf(masterPids, names);
                 if (faces.empty()) {
-                    console.warning("[contact] No surface found for master PID " +
-                                std::to_string(act.master.pid));
+                    console.warning("[contact] No surface found for master PID " + names);
                 } else {
                     msid = ids.issue(KooRemapper::ids::Ns::Set);
                     insertBlocks.push_back(ct_generateSetSegment(msid, faces,
-                        "Master_PID" + std::to_string(act.master.pid)));
+                        "Master_PID" + std::to_string(masterPids[0])));
                     mstyp = 0;
                     console.println("[contact] Created SET_SEGMENT " + std::to_string(msid) +
-                                  " (" + std::to_string(faces.size()) + " faces) for master PID " +
-                                  std::to_string(act.master.pid));
+                                  " (" + std::to_string(faces.size()) + " faces) for master PID " + names);
                 }
             } else if (!act.master.pids.empty()) {
                 msid = ids.issue(KooRemapper::ids::Ns::Set);

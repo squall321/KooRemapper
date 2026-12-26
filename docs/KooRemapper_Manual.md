@@ -4078,6 +4078,9 @@ assemble 에서 여러 파트를 함께 바꿔 옛 재질이 덱에서 사라지
 `*PART` 가 옛 재질 · 섹션을 같이 쓰는 줄 모르고 그 정의를 지웠습니다(위치 인자 꼴은 제목이 빈 `*PART` 도) — 모두 종료 코드 0. 같은 읽개를 쓰는
 matdb 는 그런 파트의 `*PART` TMID 와 `*MAT_ADD_THERMAL_EXPANSION` 을 빠뜨렸습니다. 회귀 `test_keyword_width_ops.py` C · D.
 
+**글자로 적은 곡선 번호(2026-12-26).** 번들이 `&LCID1` 없이 번호를 글자로 적은 곡선 · 표 · 함수는 그 번호 그대로 들어갑니다. 덱(인클루드까지)에 같은 번호가 있으면 둘 다 남으니
+`[WARN]` 이 그 번호를 말합니다. 번들에서 `*PARAMETER` 의 `&LCID1` 꼴로 적으면 새 번호를 받습니다. 이 전 판은 말이 없었습니다(종료 코드 0). 회귀 `test_matswap_bundle_head.py` K.
+
 **다른 파트가 같이 쓰는 번호(2026-12-26).** 바꾸지 않는 파트가 쓰는 재질 · 섹션 · 모래시계는 그대로 두고 번들에 새 번호를 줍니다. 그 파트가 옵션 꼴(`*PART_CONTACT` ·
 `_INERTIA` …)이어도, 층마다 재질을 적는 파트(`*PART_COMPOSITE` · `*PART_STACKED_ELEMENTS`)여도, 인클루드 안에 있어도, 같은 assemble 의 앞 op 이 덧붙인
 것(`extract_surface` 의 셸 …)이어도 셉니다. 번호를 `&변수` 로 적은 파트가 있으면 지우지 않습니다. 이 전 판은 주 덱의 맨 `*PART` 만 세어 그
@@ -4365,6 +4368,9 @@ contacts:
     master: { pid: 2, as_segment: true }
 ```
 
+`pids` 로 파트를 여럿 적으면 그 파트들의 겉면을 한 세그먼트 세트에 담습니다(2026-12-26 — 이 전 판의 단독 `contact` 는 `as_segment` 를 쓰지 않고 파트 세트를 냈습니다 · 종료
+코드 0). 회귀 `test_contact_segment_sides.py`.
+
 #### 모드 4: 세그먼트 + facing 필터
 
 ```yaml
@@ -4376,6 +4382,8 @@ contacts:
     tolerance: 0.05
     normal_angle: 30
 ```
+
+`facing` 은 양쪽에 `as_segment` 와 함께 적고 파트가 하나씩일 때만 씁니다. 그 밖에 적으면 겉면 전부로 만들고 `[WARN]` 이 그렇게 말합니다(2026-12-26 — 전에는 말이 없었습니다).
 
 #### 모드 5: Single Surface 자기접촉
 

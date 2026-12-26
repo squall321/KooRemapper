@@ -382,6 +382,7 @@ int runMatswap(const std::string& modelFile, const std::string& bundleFile,
     std::vector<std::string> resolvedCards;
     for (const auto& c : bundle.cards)
         resolvedCards.push_back(msw_resolveLine(c, sortedRemap));
+    if (const std::string clash = KooRemapper::ModelAssembler::bundleCurveClash(curves, resolvedCards); !clash.empty()) console.warning("[matswap] " + clash);
 
     // 8. Remove orphaned old cards from model
     //    그 번호의 **묶음만** 지운다(3차 3판 L-10 — 예전엔 첫 묶음이 같으면 블록을 통째로 지워 쌓인 다른 파트의 섹션 · 모래시계를 잃었다)
