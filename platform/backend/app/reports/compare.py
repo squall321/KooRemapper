@@ -118,7 +118,7 @@ def _height(mm: float) -> str:
 
 
 def _verdict(a: dict, b: dict, ra: dict, rb: dict, what: str, unit: str) -> dict:
-    """기준 a 에 견준 b — {headline, points[], caveats[], ratio, same_places, same_set}. 같은 번호의 파트가 하나도 없으면 ratio 가 null 이다."""
+    """기준 a 에 견준 b — {headline, points[], caveats[], ratio, same_places, same_set}. 같은 번호의 파트가 하나도 없거나 기준의 값이 0 이면 ratio 가 null 이다."""
     kind = ra["kind"] if ra["kind"] == rb["kind"] else None
     place = "위치" if kind == "impact" else "방향"
     name = lambda p: a["names"].get(p) or b["names"].get(p) or f"파트 {p}"
@@ -131,7 +131,7 @@ def _verdict(a: dict, b: dict, ra: dict, rb: dict, what: str, unit: str) -> dict
     apart = [f"{which} 리포트에만 있는 {name(s['top'][0])}({num(s['top'][1])} {unit})" for which, s in (("기준", a), ("견준", b)) if s["top"][0] not in keep]
     a, b = _shared(a, keep), _shared(b, keep)
     (pa, va, wa), (pb, vb, wb) = a["top"], b["top"]
-    r, na, nb = vb / va, len(a["cases"]), len(b["cases"])
+    r, na, nb = vb / va if va > 0 else None, len(a["cases"]), len(b["cases"])
     peak = lambda side, i: max(side["cases"][i]["v"].values())
     pairs = _pairs(a["cases"], b["cases"], kind) if kind else []
     whole = bool(pairs) and len(pairs) >= WHOLE * max(na, nb)
@@ -145,8 +145,10 @@ def _verdict(a: dict, b: dict, ra: dict, rb: dict, what: str, unit: str) -> dict
     one = f"({num(met[0][0])} → {num(met[0][1])} {unit})" if len(met) == 1 else ""
 
     span = f"{num(va)} → {num(vb)} {unit}"
-    split = trend is not None and (r > 1 + SAME > trend or r < 1 - SAME < trend)
-    if split:
+    split = r is not None and trend is not None and (r > 1 + SAME > trend or r < 1 - SAME < trend)
+    if r is None:             # 기준의 값이 0 — 몇 배인지는 말할 수 없다
+        lead = f"최악 {josa(what, '은', '는')} 기준이 0이라 몇 배인지 셀 수 없습니다({span})." if vb > 0 else f"{josa(what, '은', '는')} 두 리포트 모두 0입니다."
+    elif split:
         lead = f"최악 {josa(what, '은', '는')} {change(r, True)}({span}), " + (
             f"같은 {place} {len(met)}개에서는 {change(trend)}{one}." if alone else f"같은 {place}끼리 견주면 가운뎃값이 {change(trend)}." if whole else f"{place}의 가운뎃값은 {change(trend)}({num(ma)} → {num(mb)} {unit}).")
     else:
@@ -172,14 +174,16 @@ def _verdict(a: dict, b: dict, ra: dict, rb: dict, what: str, unit: str) -> dict
         n = len(both)
         text = (f"견준 파트 {n}개가 모두 {'높아졌' if up else '낮아졌'}습니다." if n > 1 and n in (len(up), len(down)) else f"견준 파트 {n}개가 모두 비슷합니다(±{SAME:.0%} 안)." if not up and not down
                 else f"견준 파트 {n}개 가운데 {len(up)}개가 높아지고 {len(down)}개가 낮아졌습니다.")
-        for word, some in (("높아진", up), ("낮아진", down)):
-            if some:
-                p, x, y = max(some, key=lambda q: abs(q[2] - q[1]))
+        for word, moved in (("높아진", up), ("낮아진", down)):
+            if moved:
+                p, x, y = max(moved, key=lambda q: abs(q[2] - q[1]))
                 text += f" 가장 크게 {word} 파트는 {name(p)}입니다({num(x)} → {num(y)} {unit})."
         say("parts", text)
     among = "두 리포트에 다 있는 파트 가운데 " if apart else ""
-    say("worst", f"{among}가장 나쁜 파트는 두 리포트 모두 {name(pa)}입니다." if pa == pb else f"{among}가장 나쁜 파트가 바뀌었습니다 — {name(pa)} → {name(pb)}.")
-    if wa["where"] and wb["where"]:
+    some = va > 0 and vb > 0      # 모두 0 이면 가장 나쁜 파트 · 방향이 없다
+    if some:
+        say("worst", f"{among}가장 나쁜 파트는 두 리포트 모두 {name(pa)}입니다." if pa == pb else f"{among}가장 나쁜 파트가 바뀌었습니다 — {name(pa)} → {name(pb)}.")
+    if some and wa["where"] and wb["where"]:
         at = {(a["cases"][i]["case"], b["cases"][j]["case"]) for i, j in pairs}
         say("where", f"가장 나쁜 {place}도 같습니다 — {wb['where']}." if (wa["case_key"], wb["case_key"]) in at else f"가장 나쁜 {josa(place, '이', '가')} 바뀌었습니다 — {wa['where']} → {wb['where']}.")
 

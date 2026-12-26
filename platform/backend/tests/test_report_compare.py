@@ -152,6 +152,24 @@ def test_impact_places_and_single_runs():
     assert any("종류가 다른" in c for c in compare([_rep("a", {n: 1 for n in FACE}), one("b", 2.0)])["others"][0]["caveats"])
 
 
+def test_a_base_of_zero_has_no_ratio():
+    """두 리포트에 다 있는 파트의 기준 값이 0 이면 몇 배인지 말하지 않는다 — 셈이 멈추지도 않는다(최악 파트가 한쪽에만 있을 때 생긴다)."""
+    old = _rep("a", dict.fromkeys(FACE, 900.0), motor=0.0)
+    new = _rep("b", dict.fromkeys(FACE, 0.0), motor=120.0)
+    for rep, drop in ((old, ("3",)), (new, ("1", "3"))):
+        for c in rep["cases"]:
+            for p in drop:
+                del c["parts_metrics"][p]
+    o = compare([old, new])["others"][0]                       # 다 있는 파트는 2 번 하나 — 0 → 120
+    assert o["ratio"] is None and o["headline"] == "두 리포트에 다 있는 파트로 보면 최악 응력은 기준이 0이라 몇 배인지 셀 수 없습니다(0 → 120 MPa)."
+    assert _texts(o)["parts"].endswith("(0 → 120 MPa).") and not {"worst", "where"} & set(_texts(o))
+    for c in new["cases"]:
+        c["parts_metrics"]["2"]["peak_stress"] = 0.0
+        c["parts_metrics"]["4"] = {"peak_stress": 70.0}
+    o = compare([old, new])["others"][0]
+    assert o["ratio"] is None and o["headline"] == "두 리포트에 다 있는 파트로 보면 응력은 두 리포트 모두 0입니다."
+
+
 def test_nothing_in_common_to_measure():
     empty = {"id": "b", "kind": "sphere", "drop_height": None, "parts": None, "summary": None, "sim_params": None, "cases": []}
     assert compare([_rep("a", {n: 1 for n in FACE}), empty]) == {"measured": False, "metric": None, "unit": None, "base": "a", "others": [], "parts": []}
