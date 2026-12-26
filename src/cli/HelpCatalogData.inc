@@ -835,10 +835,11 @@ output: box_drop_db.k
 preset: drop
 dt: 0.0001
 dt_plot: 0.005
+dt_dump: 5000
 )KRH"}},
      {"KooRemapper generate box box.yaml", "KooRemapper database db.yaml"},
      {},
-     {"덱에 이미 있는 *DATABASE_* 카드는 다시 넣지 않는다([SKIP]) — 그 카드의 간격 · 칸도 고치지 않는다. 인클루드에 든 카드와 assemble 의 앞 단계가 넣은 카드도 있는 카드다", "  (2026-12-26 — 전엔 주 덱만 보아 같은 카드를 한 벌 더 넣었다 · rc 0)", "ascii · binary · extent 는 흐름 꼴(binary: {d3plot: 1.0e-5})로 적어도 줄 꼴과 같다(2026-12-26 — 전엔 말없이 버렸다 · rc 0)"}},
+     {"덱에 이미 있는 *DATABASE_* 카드는 다시 넣지 않는다([SKIP]) — 그 카드의 간격 · 칸도 고치지 않는다. 인클루드에 든 카드와 assemble 의 앞 단계가 넣은 카드도 있는 카드다", "  (2026-12-26 — 전엔 주 덱만 보아 같은 카드를 한 벌 더 넣었다 · rc 0)", "ascii · binary · extent 는 흐름 꼴(binary: {d3plot: true})로 적어도 줄 꼴과 같다(2026-12-26 — 전엔 말없이 버렸다 · rc 0)", "★D3DUMP · RUNRSF · D3DRLF 의 첫 칸은 시간이 아니라 횟수다(D3DUMP · RUNRSF 는 계산 사이클, D3DRLF 는 이완의 수렴 검사). dt_dump: 5000 처럼 정수를", "  주면 D3DUMP · RUNRSF 에 정수로 적는다(assemble 의 type: database 도 dt_dump 를 받는다). 안 주면 전처럼 시간 값(dt_plot×10)이 들어가고, 1 보다 작거나", "  정수가 아닌 값은 [WARN] 으로 말한다(2026-12-26 — 전엔 말이 없었다 · rc 0). D3DRLF 에는 dt_plot 이 들어간다 — 산출 덱에서 고친다"}},
     {"hfdamp", "하중·경계·접촉", "작은 요소 고주파 진동 억제 *DAMPING_FREQUENCY_RANGE_DEFORM", "감쇠 damping 고주파", "KooRemapper hfdamp <config.yaml>",
      {{"box.yaml", R"KRH(output: box.k
 lx: 20.0

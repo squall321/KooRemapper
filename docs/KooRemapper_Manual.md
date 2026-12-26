@@ -5485,6 +5485,7 @@ output: model_db.k
 preset: drop           # all/drop/crash/static/thermal/forming/modal/minimal
 dt:     0.001          # ASCII 출력 간격 (기본 0.001)
 dt_plot: 0.01          # D3PLOT 간격 (기본 dt×10)
+dt_dump: 5000          # D3DUMP · RUNRSF — 몇 계산 사이클마다 쓸지 (시간이 아니라 횟수)
 ```
 
 ### YAML 형식 (개별 지정)
@@ -5528,6 +5529,16 @@ extent:
 **ASCII (20종):** glstat, matsum, nodout, elout, rcforc, sleout, spcforc, nodfor, rwforc, secforc, jntforc, bndout, abstat, swforc, ssstat, deforc, disbout, ncforc, tprint, massout
 
 **Binary (6종):** d3plot, d3thdt, d3dump, runrsf, intfor, d3drlf
+
+> **D3DUMP · RUNRSF · D3DRLF 의 첫 칸은 시간 간격이 아니라 횟수입니다**(LS-DYNA Vol_I `*DATABASE_BINARY`). D3DUMP · RUNRSF 는 계산 사이클 몇 번마다, D3DRLF 는
+> 동적 이완의 수렴 검사 몇 번마다 쓸지입니다.
+>
+> - `dt_dump` 에 1 이상의 정수를 주면 D3DUMP · RUNRSF 에 정수로 적습니다(`dt_dump: 100000` → `100000`. 예전에는 `1e+05` 로 적었습니다). `assemble` 의
+>   `- type: database` 도 `dt_dump` 를 받습니다(2026-12-26).
+> - 주지 않으면 예전처럼 시간 값(단독 `dt_plot`×10, `assemble` 은 `dt`)이 들어갑니다. 적은 값이 1 보다 작거나 정수가 아니면 그 카드와 값을 `[WARN]` 한 줄로 말합니다
+>   (2026-12-26 — 예전에는 말이 없었습니다 · 종료 코드는 0 그대로).
+> - D3DRLF 에는 `dt_plot` 이 들어갑니다. d3plot 과 함께 쓰는 값이라 따로 줄 키가 없으니, 산출 덱에서 그 칸을 고치십시오.
+> - 기본을 몇 사이클로 둘지는 정하지 않았습니다. 회귀 `test_database_binary_cycles.py`.
 
 ### 동작
 - 기존 `*DATABASE_*` 키워드를 스캔하여 중복 건너뛰기 (`[SKIP]` 표시) — 1열의 `*` 줄만 카드입니다. `*COMMENT` 글 · 제목 속 들여 쓴
@@ -6329,6 +6340,7 @@ dynain 또는 K 파일의 `*NODE` 블록에서 일치하는 NID만 좌표 갱신
   preset: crash     # all | drop | crash | static | thermal | forming | modal | minimal
   dt: 0.0001        # ASCII 출력 간격 (초)
   dt_plot: 0.001    # d3plot 출력 간격
+  dt_dump: 5000     # d3dump · runrsf 를 쓸 계산 사이클 수 (시간이 아니라 횟수 — §37)
 ```
 
 > **프리셋은 위 8종뿐입니다.** 예전 판이 적었던 **`nve` 는 없는 프리셋**이고,

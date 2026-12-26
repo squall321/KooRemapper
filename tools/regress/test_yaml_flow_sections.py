@@ -124,8 +124,8 @@ def main():
                 ("battery", ("battery", "c.yaml"), BAT, "tabs", ("width: 5.0",)), ("battery", ("battery", "c.yaml"), BAT, "indenter", ("radius: 3.0",)),
                 ("battery", ("battery", "c.yaml"), BAT, "ground_plate", ("gap: 0.5",)), ("battery", ("battery", "c.yaml"), BAT, "contact", ("sst_self: 0.77",)),
                 ("battery", ("battery", "c.yaml"), BAT, "batch", ("tiers: [-1]", "phases: [1, 2]")), ("battery wound", ("battery", "c.yaml"), cell % (1, "wound"), "wound", ("n_winds: 3",)),
-                ("battery phase 2", ("battery", "c.yaml"), cell % (2, "stacked"), "swelling", ("enabled: true", "soc: 0.5")), ("database", ("database", "c.yaml"), DB, "ascii", ("glstat: 1.0e-7",)),
-                ("database", ("database", "c.yaml"), DB, "binary", ("d3plot: 1.0e-5",)), ("database", ("database", "c.yaml"), DB, "extent", ("neiph: 3",)),
+                ("battery phase 2", ("battery", "c.yaml"), cell % (2, "stacked"), "swelling", ("enabled: true", "soc: 0.5")), ("database", ("database", "c.yaml"), DB, "ascii", ("glstat: true",)),
+                ("database", ("database", "c.yaml"), DB, "binary", ("d3plot: true",)), ("database", ("database", "c.yaml"), DB, "extent", ("neiph: 3",)),
                 ("ale", ("ale", "c.yaml"), ALE, "detonation", ("pid: 5", "x: 100.0", "y: 50.0", "z: 0.0", "lt: 0.0")),
                 ("warpage", ("warpage", "c.yaml"), "model: p.k\noutput: o\n" + warp, "data_bbox", ("x_min: -2.0", "x_max: 8.0", "y_min: -2.0", "y_max: 8.0")),
                 ("generate-var", ("generate-var", "c.yaml", "o.k"), curved, "cross_section", ("width: 3", "thickness: 1.5"))):

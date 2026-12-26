@@ -11,6 +11,7 @@
 #include "commands/cnrb2solid.h"
 #include "commands/hfdamp.h"
 #include "commands/battery.h"
+#include "commands/database.h"          // db_binaryFirstField · db_countWarning — 단독 database 와 같은 첫 칸
 #include "battery/BatteryIdShift.h"   // battery 덱의 번호를 족마다 옮긴다(assemble battery)
 #include "assembly/DeflectionGrid.h"
 #include "assembly/FormulaEvaluator.h"
@@ -23733,6 +23734,7 @@ bool ModelAssembler::applyDatabase(const DatabaseOperation& op) {
         blk << buf;
         ++inserted;
     }
+    std::map<std::string, double> written;   // 적은 binary 카드 → 첫 칸의 값
     for (const auto& [name, kw] : BINARY_KW) {
         if (!enabledBinary.count(name)) continue;
         std::string kwUp = kw;
@@ -23741,12 +23743,15 @@ bool ModelAssembler::applyDatabase(const DatabaseOperation& op) {
         double interval = dt;
         if (std::string(name) == "d3plot") interval = dtPlot;
         else if (std::string(name) == "d3thdt") interval = dtThdt;
+        else if (op.dtDump > 0 && (std::string(name) == "d3dump" || std::string(name) == "runrsf")) interval = op.dtDump;
+        written[name] = interval;
         blk << kw << "\n";
-        blk << "$#        dt      lcdt      beam     npltc    psetid\n";
-        snprintf(buf, sizeof(buf), "%10.4g%10d%10d%10d%10d\n", interval, 0, 0, 0, 0);
+        blk << (db_countsCycles(name) ? "$#      cycl" : "$#        dt") << "      lcdt      beam     npltc    psetid\n";
+        snprintf(buf, sizeof(buf), "%s%10d%10d%10d%10d\n", db_binaryFirstField(name, interval).c_str(), 0, 0, 0, 0);
         blk << buf;
         ++inserted;
     }
+    if (const std::string w = db_countWarning(written); !w.empty()) infoMessages.push_back("[WARN] " + w);
     if (extentBinary && existing.count("*DATABASE_EXTENT_BINARY")) ++kept;
     else if (extentBinary) {
         blk << "*DATABASE_EXTENT_BINARY\n";

@@ -487,6 +487,7 @@ struct DatabaseOperation {
     double dt = 0.001;              // ASCII output interval
     double dtPlot = 0.0;            // d3plot interval (0 = dt*10)
     double dtThdt = 0.0;            // d3thdt interval (0 = dt)
+    double dtDump = 0.0;            // d3dump · runrsf 첫 칸 — 계산 사이클 수(0 = 예전대로 dt)
     // Individual toggles (used when preset is empty)
     std::vector<std::string> enabledAscii;
     std::vector<std::string> enabledBinary;
