@@ -659,6 +659,15 @@ PyYAML(플랫폼 argbuild · pyKooCAE — 기본 폭 80)은 긴 값을 여러 �
   중간절점도 0(섹션 그대로)입니다. 실수 칸 폭은 16(long 20) · 콤마 Card 2 는 콤마로 씁니다. 이 전 판은 refine 이 자식을 맨 `*ELEMENT_SHELL` 로 써
   덧카드를 글 없이 버렸고, quad8 · tria6 · 셸 내림은 Card 1 만 고쳐 쓰고 Card 2 · 3 · 4 를 버려 키워드만 남은 깨진 덱(다음 요소의 Card 1 을
   두께로 읽는다 — StepForge `assembled.k` 실측: 140 요소가 되읽기 94)을 종료 코드 0 으로 냈습니다. 회귀 `test_shell_option_cards.py`(P · 17 항).
+- **셸의 변환 옵션도 솔리드의 변환 옵션과 같은 규칙입니다**(2026-12-26) — `*ELEMENT_SHELL_SHL4_TO_SHL8` 은 3 · 4 절점으로 적은 셸을 LS-DYNA 가 6 · 8 절점 셸로 바꾸게 하는 옵션이고,
+  그 파트의 ELFORM 은 23 이나 24 여야 합니다(Vol_I *ELEMENT_SHELL Remark 9).
+  - 1차 ELFORM 으로 내리는 `elform` 은 키워드에서 이 옵션을 떼고 절점 카드는 그대로 둡니다(「conversion option dropped from N shell element(s)」).
+  - `quad8` · `tria6` · `elform` 23 · 24 는 이 옵션을 떼고 중간절점까지 적은 카드를 씁니다.
+  - `refine` 이 지은 요소는 부모의 키워드를 이 옵션째 받습니다. 절점은 3 · 4 개이고 ELFORM 은 그대로입니다.
+  - 같이 적은 두께 · BETA · OFFSET · DOF 옵션과 그 카드는 위 표대로 남습니다.
+
+  이 전 판은 `elform` 이 1차 섹션 아래 이 옵션을 남겼고, `quad8` · `elform 23` 은 8 절점 카드를 이 옵션 아래에 적었으며, `refine` 은 새 요소를 옵션 없는 `*ELEMENT_SHELL` 에 적어 ELFORM 23
+  파트가 4 절점 요소를 가졌습니다. 모두 종료 코드 0 이었습니다. 회귀 `test_shell_conversion_option.py`.
 - **COMPOSITE 를 아는 곳** — 리더 · 색인(assemble 계열의 지우기 · 왕복 검증 · info 의 「파트 미정의」) · cleanup-nodes(층 줄의 MID · 두께를
   절점으로 세지 않는다 — 이 전 판은 되읽기에서 rc 1) · extract-parts(그 파트를 뽑고 층 MID 의 재질도 싣는다 — 이 전 판은 「요소가 없다」) ·
   matswap · matdb(층이 가리키는 MID 를 쓰임으로 보아 지우지 않는다). cnrb2spring · 단독 merge · hfdamp · cclip 도 2026-12-04 부터 자체 줄
@@ -811,8 +820,8 @@ warpage · offset — 그 op 의 키와 공통 `E` · `nu`)의 수 칸은 값 **
   첫 칸이 MID 또는 PID)는 빼고(§11), **한 키워드 아래 쌓인 재질(Card Sets)도** 셉니다(2026-11-08 · 공용 훑기 `parser/MaterialIds.h`).
   묶음 한 벌의 줄 수를 Vol II 가 정하는 꼴 — `*MAT_ELASTIC`(001 · Card 1.1 은 E < 0 일 때 · `_FLUID` 면 Card 2) · `*MAT_PLASTIC_KINEMATIC`(003)
   2 · `*MAT_VISCOELASTIC`(006) 1 · `*MAT_NULL`(009) 1 · `*MAT_RIGID`(020) 3(빈 Card 2 · 3 도 카드) · `*MAT_PIECEWISE_LINEAR_PLASTICITY`(024 ·
-  옵션 없는 꼴) 4 — 은 묶음마다 MID 를 정확히 읽고, 그 밖의 꼴은 행마다 첫 칸 숫자를 넉넉히 셉니다(새 번호 · 겹침 검사만 — 「그 재질이
-  있나」 는 묶음의 Card 1). 예전엔 블록마다 첫 카드만 세어 쌓인 둘째 MID 를 새 재질이 다시 냈고, op 마다 따로 센 훑기는 TMID 로 커서를
+  옵션 없는 꼴) 4 · `*MAT_MOONEY-RIVLIN_RUBBER`(027 · 2026-12-26) 2(빈 Card 2 도 카드) — 은 묶음마다 MID 를 정확히 읽고(쉼표로 적은 줄도 · 2026-12-26), 그 밖의 꼴은 행마다 첫 칸 숫자를
+  넉넉히 셉니다(새 번호 · 겹침 검사만 — 「그 재질이 있나」 는 묶음의 Card 1). 예전엔 블록마다 첫 카드만 세어 쌓인 둘째 MID 를 새 재질이 다시 냈고, op 마다 따로 센 훑기는 TMID 로 커서를
   올렸습니다(TMID 50 → 새 MID 51). 같은 셈을 쓰는 자리 — 공용 커서(assemble 계열 · `id_floor` 의 `pid_start` · `cad_solid_merge_to_deck`) ·
   `matswap`(단독 · assemble) · `cclip` · `ale` · `cnrb2solid` · `cnrb2spring`(고정 번호대 겹침 — TMID 로 거짓 겹침을 내던 것을 고쳤고 쌓인
   MID 와의 진짜 겹침을 잡는다) · `matdb` 의 `match_part`. assemble 의 `matswap` · `matdb` 는 같은 실행의 앞 op 이 낸 번호도 피합니다
@@ -1076,10 +1085,13 @@ LS-DYNA 는 카드의 0 을 「기본값」 으로 읽습니다. 이 전 판은 
   요소로 읽었고, `elform 23` 뒤에 2차 요소로 만든 재질 묶음을 넣는 `matswap` 이 요소의 절반을 잃었습니다(종료 코드 0).
 - `cleanup-nodes` 와 `extract-parts` 는 한 `*SECTION_SOLID` 아래 쌓인 둘째 섹션도 읽습니다. 이 전 판은 첫 섹션만 읽어 `extract-parts` 가 절점의 절반을 빠뜨렸고, `cleanup-nodes` 는
   섹션이 없는 조각에서 쓰이는 절점을 지웠습니다(종료 코드 0).
-- **한계.** 섹션 없는 20 절점 카드는 육면체로 봅니다. 3차 사면체(ELFORM 27)도 20 절점이라 카드로는 가르지 못합니다. 15 · 21 · 40 절점은 코너의 차례를 모르므로 기하가 필요한 op 은
-  섹션이 있을 때처럼 거절합니다.
+- **섹션 없는 20 절점 카드는 절점의 자리로 육면체와 3차 사면체를 가릅니다.** 두 요소(ELFORM 23 · 27)는 카드의 꼴이 같습니다. 중간절점 열두 개가 육면체의 열두 모서리 가운데에 하나씩 놓이면
+  육면체이고, 아니면 사면체입니다. 파트마다 많은 쪽을 따릅니다. 이름이 말하는 `_H20` · `_T20` 카드는 이름을 따릅니다. 이 전 판은 모두 육면체로 보아, 사면체 파트의 부피를 참값 2.0 대신
+  0.875 로 냈습니다(종료 코드 0).
+- **한계.** 3차 사면체와 15 · 21 · 40 절점은 코너의 차례를 모릅니다. 섹션이 있을 때처럼 그림 op(`surfview` · `section` · `stackdiagram`)은 거절하고, `surfmesh` 는 그 파트를 빼고,
+  `modelmeta` 는 `null` 과 까닭을 냅니다.
 
-회귀 `test_split_h20_sections.py`.
+회귀 `test_split_h20_sections.py` · `test_secondorder_solid.py`.
 
 #### (z) 절점을 정의하지 않는 `*NODE…` 블록 (2026-12-26)
 
@@ -1122,6 +1134,9 @@ flatten_includes: true
   rc 1(까닭은 맞지만 길을 말하지 않았다), 10여 개가 rc 0 인데 **아무것도 안 바꾼 덱**을 냈다(convert·refine·elform·update·load·
   boundary·rbe·matdb · tetremesh 는 메시도 `*INCLUDE` 도 없는 **빈 덱** · explicit 은 인클루드의 `*CONTROL_IMPLICIT_*` 를 남겼다).
   지금은 27개 op 이 쪼갠 덱에서 멈추고 안내하며, 옵션을 주면 안 쪼갠 덱과 **같은 산출**을 낸다(회귀 `test_flatten_includes.py`).
+- **부분 케이스에서만 읽는 파일(2026-12-26)** — `*CASE` 덱에서 `*INCLUDE CID = n` 으로 끌어온 파일은 부분 케이스 n 에서만 읽힌다(Vol_I 7-3). 펼친 덱에서는 그 본문을 `*CASE_BEGIN_n` 과
+  `*CASE_END_n` 사이에 둔다. 그 파일의 카드에 다른 `CID = m` 이 붙어 있으면 종료 코드 1 이다 — 펼치면 둘 가운데 하나만 고른 케이스도 그 카드를 읽는다. 이 전 판은 표시를 버려 모든 케이스가
+  그 파일을 읽는 덱을 냈다(종료 코드 0). 회귀 `test_case_scope.py`.
 - **멈추는 자리.** 대상 파트의 요소 · 대상 재질(matswap·matdb) · CNRB(cnrb2spring·cnrb2solid) · 지울 카드(explicit) · 남길 키워드
   (strip)가 인클루드 안에만 있을 때. 파트를 적지 않은(「모든 파트」) op 은 주 덱에 요소가 하나도 없으면 멈추고, 주 덱에 파트가 있으면
   아래 두 갈래다.
@@ -1849,7 +1864,7 @@ MID 가 덱과 인클루드에 없으면 `*PART` 와 같은 미정의 참조다(
 **케이스마다 따로 읽는 카드는 겹침이 아니다(2026-12-26).** `*CASE_BEGIN_n` ~ `*CASE_END_n` 안의 카드와 키워드 줄 끝에 `CID = n` 을 붙인 카드는 그 케이스에서만 읽힌다(Vol_I 7-1 ~
 7-4). 서로 다른 케이스에서만 읽히는 두 정의는 파트 · 섹션 · 재질 · 세트 · 절점 · 요소 어느 번호든 겹침으로 보지 않는다. 케이스 밖의 카드와 케이스 안의 카드, 한 케이스 안의 두 카드는
 예전처럼 겹침이다. 인클루드 안의 카드는 그 `*INCLUDE` 가 읽히는 케이스를 따른다. 이 전 판은 케이스마다 재질을 바꾼 덱을 `--strict` 에서 rc=1 로 막았다. `modelmeta` 도 그런 PID 를
-`duplicate_parts` 에 넣지 않고, 그 파트의 제목 · 재질 · 섹션이 뒤에 적힌 정의의 것이라고 콘솔에 말한다. 다만 `*INCLUDE` 줄에 붙인 `CID = n` 은 `info` 만 안다. 회귀
+`duplicate_parts` 에 넣지 않고, 그 파트의 제목 · 재질 · 섹션이 뒤에 적힌 정의의 것이라고 콘솔에 말한다. `*INCLUDE` 줄에 붙인 `CID = n` 은 그 파일의 모든 카드에 건다. 회귀
 `tools/regress/test_case_scope.py`.
 
 **절점 · 요소 번호를 두 번 정의했나도 본다(2026-11-08).** 주 덱과 인클루드 닫힘을 통틀어 **같은 종류** 안에서 번호가 겹치면
@@ -2113,6 +2128,16 @@ layers:
 >   restack 연산에 함께** 넣으세요.
 > - **고차 정식 파트(ELFORM 23-29)의 restack 은 rc=1 로 거절합니다** — 이 도구는 요소마다 8 절점 모서리만
 >   담아 중간 절점을 다시 만들 수 없습니다. 덱의 요소 카드 수와 리더가 읽은 수가 다를 때도 rc=1 입니다.
+> - **새 솔리드 층은 대상 파트의 요소식을 물려받습니다. 물려줄 수 없는 요소식이면 까닭을 말하고 rc=1 입니다**(2026-12-26).
+>   - 덧카드가 따르는 요소식 — 사용자 정의(ELFORM 101 ~ 105)와 옵션 섹션(`*SECTION_SOLID_EFG` · `_SPG` · `_MISC` …)은 새 섹션에 그 덧카드를 짓지 않으므로 거절합니다.
+>   - 페리다이나믹(ELFORM 48)은 요소마다 제 절점을 가져야 해 거절합니다. restack 을 먼저 하고 `disconnect`(`mode: full`)로 바꾸십시오.
+>   - 응집 요소식(ELFORM 19 ~ 22)은 솔리드 층의 재질이 모두 응집 재질(`*MAT_COHESIVE_…` · `*MAT_ADD_COHESIVE` 를 단 재질 · 사용자 정의 재질)일 때만 물려줍니다. 보통 재질의 층으로 나누려면
+>     먼저 `elform` 으로 그 파트에 보통 요소식을 주십시오.
+>   - ALE · 오일러(ELFORM 5 · 6 · 7 · 11 · 12)와 음향(8 · 14)은 물려주고 `[WARN]` 한 줄로 말합니다.
+>   - 섹션 Card 1 의 AET · COHOFF · GASKETT 도 값이 있으면 같이 물려줍니다.
+>
+>   이 전 판은 이 요소식들의 ELFORM 칸만 맨 `*SECTION_SOLID` 에 옮겨 적었습니다. 덧카드가 없거나 응집 요소에 보통 재질을 준 덱이 종료 코드 0 으로 나왔습니다. 셸 층과 두께 셸 층은 제 요소식을
+>   쓰므로 걸리지 않습니다. 회귀 `test_restack_element_form.py`.
 > - `COMPOSITE` 계열(쌓지 않은 꼴)은 층 카드 규칙으로 카드를 가릅니다(2026-12-04 · §3.1 (s)) — 다른 파트의 COMPOSITE 카드는 층 줄까지 바이트
 >   그대로 둡니다. restack 대상 파트가 옵션 변형이면 부모가 모두 같은 솔리드 변형(키워드 · 덧카드)일 때만 새 솔리드 층이 물려받고
 >   아니면(섞였다 · 덧카드가 갈린다 · 2차 · 셸 · 두께 셸 층) rc=1 입니다(2026-12-04 · §3.1 (s) — ORTHO 의 D = 0(BETA 각)도 2026-12-05 부터
@@ -3306,6 +3331,8 @@ ELFORM 101 ~ 105(사용자 정의 요소)는 섹션 Card 1 뒤에 「NIPP NXDOF 
 ELFORM 이 2차여야 합니다(Vol_I *ELEMENT_SOLID Remark 1 「the element type must be specified as either 16 or 17」) — 이 전 판은 섹션만 1차로
 고치고 옵션 키워드를 그대로 두었습니다(종료 코드 0). 다른 옵션과 쌓은 꼴(`_ORTHO_TET4TOTET10` …)은 종료 코드 1 입니다. 회귀
 `test_order_change_defects.py` O-4 ~ O-7.
+
+셸의 `*ELEMENT_SHELL_SHL4_TO_SHL8` 도 2026-12-26 부터 같습니다 — 이 옵션만 떼고 두께 · OFFSET 같은 다른 옵션은 남깁니다([§3.1](#31-yaml-공통-규칙-모든-op) (s)).
 
 올림(16 · 17 · 23 · 셸 23 · 24)의 대상 요소가 덱에 정의되지 않은 절점을 가리키면 종료 코드 1 입니다(`elform: 대상 요소가 정의되지 않은 절점
 N 개를 가리킨다 …` · 2026-12-14 · 11차 검토 D2 · §16 · §39). 이 전 판은 원점 좌표의 중간절점을 지어 종료 코드 0 이었습니다.
@@ -5604,7 +5631,7 @@ operations:
   남았습니다. merge 는 예전부터 셌고, strip · disconnect · refine 은 이렇게 절점을 지우지 않습니다. 회귀 `test_chain_shared_nodes.py`. 2026-12-26 부터 replace 는 앞 단계가
   2차로 올리며 더한 중간절점도 지웁니다(이 전 판은 아무도 쓰지 않는 절점으로 남겼습니다).
 - **변환 옵션 파트의 사슬(2026-12-26)**: `_H8TOH20` · `_H8TOH27` · `_H8TOH64` · `_TET4TOTET10` 파트에 1차 `elform` 과 `split` · `merge` · `refine` 을 이으면 두 걸음과 같거나, 까닭을
-  말하며 종료 코드 1 입니다(elform 뒤의 refine · merge 뒤의 elform — F2-2). 이 전 판은 1차 ELFORM 의 섹션 아래 변환 옵션이 남은 덱을 종료 코드 0 으로 냈습니다. `_H8TOH20` 파트의
+  말하며 종료 코드 1 입니다(elform 뒤의 refine · merge 뒤의 elform — F2-2). 셸의 `_SHL4_TO_SHL8` 파트도 그렇습니다. 이 전 판은 1차 ELFORM 의 섹션 아래 변환 옵션이 남은 덱을 종료 코드 0 으로 냈습니다. `_H8TOH20` 파트의
   `hex20` 다음 `split` 은 두 걸음처럼 종료 코드 1 이고, 섹션을 나눠 쓰는 20 절점 파트의 `restack` 은 「왕복 검증 실패」 가 아니라 「20 절점 고차 요소 파트」 라고 말합니다. 회귀
   `test_chain_element_state.py`.
 - **섹션은 앞 단계가 바꾼 것을 읽습니다(2026-12-23)**: matswap 이 옮긴 섹션과 elform 이 바꾼 ELFORM 을 뒤 단계가 그대로 봅니다 — 답은 두 걸음과 같습니다. 이 전 판은
@@ -7252,15 +7279,22 @@ KooRemapper modelmeta <config.yaml>
 > `velocity`(크기가 가장 큰 `*INITIAL_VELOCITY*` 의 벡터 · `rows` 는 0 이 아닌 속도를 적은 줄 수 · `local` 은 국소 좌표계), `spin`(각속도가 있나). 카드가 없으면 `null`, 빈 칸은 0
 > (기본값)입니다. `&변수` 처럼 수로 읽지 못한 칸은 `null` 이고 `unread` 에 글로 남습니다. 회귀 `test_modelmeta_run_cards.py`.
 >
+> **접촉마다의 셸 접촉면(2026-12-26)**: 접촉의 선택 카드 G 에 SHLOFF(둘째 칸)를 적었으면 `connectivity` 의 그 접촉 줄에 `shloff` 로 싣습니다. 1 은 NLOC 나 OFFSET 으로 기준면을 옮긴 셸도 그
+> 기준면에서 접촉을 재게 하는 값이고, 0 은 `*CONTROL_SHELL` 의 CNTCO 를 따르는 기본값이라 칸을 두지 않습니다. `&변수` 처럼 수로 읽지 못한 칸은 `null` 입니다.
+> `connectivity.shloff_read: true` 는 이 칸을 읽은 판의 메타라는 표시입니다. 플랫폼의 「덱 비교」 는 두 메타에 모두 이 표시가 있을 때만 SHLOFF 를 견줍니다. 회귀
+> `test_modelmeta_layered_parts.py`.
+>
 > **비구조 질량과 쌓인 재질(2026-12-26)**: 셸 파트의 `mass` 는 넓이당 비구조 질량(`*SECTION_SHELL` 의 MAREA — Vol_I 41-66 · `*PART_COMPOSITE` 의 MAREA — Vol_I 37-22)에 넓이를
 > 곱한 값을 더하고, 그때 `mass_basis` 뒤에 `+area*marea` 가 붙습니다. `*MAT_ADD_COHESIVE` 의 ROFLG 가 1 인 파트는 밀도가 넓이당이라(Vol_II 2-50) `null` 과 까닭입니다. MAREA 칸을
 > 수로 읽지 못해도 그렇습니다. 이 전 판은 MAREA 를 빼고 세었고, ROFLG 1 인 파트에는 그 밀도에 부피를 곱한 값을 냈습니다.
 > `model.materials` 는 한 키워드 아래 쌓인 재질을 MID 마다 따로 적습니다. 이 전 판은 첫 재질만 적고 뒤 재질의 줄을 그 `cards` 에 이어 붙였습니다. PR 칸 앞에서 끝난 `*MAT_ELASTIC` ·
-> `*MAT_RIGID` · `*MAT_PIECEWISE_LINEAR_PLASTICITY` 의 첫 줄에서도 E 를 읽고 `nu` 는 0(빈 칸의 값 — Vol_II 2-146)입니다. 이 전 판은 `E` 와 `nu` 가 없었습니다. 회귀
-> `test_modelmeta_layered_parts.py`.
+> `*MAT_RIGID` · `*MAT_PIECEWISE_LINEAR_PLASTICITY` 의 첫 줄에서도 E 를 읽고 `nu` 는 0(빈 칸의 값 — Vol_II 2-146)입니다. 이 전 판은 `E` 와 `nu` 가 없었습니다. 한 키워드 아래 쌓인
+> `*MAT_VISCOELASTIC`(006) · `*MAT_MOONEY-RIVLIN_RUBBER`(027)의 둘째 재질부터도 `E` 와 `nu` 를 셉니다. 메시를 읽는 공용 리더가 이렇게 읽으므로 재질 값을 쓰는 `neutralaxis` · `section` ·
+> `cclip` · `replace` 도 같은 값을 씁니다. 회귀 `test_modelmeta_layered_parts.py` · `test_reader_material_cards.py`.
 >
 > **쌓인 셸 섹션(2026-12-26)**: 한 `*SECTION_SHELL` 아래 쌓인 섹션은 두께를 모두 읽습니다. 셸 두께를 쓰는 다른 op 도 같습니다. 이 전 판은 첫 섹션만 읽어 둘째 섹션을 쓰는 파트의
-> `thickness` · `mass` 가 `null` 이었고, `formstrain` 은 그 파트를 말없이 건너뛰었습니다(종료 코드 0). 쉼표로 적은 블록은 지금도 첫 섹션만 읽습니다. 회귀 `test_material_sets.py`.
+> `thickness` · `mass` 가 `null` 이었고, `formstrain` 은 그 파트를 말없이 건너뛰었습니다(종료 코드 0). 쉼표로 적은 `*SECTION_SHELL` · `_SOLID` · `_TSHELL` 도 같습니다. 이 전 판의 `elform` 은
+> 쉼표로 적은 둘째 섹션을 고치지 않고 건너뛰었습니다. 회귀 `test_material_sets.py` · `test_section_comma_sets.py`.
 >
 > **굽은 사각 셸의 넓이(2026-12-23)**: 네 절점이 한 평면에 없는 사각 셸은 넓이가 하나로 정해지지 않습니다. `mass` 의 넓이는 LS-DYNA 가 질량에 쓰는
 > 값 — 면적벡터(½ 대각선 × 대각선)를 네 코너의 법선에 정사영한 값의 평균 — 이고, `area_ext` 는 면 중심으로 나눈 네 삼각형의 합입니다(솔리드의
@@ -7401,6 +7435,9 @@ assemble op 처럼 거절합니다.
 - 모서리를 깎거나 둥글린 판을 기울인 덱은 한쪽 옆면이 윗면에 들 수 있습니다. 고른 수를 보고 확인하십시오.
 - 셸에는 위아래가 없습니다. 대상에 솔리드가 없으면 top · bottom · mid_surface 는 종료 코드 1 이고 까닭을 말합니다(`all` 은 셸을 그대로 옮깁니다). 이 전 판은 반올림 오차로 셸 몇 장을
   골랐습니다(여덟 장 가운데 두 장 · 종료 코드 0).
+- 솔리드에 붙은 셸(코팅 · 보강판)은 그 솔리드의 자유면을 가리지 않습니다. `--pid`(assemble 은 `target_pid`)를 적지 않아 셸과 솔리드를 함께 볼 때, 자유면은 솔리드끼리 맞닿은 면만 빼고 셉니다.
+  같은 자리의 셸은 따로 옮기지 않고, 솔리드에 붙지 않은 셸은 전처럼 `all` 이 옮깁니다. 이 전 판은 윗면에 셸이 붙은 판에서 `top` 이 종료 코드 1 이었고, `all` 은 그 자리가 빈 셸을 냈습니다
+  (종료 코드 0).
 
 이 전 판은 면의 가운데가 요소의 가운데보다 높은지만 보아, 판이 0.001° 만 기울어도 옆면의 일부가 윗면에 들었습니다(여덟 장이어야 할 셸이 열두세 장). 사면체 판은 기울지 않아도
 그랬습니다(종료 코드 0 · 말 없음). replace 의 `simple_bent` 도 같은 규칙으로 윗면을 고릅니다. 회귀 `test_surface_sides.py`.
@@ -8409,7 +8446,7 @@ E 를 읽고 24층은 두께만** 읽었다(그 밖에 감싸는 파트 2개를 
 **남은 거절(그림 셋) · null(modelmeta)은 두 자리뿐이다** — 판정은 `figure::secondOrderSolidPids` 한 함수다.
 - ELFORM 25·26·27·28(21·40절점 오면체 · 15·20절점 사면체) — `*ELEMENT_SOLID` Remark 2 는 H27·H64·P21·P40·T15·T20 의 절점 차례를
   「그림을 보라」로만 적고 `*SECTION_SOLID` Remark 16 은 「개발 중」이라 한다. 짐작한 코너로 그럴듯한 값을 내지 않는다.
-  절점은 다 읽는다 — `n_node`·고아는 정확하다.
+  절점은 다 읽는다 — `n_node`·고아는 정확하다. 섹션이 덱에 없어 카드의 절점으로 가린 파트도 같고, 그때 `elform` 은 0 이다(2026-12-26 · [§3.1](#31-yaml-공통-규칙-모든-op) (y)).
 - 절점 칸이 모자란 카드 — Card 2 는 N1..N10 열 칸 **한 장**이다. 노드를 8+2 로 쪼갠 덱은 둘째 줄을 다음 요소의 Card 1 로 읽는다
   (LS-DYNA 도 그렇게 읽는다 — 요소가 사라진다). 옛 한 줄 꼴(EID PID N1..N8)에 2차 ELFORM 을 준 덱도 같다(그 꼴은 4-8절점만 받는다).
 
