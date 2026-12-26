@@ -14314,16 +14314,18 @@ std::string ModelAssembler::extractMaterialBlock(int origMid, int newMid, int fi
     // `+` 키워드를 표준 파일로) 키워드 끝에 `+` · `-` 를 달아 그 블록만 제 폭으로 읽게 한다(Vol_I Getting Started 「Long Format Input」).
     const std::vector<std::string>* src = &rawLines_;
     std::string out = matids::copyDefinition(rawLines_, origMid, newMid);
+    bool given = false;   // 그 파일의 키워드 줄에 `readScan` 이 폭 부호를 달아 두었나 — 훑으려고 단 부호라 산출에는 싣지 않는다
     for (size_t k = 0; out.empty() && k < incl_.files.size(); ++k) {
         src = &incl_.files[k].lines;
+        given = incl_.files[k].given != 0;
         out = matids::copyDefinition(*src, origMid, newMid);
     }
     if (out.empty()) return out;
     const size_t nl = out.find('\n');
-    const std::string kwLine = out.substr(0, nl);
+    const std::string kwLine = out.substr(0, nl), bare = deckscan::kwBare(deckscan::keywordToken(kwLine));
     const bool srcLong = keywordFieldWidth(kwLine, deckFieldWidth(*src)) >= 20;
-    if ((keywordFieldWidth(kwLine, fileFw) >= 20) != srcLong)
-        out = deckscan::kwBare(deckscan::keywordToken(kwLine)) + (srcLong ? "+" : "-") + out.substr(nl);
+    if ((keywordFieldWidth(given ? bare : kwLine, fileFw) >= 20) != srcLong) out = bare + (srcLong ? "+" : "-") + out.substr(nl);
+    else if (given) out = bare + out.substr(nl);
     return out;
 }
 

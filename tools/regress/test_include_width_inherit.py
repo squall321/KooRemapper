@@ -13,6 +13,7 @@
   W-3 I10=Y 주 덱 — 머리 줄이 없는 인클루드의 요소 번호(열 칸)를 센다
   W-4 제 머리 줄을 단 인클루드는 그 폭으로 읽는다(주 덱이 LONG 이고 인클루드가 표준이어도) · 표준 덱은 전과 같다
   W-5 ★info --strict 도 그렇다 — 표준 덱이 끌어온 LONG 인클루드의 섹션 · 재질을 찾고, 정말 없는 재질은 그대로 막는다
+  W-6 ★iga 가 IGA 파일에 베끼는 인클루드의 재질 — 줄이 그 파일에서 읽힐 폭과 같으면 키워드에 부호가 없고, 다르면 `-` 하나만 붙는다(훑으려고 단 부호를 싣지 않는다)
 
 usage: test_include_width_inherit.py <KooRemapper 바이너리>
 """
@@ -118,6 +119,16 @@ def main():
     c.put("inc.k", include("LONG", True).replace("%20d%20d%20d" % (50, 30, 40), "%20d%20d%20d" % (50, 30, 77)))
     rc, log = c.run("info", "m.k", "--strict")
     c.check("W-5 ★info --strict — 그 인클루드의 정말 없는 재질 77 하나만 막는다(rc 1)", rc == 1 and "재질 77" in log and "섹션 30" not in log, (rc, log[-300:]))
+    for fmt, header, want, w in (("LONG", False, "*MAT_ELASTIC", 20), ("LONG", True, "*MAT_ELASTIC", 20), ("표준", True, "*MAT_ELASTIC-", 10)):
+        c.put("m.k", main_deck("LONG").replace("%20d%20d%20d" % (1, 1, 1), "%20d%20d%20d" % (1, 1, 40), 1))
+        c.put("inc.k", include(fmt, header))
+        c.put("c.yaml", "base_model: m.k\noutput: ig\noperations:\n  - type: iga\n    targets:\n      - target_pid: 1\n        element_size: 1.0\n")
+        rc, log = c.run("assemble", "c.yaml")
+        L = open(c.path("ig_iga_p1.k"), encoding="utf-8").read().split("\n") if os.path.exists(c.path("ig_iga_p1.k")) else []
+        at = next((i for i, l in enumerate(L) if l.startswith("*MAT_")), None)
+        row = next(l for l in L[at + 1:] if not l.startswith("$")) if at is not None else ""
+        c.check("W-6 %siga · LONG=Y 덱 + %s 인클루드(머리 줄 %s) — 베낀 재질의 키워드가 `%s` 이고 E 2000 이 제 칸에 있다" % ("" if header else "★", fmt, "있음" if header else "없음", want),
+                rc == 0 and at is not None and L[at] == want and row[2 * w:3 * w].strip() == "2000.0", (rc, at is not None and L[at:at + 3], log[-300:]))
     return c.done()
 
 
