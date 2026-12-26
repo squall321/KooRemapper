@@ -15,6 +15,8 @@
   4. `dof` 없이 `dofx` … `dofrz` 만 적으면 적은 칸만 고정한다(`dof: custom` 과 같은 덱 · 예전엔 칸을 버리고 여섯을 모두 고정했다). 아무것도 안 적으면 예전
      그대로 여섯. 낱말과 칸을 같이 적어 어긋나면 낱말을 따르고 [WARN] 한 줄 · 고정하는 자유도가 하나도 없어도 [WARN].
   5. 단독 rbe · boundary 는 목록이 비면 rc 1(load 와 같다) · 파트 이름이 없거나 set_id · 방향이 빠지면 `[ERROR]` 줄이 까닭을 말한다(예전엔 빈 줄이었다).
+  6. ★`dofx` … `dofrz` 의 값은 1(고정)과 0 뿐이다 — 5 · -1 · 2 는 rc 1 · 산출 없음 · 항목과 칸을 말한다(2026-12-26 · 예전엔 그 수를 `*BOUNDARY_SPC_SET` 의
+     칸에 그대로 썼다 · rc 0).
 
 usage: test_boundary_words.py <KooRemapper 바이너리>
 """
@@ -146,6 +148,16 @@ def main():
             for what, it in (("dofx: 0 만", {"dofx": 0}), ("custom 만", {"dof": "custom"})):
                 rc, flags, warn, _, log = spc(dict(face, **it))
                 check("★%s boundary — 고정하는 자유도가 없으면(%s) [WARN]" % (how, what), (rc, flags) == (0, "000000") and len(warn) == 1 and "boundaries[0]" in warn[0], (rc, flags, warn, log[-300:]))
+
+            bad = []
+            for k in ("dofx", "dofy", "dofz", "dofrx", "dofry", "dofrz"):
+                for v in (5, -1, 2):
+                    for items in ([dict(face, **{k: v})], [dict(face, dof="xyz"), dict(face, dof="custom", **{"dofx": 1, k: v})], [dict(face, dof="all", **{k: v})]):
+                        rc, log = go("boundary", items, chain)
+                        err = [l for l in log.splitlines() if "[ERROR]" in l]
+                        if rc != 1 or os.path.exists(out) or len(err) != 1 or "boundaries[%d]" % (len(items) - 1) not in err[0] or "%s: %d" % (k, v) not in err[0] or "1(고정)" not in err[0]:
+                            bad.append((k, v, len(items), rc, err))
+            check("★%s boundary — 칸의 값 5 · -1 · 2 는 rc 1 · 산출 없음 · 항목과 칸을 말한다(칸 여섯)" % how, not bad, bad[:4])
 
             for op, it, says in (("boundary", {"part": "nope", "direction": "[0, 0, 1]"}, ["boundaries[1]", "nope"]), ("boundary", {"direction": "[0, 0, 1]"}, ["boundaries[1]", "part"]),
                                  ("boundary", {"part": 1, "select": "set"}, ["boundaries[1]", "set_id"]), ("rbe", {"part": "nope", "direction": "[0, 0, 1]"}, ["constraints[1]", "nope"]),

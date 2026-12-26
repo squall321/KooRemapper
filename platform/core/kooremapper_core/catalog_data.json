@@ -9634,42 +9634,42 @@
           "type": "integer",
           "required": false,
           "default": "0",
-          "desc": "X-translation DOF constraint: 0=free, 1=fixed (used when dof is 'custom' or left out)"
+          "desc": "X-translation DOF constraint: 0=free, 1=fixed, any other number exits 1 (since 2026-12-26; before, it was written to the SPC card) (used when dof is 'custom' or left out)"
         },
         {
           "path": "boundaries[].dofy",
           "type": "integer",
           "required": false,
           "default": "0",
-          "desc": "Y-translation DOF constraint: 0=free, 1=fixed (used when dof is 'custom' or left out)"
+          "desc": "Y-translation DOF constraint: 0=free, 1=fixed, any other number exits 1 (since 2026-12-26; before, it was written to the SPC card) (used when dof is 'custom' or left out)"
         },
         {
           "path": "boundaries[].dofz",
           "type": "integer",
           "required": false,
           "default": "0",
-          "desc": "Z-translation DOF constraint: 0=free, 1=fixed (used when dof is 'custom' or left out)"
+          "desc": "Z-translation DOF constraint: 0=free, 1=fixed, any other number exits 1 (since 2026-12-26; before, it was written to the SPC card) (used when dof is 'custom' or left out)"
         },
         {
           "path": "boundaries[].dofrx",
           "type": "integer",
           "required": false,
           "default": "0",
-          "desc": "X-rotation DOF constraint: 0=free, 1=fixed (used when dof is 'custom' or left out)"
+          "desc": "X-rotation DOF constraint: 0=free, 1=fixed, any other number exits 1 (since 2026-12-26; before, it was written to the SPC card) (used when dof is 'custom' or left out)"
         },
         {
           "path": "boundaries[].dofry",
           "type": "integer",
           "required": false,
           "default": "0",
-          "desc": "Y-rotation DOF constraint: 0=free, 1=fixed (used when dof is 'custom' or left out)"
+          "desc": "Y-rotation DOF constraint: 0=free, 1=fixed, any other number exits 1 (since 2026-12-26; before, it was written to the SPC card) (used when dof is 'custom' or left out)"
         },
         {
           "path": "boundaries[].dofrz",
           "type": "integer",
           "required": false,
           "default": "0",
-          "desc": "Z-rotation DOF constraint: 0=free, 1=fixed (used when dof is 'custom' or left out)"
+          "desc": "Z-rotation DOF constraint: 0=free, 1=fixed, any other number exits 1 (since 2026-12-26; before, it was written to the SPC card) (used when dof is 'custom' or left out)"
         },
         {
           "path": "flatten_includes",

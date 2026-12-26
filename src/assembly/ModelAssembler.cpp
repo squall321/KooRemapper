@@ -22491,6 +22491,13 @@ bool ModelAssembler::applyBoundary(const BoundaryOperation& op) {
         // 낱말과 어긋나는 칸은 쓰지 않는다 — 그렇다고 말한다 · 하나도 고정하지 않는 항목도(2026-12-23)
         static const char* const cellName[6] = {"dofx", "dofy", "dofz", "dofrx", "dofry", "dofrz"};
         const int cell[6] = {cases[i].dofx, cases[i].dofy, cases[i].dofz, cases[i].dofrx, cases[i].dofry, cases[i].dofrz};
+        // 칸의 값은 1(고정)과 0 뿐이다(Vol_I *BOUNDARY_SPC 「Insert 1 …」) — 그 밖의 수는 뜻이 없다(2026-12-26 — 예전엔 5 · -1 을 카드에 그대로 썼다 · rc 0)
+        for (int k = 0; k < 6; ++k)
+            if (cell[k] != 0 && cell[k] != 1) {
+                errorMessage_ = "boundary: boundaries[" + std::to_string(i) + "]: " + cellName[k] + ": " + std::to_string(cell[k]) +
+                                " 는 쓸 수 없다 — 1(고정)이나 0(고정하지 않음)을 적는다. 출력 파일을 쓰지 않았습니다";
+                return false;
+            }
         std::string lost;
         for (int k = 0; k < 6; ++k)
             if (((cases[i].dofCells >> k) & 1) && cell[k] != dof[k]) lost += (lost.empty() ? "" : " · ") + std::string(cellName[k]) + ": " + std::to_string(cell[k]);
