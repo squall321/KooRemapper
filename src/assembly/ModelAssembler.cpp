@@ -20290,54 +20290,16 @@ static std::vector<std::string> md_substituteDampingCard(const std::string& card
 
 // end matdb helpers
 
-// Enumerate every PID in the model by scanning *PART data lines.
-// Used by the apply-to-all-parts default-damping path.
-//
-// Mirrors the HyperWorks-style consecutive *PART parser used in matdb's
-// MAT-block scan above: a single *PART keyword can be followed by many
-// (title, data) pairs back-to-back until the next *KEYWORD. Naive parsers
-// (one PID per *PART) miss most parts in mobile-OEM models which routinely
-// concatenate hundreds of PIDs under one keyword.
+// 덱의 파트 번호 — 모든 파트에 기본 감쇠를 줄 때 쓴다. *PART 하나에 (제목 · 카드) 짝이 여럿 이어져도 다 센다. 옵션 꼴(CONTACT · COMPOSITE · INERTIA ·
+// REPOSITION)은 세지 않는다. 걸음은 공용(`part_cards::parts`)이다(2026-12-26 — 예전엔 키워드가 글자 그대로 `*PART` 일 때만 제목을 건너, `*PART +` 의 제목
+// 「77 mm plate」 를 PID 77 로 세어 없는 파트에 감쇠를 걸었다)
 static std::vector<int> md_enumerateAllPids(const std::vector<std::string>& lines) {
-    std::vector<int> out;
-    for (size_t i = 0; i < lines.size(); ++i) {
-        std::string u = mw_upper(mw_trim(lines[i]));
-        // *PART, *PART_TITLE: yes. *PART_CONTACT / *PART_COMPOSITE / etc: no.
-        if (!deckscan::isKeywordLine(lines[i]) || u.find("*PART") != 0) continue;   // 1열 규칙(3차 7판)
-        if (u.find("*PART_CONTACT") == 0) continue;
-        if (u.find("*PART_COMPOSITE") == 0) continue;
-        if (u.find("*PART_INERTIA") == 0) continue;
-        if (u.find("*PART_REPOSITION") == 0) continue;
-
-        bool hasTitle = (u.find("_TITLE") != std::string::npos) || (u == "*PART");
-
-        size_t j = i + 1;
-        while (j < lines.size()) {
-            // skip comments
-            while (j < lines.size() && !lines[j].empty() && lines[j][0] == '$') ++j;
-            if (j >= lines.size()) break;
-            std::string uj = mw_trim(lines[j]);
-            if (deckscan::isKeywordLine(lines[j])) break;       // next keyword: stop
-
-            if (hasTitle) {
-                ++j;                                       // consume title line
-                while (j < lines.size() && !lines[j].empty() && lines[j][0] == '$') ++j;
-                if (j >= lines.size()) break;
-                uj = mw_trim(lines[j]);
-                if (deckscan::isKeywordLine(lines[j])) break;
-            }
-            // PART data line: PID SID MID EOSID HGID GRAV ADPOPT TMID
-            // First whitespace token is PID.
-            std::istringstream iss(lines[j]);
-            int pid = 0;
-            if (iss >> pid && pid > 0) out.push_back(pid);
-            ++j;
-        }
-        i = (j > 0 ? j - 1 : i);  // outer loop will ++i
+    std::set<int> out;
+    for (const auto& p : part_cards::parts(lines)) {
+        const std::string kw = deckscan::keywordToken(lines[p.kwLine]);
+        if (p.pid > 0 && !p.layered && kw.rfind("*PART_CONTACT", 0) != 0 && kw.rfind("*PART_INERTIA", 0) != 0 && kw.rfind("*PART_REPOSITION", 0) != 0) out.insert(p.pid);
     }
-    std::sort(out.begin(), out.end());
-    out.erase(std::unique(out.begin(), out.end()), out.end());
-    return out;
+    return std::vector<int>(out.begin(), out.end());
 }
 
 // Build a default DAMPING_PART_MASS_SET + DAMPING_PART_STIFFNESS_SET pair
