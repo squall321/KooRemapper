@@ -147,6 +147,8 @@ def main():
         ("P-12 뒤의 규칙이 이긴 규칙은 말하지 않는다 — 재질을 고르기는 했다", [{"match": "GG5", "mat_type": "MAT_RIGID"}, {"mid": 103, "match": "Steel"}], (),
          {**{p: ((103, R) if p != 6 else (0, E)) for p in old}, 3: (700, R)}, ["!아무것도 바꾸지 않았다"]),
         ("P-13 남은 재질이 없는 * 는 말하지 않는다", [{"match": "Steel"}, {"mid": 106, "match": "Steel"}, {"match": "*"}], (), {p: (700, E) for p in old}, ["!아무것도 바꾸지 않았다"]),
+        ("★U-1 쓰는 파트가 없는 재질(108)을 지우면 번호를 말한다(미룬 결함 93)", [{"mid": 103}], (), {**old, 3: (103, E)}, ["[matdb] 쓰는 파트가 없는 재질 1 개를 지웠다 — MID=108"]),
+        ("U-2 지운 재질이 없으면 말하지 않는다", [{"mid": 103}], (), {**old, 3: (103, E)}, ["!쓰는 파트가 없는 재질"]),
         ("★G-1 match_part 에 빈칸이 든 제목을 그대로 — 그 제목의 파트 둘", [{"match_part": "Alu Frame", "match": "Steel two"}], (), {**old, 1: (701, E), 4: (701, E)}, []),
         ("★G-2 대소문자 · 앞뒤 빈칸은 상관없다", [{"match_part": " alu FRAME ", "match": "Steel two"}], (), {**old, 1: (701, E), 4: (701, E)}, []),
         ("G-3 토막 맞춤은 그대로 — 토막이 모두 맞으면(차례 상관없이)", [{"match_part": "*Frame* Alu*", "match": "Steel two"}], (), {**old, 1: (701, E), 4: (701, E)}, []),
@@ -155,8 +157,9 @@ def main():
     try:
         plain = open(os.path.join(d, "m.k")).read()
         for name, rules, top, want, says in rows:
-            with open(os.path.join(d, "m.k"), "w") as h:   # P-7 만 — 정의한 재질이 없는 107 을 가리키는 파트를 더한다
-                h.write(plain.replace("*END", "*PART\nBare box\n%10d%10d%10d\n*END" % (7, 1, 107)) if "P-7" in name else plain)
+            with open(os.path.join(d, "m.k"), "w") as h:   # P-7 — 정의한 재질이 없는 107 을 가리키는 파트를 · U-1 — 쓰는 파트가 없는 재질 108 을 더한다
+                more = "*PART\nBare box\n%10d%10d%10d\n" % (7, 1, 107) if "P-7" in name else "*MAT_ELASTIC_TITLE\nunused\n%10d%10s%10s%10s\n" % (108, "9.0e-9", "1000.0", "0.3") if "U-1" in name else ""
+                h.write(plain.replace("*END", more + "*END"))
             for chain in (False, True):
                 r = go(rules, chain, top)
                 ok = (r[0] == 1 and r[1] is None if want is None else r[0] == 0 and r[1] == want) and all((s[1:] not in r[2]) if s[0] == "!" else s in r[2] for s in says)

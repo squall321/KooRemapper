@@ -20387,6 +20387,13 @@ bool ModelAssembler::applyMatdb(const MatdbOperation& op, const std::string& con
         return true;
     }
 
+    if (!orphanMids.empty()) {   // 쓰는 파트가 없는 재질은 지운다 — 처음부터 아무도 안 쓰던 것도(2026-12-26 — 예전엔 글 없이 지웠다)
+        std::string who;
+        size_t n = 0;
+        for (int mid : orphanMids) if (n++ < 20) who += (who.empty() ? "" : ", ") + std::to_string(mid);
+        infoMessages.push_back("[matdb] 쓰는 파트가 없는 재질 " + std::to_string(orphanMids.size()) + " 개를 지웠다 — MID=" + who + (n > 20 ? " …" : ""));
+    }
+
     // 5b. 지우기만 하는 고아 재질의 MID 꼴 덧붙임(EROSION · GISSMO … — 첫 칸이 MID)도 지운다(3차 3판 L-11 · matswap 과 같다). 바꿔 넣는
     //     MID 는 그 번호가 남아 덧붙임이 새 DB 재질에 붙는다(예전 그대로). 예전엔 고아 재질만 지워 덧붙임이 없는 재질을 가리켰다(rc 0)
     for (int mid : orphanMids) {
