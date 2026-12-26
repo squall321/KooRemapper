@@ -1254,9 +1254,11 @@ bool isScalarNodeKeyword(const std::string& kw) { return kw == "*NODE_SCALAR" ||
 
 int sectionSetRows(const std::string& base, const std::string& card1, int w) {
     if (base != "*SECTION_SOLID" && base != "*SECTION_SHELL" && base != "*SECTION_TSHELL") return -1;
-    if (cards::commaCard(card1)) return -1;   // 자유 형식 — 칸 자리를 모른다
+    // 쉼표 Card 1 은 칸으로 읽는다(2026-12-26 — 예전엔 모른다고 해 쌓인 둘째 묶음부터 읽지 못했다)
+    const std::vector<std::string> cells = cards::commaCard(card1) ? deckscan::cardFields(card1, w) : std::vector<std::string>();
     auto at = [&](size_t k, long long& v) {
-        const std::string f = card1.size() > k * static_cast<size_t>(w) ? card1.substr(k * static_cast<size_t>(w), static_cast<size_t>(w)) : "";
+        const size_t from = k * static_cast<size_t>(w);
+        const std::string f = !cells.empty() ? (k < cells.size() ? cells[k] : "") : card1.size() > from ? card1.substr(from, static_cast<size_t>(w)) : "";
         return carryover::integralField(f, v);              // 빈 칸은 0
     };
     long long elform = 0, nip = 0, icomp = 0;
