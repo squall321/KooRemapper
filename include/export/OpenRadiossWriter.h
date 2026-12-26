@@ -262,7 +262,9 @@ private:
     static std::string nameOf(const Body& body);
     int wholeBody(Body& body);
     std::set<std::pair<Cls, std::string>> holdNodes(const std::vector<int>& nodes, const std::string& title, const std::vector<std::string>& cells, int fw, std::set<std::string>& done);
+    void nodeSpeeds(Ledger& led);
     void initialSpeeds(Ledger& led);
+    void zeroSpeeds(Ledger& led);
     void wallNodes(Ledger& led);
 };
 

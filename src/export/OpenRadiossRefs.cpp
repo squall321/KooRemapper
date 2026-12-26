@@ -1694,6 +1694,59 @@ const std::vector<int>* OrWriter::nodesOf(int sid) const {
     return s ? &s->ids : nullptr;
 }
 
+// 절점마다 적은 속도(*INITIAL_VELOCITY_NODE)는 LS-DYNA 에서 늘 이긴다(Vol_I 28-123 비고 2). starter 는 카드의 차례와 상관없이 세트로 준 속도로 그것을 덮는다(엔진으로 재 봄 2026-12-26 —
+// 모두에 1000 · 절점에 500 이면 500 이 없어진다). 그 절점을 세트 카드의 NSIDEX 에 넣는다 — 뺀 절점은 제 속도로 움직인다(재 봄)
+void OrWriter::nodeSpeeds(Ledger& led) {
+    std::vector<int> own;
+    auto merge = [](std::vector<int>& v) { std::sort(v.begin(), v.end()); v.erase(std::unique(v.begin(), v.end()), v.end()); };
+    for (size_t b = 0; b < out_.size(); ++b)
+        if (out_[b].keep && bare(B(b).keyword) == "*INITIAL_VELOCITY_NODE")
+            for (const size_t r : cardsOf(b)) if (!isCut(b, r)) own.push_back(idOf(cut(b, r), 0));
+    merge(own);
+    for (size_t b = 0; b < out_.size() && !own.empty(); ++b) {
+        if (!out_[b].keep || bare(B(b).keyword) != "*INITIAL_VELOCITY") continue;
+        const auto rows = cardsOf(b);
+        if (rows.size() < 2) continue;
+        const auto f = cardcut::cut(lineNow(b, rows[0]), width(b)).f;
+        const int nsid = idOf(f, 0), nsidex = idOf(f, 1), bi = static_cast<int>(b);
+        const std::vector<int>*in = nsid ? nodesOf(nsid) : nullptr, *no = nsidex ? nodesOf(nsidex) : nullptr;
+        if ((nsid && !in) || (nsidex && !no)) {
+            led.mark(bi, Cls::Approx, "세트의 멤버를 정하지 못해 *INITIAL_VELOCITY_NODE 의 절점을 빼지 못했다 — 겹치는 절점은 이 카드의 속도로 움직인다(LS-DYNA 는 절점마다 적은 속도를 쓴다)");
+            continue;
+        }
+        std::vector<int> out = no ? *no : std::vector<int>();
+        const size_t before = out.size();
+        for (const int n : own) if ((!in || std::binary_search(in->begin(), in->end(), n)) && (!no || !std::binary_search(no->begin(), no->end(), n))) out.push_back(n);
+        const size_t added = out.size() - before;
+        if (!added) continue;
+        merge(out);
+        const int sid = fresh(setIds_);
+        addNodeSet(sid, "export_solver: nodes with their own initial velocity", out);
+        nodeSets_[sid] = out;
+        setCell(b, rows[0], 1, std::to_string(sid));
+        led.mark(bi, Cls::Exact, "*INITIAL_VELOCITY_NODE 로 속도를 준 절점 " + std::to_string(added) + " 개를 이 카드에서 뺐다(NSIDEX 세트 " + std::to_string(sid) + ") — starter 는 세트의 속도로 그 값을 덮는다");
+        rewrites_.push_back("*INITIAL_VELOCITY 의 NSIDEX 를 절점 세트 " + std::to_string(sid) + " 로(절점마다 적은 속도를 지킨다)");
+    }
+}
+
+// 뒤 세트에 0 을 준 덱 — starter 는 속도가 모두 0 인 카드를 읽지 않아 앞 카드의 속도가 남는다(엔진으로 재 봄 2026-12-26). LS-DYNA 는 마지막 카드의 0 을 쓴다. 0 대신 아주 작은 수를 적는다
+void OrWriter::zeroSpeeds(Ledger& led) {
+    bool given = false;
+    for (size_t b = 0; b < out_.size(); ++b) {
+        if (!out_[b].keep || bare(B(b).keyword) != "*INITIAL_VELOCITY") continue;
+        const auto rows = cardsOf(b);
+        if (rows.size() < 2) continue;
+        const auto f = cardcut::cut(lineNow(b, rows[1]), width(b)).f;
+        bool zero = true;                              // 값을 모르는 변수는 0 이 아니다
+        for (size_t k = 0; k < std::min<size_t>(f.size(), 6); ++k) { double v = 0; zero = zero && (deckscan::trim(f[k]).empty() || (numOf(f, k, v) && v == 0)); }
+        if (!zero) { given = true; continue; }
+        if (!given) continue;
+        setCell(b, rows[1], 0, "1.0E-20");
+        led.mark(static_cast<int>(b), Cls::Exact, "앞 카드의 속도를 0 으로 되돌리는 카드다 — starter 는 모두 0 인 카드를 읽지 않아 VX 에 1.0E-20 을 적었다");
+        rewrites_.push_back("*INITIAL_VELOCITY 의 속도 0 을 1.0E-20 으로(0 이면 앞 카드의 속도가 남는다)");
+    }
+}
+
 // 강체(점용접도)는 마지막에 적은 속도 하나를 통째로 받는다(재 봄 — 용접한 두 판 가운데 하나에만 1000 mm/s 를 주면 평균이 500 이 아니라 625 다). 절점마다 받을 속도가 다른 강체를 찾아 말한다
 void OrWriter::initialSpeeds(Ledger& led) {
     std::unordered_map<int, std::string> speed;        // 강체에 든 절점 → 마지막에 받을 속도(0 이면 빈 글자)

@@ -34,6 +34,7 @@
   Z4 점용접(*CONSTRAINED_SPOTWELD → 힘으로 끊어지는 강체) · 일반 용접의 빈 칸 · 입자만 있는 덱
   Z5 점용접 절점을 가리키는 카드 — 구속 · 강제 운동 · 초기 속도 · 파트를 고른 중력이 용접(강체) 때문에 사라지지 않는다
   Z6 강체 벽과 강체 · 점용접의 절점 — starter 가 벽에서 뺀다. LS-DYNA 와 달라지는 벽만 그렇게 말한다
+  Z7 초기 속도 — 절점마다 적은 속도를 세트의 속도가 덮지 않는다 · 뒤 세트에 준 0 이 먹는다
 
 usage: test_export_openradioss.py <KooRemapper 바이너리>
 """
@@ -1842,6 +1843,36 @@ def wall_nodes(run):
     check("★한 블록의 둘째 벽도 보고, 강체와 용접을 함께 말한다", run.cls(P) == "dropped" and "강체 3" in run.why(P) and "점용접" in run.why(P) and len(first(o, P)) == 4, (run.cls(P), run.why(P)))
 
 
+def speeds(run):
+    """초기 속도의 차례 — LS-DYNA 는 절점마다 적은 속도를 늘 쓰고(Vol_I 28-123 비고 2) 겹친 세트는 뒤엣것을 쓴다. starter 는 절점마다 적은 것을 세트의 것으로 덮고, 모두 0 인 카드를 읽지 않는다
+    (엔진으로 쟀다 — 셸 두 장, 모두에 1000 mm/s · 1e-4 초. 아래 판에 준 500 이 없어져 0.0805 mm(제 속도면 0.0403), 0 을 준 판도 0.0805 mm)"""
+    print("Z7 초기 속도 — 절점마다 적은 것 · 0 으로 되돌리는 것")
+    V, N = "*INITIAL_VELOCITY", "*INITIAL_VELOCITY_NODE"
+    st = lambda sid, *ids: ["*SET_NODE_LIST", f10(sid), f10(*ids)]
+    every = lambda v=1000.0, nsid=0, ex=0: [V, f10(nsid, ex), f10(v, 0.0, 0.0)]
+    own = lambda *ids: [N] + [f10(i, 500.0, 0.0, 0.0) for i in ids]
+    S1, S2 = st(1, *range(1, 9)), st(2, *range(101, 109))
+    ex = lambda o, i=0: sets(o, "*SET_NODE_LIST").get(whole(cells(o.of(V)[i][0])[1] or 0), set())
+    for name, cards in (("모두에 준 속도 뒤", every() + own(1, 2)), ("모두에 준 속도 앞", own(1, 2) + every()), ("세트에 준 속도", S1 + every(1000.0, 1) + own(1, 2, 101))):
+        rc, o, _ = run(TWO + cards)
+        check("★절점마다 적은 속도 — %s: 그 절점을 NSIDEX 로 뺀다" % name, ex(o) == {1, 2} and len(o.of(N)[0]) == len([c for c in cards if c.endswith(f10(500.0, 0.0, 0.0))]) and run.cls(V) == run.cls(N) == "exact" and "INITIAL_VELOCITY_NODE" in run.why(V),
+              (o.of(V), sets(o, "*SET_NODE_LIST"), run.why(V)))
+    rc, o, _ = run(TWO + st(3, 3, 4) + every(1000.0, 0, 3) + own(1, 3))
+    check("★이미 있는 NSIDEX — 뺀 절점에 더한다", ex(o) == {1, 3, 4}, (o.of(V), sets(o, "*SET_NODE_LIST")))
+    rc, o, _ = run(TWO + S1 + every(1000.0, 1) + own(101, 102))
+    check("겹치지 않는 절점 — 카드를 바꾸지 않는다", cells(o.of(V)[0][0])[:2] in (["1", "0"], ["1", ""], ["1"]) and "NSIDEX" not in run.why(V), (o.of(V), run.why(V)))
+    rc, o, _ = run(TWO + S1 + S2 + every(1000.0, 1) + every(300.0) + own(5, 101))
+    check("★속도 카드 둘 — 저마다 제 절점만 뺀다", [ex(o, 0), ex(o, 1)] == [{5}, {5, 101}], (o.of(V), sets(o, "*SET_NODE_LIST")))
+    rc, o, _ = run(TWO + S1 + every() + every(0.0, 1))
+    check("★뒤 세트에 준 0 — 아주 작은 수로 적는다", [float(cells(b[1])[0]) for b in o.of(V)] == [1000.0, 1e-20] and run.cls(V, 1) == "exact" and "1.0E-20" in run.why(V, 1), (o.of(V), run.why(V, 1)))
+    rc, o, _ = run(TWO + S1 + every(0.0, 1) + every())
+    check("앞에 적은 0 · 혼자 적은 0 — 그대로 둔다", [float(cells(b[1])[0]) for b in o.of(V)] == [0.0, 1000.0], o.of(V))
+    rc, o, _ = run(TWO + S1 + every() + [V, f10(1), f10("&nope", 0.0, 0.0)])
+    check("값을 모르는 변수 — 0 으로 보지 않는다", "1.0E-20" not in str(o.of(V)), o.of(V))
+    rc, o, _ = run(TWO + every() + ["*DEFINE_BOX", f10(2, -1.0, 20.0, -1.0, 20.0, -1.0, 0.5), V, f10(0, 0, 2), f10(0.0, 0.0, -9.0)] + own(1))
+    check("★상자로 고른 속도 — 상자를 푼 세트에서도 뺀다", [ex(o, 0), ex(o, 1)] == [{1}, {1}], (o.of(V), sets(o, "*SET_NODE_LIST")))
+
+
 def ledger(run):
     print("H 대장 · 종료 코드")
     ctl = ["*CONTROL_CONTACT", f10(0.1), "*CONTROL_IMPLICIT_GENERAL", f10(1, 0.1), "*DATABASE_GLSTAT", f10(0.01), "*DATABASE_EXTENT_INTFOR", f10(1), "*INITIAL_STRAIN_SOLID", f10(1),
@@ -3086,7 +3117,7 @@ def main():
     root = tempfile.mkdtemp(prefix="koorm_export_or_")
     try:
         run = Run(os.path.abspath(sys.argv[1]), root)
-        for f in (mesh, curve, scales, rigid, contact, parts, laminate, substitutes, viscous, loads, refs, forms, variables, undefined, pointers, lost, unread, named, numbers, scoped, options, received, blanks, rubbers, remarks, named_away, beam_cards, marks, stacked, commas, frictions, particles, erosion, titles, stops, layers, spot_welds, weld_nodes, wall_nodes, ledger):
+        for f in (mesh, curve, scales, rigid, contact, parts, laminate, substitutes, viscous, loads, refs, forms, variables, undefined, pointers, lost, unread, named, numbers, scoped, options, received, blanks, rubbers, remarks, named_away, beam_cards, marks, stacked, commas, frictions, particles, erosion, titles, stops, layers, spot_welds, weld_nodes, wall_nodes, speeds, ledger):
             f(run)
     finally:
         shutil.rmtree(root, ignore_errors=True)

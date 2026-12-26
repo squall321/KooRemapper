@@ -38,6 +38,7 @@
 //   ㉑ 늘 켜진 *BOUNDARY_SPC_…_BIRTH_DEATH 는 보통 구속으로 적는다(켜고 끄는 시각은 읽히지 않는다)
 //   ㉒ 곡선의 배율 · 옮김(SFA · SFO · OFFA · OFFO)은 점에 셈해 넣는다(plainCurves) — 곡선을 다시 짓는 재질에서 starter 가 그것을 잊는다
 //   ㉓ 시험 곡선으로 준 고무 — 027 은 시편 치수로 나눈 새 곡선을 물리고, PR 이 음수인 077 의 둘째 줄을 뺀다(rubber)
+//   ㉔ 초기 속도 — 절점마다 적은 것은 세트 카드의 NSIDEX 로 지키고, 뒤 세트에 준 0 은 1.0E-20 으로 적는다(nodeSpeeds · zeroSpeeds)
 #include "export/OpenRadiossWriter.h"
 
 #include "commands/contact_helpers.h"   // ct_parseContacts — 접촉 카드 자리의 정본
@@ -2234,6 +2235,7 @@ std::string OrWriter::plan(Ledger& led) {
     frictions(led);
     histories(led);
     localAxes(led);
+    nodeSpeeds(led);                                   // 상자가 절점 세트가 된 뒤
     inertias(led);
     timeCurves(led);
     shellPressure(led);
@@ -2241,6 +2243,7 @@ std::string OrWriter::plan(Ledger& led) {
     spotWelds(led);                                    // 용접도 강체로 등록한다 — 그 절점의 카드를 아래 둘이 가른다
     rigidSets(led);
     initialSpeeds(led);
+    zeroSpeeds(led);
     wallNodes(led);
     tables(led);
     plainCurves(led);
