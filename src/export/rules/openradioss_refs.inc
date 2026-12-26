@@ -29,6 +29,8 @@
 {"*LOAD_BODY_Y", 0, 0, 'f', 0},
 {"*LOAD_BODY_Z", 0, 0, 'f', 0},
 {"*LOAD_BODY_VECTOR", 0, 0, 'f', 0},
+{"*LOAD_BODY_RX", 0, 0, 'f', 0},
+{"*LOAD_BODY_RY", 0, 0, 'f', 0},
 {"*LOAD_BODY_RZ", 0, 0, 'f', 0},
 {"*LOAD_BODY_X", 0, 6, 'c', 0},
 {"*LOAD_BODY_Y", 0, 6, 'c', 0},

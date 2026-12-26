@@ -9959,8 +9959,9 @@ UG = Abaqus Analysis User's Guide 2016, ER = ANSYS Element Reference 18.2, gmsh 
     걸지 않는다(2026-12-24, 엔진으로 재 봄). 곡선의 SFA · SFO · OFFA · OFFO 도 점에 셈해 넣는다 — 곡선을 다시 짓는 재질(005 · 063 · 224 의 LCF · 스프링 S08)에서 starter 가 그것을 잊어, SFO 0.5 인 063 의 항복이 두 배가 됐다. 값이 하나뿐인 표는 같은 곡선을 더 큰 값에 한 번 더 적는다(그대로면 오류 778). 낸 파일에 없는 곡선이나 표
     (덱에 없음 · `*DEFINE_CURVE_FUNCTION` 이나 `_TABLE_3D` 처럼 옮기지 못하는 꼴 · 정의 없는 변수)를 쓰는 재질은 받지 못하는 재질처럼 탄성으로 대신한다(그대로면 오류 2000).
   - `*LOAD_BODY_PARTS` 가 가리키는 파트 세트가 낸 파일에 없거나 번호가 0 이면 그 카드와 함께 `*LOAD_BODY_X · Y · Z · VECTOR` 도 빼고 까닭을 말한다 — 그대로면 중력이 모델 전체에 걸린다.
-  - 회전 하중(`*LOAD_BODY_RZ`)은 그대로 두고 `_RX` · `_RY` 는 뺀다 — starter 는 셋 다 받지만 엔진은 늘 전역 Z 축(CID 가 있으면 그 좌표계의 Z 축)으로 돌린다(2026-12-23, 질량 하나로 재 봄). `_RZ` 도
-    좌표계 안의 회전 중심(XC · YC · ZC)을 주거나 좌표계를 `*DEFINE_COORDINATE_VECTOR` 로 적었으면 축의 자리가 달라져 뺀다.
+  - 회전 하중(`*LOAD_BODY_RX · RY · RZ`) — starter 는 셋 다 받지만 엔진은 늘 전역 Z 축(CID 가 있으면 그 좌표계의 Z 축)으로 돌린다(2026-12-23, 질량 하나로 재 봄). 그래서 `_RX` · `_RY` 와, 좌표계를 `*DEFINE_COORDINATE_VECTOR` 로
+    적은 `_RZ` 는 도는 축이 Z 축이고 원점이 회전 중심인 좌표계를 새로 지어 그 위의 `_RZ` 로 적는다(2026-12-26 — 축 · 중심 · 좌표계 아홉 가지와 셋을 함께 건 것이 엔진에서 손식 ω²r 과 0.05 % 안에서 맞았다). 좌표계(CID)와 회전
+    중심(XC · YC · ZC)을 함께 준 것은 빼고 말한다 — 중심을 어느 좌표로 적는지 매뉴얼에 없고(Vol_I 33-27) starter 는 읽지 않는다. 절점을 따라 도는 좌표계(FLAG 1 · NID)의 `_RX` · `_RY` 도 뺀다.
   - 스프링 방향(`*DEFINE_SD_ORIENTATION`)은 IOP 2(두 절점의 방향)와, IOP 0 가운데 전역 X 축에 수직인 벡터나 +X 방향만 남긴다 — 비스듬한 벡터는 starter 가 rc 0 으로 다른 방향에 놓고 IOP 1 · 3 은 읽지
     않는다. 뺀 방향을 쓰던 스프링은 두 절점을 잇는 방향이 되므로 `dropped` 로 말한다.
   - 절점을 옮기는 `*NODE_TRANSFORM` 과 `*DEFINE_TRANSFORMATION` 은 그대로 둔다. starter 가 건너뛰는 `MATRIX` 와 다르게 읽는 `ROTATE3NA`(N3 가 N1 이 아닐 때) · `TRANSL2ND`(거리 0)를 쓰는 변환은 그것을 쓰는

@@ -1196,6 +1196,43 @@ void OrWriter::definedAxes(Ledger& led) {
     }
 }
 
+// 회전 하중 — 엔진은 늘 Z 축으로 돌린다. 회전 중심은 CID 가 없을 때만, 좌표계는 *DEFINE_COORDINATE_SYSTEM · _NODES 로 적은 것만 읽힌다(재 봄 2026-12-23). 그 밖은 Z 축이 도는 축이고
+// 원점이 회전 중심인 좌표계를 새로 지어 _RZ 로 적는다(2026-12-26)
+void OrWriter::spin(size_t b, size_t line, Ledger& led) {
+    const std::string& kw = B(b).keyword;
+    const int bi = static_cast<int>(b);
+    const size_t axis = kw == "*LOAD_BODY_RX" ? 0 : kw == "*LOAD_BODY_RY" ? 1 : 2;
+    const auto f = cut(b, line);
+    const int cid = idOf(f, 6);
+    Vec3 o{{realOf(f, 3), realOf(f, 4), realOf(f, 5)}};
+    const bool off = dot(o, o) > 0;
+    bool vector = false;
+    for (size_t d = 0; d < out_.size() && cid; ++d)
+        if (starts(B(d).keyword, "*DEFINE_COORDINATE_VECTOR")) for (const Card& c : definitions(d).second) vector = vector || idOf(cut(d, c.line), 0) == cid;
+    if (axis == 2 && !vector && !(cid && off)) return;
+    if (cid && off) {                                  // 매뉴얼은 중심을 어느 좌표로 적는지 말하지 않는다(Vol_I 33-27)
+        led.drop(bi, "좌표계(CID " + std::to_string(cid) + ") 안의 회전 중심(XC · YC · ZC)은 읽히지 않는다 — 좌표계의 원점을 지나는 축으로 돈다");
+        return leaveOut(b, "its axis of rotation would move");
+    }
+    Frame a{{{{1, 0, 0}}, {{0, 1, 0}}, {{0, 0, 1}}}};
+    if (std::string why; cid && !DeckRefs(m_, led).frame(cid, a, why, &o)) {
+        led.drop(bi, "도는 축을 정하지 못했다 — " + why);
+        return leaveOut(b, "its axis of rotation could not be found");
+    }
+    const long long id = fresh(coords_);
+    const double size = std::max(1.0, std::sqrt(dot(o, o)));      // 원점에서 떨어진 만큼 멀리 잡는다 — 칸에 들며 잘린 자리가 축을 틀지 않게
+    std::vector<std::string> one = {std::to_string(id)}, two;
+    for (const double v : o) one.push_back(newnoderefs::realField(v, 20));
+    for (size_t k = 0; k < 3; ++k) one.push_back(newnoderefs::realField(o[k] + size * a[(axis + 1) % 3][k], 20));
+    for (size_t k = 0; k < 3; ++k) two.push_back(newnoderefs::realField(o[k] + size * a[(axis + 2) % 3][k], 20));
+    addCopied({"*DEFINE_COORDINATE_SYSTEM", rowOf(one, 20), rowOf(two, 20)}, 20);
+    if (axis != 2) rename(b, "*LOAD_BODY_RZ");
+    if (off) for (size_t k = 3; k < 6; ++k) setCell(b, line, k, "0.0");
+    setCell(b, line, 6, std::to_string(id));
+    led.mark(bi, Cls::Exact, "도는 축이 Z 축인 새 좌표계 " + std::to_string(id) + (axis == 2 ? " 에 걸었다 — *DEFINE_COORDINATE_VECTOR 로 적은 좌표계는 이 하중에서 읽히지 않는다" : " 위의 *LOAD_BODY_RZ 로 적었다 — 엔진은 늘 Z 축으로 돌린다"));
+    rewrites_.push_back(kw + " 를 새 좌표계 " + std::to_string(id) + " 위의 *LOAD_BODY_RZ 로");
+}
+
 // 절점 변환 하나 — 틀리게 읽히면 그 까닭. ROTATE 의 두 POINT 는 앞의 변환을 모두 따라간 자리에 있는데(Vol_I 154478) starter 는 적힌 자리를 쓰고, POINT 가 하나라도 있으면
 // 축을 바로 적은 ROTATE 의 앞 두 칸까지 POINT 의 번호로 본다(convertdefinetransform.cxx:212-275 — 절점 좌표로 재 봄). 따라간 자리를 셈해 축을 바로 적는다 — 정수 부분이 0 인
 // 칸은 번호로 보지 않으므로 방향의 길이는 0.5 다

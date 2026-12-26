@@ -2201,21 +2201,50 @@ def named_away(run):
     curve = ["*DEFINE_CURVE", f10(5), "%20g%20g" % (0, 1), "%20g%20g" % (1, 1)]
     held = ["*SET_NODE_LIST", f10(3), f10(1, 2, 3, 4)]
 
-    # 회전 하중 — 엔진은 어느 카드든 국소 Z 축으로 돈다(재 봄 2026-12-23). 회전 중심은 CID 가 있으면 읽지 않고, 벡터로 적은 좌표계의 축은 잃는다
+    # 회전 하중 — 엔진은 어느 카드든 국소 Z 축으로 돈다(재 봄 2026-12-23). 회전 중심은 CID 가 있으면 읽지 않고, 벡터로 적은 좌표계의 축은 잃는다.
+    # 그 밖은 Z 축이 도는 축이고 원점이 회전 중심인 좌표계를 새로 지어 _RZ 로 적는다(2026-12-26 — 축 · 중심 · 좌표계 아홉 가지가 엔진에서 손식과 0.05 % 안에서 맞았다)
+    num = lambda x: float(x) if x.strip() else 0.0
+    def turned(got, n):                                 # 낸 _RZ 가 쓰는 좌표계 — (원점, Z 축) · 카드의 회전 중심
+        o = got[4]
+        c = cells(o.of("*LOAD_BODY_RZ")[n][0]) + [""] * 8
+        cid = int(c[6] or 0)
+        for cards in o.of("*DEFINE_COORDINATE_SYSTEM"):
+            w = 20 if len(cards[0]) > 90 else 10
+            a, b = ([num(l[k:k + w]) for k in range(0, len(l), w)] for l in cards[:2])
+            if int(a[0]) != cid: continue
+            x, y = [a[4 + k] - a[1 + k] for k in range(3)], [b[k] - a[1 + k] for k in range(3)]
+            z = [x[1] * y[2] - x[2] * y[1], x[2] * y[0] - x[0] * y[2], x[0] * y[1] - x[1] * y[0]]
+            s = sum(v * v for v in z) ** .5
+            return [round(v, 5) + 0.0 for v in a[1:4]], [round(v / s, 5) + 0.0 for v in z], [num(v) for v in c[3:6]], [num(v) for v in c[:2]]
+        return cid
     row = f10(5, 2.0, 0, 3.0, 4.0, 5.0)
     got = one("*LOAD_BODY_RZ", row, extra=curve)
     check("★LOAD_BODY_RZ 는 그대로 둔다", got[1:3] == ([[row]], "exact"), got[:4])
-    for ax in "XY":
+    for ax, z in (("X", [1.0, 0.0, 0.0]), ("Y", [0.0, 1.0, 0.0])):
         got = one("*LOAD_BODY_R" + ax, row, extra=curve)
-        check("★LOAD_BODY_R%s 는 빼고 축이 바뀐다고 말한다" % ax, got[0] == 3 and not got[1] and got[2] == "dropped" and "전역 Z 축" in got[3], got[:4])
+        at = turned(got, 0) if got[4] and got[4].of("*LOAD_BODY_RZ") else None
+        check("★LOAD_BODY_R%s 는 그 축이 Z 축이고 원점이 회전 중심인 좌표계의 _RZ 가 된다" % ax, not got[1] and got[2] == "exact" and "Z 축으로 돌린다" in got[3] and at == ([3.0, 4.0, 5.0], z, [0.0] * 3, [5.0, 2.0]), (got[:4], at))
     axes = {"system": ["*DEFINE_COORDINATE_SYSTEM", f10(7, 1.0, 0.0, 0.0, 2.0, 0.0, 0.0), f10(1.0, 1.0, 0.0)], "vector": ["*DEFINE_COORDINATE_VECTOR", f10(7, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0)]}
     turn = f10(5, 2.0, 0, 0.0, 0.0, 0.0, 7)
     got = one("*LOAD_BODY_RZ", turn, extra=curve + axes["system"])
     check("★LOAD_BODY_RZ — 좌표계의 원점과 축은 읽힌다", got[1:3] == ([[turn]], "exact"), got[:4])
     got = one("*LOAD_BODY_RZ", f10(5, 2.0, 0, 3.0, 0.0, 0.0, 7), extra=curve + axes["system"])
     check("★LOAD_BODY_RZ — 좌표계 안의 회전 중심은 읽히지 않으므로 뺀다", not got[1] and got[2] == "dropped" and "원점" in got[3], got[:4])
-    got = one("*LOAD_BODY_RZ", turn, extra=curve + axes["vector"])
-    check("★LOAD_BODY_RZ — 벡터로 적은 좌표계는 축을 잃으므로 뺀다", not got[1] and got[2] == "dropped" and "*DEFINE_COORDINATE_VECTOR" in got[3], got[:4])
+    got = one("*LOAD_BODY_RX", f10(5, 2.0, 0, 3.0, 0.0, 0.0, 7), extra=curve + axes["system"])
+    check("★LOAD_BODY_RX — 좌표계 안의 회전 중심은 어느 좌표인지 매뉴얼에 없어 뺀다", not got[4].of("*LOAD_BODY_RZ") and got[2] == "dropped" and "원점" in got[3], got[:4])
+    skew = {"system": ["*DEFINE_COORDINATE_SYSTEM", f10(7, 100.0, 0.0, 20.0, 101.0, 1.0, 20.0), f10(99.0, 1.0, 20.0)], "vector": ["*DEFINE_COORDINATE_VECTOR", f10(7, 1.0, 1.0, 0.0, -1.0, 1.0, 0.0)]}
+    r2 = round(.5 ** .5, 5)
+    for ax, how, o, z in (("X", "system", [100.0, 0.0, 20.0], [r2, r2, 0.0]), ("Y", "system", [100.0, 0.0, 20.0], [-r2, r2, 0.0]), ("X", "vector", [0.0] * 3, [r2, r2, 0.0]), ("Z", "vector", [0.0] * 3, [0.0, 0.0, 1.0])):
+        got = one("*LOAD_BODY_R" + ax, turn, extra=curve + skew[how])
+        at = turned(got, 0) if got[4] and got[4].of("*LOAD_BODY_RZ") else None
+        check("★LOAD_BODY_R%s — 좌표계(%s)의 축과 원점을 따른다" % (ax, how), got[2] == "exact" and at == (o, z, [0.0] * 3, [5.0, 2.0]), (got[:4], at))
+    got = one("*LOAD_BODY_RY", turn, extra=curve + ["*DEFINE_COORDINATE_NODES", f10(7, 1, 2, 4, 1)])
+    check("★LOAD_BODY_RY — 절점을 따라 도는 좌표계면 축을 정하지 못해 뺀다", not got[4].of("*LOAD_BODY_RZ") and got[2] == "dropped" and "FLAG 1" in got[3], got[:4])
+    got = one("*LOAD_BODY_RX", f10(99, 2.0))
+    check("★LOAD_BODY_RX — 없는 곡선이면 뺀다", not got[4].of("*LOAD_BODY_RZ") and got[2] == "dropped" and "곡선 99" in got[3], got[:4])
+    got = one("*LOAD_BODY_RX", f10(5, 2.0, 5), extra=curve + ["*LOAD_BODY_RY", f10(5, 3.0), "*LOAD_BODY_RZ", f10(5, 4.0)])
+    check("★셋을 함께 걸면 셋 다 옮기고, 읽히지 않는 LCIDDR 을 말한다", len(got[4].of("*LOAD_BODY_RZ")) == 3 and [turned(got, k)[1:] for k in (0, 2)] ==
+          [([0.0, 1.0, 0.0], [0.0] * 3, [5.0, 3.0]), ([1.0, 0.0, 0.0], [0.0] * 3, [5.0, 2.0])] and turned(got, 1) == 0 and got[2] == "approx" and "LCIDDR 5" in got[3], got[:4])
     got = one("*LOAD_BODY_RZ", f10(99, 2.0))
     check("★LOAD_BODY_RZ — 없는 곡선이면 뺀다(starter 오류 883)", not got[1] and got[2] == "dropped" and "곡선 99" in got[3], got[:4])
     got = one("*LOAD_BODY_RZ", f10(5, 2.0, 5), extra=curve)

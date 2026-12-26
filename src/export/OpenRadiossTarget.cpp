@@ -1109,7 +1109,7 @@ void OrWriter::timeCurves(Ledger& led) {
         if (!out_[b].keep) continue;
         const std::string kw = bare(B(b).keyword);
         const bool motion = starts(kw, "*BOUNDARY_PRESCRIBED_MOTION"), nodal = starts(kw, "*LOAD_NODE") || kw == "*LOAD_RIGID_BODY", face = kw == "*LOAD_SEGMENT_SET" || starts(kw, "*LOAD_SHELL_"),
-                   one = kw == "*LOAD_BODY_X" || kw == "*LOAD_BODY_Y" || kw == "*LOAD_BODY_Z" || kw == "*LOAD_BODY_VECTOR" || kw == "*LOAD_BODY_RZ" || kw == "*DAMPING_GLOBAL";      // 카드가 한 벌이다
+                   one = kw == "*LOAD_BODY_X" || kw == "*LOAD_BODY_Y" || kw == "*LOAD_BODY_Z" || kw == "*LOAD_BODY_VECTOR" || starts(kw, "*LOAD_BODY_R") || kw == "*DAMPING_GLOBAL";      // 카드가 한 벌이다
         if (!motion && !nodal && !face && !one && kw != "*LOAD_SEGMENT") continue;
         const size_t col = motion ? 3 : nodal ? 2 : face ? 1 : 0;
         std::vector<Card> cards;
@@ -1471,18 +1471,8 @@ void OrWriter::otherNotes(size_t b, Ledger& led) {
         if (realOf(cut(b, rows[0]), 4) == 2) led.mark(bi, Cls::Dropped, "HR 2(지수 경화)의 곡선을 변환기가 짓지 않는다(convertmats.cxx:6214)");
     } else if (starts(kw, "*ELEMENT_BEAM")) {
         beamNotes(b, led);
-    } else if (kw == "*LOAD_BODY_RZ") {                    // 회전 중심은 CID 가 있으면 읽히지 않고, 벡터로 적은 좌표계는 축까지 잃는다(재 봄)
-        const auto f = cut(b, rows[0]);
-        const int cid = idOf(f, 6);
-        bool vector = false;
-        for (size_t d = 0; d < out_.size() && cid; ++d)
-            if (starts(B(d).keyword, "*DEFINE_COORDINATE_VECTOR")) for (const Card& c : definitions(d).second) vector = vector || idOf(cut(d, c.line), 0) == cid;
-        const bool off = cid && (realOf(f, 3) != 0 || realOf(f, 4) != 0 || realOf(f, 5) != 0);
-        if (vector || off) {
-            led.drop(bi, vector ? "starter 는 *DEFINE_COORDINATE_VECTOR 로 적은 좌표계(CID " + std::to_string(cid) + ")를 이 하중에서 읽지 않는다 — 전역 원점을 지나는 Z 축으로 돈다"
-                                : "좌표계(CID " + std::to_string(cid) + ") 안의 회전 중심(XC · YC · ZC)은 읽히지 않는다 — 좌표계의 원점을 지나는 축으로 돈다");
-            leaveOut(b, "its axis of rotation would move");
-        }
+    } else if (starts(kw, "*LOAD_BODY_R")) {
+        spin(b, rows[0], led);
     } else if (kw == "*CONSTRAINED_GENERALIZED_WELD_SPOT") {     // 빈 칸은 앞에서 읽은 값을 물려받는다(convertrigids.cxx:493-513) — 빈 SS 가 SN 이 되고, 둘 다 비면 용접이 처음부터 없다(엔진으로 재 봄 2026-12-26)
         for (const Card& c : cardsWithId(b))
             if (const auto f = cut(b, c.all.back()); c.all.back() != c.line)
