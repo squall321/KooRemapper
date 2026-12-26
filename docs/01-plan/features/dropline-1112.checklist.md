@@ -30,8 +30,10 @@
 ## 마무리
 - [x] backend 전체 829 녹색(작업 트리 환경 탓 5 — 결정 노트) · MCP 계약 9/9 · 가지 커밋 · 가지 푸시
 - [x] 판 고정 해제(포털 11-14 — cae00 이 11-14 update-all 로 받음) 뒤 main 에 빨리 감기 `bc022d9..0d7ce64`(6 커밋)
-- [ ] dist · API 재기동 · 스모크 · 포털 끝 알림 — **kooremapper-4a 가 corelink-int 를 합친 뒤 한 번에**(합의 11-14)
+- [x] dist · API 재기동 · 스모크 · 포털 끝 알림 — **kooremapper-4a 가 corelink-int 를 합친 뒤 한 번에**(합의 11-14)
 
 ## 판 고정 (2026-11-22, 포털 hwaxportal-87 — 사용자 결정: ste 판 뒤 한 번에)
-- [ ] **main push · Drive 올리기 멈춤** — cae00 이 이번 라운드(main `204437e` · Drive `dist-20261122-085355Z`)를 받았다고
+- [x] **main push · Drive 올리기 멈춤** — cae00 이 이번 라운드(main `204437e` · Drive `dist-20261122-085355Z`)를 받았다고
       **hwaxportal-87 이 알릴 때** 풀린다. 로컬 커밋 · 가지 작업은 해도 된다.
+
+> 2026-12-26 — 빈 칸 2개를 커밋 · 시험 · 다른 리포의 문서와 대조해 닫았다. 줄마다의 근거는 [대조표](../../03-analysis/open-items-1226.analysis.md).

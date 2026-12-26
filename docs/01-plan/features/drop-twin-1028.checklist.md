@@ -40,7 +40,7 @@
 
 ## P1 공통 바탕
 ### DynaForge
-- [ ] 후처리 연산 이관 — `operation="postprocess"` + `args_schema`(09-16 요청서 ①) · unified_analyzer 의 rc 3(분석 성공 · 렌더 실패)은 실패가 아니라 경고로 다룬다(10-28 KooD3plotReader K-4)
+- [x] 후처리 연산 이관 — `operation="postprocess"` + `args_schema`(09-16 요청서 ①) · unified_analyzer 의 rc 3(분석 성공 · 렌더 실패)은 실패가 아니라 경고로 다룬다(10-28 KooD3plotReader K-4)
   - [x] rc 3(분석 성공 · 렌더 실패) · 리포트 잡 실패라도 리포트가 있으면 반입하고 경고로 남긴다(10-29, 판정 `judge`)
   - [x] ★7-1 후처리 예약 연산 지음(10-29 `4ff9a79` → **`e62f601` 위임 창구로 전환**, dev 반영 · allops 63/63 · reports 35/35) — 토큰을 인자로 받지 않고 KooSlurm 위임 창구(`/api/auth/sso`, `33bd0da1`)에서 잡 소유자의 kst_ 를 받는다(포털 확인 — 인자는 절차 원장 · 챗 문맥에 남는다, 사용자 결정) · 매니페스트 판정 · `/info` 로 영영 안 올 잡 닫기 · 7-2 `external_job_key` 유일 · 7-5 `reservation.conditions`. 포털 회신 `platform/docs/REQUEST-postprocess-operation.md` §10. 계획 · 결정 `postprocess-reservation-1028.plan.md`
   - [x] 포털 R2a 씨앗에 과제 메타 넷 · `dev_rev` 고르기(포털 `fbd5fde` — 엔진 W-102 는 비운 변수를 칸째 뺀다, null 아님) · DynaForge 는 null 을 없는 칸으로(`07679d7`, MCP 직접 손님용) · `dev_rev` 를 예약 때 반입 함수로(`3574342` — 포털 반대 검토가 찾음: 예시 `pv` 가 반입에서야 거절됐다) · 점검 문서 두 판이 같다(포털 사본 `b84e84e`)
@@ -90,3 +90,5 @@
 
 ## P5 (선택)
 - [ ] 스트리밍 · S4 대리모델
+
+> 2026-12-26 — 빈 칸 1개를 커밋 · 시험 · 다른 리포의 문서와 대조해 닫았다. 줄마다의 근거는 [대조표](../../03-analysis/open-items-1226.analysis.md).

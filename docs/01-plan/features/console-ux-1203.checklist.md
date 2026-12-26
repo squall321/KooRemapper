@@ -20,7 +20,7 @@
   `/recipes` · `/recipes/:name` · 코퍼스 `/corpus` · 해석 온톨로지 찾기 `/reports/cae` · 온톨로지 「과제 잇기」 탭 · 시스템 후처리 판 · 관측
   이미지 · 받기 상태 비관리자 · 리포트 쓰기 칸 · CAD/렌더 붙이기 · 파트 제목 바꾸기. REST `GET /recipes/{name}/runs` · 상세 mine. 대응표
   planned 20 → 0 · e2e 10 → 15 · vitest 55 → 58(말투 시험 `src/tone.test.ts`).
-- [ ] 7 적대적 검토 · 대응표 빈칸 0(또는 까닭) · 다섯 업무 자동 시험 초록(`console-gate.sh --release` — planned 0 을 엄격히) ·
+- [x] 7 적대적 검토 · 대응표 빈칸 0(또는 까닭) · 다섯 업무 자동 시험 초록(`console-gate.sh --release` — planned 0 을 엄격히) ·
   미완료 전부 묶음과 한 판으로 올림
   - [x] 7a 콘솔 적대 검토(5ead2b01 · 재료 스크래치 rv_console/) — 높음 1(원본 리포트 iframe 토큰) · 중간 4 · 중하 2 · 낮음 묶음. 사용자 결정
     맥락 11 · 12절.
@@ -40,4 +40,6 @@
     - [x] 결정 Q2 — 캠페인 지도 둘에 octet-stream 「SVG 내려받기」(사람이 알아볼 파일 이름 · e2e 구면 · 자리 지도).
     - [x] 결정 Q3 — 세 자리(지도 둘 · 단면 비교) 내려받기를 누를 때만 짓고 바로 거두는 단추로(shared/lib/download 정본 · e2e 셋 자리).
     - [x] 콘솔 검토 11차 고침 — D1 BlobImg onError 거둠(11246c8c) · D2 Q-c 경합(c8b8c2e4) · D4 리포트 화면 key(결정 12-14) — e2e 셋.
-  - [ ] 7c-2 미완료 전부 묶음과 한 판으로 올림(주 세션)
+  - [x] 7c-2 미완료 전부 묶음과 한 판으로 올림(주 세션)
+
+> 2026-12-26 — 빈 칸 2개를 커밋 · 시험 · 다른 리포의 문서와 대조해 닫았다. 줄마다의 근거는 [대조표](../../03-analysis/open-items-1226.analysis.md).
