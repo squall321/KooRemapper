@@ -186,9 +186,12 @@ static std::string msw_resolveLine(const std::string& line,
 // 칸 폭 · 쉼표 줄은 `kw_setField` 가 맡는다(LONG · `+` 블록이면 w 20)
 static std::string msw_updatePartLine(const std::string& ln, int w,
                                        int newSecid, int newMid, int newHgid) {
-    std::string r = kw_setField(kw_aligned(ln, w), w, w, std::to_string(newSecid));
-    r = kw_setField(r, 2*w, w, std::to_string(newMid));
-    return kw_setField(r, 4*w, w, std::to_string(newHgid));
+    std::string r = kw_aligned(ln, w);
+    const auto was = kw_tok10(r, w);
+    for (const auto& [k, v] : {std::make_pair(1, newSecid), std::make_pair(2, newMid), std::make_pair(4, newHgid)})
+        if (v > 0 || k >= static_cast<int>(was.size()) || was[k].find('&') == std::string::npos)   // 바꾸지 않는 `&변수` 칸은 둔다(0 으로 읽힌다)
+            r = kw_setField(r, k*w, w, std::to_string(v));
+    return r;
 }
 
 // =====================================================================

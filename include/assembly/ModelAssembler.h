@@ -319,6 +319,10 @@ public:
     bool selectedPartsPresent(const std::vector<int>& pids, const std::string& opName, bool mainOnly);
     // except 말고 다른 파트가 쓰는 SECID · MID · HGID — 주 덱 · 인클루드 · 이 실행의 앞 op 이 덧붙인 카드까지(part_cards::addUses · 2026-12-26)
     part_cards::Uses otherPartUses(const std::set<int>& except) const;
+    // *PART 카드의 MID 칸에 적은 `&이름` 을 이 실행의 덱의 *PARAMETER 로 푸는 함수 — (줄들, 카드 줄, 칸 폭) → 번호. 변수가 아니면 0, 값을 하나로 정하지 못하면 -1
+    using MidVars = std::function<int(const std::vector<std::string>&, size_t, int)>;
+    MidVars midVars() const;
+    std::string unsolvedMids(const MidVars& vars, const std::set<int>& only) const;     // 그렇게 풀지 못한 주 덱의 파트(only 가 비지 않으면 그 가운데) — 없으면 빈 글
     // 그 파트의 MID — 리더의 파트 · `*PART` 카드(주 덱 · 인클루드 · 넣을 블록). 못 찾으면 0
     int partMidAnywhere(int pid) const;
     std::string optionPartWhy(int pid) const;                                          // 옵션이 붙은 *PART 라 못 고치는 까닭(아니면 빈 글)
