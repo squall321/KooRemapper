@@ -1,6 +1,6 @@
 # Squeeze 커맨드 가이드
 
-KooRemapper v1.3.1 기준
+KooRemapper 1.8.0 · 2026-12-26 기준
 
 ---
 
@@ -12,7 +12,7 @@ KooRemapper v1.3.1 기준
 
 1. 파트를 이미 압착·팽창된 기하 형상으로 표현 (노드 이동)
 2. 그 변형에 대응하는 초기 응력 또는 변형률을 dynain 파일로 기록
-3. LS-DYNA가 해석 시 두 정보를 합산하여 올바른 평형 상태에서 시작
+3. LS-DYNA는 그 형상과 초기 조건에서 해석을 시작한다 — 평형은 Dynamic Relaxation으로 찾는다(6절)
 
 ---
 
@@ -98,6 +98,7 @@ material:
 #### B. K-파일 재료 사용 (`ex02`)
 
 K-파일에 이미 `*MAT_ELASTIC` 등이 있을 때. `material:` 섹션 생략 가능. 파트별로 각자의 재료 자동 사용.
+읽는 재료는 `*MAT_001` · 003 · 006 · 017 · 020 · 024 · 027이다(인클루드 파일 포함). 한 파트라도 E · nu를 읽지 못하면 종료 코드 1이고 파일을 쓰지 않는다.
 
 ```yaml
 parts:
@@ -162,13 +163,13 @@ parts:
 
 > **주의:** LS-DYNA 해석 자체에는 재료 모델이 필요하다. `strain_mode`는 KooRemapper가 응력 계산을 위해 재료를 요구하지 않는다는 의미다. K-파일에는 `*MAT` 카드가 있어야 LS-DYNA 해석이 가능하다.
 
-**`*INITIAL_STRAIN_SOLID` 카드 구조:**
+**`*INITIAL_STRAIN_SOLID` 카드 구조:** `ex03` 의 첫 요소다. eps의 부호를 뒤집은 역변형률이 적힌다.
 ```
 *INITIAL_STRAIN_SOLID
 $#    eid    nint   nhisv   large
-       101       1       0       0
-$#       eps11        eps22        eps33        eps12        eps23        eps13
-  -1.0000e-02  -1.0000e-02   0.0000e+00   0.0000e+00   0.0000e+00   0.0000e+00
+$#   eps11     eps22     eps33     eps12     eps23     eps13
+         1       1       0       0
+      0.01      0.01        0.       0.0       0.0       0.0
 ```
 
 ---
@@ -212,18 +213,19 @@ $#    lcid      sidr       sfa       sfo      offa      offo    dattyp
          1         0       1.0       1.0       0.0       0.0         0
     0.0000000000E+00    0.0000000000E+00
     1.0000000000E+00    1.0000000000E+00
-    1.0000000000E+01    1.0000000000E+00
+    1.0000000000E+10    1.0000000000E+00
 *LOAD_THERMAL_VARIABLE_NODE
 $#     nid        ts        tb      lcid
-      1001       1.0       0.0         1
-      1002       1.0       0.0         1
+         1       1.0       0.0         1
+         2       1.0       0.0         1
       ...
 ```
 
 **제약사항:**
-- 한 파트에 `swelling`과 `eps_x/y/z` 동시 사용 불가
+- 한 파트에 `swelling`과 `eps_x/y/z` 동시 사용 불가 (함께 적으면 `swelling`만 쓰인다)
 - LS-DYNA 해석에는 그 파트의 `*MAT` 카드가 있어야 한다(열팽창 카드는 PID 로 걸려 MID 를 쓰지 않는다)
-- `swelling_time` 도 해석 끝 시간도 없거나 덱에 `*LOAD_THERMAL_…` 가 이미 있으면 온도 하중을 쓰지 않는다 — `[WARN]` 이 까닭을 말하고 그 덱은 부풀지 않는다
+- `swelling_time` 도 해석 끝 시간도 없거나, 덱에 `*LOAD_THERMAL_…` 가 이미 있거나, 덱이 열 해석(`*CONTROL_SOLUTION` 의 SOLN 1 · 2)이면 온도 하중을 쓰지 않는다 — `[WARN]` 이 까닭을 말한다
+- `relax:` 와 함께 쓰면 온도는 이완 단계가 아니라 본 해석에서 오른다
 - `dynain` 파일에는 포함되지 않음 (카드가 직접 `.k` 파일에 삽입)
 
 ---
@@ -249,7 +251,7 @@ squeeze 실행
                   │                                            *INITIAL_STRESS_SOLID
                   │
                   └─ 재료 없음 ────────────────────────────── ERROR
-                                                               strain_mode: true 권장
+                                                               material: 에 E · nu 를 준다
 ```
 
 ---
@@ -392,7 +394,12 @@ KooRemapper squeeze part.k squeeze_strain.yaml part_out
 
 | 증상 | 원인 | 해결 |
 |------|------|------|
-| `No material specified` 에러 | 응력 모드인데 재료 없음 | YAML `material:` 추가 또는 `strain_mode: true` |
-| dynain 요소 수 = 0 | K-파일에 PID가 없음 | K-파일과 config YAML의 PID 일치 확인 |
+| `No material specified` 에러 | 덱에 재료가 하나도 없음 | YAML `material:` 추가 (변형률 기록만 필요하면 `strain_mode: true`) |
+| 「초기 응력을 셀 재질을 찾지 못했다」 에러 | 그 파트의 재료가 없거나 E · nu를 읽지 못함 | 에러가 말하는 PID · MID의 카드를 고치거나 YAML `material:` 추가 |
+| 「PID 7 not found in model」 에러 | 덱에 없는 파트 번호 (하나라도 없으면 멈춘다) | K-파일과 config YAML의 PID 일치 확인 |
+| 「squeeze 는 솔리드만」 에러 | 그 파트에 솔리드 요소가 없음 (셸 · 두께 셸뿐) | 솔리드 파트에만 쓴다 |
+| 절점을 읽지 못했다거나 인클루드 안에 정의돼 있다는 에러 | 옮길 절점이 `*INCLUDE` 파일에 있음 | 인클루드를 펼친 한 파일을 준다 |
+| 「초기 응력 카드가 두 벌」 `[WARN]` | 초기 응력이 이미 있는 덱에 또 실행 | 처음 덱에서 `assemble` 의 `operations` 로 한 번에 돌린다 |
+| dynain 요소 수 = 0 | 파트가 모두 `swelling` | 정상 — 열팽창 카드는 `.k` 파일에 들어간다 |
 | LS-DYNA가 초기 응력 무시 | dynain이 `*INCLUDE` 되지 않음 | `.k` 파일에 `*INCLUDE <prefix>.dynain` 확인 |
 | DR이 수렴 안 됨 | 레벨이 낮거나 변형이 큼 | `relax: level` 값 높이기 (3~4) |
