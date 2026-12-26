@@ -24,6 +24,7 @@ import { QueryError } from '@/shared/components/QueryError'
 import { errorMessage } from '@/shared/api/client'
 import { downloadBlob } from '@/shared/lib/download'
 import { ContactHeatmap, LoadPathGraph } from './ContactGraphs'
+import { niceName } from './caseIdentity'
 import { PanelBoundary } from '@/shared/components/ErrorBoundary'
 import { BlocksView } from '@/modules/reports/BlocksView'
 import { reportFlowCaseKeys } from '@/modules/reports/api'
@@ -55,6 +56,16 @@ const mlabel = (m: string) => M_LABEL[m] ?? m
 
 // ── 차트 프리미티브 ──────────────────────────────────────────────────────────
 /** 가로 막대 — 크기 비교용. 값은 막대 끝에 직접 라벨한다(범례 없이 읽히게). */
+const CATEGORY: Record<string, string> = { face: '면', edge: '모서리', corner: '꼭짓점' }
+const catName = (c: string) => CATEGORY[c] ?? c
+const CRITERION: Record<string, string> = {
+  von_mises: '폰 미제스 응력', max_principal: '최대 주응력', min_principal: '최소 주응력', max_shear: '최대 전단 응력',
+  x_tension: 'X 방향 인장', y_tension: 'Y 방향 인장', z_tension: 'Z 방향 인장', x_compression: 'X 방향 압축', y_compression: 'Y 방향 압축', z_compression: 'Z 방향 압축',
+}
+const critName = (c: string | null | undefined) => CRITERION[c ?? ''] ?? c ?? '—'
+/** 서버의 안내 글은 도구(MCP)와 함께 쓰는 글이라 굵게 표시(**)가 있다 — 화면에서는 떼어 보인다 */
+const plain = (t: string | null | undefined) => (t ?? '').replace(/\*\*/g, '')
+
 function BarRow({ label, value, max, hint, tone = 'primary' }: {
   label: string; value: number | null; max: number; hint?: string; tone?: 'primary' | 'danger'
 }) {
@@ -76,8 +87,8 @@ function BarRow({ label, value, max, hint, tone = 'primary' }: {
 }
 
 /** 평균 ± 표준편차 — 산포는 평균만 보면 안 된다. 최악값 위치를 같이 찍는다. */
-function SpreadRow({ label, mean, std, min, max, worst, domainMax, cov }: {
-  label: string; mean: number | null; std: number | null; min: number | null
+function SpreadRow({ label, sub, mean, std, min, max, worst, domainMax, cov }: {
+  label: string; sub?: string; mean: number | null; std: number | null; min: number | null
   max: number | null; worst: number | null; domainMax: number; cov: number | null
 }) {
   const p = (v: number | null) => (v != null && domainMax > 0 ? (v / domainMax) * 100 : 0)
@@ -86,7 +97,7 @@ function SpreadRow({ label, mean, std, min, max, worst, domainMax, cov }: {
   const hot = (cov ?? 0) >= 0.15   // 변동계수 15% 이상 = 방향에 민감하다
   return (
     <div className="flex items-center gap-2 py-[3px]">
-      <span className="w-24 lg:w-40 shrink-0 truncate font-mono text-[10px] text-muted" title={label}>{label}</span>
+      <span className="w-32 shrink-0 truncate lg:w-64" title={sub ? `${label} · ${sub}` : label}>{label}{sub && <span className="ml-1.5 text-xs text-muted">{sub}</span>}</span>
       <div className="relative flex-1 h-3">
         <div className="absolute inset-x-0 top-1/2 -translate-y-1/2 h-px bg-border" />
         {/* min–max 범위 */}
@@ -113,7 +124,7 @@ function SpreadRow({ label, mean, std, min, max, worst, domainMax, cov }: {
 /** 꺾은선 — 시계열용. 값 범위를 자동으로 잡고 마지막 점을 강조한다. */
 function Sparkline({ xs, ys, height = 120 }: { xs: number[]; ys: number[]; height?: number }) {
   const n = Math.min(xs.length, ys.length)
-  if (n < 2) return <div className="text-muted text-[11px] py-4">표시할 시계열이 없습니다.</div>
+  if (n < 2) return <div className="text-muted text-[13px] py-4">표시할 시계열이 없습니다.</div>
   const xMin = xs[0], xMax = xs[n - 1] || 1
   let yMin = Infinity, yMax = -Infinity
   for (let i = 0; i < n; i++) { if (ys[i] < yMin) yMin = ys[i]; if (ys[i] > yMax) yMax = ys[i] }
@@ -133,7 +144,7 @@ function Sparkline({ xs, ys, height = 120 }: { xs: number[]; ys: number[]; heigh
           <circle cx={px(xs[peakIdx])} cy={py(yMax)} r={3} className="fill-danger" vectorEffect="non-scaling-stroke" />
         )}
       </svg>
-      <div className="flex justify-between text-[10px] text-muted tabular-nums">
+      <div className="flex justify-between text-xs text-muted tabular-nums">
         <span>{smart(xMin)}</span>
         <span className="text-danger">최대 {smart(yMax)}</span>
         <span>{smart(xMax)}</span>
@@ -145,7 +156,7 @@ function Sparkline({ xs, ys, height = 120 }: { xs: number[]; ys: number[]; heigh
 function Stat({ label, value, tone }: { label: string; value: string; tone?: 'ok' | 'bad' }) {
   return (
     <div className="rounded border border-border px-2.5 py-1.5 min-w-[104px]">
-      <div className="text-[10px] text-muted">{label}</div>
+      <div className="text-xs text-muted">{label}</div>
       <div className={`text-sm tabular-nums ${tone === 'bad' ? 'text-danger' : tone === 'ok' ? 'text-success' : 'text-fg'}`}>
         {value}
       </div>
@@ -186,8 +197,8 @@ export function ReportAnalysis({ report, cases, tab: tabProp, onTab }: {
   const setTab = (t: TabKey) => (onTab ? onTab(t) : setTabState(t))
 
   return (
-    <div className="border border-border rounded">
-      <div className="flex flex-wrap gap-1 p-1 border-b border-border bg-muted/10" role="tablist" aria-label="결과 분석">
+    <div className="rounded-xl border border-border bg-surface">
+      <div className="flex flex-wrap gap-1 border-b border-border p-2" role="tablist" aria-label="결과 분석">
         {tabs.map((t) => {
           const Icon = t.icon
           const on = tab === t.key
@@ -197,16 +208,16 @@ export function ReportAnalysis({ report, cases, tab: tabProp, onTab }: {
               role="tab"
               aria-selected={on}
               onClick={() => setTab(t.key)}
-              className={`flex items-center gap-1 px-2 py-1 rounded text-[11px] transition ${
-                on ? 'bg-primary text-primary-fg' : 'text-muted hover:text-fg'
+              className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[13px] transition ${
+                on ? 'bg-primary/10 font-medium text-primary' : 'text-muted hover:bg-soft hover:text-fg'
               }`}
             >
-              <Icon size={12} aria-hidden /> {t.label}
+              <Icon size={14} aria-hidden /> {t.label}
             </button>
           )
         })}
       </div>
-      <div className="p-3" role="tabpanel">
+      <div className="p-4" role="tabpanel" aria-label={tabs.find((t) => t.key === tab)?.label ?? tab}>
         <PanelBoundary name={tabs.find((t) => t.key === tab)?.label ?? tab} resetKey={`${report.id}:${tab}`}>
         {tab === 'parts' && <PartsView reportId={report.id} />}
         {tab === 'directional' && <DirectionalView reportId={report.id} />}
@@ -237,15 +248,15 @@ function PartsView({ reportId }: { reportId: string }) {
   const rows = [...parts].sort((a, b) => (b.worst_stress.value ?? -1) - (a.worst_stress.value ?? -1))
   const max = rows[0]?.worst_stress.value ?? 0
   return (
-    <div className="space-y-2 text-[11px]">
-      <div className="text-muted">최대응력 기준 정렬 — 막대 옆은 그 값이 나온 케이스입니다.</div>
+    <div className="space-y-2 text-[13px]">
+      <div className="text-muted">응력이 큰 차례입니다. 막대 옆은 그 값이 나온 방향(위치)입니다.</div>
       {rows.map((p) => (
         <BarRow
           key={p.part_id}
-          label={p.part_name ?? `part ${p.part_id}`}
+          label={niceName(p.part_name) || `파트 ${p.part_id}`}
           value={p.worst_stress.value}
           max={max}
-          hint={p.worst_stress.case_key ?? undefined}
+          hint={p.worst_stress.where ?? p.worst_stress.case_key ?? undefined}
           tone={p.min_safety_factor != null && p.min_safety_factor < 1 ? 'danger' : 'primary'}
         />
       ))}
@@ -268,15 +279,15 @@ function DirectionalView({ reportId }: { reportId: string }) {
   const rows = [...dirs].sort((a, b) => (b.worst_stress.value ?? -1) - (a.worst_stress.value ?? -1))
   const max = rows[0]?.worst_stress.value ?? 0
   return (
-    <div className="space-y-2 text-[11px]">
-      <div className="text-muted">방향 범주(면·엣지·코너)별 최악 응력 — 어느 방향이 제일 위험한가.</div>
+    <div className="space-y-2 text-[13px]">
+      <div className="text-muted">방향의 갈래(면 · 모서리 · 꼭짓점, 부분 충격은 면)마다 가장 큰 응력과 그 파트입니다.</div>
       {rows.map((d) => (
         <BarRow
           key={d.category}
-          label={`${d.category} (${d.n_cases})`}
+          label={`${catName(d.category)} ${d.n_cases}개`}
           value={d.worst_stress.value}
           max={max}
-          hint={d.worst_stress.part_name ?? d.worst_stress.case_key ?? undefined}
+          hint={niceName(d.worst_stress.part_name) || (d.worst_stress.case_key ?? undefined)}
         />
       ))}
     </div>
@@ -292,7 +303,7 @@ function ScatterView({ reportId }: { reportId: string }) {
   if (q.isLoading) return <Spinner />
   if (q.isError) return <QueryError error={q.error} onRetry={() => q.refetch()} what="방향 산포를 불러오지 못했습니다" />
   const dirs = q.data?.groups ?? []
-  if (!dirs.length) return <EmptyState title="산포 데이터 없음" hint={q.data?.note ?? '전각도(sphere) 리포트에서만 계산됩니다.'} />
+  if (!dirs.length) return <EmptyState title="산포 데이터 없음" hint={plain(q.data?.note ?? '전각도(sphere) 리포트에서만 계산됩니다.')} />
   const domainMax = Math.max(...dirs.map((d) => d.max ?? d.worst_value ?? 0), 0) || 1
   // 축퇴 상태(방향당 표본 1개)면 CoV 가 전부 0이라 그 정렬은 의미가 없다 — 최악값 순으로 본다.
   const degen = !!q.data?.degenerate
@@ -300,14 +311,14 @@ function ScatterView({ reportId }: { reportId: string }) {
     degen ? (b.worst_value ?? -1) - (a.worst_value ?? -1) : (b.cov ?? -1) - (a.cov ?? -1))
   const sensitive = rows.filter((d) => (d.cov ?? 0) >= 0.15).length
   return (
-    <div className="space-y-2 text-[11px]">
+    <div className="space-y-2 text-[13px]">
       <div className="flex items-center gap-2 flex-wrap">
         <span className="text-muted">지표</span>
         {(Object.keys(METRIC_LABEL) as ScatterMetric[]).map((m) => (
           <button
             key={m}
             onClick={() => setMetric(m)}
-            className={`px-1.5 py-0.5 rounded text-[10px] ${metric === m ? 'bg-primary text-primary-fg' : 'text-muted hover:text-fg'}`}
+            className={`px-1.5 py-0.5 rounded text-xs ${metric === m ? 'bg-primary text-primary-fg' : 'text-muted hover:text-fg'}`}
           >
             {METRIC_LABEL[m]}
           </button>
@@ -319,14 +330,14 @@ function ScatterView({ reportId }: { reportId: string }) {
       {/* 산포가 0인 것을 '안정적'으로 읽으면 정반대 결론이 난다. 그래서 값이 아니라 설계 문제로 알린다. */}
       {degen && (
         <div className="rounded border border-warning/40 bg-warning/10 px-2 py-1.5 text-warning">
-          {q.data?.note ?? '방향당 표본이 1개라 산포가 0입니다.'}
+          {plain(q.data?.note ?? '방향당 표본이 1개라 산포가 0입니다.')}
           <div className="text-muted mt-0.5">
             지금 보이는 ±1σ 가 0인 것은 안정적이라는 뜻이 아니라, <b className="text-fg">측정이 안 됐다는</b> 뜻입니다.
             민감도를 보려면 방향당 여러 run 을 도는 섭동 DOE 가 필요합니다.
           </div>
         </div>
       )}
-      <div className="flex items-center gap-2 text-[10px] text-muted">
+      <div className="flex items-center gap-2 text-xs text-muted">
         <span className="inline-block w-3 h-[7px] rounded-sm bg-primary/40" /> ±1σ
         <span className="inline-block w-[2px] h-3 bg-fg" /> 평균
         <span className="inline-block w-[2px] h-3 bg-danger" /> 최악
@@ -373,7 +384,7 @@ function EnergyView({ reportId }: { reportId: string }) {
   const flow = q.data?.energy_flow ?? null
   const flowKind = q.data?.kind === 'sphere' || q.data?.kind === 'impact'
   return (
-    <div className="space-y-3 text-[11px]">
+    <div className="space-y-3 text-[13px]">
       {flowKind && <FlowCasePicker reportId={reportId} value={caseKey} used={q.data?.flow_case_key ?? null} onPick={setCaseKey} />}
       {eb && (
         <div className="flex flex-wrap gap-2">
@@ -396,7 +407,7 @@ function EnergyView({ reportId }: { reportId: string }) {
             <span className="text-muted">에너지 이력</span>
             {seriesKeys.map((k) => (
               <button key={k} onClick={() => setSeriesKey(k)}
-                      className={`px-1.5 py-0.5 rounded text-[10px] ${activeKey === k ? 'bg-primary text-primary-fg' : 'text-muted hover:text-fg'}`}>
+                      className={`px-1.5 py-0.5 rounded text-xs ${activeKey === k ? 'bg-primary text-primary-fg' : 'text-muted hover:text-fg'}`}>
                 {k}
               </button>
             ))}
@@ -413,11 +424,11 @@ function EnergyView({ reportId }: { reportId: string }) {
           ))}
         </div>
       )}
-      {flow && <FlowPanel flow={flow} caseKey={q.data?.flow_case_key ?? null} detailNote={q.data?.detail_note} />}
+      {flow && <FlowPanel flow={flow} caseKey={q.data?.flow_case_key ?? null} detailNote={plain(q.data?.detail_note)} />}
       {/* ★다른 각도로 떨어지지 않는다 — 상세가 없으면 그렇게 말하고, 위 「하중경로 케이스」 에서 상세가 있는 케이스를 고르게 한다 */}
-      {flowKind && !flow && !!q.data?.n_flows && <div className="text-warning">{q.data?.note}</div>}
+      {flowKind && !flow && !!q.data?.n_flows && <div className="text-warning">{plain(q.data?.note)}</div>}
       {!eb && !contacts.length && !series && !flow && !(flowKind && q.data?.n_flows) && (
-        <EmptyState title="표시할 에너지 정보 없음" hint={q.data?.note ?? '원본 리포트에 해당 항목이 없습니다.'} />
+        <EmptyState title="표시할 에너지 정보 없음" hint={plain(q.data?.note ?? '원본 리포트에 해당 항목이 없습니다.')} />
       )}
     </div>
   )
@@ -442,7 +453,7 @@ function FlowCasePicker({ reportId, value, used, onPick }: {
     <div className="flex flex-wrap items-center gap-2">
       <span className="text-muted">하중경로 케이스</span>
       <select value={value} onChange={(e) => onPick(e.target.value)} aria-label="하중경로 상세가 있는 케이스"
-              className="bg-transparent border border-border rounded px-1 py-0.5 text-[11px] text-fg max-w-[240px]">
+              className="bg-transparent border border-border rounded px-1 py-0.5 text-[13px] text-fg max-w-[240px]">
         <option value="">첫 케이스(기본{used && !value ? ` — ${used}` : ''})</option>
         {value && !keys.includes(value) && <option value={value}>{value}</option>}
         {keys.map((k) => <option key={k} value={k}>{k}</option>)}
@@ -475,10 +486,10 @@ function FlowPanel({ flow, caseKey, detailNote }: { flow: EnergyFlow; caseKey: s
         <Stat label="소산 에너지" value={smart(flow.energy_dissipated)} />
       </div>
       <LoadPathGraph nodes={nodes} edges={edges} />
-      {flow.form_note && <div className="text-[10px] text-muted">{flow.form_note}</div>}
-      {detailNote && <div className="text-[10px] text-muted">{detailNote}</div>}
+      {flow.form_note && <div className="text-xs text-muted">{plain(flow.form_note)}</div>}
+      {detailNote && <div className="text-xs text-muted">{detailNote}</div>}
       <div className="overflow-x-auto">
-        <table className="w-full text-[11px]">
+        <table className="w-full text-[13px]">
           <thead className="text-muted">
             <tr className="text-left">
               <th className="py-1 pr-2">접촉</th>
@@ -528,7 +539,7 @@ function ContactProfileView({ reportId }: { reportId: string }) {
   if (q.isError) return <QueryError error={q.error} onRetry={() => q.refetch()} what="접촉 전개를 불러오지 못했습니다" />
   const d = q.data
   if (!d?.available) {
-    return <EmptyState title="파트쌍 접촉 프로파일 없음" hint={d?.note ?? d?.error ?? '이 리포트에는 접촉 프로파일이 없습니다.'} />
+    return <EmptyState title="파트쌍 접촉 프로파일 없음" hint={plain(d?.note ?? d?.error ?? '이 리포트에는 접촉 프로파일이 없습니다.')} />
   }
   const pairs = d.pairs ?? []
   const byKey = new Map(pairs.map((p) => [p.key, p]))
@@ -551,14 +562,14 @@ function ContactProfileView({ reportId }: { reportId: string }) {
     [e.src, { id: e.src, name: e.src_name ?? e.src }], [e.dst, { id: e.dst, name: e.dst_name ?? e.dst }],
   ])).values())
   return (
-    <div className="space-y-3 text-[11px]">
+    <div className="space-y-3 text-[13px]">
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-muted">
           파트쌍 {d.n_pairs}(파트로 풀린 것 {d.n_resolved}) · {word} {d.n_axis}
         </span>
         {(['pf', 'ti', 'tw'] as ContactMetric[]).map((m) => (
           <button key={m} onClick={() => setMetric(m)}
-                  className={`px-1.5 py-0.5 rounded text-[10px] ${metric === m ? 'bg-primary text-primary-fg' : 'text-muted hover:text-fg'}`}>
+                  className={`px-1.5 py-0.5 rounded text-xs ${metric === m ? 'bg-primary text-primary-fg' : 'text-muted hover:text-fg'}`}>
             {CONTACT_METRIC_LABEL[m]}
           </button>
         ))}
@@ -571,8 +582,8 @@ function ContactProfileView({ reportId }: { reportId: string }) {
       {d.matrix
         ? <ContactHeatmap rows={rows} cols={cols} values={d.matrix.values} selected={pick} onPick={setPick}
                           valueLabel={CONTACT_METRIC_LABEL[metric]} />
-        : <div className="text-muted">{d.matrix_note}</div>}
-      <div className="text-[10px] text-muted">
+        : <div className="text-muted">{plain(d.matrix_note)}</div>}
+      <div className="text-xs text-muted">
         빈 칸 = 그 {word}에 그 접촉이 없음(0 이 아님) · 회색 글자 = 파트로 풀리지 않은 접촉(single-surface 등) ·
         칸을 누르면 그 {word}의 접촉 그래프
       </div>
@@ -591,7 +602,7 @@ function ContactProfileView({ reportId }: { reportId: string }) {
       <div className="grid md:grid-cols-2 gap-3">
         <div className="overflow-x-auto">
           <div className="text-muted mb-1">세게 미는 파트쌍 — |{CONTACT_METRIC_LABEL[metric]}| 최대와 그 {word}</div>
-          <table className="w-full text-[11px]">
+          <table className="w-full text-[13px]">
             <tbody>
               {pairs.slice(0, 15).map((p) => (
                 <tr key={p.key} className="border-t border-border/60">
@@ -612,7 +623,7 @@ function ContactProfileView({ reportId }: { reportId: string }) {
         </div>
         <div className="overflow-x-auto">
           <div className="text-muted mb-1">가장 센 접촉이 큰 {word}</div>
-          <table className="w-full text-[11px]">
+          <table className="w-full text-[13px]">
             <tbody>
               {worstAxis.map((a) => (
                 <tr key={a.case_key ?? ''} className="border-t border-border/60">
@@ -660,23 +671,23 @@ function SeriesView({ report, cases }: { report: Report; cases: ReportCase[] }) 
   }
 
   return (
-    <div className="space-y-2 text-[11px]">
+    <div className="space-y-2 text-[13px]">
       <div className="flex items-center gap-2 flex-wrap">
         <span className="text-muted">케이스</span>
         <select value={caseKey} onChange={(e) => setCaseKey(e.target.value)}
-                className="bg-transparent border border-border rounded px-1 py-0.5 text-[11px] text-fg max-w-[220px]">
+                className="bg-transparent border border-border rounded px-1 py-0.5 text-[13px] text-fg max-w-[220px]">
           {cases.map((c) => <option key={c.id} value={c.case_key}>{c.case_key}</option>)}
         </select>
         <span className="text-muted">파트</span>
         <select value={partId} onChange={(e) => setPartId(Number(e.target.value))}
-                className="bg-transparent border border-border rounded px-1 py-0.5 text-[11px] text-fg max-w-[220px]">
+                className="bg-transparent border border-border rounded px-1 py-0.5 text-[13px] text-fg max-w-[220px]">
           {parts.map((p) => <option key={p.part_id} value={p.part_id}>{p.name || `part ${p.part_id}`}</option>)}
         </select>
         {seriesLabel && <Badge tone="running">{seriesLabel}</Badge>}
       </div>
       {q.isLoading ? <Spinner />
         : q.isError ? <QueryError error={q.error} onRetry={() => q.refetch()} what="시계열을 불러오지 못했습니다" />
-        : q.data?.note ? <EmptyState title="시계열 없음" hint={q.data.note} />
+        : q.data?.note ? <EmptyState title="시계열 없음" hint={plain(q.data.note)} />
         : <Sparkline xs={xs} ys={ys} />}
     </div>
   )
@@ -728,14 +739,14 @@ function AngleStatsView({ report }: { report: Report }) {
   const groups = d?.groups ?? []
   const domainMax = Math.max(...groups.map((g) => g.stats.max ?? 0), 0) || 1
   const angleNames = [...new Set(groups.flatMap((g) => [g.representative, g.worst.angle_name]).filter((x): x is string => !!x))]
-  const ctl = 'bg-transparent border border-border rounded px-1 py-0.5 text-[11px] text-fg'
+  const ctl = 'bg-transparent border border-border rounded px-1 py-0.5 text-[13px] text-fg'
   return (
-    <div className="space-y-2 text-[11px]">
+    <div className="space-y-2 text-[13px]">
       <div className="flex items-center gap-2 flex-wrap">
         <span className="text-muted">물리량</span>
         {avail.map((m) => (
           <button key={m} onClick={() => setMetric(m)}
-            className={`px-1.5 py-0.5 rounded text-[10px] ${metric === m ? 'bg-primary text-primary-fg' : 'text-muted hover:text-fg'}`}>
+            className={`px-1.5 py-0.5 rounded text-xs ${metric === m ? 'bg-primary text-primary-fg' : 'text-muted hover:text-fg'}`}>
             {mlabel(m)}
           </button>
         ))}
@@ -745,7 +756,7 @@ function AngleStatsView({ report }: { report: Report }) {
         <div className="flex rounded border border-border p-0.5" role="radiogroup" aria-label="각도군 고르기">
           {ANGLE_MODES.filter(([, , sp]) => !sp || sphere).map(([v, l]) => (
             <button key={v} role="radio" aria-checked={mode === v} onClick={() => setMode(v)}
-                    className={`px-1.5 py-0.5 rounded text-[10px] ${mode === v ? 'bg-primary/15 text-primary font-medium' : 'text-muted hover:text-fg'}`}>{l}</button>
+                    className={`px-1.5 py-0.5 rounded text-xs ${mode === v ? 'bg-primary/15 text-primary font-medium' : 'text-muted hover:text-fg'}`}>{l}</button>
           ))}
         </div>
         {mode === 'category' && (
@@ -772,7 +783,7 @@ function AngleStatsView({ report }: { report: Report }) {
                        onChange={(e) => setDraft({ ...draft, tol: e.target.value })} /></label>
               </>
             )}
-            <button type="submit" className="rounded border border-border px-1.5 py-0.5 text-[10px] hover:border-primary">적용</button>
+            <button type="submit" className="rounded border border-border px-1.5 py-0.5 text-xs hover:border-primary">적용</button>
           </form>
         )}
         <span className="text-muted">파트</span>
@@ -783,35 +794,35 @@ function AngleStatsView({ report }: { report: Report }) {
         {q.isFetching && <Spinner className="text-muted" />}
       </div>
       {d && (
-        <div className="text-[10px] text-muted">
+        <div className="text-xs text-muted">
           고른 것 — {MODE_LABEL[d.selection?.mode ?? ''] ?? d.selection?.mode ?? '전체'}
-          {d.selection?.category ? ` ${d.selection.category}` : ''}{d.selection?.angle_name ? ` ${d.selection.angle_name}` : ''}
+          {d.selection?.category ? ` ${catName(d.selection.category)}` : ''}{d.selection?.angle_name ? ` ${d.selection.angle_name}` : ''}
           {d.selection?.near_lon != null ? ` (${d.selection.near_lon}, ${d.selection.near_lat}) ± ${d.selection.tol_deg}°` : ''}
           {' '}· 케이스 {d.n_cases_total}{d.n_groups != null ? ` · 방향군 ${d.n_groups}` : ''}
         </div>
       )}
       {!groups.length ? (
-        <EmptyState title="데이터 없음" hint={d?.note ?? '이 물리량이 리포트에 없습니다.'} />
+        <EmptyState title="데이터 없음" hint={plain(d?.note ?? '이 물리량이 리포트에 없습니다.')} />
       ) : (
         <>
-          <div className="flex items-center gap-2 text-[10px] text-muted">
+          <div className="flex items-center gap-2 text-xs text-muted">
             <span>방향군 {groups.length}개 · 위험한 순</span>
             <span className="inline-block w-3 h-[7px] rounded-sm bg-primary/40" /> ±1σ
             <span className="inline-block w-[2px] h-3 bg-fg" /> 평균
             <span className="inline-block w-[2px] h-3 bg-danger" /> 최악
             <span className="ml-auto">단위 {mlabel(metric)}</span>
           </div>
-          {d?.note && <div className="text-[10px] text-muted">{d.note}</div>}
+          {d?.note && <div className="text-xs text-muted">{plain(d.note)}</div>}
           {groups.map((g) => (
             <div key={g.group_key} className="space-y-0.5">
               <SpreadRow
-                label={`${g.representative ?? g.group_key} · ${g.category} · n=${g.stats.n}`}
+                label={g.representative ?? g.group_key} sub={`${catName(g.category)} · ${g.stats.n}개`}
                 mean={g.stats.mean} std={g.stats.std} min={g.stats.min} max={g.stats.max}
                 worst={g.worst.value} cov={g.stats.cov} domainMax={domainMax}
               />
               {g.parts?.top_risk?.length ? (
-                <div className="pl-2 text-[10px] text-muted">
-                  위험 부품 {g.parts.top_risk.slice(0, 3).map((p) => `${p.part_name ?? p.part_id}(${smart(p.worst)})`).join(' · ')}
+                <div className="text-xs text-muted">
+                  나쁜 파트 {g.parts.top_risk.slice(0, 3).map((p) => `${niceName(p.part_name) || p.part_id} ${smart(p.worst)}`).join(', ')}
                 </div>
               ) : null}
             </div>
@@ -835,17 +846,17 @@ function PartEnergyView({ reportId }: { reportId: string }) {
   const parts = d?.parts ?? []
   if (!parts.length) {
     return <EmptyState title="파트 에너지 없음"
-      hint={d?.note ?? 'LS-DYNA run 이 matsum 을 덤프해야 파트별 에너지 시계열이 담깁니다.'} />
+      hint={plain(d?.note ?? 'LS-DYNA run 이 matsum 을 덤프해야 파트별 에너지 시계열이 담깁니다.')} />
   }
   const sel = parts.find((p) => p.part_id === pid) ?? parts[0]
   const t = d?.t ?? []
   return (
-    <div className="space-y-2 text-[11px]">
+    <div className="space-y-2 text-[13px]">
       <div className="flex items-center gap-2 flex-wrap">
         <span className="text-muted">부품</span>
         <select value={sel.part_id} onChange={(e) => setPid(Number(e.target.value))}
-                className="bg-transparent border border-border rounded px-1 py-0.5 text-[11px] text-fg max-w-[240px]">
-          {parts.map((p) => <option key={p.part_id} value={p.part_id}>{p.part_name || `part ${p.part_id}`}</option>)}
+                className="bg-transparent border border-border rounded px-1 py-0.5 text-[13px] text-fg max-w-[240px]">
+          {parts.map((p) => <option key={p.part_id} value={p.part_id}>{niceName(p.part_name) || `파트 ${p.part_id}`}</option>)}
         </select>
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -884,10 +895,10 @@ function ContractJsonButton({ reportId, criterion, caseKey }: { reportId: string
   return (
     <>
       <button onClick={go} disabled={busy} title="같은 군집을 CAD 피처 잇기 꼴(deck · pid · elem · xyz_mm …)로 받습니다"
-              className="px-1.5 py-0.5 rounded border border-border text-[10px] text-muted hover:text-fg">
+              className="px-1.5 py-0.5 rounded border border-border text-xs text-muted hover:text-fg">
         {busy ? '받는 중…' : '계약 꼴 JSON 내려받기'}
       </button>
-      {err && <span role="alert" className="text-danger text-[10px]">{err}</span>}
+      {err && <span role="alert" className="text-danger text-xs">{err}</span>}
     </>
   )
 }
@@ -909,7 +920,7 @@ function HotspotsView({ reportId }: { reportId: string }) {
     return (
       <EmptyState
         title="핫스팟 군집 없음"
-        hint={d?.note ?? '이 리포트에는 핫스팟 군집이 없습니다.'}
+        hint={plain(d?.note ?? '이 리포트에는 핫스팟 군집이 없습니다.')}
       />
     )
   }
@@ -920,7 +931,7 @@ function HotspotsView({ reportId }: { reportId: string }) {
     a ? `${a.name ?? '—'} (${fmt(a.roll ?? null, 0)}, ${fmt(a.pitch ?? null, 0)}, ${fmt(a.yaw ?? null, 0)})` : '—'
   return (
     <div className="space-y-2">
-      <div className="flex flex-wrap items-center gap-2 text-[11px]">
+      <div className="flex flex-wrap items-center gap-2 text-[13px]">
         <span className="text-muted">
           {sphere
             ? `각도 ${d.n_angles_with_clusters ?? 0}/${d.n_angles_total ?? 0} · 레코드 ${d.n_records} · 군집 ${d.n_clusters_all ?? d.n_clusters}`
@@ -932,31 +943,31 @@ function HotspotsView({ reportId }: { reportId: string }) {
           className="bg-bg border border-border rounded px-1 py-0.5"
         >
           <option value="">판정기준 전체</option>
-          {(d.criteria ?? []).map((c) => <option key={c} value={c}>{c}</option>)}
+          {(d.criteria ?? []).map((c) => <option key={c} value={c}>{critName(c)}</option>)}
         </select>
         {sphere && caseKey && (
           <button onClick={() => setCaseKey('')}
-                  className="px-1.5 py-0.5 rounded border border-border text-[10px] text-muted hover:text-fg">
+                  className="px-1.5 py-0.5 rounded border border-border text-xs text-muted hover:text-fg">
             각도 {caseKey} — 전체로
           </button>
         )}
         <ContractJsonButton reportId={reportId} criterion={criterion} caseKey={caseKey} />
       </div>
       {/* ★크기 비교는 절대값이다 — min 기준의 값은 음수다. 그 사실을 화면에도 적는다. */}
-      {d.order_note && <div className="text-[10px] text-muted">{d.order_note}</div>}
+      {d.order_note && <div className="text-xs text-muted">{plain(d.order_note)}</div>}
       {/* ★값이 고른 레코드의 군집은 '가장 뜨거운 곳' 이 아니다. */}
       {d.uniform_note && (
-        <div className="text-[11px] text-danger">⚠ {d.uniform_note}</div>
+        <div className="text-[13px] text-danger">⚠ {plain(d.uniform_note)}</div>
       )}
       {/* ★생성기가 상한으로 골라 실었다 — 조용히 자른 것처럼 보이지 않게 */}
-      {d.cap_note && <div className="text-[11px] text-danger">⚠ {d.cap_note}</div>}
-      {d.compact_note && <div className="text-[10px] text-muted">{d.compact_note}</div>}
+      {d.cap_note && <div className="text-[13px] text-danger">⚠ {plain(d.cap_note)}</div>}
+      {d.compact_note && <div className="text-xs text-muted">{plain(d.compact_note)}</div>}
       {sphere && (d.envelope?.length ?? 0) > 0 && (
         <div className="overflow-x-auto">
-          <div className="text-[11px] text-muted mb-1">
+          <div className="text-[13px] text-muted mb-1">
             전 각도 포락 — 파트 × 기준마다 가장 센 군집 · 행을 누르면 그 각도의 군집만 봅니다
           </div>
-          <table className="w-full text-[11px]">
+          <table className="w-full text-[13px]">
             <thead className="text-muted">
               <tr className="text-left">
                 <th className="py-1 pr-2">파트</th>
@@ -970,12 +981,12 @@ function HotspotsView({ reportId }: { reportId: string }) {
             </thead>
             <tbody>
               {(d.envelope ?? []).map((e, i) => (
-                <tr key={i} className={`border-t border-border/60 cursor-pointer hover:bg-surface ${caseKey && caseKey === e.worst_case_key ? 'bg-surface' : ''}`}
+                <tr key={i} className={`border-t border-border/60 cursor-pointer hover:bg-soft ${caseKey && caseKey === e.worst_case_key ? 'bg-primary/10' : ''}`}
                     onClick={() => e.worst_case_key && setCaseKey(e.worst_case_key)}>
                   <td className="py-1 pr-2 truncate max-w-[180px]" title={e.part_name ?? ''}>
-                    {e.part_id}{e.part_name ? ` ${e.part_name}` : ''}
+                    {niceName(e.part_name) || `파트 ${e.part_id}`}
                   </td>
-                  <td className="pr-2 mono">{e.criterion}</td>
+                  <td className="pr-2" title={e.criterion ?? undefined}>{critName(e.criterion)}</td>
                   <td className="pr-2 mono">{angleText(e.worst_angle)}</td>
                   <td className="pr-2 text-right mono">{smart(e.stress_max == null ? null : Math.abs(e.stress_max))}</td>
                   <td className="pr-2 text-right">{e.element_count ?? '—'}</td>
@@ -985,11 +996,11 @@ function HotspotsView({ reportId }: { reportId: string }) {
               ))}
             </tbody>
           </table>
-          {d.envelope_note && <div className="text-[10px] text-muted">{d.envelope_note}</div>}
+          {d.envelope_note && <div className="text-xs text-muted">{plain(d.envelope_note)}</div>}
         </div>
       )}
       <div className="overflow-x-auto">
-        <table className="w-full text-[11px]">
+        <table className="w-full text-[13px]">
           <thead className="text-muted">
             <tr className="text-left">
               {sphere && <th className="py-1 pr-2">각도</th>}
@@ -1008,11 +1019,11 @@ function HotspotsView({ reportId }: { reportId: string }) {
             {rows.map((c, i) => (
               <tr key={i} className="border-t border-border/60">
                 {sphere && <td className="py-1 pr-2 mono">{c.angle?.name ?? c.case_key ?? '—'}</td>}
-                <td className="py-1 pr-2">
-                  {c.part_id}
+                <td className="py-1 pr-2" title={`파트 번호 ${c.part_id}`}>
+                  {niceName((d.envelope ?? []).find((e) => e.part_id === c.part_id)?.part_name) || c.part_id}
                   {c.uniform && <span className="text-danger" title="값이 고릅니다 — 핫스팟이 아닙니다"> ⚠</span>}
                 </td>
-                <td className="pr-2 mono">{c.criterion}</td>
+                <td className="pr-2" title={c.criterion ?? undefined}>{critName(c.criterion)}</td>
                 <td className="pr-2">{c.rank ?? '—'}</td>
                 <td className="pr-2 text-right mono">{smart(c.stress_max == null ? null : Math.abs(c.stress_max))}</td>
                 <td className="pr-2 text-right">{c.element_count ?? '—'}</td>
@@ -1028,11 +1039,11 @@ function HotspotsView({ reportId }: { reportId: string }) {
         </table>
       </div>
       {d.truncated && (
-        <div className="text-[10px] text-muted">
+        <div className="text-xs text-muted">
           전체 {d.truncated.total} 중 {d.truncated.returned} 만 표시했습니다.
         </div>
       )}
-      {d.mesh_note && <div className="text-[10px] text-muted">{d.mesh_note}</div>}
+      {d.mesh_note && <div className="text-xs text-muted">{plain(d.mesh_note)}</div>}
     </div>
   )
 }
@@ -1045,19 +1056,19 @@ function ClustersView({ reportId }: { reportId: string }) {
   if (q.isLoading) return <Spinner />
   if (q.isError) return <QueryError error={q.error} onRetry={() => q.refetch()} what="거동 군집을 불러오지 못했습니다" />
   const d = q.data
-  if (!d?.available) return <EmptyState title="거동 군집 없음" hint={d?.note ?? ''} />
+  if (!d?.available) return <EmptyState title="거동 군집 없음" hint={plain(d?.note ?? '')} />
   return (
-    <div className="space-y-2 text-[11px]">
+    <div className="space-y-2 text-[13px]">
       {/* ★합성 군집을 실측으로 읽으면 결론이 거짓이 된다 — 가장 먼저 크게 적는다. */}
       {d.is_mock && (
         <div className="rounded border border-danger px-2 py-1 text-danger">
-          ★ {d.mock_note ?? '이 군집은 합성(mock)입니다 — 결론의 근거로 쓰지 마십시오.'}
+          ★ {plain(d.mock_note ?? '이 군집은 합성(mock)입니다 — 결론의 근거로 쓰지 마십시오.')}
         </div>
       )}
       {/* ★선언 수와 쓰인 수가 다르면 "N 가지 거동" 으로 읽어선 안 된다. */}
       {d.degenerate && (
         <div className="rounded border border-danger px-2 py-1 text-danger">
-          ★ {d.degenerate_note}
+          ★ {plain(d.degenerate_note)}
         </div>
       )}
       <div className="text-muted">
@@ -1087,8 +1098,8 @@ function ClustersView({ reportId }: { reportId: string }) {
         ))}
       </div>
       {!!d.archetypes?.length && d.archetypes.length !== (d.groups ?? []).length && (
-        <div className="text-[10px] text-muted">
-          선언된 아키타입: {d.archetypes.join(' · ')} — 위에 안 보이는 것은 **쓰이지 않았다**는 뜻입니다.
+        <div className="text-xs text-muted">
+          선언된 아키타입: {d.archetypes.join(' · ')} — 위에 보이지 않는 것은 쓰이지 않았다는 뜻입니다.
         </div>
       )}
     </div>
@@ -1108,13 +1119,13 @@ function MediaView({ report }: { report: Report }) {
   if (q.isError) return <QueryError error={q.error} onRetry={() => q.refetch()} what="결과 이미지 목록을 불러오지 못했습니다" />
   const d = q.data
   if (!d || d.n_total === 0) {
-    return <EmptyState title="결과 이미지 없음" hint={d?.note ?? ''} />
+    return <EmptyState title="결과 이미지 없음" hint={plain(d?.note ?? '')} />
   }
   const images = d.media.filter((m) => m.kind === 'image')
   const videos = d.media.filter((m) => m.kind === 'video')
   return (
     <div className="space-y-2">
-      <div className="flex flex-wrap items-center gap-2 text-[11px]">
+      <div className="flex flex-wrap items-center gap-2 text-[13px]">
         <span className="text-muted">
           이미지 {d.n_images} · 영상 {d.n_videos} · 그림 있는 케이스 {d.cases_with_media.length}
         </span>
@@ -1133,7 +1144,7 @@ function MediaView({ report }: { report: Report }) {
         ))}
       </div>
       {!!videos.length && (
-        <div className="text-[10px] text-muted pt-1">
+        <div className="text-xs text-muted pt-1">
           영상 {videos.length}개도 함께 들어왔습니다(목록만) — 다운로드로 보십시오:{' '}
           <span className="mono">{videos.slice(0, 3).map((v) => v.path.split('/').pop()).join(', ')}</span>
           {videos.length > 3 && ' …'}
@@ -1169,11 +1180,11 @@ function MediaTile({ sessionId, item }: { sessionId: string; item: ReportMediaIt
       {url ? (
         <img src={url} alt={name} className="w-full block" />
       ) : (
-        <div className="h-32 flex items-center justify-center text-[10px] text-muted">
+        <div className="h-32 flex items-center justify-center text-xs text-muted">
           {err ? `불러오기 실패: ${err}` : '불러오는 중…'}
         </div>
       )}
-      <figcaption className="px-2 py-1 text-[10px] text-muted">
+      <figcaption className="px-2 py-1 text-xs text-muted">
         <div className="flex items-center justify-between gap-1">
           <span className="mono truncate" title={item.path}>{name}</span>
           {item.role && <Badge>{item.role}</Badge>}
@@ -1200,11 +1211,11 @@ function AnalyticsView({ reportId, onOpenBlocks }: { reportId: string; onOpenBlo
   const blocks = (q.data?.blocks ?? []).filter((b) => b.available)
   if (!blocks.length) return <EmptyState title="분석 블록 없음" hint="이 리포트에는 큰 분석 블록이 없습니다." />
   return (
-    <div className="space-y-2 text-[11px]">
+    <div className="space-y-2 text-[13px]">
       {bq.data && (
         <div className="text-muted flex flex-wrap items-center gap-2">
           <span>임베드 블록 {bq.data.n_blocks}개 · 아직 해석하지 않는 것 {bq.data.n_unread}개 — 아래는 생성기 요약입니다.</span>
-          <button onClick={onOpenBlocks} className="inline-flex items-center gap-1 rounded border border-border px-1.5 py-0.5 text-[10px] hover:border-primary hover:text-fg">
+          <button onClick={onOpenBlocks} className="inline-flex items-center gap-1 rounded border border-border px-1.5 py-0.5 text-xs hover:border-primary hover:text-fg">
             <Braces size={11} aria-hidden /> 원본 블록 탭에서 끝까지 보기
           </button>
         </div>
@@ -1221,17 +1232,17 @@ function AnalyticsView({ reportId, onOpenBlocks }: { reportId: string; onOpenBlo
                 <div className="flex items-center gap-2">
                   <span className="mono">{sub.name}</span>
                   {sub.not_computed && (
-                    <span className="text-danger" title={sub.not_computed_note}>
+                    <span className="text-danger" title={plain(sub.not_computed_note)}>
                       ★미계산 ({sub.not_computed.join(', ')})
                     </span>
                   )}
                 </div>
                 {/* ★'미계산' 은 "값이 0" 이 아니다 — 그 문구를 그대로 보인다. */}
                 {sub.not_computed_note && (
-                  <div className="text-[10px] text-danger">{sub.not_computed_note}</div>
+                  <div className="text-xs text-danger">{plain(sub.not_computed_note)}</div>
                 )}
                 {sub.summary != null && (
-                  <pre className="text-[10px] mono whitespace-pre-wrap break-all text-muted">
+                  <pre className="text-xs mono whitespace-pre-wrap break-all text-muted">
                     {JSON.stringify(sub.summary, null, 1).slice(0, 1200)}
                   </pre>
                 )}
@@ -1241,7 +1252,7 @@ function AnalyticsView({ reportId, onOpenBlocks }: { reportId: string; onOpenBlo
         </details>
       ))}
       {q.data?.raw_access_note && (
-        <div className="text-[10px] text-muted">{q.data.raw_access_note}</div>
+        <div className="text-xs text-muted">{plain(q.data.raw_access_note)}</div>
       )}
     </div>
   )

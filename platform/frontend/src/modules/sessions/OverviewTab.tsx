@@ -8,6 +8,7 @@ import { deckCompare, deckOverview, downloadFile, listSessionJobs } from '@/shar
 import { errorMessage } from '@/shared/api/client'
 import type { DeckFinding, DeckOverview, DeckStep, SessionDetail, SessionFile } from '@/shared/api/types'
 import { Badge, Button, Card, CardBody, CardHeader, Select, Spinner, buttonClass } from '@/shared/ui/ui'
+import { FactList } from '@/shared/components/FactList'
 import { BarList } from '@/shared/components/BarList'
 import { DeckThumb } from '@/shared/components/DeckThumb'
 import { JobStatusBadge } from '@/shared/components/Labels'
@@ -128,17 +129,7 @@ function Facts({ o }: { o: DeckOverview }) {
     ['크기', f.size_mm ? fmtSize(f.size_mm, '') : fmtSize(f.size, ''), f.size_mm ? 'mm' : f.size ? '덱 단위' : undefined],
     ['접촉', fmtCount(f.contacts), f.ties ? `묶는 접촉 ${f.ties}개` : undefined],
   ]
-  return (
-    <dl className="mt-auto grid grid-cols-2 gap-x-8 gap-y-3 border-t border-border pt-3 sm:flex sm:flex-wrap">
-      {rows.map(([k, v, sub]) => (
-        <div key={k} className={cn('min-w-0', k === '크기' && 'col-span-2 sm:col-span-1')}>
-          <dt className="text-xs text-muted">{k}</dt>
-          <dd className="truncate text-[15px] font-semibold tabular-nums" title={v}>{v}</dd>
-          {sub && <dd className="truncate text-xs text-muted" title={sub}>{sub}</dd>}
-        </div>
-      ))}
-    </dl>
-  )
+  return <FactList className="mt-auto border-t border-border pt-3" rows={rows.map(([name, value, sub]) => ({ name, value, sub, wide: name === '크기' }))} />
 }
 
 function Findings({ rows, mine, measured, go, view }: { rows: DeckFinding[]; mine: boolean; measured: boolean; go: Go; view: string }) {

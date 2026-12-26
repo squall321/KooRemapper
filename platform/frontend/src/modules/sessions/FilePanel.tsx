@@ -186,7 +186,7 @@ export function FilePanel({ sessionId, files, upload, mainId }: { sessionId: str
                           {m.modelmeta.bbox_all_min && m.modelmeta.bbox_all_max
                             ? ` [${m.modelmeta.bbox_all_min.map((n) => n.toFixed(1)).join(', ')}] → [${m.modelmeta.bbox_all_max.map((n) => n.toFixed(1)).join(', ')}]`
                             : ' 더 넓습니다'}
-                          . 낙하판·접촉면은 **요소 기준**으로 놓으십시오.
+                          . 낙하판 · 접촉면은 요소를 기준으로 놓으십시오.
                         </div>
                       )}
                       {/* ★2차 솔리드면 **말한다.** 기하를 믿을 수 없는 파트(geometry_basis null — 코너 차례를 모르는

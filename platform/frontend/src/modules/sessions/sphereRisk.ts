@@ -15,11 +15,12 @@ export interface Sample {
 
 export type Level = 'exceed' | 'warn' | 'ok'
 
-/** 경도 · 위도(도) → 단위 방향 벡터. 백엔드 `_angle_vec` · sphere 리포트와 같은 틀 — 위도 90° = +Z, 경도 90° = +Y. */
+/** 경도 · 위도(도) → 단위 방향 벡터. 백엔드 `_angle_vec` 과 같은 축 — +x 오른쪽 · +y 위쪽 · +z 앞면(지도 가운데가 뒷면, 경도 90° 가 오른쪽).
+ *  실제 기기와 같은 오른손 축이라 3D 구를 돌려 보면 기기를 손에 든 것과 좌우가 같다. */
 export function dirOf(lon: number, lat: number): Vec3 {
   const la = (Math.max(-90, Math.min(90, lat)) * Math.PI) / 180
   const lo = (lon * Math.PI) / 180
-  return [Math.cos(la) * Math.cos(lo), Math.cos(la) * Math.sin(lo), Math.sin(la)]
+  return [Math.cos(la) * Math.sin(lo), Math.sin(la), -Math.cos(la) * Math.cos(lo)]
 }
 
 const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
@@ -44,12 +45,13 @@ export function makeField(samples: Sample[]): Field {
   return { dirs: items.map((i) => i.d), values: items.map((i) => i.v) }
 }
 
-/** 방향 하나의 보간 값 — 가까운 `k` 개 표본에 대원 거리의 `p` 제곱 역수로 가중 평균한다.
+/** 방향 하나의 보간 값 — 가까운 `k` 개 표본에 대원 거리로 가중 평균한다. 무게는 ((R - d) / (R·d))^p 이고 R 은 그다음(k + 1 째) 표본까지의 거리다 —
+ *  고른 표본이 바뀌는 자리에서 무게가 0 이라 색이 끊기지 않는다(R 이 없던 때에는 지도에 계단 무늬가 생겨 없는 경계처럼 보였다).
  *  표본 자리(각 1e-6 rad 안)면 그 표본 값 그대로. 가중 평균이라 표본 범위를 넘지 않는다. 표본이 없으면 NaN. */
-export function interpolate(field: Field, d: Vec3, k = 6, p = 2): number {
+export function interpolate(field: Field, d: Vec3, k = 12, p = 2): number {
   const n = field.dirs.length
   if (n === 0) return NaN
-  const kk = Math.min(k, n)
+  const kk = Math.min(k + 1, n)
   const bestDot: number[] = []
   const bestIdx: number[] = []
   for (let i = 0; i < n; i++) {
@@ -67,11 +69,12 @@ export function interpolate(field: Field, d: Vec3, k = 6, p = 2): number {
   }
   const nearest = Math.acos(Math.max(-1, Math.min(1, bestDot[0])))
   if (nearest < 1e-6) return field.values[bestIdx[0]]
+  const angs = bestDot.map((c) => Math.acos(Math.max(-1, Math.min(1, c))))
+  const R = n > k ? angs[k] * (1 + 1e-6) : Infinity      // 모두 같은 거리여도 무게가 모두 0 이 되지 않게 아주 조금 넓힌다
   let wsum = 0
   let vsum = 0
-  for (let j = 0; j < bestDot.length; j++) {
-    const ang = Math.acos(Math.max(-1, Math.min(1, bestDot[j])))
-    const w = 1 / Math.pow(ang, p)
+  for (let j = 0; j < Math.min(k, n); j++) {
+    const w = Math.pow(1 / angs[j] - 1 / R, p)
     wsum += w
     vsum += w * field.values[bestIdx[j]]
   }

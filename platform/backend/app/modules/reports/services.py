@@ -655,7 +655,7 @@ async def part_risk(db: AsyncSession, report: ImpactReport, part_id: int | None 
     """파트별 최악값과 그게 난 케이스를 케이스들을 훑어 계산한다.
 
     part_id 를 주면 그 파트만, 없으면 전 파트. sphere=최악 각도, impact=최악 위치,
-    deep=단건. 안전율은 있으면 최소값을 함께 준다.
+    deep=단건. 안전율은 있으면 최소값을 함께 준다. where 는 그 케이스가 실제로 떨어진 쪽(부딪힌 자리)이다.
     """
     cases = list((await db.execute(
         select(ImpactCase).where(ImpactCase.report_id == report.id)
@@ -685,6 +685,10 @@ async def part_risk(db: AsyncSession, report: ImpactReport, part_id: int | None 
             if sf is not None and (a["min_safety_factor"] is None or sf < a["min_safety_factor"]):
                 a["min_safety_factor"] = sf
 
+    where = {c.case_key: headline.where_text(c.identity, report.kind) for c in cases}
+    for a in acc.values():
+        for k in ("worst_stress", "worst_g", "worst_disp"):
+            a[k]["where"] = where.get(a[k]["case_key"])
     parts = sorted(acc.values(), key=lambda a: (a["worst_stress"]["value"] is None, -(a["worst_stress"]["value"] or 0)))
     return {"report_id": report.id, "kind": report.kind, "parts": parts}
 

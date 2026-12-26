@@ -2,12 +2,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Upload, Trash2, ChevronRight, FileBarChart, ExternalLink, UploadCloud, Pencil, Maximize2 } from 'lucide-react'
+import { Upload, Trash2, ChevronRight, FileBarChart, ExternalLink, UploadCloud, Pencil, Maximize2, X } from 'lucide-react'
 import {
   attachReportScenario, deleteReport, getReport, ingestReport, listReportCases, listReports, reportIntake,
   patchReportMeta, publishReportToDatahub, reportHtmlBlobUrl,
 } from '@/shared/api/endpoints'
-import type { Report, ReportCase, ReportFinding, ReportListItem, SessionFile } from '@/shared/api/types'
+import type { Report, ReportCase, ReportListItem, SessionFile } from '@/shared/api/types'
 import { Badge, Button, Card, CardBody, CardHeader, EmptyState, Input, Spinner } from '@/shared/ui/ui'
 import { errorMessage } from '@/shared/api/client'
 import { ConfirmDialog } from '@/shared/components/ConfirmDialog'
@@ -15,7 +15,12 @@ import { ReportAnalysis } from './ReportAnalysis'
 import { CaePanel } from './CaePanel'
 import { RevisionPanel } from './RevisionPanel'
 import { ReportVisuals } from './ReportVisuals'
+import { ReportOverview } from '@/modules/reports/ReportOverview'
 import { WorstCases } from '@/modules/reports/WorstCases'
+import { reportUnits } from '@/modules/reports/units'
+import { FactList, type Fact } from '@/shared/components/FactList'
+import { Tabs, type TabDef } from '@/shared/components/Tabs'
+import { sig } from '@/shared/lib/quantity'
 import { QueryError } from '@/shared/components/QueryError'
 import { PanelBoundary } from '@/shared/components/ErrorBoundary'
 import { SeverityBadge } from '@/shared/components/Labels'
@@ -200,7 +205,7 @@ export function ReportsPanel({ sessionId, files = [], readOnly = false }: { sess
                     </button>
                   )}
                 </div>
-                {openId === r.id && <ReportBody sessionId={sessionId} reportId={r.id} files={files} readOnly={readOnly} />}
+                {openId === r.id && <div className="border-t border-border bg-bg/60 px-3 py-4 sm:px-4"><ReportBody sessionId={sessionId} reportId={r.id} files={files} readOnly={readOnly} /></div>}
               </li>
             ))}
           </ul>
@@ -219,11 +224,26 @@ export function ReportsPanel({ sessionId, files = [], readOnly = false }: { sess
   )
 }
 
-/** 리포트 한 건의 본문 — 요약 · 메타 · 발견사항 · 최악 케이스 · 지도 · 분석 탭 · 개정 · 해석 온톨로지 · 원본 보기 · DataHub.
- *  세션 화면의 펼침과 리포트 화면(/reports/:id)이 함께 쓴다. tab · onTab 을 주면 분석 탭이 주소에 산다. */
-export function ReportBody({ sessionId, reportId, files, readOnly, tab, onTab }: {
-  sessionId: string; reportId: string; files: SessionFile[]; readOnly: boolean; tab?: string | null; onTab?: (t: string) => void
+/** 지금 보는 자리 — 갈래(view) · 분석 갈래 안의 갈래(tab) · 지도에서 볼 파트. 리포트 화면은 이것을 주소에 둔다 */
+export interface ReportNav { view?: string | null; tab?: string | null; part?: number | null }
+
+/** 낙하 높이(mm)와 방향을 고른 방법을 사람 말로 */
+const fmtDrop = (mm: number) => (mm >= 1000 ? `${sig(mm / 1000)} m` : `${sig(mm)} mm`)
+function doeName(s: string): string {
+  const n = s.match(/_(\d+)$/)?.[1]
+  return s.startsWith('cuboid') && n ? `면 · 모서리 · 꼭짓점 ${n}방향` : s.startsWith('fibonacci') ? `고르게 편 ${n ? `${n}방향` : '방향'}` : s
+}
+
+/** 리포트 한 건의 본문 — 개요 · 방향(위치) 지도 · 케이스 · 분석 · 자료와 설정. 원본 보기는 어느 갈래에서나 연다.
+ *  세션 화면의 펼침과 리포트 화면(/reports/:id)이 함께 쓴다. nav · onNav 를 주면 보는 자리가 주소에 산다. */
+export function ReportBody({ sessionId, reportId, files, readOnly, nav: given, onNav }: {
+  sessionId: string; reportId: string; files: SessionFile[]; readOnly: boolean; nav?: ReportNav; onNav?: (n: ReportNav) => void
 }) {
+  const [local, setLocal] = useState<ReportNav>({})
+  const nav = given ?? local, go = onNav ?? setLocal
+  // 분석을 떠났다 돌아오면 보던 표로 — 주소의 tab 은 분석을 볼 때만 있다
+  const [lastTab, setLastTab] = useState<string | null>(nav.tab ?? null)
+  const goTab = (tab: string) => { setLastTab(tab); go({ view: 'analysis', tab }) }
   const report = useQuery<Report>({ queryKey: ['report', reportId], queryFn: () => getReport(reportId) })
   // 분석 탭(파트 시계열)의 케이스 고르기에 쓰는 최대 응력 상위 10 — 최악 케이스 표는 WorstCases 가 지표 · 쪽을 따로 고른다
   const cases = useQuery<ReportCase[]>({
@@ -261,64 +281,75 @@ export function ReportBody({ sessionId, reportId, files, readOnly, tab, onTab }:
     return <div className="px-4 py-3"><QueryError error={report.error} onRetry={() => report.refetch()} what="리포트를 불러오지 못했습니다" /></div>
   }
   const r = report.data
-  const findings = r.findings ?? []
   const em = (r.eng_meta ?? {}) as { project?: string; dev_revision?: { code?: string }; design_variation?: string }
   const kfileName = files.find((f) => f.id === r.source_kfile_id)?.filename
 
+  const units = reportUnits(r)
+  const project = em.project ?? r.project_name
+  const facts: Fact[] = [
+    ...(project ? [{ name: '과제', value: project, sub: [em.dev_revision?.code, em.design_variation && `설계안 ${em.design_variation}`, r.focus].filter(Boolean).join(' · ') || null }] : []),
+    ...(r.drop_height != null ? [{ name: '낙하 높이', value: fmtDrop(r.drop_height) }] : []),
+    { name: '케이스', value: `${r.n_cases.toLocaleString('en-US')}개`, sub: r.doe_strategy ? doeName(r.doe_strategy) : null },
+    { name: '파트', value: `${(r.parts?.length ?? 0).toLocaleString('en-US')}개`, sub: kfileName ? `덱 ${kfileName}` : null },
+    ...(r.max_severity ? [{ name: '가장 무거운 소견', value: <SeverityBadge severity={r.max_severity} /> }] : []),
+  ]
+  const tabs: TabDef[] = [
+    { key: 'overview', label: '개요', panel: (
+      <div className="space-y-4">
+        <PanelBoundary name="캠페인 런" resetKey={r.id}><ReportRunPanel reportId={r.id} /></PanelBoundary>
+        <PanelBoundary name="개요" resetKey={r.id}><ReportOverview report={r} onMap={(part) => go({ view: 'map', part })} /></PanelBoundary>
+      </div>) },
+    ...(r.kind === 'deep' ? [] : [{ key: 'map', label: r.kind === 'impact' ? '위치 지도' : '방향 지도', panel: (
+      <Card><CardBody><PanelBoundary name="지도" resetKey={r.id}><ReportVisuals key={nav.part ?? 'worst'} report={r} part={nav.part} /></PanelBoundary></CardBody></Card>) }]),
+    { key: 'cases', label: '케이스', count: r.n_cases, panel: (
+      <Card><CardBody><PanelBoundary name="최악 케이스" resetKey={r.id}><WorstCases reportId={r.id} nCases={r.n_cases} units={units} /></PanelBoundary></CardBody></Card>) },
+    { key: 'analysis', label: '분석', panel: (
+      <PanelBoundary name="결과 분석" resetKey={r.id}><ReportAnalysis report={r} cases={cases.data ?? []} tab={nav.tab ?? lastTab} onTab={goTab} /></PanelBoundary>) },
+    { key: 'setup', label: '자료 · 설정', panel: (
+      <div className="grid items-start gap-4 text-[13px] lg:grid-cols-2">
+        <Card>
+          <CardHeader><h2 className="text-base font-semibold">이 리포트의 자료</h2></CardHeader>
+          <CardBody className="space-y-3">
+            <p><span className="text-muted">원본 덱 </span>{kfileName ?? '이어 두지 않았습니다'}</p>
+            <p><span className="text-muted">시뮬 조건 </span>{scenarioLabel(r.scenario) ?? 'scenario.json 을 붙이지 않았습니다'}</p>
+            {!readOnly && (
+              <>
+                {/* key: 메타/링크가 갱신되면 리마운트해 편집기·프리필 상태가 낡지 않게 한다 */}
+                <MetaEditor key={`meta|${metaKey(r)}`} report={r} files={files} />
+                {/* CAD · 렌더 묶음 붙이기 — 리포트 주인만(서버도 소유자만 받는다) */}
+                <PanelBoundary name="묶음 붙이기" resetKey={reportId}><ReportAttach reportId={reportId} files={files} cad={r.cad ?? null} /></PanelBoundary>
+                <PublishDatahub key={`hub|${metaKey(r)}`} reportId={reportId}
+                                defaultProject={em.project ?? ''}
+                                defaultStage={em.dev_revision?.code ?? ''}
+                                defaultVariation={em.design_variation ?? ''} defaultDoe={doeText(r)} />
+              </>
+            )}
+          </CardBody>
+        </Card>
+        {/* 개정 — 어긋남을 보여 주고 사람이 확정한다. 서버가 조용히 맞추지 않은 것을 화면이 받아 보여 주는 자리다(안 보여 주면 "말했다" 는
+            사실에 의미가 없다). 리포트 주인에게만 열린다(서버) — 공유받은 쪽은 칸째 그리지 않는다 */}
+        {!readOnly && <Card><CardBody><PanelBoundary name="개정" resetKey={reportId}><RevisionPanel reportId={reportId} /></PanelBoundary></CardBody></Card>}
+        <Card className="lg:col-span-2"><CardBody><PanelBoundary name="해석 온톨로지" resetKey={reportId}><CaePanel reportId={reportId} readOnly={readOnly} /></PanelBoundary></CardBody></Card>
+      </div>) },
+  ]
+
   return (
-    <div className="px-4 py-3 bg-muted/10 space-y-3 text-xs">
-      <div className="flex flex-wrap gap-x-4 gap-y-1 text-muted">
-        {(em.project || r.project_name) && <span>과제 <b className="text-fg">{em.project ?? r.project_name}</b></span>}
-        {em.dev_revision?.code && <span>rev <b className="text-fg">{em.dev_revision.code}</b></span>}
-        {em.design_variation && <span>설계안 <b className="text-fg">{em.design_variation}</b></span>}
-        {r.focus && <span>초점 <b className="text-fg">{r.focus}</b></span>}
-        {kfileName && <span>K파일 <b className="text-fg">{kfileName}</b></span>}
-        {r.doe_strategy && <span>방향 <b className="text-fg">{r.doe_strategy}</b></span>}
-        {r.drop_height != null && <span>높이 <b className="text-fg">{r.drop_height}mm</b></span>}
-        <span>케이스 <b className="text-fg">{r.n_cases}</b></span>
-        {r.max_severity && <span className="inline-flex items-center gap-1">최고 심각도 <SeverityBadge severity={r.max_severity} /></span>}
-      </div>
-      {scenarioLabel(r.scenario) && (
-        <div className="text-muted">시뮬 조건 — <span className="text-fg">{scenarioLabel(r.scenario)}</span></div>
-      )}
-
-      {/* key: 메타/링크가 갱신되면 리마운트해 편집기·프리필 상태가 낡지 않게 한다 */}
-      {!readOnly && <MetaEditor key={metaKey(r)} report={r} files={files} />}
-
-      <PanelBoundary name="캠페인 런" resetKey={r.id}><ReportRunPanel reportId={r.id} /></PanelBoundary>
-
-      {findings.length > 0 && <Findings items={findings} />}
-
-      <PanelBoundary name="최악 케이스" resetKey={r.id}><WorstCases reportId={r.id} nCases={r.n_cases} /></PanelBoundary>
-
-      <PanelBoundary name="부품 위치 · 구면 지도" resetKey={r.id}><ReportVisuals report={r} /></PanelBoundary>
-
-      <PanelBoundary name="결과 분석" resetKey={r.id}><ReportAnalysis report={r} cases={cases.data ?? []} tab={tab} onTab={onTab} /></PanelBoundary>
-
-      {/* 개정 — 어긋남을 보여 주고 사람이 확정한다. 서버가 조용히 맞추지 않은 것을
-          화면이 받아 보여 주는 자리다(안 보여 주면 "말했다" 는 사실에 의미가 없다). */}
-      {/* 개정 보기는 리포트 주인에게만 열린다(서버) — 공유받은 쪽은 칸째 그리지 않는다 */}
-      {!readOnly && <PanelBoundary name="개정" resetKey={reportId}><RevisionPanel reportId={reportId} /></PanelBoundary>}
-
-      <PanelBoundary name="해석 온톨로지" resetKey={reportId}><CaePanel reportId={reportId} readOnly={readOnly} /></PanelBoundary>
-
-      {/* CAD · 렌더 묶음 붙이기 — 리포트 주인만(서버도 소유자만 받는다) */}
-      {!readOnly && <PanelBoundary name="묶음 붙이기" resetKey={reportId}><ReportAttach reportId={reportId} files={files} cad={r.cad ?? null} /></PanelBoundary>}
-
-      <div className="flex items-center gap-2 flex-wrap">
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
+        <FactList rows={facts} />
         {r.source_file_id != null && (
-          <Button size="sm" variant="ghost" disabled={htmlBusy} onClick={() => openHtml(r.source_file_id!)}>
-            {htmlBusy ? <Spinner /> : <ExternalLink size={13} aria-hidden />} 원본 리포트 보기
-          </Button>
+          <div className="flex gap-2">
+            {htmlUrl && <Button size="sm" variant="ghost" onClick={() => setHtmlUrl(null)}><X size={14} aria-hidden /> 원본 닫기</Button>}
+            <Button size="sm" disabled={htmlBusy} onClick={() => openHtml(r.source_file_id!)}>
+              {htmlBusy ? <Spinner /> : <ExternalLink size={14} aria-hidden />} 원본 리포트 보기
+            </Button>
+          </div>
         )}
-        {!readOnly && <PublishDatahub key={metaKey(r)} reportId={reportId}
-                        defaultProject={em.project ?? ''}
-                        defaultStage={em.dev_revision?.code ?? ''}
-                        defaultVariation={em.design_variation ?? ''} defaultDoe={doeText(r)} />}
       </div>
-
       {htmlErr != null && <QueryError error={htmlErr} onRetry={() => openHtml(r.source_file_id!)} what="원본 리포트를 열지 못했습니다" />}
       {htmlUrl && <ReportHtmlFrame url={htmlUrl} />}
+      <Tabs id={`report-${r.id}`} label="리포트 보기" tabs={tabs} value={nav.view ?? (nav.tab ? 'analysis' : 'overview')}
+            onChange={(view) => go(view === 'analysis' && lastTab ? { view, tab: lastTab } : { view })} />
     </div>
   )
 }
@@ -344,40 +375,6 @@ export function ReportHtmlFrame({ url }: { url: string }) {
     <div className="space-y-1">
       <p className="text-[11px] text-muted">원본 리포트는 격리된 틀에서 엽니다 — 리포트 안 스크립트는 콘솔의 로그인 · 저장소에 닿지 못합니다. 리포트의 내려받기 · 「복사」 단추는 됩니다(「복사」 는 브라우저 규칙에 따라 https · localhost 주소에서만 됩니다) — 그래서 리포트가 클립보드를 바꿀 수 있습니다(틀 안을 누르면 「복사」 단추가 아니어도). 리포트가 띄우는 알림 · 확인 · 입력 창은 열리지 않습니다(구면 360 영상 저장은 되고 그 뒤 안내 창만 뜨지 않습니다).</p>
       <iframe title="report" sandbox="allow-scripts allow-downloads" allow="clipboard-write" referrerPolicy="no-referrer" src={url} className="w-full h-[480px] border border-border rounded bg-white" />
-    </div>
-  )
-}
-
-/** 발견사항 — 심각도 높은 것부터, 접으면 권고까지 읽힌다.
- *  예전에는 상위 5건의 제목만 보여 줘서 "무엇을 하라"는 부분(recommendation)이 화면에 없었다. */
-function Findings({ items }: { items: ReportFinding[] }) {
-  const [open, setOpen] = useState<number | null>(null)
-  const rank = (s: string) => (s === 'CRITICAL' ? 0 : s === 'WARNING' ? 1 : 2)
-  const sorted = [...items].sort((a, b) => rank(a.severity) - rank(b.severity))
-  const crit = sorted.filter((f) => f.severity === 'CRITICAL').length
-  return (
-    <div className="space-y-1">
-      <div className="text-muted">
-        발견사항 {sorted.length}건{crit > 0 && <span className="text-danger" title="CRITICAL"> · 위험 {crit}</span>}
-      </div>
-      {sorted.map((f, i) => (
-        <div key={i} className="rounded border border-border">
-          <button className="w-full flex items-start gap-2 px-2 py-1 text-left"
-                  onClick={() => setOpen(open === i ? null : i)}>
-            <SeverityBadge severity={f.severity} />
-            <span className="text-fg flex-1">{f.title}</span>
-            <ChevronRight size={12} className={`text-muted mt-0.5 ${open === i ? 'rotate-90 transition' : 'transition'}`} />
-          </button>
-          {open === i && (
-            <div className="px-2 pb-2 space-y-1 text-muted">
-              {f.detail && <div className="whitespace-pre-wrap">{f.detail}</div>}
-              {f.recommendation && (
-                <div className="text-fg"><span className="text-muted">권고 — </span>{f.recommendation}</div>
-              )}
-            </div>
-          )}
-        </div>
-      ))}
     </div>
   )
 }

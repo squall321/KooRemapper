@@ -31,7 +31,7 @@ const MARKER_R = 0.026
 const RING_R = 0.05
 
 /** 글자 스프라이트 — 캔버스 폭을 글자에 맞춘다(고정 폭이면 긴 각도 이름이 잘린다). `boxed` 면 흰 바탕을 깐다. */
-function textSprite(text: string, color = '#555', height = 0.1, boxed = false): THREE.Sprite {
+function textSprite(text: string, color = '#444', height = 0.13, boxed = false): THREE.Sprite {
   const font = '600 32px sans-serif'
   const g0 = document.createElement('canvas').getContext('2d')!
   g0.font = font
@@ -90,24 +90,30 @@ export default function SphereGlobe3D(props: Props) {
     host.appendChild(renderer.domElement)
     const scene = new THREE.Scene()
     const camera = new THREE.PerspectiveCamera(35, 1, 0.1, 50)
-    camera.up.set(0, 0, 1)                       // 리포트 틀은 Z 가 위(위도 90° = +Z)
-    // 거리 ≈ 5 — 구가 화면 높이의 6할쯤이라 ±Z 글자(반지름 1.25)까지 들어온다(4 남짓이면 +Z 가 화면 밖이었다)
-    camera.position.set(3.2, -3.2, 2.2)
+    // 처음에는 가장 나쁜 방향이 보이는 쪽에서 조금 비켜 본다. 거리 5 — 구가 화면 높이의 6할쯤이라 면 이름(반지름 1.25)까지 들어온다.
+    const worst = points.reduce<GlobePoint | null>((a, p) => (!a || p.shown > a.shown ? p : a), null)
+    camera.position.set(...dirOf((worst?.lon ?? 0) + 25, Math.max(-60, Math.min(60, (worst?.lat ?? 0) + 15)))).multiplyScalar(5)
     const controls = new OrbitControls(camera, renderer.domElement)
     controls.enablePan = false
     controls.minDistance = 2.5
     controls.maxDistance = 10
-    const render = () => renderer.render(scene, camera)
+    // 면 이름은 구 뒤로 돌아가면 감춘다 — 비쳐 보이면 「앞면」 이 뒷면 한가운데에 적힌 것으로 읽힌다
+    const names: THREE.Sprite[] = []
+    const render = () => {
+      for (const n of names) n.visible = n.position.dot(camera.position) > -0.5 * n.position.length() * camera.position.length()
+      renderer.render(scene, camera)
+    }
     controls.addEventListener('change', render)
 
     const axes: [string, THREE.Vector3][] = [
-      ['+X', new THREE.Vector3(1, 0, 0)], ['-X', new THREE.Vector3(-1, 0, 0)],
-      ['+Y', new THREE.Vector3(0, 1, 0)], ['-Y', new THREE.Vector3(0, -1, 0)],
-      ['+Z', new THREE.Vector3(0, 0, 1)], ['-Z', new THREE.Vector3(0, 0, -1)],
+      ['오른쪽', new THREE.Vector3(1, 0, 0)], ['왼쪽', new THREE.Vector3(-1, 0, 0)],
+      ['위쪽', new THREE.Vector3(0, 1, 0)], ['아래쪽', new THREE.Vector3(0, -1, 0)],
+      ['앞면', new THREE.Vector3(0, 0, 1)], ['뒷면', new THREE.Vector3(0, 0, -1)],
     ]
     for (const [t, v] of axes) {
       const sp = textSprite(t)
       sp.position.copy(v.clone().multiplyScalar(1.25))
+      names.push(sp)
       scene.add(sp)
     }
     // 경위선(30°) — 방향을 읽는 눈금
@@ -190,11 +196,8 @@ export default function SphereGlobe3D(props: Props) {
     const colors = new Float32Array(pos.count * 3)
     const tmp = new THREE.Color()
     for (let i = 0; i < pos.count; i++) {
-      // SphereGeometry 는 Y 가 극이다 — 리포트 틀(Z 가 극)로 돌려 놓는다
-      const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i)
-      pos.setXYZ(i, x, -z, y)
       if (field) {
-        const v = interpolate(field, [x, -z, y])
+        const v = interpolate(field, [pos.getX(i), pos.getY(i), pos.getZ(i)])   // SphereGeometry 도 y 가 극이라 축이 그대로 맞는다
         tmp.setStyle(colorOf(fieldToShown(v)), THREE.SRGBColorSpace)
       } else {
         tmp.setRGB(0.93, 0.93, 0.93, THREE.SRGBColorSpace)
@@ -203,8 +206,6 @@ export default function SphereGlobe3D(props: Props) {
       colors[i * 3 + 1] = tmp.g
       colors[i * 3 + 2] = tmp.b
     }
-    pos.needsUpdate = true
-    geo.computeVertexNormals()
     geo.setAttribute('color', new THREE.BufferAttribute(colors, 3))
     st.dynamic.add(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true })))
 
@@ -213,16 +214,16 @@ export default function SphereGlobe3D(props: Props) {
     const selMat = new THREE.LineBasicMaterial({ color: 0xe11d48 })
     // 표본 점은 인스턴스 하나로 — 각도가 수천이어도 그리기 호출이 둘(점 · 테두리)이다
     const n = points.length
-    const ball = new THREE.SphereGeometry(MARKER_R, 12, 8)
-    const dots = new THREE.InstancedMesh(ball, new THREE.MeshBasicMaterial(), n)
+    const dots = new THREE.InstancedMesh(new THREE.CircleGeometry(MARKER_R, 20), new THREE.MeshBasicMaterial(), n)
     // 흰 테두리 — 2D 와 같다. 표본 자리의 면 색은 표본 색과 같아(보간이 표본에서 정확하다) 테두리 없이는 점이 묻힌다
-    const halo = new THREE.InstancedMesh(new THREE.SphereGeometry(MARKER_R * 1.35, 12, 8),
-                                         new THREE.MeshBasicMaterial({ color: 0xffffff }), n)
-    const mtx = new THREE.Matrix4()
+    const halo = new THREE.InstancedMesh(new THREE.CircleGeometry(MARKER_R * 1.35, 20), new THREE.MeshBasicMaterial({ color: 0xffffff }), n)
+    // 구에 붙인 원판이라 비스듬히 보아도 점과 테두리가 어긋나지 않는다
+    const mtx = new THREE.Matrix4(), turn = new THREE.Quaternion(), out = new THREE.Vector3(0, 0, 1), one = new THREE.Vector3(1, 1, 1)
     points.forEach((p, i) => {
       const v = new THREE.Vector3(...dirOf(p.lon, p.lat))
-      dots.setMatrixAt(i, mtx.makeTranslation(v.x * 1.024, v.y * 1.024, v.z * 1.024))
-      halo.setMatrixAt(i, mtx.makeTranslation(v.x * 1.012, v.y * 1.012, v.z * 1.012))
+      turn.setFromUnitVectors(out, v)
+      dots.setMatrixAt(i, mtx.compose(v.clone().multiplyScalar(1.01), turn, one))
+      halo.setMatrixAt(i, mtx.compose(v.clone().multiplyScalar(1.006), turn, one))
       dots.setColorAt(i, new THREE.Color().setStyle(colorOf(p.shown), THREE.SRGBColorSpace))
     })
     dots.instanceMatrix.needsUpdate = true
@@ -237,7 +238,7 @@ export default function SphereGlobe3D(props: Props) {
       else if (p.level === 'warn') st.dynamic.add(ringAt(v, RING_R, warnMat))
       if (p.key === selectedKey) {
         st.dynamic.add(ringAt(v, RING_R * 1.6, selMat))
-        const sp = textSprite(p.label, '#e11d48', 0.09, true)
+        const sp = textSprite(p.label, '#111', 0.1, true)
         sp.position.copy(v.clone().multiplyScalar(1.18))
         st.dynamic.add(sp)
       }
@@ -297,12 +298,14 @@ export default function SphereGlobe3D(props: Props) {
   }
 
   return (
-    <div className="space-y-1">
-      <div className="text-center text-[11px] font-semibold text-fg">{caption}</div>
-      <div ref={hostRef} className="w-full border border-border rounded overflow-hidden" style={{ maxWidth: 560, cursor: 'grab' }} />
-      <div className="flex items-center gap-2 text-[10px] text-muted">
-        <span>끌어서 돌리기 · 휠로 확대 · 점을 누르면 고릅니다</span>
-        <button type="button" className="underline" onClick={exportPng}>PNG</button>
+    <div className="space-y-1.5">
+      <div className="text-[13px] font-semibold">{caption}</div>
+      <div ref={hostRef} role="img" aria-label={`${caption} — 돌려 보는 구. 값은 옆의 표와 같습니다`} className="w-full overflow-hidden rounded-lg border border-border" style={{ cursor: 'grab' }} />
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted">
+        <span className="flex items-center gap-1.5 tabular-nums">{legend.lo}
+          <span className="h-2.5 w-32 rounded-sm" style={{ background: `linear-gradient(to right, ${legend.colors.join(',')})` }} aria-hidden />{legend.hi}<span>{legend.unit}</span></span>
+        <span>끌면 돌고 휠로 확대합니다. 점을 누르면 고릅니다.</span>
+        <button type="button" className="text-primary hover:underline" onClick={exportPng}>PNG 저장</button>
       </div>
     </div>
   )

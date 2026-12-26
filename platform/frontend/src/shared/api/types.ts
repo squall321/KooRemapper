@@ -438,6 +438,23 @@ export interface ReportFinding {
   detail: string
   recommendation: string
 }
+/** 리포트의 결론(GET /reports/{id}/headline) — 서버가 케이스마다의 파트 최댓값에서 센 문장과 표 */
+export interface ReportHeadline {
+  report_id: string
+  measured: boolean                  // 파트마다의 최댓값이 없는 리포트면 false
+  headline: string
+  points: { key: 'top' | 'where' | 'crowd' | 'previous'; text: string }[]
+  caveats: string[]
+  metric: string | null
+  unit: string | null
+  parts: { part_id: number; name: string; value: number; g: number | null; safety_factor: number | null; case_key: string; where: string | null }[]
+  sides: { side: string; n: number; value: number; where: string; in_top: number }[]
+  findings: {
+    severity: string; title: string; count: number; critical: number; detail: string | null; recommendation: string | null
+    parts: { part_id: number | null; name: string; severity: string; text: string; detail: string | null; safety_factor: number | null }[]
+  }[]
+  previous: { id: string; label: string; n_cases: number } | null
+}
 export interface ReportListItem {
   id: string
   kind: ReportKind
@@ -508,6 +525,8 @@ export interface ReportCad {
 export interface WorstRef {
   value: number | null
   case_key: string | null
+  /** 그 케이스가 실제로 떨어진 쪽(부딪힌 자리) — 파트 위험도에만 있다 */
+  where?: string | null
   part_id?: number | null
   part_name?: string | null
 }

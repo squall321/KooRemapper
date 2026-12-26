@@ -80,6 +80,12 @@ def _where(d: dict) -> str:
     return d["name"] if d["name"] == d["text"] else f"{d['name']}({'실제로는 ' if d['off'] else ''}{d['text']})"
 
 
+def where_text(identity: dict | None, kind: str) -> str | None:
+    """케이스가 어디인가 한 마디 — 「E01_Back_Right(뒷면 · 오른쪽 모서리)」. 방향 · 위치가 없으면 None."""
+    d = direction(identity or {}, kind)
+    return _where(d) if d else None
+
+
 def _rank(cases: list, key: str, lower: bool = False) -> list[tuple[int, float, str]]:
     """파트마다 가장 나쁜 값과 그 케이스 — 나쁜 차례로."""
     got: dict[int, tuple[float, str]] = {}
@@ -171,7 +177,7 @@ def headline(kind: str, parts: list | None, cases: list, *, summary: dict | None
     old = (previous or {}).get(key)
     if old and (not stress or UNIT.get(previous.get("unit_system") or "", "MPa") == unit):
         r, n = v1 / old, previous.get("n_cases")
-        say("previous", f"같은 세션의 앞 리포트 「{previous['label']}」{f'({place} {n}개)' if n and n != len(cases) else ''}의 최댓값은 {num(old)} {unit} 였습니다 — "
+        say("previous", f"같은 세션의 앞 리포트 「{previous['label']}」{f'({place} {n}개)' if n and n != len(cases) else ''}는 최댓값이 {num(old)} {unit}입니다 — "
                         + ("거의 같습니다." if 0.9 < r < 1.1 else f"이번이 {times(r)}입니다." if r >= 1.1 else f"이번이 {1 - r:.0%} 작습니다."))
 
     caveats: list[str] = []
@@ -181,20 +187,20 @@ def headline(kind: str, parts: list | None, cases: list, *, summary: dict | None
     if kind == "sphere" and len(cases) > 1 and isinstance(cover, (int, float)) and cover < 0.9:
         caveats.append(f"방향이 구면의 {cover:.0%}만 덮습니다 — 그 밖의 방향은 보지 않았습니다.")
     elif kind == "sphere" and len(cases) > 1 and isinstance(spacing, (int, float)) and spacing >= SPARSE_DEG:
-        caveats.append(f"방향 사이가 약 {spacing:.0f}° 라, 그 사이에 있는 더 나쁜 방향은 놓칠 수 있습니다.")
+        caveats.append(f"방향 사이가 약 {spacing:.0f}°입니다 — 그 사이에 있는 더 나쁜 방향은 놓칠 수 있습니다.")
     elif kind == "sphere" and len(cases) == 1:
         caveats.append("방향이 하나뿐인 리포트라 다른 방향이 더 나쁜지는 알 수 없습니다.")
     off = sum(1 for d in where.values() if d and d["off"])
     if off:
         caveats.append(f"이름이 가리키는 쪽과 실제로 떨어진 쪽이 {OFF_NAME_DEG:.0f}° 넘게 다른 케이스가 {off}개입니다 — 이름이 아니라 실제 방향으로 셌습니다.")
     if stress and unit == "MPa" and v1 > STRONG_METAL:
-        caveats.append(f"{num(v1)} MPa 는 구조용 금속의 강도보다 큽니다. 소성이 없는 재질이거나 접촉 한 점에 몰린 값일 수 있으니, 크기보다 차례로 보십시오.")
+        caveats.append(f"응력 최댓값({num(v1)} MPa)이 구조용 금속의 강도보다 큽니다. 소성이 없는 재질이거나 접촉 한 점에 몰린 값일 수 있으니, 크기보다 차례로 보십시오.")
     if accel and accel[0][1] > GAUGE_G:
         caveats.append(f"가속도 최댓값 {num(accel[0][1])} G({name(accel[0][0])})는 충격 시험의 가속도계가 재는 범위를 넘습니다. 걸러지지 않은 값인지 확인하고, 크기보다 차례로 보십시오.")
     if stress and not margin and not any(x["safety_factor"] is not None for g in grouped for x in g["parts"]):
         caveats.append("항복 응력이 없는 리포트라 안전율은 재지 못했습니다.")
     if us.get("detected") is False or not uid:
-        caveats.append("덱의 단위계가 적혀 있지 않은 리포트입니다 — 단위 글자는 ton · mm · s 로 보고 적은 것입니다.")
+        caveats.append("덱의 단위계가 적혀 있지 않은 리포트입니다 — 단위는 ton · mm · s로 보고 적었습니다.")
 
     g, sf = {p: v for p, v, _ in accel}, {p: v for p, v, _ in margin}
     rows = [{"part_id": p, "name": name(p), "value": v, "g": g.get(p), "safety_factor": sf.get(p), "case_key": c, "where": _where(where[c]) if where.get(c) else None} for p, v, c in ranked[:8]]

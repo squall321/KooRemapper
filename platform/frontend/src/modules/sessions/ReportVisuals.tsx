@@ -7,35 +7,38 @@ import { reportGeometry, reportQuery } from '@/shared/api/endpoints'
 import type { Report, ReportFact, ReportGeometry } from '@/shared/api/types'
 import { Button, Input, Select, Spinner } from '@/shared/ui/ui'
 import type { GlobePoint } from './SphereGlobe3D'
+import { reportUnits, type ReportUnits } from '@/modules/reports/units'
+import { identityWay, niceName, wayOf } from './caseIdentity'
 import { levelOf, lonLatGrid, makeField, ratioOf, topN, type Field, type Level, type Sample } from './sphereRisk'
 import { downloadBlob } from '@/shared/lib/download'
+import { cn } from '@/shared/lib/cn'
 
 // 값이 없는 지표는 조회 시 빈 결과로 안내되므로, 리포트에 있으면 자동으로 채워진다.
-const METRICS = [
-  { v: 'peak_stress', label: '응력(MPa)' },
-  { v: 'peak_g', label: 'G' },
-  { v: 'peak_disp', label: '변위(mm)' },
-  { v: 'peak_strain', label: '변형률' },
-  { v: 'peak_plastic_strain', label: '소성변형률' },
-  { v: 'peak_vel', label: '속도' },
-  { v: 'peak_ie', label: '내부E(IE)' },
-  { v: 'peak_ke', label: '운동E(KE)' },
+const METRICS: { v: string; name: string; unit: (u: ReportUnits) => string }[] = [
+  { v: 'peak_stress', name: '응력', unit: (u) => u.stress },
+  { v: 'peak_g', name: '가속도', unit: () => 'G' },
+  { v: 'peak_disp', name: '변위', unit: (u) => u.disp },
+  { v: 'peak_strain', name: '변형률', unit: () => '' },
+  { v: 'peak_plastic_strain', name: '소성 변형률', unit: () => '' },
+  { v: 'peak_vel', name: '속도', unit: (u) => u.vel },
+  { v: 'peak_ie', name: '내부 에너지', unit: (u) => u.energy },
+  { v: 'peak_ke', name: '운동 에너지', unit: (u) => u.energy },
 ]
+const withUnit = (name: string, unit: string) => (unit ? `${name}(${unit})` : name)
 
-/** 값 → 색(색각 안전 순차 램프, 파랑→회→노랑. 적록 회피·명도 단조). */
-function heat(t: number): string {
-  const c = Math.max(0, Math.min(1, t))
-  const lo = [59, 76, 192], mid = [200, 200, 200], hi = [250, 210, 40]
-  const [a, b, f] = c < 0.5 ? [lo, mid, c / 0.5] : [mid, hi, (c - 0.5) / 0.5]
-  const ch = (i: number) => Math.round(a[i] + (b[i] - a[i]) * f)
-  return `rgb(${ch(0)},${ch(1)},${ch(2)})`
+/** 값 → 색 — 한 색의 옅은 쪽에서 진한 쪽으로(클수록 진하다). 흑백으로 찍어도 차례가 남는다. */
+const RAMP = [[204, 227, 253], [132, 185, 243], [51, 140, 237], [23, 87, 172], [14, 61, 126]]
+export function heat(t: number): string {
+  const c = Math.max(0, Math.min(1, t)) * (RAMP.length - 1)
+  const i = Math.min(RAMP.length - 2, Math.floor(c))
+  return `rgb(${RAMP[i].map((a, k) => Math.round(a + (RAMP[i + 1][k] - a) * (c - i))).join(',')})`
 }
 
 /** 물리량 크기에 맞춘 값 포맷 — 응력(수백)부터 변형률(수천분의 1)까지 '0' 뭉개짐 방지. */
-function fmtVal(v: number): string {
+export function fmtVal(v: number): string {
   const a = Math.abs(v)
   if (a === 0) return '0'
-  if (a >= 100) return v.toFixed(0)
+  if (a >= 100) return Math.round(v).toLocaleString('en-US')
   if (a >= 1) return v.toFixed(2)
   if (a >= 1e-3) return v.toFixed(4)
   return v.toExponential(1)
@@ -49,7 +52,7 @@ function factLabel(f: ReportFact): string {
   return f.case_key
 }
 
-type Plot = { w: number; h: number; inner: JSX.Element; note?: string }
+type Plot = { w: number; h: number; inner: JSX.Element; note?: string; maxWidth?: number }
 
 /** 색→값 매핑 범례를 <g> 로(자립 SVG 안에 함께 구워 내보내기 가능). */
 function legendGroup(vmin: number, vmax: number, unit: string, x: number, y: number): JSX.Element {
@@ -57,25 +60,23 @@ function legendGroup(vmin: number, vmax: number, unit: string, x: number, y: num
   return (
     <g transform={`translate(${x},${y})`}>
       {stops.map((t, i) => <rect key={i} x={t * 168} y={0} width={168 / 11 + 0.6} height={8} fill={heat(t)} />)}
-      <text x={0} y={19} fontSize="8" fill="#666" textAnchor="start">{fmtVal(vmin)}</text>
-      <text x={84} y={19} fontSize="8" fill="#999" textAnchor="middle">{unit}</text>
-      <text x={168} y={19} fontSize="8" fill="#666" textAnchor="end">{fmtVal(vmax)}</text>
+      <text x={0} y={20} fontSize="11" fill="#666" textAnchor="start">{fmtVal(vmin)}</text>
+      <text x={84} y={20} fontSize="11" fill="#666" textAnchor="middle">{unit}</text>
+      <text x={168} y={20} fontSize="11" fill="#666" textAnchor="end">{fmtVal(vmax)}</text>
     </g>
   )
 }
 
-/** 구면 표본의 경도 · 위도(도). 좌표는 백엔드가 swap 규약을 반영해 저장한 lon/lat 을 그대로 쓴다(구버전은 클램프 폴백). */
+/** 전각도 케이스의 방향 지도 좌표(도) — 서버가 자세에서 세어 저장한 값이다(가운데가 뒷면 · 90° 가 오른쪽 · 위도 90° 가 위쪽). */
 function sphereLonLat(f: ReportFact): { lon: number; lat: number } {
-  const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v))
-  const wrapLon = (v: number) => (((v + 180) % 360) + 360) % 360 - 180
-  const a = (f.identity as { angle?: { lon?: number; lat?: number; roll?: number; pitch?: number; swap?: boolean } })?.angle ?? {}
-  if (typeof a.lon === 'number' && typeof a.lat === 'number') return { lon: wrapLon(a.lon), lat: clamp(a.lat, -90, 90) }
-  // 폴백(구버전 리포트, lon/lat 미저장): swap 규약 반영 + 경도 래핑(클램프 아님).
-  const roll = a.roll ?? 0, pitch = a.pitch ?? 0
-  return { lon: wrapLon(a.swap ? roll : pitch), lat: clamp(a.swap ? pitch : roll, -90, 90) }
+  const a = (f.identity as { angle?: { lon?: number; lat?: number } })?.angle ?? {}
+  return { lon: a.lon ?? 0, lat: a.lat ?? 0 }
 }
 
 const angName = (f: ReportFact) => (f.identity as { angle?: { name?: string } })?.angle?.name ?? f.case_key
+
+// 방향 지도의 경도가 가리키는 면
+const LANDMARKS: [string, number][] = [['앞면', -180], ['왼쪽', -90], ['뒷면', 0], ['오른쪽', 90], ['앞면', 180]]
 
 interface SphereExtras {
   fill: string | null                        // 보간 격자 그림(data URL) — null 이면 채우지 않는다
@@ -84,53 +85,59 @@ interface SphereExtras {
   onSelect: (key: string) => void
 }
 
-/** 전각도 낙하 — 등장방형(경도×위도)에 각 방향을 값으로 색칠, 최악 고리 · 임계 모양 · 고른 각도.
- *  채움(보간)은 표본 사이 추정이라 판정 · 최악은 표본 값으로만 한다. */
-function spherePlot(facts: ReportFact[], colorOf: (f: ReportFact) => string, worst: ReportFact | null,
-                    unit: string, fmt: (v: number) => string, ex: SphereExtras): Plot {
-  const W = 320, H = 170, pad = 18
-  const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v))
-  const sx = (lon: number) => pad + ((lon + 180) / 360) * (W - 2 * pad)
-  const sy = (lat: number) => pad + ((90 - lat) / 180) * (H - 2 * pad)
+/** 전각도 낙하 — 등장방형(경도×위도)에 각 방향을 값으로 색칠하고 어느 면으로 떨어졌는지를 축에 적는다. 최악은 고리와 값, 임계는 테두리의 모양.
+ *  채움(보간)은 표본 사이 추정이라 판정 · 최악은 표본 값으로만 한다. `width` 는 그림 안의 단위 — 좁은 자리에는 작게 주어 글자가 줄지 않게 한다. */
+export function spherePlot(facts: ReportFact[], colorOf: (f: ReportFact) => string, worst: ReportFact | null,
+                           unit: string, fmt: (v: number) => string, ex: SphereExtras, width = 720): Plot {
+  const L = 48, R = 14, T = 14, B = 24, W = width, mw = W - L - R, mh = mw / 2, H = T + mh + B
+  const sx = (lon: number) => L + ((lon + 180) / 360) * mw
+  const sy = (lat: number) => T + ((90 - lat) / 180) * mh
+  const r = facts.length > 400 ? 2.8 : 4.4
   const sel = ex.selectedKey ? facts.find((f) => f.case_key === ex.selectedKey) : undefined
+  const grid = { stroke: ex.fill ? '#fff' : '#e7e7e7', strokeOpacity: ex.fill ? 0.5 : 1 }
+  // 글자 · 고리에 흰 둘레를 준다 — 진한 채움 위에서도 읽힌다
+  const mark = (f: ReportFact, ring: number, color: string, text: string, dy: number) => {
+    const { lon, lat } = sphereLonLat(f)
+    const x = sx(lon), y = sy(lat), left = x > L + mw * 0.68
+    return (
+      <g>
+        <circle cx={x} cy={y} r={ring} fill="none" stroke="#fff" strokeWidth={4} />
+        <circle cx={x} cy={y} r={ring} fill="none" stroke={color} strokeWidth={2} />
+        <text x={left ? x - ring - 5 : x + ring + 5} y={Math.max(T + 12, Math.min(T + mh - 5, y + dy))} textAnchor={left ? 'end' : 'start'}
+              fontSize="12" fontWeight="600" fill={color} stroke="#fff" strokeWidth={3} paintOrder="stroke" strokeLinejoin="round">{text}</text>
+      </g>
+    )
+  }
   const inner = (
     <g>
-      {ex.fill && <image href={ex.fill} x={pad} y={pad} width={W - 2 * pad} height={H - 2 * pad} preserveAspectRatio="none" />}
-      {[-90, 0, 90].map((lat) => <line key={`la${lat}`} x1={pad} x2={W - pad} y1={sy(lat)} y2={sy(lat)} stroke={ex.fill ? '#fff' : '#eee'} strokeOpacity={ex.fill ? 0.6 : 1} />)}
-      {[-180, -90, 0, 90, 180].map((lon) => <line key={`lo${lon}`} y1={pad} y2={H - pad} x1={sx(lon)} x2={sx(lon)} stroke={ex.fill ? '#fff' : '#eee'} strokeOpacity={ex.fill ? 0.6 : 1} />)}
-      {[-90, 0, 90].map((lat) => <text key={`lat${lat}`} x={pad - 2} y={sy(lat) + 3} textAnchor="end" fontSize="6" fill="#bbb">{lat}°</text>)}
-      {[-180, 0, 180].map((lon) => <text key={`lon${lon}`} x={sx(lon)} y={pad - 3} textAnchor="middle" fontSize="6" fill="#bbb">{lon}°</text>)}
-      <text x={W / 2} y={H - 4} textAnchor="middle" fontSize="8" fill="#999">경도(방위) →</text>
-      <text x={7} y={H / 2} fontSize="8" fill="#999" transform={`rotate(-90 7 ${H / 2})`}>위도(고각) →</text>
+      {ex.fill && <image href={ex.fill} x={L} y={T} width={mw} height={mh} preserveAspectRatio="none" />}
+      {[-45, 0, 45].map((lat) => <line key={`la${lat}`} x1={L} x2={L + mw} y1={sy(lat)} y2={sy(lat)} {...grid} strokeWidth={lat ? 0.6 : 1} />)}
+      {[-135, -90, -45, 0, 45, 90, 135].map((lon) => <line key={`lo${lon}`} y1={T} y2={T + mh} x1={sx(lon)} x2={sx(lon)} {...grid} strokeWidth={lon % 90 ? 0.6 : 1} />)}
+      <rect x={L} y={T} width={mw} height={mh} fill="none" stroke="#c2c2c2" />
+      {LANDMARKS.map(([name, lon], i) => (
+        <text key={i} x={sx(lon)} y={T + mh + 17} textAnchor={lon === -180 ? 'start' : lon === 180 ? 'end' : 'middle'} fontSize="12" fill="#555">{name}</text>
+      ))}
+      <text x={L - 7} y={T + 10} textAnchor="end" fontSize="12" fill="#555">위쪽</text>
+      <text x={L - 7} y={T + mh} textAnchor="end" fontSize="12" fill="#555">아래쪽</text>
       {facts.map((f, i) => {
         const { lon, lat } = sphereLonLat(f)
         const lv = ex.levelOf(f)
         // 임계는 색만이 아니라 모양으로도 — 초과 굵은 테두리, 경고 점선 테두리(색각 안전 램프 위라)
-        const stroke = lv === 'exceed' ? '#111' : lv === 'warn' ? '#333' : '#fff'
         return (
-          <circle key={i} cx={sx(lon)} cy={sy(lat)} r={lv === 'exceed' ? 3.8 : 3.2} fill={colorOf(f)}
-                  stroke={stroke} strokeWidth={lv === 'exceed' ? 1.6 : lv === 'warn' ? 1.1 : 0.5}
-                  strokeDasharray={lv === 'warn' ? '1.6 1' : undefined}
+          <circle key={i} cx={sx(lon)} cy={sy(lat)} r={lv === 'exceed' ? r + 1.2 : r} fill={colorOf(f)}
+                  stroke={lv ? (lv === 'ok' ? '#fff' : '#111') : '#fff'} strokeWidth={lv === 'exceed' ? 2.2 : lv === 'warn' ? 1.5 : 1}
+                  strokeDasharray={lv === 'warn' ? '2.4 1.6' : undefined}
                   style={{ cursor: 'pointer' }} onClick={() => ex.onSelect(f.case_key)}>
-            <title>{`${angName(f)} · ${fmt(f.value)} ${unit}`}</title>
+            <title>{`${angName(f)} · ${wayOf(lon, lat)} · ${fmt(f.value)} ${unit}`}</title>
           </circle>
         )
       })}
-      {worst && (() => { const { lon, lat } = sphereLonLat(worst); return (
-        <g>
-          <circle cx={sx(lon)} cy={sy(lat)} r={6} fill="none" stroke="#111" strokeWidth={1.5} />
-          <text x={clamp(sx(lon) + 8, 0, W - 40)} y={clamp(sy(lat) - 6, 10, H)} fontSize="8" fill="#111">{fmt(worst.value)} {unit}</text>
-        </g>
-      )})()}
-      {sel && (() => { const { lon, lat } = sphereLonLat(sel); return (
-        <g>
-          <circle cx={sx(lon)} cy={sy(lat)} r={8} fill="none" stroke="#e11d48" strokeWidth={1.6} />
-          <text x={clamp(sx(lon) + 9, 0, W - 60)} y={clamp(sy(lat) + 12, 10, H - 2)} fontSize="7" fill="#e11d48">{angName(sel)}</text>
-        </g>
-      )})()}
+      {sel && sel !== worst && mark(sel, r + 5, '#c2255c', angName(sel), 16)}
+      {worst && mark(worst, r + 4, '#111', `${angName(worst)} · ${fmt(worst.value)} ${unit}`, -8)}
+      {sel && sel === worst && (() => { const { lon, lat } = sphereLonLat(sel); return <circle cx={sx(lon)} cy={sy(lat)} r={r + 8} fill="none" stroke="#c2255c" strokeWidth={2} /> })()}
     </g>
   )
-  return { w: W, h: H, inner, note: ex.fill ? '채움은 표본 사이 보간(추정)입니다 — 판정 · 순위 · 최악은 표본 값으로 합니다.' : undefined }
+  return { w: W, h: H, inner, maxWidth: 1000, note: ex.fill ? '채움은 표본 사이 보간(추정)입니다 — 판정 · 순위 · 최악은 표본 값으로 합니다.' : undefined }
 }
 
 /** 전위치 부분충격 — 디바이스 외곽선 + 선택 부품 footprint + 충격 위치 값 마커.
@@ -191,7 +198,7 @@ function devicePlot(facts: ReportFact[], norm: (v: number) => number, worst: Rep
       )})()}
       <text x={W / 2} y={H - 3} textAnchor="middle" fontSize="8" fill={fpSynth ? '#a33' : '#999'}>
         {fpSynth
-          ? '디바이스 XY · ⚠ 빨간 점선 = **지어낸** footprint (실측 형상 아님)'
+          ? '디바이스 XY · ⚠ 빨간 점선은 어림한 외곽입니다(실측 형상이 아닙니다)'
           : '디바이스 XY · 초록=선택 부품 footprint'}
       </text>
     </g>
@@ -229,20 +236,20 @@ function MarkerFigure({ plot, caption, vmin, vmax, unit, fileBase }: {
   plot: Plot; caption: string; vmin: number; vmax: number; unit: string; fileBase: string
 }) {
   const svgRef = useRef<SVGSVGElement>(null)
-  const CAP = 18, GAP = 8, LEG_H = 22
+  const CAP = 22, GAP = 6, LEG_H = 24
   const totH = CAP + plot.h + GAP + LEG_H
   const legX = Math.max(0, (plot.w - 168) / 2)
   return (
     <div className="space-y-1">
       <svg ref={svgRef} viewBox={`0 0 ${plot.w} ${totH}`}
            className="w-full border border-border rounded"
-           style={{ maxWidth: plot.w + 40, background: '#fff' }}>
+           style={{ maxWidth: plot.maxWidth ?? plot.w + 40, background: '#fff' }}>
         <rect x={0} y={0} width={plot.w} height={totH} fill="#fff" />
-        <text x={plot.w / 2} y={13} textAnchor="middle" fontSize="10" fill="#333" fontWeight="600">{caption}</text>
+        <text x={plot.w / 2} y={16} textAnchor="middle" fontSize="13" fill="#333" fontWeight="600">{caption}</text>
         <g transform={`translate(0,${CAP})`}>{plot.inner}</g>
         {legendGroup(vmin, vmax, unit, legX, CAP + plot.h + GAP)}
       </svg>
-      {plot.note && <div className="text-[10px] text-warning">{plot.note}</div>}
+      {plot.note && <p className="text-xs text-muted">{plot.note}</p>}
       <div className="flex gap-1">
         <Button size="sm" variant="ghost" onClick={() => svgRef.current && exportPng(svgRef.current, fileBase)}>
           <Download size={12} /> PNG
@@ -292,15 +299,45 @@ function gridImage(field: Field, nSamples: number, color: (v: number) => string)
   return c.toDataURL('image/png')
 }
 
+/** 개요에 놓는 작은 방향 지도 — 한 파트의 한 물리량을 고르기 없이. 값은 지도 갈래와 같은 조회를 쓴다(누르면 바로 열린다). */
+export function WorstMap({ report, partId, metric, onOpen }: { report: Report; partId: number; metric: string; onOpen: () => void }) {
+  const q = useQuery({ queryKey: ['report-facts', report.id, partId, metric], queryFn: () => reportQuery(report.id, { part_id: partId, metric, limit: 3000 }) })
+  const fs = q.data?.facts ?? []
+  const [lo, hi] = [Math.min(...fs.map((f) => f.value)), Math.max(...fs.map((f) => f.value))]
+  const color = useCallback((v: number) => heat(hi > lo ? (v - lo) / (hi - lo) : 0.5), [lo, hi])
+  const fill = useMemo(() => {
+    const samples = (q.data?.facts ?? []).map((f) => ({ key: f.case_key, name: '', ...sphereLonLat(f), value: f.value }))
+    return samples.length >= 3 ? gridImage(makeField(samples), samples.length, color) : null
+  }, [q.data, color])
+  if (q.isLoading) return <div className="grid min-h-48 place-items-center"><Spinner /></div>
+  if (q.isError) return <QueryError error={q.error} onRetry={() => q.refetch()} what="방향 지도를 불러오지 못했습니다" />
+  if (!fs.length) return null
+  const worst = fs.reduce((a, f) => (f.value > a.value ? f : a))
+  const m = METRICS.find((x) => x.v === metric), unit = m?.unit(reportUnits(report)) ?? ''
+  const plot = spherePlot(fs, (f) => color(f.value), worst, unit, fmtVal, { fill, levelOf: () => null, selectedKey: null, onSelect: onOpen }, 500)
+  const name = niceName(report.parts?.find((p) => p.part_id === partId)?.name) || `파트 ${partId}`
+  return (
+    <figure className="min-w-0">
+      <figcaption className="mb-1.5 flex flex-wrap items-baseline justify-between gap-x-3 text-[13px]">
+        <span className="font-medium">{name} — 떨어진 방향마다의 {m?.name ?? '값'}</span>
+        <button type="button" onClick={onOpen} className="text-primary hover:underline">지도 열기</button>
+      </figcaption>
+      <svg viewBox={`0 0 ${plot.w} ${plot.h}`} role="img" aria-label={`${name} 의 방향 지도 — 가장 나쁜 방향 ${angName(worst)}, ${fmtVal(worst.value)} ${unit}`} className="w-full rounded-lg border border-border" style={{ background: '#fff' }}>{plot.inner}</svg>
+      <p className="mt-1.5 text-xs text-muted">진할수록 큽니다({fmtVal(lo)} ~ {fmtVal(hi)} {unit}). 점이 계산한 방향이고, 점 사이의 색은 보간한 짐작입니다.</p>
+    </figure>
+  )
+}
+
 const LEVEL_LABEL: Record<Level, string> = { exceed: '초과', warn: '경고', ok: '정상' }
 
-export function ReportVisuals({ report }: { report: Report }) {
+/** `part` — 처음 보일 파트(개요의 막대를 눌러 왔을 때). 없으면 응력이 가장 큰 파트. */
+export function ReportVisuals({ report, part }: { report: Report; part?: number | null }) {
   const partList = report.parts ?? []
   // 기본 파트를 parts[0](흔히 강체/바닥 파트1, 값이 비거나 0)이 아니라 최악응력 파트로 —
   // 첫 화면이 빈 맵으로 떠 '데이터 없음'으로 오독되는 것 방지(파트1 함정).
   const worstPart = (report.summary as { worst_stress?: { part_id?: number } } | null)?.worst_stress?.part_id
   const [partId, setPartId] = useState<number | ''>(
-    (typeof worstPart === 'number' ? worstPart : partList[0]?.part_id) ?? '')
+    part ?? (typeof worstPart === 'number' ? worstPart : partList[0]?.part_id) ?? '')
   const [metric, setMetric] = useState('peak_stress')
   const isSphere = report.kind === 'sphere'
   const [view, setView] = useState<'2d' | '3d'>('2d')
@@ -353,15 +390,16 @@ export function ReportVisuals({ report }: { report: Report }) {
   }), [samples, allowable, warnRatio])
 
   if (report.kind === 'deep') {
-    return <div className="text-muted text-[11px]">단건 심층 리포트는 방향/위치 마커가 없습니다 — 원본 리포트 렌더를 보십시오.</div>
+    return <p className="text-[13px] text-muted">단건 심층 리포트는 방향 · 위치가 없습니다. 원본 리포트의 그림을 보십시오.</p>
   }
 
   const norm = (v: number) => (hi > lo ? (v - lo) / (hi - lo) : 0.5)
   const worst = fs.reduce<ReportFact | null>((a, f) => (!a || f.value > a.value ? f : a), null)
-  const unit = METRICS.find((m) => m.v === metric)?.label ?? metric
-  const partName = partList.find((p) => p.part_id === Number(partId))?.name ?? `Part ${partId}`
-  const legendUnit = ratioMode ? '허용비(1 = 허용값)' : unit
-  const caption = `${partName} · ${ratioMode ? `허용비(허용값 ${fmtVal(allowable as number)})` : unit}`
+  const m = METRICS.find((x) => x.v === metric)!
+  const unit = m.unit(reportUnits(report)), what = withUnit(m.name, unit)
+  const partName = niceName(partList.find((p) => p.part_id === Number(partId))?.name) || `파트 ${partId}`
+  const legendUnit = ratioMode ? '허용비(1 = 허용값)' : what
+  const caption = `${partName} · ${ratioMode ? `허용비(허용값 ${fmtVal(allowable as number)} ${unit})` : what}`
     + (field ? ' · 보간 채움(추정)' : '')
   const fileBase = `${report.kind}_${partName}_${metric}`.replace(/[^\w.-]+/g, '_')
   const levels = ratioMode ? samples.map((s) => levelOf(ratioOf(s.value, allowable), warnRatio)) : []
@@ -373,109 +411,121 @@ export function ReportVisuals({ report }: { report: Report }) {
                             { fill: fillHref, levelOf: levelOfFact, selectedKey: selected, onSelect: setSelected })
     : devicePlot(fs, norm, worst, unit, fmtVal, geom.data, Number(partId))
 
+  const topTable = isSphere && top.length > 0 && (
+    <div className="min-w-0">
+      <div className="mb-1.5 flex items-center justify-between gap-2">
+        <h3 className="text-sm font-semibold">가장 나쁜 방향</h3>
+        <div className="w-24"><Select value={String(nTop)} onChange={(e) => setNTop(Number(e.target.value))} aria-label="보일 방향의 수" className="h-7 text-xs">{[5, 10, 20, 50].map((n) => <option key={n} value={n}>{n}개</option>)}</Select></div>
+      </div>
+      <div className="max-h-[520px] overflow-auto rounded-lg border border-border">
+        <table className="w-full text-[13px]">
+          <thead className="sticky top-0 bg-surface text-left text-xs text-muted">
+            <tr className="border-b border-border">
+              <th className="py-1.5 pl-3 pr-2 font-normal">방향</th>
+              <th className="px-2 text-right font-normal">{what}</th>
+              {ratioMode && <th className="px-2 text-right font-normal">허용비</th>}
+              {ratioMode && <th className="px-2 pr-3 font-normal">판정</th>}
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-border">
+            {top.map((s) => {
+              const r = ratioOf(s.value, allowable), lv = levelOf(r, warnRatio)
+              return (
+                <tr key={s.key} onClick={() => setSelected(s.key)} aria-selected={selected === s.key} className={cn('cursor-pointer hover:bg-soft', selected === s.key && 'bg-primary/10')}>
+                  <td className="py-1.5 pl-3 pr-2">
+                    <button type="button" className="text-left" onClick={() => setSelected(s.key)}>
+                      <span className="block font-medium">{s.name}</span>
+                      <span className="block text-xs text-muted">{wayOf(s.lon, s.lat)}</span>
+                    </button>
+                  </td>
+                  <td className="px-2 text-right align-top tabular-nums leading-7">{fmtVal(s.value)}</td>
+                  {/* 셋째 자리까지 — 둘째 자리 반올림은 0.7986 을 「0.80 · 정상」 처럼 경계와 같아 보이게 한다 */}
+                  {ratioMode && <td className="px-2 text-right align-top tabular-nums leading-7">{r != null ? r.toFixed(3) : '–'}</td>}
+                  {ratioMode && <td className="px-2 pr-3 align-top leading-7">{lv ? LEVEL_LABEL[lv] : '–'}</td>}
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  )
+
   return (
-    <div className="space-y-2">
-      <div className="flex items-center gap-2 flex-wrap text-[11px]">
-        <span className="text-muted">부품 위치·방향 시각화</span>
-        {/* 공용 Select 는 w-full 이고 cn 이 clsx 라 넘긴 폭이 밀린다 — 폭은 감싼 상자로 준다 */}
-        <div className="w-40 shrink-0">
-          <Select value={String(partId)} onChange={(e) => setPartId(e.target.value === '' ? '' : Number(e.target.value))}
-                  className="h-7 text-xs">
-            {partList.map((p) => <option key={p.part_id} value={p.part_id}>{p.name ?? `Part ${p.part_id}`}</option>)}
+    <div className="space-y-3 text-[13px]">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        {/* 공용 Select 는 w-full 이라 폭은 감싼 상자로 준다 */}
+        <div className="w-56 max-w-full">
+          <Select value={String(partId)} onChange={(e) => setPartId(e.target.value === '' ? '' : Number(e.target.value))} aria-label="보는 파트" className="h-8 text-[13px]">
+            {partList.map((p) => <option key={p.part_id} value={p.part_id}>{niceName(p.name) || `파트 ${p.part_id}`}</option>)}
           </Select>
         </div>
-        <div className="w-28 shrink-0">
-          <Select value={metric} onChange={(e) => setMetric(e.target.value)} className="h-7 text-xs">
-            {METRICS.map((m) => <option key={m.v} value={m.v}>{m.label}</option>)}
+        <div className="w-36">
+          <Select value={metric} onChange={(e) => setMetric(e.target.value)} aria-label="보는 물리량" className="h-8 text-[13px]">
+            {METRICS.map((x) => <option key={x.v} value={x.v}>{x.name}</option>)}
           </Select>
         </div>
-        {worst && <span className="text-fg">최악 <b>{fmtVal(worst.value)}</b> @ {factLabel(worst)}</span>}
+        {isSphere && (
+          <div className="flex rounded-lg bg-fg/[0.06] p-0.5" role="group" aria-label="지도의 꼴">
+            {(['2d', '3d'] as const).map((v) => (
+              <button key={v} type="button" aria-pressed={view === v} onClick={() => setView(v)} className={cn('rounded-md px-2.5 py-1', view === v ? 'bg-surface font-medium shadow-sm' : 'text-muted hover:text-fg')}>{v === '2d' ? '평면' : '구'}</button>
+            ))}
+          </div>
+        )}
+        {isSphere && <label className="flex items-center gap-1.5"><input type="checkbox" checked={fillOn} onChange={(e) => setFillOn(e.target.checked)} /> 표본 사이 채우기</label>}
+        {worst && <span className="text-muted">최댓값 <b className="font-semibold text-fg">{fmtVal(worst.value)} {unit}</b> · {factLabel(worst)}{identityWay(worst.identity) ? ` · ${identityWay(worst.identity)}` : ''}</span>}
       </div>
 
       {isSphere && (
-        <div className="flex items-center gap-2 flex-wrap text-[11px]">
-          <div className="w-24 shrink-0">
-            <Select value={view} onChange={(e) => setView(e.target.value as '2d' | '3d')} className="h-7 text-xs">
-              <option value="2d">평면(2D)</option>
-              <option value="3d">구(3D)</option>
-            </Select>
-          </div>
-          <label className="flex items-center gap-1">
-            <input type="checkbox" checked={fillOn} onChange={(e) => setFillOn(e.target.checked)} /> 보간 채움
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
+          <label className="flex items-center gap-2">허용값
+            <span className="w-24"><Input type="number" value={allowText} placeholder="없음" onChange={(e) => setAllowText(e.target.value)} className="h-8 text-[13px]" /></span>
+            <span className="text-muted">{unit}</span>
           </label>
-          <span className="text-muted">허용값</span>
-          <div className="w-24 shrink-0">
-            <Input type="number" value={allowText} placeholder="없음" onChange={(e) => setAllowText(e.target.value)}
-                   className="h-7 text-xs" />
-          </div>
-          <span className="text-muted">{unit}</span>
-          <span className="text-muted">경고 ≥</span>
-          <div className="w-16 shrink-0">
-            <Input type="number" step="0.05" min="0.1" max="0.99" value={warnRatio}
-                   onChange={(e) => { const v = Number(e.target.value); if (v > 0 && v < 1) setWarnRatio(v) }}
-                   className="h-7 text-xs" />
-          </div>
-          <span className="text-muted">상위</span>
-          <div className="w-16 shrink-0">
-            <Select value={String(nTop)} onChange={(e) => setNTop(Number(e.target.value))} className="h-7 text-xs">
-              {[5, 10, 20, 50].map((n) => <option key={n} value={n}>{n}</option>)}
-            </Select>
-          </div>
+          {ratioMode && (
+            <label className="flex items-center gap-2">이 비율부터 경고
+              <span className="w-20"><Input type="number" step="0.05" min="0.1" max="0.99" value={warnRatio} onChange={(e) => { const v = Number(e.target.value); if (v > 0 && v < 1) setWarnRatio(v) }} className="h-8 text-[13px]" /></span>
+            </label>
+          )}
+          {fs.length > 0 && (ratioMode
+            ? <span>초과 <b>{nExceed}</b> · 경고 <b>{nWarn}</b> / 방향 {samples.length}개</span>
+            : <span className="text-muted">재질의 허용값을 넣으면 어느 방향이 넘는지 가려 보입니다.</span>)}
+          {allowIsDefault && <span className="basis-full text-xs text-warning">허용값은 리포트의 기본값입니다 — 연구 전체의 항복 응력 하나라 파트별 값이 아닙니다. 바꾼 값은 이 브라우저에만 남습니다.</span>}
         </div>
       )}
-      {isSphere && allowIsDefault && (
-        <div className="text-[10px] text-warning">
-          허용값은 리포트 기본값입니다 — 연구 전체 항복응력 하나라 부품별 값이 아닙니다. 부품에 맞는 값을 넣어 바꿀 수 있습니다(이 브라우저에만 남습니다).
-        </div>
-      )}
-      {isSphere && fs.length > 0 && (ratioMode ? (
-        <div className="text-[11px]">
-          초과 <b>{nExceed}</b> · 경고 <b>{nWarn}</b> / 표본 {samples.length} — 판정은 표본 값 ÷ 허용값(경고 ≥ {warnRatio})
-        </div>
-      ) : (
-        <div className="text-[10px] text-muted">허용값을 넣으면 허용비 · 임계(초과 · 경고)가 보입니다.</div>
-      ))}
 
       {report.kind === 'impact' && geom.isError && (
         <QueryError error={geom.error} onRetry={() => geom.refetch()} what="기기 외곽을 불러오지 못했습니다 — 외곽선 없이 그립니다" />
       )}
       {facts.isLoading || (report.kind === 'impact' && geom.isLoading) ? <Spinner />
         : facts.isError ? <QueryError error={facts.error} onRetry={() => facts.refetch()} what="값을 불러오지 못했습니다" />
-        : !plot ? (
-        <div className="text-muted text-[11px]">이 부품·물리량의 값이 없습니다.</div>
-      ) : (
-        <div className="space-y-1">
-          {isSphere && view === '3d' ? (
-            <Suspense fallback={<Spinner />}>
-              <SphereGlobe3D points={globePoints} field={field} fieldToShown={shownOf} colorOf={colorOfShown}
-                             selectedKey={selected} onSelect={setSelected} caption={caption}
-                             legend={{ lo: fmtVal(lo), hi: fmtVal(hi), unit: legendUnit, colors: LEGEND_STOPS }}
-                             fileBase={fileBase} />
-            </Suspense>
-          ) : (
-            <MarkerFigure plot={plot} caption={caption} vmin={lo} vmax={hi} unit={legendUnit} fileBase={fileBase} />
-          )}
-          {facts.data?.truncated && (
-            <div className="text-[10px] text-warning">
-              값이 많아 {fs.length}건만 표시(색 스케일이 일부 편향될 수 있음). 부품/물리량으로 좁혀 보십시오.
-            </div>
-          )}
-          {isSphere && view === '3d' && field && (
-            <div className="text-[10px] text-warning">면 색은 표본 사이 보간(추정)입니다 — 판정 · 순위 · 최악은 표본 값으로 합니다.</div>
-          )}
+        : !plot ? <p className="text-muted">이 파트에는 {m.name} 값이 없습니다.</p> : (
+        <div className={cn('grid items-start gap-5', isSphere && 'xl:grid-cols-[minmax(0,2.2fr)_minmax(260px,1fr)]')}>
+          <div className="min-w-0 space-y-1">
+            {isSphere && view === '3d' ? (
+              <Suspense fallback={<Spinner />}>
+                <SphereGlobe3D points={globePoints} field={field} fieldToShown={shownOf} colorOf={colorOfShown}
+                               selectedKey={selected} onSelect={setSelected} caption={caption}
+                               legend={{ lo: fmtVal(lo), hi: fmtVal(hi), unit: legendUnit, colors: LEGEND_STOPS }}
+                               fileBase={fileBase} />
+              </Suspense>
+            ) : (
+              <MarkerFigure plot={plot} caption={caption} vmin={lo} vmax={hi} unit={legendUnit} fileBase={fileBase} />
+            )}
+            {facts.data?.truncated && <p className="text-xs text-warning">값이 많아 {fs.length}건만 그렸습니다(색의 범위가 치우칠 수 있습니다). 파트나 물리량으로 좁혀 보십시오.</p>}
+            {isSphere && view === '3d' && field && <p className="text-xs text-muted">면의 색은 표본 사이 보간(추정)입니다 — 판정 · 순위 · 최악은 표본 값으로 합니다.</p>}
+          </div>
+          {topTable}
         </div>
       )}
 
       {isSphere && selected && (
-        <div className="flex items-center gap-2 flex-wrap text-[11px]">
-          <span>고른 각도 <b>{samples.find((s) => s.key === selected)?.name ?? selected}</b></span>
+        <div className="flex flex-wrap items-center gap-2">
+          <span>고른 방향 <b>{samples.find((s) => s.key === selected)?.name ?? selected}</b></span>
           {report.cad ? (
-            <Button size="sm" onClick={() => setCadOpen((v) => !v)}>{cadOpen ? '형상 닫기' : '형상 보기'}</Button>
+            <Button size="sm" variant="outline" onClick={() => setCadOpen((v) => !v)}>{cadOpen ? '형상 닫기' : '형상 보기'}</Button>
           ) : (
-            <span className="text-muted">
-              형상 묶음이 없습니다 — 리포트 본문의 「CAD 묶음 붙이기」 로 StepForge fe_cad 묶음(zip)을 붙이면 여기서 엽니다(MCP
-              <code>attach_cad</code> · REST <code>POST /reports/{'{id}'}/cad</code> 도 같습니다).
-            </span>
+            <span className="text-muted">형상 묶음이 없습니다 — 「자료 · 설정」 의 「CAD 묶음 붙이기」 로 StepForge fe_cad 묶음(zip)을 붙이면 여기서 엽니다.</span>
           )}
         </div>
       )}
@@ -483,42 +533,9 @@ export function ReportVisuals({ report }: { report: Report }) {
         <Suspense fallback={<Spinner />}>
           <CadViewer3D reportId={report.id} sessionId={report.session_id} cad={report.cad} caseKey={selected}
                        caseName={samples.find((s) => s.key === selected)?.name ?? selected}
-                       metric={metric} metricLabel={unit} highlightPid={partId === '' ? null : Number(partId)}
+                       metric={metric} metricLabel={what} highlightPid={partId === '' ? null : Number(partId)}
                        colorOf={heat} fmt={fmtVal} legendColors={LEGEND_STOPS} onClose={() => setCadOpen(false)} />
         </Suspense>
-      )}
-
-      {isSphere && top.length > 0 && (
-        <table className="w-full text-[11px] border-collapse">
-          <thead>
-            <tr className="text-muted text-left">
-              <th className="font-normal pr-2">#</th>
-              <th className="font-normal pr-2">각도</th>
-              <th className="font-normal pr-2 text-right">{unit}</th>
-              {ratioMode && <th className="font-normal pr-2 text-right">허용비</th>}
-              {ratioMode && <th className="font-normal pr-2">판정</th>}
-              <th className="font-normal">경도 / 위도</th>
-            </tr>
-          </thead>
-          <tbody>
-            {top.map((s, i) => {
-              const r = ratioOf(s.value, allowable)
-              const lv = levelOf(r, warnRatio)
-              return (
-                <tr key={s.key} onClick={() => setSelected(s.key)}
-                    className={selected === s.key ? 'cursor-pointer border-t border-border bg-danger/10' : 'cursor-pointer border-t border-border'}>
-                  <td className="pr-2">{i + 1}</td>
-                  <td className="pr-2">{s.name}</td>
-                  <td className="pr-2 text-right">{fmtVal(s.value)}</td>
-                  {/* 셋째 자리까지 — 둘째 자리 반올림은 0.7986 을 「0.80 · 정상」 처럼 경계와 같아 보이게 한다 */}
-                  {ratioMode && <td className="pr-2 text-right">{r != null ? r.toFixed(3) : '–'}</td>}
-                  {ratioMode && <td className="pr-2">{lv ? LEVEL_LABEL[lv] : '–'}</td>}
-                  <td className="text-muted">{s.lon.toFixed(0)}° / {s.lat.toFixed(0)}°</td>
-                </tr>
-              )
-            })}
-          </tbody>
-        </table>
       )}
     </div>
   )

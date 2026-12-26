@@ -101,7 +101,7 @@ def test_yield_leads_whether_it_is_a_value_or_only_a_finding():
 
 def test_caveats_name_what_the_number_cannot_say():
     one = headline("sphere", PARTS, _sphere({"F1_Back": 4900.0}))
-    assert any("방향이 하나뿐인" in c for c in one["caveats"]) and any(c.startswith("4,900 MPa 는 구조용 금속") for c in one["caveats"]) and any("단위계가 적혀 있지 않은" in c for c in one["caveats"])
+    assert any("방향이 하나뿐인" in c for c in one["caveats"]) and any(c.startswith("응력 최댓값(4,900 MPa)이 구조용 금속") for c in one["caveats"]) and any("단위계가 적혀 있지 않은" in c for c in one["caveats"])
     h = headline("sphere", PARTS, _sphere({n: 120 for n in FACE}), summary={"unit_system": {"id": "ton-mm-s", "detected": True}, "failed_runs": 2, "angular_spacing_deg": 37.0, "sphere_coverage": 0.6})
     assert any("방향 2개가 실패" in c for c in h["caveats"]) and any("구면의 60%만" in c for c in h["caveats"]) and not any("단위계" in c for c in h["caveats"])
     # 다른 단위계는 그 단위로 — 금속 강도 견줌은 MPa 에서만 한다
@@ -112,7 +112,7 @@ def test_caveats_name_what_the_number_cannot_say():
 def test_previous_is_compared_only_in_the_same_unit():
     cases = _sphere({n: 400 for n in FACE})
     say = lambda **kw: _texts(headline("sphere", PARTS, cases, previous={"id": "x", "label": "1차", "n_cases": 6, "unit_system": None, "peak_g": None, **kw})).get("previous")
-    assert say(peak_stress=100.0) == "같은 세션의 앞 리포트 「1차」의 최댓값은 100 MPa 였습니다 — 이번이 4.0배입니다."
+    assert say(peak_stress=100.0) == "같은 세션의 앞 리포트 「1차」는 최댓값이 100 MPa입니다 — 이번이 4.0배입니다."
     assert say(peak_stress=390.0).endswith("거의 같습니다.") and say(peak_stress=800.0).endswith("이번이 50% 작습니다.") and "(방향 26개)" in say(peak_stress=100.0, n_cases=26)
     assert say(peak_stress=100.0, unit_system="SI") is None and say(peak_stress=None) is None
 

@@ -1,16 +1,16 @@
-// 리포트 하나의 화면 — 세션 화면의 리포트 본문(요약 · 분석 탭 열둘 …)을 넓게, 분석 탭은 주소(?tab=)에 둔다(새로 고침 · 링크로 건넴)
+// 리포트 하나의 화면 — 본문(ReportBody)을 넓게 그리고 보는 자리를 주소에 둔다(?view= 갈래 · ?tab= 분석 갈래 안의 갈래 · ?part= 지도에서 볼 파트)
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import axios from 'axios'
 import { ArrowLeft } from 'lucide-react'
 import { getReport, getSession } from '@/shared/api/endpoints'
-import { Badge, Card, EmptyState, Spinner } from '@/shared/ui/ui'
+import { Badge, EmptyState, Spinner } from '@/shared/ui/ui'
 import { PageHeader } from '@/shared/components/PageHeader'
 import { QueryError } from '@/shared/components/QueryError'
 import { PanelBoundary } from '@/shared/components/ErrorBoundary'
 import { REPORT_KIND_LABEL, label } from '@/shared/lib/labels'
 import { fmtDate } from '@/shared/lib/cn'
-import { ReportBody } from '@/modules/sessions/ReportsPanel'
+import { ReportBody, type ReportNav } from '@/modules/sessions/ReportsPanel'
 
 export function ReportPage() {
   const { id = '' } = useParams()
@@ -33,6 +33,17 @@ export function ReportPage() {
     )
   }
   const readOnly = !session.data || session.data.mine === false
+  const part = Number(sp.get('part'))
+  const nav: ReportNav = { view: sp.get('view'), tab: sp.get('tab'), part: sp.has('part') && Number.isInteger(part) ? part : null }
+  // 분석 갈래는 ?tab= 만으로 열리므로(예전부터의 링크) view 를 함께 적지 않는다. 개요는 아무것도 없는 주소다
+  const go = (n: ReportNav) => {
+    const q = new URLSearchParams(sp)
+    const put = (k: string, v: string | null) => (v ? q.set(k, v) : q.delete(k))
+    put('tab', n.tab ?? null)
+    put('view', n.tab || n.view === 'overview' ? null : n.view ?? null)
+    put('part', n.part != null ? String(n.part) : null)
+    setSp(q, { replace: true })
+  }
   const title = r.label ?? r.project_name ?? r.id
   return (
     <div className="space-y-3">
@@ -43,20 +54,17 @@ export function ReportPage() {
         title={title}
         desc={<span className="inline-flex flex-wrap items-center gap-2">
           <Badge tone="running" title={r.kind}>{label(REPORT_KIND_LABEL, r.kind)}</Badge>
-          <span>케이스 {r.n_cases} · 반입 {fmtDate(r.created_at)}</span>
+          <span>반입 {fmtDate(r.created_at)}</span>
           {readOnly && <span className="text-muted">· 읽기 전용(내 세션이 아님)</span>}
         </span>}
       />
       {session.isLoading ? <Spinner /> : (
-        <Card className="overflow-hidden">
           <PanelBoundary name="리포트" resetKey={r.id}>
             {/* 리포트마다 본문을 새로 붙인다(key) — 캐시에 든 같은 세션의 다른 리포트로 옮기면 본문이 떨어지지 않아 앞 리포트의 원본 틀 · 주소
                 상태가 남았다(콘솔 검토 11차 D4 · 사용자 결정 12-14 「ReportPage 에서 리포트마다 본문 부품을 새로 붙이게(`key={r.id}`) 하고, 재현
                 탐침을 e2e 로 옮긴다.」) */}
-            <ReportBody key={r.id} sessionId={r.session_id} reportId={r.id} files={session.data?.files ?? []} readOnly={readOnly}
-                        tab={sp.get('tab')} onTab={(t) => { const n = new URLSearchParams(sp); n.set('tab', t); setSp(n, { replace: true }) }} />
+            <ReportBody key={r.id} sessionId={r.session_id} reportId={r.id} files={session.data?.files ?? []} readOnly={readOnly} nav={nav} onNav={go} />
           </PanelBoundary>
-        </Card>
       )}
     </div>
   )

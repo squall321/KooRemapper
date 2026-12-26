@@ -4361,8 +4361,9 @@ _ReportCaseOut = _shape("ReportCaseOut", {
 _ReportPartRiskOut = _shape("ReportPartRiskOut", {
     "report_id": "리포트 id",
     "kind": f"리포트 종류 — {_one_of(REPORT_KINDS)}",
-    "parts": (f"파트별 최악(최악 응력 큰 것부터) — part_id · part_name · worst_stress(value {UNIT_STRESS} · case_key) · "
-              f"worst_g(value {UNIT_ACCEL} · case_key) · worst_disp(value {UNIT_LENGTH} · case_key) · min_safety_factor"),
+    "parts": (f"파트별 최악(최악 응력 큰 것부터) — part_id · part_name · worst_stress(value {UNIT_STRESS} · case_key · "
+              f"where 실제로 떨어진 쪽) · worst_g(value {UNIT_ACCEL} · …) · worst_disp(value {UNIT_LENGTH} · …) · "
+              "min_safety_factor"),
     "peak_provenance": _OUT_PEAK_PROVENANCE,
 })
 _ReportDirectionalOut = _shape("ReportDirectionalOut", {
@@ -4595,8 +4596,8 @@ async def report_part_risk(report_id: Annotated[str, Field(description=_A_REPORT
     report_part_series, 핫스팟 위치는 report_hotspots 다.
 
     돌려주는 것 — report_id · kind · parts[] · peak_provenance. parts 는 최악 응력이 큰 것부터(값 없는 파트는 뒤)이고 항목마다
-    part_id · part_name · worst_stress{value(MPa) · case_key} · worst_g{value(G) · case_key} · worst_disp{value(mm) · case_key} ·
-    min_safety_factor(없으면 null). 케이스를 모두 훑어 계산하고 자르지 않는다 — 파트가 많으면 응답이 길다. 없는 part_id 면
+    part_id · part_name · worst_stress{value(MPa) · case_key · where(실제로 떨어진 쪽 · 부딪힌 자리)} · worst_g{value(G) · …} ·
+    worst_disp{value(mm) · …} · min_safety_factor(없으면 null). 케이스를 모두 훑어 계산하고 자르지 않는다 — 파트가 많으면 응답이 길다. 없는 part_id 면
     parts 가 빈 목록이다."""
     params = {"part_id": part_id} if part_id is not None else None
     return await _get(ctx, f"/reports/{_seg(report_id)}/parts", params=params)

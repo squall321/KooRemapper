@@ -14,11 +14,11 @@ const near = (a: number, b: number, eps = 1e-9) => Math.abs(a - b) <= eps
 const nearV = (a: Vec3, b: Vec3, eps = 1e-9) => a.every((c, i) => near(c, b[i], eps))
 
 // 방향 — 백엔드 `_angle_vec` 과 같은 축
-check('위도 90° = +Z', nearV(dirOf(0, 90), [0, 0, 1]))
-check('경도 90° = +Y', nearV(dirOf(90, 0), [0, 1, 0]))
-check('경도 0° · 위도 0° = +X', nearV(dirOf(0, 0), [1, 0, 0]))
+check('위도 90° = 위쪽(+y)', nearV(dirOf(0, 90), [0, 1, 0]))
+check('경도 90° = 오른쪽(+x)', nearV(dirOf(90, 0), [1, 0, 0]))
+check('경도 0° · 위도 0° = 뒷면(-z)', nearV(dirOf(0, 0), [0, 0, -1]))
 check('경도 ±180° 는 같은 방향', nearV(dirOf(180, 0), dirOf(-180, 0)))
-check('위도는 ±90° 로 잘린다', nearV(dirOf(0, 120), [0, 0, 1]))
+check('위도는 ±90° 로 잘린다', nearV(dirOf(0, 120), [0, 1, 0]))
 
 // 보간
 const s = (key: string, lon: number, lat: number, value: number): Sample => ({ key, name: key, lon, lat, value })
@@ -32,6 +32,12 @@ check('보간은 표본 범위를 넘지 않는다', vals.every((v) => v >= 10 -
 check('격자 크기(10° → 36 × 18)', grid.w === 36 && grid.h === 18)
 const mid = interpolate(field, dirOf(45, 0))
 check('가운데 값은 이웃 사이', mid > 10 && mid < 60, String(mid))
+// 고른 표본이 바뀌는 자리에서 끊기지 않는다 — 표본 60 개의 구에서 0.05° 씩 옮기며 잰 가장 큰 걸음이 값의 폭의 1% 안
+const many = makeField(Array.from({ length: 60 }, (_, i) => s(`m${i}`, (i * 137.507764) % 360, (Math.asin(1 - (2 * i + 1) / 60) * 180) / Math.PI, (i * 7919) % 101)))
+let jump = 0
+for (const lat of [-40, 3, 55]) for (let i = 0; i < 7200; i++) jump = Math.max(jump, Math.abs(interpolate(many, dirOf(i * 0.05, lat)) - interpolate(many, dirOf((i + 1) * 0.05, lat))))
+check('색이 끊기지 않는다', jump < 1, String(jump))
+check('모두 같은 거리여도 값이 있다', near(interpolate(makeField(Array.from({ length: 12 }, (_, i) => s(`e${i}`, i * 30, 0, 7))), dirOf(0, 90)), 7))
 check('표본이 없으면 NaN', Number.isNaN(interpolate(makeField([]), [1, 0, 0])))
 
 // 같은 방향 표본 — 큰 값
