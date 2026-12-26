@@ -6944,8 +6944,9 @@ bool ModelAssembler::applyRestack(const RestackOperation& op, double E, double n
     // ELFORM 은 같은 종류의 *SECTION 끼리만 물려준다(solid 의 2 와 tshell 의 2 는 다른 정식이다).
     int inheritSolidElform = 0, inheritShellElform = 0, inheritHgid = 0, inheritTmid = 0;
     {
-        inheritSolidElform = std::max(0, partElformNow(op.targetPid, false));   // 앞 단계(elform · matswap)가 바꾼 섹션이면 그 값(2026-12-23)
-        inheritShellElform = std::max(0, partElformNow(op.targetPid, true));
+        // 음수 요소식(솔리드 -1 · -2 · -18 … · 셸 -16)도 그대로 — 예전엔 0 으로 보아 새 층을 기본값(1 · 2)으로 적었다(2026-12-26)
+        inheritSolidElform = partElformNow(op.targetPid, false);   // 앞 단계(elform · matswap)가 바꾼 섹션이면 그 값(2026-12-23)
+        inheritShellElform = partElformNow(op.targetPid, true);
         auto pf = rsFindPartCard(rawLines_, op.targetPid);
         if (!pf.empty()) {
             int hg = rsIntField(pf, 4);   // HGID
@@ -7080,7 +7081,7 @@ bool ModelAssembler::applyRestack(const RestackOperation& op, double E, double n
             kwBlock << "*SECTION_SHELL\n";
             kwBlock << "$#  secid    elform      shrf       nip     propt\n";
             kwBlock << std::setw(10) << newSecId
-                    << std::setw(10) << (inheritShellElform > 0 ? inheritShellElform : 2)
+                    << std::setw(10) << (inheritShellElform != 0 ? inheritShellElform : 2)
                     << "       1.0         2       0.0\n";
             kwBlock << "$#     t1        t2        t3        t4      nloc\n";
             const std::string t = kw_realKeep(layerDef.thickness, "%10.6f");   // 1e-7 이 0.000000 이 되지 않게(2026-12-23)
@@ -7094,7 +7095,7 @@ bool ModelAssembler::applyRestack(const RestackOperation& op, double E, double n
             kwBlock << "*SECTION_SOLID\n";
             kwBlock << "$#  secid    elform\n";
             kwBlock << std::setw(10) << newSecId
-                    << std::setw(10) << (inheritSolidElform > 0 ? inheritSolidElform : 1) << "\n";
+                    << std::setw(10) << (inheritSolidElform != 0 ? inheritSolidElform : 1) << "\n";
         }
 
         // Part card
