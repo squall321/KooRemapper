@@ -32,6 +32,7 @@
   P 세트의 글자 · _COLLECT · 보간 구속의 세트 · 출력 요청(남기는 것 · 뺀 것 · 없는 번호)
   Z 둘째 벌의 ID 줄 — `_ID` 카드의 제목이 &로 시작해도 글이다 · 큰 소리로 멈추는 것을 먼저 말하기(음수 곡선 번호 · 층마다의 각 · 보 요소 식 · 빠진 번호만 든 세트)
   Z4 점용접(*CONSTRAINED_SPOTWELD → 힘으로 끊어지는 강체) · 일반 용접의 빈 칸 · 입자만 있는 덱
+  Z5 점용접 절점을 가리키는 카드 — 구속 · 강제 운동 · 초기 속도 · 파트를 고른 중력이 용접(강체) 때문에 사라지지 않는다
 
 usage: test_export_openradioss.py <KooRemapper 바이너리>
 """
@@ -1705,6 +1706,88 @@ def spot_welds(run):
     check("입자만 있는데 입자 섹션이 없으면 그렇게 말하고 쓰지 않는다", rc == 1 and not o and "*SECTION_SPH" in str(rep and rep.get("error")), (rc, rep and rep.get("error")))
 
 
+def weld_nodes(run):
+    """점용접이 쥔 절점을 가리키는 다른 카드 — starter 는 용접 절점이 하나라도 든 세트의 구속 · 강제 운동을 말없이 잃는다(고정한 판이 42 mm 날아갔다). 숫자는 OpenRadioss 엔진으로 잰 것(2026-12-26)"""
+    print("Z5 점용접 절점의 구속 · 강제 운동 · 초기 속도 · 중력")
+    W, G, SS, SN = "*CONSTRAINED_SPOTWELD", "*CONSTRAINED_GENERALIZED_WELD_SPOT", "*BOUNDARY_SPC_SET", "*BOUNDARY_SPC_NODE"
+    MS, MN, IV, IG = "*BOUNDARY_PRESCRIBED_MOTION_SET", "*BOUNDARY_PRESCRIBED_MOTION_NODE", "*INITIAL_VELOCITY", "*INITIAL_VELOCITY_GENERATION"
+    # 위 판(25 ~ 28)과 아래 판(21 ~ 24) — 21 과 25 를 용접한다
+    plate = ["*NODE"] + [node(21 + i, x + 3, y, z) for i, (x, y, z) in enumerate(CUBE)] + ["*ELEMENT_SHELL", el(21, 5, 21, 22, 23, 24), el(22, 6, 25, 26, 27, 28), "*PART", "low", f10(5, 5, 1), "*PART", "up", f10(6, 5, 1),
+             "*SECTION_SHELL", f10(5, 2), f10(1.0, 1.0, 1.0, 1.0), "*SET_NODE_LIST", f10(31), f10(21, 22, 23, 24), "*SET_NODE_LIST", f10(32), f10(25, 26, 27, 28), "*DEFINE_CURVE", f10(3), "%20g%20g" % (0, 0), "%20g%20g" % (2, 8)]
+    never, pull, shear = f10(21, 25), f10(21, 25, 300.0, 0.0, 2.0, 2.0), f10(21, 25, 300.0, 150.0, 2.0, 2.0)
+    native = lambda sn, ss: [G, f10(33), f10(0.0, 0.0, sn, ss, 2.0, 2.0), "*SET_NODE_LIST", f10(33), f10(21, 25)]
+    pinned = f10(31, 0, 1, 1, 1, 0, 0, 0)
+    def one(kw, card, weld, head="*KEYWORD", w=10, wide=None):
+        cards = BASE + plate + ([W, weld] if isinstance(weld, str) else weld) + ([kw] + card if kw else card)
+        rc, o, _ = run(wide(cards) if wide else cards, head=head)
+        ns = {int(cells(b[0], w)[0]): {int(x) for l in b[1:] for x in cells(l, w) if x and x != "0"} for b in o.of("*SET_NODE_LIST") + [b[1:] for b in o.of("*SET_NODE_LIST_TITLE")]}
+        return {k: [([ns[int(cells(l, w)[0])]] if k.endswith("_SET") else [{int(cells(l, w)[0])}]) + [cells(l, w)[1:]] for b in o.of(k) for l in b] for k in (SS, SN, MS, MN)}, o
+    say = lambda kw: (run.cls(kw), run.why(kw))
+    for name, weld in (("점용접", never), ("일반 용접", native(0.0, 0.0))):
+        got, o = one(SS, [pinned], weld)
+        check("★세트의 구속 · 끊어지지 않는 %s — 용접 절점을 세트에서 빼고 절점 줄로 적는다" % name, got[SS] == [[{22, 23, 24}, ["0", "1", "1", "1", "0", "0", "0"]]] and got[SN] == [[{21}, ["0", "1", "1", "1", "0", "0", "0"]]], got)
+        check("… 붙든 자리가 같으므로 근사가 아니다", run.cls(SS) == "exact" and "점용접" in run.why(SS), say(SS))
+    for name, weld in (("점용접", shear), ("일반 용접", native(300.0, 150.0))):
+        got, o = one(SS, [pinned], weld)
+        check("★세트의 구속 · 전단(SS)으로 끊어지는 %s — 용접의 두 절점 모두에 건다(절점 줄이면 당기는 힘을 전단으로 세어 300 N 용접이 150 N 에 끊어졌다)" % name, sorted(sorted(r[0]) for r in got[SS]) == [[21, 25], [22, 23, 24]] and not got[SN], got)
+        check("… 근사로 말한다", run.cls(SS) == "approx" and "끊어지면" in run.why(SS) and "점용접" in run.why(SS), say(SS))
+    got, o = one(SS, [pinned], pull)
+    check("★당김(SN)으로만 끊어지는 용접 — 절점 줄이고, 끊어지면 구속도 풀린다고 말한다", got[SN] == [[{21}, ["0", "1", "1", "1", "0", "0", "0"]]] and run.cls(SS) == "approx" and "끊어지면" in run.why(SS), (got, say(SS)))
+    got, o = one(SS, [f10(34, 0, 0, 1, 0, 1, 0, 1), "*SET_NODE_LIST", f10(34), f10(21, 24, 25, 28)], never)
+    check("★대칭면(두 절점이 모두 세트에 있다) — 절점마다 한 줄", got[SS] == [[{24, 28}, ["0", "0", "1", "0", "1", "0", "1"]]] and [r[0] for r in got[SN]] == [{21}, {25}], got)
+    got, o = one(SS, [f10(32, 0, 1, 1, 1), f10(31, 0, 1, 1, 1)], shear)
+    check("★두 세트가 한 용접을 같은 칸으로 잡아도 용접에는 한 번만 건다", sorted(sorted(r[0]) for r in got[SS]) == [[21, 25], [22, 23, 24], [26, 27, 28]], got)
+    rows = [f10(n, 0, 1, 1, 1, 0, 0, 0) for n in (21, 22)]
+    got, o = one(SN, rows, never)
+    check("절점 줄의 구속은 끊어지지 않는 용접이면 글자 그대로다", o.of(SN) == [rows] and not got[SS] and run.cls(SN) == "exact", (got, say(SN)))
+    got, o = one(SN, rows, pull)
+    check("★… 당김으로 끊어지는 용접이면 그대로 두고 끊어지면 풀린다고 말한다", o.of(SN) == [rows] and run.cls(SN) == "approx" and "끊어지면" in run.why(SN), (got, say(SN)))
+    got, o = one(SN, rows, shear)
+    check("★… 전단으로도 끊어지는 용접이면 두 절점의 세트로 옮긴다", [r[0] for r in got[SN]] == [{22}] and [r[0] for r in got[SS]] == [{21, 25}] and run.cls(SN) == "approx", (got, say(SN)))
+    # 절점 카드의 TC · RC
+    fixed = [l for l in plate]
+    fixed[1:5] = [node(21 + i, x + 3, y, z, 7, 7) for i, (x, y, z) in enumerate(CUBE[:4])]
+    for name, weld, want in (("끊어지지 않는", never, ([{22, 23, 24}], [{21}])), ("전단으로 끊어지는", shear, ([{22, 23, 24}, {21, 25}], []))):
+        rc, o, _ = run(BASE + fixed + [W, weld])
+        ns = sets(o, "*SET_NODE_LIST")
+        got = ([ns[int(cells(l)[0])] for b in o.of(SS) for l in b], [{int(cells(l)[0])} for b in o.of(SN) for l in b])
+        check("★*NODE 의 TC · RC 도 %s 용접에서 살아남는다" % name, got == want and all(cells(l)[1:8] == ["0"] + ["1"] * 6 for k in (SS, SN) for b in o.of(k) for l in b), got)
+    # 강제 운동
+    move = [3, 2, 3, 1.0, 0, 0.0, 0.0]
+    got, o = one(MS, [f10(32, *move)], never)
+    check("★세트의 강제 운동 — 용접 절점은 _NODE 줄로 가른다(그대로면 세트의 나머지가 움직이지 않는다)", [r[0] for r in got[MS]] == [{26, 27, 28}] and [r[0] for r in got[MN]] == [{25}] and got[MN][0][1] == got[MS][0][1] == cells(f10(32, *move))[1:], got)
+    check("… 근사로 말한다", run.cls(MS) == "approx" and "점용접" in run.why(MS) and "PRESCRIBED_MOTION_RIGID" not in o.keys(), say(MS))
+    got, o = one(MS, [f10(34, *move), "*SET_NODE_LIST", f10(34), f10(21, 25, 26)], never)
+    check("★두 절점이 모두 세트에 있으면 용접에는 한 줄이다(둘이면 starter 경고 312)", [r[0] for r in got[MS]] == [{26}] and len(got[MN]) == 1, got)
+    got, o = one(MN, [f10(25, *move)], never)
+    check("절점 하나의 강제 운동은 그대로다", o.of(MN) == [[f10(25, *move)]] and "점용접" in run.why(MN), (got, say(MN)))
+    got, o = one(MS, [f10(32, 5, 2, 3, 1.0)], never)
+    check("★회전 강제 운동도 용접 절점에 남는다", [r[0] for r in got[MN]] == [{25}] and got[MN][0][1][0] == "5" and run.cls(MS) == "approx", (got, say(MS)))
+    # 초기 속도 — 강체는 마지막에 준 속도 하나를 통째로 받는다. 한쪽 절점만 1000 mm/s 이면 두 판의 평균이 500 이 아니라 625 다
+    vel = lambda sid, v: [f10(sid), f10(v, 0.0, 0.0)]
+    gen = lambda pid, v, styp=2: [f10(pid, styp, 0.0, v, 0.0, 0.0), f10(0.0)]
+    cn = ["*SET_NODE_LIST", f10(33), f10(21, 25), "*CONSTRAINED_NODAL_RIGID_BODY", f10(90, 0, 33)]
+    for name, kw, card, weld, cls in (("위 판의 세트에만", IV, vel(32, 1000.0), never, "approx"), ("모든 절점에", IV, vel(0, 1000.0), never, "exact"), ("위 판(파트)에만", IG, gen(6, 1000.0), never, "approx"),
+                                      ("두 판에 같은 값을 따로", IG, gen(5, 1000.0) + gen(6, 1000.0), never, "exact"), ("두 판에 다른 값을 따로", IG, gen(5, 500.0) + gen(6, 1000.0), never, "approx"),
+                                      ("파트 세트로 두 판에", IG, gen(35, 1000.0, 1) + ["*SET_PART_LIST", f10(35), f10(5, 6)], never, "exact"), ("세트로 위 판에", IG, gen(32, 1000.0, 3), never, "approx"),
+                                      ("절점 줄로 한쪽만", IV + "_NODE", [f10(25, 1000.0)], never, "approx"), ("절점 줄로 두 절점에 같은 값", IV + "_NODE", [f10(25, 1000.0), f10(21, 1000.0)], never, "exact"),
+                                      ("용접 밖의 절점에", IV + "_NODE", [f10(26, 1000.0)], never, "exact"), ("절점 강체의 한쪽 파트에만", IG, gen(6, 1000.0), cn, "approx")):
+        got, o = one(kw, card, weld)
+        check("%s초기 속도 · %s — %s" % ("★" if cls == "approx" else "", name, "용접(강체) 전체가 그 속도를 받는다고 말한다" if cls == "approx" else "말할 것이 없다"),
+              run.cls(kw) == cls and (cls == "exact" or ("절점 21 · 25" in run.why(kw) if weld is never else "강체 90" in run.why(kw))), say(kw))
+    # 파트를 고른 중력
+    grav = ["*LOAD_BODY_Z", f10(3, 9810.0), "*LOAD_BODY_PARTS", f10(35), "*SET_PART_LIST", f10(35)]
+    got, o = one("", grav + [f10(1, 5, 6)], never)
+    check("★모든 파트를 고른 *LOAD_BODY_PARTS 는 적지 않는다 — 적으면 용접 절점에 중력이 걸리지 않는다(처짐 0.01962 → 0.01472)", "*LOAD_BODY_PARTS" not in o.keys() and run.cls("*LOAD_BODY_PARTS") == "exact", say("*LOAD_BODY_PARTS"))
+    got, o = one("", grav + [f10(5)], never)
+    check("★일부 파트만 고르면 그 안의 점용접 절점에 중력이 빠진다고 말한다", "*LOAD_BODY_PARTS" in o.keys() and run.cls("*LOAD_BODY_PARTS") == "dropped" and "점용접 1 개" in run.why("*LOAD_BODY_PARTS"), say("*LOAD_BODY_PARTS"))
+    got, o = one("", grav + [f10(1)], never)
+    check("용접이 없는 파트만 고르면 그대로다", "*LOAD_BODY_PARTS" in o.keys() and run.cls("*LOAD_BODY_PARTS") == "exact", say("*LOAD_BODY_PARTS"))
+    # LONG
+    got, o = one(SS, [pinned], never, head="*KEYWORD LONG=Y", w=20, wide=longer)
+    check("★LONG 덱에서도 절점 줄의 칸이 산다", got[SN] == [[{21}, ["0", "1", "1", "1", "0", "0", "0"]]] and got[SS] == [[{22, 23, 24}, ["0", "1", "1", "1", "0", "0", "0"]]], got)
+
+
 def ledger(run):
     print("H 대장 · 종료 코드")
     ctl = ["*CONTROL_CONTACT", f10(0.1), "*CONTROL_IMPLICIT_GENERAL", f10(1, 0.1), "*DATABASE_GLSTAT", f10(0.01), "*DATABASE_EXTENT_INTFOR", f10(1), "*INITIAL_STRAIN_SOLID", f10(1),
@@ -2942,7 +3025,7 @@ def main():
     root = tempfile.mkdtemp(prefix="koorm_export_or_")
     try:
         run = Run(os.path.abspath(sys.argv[1]), root)
-        for f in (mesh, curve, scales, rigid, contact, parts, laminate, substitutes, viscous, loads, refs, forms, variables, undefined, pointers, lost, unread, named, numbers, scoped, options, received, blanks, rubbers, remarks, named_away, beam_cards, marks, stacked, commas, frictions, particles, erosion, titles, stops, layers, spot_welds, ledger):
+        for f in (mesh, curve, scales, rigid, contact, parts, laminate, substitutes, viscous, loads, refs, forms, variables, undefined, pointers, lost, unread, named, numbers, scoped, options, received, blanks, rubbers, remarks, named_away, beam_cards, marks, stacked, commas, frictions, particles, erosion, titles, stops, layers, spot_welds, weld_nodes, ledger):
             f(run)
     finally:
         shutil.rmtree(root, ignore_errors=True)

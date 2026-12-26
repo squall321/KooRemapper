@@ -10275,6 +10275,10 @@ UG = Abaqus Analysis User's Guide 2016, ER = ANSYS Element Reference 18.2, gmsh 
   - 점용접(`*CONSTRAINED_GENERALIZED_WELD_SPOT`)은 힘(SN · SS)으로 끊어지는 강체로 읽힌다. SN · SS · N · M 의 빈 칸은 0 으로 적는다(2026-12-26) — 비워 두면 starter 가 앞에서 읽은 값을 물려받아 빈 SS 가 SN 이 되고, 둘 다 비면
     용접이 처음부터 없다. 요소를 지우는 시각(`*DEFINE_ELEMENT_DEATH_SOLID` · `_SHELL` 과 그 `_SET`)은 그대로 읽힌다. 읽지 않는 칸(TFAIL · EPSF · 상자 …)은
     `approx` 로 말한다. `*BOUNDARY_PRESCRIBED_MOTION_RIGID_LOCAL` 은 전역 축의 방향으로 읽히므로 뺀다.
+  - 점용접이 쥔 절점도 강체의 절점이다(2026-12-26) — 그런 절점이 하나라도 든 세트의 구속은 rc 0 으로 세트째 사라지고(고정한 판이 날아간다 — 엔진으로 재 봄), 강제 운동은 세트의 나머지 절점을 세워 둔다. 그래서 구속은 나머지
+    절점의 세트와 용접 절점의 `*BOUNDARY_SPC_NODE` 로, 강제 운동은 `*BOUNDARY_PRESCRIBED_MOTION_NODE` 로 갈라 적는다(`*NODE` 의 TC · RC 도 같다). 전단(SS)으로 끊어지는 용접의 구속은 그 용접의 절점 모두에 건다(`approx`) —
+    절점에 걸면 starter 가 당기는 힘까지 전단으로 세어 SS 에서 끊는다. 구속은 용접이 끊어지면 함께 풀린다. 절점마다 초기 속도가 다른 용접과 강체는 마지막에 적은 속도 하나를 통째로 받고(`approx`), 고른 파트에만 건 중력
+    (`*LOAD_BODY_PARTS`)은 그 파트의 용접 절점에 걸리지 않는다(`dropped`. 파트를 모두 고른 것이면 그 카드를 빼서 모두에 건다).
   - 보의 옵션 카드 가운데 방향 벡터(`_ORIENTATION`)는 읽힌다. 단면 치수(`_THICKNESS` · `_SECTION`) · 용접이 잇는 파트(`_PID`) · 축의 옮김(`_OFFSET`)은 읽히지 않는다 — 요소는 남기고, 0 이 아닌 값을 적은 보의
     수를 `approx` 로 말한다. 그런 보의 섹션에 단면 치수가 0 이면 starter 가 멈추므로(오류 2092) 섹션을 `dropped` 로 말한다. starter 가 이름을 모르는 겹친 옵션(`_OFFSET_ORIENTATION` · 옵션 셋에 `_ORIENTATION`)과
     `_WARPAGE` · `_SCALAR` · `_ELBOW` 는 요소째 뺀다.
