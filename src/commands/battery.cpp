@@ -9,6 +9,8 @@
 #include "battery/BatteryMeshWound.h"
 #include "battery/BatterySwelling.h"
 #include "cli/ConsoleOutput.h"
+#include "parser/DeckScan.h"
+#include "parser/KFileReader.h"
 #include "parser/OutputGuard.h"   // 단독 battery 의 덱이 설정 YAML(링크 · 철자가 달라도)을 덮지 않게
 #include "util/YamlComment.h"
 #include "util/YamlUnknownKey.h"   // 모르는 키 경고 한 줄(D12)
@@ -18,7 +20,9 @@
 #include <string>
 #include <vector>
 #include <tuple>
+#include <filesystem>
 #include <fstream>
+#include <limits>
 #include <sstream>
 #include <cstdio>
 #include <cmath>
@@ -494,6 +498,62 @@ std::string batteryDynainSkipWarning(const BatteryConfig& cfg) {
            "batch.phases 에 1 과 2 가 다 있을 때 뒤 phase 뿐이다)";
 }
 
+std::string batteryDynainPath(const BatteryConfig& cfg, const std::string& deckDir) {
+    return cfg.useDynain ? KooRemapper::deckscan::joinPath(deckDir, cfg.dynainFile) : std::string();
+}
+
+// LS-DYNA 는 dynain 의 절점 자리에서 시작하는데 압입자는 부풀기 전 모양에서 처음 틈만큼 떨어져 있다 — 부푼 양이 틈보다 크면 겹친다
+std::string batteryDynainOverlapWarning(const BatteryConfig& cfg, const std::string& deckText, const std::string& deckDir) {
+    const std::string path = batteryDynainPath(cfg, deckDir);
+    std::error_code ec;
+    if (path.empty() || !batteryBuildsImpactor(cfg) || !std::filesystem::is_regular_file(path, ec)) return "";
+    KooRemapper::Mesh deck, prev;
+    try {
+        std::vector<std::string> lines;
+        std::istringstream in(deckText);
+        for (std::string l; std::getline(in, l);) lines.push_back(l);
+        deck = KooRemapper::KFileReader().readLines(lines, "battery");
+        prev = KooRemapper::KFileReader().readFile(path);
+    } catch (const std::exception&) { return ""; }
+
+    std::set<int> impactor, pouch;
+    for (const auto& [eid, e] : deck.elements) {
+        (void)eid;
+        const bool isPouch = cfg.modelType == "wound" ? e.partId == PID_W_POUCH_SIDE
+                                                      : e.partId == PID_POUCH_TOP || e.partId == PID_POUCH_BOTTOM || e.partId == PID_POUCH_SIDE;
+        if (isPouch || e.partId == PID_INDENTER) (isPouch ? pouch : impactor).insert(e.nodeIds.begin(), e.nodeIds.end());
+    }
+    struct At { double axis, u, v; };   // 누르는 축의 자리와 그 면 안의 자리 — dent 는 Z, side 는 X
+    auto place = [&](const std::set<int>& ids) {
+        std::vector<At> out;
+        for (int n : ids) {
+            const KooRemapper::Node* p = prev.getNode(n);
+            if (!p) p = deck.getNode(n);
+            if (!p) continue;   // 셸의 빈 칸(0)
+            const auto& q = p->position;
+            out.push_back(cfg.mode == "dent" ? At{q.z, q.x, q.y} : At{q.x, q.y, q.z});
+        }
+        return out;
+    };
+    for (int n : impactor) if (prev.getNode(n)) return "";   // 앞 판도 눌렀다 — 압입자와 셀이 그 실행의 자리에서 이어진다
+    const auto tool = place(impactor), skin = place(pouch);
+    double front = std::numeric_limits<double>::max(), over = 0.0;
+    for (const At& t : tool) front = std::min(front, t.axis);
+    for (const At& t : tool) {
+        if (t.axis > front + 1e-6) continue;   // 압입자의 앞면만
+        auto away = [&](const At& s) { return std::hypot(s.u - t.u, s.v - t.v); };
+        double reach = std::numeric_limits<double>::max();
+        for (const At& s : skin) reach = std::min(reach, away(s));
+        reach = std::max(reach * 1.0001, batteryMeshSize(cfg.tier));   // 앞면 절점의 둘레 — 격자가 성기면 가장 가까운 절점까지
+        for (const At& s : skin) if (away(s) <= reach) over = std::max(over, s.axis + cfg.thick.pouch / 2.0 - front);
+    }
+    if (over < 1e-4) return "";
+    char buf[600];
+    snprintf(buf, sizeof(buf), "[battery] dynain_file 「%s」 의 부푼 파우치가 압입자의 앞면을 %.3g mm 넘어와 있다(처음 틈 %.4g) — 압입자와 겹친 채로 시작한다. %s 을 %.4g 보다 크게 적는다",
+             cfg.dynainFile.c_str(), over, batteryIndenterGap(cfg), cfg.indenter.offsetGiven ? "indenter.offset" : "plate_gap", batteryIndenterGap(cfg) + over);
+    return buf;
+}
+
 // 배터리 덱 글자를 메모리에 짓는다 — 파일은 쓰지 않는다(2026-11-08 · assemble 이 번호를 옮긴 뒤 쓴다). `what` 은 「Generating:」
 // 줄의 이름(쓸 경로 · 주 덱에 펼친다는 말), 「Done. …」 줄은 `done` 에 둔다(부르는 쪽이 쓴 뒤에 찍는다). 모르는 model_type 이면 false
 static bool buildBatteryDeck(const BatteryConfig& cfg, ConsoleOutput& console, const std::string& what,
@@ -759,6 +819,7 @@ std::string generateBatteryKFile(const BatteryConfig& cfg,
     const std::string outPath = batteryKFilePath(cfg);
     std::string text, done;
     if (!buildBatteryDeck(cfg, console, outPath, text, done)) return "";
+    if (const std::string w = batteryDynainOverlapWarning(cfg, text, KooRemapper::deckscan::dirOf(outPath)); !w.empty()) console.warning(w);
     if (!writeBatteryKFileText(outPath, text, console)) return "";
     console.println(done);
     return outPath;
@@ -877,7 +938,9 @@ static int generateBatch(const BatteryConfig& baseCfg,
     {
         std::vector<std::string> decks;
         for (const auto& [name, who] : byName) { (void)who; decks.push_back(name); }
-        if (KooRemapper::output_guard::refuse("battery", decks, {}, console)) return 1;
+        std::vector<KooRemapper::output_guard::Input> dynains;
+        for (const auto& c : combos) dynains.push_back({batteryDynainPath(c, KooRemapper::deckscan::dirOf(c.output)), "dynain"});
+        if (KooRemapper::output_guard::refuse("battery", decks, dynains, console)) return 1;
     }
     // ★조합 하나라도 못 만들면 rc 1 과 못 만든 조합의 요약(2026-11-07) — 예전엔 실패를 버리고 rc 0 이었다(자동화는 rc 만 본다).
     //   나머지 조합은 끝까지 만든다
@@ -932,9 +995,9 @@ int runBattery(const std::string& yamlFile, ConsoleOutput& console) {
         size_t lastSlash = yamlFile.find_last_of("/\\");
         if (lastSlash != std::string::npos) configDir = yamlFile.substr(0, lastSlash);
         cfg.output     = KooRemapper::yamlResolvePath(configDir, cfg.output);
-        // dynain_file 은 경로 해석 대상이 아니다 — KooRemapper 가 이 파일을 열지 않고
-        // *INCLUDE_DYNAIN 다음 줄에 적힌 문자열을 그대로 찍는다. 솔버는 그 줄을 덱이
-        // 있는 폴더 기준으로 읽으므로 configDir 을 붙이면 include 가 어긋난다.
+        // dynain_file 은 경로 해석 대상이 아니다 — *INCLUDE_DYNAIN 다음 줄에 적힌 문자열을
+        // 그대로 찍는다. 솔버는 그 줄을 덱이 있는 폴더 기준으로 읽으므로 configDir 을 붙이면
+        // include 가 어긋난다(batteryDynainOverlapWarning 도 덱의 폴더에서 찾는다).
     }
 
     // Batch mode?
@@ -946,7 +1009,7 @@ int runBattery(const std::string& yamlFile, ConsoleOutput& console) {
         if (generateBatch(cfg, console) != 0) return 1;
     } else {
         // ★덱을 쓰기 전에 읽는 파일(명령줄의 설정 YAML)과 견준다(2026-11-08 · 6차 검토 G6 — 예전엔 링크로 설정을 덮고 rc 0)
-        if (KooRemapper::output_guard::refuse("battery", {batteryKFilePath(cfg)}, {}, console)) return 1;
+        if (KooRemapper::output_guard::refuse("battery", {batteryKFilePath(cfg)}, {{batteryDynainPath(cfg, KooRemapper::deckscan::dirOf(cfg.output)), "dynain"}}, console)) return 1;
         std::string out = generateBatteryKFile(cfg, console);
         if (out.empty()) return 1;
         // ★use_dynain: true 인데 dynain_file 이 비면 *INCLUDE_DYNAIN 이 빠진다 — 알린다(2026-11-08 · 예전엔 말없이)

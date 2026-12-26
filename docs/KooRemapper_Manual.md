@@ -307,8 +307,8 @@ Commands:
   다른 폴더에서 부르면 열지 못하거나 작업 폴더에 있는 같은 이름의 다른 메시로 크기를 맞췄습니다. 명령행 `--ref` 는 작업 폴더 기준 그대로입니다.
 
 - **경로로 풀지 않는 키 하나** — `battery` 의 `dynain_file` 은 경로가 아니라
-  `*INCLUDE_DYNAIN` 다음 줄에 **적힌 문자열 그대로** 찍히는 값입니다. KooRemapper 는 이 파일을 열지 않고,
-  솔버가 산출 덱이 있는 폴더 기준으로 읽습니다. `cfg/b.yaml` 에 `dynain_file: ../state/my.dynain` 을 적으면
+  `*INCLUDE_DYNAIN` 다음 줄에 **적힌 문자열 그대로** 찍히는 값입니다.
+  솔버가 산출 덱이 있는 폴더 기준으로 읽습니다(KooRemapper 도 그 자리에 파일이 있으면 부푼 셀이 압입자와 겹치는지만 봅니다 — [§43.1](#431-battery--배터리-셀-생성)). `cfg/b.yaml` 에 `dynain_file: ../state/my.dynain` 을 적으면
   덱에도 `../state/my.dynain` 이 그대로 들어갑니다(2026-09-18 실행 확인) — **산출 덱 옆에서 솔버가 찾을 이름**으로 적으세요.
 
 > 이 규칙은 예전에 op 마다 달랐습니다. `load`·`boundary`·`rbe`·`contact`·`relax`·`explicit`·`implicit`·`modal`·`ale`·`database`·`cclip`·`matdb`·`generate box` 는
@@ -6603,7 +6603,8 @@ TET4 는 `*ELEMENT_SOLID` 8절점 칸에 LS-DYNA 규정대로 **N1, N2, N3, N4, 
 - 권취 파우치의 모서리 반지름은 셀 두께의 절반을 넘지 않는다. `pouch.r_fillet` 이 더 크면(기본 2.0 mm 에서는 9 바퀴 이하의 얇은 셀) 절반으로 줄여 짓고 `[WARN]` 이 말한다. 전엔
   파우치의 윗면이 솟거나 아랫면에 겹쳤다. 그런 덱은 절점 번호도 전과 다르다. 전에 푼 `phase: 1` 의 dynain 을 새로 지은 `phase: 2` 에 물리지 말고 `phase: 1` 부터 다시 짓는다.
 - `phase: 1` 의 dynain 을 받는 `phase: 2` 에서도 처음 틈은 부풀지 않은 면에서 잰다. `phase: 1` 의 부풂이 틈(기본 0.1 mm)보다 크면 압입자와 겹친 채로 시작한다. 그때는 `plate_gap` 을 부푼
-  만큼 늘린다.
+  만큼 늘린다. 덱을 지을 때 그 dynain 이 덱의 폴더에 이미 있으면 압입자의 앞면을 넘어온 깊이와 적을 틈을 `[WARN]` 이 말한다(2026-12-26 — 덱과 종료 코드는 그대로 · 회귀
+  `test_battery_dynain_overlap.py`). `phase: 1` 을 풀기 전에 두 덱을 같이 지으면 재지 못한다 — 푼 뒤 같은 설정으로 한 번 더 지으면 말한다.
 - 권취의 `side` 는 기본값이면 빈 파우치 모서리만 누른다. 압입자에서 가장 가까운 감은 층까지 2.45 mm 인데 `displacement` 는 1.1 mm 다. 층까지 누르려면 `pouch.r_fillet` 을 줄이거나(0.5 면
   0.95 mm) `displacement` 를 늘린다. 적층은 기본값에서 0.75 mm 다.
 - `indenter.cy` 는 `dent` 와 권취의 못에만 쓴다. `side` 의 원통은 Y 전체에 걸치고, 적층의 못은 늘 가운데다.
@@ -6745,7 +6746,7 @@ KooRemapper battery <config.yaml>
 > 적습니다. 예전에는 실패한 조합을 버리고 종료 코드 0 이었습니다.
 >
 > **`dynain_file` 만은 경로로 풀지 않습니다.** `*INCLUDE_DYNAIN` 다음 줄에 **적힌 문자열 그대로** 찍히고
-> KooRemapper 는 그 파일을 열지 않습니다(솔버가 산출 덱 기준으로 읽습니다).
+> 솔버가 산출 덱 기준으로 읽습니다. KooRemapper 는 그 자리에 파일이 이미 있을 때만 열어 부푼 셀이 압입자와 겹치는지 봅니다(2026-12-26).
 > `use_dynain: true` + `dynain_file: ../state/my.dynain` 을 주면 덱에도 `../state/my.dynain` 이 그대로 들어갑니다.
 > **산출 덱 옆에서 솔버가 찾을 이름**으로 적으세요. (배치 체이닝에서 자동 계산되는 값도 같은 규칙 — 폴더 없는 덱 옆 이름입니다.
 > 2026-11-07 까지는 YAML 이 다른 폴더에 있으면 그 폴더가 붙어 `battery cfg/b.yaml` 의 phase 2 덱에 `cfg/bt_tier0_phase1.dynain`

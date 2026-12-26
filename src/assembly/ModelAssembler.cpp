@@ -26470,6 +26470,7 @@ bool ModelAssembler::applyBattery(const BatteryOperation& op, const std::string&
     const std::string writtenOut = op.output.empty() ? cfg.output : op.output;   // YAML 에 적힌 그대로 — *INCLUDE 이름을 정할 때
     cfg.output = ma_batteryOutput(op.output, cfg.output, configDir, cfgPath);
     noteInput(cfgPath, "battery config");   // 쓰기 관문이 산출과 견준다(2026-11-07)
+    noteInput(batteryDynainPath(cfg, deckscan::dirOf(outputPrefix + ".k")), "dynain");
     const std::string deckPath = batteryKFilePath(cfg);
     if (op.nodeIdOffset < 0 || op.elemIdOffset < 0) {
         errorMessage_ = "[battery] node_id_offset · elem_id_offset 은 0(저절로 — 겹칠 때만 옮긴다) 또는 양수다";
@@ -26531,6 +26532,7 @@ bool ModelAssembler::applyBattery(const BatteryOperation& op, const std::string&
                         ") 다른 실행이 쓴 그 dynain 의 번호와 어긋난다. assemble 의 battery 에서는 use_dynain 을 끄라. 아무 파일도 쓰지 않았다";
         return false;
     }
+    const std::string overWarn = batteryDynainOverlapWarning(cfg, deckText, deckscan::dirOf(outputPrefix + ".k"));   // dynain 이 있으면 번호를 옮기지 않는다(위)
     std::string shifted;
     bat::ShiftResult srAfter;
     if (!bat::shiftBatteryIds(deckText, by, shifted, srAfter, err)) {
@@ -26614,6 +26616,7 @@ bool ModelAssembler::applyBattery(const BatteryOperation& op, const std::string&
     // ★use_dynain: true 인데 dynain_file 이 비면 battery 덱에 *INCLUDE_DYNAIN 이 빠진다 — 알린다(2026-11-08 · 예전엔 말없이)
     const std::string dynWarn = batteryDynainSkipWarning(cfg);
     if (!dynWarn.empty()) infoMessages.push_back("[WARN] " + dynWarn);
+    if (!overWarn.empty()) infoMessages.push_back("[WARN] " + overWarn);
     return true;
 }
 
