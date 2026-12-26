@@ -1777,7 +1777,7 @@ static std::vector<NodeRefHit> refsToNodes(const std::string& model, const std::
             if (!ln.empty() && ln.back() == '\r') ln.pop_back();
             mainLines.push_back(ln);
         }
-        const auto incl = KooRemapper::include_closure::read(model, mainLines);
+        const auto incl = KooRemapper::include_closure::readScan(model, mainLines);
         for (const auto& f : incl.files) {
             std::string text;
             for (const auto& ln : f.lines) { text += ln; text += '\n'; }

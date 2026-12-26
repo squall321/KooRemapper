@@ -237,7 +237,7 @@ void compareSectionCards(const std::vector<std::string>& deckBlock, const Sectio
 // 파일을 다시 열어 잰다 — 그 사이에 파일이 바뀌면 다른 바이트의 지문을 계획과 견주었다 · 적대적 검토 11-07). 줄 나누기는 읽기와 같다 —
 // `std::getline`(LF) · 줄 끝 CR 하나를 뗀다. include = 인클루드 파일 꼴(`include_closure::read` 가 담는 꼴 — 맨 앞 UTF-8 BOM 을 떼고
 // 첫 `*END` 줄 앞까지 · IncludeClosure.cpp `Walker::card` 규칙의 사본이라 단위 시험이 둘을 묶는다). 줄 사본을 짓지 않는다.
-bool bytesGiveLines(const std::string& bytes, const std::vector<std::string>& lines, bool include);
+bool bytesGiveLines(const std::string& bytes, const std::vector<std::string>& lines, bool include, char given = 0);
 
 // 덱의 정수 칸 하나(앞뒤 공백 뗌) — 빈 칸은 0, 정수 글자, 또는 10진 실수 꼴로 쓴 정수 값(NIP `5.000e+00` → 5 — LS-DYNA · StepForge 가
 // 그렇게 읽는다). 정수가 아닌 값(`2.5`) · 10진이 아닌 꼴(`0x2` · `inf`)은 false. 섹션 카드 묶음의 줄 셈(공용 SECID 훑기)도 이것을 쓴다

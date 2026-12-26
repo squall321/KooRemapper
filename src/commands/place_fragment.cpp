@@ -821,15 +821,11 @@ int runPlaceFragment(const std::string& yamlFile, ConsoleOutput& console, bool s
     Lines deck;
     if (!readLines(c.model, deck)) return fail("모델을 열 수 없다: " + modelOrig);
     if (const std::string w = midorder::tet10OrderWarning(c.model); !w.empty()) console.warning(w);
-    auto closure = include_closure::read(c.model, deck);
+    const auto closure = include_closure::readScan(c.model, deck);   // 폭이 다른 인클루드도 주 덱과 한 줄로 이어 읽는다
     const Lines tail(deck.begin() + static_cast<std::ptrdiff_t>(std::min(deck.size(), deckscan::firstEndLine(deck))), deck.end());   // *END 와 그 뒤
     deck.resize(deck.size() - tail.size());
     const size_t mainEnd = deck.size();
     const int fw = deckFieldWidth(deck);
-    for (auto& f : closure.files) {                      // 제 *KEYWORD 로 다른 칸 폭을 밝힌 인클루드 — 키워드마다 폭을 적어 주 덱과 한 줄로 이어 읽는다
-        const int own = hasKeywordCard(f.lines) && !f.sign ? deckFieldWidth(f.lines) : fw;
-        if (own != fw) for (auto& l : f.lines) l = include_closure::signedKeyword(l, own >= 20 ? '+' : own == 10 ? '%' : '-');
-    }
     if (!closure.complete()) {   // 못 본 파일의 번호와 겹쳐도, 그 안에서 비운 파트를 가리켜도 알 수 없다
         if (c.pidRefs != "warn") return fail("덱의 인클루드를 다 읽지 못했다 — " + include_closure::unreadText(closure, nullptr) + ". 그 안의 번호와 겹치거나 그 안에서 비운 파트를 가리켜도 알 수 없다. 빠진 파일을 함께 주거나 한 덱으로 펼쳐 준다(알고도 넣으려면 pid_refs: warn)");
         ids::warnGaps(console, closure, "그 안의 번호와 겹칠 수 있고, 그 안에서 비운 파트를 가리켜도 찾지 못합니다");

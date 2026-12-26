@@ -4,6 +4,7 @@
 #include "parser/CardCut.h"
 #include "parser/DeckScan.h"
 #include "parser/ElementCardLayout.h"
+#include "parser/IncludeClosure.h"   // scanLine — 폭 부호를 단 인클루드 줄
 #include "util/StrictJson.h"
 #include "util/Utf8.h"
 #include "util/YamlComment.h"   // yamlStripBOM — 조각 맨 앞의 BOM
@@ -1423,7 +1424,7 @@ void compareSectionCards(const std::vector<std::string>& deck, const SectionFile
 bool integralField(const std::string& s, long long& v) { return parseIntegral(s, v); }
 bool realField(const std::string& s, double& v) { return cards::wholeReal(s, v); }   // 계획 · 정수 칸의 읽기(parseReal)는 E 지수만 받는다
 
-bool bytesGiveLines(const std::string& bytes, const std::vector<std::string>& lines, bool include) {
+bool bytesGiveLines(const std::string& bytes, const std::vector<std::string>& lines, bool include, char given) {
     size_t k = 0;
     for (size_t p = 0; p < bytes.size();) {
         size_t e = bytes.find('\n', p);
@@ -1436,7 +1437,7 @@ bool bytesGiveLines(const std::string& bytes, const std::vector<std::string>& li
             const std::string t(l);
             if (!deckscan::isDataLine(t) && deckscan::keywordToken(t) == "*END") break;   // 그 파일은 여기서 끝난다 — 뒤는 담지 않았다
         }
-        if (k >= lines.size() || l != std::string_view(lines[k])) return false;
+        if (k >= lines.size() || (l != std::string_view(lines[k]) && include_closure::scanLine(std::string(l), given) != lines[k])) return false;
         ++k;
     }
     return k == lines.size();

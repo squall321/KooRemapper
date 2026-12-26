@@ -735,7 +735,7 @@ std::vector<std::string> cc_collectScanLines(const std::vector<std::string>& lin
                                              const std::string& modelPath,
                                              std::vector<std::string>* unopened = nullptr,
                                              KooRemapper::include_closure::Closure* closureOut = nullptr) {
-    const auto c = KooRemapper::include_closure::read(modelPath, lines);
+    const auto c = KooRemapper::include_closure::readScan(modelPath, lines);
     if (closureOut) *closureOut = c;   // 노드·요소를 같은 닫힘에서 세려고(`readerMax`)
     std::vector<std::string> all = lines;
     for (const auto& f : c.files) all.insert(all.end(), f.lines.begin(), f.lines.end());
@@ -1033,7 +1033,7 @@ int runCclip(const std::string& yamlFile, ConsoleOutput& console) {
             if (mesh.getParts().count(r.pid) == 0) {
                 // 인클루드 안에 있으면 까닭과 길을 말한다(고쳐 쓰는 op 은 주 덱만 고친다)
                 const std::string inc = KooRemapper::include_closure::partFile(
-                    KooRemapper::include_closure::read(modelPath, lines), r.pid);
+                    KooRemapper::include_closure::readScan(modelPath, lines), r.pid);
                 if (!inc.empty())
                     console.error("[cclip] pid " + std::to_string(r.pid) + " 의 *PART 가 인클루드 「" + inc + "」 안에 있다 — "
                                   "고쳐 쓰는 op 은 주 덱만 고친다. `flatten_includes: true` 를 주면 닫힘을 펼쳐 한 덱으로 고친다");

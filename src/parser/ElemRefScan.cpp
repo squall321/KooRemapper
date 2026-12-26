@@ -114,7 +114,7 @@ Report scanDeck(const std::string& model, const std::set<int>& eids, idrefs::Ele
             if (!ln.empty() && ln.back() == '\r') ln.pop_back();
             mainLines.push_back(ln);
         }
-        const auto incl = include_closure::read(model, mainLines);
+        const auto incl = include_closure::readScan(model, mainLines);
         for (const auto& f : incl.files) {
             std::string text;
             for (const auto& ln : f.lines) { text += ln; text += '\n'; }

@@ -1432,7 +1432,7 @@ int runCnrb2Spring(const std::string& yamlFile, ConsoleOutput& console, bool str
             console.println("[cnrb2spring] 기본값 사용: " + dflt + " (실측 아님 — labeled assumption)");
     }
 
-    const auto inclClosure = KooRemapper::include_closure::read(modelPath, lines);
+    const auto inclClosure = KooRemapper::include_closure::readScan(modelPath, lines);
     int n = cnrb2spring_apply(lines, cfg, inclClosure, console);
     if (n < 0) {
         console.error("[cnrb2spring] 변환을 멈췄습니다 — 위 [ERROR] 줄을 보세요 (출력 파일을 쓰지 않았습니다)");

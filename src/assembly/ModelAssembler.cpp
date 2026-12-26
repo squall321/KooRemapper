@@ -1520,7 +1520,7 @@ std::string ModelAssembler::missingPartsWhy(const std::string& opName, const std
             lines.push_back(l);
         }
     }
-    const auto clo = include_closure::read(modelPath, lines);
+    const auto clo = include_closure::readScan(modelPath, lines);
     for (int p : partCardPids(lines)) left.erase(p);
     for (const auto& f : clo.files) for (int p : partCardPids(f.lines)) left.erase(p);
     if (!left.empty() && !clo.files.empty()) for (const auto& [p, f] : include_closure::readerMax(lines, clo).elemPidFile) { (void)f; left.erase(p); }
@@ -1935,7 +1935,7 @@ std::string ModelAssembler::midRunLeftover() const {
 // 못 본 자리(찾지 못한 이름 · 따라가지 않은 `*INCLUDE_*` · 깊이 상한)는 **여기서 한 번** 말한다.
 // 발급은 op 마다 일어나지만 경고를 거기 두면 한 실행에 여러 번 찍힌다(사람이 센다).
 void ModelAssembler::readIncludeClosure() {
-    incl_ = include_closure::read(baseModelPath_, rawLines_);
+    incl_ = include_closure::readScan(baseModelPath_, rawLines_);
     ConsoleOutput console;
     ids::warnGaps(console, incl_, "그 안의 번호(노드·요소·파트·섹션·재질·세트·곡선·접촉)와 겹쳐 낼 수 있습니다");
 }
@@ -25554,7 +25554,7 @@ std::map<int, MaterialData> ModelAssembler::partMaterialsOf(const std::string& d
     auto out = partMaterialsIn(L, {}, {}, pids, miss, true, uncounted);
     anyMat = !matids::defined(L).empty();
     if (anyMat && miss.empty()) return out;   // 주 덱에 다 있으면 인클루드를 읽지 않는다
-    const auto incl = include_closure::read(deckFile, L);
+    const auto incl = include_closure::readScan(deckFile, L);
     anyMat = anyMat || !include_closure::unreadText(incl, nullptr).empty();
     for (const auto& i : incl.files) anyMat = anyMat || !matids::defined(i.lines).empty();
     return partMaterialsIn(L, incl, {}, pids, why, true, uncounted);

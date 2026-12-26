@@ -1780,7 +1780,7 @@ int runInfo(const std::string& meshFile, const ConsoleOutput& console, bool stri
         //   83장 전부가 「단정 불가」였다). 닫힘을 다 읽었으면 정의를 모두 모아 **단정한다.** 못 읽은
         //   것이 있으면 **그것만** 이름으로 말하고 예전처럼 단정하지 않는다.
         //   ⚠ 인클루드가 없으면 아래는 예전 그대로다(출력 바이트 동일 — 합친 줄을 만들지 않는다).
-        auto inclClosure = include_closure::read(meshFile, rawLines);
+        auto inclClosure = include_closure::readScan(meshFile, rawLines);   // 폭이 다른 인클루드도 주 덱과 한 줄로 이어 읽는다
         const bool deckHasIncludes = inclClosure.cards > 0 || !inclClosure.notFollowed.empty();
         // 합친 줄 — 주 덱 다음에 인클루드 파일을 **읽는 차례**로 붙인다(같은 종류 ID 가 파일을 건너
         // 겹치는 것도 LS-DYNA 는 거절하므로 한 덩어리로 봐야 잡힌다). 줄 번호를 되돌리려고 구간을 적는다.

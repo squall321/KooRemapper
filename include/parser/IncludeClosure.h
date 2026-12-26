@@ -96,6 +96,7 @@ struct File {
     size_t fromLine = 0;              // 그 `*INCLUDE` 카드의 줄(1-기반)
     char sign = 0;                    // 끌어온 카드의 폭 부호(`+` · `-` · 없으면 0) — 중첩은 바깥의 부호를 물려받는다. `readPaths` 는 줄을 담지 않으니
                                       // 그 파일을 흘려 읽는 쪽이 키워드 줄마다 `signedKeyword` 를 거친다
+    char given = 0;                   // `readScan` 이 키워드 줄마다 달아 둔 폭 부호(달지 않았으면 0)
     size_t afterLine = 0;             // `from` 에서 이 파일 이름의 **마지막** 줄(1-기반) — 펼칠 때 그 뒤에 넣는다
 };
 
@@ -133,6 +134,13 @@ std::string resolvePath(const std::string& name, const std::string& mainDir,
 // 주 덱(`mainPath` 에서 읽은 `mainLines`)의 인클루드 닫힘을 읽는다.
 Closure read(const std::string& mainPath, const std::vector<std::string>& mainLines,
              size_t maxDepth = 16);
+// `read` 와 같되, 폭이 주 덱과 갈려 보이는 파일은 키워드 줄마다 그 파일의 폭 부호(LONG `+` · I10 `%` · 표준 `-`)를 달아 담는다 — 파일마다 줄을 훑는 쪽이 폭을 그 파일의
+//   `*KEYWORD` 에서 읽든 주 덱의 폭으로 읽든 같게 보도록. 폭의 규칙은 `fileMesh` 와 하나다(제 `*KEYWORD` 가 없으면 주 덱의 폭 · 있으면 제 폭). 줄 수는 그대로이고, 부호를 단
+//   줄의 꼬리글은 떨어진다. ★훑기만 할 닫힘에 쓴다 — 펼쳐 쓸 줄은 `read` 로 담는다(부호가 산출에 실린다).
+//   2026-12-26 — 예전엔 제 `*KEYWORD` 가 없는 인클루드를 표준 폭으로 훑는 자리가 op 마다 있어, LONG 주 덱의 인클루드에 든 재질 · 섹션 번호를 못 보고 새 카드에 다시 냈다(rc 0)
+Closure readScan(const std::string& mainPath, const std::vector<std::string>& mainLines);
+// `readScan` 이 줄 하나를 담는 꼴 — given 은 `File::given`. `*INCLUDE…` 줄에는 달지 않는다(그 부호는 끌어올 파일의 폭이다)
+std::string scanLine(const std::string& line, char given);
 
 // 같은 규칙으로 닫힘의 **차례와 경로만** 읽는다 — 주 덱과 인클루드 파일을 흘려 읽고 줄은 담지 않는다(`files[].lines` 는
 // 비어 있다 — `flatten`·`readerMax` 에 넘기지 말라). 덱을 담지 않는 흘려 읽기 소비자(`cleanup_nodes` — 2.32GB 덱 전제)가

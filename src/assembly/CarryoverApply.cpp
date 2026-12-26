@@ -415,7 +415,7 @@ std::vector<carryover::IncludeEntry> closureEntries(const include_closure::Closu
             e.sha256 = "(읽지 못했다)";
         } else {
             e.sha256 = util::sha256Hex(bytes);
-            if (changed && !carryover::bytesGiveLines(bytes, f.lines, true)) changed->push_back(e.relpath);
+            if (changed && !carryover::bytesGiveLines(bytes, f.lines, true, f.given)) changed->push_back(e.relpath);
         }
         out.push_back(e);
     }

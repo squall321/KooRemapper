@@ -738,7 +738,7 @@ int runHFDamp(const std::string& yamlFile, ConsoleOutput& console) {
     // 자립 경로의 창구(P0-6). assemble 경로는 ModelAssembler::loadBaseModel 이 이미 읽고 말한다 —
     // 그쪽은 `hfdamp_apply` 를 rawLines_ 로 부르므로 여기와 겹치지 않는다.
     // 인클루드 닫힘을 읽어 그 안의 세트 번호까지 센다(2026-10-16) — 못 본 자리만 말한다.
-    const auto inclClosure = KooRemapper::include_closure::read(modelPath, lines);
+    const auto inclClosure = KooRemapper::include_closure::readScan(modelPath, lines);
     KooRemapper::ids::warnGaps(console, inclClosure, "그 안의 *SET_PART 번호와 겹쳐 발급할 수 있습니다");
     console.println("[hfdamp] Mode   : " + cfg.mode);
 

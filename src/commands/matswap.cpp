@@ -227,7 +227,7 @@ int runMatswap(const std::string& modelFile, const std::string& bundleFile,
     msw_cw = KooRemapper::deckFieldWidth(modelLines) >= 20 ? 20 : 10;   // 모델 덱의 10 칸 카드 폭
 
     // 인클루드 닫힘을 읽어 그 안의 번호까지 센다(2026-10-16) — 못 본 자리만 말한다.
-    const auto inclClosure = KooRemapper::include_closure::read(modelFile, modelLines);
+    const auto inclClosure = KooRemapper::include_closure::readScan(modelFile, modelLines);
     KooRemapper::ids::warnGaps(console, inclClosure, "그 안의 재질·이력변수·곡선·섹션 번호와 겹칠 수 있습니다");
 
     // 2. Parse bundle

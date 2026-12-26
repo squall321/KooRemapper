@@ -218,7 +218,7 @@ int runExtractSurface(const std::string& solidFile,
         };
         const int mainFw = deckFieldWidth(mainLines);   // 머리 없는 인클루드는 주 덱의 폭으로 읽는다
         addMids(mainLines, mainFw);
-        for (const auto& inc : include_closure::read(solidFile, mainLines).files) {
+        for (const auto& inc : include_closure::readScan(solidFile, mainLines).files) {
             scanDeckIds(inc.lines, usedPids, maxSecId);
             addMids(inc.lines, mainFw);
         }

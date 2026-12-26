@@ -635,7 +635,7 @@ int runAle(const std::string& yamlFile, ConsoleOutput& console) {
         const std::string why = KooRemapper::ModelAssembler::missingPartsWhy("ale", named, modelPath, nullptr, true);
         if (!why.empty()) { console.error("[ale] " + why); return 1; }
         // 그 PID 가 인클루드 안에 있으면 까닭과 길을 말한다(고쳐 쓰는 op 은 주 덱만 고친다)
-        const auto preClo = KooRemapper::include_closure::read(modelPath, lines);
+        const auto preClo = KooRemapper::include_closure::readScan(modelPath, lines);
         for (const auto& e : aleEntries) {
             if (partMap.count(e.pid)) continue;
             const std::string inc = KooRemapper::include_closure::partFile(preClo, e.pid);
@@ -675,7 +675,7 @@ int runAle(const std::string& yamlFile, ConsoleOutput& console) {
     {   // ★ELFORM 을 바꿀 *SECTION_SOLID 가 없으면 멈춘다(2026-12-23) — 예전엔 `[WARNING]` 한 줄 뒤 rc 0 으로, 유체 재질과 ALE 그룹만 받고 정식은 그대로인 파트를 냈다
         std::string bad;
         bool inInclude = false;
-        const auto secClo = KooRemapper::include_closure::read(modelPath, lines);
+        const auto secClo = KooRemapper::include_closure::readScan(modelPath, lines);
         for (const auto& e : aleEntries) {
             const int secid = partMap[e.pid].secid;
             if (ale_solidSection(lines, secid).line >= 0) continue;
@@ -720,7 +720,7 @@ int runAle(const std::string& yamlFile, ConsoleOutput& console) {
     int maxMid = 0, maxEosid = 0, maxSecid = 0, maxHgid = 0;
     // 인클루드 닫힘을 읽어 그 안의 번호까지 센다(2026-10-16) — 못 본 자리만 말한다. 주 덱과 인클루드
     // 파일마다 **같은 훑기**로 센다(`ale_findMaxIds` 는 값을 덮어쓰므로 파일마다 받아 올린다).
-    const auto inclClosure = KooRemapper::include_closure::read(modelPath, lines);
+    const auto inclClosure = KooRemapper::include_closure::readScan(modelPath, lines);
     KooRemapper::ids::warnGaps(console, inclClosure, "그 안의 재질·EOS·섹션·이력변수 번호와 겹칠 수 있습니다");
     auto raiseFrom = [&](const std::vector<std::string>& L) {
         int m = 0, e = 0, s = 0, h = 0;

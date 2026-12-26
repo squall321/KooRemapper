@@ -523,7 +523,7 @@ int runContact(const std::string& yamlFile, ConsoleOutput& console) {
     // ⚠ 예전에는 이 덱 하나만 세고 경고만 했다. 그래서 인클루드에 `*SET_SEGMENT 11` 이 있는 덱에
     //   새 `*SET_SEGMENT 11` 을 냈다(재현 — 같은 종류의 SID 가 둘이면 LS-DYNA 가 키워드 단계에서
     //   멈춘다). 못 읽은 인클루드가 있으면 **그 자리만** 말한다 — 그 안의 번호는 못 봤다.
-    const auto inclClosure = KooRemapper::include_closure::read(modelPath, lines);
+    const auto inclClosure = KooRemapper::include_closure::readScan(modelPath, lines);
     if (!inclClosure.files.empty())
         console.info("[contact] 인클루드 " + std::to_string(inclClosure.files.size()) +
                      "개를 읽어 세트·접촉 번호를 그 위로 냅니다");
