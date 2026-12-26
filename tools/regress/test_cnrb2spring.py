@@ -385,6 +385,22 @@ def body2(binary, d):
         check(f"세트 SID 충돌을 '{form}' 형식 SID 줄에서도 rc=1 로 잡는다",
               rc == 1 and "세트 ID 가 원본 덱과 겹칩니다" in out and "990011" in out and
               not os.path.exists(os.path.join(d, "sc_out.k")), f"rc={rc} {out[-300:]}")
+    # 빈 제목 줄 · 키워드의 `+` · 폭이 다른 인클루드(2026-12-26) — 다음 줄이나 앞 열 칸을 번호로 읽어 같은 번호의 세트를 냈다
+    wide = "*SET_NODE_LIST%s\n%20d\n%20d%20d"
+    for form, card, inc in (("빈 제목", "*SET_NODE_LIST_TITLE\n\n%10d\n%10d%10d" % (990011, 1, 2), None), ("키워드의 +", wide % (" +", 990011, 1, 2), None),
+                            ("LONG=Y 인클루드", "*INCLUDE\nset.k", "*KEYWORD LONG=Y\n" + wide % ("", 990011, 1, 2) + "\n*END\n")):
+        w(os.path.join(d, "sf.k"), shell_deck(extra_cards=card))
+        w(os.path.join(d, "set.k"), inc or "")
+        w(os.path.join(d, "sf.yaml"), "model: sf.k\noutput: sf_out.k\naxis: z\npid_refs: warn\n")
+        rc, out = run(binary, d, "cnrb2spring", "sf.yaml")
+        check(f"★{form} — 세트 번호의 겹침을 rc=1 로 잡는다", rc == 1 and "세트 ID 가 원본 덱과 겹칩니다" in out and not os.path.exists(os.path.join(d, "sf_out.k")), f"rc={rc} {out[-300:]}")
+        if os.path.exists(os.path.join(d, "sf_out.k")):
+            os.remove(os.path.join(d, "sf_out.k"))
+    deck_blank = shell_deck().replace("*SET_NODE_LIST_TITLE\nhole nodes\n", "*SET_NODE_LIST_TITLE\n\n", 1)
+    w(os.path.join(d, "bt.k"), deck_blank)
+    w(os.path.join(d, "bt.yaml"), "model: bt.k\noutput: bt_out.k\naxis: z\n")
+    rc, out = run(binary, d, "cnrb2spring", "bt.yaml")
+    check("★CNRB 의 세트가 빈 제목이어도 그 세트를 읽어 바꾼다", rc == 0 and os.path.exists(os.path.join(d, "bt_out.k")), f"rc={rc} {out[-300:]}")
     cv = ("*DEFINE_CURVE_TITLE\nexisting curve\n%10d\n%20.1f%20.1f\n%20.1f%20.1f" %
           (990001, 0.0, 0.0, 1.0, 100.0))
     w(os.path.join(d, "cc.k"), shell_deck(extra_cards=cv))
@@ -476,7 +492,29 @@ def body2(binary, d):
         check(f"지운 노드 세트를 가리키는 접촉 Card 1(STYP 4)은 [manual] · rc=1 ({name})",
               rc == 1 and "지운 *SET_NODE_LIST 를 가리키는 자리 [manual]" in out and "*CONTACT_AUTOMATIC_NODES_TO_SURFACE" in out,
               f"rc={rc} {out[-300:]}")
+    # 카드마다 절점 세트를 적는 칸(Vol_I 의 카드 표). 2026-12-26 전에는 `_ID` · `_BIRTH_DEATH` 가 붙은 경계 카드와 단면력 · 온도 카드가 [maybe] · rc 0 이었고, 한 칸만 적은 줄과 강체 벽은 말이 없었다
+    f = lambda *a: "".join("%10s" % x for x in a)
+    face = f("0.0", "0.0", -50, "0.0", "0.0", "1.0", "0.0")
+    points = {"*BOUNDARY_SPC_SET_ID": (f(1) + "clamp", f(9001, 0, 1, 1, 1)), "*BOUNDARY_SPC_SET_BIRTH_DEATH": (f(9001, 0, 1, 1, 1), f("0.0", "1.0")),
+              "*BOUNDARY_PRESCRIBED_MOTION_SET_ID": (f(1) + "push", f(9001, 3, 2, 7)), "*INITIAL_VELOCITY": (f(9001), f("0.0", "0.0", "1.0")), "*SET_NODE_ADD": (f(77), f(9001)),
+              "*DATABASE_HISTORY_NODE_SET": (f(9001),), "*DATABASE_NODAL_FORCE_GROUP": (f(9001),), "*DATABASE_CROSS_SECTION_SET": (f(9001, 1, 0, 0),), "*RIGIDWALL_PLANAR": (f(9001, 0, 0), face),
+              "*RIGIDWALL_PLANAR_ID": (f(1) + "wall", f(9001, 0, 0), face), "*CONSTRAINED_NODE_SET": (f(9001, 7),), "*INITIAL_TEMPERATURE_SET": (f(9001, "1.0"),)}
+    for kw, cards in points.items():
+        rc, out = one_card(binary, d, kw, cards)
+        check(f"★{kw} — 지운 절점 세트를 가리키면 [manual] · rc=1", rc == 1 and "가리키는 자리 [manual] line" in out and kw + ":" in out, f"rc={rc} {out[-300:]}")
+    # 같은 수가 다른 이름공간의 번호인 칸 — 세트로 의심하지 않는다(expo F4 와 같은 결함)
+    others = {"*LOAD_NODE_SET": ("곡선", (f(5, 3, 9001, "1.0"),)), "*LOAD_SEGMENT_SET": ("세그먼트 세트", (f(9001, 5, "1.0"),)), "*LOAD_NODE_POINT": ("절점", (f(9001, 3, 7, "1.0"),)),
+              "*BOUNDARY_SPC_NODE": ("절점", (f(9001, 0, 1, 1, 1),)), "*LOAD_BODY_Z": ("곡선", (f(9001, "1.0"),))}
+    for kw, (what, cards) in others.items():
+        rc, out = one_card(binary, d, kw, cards)
+        check(f"★{kw} — {what} 번호가 지운 세트와 같은 수여도 의심하지 않는다", rc == 0 and "지운 *SET_NODE_LIST 를 가리키는 자리" not in out, f"rc={rc} {out[-300:]}")
     return d
+
+
+def one_card(binary, d, kw, cards):
+    w(os.path.join(d, "pt.k"), shell_deck(extra_cards="\n".join((kw,) + tuple(cards))))
+    w(os.path.join(d, "pt.yaml"), "model: pt.k\noutput: pt_out.k\naxis: z\n")
+    return run(binary, d, "cnrb2spring", "pt.yaml")
 
 
 def body_unsupported_cards(binary, d):
