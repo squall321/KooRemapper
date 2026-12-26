@@ -306,12 +306,12 @@ contacts:
 | 키 | 기본값 | 설명 |
 |---|---|---|
 | `scope` | — | `all`: 모든 파트 쌍 탐색 |
-| `include` | — | 대상 파트 이름 키워드 리스트 |
+| `include` | — | 대상 파트 이름 키워드 리스트 — `slave` · `master` 를 둘 다 짚으면 그 쌍이 앞선다 (`ctDetectBy` · 2026-12-26) |
 | `exclude` | — | 제외 파트 이름 키워드 리스트 |
 | `tolerance` | `0.1` | 접촉 간격 허용치 |
 | `normal_angle` | `45.0` | 법선 방향 허용 각도(°) |
 | `auto_create` | `false` | 검출 쌍마다 자동 생성 |
-| `skip_existing` | — | `tied`/`all`: 기존 접촉 쌍 건너뜀 |
+| `skip_existing` | — | `tied`/`all`(`true`): 기존 접촉 쌍 건너뜀 — 단일 면 · 세트 · 앞 동작이 만든 접촉까지, 모르는 값은 종료 코드 1 (`ctSkipExisting` · `ct_existingContacts` · 2026-12-26) |
 | `subtract_existing` | `false` | 기존 tied 세그먼트 차집합 제외 |
 
 ---

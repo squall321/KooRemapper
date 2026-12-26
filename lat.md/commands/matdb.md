@@ -112,7 +112,9 @@ materials:                # 개별 규칙 (선택)
 - `match_part`: `*PART` 제목 글롭 — 빈칸으로 나눈 토막을 모두 만족하거나 제목을 그대로 적은 것(`md_globMatch` · 2026-12-23). 함께 적은 `match` 가 DB 에 없는 이름이면 종료 코드 1 (2026-12-24)
 - `mid` 만: 덱의 그 번호 재질에 DB 의 같은 번호 재질을 넣는다. 덱에 없는 번호면 다른 규칙이 맞았어도 `[WARN]` (2026-12-23)
 - `mid` + `match`: `mid` 는 덱의 재질 번호, `match` 는 넣을 DB 재질의 이름(글자 그대로가 먼저, 없으면 그 글을 품은 첫 것). 없는 이름이면 종료 코드 1 (2026-12-23 · `md_dbByName`)
-- `match: "*"`: 모든 미매칭 재료에 자동 매칭 시도
+- `match: "*"`(`all` 도 · 대소문자 무시): 모든 미매칭 재료에 자동 매칭 시도
+- `match_part` 만: 그 파트가 쓰던 재질의 제목 · 번호로 자동 매칭. 그 MID 를 다른 쪽도 쓰면 맞는 파트만 새 MID 로 옮긴다 (2026-12-26 · `md_isAutoPartRule`)
+- MID 를 `&변수` 로 적은 파트: `*PARAMETER` 의 값으로 센다. 못 풀면 `[WARN]` (2026-12-26 · `midVars`)
 
 ### 열 재료 삽입 (`thermal: true`)
 - `*MAT_THERMAL_ISOTROPIC` + `*MAT_ADD_THERMAL_EXPANSION` 자동 삽입

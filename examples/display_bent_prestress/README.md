@@ -25,7 +25,8 @@ The output deck is self-contained — feed `detail_bent_display.k` directly to L
 
 `replace` op accepts a 3D HEX8 reference directly via the `simple_bent:` key.
 KooRemapper auto-extracts the top free-face shell in memory, maps detail_flat
-onto it, and computes prestress — all in one pass.
+onto it, and computes prestress — all in one pass. The bottom (z = 0) of
+detail_flat lies on that top face, so the detail sits on the reference solid.
 
 ```bash
 run.bat              # Windows
@@ -47,7 +48,8 @@ operations:
 
 ### Path B — standalone 2-command chain (`map` + `prestress`)
 
-The classic path, no assemble involved. Equivalent result.
+The classic path, no assemble involved. Here the detail fills the space of the
+reference solid itself instead of lying on its top face.
 
 ```bash
 run_standalone.bat   # Windows
@@ -63,7 +65,10 @@ KooRemapper prestress detail_flat_display.k detail_bent_map.k     detail_bent_di
 `*INCLUDE detail_bent_display.dynain`. The mapped mesh therefore needs a name of its own (`detail_bent_map.k`, an
 intermediate file); with the same name `prestress` stops instead of overwriting its input.
 
-Either path produces the same output files. Pick whichever fits your workflow.
+Both paths write the same file names, but not the same shape: the panels sit one
+reference thickness apart (see above), so their radii and stresses differ. If the flat
+length of the detail differs from the length of the face it is mapped to, path A says
+so in a `[WARN] replace: 정합이 디테일을 늘렸습니다` line; the difference goes into the stress.
 
 ## What happens inside (Path A)
 
@@ -89,14 +94,27 @@ Either path produces the same output files. Pick whichever fits your workflow.
 
 ### Multi-layer panel (display stack)
 
-If `detail_flat_display.k` contains multiple PIDs, list one `replace` op
-per PID — all share the same `simple_bent`:
-```yaml
-operations:
-  - { type: replace, target_pid: 1, detail_flat: detail_flat_display.k, simple_bent: simple_bent_display.k, prestress: true }
-  - { type: replace, target_pid: 2, detail_flat: detail_flat_display.k, simple_bent: simple_bent_display.k, prestress: true }
-  - { type: replace, target_pid: 3, detail_flat: detail_flat_display.k, simple_bent: simple_bent_display.k, prestress: true }
-```
+`replace` puts the whole detail file in place of one part. Do not list one
+`replace` per PID with the same multi-PID file — that writes the whole stack
+once per PID, on top of itself. Two ways work:
+
+- **Path B** takes the stack as it is. Every PID stays, and neighbouring layers
+  keep sharing their interface nodes.
+- **Path A** needs one detail file per layer, each at its own z range. The layers
+  get their own nodes, so they are no longer joined — add a tied contact.
+  ```yaml
+  operations:
+    - type: replace
+      target_pid: 1
+      detail_flat: layer1_flat.k
+      simple_bent: simple_bent_display.k
+      prestress: true
+    - type: replace
+      target_pid: 2
+      detail_flat: layer2_flat.k
+      simple_bent: simple_bent_display.k
+      prestress: true
+  ```
 
 ### Embed dynain inline (single file output)
 
@@ -140,6 +158,10 @@ Useful if you want to inspect or hand-edit the shell before mapping.
 - **All-zero stress in the dynain** — base_model lacks `*MAT_*` cards.
   Check the console: `Part 1 -> Material 1: E=..., nu=...` confirms
   the material was found. Add `material:` override in the YAML if needed.
+- **"셸 요소 N 개 가운데 M 개만 펼쳤다"** (exit 1) — the top face of the reference is
+  not one sheet connected by edges: it has separate pieces, or nodes along a seam are
+  not merged. A tet reference (or wedges in several layers) stops here too; extract the shell with
+  `extract-surface` and give it as `shell_bent:`.
 - **`replace cannot use both shell_bent and simple_bent`** — pick one.
   `simple_bent:` is the newer single-step path.
 
