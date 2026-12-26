@@ -221,7 +221,9 @@ def same_output_case(binary, root, spec, edits, outputs):
     target = [a for a in spec["cmds"][-1].split() if a.endswith((".yaml", ".yml"))][-1]
     args = spec["cmds"][-1].split()[1:]
     rc0, out0 = run_cmd(binary, tmp, args)
-    base = {o: open(os.path.join(tmp, o), "rb").read() for o in outputs if os.path.exists(os.path.join(tmp, o))}
+    # 머리의 `$ Date:` 줄은 초 단위 시각이다 — 두 번 돌리는 사이 초가 넘어가면 같은 산출이 다르다고 나온다(12-26 회귀에서 한 번 빨갰다)
+    read = lambda: {o: [l for l in open(os.path.join(tmp, o), "rb") if not l.startswith(b"$ Date:")] for o in outputs if os.path.exists(os.path.join(tmp, o))}
+    base = read()
     text = spec["files"][target]
     for old, new in edits:
         assert old in text, (name, old)
@@ -232,7 +234,7 @@ def same_output_case(binary, root, spec, edits, outputs):
     with open(os.path.join(tmp, target), "w", newline="\n", encoding="utf-8") as f:
         f.write(text)
     rc, out = run_cmd(binary, tmp, args)
-    now = {o: open(os.path.join(tmp, o), "rb").read() for o in outputs if os.path.exists(os.path.join(tmp, o))}
+    now = read()
     check("%s 이스케이프 값 %s — rc=0 · 산출이 이스케이프 없이 쓴 것과 같다" % (name, [n for _o, n in edits]),
           rc0 == 0 and rc == 0 and len(base) == len(outputs) and now == base,
           (rc0, rc, sorted(base), sorted(now), [l for l in out.splitlines() if "ERROR" in l][-2:]))
