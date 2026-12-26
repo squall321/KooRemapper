@@ -68,9 +68,9 @@ export function CampaignsPage() {
               <table className="w-full text-sm">
                 <thead className="text-xs text-muted">
                   <tr className="text-left border-b border-border">
-                    <th className="px-3 py-2">이름</th>
+                    <th className="min-w-[12rem] px-3 py-2">이름</th>
                     <th className="px-2 py-2">과제 · 단계</th>
-                    <th className="px-2 py-2 text-right">런</th>
+                    <th className="px-2 py-2">리포트 / 런</th>
                     <th className="px-2 py-2">DOE 전략</th>
                     <th className="px-2 py-2">두께 축</th>
                     <th className="px-2 py-2 text-right">낙하 높이(mm)</th>
@@ -103,12 +103,23 @@ function Row({ c }: { c: Campaign }) {
         </Link>
       </td>
       <td className="px-2 py-2 text-xs">{c.project ?? '—'}{c.dev_rev ? <span className="text-muted"> · {c.dev_rev}</span> : null}</td>
-      <td className="px-2 py-2 text-right tabular-nums">{c.runs_listed ?? 0}</td>
+      <td className="px-2 py-2"><Arrived got={c.runs_reported ?? 0} of={c.runs_listed ?? 0} /></td>
       <td className="px-2 py-2 text-xs mono">{c.doe_strategy ?? '—'}</td>
       <td className="px-2 py-2">{c.thickness_axis ? <Badge>{c.thickness_axis}</Badge> : <span className="text-muted">—</span>}</td>
       <td className="px-2 py-2 text-right tabular-nums">{c.drop_height_mm ?? '—'}</td>
       <td className="px-2 py-2 text-xs text-muted whitespace-nowrap">{fmtDate(c.created_at)}</td>
     </tr>
+  )
+}
+
+/** 런 목록 가운데 리포트가 온 몫 — 막대와 수 */
+function Arrived({ got, of }: { got: number; of: number }) {
+  if (!of) return <span className="text-xs text-muted">런 없음</span>
+  return (
+    <span className="flex items-center gap-2 whitespace-nowrap tabular-nums">
+      <span className="h-1.5 w-16 overflow-hidden rounded-full bg-fg/10" aria-hidden><span className="block h-full rounded-full bg-primary" style={{ width: `${(100 * got) / of}%` }} /></span>
+      {got} / {of}
+    </span>
   )
 }
 

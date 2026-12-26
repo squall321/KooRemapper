@@ -15,6 +15,7 @@ const DASH = '—'
 const VERDICT: Record<DeckCompareResult['verdict'], [string, string]> = {
   ok: ['succeeded', '걸린 것 없음'], check: ['canceled', '확인할 것 있음'], broken: ['failed', '덱이 온전하지 않음'],
 }
+const plane = (v: number) => (v === 0 ? 'CNTCO 대로' : v === 1 ? '기준면' : String(v))
 const LEVEL: Record<string, [string, string]> = { error: ['failed', '오류'], warn: ['canceled', '경고'], info: ['default', '참고'] }
 const FIELD: Record<string, string> = {
   title: '제목', type: '요소 종류', elements: '요소', nodes: '절점', thickness: '두께', mass: '질량', material: '재질', density: '밀도', modulus: '탄성계수', poisson: '푸아송비', yield: '항복응력', bbox: '자리', angle: '재질 각', name: '재질 이름', layer_order: '층 차례',
@@ -159,6 +160,7 @@ function Result({ r }: { r: DeckCompareResult }) {
               {r.contacts.changed.items.map((c, i) => (
                 <li key={i}>{contactName(c)} {c.follows != null && <Badge tone={c.follows ? 'succeeded' : 'canceled'}>{c.follows ? '바꾼 파트를 따라감' : '남은 파트까지 바뀜'}</Badge>}
                   {c.friction && <span className="ml-1">마찰 {num(c.friction[0])} → {num(c.friction[1])}</span>}
+                  {c.shloff && <span className="ml-1" title="선택 카드 G 의 SHLOFF — 0 이면 *CONTROL_SHELL 의 CNTCO 를 따릅니다">셸 접촉면 {plane(c.shloff[0])} → {plane(c.shloff[1])}</span>}
                   {c.area && <span className="ml-1">맞붙는 넓이(어림) {num(c.area[0])} → {num(c.area[1])}</span>}
                   {c.renamed && <span className="ml-1">이름 {c.renamed[0] || DASH} → {c.renamed[1] || DASH}</span>}
                   <Move side="slave" m={c.slave} /><Move side="master" m={c.master} /></li>

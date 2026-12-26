@@ -51,6 +51,9 @@ function Choose({ d, done }: { d: AttachmentReviewData; done: () => void }) {
             {c.session_id === d.session_id ? <span className="text-muted">이 세션</span> : <Link to={`/sessions/${c.session_id}?tab=revision#attachment`} title={c.name} className="text-primary hover:underline">{twice(c.label) ? c.name : '세션 열기'}</Link>}
             {c.deck && <span className="mono text-muted" title={c.deck.sha256}>{c.deck.sha256.slice(0, 12)}</span>}
           </div>
+          {d.can_choose && !c.deck && !BUSY.includes(c.job?.state ?? '') && (
+            <div className="text-warning">{c.decks > 1 ? `입력 덱이 ${c.decks}개라 고를 수 없습니다. 자동 해석은 덱이 하나인 세션만 냅니다. 쓰지 않는 덱을 파일 탭에서 지우십시오.` : '아직 덱이 없어 고를 수 없습니다.'}</div>
+          )}
           {c.stay.length > 0 && c.moves.length > 0 && <div className="text-warning">그대로 둔 부품이 남아 있습니다 — {c.stay.map((p) => `PID ${p}`).join(' · ')}</div>}
           {c.job?.detail && <div className="break-words text-danger">{c.job.detail}</div>}
           {c.review && <div className="whitespace-pre-wrap break-words text-muted">{c.review.stale ? '정한 뒤 덱이 바뀌어 다시 정해야 합니다 — ' : ''}「{c.review.note}」 {fmtDate(c.review.at)}</div>}

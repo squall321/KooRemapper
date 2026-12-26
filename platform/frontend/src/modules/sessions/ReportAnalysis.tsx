@@ -284,7 +284,7 @@ function DirectionalView({ reportId }: { reportId: string }) {
     return (
       <div className="space-y-2 text-[13px]">
         <div className="text-muted">방향을 고르게 편 리포트라 이름의 갈래가 하나입니다. 실제로 떨어진 쪽으로 나누어 {h.data.parts[0]?.name} 의 가장 큰 값({h.data.unit})을 보입니다. 모서리와 꼭짓점은 닿는 면마다 셉니다.</div>
-        {sides.map((s) => <BarRow key={s.side} label={`${s.side} ${s.n}개`} value={s.value} max={sides[0].value} hint={s.where} />)}
+        {sides.map((s) => <BarRow key={s.side} label={`${s.side}${s.deck ? `(덱 ${s.deck})` : ''} ${s.n}개`} value={s.value} max={sides[0].value} hint={s.where} />)}
       </div>
     )
   }

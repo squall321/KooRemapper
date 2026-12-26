@@ -99,13 +99,15 @@ export interface DeckOverview {
   facts: {
     parts: number; elements: number | null; nodes: number | null; elements_by_type: Record<string, number>; materials: number
     contacts: number | null; ties: number | null; mass: number | null; mass_g: number | null; mass_unknown: number
-    size: number[] | null; size_mm: number[] | null
+    // size · core_mass — bulk(남은 파트를 다 합친 것의 3배가 넘게 무겁고 강체이거나 제품보다 훨씬 넓은 바닥판 따위)를 뺀 제품의 크기와 질량
+    size: number[] | null; size_mm: number[] | null; core_mass: number | null; core_mass_g: number | null
+    bulk: { pid: number; title: string; mass: number; grams: number | null }[]
   } | null
-  mass_parts: { pid: number; title: string; mass: number; grams: number | null; share: number }[]
+  mass_parts: { pid: number; title: string; mass: number; grams: number | null; share: number }[]      // bulk 를 뺀 것 · share 도 제품에서의 몫
   materials: { material: string | null; parts: number; share: number | null }[]
   time_step: {
     dt: number; seconds: number | null; natural: number; scaled: boolean; governing: DeckStep; gain: number | null; parts: DeckStep[]
-    // 가벼운데(질량의 합이 전체의 1% 아래) 시간 간격을 붙잡는 파트들 · after 는 그 묶음 다음의 셋
+    // 가벼운데(질량의 합이 제품의 1% 아래) 시간 간격을 붙잡는 파트들 · after 는 그 묶음 다음의 셋
     light: { count: number; pids: number[]; share: number; gain: number; dt: number; seconds: number | null } | null; after: DeckStep[]
     cycles: number | null; per_ms: number | null; rigid: number[]; unknown: number[]; poisson_assumed: number; basis: 'element' | 'edge'
   } | null
@@ -159,7 +161,7 @@ export interface DeckCompareResult {
   replaced: { mass: number[]; mass_g?: number[] | null; mass_unknown: number[][]; box: unknown; center_shift: number | null; kept?: number[] } | null
   parts: { same: number; removed: Cut<DeckPart>; added: Cut<DeckPart>; changed: Cut<{ pid: number; title: string; changes: Record<string, unknown[]> }> } | null
   contacts: { same: number; removed: Cut<DeckContact>; added: Cut<DeckContact>
-              changed: Cut<{ id: number | null; type: string; title: string; follows: boolean | null; slave?: DeckContactMove; master?: DeckContactMove; friction?: number[]; area?: number[]; renamed?: string[] }> } | null
+              changed: Cut<{ id: number | null; type: string; title: string; follows: boolean | null; slave?: DeckContactMove; master?: DeckContactMove; friction?: number[]; shloff?: number[]; area?: number[]; renamed?: string[] }> } | null
   checks: { level: 'error' | 'warn' | 'info'; code: string; message: string; pids?: number[] }[]
 }
 
@@ -448,7 +450,7 @@ export interface ReportHeadline {
   metric: string | null
   unit: string | null
   parts: { part_id: number; name: string; value: number; g: number | null; safety_factor: number | null; case_key: string; where: string | null }[]
-  sides: { side: string; n: number; value: number; where: string; in_top: number }[]
+  sides: { side: string; deck: string | null; n: number; value: number; where: string; in_top: number }[]      // deck — 그 쪽의 덱 축(위치에는 없다)
   findings: {
     severity: string; title: string; count: number; critical: number; detail: string | null; recommendation: string | null
     parts: { part_id: number | null; name: string; severity: string; text: string; detail: string | null; safety_factor: number | null }[]
@@ -463,7 +465,7 @@ export interface ReportComparison {
   base: string
   others: {
     id: string; headline: string; points: { key: 'same' | 'middle' | 'parts' | 'worst' | 'where'; text: string }[]; caveats: string[]
-    ratio: number                    // 최악값이 기준의 몇 배인가
+    ratio: number | null             // 두 리포트에 다 있는 파트의 최악값이 기준의 몇 배인가(그런 파트가 없으면 null)
     same_places: number              // 같은 방향(위치)으로 짝지은 수
     same_set: boolean                // 두 리포트의 방향이 거의 같은 세트인가
   }[]

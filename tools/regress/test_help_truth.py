@@ -771,6 +771,66 @@ def main():
         return ([o] if isinstance(o, dict) and "params" in o and "notes" in o else []) + [x for v in kids for x in ops(v)]
     notes = [o["notes"] for o in ops(cat) if o.get("name") == "wrap"]
     check("wrap: 카탈로그가 E · nu 를 맨 위에 꼭 적으라고 하지 않는다", len(notes) == 1 and "MUST be specified" not in notes[0] and "required if" not in notes[0], notes[:1])
+    import math
+    pos, cell, kw = {}, {}, ""   # 이 예제의 요소 줄은 빈칸으로 가른 꼴이다
+    for l in open(os.path.join(tmp, "wr_out.k"), errors="replace"):
+        f = l.split()
+        if l[:1] == "*":
+            kw = f[0]
+        elif l[:1] != "$" and f and kw == "*NODE":
+            pos[int(f[0])] = (float(f[1]), float(f[2]))
+        elif l[:1] != "$" and f and kw == "*ELEMENT_SOLID":
+            cell[int(f[0])] = (int(f[1]), [int(v) for v in f[2:10]])
+    L = [l for l in open(os.path.join(tmp, "wr_out.dynain"), errors="replace").read().splitlines() if l[:1] not in "$*"]
+    sig = {int(a[:10]): [float(b_[i:i + 10]) for i in range(0, 60, 10)] for a, b_ in zip(L[::2], L[1::2])}
+    use = [n for _, ns in cell.values() for n in ns]
+    c0, c1 = (sum(pos[n][i] for n in use) / len(use) for i in (0, 1))
+    far = lambda n: math.hypot(pos[n][0] - c0, pos[n][1] - c1)
+    mean = {p: sum(v) / len(v) for p in (1, 2) for v in [[far(n) for q, ns in cell.values() if q == p for n in ns]]}
+    off = 0.0
+    for e, (p, ns) in cell.items():   # 글의 식 — 후프 = tension / 반지름 폭 · 반지름 = -(tension / R)(N - k) / N · 축 0
+        hoop, rad = 100.0 / (max(map(far, ns)) - min(map(far, ns))), -100.0 / mean[p] * (2 - (p - 1)) / 2
+        th = math.atan2(sum(pos[n][1] for n in ns) / 8 - c1, sum(pos[n][0] for n in ns) / 8 - c0)
+        s, c = math.sin(th), math.cos(th)
+        want = (hoop * s * s + rad * c * c, hoop * c * c + rad * s * s, 0, (hoop - rad) * s * c, 0, 0)
+        off = max([off] + [abs(a - b_) / hoop for a, b_ in zip(want, sig[e])])
+    check("wrap: 산출이 글의 식과 같다 — 후프 = tension ÷ 반지름 방향 폭(요소 %d 개 · 가장 큰 차이 %.1e)" % (len(sig), off), len(sig) == len(cell) > 0 and off < 1e-3, off)
+    desc = [k["desc"] for o in ops(cat) if o.get("name") == "wrap" for k in o["keys"] if k["path"] == "tension"]
+    check("wrap: 카탈로그 · 도움말이 tension 을 축 방향 길이당 힘이라 적는다(반지름 두께당 힘이 아니다)",
+          len(desc) == 1 and "per unit axial length" in desc[0] and "per unit radial" not in desc[0] and "축 방향 길이당 힘" in help_text(binary, "wrap"), desc)
+
+    print("[bend 의 두 mode — 글이 말하는 응력의 부호가 산출과 같은가(2026-12-26)]")
+    def layers(path):   # 위 층 · 아래 층 요소의 σxx — *INITIAL_STRESS_SOLID 의 둘째 줄 첫 칸
+        z, el, st, kw, eid = {}, {}, {}, "", 0
+        for l in open(path, errors="replace").read().splitlines():
+            if l[:1] == "*":
+                kw = l.split()[0]
+            elif l[:1] == "$" or not l.strip():
+                continue
+            elif kw == "*NODE":
+                z[int(l[:8])] = float(l[40:56])
+            elif kw == "*ELEMENT_SOLID":
+                el[int(l[:8])] = [int(l[i:i + 8]) for i in range(16, 80, 8)]
+            elif kw == "*INITIAL_STRESS_SOLID":
+                if eid:
+                    st[eid] = float(l[:10])
+                eid = 0 if eid else int(l[:10])
+        low = {e: min(z[n] for n in ns) for e, ns in el.items()}
+        return [[st[e] for e in sorted(st) if (low[e] > 0.5) == up] for up in (True, False)]
+    got = {}
+    shutil.copy(os.path.join(tmp, "box.k"), os.path.join(tmp, "flat.k"))
+    for mode in ("deform", "stress"):   # w = 0.0001 x1^2 — 위로 오목. 위쪽이 눌리는 굽힘이다
+        open(os.path.join(tmp, "bd.yaml"), "w").write("model: flat.k\noutput: bd_%s\ndynain_embed: true\ntarget_pid: 1\nplane: xy\nmode: %s\nsource: formula\nexpression: \"0.0001*x1*x1\"\n" % (mode, mode))
+        rc, out = run(binary, tmp, "bend", "bd.yaml")
+        got[mode] = layers(os.path.join(tmp, "bd_%s.k" % mode)) if rc == 0 else [[], []]
+    (du, dl), (su, sl) = got["deform"], got["stress"]
+    check("bend: deform 의 응력은 그 굽힘과 같다(오목한 위쪽이 눌림) · stress 는 부호가 반대다",
+          len(du) == len(dl) == len(su) == len(sl) == 50 and max(du) < 0 < min(dl) and max(sl) < 0 < min(su), {k: [v[0][:2], v[1][:2]] for k, v in got.items()})
+    says = {"help bend": help_text(binary, "bend"), "help assemble": help_text(binary, "assemble"), "설명서 §13": man[man.index("## 13. bend"):man.index("## 14. indent")],
+            "카탈로그 bend": json.dumps([o for o in ops(cat) if o.get("name") == "bend"], ensure_ascii=False)}
+    wrong = {k: [w for w in ("역응력", "reverse stress", "backward prestress", "locks in place", "shape locked", "backward pre-stress") if w in v] for k, v in says.items()}
+    check("bend: 어느 글도 deform 의 응력을 거꾸로라거나 굽은 꼴이 붙든다고 하지 않는다", not any(wrong.values()) and len(says["카탈로그 bend"]) > 500, wrong)
+    check("bend: help 와 설명서가 오목한 쪽이 눌린다 · 부호가 반대다라고 적는다", all("오목한 쪽이 눌" in says[k] and "반대" in says[k] for k in ("help bend", "설명서 §13")))
 
     print("[HelpCatalogData.inc 가 ops_help.py 와 같은지]")
     p = subprocess.run([sys.executable, os.path.join(REPO, "tools", "help", "gen_help_cpp.py"), "--check"],

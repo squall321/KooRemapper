@@ -511,8 +511,8 @@ CompareDecksOut = _shape("CompareDecksOut", {
                 "없어진 파트와 새 파트가 다 있거나 kept 가 있을 때만, 아니면 null.",
     "parts": "{same(그대로인 수), removed · added · changed 는 {total, items}} — changed 행의 changes 는 {칸: [a, b]}. layer.2.modulus 는 둘째 층의 탄성계수, "
              "material_card.2.3 은 재질 카드 둘째 장의 셋째 칸, layer_order 는 층을 쌓은 차례(새 덱의 층마다 원본의 몇째 층인지), more_cells 는 줄인 칸 수.",
-    "contacts": "parts 와 같은 꼴 — changed 행의 follows 가 true 면 없어진 파트 자리를 새 파트가 이어받은 것뿐이다(파트가 그대로면 null). 마찰 · 이름이 "
-                "달라졌으면 friction · renamed 가, 묶는 접촉이 맞붙는 넓이(상자와 투영 면적으로 셈한 어림)가 달라졌으면 area 가 [a, b]. 접촉 표가 없는 덱이면 null.",
+    "contacts": "parts 와 같은 꼴 — changed 행의 follows 가 true 면 없어진 파트 자리를 새 파트가 이어받은 것뿐이다(파트가 그대로면 null). 마찰 · 이름 · 셸의 접촉면이 "
+                "달라졌으면 friction · renamed · shloff 가, 묶는 접촉이 맞붙는 넓이(상자와 투영 면적으로 셈한 어림)가 달라졌으면 area 가 [a, b]. 접촉 표가 없는 덱이면 null.",
     "checks": "점검 줄 [{level(error · warn · info), code, message, pids?}] — 무엇이 왜 문제이고 어떻게 고치는지.",
 })
 DeckOverviewOut = _shape("DeckOverviewOut", {
@@ -524,11 +524,12 @@ DeckOverviewOut = _shape("DeckOverviewOut", {
     "headline": "덱이 무엇인지 한 줄 — 파트 수 · 질량 · 크기 · 해석의 종류.",
     "purpose": "무엇을 푸는 덱인지 한 문장 — 읽지 못한 설정이 있으면 그것도 말한다.",
     "unit": "단위계 어림 {density, system, mixed(단위가 다른 재질이 섞였나)} — 밀도의 크기로 짐작한 것이고, 모르면 null.",
-    "facts": "{parts, elements, nodes, elements_by_type, materials, contacts, ties, mass(덱 단위), mass_g, mass_unknown(질량을 못 잰 파트 수), size(덱 단위 xyz), size_mm}.",
-    "mass_parts": "질량이 큰 파트 여덟까지 [{pid, title, mass, grams, share(전체에서의 몫 0~1)}].",
+    "facts": "{parts, elements, nodes, elements_by_type, materials, contacts, ties, mass(덱 단위), mass_g, mass_unknown(질량을 못 잰 파트 수), "
+             "bulk(남은 파트를 다 합친 것의 3배가 넘게 무겁고 강체이거나 제품보다 훨씬 넓은 바닥판 따위 [{pid, title, mass, grams}]), core_mass · core_mass_g(bulk 를 뺀 제품의 질량), size(제품의 크기 — 덱 단위 xyz), size_mm}.",
+    "mass_parts": "bulk 를 뺀 파트 가운데 질량이 큰 여덟까지 [{pid, title, mass, grams, share(제품에서의 몫 0~1)}].",
     "materials": "재질 종류 [{material, parts, mass, share}].",
     "time_step": "시간 간격 어림(가장 작은 요소의 길이 ÷ 음속 × 0.9) {dt(덱 단위), seconds, natural(질량을 더하기 전 값), scaled(질량을 더해 키우는 덱인가), "
-                 "governing(정하는 파트 {pid, title, element, length, material …}), gain(그 파트만 풀면 몇 배 커지나), light(전체 질량의 1% 가 안 되는데 간격을 정하는 "
+                 "governing(정하는 파트 {pid, title, element, length, material …}), gain(그 파트만 풀면 몇 배 커지나), light(제품 질량의 1% 가 안 되는데 간격을 정하는 "
                  "파트 묶음 {count, pids, share, gain, dt, seconds} — 없으면 null), parts · after(간격이 작은 차례), cycles(전체 걸음 수), per_ms, rigid · unknown(셈에서 뺀 "
                  "파트), poisson_assumed(포아송비를 0.3 으로 둔 파트 수)}. 재지 못했으면 null.",
     "run": "해석 설정 {end · end_s(종료 시간), frames(결과 그림 장 수), plot · plot_s(그림 간격), velocity(초기 속도 {vector, speed, m_s, drop_height_m, direction}), "
@@ -1198,9 +1199,9 @@ async def compare_decks(
     part_duplicate(같은 번호 두 장) · contact_side_empty · contact_lost(접촉이 없어졌거나 남은 파트가 빠짐) · part_fragment(부품 조각 —
     place_fragment 로 넣고 견준다) · card_gone(하중 · 구속 따위 카드가 없어짐) · density_unit · modulus_unit(탄성계수 ·
     항복응력) · out_of_place · sticks_out(모델 밖) · part_gone(자리가 빔) · tied_area(묶인 넓이) · layer_order(층의 차례) ·
-    contact_plane(셸의 CNTCO) · part_without_elements · mass_shift · source_changed · part_alone · mass_unknown · empty_part · line_part ·
+    contact_plane(CNTCO · SHLOFF) · part_without_elements · mass_shift · source_changed · part_alone · mass_unknown · empty_part · line_part ·
     orphan_nodes · contacts_unknown · contacts_partial · contact_unresolved · materials_not_compared(층 · 재질 칸을 못 견줌 — 다시 올린다) · same_file.
-    걸린 것이 없어도 해석이 맞다는 뜻은 아니다 — 메시 품질, 곡선 · 경계 조건의 값, 묶는 접촉의 간격, 접촉의 마찰 말고 나머지 칸,
+    걸린 것이 없어도 해석이 맞다는 뜻은 아니다 — 메시 품질, 곡선 · 경계 조건의 값, 묶는 접촉의 간격, 접촉의 나머지 칸,
     섹션 옵션, 셸의 법선, 빔 · 스프링 · 집중 질량의 값은 안 본다.
 
     고쳐서 다시 낼 때는 같은 원본으로 새 세션을 만들어 올린다(같은 세션에 올리면 이름에 `_1` 이 붙고 덱은 옛 파일을 쓴다).
@@ -2252,7 +2253,7 @@ CreateCampaignOut = _shape("CreateCampaignOut", {**_CAMPAIGN_CREATED_OUT, "envir
 ListCampaignsOut = _shape("ListCampaignsOut", {
     "total": "거른 전체 캠페인 수(쪽과 무관).",
     "limit": "이 쪽의 limit.", "offset": "이 쪽의 offset.",
-    "campaigns": "이 쪽의 캠페인(최근에 만든 것부터) — create_campaign 응답과 같은 칸 + runs_listed(런 목록의 런 수).",
+    "campaigns": "이 쪽의 캠페인(최근에 만든 것부터) — create_campaign 응답과 같은 칸 + runs_listed(런 목록의 런 수) · runs_reported(그 가운데 리포트를 가진 수).",
     "environment": "응답을 낸 서버 환경.",
 })
 _CAMPAIGN_COUNTS_OUT = "런 수 — {listed, pending, received, skipped, rejected, with_report}. listed = 넷의 합(campaign_ingest_status 와 같은 셈)."
@@ -2619,7 +2620,8 @@ async def list_campaigns(
     한 캠페인의 칸과 상태별 런 수는 `get_campaign`, 런마다의 적재 상태는 `campaign_ingest_status`. 캠페인은 만든 사람만 본다 — 남의
     캠페인은 목록에 없다. 과제(같은 글) · 이름 일부로 거를 수 있다.
 
-    돌려주는 것 — total(거른 전체 수) · limit · offset · campaigns[create_campaign 응답의 칸 + runs_listed(런 목록의 런 수)]."""
+    돌려주는 것 — total(거른 전체 수) · limit · offset · campaigns[create_campaign 응답의 칸 + runs_listed(런 목록의 런 수) · runs_reported(리포트를
+    가진 런 수)]."""
     params: dict = {"limit": limit, "offset": offset}
     if project:
         params["project"] = project
@@ -3148,6 +3150,23 @@ _SetCampaignCriteriaOut = _shape("SetCampaignCriteriaOut", {
     "criteria": ("저장된 기준값 [{part_id, group_key, failure_mode, metric_axis, criterion_value, unit(축의 표준 단위), source_platform, "
                  "source_record_id, version}]."),
     "environment": _CA_ENV})
+_CampaignOverviewOut = _shape("CampaignOverviewOut", {
+    "campaign_id": "캠페인 id.",
+    "measured": "결론을 낼 값이 있나 — false 면 headline 이 까닭을 말하고 표는 비어 있다.",
+    "headline": "가장 중요한 한 문장 — 기준값이 있으면 넘었는지와 가장 크게(또는 빠듯하게) 찬 기준, 없으면 응력이 가장 큰 파트.",
+    "points": ("이어서 볼 문장 [{key(over 넘은 케이스 수 · rest 그 밖에 넘은 기준 · top 응력이 가장 큰 파트 · where 가장 나쁜 방향 · crowd 나쁜 방향이 몰린 쪽 · "
+               "left_out 뺀 런), text}]."),
+    "caveats": "어디까지 믿을 수 있는지 — 오지 않은 런 · 주의 판정 · 섞인 설정 세대 · 덮지 않은 방향 · 재지 못한 기준 · 모르는 단위계(글 목록).",
+    "metric": "parts 의 물리량(peak_stress · peak_g).", "unit": "그 단위.",
+    "parts": "나쁜 파트 여덟까지 [{part_id, name, value, where(실제로 떨어진 쪽), label(덱 축 라벨), run_key, case_key, report_id}].",
+    "sides": "떨어진 쪽마다의 최악 [{side(앞면 · 왼쪽 …), deck(그 쪽의 덱 축 — 「-Y」), n(케이스 수), value, where, in_top}] — headline 의 파트 값이다.",
+    "checks": ("기준마다 [{target, scope(무리 all 의 기준이면 「모든 파트」), axis, axis_label, unit, criterion, value, ratio(1 이상이면 넘음), n(케이스 수), over(넘은 케이스 수), part_id, part, where, label, "
+               "run_key, case_key, report_id, failure_mode, why(재지 못한 까닭)}] — 많이 찬 차례."),
+    "map": "headline 의 파트의 방향 지도 점 {part_id, name, what, metric, unit, limit, points[{key, name, lon, lat, value}]} — 방향이 셋보다 적으면 null.",
+    "left_out": "셈에서 뺀 런 [{reason, runs, text, fix(할 일), tab}].",
+    "counted": "런 수 {listed, with_report, included}.",
+    "next": "다음에 할 일 [{tab(콘솔 캠페인 탭), view, text}] — 급한 차례로 셋까지.",
+    "environment": _CA_ENV})
 _CampaignPartMarginOut = _shape("CampaignPartMarginOut", {
     "campaign_id": "캠페인 id.", "header": _CA_HEADER, "axes": "센 지표 축.", "criteria": "캠페인의 기준값 묶음(set_campaign_criteria 의 것).",
     "rows": ("여유 행 [{target{part_id 또는 group_key}, label, failure_mode, metric_axis, unit, status(ok · criterion_unset · group_unknown), "
@@ -3355,6 +3374,18 @@ async def set_campaign_criteria(
     돌려주는 것 — campaign_id · criteria(저장된 항목 — unit 은 축의 표준 단위 MPa · µε · 빈 글로 고쳐 적힌다) · environment.
     """
     return await _put(ctx, f"/campaigns/{_seg(campaign_id)}/criteria", {"criteria": criteria})
+
+
+@mcp.tool(annotations=_READ)
+async def campaign_overview(campaign_id: Annotated[str, Field(description=_A_CAMPAIGN_ID)], ctx: Context) -> _CampaignOverviewOut:
+    """캠페인이 말하는 결론을 문장으로 돌려준다 — 기준을 넘었는지, 어느 파트가 어느 방향에서 나쁜지, 무엇이 빠졌고 다음에 할 일이 무엇인지.
+
+    「이 캠페인 어때」 · 「통과했어」 · 「왜 숫자가 안 나와」 에 먼저 부른다. 사람에게는 headline 과 points 를 전하고 caveats 를 함께 말한다. 「지금까지 센 런 …
+    지킵니다」 는 뺀 런이나 오지 않은 런이 있다는 뜻이다 — 통과로 옮겨 말하지 않는다. 셈은 campaign_part_margin(기준마다) · campaign_angle_table(각도마다)과
+    같고 기본 거르기(유효 런만 · KE 튐 빼기)만 쓴다 — 거르기를 바꾸거나 표 전체가 필요하면 그 도구들로. 리포트 하나의 결론은 report_headline.
+
+    돌려주는 것 — headline · points · caveats · checks · parts · sides · map · left_out · counted · next · measured · environment."""
+    return await _get(ctx, f"/campaigns/{_seg(campaign_id)}/overview")
 
 
 @mcp.tool(annotations=_READ)
@@ -4423,7 +4454,7 @@ _ReportCaseOut = _shape("ReportCaseOut", {
     "report_id": "리포트 id",
     "case_key": "케이스 키 — sphere 는 각도 런 폴더, impact 는 위치 id(pos_id), deep 은 single",
     "identity": ("케이스 정체 — sphere 는 angle(name · roll · pitch · yaw · category · lon · lat — 실제로 떨어지는 방향: 경도 0 뒷면 · 90 "
-                 "오른쪽 · ±180 앞면, 위도 90 위쪽), impact 는 face · pos_id · pos_x · pos_y"),
+                 "오른쪽 · ±180 앞면, 위도 90 위쪽. 오른쪽 · 위쪽은 리포트의 이름이고 덱의 축으로는 -X · -Y 다), impact 는 face · pos_id · pos_x · pos_y"),
     "num_states": "결과 상태(state) 수",
     "success": "정상 종료 여부",
     "parts_metrics": f"파트 번호 → 지표(peak_stress {UNIT_STRESS} · peak_g {UNIT_ACCEL} · peak_disp {UNIT_LENGTH} · safety_factor …)",
@@ -4441,7 +4472,7 @@ _ReportHeadlineOut = _shape("ReportHeadlineOut", {
     "caveats": "어디까지 믿을 수 있는지 — 표본 간격 · 이름과 다른 방향 · 비어 있는 값 · 큰 응력의 뜻 (글 목록)",
     "metric": "결론을 낸 물리량(peak_stress · peak_g · peak_disp)", "unit": "그 물리량의 단위",
     "parts": "나쁜 파트 여덟까지 [{part_id, name, value, g, safety_factor, case_key, where(실제로 떨어진 쪽)}]",
-    "sides": "떨어진 쪽마다의 최악 [{side(앞면 · 뒷면 · 왼쪽 …), n(케이스 수), value, where, in_top(가장 나쁜 케이스들에 든 수)}] — 한 케이스가 여러 쪽에 들 수 있다. "
+    "sides": "떨어진 쪽마다의 최악 [{side(앞면 · 뒷면 · 왼쪽 …), deck(그 쪽의 덱 축 — 「-Y」), n(케이스 수), value, where, in_top(가장 나쁜 케이스들에 든 수)}] — 한 케이스가 여러 쪽에 들 수 있다. "
              "각도 낙하가 아니면 비어 있다",
     "findings": "같은 소견끼리 묶은 줄 [{severity, title, count, critical, parts[{part_id, name, severity, text, detail, safety_factor}], detail, recommendation}]",
     "previous": "견준 앞 리포트 {id, label, n_cases} — 같은 세션 · 종류 · 낙하 높이의 바로 앞 것, 없으면 null",
@@ -4853,7 +4884,7 @@ CompareReportsOut = _shape("CompareReportsOut", {
     "kinds": "{리포트 id: kind}", "note": "kind 가 섞였을 때 경고(아니면 null)",
     "parts": "[part_id · part_name · by_report{리포트 id: {worst_stress(MPa) · worst_stress_case · min_safety_factor}}] — "
              "part_id 글자 순",
-    "verdicts": "첫 리포트에 견준 결론 [{id, headline, points[{key, text}], caveats[], ratio(최악값의 배), same_places(같은 방향으로 짝지은 수), "
+    "verdicts": "첫 리포트에 견준 결론 [{id, headline, points[{key, text}], caveats[], ratio(두 리포트에 다 있는 파트로 셈한 최악값의 배 — 함께 있는 파트가 없으면 null), same_places(같은 방향으로 짝지은 수), "
                 "same_set(방향 세트가 거의 같은가)}] — 리포트가 여덟을 넘으면 비어 있다",
     "unit": "결론에 쓴 값의 단위(기준 리포트의 것)",
 })

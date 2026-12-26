@@ -75,8 +75,8 @@ export async function deckOverview(sessionId: string, fileId: number): Promise<D
   const { data } = await api.get(`/sessions/${sessionId}/files/${fileId}/overview`)
   return unwrap<DeckOverview>(data)
 }
-export async function deckThumbnail(sessionId: string, fileId: number): Promise<Blob> {
-  const { data } = await api.get(`/sessions/${sessionId}/files/${fileId}/thumbnail.png`, { responseType: 'blob' })
+export async function deckThumbnail(sessionId: string, fileId: number, signal?: AbortSignal): Promise<Blob> {
+  const { data } = await api.get(`/sessions/${sessionId}/files/${fileId}/thumbnail.png`, { responseType: 'blob', signal })
   return data as Blob
 }
 export async function updateSession(id: string, patch: Partial<{ name: string; description: string; status: string; task_key: string | null; dev_rev: string | null; visibility: SessionVisibility }>): Promise<SessionSummary> {

@@ -8,8 +8,9 @@
   사람이 그 말을 믿고 잘못된 해석을 돌린다 — 그래서 못 읽은 칸은 null 이어야 하고, 다른 카드의 값을 가져오면 안 된다.
 
 무엇을 보나.
-  A. 종료 시간 · TSSFAC · DT2MS · d3plot DT — 고정폭 · 콤마 · LONG · 인클루드 안 · 여럿이면 뒤의 것
-  B. 초기 속도 — _GENERATION(VX 는 넷째 칸 · 두 줄 하나) · 맨 카드(둘째 줄) · _NODE · _RIGID_BODY(줄마다) · 가장 빠른 것 · 0 뿐이면 null
+  A. 종료 시간 · 종료 단계 · TSSFAC · DT2MS · d3plot 의 DT · LCDT · NPLTC — 고정폭 · 콤마 · LONG · 인클루드 안 · 여럿이면 뒤의 것
+  B. 초기 속도 — _GENERATION(VX 는 넷째 칸 · 두 줄 하나) · 맨 카드(둘째 줄) · _NODE · _RIGID_BODY(줄마다) · *PART_INERTIA(다섯 줄, IRCS 1 이면
+     여섯 줄에 하나) · 가장 빠른 것 · 0 뿐이면 null
   C. 못 읽은 칸(&변수)은 null + unread · 카드가 없으면 null · 빈 칸은 0 · *END 뒤와 들여쓴 줄은 읽지 않는다
   D. 국소 좌표계(ICID) · 각속도 표지
   E. shares_nodes_with — 절점을 나누는 이웃만 · 떨어진 파트는 빈 목록
@@ -108,6 +109,12 @@ def main():
     run("A 인클루드 안", {"m.k": deck("*INCLUDE\nrun.k\n"), "run.k": cards}, endtim=0.002, d3plot_dt=5e-5)
     run("A 주석과 지수 꼴(2.0-3)", deck("*CONTROL_TERMINATION\n$#  endtim\n" + f10("2.0-3") + "\n"), endtim=0.002)
 
+    run("A 종료 단계 · 곡선 · 장 수", deck("*CONTROL_TERMINATION\n" + f10("0.0", "1000") + "\n*DATABASE_BINARY_D3PLOT\n" + f10("0.002", "5", "0", "100") + "\n"),
+        endtim=0, endcyc=1000, d3plot_dt=0.002, d3plot_lcdt=5, d3plot_npltc=100)
+    run("A 적지 않은 칸은 0 · 카드가 없으면 null", deck("*CONTROL_TERMINATION\n" + f10("0.002") + "\n"), endcyc=0, d3plot_lcdt=None, d3plot_npltc=None)
+    run("A 못 읽은 장 수는 null", deck("*DATABASE_BINARY_D3PLOT\n" + f10("0.002", "0", "0", "&n") + "\n"), d3plot_dt=0.002, d3plot_npltc=None,
+        unread=["*DATABASE_BINARY_D3PLOT NPLTC &n"])
+
     print("[B 초기 속도]")
     gen = "*INITIAL_VELOCITY_GENERATION\n"
     speed("B _GENERATION 의 VX 는 넷째 칸", gen + f10("1", "1", "0.0", "0.0", "0.0", "-5420.0", "0", "0") + "\n" + f10(*["0.0"] * 6, "0", "0") + "\n",
@@ -117,6 +124,13 @@ def main():
           [0, 0, -9], rows=3)
     speed("B _RIGID_BODY", "*INITIAL_VELOCITY_RIGID_BODY\n" + f10("1", "0.0", "7.0", "0.0") + "\n", [0, 7, 0])
     speed("B 0 뿐이면 null", gen + f10("1", "1", "0.0", "0.0", "0.0", "0.0", "0", "0") + "\n" + f10(*["0.0"] * 6) + "\n", None)
+
+    inertia = lambda pid, ircs, *v: "\n".join(["body %d" % pid, f10(pid, 1, 1), f10("3.0", "2.0", "12.0", "5.76E-8", ircs, 0), f10("1.E-6", "0.0", "0.0", "1.E-6", "0.0", "1.E-6"), f10(*v)]
+                                              + ([f10("1.0", "0.0", "0.0", "0.0", "1.0", "0.0")] if ircs else [])) + "\n"
+    speed("B *PART_INERTIA — 다섯 줄에 하나, IRCS 1 이면 여섯 줄", "*PART_INERTIA\n" + inertia(8, 1, "0.0", "0.0", "-5.0", "0.0", "0.0", "0.0") + inertia(9, 0, "0.0", "-8.0", "0.0", "0.0", "0.0", "0.0"),
+          [0, -8, 0], keyword="*PART_INERTIA", rows=2, local=False)
+    speed("B *PART_INERTIA 의 속도가 0 이면 null", "*PART_INERTIA\n" + inertia(8, 0, "0.0", "0.0", "0.0", "0.0", "0.0", "0.0"), None)
+    run("B *PART_INERTIA 의 각속도", deck("*PART_INERTIA\n" + inertia(8, 0, "0.0", "0.0", "0.0", "0.0", "3.0", "0.0")), velocity=None, spin=True)
 
     print("[C 못 읽은 칸 · 없는 카드]")
     run("C 카드가 없으면 null", deck(), endtim=None, tssfac=None, dt2ms=None, d3plot_dt=None, velocity=None, spin=False, unread=[])

@@ -16,6 +16,7 @@
   F-5 ★mid_surface — 0.001 도 기울어도 여덟 장이고 판의 가운데에 있다
   F-6 ★replace 의 simple_bent — 0.001 도 기운 기준과 그대로의 기준이 같은 메시를 낸다
   F-7 ★위로 솟은 자리의 비탈(60 도)은 윗면에 들고 판의 옆면은 들지 않는다
+  F-10 ★파트를 적지 않고 돌릴 때 솔리드에 붙은 셸(윗면 · 가운데 · 아랫면)이 솔리드의 자유면을 가리지 않는다 — 셸이 없는 덱과 같은 면. 떨어진 셸은 all 만 옮긴다. 단독이 assemble 과 같다
 
 usage: test_surface_sides.py <KooRemapper 바이너리>
 """
@@ -112,6 +113,27 @@ def main():
     c.put("m.k", plate()[0])
     rc, log, d = c.op("m.k", step("replace", 1, detail_flat="det.k", simple_bent="ref.k"))
     c.check("F-9 ★simple_bent 에 셸 덱 — rc 1 · 까닭 · shell_bent 로 주라고 말한다", rc == 1 and d is None and "솔리드가 없다" in log and "shell_bent" in log, (rc, log[-300:]))
+    bad = []                                                                  # 두 층 솔리드 판(2 x 2 x 2)에 셸 넉 장을 붙인다 — 층 사이에 붙은 셸은 어느 자유면도 아니다
+    for z in (None, 0, 1, 2):
+        for apart in (False, True):
+            g, els, sh = Grid(), [], []
+            for k in range(8):
+                els += rows(k + 1, 1, g.hexa(k % 2, k // 2 % 2, k // 4))
+            for k in range(4 if z is not None else 0):
+                sh += rows(11 + k, 2, g.quad(k % 2, k // 2, z))
+            sh += rows(20, 2, g.quad(10, 0, 5)) if apart else []
+            c.put("m.k", deck(["*PART", "p", ("c", 1, 1, 1), "*PART", "s", ("c", 2, 2, 1), "*SECTION_SOLID", ("c", 1, 1), "*SECTION_SHELL", ("c", 2, 2, "1.0", 3), ("c",) + ("0.1",) * 4] + STEEL +
+                              ["*ELEMENT_SOLID"] + els + (["*ELEMENT_SHELL"] + sh if sh else []), g))
+            for face, want in (("top", 4), ("bottom", 4), ("mid", 4), ("all", 24 + apart)):
+                how = {"mid_surface": "true"} if face == "mid" else {"face": face}
+                rc, log, d = c.op("m.k", step("extract_surface", 0, output_pid=9, thickness=0.1, **how))
+                rc2, log2 = c.run("extract-surface", "m.k", "s.k", *(("--mid-surface",) if face == "mid" else ("--face", face)), "--thickness", "0.1", "--output-pid", "9")
+                s = Deck(c.path("s.k")) if rc2 == 0 else None
+                at = lambda x: sorted(tuple(sorted(x.nodes[n] for n in ns)) for _, pid, ns in x.elems.values() if pid == 9) if x else []
+                flat = {"top": 2, "bottom": 0, "mid": 1}.get(face)
+                if rc or rc2 or len(at(s)) != want or at(d) != at(s) or (flat is not None and any(abs(p[2] - flat) > 1e-6 for q in at(s) for p in q)):
+                    bad.append((z, apart, face, rc, rc2, len(at(d)), len(at(s)), log2[-200:]))
+    c.check("F-10 ★솔리드에 붙은 셸이 자유면을 가리지 않는다 — 붙은 자리 셋과 없음 · 떨어진 셸 · 단독과 assemble · 서른두 판", not bad, bad[:3])
     return c.done()
 
 

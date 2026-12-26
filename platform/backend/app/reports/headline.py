@@ -19,9 +19,13 @@ OFF_NAME_DEG = 20.0        # 이름이 가리키는 방향과 이만큼 넘게 �
 # 땅에 닿는 면 → `_angle_vec` 축의 법선. 앞의 것부터 부른다(뒷면 · 오른쪽 · 위쪽 꼭짓점)
 FACES = {"뒷면": (0, 0, -1), "앞면": (0, 0, 1), "오른쪽": (1, 0, 0), "왼쪽": (-1, 0, 0), "위쪽": (0, 1, 0), "아래쪽": (0, -1, 0)}
 AXES = (("앞면", "뒷면"), ("위쪽", "아래쪽"), ("왼쪽", "오른쪽"))
+# 그 면이 덱에서는 어느 축인가 — 생성기의 이름은 보는 사람 기준이라 x · y 가 덱과 반대다(F3_Right 는 덱의 -X, F5_Top 은 -Y 로 떨어진다 — sphere 리포트의
+# chartDir 와 같은 규약). 낱말만 보고 덱의 엉뚱한 쪽을 고치지 않게 늘 함께 적는다
+DECK = {"오른쪽": "-X", "왼쪽": "+X", "위쪽": "-Y", "아래쪽": "+Y", "뒷면": "-Z", "앞면": "+Z"}
 WORDS = {"Back": "뒷면", "Front": "앞면", "Right": "오른쪽", "Left": "왼쪽", "Top": "위쪽", "Bottom": "아래쪽"}
 SHAPE = {"face": "", "edge": " 모서리", "corner": " 꼭짓점"}
 UNIT = {"SI": "Pa", "si": "Pa", "kg-mm-ms": "GPa"}      # 그 밖(ton-mm-s · g-mm-ms …)은 MPa
+TO_MPA = {"Pa": 1e-6, "MPa": 1.0, "GPa": 1e3}
 YIELDED = "항복을 넘은 파트"
 RANK = {"CRITICAL": 0, "WARNING": 1, "INFO": 2}
 FINDINGS = (      # (제목의 꼴, 묶음 이름, 할 일)
@@ -60,7 +64,7 @@ def _dot(a, b) -> float:
 
 def direction(identity: dict, kind: str) -> dict | None:
     """케이스의 방향 · 위치 — {name(생성기의 이름), text(실제로 떨어진 쪽), side(가장 가까운 면), sides(60° 안의 면 — 모서리는 둘, 꼭짓점은 셋),
-    off(이름과 다른 쪽인가)}."""
+    deck(덱의 축 — 「-X-Z」. 위치에는 없다), off(이름과 다른 쪽인가)}."""
     if kind == "impact":
         pos = identity.get("pos_id") or identity.get("face")
         return {"name": str(pos), "text": str(pos), "side": identity.get("face"), "sides": {identity.get("face")}, "off": False} if pos else None
@@ -69,20 +73,25 @@ def direction(identity: dict, kind: str) -> dict | None:
         return None
     v = parser._angle_vec(a)
     key, err = parser._nearest_base(v)
-    text = " · ".join(n for n, f in FACES.items() if _dot(key, f) > 0) + SHAPE[parser._base_category(key)] + (" 근처" if err > 10 else "")
+    faces = [n for n, f in FACES.items() if _dot(key, f) > 0]
+    text = " · ".join(faces) + SHAPE[parser._base_category(key)] + (" 근처" if err > 10 else "")
     named = [FACES[WORDS[w]] for w in str(a.get("name") or "").split("_") if w in WORDS]
     aim = [sum(c) for c in zip(*named)] if named else None
     size = math.sqrt(_dot(aim, aim)) if aim else 0
     return {"name": str(a.get("name") or "") or text, "text": text, "side": max(FACES, key=lambda n: _dot(v, FACES[n])), "sides": {n for n, f in FACES.items() if _dot(v, f) >= 0.5 - 1e-9},
+            "deck": "".join(axis for n, axis in DECK.items() if n in faces),
             "off": bool(size) and _dot(v, aim) / size < math.cos(math.radians(OFF_NAME_DEG))}
 
 
 def _where(d: dict) -> str:
-    return d["name"] if d["name"] == d["text"] else f"{d['name']}({'실제로는 ' if d['off'] else ''}{d['text']})"
+    """「E01_Back_Right(뒷면 · 오른쪽 모서리, 덱 -X-Z)」. 위치에는 덱의 축이 없다."""
+    said = [] if d["name"] == d["text"] else [("실제로는 " if d["off"] else "") + d["text"]]
+    said += [f"덱 {d['deck']}"] if d.get("deck") else []
+    return d["name"] + (f"({', '.join(said)})" if said else "")
 
 
 def where_text(identity: dict | None, kind: str) -> str | None:
-    """케이스가 어디인가 한 마디 — 「E01_Back_Right(뒷면 · 오른쪽 모서리)」. 방향 · 위치가 없으면 None."""
+    """케이스가 어디인가 한 마디 — 「E01_Back_Right(뒷면 · 오른쪽 모서리, 덱 -X-Z)」. 방향 · 위치가 없으면 None."""
     d = direction(identity or {}, kind)
     return _where(d) if d else None
 
@@ -184,7 +193,7 @@ def headline(kind: str, parts: list | None, cases: list, *, summary: dict | None
         say("where", text)
     sides, crowd = _sides_table(mine, kind)
     if crowd:
-        say("crowd", f"{josa(what, '이', '가')} 큰 {place} {crowd['top']}개 가운데 {', '.join(f'{n}개는 {s}' for s, n in crowd['sides'])}으로 떨어질 때입니다 — 전체 {place}에서 이쪽은 {crowd['share']:.0%}입니다.")
+        say("crowd", f"{josa(what, '이', '가')} 큰 {place} {crowd['top']}개 가운데 {_crowd(crowd, sides)}으로 떨어질 때입니다 — 전체 {place}에서 이쪽은 {crowd['share']:.0%}입니다.")
     old = (previous or {}).get(key)
     if old and (not stress or UNIT.get(previous.get("unit_system") or "", "MPa") == unit):
         r, n = v1 / old, previous.get("n_cases")
@@ -218,6 +227,12 @@ def headline(kind: str, parts: list | None, cases: list, *, summary: dict | None
     return {"measured": True, "headline": lead, "points": points, "caveats": caveats, "metric": key, "unit": unit, "parts": rows, "sides": sides, "findings": grouped}
 
 
+def _crowd(crowd: dict, sides: list[dict]) -> str:
+    """쏠린 면 — 「7개는 위쪽(덱 -Y)」."""
+    deck = {r["side"]: r["deck"] for r in sides}
+    return ", ".join(f"{n}개는 {s}" + (f"(덱 {deck[s]})" if deck.get(s) else "") for s, n in crowd["sides"])
+
+
 def _sides_table(rows: list[tuple[float, dict | None]], kind: str) -> tuple[list[dict], dict | None]:
     """면마다의 최댓값과 나쁜 방향이 쏠린 면 — 방향이 열둘은 있어야 쏠림을 말한다. 모서리 · 꼭짓점은 닿는 면마다 센다."""
     rows = sorted(((v, d) for v, d in rows if d and d["side"]), key=lambda r: -r[0])
@@ -230,7 +245,7 @@ def _sides_table(rows: list[tuple[float, dict | None]], kind: str) -> tuple[list
     for s in order:
         mine = [(v, d) for v, d in rows if s in d["sides"]]
         if mine:
-            table.append({"side": s, "n": len(mine), "value": mine[0][0], "where": _where(mine[0][1]), "in_top": sum(s in d["sides"] for _, d in top)})
+            table.append({"side": s, "deck": DECK.get(s), "n": len(mine), "value": mine[0][0], "where": _where(mine[0][1]), "in_top": sum(s in d["sides"] for _, d in top)})
     table.sort(key=lambda r: -r["value"])
     if kind != "sphere" or len(rows) < 12:
         return table, None

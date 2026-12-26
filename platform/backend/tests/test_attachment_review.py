@@ -404,6 +404,79 @@ async def test_the_next_revision_carries_what_nobody_decided(db, ready):
         await _cleanup([u, other])
 
 
+async def _returned(db, u, src, name="돌려받은 덱") -> Session:
+    """부품 앱이 src 의 덱을 고쳐 돌려준 세션."""
+    deck, = await services.session_inputs(db, src)
+    r = await _call(u, "POST", "/sessions", json={"name": name, "derived_from": {"session_id": src.id, "app": "BatteryForge", "files": [{"filename": "deck.k", "sha256": deck.sha256}]}})
+    s = await db.get(Session, r.json()["data"]["id"])
+    s.task_key, s.dev_rev = src.task_key, src.dev_rev
+    rel = f"{s.storage_path}/back.k"
+    storage.abs_path(rel).parent.mkdir(parents=True, exist_ok=True)
+    storage.abs_path(rel).write_bytes(storage.abs_path(deck.rel_path).read_bytes() + b"$ edited\n")
+    db.add(SessionFile(session_id=s.id, filename="back.k", rel_path=rel, kind="input", size_bytes=1, sha256=storage.sha256_of(storage.abs_path(rel))))
+    await db.commit()
+    return s
+
+
+async def test_deleting_the_deck_above_does_not_release_what_is_open(db, ready):
+    """앞 세션을 지우면 거슬러 볼 것이 없어져 막던 것이 풀렸다(12-26) — 지울 때 남은 줄을 이어 지은 세션에 옮긴다."""
+    u = await _user(db)
+    try:
+        ready(u)
+        _, b = await _open(db, u)
+        kid = await _returned(db, u, b)
+        grand = await _returned(db, u, kid, "한 번 더 고친 덱")
+        for s in (kid, grand):
+            assert "PID 8 ↔ PID 3" in (await _held(u, s))[0]
+        assert (await _call(u, "DELETE", f"/sessions/{b.id}")).status_code == 200
+        for s in (kid, grand):
+            await db.refresh(s)
+            assert "PID 8 ↔ PID 3" in (await _held(u, s))[0]
+        view = await _view(u, kid)
+        assert view["status"] == "pending" and view["inherited"] == [{"session_id": None, "pid": 8, "with": [3]}] and view["unread"] is False
+        assert "left" not in (await _call(u, "GET", f"/sessions/{kid.id}")).json()["data"]["derived_from"]      # 지운 세션의 번호를 내보이지 않는다
+        assert [sid for sid, _ in await _todo(u)] == [grand.id]
+        await _choose(db, u, kid)                                # 여기서 정하면 그 덱에서 이어 지은 것까지 풀린다
+        assert await _held(u, kid) == await _held(u, grand) == [] and await _todo(u) == []
+        # 정한 덱을 지우면 풀린 채로 남는다
+        assert (await _call(u, "DELETE", f"/sessions/{kid.id}")).status_code == 200
+        await db.refresh(grand)
+        assert await _held(u, grand) == []
+        # 옮겨 적은 것이 없으면(이 판 전에 지운 세션) 모른다고 하고 멈춘다
+        async with SessionLocal() as fresh:
+            row = await fresh.get(Session, grand.id)
+            row.derived_from = {k: v for k, v in row.derived_from.items() if k != "left"}
+            await fresh.commit()
+        why, = await _held(u, grand)
+        assert "앞 세션이 지워져" in why and (await _view(u, grand))["unread"] is True
+    finally:
+        await _cleanup([u])
+
+
+async def test_one_open_decision_is_asked_once_and_never_pushed_out(db, ready):
+    """같은 결정을 여럿이 기다리면 한 줄이다. 정할 것이 없는 세션이 앞에 많아도 빠지지 않는다 — 앞의 여섯만 보던 때(12-26)에는 사라졌다."""
+    u = await _user(db)
+    try:
+        ready(u)
+        prior, b = await _open(db, u)
+        kids = [await _returned(db, u, b, f"돌려받은 {i}") for i in range(3)]
+        (sid, why), = await _todo(u)
+        assert sid == b.id and "PID 8 ↔ PID 3" in why and "3개가 기다립니다" in why
+        for i in range(8):                                       # 원본에서 돌아온, 정할 것이 없는 새 덱 여덟
+            await _returned(db, u, prior, f"다른 덱 {i}")
+        assert [s for s, _ in await _todo(u)] == [b.id]
+        # 앞 덱에서 고를 수 없으면(입력 덱이 둘) 저마다 묻는다
+        rel = f"{b.storage_path}/other.k"
+        storage.abs_path(rel).write_bytes(b"*KEYWORD\n*END\n")
+        db.add(SessionFile(session_id=b.id, filename="other.k", rel_path=rel, kind="input", size_bytes=1, sha256=storage.sha256_of(storage.abs_path(rel))))
+        await db.commit()
+        assert sorted(s for s, _ in await _todo(u)) == sorted(k.id for k in kids)
+        mine, = (await _view(u, b))["candidates"]
+        assert mine["deck"] is None and mine["decks"] == 2
+    finally:
+        await _cleanup([u])
+
+
 async def test_a_part_deleted_later_is_not_asked_about(db, ready):
     u = await _user(db)
     try:

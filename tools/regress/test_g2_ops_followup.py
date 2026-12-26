@@ -17,7 +17,9 @@
   - generate-var --no-scale 은 곡면(type: curved) 경로도 reference.dimensions 를 그대로 쓴다
     (도움말이 "use YAML lengths as-is" 라 반대로 읽혔다).
 """
+import atexit
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -25,7 +27,6 @@ import tempfile
 FAILS = []
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
-SCRATCH = os.path.join(REPO, "build", "scratch")
 
 BOX = ("output: box.k\nlx: 20.0\nly: 10.0\nlz: 2.0\nnx: 4\nny: 2\nnz: 1\nrho: 7.85e-9\nE: 210000.0\nnu: 0.3\n"
        "mid: 1\nsecid: 1\npid: 1\npart_title: PLATE\n")
@@ -107,8 +108,9 @@ def run(binary, cwd, *args):
 
 
 def mkd(prefix):
-    os.makedirs(SCRATCH, exist_ok=True)
-    return tempfile.mkdtemp(prefix=prefix, dir=SCRATCH)
+    d = tempfile.mkdtemp(prefix=prefix)
+    atexit.register(shutil.rmtree, d, True)
+    return d
 
 
 def write(d, name, text):

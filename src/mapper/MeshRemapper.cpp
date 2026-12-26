@@ -619,6 +619,7 @@ bool MeshRemapper::step5_CopyElements() {
     // 옵션 변형 표지도 옮긴다 — 쓰기가 그 요소를 맨 `*ELEMENT_SOLID` 에서 빼고 원본의 변형 블록(덧카드째)을 그대로 둔다(D17 · 2026-12-04)
     resultMesh_.inheritVariants(*flatMesh_);
     resultMesh_.partSolidElform = flatMesh_->partSolidElform;   // 쓰기가 20 절점 육면체와 사면체(ELFORM 27)를 가른다
+    resultMesh_.cubicTetParts = flatMesh_->cubicTetParts;       // 섹션이 없는 파트는 이것으로
     resultMesh_.partSolidCardNodes = flatMesh_->partSolidCardNodes;   // 원본 요소 줄의 카드 줄 수
     // 2차 솔리드의 전체 절점 목록도 옮긴다 — 없으면 쓰기가 코너 여덟만 한 줄 꼴로 써 중간절점이 덱에서 빠졌다(ELFORM 23 맨 카드) ·
     // `_H20` 은 쓰기 관문에 걸렸다(2026-12-04)

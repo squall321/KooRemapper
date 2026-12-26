@@ -131,7 +131,7 @@ public:
     // 자식의 키워드가 부모와 다를 때 그 자식 → 변형 키워드 차례(Mesh::variantKeywords) — fillet 이 변환 옵션 육면체(`_H8TOH20` …)를 나눈 사면체
     //   자식은 `_TET4TOTET10`(2026-12-04 · δ6a 설계 「권고대로 모두」)
     std::unordered_map<int, int> addedVariantKw_;
-    // ★맨 셸 덧카드(*ELEMENT_SHELL_THICKNESS · _BETA · _MCID · _OFFSET · _DOF 와 그 조합 — 맨 셸 갈래가 읽고 변형 표에 없다 · 2026-12-04 F2) —
+    // ★맨 셸 덧카드(*ELEMENT_SHELL_THICKNESS · _BETA · _MCID · _OFFSET · _DOF · 변환 옵션과 그 조합 — 맨 셸 갈래가 읽고 변형 표에 없다 · 2026-12-04 F2) —
     //   요소 EID → 덱의 그 카드(블록 키워드 · 칸 폭 · Card 1 뒤 줄들). refine 이 쪼갠 자식에 물려줄 때 쓴다(shellOptSourceOf 가 처음 부를 때 짓는다)
     struct ShellOptSrc {
         std::string keyword;          // 블록 키워드(대문자 · 접미사 뗌)
@@ -139,6 +139,7 @@ public:
         std::vector<size_t> rest;     // Card 1 뒤 줄(rawLines_ 자리) — 두께(Card 2 · 3) · OFFSET(Card 4) · DOF(Card 5)
         bool thick = false;           // THICKNESS · BETA · MCID — Card 2 가 두께
         bool midside = false;         // Card 1 에 N5-N8 — Card 3(THIC5-8)이 있다
+        bool conversion = false;      // 변환 옵션(`_SHL4_TO_SHL8`)이 붙은 블록 — 덧카드가 없어도 담는다(2026-12-26)
         size_t line = 0;              // Card 1 줄(rawLines_ 자리)과 그 글 — 뒤 op 이 rawLines_ 에 줄을 끼우거나 지우면(PIDREF 이관 · matdb …)
         std::string card1;            //   자리가 밀린다 — 찾을 때 글이 다르면 표를 다시 짓는다(δ8a M8 · 2026-12-05)
     };
@@ -146,7 +147,8 @@ public:
     bool shellOptBuilt_ = false;
     const ShellOptSrc* shellOptSourceOf(int eid);
     // refine 의 셸 자식 → (부모 EID · 자식 코너의 두께 THIC1-4 — 부모의 두께 칸을 자식 코너 자리에서 보간)
-    struct ShellOptChild { int parent = 0; std::array<double, 4> thic{}; };
+    //   noConversion — 1차 ELFORM 을 받아 변환 옵션을 뗀 것(키워드의 나머지 · 덧카드는 부모의 것 그대로)
+    struct ShellOptChild { int parent = 0; std::array<double, 4> thic{}; bool noConversion = false; };
     std::unordered_map<int, ShellOptChild> addedShellOptFrom_;
     // fillet 의 야코비안 고침이 쪼개지 않고 둔 옵션 변형 요소(D17) — 비지 않으면 applyFillet 이 거절한다
     std::vector<int> jacobianVariantSkipped_;
@@ -325,7 +327,7 @@ public:
     std::string unsolvedMids(const MidVars& vars, const std::set<int>& only) const;     // 그렇게 풀지 못한 주 덱의 파트(only 가 비지 않으면 그 가운데) — 없으면 빈 글
     // 그 파트의 MID — 리더의 파트 · `*PART` 카드(주 덱 · 인클루드 · 넣을 블록). 못 찾으면 0
     int partMidAnywhere(int pid) const;
-    std::string optionPartWhy(int pid) const;                                          // 옵션이 붙은 *PART 라 못 고치는 까닭(아니면 빈 글)
+    std::string optionPartWhy(int pid) const { return optionPartWhy(rawLines_, pid); }   // 옵션이 붙은 *PART 라 못 고치는 까닭(아니면 빈 글)
     // 길이를 모르는 재질 묶음(꼴을 모름) 뒤쪽에 `*PART` 가 가리키는 다른 MID 가 쌓여 있으면 그 까닭(IGA 베끼기 — 빈 글이면 괜찮다)
     std::string stackedNeighborAfter(int mid) const;
     bool applySplit(const SplitOperation& op);
@@ -467,12 +469,18 @@ public:
     // `info --strict` 의 겹침 — 3차 3판 L-09 에서 공개 자리로)
     static std::map<int, std::vector<size_t>> sectionDefinitionLines(const std::vector<std::string>& lines);
 
+    // matswap 번들 파일의 줄 — 덱의 머리(`*KEYWORD…` · `*TITLE`)와 첫 *END 뒤는 뺀다. LONG=Y 번들이면 까닭을 던진다. afterEnd 는 *END 뒤의 키워드 수.
+    //   단독(YAML · 옛 자리 인자) · assemble 이 같이 쓴다
+    static std::vector<std::string> matswapBundleLines(const std::string& path, size_t& afterEnd);
+    static std::string matswapAfterEndText(size_t afterEnd);
     // ★F5-1(사용자 결정 2026-12-12 · δ8a M14) — matswap 번들 섹션의 차수 검사. 단독(YAML · 옛 자리 인자) · assemble 이 같이 쓴다.
     //   번들 카드(PARAMETER · PART 뺀 줄)에서 번들 PART 의 SECID 섹션을 찾아 키워드 · ELFORM(매개변수는 resolve 로)을 낸다 — 없으면 false
     static bool matswapBundleSection(const std::vector<std::string>& cards, int bundleSecid, const std::function<int(const std::string&)>& resolve,
                                      std::string& keyword, int& elform);
     // `*PART` 변형(옵션 · 층 꼴)이 정의하는 PID → 그 키워드 — 번호 커서와 같은 훑기(단독 matswap 의 거절 글도 쓴다)
     static std::map<int, std::string> definedPartVariantIds(const std::vector<std::string>& lines);
+    // 옵션이 붙은 *PART 라 못 고치는 까닭(「PID n 의 」 뒤에 잇는다 · 아니면 빈 글) — 단독 merge 도 같은 글을 쓴다
+    static std::string optionPartWhy(const std::vector<std::string>& lines, int pid);
     // 섹션 키워드 · ELFORM 의 종류(0 솔리드 · 1 셸 · -1 그 밖)와 차수(2 · 1 · 모름 0 — 사용자 정의 101 ~ 105 · 셸 201 · 두께 셸 · 옵션 섹션)
     static int matswapSectionOrder(const std::string& keyword, int elform, int& kind);
     // 파트의 그 종류 요소를 꼴 이름별로(2차 · 1차) 센다 — order(eid) 가 2 · 1 이면 그 차수(같은 실행의 앞 op 이 바꾼 차수 · 0 이면 메시대로),

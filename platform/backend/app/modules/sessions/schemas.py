@@ -9,8 +9,9 @@ from pydantic import AfterValidator, BaseModel, Field, field_validator
 def public_origin(d: dict | None, *, full: bool = False) -> dict | None:
     """계보 칸의 응답 꼴 — 지은 사람의 이메일(by)은 DB 에만 둔다(사용자 결정 12-22 · 포털 계약 §1).
 
-    부품 앱이 적은 긴 칸(files · notes)과 부착 검토의 칸(moves · review)은 세션 하나를 볼 때(full)만 싣는다."""
-    hide = {"by"} if full else {"by", "files", "notes", "moves", "review"}
+    부품 앱이 적은 긴 칸(files · notes)과 부착 검토의 칸(moves · review)은 세션 하나를 볼 때(full)만 싣는다. 지운 앞 세션에서 옮겨 둔 줄(left)은 볼 수 없는
+    세션의 번호가 들 수 있어 싣지 않는다 — 부착 검토가 가려서 보인다."""
+    hide = {"by", "left"} if full else {"by", "left", "files", "notes", "moves", "review"}
     return {k: v for k, v in d.items() if k not in hide} if isinstance(d, dict) else None
 
 

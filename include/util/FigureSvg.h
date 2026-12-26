@@ -121,12 +121,14 @@ inline std::vector<std::pair<int, int>> secondOrderSolidPids(const Mesh& mesh) {
         const bool incomplete = mesh.getPartIncompleteSolids().count(pe.first) > 0;
         if (!cornersKnownElform(ef) || incomplete) out.push_back(pe);
     }
-    // 섹션이 덱에 없는 파트(나눈 덱의 조각) — ELFORM 을 몰라 요소의 절점 수로 본다: 15 · 21 · 40 절점은 코너 차례가 없는 정식뿐이다(ELFORM 은 0 으로 싣는다)
+    // 섹션이 덱에 없는 파트(나눈 덱의 조각) — ELFORM 을 몰라 요소의 절점 수로 본다: 15 · 21 · 40 절점은 코너 차례가 없는 정식뿐이고, 20 절점은 리더가 자리로 가른
+    //   사면체만이다(ELFORM 은 0 으로 싣는다)
     std::map<int, bool> bare;
     for (const auto& [eid, all] : mesh.solidAllNodes) {
         const Element* e = mesh.getElement(eid);
         if (!e || mesh.getPartSolidElform().count(e->partId)) continue;
-        if (all.size() == 15 || all.size() == 21 || all.size() == 40 || mesh.getPartIncompleteSolids().count(e->partId)) bare[e->partId] = true;
+        if (all.size() == 15 || all.size() == 21 || all.size() == 40 || mesh.cubicTetParts.count(e->partId) || mesh.getPartIncompleteSolids().count(e->partId))
+            bare[e->partId] = true;
     }
     for (const auto& b : bare) out.emplace_back(b.first, 0);
     return out;

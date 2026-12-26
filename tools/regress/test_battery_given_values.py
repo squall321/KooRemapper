@@ -9,6 +9,7 @@
   G-1 ★파우치 셸마다(윗면 · 아랫면 · 옆면 · 둥근 모서리) 초기 응력이 σ(I - n n) — 법선 방향이 0 이고 면 안의 두 축이 σ 다 · 두께 점 다섯이 같다
   G-2 ★σ = 파우치 재질의 E × 비율 — 덱의 파우치 재질 카드에 적힌 E 와 같다(주지 않으면 69000)
   G-3 ★merge_cc — 구리의 몫이 cu_cc / (cu_cc + al_cc) 다 · 섞은 층의 넓이당 무게가 두 포일의 합과 같다 · 기본 두께를 그대로 적은 덱은 적지 않은 덱과 바이트가 같다
+  G-4 ★쓰는 덱이 없는 값 — 권취의 pouch_expand_ratio · merge_cc 와 어느 꼴이든 pouch_gap 은 [WARN] 한 줄로 말한다(단독 · assemble) · 쓰는 덱이 있으면 말이 없다
 
 usage: test_battery_given_values.py <KooRemapper 바이너리>
 """
@@ -19,6 +20,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from test_battery_phase2_swell import HOST  # noqa: E402
 from test_battery_swell_ramp import cards  # noqa: E402
 
 FAILS, N = [], [0]
@@ -109,6 +111,33 @@ def main():
             ok = rc == 0 and c and a and mix
             check("G-3 ★cu_cc %g · al_cc %g — 구리의 몫 %.2g 로 섞고(E %g) 넓이당 무게가 두 포일의 합이다" % (cu, al, f, f * 110000 + (1 - f) * 69000),
                   ok and abs(mix[2] / (f * c[2] + (1 - f) * a[2]) - 1) < 1e-3 and abs(mix[0] * (cu + al) / (c[0] * cu + a[0] * al) - 1) < 1e-3 and abs(mix[1] / (mix[2] / 2 / (1 + mix[3])) - 1) < 1e-3, (rc, c, a, mix, out[-200:]))
+
+        print("[G-4 쓰는 덱이 없는 값]")
+        def given(kind, keys, cmd="battery"):
+            """(rc, 덱 글, 그 값들에 대한 [WARN] 줄)"""
+            for f in os.listdir(d):
+                os.remove(os.path.join(d, f))
+            small = "wound:\n  n_winds: 2\n" if kind == "wound" else "geometry:\n  n_unit_cells: 1\n"
+            for f, t in (("c.yaml", "output: o\ntier: -1\nmodel_type: %s\n" % kind + small + keys), ("h.k", HOST + "*END\n"), ("a.yaml", "base_model: h.k\noutput: m.k\noperations:\n  - type: battery\n    config: c.yaml\n")):
+                open(os.path.join(d, f), "w").write(t)
+            r = subprocess.run([b, cmd, "c.yaml" if cmd == "battery" else "a.yaml"], cwd=d, capture_output=True, text=True, timeout=300)
+            text = "".join(open(os.path.join(d, f), errors="replace").read() for f in sorted(os.listdir(d)) if f.endswith(".k") and f != "h.k")
+            return r.returncode, text, [l.strip() for l in (r.stdout + r.stderr).splitlines() if "[WARN]" in l and ("쓰이지 않는다" in l or "덱에서만 쓰인다" in l)]
+
+        plain = {k: given(k, "") for k in ("wound", "stacked")}
+        for kind, key, word in (("wound", "pouch_expand_ratio: 0.002\n", "pouch_expand_ratio"), ("wound", "merge_cc: true\n", "merge_cc"), ("wound", "pouch_gap: 0.5\n", "pouch_gap"), ("stacked", "pouch_gap: 0.5\n", "pouch_gap")):
+            for cmd in ("battery", "assemble"):
+                rc, t, w = given(kind, key, cmd)
+                whole = cmd == "battery" and word != "merge_cc"   # 권취의 merge_cc 는 아무 파트도 쓰지 않는 재질 카드 한 장을 더 적는다
+                check("G-4 ★%s · %s · %s — [WARN] 한 줄%s" % (cmd, kind, key.strip(), " · 덱은 바이트까지 그대로" if whole else ""), rc == 0 and (not whole or t == plain[kind][1]) and len(w) == 1 and "[battery] %s " % word in w[0], (rc, w))
+        check("G-4 안 준 값에는 말이 없다(두 꼴)", all(plain[k][0] == 0 and not plain[k][2] for k in plain), [plain[k][2] for k in plain])
+        rc, t, w = given("stacked", "pouch_expand_ratio: 0.002\nmerge_cc: true\n")
+        check("G-4 적층의 두 값에는 말이 없다 — 덱에 쓰인다", rc == 0 and not w and "*INITIAL_STRESS_SHELL" in t and "CuAl" in t, (rc, w))
+        rc, t, w = given("wound", "merge_cc: false\npouch_expand_ratio: 0\n")
+        check("G-4 끈 값에는 말이 없다", rc == 0 and not w and t == plain["wound"][1], (rc, w))
+        for types, want in (("[wound, stacked]", 0), ("[wound]", 1)):
+            rc, t, w = given("stacked", "merge_cc: true\nbatch:\n  model_types: %s\n" % types)
+            check("G-4 %sbatch.model_types: %s — %s" % ("★" if want else "", types, "권취뿐이라 말한다" if want else "적층 덱에 쓰이므로 말이 없다"), rc == 0 and len(w) == want, (rc, w))
     finally:
         shutil.rmtree(d, ignore_errors=True)
     print("\n%s — %d 항" % ("ALL PASS" if not FAILS else "FAIL %d" % len(FAILS), N[0]))

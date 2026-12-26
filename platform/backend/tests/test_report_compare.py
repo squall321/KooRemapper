@@ -44,9 +44,9 @@ def test_same_directions_are_compared_one_by_one():
     t = _texts(o)
     assert t["same"] == "같은 방향 6개끼리 견주면 1개에서 높아지고 4개에서 낮아졌습니다(방향마다의 최댓값)."      # 왼쪽 305 → 500 하나만 높다 · 아래쪽 320 → 325 는 비슷하다
     assert t["parts"] == "견준 파트 3개 가운데 1개가 높아지고 1개가 낮아졌습니다. 가장 크게 높아진 파트는 PKG · Motor입니다(100 → 150 MPa). 가장 크게 낮아진 파트는 Front · Metal입니다(1,300 → 650 MPa)."
-    assert t["worst"] == "가장 나쁜 파트는 두 리포트 모두 Front · Metal입니다." and t["where"] == "가장 나쁜 방향도 같습니다 — F5_Top(위쪽)." and "middle" not in t and o["caveats"] == []
+    assert t["worst"] == "가장 나쁜 파트는 두 리포트 모두 Front · Metal입니다." and t["where"] == "가장 나쁜 방향도 같습니다 — F5_Top(위쪽, 덱 -Y)." and "middle" not in t and o["caveats"] == []
     row = r["parts"][0]
-    assert row["part_id"] == 1 and row["by"]["a"] == {"value": 1300.0, "mid": 307.5, "case_key": "a-F5_Top", "where": "F5_Top(위쪽)", "safety_factor": None} and row["by"]["b"]["value"] == 650.0
+    assert row["part_id"] == 1 and row["by"]["a"] == {"value": 1300.0, "mid": 307.5, "case_key": "a-F5_Top", "where": "F5_Top(위쪽, 덱 -Y)", "safety_factor": None} and row["by"]["b"]["value"] == 650.0
 
 
 def test_worst_value_and_the_middle_can_disagree_when_the_directions_differ():
@@ -107,6 +107,32 @@ def test_reasons_not_to_trust_the_comparison_are_said():
     r = compare([a, si])
     assert r["others"][0]["headline"] == "최악 응력이 2.0배입니다 — 100 → 200 MPa." and r["parts"][0]["by"]["b"]["value"] == pytest.approx(200.0)
     assert r["others"][0]["caveats"][-1] == "응력 단위가 다른 리포트입니다(MPa · Pa) — MPa로 바꿔 적었습니다."
+
+
+def test_only_parts_in_both_reports_decide_the_conclusion():
+    """가장 나쁘던 파트가 새 리포트에 없으면(부품을 갈아 번호가 바뀐 개정) 나머지가 다 높아졌는데도 최악값은 낮아져 보인다 — 다 있는 파트로만 견준다."""
+    old = _rep("a", dict(zip(FACE, (900, 1046, 880, 905, 1000, 920))), motor=373.0)
+    new = _rep("b", {n: 1 for n in FACE}, motor=522.0)
+    for c in new["cases"]:
+        c["parts_metrics"] = {"2": c["parts_metrics"]["2"], "3": {"peak_stress": 70.0}, "8": {"peak_stress": 300.0}}
+    o = compare([old, new])["others"][0]
+    assert o["headline"] == "두 리포트에 다 있는 파트로 보면 최악 응력이 40% 높습니다 — 373 → 522 MPa." and o["ratio"] == pytest.approx(522 / 373)
+    assert _texts(o)["same"] == "같은 방향 6개끼리 견주면 6개에서 높아지고 0개에서 낮아졌습니다(방향마다의 최댓값)."
+    assert _texts(o)["worst"] == "두 리포트에 다 있는 파트 가운데 가장 나쁜 파트는 두 리포트 모두 PKG · Motor입니다."
+    assert o["caveats"] == ["한쪽에만 있는 파트 2개는 견주지 않았습니다. 그 가운데 가장 큰 값은 기준 리포트에만 있는 Front · Metal(1,046 MPa)입니다."]
+    # 다 있는 파트가 하나도 없으면 견주지 않는다
+    for c in new["cases"]:
+        c["parts_metrics"] = {"8": {"peak_stress": 300.0}}
+    o = compare([old, new])["others"][0]
+    assert o["headline"] == "번호가 같은 파트가 하나도 없어 견주지 못했습니다." and o["ratio"] is None and o["points"] == [] and len(o["caveats"]) == 1
+
+
+def test_two_single_drops_in_different_directions_are_not_a_design_change():
+    o = compare([_rep("a", {"F1_Back": 522}), _rep("b", {"F5_Top": 664})])["others"][0]
+    assert o["headline"] == "최악 응력이 27% 높습니다 — 522 → 664 MPa. 다만 두 리포트의 방향이 다릅니다."
+    assert o["caveats"] == ["한 방향씩만 푼 리포트인데 그 방향이 다릅니다(F1_Back(뒷면, 덱 -Z) · F5_Top(위쪽, 덱 -Y)) — 설계가 같아도 값이 달라집니다."]
+    same = compare([_rep("a", {"F1_Back": 522}), _rep("b", {"F1_Back": 664})])["others"][0]
+    assert same["headline"] == "최악 응력이 27% 높습니다 — 522 → 664 MPa." and same["caveats"] == []
 
 
 def test_impact_places_and_single_runs():

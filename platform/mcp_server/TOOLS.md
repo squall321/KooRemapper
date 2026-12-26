@@ -41,7 +41,7 @@ MCP 서버는 streamable-http로 뜨고, 들어온 `Authorization: Bearer kr_...
 | `import_session_files` | session_id, from_session_id, file_ids[] | POST /sessions/{id}/files/import | 보이는 남의 세션의 파일을 내 세션으로 복사(상대 경로 그대로 · `meta.imported_from` 출처 · 하나라도 없으면 아무것도 안 가져옴) |
 | `session_includes` | session_id | GET /sessions/{id}/includes | 덱 묶음 — 주 덱 · 파일마다 상대 경로 · sha256 · 역할(덱을 가져갈 때 이 한 번) · 참조된 *INCLUDE 가 세션에 다 있나 — **op 전에 확인**(빠지면 산출물이 LS-DYNA 에서 깨진다). 세션 폴더 밖을 가리키는 이름은 `run_operation` 이 늘 422 로 거절한다 — 파일을 올리고 덱의 이름을 고친다 |
 | `deck_overview` | session_id, file_id? | GET /sessions/{id}/files/{file_id}/overview | 덱 하나의 요지 — 한 줄(`headline`) · 단위계 · 질량이 큰 파트 · 재질 종류 · 시간 간격을 정하는 파트와 그것을 풀면 몇 배 빨라지는지(`time_step`) · 해석 설정 · 돌릴 준비 · 눈에 띄는 것(고치는 오퍼레이션 이름과 함께). file_id 를 비우면 주 덱. 세션 화면의 「개요」 와 같은 값 |
-| `compare_decks` | session_id, file_id?, base_session_id?, base_file_id?, limit? | POST /deck-compare | 두 덱의 차이 — 없어진 · 새 · 바뀐 파트와 접촉, 질량, 자리, 점검 줄(빠지거나 두 번 부른 파일 · 끊긴 접촉 · 묶는 접촉이 맞붙는 넓이 · 층의 차례 · 셸의 접촉면(CNTCO) · 단위 · 자리 · 모델 밖으로 나온 파트). 목록은 앞 10줄(limit). 돌려받은 세션이면 session_id 하나로 — 원본은 계보에서 찾는다. 올릴 때 잰 메타를 읽는다(CNTCO 만 파일에서) |
+| `compare_decks` | session_id, file_id?, base_session_id?, base_file_id?, limit? | POST /deck-compare | 두 덱의 차이 — 없어진 · 새 · 바뀐 파트와 접촉, 질량, 자리, 점검 줄(빠지거나 두 번 부른 파일 · 끊긴 접촉 · 묶는 접촉이 맞붙는 넓이 · 층의 차례 · 셸의 접촉면(CNTCO · 접촉마다의 SHLOFF) · 단위 · 자리 · 모델 밖으로 나온 파트). 목록은 앞 10줄(limit). 돌려받은 세션이면 session_id 하나로 — 원본은 계보에서 찾는다. 올릴 때 잰 메타를 읽는다(CNTCO 만 파일에서) |
 | `deck_upload_instructions` | files?, session_id?, source_session_id? | (안내 전용) | 큰 덱과 인클루드를 REST 로 올리는 curl 명령을 차례대로 — 한글 이름이면 이름 바꾸기부터 · 상대 경로 · 한 요청에 여러 파일 |
 | `inspect_file` | session_id, file_id | GET …/files/{id}/inspect | 단일 파일 상세 메타 — 닫힘 자체는 `meta.modelmeta.include_closure`(modelmeta JSON 의 `model.include_closure`): 이름별 항목은 `names[]` 배열(항목마다 name · file(적은 파일 · 주 덱 폴더 기준) · line · found · what(followed · unresolved · cycle · depth_cut) · why), 따라가지 않은 카드는 `not_followed[]` 배열, `complete` · `depth_cut` |
 | `delete_file` | session_id, file_id | DELETE …/files/{id} | 파일 1건 삭제 |
@@ -119,7 +119,7 @@ rejected(거절 — 까닭은 `reject_reason`)이고, `ingest_state` 는 그 런
 | 도구 | 인자 | REST | 설명 |
 |---|---|---|---|
 | `create_campaign` | name, project?, dev_rev?, analysis_method?, analysis_target?, doe_strategy?, drop_height_mm?, duration_ms?, thickness_axis?, impactor?, health_thresholds?, required_extractions? | POST /campaigns | 캠페인을 만든다. 같은 이름을 이미 썼으면 오류(409) — 글에 있던 캠페인의 id 가 있다. 만든 사람만 본다(목록 · 하나 · 고침 · 지우기는 아래 네 도구) |
-| `list_campaigns` | project?, q?, limit?, offset? | GET /campaigns | 내 캠페인 목록(최근에 만든 것부터) — total · 쪽(limit 1~200 · 기본 50) · 줄마다 만들기 칸 + runs_listed. 과제(같은 글) · 이름 일부(대소문자 무시)로 거른다 |
+| `list_campaigns` | project?, q?, limit?, offset? | GET /campaigns | 내 캠페인 목록(최근에 만든 것부터) — total · 쪽(limit 1~200 · 기본 50) · 줄마다 만들기 칸 + runs_listed · runs_reported(리포트를 가진 런). 과제(같은 글) · 이름 일부(대소문자 무시)로 거른다 |
 | `get_campaign` | campaign_id | GET /campaigns/{id} | 캠페인 하나 — 만들기 칸 + 상태별 런 수(`counts` — 적재 상태와 같은 셈) |
 | `update_campaign` | campaign_id, name?, project?, dev_rev?, analysis_method?, analysis_target?, doe_strategy?, drop_height_mm?, duration_ms?, thickness_axis?, impactor?, clear? | PATCH /campaigns/{id} | 설명 칸을 고친다 — 준 칸만 · `clear` 의 칸은 비운다(REST 는 null) · 검사는 만들기와 같다 · 같은 이름은 409(그 id · 아무것도 안 바뀐다) · `changed`. 설정 구역은 `set_campaign_settings` |
 | `delete_campaign` | campaign_id | DELETE /campaigns/{id} | 캠페인 · 런 목록 · 무리 · 기준값 · 자리(지표)를 지운다 — **런에 묶였던 리포트 · 세션 · 파일과 묶음 판은 남긴다**(캠페인 밖 리포트가 된다 · 런의 출처 · 건강 · 추출은 함께 사라진다). `removed` · `kept` 수. 주인만 · 다시 지우면 404 |
@@ -134,6 +134,7 @@ rejected(거절 — 까닭은 `reject_reason`)이고, `ingest_state` 는 그 런
 | `build_report_bundle` | campaign_ids[], spec({tables[]({kind, metrics?, parts?}), figures?({roles?, exts?}), include_invalid?}), as_of?, bundle_id?, label? | POST /bundles | 보고서용 묶음을 짓는다(DF-13) — 표 종류 runs · case_metrics · part_peaks · 그림 인용(파일 id · sha256 · 영상 빼고). 주소(`bundle_id`)에 판을 쌓고, 숫자가 같으면 판을 올리지 않는다(`unchanged`) · 다르면 `changes_counts`. 숫자마다 `source_path` · 수치 기준 줄(`basis.line`) · 인용 꼴(`citation`). 한 판 200,000 개까지 |
 | `report_bundle` | bundle_id? · campaign_id?(하나만), version?, items?, limit?, offset? | GET /bundles/{id} · GET /campaigns/{id}/bundles/latest | 묶음의 판 하나(기본 마지막) — 머리 · 명세 · 표 · 그림 · 출처 · 바뀐 숫자 · 판 목록. `items=true` 면 숫자 항목 쪽(`source` 는 출처 경로를 푼 것) |
 | `report_bundle_diff` | bundle_id, from_version?, to_version? | GET /bundles/{id}/diff | 두 판 사이 바뀐 숫자 — 더해짐 · 빠짐 · 값 바뀜(옛 값 → 새 값). 기본은 마지막 판과 그 앞 판 |
+| `campaign_overview` | campaign_id | GET /campaigns/{id}/overview | 캠페인의 결론 — 기준을 넘었는지 · 가장 나쁜 파트와 방향 · 어디까지 믿을 수 있나 · 뺀 런과 할 일(`next`). 셈은 여유 표와 같다. 콘솔 캠페인 「개요」 와 같은 글 |
 | `set_campaign_part_groups` | campaign_id, groups[]({group_key, label?, part_ids[], part_key?}) | PUT /campaigns/{id}/part-groups | 부품 무리를 통째로 바꾼다(빈 목록이면 지우고 all = 모든 파트로 센다) |
 | `campaign_angle_table` | campaign_id, metrics?, groups?, thickness_axis?, include_invalid?, include_ke_jump?, config_generation?, limit?, offset? | GET /campaigns/{id}/angle-table | 각도마다 방향(요청서 식 · 덱 틀) · 범주(face · edge · corner) · 라벨(26 방향) · 충격 수 · 두 번째 충격 · 첫 KE · 무리별 피크(시각 ms · 충격 차수 · KE 비) |
 | `campaign_angle_stats` | campaign_id, metric?, groups?, thickness_axis?, include_invalid?, include_ke_jump?, config_generation?, top? | GET /campaigns/{id}/angle-stats | n · 제외(excluded_ke_jump) · 다회 충격 비율 · 무리별 분포 · 상위 · 하위 · 범주별 · 라벨별 · 덮임 |
@@ -271,7 +272,7 @@ StepForge 에 묶인 앞 세션의 이월 파생(POST /sessions/{id}/derive — 
 ## 검증
 - `mcp_server/smoke.py` — 도구 노출 수 + 전체 op 파이프라인 + 에러 전파를 러닝 스택에 대고
   확인(스택 없으면 자동 skip). 기대 도구 수는 하드코딩하지 않고 `server.py` 의 `@mcp.tool(`
-  수에서 뽑는다 — 위 표의 도구 수(현재 145개)와 같아야 한다.
+  수에서 뽑는다 — 위 표의 도구 수(현재 146개)와 같아야 한다.
 - `mcp_server/figures_smoke.py` · `mcp_server/deckops_smoke.py` — 그림 도구와 **덱을 쓰는 op**(새 op 은 `CASES` 에
   한 줄 더한다)을 살아 있는 스택에서 끝까지 부른다. 게시 바이너리·API·MCP 가 하나라도 낡으면 빨개진다.
 - `backend/tests/test_parity.py` — 광고 카운트(`mcp_tools`)와 실제 `@mcp.tool` 수 일치 강제.

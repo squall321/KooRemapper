@@ -88,6 +88,7 @@ function SessionView({ session }: { session: SessionDetail }) {
   const onOpChange = (op: string) => {
     const next = new URLSearchParams(search)
     if (op) next.set('op', op); else next.delete('op')
+    next.set('tab', 'run')                     // ?op= 만 있는 링크로 왔을 때 고른 것을 비워도 이 갈래에 남는다
     next.delete('example')
     setRequest((cur) => (cur ? { ...cur, op } : cur))
     setSearch(next, { replace: true })

@@ -144,9 +144,9 @@ void writeShellKFile(std::ostream& out,
     out << "*END\n";
 }
 
-// 솔리드 덱과 그 인클루드 닫힘이 정의하는 파트 번호(`*PART` 카드 — PID · SECID 가 양수인 줄)와 가장 큰 섹션 번호(`*SECTION_*` 데이터 줄의
-// 첫 칸 — 넘치게 센다: 크게 세면 새 SECID 가 더 위로 갈 뿐이다). 파일마다 제 `*KEYWORD` 폭 · 키워드 접미사로 자른다.
-void scanDeckIds(const std::vector<std::string>& lines, std::set<int>& pids, long long& maxSec) {
+// 솔리드 덱과 그 인클루드 닫힘의 가장 큰 섹션 번호(`*SECTION_*` 데이터 줄의 첫 칸 — 넘치게 센다: 크게 세면 새 SECID 가 더 위로 갈 뿐이다).
+// 파일마다 제 `*KEYWORD` 폭 · 키워드 접미사로 자른다.
+void scanMaxSection(const std::vector<std::string>& lines, long long& maxSec) {
     const int deckFw = deckFieldWidth(lines);
     std::string kw;
     int fw = 10;
@@ -157,13 +157,7 @@ void scanDeckIds(const std::vector<std::string>& lines, std::set<int>& pids, lon
             continue;
         }
         if (!deckscan::isDataLine(l)) continue;
-        const auto f = deckscan::cardFields(l, fw);
-        if (kw == "*PART" || kw == "*PART_TITLE") {
-            const int pid = deckscan::fieldInt(f, 0);
-            if (pid > 0 && deckscan::fieldInt(f, 1) > 0) pids.insert(pid);
-        } else if (kw.rfind("*SECTION_", 0) == 0) {
-            maxSec = std::max<long long>(maxSec, deckscan::fieldInt(f, 0));
-        }
+        if (kw.rfind("*SECTION_", 0) == 0) maxSec = std::max<long long>(maxSec, deckscan::fieldInt(deckscan::cardFields(l, fw), 0));
     }
 }
 
@@ -212,15 +206,18 @@ int runExtractSurface(const std::string& solidFile,
             if (mainLines.empty() && ln.size() >= 3 && ln.compare(0, 3, "\xEF\xBB\xBF") == 0) ln.erase(0, 3);
             mainLines.push_back(ln);
         }
-        scanDeckIds(mainLines, usedPids, maxSecId);
-        auto addMids = [&](const std::vector<std::string>& lines, int deckFw) {
-            for (const auto& p : part_cards::parts(lines, deckFw)) if (!p.layered && p.mid > 0) optionMids.emplace(p.pid, p.mid);
+        scanMaxSection(mainLines, maxSecId);
+        auto addParts = [&](const std::vector<std::string>& lines, int deckFw) {
+            for (const auto& p : part_cards::parts(lines, deckFw)) {
+                usedPids.insert(p.pid);   // 옵션 꼴 · 층 파트까지(2026-12-26 — 예전엔 맨 *PART 만 세어 --output-pid 가 *PART_CONTACT 의 번호와 겹쳐도 지었다 · rc 0)
+                if (!p.layered && p.mid > 0) optionMids.emplace(p.pid, p.mid);
+            }
         };
         const int mainFw = deckFieldWidth(mainLines);   // 머리 없는 인클루드는 주 덱의 폭으로 읽는다
-        addMids(mainLines, mainFw);
+        addParts(mainLines, mainFw);
         for (const auto& inc : include_closure::readScan(solidFile, mainLines).files) {
-            scanDeckIds(inc.lines, usedPids, maxSecId);
-            addMids(inc.lines, mainFw);
+            scanMaxSection(inc.lines, maxSecId);
+            addParts(inc.lines, mainFw);
         }
     }
     for (const auto& [eid, e] : mesh.elements) { (void)eid; usedPids.insert(e.partId); }
@@ -278,7 +275,10 @@ int runExtractSurface(const std::string& solidFile,
     std::map<FaceKey, FaceVal> faceMap;
 
     int elemsScanned = 0;
+    // 솔리드의 면을 먼저 다 세고 셸은 나중에 — 셸은 솔리드의 면 수를 올리지 않는다(2026-12-26 — 예전엔 셸을 붙인 솔리드 면이 두 요소의 면이 되어 자유면에서 빠졌다)
+    for (const bool shells : {false, true})
     for (const auto& [eid, elem] : mesh.elements) {
+        if ((elem.type == ElementType::QUAD4) != shells) continue;
         if (opts.filterPid > 0 && elem.partId != opts.filterPid) continue;
         ++elemsScanned;
         const Vector3D inside = surfacesides::centerOf(elem.nodeIds, meshPos);
@@ -289,7 +289,7 @@ int runExtractSurface(const std::string& solidFile,
             const FaceKey key = topo::faceKey(fn);
             auto it = faceMap.find(key);
             if (it == faceMap.end()) faceMap[key] = {1, {orig, inside, elem.partId, elem.type}};
-            else ++it->second.count;
+            else if ((it->second.face.type == ElementType::QUAD4) == shells) ++it->second.count;
         }
     }
 

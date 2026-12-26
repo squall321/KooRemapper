@@ -5,13 +5,13 @@ import logging
 import re
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Query, Request, Response, UploadFile, status
 from fastapi.responses import FileResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
-from app.models import Session, User
+from app.models import Session, SessionFile, User
 from app.modules.ontology import services as onto_svc
 from app.modules.auto import services as auto_svc
 from app.modules.sessions import deck_compare, deck_overview
@@ -102,9 +102,9 @@ async def list_sessions(
                  if any(needle in x.casefold() for x in (s.name, s.description, s.task_key) if x)]
     rows = every[offset : offset + limit]
     owners = await _owners(db, {s.user_id for s, _ in rows if s.user_id != user.id})
-    decks = await svc.deck_rows(db, [s.id for s, _ in rows])
     shown = [s.id for s, _ in rows[:BRIEF_MAX]] if brief else []
     briefs, done = await svc.deck_briefs(db, shown), await svc.activity(db, shown)
+    decks = await svc.deck_rows(db, [s.id for s, _ in rows])
     data = []
     for s, count in rows:
         data.append(_session_out(s, viewer=user, owner=owners.get(s.user_id), file_count=count,
@@ -730,25 +730,29 @@ async def deck_overview_of_file(
     오퍼레이션 `op`), 눈에 띄는 것(`findings[]` — error · warn · info 차례), 한 줄 요지(`headline`). 올릴 때 잰 메타만 읽어 바로 답한다. 합격 · 불합격은
     가르지 않는다. K파일이 아니거나 재지 못했으면 `measured` 가 false 이고 까닭이 `why` 에 있다."""
     f = await _require_viewable_file(db, user, session_id, file_id)
-    lost, cards = deck_overview.closure(svc, await svc.list_files(db, session_id), f)
+    lost, cards, whole = deck_overview.closure(svc, await svc.list_files(db, session_id), f)
     return ok({"session_id": session_id, "file_id": f.id, "filename": f.filename,
-               **await asyncio.to_thread(deck_overview.overview, f.meta, missing=lost, cards=cards)})
+               **await asyncio.to_thread(deck_overview.overview, f.meta, missing=lost, cards=cards, whole=whole)})
 
 
-async def _surface(db, user, session_id: str, file_id: int, mode: str, pids: str | None) -> tuple["surfmesh.SurfMesh", list[int] | None]:
-    """보이는 파일의 표면을 캐시에서 꺼내거나 만든다 — 세션의 올린 파일 지문 묶음이 열쇠에 든다(인클루드가 바뀌면 다시 잰다)."""
+async def _surface_of(db, user, session_id: str, file_id: int) -> tuple[SessionFile, str, str]:
+    """보이는 파일과 그 표면의 열쇠 조각 둘(덱의 지문 · 세션의 올린 파일 지문 묶음 — 인클루드가 바뀌면 다시 잰다)."""
     f = await svc.get_viewable_file(db, user, session_id, file_id)
     if f is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "파일을 찾을 수 없습니다.")
-    pl = _pid_list(pids)
     files = await svc.list_files(db, session_id)
-    sig = surfmesh.session_signature([(x.filename, x.sha256) for x in files if x.kind == "input" or x.id == f.id])
+    return f, f.sha256 or f"file:{f.id}", surfmesh.session_signature([(x.filename, x.sha256) for x in files if x.kind == "input" or x.id == f.id])
+
+
+async def _surface(db, user, session_id: str, file_id: int, mode: str, pids: str | None) -> tuple["surfmesh.SurfMesh", list[int] | None]:
+    """보이는 파일의 표면을 캐시에서 꺼내거나 만든다."""
+    f, sha, sig = await _surface_of(db, user, session_id, file_id)
+    pl = _pid_list(pids)
     # 읽기는 끝났다 — 표면을 만드는 바이너리(캐시가 없으면 최대 surface_mesh_timeout_s)가 도는 동안 트랜잭션을 열어 두지 않는다(바뀐 것
     # 목록의 울타리가 그 시작에 멈춘다 · changes/services.py 머리글). 읽은 객체는 만료되지 않는다(expire_on_commit=False).
     await db.commit()
     try:
-        sm = await surfmesh.get_surface(storage.abs_path(f.rel_path), file_sha=f.sha256 or f"file:{f.id}", session_sig=sig,
-                                        mode=mode, pids=pl)
+        sm = await surfmesh.get_surface(storage.abs_path(f.rel_path), file_sha=sha, session_sig=sig, mode=mode, pids=pl)
     except surfmesh.SurfMeshError as e:
         raise HTTPException(e.status, e.message)
     return sm, pl
@@ -795,19 +799,26 @@ _THUMBS = asyncio.Semaphore(1)       # 표면을 동시에 둘까지 만드는 �
 async def deck_thumbnail(
     session_id: str,
     file_id: int,
+    if_none_match: str | None = Header(None),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
     """덱의 작은 그림(PNG 480 × 320 · 배경이 비친다) — 3D 뷰어의 겉면과 같은 표면 · 같은 파트 색. 덱이 같으면 한 번만 그린다. 그릴 면이 없거나 덱이 너무 크면
-    까닭과 함께 4xx 다."""
+    까닭과 함께 4xx 다. 브라우저는 볼 때마다 묻고(ETag), 덱도 올린 파일도 그대로면 그리지 않고 304 다 — 하루 동안 묻지 않던 때는 인클루드를 올리거나 같은
+    이름의 산출을 다시 낸 뒤에도 옛 그림이 보였다."""
+    _, sha, sig = await _surface_of(db, user, session_id, file_id)
+    tag = f'"{surfmesh.cache_key(sha, sig, "outer", None, settings.surface_mesh_outer_max_triangles)}-{thumbnail.VERSION}"'
+    kept = {"Cache-Control": "private, no-cache", "ETag": tag}
     await db.commit()          # 차례를 기다리는 동안 DB 연결을 붙잡지 않는다(카드 스물넷이 한꺼번에 부른다)
+    if if_none_match and tag in if_none_match:
+        return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=kept)
     async with _THUMBS:
         sm, _ = await _surface(db, user, session_id, file_id, "outer", None)
         try:
             path = await asyncio.to_thread(thumbnail.ensure, sm.bin_path, sm.summary)
         except (ImportError, ValueError) as e:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, f"작은 그림을 그리지 못했습니다 — {e}")
-    return FileResponse(path, media_type="image/png", headers={"Cache-Control": "private, max-age=86400"})
+    return FileResponse(path, media_type="image/png", headers=kept)
 
 
 async def _deck_and_sig(db, user, ref) -> tuple:
@@ -935,7 +946,8 @@ async def compare_decks(
     # 원본에도 있던 파일은 새 덱의 탓이 아니다
     no_end = [(f.filename, bool(f.meta.get("final_newline"))) for f in old.values() if f.id != fb.id and f.sha256 not in shas
               and (got := deck_compare.whole_counts(f.meta)) and not got.get("*END")]
-    (missing_a, cards_a), (missing_b, cards_b) = deck_overview.closure(svc, files_a, fa), deck_overview.closure(svc, files_b, fb)
+    (missing_a, cards_a, whole_a), (missing_b, cards_b, whole_b) = deck_overview.closure(svc, files_a, fa), deck_overview.closure(svc, files_b, fb)
+    cards_a, cards_b = cards_a if whole_a else None, cards_b if whole_b else None          # 다 세지 못한 덱끼리는 카드 수를 견주지 않는다
     out = await asyncio.to_thread(deck_compare.compare, fa.meta, fb.meta, missing_a=missing_a, missing_b=missing_b, moved=moved, newer=newer,
                                cards_a=cards_a, cards_b=cards_b, no_end=no_end, cntco=(await cntco(files_a, fa, cards_a), await cntco(files_b, fb, cards_b)),
                                same_file=bool(fa.sha256) and fa.sha256 == fb.sha256, limit=body.limit)

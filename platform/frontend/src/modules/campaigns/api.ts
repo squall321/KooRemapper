@@ -41,6 +41,7 @@ export interface Campaign {
   required_extractions: RequiredItem[] | null
   created_at: string
   runs_listed?: number
+  runs_reported?: number
   counts?: Counts
   environment?: string
 }
@@ -57,6 +58,26 @@ export interface CampaignFields {
   duration_ms?: number | null
   thickness_axis?: 'X' | 'Y' | 'Z' | null
   impactor?: Impactor | null
+}
+
+/** 어디서 나온 값인가 — 떨어진 쪽(리포트 화면과 같은 말) · 덱 축 라벨 · 그 런의 리포트 */
+export interface Spot { where: string; label: string | null; run_key: string; case_key: string; report_id: string }
+/** 기준 하나의 여유 — ratio 1 이상이면 넘은 것, null 이면 재지 못했고 why 가 까닭이다 */
+export interface OverviewCheck extends Partial<Spot> {
+  target: string; /** 「모든 파트」 의 기준이면 그 말 */ scope: string | null; axis: string; axis_label: string; unit: string; criterion: number; value: number | null; ratio: number | null
+  n: number; over: number; part_id: number | string | null; part: string | null; failure_mode: string | null; why: string | null
+}
+/** 캠페인의 결론(GET /campaigns/{id}/overview) — 문장은 서버가 짓는다 */
+export interface CampaignOverview {
+  measured: boolean; headline: string; caveats: string[]; metric: 'peak_stress' | 'peak_g' | null; unit: string | null
+  points: Array<{ key: 'over' | 'rest' | 'top' | 'where' | 'crowd' | 'left_out'; text: string }>
+  parts: Array<Spot & { part_id: number; name: string; value: number }>
+  sides: Array<{ side: string; /** 그 쪽의 덱 축 */ deck: string | null; n: number; value: number; where: string; in_top: number }>
+  checks: OverviewCheck[]
+  map: { part_id: number | string; name: string; what: string; metric: string; unit: string; limit: number | null; points: Array<{ key: string; name: string; lon: number; lat: number; value: number }> } | null
+  left_out: Array<{ reason: string; runs: number; text: string; fix: string | null; tab: string | null }>
+  counted: { listed: number; with_report: number; included: number }
+  next: Array<{ tab: string; view: string | null; text: string }>
 }
 
 /** 실패 봉투의 data.campaign_id — 같은 이름이 있으면(409) 그 캠페인 */
@@ -82,6 +103,10 @@ export async function createCampaign(body: CampaignFields & { name: string }): P
 export async function getCampaign(id: string): Promise<Campaign> {
   const { data } = await api.get(`/campaigns/${encodeURIComponent(id)}`)
   return unwrap<Campaign>(data)
+}
+export async function campaignOverview(id: string): Promise<CampaignOverview> {
+  const { data } = await api.get(`/campaigns/${encodeURIComponent(id)}/overview`)
+  return unwrap<CampaignOverview>(data)
 }
 export async function updateCampaign(id: string, body: CampaignFields): Promise<Campaign & { changed: string[] }> {
   const { data } = await api.patch(`/campaigns/${encodeURIComponent(id)}`, body)

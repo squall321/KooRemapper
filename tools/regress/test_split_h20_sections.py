@@ -16,15 +16,22 @@
   S-3 요소가 인클루드에만 있는 파트를 말할 때 없는 파트를 섞지 않는다
   S-4 하나씩 · 쌓은 · 제목 붙은 · 없는 섹션 — cleanup-nodes · extract-parts · info 를 세 칸 폭에서
   S-5 섹션이 1차 ELFORM 인데 카드가 20 절점이면 짐작하지 않는다(그 덱은 그대로 `--strict` 에 걸린다)
+  S-6 섹션이 없는 20 절점 카드를 절점의 자리로 육면체(ELFORM 23)와 3차 사면체(ELFORM 27)로 가른다 — 카드의 꼴이 같다. 2026-12-26 전 판은 모두 육면체로 읽어
+      사면체 파트의 부피를 참값 2.0 대신 0.875 로 냈다(rc 0). 사면체는 섹션이 있을 때처럼 값을 비우고 까닭을 말하며, 그림 op 은 거절한다
 
 usage: test_split_h20_sections.py <KooRemapper 바이너리>
 """
+import json
 import os
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import elem_decks as E  # noqa: E402
 
 BIN, TMP = "", ""
 FAILS = []
@@ -146,6 +153,34 @@ def bundle(ef):
     return "\n".join(out) + "\n"
 
 
+def cubic(g, t):
+    """사면체의 네 코너 → 20 절점(모서리의 1/3 · 2/3 자리 둘씩과 면의 가운데)"""
+    P = dict(g.pts)
+    at = lambda *w: g.node(tuple(sum(k * P[n][j] for k, n in w) for j in range(3)))
+    out = list(t)
+    for a, b in E.TETM:
+        out += [at((2 / 3, t[a]), (1 / 3, t[b])), at((1 / 3, t[a]), (2 / 3, t[b]))]
+    return out + [at(*[(1 / 3, t[k]) for k in f]) for f in ((0, 1, 2), (0, 1, 3), (1, 2, 3), (0, 2, 3))]
+
+
+def twenty(kinds, fmt="표준", kw="*ELEMENT_SOLID", section=False, order=range(12), bulge=0.0):
+    """부피 2 인 상자를 파트마다 하나 — kinds 의 글자마다 "t"(3차 사면체 열둘) · "h"(20 절점 육면체 둘). order — 육면체의 중간절점을 적는 차례 · bulge — 그 절점을 밀어 휜 모서리"""
+    g, els = E.Grid(), []
+    for p, kind in enumerate(kinds):
+        for i in range(2):
+            h = g.hexa(i, 0, 3.0 * p)
+            if kind == "t":
+                els += [(p + 1, cubic(g, [h[k] for k in t])) for t in E.SIX]
+            else:
+                m, P = g.mids(h), dict(g.pts)
+                m = [g.node((P[n][0], P[n][1] + bulge, P[n][2])) for n in m] if bulge else m
+                els.append((p + 1, h + [m[k] for k in order]))
+    cards = [kw] + [r for i, (p, n) in enumerate(els) for r in E.rows(i + 1, p, n, two=True)]
+    for p, kind in enumerate(kinds):
+        cards += ["*PART", "part %d" % (p + 1), ("c", p + 1, p + 1, 1)] + (["*SECTION_SOLID", ("c", p + 1, 27 if kind == "t" else 23)] if section else [])
+    return E.deck(cards + E.STEEL, g, fmt)
+
+
 def main(b):
     global BIN, TMP
     BIN, TMP = os.path.abspath(b), tempfile.mkdtemp(prefix="split_h20_")
@@ -222,6 +257,33 @@ def main(b):
         # ── S-5 섹션이 1차라고 말하는 덱 ──
         rc, t, o = run({"in.k": deck(elform=1)}, "info", "--strict", "in.k")
         check("S-5 섹션이 ELFORM 1 이면 20 절점 카드로 짐작하지 않는다 — `--strict` rc 1 그대로", rc == 1, (rc, t[-300:]))
+
+        # ── S-6 섹션이 없는 20 절점 — 육면체와 사면체 ──
+        def meta(text):
+            d = tempfile.mkdtemp(dir=TMP)
+            open(os.path.join(d, "in.k"), "w").write(text)
+            open(os.path.join(d, "c.yaml"), "w").write("model: in.k\ndetect: false\noutput: o\n")
+            r = subprocess.run([BIN, "modelmeta", "c.yaml"], cwd=d, capture_output=True, text=True, errors="replace", timeout=300)
+            j = json.load(open(os.path.join(d, "o_modelmeta.json"), encoding="utf-8")) if r.returncode == 0 else {}
+            return {q["pid"]: q for q in j.get("parts", [])}, j.get("model", {}), r.stdout[-300:]
+
+        true = lambda q: q.get("volume") is not None and abs(q["volume"] - 2) < 1e-6 and abs(q["mass"] - 2 * 7.85e-9) < 1e-14
+        blank = lambda q, why: q.get("volume") is None and q.get("mass") is None and q.get("second_order") is True and why in (q.get("geometry_reason") or "")
+        lost = "*SECTION_SOLID 가 덱에 없음"
+        for name, kv in (("표준", {}), ("I10", {"fmt": "I10"}), ("LONG", {"fmt": "LONG"}), ("쉼표", {"fmt": "쉼표"}), ("_T20", {"kw": "*ELEMENT_SOLID_T20"})):
+            q, m, t = meta(twenty("t", **kv))
+            check("S-6 ★3차 사면체 · %s — 부피 · 질량을 비우고 까닭을 말한다" % name, blank(q.get(1, {}), lost), (q.get(1), t))
+            for o in ("section", "stackdiagram", "surfview"):
+                rc, t, _ = run({"in.k": twenty("t", **kv), "c.yaml": "model: in.k\noutput: o\n"}, o, "c.yaml")
+                check("S-6 ★3차 사면체 · %s — %s: 그리지 않고 거절한다" % (name, o), rc == 1 and lost in t, (rc, t[-300:]))
+        q, m, t = meta(twenty("t", section=True))
+        check("S-6 섹션이 있으면 예전처럼 ELFORM 27 이라고 말한다", blank(q.get(1, {}), "ELFORM 27"), (q.get(1), t))
+        updown = (0, 1, 2, 3, 8, 9, 10, 11, 4, 5, 6, 7)   # 아래 · 옆 · 위
+        for name, kv in (("표준", {}), ("I10", {"fmt": "I10"}), ("LONG", {"fmt": "LONG"}), ("쉼표", {"fmt": "쉼표"}), ("_H20", {"kw": "*ELEMENT_SOLID_H20"}), ("중간절점을 아래 · 옆 · 위로 적은", {"order": updown}), ("휜 모서리", {"bulge": 0.2})):
+            q, m, t = meta(twenty("h", **kv))
+            check("S-6 20 절점 육면체 · %s — 부피 2 · 질량이 섹션이 있을 때와 같다" % name, true(q.get(1, {})), (q.get(1), t))
+        q, m, t = meta(twenty("hth"))
+        check("S-6 ★섞인 덱 — 파트마다 따로 가른다", true(q.get(1, {})) and blank(q.get(2, {}), lost) and true(q.get(3, {})), (q, t))
     finally:
         shutil.rmtree(TMP, ignore_errors=True)
     print("\n실패 %d" % len(FAILS))

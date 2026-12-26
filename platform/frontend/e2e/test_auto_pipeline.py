@@ -39,7 +39,7 @@ def test_auto_pipeline(open_as, stack, report_html):
     page = open_as("me")
     page.goto("/auto")
     expect(page.get_by_role("heading", name="자동 파이프라인")).to_be_visible()
-    profiles = page.get_by_role("radiogroup", name="프로파일")
+    profiles = page.get_by_role("radiogroup", name="낙하 방향 수")
     expect(profiles.get_by_role("radio")).to_have_count(2)
     expect(profiles.get_by_role("radio").first).to_have_attribute("aria-checked", "true")
 
@@ -64,11 +64,11 @@ def test_auto_pipeline(open_as, stack, report_html):
     run_ref = made.get_by_role("button").inner_text().strip()
     assert re.fullmatch(r"[0-9A-Z]{26}", run_ref), run_ref
     stack.helper("auto", "stcx", run_ref, "4242")       # 워커가 stcx 에 낸 것처럼 — queued 로 두지 않는다
-    page.get_by_role("button", name="⑤ 같은 열쇠로 다시 내기").click()
-    expect(page.get_by_role("status").filter(has_text="같은 열쇠의 실행을 돌려받았습니다")).to_contain_text(run_ref)
+    page.get_by_role("button", name="⑤ 다시 내기").click()
+    expect(page.get_by_role("status").filter(has_text="앞서 낸 실행을 돌려받았습니다")).to_contain_text(run_ref)
     expect(page.get_by_text("2번 냈고 실행은 하나입니다.")).to_be_visible()
     # 입력을 바꾸면 새 열쇠 — 판정 캠페인을 빼면 열쇠가 바뀌고 앞 제출 줄이 비워진다(같은 열쇠로 다른 입력이 앞 실행을 돌려받지 않게 · 검토 12-04)
-    key_box = page.locator("xpath=//span[normalize-space()='제출 열쇠(idem_key)']/following-sibling::code[1]")
+    key_box = page.locator("xpath=//span[normalize-space()='제출 번호']/following-sibling::code[1]")
     key = key_box.get_attribute("title")
     page.get_by_label(re.compile("③ 판정 캠페인")).select_option("")
     expect(key_box).not_to_have_attribute("title", key)
@@ -92,7 +92,8 @@ def test_auto_pipeline(open_as, stack, report_html):
     expect(row).to_have_count(1)
     expect(row).to_contain_text("900")
     expect(row).to_contain_text("통과")
+    expect(detail.get_by_text(re.compile("잰 기준 1개를 모두 지켰습니다"))).to_be_visible()
 
     # 내 실행 목록 — 끝남
-    runs = page.get_by_role("button").filter(has_text="fullangle_")
+    runs = page.get_by_role("button").filter(has_text="전각도 낙하")
     expect(runs.filter(has_text="끝남").first).to_be_visible()

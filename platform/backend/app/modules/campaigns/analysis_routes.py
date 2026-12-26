@@ -17,6 +17,7 @@ from app.modules.campaigns import analysis as A
 from app.modules.campaigns import angles as G
 from app.modules.campaigns import health as H
 from app.modules.campaigns import hotspots as HS
+from app.modules.campaigns import overview as O
 from app.modules.campaigns import services as svc
 from app.modules.campaigns import sphere as SP
 from app.modules.campaigns.routes import _REQUIRED_MAX, RequiredItem, ThresholdsBody, _alive, _required_items
@@ -88,6 +89,19 @@ async def _rows(db, c, *, metrics, groups, thickness_axis, include_invalid, incl
     runs, hd = await A.analysis_runs(db, c, include_invalid=include_invalid, include_ke_jump=include_ke_jump,
                                      config_generation=config_generation, ignore_superseded=ignore_superseded)
     return G.angle_rows(runs, groups, metrics, thickness_axis, keep_pm=keep_pm), hd, runs
+
+
+# ── 결론 ─────────────────────────────────────────────────────────────────────
+
+@router.get("/{campaign_id}/overview")
+async def campaign_overview(campaign_id: str, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    """캠페인의 결론 — 기준을 넘었는지(여유 표와 같은 셈) · 가장 나쁜 파트와 방향 · 믿을 수 있는 범위 · 셈에서 뺀 런과 까닭 · 다음에 할 일을 문장으로.
+    표는 파트마다의 최댓값(`parts`) · 기준마다의 여유(`checks`) · 가장 나쁜 파트의 방향 지도 점(`map` — lon · lat 는 리포트의 방향 지도와 같다)."""
+    c = await _campaign(db, user, campaign_id)
+    counts, groups, crit = await svc.run_counts(db, c.id), await A.part_groups(db, c.id), await A.criteria(db, c.id)
+    rows, hd, runs = await _rows(db, c, metrics=[], groups=[], thickness_axis=_axis(c, None), include_invalid=False, include_ke_jump=False,
+                                 config_generation=None, keep_pm=True)
+    return ok({"campaign_id": campaign_id, **O.conclude(counts, hd, runs, rows, crit, groups, _axis(c, None)), "environment": settings.environment}, message=hd["line"])
 
 
 # ── ⑤-1 무리 · 각도 표 · 통계 · 피크(DF-05 · 06) ────────────────────────────

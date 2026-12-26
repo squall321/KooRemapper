@@ -1808,14 +1808,14 @@ int runInfo(const std::string& meshFile, const ConsoleOutput& console, bool stri
             return {line1, ""};
         };
         // 케이스(*CASE)마다 읽히는 카드 — 인클루드는 주 덱 뒤에 붙였으니 그 파일을 끌어온 카드의 자리로 되돌려 본다(2026-12-26)
-        std::map<size_t, size_t> joined;
+        std::vector<IncludedLines> included;
         std::map<std::string, size_t> startOf = {{meshFile, 0}};
         for (size_t k = 0; k < inclSegs.size(); ++k) {
             const auto& f = inclClosure.files[k];
-            joined[inclSegs[k].start] = startOf[f.from] + f.fromLine - 1;
+            included.push_back({inclSegs[k].start, k + 1 < inclSegs.size() ? inclSegs[k + 1].start : combined.size(), startOf[f.from] + f.fromLine - 1});
             startOf[f.path] = inclSegs[k].start;
         }
-        const CaseScope scope(refLines, joined);
+        const CaseScope scope(refLines, included);
         auto ref = checkSetReferences(refLines, &scope);
         // 요소→파트 · 파트→섹션·재질 도 함께 본다(P1-6). 카드 경계 판정이 있는 자리에
         // 구현이 있어 거기서 부른다 — 베끼면 판정이 둘이 되고 갈린다.

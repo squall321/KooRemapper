@@ -126,11 +126,12 @@ def main():
                 ("초기 응력을 셀 재질을 찾지 못했다", write("noe.k", box.replace("  210000.0       0.3", "                 0.3")), eps, 1),
                 ("PID 7 not found in model", "squeeze_box.k", write("p7.yaml", "parts:\n  - pid: 7\n    eps_x: -0.01\n"), 1),
                 ("squeeze 는 솔리드만", write("shell.k", SHELL), eps, 1),
+                ("swelling 과 eps_x · eps_y · eps_z 를 함께 줬다", "squeeze_box.k", write("both.yaml", "parts:\n  - pid: 1\n    eps_x: -0.01\n    swelling: 0.03\nswelling_time: 1.0\n"), 1),
                 ("초기 응력 카드가 두 벌", "s_ex01.k", eps, 0)):
             rc, out, text = run(deck, cfg, "e")
             check("「%s」 — 두 안내서가 적은 글을 바이너리가 말한다" % phrase, rc == rc_want and phrase in out and phrase in told and phrase in md, (rc, out[-300:]))
-        rc, out, text = run("squeeze_box.k", write("both.yaml", "parts:\n  - pid: 1\n    eps_x: -0.01\n    swelling: 0.03\nswelling_time: 1.0\n"), "b")
-        check("swelling 과 eps 를 함께 적으면 swelling 만 쓰인다", rc == 0 and "*MAT_ADD_THERMAL_EXPANSION" in text and "*INCLUDE" not in text, (rc, out[-300:]))
+        rc, out, text = run("squeeze_box.k", "both.yaml", "b")
+        check("swelling 과 eps 를 함께 적으면 파일을 쓰지 않는다 · 안내서가 「swelling 만 쓰인다」 고 말하지 않는다", rc == 1 and not text and not re.search("swelling`?만 쓰인다", "\n".join(body + cells) + md), (rc, out[-300:]))
     finally:
         shutil.rmtree(d, ignore_errors=True)
     if FAILS:

@@ -74,19 +74,19 @@ async def get_owned(db: AsyncSession, user_id: int, campaign_id: str) -> Campaig
 
 
 async def list_owned(db: AsyncSession, user_id: int, *, project: str | None, q: str | None, limit: int,
-                     offset: int) -> tuple[int, list[tuple[Campaign, int]]]:
-    """주인의 캠페인 — 최근에 만든 것부터(같은 때는 id 역순). (거른 전체 수, [(캠페인, 런 수)]). q 는 이름의 일부(대소문자 무시)."""
+                     offset: int) -> tuple[int, list[tuple[Campaign, int, int]]]:
+    """주인의 캠페인 — 최근에 만든 것부터(같은 때는 id 역순). (거른 전체 수, [(캠페인, 런 수, 리포트를 가진 런 수)]). q 는 이름의 일부(대소문자 무시)."""
     cond = [Campaign.created_by == user_id]
     if project:
         cond.append(Campaign.project == project)
     if q:
         cond.append(Campaign.name.icontains(q, autoescape=True))
     total = (await db.execute(select(func.count()).select_from(Campaign).where(*cond))).scalar_one()
-    n_runs = (select(func.count()).select_from(CampaignRun).where(CampaignRun.campaign_id == Campaign.id)
-              .correlate(Campaign).scalar_subquery())
-    rows = (await db.execute(select(Campaign, n_runs).where(*cond)
+    n_runs, n_reported = (select(x).select_from(CampaignRun).where(CampaignRun.campaign_id == Campaign.id).correlate(Campaign).scalar_subquery()
+                          for x in (func.count(), func.count(CampaignRun.report_id)))
+    rows = (await db.execute(select(Campaign, n_runs, n_reported).where(*cond)
                              .order_by(Campaign.created_at.desc(), Campaign.id.desc()).limit(limit).offset(offset))).all()
-    return total, [(c, n) for c, n in rows]
+    return total, [tuple(r) for r in rows]
 
 
 async def update_campaign(db: AsyncSession, campaign: Campaign, fields: dict) -> list[str] | None:

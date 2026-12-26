@@ -13,6 +13,7 @@
 
 namespace KooRemapper {
 class Mesh;
+struct IncludedLines;   // parser/CaseScope.h — 펼친 줄에서 끌어온 파일의 자리
 namespace include_closure {
 
 // 왜 이 단위가 있나 (2026-10-15).
@@ -152,15 +153,17 @@ Closure readPaths(const std::string& mainPath, size_t maxDepth = 16);
 // 뒤에** 넣는다(중첩도 같은 규칙으로). 키워드를 훑는 소비자가 인클루드 안의 카드도 보게 하려는 것이다.
 // `*INCLUDE` 카드와 이름 줄은 그대로 남긴다(줄을 지우면 소비자가 「이 덱에 인클루드가 있다」를 잃는다).
 // 주 덱 줄은 전부, 인클루드 파일 줄은 그 파일의 첫 `*END` 앞까지(`read` 가 이미 그렇게 담았다).
+// `included` 를 주면 끌어온 파일마다 펼친 줄의 자리와 그 `*INCLUDE` 카드를 담는다(케이스 판정 — CaseScope).
 std::vector<std::string> flatten(const std::vector<std::string>& mainLines, const std::string& mainPath,
-                                 const Closure& c);
+                                 const Closure& c, std::vector<IncludedLines>* included = nullptr);
 
 // ★닫힘을 **홀로 서는 한 덱**으로 펼친다(2026-10-17 · 고쳐 쓰는 op 의 `flatten_includes: true`). `flatten` 과 달리
 // 맨 `*INCLUDE` 카드(키워드 줄 + 이름 줄 · 그 사이 주석)를 **지우고** 그 자리에 끌어온 파일의 본문을 LS-DYNA 가 읽는
 // 차례로 넣는다(중첩도 같다). 마지막 이름 **뒤의** 주석 줄은 다음 블록의 것이라 본문 뒤에 남긴다(2026-12-26). 인클루드 파일의 `*KEYWORD` 줄은 뺀다(폭은 주 덱이 정한다 — `readFileWithIncludes` 와 같은
 // 규칙). 인클루드 파일 안의 `*END` 뒤는 이미 닫힘이 담지 않았다. 주 덱의 `*INCLUDE_PATH` 는 남긴다(가리킬 파일이 없어 무해).
+// 케이스 덱(`*CASE`)의 카드에 단 `CID = n` 은 그 파일을 부분 케이스 n 에서만 읽게 한다 — 본문을 `*CASE_BEGIN_n` · `*CASE_END_n` 으로 감싼다(2026-12-26).
 // 펼칠 수 없으면 false 와 까닭 — 닫힘이 불완전하다(없는 파일 · `_TRANSFORM` 등 · 깊이) · 순환이 있다 · `*INCLUDE +`·`-`
-// (그 파일의 폭을 바꾼다) · 인클루드 파일 `*KEYWORD` 의 폭이 주 덱과 다르다. 짐작해 펼치지 않는다.
+// (그 파일의 폭을 바꾼다) · 인클루드 파일 `*KEYWORD` 의 폭이 주 덱과 다르다 · `CID = n` 으로 끌어온 파일 안에 다른 `CID = m` 이 있다. 짐작해 펼치지 않는다.
 // `origin` 을 주면 펼친 줄마다 어디서 왔나(파일 · 그 파일의 줄)를 같은 차례로 담는다 — 펼친 덱을 훑는 읽기 전용 검사가
 // 「인클루드 파일 몇째 줄」을 말하려고 쓴다(2026-11-07 · `apply_carryover_plan` 판 2).
 struct LineOrigin {

@@ -7,6 +7,7 @@
 #include "parser/DeckWriter.h"
 #include "parser/IdAllocator.h"   // limitWhy — 정수 상한 까닭 글 · warnGaps
 #include "parser/MaterialIds.h"   // matids::maxId — 새 MID 의 바닥
+#include "parser/PartCards.h"     // 파트 카드 걸음(제목 · SECID · MID)
 #include "merge.h"
 #include "kw_util.h"   // kw_realKeep · kw_realNear — 실수 칸의 값을 지킨다
 #include "util/YamlComment.h"
@@ -57,28 +58,6 @@ static std::string mg_toUpper(const std::string& s) {
     std::string r = s;
     for (auto& c : r) c = (char)toupper((unsigned char)c);
     return r;
-}
-
-static int mg_toInt(const std::string& s, int def = 0) {
-    try { return std::stoi(s); } catch (...) { return def; }
-}
-
-// Tokenize by whitespace
-static std::vector<std::string> mg_tokenWS(const std::string& line) {
-    std::vector<std::string> toks;
-    std::istringstream iss(line);
-    std::string tok;
-    while (iss >> tok) toks.push_back(tok);
-    return toks;
-}
-
-// 카드 줄 — 정본 칸 읽기(`cardFields` — 콤마 자유 형식 · 고정폭 · 어긋난 줄은 공백 토큰). `w` 는 그 블록의 카드 칸 폭(LONG 20).
-// 칸이 `need` 개보다 적거나 첫 칸이 비면 공백 토큰으로(왼쪽으로 붙여 쓴 짧은 줄)
-// ⚠ 예전엔 콤마 줄도 10 자씩 잘라 `1,7.85E-9,210000.,0.3` 을 못 읽었다 — 재질 없이 E 0 · 새 PID 1 인 덱이 rc 0 이었다(2026-12-22)
-static std::vector<std::string> mg_cardToks(const std::string& s, int w, size_t need) {
-    auto t = KooRemapper::deckscan::cardFields(s, w);
-    if (t.size() < need || t[0].empty()) t = mg_tokenWS(s);
-    return t;
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -320,18 +299,13 @@ static bool mg_parseKFile(const std::string& path, mg_KModel& mdl, ConsoleOutput
     KooRemapper::yamlSkipBOM(inf);   // 맨 앞 BOM 은 건너뛴다(주 덱 리더와 같다) — 산출에 싣지 않는다
 
     std::string curKeyword;
-    bool inNode = false, inElemSolid = false, inPart = false;
-    bool partTitleRead = false;
-    bool partStacks = false;   // 옵션 없는 *PART — 제목 줄 · Card 1 이 다음 키워드까지 되풀이된다
-    int partPid = 0;
-    std::string partTitle;
+    bool inNode = false, inElemSolid = false;
 
     // ★요소 카드의 줄 수는 정본(`elementCardSpan`)이 정한다. 예전에는 공백 토큰이 10개 이상인 줄만 요소로
     //   봐서 **2줄 카드**(머리 줄 `EID PID` + 절점 줄)가 통째로 보이지 않았다 — 2줄 혼재 덱을 합치면 그 요소들이
     //   합쳐지지 않고 원래 PID 에 그대로 남았다(rc=0, 2줄 혼재 훑기 실측). 8자리 ID 가 붙은 고정폭 줄도 토큰이
     //   모자라 안 보였다. 칸은 `cardFields`(고정폭 → 자유형식)로 읽는다.
     int mgDeckFw = 8, mgKwFw = 8;
-    int mgCardW = 10;                 // *PART 카드의 칸 폭(LONG · 키워드 끝 `+` 는 20)
     bool mgKwSeen = false;
     KooRemapper::ElementKeywordInfo mgElemInfo;
     bool mgElemVariant = false;   // 지금 *ELEMENT_SOLID 블록이 옵션 변형인가(D17)
@@ -342,12 +316,13 @@ static bool mg_parseKFile(const std::string& path, mg_KModel& mdl, ConsoleOutput
 
     for (std::string l; std::getline(inf, l);) mdl.rawLines.push_back(l);
     mdl.pidNodes = KooRemapper::partSolidNodeCounts(mdl.rawLines);
+    for (const auto& p : KooRemapper::part_cards::parts(mdl.rawLines)) {   // 옵션 꼴 · 쌓인 묶음까지(2026-12-26 — 예전엔 *PART_CONTACT 파트를 「*PART 카드가 이 덱에 없다」 고 했다)
+        mdl.parts[p.pid] = {p.secid, p.mid, p.name};
+        mdl.maxPartId = std::max(mdl.maxPartId, p.pid);
+    }
     for (const std::string& line : mdl.rawLines) {
         std::string trimmed = mg_trim(line);
-        if (trimmed.empty()) {   // 빈 줄도 카드다 — 파트의 제목 줄일 수 있다. 세지 않으면 다음 줄이 그 자리로 밀린다
-            if (inPart && !partTitleRead) { partTitle.clear(); partTitleRead = true; }
-            continue;
-        }
+        if (trimmed.empty()) continue;
 
         // Comment line
         if (trimmed[0] == '$') continue;
@@ -355,7 +330,7 @@ static bool mg_parseKFile(const std::string& path, mg_KModel& mdl, ConsoleOutput
         // Keyword line
         if (KooRemapper::deckscan::isKeywordLine(line)) {   // 1열 규칙(리더와 같다 — 들여 쓴 `*` 줄은 데이터 · 3차 6판)
             std::string up = mg_toUpper(trimmed);
-            inNode = inElemSolid = inPart = false;
+            inNode = inElemSolid = false;
             mgCardRemaining = 0;                      // 끝나지 않은 카드는 버린다(덱이 깨진 것이다)
             if (KooRemapper::isKeywordCardLine(line) && !mgKwSeen) {   // 첫 `*KEYWORD` 카드만(1 칸 · `_ID` · `_JOBID` — `deckFieldWidth` 와 같다)
                 const int w = KooRemapper::keywordCardDeckWidth(line);
@@ -363,7 +338,6 @@ static bool mg_parseKFile(const std::string& path, mg_KModel& mdl, ConsoleOutput
                 mgKwSeen = true;
             }
             mgKwFw = KooRemapper::keywordFieldWidth(trimmed, mgDeckFw);
-            mgCardW = mgKwFw >= 20 ? 20 : 10;
 
             if (up.find("*NODE") == 0 && up.find("*NODE_") == std::string::npos) {
                 inNode = true;
@@ -371,12 +345,6 @@ static bool mg_parseKFile(const std::string& path, mg_KModel& mdl, ConsoleOutput
                 inElemSolid = true;
                 mgElemVariant = KooRemapper::gridVariantKeyword(trimmed);
                 mgElemInfo = KooRemapper::parseElementKeyword(trimmed);
-            } else if (up.find("*PART") == 0 && up.find("*PART_CONTACT") == std::string::npos) {
-                inPart = true;
-                partStacks = KooRemapper::deckscan::kwBare(KooRemapper::deckscan::keywordToken(line)) == "*PART";
-                partTitleRead = false;
-                partPid = 0;
-                partTitle.clear();
             }
             continue;
         }
@@ -422,28 +390,6 @@ static bool mg_parseKFile(const std::string& path, mg_KModel& mdl, ConsoleOutput
                 mdl.elems[mgCur.id] = mgCur;
                 if (mgCur.id > mdl.maxElemId) mdl.maxElemId = mgCur.id;
             }
-            continue;
-        }
-
-        // *PART data
-        if (inPart) {
-            if (!partTitleRead) {
-                partTitle = trimmed;
-                partTitleRead = true;
-                continue;
-            }
-            auto toks = mg_cardToks(line, mgCardW, 3);
-            if (toks.size() >= 3) {
-                int pid = mg_toInt(toks[0]);
-                int secid = mg_toInt(toks[1]);
-                int mid = mg_toInt(toks[2]);
-                if (pid > 0) {
-                    mdl.parts[pid] = {secid, mid, partTitle};
-                    if (pid > mdl.maxPartId) mdl.maxPartId = pid;
-                }
-            }
-            partTitleRead = false;
-            inPart = partStacks;
             continue;
         }
 
@@ -701,6 +647,11 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console, bool strictNoW
         for (const auto& g : cfg.groups) pids.insert(pids.end(), g.pids.begin(), g.pids.end());
         const std::string why = KooRemapper::ModelAssembler::missingPartsWhy("merge", pids, modelPathRun, nullptr);
         if (!why.empty()) { console.error(why); return 1; }
+        for (int pid : pids)   // 옵션이 붙은 카드의 파트는 합치지 않는다(assemble 과 같은 글 · 2026-12-26 — 예전엔 *PART_INERTIA 에 박아 둔 질량을 말없이 잃었다 · rc 0)
+            if (const std::string opt = KooRemapper::ModelAssembler::optionPartWhy(mdl.rawLines, pid); !opt.empty()) {
+                console.error("merge: PID " + std::to_string(pid) + " 의 " + opt + " — 재질을 빼고 균질화하면 틀리므로 합치지 않았다");
+                return 1;
+            }
     }
     // ★한 파트가 두 묶음에 들면 멈춘다(2026-12-23) — 예전엔 두 묶음이 저마다 합쳐, 같은 자리에 겹친 두 파트를 rc 0 으로 냈다
     {

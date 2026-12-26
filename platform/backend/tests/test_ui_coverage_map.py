@@ -163,7 +163,7 @@ PARITY_TOOLS: dict[str, list[str] | None] = {
     "캠페인 추출 완전성 · d3plot 삭제 허가(조회만)": ["campaign_deletion_clearance", "report_extraction", "set_campaign_required_extractions"],
     "보고서용 묶음(캠페인 숫자 · 그림 재료 · 판)": ["build_report_bundle", "report_bundle", "report_bundle_diff"],
     "캠페인 분석(각도 표 · 통계 · 피크 · 여유 · 구면 지도 · 자리 · 리비전 비교 · 설정 쌍)": [
-        "campaign_angle_table", "campaign_angle_stats", "campaign_peak_table", "campaign_part_margin", "campaign_sphere_map",
+        "campaign_overview", "campaign_angle_table", "campaign_angle_stats", "campaign_peak_table", "campaign_part_margin", "campaign_sphere_map",
         "campaign_site_table", "campaign_site_map", "compare_campaigns", "compare_config_pairs", "set_campaign_part_groups",
         "set_campaign_criteria", "set_campaign_sites", "import_part_map", "set_campaign_pair_rule"],
     "캠페인 핫스팟 자리(덱 좌표 · 각도 사이 되풀이)": ["campaign_hotspot_sites", "set_campaign_frame_offset"],

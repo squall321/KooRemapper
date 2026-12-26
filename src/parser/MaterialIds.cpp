@@ -44,7 +44,6 @@ bool crackCard2(const std::vector<std::string>& lines, const std::vector<size_t>
 // 묶음 한 벌의 데이터 줄 수(`_TITLE` 제목 줄은 뺀다) — 모르면 -1. Vol II R16 의 카드 요약 그대로(MaterialIds.h 머리말). at — rows 에서 Card 1 의 차례
 int setRows(const std::string& base, const std::vector<std::string>& lines, const std::vector<size_t>& rows, size_t at, int w, bool title) {
     const std::string& card1 = lines[rows[at]];
-    if (cards::commaCard(card1)) return -1;   // 자유 형식 — 칸 자리를 모른다
     if (base == "*MAT_ORIENTED_CRACK" || base == "*MAT_017") return crackCard2(lines, rows, at, w, title) ? 2 : 1;
     const bool fluid = base == "*MAT_ELASTIC_FLUID" || base == "*MAT_001_FLUID";
     if (fluid || base == "*MAT_ELASTIC" || base == "*MAT_001") {
@@ -61,6 +60,7 @@ int setRows(const std::string& base, const std::vector<std::string>& lines, cons
         {"*MAT_NULL", 1}, {"*MAT_009", 1},
         {"*MAT_RIGID", 3}, {"*MAT_020", 3},
         {"*MAT_PIECEWISE_LINEAR_PLASTICITY", 4}, {"*MAT_024", 4},
+        {"*MAT_MOONEY-RIVLIN_RUBBER", 2}, {"*MAT_027", 2},
     };
     const auto it = fixed.find(base);
     return it == fixed.end() ? -1 : it->second;

@@ -1264,7 +1264,7 @@ static bool printLegacyHelp(ConsoleOutput& console, const std::string& helpCmd) 
         console.println("    - type: bend");
         console.println("      target_pid: 1            # 0 or omitted = all parts");
         console.println("      plane: xy                # xy | yz | zx  (x1,x2 = X,Y | Y,Z | Z,X)");
-        console.println("      mode: deform             # deform: move nodes + reverse stress | stress: stress only");
+        console.println("      mode: deform             # deform: move nodes + the stress of that bending | stress: nodes stay, opposite sign");
         console.println("      source: formula          # formula | dat | dat_pair");
         console.println("      expression: \"0.001*x1\"   # source: formula -> deflection w(x1, x2)");
         console.println("      # source: dat      -> dat_file: deflection.dat");

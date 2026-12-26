@@ -12,7 +12,7 @@ from sqlalchemy import delete
 
 from app.models import ImpactCase, ImpactReport, Session, User
 from app.modules.reports import services as svc
-from app.reports.headline import direction, group_findings, headline, josa, num
+from app.reports.headline import direction, group_findings, headline, josa, num, where_text
 from app.shared import security, storage
 
 PARTS = [{"part_id": 1, "name": "Front\\Metal"}, {"part_id": 2, "name": "PKG\\Motor"}, {"part_id": 3, "name": None}]
@@ -38,7 +38,7 @@ def test_one_part_far_above_the_rest_is_the_headline():
     h = headline("sphere", PARTS, _sphere({"F1_Back": 300, "F2_Front": 310, "F3_Right": 290, "F4_Left": 305, "F5_Top": 1300, "F6_Bottom": 320}))
     assert h["measured"] and h["metric"] == "peak_stress" and h["unit"] == "MPa"
     assert h["headline"] == "Front · Metal 한 파트에 응력이 몰립니다 — 1,300 MPa, 둘째 파트(PKG · Motor 100 MPa)의 13배입니다."
-    assert _texts(h)["where"] == "가장 나쁜 방향은 F5_Top(위쪽)입니다. 이 파트의 방향 6개 가운뎃값(308 MPa)의 4.2배라 방향을 크게 탑니다."
+    assert _texts(h)["where"] == "가장 나쁜 방향은 F5_Top(위쪽, 덱 -Y)입니다. 이 파트의 방향 6개 가운뎃값(308 MPa)의 4.2배라 방향을 크게 탑니다."
     assert [(p["part_id"], p["name"], p["value"], p["case_key"]) for p in h["parts"]] == [(1, "Front · Metal", 1300.0, "F5_Top"), (2, "PKG · Motor", 100.0, "F1_Back"), (3, "파트 3", 50.0, "F1_Back")]
     assert "crowd" not in _texts(h)      # 방향이 여섯이면 쏠림을 말하지 않는다
 
@@ -54,10 +54,25 @@ def test_crowded_side_is_said_only_when_it_beats_its_share():
     top = {f"T{i}": (70, 60 * i) for i in range(6)}      # 위쪽 여섯
     hot = _sphere({**{n: 100 + i for i, n in enumerate(ring)}, **{n: 900 + i for i, n in enumerate(top)}}, {**ring, **top})
     h = headline("sphere", PARTS, hot)
-    assert _texts(h)["crowd"] == "응력이 큰 방향 5개 가운데 5개는 위쪽으로 떨어질 때입니다 — 전체 방향에서 이쪽은 20%입니다."
+    assert _texts(h)["crowd"] == "응력이 큰 방향 5개 가운데 5개는 위쪽(덱 -Y)으로 떨어질 때입니다 — 전체 방향에서 이쪽은 20%입니다."
     assert h["sides"][0]["side"] == "위쪽" and h["sides"][0]["in_top"] == 5 and h["sides"][0]["n"] == 6
     flat = headline("sphere", PARTS, _sphere({n: 100 + (i * 7) % 30 for i, n in enumerate({**ring, **top})}, {**ring, **top}))
     assert "crowd" not in _texts(flat)
+
+
+def test_the_deck_axis_beside_the_words_is_the_direction_the_deck_really_falls():
+    """이름은 보는 사람 기준이라 덱의 x · y 와 반대다 — 옆에 적는 덱 축은 낙하 덱의 초기 속도에서 잰 식(캠페인 각도 표의 라벨)과 같아야 한다."""
+    from app.modules.campaigns import angles as G
+    for roll in range(-180, 181, 15):
+        for pitch in range(-180, 181, 15):
+            for yaw in (0, 20, 90):
+                d = direction({"angle": {"name": "P1", "roll": roll, "pitch": pitch, "yaw": yaw}}, "sphere")
+                v = G.frame_vec(pitch, roll, yaw)
+                near = sorted((sum(a * b for a, b in zip(c[2], v)) for c in G.CANON), reverse=True)
+                if near[0] - near[1] > 1e-6:          # 두 방향의 꼭 가운데면 어느 쪽이든 된다
+                    assert d["deck"] == G.label_of(v)[0], (roll, pitch, yaw)
+    # 실제 낙하 덱(roll -11.51 · pitch 84.98)의 *INITIAL_VELOCITY 는 (5295, 1082, -465) mm/s 다
+    assert where_text({"angle": {"name": "P7", "roll": -11.51, "pitch": 84.98}}, "sphere") == "P7(왼쪽 근처, 덱 +X)"
 
 
 def test_direction_is_where_it_really_fell_not_what_the_name_says():
@@ -72,7 +87,7 @@ def test_direction_is_where_it_really_fell_not_what_the_name_says():
     assert at("P0041", -78, 3)["text"] == "아래쪽 근처" and not at("P0041", -78, 3)["off"]
     assert direction({"angle": {}}, "sphere") is None and direction({"run_id": "1"}, "deep") is None
     h = headline("sphere", PARTS, _sphere({"E09_Right_Top": 500, "F1_Back": 100}, {"E09_Right_Top": (90, -45)}))
-    assert "E09_Right_Top(실제로는 위쪽)" in _texts(h)["where"] and any("다른 케이스가 1개" in c for c in h["caveats"])
+    assert "E09_Right_Top(실제로는 위쪽, 덱 -Y)" in _texts(h)["where"] and any("다른 케이스가 1개" in c for c in h["caveats"])
 
 
 def test_findings_that_differ_only_by_part_become_one_line():
@@ -189,7 +204,7 @@ async def test_part_table_says_where_each_worst_value_fell(db):
                               parts_metrics={"1": {"peak_stress": stress, "peak_g": g, "peak_disp": 9.0 if angle is None else 1.0}}))
         await db.commit()
         row = (await svc.part_risk(db, r, 1))["parts"][0]
-        assert [(row[k]["case_key"], row[k]["where"]) for k in ("worst_stress", "worst_g", "worst_disp")] == [("F5_Top", "F5_Top(위쪽)"), ("E09_Right_Top", "E09_Right_Top(실제로는 오른쪽)"), ("이름뿐", None)]
+        assert [(row[k]["case_key"], row[k]["where"]) for k in ("worst_stress", "worst_g", "worst_disp")] == [("F5_Top", "F5_Top(위쪽, 덱 -Y)"), ("E09_Right_Top", "E09_Right_Top(실제로는 오른쪽, 덱 -X)"), ("이름뿐", None)]
     finally:
         await db.execute(delete(ImpactReport).where(ImpactReport.user_id == owner.id))
         await db.execute(delete(Session).where(Session.id == sid))

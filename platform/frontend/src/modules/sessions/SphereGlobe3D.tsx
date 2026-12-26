@@ -2,6 +2,7 @@
 import { useEffect, useRef } from 'react'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
+import { deckAxis } from './caseIdentity'
 import { dirOf, interpolate, type Field, type Level } from './sphereRisk'
 import { release } from './threeUtil'
 
@@ -111,7 +112,7 @@ export default function SphereGlobe3D(props: Props) {
       ['앞면', new THREE.Vector3(0, 0, 1)], ['뒷면', new THREE.Vector3(0, 0, -1)],
     ]
     for (const [t, v] of axes) {
-      const sp = textSprite(t)
+      const sp = textSprite(`${t} ${deckAxis([t])}`)
       sp.position.copy(v.clone().multiplyScalar(1.25))
       names.push(sp)
       scene.add(sp)

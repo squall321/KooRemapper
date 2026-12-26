@@ -82,7 +82,7 @@ const DbKeywordDef DB_ASCII[] = {
 };
 const int DB_ASCII_COUNT = (int)(sizeof(DB_ASCII) / sizeof(DB_ASCII[0]));
 
-// Binary databases (Card 1: dt, lcdt, beam, npltc, psetid)
+// Binary databases (Card 1: dt, lcdt, beam, npltc, psetid) — d3dump · runrsf · d3drlf 의 첫 칸은 횟수(cycl)다(database.h)
 const DbKeywordDef DB_BINARY[] = {
     {"d3plot",  "*DATABASE_BINARY_D3PLOT",
      "$#      dt      lcdt      beam     npltc    psetid",
@@ -91,16 +91,16 @@ const DbKeywordDef DB_BINARY[] = {
      "$#      dt      lcdt      beam     npltc    psetid",
      "d3thdt time history output", true},
     {"d3dump",  "*DATABASE_BINARY_D3DUMP",
-     "$#      dt      lcdt      beam     npltc    psetid",
+     "$#    cycl      lcdt      beam     npltc    psetid",
      "Restart dump files", true},
     {"runrsf",  "*DATABASE_BINARY_RUNRSF",
-     "$#      dt      lcdt      beam     npltc    psetid",
+     "$#    cycl      lcdt      beam     npltc    psetid",
      "Running restart files", true},
     {"intfor",  "*DATABASE_BINARY_INTFOR",
      "$#      dt      lcdt      beam     npltc    psetid",
      "Interface force file", true},
     {"d3drlf",  "*DATABASE_BINARY_D3DRLF",
-     "$#      dt      lcdt      beam     npltc    psetid",
+     "$#    cycl      lcdt      beam     npltc    psetid",
      "Dynamic relaxation output", true},
 };
 const int DB_BINARY_COUNT = (int)(sizeof(DB_BINARY) / sizeof(DB_BINARY[0]));
@@ -394,6 +394,7 @@ int runDatabase(const std::string& yamlFile, ConsoleOutput& console) {
         insertedCount++;
     }
 
+    std::map<std::string, double> written;   // 적은 binary 카드 → 첫 칸의 값
     for (int i = 0; i < DB_BINARY_COUNT; ++i) {
         const auto& def = DB_BINARY[i];
         if (enabledBinary.find(def.name) == enabledBinary.end()) continue;
@@ -412,10 +413,12 @@ int runDatabase(const std::string& yamlFile, ConsoleOutput& console) {
         else if (std::string(def.name) == "d3drlf") interval = dt_plot;
         insertBlock += std::string(def.keyword) + "\n";
         insertBlock += std::string(def.comment) + "\n";
-        snprintf(buf, sizeof(buf), "%10.4g%10d%10d%10d%10d\n", interval, 0, 0, 0, 0);
+        written[def.name] = interval;
+        snprintf(buf, sizeof(buf), "%s%10d%10d%10d%10d\n", db_binaryFirstField(def.name, interval).c_str(), 0, 0, 0, 0);
         insertBlock += buf;
         insertedCount++;
     }
+    if (const std::string w = db_countWarning(written); !w.empty()) console.warning(w);
 
     if (extentBinary) {
         if (existingKeywords.count("*DATABASE_EXTENT_BINARY")) {

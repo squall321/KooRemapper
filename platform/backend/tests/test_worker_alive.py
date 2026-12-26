@@ -51,9 +51,9 @@ async def state(jid: str) -> tuple[str, bool]:
     return row[0], row[1] is not None
 
 
-async def claim(s, mine: list[str]) -> str | None:
-    """한 번 집는다 — 남의 잡(DB 를 나눠 쓰는 다른 시험)을 집었으면 도로 놓는다."""
-    jid = await rl._claim_one(s)
+async def claim(s, mine: list[str], one=None) -> str | None:
+    """한 번 집는다 — 남의 잡(DB 를 나눠 쓰는 다른 시험)을 집었으면 도로 놓는다. one 은 고리의 집기를 이것으로 바꿔 놓은 시험이 주는 진짜 집기다."""
+    jid = await (one or rl._claim_one)(s)
     if jid is None or jid in mine:
         return jid
     await s.execute(update(Job).where(Job.id == jid).values(status="queued", started_at=None))
@@ -349,6 +349,53 @@ async def test_a_broken_database_connection_does_not_end_the_worker(quiet_loop, 
     # 끊긴 동안 같은 줄로 로그를 채우지 않는다 — 처음 한 번과 돌아온 때
     said = [r.getMessage() for r in caplog.records if r.getMessage().startswith("worker: ")]
     assert len(said) == 2 and "closing orphaned jobs failed (1 in a row)" in said[0] and "answers again after 4 failure(s)" in said[1], said
+
+
+async def test_a_job_that_crashes_while_the_database_is_away_is_closed_later(db, quiet_loop):
+    """DB 가 끊겨 깨진 잡은 그 실패도 적지 못한다 — 예전에는 API 를 다시 띄울 때까지 running 이라 같은 세션의 다음 잡이 서 있었다."""
+    u, ran, away = await make_user(db), [], []
+    recipe = Recipe(name=f"r_{ulid.new().str.lower()}", created_by=u.id)
+    try:
+        first = (await queued(db, u))[0]
+        after = Job(id=ulid.new().str, session_id=(await db.get(Job, first)).session_id, user_id=u.id, operation="info", args={}, status="queued", created_at=OLDEST + timedelta(days=1))
+        db.add_all([after, recipe])
+        await db.flush()
+        v = RecipeVersion(recipe_id=recipe.id, version=1, code="def run(r, p): return {}", code_sha256="0" * 64, created_by=u.id)
+        db.add(v)
+        await db.flush()
+        run = RecipeRun(id=ulid.new().str, recipe_id=recipe.id, version_id=v.id, version=1, job_id=first, user_id=u.id, status="running")
+        db.add(run)
+        await db.commit()
+        mine, real, real_claim = [first, after.id], rl.SessionLocal, rl._claim_one
+
+        def local():
+            if away:
+                away.pop()
+                raise OSError("Connect call failed")
+            return real()
+
+        async def execute(jid):
+            ran.append(jid)
+            if jid == first:
+                away.extend([1, 1, 1])                                         # 실패를 적는 것 · 다음 두 번까지 끊겨 있다
+                raise OSError("connection was closed in the middle of operation")
+        for name, fake in (("SessionLocal", local), ("_execute", execute), ("_DB_RETRY_SEC", 0.02), ("_db_fails", 0), ("_claim_one", lambda s: claim(s, mine, real_claim))):
+            quiet_loop.setattr(rl, name, fake)
+        rl.start_worker()
+
+        async def done():
+            return ran == [first, after.id]
+        await until(done)
+        assert await state(first) == ("failed", True) and rl._unrecorded == {}
+        async with SessionLocal() as s:
+            job, r = await s.get(Job, first), await s.get(RecipeRun, run.id)
+            assert job.error_summary.startswith("worker exception: ") and (r.status, r.error, r.finished_at is not None) == ("failed", job.error_summary, True)
+    finally:
+        await end_loop()
+        await db.rollback()
+        await db.execute(delete(Recipe).where(Recipe.id == recipe.id))
+        await db.commit()
+        await drop(u)
 
 
 async def test_a_job_whose_claim_was_never_answered_is_still_run(db, quiet_loop):

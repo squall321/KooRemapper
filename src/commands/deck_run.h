@@ -4,6 +4,7 @@
 #include "kw_util.h"
 
 #include <cmath>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -16,6 +17,8 @@ namespace deckrun {
 struct Run {
     bool hasEnd = false, hasStep = false, hasPlot = false;
     double end = 0, tssfac = 0, dt2ms = 0, plot = 0;
+    // 종료 단계 · d3plot 의 곡선(LCDT)과 장 수(NPLTC — 있으면 DT 대신 종료 시간 ÷ NPLTC, Vol_I 16-35). 카드가 없거나 못 읽으면 NaN(JSON 은 null)
+    double endcyc = std::numeric_limits<double>::quiet_NaN(), lcdt = endcyc, npltc = endcyc;
     int velocityCards = 0;                 // 0 이 아닌 속도를 적은 줄의 수
     double v[3] = {0, 0, 0};               // 크기가 가장 큰 것
     std::string velocityKeyword;
@@ -38,9 +41,9 @@ inline Run read(const std::vector<std::string>& L) {
         if (!kw_isKeyword(L[i])) continue;
         const char c = static_cast<char>(std::toupper(static_cast<unsigned char>(L[i][1])));
         if (c == 'E' && kw_upper(kw_trim(L[i])) == "*END") break;       // LS-DYNA 는 여기서 멈춘다 — 뒤의 카드는 없는 것이다
-        if (c != 'C' && c != 'D' && c != 'I') continue;
+        if (c != 'C' && c != 'D' && c != 'I' && c != 'P') continue;
         const std::string kw = deckscan::kwBare(deckscan::keywordToken(L[i]));
-        const bool velocity = kw.rfind("*INITIAL_VELOCITY", 0) == 0;
+        const bool velocity = kw.rfind("*INITIAL_VELOCITY", 0) == 0 || kw == "*PART_INERTIA";
         if (!velocity && kw != "*CONTROL_TERMINATION" && kw != "*CONTROL_TIMESTEP" && kw != "*DATABASE_BINARY_D3PLOT") continue;
         const int w = kw_cardWidth(L[i], deckFw);
         std::vector<const std::string*> cards;
@@ -53,32 +56,51 @@ inline Run read(const std::vector<std::string>& L) {
         i = j - 1;
         const std::string none;
         const std::string& first = cards.empty() ? none : *cards[0];
-        if (kw == "*CONTROL_TERMINATION") r.hasEnd = number(kw, first, w, 0, "ENDTIM", r.end);
-        else if (kw == "*CONTROL_TIMESTEP") {
+        auto also = [&](int cell, const char* name, double& out) { if (!number(kw, first, w, cell, name, out)) out = std::numeric_limits<double>::quiet_NaN(); };
+        // 속도 한 줄 — vx 부터 세 칸이 속도, from ~ to 가 각속도, frame 은 국소 좌표계(ICID)의 번호
+        auto take = [&](const std::string& line, int vx, int from, int to, double frame) {
+            double v[3], turn = 0;
+            bool ok = true;
+            for (int q = 0; q < 3; ++q) ok = number(kw, line, w, vx + q, q == 0 ? "VX" : q == 1 ? "VY" : "VZ", v[q]) && ok;
+            if (!ok) return;
+            for (int q = from; q < to; ++q) { double t = 0; number(kw, line, w, q, "각속도", t); turn = std::max(turn, std::fabs(t)); }
+            r.spin = r.spin || turn > 0;
+            const double size = v[0] * v[0] + v[1] * v[1] + v[2] * v[2];
+            if (!(size > 0)) return;
+            ++r.velocityCards;
+            if (size <= r.v[0] * r.v[0] + r.v[1] * r.v[1] + r.v[2] * r.v[2]) return;
+            for (int q = 0; q < 3; ++q) r.v[q] = v[q];
+            r.velocityKeyword = kw;
+            r.local = frame != 0;
+        };
+        if (kw == "*CONTROL_TERMINATION") {
+            r.hasEnd = number(kw, first, w, 0, "ENDTIM", r.end);
+            also(1, "ENDCYC", r.endcyc);
+        } else if (kw == "*CONTROL_TIMESTEP") {
             const bool a = number(kw, first, w, 1, "TSSFAC", r.tssfac), b = number(kw, first, w, 4, "DT2MS", r.dt2ms);
             r.hasStep = a && b;
-        } else if (kw == "*DATABASE_BINARY_D3PLOT") r.hasPlot = number(kw, first, w, 0, "DT", r.plot);
-        else {
+        } else if (kw == "*DATABASE_BINARY_D3PLOT") {
+            r.hasPlot = number(kw, first, w, 0, "DT", r.plot);
+            also(1, "LCDT", r.lcdt);
+            also(3, "NPLTC", r.npltc);
+        } else if (kw == "*PART_INERTIA") {
+            // 파트마다 다섯 줄(제목 · PID · XC YC ZC TM IRCS · IXX … · VTX VTY VTZ VRX VRY VRZ), IRCS 가 1 이면 한 줄 더(Vol_I 37-8). 속도는 전역 좌표다
+            for (size_t k = 0; k + 4 < cards.size();) {
+                double ircs = 0;
+                number(kw, *cards[k + 2], w, 4, "IRCS", ircs);
+                take(*cards[k + 4], 0, 3, 6, 0);
+                k += ircs == 1 ? 6 : 5;
+            }
+        } else {
             // 카드 꼴(Vol_I 28-121 ~ 130) — _GENERATION 은 두 줄 하나(VX 는 넷째 칸), _NODE · _RIGID_BODY 는 줄마다(VX 는 둘째 칸), 맨 카드는 둘째 줄의 첫 칸
             const bool gen = kw == "*INITIAL_VELOCITY_GENERATION", rows = kw == "*INITIAL_VELOCITY_NODE" || kw == "*INITIAL_VELOCITY_RIGID_BODY";
             if (!gen && !rows && kw != "*INITIAL_VELOCITY") continue;
             const size_t step = gen ? 2 : 1, from = gen || rows ? 0 : 1, to = gen || rows ? cards.size() : std::min<size_t>(cards.size(), 2);
-            const int vx = gen ? 3 : rows ? 1 : 0;
             for (size_t k = from; k < to; k += step) {
-                double v[3], turn = 0, frame = 0;
-                bool ok = true;
-                for (int q = 0; q < 3; ++q) ok = number(kw, *cards[k], w, vx + q, q == 0 ? "VX" : q == 1 ? "VY" : "VZ", v[q]) && ok;
-                if (!ok) continue;
-                for (int q = gen ? 2 : vx + 3; q < (gen ? 3 : vx + 6); ++q) { double t = 0; number(kw, *cards[k], w, q, "각속도", t); turn = std::max(turn, std::fabs(t)); }
-                r.spin = r.spin || turn > 0;
-                const double size = v[0] * v[0] + v[1] * v[1] + v[2] * v[2];
-                if (!(size > 0)) continue;
-                ++r.velocityCards;
-                if (size <= r.v[0] * r.v[0] + r.v[1] * r.v[1] + r.v[2] * r.v[2]) continue;
-                for (int q = 0; q < 3; ++q) r.v[q] = v[q];
-                r.velocityKeyword = kw;
+                double frame = 0;
                 number(kw, gen || rows ? *cards[k] : *cards[0], w, gen || rows ? 7 : 4, "ICID", frame);
-                r.local = frame != 0;
+                const int vx = gen ? 3 : rows ? 1 : 0;
+                take(*cards[k], vx, gen ? 2 : vx + 3, gen ? 3 : vx + 6, frame);
             }
         }
     }

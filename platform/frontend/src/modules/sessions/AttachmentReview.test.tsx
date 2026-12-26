@@ -14,7 +14,7 @@ const { AttachmentReview } = await import('./AttachmentReview')
 
 const cand = (over: Partial<AttachmentCandidate>): AttachmentCandidate => ({
   session_id: 'KEEP', name: '개정 B', label: '그대로 둔 안', moves: [], stay: [8], job: { id: 'J', state: 'done', detail: null },
-  deck: { file_id: 1, filename: 'deck.k', sha256: 'a'.repeat(64) }, chosen: false, review: null, ...over,
+  deck: { file_id: 1, filename: 'deck.k', sha256: 'a'.repeat(64) }, decks: 1, chosen: false, review: null, ...over,
 })
 const MOVED = cand({ session_id: 'MOVE', name: '개정 B · 옮김', label: 'PID 8 — PID 3 따라', moves: [{ pid: 8, leader: 3, offset_mm: [0, 0, 0], with: [3, 2] }], stay: [],
                      deck: { file_id: 2, filename: 'deck2.k', sha256: 'b'.repeat(64) } })
@@ -67,6 +67,12 @@ describe('부착 검토', () => {
     expect(await screen.findByRole('alert')).toHaveProperty('textContent', '화면을 연 뒤에 덱이 바뀌었습니다')
     expect(api.choose).toHaveBeenCalledWith('MOVE', 'b'.repeat(64), '묶인 절점이 원본과 같다')
     await waitFor(() => expect(api.review.mock.calls.length).toBeGreaterThan(1))          // 거절이면 지금 것을 다시 읽는다
+  })
+
+  it('입력 덱이 둘인 세션은 고를 수 없는 까닭을 말한다', async () => {
+    const box = await show(data({ candidates: [cand({ deck: null, decks: 2 })], rows: [] }))
+    expect(screen.getByLabelText('그대로 둔 안')).toHaveProperty('disabled', true)
+    expect(box.textContent).toContain('입력 덱이 2개라 고를 수 없습니다')
   })
 
   it('덱이 서지 않은 안은 고를 수 없고, 짓지 못한 까닭과 바뀐 덱의 지난 결정을 보인다', async () => {

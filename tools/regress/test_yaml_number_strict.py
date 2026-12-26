@@ -58,7 +58,7 @@ OPKEYS = {
     "wrap": "tension r center P",
     "generate": "lx r ly r lz r nx i ny i nz i rho r E r nu r mid i secid i pid i",
     "control": "endtime r tssfac r dt2ms r hgen i rwen i slnten i rylen i ihq i qh r q1 r q2 r bulk_type i",
-    "database": "dt r dt_plot r dt_thdt r neiph i",
+    "database": "dt r dt_plot r dt_thdt r dt_dump r neiph i",
     "fillet": "radius r angle_min r angle_max r smooth_iter i",
     "matdb": "damping_alpha_scale r damping_alpha_floor r damping_target_freq_hz r damping_freq_hz r",
     "cnrb2solid": ("E r PR r pr r RHO r rho r radius_scale r num_circum_nodes i inner_radius_ratio r z_tolerance r r_tolerance r "

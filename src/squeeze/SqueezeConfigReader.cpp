@@ -5,6 +5,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <algorithm>
+#include <set>
 
 // Knowledge graph (lat.md):
 //   @lat: [[modules/squeeze]]
@@ -194,10 +195,16 @@ void SqueezeConfigReader::readInto(const std::string& yamlContent, SqueezeConfig
         throw std::runtime_error("No parts defined in squeeze config");
     }
 
+    // 한 파트는 팽창(swelling)이나 누르기(eps_x · eps_y · eps_z) 하나만(2026-12-26 — 예전엔 함께 적으면 eps 를 말없이 버렸다 · rc 0). 두 항목에 나눠 적어도 한 파트다
+    std::set<int> swells, presses;
     for (const auto& part : config.parts) {
         if (part.pid <= 0) {
             throw std::runtime_error("Invalid part ID in squeeze config");
         }
+        if (part.hasSwelling()) swells.insert(part.pid);
+        if (part.hasSqueeze()) presses.insert(part.pid);
+        if (swells.count(part.pid) && presses.count(part.pid))
+            throw std::runtime_error("PID " + std::to_string(part.pid) + " 에 swelling 과 eps_x · eps_y · eps_z 를 함께 줬다 — 하나만 적어라(출력 파일을 쓰지 않았습니다)");
     }
 }
 

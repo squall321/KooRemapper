@@ -47,8 +47,9 @@ static std::string msw_idType(const std::string& name) {
 struct MswParam { char type; std::string name; int ivalue; };
 
 struct MswBundle {
+    size_t afterEnd = 0;              // 첫 *END 뒤의 키워드 수(읽지 않는다)
     std::vector<MswParam>     params;
-    std::vector<std::string>  cards;  // all lines except *PARAMETER, *PART, *END
+    std::vector<std::string>  cards;  // all lines except the header, *PARAMETER, *PART, *END
     int bundlePid=0, bundleSecid=0, bundleMid=0, bundleHgid=0;
 };
 
@@ -69,15 +70,10 @@ static int msw_resolveInt(const std::string& tok, const std::vector<MswParam>& p
 
 static MswBundle msw_parseBundle(const std::string& path) {
     MswBundle bnd;
-    std::ifstream f(path);
-    if (!f.is_open()) throw std::runtime_error("Cannot open bundle: " + path);
-    KooRemapper::yamlSkipBOM(f);   // 맨 앞 BOM 은 건너뛴다 — 안 떼면 첫 `*PARAMETER` 가 키워드로 안 읽혀 번들 값이 통째로 빠진다
-
     enum Sec { OTHER, PARAM, PART } sec = OTHER;
     bool partTitle=false, partData=false;
-    std::string ln;
 
-    while (std::getline(f, ln)) {
+    for (const std::string& ln : KooRemapper::ModelAssembler::matswapBundleLines(path, bnd.afterEnd)) {   // 머리 · *END 뒤는 빼고(YAML 꼴 · assemble 과 같다)
         std::string tr = kw_trim(ln);
         if (tr.empty()) { if (sec==OTHER) bnd.cards.push_back(ln); continue; }
 
@@ -87,7 +83,6 @@ static MswBundle msw_parseBundle(const std::string& path) {
                 { sec=PARAM; continue; }
             if (up=="*PART")
                 { sec=PART; partTitle=false; partData=false; continue; }
-            if (up=="*END") { sec=OTHER; continue; }
             sec=OTHER;
             bnd.cards.push_back(ln);
             continue;
@@ -242,6 +237,7 @@ int runMatswap(const std::string& modelFile, const std::string& bundleFile,
     console.println("[matswap] Bundle PART -> MID=" + std::to_string(bundle.bundleMid) +
                     " SECID=" + std::to_string(bundle.bundleSecid) +
                     " HGID=" + std::to_string(bundle.bundleHgid));
+    if (bundle.afterEnd) console.warning("[matswap] " + KooRemapper::ModelAssembler::matswapAfterEndText(bundle.afterEnd));
 
     // 3. Get target PART info
     MswPartInfo tp = msw_getPartInfo(modelLines, targetPid);

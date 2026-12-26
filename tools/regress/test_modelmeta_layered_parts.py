@@ -14,7 +14,7 @@
   C. 두께 셸(_TSHELL) — 부피 × 층 두께로 평균한 밀도
   D. 못 세면 null + 까닭 — 층 재질이 없다 · 밀도 칸이 없는 재질 · 층이 없다
   E. 리더가 물성을 읽지 않는 재질의 밀도(제목 붙은 것 · 쌓인 것 · 코히시브의 ROFLG) · 스프링의 강성을 밀도로 읽지 않는다
-  F. 접촉 · 층 없는 파트의 값은 예전 그대로
+  F. 접촉 · 층 없는 파트의 값은 예전 그대로 · 접촉의 선택 카드 G 에 적은 SHLOFF(2026-12-26) — 0 이면 칸이 없고, 수로 읽지 못하거나 선택 카드의 자리를 모르면 null
   G. 넓이당 비구조 질량(MAREA — *SECTION_SHELL 의 여섯째 칸 · *PART_COMPOSITE 의 다섯째 칸)을 더한다 · *MAT_ADD_COHESIVE 의 ROFLG 1 은 넓이당 밀도라 세지 않는다(2026-12-26)
   H. PR 칸 앞에서 끝난 재질 줄의 E · PR(기본값 0) · 한 키워드 아래 쌓인 재질마다 제 카드(2026-12-26)
 
@@ -192,6 +192,30 @@ def main():
     contact[2] = card("&fs", "0.1")
     out = run(["*PARAMETER", "R       fs       0.3"] + shell_mesh() + comp() + MATS + contact)[1]
     check("FS 가 &변수면 0 이 아니라 null", [s.get("fs", 9) for s in out["connectivity"]["single_surface"]] == [None], out["connectivity"]["single_surface"])
+    # SHLOFF — 선택 카드 G(일곱째)의 둘째 칸. A ~ F 를 다 적어야 G 다
+    rows2 = lambda j: (j["connectivity"]["contact_edges"] or []) + (j["connectivity"]["single_surface"] or [])
+    two = ["*PART", "other", card(2, 1, 11)]
+    def offs(kw, g, head=(), more=(), cards=None, before=("0.0",) * 6, **kv):
+        cards = cards or [card(1, 2, 3, 3), card("0.35"), card("1.0")]
+        opt = [card(x) for x in before] + ([g] if g is not None else [])
+        return [r.get("shloff", "없다") for r in rows2(run(list(head) + shell_mesh() + comp() + MATS + two + [kw] + list(more) + cards + opt, **kv)[1])]
+    s2s, g1 = "*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE", card("", "1.0")
+    for name, got, want2 in (
+            ("카드 G 의 SHLOFF 1", offs(s2s, g1), [1]), ("쉼표로 적은 카드 G", offs(s2s, ",1"), [1]), ("0", offs(s2s, card("", "0.0")), ["없다"]), ("빈 카드 G", offs(s2s, ""), ["없다"]),
+            ("카드 F 까지만", offs(s2s, None), ["없다"]), ("선택 카드가 없는 접촉", offs(s2s, None, before=()), ["없다"]),
+            ("카드 F 의 둘째 칸은 SHLOFF 가 아니다", offs(s2s, None, before=("0.0",) * 5 + (g1,)), ["없다"]),
+            ("&변수", offs(s2s, card("", "&off"), head=["*PARAMETER", "R      off       1.0"]), [None]),
+            ("번호를 단 접촉", offs(s2s + "_ID", g1, more=[card(7) + "case to glass"]), [1]),
+            ("_MPP 접촉", offs(s2s + "_MPP", g1, more=[card(0)]), [1]),
+            ("묶는 접촉(Card 4 가 있는 형)", offs("*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE_TIEBREAK", g1, cards=[card(1, 2, 3, 3), card("0.35"), card("1.0"), card(2, "10.0", "10.0")]), [1]),
+            ("단면 접촉", offs("*CONTACT_AUTOMATIC_SINGLE_SURFACE", g1, cards=[card(0, 0, 0, 0), card("0.35"), card("1.0")]), [1]),
+            ("선택 카드의 자리를 모르는 형(_THERMAL_FRICTION)", offs(s2s + "_THERMAL_FRICTION", g1), [None])):
+        check("접촉의 shloff — %s" % name, got == want2, got)
+    wide = lambda *v: card(*v, w=20)
+    long = run(shell_mesh(w=20, rw=20) + ["*PART", "sheet", wide(1, 1, 11), "*PART", "other", wide(2, 1, 11), "*SECTION_SHELL", wide(1, 2), wide("0.5", "0.5", "0.5", "0.5"), "*MAT_ELASTIC", wide(11, "2.0", "1000.0", "0.3"),
+                                          s2s, wide(1, 2, 3, 3), wide("0.35"), wide("1.0")] + [wide("0.0")] * 6 + [wide("", "1.0")], head="*KEYWORD LONG=Y")[1]
+    check("접촉의 shloff — LONG=Y 덱", [r.get("shloff") for r in rows2(long)] == [1], rows2(long))
+    check("이 판이 SHLOFF 를 읽는다고 적는다(예전 메타와 가른다)", long["connectivity"].get("shloff_read") is True, long["connectivity"].get("shloff_read"))
     contact[2] = card("0.35")
     out = run(shell_mesh() + comp() + MATS + contact)[1]
     check("두 번 정의한 파트가 없으면 빈 목록", out["model"].get("duplicate_parts") == [], out["model"])

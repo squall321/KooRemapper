@@ -54,9 +54,6 @@ _CRASHES: dict[str, int] = {}
 # 단위계(sphere summary.unit_system.id) → 응력 단위 · 배수(MPa 로) — KooD3plotReader ontology/package.py 의 환산표
 _STRESS = {"ton-mm-s": ("MPa", 1.0), "g-mm-ms": ("MPa", 1.0), "SI": ("MPa", 1e-6), "si": ("MPa", 1e-6)}
 CRITERIA_SOURCE = ("요청의 campaign_id — DynaForge 캠페인 기준값 묶음(set_campaign_criteria). 주지 않으면 기준이 없습니다(verdict unknown)")
-# 캠페인 기준의 지표 축 → 결과 봉투의 글(축 · 단위 · 값 읽기는 campaigns.angles.MARGIN_AXES 가 정본)
-_AXIS_LABEL = {"tension_principal_stress": "최대 주응력(인장)", "von_mises": "von Mises 응력", "compressive_strain": "압축 변형률",
-               "board_strain_ue": "보드 변형률", "effective_plastic_strain": "유효 소성 변형률"}
 _STRESS_AXES = {"tension_principal_stress", "von_mises"}
 
 
@@ -575,7 +572,7 @@ async def _judge(db, campaign_id: str, report: ImpactReport) -> tuple[str, list[
         if b["part_id"] is not None:
             ids, who, tag = [b["part_id"]], f"파트 {b['part_id']}", f"part{b['part_id']}"
         elif (g := G.resolve_group(b["group_key"], groups)) is not None:
-            ids, who, tag = g["part_ids"], f"무리 {b['group_key']}", b["group_key"]
+            ids, who, tag = g["part_ids"], "모든 파트" if b["group_key"] == "all" else f"무리 {b['group_key']}", b["group_key"]
         else:
             why = f"기준의 무리 {b['group_key']!r} 가 캠페인에 없습니다 — 그 기준은 재지 못했습니다"
             notes.append(why)
@@ -583,7 +580,7 @@ async def _judge(db, campaign_id: str, report: ImpactReport) -> tuple[str, list[
             kpis[kname] = {"value": None, "unit": kunit, "criterion": crit_obj, "verdict": "unknown", "reason": why}
             continue
         if axis in _STRESS_AXES and unit is None:
-            why = f"{_AXIS_LABEL[axis]} 기준({who}) — 리포트 단위계로 MPa 를 정할 수 없어 재지 못했습니다"
+            why = f"{G.AXIS_LABEL[axis]} 기준({who}) — 리포트 단위계로 MPa 를 정할 수 없어 재지 못했습니다"
             notes.append(why)
             states.append("unknown")
             kpis[kname] = {"value": None, "unit": kunit, "criterion": crit_obj, "verdict": "unknown", "reason": why}
@@ -597,7 +594,7 @@ async def _judge(db, campaign_id: str, report: ImpactReport) -> tuple[str, list[
                 if v is not None and (best is None or v * scale > best[0]):
                     best = (v * scale, pid, ck)
         if best is None:
-            why = f"{_AXIS_LABEL[axis]} 기준({who}) — 리포트에 그 값이 없어 재지 못했습니다"
+            why = f"{G.AXIS_LABEL[axis]} 기준({who}) — 리포트에 그 값이 없어 재지 못했습니다"
             notes.append(why)
             states.append("unknown")
             kpis[kname] = {"value": None, "unit": kunit, "criterion": crit_obj, "verdict": "unknown", "reason": why}
@@ -606,7 +603,7 @@ async def _judge(db, campaign_id: str, report: ImpactReport) -> tuple[str, list[
         v = "fail" if value >= limit else "pass"
         states.append(v)
         src_txt = " ".join(str(b[k]) for k in ("source_platform", "source_record_id", "version") if b.get(k))
-        out.append({"name": f"{axis}:{tag}", "label": f"{_AXIS_LABEL[axis]} — {who}" + (f" · {b['failure_mode']}" if b.get("failure_mode") else ""),
+        out.append({"name": f"{axis}:{tag}", "label": f"{G.AXIS_LABEL[axis]} — {who}" + (f" · {b['failure_mode']}" if b.get("failure_mode") else ""),
                     "unit": kunit, "value": float(f"{value:.9g}"), "limit": limit,
                     "limit_source": f"캠페인 {c.name}" + (f" · {src_txt}" if src_txt else ""), "verdict": v})
         pid = int(best[1]) if str(best[1]).lstrip("-").isdigit() else best[1]
