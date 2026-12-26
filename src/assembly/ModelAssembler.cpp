@@ -18682,6 +18682,7 @@ static std::string mw_idType(const std::string& name) {
 
 struct MwParam { char type; std::string name; int ivalue; };
 struct MwBundle {
+    size_t afterEnd = 0;   // 첫 *END 뒤의 키워드 수(읽지 않는다)
     std::vector<MwParam>    params;
     std::vector<std::string> cards;
     int bundlePid=0, bundleSecid=0, bundleMid=0, bundleHgid=0;
@@ -18699,13 +18700,9 @@ static int mw_resolveInt(const std::string& tok, const std::vector<MwParam>& par
 
 static MwBundle mw_parseBundle(const std::string& path) {
     MwBundle bnd;
-    std::ifstream f(path);
-    if (!f.is_open()) throw std::runtime_error("Cannot open bundle: " + path);
-    yamlSkipBOM(f);   // 맨 앞 BOM 은 건너뛴다 — 안 떼면 첫 `*PARAMETER` 가 키워드로 안 읽혀 번들 값이 통째로 빠진다
     enum Sec { OTHER, PARAM, PART } sec = OTHER;
     bool partTitle=false, partData=false;
-    std::string ln;
-    while (std::getline(f, ln)) {
+    for (std::string ln : ModelAssembler::matswapBundleLines(path, bnd.afterEnd)) {
         if (!ln.empty() && ln.back()=='\r') ln.pop_back();
         std::string tr = mw_trim(ln);
         if (tr.empty()) { if (sec==OTHER) bnd.cards.push_back(ln); continue; }
@@ -18715,7 +18712,6 @@ static MwBundle mw_parseBundle(const std::string& path) {
                 { sec=PARAM; continue; }
             if (up=="*PART")
                 { sec=PART; partTitle=false; partData=false; continue; }
-            if (up=="*END") { sec=OTHER; continue; }
             sec=OTHER;
             bnd.cards.push_back(ln);
             continue;
@@ -18831,6 +18827,38 @@ static std::vector<int> mw_getPidsByMid(const std::vector<std::string>& lines,
 }
 
 } // anonymous namespace (matswap helpers)
+
+// 번들의 머리와 끝(2026-12-26) — 예전엔 `*KEYWORD`(_ID · _JOBID 는 그 줄까지) · `*TITLE` 묶음 · *END 뒤의 카드가 모두 산출 덱 가운데에 들어갔다(rc 0).
+//   번들의 카드는 10 칸으로 읽고 옮기므로 LONG=Y 번들은 값이 갈린다 — 멈춘다(표준 덱 가운데에 20 칸 카드가 들어갔다)
+std::vector<std::string> ModelAssembler::matswapBundleLines(const std::string& path, size_t& afterEnd) {
+    std::ifstream f(path);
+    if (!f.is_open()) throw std::runtime_error("Cannot open bundle: " + path);
+    yamlSkipBOM(f);   // 맨 앞 BOM 은 건너뛴다 — 안 떼면 첫 `*PARAMETER` 가 키워드로 안 읽혀 번들 값이 통째로 빠진다
+    std::vector<std::string> out;
+    bool ended = false, headRow = false;   // headRow — `*KEYWORD_ID` · `_JOBID` · `*TITLE` 의 한 줄이 남았다
+    std::string ln;
+    while (std::getline(f, ln)) {
+        if (deckscan::isKeywordLine(ln)) {   // 1열 규칙(리더와 같다 — 들여 쓴 `*` 줄은 데이터 · 3차 6판)
+            const std::string kw = deckscan::keywordToken(ln);
+            if (ended) { ++afterEnd; continue; }
+            if (kw == "*END") { ended = true; continue; }
+            if (keywordCardDeckWidth(ln) >= 20)
+                throw std::runtime_error("번들 " + path + " 이 LONG=Y 덱이다 — 번들의 카드는 10 칸으로 읽는다. 표준 폭으로 적은 번들을 주십시오(모델이 LONG=Y 면 옮길 때 20 칸으로 "
+                                         "넓힌다). 출력 파일을 쓰지 않았습니다");
+            headRow = kw == "*KEYWORD_ID" || kw == "*KEYWORD_JOBID" || kw == "*TITLE";
+            if (headRow || isKeywordCardName(kw)) continue;
+        } else if (headRow) {
+            headRow = !ln.empty() && ln[0] == '$';   // 주석 뒤에 온다. 빈 줄이면 빈 제목이다
+            continue;
+        }
+        if (!ended) out.push_back(ln);
+    }
+    return out;
+}
+
+std::string ModelAssembler::matswapAfterEndText(size_t afterEnd) {
+    return "번들의 첫 *END 뒤 키워드 " + std::to_string(afterEnd) + " 개는 쓰지 않았다 — LS-DYNA 도 거기서 읽기를 멈춘다";
+}
 
 // ★F5-1(사용자 결정 2026-12-12 · δ8a M14) — matswap 은 번들의 섹션을 통째로 옮긴다. 번들 섹션의 ELFORM 차수가 파트 요소의 차수와 다르면
 //   (2차 요소가 든 파트에 1차 ELFORM · 1차 요소만 든 파트에 2차 ELFORM) 요소 카드가 새 섹션과 어긋난 덱이 된다 — 예전엔 rc 0 으로 그 덱을 냈다
@@ -18967,6 +18995,7 @@ bool ModelAssembler::applyMatswap(const MatswapOperation& op, const std::string&
     infoMessages.push_back("[matswap] bundle: " + bundlePath +
                            "  params=" + std::to_string(bundle.params.size()) +
                            "  cards=" + std::to_string(bundle.cards.size()));
+    if (bundle.afterEnd) infoMessages.push_back("[WARN] [matswap] " + matswapAfterEndText(bundle.afterEnd));
 
     // 카드를 찾지 못한 파트의 글 — 층마다 재질을 적는 파트면 그 까닭을 말한다
     auto noCard = [&](int pid) {

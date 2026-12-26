@@ -462,6 +462,10 @@ public:
     // `info --strict` 의 겹침 — 3차 3판 L-09 에서 공개 자리로)
     static std::map<int, std::vector<size_t>> sectionDefinitionLines(const std::vector<std::string>& lines);
 
+    // matswap 번들 파일의 줄 — 덱의 머리(`*KEYWORD…` · `*TITLE`)와 첫 *END 뒤는 뺀다. LONG=Y 번들이면 까닭을 던진다. afterEnd 는 *END 뒤의 키워드 수.
+    //   단독(YAML · 옛 자리 인자) · assemble 이 같이 쓴다
+    static std::vector<std::string> matswapBundleLines(const std::string& path, size_t& afterEnd);
+    static std::string matswapAfterEndText(size_t afterEnd);
     // ★F5-1(사용자 결정 2026-12-12 · δ8a M14) — matswap 번들 섹션의 차수 검사. 단독(YAML · 옛 자리 인자) · assemble 이 같이 쓴다.
     //   번들 카드(PARAMETER · PART 뺀 줄)에서 번들 PART 의 SECID 섹션을 찾아 키워드 · ELFORM(매개변수는 resolve 로)을 낸다 — 없으면 false
     static bool matswapBundleSection(const std::vector<std::string>& cards, int bundleSecid, const std::function<int(const std::string&)>& resolve,
