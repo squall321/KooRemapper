@@ -14,6 +14,14 @@
 namespace KooRemapper {
 namespace mergeshape {
 
+// 합친 육면체의 섹션 ELFORM — 부모의 변환 옵션을 물려받으면 그 옵션이 짓는 차수의 요소식이어야 한다(Vol_I *ELEMENT_SOLID Remark 1 · *SECTION_SOLID 23 · 24 · 29).
+// 예전엔 늘 1 이라 옵션과 섹션이 어긋난 덱을 냈다(2026-12-26)
+inline int sectionElform(const std::string& keyword) {
+    if (keyword.find("_H8TOH20") != std::string::npos) return 23;
+    if (keyword.find("_H8TOH27") != std::string::npos) return 24;
+    return keyword.find("_H8TOH64") != std::string::npos ? 29 : 1;
+}
+
 // 쌓는 방향의 아래 · 위 면(절점 넷씩)이 저마다 면(서로 다른 절점 셋 이상)이고 절점을 나눠 쓰지 않나. 육면체와 그 방향으로 선 쐐기가 참이다 — 사면체 ·
 // 피라미드 · 누운 쐐기는 한쪽이 모서리나 점이고 셸은 위 면이 없다. 예전엔 이들도 기둥으로 이어 뒤집힌 육면체를 rc 0 으로 냈다
 inline bool stackable(const int lo[4], const int hi[4]) {

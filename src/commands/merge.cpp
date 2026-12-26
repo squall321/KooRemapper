@@ -818,6 +818,7 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console, bool strictNoW
         KooRemapper::mergemat::Mixed cte;
         int nColumns;
         int nOrigElems;
+        int elform;
     };
     std::vector<GroupResult> results;
     bool groupFailed = false;   // [ERROR] 를 찍은 그룹이 하나라도 있으면 출력을 쓰지 않고 rc=1
@@ -1068,7 +1069,8 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console, bool strictNoW
         if (const std::string w = KooRemapper::mergeshape::volumeWhy(totalInGroup, mergedVolume); !w.empty()) console.warning("merge: " + w);
 
         results.push_back({gname, grpPidNew, grpMidNew, grpSecNew,
-                           hom, cte, (int)columns.size(), (int)grpElemIds.size()});
+                           hom, cte, (int)columns.size(), (int)grpElemIds.size(),
+                           KooRemapper::mergeshape::sectionElform(grpVariant >= 0 ? inherited[static_cast<size_t>(grpVariant)].kw : "")});
     }
 
     // ★정수 상한 — 새 파트 · 재질 · 섹션 · 요소 번호의 끝이 2147483647 을 넘으면 쓰지 않는다(예전엔 음수 번호가 실린 덱을 썼다)
@@ -1264,7 +1266,7 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console, bool strictNoW
 
         // SECTION_SOLID
         gen << "*SECTION_SOLID\n";
-        snprintf(buf, sizeof(buf), "%10d%10d", gr.secid, 1);
+        snprintf(buf, sizeof(buf), "%10d%10d", gr.secid, gr.elform);
         gen << "$#   secid    elform\n";
         gen << buf << "\n";
 

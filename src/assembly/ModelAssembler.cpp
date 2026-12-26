@@ -917,7 +917,7 @@ bool ModelAssembler::variantInheritRefused(const std::vector<int>& pids, const s
     int firstEid = 0, firstPid = 0;
     for (const auto& [eid, v] : baseMesh_.elementVariants) {
         (void)v;
-        if (removedElementIds_.count(eid)) continue;
+        if (removedElementIds_.count(eid) || bareAgain_.count(eid)) continue;   // 앞 단계가 옵션을 뗀 것은 맨 카드다(두 걸음과 같다)
         auto it = baseMesh_.elements.find(eid);
         if (it == baseMesh_.elements.end()) continue;
         if (!want.empty() && !want.count(it->second.partId)) continue;
@@ -926,6 +926,15 @@ bool ModelAssembler::variantInheritRefused(const std::vector<int>& pids, const s
         ++why[w];
         if (firstEid == 0 || eid < firstEid) { firstEid = eid; firstPid = it->second.partId; }
     }
+    if (op == InheritOp::ElformDown)   // 앞 단계가 지은 자식이 물려받은 것도 — 두 걸음이면 덱의 카드다(2026-12-26)
+        for (const auto& ae : addedElements_) {
+            const auto up = addedVariantFrom_.find(ae.id);
+            if (up == addedVariantFrom_.end() || (!want.empty() && !want.count(ae.pid))) continue;
+            const std::string w = inheritBlock(up->second, op, convertTo);
+            if (w.empty()) continue;
+            ++why[w];
+            if (firstEid == 0 || ae.id < firstEid) { firstEid = ae.id; firstPid = ae.pid; }
+        }
     // 셸 `_DOF`(맨 셸 갈래가 읽는다 — 변형 표에 없다)가 스칼라 절점을 쓰면 refine 의 면내 쪼갬은 그 NS 를 자식에 나눌 뜻이 정해지지 않았다 —
     //   솔리드 `_DOF` 쪼개기와 같은 거절(2026-12-04). 예전엔 자식을 맨 *ELEMENT_SHELL 로 써 NS 가 글 없이 사라졌다(rc 0)
     if (shellDofSplit) {
@@ -984,18 +993,17 @@ int ModelAssembler::uniformVariantParent(const std::vector<int>& eids, bool hexC
     int rep = 0;
     size_t plain = 0, variants = 0;
     for (int eid : eids) {
-        const auto* v = baseMesh_.variantOf(eid);
-        // 앞 단계가 1차로 내린 절점 수 옵션(`_H20` …)은 옵션을 뗀 맨 카드로 나간다 — 두 걸음과 같이 센다(2026-12-23)
-        if (!v || (downgradeElementIds_.count(eid) && v->kw >= 0 && static_cast<size_t>(v->kw) < baseMesh_.variantKeywords.size() &&
-                   parseElementKeyword(baseMesh_.variantKeywords[static_cast<size_t>(v->kw)]).optionNodes > 0)) { ++plain; continue; }
+        const auto* v = baseMesh_.variantOf(variantRoot(eid));
+        // 앞 단계가 1차로 내린 절점 수 · 변환 옵션(`_H20` · `_H8TOH20` …)은 옵션을 뗀 맨 카드로 나간다 — 두 걸음과 같이 센다(2026-12-23 · 12-26)
+        if (!v) { ++plain; continue; }
         ++variants;
         if (!rep) { rep = eid; continue; }
-        const auto* r = baseMesh_.variantOf(rep);
+        const auto* r = baseMesh_.variantOf(variantRoot(rep));
         if (v->kw != r->kw || v->fw != r->fw) { why = "부모의 키워드가 하나가 아니다"; return -1; }
         if (variantExtra(eid) != variantExtra(rep)) { why = "부모마다 덧카드가 다르다(ORTHO 의 A · D · DOF 의 NS …)"; return -1; }
     }
     if (variants == 0) return 0;
-    const auto* r = baseMesh_.variantOf(rep);
+    const auto* r = baseMesh_.variantOf(variantRoot(rep));
     const std::string kw = (r->kw >= 0 && static_cast<size_t>(r->kw) < baseMesh_.variantKeywords.size())
                                ? baseMesh_.variantKeywords[static_cast<size_t>(r->kw)] : std::string("?");
     if (plain > 0) { why = kw + " 요소 " + std::to_string(variants) + " 개가 맨 요소 " + std::to_string(plain) + " 개와 섞였다"; return -1; }
@@ -13014,18 +13022,29 @@ bool ModelAssembler::applyElform(const ElformOperation& op) {
     //   Remark 1 「the element type must be specified as either 16 or 17」). 예전엔 1차 ELFORM(13 · 2 …)을 섹션에 쓰고 옵션 키워드를 그대로
     //   두었다(rc 0 — 옵션과 섹션이 어긋난 덱). 이제 그 카드를 맨 *ELEMENT_SOLID 의 같은 절점 카드로 옮긴다(쓰기의 orderMoved). 다른 옵션과
     //   쌓은 꼴은 거절(inheritBlock — 결정 거리). 1차 ELFORM 을 받는 솔리드 파트만
-    std::vector<int> convEids;
+    std::vector<int> convEids, convKids;   // 주 덱의 요소 · 앞 단계가 지은 자식(refine · split …)이 물려받은 것 — 두 걸음이면 둘 다 덱의 카드다(2026-12-26)
+    auto conversion = [&](int root) {
+        const auto* v = baseMesh_.variantOf(root);
+        return v && v->kw >= 0 && static_cast<size_t>(v->kw) < baseMesh_.variantKeywords.size() &&
+               parseElementKeyword(baseMesh_.variantKeywords[static_cast<size_t>(v->kw)]).conversion;
+    };
     if (!baseMesh_.elementVariants.empty()) {
         std::set<int> want;
         for (const auto& p : plans) if (p.kind == 0 && linear(p)) want.insert(p.pid);
         std::vector<int> convPids;
         for (const auto& [eid, v] : baseMesh_.elementVariants) {
-            if (removedElementIds_.count(eid) || v.kw < 0 || static_cast<size_t>(v.kw) >= baseMesh_.variantKeywords.size()) continue;
+            (void)v;
+            if (removedElementIds_.count(eid) || bareAgain_.count(eid) || !conversion(eid)) continue;
             auto it = baseMesh_.elements.find(eid);
             if (it == baseMesh_.elements.end() || !want.count(it->second.partId)) continue;
-            if (!parseElementKeyword(baseMesh_.variantKeywords[static_cast<size_t>(v.kw)]).conversion) continue;
             convEids.push_back(eid);
             convPids.push_back(it->second.partId);
+        }
+        for (const auto& ae : addedElements_) {
+            const auto up = addedVariantFrom_.find(ae.id);
+            if (up == addedVariantFrom_.end() || !want.count(ae.pid) || !conversion(up->second)) continue;
+            convKids.push_back(ae.id);
+            convPids.push_back(ae.pid);
         }
         if (!convPids.empty() && variantInheritRefused(convPids, "elform", InheritOp::ElformDown)) return false;
     }
@@ -13079,11 +13098,17 @@ bool ModelAssembler::applyElform(const ElformOperation& op) {
         if (!set2.empty()) fixTet10Order("elform", set2);
     }
 
-    for (int eid : convEids) downgradeElementIds_.insert(eid);
-    if (!convEids.empty())
-        infoMessages.push_back("  ELFORM: conversion option dropped from " + std::to_string(convEids.size()) +
+    for (int eid : convEids) { downgradeElementIds_.insert(eid); bareAgain_.insert(eid); }   // 뒤 단계의 자식이 뗀 옵션을 되살리지 않는다(2026-12-26)
+    for (int eid : convKids) { addedVariantFrom_.erase(eid); addedVariantKw_.erase(eid); }
+    if (!convEids.empty() || !convKids.empty())
+        infoMessages.push_back("  ELFORM: conversion option dropped from " + std::to_string(convEids.size() + convKids.size()) +
                                " element(s) — written as plain *ELEMENT_SOLID cards (ELFORM " + tv + ")");
-    for (int eid : downEids) downgradeElementIds_.insert(eid);
+    for (int eid : downEids) {
+        downgradeElementIds_.insert(eid);
+        const auto* v = baseMesh_.variantOf(eid);   // 절점 수 옵션(`_H20` …)도 뗀다 — `_ORTHO` · `_DOF` 는 남는다
+        if (v && v->kw >= 0 && static_cast<size_t>(v->kw) < baseMesh_.variantKeywords.size() &&
+            parseElementKeyword(baseMesh_.variantKeywords[static_cast<size_t>(v->kw)]).optionNodes > 0) bareAgain_.insert(eid);
+    }
     if (!downEids.empty())
         infoMessages.push_back("  ELFORM: downgrade to " + tv + " (" + std::to_string(downEids.size()) + " elements)");
     if (!downEids.empty()) {   // 내린 요소가 놓은 중간절점 — 지우지 않고 수를 말한다(2026-12-23)
@@ -25003,7 +25028,7 @@ bool ModelAssembler::fixNegativeJacobianElements(const std::vector<int>& pids) {
             // 옵션 변형(`*ELEMENT_SOLID_ORTHO` …)은 사면체로 쪼개면 덧카드(재질 방향 …)를 물려줄 규칙이 없다 — 쪼개지 않고 적어 두면
             // 부르는 쪽(applyFillet)이 거절한다(D17 · 2026-12-04)
             // 물려줄 수 있는 변형(`_ORTHO`)은 사면체 자식이 키워드 · 덧카드를 받는다(2026-12-04 · 변형 요소 물려주기 규칙)
-            if (baseMesh_.variantOf(eid) && !inheritBlock(eid, InheritOp::Fillet).empty()) { jacobianVariantSkipped_.push_back(eid); continue; }
+            if (const int root = variantRoot(eid); baseMesh_.variantOf(root) && !inheritBlock(root, InheritOp::Fillet).empty()) { jacobianVariantSkipped_.push_back(eid); continue; }
             badBaseEids.push_back(eid);
             negCount++;
         }
@@ -26767,8 +26792,25 @@ bool ModelAssembler::applySplit(const SplitOperation& op) {
     // 변형 요소 — `_ORTHO` · 변환 옵션은 자식이 부모의 키워드 · 덧카드를 받는다(2026-12-04 · 변형 요소 물려주기 규칙)
     if (variantInheritRefused(op.targetPid > 0 ? std::vector<int>{op.targetPid} : op.targetPids, "split", InheritOp::Split)) return false;
     {   // 맨 2차 솔리드 카드도 쪼개지 않는다 — refine 과 같은 글(G4 · 2026-12-05 · 예전엔 왕복 검증에 우연히 걸렸다). split 은 셸을 쪼개지 않는다
+        // 앞 단계가 바꾼 차수로 본다(2026-12-26) — 1차로 내린 것은 1차고, 올리거나 20 절점으로 지은 것은 2차다. 예전엔 hex20 → split 이 변환 옵션 파트에서
+        //   올린 요소를 버리고 1차 자식을 지었다(rc 0 · 두 걸음은 rc 1)
         int fe = 0, fp = 0;
-        const std::string w = ma_secondOrderSplitWhy(baseMesh_, removedElementIds_, op.targetPid > 0 ? std::vector<int>{op.targetPid} : op.targetPids, false, false, fe, fp);
+        const std::vector<int> tp = op.targetPid > 0 ? std::vector<int>{op.targetPid} : op.targetPids;
+        std::set<int> gone(removedElementIds_.begin(), removedElementIds_.end());
+        gone.insert(downgradeElementIds_.begin(), downgradeElementIds_.end());
+        std::string w = ma_secondOrderSplitWhy(baseMesh_, gone, tp, false, false, fe, fp);
+        size_t raised = 0;
+        const auto see = [&](int eid, int pid) {
+            if (!tp.empty() && std::find(tp.begin(), tp.end(), pid) == tp.end()) return;
+            ++raised;
+            if (fe == 0 || eid < fe) { fe = eid; fp = pid; }
+        };
+        for (const auto& [eid, all] : hex20Elements_) {
+            (void)all;
+            if (const Element* e = baseMesh_.getElement(eid); e && !removedElementIds_.count(eid)) see(eid, e->partId);
+        }
+        for (const auto& ae : addedElements_) if (ae.type == ElementType::HEX8 && addedSolidAllNodes_.count(ae.id)) see(ae.id, ae.pid);
+        if (raised) w += std::string(w.empty() ? "" : " · ") + "앞 단계가 20 절점으로 올리거나 지은 육면체 " + std::to_string(raised) + " 개";
         if (!w.empty()) {
             errorMessage_ = "split: 대상에 2차 요소가 있다(" + w + " — 2차 요소를 쪼개 2차 자식을 짓지 않는다 — 첫 요소 " + std::to_string(fe) + " · PID " +
                             std::to_string(fp) + "). target_pid(s) 로 그 파트를 빼거나 먼저 1차로 내린다(elform 1차 ELFORM · 사용자 결정 G4)"
@@ -27555,7 +27597,9 @@ bool ModelAssembler::applyMerge(const MergeOperation& op) {
     kb << mbuf << "\n";
     kb << mergemat::card(newPid, cte);
     kb << "*SECTION_SOLID\n";
-    snprintf(mbuf, sizeof(mbuf), "%10d%10d", newSec, 1);
+    const auto* mv = mergeVariantRep > 0 ? baseMesh_.variantOf(variantRoot(mergeVariantRep)) : nullptr;
+    snprintf(mbuf, sizeof(mbuf), "%10d%10d", newSec,
+             mergeshape::sectionElform(mv && mv->kw >= 0 && static_cast<size_t>(mv->kw) < baseMesh_.variantKeywords.size() ? baseMesh_.variantKeywords[static_cast<size_t>(mv->kw)] : ""));
     kb << "$#   secid    elform\n" << mbuf << "\n";
     kb << "*PART\n" << name << "\n";
     snprintf(mbuf, sizeof(mbuf), "%10d%10d%10d", newPid, newSec, newMid);
