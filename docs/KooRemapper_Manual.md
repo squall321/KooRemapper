@@ -2382,6 +2382,7 @@ $ KOOREMAPPER-PIDREF-END
 |---|---|
 | 값 | `strict`(기본) 또는 `warn` **둘뿐** |
 | 기본값 | `strict` — 못 옮긴 자리(`left`·`manual`·`unknown`)가 남으면 **rc=1**. 덱은 씁니다 |
+| `strict` 이고 restack 대상의 `*PART` 카드가 인클루드에만 있을 때 | **rc=1 + 출력 파일 없음** — 그 파일은 고치지 않아 빈 파트가 늘 남기 때문입니다. 글이 파일 이름과 `flatten_includes: true` 를 말합니다(2026-12-26 — 이 전 판은 덱을 쓴 뒤 rc=1 이었습니다) |
 | `warn` | **같은 보고**를 하고 **rc=0** 으로 끝냅니다. 기존 파이프라인의 탈출구입니다 |
 | 쓰는 자리 | `assemble` 의 `operations[]` 항목(`- type: restack`·`- type: merge`)과, 단독 `restack`·`merge` YAML 의 **op 수준**(최상위 키) |
 | 그 밖의 값 | **rc=1 + 출력 파일 없음** — `invalid pid_refs 'loose' (must be one of strict, warn)` |

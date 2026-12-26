@@ -6309,6 +6309,23 @@ bool ModelAssembler::applyRestack(const RestackOperation& op, double E, double n
         pidRefPolicy_ = op.pidRefs;
     }
 
+    // 0-1. 대상의 *PART 카드가 인클루드에만 있으면 멈춘다 — 그 파일은 고치지 않으므로 빈 파트가 남고 끝의 관문이 늘 rc 1 이다(2026-12-26 — 예전엔 덱을 쓴 뒤
+    //      「가리키는 자리가 1 건 남았습니다」 라고만 했다). `pid_refs: warn` 은 남은 자리를 받아들인다는 뜻이라 전과 같다
+    if (pidRefPolicy_ != "warn" && !flattenIncludes_) {
+        const int fw = deckFieldWidth(rawLines_);   // 머리 없는 인클루드는 주 덱의 폭
+        const auto has = [&](const std::vector<std::string>& L, int w) {
+            const auto ps = part_cards::parts(L, w);
+            return std::any_of(ps.begin(), ps.end(), [&](const part_cards::Part& p) { return p.pid == op.targetPid; });
+        };
+        if (!has(rawLines_, fw))
+            for (const auto& f : incl_.files) {
+                if (!has(f.lines, hasKeywordCard(f.lines) ? 0 : fw)) continue;
+                errorMessage_ = "restack: PID " + std::to_string(op.targetPid) + " 의 *PART 카드가 인클루드 「" + f.path + "」 안에 있다 — 새 층으로 나눈 뒤 그 카드를 지울 수 없다" +
+                                ma_flattenHint() + " — 출력 파일을 쓰지 않았습니다";
+                return false;
+            }
+    }
+
     // 0a. 강체 파트는 층을 나눌 수 없다. *MAT_RIGID(020) 파트는 요소가 아니라 한 덩어리로 움직이고,
     //     *PART_INERTIA 는 질량·관성을 카드에 직접 박아 둔 파트다. 지금까지는 경고 한 줄 없이
     //     변형체 여러 층이 되어 강체 구속도 박아 둔 질량도 통째로 사라진 덱이 나갔다.

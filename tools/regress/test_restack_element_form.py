@@ -13,6 +13,8 @@
   R-4 ★ALE · 오일러 · 음향 — 물려주되 [WARN]. AET 는 셋째 칸 그대로
   R-5 보통 요소식은 말없이 물려준다 — 섹션 카드의 글자가 예전과 같다. 셸 층 · 두께 셸 층은 대상의 솔리드 요소식과 상관없다
   R-7 ★한 키워드 아래 쌓인 옵션 섹션(_EFG) — 둘째 벌을 쓰는 파트도 첫 벌과 같이 rc 1(2026-12-26 — 첫 벌만 보고 둘째 벌의 새 층에 맨 *SECTION_SOLID ELFORM 41 을 주었다)
+  R-8 ★대상의 *PART 가 인클루드에만 있으면 쓰기 전에 rc 1 · 그 파일과 할 일을 말한다(2026-12-26 — 덱을 쓴 뒤 「가리키는 자리가 1 건」 이라고만 했다). `flatten_includes: true` 와
+      `pid_refs: warn` 은 rc 0
   R-6 사슬 — ★elform 1 다음의 restack 은 바뀐 요소식을 본다 · ★disconnect full 다음의 restack 은 rc 1. 두 걸음과 같은 답이다
 
 usage: test_restack_element_form.py <KooRemapper 바이너리>
@@ -152,6 +154,21 @@ def main():
     c.put("m.k", pair(efs=(1, 2)))
     rc, log, d = c.op("m.k", second)
     c.check("R-7 쌓인 맨 *SECTION_SOLID 의 둘째 벌은 그대로 물려준다(ELFORM 2)", rc == 0 and [l.split()[1] for _, l in sections(d)][-2:] == ["2", "2"], (rc, d and sections(d), log[-300:]))
+
+    bad = []
+    for fmt in ("표준", "I10", "쉼표"):
+        for head in (True, False):
+            whole = pair(efs=(1, 1), fmt=fmt)
+            L = whole.split("\n")
+            at = L.index("q") - 1
+            c.put("part.k", "\n".join(([L[0]] if head else []) + L[at:at + 3] + (["*END"] if head else [])) + "\n")
+            c.put("m.k", "\n".join(L[:at] + ["*INCLUDE", "part.k"] + L[at + 3:]))
+            rc, log, d = c.op("m.k", second)
+            flat = c.op("m.k", second, extra="flatten_includes: true\n")
+            warn = c.op("m.k", second.replace("    direction", "    pid_refs: warn\n    direction"))
+            if rc != 1 or d is not None or not all(w in log for w in ("PID 2 의 *PART 카드가 인클루드", "part.k", "flatten_includes: true", "출력 파일을 쓰지 않았습니다")) or flat[0] != 0 or warn[0] != 0:
+                bad.append((fmt, head, rc, d is not None, flat[0], warn[0], log[-500:]))
+    c.check("R-8 ★대상의 *PART 가 인클루드에만 — 쓰기 전에 rc 1 · 파일과 할 일을 말한다 · 펼치거나 pid_refs: warn 이면 rc 0(폭 셋 · 머리 줄 유무)", not bad, bad[:2])
     return c.done()
 
 
