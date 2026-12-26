@@ -1,9 +1,10 @@
 {
   "version": "2.0",
-  "lastUpdated": "2026-12-26T08:42:08+00:00",
+  "lastUpdated": "2026-12-26T13:56:54+00:00",
   "activeFeatures": [
-    "next-binary-1226",
+    "next-binary-1227",
     "deferred-defects-1226",
+    "next-binary-1226",
     "deferred-defects-1224",
     "q8-drop-prep",
     "next-binary-1223",
@@ -13,8 +14,46 @@
     "cad-revision-loop-1212",
     "solver-export-1222"
   ],
-  "primaryFeature": "next-binary-1226",
+  "primaryFeature": "next-binary-1227",
   "features": {
+    "next-binary-1227": {
+      "phase": "do",
+      "phaseNumber": 3,
+      "matchRate": null,
+      "iterationCount": 0,
+      "requirements": [],
+      "documents": {
+        "plan": "docs/01-plan/features/next-binary-1227.plan.md",
+        "checklist": "docs/01-plan/features/next-binary-1227.checklist.md",
+        "notes": "docs/01-plan/features/next-binary-1227.context-notes.md"
+      },
+      "progress": {
+        "done": 10,
+        "left": 1
+      },
+      "timestamps": {
+        "started": "2026-12-26T10:33:07+00:00",
+        "lastUpdated": "2026-12-26T13:56:52+00:00"
+      }
+    },
+    "deferred-defects-1226": {
+      "phase": "do",
+      "phaseNumber": 3,
+      "matchRate": null,
+      "iterationCount": 0,
+      "requirements": [],
+      "documents": {
+        "plan": "docs/01-plan/features/deferred-defects-1226.plan.md"
+      },
+      "progress": {
+        "done": 28,
+        "left": 28
+      },
+      "timestamps": {
+        "started": "2026-12-26T07:04:49+00:00",
+        "lastUpdated": "2026-12-26T13:37:15+00:00"
+      }
+    },
     "next-binary-1226": {
       "phase": "do",
       "phaseNumber": 3,
@@ -32,25 +71,7 @@
       },
       "timestamps": {
         "started": "2026-12-26T03:07:52+00:00",
-        "lastUpdated": "2026-12-26T08:02:43+00:00"
-      }
-    },
-    "deferred-defects-1226": {
-      "phase": "plan",
-      "phaseNumber": 1,
-      "matchRate": null,
-      "iterationCount": 0,
-      "requirements": [],
-      "documents": {
-        "plan": "docs/01-plan/features/deferred-defects-1226.plan.md"
-      },
-      "progress": {
-        "done": 0,
-        "left": 38
-      },
-      "timestamps": {
-        "started": "2026-12-26T07:04:49+00:00",
-        "lastUpdated": "2026-12-26T08:00:54+00:00"
+        "lastUpdated": "2026-12-26T08:42:26+00:00"
       }
     },
     "console-insight-1226": {
@@ -1411,10 +1432,10 @@
   },
   "history": [
     {
-      "timestamp": "2026-12-26T08:42:08+00:00",
+      "timestamp": "2026-12-26T13:56:54+00:00",
       "action": "synced",
       "from": "docs/01-plan/features",
-      "features": 68
+      "features": 69
     }
   ]
 }
