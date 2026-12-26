@@ -918,6 +918,13 @@ int cnrb2solid_convert(std::vector<std::string>& lines,
     cs_widthOverflowCount = 0;
     cs_widthOverflowMax = 0;
 
+    {   // 음수를 버리는 두 칸 — 쓰지 않는다고 말한다(2026-12-26)
+        std::string neg;
+        kw_addNegative(neg, "num_circum_nodes", cfg.numCircumNodes);
+        kw_addNegative(neg, "head_offset_r", cfg.headOffsetR);
+        if (!neg.empty()) console.warning(kw_negativeIgnoredNote("cnrb2solid", neg, "기본값을 쓴다(num_circum_nodes 는 절점 수에서 셈 · head_offset_r 은 볼트 머리 없음)"));
+    }
+
     // 받는 낱말만(비우면 auto) — 예전엔 모르는 낱말(`zz` · `+z`)이 말없이 auto 로 돌았다(rc 0 · 2026-12-24)
     if (const std::string& a = cfg.axisDirection; !a.empty() && a != "auto" && a != "x" && a != "y" && a != "z") {
         cs_lastError = "[cnrb2solid] unsupported axis_direction '" + a + "' (allowed: auto, x, y, z) — 출력 파일을 쓰지 않았습니다";

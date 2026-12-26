@@ -13,6 +13,7 @@
 #include "parser/KFileReader.h"
 #include "parser/OutputGuard.h"   // 단독 battery 의 덱이 설정 YAML(링크 · 철자가 달라도)을 덮지 않게
 #include "util/YamlComment.h"
+#include "kw_util.h"   // kw_negativeIgnoredNote — 음수를 버리는 칸의 말
 #include "util/YamlUnknownKey.h"   // 모르는 키 경고 한 줄(D12)
 
 #include <map>
@@ -442,6 +443,15 @@ BatteryConfig parseBatteryConfig(const std::string& yamlFile) {
         if (!applies)
             cfg.warnings.push_back("[battery] swelling.enabled: true 는 phase 2 나 mode: swell 덱에서만 쓰인다 — 이 설정(phase " +
                                    std::to_string(cfg.phase) + " · mode " + cfg.mode + ")의 덱에는 스웰링 카드가 없다");
+    }
+
+    {   // 음수를 버리는 칸 — 쓰지 않는다고 말한다(2026-12-26)
+        std::string neg;
+        kw_addNegative(neg, "pouch_expand_ratio", cfg.pouchExpandRatio);
+        kw_addNegative(neg, "target_thickness", cfg.targetThickness);
+        kw_addNegative(neg, "geometry.capacity", cfg.geo.capacity);
+        if (!neg.empty())
+            cfg.warnings.push_back(kw_negativeIgnoredNote("battery", neg, "덱을 짓는다(파우치 초기 응력 없음 · 층 수는 n_unit_cells · n_winds 그대로)"));
     }
 
     // 쓰는 덱이 없는 값 — 알린다(rc 그대로 · 2026-12-26 — 예전엔 말없이 버렸다). batch.model_types 를 적었으면 그 목록이 덱의 꼴이다

@@ -1759,7 +1759,7 @@ void AssemblyConfigReader::readInto(const std::string& yamlContent, AssemblyConf
                             else if (key == "name")    op.merge.name   = val;
                             else if (key == "new_pid") op.merge.newPid = yamlInt("new_pid", val);
                             else if (key == "new_mid") op.merge.newMid = yamlInt("new_mid", val);
-                            else if (key == "layers")  op.merge.layers = std::max(1, yamlInt("layers", val));
+                            else if (key == "layers")  op.merge.layers = yamlInt("layers", val);   // 1 보다 작으면 1 로 쓴다(applyMerge — 음수는 그렇게 말한다)
                             else if (key == "tolerance" || key == "tol") op.merge.tolerance = yamlReal(key, val);
                             // 값 검사는 validateOperation 이 한다(restack 과 같은 규칙)
                             else if (key == "pid_refs") {

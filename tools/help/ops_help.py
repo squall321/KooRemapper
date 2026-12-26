@@ -268,7 +268,8 @@ op("battery", "메시 생성", "배터리 셀(적층·권취) 모델 + 스웰링
           "  (전엔 tiers · phases 블록 rc 1 · model_types · phase_modes 블록은 말없이 버려 한 판 rc 0 · 빈 칸은 건너뛰었다)",
           "구역(geometry · materials · contact …)은 두 겹까지 흐름 꼴(materials: {al_cc: {E: 50000}})로 적어도 줄 꼴과 같다(2026-12-26 — 전엔 말없이 버렸다 · rc 0)",
           "덱에 쓰이지 않는 값은 [WARN] 한 줄로 말한다 — 권취(model_type: wound)의 pouch_expand_ratio · merge_cc: true, 어느 꼴이든 pouch_gap",
-          "  (2026-12-26 — 전엔 말없이 버렸다 · rc 0 그대로). batch.model_types 에 적층이 있으면 앞의 둘은 그 덱에 쓰이므로 말하지 않는다"])
+          "  (2026-12-26 — 전엔 말없이 버렸다 · rc 0 그대로). batch.model_types 에 적층이 있으면 앞의 둘은 그 덱에 쓰이므로 말하지 않는다",
+          "pouch_expand_ratio · target_thickness · geometry.capacity 의 음수는 쓰지 않는다 — 안 적은 것으로 보고 [WARN] 한 줄(2026-12-26 — 전엔 말없이 버렸다 · 산출은 그대로)"])
 op("cclip", "메시 생성", "육면체 파트를 힘-변위로 보정한 C형 스프링 클립(눌린 상태 초기응력)으로 치환", "클립 spring 스프링 접점",
    "KooRemapper cclip <config.yaml>",
    files={"board.yaml": """output: clip_board.k
@@ -389,7 +390,8 @@ operations:
           "  *LOAD_NODE_SET 처럼 그대로 + [WARN](넓히면 가중이 바뀐다). 넣은 새 절점이 그 세트 절점만으로 이룬 겉면 위가 아니면 그 수를 [WARN] 한 줄",
           "  (얇은 파트의 윗면 · 바닥 세트 — 그 파트의 꼭짓점을 모두 품은 덩어리 세트는 빼고 · 결정 G2). 매개변수(&) 세트 경고는 부모가 그 세트의 읽힌",
           "  멤버에 걸릴 때만 · 실행에 한 번. 전엔 이 카드들이 말 없이 지나갔다",
-          "  (rc 0 — 보간 구속의 독립 절점 사이 새 절점 · 세트를 말 없이 넓혀 RBE3 가중이 바뀜)"])
+          "  (rc 0 — 보간 구속의 독립 절점 사이 새 절점 · 세트를 말 없이 넓혀 RBE3 가중이 바뀜)",
+          "elform 의 음수는 쓰지 않는다 — 안 적은 것으로 보고 [WARN] 한 줄(2026-12-26 — 전엔 말없이 버렸다 · 산출은 그대로)"])
 op("refine", "메시 편집", "요소를 변마다 1:2 또는 1:3 으로 균일 세분화", "세분화 refine 조밀",
    "KooRemapper refine <config.yaml>",
    files=boxed({"refine.yaml": """base_model: box.k
@@ -667,7 +669,8 @@ operations:
           "★못 읽은 닫힘(2026-12-19 · C1) — 대상 요소의 절점을 못 찾으면(못 찾은 · *INCLUDE_TRANSFORM · 폭이 다른 인클루드) rc 1",
           "  「offset: 대상 요소가 정의되지 않은 절점 N 개를 가리킨다(…) — <까닭> — 새 절점의 자리를 짐작하지 않는다」 · 출력 없음(전엔 원점으로 읽어 rc 0)",
           "★새 형상 경고(2026-12-19 · 사용자 결정 A4) — 돋은 층의 절점은 세트 · 절점 줄에 넣지 않고, 원천 파트의 절점이 목록 세트 · IV · SPC 줄에",
-          "  있었으면 [WARN] 「offset: 새 형상의 새 절점 N 개는 … 넣지 않았다 — 원천 절점이 목록 세트(SID …) · …에 있었다(…따로 주십시오)」"])
+          "  있었으면 [WARN] 「offset: 새 형상의 새 절점 N 개는 … 넣지 않았다 — 원천 절점이 목록 세트(SID …) · …에 있었다(…따로 주십시오)」",
+          "new_pid · new_secid · new_mid · czm_part_id · czm_mid · shell_thickness · node_id_max · element_id_max 의 음수는 쓰지 않는다 — 안 적은 것으로 보고 [WARN] 한 줄(2026-12-26 — 전엔 말없이 버렸다 · 산출은 그대로)"])
 op("wrap", "메시 편집", "원통 파트에 와인딩 인장 초기응력(후프+반경) 부여", "와인딩 인장 hoop 압입",
    "KooRemapper wrap <config.yaml>",
    needs=["examples/wrap/cylinder_2layer.k"],
@@ -777,7 +780,8 @@ operations:
           "★새 층 경계면 · 셸 층 절점은 기둥 두 끝(아랫면 · 윗면 절점)을 부모로 K23 규칙(2026-12-19 · 사용자 결정 A2) — 두 끝이 모두 든 목록 세트에",
           "  넣고 IV 는 기둥 위 선형 보간 · SPC 는 함께 막은 자유도. 같은 자리 옮기기(지운 중간면 절점 → 같은 자리 새 절점)는 그대로. 전엔 새 층 절점이",
           "  세트 · 초기 속도에 없었다(rc 0)",
-          "옵션이 붙은 카드(*PART_CONTACT …)의 파트도 HGID · TMID 를 물려주고, 그 강체와 한 *PART_INERTIA 아래 쌓인 둘째 파트도 rc 1 이다(2026-12-26 — 전엔 값을 잃었고 강체를 나눴다 · rc 0)"])
+          "옵션이 붙은 카드(*PART_CONTACT …)의 파트도 HGID · TMID 를 물려주고, 그 강체와 한 *PART_INERTIA 아래 쌓인 둘째 파트도 rc 1 이다(2026-12-26 — 전엔 값을 잃었고 강체를 나눴다 · rc 0)",
+          "element_size · layers[].num_elements 의 음수는 쓰지 않는다 — 안 적은 것으로 보고 [WARN] 한 줄(2026-12-26 — 전엔 말없이 버렸다 · 산출은 그대로)"])
 op("update", "메시 편집", "dynain·k 파일의 *NODE 좌표로 모델 절점 좌표 덮어쓰기", "좌표갱신 dynain node",
    "KooRemapper update <config.yaml>",
    files=boxed({"sq.yaml": """parts:
@@ -997,7 +1001,8 @@ r_tolerance: 0.5
           "★한 키워드 아래 CNRB 가 여럿이면 정의마다 읽어 다 바꾸고, target_pid 로 고른 것만 바꾸면 그 정의의 줄만 지운다(2026-12-22 고침 — 전엔 첫",
           "  정의만 바꾸고 나머지가 rc 0 으로 사라졌다). _OVERRIDE 블록에 정의가 둘 이상이면 rc 1 — 정의마다 키워드를 따로 둔다",
           "assemble 의 type: cnrb2solid 는 target_pid · target_pids 로 바꿀 CNRB 를 고른다(생략 · 0 · all = 모두 · 덱에 없는 PID 는 rc 1 · 출력 없음 ·",
-          "  2026-12-22 고침 — 전엔 말없이 버리고 모든 CNRB 를 바꿨다). 단독 cnrb2solid 에는 이 키가 없다(모르는 키 경고 · 모든 CNRB)"])
+          "  2026-12-22 고침 — 전엔 말없이 버리고 모든 CNRB 를 바꿨다). 단독 cnrb2solid 에는 이 키가 없다(모르는 키 경고 · 모든 CNRB)",
+          "num_circum_nodes · head_offset_r 의 음수는 쓰지 않는다 — 안 적은 것으로 보고 [WARN] 한 줄(2026-12-26 — 전엔 말없이 버렸다 · 산출은 그대로)"])
 op("merge", "표면·재메시", "적층 파트들을 하나의 균질화 재질 층으로 병합 (voigt/reuss/vrh)", "병합 균질화 homogenize",
    "KooRemapper merge <config.yaml> [--strict-no-write]",
    needs=["examples/merge/three_layer.k"],
@@ -1061,7 +1066,8 @@ merge:
           "  세어 *SECTION_SOLID_TITLE · 셸 섹션과 같은 SECID 를 새 섹션에 주었다(SECID 겹침 · rc 0)",
           "★콤마로 적은 카드 · 키워드 끝 + - % · 쌓은 *PART 도 그 꼴대로 읽고 PID 칸만 바꾼다(2026-12-22 고침 — 전엔 콤마 덱에서 E 0 · 새 PID 1,",
           "  - 블록의 옆 칸을 덮음이 rc 0). 합칠 파트의 *PART 나 재질을 못 읽으면 합치지 않고 rc 1(assemble 도)",
-          "★옵션이 붙은 카드의 파트(*PART_CONTACT · _INERTIA …)와 층 파트는 단독도 assemble 처럼 rc 1 이다(2026-12-26 — 전엔 *PART_INERTIA 에 박아 둔 질량을 말없이 잃었다 · rc 0)"])
+          "★옵션이 붙은 카드의 파트(*PART_CONTACT · _INERTIA …)와 층 파트는 단독도 assemble 처럼 rc 1 이다(2026-12-26 — 전엔 *PART_INERTIA 에 박아 둔 질량을 말없이 잃었다 · rc 0)",
+          "layers(assemble 의 merge 는 new_pid · new_mid · tolerance 도) 의 음수는 쓰지 않는다 — 안 적은 것으로 보고 [WARN] 한 줄(2026-12-26 — 전엔 말없이 버렸다 · 산출은 그대로)"])
 op("strip", "표면·재메시", "지정 키워드를 k 파일에서 제거 (메시 빼고 카드만 남기기 등)", "제거 키워드 remove",
    "KooRemapper strip <config.yaml>",
    files=boxed({"strip.yaml": """model: box.k
@@ -1191,6 +1197,7 @@ operations:
           "  target_pid 와 target_pids 를 함께 주면 rc 1(전엔 모든 파트로 떨어지거나 뒤 키가 앞 키를 지웠다). 빈 「target_pids:」 는 경고 한 줄 뒤 생략과 같다",
           "★주 덱에 없는 셸 절점(2026-12-19 · 검토 D8) — rc 1 「formstrain: PID p 의 요소가 가리키는 절점 N 개가 주 덱에 없다 … 곡률을",
           "  셈하므로 …」(전엔 「Unhandled error: map::at」) · 겹친 번호도 rc 1 · flatten_includes: true 로 펼치면 지나간다",
+          "shell_thickness 의 음수는 쓰지 않는다 — 안 적은 것으로 보고 [WARN] 한 줄(2026-12-26 — 전엔 말없이 버렸다 · 산출은 그대로)",
           STRESS_ONE_RUN])
 op("warpage", "변형·초기응력", "측정 워피지 데이터(dat)로 셸·솔리드 파트 면외 변형", "워피지 휨 warp",
    "KooRemapper warpage <config.yaml>",
@@ -1349,6 +1356,7 @@ operations:
           "  인클루드 「f」 안에 정의돼 있다 …」, 어디에서도 못 찾으면(못 찾은 · *INCLUDE_TRANSFORM · 폭이 다른 인클루드) rc 1 「indent: 대상 요소가 정의되지",
           "  않은 절점 N 개를 가리킨다(…) — <까닭> — 옮길 자리를 짐작하지 않는다」, 주 덱과 인클루드에 겹치면 rc 1 「… 둘 다 정의돼 있다(겹친 M 개)」 ·",
           "  출력 없음(전엔 원점으로 읽거나 건너뛰어 rc 0 무변경 · 찢긴 파트) · flatten_includes: true 로 펼치면 지나간다",
+          "shell_thickness 의 음수는 쓰지 않는다 — 안 적은 것으로 보고 [WARN] 한 줄(2026-12-26 — 전엔 말없이 버렸다 · 산출은 그대로)",
           STRESS_ONE_RUN])
 
 # ── 재료·어셈블리 ──
@@ -1408,7 +1416,8 @@ materials:
           "★assemble — 같은 실행의 앞 op(offset · restack 층 …)이 덧붙인 *MAT · 새 파트의 *PART 도 읽고 바꾼다(2026-12-12 · 사용자 결정 Q2) — 덧붙인",
           "  블록을 첫 *END 앞에 넣은 한 덱으로 제목 · MID 규칙 · match_part · 감쇠(새 파트 포함) · 열 카드를 돌리고 제 자리로 되돌린다 · 넣는 카드",
           "  (열팽창 PID · 감쇠 세트)는 주 덱 첫 *END 앞 — 뒤 merge · restack 이 그 PID 를 옮기고 훑는다(11차 검토 D1 · 처음 판은 새 블록이라 못 봤다).",
-          "  두 걸음과 블록마다 같고 블록 차례만 다를 수 있다. 전엔 주 덱 줄만 보아 층 재질 · 새 파트를 빼고 rc 0"])
+          "  두 걸음과 블록마다 같고 블록 차례만 다를 수 있다. 전엔 주 덱 줄만 보아 층 재질 · 새 파트를 빼고 rc 0",
+          "damping_target_freq_hz(damping_freq_hz) 의 음수는 쓰지 않는다 — 안 적은 것으로 보고 [WARN] 한 줄(2026-12-26 — 전엔 말없이 버렸다 · 산출은 그대로)"])
 op("matswap", "재료·어셈블리", "MAT+HOURGLASS+CURVE+SECTION 번들을 파트에 통째로 교체", "재질교체 bundle rubber",
    "KooRemapper matswap <config.yaml>\nKooRemapper matswap <model.k> <bundle.k> <pid> <output.k>",
    needs=["examples/matswap/two_cubes.k", "examples/matswap/rubber.k"],
@@ -1834,7 +1843,9 @@ level: 3
           "level 11 · 12 와 0 보다 큰 erode: 는 요소를 지우는 ERODE 를 넣기 전에 「Apply ERODE? [y/N]」 를 묻는다. confirm_erosion: true 면 묻지 않고 넣는다 ·",
           "  표준 입력이 터미널이 아니면(파이프 · 플랫폼 잡) 묻지 않고 기본값 N — ERODE 만 빼고 rc 0 · [WARN](2026-12-23 — 전엔 열어 둔 파이프에서",
           "  답을 끝없이 기다렸다 · 파이프로 넣던 y 는 이제 읽지 않는다)",
-          "erode: 0(끄기)은 묻지 않고 쓴다(2026-12-23 — 전엔 터미널이 아니면 그 0 을 빼 덱의 ERODE 가 켜진 채 남았다 · rc 0)"])
+          "erode: 0(끄기)은 묻지 않고 쓴다(2026-12-23 — 전엔 터미널이 아니면 그 0 을 빼 덱의 ERODE 가 켜진 채 남았다 · rc 0)",
+          "수 칸의 음수는 쓰지 않는다 — 안 적은 것으로 보고 level 의 값(그 level 이 정하지 않으면 덱의 값)을 쓰며 [WARN] 한 줄(2026-12-26 — 전엔 말없이 버렸다 · 산출은",
+          "  그대로). irnxx 만 음수(-1 · -2)를 적은 대로 쓴다"])
 op("database", "하중·경계·접촉", "*DATABASE 출력 카드 삽입 (프리셋·개별 토글)", "출력 d3plot database glstat",
    "KooRemapper database <config.yaml>",
    files=boxed({"db.yaml": """model: box.k
@@ -1850,7 +1861,9 @@ dt_dump: 5000
           "ascii · binary · extent 는 흐름 꼴(binary: {d3plot: true})로 적어도 줄 꼴과 같다(2026-12-26 — 전엔 말없이 버렸다 · rc 0)",
           "★D3DUMP · RUNRSF · D3DRLF 의 첫 칸은 시간이 아니라 횟수다(D3DUMP · RUNRSF 는 계산 사이클, D3DRLF 는 이완의 수렴 검사). dt_dump: 5000 처럼 정수를",
           "  주면 D3DUMP · RUNRSF 에 정수로 적는다(assemble 의 type: database 도 dt_dump 를 받는다). 안 주면 전처럼 시간 값(dt_plot×10)이 들어가고, 1 보다 작거나",
-          "  정수가 아닌 값은 [WARN] 으로 말한다(2026-12-26 — 전엔 말이 없었다 · rc 0). D3DRLF 에는 dt_plot 이 들어간다 — 산출 덱에서 고친다"])
+          "  정수가 아닌 값은 [WARN] 으로 말한다(2026-12-26 — 전엔 말이 없었다 · rc 0). D3DRLF 에는 dt_plot 이 들어간다 — 산출 덱에서 고친다",
+          "dt · dt_plot · dt_thdt · dt_dump 의 음수는 쓰지 않는다 — 안 적은 것으로 보고 [WARN] 한 줄(2026-12-26 — 전엔 말없이 버렸고, 단독의 dt: -1 은 카드에 그대로",
+          "  적었다). dt: 0 은 단독이면 적은 대로 0(LS-DYNA 는 그 파일을 쓰지 않는다), assemble 이면 0.001 이고 그렇게 말한다"])
 op("hfdamp", "하중·경계·접촉", "작은 요소 고주파 진동 억제 *DAMPING_FREQUENCY_RANGE_DEFORM", "감쇠 damping 고주파",
    "KooRemapper hfdamp <config.yaml>",
    files=boxed({"hf.yaml": """model: box.k

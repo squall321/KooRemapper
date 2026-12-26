@@ -159,7 +159,11 @@ static mg_Config mg_parseConfig(const std::string& yamlFile, ConsoleOutput& cons
         } else if (k == "name") {
             curGroup.name = v;
         } else if (k == "layers") {
-            curGroup.layers = std::max(1, KooRemapper::yamlInt("layers", v));
+            const int n = KooRemapper::yamlInt("layers", v);
+            std::string neg;   // 음수는 쓰지 않는다고 말한다(2026-12-26 — 예전엔 말없이 1)
+            kw_addNegative(neg, "layers", n);
+            if (!neg.empty()) console.warning(kw_negativeIgnoredNote("merge", neg, "한 층으로 합친다"));
+            curGroup.layers = std::max(1, n);
         } else if (auto m = itemG.check(k, "merge[] 항목"); !m.empty()) console.warning(m);   // D12
     };
 

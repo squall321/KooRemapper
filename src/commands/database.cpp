@@ -4,6 +4,7 @@
 #include "parser/IncludeClosure.h"   // 인클루드에 이미 있는 카드 · 읽지 않은 인클루드를 말한다([85])
 #include "parser/DeckScan.h"      // firstEndLine — 덧붙이는 자리는 첫 *END
 #include "util/YamlComment.h"
+#include "kw_util.h"   // kw_negativeIgnoredNote — 음수를 버리는 칸의 말
 #include "util/YamlUnknownKey.h"   // 모르는 키 경고 한 줄(D12)
 #include "cli/ConsoleOutput.h"
 #include "util/MidNodeOrder.h"   // 옛 차례 10 절점 사면체 경고
@@ -328,6 +329,16 @@ int runDatabase(const std::string& yamlFile, ConsoleOutput& console) {
         }
     }
 
+    // 음수 간격 — 뜻이 없다(Vol_I *DATABASE_OPTION 의 DT 는 0 이 「내지 않음」). 예전엔 dt: -1 을 카드에 그대로 적고 나머지는 말없이 버렸다(2026-12-26)
+    {
+        std::string neg;
+        kw_addNegative(neg, "dt", dt);
+        kw_addNegative(neg, "dt_plot", dt_plot);
+        kw_addNegative(neg, "dt_thdt", dt_thdt);
+        kw_addNegative(neg, "dt_dump", dt_dump);
+        if (!neg.empty()) console.warning(kw_negativeIgnoredNote("database", neg, "기본값을 쓴다(dt 0.001 · dt_plot 은 dt 의 10 배 · dt_thdt 는 dt · dt_dump 는 dt_plot 의 10 배)"));
+        if (dt < 0) dt = 0.001;
+    }
     if (dt_plot <= 0) dt_plot = dt * 10.0;
     if (dt_thdt <= 0) dt_thdt = dt;
     if (dt_dump <= 0) dt_dump = dt_plot * 10.0;

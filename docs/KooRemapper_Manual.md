@@ -5584,6 +5584,31 @@ level: 6               # 1 ~ 12
 `erode: 0`(끄기)은 묻지 않고 그대로 씁니다 — 확인은 요소를 지우는 쪽에만 있습니다(2026-12-23). 이 전 판은 0 도 물었고, 터미널이 아니면 그 0 을 빼서 덱에
 켜져 있던 ERODE 가 켜진 채 남았습니다(종료 코드 0).
 
+**음수**(2026-12-26) — 수 칸(`tssfac` · `ihq` · `hgen` …)에 음수를 적으면 쓰지 않습니다. 적지 않은 것으로 보고 레벨의 값을, 그 레벨이 정하지 않는 칸이면 덱의 값을 쓰며
+`[WARN]` 한 줄로 그 키와 값을 말합니다. 산출은 전과 같습니다 — 이 전 판은 말없이 버려 `tssfac: -0.8` 처럼 부호를 잘못 적은 것을 알 수 없었습니다. `irnxx` 만 음수(-1 · -2)가
+뜻이 있는 값이라 적은 대로 씁니다.
+
+0 보다 큰 수만 쓰는 칸은 다른 명령에도 있고, 음수를 적으면 같은 꼴로 말합니다.
+
+**표 36-2. 음수를 쓰지 않고 `[WARN]` 으로 말하는 칸.**
+
+| 명령 | 칸 |
+|------|----|
+| `stabilize` | `irnxx` 를 뺀 수 칸 모두 |
+| `implicit` · `relax` | 29장 · 31장의 목록 |
+| `database` | `dt` · `dt_plot` · `dt_thdt` · `dt_dump` |
+| `cnrb2solid` | `num_circum_nodes` · `head_offset_r` |
+| `matdb` | `damping_target_freq_hz`(`damping_freq_hz`) |
+| `restack` | `element_size` · `layers[].num_elements` |
+| `offset` | `new_pid` · `new_secid` · `new_mid` · `czm_part_id` · `czm_mid` · `shell_thickness` · `node_id_max` · `element_id_max` |
+| `convert` | `elform` |
+| `indent` · `formstrain` | `shell_thickness` |
+| `merge` | `layers` · (assemble) `new_pid` · `new_mid` · `tolerance` |
+| `control`(assemble) | `endtime` · `tssfac` · `ihq` |
+| `battery` | `pouch_expand_ratio` · `target_thickness` · `geometry.capacity` |
+
+회귀 `test_negative_ignored.py` · `test_negative_overrides.py`.
+
 이미 있는 카드는 그 블록의 칸 폭으로 고칩니다(29장 「칸 폭」).
 
 ---
@@ -5611,6 +5636,9 @@ dt:     0.001          # ASCII 출력 간격 (기본 0.001)
 dt_plot: 0.01          # D3PLOT 간격 (기본 dt×10)
 dt_dump: 5000          # D3DUMP · RUNRSF — 몇 계산 사이클마다 쓸지 (시간이 아니라 횟수)
 ```
+
+`dt` 에 음수를 적으면 쓰지 않고 기본값 0.001 을 적으며 `[WARN]` 으로 말합니다(2026-12-26 — 이 전 판의 단독 명령은 `-1` 을 카드에 그대로 적었습니다). `dt: 0` 은 단독 명령이면
+적은 대로 0 입니다 — LS-DYNA 는 그 카드의 파일을 쓰지 않습니다(Vol_I `*DATABASE_OPTION`). `assemble` 의 `database` 는 0 을 받지 않고 0.001 을 적으며 그렇게 말합니다.
 
 ### YAML 형식 (개별 지정)
 

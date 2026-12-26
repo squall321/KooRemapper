@@ -6262,6 +6262,12 @@ void ModelAssembler::reportPidRefFindings(const std::string& opName,
 static bool ma_cohesiveMaterial(std::string kw);
 static std::string ma_specialFamily(int ef, bool shell);
 
+// 음수를 버리는 수 칸의 한 줄(`kw_negativeIgnoredNote`) — 대상이 여럿이라 op 을 되풀이해도 한 번만
+static void ma_sayNegative(std::vector<std::string>& messages, const char* op, const std::string& given, const char* instead) {
+    const std::string m = "[WARN] " + kw_negativeIgnoredNote(op, given, instead);
+    if (!given.empty() && std::find(messages.begin(), messages.end(), m) == messages.end()) messages.push_back(m);
+}
+
 bool ModelAssembler::applyRestack(const RestackOperation& op, double E, double nu) {
     // 대상이 인클루드 안에만 있으면 멈춘다 — 주 덱만 고쳐 아무것도 안 바뀐 덱을 내지 않는다(`targetsReachable` · 2026-10-17)
     if (!targetsReachable({op.targetPid}, "restack")) return false;
@@ -6786,6 +6792,12 @@ bool ModelAssembler::applyRestack(const RestackOperation& op, double E, double n
 
     // 7. Prepare new layers
     int newLayerCount = static_cast<int>(op.layers.size());
+    {   // 음수를 버리는 칸 — 쓰지 않는다고 말한다(2026-12-26)
+        std::string neg;
+        kw_addNegative(neg, "element_size", op.elementSize);
+        for (int i = 0; i < newLayerCount; ++i) kw_addNegative(neg, "layers[" + std::to_string(i + 1) + "].num_elements", op.layers[i].numElements);
+        ma_sayNegative(infoMessages, "restack", neg, "층의 요소 수를 정한다(num_elements · 없으면 element_size · 둘 다 없으면 한 겹)");
+    }
     double sumThickness = 0;
     for (const auto& layer : op.layers) sumThickness += layer.thickness;
 
@@ -10320,6 +10332,9 @@ bool ModelAssembler::applyIndentImpl(const IndentOperation& op, double E, double
     double shellThk = 0.0;
     std::map<int, double> ownT;   // 요소가 제 두께를 가진 셸(정본 `shellElementThickness`) — 섹션 T1 보다 앞선다. YAML shell_thickness 를 주면 그 값 하나
     if (isShellPart) {
+        std::string neg;   // 음수 두께는 쓰지 않는다고 말한다(2026-12-26)
+        kw_addNegative(neg, "shell_thickness", op.shellThickness);
+        ma_sayNegative(infoMessages, "indent", neg, "덱의 두께(요소가 가진 두께 · 섹션)를 쓴다");
         if (op.shellThickness <= 0.0 && op.stress) ownT = shellElementThickness(rawLines_, baseMesh_);
         // Priority 1: YAML shell_thickness
         shellThk = op.shellThickness;
@@ -10622,6 +10637,11 @@ bool ModelAssembler::applyFormStrain(const FormStrainOperation& op) {
     // ★요소가 제 두께를 가진 셸(*ELEMENT_SHELL_THICKNESS · _BETA · _MCID · COMPOSITE 층 합)은 *SECTION_SHELL T1 대신 그 두께로 센다(Vol_I — 요소 값이
     //   앞선다 · 정본 `shellElementThickness`). YAML shell_thickness 를 주면 그 값 하나다. 예전엔 T1 하나로 세어 소성 변형률이 두께 비만큼 틀렸다(2026-12-22)
     std::map<int, double> ownT;
+    {   // 음수 두께는 쓰지 않는다고 말한다(2026-12-26)
+        std::string neg;
+        kw_addNegative(neg, "shell_thickness", op.shellThickness);
+        ma_sayNegative(infoMessages, "formstrain", neg, "덱의 두께(요소가 가진 두께 · 섹션)를 쓴다");
+    }
     if (op.shellThickness <= 0) ownT = shellElementThickness(rawLines_, baseMesh_);
     struct OwnRange { int n = 0, bad = 0; double lo = std::numeric_limits<double>::max(), hi = 0.0; };
     std::map<int, OwnRange> own;   // PID → 제 두께를 가진 셸의 수와 범위
@@ -11054,6 +11074,11 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
         warnIdleTargets(op.targetPid > 0 ? std::vector<int>{op.targetPid} : op.targetPids, convertWho,
                         op.convertType == "hex20" ? CK_HEX : op.convertType == "quad8" ? CK_QUAD : op.convertType == "tria6" ? CK_TRI : CK_TET, CK_TSHELL * (op.convertType == "hex20"));
     bornOp_ = convertWho;   // 새 중간절점의 부모 기록(K23)의 op 이름
+    if (convertOpName_ == "convert") {   // 2026-12-26 — 예전엔 말없이 기본 요소식을 적었다
+        std::string neg;
+        kw_addNegative(neg, "elform", op.elform);
+        ma_sayNegative(infoMessages, "convert", neg, "그 요소 꼴의 기본 요소식을 쓴다");
+    }
     // 앞 op 이 1차로 내린 요소(k 꼴 · want 파트 — 비면 모든 파트)가 있으면 errorMessage_ · true
     auto orderRefused = [&](unsigned k, const std::set<int>& want) {
         for (int eid : downgradeElementIds_) {
@@ -16319,6 +16344,23 @@ bool ModelAssembler::applyOffset(const OffsetOperation& op, double E, double nu)
                         "주거나 빼십시오(빼면 최대값 위 새 번호) — 출력 파일을 쓰지 않았습니다";
         return false;
     }
+    {   // 음수 번호 — 쓰지 않는다고 말한다(2026-12-26 — 예전엔 말없이 새 번호를 주었다).
+        std::string neg;
+        kw_addNegative(neg, "new_pid", op.newPid);
+        kw_addNegative(neg, "new_secid", op.newSecid);
+        kw_addNegative(neg, "new_mid", op.newMid);
+        if (op.connectionMode == "czm") {
+            kw_addNegative(neg, "czm_part_id", op.czmPartId);
+            kw_addNegative(neg, "czm_mid", op.czmMid);
+        }
+        ma_sayNegative(infoMessages, "offset", neg, "최대값 위 새 번호를 준다");
+        std::string thick, last;
+        kw_addNegative(thick, "shell_thickness", op.shellThickness);
+        ma_sayNegative(infoMessages, "offset", thick, "thickness 를 새 셸의 두께로 쓴다");
+        kw_addNegative(last, "node_id_max", op.region.nodeIdMax);
+        kw_addNegative(last, "element_id_max", op.region.elementIdMax);
+        ma_sayNegative(infoMessages, "offset", last, "번호의 위쪽 끝을 두지 않는다");
+    }
     const size_t before = addedNodes_.size();
     std::vector<std::vector<std::string>> added;
     const auto ids = getPartNodeIds(op.sourcePid);
@@ -20610,6 +20652,11 @@ bool ModelAssembler::applyMatdb(const MatdbOperation& op, const std::string& con
     }
 
     // 2b. Resolve damping rescaling (preset + explicit fields).
+    {   // 2026-12-26 — 예전엔 말없이 버렸다
+        std::string neg;
+        kw_addNegative(neg, "damping_target_freq_hz", op.dampingTargetFreqHz);
+        ma_sayNegative(infoMessages, "matdb", neg, "감쇠의 배율을 주파수로 정하지 않는다");
+    }
     MdResolvedDamping dampCfg = md_resolveDamping(op);
     if (std::fabs(dampCfg.scale - 1.0) > 1e-12 || dampCfg.floor > 0.0 || dampCfg.applyAll) {
         std::ostringstream dmsg;
@@ -23900,6 +23947,14 @@ bool ModelAssembler::applyControl(const ControlOperation& op) {
         addedKeywordBlocks_.push_back(kw + "\n" + fresh + "\n");
     };
 
+    {   // 음수를 버리는 칸 — 쓰지 않는다고 말한다(2026-12-26). dt2ms · q1 · q2 의 음수는 뜻이 있어 그대로 적는다
+        std::string neg;
+        kw_addNegative(neg, "endtime", op.endtime);
+        kw_addNegative(neg, "tssfac", op.tssfac);
+        kw_addNegative(neg, "ihq", op.ihq);
+        ma_sayNegative(infoMessages, "control", neg, "덱의 값을 그대로 둔다");
+    }
+
     // --- *CONTROL_TERMINATION ---
     if (op.endtime > 0.0)
         apply("*CONTROL_TERMINATION", {{0, fmt10d(op.endtime)}}, fmt10d(op.endtime) + fmt10i(0) + "       0.0       0.0       0.0" + fmt10i(0));
@@ -24016,6 +24071,15 @@ bool ModelAssembler::applyDatabase(const DatabaseOperation& op) {
         return false;
     }
 
+    {   // 음수 간격(과 dt: 0) — 쓰지 않는다고 말한다(2026-12-26 — 예전엔 말없이 기본값이었다)
+        std::string neg;
+        kw_addNegative(neg, "dt", op.dt);
+        kw_addNegative(neg, "dt_plot", op.dtPlot);
+        kw_addNegative(neg, "dt_thdt", op.dtThdt);
+        kw_addNegative(neg, "dt_dump", op.dtDump);
+        ma_sayNegative(infoMessages, "database", neg, "기본값을 쓴다(dt 0.001 · dt_plot 은 dt 의 10 배 · dt_thdt · dt_dump 는 dt)");
+        if (op.dt == 0) infoMessages.push_back("[WARN] [database] dt: 0 은 쓰지 않는다 — 기본값 0.001 을 적는다. 출력을 내지 않으려면 그 이름을 켜지 마십시오");
+    }
     double dt = op.dt > 0 ? op.dt : 0.001;
     double dtPlot = op.dtPlot > 0 ? op.dtPlot : dt * 10.0;
     double dtThdt = op.dtThdt > 0 ? op.dtThdt : dt;
@@ -27551,6 +27615,14 @@ bool ModelAssembler::applyMerge(const MergeOperation& op) {
         }
     }
     infoMessages.clear();
+    {   // 음수를 버리는 칸 — 쓰지 않는다고 말한다(2026-12-26)
+        std::string neg;
+        kw_addNegative(neg, "new_pid", op.newPid);
+        kw_addNegative(neg, "new_mid", op.newMid);
+        kw_addNegative(neg, "layers", op.layers);
+        kw_addNegative(neg, "tolerance", op.tolerance);
+        ma_sayNegative(infoMessages, "merge", neg, "합친다(새 번호는 최대값 위 · 한 층 · 절점은 합치지 않는다)");
+    }
 
     if (!op.pidRefs.empty()) {
         if (op.pidRefs != "strict" && op.pidRefs != "warn") {

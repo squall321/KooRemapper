@@ -382,6 +382,7 @@ int runStabilize(const std::string& yamlFile, ConsoleOutput& console) {
         "ihq", "qh", "osu", "inn", "esort_solid", "esort_shell", "bwc", "miter", "irnxx", "wrpang", "orien", "shlthk", "enmass",
         "islchk", "xpene", "nsbcs", "soft", "sbopt", "depth", "maxpar", "ignore", "bulk_q1", "bulk_q2", "hgen", "rwen", "slnten",
         "rylen"});
+    std::string negatives;   // 음수를 적은 칸 — 쓰지 않는다(2026-12-26 부터 말한다). irnxx 만 -1 · -2 가 뜻이 있는 값이다
 
     std::string ln;
     while (std::getline(f, ln)) {
@@ -400,8 +401,8 @@ int runStabilize(const std::string& yamlFile, ConsoleOutput& console) {
 
         // 수 칸은 값 전체가 수일 때만 받는다(사용자 결정 Q3 · U4 — 못 읽으면 「<키> 를 수로 읽지 못했다」 rc 1). 예전엔 try { std::stoi ·
         //   std::stod } catch(...) {} 가 앞머리 수만 읽거나(「1,5」 → 1) 못 읽은 값을 기본값으로 떨어뜨렸다(rc 0)
-        auto parseInt  = [&](int& v)    { v = KooRemapper::yamlInt(key, val); };
-        auto parseDbl  = [&](double& v) { v = KooRemapper::yamlReal(key, val); };
+        auto parseInt  = [&](int& v)    { v = KooRemapper::yamlInt(key, val); if (key != "irnxx") kw_addNegative(negatives, key, v); };
+        auto parseDbl  = [&](double& v) { v = KooRemapper::yamlReal(key, val); kw_addNegative(negatives, key, v); };
         auto parseBool = [&](bool& v)   { v = KooRemapper::yamlBool(key, val, v); };
 
         if      (key == "model")           modelFile = val;
@@ -472,6 +473,10 @@ int runStabilize(const std::string& yamlFile, ConsoleOutput& console) {
     // ★쓰기 관문(2026-11-07 · output_guard) — 쓸 파일이 설정 · 모델 · 그 인클루드와 같은 파일이면 열기 전에 거절한다
     if (KooRemapper::output_guard::refuse("stabilize", {outputPath}, KooRemapper::output_guard::configAndModel(yamlFile, modelPath), console)) return 1;
 
+    if (!negatives.empty())
+        console.warning(kw_negativeIgnoredNote("stabilize", negatives,
+            (cfg.level > 0 ? "level " + std::to_string(cfg.level) + " 이 정한 값을 쓴다(level 이 정하지 않는 칸은 덱의 값 그대로)" : std::string("덱의 값을 그대로 둔다")) +
+            ". LS-DYNA 카드에서 음수에 뜻이 있는 칸도 받지 않는다(irnxx 의 -1 · -2 만 받는다)"));
     stab_resolveLevel(cfg);
 
     if (cfg.erode > 0 && !cfg.confirmErosion) {   // 0(끄기)은 묻지 않고 쓴다 — 확인은 요소를 지우는 쪽만(2026-12-23)

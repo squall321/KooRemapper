@@ -100,6 +100,18 @@ inline std::string kw_realKeep(double v, const char* legacyFmt, int w = 10) {
     return kw_real(v, w);
 }
 
+// 음수를 「안 적음」 으로 읽는 수 칸에 음수를 적었을 때의 한 줄(2026-12-26 — 예전엔 아무 말 없이 버렸다). given 은 kw_addNegative 로 모은 「dt_plot: -5 · …」 꼴(빈 글이면
+// 빈 글) · instead 는 그래서 대신 하는 것
+inline void kw_addNegative(std::string& given, const std::string& key, double v) {
+    if (!(v < 0)) return;
+    char buf[40];
+    snprintf(buf, sizeof(buf), "%.10g", v);
+    given += (given.empty() ? "" : " · ") + key + ": " + buf;
+}
+inline std::string kw_negativeIgnoredNote(const std::string& op, const std::string& given, const std::string& instead) {
+    return given.empty() ? "" : "[" + op + "] " + given + " — 음수는 쓰지 않는다. 안 적은 것으로 보고 " + instead;
+}
+
 // level 이 정한 값을 덮는 수 칸(implicit · relax)에 음수를 적었을 때의 말 — 0 보다 큰 수만 덮으므로 음수는 안 적은 것이 된다(2026-12-26 — 예전엔 아무 말 없이
 // level 의 값을 적었다). given 은 「dctol: -5 · dt0: -1」 꼴 · 빈 글이면 빈 글
 inline std::string kw_negativeOverrideNote(const std::string& op, const std::string& given, int level) {
