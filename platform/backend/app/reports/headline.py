@@ -140,6 +140,12 @@ def unit_system(summary: dict | None, sim_params: dict | None) -> str:
     return (us.get("id") if isinstance(us, dict) else None) or (sim_params or {}).get("unit_system") or ""
 
 
+def unit_known(summary: dict | None, sim_params: dict | None) -> bool:
+    """단위계를 덱에서 읽었나 — 생성기는 못 찾으면 기본 이름을 적고 `detected: false` 를 단다."""
+    us = (summary or {}).get("unit_system")
+    return bool(unit_system(summary, sim_params)) and not (isinstance(us, dict) and us.get("detected") is False)
+
+
 def stress_unit(summary: dict | None, sim_params: dict | None) -> str:
     """리포트의 응력 단위 — 단위계가 적혀 있지 않으면 MPa(ton · mm · s)로 본다."""
     return UNIT.get(unit_system(summary, sim_params), "MPa")
@@ -219,7 +225,7 @@ def headline(kind: str, parts: list | None, cases: list, *, summary: dict | None
         caveats.append(f"가속도 최댓값 {num(accel[0][1])} G({name(accel[0][0])})는 충격 시험의 가속도계가 재는 범위를 넘습니다. 걸러지지 않은 값인지 확인하고, 크기보다 차례로 보십시오.")
     if stress and not margin and not any(x["safety_factor"] is not None for g in grouped for x in g["parts"]):
         caveats.append("항복 응력이 없는 리포트라 안전율은 재지 못했습니다.")
-    if us.get("detected") is False or not uid:
+    if not unit_known(summary, sim_params):
         caveats.append("덱의 단위계가 적혀 있지 않은 리포트입니다 — 단위는 ton · mm · s로 보고 적었습니다.")
 
     g, sf = {p: v for p, v, _ in accel}, {p: v for p, v, _ in margin}

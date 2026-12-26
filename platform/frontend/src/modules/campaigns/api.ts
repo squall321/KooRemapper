@@ -72,6 +72,8 @@ export interface CampaignOverview {
   measured: boolean; headline: string; caveats: string[]; metric: 'peak_stress' | 'peak_g' | null; unit: string | null
   points: Array<{ key: 'over' | 'rest' | 'top' | 'where' | 'crowd' | 'left_out'; text: string }>
   parts: Array<Spot & { part_id: number; name: string; value: number }>
+  // 결론이 말하는 파트와 지표 — sides · map 의 값이 이것이다(응력이 가장 큰 파트가 아닐 수 있다)
+  subject: { part_id: number | string; name: string; what: string; metric: string; unit: string; limit: number | null } | null
   sides: Array<{ side: string; /** 그 쪽의 덱 축 */ deck: string | null; n: number; value: number; where: string; in_top: number }>
   checks: OverviewCheck[]
   map: { part_id: number | string; name: string; what: string; metric: string; unit: string; limit: number | null; points: Array<{ key: string; name: string; lon: number; lat: number; value: number }> } | null

@@ -14,6 +14,7 @@ import type { ReportFact } from '@/shared/api/types'
 import { DirectionMap, fmtVal } from '@/modules/sessions/ReportVisuals'
 import { campaignOverview, conflictCampaignId, deleteCampaign, THRESHOLD_INFO, THRESHOLD_KEYS, updateCampaign, type Campaign, type CampaignOverview, type OverviewCheck } from './api'
 import { CampaignFieldsForm } from './CampaignFieldsForm'
+import { useCampaignRefresh } from './parts'
 
 type GoTab = (tab: string, view?: string | null) => void
 const POINT: Record<CampaignOverview['points'][number]['key'], LucideIcon> = { over: Gauge, rest: Gauge, top: Target, where: Compass, crowd: Layers, left_out: ListX }
@@ -92,12 +93,12 @@ function Conclusion({ o, onTab }: { o: CampaignOverview; onTab: GoTab }) {
             </ul>
           </Card>
           {o.counted.listed > 0 && <Runs o={o} />}
-          {o.sides.length > 1 && (
+          {o.sides.length > 1 && o.subject && (
             <Card>
               <CardHeader><h2 className="text-base font-semibold">어느 쪽으로 떨어질 때 나쁜가</h2></CardHeader>
               <CardBody className="space-y-2">
-                <BarList label={`떨어진 쪽마다 가장 큰 ${o.map?.what ?? what}`} rows={o.sides.map((s, i) => ({ key: s.side, name: s.side, hint: `${s.deck ? `덱 ${s.deck} · ` : ''}${s.n}개`, value: s.value, text: `${fmtVal(s.value)} ${o.map?.unit ?? o.unit}`, strong: i === 0, title: `가장 나쁜 방향 ${s.where}` }))} />
-                <p className="text-xs text-muted">{o.map?.name ?? o.parts[0]?.name} 파트의 값입니다. 모서리와 꼭짓점은 닿는 면마다 셉니다.</p>
+                <BarList label={`떨어진 쪽마다 가장 큰 ${o.subject.what}`} rows={o.sides.map((s, i) => ({ key: s.side, name: s.side, hint: `${s.deck ? `덱 ${s.deck} · ` : ''}${s.n}개`, value: s.value, text: `${fmtVal(s.value)} ${o.subject!.unit}`.trim(), strong: i === 0, title: `가장 나쁜 방향 ${s.where}` }))} />
+                <p className="text-xs text-muted">{o.subject.name} 파트의 {o.subject.what} 값입니다. 모서리와 꼭짓점은 닿는 면마다 셉니다.</p>
               </CardBody>
             </Card>
           )}
@@ -118,6 +119,12 @@ function Conclusion({ o, onTab }: { o: CampaignOverview; onTab: GoTab }) {
 }
 
 const spotTitle = (p: { run_key?: string; label?: string | null }) => [`런 ${p.run_key}`, p.label && `덱 축 ${p.label}`].filter(Boolean).join(' · ')
+
+/** 기준의 몇 % — 100% 로 뭉개지는 값은 넘었는지 보일 때까지 자리를 늘린다(서버의 문장과 같다) */
+function share(ratio: number): string {
+  for (const n of [0, 1, 2, 3]) if ((ratio * 100).toFixed(n) !== (100).toFixed(n)) return `${(ratio * 100).toFixed(n)}%`
+  return '100%'
+}
 
 /** 기준마다의 여유 — 막대는 기준의 몇 % 인가, 세로선이 기준(100 %). 넘은 것은 색 말고 그림과 글로도 */
 function Checks({ rows }: { rows: OverviewCheck[] }) {
@@ -140,7 +147,7 @@ function Checks({ rows }: { rows: OverviewCheck[] }) {
                   <span className="absolute -inset-y-1 w-0.5 bg-fg" style={{ left: `${100 / top}%` }} />
                 </span>
                 <span className="w-[9.5rem] shrink-0 text-right tabular-nums">
-                  <span className={cn('inline-flex items-center gap-1 font-semibold', over && 'text-danger')}>{over && <TriangleAlert size={13} aria-hidden />}{Math.round(r.ratio * 100)}%{over && ' 넘음'}</span>
+                  <span className={cn('inline-flex items-center gap-1 font-semibold', over && 'text-danger')}>{over && <TriangleAlert size={13} aria-hidden />}{share(r.ratio)}{over && ' 넘음'}</span>
                   <span className="block text-xs text-muted">{fmtVal(r.value!)} / {r.criterion.toLocaleString('en-US', { maximumFractionDigits: 6 })}{unit}</span>
                 </span>
               </span>
@@ -266,13 +273,12 @@ function Rules({ campaign: c, onTab }: { campaign: Campaign; onTab: GoTab }) {
 }
 
 function EditDialog({ open, campaign, onClose, onDone }: { open: boolean; campaign: Campaign; onClose: () => void; onDone: (msg: string) => void }) {
-  const qc = useQueryClient()
+  const refresh = useCampaignRefresh(campaign.campaign_id)      // 두께 축을 고치면 결론의 덱 축도 바뀐다
   const [errors, setErrors] = useState<string[]>([])
   const save = useMutation({
     mutationFn: (body: Parameters<typeof updateCampaign>[1]) => updateCampaign(campaign.campaign_id, body),
     onSuccess: (r) => {
-      qc.invalidateQueries({ queryKey: ['campaign', campaign.campaign_id] })
-      qc.invalidateQueries({ queryKey: ['campaigns'] })
+      refresh()
       onDone(r.changed.length ? `고쳤습니다 — ${r.changed.join(', ')}` : '바뀐 칸이 없습니다')
     },
   })

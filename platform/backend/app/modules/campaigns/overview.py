@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import statistics
+from collections import Counter
 
 from app.modules.campaigns import angles as G
 from app.reports.headline import FACES, _clean, _crowd, _sides_table, _where, direction, josa, num, times
@@ -34,7 +35,10 @@ def _amount(v: float, unit: str) -> str:
 
 
 def _share(ratio: float) -> str:
-    return times(ratio) if ratio >= 2 else f"{ratio:.0%}"
+    """기준의 몇 % — 100% 로 뭉개지는 값은 넘었는지 보일 때까지 자리를 늘린다(99.6% · 100.4%)."""
+    if ratio >= 2:
+        return times(ratio)
+    return next((t for n in range(4) if (t := f"{ratio:.{n}%}") != f"{1:.{n}%}"), "100%")
 
 
 def _place(run: dict, row: dict) -> tuple[dict | None, dict | None]:
@@ -101,7 +105,7 @@ def _verdict(checks: list[dict], blind: int, partial: str) -> str:
 
 
 def conclude(counts: dict, header: dict, runs: list[dict], rows: list[dict], criteria: list[dict], groups: list[dict], thickness_axis: str | None = None) -> dict:
-    """{measured, headline, points[], caveats[], metric, unit, parts[], sides[], checks[], left_out[], next[], map}.
+    """{measured, headline, points[], caveats[], metric, unit, parts[], subject, sides[], checks[], left_out[], next[], map}. subject 는 결론이 말하는 파트와 지표다 — sides · map 의 값이 그것이다.
 
     counts — `services.run_counts`, header · runs — `analysis.analysis_runs(…, read=reader(criteria))`, rows — `angles.angle_rows(…, keep_pm=True)`."""
     by_key = {r["run_key"]: r for r in runs}
@@ -119,17 +123,25 @@ def conclude(counts: dict, header: dict, runs: list[dict], rows: list[dict], cri
     impact = bool(runs) and all(r["report"].get("kind") == "impact" for r in runs)
     place = "위치" if impact else "방향"
 
+    # 새 런이 대신한 런은 기다리지도 다시 반입하지도 않는다
+    counts = {**counts, **{k: counts[k] - n for k, n in header["superseded_without_report"].items()}}
     left = [{"reason": k, "runs": n, "text": f"{LEFT_OUT[k][0]} {n}개", "fix": LEFT_OUT[k][1], "tab": LEFT_OUT[k][2]}
-            for k, n in sorted({**header["excluded_by"], "ke_jump": header["excluded_ke_jump"]}.items(), key=lambda kv: -kv[1]) if n and k in LEFT_OUT]
-    out = {"measured": False, "points": [], "caveats": [], "metric": None, "unit": None, "parts": [], "sides": [], "checks": [], "map": None, "left_out": left,
+            for k, n in sorted({**header["excluded_with_report"], "ke_jump": header["excluded_ke_jump"]}.items(), key=lambda kv: -kv[1]) if n and k in LEFT_OUT]
+    # 각도 표는 케이스가 여럿인 리포트에서 각도 없는 케이스를 세지 않는다(부분충격의 위치 따위) — 몇 개가 빠졌는지 말한다
+    used = Counter(r["run_key"] for r in rows)
+    unplaced = [(len(r["report"]["cases"]) - used[r["run_key"]], r) for r in runs]
+    unplaced = {"cases": sum(n for n, _ in unplaced), "reports": sum(n > 0 for n, _ in unplaced), "impact": any(n and r["report"].get("kind") == "impact" for n, r in unplaced)}
+    empty = sum(not r["report"]["cases"] for r in runs)
+    out = {"measured": False, "points": [], "caveats": [], "metric": None, "unit": None, "parts": [], "subject": None, "sides": [], "checks": [], "map": None, "left_out": left,
            "counted": {"listed": counts["listed"], "with_report": counts["with_report"], "included": header["included"]}}
     if not counts["listed"]:
         return {**out, "headline": "아직 런 목록이 없습니다.", "next": _next(counts, header, left, [], False)}
     if not rows:
         lead = (f"런 {counts['listed']}개를 기다리고 있습니다 — 들어온 리포트가 아직 없습니다." if not counts["with_report"]
                 else f"리포트 {counts['with_report']}개를 받았지만 셈에 넣을 수 있는 런이 없습니다." if not header["included"]
-                else f"셈에 넣은 런 {header['included']}개의 리포트에 낙하 방향이 없습니다 — 부분충격이면 분석 탭의 자리 표에서 보십시오.")
-        return {**out, "headline": lead, "points": [{"key": "left_out", "text": f"{x['text']}를 뺐습니다."} for x in left], "next": _next(counts, header, left, [], bool(criteria))}
+                else f"셈에 넣은 런 {header['included']}개의 리포트에 케이스가 없습니다." if empty == len(runs)
+                else f"셈에 넣은 런 {header['included']}개의 리포트에 낙하 방향이 없습니다" + (" — 위치마다의 값은 분석 탭의 자리 표에 있습니다." if unplaced["impact"] else "."))
+        return {**out, "headline": lead, "points": [{"key": "left_out", "text": f"{x['text']}를 뺐습니다."} for x in left], "next": _next(counts, header, left, [], bool(criteria), unplaced["impact"])}
 
     table = [row["_pm"] for row in rows]
     stress, accel = [r for r in G.rank_columns(table, "peak_stress") if r[1] > 0], G.rank_columns(table, "peak_g")
@@ -138,7 +150,7 @@ def conclude(counts: dict, header: dict, runs: list[dict], rows: list[dict], cri
     checks = _checks(criteria, groups, rows, name)
     known = [c for c in checks if c["ratio"] is not None]
     if not ranked and not known:
-        return {**out, "headline": f"셈에 넣은 런 {header['included']}개의 리포트에 파트마다의 최댓값이 없습니다.", "next": _next(counts, header, left, checks, bool(criteria))}
+        return {**out, "headline": f"셈에 넣은 런 {header['included']}개의 리포트에 파트마다의 최댓값이 없습니다.", "next": _next(counts, header, left, checks, bool(criteria), unplaced["impact"])}
 
     points: list[dict] = []
     say = lambda k, t: points.append({"key": k, "text": t})
@@ -152,7 +164,7 @@ def conclude(counts: dict, header: dict, runs: list[dict], rows: list[dict], cri
         other = f"{name(second[0], rows[second[2]])}({_amount(second[1], unit)})" if second else None
         worst = f"{josa(what, '이', '가')} 가장 큰 파트는 {top['name']}({_amount(value, unit)})입니다."
         beside = f" 둘째 파트 {other}의 {times(gap)}입니다." if gap and gap >= 2 else f" 그다음은 {other}입니다." if other else ""
-    partial = f"지금까지 센 런 {header['included']}개는 " if counts["pending"] or counts["rejected"] or any(x["fix"] for x in left) else ""
+    partial = f"지금까지 센 런 {len(used)}개는 " if counts["pending"] or counts["rejected"] or unplaced["cases"] or empty or any(x["fix"] for x in left) else ""
     if known:
         lead, focus = _verdict(known, len(checks) - len(known), partial), known[0]
         if focus["over"] and focus["n"] > 1:
@@ -194,17 +206,24 @@ def conclude(counts: dict, header: dict, runs: list[dict], rows: list[dict], cri
         spots.setdefault((round(lon, 1), round(lat, 1)), {"key": f"{row['run_key']} {row['case_key']}", "name": where(row), "value": v, "lon": lon, "lat": lat})
     points_on_map = list(spots.values())
     parts = [{"part_id": p, "name": name(p, rows[i]), "value": v, **spot(rows[i])} for p, v, i in ranked[:SHOW]]
-    return {**out, "measured": True, "headline": lead, "points": points, "caveats": _caveats(counts, header, runs, rows, checks, bool(stress), place), "metric": key if ranked else None,
-            "unit": unit if ranked else None, "parts": parts, "sides": sides,
+    return {**out, "measured": True, "headline": lead, "points": points, "caveats": _caveats(counts, header, runs, rows, checks, bool(stress), place, unplaced, empty), "metric": key if ranked else None,
+            "unit": unit if ranked else None, "parts": parts, "subject": {k: subject[k] for k in ("part_id", "name", "what", "metric", "unit", "limit")}, "sides": sides,
             "checks": [{**{k: v for k, v in c.items() if k != "row"}, **(spot(c["row"]) if c["row"] else {})} for c in checks],
             "map": {k: subject[k] for k in ("part_id", "name", "what", "metric", "unit", "limit")} | {"points": points_on_map} if not impact and len(points_on_map) >= 3 else None,
             "next": _next(counts, header, left, checks, bool(criteria))}
 
 
-def _caveats(counts: dict, header: dict, runs: list[dict], rows: list[dict], checks: list[dict], stress: bool, place: str) -> list[str]:
+def _caveats(counts: dict, header: dict, runs: list[dict], rows: list[dict], checks: list[dict], stress: bool, place: str, unplaced: dict, empty: int) -> list[str]:
     out = []
     if counts["pending"]:
         out.append(f"아직 리포트가 오지 않은 런이 {counts['pending']}개입니다 — 더 나쁜 {josa(place, '이', '가')} 나올 수 있습니다.")
+    if unplaced["cases"]:
+        out.append(f"낙하 방향이 없는 케이스 {unplaced['cases']}개(리포트 {unplaced['reports']}개)는 이 결론에 없습니다" + (" — 부분충격의 위치마다의 값은 분석 탭의 자리 표에 있습니다." if unplaced["impact"] else "."))
+    if empty:
+        out.append(f"케이스가 하나도 없는 리포트가 {empty}개입니다 — 이 결론에 없습니다.")
+    failed = [n for r in runs if isinstance(n := r["report"].get("failed"), int) and n > 0]
+    if failed:
+        out.append(f"리포트 {len(failed)}개에서 {place} {sum(failed)}개가 실패했거나 빠졌습니다 — 남은 {josa(place, '으로', '로')} 센 값입니다.")
     warned = [r["validity"]["reasons"] for r in runs if r["validity"]["status"] == "warn"]
     if warned:
         why = {WARN.get(x, x): sum(x in w for w in warned) for w in warned for x in w}
@@ -213,7 +232,7 @@ def _caveats(counts: dict, header: dict, runs: list[dict], rows: list[dict], che
     if len(named) > 1:
         out.append(f"설정 세대가 {len(named)}가지 섞여 있습니다({', '.join('{config_generation} {runs}개'.format(**g) for g in named[:4])}) — 설정이 달라 생긴 차이일 수 있으니 분석 탭에서 세대별로 보십시오.")
     hit = {r["label"] for r in rows if r["label"]}
-    if len(hit) > 1 and len(hit) < len(G.CANON):
+    if 0 < len(hit) < len(G.CANON):
         out.append(f"대표 방향 {len(G.CANON)}개 가운데 {len(hit)}개만 덮었습니다 — 나머지 {len(G.CANON) - len(hit)}개는 보지 않았습니다.")
     blind = [c for c in checks if c["ratio"] is None]
     if blind:
@@ -224,8 +243,8 @@ def _caveats(counts: dict, header: dict, runs: list[dict], rows: list[dict], che
     return out
 
 
-def _next(counts: dict, header: dict, left: list[dict], checks: list[dict], has_criteria: bool) -> list[dict]:
-    """다음에 할 일 — 급한 차례로 셋까지. {tab, view, text}."""
+def _next(counts: dict, header: dict, left: list[dict], checks: list[dict], has_criteria: bool, sites: bool | None = None) -> list[dict]:
+    """다음에 할 일 — 급한 차례로 셋까지. {tab, view, text}. sites 는 잰 방향이 없을 때만 준다 — 부분충격의 위치가 있나."""
     if not counts["listed"]:
         return [{"tab": "intake", "view": None, "text": "무엇이 올 것인지 런 목록(매니페스트)부터 올리십시오."}]
     todo = []
@@ -240,8 +259,10 @@ def _next(counts: dict, header: dict, left: list[dict], checks: list[dict], has_
         todo.append(("intake", None, f"기다리는 런 {counts['pending']}개의 리포트를 반입하십시오."))
     if any((c["ratio"] or 0) >= 1 for c in checks):
         todo.append(("analysis", "margin", "여유 표에서 기준을 넘은 방향을 보고, 덱을 고쳐 다시 푼 뒤 비교 탭에서 견주십시오."))
+    if sites:
+        todo.append(("analysis", "sites", "부분충격의 위치마다의 값을 자리 표에서 보십시오."))
     if not has_criteria:
         todo.append(("settings", None, "기준값을 두십시오. 기준을 넘었는지와 남은 여유를 여기서 바로 말합니다."))
     if not todo:
-        todo.append(("bundles", None, "보고서용 묶음을 지어 지금 숫자를 고정하십시오."))
+        todo.append(("bundles", None, "보고서용 묶음을 지어 지금 숫자를 고정하십시오.") if sites is None else ("health", None, "리포트에 방향과 파트마다의 값이 들었는지 확인하십시오."))
     return [{"tab": t, "view": v, "text": x} for t, v, x in todo[:NEXT]]

@@ -106,6 +106,7 @@ async def campaign_overview(campaign_id: str, user: User = Depends(get_current_u
     mark = await A.version(db, c.id)
     kept = _CONCLUDED.get(c.id)
     if kept is None or kept[0] != mark:
+        await db.refresh(c)                  # 판을 잰 뒤의 행으로 셈한다 — 앞서 읽은 행이면 그사이 고친 것이 빠진 결론이 새 판의 것으로 남는다
         counts, groups, crit = await svc.run_counts(db, c.id), await A.part_groups(db, c.id), await A.criteria(db, c.id)
         rows, hd, runs = await _rows(db, c, metrics=[], groups=[], thickness_axis=_axis(c, None), include_invalid=False, include_ke_jump=False,
                                      config_generation=None, keep_pm=True, read=O.reader(crit))

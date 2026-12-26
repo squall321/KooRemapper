@@ -31,22 +31,22 @@ def _case(name, pitch, roll, **parts):
     return {"case_key": name, "identity": {"angle": {"name": name, "pitch": pitch, "roll": roll, "yaw": 0}}, "parts_metrics": {k[1:]: v for k, v in parts.items()}}
 
 
-def _run(key, cases, *, kind="sphere", gen=None, warn=(), known=True, pitch=None, roll=None):
+def _run(key, cases, *, kind="sphere", gen=None, warn=(), known=True, pitch=None, roll=None, failed=None):
     return {"run_key": key, "doe": None, "pitch": pitch, "roll": roll, "report_id": f"R-{key}", "config_generation": gen, "impacts": None, "health": {}, "extraction": None,
-            "validity": {"status": "warn" if warn else "valid", "reasons": list(warn)}, "report": {"kind": kind, "names": NAMES, "unit_known": known, "cases": cases}}
+            "validity": {"status": "warn" if warn else "valid", "reasons": list(warn)}, "report": {"kind": kind, "names": NAMES, "unit_known": known, "failed": failed, "cases": cases}}
 
 
 def _crit(value, *, part=None, group=None, axis="von_mises"):
     return {"part_id": part, "group_key": group, "failure_mode": None, "metric_axis": axis, "criterion_value": value, "unit": G.MARGIN_AXES[axis][2]}
 
 
-def _conclude(runs, *, listed=None, pending=0, rejected=0, left=None, jump=0, criteria=(), groups=()):
+def _conclude(runs, *, listed=None, pending=0, rejected=0, left=None, jump=0, criteria=(), groups=(), replaced=None):
     listed = listed if listed is not None else len(runs) + pending + rejected
     gens: dict = {}
     for r in runs:
         gens[r["config_generation"]] = gens.get(r["config_generation"], 0) + 1
     counts = {"listed": listed, "pending": pending, "received": len(runs), "skipped": 0, "rejected": rejected, "with_report": listed - pending - rejected}
-    header = {"total": listed, "included": len(runs), "excluded_by": left or {}, "excluded_ke_jump": jump,
+    header = {"total": listed, "included": len(runs), "excluded_with_report": left or {}, "superseded_without_report": replaced or {"pending": 0, "rejected": 0}, "excluded_ke_jump": jump,
               "generations": [{"config_generation": g, "runs": n} for g, n in gens.items()]}
     read = O.reader(list(criteria))
     rows = [{**row, "_pm": read(row["_pm"])} for row in G.angle_rows(runs, [], [], "Z", keep_pm=True)]
@@ -92,6 +92,47 @@ def test_exceeding_is_a_fact_but_keeping_is_only_so_far():
 def test_replaced_runs_do_not_make_it_provisional():
     d = _conclude([_run("a", SIX)], listed=2, left={"superseded": 1}, criteria=[_crit(1500, part=1)])
     assert d["headline"].startswith("기준을 지킵니다") and [x["text"] for x in d["left_out"]] == ["새 런으로 대체된 런 1개"] and [n["tab"] for n in d["next"]] == ["bundles"]
+
+
+def test_runs_a_new_run_replaced_are_neither_awaited_nor_sent_again():
+    d = _conclude([_run("a", SIX)], pending=1, rejected=1, replaced={"pending": 1, "rejected": 1}, criteria=[_crit(1500, part=1)])
+    assert d["headline"].startswith("기준을 지킵니다") and not any("오지 않은" in c for c in d["caveats"]) and [n["tab"] for n in d["next"]] == ["bundles"]
+
+
+PLACES = [{"case_key": f"P{k}", "identity": {"pos_id": f"P{k}", "face": "앞면", "pos_x": 10.0 * k, "pos_y": 0.0}, "parts_metrics": {"1": {"peak_stress": 9000.0 + k}}} for k in range(5)]
+
+
+def test_places_left_out_of_the_conclusion_are_counted():
+    """여러 위치의 부분충격은 각도가 없어 여유 표와 이 결론에 들지 않는다 — 말없이 「지킵니다」 로 끝내지 않는다."""
+    mixed = _conclude([_run("drop", SIX), _run("ball", PLACES, kind="impact")], criteria=[_crit(1500, part=1)])
+    assert mixed["headline"].startswith("지금까지 센 런 1개는 기준을 지킵니다")
+    assert "낙하 방향이 없는 케이스 5개(리포트 1개)는 이 결론에 없습니다 — 부분충격의 위치마다의 값은 분석 탭의 자리 표에 있습니다." in mixed["caveats"]
+    only = _conclude([_run("ball", PLACES, kind="impact")], criteria=[_crit(1500, part=1)])
+    assert not only["measured"] and "자리 표에 있습니다" in only["headline"] and [(n["tab"], n["view"]) for n in only["next"]] == [("analysis", "sites")]
+    empty = _conclude([_run("a", SIX), _run("b", [])], criteria=[_crit(1500, part=1)])
+    assert empty["headline"].startswith("지금까지 센 런 1개는") and "케이스가 하나도 없는 리포트가 1개입니다 — 이 결론에 없습니다." in empty["caveats"]
+    bare = _conclude([_run("b", [])], criteria=[_crit(1500, part=1)])
+    assert bare["headline"] == "셈에 넣은 런 1개의 리포트에 케이스가 없습니다." and "bundles" not in [n["tab"] for n in bare["next"]]
+
+
+def test_failed_directions_and_a_single_direction_are_said():
+    d = _conclude([_run("a", SIX, failed=60), _run("b", SIX, failed=0)], criteria=[_crit(1500, part=1)])
+    assert "리포트 1개에서 방향 60개가 실패했거나 빠졌습니다 — 남은 방향으로 센 값입니다." in d["caveats"]
+    one = _conclude([_run("a", SIX[:1])], criteria=[_crit(1500, part=1)])
+    assert "대표 방향 26개 가운데 1개만 덮었습니다 — 나머지 25개는 보지 않았습니다." in one["caveats"]
+
+
+def test_a_value_next_to_the_criterion_is_not_rounded_onto_it():
+    say = lambda limit: _conclude([_run("a", SIX)], criteria=[_crit(limit, part=1)])["headline"].split("의 ")[-1]
+    assert [say(x) for x in (1235.0, 1225.0, 1230.0, 1230.1)] == ["99.6%입니다.", "100.4%입니다.", "100%입니다.", "99.99%입니다."]
+
+
+def test_sides_carry_the_part_and_the_unit_they_are_about():
+    """기준이 응력이 가장 큰 파트가 아닌 파트의 다른 지표에 걸리면, 쪽마다의 값은 그 파트 · 그 단위다 — 지도가 없어도(방향이 셋보다 적어도) 안다."""
+    two = [_case(n, p, r, _1={"peak_stress": 4300.0}, _2={"peak_stress": 100.0, "peak_principal_strain": 0.004 + 0.0003 * i}) for i, (n, p, r) in enumerate(FACES[:2])]
+    d = _conclude([_run("a", two)], criteria=[_crit(3000, part=2, axis="board_strain_ue")])
+    assert d["map"] is None and d["subject"] == {"part_id": 2, "name": "PCB", "what": "보드 변형률", "metric": "board_strain_ue", "unit": "µε", "limit": 3000.0}
+    assert sorted(s["value"] for s in d["sides"]) == pytest.approx([4000.0, 4300.0]) and d["parts"][0]["name"] == "FRONT_GLASS"
 
 
 def test_groups_name_the_part_inside_and_blind_criteria_say_why():
@@ -229,3 +270,57 @@ async def test_overview_agrees_with_the_margin_table_and_reads_the_unit_system(c
     assert scaled["checks"][0]["value"] == pytest.approx(c["value"] * 1000) and margin2["value"] == pytest.approx(margin["value"] * 1000)
     g = (await get("/angle-stats?metric=peak_g")).json()["data"]["stats"]["groups"]["all"]["distribution"]["max"]
     assert g == pytest.approx(head["parts"][0]["g"]) or g > 0                                                                                 # 가속도는 그대로다
+
+
+@_aio
+async def test_what_the_database_says_about_runs_and_units(client, user):
+    """대체된 런 · 리포트가 없는 런 · 짐작한 단위계 · 묶음의 단위 · 고치기와 겹친 요청 — 행을 읽는 길에서만 보이는 것."""
+    from app.models import Campaign, CampaignRun, CriteriaBinding, ImpactCase
+    from app.modules.campaigns import analysis as A
+
+    h, ok_ = user["h"], dict(health={"normal_termination": True}, provenance={"wrapper_name": "K"}, ingest_state="received")
+    cid, sid, rid = ulid.new().str, ulid.new().str, ulid.new().str
+    async with SessionLocal() as s:
+        s.add(Session(id=sid, user_id=user["id"], name="r", storage_path=f"x/{sid}", visibility="private"))
+        s.add(Campaign(id=cid, created_by=user["id"], name=f"c{cid}", thickness_axis="Z"))
+        await s.flush()
+        s.add(ImpactReport(id=rid, session_id=sid, user_id=user["id"], kind="sphere", n_cases=6, parts=[{"part_id": int(k), "name": v} for k, v in NAMES.items()],
+                           summary={"unit_system": {"id": "kg-mm-ms", "detected": False}}, sim_params={"unit_system": "kg-mm-ms"}))
+        await s.flush()
+        for c in SIX:
+            s.add(ImpactCase(report_id=rid, case_key=c["case_key"], identity=c["identity"], max_stress=0.3, parts_metrics={"1": {"peak_stress": c["parts_metrics"]["1"]["peak_stress"] / 1000}}))
+        s.add_all([CampaignRun(campaign_id=cid, run_key="new", report_id=rid, **ok_), CampaignRun(campaign_id=cid, run_key="old", superseded_by="new", ingest_state="pending"),
+                   CampaignRun(campaign_id=cid, run_key="bad", superseded_by="new", ingest_state="rejected", reject_reason="깨진 HTML"),
+                   CriteriaBinding(campaign_id=cid, part_id=1, metric_axis="von_mises", criterion_value=1500, unit="MPa")])
+        await s.commit()
+    over = lambda: client.get(f"{API}/campaigns/{cid}/overview", headers=h)
+    d = (await over()).json()["data"]
+    assert d["headline"].startswith("기준을 지킵니다 — FRONT_GLASS의 von Mises 응력이 1,230 MPa") and d["left_out"] == []       # 대체된 둘은 기다리지도, 출처가 없다고 하지도 않는다
+    assert any("단위계가 적혀 있지 않은 리포트가 1개" in c for c in d["caveats"])                                                # 짐작한 단위계다(detected: false)
+    r = await client.post(f"{API}/bundles", headers=h, json={"campaign_ids": [cid], "spec": {"tables": [{"kind": "part_peaks"}, {"kind": "case_metrics"}]}})
+    assert r.status_code == 201, r.text
+    b = (await client.get(f"{API}/bundles/{r.json()['data']['bundle_id']}", params={"items": "true"}, headers=h)).json()["data"]
+    top = lambda key: max(x["value"] for t in b["tables"] for row in t["rows"] for x in [{"value": row.get(key) or 0}])
+    assert (top("peak_stress"), top("max_stress")) == (pytest.approx(d["checks"][0]["value"]), pytest.approx(300.0)) and b["basis"]["units"]["unit_systems"] == ["kg-mm-ms"]
+
+    # 캠페인 행을 읽은 뒤 두께 축이 바뀌었다 — 옛 축의 결론이 새 판의 것으로 남지 않는다
+    first, orig = {}, A.version
+
+    async def late(db, campaign_id):
+        if not first:
+            first["done"] = True
+            async with SessionLocal() as s:
+                await s.execute(update(Campaign).where(Campaign.id == cid).values(thickness_axis="X"))
+                await s.commit()
+        return await orig(db, campaign_id)
+
+    A.version = late
+    try:
+        raced = (await over()).json()["data"]
+    finally:
+        A.version = orig
+    from app.modules.campaigns import analysis_routes as R
+    after = (await over()).json()["data"]
+    R._CONCLUDED.clear()
+    fresh = (await over()).json()["data"]
+    assert raced == after == fresh and fresh["sides"][0]["deck"] != d["sides"][0]["deck"]
