@@ -1242,6 +1242,7 @@ int runContact(const std::string& yamlFile, ConsoleOutput& console) {
                     console.warning("[contact] detect: no target parts matched");
                     continue;
                 }
+                if (sel.named && !facesKnown(sel.targetPids)) return 1;   // 이름으로 짚은 파트를 못 세면 멈춘다 — 빼고 가면 접촉이 없는 덱이 나간다. 훑기만 한 파트는 아래에서 뺀다
 
                 int excludeCount = (int)titles.size() -
                     (int)std::set<int>(sel.counterPids.begin(), sel.counterPids.end()).size();

@@ -35,6 +35,7 @@ struct ct_PairResult {
 struct ct_PartSelection {
     std::vector<int> targetPids;
     std::vector<int> counterPids;
+    bool named = false;            // include 로 이름을 짚었다(targetPids 가 그 파트다) — 거짓이면 덱의 파트를 훑는다
 };
 
 struct ct_ContactPreset {

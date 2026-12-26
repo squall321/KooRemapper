@@ -1080,6 +1080,7 @@ ct_PartSelection ct_selectParts(
         }
     } else if (!includeKeys.empty()) {
         // Include-matched parts are targets, rest are counters
+        sel.named = true;
         for (const auto& [pid, name] : allParts) {
             if (ct_matchPartName(name, includeKeys)) {
                 sel.targetPids.push_back(pid);

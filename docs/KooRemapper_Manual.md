@@ -4659,6 +4659,9 @@ contacts:
 `assemble` 의 `detect` 는 2026-12-26 부터 파트를 단독 명령과 같게 고른다. `include` 는 고른 파트와 나머지 모든 파트의 쌍이다 — 전엔 고른 파트끼리만 견주어,
 하나만 고르면 `Less than 2 parts` 경고 뒤에 접촉이 없는 덱을 썼다(종료 코드 0). `slave` · `master` 의 `pids` 목록도 받는다(전엔 종료 코드 1).
 
+코너 차례를 모르는 2차 솔리드(ELFORM 25 ~ 28)는 겉면을 세지 못한다. `slave` · `master` 나 `include` 로 짚은 파트가 그렇다면 까닭을 말하고 종료 코드 1 이다. 짚지 않고 훑기만 한 파트(`scope: all` ·
+`exclude` 만 적은 것 · 짚은 파트와 견줄 나머지)가 그렇다면 그 파트를 빼고 `[WARN]` 으로 말한다(2026-12-26). 회귀 `test_secondorder_surface.py`.
+
 `slave` · `master` 로 두 쪽을 짚으면 그 쌍만 본다. 함께 적은 `scope` · `include` · `exclude` · `skip_existing` · `subtract_existing` 은 쓰지 않고 `[WARN]` 한 줄이 그 키를 말한다
 (2026-12-26 — 전엔 `include` 나 `scope: all` 을, `assemble` 은 `exclude` 도 함께 적으면 짚은 쌍을 말없이 버리고 다른 쌍에 접촉을 만들었다 · 종료 코드 0). `scope` · `include` · `exclude` 는 옵션 꼴
 파트(`*PART_CONTACT` · `_INERTIA` …)도 고른다(2026-12-26 — 전엔 그 파트가 낀 쌍이 말없이 빠졌다 · 종료 코드 0). 회귀 `test_contact_detect_parts.py`.
@@ -7443,7 +7446,7 @@ KooRemapper modelmeta <config.yaml>
 | 키 | 예제값/기본 | 설명 |
 |---|---|---|
 | `model` | (필수) | 분석 대상 K파일(읽기 전용 · `*INCLUDE` 닫힘을 정본 규칙으로 끝까지 읽는다 — 이름 표는 JSON `model.include_closure`) |
-| `detect` | true | `*CONTACT` 없이도 기하학적으로 닿는 파트쌍 탐지 |
+| `detect` | true | `*CONTACT` 없이도 기하학적으로 닿는 파트쌍 탐지. 코너 차례를 모르는 2차 솔리드(ELFORM 25 ~ 28)는 빼고 `[WARN]` 으로 말한다(2026-12-26) |
 | `gap_tol` | 0.2 | 탐지 갭 허용치(모델 길이 단위) |
 | `output` | (생략 시 `<model>`) | 출력 JSON 의 **접두사** — 뒤에 `_modelmeta.json` 이 항상 붙는다 |
 | `material_db` | (생략 시 실행파일 옆 번들 DB) | 재료 DB 경로 |

@@ -12,12 +12,15 @@
 시험.
 
   T-1 ★그 파트의 면을 세야 하는 op 은 rc 1 이고 산출이 없다 — 파트 번호와 정식을 말한다(단독 · assemble). offset 은 ELFORM 27 만 말없이 지었다(20 절점이라 육면체로 보았다)
-  T-2 ★파트를 모두 훑는 contact detect 는 그 파트만 빼고 말한다 — 나머지 파트의 접촉은 그대로 만든다
+  T-2 ★파트를 모두 훑는 contact detect 는 그 파트만 빼고 말한다 — 나머지 파트의 접촉은 그대로 만든다. ★`include` 로 이름을 짚은 파트를 못 세면 rc 1 이다(빼고 가면
+      접촉이 없는 덱이 rc 0 으로 나갔다). 짚은 파트가 아니라 견줄 상대 가운데 있으면 훑을 때처럼 빼고 말한다
   T-3 거짓 거절이 없다 — 같은 덱의 다른 파트(육면체)에 거는 op 은 예전처럼 된다 · 그 파트의 면을 세지 않는 접촉(파트 번호로 거는 것)도 된다
+  T-5 ★`modelmeta` 의 detect 도 그 파트를 빼고 말한다 — 없는 면으로 잰 쌍을 `geometric_edges` 에 냈다. 코너를 아는 2차 솔리드의 쌍은 그대로 있다
   T-4 코너를 아는 2차 솔리드(10 절점 사면체 · 20 절점 육면체)의 윗면은 손으로 센 장수다
 
 usage: test_secondorder_surface.py <KooRemapper 바이너리>
 """
+import json
 import os
 import re
 import shutil
@@ -91,7 +94,7 @@ def run(text, cfg, *args):
         with open(os.path.join(d, "c.yaml"), "w", newline="\n") as f:
             f.write(cfg)
     r = subprocess.run([BIN, *args], cwd=d, capture_output=True, text=True, errors="replace", timeout=300)
-    o = os.path.join(d, "o.k")
+    o = os.path.join(d, "o.k_modelmeta.json" if args[0] == "modelmeta" else "o.k")
     return r.returncode, r.stdout + r.stderr, open(o, errors="replace").read() if os.path.exists(o) else ""
 
 
@@ -174,6 +177,17 @@ def main(binary):
             rc, log, out = run(text, cfg, op, "c.yaml")
             check("T-2 ★contact detect 모든 파트(%s) — 파트 2 · 3 의 접촉 하나 · 뺀 파트를 말한다" % name,
                   rc == 0 and len(re.findall(r"^\*CONTACT_", out, re.M)) == 1 and "[WARN]" in log and "PID 1(ELFORM 27" in log, (rc, len(re.findall(r"^\*CONTACT_", out, re.M)), log[-500:]))
+        for name, op, head, n in (("단독", "contact", ONE + "contacts:\n", 2), ("assemble", "assemble", MANY + "  - type: contact\n    contacts:\n", 6)):
+            rc, log, out = run(text, head + ind(detect(scope="target_vs_all", include='["box1"]'), n), op, "c.yaml")
+            check("T-2 ★contact detect 이름으로 짚은 파트(%s) — rc 1 · 산출 없음 · 까닭" % name, rc == 1 and not out and "PID 1(ELFORM 27" in log, (rc, log[-500:]))
+            rc, log, out = run(text, head + ind(detect(scope="target_vs_all", include='["box2"]'), n), op, "c.yaml")
+            check("T-2 contact detect 이름으로 짚은 육면체 파트(%s) — 파트 3 과의 접촉 하나 · 견줄 상대에서 뺀 파트를 말한다" % name,
+                  rc == 0 and len(re.findall(r"^\*CONTACT_", out, re.M)) == 1 and "[WARN]" in log and "PID 1(ELFORM 27" in log, (rc, log[-500:]))
+        for ef, want in ((25, [(2, 3)]), (26, [(2, 3)]), (27, [(2, 3)]), (28, [(2, 3)]), (16, [(1, 2), (2, 3)]), (23, [(1, 2), (2, 3)])):
+            rc, log, out = run(deck(ef), ONE + "detect: true\n", "modelmeta", "c.yaml")
+            got = sorted((e["a"], e["b"]) for e in json.loads(out)["connectivity"]["geometric_edges"]) if rc == 0 else None
+            check("T-5 ★modelmeta detect · ELFORM %d — 쌍 %s%s" % (ef, want, "" if ef in (16, 23) else " · 뺀 파트를 말한다"),
+                  got == want and any("geometric_edges" in l and "[WARN]" in l and "PID 1(ELFORM %d" % ef in l for l in log.splitlines()) == (ef not in (16, 23)), (rc, got, log[-400:]))
         rc, log, out, n = top(text, 2)
         check("T-3 같은 덱의 육면체 파트 · extract-surface — 윗면 2 장", rc == 0 and n == 2, (rc, n, log[-300:]))
         for name, (cfg, op) in cases(3, 1).items():

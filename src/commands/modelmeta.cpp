@@ -1246,8 +1246,13 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
     if (cfg.detect) {
         console.info("[modelmeta] Geometric contact detection (gap_tol=" +
                      std::to_string(cfg.gapTol) + ") ...");
-        auto surfaces = ct_extractAllSurfaces(mesh, allPids);
-        geoPairs = ct_detectAllPairs(surfaces, allPids, allPids, mesh,
+        // 겉면을 세지 못하는 2차 솔리드(ELFORM 25 ~ 28)는 뺀다 — 앞 여덟 절점을 육면체로 본 없는 면으로 쌍을 냈다(contact detect 와 같다 · 2026-12-26)
+        std::vector<int> known = allPids;
+        const auto unknown = KooRemapper::figure::unknownFacePids(mesh, allPids);
+        for (const auto& u : unknown) known.erase(std::remove(known.begin(), known.end(), u.first), known.end());
+        if (!unknown.empty()) console.warning("[modelmeta] " + KooRemapper::figure::unknownFaceWhy(mesh, allPids) + " — geometric_edges 에서 그 파트를 뺐다");
+        auto surfaces = ct_extractAllSurfaces(mesh, known);
+        geoPairs = ct_detectAllPairs(surfaces, known, known, mesh,
                                      cfg.gapTol, cfg.normalAngleDeg);
     }
 
