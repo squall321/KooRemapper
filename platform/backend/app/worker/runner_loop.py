@@ -168,6 +168,31 @@ def _note_crash(job_id: str, exc: BaseException) -> bool:
         return False
 
 
+_unrecorded: dict[str, str] = {}        # DB 가 끊겨 실패를 적지 못한 잡 → 적을 글. 이어지면 고리가 적는다(_close_unrecorded)
+
+
+async def _close_failed(db, jid: str, why: str) -> bool:
+    """도는 잡의 행을 실패로 닫는다 — 레시피 잡이면 그 실행도(도는 채로 남아 끝 알림이 나지 않는다). 행이 없으면 False. 커밋은 부르는 쪽이 한다."""
+    j = await db.get(Job, jid)
+    if j is not None and j.status == "running":
+        j.status, j.error_summary, j.finished_at = "failed", why, func.clock_timestamp()
+        await db.execute(update(RecipeRun).where(RecipeRun.job_id == jid, RecipeRun.status.in_(("queued", "running")))
+                         .values(status="failed", error=why, finished_at=func.clock_timestamp()).execution_options(synchronize_session=False))
+    return j is not None
+
+
+async def _close_unrecorded() -> None:
+    """끊긴 동안 깨진 잡들을 닫는다 — 그대로 두면 API 를 다시 띄울 때까지 running 이고 그 세션의 다음 잡도 서 있다."""
+    todo = dict(_unrecorded)
+    async with SessionLocal() as db:
+        for jid, why in todo.items():
+            await _close_failed(db, jid, why)
+        await db.commit()
+    for jid in todo:
+        _unrecorded.pop(jid, None)
+    logger.warning("worker: recorded %d job(s) that failed while the database was away", len(todo))
+
+
 async def _record_crash(jid: str, exc: Exception) -> None:
     """워커 예외로 깨진 잡을 남긴다 — 파일(잡 로그)에 먼저, 그다음 잡 행에(`failed` · 짧은 꼴의 `error_summary`).
 
@@ -176,24 +201,27 @@ async def _record_crash(jid: str, exc: Exception) -> None:
     (복구가 한 번도 성공한 적이 없다). 그래서 파일에 **먼저** 적는다.
     잡 주인이 읽는 두 자리(잡 로그 · `error_summary`)는 짧은 꼴이다 — 코드와 뜻만(사용자 결정 D10 ⑤). 예전엔 날것(「클래스: 전문」,
     2000자까지)이라 DB 오류면 SQL 문 · 매개변수 값이 실렸다(재검토 11-14 P-05). 전문은 서버 로그(`logger.exception`)에 있다.
+    잡이 깨진 까닭이 DB 가 끊긴 것이면 여기서도 적지 못한다 — 들고 있다가 이어지면 적는다(12-26 — 행이 running 으로 남았다).
     """
     noted = _note_crash(jid, exc)
-    async with SessionLocal() as db:
-        j = await db.get(Job, jid)
-        if j is None:
-            # 행이 없다는 사실 자체가 진단이다 — 조용히 넘기지 않는다.
-            # ⚠ 파일에 남겼다고 **단정하지 않는다.** 세션 폴더가 지워졌으면 못 남긴다.
-            logger.error(
-                "job %s crashed and its row is gone — %s",
-                jid,
-                ("진단을 %s 에도 남겼다" % _err_paths.get(jid)) if noted
-                else "세션 폴더까지 지워져 파일에는 못 남겼다 — 위 crash 로그가 정본이다",
-            )
-        elif j.status == "running":
-            j.status = "failed"
-            j.error_summary = f"worker exception: {short_error(exc)}"[:2000]
-            j.finished_at = func.clock_timestamp()
+    why = f"worker exception: {short_error(exc)}"[:2000]
+    try:
+        async with SessionLocal() as db:
+            there = await _close_failed(db, jid, why)
             await db.commit()
+    except Exception as lost:
+        _unrecorded[jid] = why
+        logger.error("job %s: 실패를 잡 행에 적지 못했다(%s) — DB 가 이어지면 적는다", jid, type(lost).__name__)
+        return
+    if not there:
+        # 행이 없다는 사실 자체가 진단이다 — 조용히 넘기지 않는다.
+        # ⚠ 파일에 남겼다고 **단정하지 않는다.** 세션 폴더가 지워졌으면 못 남긴다.
+        logger.error(
+            "job %s crashed and its row is gone — %s",
+            jid,
+            ("진단을 %s 에도 남겼다" % _err_paths.get(jid)) if noted
+            else "세션 폴더까지 지워져 파일에는 못 남겼다 — 위 crash 로그가 정본이다",
+        )
 
 
 async def _claim_one(db) -> str | None:
@@ -1065,6 +1093,9 @@ async def reconcile_orphans() -> None:
                 "finished_at=now() WHERE status='running' AND external_kind IS NULL"
             )
         )
+        # 잡은 끝났는데 레시피 실행만 도는 채로 남은 것 — 실행 목록에 영영 도는 것으로 보이고 끝 알림도 나지 않는다
+        await db.execute(text("UPDATE recipe_runs r SET status='failed', error='worker restarted while the recipe was running', finished_at=now() "
+                              "FROM jobs j WHERE j.id = r.job_id AND r.status IN ('queued', 'running') AND j.status IN ('failed', 'canceled')"))
         await db.commit()
         if result.rowcount:
             logger.warning("reconciled %d orphaned running job(s) → failed", result.rowcount)
@@ -1139,6 +1170,13 @@ async def _loop() -> None:
                 await plm_sync.sync_once(full=await plm_sync.full_due())
             except Exception:       # 수신 실패가 워커를 멈추면 로컬 잡까지 선다
                 logger.exception("plm sync poll failed")
+
+        if _unrecorded:
+            try:
+                await _close_unrecorded()
+            except Exception:       # 아직 끊겨 있다 — 집기도 되지 않는다
+                await _db_failed("recording jobs that crashed while the database was away")
+                continue
 
         if sem.locked():
             # 자리가 다 찼다 — 날 때까지 집지 않는다. 집어 놓고 기다리면 돌지도 않는 잡이 running 으로 보여 그 취소가 자리가 날 때까지 밀리고,
