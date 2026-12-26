@@ -17,6 +17,7 @@
 #include <cstring>
 #include <cerrno>
 #include <climits>
+#include <cmath>
 #include <iostream>
 
 // Knowledge graph (lat.md):
@@ -256,6 +257,7 @@ Mesh KFileReader::readStream(std::istream& file, const std::string& filename) {
     keywordCardSeen_ = false;
     intOverflow_.clear();
     currentKeywordLine_.clear();
+    variableMaterial_ = false;
 
     // Get file size for progress reporting
     file.seekg(0, std::ios::end);
@@ -292,6 +294,7 @@ Mesh KFileReader::readStream(std::istream& file, const std::string& filename) {
                         "없어 덱을 읽지 않는다 — 덱의 번호를 낮춘 뒤 다시 돌린다";
         throw std::runtime_error(errorMessage_);
     }
+    if (variableMaterial_) solveVariableMaterials(file);
     findCubicTets();
 
     return std::move(mesh_);
@@ -1662,14 +1665,39 @@ bool KFileReader::parsePartSection(std::istream& file) {
     return true;
 }
 
+// `&변수` 로 적은 재질 카드 — *PARAMETER 의 값으로 적은 줄을 새 리더로 읽어 그 재질을 갈아 끼운다(2026-12-26 — 예전엔 PR 이 `&pr` 이면 0 으로 실어 assemble 의
+// replace 가 nu 0 의 응력을 쓰고 modelmeta 가 nu 0 을 냈다). 정의는 카드 뒤에 올 수도 있어 다 읽은 뒤에 한다. 못 푼 칸은 아래 `addElasticMaterial` 의 규칙이다
+void KFileReader::solveVariableMaterials(std::istream& file) {
+    std::vector<std::string> mats{"*KEYWORD"}, rest, params;
+    std::vector<std::string>* to = nullptr;
+    file.clear();
+    file.seekg(0, std::ios::beg);
+    for (std::string l; std::getline(file, l);) {
+        if (!l.empty() && l.back() == '\r') l.pop_back();
+        if (isKeywordLine(l)) {
+            const std::string kw = extractKeyword(l);
+            if (kw == "END") break;
+            to = kw.rfind("PARAMETER", 0) == 0 ? &rest : isSupportedMaterial(kw) ? &mats : nullptr;
+            if (to == &mats) l = "*" + kw + (keywordFieldWidth(l, deckFw_) >= 20 ? "+" : "-");   // 폭을 키워드 줄에 옮긴다
+        }
+        if (to) to->push_back(l);
+    }
+    mergemat::parameterBlocks(rest, deckFw_, params);
+    if (params.empty()) return;
+    const Mesh m = KFileReader().readLines(mergemat::withParameterValues(mats, params), "*MAT");
+    for (const auto& [mid, mat] : m.materials) mesh_.materials[mid] = mat;
+}
+
 // 재질 Card 1(MID RO E PR …)을 메시에 싣고 E 를 돌려준다(음수면 곡선 번호라 카드가 하나 더 온다). 칸은 응력 op · modelmeta 와 같은 자(`mergemat::elasticCard`)가
 // 읽는다(2026-12-26 — 예전엔 네 칸이 다 있는 줄만 읽어 PR 칸 앞에서 끝난 재질이 메시에 없었다 · neutralaxis rc 1 「E 를 못 읽었다」). 빈 PR 은 0 이고(Vol_II
-// *MAT_ELASTIC Card 1 의 Default) 수가 아닌 E(`&E` · `2.1x5`)는 싣지 않는다
+// *MAT_ELASTIC Card 1 의 Default) 수가 아닌 E(`&E` · `2.1x5`)는 싣지 않는다. 수가 아닌 PR 은 NaN 이다 — 「모른다」(E 만 쓰는 op 은 그대로 돌고 `isValid` 는 거짓이다)
 double KFileReader::addElasticMaterial(const std::string& card1) {
     const auto c = mergemat::elasticCard("*" + currentKeyword_, card1, cardFieldWidth());
     const double E = c.E.kind == mergemat::Cell::Kind::Number ? c.E.v : 0;
     const int mid = parseInt(deckscan::firstField(card1, cardFieldWidth()));
-    if (mid > 0 && E > 0) mesh_.addMaterial(mid, E, c.nu.v, c.rho.v);
+    const bool noPr = c.nu.kind == mergemat::Cell::Kind::Variable || c.nu.kind == mergemat::Cell::Kind::Text;
+    if (mid > 0 && E > 0) mesh_.addMaterial(mid, E, noPr ? std::nan("") : c.nu.v, c.rho.v);
+    variableMaterial_ = variableMaterial_ || card1.find('&') != std::string::npos;
     return E;
 }
 
@@ -1937,6 +1965,7 @@ bool KFileReader::parseMatViscoelasticSection(std::istream& file) {
         if (dataLineCount == 0) {
             try {
                 // LS-DYNA default: fixed format (10-character fields)
+                variableMaterial_ = variableMaterial_ || line.find('&') != std::string::npos;
                 auto tokens = tokenizeFixed(line, cardFieldWidth());
                 if (tokens.size() >= 5) {
                     mid = parseInt(tokens[0]);
@@ -2210,6 +2239,7 @@ bool KFileReader::parseMatMooneyRivlinSection(std::istream& file) {
     // G0 = 2(A + B)  (initial shear modulus)
     // E = 2*G0*(1 + PR)
     // nu = PR
+    // 곡선(Card 2 의 LCID)을 주면 A · B 는 쓰이지 않는다(Vol_II 2-279) — E 를 셈하지 않고 0(모른다)으로 둔다(2026-12-26)
 
     int mid = 0;
     double rho = 0.0, pr = 0.0, a = 0.0, b = 0.0;
@@ -2253,14 +2283,16 @@ bool KFileReader::parseMatMooneyRivlinSection(std::istream& file) {
         if (++dataLineCount == 1) {
             // Parse first data line using fixed-width format (10 chars per field — LONG 이면 20)
             auto tokens = tokenizeFixed(line, cardFieldWidth());
+            variableMaterial_ = variableMaterial_ || line.find('&') != std::string::npos;
+            const auto num = [&](size_t k) { return tokens[k].find('&') == std::string::npos ? parseDouble(tokens[k]) : std::nan(""); };   // 못 푼 변수는 「모른다」
 
             // Minimum required: MID, RHO, PR, A (B and REF are optional)
             if (tokens.size() >= 4) {
                 mid = parseInt(tokens[0]);
                 rho = parseDouble(tokens[1]);
-                pr = parseDouble(tokens[2]);
-                a = parseDouble(tokens[3]);
-                b = (tokens.size() >= 5) ? parseDouble(tokens[4]) : 0.0;
+                pr = num(2);
+                a = num(3);
+                b = (tokens.size() >= 5) ? num(4) : 0.0;
                 // ref = (tokens.size() >= 6) ? parseDouble(tokens[5]) : 0.0;  // Not needed
 
                 // Calculate equivalent linear elastic properties
@@ -2274,7 +2306,7 @@ bool KFileReader::parseMatMooneyRivlinSection(std::istream& file) {
                 MaterialData mat;
                 mat.id = mid;
                 mat.density = rho;
-                mat.E = E;
+                mat.E = std::isnan(E) ? 0.0 : E;
                 mat.nu = pr;
 
                 if (!matTitle.empty()) {
@@ -2286,6 +2318,8 @@ bool KFileReader::parseMatMooneyRivlinSection(std::istream& file) {
                 mesh_.addMaterial(mat);
             }
         } else {
+            const auto it = mesh_.materials.find(mid);
+            if (it != mesh_.materials.end() && !mergemat::rubberCurve(line, cardFieldWidth()).empty()) it->second.E = 0;
             return true;   // Card 2 까지가 묶음 한 벌이다
         }
 

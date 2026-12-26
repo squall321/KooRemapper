@@ -1444,7 +1444,7 @@ $$\sigma = \frac{1}{\det F} \, F \, S \, F^T, \quad F = I + \frac{\partial u}{\p
 않으며, 글이 PID · MID · 까닭과 `--E` · `--nu` 를 말합니다(2026-12-23). 이 전 판은 인클루드의 재질을 읽지 않아 그런 덱에서 변형률 CSV 만 내거나, 그 파트의 응력을 0 으로
 쓰고 `[WARN]` 만 냈습니다(종료 코드 0). `map` 의 prestress 고리도 같습니다. 회귀 `test_stress_material_lookup.py`.
 
-재질은 있는데 E · nu 를 셀 수 없는 종류(고무 · 폼 · `*MAT_NULL` · 접착 · 일반 점탄성 · `*PART_COMPOSITE` …)의 파트는 멈추지 않습니다. 그 파트의 초기 응력은 0 이고, `[WARN]` 한 줄이
+재질은 있는데 E · nu 를 셀 수 없는 종류(고무 · 곡선으로 준 `*MAT_027` · 폼 · `*MAT_NULL` · 접착 · 일반 점탄성 · `*PART_COMPOSITE` …)의 파트는 멈추지 않습니다. 그 파트의 초기 응력은 0 이고, `[WARN]` 한 줄이
 PID · MID · 재질을 댑니다(종료 코드 0 · 2026-12-24 — 이 명령에는 파트를 고르는 칸이 없습니다). 솔리드 파트가 모두 그런 종류면 셀 것이 없어 종료 코드 1 입니다.
 
 ---
@@ -5828,7 +5828,7 @@ operations:
   (`*MAT_PLASTIC_KINEMATIC`) · 006 · 017(`*MAT_ORIENTED_CRACK`) · 020 · 024 · 027 입니다. 003 · 017 은 카드 1 의 E · PR 자리가 `*MAT_ELASTIC` 과 같습니다.
   017 의 Card 2(SOFT · CVELO)는 선택이라(Vol_II 2-220) 한 키워드 아래 쌓인 재질마다 그 줄이 있는지 봅니다(2026-12-26 — 이 전 판은 둘째 재질을 못 찾아 종료 코드 1 이었다).
   `*PART_CONTACT` · `*PART_INERTIA` 처럼 옵션이 붙은 `*PART` 의 파트도, 쉼표로 적은 재질 카드도 읽습니다. PR 칸이 비면 0 으로 셉니다(Vol II `*MAT_ELASTIC` 의 기본값).
-  E 가 비었거나 0 · 음수이거나, E · PR 칸이 매개변수(`&이름`)이거나 수가 아니면(`2.1x5`) 못 찾은 것으로 봅니다(지수 글자를 뺀 `2.1+5` 는 2.1E+05 다 — [§3.1](#31-yaml-공통-규칙-모든-op) (x)). squeeze · bend(두 `mode` 모두) · indent(`stress: true`) · replace(`prestress: true`)는 고른 파트 가운데 하나라도 재질을 못 찾으면 종료 코드 1 이고
+  E 가 비었거나 0 · 음수이거나, E · PR 칸이 값을 모르는 매개변수(`&이름`)이거나 수가 아니면(`2.1x5`) 못 찾은 것으로 봅니다(지수 글자를 뺀 `2.1+5` 는 2.1E+05 다 — [§3.1](#31-yaml-공통-규칙-모든-op) (x)). squeeze · bend(두 `mode` 모두) · indent(`stress: true`) · replace(`prestress: true`)는 고른 파트 가운데 하나라도 재질을 못 찾으면 종료 코드 1 이고
   파일을 쓰지 않습니다 — `squeeze: 초기 응력을 셀 재질을 찾지 못했다 — PID 1: MID 1 을 정의한 *MAT 카드가 덱에도 인클루드에도 없다. …`. warpage 의
   prestress 는 예전부터 맨 위 `material:` 만 읽고 없으면 종료 코드 1 입니다. 단독 prestress 와 map 의 prestress 고리도 같은 자리에서 찾습니다([§6](#6-prestress--초기-응력변형률-계산)).
   formstrain 은 재질을 못 찾은 파트를 `[WARN]` 한 줄로 말하고 건너뛰며, 항복응력을 못 읽는 003 · 017 도 그렇습니다.
@@ -5842,6 +5842,10 @@ operations:
   단독 prestress 의 `--E` · `--nu`, map 의 `prestress:` 도 같습니다. 이 전 판은 PR 0.6 으로 부호가 뒤집힌 응력을 종료 코드 0 으로 썼고(단독 squeeze 는 PR 0.5 에서 inf),
   `nu: 0` 이면 함께 준 E 까지 버리고 덱의 재질로 셌습니다. 음수 PR(-1 과 0 사이)은 replace 와 단독 prestress 만 거절하고 squeeze · bend · indent 는 그 값으로 셌습니다.
   회귀 `test_stress_material_range.py`.
+- **`&변수` 와 곡선으로 준 재질(2026-12-26)**: E · PR 칸의 `&변수` 는 덱과 인클루드의 `*PARAMETER` 값으로 풀어 셉니다. 값이 없거나 하나로 정해지지 않으면(같은 이름의 다른 값 ·
+  `_LOCAL` · `_MUTABLE` · `_DUPLICATION` 카드가 있는 덱) 이름을 말하고 종료 코드 1 입니다. `*MAT_027` 의 Card 2 에 곡선(LCID)이 있으면 A · B 는 쓰이지 않으므로(Vol II 2-279) E 를 모르는
+  것으로 보고 `PID 1: MID 1(…) 의 물성은 곡선(LCID 9)이 정한다 …` 와 종료 코드 1 입니다 — 맨 위 `material:` 에 E · nu 를 주십시오. 곡선에서 E 를 셈하지는 않습니다. 이 전 판은 쓰이지 않는
+  A · B 로 셈한 응력을 냈고, replace 는 `&변수` 인 PR 을 0 으로 읽었습니다(둘 다 종료 코드 0). 회귀 `test_material_curve_and_parameter.py`.
 - **정의되지 않은 절점(2026-12-14 · 11차 검토 D2)**: split · refine · convert(hex20 · tet10 · quad8 · tria6) · elform 올림(16 · 17 · 23 · 셸 23 · 24)은
   대상 요소의 절점 자리(지금 자리 — 앞 op 이 더하거나 옮긴 절점 포함)에서 새 절점(자식 · 중간절점)의 자리를 셈합니다. 대상 요소가 덱에 정의되지
   않은 절점을 가리키면 짐작하지 않고 종료 코드 1 입니다(출력 없음) — `` [ERROR] refine: 대상 요소가 정의되지 않은 절점 8 개를 가리킨다(첫째 절점 9 ·
@@ -7452,6 +7456,9 @@ KooRemapper modelmeta <config.yaml>
 > `*MAT_RIGID` · `*MAT_PIECEWISE_LINEAR_PLASTICITY` 의 첫 줄에서도 E 를 읽고 `nu` 는 0(빈 칸의 값 — Vol_II 2-146)입니다. 이 전 판은 `E` 와 `nu` 가 없었습니다. 한 키워드 아래 쌓인
 > `*MAT_VISCOELASTIC`(006) · `*MAT_MOONEY-RIVLIN_RUBBER`(027)의 둘째 재질부터도 `E` 와 `nu` 를 셉니다. 메시를 읽는 공용 리더가 이렇게 읽으므로 재질 값을 쓰는 `neutralaxis` · `section` ·
 > `cclip` · `replace` 도 같은 값을 씁니다. 회귀 `test_modelmeta_layered_parts.py` · `test_reader_material_cards.py`.
+> E · PR 칸의 `&변수` 는 덱과 인클루드의 `*PARAMETER` 값으로 풀어 읽습니다. 풀지 못한 PR 은 `nu` 칸을 빼고, 곡선(Card 2 의 LCID)으로 준 `*MAT_027` 은 A · B 가 쓰이지 않으므로(Vol II 2-279) `E`
+> 칸을 뺍니다. 두 경우 모두 `[WARN]` 한 줄이 MID 를 댑니다. `decktables` 는 그 칸이 `null` 이고 `values_reason` 이 `value_not_read` · `e_not_known` 입니다(2026-12-26 — 이 전 판은 `nu` 0 과 쓰이지
+> 않는 A · B 의 E 를 냈습니다). 회귀 `test_material_curve_and_parameter.py`.
 >
 > **쌓인 셸 섹션(2026-12-26)**: 한 `*SECTION_SHELL` 아래 쌓인 섹션은 두께를 모두 읽습니다. 셸 두께를 쓰는 다른 op 도 같습니다. 이 전 판은 첫 섹션만 읽어 둘째 섹션을 쓰는 파트의
 > `thickness` · `mass` 가 `null` 이었고, `formstrain` 은 그 파트를 말없이 건너뛰었습니다(종료 코드 0). 쉼표로 적은 `*SECTION_SHELL` · `_SOLID` · `_TSHELL` 도 같습니다. 이 전 판의 `elform` 은

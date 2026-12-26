@@ -2,6 +2,7 @@
 #include "assembly/MergeMaterial.h"
 
 #include "export/ExportMaterials.h"      // elasticCells · materialName — 재질마다의 칸 정본
+#include "export/ExportModel.h"          // resolveParameters — *PARAMETER 의 값
 #include "parser/CardCut.h"
 #include "parser/CarryoverPlan.h"        // integralField · realField
 #include "parser/ElementCardLayout.h"
@@ -109,6 +110,49 @@ ElasticCard elasticCard(const std::string& keyword, const std::string& card1, in
     c.E = realCell(f, static_cast<size_t>(e));
     c.nu = realCell(f, static_cast<size_t>(pr));
     return c;
+}
+
+std::string rubberCurve(const std::string& card2, int width) {
+    const std::string t = cell(deckscan::cardFields(card2, width), 3);
+    double v = 0;
+    return carryover::realField(t, v) && v == 0 ? std::string() : t;
+}
+
+std::vector<std::string> withParameterValues(const std::vector<std::string>& lines, const std::vector<std::string>& params) {
+    if (params.empty()) return lines;
+    solver_export::Deck d;
+    d.files = {""};
+    d.includedBy = {-1};
+    d.fieldWidth = deckFieldWidth(lines);
+    d.lines = lines;
+    d.lines.insert(d.lines.end(), params.begin(), params.end());   // 쓰는 자리 뒤의 정의도 읽는다
+    for (size_t i = 0; i < d.lines.size(); ++i) {
+        d.origin.push_back({0, static_cast<int>(i) + 1});
+        if (!deckscan::isKeywordLine(d.lines[i])) continue;
+        if (!d.blocks.empty()) d.blocks.back().end = i;
+        solver_export::Block b;
+        b.keyword = deckscan::kwBare(deckscan::keywordToken(d.lines[i]));
+        b.begin = i;
+        b.end = d.lines.size();
+        for (const char* o : {"_LOCAL", "_MUTABLE", "_DUPLICATION"}) if (i >= lines.size() && cards::has(b.keyword, o)) return lines;
+        d.blocks.push_back(b);
+    }
+    std::vector<solver_export::Mark> marks;
+    solver_export::resolveParameters(d, marks);
+    for (const auto& m : marks) if (d.blocks[static_cast<size_t>(m.block)].begin >= lines.size()) return lines;   // 같은 이름의 값이 갈린다
+    d.lines.resize(lines.size());
+    return d.lines;
+}
+
+void parameterBlocks(const std::vector<std::string>& lines, int deckFw, std::vector<std::string>& out) {
+    bool on = false;
+    const size_t end = std::min(deckscan::firstEndLine(lines), lines.size());
+    for (size_t i = 0; i < end; ++i) {
+        if (deckscan::isKeywordLine(lines[i])) {
+            const std::string kw = deckscan::kwBare(deckscan::keywordToken(lines[i]));
+            if ((on = kw.rfind("*PARAMETER", 0) == 0)) out.push_back(kw + (keywordFieldWidth(lines[i], deckFw) >= 20 ? "+" : "-"));
+        } else if (on) out.push_back(lines[i]);
+    }
 }
 
 std::map<int, Material> materials(const std::vector<std::string>& lines, std::vector<std::string>* log) {

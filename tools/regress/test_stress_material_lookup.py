@@ -194,10 +194,14 @@ def main():
         write("move.k", nopart.replace("*END", "*PART_MOVE\n" + T.g(2, 0, 0) + "\n" + T.g(1, 0, 2) + "\n" + contact(1) + contact(2) + "*END"))
         rc, log, _, got = asm(ops["squeeze"], "move.k")
         check("*PART_MOVE 의 줄(PID · 옮길 거리)을 파트의 재질로 읽지 않는다", rc == 0 and got == want1, (rc, got[1:2], want1[1:2], err(log)))
-        write("ircs.k", nopart.replace("*END", contact(1) + "*PARAMETER\nI ir             1\n*PART_INERTIA\np9\n" + T.g(9, 1, 1) + "\n" + T.g(0, 0, 0, 1.0, "&ir") + "\n"
+        ircs = lambda param: (nopart.replace("*END", contact(1) + param + "*PART_INERTIA\np9\n" + T.g(9, 1, 1) + "\n" + T.g(0, 0, 0, 1.0, "&ir") + "\n"
               + "".join(r + "\n" for r in opt["INERTIA"][1:]) + T.g(1, 0, 0, 0, 1, 0, 0) + "\n" + T.g(2, 2, 1) + "\n" + T.g(2, 2, 2) + "\n" + "".join(r + "\n" for r in opt["INERTIA"]) + "*END"))
+        write("ircs.k", ircs(""))
         rc, log, made, _ = asm(sq2, "ircs.k")
-        check("*PART_INERTIA 의 IRCS 가 매개변수면 그 뒤 묶음을 짐작하지 않는다(rc 1)", rc == 1 and not made and "PID 2" in err(log), (rc, made, err(log)))
+        check("*PART_INERTIA 의 IRCS 가 값 없는 매개변수면 그 뒤 묶음을 짐작하지 않는다(rc 1)", rc == 1 and not made and "PID 2" in err(log), (rc, made, err(log)))
+        write("ircs.k", ircs("*PARAMETER\nI ir             1\n"))
+        rc, log, made, got = asm(sq2, "ircs.k")
+        check("★*PARAMETER 가 값을 주면 그 값(1)으로 묶음을 나눈다(2026-12-26)", rc == 0 and got == want2, (rc, made, got[1:2], want2[1:2], err(log)))
 
         # PR 칸이 비면 0 · E · PR 칸이 값이 아니면 그 칸을 말한다
         def m_of(kw, *cells, more=0):

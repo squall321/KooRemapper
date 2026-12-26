@@ -29,7 +29,8 @@ part_title: PLATE
 
 BOX_CMD = "KooRemapper generate box box.yaml"
 # 초기 응력을 쓰는 op 이 함께 쓰는 글(2026-12-23 · 사용자 결정 「경고한다」)
-MAT_CELLS = ("  옵션 *PART(_CONTACT · _INERTIA …)의 파트 · 쉼표로 적은 재질 카드도 읽는다. PR 칸이 비면 0(Vol II). E 가 비었거나 0 · 음수, E · PR 칸이 &이름이거나 수가 아니면 못 찾은 것이다")
+MAT_CELLS = ("  옵션 *PART(_CONTACT · _INERTIA …)의 파트 · 쉼표로 적은 재질 카드도 읽는다. PR 칸이 비면 0(Vol II). E 가 비었거나 0 · 음수, E · PR 칸이 수가 아니면 못 찾은 것이다. &이름은 *PARAMETER 의 값으로 풀고 값이 하나로 정해지지 않으면 rc 1. "
+             "*MAT_027 의 Card 2 에 곡선(LCID)이 있으면 A · B 가 쓰이지 않아(Vol II 2-279) E 를 모른다 — rc 1(2026-12-26)")
 MAT_RANGE = ("  준 E · nu 는 E > 0 · 0 < nu < 0.5 — 하나만 주거나 범위 밖이면 그 값을 말하고 rc 1(2026-12-26 — 전엔 함께 준 E 까지 버리고 덱의 재질로 셌다). 덱의 PR 이 0.5 이상이거나 음수여도 "
              "rc 1(전엔 0.6 으로 부호가 뒤집힌 응력을 썼고, 음수는 replace · prestress 만 거절했다 · rc 0)")
 STRESS_TWICE = ("★초기 응력 카드가 이미 있는 덱에 또 돌리면 같은 요소에 카드가 두 벌이 된다. 덱은 그대로 쓰고(rc 0) 「초기 응력 카드가 두 벌인 요소 N 개 …」 [WARN] 한 줄로 "

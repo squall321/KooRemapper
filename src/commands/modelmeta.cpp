@@ -27,6 +27,7 @@
 #include "contact_helpers.h"
 #include "deck_run.h"            // 해석 설정(종료 시간 · 시간 간격 · 초기 속도 — JSON 의 model.run 칸)
 #include "deck_recipe.h"          // 레시피 덱 반쪽(DF-RL3 · 사용자 결정 12-19 물음 3 — modelmeta JSON 의 modeling_recipe 칸 · 이름은 검토 Q7)
+#include "assembly/MergeMaterial.h"    // elasticCard — 재질마다의 E · PR 칸을 아는가
 #include "assembly/ModelAssembler.h"   // sectionDefinitionLines — 번호 커서와 같은 섹션 묶음 셈(레시피가 쓴다)
 #include "cli/ConsoleOutput.h"
 #include "cli/Version.h"          // 레시피 source.deck_by 의 판
@@ -1286,6 +1287,14 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
                          " — 기하 값은 코너로 잰다(part.geometry_basis = corners)");
     }
     if (const std::string w = KooRemapper::midorder::tet10OrderWarning(mesh); !w.empty()) console.warning("[modelmeta] " + w);
+    std::string noValue;   // E 나 nu 를 내지 않은 재질(2026-12-26 — 예전엔 못 푼 PR 을 0 으로, 곡선으로 준 고무의 E 를 쓰이지 않는 A · B 로 냈다)
+    for (const auto& [mid, kf] : used)
+        if (kf.parsed ? kf.E == 0 || std::isnan(kf.nu)
+                      : !kf.cards.empty() && kf.cards[0].find('&') != std::string::npos && KooRemapper::mergemat::elasticCard(kf.keyword, "", 10).known)
+            noValue += (noValue.empty() ? "MID " : ", ") + std::to_string(mid) + "(" + kf.keyword + ")";
+    if (!noValue.empty())
+        console.warning("[modelmeta] " + noValue + " 의 E · nu 가운데 모르는 것은 내지 않는다 — 칸을 수로 읽지 못했거나(`&변수` 의 값이 *PARAMETER 에서 하나로 정해지지 "
+                        "않는다), *MAT_027 의 Card 2 에 곡선(LCID)이 있어 A · B 가 쓰이지 않거나(Vol_II 2-279), A + B 가 0 이다");
     for (auto& p : parts) {
         for (const auto& pe : mmBad2nd) {
             if (pe.first != p.pid) continue;
@@ -1364,8 +1373,8 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
         if (!kf.keyword.empty()) kv("keyword", kf.keyword, true);
         if (!kf.title.empty()) kv("name", kf.title, true);
         if (kf.parsed) {
-            kv("E", num(kf.E), false);
-            kv("nu", num(kf.nu), false);
+            if (kf.E != 0) kv("E", num(kf.E), false);   // 0 · NaN 은 「모른다」 다(리더) — 아래 [WARN] 이 말한다
+            if (!std::isnan(kf.nu)) kv("nu", num(kf.nu), false);
             kv("rho", num(kf.rho), false);
             if (kf.sigy > 0) kv("sigy", num(kf.sigy), false);
         } else if (kf.rho > 0) {

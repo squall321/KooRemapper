@@ -91,6 +91,8 @@ private:
     int  deckFw_ = 8;   // *KEYWORD 가 정한 덱 기본 정수 칸 폭(8/10/20) — Vol_I 19305-19360
     bool keywordCardSeen_ = false;   // 첫 `*KEYWORD` 카드를 읽었다 — 그 뒤 카드는 폭을 정하지 않는다(2026-11-22)
     mutable std::string intOverflow_;  // 정수 상한을 넘는 정수의 첫 자리(「N째 줄의 정수 …」) — 있으면 읽기 끝에 거절한다
+    bool variableMaterial_ = false;    // 읽은 재질 카드에 `&변수` 가 있다 — 다 읽은 뒤 *PARAMETER 의 값으로 한 번 더 읽는다
+    void solveVariableMaterials(std::istream& file);
     // 지금 섹션의 정수 칸 폭. 키워드 접미사가 덱 기본값을 덮어쓴다(19342-19360).
     int sectionFieldWidth() const;
     int cardFieldWidth() const;   // 10 칸 카드의 칸 폭 — LONG 이면 20

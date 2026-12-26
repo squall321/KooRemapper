@@ -25628,7 +25628,7 @@ static std::string ma_elasticCells(const std::string& line, const std::string& c
     if (c.E.kind == Kind::Blank) return "의 E 칸이 비었다";
     for (const auto* x : {&c.E, &c.nu}) {
         const std::string at = x == &c.E ? "의 E" : "의 PR";
-        if (x->kind == Kind::Variable) return at + " 칸이 매개변수(" + x->text + ")다 — 값을 풀어 읽지 않는다";
+        if (x->kind == Kind::Variable) return at + " 칸이 매개변수(" + x->text + ")다 — *PARAMETER 에서 값을 하나로 정하지 못했다";
         if (x->kind == Kind::Text) return at + " 칸이 수가 아니다(" + x->text + ")";
         if (x == &c.E && e < 0) return at + " 가 음수(" + x->text + ")다 — 곡선 번호라 E 하나로 셀 수 없다";
         if (x == &c.E && e == 0) return at + " 가 0 이다";
@@ -25681,6 +25681,12 @@ std::map<int, MaterialData> ModelAssembler::partMaterialsIn(const std::vector<st
     for (const auto& b : added) cards(ma_blockLines(b), texts[0]);
     texts.push_back(head);
     cards(mainLines, texts[1]);
+    // `&변수` 는 덱 어디에 적힌 *PARAMETER 로든 푼다(2026-12-26) — 못 풀면 글자가 남아 아래가 까닭을 말한다
+    std::vector<std::string> params;
+    mergemat::parameterBlocks(mainLines, deckFieldWidth(mainLines), params);
+    for (const auto& b : added) mergemat::parameterBlocks(ma_blockLines(b), 8, params);
+    for (const auto& f : incl.files) mergemat::parameterBlocks(f.lines, deckFieldWidth(hasKeywordCard(f.lines) ? f.lines : mainLines), params);
+    for (auto& t : texts) t = mergemat::withParameterValues(t, params);
     std::vector<Mesh> src{read(texts[0]), read(texts[1])};
     std::string skipped;
     const auto find = [&](int pid, int& mid) -> const MaterialData* {
@@ -25705,6 +25711,7 @@ std::map<int, MaterialData> ModelAssembler::partMaterialsIn(const std::vector<st
                 }
                 cards(f.lines, far);
             }
+            far = mergemat::withParameterValues(far, params);
             src.push_back(read(far));
             texts.push_back(far);
             d = find(pid, mid);
@@ -25719,6 +25726,11 @@ std::map<int, MaterialData> ModelAssembler::partMaterialsIn(const std::vector<st
                         kw = mw_trim(T[b.keyword]);
                         double e = 0, pr = 0;
                         if ((elastic = ma_elasticFirstCard(kw))) cell = ma_elasticCells(kw, T[s.card1], b.width, e, pr);
+                        const std::string name = deckscan::kwBare(deckscan::keywordToken(kw));
+                        if (name.rfind("*MAT_027", 0) == 0 || name.rfind("*MAT_MOONEY-RIVLIN_RUBBER", 0) == 0)
+                            for (size_t r = s.card1 + 1; r <= s.last && cell.empty(); ++r)
+                                if (const std::string c = cardcut::isCommentLine(T[r]) ? std::string() : mergemat::rubberCurve(T[r], b.width); !c.empty())
+                                    cell = "의 물성은 곡선(LCID " + c + ")이 정한다 — A · B 는 쓰이지 않아(Vol_II *MAT_027) E 를 셀 수 없다";
                     }
             if (const auto v = cur_scanPartVariantIds(T); partKw.empty() && v.count(pid)) partKw = v.at(pid);
             const auto plain = partCardPids(T);

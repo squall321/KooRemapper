@@ -1,0 +1,191 @@
+#!/usr/bin/env python3
+# 재질의 E · PR 이 곡선이나 *PARAMETER 에서 오는 덱에서 틀린 값을 내지 않는지 보는 회귀 시험
+"""**재질 값이 카드의 수가 아닐 때** (2026-12-26 · mat-2 · mat-3).
+
+왜 이 시험이 있나 — *MAT_027 의 Card 2 에 곡선(LCID)을 주면 LS-DYNA 는 그것에 맞춘 값을 쓰고 Card 1 의 A · B 를 버린다(Vol_II 2-279 「A and B are ignored if this field is
+defined」). 그런데 A · B 로 셈한 E 를 modelmeta 가 내고 초기 응력 다섯 op 이 썼다. PR 이 `&변수` 면 0 으로 읽어 assemble 의 replace 가 nu 0 의 응력을 쓰고 modelmeta 가
+nu 0 을 냈다. 모두 rc 0 이고 말이 없었다.
+
+무엇을 보나(★ 는 옛 바이너리에서 빨갛다)
+  C-1 ★027 + 곡선 — modelmeta 는 E 를 빼고 [WARN] · decktables 는 null 과 e_not_known. nu · 밀도는 그대로다. 폭 넷 · 제목 · 쌓인 둘째 벌
+  C-2 LCID 가 0 이거나 비면 E = 4(A + B)(1 + nu) 그대로다(전단 탄성률 2(A + B) — Vol_II 2-280)
+  C-3 ★초기 응력 — squeeze · bend · indent · replace(assemble) · 단독 squeeze · prestress 는 rc 1 · 「LCID 9」 를 말하고 산출이 없다. 단독 prestress 는 셀 수 있는 다른 파트가 있으면
+      그 파트만 0 으로 두고 [WARN](고무와 같다)
+  V-1 ★PR `&pr1` — modelmeta 의 값이 수로 적은 덱과 같다. *PARAMETER 가 앞 · 뒤 · 쉼표 · 식 · 인클루드에 있어도, 재질이 인클루드에 있어도, 폭 넷
+  V-2 ★다섯 op 의 초기 응력이 수로 적은 덱과 같은 줄이다 · E 까지 변수여도
+  V-3 ★값이 없거나 갈리는 변수 — 다섯 op 은 rc 1 · 이름을 말하고 산출이 없다. modelmeta 는 nu 를 빼고 [WARN]. decktables 는 null 과 value_not_read. E 는 그대로 낸다
+
+usage: test_material_curve_and_parameter.py <KooRemapper 바이너리>
+"""
+import json
+import os
+import sys
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import test_results_on_removed_elements as T  # noqa: E402 — 그 시험의 덱 · 단계 글
+from elem_decks import FMTS, Case, Grid, deck, rows  # noqa: E402
+
+A, B, NU = 0.5, 0.1, 0.49
+E027 = 4 * (A + B) * (1 + NU)
+CURVE = ["*DEFINE_CURVE", ("c", 9)] + ["%20s%20s" % p for p in ((-0.1, -30), (0, 0), (0.1, 30))]
+
+
+def cube(mats, fmt="표준"):
+    """파트 둘(재질 1 · 2)의 육면체 두 개"""
+    g = Grid()
+    els = rows(1, 1, g.hexa(0, 0, 0)) + rows(2, 2, g.hexa(5, 0, 0))
+    return deck(["*PART", "p1", ("c", 1, 1, 1), "*PART", "p2", ("c", 2, 1, 2), "*SECTION_SOLID", ("c", 1, 1)] + list(mats) + ["*ELEMENT_SOLID"] + els, g, fmt)
+
+
+def rubber(mid, lcid):
+    return [("c", mid, "1.1e-9", NU, A, B), ("c", "1.0", "1.0", "1.0", lcid)]
+
+
+def main():
+    if len(sys.argv) < 2:
+        print(__doc__)
+        return 2
+    c = Case(sys.argv[1], "matval")
+
+    def meta(name):
+        c.put("mm.yaml", "model: %s\noutput: mm\n" % name)
+        p = c.path("mm_modelmeta.json")
+        if os.path.exists(p):
+            os.remove(p)
+        rc, log = c.run("modelmeta", "mm.yaml")
+        js = json.load(open(p, encoding="utf-8")) if rc == 0 else {"parts": []}
+        return {q["material"]["mid"]: q["material"]["kfile"] for q in js["parts"]}, [l for l in log.splitlines() if "[WARN]" in l and "모르는 것은 내지 않는다" in l]
+
+    def table(name):
+        c.put("dt.yaml", "model: %s\noutput: dt\n" % name)
+        rc, log = c.run("decktables", "dt.yaml")
+        js = json.load(open(c.path("dt_decktables.json"), encoding="utf-8")) if rc == 0 else {"materials": []}
+        rowsof = js.get("materials") or js["tables"]["materials"]
+        return {r["mid"]: (r["e"], r["pr"], r["values_reason"]) for r in rowsof}
+
+    near = lambda x, y: x is not None and abs(x - y) <= 1e-5 * abs(y)
+
+    print("[C 곡선으로 준 고무]")
+    bad = []
+    for fmt in FMTS:
+        for title in (False, True):
+            for stacked in (False, True):
+                key = "*MAT_027" + ("_TITLE" if title else "")
+                one, two = (["gum"] if title else []) + rubber(1, 0), (["gum2"] if title else []) + rubber(2, 9)
+                c.put("c.k", cube([key] + one + ([] if stacked else [key]) + two + (CURVE if fmt != "쉼표" else ["*DEFINE_CURVE", ("c", 9), "-0.1,-30", "0,0", "0.1,30"]), fmt))
+                m, w = meta("c.k")
+                t = table("c.k")
+                ok = near(m.get(1, {}).get("E"), E027) and "E" not in m.get(2, {"E": 0}) and near(m[2].get("nu"), NU) and near(m[2].get("rho"), 1.1e-9)
+                if not (ok and len(w) == 1 and "MID 2(" in w[0] and "MID 1(" not in w[0] and t.get(2) == (None, NU, "e_not_known") and near(t[1][0], E027) and t[1][2] is None):
+                    bad.append((fmt, title, stacked, m, w, t))
+    c.check("C-1 ★곡선이 있는 재질 2 는 E 가 없고 말한다 · 곡선이 없는 재질 1 은 E %.3f 그대로(폭 넷 · 제목 · 쌓인 벌)" % E027, not bad, bad[:1])
+    bad = []
+    for lcid in (0, "", "0.0"):
+        c.put("c.k", cube(["*MAT_MOONEY-RIVLIN_RUBBER"] + rubber(1, lcid) + ["*MAT_ELASTIC", ("c", 2, "7.85e-9", 1000, 0.3)]))
+        m, w = meta("c.k")
+        if not near(m.get(1, {}).get("E"), E027) or w:
+            bad.append((lcid, m, w))
+    c.check("C-2 LCID 가 0 이거나 비면 예전 E 그대로 · 말이 없다", not bad, bad[:2])
+
+    # 응력을 쓰는 입구 여섯 — 덱 · 변형 덱 · 상세 평판
+    base = T.deck({1: ((0, 0, 0), (4, 4, 2), 1.0), 2: ((20, 0, 0), (2, 2, 2), 1.0)})
+    m1 = "*MAT_ELASTIC\n" + T.g(1, 7.85e-9, 2.1e5, 0.3) + "\n"
+    assert base.count(m1) == 1
+    c.put("flat.k", T.deck({1: ((0, 0, 0), (8, 4, 2), 1.0)}).replace(m1, ""))
+    c.put("bent.k", T.deck({}, plate=1))
+    c.put("q.yaml", "parts:\n  - pid: 1\n    eps_x: 0.1\n    eps_z: -0.2\n")
+    ops = {k: T.STRESS[k] for k in ("squeeze", "bend", "indent")}
+    ops["replace"] = (T.REMOVE["replace"] % 1).replace("prestress: false", "prestress: true")
+
+    def stretch(text):
+        out, on = [], False
+        for l in text.split("\n"):
+            if l[:1] == "*":
+                on = l == "*NODE"
+            elif on and l.strip():
+                l = l[:8] + "%16.8f" % (float(l[8:24]) * 1.01) + l[24:]
+            out.append(l)
+        return "\n".join(out)
+
+    def stresses(text):
+        """입구마다 (rc, 글, 초기 응력 줄, 남은 산출)"""
+        c.put("s.k", text)
+        c.put("def.k", stretch(text))
+        out = {}
+        for name, args, files in [("assemble " + k, None, ["o.k", "o.dynain"]) for k in ops] + [("단독 squeeze", ["squeeze", "s.k", "q.yaml", "q"], ["q.k", "q.dynain"]),
+                                                                                             ("단독 prestress", ["prestress", "s.k", "def.k", "p.dynain"], ["p.dynain", "p.k", "p.csv"])]:
+            for f in files:
+                if os.path.exists(c.path(f)):
+                    os.remove(c.path(f))
+            if args is None:
+                c.put("o.yaml", "base_model: s.k\noutput: o\noperations:\n" + ops[name.split()[1]])
+                args = ["assemble", "o.yaml"]
+            rc, log = c.run(*args)
+            made, got, on = [f for f in files if os.path.exists(c.path(f))], [], False
+            for f in made:
+                for l in open(c.path(f), errors="replace"):
+                    if l[:1] == "*":
+                        on = l.startswith("*INITIAL_STRESS")
+                    elif on and l[:1] != "$":
+                        got.append(l.rstrip())
+            out[name] = (rc, log, got, made)
+        return out
+
+    mat = lambda e, pr: "*MAT_ELASTIC\n" + T.g(1, 7.85e-9, e, pr) + "\n"
+    ref = stresses(base)
+    c.check("수로 적은 덱은 여섯 입구가 다 응력을 쓴다", all(r[0] == 0 and r[2] for r in ref.values()), {k: (r[0], len(r[2])) for k, r in ref.items()})
+    gum = "*MAT_027\n" + T.g(1, 1.1e-9, NU, A, B) + "\n" + T.g(1.0, 1.0, 1.0, 9) + "\n*DEFINE_CURVE\n" + T.g(9) + "\n" + "".join("%20s%20s\n" % p for p in ((-0.1, -30), (0, 0), (0.1, 30)))
+    got = stresses(base.replace(m1, gum))
+    single = got.pop("단독 prestress")
+    bad = [(k, r[0], r[3], r[1][-300:]) for k, r in got.items() if r[0] != 1 or r[3] or "LCID 9" not in r[1]]
+    c.check("C-3 ★곡선으로 준 고무 — 다섯 입구가 rc 1 · LCID 를 말한다 · 산출 없음", not bad, bad[:2])
+    c.check("C-3 ★단독 prestress — 셀 수 있는 파트 2 만 세고 파트 1 은 0 이라고 말한다", single[0] == 0 and any("[WARN]" in l and "PID 1: MID 1(" in l for l in single[1].splitlines()),
+            (single[0], single[1][-600:]))
+
+    print("[V 변수로 준 PR]")
+    want = {1: (2.1e5, 0.3), 2: (1000.0, 0.3)}
+    P = ["*PARAMETER", "R PR1          0.3"]
+    steel = lambda pr, e="2.1e5": ["*MAT_ELASTIC", ("c", 1, "7.85e-9", e, pr)]
+    two = ["*MAT_ELASTIC", ("c", 2, "7.85e-9", 1000, 0.3)]
+    wide = ["*PARAMETER +", "%-20s%20s" % ("R PR1", "0.3")]
+    decks = {"앞": cube(P + steel("&pr1") + two), "뒤": cube(steel("&PR1") + two + P), "쉼표": cube(["*PARAMETER", "R PR1,0.3"] + steel("&pr1") + two),
+             "식": cube(["*PARAMETER", "R HALF        0.15", "*PARAMETER_EXPRESSION", "R PR1     half*2"] + steel("&pr1") + two),
+             "인클루드의 *PARAMETER": cube(["*INCLUDE", "par.k"] + steel("&pr1") + two), "인클루드의 재질": cube(P + ["*INCLUDE", "mat.k"] + two),
+             "긴 꼴의 *PARAMETER": cube(wide + steel("&pr1") + two), "쌓인 벌": cube(P + steel("&pr1") + two[1:]), "E 도 변수": cube(P + ["R E1         2.1E+05"] + steel("&pr1", "&e1") + two)}
+    for fmt in ("I10", "LONG", "쉼표"):
+        decks[fmt] = cube((["*PARAMETER", "%-20s%20s" % ("R PR1", "0.3")] if fmt == "LONG" else P) + steel("&pr1") + two, fmt)
+    c.put("par.k", "*KEYWORD\n" + "\n".join(P) + "\n*END\n")
+    c.put("mat.k", "*KEYWORD\n*MAT_ELASTIC\n" + T.g(1, 7.85e-9, 2.1e5, "&pr1") + "\n*END\n")
+    bad = []
+    for tag, text in decks.items():
+        c.put("v.k", text)
+        m, w = meta("v.k")
+        t = table("v.k")
+        if any(not near(m.get(k, {}).get("E"), e) or not near(m[k].get("nu"), v) or t.get(k, (0, 0))[:2] != (e, v) for k, (e, v) in want.items()) or w:
+            bad.append((tag, m, w, t))
+    c.check("V-1 ★modelmeta · decktables 의 E · nu 가 수로 적은 덱과 같다(%d 꼴)" % len(decks), not bad, bad[:2])
+    bad = []
+    par = "*PARAMETER\n%-10s%10s%-10s%10s\n" % ("R PR1", "0.3", "R E1", "2.1E+05")
+    c.put("par2.k", "*KEYWORD\n" + par + "*END\n")
+    for tag, text in (("PR", par + mat(2.1e5, "&pr1")), ("E 도", par + mat("&e1", "&pr1")), ("인클루드의 *PARAMETER", "*INCLUDE\npar2.k\n" + mat(2.1e5, "&pr1")), ("017", par + "*MAT_ORIENTED_CRACK\n" + T.g(1, 7.85e-9, 2.1e5, "&pr1") + "\n\n")):
+        for name, r in stresses(base.replace(m1, text)).items():
+            if r[0] != 0 or r[2] != ref[name][2]:
+                bad.append((tag, name, r[0], len(r[2]), r[2][:2], ref[name][2][:2], r[1][-200:]))
+    c.check("V-2 ★여섯 입구의 초기 응력 줄이 수로 적은 덱과 같다(PR · E 도 · 인클루드의 *PARAMETER · *MAT_ORIENTED_CRACK)", not bad, bad[:2])
+    bad = []
+    for tag, head in (("정의 없음", ""), ("값이 둘", "*PARAMETER\nR PR1          0.3\n*PARAMETER\nR PR1          0.4\n"), ("_LOCAL", "*PARAMETER_LOCAL\nR PR1          0.3\n")):
+        text = base.replace(m1, head + mat(2.1e5, "&pr1"))
+        for name, r in stresses(text).items():
+            if r[0] != 1 or r[3] or "&pr1" not in r[1]:
+                bad.append((tag, name, r[0], r[3], r[1][-300:]))
+        m, w = meta("s.k")
+        t = table("s.k")
+        if "nu" in m.get(1, {"nu": 0}) or not near(m[1].get("E"), 2.1e5) or len(w) != 1 or "MID 1(" not in w[0] or t.get(1) != (2.1e5, None, "value_not_read"):
+            bad.append((tag, "modelmeta · decktables", m, w, t))
+    c.check("V-3 ★값이 없거나 갈리면 여섯 입구가 rc 1 · 이름을 말한다 · 산출 없음 — modelmeta · decktables 는 nu 를 내지 않는다", not bad, bad[:2])
+    return c.done()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

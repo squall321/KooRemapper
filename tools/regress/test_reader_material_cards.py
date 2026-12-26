@@ -100,11 +100,11 @@ def main(binary):
             c.check("M-3 %s%s · %s — 쌓인 재질 셋의 E · nu 가 손 계산과 같다" % ("★" if old else "", kw, name), all(near(a, b) for k in (1, 2, 3) for a, b in zip(got.get(k) or (None, None), want[num][k])), (got, want[num]))
 
     # ── M-4 027 의 Card 2 ──
-    for name, second in (("값이 든", ("c", 2, "1.1e-9", "0.4", "9.0", "9.0")), ("빈", "")):
+    for name, second, e1 in (("값이 든", ("c", 2, "1.1e-9", "0.4", 0, "9.0"), 3.588), ("곡선이 든", ("c", 2, "1.1e-9", "0.4", 9), None), ("빈", "", 3.588)):   # 넷째 칸이 LCID — 곡선이 있으면 E 를 모른다(Vol_II 2-279)
         mats = ["*MAT_027", ("c", 1, "1.1e-9", "0.495", "0.50", "0.10"), second, ("c", 3, "1.1e-9", "0.495", "1.50", "0.30"), ("c", "0.0"), "*MAT_ELASTIC", ("c", 2, "7.85e-9", "1000.0", "0.3")]
         c.put("m.k", deck(base + mats, g))
         got = meta()
-        c.check("M-4 ★%s Card 2 뒤의 재질 — 셋이 저마다 제 값이다" % name, near((got.get(1) or (None,))[0], 3.588) and got.get(2) == (1000, 0.3) and near((got.get(3) or (None,))[0], 10.764), got)
+        c.check("M-4 ★%s Card 2 뒤의 재질 — 셋이 저마다 제 값이다" % name, (near((got.get(1) or (None,))[0], e1) if e1 else (got.get(1) or (0,))[0] is None) and got.get(2) == (1000, 0.3) and near((got.get(3) or (None,))[0], 10.764), got)
     return c.done()
 
 

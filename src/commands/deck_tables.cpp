@@ -161,10 +161,10 @@ Table materialTable(const Lines& L, const Mesh& mesh, const std::map<long long, 
             Row r;
             r.raw("kind", "\"structural\"").num("mid", s.mid).raw("tmid", "null").raw("pid", "null")
                 .text("keyword", stripTail(kw, "_TITLE")).text("title", s.first < s.card1 ? deckscan::trim(L[s.first]) : "")
-                .realIf("ro", known, known ? m->second.density : 0).realIf("e", known, known ? m->second.E : 0)
-                .realIf("pr", known, known ? m->second.nu : 0)
+                .realIf("ro", known, known ? m->second.density : 0).realIf("e", known && m->second.E != 0, known ? m->second.E : 0)   // 0 · NaN 은 「모른다」 다(리더)
+                .realIf("pr", known && !std::isnan(m->second.nu), known ? m->second.nu : 0)
                 .realIf("sigy", known && m->second.sigy > 0, known ? m->second.sigy : 0)
-                .text("values_reason", known ? "" : n > 1 ? "duplicate_material" : "keyword_not_read")
+                .text("values_reason", known ? (std::isnan(m->second.nu) ? "value_not_read" : m->second.E == 0 ? "e_not_known" : "") : n > 1 ? "duplicate_material" : "keyword_not_read")
                 .num("n_defs", static_cast<long long>(n)).num("n_parts", used == partsOfMid.end() ? 0 : used->second);
             byLine.emplace(s.card1, r);
         }
