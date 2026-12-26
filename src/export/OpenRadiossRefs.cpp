@@ -1126,13 +1126,15 @@ void OrWriter::frictions(Ledger& led) {
     }
 }
 
-// 남기는 *DATABASE_HISTORY_NODE · _SOLID 의 번호가 낸 파일에 없으면 starter 가 멈춘다(오류 78 · 69 — 셸 · 보는 지나간다. 재 봄). 그 칸을 0 으로, ID 줄마다의 꼴은 줄째 뺀다
+// 남기는 *DATABASE_HISTORY_NODE · _SOLID 의 번호가 낸 파일에 없으면 starter 가 멈춘다(오류 78 · 69 — 셸 · 보는 지나간다. 재 봄). 그 칸을 0 으로, ID 줄마다의 꼴은 줄째 뺀다.
+// _NODE_SET 은 세트의 절점마다 같다 — 있는 절점만 담은 세트로 바꾼다
 void OrWriter::histories(Ledger& led) {
     std::unordered_set<int> solids;
     for (size_t b = 0; b < out_.size(); ++b) {
         const std::string& kw = B(b).keyword;
-        const bool id = endsWith(kw, "_ID"), node = starts(kw, "*DATABASE_HISTORY_NODE");
-        if (!out_[b].keep || (!node && !starts(kw, "*DATABASE_HISTORY_SOLID")) || kw.find("_SET") != std::string::npos) continue;
+        const bool id = endsWith(kw, "_ID"), node = starts(kw, "*DATABASE_HISTORY_NODE"), set = kw == "*DATABASE_HISTORY_NODE_SET";
+        if (!out_[b].keep || (!node && !starts(kw, "*DATABASE_HISTORY_SOLID")) || (!set && kw.find("_SET") != std::string::npos)) continue;
+        const auto there = [&](int n) { return node ? m_.node(n) || m_.joinedKept.count(n) : solids.count(n) != 0; };
         if (!node && solids.empty())
             for (size_t i = 0; i < m_.elems.size(); ++i)
                 if (const Elem& e = m_.elems[i]; e.family == Family::Solid && !flow_.count(e.pid) && !(m_.cards[i].line >= 0 && isCut(static_cast<size_t>(e.block), static_cast<size_t>(m_.cards[i].line)))) solids.insert(e.id);
@@ -1144,7 +1146,19 @@ void OrWriter::histories(Ledger& led) {
             for (size_t k = 0; k < (id ? std::min<size_t>(f.size(), 1) : f.size()); ++k) {
                 const int n = idOf(f, k);
                 if (n <= 0) continue;
-                if (node ? m_.node(n) || m_.joinedKept.count(n) : solids.count(n) != 0) { ++here; continue; }
+                if (set) {
+                    const std::vector<int>* ids = nodesOf(n);
+                    std::vector<int> in;
+                    if (ids) for (int v : *ids) { if (there(v)) in.push_back(v); else if (!gone++) first = v; }
+                    const bool all = !ids || in.size() == ids->size();
+                    if (all || !in.empty()) ++here;
+                    if (all) continue;
+                    const int sid = in.empty() ? 0 : fresh(setIds_);
+                    if (sid) addNodeSet(sid, "export_solver: nodes of set " + std::to_string(n) + " that are in this file", in);
+                    setCell(b, j, k, std::to_string(sid));
+                    continue;
+                }
+                if (there(n)) { ++here; continue; }
                 if (!gone++) first = n;
                 if (!id) setCell(b, j, k, "0");
             }

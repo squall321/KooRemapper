@@ -1464,6 +1464,17 @@ def named(run):
     for k, rows, want in ((HN, [f10(1, 99, 2), f10(98)], [f10(1, 0, 2)]), (HN + "_ID", [f10(99) + "a", f10(2) + "b"], [f10(2) + "b"]), (HS, [f10(99, 1)], [f10(0, 1)]), (HN, [f10(99)], None), (HS + "_ID", [f10(7) + "a"], None)):
         rc, o, _ = run(BASE + [k] + rows)
         check("★%s 의 없는 번호를 지운다(그대로면 오류 78 · 69) — %s" % (k, rows[0].split()), o.of(k) == ([want] if want else []) and run.cls(k) == "ignored" and "낸 파일에 없는" in run.why(k) and ("뺐다" in run.why(k)) == (not want), (o.of(k), run.why(k)))
+    HNS, GN_ = HN + "_SET", "*SET_NODE_GENERAL"
+    lst = lambda i, *v: [L_, f10(i), f10(*v)]
+    gen = lambda i, *v: [GN_, f10(i), f10("NODE", *v)]
+    for name, lines, row, want in (("다 있는 세트는 그대로다", lst(9, 1, 2), (9,), [(1, 2)]), ("다 있는 _GENERAL 세트는 그대로다", gen(9, 1, 2), (9,), [(1, 2)]), ("★하나가 없는 세트", lst(9, 1, 99, 2), (9,), [(1, 2)]),
+                                   ("★하나가 없는 _GENERAL 세트", gen(9, 1, 99, 2), (9,), [(1, 2)]), ("★다 없는 세트", lst(9, 98, 99), (9,), None), ("★둘 가운데 하나가 다 없는 세트", lst(8, 98, 99) + lst(9, 3, 4), (8, 9), [(3, 4)])):
+        rc, o, _ = run(BASE + lines + [HNS, f10(*row)])
+        made = {whole(cells(b[k])[0]): tuple(whole(x) for r in b[k + 1:] for x in cells(r) if x.strip().isdigit()) for kw, k in ((L_, 0), (L_ + "_TITLE", 1), (GN_, 0)) for b in o.of(kw)}
+        got = [made.get(whole(x)) for x in cells(o.of(HNS)[0][0]) if whole(x)] if HNS in o.keys() else None
+        gone = name.startswith("★")
+        check("%s — 출력 절점 세트의 없는 절점을 뺀다(그대로면 starter 가 멈춘다 — 오류 78)" % name if gone else name, got == want and run.cls(HNS) == "ignored" and ("낸 파일에 없는 절점 9" in run.why(HNS)) == gone and
+              ("뺐다" in run.why(HNS)) == (want is None), (got, run.why(HNS), o.of(HNS)))
     rc, o, _ = run(BASE + [HN + "_ID", f10(1, 77)])
     check("이름이 붙는 출력 절점 — 번호 뒤의 77 은 이름이다", o.of(HN + "_ID") == [[f10(1, 77)]] and "77" not in run.why(HN + "_ID"), run.why(HN + "_ID"))
 

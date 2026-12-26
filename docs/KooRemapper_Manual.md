@@ -10232,6 +10232,7 @@ UG = Abaqus Analysis User's Guide 2016, ER = ANSYS Element Reference 18.2, gmsh 
     세그먼트 세트면 starter 가 하나만 읽으므로 푼 목록 하나로 적는다. `_GENERAL` 의 옵션 이름(`NODE` · `PART` …)은 칸의 왼쪽 끝에 대문자로 적는다(그대로면 오류 1906).
   - 출력 요청(`*DATABASE_*`)은 모두 `ignored` 이고, starter 가 읽는 것(`_GLSTAT` … · `_HISTORY_NODE` · `_SOLID` · `_SHELL` · `_BEAM` 과 그 `_ID` · `_CROSS_SECTION_SET` · `_PLANE`)은 파일에
     남긴다. 나머지는 빼고 까닭에 「뺐다」 고 적는다. 낸 파일에 없는 절점 · 솔리드를 가리키는 칸은 지운다(그대로면 오류 78 · 69).
+    절점 세트로 적은 요청(`_HISTORY_NODE_SET`)은 그 세트에 없는 절점이 있으면 있는 절점만 담은 새 세트를 가리키게 한다. 덱의 세트는 그대로 둔다.
   - 변수(`*PARAMETER` · `_EXPRESSION` · `_LOCAL` · `_MUTABLE` · `_TYPE`) — 값을 풀어 `&이름` · `-&이름` · `<식>` 자리에 적고 정의는 남기지 않는다. 그래서 변수로 적은 번호도 여느 번호처럼
     견주고, 인클루드마다 값이 다른 `_LOCAL` 도 저마다의 값이 된다.
   - 정의가 없는 변수(사용자 결정 2026-12-23) — 덱과 끌어온 파일의 정의를 모두 모아도 없는 이름을 칸이나 `<식>` 에 쓰는 카드는 블록째 빼고 `dropped` 의 까닭에 변수 이름과, 함께 빠진 다른 카드의
