@@ -1,5 +1,12 @@
 #include "TestFramework.h"
 
+#include <cstdlib>
+#include <filesystem>
+#include <string>
+#ifndef _WIN32
+#include <unistd.h>
+#endif
+
 // Include all test files
 #include "test_Vector3D.cpp"
 #include "test_Mesh.cpp"
@@ -52,5 +59,16 @@ int main(int argc, char* argv[]) {
     (void)argc;
     (void)argv;
 
-    return KooRemapper::Test::TestFramework::instance().runAll();
+    // 시험들은 고정된 이름의 임시 파일을 쓴다 — 나란히 돌린 다른 실행과 겹치지 않게 프로세스마다 제 임시 폴더를 준다
+    namespace fs = std::filesystem;
+    fs::path own;
+#ifndef _WIN32
+    own = fs::temp_directory_path() / ("koorm_tests_" + std::to_string(::getpid()));
+    fs::create_directories(own);
+    ::setenv("TMPDIR", own.c_str(), 1);
+#endif
+    const int rc = KooRemapper::Test::TestFramework::instance().runAll();
+    std::error_code ec;
+    if (!own.empty()) fs::remove_all(own, ec);
+    return rc;
 }
