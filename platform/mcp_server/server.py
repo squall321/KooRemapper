@@ -525,14 +525,14 @@ DeckOverviewOut = _shape("DeckOverviewOut", {
     "purpose": "무엇을 푸는 덱인지 한 문장 — 읽지 못한 설정이 있으면 그것도 말한다.",
     "unit": "단위계 어림 {density, system, mixed(단위가 다른 재질이 섞였나)} — 밀도의 크기로 짐작한 것이고, 모르면 null.",
     "facts": "{parts, elements, nodes, elements_by_type, materials, contacts, ties, mass(덱 단위), mass_g, mass_unknown(질량을 못 잰 파트 수), "
-             "bulk(남은 파트를 다 합친 것의 3배가 넘게 무겁고 강체이거나 제품보다 훨씬 넓은 바닥판 따위 [{pid, title, mass, grams}]), core_mass · core_mass_g(bulk 를 뺀 제품의 질량), size(제품의 크기 — 덱 단위 xyz), size_mm}.",
+             "bulk(남은 파트를 다 합친 것의 3배가 넘게 무겁고 제품의 상자 밖에 있는 강체이거나 제품보다 훨씬 넓은 바닥판 따위 [{pid, title, mass, grams}]), core_mass · core_mass_g(bulk 를 뺀 제품의 질량), size(제품의 크기 — 덱 단위 xyz), size_mm}.",
     "mass_parts": "bulk 를 뺀 파트 가운데 질량이 큰 여덟까지 [{pid, title, mass, grams, share(제품에서의 몫 0~1)}].",
     "materials": "재질 종류 [{material, parts, mass, share}].",
-    "time_step": "시간 간격 어림(가장 작은 요소의 길이 ÷ 음속 × 0.9) {dt(덱 단위), seconds, natural(질량을 더하기 전 값), scaled(질량을 더해 키우는 덱인가), "
+    "time_step": "시간 간격 어림(암시 해석 덱은 null — 요소 크기가 정하지 않는다. 가장 작은 요소의 길이 ÷ 음속 × 0.9) {dt(덱 단위), seconds, natural(질량을 더하기 전 값), scaled(질량을 더해 키우는 덱인가), "
                  "governing(정하는 파트 {pid, title, element, length, material …}), gain(그 파트만 풀면 몇 배 커지나), light(제품 질량의 1% 가 안 되는데 간격을 정하는 "
                  "파트 묶음 {count, pids, share, gain, dt, seconds} — 없으면 null), parts · after(간격이 작은 차례), cycles(전체 걸음 수), per_ms, rigid · unknown(셈에서 뺀 "
                  "파트), poisson_assumed(포아송비를 0.3 으로 둔 파트 수)}. 재지 못했으면 null.",
-    "run": "해석 설정 {end · end_s(종료 시간), frames(결과 그림 장 수), plot · plot_s(그림 간격), velocity(초기 속도 {vector, speed, m_s, drop_height_m, direction}), "
+    "run": "해석 설정 {implicit(암시 해석인가), end · end_s(종료 시간), frames(결과 그림 장 수), plot · plot_s(그림 간격), velocity(초기 속도 {vector, speed, m_s, drop_height_m, direction}), "
            "mass_scaling, unread(값을 읽지 못한 카드)} — 없는 것은 null.",
     "ready": "돌릴 준비 [{key, state(ok · missing · unknown), text, op(채우는 오퍼레이션)}].",
     "findings": "눈에 띄는 것 [{level(error · warn · info), code, title, detail, pids, op(고치는 오퍼레이션 — 없으면 null)}] — 급한 것부터.",
@@ -3156,13 +3156,14 @@ _CampaignOverviewOut = _shape("CampaignOverviewOut", {
     "headline": "가장 중요한 한 문장 — 기준값이 있으면 넘었는지와 가장 크게(또는 빠듯하게) 찬 기준, 없으면 응력이 가장 큰 파트.",
     "points": ("이어서 볼 문장 [{key(over 넘은 케이스 수 · rest 그 밖에 넘은 기준 · top 응력이 가장 큰 파트 · where 가장 나쁜 방향 · crowd 나쁜 방향이 몰린 쪽 · "
                "left_out 뺀 런), text}]."),
-    "caveats": "어디까지 믿을 수 있는지 — 오지 않은 런 · 주의 판정 · 섞인 설정 세대 · 덮지 않은 방향 · 재지 못한 기준 · 모르는 단위계(글 목록).",
+    "caveats": "어디까지 믿을 수 있는지 — 오지 않은 런 · 방향이 없어 들지 않은 케이스(부분충격의 위치) · 실패한 방향 · 주의 판정 · 섞인 설정 세대 · 덮지 않은 방향 · 재지 못한 기준 · 모르는 단위계(글 목록).",
     "metric": "parts 의 물리량(peak_stress · peak_g).", "unit": "그 단위.",
     "parts": "나쁜 파트 여덟까지 [{part_id, name, value, where(실제로 떨어진 쪽), label(덱 축 라벨), run_key, case_key, report_id}].",
-    "sides": "떨어진 쪽마다의 최악 [{side(앞면 · 왼쪽 …), deck(그 쪽의 덱 축 — 「-Y」), n(케이스 수), value, where, in_top}] — headline 의 파트 값이다.",
+    "subject": "결론이 말하는 파트와 지표 {part_id, name, what, metric, unit, limit(기준)} — sides · map 의 값과 단위가 이것이다(응력이 가장 큰 파트가 아닐 수 있다).",
+    "sides": "떨어진 쪽마다의 최악 [{side(앞면 · 왼쪽 …), deck(그 쪽의 덱 축 — 「-Y」), n(케이스 수), value, where, in_top}] — subject 의 값이다.",
     "checks": ("기준마다 [{target, scope(무리 all 의 기준이면 「모든 파트」), axis, axis_label, unit, criterion, value, ratio(1 이상이면 넘음), n(케이스 수), over(넘은 케이스 수), part_id, part, where, label, "
                "run_key, case_key, report_id, failure_mode, why(재지 못한 까닭)}] — 많이 찬 차례."),
-    "map": "headline 의 파트의 방향 지도 점 {part_id, name, what, metric, unit, limit, points[{key, name, lon, lat, value}]} — 방향마다 가장 나쁜 케이스 하나 · 방향이 셋보다 적으면 null.",
+    "map": "subject 의 방향 지도 점 {part_id, name, what, metric, unit, limit, points[{key, name, lon, lat, value}]} — 방향마다 가장 나쁜 케이스 하나 · 방향이 셋보다 적으면 null.",
     "left_out": "셈에서 뺀 런 [{reason, runs, text, fix(할 일), tab}].",
     "counted": "런 수 {listed, with_report, included}.",
     "next": "다음에 할 일 [{tab(콘솔 캠페인 탭), view, text}] — 급한 차례로 셋까지.",
@@ -3384,7 +3385,7 @@ async def campaign_overview(campaign_id: Annotated[str, Field(description=_A_CAM
     지킵니다」 는 뺀 런이나 오지 않은 런이 있다는 뜻이다 — 통과로 옮겨 말하지 않는다. 셈은 campaign_part_margin(기준마다) · campaign_angle_table(각도마다)과
     같고 기본 거르기(유효 런만 · KE 튐 빼기)만 쓴다 — 거르기를 바꾸거나 표 전체가 필요하면 그 도구들로. 리포트 하나의 결론은 report_headline.
 
-    돌려주는 것 — headline · points · caveats · checks · parts · sides · map · left_out · counted · next · measured · environment."""
+    돌려주는 것 — headline · points · caveats · checks · parts · subject · sides · map · left_out · counted · next · measured · environment."""
     return await _get(ctx, f"/campaigns/{_seg(campaign_id)}/overview")
 
 
@@ -4884,7 +4885,7 @@ CompareReportsOut = _shape("CompareReportsOut", {
     "kinds": "{리포트 id: kind}", "note": "kind 가 섞였을 때 경고(아니면 null)",
     "parts": "[part_id · part_name · by_report{리포트 id: {worst_stress(MPa) · worst_stress_case · min_safety_factor}}] — "
              "part_id 글자 순",
-    "verdicts": "첫 리포트에 견준 결론 [{id, headline, points[{key, text}], caveats[], ratio(두 리포트에 다 있는 파트로 셈한 최악값의 배 — 함께 있는 파트가 없으면 null), same_places(같은 방향으로 짝지은 수), "
+    "verdicts": "첫 리포트에 견준 결론 [{id, headline, points[{key, text}], caveats[], ratio(두 리포트에 다 있는 파트로 셈한 최악값의 배 — 함께 있는 파트가 없거나 기준의 값이 0 이면 null), same_places(같은 방향으로 짝지은 수), "
                 "same_set(방향 세트가 거의 같은가)}] — 리포트가 여덟을 넘으면 비어 있다",
     "unit": "결론에 쓴 값의 단위(기준 리포트의 것)",
 })
