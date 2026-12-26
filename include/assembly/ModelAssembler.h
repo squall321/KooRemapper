@@ -701,6 +701,9 @@ private:
     // ★2차 꼴이 없는 요소식의 파트(응집 · ALE · 음향 · 2차원 셸 · 사용자 정의 · 2026-12-23) — 짚어 적었으면(named) errorMessage_ · true, 모든 파트면 그 파트와
     //   까닭을 keep 에 담는다(그대로 둔다). target 은 줄 ELFORM(2차원 8 절점 55 는 2차원 파트에 준다). convert · elform 이 같이 쓴다
     bool firstOrderOnlyRefused(const std::string& who, const std::set<int>& pids, bool named, bool shell, int target, std::map<int, std::string>& keep);
+    // 섹션이 2차 ELFORM 이 아닌데 뒤 절점(N5 ~ N8)이 모서리 가운데에 있지 않은 셸을 든 파트 → 까닭(2026-12-26) — 두께 셸을 8 절점 셸로 적은 덱의 윗면 코너다.
+    //   2차 ELFORM 을 주면 그 절점이 중간절점으로 읽힌다. 짚어 적은 파트면 errorMessage_ · true, 아니면 keep 에 담는다(위와 같다)
+    bool shellMidsOffRefused(const std::string& who, const std::set<int>& pids, bool named, std::map<int, std::string>& keep);
     // ★차수 올림이 다시 쓸 이웃의 중간절점(2026-12-24 · 사용자 결정) — 대상 요소(EID, 코너)의 모서리를 이미 2차인 이웃(주 덱 · 인클루드)이
     //   쓰고 있으면 그 중간절점. 모서리는 절점 번호로만 맞춘다. 이웃끼리 다르면 작은 번호를 쓰고 둘째를 other 에 담는다
     struct NeighborMids {

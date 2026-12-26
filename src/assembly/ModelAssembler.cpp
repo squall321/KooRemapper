@@ -10706,6 +10706,13 @@ const std::vector<Mesh>& ModelAssembler::includeMeshes() {
     return *includeMeshes_;
 }
 
+// 모서리의 1/4 ~ 3/4 밖이면 그 모서리의 중간절점이 아니다(이월 · 변형 덱과 같은 잣대 · 자리의 반올림만 봐준다)
+static bool ma_offEdge(const Vector3D& a, const Vector3D& b, const Vector3D& m) {
+    const Vector3D d = b - a;
+    const double at = (m - a).dot(d), len2 = d.dot(d);
+    return at < 0.249 * len2 || at > 0.751 * len2;
+}
+
 ModelAssembler::NeighborMids ModelAssembler::neighborMids(const std::vector<std::pair<int, std::vector<int>>>& targets) {
     NeighborMids out;
     std::unordered_set<int> corners;
@@ -10719,13 +10726,9 @@ ModelAssembler::NeighborMids ModelAssembler::neighborMids(const std::vector<std:
     auto take = [&](int a, int b, int mid) {
         if (mid <= 0 || !corners.count(a) || !corners.count(b)) return;
         const auto key = std::make_pair(std::min(a, b), std::max(a, b));
-        // 모서리의 1/4 ~ 3/4 밖(이월 · 변형 덱과 같은 잣대 · 자리의 반올림만 봐준다)이면 그 모서리의 중간절점이 아니다 — 8 절점으로 적은 1차 셸은 뒤 네 칸이 윗면의 코너다
+        // 8 절점으로 적은 1차 셸은 뒤 네 칸이 윗면의 코너다
         Vector3D pa, pb, pm;
-        if (place(a, pa) && place(b, pb) && place(mid, pm)) {
-            const Vector3D d = pb - pa;
-            const double at = (pm - pa).dot(d), len2 = d.dot(d);
-            if (at < 0.249 * len2 || at > 0.751 * len2) { out.off.emplace(key, mid); return; }
-        }
+        if (place(a, pa) && place(b, pb) && place(mid, pm) && ma_offEdge(pa, pb, pm)) { out.off.emplace(key, mid); return; }
         auto& m = out.at[key];
         if (m.mid == 0 || mid < m.mid) { m.other = m.mid; m.mid = mid; }
         else if (mid != m.mid && (m.other == 0 || mid < m.other)) m.other = mid;
@@ -10844,12 +10847,15 @@ bool ModelAssembler::applyTet10Convert(const Tet10ConvertOperation& op) {
     std::map<int, std::string> keepWhy;
     if (convertOpName_ == "convert") {
         const bool shell = op.convertType == "quad8" || op.convertType == "tria6";
-        std::set<int> look;
+        std::set<int> look, shaped;   // shaped — 그 convert 의 꼴(사각 · 삼각)이 있는 셸 파트
         for (const auto& [eid, elem] : baseMesh_.elements) {
             const bool mine = shell ? elem.type == ElementType::QUAD4 : op.convertType == "tet10" ? elem.type == ElementType::TET4 : elem.type == ElementType::HEX8;
-            if (mine && !removedElementIds_.count(eid) && (wantPids.empty() || wantPids.count(elem.partId))) look.insert(elem.partId);
+            if (!mine || removedElementIds_.count(eid) || (!wantPids.empty() && !wantPids.count(elem.partId))) continue;
+            look.insert(elem.partId);
+            if (shell && (elem.nodeIds[3] == elem.nodeIds[2] || elem.nodeIds[3] == 0) == (op.convertType == "tria6")) shaped.insert(elem.partId);
         }
         if (firstOrderOnlyRefused(convertWho, look, !wantPids.empty(), shell, op.elform, keepWhy)) return false;
+        if (shellMidsOffRefused(convertWho, shaped, !wantPids.empty(), keepWhy)) return false;
         std::map<std::string, std::string> byWhy;
         for (const auto& [pid, why] : keepWhy) byWhy[why] += (byWhy[why].empty() ? "" : ", ") + std::to_string(pid);
         for (const auto& [why, pl] : byWhy)
@@ -11716,6 +11722,48 @@ bool ModelAssembler::firstOrderOnlyRefused(const std::string& who, const std::se
         if (named) {
             errorMessage_ = who + ": PID " + std::to_string(pid) + "(ELFORM " + std::to_string(ef) + ") 의 섹션은 " + why + ". 그 파트를 target_pid(s) 에서 "
                             "빼거나, 요소식을 바꿀 뜻이면 먼저 elform 으로 1차 요소식을 준 뒤 올리십시오 — 출력 파일을 쓰지 않았습니다";
+            return true;
+        }
+        keep[pid] = why;
+    }
+    return false;
+}
+
+bool ModelAssembler::shellMidsOffRefused(const std::string& who, const std::set<int>& pids, bool named, std::map<int, std::string>& keep) {
+    auto place = [&](int n, Vector3D& p) {
+        if (deckNodePos(n, p)) return true;
+        const auto it = inclNodes_.pos.find(n);
+        if (it != inclNodes_.pos.end()) p = Vector3D(it->second.x, it->second.y, it->second.z);
+        return it != inclNodes_.pos.end();
+    };
+    std::map<int, std::pair<size_t, int>> hit;   // PID → (셸 수, 첫 EID)
+    for (const auto& [eid, mid] : baseMesh_.shellMidNodes) {
+        const Element* e = baseMesh_.getElement(eid);
+        if (!e || !pids.count(e->partId) || keep.count(e->partId) || removedElementIds_.count(eid) || downgradeElementIds_.count(eid)) continue;
+        const auto& c = e->nodeIds;
+        const size_t nc = (c[3] == c[2] || c[3] == 0) ? 3 : 4;
+        bool off = false;
+        for (size_t k = 0; k < nc && !off; ++k) {
+            Vector3D a, b, m;
+            off = mid[k] <= 0 || (place(c[k], a) && place(c[(k + 1) % nc], b) && place(mid[k], m) && ma_offEdge(a, b, m));
+        }
+        if (!off) continue;
+        auto& h = hit[e->partId];
+        if (h.first++ == 0 || eid < h.second) h.second = eid;
+    }
+    if (hit.empty()) return false;
+    std::set<int> look;
+    for (const auto& [pid, h] : hit) { (void)h; look.insert(pid); }
+    std::vector<int> cohesiveMat;
+    const auto elforms = partElforms(look, true, cohesiveMat);
+    for (const auto& [pid, h] : hit) {
+        const auto ef = elforms.find(pid);
+        if (ef != elforms.end() && (ef->second == 23 || ef->second == 24 || ef->second == 55)) continue;   // 이미 2차 섹션 — 덱이 그렇게 읽힌다
+        const std::string why = "1차 요소식인데 셸 " + std::to_string(h.first) + " 개(첫 EID " + std::to_string(h.second) + ")의 뒤 절점(N5 ~ N8)이 모서리 가운데(1/4 ~ 3/4)에 "
+                                "있지 않다 — 두께 셸을 8 절점 셸로 적은 덱이면 윗면의 코너라, 2차로 바꾸면 중간절점으로 읽혀 요소가 망가진다";
+        if (named) {
+            errorMessage_ = who + ": PID " + std::to_string(pid) + " 의 섹션이 " + why + ". 먼저 elform 으로 1차 요소식(16 · 2 …)을 주어 그 절점을 뗀 산출을 만들고 "
+                            "그 산출을 올리거나, 그 파트를 target_pid(s) 에서 빼십시오 — 출력 파일을 쓰지 않았습니다";
             return true;
         }
         keep[pid] = why;
@@ -12728,6 +12776,17 @@ bool ModelAssembler::applyElform(const ElformOperation& op) {
             for (int pid : look)
                 if (const auto n = now.find(pid); n == now.end() || ma_specialFamily(n->second, kind == 1) != to)
                     keepWhy.emplace(pid, "응집 요소식이 아니다 — 파트를 적지 않은 elform 은 응집 요소식을 응집 파트에만 준다. 바꿀 뜻이면 그 파트를 target_pid(s) 로 적으십시오");
+    }
+    if (targetElform == 23 || targetElform == 24) {   // 뒤 절점이 중간절점이 아닌 셸(2026-12-26) — 그 꼴이 있는 셸 파트만 본다
+        std::set<int> look;
+        for (int pid : targetParts) {
+            const auto s = shp.find(pid);
+            const auto part = baseMesh_.parts.find(pid);
+            if (s == shp.end() || part == baseMesh_.parts.end() || (targetElform == 23 ? s->second.quad2 + s->second.quad1 : s->second.tri2 + s->second.tri1) == 0) continue;
+            const auto k = secKind.find(part->second.sectionId);
+            if (k != secKind.end() && k->second == 1 && (aliasKind < 0 || aliasKind == 1)) look.insert(pid);
+        }
+        if (shellMidsOffRefused("elform", look, named, keepWhy)) return false;
     }
     for (int pid : cardless)
         skip(pid, inclPart.count(pid) ? "*PART 카드가 인클루드 「" + inclPart.at(pid) + "」 안에 있다" : std::string("*PART 카드에서 섹션 번호를 읽지 못했다(*PART_COMPOSITE 이거나 카드가 없다)"));
