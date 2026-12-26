@@ -1564,6 +1564,20 @@ def section_o(binary, wd):
                   card(rep, "*BOUNDARY_SPC_SET")["class"] == want and ("번호를 읽지 못한" in why(rep, "*BOUNDARY_SPC_SET")) == (want == "dropped") and card(rep, some)["class"] == want, (why(rep, some), why(rep, "*BOUNDARY_SPC_SET")))
         w = why(read(binary, wd, t, base + rows("*SET_NODE_LIST", ("&sid",), (1, 2, 3)) + spc)[1], "*BOUNDARY_SPC_SET")
         check("O-13 ★%s — 번호를 읽지 못한 세트가 있으면 「덱에 없다」 고 덱 탓을 하지 않는다" % t, "세트 10" in w and "번호를 읽지 못한 *SET_NODE_LIST" in w and "덱 결함" not in w and "덱에 없다" not in w, w)
+        # 번호 칸의 글 — 그 칸을 말없이 버리거나(`abc`) 앞의 숫자만 읽어(`3x`) 덱보다 적거나 다른 절점에 걸었다(2026-12-26)
+        ten = rows("*BOUNDARY_SPC_SET", (10, 0, 1, 1, 1))
+        for name, text in (("글", rows("*SET_NODE_LIST", (10,), (1, 2, "abc", 4))), ("숫자 뒤의 글", rows("*SET_NODE_LIST", (10,), (1, 2, "3x", 4))), ("소수", rows("*SET_NODE_LIST", (10,), (1, 2, "3.5", 4))),
+                           ("쉼표로 적은", "*SET_NODE_LIST\n10\n1,2,abc,4\n"), ("_GENERATE", rows("*SET_NODE_LIST_GENERATE", (10,), (1, "4x"))), ("_COLUMN", rows("*SET_NODE_COLUMN", (10,), (1,), ("2x",)))):
+            rep = read(binary, wd, t, base + text + ten)[1]
+            kw, word = text.split("\n")[0], next(q for q in ("abc", "3x", "3.5", "4x", "2x") if q in text)
+            check("O-14 ★%s — 세트의 번호 칸에 적은 %s: 세트와 그 세트에 건 카드를 옮기지 않고 까닭을 말한다" % (t, name), all(card(rep, k)["class"] == "dropped" and word in why(rep, k) for k in (kw, "*BOUNDARY_SPC_SET")),
+                  (why(rep, kw), why(rep, "*BOUNDARY_SPC_SET")))
+        for name, text in (("실수로 적은 정수(3.0)", rows("*SET_NODE_LIST", (10,), (1, 2, "3.0", 4))), ("SOLVER 칸의 이름", rows("*SET_NODE_LIST", (10, 0., 0., 0., 0., "MECH"), (1, 2)))):
+            rep = read(binary, wd, t, base + text + ten)[1]
+            check("O-15 %s — %s 은 그대로 읽는다" % (t, name), card(rep, "*BOUNDARY_SPC_SET")["class"] == "exact", (why(rep, text.split("\n")[0]), why(rep, "*BOUNDARY_SPC_SET")))
+        for kw, text in (("*SET_NODE_GENERAL", rows("*SET_NODE_GENERAL", (10,), ("NODE", 1, 2))), ("*SET_NODE_COLUMN", rows("*SET_NODE_COLUMN", (10,), (1, 0.5), (2, 0.5)))):
+            w = why(read(binary, wd, t, base + text + ten)[1], kw)
+            check("O-15 %s — %s 의 이름 · 값 칸은 번호 칸이 아니다" % (t, kw), "번호가 아닌 글" not in w, w)
         for d, word in ((1, "가로축이 늘지 않는"), (6, "다각형"), (-2, "직물")):
             w = why(read(binary, wd, t, base + line(0, 0, 0, 0, 0, d))[1], "*LOAD_NODE_POINT")
             check("O-4 %s — DATTYP %d 인 곡선의 까닭은 응력이 아니라 그 자료의 뜻을 말한다" % (t, d), word in w and "응력 곡선이 아니다" not in w, w)

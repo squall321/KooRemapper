@@ -1033,6 +1033,22 @@ void Builder::readOther() {
     });
 }
 
+// 세트 카드의 번호 칸에 적힌, 번호가 아닌 글(없으면 빈 글) — 세트 정본은 그런 칸을 말없이 버리고(`abc`) 앞의 숫자만 읽는다(`3x`). head 는 번호(SID) 줄이다.
+// 뜻이 번호가 아닌 칸은 보지 않는다 — _GENERAL 의 멤버 줄(이름과 상자 번호 …) · _COLUMN 과 세그먼트의 값 칸 · SID 뒤의 DA1 ~ SOLVER · 모르는 종류
+std::string strayCell(const SetDef& kind, const std::string& row, bool head) {
+    static const std::set<std::string> known = {"NODE", "PART", "SEGMENT", "SOLID", "SHELL", "BEAM", "TSHELL", "DISCRETE"};
+    auto form = [&](const char* s) { return kind.dialect.find(s) != std::string::npos; };
+    if (!known.count(kind.type) || (!head && form("GENERAL"))) return "";
+    const size_t cells = head || form("COLUMN") ? 1 : kind.type == "SEGMENT" && kind.membersKnown ? 4 : form("INCREMENT") ? 3 : 8;
+    const std::string body = row.substr(0, cards::cardLength(row, 10));
+    const auto f = cards::commaCard(body) ? deckscan::cardFields(body, 10) : cards::fieldsFixed(body, 10);
+    for (size_t k = 0; k < std::min(cells, f.size()); ++k) {
+        long long v = 0;
+        if (!f[k].empty() && (!carryover::integralField(f[k], v) || std::strtoll(f[k].c_str(), nullptr, 10) != v)) return f[k];
+    }
+    return "";
+}
+
 void Builder::readSets() {
     // 세트 정본(ct_parseSets)은 카드를 늘 10 칸으로 자르고 빈 제목 줄을 건너뛴다 — LONG(20 칸) 덱의 카드와 빈 제목이 틀리게 읽힌다. 정본을 고치지 않고,
     // 세트 블록만 모아 20 칸 카드를 10 칸으로 옮기고 빈 제목에 표지를 넣은 줄을 먹인다
@@ -1048,17 +1064,24 @@ void Builder::readSets() {
         const bool title = cards::has(b.keyword, "_TITLE");
         const int w = cardWidth(b);
         std::vector<std::string> rows{b.keyword};
+        const SetDef kind = ct_parseSets({b.keyword}).front();
+        bool head = true;
         std::string trouble = cards::has(b.keyword, "_SMOOTH") ? "이 판이 멤버를 읽지 않는 꼴이다(" + b.keyword + ")" : std::string();
         for (size_t k = 0; k < d.size() && trouble.empty(); ++k) {
             const std::string& line = L()[d[k]];
             if (title && k == 0) { rows.push_back(cardcut::isBlank(line) ? std::string(kBlankTitle) : line); continue; }
             if (cards::hasParameterRef(line)) { trouble = std::string("세트 카드에 변수 참조(&)가 있다 — ") + kNoVariables; break; }
-            if (w == 10 || cards::commaCard(line)) { rows.push_back(line); continue; }
             std::string row;
-            for (const auto& f : cards::fieldsFixed(line, w)) {
+            if (w == 10 || cards::commaCard(line)) row = line;
+            else for (const auto& f : cards::fieldsFixed(line, w)) {
                 if (f.size() > 10) { trouble = "20 칸 세트 카드의 값이 10 칸을 넘는다: " + f; break; }
                 row += std::string(10 - f.size(), ' ') + f;
             }
+            if (const std::string t = trouble.empty() ? strayCell(kind, row, head) : ""; !t.empty()) {
+                trouble = std::string(kDeckFault) + "세트 카드의 번호 칸에 번호가 아닌 글이 있다(" + t + ")";
+                m.badSets.emplace(bi, trouble);
+            }
+            if (!cardcut::isBlank(row)) head = false;
             rows.push_back(row);
         }
         if (!trouble.empty()) { mark(static_cast<int>(bi), Cls::Dropped, trouble); blind.push_back({static_cast<int>(bi), trouble}); continue; }

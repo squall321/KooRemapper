@@ -478,11 +478,13 @@ void OrWriter::sets(Ledger& led) {
         if (rows.empty()) continue;                    // 데이터 줄이 없다
         const auto head = cut(b, rows[0]);
         const int sid = idOf(head, 0);
+        const auto bad = m_.badSets.find(b);           // 번호 칸에 글이 있다 — starter 는 글이면 멈추고(100103) 숫자로 시작하면 앞의 숫자만 읽는다(재 봄)
         if (std::any_of(rows.begin(), rows.end(), [&](size_t j) { return L()[j].find('&') != std::string::npos; }))
             led.mark(static_cast<int>(b), Cls::Approx, "값을 풀지 못한 변수가 있어 세트의 번호와 멤버를 확인하지 못했다 — 글자 그대로 두었다");
         if (unread(head, 0) && readable(k, form)) {    // 번호를 모르는 세트 — 빼지 않는다. 이 갈래를 가리키는 카드는 「덱에 없다」 고 하지 않는다
             static const std::map<Set::Kind, char> kinds = {{Set::Kind::Node, 'n'}, {Set::Kind::Part, 'p'}, {Set::Kind::Segment, 's'}, {Set::Kind::Shell, 'e'}};
             if (const auto c = kinds.find(k); c != kinds.end()) open_.insert(c->second);
+            if (bad != m_.badSets.end()) { led.drop(static_cast<int>(b), bad->second); leaveOut(b, "a number field of this set is not a number"); continue; }
             out_[b].keep = true;
             led.wrote(static_cast<int>(b), std::max<size_t>(B(b).items, 1));
             continue;
@@ -495,6 +497,7 @@ void OrWriter::sets(Ledger& led) {
         }
         Group& x = g[{k, sid}];
         x.blocks.push_back(b);
+        if (bad != m_.badSets.end()) partial[{k, sid}] = bad->second;
         std::string no = readable(k, form) ? "" : form;
         if (form == "_GENERAL" && no.empty()) {
             bool took = false;                         // 뺀 뒤에 더하는 줄 — starter 가 적힌 차례로 하는지 재지 않았다
@@ -547,12 +550,29 @@ void OrWriter::sets(Ledger& led) {
             for (const SetKey& u : x.uses)
                 if (partial.count(u)) again = partial.emplace(key, "옮기지 못한 세트 " + std::to_string(u.second) + " 을 쓰는 꼴이라 멤버를 다 알지 못한다").second || again;
     }
-    auto demote = [&](const SetKey& key, Group& x) { x.way = count(key, x) ? Way::List : Way::Gone; };
+    // 멤버 가운데 덱에 없는 것의 수
+    auto there = [&](int n) { return m_.node(n) || m_.joinedKept.count(n); };
+    auto whole = [&](const std::array<int, 4>& q) { return std::all_of(q.begin(), q.end(), [&](int n) { return !n || there(n); }); };
+    std::map<Family, std::set<int>> elems;
+    auto absent = [&](const SetKey& key, const Group& x) -> size_t {
+        const auto own = key.first == Set::Kind::Node ? nodeSets_.find(key.second) : nodeSets_.end();
+        if (own == nodeSets_.end() && !x.set) return 0;
+        if (key.first == Set::Kind::Segment) return static_cast<size_t>(std::count_if(x.set->segments.begin(), x.set->segments.end(), [&](const auto& q) { return !whole(q); }));
+        const auto& ids = own != nodeSets_.end() ? own->second : x.set->ids;
+        const Family f = key.first == Set::Kind::Solid ? Family::Solid : key.first == Set::Kind::Shell ? Family::Shell : key.first == Set::Kind::Beam ? Family::Beam : Family::Discrete;
+        if (elems.empty() && key.first != Set::Kind::Node && key.first != Set::Kind::Part) for (const Elem& e : m_.elems) elems[e.family].insert(e.id);
+        return static_cast<size_t>(std::count_if(ids.begin(), ids.end(), [&](int n) { return key.first == Set::Kind::Node ? !there(n) : key.first == Set::Kind::Part ? !m_.parts.count(n) : !elems[f].count(n); }));
+    };
+    auto demote = [&](const SetKey& key, Group& x) { x.way = count(key, x) > (key.first == Set::Kind::Segment ? absent(key, x) : 0) ? Way::List : Way::Gone; };
     for (auto& [key, x] : g) {
         const bool known = x.set || (key.first == Set::Kind::Node && nodeSets_.count(key.second));
         if (const auto p = partial.find(key); p != partial.end()) { x.way = Way::Gone; x.why = p->second; }
         else if (x.way == Way::List) demote(key, x);
         else if (known && !count(key, x)) { x.way = Way::Gone; x.why = "세트가 비었다"; }
+        else if (const size_t n = key.first == Set::Kind::Segment ? absent(key, x) : 0) {
+            x.way = n == count(key, x) ? Way::Gone : Way::List;
+            x.why = "덱에 없는 절점을 쓰는 세그먼트" + std::string(x.way == Way::Gone ? "뿐이다" : "");
+        }
     }
     for (bool again = true; again;) {                  // 뺀 세트를 더하는 세트 — 남은 멤버로 다시 적거나 따라 뺀다
         again = false;
@@ -576,6 +596,9 @@ void OrWriter::sets(Ledger& led) {
             continue;
         }
         for (const size_t b : x.blocks) { out_[b].keep = true; led.wrote(static_cast<int>(b), std::max<size_t>(B(b).items, 1)); }
+        if (const size_t n = absent(key, x))
+            led.mark(static_cast<int>(x.blocks[0]), Cls::Approx, key.first == Set::Kind::Segment ? "덱에 없는 절점을 쓰는 세그먼트 " + std::to_string(n) + " 개를 뺐다(두면 starter 가 오류 1903 으로 멈춘다 — 재 봄)"
+                     : std::string("덱에 없는 ") + (key.first == Set::Kind::Node ? "절점 " : key.first == Set::Kind::Part ? "파트 " : "요소 ") + std::to_string(n) + " 개는 이 세트에서 빠진다(starter 가 경고 1902 를 내고 뺀다 — 재 봄)");
         if (x.way == Way::AsIs) {
             if (x.again) for (const size_t b : x.blocks) led.mark(static_cast<int>(b), Cls::Dropped, twice("세트 " + id));
             std::string form;
@@ -595,7 +618,7 @@ void OrWriter::sets(Ledger& led) {
         v.push_back(L()[cardsOf(b)[0]]);
         std::vector<std::string> row;
         auto put = [&](int n, size_t per) { row.push_back(std::to_string(n)); if (row.size() == per) { v.push_back(rowOf(row, w)); row.clear(); } };
-        if (key.first == Set::Kind::Segment) for (const auto& s : x.set->segments) { for (const int n : s) put(n, 4); }
+        if (key.first == Set::Kind::Segment) for (const auto& s : x.set->segments) { if (whole(s)) for (const int n : s) put(n, 4); }
         else for (const int n : key.first == Set::Kind::Node && nodeSets_.count(key.second) ? nodeSets_[key.second] : x.set->ids) put(n, 8);
         if (!row.empty()) v.push_back(rowOf(row, w));
         rewrite(b, v);

@@ -31,6 +31,7 @@
   Q 걸 데를 잃은 카드 — 파트 세트를 잃은 중력 · & 뒤를 띄운 글 · 파일에 없는 곡선이나 표를 쓰는 재질
   P 세트의 글자 · _COLLECT · 보간 구속의 세트 · 출력 요청(남기는 것 · 뺀 것 · 없는 번호)
   Z 둘째 벌의 ID 줄 — `_ID` 카드의 제목이 &로 시작해도 글이다 · 큰 소리로 멈추는 것을 먼저 말하기(음수 곡선 번호 · 층마다의 각 · 보 요소 식 · 빠진 번호만 든 세트)
+  Z3 세트의 멤버 — 번호 칸의 글 · 덱에 없는 절점 · 파트 · 요소 · 세그먼트의 절점
   Z4 점용접(*CONSTRAINED_SPOTWELD → 힘으로 끊어지는 강체) · 일반 용접의 빈 칸 · 입자만 있는 덱
   Z5 점용접 절점을 가리키는 카드 — 구속 · 강제 운동 · 초기 속도 · 파트를 고른 중력이 용접(강체) 때문에 사라지지 않는다
   Z6 강체 벽과 강체 · 점용접 · 묶는 접촉의 절점 — starter 가 벽에서 뺀다. LS-DYNA 와 달라지는 벽만 그렇게 말한다
@@ -3007,6 +3008,30 @@ def erosion(run):
     check("★*SECTION_TSHELL 의 SHRF 를 말한다", "SHRF 0.5" in run.why(T), run.why(T))
 
 
+def members(run):
+    """세트의 번호 칸 — 글(`abc`)은 starter 가 오류 100103 으로 멈추고 `3x` 는 말없이 3 으로 읽는다. 덱에 없는 절점 · 파트 · 요소는 경고 1902 로 빼고, 세그먼트 세트에 없는 절점이 있으면 오류 1903 으로
+    멈춘다(모두 starter 로 재 봄, 2026-12-26). 예전엔 넷 다 `exact` 라 했다"""
+    print("Z3 세트의 멤버")
+    SPC = ["*BOUNDARY_SPC_SET", f10(11, 0, 1)]
+    for cell in ("abc", "3x"):
+        rc, o, _ = run(TWO + ["*SET_NODE_LIST", f10(11), f10(1, 2, cell, 4)] + SPC)
+        check("★번호 칸의 글 「%s」 — 세트와 그 세트에 건 카드를 빼고 까닭을 말한다" % cell, all(run.cls(k) == "dropped" and k not in o.keys() and w in run.why(k) for k, w in (("*SET_NODE_LIST", "덱 결함"), ("*SET_NODE_LIST", cell), (SPC[0], "세트 11"))), [(run.cls(k), run.why(k)) for k in ("*SET_NODE_LIST", SPC[0])])
+    rc, o, _ = run(TWO + ["*SET_NODE_LIST", f10(11), f10(1, 2, 3, 9999)] + SPC)
+    check("★일부 절점만 없는 세트 — 몇 개가 빠지는지 말한다", run.cls("*SET_NODE_LIST") == "approx" and "절점 1 개" in run.why("*SET_NODE_LIST") and "1902" in run.why("*SET_NODE_LIST") and SPC[0] in o.keys(), run.why("*SET_NODE_LIST"))
+    rc, o, _ = run(TWO + ["*SET_NODE_LIST", f10(11), f10(1, 2, 3)] + SPC)
+    check("다 있는 세트는 그대로다", run.cls("*SET_NODE_LIST") == "exact" and o.of("*SET_NODE_LIST") == [[f10(11), f10(1, 2, 3)]], run.why("*SET_NODE_LIST"))
+    rc, o, _ = run(TWO + ["*SET_PART_LIST", f10(11), f10(1, 999)] + ["*INITIAL_VELOCITY_GENERATION", f10(11, 1, 0.0, 0.0, 0.0, -4.0), f10(0.0)])
+    check("★없는 파트", run.cls("*SET_PART_LIST") == "approx" and "파트 1 개" in run.why("*SET_PART_LIST"), run.why("*SET_PART_LIST"))
+    rc, o, _ = run(TWO + ["*SET_SOLID", f10(11), f10(1, 2, 999)])
+    check("★없는 요소", run.cls("*SET_SOLID") == "approx" and "요소 1 개" in run.why("*SET_SOLID"), run.why("*SET_SOLID"))
+    PRESS = ["*LOAD_SEGMENT_SET", f10(11, 3, 1.0)]
+    rc, o, _ = run(TWO + CV + ["*SET_SEGMENT", f10(11), f10(1, 2, 3, 4), f10(5, 6, 7, 9999)] + PRESS)
+    check("★없는 절점을 쓰는 세그먼트만 빼고 말한다", run.cls("*SET_SEGMENT") == "approx" and "세그먼트 1 개" in run.why("*SET_SEGMENT") and [cells(l)[:4] for l in first(o, "*SET_SEGMENT")[1:]] == [["1", "2", "3", "4"]] and PRESS[0] in o.keys(),
+          (o.of("*SET_SEGMENT"), run.why("*SET_SEGMENT")))
+    rc, o, _ = run(TWO + CV + ["*SET_SEGMENT", f10(11), f10(5, 6, 7, 9999)] + PRESS)
+    check("★그런 세그먼트뿐이면 세트와 압력을 뺀다", all(k not in o.keys() and run.cls(k) == "dropped" for k in ("*SET_SEGMENT", PRESS[0])), [(k, run.why(k)) for k in ("*SET_SEGMENT", PRESS[0])])
+
+
 def titles(run):
     """`_ID` 카드는 벌마다 ID 줄(번호 · 제목)이 온다(Vol_I 5-76 · 5-130 · 33-99 · 33-115). 둘째 벌의 제목이 &로 시작하면 자료의 줄로 읽어, 없는 변수를 쓴다며 블록을 통째로 뺐다."""
     print("Z 둘째 벌의 ID 줄")
@@ -3130,7 +3155,7 @@ def main():
     root = tempfile.mkdtemp(prefix="koorm_export_or_")
     try:
         run = Run(os.path.abspath(sys.argv[1]), root)
-        for f in (mesh, curve, scales, rigid, contact, parts, laminate, substitutes, viscous, loads, refs, forms, variables, undefined, pointers, lost, unread, named, numbers, scoped, options, received, blanks, rubbers, remarks, named_away, beam_cards, marks, stacked, commas, frictions, particles, erosion, titles, stops, layers, spot_welds, weld_nodes, wall_nodes, speeds, ledger):
+        for f in (mesh, curve, scales, rigid, contact, parts, laminate, substitutes, viscous, loads, refs, forms, variables, undefined, pointers, lost, unread, named, numbers, scoped, options, received, blanks, rubbers, remarks, named_away, beam_cards, marks, stacked, commas, frictions, particles, erosion, members, titles, stops, layers, spot_welds, weld_nodes, wall_nodes, speeds, ledger):
             f(run)
     finally:
         shutil.rmtree(root, ignore_errors=True)
