@@ -1464,74 +1464,43 @@ bool KFileReader::parseSectionShellSection(std::istream& file) {
     // Card 1: SECID(10) ELFORM(10) SHRF(10) NIP(10) PROPT(10) QR/IRID(10) ICOMP(10) SETYP(10)
     // Card 2: T1(10) T2(10) T3(10) T4(10) NLOC(10) MAREA(10) IDOF(10) EDGSET(10)
     // We extract SECID from card 1 and T1 from card 2.
+    // ★한 키워드 아래 쌓인 묶음마다(2026-12-26) — 묶음의 줄 수는 번호 훑기와 같은 셈이다(sectionSetRows). 예전엔 첫 묶음만 읽어 둘째 섹션을 쓰는 셸의 두께를 몰랐고
+    //   (formstrain 은 그 파트를 말없이 건너뛰었다 · rc 0), 빈 제목 줄을 건너뛰어 Card 1 을 제목으로 읽었다
+    const int cw = cardFieldWidth();   // LONG 이면 20
+    const size_t title = currentKeyword_.find("TITLE") != std::string::npos ? 1 : 0;
+    std::vector<std::string> rows;   // 블록의 데이터 줄 — 빈 줄도 카드다
     std::string line;
-    std::streampos lastPos;
-    bool hasTitle = (currentKeyword_.find("TITLE") != std::string::npos);
-
-    // Skip title line if _TITLE variant
-    if (hasTitle) {
-        while (true) {
-            lastPos = file.tellg();
-            if (!std::getline(file, line)) return true;
-            currentLine_++;
-            linesProcessed_++;
-            if (!line.empty() && line.back() == '\r') line.pop_back();
-            if (line.empty() || isCommentLine(line)) continue;
-            if (isKeywordLine(line)) { file.seekg(lastPos); currentLine_--; linesProcessed_--; return true; }
-            break; // consumed title line
-        }
-    }
-
-    // Card 1: read SECID
-    int secId = 0;
-    while (true) {
-        lastPos = file.tellg();
-        if (!std::getline(file, line)) return true;
+    for (std::streampos at = file.tellg(); std::getline(file, line); at = file.tellg()) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (isKeywordLine(line)) { file.seekg(at); break; }
         currentLine_++;
         linesProcessed_++;
-        if (!line.empty() && line.back() == '\r') line.pop_back();
-        if (line.empty() || isCommentLine(line)) continue;
-        if (isKeywordLine(line)) { file.seekg(lastPos); currentLine_--; linesProcessed_--; return true; }
-        try {
-            const int cw = cardFieldWidth();   // LONG 이면 20
-            if ((int)line.length() >= cw) {
-                secId = parseInt(line.substr(0, cw));
-            } else {
-                auto tokens = tokenize(line);
-                if (!tokens.empty()) secId = parseInt(tokens[0]);
-            }
-        } catch (...) {}
-        break;
+        if (!isCommentLine(line)) rows.push_back(line);
     }
-
-    // Card 2: read T1 (first field)
-    double thickness = 0.0;
-    while (true) {
-        lastPos = file.tellg();
-        if (!std::getline(file, line)) break;
-        currentLine_++;
-        linesProcessed_++;
-        if (!line.empty() && line.back() == '\r') line.pop_back();
-        if (line.empty() || isCommentLine(line)) continue;
-        if (isKeywordLine(line)) { file.seekg(lastPos); currentLine_--; linesProcessed_--; break; }
-        try {
-            const int cw = cardFieldWidth();
-            if ((int)line.length() >= cw) {
-                thickness = parseDouble(line.substr(0, cw));
-            } else {
-                auto tokens = tokenize(line);
-                if (!tokens.empty()) thickness = parseDouble(tokens[0]);
-            }
-        } catch (...) {}
-        break;
+    auto first = [&](const std::string& l) {   // 첫 칸 — 칸보다 짧은 줄은 첫 낱말
+        if ((int)l.length() >= cw) return l.substr(0, cw);
+        const auto words = tokenize(l);
+        return words.empty() ? std::string() : words[0];
+    };
+    auto keep = [&](size_t card1) {   // 그 묶음의 섹션을 담는다 — 번호나 두께를 못 읽으면 false
+        int id = 0;
+        double t = 0.0;
+        try { id = parseInt(first(rows[card1])); } catch (...) {}
+        try { t = parseDouble(first(rows[card1 + 1])); } catch (...) {}
+        if (id > 0 && t > 0) mesh_.shellSections[id] = SectionShellData(id, t);
+        return id > 0 && t > 0;
+    };
+    bool any = false;
+    for (size_t a = 0; a + title + 1 < rows.size();) {
+        any = keep(a + title) || any;
+        const int n = sectionSetRows("*SECTION_SHELL", rows[a + title], cw);
+        if (n < 0) break;
+        a += title + static_cast<size_t>(n);
     }
-
-    if (secId > 0 && thickness > 0) {
-        mesh_.shellSections[secId] = SectionShellData(secId, thickness);
+    if (!any) {   // 카드 사이에 빈 줄이 낀 덱 — 예전처럼 빈 줄을 건너 첫 묶음만
+        rows.erase(std::remove(rows.begin(), rows.end(), std::string()), rows.end());
+        if (rows.size() > title + 1) keep(title);
     }
-
-    // Skip remaining cards
-    skipToNextKeyword(file);
     return true;
 }
 

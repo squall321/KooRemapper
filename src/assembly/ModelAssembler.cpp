@@ -139,24 +139,6 @@ struct CurSectionSets {
     std::set<int> loose;                                                // 못 가른 자리부터의 행마다 첫 칸 숫자
 };
 
-// 묶음 한 벌의 데이터 줄 수 — 모르면 -1(StepForge `card_set_rows`)
-int cur_sectionSetRows(const std::string& base, const std::string& card1, int w) {
-    if (base != "*SECTION_SOLID" && base != "*SECTION_SHELL" && base != "*SECTION_TSHELL") return -1;
-    if (cards::commaCard(card1)) return -1;   // 자유 형식 — 칸 자리를 모른다
-    auto at = [&](size_t k, long long& v) {
-        const std::string f = card1.size() > k * static_cast<size_t>(w) ? card1.substr(k * static_cast<size_t>(w), static_cast<size_t>(w)) : "";
-        return carryover::integralField(f, v);              // 빈 칸은 0
-    };
-    long long elform = 0, nip = 0, icomp = 0;
-    if (!at(1, elform)) return -1;
-    if (base != "*SECTION_TSHELL" && elform >= 101 && elform <= 105) return -1;   // 사용자 정의 요소 — 딸린 카드 수를 그 카드의 값이 정한다
-    if (base == "*SECTION_SOLID") return 1;
-    if (!at(3, nip) || !at(6, icomp) || (icomp != 0 && icomp != 1)) return -1;
-    const long long angles = icomp == 1 ? ((nip > 0 ? nip : 2) + 7) / 8 : 0;
-    if (angles > 1000000) return -1;
-    return (base == "*SECTION_SHELL" ? 2 : 1) + static_cast<int>(angles);
-}
-
 // 줄의 첫 칸(고정폭 w · 콤마 줄은 첫 콤마 앞)이 정수 글자면 그 값 — 부호 `+` · 앞의 0 · 칸 폭을 다 채운 수도 받는다(공용 `deckscan::digitsField` —
 // 재질 MID 훑기 `matids` 가 둘째 소비자다). 못 가른 자리의 넉넉한 셈이 쓴다 — 실수 꼴은 세지 않는다(두께 `2.0` 과 가를 수 없다)
 bool cur_digitsField(const std::string& l, int w, int& v) { return deckscan::digitsField(l, w, v); }
@@ -250,7 +232,7 @@ std::vector<CurCardSetBlock> cur_cardSetBlocks(const std::vector<std::string>& l
 
 std::vector<CurCardSetBlock> cur_sectionBlocks(const std::vector<std::string>& lines) {
     return cur_cardSetBlocks(lines, "*SECTION_", [](const std::string& base, const std::string& c1, int w) {
-        return cur_sectionSetRows(base, c1, w);
+        return sectionSetRows(base, c1, w);
     });
 }
 

@@ -385,6 +385,9 @@ bool isScalarNodeKeyword(const std::string& kw);
 enum class NodeRows { Other, Define, ById };
 NodeRows nodeRows(const std::string& kw);
 
+// 한 키워드 아래 쌓인 섹션 묶음 한 벌의 데이터 줄 수(묶음마다 오는 `_TITLE` 제목 줄은 뺀다) — 모르면 -1(StepForge `card_set_rows`). base 는 `_TITLE` 을 뗀 이름, card1 은 그 묶음의
+// Card 1, w 는 칸 폭(10 · 20). 번호 훑기(ModelAssembler `cur_sectionBlocks`)와 리더(`*SECTION_SHELL` 의 T1)가 같이 쓴다
+int sectionSetRows(const std::string& base, const std::string& card1, int w);
 
 // *SECTION_SOLID 의 ELFORM → 절점 수. 고차 정식이 아니면 0.
 // Vol_I 228671-228677: 23=20절점, 24=27, 25=21, 26=15, 27=20(cubic tet), 28=40, 29=64.

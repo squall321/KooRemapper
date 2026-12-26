@@ -1,6 +1,7 @@
 // *ELEMENT_* 키워드 옵션을 매뉴얼 표대로 카드 줄 수로 바꾸는 판정기 (헤더의 인용 참조)
 #include "parser/ElementCardLayout.h"
 
+#include "parser/CarryoverPlan.h"   // integralField — 실수 꼴로 적은 정수 칸
 #include "parser/DeckScan.h"   // 카드 칸 읽기(cardFields · fieldInt) — 격자 밖 요소 걸음이 쓴다
 #include "util/YamlComment.h"  // yamlSkipBOM — 덱 맨 앞의 BOM
 
@@ -1241,6 +1242,23 @@ int nonGridElementMaxPid(const std::vector<std::string>& lines) {
 }
 
 bool isScalarNodeKeyword(const std::string& kw) { return kw == "*NODE_SCALAR" || kw == "*NODE_SCALAR_VALUE"; }
+
+int sectionSetRows(const std::string& base, const std::string& card1, int w) {
+    if (base != "*SECTION_SOLID" && base != "*SECTION_SHELL" && base != "*SECTION_TSHELL") return -1;
+    if (cards::commaCard(card1)) return -1;   // 자유 형식 — 칸 자리를 모른다
+    auto at = [&](size_t k, long long& v) {
+        const std::string f = card1.size() > k * static_cast<size_t>(w) ? card1.substr(k * static_cast<size_t>(w), static_cast<size_t>(w)) : "";
+        return carryover::integralField(f, v);              // 빈 칸은 0
+    };
+    long long elform = 0, nip = 0, icomp = 0;
+    if (!at(1, elform)) return -1;
+    if (base != "*SECTION_TSHELL" && elform >= 101 && elform <= 105) return -1;   // 사용자 정의 요소 — 딸린 카드 수를 그 카드의 값이 정한다
+    if (base == "*SECTION_SOLID") return 1;
+    if (!at(3, nip) || !at(6, icomp) || (icomp != 0 && icomp != 1)) return -1;
+    const long long angles = icomp == 1 ? ((nip > 0 ? nip : 2) + 7) / 8 : 0;
+    if (angles > 1000000) return -1;
+    return (base == "*SECTION_SHELL" ? 2 : 1) + static_cast<int>(angles);
+}
 
 NodeRows nodeRows(const std::string& kw) {
     if (kw == "*NODE" || kw == "*NODE_MERGE") return NodeRows::Define;
