@@ -1,4 +1,5 @@
 // CNRB 체결점 하나를 Side A/B 두 강체로 쪼개고 그 사이를 제로길이 discrete beam(ELFORM=6) 하나로 잇는 op
+#include "parser/CardIds.h"       // 세트 번호의 정의 · 가리키는 칸(공용 표)
 #include "parser/CardCut.h"       // looksLikeData — 제목이 빠진 카드의 데이터 줄
 #include "parser/DeckScan.h"      // isKeywordLine — 리더와 같은 1열 키워드 규칙
 #include "parser/ElementCardLayout.h"
@@ -14,7 +15,6 @@
 #include "util/YamlComment.h"
 #include "util/YamlUnknownKey.h"
 #include "assembly/ModelAssembler.h"  // 죽은 PID 참조 처리를 restack/merge 와 같은 코드로 한다
-#include "commands/contact_helpers.h"  // 접촉 Card 1 자리(ct_parseContacts)
 
 #include <algorithm>
 #include <cmath>
@@ -191,12 +191,13 @@ static std::map<int, CgSetDef> cg_parseNodeSets(const std::vector<std::string>& 
         for (; j < lines.size(); ++j) {
             std::string jt = cg_trim(lines[j]);
             if (cg_isKeyword(lines[j])) break;
-            if (jt.empty() || jt[0] == '$') continue;
+            if (!jt.empty() && jt[0] == '$') continue;
             if (!titleSkipped) {
                 titleSkipped = true;
-                // 제목 줄이 빠진 덱이면 이 줄이 이미 데이터 줄이다 — 먹지 않는다
+                // 제목 줄이 빠진 덱이면 이 줄이 이미 데이터 줄이다 — 먹지 않는다. 빈 줄은 빈 제목이다
                 if (!looksLikeData(lines[j])) continue;
             }
+            if (jt.empty()) continue;
             if (!headerDone) { sid = cg_toInt(cg_field10(lines[j], 0)); headerDone = true; continue; }
             if (!supported) continue;
             for (int c = 0; c < 8; ++c) {
@@ -313,7 +314,7 @@ static std::map<int, std::set<int>> cg_parseElementOwners(const std::vector<std:
 // 사용 중 ID 집합 — 고정 번호대(9000만/990만/99만)가 원본과 겹치는지 '실행 시' 확인한다.
 // cnrb2solid runner 의 '모든 데이터 줄 칸0' 방식은 재질 상수까지 ID 로 세므로 쓰지 않는다.
 // 키워드 블록별로 그 블록에서 ID 가 실제로 있는 칸만 본다(ModelAssembler 의 mw_scanMaxId 와 같은 눈).
-// *SET_NODE* 의 SID 는 여기서 보지 않는다 — cg_parseNodeSets 가 읽은 것을 그대로 쓴다(파싱 정본은 하나다).
+// *SET_NODE* 의 SID 는 여기서 보지 않는다 — 부르는 쪽이 공용 정의 훑기(`cardids::defined`)로 센다.
 // ============================================================
 
 struct CgUsedIds {
@@ -422,62 +423,26 @@ struct CgSidFinding {
     std::string keyword, grade, text;
 };
 
+// 절점 세트 번호 칸의 자리는 공용 표(`cardids::references`)가 정한다. 예전엔 이 파일의 짧은 목록이라 `_ID` · `_BIRTH_DEATH` 가 붙은 경계 카드와 힘을 모으는 카드는
+// [maybe](rc 0)였고, 한 칸만 적은 줄(`*SET_NODE_ADD` · `*DATABASE_HISTORY_NODE_SET` · `*INITIAL_VELOCITY`)과 강체 벽은 말이 없었고, 곡선 · 세그먼트 세트 · 절점 번호 칸을 세트로
+// 의심했다(2026-12-26). [maybe] 는 그 표가 칸을 다 알지 못하는 카드에 같은 수가 있을 때다
 static void cg_scanDeadSids(const std::vector<std::string>& lines,
                             const std::set<int>& deadSids,
                             std::vector<CgSidFinding>& out) {
     if (deadSids.empty()) return;
-    // 접촉의 Card 1 줄 — 정본(`ct_parseContacts`)이 센다. ⚠ 예전엔 「키워드 뒤 첫 데이터 줄」 로 보아 `_MPP` 의 MPP 1 을
-    //   Card 1 로 알았다 — 지운 노드 세트를 가리키는 `_MPP` 접촉(STYP 4)이 [maybe] 로 낮아져 rc 0 으로 덱을 썼다(10-23 재현).
-    std::set<size_t> contactCard1;
-    for (const auto& c : ct_parseContacts(lines))
-        if (c.cardLine[0] >= 0) contactCard1.insert(static_cast<size_t>(c.cardLine[0]));
-    std::string kw;
-    bool firstData = true;
-    for (size_t i = 0; i < lines.size(); ++i) {
-        std::string tr = cg_trim(lines[i]);
-        if (tr.empty()) continue;
-        if (cg_isKeyword(lines[i])) { kw = cg_keyword(tr); firstData = true; continue; }
-        if (kw.empty() || tr[0] == '$') continue;
-        if (!looksLikeData(lines[i])) continue;
-        bool isFirst = firstData;
-        firstData = false;
-
-        auto hit = [&](int col) {
-            int v = cg_toInt(cg_field10(lines[i], col));
-            return v > 0 && deadSids.count(v) > 0;
-        };
-        auto add = [&](const std::string& grade) {
-            out.push_back({i + 1, kw, grade, cg_trim(lines[i])});
-        };
-
-        // 칸 뜻을 확인한 카드 — 등급 manual
-        if (kw == "*BOUNDARY_SPC_SET" || kw == "*BOUNDARY_PRESCRIBED_MOTION_SET" ||
-            kw == "*LOAD_NODE_SET" || kw == "*INITIAL_VELOCITY") {
-            if (hit(0)) { add("manual"); continue; }
-        } else if (kw.rfind("*CONSTRAINED_EXTRA_NODES_SET", 0) == 0) {
-            if (hit(1)) { add("manual"); continue; }
-        } else if (kw.rfind("*CONSTRAINED_NODAL_RIGID_BODY", 0) == 0) {
-            if (isFirst && hit(2)) { add("manual"); continue; }
-        } else if (kw.rfind("*DATABASE_HISTORY_NODE_SET", 0) == 0) {
-            for (int c = 0; c < 8; ++c) if (hit(c)) { add("manual"); break; }
-            continue;
-        } else if (kw.rfind("*SET_NODE_ADD", 0) == 0) {
-            if (!isFirst) { for (int c = 0; c < 8; ++c) if (hit(c)) { add("manual"); break; } }
-            continue;
-        } else if (kw.rfind("*CONTACT", 0) == 0) {
-            if (contactCard1.count(i)) {
-                int sstyp = cg_toInt(cg_field10(lines[i], 2));
-                int mstyp = cg_toInt(cg_field10(lines[i], 3));
-                if ((sstyp == 4 && hit(0)) || (mstyp == 4 && hit(1))) { add("manual"); continue; }
-            }
-        }
-        // 화이트리스트 밖 — 세트를 다루는 계열에서만 '혹시' 로 알린다(오탐 폭발 방지)
-        if (kw.rfind("*SET_", 0) == 0 || kw.rfind("*CONTACT", 0) == 0 ||
-            kw.rfind("*CONSTRAINED", 0) == 0 || kw.rfind("*DATABASE", 0) == 0 ||
-            kw.rfind("*LOAD", 0) == 0 || kw.rfind("*BOUNDARY", 0) == 0 ||
-            kw.rfind("*INITIAL", 0) == 0) {
-            for (int c = 0; c < 8; ++c) if (hit(c)) { add("maybe"); break; }
-        }
+    std::map<size_t, const char*> hits;   // 줄 → 등급
+    KooRemapper::cardids::references(lines, cg_fieldWidth,
+        [&](const KooRemapper::cardids::Id& r) { if (r.kind == 'n' && deadSids.count(r.id)) hits[r.line] = "manual"; },
+        [&](const KooRemapper::cardcut::Block& b, bool curves) {
+            if (curves) return;
+            const int w = KooRemapper::keywordFieldWidth(lines[b.kwLine], cg_fieldWidth) >= 20 ? 20 : 10;
+            for (size_t i : b.data)
+                for (const auto& f : KooRemapper::cardcut::cut(lines[i], w).f) if (deadSids.count(cg_toInt(f))) hits.emplace(i, "maybe");
+        });
+    for (const auto& [i, grade] : hits) {
+        size_t k = i;
+        while (k > 0 && !cg_isKeyword(lines[k])) --k;
+        out.push_back({i + 1, cg_keyword(cg_trim(lines[k])), grade, cg_trim(lines[i])});
     }
 }
 
@@ -981,7 +946,11 @@ int cnrb2spring_apply(std::vector<std::string>& lines,
     KooRemapper::ids::warnGaps(console, incl,
         "충돌 검사가 그 안의 번호를 못 봤습니다 — 같은 번호가 있어도 '겹침 없음' 으로 지나갈 수 있습니다");
     CgUsedIds used = cg_scanUsedIds(lines);
-    for (const auto& kv : sets) used.set.insert(kv.first);  // SID 는 세트 파싱 정본에서 그대로 받는다
+    // SID 는 공용 정의 훑기에서 받는다(2026-12-26 — 예전엔 위의 세트 파서라 빈 제목 줄 · 키워드의 `+` · 덱과 폭이 다른 인클루드의 번호를 놓쳤다)
+    auto addSets = [&](const std::vector<std::string>& L, int fw) {
+        for (const auto& d : KooRemapper::cardids::defined(L, fw)) if (d.kind == 'n') used.set.insert(d.id);
+    };
+    addSets(lines, cg_fieldWidth);
     for (const auto& c : cnrbs) used.part.insert(c.pid);   // CNRB 의 PID 는 파트 네임스페이스다
     for (const auto& j : joints) { used.part.erase(j.origPid); used.set.erase(j.origNsid); }
     // 인클루드 파일의 번호도 쓰인 것으로 친다 — 주 덱과 같은 스캐너로. 지우는 CNRB 는 주 덱 것이라 위에서
@@ -992,7 +961,7 @@ int cnrb2spring_apply(std::vector<std::string>& lines,
                                 {&used.sect, &u.sect}, {&used.mat, &u.mat},
                                 {&used.set, &u.set}, {&used.coord, &u.coord}})
             dst->insert(src->begin(), src->end());
-        for (const auto& kv : cg_parseNodeSets(f.lines)) used.set.insert(kv.first);
+        addSets(f.lines, KooRemapper::deckFieldWidth(f.lines));
         for (const auto& c : cg_parseCnrbs(f.lines)) used.part.insert(c.pid);
     }
 

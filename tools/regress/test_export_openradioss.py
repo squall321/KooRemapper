@@ -31,9 +31,10 @@
   Q 걸 데를 잃은 카드 — 파트 세트를 잃은 중력 · & 뒤를 띄운 글 · 파일에 없는 곡선이나 표를 쓰는 재질
   P 세트의 글자 · _COLLECT · 보간 구속의 세트 · 출력 요청(남기는 것 · 뺀 것 · 없는 번호)
   Z 둘째 벌의 ID 줄 — `_ID` 카드의 제목이 &로 시작해도 글이다 · 큰 소리로 멈추는 것을 먼저 말하기(음수 곡선 번호 · 층마다의 각 · 보 요소 식 · 빠진 번호만 든 세트)
+  Z3 세트의 멤버 — 번호 칸의 글 · 덱에 없는 절점 · 파트 · 요소 · 세그먼트의 절점
   Z4 점용접(*CONSTRAINED_SPOTWELD → 힘으로 끊어지는 강체) · 일반 용접의 빈 칸 · 입자만 있는 덱
   Z5 점용접 절점을 가리키는 카드 — 구속 · 강제 운동 · 초기 속도 · 파트를 고른 중력이 용접(강체) 때문에 사라지지 않는다
-  Z6 강체 벽과 강체 · 점용접의 절점 — starter 가 벽에서 뺀다. LS-DYNA 와 달라지는 벽만 그렇게 말한다
+  Z6 강체 벽과 강체 · 점용접 · 묶는 접촉의 절점 — starter 가 벽에서 뺀다. LS-DYNA 와 달라지는 벽만 그렇게 말한다
   Z7 초기 속도 — 절점마다 적은 속도를 세트의 속도가 덮지 않는다 · 뒤 세트에 준 0 이 먹는다
 
 usage: test_export_openradioss.py <KooRemapper 바이너리>
@@ -1814,6 +1815,19 @@ def wall_nodes(run):
     weld = ["*CONSTRAINED_SPOTWELD", f10(5, 101)]
     cn = ["*CONSTRAINED_NODAL_RIGID_BODY", f10(90, 0, 40)] + st(40, 5, 101)
     R, S9, S8 = TWO + RIGID3, st(9, 1, 2, 3, 301), st(8, *range(1, 9))
+    # 묶는 접촉 — starter 는 묶인 종속(SURFA) 절점을 벽에서 뺀다(메시지 446). 두께 2 의 판을 종속 쪽으로 묶어 -0.5 의 벽에 1 m/s 로 떨어뜨리면 -2.0 까지 지나가고, 주 쪽으로 묶으면 -0.5 에서 선다(엔진, 2026-12-26)
+    tie = lambda a, b, ta=3, kw="*CONTACT_TIED_SURFACE_TO_SURFACE": [kw, f10(a, b, ta, 3), f10(0.0), f10(1.0, 1.0)]
+    for name, deck, says in (
+            ("종속 파트 · 절점 모두", TWO + tie(1, 2) + plane(), True), ("종속 파트 · _OFFSET", TWO + tie(1, 2, kw="*CONTACT_TIED_SURFACE_TO_SURFACE_OFFSET") + plane(), True),
+            ("종속 절점 세트", TWO + st(6, 101, 102) + tie(6, 1, 4, "*CONTACT_TIED_NODES_TO_SURFACE") + plane(), True), ("종속 세그먼트 세트", TWO + ["*SET_SEGMENT", f10(6), f10(5, 6, 7, 8)] + tie(6, 2, 0) + plane(), True),
+            ("종속 파트 세트", TWO + ["*SET_PART_LIST", f10(6), f10(1)] + tie(6, 2, 2) + plane(), True), ("종속 절점이 든 세트의 벽", TWO + S8 + tie(1, 2) + plane(8), True), ("네모 판", TWO + tie(1, 2) + flat(), True),
+            ("벽의 세트에 주 쪽만 들었다", TWO + S8 + tie(2, 1) + plane(8), False), ("종속 쪽을 NSIDEX 로 뺀 벽", TWO + S8 + tie(1, 2) + plane(0, 8), False),
+            ("묶지 않는 접촉", TWO + tie(1, 2, kw="*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE") + plane(), False)):
+        rc, o, _ = run(deck)
+        kw = next(l for l in deck if l.startswith("*RIGIDWALL"))
+        say = run.why(kw)
+        check("%s묶음 · %s — %s" % ("★" if says else "", name, "묶인 절점은 벽에 걸리지 않는다고 말한다" if says else "말할 것이 없다"),
+              kw in o.keys() and run.cls(kw) == ("approx" if says else "exact") and ("446" in say and "*CONTACT_TIED" in say) == says, (run.cls(kw), say))
     for name, deck, cls, words in (
             ("강체 · RWPNAL 없음 · 절점 모두", R + plane(), "approx", ("강체 3", "RWPNAL", "무게중심")),
             ("강체 · RWPNAL 1 · 절점 모두", R + pen(1.0) + plane(), "dropped", ("강체 3", "무게중심")),
@@ -2994,6 +3008,30 @@ def erosion(run):
     check("★*SECTION_TSHELL 의 SHRF 를 말한다", "SHRF 0.5" in run.why(T), run.why(T))
 
 
+def members(run):
+    """세트의 번호 칸 — 글(`abc`)은 starter 가 오류 100103 으로 멈추고 `3x` 는 말없이 3 으로 읽는다. 덱에 없는 절점 · 파트 · 요소는 경고 1902 로 빼고, 세그먼트 세트에 없는 절점이 있으면 오류 1903 으로
+    멈춘다(모두 starter 로 재 봄, 2026-12-26). 예전엔 넷 다 `exact` 라 했다"""
+    print("Z3 세트의 멤버")
+    SPC = ["*BOUNDARY_SPC_SET", f10(11, 0, 1)]
+    for cell in ("abc", "3x"):
+        rc, o, _ = run(TWO + ["*SET_NODE_LIST", f10(11), f10(1, 2, cell, 4)] + SPC)
+        check("★번호 칸의 글 「%s」 — 세트와 그 세트에 건 카드를 빼고 까닭을 말한다" % cell, all(run.cls(k) == "dropped" and k not in o.keys() and w in run.why(k) for k, w in (("*SET_NODE_LIST", "덱 결함"), ("*SET_NODE_LIST", cell), (SPC[0], "세트 11"))), [(run.cls(k), run.why(k)) for k in ("*SET_NODE_LIST", SPC[0])])
+    rc, o, _ = run(TWO + ["*SET_NODE_LIST", f10(11), f10(1, 2, 3, 9999)] + SPC)
+    check("★일부 절점만 없는 세트 — 몇 개가 빠지는지 말한다", run.cls("*SET_NODE_LIST") == "approx" and "절점 1 개" in run.why("*SET_NODE_LIST") and "1902" in run.why("*SET_NODE_LIST") and SPC[0] in o.keys(), run.why("*SET_NODE_LIST"))
+    rc, o, _ = run(TWO + ["*SET_NODE_LIST", f10(11), f10(1, 2, 3)] + SPC)
+    check("다 있는 세트는 그대로다", run.cls("*SET_NODE_LIST") == "exact" and o.of("*SET_NODE_LIST") == [[f10(11), f10(1, 2, 3)]], run.why("*SET_NODE_LIST"))
+    rc, o, _ = run(TWO + ["*SET_PART_LIST", f10(11), f10(1, 999)] + ["*INITIAL_VELOCITY_GENERATION", f10(11, 1, 0.0, 0.0, 0.0, -4.0), f10(0.0)])
+    check("★없는 파트", run.cls("*SET_PART_LIST") == "approx" and "파트 1 개" in run.why("*SET_PART_LIST"), run.why("*SET_PART_LIST"))
+    rc, o, _ = run(TWO + ["*SET_SOLID", f10(11), f10(1, 2, 999)])
+    check("★없는 요소", run.cls("*SET_SOLID") == "approx" and "요소 1 개" in run.why("*SET_SOLID"), run.why("*SET_SOLID"))
+    PRESS = ["*LOAD_SEGMENT_SET", f10(11, 3, 1.0)]
+    rc, o, _ = run(TWO + CV + ["*SET_SEGMENT", f10(11), f10(1, 2, 3, 4), f10(5, 6, 7, 9999)] + PRESS)
+    check("★없는 절점을 쓰는 세그먼트만 빼고 말한다", run.cls("*SET_SEGMENT") == "approx" and "세그먼트 1 개" in run.why("*SET_SEGMENT") and [cells(l)[:4] for l in first(o, "*SET_SEGMENT")[1:]] == [["1", "2", "3", "4"]] and PRESS[0] in o.keys(),
+          (o.of("*SET_SEGMENT"), run.why("*SET_SEGMENT")))
+    rc, o, _ = run(TWO + CV + ["*SET_SEGMENT", f10(11), f10(5, 6, 7, 9999)] + PRESS)
+    check("★그런 세그먼트뿐이면 세트와 압력을 뺀다", all(k not in o.keys() and run.cls(k) == "dropped" for k in ("*SET_SEGMENT", PRESS[0])), [(k, run.why(k)) for k in ("*SET_SEGMENT", PRESS[0])])
+
+
 def titles(run):
     """`_ID` 카드는 벌마다 ID 줄(번호 · 제목)이 온다(Vol_I 5-76 · 5-130 · 33-99 · 33-115). 둘째 벌의 제목이 &로 시작하면 자료의 줄로 읽어, 없는 변수를 쓴다며 블록을 통째로 뺐다."""
     print("Z 둘째 벌의 ID 줄")
@@ -3018,6 +3056,10 @@ def titles(run):
         check("%s에 적은 없는 변수는 그대로 변수다" % name, kw not in o.keys() and run.cls(kw) == "dropped" and "변수 &nope" in run.why(kw), (o.of(kw), run.why(kw)))
     rc, o, _ = run(DECK + v + [PRE, f10(1) + "a", f10(13, 3, 1.0), f10(13, "&v"), f10(13, 3, 2.0)])
     check("두 칸으로도 서는 카드(압력)에서 정의가 있는 이름은 카드의 칸이다", "변수 &v" not in run.why(PRE) and "곡선 7" in run.why(PRE), (o.of(PRE), run.why(PRE)))
+    # ID 줄을 하나만 적은 블록 — 가운데 카드가 「세트 &없는변수」 뿐이면 제목으로 보아 그 하중을 말없이 뺐다(2026-12-26). 벌마다 ID 줄이면 앞 카드에 카드가 바로 이어지지 않는다
+    for name, rows in (("넷째까지", [f10(13, 3, 1.0), f10(13, "&nope"), f10(13, 3, 2.0), f10(13, 3, 3.0)]), ("둘째 · 셋째가 이어지는", [f10(13, 3, 1.0), f10(13, 3, 2.0), f10(13, "&nope"), f10(13, 3, 3.0)])):
+        rc, o, _ = run(DECK + [PRE, f10(1) + "a"] + rows)
+        check("★ID 줄 하나 · %s 카드 — 값이 없는 변수의 카드를 제목으로 보지 않는다" % name, PRE not in o.keys() and "*LOAD_SEGMENT_SET" not in o.keys() and run.cls(PRE) == "dropped" and "변수 &nope" in run.why(PRE), (o.of(PRE), run.cls(PRE), run.why(PRE)))
     rows = ["1,first", "11,0,1", "2,&bolt", "12,0,0,1"]
     rc, o, _ = run(DECK + [SPC] + rows)
     check("★쉼표로 적은 카드에서도", len(first(o, SPC)) == 4 and "&bolt" in first(o, SPC)[2] and "변수" not in run.why(SPC), (o.of(SPC), run.why(SPC)))
@@ -3117,7 +3159,7 @@ def main():
     root = tempfile.mkdtemp(prefix="koorm_export_or_")
     try:
         run = Run(os.path.abspath(sys.argv[1]), root)
-        for f in (mesh, curve, scales, rigid, contact, parts, laminate, substitutes, viscous, loads, refs, forms, variables, undefined, pointers, lost, unread, named, numbers, scoped, options, received, blanks, rubbers, remarks, named_away, beam_cards, marks, stacked, commas, frictions, particles, erosion, titles, stops, layers, spot_welds, weld_nodes, wall_nodes, speeds, ledger):
+        for f in (mesh, curve, scales, rigid, contact, parts, laminate, substitutes, viscous, loads, refs, forms, variables, undefined, pointers, lost, unread, named, numbers, scoped, options, received, blanks, rubbers, remarks, named_away, beam_cards, marks, stacked, commas, frictions, particles, erosion, members, titles, stops, layers, spot_welds, weld_nodes, wall_nodes, speeds, ledger):
             f(run)
     finally:
         shutil.rmtree(root, ignore_errors=True)

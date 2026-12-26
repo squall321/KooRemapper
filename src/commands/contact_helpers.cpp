@@ -607,6 +607,7 @@ struct ct_FaceInfo {
     int nVerts;              // 3 (tri) or 4 (quad)
     int pid;                 // owning part ID
     int sourceIndex;         // index in original faces vector
+    bool closed;             // 이 면이 든 겉면이 닫혔다(솔리드 · 닫힌 셸) — 열린 변이 있는 판은 아니다
 };
 
 struct ct_CellKey {
@@ -632,6 +633,19 @@ static ct_CellKey ct_cellKey(const Vector3D& pos, double cellSize) {
              (int)std::floor(pos.z / cellSize) };
 }
 
+// 면 한 장에만 있는 변이 없으면 닫힌 겉면이다(솔리드의 겉면은 늘 그렇다)
+static bool ct_closedSurface(const std::vector<std::array<int,4>>& faces) {
+    std::unordered_map<unsigned long long, int> uses;
+    for (const auto& f : faces) {
+        const int n = (f[3] == f[2] || f[3] == 0) ? 3 : 4;
+        for (int k = 0; k < n; ++k) {
+            const auto e = std::minmax(f[k], f[(k + 1) % n]);
+            if (e.first != e.second) ++uses[(unsigned long long)(unsigned)e.first << 32 | (unsigned)e.second];
+        }
+    }
+    return std::none_of(uses.begin(), uses.end(), [](const auto& u) { return u.second == 1; });
+}
+
 static std::vector<ct_FaceInfo> ct_buildFaceInfo(
         const std::vector<std::array<int,4>>& faces,
         const KooRemapper::Mesh& mesh,
@@ -639,11 +653,13 @@ static std::vector<ct_FaceInfo> ct_buildFaceInfo(
     using namespace KooRemapper;
     std::vector<ct_FaceInfo> info;
     info.reserve(faces.size());
+    const bool closed = ct_closedSurface(faces);
     for (int idx = 0; idx < (int)faces.size(); ++idx) {
         ct_FaceInfo fi;
         fi.nodeIds = faces[idx];
         fi.pid = pid;
         fi.sourceIndex = idx;
+        fi.closed = closed;
 
         // Detect triangle (TET4 degenerate quad)
         bool isTri = (faces[idx][3] == faces[idx][2] ||
@@ -729,6 +745,29 @@ static void ct_insertFaceToGrid(
 
 // ---- B-4. Narrow phase check (4-stage) ----
 
+// 맞닿은 자리의 둘레에서 이어지는 옆면끼리인가 — 같은 쪽을 보는 두 면이 겹치지 않고 변만 맞댄다. 서로 맞은쪽을 보는 면은 여기 들지 않는다(틈 · 기울기 · 엇갈린 메시와
+// 상관없이 남는다). 열린 판은 끝끼리 맞댄 이음일 수 있어 가리지 않는다. 전엔 위아래로 쌓은 두 육면체의 옆면 넷까지 접촉 세트에 들었다(2026-12-26)
+static bool ct_sideBySide(const ct_FaceInfo& a, const ct_FaceInfo& b) {
+    if (!a.closed || !b.closed || a.normal.dot(b.normal) <= 0) return false;
+    const Vector3D n = (a.normal + b.normal).normalized();   // 이 방향으로 내려다본 두 면의 겹친 넓이를 잰다
+    std::vector<Vector3D> poly(a.verts, a.verts + a.nVerts);
+    for (int k = 0; k < b.nVerts && !poly.empty(); ++k) {    // a 를 b 의 변마다 자른다
+        const Vector3D in = n.cross(b.verts[(k + 1) % b.nVerts] - b.verts[k]);
+        std::vector<Vector3D> cut;
+        for (size_t i = 0; i < poly.size(); ++i) {
+            const Vector3D& p = poly[i];
+            const Vector3D& q = poly[(i + 1) % poly.size()];
+            const double sp = (p - b.verts[k]).dot(in), sq = (q - b.verts[k]).dot(in);
+            if (sp >= 0) cut.push_back(p);
+            if ((sp >= 0) != (sq >= 0)) cut.push_back(p + (q - p) * (sp / (sp - sq)));
+        }
+        poly.swap(cut);
+    }
+    double area = 0;
+    for (size_t i = 2; i < poly.size(); ++i) area += (poly[i - 1] - poly[0]).cross(poly[i] - poly[0]).dot(n) * 0.5;
+    return area < 0.01 * std::min(a.area, b.area);
+}
+
 static bool ct_narrowPhaseCheck(
         const ct_FaceInfo& fA, const ct_FaceInfo& fB,
         double gapTol, double cosThresh, double& gapOut) {
@@ -740,6 +779,7 @@ static bool ct_narrowPhaseCheck(
     // Stage 2: normal parallelism (direction-agnostic via |dot|)
     double absDot = std::abs(fA.normal.dot(fB.normal));
     if (absDot < cosThresh) return false;
+    if (ct_sideBySide(fA, fB)) return false;
 
     // Stage 3: vertex-to-plane projection (bilateral)
     // Check A's vertices against B's plane, and vice versa
@@ -1109,14 +1149,18 @@ static std::array<int,4> ct_segKey(std::array<int,4> f) {
     return topo::faceKey(f);
 }
 
-ct_Existing ct_existingContacts(const std::vector<std::string>& lines, const std::vector<std::string>& made, const std::vector<int>& gone,
-        const Mesh& mesh, bool tiedOnly) {
+ct_Existing ct_existingContacts(const std::vector<std::string>& lines, const include_closure::Closure& incl, const std::vector<std::string>& made,
+        const std::vector<int>& gone, const Mesh& mesh, bool tiedOnly) {
     std::vector<std::string> joined;
-    if (!made.empty()) {
+    const bool more = !made.empty() || !incl.files.empty();
+    if (more) {
         joined = lines;
-        deckscan::insertBeforeFirstEnd(joined, made);
+        if (!made.empty()) deckscan::insertBeforeFirstEnd(joined, made);
+        std::vector<std::string> in;   // 인클루드 안의 접촉 · 세트 — 주 덱 접촉 뒤에 이어 주 덱의 번호(gone)를 밀지 않는다
+        for (const auto& f : incl.files) in.insert(in.end(), f.lines.begin(), f.lines.end());
+        joined.insert(joined.begin() + static_cast<std::ptrdiff_t>(deckscan::firstEndLine(joined)), in.begin(), in.end());
     }
-    const std::vector<std::string>& L = made.empty() ? lines : joined;
+    const std::vector<std::string>& L = more ? joined : lines;
     const size_t end = deckscan::firstEndLine(L);
 
     ct_Existing ex;
@@ -1131,6 +1175,8 @@ ct_Existing ct_existingContacts(const std::vector<std::string>& lines, const std
         at[c.index] = ex.contacts.size();
         ex.contacts.push_back({c, tied, {}});
     }
+    const std::string blind = incl.complete() ? "" : "[contact] detect: 읽지 못한 *INCLUDE 가 있어 그 안의 접촉은 견주지 않았다 — 그 접촉이 덮은 쌍에 접촉을 하나 더 만들 수 있다";
+    ex.unread = blind;
     if (ex.contacts.empty()) return ex;
     ex.sets = ct_parseSets(L);
     ct_resolveSetRanges(ex.sets, mesh);
@@ -1144,16 +1190,17 @@ ct_Existing ct_existingContacts(const std::vector<std::string>& lines, const std
         if (ct_isSingle(e.def.type)) e.pids[1] = e.pids[0];
 
     size_t lost = 0;
+    std::string why;
     for (const auto& u : half.unresolved) {
         const auto it = u.what == "contact" ? at.find(u.index) : at.end();
         if (it == at.end()) continue;
         const ContactDef& c = ex.contacts[it->second].def;
         if (!u.side.empty() && (u.side == "slave" ? c.sstyp : c.mstyp) == 3) continue;   // 이 덱에 없는 파트 번호 — 견줄 쌍에 들지 않는다
-        if (lost++ == 0) ex.unread = " — [" + std::to_string(u.index) + "] " + c.fullKeyword + (u.side.empty() ? "" : " 의 " + u.side) + ": " + u.why;
+        if (lost++ == 0) why = " — [" + std::to_string(u.index) + "] " + c.fullKeyword + (u.side.empty() ? "" : " 의 " + u.side) + ": " + u.why;
     }
     if (lost > 0)
-        ex.unread = "[contact] detect: 이미 있는 접촉의 면 " + std::to_string(lost) +
-                    " 개를 파트로 풀지 못했다 — 그 접촉이 덮은 쌍에 접촉을 하나 더 만들 수 있다" + ex.unread;
+        ex.unread = "[contact] detect: 이미 있는 접촉의 면 " + std::to_string(lost) + " 개를 파트로 풀지 못했다 — 그 접촉이 덮은 쌍에 접촉을 하나 더 만들 수 있다" + why +
+                    (blind.empty() ? "" : ". 읽지 못한 *INCLUDE 안의 접촉도 견주지 않았다");
     return ex;
 }
 

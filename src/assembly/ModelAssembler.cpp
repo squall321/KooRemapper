@@ -736,6 +736,7 @@ static void ma_definedIdsIn(const std::vector<std::string>& lines, int fam, std:
 // 글자로 보이지 않는 번호도 센다(2026-12-26 — 예전엔 둘 다 새 곡선이 그 번호를 다시 냈다 · rc 0).
 //   매개변수(`&이름`)로 적은 번호 — *PARAMETER 의 정수 값. 같은 이름의 정의가 여럿이면 모두 센다(넘쳐도 번호를 더 띄울 뿐이다)
 //   `*DEFINE_TABLE_MATRIX` 의 곡선 — 표 번호 다음부터 잇따른다(Vol_I 17-444 비고 1 의 같은 꼴 — 표 1000 · 곡선 1001 ~ 1004)
+//   `*DEFINE_TABLE_COMPACT` 가 짓는 표 · 곡선 — 번호를 매뉴얼이 말하지 않는다(17-440 비고 1). 세지 못하므로 unknown 으로 말한다
 std::set<int> ModelAssembler::curveIds(const std::vector<const std::vector<std::string>*>& files, std::string& unknown) {
     std::set<int> ids;
     auto add = [&ids](long long id, long long more) {
@@ -743,13 +744,14 @@ std::set<int> ModelAssembler::curveIds(const std::vector<const std::vector<std::
     };
     std::vector<std::pair<std::string, long long>> named;   // 매개변수로 적은 번호 칸 · 그 뒤에 잇따르는 곡선 수
     for (const auto* L : files) {
-        bool glued = false, matrix = false, title = false;
+        bool glued = false, matrix = false, compact = false, title = false;
         int card = 0;        // 다음에 읽을 카드 — 1 번호 · 2 행렬의 크기 · 0 없음
         std::string cell;
         for (const auto& line : *L) {
             if (!line.empty() && line[0] == '*') {
                 const std::string up = kw_upper(line);
                 matrix = up.rfind("*DEFINE_TABLE_MATRIX", 0) == 0;
+                compact = up.rfind("*DEFINE_TABLE_COMPACT", 0) == 0;
                 // 번호 칸 바로 뒤에 글이 붙는 카드 — FID I10 · HEADING A70, TBID I10 · FILENAME A70
                 glued = matrix || up.rfind("*DEFINE_FUNCTION", 0) == 0;
                 card = glued || up.rfind("*DEFINE_CURVE", 0) == 0 || up.rfind("*DEFINE_TABLE", 0) == 0 ? 1 : 0;
@@ -766,6 +768,7 @@ std::set<int> ModelAssembler::curveIds(const std::vector<const std::vector<std::
                 const size_t at = head.find_first_not_of(" \t");
                 cell = at == std::string::npos ? std::string() : head.substr(at, head.find_first_of(" ,\t", at) - at);
                 card = matrix ? 2 : 0;
+                if (compact && unknown.empty()) unknown = "*DEFINE_TABLE_COMPACT " + cell + " 이 스스로 짓는 곡선 번호(매뉴얼에 규칙이 없다)";
             } else {                                        // NROW · NCOL — 곡선은 열마다 하나(NROW 가 음수면 행마다), 머리 하나는 뺀다
                 std::string t = line;
                 std::replace(t.begin(), t.end(), ',', ' ');
@@ -4830,9 +4833,18 @@ bool ModelAssembler::processPlacedReferences(std::vector<std::string>& lines, co
         // 5a. 재질에 붙은 파손 기준 — 첫 칸이 MID 다. 새 조각이 번호를 물려받은 재질의 기준을 가져오면 밖에 적어 둔 것은 뺀다(한 재질에 두 장이 된다)
         if (kw == "*MAT_ADD_EROSION" || kw == "*MAT_ADD_EROSION_TITLE") {
             const size_t c1 = kw == "*MAT_ADD_EROSION" ? 0 : 1;
-            const int mid = c1 < b.data.size() ? headId(rawLines_[b.data[c1]], b.w) : -1;
-            if (!r.erosion.count(mid)) continue;
-            record("moved", "ID", kw, b.data[c1], "재질 " + std::to_string(mid) + " 의 파손 기준이라 지웠습니다 — 새 조각이 그 재질의 기준을 가져옵니다");
+            std::vector<int> mids;                       // 카드는 재질 하나에 다섯 장까지다(Vol_II 2-80) — 더 있으면 그 뒤는 다른 재질의 것이다
+            for (size_t k = c1; k < b.data.size(); k += c1 + 5) mids.push_back(headId(rawLines_[b.data[k]], b.w));
+            const auto mid = std::find_if(mids.begin(), mids.end(), [&](int m) { return r.erosion.count(m) > 0; });
+            if (mid == mids.end()) continue;
+            const std::string what = "재질 " + std::to_string(*mid) + " 의 파손 기준이라 지웠습니다 — 새 조각이 그 재질의 기준을 가져옵니다";
+            if (mids.size() == 1) record("moved", "ID", kw, b.data[c1], what);
+            else {
+                std::string rest;
+                for (int m : mids) if (m > 0 && !r.erosion.count(m)) rest += (rest.empty() ? "재질 " : ", ") + std::to_string(m);
+                record("left", "ID", kw, b.data[c1], what + ". 한 키워드 아래 카드가 " + std::to_string(b.data.size() - c1) + " 줄이라(매뉴얼은 재질 하나에 다섯 장까지) 나머지 줄" +
+                       (rest.empty() ? "" : "(" + rest + ")") + "도 함께 지워졌습니다 — 재질마다 *MAT_ADD_EROSION 을 따로 적으세요");
+            }
             pidRefRewrites_[b.kwLine] = {};
             for (size_t li : b.data) pidRefRewrites_[li] = {};
         }
@@ -13112,6 +13124,20 @@ bool ModelAssembler::applyElform(const ElformOperation& op) {
             if (k != secKind.end() && k->second == 1 && (aliasKind < 0 || aliasKind == 1)) look.insert(pid);
         }
         if (shellMidsOffRefused("elform", look, named, keepWhy)) return false;
+    }
+    else {   // 변환 옵션을 단 채 리더가 읽지 않는 셸 블록(COMPOSITE 와 쌓은 꼴) — 메시에 없어 옵션을 떼지 못한다. 예전엔 섹션만 1차로 바꿔 옵션과 어긋났다(2026-12-26 · rc 0)
+        std::string kw;
+        int fw = 8;
+        const int deckFw = deckFieldWidth(rawLines_);
+        for (const auto& l : rawLines_) {
+            if (deckscan::isKeywordLine(l)) {
+                const auto info = parseElementKeyword(l);
+                kw = info.family == ElemFamily::SHELL && info.conversion && !gridReaderReadsKeyword(l) ? info.keyword : std::string();
+                fw = keywordFieldWidth(l, deckFw);
+            } else if (!kw.empty() && !cardcut::isCommentLine(l) && !cardcut::isBlank(l) && !compositePlyLine(l, fw))
+                keepWhy.emplace(deckscan::fieldInt(deckscan::cardFields(l, fw), 1), "ELFORM 23 · 24 여야 하는 파트의 것이다(Vol_I *ELEMENT_SHELL Remark 9) — 셸이 " + kw +
+                                " 에 있고, 읽지 않는 꼴이라 elform 이 변환 옵션을 떼지 못한다");
+        }
     }
     for (int pid : cardless) {
         const std::string opt = optionPartWhy(pid);
@@ -22094,220 +22120,7 @@ bool ModelAssembler::applyLoad(const LoadOperation& op) {
 // ============================================================================
 namespace {
 
-struct CaFaceInfo {
-    std::array<int,4> nodeIds;
-    double verts[4][3];
-    double normal[3];
-    double area;
-    double centroid[3];
-    double radius;     // max distance from centroid to any vertex
-    int nVerts;
-    int pid;
-    int sourceIndex;   // index in original faces vector
-};
-
-struct CaCellKey {
-    int ix, iy, iz;
-    bool operator==(const CaCellKey& o) const {
-        return ix == o.ix && iy == o.iy && iz == o.iz;
-    }
-};
-
-struct CaCellKeyHash {
-    size_t operator()(const CaCellKey& k) const {
-        size_t h = size_t(k.ix) * 73856093ULL;
-        h ^= size_t(k.iy) * 19349663ULL;
-        h ^= size_t(k.iz) * 83492791ULL;
-        return h;
-    }
-};
-
-struct CaContactPair {
-    int pidA, pidB;
-    int faceA, faceB;
-    double gap;
-};
-
-// Build face info with radius/pid for contact detection
-static std::vector<CaFaceInfo> ca_buildFaceInfo(
-        const std::vector<std::array<int,4>>& faces,
-        const KooRemapper::Mesh& mesh, int pid) {
-    std::vector<CaFaceInfo> infos;
-    infos.reserve(faces.size());
-    for (int fi = 0; fi < (int)faces.size(); ++fi) {
-        const auto& f = faces[fi];
-        CaFaceInfo ci;
-        ci.nodeIds = f;
-        ci.pid = pid;
-        ci.sourceIndex = fi;
-        bool isTri = (f[3] == f[2] || f[3] == 0);
-        ci.nVerts = isTri ? 3 : 4;
-
-        bool valid = true;
-        for (int k = 0; k < ci.nVerts; ++k) {
-            const auto* nd = mesh.getNode(f[k]);
-            if (!nd) { valid = false; break; }
-            ci.verts[k][0] = nd->position.x;
-            ci.verts[k][1] = nd->position.y;
-            ci.verts[k][2] = nd->position.z;
-        }
-        if (!valid) continue;
-        if (isTri) { ci.verts[3][0]=ci.verts[2][0]; ci.verts[3][1]=ci.verts[2][1]; ci.verts[3][2]=ci.verts[2][2]; }
-
-        // Normal via diagonal cross product
-        double d1[3] = {ci.verts[2][0]-ci.verts[0][0], ci.verts[2][1]-ci.verts[0][1], ci.verts[2][2]-ci.verts[0][2]};
-        double d2[3] = {ci.verts[3][0]-ci.verts[1][0], ci.verts[3][1]-ci.verts[1][1], ci.verts[3][2]-ci.verts[1][2]};
-        ci.normal[0] = d1[1]*d2[2] - d1[2]*d2[1];
-        ci.normal[1] = d1[2]*d2[0] - d1[0]*d2[2];
-        ci.normal[2] = d1[0]*d2[1] - d1[1]*d2[0];
-        double mag = ld_mag(ci.normal);
-        ci.area = mag * 0.5;
-        if (mag > 1e-30) { ci.normal[0]/=mag; ci.normal[1]/=mag; ci.normal[2]/=mag; }
-        if (ci.area < 1e-20) continue;
-
-        // Centroid
-        ci.centroid[0]=ci.centroid[1]=ci.centroid[2]=0;
-        for (int k = 0; k < ci.nVerts; ++k) {
-            ci.centroid[0]+=ci.verts[k][0]; ci.centroid[1]+=ci.verts[k][1]; ci.centroid[2]+=ci.verts[k][2];
-        }
-        ci.centroid[0]/=ci.nVerts; ci.centroid[1]/=ci.nVerts; ci.centroid[2]/=ci.nVerts;
-
-        // Radius: max distance from centroid to any vertex
-        ci.radius = 0;
-        for (int k = 0; k < ci.nVerts; ++k) {
-            double dx = ci.verts[k][0]-ci.centroid[0];
-            double dy = ci.verts[k][1]-ci.centroid[1];
-            double dz = ci.verts[k][2]-ci.centroid[2];
-            double dist = std::sqrt(dx*dx+dy*dy+dz*dz);
-            if (dist > ci.radius) ci.radius = dist;
-        }
-        infos.push_back(ci);
-    }
-    return infos;
-}
-
-static double ca_averageFaceSize(const std::vector<CaFaceInfo>& faces) {
-    if (faces.empty()) return 1.0;
-    double sum = 0;
-    for (const auto& f : faces) sum += std::sqrt(f.area);
-    return sum / faces.size();
-}
-
-// 4-stage narrow phase check (same algorithm as ct_narrowPhaseCheck)
-static bool ca_narrowPhaseCheck(
-        const CaFaceInfo& fA, const CaFaceInfo& fB,
-        double gapTol, double cosThresh, double& gapOut) {
-    // Stage 1: centroid distance pre-filter
-    double dx=fA.centroid[0]-fB.centroid[0], dy=fA.centroid[1]-fB.centroid[1], dz=fA.centroid[2]-fB.centroid[2];
-    double centDist = std::sqrt(dx*dx+dy*dy+dz*dz);
-    if (centDist > fA.radius + fB.radius + gapTol) return false;
-
-    // Stage 2: normal parallelism
-    double absDot = std::abs(ld_dot(fA.normal, fB.normal));
-    if (absDot < cosThresh) return false;
-
-    // Stage 3: bilateral vertex-to-plane projection
-    double minGap = 1e30;
-    // A → B plane
-    for (int k = 0; k < fA.nVerts; ++k) {
-        double diff[3] = {fA.verts[k][0]-fB.centroid[0], fA.verts[k][1]-fB.centroid[1], fA.verts[k][2]-fB.centroid[2]};
-        double gap_k = std::abs(ld_dot(diff, fB.normal));
-        double dotN = ld_dot(diff, fB.normal);
-        double px = fA.verts[k][0] - fB.normal[0]*dotN;
-        double py = fA.verts[k][1] - fB.normal[1]*dotN;
-        double pz = fA.verts[k][2] - fB.normal[2]*dotN;
-        double pdx=px-fB.centroid[0], pdy=py-fB.centroid[1], pdz=pz-fB.centroid[2];
-        double projDist = std::sqrt(pdx*pdx+pdy*pdy+pdz*pdz);
-        if (projDist < fB.radius + gapTol) {
-            if (gap_k < minGap) minGap = gap_k;
-        }
-    }
-    // B → A plane
-    for (int k = 0; k < fB.nVerts; ++k) {
-        double diff[3] = {fB.verts[k][0]-fA.centroid[0], fB.verts[k][1]-fA.centroid[1], fB.verts[k][2]-fA.centroid[2]};
-        double gap_k = std::abs(ld_dot(diff, fA.normal));
-        double dotN = ld_dot(diff, fA.normal);
-        double px = fB.verts[k][0] - fA.normal[0]*dotN;
-        double py = fB.verts[k][1] - fA.normal[1]*dotN;
-        double pz = fB.verts[k][2] - fA.normal[2]*dotN;
-        double pdx=px-fA.centroid[0], pdy=py-fA.centroid[1], pdz=pz-fA.centroid[2];
-        double projDist = std::sqrt(pdx*pdx+pdy*pdy+pdz*pdz);
-        if (projDist < fA.radius + gapTol) {
-            if (gap_k < minGap) minGap = gap_k;
-        }
-    }
-    if (minGap > gapTol) return false;
-    gapOut = minGap;
-    return true;
-}
-
-// Detect contacting faces between two parts using spatial hash grid
-static std::vector<CaContactPair> ca_detectContacting(
-        const std::vector<std::array<int,4>>& facesA,
-        const std::vector<std::array<int,4>>& facesB,
-        const KooRemapper::Mesh& mesh,
-        int pidA, int pidB,
-        double gapTolerance, double normalAngleDeg) {
-    auto infoA = ca_buildFaceInfo(facesA, mesh, pidA);
-    auto infoB = ca_buildFaceInfo(facesB, mesh, pidB);
-    if (infoA.empty() || infoB.empty()) return {};
-
-    double avgSize = (ca_averageFaceSize(infoA) + ca_averageFaceSize(infoB)) * 0.5;
-    double cellSize = std::max(avgSize, gapTolerance * 2.0);
-    cellSize = std::max(cellSize, 1e-10);
-    double cosThresh = std::cos(normalAngleDeg * 3.14159265358979323846 / 180.0);
-
-    // Build grid from B (master)
-    std::unordered_map<CaCellKey, std::vector<int>, CaCellKeyHash> grid;
-    for (int j = 0; j < (int)infoB.size(); ++j) {
-        const auto& fi = infoB[j];
-        double minX=fi.verts[0][0], maxX=minX, minY=fi.verts[0][1], maxY=minY, minZ=fi.verts[0][2], maxZ=minZ;
-        for (int k=1; k<fi.nVerts; ++k) {
-            if (fi.verts[k][0]<minX) minX=fi.verts[k][0]; if (fi.verts[k][0]>maxX) maxX=fi.verts[k][0];
-            if (fi.verts[k][1]<minY) minY=fi.verts[k][1]; if (fi.verts[k][1]>maxY) maxY=fi.verts[k][1];
-            if (fi.verts[k][2]<minZ) minZ=fi.verts[k][2]; if (fi.verts[k][2]>maxZ) maxZ=fi.verts[k][2];
-        }
-        int ixMin=(int)std::floor(minX/cellSize), ixMax=(int)std::floor(maxX/cellSize);
-        int iyMin=(int)std::floor(minY/cellSize), iyMax=(int)std::floor(maxY/cellSize);
-        int izMin=(int)std::floor(minZ/cellSize), izMax=(int)std::floor(maxZ/cellSize);
-        for (int ix=ixMin; ix<=ixMax; ++ix)
-            for (int iy=iyMin; iy<=iyMax; ++iy)
-                for (int iz=izMin; iz<=izMax; ++iz)
-                    grid[{ix,iy,iz}].push_back(j);
-    }
-
-    // Query with A (slave)
-    std::set<std::pair<int,int>> candidates;
-    for (int i = 0; i < (int)infoA.size(); ++i) {
-        const auto& fi = infoA[i];
-        double minX=fi.verts[0][0], maxX=minX, minY=fi.verts[0][1], maxY=minY, minZ=fi.verts[0][2], maxZ=minZ;
-        for (int k=1; k<fi.nVerts; ++k) {
-            if (fi.verts[k][0]<minX) minX=fi.verts[k][0]; if (fi.verts[k][0]>maxX) maxX=fi.verts[k][0];
-            if (fi.verts[k][1]<minY) minY=fi.verts[k][1]; if (fi.verts[k][1]>maxY) maxY=fi.verts[k][1];
-            if (fi.verts[k][2]<minZ) minZ=fi.verts[k][2]; if (fi.verts[k][2]>maxZ) maxZ=fi.verts[k][2];
-        }
-        int ixMin=(int)std::floor(minX/cellSize)-1, ixMax=(int)std::floor(maxX/cellSize)+1;
-        int iyMin=(int)std::floor(minY/cellSize)-1, iyMax=(int)std::floor(maxY/cellSize)+1;
-        int izMin=(int)std::floor(minZ/cellSize)-1, izMax=(int)std::floor(maxZ/cellSize)+1;
-        for (int ix=ixMin; ix<=ixMax; ++ix)
-            for (int iy=iyMin; iy<=iyMax; ++iy)
-                for (int iz=izMin; iz<=izMax; ++iz) {
-                    auto it = grid.find({ix,iy,iz});
-                    if (it == grid.end()) continue;
-                    for (int j : it->second) candidates.insert({i,j});
-                }
-    }
-
-    // Narrow phase
-    std::vector<CaContactPair> results;
-    for (const auto& [i, j] : candidates) {
-        double gap;
-        if (ca_narrowPhaseCheck(infoA[i], infoB[j], gapTolerance, cosThresh, gap)) {
-            results.push_back({pidA, pidB, infoA[i].sourceIndex, infoB[j].sourceIndex, gap});
-        }
-    }
-    return results;
-}
+// 맞닿은 면 찾기는 단독 contact 의 `ct_detectContacting` 하나다(전엔 여기에 같은 셈의 사본이 있었다)
 
 // Get LS-DYNA contact keyword from preset name
 static std::string ca_getContactKeyword(const std::string& type) {
@@ -22476,7 +22289,7 @@ bool ModelAssembler::applyContact(const ContactOperation& op) {
                     std::cout << "[WARN] [contact] No surface for facing filter (slave:"
                               << slavePids[0] << " master:" << masterPids[0] << ")\n";
                 } else {
-                    auto pairs = ca_detectContacting(sFacesAll, mFacesAll, baseMesh_,
+                    auto pairs = ct_detectContacting(sFacesAll, mFacesAll, baseMesh_,
                         slavePids[0], masterPids[0], act.tolerance, act.normalAngle);
                     if (pairs.empty()) {
                         std::cout << "[WARN] [contact] No facing segments between PID "
@@ -22564,7 +22377,7 @@ bool ModelAssembler::applyContact(const ContactOperation& op) {
                 };
                 auto sFaces = surface(act.slave);
                 auto mFaces = surface(act.master);
-                auto pairs = ca_detectContacting(sFaces, mFaces, baseMesh_,
+                auto pairs = ct_detectContacting(sFaces, mFaces, baseMesh_,
                     slavePid, masterPid, act.tolerance, act.normalAngle);
                 std::cout << "[contact] Detected " << pairs.size() << " facing pairs between PID "
                           << slavePid << " and PID " << masterPid << "\n";
@@ -22612,8 +22425,8 @@ bool ModelAssembler::applyContact(const ContactOperation& op) {
             }
 
             // subtract_existing — 이 쌍을 묶은 TIED 접촉(파트 · SET_PART · SET_SEGMENT 쪽)의 세그먼트를 감지한 면에서 뺀다. 단독
-            // contact 와 같은 함수 · 같은 뜻이다(2026-12-03 · B10 — 예전엔 읽기만 하고 TODO 로 버렸다). 접촉 · 세트는 지금 주 덱 줄에서
-            // 읽는다(단독 op 과 같다 — 인클루드 안의 접촉은 보지 않는다)
+            // contact 와 같은 함수 · 같은 뜻이다(2026-12-03 · B10 — 예전엔 읽기만 하고 TODO 로 버렸다). 접촉 · 세트는 지금 주 덱 줄과
+            // 인클루드에서 읽는다(단독 op 과 같다)
             // skip_existing 도 같은 읽기를 쓴다(2026-12-26 — 전엔 두 쪽을 파트 번호로 건 접촉만 알아봐, 파트 · 세그먼트 세트로 묶인 쌍에 접촉을 하나 더 만들었다 · rc 0).
             //   이 op 의 앞 동작과 앞 op 이 만들었지만 아직 덱에 넣지 않은 접촉도 본다
             ct_Existing existing;
@@ -22622,7 +22435,7 @@ bool ModelAssembler::applyContact(const ContactOperation& op) {
                 for (const auto& b : addedKeywordBlocks_)
                     if (b.find("*CONTACT_") != std::string::npos || b.find("*SET_") != std::string::npos) made.push_back(b);
                 made.insert(made.end(), insertBlocks.begin(), insertBlocks.end());
-                existing = ct_existingContacts(rawLines_, made, {}, baseMesh_, act.skipExisting != "all");
+                existing = ct_existingContacts(rawLines_, incl_, made, {}, baseMesh_, act.skipExisting != "all");
                 if (!existing.unread.empty()) std::cout << "[WARN] " << existing.unread << "\n";
             }
 
@@ -22642,7 +22455,7 @@ bool ModelAssembler::applyContact(const ContactOperation& op) {
                             continue;
                     }
 
-                    auto pairs = ca_detectContacting(pidFaces[pidA], pidFaces[pidB],
+                    auto pairs = ct_detectContacting(pidFaces[pidA], pidFaces[pidB],
                         baseMesh_, pidA, pidB, act.tolerance, act.normalAngle);
                     if (pairs.empty()) continue;
 
@@ -26379,6 +26192,11 @@ void ModelAssembler::filletPidRefs(const std::map<int, int>& origToNew) {
     };
     const auto blocks = rsCollectBlocks(rawLines_);
     std::vector<bool> handled(blocks.size(), false);
+    std::set<int> origs;                          // 칸을 아는 카드(partrefs)에서 찾을 원 PID — restack 의 훑기와 같다
+    for (const auto& [o, n] : origToNew) origs.insert(o);
+    std::map<size_t, cardcut::Block> cutBlocks;
+    for (auto& cb : cardcut::blocks(rawLines_)) { const size_t at = cb.kwLine; cutBlocks.emplace(at, std::move(cb)); }
+    const int scanFw = deckFieldWidth(rawLines_);
 
     // 0. *INCLUDE — 그 안은 읽지 않았다(원 PID 를 가리키는 자리가 있어도 새 PID 를 더하지 못한다)
     {
@@ -26475,7 +26293,7 @@ void ModelAssembler::filletPidRefs(const std::map<int, int>& origToNew) {
         const auto& b = blocks[bi];
         cw = static_cast<int>(g_rsCw = b.w);
         if (!rsStarts(b.kw, "*CONTACT")) continue;
-        handled[bi] = true;
+        handled[bi] = !partrefs::partContact(b.kw);
         const auto at = contactCard1.find(b.kwLine);
         if (at == contactCard1.end()) continue;
         const size_t li = at->second;
@@ -26509,7 +26327,7 @@ void ModelAssembler::filletPidRefs(const std::map<int, int>& origToNew) {
         add("PID", b.kw, li, "moved", how);
     }
 
-    // 3. 스칼라 PID 칸 — 원 PID 하나만 가리킨다(보고만)
+    // 3. 스칼라 PID 칸 — 원 PID 하나만 가리킨다(보고만). 쌓인 줄까지 본다(restack 과 같다)
     for (size_t bi = 0; bi < blocks.size(); ++bi) {
         const auto& b = blocks[bi];
         cw = static_cast<int>(g_rsCw = b.w);
@@ -26519,12 +26337,15 @@ void ModelAssembler::filletPidRefs(const std::map<int, int>& origToNew) {
             handled[bi] = true;
             const size_t k = rsFirstCard(b.kw);
             if (k >= b.data.size()) break;
+            auto one = [&](size_t li, int v) {
+                add("PID", b.kw, li, "manual", "원 PID " + std::to_string(v) + " 하나만 가리킵니다 — 새 PID " + std::to_string(origToNew.at(v)) +
+                    " 에도 같은 카드를 더하거나 `_SET` 변형으로 두 파트를 담으세요");
+            };
+            if (partrefs::lines(rawLines_, cutBlocks[b.kwLine], scanFw, origs, one)) break;
             const auto f = rsCardFields(rawLines_[b.data[k]]);
             for (int q = 0; q < 2 && sk.fields[q] >= 0; ++q) {
                 const int v = rsIntField(f, static_cast<size_t>(sk.fields[q]));
-                if (isOrig(v))
-                    add("PID", b.kw, b.data[k], "manual", "원 PID " + std::to_string(v) + " 하나만 가리킵니다 — 새 PID " + std::to_string(origToNew.at(v)) +
-                        " 에도 같은 카드를 더하거나 `_SET` 변형으로 두 파트를 담으세요");
+                if (isOrig(v)) one(b.data[k], v);
             }
             break;
         }
@@ -26571,7 +26392,12 @@ void ModelAssembler::filletPidRefs(const std::map<int, int>& origToNew) {
         cw = static_cast<int>(g_rsCw = b.w);
         bool skip = false;
         for (const char* p : kMaybeSkipKws) if (rsStarts(b.kw, p)) { skip = true; break; }
-        if (skip || partrefs::noPartCell(b.kw)) continue;
+        const bool contact = partrefs::partContact(b.kw);   // *CONTACT_ENTITY · _SPG … — 원 파트가 남아 카드는 맞지만 새 파트는 그 접촉에 들지 않는다
+        if ((skip && !contact) || partrefs::noPartCell(b.kw)) continue;
+        if (partrefs::lines(rawLines_, cutBlocks[b.kwLine], scanFw, origs, [&](size_t li, int v) {
+                add("PID", b.kw, li, "maybe", contact ? "원 PID " + std::to_string(v) + " 을 바로 적는 접촉입니다 — 새 PID " + std::to_string(origToNew.at(v)) + " 은 이 접촉에 들지 않습니다"
+                                                      : "화이트리스트 밖입니다 — 이 줄이 원 PID " + std::to_string(v) + " 을 가리킵니다");
+            })) continue;
         for (size_t m = 0; m < b.data.size(); ++m) {
             const auto f = rsCardFields(rawLines_[b.data[m]]);
             for (size_t q = 0; q < f.size(); ++q)

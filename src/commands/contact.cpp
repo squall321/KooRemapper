@@ -1249,7 +1249,7 @@ int runContact(const std::string& yamlFile, ConsoleOutput& console) {
                 // 이미 있는 접촉 — 이 목록의 앞 동작이 만든 것(아직 덱에 넣지 않았다)도 보고, 지우기로 한 것은 뺀다(2026-12-26 — 전엔 앞 동작이 묶은 쌍에 접촉을 하나 더 만들었다 · rc 0)
                 ct_Existing existing;
                 if (!act.skipExisting.empty() || act.subtractExisting) {
-                    existing = ct_existingContacts(lines, insertBlocks, removeIdx, mesh, act.skipExisting != "all");
+                    existing = ct_existingContacts(lines, inclClosure, insertBlocks, removeIdx, mesh, act.skipExisting != "all");
                     if (!existing.unread.empty()) console.warning(existing.unread);
                 }
                 console.println("[contact] Extracted surfaces: " +

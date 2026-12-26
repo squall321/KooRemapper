@@ -24,6 +24,7 @@
   K ★매개변수(`&이름`)로 적은 번호 — `*PARAMETER` 의 정수 값을 센다(뒤에 정의해도 · 인클루드에 있어도 · 콤마 꼴도). 값을 모르는 이름(정의가 없다 · 식으로 적었다)이면
     [WARN] 한 줄에 그 이름과 새 번호를 적는다
   L ★`*DEFINE_TABLE_MATRIX` 의 곡선 — 표 번호 다음부터 NCOL - 1 개(NROW 가 음수면 |NROW| - 1 개)를 쓴다(Vol_I 17-444 비고 1 — 표 1000 이 4 × 5 면 곡선 1001 ~ 1004)
+  N ★`*DEFINE_TABLE_COMPACT` 가 스스로 짓는 곡선 — 번호를 매뉴얼이 말하지 않아(Vol_I 17-440 비고 1) 세지 못한다. 새 번호는 그대로 내고 [WARN] 한 줄로 말한다
   M K · L 이 load · matswap(단독 · assemble) · squeeze · assemble 의 battery · cnrb2spring 에서 모두 같다
 
 usage: test_curve_title_ids.py <KooRemapper 바이너리>
@@ -85,6 +86,7 @@ def hidden(binary, base, k):
     amp = lambda name: ["*DEFINE_CURVE", "%10s" % name, "%20.6f%20.6f" % (0.0, 0.0), "%20.6f%20.6f" % (1.0, 1.0)]
     par = lambda name, v: ["*PARAMETER", "I %-8s%10s" % (name, v)]
     mat = lambda tid, rows, cols: ["*DEFINE_TABLE_MATRIX", "%10sm.csv" % tid, "%10d%10d" % (rows, cols)]
+    pack = ["%10.1f%10.1f%10.1f" % r for r in ((360, 0, 0), (570, 1, 0), (470, 0, 100), (680, 1, 100))]
     # 이름 → (덱에 넣을 줄, 곁 파일, 새 번호의 바닥(이보다 커야 한다), 모른다고 말할 이름)
     cases = {
         "K 매개변수 번호": (par("lcA", 7) + amp("&lcA"), {}, 7, None),
@@ -101,6 +103,8 @@ def hidden(binary, base, k):
         "L LONG 칸": (["*DEFINE_TABLE_MATRIX +", "%20dm.csv" % 1000, "%20d%20d" % (4, 5)], {}, 1004, None),
         "L 매개변수로 적은 표 번호": (par("tm", 500) + mat("&tm", 4, 5), {}, 504, None),
         "L 크기를 못 읽는 표 행렬": (mat(1000, 0, 0), {}, 1000, "*DEFINE_TABLE_MATRIX 1000"),
+        "N 표 묶음(_COMPACT)": (["*DEFINE_TABLE_COMPACT", "%10d%10d" % (1000, 2)] + pack, {}, 1000, "*DEFINE_TABLE_COMPACT 1000"),
+        "N 표 묶음 · _TITLE · 매개변수로 적은 번호": (par("tc", 500) + ["*DEFINE_TABLE_COMPACT_TITLE", "flow", "%10s%10d" % ("&tc", 2)] + pack, {}, 500, "*DEFINE_TABLE_COMPACT &tc"),
     }
     d = tempfile.mkdtemp(prefix="cti_")
     try:

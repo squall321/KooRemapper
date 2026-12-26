@@ -478,11 +478,13 @@ void OrWriter::sets(Ledger& led) {
         if (rows.empty()) continue;                    // 데이터 줄이 없다
         const auto head = cut(b, rows[0]);
         const int sid = idOf(head, 0);
+        const auto bad = m_.badSets.find(b);           // 번호 칸에 글이 있다 — starter 는 글이면 멈추고(100103) 숫자로 시작하면 앞의 숫자만 읽는다(재 봄)
         if (std::any_of(rows.begin(), rows.end(), [&](size_t j) { return L()[j].find('&') != std::string::npos; }))
             led.mark(static_cast<int>(b), Cls::Approx, "값을 풀지 못한 변수가 있어 세트의 번호와 멤버를 확인하지 못했다 — 글자 그대로 두었다");
         if (unread(head, 0) && readable(k, form)) {    // 번호를 모르는 세트 — 빼지 않는다. 이 갈래를 가리키는 카드는 「덱에 없다」 고 하지 않는다
             static const std::map<Set::Kind, char> kinds = {{Set::Kind::Node, 'n'}, {Set::Kind::Part, 'p'}, {Set::Kind::Segment, 's'}, {Set::Kind::Shell, 'e'}};
             if (const auto c = kinds.find(k); c != kinds.end()) open_.insert(c->second);
+            if (bad != m_.badSets.end()) { led.drop(static_cast<int>(b), bad->second); leaveOut(b, "a number field of this set is not a number"); continue; }
             out_[b].keep = true;
             led.wrote(static_cast<int>(b), std::max<size_t>(B(b).items, 1));
             continue;
@@ -495,6 +497,7 @@ void OrWriter::sets(Ledger& led) {
         }
         Group& x = g[{k, sid}];
         x.blocks.push_back(b);
+        if (bad != m_.badSets.end()) partial[{k, sid}] = bad->second;
         std::string no = readable(k, form) ? "" : form;
         if (form == "_GENERAL" && no.empty()) {
             bool took = false;                         // 뺀 뒤에 더하는 줄 — starter 가 적힌 차례로 하는지 재지 않았다
@@ -547,12 +550,29 @@ void OrWriter::sets(Ledger& led) {
             for (const SetKey& u : x.uses)
                 if (partial.count(u)) again = partial.emplace(key, "옮기지 못한 세트 " + std::to_string(u.second) + " 을 쓰는 꼴이라 멤버를 다 알지 못한다").second || again;
     }
-    auto demote = [&](const SetKey& key, Group& x) { x.way = count(key, x) ? Way::List : Way::Gone; };
+    // 멤버 가운데 덱에 없는 것의 수
+    auto there = [&](int n) { return m_.node(n) || m_.joinedKept.count(n); };
+    auto whole = [&](const std::array<int, 4>& q) { return std::all_of(q.begin(), q.end(), [&](int n) { return !n || there(n); }); };
+    std::map<Family, std::set<int>> elems;
+    auto absent = [&](const SetKey& key, const Group& x) -> size_t {
+        const auto own = key.first == Set::Kind::Node ? nodeSets_.find(key.second) : nodeSets_.end();
+        if (own == nodeSets_.end() && !x.set) return 0;
+        if (key.first == Set::Kind::Segment) return static_cast<size_t>(std::count_if(x.set->segments.begin(), x.set->segments.end(), [&](const auto& q) { return !whole(q); }));
+        const auto& ids = own != nodeSets_.end() ? own->second : x.set->ids;
+        const Family f = key.first == Set::Kind::Solid ? Family::Solid : key.first == Set::Kind::Shell ? Family::Shell : key.first == Set::Kind::Beam ? Family::Beam : Family::Discrete;
+        if (elems.empty() && key.first != Set::Kind::Node && key.first != Set::Kind::Part) for (const Elem& e : m_.elems) elems[e.family].insert(e.id);
+        return static_cast<size_t>(std::count_if(ids.begin(), ids.end(), [&](int n) { return key.first == Set::Kind::Node ? !there(n) : key.first == Set::Kind::Part ? !m_.parts.count(n) : !elems[f].count(n); }));
+    };
+    auto demote = [&](const SetKey& key, Group& x) { x.way = count(key, x) > (key.first == Set::Kind::Segment ? absent(key, x) : 0) ? Way::List : Way::Gone; };
     for (auto& [key, x] : g) {
         const bool known = x.set || (key.first == Set::Kind::Node && nodeSets_.count(key.second));
         if (const auto p = partial.find(key); p != partial.end()) { x.way = Way::Gone; x.why = p->second; }
         else if (x.way == Way::List) demote(key, x);
         else if (known && !count(key, x)) { x.way = Way::Gone; x.why = "세트가 비었다"; }
+        else if (const size_t n = key.first == Set::Kind::Segment ? absent(key, x) : 0) {
+            x.way = n == count(key, x) ? Way::Gone : Way::List;
+            x.why = "덱에 없는 절점을 쓰는 세그먼트" + std::string(x.way == Way::Gone ? "뿐이다" : "");
+        }
     }
     for (bool again = true; again;) {                  // 뺀 세트를 더하는 세트 — 남은 멤버로 다시 적거나 따라 뺀다
         again = false;
@@ -576,6 +596,9 @@ void OrWriter::sets(Ledger& led) {
             continue;
         }
         for (const size_t b : x.blocks) { out_[b].keep = true; led.wrote(static_cast<int>(b), std::max<size_t>(B(b).items, 1)); }
+        if (const size_t n = absent(key, x))
+            led.mark(static_cast<int>(x.blocks[0]), Cls::Approx, key.first == Set::Kind::Segment ? "덱에 없는 절점을 쓰는 세그먼트 " + std::to_string(n) + " 개를 뺐다(두면 starter 가 오류 1903 으로 멈춘다 — 재 봄)"
+                     : std::string("덱에 없는 ") + (key.first == Set::Kind::Node ? "절점 " : key.first == Set::Kind::Part ? "파트 " : "요소 ") + std::to_string(n) + " 개는 이 세트에서 빠진다(starter 가 경고 1902 를 내고 뺀다 — 재 봄)");
         if (x.way == Way::AsIs) {
             if (x.again) for (const size_t b : x.blocks) led.mark(static_cast<int>(b), Cls::Dropped, twice("세트 " + id));
             std::string form;
@@ -595,7 +618,7 @@ void OrWriter::sets(Ledger& led) {
         v.push_back(L()[cardsOf(b)[0]]);
         std::vector<std::string> row;
         auto put = [&](int n, size_t per) { row.push_back(std::to_string(n)); if (row.size() == per) { v.push_back(rowOf(row, w)); row.clear(); } };
-        if (key.first == Set::Kind::Segment) for (const auto& s : x.set->segments) { for (const int n : s) put(n, 4); }
+        if (key.first == Set::Kind::Segment) for (const auto& s : x.set->segments) { if (whole(s)) for (const int n : s) put(n, 4); }
         else for (const int n : key.first == Set::Kind::Node && nodeSets_.count(key.second) ? nodeSets_[key.second] : x.set->ids) put(n, 8);
         if (!row.empty()) v.push_back(rowOf(row, w));
         rewrite(b, v);
@@ -1816,13 +1839,34 @@ void OrWriter::initialSpeeds(Ledger& led) {
 
 // 벽이 고르는 절점에 강체나 점용접의 절점이 든 것 — starter 는 그 절점을 벽에서 뺀다(메시지 446). 절점 모두에 거는 벽(NSID 0)은 강체의 대표 절점이 이를 때 서고, 세트에 거는 벽은 지나간다(엔진으로 재 봄 2026-12-26)
 // LS-DYNA 는 강체의 절점을 움직이지 않는 평면 벽에서, RWPNAL 이 0 이 아닐 때만 본다(Vol_I 40-1 · 12-68). 카드는 그대로 두고, LS-DYNA 와 달라지는 벽을 말한다
+// 묶는 접촉의 종속 절점도 같다 — 실제로 묶인 것만 뺀다(kinchk.F 의 ITF). 아래 판(두께 2)을 종속 쪽으로 묶어 벽 -0.5 로 1 m/s 로 떨어뜨리면 -2.0 까지 지나가고, 주 쪽으로 묶으면 -0.5 에서 선다(엔진으로 재 봄 2026-12-26)
 void OrWriter::wallNodes(Ledger& led) {
     const bool implicit = m_.deck.analysis == Analysis::Static || m_.deck.analysis == Analysis::Dynamic;     // RWPNAL 이 -1 로 바뀐다
     bool penalty = implicit;
     for (size_t b = 0; b < out_.size(); ++b)
         if (B(b).keyword == "*CONTROL_CONTACT") if (const auto rows = cardsOf(b); !rows.empty()) penalty = implicit || realOf(cut(b, rows[0]), 1) != 0;
     auto names = [&](const std::vector<size_t>& v) { return nameOf(bodies_[v.front()]) + (v.size() > 1 ? " 외 " + std::to_string(v.size() - 1) + " 개" : ""); };
-    for (size_t b = 0; b < out_.size() && !bodies_.empty(); ++b) {
+    struct Tie { std::string name; bool known = false; std::vector<int> nodes; };      // 묶는 접촉의 종속(SURFA) 쪽 절점 — known 이 아니면 세트를 풀지 못했다
+    std::vector<Tie> ties;
+    for (size_t b = 0; b < out_.size(); ++b) {
+        if (!out_[b].keep || !starts(nameNow(b), "*CONTACT_TIED")) continue;
+        const auto c = contactOf(b, true);
+        if (c.empty()) continue;
+        Tie t;
+        t.name = B(b).keyword + "(줄 " + std::to_string(B(b).line) + ")";
+        const int type = c[0].sstyp, id = c[0].ssid;
+        const Set* s = type == 4 || type == 3 ? nullptr : modelSet(type == 2 ? Set::Kind::Part : type == 1 ? Set::Kind::Shell : Set::Kind::Segment, id);
+        if (type == 4) { if (const auto* v = nodesOf(id)) { t.known = true; t.nodes = *v; } }
+        else if (s && type == 0) { t.known = true; for (const auto& g : s->segments) t.nodes.insert(t.nodes.end(), g.begin(), g.end()); }
+        else if (s || type == 3) {
+            t.known = true;
+            for (const Elem& e : m_.elems)
+                if (type == 3 ? e.pid == id : (type == 2 || e.family == Family::Shell) && std::binary_search(s->ids.begin(), s->ids.end(), type == 2 ? e.pid : e.id)) t.nodes.insert(t.nodes.end(), m_.nodesOf(e), m_.nodesOf(e) + e.n);
+        }
+        std::sort(t.nodes.begin(), t.nodes.end());
+        ties.push_back(std::move(t));
+    }
+    for (size_t b = 0; b < out_.size() && !(bodies_.empty() && ties.empty()); ++b) {
         const std::string& kw = B(b).keyword;
         if (!out_[b].keep || !starts(kw, "*RIGIDWALL_")) continue;
         const int bi = static_cast<int>(b);
@@ -1833,10 +1877,16 @@ void OrWriter::wallNodes(Ledger& led) {
             const int nsid = idOf(f, 0), ex = idOf(f, 1);
             const std::vector<int>*in = nsid ? nodesOf(nsid) : nullptr, *no = ex ? nodesOf(ex) : nullptr;
             if (nsid && !in) continue;
+            const auto picks = [&](int n) { return (!in || std::binary_search(in->begin(), in->end(), n)) && (!no || !std::binary_search(no->begin(), no->end(), n)); };
+            std::string tied;
+            size_t more = 0;
+            for (const Tie& t : ties) if (!t.known || std::any_of(t.nodes.begin(), t.nodes.end(), picks)) { if (tied.empty()) tied = t.name; else ++more; }
+            if (!tied.empty()) led.mark(bi, Cls::Approx, tied + (more ? " 외 " + std::to_string(more) + " 개" : "") + " 의 종속(SURFA) 쪽에서 묶인 절점은 이 벽에 걸리지 않는다 — starter 가 묶인 절점을 벽에서 뺀다(메시지 446). "
+                                                                     "그 절점이 벽에 닿는 모델이면 벽을 지나간다(재 봄). 벽에 닿는 쪽을 주(SURFB) 쪽으로 적으면 선다(재 봄)");
             std::vector<size_t> lost, past, left;      // 벽이 세워야 하는데 놓치는 것 · LS-DYNA 는 지나가는데 서는 것 · NSIDEX 로 뺐는데 서는 것
             for (size_t k = 0; k < bodies_.size(); ++k) {
                 const auto& ids = bodies_[k].nodes;
-                const bool tracked = std::any_of(ids.begin(), ids.end(), [&](int n) { return (!in || std::binary_search(in->begin(), in->end(), n)) && (!no || !std::binary_search(no->begin(), no->end(), n)); });
+                const bool tracked = std::any_of(ids.begin(), ids.end(), picks);
                 if (tracked && (holds || bodies_[k].weld != Weld::No)) lost.push_back(k);
                 else if (!nsid) (tracked ? past : left).push_back(k);
             }

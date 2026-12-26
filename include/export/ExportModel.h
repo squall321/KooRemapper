@@ -155,6 +155,7 @@ struct Model {
     std::map<size_t, int> sectionCards;        // 섹션 카드의 첫 줄(Deck::lines) → SECID — 두 번 정의한 번호의 뒤엣것까지
     std::map<int, Material> materials;
     std::vector<Set> sets;                     // 덱 차례
+    std::map<size_t, std::string> badSets;     // 번호 칸에 번호가 아닌 글이 있어 멤버를 모르는 세트의 블록 → 까닭
     std::vector<NodeFix> nodeFix;              // TC · RC 가 0 이 아닌 절점
     std::vector<CardAt> cards;                 // elems 차례
     std::unordered_map<int, int> joined;       // 유리 파트에서 합쳐 없앤 절점 → 남은 절점. nodes · conn · sets 와 덱의 요소 · 세트 줄(deck.lines)에는 이미 걸었다 — *NODE 줄만 그대로다

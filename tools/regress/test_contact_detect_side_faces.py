@@ -1,0 +1,129 @@
+#!/usr/bin/env python3
+# contact detect 가 맞닿은 면만 고르고 옆면을 접촉에 넣지 않는지 손 셈과 견주는 회귀 시험
+"""**맞닿은 면 옆의 옆면** (2026-12-26 · refs-1).
+
+왜 이 시험이 있나.
+
+  크기가 같은 블록 둘을 맞대면 두 블록의 옆면이 모서리를 나누며 나란히 선다. detect 는 두 면의 법선이 나란하고 가까우면 접촉으로 보았고, 옆면끼리는 같은 쪽을 보며
+  거리가 0 이라 접촉 세트에 들었다(정육면체 둘이면 한쪽 한 면이 아니라 다섯 면). 큰 요소에서는 허용보다 멀리 떨어진 블록 사이에도 접촉이 생겼다.
+
+무엇을 보나(★ 는 옛 바이너리에서 빨갛다) — 기대값은 덱의 자리에서 손으로 센 것이다. 단독과 assemble 을 늘 같이 잰다.
+  D-1 ★맞댄 면만 고른다 — 정육면체 · 3x3x2 블록 · 틈 · 엇갈린 메시 · 옆으로 나란한 블록 · 사면체 · 5 도 · 40 도 기운 맞댐
+  D-2 ★허용보다 멀리 떨어진 블록 사이에는 접촉을 만들지 않는다
+  D-3 있어야 할 면을 잃지 않는다 — 큰 판 위의 작은 블록 · 어긋나게 놓은 블록 · 절점 차례가 뒤집힌 블록 · 셸을 얹은 블록 · 겹친 셸
+  D-4 끝끼리 맞댄 셸과 솔리드 옆면을 잇는 셸은 전과 같다(셸은 두께가 없는 면이라 끝의 이음을 가를 근거가 없다)
+
+usage: test_contact_detect_side_faces.py <KooRemapper 바이너리>
+"""
+import math
+import os
+import sys
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from contact_decks import Runs, contacts  # noqa: E402
+
+TETS = ((0, 1, 2, 6), (0, 2, 3, 6), (0, 3, 7, 6), (0, 7, 4, 6), (0, 4, 5, 6), (0, 5, 1, 6))
+
+
+class Deck:
+    """상자 격자를 이어 붙인 덱 — 파트마다 솔리드(육면체 · 사면체)나 셸 하나"""
+
+    def __init__(self):
+        self.xyz, self.solid, self.shell = [], [], []
+
+    def grid(self, pid, n, lo, hi, kind="hex", move=lambda p: p):
+        b, (ni, nj, nk) = len(self.xyz) + 1, n
+        at = lambda i, j, k: b + i + (ni + 1) * (j + (nj + 1) * k)
+        self.xyz += [move(tuple(a + (c - a) * t for a, c, t in zip(lo, hi, (i / ni, j / nj, k / max(nk, 1))))) for k in range(nk + 1) for j in range(nj + 1) for i in range(ni + 1)]
+        for k in range(max(nk, 1)):
+            for j in range(nj):
+                for i in range(ni):
+                    q = [at(i, j, k), at(i + 1, j, k), at(i + 1, j + 1, k), at(i, j + 1, k)]
+                    if not nk:
+                        self.shell.append((pid, q))
+                        continue
+                    c = q + [x + (ni + 1) * (nj + 1) for x in q]
+                    self.solid += [(pid, [c[t] for t in tet] + [c[tet[3]]] * 4) for tet in TETS] if kind == "tet" else [(pid, c[4:] + c[:4] if kind == "inverted" else c)]
+        return self
+
+    def text(self):
+        card = lambda w, *v: "".join("%*s" % (w, x) for x in v)
+        L, shells = ["*KEYWORD"], {p for p, _ in self.shell}
+        for p in sorted({p for p, _ in self.solid + self.shell}):
+            L += ["*PART", "P%d" % p, card(10, p, p, 1)]
+            L += ["*SECTION_SHELL", card(10, p, 2), card(10, 0.1, 0.1, 0.1, 0.1)] if p in shells else ["*SECTION_SOLID", card(10, p, 1)]
+        L += ["*MAT_ELASTIC", card(10, 1, "7.8E-9", "2.0E5", "0.3"), "*NODE"] + ["%8d%16.9g%16.9g%16.9g" % ((i + 1,) + p) for i, p in enumerate(self.xyz)]
+        for kw, rows, first in (("*ELEMENT_SOLID", self.solid, 1), ("*ELEMENT_SHELL", self.shell, 1 + len(self.solid))):
+            L += ([kw] if rows else []) + [card(8, first + i, p, *n) for i, (p, n) in enumerate(rows)]
+        return "\n".join(L + ["*END", ""])
+
+
+def lean(deg, z0):
+    """(0, z0) 을 지나는 y 축 둘레로 기울인다 — 맞댄 모서리 x = 0 에서 벌어진다"""
+    c, s = math.cos(math.radians(deg)), math.sin(math.radians(deg))
+    return lambda p: (c * p[0] - s * (p[2] - z0), p[1], z0 + s * p[0] + c * (p[2] - z0))
+
+
+def main():
+    if len(sys.argv) < 2:
+        print(__doc__.strip().splitlines()[-1])
+        return 2
+    r = Runs(sys.argv[1], "csf")
+
+    def sides(d, tol=0.1):
+        """단독 · assemble 의 접촉 두 쪽의 면(절점 묶음) — 두 길이 다르면 그 말을 돌려준다"""
+        res = [r.run([["action: detect", "scope: all", "auto_create: true", "contact_type: auto", "tolerance: %g" % tol]], asm=a, body=d.text()) for a in (False, True)]
+        got = [None if rc else [s for _, two in contacts(text) for s in two] for rc, text, _ in res]
+        return got[0] if got[0] == got[1] and got[0] is not None else "단독 %s · assemble %s" % tuple("rc %d" % x[0] if g is None else str([len(s) for s in g]) for x, g in zip(res, got))
+
+    def on(d, faces, axis, value):
+        """면의 절점이 모두 그 평면(축 · 값) 위에 있는가"""
+        return all(abs(d.xyz[n - 1][axis] - value) < 1e-9 for f in faces for n in f)
+
+    lower = lambda *n, **k: Deck().grid(1, n, (0, 0, 0), (3, 3, 2), **k)
+    # (이름, 덱, 허용, 면 수, 두 쪽이 놓인 평면(축, 값) — None 이면 수만 본다)
+    for name, d, tol, want, plane in (
+            ("정육면체 둘은 한 면씩이다", Deck().grid(1, (1, 1, 1), (0, 0, 0), (1, 1, 1)).grid(2, (1, 1, 1), (0, 0, 1), (1, 1, 2)), 0.1, (1, 1), (2, 1, 1)),
+            ("3x3x2 블록 둘은 아홉 면씩이다", lower(3, 3, 2).grid(2, (3, 3, 2), (0, 0, 2), (3, 3, 4)), 0.1, (9, 9), (2, 2, 2)),
+            ("틈이 0.08 이어도 같다", lower(3, 3, 2).grid(2, (3, 3, 2), (0, 0, 2.08), (3, 3, 4)), 0.1, (9, 9), (2, 2, 2.08)),
+            ("3x3 과 7x5 의 엇갈린 메시는 9 면과 35 면이다", lower(3, 3, 2).grid(2, (7, 5, 2), (0, 0, 2), (3, 3, 4)), 0.1, (9, 35), (2, 2, 2)),
+            ("옆으로 나란한 블록은 맞댄 x = 3 면(3 x 2)이다", lower(3, 3, 2).grid(2, (3, 3, 2), (3, 0, 0), (6, 3, 2)), 0.1, (6, 6), (0, 3, 3)),
+            ("사면체 블록은 삼각 면 18 개씩이다", lower(3, 3, 2, kind="tet").grid(2, (3, 3, 2), (0, 0, 2), (3, 3, 4), kind="tet"), 0.1, (18, 18), (2, 2, 2)),
+            # 요소 한 줄마다 tan 5도 x 1 = 0.087 씩 벌어진다 — 벌어짐이 0.1 을 넘기 전에 시작하는 줄은 x = 0 과 x = 1 의 둘이다
+            ("5 도 기운 맞댐은 벌어짐이 허용 안인 두 줄이다", lower(3, 3, 2).grid(2, (3, 3, 2), (0, 0, 2), (3, 3, 4), move=lean(5, 2)), 0.1, (6, 6), None),
+            ("40 도 기운 맞댐은 맞댄 모서리의 한 줄이다", lower(3, 3, 2).grid(2, (3, 3, 2), (0, 0, 2), (3, 3, 4), move=lean(40, 2)), 0.1, (3, 3), None)):
+        g = sides(d, tol)
+        ok = isinstance(g, list) and tuple(len(s) for s in g) == want and (plane is None or (on(d, g[0], plane[0], plane[1]) and on(d, g[1], plane[0], plane[2])))
+        r.check("D-1 ★" + name, ok, g if isinstance(g, str) else [len(s) for s in g])
+
+    # 길쭉한 요소 — 나란한 옆면(z = 0 · z = 1)의 평면 거리는 0 이라 예전엔 0.6 떨어진 두 블록에 접촉을 만들었다
+    far = Deck().grid(1, (1, 1, 1), (0, 0, 0), (1, 10, 1)).grid(2, (1, 1, 1), (1.6, 0, 0), (2.6, 10, 1))
+    r.check("D-2 ★0.6 떨어진 블록 둘은 허용 0.1 에서 접촉이 없다", sides(far) == [], sides(far))
+
+    under = lambda d, pid, faces: all(any(set(f) <= set(n) for p, n in d.solid + d.shell if p == pid) for f in faces)
+    d = Deck().grid(1, (8, 8, 1), (0, 0, 0), (8, 8, 1)).grid(2, (2, 2, 2), (3, 3, 1), (5, 5, 3))
+    g = sides(d)
+    foot = {f for f in (g[0] if isinstance(g, list) and g else ()) if all(3 <= d.xyz[n - 1][0] <= 5 and 3 <= d.xyz[n - 1][1] <= 5 for n in f)}
+    r.check("D-3 큰 판 위의 작은 블록 — 블록 밑의 네 면과 블록의 바닥 네 면이 다 있다", len(foot) == 4 and len(g[1]) == 4 and on(d, g[0], 2, 1) and on(d, g[1], 2, 1), g)
+    d = lower(3, 3, 2).grid(2, (4, 4, 2), (0.37, 0.61, 2), (3.37, 3.61, 4))
+    g = sides(d)
+    r.check("D-3 어긋나게 놓은 블록 — 아래 9 면과 위 16 면", isinstance(g, list) and [len(s) for s in g] == [9, 16] and on(d, g[0], 2, 2) and on(d, g[1], 2, 2), g)
+    d = lower(3, 3, 2).grid(2, (4, 4, 2), (0, 0, 2), (3, 3, 4), kind="inverted")
+    g = sides(d)
+    r.check("D-3 절점 차례가 뒤집힌 블록이어도 맞댄 면은 다 있다", isinstance(g, list) and len(g) == 2 and sum(on(d, [f], 2, 2) for f in g[0]) == 9 and sum(on(d, [f], 2, 2) for f in g[1]) == 16, g)
+    for name, base, n in (("솔리드 위", lower(3, 3, 2), 9), ("셸 위", Deck().grid(1, (3, 3, 0), (0, 0, 2), (3, 3, 2)), 9)):
+        d = base.grid(2, (4, 4, 0), (0, 0, 2.05), (3, 3, 2.05))
+        g = sides(d)
+        r.check("D-3 %s 0.05 에 얹은 셸 — 9 면과 16 면(두 셸의 법선은 같은 쪽이다)" % name, isinstance(g, list) and [len(s) for s in g] == [n, 16] and on(d, g[0], 2, 2), g)
+    d = Deck().grid(1, (3, 3, 0), (0, 0, 0), (3, 3, 0)).grid(2, (3, 3, 0), (3, 0, 0), (6, 3, 0))
+    g = sides(d)
+    r.check("D-4 끝끼리 맞댄 셸 둘 — 이음의 세 면씩(전과 같다)", isinstance(g, list) and [len(s) for s in g] == [3, 3] and under(d, 1, g[0]), g)
+    d = lower(3, 3, 1).grid(2, (3, 3, 0), (3, 0, 2), (6, 3, 2))
+    g = sides(d)
+    r.check("D-4 솔리드 윗면을 옆으로 잇는 셸 — 이음의 세 면씩(전과 같다)", isinstance(g, list) and [len(s) for s in g] == [3, 3], g)
+    return r.done()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

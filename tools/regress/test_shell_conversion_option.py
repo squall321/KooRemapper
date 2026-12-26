@@ -14,6 +14,7 @@ ELFORM 23 파트가 4 절점 요소를 가졌다. 모두 rc 0 이었다.
   S-5 ★삼각형 — elform 4 는 옵션을 떼고 3 절점, tria6 · elform 24 는 6 절점, refine 은 옵션째
   S-6 ★사슬 — refine 다음 elform 2 · elform 2 다음 refine 이 나눠 돌린 두 걸음과 같거나, 까닭을 말하며 rc 1(사용자 결정 F2-2). 옵션이 1차 요소식 아래 남지 않는다
   S-7 고른 파트가 아닌 변환 옵션 파트는 그대로다 · 옵션 없는 덱의 산출은 그대로다
+  S-8 ★COMPOSITE 와 쌓은 꼴은 읽지 않는다 — elform 2 는 그 파트의 섹션을 23 그대로 두고 까닭을 말한다. 맨 COMPOSITE 파트는 전처럼 바꾼다
 
 usage: test_shell_conversion_option.py <KooRemapper 바이너리>
 """
@@ -217,6 +218,22 @@ def main():
     c.put("m.k", model("_THICKNESS", conv="", ef=2))
     rc, log, d = go(elform(23))
     c.check("S-7 옵션 없는 파트의 elform 23 — 키워드 그대로 · 8 절점", rc == 0 and d and d.kws(1) == {"*ELEMENT_SHELL_THICKNESS"} and d.counts(1) == {8} and "conversion option" not in log, log[-300:])
+
+    # S-8 COMPOSITE 와 쌓은 꼴 — 요소마다 층 카드 한 줄(재질 1 · 0.5 두께 두 층)
+    EXTRA["_COMPOSITE"] = [("c", 1, 0.5, 0, "", 1, 0.5, 90)]
+    bad = []
+    for fmt in FMTS:
+        for conv, was, want in ((CONV, 23, 23), ("", 16, 2)):
+            text = model("_COMPOSITE", fmt, conv=conv, ef=was)
+            c.put("m.k", text)
+            c.put("a.yaml", "base_model: m.k\noutput: out\noperations:\n" + elform(2))
+            rc, log = c.run("assemble", "a.yaml")
+            o = open(c.path("out.k"), encoding="utf-8").read().splitlines() if os.path.exists(c.path("out.k")) else []
+            got = [int(float(o[i + 1].replace(",", " ").split()[1])) for i, l in enumerate(o) if l.startswith("*SECTION_SHELL")]
+            told = "변환 옵션을 떼지 못한다" in log and "Remark 9" in log
+            if rc or got != [want, 2] or told != bool(conv) or "*ELEMENT_SHELL_COMPOSITE" + conv not in o:
+                bad.append((fmt, conv, rc, got, log[-300:]))
+    c.check("S-8 ★COMPOSITE 와 쌓은 옵션 — elform 2 는 섹션을 그대로 두고 까닭을 말한다(칸 폭 넷)", not bad, bad[:2])
     return c.done()
 
 

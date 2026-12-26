@@ -16,6 +16,7 @@
   E-3 ★subtract_existing — 절점 세트 · 반쪽 세그먼트로 묶은 면만 빼고, 묶지 않은 나머지 면은 남긴다
   C-1 ★한 목록 안의 create → detect 가 방금 만든 접촉을 본다(단독 · assemble 한 op · 두 op) — 두 번에 나눠 돌린 것과 같은 쌍
   C-2 ★한 목록 안의 remove → detect 는 지운 접촉을 치지 않는다 · C-3 ★LONG=Y 덱에서도
+  I-1 ★인클루드 안의 접촉 · 세트도 본다(폭이 다른 파일 · 중첩까지) · I-2 ★subtract_existing 도 · I-3 ★remove 와 함께여도 · I-4 ★읽지 못한 인클루드는 [WARN] 으로 말한다
 
 usage: test_contact_skip_existing.py <KooRemapper 바이너리>
 """
@@ -123,6 +124,29 @@ def main():
     remove = ["action: remove", "contact_index: 0"]
     s = r.run([remove, detect("scope: all", "skip_existing: tied")], body=tied)   # assemble 의 contact 에는 remove 가 없다
     r.check("C-2 ★remove → detect — 지운 접촉은 치지 않아 세 쌍을 만든다", s[0] == 0 and made(s[1]) == ALL and len(contacts(s[1])) == 3, (s[0], made(s[1]), s[2][-300:]))
+
+    # 인클루드 안의 접촉 — 접촉과 그 세트가 어느 파일에 있든 같은 덱이다. 기대값은 같은 카드를 주 덱에 적었을 때와 같다
+    PAIR = card("TIED_SURFACE_TO_SURFACE", 7, 2, 2, 3)                          # 파트 세트 7 = {1} 과 파트 2
+    SET1, HALF = group("*SET_PART_LIST", 7, [1]), segs(7, top1[:2]) + segs(8, bot2[:2]) + card("TIED_SURFACE_TO_SURFACE", 7, 0, 8, 0)
+    inc = lambda text, long="": "*KEYWORD%s\n%s*END\n" % (long, text)
+    main_ = lambda text="": put(text + "*INCLUDE\ni.k\n")
+    PLACES = [("인클루드 안의 접촉", main_(), {"i.k": inc(card("TIED_SURFACE_TO_SURFACE", 1, 3, 2, 3))}), ("인클루드 안의 접촉과 세트", main_(), {"i.k": inc(SET1 + PAIR)}),
+              ("인클루드의 접촉 · 주 덱의 세트", main_(SET1), {"i.k": inc(PAIR)}), ("주 덱의 접촉 · 인클루드의 세트", main_(PAIR), {"i.k": inc(SET1)}),
+              ("LONG=Y 인클루드", main_(), {"i.k": inc(group("*SET_PART_LIST", 7, [1], 20) + card("TIED_SURFACE_TO_SURFACE", 7, 2, 2, 3, 20), " LONG=Y")}),
+              ("중첩한 인클루드", main_(), {"i.k": inc("*INCLUDE\nj.k\n"), "j.k": inc(SET1 + PAIR)})]
+    for name, body, files in PLACES:
+        for word, want in (("tied", ALL[1:]), ("all", ALL[1:]), ("false", ALL)):
+            s, a = r.both([detect("scope: all", "skip_existing: " + word)], body=body, files=files)
+            r.check("I-1 %s%s · %s — 새 접촉 %d 쌍" % ("★" if want != ALL else "", name, word, len(want)), s[0] == a[0] == 0 and made(s[1]) == made(a[1]) == want, (s[0], a[0], made(s[1]), made(a[1]), s[2][-300:], a[2][-300:]))
+    s, a = r.both([detect("scope: all", "subtract_existing: true")], body=main_(), files={"i.k": inc(HALF)})
+    ref = r.run([detect("scope: all", "subtract_existing: true")], body=put(HALF))[1]
+    new = lambda text: sorted(str(sorted(sorted(sorted(q) for q in f) for f in c)) for t, c in contacts(text or "") if t != "old")
+    r.check("I-2 ★subtract_existing — 인클루드에서 묶은 반쪽을 뺀 면이 주 덱에 적었을 때와 같다", s[0] == a[0] == 0 and new(s[1]) == new(a[1]) == new(ref) != new(r.run([detect("scope: all")], body=main_(), files={"i.k": inc(HALF)})[1]), (new(s[1]), new(ref)))
+    s = r.run([["action: remove", "contact_index: 0"], detect("scope: all", "skip_existing: tied")], body=main_(card("TIED_SURFACE_TO_SURFACE", 3, 3, 4, 3)), files={"i.k": inc(card("TIED_SURFACE_TO_SURFACE", 1, 3, 2, 3))})
+    r.check("I-3 ★지우기로 한 주 덱의 접촉만 치지 않고 인클루드의 접촉은 친다", s[0] == 0 and made(s[1]) == ALL[1:], (s[0], made(s[1]), s[2][-300:]))
+    s, a = r.both([detect("scope: all", "skip_existing: tied")], body=main_())
+    says = [[l for l in lines_of(x[2], "읽지 못한 *INCLUDE", "견주지 않았다")] for x in (s, a)]
+    r.check("I-4 ★인클루드 파일이 없으면 그 안의 접촉은 견주지 않았다고 말한다 — 새 접촉은 세 쌍", made(s[1]) == made(a[1]) == ALL and [len(x) for x in says] == [1, 1], (s[0], a[0], made(s[1]), made(a[1]), says))
     return r.done()
 
 
