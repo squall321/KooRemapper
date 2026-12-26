@@ -43,7 +43,7 @@ def test_revision_follow(open_as, stack):
     expect(page.get_by_text("파생 끝")).to_be_visible(timeout=90_000)
     expect(page.get_by_text("보고 통과 · 덱 씀")).to_be_visible()
     expect(page.get_by_text("이 세션이 계보의 머리입니다 — 다음 판의 원천입니다.")).to_be_visible()
-    expect(page.get_by_text(re.compile(r"계획 줄 — keep 2 · morph 1 · transform 1 · remesh 3 · delete 1 · add 1"))).to_be_visible()
+    expect(page.get_by_text(re.compile(r"계획 줄 — 그대로 2 · 따라 변형 1 · 옮김 1 · 새 메시 3 · 지움 1 · 새 부품 1"))).to_be_visible()
     lin = stack.rest("me", "GET", f"/sessions/{derived}/lineage")["data"]
     assert lin["derived_from"]["session_id"] == prior and lin["job"]["state"] == "done" and lin["summary"]["ok"] is True
 

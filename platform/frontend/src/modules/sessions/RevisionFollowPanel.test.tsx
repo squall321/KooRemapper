@@ -78,7 +78,7 @@ describe('새 파트의 접촉', () => {
     cleanup()
     lineage.mockResolvedValue({ ...d, summary: { ...d.summary, left_out: 0 } })
     show()
-    await waitFor(() => expect(document.body.textContent).toContain('계획 줄 — add 1'))
+    await waitFor(() => expect(document.body.textContent).toContain('계획 줄 — 새 부품 1'))
     expect(document.body.textContent).not.toContain('덱에 넣지 않은 새 파트')
   })
 
@@ -91,7 +91,7 @@ describe('새 파트의 접촉', () => {
     const box = await screen.findByLabelText('새 파트의 접촉 목록')
     expect(box.textContent).toContain('맞닿은 이웃 PID 2 · 5 의 것을 *INITIAL_VELOCITY (절점 세트 52) 로 걸었습니다')
     expect(box.textContent).toContain('걸지 않았습니다. 맞닿은 이웃들의 초기 속도가 다르다')
-    expect(document.body.textContent).toContain('새 파트의 초기 속도 inherit')
+    expect(document.body.textContent).toContain('새 파트의 초기 속도 물려받기')
   })
 
   it('물려받았으면 새 번호를 보이고, 접촉 칸이 없는 옛 보고도 그린다', async () => {

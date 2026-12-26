@@ -17,6 +17,12 @@ const STATE_LABEL: Record<string, string> = { final: '확정', draft: '초안 �
 const JOB_LABEL: Record<string, string> = { queued: '파생 대기', running: '파생 중', done: '파생 끝', failed: '파생 실패' }
 const JOB_TONE: Record<string, string> = { queued: 'default', running: 'running', done: 'succeeded', failed: 'failed' }
 
+// 계획 · 보고에 적힌 낱말을 화면의 말로 — 모르는 낱말은 그대로 보인다(새 판의 바이너리가 더한 것을 숨기지 않는다)
+const ACTION: Record<string, string> = { keep: '그대로', morph: '따라 변형', transform: '옮김', remesh: '새 메시', delete: '지움', add: '새 부품' }
+const RESULT: Record<string, string> = { applied: '적용', skipped: '손대지 않음', refused: '거절' }
+const POLICY: Record<string, string> = { refuse: '거절', geometric: '자리로 잇기', follow: '따라 옮기기', report: '알리기만', inherit: '물려받기' }
+const said = (names: Record<string, string>, rows?: Record<string, number>) => Object.entries(rows ?? {}).map(([k, v]) => `${names[k] ?? k} ${v}`).join(' · ')
+
 /** 서버 거절의 목록 칸(묶음 대조 · 크기 · 인클루드) — 메시지 뒤에 줄로 붙인다. */
 function deriveError(e: unknown): string {
   const base = errorMessage(e)
@@ -50,8 +56,8 @@ function Folded({ title, words }: { title: string; words?: FoldedWords }) {
 function Summary({ data }: { data: SessionLineage }) {
   const s = data.summary
   if (!s) return null
-  const counts = Object.entries(s.counts ?? {}).map(([k, v]) => `${k} ${v}`).join(' · ')
-  const results = Object.entries(s.results ?? {}).map(([k, v]) => `${k} ${v}`).join(' · ')
+  const counts = said(ACTION, s.counts)
+  const results = said(RESULT, s.results)
   return (
     <div className="space-y-2">
       <div className="text-muted">계획 줄 — {counts || '없음'}{results && <> · 결과 — {results}</>}</div>
@@ -137,7 +143,7 @@ function NewParts({ rows, inherit }: { rows: AddedRow[]; inherit: boolean }) {
     <div className="space-y-1" role="group" aria-label="새 파트의 접촉 목록">
       {rows.map((a, i) => (
         <div key={i} className="border-t border-border/50 pt-1 text-[11px]">
-          <div>새 파트 {a.name}{a.pid ? ` · PID ${a.pid}` : ''} — {a.result}
+          <div>새 파트 {a.name}{a.pid ? ` · PID ${a.pid}` : ''} — {(a.result && RESULT[a.result]) ?? a.result}
             {a.contacts && a.contacts.like_pid !== null ? <span className="text-muted"> · 닮은 옛 파트 PID {a.contacts.like_pid}{a.contacts.distance !== null ? `(닮음 거리 ${a.contacts.distance.toFixed(3)})` : ''} — 후보입니다</span> : null}
           </div>
           {a.why && <div className="text-muted">{a.why}</div>}
@@ -168,7 +174,7 @@ function RebindTable({ sessionId, report }: { sessionId: string; report: Session
   if (!r?.policy && !r?.rebind?.length && !r?.shared?.length && !r?.added?.length) return null
   return (
     <div className="space-y-1">
-      {r.policy && <div className="text-muted">쓴 정책 — 다시 잇기 {r.policy.rebind} · 나눠 쓰는 절점 {r.policy.shared_nodes}{r.policy.rebind_tol !== null ? ` · 허용 배수 ${r.policy.rebind_tol}` : ''}{r.policy.new_part_contacts ? ` · 새 파트의 접촉 ${r.policy.new_part_contacts}` : ''}{r.policy.new_part_velocity ? ` · 새 파트의 초기 속도 ${r.policy.new_part_velocity}` : ''}</div>}
+      {r.policy && <div className="text-muted">쓴 정책 — 다시 잇기 {POLICY[r.policy.rebind] ?? r.policy.rebind} · 나눠 쓰는 절점 {POLICY[r.policy.shared_nodes] ?? r.policy.shared_nodes}{r.policy.rebind_tol !== null ? ` · 허용 배수 ${r.policy.rebind_tol}` : ''}{r.policy.new_part_contacts ? ` · 새 파트의 접촉 ${POLICY[r.policy.new_part_contacts] ?? r.policy.new_part_contacts}` : ''}{r.policy.new_part_velocity ? ` · 새 파트의 초기 속도 ${POLICY[r.policy.new_part_velocity] ?? r.policy.new_part_velocity}` : ''}</div>}
       {(r.added?.length ?? 0) > 0 && <NewParts rows={r.added!} inherit={r.policy?.new_part_contacts === 'inherit'} />}
       {(r.rebind?.length ?? 0) > 0 && (
         <table className="w-full text-[11px]" aria-label="다시 이은 엔티티">

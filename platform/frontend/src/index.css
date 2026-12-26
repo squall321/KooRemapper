@@ -16,6 +16,7 @@
   --success: 154 62% 29%;
   --warning: 34 92% 31%;
   --danger: 1 68% 46%;
+  color-scheme: light;
 }
 
 .dark {
@@ -31,6 +32,7 @@
   --success: 150 48% 56%;
   --warning: 38 84% 63%;
   --danger: 2 82% 71%;
+  color-scheme: dark;   /* 라디오 · 고르기 · 스크롤 막대처럼 브라우저가 그리는 것도 어둡게 */
 }
 
 html, body, #root { height: 100%; }
