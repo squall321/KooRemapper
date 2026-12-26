@@ -59,7 +59,7 @@ def check(name, cond, detail=""):
 
 
 def scratch_root(binary):
-    root = os.path.join(os.path.dirname(os.path.abspath(binary)), "..", "..", "scratch", "regress")
+    root = os.path.join(os.path.dirname(os.path.abspath(binary)), "..", "scratch", "regress")
     root = os.path.normpath(root)
     os.makedirs(root, exist_ok=True)
     return root
