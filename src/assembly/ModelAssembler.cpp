@@ -2408,10 +2408,8 @@ bool ModelAssembler::applyReplaceImpl(const ReplaceOperation& op, double E, doub
                 mesh->parts[op.targetPid].materialId = m->second.id;
             }
         }
-        const auto tp = flatMesh.parts.find(op.targetPid);
-        const MaterialData* used = tp == flatMesh.parts.end() ? nullptr : flatMesh.getMaterial(tp->second.materialId);
-        const bool given = E > 0 && nu > 0 && nu < 0.5;
-        if (!(used && used->isValid()) && !given) {
+        const bool given = MaterialData::hooke(E, nu);
+        if (!mats.count(op.targetPid) && !given) {   // 여기서 못 정한 재질을 baseMesh_ 의 값(주 덱의 *PARAMETER 만 보았을 수 있다)으로 대신하지 않는다
             if (const std::string bad = givenMaterialRefusal("replace", E, nu); !bad.empty()) { errorMessage_ = bad; return false; }
             errorMessage_ = noMaterialText("replace", why);
             return false;
@@ -7757,7 +7755,7 @@ bool ModelAssembler::applyWarpage(const WarpageOperation& op, double E, double n
     if (chainRefused("warpage", op.targetPids.empty() ? std::vector<int>{op.targetPid} : op.targetPids, CK_ALL, op.mode == "deform" ? CK_ALL : 0u))
         return false;
     const auto snap = orthoSnapshot();
-    if (!applyWarpageImpl(op, E, nu, configDir)) return false;
+    if (!applyWarpageImpl(op, E, std::isnan(nu) ? 0.0 : nu, configDir)) return false;   // 안 적은 nu 는 0 이다(이 op 의 규칙)
     rotateOrthoSince(snap, "warpage");
     return true;
 }
@@ -16413,7 +16411,7 @@ bool ModelAssembler::applyOffset(const OffsetOperation& op, double E, double nu)
     std::vector<std::vector<std::string>> added;
     const auto ids = getPartNodeIds(op.sourcePid);
     const auto refs = newnoderefs::sourceRefs(refSources(added), deckFieldWidth(rawLines_), std::vector<int>(ids.begin(), ids.end()));
-    if (!applyOffsetImpl(op, E, nu)) return false;
+    if (!applyOffsetImpl(op, E, std::isnan(nu) ? 0.0 : nu)) return false;
     warnNewGeometry("offset", addedNodes_.size() - before, refs);
     return true;
 }
@@ -25657,14 +25655,16 @@ std::string ModelAssembler::noMaterialText(const std::string& opName, const std:
     std::string s;
     for (const auto& [pid, w] : why) s += (s.empty() ? "" : " / ") + ("PID " + std::to_string(pid) + ": " + w);
     return opName + ": 초기 응력을 셀 재질을 찾지 못했다 — " + s +
-           ". " + (how.empty() ? "맨 위 `material:` 아래 E · nu(0 보다 크고 0.5 보다 작다)를 주거나" : how) +
+           ". " + (how.empty() ? "맨 위 `material:` 아래 E · nu(E > 0 · -1 < nu < 0.5)를 주거나" : how) +
            " 그 파트의 재질 카드를 E 가 적힌 *MAT_ELASTIC(· 003 · 006 · 017 · 020 · 024 · 027)으로 하십시오 — 출력 파일을 쓰지 않았습니다";
 }
 
 std::string ModelAssembler::givenMaterialRefusal(const std::string& opName, double E, double nu, const std::string& from) {
-    if ((E == 0 && nu == 0) || (E > 0 && nu > 0 && nu < 0.5)) return "";
+    if ((E == 0 && (nu == 0 || std::isnan(nu))) || MaterialData::hooke(E, nu)) return "";
     std::ostringstream s;
-    s << opName << ": " << from << " 의 E " << E << " · nu " << nu << " 로는 초기 응력을 셀 수 없다(E 는 0 보다 크고 nu 는 0 보다 크고 0.5 보다 작다 · 안 적은 값은 0 이다). "
+    s << opName << ": " << from << " 의 E " << E << " · nu ";
+    if (std::isnan(nu)) s << "(안 적음)"; else s << nu;
+    s << " 로는 초기 응력을 셀 수 없다(E 는 0 보다 크고 nu 는 -1 보다 크고 0.5 보다 작다 · 안 적은 E 는 0 이다). "
       << "둘 다 바로 적거나, 덱의 재질로 셀 것이면 둘 다 지우십시오 — 출력 파일을 쓰지 않았습니다";
     return s.str();
 }
@@ -25673,7 +25673,7 @@ void ModelAssembler::dropBadPoisson(std::map<int, MaterialData>& mats, std::map<
     for (auto it = mats.begin(); it != mats.end();) {
         if (it->second.isValid()) { ++it; continue; }
         std::ostringstream s;
-        s << "MID " << it->second.id << " 의 PR " << it->second.nu << " 로는 응력을 셀 수 없다(0 <= nu < 0.5)";
+        s << "MID " << it->second.id << " 의 PR " << it->second.nu << " 로는 응력을 셀 수 없다(-1 < nu < 0.5)";
         why[it->first] = s.str();
         it = mats.erase(it);
     }

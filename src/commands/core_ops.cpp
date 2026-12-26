@@ -1294,7 +1294,7 @@ int runPrestress(const std::string& refFile, const std::string& defFile,
     
     // 파트의 재질 — 주 덱 · 인클루드(assemble · squeeze 와 같은 읽기). 솔리드가 있는 파트 하나라도 재질이 없거나 값이 깨졌으면 멈춘다(2026-12-23 — 예전엔 인클루드의
     //   재질을 안 읽고 그 파트에 0 응력을 썼다 · [WARN] · rc 0). 정의는 있고 우리가 응력을 세지 않는 종류(고무 · 폼 · NULL · 접착 …)의 파트는 0 으로 두고 [WARN]
-    //   한 줄로 댄다 — 이 명령은 파트를 고를 수 없다. 셀 파트가 하나도 없으면 멈춘다(2026-12-24). 응력은 0 <= nu < 0.5 일 때만 센다(ElementAnalyzer)
+    //   한 줄로 댄다 — 이 명령은 파트를 고를 수 없다. 셀 파트가 하나도 없으면 멈춘다(2026-12-24). 응력은 -1 < nu < 0.5 일 때만 센다(ElementAnalyzer)
     if (const std::string bad = ModelAssembler::givenMaterialRefusal("prestress", E, nu, chainReads ? "`prestress:` 아래" : "--E · --nu"); !bad.empty()) { console.error(bad); return 1; }
     const bool hasCmdLineMaterial = E > 0;
     bool hasKFileMaterial = (refMesh.getMaterialCount() > 0);
@@ -1313,8 +1313,8 @@ int runPrestress(const std::string& refFile, const std::string& defFile,
         if (why.empty() && found.empty())   // 셀 파트가 하나도 없다 — 0 만 든 dynain 을 내지 않는다
             for (const auto& [pid, m] : uncounted) why[pid] = m + "에서 E · nu 를 셀 수 없다";
         if (hasKFileMaterial && !why.empty()) {
-            console.error(ModelAssembler::noMaterialText("prestress", why, chainReads ? "`prestress:` 아래 E · nu(0 보다 크고 0.5 보다 작다)를 주거나"
-                                                                                      : "--E · --nu(0 보다 크고 0.5 보다 작다)를 주거나"));
+            console.error(ModelAssembler::noMaterialText("prestress", why, chainReads ? "`prestress:` 아래 E · nu(E > 0 · -1 < nu < 0.5)를 주거나"
+                                                                                      : "--E · --nu(E > 0 · -1 < nu < 0.5)를 주거나"));
             return 1;
         }
         if (hasKFileMaterial && !uncounted.empty()) {

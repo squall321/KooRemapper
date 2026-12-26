@@ -31,7 +31,7 @@ public:
      * Create isotropic linear elastic material
      * 
      * @param E   Young's modulus (Pa or MPa, consistent units)
-     * @param nu  Poisson's ratio (0 < ν < 0.5)
+     * @param nu  Poisson's ratio (-1 < ν < 0.5)
      */
     static MaterialModel isotropicElastic(double E, double nu);
 
@@ -55,7 +55,7 @@ public:
     /**
      * Check if material is valid
      */
-    bool isValid() const { return E_ > 0 && nu_ > 0 && nu_ < 0.5; }
+    bool isValid() const { return E_ > 0 && nu_ > -1 && nu_ < 0.5; }
 
     /**
      * Compute stress from strain

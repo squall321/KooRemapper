@@ -95,7 +95,7 @@ public:
     // 준 E · nu 로 응력을 셀 수 없으면 그 까닭 글 — 둘 다 0(안 적음)이거나 쓸 수 있으면 빈 글. from — 그 값을 준 자리. 예전엔 nu 가 범위 밖이면 함께 준 E 까지
     //   말없이 버리고 덱의 재질로 셌다(2026-12-26)
     static std::string givenMaterialRefusal(const std::string& opName, double E, double nu, const std::string& from = "맨 위 `material:`");
-    // 응력을 세지 않는 PR(0 <= nu < 0.5 밖 — `MaterialData::isValid`)의 파트를 mats 에서 빼고 why 에 까닭을 적는다 — 0.5 는 0 으로 나눠 inf 를, 그보다 크면 부호가 뒤집힌
+    // 응력을 셀 수 없는 PR(-1 < nu < 0.5 밖 — `MaterialData::hooke`)의 파트를 mats 에서 빼고 why 에 까닭을 적는다 — 0.5 는 0 으로 나눠 inf 를, 그보다 크면 부호가 뒤집힌
     //   응력을 썼다(2026-12-26). squeeze · bend · indent · replace · prestress 가 같은 범위다(2026-12-26 — 예전엔 앞의 셋만 음수 PR 을 받았다)
     static void dropBadPoisson(std::map<int, MaterialData>& mats, std::map<int, std::string>& why);
     static std::string missingPartsWhy(const std::string& opName, const std::vector<int>& pids, const std::string& modelPath, const Mesh* mesh,
@@ -223,7 +223,7 @@ public:
     // ★같은 실행의 앞 op 이 지은 새 파트(주 덱 *PART 에 없다 — 그 *PART · 섹션은 덧붙인 블록 addedKeywordBlocks_ 에 있다)의 SECID — 덧붙인 블록의
     //   *PART 묶음이 정한 PID → SECID(R4 · R7 · 2026-12-12). setAddedPartSection 은 그 *PART 카드의 SECID 칸을 newSec 으로 고쳐 쓴다(못 찾으면 false)
     std::map<int, int> addedPartSections() const;
-    // 응력을 셀 파트마다의 재질 — 맨 위 material: 이 있으면(E > 0 · 0 < nu < 0.5) 모두 그것, 없으면 파트의 재질. 하나라도 못 찾으면 까닭 글로 false
+    // 응력을 셀 파트마다의 재질 — 맨 위 material: 이 있으면(E > 0 · -1 < nu < 0.5) 모두 그것, 없으면 파트의 재질. 하나라도 못 찾으면 까닭 글로 false
     bool stressMaterials(const std::string& opName, const std::set<int>& pids, double E, double nu, std::map<int, MaterialData>& out);
     // 굽는 자리의 솔리드 중심이 모두 중면이면(두께 방향 한 층) 응력이 모두 0 이라고 말한다(2026-12-26 — bend · indent · 예전엔 말없이 0 을 썼다)
     void warnOneLayer(const std::string& opName, size_t bent, double farthest, double thickness, int normalAxis);

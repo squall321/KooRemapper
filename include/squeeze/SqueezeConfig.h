@@ -1,5 +1,6 @@
 #pragma once
 
+#include <limits>
 #include <vector>
 #include <string>
 
@@ -51,13 +52,13 @@ struct PartSqueezeConfig {
 struct SqueezeConfig {
     std::vector<PartSqueezeConfig> parts;
     double E = 0.0;       // Optional override Young's modulus
-    double nu = 0.0;      // Optional override Poisson's ratio
+    double nu = std::numeric_limits<double>::quiet_NaN();   // Optional override Poisson's ratio — 안 적으면 NaN(0 은 적은 값이다)
     SqueezeRelaxConfig relax;
     double swellingTime = 0.0;   // swelling 의 온도를 0 에서 1 로 올리는 시간(0 = 안 적음 — 덱의 해석 종료 시간)
     bool strainMode = false; // true = write *INITIAL_STRAIN_SOLID (no material needed)
     std::vector<std::string> warnings;   // 읽다 본 모르는 키(D12 — 경고 한 줄씩 · rc 그대로) — runSqueeze 가 낸다
 
-    bool hasMaterial() const { return E > 0 && nu > 0 && nu < 0.5; }
+    bool hasMaterial() const { return E > 0 && nu > -1 && nu < 0.5; }
 };
 
 } // namespace KooRemapper

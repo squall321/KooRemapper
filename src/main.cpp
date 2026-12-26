@@ -1736,7 +1736,7 @@ static int runMain(int argc, char* argv[]) {
         std::string pre_output;
         std::string pre_strainType = "green";  // green | engineering | log
         double pre_E = 0.0;
-        double pre_nu = 0.0;
+        double pre_nu = std::nan("");   // 안 적음 — 0 은 적은 값이다
         bool   pre_csv = false;
 
         if (yamlMode) {
@@ -2295,7 +2295,7 @@ static int runMain(int argc, char* argv[]) {
         parser.addPositional("def_mesh", "Deformed mesh (k-file)");
         parser.addPositional("output", "Output file (dynain or csv)");
         parser.addOption("", "E", "Young's modulus", "0");
-        parser.addOption("", "nu", "Poisson's ratio", "0");
+        parser.addOption("", "nu", "Poisson's ratio (-1 < nu < 0.5)", "", true, true);
         parser.addOption("", "strain", "Strain type: engineering, green, log", "green");
         parser.addFlag("", "csv", "Output CSV file");
 
@@ -2317,7 +2317,7 @@ static int runMain(int argc, char* argv[]) {
         }
 
         double E = parser.getDouble("E").value_or(0.0);
-        double nu = parser.getDouble("nu").value_or(0.0);
+        double nu = parser.getDouble("nu").value_or(std::nan(""));
         std::string strainTypeStr = parser.getOption("strain");
         bool outputCSV = parser.hasFlag("csv");
 

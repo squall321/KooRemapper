@@ -435,7 +435,7 @@ def main():
                                  ("MID 칸이 비었다", soft_.replace(p2_, "*PART\np2\n" + T.g(2, 2) + "\n"), "MID 칸에서"),
                                  ("E 가 비었다", soft_.replace(el(2), "*MAT_ELASTIC\n" + T.g(2, 7.85e-9) + "\n"), "E 칸이 비었다"),
                                  ("E 가 0", soft_.replace(el(2), el(2, 0.0)), "E 가 0"), ("E 가 음수", soft_.replace(el(2), "*MAT_003\n" + T.g(2, 7.85e-9, -5.0, 0.3) + "\n\n"), "E 가 음수"),
-                                 ("E 가 수가 아니다", soft_.replace(el(2), el(2, "2.1x5")), "수가 아니다"), ("nu 0.6", soft_.replace(el(2), "*MAT_ELASTIC\n" + T.g(2, 7.85e-9, 2.1e5, 0.6) + "\n"), "0 <= nu < 0.5"),
+                                 ("E 가 수가 아니다", soft_.replace(el(2), el(2, "2.1x5")), "수가 아니다"), ("nu 0.6", soft_.replace(el(2), "*MAT_ELASTIC\n" + T.g(2, 7.85e-9, 2.1e5, 0.6) + "\n"), "-1 < nu < 0.5"),
                                  ("못 읽은 인클루드", soft_.replace(el(2), "*INCLUDE\nnowhere.k\n"), "nowhere.k")):
             write("brk.k", text)
             rc, log, made, _ = pre("brk.k")
@@ -453,7 +453,7 @@ def main():
         check("★단독 prestress — PR 칸이 매개변수면 rc 1(0 으로 세지 않는다)", rc == 1 and not made and "&pr" in err(log), (rc, made, log[-400:]))
         write("nuh.k", base.replace(m1, "*MAT_ELASTIC\n" + T.g(1, 7.85e-9, 2.1e5, 0.5) + "\n"))
         rc, log, made, _ = pre("nuh.k")
-        check("단독 prestress — PR 0.5 는 셀 수 없다(rc 1 · 그 범위를 말한다)", rc == 1 and not made and "PID 1" in err(log) and "0 <= nu < 0.5" in err(log), (rc, made, log[-400:]))
+        check("단독 prestress — PR 0.5 는 셀 수 없다(rc 1 · 그 범위를 말한다)", rc == 1 and not made and "PID 1" in err(log) and "-1 < nu < 0.5" in err(log), (rc, made, log[-400:]))
         rc, log, _, got = pre("optc.k")
         check("★단독 prestress — *PART_CONTACT 의 파트도 센다", rc == 0 and got == want, (rc, len(got), log[-400:]))
         write("away.k", bare.replace(el(2), "").replace("*END", "*INCLUDE\nnowhere.k\n*END"))
