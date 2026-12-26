@@ -514,6 +514,27 @@ CompareDecksOut = _shape("CompareDecksOut", {
                 "달라졌으면 friction · renamed 가 [a, b]. 접촉 표가 없는 덱이면 null.",
     "checks": "점검 줄 [{level(error · warn · info), code, message, pids?}] — 무엇이 왜 문제이고 어떻게 고치는지.",
 })
+DeckOverviewOut = _shape("DeckOverviewOut", {
+    "session_id": "세션 id.",
+    "file_id": "덱의 파일 id.",
+    "filename": "덱의 파일 이름.",
+    "measured": "올릴 때 덱을 쟀나 — false 면 why 에 까닭이 있고 나머지 칸은 비어 있다.",
+    "why": "재지 못한 까닭(쟀으면 null).",
+    "headline": "덱이 무엇인지 한 줄 — 파트 수 · 질량 · 크기 · 해석의 종류.",
+    "purpose": "무엇을 푸는 덱인지 한 문장 — 읽지 못한 설정이 있으면 그것도 말한다.",
+    "unit": "단위계 어림 {density, system, mixed(단위가 다른 재질이 섞였나)} — 밀도의 크기로 짐작한 것이고, 모르면 null.",
+    "facts": "{parts, elements, nodes, elements_by_type, materials, contacts, ties, mass(덱 단위), mass_g, mass_unknown(질량을 못 잰 파트 수), size(덱 단위 xyz), size_mm}.",
+    "mass_parts": "질량이 큰 파트 여덟까지 [{pid, title, mass, grams, share(전체에서의 몫 0~1)}].",
+    "materials": "재질 종류 [{material, parts, mass, share}].",
+    "time_step": "시간 간격 어림(가장 작은 요소의 길이 ÷ 음속 × 0.9) {dt(덱 단위), seconds, natural(질량을 더하기 전 값), scaled(질량을 더해 키우는 덱인가), "
+                 "governing(정하는 파트 {pid, title, element, length, material …}), gain(그 파트만 풀면 몇 배 커지나), light(전체 질량의 1% 가 안 되는데 간격을 정하는 "
+                 "파트 묶음 {count, pids, share, gain, dt, seconds} — 없으면 null), parts · after(간격이 작은 차례), cycles(전체 걸음 수), per_ms, rigid · unknown(셈에서 뺀 "
+                 "파트), poisson_assumed(포아송비를 0.3 으로 둔 파트 수)}. 재지 못했으면 null.",
+    "run": "해석 설정 {end · end_s(종료 시간), frames(결과 그림 장 수), plot · plot_s(그림 간격), velocity(초기 속도 {vector, speed, m_s, drop_height_m, direction}), "
+           "mass_scaling, unread(값을 읽지 못한 카드)} — 없는 것은 null.",
+    "ready": "돌릴 준비 [{key, state(ok · missing · unknown), text, op(채우는 오퍼레이션)}].",
+    "findings": "눈에 띄는 것 [{level(error · warn · info), code, title, detail, pids, op(고치는 오퍼레이션 — 없으면 null)}] — 급한 것부터.",
+})
 DeckUploadOut = _shape("DeckUploadOut", {
     "steps": "차례대로 돌릴 명령 [{what, command}] — 셸에 붙여 넣는다. `$KR_PAT` 는 부르는 쪽 환경 변수(kr_ 토큰).",
     "rules": "지킬 것 — 상대 경로 · 한 요청에 여러 파일 · 크기 상한.",
@@ -585,28 +606,50 @@ _GetGuideOut = _shape("GetGuideOut", {
     "sessions": "세션 수 {mine, shared(같은 그룹 · 전사 공개로 보이는 남의 것) — 최근 수정 순 첫 쪽에서 센 것, total(보이는 세션 "
                 "전체 수), capped(첫 쪽 뒤에 더 있어 mine · shared 가 일부만 센 것)}.",
     "features": "켜진 기능 {ontology(과제 · 개정), part_search_llm(부품 찾기 LLM 보조)}.",
+    "attention": "내 세션에서 지금 볼 것 {total, items(급한 것부터 다섯 [{level(error · warn · info), title, detail, session_id, session_name, at, "
+                 "tool(이어서 부를 도구), args(그 도구의 인자)}]), running(도는 내 작업 수), capped(최근에 고친 세션까지만 본 것)}.",
     "workflows": "대표 업무 [{key, title, purpose, steps(도구 차례), entry_tool, writes(부르기 전에 확인할 쓰기 도구), note}].",
     "next": "지금 상태로 본 다음 한 걸음(글)."})
 
 
+# 지금 볼 것의 갈래 → 이어서 부를 도구와 인자
+_ATTENTION_TOOL = {
+    "job_failed": lambda i: ("get_job", {"job_id": i["ref"], "include_logs": True}),
+    "deck_error": lambda i: ("deck_overview", {"session_id": i["session_id"], "file_id": int(i["ref"])}),
+    "deck_returned": lambda i: ("compare_decks", {"session_id": i["session_id"]}),
+    "report_critical": lambda i: ("report_headline", {"report_id": i["ref"]}),
+}
+
+
+def _attention_row(i: dict) -> dict:
+    tool, args = _ATTENTION_TOOL[i["kind"]](i)
+    return {**{k: i[k] for k in ("level", "title", "detail", "session_id", "session_name", "at")}, "tool": tool, "args": args}
+
+
 @mcp.tool(annotations=_READ)
 async def get_guide(ctx: Context) -> _GetGuideOut:
-    """이 앱을 처음 부를 때 먼저 부른다 — 지금 사람 · 그룹 · 세션 수 · 켜진 기능과 대표 업무 다섯을 돌려준다.
+    """이 앱을 처음 부를 때 먼저 부른다 — 지금 사람 · 그룹 · 세션 수 · 켜진 기능, 지금 볼 것과 대표 업무 다섯을 돌려준다.
+
+    「뭐부터 볼까」 에는 attention 으로 답한다 — 실패한 채 남은 작업, 오류가 있는 덱, 부품 앱이 돌려준 덱, 위험 소견이 있는 새 리포트가 급한 차례로
+    있고, 줄마다 이어서 부를 도구(tool)와 인자(args)가 있다. 내 세션 것만 본다.
 
     업무마다 목적 · 도구 차례 · 입구 도구 · 부르기 전에 사람에게 확인할 쓰기 도구가 있다(덱 올리기 → 오퍼레이션 · 리포트 보기 · 덱 모양
     보기 · 다른 과제 두 덱 단면 비교 · 자동 파이프라인). 업무를 고른 뒤 그 차례대로 부르고, 오퍼레이션 인자는 describe_operation 에서 본다.
     누구 권한인지만 볼 때는 whoami, 플랫폼 상태는 system_status.
 
-    돌려주는 것 — app · entry · you · sessions · features · workflows · next.
+    돌려주는 것 — app · entry · you · sessions · features · attention · workflows · next.
     """
     me = await _get(ctx, "/me")
     page = await _get(ctx, "/sessions")
     rows = page["items"]
     caps = await _get(ctx, "/system/capabilities")
+    att = await _get(ctx, "/attention", {"limit": 5})
     mine = sum(1 for r in rows if r.get("mine", True))
     shared = len(rows) - mine
     if not rows:
         nxt = "세션이 없습니다 — 덱 올리기(deck_ops)는 create_session 으로 시작하십시오."
+    elif att["items"]:
+        nxt = f"먼저 볼 것이 {att['total']}건 있습니다 — attention.items 의 첫 줄부터 그 줄의 tool 로 확인하십시오."
     elif shared:
         nxt = (f"공유받은 세션 {shared}개가 보입니다 — list_sessions 에서 mine 이 false 인 세션은 읽기 · 내려받기만 되고, 쓰려면 "
                "import_session_files 로 내 세션에 가져오십시오.")
@@ -616,6 +659,7 @@ async def get_guide(ctx: Context) -> _GetGuideOut:
             "you": {"email": me.get("email"), "display_name": me.get("display_name"), "group": me.get("department") or None},
             "sessions": {"mine": mine, "shared": shared, "total": page["total"], "capped": page["truncated"]},
             "features": {"ontology": bool((caps.get("ontology") or {}).get("enabled")), "part_search_llm": caps.get("part_search_llm")},
+            "attention": {"total": att["total"], "items": [_attention_row(i) for i in att["items"]], "running": len(att["running"]), "capped": att["capped"]},
             "workflows": _GUIDE["workflows"], "next": nxt}
 
 
@@ -1102,6 +1146,32 @@ async def session_includes(
     missing_by_file(빠진 것이 있는 덱만) · main_deck · top_decks · files. 맞춤은 하위 경로째로, 또는 파일 이름만으로 한다(옛 세션은 경로 없이
     올라와 있다)."""
     return await _get(ctx, f"/sessions/{_seg(session_id)}/includes")
+
+
+@mcp.tool(annotations=_READ)
+async def deck_overview(
+    session_id: Annotated[str, Field(description=_A_SESSION_ID)],
+    ctx: Context,
+    file_id: Annotated[int | None, Field(description="덱의 파일 id. 비우면 그 세션의 주 덱(입력 덱이 여럿이면 골라 줘야 한다).")] = None,
+) -> DeckOverviewOut:
+    """덱 하나가 무엇이고 무엇을 먼저 볼지 요약해 돌려준다 — 질량 · 크기 · 시간 간격을 정하는 파트 · 해석 설정 · 돌릴 준비 · 눈에 띄는 것.
+
+    「이 덱이 뭐야」 · 「돌려도 되나」 · 「왜 오래 걸리나」 에 먼저 부른다. 올릴 때 잰 메타만 읽어 바로 답하고 바꾸는 것은 없다. 두 덱의 차이는
+    compare_decks, 파트마다의 표는 inspect_file 의 meta.modelmeta, 그림은 mesh_surface_figure.
+
+    사람에게는 headline 과 findings 를 급한 차례로 전한다. findings 와 ready 의 op 는 그것을 채우거나 고치는 오퍼레이션 이름이다 —
+    describe_operation 으로 인자를 보고, 사람이 원할 때 run_operation 으로 돌린다. 시간 간격은 요소 크기와 음속으로 어림한 값이라 솔버가 쓰는
+    값과 조금 다를 수 있다. 합격 · 불합격은 가르지 않는다.
+
+    반환: headline · purpose · unit · facts · mass_parts · materials · time_step · run · ready · findings · measured · why. 값은 덱 단위이고, 단위계를
+    짐작한 덱이면 _g · _mm · _s · seconds 칸에 바꾼 값도 있다."""
+    if file_id is None:
+        s = await _get(ctx, f"/sessions/{_seg(session_id)}")
+        if not s["main_deck"]:
+            tops = " · ".join(s["top_decks"]) or "없음"
+            raise ValueError(f"주 덱을 하나로 못 정합니다(입력 덱 {tops}) — get_session 의 files 에서 골라 file_id 를 주십시오.")
+        file_id = s["main_deck"]["file_id"]
+    return await _get(ctx, f"/sessions/{_seg(session_id)}/files/{_seg(file_id)}/overview")
 
 
 @mcp.tool(annotations=_READ)
@@ -4358,6 +4428,20 @@ _ReportCaseOut = _shape("ReportCaseOut", {
     "min_safety_factor": "케이스 안 파트 최소 안전율 — 작을수록 위험",
     "peak_provenance": _OUT_PEAK_PROVENANCE,
 })
+_ReportHeadlineOut = _shape("ReportHeadlineOut", {
+    "report_id": "리포트 id",
+    "measured": "결론을 낼 값이 있나 — false 면 headline 이 까닭을 말하고 나머지는 비어 있다",
+    "headline": "가장 중요한 한 문장 — 어느 파트가 얼마나 나쁜지, 둘째 파트와의 비",
+    "points": "이어서 볼 문장 [{key(top 가장 큰 값 · where 가장 나쁜 방향 · crowd 나쁜 방향이 몰린 쪽 · previous 앞 리포트와의 차이), text}]",
+    "caveats": "어디까지 믿을 수 있는지 — 표본 간격 · 이름과 다른 방향 · 비어 있는 값 · 큰 응력의 뜻 (글 목록)",
+    "metric": "결론을 낸 물리량(peak_stress · peak_g · peak_disp)", "unit": "그 물리량의 단위",
+    "parts": "나쁜 파트 여덟까지 [{part_id, name, value, g, safety_factor, case_key, where(실제로 떨어진 쪽)}]",
+    "sides": "떨어진 쪽마다의 최악 [{side(앞면 · 뒷면 · 왼쪽 …), n(케이스 수), value, where, in_top(가장 나쁜 케이스들에 든 수)}] — 한 케이스가 여러 쪽에 들 수 있다. "
+             "각도 낙하가 아니면 비어 있다",
+    "findings": "같은 소견끼리 묶은 줄 [{severity, title, count, critical, parts[{part_id, name, severity, text, detail, safety_factor}], detail, recommendation}]",
+    "previous": "견준 앞 리포트 {id, label, n_cases} — 같은 세션 · 종류 · 낙하 높이의 바로 앞 것, 없으면 null",
+    "peak_provenance": _OUT_PEAK_PROVENANCE,
+})
 _ReportPartRiskOut = _shape("ReportPartRiskOut", {
     "report_id": "리포트 id",
     "kind": f"리포트 종류 — {_one_of(REPORT_KINDS)}",
@@ -4536,6 +4620,18 @@ async def report_compare(
                                          _provenance(report_id, ck, row, data)))
         out.append(Image(data=data, format=_IMAGE_MIME.get(ext, "png")))
     return out
+
+
+@mcp.tool(annotations=_READ)
+async def report_headline(report_id: Annotated[str, Field(description=_A_REPORT_ID)], ctx: Context) -> _ReportHeadlineOut:
+    """리포트가 말하는 결론을 문장으로 돌려준다 — 가장 나쁜 파트와 방향, 쏠림, 앞 리포트와의 차이, 어디까지 믿을 수 있는지.
+
+    「이 리포트 어때」 · 「어디가 제일 위험해」 에 먼저 부른다. 사람에게는 headline 과 points 를 전하고 caveats 를 함께 말한다. 방향은 이름이 아니라
+    실제로 떨어진 쪽으로 센다. 값을 더 볼 때는 report_part_risk(파트 전부) · report_worst_cases(케이스) · report_query(부품 × 각도 × 물리량), 과제 · 조건은
+    report_summary. 합격 · 불합격은 가르지 않는다 — 기준값으로 가르는 것은 캠페인이다(campaign_part_margin).
+
+    반환: headline · points · caveats · metric · unit · parts · sides · findings · previous · measured · peak_provenance."""
+    return await _get(ctx, f"/reports/{_seg(report_id)}/headline")
 
 
 @mcp.tool(annotations=_READ)

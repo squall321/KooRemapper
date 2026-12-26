@@ -40,6 +40,7 @@ MCP 서버는 streamable-http로 뜨고, 들어온 `Authorization: Bearer kr_...
 | `list_session_files` | session_id, with_modelmeta? | GET /sessions/{id}/files | 파일 목록 + meta(파트 · 접촉 표 `modelmeta` 는 빼고 `modelmeta_omitted` — 덱 하나에 수백 KB 라서다. 켜려면 with_modelmeta, 덱 하나는 inspect_file · 노드/요소/bbox/*INCLUDE — `includes` 는 덱이 읽는 인클루드 이름, `includes_source` 는 그 출처: modelmeta = 바이너리의 인클루드 닫힘 · scan = 옛 바이너리 · 실패 때 앞 8 MB 훑기) |
 | `import_session_files` | session_id, from_session_id, file_ids[] | POST /sessions/{id}/files/import | 보이는 남의 세션의 파일을 내 세션으로 복사(상대 경로 그대로 · `meta.imported_from` 출처 · 하나라도 없으면 아무것도 안 가져옴) |
 | `session_includes` | session_id | GET /sessions/{id}/includes | 덱 묶음 — 주 덱 · 파일마다 상대 경로 · sha256 · 역할(덱을 가져갈 때 이 한 번) · 참조된 *INCLUDE 가 세션에 다 있나 — **op 전에 확인**(빠지면 산출물이 LS-DYNA 에서 깨진다). 세션 폴더 밖을 가리키는 이름은 `run_operation` 이 늘 422 로 거절한다 — 파일을 올리고 덱의 이름을 고친다 |
+| `deck_overview` | session_id, file_id? | GET /sessions/{id}/files/{file_id}/overview | 덱 하나의 요지 — 한 줄(`headline`) · 단위계 · 질량이 큰 파트 · 재질 종류 · 시간 간격을 정하는 파트와 그것을 풀면 몇 배 빨라지는지(`time_step`) · 해석 설정 · 돌릴 준비 · 눈에 띄는 것(고치는 오퍼레이션 이름과 함께). file_id 를 비우면 주 덱. 세션 화면의 「개요」 와 같은 값 |
 | `compare_decks` | session_id, file_id?, base_session_id?, base_file_id?, limit? | POST /deck-compare | 두 덱의 차이 — 없어진 · 새 · 바뀐 파트와 접촉, 질량, 자리, 점검 줄(빠지거나 두 번 부른 파일 · 끊긴 접촉 · 단위 · 자리 · 모델 밖으로 나온 파트). 목록은 앞 10줄(limit). 돌려받은 세션이면 session_id 하나로 — 원본은 계보에서 찾는다. 올릴 때 잰 메타만 읽는다 |
 | `deck_upload_instructions` | files?, session_id?, source_session_id? | (안내 전용) | 큰 덱과 인클루드를 REST 로 올리는 curl 명령을 차례대로 — 한글 이름이면 이름 바꾸기부터 · 상대 경로 · 한 요청에 여러 파일 |
 | `inspect_file` | session_id, file_id | GET …/files/{id}/inspect | 단일 파일 상세 메타 — 닫힘 자체는 `meta.modelmeta.include_closure`(modelmeta JSON 의 `model.include_closure`): 이름별 항목은 `names[]` 배열(항목마다 name · file(적은 파일 · 주 덱 폴더 기준) · line · found · what(followed · unresolved · cycle · depth_cut) · why), 따라가지 않은 카드는 `not_followed[]` 배열, `complete` · `depth_cut` |
@@ -95,6 +96,7 @@ SmartTwin 파이프라인이 만든 deep(단건 심층)·sphere(전각도 낙하
 | `attach_report_scenario` | report_id, scenario_content | POST /reports/{id}/scenario | 시뮬 조건 scenario.json 첨부 — 요약 캐시 + K파일 자동매칭 |
 | `attach_render` | report_id, path?(결과 폴더 또는 zip) · file_id?(먼저 올린 세션 zip — 둘 중 하나) | POST /reports/{id}/renders | SceneForge 렌더 결과(C-11)를 리포트 미디어에 **더한다** — render_id 멱등 · sha256 · 크기 전부 맞아야(전부 아니면 전무) · 실패한 렌더는 기록만 · 소유자만 |
 | `attach_cad` | report_id, path?(fe_cad 묶음 폴더 또는 zip) · file_id?(먼저 올린 세션 zip — 둘 중 하나) | POST /reports/{id}/cad | StepForge fe_cad 묶음(C-6 가중치 · C-7 glb)을 리포트의 형상으로 붙인다 — 리포트 하나에 하나 · 같은 묶음 멱등 · 다른 열쇠면 갈아 끼움 · sha256 · 크기 · 열쇠 · 가중치 배열 · glb 정점 · 파트 겹침 전부 맞아야(전부 아니면 전무) · 소유자만. 붙이면 맵에서 「형상 보기」 |
+| `report_headline` | report_id | GET /reports/{id}/headline | 리포트의 결론 — 한 문장(`headline`)과 이어 볼 문장(`points`), 어디까지 믿을 수 있는지(`caveats`), 나쁜 파트, 떨어진 쪽마다의 최악, 묶은 소견, 견준 앞 리포트. 방향은 이름이 아니라 실제로 떨어진 쪽으로 센다. 리포트 화면의 「개요」 와 같은 값 |
 | `report_summary` | report_id | GET /reports/{id} | kind·과제메타·scenario·sim_params·parts·findings·전역 최악·검색축 · 7-1 반입이면 `reservation`(예약 원장 · 매니페스트 요약 · 이미지 출처) · `images_used`(런마다 실제로 쓴 SIF — find_reports 행과 같은 꼴) |
 | `report_worst_cases` | report_id, metric?, top_n? | GET /reports/{id}/cases | 최악 케이스 랭킹(sphere=방향, impact=위치, deep=단건) |
 | `report_part_risk` | report_id, part_id? | GET /reports/{id}/parts | 파트별 최악값·발생 케이스·최소 안전율 |
@@ -251,7 +253,7 @@ StepForge 에 묶인 앞 세션의 이월 파생(POST /sessions/{id}/derive — 
 ## 시스템 / 신원
 | 도구 | 인자 | REST | 설명 |
 |---|---|---|---|
-| `get_guide` | — | GET /me · /sessions · /system/capabilities + `guide.json` | **앱 입구**(포털 계약 R3) — 지금 사람 · 그룹 · 세션 수(첫 쪽의 mine · shared · 전체 total · capped) · 켜진 기능 + 대표 업무 다섯(목적 · 도구 차례 · 입구 도구 · 확인할 쓰기 — R2). 표의 정본은 `guide.json`(백엔드 `test_mcp_guide.py` 가 도구 이름 · 쓰기 표지를 대조) |
+| `get_guide` | — | GET /me · /sessions · /system/capabilities · /attention + `guide.json` | **앱 입구**(포털 계약 R3) — 지금 사람 · 그룹 · 세션 수(첫 쪽의 mine · shared · 전체 total · capped) · 켜진 기능 · 지금 볼 것 다섯(`attention` — 줄마다 이어서 부를 도구와 인자) + 대표 업무 다섯(목적 · 도구 차례 · 입구 도구 · 확인할 쓰기 — R2). 표의 정본은 `guide.json`(백엔드 `test_mcp_guide.py` 가 도구 이름 · 쓰기 표지를 대조) |
 | `whoami` | — | GET /me | 현재 토큰의 사용자 정보(그룹 `department` 포함) |
 | `system_status` | — | GET /system/status | 플랫폼 헬스(api/db/worker/gmsh/op수) + `postprocess_versions`(최근 90일 7-1 반입 리포트가 실어 온 후처리 판 — name(tool) · adapter · version · 수 · 마지막 시각) + `observed_images`(같은 기간 매니페스트가 관측한 SIF — post · manifest_node_pre(배포 상태) 칸마다 sha256 · version · 수 · 노드 수 · 마지막 시각). 둘 다 최근 것부터 10줄 — 전체 수 `*_total` · 잘림 `*_truncated` 를 함께 싣는다 |
 | `system_capabilities` | — | GET /system/capabilities | 기능 카탈로그 + 웹/MCP 패리티 + 연결 힌트 |
@@ -269,7 +271,7 @@ StepForge 에 묶인 앞 세션의 이월 파생(POST /sessions/{id}/derive — 
 ## 검증
 - `mcp_server/smoke.py` — 도구 노출 수 + 전체 op 파이프라인 + 에러 전파를 러닝 스택에 대고
   확인(스택 없으면 자동 skip). 기대 도구 수는 하드코딩하지 않고 `server.py` 의 `@mcp.tool(`
-  수에서 뽑는다 — 위 표의 도구 수(현재 143개)와 같아야 한다.
+  수에서 뽑는다 — 위 표의 도구 수(현재 145개)와 같아야 한다.
 - `mcp_server/figures_smoke.py` · `mcp_server/deckops_smoke.py` — 그림 도구와 **덱을 쓰는 op**(새 op 은 `CASES` 에
   한 줄 더한다)을 살아 있는 스택에서 끝까지 부른다. 게시 바이너리·API·MCP 가 하나라도 낡으면 빨개진다.
 - `backend/tests/test_parity.py` — 광고 카운트(`mcp_tools`)와 실제 `@mcp.tool` 수 일치 강제.

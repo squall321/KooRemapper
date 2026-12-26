@@ -24,6 +24,8 @@ LS-DYNA `.k` 파일을 다루는 KooRemapper 플랫폼을 Claude에서 사용하
    덱이 `*INCLUDE` 로 나뉘어 있으면 인클루드 파일도 올린다(하위 폴더면 `filename="sub/part.k"`). 순서는
    상관없다 — 인클루드가 나중에 들어오면 그것을 가리키는 덱의 meta 를 다시 잰다. 빠진 것은
    `session_includes(session_id)` 로 본다 — 빠진 채로는 `run_operation` 이 422 로 막는다.
+   「이 덱이 뭐야」 · 「돌려도 되나」 · 「왜 오래 걸리나」 는 `deck_overview(session_id)` — 질량 · 단위계 · 시간 간격을 정하는 파트 · 돌릴 준비 ·
+   눈에 띄는 것을 한 번에 준다(콘솔 세션 화면의 「개요」 와 같은 값).
    수십 KB 를 넘는 덱은 대화로 나르지 않는다 — `deck_upload_instructions(files=[...])` 가 주는 curl 명령을 파일이 있는 곳에서 돌린다.
    다른 도구(부품 앱 등)로 고친 덱을 돌려줄 때는 `create_session(name, derived_from={"session_id": 원본, "app": ...})` 로 출처를 적은 새
    세션을 **먼저** 만들고, 거기에 덱과 인클루드를 올린 뒤, `compare_decks(session_id)` 로 원본과 견준다(`verdict` 가 broken 이면 넘기지 말고 `checks` 의 줄부터 고친다).
@@ -242,7 +244,8 @@ impact 전위치 부분충격)을 인제스트해 구조화 분석한다.
    결과 폴더나 zip 경로. 기존 그림을 지우지 않고, 같은 render_id 는 멱등, sha256 이 하나라도 다르면 통째로 거절.
    StepForge fe_cad 묶음(glb · 가중치)은 `attach_cad(report_id, path)` 로 리포트의 **형상**으로 붙인다 — 리포트 하나에
    하나, 같은 묶음 멱등 · 다른 열쇠면 갈아 끼움, 검사에 하나라도 걸리면 통째로 거절. 붙이면 화면 맵에서 「형상 보기」.
-2. **개요 파악** — `report_summary(report_id)` 로 kind·프로젝트·전역 최악값·findings 를 본다.
+2. **결론부터** — `report_headline(report_id)` 로 가장 나쁜 파트 · 방향 · 앞 리포트와의 차이를 문장으로 받고, `caveats`(어디까지 믿을 수 있나)를 함께 말한다.
+   과제 · 조건 · 시뮬레이션 설정은 `report_summary(report_id)`.
 3. **최악 케이스** — `report_worst_cases(report_id, metric)` (sphere=최악 방향, impact=최악 위치).
    metric ∈ max_stress/max_g/max_disp/min_safety_factor.
 4. **파트 리스크** — `report_part_risk(report_id, part_id?)` 로 "어느 파트가 어느 방향/위치에서

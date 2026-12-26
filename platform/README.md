@@ -21,16 +21,19 @@ DB는 **Apptainer + PostgreSQL**(로컬). 자세한 설계는 상위 [`KOOREMAPP
 
 | 일 | 화면 | REST(`/api/v1`) | MCP |
 |---|---|---|---|
+| 지금 볼 것(실패한 작업 · 오류 있는 덱 · 돌려받은 덱 · 위험 소견) | 대시보드의 첫 칸 | `GET /attention` | `get_guide` 의 `attention` |
 | 세션 찾기 · 주 덱 알아보기 | 세션 목록 | `GET /sessions?q=&scope=` · `GET /sessions/{id}` | `list_sessions` · `get_session` |
 | 덱 한 벌 가져가기 | 파일 칸의 받기 | `GET /sessions/{id}/includes`(주 덱 · 상대 경로 · sha256) → `GET …/files/{id}/download` | `session_includes` · `download_result`(5 MB까지) |
 | 덱 올리기 | 파일 칸에 끌어 놓기 | `POST /sessions` → `POST /sessions/{id}/files`(한 요청에 여러 파일) | `create_session` · `upload_kfile`(작은 덱) · `deck_upload_instructions`(큰 덱은 REST 명령) |
 | 고친 덱을 돌려주기 | 원본 세션의 「돌려받은 덱 올리기」 | `POST /sessions` 의 `derived_from {session_id, app, item …}` | `create_session` 의 `derived_from` |
 | 원본과 견주기 | 세션의 「덱 비교」 | `POST /deck-compare` | `compare_decks` |
 | 부품 앱의 조각을 덱에 넣기 | 세션의 「오퍼레이션 실행」 → `place_fragment` | `POST /sessions/{id}/jobs`(operation `place_fragment`) | `run_operation`(`place_fragment`) |
+| 덱이 무엇인지 · 돌릴 준비 · 시간 간격 | 세션의 「개요」 | `GET /sessions/{id}/files/{file_id}/overview` | `deck_overview` |
 | 오퍼레이션 돌리기 | 세션의 「오퍼레이션 실행」 | `POST /sessions/{id}/jobs` · `GET /jobs/{id}` | `run_operation` · `get_job` |
 | 덱 모양 · 단면 | 3D 뷰어 · 단면 비교 | `GET …/files/{id}/surface-mesh` · `POST /section-compare` | `mesh_surface_figure` · `mesh_section_figure` |
 | 다른 솔버로 내보내기 | 오퍼레이션 `export_solver` | `POST /sessions/{id}/export_solver` | `export_solver` |
 | 리포트 들이기 · 찾기 | 리포트 화면 | `POST /reports/intake` · `GET /reports` | `report_upload_instructions` · `find_reports` |
+| 리포트의 결론 · 어디까지 믿을 수 있나 | 리포트의 「개요」 | `GET /reports/{id}/headline` | `report_headline` |
 | 표로 받기(Excel · Power BI) | 파일 칸의 「표 주소」 | OData `GET …/files/{id}/odata/…` | — |
 
 도구 전체 목록은 [`mcp_server/TOOLS.md`](mcp_server/TOOLS.md).
@@ -164,9 +167,9 @@ uvicorn app.main:app --reload --port 8700
 - ✅ Phase 4 — op 카탈로그 **47개**(그때 수 · 2026-10-16 지금 **63개** — `GET /operations` 가 정본) (JSON Schema 인자, 예제, 매뉴얼) (`/api/v1/operations`, `/operations/{op}`)
 - ✅ Phase 5 — 비동기 Job 큐 & runner (`/sessions/{id}/jobs`, `/jobs/{id}`/logs/outputs/cancel) — 업로드→op 실행→산출물 자동등록·다운로드 e2e 9/9
 - ✅ Phase 6 — 전 op 통합 테스트. **라이브 API/워커로 45/45 op end-to-end 검증**(업로드→실행→산출물). 과정에서 실버그 수정: JSONB가 key 순서 미보존→argbuild가 type/action 키 우선 출력, config 절대경로(warpage 등 동반파일), 예제 12건 실제 실행가능화, meshfix gmsh 라이브러리/링크
-- ✅ Phase 7 — MCP 서버 (`mcp_server/server.py`, FastMCP streamable-http, 143개 도구, PAT 전달) — Claude 전체 사이클 e2e 통과
+- ✅ Phase 7 — MCP 서버 (`mcp_server/server.py`, FastMCP streamable-http, 145개 도구, PAT 전달) — Claude 전체 사이클 e2e 통과
 - ✅ Phase 8 — 프론트엔드 (React+TS+Vite+Tailwind+TanStack Query) — 로그인/대시보드/세션/세션상세(파일·op 자동폼·job 실시간)/카탈로그/토큰. `pnpm build` 0 에러, Playwright로 실제 동작 확인
 - ✅ Phase 9 — 배포: postgres+api(+SPA serving)+mcp 3 인스턴스, `start.sh` 일괄 기동, `build-frontend.sh`
 - ✅ Phase 10 — 하드닝·사용자관리·웹/MCP 패리티 UX: 회원가입/비번변경/관리자 사용자관리, rate limiting(429),
   입력↔산출 비교 뷰, 시스템 상태+패리티 가시화 페이지, nginx+TLS 리버스프록시(/api+/mcp), gmsh 이미지 번들(meshfix 이식성),
-  MCP 도구 143개(whoami/system_status/system_capabilities/list_session_jobs 포함, auth·토큰·admin은 보안상 웹 전용). 계획: `../KOOREMAPPER_PHASE10_PLAN.md`
+  MCP 도구 145개(whoami/system_status/system_capabilities/list_session_jobs 포함, auth·토큰·admin은 보안상 웹 전용). 계획: `../KOOREMAPPER_PHASE10_PLAN.md`

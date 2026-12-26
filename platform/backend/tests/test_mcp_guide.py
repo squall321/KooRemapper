@@ -36,3 +36,15 @@ def test_every_workflow_names_real_tools_and_confirms_every_write():
         unconfirmed = sorted(n for n in w["steps"] if tools[n] not in _READ_PRESETS and n not in w["writes"])
         assert not unconfirmed, (w["key"], "차례 안의 쓰기 도구가 확인할 쓰기에서 빠졌다", unconfirmed)
         assert w["purpose"].strip() and w["title"].strip()
+
+
+def test_every_attention_kind_has_a_next_tool():
+    """지금 볼 것의 갈래마다 이어서 부를 도구가 있다 — 갈래를 더하고 짝을 빠뜨리면 get_guide 가 통째로 KeyError 로 끝난다."""
+    src = (_MCP / "server.py").read_text(encoding="utf-8")
+    table = re.search(r"^_ATTENTION_TOOL = \{(.*?)^\}", src, re.M | re.S).group(1)
+    pairs = dict(re.findall(r'"(\w+)": lambda i: \("(\w+)"', table))
+    service = (_MCP.parent / "backend/app/modules/attention/services.py").read_text(encoding="utf-8")
+    kinds = set(re.findall(r'_item\("(?:error|warn|info)", "(\w+)"', service))
+    assert kinds and set(pairs) == kinds
+    tools = _tools()
+    assert all(tools.get(name) == "_READ" for name in pairs.values()), pairs

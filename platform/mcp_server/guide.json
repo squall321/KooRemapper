@@ -13,6 +13,7 @@
         "upload_kfile",
         "deck_upload_instructions",
         "session_includes",
+        "deck_overview",
         "compare_decks",
         "list_operations",
         "describe_operation",
@@ -37,6 +38,7 @@
       "purpose": "전각도 낙하 · 전위치 부분충격 · 단일 해석 리포트를 찾아 최악 케이스 · 파트 위험 · 방향 · 소견을 판독합니다.",
       "steps": [
         "find_reports",
+        "report_headline",
         "report_summary",
         "report_worst_cases",
         "report_part_risk",
