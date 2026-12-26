@@ -91,6 +91,10 @@
 - [ ] 배터리에 쓰지 않는 집전체 재질 카드가 두 꼴에서 남는다 — 적층 `geometry.n_unit_cells: 1` + `merge_cc: true` 의 MID 9, 납작한 권취의 MID 15. 없는 재질을 가리키는 파트는 없다.
 - [ ] `info` 가 변환 옵션을 쌓은 셸(`*ELEMENT_SHELL_COMPOSITE_SHL4_TO_SHL8`)을 읽지 않았다고 말하지 않는다. `elform` 은 말한다.
 - [ ] `cclip` · `ale` · `matdb` 가 쉼표로 적은 `*PART` 카드를 고정 칸으로 다시 적는다(값은 같다).
+- [ ] OpenRadioss 내보내기가 `*SET_…_GENERAL` 의 없는 BOX 번호를 `exact` 로 말한다(starter 는 경고 690) — `ExportModelBuild.cpp` 의 `readSets`.
+- [ ] N4 = 0 으로 적은 삼각형 셸에 `info` 가 「references non-existent node 0」 이라고 말하고, `refine` 은 그 셸을 나누지 않는다. LS-DYNA 는 N4 = N3 과 같게 읽는다.
+- [ ] `ct_mergeFaces` 가 솔리드와 절점을 나눠 쓰는 셸의 면을 둘 다 지울 수 있다(읽음) — 솔리드 겉에 셸을 입힌 파트로 `detect`.
+- [ ] `bat::curveCells` 가 ID 줄이 하나인 곡선 블록을 잘못 읽을 수 있다(읽음).
 
 ## 2. 실제 솔버로 재야 하는 것
 
