@@ -27432,6 +27432,7 @@ bool ModelAssembler::applyMerge(const MergeOperation& op) {
                     errorMessage_ = "merge: PID " + std::to_string(pid) + " 의 *MAT_ADD_THERMAL_EXPANSION 이 인클루드 「" + f.path + "」 안에 있다 — 합친 파트에 섞지 못한다. `flatten_includes: true` 를 주면 펼쳐 한 덱에서 섞는다";
                     return false;
                 }
+    if (const std::string w = mergemat::rigidWarning(matDB, pidVolume, pidMidCache); !w.empty()) infoMessages.push_back("[WARN] merge: " + w);
     const mergemat::Mixed cte = mergemat::mix(expansions, pidVolume, pidMidCache, pidsOfMid);
     if (!cte.why.empty()) { errorMessage_ = "merge: " + cte.why; return false; }
 

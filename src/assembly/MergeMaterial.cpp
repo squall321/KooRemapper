@@ -112,6 +112,20 @@ std::string materialWhy(const std::map<int, Material>& mats, int mid) {
     return it->second.why.empty() ? std::string() : id + " 의 재질 *MAT_" + it->second.type + " 을 섞을 수 없다 — " + it->second.why;
 }
 
+std::string rigidWarning(const std::map<int, Material>& mats, const std::map<int, double>& pidVolume, const std::map<int, int>& midOf) {
+    std::string who;
+    for (const auto& [pid, v] : pidVolume) {
+        (void)v;
+        const auto mid = midOf.find(pid);
+        const auto it = mid == midOf.end() ? mats.end() : mats.find(mid->second);
+        if (it == mats.end() || it->second.type.rfind("RIGID", 0) != 0) continue;
+        who += (who.empty() ? "PID " : " · PID ") + std::to_string(pid) + "(MID " + std::to_string(it->first) + " *MAT_" + it->second.type + ")";
+    }
+    // Vol_II 2-230 — *MAT_020 의 E · PR 은 「Reasonable values must be chosen for contact analysis (choice of penalty)」
+    return who.empty() ? who : who + " 가 강체다 — 합친 파트는 탄성 재질이라 강체가 사라지고, 섞은 E 에는 접촉 강성에만 쓰던 그 카드의 E 가 들었다. "
+                                     "강체로 두려면 그 파트를 빼고 합치고, 변형체로 볼 것이면 실제 재질로 바꾼 뒤(matswap) 합치십시오";
+}
+
 std::vector<Expansion> expansions(const std::vector<std::string>& L, int deckFw) {
     std::vector<Expansion> out;
     for (size_t i = 0; i < L.size(); ++i) {

@@ -998,6 +998,7 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console, bool strictNoW
                     console.error("  merge: PID " + std::to_string(pid) + " 의 *MAT_ADD_THERMAL_EXPANSION 이 인클루드 「" + path + "」 안에 있다 — 합친 파트에 섞지 못한다. `flatten_includes: true` 를 주면 펼쳐 한 덱에서 섞는다");
                     groupFailed = matMissing = true;
                 }
+        if (const std::string w = KooRemapper::mergemat::rigidWarning(mats, pidVolume, midOf); !w.empty()) console.warning("merge: " + w);
         const auto cte = KooRemapper::mergemat::mix(expansions, pidVolume, midOf, pidsOfMid);
         if (!cte.why.empty()) {
             console.error("  merge: " + cte.why);
