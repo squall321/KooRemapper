@@ -173,6 +173,24 @@ inline std::string kw_setField(const std::string& line, int pos, int width,
     return r;
 }
 
+// 카드의 k 째(0 부터) 칸을 val 로 — 고정폭 카드는 칸에 맞춰 놓고 그 칸만, 쉼표 카드는 쉼표 카드 그대로 그 토막만(다른 칸 · `$` 뒤의 글은 남는다)
+inline std::string kw_setCell(const std::string& line, int k, int width, const std::string& val) {
+    if (!KooRemapper::cards::commaCard(line)) return kw_setField(kw_aligned(line, width), k * width, width, val);
+    const size_t note = std::min(line.find('$'), line.size());
+    std::vector<std::string> cells(1);
+    for (char c : line.substr(0, note)) {
+        if (c == ',') cells.emplace_back();
+        else cells.back() += c;
+    }
+    const std::string last = cells.back(), gap = last.substr(last.find_last_not_of(" \t") + 1);   // `$` 앞의 빈칸
+    cells.back() = last.substr(0, last.size() - gap.size());
+    if (static_cast<int>(cells.size()) <= k) cells.resize(k + 1);
+    cells[k] = val;
+    std::string out;
+    for (size_t q = 0; q < cells.size(); ++q) out += (q ? "," : "") + cells[q];
+    return out + gap + line.substr(note);
+}
+
 // 10 칸 카드(접촉 · 세트 · *CONTROL · *SECTION …)의 칸 폭 — LONG(덱 `LONG=Y` · 키워드 끝 `+`)에서만 20 이고 I10 · `%` · `-` 는 10 그대로다
 // (Vol_I 2-29 · 2-30). `deckFw` 는 `deckFieldWidth(lines)`.
 // ⚠ 이 파일의 카드 고치는 함수들은 예전에 늘 10 칸 자리에 써서 LONG 덱의 *CONTROL_* · *SECTION_SHELL 을 rc 0 으로 깨뜨렸다(2026-12-22)

@@ -19076,12 +19076,13 @@ static std::string mw_resolveLine(const std::string& line,
 }
 
 static std::string mw_updatePartLine(const std::string& ln, int newSecid, int newMid, int newHgid, int cw = 10) {
-    // 칸 자리는 카드 폭으로 — LONG 덱은 20 칸(SECID 20 · MID 40 · HGID 80). 쉼표 줄은 고정폭으로 바꿔 쓴다(`kw_setField`)
+    // 칸 자리는 카드 폭으로 — LONG 덱은 20 칸(SECID 20 · MID 40 · HGID 80). 쉼표 카드는 쉼표 카드로(`kw_setCell` · 단독 matswap 과 같다)
     std::string r = kw_aligned(ln, cw);
     const auto was = kw_tok10(r, cw);
+    const bool comma = cards::commaCard(r);
     for (const auto& [k, v] : {std::make_pair(1, newSecid), std::make_pair(2, newMid), std::make_pair(4, newHgid)})
-        if (v > 0 || k >= static_cast<int>(was.size()) || was[k].find('&') == std::string::npos)   // 바꾸지 않는 `&변수` 칸은 둔다(0 으로 읽힌다)
-            r = kw_setField(r, k*cw, cw, std::to_string(v));
+        if (v > 0 || (k >= static_cast<int>(was.size()) ? !comma : was[k].find('&') == std::string::npos))   // 바꾸지 않는 `&변수` 칸은 둔다(0 으로 읽힌다)
+            r = kw_setCell(r, k, cw, std::to_string(v));
     return r;
 }
 
