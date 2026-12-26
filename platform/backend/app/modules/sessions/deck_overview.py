@@ -1,0 +1,316 @@
+# 덱 하나의 요지 — 올릴 때 잰 메타만 읽어 질량 · 크기 · 시간 간격 · 해석 설정 · 눈에 띄는 것을 사람이 읽을 말로 낸다
+"""덱을 다시 열지 않는다(계획 docs/01-plan/features/console-insight-1226.plan.md). 콘솔의 개요 탭과 MCP 가 같은 답을 읽는다.
+
+여기 적힌 것은 사실과 어림이다. 합격 · 불합격을 가르지 않는다. 시간 간격은 LS-DYNA 이론서 26장의 식(요소 길이 ÷ 재질의 음속 × 0.9)으로 센 처음 값의
+어림이다 — 부피 점성 · 접촉 강성 · 변형은 셈에 없다. 단위는 밀도의 크기로 짐작하고 그렇게 말한다.
+"""
+from __future__ import annotations
+
+import math
+import re
+
+from app.modules.sessions.deck_compare import METAL, KG_M3, SOUND_MAX, SOUND_MIN, Deck, density_unit, whole_counts
+
+TOP = 8                    # 목록마다 싣는 줄
+G = 9.80665
+SAFETY = 0.9               # TSSFAC 의 기본값
+OUTLIER = 3.0              # 시간 간격이 다음 파트보다 이 배 넘게 작으면 말한다
+FEW_FRAMES = 10            # 이보다 적은 d3plot 은 충격의 봉우리를 놓치기 쉽다
+MANY_FRAMES = 1000
+POISSON = 0.3              # 푸아송비를 못 읽은 재질
+LEVELS = ("error", "warn", "info")
+# 밀도의 단위 → (질량을 g 로, 길이를 mm 로, 시간을 s 로, 단위계의 이름)
+SYSTEMS = {"ton/mm³": (1e6, 1.0, 1.0, "ton · mm · s"), "kg/mm³": (1e3, 1.0, 1e-3, "kg · mm · ms"), "g/mm³": (1.0, 1.0, 1e-3, "g · mm · ms"),
+           "kg/m³": (1e3, 1e3, 1.0, "kg · m · s"), "g/cm³": (1.0, 10.0, None, "g · cm")}
+RIGID = re.compile(r"MAT_(?:RIGID|0?20)$")
+NULLS = re.compile(r"MAT_(?:NULL|0*9)$")
+ELASTIC = re.compile(r"MAT_(?:ELASTIC|0*1|ORTHOTROPIC_ELASTIC|0*2)$")
+MOTION = re.compile(r"\*(?:INITIAL_VELOCITY|LOAD_(?!THERMAL)|BOUNDARY_PRESCRIBED|PART_INERTIA|AIRBAG|INITIAL_STRESS|INITIAL_FOAM)")
+
+
+def _title(p: dict) -> str:
+    return f"{p['pid']}번 {p['title']}" if p["title"] else f"{p['pid']}번"
+
+
+def _names(parts: dict, pids, n: int = 4) -> str:
+    pids = sorted(pids)
+    return ", ".join(_title(parts[i]) if i in parts else f"{i}번" for i in pids[:n]) + (f" 외 {len(pids) - n}개" if len(pids) > n else "")
+
+
+def _speed(p: dict) -> tuple[float | None, bool]:
+    """덱 단위의 음속과 푸아송비를 지어냈나 — 층 파트는 두께로 평균한 탄성계수와 밀도로."""
+    rows = [(m["thickness"] or 0.0, m["modulus"], m["density"], m["poisson"]) for m in p["layers"]] or [(1.0, p["modulus"], p["density"], p["poisson"])]
+    rows = [r for r in rows if r[0] > 0]
+    if not rows or any(not e or not rho for _, e, rho, _ in rows):
+        return None, False
+    t = sum(r[0] for r in rows)
+    e, rho = sum(r[0] * r[1] for r in rows) / t, sum(r[0] * r[2] for r in rows) / t
+    known = [r[3] for r in rows if r[3] is not None]
+    nu = sum(known) / len(known) if known else POISSON
+    if not -1 < nu < 0.5 or e <= 0 or rho <= 0:
+        return None, False
+    stiff = 1 / (1 - nu * nu) if p["type"] == "shell" else (1 - nu) / ((1 + nu) * (1 - 2 * nu))
+    return math.sqrt(e * stiff / rho), not known
+
+
+def _steps(d: Deck, seconds: float | None) -> dict:
+    """파트마다의 시간 간격 어림 — 작은 차례."""
+    raw = {int(p["pid"]): p for p in d.mm.get("parts") or [] if isinstance(p, dict) and "pid" in p}
+    rows, rigid, unknown, guessed, short = [], [], [], 0, False
+    for pid, p in d.parts.items():
+        if RIGID.search(p["material"] or ""):
+            rigid.append(pid)
+            continue
+        got, edge = raw[pid].get("dt_len"), raw[pid].get("edge_len")
+        length, eid = (got.get("min"), got.get("eid")) if isinstance(got, dict) else (None, None)
+        if length is None and "dt_len" not in raw[pid] and isinstance(edge, dict):       # dt_len 을 재기 전 판이 올린 파일
+            length, short = edge.get("min"), True
+        c, made = _speed(p)
+        if NULLS.search(p["material"] or "") or not length or not c:
+            unknown.append(pid)
+            continue
+        guessed += made
+        dt = SAFETY * length / c
+        rows.append({"pid": pid, "title": p["title"], "dt": dt, "seconds": dt * seconds if seconds else None, "length": length, "element": eid,
+                     "speed": c, "material": p["material"]})
+    rows.sort(key=lambda r: r["dt"])
+    return {"rows": rows, "rigid": sorted(rigid), "unknown": sorted(unknown), "poisson_assumed": guessed, "basis": "edge" if short else "element"}
+
+
+def _amount(x: float | None, units: tuple[tuple[float, str], ...]) -> str:
+    """사람이 읽을 크기 — 가장 큰 맞는 단위로 유효 숫자 세 자리."""
+    if x is None:
+        return "-"
+    for scale, name in units:
+        if abs(x) >= scale * 0.9995:
+            break
+    v = x / scale
+    digits = max(0, 2 - math.floor(math.log10(abs(v)))) if v else 0
+    return f"{v:,.{min(digits, 4)}f}" + (f" {name}" if name else "")
+
+
+def grams(x: float | None) -> str:
+    return _amount(x, ((1e3, "kg"), (1.0, "g"), (1e-3, "mg"), (1e-6, "µg")))
+
+
+def seconds_text(x: float | None) -> str:
+    return _amount(x, ((1.0, "s"), (1e-3, "ms"), (1e-6, "µs"), (1e-9, "ns")))
+
+
+def _direction(v: list[float]) -> str:
+    size = math.sqrt(sum(x * x for x in v))
+    k = max(range(3), key=lambda i: abs(v[i]))
+    return ("-" if v[k] < 0 else "+") + "XYZ"[k] if abs(v[k]) > 0.985 * size else "기울어진"
+
+
+def overview(meta: dict | None, *, missing: list[str] | None = None, cards: dict | None = None) -> dict:
+    """덱의 요지 — {measured, unit, facts, mass_parts, materials, time_step, run, ready, findings, headline}.
+
+    missing 은 덱이 부르는데 세션에 없는 파일, cards 는 덱과 그 인클루드에 든 키워드의 수(다 세지 못했으면 None)."""
+    d = Deck(meta)
+    findings: list[dict] = []
+
+    def say(level: str, code: str, title: str, detail: str = "", pids=(), op: str | None = None) -> None:
+        findings.append({"level": level, "code": code, "title": title, "detail": detail, "pids": sorted(pids)[:30], "op": op})
+
+    if missing:
+        say("error", "include_missing", f"덱이 부르는 파일 {len(missing)}개가 세션에 없습니다",
+            f"{', '.join(missing[:5])}. 덱에 적힌 이름 그대로 올리십시오. 이대로 돌리면 LS-DYNA 가 멈춥니다.")
+    if not d.measured:
+        return {"measured": False, "why": d.why_not(), "unit": None, "facts": None, "mass_parts": [], "materials": [], "time_step": None, "run": None,
+                "ready": [], "findings": _ranked(findings), "headline": "파트 표를 재지 못한 파일입니다."}
+
+    parts, mm = d.parts, d.mm
+    # ── 단위 — 재질마다의 밀도 크기로 본 것 가운데 가장 많은 것
+    seen: dict[str, set[int]] = {}
+    for i, p in parts.items():
+        for m in p["layers"] or [p]:
+            if m["density"] and (u := density_unit(m["density"])[0]):
+                seen.setdefault(u, set()).add(i)
+    unit = max(seen, key=lambda u: len(seen[u])) if seen else None
+    to_g, to_mm, to_s, system = SYSTEMS.get(unit, (None, None, None, None))
+    odd = {u: ids for u, ids in seen.items() if u != unit}
+    for u, ids in odd.items():
+        say("warn", "density_unit", f"밀도의 크기가 다른 파트와 어긋납니다 — {_names(parts, ids)}",
+            f"이 파트의 밀도는 {u} 크기이고 나머지는 {unit} 크기입니다. 단위를 잘못 적으면 질량이 1,000배씩 어긋납니다.", ids, "matswap")
+
+    # ── 사실
+    box = d.box()
+    size = [q - p for p, q in zip(*box)] if box else None
+    mass, unknown = d.mass()
+    by_type: dict[str, int] = {}
+    for p in parts.values():
+        by_type[p["type"] or "other"] = by_type.get(p["type"] or "other", 0) + (p["elements"] or 0)
+    contacts = d.contacts
+    ties = [c for c in contacts or [] if "TIED" in str(c["type"]) or "TIEBREAK" in str(c["type"])]
+    facts = {"parts": len(parts), "elements": (meta or {}).get("elements"), "nodes": (meta or {}).get("nodes"), "elements_by_type": by_type,
+             "materials": len({(p["material"], tuple(p["cards"] or ())) for p in parts.values()}), "contacts": len(contacts) if contacts is not None else None,
+             "ties": len(ties) if contacts is not None else None, "mass": mass if mass else None, "mass_g": mass * to_g if mass and to_g else None,
+             "mass_unknown": len(unknown), "size": size, "size_mm": [v * to_mm for v in size] if size and to_mm else None}
+    ranked = sorted(((p["mass"], i) for i, p in parts.items() if p["mass"]), reverse=True)
+    mass_parts = [{"pid": i, "title": parts[i]["title"], "mass": m, "grams": m * to_g if to_g else None, "share": m / mass} for m, i in ranked[:TOP]]
+    kinds: dict[str, dict] = {}
+    for p in parts.values():
+        row = kinds.setdefault(p["material"] or "재질 모름", {"material": p["material"], "parts": 0, "mass": 0.0})
+        row["parts"] += 1
+        row["mass"] += p["mass"] or 0.0
+    materials = sorted(({**k, "share": k.pop("mass") / mass if mass else None} for k in kinds.values()), key=lambda k: (-(k["share"] or 0), -k["parts"]))[:TOP]
+
+    # ── 물성
+    deformable = {i for i, p in parts.items() if not RIGID.search(p["material"] or "") and not NULLS.search(p["material"] or "")}
+    fast, slow = set(), set()
+    for i in deformable:
+        for m in parts[i]["layers"] or [parts[i]]:
+            u, scale = density_unit(m["density"]) if m["density"] else (None, None)
+            if not (m["modulus"] and scale):
+                continue
+            c = math.sqrt(m["modulus"] / m["density"]) * scale
+            if c > SOUND_MAX:
+                fast.add(i)
+            elif c < SOUND_MIN and m["density"] >= METAL * KG_M3[u]:
+                slow.add(i)
+    if fast:
+        say("warn", "modulus_unit", f"탄성계수가 밀도에 견줘 너무 큽니다 — {_names(parts, fast)}", "Pa 값을 MPa 자리에 적지 않았는지 확인하십시오. 시간 간격도 그만큼 작아집니다.", fast, "matswap")
+    if slow:
+        say("warn", "modulus_unit", f"금속의 밀도인데 너무 무릅니다 — {_names(parts, slow)}", "GPa 값을 MPa 자리에 적지 않았는지 확인하십시오.", slow, "matswap")
+
+    # ── 시간 간격
+    steps = _steps(d, to_s)
+    rows = steps["rows"]
+    run = mm.get("run") if isinstance(mm.get("run"), dict) else None
+    val = lambda k: float(run[k]) if run and isinstance(run.get(k), (int, float)) else None
+    end, plot = val("endtim"), val("d3plot_dt")
+    factor = val("tssfac") or SAFETY
+    floor = factor * abs(val("dt2ms") or 0.0)              # 질량 스케일링이 잡아 주는 아래 끝(Vol_I 12-579 DT2MS)
+    time_step = None
+    if rows:
+        natural = rows[0]["dt"] * factor / SAFETY
+        used = max(natural, floor)
+        nxt = next((r for r in rows if r["dt"] > rows[0]["dt"] * 1.05), None)
+        gain = rows[1]["dt"] / rows[0]["dt"] if len(rows) > 1 else None
+        cycles = end / used if end else None
+        time_step = {"dt": used, "seconds": used * to_s if to_s else None, "natural": natural, "scaled": floor > natural, "governing": rows[0],
+                     "gain": gain, "next": nxt, "parts": rows[:TOP], "cycles": cycles, "per_ms": 1e-3 / (used * to_s) if to_s else None,
+                     **{k: steps[k] for k in ("rigid", "unknown", "poisson_assumed", "basis")}}
+        if gain and gain >= OUTLIER and not time_step["scaled"] and rows[0]["pid"] not in fast.union(*odd.values()):      # 단위가 틀린 파트면 메시 탓이 아니다
+            r = rows[0]
+            which = f" {r['element']}번" if r["element"] else ""
+            say("warn", "small_element", f"{_title(r)} 하나가 시간 간격을 정합니다 — 이 파트만 풀면 {gain:.1f}배 빨라집니다",
+                f"가장 작은 요소{which}의 길이가 {r['length']:.3g} 입니다. "
+                "이 파트의 메시를 키우거나, 가벼운 파트면 질량 스케일링을 켜십시오.", [r["pid"]], "explicit")
+
+    # ── 해석 설정
+    counts = cards if cards is not None else whole_counts(d.meta)
+    has = lambda *names: None if counts is None else any(k.startswith(names) for k in counts)
+    velocity = run.get("velocity") if run else None
+    speed = math.sqrt(sum(float(x) ** 2 for x in velocity["vector"])) if isinstance(velocity, dict) else None
+    ms = speed * to_mm / 1e3 / to_s if speed and to_mm and to_s else None
+    setting = {"end": end, "end_s": end * to_s if end and to_s else None, "frames": round(end / plot) if end and plot else None,
+               "plot": plot, "plot_s": plot * to_s if plot and to_s else None,
+               "velocity": {"vector": velocity["vector"], "speed": speed, "m_s": ms, "drop_height_m": ms * ms / (2 * G) if ms else None,
+                            "direction": _direction([float(x) for x in velocity["vector"]]), "local": bool(velocity.get("local"))} if speed else None,
+               "mass_scaling": floor > 0, "unread": (run or {}).get("unread") or []}
+
+    moving = True if speed or (run or {}).get("spin") else None if counts is None else any(MOTION.match(k) for k in counts)
+    ready = []
+
+    def check(key: str, state: bool | None, yes: str, no: str, op: str | None = None, dont_know: str = "카드를 다 세지 못해 알 수 없습니다") -> None:
+        ready.append({"key": key, "state": "unknown" if state is None else "ok" if state else "missing", "text": dont_know if state is None else yes if state else no,
+                      "op": op if state is False else None})
+    terminated = True if end else has("*CONTROL_TERMINATION")
+    check("end", terminated, f"종료 시간 {seconds_text(setting['end_s']) if setting['end_s'] else end or '있음'}" + (f", 약 {time_step['cycles']:,.0f}단계" if time_step and time_step["cycles"] else ""),
+          "종료 시간(*CONTROL_TERMINATION)이 없습니다", "explicit")
+    check("motion", moving, (f"{setting['velocity']['direction']} 방향 {ms:.3g} m/s, {setting['velocity']['drop_height_m']:.3g} m 낙하에 해당합니다" if ms and not setting["velocity"]["local"]
+                             else "움직이게 하는 카드가 있습니다"), "움직이게 하는 것(초기 속도, 하중, 강제 변위)이 없습니다", "load")
+    check("contact", None if contacts is None else bool(contacts) or len(parts) < 2,
+          f"접촉 {len(contacts or [])}개, 그중 묶는 접촉 {len(ties)}개" if contacts else "파트가 하나라 접촉이 필요 없습니다", "파트가 여럿인데 접촉이 없습니다", "contact",
+          "접촉 표가 없는 옛 측정입니다. 덱을 다시 올리십시오")
+    check("output", True if plot else has("*DATABASE_BINARY_D3PLOT"), f"결과 그림(d3plot) {setting['frames']:,}장" if setting["frames"] else "결과 그림(d3plot) 출력이 있습니다",
+          "결과 그림(d3plot) 출력이 없습니다", "database")
+    check("files", not missing, "덱이 부르는 파일이 모두 있습니다" if (meta or {}).get("includes") else "부르는 파일이 없는 한 파일 덱입니다", f"부르는 파일 {len(missing or [])}개가 없습니다")
+
+    # ── 덱이 깨진 표지
+    if d.mesh_errors and not missing:
+        top = "; ".join((d.meta.get("mesh_errors") or {}).get("top") or [])
+        say("error", "mesh_invalid", f"없는 절점을 가리키는 요소가 {d.mesh_errors}개 있습니다", top)
+    ref = d.meta.get("ref_dangling") or {}
+    if ref.get("count") or ref.get("damaged"):
+        sure = ref.get("grade") == "certain" and not missing
+        top = "; ".join(f"{t.get('line')}행 {t.get('keyword')} {t.get('what')}" for t in (ref.get("top") or [])[:3])
+        n = (ref.get("count") or 0) + (ref.get("damaged") or 0)
+        say("error" if sure else "info", "ref_dangling", f"정의가 없는 것을 가리키는 카드가 {n}건 있습니다", top + (". LS-DYNA 가 그 자리에서 멈출 수 있습니다." if sure else ". 읽지 못한 파일 안에 있을 수 있습니다."))
+    if n := mm.get("element_id_collisions"):
+        say("error", "element_collision", f"같은 번호를 쓰는 요소가 {n:,}개 있습니다", "뒤의 정의가 앞의 것을 덮어 그 요소가 빠집니다. 번호를 옮기십시오.")
+    if twice := [int(i) for i in mm.get("duplicate_parts") or [] if isinstance(i, int)]:
+        say("error", "part_duplicate", f"같은 번호의 *PART 가 두 장 넘게 있습니다 — {_names(parts, twice)}", "두 부품이 한 파트로 섞입니다.", twice)
+    if d.repeats:
+        say("error", "include_repeated", f"같은 파일을 두 번 넘게 부릅니다 — {', '.join(d.repeats[:5])}", "그 안의 절점과 요소가 겹쳐 정의됩니다.")
+    if d.unread:
+        say("info", "include_not_read", f"따라가 읽지 않은 파일이 {len(d.unread)}개 있습니다 — {', '.join(n for _, n in d.unread[:4])}", "그 안의 파트와 접촉은 아래 값에 없습니다.")
+    for (cid, side), pid in sorted(d.absent.items(), key=str)[:4]:
+        say("warn", "contact_side_empty", f"접촉 {cid}번의 한쪽이 덱에 없는 파트 {pid}번을 가리킵니다", "그 접촉은 아무것도 잡지 않습니다.", op="contact")
+
+    # ── 빠진 물성과 이어지지 않은 파트
+    if lost := set(unknown) - set(steps["rigid"]):
+        why = next((w for i in sorted(lost) if (w := parts[i]["mass_why"])), None)
+        say("warn" if len(lost) < len(parts) else "info", "mass_unknown", f"질량을 세지 못한 파트가 {len(lost)}개 있습니다 — {_names(parts, lost)}", (why or "") + (". " if why else "") + "합계에는 들어 있지 않습니다.", lost)
+    if d.recipe and contacts:
+        shares = {int(p["pid"]): p.get("shares_nodes_with") for p in mm.get("parts") or [] if isinstance(p, dict) and "pid" in p}
+        alone = {i for i in deformable if i not in d.joined and not shares.get(i)}
+        told = all(shares.get(i) is not None for i in alone)          # 절점을 함께 쓰는지 재지 않은 옛 측정이면 단정하지 않는다
+        if alone:
+            say("warn" if told else "info", "part_alone", f"접촉에도 연결에도 들지 않은 파트가 {len(alone)}개 있습니다 — {_names(parts, alone)}",
+                "이웃과 절점도 함께 쓰지 않습니다. 다른 파트를 뚫고 지나갑니다." if told else "이웃과 절점을 함께 쓰는 파트면 정상입니다. 덱을 다시 올리면 그것까지 가립니다.", alone, "contact")
+    elastic = {i for i in deformable if ELASTIC.search(parts[i]["material"] or "") and not parts[i]["yield"]}
+    if len(deformable) >= 3 and len(elastic) >= 0.8 * len(deformable) and (speed or terminated):
+        say("info", "all_elastic", f"변형하는 파트 {len(deformable)}개 가운데 {len(elastic)}개가 탄성 재질입니다", "항복과 파손이 없어 응력이 실제보다 크게 나옵니다. 값의 크기보다 자리와 차례를 보십시오.", op="matdb")
+    if facts["size_mm"] and not 0.5 <= max(facts["size_mm"]) <= 2e4:
+        say("warn", "size_odd", f"모델의 가장 긴 변이 {max(facts['size_mm']):.3g} mm 입니다", f"밀도로 본 단위계는 {system} 입니다. 길이가 그 단위인지 확인하십시오.")
+    if setting["frames"] and setting["frames"] < FEW_FRAMES and speed:
+        say("warn", "few_frames", f"결과 그림이 {setting['frames']}장뿐입니다", "충격의 봉우리를 놓치기 쉽습니다. d3plot 간격을 줄이십시오.", op="database")
+    elif setting["frames"] and setting["frames"] > MANY_FRAMES:
+        say("info", "many_frames", f"결과 그림이 {setting['frames']:,}장입니다", "결과 파일이 매우 커집니다. d3plot 간격을 늘려도 되는지 보십시오.", op="database")
+    if n := mm.get("orphan_nodes"):
+        say("info", "orphan_nodes", f"요소가 쓰지 않는 절점이 {n:,}개 있습니다", "풀이에는 영향이 없습니다. 정리하면 덱이 가벼워집니다.", op="cleanup-nodes")
+    if setting["unread"]:
+        say("info", "run_unread", "해석 설정에 수로 읽지 못한 칸이 있습니다", " · ".join(setting["unread"][:3]))
+
+    # ── 한 줄 요지
+    what = [f"파트 {len(parts):,}개"] + ([grams(facts["mass_g"])] if facts["mass_g"] else []) + (["×".join(f"{v:,.3g}" for v in facts["size_mm"]) + " mm"] if facts["size_mm"] else [])
+    does = ""
+    if ms and not setting["velocity"]["local"]:
+        does = f"{setting['velocity']['direction']} 방향 {ms:.3g} m/s({setting['velocity']['drop_height_m']:.2g} m 낙하)로 " + (f"{seconds_text(setting['end_s'])} 동안 푸는 덱입니다." if setting["end_s"] else "움직이는 덱입니다.")
+    elif not terminated and terminated is not None and moving is False:
+        does = "해석 설정이 없는 모델입니다."
+    elif setting["end_s"]:
+        does = f"{seconds_text(setting['end_s'])} 동안 푸는 덱입니다."
+    return {"measured": True, "why": None, "unit": {"density": unit, "system": system, "mixed": bool(odd)}, "facts": facts, "mass_parts": mass_parts, "materials": materials,
+            "time_step": time_step, "run": setting, "ready": ready, "findings": _ranked(findings), "headline": " · ".join(what) + "." + (f" {does}" if does else "")}
+
+
+def _ranked(rows: list[dict]) -> list[dict]:
+    return sorted(rows, key=lambda r: LEVELS.index(r["level"]))
+
+
+def brief(o: dict) -> dict:
+    """목록 한 줄에 싣는 칸."""
+    f, t = o["facts"] or {}, o["time_step"] or {}
+    return {"mass_g": f.get("mass_g"), "size_mm": f.get("size_mm"), "dt_s": t.get("seconds"), "contacts": f.get("contacts"),
+            "ready": sum(r["state"] == "ok" for r in o["ready"]), "ready_total": len(o["ready"]),
+            "errors": sum(r["level"] == "error" for r in o["findings"]), "warnings": sum(r["level"] == "warn" for r in o["findings"]),
+            "top": o["findings"][0]["title"] if o["findings"] and o["findings"][0]["level"] != "info" else None}
+
+
+def closure(svc, files, f) -> tuple[list[str], dict | None]:
+    """덱 f 와 그 인클루드가 부르는데 세션에 없는 파일, 그리고 거기 든 키워드의 수(끝까지 세지 않은 파일이 있으면 None)."""
+    have, scope = {x.filename for x in files}, svc.pulled_in(files, f.filename)
+    inside = [x for x in sorted(files, key=lambda x: x.id != f.id) if x.filename in scope]
+    lost = list(dict.fromkeys(n for x in inside for n in svc.split_includes(x, have, unread=True, top=x.id == f.id)[0]))
+    total: dict[str, int] | None = {}
+    for x in inside:
+        got = whole_counts(x.meta)
+        if got is None:
+            return lost, None
+        for k, n in got.items():
+            total[k] = total.get(k, 0) + n
+    return lost, total

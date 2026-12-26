@@ -14,7 +14,7 @@ from app.database import get_db
 from app.models import Session, User
 from app.modules.ontology import services as onto_svc
 from app.modules.auto import services as auto_svc
-from app.modules.sessions import deck_compare
+from app.modules.sessions import deck_compare, deck_overview
 from app.modules.sessions import services as svc
 from app.modules.sessions.schemas import (
     VariantPromote,
@@ -30,7 +30,7 @@ from app.modules.sessions.schemas import (
     public_origin,
 )
 from app.config import settings
-from app.runner import section_view, surfmesh
+from app.runner import section_view, surfmesh, thumbnail
 from app.shared import part_search, storage
 from app.shared import visibility as vis
 from app.shared.auth import get_current_user
@@ -40,6 +40,9 @@ from app.shared.responses import OFFSET_MAX, fail, ok
 
 log = logging.getLogger(__name__)
 router = APIRouter(tags=["sessions"])
+
+
+BRIEF_MAX = 60             # 요지는 덱의 메타 전체를 읽는다 — 한 번에 이만큼만
 
 
 # ── sessions ────────────────────────────────────────────────────────
@@ -78,6 +81,7 @@ async def list_sessions(
     offset: int = Query(0, ge=0, le=OFFSET_MAX),
     q: str | None = Query(None, max_length=200, description="이름 · 설명 · 과제에 든 글(대소문자 무시) — 비우면 모두"),
     scope: str = Query("all", pattern="^(all|mine|shared)$", description="all 보이는 것 모두 · mine 내 세션 · shared 공유받은 세션"),
+    brief: bool = Query(False, description=f"행마다 덱의 요지(brief)와 작업 · 리포트 수(activity)를 싣는다 — 앞의 {BRIEF_MAX}줄까지"),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -96,10 +100,13 @@ async def list_sessions(
     rows = every[offset : offset + limit]
     owners = await _owners(db, {s.user_id for s, _ in rows if s.user_id != user.id})
     decks = await svc.deck_rows(db, [s.id for s, _ in rows])
+    shown = [s.id for s, _ in rows[:BRIEF_MAX]] if brief else []
+    briefs, done = await svc.deck_briefs(db, shown), await svc.activity(db, shown)
     data = []
     for s, count in rows:
         data.append(_session_out(s, viewer=user, owner=owners.get(s.user_id), file_count=count,
-                                 main_deck=(decks.get(s.id) or {}).get("main_deck")))
+                                 main_deck=(decks.get(s.id) or {}).get("main_deck"),
+                                 **({"brief": briefs.get(s.id), "activity": done.get(s.id)} if brief else {})))
     return ok({"items": data, "total": len(every), "truncated": offset + len(rows) < len(every), "limit": limit,
                "offset": offset})
 
@@ -649,6 +656,23 @@ def _pid_list(pids: str | None) -> list[int] | None:
     return out
 
 
+@router.get("/sessions/{session_id}/files/{file_id}/overview")
+async def deck_overview_of_file(
+    session_id: str,
+    file_id: int,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """덱 하나의 요지 — 질량 · 크기 · 단위계(`unit` — 밀도의 크기로 짐작), 질량이 큰 파트, 재질 종류, 시간 간격(`time_step` — 가장 작은 요소의 길이 ÷
+    음속 × 0.9 의 어림 · 정하는 파트 · 그 파트만 풀면 몇 배 빨라지는지), 해석 설정(`run`), 돌릴 준비(`ready[]` — ok · missing · unknown 과 채우는
+    오퍼레이션 `op`), 눈에 띄는 것(`findings[]` — error · warn · info 차례), 한 줄 요지(`headline`). 올릴 때 잰 메타만 읽어 바로 답한다. 합격 · 불합격은
+    가르지 않는다. K파일이 아니거나 재지 못했으면 `measured` 가 false 이고 까닭이 `why` 에 있다."""
+    f = await _require_viewable_file(db, user, session_id, file_id)
+    lost, cards = deck_overview.closure(svc, await svc.list_files(db, session_id), f)
+    return ok({"session_id": session_id, "file_id": f.id, "filename": f.filename,
+               **await asyncio.to_thread(deck_overview.overview, f.meta, missing=lost, cards=cards)})
+
+
 async def _surface(db, user, session_id: str, file_id: int, mode: str, pids: str | None) -> tuple["surfmesh.SurfMesh", list[int] | None]:
     """보이는 파일의 표면을 캐시에서 꺼내거나 만든다 — 세션의 올린 파일 지문 묶음이 열쇠에 든다(인클루드가 바뀌면 다시 잰다)."""
     f = await svc.get_viewable_file(db, user, session_id, file_id)
@@ -700,6 +724,27 @@ async def surface_mesh_bin(
     """3D 뷰어 표면 바이너리(KRSM v1 — 꼭짓점 · 절점 번호 · 삼각형 · 요소 번호). 요지(`…/surface-mesh`)와 같은 열쇠의 캐시다."""
     sm, _ = await _surface(db, user, session_id, file_id, mode, pids)
     return FileResponse(sm.bin_path, media_type="application/octet-stream", filename="surface.krsm")
+
+
+_THUMBS = asyncio.Semaphore(1)       # 표면을 동시에 둘까지 만드는 자리 가운데 작은 그림은 하나만 쓴다 — 목록을 여는 일이 3D 보기를 막지 않게
+
+
+@router.get("/sessions/{session_id}/files/{file_id}/thumbnail.png", dependencies=[Depends(rate_limit("thumbnail", settings.ratelimit_upload_per_min * 6))])
+async def deck_thumbnail(
+    session_id: str,
+    file_id: int,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """덱의 작은 그림(PNG 480 × 320 · 배경이 비친다) — 3D 뷰어의 겉면과 같은 표면 · 같은 파트 색. 덱이 같으면 한 번만 그린다. 그릴 면이 없거나 덱이 너무 크면
+    까닭과 함께 4xx 다."""
+    async with _THUMBS:
+        sm, _ = await _surface(db, user, session_id, file_id, "outer", None)
+        try:
+            path = await asyncio.to_thread(thumbnail.ensure, sm.bin_path, sm.summary)
+        except (ImportError, ValueError) as e:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, f"작은 그림을 그리지 못했습니다 — {e}")
+    return FileResponse(path, media_type="image/png", headers={"Cache-Control": "private, max-age=86400"})
 
 
 async def _deck_and_sig(db, user, ref) -> tuple:

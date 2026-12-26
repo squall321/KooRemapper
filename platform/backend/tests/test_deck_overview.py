@@ -1,0 +1,216 @@
+# 덱 요지 — 단위 · 질량 · 시간 간격 어림 · 해석 설정 · 눈에 띄는 것의 셈과 REST · 목록의 요지 칸 · 작은 그림을 시험한다
+"""계획 docs/01-plan/features/console-insight-1226.plan.md. 앞쪽은 메타만으로 셈을(값은 손으로 셌다), 뒤쪽은 실제 덱을 올려 REST 를 본다."""
+from __future__ import annotations
+
+import math
+import shutil
+import struct
+import sys
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import pytest
+
+from app.config import settings
+from app.modules.sessions.deck_overview import brief, overview
+from group_helpers import auth, client, drop, make_user
+
+pytestmark = pytest.mark.asyncio(loop_scope="session")
+
+STEEL, ALU, GLASS = (7.85e-9, 210000.0, 0.3), (2.7e-9, 70000.0, 0.33), (2.45e-9, 72000.0, 0.22)
+RUN = {"endtim": 0.002, "tssfac": 0, "dt2ms": 0, "d3plot_dt": 5e-5, "velocity": {"vector": [0, 0, -5420.0], "keyword": "*INITIAL_VELOCITY_GENERATION", "rows": 1, "local": False},
+       "spin": False, "unread": []}
+CARDS = {"*KEYWORD": 1, "*CONTROL_TERMINATION": 1, "*DATABASE_BINARY_D3PLOT": 1, "*INITIAL_VELOCITY_GENERATION": 1, "*END": 1}
+
+
+def part(pid, title, mat=STEEL, length=1.0, mass=1e-6, kind="solid", keyword="*MAT_PIECEWISE_LINEAR_PLASTICITY", sigy=300.0, shares=(), box=((0, 0, 0), (100, 50, 5)), **more):
+    rho, e, nu = mat
+    return {"pid": pid, "title": title, "elem_class": kind, "n_elems": 10, "n_node": 40, "bbox_min": list(box[0]), "bbox_max": list(box[1]), "thickness": 1.0 if kind == "shell" else None,
+            "mass": mass, "mass_reason": None if mass else "재질 밀도를 모른다", "dt_len": {"min": length, "eid": pid * 100} if length else None, "dt_len_reason": None,
+            "edge_len": {"min": length or 0.0, "p50": 1, "max": 2}, "shares_nodes_with": list(shares),
+            "material": {"mid": pid, "kfile": {"keyword": keyword, "rho": rho, "E": e, "nu": nu, "sigy": sigy}}, **more}
+
+
+def meta(*parts, contacts=((1, "AUTOMATIC_SINGLE_SURFACE", None),), run=RUN, cards=CARDS, **more):
+    """contacts — (번호, 형, 든 파트들 — None 이면 전부)."""
+    recipe = [{"pid": p["pid"], "deck": {"contacts": [{"id": c, "type": k, "side": "slave"} for c, k, who in contacts if who is None or p["pid"] in who], "connections": []}} for p in parts]
+    mm = {"parts": list(parts), "connectivity": {"single_surface": [], "contact_edges": []}, "orphan_nodes": 0, "element_id_collisions": 0, "materials": {}, "run": run,
+          "modeling_recipe": {"parts": recipe, "deck": {"unresolved": []}}}
+    return {"nodes": 100, "elements": 10 * len(parts), "keyword_counts": cards, "keyword_counts_whole": True, "modelmeta": mm | more.pop("mm", {}), **more}
+
+
+def codes(o, level=None):
+    return [r["code"] for r in o["findings"] if level in (None, r["level"])]
+
+
+def state(o):
+    return {r["key"]: r["state"] for r in o["ready"]}
+
+
+async def test_units_mass_and_time_step_are_what_a_hand_count_gives():
+    o = overview(meta(part(1, "frame", ALU, 1.0, 1.2e-5), part(2, "glass", GLASS, 0.4, 6e-6, "shell"), part(3, "screw", STEEL, 0.5, 2e-6)))
+    assert o["measured"] and o["unit"] == {"density": "ton/mm³", "system": "ton · mm · s", "mixed": False}
+    assert o["facts"]["mass_g"] == pytest.approx(20.0) and o["facts"]["size_mm"] == [100, 50, 5] and o["facts"]["parts"] == 3
+    assert [(p["pid"], round(p["share"], 2)) for p in o["mass_parts"]] == [(1, 0.6), (2, 0.3), (3, 0.1)]
+    solid = lambda m, length: 0.9 * length / math.sqrt(m[1] * (1 - m[2]) / ((1 + m[2]) * (1 - 2 * m[2])) / m[0])
+    shell = 0.9 * 0.4 / math.sqrt(GLASS[1] / (GLASS[0] * (1 - GLASS[2] ** 2)))
+    t = o["time_step"]
+    assert [(r["pid"], r["element"]) for r in t["parts"]] == [(2, 200), (3, 300), (1, 100)] and t["basis"] == "element" and t["poisson_assumed"] == 0
+    assert t["seconds"] == pytest.approx(shell) and t["parts"][1]["dt"] == pytest.approx(solid(STEEL, 0.5)) and t["parts"][2]["dt"] == pytest.approx(solid(ALU, 1.0))
+    assert t["gain"] == pytest.approx(solid(STEEL, 0.5) / shell) and t["cycles"] == pytest.approx(0.002 / shell) and t["per_ms"] == pytest.approx(1e-3 / shell)
+
+
+async def test_the_run_settings_become_a_drop_height_and_a_frame_count():
+    o = overview(meta(part(1, "frame"), part(2, "glass")))
+    v = o["run"]["velocity"]
+    assert v["m_s"] == pytest.approx(5.42) and v["drop_height_m"] == pytest.approx(5.42 ** 2 / 2 / 9.80665) and v["direction"] == "-Z" and o["run"]["frames"] == 40
+    assert set(state(o).values()) == {"ok"} and "-Z 방향 5.42 m/s" in o["headline"] and "2.00 ms 동안" in o["headline"], (o["headline"], o["ready"])
+    tilted = overview(meta(part(1, "a"), run=RUN | {"velocity": {"vector": [3000.0, 0, -4000.0], "local": False}}))
+    assert tilted["run"]["velocity"]["direction"] == "기울어진" and tilted["run"]["velocity"]["m_s"] == pytest.approx(5.0)
+    assert "few_frames" in codes(overview(meta(part(1, "a"), run=RUN | {"d3plot_dt": 4e-4}))) and "few_frames" not in codes(o)
+
+
+async def test_what_a_run_still_needs_names_the_operation_that_adds_it():
+    bare = overview(meta(part(1, "a"), part(2, "b"), contacts=(), run={"endtim": None, "velocity": None, "spin": False, "unread": []}, cards={"*KEYWORD": 1, "*END": 1}))
+    assert state(bare) == {"end": "missing", "motion": "missing", "contact": "missing", "output": "missing", "files": "ok"}
+    assert {r["key"]: r["op"] for r in bare["ready"] if r["op"]} == {"end": "explicit", "motion": "load", "contact": "contact", "output": "database"}
+    assert bare["headline"].endswith("해석 설정이 없는 모델입니다.")
+    # 카드를 다 세지 못했으면 없다고 말하지 않는다
+    blind = overview(meta(part(1, "a"), run=None, cards=None))
+    assert state(blind)["end"] == state(blind)["output"] == state(blind)["motion"] == "unknown" and state(blind)["contact"] == "ok"
+    # 옛 측정(run 칸이 없다) — 카드의 수로만 안다
+    old = overview(meta(part(1, "a"), run=None))
+    assert set(state(old).values()) == {"ok"} and old["run"]["end"] is None and old["time_step"]["cycles"] is None
+
+
+async def test_one_part_that_sets_the_time_step_is_called_out():
+    parts = [part(i, f"p{i}", ALU, 1.0) for i in (1, 2, 3)]
+    o = overview(meta(*parts, part(9, "sliver", ALU, 0.1)))
+    row = next(r for r in o["findings"] if r["code"] == "small_element")
+    assert row["pids"] == [9] and "10.0배" in row["title"] and "900번" in row["detail"] and row["op"] == "explicit"
+    assert "small_element" not in codes(overview(meta(*parts, part(9, "near", ALU, 0.5))))
+    # 질량 스케일링이 간격을 잡아 주면 말하지 않고, 간격은 그 값이다
+    scaled = overview(meta(*parts, part(9, "sliver", ALU, 0.1), run=RUN | {"dt2ms": -1e-7}))
+    assert "small_element" not in codes(scaled) and scaled["time_step"]["scaled"] and scaled["time_step"]["seconds"] == pytest.approx(0.9e-7)
+    # 강체는 시간 간격을 정하지 않는다
+    rigid = overview(meta(*parts, part(9, "floor", STEEL, 0.01, keyword="*MAT_RIGID_TITLE")))
+    assert rigid["time_step"]["rigid"] == [9] and rigid["time_step"]["governing"]["pid"] == 1 and "small_element" not in codes(rigid)
+
+
+async def test_an_old_measurement_uses_the_shortest_edge_and_says_so():
+    p = part(1, "a", ALU, 0.8)
+    del p["dt_len"], p["shares_nodes_with"]
+    o = overview(meta(p, part(2, "b", ALU, 2.0), contacts=((1, "AUTOMATIC_SINGLE_SURFACE", {2}),)))
+    assert o["time_step"]["basis"] == "edge" and o["time_step"]["governing"]["length"] == 0.8 and o["time_step"]["governing"]["element"] is None
+    assert next(r for r in o["findings"] if r["code"] == "part_alone")["level"] == "info"        # 절점을 함께 쓰는지 모른다
+
+
+async def test_a_part_that_touches_nothing_unless_it_shares_nodes():
+    hold = ((1, "AUTOMATIC_SURFACE_TO_SURFACE", {1, 2}),)
+    lone = overview(meta(part(1, "a"), part(2, "b"), part(3, "loose"), contacts=hold))
+    row = next(r for r in lone["findings"] if r["code"] == "part_alone")
+    assert row["pids"] == [3] and row["level"] == "warn" and "3번 loose" in row["title"]
+    assert "part_alone" not in codes(overview(meta(part(1, "a"), part(2, "b"), part(3, "welded", shares=(1,)), contacts=hold)))
+    assert "part_alone" not in codes(overview(meta(part(1, "a"), part(2, "b"), part(3, "floor", keyword="*MAT_RIGID"), contacts=hold)))
+
+
+async def test_a_wrong_unit_shows_up_in_density_modulus_and_size():
+    good = [part(i, f"p{i}", ALU) for i in (1, 2, 3)]
+    o = overview(meta(*good, part(9, "kg", (2.7e-6, 70000.0, 0.3))))
+    row = next(r for r in o["findings"] if r["code"] == "density_unit")
+    assert row["pids"] == [9] and "kg/mm³" in row["detail"] and o["unit"]["mixed"]
+    assert codes(overview(meta(*good, part(9, "pa", (7.85e-9, 2.1e11, 0.3)))), "warn")[0] == "modulus_unit"
+    assert codes(overview(meta(*good, part(9, "gpa", (7.85e-9, 210.0, 0.3)))), "warn")[0] == "modulus_unit"
+    assert "size_odd" in codes(overview(meta(part(1, "metre", box=((0, 0, 0), (0.15, 0.07, 0.008))))))
+    kg = overview(meta(part(1, "a", (7.85e-6, 210.0, 0.3), 1.0, 0.0195), run=RUN | {"endtim": 2.0, "d3plot_dt": 0.05, "velocity": {"vector": [0, 0, -5.42], "local": False}}))
+    assert kg["unit"]["system"] == "kg · mm · ms" and kg["facts"]["mass_g"] == pytest.approx(19.5) and kg["run"]["velocity"]["m_s"] == pytest.approx(5.42) and kg["run"]["end_s"] == pytest.approx(0.002)
+
+
+async def test_broken_decks_say_so_first():
+    m = meta(part(1, "a"), part(2, "b", mass=None), mm={"element_id_collisions": 7, "duplicate_parts": [1], "orphan_nodes": 12},
+             ref_dangling={"count": 2, "damaged": 0, "grade": "certain", "top": [{"line": 9, "keyword": "*PART", "what": "MID 5"}]}, mesh_errors={"count": 3, "top": ["요소 1 → 절점 9"]})
+    o = overview(m, missing=["battery.k"])
+    assert codes(o, "error") == ["include_missing", "element_collision", "part_duplicate"] and state(o)["files"] == "missing"
+    assert codes(o)[-1] == "orphan_nodes" and "mass_unknown" in codes(o, "warn")
+    assert "ref_dangling" in codes(o, "info")                                     # 빠진 파일 안에 정의가 있을 수 있다
+    whole = overview(m)
+    assert codes(whole, "error")[:2] == ["mesh_invalid", "ref_dangling"] and "9행 *PART MID 5" in next(r for r in whole["findings"] if r["code"] == "ref_dangling")["detail"]
+    b = brief(whole)
+    assert b["errors"] == 4 and b["top"] == whole["findings"][0]["title"] and b["mass_g"] == pytest.approx(1.0)
+
+
+async def test_layers_average_and_unreadable_materials_are_left_out():
+    m = meta(part(1, "stack", length=0.2, kind="shell", layers=[[11, 0.1, 0], [12, 0.3, 0]]), part(2, "foam", (1e-10, None, None), 0.05, keyword="*MAT_LOW_DENSITY_FOAM"),
+             part(3, "guess", (7.85e-9, 210000.0, None), 5.0),
+             mm={"materials": {"11": {"rho": 8.9e-9, "E": 110000.0, "nu": 0.3, "keyword": "*MAT_ELASTIC"}, "12": {"rho": 1.4e-9, "E": 3000.0, "nu": 0.3, "keyword": "*MAT_ELASTIC"}}})
+    o = overview(m)
+    rho, e = (0.1 * 8.9e-9 + 0.3 * 1.4e-9) / 0.4, (0.1 * 110000 + 0.3 * 3000) / 0.4
+    row = o["time_step"]["governing"]
+    assert row["pid"] == 1 and row["dt"] == pytest.approx(0.9 * 0.2 / math.sqrt(e / (rho * (1 - 0.09)))) and row["material"] == "층 2개"
+    assert o["time_step"]["unknown"] == [2] and o["time_step"]["poisson_assumed"] == 1
+
+
+async def test_a_file_that_is_not_a_deck_says_why():
+    o = overview({"modelmeta": {"error": "[ERROR] no parts"}})
+    assert o["measured"] is False and o["why"] and o["ready"] == [] and brief(o)["mass_g"] is None
+    assert overview(None)["measured"] is False
+
+
+def deck(name="frame", end=True) -> bytes:
+    """정육면체 둘(파트 1 · 2 — 절점을 나누지 않는다)과 접촉 하나."""
+    n, L = 1, ["*KEYWORD", "*NODE"]
+    cubes = []
+    for x0 in (0.0, 1.5):
+        cubes.append(list(range(n, n + 8)))
+        for z in (0.0, 1.0):
+            for x, y in ((0, 0), (1, 0), (1, 1), (0, 1)):
+                L.append(f"{n:8d}{x0 + x:16.4f}{float(y):16.4f}{z:16.4f}")
+                n += 1
+    L.append("*ELEMENT_SOLID")
+    L += ["".join(f"{v:8d}" for v in (i + 1, i + 1, *c)) for i, c in enumerate(cubes)]
+    for i in (1, 2):
+        L += ["*PART", f"{name} {i}", f"{i:10d}{1:10d}{1:10d}"]
+    L += ["*SECTION_SOLID", f"{1:10d}{1:10d}", "*MAT_ELASTIC", f"{1:10d}{'7.85E-9':>10s}{'210000.0':>10s}{'0.3':>10s}", "*CONTACT_AUTOMATIC_SINGLE_SURFACE", f"{0:10d}{0:10d}", "", ""]
+    if end:
+        L += ["*CONTROL_TERMINATION", f"{'0.001':>10s}"]
+    return ("\n".join(L) + "\n*END\n").encode()
+
+
+needs_bin = pytest.mark.skipif(not (Path(settings.kooremapper_bin).exists() or shutil.which(settings.kooremapper_bin)), reason="바이너리가 없다")
+
+
+@needs_bin
+async def test_rest_overview_list_brief_and_thumbnail(db):
+    me, other = await make_user(db), await make_user(db)
+    try:
+        async with client() as c:
+            sid = (await c.post("/api/v1/sessions", json={"name": "요지"}, headers=auth(me))).json()["data"]["id"]
+            await c.post(f"/api/v1/sessions/{sid}/files", files=[("files", ("a.k", deck())), ("files", ("small.k", deck("s", end=False).replace(b"       2       2", b"$      2       2"))),
+                                                                 ("files", ("notes.txt", b"hello"))], headers=auth(me))
+            files = {f["filename"]: f for f in (await c.get(f"/api/v1/sessions/{sid}", headers=auth(me))).json()["data"]["files"]}
+            url = f"/api/v1/sessions/{sid}/files/{files['a.k']['id']}"
+            d = (await c.get(f"{url}/overview", headers=auth(me))).json()["data"]
+            assert d["measured"] and d["facts"]["parts"] == 2 and d["facts"]["mass_g"] == pytest.approx(2 * 7.85e-3), d
+            assert state(d)["end"] == "ok" and state(d)["motion"] == "missing" and d["filename"] == "a.k"
+            assert (await c.get(f"/api/v1/sessions/{sid}/files/{files['notes.txt']['id']}/overview", headers=auth(me))).json()["data"]["measured"] is False
+            assert (await c.get(f"{url}/overview", headers=auth(other))).status_code == 404
+            assert (await c.get(f"{url}/thumbnail.png", headers=auth(other))).status_code == 404
+
+            plain = (await c.get("/api/v1/sessions", headers=auth(me))).json()["data"]["items"][0]
+            assert "brief" not in plain and "activity" not in plain
+            row = (await c.get("/api/v1/sessions?brief=true", headers=auth(me))).json()["data"]["items"][0]
+            assert row["main_deck"] is None and row["brief"]["file_id"] == files["a.k"]["id"] and row["brief"]["guessed"] is True      # 덱이 둘 — 요소가 많은 쪽
+            assert row["brief"]["mass_g"] == pytest.approx(2 * 7.85e-3) and row["activity"] == {"jobs": 0, "running": 0, "reports": 0, "last_job": None}
+
+            got = await c.get(f"{url}/thumbnail.png", headers=auth(me))
+            try:
+                import numpy  # noqa: F401 — 운영 이미지에는 들어 있다
+            except ImportError:
+                assert got.status_code == 422
+            else:
+                assert got.status_code == 200 and got.content[:8] == b"\x89PNG\r\n\x1a\n" and struct.unpack(">II", got.content[16:24]) == (480, 320)
+    finally:
+        await drop(me, other)

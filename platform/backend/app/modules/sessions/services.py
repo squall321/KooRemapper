@@ -320,7 +320,36 @@ def deck_row(files) -> dict:
 
 
 async def deck_rows(db: AsyncSession, session_ids: list[str]) -> dict[str, dict]:
-    """세션마다의 주 덱 칸(목록 한 쪽) — 메타 전체가 아니라 쓰는 칸만 읽는다(파트 표는 DB 가 센 줄 수로)."""
+    """세션마다의 주 덱 칸(목록 한 쪽)."""
+    return {sid: deck_row(files) for sid, files in (await _light_files(db, session_ids)).items()}
+
+
+async def deck_briefs(db: AsyncSession, session_ids: list[str]) -> dict[str, dict]:
+    """세션마다 덱 하나의 요지(목록 한 줄) — 주 덱, 못 정하면 후보 가운데 요소가 가장 많은 덱(`guessed` 가 true)."""
+    from app.modules.sessions import deck_overview
+
+    picks = {}
+    for sid, files in (await _light_files(db, session_ids)).items():
+        top = auto_svc.top_decks(files)
+        if top:
+            best = max(top, key=lambda f: (f.meta.get("elements") or 0, -f.id))
+            have = {f.filename for f in files}
+            picks[best.id] = (sid, best, len(top) > 1, split_includes(best, have, unread=True, top=True)[0])
+    if not picks:
+        return {}
+    metas = (await db.execute(select(SessionFile.id, SessionFile.meta).where(SessionFile.id.in_(picks)))).all()
+
+    def work() -> dict[str, dict]:
+        out = {}
+        for fid, meta in metas:
+            sid, f, guessed, missing = picks[fid]
+            out[sid] = {"file_id": fid, "filename": f.filename, "guessed": guessed, **deck_overview.brief(deck_overview.overview(meta, missing=missing))}
+        return out
+    return await asyncio.to_thread(work)
+
+
+async def _light_files(db: AsyncSession, session_ids: list[str]) -> dict[str, list]:
+    """세션마다의 입력 파일 — 메타 전체가 아니라 쓰는 칸만 읽는다(파트 표는 DB 가 센 줄 수로)."""
     if not session_ids:
         return {}
     F = SessionFile
@@ -333,7 +362,24 @@ async def deck_rows(db: AsyncSession, session_ids: list[str]) -> dict[str, dict]
             .where(F.session_id.in_(session_ids), F.kind == "input").order_by(F.id))).all():
         got.setdefault(sid, []).append(SimpleNamespace(id=fid, filename=name, kind="input", meta={
             "includes": inc, "parts": parts, "elements": elems, "modelmeta": {"include_closure": {"not_followed": unread}, "parts": rows}}))
-    return {sid: deck_row(files) for sid, files in got.items()}
+    return got
+
+
+async def activity(db: AsyncSession, session_ids: list[str]) -> dict[str, dict]:
+    """세션마다의 작업 수 · 도는 작업 수 · 마지막 작업과 리포트 수(목록 한 쪽)."""
+    if not session_ids:
+        return {}
+    out = {sid: {"jobs": 0, "running": 0, "reports": 0, "last_job": None} for sid in session_ids}
+    for sid, n, live in (await db.execute(select(Job.session_id, func.count(Job.id), func.count(Job.id).filter(Job.status.in_(("queued", "running"))))
+                                          .where(Job.session_id.in_(session_ids)).group_by(Job.session_id))).all():
+        out[sid] |= {"jobs": n, "running": live}
+    for sid, jid, op, state, at in (await db.execute(select(Job.session_id, Job.id, Job.operation, Job.status, Job.created_at).distinct(Job.session_id)
+                                                     .where(Job.session_id.in_(session_ids)).order_by(Job.session_id, Job.created_at.desc()))).all():
+        out[sid]["last_job"] = {"id": jid, "operation": op, "status": state, "created_at": at}
+    for sid, n in (await db.execute(select(ImpactReport.session_id, func.count(ImpactReport.id)).where(ImpactReport.session_id.in_(session_ids))
+                                    .group_by(ImpactReport.session_id))).all():
+        out[sid]["reports"] = n
+    return out
 
 
 def split_includes(f, have: set[str], *, unread: bool = False, top: bool = False) -> tuple[list[str], list[str]]:
