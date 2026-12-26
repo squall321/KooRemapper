@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <map>
 
 namespace KooRemapper {
 
@@ -17,8 +18,9 @@ int numberAfter(const std::string& kw, const std::string& head) {
     return kw.compare(0, head.size(), head) == 0 && deckscan::toInt(kw.substr(head.size()), n) ? n : 0;
 }
 
-// 키워드 줄 끝의 `CID = n` — 없으면 0
-int taggedSubcase(const std::string& line) {
+}  // namespace
+
+int subcaseTag(const std::string& line) {
     const std::string u = deckscan::upper(line);
     const size_t at = u.rfind("CID"), eq = at == std::string::npos ? at : u.find_first_not_of(" \t", at + 3);
     if (eq == std::string::npos || u[eq] != '=' || (u[at - 1] != ' ' && u[at - 1] != '\t')) return 0;   // at 앞에는 늘 `*키워드` 가 있다
@@ -26,9 +28,13 @@ int taggedSubcase(const std::string& line) {
     return deckscan::toInt(deckscan::trim(u.substr(eq + 1)), n) ? n : 0;
 }
 
-}  // namespace
+void stepSubcases(const std::string& line, std::set<int>& open) {
+    const std::string kw = deckscan::kwBare(deckscan::keywordToken(line));
+    if (const int n = numberAfter(kw, "*CASE_BEGIN_")) open.insert(n);
+    if (const int n = numberAfter(kw, "*CASE_END_")) open.erase(n);
+}
 
-CaseScope::CaseScope(const std::vector<std::string>& lines, const std::map<size_t, size_t>& joined) {
+CaseScope::CaseScope(const std::vector<std::string>& lines, const std::vector<IncludedLines>& included) {
     std::map<int, std::set<int>> cases;   // CASEID → 부분 케이스
     std::set<int> begun;
     const int deckFw = deckFieldWidth(lines);
@@ -70,15 +76,19 @@ CaseScope::CaseScope(const std::vector<std::string>& lines, const std::map<size_
     };
     std::set<int> now;
     open(0, now);
+    std::vector<std::pair<size_t, std::set<int>>> outer;   // 읽고 있는 인클루드 파일의 끝과, 그 뒤 줄의 부분 케이스
+    size_t f = 0;
     for (size_t i = 0; i < lines.size(); ++i) {
-        const auto inc = joined.find(i);
-        if (inc != joined.end()) open(i, now = subcases_[scopeAt(inc->second)]);
+        for (; !outer.empty() && outer.back().first <= i; outer.pop_back()) now = outer.back().second;
+        for (; f < included.size() && included[f].first <= i; ++f) {
+            if (included[f].end <= i) continue;
+            outer.push_back({included[f].end, now});
+            open(i, now = subcases_[scopeAt(included[f].card)]);
+        }
         if (!deckscan::isKeywordLine(lines[i])) continue;
-        const std::string kw = deckscan::kwBare(deckscan::keywordToken(lines[i]));
-        if (const int n = numberAfter(kw, "*CASE_BEGIN_")) now.insert(n);
-        if (const int n = numberAfter(kw, "*CASE_END_")) now.erase(n);
+        stepSubcases(lines[i], now);
         std::set<int> in = now;
-        if (const int n = chosen ? taggedSubcase(lines[i]) : 0) in.insert(n);
+        if (const int n = chosen ? subcaseTag(lines[i]) : 0) in.insert(n);
         if (in != subcases_[from_.back().second]) open(i, in);
     }
 }

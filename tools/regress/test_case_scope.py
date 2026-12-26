@@ -12,6 +12,8 @@
   C-4 키워드 줄 끝의 `CID = n` 도 부분 케이스다 — `*CASE` 가 있을 때만(Remark 2)
   C-5 ★인클루드 — `*CASE_BEGIN_n` 안의 `*INCLUDE` 가 끌어온 카드는 그 부분 케이스다(두 겹 인클루드도)
   C-6 케이스가 없는 덱은 예전 그대로 겹침이다 · `*SET_…` 의 종류에 줄 끝의 글이 섞이지 않는다
+  C-7 ★`*INCLUDE CID = n` — 끌어온 파일의 카드는 모두 그 부분 케이스다(info 와 modelmeta 가 같은 답). 진짜 겹침은 그대로 잡는다
+  C-8 ★flatten_includes — 끌어온 파일의 카드가 읽히는 부분 케이스가 펼치기 전과 같다(중첩 · 이미 열린 번호 · 다른 번호). 펼쳐서 뜻이 달라지는 덱은 rc 1 이다
 
 usage: test_case_scope.py <KooRemapper 바이너리>
 """
@@ -81,6 +83,26 @@ def main():
         j = glob.glob(os.path.join(d, "*_modelmeta.json"))
         return p.returncode, p.stdout + p.stderr, json.load(open(j[0], encoding="utf-8"))["model"].get("duplicate_parts") if j else None, q.stdout + q.stderr
 
+    def flat(text, **files):
+        """flatten_includes 로 펼친 산출 — (rc, {키워드: 그 카드가 읽히는 부분 케이스}, 글)"""
+        for f in glob.glob(os.path.join(d, "*")):
+            os.remove(f)
+        y = "base_model: m.k\noutput: o\nflatten_includes: true\noperations:\n  - type: elform\n    target_pid: 1\n    target_elform: 2\n"
+        for n, t in dict({"m.k": text, "a.yaml": y}, **{k + ".k": v for k, v in files.items()}).items():
+            with open(os.path.join(d, n), "w") as f:
+                f.write(t)
+        p = subprocess.run([b, "assemble", "a.yaml"], capture_output=True, text=True, timeout=300, cwd=d, encoding="utf-8", errors="replace")
+        where, now, o = {}, set(), os.path.join(d, "o.k")
+        for ln in open(o, encoding="utf-8").read().splitlines() if os.path.exists(o) else []:
+            kw = ln.split()[0] if ln.startswith("*") else ""
+            if kw.startswith("*CASE_BEGIN_"):
+                now.add(int(kw[12:]))
+            elif kw.startswith("*CASE_END_"):
+                now.discard(int(kw[10:]))
+            elif kw:
+                where[kw] = sorted(now)
+        return p.returncode, where, p.stdout + p.stderr
+
     apart = lambda r: r[0] == 0 and TWO not in r[1] and r[2] == []
     twice = lambda r, pids=(1,): r[0] == 1 and TWO in r[1] and r[2] == list(pids)
     brief = lambda r: (r[0], [l for l in r[1].splitlines() if TWO in l or "ERROR" in l][:3], r[2])
@@ -134,6 +156,39 @@ def main():
 
         r = go(deck(part("one") + part("two")))
         check("C-6 케이스가 없는 덱의 겹침은 예전 그대로", twice(r), brief(r))
+
+        each = CASE(1, (1,)) + CASE(2, (2,))                                  # 부분 케이스를 하나씩 고른다
+        by = lambda n, f: "*INCLUDE CID = %d\n%s\n" % (n, f)
+        for name, text, files in (("두 파일이 부분 케이스를 하나씩", by(1, "a.k") + "*INCLUDE   cid=2\nb.k\n", {"a": one, "b": two}),
+                                  ("끌어온 파일이 다시 끌어온 파일도", by(1, "a.k") + by(2, "b.k"), {"a": "*KEYWORD\n*INCLUDE\nc.k\n*END\n", "b": two, "c": one}),
+                                  ("하나는 파일 · 하나는 주 덱의 `CID = 2`", by(1, "a.k") + "*PART CID = 2\ntwo\n%s\n" % ints(1, 1, 1), {"a": one})):
+            r = go(deck(each + text, skip="*PART"), **files)
+            check("C-7 ★`*INCLUDE CID = n` — %s" % name, apart(r), brief(r))
+        for name, text, files in (("같은 부분 케이스에 두 파일", each + by(1, "a.k") + by(1, "b.k"), {"a": one, "b": two}),
+                                  ("한 파일은 표시가 없다(모든 케이스)", each + by(1, "a.k") + "*INCLUDE\nb.k\n", {"a": one, "b": two}),
+                                  ("뒤에 온 표시 없는 카드", each + by(1, "a.k") + part("two"), {"a": one}),
+                                  ("`*CASE` 가 없는 덱", by(1, "a.k") + by(2, "b.k"), {"a": one, "b": two})):
+            r = go(deck(text, skip="*PART"), **files)
+            check("C-7 `*INCLUDE CID = n` 의 진짜 겹침 — %s" % name, twice(r), brief(r))
+
+        card = {"END": "*CONTROL_TERMINATION\n%s\n" % ints("1.0"), "DT": "*CONTROL_TIMESTEP\n%s\n" % ints("0.0", "0.9"), "EN": "*CONTROL_ENERGY\n%s\n" % ints(2)}
+        name = {"END": "*CONTROL_TERMINATION", "DT": "*CONTROL_TIMESTEP", "EN": "*CONTROL_ENERGY"}
+        file = lambda *c: "*KEYWORD\n%s*END\n" % "".join(card.get(k, k) for k in c)
+        for tag, text, files, want in (
+                ("★파일 둘과 표시 없는 파일", by(1, "a.k") + by(2, "b.k") + "*INCLUDE\nc.k\n", {"a": file("END"), "b": file("DT"), "c": file("EN")}, {"END": [1], "DT": [2], "EN": []}),
+                ("★끌어온 파일이 다시 끌어온 파일", by(1, "a.k") + card["DT"], {"a": file("*INCLUDE\nb.k\n", "END"), "b": file("EN")}, {"EN": [1], "END": [1], "DT": []}),
+                ("★중첩한 파일도 같은 번호", by(1, "a.k") + card["DT"], {"a": file(by(1, "b.k"), "END"), "b": file("EN")}, {"EN": [1], "END": [1], "DT": []}),
+                ("이미 열린 구간의 같은 번호", inside(2, by(2, "a.k") + card["DT"]) + card["EN"], {"a": file("END")}, {"END": [2], "DT": [2], "EN": []}),
+                ("★열린 구간 안의 다른 번호", inside(2, by(1, "a.k") + card["DT"]) + card["EN"], {"a": file("END")}, {"END": [1, 2], "DT": [2], "EN": []}),
+                ("★한 카드에 파일 둘", by(1, "a.k\nb.k") + card["EN"], {"a": file("END"), "b": file("DT")}, {"END": [1], "DT": [1], "EN": []})):
+            rc, where, log = flat(deck(each + text), **files)
+            check("C-8 %s — 카드마다 읽히는 부분 케이스" % tag, rc == 0 and {k: where.get(name[k]) for k in want} == want, (rc, where, log[-300:]))
+        rc, where, log = flat(deck(by(1, "a.k")), a=file("END"))
+        check("C-8 `*CASE` 가 없는 덱은 표시를 보지 않는다(구간을 만들지 않는다)", rc == 0 and where.get("*CONTROL_TERMINATION") == [], (rc, where, log[-300:]))
+        rc, where, log = flat(deck(each + by(1, "a.k")), a=file("*CONTROL_TERMINATION CID = 2\n%s\n" % ints("1.0")))
+        check("C-8 ★끌어온 파일 안에 다른 `CID = 2` — rc 1 · 산출 없음 · 파일과 줄을 말한다", rc == 1 and not where and "부분 케이스 1" in log and "CID = 2" in log and "a.k:2" in log, (rc, where, log[-400:]))
+        rc, where, log = flat(deck(each + by(1, "a.k")), a=file("*CONTROL_TERMINATION CID = 1\n%s\n" % ints("1.0")))
+        check("C-8 끌어온 파일 안의 같은 `CID = 1` 은 펼친다", rc == 0 and where.get("*CONTROL_TERMINATION") == [1], (rc, where, log[-300:]))
     finally:
         shutil.rmtree(d, ignore_errors=True)
 

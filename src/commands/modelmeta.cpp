@@ -225,6 +225,7 @@ bool mm_parseConfig(const std::string& path, MmConfig& cfg, ConsoleOutput& conso
 //   맨 `*INCLUDE` 가 아닌 것은 **따라가지 않고** `blind` 로 돌려준다(호출자가 경고한다).
 struct MmLines {
     std::vector<std::string> lines;      // 펼친 줄
+    std::vector<KooRemapper::IncludedLines> included;   // 그 줄에서 끌어온 파일의 자리(케이스 판정)
     std::vector<std::string> blind;      // 못 본 인클루드 — 사람이 읽을 문장
     // ★닫힘의 이름 표(사용자 결정 Q4 · 2026-12-12) — JSON 의 include_closure 칸이 된다(플랫폼 업로드 메타 meta.includes 의 정본). 파일 내용은
     //   들지 않는다(펼친 줄이 이미 있다)
@@ -261,7 +262,7 @@ MmLines mm_collectLines(const std::string& modelPath) {
         if (!fileSha(cf.path, e.sha256)) out.mainSha.clear();   // 못 연 파일 — 지문을 지어내지 않는다(null)
         out.closureFiles.push_back(e);
     }
-    out.lines = KooRemapper::include_closure::flatten(mainLines, modelPath, c);
+    out.lines = KooRemapper::include_closure::flatten(mainLines, modelPath, c, &out.included);
     out.refs = c.refs;
     out.unresolved = c.unresolved;
     out.notFollowed = c.notFollowed;
@@ -1298,7 +1299,7 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
         std::map<int, std::vector<size_t>> cards;
         const size_t end = KooRemapper::deckscan::firstEndLine(rawLines);   // 그 뒤는 LS-DYNA 가 읽지 않는다(인클루드는 제 *END 에서 이미 잘렸다)
         for (const auto& p : KooRemapper::part_cards::parts(rawLines)) if (p.card < end) cards[p.pid].push_back(p.card);
-        const KooRemapper::CaseScope scope(rawLines);
+        const KooRemapper::CaseScope scope(rawLines, collected.included);
         for (const auto& [pid, at] : cards) {
             if (at.size() < 2) continue;
             bool twice = false;

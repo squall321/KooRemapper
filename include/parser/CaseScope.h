@@ -2,7 +2,6 @@
 #pragma once
 
 #include <cstddef>
-#include <map>
 #include <set>
 #include <string>
 #include <utility>
@@ -16,10 +15,20 @@ namespace KooRemapper {
 //   · 키워드 줄 끝에 `CID = n` 을 달아도 같다. `*CASE` 가 없는 덱에서는 오류라 보지 않는다(Remark 2)
 //   · 부분 케이스에 들지 않은 키워드는 모든 케이스에서 읽힌다
 //   · `*CASE` 카드가 케이스마다 읽을 부분 케이스를 고른다. `*CASE` 가 없으면 부분 케이스 하나하나가 케이스다(Remark 1)
+
+// 인클루드 파일을 덧붙이거나 제자리에 펼친 줄에서 그 파일의 줄 [first, end) 와 그 파일을 끌어온 `*INCLUDE` 카드의 줄(0-기반) — first 차례로
+struct IncludedLines { size_t first = 0, end = 0, card = 0; };
+
+// 키워드 줄 끝의 `CID = n` — 없으면 0
+int subcaseTag(const std::string& keywordLine);
+
+// `*CASE_BEGIN_n` · `*CASE_END_n` 줄이면 열린 부분 케이스(open)에 넣고 뺀다
+void stepSubcases(const std::string& keywordLine, std::set<int>& open);
+
 class CaseScope {
 public:
-    // joined — 합친 줄에서 인클루드 파일의 첫 줄 → 그 파일을 끌어온 `*INCLUDE` 카드의 줄(0-기반). 인클루드를 제자리에 펼친 줄이면 비운다
-    explicit CaseScope(const std::vector<std::string>& lines, const std::map<size_t, size_t>& joined = {});
+    // included — 끌어온 파일의 카드는 그 `*INCLUDE` 카드의 부분 케이스에서 읽힌다(카드에 단 `CID = n` 도 — 2026-12-26)
+    explicit CaseScope(const std::vector<std::string>& lines, const std::vector<IncludedLines>& included = {});
 
     // 두 줄의 카드가 함께 읽히는 케이스가 있나. 케이스가 없는 덱은 늘 참이다
     bool together(size_t a, size_t b) const;
