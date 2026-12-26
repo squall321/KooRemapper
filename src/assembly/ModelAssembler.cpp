@@ -4833,8 +4833,19 @@ bool ModelAssembler::processPlacedReferences(std::vector<std::string>& lines, co
         // 5a. 재질에 붙은 파손 기준 — 첫 칸이 MID 다. 새 조각이 번호를 물려받은 재질의 기준을 가져오면 밖에 적어 둔 것은 뺀다(한 재질에 두 장이 된다)
         if (kw == "*MAT_ADD_EROSION" || kw == "*MAT_ADD_EROSION_TITLE") {
             const size_t c1 = kw == "*MAT_ADD_EROSION" ? 0 : 1;
-            std::vector<int> mids;                       // 카드는 재질 하나에 다섯 장까지다(Vol_II 2-80) — 더 있으면 그 뒤는 다른 재질의 것이다
-            for (size_t k = c1; k < b.data.size(); k += c1 + 5) mids.push_back(headId(rawLines_[b.data[k]], b.w));
+            // 카드는 재질 하나에 다섯 장까지다(Vol_II 2-80) — 더 있으면 그 뒤는 다른 재질의 것이다. 셋째 카드의 IDAM 이 0 이 아니면 손상 모형(GISSMO · DIEM)의
+            // 카드가 몇 장 더 와 어디서 끝나는지 모른다 — 나머지를 그 재질의 것으로 본다(2026-12-26 — 예전엔 여섯째 카드의 DITYP · LCFLD 를 재질 번호로 읽었다)
+            auto damage = [&](size_t k) {
+                if (k >= b.data.size()) return false;
+                const auto f = rsCardFields(rawLines_[b.data[k]], b.w);
+                double v = 0;
+                return !f.empty() && !f[0].empty() && (!cards::wholeReal(f[0], v) || v != 0);
+            };
+            std::vector<int> mids;
+            for (size_t k = c1; k < b.data.size(); k += c1 + 5) {
+                mids.push_back(headId(rawLines_[b.data[k]], b.w));
+                if (damage(k + 2)) break;
+            }
             const auto mid = std::find_if(mids.begin(), mids.end(), [&](int m) { return r.erosion.count(m) > 0; });
             if (mid == mids.end()) continue;
             const std::string what = "재질 " + std::to_string(*mid) + " 의 파손 기준이라 지웠습니다 — 새 조각이 그 재질의 기준을 가져옵니다";

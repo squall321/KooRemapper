@@ -1244,6 +1244,16 @@ def part_p():
         check("★한 키워드에 재질 둘을 쌓은 기준 — 함께 지워질 재질 1 도 말하고 멈춘다: " + name, rc == 1 and not wrote(d) and "*MAT_ADD_EROSION (left)" in log and "재질 3" in log and "나머지 줄(재질 1)" in log, (rc, log))
         rc, log, o, rep, d = second_edition(stacked, old=titled(["die"]), new=new, pid_refs="warn")
         check("★pid_refs: warn 이면 말하고 적는다 — 재질 3 의 기준은 새 조각의 한 장이다: " + name, rc == 0 and "나머지 줄(재질 1)" in log and len(o.of("*MAT_ADD_EROSION")) == 1 and row(o, 1)[1] == 60, (rc, log))
+    # 손상 모형을 켠 카드(IDAM 이 0 이 아니다)는 손상 카드가 더 붙어 다섯 장을 넘는다(Vol_II 2-80 ~ 2-85) — 다섯 장째 뒤의 첫 칸(DITYP · LCFLD)은 재질 번호가 아니다(2026-12-26)
+    diem = lambda m, d2: [c10(m), c10(0), c10(-2), c10(0, 55, 0), c10(0, 1, 0.5), c10(d2, 56, 0), c10(0, 1, 0.5)]
+    gissmo = [c10(1), c10(0), c10(1, 1, 55, 56, 2.0, 1.0, 2.0), c10(0, 5.0, 0, 57), c10(0), c10(3, 0, 0, 0.5)]
+    for name, cards in (("DIEM 둘 — 둘째의 DITYP 3", diem(1, 3)), ("GISSMO — 여섯째 카드의 LCFLD 3", gissmo)):
+        rc, log, o, rep, d = second_edition(lambda o: ["*MAT_ADD_EROSION"] + cards, old=titled(["die"]), new=new)
+        kept = [b for b in o.of("*MAT_ADD_EROSION") if b == cards] if o else []
+        check("★다른 재질 1 의 손상 모형은 건드리지 않는다 — " + name, rc == 0 and len(kept) == 1 and len(o.of("*MAT_ADD_EROSION")) == 2, (rc, o and o.of("*MAT_ADD_EROSION"), log))
+    rc, log, o, rep, d = second_edition(lambda o: ["*MAT_ADD_EROSION"] + diem(3, 1), old=titled(["die"]), new=new)
+    said = [r["grade"] for r in rep["references"] if r["keyword"] == "*MAT_ADD_EROSION"] if rep else []
+    check("★그 재질 자신의 손상 모형은 카드째 지우고 말한다 — 둘째 DITYP 1 을 다른 재질로 읽지 않는다", rc == 0 and len(o.of("*MAT_ADD_EROSION")) == 1 and row(o, 1)[1] == 60 and said == ["moved"], (rc, said, log))
     rc, log, o, rep, d = second_edition(mine, old=titled(["die"]))
     check("새 조각이 가져오지 않으면 조각 밖의 기준은 그대로 이어진다", rc == 0 and "\n".join(mine(o)) in o.raw, log)
     rc, log, o, rep, d = second_edition(lambda o: ["*MAT_ADD_EROSION", c10(1, 0, 0, 0.2), c10(0)], old=titled(["die"]), new=new)
