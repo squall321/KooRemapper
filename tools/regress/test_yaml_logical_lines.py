@@ -89,11 +89,11 @@ def errs(out):
 
 
 def deck_hash(p):
+    """산출 글 전체의 지문 — 쓴 시각 줄(「$ Date: … 초까지」)은 뺀다(2026-12-26 — 예전엔 `*NODE` 부터만 보아 dynain 은 마지막 글자 하나만 견줬다)."""
     if not os.path.exists(p):
         return None
     t = open(p, encoding="utf-8", errors="replace").read()
-    i = t.find("*NODE")
-    return hashlib.md5(t[i:].encode()).hexdigest()[:10]
+    return hashlib.md5("\n".join(l for l in t.split("\n") if not l.startswith("$ Date: ")).encode()).hexdigest()[:10]
 
 
 def elforms(p):
@@ -274,8 +274,7 @@ def case_squeeze_top_e(binary, root):
         d = box_dir(binary, root, "l7_" + tag)
         write(d, "sq.yaml", text)
         rc, out = run(binary, d, ["squeeze", "box.k", "sq.yaml", "out"])
-        dyn = open(os.path.join(d, "out.dynain")).read() if os.path.exists(os.path.join(d, "out.dynain")) else None
-        res[tag] = (rc, hashlib.md5(dyn.encode()).hexdigest()[:10] if dyn else None,
+        res[tag] = (rc, deck_hash(os.path.join(d, "out.dynain")),
                     [l for l in out.splitlines() if "모르는 키" in l])
     check("맨 위 E: 1.0 — 「모르는 키 E」 · 응력은 material E(210000) 그대로",
           res["top_e"][0] == 0 and res["top_e"][1] == res["ref"][1] and res["ref"][1] is not None
