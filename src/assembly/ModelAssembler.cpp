@@ -12719,9 +12719,15 @@ bool ModelAssembler::applyElform(const ElformOperation& op) {
         std::vector<int> cohesiveMat;
         auto now = partElforms(look, kind == 1, cohesiveMat);
         for (int p : cohesiveMat) now[p] = kind == 1 ? 29 : 19;   // 섹션을 못 읽었고 재질이 응집이다
+        const std::string to = ma_specialFamily(targetElform, kind == 1);
         for (const auto& [pid, ef] : now)
-            if (const std::string f = ma_specialFamily(ef, kind == 1); !f.empty() && f != ma_specialFamily(targetElform, kind == 1))
+            if (const std::string f = ma_specialFamily(ef, kind == 1); !f.empty() && f != to)
                 keepWhy[pid] = f + "이다 — 파트를 적지 않은 elform 은 갈래가 다른 요소식으로 바꾸지 않는다. 바꿀 뜻이면 그 파트를 target_pid(s) 로 적으십시오";
+        // ★거꾸로도 같다(2026-12-26) — 응집 요소식은 응집 파트에만. 예전엔 파트를 적지 않은 elform 19 · 20 이 보통 파트를 모두 응집 요소로 바꿨다(rc 0)
+        if (to.rfind("응집", 0) == 0)
+            for (int pid : look)
+                if (const auto n = now.find(pid); n == now.end() || ma_specialFamily(n->second, kind == 1) != to)
+                    keepWhy.emplace(pid, "응집 요소식이 아니다 — 파트를 적지 않은 elform 은 응집 요소식을 응집 파트에만 준다. 바꿀 뜻이면 그 파트를 target_pid(s) 로 적으십시오");
     }
     for (int pid : cardless)
         skip(pid, inclPart.count(pid) ? "*PART 카드가 인클루드 「" + inclPart.at(pid) + "」 안에 있다" : std::string("*PART 카드에서 섹션 번호를 읽지 못했다(*PART_COMPOSITE 이거나 카드가 없다)"));

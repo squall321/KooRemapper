@@ -15,7 +15,8 @@
   E-4 ★elform 23 · 17 · 24 도 같다. 101 ~ 105 를 짚은 elform 은 전처럼 건너뛰고 rc 0(F4-2)
   E-5 quad8 에 elform 55(2차원 8 절점)를 주면 2차원 파트도 올린다
   E-6 섹션을 못 읽어도(매개변수) 응집 재질이면 그대로 둔다 · 같은 실행의 elform 이 먼저 1차 요소식을 준 파트는 올린다
-  E-8 ★1차 요소식을 모든 파트에(elform 1 · 13 · 2 · 4) 주어도 그 파트의 섹션은 그대로 · [WARN]. 짚어 적으면 바꾼다(F4-2 · G1-1) · 같은 갈래끼리(19 → 20)는 바꾼다
+  E-8 ★1차 요소식을 모든 파트에(elform 1 · 13 · 2 · 4) 주어도 그 파트의 섹션은 그대로 · [WARN]. 짚어 적으면 바꾼다(F4-2 · G1-1) · 같은 갈래끼리(19 → 20)는 바꾼다.
+      거꾸로 응집 요소식을 모든 파트에(elform 20 · 46) 주면 응집 파트만 바꾸고 보통 파트는 그대로 · [WARN](★2026-12-26 — 예전엔 보통 파트까지 응집 요소가 됐다)
   E-7 단독 convert 도 assemble 과 같은 산출 · 덱이 응집 파트뿐이면 아무것도 안 바뀌고 rc 0
 
 usage: test_convert_first_order_only.py <KooRemapper 바이너리>
@@ -240,7 +241,10 @@ def main():
             bad = []
             for a, b in pair:
                 rc, out, t = x.run(deck(kind, a), op("elform %d" % b))
-                if rc != 0 or sections(t) != {1: str(b), 2: str(b), 3: str(b)}:
+                coh = b in (20, 46)   # 응집 요소식 — 보통 파트(PID 1 · 3)는 그대로 두고 말한다
+                rest = "2" if coh else str(b)
+                told = "응집 파트에만" in out and "target_pid" in out
+                if rc != 0 or sections(t) != {1: rest, 2: str(b), 3: rest} or told != coh:
                     bad.append((a, b, rc, sections(t), out[-200:]))
             check("E-8 %s — 같은 갈래끼리(%s)는 모든 파트여도 바꾼다" % (kind, " · ".join("%d → %d" % p for p in pair) or "없음"), not bad, bad)
         s0 = deck("hex", 19, mat="*MAT_COHESIVE_ELASTIC", par=True)
