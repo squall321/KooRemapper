@@ -278,7 +278,10 @@ int runExtractSurface(const std::string& solidFile,
     std::map<FaceKey, FaceVal> faceMap;
 
     int elemsScanned = 0;
+    // 솔리드의 면을 먼저 다 세고 셸은 나중에 — 셸은 솔리드의 면 수를 올리지 않는다(2026-12-26 — 예전엔 셸을 붙인 솔리드 면이 두 요소의 면이 되어 자유면에서 빠졌다)
+    for (const bool shells : {false, true})
     for (const auto& [eid, elem] : mesh.elements) {
+        if ((elem.type == ElementType::QUAD4) != shells) continue;
         if (opts.filterPid > 0 && elem.partId != opts.filterPid) continue;
         ++elemsScanned;
         const Vector3D inside = surfacesides::centerOf(elem.nodeIds, meshPos);
@@ -289,7 +292,7 @@ int runExtractSurface(const std::string& solidFile,
             const FaceKey key = topo::faceKey(fn);
             auto it = faceMap.find(key);
             if (it == faceMap.end()) faceMap[key] = {1, {orig, inside, elem.partId, elem.type}};
-            else ++it->second.count;
+            else if ((it->second.face.type == ElementType::QUAD4) == shells) ++it->second.count;
         }
     }
 

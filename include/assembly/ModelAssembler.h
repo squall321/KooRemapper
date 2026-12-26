@@ -131,7 +131,7 @@ public:
     // 자식의 키워드가 부모와 다를 때 그 자식 → 변형 키워드 차례(Mesh::variantKeywords) — fillet 이 변환 옵션 육면체(`_H8TOH20` …)를 나눈 사면체
     //   자식은 `_TET4TOTET10`(2026-12-04 · δ6a 설계 「권고대로 모두」)
     std::unordered_map<int, int> addedVariantKw_;
-    // ★맨 셸 덧카드(*ELEMENT_SHELL_THICKNESS · _BETA · _MCID · _OFFSET · _DOF 와 그 조합 — 맨 셸 갈래가 읽고 변형 표에 없다 · 2026-12-04 F2) —
+    // ★맨 셸 덧카드(*ELEMENT_SHELL_THICKNESS · _BETA · _MCID · _OFFSET · _DOF · 변환 옵션과 그 조합 — 맨 셸 갈래가 읽고 변형 표에 없다 · 2026-12-04 F2) —
     //   요소 EID → 덱의 그 카드(블록 키워드 · 칸 폭 · Card 1 뒤 줄들). refine 이 쪼갠 자식에 물려줄 때 쓴다(shellOptSourceOf 가 처음 부를 때 짓는다)
     struct ShellOptSrc {
         std::string keyword;          // 블록 키워드(대문자 · 접미사 뗌)
@@ -139,6 +139,7 @@ public:
         std::vector<size_t> rest;     // Card 1 뒤 줄(rawLines_ 자리) — 두께(Card 2 · 3) · OFFSET(Card 4) · DOF(Card 5)
         bool thick = false;           // THICKNESS · BETA · MCID — Card 2 가 두께
         bool midside = false;         // Card 1 에 N5-N8 — Card 3(THIC5-8)이 있다
+        bool conversion = false;      // 변환 옵션(`_SHL4_TO_SHL8`)이 붙은 블록 — 덧카드가 없어도 담는다(2026-12-26)
         size_t line = 0;              // Card 1 줄(rawLines_ 자리)과 그 글 — 뒤 op 이 rawLines_ 에 줄을 끼우거나 지우면(PIDREF 이관 · matdb …)
         std::string card1;            //   자리가 밀린다 — 찾을 때 글이 다르면 표를 다시 짓는다(δ8a M8 · 2026-12-05)
     };
@@ -146,7 +147,8 @@ public:
     bool shellOptBuilt_ = false;
     const ShellOptSrc* shellOptSourceOf(int eid);
     // refine 의 셸 자식 → (부모 EID · 자식 코너의 두께 THIC1-4 — 부모의 두께 칸을 자식 코너 자리에서 보간)
-    struct ShellOptChild { int parent = 0; std::array<double, 4> thic{}; };
+    //   noConversion — 1차 ELFORM 을 받아 변환 옵션을 뗀 것(키워드의 나머지 · 덧카드는 부모의 것 그대로)
+    struct ShellOptChild { int parent = 0; std::array<double, 4> thic{}; bool noConversion = false; };
     std::unordered_map<int, ShellOptChild> addedShellOptFrom_;
     // fillet 의 야코비안 고침이 쪼개지 않고 둔 옵션 변형 요소(D17) — 비지 않으면 applyFillet 이 거절한다
     std::vector<int> jacobianVariantSkipped_;

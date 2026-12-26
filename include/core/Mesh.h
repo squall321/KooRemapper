@@ -114,6 +114,14 @@ public:
     // 단면 면적이 0.12(참값 0.32)로 조용히 틀려 그림 op 이 이 값으로 **거절**했다. 지금은 코너를 제자리에 놓고
     // 코너 차례를 매뉴얼이 적지 않은 ELFORM(25·26·27·28)과 칸이 모자란 카드만 거절한다(`figure::secondOrderSolidPids`).
     std::map<int, int> partSolidElform;
+    // ★*SECTION_SOLID 가 이 덱에 없는 20 절점 솔리드 파트 가운데 20 절점 사면체(ELFORM 27)인 것(2026-12-26). 카드의 꼴은 20 절점 육면체(ELFORM 23)와 같아
+    // 리더가 절점의 자리로 가른다. 예전엔 모두 육면체로 읽어 modelmeta 와 그림 op 이 틀린 부피 · 질량 · 그림을 rc 0 으로 냈다
+    std::set<int> cubicTetParts;
+    // 그 파트의 20 절점 솔리드가 사면체인가 — 섹션이 말하고, 섹션이 없으면 위 표가 말한다
+    bool cubicTetPart(int pid) const {
+        const auto it = partSolidElform.find(pid);
+        return it != partSolidElform.end() ? it->second == 27 : cubicTetParts.count(pid) > 0;
+    }
     // ★Part ID -> 덱의 (절점 수 옵션이 없는) `*ELEMENT_SOLID` 카드가 적은 절점 수 — 2차(10 · 20 · 27 …)일 때만(2026-12-26). 리더가 카드를 가른 그 수다: 섹션의
     // ELFORM 이 정하고, 섹션이 그 파일에 없으면 카드 꼴이 정한다(`SolidCardNodeCounter`). 덱의 요소 줄을 다시 걷는 쪽(카드 걸음 · 쓰기 · 조립기)은 이것으로
     // 줄 수를 센다 — ELFORM 은 op 이 바꾸지만(elform · matswap · disconnect) 원문 요소 줄은 읽은 그대로다. 예전엔 바뀐 ELFORM 으로 세어, 이어진 op 이
@@ -564,6 +572,7 @@ public:
         parts.clear();
         materials.clear();
         partSolidElform.clear();
+        cubicTetParts.clear();
         partSolidCardNodes.clear();
         solidAllNodes.clear();
         shellMidNodes.clear();

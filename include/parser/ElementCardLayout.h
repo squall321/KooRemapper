@@ -33,7 +33,7 @@ struct ElementKeywordInfo {
     int  optionNodes = 0;         // H20/T15/... 옵션이 정한 절점 수. 0 = 옵션이 말하지 않음
     // 변환 옵션(TET4TOTET10 · H8TOH20 · H8TOH27 · H8TOH64 — Remark 1, 164017-164034) — 덱에는 원래 4 · 8 절점이 든다. LS-DYNA 가 읽은 뒤
     // 중간절점을 지으므로 그 파트의 ELFORM(23 · 16 …)이 말하는 절점 수로 카드 줄 수를 정하면 안 된다(2026-12-04 · D17 — 예전엔 ELFORM 23
-    // 파트의 H8TOH20 카드를 세 줄로 셌다)
+    // 파트의 H8TOH20 카드를 세 줄로 셌다). 셸은 `_SHL4_TO_SHL8` 하나다(Vol_I *ELEMENT_SHELL Remark 9 — 파트의 ELFORM 은 23 · 24 여야 한다)
     bool conversion = false;
     // `_DOF` 옵션(솔리드 Card 6 · 셸 Card 5 — 스칼라 절점 NS 카드)이 있나. 그 카드는 덧카드의 **마지막**이다(솔리드 ORTHO 의 Card 4 · 5 뒤 ·
     // 셸 두께 · OFFSET 카드 뒤 — Vol_I 카드 차례)
@@ -55,6 +55,9 @@ struct ElementKeywordInfo {
 // 키워드 뒤에 붙는 설명 문구(LS-PrePost 의 "(ten nodes format)" 등)는 매뉴얼에 없는 관행이라
 // 첫 공백에서 잘라 버린다 — 줄 수 판정에 쓰지 않는다.
 ElementKeywordInfo parseElementKeyword(const std::string& keywordLine);
+
+// 셸 키워드 줄에서 변환 옵션(`_SHL4_TO_SHL8`)만 뗀다 — 다른 옵션 · 칸 폭 접미사 · 꼬리글은 그대로
+std::string withoutShellConversion(const std::string& keywordLine);
 
 // ── 칸 폭 ────────────────────────────────────────────────────────────────────
 // 매뉴얼이 정한 것은 셋뿐이다(Vol_I 19305-19360).
@@ -386,7 +389,7 @@ enum class NodeRows { Other, Define, ById };
 NodeRows nodeRows(const std::string& kw);
 
 // 한 키워드 아래 쌓인 섹션 묶음 한 벌의 데이터 줄 수(묶음마다 오는 `_TITLE` 제목 줄은 뺀다) — 모르면 -1(StepForge `card_set_rows`). base 는 `_TITLE` 을 뗀 이름, card1 은 그 묶음의
-// Card 1, w 는 칸 폭(10 · 20). 번호 훑기(ModelAssembler `cur_sectionBlocks`)와 리더(`*SECTION_SHELL` 의 T1)가 같이 쓴다
+// Card 1(고정폭 · 쉼표), w 는 칸 폭(10 · 20). 번호 훑기(ModelAssembler `cur_sectionBlocks`)와 리더(`*SECTION_SHELL` 의 T1)가 같이 쓴다
 int sectionSetRows(const std::string& base, const std::string& card1, int w);
 
 // *SECTION_SOLID 의 ELFORM → 절점 수. 고차 정식이 아니면 0.

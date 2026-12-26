@@ -511,8 +511,8 @@ CompareDecksOut = _shape("CompareDecksOut", {
                 "없어진 파트와 새 파트가 다 있거나 kept 가 있을 때만, 아니면 null.",
     "parts": "{same(그대로인 수), removed · added · changed 는 {total, items}} — changed 행의 changes 는 {칸: [a, b]}. layer.2.modulus 는 둘째 층의 탄성계수, "
              "material_card.2.3 은 재질 카드 둘째 장의 셋째 칸, layer_order 는 층을 쌓은 차례(새 덱의 층마다 원본의 몇째 층인지), more_cells 는 줄인 칸 수.",
-    "contacts": "parts 와 같은 꼴 — changed 행의 follows 가 true 면 없어진 파트 자리를 새 파트가 이어받은 것뿐이다(파트가 그대로면 null). 마찰 · 이름이 "
-                "달라졌으면 friction · renamed 가, 묶는 접촉이 맞붙는 넓이(상자와 투영 면적으로 셈한 어림)가 달라졌으면 area 가 [a, b]. 접촉 표가 없는 덱이면 null.",
+    "contacts": "parts 와 같은 꼴 — changed 행의 follows 가 true 면 없어진 파트 자리를 새 파트가 이어받은 것뿐이다(파트가 그대로면 null). 마찰 · 이름 · 셸의 접촉면이 "
+                "달라졌으면 friction · renamed · shloff 가, 묶는 접촉이 맞붙는 넓이(상자와 투영 면적으로 셈한 어림)가 달라졌으면 area 가 [a, b]. 접촉 표가 없는 덱이면 null.",
     "checks": "점검 줄 [{level(error · warn · info), code, message, pids?}] — 무엇이 왜 문제이고 어떻게 고치는지.",
 })
 DeckOverviewOut = _shape("DeckOverviewOut", {
@@ -1199,9 +1199,9 @@ async def compare_decks(
     part_duplicate(같은 번호 두 장) · contact_side_empty · contact_lost(접촉이 없어졌거나 남은 파트가 빠짐) · part_fragment(부품 조각 —
     place_fragment 로 넣고 견준다) · card_gone(하중 · 구속 따위 카드가 없어짐) · density_unit · modulus_unit(탄성계수 ·
     항복응력) · out_of_place · sticks_out(모델 밖) · part_gone(자리가 빔) · tied_area(묶인 넓이) · layer_order(층의 차례) ·
-    contact_plane(셸의 CNTCO) · part_without_elements · mass_shift · source_changed · part_alone · mass_unknown · empty_part · line_part ·
+    contact_plane(CNTCO · SHLOFF) · part_without_elements · mass_shift · source_changed · part_alone · mass_unknown · empty_part · line_part ·
     orphan_nodes · contacts_unknown · contacts_partial · contact_unresolved · materials_not_compared(층 · 재질 칸을 못 견줌 — 다시 올린다) · same_file.
-    걸린 것이 없어도 해석이 맞다는 뜻은 아니다 — 메시 품질, 곡선 · 경계 조건의 값, 묶는 접촉의 간격, 접촉의 마찰 말고 나머지 칸,
+    걸린 것이 없어도 해석이 맞다는 뜻은 아니다 — 메시 품질, 곡선 · 경계 조건의 값, 묶는 접촉의 간격, 접촉의 나머지 칸,
     섹션 옵션, 셸의 법선, 빔 · 스프링 · 집중 질량의 값은 안 본다.
 
     고쳐서 다시 낼 때는 같은 원본으로 새 세션을 만들어 올린다(같은 세션에 올리면 이름에 `_1` 이 붙고 덱은 옛 파일을 쓴다).

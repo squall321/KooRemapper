@@ -6,8 +6,9 @@
 //     (include_closure — 2026-12-12 · 사용자 결정 Q4 · 플랫폼 업로드 메타 meta.includes 의 정본)
 //   parts: [{pid, title, elem_class, n_elems, bbox, area_ext, volume,
 //            proj: {x,y,z}, material: {mid, kfile:{...}, db:{...}, match_basis}}]
-//   connectivity: {contact_edges: [{a,b,a_title,b_title,contact,type,title,fs}],
-//                  single_surface: [{contact,cid,type,title,pids,fs}], geometric_edges (detect: true)}
+//   connectivity: {contact_edges: [{a,b,a_title,b_title,contact,type,title,fs,shloff}],
+//                  single_surface: [{contact,cid,type,title,pids,fs,shloff}], shloff_read, geometric_edges (detect: true)}
+//     (shloff — 선택 카드 G 의 셸 접촉면. 0 이면 칸이 없고 모르면 null. shloff_read 가 없는 메타는 이 칸을 읽지 않은 예전 판의 것이다 · 2026-12-26)
 //
 // 관례:
 //   - 솔리드 파트: 자유면(공유 1회 면) 기준 외부 표면적, 정사영 = sum(area*|n·e|)/2
@@ -20,7 +21,6 @@
 #include "parser/PartCards.h"     // 재질 밀도 · 층 파트(*PART_COMPOSITE)
 #include "parser/MaterialIds.h"   // 한 키워드 아래 쌓인 재질까지 가르는 묶음 셈
 #include "parser/CaseScope.h"     // 케이스(*CASE)마다 읽히는 카드
-#include "assembly/MergeMaterial.h"   // 재질의 E · 푸아송비 칸 — merge 와 같은 자
 #include "parser/GridCardWalk.h"   // 셸 요소 두께(*ELEMENT_SHELL_THICKNESS · _BETA · _MCID · _COMPOSITE)
 #include "parser/OutputGuard.h"   // 쓸 파일이 읽는 파일을 덮는지(2026-11-07)
 #include "modelmeta.h"
@@ -226,6 +226,7 @@ bool mm_parseConfig(const std::string& path, MmConfig& cfg, ConsoleOutput& conso
 //   맨 `*INCLUDE` 가 아닌 것은 **따라가지 않고** `blind` 로 돌려준다(호출자가 경고한다).
 struct MmLines {
     std::vector<std::string> lines;      // 펼친 줄
+    std::vector<KooRemapper::IncludedLines> included;   // 그 줄에서 끌어온 파일의 자리(케이스 판정)
     std::vector<std::string> blind;      // 못 본 인클루드 — 사람이 읽을 문장
     // ★닫힘의 이름 표(사용자 결정 Q4 · 2026-12-12) — JSON 의 include_closure 칸이 된다(플랫폼 업로드 메타 meta.includes 의 정본). 파일 내용은
     //   들지 않는다(펼친 줄이 이미 있다)
@@ -262,7 +263,7 @@ MmLines mm_collectLines(const std::string& modelPath) {
         if (!fileSha(cf.path, e.sha256)) out.mainSha.clear();   // 못 연 파일 — 지문을 지어내지 않는다(null)
         out.closureFiles.push_back(e);
     }
-    out.lines = KooRemapper::include_closure::flatten(mainLines, modelPath, c);
+    out.lines = KooRemapper::include_closure::flatten(mainLines, modelPath, c, &out.included);
     out.refs = c.refs;
     out.unresolved = c.unresolved;
     out.notFollowed = c.notFollowed;
@@ -439,7 +440,6 @@ std::string mm_cardValues(const std::string& line, int width, bool first) {
 // raw 라인에서 MID → {keyword, title, cards} 수집 — 한 키워드 아래 쌓인 재질도 하나하나(공용 묶음 셈 · 2026-12-26. 예전엔 블록의 첫 MID 만 보고 뒤 재질의 줄을 그
 // 재질의 cards 에 이어 붙였다). *MAT_NONLOCAL 의 첫 칸은 재질 번호가 아니다
 std::map<int, MmMatKfile> mm_scanMatCards(const std::vector<std::string>& lines) {
-    using Kind = KooRemapper::mergemat::Cell::Kind;
     std::map<int, MmMatKfile> out;
     for (const auto& b : KooRemapper::matids::scan(lines).blocks) {
         const std::string kw = KooRemapper::deckscan::kwBare(KooRemapper::deckscan::keywordToken(lines[b.keyword]));
@@ -465,15 +465,6 @@ std::map<int, MmMatKfile> mm_scanMatCards(const std::vector<std::string>& lines)
             for (size_t i = s.card1; i <= s.last; ++i)
                 if (lines[i].empty() || lines[i][0] != '$') e.cards.push_back(mm_cardValues(lines[i], b.width, i == s.card1));
             while (e.cards.size() > 1 && e.cards.back().empty()) e.cards.pop_back();
-            // PR 칸 앞에서 끝난 짧은 줄 — 빈 PR 은 0 이다(*MAT_ELASTIC 의 기본값 · Vol II 2-146). 리더는 네 칸이 다 있는 줄만 읽어 값이 빠졌다(2026-12-26). 리더가
-            // 읽은 재질은 그 값이 이긴다(kfileOf)
-            const auto c = KooRemapper::mergemat::elasticCard(kw, lines[s.card1], b.width);
-            if (!b.sets.empty() && (c.name == "*MAT_ELASTIC" || c.name == "*MAT_RIGID" || c.name == "*MAT_PIECEWISE_LINEAR_PLASTICITY") &&
-                c.E.kind == Kind::Number && c.E.v > 0 && c.nu.kind == Kind::Blank) {
-                e.parsed = true;
-                e.E = c.E.v;
-                e.rho = c.rho.v;
-            }
             out[s.mid] = e;
         }
     }
@@ -628,14 +619,14 @@ struct MmEdge {
     int contactIndex = 0;
     int cid = 0;
     std::string type, title;
-    double fs = 0;
+    double fs = 0, shloff = 0;
 };
 
 struct MmSingleSurface {
     int contactIndex = 0;
     int cid = 0;
     std::string type, title;
-    double fs = 0;
+    double fs = 0, shloff = 0;
     std::vector<int> pids;   // 적용 범위 (빈 목록 = 전 파트)
 };
 
@@ -1166,12 +1157,18 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
 
     // ── connectivity ──
     auto contacts = ct_parseContacts(rawLines);
-    // 정지 마찰 — Card 2 의 FS 칸이 `&변수` 면 값을 모른다(NaN → null). 0 으로 적으면 「마찰 없음」 으로 읽힌다
-    auto fsOf = [&](const ContactDef& c) {
-        const int li = c.cardLine[1];
-        if (li < 0 || li >= static_cast<int>(rawLines.size())) return c.fs;
+    // 접촉 카드의 칸이 `&변수` 면 값을 모른다(NaN → null) — 정지 마찰(Card 2 의 FS)을 0 으로 적으면 「마찰 없음」 으로 읽힌다
+    constexpr double kUnknown = std::numeric_limits<double>::quiet_NaN();
+    auto cellOf = [&](const ContactDef& c, int li, size_t k, double value) {
+        if (li < 0 || li >= static_cast<int>(rawLines.size())) return value;
         const auto f = KooRemapper::deckscan::cardFields(rawLines[static_cast<size_t>(li)], c.cw);
-        return !f.empty() && f[0].find('&') != std::string::npos ? std::numeric_limits<double>::quiet_NaN() : c.fs;
+        return k < f.size() && f[k].find('&') != std::string::npos ? kUnknown : value;
+    };
+    auto fsOf = [&](const ContactDef& c) { return cellOf(c, c.cardLine[1], 0, c.fs); };
+    // SHLOFF — 선택 카드 G(일곱째)의 둘째 칸. 선택 카드가 어디서 시작하는지 모르는 형이면 이 값도 모른다
+    auto shloffOf = [&](const ContactDef& c) {
+        if (!c.layoutKnown) return kUnknown;
+        return c.optLines.size() > 6 ? cellOf(c, c.optLines[6], 1, c.shloff) : 0.0;
     };
     auto sets = ct_parseSets(rawLines);
     ct_resolveSetRanges(sets, mesh);   // `_GENERATE` 범위를 덱에 정의된 ID 로 좁힌다
@@ -1206,6 +1203,7 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
             ss.title = mm_contactTitle(c);
             ss.cid = c.idCid;
             ss.fs = fsOf(c);
+            ss.shloff = shloffOf(c);
             if (c.sstyp != 5) ss.pids = sPids;
             singles.push_back(ss);
             continue;
@@ -1226,7 +1224,7 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
                 MmEdge e;
                 e.a = key.first; e.b = key.second;
                 e.contactIndex = c.index;
-                e.type = c.type; e.title = mm_contactTitle(c); e.fs = fsOf(c); e.cid = c.idCid;
+                e.type = c.type; e.title = mm_contactTitle(c); e.fs = fsOf(c); e.shloff = shloffOf(c); e.cid = c.idCid;
                 edges.push_back(e);
             }
             if (edgesTruncated) break;
@@ -1266,6 +1264,7 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
     std::map<int, int> mm2ndElform;                     // 2차 파트 → ELFORM(요소가 있는 파트만)
     for (const auto& pe : mesh.getPartSolidElform())
         if (KooRemapper::figure::isSecondOrderElform(pe.second) && byPart.count(pe.first)) mm2ndElform[pe.first] = pe.second;
+    for (const auto& pe : mmBad2nd) mm2ndElform.emplace(pe);   // 섹션이 덱에 없는 파트(ELFORM 0) — 값이 빈 까닭을 이 목록만 보는 화면도 말한다
     if (!mmBad2nd.empty()) {
         console.warning("[modelmeta] " + KooRemapper::figure::secondOrderSolidWhy(mmBad2nd, mesh));
         console.warning("[modelmeta] 그 파트의 volume·area_ext·proj·edge_len·mass 는 JSON 에 null 과 까닭(geometry_reason·"
@@ -1281,7 +1280,7 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
     for (auto& p : parts) {
         for (const auto& pe : mmBad2nd) {
             if (pe.first != p.pid) continue;
-            p.geomWhy = "2차 솔리드(ELFORM " + std::to_string(pe.second) + ") — " +
+            p.geomWhy = "2차 솔리드(" + (pe.second ? "ELFORM " + std::to_string(pe.second) : std::string("*SECTION_SOLID 가 덱에 없음")) + ") — " +
                         KooRemapper::figure::secondOrderSolidReason(mesh, pe.first, pe.second) +
                         "(그 기하로 잰 값은 믿을 수 없다)";
             p.hasMass = false;
@@ -1309,7 +1308,7 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
         std::map<int, std::vector<size_t>> cards;
         const size_t end = KooRemapper::deckscan::firstEndLine(rawLines);   // 그 뒤는 LS-DYNA 가 읽지 않는다(인클루드는 제 *END 에서 이미 잘렸다)
         for (const auto& p : KooRemapper::part_cards::parts(rawLines)) if (p.card < end) cards[p.pid].push_back(p.card);
-        const KooRemapper::CaseScope scope(rawLines);
+        const KooRemapper::CaseScope scope(rawLines, collected.included);
         for (const auto& [pid, at] : cards) {
             if (at.size() < 2) continue;
             bool twice = false;
@@ -1344,6 +1343,7 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
         return std::string(nb);
     };
     auto fsText = [&](double v) { return std::isnan(v) ? std::string("null") : num(v); };
+    auto shloffText = [&](double v) { return v == 0 ? std::string() : ", \"shloff\": " + fsText(v); };
 
     auto kfile = [&](const MmMatKfile& kf) {
         bool firstKv = true;
@@ -1476,7 +1476,7 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
           "model.bbox_min.x = -40, bbox_used_min.x = 0). 낙하판·접촉면은 **used 기준**으로 "
           "놓아라 — 현장 덱에서 두 기준이 14.55mm vs 67.50mm 로 갈려 낙하판이 기기 밖 53mm 에 "
           "생겼다. 기준은 bbox_basis/bbox_used_basis 가 말한다\",\n"
-       << "    \"second_order\": \"part.second_order=true 면 2차(고차) 솔리드 파트다(ELFORM 16·17·23-29). "
+       << "    \"second_order\": \"part.second_order=true 면 2차(고차) 솔리드 파트다(ELFORM 16·17·23-29 — elform 0 은 섹션이 덱에 없어 카드의 절점으로 가린 것). "
           "리더가 절점 칸을 다 읽고 코너를 제자리에 놓으므로 volume·area_ext·proj·edge_len·mass 는 **코너로 잰 값**이다 — "
           "part.geometry_basis = corners. 모서리가 곧으면 정확하고, 중간절점이 휜 모서리는 곧게 본다. n_node·bbox·"
           "model.orphan_nodes 는 중간절점까지 세어 정확하다. 코너 차례를 매뉴얼 본문이 적지 않은 ELFORM(25·26·27·28)과 "
@@ -1608,7 +1608,7 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
            << ", \"cid\": " << (e.cid ? std::to_string(e.cid) : std::string("null"))
            << ", \"type\": \"" << mm_jsonEsc(e.type) << "\""
            << ", \"title\": \"" << mm_jsonEsc(e.title) << "\""
-           << ", \"fs\": " << fsText(e.fs) << "}"
+           << ", \"fs\": " << fsText(e.fs) << shloffText(e.shloff) << "}"
            << (i + 1 < edges.size() ? "," : "") << "\n";
     }
     rf << "    ],\n";
@@ -1622,7 +1622,7 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
            << ", \"pids\": [";
         for (size_t k = 0; k < s.pids.size(); ++k)
             rf << (k ? ", " : "") << s.pids[k];
-        rf << "], \"fs\": " << fsText(s.fs) << "}" << (i + 1 < singles.size() ? "," : "") << "\n";
+        rf << "], \"fs\": " << fsText(s.fs) << shloffText(s.shloff) << "}" << (i + 1 < singles.size() ? "," : "") << "\n";
     }
     rf << "    ],\n";
     if (cfg.detect) {
@@ -1639,7 +1639,8 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
         }
         rf << "    ],\n";
     }
-    rf << "    \"contacts_total\": " << contacts.size() << ",\n"
+    rf << "    \"shloff_read\": true,\n"
+       << "    \"contacts_total\": " << contacts.size() << ",\n"
        << "    \"unresolved_sides\": " << unresolvedSides << ",\n";
     rf << "    \"unresolved_detail\": [\n";
     for (size_t i = 0; i < unresolved.size(); ++i) {

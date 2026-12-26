@@ -515,6 +515,35 @@ async def test_the_plane_the_shell_contact_is_measured_from_is_compared(tmp_path
     assert shell_contact_plane([(tmp_path / "gone.k", 1)]) is None
 
 
+async def test_the_plane_set_on_a_contact_card_is_compared():
+    """접촉마다의 SHLOFF(선택 카드 G · Vol_I 11-122) — 표에는 0 이 아닐 때만 있다. 그 칸을 읽지 않은 예전 판의 메타에는 shloff_read 가 없어 0 과 가른다."""
+    def run(x, y, *, row=1, no_id=(), read=(True, True), **more):
+        decks = meta(PARTS, CONTACTS), meta(PARTS, CONTACTS)
+        for m, v, k in zip(decks, (x, y), read):
+            conn = m["modelmeta"]["connectivity"]
+            conn.update({"shloff_read": True} if k else {})
+            conn["single_surface"][row].update({} if v == 0 else {"shloff": v})
+            for i in no_id:
+                conn["single_surface"][i]["cid"] = None
+        r = compare(*decks, **more)
+        said = [c["message"] for c in r["checks"] if c["code"] == "contact_plane"]
+        return [c["shloff"] for c in r["contacts"]["changed"]["items"] if "shloff" in c], said
+
+    for x, y in ((1, 0), (0, 1)):
+        rows, said = run(x, y)
+        assert rows == [[x, y]] and len(said) == 1 and f"SHLOFF, 접촉 2(cell to base) {x} → {y}" in said[0], (rows, said)
+    assert run(1, 0, no_id=(1,))[0] == [[1, 0]]                                        # `_ID` 가 없는 접촉은 형으로 찾는다
+    assert run(1, 0, no_id=(1, 2)) == ([], [])                                         # 같은 형이 둘이고 값이 갈리면 어느 것인지 모른다
+    assert run(1, 1) == run(0, 0) == ([], [])
+    for read in ((False, True), (True, False), (False, False)):                       # 예전 판이 잰 메타 — 없는 칸은 0 이 아니라 모름이다
+        assert run(1, 0, read=read) == ([], []) and run(0, 1, read=read) == ([], []) and run(0, 0, read=read) == ([], []), read
+    assert run(None, 0) == run(1, None) == ([], [])                                    # `&변수` 나 자리를 모르는 형
+    for k in (1, 3):                                                                   # CNTCO 1 · 3 이면 0 도 기준면이라 접촉면은 그대로다
+        assert run(1, 0, cntco=(k, k)) == ([[1, 0]], [])
+    assert len(run(1, 0, cntco=(2, 2))[1]) == len(run(1, 0, cntco=(1, None))[1]) == 1
+    assert ["CNTCO" in m.split(".")[0] for m in run(1, 0, cntco=(0, 1))[1]] == [True]  # 그 접촉은 그대로이고 CNTCO 줄만 남는다
+
+
 async def test_a_file_read_before_the_material_table_is_not_called_equal():
     r = compare(layered(materials=False), layered(core=35.79))
     assert codes(r) == ["materials_not_compared"] and "원본" in r["checks"][0]["message"] and r["verdict"] == "ok", r["checks"]
@@ -923,6 +952,21 @@ async def test_a_turned_stack_a_smaller_joint_and_another_contact_plane_are_said
             r, said = await back(((20, 20, 2), (35, 80, 6)), (32, .08), (31, .02), plane=0)
             assert said == {"layer_order": "warn", "contact_plane": "warn", "tied_area": "info"} and r["verdict"] == "check", r["checks"]
             assert next(x["area"] for x in r["contacts"]["changed"]["items"] if x["id"] == 2) == [2400, 900]
+    finally:
+        await drop(u)
+
+
+async def test_the_plane_set_on_a_contact_card_is_read_from_the_deck(db):
+    """바이너리가 선택 카드 G 의 SHLOFF 를 접촉 표에 싣는다 — 카드 A ~ F 는 빈 줄이다."""
+    plane = lambda v: deck(ONE, ties=[(2, 10, 1)]).replace(b"*NODE\n", b"\n" * 6 + b"%10d%10d\n*NODE\n" % (0, v), 1)
+    u = await make_user(db, "G1")
+    try:
+        async with client() as c:
+            s = await new(c, u, "s")
+            got = await up(c, u, s["id"], ("a.k", plane(1)), ("b.k", plane(0)))
+            of = lambda n: {"session_id": s["id"], "file_id": got[n]["id"]}
+            r = (await c.post("/api/v1/deck-compare", json={"a": of("a.k"), "b": of("b.k")}, headers=auth(u))).json()["data"]
+            assert [x["shloff"] for x in r["contacts"]["changed"]["items"]] == [[1, 0]] and [k["code"] for k in r["checks"]] == ["contact_plane"], r["checks"]
     finally:
         await drop(u)
 

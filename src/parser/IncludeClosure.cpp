@@ -1,6 +1,7 @@
 // 주 덱의 *INCLUDE 닫힘을 매뉴얼 규칙대로 읽는 구현 — 규칙과 그 근거는 헤더에 적었다
 #include "parser/IncludeClosure.h"
 
+#include "parser/CaseScope.h"           // 카드의 `CID = n` — 끌어온 파일의 부분 케이스
 #include "parser/DeckScan.h"
 #include "parser/ElementCardLayout.h"   // deckFieldWidth — 폭이 주 덱과 갈리는지
 #include "parser/KFileReader.h"         // 주 덱과 같은 리더로 센다
@@ -331,16 +332,20 @@ Closure readPaths(const std::string& mainPath, size_t maxDepth) {
 namespace {
 
 void spliceInto(std::vector<std::string>& out, const std::vector<std::string>& lines,
-                const std::string& path, const Closure& c, size_t depth) {
+                const std::string& path, const Closure& c, size_t depth, std::vector<IncludedLines>* included) {
     // 이 파일에서 끌어온 파일들 — 이름의 마지막 줄 뒤에 넣는다.
     std::vector<const File*> kids;
     for (const auto& f : c.files)
         if (f.depth == depth + 1 && f.from == path) kids.push_back(&f);
-    size_t k = 0;
+    size_t k = 0, card = 0;
     for (size_t i = 0; i < lines.size(); ++i) {
+        if (deckscan::isKeywordLine(lines[i])) card = out.size();
         out.push_back(lines[i]);
         while (k < kids.size() && kids[k]->afterLine == i + 1) {
-            spliceInto(out, kids[k]->lines, kids[k]->path, c, depth + 1);
+            const size_t at = included ? included->size() : 0;
+            if (included) included->push_back({out.size(), out.size(), card});   // 바깥 파일이 먼저 — first 차례
+            spliceInto(out, kids[k]->lines, kids[k]->path, c, depth + 1, included);
+            if (included) (*included)[at].end = out.size();
             ++k;
         }
     }
@@ -349,19 +354,21 @@ void spliceInto(std::vector<std::string>& out, const std::vector<std::string>& l
 }  // namespace
 
 std::vector<std::string> flatten(const std::vector<std::string>& mainLines, const std::string& mainPath,
-                                 const Closure& c) {
+                                 const Closure& c, std::vector<IncludedLines>* included) {
     std::vector<std::string> out;
     out.reserve(mainLines.size());
-    spliceInto(out, mainLines, mainPath, c, 0);
+    spliceInto(out, mainLines, mainPath, c, 0, included);
     return out;
 }
 
 namespace {
 
 // 이 파일의 줄을 펼쳐 담는다 — 맨 `*INCLUDE` 카드는 지우고 그 자리에 끌어온 파일들을(이 카드에서 끌어온 차례로) 넣는다.
-// `origin` 이 있으면 담은 줄마다 그 자리(이 파일의 색인 `fileIdx` · 줄)를 함께 담는다.
+// `origin` 이 있으면 담은 줄마다 그 자리(이 파일의 색인 `fileIdx` · 줄)를 함께 담는다. `open` 은 이 자리에서 열려 있는 부분 케이스 — 케이스(`*CASE`)가 없는 덱이면
+// nullptr 이다(카드의 `CID = n` 에 뜻이 없다). 이미 열린 번호로는 다시 감싸지 않는다(안쪽 `*CASE_END_n` 이 바깥 구간까지 닫는다).
 void inlineInto(std::vector<std::string>& out, const std::vector<std::string>& lines, const std::string& path,
-                const Closure& c, size_t depth, bool isMain, size_t fileIdx, std::vector<LineOrigin>* origin) {
+                const Closure& c, size_t depth, bool isMain, size_t fileIdx, std::vector<LineOrigin>* origin, const std::set<int>* open) {
+    std::set<int> now = open ? *open : std::set<int>();
     std::vector<const File*> kids;
     for (const auto& f : c.files)
         if (f.depth == depth + 1 && f.from == path) kids.push_back(&f);
@@ -377,9 +384,19 @@ void inlineInto(std::vector<std::string>& out, const std::vector<std::string>& l
                 if (!k2.empty() && k2[0] == '*') break;
                 ++j;
             }
+            const int cid = open ? subcaseTag(l) : 0;
+            const bool wrap = cid > 0 && now.insert(cid).second;
+            const auto bracket = [&](const char* kw2) {
+                if (!wrap) return;
+                out.push_back(kw2 + std::to_string(cid));
+                if (origin) origin->push_back({fileIdx, i});
+            };
+            bracket("*CASE_BEGIN_");
             for (const File* f : kids)
                 if (f->fromLine == card)
-                    inlineInto(out, f->lines, f->path, c, depth + 1, false, static_cast<size_t>(f - c.files.data()), origin);
+                    inlineInto(out, f->lines, f->path, c, depth + 1, false, static_cast<size_t>(f - c.files.data()), origin, open ? &now : nullptr);
+            bracket("*CASE_END_");
+            if (wrap) now.erase(cid);
             // 마지막 이름 뒤의 주석은 이 카드 것이 아니라 **다음 블록의 머리**다 — 남긴다. 조각의 시작 표시 줄(place_fragment)이 여기 오면 표시가
             // 하나만 남아 갈아 끼우기가 멈췄다(2026-12-26). 빈 줄은 넣지 않는다(앞 파일의 마지막 카드가 데이터 줄로 읽는다)
             const auto names = namesFrom(lines, i + 1);
@@ -392,6 +409,7 @@ void inlineInto(std::vector<std::string>& out, const std::vector<std::string>& l
             continue;
         }
         if (!isMain && !kw.empty() && kw.rfind("*KEYWORD", 0) == 0) { ++i; continue; }   // 폭은 주 덱이 정한다
+        if (!kw.empty()) stepSubcases(l, now);
         out.push_back(l);
         if (origin) origin->push_back({fileIdx, i});
         ++i;
@@ -473,9 +491,30 @@ bool inlined(const std::vector<std::string>& mainLines, const std::string& mainP
         why = widthMixWhy(mainMarks, marks);
         if (!why.empty()) return false;
     }
+    // `CID = n` 은 `*CASE` 가 있는 덱에서만 뜻이 있다(Vol_I 7-3 Remark 2 · `*CASE` 는 주 덱에만 온다 — Remark 4). 끌어온 파일 안의 다른 `CID = m` 은 둘을 다 고른
+    // 케이스에서 읽히는데 구간으로 감싸면 하나만 골라도 읽힌다
+    const bool cases = std::any_of(mainLines.begin(), mainLines.end(), [](const std::string& l) {
+        return deckscan::isKeywordLine(l) && deckscan::kwBare(deckscan::keywordToken(l)) == "*CASE"; });
+    if (cases) {
+        std::map<std::string, std::pair<const std::vector<std::string>*, int>> known = {{mainPath, {&mainLines, 0}}};   // 파일 → (줄, 그 파일을 끌어온 부분 케이스)
+        for (const auto& f : c.files) {
+            const auto from = known.find(f.from);
+            if (from == known.end() || f.fromLine == 0 || f.fromLine > from->second.first->size()) continue;
+            const int own = subcaseTag((*from->second.first)[f.fromLine - 1]), cid = own ? own : from->second.second;
+            known[f.path] = {&f.lines, cid};
+            for (size_t i = 0; cid && i < f.lines.size(); ++i) {
+                const int other = deckscan::isKeywordLine(f.lines[i]) ? subcaseTag(f.lines[i]) : 0;
+                if (!other || other == cid) continue;
+                why = "부분 케이스 " + std::to_string(cid) + " 에서만 읽는 파일(*INCLUDE 의 CID = " + std::to_string(cid) + ") 안에 다른 부분 케이스의 카드가 있다 — " + f.path + ":" +
+                      std::to_string(i + 1) + " CID = " + std::to_string(other) + ". 펼치면 둘 가운데 하나만 골라도 읽힌다";
+                return false;
+            }
+        }
+    }
     out.reserve(mainLines.size());
     if (origin) origin->reserve(mainLines.size());
-    inlineInto(out, mainLines, mainPath, c, 0, true, LineOrigin::kMain, origin);
+    const std::set<int> none;
+    inlineInto(out, mainLines, mainPath, c, 0, true, LineOrigin::kMain, origin, cases ? &none : nullptr);
     return true;
 }
 

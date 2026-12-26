@@ -1,5 +1,6 @@
 #include "parser/DeckScan.h"   // isKeywordLine — 리더와 같은 1열 키워드 규칙(들여 쓴 `*` 줄은 데이터 · 3차 7판)
 #include "parser/KFileReader.h"
+#include "assembly/MergeMaterial.h"   // elasticCard — 재질 Card 1 의 밀도 · E · PR 칸
 #include "parser/DeckWriter.h"   // 쓰기 실패를 공용 기록에(3차 4판 L-18)
 #include "parser/ElementCardLayout.h"
 #include "parser/IncludeClosure.h"   // readFileWithIncludes — 닫힘을 펼치는 정본
@@ -288,6 +289,7 @@ Mesh KFileReader::readStream(std::istream& file, const std::string& filename) {
                         "없어 덱을 읽지 않는다 — 덱의 번호를 낮춘 뒤 다시 돌린다";
         throw std::runtime_error(errorMessage_);
     }
+    findCubicTets();
 
     return std::move(mesh_);
 }
@@ -298,7 +300,7 @@ Mesh KFileReader::readStream(std::istream& file, const std::string& filename) {
 //     절점 카드의 N9 · N10 이 찬 요소는 섹션이 다른 정식(10 · 13 …)이거나 없어도 10 절점 사면체다(2026-12-23 — 절점이 8 개 이하인 꼴은 두 칸이
 //     비고 20 개 이상은 절점 줄이 더 온다). 예전엔 앞 8칸을 육면체로 읽어 음의 야코비안 · 틀린 부피 · 틀린 면을 냈다.
 //   · 23·24·29(20·27·64절점 육면체) — 앞 8칸이 코너다(예전과 같다 — 실측으로 1차와 단면이 같았다).
-//   · 25·26·27·28 — 매뉴얼 본문에 코너 차례가 없다(「그림을 보라」뿐 · `*SECTION_SOLID` Remark 16 「개발 중」). 예전처럼
+//   · 25·26·27·28(섹션이 없는 20 절점은 `findCubicTets` 가 가른다) — 매뉴얼 본문에 코너 차례가 없다(「그림을 보라」뿐 · `*SECTION_SOLID` Remark 16 「개발 중」). 예전처럼
 //     앞 8칸을 담고 기하는 거절한다(`figure::secondOrderSolidPids`). 짐작한 코너로 그럴듯한 값을 내는 것이 가장 나쁘다.
 // 칸이 하나라도 0 이면 모자란 카드다 — `partIncompleteSolids` 에 센다(그 파트의 기하도 거절된다).
 void KFileReader::addSecondOrderSolid(int eid, int pid, const std::vector<int>& all, int count) {
@@ -329,6 +331,40 @@ void KFileReader::addSecondOrderSolid(int eid, int pid, const std::vector<int>& 
     addReadElement(mesh_, elem, turn);
     mesh_.solidAllNodes[eid] = std::move(full);
     if (!complete) mesh_.partIncompleteSolids[pid]++;
+}
+
+// 섹션이 이 덱에 없는 20 절점 솔리드 — 카드의 꼴은 육면체(ELFORM 23)와 사면체(ELFORM 27)가 같다. 육면체는 N9 ~ N20 이 저마다 어느 모서리의 가운데 둘레(모서리 길이의
+// 0.35 배 안 — 90 도로 휜 모서리가 0.21 배다)에 있고 열두 모서리가 모두 그런 절점을 갖는다. 중간절점의 차례는 묻지 않는다(아래 · 옆 · 위로 적는 도구가 있고, 코너로 재는
+// 값은 그 차례와 상관없다). 사면체의 스무 절점은 그렇지 않다. 요소마다 재어 파트마다 많은 쪽을 따른다. 절점 수 옵션(`_H20` · `_T20`)은 이름이 말하고, 절점이 이 덱에
+// 없는 요소는 세지 않는다
+void KFileReader::findCubicTets() {
+    std::map<int, long> votes;   // PID → 사면체 − 육면체
+    for (const auto& [eid, all] : mesh_.solidAllNodes) {
+        const Element* e = all.size() == 20 ? mesh_.getElement(eid) : nullptr;
+        if (!e || mesh_.partSolidElform.count(e->partId)) continue;
+        const auto* v = mesh_.variantOf(eid);
+        const std::string kw = v && v->kw >= 0 ? mesh_.variantKeywords[static_cast<size_t>(v->kw)] : std::string();
+        bool tet = kw.find("_T20") != std::string::npos, known = true;
+        if (!tet && kw.find("_H20") == std::string::npos) {
+            std::array<Vector3D, 20> p;
+            for (size_t i = 0; i < p.size() && known; ++i) {
+                const Node* n = mesh_.getNode(all[i]);
+                if (n) p[i] = n->position;
+                known = n != nullptr;
+            }
+            std::set<size_t> placed;   // 모서리 가운데 둘레에 있는 절점
+            for (const auto& [a, b] : topo::midEdgesOf(ElementType::HEX20)) {
+                const Vector3D from = p[static_cast<size_t>(a)], to = p[static_cast<size_t>(b)];
+                bool met = false;
+                for (size_t i = 8; i < p.size(); ++i)
+                    if (((from + to) * 0.5 - p[i]).magnitude() <= 0.35 * (to - from).magnitude()) { placed.insert(i); met = true; }
+                tet = tet || !met;
+            }
+            tet = tet || placed.size() < 12;
+        }
+        if (known) votes[e->partId] += tet ? 1 : -1;
+    }
+    for (const auto& [pid, n] : votes) if (n > 0) mesh_.cubicTetParts.insert(pid);
 }
 
 // *PART 와 *SECTION_SOLID 를 훑어 '이 파트 요소는 절점이 몇 개인가' 를 채운다. 섹션이 이 파일에 없는 파트는 옵션 없는 `*ELEMENT_SOLID` 카드의 꼴로
@@ -552,16 +588,21 @@ bool KFileReader::parseFile(std::istream& file) {
             }
             else if (currentKeyword_ == "MAT_VISCOELASTIC" || currentKeyword_ == "MAT_VISCOELASTIC_TITLE" ||
                      currentKeyword_ == "MAT_006" || currentKeyword_ == "MAT_006_TITLE") {
-                if (!parseMatViscoelasticSection(file)) {
-                    return false;
-                }
+                // 한 키워드 아래 쌓인 재질(묶음)을 다 읽는다(2026-12-26 — 예전엔 첫 묶음만 읽어 둘째 재질의 E · nu 가 없었다)
+                do {
+                    if (!parseMatViscoelasticSection(file)) {
+                        return false;
+                    }
+                } while (moreSetData(file));
             }
             else if (currentKeyword_ == "MAT_MOONEY-RIVLIN_RUBBER" ||
                      currentKeyword_ == "MAT_MOONEY-RIVLIN_RUBBER_TITLE" ||
                      currentKeyword_ == "MAT_027" || currentKeyword_ == "MAT_027_TITLE") {
-                if (!parseMatMooneyRivlinSection(file)) {
-                    return false;
-                }
+                do {   // 쌓인 재질을 다 읽는다(위와 같다)
+                    if (!parseMatMooneyRivlinSection(file)) {
+                        return false;
+                    }
+                } while (moreSetData(file));
             }
             else if (currentKeyword_ == "SECTION_SOLID" || currentKeyword_ == "SECTION_SOLID_TITLE" ||
                      currentKeyword_ == "SECTION_TSHELL" || currentKeyword_ == "SECTION_TSHELL_TITLE") {
@@ -1609,6 +1650,17 @@ bool KFileReader::parsePartSection(std::istream& file) {
     return true;
 }
 
+// 재질 Card 1(MID RO E PR …)을 메시에 싣고 E 를 돌려준다(음수면 곡선 번호라 카드가 하나 더 온다). 칸은 응력 op · modelmeta 와 같은 자(`mergemat::elasticCard`)가
+// 읽는다(2026-12-26 — 예전엔 네 칸이 다 있는 줄만 읽어 PR 칸 앞에서 끝난 재질이 메시에 없었다 · neutralaxis rc 1 「E 를 못 읽었다」). 빈 PR 은 0 이고(Vol_II
+// *MAT_ELASTIC Card 1 의 Default) 수가 아닌 E(`&E` · `2.1x5`)는 싣지 않는다
+double KFileReader::addElasticMaterial(const std::string& card1) {
+    const auto c = mergemat::elasticCard("*" + currentKeyword_, card1, cardFieldWidth());
+    const double E = c.E.kind == mergemat::Cell::Kind::Number ? c.E.v : 0;
+    const int mid = parseInt(deckscan::firstField(card1, cardFieldWidth()));
+    if (mid > 0 && E > 0) mesh_.addMaterial(mid, E, c.nu.v, c.rho.v);
+    return E;
+}
+
 bool KFileReader::parseMatElasticSection(std::istream& file) {
     std::string line;
     std::streampos lastPos;
@@ -1622,8 +1674,7 @@ bool KFileReader::parseMatElasticSection(std::istream& file) {
     // Card 1: mid, ro, e, pr, da, db, not used, not used
     // (mid=material ID, ro=density, e=Young's modulus, pr=Poisson's ratio)
 
-    int mid = 0;
-    double density = 0, E = 0, nu = 0;
+    double E = 0;
 
     while (true) {
         lastPos = file.tellg();
@@ -1663,23 +1714,7 @@ bool KFileReader::parseMatElasticSection(std::istream& file) {
 
         // Parse material data (first data line contains the essential info)
         if (dataLineCount == 0) {
-            try {
-                // LS-DYNA default: fixed format (10-character fields)
-                auto tokens = tokenizeFixed(line, cardFieldWidth());
-                if (tokens.size() >= 4) {
-                    mid = parseInt(tokens[0]);
-                    density = parseDouble(tokens[1]);
-                    E = parseDouble(tokens[2]);
-                    nu = parseDouble(tokens[3]);
-                }
-
-                if (mid > 0 && E > 0) {
-                    mesh_.addMaterial(mid, E, nu, density);
-                }
-            }
-            catch (const std::exception& e) {
-                // Non-fatal, just skip
-            }
+            E = addElasticMaterial(line);
         }
 
         dataLineCount++;
@@ -1707,9 +1742,6 @@ bool KFileReader::parseMatPlasticSection(std::istream& file) {
     // Card 2: c, p, lcss, lcsr, vp, lcf, (not used), (not used)
     // Card 3: eps1, eps2, eps3, eps4, eps5, eps6, eps7, eps8
     // Card 4: es1, es2, es3, es4, es5, es6, es7, es8
-
-    int mid = 0;
-    double density = 0, E = 0, nu = 0, sigy = 0;
 
     while (true) {
         lastPos = file.tellg();
@@ -1749,29 +1781,10 @@ bool KFileReader::parseMatPlasticSection(std::istream& file) {
 
         // Parse first card (contains mid, ro, e, pr, sigy)
         if (dataLineCount == 0) {
-            try {
-                // LS-DYNA default: fixed format (10-character fields)
-                auto tokens = tokenizeFixed(line, cardFieldWidth());
-                if (tokens.size() >= 4) {
-                    mid = parseInt(tokens[0]);
-                    density = parseDouble(tokens[1]);
-                    E = parseDouble(tokens[2]);
-                    nu = parseDouble(tokens[3]);
-                }
-                if (tokens.size() >= 5) {
-                    sigy = parseDouble(tokens[4]);
-                }
-
-                if (mid > 0 && E > 0) {
-                    mesh_.addMaterial(mid, E, nu, density);
-                    if (sigy > 0) {
-                        mesh_.materials[mid].sigy = sigy;
-                    }
-                }
-            }
-            catch (const std::exception& e) {
-                // Non-fatal, just skip
-            }
+            const auto f = deckscan::cardFields(line, cardFieldWidth());
+            const int mid = f.empty() ? 0 : parseInt(f[0]);
+            const double sigy = f.size() >= 5 ? parseDouble(f[4]) : 0;
+            if (addElasticMaterial(line) > 0 && mid > 0 && sigy > 0) mesh_.materials[mid].sigy = sigy;
         }
 
         dataLineCount++;
@@ -1799,9 +1812,6 @@ bool KFileReader::parseMatRigidSection(std::istream& file) {
     // Card 2: cmo, con1, con2
     // Card 3: lco or a1, a2, a3, v1, v2, v3
     // We only need Card 1 for basic material properties
-
-    int mid = 0;
-    double density = 0, E = 0, nu = 0;
 
     while (true) {
         lastPos = file.tellg();
@@ -1841,23 +1851,7 @@ bool KFileReader::parseMatRigidSection(std::istream& file) {
 
         // Parse first card (contains mid, ro, e, pr)
         if (dataLineCount == 0) {
-            try {
-                // LS-DYNA default: fixed format (10-character fields)
-                auto tokens = tokenizeFixed(line, cardFieldWidth());
-                if (tokens.size() >= 4) {
-                    mid = parseInt(tokens[0]);
-                    density = parseDouble(tokens[1]);
-                    E = parseDouble(tokens[2]);
-                    nu = parseDouble(tokens[3]);
-                }
-
-                if (mid > 0 && E > 0) {
-                    mesh_.addMaterial(mid, E, nu, density);
-                }
-            }
-            catch (const std::exception& e) {
-                // Non-fatal, just skip
-            }
+            addElasticMaterial(line);
         }
 
         dataLineCount++;
@@ -1908,10 +1902,6 @@ bool KFileReader::parseMatViscoelasticSection(std::istream& file) {
             line.pop_back();
         }
 
-        if (line.empty()) {
-            continue;
-        }
-
         if (isCommentLine(line)) {
             continue;
         }
@@ -1922,9 +1912,13 @@ bool KFileReader::parseMatViscoelasticSection(std::istream& file) {
             return true;
         }
 
-        // Skip title line for _TITLE variants
+        // Skip title line for _TITLE variants — 빈 제목 줄도 제목이다
         if (hasTitle && !titleSkipped) {
             titleSkipped = true;
+            continue;
+        }
+
+        if (line.find_first_not_of(" \t") == std::string::npos) {   // 묶음 앞의 빈 줄은 여백이다
             continue;
         }
 
@@ -2187,14 +2181,14 @@ bool KFileReader::isSupportedMaterial(const std::string& keyword) const {
 bool KFileReader::parseMatMooneyRivlinSection(std::istream& file) {
     std::string line;
     std::streampos lastPos;
-    bool foundData = false;
+    int dataLineCount = 0;
     bool readTitle = false;
     std::string matTitle;
 
     // *MAT_MOONEY-RIVLIN_RUBBER format:
     // Line 0 (optional): title
     // Line 1: MID, RHO, PR, A, B, REF
-    // Line 2 (optional): SGL, SW, ST, LCID
+    // Line 2: SGL, SW, ST, LCID — 비어 있어도 오는 카드다(Vol_II *MAT_027 · 쌓인 다음 재질은 그 뒤부터)
     //
     // For prestress calculation, we need:
     // - PR (Poisson's ratio)
@@ -2220,8 +2214,8 @@ bool KFileReader::parseMatMooneyRivlinSection(std::istream& file) {
             line.pop_back();
         }
 
-        // Skip empty lines and comments
-        if (line.empty() || isCommentLine(line)) {
+        // Skip comments
+        if (isCommentLine(line)) {
             continue;
         }
 
@@ -2233,14 +2227,18 @@ bool KFileReader::parseMatMooneyRivlinSection(std::istream& file) {
             return true;
         }
 
-        // Check if this is title line (for _TITLE variant)
+        // Check if this is title line (for _TITLE variant) — 빈 제목 줄도 제목이다
         if (currentKeyword_.find("_TITLE") != std::string::npos && !readTitle) {
             matTitle = line;
             readTitle = true;
             continue;
         }
 
-        if (!foundData) {
+        if (dataLineCount == 0 && line.find_first_not_of(" \t") == std::string::npos) {   // 묶음 앞의 빈 줄은 여백이다
+            continue;
+        }
+
+        if (++dataLineCount == 1) {
             // Parse first data line using fixed-width format (10 chars per field — LONG 이면 20)
             auto tokens = tokenizeFixed(line, cardFieldWidth());
 
@@ -2252,8 +2250,6 @@ bool KFileReader::parseMatMooneyRivlinSection(std::istream& file) {
                 a = parseDouble(tokens[3]);
                 b = (tokens.size() >= 5) ? parseDouble(tokens[4]) : 0.0;
                 // ref = (tokens.size() >= 6) ? parseDouble(tokens[5]) : 0.0;  // Not needed
-
-                foundData = true;
 
                 // Calculate equivalent linear elastic properties
                 // Initial shear modulus: G0 = 2(A + B)
@@ -2276,10 +2272,9 @@ bool KFileReader::parseMatMooneyRivlinSection(std::istream& file) {
                 }
 
                 mesh_.addMaterial(mat);
-
-                // Only need first data line for *MAT_MOONEY-RIVLIN_RUBBER
-                return true;
             }
+        } else {
+            return true;   // Card 2 까지가 묶음 한 벌이다
         }
 
         reportProgress(file.tellg());

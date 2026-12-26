@@ -100,6 +100,7 @@ private:
     std::map<int, int> pidHighOrderNodes_;
     // 2차 솔리드 하나 — 코너를 위상 표 자리에, 전체 절점을 `Mesh::solidAllNodes` 에 담는다(정의의 주석 참조).
     void addSecondOrderSolid(int eid, int pid, const std::vector<int>& all, int count = 0);
+    void findCubicTets();   // 섹션이 없는 20 절점 솔리드 파트를 절점의 자리로 육면체와 사면체로 가른다(다 읽은 뒤 한 번)
     // *PART·*SECTION_SOLID(없으면 요소 카드의 꼴)를 훑어 pidHighOrderNodes_ 를 채운다(요소를 읽기 전에 한 번).
     void prescanPartSections(std::istream& file);
     ProgressCallback progressCallback_;
@@ -116,6 +117,7 @@ private:
     // 블록 키워드 · 덧카드 원문을 `Mesh::elementVariants` 에 담는다(2026-12-04 · D17)
     bool parseElementVariantSection(std::istream& file);
     bool parsePartSection(std::istream& file);
+    double addElasticMaterial(const std::string& card1);   // 재질 Card 1 의 밀도 · E · PR 을 메시에 — E 를 돌려준다
     bool parseMatElasticSection(std::istream& file);
     bool parseMatPlasticSection(std::istream& file);
     bool parseMatRigidSection(std::istream& file);
