@@ -25064,27 +25064,24 @@ static bool ma_notPartCard(const std::string& kw) {
     static const std::set<std::string> k = {"MODES", "MOVE", "SENSOR", "ANNEAL", "DUPLICATE", "ADAPTIVE"};
     return kw.size() > 6 && k.count(kw.substr(6, kw.find('_', 6) - 6)) > 0;
 }
-// 카드 1 이 MID RO E PR … 인 등방 재질의 키워드 줄인가(Vol II — 001 · 003 · 017 · 020 · 024)
+// 초기 응력을 E · PR 로 셀 수 있는 등방 재질의 키워드 줄인가(Vol II — 001 · 003 · 017 · 020 · 024). 칸은 merge 와 같은 자(`mergemat::elasticCard`)가 읽는다
 static bool ma_elasticFirstCard(const std::string& line) {
-    static const std::set<std::string> k = {"*MAT_ELASTIC", "*MAT_001", "*MAT_PLASTIC_KINEMATIC", "*MAT_003", "*MAT_ORIENTED_CRACK", "*MAT_017",
-                                            "*MAT_RIGID", "*MAT_020", "*MAT_PIECEWISE_LINEAR_PLASTICITY", "*MAT_024"};
-    std::string kw = deckscan::kwBare(deckscan::keywordToken(line));
-    if (kw.size() > 6 && kw.compare(kw.size() - 6, 6, "_TITLE") == 0) kw.resize(kw.size() - 6);
-    return k.count(kw) > 0;
+    static const std::set<std::string> k = {"*MAT_ELASTIC", "*MAT_PLASTIC_KINEMATIC", "*MAT_ORIENTED_CRACK", "*MAT_RIGID", "*MAT_PIECEWISE_LINEAR_PLASTICITY"};
+    return k.count(mergemat::elasticCard(deckscan::kwBare(deckscan::keywordToken(line)), "", 10).name) > 0;
 }
-// 그 카드의 E(셋째 칸) · PR(넷째 칸 — 비면 0). 돌려주는 것은 값으로 쓰지 못하는 까닭(없으면 빈 글)
-static std::string ma_elasticCells(const std::string& card, int fw, double& e, double& pr) {
-    const auto f = cardcut::cut(card, fw).f;
-    e = pr = 0;
-    for (const auto& [i, name] : {std::make_pair(size_t{2}, "E"), std::make_pair(size_t{3}, "PR")}) {
-        const std::string t = i < f.size() ? deckscan::trim(f[i]) : std::string(), at = std::string("의 ") + name;
-        if (t.empty() && i == 2) return at + " 칸이 비었다";
-        if (t.empty()) continue;
-        double& v = i == 2 ? e : pr;
-        if (t.find('&') != std::string::npos) return at + " 칸이 매개변수(" + t + ")다 — 값을 풀어 읽지 않는다";
-        if (!carryover::realField(t, v)) return at + " 칸이 수가 아니다(" + t + ")";
-        if (i == 2 && v < 0) return at + " 가 음수(" + t + ")다 — 곡선 번호라 E 하나로 셀 수 없다";
-        if (i == 2 && v == 0) return at + " 가 0 이다";
+// 그 재질(line — 키워드 줄)의 카드 1 에 적힌 E · PR(비면 0). 돌려주는 것은 값으로 쓰지 못하는 까닭(없으면 빈 글)
+static std::string ma_elasticCells(const std::string& line, const std::string& card, int fw, double& e, double& pr) {
+    using Kind = mergemat::Cell::Kind;
+    const auto c = mergemat::elasticCard(deckscan::kwBare(deckscan::keywordToken(line)), card, fw);
+    e = c.E.v;
+    pr = c.nu.v;
+    if (c.E.kind == Kind::Blank) return "의 E 칸이 비었다";
+    for (const auto* x : {&c.E, &c.nu}) {
+        const std::string at = x == &c.E ? "의 E" : "의 PR";
+        if (x->kind == Kind::Variable) return at + " 칸이 매개변수(" + x->text + ")다 — 값을 풀어 읽지 않는다";
+        if (x->kind == Kind::Text) return at + " 칸이 수가 아니다(" + x->text + ")";
+        if (x == &c.E && e < 0) return at + " 가 음수(" + x->text + ")다 — 곡선 번호라 E 하나로 셀 수 없다";
+        if (x == &c.E && e == 0) return at + " 가 0 이다";
     }
     return "";
 }
@@ -25125,7 +25122,7 @@ std::map<int, MaterialData> ModelAssembler::partMaterialsIn(const std::vector<st
                 if (!ma_elasticFirstCard(L[b.keyword])) continue;
                 for (const auto& s : b.sets) {
                     double e = 0, pr = 0;
-                    if (!ma_elasticCells(L[s.card1], b.width, e, pr).empty()) m.materials.erase(s.mid);
+                    if (!ma_elasticCells(L[b.keyword], L[s.card1], b.width, e, pr).empty()) m.materials.erase(s.mid);
                     else if (!m.getMaterial(s.mid)) m.addMaterial(s.mid, e, pr);
                 }
             }
@@ -25172,7 +25169,7 @@ std::map<int, MaterialData> ModelAssembler::partMaterialsIn(const std::vector<st
                     if (kw.empty() && s.mid == mid) {
                         kw = mw_trim(T[b.keyword]);
                         double e = 0, pr = 0;
-                        if ((elastic = ma_elasticFirstCard(kw))) cell = ma_elasticCells(T[s.card1], b.width, e, pr);
+                        if ((elastic = ma_elasticFirstCard(kw))) cell = ma_elasticCells(kw, T[s.card1], b.width, e, pr);
                     }
             if (const auto v = cur_scanPartVariantIds(T); partKw.empty() && v.count(pid)) partKw = v.at(pid);
             const auto plain = partCardPids(T);

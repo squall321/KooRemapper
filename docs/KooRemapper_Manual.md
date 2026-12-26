@@ -5538,6 +5538,7 @@ operations:
 - **초기 응력을 셀 재질(2026-12-23)**: 응력을 내는 단계는 먼저 맨 위 `material:` 의 E · nu 를 쓰고, 없으면 그 파트의 재질을 찾습니다 —
   앞 단계가 더하거나 바꾼 재질(restack 의 층 · matswap · matdb), 주 덱, 인클루드의 차례입니다. 값을 읽는 재질은 `*MAT_ELASTIC` · 003
   (`*MAT_PLASTIC_KINEMATIC`) · 006 · 017(`*MAT_ORIENTED_CRACK`) · 020 · 024 · 027 입니다. 003 · 017 은 카드 1 의 E · PR 자리가 `*MAT_ELASTIC` 과 같습니다.
+  017 의 Card 2(SOFT · CVELO)는 선택이라(Vol_II 2-220) 한 키워드 아래 쌓인 재질마다 그 줄이 있는지 봅니다(2026-12-26 — 이 전 판은 둘째 재질을 못 찾아 종료 코드 1 이었다).
   `*PART_CONTACT` · `*PART_INERTIA` 처럼 옵션이 붙은 `*PART` 의 파트도, 쉼표로 적은 재질 카드도 읽습니다. PR 칸이 비면 0 으로 셉니다(Vol II `*MAT_ELASTIC` 의 기본값).
   E 가 비었거나 0 · 음수이거나, E · PR 칸이 매개변수(`&이름`)이거나 수가 아니면(`2.1x5`) 못 찾은 것으로 봅니다(지수 글자를 뺀 `2.1+5` 는 2.1E+05 다 — [§3.1](#31-yaml-공통-규칙-모든-op) (x)). squeeze · bend(두 `mode` 모두) · indent(`stress: true`) · replace(`prestress: true`)는 고른 파트 가운데 하나라도 재질을 못 찾으면 종료 코드 1 이고
   파일을 쓰지 않습니다 — `squeeze: 초기 응력을 셀 재질을 찾지 못했다 — PID 1: MID 1 을 정의한 *MAT 카드가 덱에도 인클루드에도 없다. …`. warpage 의

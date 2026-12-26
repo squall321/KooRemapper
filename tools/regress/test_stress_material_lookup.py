@@ -120,6 +120,8 @@ def main():
     stack = "*MAT_PLASTIC_KINEMATIC\n" + "".join(T.g(m, 7.85e-9, e, 0.3, 200.0, 100.0, 0.0) + "\n" + T.g(0.0, 0.0) + "\n" for m, e in ((9, 1.0), (1, 2.1e5), (3, 2.1e5)))
     write("stack.k", bare.replace("*END", inc.replace("inc.k", "stackmat.k")))
     write("stackmat.k", "*KEYWORD\n" + stack + "*END\n")
+    for two in (0, 1):   # 쌓인 *MAT_017 — Card 2(SOFT CVELO)를 뺀 것 · 적은 것
+        write("stack17%d.k" % two, bare.replace("*END", "*MAT_ORIENTED_CRACK\n" + "".join(T.g(m, 7.85e-9, e, 0.3, 200.0, 100.0, 0.0) + "\n" + (T.g(1.0, 0.0) + "\n") * two for m, e in ((9, 1.0), (1, 2.1e5), (3, 2.1e5))) + "*END"))
     write("w.dat", "\n".join(" ".join(str((i - 2) ** 2 * 100) for i in range(5)) for _ in range(5)) + "\n")
     ops = {k: T.STRESS[k] for k in ("squeeze", "bend", "indent")}
     ops["bend(deform)"] = ops["bend"].replace("mode: stress", "mode: deform")
@@ -145,6 +147,8 @@ def main():
             check("★%s — E · PR 자리가 같은 종류 %d 꼴은 *MAT_ELASTIC 과 같은 응력" % (name, len(same)), not bad, bad)
             rc, log, _, got = asm(y, "stack.k")
             check("★%s — 인클루드의 *MAT_003 한 키워드 아래 쌓인 둘째 재질도" % name, rc == 0 and got == want and got, (rc, len(got), log[-300:]))
+            both = [asm(y, "stack17%d.k" % two) for two in (0, 1)]
+            check("★%s — 쌓인 *MAT_017 의 둘째 재질도(Card 2 를 뺐거나 적었거나 · 2026-12-26)" % name, all(r[0] == 0 and r[3] == want and r[3] for r in both), [(r[0], len(r[3]), r[1][-300:]) for r in both])
             rc, log, _, got = asm(y, "none.k", mat=yaml_mat)
             rc2, _, _, main = asm(y, mat=yaml_mat)
             check("%s — 맨 위 material: 이 있으면 그것(덱에 재질이 없어도)" % name, rc == rc2 == 0 and got == main and got and got != want, (rc, rc2, len(got), log[-300:]))
