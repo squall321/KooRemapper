@@ -3,7 +3,7 @@ import { api, readBlobError, unwrap } from './client'
 import type {
   Attention,
   AngleGroupStats, Job, ModelMeta, OperationDetail, OperationSummary, PartEnergySeries, Report,
-  ReportCase, ReportDirectional, ReportEnergy, ReportFactQuery, ReportGeometry, ReportHeadline, ReportListItem,
+  ReportCase, ReportComparison, ReportDirectional, ReportEnergy, ReportFactQuery, ReportGeometry, ReportHeadline, ReportListItem,
   Page, ReportKind, ReportPartRisk, ReportPartSeries, ReportScatter, ScatterMetric, SessionDetail,
   SessionFile, SessionSummary, SessionVisibility, TokenCreated, TokenInfo, User, DeckCompareResult, DeriveResult, SessionLineage,
   DeckOverview, DeckRef, PartSearch, SectionCompareResult, SurfaceMesh,
@@ -585,6 +585,10 @@ export async function getReport(reportId: string): Promise<Report> {
 export async function reportHeadline(reportId: string): Promise<ReportHeadline> {
   const { data } = await api.get(`/reports/${reportId}/headline`)
   return unwrap<ReportHeadline>(data)
+}
+export async function compareReports(ids: string[]): Promise<ReportComparison> {
+  const { data } = await api.get('/reports/compare', { params: { ids: ids.join(',') } })
+  return unwrap<ReportComparison>(data)
 }
 export async function getReportCase(reportId: string, caseKey: string): Promise<ReportCase> {
   const { data } = await api.get(`/reports/${reportId}/cases/${encodeURIComponent(caseKey)}`)

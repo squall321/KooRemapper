@@ -455,6 +455,23 @@ export interface ReportHeadline {
   }[]
   previous: { id: string; label: string; n_cases: number } | null
 }
+/** 리포트를 견준 결론(GET /reports/compare) — 첫 것이 기준이고 값은 기준의 단위다 */
+export interface ReportComparison {
+  measured: boolean                  // 둘 다에 있는 파트별 최댓값이 없으면 false
+  metric: string | null
+  unit: string | null
+  base: string
+  others: {
+    id: string; headline: string; points: { key: 'same' | 'middle' | 'parts' | 'worst' | 'where'; text: string }[]; caveats: string[]
+    ratio: number                    // 최악값이 기준의 몇 배인가
+    same_places: number              // 같은 방향(위치)으로 짝지은 수
+    same_set: boolean                // 두 리포트의 방향이 거의 같은 세트인가
+  }[]
+  parts: {
+    part_id: number; name: string | null
+    by: Record<string, { value: number; mid: number | null; case_key: string; where: string | null; safety_factor: number | null }>      // mid — 방향의 가운뎃값(다섯 미만이면 null)
+  }[]
+}
 export interface ReportListItem {
   id: string
   kind: ReportKind
