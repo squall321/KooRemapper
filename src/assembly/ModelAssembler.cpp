@@ -815,6 +815,13 @@ static std::string ma_refineHang() {
     return "(뺀 파트가 쪼갠 이웃과 면 · 모서리를 나눠 쓰면 그 자리의 새 절점은 뺀 파트에 이어지지 않는다 — 매달린 절점)";
 }
 
+// 그 솔리드가 사면체인가 — 리더는 15 · 20 절점 사면체(`_T15` · `_T20` · ELFORM 26 · 27)의 중간절점 차례를 몰라 앞 8 칸을 육면체 자리에 담는다(코너는 N1 ~ N4)
+static bool ma_isTet(const Mesh& m, const Element& e) {
+    if (e.type == ElementType::TET4 || e.type == ElementType::TET10) return true;
+    const auto* all = e.type == ElementType::HEX8 ? m.allNodesOf(e.id) : nullptr;
+    return all && (all->size() == 15 || (all->size() == 20 && !winding::midOrderKnown(m, e, *all)));
+}
+
 static std::string ma_flattenHint() {
     return " — 고쳐 쓰는 op 은 주 덱만 고친다. `flatten_includes: true` 를 주면 인클루드 닫힘을 펼쳐 홀로 서는 한 덱으로 "
            "고친다. 아니면 그 파일을 model 로 직접 주라";
@@ -9091,7 +9098,7 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
                 else if (auto h = hex20Elements_.find(elemId); h != hex20Elements_.end()) nodes.assign(h->second.begin(), h->second.end());
                 else {   // 내림 — 코너(사면체는 N1-N4 + N4 겹침)
                     const auto& el = baseMesh_.elements.at(elemId);
-                    if (el.type == ElementType::TET10 || el.type == ElementType::TET4)
+                    if (ma_isTet(baseMesh_, el))
                         nodes = {el.nodeIds[0], el.nodeIds[1], el.nodeIds[2], el.nodeIds[3], el.nodeIds[3], el.nodeIds[3], el.nodeIds[3], el.nodeIds[3]};
                     else nodes.assign(el.nodeIds.begin(), el.nodeIds.end());
                 }
@@ -9133,21 +9140,9 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
                     std::ostringstream oss;
                     oss << std::setw(curSecFw) << elemId << std::setw(curSecFw) << elem.partId;
 
-                    // Determine if target is TET-type ELFORM (13/10/60)
-                    bool isTet = (elem.type == ElementType::TET4);
-                    if (!isTet) {
-                        // Check via target ELFORM in solidSectionElforms_
-                        auto pit = baseMesh_.parts.find(elem.partId);
-                        if (pit != baseMesh_.parts.end()) {
-                            auto sit = solidSectionElforms_.find(pit->second.sectionId);
-                            if (sit != solidSectionElforms_.end()) {
-                                int tgtEf = sit->second;
-                                isTet = (tgtEf == 13 || tgtEf == 10 || tgtEf == 60);
-                            }
-                        }
-                    }
-
-                    if (isTet) {
+                    // 카드의 꼴은 요소가 정한다(2026-12-26) — 예전엔 대상 ELFORM(10 · 13 · 60)으로도 정해, 그 수를 받은 20 절점 육면체가 앞 네 절점(아랫면)뿐인
+                    //   부피 0 사면체가 됐다(rc 0)
+                    if (ma_isTet(baseMesh_, elem)) {
                         // TET4: N1, N2, N3, N4, N4, N4, N4, N4 (LS-DYNA Vol I *ELEMENT_SOLID — 이 순서가 아니면
                         // negative volume 으로 종료). n1 n2 n3 n3 n4.. 는 KFileReader 도 TET4 로 못 읽는다.
                         for (int n = 0; n < 4; ++n) oss << std::setw(curSecFw) << elem.nodeIds[n];
@@ -12593,6 +12588,9 @@ bool ModelAssembler::applyElform(const ElformOperation& op) {
                                             29, -29, 30, 41, 42, 43, 44, 46, 47, 52, 54, 55, 98, 99, 101, 102, 103, 104, 105, 201};
     static const std::set<int> tshellList = {1, 2, 3, 5, 6, 7};
     static const char* kindKw[3] = {"*SECTION_SOLID", "*SECTION_SHELL", "*SECTION_TSHELL"};
+    // 1차 요소식 가운데 한 꼴만 받는 것(Vol_I *SECTION_SOLID 41-84 ~ 41-86 쪽) — 4 절점 사면체 · 6 절점 오면체. 다른 꼴의 파트에 주면 그 요소는 앞 네 · 여섯
+    //   절점만 읽힌다(2026-12-26 — 예전엔 20 절점 육면체 파트에 13 을 주면 부피 0 사면체를 썼고 8 절점 육면체 파트는 섹션만 바꿨다 · 둘 다 rc 0)
+    static const std::set<int> tetOnly = {4, 10, 13, 42, 60}, pentaOnly = {15, -21, 21, 22, 115};
     const std::string tv = std::to_string(targetElform);
 
     // ★같은 실행의 앞 op 이 지은 새 파트(주 덱 *PART 에 없다 — offset · restack 의 층 · fillet 의 사면체 파트 …)도 대상으로 센다(10차 재검토 R4 ·
@@ -12650,7 +12648,8 @@ bool ModelAssembler::applyElform(const ElformOperation& op) {
     }
 
     // 파트마다 꼴 셈(지운 요소 뺌) — 차수 올림은 그 꼴의 요소가 있는 파트에만(G1-1 바탕 2) · 2차 요소가 있는 파트에 1차 ELFORM 이면 내린다
-    struct Shapes { size_t tet1 = 0, tet2 = 0, hex1 = 0, hex20 = 0, hexN = 0, quad1 = 0, quad2 = 0, tri1 = 0, tri2 = 0; };
+    //   tetN · pentaN — 15 · 20 절점 사면체와 21 · 40 절점 오면체(ELFORM 25 ~ 28)
+    struct Shapes { size_t tet1 = 0, tet2 = 0, tetN = 0, hex1 = 0, hex20 = 0, hexN = 0, penta = 0, pentaN = 0, quad1 = 0, quad2 = 0, tri1 = 0, tri2 = 0; };
     std::map<int, Shapes> shp;
     for (const auto& [eid, e] : baseMesh_.elements) {
         if (removedElementIds_.count(eid)) continue;
@@ -12663,8 +12662,11 @@ bool ModelAssembler::applyElform(const ElformOperation& op) {
             ++((e.type == ElementType::TET10 || tet10Elements_.count(eid)) ? s.tet2 : s.tet1);
         } else if (e.type == ElementType::HEX8 && !baseMesh_.thickShellIds.count(eid)) {
             const auto* all = baseMesh_.allNodesOf(eid);
-            if (all && all->size() != 20) ++s.hexN;
+            if (all && ma_isTet(baseMesh_, e)) ++s.tetN;
+            else if (all && all->size() != 20) ++(all->size() == 21 || all->size() == 40 ? s.pentaN : s.hexN);
             else ++((all || hex20Elements_.count(eid)) ? s.hex20 : s.hex1);
+        } else if (e.type == ElementType::PENTA6 && !baseMesh_.thickShellIds.count(eid)) {
+            ++s.penta;
         }
     }
     // 같은 실행의 앞 op 이 더한 요소도 그 꼴로 센다 — 올림이면 convert 가 F2-2 로 거절하고(두 걸음은 그것을 올린다), 섹션만이면 두 걸음과 같다.
@@ -12675,6 +12677,7 @@ bool ModelAssembler::applyElform(const ElformOperation& op) {
         const bool second = addedSolidAllNodes_.count(ae.id) > 0;
         if (ae.type == ElementType::TET4) ++(second ? s.tet2 : s.tet1);
         else if (ae.type == ElementType::HEX8) ++(second ? s.hex20 : s.hex1);
+        else if (ae.type == ElementType::PENTA6) ++s.penta;
     }
     for (const auto& se : addedShellElements_) {
         Shapes& s = shp[se.pid];
@@ -12780,7 +12783,16 @@ bool ModelAssembler::applyElform(const ElformOperation& op) {
                                                               {27, "20 절점 3차 사면체"}, {28, "40 절점 오면체"}, {29, "64 절점 육면체"}};
                 skip(pid, std::string("ELFORM(") + tv + ")은 " + hi.at(targetElform) + "이다 — 이 바이너리는 그 차수로 올리지 못한다");
                 continue;
-            } else if (s.tet2 + s.hex20 + s.hexN > 0) {
+            } else if (const size_t tets = s.tet1 + s.tet2 + s.tetN, hexes = s.hex1 + s.hex20 + s.hexN, pentas = s.penta + s.pentaN;
+                       !replacedLater_.count(pid) &&
+                       ((tetOnly.count(targetElform) && tets == 0 && hexes + pentas > 0) || (pentaOnly.count(targetElform) && pentas == 0 && hexes + tets > 0))) {
+                const bool tet = tetOnly.count(targetElform) > 0;
+                skip(pid, std::string("*SECTION_SOLID 파트에 ") + (tet ? "사면체가" : "오면체가") + " 없다 — ELFORM(" + tv + ")은 " + (tet ? "4 절점 사면체다" : "6 절점 오면체다"));
+                continue;
+            } else if (s.pentaN > 0) {
+                skip(pid, "*SECTION_SOLID 파트에 21 · 40 절점 오면체가 있다 — 이 바이너리는 그 코너 차례를 몰라 1차로 내리지 못한다");
+                continue;
+            } else if (s.tet2 + s.tetN + s.hex20 + s.hexN > 0) {
                 act = Act::DOWN;
             }
         } else if (kind == 1) {
@@ -12820,6 +12832,24 @@ bool ModelAssembler::applyElform(const ElformOperation& op) {
         std::set<int> up;
         for (const auto& p : plans) if (p.kind == 0) up.insert(p.pid);
         if (mixedSolidRefused("elform", up, targetElform == 23)) return false;
+    }
+    // 사면체 · 오면체만 받는 1차 요소식도 같다 — 섞인 파트의 육면체가 그 요소식 아래 남으면 rc 1. 사면체와 오면체끼리는 *CONTROL_SOLID 의 ESORT 가 제 요소식으로
+    //   가를 수 있어 말만 한다
+    if (const bool tet = tetOnly.count(targetElform) > 0; tet || pentaOnly.count(targetElform)) {
+        for (const auto& p : plans) {
+            if (p.kind != 0 || replacedLater_.count(p.pid)) continue;
+            const Shapes s = shp.count(p.pid) ? shp.at(p.pid) : Shapes{};
+            const size_t hexes = s.hex1 + s.hex20 + s.hexN, rest = tet ? s.penta + s.pentaN : s.tet1 + s.tet2 + s.tetN;
+            const std::string form = "ELFORM " + tv + " 은 " + (tet ? "4 절점 사면체" : "6 절점 오면체") + "라 ";
+            if (hexes > 0) {
+                errorMessage_ = "elform: 파트에 꼴이 섞였다(PID " + std::to_string(p.pid) + " — 육면체 " + std::to_string(hexes) + " 개) — " + form + "육면체는 앞 " +
+                                (tet ? "네" : "여섯") + " 절점만 읽혀 망가진다. target_pid(s) 로 빼거나 꼴마다 파트를 나눠 돌리십시오 — 출력 파일을 쓰지 않았습니다";
+                return false;
+            }
+            if (rest > 0)
+                infoMessages.push_back("  [WARN] elform: PID " + std::to_string(p.pid) + " 에 " + (tet ? "오면체 " : "사면체 ") + std::to_string(rest) + " 개가 섞였다 — " + form +
+                                       "그 요소는 *CONTROL_SOLID 의 ESORT 로 제 요소식에 보내지 않으면 망가진다");
+        }
     }
 
     // 차수를 올리거나 내릴 파트의 요소가 주 덱과 인클루드에 나뉘어 있으면 rc 1(2026-12-23 — 주 덱의 카드만 그 차수가 되고 섹션은 파트째 바뀐다)

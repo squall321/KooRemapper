@@ -267,6 +267,7 @@ public:
     bool applyTet10Convert(const Tet10ConvertOperation& op);
     bool applyRefine(const RefineOperation& op);
     bool applyElform(const ElformOperation& op);
+    void setReplacedLater(std::set<int> pids) { replacedLater_ = std::move(pids); }   // 뒤의 replace 가 요소를 갈아 끼울 파트 — elform 은 그 파트의 지금 꼴을 따지지 않는다
     bool applyDisconnect(const DisconnectOperation& op);
     bool applyExtractSurface(const ExtractSurfaceOperation& op);
     bool applyIGA(const IGAOperation& op, const std::string& outputPrefix);
@@ -532,6 +533,7 @@ private:
 
     // Tracking changes
     std::set<int> removedNodeIds_;
+    std::set<int> replacedLater_;
     std::set<int> removedElementIds_;
     // 이 op 이 지운 요소(removedBefore 뒤에 removedElementIds_ 에 든 것)를 가리키는 카드가 있으면 errorMessage_ 를 채우고 true(2026-12-05 · K3)
     bool refusedRefsToRemoved(const std::set<int>& removedBefore, const std::string& opName);
