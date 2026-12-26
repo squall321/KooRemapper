@@ -2,7 +2,8 @@
 """첫 리포트가 기준이다. 케이스마다의 파트 최댓값만 읽는다. 콘솔의 리포트 비교 화면과 MCP compare_reports 가 같은 글을 쓴다.
 
 최댓값은 떨어뜨린 방향이 많을수록 커지기 쉽다. 그래서 방향 세트가 다르면 방향의 가운뎃값을 함께 보고, 둘이 반대로 말하면 그것을 결론에 적는다.
-같은 방향은 이름이 아니라 자세가 가리키는 실제 낙하 방향으로 맞춘다(옛 시나리오에는 이름과 다른 쪽으로 떨어진 케이스가 있다)."""
+같은 방향은 이름이 아니라 자세가 가리키는 실제 낙하 방향으로 맞춘다(옛 시나리오에는 이름과 다른 쪽으로 떨어진 케이스가 있다).
+셈은 두 리포트에 다 있는 파트로만 한다 — 가장 나쁘던 파트가 한쪽에만 있으면 나머지가 모두 높아졌는데도 최악값은 낮아져 보인다."""
 from __future__ import annotations
 
 import math
@@ -45,6 +46,17 @@ def _place(identity: dict, kind: str):
     return None
 
 
+def _top(parts: dict) -> tuple | None:
+    return max(((p, r["value"], r) for p, r in parts.items()), key=lambda r: r[1], default=None)
+
+
+def _shared(side: dict, keep: set) -> dict:
+    """그 파트들만 남긴 리포트 — 케이스마다의 최댓값도 그 파트들로 센다."""
+    cases = [{**c, "v": v} for c in side["cases"] if (v := {p: x for p, x in c["v"].items() if p in keep})]
+    parts = {p: r for p, r in side["parts"].items() if p in keep}
+    return {**side, "cases": cases, "parts": parts, "top": _top(parts)}
+
+
 def _load(rep: dict, key: str, scale: float) -> dict:
     """한 리포트 — cases[{case, at, place, v{파트: 값}}] · top(가장 나쁜 파트 · 값 · 케이스) · parts{파트: {value, mid, case_key, where, safety_factor}}."""
     cases, by, margin = [], defaultdict(list), {}
@@ -68,8 +80,7 @@ def _load(rep: dict, key: str, scale: float) -> dict:
         v, c = max(vs, key=lambda r: r[0])
         parts[p] = {"value": v, "mid": statistics.median(x for x, _ in vs) if len(vs) >= MIN_PLACES else None, "case_key": c["case"],
                     "where": _where(c["at"]) if c["at"] else None, "safety_factor": margin.get(p)}
-    top = max(((p, r["value"], r) for p, r in parts.items()), key=lambda r: r[1], default=None)
-    return {"cases": cases, "parts": parts, "top": top, "names": {p: _clean(n) for p, n in analyze._name_map(rep.get("parts")).items() if _clean(n)}}
+    return {"cases": cases, "parts": parts, "top": _top(parts), "names": {p: _clean(n) for p, n in analyze._name_map(rep.get("parts")).items() if _clean(n)}}
 
 
 def _pairs(a: list, b: list, kind: str) -> list[tuple[int, int]]:
@@ -107,10 +118,18 @@ def _height(mm: float) -> str:
 
 
 def _verdict(a: dict, b: dict, ra: dict, rb: dict, what: str, unit: str) -> dict:
-    """기준 a 에 견준 b — {headline, points[], caveats[], ratio, same_places, same_set}."""
+    """기준 a 에 견준 b — {headline, points[], caveats[], ratio, same_places, same_set}. 같은 번호의 파트가 하나도 없으면 ratio 가 null 이다."""
     kind = ra["kind"] if ra["kind"] == rb["kind"] else None
     place = "위치" if kind == "impact" else "방향"
     name = lambda p: a["names"].get(p) or b["names"].get(p) or f"파트 {p}"
+    keep = set(a["parts"]) & set(b["parts"])
+    single = len(set(a["parts"]) ^ set(b["parts"]))
+    if not keep:
+        return {"headline": "번호가 같은 파트가 하나도 없어 견주지 못했습니다.", "points": [], "ratio": None, "same_places": 0, "same_set": False,
+                "caveats": ["파트는 번호로 맞춥니다. 번호를 다시 매긴 덱이면 이 비교로는 나아졌는지 알 수 없습니다."]}
+    # 가장 나쁜 파트가 한쪽에만 있으면 견준 값에서 빠지므로 따로 말한다
+    apart = [f"{which} 리포트에만 있는 {name(s['top'][0])}({num(s['top'][1])} {unit})" for which, s in (("기준", a), ("견준", b)) if s["top"][0] not in keep]
+    a, b = _shared(a, keep), _shared(b, keep)
     (pa, va, wa), (pb, vb, wb) = a["top"], b["top"]
     r, na, nb = vb / va, len(a["cases"]), len(b["cases"])
     peak = lambda side, i: max(side["cases"][i]["v"].values())
@@ -132,6 +151,11 @@ def _verdict(a: dict, b: dict, ra: dict, rb: dict, what: str, unit: str) -> dict
             f"같은 {place} {len(met)}개에서는 {change(trend)}{one}." if alone else f"같은 {place}끼리 견주면 가운뎃값이 {change(trend)}." if whole else f"{place}의 가운뎃값은 {change(trend)}({num(ma)} → {num(mb)} {unit}).")
     else:
         lead = f"최악 {josa(what, '이', '가')} {change(r)} — {span}."
+    if apart:
+        lead = "두 리포트에 다 있는 파트로 보면 " + lead
+    placed = all(c["place"] is not None for s in (a, b) for c in s["cases"])
+    if placed and max(na, nb) == 1 and kind in ("sphere", "impact") and not pairs:
+        lead += f" 다만 두 리포트의 {josa(place, '이', '가')} 다릅니다."
 
     points: list[dict] = []
     say = lambda k, t: points.append({"key": k, "text": t})
@@ -153,7 +177,8 @@ def _verdict(a: dict, b: dict, ra: dict, rb: dict, what: str, unit: str) -> dict
                 p, x, y = max(some, key=lambda q: abs(q[2] - q[1]))
                 text += f" 가장 크게 {word} 파트는 {name(p)}입니다({num(x)} → {num(y)} {unit})."
         say("parts", text)
-    say("worst", f"가장 나쁜 파트는 두 리포트 모두 {name(pa)}입니다." if pa == pb else f"가장 나쁜 파트가 바뀌었습니다 — {name(pa)} → {name(pb)}.")
+    among = "두 리포트에 다 있는 파트 가운데 " if apart else ""
+    say("worst", f"{among}가장 나쁜 파트는 두 리포트 모두 {name(pa)}입니다." if pa == pb else f"{among}가장 나쁜 파트가 바뀌었습니다 — {name(pa)} → {name(pb)}.")
     if wa["where"] and wb["where"]:
         at = {(a["cases"][i]["case"], b["cases"][j]["case"]) for i, j in pairs}
         say("where", f"가장 나쁜 {place}도 같습니다 — {wb['where']}." if (wa["case_key"], wb["case_key"]) in at else f"가장 나쁜 {josa(place, '이', '가')} 바뀌었습니다 — {wa['where']} → {wb['where']}.")
@@ -164,14 +189,17 @@ def _verdict(a: dict, b: dict, ra: dict, rb: dict, what: str, unit: str) -> dict
     ha, hb = ra.get("drop_height"), rb.get("drop_height")
     if ha and hb and abs(ha - hb) > 0.01 * max(ha, hb):
         caveats.append(f"낙하 높이가 다릅니다({_height(ha)} · {_height(hb)}) — 설계가 같아도 값이 달라집니다.")
-    if kind in ("sphere", "impact") and not whole and max(na, nb) > 1:
+    if kind in ("sphere", "impact") and max(na, nb) == 1 and placed and not pairs:
+        caveats.append(f"한 {place}씩만 푼 리포트인데 그 {josa(place, '이', '가')} 다릅니다({wa['where']} · {wb['where']}) — 설계가 같아도 값이 달라집니다.")
+    elif kind in ("sphere", "impact") and not whole and max(na, nb) > 1:
         caveats.append(f"떨어뜨린 {josa(place, '이', '가')} 다릅니다({na}개 · {nb}개, 같은 {place} {len(pairs)}개) — {josa(place, '이', '가')} 많을수록 최댓값은 커지기 쉽습니다.")
     renamed = [(p, a["names"][p], b["names"][p]) for p, _, _ in both if a["names"].get(p) and b["names"].get(p) and a["names"][p].lower() != b["names"][p].lower()]
     if renamed:
         p, x, y = renamed[0]
         caveats.append(f"번호는 같은데 이름이 다른 파트가 {len(renamed)}개입니다(예: {p}번 {x} · {y}) — 번호로 맞췄으니 같은 부품인지 확인하십시오.")
-    single = len(set(a["parts"]) ^ set(b["parts"]))
-    if single:
+    if apart:
+        caveats.append(f"한쪽에만 있는 파트 {single}개는 견주지 않았습니다. 그 가운데 가장 큰 값은 {', '.join(apart)}입니다.")
+    elif single:
         caveats.append(f"한쪽에만 있는 파트 {single}개는 견주지 않았습니다.")
     return {"headline": lead, "points": points, "caveats": caveats, "ratio": r, "same_places": len(pairs), "same_set": whole}
 

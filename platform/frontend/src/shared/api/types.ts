@@ -448,7 +448,7 @@ export interface ReportHeadline {
   metric: string | null
   unit: string | null
   parts: { part_id: number; name: string; value: number; g: number | null; safety_factor: number | null; case_key: string; where: string | null }[]
-  sides: { side: string; n: number; value: number; where: string; in_top: number }[]
+  sides: { side: string; deck: string | null; n: number; value: number; where: string; in_top: number }[]      // deck — 그 쪽의 덱 축(위치에는 없다)
   findings: {
     severity: string; title: string; count: number; critical: number; detail: string | null; recommendation: string | null
     parts: { part_id: number | null; name: string; severity: string; text: string; detail: string | null; safety_factor: number | null }[]
@@ -463,7 +463,7 @@ export interface ReportComparison {
   base: string
   others: {
     id: string; headline: string; points: { key: 'same' | 'middle' | 'parts' | 'worst' | 'where'; text: string }[]; caveats: string[]
-    ratio: number                    // 최악값이 기준의 몇 배인가
+    ratio: number | null             // 두 리포트에 다 있는 파트의 최악값이 기준의 몇 배인가(그런 파트가 없으면 null)
     same_places: number              // 같은 방향(위치)으로 짝지은 수
     same_set: boolean                // 두 리포트의 방향이 거의 같은 세트인가
   }[]
