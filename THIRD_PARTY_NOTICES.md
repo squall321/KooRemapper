@@ -39,7 +39,7 @@
 
 ## 3. 화면 묶음(Drive `koorm-frontend-dist.tar.gz` — `platform/frontend/dist`)
 
-`platform/frontend/pnpm-lock.yaml` 의 런타임 의존(`dependencies`)과 그 전이 닫힘 42 패키지(판 · 라이선스 표기 — 각 `package.json`). 묶음에 실제로
+`platform/frontend/pnpm-lock.yaml` 의 런타임 의존(`dependencies`)과 그 전이 닫힘 43 패키지(판 · 라이선스 표기 — 각 `package.json`). 묶음에 실제로
 드는 것은 이 가운데 화면이 가져다 쓰는 코드다. 라이선스 원문 모음 `licenses/frontend-npm-licenses.txt`.
 
 @remix-run/router 1.23.3 (MIT) · @tanstack/query-core 5.101.0 (MIT) · @tanstack/react-query 5.101.0 (MIT) · agent-base 6.0.2 (MIT) ·
@@ -49,7 +49,7 @@ es-errors 1.3.0 (MIT) · es-object-atoms 1.1.2 (MIT) · es-set-tostringtag 2.1.0
 function-bind 1.1.2 (MIT) · get-intrinsic 1.3.0 (MIT) · get-proto 1.0.1 (MIT) · gopd 1.2.0 (MIT) · has-symbols 1.1.0 (MIT) ·
 has-tostringtag 1.0.2 (MIT) · hasown 2.0.4 (MIT) · https-proxy-agent 5.0.1 (MIT) · js-tokens 4.0.0 (MIT) · js-yaml 4.2.0 (MIT) ·
 loose-envify 1.4.0 (MIT) · lucide-react 0.469.0 (ISC) · math-intrinsics 1.1.0 (MIT) · mime-db 1.52.0 (MIT) · mime-types 2.1.35 (MIT) ·
-ms 2.1.3 (MIT) · proxy-from-env 2.1.0 (MIT) · react-dom 18.3.1 (MIT) · react-router-dom 6.30.4 (MIT) · react-router 6.30.4 (MIT) ·
+ms 2.1.3 (MIT) · pretendard 1.3.9 (OFL-1.1 — 화면 글꼴) · proxy-from-env 2.1.0 (MIT) · react-dom 18.3.1 (MIT) · react-router-dom 6.30.4 (MIT) · react-router 6.30.4 (MIT) ·
 react 18.3.1 (MIT) · scheduler 0.23.2 (MIT) · three 0.170.0 (MIT)
 
 (agent-base · https-proxy-agent 는 패키지에 라이선스 파일이 없어 `package.json` 의 표기만 있다.)
