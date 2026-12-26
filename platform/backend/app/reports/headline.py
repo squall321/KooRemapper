@@ -26,7 +26,7 @@ WORDS = {"Back": "뒷면", "Front": "앞면", "Right": "오른쪽", "Left": "왼
 SHAPE = {"face": "", "edge": " 모서리", "corner": " 꼭짓점"}
 UNIT = {"SI": "Pa", "si": "Pa", "kg-mm-ms": "GPa"}      # 그 밖(ton-mm-s · g-mm-ms …)은 MPa
 TO_MPA = {"Pa": 1e-6, "MPa": 1.0, "GPa": 1e3}
-TO_MM = {"Pa": 1e3, "MPa": 1.0, "GPa": 1.0}             # 응력이 Pa 인 단위계(SI)만 길이가 m 다
+MS = {"g-mm-ms", "kg-mm-ms", "ton-mm-ms"}                # 시각이 ms 인 단위계(생성기의 표와 같다) — 그 밖은 초
 YIELDED = "항복을 넘은 파트"
 RANK = {"CRITICAL": 0, "WARNING": 1, "INFO": 2}
 FINDINGS = (      # (제목의 꼴, 묶음 이름, 할 일)
@@ -150,6 +150,12 @@ def unit_known(summary: dict | None, sim_params: dict | None) -> bool:
 def stress_unit(summary: dict | None, sim_params: dict | None) -> str:
     """리포트의 응력 단위 — 단위계가 적혀 있지 않으면 MPa(ton · mm · s)로 본다."""
     return UNIT.get(unit_system(summary, sim_params), "MPa")
+
+
+def to_common(summary: dict | None, sim_params: dict | None) -> dict[str, float]:
+    """리포트의 값을 MPa · mm · 초로 옮기는 배수 — 단위계가 다른 리포트를 한 표에 놓을 때 곱한다. 응력이 Pa 인 단위계(SI)만 길이가 m 다."""
+    u = stress_unit(summary, sim_params)
+    return {"MPa": TO_MPA[u], "mm": 1e3 if u == "Pa" else 1.0, "s": 1e-3 if unit_system(summary, sim_params) in MS else 1.0}
 
 
 def worst_mpa(report) -> float | None:

@@ -1,4 +1,4 @@
-# 단위계가 다른 리포트(GPa · Pa)를 함께 내보내고 · 거르고 · 견줄 때 응력이 MPa, 변위가 mm 로 맞는지 잰다
+# 단위계가 다른 리포트(GPa · Pa · ms)를 함께 내보내고 · 거르고 · 견줄 때 응력이 MPa, 변위가 mm, 피크 시각이 초로 맞는지 잰다
 """리포트 하나의 값은 그 리포트의 단위계 그대로 두고(`stress_unit` 이 말한다), 여러 리포트를 한 잣대로 보는 자리에서만 옮긴다."""
 import json
 import sys
@@ -21,44 +21,45 @@ from app.database import SessionLocal, engine  # noqa: E402
 from app.models import ImpactCase, ImpactReport, Session, User  # noqa: E402
 from app.modules.analysis.ndjson import iter_ndjson_lines  # noqa: E402
 from app.modules.campaigns.analysis import in_common_units  # noqa: E402
-from app.reports.headline import worst_mpa  # noqa: E402
+from app.reports.headline import to_common, worst_mpa  # noqa: E402
 
 API = "/api/v1"
 _aio = pytest.mark.asyncio(loop_scope="session")
-#            단위계        응력       변위     → 셋 다 300 MPa · 2 mm
-SAME = {"ton-mm-s": (300.0, 2.0), "kg-mm-ms": (0.3, 2.0), "SI": (3.0e8, 0.002)}
+#            단위계        응력       변위    시각   → 넷 다 300 MPa · 2 mm · 0.5 ms
+SAME = {"ton-mm-s": (300.0, 2.0, 5e-4), "g-mm-ms": (300.0, 2.0, 0.5), "kg-mm-ms": (0.3, 2.0, 0.5), "SI": (3.0e8, 0.002, 5e-4)}
 
 
-def _facts(uid, stress, disp):
+def _facts(uid, stress, disp, at):
     rep = SimpleNamespace(id="R", kind="sphere", label="r", parts=[{"part_id": 1, "name": "PCB"}], findings=[], project_name=None, test_dir=None,
                           created_at=datetime(2026, 12, 26, tzinfo=timezone.utc), summary={"unit_system": {"id": uid, "detected": True}}, sim_params=None)
-    case = SimpleNamespace(case_key="c", identity={}, parts_metrics={"1": {"peak_stress": stress, "min_principal": -stress, "peak_disp": disp, "peak_g": 5000, "peak_strain": 0.01}})
+    case = SimpleNamespace(case_key="c", identity={}, parts_metrics={"1": {"peak_stress": stress, "time_of_peak_stress": at, "min_principal": -stress, "peak_disp": disp, "peak_g": 5000, "peak_strain": 0.01}})
     run, *facts = map(json.loads, iter_ndjson_lines(rep, [case]))
     assert (run["units"]["stress"], run["units"]["disp"]) == ("MPa", "mm")
-    return {f["quantity"]: f["value"] for f in facts}
+    return {f["quantity"]: f["value"] for f in facts} | {"at": facts[0]["at_time"]}
 
 
 @pytest.mark.parametrize("uid", SAME)
 def test_the_export_writes_the_units_its_table_states(uid):
     got = _facts(uid, *SAME[uid])
     assert (got["stress"], got["min_principal_stress"], got["disp"]) == (pytest.approx(300), pytest.approx(-300), pytest.approx(2)), uid
-    assert (got["g"], got["strain"]) == (5000, 0.01), "가속도와 변형률은 단위계를 타지 않는다"
+    assert got["at"] == pytest.approx(5e-4) and (got["g"], got["strain"]) == (5000, 0.01), "가속도와 변형률은 단위계를 타지 않는다"
 
 
 def test_a_megapascal_report_is_exported_as_it_was():
-    assert repr(_facts("ton-mm-s", 300, 2)["stress"]) == "300", "바꿀 것이 없는 값은 꼴도 그대로다"
+    got = _facts("ton-mm-s", 300, 2, 0)
+    assert (repr(got["stress"]), repr(got["at"])) == ("300", "0"), "바꿀 것이 없는 값은 꼴도 그대로다"
 
 
-@pytest.mark.parametrize("uid,unit", [("ton-mm-s", "MPa"), ("kg-mm-ms", "GPa"), ("SI", "Pa")])
-def test_campaign_tables_read_every_report_in_the_same_units(uid, unit):
-    stress, disp = SAME[uid]
-    row = in_common_units({"1": {"peak_stress": stress, "peak_disp": disp, "peak_g": 9.0, "time_of_peak_g": 0.1}, "2": None}, unit)
-    assert row["1"] == {"peak_stress": pytest.approx(300), "peak_disp": pytest.approx(2), "peak_g": 9.0, "time_of_peak_g": 0.1} and row["2"] is None
+@pytest.mark.parametrize("uid", SAME)
+def test_campaign_tables_read_every_report_in_the_same_units(uid):
+    stress, disp, at = SAME[uid]
+    row = in_common_units({"1": {"peak_stress": stress, "peak_disp": disp, "peak_g": 9.0, "time_of_peak_g": at}, "2": None}, to_common({"unit_system": {"id": uid}}, None))
+    assert row["1"] == {"peak_stress": pytest.approx(300), "peak_disp": pytest.approx(2), "peak_g": 9.0, "time_of_peak_g": pytest.approx(5e-4)} and row["2"] is None
 
 
 def test_the_worst_stress_of_a_row():
     row = lambda uid, v: SimpleNamespace(worst_stress=v, summary={"unit_system": {"id": uid}}, sim_params=None)
-    assert [worst_mpa(row(u, SAME[u][0])) for u in SAME] == [pytest.approx(300)] * 3 and worst_mpa(row("SI", None)) is None
+    assert [worst_mpa(row(u, SAME[u][0])) for u in SAME] == [pytest.approx(300)] * 4 and worst_mpa(row("SI", None)) is None
 
 
 @pytest_asyncio.fixture(loop_scope="session")

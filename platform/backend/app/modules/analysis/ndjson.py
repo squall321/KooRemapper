@@ -13,7 +13,7 @@ from __future__ import annotations
 import json
 from typing import Iterator
 
-from app.reports.headline import TO_MM, TO_MPA, stress_unit
+from app.reports.headline import to_common
 
 SCHEMA = "ra.analysis.v1"
 
@@ -21,7 +21,7 @@ SCHEMA = "ra.analysis.v1"
 _WORKFLOW = {"sphere": "full_angle_drop", "impact": "partial_impact_dwi", "deep": "single_deep"}
 
 # 물리량 단위(SmartTwin ton-mm-s 관례: 응력 MPa, 가속 G, 변위 mm). 단위를 비우면
-# 보고서에서 가장 위험한 오류가 되므로 명시한다(규격 §3.1). 다른 단위계의 리포트(GPa · Pa)는 값을 이 표의 단위로 옮겨 낸다.
+# 보고서에서 가장 위험한 오류가 되므로 명시한다(규격 §3.1). 다른 단위계의 리포트(GPa · Pa)는 값을 이 표의 단위로, 시각(at_time)은 초로 옮겨 낸다.
 _UNITS = {
     "stress": "MPa", "strain": "", "g": "G", "disp": "mm",
     "max_principal_stress": "MPa", "min_principal_stress": "MPa", "vm_strain": "",
@@ -100,8 +100,7 @@ def iter_ndjson_lines(report, cases, *, site: str | None = None) -> Iterator[str
         run["provenance"] = {"site": site, "source_system": "DynaForge"}
     yield _dump(run)
 
-    own = stress_unit(report.summary, report.sim_params)
-    scale = {"MPa": TO_MPA[own], "mm": TO_MM[own]}
+    scale = to_common(report.summary, report.sim_params)
     for c in cases:
         meta = _axis_meta(c.identity, report.kind)
         for pid, m in (c.parts_metrics or {}).items():
@@ -121,5 +120,5 @@ def iter_ndjson_lines(report, cases, *, site: str | None = None) -> Iterator[str
                     "value": v if k == 1.0 else v * k,
                 }
                 if tkey and _is_num(m.get(tkey)):
-                    fact["at_time"] = m.get(tkey)
+                    fact["at_time"] = m[tkey] if scale["s"] == 1.0 else m[tkey] * scale["s"]
                 yield _dump(fact)

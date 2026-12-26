@@ -408,11 +408,11 @@ def _citation(bundle_id: str, version: int, campaign_ids: list[str]) -> dict:
 
 
 async def _bundle_inputs(db: AsyncSession, campaigns: list[Campaign], as_of) -> list[dict]:
-    """캠페인마다 판정된 런 행 · 기준 시각 제외 · 리포트 사실(케이스 · 매체 sha256 · 단위계)을 묶음 함수가 받는 꼴로. 응력은 MPa, 변위는 mm 로 옮긴다(묶음의
-    단위 표 · 캠페인의 다른 표와 같은 값)."""
+    """캠페인마다 판정된 런 행 · 기준 시각 제외 · 리포트 사실(케이스 · 매체 sha256 · 단위계)을 묶음 함수가 받는 꼴로. 응력은 MPa, 변위는 mm, 피크 시각은
+    초로 옮긴다(묶음의 단위 표 · 캠페인의 다른 표와 같은 값)."""
     from app.models import ImpactCase, SessionFile
     from app.modules.campaigns.analysis import in_common_units
-    from app.reports.headline import TO_MM, TO_MPA, stress_unit, unit_system
+    from app.reports.headline import to_common, unit_system
     from app.shared import storage
 
     out: list[dict] = []
@@ -434,21 +434,21 @@ async def _bundle_inputs(db: AsyncSession, campaigns: list[Campaign], as_of) -> 
             rows.append(row)
         per.append((c, tb, rows))
     reps: dict[str, dict] = {}
-    unit: dict[str, str] = {}
+    scale: dict[str, dict[str, float]] = {}
     if want_reports:
         for rep in (await db.execute(select(ImpactReport).where(ImpactReport.id.in_(want_reports)))).scalars():
-            unit[rep.id] = stress_unit(rep.summary, rep.sim_params)
+            scale[rep.id] = to_common(rep.summary, rep.sim_params)
             reps[rep.id] = {"unit_system": unit_system(rep.summary, rep.sim_params) or None, "cases": [],
                             "media": [dict(m) for m in (rep.media or []) if isinstance(m, dict)]}
         for cs in (await db.execute(
             select(ImpactCase).where(ImpactCase.report_id.in_(want_reports)).order_by(ImpactCase.report_id, ImpactCase.id)
         )).scalars():
             if cs.report_id in reps:
-                u = unit[cs.report_id]
-                scaled = lambda v, k: v if v is None else v * k[u]
+                k = scale[cs.report_id]
+                scaled = lambda v, f: v if v is None else v * f
                 reps[cs.report_id]["cases"].append({
-                    "case_key": cs.case_key, "max_stress": scaled(cs.max_stress, TO_MPA), "max_g": cs.max_g, "max_disp": scaled(cs.max_disp, TO_MM),
-                    "min_safety_factor": cs.min_safety_factor, "parts_metrics": in_common_units(cs.parts_metrics, u)})
+                    "case_key": cs.case_key, "max_stress": scaled(cs.max_stress, k["MPa"]), "max_g": cs.max_g, "max_disp": scaled(cs.max_disp, k["mm"]),
+                    "min_safety_factor": cs.min_safety_factor, "parts_metrics": in_common_units(cs.parts_metrics, k)})
         fids = {m.get("file_id") for r in reps.values() for m in r["media"] if isinstance(m.get("file_id"), int)}
         sha: dict[int, str | None] = {}
         if fids:

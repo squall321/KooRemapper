@@ -15,28 +15,28 @@ from app.models import (Campaign, CampaignPartGroup, CampaignRun, CampaignSite, 
 from app.modules.campaigns import angles as G
 from app.modules.campaigns import health as H
 from app.modules.campaigns import services as svc
-from app.reports.headline import TO_MM, TO_MPA, stress_unit, unit_known
+from app.reports.headline import to_common, unit_known
 
-_KEYS = {unit: [k for k, u in G.METRIC_UNITS.items() if u == unit] for unit in ("MPa", "mm")}
+_KEYS = {**{unit: [k for k, u in G.METRIC_UNITS.items() if u == unit] for unit in ("MPa", "mm")}, "s": list(G.TIME_KEYS.values())}
 CASE_STEP = 40                  # 한 번에 받아 푸는 케이스 수 — 사이사이에 다른 요청이 돈다
 
 
 async def _report_heads(db: AsyncSession, report_ids: set[str]) -> dict[str, dict]:
-    """리포트마다 `{kind, names{파트 id: 이름}, unit_known, failed(풀지 못한 방향 수), unit(응력의 단위)}` — 캠페인의 기준값 · 지표는 MPa · mm 라 리포트의 단위계에서 옮긴다."""
+    """리포트마다 `{kind, names{파트 id: 이름}, unit_known, failed(풀지 못한 방향 수), scale(MPa · mm · 초로 옮기는 배수)}` — 캠페인의 기준값 · 지표는 그 단위다."""
     if not report_ids:
         return {}
     rows = await db.execute(select(ImpactReport.id, ImpactReport.kind, ImpactReport.parts, ImpactReport.summary, ImpactReport.sim_params)
                             .where(ImpactReport.id.in_(report_ids)))
     return {r.id: {"kind": r.kind, "names": {str(p.get("part_id")): p.get("name") for p in r.parts or [] if isinstance(p, dict)},
                    "unit_known": unit_known(r.summary, r.sim_params), "failed": (r.summary or {}).get("failed_runs"),
-                   "unit": stress_unit(r.summary, r.sim_params)} for r in rows}
+                   "scale": to_common(r.summary, r.sim_params)} for r in rows}
 
 
-def in_common_units(parts_metrics: dict | None, unit: str) -> dict:
-    """응력을 MPa, 변위를 mm 로 옮긴 사본 — unit 은 리포트의 응력 단위다(Pa 면 SI 라 변위가 m). MPa 면 그대로."""
-    if unit == "MPa" or not parts_metrics:
+def in_common_units(parts_metrics: dict | None, scale: dict[str, float]) -> dict:
+    """응력은 MPa, 변위는 mm, 피크 시각은 초로 옮긴 사본 — scale 은 `to_common` 의 배수다. 옮길 것이 없으면 그대로."""
+    k = {key: f for unit, f in scale.items() if f != 1.0 for key in _KEYS[unit]}
+    if not k or not parts_metrics:
         return parts_metrics or {}
-    k = {**dict.fromkeys(_KEYS["MPa"], TO_MPA[unit]), **dict.fromkeys(_KEYS["mm"], TO_MM[unit])}
     return {pid: {**m, **{s: m[s] * f for s, f in k.items() if isinstance(m.get(s), (int, float)) and not isinstance(m.get(s), bool)}} if isinstance(m, dict) else m
             for pid, m in parts_metrics.items()}
 
@@ -97,7 +97,7 @@ async def analysis_runs(db: AsyncSession, campaign: Campaign, *, include_invalid
             .where(ImpactCase.report_id.in_(rids)).order_by(ImpactCase.report_id, ImpactCase.id).execution_options(yield_per=CASE_STEP)
         ):
             cases.setdefault(cs.report_id, []).append({"case_key": cs.case_key, "identity": cs.identity,
-                                                       "parts_metrics": read(in_common_units(cs.parts_metrics, heads[cs.report_id]["unit"]))})
+                                                       "parts_metrics": read(in_common_units(cs.parts_metrics, heads[cs.report_id]["scale"]))})
     runs = [{"run_key": r.run_key, "doe": r.doe, "pitch": r.pitch, "roll": r.roll, "report_id": r.report_id,
              "config_generation": r.config_generation, "impacts": r.impacts, "health": r.health, "extraction": r.extraction,
              "validity": j["validity"], "report": {**{k: heads.get(r.report_id, {}).get(k) for k in ("kind", "names", "unit_known", "failed")},
@@ -208,7 +208,7 @@ async def run_facts(db: AsyncSession, campaign_id: str, run_keys: set[str]) -> d
             select(ImpactCase).where(ImpactCase.report_id.in_(rids)).order_by(ImpactCase.report_id, ImpactCase.id)
         )).scalars():
             if cs.report_id not in first:
-                first[cs.report_id] = in_common_units(cs.parts_metrics, heads[cs.report_id]["unit"])
+                first[cs.report_id] = in_common_units(cs.parts_metrics, heads[cs.report_id]["scale"])
     return {r.run_key: {"report_id": r.report_id, "parts_metrics": first.get(r.report_id) if r.report_id else None,
                         "health": r.health} for r in runs}
 
