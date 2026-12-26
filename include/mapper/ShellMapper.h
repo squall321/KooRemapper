@@ -36,12 +36,13 @@ public:
     /**
      * Map a flat detail mesh to bent configuration
      * Auto-aligns flat detail bounding box to unfolded shell bounding box.
+     * 펼 수 없는 셸이면 안쪽에서 다시 편 것으로도 매핑해 보고, 늘림 · 옮기지 못한 절점 · 뒤집힌 요소가 하나도 늘지 않을 때 그것을 쓴다(getUnfolder 도 그것이 된다)
      * @param flatDetail Flat detail mesh (solid or shell)
      * @param resultMesh Output: mapped mesh
      * @param thickness Shell thickness for z-offset mapping
      * @return true on success
      */
-    bool mapMesh(const Mesh& flatDetail, Mesh& resultMesh, double thickness) const;
+    bool mapMesh(const Mesh& flatDetail, Mesh& resultMesh, double thickness);
 
     /**
      * Map a single flat point to bent position (uses alignment transform)
@@ -87,6 +88,9 @@ private:
     mutable double offsetX_ = 0.0, offsetY_ = 0.0;
     mutable double flatMinX_ = 0.0, flatMinY_ = 0.0;
     mutable double flatMaxX_ = 0.0, flatMaxY_ = 0.0;
+
+    void place(const Mesh& flatDetail, Mesh& resultMesh, double thickness);   // 지금 펼친 판에 맞춰 옮긴다
+    double stretch() const;                                                   // 두 축 가운데 더 늘린(줄인) 몫
 
     // Compute alignment transform from flat detail BB to unfolded shell BB
     void computeAlignment(const Mesh& flatDetail) const;

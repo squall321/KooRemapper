@@ -765,7 +765,15 @@ int runShellMapping(const std::string& bentShellFile, const std::string& flatFil
         return 1;
     }
 
-    // Report unfolding results
+    // Perform mapping (auto-aligns flat detail BB to unfolded shell BB)
+    console.info("Mapping flat mesh onto bent shell...");
+    Mesh resultMesh;
+    if (!mapper.mapMesh(flatMesh, resultMesh, thickness)) {
+        console.error("Mapping failed: " + mapper.getErrorMessage());
+        return 1;
+    }
+
+    // Report unfolding results(매핑 뒤에 — 펼 수 없는 셸이면 mapMesh 가 펼친 판을 고른다)
     const auto& unfolder = mapper.getUnfolder();
     std::cout << "\n";
     console.header("Shell Unfolding Results");
@@ -779,14 +787,6 @@ int runShellMapping(const std::string& bentShellFile, const std::string& flatFil
                        "%). Surface may not be developable.");
     }
     std::cout << "\n";
-
-    // Perform mapping (auto-aligns flat detail BB to unfolded shell BB)
-    console.info("Mapping flat mesh onto bent shell...");
-    Mesh resultMesh;
-    if (!mapper.mapMesh(flatMesh, resultMesh, thickness)) {
-        console.error("Mapping failed: " + mapper.getErrorMessage());
-        return 1;
-    }
 
     // ── 정합이 **조용히 틀리는** 세 자리를 소리 내어 말한다 (2026-10-02 현장 보고 §1-4·1-5·1-6).
     //    거동은 바꾸지 않는다 — 바꾸면 기존 산출물이 전부 달라진다. 대신 "정상처럼 보이는" 상태를

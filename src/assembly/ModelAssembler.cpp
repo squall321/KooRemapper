@@ -22451,6 +22451,7 @@ bool ModelAssembler::applyContact(const ContactOperation& op) {
                 std::cout << "[WARN] [contact] " << (sel.targetPids.empty() ? "detect: no target parts matched" : "Less than 2 parts for detection, skipping") << "\n";
                 continue;
             }
+            if (sel.named && !facesKnown("contact", baseMesh_, sel.targetPids)) return false;   // 이름으로 짚은 파트를 못 세면 멈춘다(단독과 같다). 훑기만 한 파트는 아래에서 뺀다
             const std::set<int> target(sel.targetPids.begin(), sel.targetPids.end());
 
             // Extract surfaces — 견줄 파트 모두(고른 파트는 그 가운데 든다)

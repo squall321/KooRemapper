@@ -53,11 +53,10 @@ struct Skin {
 // 둥글린 상자의 옆벽이 모두 윗면으로 나갔다). 각도 하나로는 가르지 못한다 — 80° 로 휜 판의 비탈은 윗면이고 10° 벌어진 옆벽은 옆면이다. 그래서 자리와 너비를 본다.
 //   옆벽은 반대쪽 본면에 닿는다. 닿은 줄에서 올라가며 띠를 나눈다 — 띠는 들린 각(수평에서 그 쪽으로 든 각)이 씨와 4° 안인 면들이다. 벽의 띠는 그 위 띠보다 넓고
 //   2.4 배 넘게 덜 굽었다(너비 ÷ 위 띠로 꺾인 각). 둥글림 · 공 · 휜 판은 띠마다 비슷해 남는다. 위로 28° 넘게 꺾이면 모따기라 1.5 배로 본다
-//   그보다 낮은 벽은 꺾이는 차례로 본다 — 맨 아래 띠가 곧고 거기서 꺾인 각이 다음 꺾임의 반이면 벽이다. 본면의 둘레가 고루 그렇지 않으면 그 본면을 plain 에 적고
-//   거짓을 돌려준다(부르는 쪽이 비우고 다시 부른다 — 그때는 plain 의 낮은 벽을 보지 않는다)
+//   그보다 낮은 벽은 둥글림의 한 띠와 가려지지 않아 그대로 둔다(꺾이는 차례로 골라 보았더니 둥글린 사다리꼴의 비탈 · 짧은 다리 · 거친 돔을 뺐다)
 //   core 는 면이 딸린 본면(①), wide 는 본면의 위에서 본 넓이. 거의 벽인데 못 미친 자리 · 둥글림치고 너무 곧은 자리 · 한 띠에서 일부만 벽인 자리는 doubt 에 적는다
-inline bool findWalls(const Skin& k, const std::vector<FreeFace>& faces, const std::vector<int>& core, const std::vector<double>& wide, std::vector<char>& wall,
-                      std::vector<char>& doubt, std::vector<char>& plain) {
+inline void findWalls(const Skin& k, const std::vector<FreeFace>& faces, const std::vector<int>& core, const std::vector<double>& wide, std::vector<char>& wall,
+                      std::vector<char>& doubt) {
     const double deg = 3.14159265358979323846 / 180.0;
     const double smooth = std::cos(44.0 * deg), onto = std::cos(50.0 * deg), sector = std::cos(30.0 * deg);
     const size_t N = faces.size();
@@ -82,8 +81,6 @@ inline bool findWalls(const Skin& k, const std::vector<FreeFace>& faces, const s
     std::vector<double> lift(N, 0.0), from(N, 0.0);   // 들린 각(°) · 띠를 낳은 씨의 들린 각
     std::vector<int> mark(N, 0);                      // 이 걸음에서 이미 센 면
     int walk = 0;
-    std::vector<double> feet(wide.size(), 0.0), lows(wide.size(), 0.0);   // 본면마다 살핀 줄의 길이 · 그 가운데 벽으로 본 길이(낮은 벽이 있을 때만 본다)
-    std::vector<char> thin(wide.size(), 0);
     for (const int s : {1, -1}) {
         for (size_t i = 0; i < N; ++i) lift[i] = std::asin(std::max(-1.0, std::min(1.0, s * k.n[i].z))) / deg;
         auto steep = [&](size_t i) { return lift[i] < 46.0; };
@@ -210,17 +207,6 @@ inline bool findWalls(const Skin& k, const std::vector<FreeFace>& faces, const s
             }
             // 각진 밑모서리에서 고르게 이으면 수직을 3° 넘게 지난다 — 굽은 면의 첫 조각일 수 없다(벽보다 큰 모따기)
             if (top < 0 && corner > 50.0 && bands.size() > 1 && bands[0].lift - bands[0].bend / 2 < -3.0) top = 0;
-            // 낮은 벽(너비로는 둥글림의 한 띠와 다르지 않다) — 벽에서는 둥글림의 첫 조각까지 반 칸, 둥글림 안에서는 한 칸씩 꺾인다. 둥글림뿐이면 첫 꺾임부터 한 칸이다.
-            //   이미 옆면인 면에 4° 넘게 꺾여 얹힌 띠는 그 벽의 모따기일 수 있어 보지 않는다
-            const bool onWall = std::any_of(under.begin(), under.end(), [&](size_t j) { return faces[j].side == 0 && lift[j] < bands[0].lift - 4.0; });
-            if (top < 0 && !onWall && !plain[core[i0]] && bands.size() > 1 && bands[0].steep && bands[1].bend > 1.6 * bands[0].bend && bands[1].bend < 2.6 * bands[0].bend) {
-                const auto [lo, hi] = std::minmax_element(bands[0].faces.begin(), bands[0].faces.end(), [&](size_t a, size_t b) { return lift[a] < lift[b]; });
-                const bool flat = lift[*hi] - lift[*lo] < 1.0;
-                const bool even = bands.size() < 3 || !bands[2].steep || std::max(bands[1].bend, bands[2].bend) < 1.3 * std::min(bands[1].bend, bands[2].bend);
-                if (flat && even) { top = 0; thin[core[i0]] = 1; }
-            }
-            feet[core[i0]] += length;
-            if (top >= 0) lows[core[i0]] += length;
             double tall = 0.0, flat = 0.0;            // 남은 가파른 면의 옆에서 본 넓이 · 위에서 본 넓이 — 둥글림이면 2.4 ~ 2.6 배다
             bool main = false;
             for (int i = 0; i < static_cast<int>(bands.size()); ++i) {
@@ -251,11 +237,6 @@ inline bool findWalls(const Skin& k, const std::vector<FreeFace>& faces, const s
                 for (size_t i : ring) doubt[i] |= !wall[i];
         }
     }
-    // 낮은 벽은 본면의 둘레가 고루 벽일 때만 쓴다 — 공의 고르지 않은 메시에서는 낱장이 우연히 맞는다
-    bool again = false;
-    for (size_t c = 0; c < wide.size(); ++c)
-        if (thin[c] && lows[c] < 0.9 * feet[c]) plain[c] = again = true;
-    return !again;
 }
 
 // 바깥 법선과 이웃 면으로 가른다(2026-12-26 — 예전엔 면 중심이 요소 중심보다 높은지 부호만 봐, 0.001° 기운 판 · 사면체 메시의 옆면이 윗면 · 아랫면으로 나갔다).
@@ -263,7 +244,8 @@ inline bool findWalls(const Skin& k, const std::vector<FreeFace>& faces, const s
 //   ② 거기서 모서리로 이어져 그 쪽을 보는 면 — 직각(90° ± 15°)으로 꺾인 모서리는 판의 가장자리라 넘지 않는다. 45° 넘게 꺾인 모서리는 요소 중심보다
 //      그 쪽에 놓인 면만 넘는다(예전 기준 — 비스듬한 끝벽을 거른다. 사면체는 면 중심의 높이가 모양을 말하지 않아 보지 않는다)
 //      그렇게 딸려 온 옆벽은 되돌린다(findWalls — 둥글리거나 모따기한 모서리 아래의 벌어진 벽)
-//      ① 의 면이라도 넓은 윗면과도 아랫면과도 볼록한 직각으로 만나는 무리는 판의 끝 벽이다 — 15° 넘게 기울었으면 옆면으로, 아니면 그 쪽에 두고 rim 을 적는다
+//      ① 의 면이라도 두 배 넘게 넓은 윗면과도 아랫면과도 볼록한 직각으로 만나는 무리는 판의 끝 벽이다 — 15° 넘게 기울었으면 옆면으로, 아니면 그 쪽에 두고 rim 을 적는다.
+//      끝 벽은 통째로 45° 안이다. 가파른 면이 딸린 무리는 아니다 — 각진 마루 너머의 자락일 수 있다(거친 물결 · 꺾은 판)
 //   ③ 남은 면 가운데 이어진 무리가 반대쪽 면에 닿지 않는 것 — 도드라진 자리의 가파른 벽이다. 옆면은 윗면과 아랫면을 잇는 벽이다
 //   ④ 그 쪽으로 가장 넓은 면이 남았거나 ① 이 한 장도 없으면 파트가 45° 넘게 기운 것이다 — 가르지 않고 그 쪽을 보는 면을 모두 담아 돌려준다(부르는 쪽이 말한다)
 // 「그 쪽을 본다」 와 45° 에는 1° 를 비켜 둔다 — 좌표의 반올림으로 답이 갈리지 않게
@@ -349,36 +331,28 @@ std::vector<Tilted> classify(std::vector<FreeFace>& faces, const PosOf& pos) {
             });
         }
     }
-    std::vector<char> wall(faces.size(), 0), doubt(faces.size(), 0);
-    for (std::vector<char> plain(wide.size(), 0); !findWalls(skin, faces, core, wide, wall, doubt, plain);) {
-        std::fill(wall.begin(), wall.end(), 0);
-        std::fill(doubt.begin(), doubt.end(), 0);
-    }
+    std::vector<char> wall(faces.size(), 0), doubt(faces.size(), 0);   // wall — 1 벌어진 옆벽 · 2 판의 끝 벽
+    findWalls(skin, faces, core, wide, wall, doubt);
     for (size_t i = 0; i < faces.size(); ++i)
         if (wall[i]) faces[i].side = 0;
     // 판의 끝 벽(2026-12-26 — 한쪽 끝이 45° 넘게 기운 호의 끝 벽이 윗면에 들어, 그 면에 편 메시가 끝을 넘어갔다)
     std::vector<double> flat(wide.size(), 0.0), sheet(wide.size(), 0.0);   // 본면의 넓이 · 거기에 딸린 면까지의 넓이
-    std::vector<double> peak(wide.size(), 0.0);                            // 본면에서 그 쪽을 가장 똑바로 보는 면의 |법선 z|
-    std::vector<char> meets(wide.size(), 0);                               // 볼록한 직각으로 만나는 것 — 1 두 배 넘게 넓은 같은 쪽 · 2 반대쪽 · 4 같은 쪽과 직각이 아니게 만난다
-    for (size_t i = 0; i < faces.size(); ++i) {
-        if (faces[i].side == 0) continue;
-        sheet[core[i]] += area[i];
-        if (std::abs(n[i].z) < within45) continue;
-        flat[core[i]] += area[i];
-        peak[core[i]] = std::max(peak[core[i]], std::abs(n[i].z));
-    }
+    std::vector<char> meets(wide.size(), 0);                               // 볼록한 직각으로 만나는, 두 배 넘게 넓은 본면 — 1 같은 쪽 · 2 반대쪽
+    for (size_t i = 0; i < faces.size(); ++i)
+        if (faces[i].side != 0) {
+            sheet[core[i]] += area[i];
+            if (std::abs(n[i].z) >= within45) flat[core[i]] += area[i];
+        }
     for (size_t i = 0; i < faces.size(); ++i)
         if (faces[i].side != 0)
             eachNeighbor(i, [&](size_t j) {
-                if (faces[j].side == 0 || core[j] == core[i]) return;
-                if (std::abs(n[i].dot(n[j])) > square || n[i].dot(mids[j] - mids[i]) >= 0.0) { if (faces[j].side == faces[i].side) meets[core[i]] |= 4; }
-                else if (faces[j].side != faces[i].side) meets[core[i]] |= 2;
-                else if (sheet[core[j]] > 2.0 * sheet[core[i]]) meets[core[i]] |= 1;
+                if (faces[j].side == 0 || !(sheet[core[j]] > 2.0 * sheet[core[i]])) return;
+                if (std::abs(n[i].dot(n[j])) <= square && n[i].dot(mids[j] - mids[i]) < 0.0) meets[core[i]] |= faces[j].side == faces[i].side ? 1 : 2;
             });
     for (size_t i = 0; i < faces.size(); ++i)
-        if (faces[i].side != 0 && meets[core[i]] == 3) {
+        if (faces[i].side != 0 && meets[core[i]] == 3 && sheet[core[i]] < 1.05 * flat[core[i]]) {
             if (wide[core[i]] >= flat[core[i]] * std::cos(14.0 * deg)) faces[i].rim = true;
-            else if (peak[core[i]] < std::cos(14.0 * deg)) { wall[i] = 1; faces[i].side = 0; }   // 그 쪽을 똑바로 보는 데가 있으면 두고 본다(비틀며 굽힌 막대의 옆면)
+            else { wall[i] = 2; faces[i].side = 0; }
         }
     std::vector<char> seen(faces.size(), 0);
     std::vector<std::pair<size_t, int>> more;       // ③ 이 담을 (면, 쪽) — 무리를 다 가른 뒤에 적는다
@@ -408,7 +382,8 @@ std::vector<Tilted> classify(std::vector<FreeFace>& faces, const PosOf& pos) {
             if (faces[i].side == s) {
                 byPid[faces[i].pid].taken += area[i] * std::abs(n[i].z);
                 if (doubt[i]) byPid[faces[i].pid].doubt += area[i] * std::hypot(n[i].x, n[i].y);
-            } else if (raised(i, s) && !wall[i]) byPid[faces[i].pid].left += area[i] * std::abs(n[i].z);
+            } else if (raised(i, s) && wall[i] != 1)   // 끝 벽은 그 쪽을 보는 면이라 담은 것으로 센다 — 뺐다고 파트가 기운 것은 아니다
+                (wall[i] ? byPid[faces[i].pid].taken : byPid[faces[i].pid].left) += area[i] * std::abs(n[i].z);
         for (const auto& [pid, seenArea] : byPid) {
             Tilted t{pid, s, 0, 0, seenArea.left <= seenArea.taken && firsts.count({pid, s}) > 0};
             if (t.unsure && !(seenArea.doubt > 0.05 * seenArea.taken)) continue;
