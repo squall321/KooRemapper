@@ -38,7 +38,7 @@ export function DeckThumb({ sessionId, fileId, className, alt = '' }: { sessionI
   })
   return (
     <span ref={box} className={cn('relative grid shrink-0 place-items-center overflow-hidden rounded-lg border border-border bg-bg', className)}>
-      {q.data ? <BlobImg blob={q.data} alt={alt} className="h-full w-full object-contain p-[4%]" />
+      {q.data && !q.isError ? <BlobImg blob={q.data} alt={alt} className="h-full w-full object-contain p-[4%]" />
         : <Box className={cn('h-1/3 w-1/3 text-muted/50', q.isFetching && 'animate-pulse')} aria-hidden />}
     </span>
   )

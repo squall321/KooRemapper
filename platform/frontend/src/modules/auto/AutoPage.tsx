@@ -92,6 +92,7 @@ function NewRun({ sessionId, initialCampaign, onSession, onRun }: { sessionId: s
   const [checked, setChecked] = useState<{ key: string; out: AutoCheck } | null>(null)
   const [submitted, setSubmitted] = useState<AutoSubmitted[]>([])
   const [err, setErr] = useState<string | null>(null)
+  const [checkErr, setCheckErr] = useState<string | null>(null)
   const [refused, setRefused] = useState<AutoMissing[] | null>(null)
   useEffect(() => { if (!profile && profiles.data?.profiles.length) setProfile(profiles.data.profiles[0].id) }, [profiles.data, profile])
 
@@ -102,13 +103,13 @@ function NewRun({ sessionId, initialCampaign, onSession, onRun }: { sessionId: s
   const check = checked?.key === inputsKey ? checked.out : null       // 고른 것이 바뀌면 확인을 다시 한다
   // 제출 열쇠 — 같은 입력이면 그대로(두 번 눌러도 한 번), 세션 · 프로파일 · 캠페인을 바꾸면 새 열쇠 · 앞 제출 결과도 비운다
   const [idem, renewIdem] = useIdemKey(inputsKey)
-  useEffect(() => { setSubmitted([]) }, [inputsKey])
+  useEffect(() => { setSubmitted([]); setErr(null); setRefused(null); setCheckErr(null) }, [inputsKey])
   const decks = (s?.files ?? []).filter((f) => f.kind === 'input' && /\.(k|key|dyn)$/i.test(f.filename))
 
   const doCheck = useMutation({
     mutationFn: () => autoCheck({ subject: subject!, profile, campaign_id: campaign }),
-    onSuccess: (out) => { setErr(null); setRefused(null); setChecked({ key: inputsKey, out }) },
-    onError: (e) => setErr(errorMessage(e)),
+    onSuccess: (out) => { setCheckErr(null); setErr(null); setRefused(null); setChecked({ key: inputsKey, out }) },
+    onError: (e) => setCheckErr(errorMessage(e)),
   })
   const submit = useMutation({
     mutationFn: () => autoSubmit({ subject: subject!, profile, idem_key: idem, campaign_id: campaign }),
@@ -191,6 +192,7 @@ function NewRun({ sessionId, initialCampaign, onSession, onRun }: { sessionId: s
             </Button>
             <span className="text-xs text-muted">낼 수 있는지만 봅니다. 아직 해석을 내지 않습니다.</span>
           </div>
+          {checkErr && <div role="alert" className="text-xs text-danger whitespace-pre-line">확인하지 못했습니다 — {checkErr}</div>}
           {check && <CheckView out={check} sessionId={s?.id ?? null} />}
         </section>
 
