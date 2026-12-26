@@ -148,6 +148,25 @@ def main():
             check("E %s — 온도 하중을 더하지 않고 [WARN] 이 까닭을 말한다" % name,
                   rc == 0 and ramp(t) is None and len(blocks(t, "*INITIAL_TEMPERATURE_NODE")) == 1 and len(warned(out)) == 1
                   and ("*LOAD_THERMAL_CONSTANT" in warned(out)[0] or "SOLN" in warned(out)[0]), (rc, warned(out)))
+        # 이미 있는 온도 하중이 부풀 절점(PID 5 는 1-8)에 걸릴 때만 부딪힌다 — 종류 4 끼리는 함께 쓴다(Vol_I 33-151 · 2026-12-26 — 예전엔 어느 절점에 걸리든 거절해 부풀지 않는 덱이 나갔다)
+        NSET = lambda sid, *n: ["*SET_NODE_LIST", "%10d" % sid, "".join("%10d" % x for x in n)]
+        VAR = lambda sid, w=10: ["*LOAD_THERMAL_VARIABLE", ("%%%dd" % w) % sid, "".join(("%%%ds" % w) % x for x in ("80.", "20.", 7))]
+        far = NSET(3, 9, 10, 11, 12)
+        for name, extra, files in (
+                ("다른 파트의 절점 세트에", far + VAR(3), {}), ("다른 파트의 절점 하나에(_NODE)", ["*LOAD_THERMAL_VARIABLE_NODE", "%10d%10s%10s%10d" % (12, "80.", "20.", 7), ""], {}),
+                ("다른 파트의 범위 세트에(_GENERATE)", ["*SET_NODE_LIST_GENERATE", "%10d" % 3, "%10d%10d" % (9, 999)] + VAR(3), {}),
+                ("쉼표로 적은 카드로 다른 파트에", far + ["*LOAD_THERMAL_VARIABLE", "3", "80.,20.,7", ""], {}),
+                ("LONG 인클루드의 카드로 다른 파트에", ["*INCLUDE", "t.k"], {"t_k": "\n".join(["*KEYWORD LONG=Y", "*SET_NODE_LIST", "%20d" % 3, "%20d%20d" % (9, 12)] + VAR(3, 20) + ["*END", ""])})):
+            rc, out, t = run(deck(*CURVE, *extra), SW + "swelling_time: 0.5\n", **files)
+            r = ramp(t.replace("%10d%10s%10s%10d" % (12, "80.", "20.", 7), "").replace("*LOAD_THERMAL_VARIABLE_NODE\n\n", "") if t else None) if t else None
+            check("★E 온도 하중이 %s 걸린 덱 — 부풀리는 하중을 쓴다 · 말이 없다" % name, rc == 0 and r and r[1] == [(0, 0), (0.5, 1), (FAR, 1)] and [x[0] for x in r[2]] == list(range(1, 9)) and not warned(out),
+                  (rc, r, warned(out)))
+        for name, extra, want in (
+                ("모든 절점(NSID 0)", VAR(0), "NSID 0"), ("부풀 절점을 담은 세트", NSET(3, 8, 9) + VAR(3), "절점 8"), ("부풀 절점 하나(_NODE)", ["*LOAD_THERMAL_VARIABLE_NODE", "%10d%10s%10s%10d" % (4, "80.", "20.", 7)], "절점 4"),
+                ("덱에 없는 세트", VAR(3), "세트 3"), ("요소로 거는 꼴", ["*LOAD_THERMAL_VARIABLE_SHELL", "%10d" % 0], "요소"), ("종류가 다른 꼴", ["*LOAD_THERMAL_CONSTANT_NODE", "%10d%10s" % (12, "20.")], "종류"),
+                ("둘째 벌만 겹친다", far + VAR(3) + VAR(0)[1:], "NSID 0")):
+            rc, out, t = run(deck(*CURVE, *extra), SW + "swelling_time: 0.5\n")
+            check("E 온도 하중이 겹치거나 모르면 — %s — 더하지 않고 [WARN] 이 까닭을 말한다" % name, rc == 0 and "Swelling temperature 0 -> 1" not in (t or "") and len(warned(out)) == 1 and want in warned(out)[0], (rc, warned(out)))
         rc, out, t = run(deck(*(CURVE[:1] + ["%10d" % 2147483647] + CURVE[2:])), SW + "swelling_time: 0.5\n")
         check("E 곡선 번호가 정수 상한이면 온도 하중을 쓰지 않고 [WARN] 이 그 번호를 말한다", rc == 0 and ramp(t) is None and len(warned(out)) == 1 and "2147483647" in warned(out)[0], (rc, warned(out)))
         rc, out, t = run(deck(*(CURVE[:1] + ["%10s" % "&lc"] + CURVE[2:])), SW + "swelling_time: 0.5\n")

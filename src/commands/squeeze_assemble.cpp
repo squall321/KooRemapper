@@ -6,6 +6,9 @@
 #include "parser/IncludeScan.h"   // emptyMeshWhy — 빈 메시를 거절하는 까닭 글
 #include "parser/IncludeClosure.h" // 인클루드 절점을 옮겨야 하는지(B3)
 #include "parser/CardFields.h"    // flagInt — SOLN 칸
+#include "parser/CardCut.h"       // cut — 온도 하중의 칸
+#include "contact_helpers.h"      // ct_parseSets — 온도 하중이 가리키는 절점 세트
+#include "set_members.h"
 #include "parser/IdAllocator.h"   // warnGaps · limitWhy — 못 센 인클루드 · 번호 상한
 #include "util/YamlComment.h"
 #include "relax.h"
@@ -47,7 +50,50 @@ using namespace KooRemapper;
 // swelling 의 온도 하중(2026-12-23 · 사용자 결정) — 팽창은 온도가 바뀐 만큼만 생기고(α · dT/dt, Vol_II 2-140) 구조 해석은 처음 온도 카드를 읽지
 // 않는다(Vol_I 28-115). T = TB + TS · f(t) 이고 기준 온도가 f(0) 이라(33-174) 곡선은 0 에서 시작해야 한다. 쓰지 않으면 why 가 까닭이다
 struct sq_SwellRamp { double time = 0.0, hold = 0.0; int lcid = 0; std::string why; };
-static sq_SwellRamp sq_swellRamp(const SqueezeConfig& config, const std::string& meshFile, const ConsoleOutput& console) {
+// 덱의 온도 하중이 swelling 의 것과 부딪히나 — 부딪히면 까닭. 종류 4(*LOAD_THERMAL_VARIABLE…)끼리는 함께 쓸 수 있으므로(Vol_I 33-151) 같은 절점에 걸 때만이다.
+// 요소로 거는 꼴과 풀 수 없는 세트는 걸리는 절점을 몰라 부딪힌다고 본다(NSIDEX · BOXID 로 뺀 절점도 세지 않는다)
+static std::string sq_thermalClash(const std::vector<const std::vector<std::string>*>& all, const Mesh& mesh, const std::set<int>& nodes) {
+    std::vector<SetDef> sets;
+    for (const auto* L : all)
+        for (auto& s : ct_parseSets(*L))
+            if (s.type == "NODE") sets.push_back(std::move(s));
+    ct_resolveSetRanges(sets, mesh);
+    for (const auto* L : all) {
+        const int deckFw = deckFieldWidth(*L);
+        for (size_t i = 0; i < L->size(); ++i) {
+            if (!KooRemapper::deckscan::isKeywordLine((*L)[i])) continue;
+            const std::string kw = KooRemapper::deckscan::kwBare(KooRemapper::deckscan::keywordToken((*L)[i]));
+            if (kw.rfind("*LOAD_THERMAL_", 0) != 0) continue;
+            const std::string has = "덱에 온도 하중(" + kw + ")이 이미 있다";
+            const bool bySet = kw == "*LOAD_THERMAL_VARIABLE", byNode = kw == "*LOAD_THERMAL_VARIABLE_NODE";
+            if (kw.rfind("*LOAD_THERMAL_VARIABLE", 0) != 0) return has + " — 종류가 다른 온도 하중은 함께 쓸 수 없다(Vol_I 33-151)";
+            if (!bySet && !byNode) return has + " — 요소로 거는 하중이라 부풀 절점에 걸리는지 모른다";
+            size_t card = 0, end = i + 1;
+            while (end < L->size() && !KooRemapper::deckscan::isKeywordLine((*L)[end])) ++end;
+            while (end > i + 1 && kw_trim((*L)[end - 1]).empty()) --end;   // 끝의 빈 줄은 여백이다
+            for (size_t j = i + 1; j < end; ++j) {
+                if (cardcut::isCommentLine((*L)[j])) continue;
+                if (bySet && card++ % 2 != 0) continue;   // 두 장이 한 벌 — 첫 장의 첫 칸이 NSID
+                const auto f = cardcut::cut((*L)[j], kw_cardWidth((*L)[i], deckFw)).f;
+                const std::string cell = f.empty() ? std::string() : kw_trim(f[0]);
+                int id = 0;
+                if (!cell.empty() && !KooRemapper::cards::flagInt(cell, id)) return has + " — " + (bySet ? "절점 세트" : "절점") + " 칸(" + cell + ")을 읽지 못했다";
+                if (byNode) {
+                    if (nodes.count(id)) return has + " — 부풀 절점 " + std::to_string(id) + " 에 걸려 온도가 겹친다";
+                    continue;
+                }
+                if (id == 0) return has + " — 모든 절점(NSID 0)에 걸려 온도가 겹친다";
+                const SetMembers m = ct_setMembers(sets, id, "NODE");
+                if (!m.found || !m.resolved) return has + " — 절점 세트 " + std::to_string(id) + " 를 풀지 못해(" + (m.found ? m.why : std::string("덱에 없다")) + ") 부풀 절점에 걸리는지 모른다";
+                for (int n : m.ids)
+                    if (nodes.count(n)) return has + " — 절점 세트 " + std::to_string(id) + " 가 부풀 절점 " + std::to_string(n) + " 을 담아 온도가 겹친다";
+            }
+        }
+    }
+    return std::string();
+}
+
+static sq_SwellRamp sq_swellRamp(const SqueezeConfig& config, const std::string& meshFile, const Mesh& mesh, const ConsoleOutput& console) {
     std::vector<std::string> lines;
     {
         std::ifstream f(meshFile);
@@ -57,7 +103,7 @@ static sq_SwellRamp sq_swellRamp(const SqueezeConfig& config, const std::string&
             lines.push_back(l);
         }
     }
-    const auto closure = KooRemapper::include_closure::read(meshFile, lines);
+    const auto closure = KooRemapper::include_closure::readScan(meshFile, lines);
     lines.resize(KooRemapper::deckscan::firstEndLine(lines));
     std::vector<const std::vector<std::string>*> all{&lines};
     for (const auto& f : closure.files) all.push_back(&f.lines);
@@ -72,14 +118,16 @@ static sq_SwellRamp sq_swellRamp(const SqueezeConfig& config, const std::string&
             if (!soln.empty() && !KooRemapper::cards::flagInt(soln, n)) r.why = "*CONTROL_SOLUTION 의 SOLN(" + soln + ")을 읽지 못해 온도를 정하는 열 해석이 켜졌는지 모른다";
             else if (n == 1 || n == 2) r.why = "열 해석을 켠 덱이라(*CONTROL_SOLUTION SOLN " + soln + ") 온도는 그 해석이 정한다";
         }
-        for (const auto& l : *L) {
-            if (!r.why.empty() || !KooRemapper::deckscan::isKeywordLine(l)) continue;
-            const std::string kw = KooRemapper::deckscan::kwBare(KooRemapper::deckscan::keywordToken(l));
-            if (kw.rfind("*LOAD_THERMAL_", 0) == 0) r.why = "덱에 온도 하중(" + kw + ")이 이미 있다";
-        }
         if (endtim <= 0) endtim = std::max(0.0, kw_readEndtime(*L));
         if (const kw_CardSlot s = kw_findCard(*L, "*CONTROL_TERMINATION"); s.line >= 0 && kw_cardCell((*L)[s.line], s.w, 0).rfind('&', 0) == 0)
             param = kw_cardCell((*L)[s.line], s.w, 0);
+    }
+    if (r.why.empty()) {
+        std::set<int> nodes;   // 부풀 절점
+        for (const auto& [eid, e] : mesh.getElements())
+            if (std::any_of(config.parts.begin(), config.parts.end(), [&](const PartSqueezeConfig& p) { return p.hasSwelling() && p.pid == e.partId; }))
+                mesh.forEachElementNode(e, [&](int nid) { nodes.insert(nid); });
+        r.why = sq_thermalClash(all, mesh, nodes);
     }
     if (!r.why.empty()) return r;
     r.time = config.swellingTime > 0 ? config.swellingTime : endtim;
@@ -514,7 +562,7 @@ int runSqueeze(const std::string& meshFile, const std::string& configFile,
     {
         const bool hasSwelling = std::any_of(config.parts.begin(), config.parts.end(), [](const PartSqueezeConfig& p) { return p.hasSwelling(); });
         sq_SwellRamp ramp;
-        if (hasSwelling) ramp = sq_swellRamp(config, meshFile, console);
+        if (hasSwelling) ramp = sq_swellRamp(config, meshFile, mesh, console);
         else if (config.swellingTime > 0) console.warning("swelling_time 은 쓰지 않았다 — swelling 을 적은 파트가 없다");
         std::set<int> rampNodes;   // 파트가 나눠 쓰는 절점도 한 번만
         for (const auto& partConfig : config.parts) {
