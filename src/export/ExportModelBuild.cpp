@@ -171,15 +171,15 @@ enum class NodeAs { Same, Cells, Odd, NoHold, Bad };   // 그대로 먹인다 ·
 // *NODE 한 줄 — NID X Y Z TC RC. 칸이 모두 수이거나 비었으면 칸이 이긴다(왼쪽 · 가운데 맞춤도). 칸에 맞춰 쓰지 않은 줄(낱말 하나가 두 칸에 걸친다)은 리더처럼 띄어쓰기로 본다
 NodeAs nodeByCells(const std::string& line, int fw, std::string& out) {
     using sv = std::string_view;
+    const bool comma = cards::commaCard(line);
     sv body(line);
-    body = body.substr(0, body.find('$'));
+    body = body.substr(0, cards::readLength(line, static_cast<size_t>(3 * fw + 3 * realFieldWidth(fw))));      // 여섯 칸 뒤의 글은 뺀다
     auto gap = [](char c) { return c == ' ' || c == '\t' || c == '\r'; };
     auto trimmed = [&](sv s) { while (!s.empty() && gap(s.front())) s.remove_prefix(1); while (!s.empty() && gap(s.back())) s.remove_suffix(1); return s; };
     std::array<sv, 6> cell{}, word{};
     size_t words = 0;
-    bool comma = false;
     for (size_t i = 0; i < body.size();) {
-        if (gap(body[i]) || body[i] == ',') { comma = comma || body[i] == ','; ++i; continue; }
+        if (gap(body[i]) || body[i] == ',') { ++i; continue; }
         size_t j = i;
         while (j < body.size() && !gap(body[j]) && body[j] != ',') ++j;
         if (words < 6) word[words] = body.substr(i, j - i);
@@ -233,7 +233,7 @@ std::string filledCard(const std::string& line, int fw, size_t least) {
 }
 // 그럴 줄인지 빨리 보는 것 — 셸은 여섯 칸이 안 되는 줄도 든다(걸음이 카드마다 다시 본다)
 bool mayHaveBlank(const std::string& line, int fw, bool shell) {
-    if (const size_t c = line.find(','); c != std::string::npos) {
+    if (cards::commaCard(line)) {
         size_t commas = 0;
         bool empty = true;
         for (const char ch : line) {
@@ -513,7 +513,7 @@ std::map<int, std::vector<size_t>> Builder::sectionLines() const {
         const bool section = b.begin < b.end && b.keyword.rfind("*SECTION_", 0) == 0;
         if (!section && b.keyword.rfind("*KEYWORD", 0) != 0) continue;
         for (size_t i = b.begin; i < b.end; ++i) {
-            text.push_back(i > b.begin && !cardcut::isCommentLine(L()[i]) && L()[i].find(',') != std::string::npos ? kw_fixedFromFree(L()[i], cardWidth(b)) : L()[i]);
+            text.push_back(i > b.begin && !cardcut::isCommentLine(L()[i]) && cards::commaCard(L()[i]) ? kw_fixedFromFree(L()[i], cardWidth(b)) : L()[i]);
             at.push_back(i);
         }
         const std::string kw = bareTitle(b.keyword);
@@ -1015,7 +1015,7 @@ void Builder::readSets() {
             const std::string& line = L()[d[k]];
             if (title && k == 0) { rows.push_back(cardcut::isBlank(line) ? std::string(kBlankTitle) : line); continue; }
             if (cards::hasParameterRef(line)) { trouble = std::string("세트 카드에 변수 참조(&)가 있다 — ") + kNoVariables; break; }
-            if (w == 10 || line.find(',') != std::string::npos) { rows.push_back(line); continue; }
+            if (w == 10 || cards::commaCard(line)) { rows.push_back(line); continue; }
             std::string row;
             for (const auto& f : cards::fieldsFixed(line, w)) {
                 if (f.size() > 10) { trouble = "20 칸 세트 카드의 값이 10 칸을 넘는다: " + f; break; }

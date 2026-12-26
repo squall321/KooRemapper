@@ -39,7 +39,7 @@ const Ref kRefs[] = {
 bool refersFrom(const Ref& f, const std::string& kw) { const size_t n = std::strlen(f.key); return f.key[n - 1] == '*' ? kw.compare(0, n - 1, f.key, n - 1) == 0 : kw == f.key; }
 
 std::vector<std::string> slice(const std::string& l, const std::string& cells, int iw) {     // 칸 배치대로(쉼표면 낱말대로)
-    if (l.find(',') != std::string::npos) return cardcut::cut(l, 10).f;
+    if (cards::commaCard(l)) return cardcut::cut(l, 10).f;
     std::vector<std::string> f;
     size_t p = 0;
     for (const char c : cells) {
@@ -262,14 +262,17 @@ void OrWriter::plainCards(Ledger& led) {
         const std::string& kw = B(b).keyword;
         const int bi = static_cast<int>(b), w = width(b);
         // 카드 줄 끝의 주석 — starter 는 80 칸 안의 `$` 를 수로 읽으려다 멈추고(오류 100104), 칸 뒤에 있어도 그 안의 쉼표가 여기서 칸 구분으로 읽힌다. 제목의 `$` 는 글이다
+        // 80 칸 뒤의 글(LS-DYNA 는 읽지 않는다 — Vol_I 2-27)도 쉼표가 들면 starter 가 그 줄을 쉼표 꼴로 읽는다
+        const int fw = keywordFieldWidth(L()[B(b).begin], m_.deck.fieldWidth);
+        auto remarkAt = [&](const std::string& l) { const size_t c = cards::cardLength(l, fw); return c < l.size() && (l[c] == '$' || l.find(',', c) != std::string::npos) ? c : std::string::npos; };
         bool remark = false;
-        for (size_t j = B(b).begin + 1; j < B(b).end && !remark; ++j) remark = L()[j].find('$') != std::string::npos && !cardcut::isCommentLine(L()[j]);
+        for (size_t j = B(b).begin + 1; j < B(b).end && !remark; ++j) remark = !cardcut::isCommentLine(L()[j]) && remarkAt(L()[j]) != std::string::npos;
         if (remark && kw != "*TITLE") {
             std::vector<size_t> at = cardsOf(b);
             if (const auto parts = partCards(b); !parts.empty()) { at.clear(); for (const Card& c : parts) at.insert(at.end(), c.all.begin() + 1, c.all.end()); }
             else if (starts(kw, "*PART_") && !at.empty()) at.erase(at.begin());
             for (const size_t j : at) {
-                const size_t c = L()[j].find('$');
+                const size_t c = remarkAt(L()[j]);
                 if (c == std::string::npos) continue;
                 own(j).resize(c);
                 ++remarks;
@@ -310,7 +313,7 @@ void OrWriter::plainCards(Ledger& led) {
             std::map<size_t, std::string> v;
             for (size_t i = 0; i < d.size() && ok; ++i) {
                 const std::string& l = L()[d[i]];
-                if (title.count(d[i]) || cardcut::isBlank(l) || l.find(',') != std::string::npos || (curve && i > (endsWith(kw, "_TITLE") ? 1u : 0u))) continue;
+                if (title.count(d[i]) || cardcut::isBlank(l) || cards::commaCard(l) || (curve && i > (endsWith(kw, "_TITLE") ? 1u : 0u))) continue;
                 std::string s;
                 if (id.count(d[i]) || starts(kw, "*PARAMETER_EXPRESSION")) s = cell(deckscan::trim(l.substr(0, 20)), cw, ok, rounded) + (l.size() > 20 ? l.substr(20) : std::string());
                 else if (cells) {
@@ -364,7 +367,7 @@ void OrWriter::plainCards(Ledger& led) {
         if (motion)
             for (const Card& c : cardsWithId(b)) {
                 auto f = cut(b, c.line);
-                const bool comma = L()[c.line].find(',') != std::string::npos;
+                const bool comma = cards::commaCard(L()[c.line]);
                 f.resize(std::max<size_t>(f.size(), 8));
                 if (!comma && (cw < 20 || (!deckscan::trim(f[5]).empty() && !deckscan::trim(f[6]).empty()))) continue;
                 for (const size_t k : {4, 5, 6, 7}) if (deckscan::trim(f[k]).empty()) f[k] = k == 5 ? "0" : "0.0";       // 빈 VID 면 VAD 를 좌표계로 읽어 오류 137, 빈 DEATH 면 0 에 꺼진다(재 봄)
@@ -377,7 +380,7 @@ void OrWriter::plainCards(Ledger& led) {
             for (size_t r = 0; r < rows.size(); ++r) {
                 const size_t j = rows[r];
                 auto f = cut(b, j);
-                const bool comma = L()[j].find(',') != std::string::npos;
+                const bool comma = cards::commaCard(L()[j]);
                 // _GENERAL 의 옵션 이름 — 칸의 왼쪽 끝에서 대문자로 시작하지 않으면 starter 가 멈춘다(오류 1906 — 재 봄)
                 const std::string name = r && !f.empty() && kw.find("_GENERAL") != std::string::npos ? deckscan::upper(deckscan::trim(f[0])) : std::string();
                 const bool move = !name.empty() && (f[0] != name || L()[j].compare(0, name.size(), name) != 0);
@@ -398,7 +401,7 @@ void OrWriter::plainCards(Ledger& led) {
                 auto f = cut(b, rows[r]);
                 const std::string op = !r || layers || f.empty() ? std::string() : deckscan::upper(deckscan::trim(f[0]));      // 변환의 이름 — 소문자로도 적는다
                 const bool lower = !op.empty() && op != deckscan::trim(f[0]);
-                if (L()[rows[r]].find(',') == std::string::npos && !lower) continue;
+                if (!cards::commaCard(L()[rows[r]]) && !lower) continue;
                 if (lower) f[0] = op;
                 std::string s;
                 for (const std::string& x : f) s += cell(x, cw, ok, rounded);
@@ -1010,7 +1013,7 @@ void OrWriter::particles(Ledger& led) {
             if (!why.empty()) { cutLines(b, {j}); ++lost[why]; continue; }
             bool ok = true, rounded = false;
             auto line = [&](int nid) { return cell(std::to_string(nid), iw, ok, rounded) + cell(id, iw, ok, rounded) + cell(volume ? newnoderefs::realField(mass, rw) : deckscan::trim(f[2]), rw, ok, rounded); };
-            if (volume || L()[j].find(',') != std::string::npos) lineOf(b, j) = line(idOf(f, 0));
+            if (volume || cards::commaCard(L()[j])) lineOf(b, j) = line(idOf(f, 0));
             weighed += volume;
             if (idOf(f, 3) > idOf(f, 0)) for (const Node& n : m_.nodes) if (n.id > idOf(f, 0) && n.id <= idOf(f, 3)) more.push_back(line(n.id));
         }
@@ -1073,7 +1076,7 @@ void OrWriter::frictions(Ledger& led) {
         for (size_t r = 1; r < rows.size() && out_[b].keep; ++r) {      // PSET 은 대문자 · 고정폭으로만 읽힌다(소문자는 파트로 읽어 오류 1590 · 쉼표는 오류 100104)
             auto f = cut(b, rows[r]);
             if (isCut(b, rows[r]) || (!pairOfSets(f, 0) && !pairOfSets(f, 1))) continue;
-            const bool comma = L()[rows[r]].find(',') != std::string::npos;
+            const bool comma = cards::commaCard(L()[rows[r]]);
             f.resize(8);
             bool turn = comma;
             for (const size_t k : {6, 7}) { const std::string t = deckscan::upper(deckscan::trim(f[k])); turn = turn || t != deckscan::trim(f[k]); f[k] = t; }

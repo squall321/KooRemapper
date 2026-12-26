@@ -113,7 +113,7 @@ std::vector<Contact> readContacts(const std::vector<std::string>& L, int deckFw,
 // ── 줄 고치기 ────────────────────────────────────────────────────────────────
 // 칸 하나 바꾸기 — 쉼표 꼴이면 그 토막만(칸 수가 모자라면 채운다), 아니면 열 칸 자리에
 std::string setField(const std::string& line, size_t field, const std::string& v) {
-    if (line.find(',') == std::string::npos) return kw_setField(line, static_cast<int>(field) * 10, 10, v);
+    if (!cards::commaCard(line)) return kw_setField(line, static_cast<int>(field) * 10, 10, v);
     std::vector<std::string> t;
     std::string cur;
     for (char c : line) {

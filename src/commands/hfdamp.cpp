@@ -298,7 +298,7 @@ static HFParseResult hf_parseKFile(const std::vector<std::string>& lines) {
             int pid = 0, sec = 0, mid = 0;
             bool ok = toks.size() >= 3 && KooRemapper::cards::toInt(toks[0], pid) && KooRemapper::cards::toInt(toks[1], sec) &&
                       KooRemapper::cards::toInt(toks[2], mid);
-            if (!ok && line.find(',') == std::string::npos) {
+            if (!ok && !KooRemapper::cards::commaCard(line)) {
                 const auto f = KooRemapper::cards::fieldsFixed(line, cw);
                 ok = !f.empty() && KooRemapper::cards::toInt(f[0], pid);
                 mid = 0;   // 빈 MID 칸은 0(재질 없음 — 아래 시간 간격 셈이 건너뛴다)

@@ -97,7 +97,7 @@ static bool idsFitField(const Mesh& mesh, int fw, bool shellsFromMesh, std::stri
 // 절점 줄의 칸 from 부터를 nodes[at…] 로 바꾼 줄 — 다른 칸(EID · PID)은 그대로. 콤마 줄은 콤마로 잇는다
 static std::string withNodes(const std::string& line, int fw, int from, int at, const std::vector<int>& nodes) {
     auto f = deckscan::cardFields(line, fw);
-    const bool comma = line.find(',') != std::string::npos;
+    const bool comma = cards::commaCard(line);
     std::ostringstream out;
     for (size_t q = 0; q < f.size(); ++q) {
         const size_t n = static_cast<size_t>(at) + q - static_cast<size_t>(from);

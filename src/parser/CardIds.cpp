@@ -280,7 +280,7 @@ void references(const std::vector<std::string>& L, int fw, const std::function<v
         if (kw.rfind("*ELEMENT_MASS_", 0) == 0) {         // 요소 카드의 폭이다 — 번호는 정수 칸(8), 질량은 실수 칸(16)
             const size_t i = static_cast<size_t>(keywordFieldWidth(L[b.kwLine], fw)), r = static_cast<size_t>(realFieldWidth(static_cast<int>(i)));
             for (size_t li : b.data) {
-                const auto comma = L[li].find(',') != std::string::npos ? cardcut::cut(L[li], w).f : std::vector<std::string>();
+                const auto comma = cards::commaCard(L[li]) ? cardcut::cut(L[li], w).f : std::vector<std::string>();
                 auto cell = [&](size_t at, size_t q) { return comma.empty() ? whole({at < L[li].size() ? deckscan::trim(L[li].substr(at, i)) : std::string()}, 0) : whole(comma, q); };
                 if (kw == "*ELEMENT_MASS_NODE_SET") say('n', cell(i, 1), li);
                 if (kw.rfind("*ELEMENT_MASS_PART", 0) == 0) say('f', cell(i + 2 * r, 3), li);
@@ -291,7 +291,7 @@ void references(const std::vector<std::string>& L, int fw, const std::function<v
         if (kw == "*PART_MOVE") {                         // PID(8) XMOV YMOV ZMOV(16) CID IFSET(8) — IFSET 1 이면 PID 가 파트 세트다
             for (size_t li : b.data) {
                 std::vector<std::string> f;
-                if (L[li].find(',') != std::string::npos) f = cells(static_cast<size_t>(std::find(b.data.begin(), b.data.end(), li) - b.data.begin()));
+                if (cards::commaCard(L[li])) f = cells(static_cast<size_t>(std::find(b.data.begin(), b.data.end(), li) - b.data.begin()));
                 else for (const auto& [at, n] : {std::pair<size_t, size_t>{0, 8}, {8, 16}, {24, 16}, {40, 16}, {56, 8}, {64, 8}}) f.push_back(at < L[li].size() ? deckscan::trim(L[li].substr(at, n)) : std::string());
                 if (whole(f, 5) == 1) say('p', whole(f, 0), li);
             }

@@ -657,7 +657,7 @@ AuxCardReadings auxCardReadings(const AuxElementCard& a, const std::string& line
     if (cmt != std::string::npos) body.erase(cmt);
     while (!body.empty() && (body.back() == ' ' || body.back() == '\t')) body.pop_back();
     r.contentLen = body.size();
-    if (body.find(',') != std::string::npos) {               // 자유형식 — 콤마 토큰이 곧 칸 차례 · 열 자리 없음
+    if (cards::commaCard(body)) {               // 자유형식 — 콤마 토큰이 곧 칸 차례 · 열 자리 없음
         r.comma = true;
         r.manual.f = deckscan::cardFields(body, fw);
         r.manualClean = std::none_of(r.manual.f.begin(), r.manual.f.end(), hasInnerBlank);
@@ -820,7 +820,7 @@ bool auxOptNodesPlaceable(const AuxElementCard& a, int cardLine, const std::stri
     while (!body.empty() && (body.back() == '\r' || body.back() == '\n')) body.pop_back();
     const size_t cmt = body.find('$');
     if (cmt != std::string::npos) body.erase(cmt);
-    if (body.find(',') != std::string::npos) return false;   // 콤마 자유형식 — 칸 자리가 없다
+    if (cards::commaCard(body)) return false;   // 콤마 자유형식 — 칸 자리가 없다
     const size_t w = static_cast<size_t>(auxOptTableWidth(fw));
     for (int q : *fields) {
         const size_t c0 = static_cast<size_t>(q) * w;
@@ -845,7 +845,7 @@ AuxOptNodeReadings auxOptNodeReadings(const AuxElementCard& a, int cardLine, con
     const size_t cmt = body.find('$');
     if (cmt != std::string::npos) body.erase(cmt);
     const int w = auxOptTableWidth(fw);
-    const bool comma = body.find(',') != std::string::npos;
+    const bool comma = cards::commaCard(body);
     const auto fx = comma ? deckscan::cardFields(body, w) : cards::fieldsFixed(body, w);
     for (int q : *fields) {
         const size_t k = static_cast<size_t>(q);
@@ -1002,7 +1002,7 @@ bool compositePlyLine(const std::string& line, int intFw) {
     const size_t cm = body.find('$');   // 꼬리 주석은 칸이 아니다
     if (cm != std::string::npos) body.erase(cm);
     std::string f4;
-    if (body.find(',') != std::string::npos) {
+    if (cards::commaCard(body)) {
         size_t a = 0;
         for (int k = 0; k < 3 && a != std::string::npos; ++k) {
             a = body.find(',', a);

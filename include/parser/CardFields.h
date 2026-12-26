@@ -10,12 +10,14 @@
 //
 // @lat: [[modules/parser]]
 
+#include <algorithm>
 #include <cctype>
 #include <cerrno>
 #include <cstdlib>
 #include <cstring>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace KooRemapper {
@@ -64,6 +66,29 @@ inline std::vector<std::string> fieldsFixed(const std::string& line, int fw) {
     for (size_t i = 0; i < line.size(); i += (size_t)fw)
         out.push_back(trim(line.substr(i, (size_t)fw)));
     return out;
+}
+
+// 쉼표로 가른 자유 형식의 카드 줄인가 — 덱의 카드를 읽고 고쳐 쓰는 자리는 모두 이것으로 가른다(2026-12-26).
+// 한 카드 안에서 고정 칸과 쉼표를 섞지 못하고 80 칸 뒤는 읽히지 않는다(Vol_I 2-27). 그래서 쉼표 줄은 **첫 쉼표 앞이 낱말 하나(또는 빈 칸)**인 줄이다.
+// 고정 칸 카드 뒤에 붙은 글(`… 0.3  $ 강철, 상온` · 80 칸 뒤의 메모)의 쉼표는 표지가 아니다. 예전엔 자리마다 `find(',')` 로 보아 그런 줄을 쉼표로
+// 갈랐다 — 첫 칸이 「1  7.85E-9 …  $ 강철」 이 되어 재질 · 파트 · 섹션을 못 찾거나(rc 1) 새 번호가 있는 번호와 겹쳤다(rc 0).
+// `*PARAMETER` 의 이름 칸만 낱말이 둘이다 — 「R   SHLTHK, 2.0」(형 글자와 이름을 띄어 적어도 같은 이름이다 · Vol_I 36-3)
+inline bool commaCard(const std::string& line) {
+    const size_t c = line.find(',');
+    if (c == std::string::npos || line.find('$') < c) return false;
+    const auto next = [&](size_t p) { return line.find_first_not_of(" \t", std::min(line.find_first_of(" \t", p), c)); };   // p 의 낱말 뒤 첫 글자
+    const size_t a = line.find_first_not_of(" \t"), b = next(a);
+    if (b == c) return true;
+    const bool parameter = std::string("RrIiCc").find(line[a]) != std::string::npos && (line[a + 1] == ' ' || line[a + 1] == '\t');
+    return parameter && next(b) == c;
+}
+
+// 고정폭으로 자른 칸 안에 빈칸이 남았나 — 칸이 어긋난 줄이다. 80 칸(20 칸 카드는 여덟 칸)에서 시작하는 칸부터는 LS-DYNA 가 읽지 않아 보지 않는다
+inline bool misalignedCells(const std::vector<std::string>& f, int fw) {
+    const size_t read = static_cast<size_t>(std::max(80, 8 * fw));
+    for (size_t k = 0; k < f.size() && k * static_cast<size_t>(fw) < read; ++k)
+        if (f[k].find_first_of(" \t") != std::string::npos) return true;
+    return false;
 }
 
 inline bool toInt(const std::string& s, int& v) {
@@ -115,6 +140,26 @@ inline bool realText(const char* b, const char* e) {
     return power > 0 && b == e && (letter || (sign && dot && power <= 3));
 }
 inline bool realText(const std::string& s) { return realText(s.data(), s.data() + s.size()); }
+
+// 줄에서 카드로 읽는 앞부분의 길이 — `$` 뒤는 글이다. 쉼표 줄이 아니면 columns 뒤에서 **수가 아닌 낱말**부터도 글이다. 수는 남긴다 — 칸보다 넓게 띄어 쓴 줄
+// (리포의 예제 · 자체 산출)과 I10 덱의 요소 줄(열 칸 = 100 칸)의 값이다
+inline size_t readLength(const std::string& line, size_t columns) {
+    const size_t end = std::min(line.find('$'), line.size());
+    if (end <= columns || commaCard(line)) return end;
+    const auto gap = [&](size_t p) { return line[p] == ' ' || line[p] == '\t' || line[p] == '\r' || line[p] == '\n'; };
+    size_t a = columns;
+    if (!gap(a - 1))                                         // 끝 칸에 걸친 낱말 — 붙여 쓴 번호면 남기고, 끝 칸에 바로 붙은 글이면 그 칸까지다
+        for (; a < end && !gap(a); ++a)
+            if (std::string_view("0123456789+-.eEdD").find(line[a]) == std::string_view::npos) return columns;
+    while ((a = line.find_first_not_of(" \t\r\n", a)) < end) {
+        const size_t b = std::min(line.find_first_of(" \t\r\n", a), end);
+        if (!realText(line.data() + a, line.data() + b)) return a;
+        a = b;
+    }
+    return end;
+}
+// 보통의 카드는 80 칸(20 칸 카드는 여덟 칸 = 160 칸)까지 읽힌다(Vol_I 2-27)
+inline size_t cardLength(const std::string& line, int fw) { return readLength(line, static_cast<size_t>(std::max(80, 8 * fw))); }
 
 // 글의 앞머리 실수 — std::stod 와 같은 규칙(앞 공백은 넘기고, 수가 없거나 넘치면 false 이고 v 는 그대로)에 위의 두 꼴을 더한다
 inline bool leadReal(const char* b, const char* e, double& v) {

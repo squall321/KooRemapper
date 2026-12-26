@@ -98,16 +98,16 @@ inline void insertBeforeFirstEnd(std::vector<std::string>& lines, const std::vec
 
 // ── 카드 칸 ──────────────────────────────────────────────────────────────────
 
-// 카드 줄을 칸으로 나눈다 — 콤마가 있으면 자유형식, 아니면 **고정폭**.
+// 카드 줄을 칸으로 나눈다 — 쉼표 줄(`cards::commaCard`)이면 자유형식, 아니면 **고정폭**. 카드 뒤의 글(`$` · 80 칸 뒤 — `cards::cardLength`)은 뺀다.
 //
 // ⚠ 공백 토큰으로 되돌리는 것은 고정폭 칸 하나에 두 수가 들어 있을 때(= 덱이 실제로 어긋나
 // 있을 때)뿐이다. 되돌림을 먼저 하면 요청서 §6 의 사고가 그대로 재현된다 — 절점 ID 8자리가
 // 8칸을 꽉 채워 공백이 사라지고, `split()` 이 두 토큰으로 읽어 그 줄을 2줄 포맷으로 오판하며
 // **연결성이 통째로 뒤섞인다**. 폭을 아는 자리에서는 폭만 믿는다.
 inline std::vector<std::string> cardFields(const std::string& line, int fw) {
-    std::string body = line;
+    std::string body = line.substr(0, cards::cardLength(line, fw));
     while (!body.empty() && (body.back() == '\r' || body.back() == '\n')) body.pop_back();
-    if (body.find(',') != std::string::npos) {
+    if (cards::commaCard(body)) {
         std::vector<std::string> out;
         std::string tok;
         for (char c : body) {
@@ -118,10 +118,7 @@ inline std::vector<std::string> cardFields(const std::string& line, int fw) {
         return out;
     }
     std::vector<std::string> out = fieldsFixed(body, fw);
-    bool misaligned = false;
-    for (const auto& f : out)
-        if (f.find(' ') != std::string::npos || f.find('\t') != std::string::npos) misaligned = true;
-    if (!misaligned) return out;
+    if (!cards::misalignedCells(out, fw)) return out;
     // 칸이 어긋난 덱 — 여기서만 공백 토큰으로 읽는다
     out.clear();
     std::istringstream iss(body);
@@ -139,8 +136,7 @@ inline int fieldInt(const std::vector<std::string>& f, size_t i) {
 
 // 줄의 첫 칸 글자(고정폭 w · 쉼표 줄은 첫 쉼표 앞 · 앞뒤 공백 뺌)
 inline std::string firstField(const std::string& l, int w) {
-    const size_t comma = l.find(',');
-    return trim(comma != std::string::npos ? l.substr(0, comma) : l.substr(0, std::min(l.size(), static_cast<size_t>(w))));
+    return trim(l.substr(0, cards::commaCard(l) ? l.find(',') : std::min(l.find('$'), static_cast<size_t>(w))));
 }
 
 // 줄의 첫 칸(`firstField`)이 정수 글자면 그 값(0 보다 크고 int 안) — 부호 `+` · 앞의 0 · 칸 폭을 다 채운 수(10 칸의 `1000000006` ·

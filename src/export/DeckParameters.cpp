@@ -241,10 +241,10 @@ std::vector<Raw> rawDefs(const Deck& deck, const Block& b, bool expression, size
         const std::string& l = deck.lines[j];
         if (cardcut::isCommentLine(l) || cardcut::isBlank(l)) continue;
         const std::string body = stripped(l);
-        const size_t comma = body.find(',');
+        const size_t comma = cards::commaCard(body) ? body.find(',') : std::string::npos;      // 「R x  max(a,b)」 의 쉼표는 함수의 것이다
         if (expression) {
             if (!v.empty() && cardcut::isBlank(body.substr(0, w))) { v.back().text += " " + deckscan::trim(body); continue; }        // 앞 10 칸이 비면 이어 적은 식이다
-            const bool free = comma != std::string::npos && body.substr(0, comma).find('(') == std::string::npos;     // 「R x  max(a,b)」 의 쉼표는 함수의 것이다
+            const bool free = comma != std::string::npos;
             const std::string head = deckscan::trim(free ? body.substr(0, comma) : body.substr(0, w)), rest = free ? body.substr(comma + 1) : body.size() > w ? body.substr(w) : std::string();
             if (!head.empty()) v.push_back({j, head, rest});
             continue;
@@ -415,7 +415,7 @@ void resolveParameters(Deck& d, std::vector<Mark>& marks) {
             };
             const std::string tail = l.substr(body.size());
             if (text) {}
-            else if (body.find(',') != std::string::npos) {   // 자유형식 — <식> 안의 쉼표는 식의 것이다
+            else if (cards::commaCard(body)) {   // 자유형식 — <식> 안의 쉼표는 식의 것이다
                 std::string out, f;
                 int depth = 0;
                 auto put = [&] { const std::string v = f.find_first_of("&<") == std::string::npos ? std::string() : valueOf(f, 20, out.size()); out += v.empty() ? f : v; f.clear(); };
@@ -475,7 +475,7 @@ void resolveParameters(Deck& d, std::vector<Mark>& marks) {
                     if (before.empty() || before == "-" || before == "+") {
                         size_t from = std::min(now.find_first_not_of(' ', p + 1), now.size()), to = from;
                         while (to < now.size() && nameChar(now[to])) ++to;
-                        if (now.find(',', p) < from || (now.find(',') == std::string::npos && from >= (p / w + 1) * w)) to = from;      // 다음 칸의 글이다
+                        if (now.find(',', p) < from || (!cards::commaCard(now) && from >= (p / w + 1) * w)) to = from;      // 다음 칸의 글이다
                         d.undefined[j].insert(to > from ? "& " + now.substr(from, to - from) : "&");
                         continue;
                     }

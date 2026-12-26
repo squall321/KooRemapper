@@ -755,7 +755,7 @@ struct Writer {
     size_t curLine = 0;
 
     bool commaRefuse(const std::string& line) {
-        if (!rm.on || line.find(',') == std::string::npos) return false;
+        if (!rm.on || !KooRemapper::cards::commaCard(line)) return false;
         if (commaLines.size() < 50) commaLines.push_back((curPath ? *curPath : std::string()) + ":" + std::to_string(curLine) + " " + kw);
         ++commaCount;
         return true;
@@ -1271,7 +1271,7 @@ struct Writer {
 // 칸이 깨진 콤마 줄 — 콤마로 가른 칸 안에 공백이 낀다(번호를 콤마 줄의 칸 차례 × 폭 자리에 덮어쓴 꼴 「       1102,103,       1 …」).
 // 되읽기가 절점 · 요소 · 세트 멤버로 읽는 줄만 본다(제목 · 곡선 줄은 보지 않는다)
 bool malformedCommaLine(const std::string& line) {
-    if (line.find(',') == std::string::npos) return false;
+    if (!KooRemapper::cards::commaCard(line)) return false;
     std::string tok;
     auto bad = [](const std::string& t) { return trim(t).find_first_of(" \t") != std::string::npos; };
     for (char c : line) {

@@ -1,4 +1,5 @@
 // CNRB 체결점 하나를 Side A/B 두 강체로 쪼개고 그 사이를 제로길이 discrete beam(ELFORM=6) 하나로 잇는 op
+#include "parser/CardCut.h"       // looksLikeData — 제목이 빠진 카드의 데이터 줄
 #include "parser/DeckScan.h"      // isKeywordLine — 리더와 같은 1열 키워드 규칙
 #include "parser/ElementCardLayout.h"
 #include "parser/OutputGuard.h"   // 쓸 파일이 읽는 파일을 덮는지(2026-11-07)
@@ -106,36 +107,9 @@ static bool cg_parseIntStrict(const std::string& s, int& out) {
     return true;
 }
 
-// 줄이 '데이터 줄 모양' 인가 — src/assembly/ModelAssembler.cpp 의 matLineLooksLikeData 소형 사본.
-// (그 함수는 어셈블러 내부라 여기서 링크해 쓸 수 없다. 판정 규칙은 정본과 같아야 한다.)
-// 빈 칸을 뺀 모든 칸이 수이고 칸이 둘 이상이면 데이터 줄이다. '_TITLE' 카드에서 제목 줄이 빠진 덱을
-// 가려내는 자리 — cnrb2solid 처럼 '첫 비-$ 줄을 무조건 제목' 으로 먹으면 PID/NSID 를 한 줄 밀려 읽는다.
-static bool cg_looksLikeDataLine(const std::string& raw) {
-    std::string line = raw;
-    if (!line.empty() && line.back() == '\r') line.pop_back();
-    if (line.find_first_not_of(" \t") == std::string::npos) return false;
-    std::vector<std::string> fields;
-    if (line.find(',') != std::string::npos) {
-        size_t pos = 0;
-        while (pos <= line.size()) {
-            size_t c = line.find(',', pos);
-            if (c == std::string::npos) { fields.push_back(line.substr(pos)); break; }
-            fields.push_back(line.substr(pos, c - pos));
-            pos = c + 1;
-        }
-    } else {
-        for (size_t c = 0; c < line.size(); c += 10) fields.push_back(line.substr(c, 10));
-    }
-    int numeric = 0;
-    for (const auto& f : fields) {
-        size_t b = f.find_first_not_of(" \t");
-        if (b == std::string::npos) continue;
-        size_t e = f.find_last_not_of(" \t");
-        if (!KooRemapper::cards::realText(f.data() + b, f.data() + e + 1)) return false;
-        ++numeric;
-    }
-    return numeric >= 2;
-}
+// 줄이 '데이터 줄 모양' 인가('_TITLE' 카드에서 제목 줄이 빠진 덱을 가려낸다) — cnrb2solid 처럼 '첫 비-$ 줄을 무조건 제목' 으로 먹으면
+// PID/NSID 를 한 줄 밀려 읽는다.
+using KooRemapper::cardcut::looksLikeData;
 
 // 요소 줄 토큰 — 공백으로 나누되, 8자리 ID 가 칸을 꽉 채워 공백 없이 붙은 줄이면 8칸 고정폭으로 다시 읽는다
 static std::vector<std::string> cg_elemTokens(const std::string& line) {
@@ -221,7 +195,7 @@ static std::map<int, CgSetDef> cg_parseNodeSets(const std::vector<std::string>& 
             if (!titleSkipped) {
                 titleSkipped = true;
                 // 제목 줄이 빠진 덱이면 이 줄이 이미 데이터 줄이다 — 먹지 않는다
-                if (!cg_looksLikeDataLine(lines[j])) continue;
+                if (!looksLikeData(lines[j])) continue;
             }
             if (!headerDone) { sid = cg_toInt(cg_field10(lines[j], 0)); headerDone = true; continue; }
             if (!supported) continue;
@@ -258,7 +232,7 @@ static std::vector<CgCnrbDef> cg_parseCnrbs(const std::vector<std::string>& line
             if (jt.empty() || jt[0] == '$') continue;
             if (!titleSkipped) {
                 titleSkipped = true;
-                if (!cg_looksLikeDataLine(lines[j])) continue;   // 진짜 제목 줄만 건너뛴다
+                if (!looksLikeData(lines[j])) continue;   // 진짜 제목 줄만 건너뛴다
             }
             ++def.dataLines;
             if (def.dataLines == 1) {
@@ -395,17 +369,17 @@ static CgUsedIds cg_scanUsedIds(const std::vector<std::string>& lines) {
             continue;
         }
         if (kind == PART) {                            // *PART 는 (제목,데이터) 쌍이 되풀이된다
-            if (!cg_looksLikeDataLine(ln)) continue;   // 제목 줄
+            if (!looksLikeData(ln)) continue;   // 제목 줄
             int pid = cg_toInt(cg_field10(ln, 0));
             if (pid > 0) u.part.insert(pid);
             continue;
         }
         // SECTION·DEFINE_CURVE·DEFINE_COORDINATE — 제목 줄은 '_TITLE 이면 한 줄' 로만 건넌다(cg_parseNodeSets 와 같은 판정).
-        // 여기서 cg_looksLikeDataLine 으로 거르면 칸이 하나뿐인 헤더 줄(예: *DEFINE_CURVE_TITLE 의 LCID)이
+        // 여기서 looksLikeData 로 거르면 칸이 하나뿐인 헤더 줄(예: *DEFINE_CURVE_TITLE 의 LCID)이
         // 통째로 걸러지고 다음 데이터 줄이 ID 로 등록돼 충돌 검사가 죽는다.
         if (titlePending) {
             titlePending = false;
-            if (!cg_looksLikeDataLine(ln)) continue;   // 진짜 제목 줄만 건넌다
+            if (!looksLikeData(ln)) continue;   // 진짜 제목 줄만 건넌다
         }
         // *DEFINE_COORDINATE_* 는 한 키워드 아래 여러 좌표계를 쌓는 것이 정상 입력이라 '첫 데이터 줄만'
         // 으로는 두 번째부터를 놓쳐 CID 가 중복된 덱이 조용히 나간다(CID 는 "A unique number must be
@@ -472,7 +446,7 @@ static void cg_scanDeadSids(const std::vector<std::string>& lines,
         if (tr.empty()) continue;
         if (cg_isKeyword(lines[i])) { kw = cg_keyword(tr); firstData = true; continue; }
         if (kw.empty() || tr[0] == '$') continue;
-        if (!cg_looksLikeDataLine(lines[i])) continue;
+        if (!looksLikeData(lines[i])) continue;
         bool isFirst = firstData;
         firstData = false;
 
@@ -780,7 +754,7 @@ int cnrb2spring_apply(std::vector<std::string>& lines,
             std::string tr = cg_trim(ln);
             if (tr.empty()) continue;
             if (cg_isKeyword(ln)) { kw = cg_keyword(tr); continue; }
-            if (tr[0] == '$' || tr.find(',') == std::string::npos) continue;
+            if (tr[0] == '$' || !KooRemapper::cards::commaCard(tr)) continue;
             if (kw == "*NODE" || kw.rfind("*ELEMENT_", 0) == 0 || kw.rfind("*SET_NODE", 0) == 0 ||
                 kw.rfind("*CONSTRAINED_NODAL_RIGID_BODY", 0) == 0) {
                 console.error("[cnrb2spring] " + kw + " 에 콤마 자유형식 줄이 있습니다: " + tr +

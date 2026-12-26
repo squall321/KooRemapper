@@ -27,7 +27,7 @@ bool commentLine(const std::string& l) { return !l.empty() && l[0] == '$'; }
 
 // 묶음 한 벌의 데이터 줄 수(`_TITLE` 제목 줄은 뺀다) — 모르면 -1. Vol II R16 의 카드 요약 그대로(MaterialIds.h 머리말)
 int setRows(const std::string& base, const std::string& card1, int w) {
-    if (card1.find(',') != std::string::npos) return -1;   // 자유 형식 — 칸 자리를 모른다
+    if (cards::commaCard(card1)) return -1;   // 자유 형식 — 칸 자리를 모른다
     const bool fluid = base == "*MAT_ELASTIC_FLUID" || base == "*MAT_001_FLUID";
     if (fluid || base == "*MAT_ELASTIC" || base == "*MAT_001") {
         // Card 1.1(EFUNC CNVT ITERLM)은 E < 0 일 때 온다 · Card 2(VC CP)는 `_FLUID` 일 때 온다
@@ -62,8 +62,7 @@ int midOf(const std::string& card1, int w) {
 // 어긋난 줄이면 첫 토큰을 바꾼다(토큰 길이가 바뀌면 고정폭 줄의 뒤 칸이 밀린다 — 칸이 맞는 줄은 그 길로 가지 않는다)
 std::string withMid(const std::string& line, int w, int newMid) {
     const std::string val = std::to_string(newMid);
-    const size_t comma = line.find(',');
-    if (comma != std::string::npos) return val + line.substr(comma);
+    if (cards::commaCard(line)) return val + line.substr(line.find(','));
     const std::string head0 = deckscan::trim(line.substr(0, std::min(line.size(), static_cast<size_t>(w))));
     long long probe = 0;
     if (!head0.empty() && carryover::integralField(head0, probe) && val.size() <= static_cast<size_t>(w)) {

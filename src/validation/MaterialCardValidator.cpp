@@ -290,7 +290,7 @@ std::vector<std::string> MaterialCardValidator::parseDataLine(const std::string&
 
     // 자유 형식(콤마 구분) 카드도 LS-DYNA 가 받는 정상 표기다 — 공백으로만 나누면
     // '90,7.85E-09,2.10E+05,0.3' 이 한 칸으로 읽혀 칸 수가 모자라다고 잘못 짚었다.
-    if (line.find(',') != std::string::npos) {
+    if (cards::commaCard(line)) {
         size_t pos = 0;
         while (pos <= line.size()) {
             size_t c = line.find(',', pos);
@@ -318,7 +318,7 @@ std::vector<std::string> MaterialCardValidator::parseDataLine(const std::string&
 
     // 고정폭 카드에서 MID 칸(1~10열)에 다음 값이 공백 없이 붙어 있으면('        902.3300E-09')
     // 공백 분리가 한 칸으로 읽어 필드 수가 모자란다. 10열 앞이 정수일 때만 거기서 잘라 둘로 본다.
-    if (!fields.empty() && line.find(',') == std::string::npos) {
+    if (!fields.empty() && !cards::commaCard(line)) {
         size_t first = line.find_first_not_of(" \t");
         size_t tokEnd = (first == std::string::npos) ? std::string::npos
                                                      : line.find_first_of(" \t", first);

@@ -298,7 +298,7 @@ void resolveParams(Lines& L, const std::map<std::string, std::string>& params, i
             while (e < l.size() && (std::isalnum(static_cast<unsigned char>(l[e])) || l[e] == '_')) ++e;
             const auto it = params.find(deckscan::upper(l.substr(p + 1, e - p - 1)));
             if (it == params.end()) continue;
-            if (l.find(',') != std::string::npos) { l.replace(p, e - p, it->second); continue; }
+            if (cards::commaCard(l)) { l.replace(p, e - p, it->second); continue; }
             size_t a = p / w * w;                        // 그 칸에 그 이름만 있으면 칸을 다 쓴다
             size_t n = std::min(w, l.size() - a);
             std::string v = it->second;

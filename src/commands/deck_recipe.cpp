@@ -622,13 +622,10 @@ DeckHalf build(const std::vector<std::string>& L, const Mesh& mesh, const std::m
         const std::string kw = deckscan::kwBare(deckscan::keywordToken(L[i]));
         if (!starts(kw, "*ELEMENT_MASS_PART")) continue;
         const bool set = has(kw, "_SET");
-        const size_t iw = static_cast<size_t>(keywordFieldWidth(L[i], deckFw));   // ID 는 정수 칸 하나(표준 8 · i10 10)
+        const int iw = keywordFieldWidth(L[i], deckFw);   // ID 는 정수 칸 하나(표준 8 · i10 10)
         for (size_t d : dataOf(L, i)) {
-            const size_t comma = L[d].find(',');
             long long id = 0;
-            if (!carryover::integralField(deckscan::trim(comma != std::string::npos ? L[d].substr(0, comma) : L[d].substr(0, std::min(iw, L[d].size()))), id) ||
-                id <= 0)
-                continue;
+            if (!carryover::integralField(deckscan::firstField(L[d], iw), id) || id <= 0) continue;
             const std::string rule = "*ELEMENT_MASS_PART — 파트(세트)에 질량을 얹는다";
             if (!set) { add(id, "mass", rule); continue; }
             const SetMembers m = ct_setMembers(sets, static_cast<int>(id), "PART");

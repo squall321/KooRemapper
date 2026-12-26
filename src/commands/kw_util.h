@@ -47,9 +47,10 @@ inline bool kw_isKeyword(const std::string& line) { return KooRemapper::deckscan
 // ⚠ LS-DYNA 규칙 — 줄에 쉼표가 있으면 **자유 형식**이다(칸 폭이 아니라 쉼표로 가른다). 예전엔 10칸으로만 잘라
 //   접촉 Card 1 `1,3,3,3`(PID 1 대 PID 3)을 「SET_SEGMENT 1 · SSTYP 0」 으로, Card 2 `0.3,0.2` 의 FD 를 0 으로 읽었다(10-23 실측).
 // `w` — 칸 폭. LONG(20 칸) 덱의 카드는 20 으로 준다(2026-11-22). 쉼표 줄은 폭과 상관없이 자유형식이다.
-inline std::vector<std::string> kw_tok10(const std::string& s, int w = 10) {
+inline std::vector<std::string> kw_tok10(const std::string& line, int w = 10) {
+    const std::string s = line.substr(0, KooRemapper::cards::cardLength(line, w));   // 카드 뒤의 글은 칸이 아니다
     std::vector<std::string> toks;
-    if (s.find(',') != std::string::npos) {
+    if (KooRemapper::cards::commaCard(s)) {
         std::string cur;
         for (char c : s) {
             if (c == ',') { toks.push_back(kw_trim(cur)); cur.clear(); }
@@ -131,7 +132,7 @@ inline std::string kw_fixedFromFree(const std::string& line, int width = 10) {
 // ⚠ 자유 형식(쉼표) 줄이면 먼저 고정폭으로 바꾼다 — 칸 위치에 그대로 쓰면 쉼표 줄이 깨진다.
 inline std::string kw_setField(const std::string& line, int pos, int width,
                                 const std::string& val) {
-    std::string r = line.find(',') != std::string::npos ? kw_fixedFromFree(line, width) : line;
+    std::string r = KooRemapper::cards::commaCard(line) ? kw_fixedFromFree(line, width) : line;
     while ((int)r.size() < pos + width) r += ' ';
     std::string v = val;
     if ((int)v.size() > width) v = v.substr(v.size() - width);

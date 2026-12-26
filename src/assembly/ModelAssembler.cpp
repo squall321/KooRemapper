@@ -141,7 +141,7 @@ struct CurSectionSets {
 // 묶음 한 벌의 데이터 줄 수 — 모르면 -1(StepForge `card_set_rows`)
 int cur_sectionSetRows(const std::string& base, const std::string& card1, int w) {
     if (base != "*SECTION_SOLID" && base != "*SECTION_SHELL" && base != "*SECTION_TSHELL") return -1;
-    if (card1.find(',') != std::string::npos) return -1;   // 자유 형식 — 칸 자리를 모른다
+    if (cards::commaCard(card1)) return -1;   // 자유 형식 — 칸 자리를 모른다
     auto at = [&](size_t k, long long& v) {
         const std::string f = card1.size() > k * static_cast<size_t>(w) ? card1.substr(k * static_cast<size_t>(w), static_cast<size_t>(w)) : "";
         return carryover::integralField(f, v);              // 빈 칸은 0
@@ -277,7 +277,7 @@ std::vector<CurElformSection> cur_elformSections(const std::vector<std::string>&
 static std::string g2_spliceField(const std::string& line, int fw, size_t k, long long v) {
     std::string body = line;
     while (!body.empty() && (body.back() == '\r' || body.back() == '\n')) body.pop_back();
-    if (body.find(',') != std::string::npos) {
+    if (cards::commaCard(body)) {
         auto f = deckscan::cardFields(body, fw);
         while (f.size() <= k) f.push_back("");
         f[k] = std::to_string(v);
@@ -298,7 +298,7 @@ static std::string g2_spliceField(const std::string& line, int fw, size_t k, lon
 static std::string g2_standardCard(const std::string& line, int fw) {
     std::string body = line;
     while (!body.empty() && (body.back() == '\r' || body.back() == '\n')) body.pop_back();
-    if (fw == 10 && body.find(',') == std::string::npos) return body;
+    if (fw == 10 && !cards::commaCard(body)) return body;
     const auto f = deckscan::cardFields(body, fw);
     std::ostringstream o;
     for (const auto& x : f) {
@@ -2667,9 +2667,9 @@ bool restackHasMidPlaceholder(const std::string& card) {
 bool matCardLineMidField(const std::string& line, size_t lineStart, MatMidField& out) {
     size_t first = line.find_first_not_of(" \t");
     if (first == std::string::npos) return false;
-    size_t comma = line.find(',');
-    if (comma != std::string::npos) {
+    if (cards::commaCard(line)) {
         // 자유 형식: 첫 쉼표 앞
+        const size_t comma = line.find(',');
         if (first >= comma) return false;
         size_t e = line.find_last_not_of(" \t", comma - 1);
         out.start = lineStart + first;
@@ -2782,35 +2782,7 @@ struct MatCardBlock {
 //      그 자리에 새 MID 를 덮어써 강체 구속이 조용히 망가졌다.
 //  '제목처럼 보이는지' 가 아니라 '데이터 줄 모양인지' 로 가리는 이유는 '7075-T6 aluminum' 이나
 //  '2024 T3' 같은 진짜 제목이 숫자로 시작해도 모든 칸이 수는 아니기 때문이다.
-// 줄이 '데이터 줄 모양' 인가 — 고정폭 10칸(또는 콤마 자유형식)에서 빈 칸을 뺀 모든 칸이 수이고
-// 칸이 둘 이상이면 데이터 줄로 본다. 재질 제목은 글자가 섞이므로('7075-T6 aluminum') 걸리지 않는다.
-bool matLineLooksLikeData(const std::string& raw) {
-    std::string line = raw;
-    if (!line.empty() && line.back() == '\r') line.pop_back();
-    if (line.find_first_not_of(" \t") == std::string::npos) return false;
-    std::vector<std::string> fields;
-    if (line.find(',') != std::string::npos) {
-        size_t pos = 0;
-        while (pos <= line.size()) {
-            size_t c = line.find(',', pos);
-            if (c == std::string::npos) { fields.push_back(line.substr(pos)); break; }
-            fields.push_back(line.substr(pos, c - pos));
-            pos = c + 1;
-        }
-    } else {
-        for (size_t c = 0; c < line.size(); c += 10) fields.push_back(line.substr(c, 10));
-    }
-    int numeric = 0;
-    for (const auto& f : fields) {
-        size_t b = f.find_first_not_of(" \t");
-        if (b == std::string::npos) continue;              // 빈 칸은 LS-DYNA 에서 0 이다
-        size_t e = f.find_last_not_of(" \t");
-        if (!cards::realText(f.data() + b, f.data() + e + 1)) return false;      // 글자가 섞였다 = 제목
-        ++numeric;
-    }
-    return numeric >= 2;
-}
-
+// 그 모양은 `cardcut::looksLikeData` 가 정한다.
 std::vector<MatCardBlock> matFindDataLines(const std::vector<MatCardLine>& lines) {
     auto isBlank = [](const std::string& s) { return s.find_first_not_of(" \t") == std::string::npos; };
     std::vector<MatCardBlock> out;
@@ -2833,7 +2805,7 @@ std::vector<MatCardBlock> matFindDataLines(const std::vector<MatCardLine>& lines
         MatCardBlock b;
         b.keywordLine = i;
         b.titleMissing = isTitle && (content.size() < 2 ||
-                                     matLineLooksLikeData(lines[content[0]].text));
+                                     cardcut::looksLikeData(lines[content[0]].text));
         size_t from = (isTitle && !b.titleMissing) ? 1 : 0;
         bool found = false;
         for (size_t k = from; k < content.size(); ++k) {
@@ -2971,61 +2943,15 @@ std::vector<std::string> rsTokens(const std::string& line) {
 // 카드 한 줄을 '칸' 단위로 나눈다 — 고정폭 덱의 빈 칸까지 세기 위해서다.
 // rsTokens 는 공백으로 나눠 빈 칸이 사라진다. *CONTACT 카드 1 의 MSID 칸이 비어 있으면
 // SSTYP 를 MSID 자리에서 읽어 STYP 를 통째로 한 칸씩 밀어 보고, 그 접촉은 탐지에서 빠졌다.
-// 콤마가 있으면 자유 형식이므로 콤마로 나누고(빈 칸을 남긴다), 아니면 10칸 고정폭으로 나눈다.
-// 고정폭으로 잘랐는데 칸 안에 공백이 남으면 정렬이 어긋난 덱이므로 예전 방식으로 되돌린다.
+// 자르는 규칙은 공용 `deckscan::cardFields` 다(쉼표 줄 · 10칸 고정폭 · 칸이 어긋난 줄은 낱말).
 std::vector<std::string> rsCardFields(const std::string& line, size_t w = 0) {   // w — 카드 칸 폭(0 이면 g_rsCw)
-    if (w == 0) w = g_rsCw;
-    std::string body = line;
-    size_t cm = body.find('$');
-    if (cm != std::string::npos) body = body.substr(0, cm);
-    while (!body.empty() && (body.back() == '\r' || body.back() == '\n')) body.pop_back();
-
-    auto trim = [](const std::string& s) {
-        size_t a = s.find_first_not_of(" \t");
-        if (a == std::string::npos) return std::string();
-        size_t b = s.find_last_not_of(" \t");
-        return s.substr(a, b - a + 1);
-    };
-
-    std::vector<std::string> out;
-    if (body.find(',') != std::string::npos) {
-        std::string tok;
-        for (char c : body) {
-            if (c == ',') { out.push_back(trim(tok)); tok.clear(); }
-            else tok += c;
-        }
-        out.push_back(trim(tok));
-        return out;
-    }
-
-    bool aligned = true;
-    for (size_t i = 0; i < body.size(); i += w) {
-        std::string f = trim(body.substr(i, w));
-        if (f.find(' ') != std::string::npos || f.find('\t') != std::string::npos) aligned = false;
-        out.push_back(f);
-    }
-    if (aligned) return out;
-    return rsTokens(line);
+    return deckscan::cardFields(line, static_cast<int>(w ? w : g_rsCw));
 }
 
 // 그 줄이 10칸 고정폭으로 읽히는가 — 칸 자리를 그대로 두고 값만 바꿔도 되는 줄인지 본다.
 // 콤마 자유 형식이나 정렬이 어긋난 줄은 칸 경계가 없어 그 자리에 값을 써 넣으면 안 된다.
-bool rsCardFixed10(const std::string& line, size_t w = 0) {   // w — 칸 폭(0 이면 g_rsCw)
-    if (w == 0) w = g_rsCw;
-    std::string body = line;
-    size_t cm = body.find('$');
-    if (cm != std::string::npos) body = body.substr(0, cm);
-    while (!body.empty() && (body.back() == '\r' || body.back() == '\n')) body.pop_back();
-    if (body.find(',') != std::string::npos) return false;
-    for (size_t i = 0; i < body.size(); i += w) {   // 이름은 옛 그대로 — LONG 이면 칸 폭 20
-        std::string f = body.substr(i, w);
-        size_t a = f.find_first_not_of(" \t");
-        if (a == std::string::npos) continue;
-        size_t b = f.find_last_not_of(" \t");
-        f = f.substr(a, b - a + 1);
-        if (f.find(' ') != std::string::npos || f.find('\t') != std::string::npos) return false;
-    }
-    return true;
+bool rsCardFixed10(const std::string& line, size_t w = 0) {   // w — 칸 폭(0 이면 g_rsCw · 이름은 옛 그대로 — LONG 이면 20)
+    return cardcut::cut(line, static_cast<int>(w ? w : g_rsCw)).fixed;
 }
 
 // 뒤가 제목 글인 줄(*DATABASE_HISTORY_…_ID)의 번호 — 첫 고정 칸(콤마 줄이면 첫 콤마 앞)만 본다. 글 속의 빈칸으로 가르면 「8 top cover」 의 뒤 낱말까지 칸이 된다
@@ -3048,7 +2974,7 @@ std::string rsSetHead(const std::string& line, size_t w, int v) {
 
 // 칸 하나만 갈아 쓸 수 있는 줄인가(`rsSetField`) — 고정폭으로 읽히거나 콤마 줄. 어긋난 줄은 공백 토큰으로 읽혀 자리가 없다
 bool rsCardWritable(const std::string& line, size_t w) {
-    return line.substr(0, line.find('$')).find(',') != std::string::npos || rsCardFixed10(line, w);
+    return cards::commaCard(line) || rsCardFixed10(line, w);
 }
 
 // i 번째 칸이 정수면 그 값, 아니면 -1
@@ -3219,34 +3145,10 @@ struct ElemCardIndex {
 // 관대한 되돌림은 i10 덱에 8 칸으로 쓴 줄도 읽어 내므로, 그 줄을 '정상' 으로 통과시킨다.
 // 왕복 검증은 그래서 엄격 모드로 한 번 더 읽어 대조한다.
 std::vector<std::string> ecFields(const std::string& line, int fw, bool strict = false) {
-    std::string body = line;
-    size_t cm = body.find('$');
-    if (cm != std::string::npos) body = body.substr(0, cm);
+    if (!strict || cards::commaCard(line)) return deckscan::cardFields(line, fw);
+    std::string body = line.substr(0, line.find('$'));
     while (!body.empty() && (body.back() == '\r' || body.back() == '\n')) body.pop_back();
-    auto trim = [](const std::string& s) {
-        size_t a = s.find_first_not_of(" \t");
-        if (a == std::string::npos) return std::string();
-        size_t b = s.find_last_not_of(" \t");
-        return s.substr(a, b - a + 1);
-    };
-    std::vector<std::string> out;
-    if (body.find(',') != std::string::npos) {
-        std::string tok;
-        for (char c : body) {
-            if (c == ',') { out.push_back(trim(tok)); tok.clear(); }
-            else tok += c;
-        }
-        out.push_back(trim(tok));
-        return out;
-    }
-    bool aligned = true;
-    for (size_t i = 0; i < body.size(); i += (size_t)fw) {
-        std::string f = trim(body.substr(i, (size_t)fw));
-        if (f.find(' ') != std::string::npos || f.find('\t') != std::string::npos) aligned = false;
-        out.push_back(f);
-    }
-    if (aligned || strict) return out;
-    return rsTokens(line);
+    return deckscan::fieldsFixed(body, fw);
 }
 
 int ecInt(const std::vector<std::string>& f, size_t i) {
@@ -3750,7 +3652,7 @@ namespace { static std::vector<int> mw_getPidsByMid(const std::vector<std::strin
 // 고정 칸 자리에 써서 `3,71,1.0` 이 `         4` 가 됐다(곡선 · 축척이 사라진 카드가 rc 0 · 2026-12-22)
 static std::string rsSetField(const std::string& line, size_t q, size_t w, int value) {
     const size_t body = std::min(line.find('$'), line.size());
-    if (line.substr(0, body).find(',') == std::string::npos) return md_setField(line, static_cast<int>(q * w), static_cast<int>(w), value);
+    if (!cards::commaCard(line)) return md_setField(line, static_cast<int>(q * w), static_cast<int>(w), value);
     size_t a = 0;
     for (size_t k = 0; k < q; ++k) {
         a = line.find(',', a);
@@ -5388,22 +5290,8 @@ void ModelAssembler::cleanupDeadNodeRefs(const std::set<int>& deadNodes,
     //   *ELEMENT_MASS 159866-159930             → 1-10 칸 표 = 8 칸 폭
     // 칸 자리를 그대로 두고 값만 바꾸므로, 고정 칸으로 깨끗이 잘리지 않는 줄은 손대지 않는다.
     auto fixedFieldsW = [](const std::string& line, int fw) {
-        std::vector<std::string> out;
-        std::string body = line;
-        size_t cm = body.find('$');
-        if (cm != std::string::npos) body = body.substr(0, cm);
-        while (!body.empty() && (body.back() == '\r' || body.back() == '\n')) body.pop_back();
-        if (body.find(',') != std::string::npos) return out;     // 자유 형식은 칸 자리가 없다
-        for (size_t i = 0; i < body.size(); i += (size_t)fw) {
-            std::string f = body.substr(i, (size_t)fw);
-            size_t a = f.find_first_not_of(" \t");
-            if (a == std::string::npos) { out.push_back(std::string()); continue; }
-            size_t b = f.find_last_not_of(" \t");
-            f = f.substr(a, b - a + 1);
-            if (f.find_first_of(" \t") != std::string::npos) { out.clear(); return out; }
-            out.push_back(f);
-        }
-        return out;
+        const auto c = cardcut::cut(line, fw);
+        return c.fixed ? c.f : std::vector<std::string>();     // 자유 형식은 칸 자리가 없다
     };
     auto fieldInt = [](const std::vector<std::string>& f, size_t i) {
         if (i >= f.size() || f[i].empty()) return -1;
@@ -8126,7 +8014,7 @@ ShellThickLine shellThickParse(const std::string& line, int fw) {
     ShellThickLine r;
     std::string body = line;
     while (!body.empty() && (body.back() == '\r' || body.back() == '\n')) body.pop_back();
-    r.comma = body.find(',') != std::string::npos;
+    r.comma = cards::commaCard(body);
     if (r.comma) {
         std::vector<std::string> f;
         std::string cur;
@@ -9366,7 +9254,7 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
                 const auto& mp = sc->second.first == 0 ? solidSectionElforms_ : sc->second.first == 1 ? shellSectionElforms_ : tshellSectionElforms_;
                 if (auto sit = mp.find(sc->second.second); sit != mp.end()) {
                     std::string modified = line;
-                    if (modified.find(',') != std::string::npos) {   // 자유 형식 — 둘째 칸만 바꾼다(예전엔 10 칸 자리에 덮어써 콤마 줄을 망가뜨렸다)
+                    if (cards::commaCard(modified)) {   // 자유 형식 — 둘째 칸만 바꾼다(예전엔 10 칸 자리에 덮어써 콤마 줄을 망가뜨렸다)
                         const size_t c1 = modified.find(',');
                         const size_t c2 = modified.find(',', c1 + 1);
                         modified = modified.substr(0, c1 + 1) + std::to_string(sit->second) +
@@ -11352,7 +11240,7 @@ bool ModelAssembler::remapRefsToChildren(const std::map<int, std::vector<int>>& 
             }
             return line;
         }
-        const bool comma = src.find(',') != std::string::npos;
+        const bool comma = cards::commaCard(src);
         const auto c = cardcut::cut(src, w);
         std::set<int> parents;
         for (const auto& h : hs) parents.insert(h.value);
@@ -18376,7 +18264,7 @@ static std::string mw_trim(const std::string& s) {
 }
 // 10 칸 카드를 칸으로 — LONG(20 칸) 덱의 카드는 `w` 20 으로 준다(2026-11-22 · 예전엔 늘 10 으로 읽어 「PID 1 not found」 로 멈췄다)
 static std::vector<std::string> mw_tok10(const std::string& line, int w = 10) {
-    if (line.find(',') != std::string::npos) return kw_tok10(line, w);   // 쉼표 줄은 자유 형식(예전엔 10 칸으로 잘라 그 파트 · 번호를 놓쳤다)
+    if (cards::commaCard(line)) return kw_tok10(line, w);   // 쉼표 줄은 자유 형식(예전엔 10 칸으로 잘라 그 파트 · 번호를 놓쳤다)
     std::vector<std::string> v;
     for (size_t i = 0; i < line.size(); i += (size_t)w)
         v.push_back(mw_trim(line.substr(i, std::min((size_t)w, line.size()-i))));
@@ -19914,7 +19802,7 @@ static void md_layerMids(const std::vector<std::string>& lines, std::set<int>& o
 }
 // 카드 줄의 k 째 칸을 새 번호로 — 쉼표 꼴은 칸을 다시 잇고, 고정폭은 그 칸만
 static std::string md_setCell(const std::string& line, size_t k, int fw, int value) {
-    if (line.find(',') == std::string::npos) return md_setField(line, static_cast<int>(k) * (fw >= 20 ? 20 : 10), fw >= 20 ? 20 : 10, value);
+    if (!cards::commaCard(line)) return md_setField(line, static_cast<int>(k) * (fw >= 20 ? 20 : 10), fw >= 20 ? 20 : 10, value);
     auto f = deckscan::cardFields(line, fw);
     if (f.size() <= k) f.resize(k + 1);
     f[k] = std::to_string(value);
@@ -25070,7 +24958,7 @@ static FtPartGroup ft_findPartGroup(const std::vector<std::string>& L, int pid) 
 static std::string ft_spliceTwo(const std::string& line, int fw, long long a, long long b) {
     std::string body = line;
     while (!body.empty() && (body.back() == '\r' || body.back() == '\n')) body.pop_back();
-    if (body.find(',') != std::string::npos) {
+    if (cards::commaCard(body)) {
         const auto f = deckscan::cardFields(body, fw);
         std::string out = std::to_string(a) + "," + std::to_string(b);
         for (size_t k = 2; k < f.size(); ++k) out += "," + f[k];
@@ -25543,7 +25431,7 @@ bool ModelAssembler::writeShellSectionT(int secid, double t, std::string& why) {
         if (k > 0 && !given[k]) continue;
         std::string body = l;
         while (!body.empty() && (body.back() == '\r' || body.back() == '\n')) body.pop_back();
-        if (body.find(',') != std::string::npos) {
+        if (cards::commaCard(body)) {
             auto f = deckscan::cardFields(body, w);
             while (f.size() <= k) f.push_back("");
             f[k] = text;
@@ -25602,7 +25490,7 @@ std::string ModelAssembler::variantPartWhy(int pid) const {
     if (!g.found) return "PID " + std::to_string(pid) + " 의 *PART 를 주 덱에서 찾지 못했다";
     if (!g.why.empty() || g.rows.size() < 2 || g.kw != "*PART")
         return "PID " + std::to_string(pid) + " 의 *PART 를 맨 *PART 묶음으로 가르지 못했다(" + g.kw + (g.why.empty() ? "" : " — " + g.why) + ")";
-    if (g.fw != 10 || rawLines_[g.rows[1]].find(',') != std::string::npos)
+    if (g.fw != 10 || cards::commaCard(rawLines_[g.rows[1]]))
         return "PID " + std::to_string(pid) + " 의 *PART 가 20 칸 · 쉼표 꼴이다 — matdb 엔진은 10 칸 고정폭만 고쳐 쓴다";
     return std::string();
 }
@@ -25834,7 +25722,7 @@ void ModelAssembler::filletPidRefs(const std::map<int, int>& origToNew) {
                 const int v = rsIntField(f, 0);
                 if (!isOrig(v)) continue;
                 std::string dup;
-                if (rawLines_[li].find(',') != std::string::npos) { f[0] = std::to_string(origToNew.at(v)); dup = joinComma(f); }
+                if (cards::commaCard(rawLines_[li])) { f[0] = std::to_string(origToNew.at(v)); dup = joinComma(f); }
                 else dup = fmt(origToNew.at(v)) + (rawLines_[li].size() > static_cast<size_t>(cw) ? rawLines_[li].substr(static_cast<size_t>(cw)) : std::string());
                 pidRefRewrites_[li] = {rawLines_[li], dup};
                 add("PID", b.kw, li, "moved", "세트 " + std::to_string(sid) + " 에 원 PID " + std::to_string(v) + " 줄을 새 PID " +
@@ -25847,7 +25735,7 @@ void ModelAssembler::filletPidRefs(const std::map<int, int>& origToNew) {
         std::vector<size_t> origLines;
         for (size_t m = k + 1; m < b.data.size(); ++m) {
             const auto f = rsCardFields(rawLines_[b.data[m]]);
-            if (rawLines_[b.data[m]].find(',') != std::string::npos) comma = true;
+            if (cards::commaCard(rawLines_[b.data[m]])) comma = true;
             bool hit = false;
             for (size_t q = 0; q < f.size(); ++q) {
                 const int v = rsIntField(f, q);
@@ -25890,7 +25778,7 @@ void ModelAssembler::filletPidRefs(const std::map<int, int>& origToNew) {
         if (at == contactCard1.end()) continue;
         const size_t li = at->second;
         std::string line = rawLines_[li];
-        const bool comma = line.find(',') != std::string::npos;
+        const bool comma = cards::commaCard(line);
         auto f = rsCardFields(line);
         std::string how;
         for (int side = 0; side < 2; ++side) {
@@ -27623,26 +27511,10 @@ bool epPartCardMisaligned(const std::string& line, size_t w = 10) {   // w — �
     size_t cm = body.find('$');
     if (cm != std::string::npos) body = body.substr(0, cm);
     while (!body.empty() && (body.back() == '\r' || body.back() == '\n')) body.pop_back();
-    if (body.find(',') != std::string::npos) return false;   // 콤마 자유형식은 LS-DYNA 도 자유형식이다
+    if (cards::commaCard(body)) return false;   // 콤마 자유형식은 LS-DYNA 도 자유형식이다
     if (body.size() < 2 * w) return false;                   // 칸이 하나뿐이면 어긋날 자리가 없다
     const std::string sec = body.substr(w, w);
     return sec.find_first_not_of(" \t") == std::string::npos;   // SECID 칸이 비었다
-}
-
-// 그 줄이 w 칸 고정폭에 맞는가 — 칸마다 다듬은 값 안에 빈칸이 없다
-bool epCardAligned(const std::string& line, size_t w) {
-    std::string body = line;
-    size_t cm = body.find('$');
-    if (cm != std::string::npos) body = body.substr(0, cm);
-    while (!body.empty() && (body.back() == '\r' || body.back() == '\n')) body.pop_back();
-    for (size_t i = 0; i < body.size(); i += w) {
-        std::string f = body.substr(i, w);
-        size_t a = f.find_first_not_of(" \t");
-        if (a == std::string::npos) continue;
-        size_t e = f.find_last_not_of(" \t");
-        if (f.substr(a, e - a + 1).find_first_of(" \t") != std::string::npos) return false;
-    }
-    return true;
 }
 
 ReferenceReport checkElementPartReferences(const std::vector<std::string>& lines) {
@@ -27715,7 +27587,7 @@ ReferenceReport checkElementPartReferences(const std::vector<std::string>& lines
                     partIds.insert(pid);
                     // TMID(여덟째 칸)는 블록 칸 폭으로 읽는다 — 콤마 자유형식이거나 칸이 맞는 줄만(어긋난 줄의 토큰 차례는 빈 칸을 건너뛰어 뜻이 없다)
                     int tmid = -1;
-                    if (ln.find(',') != std::string::npos || epCardAligned(ln, bw)) tmid = rsIntField(rsCardFields(ln, bw), 7);
+                    if (rsCardWritable(ln, bw)) tmid = rsIntField(rsCardFields(ln, bw), 7);
                     partCards.push_back({b.data[m], {pid, sec, mid, tmid}});
                 }
             }
@@ -27828,7 +27700,7 @@ ReferenceReport checkElementPartReferences(const std::vector<std::string>& lines
             std::string body = line0;
             if (const size_t cm = body.find('$'); cm != std::string::npos) body = body.substr(0, cm);
             while (!body.empty() && (body.back() == '\r' || body.back() == '\n')) body.pop_back();
-            if (body.find(',') != std::string::npos) {
+            if (cards::commaCard(body)) {
                 std::string cur;
                 size_t k = 0;
                 for (char ch : body + ",") {
@@ -27915,7 +27787,7 @@ IdDuplicateReport checkNodeElementDuplicates(const std::vector<std::string>& lin
                 // 않고 세어 둔다
                 v = deckscan::nodeLineId(ln, fw);
                 int column = v;
-                if (ln.find(',') == std::string::npos && ln.size() >= static_cast<size_t>(fw) &&
+                if (!cards::commaCard(ln) && ln.size() >= static_cast<size_t>(fw) &&
                     (!deckscan::toInt(deckscan::trim(ln.substr(0, static_cast<size_t>(fw))), column) || column <= 0)) column = v;
                 if (v <= 0 || column != v) { ++rep.notChecked; continue; }
             } else {
