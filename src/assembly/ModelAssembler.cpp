@@ -1261,10 +1261,7 @@ static bool elformNumber(const std::string& s, int& elform, int& aliasKind) {
 
 // detect 가 파트를 이름 · 전체로 고르나(아니면 slave · master 로 짚은 쌍) — 단독 contact 와 같은 규칙. exclude 만 적으면 「나머지 모두」 인데, slave · master 를
 //   짚었으면 그 쌍이다
-static bool detectByName(const ContactAction& a) {
-    const bool sides = a.slave.pid > 0 || a.master.pid > 0 || !a.slave.pids.empty() || !a.master.pids.empty();
-    return a.scope == "all" || !a.includeKeys.empty() || (!a.excludeKeys.empty() && !sides);
-}
+static bool detectByName(const ContactAction& a) { return ctDetectBy(a) == CtDetectBy::Names; }
 
 // contact 의 면을 읽는 동작(detect · 세그먼트 create · facing)이 있으면 참 — pids 는 그 동작의 파트, all 은 이름 · 전체로 고른 detect(모든 파트).
 //   파트 번호만 쓰는 create 는 요소를 읽지 않는다
@@ -22110,6 +22107,7 @@ bool ModelAssembler::applyContact(const ContactOperation& op) {
         const auto& act = op.actions[ai];
         if (const std::string w = ctSelectKeysUnusedWarning(ai, act.action, !act.scope.empty(), !act.includeKeys.empty(), !act.excludeKeys.empty()); !w.empty())
             std::cout << "[WARN] " << w << "\n";
+        if (const std::string w = act.action == "detect" ? ctDetectUnusedWarning(ai, act) : std::string(); !w.empty()) std::cout << "[WARN] " << w << "\n";
 
         if (act.action == "create") {
             // --- CREATE ---
@@ -22235,7 +22233,7 @@ bool ModelAssembler::applyContact(const ContactOperation& op) {
             const int slavePid = sidePid(act.slave), masterPid = sidePid(act.master);
 
             if (detectByName(act)) {
-                sel = ct_selectParts(baseMesh_, act.includeKeys.empty() ? "all" : act.scope, act.includeKeys, act.excludeKeys);
+                sel = ct_selectParts(part_cards::titled(baseMesh_, rawLines_, incl_.files), act.includeKeys.empty() ? "all" : act.scope, act.includeKeys, act.excludeKeys);
             } else if (slavePid > 0 && masterPid > 0) {
                 // Explicit pair mode — pids 목록이면 그 파트들의 면을 합친다(단독과 같다 · 전엔 거절했다)
                 auto surface = [&](const ContactSide& s) {

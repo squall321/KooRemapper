@@ -475,7 +475,12 @@ std::vector<SetDef> ct_parseSets(const std::vector<std::string>& lines, int inhe
 // 그때는 확정하지 못했다고 말한다(넘겨짚어 펼치는 것보다 낫다).
 void ct_resolveSetRanges(std::vector<SetDef>& sets, const KooRemapper::Mesh& mesh) {
     std::vector<int> parts, nodes;
-    for (const auto& [pid, p] : mesh.getParts()) { (void)p; parts.push_back(pid); }
+    {
+        std::set<int> defined;   // 리더가 파트로 담지 않는 옵션 꼴(*PART_CONTACT …)도 요소가 있으면 정의된 파트다
+        for (const auto& [pid, p] : mesh.getParts()) { (void)p; defined.insert(pid); }
+        for (const auto& [eid, e] : mesh.getElements()) { (void)eid; defined.insert(e.partId); }
+        parts.assign(defined.begin(), defined.end());
+    }
     for (const auto& [nid, n] : mesh.getNodes()) { (void)n; nodes.push_back(nid); }
 
     for (auto& s : sets) {
@@ -1007,7 +1012,7 @@ static bool ct_matchPartName(const std::string& partName,
 
 
 ct_PartSelection ct_selectParts(
-        const KooRemapper::Mesh& mesh,
+        const std::map<int, std::string>& titles,
         const std::string& scope,
         const std::vector<std::string>& includeKeys,
         const std::vector<std::string>& excludeKeys) {
@@ -1016,10 +1021,10 @@ ct_PartSelection ct_selectParts(
 
     // Collect all PIDs, filtering by exclude
     std::vector<std::pair<int, std::string>> allParts;
-    for (const auto& [pid, part] : mesh.getParts()) {
-        if (!excludeKeys.empty() && ct_matchPartName(part.name, excludeKeys))
+    for (const auto& [pid, title] : titles) {
+        if (!excludeKeys.empty() && ct_matchPartName(title, excludeKeys))
             continue;
-        allParts.push_back({pid, part.name});
+        allParts.push_back({pid, title});
     }
 
     if (scope == "all") {

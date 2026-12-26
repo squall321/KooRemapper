@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 #include <map>
+#include <set>
 #include <array>
 #include <utility>
 
@@ -91,8 +92,9 @@ std::string ct_allTiedSkipNote(size_t leftA, size_t leftB);
 std::map<int, std::vector<std::array<int,4>>> ct_extractAllSurfaces(
         const KooRemapper::Mesh& mesh, const std::vector<int>& pids);
 
+// titles — 덱의 파트와 이름(`part_cards::titled` — 옵션 꼴 *PART_CONTACT … 까지)
 ct_PartSelection ct_selectParts(
-        const KooRemapper::Mesh& mesh,
+        const std::map<int, std::string>& titles,
         const std::string& scope,
         const std::vector<std::string>& includeKeys,
         const std::vector<std::string>& excludeKeys);

@@ -4,6 +4,7 @@
 #include "parser/OutputGuard.h"   // 쓸 파일이 읽는 파일을 덮는지(2026-11-07)
 #include "parser/IdAllocator.h"
 #include "parser/IncludeClosure.h"
+#include "parser/PartCards.h"     // titled — 옵션 꼴까지 든 파트 이름 표
 #include "contact.h"
 #include "contact_helpers.h"
 #include "kw_util.h"
@@ -485,10 +486,12 @@ int runContact(const std::string& yamlFile, ConsoleOutput& console) {
                 console.warning(w);
         for (size_t i = 0; i < actions.size(); ++i) {   // detect 는 파트를 고르는 말이 있어야 한다(카탈로그 — 이름으로 고르지 않으면 slave · master 가 필요)
             const auto& a = actions[i];
-            const bool s = a.slave.pid > 0 || !a.slave.pids.empty(), m = a.master.pid > 0 || !a.master.pids.empty();
-            if (a.action != "detect" || a.scope == "all" || !a.includeKeys.empty() || (s && m) || (!a.excludeKeys.empty() && !s && !m)) continue;
-            console.error(KooRemapper::ctDetectNoPartsWhy(i, s, m));
-            return 1;
+            if (a.action != "detect") continue;
+            if (KooRemapper::ctDetectBy(a) == KooRemapper::CtDetectBy::Nothing) {
+                console.error(KooRemapper::ctDetectNoPartsWhy(i, KooRemapper::ctSideGiven(a.slave), KooRemapper::ctSideGiven(a.master)));
+                return 1;
+            }
+            if (const std::string w = KooRemapper::ctDetectUnusedWarning(i, a); !w.empty()) console.warning(w);
         }
     }
 
@@ -574,7 +577,7 @@ int runContact(const std::string& yamlFile, ConsoleOutput& console) {
             const bool cvf = a.action == "convert" && a.convertFacing;
             if (!det && !cvf && !(a.action == "create" && (a.slave.asSegment || a.master.asSegment || (a.slave.facing && a.master.facing)))) continue;
             geo = true;
-            if (cvf || (det && (a.scope == "all" || !a.includeKeys.empty() || !a.excludeKeys.empty()))) { all = true; continue; }
+            if (cvf || (det && KooRemapper::ctDetectBy(a) == KooRemapper::CtDetectBy::Names)) { all = true; continue; }
             for (const auto* sd : {&a.slave, &a.master}) {
                 if (sd->pid > 0) pids.insert(sd->pid);
                 for (int q : sd->pids) if (q > 0) pids.insert(q);
@@ -1200,19 +1203,19 @@ int runContact(const std::string& yamlFile, ConsoleOutput& console) {
             }
 
             // exclude 만 적으면 「나머지 모두」 다 — assemble 과 같다(2026-12-23 · 전엔 빈 PID 쌍을 견줘 [WARN] 한 줄만 내고 접촉을 만들지 않았다 · rc 0). slave · master 를 짚었으면 그 쌍이다
-            const bool sides = act.slave.pid > 0 || act.master.pid > 0 || !act.slave.pids.empty() || !act.master.pids.empty();
-            const bool restOnly = act.includeKeys.empty() && !act.excludeKeys.empty() && !sides;
-            const bool autoMode = act.scope == "all" || !act.includeKeys.empty() || restOnly;
+            const bool autoMode = KooRemapper::ctDetectBy(act) == KooRemapper::CtDetectBy::Names;
 
             if (autoMode) {
                 // --- Automatic mode: scope/include/exclude ---
-                auto sel = ct_selectParts(mesh, restOnly ? "all" : act.scope, act.includeKeys, act.excludeKeys);
+                // 옵션 꼴의 파트(*PART_CONTACT · _INERTIA …)도 고른다 — 리더가 파트로 담지 않아 그 파트가 낀 쌍이 말없이 빠졌다(rc 0 · 2026-12-26)
+                const std::map<int, std::string> titles = KooRemapper::part_cards::titled(mesh, lines, inclClosure.files);
+                auto sel = ct_selectParts(titles, act.includeKeys.empty() ? "all" : act.scope, act.includeKeys, act.excludeKeys);
                 if (sel.targetPids.empty()) {
                     console.warning("[contact] detect: no target parts matched");
                     continue;
                 }
 
-                int excludeCount = (int)mesh.getParts().size() -
+                int excludeCount = (int)titles.size() -
                     (int)std::set<int>(sel.counterPids.begin(), sel.counterPids.end()).size();
                 console.println("[contact] Part selection: " +
                     std::to_string(sel.targetPids.size()) + " target, " +
@@ -1249,11 +1252,7 @@ int runContact(const std::string& yamlFile, ConsoleOutput& console) {
                 int subtractedPairs = 0;
                 for (const auto& pr : pairResults) {
                     // Get part names
-                    std::string nameA, nameB;
-                    auto itA = mesh.getParts().find(pr.pidA);
-                    auto itB = mesh.getParts().find(pr.pidB);
-                    if (itA != mesh.getParts().end()) nameA = itA->second.name;
-                    if (itB != mesh.getParts().end()) nameB = itB->second.name;
+                    std::string nameA = titles.at(pr.pidA), nameB = titles.at(pr.pidB);
                     if (nameA.empty()) nameA = "PID" + std::to_string(pr.pidA);
                     if (nameB.empty()) nameB = "PID" + std::to_string(pr.pidB);
 
