@@ -189,7 +189,7 @@ def angle_group_stats(cases: list, kind: str, parts, *, metric: str = "peak_stre
                 label = ",".join(str(x) for x in r["base_key"])
                 b = buckets.setdefault(label, {"cat": parser._base_category(r["base_key"]),
                                                "rep": r["angle_name"], "rep_err": r["base_err"], "recs": []})
-                if r["base_err"] is not None and r["base_err"] < (b.get("rep_err") or 1e9):
+                if r["base_err"] is not None and (b["rep_err"] is None or r["base_err"] < b["rep_err"]):
                     b["rep_err"], b["rep"] = r["base_err"], r["angle_name"]
                 b["recs"].append(r)
             else:

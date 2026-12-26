@@ -122,6 +122,7 @@ async def test_angle_group_stats(db):
         # ① 전체(미지정) — sphere 는 base별 그룹, 동일 통계 스키마 + mean 내림차순. 이름은 26 이지만 넷은 위쪽 · 아래쪽 면과 같은 낙하라 방향은 22 다.
         assert r0["selection"]["mode"] == "all_bases" and r0["n_groups"] == 22
         assert all(_STAT_KEYS <= set(g["stats"]) for g in r0["groups"])
+        assert {g["representative"]: g["stats"]["n"] for g in r0["groups"] if g["stats"]["n"] > 1} == {"F5_Top": 3, "F6_Bottom": 3}
         means = [g["stats"]["mean"] for g in r0["groups"]]
         assert means == sorted(means, reverse=True)
         # part_id 미지정 → 부품별 분해(top_risk/most_sensitive) 포함.
