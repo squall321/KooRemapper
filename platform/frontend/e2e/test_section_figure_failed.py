@@ -32,7 +32,7 @@ def test_section_figure_blob_is_revoked_even_when_it_fails_to_draw(open_as, stac
     sid = stack.new_session("me", f"E2E 못 그린 그림 {stack.tag}", (DECK_A,))
     try:
         page = open_as("me")
-        page.goto(f"/sessions/{sid}")
+        page.goto(f"/sessions/{sid}?tab=files")
         page.get_by_role("link", name="e2e_deck_a.k 3D 로 보기").click()
         expect(page.get_by_role("heading", name="e2e_deck_a.k — 3D")).to_be_visible()
         page.get_by_role("button", name="Z", exact=True).click()

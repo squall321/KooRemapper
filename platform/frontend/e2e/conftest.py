@@ -181,6 +181,16 @@ def svg_download_button(page: Page, button, filename) -> str:
     return body
 
 
+def open_tab(page, name: str) -> None:
+    """세션 · 리포트 화면의 갈래를 연다 — 이름 뒤에 수가 붙는다(「파일 1」)."""
+    page.get_by_role("tab", name=re.compile(rf"^{re.escape(name)}( \d+)?$")).click()
+
+
+def job_link(page, op: str):
+    """작업 줄의 링크 — 하는 일을 한글로 먼저 쓰고 명령 이름을 뒤에 단다(「메시를 평면으로 잘라 … section」)."""
+    return page.get_by_role("link", name=re.compile(rf"(^| ){re.escape(op)}$"))
+
+
 def session_id_from(page: Page) -> str:
     m = re.search(r"/sessions/([0-9A-Za-z]+)", page.url)
     assert m, page.url

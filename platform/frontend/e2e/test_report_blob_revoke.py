@@ -45,7 +45,7 @@ def test_report_frame_url_is_revoked_right_after_attach(open_as, stack):
     try:
         page = open_as("me")
         page.route("**" + HANG, lambda route: None)       # 답하지 않는다 — 그림이 끝나지 않는다
-        page.goto(f"/sessions/{sid}")
+        page.goto(f"/sessions/{sid}?tab=reports")
         token = page.evaluate("localStorage.getItem('koorm_token')")
         assert token
         page.locator("li").filter(has_text=shown).locator("button").first.click()

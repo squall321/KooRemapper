@@ -11,7 +11,7 @@ import re
 import pytest
 from playwright.sync_api import expect
 
-from conftest import SPHERE_REPORTS
+from conftest import SPHERE_REPORTS, open_tab
 
 
 def test_report_frame_is_not_reattached_with_a_revoked_url_after_an_error(open_as, stack):
@@ -24,7 +24,7 @@ def test_report_frame_is_not_reattached_with_a_revoked_url_after_an_error(open_a
     shown = rep.get("label") or rep.get("project_name") or rid
     try:
         page = open_as("me")
-        page.goto(f"/sessions/{sid}")                                   # 세션 화면의 리포트 줄 펼침(ReportsPanel → ReportBody)
+        page.goto(f"/sessions/{sid}?tab=reports")                                   # 세션 화면의 리포트 줄 펼침(ReportsPanel → ReportBody)
         page.locator("li").filter(has_text=shown).locator("button").first.click()
         page.get_by_role("button", name="원본 리포트 보기").click()
         frame = page.frame_locator("iframe[title=report]")
@@ -42,6 +42,7 @@ def test_report_frame_is_not_reattached_with_a_revoked_url_after_an_error(open_a
             else:
                 route.continue_()
         page.route(query, fail)
+        open_tab(page, "자료 · 설정")
         page.get_by_role("button", name="과제/조건 설정").click()
         page.locator("button").filter(has_text=re.compile(r"^저장$")).first.click()
         expect(page.get_by_text("리포트를 불러오지 못했습니다")).to_be_visible(timeout=20_000)
@@ -74,7 +75,7 @@ def test_report_frame_is_not_reattached_when_the_download_finishes_behind_the_er
     shown = rep.get("label") or rep.get("project_name") or rid
     try:
         page = open_as("me")
-        page.goto(f"/sessions/{sid}")
+        page.goto(f"/sessions/{sid}?tab=reports")
         page.locator("li").filter(has_text=shown).locator("button").first.click()
         held = []
         dl = re.compile(r".*/api/v1/sessions/[^/]+/files/\d+/download(\?.*)?$")
@@ -91,6 +92,7 @@ def test_report_frame_is_not_reattached_when_the_download_finishes_behind_the_er
             else:
                 route.continue_()
         page.route(query, fail)
+        open_tab(page, "자료 · 설정")
         page.get_by_role("button", name="과제/조건 설정").click()
         page.locator("button").filter(has_text=re.compile(r"^저장$")).first.click()
         expect(page.get_by_text("리포트를 불러오지 못했습니다")).to_be_visible(timeout=20_000)

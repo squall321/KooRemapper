@@ -12,7 +12,7 @@ PARTS = ("BATTERY_PACK", "CAMERA_BRACKET", "DISPLAY_PANEL")
 def test_deck_view(open_as, stack):
     sid = stack.new_session("me", f"E2E 3D 보기 {stack.tag}", (DECK_A,))
     page = open_as("me")
-    page.goto(f"/sessions/{sid}")
+    page.goto(f"/sessions/{sid}?tab=files")
     page.get_by_role("link", name="e2e_deck_a.k 3D 로 보기").click()
     expect(page.get_by_role("heading", name="e2e_deck_a.k — 3D")).to_be_visible()
 

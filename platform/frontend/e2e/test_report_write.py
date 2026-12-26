@@ -7,7 +7,7 @@ import zipfile
 
 from playwright.sync_api import expect
 
-from conftest import DECK_A, SPHERE_REPORTS
+from conftest import DECK_A, SPHERE_REPORTS, open_tab
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"e2e" * 40
 
@@ -29,7 +29,7 @@ def test_report_write_fields(open_as, stack, tmp_path):
     name = f"E2E 리포트 쓰기 {stack.tag}"
     sid = stack.new_session("me", name, decks=(DECK_A,))
     page = open_as("me")
-    page.goto(f"/sessions/{sid}")
+    page.goto(f"/sessions/{sid}?tab=reports")
 
     # 반입 칸 — 리포트 HTML + 과제 · 이름표 · 종류 · 단계 · 설계안 · DOE · 초점
     page.get_by_role("button", name="+ K 한 번에").click()
@@ -52,6 +52,7 @@ def test_report_write_fields(open_as, stack, tmp_path):
 
     # 메타 편집기 — 이름표 · DOE 를 고친다(비우면 지운다)
     body = page.locator("li").filter(has=page.get_by_role("button", name=re.compile("E2E 반입 이름표 (접기|펼치기)")))
+    open_tab(body, "자료 · 설정")
     expect(body.get_by_role("button", name="과제/조건 설정")).to_be_visible()
     body.get_by_role("button", name="과제/조건 설정").click()
     body.get_by_label("이름표", exact=True).fill("E2E 고친 이름표")
@@ -95,6 +96,7 @@ def test_report_write_fields(open_as, stack, tmp_path):
     expect(cad.get_by_role("alert")).to_contain_text("CAD 묶음을 받지 않았습니다")
 
     # 덱 파트 제목 바꾸기 — 파일 자세히 · 연결도 표의 연필. 한글 제목은 막고(ASCII 만), 바꾸면 그 줄만
+    open_tab(page, "파일")
     page.get_by_role("button", name=f"{DECK_A.name} 자세히").click()
     page.get_by_role("button", name="파트 2 제목 바꾸기").click()
     form = page.get_by_role("group", name="파트 2 제목 바꾸기")
@@ -108,11 +110,11 @@ def test_report_write_fields(open_as, stack, tmp_path):
     # 같은 그룹 동료 — 읽기는 되지만 쓰는 칸(붙이기 · 메타 · 등재 · 제목 바꾸기)은 없다
     stack.rest("me", "PATCH", f"/sessions/{sid}", json_body={"visibility": "department"})
     peer = open_as("peer")
-    peer.goto(f"/reports/{rid}")
+    peer.goto(f"/reports/{rid}?view=setup")
     expect(peer.get_by_text("읽기 전용(내 세션이 아님)")).to_be_visible()
     for gone in ("렌더 결과 붙이기", "CAD 묶음 붙이기", "과제/조건 설정", "DataHub 등재"):
         expect(peer.get_by_role("button", name=gone)).to_have_count(0)
-    peer.goto(f"/sessions/{sid}")
+    peer.goto(f"/sessions/{sid}?tab=files")
     peer.get_by_role("button", name=f"{DECK_A.name} 자세히").click()
     expect(peer.get_by_role("cell", name="CAMERA_BRACKET_V2", exact=True)).to_be_visible()
     expect(peer.get_by_role("button", name="파트 2 제목 바꾸기")).to_have_count(0)

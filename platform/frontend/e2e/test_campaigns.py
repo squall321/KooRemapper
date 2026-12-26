@@ -52,9 +52,9 @@ def test_campaign_workbench(open_as, stack, samples):
 
     # run_key 로 반입 — 세션 리포트 칸의 「K 한 번에」 에 캠페인 · 런 열쇠
     sid = stack.new_session("me", f"E2E 캠페인 반입 {tag}")
-    page.goto(f"/sessions/{sid}")
+    page.goto(f"/sessions/{sid}?tab=reports")
     page.get_by_role("button", name="+ K 한 번에").click()
-    page.get_by_label("리포트", exact=True).set_input_files(str(UNIT_REPORT))
+    page.get_by_role("group", name="리포트 한 번에 반입").get_by_label("리포트", exact=True).set_input_files(str(UNIT_REPORT))
     page.get_by_label("과제명", exact=True).fill(project)
     page.get_by_label("캠페인", exact=True).select_option(cid)
     page.get_by_label("런 열쇠", exact=True).fill(run1)
@@ -177,5 +177,5 @@ def test_campaign_workbench(open_as, stack, samples):
     expect(page).to_have_url(re.compile(r"/campaigns$"))
     expect(page.get_by_role("link", name=name)).to_have_count(0)
     page.goto(f"/reports/{rid}")
-    expect(page.get_by_role("tablist", name="결과 분석")).to_be_visible()
+    expect(page.get_by_role("tablist", name="리포트 보기")).to_be_visible()
     expect(page.get_by_role("region", name="캠페인 런")).to_have_count(0)

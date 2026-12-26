@@ -4,7 +4,7 @@ from pathlib import Path
 
 from playwright.sync_api import expect
 
-from conftest import session_id_from
+from conftest import open_tab, session_id_from
 
 EX = Path(__file__).resolve().parents[3] / "examples" / "apply_carryover_plan"
 BUNDLE = [EX / n for n in ("plan.json", "field_2.bin", "fragment_4.k", "fragment_5.k", "fragment_6.k")]
@@ -22,7 +22,9 @@ def test_revision_follow(open_as, stack):
     with page.expect_file_chooser() as fc:
         page.get_by_role("button", name="업로드", exact=True).click()
     fc.value.set_files(str(EX / "deck.k"))
+    open_tab(page, "파일")
     expect(page.get_by_text("파일 (1)")).to_be_visible()
+    open_tab(page, "과제 · 개정")
     expect(page.get_by_text("다른 세션에서 이어진 세션이 아닙니다.")).to_be_visible()
 
     # 이월 묶음 — 계획 하나 + 동반 넷. 기본 정책(거절)은 칸을 보내지 않는다
@@ -31,8 +33,8 @@ def test_revision_follow(open_as, stack):
     fc.value.set_files([str(p) for p in BUNDLE])
     expect(page.get_by_text("5개 — 계획 plan.json · 동반 4개")).to_be_visible()
     page.get_by_role("button", name="파생 짓기").click()
-    expect(page).not_to_have_url(re.compile(rf"/sessions/{prior}$"))
-    expect(page).to_have_url(re.compile(r"/sessions/[0-9A-Za-z]+$"))
+    expect(page).not_to_have_url(re.compile(rf"/sessions/{prior}\b"))
+    expect(page).to_have_url(re.compile(r"/sessions/[0-9A-Za-z]+\?tab=revision$"))     # 짓는 걸음 · 적용 요약이 보이는 자리로
     derived = session_id_from(page)
 
     # 새 세션 — 앞 세션 · 적용 잡(작은 워커가 실제 바이너리로 돈다) · 요약 · 머리
@@ -47,6 +49,7 @@ def test_revision_follow(open_as, stack):
     # 앞 세션 — 파생 목록에 새 세션이 계보의 머리로
     page.get_by_role("link", name=prior).click()
     expect(page).to_have_url(re.compile(rf"/sessions/{prior}$"))
-    row = page.get_by_role("listitem").filter(has=page.get_by_role("link", name=re.compile(re.escape(name))))
+    open_tab(page, "과제 · 개정")
+    row = page.get_by_role("tabpanel", name="과제 · 개정").get_by_role("listitem").filter(has=page.get_by_role("link", name=re.compile(re.escape(name))))
     expect(row).to_contain_text("계보의 머리")
     expect(row).to_contain_text("파생 끝")

@@ -3,7 +3,7 @@ import re
 
 from playwright.sync_api import expect
 
-from conftest import DECK_A
+from conftest import DECK_A, open_tab
 
 
 def test_shared_session_is_read_only_for_the_same_group(open_as, stack):
@@ -27,6 +27,9 @@ def test_shared_session_is_read_only_for_the_same_group(open_as, stack):
     card.click()
     expect(peer.get_by_role("heading", name=name)).to_be_visible()
     expect(peer.get_by_text(re.compile(r"공유받은 세션 — 주인 E2E 나"))).to_be_visible()
+    open_tab(peer, "작업")
+    expect(peer.get_by_text("아직 실행한 작업이 없습니다")).to_be_visible()
+    open_tab(peer, "파일")
     expect(peer.get_by_role("button", name="e2e_deck_a.k 내려받기")).to_be_visible()
     for gone in ("업로드", "e2e_deck_a.k 삭제", "실행"):
         expect(peer.get_by_role("button", name=gone, exact=True)).to_have_count(0)
@@ -39,8 +42,9 @@ def test_shared_session_is_read_only_for_the_same_group(open_as, stack):
     row.get_by_label("세션 고르기").select_option(label=mine)
     row.get_by_role("button", name="가져오기", exact=True).click()
     expect(peer.get_by_text(f"1개를 {mine} 로 가져왔습니다.")).to_be_visible()
-    peer.get_by_role("link", name=mine).click()
-    expect(peer.get_by_role("listitem").filter(has_text="e2e_deck_a.k")).to_contain_text("78N/20E")
+    peer.get_by_role("status").get_by_role("link", name=mine).click()
+    open_tab(peer, "파일")
+    expect(peer.get_by_role("listitem").filter(has_text="e2e_deck_a.k")).to_contain_text("요소 20")
 
     # 다른 그룹 — 목록에 없고 주소로 가도 「찾을 수 없습니다」
     other = open_as("submit")

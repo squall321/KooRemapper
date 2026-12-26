@@ -11,7 +11,7 @@ def test_section_compare_across_sessions(open_as, stack):
     b_name = f"E2E 단면 B {stack.tag}"
     stack.new_session("me", b_name, (DECK_B,))
     page = open_as("me")
-    page.goto(f"/sessions/{a}")
+    page.goto(f"/sessions/{a}?tab=files")
     page.get_by_role("link", name="e2e_deck_a.k 3D 로 보기").click()
     expect(page.get_by_role("heading", name="e2e_deck_a.k — 3D")).to_be_visible()
 

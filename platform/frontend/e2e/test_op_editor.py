@@ -3,7 +3,7 @@ import re
 
 from playwright.sync_api import expect
 
-from conftest import DECK_A
+from conftest import DECK_A, job_link
 
 # CodeMirror 는 고르기 목록이 열린 뒤 75ms(interactionDelay) 동안 키를 목록에 주지 않는다 — 사람이 목록을 보기 전에 누른 키가 목록으로 가지
 # 않게 하는 편집기 규칙이다. 그래서 목록이 보인 뒤 그보다 조금 더 기다렸다 고른다(기다리는 까닭이 정해진 값)
@@ -74,14 +74,14 @@ def test_op_editor(open_as, stack):
     run = page.get_by_role("button", name="실행", exact=True)
     expect(run).to_be_enabled()
     run.click()
-    job = page.get_by_role("listitem").filter(has=page.get_by_role("link", name="boundary", exact=True))
+    job = page.get_by_role("listitem").filter(has=job_link(page, "boundary"))
     expect(job).to_contain_text("성공", timeout=60_000)
     args = stack.rest("me", "GET", f"/sessions/{sid}/jobs")["data"]["items"][0]["args"]
     assert args == {"config": {"model": "e2e_deck_a.k", "output": "e2e_bc.k", "boundaries": [{"part": 2, "dof": "z", "select": "all"}],
                                "flatten_includes": True, "frction": 0.2}}, args
 
     # 다시 돌리기 — 작업 화면에서 같은 인자로 편집기가 채워진다
-    job.get_by_role("link", name="boundary", exact=True).click()
+    job_link(job, "boundary").click()
     page.get_by_role("button", name=re.compile("다시 돌리기")).click()
     expect(page).to_have_url(re.compile(rf"/sessions/{sid}\?op=boundary$"))
     expect(page.get_by_text(re.compile(r"다시 돌리기 — 작업 \w+ 의 인자를 채웠습니다")).last).to_be_visible()
