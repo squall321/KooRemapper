@@ -139,6 +139,11 @@ async def _page(c, u: User, since: datetime, **params) -> dict:
     return r.json()["data"]
 
 
+def _by_event(events: list[dict]) -> dict[tuple[str, str], dict]:
+    """(사건, id) 로 찾는 표 — 파일과 캠페인 런의 id 는 표마다 1 부터 세는 번호라, 새 DB 에서는 id 만으로 찾으면 서로 덮는다."""
+    return {(e["event"], e["id"]): e for e in events}
+
+
 async def _all(c, u: User, since: datetime, limit: int, **params) -> tuple[list[dict], list[bool]]:
     """쪽을 끝까지 — (사건 줄, 쪽마다 truncated)."""
     out, flags, cursor = [], [], None
@@ -186,12 +191,14 @@ async def test_events_come_in_time_name_id_order_and_every_page_size_gives_each_
             assert (await _page(c, a, t0, limit=len(want)))["truncated"] is False
             assert (await _page(c, a, t0, limit=len(want) - 1))["truncated"] is True
             # 줄의 칸 — session_id 와 싸게 얻는 요약
-            by = {e["id"]: e for e in (await _page(c, a, t0, limit=50))["events"]}
-            assert by[j2]["session_id"] == sid and by[j2]["status"] == "failed" and by[j2]["operation"] == "info"
-            assert by[run]["campaign_id"] and by[run]["run_key"] == "k1" and by[run]["report_id"] == rep and by[run]["session_id"] == sid
-            assert by[auto]["state"] == "done" and by[auto]["session_id"] is None
-            assert by[rr]["status"] == "succeeded" and by[rr]["version"] == 1 and by[rr]["recipe"].startswith("chg_")
-            assert by[f1]["filename"].endswith(".k") and by[f1]["size_bytes"] == 7 and by[rep]["kind"] == "sphere"
+            by = _by_event((await _page(c, a, t0, limit=50))["events"])
+            job, camp, done = by[svc.JOB_FINISHED, j2], by[svc.CAMPAIGN_RUN_INGESTED, run], by[svc.AUTO_RUN_FINISHED, auto]
+            recipe, up = by[svc.RECIPE_RUN_FINISHED, rr], by[svc.FILE_UPLOADED, f1]
+            assert job["session_id"] == sid and job["status"] == "failed" and job["operation"] == "info"
+            assert camp["campaign_id"] and camp["run_key"] == "k1" and camp["report_id"] == rep and camp["session_id"] == sid
+            assert done["state"] == "done" and done["session_id"] is None
+            assert recipe["status"] == "succeeded" and recipe["version"] == 1 and recipe["recipe"].startswith("chg_")
+            assert up["filename"].endswith(".k") and up["size_bytes"] == 7 and by[svc.REPORT_INGESTED, rep]["kind"] == "sphere"
             # since 는 그 시각을 넣는다 · 그 앞은 뺀다
             assert [e["id"] for e in (await _page(c, a, t4))["events"]] == [w[2] for w in want if w[0] >= t4]
     finally:
@@ -264,8 +271,9 @@ async def test_each_event_follows_the_read_rule_of_its_target(db, monkeypatch):
             assert {e["id"] for e in heads} == everything, "게이트웨이 서비스 계정은 모든 사건을 본다"
             assert all(set(e) == {"event", "at", "id", "session_id"} for e in heads), [e for e in heads if len(e) != 4]
             assert {e["event"] for e in heads} == set(svc.EVENTS)
-            by_owner = {e["id"]: e for e in (await _all(c, owner, t0, 500))[0]}
-            assert by_owner[sid]["name"] and by_owner[fid]["filename"] and by_owner[rr]["recipe"], "주인은 요약 칸을 그대로 받는다"
+            by_owner = _by_event((await _all(c, owner, t0, 500))[0])
+            assert by_owner[svc.SESSION_CREATED, sid]["name"] and by_owner[svc.FILE_UPLOADED, fid]["filename"] and \
+                by_owner[svc.RECIPE_RUN_FINISHED, rr]["recipe"], "주인은 요약 칸을 그대로 받는다"
             # 세션을 닫으면 같은 그룹에서 바로 사라진다 — 주인은 그대로
             async with SessionLocal() as s:
                 await s.execute(update(Session).where(Session.id == sid).values(visibility="private"))
