@@ -13654,7 +13654,7 @@
             "tied",
             "all"
           ],
-          "desc": "For detect action only. Skip (don't create) contact pair if existing contact already covers it. Mode: tied=only skip if TIED contact exists; all=skip if any contact exists. Empty (default)=create all. Existing contacts are matched by part pair — part ID, SET_PART and SET_SEGMENT sides (segments are mapped to the parts that own them), so re-running detect with skip_existing does not duplicate. scope/include mode only."
+          "desc": "For detect action only. Skip (don't create) contact pair if existing contact already covers it. Mode: tied=only skip if TIED contact exists; all=skip if any contact exists. Empty (default)=create all. Existing contacts are matched by part pair — part ID, SET_PART and SET_SEGMENT sides (segments are mapped to the parts that own them), so re-running detect with skip_existing does not duplicate. assemble matches set sides too since 2026-12-26 (before, only contacts given by part ID, exit 0). scope/include mode only."
         },
         {
           "path": "contacts[].subtract_existing",

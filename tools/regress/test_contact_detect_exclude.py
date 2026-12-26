@@ -19,6 +19,8 @@
       전엔 assemble 이 고른 파트끼리만 견줘 하나만 고르면 접촉을 만들지 않았다 · rc 0)
   X-9 ★slave · master 를 짚고 exclude 를 함께 적으면 assemble 도 그 쌍이다(2026-12-26 · 전엔 짚은 쌍 대신 exclude 의 나머지 모두 · rc 0) · pids 목록으로 짚은
       detect 도 단독과 같다(전엔 assemble 이 거절했다)
+  X-10 ★skip_existing — 이미 묶인 쌍은 접촉을 파트 · 파트 세트 · 세그먼트 세트 어느 것으로 걸었든 건너뛴다(2026-12-26 · 전엔 assemble 이 두 쪽을 파트 번호로 건
+      접촉만 알아봐, 제가 낸 세그먼트 세트 접촉이 있는 덱에 같은 접촉을 하나 더 만들었다 · rc 0)
 
 usage: test_contact_detect_exclude.py <KooRemapper 바이너리>
 """
@@ -203,6 +205,17 @@ def main():
             s, a = run(keys), run(keys, True)
             check("X-9 ★%s — 단독 · assemble 이 짚은 쌍 하나" % " · ".join(keys), s[0] == a[0] == 0 and ends(s[1]) == ends(a[1]) == [want] and pairs(s[1]) == pairs(a[1]),
                   (s[0], a[0], ends(s[1]), ends(a[1]), a[2][-300:]))
+        old = "*CONTACT_%s_SURFACE_TO_SURFACE_ID\n%10d%s\n%10d%10d%10d%10d\n\n\n*END"
+        had = {"파트": deck().replace("*END", old % ("TIED", 5, "old", 1, 2, 3, 3)),
+               "파트 세트": deck().replace("*END", "*SET_PART_LIST\n%10d\n%10d\n*SET_PART_LIST\n%10d\n%10d\n" % (7, 1, 8, 2) + old % ("TIED", 5, "old", 7, 8, 2, 2)),
+               "세그먼트 세트": run(["slave: { pid: 1 }", "master: { pid: 2 }"])[1]}
+        for name, body in had.items():
+            s, a = run(["scope: all", "skip_existing: tied"], body=body), run(["scope: all", "skip_existing: tied"], True, body=body)
+            n = lambda r: (r[1] or "").count("*CONTACT_") - body.count("*CONTACT_")
+            check("X-10 ★skip_existing: tied — %s로 묶인 쌍 1 · 2 는 건너뛰고 둘만 만든다" % name, s[0] == a[0] == 0 and n(s) == n(a) == 2, (n(s), n(a), a[2][-300:]))
+        body = deck().replace("*END", old % ("AUTOMATIC", 5, "old", 1, 2, 3, 3))
+        s, a = run(["scope: all", "skip_existing: tied"], body=body), run(["scope: all", "skip_existing: tied"], True, body=body)
+        check("X-10 묶는 접촉이 아니면 tied 는 건너뛰지 않는다 — 셋", s[0] == a[0] == 0 and (s[1].count("*CONTACT_"), a[1].count("*CONTACT_")) == (4, 4), (s[2][-200:], a[2][-200:]))
         check("X-6 detect 는 말하지 않는다", not note(run(["scope: all", "exclude: [LID]"])[2]) and not note(run(["exclude: [LID]"], True)[2]))
     finally:
         shutil.rmtree(d, ignore_errors=True)

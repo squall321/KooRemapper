@@ -1679,6 +1679,7 @@ contacts:
           "slave · master 의 pids 에 파트를 둘 이상 적으면 그 파트를 다 든 *SET_PART_LIST 로 만든다 — assemble 도 같다(2026-12-24 — 전엔 assemble 이 첫 파트만 썼다 · rc 0)",
           "세트를 가리키는 면(SET_PART·SET_SEGMENT)은 정본 해석기로 푼다(2026-10-23) — convert · detect 의 skip_existing ·",
           "  analyze 목록이 `_ADD`·`_INTERSECT`·`_COLLECT` 를 따라간다. 못 풀면(`_GENERAL` 등) 바꾸지 않고 까닭을 말한다",
+          "  assemble 의 skip_existing 도 세트로 걸린 접촉을 본다(2026-12-26 — 전엔 파트 번호로 걸린 접촉만 보아 이미 묶인 쌍에 접촉을 하나 더 만들었다 · rc 0)",
           "analyze 의 Coverage 는 파트마다의 접촉이다 — 세그먼트 · 절점 세트 · 뺀 파트 세트의 면과 인클루드의 파트 · 접촉까지 센다. 파트로 못 푼 면",
           "  (덱에 없는 파트 …)은 표 아래 [WARN] 으로 말한다(2026-12-25 — 전엔 세그먼트 세트로 묶인 파트를 no contact 로 적었다)",
           "접촉 · 세트 카드의 칸 폭은 덱의 `*KEYWORD` 선언과 키워드 끝 접미사를 따른다(맨 · I10 · `%` · `-` 는 10 · LONG=Y · `+` 는 20 — 제",

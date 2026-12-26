@@ -21874,17 +21874,6 @@ static std::string ca_generateContact(const std::string& contactType,
     return ss.str();
 }
 
-// Check if a PID pair already has a contact — 접촉은 정본 파서(`ct_parseContacts`)가 읽은 것(칸 폭 · 쉼표 · MPP 카드를 안다). PID 로 건 면만 본다
-static bool ca_pairHasExistingContact(const std::vector<ContactDef>& contacts,
-        int pidA, int pidB, const std::string& mode) {
-    for (const auto& c : contacts) {
-        if (mode == "tied" && c.type.find("TIED") == std::string::npos) continue;
-        if (c.sstyp != 3 || c.mstyp != 3) continue;
-        if ((c.ssid == pidA && c.msid == pidB) || (c.ssid == pidB && c.msid == pidA)) return true;
-    }
-    return false;
-}
-
 // Subtract tied faces from detected faces
 static std::vector<std::array<int,4>> ca_subtractFaces(
         const std::vector<std::array<int,4>>& allFaces,
@@ -22136,8 +22125,9 @@ bool ModelAssembler::applyContact(const ContactOperation& op) {
             std::vector<ContactDef> exContacts;
             std::vector<SetDef> exSets;
             ct_SegOwners segOwners;
-            if (act.subtractExisting || !act.skipExisting.empty()) exContacts = ct_parseContacts(rawLines_);
-            if (act.subtractExisting) {
+            // skip_existing 도 같은 읽기를 쓴다(2026-12-26 — 전엔 두 쪽을 파트 번호로 건 접촉만 알아봐, 파트 · 세그먼트 세트로 묶인 쌍에 접촉을 하나 더 만들었다 · rc 0)
+            if (act.subtractExisting || !act.skipExisting.empty()) {
+                exContacts = ct_parseContacts(rawLines_);
                 exSets = ct_parseSets(rawLines_);
                 ct_resolveSetRanges(exSets, baseMesh_);
                 segOwners = ct_segmentOwners(pidFaces);
@@ -22155,7 +22145,7 @@ bool ModelAssembler::applyContact(const ContactOperation& op) {
 
                     // Skip existing check
                     if (!act.skipExisting.empty()) {
-                        if (ca_pairHasExistingContact(exContacts, pidA, pidB, act.skipExisting))
+                        if (ct_pairHasExisting(pidA, pidB, exContacts, exSets, act.skipExisting, &segOwners))
                             continue;
                     }
 

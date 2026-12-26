@@ -4347,7 +4347,7 @@ contacts:
 | `tolerance` | `0.1` | 접촉 간격 허용치 |
 | `normal_angle` | `45.0` | 법선 방향 허용 각도(°) |
 | `auto_create` | `false` | 검출 쌍마다 자동 생성 |
-| `skip_existing` | — | `tied`/`all`: 기존 접촉 쌍 건너뜀 |
+| `skip_existing` | — | `tied`/`all`: 기존 접촉 쌍 건너뜀 — 파트 · 파트 세트 · 세그먼트 세트로 걸린 접촉을 모두 본다(`assemble` 은 2026-12-26 부터 — 전엔 파트 번호로 걸린 접촉만 보아, 세트로 이미 묶인 쌍에 접촉을 하나 더 만들었다 · 종료 코드 0) |
 | `subtract_existing` | `false` | 기존 tied 세그먼트 차집합 제외 |
 
 `exclude` 만 적고 `scope` · `include` · `slave` · `master` 를 모두 빼면 `scope: all` 에 `exclude` 를 준 것과 같다 — `assemble` 의 `detect` 와 같은 뜻이다
