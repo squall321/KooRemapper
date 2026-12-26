@@ -68,7 +68,7 @@ TEST(SolverExport_RuleTables_Complete) {
         for (size_t i = 0; i < t->size; ++i) {
             const Rule& r = t->rows[i];
             ASSERT_TRUE(keys.insert(r.key).second);                             // 같은 열쇠가 두 번이면 뒤 줄은 죽은 줄이다
-            ASSERT_TRUE(r.key[0] == '*' && std::strlen(r.key) > 1);
+            ASSERT_TRUE((r.key[0] == '*' && std::strlen(r.key) > 1) || std::string(r.key) == "-----BEGIN PGP MESSAGE-----");   // 암호문 블록은 덱에 적힌 머리 줄로 부른다
             ASSERT_TRUE(r.source && *r.source);                                 // 출처 없는 줄은 결함이다
             ASSERT_TRUE(r.cls == Cls::Exact || (r.why && *r.why));              // 그대로가 아니면 까닭을 말한다
         }
