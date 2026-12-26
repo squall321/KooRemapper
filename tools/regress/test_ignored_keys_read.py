@@ -20,7 +20,7 @@
       둘 다 다른 값이면 wound: 쪽 + 경고 한 줄 · 같은 값이면 경고 없음 · D12 경고 없음
   K-5 단독 convert 의 target_pids · target_pid 목록 — [1, 3] 만 HEX20(예전엔 target_pids 를 D12 경고와 함께 버리고 target_pid 목록은
       stoi 실패 0 = 모든 파트) · 단독 == assemble · D12 경고 없음
-  K-6 다른 단독 op 의 dynain_embed — 초기응력을 내는 indent(stress: true) · warpage(prestress) · offset(dual_offset) · wrap 이 true 면
+  K-6 다른 단독 op 의 dynain_embed — 초기응력을 내는 indent(stress: true) · warpage(prestress) · wrap 이 true 면
       카드를 <output>.k 안에 · .dynain · *INCLUDE 없음(예전엔 늘 .dynain) · false 는 그대로 · 응력을 내지 않는 restack 은 어느 쪽이든
       .dynain 없음 · D12 경고 없음
   K-7 ★target_pids 블록 목록(값이 빈 키 아래 「- N」 줄) — 단독(refine · elform · convert · bend · formstrain)과 assemble 이 모두 읽는다
@@ -430,42 +430,20 @@ def warp_plate():
     return s + "*MAT_ELASTIC\n%10d%10.3e%10.1f%10.2f\n*END\n" % (1, 7.85e-9, 210000.0, 0.3)
 
 
-def shell_plate():
-    L = ["*KEYWORD", "*NODE"]
-    for j in range(6):
-        for i in range(11):
-            L.append("%8d%16.6f%16.6f%16.6f" % (j * 11 + i + 1, 2.0 * i, 2.0 * j, 0.0))
-    L.append("*ELEMENT_SHELL")
-    e = 0
-    for j in range(5):
-        for i in range(10):
-            e += 1
-            n = [j * 11 + i + 1, j * 11 + i + 2, (j + 1) * 11 + i + 2, (j + 1) * 11 + i + 1]
-            L.append("%8d%8d" % (e, 1) + "".join("%8d" % x for x in n))
-    L += ["*PART", "SHELL", "%10d%10d%10d" % (1, 1, 1), "*SECTION_SHELL", "%10d%10d" % (1, 2), "%10.3f%10.3f%10.3f%10.3f" % (1, 1, 1, 1),
-          "*MAT_ELASTIC", "%10d%10.3e%10.1f%10.2f" % (1, 7.85e-9, 210000.0, 0.3), "*END"]
-    return "\n".join(L) + "\n"
-
-
 def k6_dynain_embed_others(binary, root):
-    print("[K-6 다른 단독 op 의 dynain_embed — indent · warpage · offset · wrap · restack]")
+    print("[K-6 다른 단독 op 의 dynain_embed — indent · warpage · wrap · restack]")
     d = os.path.join(root, "k6")
     os.makedirs(d)
     write(os.path.join(d, "plate.k"), warp_plate())
-    write(os.path.join(d, "sh.k"), shell_plate())
     shutil.copy(os.path.join(REPO, "examples", "wrap", "cylinder_2layer.k"), d)
     write(os.path.join(d, "w.dat"), "\n".join(" ".join("%.6f" % (0.1 * (j / 6.0) ** 2) for j in range(7)) for _ in range(5)) + "\n")
     mat = "material:\n  E: 210000\n  nu: 0.3\n"
-    card = "  *MAT_ELASTIC\n  $#     mid        ro         e        pr\n       @MID@  7.85E-09  2.10E+05       0.3\n"
     spec = {
         "indent": ("plate.k", "*INITIAL_STRESS_SOLID", "target_pid: 1\nplane: xy\ndirection: -z\ndepth: 0.5\nr1: 0.5\nr2: 1.0\n"
                    "bottom_ratio: 0.0\nstress: true\nshape:\n  type: polygon\n  points:\n    - [6, 3]\n    - [12, 3]\n    - [12, 7]\n"
                    "    - [6, 7]\n"),
         "warpage": ("plate.k", "*INITIAL_STRESS_SOLID", "target_pid: 1\ndat_file: w.dat\nplane: xy\ndeflection_axis: \"+z\"\nunit: mm\n"
                     "mode: prestress\n"),
-        "offset": ("sh.k", "*INITIAL_STRESS_SOLID", "source_pid: 1\nelement_type: solid\nthickness: 1.0\nnum_layers: 1\n"
-                   "offset_direction: +normal\nprestress_mode: dual_offset\ninner_offset: -0.5\nouter_offset: 0.5\nnew_pid: 10\n"
-                   "material_card: |\n" + card),
         "wrap": ("cylinder_2layer.k", "*INITIAL_STRESS_SOLID", "target_pid: [1, 2]\naxis: z\ntension: 100.0\n"),
     }
     for op, (model, kw, keys) in spec.items():

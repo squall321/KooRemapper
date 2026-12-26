@@ -1,22 +1,20 @@
 #!/usr/bin/env python3
-# offset 의 prestress_mode: dual_offset 이 0 인 초기 응력을 쓰면서 응력을 줬다고 말하지 않는지 재는 회귀 시험
-"""dual_offset 의 초기 응력 (15차 후속 · 2026-12-23).
+# offset 의 prestress_mode: dual_offset 이 식이 정해질 때까지 멈추는지 재는 회귀 시험
+"""dual_offset 의 멈춤 (2026-12-27 · 사용자 결정).
 
 왜 이 시험이 있나.
 
-  이 모드는 새 층의 안쪽 면이 inner_offset 만큼 움직이고 바깥 면도 **똑같이** 움직이는 것으로 보고 변형률을 센다. 평면 원천이면 평행 이동이라 늘 0 이고, czm ·
-  contact 는 새 안쪽 면을 이미 움직인 자리에 지어 이동이 없다. 그런데 「Prestress calculated for N elements」 · 「Dual offset prestress completed」 라고 말하고 0 인
-  *INITIAL_STRESS_SOLID 를 썼다(rc 0 · 경고 없음). 바깥 면이 어디로 줄어드는지 정한 문서가 없어 값은 고치지 않는다 — 0 인 요소의 수를 [WARN] 으로 말한다.
+  이 모드의 초기 응력은 식이 정해지지 않았다. 새 층의 바깥 면이 안쪽 면과 **똑같이** 움직이는 것으로 보아 평면 원천 · czm · contact 면 늘 0 이고, 휜 원천의
+  값도 맞는지 모른다. 전엔 0 인 요소 수를 [WARN] 으로만 말하고 덱을 rc 0 으로 냈다 — 이제 식이 정해질 때까지 rc 1 로 멈춘다.
 
 무엇을 보나 — 평판 · 휜 판 × 솔리드 · 셸 원천 × tied · contact · czm. 단독 offset 과 assemble 이 같다.
-  1. [WARN] 의 「N 개 가운데 M 개에서 0」 이 산출의 카드를 세어 본 수와 같다. 응력을 셌다는 옛 글이 없다.
-  2. 층은 그대로 짓는다(새 요소 수 = 초기 응력 카드 수 · 옛 판과 같은 덱).
+  1. ★rc 1 · 산출 없음 · 까닭과 층만 짓는 길을 말한다.
+  2. 그 길(prestress_mode · inner_offset · outer_offset 을 뺀 설정 · +z)은 층을 짓고 초기 응력을 쓰지 않는다.
 
 usage: test_offset_dual_stress.py <KooRemapper 바이너리>
 """
 import math
 import os
-import re
 import shutil
 import subprocess
 import sys
@@ -80,25 +78,21 @@ def main():
     b = os.path.abspath(sys.argv[1])
     d = tempfile.mkdtemp(prefix="dual_")
 
-    def go(conn, alone):
+    def go(conn, alone, dual):
         for f in ("o.k", "o.dynain"):
             if os.path.exists(os.path.join(d, f)):
                 os.remove(os.path.join(d, f))
         body = OP % conn + (CZM if conn == "czm" else "")
+        if not dual:
+            body = "".join(l + "\n" for l in body.splitlines() if not l.startswith(("prestress_mode", "inner_offset", "outer_offset")))
+            body = body.replace("offset_direction: +normal", "offset_direction: +z")   # 솔리드 원천의 보통 층은 축이나 국소 법선을 달라고 한다
         mat = "material:\n  E: 10000.0\n  nu: 0.3\n"
         y = "model: m.k\noutput: o\n" + mat + body if alone else "base_model: m.k\noutput: o\n" + mat + "operations:\n  - type: offset\n" + "".join("    " + l + "\n" for l in body.splitlines())
         with open(os.path.join(d, "c.yaml"), "w") as f:
             f.write(y)
         r = subprocess.run([b, "offset" if alone else "assemble", "c.yaml"], cwd=d, capture_output=True, text=True, errors="replace", timeout=120)
-        cards, on = [], False
-        if os.path.exists(os.path.join(d, "o.dynain")):
-            for l in open(os.path.join(d, "o.dynain"), errors="replace"):
-                if l[:1] == "*":
-                    on = l.startswith("*INITIAL_STRESS_SOLID")
-                elif on and l[:1] != "$":
-                    cards.append(l)
-        peak = [max(abs(float(l[k:k + 10])) for k in range(0, 60, 10)) for l in cards[1::2]]
-        return r.returncode, r.stdout + r.stderr, peak
+        made = [open(os.path.join(d, f), errors="replace").read() for f in ("o.k", "o.dynain") if os.path.exists(os.path.join(d, f))]
+        return r.returncode, r.stdout + r.stderr, made
 
     try:
         for alone in (True, False):
@@ -107,16 +101,17 @@ def main():
                 for shell in (0, 1):
                     with open(os.path.join(d, "m.k"), "w") as f:
                         f.write(deck(curved, shell))
-                    bad = []
+                    bad, built = [], []
                     for conn in ("tied", "contact", "czm"):
-                        rc, log, peak = go(conn, alone)
-                        zero = sum(1 for p in peak if p < 1e-6)
-                        warn = [l for l in log.splitlines() if "[WARN]" in l and "dual_offset" in l]
-                        said = [tuple(map(int, m)) for l in warn for m in re.findall(r"새 요소 (\d+) 개 가운데 (\d+) 개에서 0", l)]
-                        if rc != 0 or not peak or said != ([(len(peak), zero)] if zero else []) or len(warn) != (1 if zero else 0) or "Prestress calculated" in log or \
-                                "prestress completed" in log or (zero != len(peak) and not (curved and not shell and conn == "tied")):
-                            bad.append((conn, rc, len(peak), zero, said, warn, log[-300:]))
-                    check("★%s — %s · %s 원천: 0 인 요소 수를 [WARN] 한 줄로 말하고 응력을 줬다고 하지 않는다" % (how, "휜 판" if curved else "평판", "셸" if shell else "솔리드"), not bad, bad)
+                        rc, log, made = go(conn, alone, True)
+                        if rc != 1 or made or "dual_offset 은 지금 쓸 수 없다" not in log or "thickness 로 짓는다" not in log:
+                            bad.append((conn, rc, len(made), log[-300:]))
+                        rc, log, made = go(conn, alone, False)
+                        if rc != 0 or not made or "*INITIAL_STRESS" in "".join(made) or made[0].count("*PART") < 2:
+                            built.append((conn, rc, len(made), log[-300:]))
+                    src = "휜 판" if curved else "평판", "셸" if shell else "솔리드"
+                    check("★%s — %s · %s 원천: rc 1 · 산출 없음 · 까닭과 다른 길을 말한다" % ((how,) + src), not bad, bad)
+                    check("%s — %s · %s 원천: 세 칸을 빼면 층을 짓고 초기 응력은 쓰지 않는다" % ((how,) + src), not built, built)
     finally:
         shutil.rmtree(d, ignore_errors=True)
     print("\n%d 항 · 실패 %d" % (N[0], len(FAILS)))

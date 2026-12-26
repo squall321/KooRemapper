@@ -5,14 +5,13 @@
 왜 이 시험이 있나.
 
   czm 층의 재질 카드를 주지 않으면 응집 파트가 정의되지 않은 MID 를 가리키는 덱을 rc 0 으로 냈다. 응집 파트의 섹션 번호는 「최대 + 2」 로 어림해, matswap 이 더한
-  섹션이나 이름표 번호와 겹쳤다. 적어 준 번호가 이미 쓰이는 번호여도 말이 없었고, dual_offset 은 czm_mid 를 버렸다.
+  섹션이나 이름표 번호와 겹쳤다. 적어 준 번호가 이미 쓰이는 번호여도 말이 없었다.
 
 무엇을 보나(★ 는 옛 바이너리에서 빨갛다).
   Z-1 ★응집 재질이 없다 — rc 1 · 산출 없음 · 두 길(czm_material_card · czm_mid)을 말한다. 솔리드 · 두께 셸 · 단독
   Z-2 카드를 주면 rc 0 이고 strict 를 지난다 · czm_mid 로 덱에 있는 재질을 가리켜도 같다. ★덱에 없는 czm_mid 는 rc 1
-  Z-3 ★matswap 뒤의 두께 셸 czm · 덱이 이미 쓰는 SECID 2 · 두 층 · dual_offset — 파트 · 섹션 · 재질 번호가 겹치지 않고 모두 정의되어 있다
+  Z-3 ★matswap 뒤의 두께 셸 czm · 덱이 이미 쓰는 SECID 2 · 두 층 — 파트 · 섹션 · 재질 번호가 겹치지 않고 모두 정의되어 있다
   Z-4 ★이미 쓰는 번호를 적으면 rc 1 · 산출 없음 · 그 칸의 이름을 말한다(new_secid · new_mid · czm_part_id · czm_mid + 카드)
-  Z-5 ★dual_offset 도 czm_mid 를 쓴다
   Z-6 ★한 키워드 아래 쌓인 둘째 응집 재질(한 벌이 몇 줄인지 모르는 꼴)을 czm_mid 로 — rc 0 · 응집 파트가 그 번호 · [WARN] 이 번호를 말한다. 첫 재질은 말이 없다
   Z-7 ★그 둘째 번호를 new_mid 나 czm_mid + 카드로 — rc 0 · [WARN] 이 재질이 둘이 될 수 있음을 말한다(카드를 읽은 번호는 Z-4 대로 rc 1)
   Z-8 ★대상 둘에 czm_mid + 카드 — rc 1 의 글이 말하는 두 길(czm_mid 를 뺀다 · offset 을 나누고 둘째부터 카드를 뺀다)이 둘 다 rc 0 이다
@@ -30,7 +29,6 @@ from elem_decks import STEEL, Case, Grid, deck, rows  # noqa: E402
 MAT = "    material_card: |\n      *MAT_ELASTIC\n           @MID@    1.0e-9    1000.0       0.3\n"
 MATS = "    material_cards:\n" + "      - |\n        *MAT_ELASTIC\n             @MID@    1.0e-9    1000.0       0.3\n" * 2
 CZM = "    czm_material_card: |\n      *MAT_COHESIVE_MIXED_MODE\n           @MID@       1.0         0       0.0     1.0E6     1.0E6       1.0       2.0\n             1.0      50.0      30.0\n"
-DUAL = "    prestress_mode: dual_offset\n    inner_offset: -0.1\n    outer_offset: 0.5\n"
 BUNDLE = "*PARAMETER\nI MID1             1I SECID1           1\nI PID1             1\n*MAT_ELASTIC\n     &MID1 7.850E-09    7000.0       0.3\n%s\n   &SECID1         1       1.0         3\n*PART\nnew\n     &PID1   &SECID1     &MID1\n*END\n"
 
 
@@ -84,7 +82,7 @@ def main():
     rc, log, d = c.op("m.k", offset("    czm_mid: 77\n"))
     c.check("Z-2 ★덱에 없는 czm_mid 77 — rc 1 · 그 번호를 말한다", rc == 1 and d is None and "czm_mid 77" in log, (rc, log[-300:]))
     for name, text, ops, new in (("matswap → 두께 셸 czm", make(True), "  - type: matswap\n    pid: 1\n    bundle: bun.k\n" + offset(CZM, kind="tshell"), 2), ("덱의 SECID 2", make(False, 2), offset(CZM), 2),
-                                 ("두 층(material_cards)", make(), offset(CZM, MATS, thick=1.0), 4), ("dual_offset · 덱의 SECID 2", make(False, 2), offset(CZM + DUAL), 2)):
+                                 ("두 층(material_cards)", make(), offset(CZM, MATS, thick=1.0), 4)):
         c.put("m.k", text)
         c.put("bun.k", BUNDLE % "*SECTION_TSHELL")
         rc, log, d = c.op("m.k", ops, extra=top)
@@ -93,8 +91,6 @@ def main():
     for key, extra in (("new_secid", "    new_secid: 1\n"), ("new_mid", "    new_mid: 1\n"), ("czm_part_id", "    czm_part_id: 1\n"), ("czm_mid", "    czm_mid: 1\n")):
         rc, log, d = c.op("m.k", offset(CZM + extra))
         c.check("Z-4 ★이미 쓰는 %s 1 — rc 1 · 산출 없음 · 칸 이름" % key, rc == 1 and d is None and "offset: " + key + " 1" in log, (rc, log[-300:]))
-    rc, log, d = c.op("m.k", offset("    czm_mid: 1\n" + DUAL), extra=top)
-    c.check("Z-5 ★dual_offset + czm_mid 1 — 응집 파트가 재질 1 을 가리킨다", rc == 0 and sound(d, 2) == "" and sum(m == 1 for _, _, m in d.parts.values()) == 2, (rc, d and d.parts, log[-300:]))
     two = "*MAT_COHESIVE_MIXED_MODE\n%10d       1.0         0       0.0     1.0E6     1.0E6       1.0       2.0\n       1.0      50.0      30.0\n"
     stacked = two % 21 + (two % 22).split("\n", 1)[1]
     c.put("m.k", make().replace("*END", stacked + "*END"))

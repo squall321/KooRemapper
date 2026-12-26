@@ -16565,11 +16565,18 @@ bool ModelAssembler::applyOffsetImpl(const OffsetOperation& op, double E, double
         else if (!dirs.count(w))
             why = "unsupported offset_direction '" + w + "' (allowed: +normal, -normal, both, +x, -x, +y, -y, +z, -z)";
         else if (!op.prestressMode.empty() && op.prestressMode != "dual_offset")
-            why = "unsupported prestress_mode '" + op.prestressMode + "' (allowed: dual_offset — 보통 층이면 이 칸을 적지 않는다)";
+            why = "unsupported prestress_mode '" + op.prestressMode + "' (보통 층이면 이 칸을 적지 않는다 — dual_offset 은 초기 응력의 식이 정해질 때까지 멈춘다)";
         if (!why.empty()) {
             errorMessage_ = "offset: " + why + " — 출력 파일을 쓰지 않았습니다";
             return false;
         }
+    }
+    // ★dual_offset 은 초기 응력의 식이 정해질 때까지 멈춘다(2026-12-27 · 사용자 결정 — 예전엔 평면 원천 · czm · contact 면 늘 0, 휜 원천도 맞는지 모르는
+    //   값을 적었다). 아래 isDualOffset 갈래와 applyDualOffsetPrestress 는 그때 이 문만 빼고 다시 쓴다
+    if (op.prestressMode == "dual_offset") {
+        errorMessage_ = "offset: prestress_mode: dual_offset 은 지금 쓸 수 없다 — 초기 응력의 식이 정해지지 않아 맞는 값을 적을 수 없다. 층만 필요하면 "
+                        "prestress_mode · inner_offset · outer_offset 을 빼고 thickness 로 짓는다 — 출력 파일을 쓰지 않았습니다";
+        return false;
     }
 
     // 셸 층은 원본 면과 떨어진 별도 면이다 — 아래 6. 연결 모드 블록을 타지 않는다(2026-10-16 실측: 모드 다섯이 같은 산출).

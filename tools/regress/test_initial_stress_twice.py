@@ -212,10 +212,6 @@ def main():
         rc, out = asm(d, "m.k", OP["squeeze"] + OP["formstrain"])
         check("A 솔리드와 셸을 함께 쓰는 실행 — 둘을 갈라 센다(26 · 20 · 6)", rc == 0 and warned(out) == doubled(d + "/o.k") == (26, 20, 6), (rc, warned(out), doubled(d + "/o.k"), out[-300:]))
         check("A 첫 요소는 솔리드의 가장 작은 번호", "첫 요소 1)" in out, out[-300:])
-        fine = "  - type: offset\n    source_pid: 3\n    element_type: solid\n    offset_direction: +normal\n    prestress_mode: dual_offset\n    inner_offset: -0.5\n    outer_offset: 0.5\n    new_pid: 10\n" \
-               "    material_card: |\n      *MAT_ELASTIC\n           @MID@  7.85E-09    210000       0.3\n"
-        rc, out = asm(d, "m.k", fine, "f")
-        check("A offset dual_offset — 새 요소에만 쓰므로 겹치지 않는다 · 경고 없음", rc == 0 and len(stresses(d + "/f.k")) > 26 and doubled(d + "/f.k") is None and warned(out) is None, (rc, out[-300:]))
 
         print("[B 두 걸음과 한 번에]")
         for embed in (False, True):

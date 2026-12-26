@@ -10,7 +10,7 @@
 무엇을 보나 — 단독 명령과 assemble 이 같다.
   1. 받는 낱말은 저마다 그쪽으로 돋운다(새 절점 자리로 잰다). `normal` 은 `+normal` 과 같고, 안 적거나 비우면 `+normal` 이다(비우면 예전엔 +z).
   2. 부호를 뺀 축은 rc 1 · 산출 없음 · 「+x 또는 -x 로 적는다」. 그 밖의 모르는 낱말은 rc 1 · 받는 낱말 목록.
-  3. prestress_mode 는 dual_offset 하나(비우면 보통 층) · axis_direction 은 auto · x · y · z.
+  3. prestress_mode 는 비우면 보통 층 · dual_offset 은 초기 응력의 식이 정해질 때까지 rc 1(2026-12-27) · 그 밖도 rc 1 · axis_direction 은 auto · x · y · z.
 
 usage: test_direction_words.py <KooRemapper 바이너리>
 """
@@ -124,12 +124,12 @@ def main():
             bad = []
             for w in ("dual", "dualoffset", "none", "DUAL_OFFSET"):
                 rc, text, e = go("offset", OFF + "prestress_mode: %s\n" % w + dual, "shell.k", alone)
-                if rc != 1 or text is not None or "'%s'" % w not in e or "allowed: dual_offset" not in e:
+                if rc != 1 or text is not None or "'%s'" % w not in e or "unsupported prestress_mode" not in e:
                     bad.append((w, rc, text is not None, e))
-            check("★prestress_mode 의 모르는 낱말은 rc 1 · 산출 없음 · dual_offset 을 말한다 [%s]" % how, not bad, bad[:2])
+            check("★prestress_mode 의 모르는 낱말은 rc 1 · 산출 없음 · 그 낱말을 말한다 [%s]" % how, not bad, bad[:2])
             r1, r2 = go("offset", OFF + "prestress_mode: \"\"\n", "shell.k", alone), go("offset", OFF + "prestress_mode: dual_offset\n" + dual, "shell.k", alone)
             body = lambda t: [l for l in (t or "").split("\n") if l[:1] != "$"]
-            check("prestress_mode — 비우면 보통 층 · dual_offset 은 그 층 [%s]" % how, r1[0] == r2[0] == 0 and body(r1[1]) == body(plain[1]) != body(r2[1]), (r1[0], r2[0], r1[2], r2[2]))
+            check("★prestress_mode — 비우면 보통 층 · dual_offset 은 rc 1 · 산출 없음 [%s]" % how, r1[0] == 0 and body(r1[1]) == body(plain[1]) and r2[0] == 1 and r2[1] is None and "지금 쓸 수 없다" in r2[2], (r1[0], r2[0], r1[2], r2[2]))
 
             res = {w: go("cnrb2solid", "axis_direction: %s\n" % w if w else "z_tolerance: 0.1\n", "bolt.k", alone) for w in ("auto", "z", "x", "y", "")}
             solids = {w: (r[1] or "").count("*ELEMENT_SOLID") for w, r in res.items()}
