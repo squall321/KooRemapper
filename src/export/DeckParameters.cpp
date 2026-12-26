@@ -368,7 +368,8 @@ std::string undefinedWhy(const std::set<std::string>& names) {
 
 // `_ID` 가 붙어 벌마다 ID 줄(번호 · 제목)이 오는 카드의 ID 줄들. 매뉴얼은 벌마다 적으라 하지만(Vol_I 5-76 · 5-130 · 33-99 · 33-115) 하나만 적고 카드를 이어 적은 덱도 있어 둘째 벌부터는
 // 글로 가린다 — 값이 아닌 글이 있거나 번호뿐이면 ID 줄이다. 번호 뒤가 「&이름」 하나뿐이면, 두 칸으로는 서지 않는 구속 · 강제 운동 · *LOAD_SEGMENT 에서는 늘, 다른 카드에서는 그 이름의
-// 정의가 없을 때 제목이다. ID 줄 뒤에는 카드가 와야 하므로 마지막 줄은 카드다
+// 정의가 없을 때 제목이다. ID 줄 뒤에는 카드가 와야 하므로 마지막 줄은 카드다. 그렇게 읽어도 ID 줄 없이 이어지는 카드가 남으면 ID 줄을 하나만 적은 블록이라, 정의가 없는
+// 변수 하나뿐인 줄도 카드다(2026-12-26 — 예전엔 그 카드가 말없이 빠졌다)
 static std::set<size_t> idLinesOf(const Deck& d, const Block& b, const Table& t) {
     const std::string& kw = b.keyword;
     const bool full = starts(kw, "*BOUNDARY_SPC_") || starts(kw, "*BOUNDARY_PRESCRIBED_MOTION") || kw == "*LOAD_SEGMENT_ID";
@@ -392,14 +393,19 @@ static std::set<size_t> idLinesOf(const Deck& d, const Block& b, const Table& t)
         return d.sealed || (s[0] == '<' ? x.type != 0 : t.at(s.substr(1), line) || t.half.count(deckscan::upper(s.substr(1)))) ? Known : Unknown;
     };
     double v = 0;
+    bool single = false;                                // ID 줄을 하나만 적은 블록
     for (size_t i = 0; i < rows.size();) {
         const auto f = cardcut::cut(stripped(d.lines[rows[i]]), w).f;
         size_t cells = 0;
         bool text = false;
         for (size_t k = 1; k < f.size(); ++k) if (const Kind c = kind(f, k, rows[i], v); c != Blank) { ++cells; text = text || c == Text; }
         const Kind second = kind(f, 1, rows[i], v);
-        const bool title = cells == 1 && i + 1 < rows.size() && (second == Unknown || (second == Known && full));
+        const bool title = cells == 1 && i + 1 < rows.size() && ((second == Unknown && !single) || ((second == Unknown || second == Known) && full));
         if (i == 0 || text || !cells || title) ids.insert(rows[i++]);
+        else if (!single && !full) {                    // 앞 카드에 바로 이어지는 카드 — 제목으로 본 줄이 있으면 처음부터 다시 읽는다
+            single = true;
+            if (ids.size() > 1) { ids.clear(); i = 0; continue; }
+        }
         if (i == rows.size()) break;
         const auto g = cardcut::cut(stripped(d.lines[rows[i]]), w).f;
         i += cardsInSet(kw, [&](size_t k) { kind(g, k, rows[i], v); return v; });

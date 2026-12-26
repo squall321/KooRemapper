@@ -3056,6 +3056,10 @@ def titles(run):
         check("%s에 적은 없는 변수는 그대로 변수다" % name, kw not in o.keys() and run.cls(kw) == "dropped" and "변수 &nope" in run.why(kw), (o.of(kw), run.why(kw)))
     rc, o, _ = run(DECK + v + [PRE, f10(1) + "a", f10(13, 3, 1.0), f10(13, "&v"), f10(13, 3, 2.0)])
     check("두 칸으로도 서는 카드(압력)에서 정의가 있는 이름은 카드의 칸이다", "변수 &v" not in run.why(PRE) and "곡선 7" in run.why(PRE), (o.of(PRE), run.why(PRE)))
+    # ID 줄을 하나만 적은 블록 — 가운데 카드가 「세트 &없는변수」 뿐이면 제목으로 보아 그 하중을 말없이 뺐다(2026-12-26). 벌마다 ID 줄이면 앞 카드에 카드가 바로 이어지지 않는다
+    for name, rows in (("넷째까지", [f10(13, 3, 1.0), f10(13, "&nope"), f10(13, 3, 2.0), f10(13, 3, 3.0)]), ("둘째 · 셋째가 이어지는", [f10(13, 3, 1.0), f10(13, 3, 2.0), f10(13, "&nope"), f10(13, 3, 3.0)])):
+        rc, o, _ = run(DECK + [PRE, f10(1) + "a"] + rows)
+        check("★ID 줄 하나 · %s 카드 — 값이 없는 변수의 카드를 제목으로 보지 않는다" % name, PRE not in o.keys() and "*LOAD_SEGMENT_SET" not in o.keys() and run.cls(PRE) == "dropped" and "변수 &nope" in run.why(PRE), (o.of(PRE), run.cls(PRE), run.why(PRE)))
     rows = ["1,first", "11,0,1", "2,&bolt", "12,0,0,1"]
     rc, o, _ = run(DECK + [SPC] + rows)
     check("★쉼표로 적은 카드에서도", len(first(o, SPC)) == 4 and "&bolt" in first(o, SPC)[2] and "변수" not in run.why(SPC), (o.of(SPC), run.why(SPC)))
