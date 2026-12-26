@@ -53,6 +53,7 @@ struct Skin {
 // 둥글린 상자의 옆벽이 모두 윗면으로 나갔다). 각도 하나로는 가르지 못한다 — 80° 로 휜 판의 비탈은 윗면이고 10° 벌어진 옆벽은 옆면이다. 그래서 자리와 너비를 본다.
 //   옆벽은 반대쪽 본면에 닿는다. 닿은 줄에서 올라가며 띠를 나눈다 — 띠는 들린 각(수평에서 그 쪽으로 든 각)이 씨와 4° 안인 면들이다. 벽의 띠는 그 위 띠보다 넓고
 //   2.4 배 넘게 덜 굽었다(너비 ÷ 위 띠로 꺾인 각). 둥글림 · 공 · 휜 판은 띠마다 비슷해 남는다. 위로 28° 넘게 꺾이면 모따기라 1.5 배로 본다
+//   그보다 낮은 벽은 꺾이는 차례로 본다 — 맨 아래 띠가 곧고 거기서 꺾인 각이 다음 꺾임의 반이면 벽이다
 //   core 는 면이 딸린 본면(①), wide 는 본면의 위에서 본 넓이. 거의 벽인데 못 미친 자리 · 둥글림치고 너무 곧은 자리 · 한 띠에서 일부만 벽인 자리는 doubt 에 적는다
 inline void findWalls(const Skin& k, const std::vector<FreeFace>& faces, const std::vector<int>& core, const std::vector<double>& wide, std::vector<char>& wall,
                       std::vector<char>& doubt) {
@@ -206,6 +207,13 @@ inline void findWalls(const Skin& k, const std::vector<FreeFace>& faces, const s
             }
             // 각진 밑모서리에서 고르게 이으면 수직을 3° 넘게 지난다 — 굽은 면의 첫 조각일 수 없다(벽보다 큰 모따기)
             if (top < 0 && corner > 50.0 && bands.size() > 1 && bands[0].lift - bands[0].bend / 2 < -3.0) top = 0;
+            // 낮은 벽(너비로는 둥글림의 한 띠와 다르지 않다) — 벽에서는 둥글림의 첫 조각까지 반 칸, 둥글림 안에서는 한 칸씩 꺾인다. 둥글림뿐이면 첫 꺾임부터 한 칸이다
+            if (top < 0 && bands.size() > 1 && bands[0].steep && bands[1].bend > 1.6 * bands[0].bend && bands[1].bend < 2.6 * bands[0].bend) {
+                const auto [lo, hi] = std::minmax_element(bands[0].faces.begin(), bands[0].faces.end(), [&](size_t a, size_t b) { return lift[a] < lift[b]; });
+                const bool flat = lift[*hi] - lift[*lo] < 1.0;
+                const bool even = bands.size() < 3 || !bands[2].steep || std::max(bands[1].bend, bands[2].bend) < 1.3 * std::min(bands[1].bend, bands[2].bend);
+                if (flat && even) top = 0;
+            }
             double tall = 0.0, flat = 0.0;            // 남은 가파른 면의 옆에서 본 넓이 · 위에서 본 넓이 — 둥글림이면 2.4 ~ 2.6 배다
             bool main = false;
             for (int i = 0; i < static_cast<int>(bands.size()); ++i) {
