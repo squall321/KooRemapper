@@ -2152,6 +2152,11 @@ bool ModelAssembler::applyReplaceImpl(const ReplaceOperation& op, double E, doub
             return false;
         }
 
+        if (const std::string why = figure::unknownFaceWhy(simpleBent); !why.empty()) {
+            errorMessage_ = "replace: simple_bent — " + why + ". 1차 요소로 만든 기준을 주십시오. 출력 파일을 쓰지 않았습니다";
+            return false;
+        }
+
         // Free-face extraction (top side) — the same split as the standalone
         // `extract-surface --face top` command (surfacesides::classify). 솔리드의 면을 먼저 세고 셸은 솔리드의
         // 면 수를 올리지 않는다(2026-12-26). 열쇠는 정렬만 한 꼴 그대로다 — 육면체 기준만 받는 자리(사용자 결정 F1 (나) · 설명서 §46.7)
@@ -14560,9 +14565,11 @@ bool ModelAssembler::applyExtractSurface(const ExtractSurfaceOperation& op) {
     // ---- 1. Build face-count map over (baseMesh_ \ removed) + added ------
     std::map<FaceKey, FaceVal> faceMap;
     int elemsScanned = 0;
+    std::set<int> readPids;
 
     auto processFaces = [&](const Element& e) {
         ++elemsScanned;
+        readPids.insert(e.partId);
         const Vector3D inside = surfacesides::centerOf(e.nodeIds, livePos);
         for (int fi : e.getValidFaceIndices()) {
             auto fn = e.getFaceNodeIds(fi);
@@ -14597,6 +14604,10 @@ bool ModelAssembler::applyExtractSurface(const ExtractSurfaceOperation& op) {
     if (elemsScanned == 0) {
         errorMessage_ = "extract_surface: no solid elements found"
             + (op.targetPid > 0 ? " in PID " + std::to_string(op.targetPid) : "");
+        return false;
+    }
+    if (const std::string why = figure::unknownFaceWhy(baseMesh_, {readPids.begin(), readPids.end()}); !why.empty()) {
+        errorMessage_ = "extract_surface: " + why + (op.targetPid > 0 ? "" : ". 다른 파트만 뽑으려면 target_pid 로 고르십시오") + ". 출력 파일을 쓰지 않았습니다";
         return false;
     }
 
@@ -16289,6 +16300,12 @@ const Mesh* ModelAssembler::faceMesh(const std::string& opName, const std::vecto
     return &own;
 }
 
+bool ModelAssembler::facesKnown(const std::string& opName, const Mesh& mesh, const std::vector<int>& pids) {
+    const std::string why = pids.empty() ? std::string() : figure::unknownFaceWhy(mesh, pids);
+    if (!why.empty()) errorMessage_ = opName + ": " + why + ". 출력 파일을 쓰지 않았습니다";
+    return why.empty();
+}
+
 void ModelAssembler::markDupReads(const std::vector<int>& pids) const {
     if (inclNodes_.pos.empty()) return;
     std::set<int> want;
@@ -17039,7 +17056,8 @@ bool ModelAssembler::offsetSecondOrderSource(int sourcePid, bool& secondOrder) {
         if (el.partId != sourcePid || removedElementIds_.count(eid) || el.type == ElementType::QUAD4 || baseMesh_.thickShellIds.count(eid)) continue;
         const auto* all = baseMesh_.allNodesOf(eid);
         if (!all) { ++lin; if (!firstLin) firstLin = eid; continue; }
-        if (all->size() != 20 || el.type == ElementType::TET10 || el.type == ElementType::PENTA6) { if (!other) other = eid; continue; }
+        // 3차 사면체(ELFORM 27)도 20 절점이다 — 육면체로 보아 뒤틀린 층을 지었다(rc 0 · 2026-12-26)
+        if (all->size() != 20 || el.type == ElementType::TET10 || el.type == ElementType::PENTA6 || baseMesh_.cubicTetPart(sourcePid)) { if (!other) other = eid; continue; }
         ++q;
         for (size_t k = 0; k < E.size(); ++k) {
             const int a = (*all)[static_cast<size_t>(E[k].first)], b = (*all)[static_cast<size_t>(E[k].second)];
@@ -21919,6 +21937,7 @@ bool ModelAssembler::applyLoad(const LoadOperation& op) {
                 selectedFaces = std::move(tied.faces);
             } else if (tied.partBased) {
                 // Part-based tied (SSTYP=3 · 파트 세트 · 전체): extract surface of this PID
+                if (!facesKnown("load", *faces, {pid})) return false;
                 selectedFaces = ld_extractSurface(*faces, pid);
             } else if (lc.contactId > 0 || !tied.why.empty()) {
                 errorMessage_ = "load: select: tied — " + tied.why + ". 하중을 걸 면이 없어 출력 파일을 쓰지 않았습니다";
@@ -21926,6 +21945,7 @@ bool ModelAssembler::applyLoad(const LoadOperation& op) {
             } else {
                 std::cout << "[WARN] [load] No tied contacts found for PID=" << pid
                           << ", extracting surface directly\n";
+                if (!facesKnown("load", *faces, {pid})) return false;
                 selectedFaces = ld_extractSurface(*faces, pid);
             }
             if (selectedFaces.empty()) {
@@ -21973,6 +21993,7 @@ bool ModelAssembler::applyLoad(const LoadOperation& op) {
 
         } else {
             // direction mode (default)
+            if (!facesKnown("load", *faces, {pid})) return false;
             auto allFaces = ld_extractSurface(*faces, pid);
             if (allFaces.empty()) {
                 errorMessage_ = "load: 파트 " + std::to_string(pid) + " 의 겉면을 찾지 못했다(솔리드 · 셸 요소가 없다). 하중을 걸 면이 없어 출력 파일을 쓰지 않았습니다";
@@ -22424,6 +22445,7 @@ bool ModelAssembler::applyContact(const ContactOperation& op) {
                                 "(pid · pids)가 없다 — 단일면 형이 아니면 둘 다 주어야 한다";
                 return false;
             }
+            if ((act.slave.asSegment && !facesKnown("contact", baseMesh_, slavePids)) || (act.master.asSegment && !facesKnown("contact", baseMesh_, masterPids))) return false;
 
             // 파트가 둘 이상인 쪽은 파트 세트(SURFATYP 2)다 — 단독 contact 와 같다(2026-12-24 · 예전엔 pids 의 첫 파트만 쓰고 나머지를 말없이 버렸다 · rc 0)
             auto partSide = [&](const std::vector<int>& pids, const char* title, int& id, int& typ) {
@@ -22531,6 +22553,8 @@ bool ModelAssembler::applyContact(const ContactOperation& op) {
                     for (int p : s.pids) per.push_back(ld_extractSurface(baseMesh_, p));
                     return ct_mergeFaces(per);
                 };
+                for (const ContactSide& s : {act.slave, act.master})
+                    if (!facesKnown("contact", baseMesh_, s.pids.empty() ? std::vector<int>{s.pid} : s.pids)) return false;
                 auto sFaces = surface(act.slave);
                 auto mFaces = surface(act.master);
                 auto pairs = ca_detectContacting(sFaces, mFaces, baseMesh_,
@@ -22575,7 +22599,10 @@ bool ModelAssembler::applyContact(const ContactOperation& op) {
 
             // Extract surfaces — 견줄 파트 모두(고른 파트는 그 가운데 든다)
             std::map<int, std::vector<std::array<int,4>>> pidFaces;
+            const auto unknown = figure::unknownFacePids(baseMesh_, sel.counterPids);
+            if (!unknown.empty()) std::cout << "[WARN] [contact] " << figure::unknownFaceWhy(baseMesh_, sel.counterPids) << " — 그 파트를 빼고 감지했다\n";
             for (int pid : sel.counterPids) {
+                if (std::any_of(unknown.begin(), unknown.end(), [&](const std::pair<int, int>& u) { return u.first == pid; })) continue;
                 auto faces = ld_extractSurface(baseMesh_, pid);
                 if (!faces.empty()) pidFaces[pid] = std::move(faces);
             }
@@ -23014,6 +23041,7 @@ bool ModelAssembler::applyBoundary(const BoundaryOperation& op) {
 
         } else {
             // direction mode (default)
+            if (!facesKnown("boundary", *faces, {pid})) return false;
             auto allFaces = ld_extractSurface(*faces, pid);
             if (allFaces.empty()) {
                 errorMessage_ = "boundary: 파트 " + std::to_string(pid) + " 의 겉면을 찾지 못했다(솔리드 · 셸 요소가 없다). 구속할 면이 없어 출력 파일을 쓰지 않았습니다";
@@ -23259,6 +23287,7 @@ bool ModelAssembler::applyRbe(const RbeOperation& op) {
         }
 
         // Extract surface faces
+        if (!facesKnown("rbe", *faces, {pid})) return false;
         auto allFaces = ld_extractSurface(*faces, pid);
         if (allFaces.empty()) {
             errorMessage_ = "rbe: 파트 " + std::to_string(pid) + " 의 겉면을 찾지 못했다(솔리드 · 셸 요소가 없다). 묶을 면이 없어 출력 파일을 쓰지 않았습니다";

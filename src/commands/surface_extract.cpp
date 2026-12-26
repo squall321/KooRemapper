@@ -7,6 +7,7 @@
 #include "core/Element.h"
 #include "core/Vector3D.h"
 #include "cli/ConsoleOutput.h"
+#include "util/FigureSvg.h"      // 겉면을 세지 못하는 2차 솔리드(figure::unknownFaceWhy)
 #include "util/MidNodeOrder.h"   // 옛 차례 10 절점 사면체 경고
 #include "util/SurfaceSides.h"   // 자유면의 위 · 아래 · 옆(assemble 과 같은 가름)
 #include "parser/DeckScan.h"           // 파트 · 섹션 번호 훑기(칸 폭 · 키워드)
@@ -298,6 +299,11 @@ int runExtractSurface(const std::string& solidFile,
             ? "PID " + std::to_string(opts.filterPid)
             : "the input mesh";
         console.error("No solid elements found in " + scope);
+        return 1;
+    }
+
+    if (const std::string why = figure::unknownFaceWhy(mesh, opts.filterPid > 0 ? std::vector<int>{opts.filterPid} : std::vector<int>{}); !why.empty()) {
+        console.error(why + (opts.filterPid > 0 ? "" : ". 다른 파트만 뽑으려면 --pid 로 고르십시오") + ". 아무 파일도 쓰지 않았다");
         return 1;
     }
 

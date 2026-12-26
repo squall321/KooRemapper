@@ -203,6 +203,8 @@ public:
     // ★면 · 절점을 고를 메시(load · boundary · rbe · 2026-12-23) — pids 가운데 요소가 주 덱과 인클루드에 나뉜 파트가 있으면 인클루드 쪽 요소와 그
     //   절점을 얹은 사본(own)을, 없으면 baseMesh_ 를 준다. 얹을 수 없으면(파일을 못 읽음 · 폭이 다름 · 겹친 EID · 없는 절점) errorMessage_ 와 nullptr
     const Mesh* faceMesh(const std::string& opName, const std::vector<int>& pids, Mesh& own);
+    // 고른 파트의 겉면을 셀 수 있나 — 코너 차례를 모르는 2차 솔리드(ELFORM 25 ~ 28)가 있으면 errorMessage_ 와 거짓(2026-12-26)
+    bool facesKnown(const std::string& opName, const Mesh& mesh, const std::vector<int>& pids);
     // ★옮기는 op 관문(2026-12-19 · 사용자 결정 B3 (가) · B4 (가)) — 쓰기 직전에 옮긴 절점을 한 번에 본다. 인클루드에만 정의된 절점을 옮겼거나(주 덱만
     //   고쳐 쓰므로 옮기지 못한다) 옮긴 절점이 주 덱과 인클루드(또는 인클루드 둘)에 겹치면 errorMessage_ 와 참
     bool includeMovesRefused();
