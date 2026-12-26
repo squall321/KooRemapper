@@ -864,6 +864,8 @@ warpage · offset — 그 op 의 키와 공통 `E` · `nu`)의 수 칸은 값 **
   그 폭입니다. 이 전 판은 `matswap`(위치 인자 꼴) · `matdb` · `ale` · `extract-surface` 가 `*KEYWORD` 가 없는 인클루드를 늘 10 칸으로 읽어, `LONG=Y` 주 덱의 인클루드에
   든 번호를 못 보고 새 카드에 같은 번호를 다시 냈습니다(종료 코드 0 · 솔버는 같은 번호 둘에 멈춥니다). `info --strict` 도 주 덱과 폭이 다른 인클루드에 정의된 섹션 · 재질을
   「정의되지 않았다」 며 막았습니다. 회귀 `test_include_width_inherit.py`.
+- 덱을 읽어 보여 주는 op 도 인클루드마다 제 폭으로 읽습니다(2026-12-26) — `modelmeta` · `decktables` · `surfmesh` · `surfview` · `stackdiagram`. 이 전 판은 인클루드의 카드를 주 덱의
+  폭으로 읽어, 표준 덱이 `LONG=Y` 인클루드를 끌어오면 그 파트의 제목과 재질이 비고 접촉의 정지 마찰이 0 으로 나왔습니다(종료 코드 0). 회귀 `test_modelmeta_includes.py`.
 - 자기 덱을 직접 읽는 단독 op 도 같은 규칙입니다(2026-10-16) — `hfdamp`·`cnrb2solid`·`ale`·`matswap`(위치 인자판)·
   `tetremesh`·`meshfix`·`cclip`·`contact` 는 닫힘까지 세어 그 위로 내고, `cnrb2spring`(고정 번호대 + 충돌 검사)은
   인클루드의 번호도 충돌 검사에 넣습니다. 경고 문구는 위와 같습니다.

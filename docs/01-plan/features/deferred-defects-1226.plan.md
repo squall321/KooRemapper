@@ -3,7 +3,7 @@
 `next-binary-1226` 판을 짓고 검토하며 찾았지만 넣지 않은 것이다. 대부분 게시된 판(`ace033f2`)에도 있던 것이고, 아닌 것은 그렇게 적었다. 12-24 목록(`deferred-defects-1224.plan.md`)의 98 건은
 이 판에서 닫혔거나 아래 3 절로 옮겼다. 항목마다 「무엇 — 어느 파일부터 — 어떻게 확인」 순서로 적는다. 착수할 때 다시 잰다. 「읽음」 은 코드로만 본 것이다.
 
-처음 48 가지 가운데 열은 같은 날 저녁에 마저 고쳤다(`34a1935a` 와 그다음 커밋) — 섞인 단위계의 리포트(응력 · 변위 · 피크 시각), `- {…}` 꼴 목록, `IMFLAG`, 방향이 다른 속도, 섹션 번호 겹침, 사각형이 반듯하지 않은 기준 셸의 뒤집힌 요소, 캠페인 여유 · 비교 표의 메모리.
+처음 48 가지 가운데 열하나는 같은 날 저녁에 마저 고쳤다(`34a1935a` 와 그다음 커밋) — 섞인 단위계의 리포트(응력 · 변위 · 피크 시각), `- {…}` 꼴 목록, `IMFLAG`, 방향이 다른 속도, 섹션 번호 겹침, 사각형이 반듯하지 않은 기준 셸의 뒤집힌 요소, 폭이 다른 인클루드의 덱 요지와 덱의 표, 캠페인 여유 · 비교 표의 메모리.
 
 이어받는 순서 — ① 1 절(말없이 틀리는 것)부터, ② 사용자 결정이 난 3 절, ③ 나머지. 규칙과 시험하는 법은 `next-binary-1226.context-notes.md` 를 먼저 읽는다.
 
@@ -47,7 +47,9 @@
 
 - [ ] 음수를 말없이 버리는 수 칸이 더 있다(후보 253 자리를 뽑아 두었다 — 대부분 뜻이 없는 칸이다). 이 판은 implicit · relax · stabilize 만 막았다 — op 마다 `x > 0` 으로 거르는 자리 — 음수를 적고 산출이 그대로인지 본다.
 - [ ] 단독 `squeeze` 는 덱에 `*LOAD_THERMAL_…` 이 하나라도 있으면 제 온도 하중을 거절한다. 상관없는 절점 세트의 하중이어도 그렇다 — `src/commands/core_ops.cpp` 의 squeeze.
-- [ ] `modelmeta` 가 주 덱과 폭이 다른 인클루드(제 `*KEYWORD` 를 단 것)를 주 덱의 폭으로 읽는다 — `src/commands/modelmeta.cpp` 의 인클루드 훑기 — 표준 덱 + LONG 인클루드의 파트 제목 · MID · 질량.
+- [ ] 폭이 주 덱과 다른 인클루드(제 `*KEYWORD` 를 단 것)를 주 덱의 폭으로 읽는 op 이 더 있는지 재지 못했다(읽음) — `include_closure::read` 로 담아 훑는 `tetremesh` · `meshfix` · `rebind` · `strip` · `dr_curves` ·
+  `squeeze_assemble` · `src/mapper/SegmentFlip.cpp` · `src/parser/GridCardWalk.cpp` — 표준 덱 + LONG 인클루드와 LONG 덱 + 표준 인클루드의 산출을 한 폭으로 적은 덱과 견준다(`test_modelmeta_includes.py` 의 G 절이 틀이다).
+  `modelmeta` · `decktables` · `surfmesh` · `surfview` · `stackdiagram` 은 이 판에서 고쳤고, `implicit` · `relax` · `stabilize` 는 맞으며, `export_solver` · `meshtables` 는 까닭을 말하고 거절한다.
 - [ ] 섹션이 없는 20 절점 육면체의 `second_order` 가 거짓이다 — `modelmeta.cpp`.
 - [ ] `*DEFINE_TABLE_COMPACT` 의 곡선 번호를 번호 셈에 넣지 않는다 — `src/parser/MaterialIds.cpp` 의 곡선 훑기.
 - [ ] `_ID` 카드에 ID 줄 하나와 카드 여럿을 적은 덱에서 번호가 값 없는 `&변수` 인 카드를 제목으로 보고 뺀다 — `src/export/DeckParameters.cpp` 의 `idLinesOf` — LS-DYNA 도 멈출 덱이라 급하지 않다.
