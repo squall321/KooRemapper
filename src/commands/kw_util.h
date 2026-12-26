@@ -138,8 +138,8 @@ inline std::string kw_fixedFromFree(const std::string& line, int width = 10) {
 
 // 칸이 어긋난 줄(공백으로 벌린 카드 — 정본 리더는 토큰으로 읽는다)을 칸 폭에 맞춰 다시 적는다 — 칸 자리에 쓰기 전에. 고정폭 · 쉼표 줄은 그대로
 inline std::string kw_aligned(const std::string& line, int width = 10) {
+    if (KooRemapper::cards::commaCard(line)) return line;
     const std::string body = line.substr(0, line.find('$'));
-    if (body.find(',') != std::string::npos) return line;
     const auto cells = kw_tok10(body, width);
     if (std::none_of(cells.begin(), cells.end(), [](const std::string& t) { return t.find_first_of(" \t") != std::string::npos; })) return line;
     std::istringstream in(body);

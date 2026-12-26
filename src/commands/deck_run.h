@@ -29,13 +29,7 @@ inline Run read(const std::vector<std::string>& L) {
     auto number = [&](const std::string& kw, const std::string& line, int w, int i, const char* name, double& out) {
         const std::string t = kw_cardCell(line, w, i);
         if (t.empty()) { out = 0; return true; }
-        std::string s = t;                                              // 7.733-4 는 LS-DYNA 가 받는 지수 꼴이다
-        const size_t sign = s.find_first_of("+-", 1);
-        if (sign != std::string::npos && (std::isdigit(static_cast<unsigned char>(s[sign - 1])) || s[sign - 1] == '.')) s.insert(sign, "e");
-        for (char& c : s) if (c == 'd' || c == 'D') c = 'e';
-        char* stop = nullptr;
-        out = std::strtod(s.c_str(), &stop);
-        if (stop != s.c_str() && *stop == '\0' && std::isfinite(out)) return true;
+        if (cards::wholeReal(t, out) && std::isfinite(out)) return true;
         out = 0;
         if (r.unread.size() < 8) r.unread.push_back(kw + " " + name + " " + t);
         return false;
