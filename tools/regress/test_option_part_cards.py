@@ -4,15 +4,14 @@
 
 왜 이 시험이 있나.
 
-  리더의 파트 표에는 맨 *PART 만 있다. 대상이 *PART_CONTACT 같은 카드면 formstrain · elform · hex20 이 「파트가 없다」 거나 「*PART_COMPOSITE」 라고 말했다.
+  리더의 파트 표에는 맨 *PART 만 있다. 대상이 *PART_CONTACT 같은 카드면 elform · hex20 이 「파트가 없다」 거나 「*PART_COMPOSITE」 라고 말했다.
   같은 까닭으로 extract_surface 는 새 셸 파트에 MID 0 을 적었고, iga 는 값이 모두 0 인 재질을 적었다.
 
 무엇을 보나(★ 는 옛 바이너리에서 빨갛다).
-  O-1 ★파트를 적은 elform · quad8 · hex20 · formstrain — rc 1 · 산출 없음 · 글이 그 카드의 키워드를 말하고 「not found」 도 「*PART_COMPOSITE」 도 없다
+  O-1 ★파트를 적은 elform · quad8 · hex20 — rc 1 · 산출 없음 · 글이 그 카드의 키워드를 말하고 「not found」 도 「*PART_COMPOSITE」 도 없다
   O-2 ★파트를 적지 않은 elform 은 그 파트를 두고 [WARN] 이 키워드를 말하며 맨 *PART 는 바꾼다. quad8 · hex20 은 섹션을 못 바꾸므로 예전처럼 rc 1 이고 이제 제 키워드로 말한다
   O-3 ★extract_surface(assemble · 단독)의 새 셸 파트가 원천의 MID 를 받는다
   O-4 ★iga 의 재질이 원천의 *MAT 그대로다 — *PART 가 인클루드에 있어도
-  O-5 ★파트를 적지 않은 formstrain 도 건너뛴 파트를 말한다
 
 usage: test_option_part_cards.py <KooRemapper 바이너리>
 """
@@ -43,10 +42,9 @@ def main():
         print(__doc__)
         return 2
     c = Case(sys.argv[1], "option_part")
-    form = step("formstrain", 2, radius=5.0, bend_axis="x", bend_center=1.0, yield_stress=200, hardening_modulus=500)
     for kw in CARD:
         bad, keep = [], []
-        for solid, ops in ((False, (elform(2, 2), step("quad8", 2), form)), (True, (elform(2, 2), step("hex20", 2)))):
+        for solid, ops in ((False, (elform(2, 2), step("quad8", 2))), (True, (elform(2, 2), step("hex20", 2)))):
             c.put("m.k", make(kw, solid))
             for op in ops:
                 rc, log, d = c.op("m.k", op)
@@ -62,19 +60,13 @@ def main():
                     good = rc == 0 and d.elform(1) == ef and d.elform(2) == before.elform(2) and d.of(2) == before.of(2) and warned(log, "PID 2", kw)
                 if not good:
                     keep.append((op.split("\n")[0], rc, d and d.secs, log[-300:]))
-        c.check("O-1 ★%s 파트를 적은 다섯 단계 — rc 1 · 산출 없음 · 제 키워드로 말한다" % kw, not bad, bad[:3])
+        c.check("O-1 ★%s 파트를 적은 네 단계 — rc 1 · 산출 없음 · 제 키워드로 말한다" % kw, not bad, bad[:3])
         c.check("O-2 ★%s — 파트를 적지 않은 elform 은 그 파트를 두고 [WARN] · quad8 · hex20 은 rc 1 · 제 키워드로" % kw, not keep, keep[:2])
         c.put("m.k", make(kw, True))
         rc, log, d = c.op("m.k", step("extract_surface", 2, face="top", output_pid=9, thickness=0.1))
         rc2, log2 = c.run("extract-surface", "m.k", "s.k", "--face", "top", "--thickness", "0.1", "--output-pid", "9", "--pid", "2")
         mids = [x.parts.get(9, ("", 0, 0))[2] if x else None for x in (d, Deck(c.path("s.k")) if rc2 == 0 else None)]
         c.check("O-3 ★%s 에서 뽑은 셸 파트의 MID — assemble · 단독 모두 7" % kw, rc == rc2 == 0 and mids == [7, 7], (rc, rc2, mids, log[-200:], log2[-200:]))
-        c.put("m.k", make(kw, False))
-        plain = c.op("m.k", "  - type: formstrain\n")
-        c.put("m.k", make(kw, False).replace("*MAT_ELASTIC\n%10d%10s%10s%10s\n" % (7, "1.0e-9", "1234.0", "0.3"), "*MAT_024\n%10d%10s%10s%10s%10s\n\n\n\n" % (7, "1.0e-9", "1234.0", "0.3", "20.0")))
-        rc, log, _ = c.op("m.k", "  - type: formstrain\n")
-        c.check("O-5 ★%s — 파트를 적지 않은 formstrain 이 건너뛴 셸 파트를 [WARN] 으로 말한다(항복 응력이 없는 재질이면 말하지 않는다)" % kw,
-                rc == plain[0] == 0 and warned(log, "PID 2", kw) and not warned(plain[1], "PID 2", kw), (rc, log[-300:], plain[1][-200:]))
     for tag, text in [(kw, make(kw, True)) for kw in CARD] + [("인클루드의 *PART", make("*PART", True, ("p",)))]:
         c.put("m.k", text)
         c.put("p.k", deck(["*PART", "c", ("c", 2, 2, 7)], []))

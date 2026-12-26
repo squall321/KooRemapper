@@ -10517,9 +10517,7 @@ bool ModelAssembler::applyFormStrain(const FormStrainOperation& op) {
         // Single part mode
         auto partIt = baseMesh_.parts.find(op.targetPid);
         if (partIt == baseMesh_.parts.end()) {
-            const std::string opt = optionPartWhy(op.targetPid);
-            errorMessage_ = opt.empty() ? "FormStrain: target PID " + std::to_string(op.targetPid) + " not found"
-                                        : "FormStrain: PID " + std::to_string(op.targetPid) + " 의 " + opt + " — 출력 파일을 쓰지 않았습니다";
+            errorMessage_ = "FormStrain: target PID " + std::to_string(op.targetPid) + " not found";
             return false;
         }
 
@@ -10642,13 +10640,6 @@ bool ModelAssembler::applyFormStrain(const FormStrainOperation& op) {
                     " → " + std::to_string(results.size()) + " elements with EPS");
             }
         }
-        std::set<int> optPids;   // 옵션이 붙은 *PART(_CONTACT …)의 셸 — 리더의 파트 표에 없어 위에서 보지 못했다(2026-12-26 — 예전엔 말없이 건너뛰었다)
-        for (const auto& [eid, e] : baseMesh_.elements)
-            if (e.type == ElementType::QUAD4 && !baseMesh_.parts.count(e.partId)) optPids.insert(e.partId);
-        std::map<int, std::string> noOptMat;
-        for (const auto& [pid, m] : partMaterialsIn(rawLines_, incl_, addedKeywordBlocks_, optPids, noOptMat, false))
-            if (const std::string opt = optionPartWhy(pid); m.sigy > 0 && !opt.empty())
-                infoMessages.push_back("  [WARN] FormStrain: PID " + std::to_string(pid) + " 의 " + opt + " — 건너뛰었다");
     }
 
     formStrainParts_ += processedParts;
