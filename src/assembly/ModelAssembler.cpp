@@ -1209,6 +1209,13 @@ static bool elformNumber(const std::string& s, int& elform, int& aliasKind) {
     return false;
 }
 
+// detect 가 파트를 이름 · 전체로 고르나(아니면 slave · master 로 짚은 쌍) — 단독 contact 와 같은 규칙. exclude 만 적으면 「나머지 모두」 인데, slave · master 를
+//   짚었으면 그 쌍이다
+static bool detectByName(const ContactAction& a) {
+    const bool sides = a.slave.pid > 0 || a.master.pid > 0 || !a.slave.pids.empty() || !a.master.pids.empty();
+    return a.scope == "all" || !a.includeKeys.empty() || (!a.excludeKeys.empty() && !sides);
+}
+
 // contact 의 면을 읽는 동작(detect · 세그먼트 create · facing)이 있으면 참 — pids 는 그 동작의 파트, all 은 이름 · 전체로 고른 detect(모든 파트).
 //   파트 번호만 쓰는 create 는 요소를 읽지 않는다
 static bool contactReadsFaces(const ContactOperation& op, std::vector<int>& pids, bool& all) {
@@ -1217,7 +1224,7 @@ static bool contactReadsFaces(const ContactOperation& op, std::vector<int>& pids
         const bool det = a.action == "detect";
         if (!det && !(a.action == "create" && (a.slave.asSegment || a.master.asSegment || (a.slave.facing && a.master.facing)))) continue;
         geo = true;
-        if (det && (a.scope == "all" || !a.includeKeys.empty() || !a.excludeKeys.empty())) { all = true; continue; }
+        if (det && detectByName(a)) { all = true; continue; }
         for (const ContactSide* sd : {&a.slave, &a.master}) {
             if (sd->pid > 0) pids.push_back(sd->pid);
             for (int q : sd->pids) if (q > 0) pids.push_back(q);
@@ -21867,48 +21874,6 @@ static std::string ca_generateContact(const std::string& contactType,
     return ss.str();
 }
 
-// Get all part PIDs and titles — 리더가 읽은 파트 표(단독 contact 의 `ct_selectParts` 와 같은 출처)
-// ⚠ 예전엔 덱 줄을 따로 훑어 블록마다 첫 파트의 앞 10 칸만 PID 로 읽었다 — LONG 덱(20 칸)의 파트 · 빈 제목의 파트 · 한 블록에 쌓인
-//   둘째 파트부터가 말없이 빠져 detect 가 그 파트를 보지 않았다(rc 0 · 2026-12-22)
-static std::vector<std::pair<int, std::string>> ca_getPartList(const Mesh& mesh) {
-    std::vector<std::pair<int, std::string>> parts;
-    for (const auto& [pid, part] : mesh.getParts()) parts.push_back({pid, part.name});
-    return parts;
-}
-
-// Filter PIDs by include/exclude keywords (case-insensitive substring match)
-static std::vector<int> ca_filterPids(
-        const std::vector<std::pair<int, std::string>>& partList,
-        const std::vector<std::string>& includeKeys,
-        const std::vector<std::string>& excludeKeys) {
-    std::vector<int> result;
-    for (const auto& [pid, title] : partList) {
-        std::string upTitle = title;
-        for (auto& c : upTitle) c = (char)std::tolower((unsigned char)c);
-
-        // Check include (if specified, at least one must match)
-        if (!includeKeys.empty()) {
-            bool found = false;
-            for (const auto& key : includeKeys) {
-                std::string lowKey = key;
-                for (auto& c : lowKey) c = (char)std::tolower((unsigned char)c);
-                if (upTitle.find(lowKey) != std::string::npos) { found = true; break; }
-            }
-            if (!found) continue;
-        }
-        // Check exclude (if any matches, skip)
-        bool excluded = false;
-        for (const auto& key : excludeKeys) {
-            std::string lowKey = key;
-            for (auto& c : lowKey) c = (char)std::tolower((unsigned char)c);
-            if (upTitle.find(lowKey) != std::string::npos) { excluded = true; break; }
-        }
-        if (excluded) continue;
-        result.push_back(pid);
-    }
-    return result;
-}
-
 // Check if a PID pair already has a contact — 접촉은 정본 파서(`ct_parseContacts`)가 읽은 것(칸 폭 · 쉼표 · MPP 카드를 안다). PID 로 건 면만 본다
 static bool ca_pairHasExistingContact(const std::vector<ContactDef>& contacts,
         int pidA, int pidB, const std::string& mode) {
@@ -22100,22 +22065,28 @@ bool ModelAssembler::applyContact(const ContactOperation& op) {
 
         } else if (act.action == "detect") {
             // --- DETECT ---
-            auto partList = ca_getPartList(baseMesh_);
-            std::vector<int> targetPids;
+            // ★파트를 고르는 뜻은 단독 contact 와 같다(같은 함수 · 2026-12-26) — include 에 든 파트를 exclude 로 뺀 것 말고 모든 파트와 견준다. 전엔 include 에 든
+            //   파트끼리만 견줘 하나만 고르면 접촉을 만들지 않았고, slave · master 를 짚고 exclude 를 함께 적으면 짚은 쌍 대신 exclude 의 나머지 모두를 썼다(rc 0)
+            ct_PartSelection sel;
+            auto sidePid = [](const ContactSide& s) { return s.pids.empty() ? s.pid : s.pids[0]; };   // 짚은 쪽을 대표하는 파트
+            const int slavePid = sidePid(act.slave), masterPid = sidePid(act.master);
 
-            if (act.scope == "all") {
-                // exclude 의 파트를 뺀 모든 파트 — 단독 contact 와 같다(2026-12-24 · 전엔 exclude 를 읽고도 쓰지 않았다 · rc 0)
-                targetPids = ca_filterPids(partList, {}, act.excludeKeys);
-            } else if (!act.includeKeys.empty() || !act.excludeKeys.empty()) {
-                targetPids = ca_filterPids(partList, act.includeKeys, act.excludeKeys);
-            } else if (act.slave.pid > 0 && act.master.pid > 0) {
-                // Explicit pair mode
-                auto sFaces = ld_extractSurface(baseMesh_, act.slave.pid);
-                auto mFaces = ld_extractSurface(baseMesh_, act.master.pid);
+            if (detectByName(act)) {
+                sel = ct_selectParts(baseMesh_, act.includeKeys.empty() ? "all" : act.scope, act.includeKeys, act.excludeKeys);
+            } else if (slavePid > 0 && masterPid > 0) {
+                // Explicit pair mode — pids 목록이면 그 파트들의 면을 합친다(단독과 같다 · 전엔 거절했다)
+                auto surface = [&](const ContactSide& s) {
+                    if (s.pids.empty()) return ld_extractSurface(baseMesh_, s.pid);
+                    std::vector<std::vector<std::array<int,4>>> per;
+                    for (int p : s.pids) per.push_back(ld_extractSurface(baseMesh_, p));
+                    return ct_mergeFaces(per);
+                };
+                auto sFaces = surface(act.slave);
+                auto mFaces = surface(act.master);
                 auto pairs = ca_detectContacting(sFaces, mFaces, baseMesh_,
-                    act.slave.pid, act.master.pid, act.tolerance, act.normalAngle);
+                    slavePid, masterPid, act.tolerance, act.normalAngle);
                 std::cout << "[contact] Detected " << pairs.size() << " facing pairs between PID "
-                          << act.slave.pid << " and PID " << act.master.pid << "\n";
+                          << slavePid << " and PID " << masterPid << "\n";
                 if (act.autoCreate && !pairs.empty()) {
                     std::set<int> sIdxSet, mIdxSet;
                     for (const auto& p : pairs) { sIdxSet.insert(p.faceA); mIdxSet.insert(p.faceB); }
@@ -22125,17 +22096,17 @@ bool ModelAssembler::applyContact(const ContactOperation& op) {
 
                     int sid1 = bumpId(setCursor, "세트 번호");
                     insertBlocks.push_back(ld_generateSetSegment(sid1, sf,
-                        "Detect_Slave_PID" + std::to_string(act.slave.pid)));
+                        "Detect_Slave_PID" + std::to_string(slavePid)));
                     int sid2 = bumpId(setCursor, "세트 번호");
                     insertBlocks.push_back(ld_generateSetSegment(sid2, mf,
-                        "Detect_Master_PID" + std::to_string(act.master.pid)));
+                        "Detect_Master_PID" + std::to_string(masterPid)));
 
                     std::string contactKw = ca_getContactKeyword(act.type);
                     std::string mandCards;   // 필수 카드(없는 형이면 빈 글자)
                     if (!ca_mandatoryCards(act, contactKw, mandCards)) return false;
                     std::string title = act.titlePrefix.empty() ? "" :
-                        act.titlePrefix + "_PID" + std::to_string(act.slave.pid) +
-                        "_PID" + std::to_string(act.master.pid);
+                        act.titlePrefix + "_PID" + std::to_string(slavePid) +
+                        "_PID" + std::to_string(masterPid);
                     insertBlocks.push_back(ca_generateContact(contactKw, title,
                         sid1, sid2, 0, 0, act.friction.value_or(0.0), nextContactId++) + mandCards);
                     contactCount++;
@@ -22146,14 +22117,15 @@ bool ModelAssembler::applyContact(const ContactOperation& op) {
                 return false;
             }
 
-            if (targetPids.size() < 2) {
-                std::cout << "[WARN] [contact] Less than 2 parts for detection, skipping\n";
+            if (sel.targetPids.empty() || sel.counterPids.size() < 2) {
+                std::cout << "[WARN] [contact] " << (sel.targetPids.empty() ? "detect: no target parts matched" : "Less than 2 parts for detection, skipping") << "\n";
                 continue;
             }
+            const std::set<int> target(sel.targetPids.begin(), sel.targetPids.end());
 
-            // Extract surfaces for all target PIDs
+            // Extract surfaces — 견줄 파트 모두(고른 파트는 그 가운데 든다)
             std::map<int, std::vector<std::array<int,4>>> pidFaces;
-            for (int pid : targetPids) {
+            for (int pid : sel.counterPids) {
                 auto faces = ld_extractSurface(baseMesh_, pid);
                 if (!faces.empty()) pidFaces[pid] = std::move(faces);
             }
@@ -22179,6 +22151,7 @@ bool ModelAssembler::applyContact(const ContactOperation& op) {
             for (int i = 0; i < (int)pids.size(); ++i) {
                 for (int j = i + 1; j < (int)pids.size(); ++j) {
                     int pidA = pids[i], pidB = pids[j];
+                    if (!target.count(pidA) && !target.count(pidB)) continue;   // 고른 파트가 낀 쌍만
 
                     // Skip existing check
                     if (!act.skipExisting.empty()) {

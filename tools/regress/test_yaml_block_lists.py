@@ -207,11 +207,11 @@ def main():
         # 이름에 쉼표가 든 항목은 한 항목으로 남는다
         odd = deck().replace("CLIP_1", "CLIP, SHELL")   # 쉼표에서 갈리면 SHELL 이 PID 3 까지 고른다
         case = CASES["assemble contact · include"]
-        cmd, text, _ = cfg(case, "\n          - \"CLIP, SHELL\"\n          - CLIP_2")
+        cmd, text, _ = cfg(case, "\n          - \"CLIP, SHELL\"")
         a = run(cmd, text, m=odd)
-        cmd, text, _ = cfg(case, " [\"CLIP, SHELL\", CLIP_2]")
+        cmd, text, _ = cfg(case, " [\"CLIP, SHELL\"]")
         c = run(cmd, text, m=odd)
-        cmd, text, _ = cfg(case, " [CLIP, SHELL, CLIP_2]")
+        cmd, text, _ = cfg(case, " [CLIP, SHELL]")   # 갈리면 세 파트를 다 골라 2 · 3 의 쌍까지 든다
         w = run(cmd, text, m=odd)
         check("쉼표가 든 항목도 한 항목이다", a[0] == 0 and a[:2] == c[:2] and b"*CONTACT" in b"".join(a[1].values()) and a[1] != w[1], (a[0], w[0], a[2][-400:]))
         # cclip 의 자동 찾기 낱말 — 낱말이 맞지 않으면 기본 낱말로 돌아가지 않는다

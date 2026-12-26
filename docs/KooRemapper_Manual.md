@@ -4342,7 +4342,7 @@ contacts:
 | 키 | 기본값 | 설명 |
 |---|---|---|
 | `scope` | — | `all`: 모든 파트 쌍 탐색 |
-| `include` | — | 대상 파트 이름 키워드 리스트 |
+| `include` | — | 대상 파트 이름 키워드 리스트 — 이름에 그 글이 든 파트와 나머지 모든 파트(`exclude` 로 뺀 것 빼고)의 쌍을 찾는다 |
 | `exclude` | — | 제외 파트 이름 키워드 리스트. 이것만 적으면 나머지 모든 파트끼리 찾는다(2026-12-23) |
 | `tolerance` | `0.1` | 접촉 간격 허용치 |
 | `normal_angle` | `45.0` | 법선 방향 허용 각도(°) |
@@ -4354,6 +4354,10 @@ contacts:
 (2026-12-23). 이 전 판의 단독 명령은 빈 파트 쌍을 견주고 `[WARN]` 한 줄 뒤에 접촉이 없는 덱을 썼다(종료 코드 0). `slave` · `master` 를 짚었으면 전처럼 그
 쌍만 본다. `assemble` 의 `detect` 는 2026-12-24 부터 `scope: all` 과 함께 적은 `exclude` 도 뺀다 — 전엔 읽고도 쓰지 않아 뺀 파트의 접촉까지 만들었다
 (종료 코드 0). 회귀 `test_contact_detect_exclude.py`.
+
+`assemble` 의 `detect` 는 2026-12-26 부터 파트를 단독 명령과 같게 고른다. `include` 는 고른 파트와 나머지 모든 파트의 쌍이다 — 전엔 고른 파트끼리만 견주어,
+하나만 고르면 `Less than 2 parts` 경고 뒤에 접촉이 없는 덱을 썼다(종료 코드 0). `slave` · `master` 로 두 쪽을 짚으면 그 쌍만 보고 `exclude` 는 쓰지 않는다 — 전엔
+`exclude` 를 함께 적으면 짚은 쌍 대신 나머지 모든 쌍을 만들었다(종료 코드 0). `slave` · `master` 의 `pids` 목록도 받는다(전엔 종료 코드 1).
 
 `scope` · `include` · `exclude` 는 `detect` 만 쓴다. 다른 동작(`create` 등)에 적으면 쓰지 않고 `[WARN]` 한 줄로 알린다(2026-12-24 — 전엔 말없이 버려, `create` 에 `exclude` 를
 적은 단일 면 접촉이 뺄 파트까지 들고 종료 코드 0 이었다). `create` 는 `slave` · `master` 의 `pid` 나 `pids` 로 파트를 고르고, `convert` · `modify` · `remove` 는

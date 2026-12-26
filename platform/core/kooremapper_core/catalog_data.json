@@ -13590,13 +13590,13 @@
           "path": "contacts[].include",
           "type": "array",
           "required": false,
-          "desc": "For detect action only. Part name keyword filter (case-insensitive substring match). Parts matching any keyword are targets; all non-excluded parts are counters. Can be inline list [kw1, kw2] or bare string. Mutually exclusive with scope=all."
+          "desc": "For detect action only. Part name keyword filter (case-insensitive substring match). Parts matching any keyword are targets; all non-excluded parts are counters. assemble reads it the same way since 2026-12-26 (before, it paired only the parts that matched, so a single match gave a deck without contacts, exit 0). Can be inline list [kw1, kw2] or bare string. Mutually exclusive with scope=all."
         },
         {
           "path": "contacts[].exclude",
           "type": "array",
           "required": false,
-          "desc": "For detect action only. Part name keywords to exclude (case-insensitive substring match). Any part matching any keyword is skipped entirely (removed from both target and counter sets). On any other action (create, convert, modify, remove, analyze) scope, include and exclude are not used and a [WARN] says so (since 2026-12-24; before, they were dropped silently) - create picks parts with slave / master, convert / modify / remove pick a contact with contact_index. Alone — no scope, include, slave or master — it means every remaining part."
+          "desc": "For detect action only. Part name keywords to exclude (case-insensitive substring match). Any part matching any keyword is skipped entirely (removed from both target and counter sets). On any other action (create, convert, modify, remove, analyze) scope, include and exclude are not used and a [WARN] says so (since 2026-12-24; before, they were dropped silently) - create picks parts with slave / master, convert / modify / remove pick a contact with contact_index. Alone — no scope, include, slave or master — it means every remaining part. With both slave and master given only that pair is checked and exclude is not used (assemble too since 2026-12-26; before, assemble paired every remaining part instead of the named pair, exit 0)."
         },
         {
           "path": "contacts[].tolerance",

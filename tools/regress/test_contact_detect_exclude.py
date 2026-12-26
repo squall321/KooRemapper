@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# contact detect 의 exclude 만 적은 꼴이 단독과 assemble 에서 같은 뜻(나머지 모두)인지 산출의 면으로 잰다
+# contact detect 의 include · exclude · 짚은 쌍이 단독과 assemble 에서 같은 뜻인지 산출의 면으로 잰다
 """**detect 의 exclude** (2026-12-23).
 
 왜 이 시험이 있나 — exclude 만 적은 detect 를 assemble 은 「그 파트를 뺀 나머지 모두」 로 읽는데, 단독 contact 는 PID 쌍을 짚은 꼴로 보아 빈 두 면을 견주고
@@ -15,6 +15,10 @@
       (2026-12-24 · 전엔 `action: create` 의 exclude 를 말없이 버려 뺄 파트까지 든 접촉을 만들었다 · rc 0)
   X-7 ★assemble 의 create 에 pids 를 둘 이상 적으면 그 파트를 다 든 파트 세트로 접촉을 만든다 — 단독과 같은 파트 · 같은 꼴 · 덱의 세트 번호와 겹치지
       않는다 · LONG=Y 덱에서도(2026-12-24 · 전엔 첫 파트만 쓰고 나머지를 말없이 버렸다 · rc 0)
+  X-8 ★include — 고른 파트를 덱의 다른 파트 모두(exclude 로 뺀 것 말고)와 견준다. assemble 이 단독과 같은 쌍 · 같은 면 · LONG=Y 덱에서도(2026-12-26 ·
+      전엔 assemble 이 고른 파트끼리만 견줘 하나만 고르면 접촉을 만들지 않았다 · rc 0)
+  X-9 ★slave · master 를 짚고 exclude 를 함께 적으면 assemble 도 그 쌍이다(2026-12-26 · 전엔 짚은 쌍 대신 exclude 의 나머지 모두 · rc 0) · pids 목록으로 짚은
+      detect 도 단독과 같다(전엔 assemble 이 거절했다)
 
 usage: test_contact_detect_exclude.py <KooRemapper 바이너리>
 """
@@ -56,7 +60,7 @@ def deck():
     return "\n".join(o + ["*SECTION_SOLID", "%10d%10d" % (1, 1), "*MAT_ELASTIC", "%10d%10s%10.1f%10.2f" % (1, "1.0E-9", 1000, 0.3), "*END"]) + "\n"
 
 
-def pairs(text):
+def pairs(text, w=10):
     """접촉마다 두 세그먼트 세트의 절점 묶음 — 세트 번호 · 줄 차례와 상관없이"""
     sets, cur, sid, out, L = {}, None, 0, [], (text or "").split("\n")
     for i, l in enumerate(L):
@@ -65,7 +69,7 @@ def pairs(text):
             data = [x for x in L[i + 1:i + 9] if x and x[0] != "$"]
             if cur.startswith("*CONTACT"):
                 d = [x for x in data if x[0] != "*"][1 if ("_ID" in cur or "_TITLE" in cur) else 0]
-                out.append((int(d[:10]), int(d[10:20])))
+                out.append((int(d[:w]), int(d[w:2 * w])))
             sid = 0
         elif cur and cur.startswith("*SET_SEGMENT") and l.strip() and l[0] != "$":
             f = l.split()
@@ -76,6 +80,11 @@ def pairs(text):
             else:
                 sets[sid].add(frozenset(int(v) for v in f[:4]))
     return sorted(sorted(sorted(sorted(s) for s in sets[k]) for k in p) for p in out)
+
+
+def ends(text, w=10):
+    """접촉마다 두 쪽의 파트 — [((1,), (2,)), …]. deck() 은 파트마다 절점 18 개를 차례로 갖는다"""
+    return sorted(tuple(sorted(tuple(sorted({(n - 1) // 18 + 1 for q in s for n in q})) for s in p)) for p in pairs(text, w))
 
 
 def blocks(text):
@@ -183,6 +192,17 @@ def main():
         h, sides = ("- action: create", "  type: auto"), ["slave: { pids: [1, 2] }", "master: { pids: [3, 4] }"]
         s, a = run(sides, head=h, body=long_deck()), run(sides, True, h, body=long_deck())
         check("X-7 ★create · LONG=Y 덱 — 20 자 칸의 파트 세트 · 접촉", s[0] == a[0] == 0 and parts(s[1], 20) == parts(a[1], 20) == [((2, (1, 2)), (2, (3, 4)))], a[2][-300:])
+        for keys, want in (("include: [MID]", [(1, 2), (2, 3)]), ("include: [LID]", [(3, 4)]), ("include: [BASE, MID]", [(1, 2), (2, 3)]), ("include: [BASE, LID]", [(1, 2), (3, 4)]),
+                           ("include: [MID]\n  exclude: [TOP]", [(1, 2)]), ("include: [BASE, MID, TOP, LID]", [(1, 2), (2, 3), (3, 4)]), ("include: [NOPE]", [])):
+            for w, body in ((10, None), (20, long_deck())):
+                s, a = run(keys.split("\n  "), body=body), run(keys.split("\n  "), True, body=body)
+                check("X-8 ★%s%s — 단독의 쌍 %s · assemble 과 같은 면" % (keys.replace("\n  ", " · "), " · LONG=Y" if w == 20 else "", want), s[0] == a[0] == 0 and
+                      ends(s[1], w) == ends(a[1], w) == [((p,), (q,)) for p, q in want] and pairs(s[1], w) == pairs(a[1], w), (s[0], a[0], ends(s[1], w), ends(a[1], w), a[2][-300:]))
+        for keys, want in ((["slave: { pid: 1 }", "master: { pid: 2 }", "exclude: [LID]"], ((1,), (2,))), (["slave: { pids: [1, 3] }", "master: { pid: 2 }"], ((1, 3), (2,))),
+                           (["slave: { pid: 2 }", "master: { pids: [1, 3] }", "exclude: [LID]"], ((1, 3), (2,)))):
+            s, a = run(keys), run(keys, True)
+            check("X-9 ★%s — 단독 · assemble 이 짚은 쌍 하나" % " · ".join(keys), s[0] == a[0] == 0 and ends(s[1]) == ends(a[1]) == [want] and pairs(s[1]) == pairs(a[1]),
+                  (s[0], a[0], ends(s[1]), ends(a[1]), a[2][-300:]))
         check("X-6 detect 는 말하지 않는다", not note(run(["scope: all", "exclude: [LID]"])[2]) and not note(run(["exclude: [LID]"], True)[2]))
     finally:
         shutil.rmtree(d, ignore_errors=True)
