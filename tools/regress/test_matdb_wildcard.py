@@ -116,6 +116,7 @@ def main():
         ("W-6 match_part 와 함께 적은 * 는 그 파트의 규칙이다", [{"match_part": "*OCA*", "match": "*", "mat_type": "MAT_RIGID"}, {"match": "*", "mat_type": "MAT_ELASTIC"}], (), {**auto, 2: (702, R, False)}),
         ("★W-6b match_part 와 함께 적은 all 도 * 다 — 이름에 all 이 든 DB 재질을 넣지 않는다", [{"match_part": "*OCA*", "match": "all", "mat_type": "MAT_RIGID"}, {"match": "*", "mat_type": "MAT_ELASTIC"}], (),
          {**auto, 2: (702, R, False)}),
+        ("★W-6c ALL · All 도 * 다(대소문자)", [{"match_part": "*OCA*", "match": "ALL", "mat_type": "MAT_RIGID"}, {"match": "All", "mat_type": "MAT_ELASTIC"}], (), {**auto, 2: (702, R, False)}),
         ("W-7 mid 와 함께 적은 * 는 그 번호의 규칙이다", [{"mid": 103, "match": "*", "mat_type": "MAT_RIGID"}, star], (), {**auto, 3: (103, R, False)}),
         ("W-8 규칙이 고르지 않은 재질의 전역 mat_type 은 * 가 고른 것에도 그대로", [frame, star], ("mat_type: MAT_RIGID",),
          {1: (700, R, False), 2: (702, R, False), 3: (703, R, False), 4: (701, R, False), 5: old5}),
