@@ -166,9 +166,9 @@ def main():
             rc, log, d = c.op("m.k", second)
             flat = c.op("m.k", second, extra="flatten_includes: true\n")
             warn = c.op("m.k", second.replace("    direction", "    pid_refs: warn\n    direction"))
-            if rc != 1 or d is not None or not all(w in log for w in ("PID 2 의 *PART 카드가 인클루드", "part.k", "flatten_includes: true", "출력 파일을 쓰지 않았습니다")) or flat[0] != 0 or warn[0] != 0:
+            if rc != 1 or d is not None or not all(w in log for w in ("PID 2 의 *PART 카드가 인클루드", "part.k", "flatten_includes: true", "출력 파일을 쓰지 않았습니다")) or "model 로" in log or flat[0] != 0 or warn[0] != 0:
                 bad.append((fmt, head, rc, d is not None, flat[0], warn[0], log[-500:]))
-    c.check("R-8 ★대상의 *PART 가 인클루드에만 — 쓰기 전에 rc 1 · 파일과 할 일을 말한다 · 펼치거나 pid_refs: warn 이면 rc 0(폭 셋 · 머리 줄 유무)", not bad, bad[:2])
+    c.check("R-8 ★대상의 *PART 가 인클루드에만 — 쓰기 전에 rc 1 · 파일과 할 일을 말한다(그 카드뿐인 파일을 model 로 주라고 하지 않는다) · 펼치거나 pid_refs: warn 이면 rc 0(폭 셋 · 머리 줄 유무)", not bad, bad[:2])
     return c.done()
 
 

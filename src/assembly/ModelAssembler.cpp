@@ -864,9 +864,10 @@ static bool ma_isPyramid(const std::array<int, 8>& n) {
     return n[4] == n[5] && n[5] == n[6] && n[6] == n[7] && std::set<int>(n.begin(), n.begin() + 5).size() == 5;
 }
 
-static std::string ma_flattenHint() {
-    return " — 고쳐 쓰는 op 은 주 덱만 고친다. `flatten_includes: true` 를 주면 인클루드 닫힘을 펼쳐 홀로 서는 한 덱으로 "
-           "고친다. 아니면 그 파일을 model 로 직접 주라";
+// whole — 그 파일이 대상의 요소까지 든 덱일 수 있다. *PART 카드만 든 파일이면 model 로 주라고 하지 않는다
+static std::string ma_flattenHint(bool whole = true) {
+    return std::string(" — 고쳐 쓰는 op 은 주 덱만 고친다. `flatten_includes: true` 를 주면 인클루드 닫힘을 펼쳐 홀로 서는 한 덱으로 고친다") +
+           (whole ? ". 아니면 그 파일을 model 로 직접 주라" : "");
 }
 
 // ★변형 요소 물려주기 규칙(2026-12-04 · 사용자 결정 「변형 요소 물려주기 규칙」) — 물려주는 뜻
@@ -6339,7 +6340,7 @@ bool ModelAssembler::applyRestack(const RestackOperation& op, double E, double n
             for (const auto& f : incl_.files) {
                 if (!has(f.lines, hasKeywordCard(f.lines) ? 0 : fw)) continue;
                 errorMessage_ = "restack: PID " + std::to_string(op.targetPid) + " 의 *PART 카드가 인클루드 「" + f.path + "」 안에 있다 — 새 층으로 나눈 뒤 그 카드를 지울 수 없다" +
-                                ma_flattenHint() + " — 출력 파일을 쓰지 않았습니다";
+                                ma_flattenHint(false) + " — 출력 파일을 쓰지 않았습니다";
                 return false;
             }
     }
