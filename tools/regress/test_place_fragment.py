@@ -28,7 +28,7 @@
   Q. 한 줄에 한 층인 두께 셸(*PART_COMPOSITE_TSHELL_LONG)과 요소마다의 각도(*ELEMENT_TSHELL_BETA)
   R. 파트 번호 칸이 없는 하중 · 경계 카드 — 곡선 · 세트 번호가 비운 파트와 같은 수여도 그 파트를 가리킨다고 하지 않는다. 강제 운동의 기준 강체(LRB)는 말한다
   S. 이어 준 묶는 접촉의 두 면이 묶임 거리(Vol_I 11-124)보다 벌어졌으면 말한다 — 접촉 카드는 그대로다
-  T. 그 거리를 재는 몫 — 세트의 다른 파트가 묶여 있어도 새 파트를 따로 잰다
+  T. 그 거리를 재는 몫 — 세트의 다른 파트가 묶여 있어도 새 파트를 따로 잰다. 재지 못하는 면은 재지 못했다고 한다
 
 usage: test_place_fragment.py <KooRemapper 바이너리>
 """
@@ -1451,6 +1451,18 @@ def part_t():
     for z in (1, 2.5):
         rc, w, log = one(c, z)
         check("SURFB 의 세트에 함께 들었을 뿐 옛 파트도 묶이지 않던 접촉은 말하지 않는다 — 높이 %g" % z, rc == 0 and not w, log)
+
+    # 요소의 면이 아닌 세그먼트(판의 윗면 4-8-7-3 을 세모 둘로 적은 것) — 그 자리를 재지 못한다. 남은 세그먼트만 재면 붙어 있는 두 면을 벌어졌다고 한다
+    seg = lambda *g: ["*SET_SEGMENT", c10(9)] + [c10(*x) for x in g] + tie(40, 9, 3, 0)
+    half, other, left = ((4, 8, 7, 7), (4, 7, 3, 3)), (8, 12, 11, 7), (4, 8, 7, 3)
+    rc, w, log = one(seg(*half, other))
+    check("★면을 세모 둘로 적은 세그먼트 — 벌어졌다고 하지 않고 재지 못했다고 한다", rc == 0 and len(w) == 1 and "재지 못했다" in w[0] and "SURFB 의 세그먼트 2 개" in w[0] and "벌어져 있다" not in w[0], log)
+    rc, w, log = one(seg(*half))
+    check("★… 그런 세그먼트뿐이어도 까닭이 같다", rc == 0 and len(w) == 1 and "재지 못했다" in w[0] and "SURFB 의 세그먼트 2 개" in w[0], log)
+    rc, w, log = one(seg(left, (8, 12, 11, 11), (8, 11, 7, 7)))
+    check("새 파트가 닿은 면은 요소의 면이면 말하지 않는다", rc == 0 and not w, log)
+    rc, w, log = one(seg(left, other), 3)
+    check("다 요소의 면이면 거리를 말한다", rc == 0 and len(w) == 1 and "2 이고 묶임 거리는 0.7071" in w[0], log)
 
 
 if __name__ == "__main__":

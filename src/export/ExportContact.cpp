@@ -63,7 +63,7 @@ Form formOf(std::string t) {
     return f;
 }
 
-struct Side { std::vector<Facet> faces; std::vector<int> nodes; bool whole = false; };
+struct Side { std::vector<Facet> faces; std::vector<int> nodes; bool whole = false; std::vector<std::array<int, 4>> stray; };   // stray 는 요소의 면이 아닌 세그먼트
 
 // 묶음의 주 면 하나와 그 둘레를 빨리 찾는 격자
 struct Plate { std::vector<int> ring; std::vector<Vec3> x; Vec3 n{{0, 0, 0}}, c{{0, 0, 0}}; double diagonal = 0, thick = 0; };
@@ -155,16 +155,16 @@ struct Contacts {
                 const Set* g = d.set(Set::Kind::Segment, id, bad);
                 if (!g) return s;
                 std::set<Facet> once;
-                size_t missing = 0;
                 const auto hits = facesOfSegments(m, {&g->segments});
-                for (const FaceHit& h : hits[0]) {
-                    if (h.elem < 0) { ++missing; continue; }
+                for (size_t k = 0; k < hits[0].size(); ++k) {
+                    const FaceHit& h = hits[0][k];
+                    if (h.elem < 0) { s.stray.push_back(g->segments[k]); continue; }
                     const auto i = static_cast<uint32_t>(h.elem);
                     const bool shell = m.elems[i].family == Family::Shell;
                     const Facet f{i, shell && !form.oneSided ? -1 : h.face};                               // 자동 접촉은 셸의 양쪽을 본다(66841)
                     if (once.insert(f).second) s.faces.push_back(f);
                 }
-                if (missing) d.lost(block, name + " — 옮긴 요소의 면이 아닌 세그먼트는 뺐다", missing);
+                if (!s.stray.empty()) d.lost(block, name + " — 옮긴 요소의 면이 아닌 세그먼트는 뺐다", s.stray.size());
                 break;
             }
             case 1: {
@@ -493,16 +493,20 @@ struct Contacts {
         if (blockAt.empty()) return out;
         std::unordered_set<int> own;
         for (const int p : pids) if (const auto it = elemsOf.find(p); it != elemsOf.end()) for (const uint32_t i : it->second) own.insert(m.nodesOf(m.elems[i]), m.nodesOf(m.elems[i]) + m.elems[i].n);
+        auto ours = [&](const std::array<int, 4>& g) { return std::any_of(g.begin(), g.end(), [&](int n) { return own.count(n) > 0; }); };
         auto touches = [&](const Side& s) {
-            return std::any_of(s.faces.begin(), s.faces.end(), [&](const Facet& q) { return pids.count(m.elems[q.elem].pid) > 0; }) || std::any_of(s.nodes.begin(), s.nodes.end(), [&](int n) { return own.count(n) > 0; });
+            return std::any_of(s.faces.begin(), s.faces.end(), [&](const Facet& q) { return pids.count(m.elems[q.elem].pid) > 0; }) || std::any_of(s.nodes.begin(), s.nodes.end(), [&](int n) { return own.count(n) > 0; }) || std::any_of(s.stray.begin(), s.stray.end(), ours);
         };
-        auto any = [](const Side& s) { return !s.faces.empty() || !s.nodes.empty(); };
+        auto any = [](const Side& s) { return !s.faces.empty() || !s.nodes.empty() || !s.stray.empty(); };
         auto split = [&](const Side& s) {                    // pids 의 것 · 나머지
             std::pair<Side, Side> r;
             for (const Facet& q : s.faces) (pids.count(m.elems[q.elem].pid) ? r.first : r.second).faces.push_back(q);
             for (const int n : s.nodes) (own.count(n) ? r.first : r.second).nodes.push_back(n);
+            for (const auto& g : s.stray) (ours(g) ? r.first : r.second).stray.push_back(g);
             return r;
         };
+        // 요소의 면이 아닌 세그먼트(육면체의 면을 세모 둘로 적은 것)도 솔버는 면으로 본다 — 그 자리는 두께를 몰라 재지 못한다
+        auto unread = [](const Side& s, const char* name) { return s.stray.empty() ? std::string() : std::string(name) + " 의 세그먼트 " + str(static_cast<long long>(s.stray.size())) + " 개가 요소의 면이 아니다(면의 절점을 다 적지 않은 것 · 덱에 없는 절점)"; };
         for (const ContactDef& c : ct_parseContacts(m.deck.lines)) {
             Form f = formOf(c.type);
             if (f.kind == Kind::Other && starts(c.type, "TIED_")) f.kind = Kind::Tie;                      // 옮기지 않는 꼴(_FAILURE · SHELL_EDGE_TO_SOLID)도 묶는 규칙은 같다
@@ -517,7 +521,7 @@ struct Contacts {
             if (two(6) != 0) continue;
             const Side a = side(one, 0, f, t.block, badA), b = side(one, 1, f, t.block, badB);
             if (a.whole || b.whole || (!touches(a) && !touches(b))) continue;
-            t.why = !badA.empty() ? badA : !badB.empty() ? badB : odd;
+            t.why = !badA.empty() ? (a.stray.empty() ? badA : unread(a, "SURFA")) : !badB.empty() ? (b.stray.empty() ? badB : unread(b, "SURFB")) : odd;
             if (!t.why.empty()) { out.push_back(t); continue; }
             // pids 와 나머지 사이만 본다 — 세트의 다른 파트가 묶여 있으면 이 파트가 떨어진 것이 가려진다. pids 끼리만 묶는 접촉이면 그대로 잰다
             const std::pair<Side, Side> sa = split(a), sb = split(b);
@@ -540,7 +544,10 @@ struct Contacts {
                     held = drop(r, *n) >= 0;
                 }
             }
-            if (held || !t.asked) continue;
+            if (held) continue;
+            for (const auto& [x, y] : pairs) if (t.why.empty()) t.why = !x->stray.empty() ? unread(*x, "SURFA") : unread(*y, "SURFB");
+            if (!t.why.empty()) { out.push_back(t); continue; }
+            if (!t.asked) continue;
             for (size_t k = 0; k < pairs.size(); ++k) nearest(*pairs[k].first, rulers[k], thick[k], t);
             if (std::isfinite(t.gap)) out.push_back(t);
         }
