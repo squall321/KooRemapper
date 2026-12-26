@@ -503,6 +503,9 @@ PyYAML(플랫폼 argbuild · pyKooCAE — 기본 폭 80)은 긴 값을 여러 �
 | 따옴표가 그냥 다음 줄로 | `part_title: 'Adhesive … by the⏎      QA team, status: approved'` | 공백 하나로 이음 |
 | 홑 값의 목록을 여러 줄로(2026-12-23) | `keywords:⏎  - "*MAT_ELASTIC"⏎  - "*DEFINE_CURVE"` | `["*MAT_ELASTIC", "*DEFINE_CURVE"]` — 한 줄 꼴과 같다 |
 
+- **맨 위 구역의 흐름 꼴(2026-12-26).** `material: {E: 1000.0, nu: 0.2}` · squeeze 의 `relax: {level: 2}` · map 의 `prestress: {output: pre.dynain}` 을 키마다 한 줄로 적은
+  꼴과 같게 읽습니다. 모르는 키의 경고와 못 읽는 수의 종료 코드 1 도 같습니다. 이 전 판의 squeeze · `assemble` · 단독 op 은 흐름 꼴의 `material` 을 말없이 버리고 덱의 재질로 초기
+  응력을 셌고, squeeze 는 이완 카드를, map 은 초기 응력을 내지 않았습니다(모두 종료 코드 0). 회귀 `test_yaml_flow_sections.py`.
 - **목록 칸은 한 줄 꼴과 여러 줄 꼴이 같은 뜻입니다(2026-12-23).** 대시는 키보다 들여 써도, 키와 같은 열에 두어도 됩니다(PyYAML 의 기본 꼴). 이 전
   판은 칸마다 읽는 꼴이 달라, 한 줄 꼴만 아는 칸이 여러 줄 목록을 버렸습니다 — `assemble` 의 strip `keywords` 는 「strip 에는 keywords 목록이
   필요하다」 며 멈췄고, 나머지는 **종료 코드 0** 이었습니다. fillet `faces` 는 모든 면을 둥글렸고, matswap `pids` · `mids` 는 번들을 덱 전체에

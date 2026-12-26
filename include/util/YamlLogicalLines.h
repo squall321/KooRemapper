@@ -679,6 +679,18 @@ inline bool yamlLogicalLines(const std::vector<std::string>& lines, std::vector<
             std::string joined;
             if (!joinFlow(lines, i, s.valueAt, joined, endLine, err)) return false;
             logical = prefix + joined;
+            // ★맨 위 `material: {E: …, nu: …}` · relax · prestress 는 줄 꼴로 편다(2026-12-26) — 이 구역을 읽는 리더(squeeze · assemble · 단독 op · map)는 줄 꼴만 읽어, 흐름
+            //   꼴로 적은 값을 말없이 버리고 덱의 재질로 셈했다
+            const std::string body = yamlTrimEdges(yamlStripComment(joined));
+            if (s.keyCol == 0 && body.size() >= 2 && body.front() == '{' && body.back() == '}' && (s.key == "material" || s.key == "relax" || s.key == "prestress")) {
+                std::vector<std::string> block = {s.key + ":"}, unfolded;
+                std::vector<int> at;
+                for (const std::string& item : yamlFlowListItems(body.substr(1, body.size() - 2))) if (!item.empty()) block.push_back("  " + item);
+                if (!yamlLogicalLines(block, unfolded, at, err, keepBlockKeys, checkControl, foldListKeys)) return false;
+                for (const auto& l : unfolded) { out.push_back(pad + l); lineOf.push_back((int)i + 1); }
+                i = endLine;
+                continue;
+            }
         } else if (!value.empty()) {
             // 평문 — 부모 열보다 깊은 다음 줄들을 잇는다
             const bool hadComment = (yamlTrimEdges(after) != value);

@@ -1070,6 +1070,7 @@ material:
    invariants={"box_sq.k": {"bbox": [19.8, 9.9, 2.0]},
                "box_sq.dynain": {"keywords": ["*INITIAL_STRESS_SOLID"]}},
    notes=["parts 항목의 키는 어떤 차례로 적어도 같다(2026-12-23 — 전엔 대시 줄에 온 eps_x … 를 버렸다 · rc 0)",
+          "material · relax 는 줄 꼴과 흐름 꼴({E: 1000.0, nu: 0.2})이 같다(2026-12-26 — 전엔 흐름 꼴을 말없이 버려 덱의 재질로 셌고 이완 카드도 없었다 · rc 0). assemble 의 material 도 같다",
           "material 이 없으면 파트마다 제 재질(*MAT_ELASTIC · 003 · 006 · 017 · 020 · 024 · 027)의 E · nu 를 쓴다 — 인클루드에 있는 재질도 읽는다. 한 파트라도 못 찾으면",
           "  rc 1 · 출력 없음 · 글이 PID · MID · 까닭을 말한다(2026-12-23 — 전엔 그 파트의 초기 응력만 말없이 빠졌다 · rc 0). strain_mode · swelling 은 묻지 않는다",
           MAT_CELLS,
