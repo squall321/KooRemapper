@@ -1,7 +1,7 @@
 # Bend test: formula source, deform mode
 # 2x2x2 block (8 elements), X:0-10, Y:0-10, Z:0-2
 # 처짐 w = 1.0 * sin(pi*x/10) * sin(pi*y/10)
-# → 노드 변형 + 역방향 초기응력 (DR 시 굽힌 상태 유지)
+# → 노드 변형 + 그 굽힘의 초기응력 (오목한 쪽이 눌림 — 잡는 것이 없으면 DR 에서 평평한 쪽으로 되돌아간다)
 base_model: block.k
 output: formula_deform_output
 

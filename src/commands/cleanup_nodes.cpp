@@ -40,6 +40,7 @@
 #include "parser/DeckScan.h"
 #include "parser/DeckWriter.h"
 #include "parser/ElementCardLayout.h"
+#include "parser/PartCards.h"   // 파트 카드 걸음(제목 · SECID)
 #include "util/YamlComment.h"
 #include "util/YamlUnknownKey.h"
 
@@ -155,16 +156,22 @@ struct DeckFile { std::string path; char sign = 0; };
 // 파일 하나만 훑는다 — 인클루드는 따라가지 않는다(닫힘은 정본 `include_closure::readPaths` 가 정하고 호출자가 파일마다 부른다).
 // ★섹션은 한 키워드 아래 쌓인 묶음까지 읽는다(정본 `solidSectionElforms` · 2026-12-26). 예전엔 첫 묶음의 ELFORM 만 읽어, 둘째 묶음을 쓰는 20 절점 파트의
 //   둘째 절점 줄을 Card 1 로 읽고 N11 · N12 를 놓쳤다 — `safe` 가 쓰이는 절점을 지웠다(rc 0)
+// ★파트 카드는 정본 걸음(`part_cards::parts`)이 읽는다(2026-12-26). 예전엔 두 칸이 양수인 줄을 다 카드로 보아 「2         1」 같은 제목이 그 파트의 카드를
+//   가렸다 — 20 절점 파트의 섹션을 잘못 짚어 `safe` 가 쓰이는 절점을 지웠다(rc 0)
 void scanSectionsStream(std::istream& in, char sign, SectionMap& sm) {
     std::string line, kw;
-    std::vector<std::string> section;   // 지금 *SECTION_SOLID 블록(폭을 말하는 *KEYWORD 줄부터) — 비었으면 다른 블록이다
-    const auto endSection = [&]() {
-        for (const auto& [sid, ef] : KooRemapper::solidSectionElforms(section)) sm.secElform.emplace(sid, ef);
-        section.clear();
+    std::vector<std::string> block;   // 지금 *SECTION_SOLID · *PART 블록(폭을 말하는 *KEYWORD 줄부터) — 비었으면 다른 블록이다
+    const auto endBlock = [&]() {
+        if (starts(kw, "*PART")) {
+            for (const auto& p : KooRemapper::part_cards::parts(block)) if (!p.layered && p.secid > 0) sm.partSec.emplace(p.pid, p.secid);
+        } else {
+            for (const auto& [sid, ef] : KooRemapper::solidSectionElforms(block)) sm.secElform.emplace(sid, ef);
+        }
+        block.clear();
     };
     while (std::getline(in, line)) {
         if (isKeywordLine(line)) {   // 1열 규칙(리더와 같다) — 들여쓴 `*` 줄은 데이터다
-            endSection();
+            endBlock();
             line = KooRemapper::include_closure::signedKeyword(line, sign);
             kw = kwBare(keywordToken(line));
             if (kw == "*END") return;   // 그 파일은 여기서 끝난다(Vol_I 179654) — 정본 닫힘과 같은 규칙
@@ -173,24 +180,16 @@ void scanSectionsStream(std::istream& in, char sign, SectionMap& sm) {
                 sm.widthDeclared = true;
             }
             sm.shape.keyword(line, sm.fieldWidth);
-            if (starts(kw, "*SECTION_SOLID")) section = {sm.fieldWidth >= 20 ? "*KEYWORD LONG=Y" : "*KEYWORD", line};
+            if (starts(kw, "*SECTION_SOLID") || starts(kw, "*PART")) block = {sm.fieldWidth >= 20 ? "*KEYWORD LONG=Y" : "*KEYWORD", line};
             continue;
         }
-        if (!section.empty()) {
-            if (isDataLine(line) || titleLines(kw) > 0) section.push_back(line);   // `_TITLE` 의 빈 제목 줄은 한 줄이다
+        if (!block.empty()) {
+            if (isDataLine(line) || titleLines(kw) > 0 || starts(kw, "*PART")) block.push_back(line);   // 빈 제목 줄도 한 줄이다
             continue;
         }
-        if (!isDataLine(line)) continue;
-        if (kw == "*PART" || kw == "*PART_TITLE") {
-            // 제목줄 + 카드 2 가 반복된다 — PID·SECID 가 모두 양수인 줄만 카드 2 로 본다.
-            auto f = fields10(line);
-            int pid = fieldInt(f, 0), sec = fieldInt(f, 1);
-            if (pid > 0 && sec > 0 && !sm.partSec.count(pid)) sm.partSec[pid] = sec;
-        } else {
-            sm.shape.data(line);
-        }
+        if (isDataLine(line)) sm.shape.data(line);
     }
-    endSection();
+    endBlock();
 }
 
 void scanSections(const DeckFile& file, SectionMap& sm) {

@@ -265,6 +265,9 @@ int runSqueeze(const std::string& meshFile, const std::string& configFile,
         console.info("Using materials from K-file (per-part)");
     } else if (config.strainMode) {
         console.info("strain_mode: no material needed (*INITIAL_STRAIN_SOLID)");
+    } else if (std::all_of(config.parts.begin(), config.parts.end(), [](const PartSqueezeConfig& p) { return p.hasSwelling(); })) {
+        // 팽창 파트는 초기 응력을 쓰지 않아 재질을 묻지 않는다(2026-12-26 — 예전엔 *MAT 이 주 덱에 없으면 rc 1 이었다)
+        console.info("swelling only: no material needed (*MAT_ADD_THERMAL_EXPANSION)");
     } else {
         console.error("No material specified (required for stress computation)");
         console.info("Add 'material:' section to YAML, include *MAT_ELASTIC in K-file, or set strain_mode: true");

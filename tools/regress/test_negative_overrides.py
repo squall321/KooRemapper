@@ -8,8 +8,9 @@
 무엇을 보나.
   N-1 ★칸마다 — 음수면 [WARN] 한 줄에 그 칸과 값 · level · 산출은 그 칸을 적지 않은 것과 같다
   N-2 ★여러 칸 — 한 줄에 모두
-  N-3 0 과 양수에는 말이 없다 — 양수는 산출에 들어간다 · 음수가 뜻이 있는 칸(nsolvr: -2)도 말이 없다
+  N-3 0 과 양수에는 이 말이 없다 — 양수는 산출에 들어간다 · 음수가 뜻이 있는 칸(nsolvr: -2)도 말이 없다
   N-4 strip: true 는 그 칸을 쓰지 않으므로 말이 없다
+  N-5 ★implicit 의 endtime: 0 — 시간 간격(DT0 · DTMAX)이 그 몫이라 0 이 됐다. 이제 [WARN] 한 줄 · 산출은 적지 않은 것과 같다(덱의 ENDTIM 이 있든 0 이든 없든 · LONG 도)
 
 usage: test_negative_overrides.py <KooRemapper 바이너리>
 """
@@ -20,6 +21,9 @@ import sys
 import tempfile
 
 sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from elem_decks import STEEL, Grid, deck as small, rows  # noqa: E402
+
 REPO = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 FAILS, N = [], [0]
 # 명령 → {칸: 0 보다 큰 보기 값}
@@ -73,6 +77,24 @@ def main():
             check("N-4 %s strip: true — 말이 없다" % cmd, s[0] == 0 and not s[2], (s[0], s[2], s[3][-300:]))
         r = run("implicit", [("nsolvr", "-2")])
         check("N-3 implicit nsolvr: -2 — 뜻이 있는 음수다 · 말이 없고 산출에 들어간다", r[0] == 0 and not r[2] and r[1] != run("implicit", [])[1], (r[0], r[2], r[3][-300:]))
+
+        def gaps(text):
+            """산출의 DT0 · DTMAX — (수, 수)"""
+            L = text.splitlines()
+            w = 20 if "LONG=Y" in L[0] else 10
+            card = lambda kw: next(l for l in L[next(i for i, l in enumerate(L) if l.startswith(kw)) + 1:] if l[:1] != "$")
+            return float(card("*CONTROL_IMPLICIT_GENERAL")[w:2 * w]), float(card("*CONTROL_IMPLICIT_AUTO")[4 * w:5 * w])
+
+        for fmt in ("표준", "LONG"):
+            for name, card in (("ENDTIM 0.5", ["*CONTROL_TERMINATION", ("c", "0.5")]), ("ENDTIM 0", ["*CONTROL_TERMINATION", ("c", "0.0")]), ("ENDTIM 없음", [])):
+                g = Grid()
+                deck = small(card + ["*PART", "a", ("c", 1, 1, 1), "*SECTION_SOLID", ("c", 1, 1)] + STEEL + ["*ELEMENT_SOLID"] + rows(1, 1, g.hexa(0, 0, 0)), g, fmt)
+                base, r = run("implicit", []), run("implicit", [("endtime", "0")])
+                w = [l for l in r[3].splitlines() if "[WARN] [implicit] endtime: 0 은 쓰지 않는다" in l]
+                check("N-5 ★%s · 덱의 %s · endtime: 0 — [WARN] 한 줄 · DT0 · DTMAX 가 0 보다 크다 · 산출은 적지 않은 것과 같다" % (fmt, name),
+                      r[0] == base[0] == 0 and len(w) == 1 and r[1] == base[1] and min(gaps(r[1])) > 0, (r[0], w, r[1] == base[1], gaps(r[1]) if r[1] else None))
+        s = run("implicit", [("strip", "true"), ("endtime", "0")])
+        check("N-5 strip: true — 그 칸을 쓰지 않으므로 말이 없다", s[0] == 0 and "endtime: 0" not in s[3], (s[0], s[3][-300:]))
     finally:
         shutil.rmtree(d, ignore_errors=True)
     print()

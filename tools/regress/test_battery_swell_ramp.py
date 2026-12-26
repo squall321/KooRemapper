@@ -12,7 +12,8 @@
   R-3 swelling.enabled: false 면 온도 하중이 없다 · 앞 판을 끄면 붙들 것도 없다(두 판 다 없음)
   R-4 ★dr_endtim 0 · 음수는 rc 1 · 덱 없음 · 까닭을 말한다 — bare 도 같다(2026-12-26 부터 · test_battery_load_curves.py)
   R-5 assemble 의 battery — 번호가 옮겨져도 하중 카드가 그 곡선을 가리키고 모양이 같다 · ★기존 덱의 ENDTIM 이 온도를 다 올리는 시간보다 짧거나 기존 덱의 온도
-      하중이 모든 절점에 걸리면 [WARN] — 덱은 말만 다르고 같다 · battery 둘은 저마다 제 절점에 걸려 말이 없다(2026-12-26 · test_battery_swell_nodes.py)
+      하중이 모든 절점에 걸리면 [WARN] — 덱은 말만 다르고 같다 · battery 둘은 저마다 제 절점에 걸려 말이 없다(2026-12-26 · test_battery_swell_nodes.py) ·
+      ★부풀지 않는 battery 도 기존 덱의 ENDTIM 이 압입(dent · side) · 외압(bare)이 끝나는 시간보다 짧으면 몇 배에서 멈추는지 말한다(2026-12-26 — 전엔 말이 없었다)
   R-6 ★온도 하중이 있는 덱은 열 해석을 켜지 않는다 — *LOAD_THERMAL_* 은 열 · 연성 해석에서 무시된다(Vol_I 33-151). 예전엔 phase 2 의 온도 판이
       SOLN 2 와 열 솔버 카드를 함께 적었다 · 사슬이 아닌 phase 2 도 온도로 부푼다(test_battery_phase2_swell.py)
   R-7 dr_endtim 이 아주 커도 곡선의 시간이 늘어난다
@@ -148,11 +149,11 @@ def main():
         th = thermal(k.get("m.k", ""))
         check("R-5 ★기존 덱의 곡선 9904 와 겹쳐 번호가 옮겨져도 하중 카드가 제 곡선을 가리킨다", rc == 0 and ramped(th, T), (rc, th, out[-300:]))
 
-        def asm(end=None, card="", twice=False, keys="mode: swell\n", more=()):
+        def asm(end=None, card="", twice=False, keys="mode: swell\n", more=(), kind="stacked"):
             """기존 덱(ENDTIM · 더할 카드)에 battery 를 얹는다 — (rc, 온도 하중 수, [battery] 경고들)"""
             h = host.replace("*END\n", ("" if end is None else "*CONTROL_TERMINATION\n%10s\n" % end) + card + "*END\n")
             ops = "".join("  - type: battery\n    config: %s.yaml\n    use_include: false\n" % c for c in ("c", "e")[:1 + twice])
-            cfg = "output: %%s\nmodel_type: stacked\n%s%sdr_endtim: %s\n" % (BASE["stacked"], keys, T)
+            cfg = "output: %%s\nmodel_type: %s\n%s%sdr_endtim: %s\n" % (kind, BASE[kind], keys, T)
             r = run(cfg % "o", "assemble", [("h.k", h), ("e.yaml", cfg % "p"), ("a.yaml", "base_model: h.k\noutput: m.k\noperations:\n" + ops), *more])
             return r[0], r[1].get("m.k", "").count("*LOAD_THERMAL_VARIABLE\n"), [l for l in r[2].split("\n") if "[WARN] [battery]" in l and ("ENDTIM" in l or "온도 하중" in l)]
         TV = "*LOAD_THERMAL_VARIABLE\n%10d\n%10s%10s%10d\n" % (0, "1.0", "0.0", 9904)
@@ -165,8 +166,17 @@ def main():
         check("R-5 ★그 둘이 인클루드 파일에 있어도 말한다", r[:2] == (0, 1) and [w in l for w, l in zip(("0.5 배", "*LOAD_THERMAL_VARIABLE"), r[2])] == [True, True], r)
         r = asm(twice=True)
         check("R-5 ★부푸는 battery 둘 — 저마다 제 절점에 걸려 말이 없다", r == (0, 2, []), r)
-        r = asm(end=T / 4, card=TV, keys="mode: bare\n")
-        check("R-5 온도로 부풀리지 않는 battery 는 말이 없다", r == (0, 1, []), r)
+        r = asm(end=T, card=TV, keys="mode: bare\n")
+        check("R-5 온도로 부풀리지 않는 battery 는 온도 하중을 말하지 않는다", r == (0, 1, []), r)
+        press = "ramp_time: 0.004\ntermination_time: 0.006\n"
+        for kind in BASE:
+            for name, keys, full, words in (("bare · 외압", "mode: bare\n", T / 2, ("외압", "dr_endtim")), ("dent · 압입", "mode: dent\n" + press, .004, ("압입", "ramp_time")), ("side · 압입", "mode: side\n" + press, .004, ("압입", "ramp_time"))):
+                for end, want in ((None, 0), (full * 2, 0), (full, 0), (full / 4, 1)):
+                    r = asm(end=end, keys=keys, kind=kind)
+                    check("R-5 %s%s · %s · 기존 덱의 ENDTIM %s — %s" % ("★" if want else "", kind, name, end or "없음", "0.25 배에서 멈춘다고 말한다" if want else "말이 없다"),
+                          r[0] == 0 and len(r[2]) == want and all("ENDTIM" in l and "0.25 배" in l and all(w in l for w in words) for l in r[2]), r)
+            r = asm(end=.001, keys="mode: dent\nno_impactor: true\n" + press, kind=kind)
+            check("R-5 %s · 압입자를 짓지 않는 dent — 걸 하중이 없어 말이 없다" % kind, r[0] == 0 and not r[2], r)
 
         print("[R-6 열 해석]")
         for kind in BASE:

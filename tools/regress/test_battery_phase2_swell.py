@@ -195,7 +195,9 @@ def main():
             for end, want in ((.01, []), (.009, []), (.007, ["압입", "0.5 배"]), (.005, ["압입", "0 배"]), (.0025, ["부풂", "0.5 배"])):
                 rc, t, w, out = asm(end)
                 check("P-7 ★%s · 기존 덱의 ENDTIM %g — %s" % (kind, end, " ".join(want) or "말이 없다"), rc == 0 and len(w) == bool(want) and all(x in w[0] for x in want + ["termination_time"] if want), (rc, w))
-            check("P-7 %s · phase 1 은 말이 없다" % kind, asm(.0025, "phase: 1\n")[2] == [])
+            check("P-7 %s · phase 1 — 압입(0.005 초)이 들어가면 말이 없다" % kind, asm(.005, "phase: 1\n")[2] == [])
+            w = asm(.0025, "phase: 1\n")[2]
+            check("P-7 ★%s · phase 1 — 압입이 0.5 배에서 멈춘다고 말한다" % kind, len(w) == 1 and all(x in w[0] for x in ("압입", "0.5 배", "ramp_time")), w)
 
         print("[P-8 assemble — 긴 ENDTIM · 열 해석]")
         TH = "*CONTROL_SOLUTION\n%10d\n"

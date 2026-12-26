@@ -90,6 +90,24 @@ inline bool yamlIsPathOrTextKey(const std::string& key) {
     return false;
 }
 
+// 흐름 꼴 `{…}` 로 적어도 줄 꼴로 펴서 넘기는 구역(2026-12-26) — 이 구역을 읽는 리더는 줄 꼴만 읽어, 흐름 꼴로 적은 값을 말없이 버리거나(rc 0) 켜고 끄는 값으로 읽어
+//   껐다(meshfix `adaptive` · tetremesh `iterate`). 맨 위의 이 이름과 두 겹 구역(materials · reference · variable_density)의 바로 아래 키만 편다 — 그 밖의 `{…}` 값은
+//   리더가 제 꼴로 읽거나 거절한다. warpage 의 data_bbox 는 operations[] 항목 안에도 온다
+inline bool yamlIsBlockSection(const std::string& key, int keyCol, const std::string& parent, int parentCol) {
+    static const char* const names[] = {
+        "material", "relax", "prestress",                       // 단독 op · assemble · squeeze · map
+        "gmsh", "adaptive", "boundary", "quality",              // meshfix(quality 는 tetremesh 도)
+        "selection", "iterate", "patch", "improve", "tetgen",   // tetremesh
+        "geometry", "layer_thickness", "materials", "pouch", "wound", "tabs", "pcm", "indenter", "ground_plate", "contact", "swelling", "batch",   // battery
+        "ascii", "binary", "extent", "detonation",              // database · ale
+        "reference", "variable_density", "cross_section", "options"};   // generate-var
+    if (key == "data_bbox") return true;
+    if (keyCol > 0) return parentCol == 0 && (parent == "materials" || parent == "reference" || parent == "variable_density");
+    for (const char* n : names)
+        if (key == n) return true;
+    return false;
+}
+
 // 제어 문자 거절 글 — 끝은 늘 「Windows 경로는 작은따옴표로」(사용자 결정 2026-12-04)
 inline std::string yamlControlCharMessage(const std::string& key, int lineNo) {
     return "YAML " + std::to_string(lineNo) + "번째 줄: " + key +
@@ -311,6 +329,28 @@ inline bool joinQuoted(const std::vector<std::string>& lines, size_t li, size_t 
         size_t a = cur.find_first_not_of(" \t");
         cur = (a == std::string::npos) ? "" : cur.substr(a);
     }
+}
+
+// 흐름 매핑 `{…}` 의 항목 — 안쪽 괄호와 따옴표(칸 맨 앞 · 쌍점 뒤에서만 열린다 — `joinFlow` 와 같다) 밖의 쉼표에서만 가른다
+inline std::vector<std::string> flowMapItems(const std::string& body) {
+    std::vector<std::string> out;
+    std::string cur;
+    int depth = 0;
+    char prev = ',';   // 앞의 비공백 글자
+    for (size_t i = 1; i + 1 < body.size(); ++i) {
+        const char c = body[i];
+        if ((c == '"' || c == '\'') && (prev == '[' || prev == '{' || prev == ',' || prev == ':')) {
+            const size_t q = yamlQuoteClose(body, i);
+            if (q != std::string::npos) { cur += body.substr(i, q - i + 1); i = q; prev = c; continue; }
+        }
+        if (c == '[' || c == '{') ++depth;
+        if (c == ']' || c == '}') --depth;
+        if (c == ',' && depth == 0) { out.push_back(yamlTrimEdges(cur)); cur.clear(); prev = c; continue; }
+        cur += c;
+        if (c != ' ' && c != '\t') prev = c;
+    }
+    out.push_back(yamlTrimEdges(cur));
+    return out;
 }
 
 // 여러 줄 흐름 목록 · 매핑을 괄호가 닫힐 때까지 이어 한 줄로. lines[li] 의 at 부터.
@@ -728,15 +768,15 @@ inline bool yamlLogicalLines(const std::vector<std::string>& lines, std::vector<
             std::string joined;
             if (!joinFlow(lines, i, s.valueAt, joined, endLine, err)) return false;
             logical = prefix + joined;
-            // ★맨 위 `material: {E: …, nu: …}` · relax · prestress 는 줄 꼴로 편다(2026-12-26) — 이 구역을 읽는 리더(squeeze · assemble · 단독 op · map)는 줄 꼴만 읽어, 흐름
-            //   꼴로 적은 값을 말없이 버리고 덱의 재질로 셈했다
+            // ★`material: {E: …, nu: …}` 같은 구역은 줄 꼴로 편다(2026-12-26 — `yamlIsBlockSection` 의 이름들) — 흐름 꼴로 적은 값을 말없이 버리고 덱의 재질로 셈했다
             const std::string body = yamlTrimEdges(yamlStripComment(joined));
-            if (s.keyCol == 0 && body.size() >= 2 && body.front() == '{' && body.back() == '}' && (s.key == "material" || s.key == "relax" || s.key == "prestress")) {
+            if (s.hasKey && s.dashCol < 0 && body.size() >= 2 && body.front() == '{' && body.back() == '}' &&
+                yamlIsBlockSection(s.key, s.keyCol, openers.empty() ? std::string() : openers.back().second, openers.empty() ? -1 : openers.back().first)) {
                 std::vector<std::string> block = {s.key + ":"}, unfolded;
                 std::vector<int> at;
-                for (const std::string& item : yamlFlowListItems(body.substr(1, body.size() - 2))) if (!item.empty()) block.push_back("  " + item);
+                for (const std::string& item : flowMapItems(body)) if (!item.empty()) block.push_back("  " + item);
                 if (!yamlLogicalLines(block, unfolded, at, err, keepBlockKeys, checkControl, foldListKeys)) return false;
-                for (const auto& l : unfolded) { out.push_back(pad + l); lineOf.push_back((int)i + 1); }
+                for (const auto& l : unfolded) { out.push_back(pad + std::string((size_t)s.keyCol, ' ') + l); lineOf.push_back((int)i + 1); }
                 i = endLine;
                 continue;
             }

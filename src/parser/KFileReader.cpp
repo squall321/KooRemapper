@@ -4,6 +4,7 @@
 #include "parser/DeckWriter.h"   // 쓰기 실패를 공용 기록에(3차 4판 L-18)
 #include "parser/ElementCardLayout.h"
 #include "parser/IncludeClosure.h"   // readFileWithIncludes — 닫힘을 펼치는 정본
+#include "parser/PartWalk.h"         // 파트 카드 걸음(제목 · SECID)
 #include "util/TempDeck.h"
 #include <filesystem>
 #include "core/Platform.h"
@@ -432,12 +433,23 @@ void KFileReader::prescanPartSections(std::istream& file) {
         return -std::stoi(f.substr(1));
     };
 
+    // *PART 블록은 모아서 정본 걸음(`part_cards::walkParts`)이 읽는다(2026-12-26) — 예전엔 두 칸이 양수인 줄을 다 카드로 보아 「2         1」 같은 제목이 그 파트의
+    //   카드를 가렸다(20 절점 파트의 섹션을 잘못 짚어 요소 하나를 셋으로 읽었다)
+    std::vector<std::string> partBlock;   // 폭을 말하는 *KEYWORD 줄부터
+    auto endParts = [&]() {
+        part_cards::walkParts(partBlock, 0, [&](const part_cards::Part& p, const std::vector<std::string>&) {
+            if (p.pid > 0 && !p.layered && p.secid > 0) partSec.emplace(p.pid, p.secid);
+        });
+        partBlock.clear();
+    };
+
     std::string line;
     int mode = 0;          // 0 = 관심 없음, 1 = *PART, 2 = *SECTION_SOLID
     int deckFw = 8;
     bool kwSeen = false;
     while (std::getline(file, line)) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (mode == 1 && !deckscan::isKeywordLine(line)) { partBlock.push_back(line); continue; }   // 빈 줄도 제목이다
         size_t g = line.find_first_not_of(" \t");
         if (g == std::string::npos) continue;
         if (line[g] == '$') continue;
@@ -451,17 +463,13 @@ void KFileReader::prescanPartSections(std::istream& file) {
             cardNodes.keyword(line, deckFw);
             std::string up = line.substr(g);
             for (auto& c : up) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-            if (up.rfind("*PART", 0) == 0 && up.rfind("*PART_ADAPTIVE", 0) != 0) mode = 1;
+            endParts();
+            if (up.rfind("*PART", 0) == 0) { mode = 1; partBlock = {deckFw >= 20 ? "*KEYWORD LONG=Y" : "*KEYWORD", line}; }
             else if (up.rfind("*SECTION_SOLID", 0) == 0) mode = 2;
             else mode = 0;
             continue;
         }
-        if (mode == 1) {
-            // *PART 는 '제목 줄 + 카드 2' 가 반복된다. 제목 줄은 비어 있을 수 있으므로
-            // PID·SECID 가 모두 양수인 줄만 카드 2 로 본다.
-            int pid = field(line, 0), sec = field(line, 1);
-            if (pid > 0 && sec > 0 && !partSec.count(pid)) partSec[pid] = sec;
-        } else if (mode == 2) {
+        if (mode == 2) {
             // ELFORM 은 음수도 있다(−1 · −2 — 완전 적분 S/R, Vol_I *SECTION_SOLID). 예전엔 숫자만 받아 음수 ELFORM 파트를 몰랐다 —
             //   warpage 가 그 파트의 한 층 요소를 적분점마다 쓰려면 ELFORM 을 알아야 한다(2026-12-04 · 사용자 결정 「D17 에 넣는다」)
             int sid = field(line, 0), ef = field(line, 1);
@@ -472,6 +480,7 @@ void KFileReader::prescanPartSections(std::istream& file) {
             cardNodes.data(line);
         }
     }
+    endParts();
 
     for (const auto& ps : partSec) {
         auto it = secElform.find(ps.second);

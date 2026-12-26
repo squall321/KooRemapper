@@ -20,6 +20,7 @@
   D. optimize 의 DT2MS · BULK 경고가 칸 꼴마다 같다
   E. dynamic_relaxation: true — 접미사 · 꼬리글이 붙은 *CONTROL_TERMINATION 을 알아본다(둘째 카드를 내지 않는다) · 이완 카드는 켠 것(IDRFLG 1)이다.
      덱에 이완을 끈 카드(IDRFLG 0 · 빈 칸 · -999)가 있으면 그 칸만 1 로 바꾸고 [WARN] 한 줄, 켠 카드(1 · 5) · &이름은 그대로다(2026-12-23)
+  F. 고칠 카드가 없는 control — 읽는 키가 없거나 값이 모두 0 · 꺼짐이면 까닭과 읽는 키를 [WARN] 한 줄로 말한다 · 카드는 그대로(2026-12-26 — 전엔 0 장이라는 말뿐)
 
 usage: test_control_blank_card.py <KooRemapper 바이너리>
 """
@@ -175,6 +176,18 @@ def sec_e(d):
                   cell[:2] == ["300", "2.0E-4"] and len(warn) == (flag != want) and all(say in x for x in warn), (rc, at, c, warn, log[-200:]))
 
 
+def sec_f(d):
+    print("[F 고칠 카드가 없는 control]")
+    for form in ("std", "long"):
+        src = deck(form, "full")
+        rc, plain, _, _ = run(d, ["assemble", "a.yaml"], {"m.k": src, "a.yaml": "base_model: m.k\noutput: o\noperations:\n  - type: identity\n"})
+        for y, want in (("", 1), ("endtim: 0.5", 1), ("endtime: 0", 1), ("energy: false", 1), ("qh: 0.1", 1), ("bulk_type: 1", 1), ("tssfac: 0", 1), ("endtime: 0.5", 0), ("energy: true", 0), ("dt2ms: 0", 0)):
+            rc, got, _, log = run(d, ["assemble", "a.yaml"], {"m.k": src, "a.yaml": "base_model: m.k\noutput: o\noperations:\n  - type: control\n" + ("    " + y + "\n" if y else "")})
+            w = [l.strip() for l in log.splitlines() if "[WARN] [control]" in l]
+            check("F %s%s · %s — %s" % ("★" if want else "", form, y or "키 없음", "읽는 키를 말한다 · 카드는 그대로" if want else "말이 없다"),
+                  rc == 0 and len(w) == want and (not want or got == plain and all(k in w[0] for k in ("endtime", "tssfac", "dt2ms", "ihq", "q1", "energy"))), (rc, w, got == plain, log[-300:]))
+
+
 def main():
     global BIN
     if len(sys.argv) < 2:
@@ -183,7 +196,7 @@ def main():
     BIN = os.path.abspath(sys.argv[1])
     d = tempfile.mkdtemp(prefix="ctlblank_")
     try:
-        for s in (sec_a, sec_b, sec_c, sec_d, sec_e):
+        for s in (sec_a, sec_b, sec_c, sec_d, sec_e, sec_f):
             s(d)
     finally:
         shutil.rmtree(d, ignore_errors=True)

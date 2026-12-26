@@ -11,12 +11,15 @@
     *MAT_ADD_THERMAL_EXPANSION …)도 옮길 수 있다. restack 이 이 칸들을 '직접 고치세요' 로
     남기는 이유(칸 하나에 층 N 개를 못 담는다)가 merge 에는 없다.
 
-임시 산출물은 /tmp 가 아니라 저장소 build/scratch/regress 아래에 만든다.
+임시 산출물은 임시 폴더에 만들고 끝나면 지운다(2026-12-26 — 예전엔 바이너리 옆 폴더의 scratch/regress 아래에 남았다).
 """
+import atexit
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 
 FAILS = []
 
@@ -88,8 +91,8 @@ def main():
     if not os.path.exists(src):
         print("SKIP: examples/merge/three_layer.k 없음")
         return 0
-    d = os.path.join(repo, "build", "scratch", "regress", "merge_pidref")
-    os.makedirs(d, exist_ok=True)
+    d = tempfile.mkdtemp(prefix="merge_pidref_")
+    atexit.register(shutil.rmtree, d, True)
 
     base = open(src, encoding="utf-8", errors="replace").read()
     open(os.path.join(d, "base.k"), "w").write(base.replace("*END", REFS + "*END"))

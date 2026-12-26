@@ -1,14 +1,18 @@
 #!/usr/bin/env python3
-# squeeze swelling 이 온도를 0 에서 1 로 올리는 하중과 곡선을 함께 쓰는지 — swelling_time · 덱의 ENDTIM · 이미 있는 온도 하중 · 열 해석 덱 · 곡선 번호
+# squeeze swelling 이 온도를 0 에서 1 로 올리는 하중과 곡선을 함께 쓰는지 — swelling_time · 덱의 ENDTIM · 이미 있는 온도 하중 · 열 해석 덱 · 곡선 번호 · 재질 없는 덱 · eps 와 함께 적은 것
 """**squeeze 의 swelling 이 실제로 부풀게** (2026-12-23 · 사용자 결정).
 
 팽창은 온도가 바뀐 만큼만 생기고(Vol_II 2-140) 구조 해석은 `*INITIAL_TEMPERATURE` 를 읽지 않는다(Vol_I 28-115). 예전 산출은 처음 온도 1 도만
 적어 부풀지 않았다(종료 코드 0). 이제 `*LOAD_THERMAL_VARIABLE_NODE`(T = TB + TS · f(t), Vol_I 33-174)와 0 → 1 곡선을 쓴다. 올리는 시간은
 `swelling_time`, 없으면 덱의 해석 종료 시간이다. 둘 다 없으면 예전 산출에 [WARN].
 
+G(2026-12-26) — 팽창은 재질을 묻지 않는다고 글이 말하는데, 주 덱에 *MAT 이 하나도 없으면(인클루드에 있어도) rc 1 이었다. 한 파트에 swelling 과 eps 를 함께 적으면
+eps 를 말없이 버렸다(rc 0) — 이제 하나만 적으라고 멈춘다.
+
 usage: test_squeeze_swelling_load.py <KooRemapper 바이너리>
 """
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -153,6 +157,28 @@ def main():
             check("F swelling_time: %s — rc 1 · 산출 없음 · 칸 이름을 말한다" % v, rc == 1 and t is None and "swelling_time" in out, (rc, out[-300:]))
         rc, out, t = run(deck(endtim="1."), "parts:\n  - pid: 5\n    eps_x: -0.01\nswelling_time: 0.5\n")
         check("F swelling 파트가 없으면 쓰지 않는 칸이라고 [WARN] · 온도 카드 없음", rc == 0 and len(warned(out)) == 1 and "THERMAL" not in t, (rc, warned(out)))
+
+        bare = lambda m: re.sub(r"\*MAT_ELASTIC\n[^*]*", "", m)   # 재질 카드를 뺀 덱
+        cards = lambda m: [l for l in (m or "").splitlines() if l[:1] != "$"]
+        comma = lambda m: "\n".join(",".join(l.split()) if l[:1] == " " else l for l in m.split("\n"))
+        both = "parts:\n  - pid: 5\n    swelling: 0.05\n  - pid: 6\n    %s\nswelling_time: 1\n"
+        for name, m in (("고정 칸", deck()), ("LONG=Y", deck(long=True)), ("쉼표", comma(deck()))):
+            want, (rc, out, t) = run(m, SW + "swelling_time: 1\n"), run(bare(m), SW + "swelling_time: 1\n")
+            check("★G 덱에 *MAT 이 하나도 없어도(%s) 팽창만이면 같은 카드 · rc 0" % name, rc == want[0] == 0 and cards(t) == cards(bare(want[2] or "")) and "*LOAD_THERMAL_VARIABLE_NODE" in t, (rc, want[0], out[-300:]))
+        rc, out, t = run(bare(deck("*INCLUDE", "mat.k")), both % "swelling: 0.01", mat_k="*KEYWORD\n*MAT_ELASTIC\n%10d%10s%10s%10s\n*END\n" % (1, "1e-9", 1000.0, 0.3))
+        check("★G 재질이 인클루드에 있어도 · 두 파트 다 팽창이어도 rc 0", rc == 0 and len(blocks(t, "*MAT_ADD_THERMAL_EXPANSION")) == 2, (rc, out[-300:]))
+        rc, out, t = run(bare(deck()), both % "eps_x: -0.01")
+        check("G 누르는 파트가 하나라도 있으면 재질이 있어야 한다 — rc 1 · 산출 없음", rc == 1 and t is None and "No material specified" in out, (rc, out[-300:]))
+        rc, out, t = run(deck(), both % "eps_x: -0.01")
+        check("G 다른 파트끼리는 팽창과 누르기를 함께 쓴다", rc == 0 and "*INCLUDE" in t and ramp(t), (rc, out[-300:]))
+        SAY = "PID 5 에 swelling 과 eps_x · eps_y · eps_z 를 함께 줬다"
+        for name, y in (("eps_x", SW + "    eps_x: 0.01\n"), ("eps_y", SW + "    eps_y: 0.01\n"), ("eps_z", SW + "    eps_z: -0.02\n"), ("항목 둘에 나눠", SW + "  - pid: 5\n    eps_z: -0.02\n"),
+                        ("항목 둘 · 누르기가 먼저", "parts:\n  - pid: 5\n    eps_z: -0.02\n  - pid: 5\n    swelling: 0.05\n")):
+            rc, out, t = run(deck(), y + "swelling_time: 1\n")
+            check("★G 한 파트에 swelling 과 %s — rc 1 · 산출 없음 · PID 를 말한다" % name, rc == 1 and t is None and SAY in out and "o.dynain" not in os.listdir(d), (rc, out[-300:]))
+        for name, y in (("swelling 과 eps 0", SW + "    eps_x: 0.0\n"), ("eps 와 swelling 0", "parts:\n  - pid: 5\n    swelling: 0.0\n    eps_z: -0.02\n")):
+            rc, out, t = run(deck(), y + "swelling_time: 1\n")
+            check("G %s — 0 은 적지 않은 것과 같다 · rc 0" % name, rc == 0 and ("*MAT_ADD_THERMAL_EXPANSION" in t) == (y.startswith(SW)) and "함께 줬다" not in out, (rc, out[-300:]))
     finally:
         shutil.rmtree(d, ignore_errors=True)
     if FAILS:

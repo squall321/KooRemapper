@@ -110,7 +110,7 @@ BatteryConfig parseBatteryConfig(const std::string& yamlFile) {
     std::set<std::string> warned;
     // layer_gap_frac — 맨 위와 wound: 아래 둘 다 받는다(2026-12-03 · 권취 스웰 예제 아홉이 wound: 아래에 적는다). 둘 다면 wound: 쪽이 이긴다
     double gapTop = 0.0, gapWound = 0.0;
-    bool gapTopSet = false, gapWoundSet = false;
+    bool gapTopSet = false, gapWoundSet = false, pouchGapGiven = false;
     auto checkKey = [&](const std::string& where, const std::string& key) {
         const auto& known = batteryKnownKeys();
         auto it = known.find(where);
@@ -231,7 +231,7 @@ BatteryConfig parseBatteryConfig(const std::string& yamlFile) {
             else if (key == "dr_endtim")         cfg.drEndtim         = KooRemapper::yamlReal("dr_endtim", val);
             else if (key == "dr_factor")         cfg.drFactor         = KooRemapper::yamlReal("dr_factor", val);
             else if (key == "dr_nrcyck")         cfg.drNrcyck         = KooRemapper::yamlInt("dr_nrcyck", val);
-            else if (key == "pouch_gap")         cfg.pouchGap         = KooRemapper::yamlReal("pouch_gap", val);
+            else if (key == "pouch_gap")         { cfg.pouchGap = KooRemapper::yamlReal("pouch_gap", val); pouchGapGiven = true; }
             else if (key == "core_void")         cfg.coreVoid         = bat_toBool(val);
             else if (key == "target_thickness")  cfg.targetThickness  = KooRemapper::yamlReal("target_thickness", val);
             else if (key == "layer_gap_frac")    { gapTop = KooRemapper::yamlReal("layer_gap_frac", val); gapTopSet = true; }
@@ -447,6 +447,17 @@ BatteryConfig parseBatteryConfig(const std::string& yamlFile) {
             cfg.warnings.push_back("[battery] swelling.enabled: true 는 phase 2 나 mode: swell 덱에서만 쓰인다 — 이 설정(phase " +
                                    std::to_string(cfg.phase) + " · mode " + cfg.mode + ")의 덱에는 스웰링 카드가 없다");
     }
+
+    // 쓰는 덱이 없는 값 — 알린다(rc 그대로 · 2026-12-26 — 예전엔 말없이 버렸다). batch.model_types 를 적었으면 그 목록이 덱의 꼴이다
+    const auto& kinds = cfg.batch.modelTypes;
+    if (kinds.empty() ? cfg.modelType == "wound" : std::all_of(kinds.begin(), kinds.end(), [](const std::string& m) { return m == "wound"; })) {
+        if (cfg.pouchExpandRatio > 0.0)
+            cfg.warnings.push_back("[battery] pouch_expand_ratio 는 적층(model_type: stacked) 덱에서만 쓰인다 — 권취(wound) 덱의 파우치에는 초기 응력이 없다");
+        if (cfg.mergeCc)
+            cfg.warnings.push_back("[battery] merge_cc 는 적층(model_type: stacked) 덱에서만 쓰인다 — 권취(wound) 덱의 집전체는 합치지 않았다");
+    }
+    if (pouchGapGiven)
+        cfg.warnings.push_back("[battery] pouch_gap 은 쓰이지 않는다 — 어느 덱도 이 값으로 달라지지 않는다");
 
     // no_fixture: implies no_pcm + no_impactor + no tabs
     if (cfg.noFixture) {

@@ -501,6 +501,11 @@ PyYAML(플랫폼 argbuild · pyKooCAE — 기본 폭 80)은 긴 값을 여러 �
 - **맨 위 구역의 흐름 꼴(2026-12-26).** `material: {E: 1000.0, nu: 0.2}` · squeeze 의 `relax: {level: 2}` · map 의 `prestress: {output: pre.dynain}` 을 키마다 한 줄로 적은
   꼴과 같게 읽습니다. 모르는 키의 경고와 못 읽는 수의 종료 코드 1 도 같습니다. 이 전 판의 squeeze · `assemble` · 단독 op 은 흐름 꼴의 `material` 을 말없이 버리고 덱의 재질로 초기
   응력을 셌고, squeeze 는 이완 카드를, map 은 초기 응력을 내지 않았습니다(모두 종료 코드 0). 회귀 `test_yaml_flow_sections.py`.
+- **흐름 꼴을 받는 다른 구역(2026-12-26).** meshfix 의 `gmsh` · `adaptive` · `boundary` · `quality`, tetremesh 의 `selection` · `quality` · `iterate` · `patch` · `improve` · `tetgen`,
+  battery 의 `geometry` · `layer_thickness` · `materials` · `pouch` · `wound` · `tabs` · `pcm` · `indenter` · `ground_plate` · `contact` · `swelling` · `batch`, database 의 `ascii` · `binary` ·
+  `extent`, ale 의 `detonation`, warpage 의 `data_bbox`(`assemble` 항목 안에서도), generate-var 의 `reference` · `variable_density` · `cross_section` · `options` 도 줄 꼴과 같습니다. 두 겹
+  (`materials: {al_cc: {E: 50000}}` · `reference:` 아래의 `dimensions: {…}`)도 됩니다. 이 전 판은 그 값을 말없이 버리고 기본값으로 돌았고 `adaptive: {…}` · `iterate: {…}` 는 꺼짐으로
+  읽었습니다(종료 코드 0). 그런 설정은 이제 적은 값대로 돌아 산출이 달라지고, 수로 못 읽는 값이 있으면 줄 꼴처럼 종료 코드 1 입니다.
 - **목록 칸은 한 줄 꼴과 여러 줄 꼴이 같은 뜻입니다(2026-12-23).** 대시는 키보다 들여 써도, 키와 같은 열에 두어도 됩니다(PyYAML 의 기본 꼴). 이 전
   판은 칸마다 읽는 꼴이 달라, 한 줄 꼴만 아는 칸이 여러 줄 목록을 버렸습니다 — `assemble` 의 strip `keywords` 는 「strip 에는 keywords 목록이
   필요하다」 며 멈췄고, 나머지는 **종료 코드 0** 이었습니다. fillet `faces` 는 모든 면을 둥글렸고, matswap `pids` · `mids` 는 번들을 덱 전체에
@@ -728,7 +733,8 @@ warpage · offset — 그 op 의 키와 공통 `E` · `nu`)의 수 칸은 값 **
   와 함께 **종료 코드 1** 이고 아무것도 쓰지 않습니다(assemble 은 `[ERROR] Failed to read config: …`, 단독 op 은 `[ERROR] [<op>] …`).
   목록 칸(`target_pids` · `pids` · `mids` ·
   `direction` · `center` · `curve` · `points`)은 칸마다 같은 규칙입니다.
-- loads · boundaries · constraints 의 `part` 는 값 전체가 정수면 PID, 아니면 파트 이름입니다(`1abc` 는 이름 — 못 찾으면 그 op 이 멈춘다).
+- loads · boundaries · constraints 의 `part` 는 값 전체가 정수면 PID, 아니면 파트 이름입니다(`1abc` 는 이름 — 못 찾으면 그 op 이 멈춘다). 이름은 주 덱에서 제목에 그 글이 든 첫 파트를
+  고릅니다(대소문자 무시). 한 `*PART` 아래 쌓인 파트 · 옵션이 붙은 카드 · `*PART +` 도 봅니다(2026-12-26 — 이 전 판은 한 키워드의 첫 파트만 보아 나머지를 못 찾았습니다 · 종료 코드 1). 회귀 `test_part_card_places.py` L.
 - 이 전 판은 `std::stoi` · `std::stod` 가 앞머리 수만 읽어 `czm_normal: 5,0` 을 5 로, `num_layers: 1.5` 를 1 로, `part: 1abc` 를 PID 1 로
   받았고(종료 코드 0), 둘레의 말없는 `catch(...)` 가 못 읽은 값을 기본값으로 떨어뜨렸습니다(`endtime: 1,0` → 1 · `x_min: abc` → 기본 상자 ·
   따옴표를 풀지 않던 자리의 `E: "210000"` 은 버렸다).
@@ -1462,8 +1468,12 @@ material:           # 전역 재료 — 있으면 파트의 재질보다 앞선�
 
 > **재질을 못 찾으면 멈춥니다**(2026-12-23): `material:` 이 없으면 `eps_x/y/z` 를 준 파트마다 제 재질(`*MAT_ELASTIC` · 003 · 006 · 017 · 020 · 024 · 027 — 인클루드에
 > 있어도 읽습니다)의 E · nu 를 씁니다. 한 파트라도 못 찾으면 종료 코드 1 이고 파일을 쓰지 않으며, 글이 PID · MID · 까닭을 말합니다. 이 전 판은 다른 파트의 재질이
-> 하나라도 있으면 그 파트의 초기 응력만 말없이 빠진 dynain 을 종료 코드 0 으로 냈습니다. `strain_mode` 와 `swelling` 은 재질을 묻지 않습니다. `material:` 의 `nu: 0` 이나
+> 하나라도 있으면 그 파트의 초기 응력만 말없이 빠진 dynain 을 종료 코드 0 으로 냈습니다. `strain_mode` 와 `swelling` 은 재질을 묻지 않습니다(`swelling` 만 적은 설정은 덱에
+> `*MAT` 이 하나도 없거나 인클루드에만 있어도 돕니다 — 2026-12-26 전엔 「No material specified」 로 종료 코드 1 이었습니다). `material:` 의 `nu: 0` 이나
 > 파트의 PR 0.6 처럼 응력을 셀 수 없는 값도 종료 코드 1 입니다(2026-12-26 · [§39](#39-assemble--통합-어셈블리) 「응력을 셀 수 없는 E · nu」).
+
+> **한 파트에는 `swelling` 이나 `eps_x/y/z` 하나만 적습니다**(2026-12-26): 함께 적으면(항목 둘에 나눠 적어도) 종료 코드 1 이고 파일을 쓰지 않습니다. 이 전 판은 `eps_x/y/z` 를
+> 말없이 버렸습니다(종료 코드 0). 값이 0 이면 적지 않은 것과 같습니다. 회귀 `test_squeeze_swelling_load.py`.
 
 ### 동작 원리
 
@@ -2524,6 +2534,7 @@ $#   ssid      msid     sstyp     mstyp
 ```
 
 거절 조건은 둘입니다 — 파트의 MID 가 `*MAT_RIGID`(= `*MAT_020`)이거나, 그 파트에 `*PART_INERTIA` 가 걸린 경우입니다.
+강체를 옵션이 붙은 카드(`*PART_CONTACT` …)로 적었거나 한 `*PART_INERTIA` 아래 둘째로 쌓았어도 같습니다(2026-12-26 — 이 전 판은 그 둘을 말없이 나눴습니다 · 종료 코드 0). 회귀 `test_part_card_places.py` R.
 
 ### 새 층이 물려받는 것 — ELFORM·HGID·TMID
 
@@ -2532,7 +2543,7 @@ $#   ssid      msid     sstyp     mstyp
 | 값 | 어디서 | 물려받는가 |
 |---|---|---|
 | `ELFORM` | 원 `*SECTION_SOLID`/`*SECTION_SHELL` 의 칸 1 | **같은 요소 종류일 때만** 물려받습니다. 같은 실행의 앞 단계(elform · matswap)가 바꿨으면 바꾼 값입니다. 음수(−1 · −2 · −16 …)도 그대로입니다(2026-12-26 — 이 전 판은 솔리드 1 · 셸 2 로 적었습니다 · 회귀 `test_section_users_elform.py`) |
-| `HGID` | 원 `*PART` 카드의 5번째 칸 | 물려받습니다(0 이 아닐 때) |
+| `HGID` | 원 `*PART` 카드의 5번째 칸 | 물려받습니다(0 이 아닐 때). 옵션이 붙은 카드(`*PART_CONTACT` …)의 값도 받습니다(2026-12-26 — 이 전 판은 받지 않았다 · TMID 도 같다) |
 | `TMID` | 원 `*PART` 카드의 8번째 칸 | 물려받습니다(0 이 아닐 때) |
 | `EOSID` | 원 `*PART` 카드의 4번째 칸 | **물려받지 않습니다** — 상태방정식은 원 재질에 매인 것이고 새 층은 새 MID 를 받습니다 |
 
@@ -2585,7 +2596,7 @@ operations:
   - type: bend
     target_pid: 1           # 0 또는 생략 = 모든 파트 · 여러 파트면 target_pids: [1, 3] (N-M 범위도)
     plane: xy               # xy | yz | zx  (x1,x2 = X,Y | Y,Z | Z,X)
-    mode: deform            # deform(노드 이동 + 역응력) | stress(노드 그대로, 정응력)
+    mode: deform            # deform(노드 이동 + 그 굽힘의 응력) | stress(노드 그대로 · 부호가 반대인 응력)
     source: formula         # formula | dat | dat_pair
     expression: "0.5 * sin(pi * x1 / L1) * sin(pi * x2 / L2)"   # 처짐 w(x1,x2)
 
@@ -2652,6 +2663,10 @@ $$\kappa_1 = -\frac{\partial^2 w}{\partial x_1^2}, \quad \kappa_2 = -\frac{\part
 $$\varepsilon_{11} = d \cdot \kappa_1, \quad \varepsilon_{22} = d \cdot \kappa_2, \quad \varepsilon_{12} = d \cdot \kappa_{12}$$
 
 > **주의**: 응력은 노드 변위 적용 **전에** 계산 (중립면 위치 보존).
+
+> **응력의 부호(2026-12-26 글을 바로잡음)**: `mode: deform` 은 절점을 옮기고 위 변형률의 응력을 그대로 적습니다 — 오목한 쪽이 눌리고 볼록한 쪽이 당겨집니다. 굽은 꼴에 든 탄성
+> 응력이라, 잡는 것이 없으면 풀릴 때 평평한 쪽으로 되돌아갑니다(굽은 꼴을 두려면 경계나 접촉으로 잡습니다). `mode: stress` 는 절점을 그대로 두고 부호가 반대인 응력을 적습니다 —
+> 잡는 것이 없는 평판이 풀리면서 w 쪽으로 굽습니다. 이 전 판의 글은 두 부호를 거꾸로 말했습니다(산출은 그대로입니다). 회귀 `test_help_truth.py`.
 
 > **두께 방향 한 층(2026-12-26)**: 응력은 요소마다 값 하나이고, 위 식의 d 는 요소 중심이 중면에서 떨어진 거리입니다. 두께 방향이 한 층이면 중심이 중면에 있어 굽힘 응력이
 > 모두 0 입니다. 그때 `[WARN]` 한 줄이 그 요소 수와 나누는 길(`split` 의 `direction`)을 말합니다. 카드는 전과 같이 0 으로 쓰고, 이 전 판은 말이 없었습니다.
@@ -2748,6 +2763,9 @@ $$k = \frac{\text{depth}}{r_1 + r_2}$$
 
 > **주의**: 응력은 노드 변위 **전에** 계산. h''(d) 특이점은 변형률 0.05 기준 `0.05 / (thickness/2)` 로 상한 제한.
 
+> **응력의 부호(2026-12-26)**: `stress: true` 는 눌린 꼴의 굽힘이 만드는 응력을 적습니다(§13 의 `mode: deform` 과 같습니다 — 잡는 것이 없으면 풀릴 때 평평한 쪽으로 되돌아갑니다).
+> `direction` 이 `+` 축이면 모양은 뒤집히는데 응력의 부호는 그대로라, 그 굽힘과 반대인 응력이 나옵니다(확인만 했고 아직 고치지 않았습니다). 응력까지 쓰려면 `-` 축을 씁니다.
+
 > **두께 방향 한 층(2026-12-26)**: `stress: true` 인 솔리드가 두께 방향 한 층이면 굽힘 응력이 모두 0 이고 `[WARN]` 한 줄이 말합니다(§13 의 같은 이름 단락).
 
 > **재질(2026-12-23)**: `stress: true` 의 재질은 맨 위 `material:`, 없으면 그 파트의 재질(인클루드까지)입니다. 못 찾으면 종료 코드 1 이고 파일을 쓰지
@@ -2773,7 +2791,12 @@ $$k = \frac{\text{depth}}{r_1 + r_2}$$
 재료 항복응력 sigy 는 `*MAT_024` 에서 읽어 EPS 스케일에 씁니다. 재질이 인클루드에 있어도 읽고, 재질 카드를 못 찾은 파트는 `[WARN]` 한 줄로 까닭을
 말하고 건너뜁니다(종료 코드 0 · 2026-12-23 — 이 전 판은 인클루드의 `*MAT_024` 를 보지 못했고, 모든 파트를 고르면 말이 없었습니다).
 `*PART_CONTACT` · `*PART_INERTIA` 처럼 옵션이 붙은 `*PART` 의 파트도 셉니다(2026-12-26 · 회귀 `test_formstrain_part_variants.py`). 이 전 판은 맨 `*PART` 만 보아 그런 파트를
-말없이 건너뛰었고, 대상으로 짚으면 없는 파트라며 종료 코드 1 이었습니다. 층마다 재질을 적는 `*PART_COMPOSITE` 는 전처럼 대상이 아닙니다.
+말없이 건너뛰었고, 대상으로 짚으면 없는 파트라며 종료 코드 1 이었습니다.
+
+**셈하지 못하는 셸 파트는 번호와 까닭을 말합니다(2026-12-26).** 층마다 재질을 적는 `*PART_COMPOSITE` 는 항복 응력이 하나가 아니라 대상이 아닙니다. `*PART` 나 `*SECTION_SHELL` 이
+인클루드에만 있는 파트도 그 파일을 적고 셈하지 않습니다 — `flatten_includes: true` 로 펼치면 셈합니다. 대상을 안 적으면 `[WARN]` 한 줄 뒤 그 파트만 건너뛰고(종료 코드 0), 대상으로 짚으면
+같은 까닭으로 종료 코드 1 입니다(`*SECTION_SHELL` 만 인클루드에 있으면 `[WARN]` 뒤 종료 코드 0). 이 전 판은 `*PART_COMPOSITE` 를 말없이 건너뛰거나 없는 파트라 했고, 인클루드에 있는
+카드를 두고 「no eligible shell parts found (need SECTION_SHELL + MAT_024 …)」 라고 했습니다. 종료 코드는 그대로입니다.
 
 ### 사용법
 
@@ -3590,6 +3613,11 @@ targets:
 > 번호 · 못 읽은 인클루드 안) 종료 코드 1 이고 산출이 없습니다. 까닭 글은 첫 절점 번호와 못 읽은 인클루드 이름을 댑니다. 이 전 판은 그 절점을 건너뛰어
 > 상자가 1.8e+308, 매개변수가 -nan 인 덱을 종료 코드 0 으로 냈습니다. 회귀 `test_iga_target_pids.py`.
 
+> **제목으로 고르기(2026-12-26 고침)** — `target_name` 은 옵션이 붙은 카드(`*PART_CONTACT` · `*PART_INERTIA` …)의 제목도 봅니다. 주 덱에 맞는 제목이 없으면 인클루드의 파트를 봅니다.
+> 이 전 판은 주 덱의 맨 `*PART` 만 보아 그런 파트의 이름을 적으면 「matched 0 parts」 로 멈췄고(종료 코드 1), `"*"` 는 말없이 뺐습니다. `"*"` 로 적은 설정은 감싸는 파트가 늘 수
+> 있습니다 — 빼려면 `exclude_name` 을 적습니다. 층마다 재질을 적는 파트(`*PART_COMPOSITE`)는 카드에 재질 번호가 없어 제목으로는 고르지 않고 그 번호를 `[WARN]` 으로 말합니다.
+> 이름으로 고른 파트의 요소가 인클루드에 있으면 번호로 고를 때와 같은 까닭으로 종료 코드 1 입니다. 회귀 `test_part_card_places.py` I.
+
 ---
 
 ## 21. warpage — 워피지 보정
@@ -3991,6 +4019,11 @@ Rubber_HG
 > `Updated PID 1 -> SECID=1 MID=1 HGID=1`(바른 것은 `SECID=3 … HGID=3`)인 덱을 냈습니다 — 그 SECID · HGID 는 바로 앞에서 지운 번호이고 번들
 > 카드는 `&HGID1` · `&SECID1` 을 매개변수 이름째 실었습니다. 옛 판에서는 화면의 `params=0` 이 표지입니다
 > ([§3.1(e)](#31-yaml-공통-규칙-모든-op)).
+
+> **번들이 온전한 덱이어도 됩니다(2026-12-26 고침 — YAML · 옛 자리 인자 · `assemble`).** 머리(`*KEYWORD` 와 `_ID` · `_JOBID` 의 한 줄 · `*TITLE` 묶음)와 첫 `*END` 뒤는 산출에
+> 넣지 않습니다. `*END` 뒤에 카드가 있으면 `[WARN] [matswap] 번들의 첫 *END 뒤 키워드 1 개는 쓰지 않았다 …` 로 그 수를 말합니다. 번들의 카드는 10 칸으로 읽으므로
+> `*KEYWORD LONG=Y` 번들은 종료 코드 1 이고 산출이 없습니다. 이 전 판은 머리와 `*END` 뒤의 카드를 산출 가운데에 그대로 베꼈고, LONG=Y 번들의 20 칸 카드를 표준 덱에
+> 섞었습니다(셋 다 종료 코드 0). 회귀 `test_matswap_bundle_head.py`.
 
 ### 파라미터 이름 접두사 규칙
 
@@ -4924,6 +4957,9 @@ strip: false          # true: 키워드 제거만 (삽입 없음)
 쓰며, `[WARN]` 한 줄로 그 키와 값을 말합니다(2026-12-26 — 예전에는 말없이 버렸습니다 · 산출은 그대로). LS-DYNA 의 DCTOL · ECTOL · RCTOL 음수는 곡선 번호라는 뜻인데, 이 명령은 곡선으로
 주는 꼴을 받지 않습니다. `nsolvr` 는 음수가 뜻이 있는 칸이라 적은 대로 씁니다. 회귀 `test_negative_overrides.py`.
 
+`endtime: 0` 도 쓰지 않습니다. 시간 간격(DT0 · DTMAX)을 종료 시간의 몫으로 정하는데 0 이면 둘 다 0 이 되기 때문입니다. 음수처럼 적지 않은 것으로 보고 덱의 종료 시간(덱에도 없거나 0 이면 1.0)을
+쓰며 `[WARN]` 한 줄로 말합니다(2026-12-26 — 예전에는 DT0 · DTMAX 가 0 인 카드를 말없이 적었습니다 · 종료 코드 0. 그런 설정의 산출은 달라집니다).
+
 ### 레벨 스펙트럼
 
 #### Table 1 — 비선형 솔버 & 수렴 허용치
@@ -5221,7 +5257,7 @@ model: cylinder.k
 output: cylinder_wrapped
 target_pid: [1, 2]      # 하나 이상의 파트 ID (리스트)
 axis: z                 # 와인딩 축 (x/y/z — 그 밖의 낱말은 종료 코드 1 · 2026-12-23 — 예전엔 모르는 낱말을 z 로 셈했다)
-tension: 100.0          # 와인딩 인장력 [force/length]
+tension: 100.0          # 와인딩 인장력 — 축 방향 길이당 힘 [force/length]
 center: [0.0, 0.0]      # 축 중심 좌표 [c1, c2] (선택, 자동 감지 — 주면 괄호 목록 꼴로 수 둘, 그 밖은 종료 코드 1 · 2026-12-13 Q5)
 material:
   E: 210000
@@ -5233,7 +5269,8 @@ material:
 ### 물리 모델
 
 원통 좌표계 (r, θ, z)에서 요소마다 셉니다. 2026-12-26 에 글을 바로잡았습니다 — 셈은 예전 그대로이고, 앞 글이 코드와 다른 식을 적었습니다.
-- **후프 응력** σ_θθ = tension / t — t 는 그 요소가 반지름 방향으로 차지하는 폭(축에서 가장 먼 절점 − 가장 가까운 절점)입니다.
+- **후프 응력** σ_θθ = tension / t — t 는 그 요소가 반지름 방향으로 차지하는 폭(축에서 가장 먼 절점 − 가장 가까운 절점)입니다. `tension` 은 감는 띠의 폭, 곧 축 방향 길이당
+  힘이라 t 로 나누면 응력이 됩니다.
 - **반경 압축** σ_rr = −(tension / R) · (N − k) / N — R 은 그 층(파트)의 평균 반지름, N 은 층 수, k 는 안쪽부터 0 으로 센 층 번호입니다.
 - **축 응력** 은 0 입니다.
 
@@ -5504,6 +5541,7 @@ output: model_db.k
 preset: drop           # all/drop/crash/static/thermal/forming/modal/minimal
 dt:     0.001          # ASCII 출력 간격 (기본 0.001)
 dt_plot: 0.01          # D3PLOT 간격 (기본 dt×10)
+dt_dump: 5000          # D3DUMP · RUNRSF — 몇 계산 사이클마다 쓸지 (시간이 아니라 횟수)
 ```
 
 ### YAML 형식 (개별 지정)
@@ -5547,6 +5585,16 @@ extent:
 **ASCII (20종):** glstat, matsum, nodout, elout, rcforc, sleout, spcforc, nodfor, rwforc, secforc, jntforc, bndout, abstat, swforc, ssstat, deforc, disbout, ncforc, tprint, massout
 
 **Binary (6종):** d3plot, d3thdt, d3dump, runrsf, intfor, d3drlf
+
+> **D3DUMP · RUNRSF · D3DRLF 의 첫 칸은 시간 간격이 아니라 횟수입니다**(LS-DYNA Vol_I `*DATABASE_BINARY`). D3DUMP · RUNRSF 는 계산 사이클 몇 번마다, D3DRLF 는
+> 동적 이완의 수렴 검사 몇 번마다 쓸지입니다.
+>
+> - `dt_dump` 에 1 이상의 정수를 주면 D3DUMP · RUNRSF 에 정수로 적습니다(`dt_dump: 100000` → `100000`. 예전에는 `1e+05` 로 적었습니다). `assemble` 의
+>   `- type: database` 도 `dt_dump` 를 받습니다(2026-12-26).
+> - 주지 않으면 예전처럼 시간 값(단독 `dt_plot`×10, `assemble` 은 `dt`)이 들어갑니다. 적은 값이 1 보다 작거나 정수가 아니면 그 카드와 값을 `[WARN]` 한 줄로 말합니다
+>   (2026-12-26 — 예전에는 말이 없었습니다 · 종료 코드는 0 그대로).
+> - D3DRLF 에는 `dt_plot` 이 들어갑니다. d3plot 과 함께 쓰는 값이라 따로 줄 키가 없으니, 산출 덱에서 그 칸을 고치십시오.
+> - 기본을 몇 사이클로 둘지는 정하지 않았습니다. 회귀 `test_database_binary_cycles.py`.
 
 ### 동작
 - 기존 `*DATABASE_*` 키워드를 스캔하여 중복 건너뛰기 (`[SKIP]` 표시) — 1열의 `*` 줄만 카드입니다. `*COMMENT` 글 · 제목 속 들여 쓴
@@ -6337,6 +6385,9 @@ dynain 또는 K 파일의 `*NODE` 블록에서 일치하는 NID만 좌표 갱신
 「빈 카드」 와 같은 규칙). 같은 실행의 앞 op 이 덧붙인 카드도 고칩니다 — `type: control` 을 두 번 써도 `*CONTROL_TIMESTEP` 은 하나입니다. 이 전 판은 늘
 10칸으로 쓰고, 빈 카드면 **다음 키워드의 카드**에 썼습니다(2026-12-22 · 종료 코드 0).
 
+고칠 카드가 하나도 없으면 — 읽는 키를 적지 않았거나(오타 포함) 값이 모두 0 · 꺼짐이면 — `[WARN] [control] 고친 카드가 없다` 한 줄이 읽는 키를 알려 줍니다(2026-12-26 — 예전에는
+`0 control card(s) applied` 뿐이었습니다 · 종료 코드는 0 그대로 · 회귀 `test_control_blank_card.py` F).
+
 ---
 
 ### 39.20 database — 출력 제어 카드 삽입
@@ -6348,6 +6399,7 @@ dynain 또는 K 파일의 `*NODE` 블록에서 일치하는 NID만 좌표 갱신
   preset: crash     # all | drop | crash | static | thermal | forming | modal | minimal
   dt: 0.0001        # ASCII 출력 간격 (초)
   dt_plot: 0.001    # d3plot 출력 간격
+  dt_dump: 5000     # d3dump · runrsf 를 쓸 계산 사이클 수 (시간이 아니라 횟수 — §37)
 ```
 
 > **프리셋은 위 8종뿐입니다.** 예전 판이 적었던 **`nve` 는 없는 프리셋**이고,
@@ -6816,7 +6868,7 @@ TET4 는 `*ELEMENT_SOLID` 8절점 칸에 LS-DYNA 규정대로 **N1, N2, N3, N4, 
   절점 — Vol_I 33-168)이었다. battery 하나로 된 덱의 온도는 전과 같다. `assemble` 에 얹으면 기존 데크의 절점은 빠진다 — 이 온도는 실제 온도가 아니라 충전에 따른 팽창의
   크기(0 ~ 1)라 기존 데크에는 뜻이 없다. 전엔 기존 데크의 파트에 열팽창 계수가 있으면 그 파트도 1 도만큼 늘어났고, 부푸는 battery 를 둘 얹으면 하중이 겹쳤다.
 - `assemble` 의 `battery` 는 온도를 battery 설정의 해석 끝 시간으로 올린다. 기존 데크의 `ENDTIM` 이 부풂이나 압입이 끝나는 시간보다 짧으면 `[WARN]` 으로 몇 배에서 멈추는지
-  말한다. 기존 데크의 온도 하중이 모든 절점(NSID 0)에 걸려 있으면 battery 의 절점에서 겹친다고, 종류가 다르면 함께 쓸 수 없다고(Vol_I 33-151) `[WARN]` 으로 말한다. 덱이 열
+  말한다. 부풀지 않는 `dent` · `side` 의 압입과 `bare` 의 외압도 같다(2026-12-26 — 전엔 부푸는 battery 만 말했다). 기존 데크의 온도 하중이 모든 절점(NSID 0)에 걸려 있으면 battery 의 절점에서 겹친다고, 종류가 다르면 함께 쓸 수 없다고(Vol_I 33-151) `[WARN]` 으로 말한다. 덱이 열
   해석을 켜면(`*CONTROL_SOLUTION` 1 · 2) 온도 하중이 무시된다고 `[WARN]` 으로 말한다. 회귀 `test_battery_swell_ramp.py` · `test_battery_phase2_swell.py` · `test_battery_swell_nodes.py`.
 
 **`phase: 2` 는 부풀린 다음 누른다(2026-12-24 · 사용자 결정).** `use_dynain` 이 아닌 `phase: 2` 데크는 `mode` 와 상관없이 위와 같은 온도 하중으로 부풀린다. `dent` · `side` 는
@@ -6896,6 +6948,7 @@ KooRemapper battery <config.yaml>
 | `wound.layer_gap_frac` (또는 맨 위 `layer_gap_frac`) | (wound · 편평) 감은 층 사이 틈 = 단위셀 두께 × 이 값. 두 자리 다 받는다 — 둘 다 적으면 `wound:` 아래 값이 이기고, 값이 다르면 경고 한 줄(2026-12-03 · 사용자 결정 「모두 읽게 고친다」). 전엔 맨 위만 읽어 `wound:` 아래에 적은 권취 스웰 예제 아홉(`examples/battery/swell/wound/`)의 0.1 이 말없이 0 이었다 — 이제 그 예제 덱은 감은 층 사이가 벌어져 셀이 두꺼워진다(`wound_swell_small` tier -1 에서 2.543 → 2.683 mm) |
 | `materials.al_cc` / `.cu_cc` 의 `E` · `nu` · `rho` | 집전체 재질(`*MAT_JOHNSON_COOK`). E 나 nu 를 주면 G 를 E / 2(1 + nu) 로 셈한다. `merge_cc: true` 의 섞은 집전체도 준 값으로 섞는다(2026-12-23 고침 — 전엔 G 와 섞은 집전체가 프리셋 그대로여서 E 와 G 가 어긋난 카드였다). 섞는 몫은 두 포일의 두께 비다 — 구리는 `layer_thickness.cu_cc` / (`cu_cc` + `al_cc`)이고 기본 두께면 0.4 다(2026-12-26 고침 — 전엔 두께를 바꿔도 구리 0.4 · 알루미늄 0.6 이라 섞은 층의 무게와 강성이 두 포일의 합과 달랐다). 주지 않으면 프리셋 그대로다. 회귀 `test_added_card_fields.py` · `test_battery_given_values.py` |
 | `pouch_expand_ratio` | (stacked) 파우치의 처음 두 축 인장 변형률. 응력은 파우치 재질의 E(`materials.pouch.E` · 기본 69000) × 이 값이고, 셸마다 그 면 안의 두 축에 건다 — 윗면 · 아랫면은 XX = YY, 옆면은 그 면의 두 축, 둥근 모서리는 기운 면을 따른다(이 카드의 응력은 전역 좌표다 — Vol_I 28-98 · 2026-12-26 고침 — 전엔 E 를 어떻게 주어도 70000 을 곱했고, 옆면에도 XX = YY 로 적어 면 밖 응력이었다). `*INITIAL_STRESS_SHELL` 을 두께 점 다섯마다 T(-1 ~ 1) · SIGXX · SIGYY … 차례로 쓴다(Vol_I 28-95 · 2026-12-23 고침 — 전엔 T 칸을 빼고 적어 한 칸씩 밀린 한 방향 응력으로 읽혔다). 회귀 `test_added_card_fields.py` · `test_battery_given_values.py` |
+| 쓰이지 않는 값 | 권취(`model_type: wound`)에 준 `pouch_expand_ratio` · `merge_cc: true` 와 어느 꼴에나 준 `pouch_gap` 은 덱에 쓰이지 않는다 — 값마다 `[WARN]` 한 줄로 말한다(2026-12-26 — 전엔 말없이 버렸다 · 종료 코드는 0 그대로). `batch.model_types` 를 적었으면 그 목록이 모두 `wound` 일 때 말한다. 회귀 `test_battery_given_values.py` |
 | `swelling.enabled` | 스웰링 카드를 쓸지 — 생략하면 `phase: 2` · `mode: swell` 덱에서 켠다(예전과 같다). **적으면 그 값이 이긴다**(2026-12-03 · 사용자 결정 「모두 읽게 고친다」): `false` 면 `mode: swell` · `phase: 2` 덱에 열팽창 카드(`*MAT_ADD_THERMAL_EXPANSION` · `*LOAD_THERMAL_*`)를 쓰지 않고, `phase: 2` 의 압입은 0 초부터 건다. `true` 는 스웰링 덱(`phase: 2` · `mode: swell` — batch 면 그 조합)에서만 쓰이고, 그런 덱이 하나도 없는 설정이면 경고 한 줄. 전엔 이 키를 읽지 않아(D12 경고 「모르는 키 enabled」 만) `false` 를 적어도 늘 켰다 |
 | `swelling.soc` / `.nmc_cte` / `.graphite_cte` | SOC · 양극 / 음극 팽창률. 온도로 부풀리는 덱(`mode: swell` · `use_dynain` 이 아닌 `phase: 2`)의 양극 · 음극 파트마다 `*MAT_ADD_THERMAL_EXPANSION` 의 계수를 팽창률 × SOC 로 적는다(적층 · 권취가 같다). 2026-12-24 전의 `phase: 2` 는 요소마다 `*INITIAL_STRAIN_*` 을 썼다 |
 | `dr_endtim` | `swell` · `bare` 데크의 끝 시간(`*CONTROL_TERMINATION` 의 `ENDTIM` · 기본 100.0). `bare` 의 외압과 `swell` 의 온도는 이 시간의 절반까지 오르고 그 뒤로 그대로다. 온도를 올리는 `swell` 과 `bare` 에서는 0 보다 커야 한다(종료 코드 1 · `bare` 는 2026-12-26 부터) |
@@ -7074,6 +7127,9 @@ KooRemapper cclip <config.yaml>
 낱말(`profile: wide`)은 종료 코드 1 이고 산출을 쓰지 않습니다. `clips[]` 안의 같은 칸도 같습니다. 글은 자리 · 받는 값 · 적은 값을 말합니다 —
 `[ERROR] [cclip] clips[0].open must be +|- (got 'left')`. `mode` · `stress_output` · `element` · `axis` 는 전부터 이랬습니다. 예전엔 `attach: rigid` 가 발을 붙이지 않은
 클립을, `open: left` 가 `+` 쪽으로 벌어진 클립을 냈고, 묶음 칸의 낱말은 말없이 버렸습니다(종료 코드 0). 회귀 `test_cclip_words.py`.
+
+**발을 묶는 CNRB 의 번호(2026-12-26 고침).** `attach: cnrb` 가 내는 `*CONSTRAINED_NODAL_RIGID_BODY` 의 PID 는 덱과 인클루드의 모든 파트 번호보다 큽니다. 이 전 판은 옵션 카드 뒤 ·
+제목이 빈 카드 · `*PART +` 의 파트를 세지 못해 이미 있는 번호를 다시 썼습니다(종료 코드 0). 회귀 `test_part_card_places.py` K.
 
 **옛 재질 지우기(2026-11-08).** 클립 파트는 새 MID 를 받고, 옛 MID 를 다른 파트가 쓰지 않으면 그 MID 의 **구조 재질 정의만** 지운다 — 같은 번호
 TMID 의 열 재질 · PID 꼴 덧붙임(`*MAT_ADD_THERMAL_EXPANSION` 등 — 파트는 남는다) · 한 키워드 아래 쌓인 다른 재질은 둔다(§23 의 matswap 과
@@ -7434,7 +7490,8 @@ KooRemapper extract-surface <solid.k> <output_shell.k> [--pid N] [--face top|bot
 | `--thickness T` | 새 셸 파트의 `*SECTION_SHELL` 두께 T1~T4 — **필수**(없거나 0 이하 · 수가 아니면 종료 코드 1) |
 
 **새 셸 파트(2026-11-22 · 사용자 결정)**: `--output-pid` 가 솔리드 덱(인클루드 닫힘까지)에 이미 있는 파트 번호면 아무 파일도 쓰지 않고
-종료 코드 1 입니다 — 기본값 1 도 덱에 PID 1 이 있으면 거절됩니다. 새 번호에는 `*PART`(SECID = 덱의 최대 SECID + 1 · MID = 셸을 뽑은
+종료 코드 1 입니다 — 기본값 1 도 덱에 PID 1 이 있으면 거절됩니다. 옵션이 붙은 카드(`*PART_CONTACT` …)와 층 파트의 번호도 셉니다(2026-12-26 — 이 전 판은 그
+번호를 받아 번호가 겹친 파트를 냈습니다 · 종료 코드 0). 새 번호에는 `*PART`(SECID = 덱의 최대 SECID + 1 · MID = 셸을 뽑은
 솔리드 파트의 MID — `*PART` 가 없는 메시(`generate arc` 의 덱)면 0 과 경고)와 `*SECTION_SHELL`(ELFORM 2 · SHRF 1.0 · NIP 2 · T1~T4 =
 `--thickness`)을 씁니다. 셸을 뽑은 파트들의 MID 가 서로
 다르면(`--pid` 없이 여러 파트의 면) 종료 코드 1 입니다 — `--pid` 로 한 파트만 고릅니다. 예전엔 `*PART` 의 SECID 칸에 PID 를, MID 칸에
@@ -7738,6 +7795,10 @@ KooRemapper merge <config.yaml>
 > 겹친 두 파트를 냈습니다(rc 0). 새 요소 · 파트 · 섹션 · 재질 번호는 덱의 모든 요소 족 · `*PART` 없이 요소만 쓰는 PID · 모든 재질 · 인클루드까지 본
 > 가장 큰 번호 다음입니다. 이 전의 단독 merge 는 솔리드와 주 덱의 카드만 보아 셸 · 보 · 인클루드의 요소와 같은 번호를 냈습니다(rc 0). 회귀
 > `test_merge_ids_volume.py`.
+>
+> ★**옵션이 붙은 파트**(2026-12-26 고침) — 합칠 목록에 옵션이 붙은 카드의 파트(`*PART_CONTACT` · `*PART_INERTIA` …)나 층 파트가 있으면 단독 merge 도 assemble 과 같은
+> 글로 rc 1 입니다. 이 전의 단독 merge 는 `*PART_CONTACT` 파트를 「*PART 카드가 이 덱에 없다」 고 했고, `*PART_INERTIA` 파트는 합쳐 그 카드에 박아 둔 질량을 말없이 잃었습니다(rc 0).
+> 「2 1」 처럼 번호로 읽히는 파트 제목도 제목으로 읽습니다 — 이 전 판은 그 줄을 파트 카드로 세어 합치지 못했습니다(rc 1). 회귀 `test_part_card_places.py` M.
 >
 > ★**2차 솔리드**(2026-12-23 고침) — 합칠 파트에 20 절점(과 27 · 64 절점) 육면체가 있으면 단독 · assemble 모두 rc 1 이고, 그 파트와 요소 번호를 적으며
 > 먼저 `elform` 으로 1차로 내리라고 말합니다. merge 는 모서리 절점만으로 1차 육면체를 짓기 때문입니다. 이 전 판은 `*ELEMENT_SOLID_H20` 으로 적은 덱만
@@ -8784,6 +8845,8 @@ KooRemapper cleanup-nodes <config.yaml>
   인클루드의 첫 줄이 `*PART` 면 **rc 0 으로 쓰이는 절점 둘을 지웠고**(보고 `used_by_elements` 20 → 18), 첫 줄이 `*ELEMENT_SOLID` 면 보고가
   `used_by_elements 0` 이었으며, 첫 줄이 `*NODE` 인 인클루드와 BOM 붙은 설정은 rc 1, 주 덱의 BOM 은 산출에 그대로 실렸다. 지금은 BOM 이
   있든 없든 rc · 보고 · 산출 바이트가 같다(회귀 N 절 여섯 꼴).
+- **번호처럼 읽히는 파트 제목**(2026-12-26) — 제목이 `2         1` 이어도 제목이다. 이 전 판은 이 op 과 메시 리더가 그 줄을 「파트 2 · 섹션 1」 로 읽어 20 절점 파트의 섹션을
+  잘못 짚었고, `safe` 가 요소가 쓰는 절점을 지웠다(rc 0). 회귀 `test_part_card_places.py` C.
 
 ### 47.4 되읽기 검증 — 이 op 의 유일한 강한 증거
 

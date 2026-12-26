@@ -234,7 +234,7 @@ void AssemblyConfigReader::readInto(const std::string& yamlContent, AssemblyConf
         "loads", "contacts", "actions", "boundaries", "constraints", "rbe", "axis", "tension", "center", "dynain",
         "lx", "ly", "lz", "nx", "ny", "rho", "E", "nu", "secid", "endtime", "tssfac", "dt2ms", "hgen", "rwen",
         "slnten", "rylen", "ihq", "qh", "q1", "q2", "bulk_type", "energy", "preset", "dt", "dt_plot", "dt_thdt",
-        "extent", "neiph", "radius", "faces", "angle_min", "angle_max", "fix_jacobian", "smooth_iter", "database",
+        "dt_dump", "extent", "neiph", "radius", "faces", "angle_min", "angle_max", "fix_jacobian", "smooth_iter", "database",
         "damping_alpha_scale", "damping_alpha_floor", "damping_apply_to_all_parts", "damping_target_freq_hz",
         "damping_freq_hz", "damping_preset", "materials", "PR", "RHO", "radius_scale", "num_circum_nodes",
         "inner_radius_ratio", "axis_direction", "z_tolerance", "r_tolerance", "head_offset_r", "head_thickness",
@@ -1664,6 +1664,8 @@ void AssemblyConfigReader::readInto(const std::string& yamlContent, AssemblyConf
                                 op.database.dtPlot = yamlReal("dt_plot", val);
                             } else if (key == "dt_thdt") {
                                 op.database.dtThdt = yamlReal("dt_thdt", val);
+                            } else if (key == "dt_dump") {
+                                op.database.dtDump = yamlReal("dt_dump", val);
                             } else if (key == "extent") {
                                 op.database.extentBinary = (val == "true" || val == "yes" || val == "1");
                             } else if (key == "neiph") {

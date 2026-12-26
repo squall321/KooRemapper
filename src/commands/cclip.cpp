@@ -748,21 +748,12 @@ std::vector<std::string> cc_collectScanLines(const std::vector<std::string>& lin
     return all;
 }
 
-// max PID over all *PART variants (plain *PART carries a title line too, which
-// cc_scanMaxId would misread — this scanner always skips one title line)
+// 파트 번호의 최대 — 정본 걸음(옵션 꼴 · 빈 제목 · 쌓인 묶음)에 *PART_STACKED_ELEMENTS 의 층 번호를 더한다(2026-12-26). 예전엔 제목과 카드를 한 줄씩 번갈아
+// 세어, 옵션 카드나 빈 제목이 있으면 그 뒤 파트를 놓쳤다 — 새 CNRB 의 PID 가 있는 파트와 겹쳤다(rc 0)
 int cc_scanMaxPartId(const std::vector<std::string>& lines) {
     int maxId = 0;
-    bool inPart = false, titleDone = false;
-    for (const auto& ln : lines) {
-        std::string tr = kw_trim(ln);
-        if (tr.empty()) continue;
-        if (KooRemapper::deckscan::isKeywordLine(ln)) { inPart = (kw_upper(tr).rfind("*PART",0)==0); titleDone = false; continue; }
-        if (!inPart || tr[0]=='$') continue;
-        if (!titleDone) { titleDone = true; continue; }
-        auto toks = kw_tok10(ln, cc_cw);
-        if (!toks.empty()) { try { maxId = std::max(maxId, std::stoi(toks[0])); } catch(...){} }
-        titleDone = false;
-    }
+    for (const auto& p : KooRemapper::part_cards::parts(lines, cc_cw)) maxId = std::max(maxId, p.pid);
+    for (const auto& [pid, kw] : KooRemapper::ModelAssembler::definedPartVariantIds(lines)) { (void)kw; maxId = std::max(maxId, pid); }
     return maxId;
 }
 
