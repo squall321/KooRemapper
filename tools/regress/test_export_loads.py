@@ -1524,6 +1524,24 @@ def section_o(binary, wd):
         check("O-5 ★%s — *SET_NODE_LIST_SMOOTH 의 세트는 「덱에 없다」 가 아니라 읽지 않는 꼴이라고 말한다" % t, "77" in w and "_SMOOTH" in w and "덱에 없다" not in w and "덱 결함" not in w, w)
         w = why(read(binary, wd, t, base + smooth.replace(c10(77), c10(78), 1))[1], "*BOUNDARY_SPC_SET")
         check("O-6 %s — 정말 없는 세트는 덱 결함이다" % t, "세트 77 이 덱에 없다" in w and w.startswith("덱 결함"), w)
+        # 카드를 읽지 못한 세트를 더하는 세트 — 남은 것만으로 다 풀었다고 하면 구속이 덱보다 적은 절점에 걸린다
+        spc, two, both = rows("*BOUNDARY_SPC_SET", (10, 0, 1, 1, 1)), nset(2, (5, 6)), rows("*SET_NODE_ADD", (10,), (1, 2))
+        press, seg = rows("*LOAD_SEGMENT_SET", (10, 1, 1.)) + ONE, lambda i, *q: rows("*SET_SEGMENT", (i,), *q)
+        blind, some = rows("*SET_NODE_LIST", (1,), (1, "&nope", 3)), "*SET_NODE_LIST_COLLECT"
+        for name, sets, kw, use, word in (("변수를 쓴 세트", blind + two + both, "*SET_NODE_ADD", spc, "변수 참조"), ("번호가 변수인 세트", rows("*SET_NODE_LIST", ("&sid",), (1, 2, 3)) + two + both, "*SET_NODE_ADD", spc, "번호를 읽지 못한"),
+                                          ("겹쳐 더한 세트", blind + two + rows("*SET_NODE_ADD", (9,), (1, 2)) + rows("*SET_NODE_ADD", (10,), (9, 2)), "*SET_NODE_ADD", spc, "변수 참조"),
+                                          ("앞 블록을 읽지 못한 _COLLECT", rows(some, (10,), (1, "&nope", 3)) + rows(some, (10,), (5, 6)), some, spc, "변수 참조"),
+                                          ("뒤 블록을 읽지 못한 _COLLECT", rows(some, (10,), (5, 6)) + rows(some, (10,), (1, "&nope", 3)), some, spc, "변수 참조"),
+                                          ("세그먼트 세트", seg(1, (1, 2, "&nope", 4)) + seg(2, (5, 6, 7, 8)) + rows("*SET_SEGMENT_ADD", (10,), (1, 2)), "*SET_SEGMENT_ADD", press, "변수 참조"),
+                                          ("매끈한 세트", rows("*SET_NODE_LIST_SMOOTH", (1,), (1, 2, 3)) + two + both, "*SET_NODE_ADD", spc, "_SMOOTH")):
+            o, rep = read(binary, wd, t, base + sets + use)
+            on = use.split("\n")[0]
+            check("O-7 ★%s — 읽지 못한 것을 더한 세트와 그 세트에 건 카드는 옮기지 않고 까닭을 말한다(%s)" % (t, name),
+                  all(card(rep, k)["class"] == "dropped" and word in why(rep, k) for k in (kw, on)) and "덱에 없" not in why(rep, kw).replace("덱에 없는 번호가 그것인지", ""), (why(rep, kw), why(rep, on)))
+        o, rep = read(binary, wd, t, base + two + rows("*SET_NODE_ADD", (10,), (7, 2)) + spc)
+        check("O-8 %s — 정말 없는 세트를 더하면 전처럼 나머지로 만들고 그 번호를 말한다" % t, card(rep, "*SET_NODE_ADD")["class"] == "approx" and "세트 7" in why(rep, "*SET_NODE_ADD") and card(rep, "*BOUNDARY_SPC_SET")["class"] == "exact", why(rep, "*SET_NODE_ADD"))
+        o, rep = read(binary, wd, t, base + rows("*SET_NODE_LIST", ("&sid",), (1, 2, 3)) + two + nset(1, (3, 4)) + both + spc)
+        check("O-9 %s — 더하는 세트가 다 있으면 번호를 읽지 못한 다른 세트는 상관없다" % t, card(rep, "*SET_NODE_ADD")["class"] == "exact" and card(rep, "*BOUNDARY_SPC_SET")["class"] == "exact", (why(rep, "*SET_NODE_ADD"), why(rep, "*BOUNDARY_SPC_SET")))
         for d, word in ((1, "가로축이 늘지 않는"), (6, "다각형"), (-2, "직물")):
             w = why(read(binary, wd, t, base + line(0, 0, 0, 0, 0, d))[1], "*LOAD_NODE_POINT")
             check("O-4 %s — DATTYP %d 인 곡선의 까닭은 응력이 아니라 그 자료의 뜻을 말한다" % (t, d), word in w and "응력 곡선이 아니다" not in w, w)

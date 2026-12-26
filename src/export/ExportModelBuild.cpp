@@ -1004,6 +1004,7 @@ void Builder::readSets() {
     static const char* const kBlankTitle = "\x01";
     std::vector<std::string> S;
     std::vector<int> blockOf;                              // 먹인 줄 → 블록
+    std::vector<std::pair<int, std::string>> blind;        // 카드를 읽지 못한 세트의 블록과 까닭
     for (size_t bi = 0; bi < m.deck.blocks.size(); ++bi) {
         Block& b = m.deck.blocks[bi];
         if (b.begin == b.end || b.keyword.rfind("*SET_", 0) != 0) continue;
@@ -1012,7 +1013,7 @@ void Builder::readSets() {
         const bool title = cards::has(b.keyword, "_TITLE");
         const int w = cardWidth(b);
         std::vector<std::string> rows{b.keyword};
-        std::string trouble;
+        std::string trouble = cards::has(b.keyword, "_SMOOTH") ? "이 판이 멤버를 읽지 않는 꼴이다(" + b.keyword + ")" : std::string();
         for (size_t k = 0; k < d.size() && trouble.empty(); ++k) {
             const std::string& line = L()[d[k]];
             if (title && k == 0) { rows.push_back(cardcut::isBlank(line) ? std::string(kBlankTitle) : line); continue; }
@@ -1025,7 +1026,7 @@ void Builder::readSets() {
             }
             rows.push_back(row);
         }
-        if (!trouble.empty()) { mark(static_cast<int>(bi), Cls::Dropped, trouble); continue; }
+        if (!trouble.empty()) { mark(static_cast<int>(bi), Cls::Dropped, trouble); blind.push_back({static_cast<int>(bi), trouble}); continue; }
         S.insert(S.end(), rows.begin(), rows.end());
         blockOf.resize(S.size(), static_cast<int>(bi));
     }
@@ -1047,6 +1048,31 @@ void Builder::readSets() {
         d.ids.insert(d.ids.end(), got.begin(), got.end());
         d.rangesResolved = true;
     }
+    // 읽지 못한 세트도 번호와 종류는 남긴다 — 빼 두면 그것을 더하는 세트(_ADD · 같은 번호의 _COLLECT)가 「덱에 없는 세트」 로 보고 나머지만으로 다 푼 것이 된다.
+    // 번호까지 못 읽었으면 그 종류의 세트가 가리키는 「없는」 번호가 그것인지 알 수 없다
+    std::set<std::string> nameless;                        // 번호를 읽지 못한 세트가 있는 종류
+    for (const auto& [bi, trouble] : blind) {
+        const Block& b = m.deck.blocks[static_cast<size_t>(bi)];
+        const auto d = dataOf(b);
+        const size_t head = cards::has(b.keyword, "_TITLE") ? 1 : 0;
+        SetDef s = ct_parseSets({b.keyword}).front();       // 종류
+        if (const size_t p = s.type.find("_SMOOTH"); p != std::string::npos) s.type.erase(p, 7);      // *SET_NODE_LIST_SMOOTH 도 절점 세트다
+        const auto f = head < d.size() ? cardcut::cut(L()[d[head]], cardWidth(b)).f : std::vector<std::string>();
+        s.id = intAt(f, 0);
+        if (s.id <= 0) { nameless.insert(s.type); continue; }
+        s.dialect = cards::has(b.keyword, "_COLLECT") ? "COLLECT" : "";
+        s.membersKnown = false;
+        s.unread = trouble;
+        s.startLine = static_cast<int>(S.size());
+        S.push_back(b.keyword);
+        blockOf.resize(S.size(), bi);
+        defs.push_back(std::move(s));
+    }
+    std::set<std::string> spans;                           // _ADD 가 번호의 범위(음수)로 적힌 종류
+    for (const auto& d : defs) {
+        if (d.id <= 0) nameless.insert(d.type);
+        if (std::any_of(d.memberSets.begin(), d.memberSets.end(), [](int v) { return v < 0; })) spans.insert(d.type);
+    }
     std::map<std::pair<std::string, int>, size_t> first;   // 같은 종류 · 번호는 하나로(_COLLECT — 정본이 합쳐 준다)
     for (const auto& d : defs) {
         const int bi = blockOf[static_cast<size_t>(d.startLine)];
@@ -1062,6 +1088,11 @@ void Builder::readSets() {
                : d.type == "SOLID" ? Set::Kind::Solid : d.type == "SHELL" ? Set::Kind::Shell : d.type == "BEAM" ? Set::Kind::Beam
                : d.type == "TSHELL" ? Set::Kind::TShell : d.type == "DISCRETE" ? Set::Kind::Discrete : Set::Kind::Other;
         SetMembers mem = ct_setMembers(defs, d.id, d.type);
+        if (mem.resolved && nameless.count(d.type) && (!mem.note.empty() || (!d.memberSets.empty() && spans.count(d.type)))) {
+            mem.resolved = false;
+            mem.why = "번호를 읽지 못한 *SET_" + d.type + " 가 있어, 더하는 세트 가운데 덱에 없는 번호가 그것인지 알 수 없다";
+            mem.note.clear();
+        }
         s.resolved = mem.resolved && s.kind != Set::Kind::Other;
         s.why = s.kind == Set::Kind::Other ? "모르는 세트 종류다" : mem.why;
         s.ids = std::move(mem.ids);
@@ -1070,7 +1101,9 @@ void Builder::readSets() {
         m.sets.push_back(std::move(s));
     }
     for (const Set& s : m.sets)
-        if (!s.resolved) for (int bi : s.blocks) mark(bi, Cls::Dropped, "세트의 멤버를 정하지 못했다 — " + (s.why.empty() ? std::string("까닭 모름") : s.why));
+        if (!s.resolved)
+            for (int bi : s.blocks)
+                if (std::none_of(blind.begin(), blind.end(), [&](const auto& q) { return q.first == bi; })) mark(bi, Cls::Dropped, "세트의 멤버를 정하지 못했다 — " + (s.why.empty() ? std::string("까닭 모름") : s.why));
 }
 
 // 덱 자체의 탈 — 부피가 음수이거나 0 인 요소는 파트마다 한 줄. 두께가 0 인 응집 층(섹션이 없어 모르는 것까지)은 탈이 아니고 반올림만큼 음수일 수 있어 요소 크기의 세제곱에 견준다
