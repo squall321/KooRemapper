@@ -10612,11 +10612,27 @@ const std::vector<Mesh>& ModelAssembler::includeMeshes() {
     for (const auto& f : incl_.files) {
         auto& sk = inclNodes_.skipped;   // 폭이 다르거나 메시로 못 읽은 파일 — unreadText 가 말한다
         if (std::any_of(sk.begin(), sk.end(), [&](const auto& s) { return s.first == f.path; })) continue;
-        std::vector<std::string> lines = head;
-        lines.insert(lines.end(), f.lines.begin(), f.lines.end());
+        // 요소 족(셸 · 두께 셸 · 나머지) — which 가 -1 이면 다 읽는다
+        auto readFamily = [&](int which) {
+            std::vector<std::string> lines = head;
+            bool on = true;
+            for (const auto& l : f.lines) {
+                if (which >= 0 && deckscan::isKeywordLine(l)) {
+                    const std::string k = deckscan::keywordToken(l);
+                    on = k.rfind("*ELEMENT_", 0) != 0 || (k.rfind("*ELEMENT_SHELL", 0) == 0 ? 0 : k.rfind("*ELEMENT_TSHELL", 0) == 0 ? 1 : 2) == which;
+                }
+                if (on) lines.push_back(l);
+            }
+            Mesh m = KFileReader().readLines(lines, f.path);
+            m.nodes.clear();
+            return m;
+        };
         try {
-            includeMeshes_->push_back(KFileReader().readLines(lines, f.path));
-            includeMeshes_->back().nodes.clear();
+            Mesh m = readFamily(-1);
+            if (m.readerLostElements.empty()) includeMeshes_->push_back(std::move(m));
+            else   // 셸 1 과 솔리드 1 처럼 족을 건넌 번호는 리더의 한 표에서 앞 것을 잃는다 — 족마다 따로 읽어 둘 다 본다(2026-12-26 — 예전엔 그 셸을 못 보고
+                   //   중간절점을 새로 지었다)
+                for (int k = 0; k < 3; ++k) includeMeshes_->push_back(readFamily(k));
         } catch (const std::exception& e) {
             sk.push_back({f.path, std::string("메시로 읽지 못했다(") + e.what() + ")"});
         }

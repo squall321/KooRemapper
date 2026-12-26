@@ -651,6 +651,11 @@ ReaderMax readerMax(const std::vector<std::string>& mainLines, const Closure& c,
                 r.elemPidFile.emplace(e.partId, f.path);
                 r.part = std::max(r.part, e.partId);   // `*PART` 카드가 이 파일에 없어도 쓰이는 번호다(2026-12-23)
             }
+            for (const auto& [pid, n] : m.readerLostElements) {   // 뒤 정의에 덮인 요소(족을 건넌 같은 번호 — 셸 1 · 솔리드 1)의 파트도 이 파일에 있다
+                (void)n;
+                r.elemPidFile.emplace(pid, f.path);
+                r.part = std::max(r.part, pid);
+            }
         } catch (const std::exception& e) {
             r.unsure.push_back(f.path + " — 메시로 읽지 못해 노드·요소·파트·재질 번호를 세지 못했다: " + e.what());
             if (nodes) nodes->skipped.push_back({f.path, std::string("메시로 읽지 못했다(") + e.what() + ")"});

@@ -374,6 +374,16 @@ def main():
             use = mids({q: x for q, x in read(r[1])[1].items() if x[0] == 2})[1]
             hit = [q for q in use if q in have]
             check("N-6 ★이웃이 인클루드의 %s — 맞닿은 %d 모서리가 그 번호다" % (tag, touch), r[0] == 0 and len(hit) == touch and all(set(use[q]) == set(have[q]) for q in hit), (r[0], len(hit), r[2][-400:]))
+            if word != "*ELEMENT_SHELL":
+                continue
+            # 그 파일에 셸과 번호가 같은 솔리드도 있다(LS-DYNA 는 족마다 번호를 따로 둔다) — 한 표로 읽으면 뒤에 적은 족만 남아 셸의 중간절점을 못 봤다(2026-12-26)
+            far = "*NODE\n%s\n*PART\nfar\n%s\n*SECTION_SOLID\n%s\n" % ("\n".join(node(900001 + i, (50 + a, b_, c)) for i, (a, b_, c) in enumerate((x, y, z) for z in (0, 1) for x, y in ((0, 0), (1, 0), (1, 1), (0, 1)))), ints(9, 9, 1, w=10), ints(9, 1, w=10))
+            sol = "*ELEMENT_SOLID\n%s\n" % "\n".join(ints(k[1], 9, *range(900001, 900009)) for k in sorted(es))
+            for order, text in (("뒤", "%s\n%s\n%s" % (word, body, sol)), ("앞", "%s%s\n%s\n" % (sol, word, body))):
+                r = ops(m, up(shape, 2), p1="*KEYWORD\n%s%s*END\n" % (far, text))
+                use = mids({q: x for q, x in read(r[1])[1].items() if x[0] == 2})[1]
+                hit = [q for q in use if q in have]
+                check("N-6 ★%s %s에 번호가 같은 솔리드가 있는 인클루드 — 맞닿은 %d 모서리가 그 번호다" % (tag, order, touch), r[0] == 0 and len(hit) == touch and all(set(use[q]) == set(have[q]) for q in hit), (r[0], len(hit), r[2][-400:]))
         ns, es, _ = read(t10)
         have = mids(es)[1]
         lines = []
