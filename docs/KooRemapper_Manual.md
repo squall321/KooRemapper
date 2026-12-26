@@ -4725,6 +4725,10 @@ strip: false          # true: 키워드 제거만 (삽입 없음)
 # fix_shell_elform/keep_dr_curves
 ```
 
+`endtime` · `dctol` · `ectol` · `rctol` · `dt0` · `dtmax` · `kfail` · `lsolvr` · `stab_scale` 에 음수를 적으면 쓰지 않습니다. 적지 않은 것으로 보고 레벨의 값(`endtime` 은 덱의 종료 시간)을
+쓰며, `[WARN]` 한 줄로 그 키와 값을 말합니다(2026-12-26 — 예전에는 말없이 버렸습니다 · 산출은 그대로). LS-DYNA 의 DCTOL · ECTOL · RCTOL 음수는 곡선 번호라는 뜻인데, 이 명령은 곡선으로
+주는 꼴을 받지 않습니다. `nsolvr` 는 음수가 뜻이 있는 칸이라 적은 대로 씁니다. 회귀 `test_negative_overrides.py`.
+
 ### 레벨 스펙트럼
 
 #### Table 1 — 비선형 솔버 & 수렴 허용치
@@ -4919,6 +4923,8 @@ strip: false            # true: 키워드 제거만
 # 세부 오버라이드
 # nrcyck/drtol/drfctr/tssfdr/irelal/edttl
 ```
+
+`endtime` 과 세부 오버라이드 여섯에 음수를 적으면 쓰지 않습니다 — 적지 않은 것으로 보고 `[WARN]` 한 줄로 말합니다(2026-12-26 · [§29](#29-implicit--explicitimplicit-변환) 와 같다 · 산출은 그대로).
 
 ### 레벨 프리셋 (5단계)
 

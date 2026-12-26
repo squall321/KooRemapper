@@ -9,6 +9,7 @@
 #include "util/YamlUnknownKey.h"   // 모르는 키 경고 한 줄(D12)
 
 #include <string>
+#include <set>
 #include <vector>
 #include <fstream>
 #include <sstream>
@@ -117,6 +118,8 @@ int runRelax(const std::string& yamlFile, ConsoleOutput& console) {
     // D12(2026-12-03) — 아는 키 표(아래 분기가 읽는 그대로). 모르는 키는 경고 한 줄 · rc 그대로
     KooRemapper::YamlKeyGuard keyGuard("relax", {"model", "output", "mode", "level", "drterm", "endtime", "nrcyck", "drtol",
         "drfctr", "tssfdr", "irelal", "edttl", "d3drlf", "fix_shell_elform", "strip"});
+    static const std::set<std::string> kNotNegative = {"endtime", "nrcyck", "drtol", "drfctr", "tssfdr", "irelal", "edttl"};
+    std::string negatives;   // 음수를 적은 칸 — 아래에서 쓰지 않는다
 
     std::string line;
     while (std::getline(f, line)) {
@@ -149,6 +152,7 @@ int runRelax(const std::string& yamlFile, ConsoleOutput& console) {
         else if (key == "d3drlf")  d3drlf = (val == "true" || val == "yes" || val == "1");
         else if (key == "fix_shell_elform") fixShellElform = (val == "true" || val == "yes" || val == "1");
         else if (key == "strip") stripMode = (val == "true" || val == "yes" || val == "1");
+        if (kNotNegative.count(key) && KooRemapper::yamlReal(key, val) < 0) negatives += (negatives.empty() ? "" : " · ") + key + ": " + val;
     }
 
     if (modelFile.empty())  { console.error("relax YAML: 'model' not specified");  return 1; }
@@ -157,6 +161,7 @@ int runRelax(const std::string& yamlFile, ConsoleOutput& console) {
     if (!stripMode && mode != "explicit" && mode != "implicit") {
         console.error("relax: mode must be 'explicit' or 'implicit'"); return 1;
     }
+    if (!stripMode && !negatives.empty()) console.warning(kw_negativeOverrideNote("relax", negatives, level));
 
     // Resolve paths
     auto resolvePath = [&](const std::string& p) -> std::string {

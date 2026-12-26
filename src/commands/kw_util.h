@@ -98,6 +98,14 @@ inline std::string kw_realKeep(double v, const char* legacyFmt, int w = 10) {
     return kw_real(v, w);
 }
 
+// level 이 정한 값을 덮는 수 칸(implicit · relax)에 음수를 적었을 때의 말 — 0 보다 큰 수만 덮으므로 음수는 안 적은 것이 된다(2026-12-26 — 예전엔 아무 말 없이
+// level 의 값을 적었다). given 은 「dctol: -5 · dt0: -1」 꼴 · 빈 글이면 빈 글
+inline std::string kw_negativeOverrideNote(const std::string& op, const std::string& given, int level) {
+    if (given.empty()) return "";
+    return "[" + op + "] " + given + " — 음수는 쓰지 않는다(LS-DYNA 카드에서 음수가 뜻하는 곡선 번호 같은 것도 받지 않는다). 안 적은 것으로 보고 level " +
+           std::to_string(level) + " 의 값(endtime 은 덱의 종료 시간)을 쓴다";
+}
+
 // 셈한 값(힘 ÷ 넓이 · 섞은 E …)의 칸 — 예전 글자가 상대 오차 tol 안이면 그 글자, 아니면 `kw_real`. 셈한 값은 자리 수가 길어 `kw_realKeep` 의
 // 「같은 값」 을 거의 못 지나 평범한 덱까지 바이트가 바뀐다. 1e-3 은 다른 카드의 `%10.3E`(유효 네 자리)가 버리는 크기다.
 inline std::string kw_realNear(double v, const char* legacyFmt, int w = 10, double tol = 1e-3) {
