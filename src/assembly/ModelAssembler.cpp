@@ -318,6 +318,15 @@ static std::string g2_standardCard(const std::string& line, int fw) {
     return out.empty() ? std::string(" ") : out;
 }
 
+// 섹션 사본을 뜰 때의 가르기 — 쉼표 Card 1 도 칸을 읽어 묶음을 가른다(2026-12-26 — 사본은 표준 10 칸으로 다시 쓴다). 번호 훑기(cur_sectionBlocks)는 그대로 둔다
+static std::vector<CurCardSetBlock> g2_sectionBlocks(const std::vector<std::string>& lines) {
+    return cur_cardSetBlocks(lines, "*SECTION_", [](const std::string& base, const std::string& c1, int w) {
+        if (c1.find(',') == std::string::npos) return cur_sectionSetRows(base, c1, w);
+        const std::string c = g2_standardCard(c1, w);
+        return c.empty() ? -1 : cur_sectionSetRows(base, c, 10);
+    });
+}
+
 // disconnect full 이 PERI 로 바꾸는 맨 *SECTION_SOLID(_TITLE) 묶음의 줄 수(제목 포함) — 모르면 -1. 카드 수를 못 가른 묶음(쉼표 Card 1 …)도 블록에
 // 남은 줄이 제목 + 한 줄뿐이면 그 한 줄이 그 묶음이다(맨 솔리드 섹션은 Card 1 하나 · δ7a N3)
 long long cur_periSetLen(const CurCardSetBlock& blk, const CurCardSetBlock::Set& st) {
@@ -25540,7 +25549,7 @@ bool ModelAssembler::moveToSectionCopies(const std::set<int>& pids, const std::s
                 if (before.secid == sec) cp = before;
             for (const auto* L : secSrcs) {
                 if (!cp.lines.empty()) break;   // 앞 단계의 사본에서 베꼈다
-                for (const auto& blk : cur_sectionBlocks(*L)) {
+                for (const auto& blk : g2_sectionBlocks(*L)) {
                     for (const auto& st : blk.sets) {
                         if (st.id != sec) continue;
                         const bool title = blk.kw.size() > 6 && blk.kw.compare(blk.kw.size() - 6, 6, "_TITLE") == 0;
