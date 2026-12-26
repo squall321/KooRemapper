@@ -3677,7 +3677,7 @@
           "path": "tension",
           "type": "number",
           "required": true,
-          "desc": "Wrapping tension per unit radial thickness [N/mm]. Hoop stress σ_θθ = tension / t_elem where t_elem is element radial span. Must be non-zero"
+          "desc": "Wrapping tension as a force per unit axial length (width of the wound strip) [N/mm]. Hoop stress σ_θθ = tension / t_elem where t_elem is the element's radial span (farthest minus nearest node from the axis). Must be non-zero"
         },
         {
           "path": "center",
@@ -11445,7 +11445,7 @@
           "type": "number",
           "required": false,
           "default": "0.0",
-          "desc": "(wrap) Winding tension value [N/mm] (force per unit width) applied as prestress in wrap direction."
+          "desc": "(wrap) Winding tension [N/mm], a force per unit axial length (width of the wound strip); hoop stress = tension / the element's radial span."
         },
         {
           "path": "operations[].dynain",

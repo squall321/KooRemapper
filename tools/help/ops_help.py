@@ -673,7 +673,7 @@ tension: 100.0
 """},
    cmds=["KooRemapper wrap wrap.yaml"], outputs=["cylinder_wrapped.k"],
    notes=["덱에 없는 파트 번호가 하나라도 있으면 rc 1 「PID N not found in model」 · 출력 없음(2026-12-22 — 전엔 아무것도 안 바꾸고 rc 0)",
-          "입력은 축 방향 원통 솔리드 파트. tension 단위는 [힘/길이]",
+          "입력은 축 방향 원통 솔리드 파트. tension 은 축 방향 길이당 힘 [힘/길이] — 후프 응력 = tension ÷ 요소의 반지름 방향 폭",
           "★wrap 은 솔리드만(2026-12-26 · squeeze · bend 와 같다) — 대상에 솔리드가 없으면(셸 · 두께 셸뿐) rc 1 · 출력 없음, 섞였으면 솔리드에만 쓰고 [WARN] 한 줄",
           "  (전엔 셸 번호에 *INITIAL_STRESS_SOLID 를 rc 0 으로 썼다)",
           "감는 축이 요소 안을 지나가면(속이 찬 파트의 가운데 요소) 그 응력에는 뜻이 없다 — [WARN] 한 줄이 수와 첫 EID 를 말한다(2026-12-26 · 카드는 그대로 쓴다).",
