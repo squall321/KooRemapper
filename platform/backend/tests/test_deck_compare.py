@@ -374,6 +374,15 @@ async def test_yield_stress_poisson_ratio_and_friction_are_compared():
     assert codes(r, "warn") == ["modulus_unit"] and "항복응력" in r["checks"][0]["message"]
     [row] = r["contacts"]["changed"]["items"]
     assert row["friction"] == [.2, .9] and row["follows"] is None and "slave" not in row and r["contacts"]["same"] == 2
+    # `_ID` 가 없는 접촉은 표에 번호가 없어 형으로 찾는다 — 같은 형이 둘이고 값이 갈리면 어느 것인지 모른다(예전엔 늘 모름이라 마찰이 바뀌어도 말이 없었다)
+    single = [m["modelmeta"]["connectivity"]["single_surface"] for m in (a, b)]
+    for rows in single:
+        rows[0]["cid"] = None
+    [row] = compare(a, b)["contacts"]["changed"]["items"]
+    assert row["friction"] == [.2, .9]
+    for rows in single:
+        rows[1].update(cid=None, type=rows[0]["type"], fs=.5)
+    assert compare(a, b)["contacts"]["changed"]["items"] == []
 
 
 def layered(core=23.86, rho=1.712e-9, t=0.24, angle=0.0, plies=3, damp="0.1", materials=True) -> dict:

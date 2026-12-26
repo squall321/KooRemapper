@@ -129,19 +129,21 @@ class Deck:
         conn = self.mm.get("connectivity") if isinstance(self.mm.get("connectivity"), dict) else {}
         rows = [c for k in ("contact_edges", "single_surface") for c in conn.get(k) or [] if isinstance(c, dict)]
         titles = {(c.get("cid"), c.get("type")): c.get("title") or "" for c in rows}          # `_ID` 가 없는 접촉은 cid 가 null 이라 여기 없다
-        friction = {(c.get("cid"), c.get("type")): _num(c.get("fs")) for c in rows}
-        # SHLOFF 는 0 이면 표에 칸이 없다. 그 칸을 읽지 않은 예전 판의 표(shloff_read 가 없다)와 읽지 못한 값(null)은 모름(None)이다. `_ID` 가 없는 접촉은 표에 번호가 없어
-        # 형으로 찾고, 같은 형의 값이 갈리면 모름이다
+        # 마찰과 SHLOFF — `_ID` 가 없는 접촉은 표에 번호가 없어 형으로 찾고, 같은 형의 값이 갈리면 모름(None)이다. SHLOFF 는 0 이면 표에 칸이 없다. 그 칸을 읽지 않은 예전 판의
+        # 표(shloff_read 가 없다)와 읽지 못한 값(null)도 모름이다
+        rubs: dict[tuple, set] = {}
         planes: dict[tuple, set] = {}
-        for c in rows if conn.get("shloff_read") else []:
-            planes.setdefault((c.get("cid"), c.get("type")), set()).add(_num(c.get("shloff", 0)))
-        plane = lambda key: next(iter(v)) if len(v := planes.get(key) or planes.get((None, key[1])) or ()) == 1 else None
+        for c in rows:
+            rubs.setdefault((c.get("cid"), c.get("type")), set()).add(_num(c.get("fs")))
+            if conn.get("shloff_read"):
+                planes.setdefault((c.get("cid"), c.get("type")), set()).add(_num(c.get("shloff", 0)))
+        one = lambda seen, key: next(iter(v)) if len(v := seen.get(key) or seen.get((None, key[1])) or ()) == 1 else None
         out: dict[tuple, dict] = {}
         for p in self.recipe["parts"]:
             for c in (p.get("deck") or {}).get("contacts") or []:
                 key = (c.get("id"), c.get("type"))
                 row = out.setdefault(key, {"id": key[0], "type": key[1], "title": titles.get(key, ""), "own_id": key in titles,
-                                           "friction": friction.get(key), "shloff": plane(key), "slave": set(), "master": set(), "whole": True})
+                                           "friction": one(rubs, key), "shloff": one(planes, key), "slave": set(), "master": set(), "whole": True})
                 row["whole"] &= c.get("via") in ("part", "part_set", "part_set_exempt")      # 세그먼트 · 셸 · 절점 세트는 파트의 일부다
                 if int(p["pid"]) in self.parts and c.get("side") in ("slave", "master"):       # 요소 없는 *PART 는 닿을 것이 없다
                     row[c["side"]].add(int(p["pid"]))
