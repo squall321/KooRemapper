@@ -496,8 +496,8 @@ int runSqueeze(const std::string& meshFile, const std::string& configFile,
                << std::setw(8)  << 1
                << std::setw(8)  << 0
                << std::setw(8)  << 0 << "\n";
-            // Card 2: reverse strain (eps_x/y/z negated, shear = 0) — 10 칸 여섯(Vol_I). 예전엔 13 칸이라 읽으면 다른 값이었다(2026-12-23)
-            sf << kw_real(0.0 - pc.eps_x) << kw_real(0.0 - pc.eps_y) << kw_real(0.0 - pc.eps_z) << "       0.0       0.0       0.0\n";
+            // Card 2: 준 변형률 그대로(줄이면 음수 · 전단 0) — 10 칸 여섯(Vol_I). 부호는 아래 응력과 같다(2026-12-27 — 예전엔 반대 부호였다)
+            sf << kw_real(pc.eps_x) << kw_real(pc.eps_y) << kw_real(pc.eps_z) << "       0.0       0.0       0.0\n";
             ++dynainElementCount;
         }
         sf << "*END\n";
@@ -528,16 +528,17 @@ int runSqueeze(const std::string& meshFile, const std::string& configFile,
 
             if (matE <= 0) { results.invalidElements++; continue; }
 
-            StrainTensor reverseStrain(-pc.eps_x, -pc.eps_y, -pc.eps_z, 0.0, 0.0, 0.0);
-            StressTensor stress = StressTensor::fromStrain(reverseStrain, matE, matNu);
+            // 줄인 파트는 압축(음수)이다(2026-12-27 · 사용자 결정 — 예전엔 반대 부호라 풀면 더 줄어들었다 · OpenRadioss 로 확인)
+            StrainTensor strain(pc.eps_x, pc.eps_y, pc.eps_z, 0.0, 0.0, 0.0);
+            StressTensor stress = StressTensor::fromStrain(strain, matE, matNu);
 
             ElementResult er;
             er.elementId = elem.id;
             er.stress = stress;
-            er.strain = reverseStrain;
+            er.strain = strain;
             er.isValid = true;
             er.vonMisesStress = stress.vonMises();
-            er.vonMisesStrain = reverseStrain.vonMisesStrain();
+            er.vonMisesStrain = strain.vonMisesStrain();
             results.elementResults.push_back(er);
             results.validElements++;
         }

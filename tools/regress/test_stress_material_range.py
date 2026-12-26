@@ -101,8 +101,8 @@ def main():
                 if rc != 1 or made or "PID 1: MID 1 의 PR %g" % v not in e:
                     bad.append((v, rc, made, e[:200]))
             check("★%s — PR 0.5 · 0.6 · 2 · -1 · -3 이면 rc 1 · PID · MID · PR 을 말한다 · 산출 없음" % name, not bad, bad[:2])
-        # 범위 안은 셈한 값 그대로 — squeeze 의 σxx = −(λ·tr ε + 2µ·εxx)
-        hooke = lambda e_, v: -(e_ * v / ((1 + v) * (1 - 2 * v)) * (0.1 - 0.2) + e_ / (1 + v) * 0.1)
+        # 범위 안은 셈한 값 그대로 — squeeze 의 σxx = λ·tr ε + 2µ·εxx(2026-12-27 — 예전엔 반대 부호)
+        hooke = lambda e_, v: e_ * v / ((1 + v) * (1 - 2 * v)) * (0.1 - 0.2) + e_ / (1 + v) * 0.1
         bad = []
         for v in (0.499, 0.0, 0.2, -0.001, -0.3, -0.9):
             want = hooke(2.1e5, v)

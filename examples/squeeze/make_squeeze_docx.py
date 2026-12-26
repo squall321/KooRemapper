@@ -335,7 +335,7 @@ def create_squeeze_guide():
         "      ▼  노드 좌표 스케일  (center + (pos - center) × (1 + eps))\n"
         "   압착된 기하 형상\n"
         "      │\n"
-        "      ▼  역변형률 (-eps) → Hooke's law\n"
+        "      ▼  적은 변형률 (eps) → Hooke's law\n"
         "   *INITIAL_STRESS_SOLID\n"
         "      │\n"
         "      ▼  LS-DYNA 해석\n"
@@ -385,14 +385,14 @@ def create_squeeze_guide():
 
     add_heading2(doc, "3.3 생성되는 *INITIAL_STRESS_SOLID 구조")
 
-    add_body(doc, "ex01의 첫 요소다. 1% 압축(-0.01)의 역변형률로 셈하므로 응력은 인장(+)으로 적힌다.")
+    add_body(doc, "ex01의 첫 요소다. 1% 압축(-0.01)이므로 응력은 압축(-)으로 적힌다. 부호를 바로잡았다(2026-12-27). 줄인 파트에는 압축(음수)이 적힌다. 전에는 반대로 인장이 적혀 끼운 부품이 상대를 밀지 않고 더 줄어들었다. 전에 만든 덱은 다시 만든다. OpenRadioss 로 확인했고 LS-DYNA 로는 재지 못했다.")
 
     add_code_block(doc,
         "*INITIAL_STRESS_SOLID\n"
         "$#     eid      nint     nhisv     large    iveflg    ialegp    nthint    nthhsv\n"
         "         1         1         0         0         0         0         0         0\n"
         "$#  sigxx     sigyy     sigzz     sigxy     sigyz     sigxz       eps\n"
-        " 4.038e+03 4.038e+03 2.423e+03 0.000e+00 0.000e+00 0.000e+00 0.000e+00")
+        "-4.038e+03-4.038e+03-2.423e+03 0.000e+00 0.000e+00 0.000e+00 0.000e+00")
 
     # ──────────────────────────────────────────
     # 4. 변형률 모드
@@ -417,7 +417,7 @@ def create_squeeze_guide():
         "      ▼  노드 좌표 스케일 (응력 모드와 동일)\n"
         "   압착된 기하 형상\n"
         "      │\n"
-        "      ▼  역변형률 (-eps) 그대로 기록 (Hooke's law 없음)\n"
+        "      ▼  적은 변형률 (eps) 그대로 기록 (Hooke's law 없음)\n"
         "   *INITIAL_STRAIN_SOLID\n"
         "      │\n"
         "      ▼  LS-DYNA 해석\n"
@@ -456,14 +456,14 @@ def create_squeeze_guide():
 
     add_heading2(doc, "4.5 생성되는 *INITIAL_STRAIN_SOLID 구조")
 
-    add_body(doc, "ex03의 첫 요소다. eps의 부호를 뒤집은 역변형률이 적힌다.")
+    add_body(doc, "ex03의 첫 요소다. 적은 eps가 그대로 적힌다(2026-12-27 — 전에는 부호를 뒤집었다).")
 
     add_code_block(doc,
         "*INITIAL_STRAIN_SOLID\n"
         "$#    eid    nint   nhisv   large\n"
         "$#   eps11     eps22     eps33     eps12     eps23     eps13\n"
         "         1       1       0       0\n"
-        "      0.01      0.01        0.       0.0       0.0       0.0")
+        "     -0.01     -0.01        0.       0.0       0.0       0.0")
 
     # ──────────────────────────────────────────
     # 5. 열팽창 모드

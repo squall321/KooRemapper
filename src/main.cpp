@@ -405,7 +405,7 @@ static bool printLegacyHelp(ConsoleOutput& console, const std::string& helpCmd) 
         console.println("  For each specified part:");
         console.println("  1. Computes bounding box center (neutral plane)");
         console.println("  2. Compresses nodes by specified strain relative to center");
-        console.println("  3. Generates reverse (tensile) prestress via Hooke's law");
+        console.println("  3. Writes the stress of that strain via Hooke's law (compressed part = compressive stress)");
         console.println("  Use with LS-DYNA dynamic relaxation to model interference fits.");
     } else if (helpCmd == "assemble") {
         console.println("Usage: KooRemapper assemble <config.yaml> [--strict-no-write]");

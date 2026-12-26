@@ -2618,7 +2618,7 @@ bool ModelAssembler::applySqueezeImpl(const SqueezeOperation& op, double E, doub
         }
     }
 
-    // 4. Compute reverse stress for dynain — 재질을 못 찾으면 멈춘다(단독 squeeze 와 같은 rc 1 · 2026-12-23 — 예전엔 말없이 응력 없는 덱을 냈다)
+    // 4. 누른 만큼의 응력(줄이면 압축) — 부호는 단독 squeeze 와 같다(2026-12-27 · 사용자 결정 — 예전엔 반대 부호). 재질을 못 찾으면 멈춘다(단독 squeeze 와 같은 rc 1 · 2026-12-23 — 예전엔 말없이 응력 없는 덱을 냈다)
     std::map<int, MaterialData> mats;
     if (!stressMaterials("squeeze", {op.targetPid}, E, nu, mats)) return false;
     const double matE = mats.at(op.targetPid).E, matNu = mats.at(op.targetPid).nu;
@@ -2629,16 +2629,16 @@ bool ModelAssembler::applySqueezeImpl(const SqueezeOperation& op, double E, doub
         if (!elem) continue;
         if (elem->type == ElementType::QUAD4 || baseMesh_.thickShellIds.count(eid)) continue;
 
-        StrainTensor reverseStrain(-op.eps_x, -op.eps_y, -op.eps_z, 0.0, 0.0, 0.0);
-        StressTensor stress = StressTensor::fromStrain(reverseStrain, matE, matNu);
+        StrainTensor strain(op.eps_x, op.eps_y, op.eps_z, 0.0, 0.0, 0.0);
+        StressTensor stress = StressTensor::fromStrain(strain, matE, matNu);
 
         ElementResult er;
         er.elementId = elem->id;
         er.stress = stress;
-        er.strain = reverseStrain;
+        er.strain = strain;
         er.isValid = true;
         er.vonMisesStress = stress.vonMises();
-        er.vonMisesStrain = reverseStrain.vonMisesStrain();
+        er.vonMisesStrain = strain.vonMisesStrain();
         accumulatedResults_.push_back(er);
     }
 
@@ -2649,16 +2649,16 @@ bool ModelAssembler::applySqueezeImpl(const SqueezeOperation& op, double E, doub
     for (int eid : addedPartElemIds) {
         if (addedNonSolid.count(eid)) continue;
 
-        StrainTensor reverseStrain(-op.eps_x, -op.eps_y, -op.eps_z, 0.0, 0.0, 0.0);
-        StressTensor stress = StressTensor::fromStrain(reverseStrain, matE, matNu);
+        StrainTensor strain(op.eps_x, op.eps_y, op.eps_z, 0.0, 0.0, 0.0);
+        StressTensor stress = StressTensor::fromStrain(strain, matE, matNu);
 
         ElementResult er;
         er.elementId = eid;
         er.stress = stress;
-        er.strain = reverseStrain;
+        er.strain = strain;
         er.isValid = true;
         er.vonMisesStress = stress.vonMises();
-        er.vonMisesStrain = reverseStrain.vonMisesStrain();
+        er.vonMisesStrain = strain.vonMisesStrain();
         accumulatedResults_.push_back(er);
     }
 
@@ -10544,10 +10544,10 @@ bool ModelAssembler::applyIndentImpl(const IndentOperation& op, double E, double
                 computeStrainFromCurvature(hpp, gradient, dTop, strainTop);
                 computeStrainFromCurvature(hpp, gradient, dBot, strainBot);
 
-                // 눌린 형상의 굽힘이 만드는 응력(bend 의 deform 과 같은 규칙 · 아래 솔리드도).
-                // ⚠ direction 이 + 축이면 형상은 뒤집히는데 응력의 부호는 그대로다 — 그 굽힘의 반대 부호로 나온다(2026-12-26 확인 · 아직 고치지 않았다)
-                StressTensor stressTop = StressTensor::fromStrain(strainTop * (-1.0), matE, matNu);
-                StressTensor stressBot = StressTensor::fromStrain(strainBot * (-1.0), matE, matNu);
+                // 눌린 형상의 굽힘이 만드는 응력(bend 의 deform 과 같은 규칙 · 아래 솔리드도) — + 방향이면 형상과 함께 부호도 뒤집힌다(2026-12-27 ·
+                // 사용자 결정 — 예전엔 어느 쪽이든 - 방향의 부호였다)
+                StressTensor stressTop = StressTensor::fromStrain(strainTop * dirSign, matE, matNu);
+                StressTensor stressBot = StressTensor::fromStrain(strainBot * dirSign, matE, matNu);
 
                 ElementResult er;
                 er.elementId = eid;
@@ -10571,8 +10571,7 @@ bool ModelAssembler::applyIndentImpl(const IndentOperation& op, double E, double
                 StrainTensor strain;
                 computeStrainFromCurvature(hpp, gradient, d_neutral, strain);
 
-                StrainTensor reverseStrain = strain * (-1.0);
-                StressTensor stress = StressTensor::fromStrain(reverseStrain, matE, matNu);
+                StressTensor stress = StressTensor::fromStrain(strain * dirSign, matE, matNu);
 
                 ElementResult er;
                 er.elementId = eid;

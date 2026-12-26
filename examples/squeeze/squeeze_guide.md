@@ -1,6 +1,6 @@
 # Squeeze 커맨드 가이드
 
-KooRemapper 1.8.0 · 2026-12-26 기준
+KooRemapper 1.8.0 · 2026-12-27 기준
 
 ---
 
@@ -70,12 +70,14 @@ eps_x/y/z 입력
       ▼  노드 좌표 스케일
    압착된 기하 형상
       │
-      ▼  역변형률 (-eps) → Hooke's law
+      ▼  적은 변형률 (eps) → Hooke's law
    *INITIAL_STRESS_SOLID
       │
       ▼  LS-DYNA 해석
    응력과 기하가 평형 상태로 수렴
 ```
+
+> **초기 응력의 부호:** 부호를 바로잡았다(2026-12-27). 줄인 파트에는 압축(음수)이 적힌다. 전에는 반대로 인장이 적혀 끼운 부품이 상대를 밀지 않고 더 줄어들었다. 전에 만든 덱은 다시 만든다. OpenRadioss 로 확인했고 LS-DYNA 로는 재지 못했다.
 
 **재료 지정 방법 (2가지):**
 
@@ -133,7 +135,7 @@ eps_x/y/z 입력
       ▼  노드 좌표 스케일
    압착된 기하 형상
       │
-      ▼  역변형률 (-eps) 그대로 기록
+      ▼  적은 변형률 (eps) 그대로 기록
    *INITIAL_STRAIN_SOLID
       │
       ▼  LS-DYNA 해석
@@ -163,13 +165,13 @@ parts:
 
 > **주의:** LS-DYNA 해석 자체에는 재료 모델이 필요하다. `strain_mode`는 KooRemapper가 응력 계산을 위해 재료를 요구하지 않는다는 의미다. K-파일에는 `*MAT` 카드가 있어야 LS-DYNA 해석이 가능하다.
 
-**`*INITIAL_STRAIN_SOLID` 카드 구조:** `ex03` 의 첫 요소다. eps의 부호를 뒤집은 역변형률이 적힌다.
+**`*INITIAL_STRAIN_SOLID` 카드 구조:** `ex03` 의 첫 요소다. 적은 eps가 그대로 적힌다(2026-12-27 — 전에는 부호를 뒤집었다).
 ```
 *INITIAL_STRAIN_SOLID
 $#    eid    nint   nhisv   large
 $#   eps11     eps22     eps33     eps12     eps23     eps13
          1       1       0       0
-      0.01      0.01        0.       0.0       0.0       0.0
+     -0.01     -0.01        0.       0.0       0.0       0.0
 ```
 
 ---
