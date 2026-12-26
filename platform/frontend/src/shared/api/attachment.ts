@@ -8,11 +8,11 @@ export interface AttachmentRow {
   with: { pid: number; name: string | null; action: string | null; translation: number[] | null; rotation_deg: number | null }[]
 }
 export interface AttachmentMove { pid: number; leader: number | null; offset_mm: number[]; with: number[] }
-/** 같은 앞 세션 · 같은 새 판에서 지은 안 하나. deck 은 아직 서지 않았으면 null, stay 는 이 안에서도 그대로 둔 부품. */
+/** 같은 앞 세션 · 같은 새 판에서 지은 안 하나. deck 은 입력 덱이 딱 하나가 아니면 null(decks 는 그 수), stay 는 이 안에서도 그대로 둔 부품. */
 export interface AttachmentCandidate {
   session_id: string; name: string; label: string; moves: AttachmentMove[]; stay: number[]
   job: { id: string; state: string; detail: string | null } | null
-  deck: { file_id: number; filename: string; sha256: string } | null
+  deck: { file_id: number; filename: string; sha256: string } | null; decks: number
   chosen: boolean; review: { note: string; at: string; stale: boolean } | null
 }
 export interface AttachmentReviewData {

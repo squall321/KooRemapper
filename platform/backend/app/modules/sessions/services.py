@@ -601,6 +601,9 @@ async def delete_session(db: AsyncSession, session: Session) -> None:
     if (await db.execute(select(Session.id).where(Session.id == sid).with_for_update())).scalar_one_or_none() is None:
         await db.commit()
         return                  # 그사이 다른 지우기가 굳혔다 — 폴더도 그쪽이 지운다
+    from app.modules.sessions.attachment import hand_down           # 부착 검토가 이 모듈을 부른다
+
+    await hand_down(db, session)
     await _lock_reports_of_session(db, sid)
     await db.delete(session)
     await db.commit()

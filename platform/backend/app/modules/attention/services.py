@@ -3,7 +3,7 @@
 손대지 않은 덱 · 위험 소견이 있는 새 리포트.
 
 도는 작업은 따로 싣는다(할 일이 아니라 기다릴 일이다). 내 세션만 본다 — 공유받은 세션의 일은 주인의 것이다. 최근에 고친 세션 `SESSIONS` 개까지만 덱을
-본다(덱마다 메타 전체를 읽는다) — 그보다 많으면 `capped` 가 참이다."""
+본다 — 그보다 많으면 `capped` 가 참이다."""
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
@@ -18,7 +18,6 @@ from app.modules.sessions import services as sessions
 
 SESSIONS = 40
 JOB_DAYS, RETURN_DAYS, REPORT_DAYS = 7, 7, 14
-REVIEWS = 6                # 부착 검토는 세션마다 이월 계획을 읽는다 — 최근 것 몇 개까지만
 REPORTS = 3                # 낙하 리포트는 거의 늘 위험 소견을 낸다 — 세션마다 가장 새것 하나, 세션 몇 개까지만 말한다
 CASES = 300                # 케이스가 이보다 많은 리포트는 여기서 결론을 세지 않는다(대시보드를 열 때마다 모두 읽게 된다)
 LEVELS = ("error", "warn", "info")
@@ -33,6 +32,14 @@ def _why(text: str | None) -> str:
 
 def _item(level: str, kind: str, title: str, detail: str, href: str, s, at: datetime, ref: str | None = None) -> dict:
     return {"level": level, "kind": kind, "title": title, "detail": detail, "href": href, "session_id": s.id, "session_name": s.name, "at": at, "ref": ref}
+
+
+async def _review(db: AsyncSession, user: User, s, more: str = "") -> dict | None:
+    """부착 검토 한 줄 — 정할 것이 없거나 아직 고를 덱이 없으면 None."""
+    d = await attachment.review(db, user, s)
+    if d["status"] != "pending" or not any(c["deck"] for c in d["candidates"]) or any(c["chosen"] for c in d["candidates"]):
+        return None
+    return _item("warn", "attachment_review", "쓸 덱을 정해야 자동 해석에 나갑니다", f"{d['why']}.{more}" if more else d["why"], f"/sessions/{s.id}?tab=revision#attachment", s, s.created_at, s.id)
 
 
 async def attention(db: AsyncSession, user: User, limit: int = 12) -> dict:
@@ -57,10 +64,15 @@ async def attention(db: AsyncSession, user: User, limit: int = 12) -> dict:
     # 이월 덱의 부착 검토 — 이어 지은 세션이 있으면 거기로 넘어갔고, 견주려고 지은 옮긴 안은 원래 덱에서 함께 묻는다
     grown = [s for s in rows if isinstance(s.derived_from, dict) and s.derived_from.get("session_id")]
     passed = {s.derived_from["session_id"] for s in grown if not s.derived_from.get("moves")}
-    for s in [s for s in grown if s.id not in passed and not s.derived_from.get("moves")][:REVIEWS]:
-        d = await attachment.review(db, user, s)
-        if d["status"] == "pending" and any(c["deck"] for c in d["candidates"]) and not any(c["chosen"] for c in d["candidates"]):
-            items.append(_item("warn", "attachment_review", "쓸 덱을 정해야 자동 해석에 나갑니다", d["why"], f"/sessions/{s.id}?tab=revision#attachment", s, s.created_at, s.id))
+    waiting: dict[str, list] = {}                                # 정할 자리 → 그것을 기다리는 세션들
+    for s in grown:
+        if s.id not in passed and not s.derived_from.get("moves") and (got := await attachment.look(db, s)).pending:
+            waiting.setdefault(got.inherited[0]["session_id"] if got.only_inherited else s.id, []).append(s)
+    for place, kids in waiting.items():
+        # 앞 덱의 결정 하나를 여럿이 기다리면 그 덱에서 한 번만 묻는다 — 거기서 정할 수 없으면 저마다 묻는다
+        up = await db.get(Session, place) if len(kids) > 1 else None
+        one = await _review(db, user, up, f" 이 덱에서 이어 지은 세션 {len(kids)}개가 기다립니다.") if up is not None and up.user_id == user.id else None
+        items += [one] if one else [i for s in kids if (i := await _review(db, user, s))]
 
     # 돌아온 덱 — 그 덱에서 다시 갈라져 나간 세션이 있거나 작업을 돌렸으면 이미 본 것이다
     came = [s for s in rows if isinstance(s.derived_from, dict) and s.derived_from.get("kind") == "app" and s.created_at >= now - timedelta(days=RETURN_DAYS)]

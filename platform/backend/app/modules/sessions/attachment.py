@@ -7,7 +7,8 @@
   아니다(auto/services.unchosen).
 - 같은 앞 세션 · 같은 새 판에서 지은 안들이 한 무리다. 하나를 정하면 다른 안에 남긴 결정은 풀린다.
 - 이어 지은 세션(다음 개정 · 일괄 후보 · 부품 앱이 돌려준 덱)은 앞 덱에 남은 검토를 물려받는다. 이월 계획은 그 판에서 바뀐 이웃만 적으므로 앞 판에서
-  벌어진 자리는 다시 적히지 않는다.
+  벌어진 자리는 다시 적히지 않는다. 앞 덱을 지우면 그때 남아 있던 줄을 이어 지은 세션의 `derived_from.left` {rows, lost} 에 옮겨 둔다(hand_down). 그
+  칸이 없으면 무엇이 남았는지 모르는 것이라 멈춘다 — 지웠다고 풀리지 않는다.
 - `faces` 의 수는 덱의 기하에서 센 것이다. 솔버로 확인하지 않았다.
 """
 from __future__ import annotations
@@ -19,7 +20,7 @@ from dataclasses import dataclass, field
 from io import BytesIO
 from pathlib import Path
 
-from sqlalchemy import and_, func, select
+from sqlalchemy import and_, func, select, update
 
 from app.models import Session, SessionFile, User
 from app.modules.auto import services as auto_svc
@@ -55,12 +56,23 @@ class Look:
     plan: Plan
     deck: SessionFile | None
     inherited: list[dict]                                    # 앞 덱에 남은 줄 — {session_id, pid, with}
-    unread: bool                                             # 이 세션이나 앞 세션의 계획을 읽지 못했다
+    lost: str | None                                         # 앞 덱에 무엇이 남았는지 모르는 까닭
     review: dict | None
+    decks: int = 1                                           # 입력 덱의 수 — 하나가 아니면 deck 이 없다
+
+    @property
+    def unread(self) -> bool:
+        """이 세션이나 앞 세션의 계획을 읽지 못했다."""
+        return self.plan.unread or self.lost is not None
 
     @property
     def asks(self) -> bool:
         return bool(self.plan.rows or self.plan.moves or self.inherited or self.unread)
+
+    @property
+    def only_inherited(self) -> bool:
+        """제 계획에는 정할 것이 없고 앞 덱에서 넘어온 것만 있다."""
+        return bool(self.inherited) and not (self.plan.rows or self.plan.moves or self.unread)
 
     @property
     def chosen(self) -> bool:
@@ -75,10 +87,10 @@ def _origin(s: Session) -> dict:
     return s.derived_from if isinstance(s.derived_from, dict) else {}
 
 
-async def _deck(db, s: Session) -> SessionFile | None:
-    """낼 덱 — 입력 덱이 딱 하나일 때만."""
+async def _deck(db, s: Session) -> tuple[SessionFile | None, int]:
+    """낼 덱(입력 덱이 딱 하나일 때만)과 입력 덱의 수."""
     decks = [f for f in await auto_svc.session_inputs(db, s) if auto_svc.is_deck(f.filename)]
-    return decks[0] if len(decks) == 1 else None
+    return decks[0] if len(decks) == 1 else None, len(decks)
 
 
 async def _plan(db, s: Session) -> Plan:
@@ -102,24 +114,41 @@ async def _plan(db, s: Session) -> Plan:
 async def look(db, s: Session) -> Look:
     """이 세션에 남은 부착 검토 — 제 계획의 줄과, 앞 덱에서 정하지 않고 넘어온 줄."""
     plan = await _plan(db, s)
-    out = Look(plan, await _deck(db, s), [], plan.unread, _origin(s).get("review"))
+    deck, n = await _deck(db, s)
+    out = Look(plan, deck, [], None, _origin(s).get("review"), n)
     cur, deleted, seen = s, set(plan.deleted), {s.id}
     while (up := _origin(cur).get("session_id")) and up not in seen:
         seen.add(up)
         parent = await db.get(Session, up)
-        if parent is None:
+        if parent is None:                                   # 지운 앞 세션 — 지울 때 적어 둔 것만 안다
+            left = _origin(cur).get("left")
+            out.lost = out.lost or (left["lost"] if left else "앞 세션이 지워져")
+            out.inherited += [r for r in left["rows"] if r["pid"] not in deleted] if left else []
             break
         if review := _origin(parent).get("review"):
             built = plan.built_from
-            if not built and (deck := await _deck(db, parent)):      # 어느 덱에서 지었는지 적히지 않았으면 앞 세션의 지금 덱으로 본다
+            if not built and (deck := (await _deck(db, parent))[0]):      # 어느 덱에서 지었는지 적히지 않았으면 앞 세션의 지금 덱으로 본다
                 built = {auto_svc.file_sha256(deck)}
             if review.get("deck_sha256") in built:
                 break                                        # 사람이 그 덱을 보고 정했다 — 더 앞의 것도 그때 함께 보았다
         cur, plan = parent, await _plan(db, parent)
-        out.unread |= plan.unread
+        out.lost = out.lost or ("이월 계획을 읽지 못해" if plan.unread else None)
         out.inherited += [{"session_id": up, "pid": pid, "with": others} for pid, others in _pairs(plan) if pid not in deleted]
         deleted |= plan.deleted
     return out
+
+
+async def hand_down(db, s: Session) -> None:
+    """세션을 지우는 트랜잭션이 부른다 — 이어 지은 세션마다 앞 덱에서 넘겨받은 것을 그 세션에 적어 둔다. 적지 못한 세션은 멈춘 채로 남는다(look)."""
+    for kid in (await db.execute(select(Session).where(Session.derived_from["session_id"].astext == s.id).order_by(Session.id).with_for_update()
+                                 .execution_options(populate_existing=True))).scalars().all():
+        try:
+            got = await look(db, kid)
+        except (OSError, ValueError, *_ODD):
+            logger.exception("앞 세션 %s 를 지우며 %s 에 남은 부착 검토를 옮기지 못했다", s.id, kid.id)
+            continue
+        await db.execute(update(Session).where(Session.id == kid.id).values(          # 고친 때는 그대로 둔다 — 덱이 바뀐 것이 아니다
+            derived_from={**kid.derived_from, "left": {"rows": got.inherited, "lost": got.lost}}, updated_at=Session.updated_at))
 
 
 def _pairs(plan: Plan) -> list[tuple[int, list[int]]]:
@@ -129,7 +158,7 @@ def _pairs(plan: Plan) -> list[tuple[int, list[int]]]:
 def why(got: Look) -> str:
     pairs = dict.fromkeys(f"PID {a} ↔ PID {b}" for a, others in _pairs(got.plan) + [(r["pid"], r["with"]) for r in got.inherited] for b in others)
     if not pairs:
-        return "이월 계획을 읽지 못해 부착 검토가 남았는지 알 수 없습니다"
+        return f"{got.lost or '이월 계획을 읽지 못해'} 부착 검토가 남았는지 알 수 없습니다"
     more = f" 외 {len(pairs) - 3}쌍" if len(pairs) > 3 else ""
     return f"부착 검토가 남았습니다 — {' · '.join(list(pairs)[:3])}{more}"
 
@@ -173,8 +202,8 @@ async def _candidates(db, user: User, s: Session, got: Look) -> list[tuple[Sessi
     out = [(s, got)]
     for c in rows:
         if await D._viewable(db, user, c):
-            plan = await _plan(db, c)                        # 앞 덱에서 넘어온 줄은 무리가 함께 쓴다
-            out.append((c, Look(plan, await _deck(db, c), got.inherited, plan.unread, _origin(c).get("review"))))
+            deck, n = await _deck(db, c)                     # 앞 덱에서 넘어온 줄은 무리가 함께 쓴다
+            out.append((c, Look(await _plan(db, c), deck, got.inherited, got.lost, _origin(c).get("review"), n)))
     return sorted((x for x in out if x[1].asks), key=lambda x: (x[0].created_at, x[0].id))
 
 
@@ -192,7 +221,7 @@ async def review(db, user: User, s: Session) -> dict:
         deck = view.deck
         rows.append({"session_id": c.id, "name": c.name, "label": move_text(view.plan.moves) or "그대로 둔 안", "moves": view.plan.moves,
                      "stay": [r["pid"] for r in view.plan.rows], "job": D.job_view(await D.derive_job(db, c)),
-                     "deck": deck and {"file_id": deck.id, "filename": deck.filename, "sha256": auto_svc.file_sha256(deck)},
+                     "deck": deck and {"file_id": deck.id, "filename": deck.filename, "sha256": auto_svc.file_sha256(deck)}, "decks": view.decks,
                      "chosen": view.chosen, "review": _review_out(view)})
     return {"session_id": s.id, "status": "chosen" if got.chosen and got.asks else "pending" if got.asks else "none",
             "why": why(got) if got.pending else None, "unread": got.unread, "rows": got.plan.rows, "inherited": inherited,
