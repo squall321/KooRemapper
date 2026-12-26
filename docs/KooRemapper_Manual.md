@@ -6818,7 +6818,7 @@ TET4 는 `*ELEMENT_SOLID` 8절점 칸에 LS-DYNA 규정대로 **N1, N2, N3, N4, 
   절점 — Vol_I 33-168)이었다. battery 하나로 된 덱의 온도는 전과 같다. `assemble` 에 얹으면 기존 데크의 절점은 빠진다 — 이 온도는 실제 온도가 아니라 충전에 따른 팽창의
   크기(0 ~ 1)라 기존 데크에는 뜻이 없다. 전엔 기존 데크의 파트에 열팽창 계수가 있으면 그 파트도 1 도만큼 늘어났고, 부푸는 battery 를 둘 얹으면 하중이 겹쳤다.
 - `assemble` 의 `battery` 는 온도를 battery 설정의 해석 끝 시간으로 올린다. 기존 데크의 `ENDTIM` 이 부풂이나 압입이 끝나는 시간보다 짧으면 `[WARN]` 으로 몇 배에서 멈추는지
-  말한다. 기존 데크의 온도 하중이 모든 절점(NSID 0)에 걸려 있으면 battery 의 절점에서 겹친다고, 종류가 다르면 함께 쓸 수 없다고(Vol_I 33-151) `[WARN]` 으로 말한다. 덱이 열
+  말한다. 부풀지 않는 `dent` · `side` 의 압입과 `bare` 의 외압도 같다(2026-12-26 — 전엔 부푸는 battery 만 말했다). 기존 데크의 온도 하중이 모든 절점(NSID 0)에 걸려 있으면 battery 의 절점에서 겹친다고, 종류가 다르면 함께 쓸 수 없다고(Vol_I 33-151) `[WARN]` 으로 말한다. 덱이 열
   해석을 켜면(`*CONTROL_SOLUTION` 1 · 2) 온도 하중이 무시된다고 `[WARN]` 으로 말한다. 회귀 `test_battery_swell_ramp.py` · `test_battery_phase2_swell.py` · `test_battery_swell_nodes.py`.
 
 **`phase: 2` 는 부풀린 다음 누른다(2026-12-24 · 사용자 결정).** `use_dynain` 이 아닌 `phase: 2` 데크는 `mode` 와 상관없이 위와 같은 온도 하중으로 부풀린다. `dent` · `side` 는

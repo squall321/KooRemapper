@@ -26611,6 +26611,17 @@ bool ModelAssembler::applyBattery(const BatteryOperation& op, const std::string&
             snprintf(w, sizeof(w), "[battery] 기존 덱의 해석 끝 시간(ENDTIM) %g 이 압입이 끝나는 시간 %g 보다 짧다(압입은 %s 의 뒤 절반에 건다) — 그 시간까지만 풀면 압입이 %.3g 배에서 멈춘다. %s 을 기존 덱의 ENDTIM 과 같게 적는다",
                      hostEnd, ramp + press, key, (hostEnd - ramp) / press, key);
         if (w[0]) infoMessages.push_back(std::string("[WARN] ") + w);
+    } else if (hostEnd > 0.0) {   // 부풀지 않는 battery 도 외압 · 압입을 제 시간으로 건다(2026-12-26 — 예전엔 부푸는 쪽만 말했다)
+        const bool bare = cfg.mode == "bare";
+        const double full = bare ? batteryEndTime(cfg) * 0.5 : batteryBuildsImpactor(cfg) ? batteryPressTime(cfg) : 0.0;
+        char w[400] = "";
+        if (bare && hostEnd < full * 0.99999)
+            snprintf(w, sizeof(w), "[battery] 기존 덱의 해석 끝 시간(ENDTIM) %g 이 외압을 다 올리는 시간 %g(dr_endtim 의 절반)보다 짧다 — 그 시간까지만 풀면 외압이 %.3g 배에서 멈춘다. dr_endtim 을 기존 덱의 ENDTIM 과 같게 적는다",
+                     hostEnd, full, hostEnd / full);
+        else if (hostEnd < full * 0.99999)
+            snprintf(w, sizeof(w), "[battery] 기존 덱의 해석 끝 시간(ENDTIM) %g 이 압입이 끝나는 시간 %g(ramp_time)보다 짧다 — 그 시간까지만 풀면 압입이 %.3g 배에서 멈춘다. ramp_time 을 기존 덱의 ENDTIM 보다 길지 않게 적는다",
+                     hostEnd, full, hostEnd / full);
+        if (w[0]) infoMessages.push_back(std::string("[WARN] ") + w);
     }
     if (swells) {
         // battery 의 온도 하중은 제 절점 세트에만 걸린다(2026-12-26) — 같은 종류(*LOAD_THERMAL_VARIABLE…)는 함께 쓸 수 있고(Vol_I 33-151), 기존 덱의 것이 모든
