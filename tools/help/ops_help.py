@@ -1100,6 +1100,8 @@ material:
           "material · relax 는 줄 꼴과 흐름 꼴({E: 1000.0, nu: 0.2})이 같다(2026-12-26 — 전엔 흐름 꼴을 말없이 버려 덱의 재질로 셌고 이완 카드도 없었다 · rc 0). assemble 의 material 도 같다",
           "material 이 없으면 파트마다 제 재질(*MAT_ELASTIC · 003 · 006 · 017 · 020 · 024 · 027)의 E · nu 를 쓴다 — 인클루드에 있는 재질도 읽는다. 한 파트라도 못 찾으면",
           "  rc 1 · 출력 없음 · 글이 PID · MID · 까닭을 말한다(2026-12-23 — 전엔 그 파트의 초기 응력만 말없이 빠졌다 · rc 0). strain_mode · swelling 은 묻지 않는다",
+          "  (swelling 만 적으면 덱에 *MAT 이 하나도 없어도 된다 — 2026-12-26 전엔 rc 1 「No material specified」)",
+          "★한 파트에는 swelling 이나 eps_x · eps_y · eps_z 하나만 — 함께 적으면 rc 1 · 출력 없음(2026-12-26 — 전엔 eps 를 말없이 버렸다 · rc 0)",
           MAT_CELLS,
           MAT_RANGE,
           "등방 팽윤은 parts[].swelling — 축마다 늘어나는 비율이다(0.03 이면 길이 3 % · 부피로는 약 9.3 %)",

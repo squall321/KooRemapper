@@ -312,7 +312,7 @@ def create_squeeze_guide():
         [
             ["응력 (기본)",       "eps_x/y/z",                  "필수",         "O", "*INITIAL_STRESS_SOLID"],
             ["변형률",            "eps_x/y/z + strain_mode: true", "불필요",    "O", "*INITIAL_STRAIN_SOLID"],
-            ["열팽창 (swelling)", "swelling",                    "K-파일 *MAT 필수", "X",
+            ["열팽창 (swelling)", "swelling",                    "묻지 않음\n(해석에는 그 파트의 *MAT)", "X",
              "*MAT_ADD_THERMAL_EXPANSION\n+ *LOAD_THERMAL_VARIABLE_NODE"],
         ],
         col_widths=[2.8, 4.5, 3.2, 1.5, 4.0]
@@ -525,7 +525,7 @@ def create_squeeze_guide():
 
     add_heading2(doc, "5.5 제약사항")
 
-    add_bullet(doc, "한 파트에 swelling과 eps_x/y/z 동시 사용 불가 (함께 적으면 swelling만 쓰인다)")
+    add_bullet(doc, "한 파트에는 swelling이나 eps_x/y/z 하나만 적는다 (함께 적으면 에러로 멈추고 파일을 쓰지 않는다)")
     add_bullet(doc, "LS-DYNA 해석에는 그 파트의 *MAT 카드가 있어야 한다 (열팽창 카드는 PID 로 걸려 MID 를 쓰지 않는다)")
     add_bullet(doc, "swelling_time 도 해석 끝 시간도 없거나, 덱에 *LOAD_THERMAL_… 이 이미 있거나, 덱이 열 해석(*CONTROL_SOLUTION 의 SOLN 1 · 2)이면 온도 하중을 쓰지 않는다 — [WARN] 이 까닭을 말한다")
     add_bullet(doc, "relax: 와 함께 쓰면 온도는 이완 단계가 아니라 본 해석에서 오른다")
@@ -701,6 +701,9 @@ def create_squeeze_guide():
             ["No material specified 에러",
              "덱에 재료가 하나도 없음",
              "YAML material: 추가 (변형률 기록만 필요하면 strain_mode: true)"],
+            ["「swelling 과 eps_x · eps_y · eps_z 를 함께 줬다」 에러",
+             "한 파트에 팽창과 누르기를 함께 적음 (항목 둘에 나눠 적어도 같다)",
+             "둘 중 하나만 남긴다"],
             ["「초기 응력을 셀 재질을 찾지 못했다」 에러",
              "그 파트의 재료가 없거나 E · nu를 읽지 못함",
              "에러가 말하는 PID · MID의 카드를 고치거나 YAML material: 추가"],

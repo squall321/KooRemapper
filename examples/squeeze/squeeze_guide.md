@@ -53,7 +53,7 @@ bash run.sh          # ex01~ex05 를 한 번에 (KOOREMAPPER_BIN 으로 실행 �
 |------|---------|--------------|-----------|-------------|
 | **응력** (기본) | `eps_x/y/z` | 필수 | O | `*INITIAL_STRESS_SOLID` |
 | **변형률** | `eps_x/y/z` + `strain_mode: true` | 불필요 | O | `*INITIAL_STRAIN_SOLID` |
-| **열팽창** | `swelling` | K-파일 *MAT 필수 | X | `*MAT_ADD_THERMAL_EXPANSION` + `*LOAD_THERMAL_VARIABLE_NODE` |
+| **열팽창** | `swelling` | 묻지 않음 (해석에는 그 파트의 `*MAT`) | X | `*MAT_ADD_THERMAL_EXPANSION` + `*LOAD_THERMAL_VARIABLE_NODE` |
 
 ---
 
@@ -222,7 +222,7 @@ $#     nid        ts        tb      lcid
 ```
 
 **제약사항:**
-- 한 파트에 `swelling`과 `eps_x/y/z` 동시 사용 불가 (함께 적으면 `swelling`만 쓰인다)
+- 한 파트에는 `swelling`이나 `eps_x/y/z` 하나만 적는다 (함께 적으면 에러로 멈추고 파일을 쓰지 않는다)
 - LS-DYNA 해석에는 그 파트의 `*MAT` 카드가 있어야 한다(열팽창 카드는 PID 로 걸려 MID 를 쓰지 않는다)
 - `swelling_time` 도 해석 끝 시간도 없거나, 덱에 `*LOAD_THERMAL_…` 가 이미 있거나, 덱이 열 해석(`*CONTROL_SOLUTION` 의 SOLN 1 · 2)이면 온도 하중을 쓰지 않는다 — `[WARN]` 이 까닭을 말한다
 - `relax:` 와 함께 쓰면 온도는 이완 단계가 아니라 본 해석에서 오른다
@@ -395,6 +395,7 @@ KooRemapper squeeze part.k squeeze_strain.yaml part_out
 | 증상 | 원인 | 해결 |
 |------|------|------|
 | `No material specified` 에러 | 덱에 재료가 하나도 없음 | YAML `material:` 추가 (변형률 기록만 필요하면 `strain_mode: true`) |
+| 「swelling 과 eps_x · eps_y · eps_z 를 함께 줬다」 에러 | 한 파트에 팽창과 누르기를 함께 적음 (항목 둘에 나눠 적어도 같다) | 둘 중 하나만 남긴다 |
 | 「초기 응력을 셀 재질을 찾지 못했다」 에러 | 그 파트의 재료가 없거나 E · nu를 읽지 못함 | 에러가 말하는 PID · MID의 카드를 고치거나 YAML `material:` 추가 |
 | 「PID 7 not found in model」 에러 | 덱에 없는 파트 번호 (하나라도 없으면 멈춘다) | K-파일과 config YAML의 PID 일치 확인 |
 | 「squeeze 는 솔리드만」 에러 | 그 파트에 솔리드 요소가 없음 (셸 · 두께 셸뿐) | 솔리드 파트에만 쓴다 |
