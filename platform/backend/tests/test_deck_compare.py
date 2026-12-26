@@ -579,9 +579,15 @@ async def test_wrong_asks_are_told_which_field_and_how(db):
             back = await up(c, u, ret["id"], ("flat.k", deck(ONE)), ("two.k", deck(ONE)))
             r = (await c.post("/api/v1/deck-compare", json={"a": pick("two.k"), "b": {"session_id": ret["id"]}}, headers=auth(u))).json()["data"]
             assert r["b"]["file_id"] == back["two.k"]["id"]
-            for body in ({"a": pick("one.k"), "b": {"session_id": ret["id"]}}, {"b": {"session_id": ret["id"]}}):
-                r = await c.post("/api/v1/deck-compare", json=body, headers=auth(u))
-                assert r.status_code == 422 and ("flat.k" if "a" in body else "lost.k") in r.text, r.text
+            r = await c.post("/api/v1/deck-compare", json={"a": pick("one.k"), "b": {"session_id": ret["id"]}}, headers=auth(u))
+            assert r.status_code == 422 and "flat.k" in r.text, r.text
+            # 양쪽 다 후보가 여럿이면 이름이 하나만 겹칠 때 그 짝이고, 겹치는 이름이 없으면 후보를 말한다
+            r = (await c.post("/api/v1/deck-compare", json={"b": {"session_id": ret["id"]}}, headers=auth(u))).json()["data"]
+            assert (r["a"]["file_id"], r["b"]["file_id"]) == (got["two.k"]["id"], back["two.k"]["id"])
+            odd = await new(c, u, "no shared name", derived_from={"session_id": s["id"], "app": "A"})
+            await up(c, u, odd["id"], ("p.k", deck(ONE)), ("q.k", deck(ONE)))
+            r = await c.post("/api/v1/deck-compare", json={"b": {"session_id": odd["id"]}}, headers=auth(u))
+            assert r.status_code == 422 and "lost.k" in r.text, r.text
             r = await c.post("/api/v1/deck-compare", json={"b": pick("two.k")}, headers=auth(u))
             assert r.status_code == 422 and "계보" in r.text
             r = (await c.post("/api/v1/deck-compare", json={"a": pick("one.k"), "b": pick("two.k")}, headers=auth(u))).json()["data"]

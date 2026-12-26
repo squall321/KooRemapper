@@ -218,6 +218,11 @@ async def test_comparing_with_the_source_pairs_the_deck_of_the_same_name(db):
             # 이름이 같은 덱이 없으면 지어내지 않고 후보를 말한다
             lost = await c.post("/api/v1/deck-compare", json={"b": {"session_id": b, "file_id": fb["coil.k"]}}, headers=auth(me))
             assert lost.status_code == 422 and "ref.k" in lost.json()["message"]
+            # 양쪽 다 후보가 여럿이어도 겹치는 이름이 하나면 그 짝이다 — 둘이 겹치면 고르지 않는다
+            both = (await c.post("/api/v1/deck-compare", json={"b": {"session_id": b}}, headers=auth(me))).json()["data"]
+            assert (both["a"]["file_id"], both["b"]["file_id"]) == (fa["phone.k"], fb["phone.k"])
+            twin, _ = await new("둘 다 겹침", [("phone.k", "frame"), ("ref.k", "ref")], derived_from={"session_id": a, "app": "MagneticsForge", "actor": "person"})
+            assert (await c.post("/api/v1/deck-compare", json={"b": {"session_id": twin}}, headers=auth(me))).status_code == 422
     finally:
         await drop(me)
 
