@@ -27,8 +27,8 @@
   F-16 ★한 띠에서 일부만 옆벽으로 보았으면 [WARN] 으로 말한다(메시가 고르지 않은 잘린 공 — 말없이 24% 를 잃었다)
   F-17 ★휜 판의 끝 벽 — 한쪽 끝을 눕힌 50 ~ 75 도 호, 가운데를 맞춘 100 ~ 150 도 호의 윗면 · 아랫면에 끝 벽이 들지 않는다(전엔 45 도 넘게 기운 끝의 벽이 들었다)
   F-18 그릇의 테는 윗면이다 — 위를 똑바로 보는 테는 빼지 않고, 그 장수를 말한다. 비틀며 굽힌 네모 막대(예제 bendtwist)에서도 위를 보는 면을 빼지 않는다
-  F-19 ★둥글림보다 낮은 옆벽 — 위아래를 둥글린 상자의 벽이 둥글림 반지름의 0.15 ~ 0.88 배여도 들지 않는다(전엔 반보다 낮으면 둥글린 자리로 보아 말없이 윗면에 두었다)
-       이미 옆면인 넓은 벽에 얹힌 두 단 모따기(22 · 47 도)는 벽이 아니다 — 그대로 윗면 · 아랫면이다. 사면체로 채운 공에서 낱장이 우연히 맞아도 벽으로 보지 않는다
+  F-19 윗면을 빼지 않는다 — 비탈 45 도 · 48 도의 둥글린 사다리꼴 · 다리가 짧은 75 ~ 85 도 꺾은 판 · 바닥이 평평한 거친 돔 · 넓은 벽에 얹힌 두 단 모따기(22 · 47 도) · 사면체로 채운 공.
+       둥글림보다 낮은 옆벽을 꺾이는 차례로 골라 빼던 규칙(2026-12-26 — 게시하지 않았다)이 이 꼴들의 맨 아래 줄을 말없이 뺐다. 낮은 옆벽은 설명서에 적은 한계다
   F-20 ★모서리를 둥글리거나 모따기한 상자를 simple_bent 로 — 상세를 늘린 양이 손으로 잰 펴진 길이(가운데 줄의 꺾은선)와 1.5%p 안에서 같고, 옮기지 못한 절점은 네 모퉁이의
        기둥뿐이다. 전엔 펴기를 모퉁이에서 시작해 23 ~ 27% 를 늘리고 절점의 셋째 몫을 평판 자리에 남겼다
 
@@ -267,8 +267,48 @@ def main():
     where = Deck(c.path("m.k")).nodes
     want = {k for k, ns in got[0].items() if up(ns) > math.cos(math.radians(44))}
     c.check("F-18 비틀며 굽힌 네모 막대 — z 축에서 44 도 안을 보는 면이 모두 윗면에 있다", len(got[0]) == 250 and len(want) > 40 and want <= set(got[1]), (len(got[0]), len(want), len(want - set(got[1])), len(got[1])))
-    cells("F-19 ★낮은 옆벽 — 벽 0.4 · 0.8 · 1.4 에 둥글림 1.3 · 1.1 · 0.8 (위아래), 벌어진 각 2 · 5 도 · 벽 0.4 에 둥글림 2.6 (위), 2 도", [block(d, r, b) + (tet, 0.0, False) for d, r, b in
-          ((2, 1.3, 1.3), (5, 1.3, 1.3), (2, 1.1, 1.1), (5, 1.1, 1.1), (2, 0.8, 0.8), (5, 0.8, 0.8), (2, 2.6, 0.0)) for tet in both])
+
+    def path(start, parts):                                 # 단면의 줄 — parts 의 (조각 수, 길이, 꺾는 각). 꺾으면 길이는 반지름이다. (x, z, 그 자리의 기울기)
+        x, z, a = 0.0, 0.0, math.radians(start)
+        out = [(x, z, a)]
+        for n, size, turn in parts:
+            d = math.radians(turn) / n
+            for _ in range(n):
+                step = size / n if not turn else 2 * size * math.sin(abs(d) / 2)
+                x, z, a = x + step * math.cos(a + d / 2), z + step * math.sin(a + d / 2), a + d
+                out.append((x, z, a))
+        return out
+
+    def hill(slope, side, r, n):                            # 비탈 slope 도 · 길이 side, 모서리를 반지름 r 로 n 조각 둥글린 사다리꼴 기둥 — 가운데 줄에서 바깥 줄로 한 층
+        C = path(slope, [(3, side, 0), (n, r, -slope), (4, 4.0, 0), (n, r, -slope), (3, side, 0)])
+        foot = lambda i: C[-1][0] * (0.15 + 0.7 * i / (len(C) - 1))
+        return (len(C) - 1, 4, 1), lambda i, j, k: (foot(i) + (C[i][0] - foot(i)) * k, 1.5 * j, C[i][1] * k)
+
+    def brace(turn, leg):                                   # 가운데 2 는 곧고 양 끝이 반지름 1.5 로 turn 도 꺾여 길이 leg 의 다리로 내려가는 두께 1 의 판
+        C = path(turn, [(2, leg, 0), (4, 1.5, -turn), (6, 2.0, 0), (4, 1.5, -turn), (2, leg, 0)])
+        return (len(C) - 1, 4, 1), lambda i, j, k: (C[i][0] - (k - 0.5) * math.sin(C[i][2]), float(j), C[i][1] + (k - 0.5) * math.cos(C[i][2]))
+
+    def dome(i, j, k):                                      # 코사인 돔(반지름 5 · 높이 3.5)을 네 줄로 — 아래가 평평하고 가운데 축에 반지름 0.15 의 구멍
+        a, r, z = -math.pi * i / 12, max(0.25, 1.25 * j), 3.5 * math.cos(math.pi / 8 * j)
+        r, z = 0.15 + (r - 0.15) * k, 3.5 * (1 - j / 4) * (1 - k) + z * k
+        return r * math.cos(a), r * math.sin(a), z
+
+    def keeps(tag, kinds, faces):
+        bad = []
+        for n, at, tet, ring in kinds:
+            text, over, under = solid(n, at, tet, 0.0, ring)
+            c.put("m.k", text)
+            pos = Deck(c.path("m.k")).nodes
+            for face, layer in (("top", over), ("bottom", under)):
+                if face in faces:
+                    rc, rc2, a, s, _, _ = pull(face)
+                    want = n[0] * n[1] * (2 if tet else 1)
+                    if rc or rc2 or a != s or within(a, layer, pos) != want:
+                        bad.append((n, tet, face, rc, rc2, a and within(a, layer, pos), want))
+        c.check(tag, not bad, bad[:4])
+    keeps("F-19 비탈 45 · 48 도의 둥글린 사다리꼴 — 비탈까지 모두 윗면이다", [hill(*q) + (tet, False) for q in ((45, 2, 1, 3), (45, 8, 1, 4), (48, 4, 0.5, 2)) for tet in both], ("top",))
+    keeps("F-19 75 · 80 · 85 도로 꺾인 짧은 다리의 판 — 겉은 모두 윗면 · 아랫면이다", [brace(q, g) + (tet, False) for q in (75, 80, 85) for g in (0.4, 0.8) for tet in both], ("top", "bottom"))
+    keeps("F-19 바닥이 평평한 거친 돔 — 맨 아래 고리도 윗면이다", [((24, 4, 1), dome, tet, True) for tet in both], ("top",))
     step1 = 0.2 * math.tan(math.radians(22))
     step2 = step1 + 0.4 * math.tan(math.radians(47))
     inset, high = (step2, step1, 0.0, 0.0, 0.0, step1, step2), (0.0, 0.4, 0.6, 2.1, 3.6, 3.8, 4.2)
