@@ -14,6 +14,7 @@
   S-4 사면체 파트는 예전처럼 바꾼다 — 10 절점은 네 코너로 내리고 부피가 그대로다. ★15 절점 사면체(ELFORM 26)도 같다
   S-5 ★사면체와 오면체가 섞인 파트 — rc 0 · [WARN] 이 ESORT 를 말한다
   S-6 ★육면체 파트와 사면체 파트가 있는 덱에 파트를 적지 않은 elform 13 — 사면체 파트만 바뀐다
+  S-7 ★피라미드가 섞인 사면체 파트 — rc 1 의 글이 피라미드라고 말한다(육면체 6 개라고 했다). elform · tet10
 
 usage: test_elform_shape_only.py <KooRemapper 바이너리>
 """
@@ -28,7 +29,7 @@ TET, PENTA = (4, 10, 13, 42, 60), (15, 21, 22, 115)
 
 
 def make(parts, fmt="표준"):
-    """parts — [(PID, ELFORM, 꼴 …)]. 꼴 — hex · hex20 · tet · tet10 · tet15 · penta. 파트마다 y 로 띄운다"""
+    """parts — [(PID, ELFORM, 꼴 …)]. 꼴 — hex · hex20 · tet · tet10 · tet15 · penta · pyra. 파트마다 y 로 띄운다"""
     g, cards, els, eid = Grid(), [], [], 0
     for pid, ef, *kinds in parts:
         cards += ["*PART", "p%d" % pid, ("c", pid, pid, 1), "*SECTION_SOLID", ("c", pid, ef)]
@@ -36,6 +37,8 @@ def make(parts, fmt="표준"):
             h = g.hexa(i, 3 * pid, 0)
             if kind in ("hex", "hex20"):
                 cells = [h + (g.mids(h, HEXM) if kind == "hex20" else [])]
+            elif kind == "pyra":
+                cells = [h[:4] + [g.node((i + 0.5, 3 * pid + 0.5, 1))] * 4]
             elif kind == "penta":
                 cells = [[h[0], h[1], h[5], h[4], h[3], h[3], h[7], h[7]]]   # 오면체 — 앞 네 절점이 사각 면, N5 = N6 · N7 = N8 이 맞은편 모서리
             else:
@@ -105,6 +108,12 @@ def main():
     c.check("S-6 ★파트를 적지 않은 elform 13 — 사면체 파트(PID 2)만 13 · 육면체 둘은 그대로 · [WARN]",
             rc == 0 and (d.elform(1), d.elform(2), d.elform(3)) == (1, 13, 23) and d.shape()[0] == before.shape()[0] and warned(log, "PID 1, 3", "사면체가 없다"),
             (rc, d and d.secs, log[-400:]))
+    for op, name, mix, want in ((elform(13), "elform 13", ("tet", "pyra", "pyra"), ("피라미드 2 개",)), (elform(13), "elform 13", ("tet", "hex", "pyra"), ("육면체 1 개", "피라미드 1 개")),
+                                ("  - type: tet10\n    target_pid: 1\n", "tet10", ("tet", "pyra"), ("피라미드 1 개",))):
+        c.put("m.k", make([(1, 10, *mix)]))
+        rc, log, d = c.op("m.k", op)
+        c.check("S-7 ★%s + %s — rc 1 · 「%s」" % (" · ".join(mix), name, " · ".join(want)),
+                rc == 1 and d is None and all(w in log for w in want) and ("육면체" in log) == (len(want) == 2), (rc, log[-400:]))
     return c.done()
 
 
