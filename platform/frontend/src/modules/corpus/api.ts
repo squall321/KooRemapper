@@ -27,7 +27,7 @@ export interface ReportCorpus {
   cases: number
   by_kind: Array<{ kind: string; reports: number }>
   findings_by_severity: Record<string, number>
-  frequent_findings: Array<{ title: string; count: number }>
+  frequent_findings: Array<{ title: string; severity: string; reports: number; count: number }>
 }
 
 /** 목록 상한 — 백엔드 Query le=200(MCP CORPUS_LIMIT_MAX) */

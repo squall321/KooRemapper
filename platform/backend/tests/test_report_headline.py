@@ -88,6 +88,18 @@ def test_findings_that_differ_only_by_part_become_one_line():
     assert g[0]["title"] == "충격 가속도가 큰 파트" and g[0]["parts"][0]["name"] == "PKG · AP" and g[0]["parts"][0]["part_id"] is None
 
 
+def test_recurring_findings_count_reports_and_hide_part_names():
+    from app.modules.corpus.services import recurring
+    over = lambda pid, name, v: {"severity": "CRITICAL", "title": f"Part {pid} ({name}): peak stress exceeds yield ({v} MPa)"}
+    rows = [[over(1, "Secret Bracket", 900), over(2, "Lid", 700), {"severity": "INFO", "title": "Part 7 (Hidden Name): hourglass 12%"}, {"severity": "INFO", "title": "26/26 simulations analyzed"}],
+            [{"severity": "WARNING", "title": "Part 1 (Lid): peak stress exceeds yield (501 MPa)"}, {"severity": "INFO", "title": "100/100 simulations analyzed"}], [{"severity": "INFO", "title": "x" * 200}] * 5, ["글이 아닌 줄", None]]
+    got = recurring(rows)
+    assert [(g["title"], g["severity"], g["reports"], g["count"]) for g in got] == [
+        ("항복을 넘은 파트", "CRITICAL", 2, 3), ("N/N simulations analyzed", "INFO", 2, 2), ("x" * 80, "INFO", 1, 5), ("hourglass N%", "INFO", 1, 1)]
+    assert "Secret" not in str(got) and "Hidden" not in str(got)
+    assert len(recurring([[{"title": f"소견 {chr(65 + i)}"}] for i in range(20)])) == 10
+
+
 def test_yield_leads_whether_it_is_a_value_or_only_a_finding():
     cases = [{"case_key": "run", "identity": {"run_id": "r"}, "parts_metrics": {"1": {"peak_stress": 480.0, "safety_factor": 0.71}, "2": {"peak_stress": 470.0, "safety_factor": 1.6}}}]
     h = headline("deep", PARTS, cases, summary={"unit_system": {"id": "ton-mm-s", "detected": True}})

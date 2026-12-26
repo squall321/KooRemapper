@@ -13,6 +13,7 @@
 """
 from __future__ import annotations
 
+import re
 from collections import Counter
 from typing import Any
 
@@ -20,11 +21,13 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import ImpactCase, ImpactReport, Job, Session, SessionFile
+from app.reports import headline
 
 # 물성·요소·접촉 계열만 센다. *NODE/*ELEMENT 같은 구조 키워드는 모든 덱에 있어 정보가 없다.
 _PREFIX_MATERIAL = "*MAT_"
 _PREFIX_SECTION = "*SECTION_"
 _PREFIX_CONTACT = "*CONTACT_"
+NUMBER = re.compile(r"\d+(?:[.,]\d+)*(?:[eE][+-]?\d+)?")
 
 
 # 집계는 meta 를 통째로 읽지 않는다 — 재는 칸만 JSON 경로(meta -> '칸')로 읽는다(사용자 결정 12-05 「필요한 칸만 읽기」 — 덱 하나의 meta 에는
@@ -144,6 +147,25 @@ async def section_contact_usage(db: AsyncSession, limit: int = 20) -> dict:
     }
 
 
+def recurring(rows: list[list]) -> list[dict]:
+    """리포트마다의 소견 → 되풀이되는 갈래 열 가지(여러 리포트에 나온 것부터). 아는 소견은 갈래 이름으로 모으고, 나머지는 제목에서 파트 머리
+    (「Part 3 (이름): 」)를 떼고 숫자를 N 으로 바꾼다 — 값만 다른 줄이 하나로 모이고, 남의 모델의 파트 이름이 전사 집계에 실리지 않는다."""
+    out: dict[str, dict] = {}
+    for findings in rows:
+        seen = set()
+        for g in headline.group_findings(findings):
+            part = headline.PART.match(g["title"])
+            t = NUMBER.sub("N", g["title"][part.end():] if part and part[1] else g["title"]).strip()[:80]
+            if not t:
+                continue
+            k = out.setdefault(t, {"title": t, "severity": g["severity"], "reports": 0, "count": 0})
+            k["severity"] = min(k["severity"], g["severity"], key=lambda s: headline.RANK.get(s, 2))
+            k["reports"] += t not in seen
+            k["count"] += g["count"]
+            seen.add(t)
+    return sorted(out.values(), key=lambda k: (-k["reports"], -k["count"], k["title"]))[:10]
+
+
 async def report_corpus(db: AsyncSession) -> dict:
     """해석 결과 분포 — 어떤 실패모드가 반복되는가.
 
@@ -157,27 +179,17 @@ async def report_corpus(db: AsyncSession) -> dict:
     )).all()
 
     sev: Counter[str] = Counter()
-    titles: Counter[str] = Counter()
-    if n_rep:
-        for findings in (await db.execute(
-            select(ImpactReport.findings).where(ImpactReport.findings.isnot(None))
-        )).scalars().all():
-            if not isinstance(findings, list):
-                continue
-            for f in findings:
-                if not isinstance(f, dict):
-                    continue
-                sev[str(f.get("severity") or "UNKNOWN").upper()] += 1
-                t = str(f.get("title") or "").strip()
-                if t:
-                    titles[t[:80]] += 1
+    rows = [] if not n_rep else [f for f in (await db.execute(
+        select(ImpactReport.findings).where(ImpactReport.findings.isnot(None)))).scalars().all() if isinstance(f, list)]
+    for f in (x for row in rows for x in row if isinstance(x, dict)):
+        sev[str(f.get("severity") or "UNKNOWN").upper()] += 1
 
     return {
         "reports": n_rep,
         "cases": n_case,
         "by_kind": [{"kind": k, "reports": c} for k, c in kinds],
         "findings_by_severity": dict(sev),
-        "frequent_findings": [{"title": t, "count": c} for t, c in titles.most_common(10)],
+        "frequent_findings": recurring(rows),
         "note": ("해석 결과 리포트가 아직 없습니다." if not n_rep else
                  "전사 집계. 반복되는 findings 는 설계 규칙 후보입니다."),
     }

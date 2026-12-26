@@ -23,6 +23,7 @@ WORDS = {"Back": "뒷면", "Front": "앞면", "Right": "오른쪽", "Left": "왼
 SHAPE = {"face": "", "edge": " 모서리", "corner": " 꼭짓점"}
 UNIT = {"SI": "Pa", "si": "Pa", "kg-mm-ms": "GPa"}      # 그 밖(ton-mm-s · g-mm-ms …)은 MPa
 YIELDED = "항복을 넘은 파트"
+RANK = {"CRITICAL": 0, "WARNING": 1, "INFO": 2}
 FINDINGS = (      # (제목의 꼴, 묶음 이름, 할 일)
     (re.compile(r"stress exceeds yield"), YIELDED, "두께 · 재질을 바꾸거나 그 방향의 접촉을 살피십시오."),
     (re.compile(r"low safety factor"), "안전율이 낮은 파트", "보강하거나 설계를 바꿀 수 있는지 보십시오."),
@@ -103,7 +104,6 @@ def _rank(cases: list, key: str, lower: bool = False) -> list[tuple[int, float, 
 
 def group_findings(findings: list | None) -> list[dict]:
     """생성기의 소견 — 파트만 다른 같은 말은 한 줄로 묶는다. {severity, title, count, parts[{part_id, name, text}], detail, recommendation}."""
-    rank = {"CRITICAL": 0, "WARNING": 1, "INFO": 2}
     groups: dict[str, dict] = {}
     for f in findings or []:
         if not isinstance(f, dict):
@@ -116,13 +116,13 @@ def group_findings(findings: list | None) -> list[dict]:
                                     "detail": None if kind else f.get("detail") or None, "recommendation": kind[1] if kind else f.get("recommendation") or None})
         g["count"] += 1
         g["critical"] += sev == "CRITICAL"
-        if rank.get(sev, 2) < rank.get(g["severity"], 2):
+        if RANK.get(sev, 2) < RANK.get(g["severity"], 2):
             g["severity"] = sev
         if kind:
             sf = FACTOR.search(f"{title} {f.get('detail') or ''}")
             g["parts"].append({"part_id": int(part[1]) if part[1] else None, "name": _clean(part[2] or part[3]), "severity": sev, "text": title[part.end():],
                                "detail": f.get("detail") or None, "safety_factor": float(sf[1].rstrip(".")) if sf else None})
-    return sorted(groups.values(), key=lambda g: (rank.get(g["severity"], 2), -g["count"]))
+    return sorted(groups.values(), key=lambda g: (RANK.get(g["severity"], 2), -g["count"]))
 
 
 def unit_system(summary: dict | None, sim_params: dict | None) -> str:

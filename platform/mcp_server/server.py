@@ -1745,7 +1745,7 @@ _O_REPORT_CORPUS = _shape("ReportCorpusOut", {
     "cases": "전사 케이스 수.",
     "by_kind": "종류별 리포트 수 — [{kind, reports}].",
     "findings_by_severity": "심각도별 소견 수 {CRITICAL: n, …} — 심각도가 없는 소견은 UNKNOWN.",
-    "frequent_findings": "같은 제목이 많은 소견 상위 10개 — [{title(80자까지), count}].",
+    "frequent_findings": "되풀이되는 소견의 갈래 상위 10개 — [{title(파트 이름을 빼고 숫자를 N 으로 바꾼 말, 80자까지), severity(그 갈래의 가장 무거운 것), reports(그 소견이 나온 리포트 수), count(소견 수)}].",
     "note": "리포트가 아직 없는지 알리는 글.",
 })
 _O_REPORT_UPLOAD_INSTRUCTIONS = _shape("ReportUploadInstructionsOut", {
@@ -2122,7 +2122,7 @@ async def report_corpus(ctx: Context) -> _O_REPORT_CORPUS:
     (user_id 스코프 — 빈 결과가 전사에 없다는 뜻이 아니다), 리포트 하나의 소견은 `report_findings`, 검색 칸 값은 `report_facets`.
 
     돌려주는 칸 — `reports` · `cases`(전사 건수) · `by_kind`(`[{kind, reports}]`) · `findings_by_severity`(`{CRITICAL: n, …}`, 심각도가
-    없는 소견은 UNKNOWN) · `frequent_findings`(같은 제목이 많은 순 상위 10개 — `[{title, count}]`, 제목은 80자로 자른다) · `note`.
+    없는 소견은 UNKNOWN) · `frequent_findings`(되풀이되는 갈래 상위 10개 — `[{title, severity, reports, count}]`, 여러 리포트에 나온 것부터) · `note`.
     리포트가 없으면 0 을 그대로 낸다 — 「없다」 와 「못 셌다」 는 다르다(못 세면 오류가 난다).
     """
     return await _get(ctx, "/corpus/reports")

@@ -101,8 +101,11 @@ export function CorpusPage() {
                 <div className="flex flex-wrap items-center gap-2">소견 심각도
                   {Object.entries(d.findings_by_severity).map(([s, n]) => <span key={s} className="inline-flex items-center gap-1"><SeverityBadge severity={s} /><b className="tabular-nums">{fmt(n)}</b></span>)}</div>
                 <table className="w-full">
-                  <caption className="text-left text-muted pb-1">자주 나오는 소견(같은 제목이 많은 차례 상위 10 — 설계 규칙 후보)</caption>
-                  <tbody>{d.frequent_findings.map((f) => <tr key={f.title} className="border-b border-border/50"><td className="py-1">{f.title}</td><td className="text-right tabular-nums">{fmt(f.count)}</td></tr>)}</tbody>
+                  <caption className="text-left text-muted pb-1">되풀이되는 소견 — 여러 리포트에 나온 것부터 열 가지. 설계 규칙으로 삼을 후보입니다</caption>
+                  <thead className="text-muted"><tr className="border-b border-border text-left"><th className="py-1">소견</th><th className="whitespace-nowrap pl-3 text-right">리포트</th><th className="whitespace-nowrap pl-3 text-right">소견 수</th></tr></thead>
+                  <tbody>{d.frequent_findings.map((f) => (
+                    <tr key={f.title} className="border-b border-border/50"><td className="py-1"><span className="flex items-center gap-1.5"><SeverityBadge severity={f.severity} />{f.title}</span></td>
+                      <td className="text-right tabular-nums">{fmt(f.reports)}</td><td className="text-right tabular-nums">{fmt(f.count)}</td></tr>))}</tbody>
                 </table>
               </div>
             )
