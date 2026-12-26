@@ -239,7 +239,7 @@ export function ReportsSearchPage() {
                   <th className="px-2 py-2">최고 심각도</th>
                   <th className="px-2 py-2 text-right">케이스</th>
                   <th className="px-2 py-2">반입</th>
-                  <th className="px-2 py-2">쓴 이미지</th>
+                  <th className="whitespace-nowrap px-2 py-2">쓴 이미지</th>
                 </tr>
               </thead>
               <tbody>
@@ -269,8 +269,8 @@ function Row({ r, picked, onPick }: { r: ReportRow; picked: boolean; onPick: () 
       <td className="px-3 py-2">
         <input type="checkbox" checked={picked} onChange={onPick} aria-label={`${reportTitle(r)} 비교에 고르기`} />
       </td>
-      <td className="px-2 py-2"><Badge tone="running" title={r.kind}>{label(REPORT_KIND_LABEL, r.kind)}</Badge></td>
-      <td className="px-2 py-2 max-w-[16rem]">
+      <td className="px-2 py-2"><Badge tone="running" title={r.kind} className="whitespace-nowrap">{label(REPORT_KIND_LABEL, r.kind)}</Badge></td>
+      <td className="min-w-[9rem] max-w-[16rem] px-2 py-2">
         <Link to={`/reports/${r.id}`} className="font-medium hover:text-primary hover:underline break-words">{reportTitle(r)}</Link>
         {r.focus && <div className="text-xs text-muted">초점 {r.focus}</div>}
       </td>

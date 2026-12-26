@@ -69,7 +69,7 @@ export function CorpusPage() {
     <div>
       <PageHeader title="코퍼스 통계"
                   desc="조직 전체가 다뤄 온 모델 · 실행 · 리포트의 분포입니다 — 「우리 조직은 이렇게」 를 근거로 말할 때 씁니다. 모든 사용자의 것을 세지만 소유자 · 세션 이름 · 파일 이름은 담지 않습니다. 내 것은 세션 · 리포트 화면에서 보십시오." />
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <PanelBoundary name="모델 규모">
           <Block title="모델 규모" q={summary}>{(d) => (
             <div className="space-y-3">
@@ -80,7 +80,7 @@ export function CorpusPage() {
               </dl>
               <table className="w-full text-xs">
                 <caption className="text-left text-muted pb-1">메시 규모 — 올릴 때 잰 메타에 값이 있는 파일만 셉니다(n 이 작으면 분포를 조심해 읽으십시오)</caption>
-                <thead className="text-muted"><tr className="border-b border-border text-left"><th className="py-1">항목</th><th className="text-right">n</th><th className="text-right">최소</th><th className="text-right">가운데</th><th className="text-right">최대</th><th className="text-right">합</th></tr></thead>
+                <thead className="text-muted"><tr className="border-b border-border text-left"><th className="py-1">항목</th><th className="whitespace-nowrap pl-3 text-right">n</th><th className="whitespace-nowrap pl-3 text-right">최소</th><th className="whitespace-nowrap pl-3 text-right">가운데</th><th className="whitespace-nowrap pl-3 text-right">최대</th><th className="whitespace-nowrap pl-3 text-right">합</th></tr></thead>
                 <tbody>
                   {([['절점', d.mesh_scale.nodes], ['요소', d.mesh_scale.elements], ['파트', d.mesh_scale.parts]] as [string, Dist][]).map(([k, v]) => (
                     <tr key={k} className="border-b border-border/50"><td className="py-1">{k}</td><td className="text-right tabular-nums">{fmt(v.n)}</td><td className="text-right tabular-nums">{fmt(v.min)}</td>
@@ -118,8 +118,8 @@ export function CorpusPage() {
               <p className="text-muted mb-2">메타가 있는 파일 {fmt(d.n_files_scanned)}개 가운데 물성 카드가 있는 파일 {fmt(d.n_files_with_material)}개 — 파일 수가 많은 차례입니다.</p>
               {!d.materials.length ? <EmptyState title="센 물성 카드가 없습니다" /> : (
                 <table className="w-full">
-                  <thead className="text-muted"><tr className="border-b border-border text-left"><th className="py-1">카드</th><th className="text-right">파일</th><th className="text-right">카드 수</th></tr></thead>
-                  <tbody>{d.materials.map((m) => <tr key={m.card} className="border-b border-border/50"><td className="py-1 mono">{m.card}</td><td className="text-right tabular-nums">{fmt(m.files)}</td><td className="text-right tabular-nums">{fmt(m.occurrences)}</td></tr>)}</tbody>
+                  <thead className="text-muted"><tr className="border-b border-border text-left"><th className="py-1">카드</th><th className="whitespace-nowrap pl-3 text-right">파일</th><th className="whitespace-nowrap pl-3 text-right">카드 수</th></tr></thead>
+                  <tbody>{d.materials.map((m) => <tr key={m.card} className="border-b border-border/50"><td className="break-all py-1 mono">{m.card}</td><td className="text-right tabular-nums">{fmt(m.files)}</td><td className="text-right tabular-nums">{fmt(m.occurrences)}</td></tr>)}</tbody>
                 </table>
               )}
               <FullNote n={d.materials.length} limit={mLimit} />
@@ -135,7 +135,7 @@ export function CorpusPage() {
                 <div key={t}>
                   <table className="w-full">
                     <caption className="text-left text-muted pb-1">{t}</caption>
-                    <tbody>{rows.map((r) => <tr key={r.card} className="border-b border-border/50"><td className="py-1 mono">{r.card}</td><td className="text-right tabular-nums">{fmt(r.files)}</td></tr>)}</tbody>
+                    <tbody>{rows.map((r) => <tr key={r.card} className="border-b border-border/50"><td className="break-all py-1 mono">{r.card}</td><td className="text-right tabular-nums">{fmt(r.files)}</td></tr>)}</tbody>
                   </table>
                   {!rows.length && <div className="text-muted">센 카드가 없습니다.</div>}
                   <FullNote n={rows.length} limit={sLimit} />
@@ -152,7 +152,7 @@ export function CorpusPage() {
                 <p className="text-muted mb-2">작업 {fmt(d.n_jobs)}건 — 실행 이력 기준이라 한 번도 안 돌린 오퍼레이션은 없습니다. 실패에는 취소가 들고, 그 밖은 아직 끝나지 않은 작업 등입니다.</p>
                 {!d.operations.length ? <EmptyState title="실행 이력이 없습니다" /> : (
                   <table className="w-full">
-                    <thead className="text-muted"><tr className="border-b border-border text-left"><th className="py-1">오퍼레이션</th><th className="text-right">전체</th><th className="text-right">성공</th><th className="text-right">실패</th><th className="text-right">그 밖</th><th className="text-right">성공률</th></tr></thead>
+                    <thead className="text-muted"><tr className="border-b border-border text-left"><th className="py-1">오퍼레이션</th><th className="whitespace-nowrap pl-3 text-right">전체</th><th className="whitespace-nowrap pl-3 text-right">성공</th><th className="whitespace-nowrap pl-3 text-right">실패</th><th className="whitespace-nowrap pl-3 text-right">그 밖</th><th className="whitespace-nowrap pl-3 text-right">성공률</th></tr></thead>
                     <tbody>{d.operations.map((o) => {
                       const ended = o.succeeded + o.failed
                       return (

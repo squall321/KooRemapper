@@ -36,7 +36,7 @@ export function DashboardPage() {
             {attention.isError ? <QueryError error={attention.error} onRetry={() => attention.refetch()} what="지금 볼 것을 모으지 못했습니다" />
               : attention.data ? <AttentionPanel data={attention.data} /> : <Card><CardBody><Spinner /></CardBody></Card>}
           </PanelBoundary>
-          <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
+          <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
             <PanelBoundary name="최근 세션">
               <Panel title="최근 세션" total={sessions.data?.total} to="/sessions">
                 {sessions.isLoading ? <CardBody><Spinner /></CardBody>

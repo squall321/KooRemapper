@@ -38,6 +38,8 @@
 html, body, #root { height: 100%; }
 body {
   background-color: hsl(var(--bg));
+  word-break: keep-all;        /* 한글은 낱말에서 줄을 바꾼다 — 좁은 표의 머리와 꼬리표가 한 글자씩 꺾이지 않는다 */
+  overflow-wrap: break-word;   /* 칸보다 긴 낱말(파일 이름 …)만 그 안에서 끊는다 */
   color: hsl(var(--fg));
   font-family: 'Pretendard Variable', Pretendard, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans KR', sans-serif;
   letter-spacing: -0.012em;

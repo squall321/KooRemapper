@@ -35,7 +35,7 @@ export function Tabs({ id, label, tabs, value, onChange }: { id: string; label: 
             <button key={t.key} type="button" role="tab" id={`${id}-tab-${t.key}`} aria-selected={on} aria-controls={`${id}-panel-${t.key}`} tabIndex={on ? 0 : -1}
                     onClick={() => onChange(t.key)}
                     className={cn('flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-sm transition sm:px-3.5',
-                      on ? 'bg-surface font-semibold text-fg shadow-sm' : 'text-muted hover:text-fg')}>
+                      on ? 'bg-surface font-semibold text-fg shadow-sm dark:bg-soft' : 'text-muted hover:text-fg')}>
               {t.label}
               {t.count != null && t.count > 0 && <span className={cn('text-xs font-normal tabular-nums', on ? 'text-primary' : 'text-muted')}>{t.count}</span>}
               {t.dot && <span className={cn('h-1.5 w-1.5 rounded-full', DOT[t.dot])} role="img" aria-label={t.dotLabel ?? '볼 것이 있음'} title={t.dotLabel} />}

@@ -471,7 +471,7 @@ export function ReportVisuals({ report, part }: { report: Report; part?: number 
         {isSphere && (
           <div className="flex rounded-lg bg-fg/[0.06] p-0.5" role="group" aria-label="지도의 꼴">
             {(['2d', '3d'] as const).map((v) => (
-              <button key={v} type="button" aria-pressed={view === v} onClick={() => setView(v)} className={cn('rounded-md px-2.5 py-1', view === v ? 'bg-surface font-medium shadow-sm' : 'text-muted hover:text-fg')}>{v === '2d' ? '평면' : '구'}</button>
+              <button key={v} type="button" aria-pressed={view === v} onClick={() => setView(v)} className={cn('rounded-md px-2.5 py-1', view === v ? 'bg-surface font-medium shadow-sm dark:bg-soft' : 'text-muted hover:text-fg')}>{v === '2d' ? '평면' : '구'}</button>
             ))}
           </div>
         )}

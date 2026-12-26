@@ -276,6 +276,7 @@ export function SystemPage() {
           ) : !c?.parity.length ? (
             <div className="p-6 text-sm text-muted text-center">패리티 정보가 없습니다.</div>
           ) : (
+            <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead className="text-xs text-muted border-b border-border">
                 <tr>
@@ -296,6 +297,7 @@ export function SystemPage() {
                 ))}
               </tbody>
             </table>
+            </div>
           )}
         </CardBody>
       </Card>
