@@ -2240,6 +2240,7 @@ std::string OrWriter::plan(Ledger& led) {
     spotWelds(led);                                    // 용접도 강체로 등록한다 — 그 절점의 카드를 아래 둘이 가른다
     rigidSets(led);
     initialSpeeds(led);
+    wallNodes(led);
     tables(led);
     plainCurves(led);
     weldUnits(led);

@@ -1739,6 +1739,41 @@ void OrWriter::initialSpeeds(Ledger& led) {
     }
 }
 
+// 벽이 고르는 절점에 강체나 점용접의 절점이 든 것 — starter 는 그 절점을 벽에서 뺀다(메시지 446). 절점 모두에 거는 벽(NSID 0)은 강체의 대표 절점이 이를 때 서고, 세트에 거는 벽은 지나간다(엔진으로 재 봄 2026-12-26)
+// LS-DYNA 는 강체의 절점을 움직이지 않는 평면 벽에서, RWPNAL 이 0 이 아닐 때만 본다(Vol_I 40-1 · 12-68). 카드는 그대로 두고, LS-DYNA 와 달라지는 벽을 말한다
+void OrWriter::wallNodes(Ledger& led) {
+    const bool implicit = m_.deck.analysis == Analysis::Static || m_.deck.analysis == Analysis::Dynamic;     // RWPNAL 이 -1 로 바뀐다
+    bool penalty = implicit;
+    for (size_t b = 0; b < out_.size(); ++b)
+        if (B(b).keyword == "*CONTROL_CONTACT") if (const auto rows = cardsOf(b); !rows.empty()) penalty = implicit || realOf(cut(b, rows[0]), 1) != 0;
+    auto names = [&](const std::vector<size_t>& v) { return nameOf(bodies_[v.front()]) + (v.size() > 1 ? " 외 " + std::to_string(v.size() - 1) + " 개" : ""); };
+    for (size_t b = 0; b < out_.size() && !bodies_.empty(); ++b) {
+        const std::string& kw = B(b).keyword;
+        if (!out_[b].keep || !starts(kw, "*RIGIDWALL_")) continue;
+        const int bi = static_cast<int>(b);
+        const bool holds = penalty && starts(kw, "*RIGIDWALL_PLANAR") && kw.find("_MOVING") == std::string::npos;
+        for (const Card& c : walls(b)) {
+            if (isCut(b, c.line)) continue;
+            const auto f = cardcut::cut(lineNow(b, c.line), width(b)).f;
+            const int nsid = idOf(f, 0), ex = idOf(f, 1);
+            const std::vector<int>*in = nsid ? nodesOf(nsid) : nullptr, *no = ex ? nodesOf(ex) : nullptr;
+            if (nsid && !in) continue;
+            std::vector<size_t> lost, past, left;      // 벽이 세워야 하는데 놓치는 것 · LS-DYNA 는 지나가는데 서는 것 · NSIDEX 로 뺐는데 서는 것
+            for (size_t k = 0; k < bodies_.size(); ++k) {
+                const auto& ids = bodies_[k].nodes;
+                const bool tracked = std::any_of(ids.begin(), ids.end(), [&](int n) { return (!in || std::binary_search(in->begin(), in->end(), n)) && (!no || !std::binary_search(no->begin(), no->end(), n)); });
+                if (tracked && (holds || bodies_[k].weld != Weld::No)) lost.push_back(k);
+                else if (!nsid) (tracked ? past : left).push_back(k);
+            }
+            const std::string stops = " OpenRadioss 에서는 그 가운데(무게중심)가 벽에 이르면 선다(재 봄)";
+            if (!lost.empty()) led.mark(bi, Cls::Dropped, names(lost) + " 의 절점은 이 벽에 걸리지 않는다 — starter 가 강체에 든 절점을 벽에서 뺀다(메시지 446). " +
+                                                              (nsid ? "벽을 지나간다(재 봄)" : "절점이 아니라 그 가운데(무게중심)가 벽에 이를 때에야 선다(재 봄)"));
+            if (!past.empty()) led.mark(bi, Cls::Approx, names(past) + " 은 LS-DYNA 에서는 이 벽을 지나가는데(강체의 절점은 움직이지 않는 평면 벽에서, *CONTROL_CONTACT 의 RWPNAL 이 0 이 아닐 때만 본다 — Vol_I 40-1)" + stops);
+            if (!left.empty()) led.mark(bi, Cls::Approx, names(left) + " 은 NSIDEX 로 이 벽에서 뺐는데" + stops);
+        }
+    }
+}
+
 void OrWriter::rigidSets(Ledger& led) {
     std::set<std::string> held, moved;                 // 이미 건 (강체, 칸들)
     for (size_t b = 0; b < out_.size() && !bodies_.empty(); ++b) {

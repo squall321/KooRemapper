@@ -33,6 +33,7 @@
   Z 둘째 벌의 ID 줄 — `_ID` 카드의 제목이 &로 시작해도 글이다 · 큰 소리로 멈추는 것을 먼저 말하기(음수 곡선 번호 · 층마다의 각 · 보 요소 식 · 빠진 번호만 든 세트)
   Z4 점용접(*CONSTRAINED_SPOTWELD → 힘으로 끊어지는 강체) · 일반 용접의 빈 칸 · 입자만 있는 덱
   Z5 점용접 절점을 가리키는 카드 — 구속 · 강제 운동 · 초기 속도 · 파트를 고른 중력이 용접(강체) 때문에 사라지지 않는다
+  Z6 강체 벽과 강체 · 점용접의 절점 — starter 가 벽에서 뺀다. LS-DYNA 와 달라지는 벽만 그렇게 말한다
 
 usage: test_export_openradioss.py <KooRemapper 바이너리>
 """
@@ -1788,6 +1789,48 @@ def weld_nodes(run):
     check("★LONG 덱에서도 절점 줄의 칸이 산다", got[SN] == [[{21}, ["0", "1", "1", "1", "0", "0", "0"]]] and got[SS] == [[{22, 23, 24}, ["0", "1", "1", "1", "0", "0", "0"]]], got)
 
 
+def wall_nodes(run):
+    """벽이 고르는 절점에 강체나 점용접의 절점이 든 덱 — starter 는 그 절점을 벽에서 뺀다. 강체 정육면체가 벽을 반쯤(절점 모두에 거는 벽) 또는 다(세트에 거는 벽) 지나가는 것을 엔진으로 쟀다(2026-12-26)"""
+    print("Z6 강체 벽과 강체 · 점용접의 절점")
+    P, G = "*RIGIDWALL_PLANAR", "*RIGIDWALL_GEOMETRIC_FLAT"
+    face = lambda z: f10(0.0, 0.0, z, 0.0, 0.0, 1.0, 0.0)
+    plane = lambda nsid=0, ex=0, box=0: [P, f10(nsid, ex, box), face(-0.5)]
+    moving = lambda nsid=0: [P + "_MOVING", f10(nsid), face(-0.5), f10(0.005, 1000.0)]
+    flat = lambda nsid=0: [G, f10(nsid), f10(-20.0, -20.0, -0.5, -20.0, -20.0, 1.0), f10(20.0, -20.0, -0.5, 40.0, 40.0)]
+    pen = lambda v: ["*CONTROL_CONTACT", f10(0.1, v)]
+    st = lambda sid, *ids: ["*SET_NODE_LIST", f10(sid), f10(*ids)]
+    weld = ["*CONSTRAINED_SPOTWELD", f10(5, 101)]
+    cn = ["*CONSTRAINED_NODAL_RIGID_BODY", f10(90, 0, 40)] + st(40, 5, 101)
+    R, S9, S8 = TWO + RIGID3, st(9, 1, 2, 3, 301), st(8, *range(1, 9))
+    for name, deck, cls, words in (
+            ("강체 · RWPNAL 없음 · 절점 모두", R + plane(), "approx", ("강체 3", "RWPNAL", "무게중심")),
+            ("강체 · RWPNAL 1 · 절점 모두", R + pen(1.0) + plane(), "dropped", ("강체 3", "무게중심")),
+            ("강체 · RWPNAL -1 · 절점 모두", R + pen(-1.0) + plane(), "dropped", ("강체 3", "무게중심")),
+            ("강체 · RWPNAL 1 · 강체 절점이 든 세트", R + pen(1.0) + S9 + plane(9), "dropped", ("강체 3", "지나간다")),
+            ("강체 · RWPNAL 0 · 강체 절점이 든 세트 — LS-DYNA 도 지나간다", R + pen(0.0) + S9 + plane(9), "exact", ()),
+            ("강체 · RWPNAL 1 · 강체 절점이 없는 세트", R + pen(1.0) + S8 + plane(8), "exact", ()),
+            ("강체 · RWPNAL 1 · NSIDEX 로 뺀 강체", R + pen(1.0) + st(7, *range(301, 309)) + plane(0, 7), "approx", ("강체 3", "NSIDEX", "무게중심")),
+            ("강체 · RWPNAL 1 · 세트에서 NSIDEX 로 뺀 강체", R + pen(1.0) + S9 + st(7, 301) + plane(9, 7), "exact", ()),
+            ("강체 · RWPNAL 1 · 상자", R + pen(1.0) + ["*DEFINE_BOX", f10(2, -1.0, 20.0, -1.0, 20.0, -1.0, 2.0)] + plane(0, 0, 2), "dropped", ("강체 3", "지나간다")),
+            ("강체 · RWPNAL 1 · 강체가 없는 상자", R + pen(1.0) + ["*DEFINE_BOX", f10(2, -1.0, 20.0, -1.0, 2.0, -1.0, 2.0)] + plane(0, 0, 2), "exact", ()),
+            ("강체 · RWPNAL 1 · 움직이는 벽 — LS-DYNA 는 강체를 보지 않는다", R + pen(1.0) + moving(), "approx", ("강체 3", "무게중심")),
+            ("강체 · RWPNAL 1 · 움직이는 벽의 세트", R + pen(1.0) + S9 + moving(9), "exact", ()),
+            ("강체 · RWPNAL 1 · 네모 판", R + pen(1.0) + flat(), "approx", ("강체 3", "무게중심")),
+            ("절점 강체 · RWPNAL 1", TWO + cn + pen(1.0) + plane(), "dropped", ("강체 90",)),
+            ("점용접 · 절점 모두", TWO + weld + plane(), "dropped", ("점용접(절점 5 · 101)", "가운데")),
+            ("점용접 · 용접 절점이 든 세트", TWO + weld + st(9, 1, 2, 3, 101) + plane(9), "dropped", ("점용접(절점 5 · 101)", "지나간다")),
+            ("점용접 · 용접 절점이 없는 세트", TWO + weld + st(9, 1, 2, 3) + plane(9), "exact", ()),
+            ("점용접 · 네모 판", TWO + weld + flat(), "dropped", ("점용접(절점 5 · 101)",)),
+            ("강체도 용접도 없는 덱", TWO + pen(1.0) + plane(), "exact", ())):
+        rc, o, _ = run(deck)
+        kw = next(l for l in deck if l.startswith("*RIGIDWALL"))
+        say = run.why(kw)
+        check("%s%s — %s" % ("★" if cls != "exact" else "", name, {"exact": "말할 것이 없다", "approx": "LS-DYNA 에서는 지나가는데 여기서는 선다고 말한다", "dropped": "벽이 붙들지 않는다고 말한다"}[cls]),
+              run.cls(kw) == cls and all(w in say for w in words) and (cls != "exact" or "강체" not in say and "점용접" not in say) and kw in o.keys(), (run.cls(kw), say))
+    rc, o, _ = run(TWO + RIGID3 + weld + pen(1.0) + S8 + [P, f10(8), face(-0.5), f10(0), face(-9.0)])
+    check("★한 블록의 둘째 벽도 보고, 강체와 용접을 함께 말한다", run.cls(P) == "dropped" and "강체 3" in run.why(P) and "점용접" in run.why(P) and len(first(o, P)) == 4, (run.cls(P), run.why(P)))
+
+
 def ledger(run):
     print("H 대장 · 종료 코드")
     ctl = ["*CONTROL_CONTACT", f10(0.1), "*CONTROL_IMPLICIT_GENERAL", f10(1, 0.1), "*DATABASE_GLSTAT", f10(0.01), "*DATABASE_EXTENT_INTFOR", f10(1), "*INITIAL_STRAIN_SOLID", f10(1),
@@ -3025,7 +3068,7 @@ def main():
     root = tempfile.mkdtemp(prefix="koorm_export_or_")
     try:
         run = Run(os.path.abspath(sys.argv[1]), root)
-        for f in (mesh, curve, scales, rigid, contact, parts, laminate, substitutes, viscous, loads, refs, forms, variables, undefined, pointers, lost, unread, named, numbers, scoped, options, received, blanks, rubbers, remarks, named_away, beam_cards, marks, stacked, commas, frictions, particles, erosion, titles, stops, layers, spot_welds, weld_nodes, ledger):
+        for f in (mesh, curve, scales, rigid, contact, parts, laminate, substitutes, viscous, loads, refs, forms, variables, undefined, pointers, lost, unread, named, numbers, scoped, options, received, blanks, rubbers, remarks, named_away, beam_cards, marks, stacked, commas, frictions, particles, erosion, titles, stops, layers, spot_welds, weld_nodes, wall_nodes, ledger):
             f(run)
     finally:
         shutil.rmtree(root, ignore_errors=True)

@@ -10279,6 +10279,9 @@ UG = Abaqus Analysis User's Guide 2016, ER = ANSYS Element Reference 18.2, gmsh 
     절점의 세트와 용접 절점의 `*BOUNDARY_SPC_NODE` 로, 강제 운동은 `*BOUNDARY_PRESCRIBED_MOTION_NODE` 로 갈라 적는다(`*NODE` 의 TC · RC 도 같다). 전단(SS)으로 끊어지는 용접의 구속은 그 용접의 절점 모두에 건다(`approx`) —
     절점에 걸면 starter 가 당기는 힘까지 전단으로 세어 SS 에서 끊는다. 구속은 용접이 끊어지면 함께 풀린다. 절점마다 초기 속도가 다른 용접과 강체는 마지막에 적은 속도 하나를 통째로 받고(`approx`), 고른 파트에만 건 중력
     (`*LOAD_BODY_PARTS`)은 그 파트의 용접 절점에 걸리지 않는다(`dropped`. 파트를 모두 고른 것이면 그 카드를 빼서 모두에 건다).
+  - 벽(`*RIGIDWALL_*`)은 강체와 점용접의 절점을 붙들지 않는다(2026-12-26) — starter 가 그 절점을 벽에서 빼(메시지 446), 모든 절점에 거는 벽(NSID 0)은 강체의 무게중심이 이를 때에야 서고 세트에 거는 벽은 지나간다(강체 정육면체와
+    용접한 판을 떨어뜨려 재 봄). 카드는 그대로 두고 `dropped` 로 말한다. LS-DYNA 도 강체의 절점은 움직이지 않는 평면 벽에서, `*CONTROL_CONTACT` 의 RWPNAL 이 0 이 아닐 때만 본다(Vol_I 40-1). 그래서 LS-DYNA 에서도 지나가는 벽은
+    말하지 않고, LS-DYNA 에서는 지나가는데 여기서는 무게중심에서 서는 벽은 `approx` 다.
   - 보의 옵션 카드 가운데 방향 벡터(`_ORIENTATION`)는 읽힌다. 단면 치수(`_THICKNESS` · `_SECTION`) · 용접이 잇는 파트(`_PID`) · 축의 옮김(`_OFFSET`)은 읽히지 않는다 — 요소는 남기고, 0 이 아닌 값을 적은 보의
     수를 `approx` 로 말한다. 그런 보의 섹션에 단면 치수가 0 이면 starter 가 멈추므로(오류 2092) 섹션을 `dropped` 로 말한다. starter 가 이름을 모르는 겹친 옵션(`_OFFSET_ORIENTATION` · 옵션 셋에 `_ORIENTATION`)과
     `_WARPAGE` · `_SCALAR` · `_ELBOW` 는 요소째 뺀다.
