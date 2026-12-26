@@ -2124,6 +2124,7 @@ bool ModelAssembler::applyReplaceImpl(const ReplaceOperation& op, double E, doub
     // 2. Acquire bent shell — either load a QUAD4 .k file (legacy) or
     //    extract free top-faces in-memory from a 3D HEX8 reference.
     ShellMesh bentShell;
+    std::string hexOnly;   // simple_bent 기준에 삼각 면을 가진 요소가 있으면 한 줄 — 셸이 한 장이 되지 않아 멈출 때 붙인다
     if (!simpleBentPath.empty()) {
         // 2a. simple_bent — 3D HEX8 → in-memory free-face extraction.
         // Eliminates the separate `extract-surface` prep step, so users can
@@ -2139,7 +2140,8 @@ bool ModelAssembler::applyReplaceImpl(const ReplaceOperation& op, double E, doub
         }
 
         // Free-face extraction (top side) — the same split as the standalone
-        // `extract-surface --face top` command (surfacesides::classify).
+        // `extract-surface --face top` command (surfacesides::classify). 솔리드의 면을 먼저 세고 셸은 솔리드의
+        // 면 수를 올리지 않는다(2026-12-26). 열쇠는 정렬만 한 꼴 그대로다 — 육면체 기준만 받는 자리(사용자 결정 F1 (나) · 설명서 §46.7)
         using FaceKey = std::array<int,4>;
         struct FaceVal { int count; surfacesides::FreeFace face; };
         std::map<FaceKey, FaceVal> faceMap;
@@ -2147,7 +2149,11 @@ bool ModelAssembler::applyReplaceImpl(const ReplaceOperation& op, double E, doub
             const Node* nd = simpleBent.getNode(nid);
             return nd ? nd->position : Vector3D(0, 0, 0);
         };
+        for (const bool shells : {false, true})
         for (const auto& [eid, elem] : simpleBent.elements) {
+            if ((elem.type == ElementType::QUAD4) != shells) continue;
+            if (elem.type == ElementType::TET4 || elem.type == ElementType::TET10 || elem.type == ElementType::PENTA6)
+                hexOnly = " (simple_bent 는 육면체 기준만 받는데 이 기준에 사면체 · 쐐기가 있다 — extract-surface --face top 으로 뽑은 셸을 shell_bent 로 주십시오)";
             const Vector3D inside = surfacesides::centerOf(elem.nodeIds, bentPos);
             for (int fi : elem.getValidFaceIndices()) {
                 auto fn = elem.getFaceNodeIds(fi);
@@ -2156,7 +2162,7 @@ bool ModelAssembler::applyReplaceImpl(const ReplaceOperation& op, double E, doub
                 FaceKey key{fn[0], fn[1], fn[2], fn[3]};
                 auto it = faceMap.find(key);
                 if (it == faceMap.end()) faceMap[key] = {1, {orig, inside, elem.partId, elem.type}};
-                else ++it->second.count;
+                else if ((it->second.face.type == ElementType::QUAD4) == shells) ++it->second.count;
             }
         }
         // Collect top free faces, build ShellMesh in-memory.
@@ -2254,7 +2260,7 @@ bool ModelAssembler::applyReplaceImpl(const ReplaceOperation& op, double E, doub
     // 4. Run ShellMapper: flat → mapped
     ShellMapper mapper;
     if (!mapper.build(bentShell)) {
-        errorMessage_ = "Failed to build shell mapper: " + mapper.getErrorMessage();
+        errorMessage_ = "Failed to build shell mapper: " + mapper.getErrorMessage() + hexOnly;
         return false;
     }
 
