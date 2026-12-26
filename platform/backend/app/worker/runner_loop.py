@@ -28,7 +28,7 @@ from sqlalchemy.orm.exc import StaleDataError
 
 from app.config import settings
 from app.database import SessionLocal
-from app.models import Job, Session, SessionFile
+from app.models import Job, RecipeRun, Session, SessionFile
 from app.runner import catalog, confine, export_solver
 from app.runner.argbuild import build_command
 from app.runner.gmsh_probe import probe as gmsh_probe
@@ -1006,8 +1006,16 @@ async def cancel_queued(db, job_id: str) -> bool:
     got = await db.execute(update(Job).where(Job.id == job_id, Job.status == "queued")
                            .values(status="canceled", finished_at=func.clock_timestamp())
                            .execution_options(synchronize_session=False))
+    if got.rowcount:
+        await _cancel_recipe_run(db, job_id)
     await db.commit()
     return got.rowcount == 1
+
+
+async def _cancel_recipe_run(db, job_id: str) -> None:
+    """레시피 잡이면 그 실행 행도 같이 끝낸다 — 실행 목록에 queued 로 남고 끝 알림도 나지 않던 것. 커밋은 부르는 쪽이 한다."""
+    await db.execute(update(RecipeRun).where(RecipeRun.job_id == job_id, RecipeRun.status == "queued")
+                     .values(status="canceled", finished_at=func.clock_timestamp()).execution_options(synchronize_session=False))
 
 
 # 실행기 정리 하위 명령(`--reap <id>`) 하나를 기다리는 상한. 계약은 10초 안에 끝나는 것이다(L10).
@@ -1152,6 +1160,7 @@ async def _loop() -> None:
                     if j:
                         j.status = "canceled"
                         j.finished_at = func.clock_timestamp()
+                        await _cancel_recipe_run(db, job_id)
                         await db.commit()
                 _CANCELED.discard(job_id)
         except Exception:       # DB 와 끊겼다 — 여기서 고리가 끝나면 API 를 다시 띄울 때까지 잡이 쌓인다

@@ -535,7 +535,7 @@ async def _stop_live_jobs(session_id: str) -> list[str]:
     돌려주는 것은 **상한 안에 멈추지 않은** 잡 목록이다(빈 목록이면 다 멈췄다).
     """
     from app.database import SessionLocal
-    from app.worker.runner_loop import request_cancel  # 순환 임포트를 피해 함수 안에서 받는다
+    from app.worker.runner_loop import cancel_queued, request_cancel  # 순환 임포트를 피해 함수 안에서 받는다
 
     async with SessionLocal() as probe:
         ids = list((await probe.execute(
@@ -547,6 +547,8 @@ async def _stop_live_jobs(session_id: str) -> list[str]:
                 Job.external_kind.is_(None),
             )
         )).scalars())
+        # 아무도 집지 않은 잡은 그 자리에서 끝낸다 — 워커가 멈춰 있으면 그것을 상한까지 기다렸다
+        ids = [jid for jid in ids if not await cancel_queued(probe, jid)]
     if not ids:
         return []
     for jid in ids:

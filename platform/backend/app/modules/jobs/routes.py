@@ -605,9 +605,10 @@ async def cancel_job(
         raise HTTPException(status.HTTP_409_CONFLICT, f"취소할 수 없는 상태입니다: {job.status}")
     # 후처리 예약은 클러스터에 손대지 않는 기다림이다 — 여기서 끝낼 수 있다.
     if job.operation == postprocess_return.OPERATION:
-        postprocess_return.cancel(job)
-        await db.commit()
-        return ok(message="취소됨 — 기다림만 멈췄습니다(클러스터 잡은 그대로입니다)")
+        if await postprocess_return.cancel(db, job_id):
+            return ok(message="취소됨 — 기다림만 멈췄습니다(클러스터 잡은 그대로입니다)")
+        db.expire(job)              # 그사이 반입이 끝났다 — 지금 상태로 다시 본다
+        return await cancel_job(job_id, user, db)
     # 아무도 집지 않은 잡은 여기서 끝낸다 — 워커에게 맡기면 워커가 멈춰 있을 때 queued 로 남는다.
     if job.status == "queued":
         if await cancel_queued(db, job_id):

@@ -15,11 +15,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import pytest
 import pytest_asyncio
 import ulid
-from sqlalchemy import select, text, update
+from sqlalchemy import delete, select, text, update
 
 from app.config import settings
 from app.database import SessionLocal
-from app.models import Job, Session
+from app.models import Job, Recipe, RecipeRun, RecipeVersion, Session
 from app.modules.changes import services as changes
 from app.worker import runner_loop as rl
 from group_helpers import auth, client, drop, make_user
@@ -123,6 +123,47 @@ async def test_a_queued_job_is_canceled_at_once_without_a_worker(db, monkeypatch
             assert (await c.post(f"/api/v1/jobs/{jid}/cancel", headers=auth(u))).status_code == 409
         left = (await db.execute(select(Job.status).where(Job.user_id == u.id, Job.id != jid))).scalars().all()
         assert left == ["running"]                                             # 앞에서 도는 잡은 그대로다
+    finally:
+        await drop(u)
+
+
+async def test_a_canceled_queued_recipe_ends_its_run_too(db):
+    """잡만 끝내면 실행 목록에는 queued 로 남고 끝 알림(recipe_run.finished)도 나지 않는다."""
+    u, name = await make_user(db), f"r_{ulid.new().str.lower()}"
+    recipe = Recipe(name=name, created_by=u.id)
+    try:
+        jid, other = await queued(db, u, 2)
+        db.add(recipe)
+        await db.flush()
+        v = RecipeVersion(recipe_id=recipe.id, version=1, code="def run(r, p): return {}", code_sha256="0" * 64, created_by=u.id)
+        db.add(v)
+        await db.flush()
+        runs = [RecipeRun(id=ulid.new().str, recipe_id=recipe.id, version_id=v.id, version=1, job_id=j, user_id=u.id, status="queued") for j in (jid, other)]
+        db.add_all(runs)
+        await db.commit()
+        assert await rl.cancel_queued(db, jid) is True
+        for r in runs:
+            await db.refresh(r)
+        assert [(r.status, r.finished_at is not None) for r in runs] == [("canceled", True), ("queued", False)]     # 다른 잡의 실행은 그대로다
+    finally:
+        await db.rollback()
+        await db.refresh(u)
+        await db.execute(delete(Recipe).where(Recipe.name == name))
+        await db.commit()
+        await drop(u)
+
+
+async def test_deleting_a_session_does_not_wait_for_a_worker_that_is_not_there(db, monkeypatch):
+    """대기 잡만 있는 세션은 바로 지운다 — 예전에는 워커가 멈춰 있으면 상한(8초)까지 기다렸다."""
+    from app.modules.sessions import services as sessions
+    u = await make_user(db)
+    try:
+        jid = (await queued(db, u))[0]
+        sid = (await db.get(Job, jid)).session_id
+        began = asyncio.get_running_loop().time()
+        assert await sessions._stop_live_jobs(sid) == []
+        assert asyncio.get_running_loop().time() - began < 2 and await state(jid) == ("canceled", True)
+        assert jid not in rl._CANCELED
     finally:
         await drop(u)
 

@@ -24,7 +24,7 @@ from datetime import datetime, timedelta, timezone
 from itertools import islice
 from pathlib import PurePosixPath
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 
 from app.config import settings
@@ -121,9 +121,13 @@ def _close(job: Job, *, status: str, why: str | None = None, **extra) -> None:
         job.error_summary = why[:2000]
 
 
-def cancel(job: Job) -> None:
-    """사용자 취소 — 이 종류는 클러스터에 손대지 않으므로 기다림만 멈춘다."""
-    _close(job, status="canceled")
+async def cancel(db, job_id: str) -> bool:
+    """사용자 취소 — 이 종류는 클러스터에 손대지 않으므로 기다림만 멈춘다. 그사이 반입이 끝난 잡은 건드리지 않고 False 다."""
+    got = await db.execute(update(Job).where(Job.id == job_id, Job.status.in_(("queued", "running")))
+                           .values(status="canceled", finished_at=func.clock_timestamp(), external_poll_at=None)
+                           .execution_options(synchronize_session=False))
+    await db.commit()
+    return got.rowcount == 1
 
 
 def _succeed(job: Job, report: ImpactReport, *, already: bool = False) -> None:
@@ -417,7 +421,7 @@ async def _poll_jobs(db, ids: list[str], now: datetime) -> None:
     for jid in ids:
         try:
             job = await db.get(Job, jid)
-            if job is None:
+            if job is None or job.status != "running":     # 앞 잡을 보는 사이 취소됐다
                 continue
             await poll_one(db, job, now)
             await db.commit()
@@ -609,6 +613,9 @@ async def _fetch_and_ingest(db, job: Job, ref: dict, client: KooSlurmClient, ver
         raw = await asyncio.to_thread(part.read_bytes)
     finally:
         part.unlink(missing_ok=True)
+    # 내려받는 사이(수백 MB 면 몇 분) 사용자가 취소했으면 반입하지 않는다 — 든 객체는 낡았으니 행을 본다
+    if await db.scalar(select(Job.status).where(Job.id == job.id)) == "canceled":
+        return
 
     args = dict(job.args or {})
     reservation = {

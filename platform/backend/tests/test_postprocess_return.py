@@ -28,8 +28,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import httpx
 import pytest
 import ulid
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 
+from app.database import SessionLocal
 from app.models import ImpactReport, Job, OntoObject, Session, SessionFile, User
 from app.runner.kooslurm_client import KooSlurmClient
 from app.shared import diagnostics, security, storage
@@ -810,6 +811,51 @@ async def test_a_reservation_can_be_canceled_and_drops_its_token(db, owner, api,
     assert r.status_code == 200, r.text
     await db.refresh(job)
     assert job.status == "canceled"
+
+
+@_aio
+async def test_a_cancel_that_loses_to_the_import_leaves_the_result(db, owner, api, slurm):
+    """취소가 잡을 읽은 뒤 반입이 끝났다 — 끝난 잡을 canceled 로 덮지 않고 409 로 말한다."""
+    u, s = owner
+    job = await _reserved(db, u, s)
+    h = await _login(api, u)
+    real = pr.cancel
+
+    async def late(dbx, job_id):
+        async with SessionLocal() as other:                       # 스캔이 같은 순간에 끝냈다
+            await other.execute(update(Job).where(Job.id == job_id).values(status="succeeded", progress=100))
+            await other.commit()
+        return await real(dbx, job_id)
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(pr, "cancel", late)
+        r = await api.post(f"/api/v1/jobs/{job.id}/cancel", headers=h)
+    assert r.status_code == 409 and "succeeded" in r.text, r.text
+    await db.refresh(job)
+    assert job.status == "succeeded"
+
+
+@_aio
+async def test_a_reservation_canceled_while_the_report_comes_down_is_not_imported(db, owner, slurm, monkeypatch):
+    """내려받는 사이(큰 리포트면 몇 분) 취소했다 — 예전에는 그대로 반입해 「취소됨」 이라 답한 잡이 다른 결과로 끝났다."""
+    u, s = owner
+    raw = b"<html>not a report</html>"                            # 반입까지 가면 failed 가 된다
+    slurm.manifest, slurm.files[REPORT] = _manifest(raw), raw
+    job = await _reserved(db, u, s)
+    real = KooSlurmClient.download
+
+    async def canceled_meanwhile(self, *a, **kw):
+        async with SessionLocal() as other:
+            assert await pr.cancel(other, job.id) is True
+        return await real(self, *a, **kw)
+    monkeypatch.setattr(KooSlurmClient, "download", canceled_meanwhile)
+    await _poll(db, job)
+    await db.refresh(job)
+    assert (job.status, job.error_summary) == ("canceled", None)
+
+    asked = len(slurm.calls)                                      # 앞 잡을 보는 사이 취소된 잡은 묻지도 않는다
+    async with SessionLocal() as scan:
+        await pr._poll_jobs(scan, [job.id], FAR)
+    assert len(slurm.calls) == asked
 
 
 # ── 스캔이 잡 하나의 되감기 · 다리 실패에 멈추지 않는다(검토 11-11 P8) ──────────────────────────────────────
