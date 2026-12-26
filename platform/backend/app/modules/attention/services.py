@@ -11,11 +11,13 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import ImpactReport, Job, Session, User
+from app.modules.reports import services as reports
 from app.modules.sessions import services as sessions
 
 SESSIONS = 40
 JOB_DAYS, RETURN_DAYS, REPORT_DAYS = 7, 7, 14
-REPORTS = 3                # 낙하 리포트는 거의 늘 위험 소견을 낸다 — 새것 몇 개만 말한다
+REPORTS = 3                # 낙하 리포트는 거의 늘 위험 소견을 낸다 — 세션마다 가장 새것 하나, 세션 몇 개까지만 말한다
+CASES = 300                # 케이스가 이보다 많은 리포트는 여기서 결론을 세지 않는다(대시보드를 열 때마다 모두 읽게 된다)
 LEVELS = ("error", "warn", "info")
 
 
@@ -63,14 +65,16 @@ async def attention(db: AsyncSession, user: User, limit: int = 12) -> dict:
 
     risky = (await db.execute(select(ImpactReport, Session).join(Session, Session.id == ImpactReport.session_id)
                               .where(ImpactReport.user_id == user.id, ImpactReport.max_severity == "CRITICAL", ImpactReport.created_at >= now - timedelta(days=REPORT_DAYS))
-                              .order_by(ImpactReport.created_at.desc()).limit(REPORTS))).all()
+                              .order_by(ImpactReport.created_at.desc(), ImpactReport.id.desc()).limit(50))).all()
+    by_session: dict[str, list] = {}
     for r, s in risky:
-        n = sum(1 for f in r.findings or [] if isinstance(f, dict) and f.get("severity") == "CRITICAL")
-        worst = (r.summary or {}).get("worst_stress") or {}
-        names = {p.get("part_id"): p.get("name") for p in r.parts or [] if isinstance(p, dict)}
-        where = str(names.get(worst.get("part_id")) or "").replace("\\", " · ")
-        detail = f"응력이 가장 큰 파트는 {where} 입니다." if where else "소견 목록에서 어느 파트인지 보십시오."
-        items.append(_item("warn", "report_critical", f"리포트에 위험 소견이 {n}건 있습니다 — {r.label or r.project_name or r.id}", detail, f"/reports/{r.id}", s, r.created_at, r.id))
+        by_session.setdefault(s.id, []).append((r, s))
+    for group in list(by_session.values())[:REPORTS]:
+        r, s = group[0]
+        head = await reports.report_headline(db, r, user_id=user.id, viewer=user) if r.n_cases <= CASES else None
+        detail = head["headline"] if head and head["measured"] else "리포트의 개요에서 어느 파트가 나쁜지 보십시오."
+        more = f" 이 세션에 위험 소견이 있는 리포트가 {len(group) - 1}개 더 있습니다." if len(group) > 1 else ""
+        items.append(_item("warn", "report_critical", f"리포트에 위험 소견이 있습니다 — {r.label or r.project_name or r.id}", detail + more, f"/reports/{r.id}", s, r.created_at, r.id))
 
     live = (await db.execute(select(Job, Session).join(Session, Session.id == Job.session_id).where(Job.user_id == user.id, Job.status.in_(("queued", "running")))
                              .order_by(Job.created_at.desc()).limit(8))).all()
