@@ -19423,12 +19423,6 @@ static std::vector<std::string> md_splitLines(const std::string& s) {
     return lines;
 }
 
-static int md_readIntField(const std::string& line, int startCol, int width) {
-    if ((int)line.size() < startCol + width) return 0;
-    std::string f = line.substr(startCol, width);
-    try { return std::stoi(f); } catch (...) { return 0; }
-}
-
 // `*PART`(옵션 꼴까지) 카드의 (PID, MID, TMID — 첫째 · 셋째 · 여덟째 칸) 가운데 TMID 가 있는 것 — matdb 가 열 카드를 지워도 되는지(11-08 (e)) ·
 // 그 열 카드를 다른 MID 의 파트가 가리키는지(S5) 본다
 struct MdPartThermalRef { int pid = 0, mid = 0, tmid = 0; };
@@ -19795,10 +19789,6 @@ static MdResolvedDamping md_resolveDamping(const MatdbOperation& op) {
 }
 
 // ── applyMatdb() main ────────────────────────────────────────
-// *PART 블록 묶음 걸음(정의는 아래 G2 자리) — matdb 가 파트로 좁힐 때 옵션 *PART_*(CONTACT · INERTIA …)까지 본다(2026-12-19)
-template <class Fn>
-static void ft_forEachPartGroup(const std::vector<std::string>& L, Fn fn);
-
 // 번들 재질 DB 를 찾는 자리 — 작업 폴더 materials/, 실행 파일 옆 materials/ · ../materials/.
 // (help 의 'relative to exe' 와 맞춘다. SIF 는 /opt/kooremapper/bin + /opt/kooremapper/materials) — matdb 와 deck_variants 의 mat 이 같이 쓴다(2026-12-19)
 static std::string md_findBundledDb(const std::string& name) {
@@ -19817,28 +19807,20 @@ static std::string md_findBundledDb(const std::string& name) {
 
 // ── matdb 가 파트로 좁힐 때 쓰는 읽기(2026-12-22) ──
 struct MdPartAt { int pid = 0, mid = 0; size_t row = 0; int fw = 10; std::string title, kw; };
-// *PART 묶음마다(옵션 꼴 · LONG · 쉼표 꼴까지) — 번호 · MID · 카드 줄 자리 · 제목
-static std::vector<MdPartAt> md_partsAt(const std::vector<std::string>& lines) {
+// 파트마다(옵션 꼴 · 쌓인 묶음 · LONG · 쉼표 꼴까지) — 번호 · MID(층 파트는 0) · 카드 줄 자리 · 제목. cw — 머리 없는 인클루드면 주 덱의 폭
+static std::vector<MdPartAt> md_partsAt(const std::vector<std::string>& lines, int cw = 0) {
+    cw = cw > 0 ? cw : deckFieldWidth(lines);
     std::vector<MdPartAt> out;
-    ft_forEachPartGroup(lines, [&](const std::string& kw, int fw, bool, const std::vector<std::string>& cards, const std::vector<size_t>& rows) {
-        const auto f = deckscan::cardFields(cards[1], fw);
-        MdPartAt p;
-        p.pid = deckscan::fieldInt(f, 0);
-        p.mid = deckscan::fieldInt(f, 2);
-        p.row = rows[1];
-        p.fw = fw;
-        p.title = mw_trim(cards[0]);
-        p.kw = kw;
-        if (p.pid > 0) out.push_back(p);
-        return false;
-    });
+    for (const auto& p : part_cards::parts(lines, cw))
+        out.push_back({p.pid, p.mid, p.card, keywordFieldWidth(lines[p.kwLine], cw) >= 20 ? 20 : 10, p.name, deckscan::kwBare(deckscan::keywordToken(lines[p.kwLine]))});
     return out;
 }
 // 층마다 재질을 두는 *PART(_COMPOSITE · _STACKED_ELEMENTS) — 셋째 칸이 MID 가 아니다
 static bool md_layeredPart(const std::string& kw) { return kw.rfind("*PART_COMPOSITE", 0) == 0 || kw.rfind("*PART_STACKED", 0) == 0; }
-// 카드 줄의 k 째 칸을 새 번호로 — 쉼표 꼴은 칸을 다시 잇고, 고정폭은 그 칸만
+// 카드 줄의 k 째 칸을 새 번호로 — 쉼표 꼴은 칸을 다시 잇고, 고정폭은 그 칸만(공백으로 벌린 줄은 칸에 맞춰 놓고)
 static std::string md_setCell(const std::string& line, size_t k, int fw, int value) {
-    if (line.find(',') == std::string::npos) return md_setField(line, static_cast<int>(k) * (fw >= 20 ? 20 : 10), fw >= 20 ? 20 : 10, value);
+    const int w = fw >= 20 ? 20 : 10;
+    if (line.find(',') == std::string::npos) return md_setField(kw_aligned(line, w), static_cast<int>(k) * w, w, value);
     auto f = deckscan::cardFields(line, fw);
     if (f.size() <= k) f.resize(k + 1);
     f[k] = std::to_string(value);
@@ -20064,9 +20046,9 @@ bool ModelAssembler::applyMatdb(const MatdbOperation& op, const std::string& con
         std::string who;
         for (int p : want) who += (who.empty() ? "" : ", ") + std::to_string(p);
         infoMessages.push_back("[matdb] 고른 파트 — PID " + who + "(다른 파트의 재질은 바꾸지 않는다)");
-        for (const auto& p : md_partsAt(rawLines_))
-            if (want.count(p.pid) && md_layeredPart(p.kw)) {
-                errorMessage_ = "matdb: PID " + std::to_string(p.pid) + " 은 층마다 재질을 두는 " + p.kw + " 다 — 파트로 고를 수 없다. target_pid 를 빼고 "
+        for (const auto& [pid, kw] : cur_scanPartVariantIds(rawLines_))
+            if (want.count(pid) && md_layeredPart(kw)) {
+                errorMessage_ = "matdb: PID " + std::to_string(pid) + " 은 층마다 재질을 두는 " + kw + " 다 — 파트로 고를 수 없다. target_pid 를 빼고 "
                                 "materials 규칙의 mid 로 층의 재질을 골라라";
                 return false;
             }
@@ -20079,60 +20061,19 @@ bool ModelAssembler::applyMatdb(const MatdbOperation& op, const std::string& con
     std::set<int> deckMids;
     for (const auto& b : matBlocks) deckMids.insert(b.mid);
 
-    // 3b. Build MID → part titles map from *PART blocks
-    //     Supports HyperWorks-style consecutive parts under one *PART keyword.
-    //     Also builds partDataLineByTitle for step 3c.
+    // 3b. Build MID → part titles map from *PART blocks (partDataLineByTitle for step 3c) — *PART 묶음 걸음 하나로(옵션 꼴 · 쌓인 묶음 · LONG · 쉼표 ·
+    //     짧은 줄까지 · 2026-12-26 — 예전엔 파트를 고르지 않으면 30 칸보다 짧은 카드 줄과 옵션 *PART 를 건너 match_part 가 「No DB match」 라고 했다)
     std::multimap<std::string, size_t> partDataLineByTitle; // title → data line index(고른 파트가 있으면 그 파트만)
-    std::map<size_t, MdPartAt> pickedAt;                    // 고른 파트의 카드 줄 → 그 파트
+    std::map<size_t, MdPartAt> partAt;                      // 카드 줄 → 그 파트
     {
         std::map<int, std::vector<std::string>> midPartNames;
-        if (!want.empty())
-            for (const auto& p : md_partsAt(rawLines_)) {
-                if (!want.count(p.pid)) continue;
-                if (p.mid > 0) midPartNames[p.mid].push_back(p.title);
-                partDataLineByTitle.emplace(p.title, p.row);
-                pickedAt[p.row] = p;
-            }
         std::vector<int> untitled;   // 제목이 빈 파트 — match_part 가 볼 글이 없다
-        for (size_t i = 0; want.empty() && i < rawLines_.size(); ++i) {
-            std::string u = mw_upper(mw_trim(rawLines_[i]));
-            if (!deckscan::isKeywordLine(rawLines_[i]) || u.find("*PART") != 0 || u.find("*PART_CONTACT") == 0) continue;   // 1열 규칙(3차 7판)
-            bool hasTitle = (u.find("_TITLE") != std::string::npos) || (u == "*PART");
-            // *PART always has title line — parse consecutive part entries
-            size_t j = i + 1;
-            while (j < rawLines_.size()) {
-                // skip comments
-                while (j < rawLines_.size() && !rawLines_[j].empty() && rawLines_[j][0] == '$') ++j;
-                if (j >= rawLines_.size()) break;
-                // stop at next keyword
-                std::string uj = mw_trim(rawLines_[j]);
-                if (deckscan::isKeywordLine(rawLines_[j])) break;
-                // read title
-                std::string title;
-                if (hasTitle) {
-                    title = mw_trim(rawLines_[j]);
-                    ++j;
-                    // skip comments between title and data
-                    while (j < rawLines_.size() && !rawLines_[j].empty() && rawLines_[j][0] == '$') ++j;
-                    if (j >= rawLines_.size()) break;
-                    uj = mw_trim(rawLines_[j]);
-                    if (deckscan::isKeywordLine(rawLines_[j])) break;
-                }
-                // data line: PID SID MID ...  (fields 0,10,20)
-                std::string dataLine = rawLines_[j];
-                if (dataLine.size() >= 30) {
-                    int partMid = md_readIntField(dataLine, 20, 10);
-                    if (!title.empty()) {
-                        if (partMid > 0)
-                            midPartNames[partMid].push_back(title);
-                        partDataLineByTitle.emplace(title, j);   // 제목이 같아도 모두(2026-12-23 — 예전엔 마지막 파트만 남겨 앞 파트가 옛 재질로 남았다)
-                    } else if (hasTitle) {
-                        untitled.push_back(deckscan::fieldInt(deckscan::cardFields(dataLine, mw_cardW(rawLines_, 0)), 0));
-                    }
-                }
-                ++j;
-            }
-            if (j > i + 1) i = j - 1; // advance outer loop past processed lines
+        for (const auto& p : md_partsAt(rawLines_)) {
+            if (want.empty() ? md_layeredPart(p.kw) : !want.count(p.pid)) continue;   // 층 파트는 셋째 칸이 MID 가 아니다
+            if (want.empty() && p.title.empty()) { untitled.push_back(p.pid); continue; }
+            if (p.mid > 0) midPartNames[p.mid].push_back(p.title);
+            partDataLineByTitle.emplace(p.title, p.row);   // 제목이 같아도 모두(2026-12-23 — 예전엔 마지막 파트만 남겨 앞 파트가 옛 재질로 남았다)
+            partAt[p.row] = p;
         }
         if (!untitled.empty() && std::any_of(op.rules.begin(), op.rules.end(), [](const auto& r) { return !r.matchPart.empty(); })) {
             std::string who;
@@ -20158,25 +20099,14 @@ bool ModelAssembler::applyMatdb(const MatdbOperation& op, const std::string& con
         // assemble 의 앞 op 이 낸 번호(`maxMaterialId_`)도 본다(11-08 (d) — 예전엔 블록마다 첫 카드만 세어 쌓인 둘째 MID 를 다시 낼 수 있었다)
         maxMid = std::max({maxMid, matids::maxId(rawLines_), inclMax([](const std::vector<std::string>& L) { return matids::maxId(L); }),
                            maxMaterialId_});
-        // Also scan all known part data lines for max MID
-        for (auto& kv : partDataLineByTitle) {
-            size_t j = kv.second;
-            if (j < rawLines_.size() && rawLines_[j].size() >= 30) {
-                int pm = md_readIntField(rawLines_[j], 20, 10);
-                if (pm > maxMid) maxMid = pm;
-            }
-        }
-        if (!want.empty())
-            for (const auto& p : md_partsAt(rawLines_)) maxMid = std::max(maxMid, p.mid);
+        for (const auto& p : md_partsAt(rawLines_)) maxMid = std::max(maxMid, p.mid);   // 정의한 재질이 없는 번호를 가리키는 파트도
 
         // Iterate all known parts, try match_part rules, assign new MID on match
         for (auto& kv : partDataLineByTitle) {
             const std::string& title = kv.first;
             size_t j = kv.second;
-            const auto picked = pickedAt.find(j);   // 고른 파트면 칸 폭 · 쉼표 꼴까지 읽은 값으로
-            if (picked == pickedAt.end() && (j >= rawLines_.size() || rawLines_[j].size() < 30)) continue;
-
-            int partMid = picked != pickedAt.end() ? picked->second.mid : md_readIntField(rawLines_[j], 20, 10);
+            const MdPartAt& part = partAt.at(j);
+            const int partMid = part.mid;
 
             // Try match_part rules against this part title
             for (auto& rule : op.rules) {
@@ -20205,13 +20135,8 @@ bool ModelAssembler::applyMatdb(const MatdbOperation& op, const std::string& con
 
                 // Always assign fresh MID so other parts sharing old MID are unaffected
                 int newMid = bumpId(maxMid, "재질 번호");
-                if (picked != pickedAt.end()) {
-                    rawLines_[j] = md_setCell(rawLines_[j], 2, picked->second.fw, newMid);
-                    leftMids.insert(partMid);
-                } else {
-                    const int cw = mw_cardW(rawLines_, 0);   // PART 카드 칸 폭(LONG 이면 20) — MID 는 셋째 칸
-                    rawLines_[j] = md_setField(rawLines_[j], 2 * cw, cw, newMid);
-                }
+                rawLines_[j] = md_setCell(rawLines_[j], 2, part.fw, newMid);
+                leftMids.insert(partMid);
 
                 // Remove this title from old matBlock to prevent duplicate matching in step 4
                 if (partMid > 0) {
@@ -20398,7 +20323,7 @@ bool ModelAssembler::applyMatdb(const MatdbOperation& op, const std::string& con
                 }
                 if (hit) mids.insert(blk.mid);
             }
-            for (const auto& p : md_partsAt(f.lines))
+            for (const auto& p : md_partsAt(f.lines, deckFieldWidth(rawLines_)))
                 for (const auto& r : op.rules)
                     if (!r.matchPart.empty() && !p.title.empty() && md_globMatch(r.matchPart, p.title)) pids.insert(p.pid);
         }

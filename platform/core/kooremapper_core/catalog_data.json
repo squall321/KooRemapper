@@ -6771,7 +6771,7 @@
           "type": "string",
           "required": false,
           "default": null,
-          "desc": "Glob pattern (*-style wildcard) to match against *PART title ('*A' takes every title that ends in A; before 2026-12-23 it missed 'tape A'). Tokens separated by spaces must all match ('*E100* *CAM*'); writing the title as it is ('Alu Frame', case-insensitive) matches too (since 2026-12-23; before, a title with a space never matched when written as it is). When matched, assigns a fresh MID from database material specified by match/mid. Every matching part is moved, also parts that share one title (since 2026-12-23; before, only the last of them). Parts with a blank title are not matched; one [WARN] line names their PIDs."
+          "desc": "Glob pattern (*-style wildcard) to match against *PART title ('*A' takes every title that ends in A; before 2026-12-23 it missed 'tape A'). Tokens separated by spaces must all match ('*E100* *CAM*'); writing the title as it is ('Alu Frame', case-insensitive) matches too (since 2026-12-23; before, a title with a space never matched when written as it is). When matched, assigns a fresh MID from database material specified by match/mid. Every matching part is moved, also parts that share one title (since 2026-12-23; before, only the last of them). Parts with a blank title are not matched; one [WARN] line names their PIDs. Parts whose card line is short (left-aligned or comma-separated) and option-form parts (*PART_CONTACT, *PART_INERTIA …) are matched too (since 2026-12-26; before, they were skipped with 'No DB match', exit 0)."
         },
         {
           "path": "materials[].mid",
@@ -10899,7 +10899,7 @@
           "type": "string",
           "required": false,
           "default": null,
-          "desc": "(matdb rule) Part title wildcard pattern to filter by (*glob* supported; the title written as it is matches too). Empty = skip part filter. Every matching part is moved, also parts that share one title (since 2026-12-23). Parts with a blank title are not matched; one [WARN] line names their PIDs."
+          "desc": "(matdb rule) Part title wildcard pattern to filter by (*glob* supported; the title written as it is matches too). Empty = skip part filter. Every matching part is moved, also parts that share one title (since 2026-12-23). Parts with a blank title are not matched; one [WARN] line names their PIDs. Parts whose card line is short (left-aligned or comma-separated) and option-form parts (*PART_CONTACT, *PART_INERTIA …) are matched too (since 2026-12-26; before, they were skipped with 'No DB match', exit 0)."
         },
         {
           "path": "operations[].materials[].mid",
