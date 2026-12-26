@@ -14503,15 +14503,20 @@ bool ModelAssembler::applyExtractSurface(const ExtractSurfaceOperation& op) {
             const FaceKey key = topo::faceKey(fn);   // 겹친 꼭짓점을 걷은 열쇠(맞닿은 삼각 면 — 12-19)
             auto it = faceMap.find(key);
             if (it == faceMap.end()) faceMap[key] = {1, {orig, inside, e.partId, e.type}};
-            else ++it->second.count;
+            else if ((e.type == ElementType::QUAD4) == (it->second.face.type == ElementType::QUAD4)) ++it->second.count;
         }
     };
 
-    for (const auto& [eid, elem] : baseMesh_.elements) {
-        if (removedElementIds_.count(eid)) continue;
-        if (op.targetPid > 0 && elem.partId != op.targetPid) continue;
-        processFaces(elem);
-    }
+    // ★솔리드의 면을 먼저 다 세고 셸은 나중에(2026-12-26) — 셸은 솔리드의 면 수를 올리지 않는다. 예전엔 솔리드에 붙인 셸(코팅 · 보강판)이 그 면을 두 요소의 면으로
+    //   만들어 자유면에서 빠졌다(파트를 적지 않으면 top 이 rc 1 · all 은 구멍 난 겉면)
+    auto baseFaces = [&](bool shells) {
+        for (const auto& [eid, elem] : baseMesh_.elements) {
+            if ((elem.type == ElementType::QUAD4) != shells || removedElementIds_.count(eid)) continue;
+            if (op.targetPid > 0 && elem.partId != op.targetPid) continue;
+            processFaces(elem);
+        }
+    };
+    baseFaces(false);
     for (const auto& ae : addedElements_) {
         if (op.targetPid > 0 && ae.pid != op.targetPid) continue;
         Element shim;
@@ -14520,6 +14525,7 @@ bool ModelAssembler::applyExtractSurface(const ExtractSurfaceOperation& op) {
         shim.type = ae.type;
         processFaces(shim);
     }
+    baseFaces(true);
 
     if (elemsScanned == 0) {
         errorMessage_ = "extract_surface: no solid elements found"
