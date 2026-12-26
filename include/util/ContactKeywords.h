@@ -1,6 +1,7 @@
 // 단독 contact 와 assemble 의 contact create 가 같은 *CONTACT 키워드 집합을 보도록 목록을 한곳에 모은다
 #pragma once
 
+#include <cctype>
 #include <string>
 #include <utility>
 
@@ -108,6 +109,18 @@ std::string ctDetectUnusedWarning(size_t index, const Action& a) {
         unused(ctSideGiven(a.master), "master", side);
     }
     return keys.empty() ? "" : "[contact] [" + std::to_string(index) + "] detect: " + keys + " 는 쓰지 않았다 — " + why;
+}
+
+// skip_existing 의 값을 정한 낱말로 — all(· true · yes · on · 1)은 이미 있는 접촉 모두, tied 는 묶는 접촉만, 빈 값(· false · no · none · off · 0 · null · ~)은 건너뛰지
+// 않는다. 대소문자는 가리지 않고, 모르는 값이면 까닭을 돌려준다(단독 contact·assemble 공용). 예전엔 적은 글자를 tied · all 과만 견주어 true · All 이 아무것도 건너뛰지
+// 않았다 — 이미 묶인 쌍에 접촉을 하나 더 만들었다(rc 0 · 2026-12-26)
+inline std::string ctSkipExisting(const std::string& given, std::string& mode) {
+    std::string v;
+    for (unsigned char c : given) v += static_cast<char>(std::tolower(c));
+    for (const char* w : {"all", "true", "yes", "on", "1"}) if (v == w) { mode = "all"; return ""; }
+    if (v == "tied") { mode = v; return ""; }
+    for (const char* w : {"", "false", "no", "none", "off", "0", "null", "~"}) if (v == w) { mode.clear(); return ""; }
+    return "[contact] skip_existing: '" + given + "' 는 모르는 값이다 — all(이미 있는 접촉 모두 · true 도 같다) · tied(묶는 접촉만) · false(건너뛰지 않는다) 가운데 하나를 적는다";
 }
 
 }  // namespace KooRemapper

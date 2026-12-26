@@ -24,6 +24,11 @@ using namespace KooRemapper;
 
 static bool ct_has(const std::string& s, const char* sub) { return s.find(sub) != std::string::npos; }
 static bool ct_starts(const std::string& s, const char* pre) { return s.rfind(pre, 0) == 0; }
+// 단일 면 접촉인가 — SURFB 를 읽지 않고, SURFA 안의 파트끼리 서로 닿는다
+static bool ct_isSingle(const std::string& type) {
+    const std::string t = kw_upper(type);
+    return ct_has(t, "SINGLE_SURFACE") || t == "AUTOMATIC_GENERAL" || ct_starts(t, "AUTOMATIC_GENERAL_");
+}
 
 // 접촉 · 세트 카드의 칸 폭 — 10 칸 카드라 LONG(덱 `LONG=Y` · 키워드 끝 `+`)에서만 20 이고 I10 · `%` · `-` 는 10 그대로다(Vol_I 2-29 · 2-30).
 // ⚠ 예전엔 폭을 보지 않고 늘 10 칸으로 잘라, LONG 덱의 세트 번호 · 접촉의 SSID 가 0 으로 읽히고 접촉을 고치면 카드가 깨졌다(2026-12-22).
@@ -1098,100 +1103,146 @@ ct_ContactPreset ct_getPreset(const std::string& contactType) {
 
 // ---- Skip/Subtract helpers ----
 
-static std::array<int,4> ct_segKey(std::array<int,4> f) { std::sort(f.begin(), f.end()); return f; }
-
-ct_SegOwners ct_segmentOwners(const std::map<int, std::vector<std::array<int,4>>>& surfacesByPid) {
-    ct_SegOwners owners;
-    for (const auto& [pid, faces] : surfacesByPid)
-        for (const auto& f : faces) {
-            auto& v = owners[ct_segKey(f)];
-            if (std::find(v.begin(), v.end(), pid) == v.end()) v.push_back(pid);
-        }
-    return owners;
+// 면 열쇠 — 삼각 면은 어느 꼭짓점이 겹쳤든(`n3 n3`) 넷째 칸이 0 이든 같은 면이다
+static std::array<int,4> ct_segKey(std::array<int,4> f) {
+    if (f[3] == 0) f[3] = f[2];
+    return topo::faceKey(f);
 }
 
-// 접촉 한쪽(SID · SSTYP)이 덮는 파트들 — 세트는 정본 해석기로(`_ADD`·`_COLLECT` 를 따라간다). 못 풀면 빈 목록 —
-// 「이미 묶였다」 를 짐작으로 단정하지 않는다. SET_SEGMENT(SSTYP 0)는 세그먼트를 가진 파트로 푼다(`owners` 가 있을 때).
-static std::set<int> ct_sidePids(int sid, int styp, const std::vector<SetDef>& sets, const ct_SegOwners* owners) {
-    std::set<int> out;
-    if (styp == 3) { out.insert(sid); return out; }
-    if (styp == 2) {
-        const auto m = ct_setMembers(sets, sid, "PART");
-        if (m.resolved) out.insert(m.ids.begin(), m.ids.end());
-        return out;
+ct_Existing ct_existingContacts(const std::vector<std::string>& lines, const std::vector<std::string>& made, const std::vector<int>& gone,
+        const Mesh& mesh, bool tiedOnly) {
+    std::vector<std::string> joined;
+    if (!made.empty()) {
+        joined = lines;
+        deckscan::insertBeforeFirstEnd(joined, made);
     }
-    if (styp == 0 && owners) {
-        const auto m = ct_setMembers(sets, sid, "SEGMENT");
-        if (!m.resolved) return out;
-        for (const auto& g : m.segments) {
-            auto it = owners->find(ct_segKey(g));
-            if (it != owners->end()) out.insert(it->second.begin(), it->second.end());
-        }
+    const std::vector<std::string>& L = made.empty() ? lines : joined;
+    const size_t end = deckscan::firstEndLine(L);
+
+    ct_Existing ex;
+    std::map<int, size_t> at;   // 접촉 번호 → ex.contacts 의 자리
+    for (const ContactDef& c : ct_parseContacts(L)) {
+        const std::string type = kw_upper(c.type);
+        const bool tied = ct_has(type, "TIED");
+        // 힘을 재기만 하는 접촉과 다른 접촉을 고치는 카드는 두 파트를 막지도 묶지도 않는다
+        const bool holds = !ct_starts(type, "FORCE_TRANSDUCER") && !ct_starts(type, "ADD_WEAR") && !ct_starts(type, "AUTO_MOVE") &&
+                           !ct_starts(type, "EXCLUDE_INTERACTION");
+        if ((size_t)c.startLine >= end || !holds || (tiedOnly && !tied) || std::find(gone.begin(), gone.end(), c.index) != gone.end()) continue;
+        at[c.index] = ex.contacts.size();
+        ex.contacts.push_back({c, tied, {}});
     }
-    return out;
+    if (ex.contacts.empty()) return ex;
+    ex.sets = ct_parseSets(L);
+    ct_resolveSetRanges(ex.sets, mesh);
+
+    const auto half = recipe::build(L, mesh, {});
+    for (const auto& p : half.parts)
+        for (const auto& c : p.contacts)
+            if (const auto it = at.find(c.index); it != at.end())
+                ex.contacts[it->second].pids[c.side == "slave" ? 0 : 1].insert((int)p.pid);
+    for (auto& e : ex.contacts)
+        if (ct_isSingle(e.def.type)) e.pids[1] = e.pids[0];
+
+    size_t lost = 0;
+    for (const auto& u : half.unresolved) {
+        const auto it = u.what == "contact" ? at.find(u.index) : at.end();
+        if (it == at.end()) continue;
+        const ContactDef& c = ex.contacts[it->second].def;
+        if (!u.side.empty() && (u.side == "slave" ? c.sstyp : c.mstyp) == 3) continue;   // 이 덱에 없는 파트 번호 — 견줄 쌍에 들지 않는다
+        if (lost++ == 0) ex.unread = " — [" + std::to_string(u.index) + "] " + c.fullKeyword + (u.side.empty() ? "" : " 의 " + u.side) + ": " + u.why;
+    }
+    if (lost > 0)
+        ex.unread = "[contact] detect: 이미 있는 접촉의 면 " + std::to_string(lost) +
+                    " 개를 파트로 풀지 못했다 — 그 접촉이 덮은 쌍에 접촉을 하나 더 만들 수 있다" + ex.unread;
+    return ex;
 }
 
 // Check if a PID pair has an existing contact
 // mode: "tied" → only TIED contacts, "all" → any contact
-bool ct_pairHasExisting(int pidA, int pidB,
-        const std::vector<ContactDef>& contacts,
-        const std::vector<SetDef>& sets,
-        const std::string& mode,
-        const ct_SegOwners* owners) {
-    for (const auto& ct : contacts) {
-        bool typeMatch = false;
-        if (mode == "all") {
-            typeMatch = true;
-        } else if (mode == "tied") {
-            typeMatch = (kw_upper(ct.type).find("TIED") != std::string::npos);
-        } else {
-            continue;
-        }
-        if (!typeMatch) continue;
-        const auto sSet = ct_sidePids(ct.ssid, ct.sstyp, sets, owners);
-        const auto mSet = ct_sidePids(ct.msid, ct.mstyp, sets, owners);
+bool ct_pairHasExisting(int pidA, int pidB, const ct_Existing& ex, const std::string& mode) {
+    for (const auto& e : ex.contacts) {
+        if (mode != "all" && !e.tied) continue;
         // Check both orderings: (A in slave, B in master) or (A in master, B in slave)
-        if ((sSet.count(pidA) && mSet.count(pidB)) || (sSet.count(pidB) && mSet.count(pidA)))
+        if ((e.pids[0].count(pidA) && e.pids[1].count(pidB)) || (e.pids[0].count(pidB) && e.pids[1].count(pidA)))
             return true;
     }
     return false;
 }
 
+// 접촉 한쪽(SID · SURFATYP)이 덮는 그 파트의 면 — 파트로 건 쪽은 겉면 모두, 세그먼트 · 셸 · 절점 세트로 건 쪽은 그 세트가 덮는 면만(절점은 네 꼭짓점이 다 든 면)
+static std::vector<std::array<int,4>> ct_sideFaces(const ct_Existing& ex, int sid, int styp, int pid,
+        const std::map<int, std::vector<std::array<int,4>>>& surfaces, const Mesh& mesh) {
+    const auto at = surfaces.find(pid);
+    if (at == surfaces.end()) return {};
+    if (styp != 0 && styp != 1 && styp != 4) return at->second;
+    const auto m = ct_setMembers(ex.sets, sid, styp == 0 ? "SEGMENT" : styp == 1 ? "SHELL" : "NODE");
+    const std::set<int> ids(m.ids.begin(), m.ids.end());
+    std::set<std::array<int,4>> keys;
+    for (const auto& g : m.segments) keys.insert(ct_segKey(g));
+    if (styp == 1)
+        for (int eid : ids)
+            if (const auto it = mesh.getElements().find(eid); it != mesh.getElements().end())
+                keys.insert(ct_segKey({it->second.nodeIds[0], it->second.nodeIds[1], it->second.nodeIds[2], it->second.nodeIds[3]}));
+    std::vector<std::array<int,4>> out;
+    for (const auto& f : at->second)
+        if (styp == 4 ? std::all_of(f.begin(), f.end(), [&](int n) { return n == 0 || ids.count(n) > 0; }) : keys.count(ct_segKey(f)) > 0)
+            out.push_back(f);
+    return out;
+}
+
+// 두 면이 넓이로 마주 보는가 — 한 면의 한가운데를 다른 면에 수직으로 내리면 그 면 안에 든다. 모서리만 맞댄 이웃 면은 아니다(근접 검사 `ct_narrowPhaseCheck` 는 그것도 닿았다고 본다)
+static bool ct_overFace(const ct_FaceInfo& a, const ct_FaceInfo& b) {
+    auto inside = [](const Vector3D& p, const ct_FaceInfo& f) {
+        for (int k = 0; k < f.nVerts; ++k)
+            if ((f.verts[(k + 1) % f.nVerts] - f.verts[k]).cross(p - f.verts[k]).dot(f.normal) <= 0) return false;
+        return true;
+    };
+    return inside(a.centroid, b) || inside(b.centroid, a);
+}
+
 // Get existing tied segments for a PID pair from existing contacts
 // Returns {faces of pidA's side, faces of pidB's side} — empty if not found
 std::pair<std::vector<std::array<int,4>>, std::vector<std::array<int,4>>>
-ct_getExistingTiedSegments(int pidA, int pidB,
-        const std::vector<ContactDef>& contacts,
-        const std::vector<SetDef>& sets,
-        const Mesh& mesh, double tol, double nAngle,
-        const ct_SegOwners* owners) {
+ct_getExistingTiedSegments(int pidA, int pidB, const ct_Existing& ex,
+        const std::map<int, std::vector<std::array<int,4>>>& surfaces,
+        const Mesh& mesh, double tol, double nAngle) {
     std::pair<std::vector<std::array<int,4>>, std::vector<std::array<int,4>>> result;
 
-    for (const auto& ct : contacts) {
+    for (const auto& e : ex.contacts) {
         // Only TIED contacts
-        if (kw_upper(ct.type).find("TIED") == std::string::npos) continue;
+        if (!e.tied) continue;
 
-        const auto sSet = ct_sidePids(ct.ssid, ct.sstyp, sets, owners);
-        const auto mSet = ct_sidePids(ct.msid, ct.mstyp, sets, owners);
-        bool matchForward = (sSet.count(pidA) && mSet.count(pidB));
-        bool matchReverse = (sSet.count(pidB) && mSet.count(pidA));
+        const ContactDef& ct = e.def;
+        bool matchForward = (e.pids[0].count(pidA) && e.pids[1].count(pidB));
+        bool matchReverse = (e.pids[0].count(pidB) && e.pids[1].count(pidA));
         if (!matchForward && !matchReverse) continue;
 
         // Found matching tied contact. Get segments.
-        if (ct.sstyp == 0 && ct.mstyp == 0) {
+        const bool single = ct_isSingle(ct.type);
+        const int sstyp = single && ct.ssid == 0 ? 5 : ct.sstyp;   // 단일 면의 빈 SURFA 는 모든 파트
+        const int msid = single ? ct.ssid : ct.msid, mstyp = single ? sstyp : ct.mstyp;
+        if (sstyp == 0 && mstyp == 0 && !single) {
             // Already segment-based: 정본 해석기로(`*SET_SEGMENT_ADD` 도 펼친다).
             // ⚠ 슬레이브가 pidB 쪽이면(거꾸로 맞음) 두 쪽을 바꿔 돌려준다 — 예전엔 늘 슬레이브를 pidA 쪽으로 넣었다.
-            auto sl = ct_setMembers(sets, ct.ssid, "SEGMENT").segments;
-            auto ms = ct_setMembers(sets, ct.msid, "SEGMENT").segments;
+            auto sl = ct_setMembers(ex.sets, ct.ssid, "SEGMENT").segments;
+            auto ms = ct_setMembers(ex.sets, ct.msid, "SEGMENT").segments;
             if (!matchForward) std::swap(sl, ms);
             result.first.insert(result.first.end(), sl.begin(), sl.end());
             result.second.insert(result.second.end(), ms.begin(), ms.end());
         } else {
-            // Part-based: use detect to find tied segments
-            auto facesA = ct_extractSurface(mesh, pidA);
-            auto facesB = ct_extractSurface(mesh, pidB);
+            // Part-based: use detect to find tied segments — 세트로 건 쪽은 그 세트가 덮는 면만 견준다(예전엔 겉면 모두라, 반쪽만 묶은 파트의 나머지 면까지 묶인 것으로 뺐다)
+            const auto facesA = ct_sideFaces(ex, matchForward ? ct.ssid : msid, matchForward ? sstyp : mstyp, pidA, surfaces, mesh);
+            const auto facesB = ct_sideFaces(ex, matchForward ? msid : ct.ssid, matchForward ? mstyp : sstyp, pidB, surfaces, mesh);
             if (!facesA.empty() && !facesB.empty()) {
                 auto pairs = ct_detectContacting(facesA, facesB, mesh, pidA, pidB, tol, nAngle);
+                // 한쪽만 세트로 묶었으면 파트로 건 맞은쪽은 그 세트의 면과 마주 보는 면만 묶인 것이다 — 모서리로 맞댄 옆 줄까지 빼면 묶지 않은 자리의 맞은 면이 새 접촉에서 빠진다
+                const bool part = facesA.size() < surfaces.at(pidA).size() || facesB.size() < surfaces.at(pidB).size();
+                if (part) {
+                    std::map<int, ct_FaceInfo> infoA, infoB;
+                    for (const auto& f : ct_buildFaceInfo(facesA, mesh, pidA)) infoA[f.sourceIndex] = f;
+                    for (const auto& f : ct_buildFaceInfo(facesB, mesh, pidB)) infoB[f.sourceIndex] = f;
+                    pairs.erase(std::remove_if(pairs.begin(), pairs.end(), [&](const auto& p) { return !ct_overFace(infoA.at(p.faceA), infoB.at(p.faceB)); }), pairs.end());
+                }
                 std::set<int> aIdx, bIdx;
                 for (const auto& p : pairs) { aIdx.insert(p.faceA); bIdx.insert(p.faceB); }
                 for (int i : aIdx) result.first.push_back(facesA[i]);
@@ -1209,17 +1260,10 @@ std::vector<std::array<int,4>> ct_subtractFaces(
         const std::vector<std::array<int,4>>& tiedFaces) {
     // Build set of tied face keys (sorted node IDs)
     std::set<std::array<int,4>> tiedSet;
-    for (const auto& f : tiedFaces) {
-        auto key = f;
-        std::sort(key.begin(), key.end());
-        tiedSet.insert(key);
-    }
+    for (const auto& f : tiedFaces) tiedSet.insert(ct_segKey(f));
     std::vector<std::array<int,4>> result;
-    for (const auto& f : allFaces) {
-        auto key = f;
-        std::sort(key.begin(), key.end());
-        if (!tiedSet.count(key)) result.push_back(f);
-    }
+    for (const auto& f : allFaces)
+        if (!tiedSet.count(ct_segKey(f))) result.push_back(f);
     return result;
 }
 

@@ -22293,16 +22293,17 @@ bool ModelAssembler::applyContact(const ContactOperation& op) {
 
             // subtract_existing — 이 쌍을 묶은 TIED 접촉(파트 · SET_PART · SET_SEGMENT 쪽)의 세그먼트를 감지한 면에서 뺀다. 단독
             // contact 와 같은 함수 · 같은 뜻이다(2026-12-03 · B10 — 예전엔 읽기만 하고 TODO 로 버렸다). 접촉 · 세트는 지금 주 덱 줄에서
-            // 읽는다(단독 op 과 같다 — 인클루드 안의 접촉은 보지 않는다). SET_SEGMENT 쪽은 세그먼트를 가진 파트로 푼다
-            std::vector<ContactDef> exContacts;
-            std::vector<SetDef> exSets;
-            ct_SegOwners segOwners;
-            // skip_existing 도 같은 읽기를 쓴다(2026-12-26 — 전엔 두 쪽을 파트 번호로 건 접촉만 알아봐, 파트 · 세그먼트 세트로 묶인 쌍에 접촉을 하나 더 만들었다 · rc 0)
+            // 읽는다(단독 op 과 같다 — 인클루드 안의 접촉은 보지 않는다)
+            // skip_existing 도 같은 읽기를 쓴다(2026-12-26 — 전엔 두 쪽을 파트 번호로 건 접촉만 알아봐, 파트 · 세그먼트 세트로 묶인 쌍에 접촉을 하나 더 만들었다 · rc 0).
+            //   이 op 의 앞 동작과 앞 op 이 만들었지만 아직 덱에 넣지 않은 접촉도 본다
+            ct_Existing existing;
             if (act.subtractExisting || !act.skipExisting.empty()) {
-                exContacts = ct_parseContacts(rawLines_);
-                exSets = ct_parseSets(rawLines_);
-                ct_resolveSetRanges(exSets, baseMesh_);
-                segOwners = ct_segmentOwners(pidFaces);
+                std::vector<std::string> made;
+                for (const auto& b : addedKeywordBlocks_)
+                    if (b.find("*CONTACT_") != std::string::npos || b.find("*SET_") != std::string::npos) made.push_back(b);
+                made.insert(made.end(), insertBlocks.begin(), insertBlocks.end());
+                existing = ct_existingContacts(rawLines_, made, {}, baseMesh_, act.skipExisting != "all");
+                if (!existing.unread.empty()) std::cout << "[WARN] " << existing.unread << "\n";
             }
 
             // All-pairs detection
@@ -22317,7 +22318,7 @@ bool ModelAssembler::applyContact(const ContactOperation& op) {
 
                     // Skip existing check
                     if (!act.skipExisting.empty()) {
-                        if (ct_pairHasExisting(pidA, pidB, exContacts, exSets, act.skipExisting, &segOwners))
+                        if (ct_pairHasExisting(pidA, pidB, existing, act.skipExisting))
                             continue;
                     }
 
@@ -22334,8 +22335,8 @@ bool ModelAssembler::applyContact(const ContactOperation& op) {
 
                     // Subtract existing tied faces if requested — 단독 contact(`contact.cpp` detect)와 같은 갈래 · 같은 말
                     if (act.subtractExisting) {
-                        auto [tiedA, tiedB] = ct_getExistingTiedSegments(pidA, pidB, exContacts, exSets, baseMesh_,
-                                                                          act.tolerance, act.normalAngle, &segOwners);
+                        auto [tiedA, tiedB] = ct_getExistingTiedSegments(pidA, pidB, existing, pidFaces, baseMesh_,
+                                                                          act.tolerance, act.normalAngle);
                         if (!tiedA.empty() || !tiedB.empty()) {
                             auto newA = ct_subtractFaces(sf, tiedA);
                             auto newB = ct_subtractFaces(mf, tiedB);

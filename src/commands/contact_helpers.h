@@ -115,25 +115,27 @@ std::vector<ct_PairResult> ct_detectAllPairs(
         double gapTolerance,
         double normalAngleDeg);
 
-// 세그먼트(정렬한 네 절점) → 그 면을 바깥면으로 가진 파트들. SET_SEGMENT 쪽 접촉을 파트 쌍으로 비교할 때 쓴다 —
-// detect 가 만든 접촉은 전부 SET_SEGMENT 라 예전엔 skip_existing · subtract_existing 가 그것을 못 알아봤다.
-using ct_SegOwners = std::map<std::array<int,4>, std::vector<int>>;
-ct_SegOwners ct_segmentOwners(const std::map<int, std::vector<std::array<int,4>>>& surfacesByPid);
+// detect 의 skip_existing · subtract_existing 이 견줄 「이미 있는 접촉」 — 두 면(SURFA · SURFB)이 덮는 파트까지 푼 것. 푸는 셈은 analyze 의 파트별 표 · 레시피와 같은
+// `recipe::build` 하나다(파트 · 파트 세트 · 뺀 파트 세트 · 세그먼트 · 셸 · 절점 세트 · 모든 파트). 단일 면 접촉은 두 면이 같다 — 그 안의 어느 두 파트도 이미 막혀 있다
+struct ct_Existing {
+    struct One { ContactDef def; bool tied = false; std::set<int> pids[2]; };
+    std::vector<One> contacts;
+    std::vector<SetDef> sets;
+    std::string unread;   // 파트로 풀지 못한 면이 있으면 한 줄(부르는 쪽이 [WARN] 으로 낸다) — 그 접촉은 견주지 못했다
+};
+// made — 같은 실행이 만들었지만 아직 덱에 넣지 않은 카드 블록(앞 동작의 접촉 · 세트), gone — 지우기로 한 접촉의 번호. tiedOnly — 묶는 접촉(TIED)만
+ct_Existing ct_existingContacts(const std::vector<std::string>& lines, const std::vector<std::string>& made, const std::vector<int>& gone,
+        const KooRemapper::Mesh& mesh, bool tiedOnly);
 
+// 이 쌍을 묶은 TIED 접촉이 덮는 면(pidA 쪽 · pidB 쪽) — surfaces 는 파트의 겉면
 std::pair<std::vector<std::array<int,4>>, std::vector<std::array<int,4>>>
-ct_getExistingTiedSegments(int pidA, int pidB,
-        const std::vector<ContactDef>& contacts,
-        const std::vector<SetDef>& sets,
-        const KooRemapper::Mesh& mesh, double tol, double nAngle,
-        const ct_SegOwners* owners = nullptr);
+ct_getExistingTiedSegments(int pidA, int pidB, const ct_Existing& ex,
+        const std::map<int, std::vector<std::array<int,4>>>& surfaces,
+        const KooRemapper::Mesh& mesh, double tol, double nAngle);
 
 ct_ContactPreset ct_getPreset(const std::string& contactType);
 
-bool ct_pairHasExisting(int pidA, int pidB,
-        const std::vector<ContactDef>& contacts,
-        const std::vector<SetDef>& sets,
-        const std::string& mode,
-        const ct_SegOwners* owners = nullptr);
+bool ct_pairHasExisting(int pidA, int pidB, const ct_Existing& ex, const std::string& mode);
 
 std::string ct_generateSetSegment(int setId,
         const std::vector<std::array<int,4>>& faces,

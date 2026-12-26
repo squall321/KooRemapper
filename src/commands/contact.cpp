@@ -385,7 +385,10 @@ int runContact(const std::string& yamlFile, ConsoleOutput& console) {
             }
             if (key == "auto_create") { curAction.detectAutoCreate = (val=="true"||val=="yes"||val=="1"); continue; }
             if (key == "title_prefix") { curAction.titlePrefix = val; continue; }
-            if (key == "skip_existing") { curAction.skipExisting = val; continue; }
+            if (key == "skip_existing") {
+                if (const std::string why = KooRemapper::ctSkipExisting(val, curAction.skipExisting); !why.empty()) { console.error(why); return 1; }
+                continue;
+            }
             if (key == "subtract_existing") { curAction.subtractExisting = (val=="true"||val=="yes"||val=="1"); continue; }
             if (key == "include" || key == "exclude") {
                 // Parse list: [kw1, kw2, ...] or bare value
@@ -1230,8 +1233,12 @@ int runContact(const std::string& yamlFile, ConsoleOutput& console) {
 
                 int totalFaces = 0;
                 for (const auto& [pid, f] : surfMap) totalFaces += (int)f.size();
-                // 세그먼트 → 그 면을 가진 파트 — SET_SEGMENT 로 정의된 기존 접촉(detect 가 만든 것 전부)을 파트 쌍으로 비교한다(D13).
-                const ct_SegOwners segOwners = ct_segmentOwners(surfMap);
+                // 이미 있는 접촉 — 이 목록의 앞 동작이 만든 것(아직 덱에 넣지 않았다)도 보고, 지우기로 한 것은 뺀다(2026-12-26 — 전엔 앞 동작이 묶은 쌍에 접촉을 하나 더 만들었다 · rc 0)
+                ct_Existing existing;
+                if (!act.skipExisting.empty() || act.subtractExisting) {
+                    existing = ct_existingContacts(lines, insertBlocks, removeIdx, mesh, act.skipExisting != "all");
+                    if (!existing.unread.empty()) console.warning(existing.unread);
+                }
                 console.println("[contact] Extracted surfaces: " +
                     std::to_string(totalFaces) + " total faces");
 
@@ -1258,7 +1265,7 @@ int runContact(const std::string& yamlFile, ConsoleOutput& console) {
 
                     // skip_existing: skip this pair if existing contact covers it
                     if (!act.skipExisting.empty()) {
-                        if (ct_pairHasExisting(pr.pidA, pr.pidB, contacts, sets, act.skipExisting, &segOwners)) {
+                        if (ct_pairHasExisting(pr.pidA, pr.pidB, existing, act.skipExisting)) {
                             console.println("  PID " + std::to_string(pr.pidA) +
                                 " (" + nameA + ") <-> PID " + std::to_string(pr.pidB) +
                                 " (" + nameB + "): skipped (existing " + act.skipExisting + ")");
@@ -1274,7 +1281,7 @@ int runContact(const std::string& yamlFile, ConsoleOutput& console) {
                     // subtract_existing: remove tied segments from detected faces
                     if (act.subtractExisting) {
                         auto [tiedA, tiedB] = ct_getExistingTiedSegments(
-                            pr.pidA, pr.pidB, contacts, sets, mesh, tol, nAngle, &segOwners);
+                            pr.pidA, pr.pidB, existing, surfMap, mesh, tol, nAngle);
                         if (!tiedA.empty() || !tiedB.empty()) {
                             auto newA = ct_subtractFaces(facesA, tiedA);
                             auto newB = ct_subtractFaces(facesB, tiedB);
