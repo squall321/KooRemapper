@@ -3159,7 +3159,7 @@ _CampaignOverviewOut = _shape("CampaignOverviewOut", {
     "caveats": "어디까지 믿을 수 있는지 — 오지 않은 런 · 주의 판정 · 섞인 설정 세대 · 덮지 않은 방향 · 재지 못한 기준 · 모르는 단위계(글 목록).",
     "metric": "parts 의 물리량(peak_stress · peak_g).", "unit": "그 단위.",
     "parts": "나쁜 파트 여덟까지 [{part_id, name, value, where(실제로 떨어진 쪽), label(덱 축 라벨), run_key, case_key, report_id}].",
-    "sides": "떨어진 쪽마다의 최악 [{side, n(케이스 수), value, where, in_top}] — headline 의 파트 값이다.",
+    "sides": "떨어진 쪽마다의 최악 [{side(앞면 · 왼쪽 …), deck(그 쪽의 덱 축 — 「-Y」), n(케이스 수), value, where, in_top}] — headline 의 파트 값이다.",
     "checks": ("기준마다 [{target, scope(무리 all 의 기준이면 「모든 파트」), axis, axis_label, unit, criterion, value, ratio(1 이상이면 넘음), n(케이스 수), over(넘은 케이스 수), part_id, part, where, label, "
                "run_key, case_key, report_id, failure_mode, why(재지 못한 까닭)}] — 많이 찬 차례."),
     "map": "headline 의 파트의 방향 지도 점 {part_id, name, what, metric, unit, limit, points[{key, name, lon, lat, value}]} — 방향이 셋보다 적으면 null.",
@@ -4884,7 +4884,7 @@ CompareReportsOut = _shape("CompareReportsOut", {
     "kinds": "{리포트 id: kind}", "note": "kind 가 섞였을 때 경고(아니면 null)",
     "parts": "[part_id · part_name · by_report{리포트 id: {worst_stress(MPa) · worst_stress_case · min_safety_factor}}] — "
              "part_id 글자 순",
-    "verdicts": "첫 리포트에 견준 결론 [{id, headline, points[{key, text}], caveats[], ratio(최악값의 배), same_places(같은 방향으로 짝지은 수), "
+    "verdicts": "첫 리포트에 견준 결론 [{id, headline, points[{key, text}], caveats[], ratio(두 리포트에 다 있는 파트로 셈한 최악값의 배 — 함께 있는 파트가 없으면 null), same_places(같은 방향으로 짝지은 수), "
                 "same_set(방향 세트가 거의 같은가)}] — 리포트가 여덟을 넘으면 비어 있다",
     "unit": "결론에 쓴 값의 단위(기준 리포트의 것)",
 })
