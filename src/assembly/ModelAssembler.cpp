@@ -22063,220 +22063,7 @@ bool ModelAssembler::applyLoad(const LoadOperation& op) {
 // ============================================================================
 namespace {
 
-struct CaFaceInfo {
-    std::array<int,4> nodeIds;
-    double verts[4][3];
-    double normal[3];
-    double area;
-    double centroid[3];
-    double radius;     // max distance from centroid to any vertex
-    int nVerts;
-    int pid;
-    int sourceIndex;   // index in original faces vector
-};
-
-struct CaCellKey {
-    int ix, iy, iz;
-    bool operator==(const CaCellKey& o) const {
-        return ix == o.ix && iy == o.iy && iz == o.iz;
-    }
-};
-
-struct CaCellKeyHash {
-    size_t operator()(const CaCellKey& k) const {
-        size_t h = size_t(k.ix) * 73856093ULL;
-        h ^= size_t(k.iy) * 19349663ULL;
-        h ^= size_t(k.iz) * 83492791ULL;
-        return h;
-    }
-};
-
-struct CaContactPair {
-    int pidA, pidB;
-    int faceA, faceB;
-    double gap;
-};
-
-// Build face info with radius/pid for contact detection
-static std::vector<CaFaceInfo> ca_buildFaceInfo(
-        const std::vector<std::array<int,4>>& faces,
-        const KooRemapper::Mesh& mesh, int pid) {
-    std::vector<CaFaceInfo> infos;
-    infos.reserve(faces.size());
-    for (int fi = 0; fi < (int)faces.size(); ++fi) {
-        const auto& f = faces[fi];
-        CaFaceInfo ci;
-        ci.nodeIds = f;
-        ci.pid = pid;
-        ci.sourceIndex = fi;
-        bool isTri = (f[3] == f[2] || f[3] == 0);
-        ci.nVerts = isTri ? 3 : 4;
-
-        bool valid = true;
-        for (int k = 0; k < ci.nVerts; ++k) {
-            const auto* nd = mesh.getNode(f[k]);
-            if (!nd) { valid = false; break; }
-            ci.verts[k][0] = nd->position.x;
-            ci.verts[k][1] = nd->position.y;
-            ci.verts[k][2] = nd->position.z;
-        }
-        if (!valid) continue;
-        if (isTri) { ci.verts[3][0]=ci.verts[2][0]; ci.verts[3][1]=ci.verts[2][1]; ci.verts[3][2]=ci.verts[2][2]; }
-
-        // Normal via diagonal cross product
-        double d1[3] = {ci.verts[2][0]-ci.verts[0][0], ci.verts[2][1]-ci.verts[0][1], ci.verts[2][2]-ci.verts[0][2]};
-        double d2[3] = {ci.verts[3][0]-ci.verts[1][0], ci.verts[3][1]-ci.verts[1][1], ci.verts[3][2]-ci.verts[1][2]};
-        ci.normal[0] = d1[1]*d2[2] - d1[2]*d2[1];
-        ci.normal[1] = d1[2]*d2[0] - d1[0]*d2[2];
-        ci.normal[2] = d1[0]*d2[1] - d1[1]*d2[0];
-        double mag = ld_mag(ci.normal);
-        ci.area = mag * 0.5;
-        if (mag > 1e-30) { ci.normal[0]/=mag; ci.normal[1]/=mag; ci.normal[2]/=mag; }
-        if (ci.area < 1e-20) continue;
-
-        // Centroid
-        ci.centroid[0]=ci.centroid[1]=ci.centroid[2]=0;
-        for (int k = 0; k < ci.nVerts; ++k) {
-            ci.centroid[0]+=ci.verts[k][0]; ci.centroid[1]+=ci.verts[k][1]; ci.centroid[2]+=ci.verts[k][2];
-        }
-        ci.centroid[0]/=ci.nVerts; ci.centroid[1]/=ci.nVerts; ci.centroid[2]/=ci.nVerts;
-
-        // Radius: max distance from centroid to any vertex
-        ci.radius = 0;
-        for (int k = 0; k < ci.nVerts; ++k) {
-            double dx = ci.verts[k][0]-ci.centroid[0];
-            double dy = ci.verts[k][1]-ci.centroid[1];
-            double dz = ci.verts[k][2]-ci.centroid[2];
-            double dist = std::sqrt(dx*dx+dy*dy+dz*dz);
-            if (dist > ci.radius) ci.radius = dist;
-        }
-        infos.push_back(ci);
-    }
-    return infos;
-}
-
-static double ca_averageFaceSize(const std::vector<CaFaceInfo>& faces) {
-    if (faces.empty()) return 1.0;
-    double sum = 0;
-    for (const auto& f : faces) sum += std::sqrt(f.area);
-    return sum / faces.size();
-}
-
-// 4-stage narrow phase check (same algorithm as ct_narrowPhaseCheck)
-static bool ca_narrowPhaseCheck(
-        const CaFaceInfo& fA, const CaFaceInfo& fB,
-        double gapTol, double cosThresh, double& gapOut) {
-    // Stage 1: centroid distance pre-filter
-    double dx=fA.centroid[0]-fB.centroid[0], dy=fA.centroid[1]-fB.centroid[1], dz=fA.centroid[2]-fB.centroid[2];
-    double centDist = std::sqrt(dx*dx+dy*dy+dz*dz);
-    if (centDist > fA.radius + fB.radius + gapTol) return false;
-
-    // Stage 2: normal parallelism
-    double absDot = std::abs(ld_dot(fA.normal, fB.normal));
-    if (absDot < cosThresh) return false;
-
-    // Stage 3: bilateral vertex-to-plane projection
-    double minGap = 1e30;
-    // A → B plane
-    for (int k = 0; k < fA.nVerts; ++k) {
-        double diff[3] = {fA.verts[k][0]-fB.centroid[0], fA.verts[k][1]-fB.centroid[1], fA.verts[k][2]-fB.centroid[2]};
-        double gap_k = std::abs(ld_dot(diff, fB.normal));
-        double dotN = ld_dot(diff, fB.normal);
-        double px = fA.verts[k][0] - fB.normal[0]*dotN;
-        double py = fA.verts[k][1] - fB.normal[1]*dotN;
-        double pz = fA.verts[k][2] - fB.normal[2]*dotN;
-        double pdx=px-fB.centroid[0], pdy=py-fB.centroid[1], pdz=pz-fB.centroid[2];
-        double projDist = std::sqrt(pdx*pdx+pdy*pdy+pdz*pdz);
-        if (projDist < fB.radius + gapTol) {
-            if (gap_k < minGap) minGap = gap_k;
-        }
-    }
-    // B → A plane
-    for (int k = 0; k < fB.nVerts; ++k) {
-        double diff[3] = {fB.verts[k][0]-fA.centroid[0], fB.verts[k][1]-fA.centroid[1], fB.verts[k][2]-fA.centroid[2]};
-        double gap_k = std::abs(ld_dot(diff, fA.normal));
-        double dotN = ld_dot(diff, fA.normal);
-        double px = fB.verts[k][0] - fA.normal[0]*dotN;
-        double py = fB.verts[k][1] - fA.normal[1]*dotN;
-        double pz = fB.verts[k][2] - fA.normal[2]*dotN;
-        double pdx=px-fA.centroid[0], pdy=py-fA.centroid[1], pdz=pz-fA.centroid[2];
-        double projDist = std::sqrt(pdx*pdx+pdy*pdy+pdz*pdz);
-        if (projDist < fA.radius + gapTol) {
-            if (gap_k < minGap) minGap = gap_k;
-        }
-    }
-    if (minGap > gapTol) return false;
-    gapOut = minGap;
-    return true;
-}
-
-// Detect contacting faces between two parts using spatial hash grid
-static std::vector<CaContactPair> ca_detectContacting(
-        const std::vector<std::array<int,4>>& facesA,
-        const std::vector<std::array<int,4>>& facesB,
-        const KooRemapper::Mesh& mesh,
-        int pidA, int pidB,
-        double gapTolerance, double normalAngleDeg) {
-    auto infoA = ca_buildFaceInfo(facesA, mesh, pidA);
-    auto infoB = ca_buildFaceInfo(facesB, mesh, pidB);
-    if (infoA.empty() || infoB.empty()) return {};
-
-    double avgSize = (ca_averageFaceSize(infoA) + ca_averageFaceSize(infoB)) * 0.5;
-    double cellSize = std::max(avgSize, gapTolerance * 2.0);
-    cellSize = std::max(cellSize, 1e-10);
-    double cosThresh = std::cos(normalAngleDeg * 3.14159265358979323846 / 180.0);
-
-    // Build grid from B (master)
-    std::unordered_map<CaCellKey, std::vector<int>, CaCellKeyHash> grid;
-    for (int j = 0; j < (int)infoB.size(); ++j) {
-        const auto& fi = infoB[j];
-        double minX=fi.verts[0][0], maxX=minX, minY=fi.verts[0][1], maxY=minY, minZ=fi.verts[0][2], maxZ=minZ;
-        for (int k=1; k<fi.nVerts; ++k) {
-            if (fi.verts[k][0]<minX) minX=fi.verts[k][0]; if (fi.verts[k][0]>maxX) maxX=fi.verts[k][0];
-            if (fi.verts[k][1]<minY) minY=fi.verts[k][1]; if (fi.verts[k][1]>maxY) maxY=fi.verts[k][1];
-            if (fi.verts[k][2]<minZ) minZ=fi.verts[k][2]; if (fi.verts[k][2]>maxZ) maxZ=fi.verts[k][2];
-        }
-        int ixMin=(int)std::floor(minX/cellSize), ixMax=(int)std::floor(maxX/cellSize);
-        int iyMin=(int)std::floor(minY/cellSize), iyMax=(int)std::floor(maxY/cellSize);
-        int izMin=(int)std::floor(minZ/cellSize), izMax=(int)std::floor(maxZ/cellSize);
-        for (int ix=ixMin; ix<=ixMax; ++ix)
-            for (int iy=iyMin; iy<=iyMax; ++iy)
-                for (int iz=izMin; iz<=izMax; ++iz)
-                    grid[{ix,iy,iz}].push_back(j);
-    }
-
-    // Query with A (slave)
-    std::set<std::pair<int,int>> candidates;
-    for (int i = 0; i < (int)infoA.size(); ++i) {
-        const auto& fi = infoA[i];
-        double minX=fi.verts[0][0], maxX=minX, minY=fi.verts[0][1], maxY=minY, minZ=fi.verts[0][2], maxZ=minZ;
-        for (int k=1; k<fi.nVerts; ++k) {
-            if (fi.verts[k][0]<minX) minX=fi.verts[k][0]; if (fi.verts[k][0]>maxX) maxX=fi.verts[k][0];
-            if (fi.verts[k][1]<minY) minY=fi.verts[k][1]; if (fi.verts[k][1]>maxY) maxY=fi.verts[k][1];
-            if (fi.verts[k][2]<minZ) minZ=fi.verts[k][2]; if (fi.verts[k][2]>maxZ) maxZ=fi.verts[k][2];
-        }
-        int ixMin=(int)std::floor(minX/cellSize)-1, ixMax=(int)std::floor(maxX/cellSize)+1;
-        int iyMin=(int)std::floor(minY/cellSize)-1, iyMax=(int)std::floor(maxY/cellSize)+1;
-        int izMin=(int)std::floor(minZ/cellSize)-1, izMax=(int)std::floor(maxZ/cellSize)+1;
-        for (int ix=ixMin; ix<=ixMax; ++ix)
-            for (int iy=iyMin; iy<=iyMax; ++iy)
-                for (int iz=izMin; iz<=izMax; ++iz) {
-                    auto it = grid.find({ix,iy,iz});
-                    if (it == grid.end()) continue;
-                    for (int j : it->second) candidates.insert({i,j});
-                }
-    }
-
-    // Narrow phase
-    std::vector<CaContactPair> results;
-    for (const auto& [i, j] : candidates) {
-        double gap;
-        if (ca_narrowPhaseCheck(infoA[i], infoB[j], gapTolerance, cosThresh, gap)) {
-            results.push_back({pidA, pidB, infoA[i].sourceIndex, infoB[j].sourceIndex, gap});
-        }
-    }
-    return results;
-}
+// 맞닿은 면 찾기는 단독 contact 의 `ct_detectContacting` 하나다(전엔 여기에 같은 셈의 사본이 있었다)
 
 // Get LS-DYNA contact keyword from preset name
 static std::string ca_getContactKeyword(const std::string& type) {
@@ -22445,7 +22232,7 @@ bool ModelAssembler::applyContact(const ContactOperation& op) {
                     std::cout << "[WARN] [contact] No surface for facing filter (slave:"
                               << slavePids[0] << " master:" << masterPids[0] << ")\n";
                 } else {
-                    auto pairs = ca_detectContacting(sFacesAll, mFacesAll, baseMesh_,
+                    auto pairs = ct_detectContacting(sFacesAll, mFacesAll, baseMesh_,
                         slavePids[0], masterPids[0], act.tolerance, act.normalAngle);
                     if (pairs.empty()) {
                         std::cout << "[WARN] [contact] No facing segments between PID "
@@ -22533,7 +22320,7 @@ bool ModelAssembler::applyContact(const ContactOperation& op) {
                 };
                 auto sFaces = surface(act.slave);
                 auto mFaces = surface(act.master);
-                auto pairs = ca_detectContacting(sFaces, mFaces, baseMesh_,
+                auto pairs = ct_detectContacting(sFaces, mFaces, baseMesh_,
                     slavePid, masterPid, act.tolerance, act.normalAngle);
                 std::cout << "[contact] Detected " << pairs.size() << " facing pairs between PID "
                           << slavePid << " and PID " << masterPid << "\n";
@@ -22611,7 +22398,7 @@ bool ModelAssembler::applyContact(const ContactOperation& op) {
                             continue;
                     }
 
-                    auto pairs = ca_detectContacting(pidFaces[pidA], pidFaces[pidB],
+                    auto pairs = ct_detectContacting(pidFaces[pidA], pidFaces[pidB],
                         baseMesh_, pidA, pidB, act.tolerance, act.normalAngle);
                     if (pairs.empty()) continue;
 
