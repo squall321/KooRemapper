@@ -635,6 +635,19 @@ async def get_report(
     return ok(_with_peak(ReportRead.model_validate(r).model_dump(), await camp_svc.peak_provenance_of(db, r.id)))
 
 
+@router.get("/reports/{report_id}/headline")
+async def report_headline(
+    request: Request,
+    report_id: str,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """리포트가 말하는 결론 — 가장 나쁜 파트 · 방향 · 쏠림 · 앞 리포트와의 차이를 문장으로, 어디까지 믿을 수 있는지와 묶은 소견도 같이."""
+    r = await _require_report(db, user, report_id, request)
+    data = await svc.report_headline(db, r, user_id=user.id, affiliation=verified_affiliation(request.headers, user.email, settings.heax_gateway_secret), viewer=user)
+    return ok(_with_peak(data, await camp_svc.peak_provenance_of(db, r.id)))
+
+
 @router.get("/reports/{report_id}/query")
 async def query_report_facts(
     request: Request,

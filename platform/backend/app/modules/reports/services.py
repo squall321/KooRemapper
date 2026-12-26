@@ -23,7 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 import json
 
 from app.models import SOURCE_SELF, ImpactCase, ImpactReport, OntoObject, OntoRelation, Session, SessionFile
-from app.reports import analyze, blockstore, cad_bundle, onto_package, parser, render_result
+from app.reports import analyze, blockstore, cad_bundle, headline, onto_package, parser, render_result
 from app.modules.auto import services as auto_svc
 from app.modules.campaigns import services as camp_svc
 from app.modules.reports import bridges
@@ -1087,6 +1087,22 @@ async def directional(db: AsyncSession, report: ImpactReport, part_id: int | Non
     )).scalars())
     res = analyze.directional(cases, report.kind, report.parts, part_id)
     return {"report_id": report.id, **res}
+
+
+async def report_headline(db: AsyncSession, report: ImpactReport, *, user_id: int, affiliation: str = "", viewer=None) -> dict:
+    """리포트의 결론(app/reports/headline.py). 같은 세션 · 같은 종류 · 같은 높이의 앞 리포트가 있고 부른 사람이 읽을 수 있으면 그것과도 견준다."""
+    cases = list((await db.execute(select(ImpactCase).where(ImpactCase.report_id == report.id))).scalars())
+    prev = None
+    if report.session_id and report.drop_height is not None:
+        prev = (await db.execute(
+            select(ImpactReport.id, ImpactReport.label, ImpactReport.project_name, ImpactReport.n_cases, ImpactReport.worst_stress, ImpactReport.worst_g, ImpactReport.summary)
+            .where(_readable_scope(user_id, affiliation, viewer), ImpactReport.session_id == report.session_id, ImpactReport.kind == report.kind,
+                   ImpactReport.drop_height == report.drop_height, ImpactReport.created_at < report.created_at)
+            .order_by(ImpactReport.created_at.desc(), ImpactReport.id.desc()).limit(1))).first()
+    previous = prev and {"id": prev.id, "label": prev.label or prev.project_name or prev.id, "n_cases": prev.n_cases, "peak_stress": prev.worst_stress, "peak_g": prev.worst_g,
+                         "unit_system": ((prev.summary or {}).get("unit_system") or {}).get("id")}
+    return {"report_id": report.id, **headline.headline(report.kind, report.parts, cases, summary=report.summary, sim_params=report.sim_params, findings=report.findings, previous=previous),
+            "previous": previous and {k: previous[k] for k in ("id", "label", "n_cases")}}
 
 
 # 분석 프리미티브·각도군 코어는 analyze(DB-free)로 옮겼다 — 서비스·CLI 공유. 이름 하위호환 재노출.
