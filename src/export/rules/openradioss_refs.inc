@@ -229,4 +229,5 @@
 {"*MAT_SPRING_INELASTIC", 0, 1, 'F', 0},
 {"*MAT_SEATBELT", 0, 2, 'F', 0},
 {"*MAT_SEATBELT", 0, 3, 'F', 0},
+{"*MAT_ADD_THERMAL_EXPANSION", 0, 0, 'P', 0},
 {"*MAT_ADD_THERMAL_EXPANSION", 0, 1, 'F', 0},

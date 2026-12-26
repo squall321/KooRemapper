@@ -2689,7 +2689,7 @@ def erosion(run):
     r = one(*plain, f10(0, 0, 0, 0, 0, 0, 0, 5), f10(5, 20, 0.3, 2.0, 1.5), f10("1.0E-05", 0.7))
     check("★읽히지 않는 파손 조건(LCFLD · ENGCRT)은 dropped 로, 나머지 칸도 말한다", run.cls(A) == "dropped" and all(x in run.why(A) for x in ("LCFLD 5", "ENGCRT 2", "RADCRT 1.5", "DTEFLT", "VOLFRAC 0.7")) and "EPSTHIN" not in run.why(A) and "LCREGD" not in run.why(A), run.why(A))
     # 손상 모형 — starter 는 IDAM 이 있고 NCS 가 1 이하면 /FAIL/TAB2 · INIEVO 만 만들고 카드 1 · 2 의 파손값을 하나도 읽지 않는다(안쪽 값으로 재 봄)
-    model = {1: [f10(1, 1.0, 5, 0.3, 2.0), f10(5, 20, 0.3, 2.0, 1.5), f10("1.0E-05", 0.7)], -1: [f10(-1, 0.0), f10(0.0, 5), f10(0.0, 0.0, 0.1)]}
+    model = {1: [f10(1, 1.0, 5, 0.3, 2.0), f10(5, 20, 0.3, 5, 1.5), f10("1.0E-05", 0.7)], -1: [f10(-1, 0.0), f10(0.0, 5), f10(0.0, 0.0, 0.1)]}
     for idam, rows in model.items():
         one(f10(1, 1234.0, 100.0, 1234.0, 0.3), f10(0.0, 1234.0, 300.0), *rows)
         check("★손상 모형(IDAM %d)과 함께 적은 파손값은 읽히지 않는다고 말한다" % idam, run.cls(A) == "dropped" and all(x in run.why(A) for x in ("IDAM %d" % idam, "MXPRES 100", "EFFEPS 0.3", "SIGVM 300")) and "SIGP1" not in run.why(A) and "MNEPS" not in run.why(A), run.why(A))
@@ -2702,6 +2702,39 @@ def erosion(run):
     check("★쉼표로 적은 카드에서도", [float(x or 0) for x in cells(r[0])[:4]] == [1, 0, 0, 0.5] and [float(x or 0) for x in cells(r[1])[:2]] == [-50, 0], r)
     r = one(f10(1, 1234.0, 1234.0), f10(-50.0, 1234.0), wide=True)
     check("★LONG 덱에서도", [float(x or 0) for x in cells(r[0], 20)[:3]] == [1, 0, 0] and [float(x or 0) for x in cells(r[1], 20)[:2]] == [-50, 0], r)
+    # 덱에 없는 곡선 · 재질 — starter 는 그 칸 · 그 카드를 말없이 지나치고, 손상 모형의 LCSDG · P1 · Q1 이면 멈춘다(오류 3000 · 2088 · 2089 — 재 봄)
+    def put(l, c, v):
+        f = (cells(l) + ["0"] * 8)[:8]
+        f[c] = str(v)
+        return f10(*f)
+    Z, O, D = f10(1, 0.0, 0.0, 0.0, 0.3, 0.0, 1.0, 1.0), f10(*[0] * 8), f10(1, 1.0, 5, 0.3, 2.0, 0.0, 0.0, 0)
+    for name, r, c, v, rows in (("SIGVM", 1, 2, -9, [Z, O]), ("MXEPS", 1, 3, -9, [Z, O]), ("LCREGD", 2, 7, 9, [Z, O, O]), ("LCEPS12", 3, 5, 9, [Z, O, O, O]), ("LCEPS13", 3, 6, 9, [Z, O, O, O]), ("LCEPSMX", 3, 7, 9, [Z, O, O, O]),
+                                ("ECRIT", 2, 3, -9, [Z, O, D, O]), ("FADEXP", 2, 6, -9, [Z, O, D, O]), ("LCREGD", 2, 7, 9, [Z, O, D, O]), ("LCSRS", 3, 3, 9, [Z, O, D, O])):
+        at = lambda v: one(*[put(l, c, v) if i == r else l for i, l in enumerate(rows)])
+        model = " · 손상 모형" if D in rows else ""
+        g = at(v)
+        check("★%s 의 곡선이 덱에 없으면 그 칸을 비우고 말한다%s" % (name, model), num(g[r])[c] == 0 and run.cls(A) == "dropped" and "덱 결함 — 곡선 9 이 덱에 없다(%s)" % name in run.why(A), (g, run.why(A)))
+        g = at(5 if v > 0 else -5)
+        check("덱에 있는 곡선이면 %s 는 그대로다%s" % (name, model), num(g[r])[c] == (5 if v > 0 else -5) and "덱에 없다" not in run.why(A), (g, run.why(A)))
+    for name, rows in (("LCSDG", [Z, O, put(D, 2, 9), O]), ("P1", [Z, O, f10(-1), f10(0.0, 9), f10(0.0, 0.0, 0.1)]), ("Q1", [Z, O, f10(-1), f10(0.0, 5), f10(0.0, 0.0, -9)])):
+        g = one(*rows)
+        check("★손상 모형의 %s 가 가리키는 곡선이 덱에 없으면 카드를 뺀다 — 그대로면 starter 가 멈춘다" % name, not any(g) and run.cls(A) == "dropped" and all(x in run.why(A) for x in ("곡선 9 이 덱에 없다", name, "멈춘다")), (g, run.why(A)))
+    g = one(f10(99, 0.0, 100.0), O)
+    check("★MID 가 덱에 없으면 카드를 뺀다 — 그대로면 말없이 사라진다", not any(g) and run.cls(A) == "dropped" and "덱 결함 — 재질 99 이 덱에 없다" in run.why(A), (g, run.why(A)))
+    g = one(f10(99, 0.0, 100.0), O, base=BASE + UNSOLVED + ["*MAT_ELASTIC", f10("&nope", "7.85E-09", "2.10E+05", 0.3)])
+    check("번호를 풀지 못한 재질이 있으면 없다고 단정하지 않는다", any(g) and "확인하지 못했다" in run.why(A) and "덱에 없다" not in run.why(A), (g, run.why(A)))
+    g = one(f10(2, 0.0, 100.0), O, base=BASE[:-2] + [f10(2, "7.85E-09", "2.10E+05", 0.3)] + END)
+    check("한 키워드 아래 둘째로 적은 재질도 있는 것이다", any(g) and "덱에 없다" not in run.why(A), (g, run.why(A)))
+    g = one(f10(1, -9.0, -9.0, -9.0, 0.3), f10(0.0, -9.0, -9.0, -9.0))
+    check("제외 번호와 같은 칸은 곡선 번호가 아니다", num(g[1])[1:4] == [0, 0, 0] and "곡선 9" not in run.why(A), (g, run.why(A)))
+    g = one("1,0,0,0,0.3", "0,0,-9")
+    check("★쉼표로 적은 카드의 없는 곡선도", float(cells(g[1])[2] or 0) == 0 and "곡선 9 이 덱에 없다(SIGVM)" in run.why(A), (g, run.why(A)))
+    g = one(Z, put(O, 2, -9), wide=True)
+    check("★LONG 덱의 없는 곡선도", float(cells(g[1], 20)[2] or 0) == 0 and "곡선 9 이 덱에 없다(SIGVM)" in run.why(A), (g, run.why(A)))
+    X = "*MAT_ADD_THERMAL_EXPANSION"
+    for pid, gone in ((9, True), (1, False)):
+        rc, o, _ = run(BASE + CURVES + [X, f10(pid, 5, 1.0)])
+        check("★열팽창의 파트가 덱에 없으면 카드를 뺀다 — 그대로면 말없이 사라진다" if gone else "열팽창의 파트가 있으면 그대로다", bool(o.of(X)) != gone and ("파트 9" in run.why(X)) == gone, (o.of(X), run.why(X)))
     H = "*HOURGLASS"
     run(BASE + [H, f10(3, 4, 0.1, 1, 1.5, 0.06, 0.2, 0.3)])
     check("★*HOURGLASS 의 QB · QW 를 말한다", "QB" in run.why(H) and "0.2" in run.why(H) and "QW 0.3" in run.why(H), run.why(H))

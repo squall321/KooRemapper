@@ -42,6 +42,7 @@
 
 #include "commands/contact_helpers.h"   // ct_parseContacts — 접촉 카드 자리의 정본
 #include "commands/kw_util.h"           // kw_setField — 칸 하나를 제자리에서
+#include "parser/MaterialIds.h"          // matids::inUse — 한 키워드 아래 쌓인 재질까지
 #include "parser/NewNodeRefs.h"          // realField — 실수 하나를 칸에
 #include "util/MidNodeOrder.h"           // midorder::tet10Edges
 #include "util/StrictJson.h"
@@ -811,12 +812,48 @@ void OrWriter::prony(size_t b, Ledger& led) {
 }
 
 // *MAT_ADD_EROSION → /FAIL/GENE1 — 제외 번호(EXCL)는 읽히지 않아 그 번호를 적은 칸이 파손값이 되고, 곡선으로 준 SIGP1(음수)은 그 크기의 응력이 된다(재 봄 · fail_gene1_s.F:420-432)
-void OrWriter::erosion(size_t b, Ledger& led) {
-    if (bare(B(b).keyword) != "*MAT_ADD_EROSION") return;
+// 덱에 없는 재질의 카드와 덱에 없는 곡선의 칸은 starter 가 말없이 지나친다 — 카드째 · 칸만 빼고 말한다. 손상 모형의 LCSDG · P1 · Q1 은 곡선이 없으면 멈춘다(오류 3000 · 2088 · 2089 — 모두 재 봄)
+bool OrWriter::erosion(size_t b, Ledger& led) {
+    if (bare(B(b).keyword) != "*MAT_ADD_EROSION") return true;
     static const char* const kNames[2][8] = {{"", "", "MXPRES", "MNEPS", "EFFEPS", "", "", ""}, {"MNPRES", "SIGP1", "SIGVM", "MXEPS", "EPSSH", "", "", ""}};      // 제외 번호가 있을 때 0 도 파손값인 칸(VOLEPS 의 0 은 늘 빼는 값이다)
     const int bi = static_cast<int>(b);
     const auto rows = cardsOf(b);
     const double excl = rows.empty() ? 0 : realOf(cut(b, rows[0]), 1);
+    const long long idam = rows.size() < 3 ? 0 : intOf(cut(b, rows[2]), 0);
+    if (const auto head = rows.empty() ? std::vector<std::string>() : cut(b, rows[0]); !rows.empty() && !unread(head, 0) && !material(idOf(head, 0)) && !matids::inUse(L()).count(idOf(head, 0))) {
+        const std::string name = "재질 " + std::to_string(idOf(head, 0));
+        bool open = false;                             // 번호를 풀지 못한 재질이 있다
+        for (size_t k = 0; k < out_.size() && !open; ++k)
+            if (starts(B(k).keyword, "*MAT_") && !starts(B(k).keyword, "*MAT_ADD_")) if (const auto r = cardsOf(k); !r.empty()) open = unread(cut(k, r[0]), 0);
+        if (!open) {
+            led.drop(bi, kDeckFault + name + " 이 덱에 없다 — 파손 기준을 뺐다(그대로면 starter 가 말없이 지나친다)");
+            leaveOut(b, "its material is not in the deck");
+            return false;
+        }
+        led.mark(bi, Cls::Approx, name + " 이 덱에 있는지 확인하지 못했다 — 번호를 풀지 못한 변수로 적은 재질이 있다");
+    }
+    struct CurveCell { size_t row, col; const char* name; bool negative, needed; };       // 음수일 때만 곡선인 칸 · 곡선이 없으면 starter 가 멈추는 칸
+    std::vector<CurveCell> cells = {{1, 2, "SIGVM", true, false}, {1, 3, "MXEPS", true, false}, {2, 7, "LCREGD", false, false}};
+    if (!idam) cells.insert(cells.end(), {{3, 5, "LCEPS12", false, false}, {3, 6, "LCEPS13", false, false}, {3, 7, "LCEPSMX", false, false}});
+    if (idam > 0) cells.insert(cells.end(), {{2, 2, "LCSDG", false, true}, {2, 3, "ECRIT", true, false}, {2, 6, "FADEXP", true, false}, {3, 3, "LCSRS", false, false}});
+    for (size_t r = 3; idam < 0 && r + 1 < rows.size() && r < 3 + 2 * static_cast<size_t>(-idam); r += 2) cells.insert(cells.end(), {{r, 1, "P1", false, true}, {r + 1, 2, "Q1", true, true}});
+    for (const CurveCell& c : cells) {
+        if (c.row >= rows.size()) continue;
+        const auto f = cut(b, rows[c.row]);
+        const double v = realOf(f, c.col);
+        if (v == 0 || (c.negative && v > 0) || (excl != 0 && v == excl)) continue;
+        const int id = std::abs(idOf(f, c.col));
+        const std::string why = noCurve(id);
+        if (why.empty() && curvesOpen_ && !curves_.count(id)) led.mark(bi, Cls::Approx, std::string(c.name) + " 의 곡선 " + std::to_string(id) + " 이 덱에 있는지 확인하지 못했다 — 번호를 풀지 못한 변수로 적은 곡선이 있다");
+        if (why.empty()) continue;
+        if (c.needed) {
+            led.drop(bi, why + "(손상 모형 IDAM " + std::to_string(idam) + " 의 " + c.name + ") — 파손 기준을 뺐다(그대로면 starter 가 멈춘다)");
+            leaveOut(b, "it uses a curve that is not in this file");
+            return false;
+        }
+        setCell(b, rows[c.row], c.col, "0");
+        led.mark(bi, Cls::Dropped, why + "(" + c.name + ") — 그 칸을 비웠다. 그대로 두어도 starter 는 말없이 지나친다");
+    }
     std::string zero, unreadCells, lost;
     for (size_t r = 0; r < 2 && r < rows.size(); ++r) {
         const auto f = cut(b, rows[r]);
@@ -838,8 +875,8 @@ void OrWriter::erosion(size_t b, Ledger& led) {
         rewrites_.push_back("*MAT_ADD_EROSION " + std::to_string(intOf(cut(b, rows[0]), 0)) + " 의 제외 번호(EXCL)를 적은 칸을 빈 칸으로");
     }
     if (!zero.empty()) led.mark(bi, Cls::Dropped, "제외 번호(EXCL)가 있는 카드에서 0 으로 적은 파손 조건(" + zero + ")은 옮기지 못했다 — starter 는 0 을 조건이 없는 것으로 읽는다");
-    if (rows.size() < 3) return;
-    if (const long long idam = intOf(cut(b, rows[2]), 0)) {              // 손상 모형 — 셋째 줄부터 뜻이 다르고, NCS 가 1 이하면 그 모형만 읽힌다(재 봄 · convertmats.cxx:7126-7400)
+    if (rows.size() < 3) return true;
+    if (idam) {                                        // 손상 모형 — 셋째 줄부터 뜻이 다르고, NCS 가 1 이하면 그 모형만 읽힌다(재 봄 · convertmats.cxx:7126-7400)
         static const char* const names[2][8] = {{"", "", "MXPRES", "MNEPS", "EFFEPS", "VOLEPS", "", ""}, {"MNPRES", "SIGP1", "SIGVM", "MXEPS", "EPSSH", "SIGTH", "IMPULSE", "FAILTM"}};
         std::string set;
         for (size_t r = 0; r < 2; ++r) {
@@ -849,7 +886,8 @@ void OrWriter::erosion(size_t b, Ledger& led) {
         }
         const std::string model = "손상 모형(IDAM " + std::to_string(idam) + ")";
         if (!set.empty() && realOf(cut(b, rows[0]), 7) <= 1) led.mark(bi, Cls::Dropped, model + "과 함께 적은 파손 조건은 읽히지 않는다 — " + set + "(NCS 가 1 이하면 starter 는 손상 모형만 만든다)");
-        return led.mark(bi, Cls::Approx, model + "의 줄은 칸마다는 재지 않았다");
+        led.mark(bi, Cls::Approx, model + "의 줄은 칸마다는 재지 않았다");
+        return true;
     }
     const struct { size_t row, col; const char* name; bool criterion; } unseen[] = {{3, 0, "LCFLD", true}, {3, 3, "ENGCRT", true}, {3, 4, "RADCRT", false}, {4, 0, "DTEFLT", false}, {4, 1, "VOLFRAC", false}};
     for (const auto& u : unseen) {
@@ -859,6 +897,7 @@ void OrWriter::erosion(size_t b, Ledger& led) {
     }
     if (!lost.empty()) led.mark(bi, Cls::Dropped, "starter 가 읽지 않는 파손 조건이 있다 — " + lost);
     if (!unreadCells.empty()) led.mark(bi, Cls::Approx, "starter 가 읽지 않는 칸이 있다 — " + unreadCells);
+    return true;
 }
 
 // `1,,2` → `1,0,2` — 첫 낱말이 숫자이고 빈 칸 말고는 모두 숫자인 줄만(제목 줄은 건드리지 않는다)
@@ -2113,7 +2152,7 @@ std::string OrWriter::plan(Ledger& led) {
         composite(b, led);
         partOptions(b, led);
         prony(b, led);
-        erosion(b, led);
+        if (!erosion(b, led)) continue;
         if (kw != "*TITLE" && !o.whole) freeBlanks(b);
         unbreakable(b, led);
         renameContact(b);

@@ -103,6 +103,9 @@ private:
     std::set<char> open_;                  // 번호를 풀지 못한 카드가 있는 갈래(rules/openradioss_refs.inc 의 글자) — 덱에 없는 번호라고 단정하지 않는다
     std::map<size_t, std::set<std::string>> undefined_;   // 정의가 어디에도 없는 변수를 써서 뺀 블록 → 그 변수들
     std::map<size_t, std::string> curveless_;             // 낸 파일에 없는 곡선을 써서 뺀 블록 → 그 까닭(정의 없는 변수 때문이면 undefined_ 에 든다)
+    struct CurveAt { size_t block; bool in; std::set<std::string> names; };      // 곡선 · 표의 첫 정의 — 블록 · 낸 파일에 있는가 · 그것이 쓰는 정의 없는 변수
+    std::map<int, CurveAt> curves_;
+    bool curvesOpen_ = false;              // 번호를 풀지 못한 곡선이 있다 — 덱에 없는 번호라고 단정하지 않는다
     std::set<int> sph_;                    // 입자(*ELEMENT_SPH)가 쓰는 파트 가운데 섹션이 남는 *SECTION_SPH 인 것
     std::set<int> gone_;                   // 요소도 재질 · 섹션도 없어 뺀 파트
     int stop_ = -1;                        // 끝 시각을 정하는 *CONTROL_TERMINATION 블록 — 뒤의 것
@@ -139,6 +142,7 @@ private:
     std::vector<Card> cardsWithId(size_t b) const;     // *BOUNDARY_SPC_* · *BOUNDARY_PRESCRIBED_MOTION_* · idPerCard — ID 줄이 벌마다 낄 수 있고 둘째 카드가 딸린다
     std::pair<char, std::vector<Card>> definitions(size_t b) const;      // *DEFINE_* 의 갈래(rules/openradioss_refs.inc 의 글자)와 번호마다 한 벌
     void lostCurves(Ledger& led);
+    std::string noCurve(int id) const;                 // 낸 파일에 없는 곡선이면 까닭 — 있거나 없다고 단정하지 못하면 빈 글자
     std::vector<std::vector<size_t>> cardGroups(size_t b) const;         // 블록의 카드마다 그 줄들
     std::vector<Card> nodalBodies(size_t b) const;     // *CONSTRAINED_NODAL_RIGID_BODY* — 강체마다 제목 · Card 1 · 옵션 카드
     std::vector<Card> partCards(size_t b) const;       // *PART 와 옵션이 붙은 꼴 — 제목 · 번호 줄 · 옵션 카드(적층은 빈 목록)
@@ -205,7 +209,7 @@ private:
     void composite(size_t b, Ledger& led);
     void partOptions(size_t b, Ledger& led);
     void prony(size_t b, Ledger& led);
-    void erosion(size_t b, Ledger& led);
+    bool erosion(size_t b, Ledger& led);               // 카드를 뺐으면 거짓
     bool usedBy(int mid, const char* letters) const;
     void freeBlanks(size_t b);
     void renameContact(size_t b);

@@ -645,20 +645,23 @@ std::vector<std::vector<size_t>> OrWriter::cardGroups(size_t b) const {
     return v;
 }
 
+std::string OrWriter::noCurve(int id) const {
+    const auto c = curves_.find(id);
+    if (!id || (c == curves_.end() ? curvesOpen_ : c->second.in)) return {};
+    return c == curves_.end() ? std::string(kDeckFault) + "곡선 " + std::to_string(id) + " 이 덱에 없다" : "옮기지 못한 곡선 " + std::to_string(id) + " 을 가리킨다";
+}
+
 // 낸 파일에 없는 곡선(정의 없는 변수를 써서 뺀 것 · starter 가 받지 않는 꼴 · 덱에 없는 번호)을 쓰는 표와, 그런 곡선 · 표를 쓰는 재질도 뺀다 — 남기면 표의 값이 다음 곡선과
 // 짝이 되거나 starter 가 멈춘다(오류 781 · 2000 · 3088 — 재 봄). 재질은 탄성으로 대신한다
 void OrWriter::lostCurves(Ledger& led) {
-    struct State { size_t block; bool in; std::set<std::string> names; };
-    std::map<int, State> curves;                       // 곡선 · 표의 번호 → 그 첫 정의 — 블록 · 낸 파일에 있는가 · 그것이 쓰는 정의 없는 변수
-    bool unknown = false;                              // 번호를 풀지 못한 곡선이 있다 — 덱에 없는 번호라고 단정하지 않는다
     for (size_t b = 0; b < out_.size(); ++b) {
         const auto [k, cards] = definitions(b);
         const auto u = undefined_.find(b);
         const bool lost = u != undefined_.end();
         if (k == 'f') for (const Card& c : cards) {
             const auto f = cut(b, c.line);
-            if (unread(f, 0) && !lost) unknown = true;
-            else curves.emplace(idOf(f, 0), State{b, !lost && stays(b, led), lost ? u->second : std::set<std::string>()});
+            if (unread(f, 0) && !lost) curvesOpen_ = true;
+            else curves_.emplace(idOf(f, 0), CurveAt{b, !lost && stays(b, led), lost ? u->second : std::set<std::string>()});
         }
     }
     auto drop = [&](size_t b, const std::string& why, const std::set<std::string>& names) {
@@ -667,18 +670,18 @@ void OrWriter::lostCurves(Ledger& led) {
         if (names.empty()) curveless_[b] = why; else undefined_[b] = names;
     };
     auto lost = [&](size_t b, int id) {                // 그 곡선이 낸 파일에 없으면 카드를 뺀다
-        const auto c = curves.find(id);
-        if (!id || (c == curves.end() ? unknown : c->second.in)) return false;
-        if (c == curves.end()) drop(b, std::string(kDeckFault) + "곡선 " + std::to_string(id) + " 이 덱에 없다", {});
-        else drop(b, "옮기지 못한 곡선 " + std::to_string(id) + " 을 가리킨다", std::set<std::string>(c->second.names));
+        const std::string why = noCurve(id);
+        if (why.empty()) return false;
+        const auto c = curves_.find(id);
+        drop(b, why, c == curves_.end() ? std::set<std::string>() : std::set<std::string>(c->second.names));
         return true;
     };
     for (size_t b = 0; b < out_.size(); ++b) {
         const std::string kw = bareTitle(B(b).keyword);
         const auto rows = cardsOf(b);
         if ((kw != "*DEFINE_TABLE" && kw != "*DEFINE_TABLE_2D") || undefined_.count(b) || rows.empty()) continue;
-        const auto me = curves.find(idOf(cut(b, rows[0]), 0));
-        if (me != curves.end() && me->first && me->second.block != b) continue;      // 뒤에서 다시 정의한 표는 laterCards 가 뺀다
+        const auto me = curves_.find(idOf(cut(b, rows[0]), 0));
+        if (me != curves_.end() && me->first && me->second.block != b) continue;      // 뒤에서 다시 정의한 표는 laterCards 가 뺀다
         const size_t values = rows.size() - 1;
         bool gone = false;
         if (!values) { drop(b, std::string(kDeckFault) + "표에 값이 없다", {}); gone = true; }
@@ -697,7 +700,7 @@ void OrWriter::lostCurves(Ledger& led) {
                 gone = true;
             }
         }
-        if (const auto u = undefined_.find(b); gone && me != curves.end()) { me->second.in = false; if (u != undefined_.end()) me->second.names = u->second; }
+        if (const auto u = undefined_.find(b); gone && me != curves_.end()) { me->second.in = false; if (u != undefined_.end()) me->second.names = u->second; }
     }
     for (size_t b = 0; b < out_.size(); ++b)
         for (const Ref& f : kRefs) {
@@ -945,7 +948,7 @@ void OrWriter::refs(Ledger& led) {
                     if (only) { led.mark(bi, Cls::Dropped, why + (k == 'o' ? " — 스프링의 방향이 사라지고 두 절점을 잇는 방향이 된다" : "")); continue; }
                     any = true;
                     if (!f.period && !(wall && cards.size() > 1)) {
-                        led.drop(bi, why + " — 카드를 뺐다(그대로면 모델 전체에 걸리거나 starter 가 멈춘다)");
+                        led.drop(bi, why + (starts(kw, "*MAT_ADD_") ? " — 카드를 뺐다(그대로면 starter 가 말없이 지나친다)" : " — 카드를 뺐다(그대로면 모델 전체에 걸리거나 starter 가 멈춘다)"));
                         leaveOut(b, "what it points to is not in this file");
                         break;
                     }

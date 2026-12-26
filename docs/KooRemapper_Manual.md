@@ -9974,6 +9974,8 @@ UG = Abaqus Analysis User's Guide 2016, ER = ANSYS Element Reference 18.2, gmsh 
   - `*MAT_ADD_EROSION` 의 제외 번호(EXCL)는 읽히지 않는다 — 그대로면 그 번호가 파손값이 되므로(EXCL 1234 면 1234 MPa 에서 깨진다 — 재 봄) 그 번호를 적은 칸을 비우고, 그때 0 으로 적은 MNPRES 는 아주 작은 음수로 적는다. 곡선으로 준
     SIGP1(음수)은 곡선 번호가 응력으로 읽히므로 빼고 `dropped` 로 말한다. 읽히지 않는 조건(LCFLD · ENGCRT)도 `dropped` 다. 적분점이 여럿인 솔리드는 NUMFIP 과 상관없이 부피의 절반이 깨져야 지워진다.
     손상 모형(IDAM)을 함께 쓰는 카드는 /FAIL/TAB2 · /FAIL/INIEVO 로 읽히고, NCS 가 1 이하면 카드 1 · 2 의 파손값은 하나도 읽히지 않아 `dropped` 로 말한다(2026-12-24, starter 안쪽 값으로 재 봄).
+    덱에 없는 것을 가리키면 「덱 결함」 이다(2026-12-26, 재 봄) — MID 가 없으면 카드를 빼고, 곡선 칸(SIGVM · MXEPS · LCREGD · LCEPS12 · LCEPS13 · LCEPSMX · ECRIT · FADEXP · LCSRS)이면 그 칸을 비운다. 둘 다 그대로 두면 starter 가
+    말없이 지나친다. 손상 모형의 LCSDG · P1 · Q1 은 곡선이 없으면 starter 가 멈추므로(오류 3000 · 2088 · 2089) 카드를 뺀다. `*MAT_ADD_THERMAL_EXPANSION` 의 파트가 덱에 없을 때도 카드를 뺀다.
   - 재질 · 섹션 · `*PART` 카드가 덱에 아예 없으면 파일은 쓰되 `dropped` 와 `target_detail.parts_without_material` · `parts_without_section` 으로 말한다 — starter 는
     그 파일에서 멈춘다.
 
