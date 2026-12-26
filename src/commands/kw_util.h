@@ -136,16 +136,28 @@ inline std::string kw_fixedFromFree(const std::string& line, int width = 10) {
     return out;
 }
 
-// 칸이 어긋난 줄(공백으로 벌린 카드 — 정본 리더는 토큰으로 읽는다)을 칸 폭에 맞춰 다시 적는다 — 칸 자리에 쓰기 전에. 고정폭 · 쉼표 줄은 그대로
+// 카드 줄을 칸 폭에 맞춰(오른쪽으로 붙여) 다시 적는다 — 칸 자리에 쓰기 전에. 칸이 어긋난 줄(공백으로 벌린 카드 — 정본 리더는 토큰으로 읽는다)과 칸 안에는
+// 들었지만 오른쪽 끝에 붙지 않은 줄(왼쪽으로 붙여 적은 카드)이 그렇다 — 뒤의 것을 그대로 두고 한 칸만 오른쪽으로 붙여 쓰면 옆 칸의 글자와 맞붙어, 공백으로
+// 가르는 리더가 「2」 와 「0」 을 20 으로 읽었다(2026-12-26). 이미 오른쪽에 맞은 고정폭 · 쉼표 줄은 그대로이고, 카드 뒤의 글(`$` · 80 칸 뒤)은 남는다
 inline std::string kw_aligned(const std::string& line, int width = 10) {
     if (KooRemapper::cards::commaCard(line)) return line;
-    const std::string body = line.substr(0, line.find('$'));
+    const std::string body = line.substr(0, KooRemapper::cards::cardLength(line, width));
     const auto cells = kw_tok10(body, width);
-    if (std::none_of(cells.begin(), cells.end(), [](const std::string& t) { return t.find_first_of(" \t") != std::string::npos; })) return line;
-    std::istringstream in(body);
-    std::string out, t;
-    while (in >> t) out += (out.empty() ? "" : ",") + t;
-    return kw_fixedFromFree(out, width);
+    std::string out;
+    if (KooRemapper::cards::misalignedCells(cells, width)) {
+        std::istringstream in(body);
+        for (std::string t; in >> t;) out += (out.empty() ? "" : ",") + t;
+        out = kw_fixedFromFree(out, width);
+    } else {
+        bool right = true;
+        for (const std::string& t : cells) {
+            out += std::string(width - t.size(), ' ') + t;
+            right = right && (t.empty() || (body.size() >= out.size() && body[out.size() - 1] == t.back()));
+        }
+        if (right) return line;
+    }
+    if (out.size() < body.size()) out.resize(body.size(), ' ');
+    return out + line.substr(body.size());
 }
 
 // Set a fixed-width field at [pos, pos+width) in a line (right-aligned)

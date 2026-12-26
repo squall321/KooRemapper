@@ -265,9 +265,9 @@ std::vector<CurElformSection> ma_mainElformSections(const std::vector<std::strin
     return out;
 }
 
-// 카드의 k 째 칸을 그 폭 그대로 새 수로 — 쉼표 꼴은 칸을 다시 잇는다(주 덱 줄을 제자리에서 고친다 · 나머지 글은 바이트 그대로)
+// 카드의 k 째 칸을 그 폭 그대로 새 수로 — 쉼표 꼴은 칸을 다시 잇는다(주 덱 줄을 제자리에서 고친다 · 나머지 글은 바이트 그대로 — 칸에 맞지 않은 줄은 `kw_aligned`)
 static std::string g2_spliceField(const std::string& line, int fw, size_t k, long long v) {
-    std::string body = line;
+    std::string body = kw_aligned(line, fw);
     while (!body.empty() && (body.back() == '\r' || body.back() == '\n')) body.pop_back();
     if (cards::commaCard(body)) {
         auto f = deckscan::cardFields(body, fw);
@@ -19862,7 +19862,7 @@ static std::vector<std::string> md_substituteCardPid(const std::string& cardText
 }
 
 static std::string md_updatePartTmid(const std::string& partDataLine, int tmid, int cw = 10) {
-    return kw_setField(partDataLine, 7 * cw, cw, std::to_string(tmid));   // TMID 는 여덟째 칸 — LONG 이면 칸 폭 20
+    return kw_setField(kw_aligned(partDataLine, cw), 7 * cw, cw, std::to_string(tmid));   // TMID 는 여덟째 칸 — LONG 이면 칸 폭 20
 }
 
 // newSid — 이 덱에 새로 쓰는 세트 번호(공용 세트 커서에서 받는다 · 3차 3판 L-16). DB 카드의 세트 번호는 DB 관례(DB MID + 800000)다 —
@@ -25276,7 +25276,7 @@ static FtPartGroup ft_findPartGroup(const std::vector<std::string>& L, int pid) 
 // 카드의 앞 두 칸만 새 수로 — 고정폭(표준 10 칸)은 나머지 글을 바이트 그대로, 쉼표 꼴은 칸을 다시 잇는다, LONG(20 칸)은 칸마다 표준 10 칸으로
 // 다시 쓴다(새 블록은 표준 폭으로 지어 덱 쓰기가 덱 폭으로 넓힌다 — 10 자를 넘는 칸이면 빈 글자)
 static std::string ft_spliceTwo(const std::string& line, int fw, long long a, long long b) {
-    std::string body = line;
+    std::string body = kw_aligned(line, fw);
     while (!body.empty() && (body.back() == '\r' || body.back() == '\n')) body.pop_back();
     if (cards::commaCard(body)) {
         const auto f = deckscan::cardFields(body, fw);
@@ -27843,12 +27843,13 @@ bool ModelAssembler::applyStrip(const StripOperation& op) {
 
 // ── 요소·파트의 절대 참조 (P1-6) ─────────────────────────────────────────────
 // `*PART` 데이터 카드의 PID·SECID·MID — **읽는 쪽(`KFileReader::parsePartSection`)과 같은 순서**로 읽는다.
-// 자유형식 토큰 → 10칸 → 8칸. 이 순서를 바꾸면 같은 덱을 두 곳이 다르게 읽는다.
+// 낱말이 셋 이상이면 `cardcut::partCells`(칸 · 칸이 어긋났으면 낱말) → 10칸 → 8칸. 이 순서를 바꾸면 같은 덱을 두 곳이 다르게 읽는다.
 // ⚠ 10칸 먼저 읽으면 칸이 어긋난 덱(리포 픽스처에 실재한다)에서 SECID 가 빈칸으로 읽혀
 // "그 파트는 정의된 적 없다" 가 되고, 그 파트를 쓰는 요소 전부가 가짜 미정의 참조로 뜬다.
-bool epPartCard3(const std::string& line, int& pid, int& sec, int& mid) {
+bool epPartCard3(const std::string& line, int w, int& pid, int& sec, int& mid) {   // w — 블록 칸 폭
     auto toks = rsTokens(line);
     if (toks.size() >= 3) {
+        toks = cardcut::partCells(line, w);
         pid = rsIntField(toks, 0); sec = rsIntField(toks, 1); mid = rsIntField(toks, 2);
         return true;
     }
@@ -27948,10 +27949,10 @@ ReferenceReport checkElementPartReferences(const std::vector<std::string>& lines
                 const std::string& ln = lines[b.data[m]];
                 if (ln.find('&') != std::string::npos) { ++rep.notChecked; openPart = true; continue; }
                 int pid = 0, sec = 0, mid = 0;
-                if (!epPartCard3(ln, pid, sec, mid)) continue;
+                const size_t bw = keywordFieldWidth(lines[b.kwLine], deckFwRef) >= 20 ? 20 : 10;
+                if (!epPartCard3(ln, static_cast<int>(bw), pid, sec, mid)) continue;
                 if (pid > 0 && sec > 0) {
                     // 제목 줄이 우연히 토큰 3개인 경우는 pid 가 0 이라 여기 오지 않는다.
-                    const size_t bw = keywordFieldWidth(lines[b.kwLine], deckFwRef) >= 20 ? 20 : 10;
                     if (epPartCardMisaligned(ln, bw)) ++rep.notChecked;
                     partIds.insert(pid);
                     // TMID(여덟째 칸)는 블록 칸 폭으로 읽는다 — 콤마 자유형식이거나 칸이 맞는 줄만(어긋난 줄의 토큰 차례는 빈 칸을 건너뛰어 뜻이 없다)
