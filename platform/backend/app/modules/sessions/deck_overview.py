@@ -86,7 +86,7 @@ def _amount(x: float | None, units: tuple[tuple[float, str], ...]) -> str:
         if abs(x) >= scale * 0.9995:
             break
     v = x / scale
-    digits = max(0, 2 - math.floor(math.log10(abs(v)))) if v else 0
+    digits = max(0, 2 - math.floor(math.log10(abs(float(f"{v:.3g}"))))) if v else 0          # 반올림한 값의 자릿수로 — 0.9997 은 1.00 이다
     return f"{v:,.{min(digits, 4)}f}" + (f" {name}" if name else "")
 
 
@@ -204,15 +204,15 @@ def overview(meta: dict | None, *, missing: list[str] | None = None, cards: dict
                      **{k: steps[k] for k in ("rigid", "unknown", "poisson_assumed", "basis")}}
         if not time_step["scaled"] and rows[0]["pid"] not in fast.union(*odd.values()):      # 단위가 틀린 파트면 메시 탓이 아니다
             r = rows[0]
-            smallest = f"가장 작은 요소는 {_title(r)}의 {str(r['element']) + '번 ' if r['element'] else ''}(길이 {r['length']:.3g})입니다. "
+            smallest = f"가장 작은 요소는 {_title(r)}의 {str(r['element']) + '번' if r['element'] else '것'}(길이 {r['length']:.3g})입니다. "
             if group and group["gain"] >= OUTLIER:
                 who = f"{_title(r)} 하나가" if light == 1 else f"가벼운 파트 {light}개가"
-                say("warn", "small_element", f"{who} 시간 간격을 붙잡고 있습니다 — {'이 파트' if light == 1 else '이 파트들'}만 풀면 {group['gain']:.1f}배 빨라집니다",
+                say("warn", "small_element", f"{who} 시간 간격을 붙잡고 있습니다 — {'이 파트' if light == 1 else '이 파트들'}만 풀면 {group['gain']:.3g}배 빨라집니다",
                     f"질량은 모두 합쳐 전체의 {100 * group['share']:.2g}%입니다. {smallest}메시를 키우거나, 가벼우니 그 파트에만 질량 스케일링을 거는 것을 따져 보십시오.", group["pids"], "explicit")
             elif gain and gain >= OUTLIER:
                 m = parts[r["pid"]]["mass"]
                 heavy = f"질량이 전체의 {100 * m / mass:.2g}%라 질량 스케일링을 걸면 움직임이 달라질 수 있습니다. 메시를 키우는 쪽을 먼저 보십시오." if m and mass else "메시를 키울 수 있는지 보십시오."
-                say("warn", "small_element", f"{_title(r)} 하나가 시간 간격을 붙잡고 있습니다 — 이 파트만 풀면 {gain:.1f}배 빨라집니다", smallest + heavy, [r["pid"]])
+                say("warn", "small_element", f"{_title(r)} 하나가 시간 간격을 붙잡고 있습니다 — 이 파트만 풀면 {gain:.3g}배 빨라집니다", smallest + heavy, [r["pid"]])
 
     # ── 해석 설정
     counts = cards if cards is not None else whole_counts(d.meta)
@@ -278,7 +278,7 @@ def overview(meta: dict | None, *, missing: list[str] | None = None, cards: dict
                 "이웃과 절점도 함께 쓰지 않습니다. 다른 파트를 뚫고 지나갑니다." if told else "이웃과 절점을 함께 쓰는 파트면 정상입니다. 덱을 다시 올리면 그것까지 가립니다.", alone, "contact")
     elastic = {i for i in deformable if ELASTIC.search(parts[i]["material"] or "") and not parts[i]["yield"]}
     if len(deformable) >= 3 and len(elastic) >= 0.8 * len(deformable) and (speed or terminated):
-        say("info", "all_elastic", f"변형하는 파트 {len(deformable)}개 가운데 {len(elastic)}개가 탄성 재질입니다", "항복과 파손이 없어 응력이 실제보다 크게 나옵니다. 값의 크기보다 자리와 차례를 보십시오.", op="matdb")
+        say("info", "all_elastic", f"변형하는 파트 {len(deformable)}개" + ("가 모두" if len(elastic) == len(deformable) else f" 가운데 {len(elastic)}개가") + " 탄성 재질입니다", "항복과 파손이 없어 응력이 실제보다 크게 나옵니다. 값의 크기보다 자리와 차례를 보십시오.", op="matdb")
     if facts["size_mm"] and not 0.5 <= max(facts["size_mm"]) <= 2e4:
         say("warn", "size_odd", f"모델의 가장 긴 변이 {max(facts['size_mm']):.3g} mm 입니다", f"밀도로 본 단위계는 {system} 입니다. 길이가 그 단위인지 확인하십시오.")
     if setting["frames"] and setting["frames"] < FEW_FRAMES and speed:

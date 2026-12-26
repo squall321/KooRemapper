@@ -90,7 +90,7 @@ async def test_one_part_that_sets_the_time_step_is_called_out():
     parts = [part(i, f"p{i}", ALU, 1.0) for i in (1, 2, 3)]
     o = overview(meta(*parts, part(9, "sliver", ALU, 0.1)))
     row = next(r for r in o["findings"] if r["code"] == "small_element")
-    assert row["pids"] == [9] and "10.0배" in row["title"] and "900번" in row["detail"]
+    assert row["pids"] == [9] and " 10배" in row["title"] and "900번(길이 0.1)" in row["detail"]
     assert "25%라 질량 스케일링" in row["detail"] and row["op"] is None and o["time_step"]["light"] is None and o["time_step"]["after"] == []      # 질량의 4분의 1 이면 가볍지 않다
     assert "small_element" not in codes(overview(meta(*parts, part(9, "near", ALU, 0.5))))
     # 질량 스케일링이 간격을 잡아 주면 말하지 않고, 간격은 그 값이다
