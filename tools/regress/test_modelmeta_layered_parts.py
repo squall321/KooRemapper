@@ -15,6 +15,8 @@
   D. 못 세면 null + 까닭 — 층 재질이 없다 · 밀도 칸이 없는 재질 · 층이 없다
   E. 리더가 물성을 읽지 않는 재질의 밀도(제목 붙은 것 · 쌓인 것 · 코히시브의 ROFLG) · 스프링의 강성을 밀도로 읽지 않는다
   F. 접촉 · 층 없는 파트의 값은 예전 그대로
+  G. 넓이당 비구조 질량(MAREA — *SECTION_SHELL 의 여섯째 칸 · *PART_COMPOSITE 의 다섯째 칸)을 더한다 · *MAT_ADD_COHESIVE 의 ROFLG 1 은 넓이당 밀도라 세지 않는다(2026-12-26)
+  H. PR 칸 앞에서 끝난 재질 줄의 E · PR(기본값 0) · 한 키워드 아래 쌓인 재질마다 제 카드(2026-12-26)
 
 usage: test_modelmeta_layered_parts.py <KooRemapper 바이너리>
 """
@@ -201,6 +203,41 @@ def main():
     amp = ["*PARAMETER", "I       pp        20", "*PART", "first", card("&pp", 1, 7), "       1  plate", card(30, 1, 7)]
     out = run(shell_mesh() + comp() + MATS + amp)[1]
     check("PID 가 &변수인 파트 다음의 제목을 번호로 읽지 않는다", out["model"].get("duplicate_parts") == [], out["model"].get("duplicate_parts"))
+
+    print("G. 넓이당 비구조 질량 · 넓이당 밀도")
+    # 넓이 2 · 두께 0.5 · 밀도 2.0 · MAREA 0.25 → 2 × (0.5 × 2 + 0.25) = 2.5
+    sec = lambda m, w=10: ["*PART", "sheet", card(1, 1, 11, w=w), "*SECTION_SHELL", card(1, 2, w=w), card("0.5", "0.5", "0.5", "0.5", "0.0", m, w=w)]
+    want("*SECTION_SHELL 의 MAREA", run(shell_mesh() + sec("0.25") + MATS), 2.5, "area*t*rho+area*marea", 0.5, "sheet")
+    want("  음수도 적은 대로 더한다", run(shell_mesh() + sec("-0.25") + MATS), 1.5, "area*t*rho+area*marea", 0.5)
+    for m in ("0.0", ""):
+        want("  MAREA %s — 예전 그대로" % (m or "빈 칸"), run(shell_mesh() + sec(m) + MATS), 2.0, "area*t*rho", 0.5)
+    want("  쉼표 줄", run(shell_mesh() + sec("")[:-1] + ["0.5,0.5,0.5,0.5,0.0,0.25"] + MATS), 2.5, "area*t*rho+area*marea", 0.5)
+    want("  쌓인 둘째 섹션", run(shell_mesh() + sec("")[:4] + [card(9, 2), card("9.0", "9.0", "9.0", "9.0", "0.0", "9.0")] + sec("0.25")[4:] + MATS), 2.5, "area*t*rho+area*marea", 0.5)
+    want("  LONG=Y 덱", run(shell_mesh(w=20, rw=20) + sec("0.25", 20) + ["*MAT_ELASTIC", card(11, "2.0", "1000.0", "0.3", w=20)], head="*KEYWORD LONG=Y"), 2.5, "area*t*rho+area*marea", 0.5)
+    want("  제 두께를 가진 요소", run(shell_mesh("*ELEMENT_SHELL_THICKNESS", ("1.0",) * 4) + sec("0.25") + MATS), 4.5, "area*t_elem*rho+area*marea", 0.5)
+    none("  MAREA 가 &변수 — 빼고 세지 않는다", run(shell_mesh() + sec("&m") + MATS), ["MAREA"])
+    lay = lambda kw, m: [kw, "graphite sheet", card(1, 16, "0.0", "0.0", m)] + PLIES
+    want("*PART_COMPOSITE 의 MAREA", run(shell_mesh() + lay("*PART_COMPOSITE", "0.25") + MATS), 3.7, AREA + "+area*marea", 0.5)
+    want("두께 셸 층 파트에는 MAREA 칸이 없다", run(hex_mesh("*ELEMENT_TSHELL") + lay("*PART_COMPOSITE_TSHELL", "0.25") + MATS), 3.2, "volume*mean(rho_ply)")
+    add = lambda flag, pid=1: ["*MAT_ADD_COHESIVE", card(pid, flag, "1.0")]
+    want("*MAT_ADD_COHESIVE ROFLG 0", run(hex_mesh() + part + EL(7, "3.0") + add(0)), 3.0, vol)
+    want("  다른 파트의 ROFLG 1", run(hex_mesh() + part + EL(7, "3.0") + add(1, 5)), 3.0, vol)
+    none("  ROFLG 1 — 밀도가 넓이당이다", run(hex_mesh() + part + EL(7, "3.0") + add(1)), ["넓이당", "ROFLG"])
+
+    print("H. 짧은 재질 줄 · 쌓인 재질")
+    for kw, more in (("*MAT_ELASTIC", 0), ("*MAT_RIGID", 2), ("*MAT_PIECEWISE_LINEAR_PLASTICITY", 3)):
+        got = [run(hex_mesh() + part + [kw, l] + [card("0.0")] * more)[0]["material"]["kfile"] for l in (card(7, "3.0", "1000.0", "0.0"), card(7, "3.0", "1000.0"), card(7, "3.0", "1000.0", ""), "7,3.0,1000.0", "7,3.0,1000.,")]
+        check("%s — PR 칸 앞에서 끝난 줄도 E 1000 · nu 0(0 을 적은 줄과 같다)" % kw, got[0].get("E") == 1000 and got[0].get("nu") == 0 and all(g == got[0] for g in got), got)
+    k = run(hex_mesh() + part + ["*MAT_ELASTIC", card(7, "3.0")])[0]["material"]["kfile"]
+    check("E 칸이 없으면 E 를 짓지 않는다", "E" not in k and k.get("rho") == 3, k)
+    for name, rows in (("칸에 맞지 않게 적은", ["%15d%10s%10s%10s" % (7, "3.0", "1000.0", "0.25")]), ("빈 줄로 시작하는", ["", card(7, "3.0", "1000.0", "0.25")])):
+        k = run(hex_mesh() + part + ["*MAT_ELASTIC"] + rows)[0]["material"]["kfile"]
+        check("%s 재질 카드도 예전처럼 키워드와 밀도를 적는다" % name, k.get("keyword") == "*MAT_ELASTIC" and k.get("rho") == 3, k)
+    out = run(shell_mesh() + comp() + ["*MAT_ELASTIC_TITLE", "soft", card(11, "2.0", "1000.0", "0.3"), "hard", card(12, "4.0", "2000.0", "0.2")])[1]["model"]["materials"]
+    check("한 키워드 아래 쌓인 재질 — 저마다 제목 · 값 · 카드", {i: (m.get("name"), m.get("E"), m.get("cards")) for i, m in out.items()}
+          == {"11": ("soft", 1000, ["2,1000,0.3"]), "12": ("hard", 2000, ["4,2000,0.2"])}, out)
+    out = run(shell_mesh() + comp() + ["*MAT_VISCOELASTIC", card(11, "2.0", "5.0", "0.5", "0.1", "9.0"), card(12, "4.0", "6.0", "0.6", "0.1", "9.0")])[1]["model"]["materials"]
+    check("  리더가 값을 읽지 않는 재질도", {i: m.get("cards") for i, m in out.items()} == {"11": ["2,5,0.5,0.1,9"], "12": ["4,6,0.6,0.1,9"]}, out)
 
     print("재질 표와 층 표 — 덱 비교가 견준다")
     tilt = [card(11, "0.1", "45.0", 0, 12, "0.3", "-45.0", 0), card(11, "0.1", "&b", 0)]

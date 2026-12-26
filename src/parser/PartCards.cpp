@@ -23,6 +23,13 @@ double cell(const std::vector<std::string>& f, size_t k) {
     return realAt(f, k, v) ? v : 0.0;
 }
 
+// 넓이당 비구조 질량 칸(MAREA) — 빈 칸은 0, 수가 아니면 NaN(질량을 모른다)
+double massPerArea(const std::vector<std::string>& f, size_t k) {
+    double v = 0;
+    if (k >= f.size() || deckscan::trim(f[k]).empty()) return 0;
+    return realAt(f, k, v) ? v : std::nan("");
+}
+
 struct V { double x = 0, y = 0, z = 0; };
 V sub(const V& a, const V& b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
 V cross(const V& a, const V& b) { return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; }
@@ -84,6 +91,26 @@ std::map<int, Density> densities(const std::vector<std::string>& lines) {
     return out;
 }
 
+std::set<int> areaDensityParts(const std::vector<std::string>& lines) {
+    std::set<int> out;
+    const int deckFw = deckFieldWidth(lines);
+    int w = 0, skip = 0;                                       // w — 카드 칸 폭(0 이면 그 블록이 아니다) · skip — 남은 제목 줄
+    for (const auto& l : lines) {
+        if (deckscan::isKeywordLine(l)) {
+            const std::string kw = deckscan::kwBare(deckscan::keywordToken(l));
+            skip = kw == "*MAT_ADD_COHESIVE_TITLE" ? 1 : 0;
+            w = kw == "*MAT_ADD_COHESIVE" || skip ? (keywordFieldWidth(l, deckFw) >= 20 ? 20 : 10) : 0;
+            continue;
+        }
+        if (!w || l.empty() || l[0] == '$') continue;
+        if (skip) { --skip; continue; }
+        const auto f = cardcut::cut(l, w).f;                   // PID ROFLG INTFAIL THICK UNIAX
+        const int pid = deckscan::fieldInt(f, 0);
+        if (pid > 0 && cell(f, 1) == 1) out.insert(pid);
+    }
+    return out;
+}
+
 // 카드 차례 — 제목 · (OPTCARD) · PID… · (_CONTACT 한 줄) · 층 줄이 다음 키워드까지(Vol_I *PART_COMPOSITE)
 std::map<int, Layered> layeredParts(const std::vector<std::string>& lines) {
     std::map<int, Layered> out;
@@ -104,7 +131,10 @@ std::map<int, Layered> layeredParts(const std::vector<std::string>& lines) {
         if (pid <= 0 || out.count(pid)) continue;
         Layered& p = out[pid];
         p.title = deckscan::trim(lines[d[0]]);
-        if (kw.find("_TSHELL") == std::string::npos) p.nloc = cell(f, 3);   // 두께 셸은 그 칸이 비어 있다(Vol_I Card 3b)
+        if (kw.find("_TSHELL") == std::string::npos) {   // 두께 셸은 두 칸이 비어 있다(Vol_I Card 3b)
+            p.nloc = cell(f, 3);
+            p.marea = massPerArea(f, 4);
+        }
         if (kw.find("_CONTACT") != std::string::npos) ++c;
         for (size_t k = c + 1; k < d.size(); ++k)
             for (const auto& ply : compositePlies(lines[d[k]], fw, kw.find("_LONG") != std::string::npos)) p.plies.push_back(ply);
@@ -198,6 +228,7 @@ std::map<int, ShellSection> shellSections(const std::vector<std::string>& lines)
         for (size_t q = 0; q < 4; ++q) s.t += (cell(f, q) > 0 ? cell(f, q) : t1) / 4;   // T2 ~ T4 의 0 은 T1
         for (size_t q = 1; q < 4; ++q) s.tapered = s.tapered || (cell(f, q) > 0 && cell(f, q) != t1);
         s.nloc = cell(f, 4);
+        s.marea = massPerArea(f, 5);
         out[sid] = s;
     }
     return out;
@@ -209,6 +240,7 @@ std::map<int, Body> bodies(const std::vector<std::string>& lines, const std::set
     const auto layered = layeredParts(lines);
     const auto rho = densities(lines);
     const auto shells = shellSections(lines);
+    const auto areaRho = areaDensityParts(lines);
     std::map<int, Part> def;
     for (const auto& p : parts(lines)) def.emplace(p.pid, p);
     struct Card { int pid; ElemFamily fam; std::vector<int> n; double t, off; bool hasOff; };
@@ -284,20 +316,22 @@ std::map<int, Body> bodies(const std::vector<std::string>& lines, const std::set
                 else b.massWhy = "층 두께가 모두 0 이다";
             }
             else if (d == def.end()) b.massWhy = "*PART 카드가 없다";
+            else if (areaRho.count(c.pid)) b.massWhy = "*MAT_ADD_COHESIVE 의 ROFLG 가 1 이라 밀도가 넓이당이다";
             else b.mass += vol * rhoOf(d->second.mid, b.massWhy);
             continue;
         }
         if (p.size() < 3) continue;
-        double t = c.t, nloc = 0, perArea = 0;
+        double t = c.t, nloc = 0, perArea = 0, marea = 0;
         if (lay != layered.end()) {
             double sum = 0;
             for (const auto& ply : lay->second.plies) { sum += ply.thick; if (ply.thick != 0) perArea += ply.thick * rhoOf(ply.mid, b.massWhy); }
             nloc = lay->second.nloc;
+            marea = lay->second.marea;
             if (t > 0 && sum > 0) perArea *= t / sum;   // 요소 두께가 있으면 층을 그 두께로 늘린다(Vol_I)
             else t = sum;
         } else {
             const auto s = d == def.end() ? shells.end() : shells.find(d->second.secid);
-            if (s != shells.end()) { nloc = s->second.nloc; if (!(t > 0)) t = s->second.t; }
+            if (s != shells.end()) { nloc = s->second.nloc; marea = s->second.marea; if (!(t > 0)) t = s->second.t; }
             if (d == def.end()) b.massWhy = "*PART 카드가 없다";
             else perArea = t * rhoOf(d->second.mid, b.massWhy);
         }
@@ -306,6 +340,9 @@ std::map<int, Body> bodies(const std::vector<std::string>& lines, const std::set
         const V nv = nc == 3 ? cross(sub(p[1], p[0]), sub(p[2], p[0])) : cross(sub(p[2], p[0]), sub(p[3], p[1]));
         const double len = std::sqrt(dot(nv, nv));
         b.mass += 0.5 * len * perArea;
+        if (areaRho.count(c.pid)) b.massWhy = "*MAT_ADD_COHESIVE 의 ROFLG 가 1 이라 밀도가 넓이당이다";
+        if (std::isnan(marea)) b.massWhy = "넓이당 비구조 질량(MAREA) 칸을 수로 읽지 못했다";
+        else if (marea != 0) b.mass += 0.5 * len * marea;
         const double at = c.hasOff ? c.off : -0.5 * nloc * t;   // 기준면이 절점면에서 비켜난 만큼(Vol_I NLOC)
         for (const V& q : p)
             for (double s : {-0.5, 0.5}) {

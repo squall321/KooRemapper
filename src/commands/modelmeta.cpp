@@ -18,6 +18,8 @@
 #include "parser/DeckWriter.h"   // 쓰기 실패를 공용 기록에(3차 4판 L-18)
 #include "parser/ElementCardLayout.h"   // 칸 폭 · compositePlies(층 카드)
 #include "parser/PartCards.h"     // 재질 밀도 · 층 파트(*PART_COMPOSITE)
+#include "parser/MaterialIds.h"   // 한 키워드 아래 쌓인 재질까지 가르는 묶음 셈
+#include "assembly/MergeMaterial.h"   // 재질의 E · 푸아송비 칸 — merge 와 같은 자
 #include "parser/GridCardWalk.h"   // 셸 요소 두께(*ELEMENT_SHELL_THICKNESS · _BETA · _MCID · _COMPOSITE)
 #include "parser/OutputGuard.h"   // 쓸 파일이 읽는 파일을 덮는지(2026-11-07)
 #include "modelmeta.h"
@@ -431,61 +433,46 @@ std::string mm_cardValues(const std::string& line, int width, bool first) {
     return out;
 }
 
-// raw 라인에서 *MAT_ 키워드별 MID→{keyword,title,cards} 수집
+// raw 라인에서 MID → {keyword, title, cards} 수집 — 한 키워드 아래 쌓인 재질도 하나하나(공용 묶음 셈 · 2026-12-26. 예전엔 블록의 첫 MID 만 보고 뒤 재질의 줄을 그
+// 재질의 cards 에 이어 붙였다). *MAT_NONLOCAL 의 첫 칸은 재질 번호가 아니다
 std::map<int, MmMatKfile> mm_scanMatCards(const std::vector<std::string>& lines) {
+    using Kind = KooRemapper::mergemat::Cell::Kind;
     std::map<int, MmMatKfile> out;
-    const int deckFw = KooRemapper::deckFieldWidth(lines);
-    for (size_t i = 0; i < lines.size(); ++i) {
-        std::string s = mm_trim(lines[i]);
-        if (!KooRemapper::deckscan::isKeywordLine(lines[i])) continue;   // 1열 규칙(리더와 같다 — 들여 쓴 `*` 줄은 데이터 · 3차 6판)
-        std::string up = mm_lower(s);
-        if (up.rfind("*mat_", 0) != 0) continue;
-        if (up.rfind("*mat_add", 0) == 0 || up.rfind("*mat_thermal", 0) == 0) continue;
-        bool hasTitle = up.size() >= 6 && up.substr(up.size() - 6) == "_title";
-        std::string kw = s;
-        std::string title;
-        size_t j = i + 1;
-        // 원시 라인을 반환한다 — trim 하면 고정폭(10칸) 컬럼이 파괴됨.
-        auto nextData = [&]() -> std::string {
-            while (j < lines.size()) {
-                const std::string& raw = lines[j];
-                std::string t = mm_trim(raw);
-                ++j;
-                if (t.empty() || t[0] == '$') continue;
-                if (KooRemapper::deckscan::isKeywordLine(raw)) return "";
-                return raw;
-            }
-            return "";
-        };
-        if (hasTitle) title = mm_trim(nextData());
-        std::string data = nextData();
-        if (data.empty()) continue;
-        // MID 파싱 — 자유형식이면 첫 토큰이 순수 정수, 고정폭이면 rho와 붙어
-        // "18.36E-09"처럼 보이므로(cclip 하드닝 전례) 토큰이 정수가 아니면 10칸 고정폭.
-        long mid = 0;
-        {
-            std::istringstream iss(data);
-            std::string tok;
-            iss >> tok;
-            bool pureInt = !tok.empty();
-            for (char ch : tok)
-                if (!std::isdigit(static_cast<unsigned char>(ch))) { pureInt = false; break; }
-            if (pureInt) {
-                mid = std::atol(tok.c_str());
-            } else {
-                try { mid = std::stol(data.substr(0, std::min<size_t>(10, data.size()))); }
-                catch (...) { continue; }
-            }
+    for (const auto& b : KooRemapper::matids::scan(lines).blocks) {
+        const std::string kw = KooRemapper::deckscan::kwBare(KooRemapper::deckscan::keywordToken(lines[b.keyword]));
+        if (kw.rfind("*MAT_NONLOCAL", 0) == 0) continue;
+        auto sets = b.sets;
+        if (sets.empty()) {   // 칸에 맞춰 쓰지 않은 카드 · 빈 줄로 시작하는 블록 — 묶음 셈은 MID 를 못 읽는다. 예전처럼 첫 낱말을 MID 로 본다
+            KooRemapper::matids::Set s;
+            size_t i = b.keyword + 1;
+            auto data = [&]() { while (i < b.end && !KooRemapper::deckscan::isDataLine(lines[i])) ++i; return i; };
+            s.first = s.card1 = data();
+            if (kw.size() > 6 && kw.compare(kw.size() - 6, 6, "_TITLE") == 0) { ++i; s.card1 = data(); }
+            s.last = b.end - 1;
+            std::string mid;
+            if (s.card1 < b.end) std::istringstream(lines[s.card1]) >> mid;
+            if (!mid.empty() && mid.size() < 10 && mid.find_first_not_of("0123456789") == std::string::npos) s.mid = std::stoi(mid);
+            if (s.mid > 0) sets.push_back(s);
         }
-        if (mid <= 0) continue;
-        auto& e = out[static_cast<int>(mid)];
-        e.keyword = kw;
-        if (!title.empty()) e.title = title;
-        const int width = KooRemapper::keywordFieldWidth(lines[i], deckFw) >= 20 ? 20 : 10;
-        e.cards = {mm_cardValues(data, width, true)};
-        for (; j < lines.size() && !KooRemapper::deckscan::isKeywordLine(lines[j]); ++j)
-            if (lines[j].empty() || lines[j][0] != '$') e.cards.push_back(mm_cardValues(lines[j], width, false));
-        while (e.cards.size() > 1 && e.cards.back().empty()) e.cards.pop_back();
+        for (const auto& s : sets) {
+            MmMatKfile e;   // 같은 MID 를 다시 정의하면 뒤 것 — 제목만 뒤 것이 비면 앞 것을 둔다
+            e.keyword = mm_trim(lines[b.keyword]);
+            e.title = s.first < s.card1 ? mm_trim(lines[s.first]) : std::string();
+            if (e.title.empty()) e.title = out[s.mid].title;
+            for (size_t i = s.card1; i <= s.last; ++i)
+                if (lines[i].empty() || lines[i][0] != '$') e.cards.push_back(mm_cardValues(lines[i], b.width, i == s.card1));
+            while (e.cards.size() > 1 && e.cards.back().empty()) e.cards.pop_back();
+            // PR 칸 앞에서 끝난 짧은 줄 — 빈 PR 은 0 이다(*MAT_ELASTIC 의 기본값 · Vol II 2-146). 리더는 네 칸이 다 있는 줄만 읽어 값이 빠졌다(2026-12-26). 리더가
+            // 읽은 재질은 그 값이 이긴다(kfileOf)
+            const auto c = KooRemapper::mergemat::elasticCard(kw, lines[s.card1], b.width);
+            if (!b.sets.empty() && (c.name == "*MAT_ELASTIC" || c.name == "*MAT_RIGID" || c.name == "*MAT_PIECEWISE_LINEAR_PLASTICITY") &&
+                c.E.kind == Kind::Number && c.E.v > 0 && c.nu.kind == Kind::Blank) {
+                e.parsed = true;
+                e.E = c.E.v;
+                e.rho = c.rho.v;
+            }
+            out[s.mid] = e;
+        }
     }
     return out;
 }
@@ -808,6 +795,7 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
         return c != shellSecs.end() && c->second.tapered ? c->second.t : s->second.thickness;
     };
     const std::map<int, double> elemT = KooRemapper::shellElementThickness(rawLines, mesh);
+    const auto areaRho = KooRemapper::part_cards::areaDensityParts(rawLines);   // 밀도가 넓이당인 파트(*MAT_ADD_COHESIVE 의 ROFLG 1)
     // COMPOSITE 셸(*ELEMENT_SHELL_COMPOSITE · _LONG)의 층 카드 — 층 두께 · 층 MID 가 섹션 두께 · 파트 MID 를 덮는다(Vol_I)
     auto shellPlies = [&](const KooRemapper::Element& e) { return KooRemapper::shellElementPlies(mesh, e.id); };
 
@@ -1080,9 +1068,20 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
             }
         }
 
+        // 넓이당 비구조 질량(MAREA) — 층 파트는 제 카드, 그 밖은 섹션의 칸(2026-12-26). 수로 읽지 못하면 NaN
+        double marea = 0;
+        if (po.elemClass == "shell") {
+            const auto sec = pit == mesh.getParts().end() ? shellSecs.end() : shellSecs.find(pit->second.sectionId);
+            marea = isLayered ? lay->second.marea : sec == shellSecs.end() ? 0.0 : sec->second.marea;
+        }
+
         // 질량. **0 으로 채우지 않는다** — 유도할 수 없으면 `null` 과 **이유**를 낸다.
         // (plan2 가 그것을 명시로 금지했다. 지금 셸의 `volume: 0` 이 그 실수의 전례다.)
-        if (ownT) {
+        if (areaRho.count(pid)) {
+            po.massWhy = "*MAT_ADD_COHESIVE 의 ROFLG 가 1 이라 밀도가 넓이당이다 — 부피로 셀 수 없다";
+        } else if (std::isnan(marea)) {
+            po.massWhy = "넓이당 비구조 질량(MAREA) 칸을 수로 읽지 못했다";
+        } else if (ownT) {
             if (ownWhy.empty() && ownMass > 0) {
                 po.hasMass = true;
                 po.mass = ownMass;
@@ -1106,6 +1105,10 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
             po.massWhy = po.hasThickness ? "셸의 넓이가 0 이다" : "셸인데 두께를 모른다(" + po.thicknessWhy + ")";   // 0 — 절점 차례가 꼬인(나비꼴) 사각
         } else {
             po.massWhy = "부피가 0 이다(제로두께 코히시브 등)";
+        }
+        if (po.hasMass && marea != 0) {
+            po.mass += po.massArea * marea;
+            po.massBasis += "+area*marea";
         }
 
         parts.push_back(po);
@@ -1419,7 +1422,8 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
           "COMPOSITE 는 층마다 두께 × 그 층 MID 의 밀도(2026-12-22 — 그 전엔 섹션 T1 하나로 셌다). 셸의 넓이는 LS-DYNA 가 질량에 쓰는 "
           "값이다 — 굽은 사각은 면적벡터를 네 코너의 법선에 정사영한 값의 평균이라 area_ext 보다 작다(2026-12-23). *PART_COMPOSITE: 셸은 "
           "area*sum(t_ply*rho_ply), 두께 셸은 volume*mean(rho_ply)(층 두께로 평균). 밀도는 재질 카드의 RO 칸이다(어느 재질이든 — 2026-12-24). "
-          "넓이당 비구조 질량(MAREA)과 *PART_INERTIA 의 질량은 들지 않는다\",\n"
+          "셸은 넓이당 비구조 질량(*SECTION_SHELL · *PART_COMPOSITE 의 MAREA)을 더한다 — 그때 mass_basis 뒤에 +area*marea 가 붙는다(2026-12-26 — 그 전엔 "
+          "더하지 않았다). *MAT_ADD_COHESIVE 의 ROFLG 가 1 인 파트는 밀도가 넓이당이라 null 이다. *PART_INERTIA 의 질량은 들지 않는다\",\n"
        << "    \"layers\": \"층 파트(*PART_COMPOSITE)에만 있다. 카드에 적힌 차례로 층마다 [MID, 두께, 재질 각(도)]. 층 파트의 material.mid 는 0 이다\",\n"
        << "    \"materials\": \"model 안의 칸. 파트와 층이 쓰는 재질 — MID 마다 읽은 값과 cards(카드마다 칸의 값을 콤마로 이은 글. 첫 카드는 MID 를 뺀 RO 부터, 빈 칸은 0, "
           "뒤쪽의 0 은 뺐다). 곡선 칸에는 번호가 있고 곡선의 값은 없다\",\n"

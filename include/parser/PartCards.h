@@ -18,8 +18,11 @@ namespace part_cards {
 struct Density { double rho = 0; std::string why; };
 std::map<int, Density> densities(const std::vector<std::string>& lines);
 
-// 층 파트(*PART_COMPOSITE) — 섹션 · 재질을 층마다 적는다(SECID · MID 칸이 없다)
-struct Layered { std::string title; std::vector<CompositePly> plies; double nloc = 0; };
+// *MAT_ADD_COHESIVE 의 ROFLG 가 1 인 파트(Vol II 2-50) — 그 파트의 재질 밀도는 넓이당이라 부피를 곱하면 틀린다
+std::set<int> areaDensityParts(const std::vector<std::string>& lines);
+
+// 층 파트(*PART_COMPOSITE) — 섹션 · 재질을 층마다 적는다(SECID · MID 칸이 없다). marea — 넓이당 비구조 질량(셸만 · 수로 읽지 못하면 NaN)
+struct Layered { std::string title; std::vector<CompositePly> plies; double nloc = 0, marea = 0; };
 std::map<int, Layered> layeredParts(const std::vector<std::string>& lines);
 
 // 파트 정의 하나 — title ~ last 가 그 파트의 줄이다(같은 키워드 아래 쌓인 이웃은 따로)
@@ -31,8 +34,8 @@ struct Part {
 };
 std::vector<Part> parts(const std::vector<std::string>& lines);
 
-// 셸 섹션(SECID) — t 는 네 모서리(T1 ~ T4)의 평균(0 은 T1), tapered 는 모서리가 다른가, nloc 은 기준면
-struct ShellSection { double t = 0, nloc = 0; bool tapered = false; };
+// 셸 섹션(SECID) — t 는 네 모서리(T1 ~ T4)의 평균(0 은 T1), tapered 는 모서리가 다른가, nloc 은 기준면, marea 는 넓이당 비구조 질량(수로 읽지 못하면 NaN)
+struct ShellSection { double t = 0, nloc = 0, marea = 0; bool tapered = false; };
 std::map<int, ShellSection> shellSections(const std::vector<std::string>& lines);
 
 struct Box {

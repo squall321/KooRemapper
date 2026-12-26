@@ -7085,6 +7085,13 @@ KooRemapper modelmeta <config.yaml>
 > 글)가 있습니다. `cards` 의 첫 카드는 MID 를 뺀 RO 부터이고, 빈 칸은 0 이며 뒤쪽의 0 은 뺍니다. 층 파트에는 `parts[].layers` 가 있고 층마다 `[MID, 두께, 재질 각]` 입니다. 플랫폼의 「덱 비교」 가
 > 이 둘로 층과 재질의 칸을 견줍니다. 전에는 층 파트의 재질이 바뀌어도, 값을 읽지 않는 재질(직교 · 점탄성 …)의 칸이 바뀌어도 「바뀐 것 없음」 이었습니다. 곡선은 번호만 있고 값은 없습니다.
 >
+> **비구조 질량과 쌓인 재질(2026-12-26)**: 셸 파트의 `mass` 는 넓이당 비구조 질량(`*SECTION_SHELL` 의 MAREA — Vol_I 41-66 · `*PART_COMPOSITE` 의 MAREA — Vol_I 37-22)에 넓이를
+> 곱한 값을 더하고, 그때 `mass_basis` 뒤에 `+area*marea` 가 붙습니다. `*MAT_ADD_COHESIVE` 의 ROFLG 가 1 인 파트는 밀도가 넓이당이라(Vol_II 2-50) `null` 과 까닭입니다. MAREA 칸을
+> 수로 읽지 못해도 그렇습니다. 이 전 판은 MAREA 를 빼고 세었고, ROFLG 1 인 파트에는 그 밀도에 부피를 곱한 값을 냈습니다.
+> `model.materials` 는 한 키워드 아래 쌓인 재질을 MID 마다 따로 적습니다. 이 전 판은 첫 재질만 적고 뒤 재질의 줄을 그 `cards` 에 이어 붙였습니다. PR 칸 앞에서 끝난 `*MAT_ELASTIC` ·
+> `*MAT_RIGID` · `*MAT_PIECEWISE_LINEAR_PLASTICITY` 의 첫 줄에서도 E 를 읽고 `nu` 는 0(빈 칸의 값 — Vol_II 2-146)입니다. 이 전 판은 `E` 와 `nu` 가 없었습니다. 회귀
+> `test_modelmeta_layered_parts.py`.
+>
 > **쌓인 셸 섹션(2026-12-26)**: 한 `*SECTION_SHELL` 아래 쌓인 섹션은 두께를 모두 읽습니다. 셸 두께를 쓰는 다른 op 도 같습니다. 이 전 판은 첫 섹션만 읽어 둘째 섹션을 쓰는 파트의
 > `thickness` · `mass` 가 `null` 이었고, `formstrain` 은 그 파트를 말없이 건너뛰었습니다(종료 코드 0). 쉼표로 적은 블록은 지금도 첫 섹션만 읽습니다. 회귀 `test_material_sets.py`.
 >
