@@ -8335,6 +8335,8 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
     enum class Section { NONE, NODE, ELEMENT, SHELL_ELEMENT, TSHELL_ELEMENT };
     Section currentSection = Section::NONE;
     bool nodesInserted = false;
+    bool plainNode = false;                     // 지금 블록이 맨 `*NODE` 인가 — 새 절점은 거기에만 적는다
+    NodeRows nodeKind = NodeRows::Other;        // 지금 `*NODE…` 블록의 줄이 무엇인가
     bool elementsInserted = false;
     bool shellElementsHandled = false;     // track shell element section processing
     bool skippingReplacedSection = false;  // for skipping old TERMINATION data
@@ -8600,7 +8602,9 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
         // Detect keyword transitions — 1열 규칙(리더와 같다 — 들여쓴 「  *END」 · 「  *NODE」(`*COMMENT` 글 속)는 앞 블록의 데이터다 · 2026-11-08)
         if (deckscan::isKeywordLine(line)) {
             // Before leaving current section, insert added content
-            if (currentSection == Section::NODE && !nodesInserted) {
+            // 새 절점은 맨 `*NODE` 블록 끝에만(2026-12-26) — 예전엔 `*NODE_TRANSFORM` · `_SCALAR` · `_RIGID_SURFACE` … 가 첫 `*NODE` 앞에 있으면 그 블록 아래에
+            //   적어 새 절점이 변환 · 스칼라 카드가 됐다(rc 0 · 새 요소가 없는 절점을 가리킨다)
+            if (currentSection == Section::NODE && plainNode && !nodesInserted) {
                 for (const auto& an : addedNodes_) {
                     output << formatAddedNode(an, curSecFw) << "\n";
                 }
@@ -8649,6 +8653,9 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
 
             if (upper.substr(0, 5) == "*NODE") {
                 currentSection = Section::NODE;
+                const std::string nk = deckscan::kwBare(deckscan::keywordToken(line));
+                plainNode = nk == "*NODE";
+                nodeKind = nodeRows(nk);
             } else if (upper.substr(0, 14) == "*ELEMENT_SOLID") {
                 currentSection = Section::ELEMENT;
                 // 헤더 꼬리글("(ten nodes format)")은 매뉴얼에 없는 관행이라 힌트로만 쓴다 —
@@ -8921,12 +8928,12 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
 
         // Section-specific filtering
         if (currentSection == Section::NODE) {
-            int nodeId = parseNodeIdFromLine(line);
+            const int nodeId = nodeKind == NodeRows::Define ? deckscan::nodeLineId(line, curSecFw) : nodeKind == NodeRows::ById ? parseNodeIdFromLine(line) : 0;
             if (nodeId > 0) {
                 if (removedNodeIds_.count(nodeId) > 0) {
                     continue;  // Skip removed node
                 }
-                if (modifiedNodePositions_.count(nodeId) > 0) {
+                if (nodeKind == NodeRows::Define && modifiedNodePositions_.count(nodeId) > 0) {
                     // 좌표만 새로 쓰고 줄의 나머지(TC · RC 칸)는 그대로 붙인다 — 예전엔 번호와 x · y · z 만 다시 써서
                     // 옮긴 절점의 구속 칸이 조용히 사라졌다(applyfold · update · 평행이동, 2026-11-07 발견).
                     const auto& pos = modifiedNodePositions_[nodeId];
@@ -23635,7 +23642,7 @@ bool ModelAssembler::applyUpdate(const UpdateOperation& op) {
         // Detect keyword transitions
         if (deckscan::isKeywordLine(line)) {
             if (isKeywordCardLine(line)) { if (const int w = keywordCardDeckWidth(line); w > 0) deckFw = w; }
-            if (trimmed.substr(0, 5) == "*NODE") {
+            if (deckscan::kwBare(deckscan::keywordToken(line)) == "*NODE") {   // `*NODE_REFERENCE` · `_SCALAR` … 의 줄은 새 자리가 아니다
                 inNodeSection = true;
                 nodeFw = keywordFieldWidth(line, deckFw);
                 continue;

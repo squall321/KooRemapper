@@ -379,6 +379,12 @@ int scalarNodeMaxId(const std::vector<std::string>& lines);
 int scalarNodeMaxIdFile(const std::string& path);
 // 스칼라 절점 키워드인가(키워드 토큰 — 대문자 · 접미사 뗌) — `*NODE_SCALAR` · `*NODE_SCALAR_VALUE`. 데이터 줄의 칸 0 이 NID 다
 bool isScalarNodeKeyword(const std::string& kw);
+// `*NODE…` 블록의 데이터 줄이 무엇인가(키워드 토큰 — 대문자 · 접미사 뗌 · Vol_I 35-1 ~ 35-13) — Define 절점을 정의한다(번호 · 좌표) · ById 첫 칸이 절점 번호다
+// (자유도 · 두께 · 기준 좌표 — 절점을 옮겨도 그 줄은 그대로다) · Other 첫 칸이 절점 번호가 아니다(변환 · 세트 · 허용차 · 번호 범위의 시작). 이름이 `*NODE` 로
+// 시작하는지만 보면 `*NODE_TRANSFORM` 의 변환 번호를 절점 번호로 읽는다(2026-12-26)
+enum class NodeRows { Other, Define, ById };
+NodeRows nodeRows(const std::string& kw);
+
 
 // *SECTION_SOLID 의 ELFORM → 절점 수. 고차 정식이 아니면 0.
 // Vol_I 228671-228677: 23=20절점, 24=27, 25=21, 26=15, 27=20(cubic tet), 28=40, 29=64.

@@ -2152,11 +2152,9 @@ static bool spliceMesh(const std::string& modelPath,
                 out << line << "\n";
                 continue;
             }
-            // *NODE but not *NODE_RIGID_BODY / *NODE_SET / etc.
-            bool isNode = up.rfind("*NODE",0)==0
-                       && up.find("RIGID")==std::string::npos
-                       && up.find("SET")  ==std::string::npos
-                       && up.find("TO_SURFACE")==std::string::npos;
+            // 첫 칸이 절점 번호인 *NODE… 블록만 — *NODE_TRANSFORM 의 변환 번호 · *NODE_MERGE_SET 의 세트 번호는 절점이 아니다(2026-12-26)
+            const std::string bare = KooRemapper::deckscan::kwBare(KooRemapper::deckscan::keywordToken(line));
+            bool isNode = KooRemapper::nodeRows(bare) != KooRemapper::NodeRows::Other && bare != "*NODE_RIGID_SURFACE";
             bool isElem = up.rfind("*ELEMENT_SOLID",0)==0;
             sec = isNode ? IN_NODE : isElem ? IN_ELEM : NONE;
             inVariantBlock = isElem && KooRemapper::gridVariantKeyword(line);

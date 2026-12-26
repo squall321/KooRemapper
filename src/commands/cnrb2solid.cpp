@@ -1100,8 +1100,8 @@ int cnrb2solid_convert(std::vector<std::string>& lines,
         std::string tr = cs_trim(lines[i]);
         if (tr.empty()) continue;
         if (KooRemapper::deckscan::isKeywordLine(lines[i])) {   // 1열 규칙
-            inNodeSection = (cs_upper(tr).rfind("*NODE", 0) == 0 &&
-                             cs_upper(tr).find("SET") == std::string::npos);
+            // 첫 칸이 절점 번호인 블록만(2026-12-26) — `*NODE_TRANSFORM` 의 변환 번호가 지운 PNODE 와 같으면 그 카드를 지웠다
+            inNodeSection = KooRemapper::nodeRows(KooRemapper::deckscan::kwBare(KooRemapper::deckscan::keywordToken(lines[i]))) != KooRemapper::NodeRows::Other;
             nodeCard = cs_isNodeCard(lines[i]);
             nodeFw = KooRemapper::keywordFieldWidth(lines[i], cs_fieldWidth);
             continue;

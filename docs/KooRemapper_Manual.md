@@ -1081,6 +1081,25 @@ LS-DYNA 는 카드의 0 을 「기본값」 으로 읽습니다. 이 전 판은 
 
 회귀 `test_split_h20_sections.py`.
 
+#### (z) 절점을 정의하지 않는 `*NODE…` 블록 (2026-12-26)
+
+이름이 `*NODE` 로 시작해도 절점을 정의하는 것은 `*NODE` 와 `*NODE_MERGE` 뿐입니다(Vol_I 35-1 ~ 35-13).
+
+| 블록 | 줄의 첫 칸 | 덱을 고쳐 쓰는 op |
+|---|---|---|
+| `*NODE` | 절점 번호 | 새 절점을 적고, 옮긴 절점의 좌표를 고치고, 지운 절점의 줄을 뺀다 |
+| `*NODE_MERGE` | 절점 번호 | 새 절점은 적지 않는다. 나머지는 `*NODE` 와 같다 |
+| `*NODE_SCALAR` · `_SCALAR_VALUE` · `_RIGID_SURFACE` · `_THICKNESS` · `_REFERENCE` | 절점 번호 | 지운 절점의 줄만 뺀다 |
+| `*NODE_TRANSFORM` · `_THICKNESS_SET` · `_THICKNESS_GENERATE` · `_MERGE_SET` · `_MERGE_TOLERANCE` | 변환 번호 · 세트 번호 · 허용차 … | 그대로 둔다 |
+
+맨 `*NODE` 블록이 없으면 새 절점은 `*END` 앞의 새 `*NODE` 에 적습니다. 이 전 판은 이름의 앞머리만 보아 셋이 말없이 틀렸습니다(종료 코드 0).
+
+- 첫 `*NODE` 보다 앞에 `*NODE_TRANSFORM` · `_SCALAR` · `_RIGID_SURFACE` 가 있으면 `refine` · `disconnect` 같은 op 의 새 절점이 그 블록 아래에 적혔습니다.
+- 옮긴 절점의 `*NODE_THICKNESS` · `_REFERENCE` 줄이 새 좌표로 덮였습니다. `_REFERENCE` 는 기준 형상의 좌표라 절점을 옮겨도 그대로여야 합니다.
+- `cnrb2solid` 와 `meshfix` 가 지운 절점과 번호가 같은 `*NODE_TRANSFORM` 카드를 지웠습니다.
+
+회귀 `test_node_family_blocks.py`.
+
 
 ---
 

@@ -1242,6 +1242,12 @@ int nonGridElementMaxPid(const std::vector<std::string>& lines) {
 
 bool isScalarNodeKeyword(const std::string& kw) { return kw == "*NODE_SCALAR" || kw == "*NODE_SCALAR_VALUE"; }
 
+NodeRows nodeRows(const std::string& kw) {
+    if (kw == "*NODE" || kw == "*NODE_MERGE") return NodeRows::Define;
+    if (isScalarNodeKeyword(kw) || kw == "*NODE_RIGID_SURFACE" || kw == "*NODE_THICKNESS" || kw == "*NODE_REFERENCE") return NodeRows::ById;
+    return NodeRows::Other;
+}
+
 int scalarNodeMaxIdFile(const std::string& path) {
     std::ifstream in(path);
     if (!in.is_open()) return 0;
