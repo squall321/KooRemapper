@@ -9,6 +9,7 @@ import { Badge, Button, Input, Label, Select, Spinner } from '@/shared/ui/ui'
 import { errorMessage } from '@/shared/api/client'
 import { QueryError } from '@/shared/components/QueryError'
 import { InvocationBadges } from '@/shared/components/Labels'
+import { RichText } from '@/shared/components/RichText'
 import { CAT_LABEL, groupOps, opLabel } from '@/shared/lib/operations'
 import { OptionReference } from '@/modules/operations/OptionReference'
 import { argsFromEditor, editorValuesFromArgs, fieldWarnings, opModel, type DocSpec, type EditorValues, type FieldSpec } from './schema'
@@ -124,6 +125,8 @@ export function OpForm({ sessionId, files, request, onOpChange }: {
     onError: (e) => setErr(errorMessage(e)),
   })
   const blocked = !model || !built || docErrors > 0 || serverErrors.length > 0
+  // 아직 아무 칸도 채우지 않았다 — 비어 있어 걸리는 것은 오류가 아니라 할 일이다
+  const untouched = !Object.keys(values.fields).length && !Object.values(values.docs).some((t) => t.trim())
   const warnCount = fWarn.length + Object.values(diags).flat().filter((d) => d.severity === 'warning').length
 
   return (
@@ -182,10 +185,11 @@ export function OpForm({ sessionId, files, request, onOpChange }: {
               : !argsKey ? null
               : !fresh || check.isFetching ? <div className="text-muted flex items-center gap-1"><Spinner className="h-3 w-3" /> 서버 검사 중…</div>
               : check.isError ? <div className="text-muted">서버 검사를 못 했습니다 — 낼 때 다시 봅니다({errorMessage(check.error)})</div>
+              : serverErrors.length && untouched ? <div className="text-muted">* 표시한 칸을 채우면 서버가 미리 검사합니다. 예제 채우기로 시작해도 됩니다.</div>
               : serverErrors.length ? (
                 <div className="text-danger">
                   서버 검사 — 오류 {serverErrors.length}건(이대로는 서버가 거절합니다)
-                  <ul className="list-disc pl-4">{serverErrors.map((e) => <li key={e} className="mono">{e}</li>)}</ul>
+                  <ul className="list-disc pl-4">{serverErrors.map((e) => <li key={e}>{sayError(e)}</li>)}</ul>
                 </div>
               ) : <div className="text-success">서버 검사 — 통과{warnCount ? ` · 편집기 경고 ${warnCount}건(내는 것은 막지 않습니다)` : ''}</div>}
           </div>
@@ -194,11 +198,22 @@ export function OpForm({ sessionId, files, request, onOpChange }: {
             <Play size={15} aria-hidden /> {run.isPending ? '제출 중…' : '실행'}
           </Button>
           {(op.keys?.length || op.presets?.length) ? <OptionReference keys={op.keys} presets={op.presets} collapsible /> : null}
-          {op.notes && <p className="text-[11px] text-muted whitespace-pre-line">💡 {op.notes}</p>}
+          {op.notes && (
+            <details className="text-xs">
+              <summary className="cursor-pointer text-primary">알아 둘 것 — 제약과 기본값</summary>
+              <RichText text={op.notes} className="mt-1.5 leading-relaxed text-muted" />
+            </details>
+          )}
         </>
       )}
     </div>
   )
+}
+
+/** 서버 검사의 글 — 빠진 필수 칸만 한국어로 옮기고 나머지는 서버가 말한 그대로 */
+export function sayError(e: string): string {
+  const m = /^(.+?): '([^']+)' is a required property$/.exec(e)
+  return m ? `${m[1] === '(root)' ? '' : `${m[1]} 안의 `}${m[2]} 칸이 비었습니다` : e
 }
 
 function fieldLabel(f: FieldSpec) {

@@ -3,7 +3,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import catalogData from '@opeditor-catalog'
 import { opModel, type FieldSpec } from './schema'
-import { OneField } from './OpForm'
+import { OneField, sayError } from './OpForm'
+import { RichText } from '@/shared/components/RichText'
 
 afterEach(cleanup)
 
@@ -39,5 +40,21 @@ describe('참거짓 칸', () => {
     render(<OneField f={other.f} op={{ name: other.op }} value={undefined} files={[]} parts={[]} warnings={[]} onChange={() => {}} />)
     expect(screen.getByRole('checkbox')).toBeTruthy()
     expect(screen.queryByRole('combobox')).toBeNull()
+  })
+})
+
+describe('사람이 읽는 글', () => {
+  it('빠진 필수 칸은 한국어로, 나머지는 서버가 말한 그대로', () => {
+    expect(sayError("(root): 'config' is a required property")).toBe('config 칸이 비었습니다')
+    expect(sayError("parts.0: 'pid' is a required property")).toBe('parts.0 안의 pid 칸이 비었습니다')
+    expect(sayError("(root): 3 is not of type 'string'")).toBe("(root): 3 is not of type 'string'")
+  })
+
+  it('카탈로그 설명의 굵은 글씨와 코드만 그리고 HTML 은 글자 그대로 둔다', () => {
+    const { container } = render(<RichText text={'**규칙**: `eps_x` 는 비율\n<b>x</b> 2 ** 3'} />)
+    expect(container.querySelector('strong')?.textContent).toBe('규칙')
+    expect(container.querySelector('code')?.textContent).toBe('eps_x')
+    expect(container.querySelector('b')).toBeNull()
+    expect(container.textContent).toBe('규칙: eps_x 는 비율\n<b>x</b> 2 ** 3')
   })
 })

@@ -7,6 +7,7 @@ import { getOperation, listOperations } from '@/shared/api/endpoints'
 import type { OperationDetail } from '@/shared/api/types'
 import { Badge, Button, Card, CardBody, Input, Spinner } from '@/shared/ui/ui'
 import { SessionPicker } from '@/modules/sessions/SessionPicker'
+import { RichText } from '@/shared/components/RichText'
 import { OptionReference } from './OptionReference'
 import { PageHeader } from '@/shared/components/PageHeader'
 import { QueryError } from '@/shared/components/QueryError'
@@ -132,7 +133,7 @@ function OperationDetailModal({ op, onClose }: { op: string; onClose: () => void
               <h3 className="text-xs font-semibold text-muted mb-1 mt-3">예제 args</h3>
               {data.example.note && <p className="text-xs text-muted mb-1">{data.example.note}{data.example_folder ? ` · 리포의 ${data.example_folder}` : ''}</p>}
               <pre className="mono text-xs bg-bg rounded-md p-3 overflow-auto">{JSON.stringify(data.example.args, null, 2)}</pre>
-              {data.notes && <p className="text-xs text-muted mt-3">{data.notes}</p>}
+              {data.notes && <RichText text={data.notes} className="mt-3 text-xs leading-relaxed text-muted" />}
             </>
           )}
         </div>
