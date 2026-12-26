@@ -6,8 +6,9 @@
 //     (include_closure — 2026-12-12 · 사용자 결정 Q4 · 플랫폼 업로드 메타 meta.includes 의 정본)
 //   parts: [{pid, title, elem_class, n_elems, bbox, area_ext, volume,
 //            proj: {x,y,z}, material: {mid, kfile:{...}, db:{...}, match_basis}}]
-//   connectivity: {contact_edges: [{a,b,a_title,b_title,contact,type,title,fs}],
-//                  single_surface: [{contact,cid,type,title,pids,fs}], geometric_edges (detect: true)}
+//   connectivity: {contact_edges: [{a,b,a_title,b_title,contact,type,title,fs,shloff}],
+//                  single_surface: [{contact,cid,type,title,pids,fs,shloff}], shloff_read, geometric_edges (detect: true)}
+//     (shloff — 선택 카드 G 의 셸 접촉면. 0 이면 칸이 없고 모르면 null. shloff_read 가 없는 메타는 이 칸을 읽지 않은 예전 판의 것이다 · 2026-12-26)
 //
 // 관례:
 //   - 솔리드 파트: 자유면(공유 1회 면) 기준 외부 표면적, 정사영 = sum(area*|n·e|)/2
@@ -618,14 +619,14 @@ struct MmEdge {
     int contactIndex = 0;
     int cid = 0;
     std::string type, title;
-    double fs = 0;
+    double fs = 0, shloff = 0;
 };
 
 struct MmSingleSurface {
     int contactIndex = 0;
     int cid = 0;
     std::string type, title;
-    double fs = 0;
+    double fs = 0, shloff = 0;
     std::vector<int> pids;   // 적용 범위 (빈 목록 = 전 파트)
 };
 
@@ -1156,12 +1157,18 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
 
     // ── connectivity ──
     auto contacts = ct_parseContacts(rawLines);
-    // 정지 마찰 — Card 2 의 FS 칸이 `&변수` 면 값을 모른다(NaN → null). 0 으로 적으면 「마찰 없음」 으로 읽힌다
-    auto fsOf = [&](const ContactDef& c) {
-        const int li = c.cardLine[1];
-        if (li < 0 || li >= static_cast<int>(rawLines.size())) return c.fs;
+    // 접촉 카드의 칸이 `&변수` 면 값을 모른다(NaN → null) — 정지 마찰(Card 2 의 FS)을 0 으로 적으면 「마찰 없음」 으로 읽힌다
+    constexpr double kUnknown = std::numeric_limits<double>::quiet_NaN();
+    auto cellOf = [&](const ContactDef& c, int li, size_t k, double value) {
+        if (li < 0 || li >= static_cast<int>(rawLines.size())) return value;
         const auto f = KooRemapper::deckscan::cardFields(rawLines[static_cast<size_t>(li)], c.cw);
-        return !f.empty() && f[0].find('&') != std::string::npos ? std::numeric_limits<double>::quiet_NaN() : c.fs;
+        return k < f.size() && f[k].find('&') != std::string::npos ? kUnknown : value;
+    };
+    auto fsOf = [&](const ContactDef& c) { return cellOf(c, c.cardLine[1], 0, c.fs); };
+    // SHLOFF — 선택 카드 G(일곱째)의 둘째 칸. 선택 카드가 어디서 시작하는지 모르는 형이면 이 값도 모른다
+    auto shloffOf = [&](const ContactDef& c) {
+        if (!c.layoutKnown) return kUnknown;
+        return c.optLines.size() > 6 ? cellOf(c, c.optLines[6], 1, c.shloff) : 0.0;
     };
     auto sets = ct_parseSets(rawLines);
     ct_resolveSetRanges(sets, mesh);   // `_GENERATE` 범위를 덱에 정의된 ID 로 좁힌다
@@ -1196,6 +1203,7 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
             ss.title = mm_contactTitle(c);
             ss.cid = c.idCid;
             ss.fs = fsOf(c);
+            ss.shloff = shloffOf(c);
             if (c.sstyp != 5) ss.pids = sPids;
             singles.push_back(ss);
             continue;
@@ -1216,7 +1224,7 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
                 MmEdge e;
                 e.a = key.first; e.b = key.second;
                 e.contactIndex = c.index;
-                e.type = c.type; e.title = mm_contactTitle(c); e.fs = fsOf(c); e.cid = c.idCid;
+                e.type = c.type; e.title = mm_contactTitle(c); e.fs = fsOf(c); e.shloff = shloffOf(c); e.cid = c.idCid;
                 edges.push_back(e);
             }
             if (edgesTruncated) break;
@@ -1334,6 +1342,7 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
         return std::string(nb);
     };
     auto fsText = [&](double v) { return std::isnan(v) ? std::string("null") : num(v); };
+    auto shloffText = [&](double v) { return v == 0 ? std::string() : ", \"shloff\": " + fsText(v); };
 
     auto kfile = [&](const MmMatKfile& kf) {
         bool firstKv = true;
@@ -1597,7 +1606,7 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
            << ", \"cid\": " << (e.cid ? std::to_string(e.cid) : std::string("null"))
            << ", \"type\": \"" << mm_jsonEsc(e.type) << "\""
            << ", \"title\": \"" << mm_jsonEsc(e.title) << "\""
-           << ", \"fs\": " << fsText(e.fs) << "}"
+           << ", \"fs\": " << fsText(e.fs) << shloffText(e.shloff) << "}"
            << (i + 1 < edges.size() ? "," : "") << "\n";
     }
     rf << "    ],\n";
@@ -1611,7 +1620,7 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
            << ", \"pids\": [";
         for (size_t k = 0; k < s.pids.size(); ++k)
             rf << (k ? ", " : "") << s.pids[k];
-        rf << "], \"fs\": " << fsText(s.fs) << "}" << (i + 1 < singles.size() ? "," : "") << "\n";
+        rf << "], \"fs\": " << fsText(s.fs) << shloffText(s.shloff) << "}" << (i + 1 < singles.size() ? "," : "") << "\n";
     }
     rf << "    ],\n";
     if (cfg.detect) {
@@ -1628,7 +1637,8 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
         }
         rf << "    ],\n";
     }
-    rf << "    \"contacts_total\": " << contacts.size() << ",\n"
+    rf << "    \"shloff_read\": true,\n"
+       << "    \"contacts_total\": " << contacts.size() << ",\n"
        << "    \"unresolved_sides\": " << unresolvedSides << ",\n";
     rf << "    \"unresolved_detail\": [\n";
     for (size_t i = 0; i < unresolved.size(); ++i) {

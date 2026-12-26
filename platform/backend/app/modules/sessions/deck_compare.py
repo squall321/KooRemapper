@@ -130,12 +130,18 @@ class Deck:
         rows = [c for k in ("contact_edges", "single_surface") for c in conn.get(k) or [] if isinstance(c, dict)]
         titles = {(c.get("cid"), c.get("type")): c.get("title") or "" for c in rows}          # `_ID` 가 없는 접촉은 cid 가 null 이라 여기 없다
         friction = {(c.get("cid"), c.get("type")): _num(c.get("fs")) for c in rows}
+        # SHLOFF 는 0 이면 표에 칸이 없다. 그 칸을 읽지 않은 예전 판의 표(shloff_read 가 없다)와 읽지 못한 값(null)은 모름(None)이다. `_ID` 가 없는 접촉은 표에 번호가 없어
+        # 형으로 찾고, 같은 형의 값이 갈리면 모름이다
+        planes: dict[tuple, set] = {}
+        for c in rows if conn.get("shloff_read") else []:
+            planes.setdefault((c.get("cid"), c.get("type")), set()).add(_num(c.get("shloff", 0)))
+        plane = lambda key: next(iter(v)) if len(v := planes.get(key) or planes.get((None, key[1])) or ()) == 1 else None
         out: dict[tuple, dict] = {}
         for p in self.recipe["parts"]:
             for c in (p.get("deck") or {}).get("contacts") or []:
                 key = (c.get("id"), c.get("type"))
                 row = out.setdefault(key, {"id": key[0], "type": key[1], "title": titles.get(key, ""), "own_id": key in titles,
-                                           "friction": friction.get(key), "slave": set(), "master": set(), "whole": True})
+                                           "friction": friction.get(key), "shloff": plane(key), "slave": set(), "master": set(), "whole": True})
                 row["whole"] &= c.get("via") in ("part", "part_set", "part_set_exempt")      # 세그먼트 · 셸 · 절점 세트는 파트의 일부다
                 if int(p["pid"]) in self.parts and c.get("side") in ("slave", "master"):       # 요소 없는 *PART 는 닿을 것이 없다
                     row[c["side"]].add(int(p["pid"]))
@@ -553,7 +559,7 @@ def compare(meta_a: dict | None, meta_b: dict | None, *, missing_a: list[str] | 
         say("warn", "modulus_unit", f"항복응력이 탄성계수에 견줘 너무 작습니다 — {_named(b, weak)}(예 항복응력 {first(weak)[2]:.4g}, E {first(weak)[1]:.4g}). "
                                     "GPa 값을 MPa 자리에 적지 않았는지 확인하십시오.", weak)
 
-    contacts = _contacts(a, b, common, removed, added, say, limit, STICK_TOL * diag)
+    contacts = _contacts(a, b, common, removed, added, say, limit, STICK_TOL * diag, cntco)
 
     # 덱이 깨진 표지 — 원본보다 늘어난 것만
     twice = lambda d: {int(i) for i in d.mm.get("duplicate_parts") or [] if isinstance(i, int)}
@@ -622,7 +628,7 @@ def compare(meta_a: dict | None, meta_b: dict | None, *, missing_a: list[str] | 
     return _done(checks, text, **out)
 
 
-def _contacts(a: Deck, b: Deck, common, removed, added, say, limit, pad: float) -> dict | None:
+def _contacts(a: Deck, b: Deck, common, removed, added, say, limit, pad: float, cntco) -> dict | None:
     """접촉의 차이 — 두 덱 가운데 하나라도 접촉 표가 없으면 null(그렇다고 말한다)."""
     if a.contacts is None or b.contacts is None:
         who = " · ".join(n for d, n in ((a, "원본"), (b, "새")) if d.contacts is None)
@@ -631,7 +637,8 @@ def _contacts(a: Deck, b: Deck, common, removed, added, say, limit, pad: float) 
     gone, new, diff, same, side_empty, dropped = [], [], [], 0, [], []
     pairs = _pair(a.contacts, b.contacts, common)
     resized = {i for i in common if any(a.parts[i][k] != b.parts[i][k] for k in ("bbox", "proj"))}
-    unfaced, areas = [], []
+    unfaced, areas, planes = [], [], []
+    on_reference = lambda c, k: c["shloff"] != 0 or cntco[k] in (1, 3)       # 그 접촉의 접촉면이 셸의 기준면인가(Vol_I 11-122 · 12-511)
     for x, y in pairs:
         if y is None:
             gone.append(x)
@@ -649,6 +656,10 @@ def _contacts(a: Deck, b: Deck, common, removed, added, say, limit, pad: float) 
                 follows &= out <= removed and came <= added and bool(came or not out)
         if None not in (x["friction"], y["friction"]) and not _same(x["friction"], y["friction"]):
             sides["friction"] = [x["friction"], y["friction"]]
+        if None not in (x["shloff"], y["shloff"]) and x["shloff"] != y["shloff"]:
+            sides["shloff"] = [x["shloff"], y["shloff"]]
+            if not (on_reference(x, 0) and on_reference(y, 1)):
+                planes.append(f"{_contact_name(y)} {x['shloff']:g} → {y['shloff']:g}")
         # 묶는 접촉이 맞붙는 넓이 — 파트가 바뀌었거나 그 크기 · 자리가 바뀐 접촉만 셈한다
         if _tied(x) and _tied(y) and (sides.keys() & {"slave", "master"} or (y["slave"] | y["master"]) & resized):
             was, now = _tied_area(a, x, pad), _tied_area(b, y, pad)
@@ -690,6 +701,10 @@ def _contacts(a: Deck, b: Deck, common, removed, added, say, limit, pad: float) 
                                  "새 부품의 자리와 접촉이 가리키는 파트를 확인하십시오.", {i for c in unfaced for i in c["slave"] | c["master"]})
     if areas:
         say("info", "tied_area", f"묶는 접촉이 맞붙는 넓이가 두 배 넘게 달라졌습니다 — {some(areas)}. 파트의 상자와 투영 면적으로 셈한 어림입니다. 붙는 자리의 크기가 의도한 것인지 확인하십시오.")
+    if planes:
+        say("warn", "contact_plane", f"셸의 접촉면을 접촉마다 정하는 값이 바뀌었습니다 — 선택 카드 G 의 SHLOFF, {some(planes)}. 1 이면 셸의 기준면이 접촉면이고 0 이면 "
+                                     "*CONTROL_SHELL 의 CNTCO 를 따릅니다. NLOC 나 OFFSET 으로 기준면을 옮긴 셸이 있으면 처음부터 파고들거나 틈이 생깁니다. 일부러 바꾼 것이 아니면 "
+                                     "원본의 값으로 되돌리십시오.")
     if new_gone:
         say("warn", "contact_side_empty", f"새 접촉이 덱에 없는 파트를 가리킵니다 — {some(new_gone)}. 그 접촉은 걸리지 않습니다. 파트 번호를 확인하십시오.")
     if old_gone:
