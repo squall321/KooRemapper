@@ -444,7 +444,8 @@ int runDeckTables(const std::string& yamlFile, ConsoleOutput& console) {
         }
     }
     mainLines.resize(deckscan::firstEndLine(mainLines));   // LS-DYNA 는 첫 `*END` 에서 멈춘다
-    const auto closure = include_closure::read(model, mainLines);
+    // 폭이 주 덱과 다른 인클루드는 폭 부호를 달아 받는다(2026-12-26 — 예전엔 주 덱의 폭으로 읽어 접촉의 FS 0.7 을 0 으로 냈고 재질 · 섹션은 「못 읽음」 이었다)
+    const auto closure = include_closure::readScan(model, mainLines);
     Lines L = include_closure::flatten(mainLines, model, closure);
     const int deckFw = deckFieldWidth(L);
     commaLongCards(L, deckFw);

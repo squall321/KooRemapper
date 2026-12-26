@@ -180,7 +180,8 @@ Mesh KFileReader::readFileWithIncludes(const std::string& filename, std::string*
         }
     }
     const std::string& at = resolveAs.empty() ? filename : resolveAs;   // `*INCLUDE` 이름을 푸는 자리(주 덱의 폴더)
-    const auto clo = include_closure::read(at, mainLines);
+    // 제 `*KEYWORD` 로 폭이 주 덱과 다른 인클루드는 키워드 줄마다 폭 부호를 달아 받는다(2026-12-26 — 예전엔 주 덱의 폭으로 읽어 LONG 인클루드의 파트 제목 · MID 가 비었다)
+    const auto clo = include_closure::readScan(at, mainLines);
     if (complete) *complete = clo.complete();
     if (clo.files.empty()) {
         if (note && !clo.complete())
@@ -202,7 +203,7 @@ Mesh KFileReader::readFileWithIncludes(const std::string& filename, std::string*
         for (const auto& l : flat) {
             // `*KEYWORD` 카드(1 칸 · `_ID` · `_JOBID` 포함 — 리더 · `deckFieldWidth` 와 같은 판정)
             if (isKeywordCardLine(l)) {
-                if (seenKeyword) continue;   // 인클루드 안의 *KEYWORD — 폭은 주 덱이 정한다
+                if (seenKeyword) continue;   // 인클루드 안의 *KEYWORD — 그 파일의 폭은 키워드 줄마다 단 부호가 말한다
                 seenKeyword = true;
             }
             o << l << "\n";

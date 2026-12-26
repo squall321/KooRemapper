@@ -25,11 +25,14 @@
   F ★JSON 은 늘 유효한 UTF-8(2026-12-14 · 11차 검토 D3) — cp949 *INCLUDE 이름 · cp949 파트 제목이 든 덱의 JSON 을 파이썬 json 이 UTF-8 로
     읽고, 비 UTF-8 글자열은 바이트 값 그대로의 \\u00XX(latin-1 꼴)라 latin-1 로 되돌리면 cp949 로 다시 읽힌다(「한글」). UTF-8 글자열은 그대로.
     예전엔 바이트를 그대로 실어 UTF-8 로 못 읽었다(플랫폼이 modelmeta 를 통째로 잃었다)
+  G ★제 `*KEYWORD` 로 폭이 주 덱과 다른 인클루드(LONG · I10 · 표준, 2026-12-26) — JSON 전체(파트 · 재질 · 접촉 · 하중)가 같은 내용을 주 덱의 폭으로 적은 것과 같다. 예전엔 LONG 인클루드를
+    주 덱의 폭으로 읽어 제목이 비고 MID 가 0 이고 질량을 몰랐다(rc 0). 같은 닫힘을 읽는 decktables · surfmesh · surfview · stackdiagram 도 같이 본다
 
 usage: test_modelmeta_includes.py <KooRemapper 바이너리>
 """
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -93,6 +96,65 @@ def kfile_kw(j):
 
 
 EMPTY = "*KEYWORD\n*END\n"
+
+
+def sized(width, pid, z, tail=""):
+    """입방체 하나짜리 덱 — width 8(표준) · 10(I10=Y) · 20(LONG=Y). 번호는 pid * 100 부터"""
+    card = 20 if width == 20 else 10
+    assert all(len(str(x)) <= 10 for x in (pid + 4, 1000.0 * pid, 9810.0 + pid))   # 10 칸을 넘는 글자는 카드를 민다
+    c = lambda *v: "".join(str(x).rjust(card) for x in v) + "\n"
+    xyz = [(x, y, z + k) for k in (0, 1) for x, y in ((0, 0), (1, 0), (1, 1), (0, 1))]
+    ids = [pid * 100 + i for i in range(8)]
+    return ("*KEYWORD%s\n*NODE\n" % {8: "", 10: " I10=Y", 20: " LONG=Y"}[width] +
+            "".join(str(n).rjust(width) + "".join(("%.4f" % v).rjust(20 if width == 20 else 16) for v in p) + "\n" for n, p in zip(ids, xyz)) +
+            "*ELEMENT_SOLID\n" + "".join(str(v).rjust(width) for v in (pid, pid, *ids)) + "\n*PART\npart%d\n" % pid + c(pid, pid + 2, pid + 4) + "*SECTION_SOLID\n" + c(pid + 2, 1) +
+            "*MAT_ELASTIC\n" + c(pid + 4, "2.5E-9", 1000.0 * pid, 0.25) +
+            "*DEFINE_CURVE\n" + c(pid, 0, 1.0, 1.0) + ("0.0".rjust(20) + "1.0".rjust(20) + "\n") + ("1.0".rjust(20) + "2.0".rjust(20) + "\n") +
+            "*LOAD_BODY_Z\n" + c(pid, 9810.0 + pid) +
+            "*CONTACT_AUTOMATIC_SINGLE_SURFACE\n" + c(0, 0, 0, 0) + c("0.%d" % pid, 0.05) + c(1.0, 1.0) + tail + "*END\n")
+
+
+def width_ops(binary):
+    """같은 닫힘을 읽는 op 의 산출도 폭에 흔들리지 않는다 — 덱의 표 · 겉면 · 그림"""
+    for op in ("decktables", "surfmesh", "surfview", "stackdiagram"):
+        got = {}
+        for main, inc in ((8, 8), (8, 20), (10, 10), (10, 20), (20, 20), (20, 8), (20, 10)):
+            d = tempfile.mkdtemp(prefix="mmo_")
+            try:
+                for name, text in (("main.k", sized(main, 1, 0, "*INCLUDE\npart.k\n")), ("part.k", sized(inc, 7, 5)), ("c.yaml", "model: main.k\noutput: o\n")):
+                    open(os.path.join(d, name), "w", encoding="utf-8").write(text)
+                r = subprocess.run([binary, op, "c.yaml"], cwd=d, capture_output=True, text=True, timeout=120, encoding="utf-8", errors="replace")
+                files = {f: re.sub(r'"\w*sha256": ?"[0-9a-f]+"', "", open(os.path.join(d, f), encoding="utf-8", errors="replace").read())
+                         for f in sorted(os.listdir(d)) if f not in ("main.k", "part.k", "c.yaml")}
+                got[main, inc] = (r.returncode, files)
+            finally:
+                shutil.rmtree(d, ignore_errors=True)
+        bad = [k for k in got if got[k] != got[k[0], k[0]]]
+        check("G ★%s — 폭이 섞인 네 덱의 산출이 한 폭의 덱과 같다" % op, got[8, 8][0] == 0 and got[8, 8][1] and not bad, (bad, got[8, 8][0]))
+
+
+def width_cases(binary):
+    print("[G 폭이 다른 인클루드]")
+    for main in (8, 10, 20):
+        got = {}
+        for inc in (8, 10, 20):
+            d = tempfile.mkdtemp(prefix="mmw_")
+            try:
+                for name, text in (("main.k", sized(main, 1, 0, "*INCLUDE\npart.k\n")), ("part.k", sized(inc, 7, 5)), ("m.yaml", "model: main.k\noutput: o\n")):
+                    open(os.path.join(d, name), "w", encoding="utf-8").write(text)
+                r = subprocess.run([binary, "modelmeta", "m.yaml"], cwd=d, capture_output=True, text=True, timeout=120, encoding="utf-8", errors="replace")
+                j = json.load(open(os.path.join(d, "o_modelmeta.json"), encoding="utf-8")) if r.returncode == 0 else {}
+                text = re.sub(r'"\w*sha256": "[0-9a-f]+"', "", json.dumps(j, sort_keys=True, ensure_ascii=False))   # 지문은 바이트가 다르니 갈린다
+                got[inc] = (r.returncode, j.get("parts"), text)
+            finally:
+                shutil.rmtree(d, ignore_errors=True)
+        same = got[main]
+        ok = same[0] == 0 and [(p["pid"], p["title"], round(p["mass"] / 2.5e-9, 6)) for p in same[1]] == [(1, "part1", 1), (7, "part7", 1)]
+        check("G 전제 — 주 덱과 폭이 같은(%d 칸) 인클루드의 두 파트" % main, ok, same)
+        for inc in (8, 10, 20):
+            if inc != main:
+                at = next((i for i, (a, b) in enumerate(zip(got[inc][2], same[2])) if a != b), 0)
+                check("G ★주 덱 %d 칸 · 인클루드 %d 칸 — JSON 이 같다" % (main, inc), got[inc] == same, (got[inc][0], got[inc][2][max(0, at - 90):at + 60], same[2][max(0, at - 90):at + 60]))
 
 
 def closure_of(binary, files, model="main.k"):
@@ -257,6 +319,8 @@ def main():
 
     closure_cases(binary)
     utf8_cases(binary)
+    width_cases(binary)
+    width_ops(binary)
 
     print()
     if FAILS:

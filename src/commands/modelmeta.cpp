@@ -40,6 +40,7 @@
 #include "util/YamlComment.h"
 #include "util/YamlUnknownKey.h"   // 모르는 키 경고 한 줄(D12)
 
+#include <cstring>
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -251,7 +252,8 @@ MmLines mm_collectLines(const std::string& modelPath) {
         return true;
     };
     fileSha(modelPath, out.mainSha);
-    const auto c = KooRemapper::include_closure::read(modelPath, mainLines);
+    // 제 `*KEYWORD` 로 폭이 주 덱과 다른 인클루드는 키워드 줄마다 폭 부호를 달아 받는다(2026-12-26 — 예전엔 주 덱의 폭으로 읽어 그 파트의 제목 · MID · 질량이 비었다)
+    const auto c = KooRemapper::include_closure::readScan(modelPath, mainLines);
     for (const auto& cf : c.files) {
         KooRemapper::recipe::ClosureFile e;
         e.relpath = KooRemapper::util::relpathOf(cf.path, mm_dirOf(modelPath));
@@ -455,6 +457,8 @@ std::map<int, MmMatKfile> mm_scanMatCards(const std::vector<std::string>& lines)
         for (const auto& s : sets) {
             MmMatKfile e;   // 같은 MID 를 다시 정의하면 뒤 것 — 제목만 뒤 것이 비면 앞 것을 둔다
             e.keyword = mm_trim(lines[b.keyword]);
+            // 띄어 쓴 폭 부호(`*MAT_ELASTIC +`)는 이름이 아니다 — 폭이 다른 인클루드를 받을 때 단 것도 여기서 뗀다
+            if (const size_t n = e.keyword.size(); n > 2 && e.keyword[n - 2] == ' ' && std::strchr("+-%", e.keyword[n - 1])) e.keyword = mm_trim(e.keyword.substr(0, n - 2));
             e.title = s.first < s.card1 ? mm_trim(lines[s.first]) : std::string();
             if (e.title.empty()) e.title = out[s.mid].title;
             for (size_t i = s.card1; i <= s.last; ++i)
