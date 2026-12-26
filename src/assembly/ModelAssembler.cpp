@@ -19501,6 +19501,7 @@ struct MdMatBlock {
     std::string titleText;    // title line (for name matching)
     std::vector<std::string> partTitles; // PART titles referencing this MID
     int fromMid = 0;          // match_part 가 새 MID 로 옮긴 파트의 옛 MID(그 밖은 0)
+    int ruleMid = 0;          // 규칙 · 자동 맞춤이 견주는 덱의 번호 — 새 MID 로 옮긴 파트는 자동 맞춤으로 옮겼으면 옛 MID, 규칙이 재질을 정했으면 0
     int startLine = 0;
     int endLine = 0;
 };
@@ -19516,7 +19517,7 @@ static std::vector<MdMatBlock> md_scanMatBlocks(const std::vector<std::string>& 
         const bool hasTitle = kw.find("_TITLE") != std::string::npos;
         for (const auto& st : b.sets) {
             MdMatBlock blk;
-            blk.mid = st.mid;
+            blk.mid = blk.ruleMid = st.mid;
             blk.keyword = kw;
             if (hasTitle && st.first < st.card1) blk.titleText = mw_trim(lines[st.first]);
             blk.startLine = static_cast<int>(st.first);
@@ -19640,6 +19641,11 @@ static bool md_isNamedRule(const MatdbMaterialRule& rule) {
     return rule.mid > 0 && !rule.match.empty() && !md_anyMatch(rule.match);
 }
 
+// match_part 만 적은 규칙인가 — 넣을 재질은 그 파트가 쓰던 재질의 제목 · 번호로 자동 맞춤한다
+static bool md_isAutoPartRule(const MatdbMaterialRule& rule) {
+    return !rule.matchPart.empty() && rule.mid <= 0 && (rule.match.empty() || md_anyMatch(rule.match));
+}
+
 // 그 이름의 DB 재질(없으면 0) — 이름이나 태그가 글자 그대로 같은 것, 없으면 그 글을 품은 첫 것(DB 번호 차례 · match 만 적은 규칙의 견줌과 같다 · 대소문자
 //   무시). same 은 뒤의 길에서 그 글을 품은 재질 수
 static int md_dbByName(const std::string& name, const MdMaterialDatabase& db, int& same) {
@@ -19680,19 +19686,19 @@ static int md_matchRule(const MdMatBlock& blk, const MatdbMaterialRule& rule,
                     return kv.first;
             }
         }
-        return md_autoMatchDb(blk.titleText, blk.mid, db);
+        return md_autoMatchDb(blk.titleText, blk.ruleMid, db);
     }
     if (rule.match.empty() && rule.mid <= 0) return 0;  // empty rule → no match
-    if (named > 0) return blk.mid == rule.mid ? named : 0;
+    if (named > 0) return blk.ruleMid == rule.mid ? named : 0;
     if (rule.mid > 0) {
-        if (blk.mid == rule.mid) {
+        if (blk.ruleMid == rule.mid) {
             auto it = db.materials.find(rule.mid);
             return it != db.materials.end() ? rule.mid : 0;
         }
         return 0;
     }
     if (md_isRestRule(rule)) {
-        return md_autoMatchDb(blk.titleText, blk.mid, db);
+        return md_autoMatchDb(blk.titleText, blk.ruleMid, db);
     }
     // substring match: rule.match vs titleText
     std::string ml = md_lowerStr(rule.match);
@@ -19713,7 +19719,7 @@ static int md_matchRule(const MdMatBlock& blk, const MatdbMaterialRule& rule,
         if (md_lowerStr(kv.second.name) == ml || md_lowerStr(kv.second.tag) == ml) {
             if (!blk.titleText.empty()) return kv.first;
             // if no title, match by MID
-            if (blk.mid == kv.first) return kv.first;
+            if (blk.ruleMid == kv.first) return kv.first;
         }
     }
     return 0;
@@ -20146,6 +20152,15 @@ static std::string md_setCell(const std::string& line, size_t k, int fw, int val
     return out;
 }
 
+// 파트를 새 MID 로 옮기면 옛 MID 의 덧붙임(*MAT_ADD_EROSION …)은 따라오지 않는다 — 있으면 말한다
+static void md_warnAddOnsLeft(const std::vector<std::string>& lines, int mid, std::vector<std::string>& notes) {
+    int addOns = 0;
+    matids::midAddOnMask(lines, mid, addOns);
+    if (addOns > 0)
+        notes.push_back("[WARN] [matdb] MID=" + std::to_string(mid) + " 의 *MAT_ADD_* 카드 " + std::to_string(addOns) +
+                        " 장은 새 MID 로 베끼지 않았다 — 새 재질에도 있어야 하면 손으로 더하라");
+}
+
 // 고른 파트의 묵은 *DAMPING_PART_MASS(_SET) · _STIFFNESS(_SET) 만 지운다(2026-12-22) — 덱 전체를 바꿀 때는 모두 지우지만, 파트로 좁히면 다른 파트의
 //   감쇠는 남아야 한다. 카드마다 본다 — 파트 번호면 그 파트가 대상일 때, 파트 세트면 멤버가 모두 대상일 때 지운다. 대상과 아닌 파트가 섞인 세트는
 //   대상을 뺀 새 세트를 지어 카드를 그리로 돌린다(세트를 그대로 고치지 않는다 — 접촉 · 경계가 같은 세트를 쓸 수 있다). 멤버를 풀지 못하는 세트에
@@ -20418,16 +20433,24 @@ bool ModelAssembler::applyMatdb(const MatdbOperation& op, const std::string& con
                            maxMaterialId_});
         for (const auto& p : md_partsAt(rawLines_)) maxMid = std::max(maxMid, p.mid);   // 정의한 재질이 없는 번호를 가리키는 파트도
 
+        // match_part 만 적은 규칙(autoPart)은 재질을 적은 규칙이 다 옮긴 뒤에 본다. 그 MID 를 규칙이 고르지 않은 쪽(다른 파트 · 층 · 인클루드)도 쓰면 고른
+        //   파트만 새 MID 로 옮기고, 같이 쓰는 쪽이 없으면 아래 4 가 그 MID 그대로 바꾼다(2026-12-26 — 예전엔 나눠 쓰는 재질 카드를 그 자리에서 바꿔
+        //   고르지 않은 파트의 재질까지 바뀌었다 · rc 0)
+        std::map<const MatdbMaterialRule*, part_cards::Uses> outside;   // 그 규칙이 고르지 않은 쪽의 쓰임
+        std::set<size_t> moved;
+
         // Iterate all known parts, try match_part rules, assign new MID on match
+        for (const bool autoPart : {false, true})
         for (auto& kv : partDataLineByTitle) {
             const std::string& title = kv.first;
             size_t j = kv.second;
             const MdPartAt& part = partAt.at(j);
             const int partMid = part.mid;
+            if (moved.count(j)) continue;
 
             // Try match_part rules against this part title
             for (auto& rule : op.rules) {
-                if (rule.matchPart.empty()) continue;
+                if (rule.matchPart.empty() || md_isAutoPartRule(rule) != autoPart) continue;
                 if (!md_globMatch(rule.matchPart, title)) continue;
 
                 // Find DB material: direct mid > match keyword > auto-match(mid 와 match 를 함께 적었으면 그 MID 의 파트만 · match 의 DB 재질)
@@ -20447,8 +20470,23 @@ bool ModelAssembler::applyMatdb(const MatdbOperation& op, const std::string& con
                         }
                     }
                 }
+                std::string matTitle = title;   // 아래 4 의 규칙이 볼 제목 — 자동 맞춤이면 그 파트가 쓰던 재질의 것
+                if (autoPart && partMid > 0) {
+                    if (!outside.count(&rule)) {
+                        std::set<int> own;
+                        for (const auto& [row, p] : partAt) if (md_globMatch(rule.matchPart, p.title)) own.insert(p.pid);
+                        outside[&rule] = otherPartUses(own);
+                    }
+                    if (!outside[&rule].mid(partMid)) continue;
+                    for (const auto& blk : matBlocks)
+                        if (dbMid <= 0 && blk.mid == partMid) {
+                            matTitle = blk.titleText;
+                            dbMid = md_autoMatchDb(matTitle, partMid, db);
+                        }
+                }
                 if (dbMid <= 0) continue;
                 chose.insert(&rule);
+                moved.insert(j);
 
                 // Always assign fresh MID so other parts sharing old MID are unaffected
                 int newMid = bumpId(maxMid, "재질 번호");
@@ -20468,7 +20506,8 @@ bool ModelAssembler::applyMatdb(const MatdbOperation& op, const std::string& con
                 MdMatBlock vblk;
                 vblk.mid = newMid;
                 vblk.fromMid = partMid;
-                vblk.titleText = title;
+                vblk.ruleMid = autoPart ? partMid : 0;
+                vblk.titleText = matTitle;
                 vblk.partTitles.push_back(title);
                 vblk.startLine = -1; // no existing MAT lines to remove
                 vblk.endLine = -1;
@@ -20485,6 +20524,7 @@ bool ModelAssembler::applyMatdb(const MatdbOperation& op, const std::string& con
             }
         }
         maxMaterialId_ = std::max(maxMaterialId_, maxMid);   // 낸 번호를 공용 커서에 올린다 — 뒤 op 이 다시 내지 않게
+        for (int mid : leftMids) md_warnAddOnsLeft(rawLines_, mid, infoMessages);
     }
 
     // 4. Match each MAT block to DB
@@ -20606,11 +20646,7 @@ bool ModelAssembler::applyMatdb(const MatdbOperation& op, const std::string& con
             }
             infoMessages.push_back("[matdb] MID=" + std::to_string(blk.mid) + " 은 고르지 않은 파트(층 · 인클루드)도 쓴다 — PID " + who + " 은 새 MID=" +
                                    std::to_string(outMid) + " 로 옮겨 바꾼다(옛 재질은 그대로)");
-            int addOns = 0;
-            matids::midAddOnMask(rawLines_, blk.mid, addOns);
-            if (addOns > 0)
-                infoMessages.push_back("[WARN] [matdb] MID=" + std::to_string(blk.mid) + " 의 *MAT_ADD_* 카드 " + std::to_string(addOns) +
-                                       " 장은 새 MID 로 베끼지 않았다 — 새 재질에도 있어야 하면 손으로 더하라");
+            md_warnAddOnsLeft(rawLines_, blk.mid, infoMessages);
         }
         matches.push_back({outMid, dbMid, matType, thermal, bi});
         matchedMids.insert(outMid);
