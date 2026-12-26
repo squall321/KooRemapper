@@ -2290,7 +2290,6 @@ examples/ 디렉토리에 실행 가능한 예제가 포함되어 있습니다:
     solid_tied.yaml               기본 solid offset (tied mode, 단열재 레이어)
     tshell_multi.yaml             TShell 다층 offset (2층, through-thickness)
     czm_mode.yaml                 CZM connection (층간 분리 해석)
-    dual_offset_prestress.yaml    Dual offset prestress (pouch wrapping)
     shell_offset.yaml             Shell element offset (얇은 코팅)
     contact_mode.yaml             Contact connection (비결합 레이어)
     README.md                     예제 상세 설명 및 응용

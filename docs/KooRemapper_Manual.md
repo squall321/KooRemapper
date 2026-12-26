@@ -121,7 +121,7 @@ python3 tools/help/run_help_examples.py build/dev/bin/KooRemapper   # help 사�
 |------|------|
 | **메시 매핑** | HEX8 등매개변수 매핑, QUAD4 셸 기반 매핑 |
 | **초기 응력** | 기준-변형 형상 간 변형률/응력 계산, dynain 출력 |
-| **간섭 조립** | 부품 압축(squeeze) + 역방향 prestress |
+| **간섭 조립** | 부품 압축(squeeze) + 눌린 만큼의 초기응력 |
 | **형상 변형** | 굽힘(bend), 압입(indent), 엠보싱(emboss), 워피지(warpage) |
 | **적층 구조** | 레이어별 두께·재료 재정의(restack) |
 | **성형 변형** | 이면각 기반 소성 변형률(formstrain) |
@@ -223,7 +223,7 @@ Commands:
   [변형·초기응력]
     strain           기준·변형 메시 쌍의 요소별 변형률(6성분) CSV
     prestress        기준·변형 메시 쌍에서 Hooke 로 응력(지금 자리의 전역 성분) → *INITIAL_STRESS_SOLID
-    squeeze          파트를 지정 변형률로 압축하고 역방향 초기응력 출력 (억지 끼움)
+    squeeze          파트를 지정 변형률로 압축하고 눌린 만큼의 초기응력 출력 (억지 끼움)
     formstrain       셸 이면각으로 성형 소성변형률 추정 → *INITIAL_STRESS_SHELL 의 EPS 칸
     warpage          측정 워피지 데이터(dat)로 셸·솔리드 파트 면외 변형
     bend             처짐 함수 w(x1,x2) 로 파트를 굽히고 초기응력 계산
@@ -1461,7 +1461,12 @@ PID · MID · 재질을 댑니다(종료 코드 0 · 2026-12-24 — 이 명령�
 
 ### 용도
 간섭(interference fit) 조립 시뮬레이션을 위해 대상 파트를 지정 변형률로
-**압축(compress)**하고, 그 역방향 응력을 dynain으로 출력.
+**압축(compress)**하고, 그 변형률이 만드는 응력을 dynain으로 출력.
+
+> **초기 응력의 부호를 바로잡았습니다**(2026-12-27 · 사용자 결정). 줄인 파트에는 이제 압축 응력(음수)이 적힙니다. 이 전 판은 반대인 인장 응력을 적어, 끼운 부품이 상대를 밀지 않고
+> 더 줄어들었습니다. **전에 `squeeze` 로 만든 덱(단독 · `assemble`)은 다시 만들어 다시 푸십시오.** 부호를 맞추려고 `eps` 를 반대로 적거나 응력에 −1 을 곱해 쓰던 덱은 그 손질을 빼십시오.
+> 강철 정육면체 하나를 1 % 줄인 산출을 OpenRadioss 로 풀어 확인했습니다. 새 부호는 원래 크기로 돌아가고(1.0002) 옛 부호는 더 줄었습니다(0.990 → 0.984). 이 박스에는 LS-DYNA 라이선스가 없어
+> LS-DYNA 로는 재지 못했습니다. 회귀 `test_initial_stress_sign.py`.
 
 ### 사용법
 
@@ -1510,11 +1515,11 @@ material:           # 전역 재료 — 있으면 파트의 재질보다 앞선�
 
 $$\mathbf{x}' = \mathbf{c} + \begin{pmatrix} 1+\varepsilon_x & 0 & 0 \\ 0 & 1+\varepsilon_y & 0 \\ 0 & 0 & 1+\varepsilon_z \end{pmatrix} (\mathbf{x} - \mathbf{c})$$
 
-초기 응력 (압축에 대한 역방향):
+초기 응력 (줄이면 압축 · 늘리면 인장):
 
-$$\sigma_{xx} = -(\lambda + 2\mu)\varepsilon_x - \lambda(\varepsilon_y + \varepsilon_z)$$
+$$\sigma_{xx} = (\lambda + 2\mu)\varepsilon_x + \lambda(\varepsilon_y + \varepsilon_z)$$
 
-**`strain_mode: true`** 는 역방향 변형률을 `*INITIAL_STRAIN_SOLID` 로 적습니다. LS-DYNA 는 이 카드를 **후처리에만** 씁니다(Vol_I 28-73 「are used for
+**`strain_mode: true`** 는 적은 `eps_x/y/z` 를 그대로 `*INITIAL_STRAIN_SOLID` 로 적습니다(2026-12-27 — 이 전 판은 부호를 뒤집어 적었습니다). LS-DYNA 는 이 카드를 **후처리에만** 씁니다(Vol_I 28-73 「are used for
 post-processing only」). 재질 모델이 이 변형률로 응력을 셈하지 않으므로 눌린 응력이 필요하면 `strain_mode` 를 빼고 E · nu 를 주십시오.
 
 **방법 2 (swelling):** 노드를 이동하지 않고 LS-DYNA 열팽창 카드를 삽입합니다.
@@ -2797,6 +2802,9 @@ $$k = \frac{\text{depth}}{r_1 + r_2}$$
 
 두께 방향으로는 눌리는 면에서 h, 반대 면에서 `bottom_ratio`·h 로 선형 보간합니다.
 
+> **`direction` 이 + 축일 때의 부호**(2026-12-27 · 사용자 결정): `stress: true` 의 응력은 눌린 꼴의 굽힘이 만드는 응력이고, 이제 + 축과 − 축 모두 그렇습니다. 이 전 판은 + 축이면 모양만 뒤집고
+> 응력의 부호는 − 축의 것을 그대로 적었습니다. **+ 축에 `stress: true` 로 만든 덱은 다시 만드십시오.** − 축의 산출은 그대로입니다. LS-DYNA 로는 재지 못했습니다. 회귀 `test_initial_stress_sign.py`.
+
 > **주의**: 응력은 노드 변위 **전에** 계산. h''(d) 특이점은 변형률 0.05 기준 `0.05 / (thickness/2)` 로 상한 제한.
 
 > **응력의 부호(2026-12-26)**: `stress: true` 는 눌린 꼴의 굽힘이 만드는 응력을 적습니다(§13 의 `mode: deform` 과 같습니다 — 잡는 것이 없으면 풀릴 때 평평한 쪽으로 되돌아갑니다).
@@ -2858,7 +2866,7 @@ operations:
 > 버려(D12 경고도 없었다) 도움말 예제처럼 `true` 를 줘도 늘 `<output>.dynain` 을 따로 쓰고 덱에 `*INCLUDE` 를 적었다. 둘째 묶음
 > (2026-12-03 · 사용자 결정 「모두 읽게」)부터는 **모든 단독 op**(wrap · update · restack · bend · indent · formstrain · convert · refine ·
 > elform · disconnect · iga · warpage · offset)이 같은 공통 키로 읽는다 — 초기응력을 내는 indent(`stress: true`) · warpage(`mode:
-> prestress`) · offset(`prestress_mode: dual_offset`) · wrap 에서 효과가 있고, 응력을 내지 않는 op(restack · convert …)은 쓸 것이 없다.
+> prestress`) · wrap 에서 효과가 있고, 응력을 내지 않는 op(restack · convert …)은 쓸 것이 없다.
 
 > **출력 카드 (2026-12-03 바로잡음)**: 출력 카드는 `*INITIAL_STRESS_SHELL`(NPLANE 1 · NTHICK 2)입니다 — 응력 칸은 0 이고 소성 변형률은 두께 점
 > T = −1 · +1 의 EPS 칸에 같은 값으로 듭니다. `*INITIAL_STRAIN_SHELL`(초기 변형률 카드)이 **아닙니다** — v1.8.0 정정이 help 를 따라
@@ -3890,7 +3898,7 @@ operations:
 > 그 번호를 `czm_mid` 로 적습니다. 둘 다 없거나 그 번호의 재질이 덱에 없으면 종료 코드 1 이고 산출을 쓰지 않습니다. 적어 준 `new_secid` · `new_mid` · `czm_part_id` 와 카드를 함께
 > 준 `czm_mid` 는 모델이 쓰지 않는 번호여야 합니다(아니면 종료 코드 1). 빼면 새 층과 겹치지 않는 번호를 냅니다. 대상이 여럿이면(`target_pids`) 카드와 `czm_mid` 를 함께 줄 수
 > 없습니다 — `czm_mid` 를 빼면 대상마다 새 번호를 받습니다. 한 키워드 아래 쌓인 재질 가운데 한 벌이 몇 줄인지 이 프로그램이 모르는 꼴(`*MAT_COHESIVE_…` 등)의 둘째 재질부터는
-> 번호인지 값인지 가릴 수 없어, 적어 준 번호가 그 줄에만 있으면 그대로 쓰고 `[WARN]` 으로 말합니다. `prestress_mode: dual_offset` 도 `czm_mid` 를 따릅니다. 이 전
+> 번호인지 값인지 가릴 수 없어, 적어 준 번호가 그 줄에만 있으면 그대로 쓰고 `[WARN]` 으로 말합니다. `prestress_mode: dual_offset` 도 `czm_mid` 를 따릅니다(2026-12-27 부터 이 모드는 멈춥니다 — 아래). 이 전
 > 판은 정의되지 않은 재질을 가리키는 응집 파트를 냈고, matswap 뒤의 두께 셸 czm 은 두 섹션이 한 SECID 를 썼습니다(종료 코드 0). 회귀 `test_offset_czm_numbers.py`.
 
 > **새 층의 재질 카드는 필수입니다(2026-11-08).** `material_card`(층마다 다르면 `material_cards`)가 없으면 종료 코드 1 로 거절하고 아무것도
@@ -3928,8 +3936,7 @@ operations:
 > `element_type` 셋 모두 같습니다 — `material_cards` 다층은 첫 층에서 고르고, 둘째 층부터는 아래 문단대로 앞 층 윗면 전부에서 돋습니다.
 > 사면체 · 쐐기(퇴화 육면체로 적은 요소)의 삼각형 면은 겹친 절점을 하나로 쳐서 견줍니다 — 두 요소가 나눠 가진 안쪽 면은 바깥면이 아닙니다
 > (2026-12-04 · D13 — 예전엔 퇴화 꼴마다 겹친 절점이 달라 열쇠가 갈려, 사면체 둘 `+z` 가 안쪽 면까지 밀고 종료 코드 0 이었다). 셸 · 표면 원천과 면마다 제 법선으로 미는
-> 길(`+normal` + `use_local_normals: true` · `both`)은 그대로입니다 — 솔리드 둘레를 다 감싸려면 그 길을 씁니다. `prestress_mode: dual_offset`
-> 은 이 고르기를 하지 않습니다(그 모드는 `offset_direction` 을 쓰지 않는다). 회귀 `test_offset_solid_faces.py`.
+> 길(`+normal` + `use_local_normals: true` · `both`)은 그대로입니다 — 솔리드 둘레를 다 감싸려면 그 길을 씁니다. 회귀 `test_offset_solid_faces.py`.
 >
 > **닫힌 솔리드에 ±normal 은 거절한다(2026-12-03 · 사용자 결정 「rc 1 로 거절」).** `use_local_normals` 없는 `±normal` 의 방향은 바깥면
 > 법선의 평균인데, 솔리드의 바깥면은 닫혀 있어 그 평균이 정해지지 않습니다(닫힌 면의 면적 가중 법선 합은 0 — 발산 정리). 고르기 전
@@ -3955,7 +3962,7 @@ operations:
 |----------|------|--------|
 | `source_pid` | 소스 파트 ID — 대신 `target_pid(s)` 로 적으면 여러 파트를 차례로 돌출한다(§39 「파트 고르기」) | — |
 | `offset_direction` | 압출 방향 — `+normal` · `-normal` · `both` · `+x` · `-x` · `+y` · `-y` · `+z` · `-z`. 솔리드 원천이면 바깥 법선이 이 방향과 45° 안인 면만 돌출(2026-12-03). 부호를 뺀 `x` · `y` · `z` 와 모르는 낱말은 종료 코드 1(2026-12-24 — 예전엔 말없이 `+z` 로 돋웠다) | `+normal` |
-| `prestress_mode` | `dual_offset` 뿐 — 안 적으면 보통 층. 모르는 낱말은 종료 코드 1(2026-12-24 — 예전엔 버리고 보통 층을 지었다). 회귀 `test_direction_words.py` | — |
+| `prestress_mode` | 지금 쓸 수 있는 값이 없다 — 적지 않는다. `dual_offset` 은 초기 응력의 식이 정해질 때까지 종료 코드 1(2026-12-27 · 아래). 모르는 낱말도 종료 코드 1(2026-12-24 — 예전엔 버리고 보통 층을 지었다). 회귀 `test_direction_words.py` | — |
 | `thickness` | 균일 두께 | — |
 | `thickness_formula` | 가변 두께 수식 (x,y,z 변수) | — |
 | `use_local_normals` | 곡면 노드별 법선 사용 | `false` |
@@ -3970,13 +3977,15 @@ operations:
   0°, 겹친 절점으로 삼각형이 된 면(쐐기 · 사면체)도 0° 입니다(2026-12-04 — 이 전 판은 둘째 삼각형을 거꾸로 감아 평평한 면이 180° 로 재져
   완벽한 육면체 offset 도 「warping > 45° · Max warping: 180.0°」 를 냈습니다 · 회귀 `test_offset_quality_warping.py`).
 
-### dual_offset 의 초기 응력 — 0 인 자리가 있다 (2026-12-23)
+### dual_offset 은 지금 쓸 수 없다 (2026-12-27 · 사용자 결정)
 
-`prestress_mode: dual_offset`(`inner_offset` · `outer_offset`)의 초기 응력은 **식이 정해지지 않았습니다**. 지금 식은 바깥 면이 안쪽 면과 같은 만큼 움직인다고 보아,
-평면 원천이면 층이 통째로 옮겨 갈 뿐 늘어나지 않아 응력이 0 입니다. `czm` · `contact` 는 새 안쪽 면이 이미 움직인 자리에서 시작해 늘 0 이고, 휜 원천의 `tied` 도 0 인
-요소가 섞입니다. 층은 그대로 짓되, 응력이 0 인 요소가 있으면 `[WARN] offset: prestress_mode: dual_offset 의 초기 응력이 새 요소 N 개 가운데 M 개에서 0 이다 — …` 한 줄로
-말합니다. 이 전 판은 0 을 쓰고도 초기 응력을 줬다고만 했습니다(종료 코드 0). 층이 원천을 조이는 응력이 필요하면 층을 지은 뒤 [squeeze](#7-squeeze--간섭-끼워맞춤) 로
-주십시오. 회귀 `test_offset_dual_stress.py`.
+`prestress_mode: dual_offset`(`inner_offset` · `outer_offset`)은 종료 코드 1 로 멈추고 아무 파일도 쓰지 않습니다. 초기 응력의 **식이 정해지지 않아** 맞는 값을 적을 수 없기 때문입니다. 단독 `offset` 과
+`assemble` 이 같습니다. 이 전 판은 바깥 면이 안쪽 면과 같은 만큼 움직인다고 보아, 평면 원천과 `czm` · `contact` 에는 0 을, 휜 원천에는 맞는지 모르는 값을 적고 종료 코드 0 으로 끝났습니다.
+**전에 `dual_offset` 으로 만든 덱의 초기 응력은 쓰지 마십시오.**
+
+- 층만 필요하면 `prestress_mode` · `inner_offset` · `outer_offset` 을 빼고 `thickness` 로 짓습니다.
+- 층이 원천을 조이는 응력이 필요하면 층을 지은 뒤 [squeeze](#7-squeeze--간섭-끼워맞춤) 로 줍니다. 층이 원래보다 늘어난 상태라면 `eps` 를 양수로 적습니다.
+- 회귀 `test_offset_dual_stress.py`.
 
 ### 2차 원천 — 중간절점까지 잇는다 (2026-12-04)
 사용자 결정 「중간절점까지 잇는다」 — 원천이 **20 절점 육면체**(ELFORM 23 맨 두 카드 · `*ELEMENT_SOLID_H20`)면 돋는 층도 20 절점
@@ -6237,7 +6246,7 @@ operations:
   eps_z:  0.0
 ```
 
-독립형 `squeeze` 명령과 같습니다. 다만 `swelling` 은 읽지 않습니다(모르는 키 경고). 대상에 솔리드 요소가 없으면(셸 · 두께 셸뿐) 종료 코드 1 로 멈추고 덱을 쓰지 않습니다(2026-12-03 — 예전엔
+독립형 `squeeze` 명령과 같습니다(초기 응력의 부호도 — 2026-12-27 에 함께 바로잡았습니다). 다만 `swelling` 은 읽지 않습니다(모르는 키 경고). 대상에 솔리드 요소가 없으면(셸 · 두께 셸뿐) 종료 코드 1 로 멈추고 덱을 쓰지 않습니다(2026-12-03 — 예전엔
 셸 번호에 `*INITIAL_STRESS_SOLID` 를 썼습니다 · [§7](#7-squeeze--간섭-끼워맞춤)).
 
 ---
@@ -7060,10 +7069,22 @@ TET4 는 `*ELEMENT_SOLID` 8절점 칸에 LS-DYNA 규정대로 **N1, N2, N3, N4, 
 - 권취의 `side` 는 기본값이면 빈 파우치 모서리만 누른다. 압입자에서 가장 가까운 감은 층까지 2.45 mm 인데 `displacement` 는 1.1 mm 다. 층까지 누르려면 `pouch.r_fillet` 을 줄이거나(0.5 면
   0.95 mm) `displacement` 를 늘린다. 적층은 기본값에서 0.75 mm 다.
 - `indenter.cy` 는 `dent` 와 권취의 못에만 쓴다. `side` 의 원통은 Y 전체에 걸치고, 적층의 못은 늘 가운데다.
-- **셀을 받치는 것이 없다.** `dent` · `side` 데크에서 고정된 것은 압입자와 바닥판뿐이고, 바닥판과 셀 사이에는 접촉이 없다. 그래서 압입자는 놓여 있는 셀을 밀고, 셀은 바닥판을
-  지나갈 수 있다. 누른 깊이나 반력을 볼 해석이면 쓰는 쪽에서 받침을 더한다. `dent` 는 바닥판(PID 101)과 셀 파트 세트 102 의 접촉을, `side` 는 절점 세트 1(`Fix_Bottom_Edge` —
-  적층은 셀 아랫면의 둘레, 권취는 -Y 끝의 둘레 · 덱에 들어 있다)의 `*BOUNDARY_SPC_SET` 을 더하는 것이 이 덱의 본이 된 생성기가 쓰던 방법이다.
 - 회귀 `test_battery_indenter_place.py`.
+
+**셀의 받침과 적층의 묶기(2026-12-27 · 사용자 결정).** `dent` 덱은 바닥판이 셀을 받친다. 바닥판(적층은 PID 101 · 권취는 파트 세트 109)과 셀 파트 세트 102 사이의 접촉(CID 3
+`Ground_Plate_to_Cell`)을 압입자 접촉과 같은 값으로 쓴다. `side` 덱은 절점 세트 1(`Fix_Bottom_Edge`)을 `*BOUNDARY_SPC_SET` 으로 여섯 자유도 모두 묶는다. 세트 1 은 적층이면 파우치
+아랫면의 둘레, 권취면 파우치 -Y 끝의 둘레다. 전엔 둘 다 없어 압입자가 놓여 있는 셀을 밀었고 셀이 바닥판을 지나갔다. **전에 만든 `dent` · `side` 덱으로 낸 결과는 쓰지 말고 다시 지어 다시 푼다.**
+받침을 손으로 더해 쓰던 덱은 다시 지은 뒤 그 카드를 넣지 않는다. 접촉이 두 벌이면 힘도 두 번 걸린다.
+
+- 바닥판까지의 틈은 `ground_plate.gap`(기본 1.0 mm)이다. 셀이 이 틈만큼 밀린 뒤에야 받침이 듣는다. 압입자가 셀에 닿은 뒤 미는 거리가 틈보다 길지 않으면 끝까지 받치지 못하므로 `[WARN]` 이 두
+  값을 말한다. **기본값이 그렇다**(틈 1.0 · 미는 거리 1.1 − 0.1 = 1.0). 받침이 있는 압입을 보려면 `ground_plate.gap: 0.1` 처럼 줄인다.
+- 적층의 파우치와 맨 바깥 집전체를 떨어진 채로 묶는다. 둘의 중심면은 파우치 두께의 절반과 전해질 틈을 더한 만큼(기본 0.2765 mm) 떨어져 있다. 전의 `*CONTACT_TIED_SURFACE_TO_SURFACE` 는 묶는 거리를
+  정해 주지 않아 두께와 격자 크기로 정해졌고(Vol_I 11-125), 기본 치수면 `tier: 0` 부터 한 절점도 묶이지 않았다. 이제 `*CONTACT_TIED_SHELL_EDGE_TO_SURFACE_BEAM_OFFSET` 을 쓰고 묶는 거리를
+  틈의 1.1 배로 못 박는다. 전극 바깥으로 나온 파우치 테두리는 묶이지 않는 것이 맞다. **적층 덱은 `mode` 와 상관없이 모두 다시 짓는다.**
+- PCM 의 두 강체 파트(PID 30 · 31)는 가운데 절점을 나눠 쓴다. 절점을 나눠 쓰는 강체는 하나로 합쳐야 하므로(Vol_I 10-169) `*CONSTRAINED_RIGID_BODIES` 한 장을 쓴다. PCM 이 없는 덱(`no_pcm` …)에는 없다.
+- 작은 적층 셀을 OpenRadioss 로 풀어 보았다. 받침이 없던 덱은 셀이 통째로 밀렸고, 새 덱은 바닥판이 받쳤다. 묶기도 `tier: 1` 에서 옛 덱은 파우치의 안쪽 절점 1,156 개가 모두 빠졌고 새 덱은 전극 바깥의
+  128 개만 빠졌다. LS-DYNA 로는 재지 못했다(라이선스 만료). 처음 돌릴 때 셀이 바닥판에서 멈추는지와 `d3hsp` 의 묶이지 않은 절점 수를 먼저 본다.
+- 회귀 `test_battery_supports.py`.
 
 **외압과 공기주머니의 방향(2026-12-24).** `mode: bare` 의 `external_pressure`(기본 5.0 MPa)는 파우치를 안으로 누른다. 전엔 `*LOAD_SEGMENT_SET` 의 배율이 음수라 바깥으로 당겼고, 적층은
 아랫면의 세그먼트가 반대로 향해 셀을 통째로 미는 힘까지 걸렸다. 양의 압력은 세그먼트 법선의 반대쪽으로 누른다(Vol_I 그림 33-12). **전에 만든 `bare` 데크로 낸 결과는 쓰지 말고 다시 지어 다시

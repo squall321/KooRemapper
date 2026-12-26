@@ -52,7 +52,7 @@ tests/offset/
 - **핵심**: Node duplication + contact template
 
 ### 06_dual_prestress.yaml
-- **기능**: Dual offset prestress mode
+- **기능**: Dual offset prestress mode — 2026-12-27 부터 종료 코드 1 로 멈춘다(초기 응력의 식이 정해지지 않았다). 아래 산출은 그 전 판의 것
 - **검증**: .k file + .dynain file with initial stress
 - **핵심**: Full 3D strain calculation + prestress output
 

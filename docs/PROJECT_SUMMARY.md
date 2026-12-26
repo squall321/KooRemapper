@@ -387,7 +387,8 @@ Engineering strain은 강체 회전에 의한 가짜 변형률(cos θ − 1)이 
 
 3. **Green-Lagrange + 2nd Piola-Kirchhoff**: 2026-12-24 에 넣음. `prestress` ·
    `replace` 는 Green-Lagrange 변형률로 2nd PK 응력을 세고 지금 자리의 Cauchy
-   응력으로 옮겨 적는다. `offset` 의 `dual_offset` 은 아직 아니다
+   응력으로 옮겨 적는다. `offset` 의 `dual_offset` 은
+   식이 정해질 때까지 멈춘다(2026-12-27)
 
 4. **Shell 요소 지원**: 현재 HEX8, TET4 솔리드만 지원. 쉘 요소 추가 시
    적용 범위 확대
