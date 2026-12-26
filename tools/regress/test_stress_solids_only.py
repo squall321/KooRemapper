@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-# wrap · indent 가 셸 · 두께 셸 번호에 *INITIAL_STRESS_SOLID 를 쓰지 않는지 보는 회귀
+# wrap · indent 가 셸 · 두께 셸 번호에 *INITIAL_STRESS_SOLID 를 쓰지 않고, 한 층 솔리드의 굽힘 응력이 0 이면 말하는지 보는 회귀
 """초기 응력을 받을 수 있는 요소인가(2026-12-26).
 
   W. wrap 은 솔리드에만 쓴다(squeeze D16 · bend 와 같은 규칙) — 대상이 셸 · 두께 셸뿐이면 rc 1 · 산출 없음, 섞였으면 솔리드에만 쓰고 [WARN] 한 줄. 예전엔 셸 번호에
      *INITIAL_STRESS_SOLID 를 썼다(rc 0 · LS-DYNA 는 없는 솔리드를 가리키는 카드로 읽는다). 솔리드의 값은 예전 그대로다.
   I. indent(stress: true)도 두께 셸 번호에 쓰지 않는다. stress: false 는 형상만 옮긴다.
+  L. bend(두 mode) · indent 의 대상이 두께 방향 한 층이면 요소 중심이 중면이라 응력이 모두 0 이다 — 덱은 그대로 쓰고 [WARN] 한 줄. 두 층이면 · 곡률이 없으면 말이 없다.
 사용: python3 -B tools/regress/test_stress_solids_only.py <KooRemapper 바이너리>
 """
 import math
@@ -113,6 +114,25 @@ def main():
             rc, e, w, _, got = run(op, INDENT, "tmix.k")
             _, _, _, _, all_ = run(op, INDENT, "two.k")
             check("★%s — 두께 셸이 섞였으면 솔리드에만 쓰고(값 그대로) [WARN] 한 줄" % op, rc == 0 and got and got == {k: v for k, v in all_.items() if k > 16} and len(w) == 1 and "두께 셸 16 개" in w[0], (rc, len(got), len(all_), w, e[:200]))
+
+        print("[L 두께 방향 한 층]")
+        says = lambda w: [x for x in w if "초기 응력이 모두 0" in x]
+        zero = lambda got: bool(got) and all(abs(v) == 0 for r in got.values() for v in r)
+        flat = T.STRESS["bend"].replace("0.01*x1*x1", "0.01*x1")
+        for name, y, cnt in (("bend(stress)", BEND["stress"], 16), ("bend(deform)", BEND["deform"], 16), ("indent", INDENT, 12)):
+            for op in (name.split("(")[0], "assemble"):
+                rc, e, w, _, got = run(op, y, "one.k")
+                check("★%s(%s) — 한 층이면 응력이 0 이라고 말한다(rc 0 · 카드는 그대로)" % (name, op), rc == 0 and len(got) == cnt and zero(got) and len(says(w)) == 1 and "솔리드 %d 개" % cnt in w[0] and "direction: z" in w[0], (rc, len(got), w, e[:200]))
+                rc, e, w, _, got = run(op, y, "two.k")
+                check("%s(%s) — 두 층이면 응력이 있고 말이 없다" % (name, op), rc == 0 and got and not zero(got) and not w, (rc, len(got), w, e[:200]))
+        rc, e, w, _, got = run("assemble", flat, "one.k")
+        check("곡률이 없으면(기울이기만) 0 이 맞다 — 말이 없다", rc == 0 and zero(got) and not says(w), (rc, len(got), w, e[:200]))
+        rc, e, w, _, got = run("assemble", "  - type: split\n    target_pid: 1\n    direction: z\n    divisions: 2\n" + BEND["stress"], "one.k")
+        check("안내대로 split 으로 두 층을 만들면 응력이 있다", rc == 0 and got and not zero(got) and not says(w), (rc, len(got), w, e[:300]))
+        stack = T.deck({1: ((0, 0, 0), (4, 4, 1), 1.0), 2: ((0, 0, 1), (4, 4, 1), 1.0)})
+        write("stack.k", stack)
+        rc, e, w, _, got = run("assemble", BEND["stress"].replace("target_pid: 1", "target_pids: [1, 2]"), "stack.k")
+        check("한 층짜리 파트 둘을 함께 굽히면 중면이 그 사이라 응력이 있다 — 말이 없다", rc == 0 and len(got) == 32 and not zero(got) and not says(w), (rc, len(got), w, e[:200]))
 
     finally:
         shutil.rmtree(d, ignore_errors=True)

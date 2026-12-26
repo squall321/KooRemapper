@@ -221,6 +221,8 @@ public:
     std::map<int, int> addedPartSections() const;
     // 응력을 셀 파트마다의 재질 — 맨 위 material: 이 있으면(E > 0 · 0 < nu < 0.5) 모두 그것, 없으면 파트의 재질. 하나라도 못 찾으면 까닭 글로 false
     bool stressMaterials(const std::string& opName, const std::set<int>& pids, double E, double nu, std::map<int, MaterialData>& out);
+    // 굽는 자리의 솔리드 중심이 모두 중면이면(두께 방향 한 층) 응력이 모두 0 이라고 말한다(2026-12-26 — bend · indent · 예전엔 말없이 0 을 썼다)
+    void warnOneLayer(const std::string& opName, size_t bent, double farthest, double thickness, int normalAxis);
     bool setAddedPartSection(int pid, int newSec);
     // 파트 카드 · 섹션 · 재질을 고친 단계(matswap)의 끝 — 읽은 메시의 파트 표(SECID · MID · ELFORM)와 셸 두께 · 재질 표를 지금 덱으로 맞춘다
     void rereadPartTables(const std::vector<int>& pids);

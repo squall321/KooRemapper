@@ -7871,6 +7871,8 @@ bool ModelAssembler::applyBendImpl(const BendOperation& op, double E, double nu,
     std::map<int, MaterialData> mats;
     if (!stressMaterials("bend", stressPids, E, nu, mats)) return false;
 
+    size_t bent = 0;                  // 곡률이 있는 자리의 요소 수와, 그 요소 중심이 중면에서 떨어진 가장 큰 거리 — 한 층뿐이면 0 이라 응력도 모두 0 이다
+    double farthest = 0.0;
     auto computeBendStress = [&](int eid, int pid, const int* nodeIds, int numNodes) {
         // Compute element centroid from ORIGINAL (pre-bend) positions
         double cx = 0, cy = 0, cz = 0;
@@ -7893,6 +7895,7 @@ bool ModelAssembler::applyBendImpl(const BendOperation& op, double E, double nu,
         // Get curvature at element center
         double k11, k22, k12;
         grid.getCurvature(x1_c, x2_c, k11, k22, k12);
+        if (std::max({std::fabs(k11), std::fabs(k22), std::fabs(k12)}) * (nMax - nMin) > 1e-9) { ++bent; farthest = std::max(farthest, std::fabs(d)); }   // 반올림 찌꺼기는 곡률이 아니다
 
         // Bending strain (plate theory)
         // strain_11 = -d * kappa_11, but kappa already has sign convention kappa = -d2w/dx2
@@ -7964,6 +7967,7 @@ bool ModelAssembler::applyBendImpl(const BendOperation& op, double E, double nu,
             computeBendStress(ae.id, ae.pid, ae.nodeIds.data(), 8);
         }
     }
+    warnOneLayer("bend", bent, farthest, nMax - nMin, normalAxis);
 
     // 6. Apply node displacements AFTER stress computation (deform mode only)
     if (op.mode == "deform") {
@@ -10042,6 +10046,13 @@ bool ModelAssembler::isCommentLine(const std::string& line) const {
     return line[start] == '$';
 }
 
+void ModelAssembler::warnOneLayer(const std::string& opName, size_t bent, double farthest, double thickness, int normalAxis) {
+    if (bent == 0 || farthest > 1e-6 * thickness) return;
+    const std::string dir(1, "xyz"[normalAxis]);
+    infoMessages.push_back("  [WARN] " + opName + ": 굽는 자리의 솔리드 " + std::to_string(bent) + " 개의 초기 응력이 모두 0 이다 — 두께 방향(" + dir + ") 한 층이라 요소 중심이 중면에 있고, "
+                           "요소마다 값 하나로는 굽힘 응력을 싣지 못한다. 응력이 필요하면 두께를 두 층 이상으로 나눈 뒤 준다(split 의 direction: " + dir + ")");
+}
+
 bool ModelAssembler::applyIndent(const IndentOperation& op, double E, double nu) {
     // ★같은 실행의 앞 op 이 더한 셸 · 차수를 바꾼 요소는 indent 가 읽지 못한다 — rc 1(사용자 결정 F3-2 (가) · 2026-12-12 · 예전엔 refine(셸) 뒤
     //   「Part 3 not found」 rc 1 · quad8 · hex20 뒤 중간절점을 옮기지 않아 rc 0). 앞 op 이 더한 솔리드는 읽는다
@@ -10274,6 +10285,8 @@ bool ModelAssembler::applyIndentImpl(const IndentOperation& op, double E, double
             outStrain = StrainTensor(eps[0], eps[1], eps[2], eps[3], eps[4], eps[5]);
         };
 
+        size_t bent = 0;   // 곡률이 있는 자리의 솔리드 수 · 그 중심이 중면에서 떨어진 가장 큰 거리(bend 와 같은 셈)
+        double farthest = 0.0;
         auto computeIndentStress = [&](int eid, const int* nodeIds, int numNodes, bool elemIsShell) {
             // Compute element centroid from ORIGINAL (pre-indent) positions
             double cx = 0, cy = 0, cz = 0;
@@ -10344,6 +10357,8 @@ bool ModelAssembler::applyIndentImpl(const IndentOperation& op, double E, double
                 // Solid: original logic
                 double nc = cc[normalAxis];
                 double d_neutral = nc - nMid;
+                ++bent;
+                farthest = std::max(farthest, std::fabs(d_neutral));
 
                 StrainTensor strain;
                 computeStrainFromCurvature(hpp, gradient, d_neutral, strain);
@@ -10385,6 +10400,7 @@ bool ModelAssembler::applyIndentImpl(const IndentOperation& op, double E, double
                 computeIndentStress(ase.id, nids.data(), 4, true);
             }
         }
+        warnOneLayer("indent", bent, farthest, thickness, normalAxis);
     }
 
     // 8. Apply indent to each node
