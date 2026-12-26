@@ -793,7 +793,7 @@ async def _pick_session(db, user, pick, what: str):
 
 async def _pick_deck(db, s, pick, what: str, *, taken: list[dict] | None = None, like: str | None = None) -> tuple:
     """견줄 덱 하나 → (파일, 그 세션의 파일들). file_id 가 없으면 주 덱 — 부품 앱이 가져간 파일(taken)이 적혀 있으면 그 가운데서 먼저 찾고
-    (가져간 뒤 바뀐 파일은 이름으로 — sha256 만 보면 안 바뀐 인클루드 조각을 원본으로 고른다), 후보가 여럿이면(앱이 참고용 덱도 같이 올린 세션) 원본의 주 덱과 이름이 같은 것(like)을 고른다."""
+    (가져간 뒤 바뀐 파일은 이름으로 — sha256 만 보면 안 바뀐 인클루드 조각을 원본으로 고른다), 후보가 여럿이면(앱이 참고용 덱도 같이 올린 세션) 다른 쪽의 덱과 이름이 같은 것(like)을 고른다."""
     files = await svc.list_files(db, s.id)
     if pick.file_id is not None:
         f = next((x for x in files if x.id == pick.file_id), None)
@@ -823,7 +823,7 @@ async def compare_decks(
     """b(새 덱)가 a(원본)와 무엇이 다른지 — 합계, 없어진 · 새로 생긴 · 바뀐 파트와 접촉, 그리고 점검 줄.
 
     부품 앱이 돌려준 덱을 볼 때는 `{"b": {"session_id": …}}` 만 보내면 된다 — a 는 그 세션의 계보(derived_from)에서, 파일은 주 덱에서 찾는다
-    (b 의 주 덱 후보가 여럿이면 a 와 이름이 같은 것).
+    (한쪽의 주 덱 후보가 여럿이면 다른 쪽과 이름이 같은 것).
     올릴 때 잰 메타만 읽으므로 바로 답한다. 값은 덱 단위 그대로다. `verdict` — broken(error 가 있다) · check(warn 이 있다) · ok. `checks[]` 의
     낱말 — include_missing · include_not_read · include_repeated · newer_upload · end_missing · not_measured · mesh_invalid · ref_dangling · element_collision · part_duplicate ·
     contact_side_empty · contact_lost · card_gone · density_unit · modulus_unit · out_of_place · sticks_out · mass_shift · part_gone · part_without_elements · source_changed(warn 이상) ·
@@ -841,8 +841,13 @@ async def compare_decks(
     if body.a is None and await svc.get_viewable_session(db, user, pick.session_id) is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"a: 계보에 적힌 원본 세션 {pick.session_id} 이 지워졌거나 볼 수 없습니다 — a 에 견줄 세션을 적으십시오.")
     sa = await _pick_session(db, user, pick, "a")
-    fa, files_a = await _pick_deck(db, sa, pick, "a", taken=taken)
-    fb, files_b = await _pick_deck(db, sb, body.b, "b", like=fa.filename if sa.id != sb.id else None)
+    # 파일을 적은 쪽을 먼저 정한다 — 적지 않은 쪽의 후보가 여럿이면 그것과 이름이 같은 것이다
+    if body.b.file_id is not None:
+        fb, files_b = await _pick_deck(db, sb, body.b, "b")
+        fa, files_a = await _pick_deck(db, sa, pick, "a", taken=taken, like=fb.filename if sa.id != sb.id else None)
+    else:
+        fa, files_a = await _pick_deck(db, sa, pick, "a", taken=taken)
+        fb, files_b = await _pick_deck(db, sb, body.b, "b", like=fa.filename if sa.id != sb.id else None)
 
     def missing(files, f) -> list[str]:
         have = {x.filename for x in files}

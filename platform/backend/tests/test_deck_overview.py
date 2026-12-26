@@ -90,7 +90,8 @@ async def test_one_part_that_sets_the_time_step_is_called_out():
     parts = [part(i, f"p{i}", ALU, 1.0) for i in (1, 2, 3)]
     o = overview(meta(*parts, part(9, "sliver", ALU, 0.1)))
     row = next(r for r in o["findings"] if r["code"] == "small_element")
-    assert row["pids"] == [9] and "10.0배" in row["title"] and "900번" in row["detail"] and row["op"] == "explicit"
+    assert row["pids"] == [9] and "10.0배" in row["title"] and "900번" in row["detail"]
+    assert "25%라 질량 스케일링" in row["detail"] and row["op"] is None and o["time_step"]["light"] is None and o["time_step"]["after"] == []      # 질량의 4분의 1 이면 가볍지 않다
     assert "small_element" not in codes(overview(meta(*parts, part(9, "near", ALU, 0.5))))
     # 질량 스케일링이 간격을 잡아 주면 말하지 않고, 간격은 그 값이다
     scaled = overview(meta(*parts, part(9, "sliver", ALU, 0.1), run=RUN | {"dt2ms": -1e-7}))
@@ -142,6 +143,25 @@ async def test_broken_decks_say_so_first():
     assert b["errors"] == 4 and b["top"] == whole["findings"][0]["title"] and b["mass_g"] == pytest.approx(1.0)
 
 
+async def test_light_parts_that_hold_the_time_step_are_counted_together():
+    big = [part(i, f"big{i}", ALU, 1.0, 1e-5) for i in (1, 2, 3)]
+    balls = [part(i, f"ball{i}", ALU, 0.02 + i * 1e-5, 1e-9) for i in range(10, 22)]
+    o = overview(meta(*big, *balls))
+    g = o["time_step"]["light"]
+    assert g["count"] == 12 and g["pids"] == list(range(10, 22)) and g["share"] == pytest.approx(12e-9 / (3e-5 + 12e-9)) and g["gain"] == pytest.approx(1.0 / 0.0201)
+    assert [r["pid"] for r in o["time_step"]["after"]] == [1, 2, 3]
+    row = next(r for r in o["findings"] if r["code"] == "small_element")
+    assert "가벼운 파트 12개가" in row["title"] and "49.8배" in row["title"] and "0.04%" in row["detail"] and row["op"] == "explicit" and row["pids"] == g["pids"]
+    # 질량을 모르는 파트에서 멈춘다 — 가볍다고 지어내지 않는다
+    assert overview(meta(*big, *balls[1:], part(10, "ball10", ALU, 0.001, None)))["time_step"]["light"] is None
+    # 합이 1% 를 넘기 전까지만 센다
+    heavier = [part(i, f"ball{i}", ALU, 0.02 + i * 1e-5, 1.2e-7) for i in range(10, 22)]
+    assert overview(meta(*big, *heavier))["time_step"]["light"]["count"] == 2
+    # 하나뿐이면 그 파트의 이름으로 말한다
+    lone = next(r for r in overview(meta(*big, balls[0]))["findings"] if r["code"] == "small_element")
+    assert lone["title"].startswith("10번 ball10 하나가") and lone["op"] == "explicit"
+
+
 async def test_layers_average_and_unreadable_materials_are_left_out():
     m = meta(part(1, "stack", length=0.2, kind="shell", layers=[[11, 0.1, 0], [12, 0.3, 0]]), part(2, "foam", (1e-10, None, None), 0.05, keyword="*MAT_LOW_DENSITY_FOAM"),
              part(3, "guess", (7.85e-9, 210000.0, None), 5.0),
@@ -180,6 +200,26 @@ def deck(name="frame", end=True) -> bytes:
 
 
 needs_bin = pytest.mark.skipif(not (Path(settings.kooremapper_bin).exists() or shutil.which(settings.kooremapper_bin)), reason="바이너리가 없다")
+
+
+@needs_bin
+async def test_comparing_with_the_source_pairs_the_deck_of_the_same_name(db):
+    me = await make_user(db)
+    try:
+        async with client() as c:
+            async def new(name, files, **more):
+                sid = (await c.post("/api/v1/sessions", json={"name": name, **more}, headers=auth(me))).json()["data"]["id"]
+                await c.post(f"/api/v1/sessions/{sid}/files", files=[("files", (n, deck(t))) for n, t in files], headers=auth(me))
+                return sid, {f["filename"]: f["id"] for f in (await c.get(f"/api/v1/sessions/{sid}", headers=auth(me))).json()["data"]["files"]}
+            a, fa = await new("원본", [("ref.k", "ref"), ("phone.k", "frame")])
+            b, fb = await new("돌아온 덱", [("phone.k", "frame"), ("coil.k", "coil")], derived_from={"session_id": a, "app": "MagneticsForge", "actor": "person"})
+            got = await c.post("/api/v1/deck-compare", json={"b": {"session_id": b, "file_id": fb["phone.k"]}}, headers=auth(me))
+            assert got.status_code == 200 and got.json()["data"]["a"]["file_id"] == fa["phone.k"], got.text
+            # 이름이 같은 덱이 없으면 지어내지 않고 후보를 말한다
+            lost = await c.post("/api/v1/deck-compare", json={"b": {"session_id": b, "file_id": fb["coil.k"]}}, headers=auth(me))
+            assert lost.status_code == 422 and "ref.k" in lost.json()["message"]
+    finally:
+        await drop(me)
 
 
 @needs_bin

@@ -14,7 +14,8 @@ from app.modules.sessions.deck_compare import METAL, KG_M3, SOUND_MAX, SOUND_MIN
 TOP = 8                    # 목록마다 싣는 줄
 G = 9.80665
 SAFETY = 0.9               # TSSFAC 의 기본값
-OUTLIER = 3.0              # 시간 간격이 다음 파트보다 이 배 넘게 작으면 말한다
+OUTLIER = 3.0              # 몇 파트만 풀어 이 배 넘게 빨라지면 말한다
+LIGHT = 0.01               # 질량의 합이 전체의 이만큼이 안 되는 파트들은 「가벼운 묶음」 으로 본다
 FEW_FRAMES = 10            # 이보다 적은 d3plot 은 충격의 봉우리를 놓치기 쉽다
 MANY_FRAMES = 1000
 POISSON = 0.3              # 푸아송비를 못 읽은 재질
@@ -104,7 +105,7 @@ def _direction(v: list[float]) -> str:
 
 
 def overview(meta: dict | None, *, missing: list[str] | None = None, cards: dict | None = None) -> dict:
-    """덱의 요지 — {measured, unit, facts, mass_parts, materials, time_step, run, ready, findings, headline}.
+    """덱의 요지 — {measured, purpose, unit, facts, mass_parts, materials, time_step, run, ready, findings, headline}. purpose 는 무엇을 푸는 덱인지 한 문장.
 
     missing 은 덱이 부르는데 세션에 없는 파일, cards 는 덱과 그 인클루드에 든 키워드의 수(다 세지 못했으면 None)."""
     d = Deck(meta)
@@ -117,7 +118,7 @@ def overview(meta: dict | None, *, missing: list[str] | None = None, cards: dict
         say("error", "include_missing", f"덱이 부르는 파일 {len(missing)}개가 세션에 없습니다",
             f"{', '.join(missing[:5])}. 덱에 적힌 이름 그대로 올리십시오. 이대로 돌리면 LS-DYNA 가 멈춥니다.")
     if not d.measured:
-        return {"measured": False, "why": d.why_not(), "unit": None, "facts": None, "mass_parts": [], "materials": [], "time_step": None, "run": None,
+        return {"measured": False, "why": d.why_not(), "purpose": None, "unit": None, "facts": None, "mass_parts": [], "materials": [], "time_step": None, "run": None,
                 "ready": [], "findings": _ranked(findings), "headline": "파트 표를 재지 못한 파일입니다."}
 
     parts, mm = d.parts, d.mm
@@ -151,7 +152,8 @@ def overview(meta: dict | None, *, missing: list[str] | None = None, cards: dict
     mass_parts = [{"pid": i, "title": parts[i]["title"], "mass": m, "grams": m * to_g if to_g else None, "share": m / mass} for m, i in ranked[:TOP]]
     kinds: dict[str, dict] = {}
     for p in parts.values():
-        row = kinds.setdefault(p["material"] or "재질 모름", {"material": p["material"], "parts": 0, "mass": 0.0})
+        name = "적층" if p["layers"] else p["material"]
+        row = kinds.setdefault(name or "재질 모름", {"material": name, "parts": 0, "mass": 0.0})
         row["parts"] += 1
         row["mass"] += p["mass"] or 0.0
     materials = sorted(({**k, "share": k.pop("mass") / mass if mass else None} for k in kinds.values()), key=lambda k: (-(k["share"] or 0), -k["parts"]))[:TOP]
@@ -186,18 +188,31 @@ def overview(meta: dict | None, *, missing: list[str] | None = None, cards: dict
     if rows:
         natural = rows[0]["dt"] * factor / SAFETY
         used = max(natural, floor)
-        nxt = next((r for r in rows if r["dt"] > rows[0]["dt"] * 1.05), None)
         gain = rows[1]["dt"] / rows[0]["dt"] if len(rows) > 1 else None
         cycles = end / used if end else None
+        # 가벼운데 시간 간격을 붙잡는 파트들 — 작은 것부터 질량의 합이 전체의 1% 에 닿기 전까지. 질량을 모르는 파트에서 멈춘다
+        light, held = 0, 0.0
+        for r in rows[:-1]:
+            m = parts[r["pid"]]["mass"]
+            if not m or not mass or held + m > LIGHT * mass:
+                break
+            light, held = light + 1, held + m
+        group = {"count": light, "pids": [r["pid"] for r in rows[:light]][:200], "share": held / mass, "gain": rows[light]["dt"] / rows[0]["dt"],
+                 "dt": rows[light]["dt"], "seconds": rows[light]["seconds"]} if light else None
         time_step = {"dt": used, "seconds": used * to_s if to_s else None, "natural": natural, "scaled": floor > natural, "governing": rows[0],
-                     "gain": gain, "next": nxt, "parts": rows[:TOP], "cycles": cycles, "per_ms": 1e-3 / (used * to_s) if to_s else None,
+                     "gain": gain, "light": group, "parts": rows[:TOP], "after": rows[light:light + 3] if light > 0 else [], "cycles": cycles, "per_ms": 1e-3 / (used * to_s) if to_s else None,
                      **{k: steps[k] for k in ("rigid", "unknown", "poisson_assumed", "basis")}}
-        if gain and gain >= OUTLIER and not time_step["scaled"] and rows[0]["pid"] not in fast.union(*odd.values()):      # 단위가 틀린 파트면 메시 탓이 아니다
+        if not time_step["scaled"] and rows[0]["pid"] not in fast.union(*odd.values()):      # 단위가 틀린 파트면 메시 탓이 아니다
             r = rows[0]
-            which = f" {r['element']}번" if r["element"] else ""
-            say("warn", "small_element", f"{_title(r)} 하나가 시간 간격을 정합니다 — 이 파트만 풀면 {gain:.1f}배 빨라집니다",
-                f"가장 작은 요소{which}의 길이가 {r['length']:.3g} 입니다. "
-                "이 파트의 메시를 키우거나, 가벼운 파트면 질량 스케일링을 켜십시오.", [r["pid"]], "explicit")
+            smallest = f"가장 작은 요소는 {_title(r)}의 {str(r['element']) + '번 ' if r['element'] else ''}(길이 {r['length']:.3g})입니다. "
+            if group and group["gain"] >= OUTLIER:
+                who = f"{_title(r)} 하나가" if light == 1 else f"가벼운 파트 {light}개가"
+                say("warn", "small_element", f"{who} 시간 간격을 붙잡고 있습니다 — {'이 파트' if light == 1 else '이 파트들'}만 풀면 {group['gain']:.1f}배 빨라집니다",
+                    f"질량은 모두 합쳐 전체의 {100 * group['share']:.2g}%입니다. {smallest}메시를 키우거나, 가벼우니 그 파트에만 질량 스케일링을 거는 것을 따져 보십시오.", group["pids"], "explicit")
+            elif gain and gain >= OUTLIER:
+                m = parts[r["pid"]]["mass"]
+                heavy = f"질량이 전체의 {100 * m / mass:.2g}%라 질량 스케일링을 걸면 움직임이 달라질 수 있습니다. 메시를 키우는 쪽을 먼저 보십시오." if m and mass else "메시를 키울 수 있는지 보십시오."
+                say("warn", "small_element", f"{_title(r)} 하나가 시간 간격을 붙잡고 있습니다 — 이 파트만 풀면 {gain:.1f}배 빨라집니다", smallest + heavy, [r["pid"]])
 
     # ── 해석 설정
     counts = cards if cards is not None else whole_counts(d.meta)
@@ -284,7 +299,7 @@ def overview(meta: dict | None, *, missing: list[str] | None = None, cards: dict
         does = "해석 설정이 없는 모델입니다."
     elif setting["end_s"]:
         does = f"{seconds_text(setting['end_s'])} 동안 푸는 덱입니다."
-    return {"measured": True, "why": None, "unit": {"density": unit, "system": system, "mixed": bool(odd)}, "facts": facts, "mass_parts": mass_parts, "materials": materials,
+    return {"measured": True, "why": None, "purpose": does or None, "unit": {"density": unit, "system": system, "mixed": bool(odd)}, "facts": facts, "mass_parts": mass_parts, "materials": materials,
             "time_step": time_step, "run": setting, "ready": ready, "findings": _ranked(findings), "headline": " · ".join(what) + "." + (f" {does}" if does else "")}
 
 
@@ -295,7 +310,7 @@ def _ranked(rows: list[dict]) -> list[dict]:
 def brief(o: dict) -> dict:
     """목록 한 줄에 싣는 칸."""
     f, t = o["facts"] or {}, o["time_step"] or {}
-    return {"mass_g": f.get("mass_g"), "size_mm": f.get("size_mm"), "dt_s": t.get("seconds"), "contacts": f.get("contacts"),
+    return {"parts": f.get("parts"), "mass_g": f.get("mass_g"), "size_mm": f.get("size_mm"), "dt_s": t.get("seconds"), "contacts": f.get("contacts"),
             "ready": sum(r["state"] == "ok" for r in o["ready"]), "ready_total": len(o["ready"]),
             "errors": sum(r["level"] == "error" for r in o["findings"]), "warnings": sum(r["level"] == "warn" for r in o["findings"]),
             "top": o["findings"][0]["title"] if o["findings"] and o["findings"][0]["level"] != "info" else None}
