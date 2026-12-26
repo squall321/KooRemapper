@@ -4830,9 +4830,18 @@ bool ModelAssembler::processPlacedReferences(std::vector<std::string>& lines, co
         // 5a. 재질에 붙은 파손 기준 — 첫 칸이 MID 다. 새 조각이 번호를 물려받은 재질의 기준을 가져오면 밖에 적어 둔 것은 뺀다(한 재질에 두 장이 된다)
         if (kw == "*MAT_ADD_EROSION" || kw == "*MAT_ADD_EROSION_TITLE") {
             const size_t c1 = kw == "*MAT_ADD_EROSION" ? 0 : 1;
-            const int mid = c1 < b.data.size() ? headId(rawLines_[b.data[c1]], b.w) : -1;
-            if (!r.erosion.count(mid)) continue;
-            record("moved", "ID", kw, b.data[c1], "재질 " + std::to_string(mid) + " 의 파손 기준이라 지웠습니다 — 새 조각이 그 재질의 기준을 가져옵니다");
+            std::vector<int> mids;                       // 카드는 재질 하나에 다섯 장까지다(Vol_II 2-80) — 더 있으면 그 뒤는 다른 재질의 것이다
+            for (size_t k = c1; k < b.data.size(); k += c1 + 5) mids.push_back(headId(rawLines_[b.data[k]], b.w));
+            const auto mid = std::find_if(mids.begin(), mids.end(), [&](int m) { return r.erosion.count(m) > 0; });
+            if (mid == mids.end()) continue;
+            const std::string what = "재질 " + std::to_string(*mid) + " 의 파손 기준이라 지웠습니다 — 새 조각이 그 재질의 기준을 가져옵니다";
+            if (mids.size() == 1) record("moved", "ID", kw, b.data[c1], what);
+            else {
+                std::string rest;
+                for (int m : mids) if (m > 0 && !r.erosion.count(m)) rest += (rest.empty() ? "재질 " : ", ") + std::to_string(m);
+                record("left", "ID", kw, b.data[c1], what + ". 한 키워드 아래 카드가 " + std::to_string(b.data.size() - c1) + " 줄이라(매뉴얼은 재질 하나에 다섯 장까지) 나머지 줄" +
+                       (rest.empty() ? "" : "(" + rest + ")") + "도 함께 지워졌습니다 — 재질마다 *MAT_ADD_EROSION 을 따로 적으세요");
+            }
             pidRefRewrites_[b.kwLine] = {};
             for (size_t li : b.data) pidRefRewrites_[li] = {};
         }

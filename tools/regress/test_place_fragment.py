@@ -1231,6 +1231,13 @@ def part_p():
     rc, log, o, rep, d = second_edition(mine, old=titled(["die"]), new=new)
     said = [r for r in rep["references"] if r["keyword"].startswith("*MAT_ADD_EROSION")] if rep else []
     check("조각 밖에 적어 둔 기준은 새 조각이 제 기준을 가져오면 카드째 지우고 말한다", rc == 0 and len(o.of("*MAT_ADD_EROSION")) == 1 and "my limit" not in o.raw and c10(0, 90.0) not in o.raw and [r["grade"] for r in said] == ["moved"], (said, log))
+    five = lambda m, sig: [c10(m, 0, 0, 0.2), c10(0, sig), c10(0), c10(0), c10(0)]
+    for name, cards in (("재질 3 다음에 1", five(3, 90.0) + five(1, 70.0)[:2]), ("재질 1 다음에 3", five(1, 70.0) + five(3, 90.0)[:2])):      # 매뉴얼은 재질 하나에 다섯 장까지다(Vol_II 2-80)
+        stacked = lambda o: ["*MAT_ADD_EROSION"] + cards
+        rc, log, o, rep, d = second_edition(stacked, old=titled(["die"]), new=new)
+        check("★한 키워드에 재질 둘을 쌓은 기준 — 함께 지워질 재질 1 도 말하고 멈춘다: " + name, rc == 1 and not wrote(d) and "*MAT_ADD_EROSION (left)" in log and "재질 3" in log and "나머지 줄(재질 1)" in log, (rc, log))
+        rc, log, o, rep, d = second_edition(stacked, old=titled(["die"]), new=new, pid_refs="warn")
+        check("★pid_refs: warn 이면 말하고 적는다 — 재질 3 의 기준은 새 조각의 한 장이다: " + name, rc == 0 and "나머지 줄(재질 1)" in log and len(o.of("*MAT_ADD_EROSION")) == 1 and row(o, 1)[1] == 60, (rc, log))
     rc, log, o, rep, d = second_edition(mine, old=titled(["die"]))
     check("새 조각이 가져오지 않으면 조각 밖의 기준은 그대로 이어진다", rc == 0 and "\n".join(mine(o)) in o.raw, log)
     rc, log, o, rep, d = second_edition(lambda o: ["*MAT_ADD_EROSION", c10(1, 0, 0, 0.2), c10(0)], old=titled(["die"]), new=new)
