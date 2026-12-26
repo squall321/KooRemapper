@@ -1281,6 +1281,7 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
     }
     {
         const auto mmCorner = KooRemapper::figure::secondOrderCornerPids(mesh);
+        for (const auto& pe : mmCorner) mm2ndElform.emplace(pe);   // 섹션이 덱에 없어도 카드의 절점으로 2차인 줄 안다
         if (!mmCorner.empty())
             console.info("[modelmeta] " + KooRemapper::figure::secondOrderCornerNote(mmCorner) +
                          " — 기하 값은 코너로 잰다(part.geometry_basis = corners)");

@@ -10,6 +10,7 @@
 //     실패해 **그림이 죽는다**(실측: "알루미늄 집전체" → `not well-formed`).
 //   · 색을 호출마다 새로 배정하면 두 그림을 견줄 수 없다 — **pid 로 고정**한다.
 #include <map>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -145,6 +146,14 @@ inline std::vector<std::pair<int, int>> secondOrderCornerPids(const Mesh& mesh) 
         if (mesh.getPartIncompleteSolids().count(pe.first)) continue;
         out.push_back(pe);
     }
+    // 섹션이 덱에 없는 파트 — 카드의 절점이 10 · 20 · 27 · 64 개면 코너를 안다(ELFORM 은 0 으로 싣는다)
+    std::set<int> bad, bare;
+    for (const auto& pe : secondOrderSolidPids(mesh)) bad.insert(pe.first);
+    for (const auto& nodes : mesh.solidAllNodes) {
+        const Element* e = mesh.getElement(nodes.first);
+        if (e && !mesh.getPartSolidElform().count(e->partId) && !bad.count(e->partId)) bare.insert(e->partId);
+    }
+    for (int pid : bare) out.emplace_back(pid, 0);
     return out;
 }
 
@@ -188,7 +197,7 @@ inline std::string secondOrderCornerNote(const std::vector<std::pair<int, int>>&
     std::string pids;
     for (size_t i = 0; i < ok.size() && i < 8; ++i) {
         if (i) pids += ", ";
-        pids += "PID " + std::to_string(ok[i].first) + "(ELFORM " + std::to_string(ok[i].second) + ")";
+        pids += "PID " + std::to_string(ok[i].first) + "(" + (ok[i].second ? "ELFORM " + std::to_string(ok[i].second) : "*SECTION_SOLID 가 덱에 없음") + ")";
     }
     if (ok.size() > 8) pids += ", ... 총 " + std::to_string(ok.size()) + "개";
     return "2차 솔리드 " + pids + " 는 코너로 그린다 — 중간절점이 휜 모서리는 곧게 보인다";

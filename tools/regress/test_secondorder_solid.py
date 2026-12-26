@@ -372,6 +372,27 @@ def main():
               m.get("orphan_nodes") == 0 and m.get("orphan_nodes_reason", "없음") is None,
               (m.get("orphan_nodes"), m.get("orphan_nodes_reason", "없음")))
 
+        # ★섹션이 덱에 없는 파트(나눈 덱의 조각)도 카드의 절점 수로 2차인 줄 안다(2026-12-26 — 예전엔 second_order 가 거짓이고 geometry_basis 가 nodes 였다)
+        box = [(x, y, z) for z in (0, 1) for x, y in ((0, 0), (1, 0), (1, 1), (0, 1))]
+        for a, b in ((0, 1), (1, 2), (2, 3), (3, 0), (4, 5), (5, 6), (6, 7), (7, 4), (0, 4), (1, 5), (2, 6), (3, 7)):
+            box.append(tuple((box[a][k] + box[b][k]) / 2 for k in range(3)))
+        rows = ["".join("%8d" % n for n in range(1, 21))[k:k + 80] for k in (0, 80)]
+        write(os.path.join(d, "bare_h20.k"), "\n".join(["*KEYWORD", "*NODE"] + ["%8d%16.9f%16.9f%16.9f" % (i + 1, *q) for i, q in enumerate(box)] +
+              ["*ELEMENT_SOLID_H20", "%8d%8d" % (1, 1), *rows, "*PART", "h", "%10d%10d%10d" % (1, 9, 9), "*END"]) + "\n")
+        full = open(os.path.join(d, "mm_t10.k"), encoding="utf-8").read().split("\n")
+        at = next(i for i, l in enumerate(full) if l.startswith("*SECTION_SOLID"))
+        write(os.path.join(d, "bare_t10.k"), "\n".join(full[:at] + full[next(i for i in range(at + 1, len(full)) if full[i].startswith("*")):]))
+        for name, vol in (("bare_h20", 1.0), ("bare_t10", 0.5)):
+            write(os.path.join(d, "mm.yaml"), "model: %s.k\noutput: %s\n" % (name, name))
+            rc, out = run(binary, d, "modelmeta", "mm.yaml")
+            jp = os.path.join(d, name + "_modelmeta.json")
+            md = _json.load(open(jp)) if rc == 0 and os.path.exists(jp) else {}
+            p0 = (md.get("parts") or [{}])[0]
+            check("G-8 ★섹션 없는 %s — second_order · corners · 목록에 elform 0 · 부피 %g · 까닭을 말한다" % (name, vol),
+                  p0.get("second_order") is True and p0.get("geometry_basis") == "corners" and abs((p0.get("volume") or 0) - vol) < 1e-6 and
+                  md["model"].get("second_order_solid_pids") == [{"pid": 1, "elform": 0, "geometry_basis": "corners"}] and "*SECTION_SOLID 가 덱에 없음" in out,
+                  (p0.get("second_order"), p0.get("geometry_basis"), p0.get("volume"), md.get("model", {}).get("second_order_solid_pids"), out[-200:]))
+
         # ── H: ★`info` — 고아는 중간절점까지 세어 정확하고, 야코비안은 코너로 잰다 ──
         # 예전에는 매뉴얼 꼴 TET10 둘이 코너 부피가 둘 다 양수인데 「Negative Jacobian elements: 2」, 고아 0 인데
         # 「Orphan nodes: 2」 였다(실측). 판정은 그림 셋 · modelmeta 와 같은 함수다.
