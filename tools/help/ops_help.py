@@ -268,7 +268,7 @@ op("battery", "메시 생성", "배터리 셀(적층·권취) 모델 + 스웰링
           "  (전엔 tiers · phases 블록 rc 1 · model_types · phase_modes 블록은 말없이 버려 한 판 rc 0 · 빈 칸은 건너뛰었다)",
           "구역(geometry · materials · contact …)은 두 겹까지 흐름 꼴(materials: {al_cc: {E: 50000}})로 적어도 줄 꼴과 같다(2026-12-26 — 전엔 말없이 버렸다 · rc 0)",
           "덱에 쓰이지 않는 값은 [WARN] 한 줄로 말한다 — 권취(model_type: wound)의 pouch_expand_ratio · merge_cc: true, 어느 꼴이든 pouch_gap",
-          "  (2026-12-26 — 전엔 말없이 버렸다 · rc 0 그대로). batch.model_types 에 적층이 있으면 앞의 둘은 그 덱에 쓰이므로 말하지 않는다"])
+          "  (2026-12-26 — 전엔 말없이 버렸고 섞은 집전체의 쓰이지 않는 재질 카드를 적었다 · rc 0 그대로). batch.model_types 에 적층이 있으면 앞의 둘은 그 덱에 쓰이므로 말하지 않는다"])
 op("cclip", "메시 생성", "육면체 파트를 힘-변위로 보정한 C형 스프링 클립(눌린 상태 초기응력)으로 치환", "클립 spring 스프링 접점",
    "KooRemapper cclip <config.yaml>",
    files={"board.yaml": """output: clip_board.k
