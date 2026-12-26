@@ -12,6 +12,7 @@
   W-2 그 산출의 새 번호가 인클루드의 번호와 겹치지 않는다
   W-3 I10=Y 주 덱 — 머리 줄이 없는 인클루드의 요소 번호(열 칸)를 센다
   W-4 제 머리 줄을 단 인클루드는 그 폭으로 읽는다(주 덱이 LONG 이고 인클루드가 표준이어도) · 표준 덱은 전과 같다
+  W-5 ★info --strict 도 그렇다 — 표준 덱이 끌어온 LONG 인클루드의 섹션 · 재질을 찾고, 정말 없는 재질은 그대로 막는다
 
 usage: test_include_width_inherit.py <KooRemapper 바이너리>
 """
@@ -110,6 +111,13 @@ def main():
         got = [go(op, main_deck("I10"), include("I10", h, 1200000001), I10) for h in (False, True)]
         c.check("W-3 %s · I10=Y — 인클루드의 요소 번호 1200000001 을 열 칸으로 센다" % op, got[0][0] == got[1][0] == 0 and got[0][2] and got[0][2] == got[1][2],
                 (got[0][0], got[1][0], got[0][1][-300:], [(a, b) for a, b in zip((got[0][2] or "").split("\n"), (got[1][2] or "").split("\n")) if a != b][:4]))
+    c.put("m.k", main_deck("표준"))
+    c.put("inc.k", include("LONG", True))
+    rc, log = c.run("info", "m.k", "--strict")
+    c.check("W-5 ★info --strict — 표준 덱 + LONG 머리 줄을 단 인클루드의 정의를 찾는다(rc 0)", rc == 0 and "정의되지 않" not in log, (rc, log[-300:]))
+    c.put("inc.k", include("LONG", True).replace("%20d%20d%20d" % (50, 30, 40), "%20d%20d%20d" % (50, 30, 77)))
+    rc, log = c.run("info", "m.k", "--strict")
+    c.check("W-5 ★info --strict — 그 인클루드의 정말 없는 재질 77 하나만 막는다(rc 1)", rc == 1 and "재질 77" in log and "섹션 30" not in log, (rc, log[-300:]))
     return c.done()
 
 
