@@ -15,6 +15,8 @@
 항목이 키 · 값 묶음인 목록(boundaries · rbe · loads · swaps · merge · layers · targets · material_cards …)도 대시를 키와 같은 열에 적은 꼴(PyYAML 의
 기본 꼴)이 들여 쓴 꼴과 같은 산출을 내는지 본다. 단독 boundary · rbe 는 그 꼴을 통째로 버리고 rc 0 이었다.
 
+assemble 의 operations 는 리더가 대시 줄을 한 번 더 다룬다(앞단이 고쳐 넘기지 못한 꼴 — 앵커 · 태그 뒤의 열 0 대시, 빈 항목, 목록 속 목록). 그 꼴마다 뜻을 잡아 둔다(2026-12-26).
+
 usage: test_yaml_block_lists.py <KooRemapper 바이너리>
 """
 import os
@@ -156,6 +158,25 @@ ITEMS = {
 }
 
 
+HEAD = "base_model: m.k\noutput: o\n"
+ITEM = lambda ind, dash="- ": " " * ind + dash + "type: elform\n" + " " * (ind + 2) + "target_pid: 1\n" + " " * (ind + 2) + "target_elform: 2\n"
+# operations 의 대시 꼴 → (설정, 기본 꼴과 같은 산출이어야 하나 — 아니면 rc 1)
+DASHES = {
+    "열 0 대시": (HEAD + "operations:\n" + ITEM(0), True),
+    "앵커 뒤 열 0 대시": (HEAD + "operations: &ops\n" + ITEM(0), True),
+    "태그 뒤 열 0 대시": (HEAD + "operations: !!seq\n" + ITEM(0), True),
+    "앵커 뒤 들여 쓴 대시": (HEAD + "operations: &ops\n" + ITEM(2), False),
+    "대시만 있는 줄": (HEAD + "operations:\n  -\n    type: elform\n    target_pid: 1\n    target_elform: 2\n", True),
+    "열 0 의 대시만 있는 줄": (HEAD + "operations:\n-\n  type: elform\n  target_pid: 1\n  target_elform: 2\n", True),
+    "대시만 있는 줄 · 주석 · 빈 줄": (HEAD + "operations:\n  -   # 첫 항목\n    # 설명\n\n    type: elform\n    target_pid: 1\n    target_elform: 2\n", True),
+    "빈 항목 뒤 항목": (HEAD + "operations:\n  -\n" + ITEM(2), True),
+    "항목 뒤 빈 항목": (HEAD + "operations:\n" + ITEM(2) + "  -\n", True),
+    "빈 항목뿐": (HEAD + "operations:\n  -\n", False),
+    "목록 속 목록": (HEAD + "operations:\n  -\n" + ITEM(4), False),
+    "한 줄에 적은 목록 속 목록": (HEAD + "operations:\n" + ITEM(2, "- - "), False),
+}
+
+
 def main():
     if len(sys.argv) < 2:
         print(__doc__.strip().splitlines()[-1])
@@ -196,6 +217,12 @@ def main():
             text = b"".join(deep[1].values()).decode("utf-8", "replace")
             check("%s — 들여 쓴 대시로 돈다" % name, deep[0] == 0 and needle in text and needle not in deck(), (deep[0], deep[2][-500:]))
             check("%s — 키와 같은 열의 대시 = 들여 쓴 대시" % name, flush[:2] == deep[:2], (flush[0], list(flush[1]), flush[2][-400:]))
+        base = run("assemble", HEAD + "operations:\n" + ITEM(2))
+        for name, (text, good) in DASHES.items():
+            got = run("assemble", text)
+            err = [l for l in got[2].splitlines() if "[ERROR]" in l]
+            check("operations · %s — %s" % (name, "들여 쓴 대시와 같은 산출" if good else "rc 1 · 까닭 한 줄 · 산출 없음"),
+                  base[0] == 0 and (got[:2] == base[:2] and not err if good else got[0] == 1 and not got[1] and len(err) == 1), (got[0], list(got[1]), err))
         # 한 낱말
         for way in ("assemble", "contact"):
             for key in ("include", "exclude"):
