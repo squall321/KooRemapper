@@ -220,6 +220,15 @@ def main():
                                   ("재질 카드가 없다", [], ("MID 1",))):
             for cmd in PATHS:
                 refused("C " + name, cmd, plate(L11, mats=card + elastic(2)), yml(cmd), *words)
+        # 옛 꼴은 info 도 말한다 — 의심 줄이라 --strict 의 rc 는 그대로(2026-12-26)
+        for name, cards, lines in (("옛 꼴 둘(제목 있음 · 없음)", old(1, "1.2E-05") + old(2, "2.3E-05", False), 2), ("매뉴얼 꼴", two, 0), ("매뉴얼 꼴 · MULT 1.0", exp(1, "1.0") + exp(2, "1.0", 7), 0)):
+            t = plate(L13, cards)
+            with open(os.path.join(d, "m.k"), "w") as f:
+                f.write(t)
+            p = subprocess.run([b, "info", "--strict", "m.k"], capture_output=True, text=True, timeout=300, cwd=d, encoding="utf-8", errors="replace")
+            hit = [l.strip() for l in (p.stdout + p.stderr).splitlines() if "의심 line" in l and KW in l]
+            at = [i + (3 if "_TITLE" in l else 2) for i, l in enumerate(t.split("\n")) if l.startswith(KW)]
+            check("B info — %s: 의심 줄 %d · rc 0" % (name, lines), p.returncode == 0 and len(hit) == lines and all("line %d " % n in h for n, h in zip(at, hit)), (p.returncode, hit, at, p.stdout[-300:]))
         jc = lambda m: ["*MAT_JOHNSON_COOK", I20(m, "1.0E-09", "", 3000.0, 0.2)]
         rc, out, t = run(plate(L11, mats=jc(1) + jc(2), long=True), "merge", yml("merge"))
         r = [cells(L[0], 20) for kw, L in blocks(t) if kw.startswith("*MAT_ELASTIC")]

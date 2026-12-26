@@ -1,6 +1,8 @@
 #include "validation/ReferenceIntegrity.h"
+#include "assembly/MergeMaterial.h"    // 옛 꼴 열팽창 카드 — merge 와 같은 자
 #include "assembly/ModelAssembler.h"
 #include "parser/CaseScope.h"          // 케이스(*CASE)마다 읽히는 카드
+#include "parser/PartCards.h"          // *PART 카드의 PID
 #include "parser/FoamReference.h"   // 기준 형상 카드가 산출의 메시와 맞나
 #include "parser/DeckWriter.h"
 #include "core_ops.h"
@@ -1659,7 +1661,11 @@ int runInfo(const std::string& meshFile, const ConsoleOutput& console, bool stri
     console.keyValue("Name", mesh.getName());
     console.keyValue("Nodes", std::to_string(mesh.getNodeCount()));
     console.keyValue("Elements", std::to_string(mesh.getElementCount()));
-    console.keyValue("Parts", std::to_string(mesh.getPartCount()));
+    // 파트 수 — 요소가 쓰는 PID 의 수(modelmeta 의 parts 와 같은 기준 · 2026-12-26). 예전엔 리더가 읽은 맨 *PART 카드의 수라 *PART_COMPOSITE · *PART_INERTIA 를
+    //   빼고 요소 없는 파트를 넣었다. 카드만 있는 파트는 아래(참조 무결성 뒤)에서 따로 말한다
+    std::set<int> usedParts;
+    for (const auto& [eid, e] : mesh.getElements()) { (void)eid; usedParts.insert(e.partId); }
+    console.keyValue("Parts", std::to_string(usedParts.size()));
 
     // Bounding box
     auto [minBound, maxBound] = mesh.getBoundingBox();
@@ -1864,6 +1870,12 @@ int runInfo(const std::string& meshFile, const ConsoleOutput& console, bool stri
             ref.dangling.insert(ref.dangling.end(), er.dangling.begin(), er.dangling.end());
             ref.notChecked += er.notChecked;
         }
+        // 옛 merge 가 쓴 열팽창 카드(2026-12-23 전) — LS-DYNA 는 첫 칸을 PID 로, MULT 1.0 을 계수로 읽는다. 표기로만 알아보니 단정하지 않는다
+        for (const auto& e : mergemat::expansions(refLines, deckFieldWidth(rawLines)))
+            if (e.old)
+                ref.suspect.push_back({(int)e.first + 1, "*MAT_ADD_THERMAL_EXPANSION",
+                    "2026-12-23 전의 merge 가 쓴 꼴입니다(첫 칸에 MID · LCID 0 · MULT 1.0, 계수는 다음 줄) — LS-DYNA 는 첫 칸을 PID 로, MULT 1.0 을 "
+                    "계수로 읽습니다. 첫 칸에 PID 를, MULT 에 계수를 적고 둘째 줄을 지우세요"});
         if (deckHasIncludes) {
             // 검사기는 합친 줄 안의 `*INCLUDE` 카드를 보고 「못 읽었다」고 한다 — 우리는 **읽었다.**
             // 단정 여부는 닫힘이 정한다. 못 본 것만 이름으로 남긴다.
@@ -1990,6 +2002,19 @@ int runInfo(const std::string& meshFile, const ConsoleOutput& console, bool stri
             for (size_t k = 0; k < ref.includeNames.size(); ++k)
                 names += (k ? ", " : "") + ref.includeNames[k];
             console.println("  *INCLUDE 안은 보지 않았습니다: " + names);
+        }
+        // 위 Parts 는 요소가 쓰는 파트 수다 — 카드만 있는 파트와 카드가 없는 덱을 따로 말한다(2026-12-26)
+        {
+            std::set<int> cards;
+            for (const auto& p : part_cards::parts(refLines)) cards.insert(p.pid);
+            std::string idle;
+            size_t n = 0;
+            for (int pid : cards)
+                if (!usedParts.count(pid) && ++n <= 8) idle += (n > 1 ? ", " : "") + std::to_string(pid);
+            const std::string unread = ref.hasUnreadIncludes ? " · 읽지 못한 *INCLUDE 안은 모른다" : "";
+            if (n > 0)
+                console.info("솔리드 · 셸 요소가 없는 *PART 카드 " + std::to_string(n) + "개(PID " + idle + (n > 8 ? " …" : "") + ") — 위 Parts 에 들지 않는다" + unread);
+            if (cards.empty() && !usedParts.empty()) console.info("*PART 카드가 없다 — 위 Parts 는 요소가 적은 PID 의 수다" + unread);
         }
         if (ref.notChecked > 0)
             console.println("  칸 뜻을 확신하지 못해 검사하지 않은 자리 " +

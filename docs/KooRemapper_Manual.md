@@ -1639,7 +1639,7 @@ elements_k: 5
 >
 > **출력 내용**: `generate-var` 가 쓰는 K파일은 `*NODE` + `*ELEMENT_SOLID` + `*END` 뿐입니다 —
 > `*PART`·`*SECTION`·`*MAT` 카드는 들어가지 않으므로(확인), 해석에 쓰려면 파트·재질 카드를 따로 붙여야 합니다.
-> 그래서 `KooRemapper info` 로 보면 `Parts: 0` 으로 나옵니다.
+> `KooRemapper info` 는 요소가 적은 파트 번호를 세어 `Parts: 1` 로 적고 `*PART` 카드가 없다고 말합니다(2026-12-26 — 이 전 판은 `*PART` 카드를 세어 `Parts: 0` 이었다).
 
 ---
 
@@ -1809,7 +1809,7 @@ KooRemapper.exe info <mesh_file.k>
 | 파일명 | 입력 K-파일 이름 |
 | 노드 수 | 전체 노드 개수 |
 | 요소 수 | 전체 요소 개수 |
-| 파트 수 | 파트 개수 |
+| 파트 수 | 솔리드 · 셸 요소가 쓰는 파트의 수. `modelmeta` 의 `parts` 와 같다(2026-12-26). 요소가 없는 `*PART` 카드는 세지 않고 `[INFO]` 한 줄로 번호를 말하며, `*PART` 카드가 하나도 없는 덱도 그렇게 말한다. 이 전 판은 맨 `*PART` 카드를 세어 `*PART_COMPOSITE` · `*PART_INERTIA` 파트를 빼고 요소 없는 파트를 넣었다 |
 | 바운딩 박스 | X/Y/Z 최소~최대 범위 — ★**요소가 쓰는 절점** 기준이다(고아 제외) |
 | `bbox basis` | 위 bbox 가 어느 기준인지 적는다(항상 출력) |
 | `All-node min/max/size` | `*NODE` **전체** 기준 bbox — **고아 절점이 있을 때만** 출력 |
@@ -1830,6 +1830,8 @@ KooRemapper.exe info <mesh_file.k>
 SOFT · SBOPT 를 쓴 흔적이다(SFSA 0 = 기본 1.0 이라 준 배율이 지워지고, SFSAT 2 는 SURFA 셸 접촉 두께를 두 배로 한다).
 파트 카드에서 하나를 본다 — `*PART` 의 TMID 가 가리키는 열 재질이 없다(2026-11-22 · 열 · 열-구조 연성 해석에만 필요하다 — 아래 「철자 · TMID
 참조」).
+열팽창 카드에서 하나를 본다 — `*MAT_ADD_THERMAL_EXPANSION` 의 첫 칸에 MID, LCID 0, MULT 1.0 이 있고 계수가 다음 줄에 있다(2026-12-26). 2026-12-23 전의 `merge` 가 쓴
+꼴이다. LS-DYNA 는 첫 칸을 PID 로, MULT 1.0 을 계수로 읽는다(Vol_II 2-139). 그 줄이 고칠 칸을 말한다. 회귀 `tools/regress/test_merge_materials.py`.
 
 **파트 번호를 두 번 정의했나도 본다(2026-12-25).** `*PART` · `*PART_COMPOSITE` 계열을 통틀어 같은 PID 를 카드 둘이 정의하면 SECID · MID 겹침과 같은
 망가진 카드다(`--strict` 면 rc=1). 앱이 새 부품에 이미 쓰인 번호를 다시 준 덱이 그렇다.

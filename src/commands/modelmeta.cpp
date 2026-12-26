@@ -1405,7 +1405,7 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
        // 아래는 P1-7 에서 더한 관례들. 값이 아니라 **무슨 기준으로 낸 값인가**를 적는다 —
        // 같은 파일을 두고 `info` 와 여기가 다른 숫자를 말하던 것이 그 기준 차이였다.
        << "    \"parts_basis\": \"요소가 참조한 PID 기준. *PART 카드만 있고 요소가 없는 PID 는 "
-          "세지 않는다 — `info` 의 파트 수와 다를 수 있고, 그것이 기준 차이다\",\n"
+          "세지 않는다 — `info` 의 Parts 도 같은 기준이다(2026-12-26 — 그 전의 info 는 맨 *PART 카드를 세었다)\",\n"
        << "    \"bbox\": \"parts[].bbox_* 와 model.bbox_used_*: 요소가 참조한 절점만. "
           "⚠ model.bbox_* 는 **`*NODE` 전체**다(고아 포함) — 전에 여기 '고립 절점은 들어오지 "
           "않는다' 고 적혀 있었는데 **사실이 아니었다**(실측: 고아를 x=-40 에 둔 덱에서 "
