@@ -9,8 +9,8 @@ from pydantic import AfterValidator, BaseModel, Field, field_validator
 def public_origin(d: dict | None, *, full: bool = False) -> dict | None:
     """계보 칸의 응답 꼴 — 지은 사람의 이메일(by)은 DB 에만 둔다(사용자 결정 12-22 · 포털 계약 §1).
 
-    부품 앱이 적은 긴 칸(files · notes)은 세션 하나를 볼 때(full)만 싣는다."""
-    hide = {"by"} if full else {"by", "files", "notes"}
+    부품 앱이 적은 긴 칸(files · notes)과 부착 검토의 칸(moves · review)은 세션 하나를 볼 때(full)만 싣는다."""
+    hide = {"by"} if full else {"by", "files", "notes", "moves", "review"}
     return {k: v for k, v in d.items() if k not in hide} if isinstance(d, dict) else None
 
 
@@ -30,6 +30,7 @@ def _plain(v: str) -> str:
 
 Text = Annotated[str, AfterValidator(_plain)]
 SESSION_ID = "^[0-9A-Za-z]{1,26}$"
+Shift = Annotated[float, Field(ge=-1000, le=1000)]           # NaN 은 범위 밖이다
 
 
 class OriginFile(BaseModel):
@@ -147,6 +148,28 @@ class DeriveRefs(BaseModel):
     new_part_velocity: Literal["report", "inherit"] | None = None
 
 
+class AttachmentChoice(BaseModel):
+    """부착 검토의 결정 — 화면에서 본 덱의 지문과, 그 덱을 쓰는 까닭."""
+
+    model_config = {"extra": "forbid"}
+    deck_sha256: str = Field(pattern="^[0-9a-f]{64}$")
+    note: Text = Field(min_length=1, max_length=500)
+
+
+class AttachmentMove(BaseModel):
+    """그대로 둔 부품 하나를 옮기는 법 — leader 의 이동을 따라간 다음(비우면 제자리에서) offset_mm 만큼 더."""
+
+    model_config = {"extra": "forbid"}
+    pid: int = Field(ge=1)
+    leader: int | None = Field(default=None, ge=1, description="따라갈 이웃 — 부착 검토 줄의 상대이고 통째로 옮긴 부품")
+    offset_mm: tuple[Shift, Shift, Shift] | None = Field(default=None, description="X · Y · Z 로 더 옮길 거리(mm)")
+
+
+class AttachmentFollow(BaseModel):
+    model_config = {"extra": "forbid"}
+    moves: list[AttachmentMove] = Field(min_length=1, max_length=50)
+
+
 class VariantsSubmit(BaseModel):
     """일괄 덱 잡(사용자 결정 12-19 E2 (가)) — model 은 세션 파일 이름, variables · candidates 는 계약 §7 꼴 목록 그대로, bases 는 기저 머리
     세션 파일 이름 목록. 칸의 뜻은 바이너리(deck_variants)가 판정한다."""
@@ -182,6 +205,7 @@ class SessionRead(BaseModel):
     task_key: str | None = None
     dev_rev: str | None = None
     # 계보 — 파생 세션이면 {session_id, plan_key, step_forge_project, at, state, kind(carryover · variant)}(DF-RL1 · by 는 DB 에만) + 인클루드 덱이면 flatten_job_id, 아니면 null.
+    # 부착 검토의 칸(moves — 옮긴 안의 이동 · review — 사람이 정한 덱과 까닭)은 세션 하나를 볼 때만.
     # 부품 앱이 돌려준 세션이면 {session_id, kind(app), app, app_version, item, revision, url, actor, at} — files · notes 는 세션 하나를 볼 때만
     derived_from: dict | None = None
     created_at: datetime

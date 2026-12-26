@@ -29,6 +29,7 @@ from app.database import SessionLocal
 from app.models import AutoRun, ImpactReport, Job, Session, SessionFile, User
 from app.modules.auto import services as src
 from app.modules.auto.services import AutoError
+from app.modules.sessions import attachment
 from app.runner import catalog
 from app.shared import storage, visibility
 from app.shared.errors import short_error
@@ -158,6 +159,8 @@ async def check(db, user: User, subject: dict, profile: str, campaign_id: str | 
                             "why": f"낼 덱이 하나여야 합니다(지금 {len(decks)}개 — {names})"})
         else:
             deck = decks[0]
+            if held := await attachment.hold(db, s):
+                missing.append(held)
             if _has_include(storage.abs_path(deck.rel_path)):
                 missing.append({"kind": "input", "name": "deck_include",
                                 "why": f"{deck.filename} 에 *INCLUDE 가 있습니다 — stcx 는 덱 파일 하나만 받습니다(extract-parts 로 펼친 덱을 올리십시오)"})

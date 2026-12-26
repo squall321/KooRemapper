@@ -23,6 +23,8 @@ from app.modules.sessions.schemas import (
     FileImport,
     FileRead,
     PartRename,
+    AttachmentChoice,
+    AttachmentFollow,
     SectionCompare,
     SessionCreate,
     SessionRead,
@@ -385,6 +387,65 @@ async def session_lineage(
     from app.modules.sessions import derive as D
     try:
         return ok(await D.lineage(db, user, session_id, view=view, cursor=cursor))
+    except D.DeriveError as e:
+        return _derive_fail(e)
+
+
+# ── 부착 검토 — 이웃이 바뀌었는데 그대로 둔 덱 전용 부품(sessions/attachment.py) ──────────────────
+@router.get("/sessions/{session_id}/attachment-review")
+async def attachment_review(session_id: str, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    """이월 파생에 남은 부착 검토 — `status`(none · pending · chosen) · `rows`(그대로 둔 부품과, 닿은 이웃이 한 일) · `inherited`(앞 덱에서 정하지 않고
+    넘어온 줄) · `candidates`(같은 앞 세션 · 같은 새 판에서 지은 안 — 이동 · 덱 · 잡 상태 · 정한 것). 보이는 세션이면 읽는다. pending 이면 자동 해석의
+    확인(`/auto/check`)이 human_input 으로 멈춘다."""
+    from app.modules.sessions import attachment as A
+    return ok(await A.review(db, user, await _require_viewable(db, user, session_id)))
+
+
+@router.post("/sessions/{session_id}/attachment-review")
+async def choose_attachment(session_id: str, body: AttachmentChoice, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    """이 세션의 덱을 쓰기로 정한다 — 세션 주인만(게이트웨이 서비스 계정은 403). 본 덱의 지문이 지금 것과 다르면 409. 같은 무리의 다른 안에 남긴 결정은
+    풀리고, 이 세션이 `/auto/changes` 의 마지막에 다시 나온다."""
+    from app.modules.sessions import attachment as A
+    from app.modules.sessions import derive as D
+    s = await _require_session(db, user, session_id)
+    try:
+        return ok(await A.choose(db, user, s, body.deck_sha256, body.note), message="쓸 덱을 정했습니다")
+    except D.DeriveError as e:
+        return _derive_fail(e)
+
+
+@router.post(
+    "/sessions/{session_id}/attachment-review/follow",
+    dependencies=[Depends(rate_limit("upload", settings.ratelimit_upload_per_min))],
+)
+async def follow_attachment(session_id: str, body: AttachmentFollow, user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    """그대로 둔 부품을 옮긴 안을 새 세션으로 짓는다 — 이웃의 강체 이동을 따라가거나 제자리에서, 준 거리만큼 더. 이 세션과 앞 세션은 바뀌지 않는다. 같은
+    이동이면 처음 지은 세션을 돌려준다(created false). 지은 안은 고르기 전까지 자동 해석의 원천이 아니다. 세션 주인만."""
+    from app.modules.sessions import attachment as A
+    from app.modules.sessions import derive as D
+    s = await _require_session(db, user, session_id)
+    try:
+        got = await A.follow(db, user, s, [m.model_dump() for m in body.moves])
+    except D.DeriveError as e:
+        return _derive_fail(e)
+    msg = "옮긴 안을 지었습니다 — 적용 잡이 덱을 만듭니다" if got["created"] else "같은 이동으로 지은 안이 이미 있습니다"
+    return ok(got, message=msg, status_code=201 if got["created"] else 200)
+
+
+@router.get(
+    "/sessions/{session_id}/attachment-review/faces",
+    dependencies=[Depends(rate_limit("surface", settings.ratelimit_upload_per_min))],
+)
+async def attachment_faces(session_id: str, pid: int = Query(..., ge=1, description="그대로 둔 부품"), leader: int = Query(..., ge=1, description="닿은 이웃"),
+                           user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    """두 부품을 묶는 TIED 접촉(`tie`)과, 원본 · 안마다 묶일 자리의 절점 수 · 새로 벗어난 수 · 겹친 넓이(`counts`), 위에서 본 윤곽(`drawing`). `preview` 는
+    덱을 짓기 전에 미리 센 것 — 이웃을 따라 옮긴 자리와, 거기서 X · Y 로 더 옮겨 벗어난 절점을 줄인 자리다. 덱의 기하에서 센 수이고 솔버로 확인하지
+    않았다(`solver_verified` 는 늘 false). 재지 못하면 `reason` 에 까닭."""
+    from app.modules.sessions import attachment as A
+    from app.modules.sessions import derive as D
+    s = await _require_viewable(db, user, session_id)
+    try:
+        return ok(await A.faces(db, user, s, pid, leader))
     except D.DeriveError as e:
         return _derive_fail(e)
 
