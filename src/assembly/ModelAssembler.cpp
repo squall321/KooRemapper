@@ -19627,8 +19627,8 @@ static bool md_globMatch(const std::string& pattern, const std::string& text) {
 }
 
 // `match` 가 이름이 아니라 「자동 맞춤」 인가 — `*` 와 all 은 어느 규칙에서나 같다(2026-12-26 — 예전엔 match_part 와 함께 적은 all 을 이름으로 읽어
-//   「all」 을 품은 첫 DB 재질(Alloy …)을 넣었다 · rc 0)
-static bool md_anyMatch(const std::string& match) { return match == "*" || match == "all"; }
+//   「all」 을 품은 첫 DB 재질(Alloy …)을 넣었다 · rc 0). 이름의 견줌처럼 대소문자를 가리지 않는다(ALL · All)
+static bool md_anyMatch(const std::string& match) { return match == "*" || md_lowerStr(match) == "all"; }
 
 // 나머지 재질에 거는 규칙인가 — `match: "*"`(all)만 적은 것. match_part · mid 와 함께 적은 `*` 는 그 파트 · 그 번호의 규칙이다
 static bool md_isRestRule(const MatdbMaterialRule& rule) {
