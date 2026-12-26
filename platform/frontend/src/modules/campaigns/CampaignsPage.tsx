@@ -72,7 +72,7 @@ export function CampaignsPage() {
                     <th className="px-2 py-2">과제 · 단계</th>
                     <th className="px-2 py-2">리포트 / 런</th>
                     <th className="px-2 py-2">DOE 전략</th>
-                    <th className="px-2 py-2">두께 축</th>
+                    <th className="px-2 py-2 whitespace-nowrap">두께 축</th>
                     <th className="px-2 py-2 text-right">낙하 높이(mm)</th>
                     <th className="px-2 py-2">만든 때</th>
                   </tr>
@@ -102,7 +102,7 @@ function Row({ c }: { c: Campaign }) {
           <Target size={13} className="text-muted" aria-hidden /> {c.name}
         </Link>
       </td>
-      <td className="px-2 py-2 text-xs">{c.project ?? '—'}{c.dev_rev ? <span className="text-muted"> · {c.dev_rev}</span> : null}</td>
+      <td className="px-2 py-2 text-xs">{c.project ?? '—'}{c.dev_rev ? <span className="whitespace-nowrap text-muted"> · {c.dev_rev}</span> : null}</td>
       <td className="px-2 py-2"><Arrived got={c.runs_reported ?? 0} of={c.runs_listed ?? 0} /></td>
       <td className="px-2 py-2 text-xs mono">{c.doe_strategy ?? '—'}</td>
       <td className="px-2 py-2">{c.thickness_axis ? <Badge>{c.thickness_axis}</Badge> : <span className="text-muted">—</span>}</td>
