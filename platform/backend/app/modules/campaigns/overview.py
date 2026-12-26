@@ -206,14 +206,14 @@ def conclude(counts: dict, header: dict, runs: list[dict], rows: list[dict], cri
         spots.setdefault((round(lon, 1), round(lat, 1)), {"key": f"{row['run_key']} {row['case_key']}", "name": where(row), "value": v, "lon": lon, "lat": lat})
     points_on_map = list(spots.values())
     parts = [{"part_id": p, "name": name(p, rows[i]), "value": v, **spot(rows[i])} for p, v, i in ranked[:SHOW]]
-    return {**out, "measured": True, "headline": lead, "points": points, "caveats": _caveats(counts, header, runs, rows, checks, bool(stress), place, unplaced, empty), "metric": key if ranked else None,
+    return {**out, "measured": True, "headline": lead, "points": points, "caveats": _caveats(counts, header, runs, rows, checks, bool(stress), place, unplaced, empty, thickness_axis), "metric": key if ranked else None,
             "unit": unit if ranked else None, "parts": parts, "subject": {k: subject[k] for k in ("part_id", "name", "what", "metric", "unit", "limit")}, "sides": sides,
             "checks": [{**{k: v for k, v in c.items() if k != "row"}, **(spot(c["row"]) if c["row"] else {})} for c in checks],
             "map": {k: subject[k] for k in ("part_id", "name", "what", "metric", "unit", "limit")} | {"points": points_on_map} if not impact and len(points_on_map) >= 3 else None,
             "next": _next(counts, header, left, checks, bool(criteria))}
 
 
-def _caveats(counts: dict, header: dict, runs: list[dict], rows: list[dict], checks: list[dict], stress: bool, place: str, unplaced: dict, empty: int) -> list[str]:
+def _caveats(counts: dict, header: dict, runs: list[dict], rows: list[dict], checks: list[dict], stress: bool, place: str, unplaced: dict, empty: int, thickness_axis: str | None = None) -> list[str]:
     out = []
     if counts["pending"]:
         out.append(f"아직 리포트가 오지 않은 런이 {counts['pending']}개입니다 — 더 나쁜 {josa(place, '이', '가')} 나올 수 있습니다.")
@@ -234,6 +234,8 @@ def _caveats(counts: dict, header: dict, runs: list[dict], rows: list[dict], che
     hit = {r["label"] for r in rows if r["label"]}
     if 0 < len(hit) < len(G.CANON):
         out.append(f"대표 방향 {len(G.CANON)}개 가운데 {len(hit)}개만 덮었습니다 — 나머지 {len(G.CANON) - len(hit)}개는 보지 않았습니다.")
+    if hit and not thickness_axis:
+        out.append("캠페인에 두께 축이 적혀 있지 않아 Z로 보고 방향의 덱 축을 적었습니다 — 두께가 X나 Y인 덱이면 캠페인 설명에서 두께 축을 고치십시오.")
     blind = [c for c in checks if c["ratio"] is None]
     if blind:
         out.append(f"재지 못한 기준이 {len(blind)}개입니다 — " + ", ".join(f"{c['target']}의 {c['axis_label'].split('(')[0]}({c['why']})" for c in blind[:3]) + ".")

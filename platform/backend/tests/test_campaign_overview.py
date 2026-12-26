@@ -40,7 +40,7 @@ def _crit(value, *, part=None, group=None, axis="von_mises"):
     return {"part_id": part, "group_key": group, "failure_mode": None, "metric_axis": axis, "criterion_value": value, "unit": G.MARGIN_AXES[axis][2]}
 
 
-def _conclude(runs, *, listed=None, pending=0, rejected=0, left=None, jump=0, criteria=(), groups=(), replaced=None):
+def _conclude(runs, *, listed=None, pending=0, rejected=0, left=None, jump=0, criteria=(), groups=(), replaced=None, axis="Z"):
     listed = listed if listed is not None else len(runs) + pending + rejected
     gens: dict = {}
     for r in runs:
@@ -50,7 +50,7 @@ def _conclude(runs, *, listed=None, pending=0, rejected=0, left=None, jump=0, cr
               "generations": [{"config_generation": g, "runs": n} for g, n in gens.items()]}
     read = O.reader(list(criteria))
     rows = [{**row, "_pm": read(row["_pm"])} for row in G.angle_rows(runs, [], [], "Z", keep_pm=True)]
-    return O.conclude(counts, header, runs, rows, list(criteria), list(groups))
+    return O.conclude(counts, header, runs, rows, list(criteria), list(groups), axis)
 
 
 # 면 여섯 — 자세(pitch, roll)와 리포트 화면의 낱말
@@ -162,6 +162,14 @@ def test_caveats_say_what_the_count_leans_on():
     for want in ("아직 리포트가 오지 않은 런이 2개입니다", "「주의」인 런 1개도 셈에 들어 있습니다(에너지비 1개)", "설정 세대가 2가지 섞여 있습니다(v1 1개, v2 1개)",
                  "대표 방향 26개 가운데 6개만 덮었습니다", "단위계가 적혀 있지 않은 리포트가 1개입니다"):
         assert want in text, (want, text)
+
+
+def test_an_unwritten_thickness_axis_is_said():
+    """두께 축이 없는 캠페인은 Z 로 보고 덱의 축을 적는다 — 그렇게 봤다고 말하고, 적혀 있거나 방향이 없으면 말하지 않는다."""
+    said = lambda **kw: [c for c in _conclude(**kw)["caveats"] if "두께 축" in c]
+    assert len(said(runs=[_run("a", SIX)], axis=None)) == 1 and "Z로 보고" in said(runs=[_run("a", SIX)], axis=None)[0]
+    assert said(runs=[_run("a", SIX)], axis="Z") == said(runs=[_run("a", SIX)], axis="Y") == []
+    assert said(runs=[_run("d", [{"case_key": "single", "identity": {}, "parts_metrics": {"1": {"peak_stress": 200.0}}}], kind="deep")], axis=None) == []
 
 
 def test_runs_without_a_direction_are_named_by_key():
