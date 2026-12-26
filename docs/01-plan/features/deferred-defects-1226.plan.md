@@ -45,12 +45,12 @@
 
 ### 설정과 읽기
 
-- [ ] 음수를 말없이 버리는 수 칸이 더 있다(후보 253 자리를 뽑아 두었다 — 대부분 뜻이 없는 칸이다). 이 판은 implicit · relax · stabilize 만 막았다 — op 마다 `x > 0` 으로 거르는 자리 — 음수를 적고 산출이 그대로인지 본다.
-- [ ] 단독 `squeeze` 는 덱에 `*LOAD_THERMAL_…` 이 하나라도 있으면 제 온도 하중을 거절한다. 상관없는 절점 세트의 하중이어도 그렇다 — `src/commands/core_ops.cpp` 의 squeeze.
-- [ ] 폭이 주 덱과 다른 인클루드(제 `*KEYWORD` 를 단 것)를 주 덱의 폭으로 읽는 op 이 더 있는지 재지 못했다(읽음) — `include_closure::read` 로 담아 훑는 `tetremesh` · `meshfix` · `rebind` · `strip` · `dr_curves` ·
+- [x] 음수를 말없이 버리는 수 칸이 더 있다(후보 253 자리를 뽑아 두었다 — 대부분 뜻이 없는 칸이다). 이 판은 implicit · relax · stabilize 만 막았다 — op 마다 `x > 0` 으로 거르는 자리 — 음수를 적고 산출이 그대로인지 본다. (12-26 고침 — `c18f4e85`. 253 칸을 재어 뜻이 있는 칸만 열두 op 에서 말한다. `z_tolerance` 는 부호와 상관없이 크기만 쓰므로 뺐다)
+- [x] 단독 `squeeze` 는 덱에 `*LOAD_THERMAL_…` 이 하나라도 있으면 제 온도 하중을 거절한다. 상관없는 절점 세트의 하중이어도 그렇다 — `src/commands/core_ops.cpp` 의 squeeze. (12-26 고침 — `f58f2b64`. 팽창하는 절점에 걸리거나, 꼴이 다르거나, 절점을 정할 수 없을 때만 거절한다)
+- [x] 폭이 주 덱과 다른 인클루드(제 `*KEYWORD` 를 단 것)를 주 덱의 폭으로 읽는 op 이 더 있는지 재지 못했다(읽음) — `include_closure::read` 로 담아 훑는 `tetremesh` · `meshfix` · `rebind` · `strip` · `dr_curves` ·
   `squeeze_assemble` · `src/mapper/SegmentFlip.cpp` · `src/parser/GridCardWalk.cpp` — 표준 덱 + LONG 인클루드와 LONG 덱 + 표준 인클루드의 산출을 한 폭으로 적은 덱과 견준다(`test_modelmeta_includes.py` 의 G 절이 틀이다).
-  `modelmeta` · `decktables` · `surfmesh` · `surfview` · `stackdiagram` 은 이 판에서 고쳤고, `implicit` · `relax` · `stabilize` 는 맞으며, `export_solver` · `meshtables` 는 까닭을 말하고 거절한다.
-- [ ] 섹션이 없는 20 절점 육면체의 `second_order` 가 거짓이다 — `modelmeta.cpp`.
+  `modelmeta` · `decktables` · `surfmesh` · `surfview` · `stackdiagram` 은 이 판에서 고쳤고, `implicit` · `relax` · `stabilize` 는 맞으며, `export_solver` · `meshtables` 는 까닭을 말하고 거절한다. (12-26 고침 — `5696628f`. `dr_curves`(explicit · implicit · modal) · `tetremesh` · `meshfix` · `rebind` · `GridCardWalk` 를 고쳤다. `strip` · `SegmentFlip` · `CarryoverApply` 는 맞았다)
+- [x] 섹션이 없는 20 절점 육면체의 `second_order` 가 거짓이다 — `modelmeta.cpp`. (12-26 고침 — `e0130956`)
 - [ ] `*DEFINE_TABLE_COMPACT` 의 곡선 번호를 번호 셈에 넣지 않는다 — `src/parser/MaterialIds.cpp` 의 곡선 훑기.
 - [ ] `_ID` 카드에 ID 줄 하나와 카드 여럿을 적은 덱에서 번호가 값 없는 `&변수` 인 카드를 제목으로 보고 뺀다 — `src/export/DeckParameters.cpp` 의 `idLinesOf` — LS-DYNA 도 멈출 덱이라 급하지 않다.
 - [ ] 단독 `cnrb2spring` 이 새 세트 번호를 첫 카드만 보고 정하는지 확인한다(읽음) — `src/commands/cnrb2spring.cpp`.
@@ -60,8 +60,8 @@
 
 - [ ] `restack` 대상의 `*PART` 가 인클루드에만 있으면 산출을 쓴 뒤 까닭이 흐린 rc 1 로 끝난다 — restack 의 파트 찾기 — 까닭을 앞에서 말하고 쓰지 않는다.
 - [ ] 권취 배터리의 `merge_cc` 가 쓰이지 않는 재질 카드를 적는다(말은 한다).
-- [ ] MCP `compare_decks` 는 `file_id` 없이 부르면 두 세션에 입력 덱이 여럿일 때 후보만 주고 멈춘다. 주 덱을 고르는 규칙을 콘솔과 맞춘다 — `platform/backend/app/modules/sessions/deck_compare.py`.
-- [ ] 판 두께 방향을 모르는 리포트의 방향 낱말은 Z 로 짐작하고 말하지 않는다(읽음) — `app/reports/headline.py`.
+- [x] MCP `compare_decks` 는 `file_id` 없이 부르면 두 세션에 입력 덱이 여럿일 때 후보만 주고 멈춘다. 주 덱을 고르는 규칙을 콘솔과 맞춘다 — `platform/backend/app/modules/sessions/deck_compare.py`. (12-26 고침 — `4454f75f`. 고르는 규칙은 그대로 「하나일 때만」 이고, 후보를 요소가 많은 차례로 수와 함께 준다 — 다음 부름에서 `file_id` 를 바로 고를 수 있다)
+- [x] 판 두께 방향을 모르는 리포트의 방향 낱말은 Z 로 짐작하고 말하지 않는다(읽음) — `app/reports/headline.py`. (12-26 고침 — `7be432e7`. 짐작은 캠페인 요약에만 있었고 이제 그렇게 말한다. 단건 리포트는 짐작하지 않고 덱의 축을 늘 옆에 적는다)
 - [ ] `matswap` 이 쉼표로 적은 `*PART` 카드를 고정 칸으로 다시 적는다(값은 같다) — `src/commands/matswap.cpp` 의 `msw_updatePartLine`.
 - [ ] 저장소의 옛 시험 산출 덱 13 개는 카드가 어긋나 있고, 기록해 둔 옛 산출 28 개에는 부피가 음수인 요소가 있다. 다시 낼지 지울지 정한다.
 
