@@ -542,6 +542,7 @@ def main():
         yaml_op(st, binary, "cad_solid_merge_to_deck", P, extras=("fragment", "fragment_map"))
         yaml_op(st, binary, "place_fragment", P, extras=("fragment",))
         yaml_op(st, binary, "pressmap", P)
+        yaml_op(st, binary, "statetransfer", P, extras=("dynain",))
         yaml_op(st, binary, "stackwrap", P, "flat_stack", extras=("bent_shell",))
         yaml_op(st, binary, "applyfold", P, extras=("groups",))
         yaml_op(st, binary, "cclip", P)

@@ -210,7 +210,7 @@ describe('카탈로그 예제를 편집기에 불러(관문)', () => {
       // eslint-disable-next-line no-console
       console.log(`예제 ${OPS.length} · 오류 ${errors.length} · 경고 ${warnings.length}\n${warnings.join('\n')}`)
     } else {
-      expect(OPS.length).toBe(70)                    // 정본 카탈로그의 op 수 — op 을 더하거나 빼면 여기도(12-27 pressmap · prestressgate 로 70)
+      expect(OPS.length).toBe(73)                    // 정본 카탈로그의 op 수 — op 을 더하거나 빼면 여기도(12-27 억지끼움 다섯으로 73)
       expect(warnings).toEqual(EXPECTED_WARNINGS)
     }
   })

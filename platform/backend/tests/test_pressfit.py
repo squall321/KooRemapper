@@ -357,6 +357,18 @@ def test_missing_pieces_stop_the_config():
     assert needs(rows=slots(foam=config.Slot("/판/폼", [30], foam(**own)))) == {"/판/폼: own_prestress"}
 
 
+def test_seats_without_a_layer_are_left_out():
+    """단단한 부품 둘이 층 없이 겹친 자리 — StepForge 는 그려진 두께 0 · 음수 높이로 낸다."""
+    doc = json.loads(S.install()["setinstall.json"])
+    bare = {"region": 2, "hard_below": "P1", "hard_above": "P5", "seat_height_mm": {"min": -0.1, "p50": -0.1, "max": -0.1}, "drawn_thickness_mm": 0.0, "press_mm": {"min": 0.1, "p50": 0.1, "max": 0.1}}
+    line = {"region": 2, "bottom_to_top": ["P1", "P5"], "columns": 1, "method": "outside"}
+    got = build(read_install(order=[*doc["order"], line], seats=[*doc["seats"], bare]))
+    assert got["ready"] and [s["name"] for s in got["config"]["seats"]] == ["seat1"]
+    assert [r["region"] for r in got["left_out"]] == [2] and "누를 층이 없는" in got["left_out"][0]["why"]
+    only = build(read_install(order=[*doc["order"], line], seats=[*doc["seats"], bare]), regions=[2])
+    assert not only["ready"] and fields(only["needs"]) == {"setinstall: seats"}
+
+
 def test_open_seats_and_clashes():
     ask = lambda kind, *who: [{"type": kind, "parts": list(who), "columns": 3, "question": "어느 쪽이 아래인가?"}]
     assert fields(build(read_install(unresolved=ask("order_cycle", "P2", "P3")))["needs"]) == {"setinstall: unresolved(order_cycle)"}

@@ -1,0 +1,4 @@
+# 이완 해석이 정말 풀렸는지 솔버의 글 출력으로 판정한다
+results: run
+bundle: bundle.json
+output: judge.json

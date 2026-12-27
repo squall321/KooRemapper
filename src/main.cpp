@@ -71,6 +71,9 @@
 #include "commands/place_fragment.h"
 #include "commands/pressmap.h"
 #include "commands/prestressgate.h"
+#include "commands/relaxbundle.h"
+#include "commands/relaxjudge.h"
+#include "commands/statetransfer.h"
 #include "commands/hfdamp.h"
 #include "commands/battery.h"
 #include "commands/strip.h"
@@ -3002,6 +3005,35 @@ static int runMain(int argc, char* argv[]) {
         }
         printBanner(console);
         return press ? runPressMap(argv[2], console) : runPrestressGate(argv[2], console);
+    }
+
+    // 누른 뒤 이완 — 잘라 풀 덱 · 풀렸는지 판정 · 풀린 상태를 낙하 덱으로(2026-12-27)
+    // @lat: [[commands/relaxbundle]]
+    if (command == "relaxbundle") {
+        if (argc != 3) {
+            console.error("Usage: KooRemapper relaxbundle <config.yaml>");
+            return 1;
+        }
+        printBanner(console);
+        return runRelaxBundle(argv[2], console);
+    }
+    // @lat: [[commands/relaxjudge]]
+    if (command == "relaxjudge") {
+        if (argc != 3) {
+            console.error("Usage: KooRemapper relaxjudge <config.yaml>");
+            return 1;
+        }
+        printBanner(console);
+        return runRelaxJudge(argv[2], console);
+    }
+    // @lat: [[commands/statetransfer]]
+    if (command == "statetransfer") {
+        if (argc != 3) {
+            console.error("Usage: KooRemapper statetransfer <config.yaml>");
+            return 1;
+        }
+        printBanner(console);
+        return runStateTransfer(argv[2], console);
     }
 
     // HFDamp command

@@ -105,6 +105,7 @@ job 은 `failed` 로 보이지만 산출 덱은 있다 — `get_job(job_id, incl
 - `id_floor` / `cad_solid_merge_to_deck` : StepForge 조각을 덱에 넣는다(아래)
 - `place_fragment` : 부품 앱(방열 시트 · 무선충전 · 패키지 · 회로 기판)이 낸 조각 덱을 파트 자리에 넣는다 — 번호 · 자리 · 단위 · 참조를 함께 바꾼다
 - `pressmap` / `prestressgate` : 겹쳐 그려진 폼 · 테이프를 자리마다 높이에 맞춰 누르고 초기응력을 적는다 / 그 초기응력이 이력과 맞는지 해석 앞에서 본다
+- `relaxbundle` → (솔버) → `relaxjudge` → `statetransfer` : 눌린 부품의 초기응력을 이웃과 균형 맞추는 세 걸음 — 작은 묶음을 자르고, 정말 풀렸는지 판정하고, 풀린 상태를 낙하 덱에 옮긴다. `relaxjudge` 의 「판정 못 함」(끝 코드 3)은 합격이 아니다. `relax` 는 덱 전체에 이완 카드를 넣고 빼는 다른 op 이다
 - `rebind_entities_after_remesh` : 재메시 뒤 덧붙인 블록을 새 번호에 다시 묶는다(아래)
 - `section` / `surfview` / `stackdiagram` : **격자를 그림으로 본다**(아래)
 - `neutralaxis` : 적층의 EI 가중 중립축·굽힘강성

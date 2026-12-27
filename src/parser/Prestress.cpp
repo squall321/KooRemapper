@@ -348,6 +348,13 @@ Verdict check(const DeckView& d, const Mesh& mesh, const json::Value& m, const s
     }
     if (!silent.empty()) block("assumption_missing", silent.size(), "확인하지 못한 재질 · 직선으로 본 법칙인데 이력의 가정에 없다 — 재질 " + some(silent));
 
+    // 이완한 상태를 옮긴 덱인데 판정을 통과한 기록이 없나 — 알리기만 한다
+    if (text(m, "state") == "applied") {
+        const json::Value* judge = at(m, "judge");
+        const std::string verdict = judge ? text(*judge, "verdict") : std::string();
+        if (verdict != "pass") v.warnings.push_back("이완 판정(relaxjudge)을 통과한 기록이 없는 상태를 옮긴 덱이다 — 판정 " + (verdict.empty() ? std::string("없음") : verdict));
+    }
+
     // 낸 파일을 손으로 고쳤나 — 계약의 막는 목록에는 없어 알리기만 한다
     std::map<std::string, const DeckView::File*> byName;
     for (const auto& f : d.files) byName.emplace(f.name, &f);

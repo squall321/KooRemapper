@@ -1,0 +1,211 @@
+ LS-DYNA keyword deck
+
+ dt of cycle        1 is controlled by solid      30001 of part       30
+
+ time............................     0.0000E+00
+ time step.......................     1.0000E-08
+ kinetic energy..................     0.0000E+00
+ internal energy.................     5.0000E+00
+ hourglass energy ...............     0.0000E+00
+ total energy....................     5.0000E+00
+
+
+ dt of cycle      101 is controlled by solid      30001 of part       30
+
+ time............................     5.0000E-02
+ time step.......................     1.0000E-08
+ kinetic energy..................     0.0000E+00
+ internal energy.................     5.0000E+00
+ hourglass energy ...............     0.0000E+00
+ total energy....................     5.0000E+00
+
+
+ dt of cycle      201 is controlled by solid      30001 of part       30
+
+ time............................     1.0000E-01
+ time step.......................     1.0000E-08
+ kinetic energy..................     0.0000E+00
+ internal energy.................     5.0000E+00
+ hourglass energy ...............     0.0000E+00
+ total energy....................     5.0000E+00
+
+
+ dt of cycle      301 is controlled by solid      30001 of part       30
+
+ time............................     1.5000E-01
+ time step.......................     1.0000E-08
+ kinetic energy..................     0.0000E+00
+ internal energy.................     5.0000E+00
+ hourglass energy ...............     0.0000E+00
+ total energy....................     5.0000E+00
+
+
+ dt of cycle      401 is controlled by solid      30001 of part       30
+
+ time............................     2.0000E-01
+ time step.......................     1.0000E-08
+ kinetic energy..................     0.0000E+00
+ internal energy.................     5.0000E+00
+ hourglass energy ...............     0.0000E+00
+ total energy....................     5.0000E+00
+
+
+ dt of cycle      501 is controlled by solid      30001 of part       30
+
+ time............................     2.5000E-01
+ time step.......................     1.0000E-08
+ kinetic energy..................     0.0000E+00
+ internal energy.................     5.0000E+00
+ hourglass energy ...............     0.0000E+00
+ total energy....................     5.0000E+00
+
+
+ dt of cycle      601 is controlled by solid      30001 of part       30
+
+ time............................     3.0000E-01
+ time step.......................     1.0000E-08
+ kinetic energy..................     0.0000E+00
+ internal energy.................     5.0000E+00
+ hourglass energy ...............     0.0000E+00
+ total energy....................     5.0000E+00
+
+
+ dt of cycle      701 is controlled by solid      30001 of part       30
+
+ time............................     3.5000E-01
+ time step.......................     1.0000E-08
+ kinetic energy..................     0.0000E+00
+ internal energy.................     5.0000E+00
+ hourglass energy ...............     0.0000E+00
+ total energy....................     5.0000E+00
+
+
+ dt of cycle      801 is controlled by solid      30001 of part       30
+
+ time............................     4.0000E-01
+ time step.......................     1.0000E-08
+ kinetic energy..................     0.0000E+00
+ internal energy.................     5.0000E+00
+ hourglass energy ...............     0.0000E+00
+ total energy....................     5.0000E+00
+
+
+ dt of cycle      901 is controlled by solid      30001 of part       30
+
+ time............................     4.5000E-01
+ time step.......................     1.0000E-08
+ kinetic energy..................     0.0000E+00
+ internal energy.................     5.0000E+00
+ hourglass energy ...............     0.0000E+00
+ total energy....................     5.0000E+00
+
+
+ dt of cycle     1001 is controlled by solid      30001 of part       30
+
+ time............................     5.0000E-01
+ time step.......................     1.0000E-08
+ kinetic energy..................     0.0000E+00
+ internal energy.................     5.0000E+00
+ hourglass energy ...............     0.0000E+00
+ total energy....................     5.0000E+00
+
+
+ dt of cycle     1101 is controlled by solid      30001 of part       30
+
+ time............................     5.5000E-01
+ time step.......................     1.0000E-08
+ kinetic energy..................     0.0000E+00
+ internal energy.................     5.0000E+00
+ hourglass energy ...............     0.0000E+00
+ total energy....................     5.0000E+00
+
+
+ dt of cycle     1201 is controlled by solid      30001 of part       30
+
+ time............................     6.0000E-01
+ time step.......................     1.0000E-08
+ kinetic energy..................     0.0000E+00
+ internal energy.................     5.0000E+00
+ hourglass energy ...............     0.0000E+00
+ total energy....................     5.0000E+00
+
+
+ dt of cycle     1301 is controlled by solid      30001 of part       30
+
+ time............................     6.5000E-01
+ time step.......................     1.0000E-08
+ kinetic energy..................     0.0000E+00
+ internal energy.................     5.0000E+00
+ hourglass energy ...............     0.0000E+00
+ total energy....................     5.0000E+00
+
+
+ dt of cycle     1401 is controlled by solid      30001 of part       30
+
+ time............................     7.0000E-01
+ time step.......................     1.0000E-08
+ kinetic energy..................     0.0000E+00
+ internal energy.................     5.0000E+00
+ hourglass energy ...............     0.0000E+00
+ total energy....................     5.0000E+00
+
+
+ dt of cycle     1501 is controlled by solid      30001 of part       30
+
+ time............................     7.5000E-01
+ time step.......................     1.0000E-08
+ kinetic energy..................     0.0000E+00
+ internal energy.................     5.0000E+00
+ hourglass energy ...............     0.0000E+00
+ total energy....................     5.0000E+00
+
+
+ dt of cycle     1601 is controlled by solid      30001 of part       30
+
+ time............................     8.0000E-01
+ time step.......................     1.0000E-08
+ kinetic energy..................     0.0000E+00
+ internal energy.................     5.0000E+00
+ hourglass energy ...............     0.0000E+00
+ total energy....................     5.0000E+00
+
+
+ dt of cycle     1701 is controlled by solid      30001 of part       30
+
+ time............................     8.5000E-01
+ time step.......................     1.0000E-08
+ kinetic energy..................     0.0000E+00
+ internal energy.................     5.0000E+00
+ hourglass energy ...............     0.0000E+00
+ total energy....................     5.0000E+00
+
+
+ dt of cycle     1801 is controlled by solid      30001 of part       30
+
+ time............................     9.0000E-01
+ time step.......................     1.0000E-08
+ kinetic energy..................     0.0000E+00
+ internal energy.................     5.0000E+00
+ hourglass energy ...............     0.0000E+00
+ total energy....................     5.0000E+00
+
+
+ dt of cycle     1901 is controlled by solid      30001 of part       30
+
+ time............................     9.5000E-01
+ time step.......................     1.0000E-08
+ kinetic energy..................     0.0000E+00
+ internal energy.................     5.0000E+00
+ hourglass energy ...............     0.0000E+00
+ total energy....................     5.0000E+00
+
+
+ dt of cycle     2001 is controlled by solid      30001 of part       30
+
+ time............................     1.0000E+00
+ time step.......................     1.0000E-08
+ kinetic energy..................     0.0000E+00
+ internal energy.................     5.0000E+00
+ hourglass energy ...............     0.0000E+00
+ total energy....................     5.0000E+00
+

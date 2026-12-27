@@ -2569,6 +2569,75 @@ deck_units: t-mm-s
           "층 파트가 있는데 덱의 `*CONTROL_SHELL` LAMSHT 가 꺼져 있으면(셸 3 · 두께 셸 4 · 둘 다 5) 경고한다",
           "새 파트에 닿는 묶는 접촉(TIED · TIEBREAK)에서 새 파트의 면이 상대 면과 묶임 거리(Vol_I 11-124 · AUTOMATIC 의 TIEBREAK 는 11-41)보다 벌어져 묶일 절점이 하나도 없으면 접촉의 줄과 두 거리를 경고한다.",
           "  묶는 규칙이 다른 꼴(MORTAR · TIED_WELD · SPOTWELD · 한 면 안의 묶음)은 재지 못했다고 말한다. 접촉 카드는 그대로 둔다"])
+op("relaxbundle", "솔버 설정", "이완을 **돌리기 전에** — 눌린 부품과 닿는 이웃만 잘라 균형을 푸는 작은 덱(bundle.k)과 기록(bundle.json)을 낸다. 풀지는 않는다(relax 는 덱 전체에 이완 카드를 넣고 빼는 명령이다)",
+   "이완 묶음 자르기 눌린 폼 테이프 가스켓 초기응력 평형 dynain 이웃 접촉 implicit relaxation bundle springback",
+   "KooRemapper relaxbundle <config.yaml>",
+   needs=["examples/relaxbundle/full.k"],
+   files={"b.yaml": """model: examples/relaxbundle/full.k
+core: [20, 30, 40]
+neighbors: {rings: 1, touching: true}
+fix_far_boundary: true
+solver: implicit
+contact: {tied_install: as_sliding}
+output: bundle
+"""},
+   cmds=["KooRemapper relaxbundle b.yaml"],
+   outputs=["bundle/bundle.k", "bundle/bundle.json"],
+   invariants={"bundle/bundle.k": {"elements": 20}},
+   notes=["차례 — relaxbundle(자르기) → 솔버 → relaxjudge(정말 풀렸나) → statetransfer(풀린 상태를 낙하 덱에)",
+          "model · core · output(폴더)이 필요하다. 절점 · 요소 · 파트 · 접촉 번호는 원래 덱 그대로다",
+          "이웃 — 절점을 나누거나 구속 · 묶는 접촉으로 이어졌거나 neighbors.gap(기본 auto — 0.05 와 둘레의 가장 얇은 층의 0.3 배 가운데 작은 쪽) 안에 닿은 부품을 neighbors.rings(기본 1) 겹까지. touching: false 는 닿기만 한 것을 뺀다. exclude 로 뺀 이웃은 경고한다",
+          "접촉 — 두 쪽이 다 안에 있는 것은 빠짐없이 가져온다. 원래 덱 · 두 쪽이 안쪽 · 묶음의 수를 형마다 bundle.json 의 contact_counts 에 적고, 낸 덱을 되읽어 센다. 면이 어느 파트인지 풀지 못하면 멈춘다(4)",
+          "  눌린 부품(core)과 이웃을 묶는 접촉(TIED · TIEBREAK)은 풀 때만 일반 접촉으로 바꾼다 — 묶인 채로는 미끄러져 균형을 찾지 못한다. core 끼리 묶인 것은 그대로. contact.tied_install: keep 이면 모두 그대로",
+          "  한 접촉이 두 뜻으로 묶으면 4 — contact.install_cids 에 풀어 둘 번호를 적는다. 묶는 접촉에 마찰이 없으면 contact.friction(기본 0.2)을 어림으로 쓰고 assumptions 에 적는다",
+          "떼어 낸 자리(fix_far_boundary) — 뺀 부품과 절점을 나누던 곳 · 잘린 구속의 절점 · 가장 바깥 겹의 바깥면을 고정한다. 강체는 *MAT_RIGID 에서. 고정한 자리가 이웃 두께의 5 배보다 가까우면 경고한다",
+          "떠 있는 부품 — 묶이지도 닿지도 고정되지도 않은 부품이 있으면 이름을 대고 4",
+          "초기응력(*INITIAL_STRESS_SOLID · _SHELL · _TSHELL)과 기준 형상은 묶음의 요소 · 절점에 걸린 것만 — 덱 · 인클루드 · initial 에 적은 파일에서",
+          "풀이 — solver: implicit(기본)은 정적으로 푼다. 안정화 스프링은 절반에서 걷고 뒤의 절반을 스프링 없이 푼다. explicit 은 동적 이완(감쇠 damping 0.995 이하 · 이완하면서도 이력을 낸다)",
+          "  relax_time: auto 는 가장 느린 부품의 시간 상수 다섯 배로 어림한다 — 식과 값은 bundle.json 의 solve.estimate. 백만 걸음이 넘으면 4 — 암시적으로 푼다",
+          "  *INTERFACE_SPRINGBACK_LSDYNA 가 묶음의 전 파트를 dynain 으로 낸다. glstat · matsum · rcforc · nodout 은 글로도 낸다(BINARY 3) — relaxjudge 가 읽는다",
+          "뺀 것 — 중력 · 하중 · 속도 · 바닥 · 감쇠 · 원래의 풀이 설정. 무엇을 왜 뺐는지 dropped 에 적는다",
+          "끝 코드 — 0 됨 · 1 설정이나 입력이 틀림 · 2 내부 오류 · 3 적은 부품 · 접촉이 덱에 없음 · 4 거절 · 5 낸 덱을 되읽으니 다름. 0 이 아니면 덱을 쓰지 않는다(앞서 낸 bundle.k 는 그대로 두고 bundle.json 의 status 가 refused · failed)",
+          "★LS-DYNA 로 돌려 확인하지 못했다(2026-12-27) — 풀이 카드는 설명서(R16)의 표를 따랐다. 솔리드가 적은 응력에서 시작하는지는 첫 상태의 응력으로 확인한다"])
+op("relaxjudge", "정보·메타", "이완을 **돌린 뒤에** — 솔버의 글 출력(glstat · matsum · rcforc · nodout · relax · 끝남 글)을 읽어 정말 풀렸는지 합격 · 불합격 · 판정 못 함을 정한다",
+   "이완 판정 수렴 풀림 확인 glstat matsum rcforc nodout 운동에너지 반력 converged judge",
+   "KooRemapper relaxjudge <config.yaml>",
+   needs=["examples/relaxjudge/bundle.json"] + ["examples/relaxjudge/run/" + n for n in ("glstat", "matsum", "rcforc", "nodout", "mes0000")],
+   files={"j.yaml": """results: examples/relaxjudge/run
+bundle: examples/relaxjudge/bundle.json
+output: judge.json
+"""},
+   cmds=["KooRemapper relaxjudge j.yaml"],
+   outputs=["judge.json"],
+   notes=["results(출력 폴더)가 필요하다. bundle(relaxbundle 의 bundle.json)을 주면 풀이 · 허용값 · 끝 시각 · 접촉의 부품을 안다. output 을 빼면 relaxjudge.json",
+          "보는 것 — ended(왜 끝났나 — 수렴인지 끝 시각인지) · energy_ratio(운동 ÷ 내부에너지, limits.energy_ratio 0.01) · energy_rise(왜곡 운동에너지가 다시 오르나, 3 배) ·",
+          "  drift(마지막 20 % 의 절점 이동, 0.001) · force_change(그동안의 접촉 반력 변화, 0.03). manifest 를 주면 pressure(기둥 모델 압력과의 차, 0.05) · thickness(두께의 차, 0.01)도",
+          "하나라도 넘으면 불합격(5). 볼 출력이 없거나 짧으면 합격이 아니라 「판정 못 함」(3) — 무엇이 없는지 말한다. 끝 시각에서 끝난 풀이는 나머지를 모두 지나야 합격이다",
+          "이진(d3plot · binout)은 읽지 않는다 — *DATABASE_ 카드의 BINARY 를 3 으로 두어 글로도 낸다(relaxbundle 이 그렇게 적는다)",
+          "명시적 이완 동안의 이력이 없으면(IDRFLG 가 -1 이 아니면 그렇다) 이완 뒤 감쇠 없이 흘린 구간으로 보되, 가장 느린 움직임의 반 주기를 덮을 때만 — 아니면 판정 못 함",
+          "manifest(*.prestress.json)를 주면 판정을 judge 칸에 넣은 새 이력을 산출 옆에 낸다. 합격이면 state 가 relaxed",
+          "출력의 꼴은 실제 파일(R13 · R16.1)과 맞췄다. 옛 rcforc 의 slave / master 글자와 오류로 끝난 글은 짐작이다"])
+op("statetransfer", "변형·초기응력", "판정이 **끝난 뒤에** — 풀린 상태(dynain 의 좌표 · 응력 · 기준 형상)를 낙하 덱의 고른 부품에만 번호로 옮긴다. 절점 · 요소를 두 번 정의하지 않는다",
+   "dynain 상태 옮기기 이완 결과 낙하 덱 초기응력 좌표 회전 자세 응력 텐서 INITIAL_STRESS_SOLID springback transfer",
+   "KooRemapper statetransfer <config.yaml>",
+   needs=["examples/statetransfer/drop.k", "examples/statetransfer/dynain"],
+   files={"t.yaml": """model: examples/statetransfer/drop.k
+dynain: examples/statetransfer/dynain
+parts: [20, 30, 40]
+output: drop_relaxed.k
+"""},
+   cmds=["KooRemapper statetransfer t.yaml"],
+   outputs=["drop_relaxed.k", "drop_relaxed.statetransfer.json"],
+   invariants={"drop_relaxed.k": {"elements": 21, "keywords": ["*INITIAL_STRESS_SOLID"]}},
+   notes=["model(낙하 덱) · dynain · parts · output 이 필요하다. parts 에 없는 부품 · 강체의 절점 · 다른 카드는 글자까지 그대로다",
+          "그 부품의 *NODE 줄에 풀린 좌표를, *INITIAL_STRESS_SOLID 에 응력과 이력 변수를 적는다. 덱에 이미 있던 그 요소의 응력은 바꾸고 수를 적는다(두 번 넣지 않는다)",
+          "기준 형상을 가진 부품은 응력 대신 *INITIAL_FOAM_REFERENCE_GEOMETRY 줄을 옮긴다. dynain 에도 덱에도 줄이 없으면 reference 에 그 파일을 준다",
+          "rotate — axis: [x, y, z] 와 angle(도), 또는 matrix(아홉 수). center · translate 도 받는다. 좌표 · 기준 형상 · 응력 텐서(R S R^T)가 함께 돈다. 이력 변수가 있으면 거절하고 history: keep 이면 돌리지 않은 채 옮긴다",
+          "짝은 번호로 찾고 파트와 절점이 같아야 한다. 짝 없는 요소 · 바뀐 연결 · max_shift(기본 — 옮길 부품 크기의 1/10)보다 큰 이동은 4. unmatched: allow 면 덱에 있던 그대로 두고 센다",
+          "수는 고정 폭으로 읽는다 — 붙은 수(음수 · 큰 지수)도 바르게 읽는다. 셸 · 두께 셸 · 보의 응력은 옮기지 않는다",
+          "산출 — 덱과 <output>.statetransfer.json(옮긴 수 · 바꾼 수 · 버린 수 · 짝 없는 수 · 덱의 요소 수). manifest 를 주면 state 가 applied 인 새 이력. 그 이력의 이완 판정이 불합격이면 옮기지 않는다(4)",
+          "끝 코드 — 0 됨 · 1 설정이나 입력이 틀림 · 3 적은 부품이 덱에 없음 · 4 거절 · 5 낸 덱을 되읽으니 다름. 0 이 아니면 덱을 쓰지 않는다",
+          "★솔버가 카드를 몇 개 받아들였는지는 이 명령이 알 수 없다(read_by_solver 는 비운다) — LS-DYNA 로 확인하지 못했다(2026-12-27)"])
 op("apply_carryover_plan", "메시 편집", "StepForge 이월 계획(plan.json 판 1 · 2 · 변위장 · 조각 · 새 셸 섹션)을 덱 PID 마다 **적용한다** — keep · transform · morph · remesh · delete · 새 파트",
    "이월 carryover 계획 plan CAD 개정 변위장 field morph transform remesh delete 바꿔 넣기 stepforge 적용",
    "KooRemapper apply_carryover_plan <config.yaml>",

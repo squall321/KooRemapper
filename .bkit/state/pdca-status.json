@@ -1,7 +1,8 @@
 {
   "version": "2.0",
-  "lastUpdated": "2026-12-26T16:36:03+00:00",
+  "lastUpdated": "2026-12-27T02:43:52+00:00",
   "activeFeatures": [
+    "relax-bundle-1227",
     "next-binary-1227",
     "deferred-defects-1226",
     "next-binary-1226",
@@ -14,8 +15,70 @@
     "cad-revision-loop-1212",
     "solver-export-1222"
   ],
-  "primaryFeature": "next-binary-1227",
+  "primaryFeature": "relax-bundle-1227",
   "features": {
+    "relax-bundle-1227": {
+      "phase": "do",
+      "phaseNumber": 3,
+      "matchRate": null,
+      "iterationCount": 0,
+      "requirements": [],
+      "documents": {
+        "plan": "docs/01-plan/features/relax-bundle-1227.plan.md",
+        "checklist": "docs/01-plan/features/relax-bundle-1227.checklist.md",
+        "notes": "docs/01-plan/features/relax-bundle-1227.context-notes.md"
+      },
+      "progress": {
+        "done": 9,
+        "left": 1
+      },
+      "timestamps": {
+        "started": "2026-12-27T02:43:52+00:00",
+        "lastUpdated": "2026-12-27T02:43:52+00:00"
+      }
+    },
+    "press-map-1227": {
+      "phase": "completed",
+      "phaseNumber": 6,
+      "matchRate": null,
+      "iterationCount": 0,
+      "requirements": [],
+      "documents": {
+        "plan": "docs/01-plan/features/press-map-1227.plan.md",
+        "checklist": "docs/01-plan/features/press-map-1227.checklist.md",
+        "notes": "docs/01-plan/features/press-map-1227.context-notes.md"
+      },
+      "progress": {
+        "done": 9,
+        "left": 0
+      },
+      "timestamps": {
+        "started": "2026-12-27T01:53:41+00:00",
+        "lastUpdated": "2026-12-27T01:54:03+00:00",
+        "completed": "2026-12-27T01:54:03+00:00"
+      }
+    },
+    "pressfit-flatpart-1227": {
+      "phase": "completed",
+      "phaseNumber": 6,
+      "matchRate": null,
+      "iterationCount": 0,
+      "requirements": [],
+      "documents": {
+        "plan": "docs/01-plan/features/pressfit-flatpart-1227.plan.md",
+        "checklist": "docs/01-plan/features/pressfit-flatpart-1227.checklist.md",
+        "notes": "docs/01-plan/features/pressfit-flatpart-1227.context-notes.md"
+      },
+      "progress": {
+        "done": 9,
+        "left": 0
+      },
+      "timestamps": {
+        "started": "2026-12-26T23:21:21+00:00",
+        "lastUpdated": "2026-12-26T23:34:06+00:00",
+        "completed": "2026-12-26T23:34:06+00:00"
+      }
+    },
     "next-binary-1227": {
       "phase": "do",
       "phaseNumber": 3,
@@ -33,7 +96,7 @@
       },
       "timestamps": {
         "started": "2026-12-26T10:33:07+00:00",
-        "lastUpdated": "2026-12-26T16:09:05+00:00"
+        "lastUpdated": "2026-12-26T16:36:26+00:00"
       }
     },
     "deferred-defects-1226": {
@@ -1432,10 +1495,10 @@
   },
   "history": [
     {
-      "timestamp": "2026-12-26T16:36:03+00:00",
+      "timestamp": "2026-12-27T02:43:52+00:00",
       "action": "synced",
       "from": "docs/01-plan/features",
-      "features": 69
+      "features": 72
     }
   ]
 }

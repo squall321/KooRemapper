@@ -98,11 +98,20 @@ def _choose(install: Install, regions, w: _Work, left: list) -> list[dict]:
     if not seats:
         w.need("setinstall: seats", "단단한 면 사이의 자리가 하나도 없습니다. 부품의 역할(단단함 · 무름 · 얇음)이 정해졌는지 보고 다시 내십시오.", STEPFORGE)
     if regions is None:
-        return seats
+        return _with_layers(install, seats, w, left)
     if lost := [r for r in regions if r not in [s["region"] for s in seats]]:
         w.need("regions", f"설치 정보에 없는 자리입니다({', '.join(map(str, lost))}). 있는 자리는 {', '.join(str(s['region']) for s in seats)} 입니다.", PERSON)
     left += [{"region": s["region"], "why": "고르지 않은 자리"} for s in seats if s["region"] not in regions]
-    return [s for s in seats if s["region"] in regions]
+    return _with_layers(install, [s for s in seats if s["region"] in regions], w, left)
+
+
+def _with_layers(install: Install, seats: list[dict], w: _Work, left: list) -> list[dict]:
+    """단단한 면 둘이 바로 맞붙거나 겹친 자리는 누를 층이 없다 — 빼고 말한다(겹친 것은 overlaps 의 경고가 따로 말한다)."""
+    bare = [s for s in seats if not install.inner(s)]
+    left += [{"region": s["region"], "why": "단단한 면 사이에 누를 층이 없는 자리"} for s in bare]
+    if seats and len(bare) == len(seats):
+        w.need("setinstall: seats", "단단한 면 사이에 누를 층이 있는 자리가 없습니다. 층의 역할(무름 · 얇음)이 정해졌는지 보고 다시 내십시오.", STEPFORGE)
+    return [s for s in seats if s not in bare]
 
 
 def _table(install: Install, slots: list[Slot], w: _Work) -> dict[str, Slot]:

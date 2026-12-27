@@ -1,0 +1,285 @@
+{
+  "schema": "relaxbundle/1",
+  "made_by": "KooRemapper 1.8.0+115b371d84c3",
+  "status": "ok",
+  "exit": 0,
+  "reasons": [],
+  "model": {
+    "name": "full.k",
+    "sha256": "4809771914d138fa656b06a21015d976a7a34d88c04d5ee8b5db6fc9f9dd300b"
+  },
+  "touch": {
+    "gap_mm": 0.014999999999999979,
+    "from": "auto",
+    "thinnest_layer_mm": 0.04999999999999993
+  },
+  "solve": {
+    "solver": "implicit",
+    "end_time": 1.0,
+    "stabilization_until": 0.5,
+    "estimate": {
+      "formula": "omega2 = k E h^2 / (12 (1 - nu^2) rho L^4) + sum(share E_support / h_support) / (rho h); fully supported layer: k = 500.564, L = length; partly supported: k = 12.362 (cantilever), L = unsupported length, no support term; tau = max((1 - damping) / (omega2 dt), 2 dt / (1 - damping)); relax_time = 5 tau",
+      "time_step": 1.2294333189377482e-07,
+      "slowest_pid": 30,
+      "omega2": 333336766556.9274,
+      "tau": 4.917733275750988e-05,
+      "relax_time": 0.0002458866637875494,
+      "steps": 2000.0,
+      "parts": [
+        {
+          "pid": 10,
+          "thickness_mm": 0.8,
+          "length_mm": 6.0,
+          "density": 7.85e-09,
+          "young": 200000.0,
+          "poisson": 0.3,
+          "supported_share": 1.0,
+          "omega2_bending": 576729658116.7777,
+          "omega2_support": 3184713375.7961826,
+          "counted": false
+        },
+        {
+          "pid": 20,
+          "thickness_mm": 0.04999999999999993,
+          "length_mm": 6.0,
+          "density": 1e-09,
+          "young": 1.0,
+          "poisson": 0.45,
+          "supported_share": 1.0,
+          "omega2_bending": 100898.0288194845,
+          "omega2_support": 5000010000000006.0,
+          "counted": true
+        },
+        {
+          "pid": 30,
+          "thickness_mm": 0.4,
+          "length_mm": 6.0,
+          "density": 3e-10,
+          "young": 0.2,
+          "poisson": 0.0,
+          "supported_share": 1.0,
+          "omega2_bending": 3433223.593964336,
+          "omega2_support": 333333333333.33344,
+          "counted": true
+        },
+        {
+          "pid": 40,
+          "thickness_mm": 0.050000000000000044,
+          "length_mm": 6.0,
+          "density": 1e-09,
+          "young": 1.0,
+          "poisson": 0.45,
+          "supported_share": 1.0,
+          "omega2_bending": 100898.02881948493,
+          "omega2_support": 5000009999999995.0,
+          "counted": true
+        },
+        {
+          "pid": 50,
+          "thickness_mm": 0.8,
+          "length_mm": 6.0,
+          "density": 7.85e-09,
+          "young": 200000.0,
+          "poisson": 0.3,
+          "supported_share": 1.0,
+          "omega2_bending": 576729658116.7777,
+          "omega2_support": 3184713375.796175,
+          "counted": false
+        }
+      ]
+    },
+    "output_interval": 0.01,
+    "dynain_part_set": 2,
+    "history_nodes": 48
+  },
+  "parts": [
+    {
+      "pid": 10,
+      "name": "plate_low",
+      "ring": 1,
+      "elements": 4,
+      "rigid": false,
+      "held": "outer_face"
+    },
+    {
+      "pid": 20,
+      "name": "tape_low",
+      "ring": 0,
+      "elements": 4,
+      "rigid": false,
+      "held": "none"
+    },
+    {
+      "pid": 30,
+      "name": "foam",
+      "ring": 0,
+      "elements": 4,
+      "rigid": false,
+      "held": "none"
+    },
+    {
+      "pid": 40,
+      "name": "tape_up",
+      "ring": 0,
+      "elements": 4,
+      "rigid": false,
+      "held": "none"
+    },
+    {
+      "pid": 50,
+      "name": "plate_up",
+      "ring": 1,
+      "elements": 4,
+      "rigid": false,
+      "held": "outer_face"
+    }
+  ],
+  "contact_counts": {
+    "in_model": 6,
+    "both_sides_inside": 5,
+    "in_bundle": 5,
+    "by_type": [
+      {
+        "type": "AUTOMATIC_SINGLE_SURFACE",
+        "in_model": 1,
+        "both_sides_inside": 1,
+        "in_bundle": 1
+      },
+      {
+        "type": "AUTOMATIC_SURFACE_TO_SURFACE",
+        "in_model": 1,
+        "both_sides_inside": 0,
+        "in_bundle": 0
+      },
+      {
+        "type": "TIED_SURFACE_TO_SURFACE",
+        "in_model": 4,
+        "both_sides_inside": 4,
+        "in_bundle": 4
+      }
+    ]
+  },
+  "contacts": [
+    {
+      "index": 0,
+      "cid": 101,
+      "name": "tape to low plate",
+      "action": "slid",
+      "type": "TIED_SURFACE_TO_SURFACE",
+      "interface": 101,
+      "type_in_bundle": "AUTOMATIC_SURFACE_TO_SURFACE",
+      "a_pids": [10],
+      "b_pids": [20]
+    },
+    {
+      "index": 1,
+      "cid": 102,
+      "name": "tape to foam",
+      "action": "kept",
+      "type": "TIED_SURFACE_TO_SURFACE",
+      "interface": 102,
+      "type_in_bundle": "TIED_SURFACE_TO_SURFACE",
+      "a_pids": [20],
+      "b_pids": [30]
+    },
+    {
+      "index": 2,
+      "cid": 103,
+      "name": "foam to tape",
+      "action": "kept",
+      "type": "TIED_SURFACE_TO_SURFACE",
+      "interface": 103,
+      "type_in_bundle": "TIED_SURFACE_TO_SURFACE",
+      "a_pids": [30],
+      "b_pids": [40]
+    },
+    {
+      "index": 3,
+      "cid": 104,
+      "name": "tape to up plate",
+      "action": "slid",
+      "type": "TIED_SURFACE_TO_SURFACE",
+      "interface": 104,
+      "type_in_bundle": "AUTOMATIC_SURFACE_TO_SURFACE",
+      "a_pids": [40],
+      "b_pids": [50]
+    },
+    {
+      "index": 4,
+      "cid": null,
+      "name": "",
+      "action": "kept",
+      "type": "AUTOMATIC_SINGLE_SURFACE",
+      "interface": 108,
+      "type_in_bundle": "AUTOMATIC_SINGLE_SURFACE",
+      "a_pids": [10, 20, 30, 40, 50],
+      "b_pids": [10, 20, 30, 40, 50]
+    },
+    {
+      "index": 5,
+      "cid": 107,
+      "name": "far part",
+      "action": "dropped",
+      "type": "AUTOMATIC_SURFACE_TO_SURFACE",
+      "why": "한쪽이 묶음 밖이다"
+    }
+  ],
+  "boundary": {
+    "nodes": 18,
+    "shared_with_removed_parts": 0,
+    "cut_constraints": 0,
+    "outer_faces": 18,
+    "rigid_parts": [],
+    "spc_kept_from_model": 0,
+    "distance_from_core_mm": 0.8,
+    "neighbor_thickness_mm": 0.8,
+    "distance_over_thickness": 1.0
+  },
+  "initial": {
+    "stress_elements": 4,
+    "reference_nodes": 0,
+    "files": []
+  },
+  "deck": {
+    "name": "bundle.k",
+    "sha256": "d956366bdc5ec003fe847256bd7262212b2ebdb8c134fc3b28ce4bb8c67f3c56"
+  },
+  "dropped": [
+    {
+      "keyword": "*CONTROL_TERMINATION",
+      "count": 1,
+      "why": "풀이 설정은 새로 적는다"
+    },
+    {
+      "keyword": "*INITIAL_VELOCITY",
+      "count": 1,
+      "why": "이완에는 하중 · 속도 · 바닥이 없다"
+    },
+    {
+      "keyword": "*LOAD_BODY_Z",
+      "count": 1,
+      "why": "이완에는 하중 · 속도 · 바닥이 없다"
+    },
+    {
+      "keyword": "*RIGIDWALL_PLANAR",
+      "count": 1,
+      "why": "이완에는 하중 · 속도 · 바닥이 없다"
+    }
+  ],
+  "warnings": ["고정한 자리가 눌린 부품에서 이웃 두께의 1 배 떨어져 있다 — 5 배보다 가까우면 이웃이 휘어 주지 못해 힘이 커진다. neighbors.rings 를 늘린다"],
+  "assumptions": [
+    {
+      "field": "contacts[101].friction",
+      "used": "0.2",
+      "why": "묶는 접촉에는 마찰 계수가 없다. 재었으면 contact.friction 에 적는다",
+      "effect": "풀 때만 쓴다. 실제보다 크면 덜 미끄러져 덜 풀린다"
+    },
+    {
+      "field": "contacts[104].friction",
+      "used": "0.2",
+      "why": "묶는 접촉에는 마찰 계수가 없다. 재었으면 contact.friction 에 적는다",
+      "effect": "풀 때만 쓴다. 실제보다 크면 덜 미끄러져 덜 풀린다"
+    }
+  ],
+  "not_verified": ["이 묶음을 LS-DYNA 로 돌려 보지 못했다 — 풀이 카드는 설명서(R16)의 카드 표를 따랐다", "솔리드의 초기응력을 솔버가 그 값으로 받아들이는지는 재지 못했다 — 첫 상태의 응력을 덱의 값과 견주십시오"]
+}

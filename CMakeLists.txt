@@ -324,6 +324,10 @@ set(COMMAND_SOURCES
     src/commands/pressmap.cpp
     src/commands/pressmap_solve.cpp
     src/commands/prestressgate.cpp
+    src/commands/relax_kit.cpp
+    src/commands/relaxbundle.cpp
+    src/commands/relaxjudge.cpp
+    src/commands/statetransfer.cpp
     src/battery/BatteryWriter.cpp
     src/battery/BatteryMaterials.cpp
     src/battery/BatteryContacts.cpp

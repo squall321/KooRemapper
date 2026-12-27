@@ -2,10 +2,13 @@
 
 `python3 tools/bkit/sync_status.py` 가 계획 문서의 체크 칸을 세어 적습니다. 손으로 고치지 마십시오.
 
-계획 69개 가운데 44개가 끝났습니다. 칸은 1,449개 가운데 1,359개를 채웠습니다.
+계획 72개 가운데 46개가 끝났습니다. 칸은 1,477개 가운데 1,386개를 채웠습니다.
 
 | 계획 | 단계 | 채운 칸 | 마지막 변경 | 남은 첫 줄 |
 |---|---|---|---|---|
+| [눌린 부품의 초기응력을 풀어 낙하 덱으로 — `relaxbundle` · `relaxjudge` · `statetransfe…](features/relax-bundle-1227.plan.md) | 진행 | 9 / 10 | 2026-12-27 | LS-DYNA 로 한 번 풀어 보기 — 첫 상태의 응력 · 이완 동안의 이력 · dynain(사용권이 있는 박스에서) |
+| [자리에 맞춰 누르고 초기응력을 적기 — `pressmap` · `prestressgate` (2026-12-27)](features/press-map-1227.plan.md) | 끝 | 9 / 9 | 2026-12-27 |  |
+| [억지끼움 — 부품 정보와 설치 정보를 모아 pressmap 설정 만들기 (2026-12-27)](features/pressfit-flatpart-1227.plan.md) | 끝 | 9 / 9 | 2026-12-26 |  |
 | [그다음 판(12-27) — 결정이 필요 없는 결함부터](features/next-binary-1227.plan.md) | 진행 | 15 / 16 | 2026-12-26 | postprocess 스모크 — 이 박스의 KooSlurm(5010)이 뜬 뒤 다시 잰다 |
 | [그다음 바이너리 판 목록(12-26)](features/deferred-defects-1226.plan.md) | 진행 | 28 / 56 | 2026-12-26 | 옆벽이 둥글림 반지름의 반보다 낮으면 옆벽을 윗면에 두고 말하지 않는다(설명서에 적었다) — 같은 findWalls — 높이… |
 | [다음 판 — 미룬 결함 · codex 가지 · 웹 고도화 (2026-12-26)](features/next-binary-1226.plan.md) | 진행 | 29 / 30 | 2026-12-26 | postprocess 스모크 — 이 박스의 KooSlurm(5010)이 뜬 뒤 다시 잰다 |
