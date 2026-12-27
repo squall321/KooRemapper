@@ -25,7 +25,7 @@
      3.26 quadratic 변환 이론 상세 (tet10/hex20/quad8/tria6)
      3.27 refine 이론 상세 (요소 세분화, 노드 공유)
      3.28 IGA(Isogeometric Analysis) 이론 상세 (NURBS box, h-refinement)
-     3.29 Offset 이론 상세 (표면 추출, extrusion, connection modes, dual prestress)
+     3.29 Offset 이론 상세 (표면 추출, extrusion, connection modes)
   4. shellmap - 쉘 기반 솔리드 매핑
   5. squeeze - 억지끼움 초기변형
   6. prestress - 변형 해석 + dynain 출력
@@ -214,13 +214,14 @@ KooRemapper는 LS-DYNA 메쉬 전처리 도구입니다.
 
 [squeeze]
   대상 파트의 노드를 바운딩박스 중심 기준으로 압축/팽창하고,
-  역방향 초기응력을 dynain에 추가합니다.
+  적은 변형률의 초기응력을 dynain에 추가합니다(줄이면 압축 = 음수).
 
   동작:
     1) target_pid의 모든 노드 수집 (replace된 노드 포함)
     2) 바운딩박스 중심(cx, cy, cz) 계산
     3) 새 좌표: new = center + (old - center) * (1 + eps)
-    4) 역방향 응력: Hooke's law, strain = (-eps_x, -eps_y, -eps_z)
+    4) 초기응력: Hooke's law, strain = (eps_x, eps_y, eps_z)
+       (2026-12-27 — 전에는 부호를 뒤집어 줄인 파트에 인장을 적었습니다. 전의 덱은 다시 만드십시오)
     5) dynain에 누적
 
   * replace 후 같은 파트에 squeeze 적용 가능
@@ -343,7 +344,7 @@ KooRemapper는 LS-DYNA 메쉬 전처리 도구입니다.
     필렛 영역의 곡률에서 Kirchhoff 판이론 기반 굽힘 응력 계산.
     κ = -h''(d) (프로파일 곡률), ε = -d·κ (d: 중립면 거리).
     부호를 뒤집은 -ε 의 응력을 쓴다 — 눌린 형상의 굽힘이 만드는 응력(잡는 것이 없으면 DR 시 되돌아감).
-    direction 이 + 축이면 형상은 뒤집히는데 응력의 부호는 그대로라 그 굽힘과 반대로 나온다.
+    direction 이 + 축이면 응력의 부호도 형상과 함께 뒤집힌다. 셸은 법선 쪽을 T = +1 로 적는다(2026-12-27).
     곡률 cap: 최대 변형률 5% (singularity 방지).
     YAML material 섹션, 없으면 그 파트의 재질 사용 (둘 다 없으면 종료 코드 1).
 
@@ -707,10 +708,8 @@ KooRemapper는 LS-DYNA 메쉬 전처리 도구입니다.
 [offset]
   대상 파트의 표면에서 오프셋 레이어를 생성합니다.
   Solid/TShell/Shell 요소로 extrude하며, tied/czm/contact 연결 모드를 지원합니다.
-  Dual offset prestress 모드로 pouch 감싸기(wrapping) 시뮬레이션도 가능합니다.
 
   주요 용도:
-    - Battery pouch wrapping: 내부 압축 + 외부 릴랙스 상태 prestress
     - Thermal insulation layer: 표면에 단열재 레이어 추가
     - Coating/Cladding: 코팅 또는 클래딩 레이어 모델링
     - Multi-material stack: 연속 offset으로 다층 구조 생성
@@ -806,34 +805,11 @@ KooRemapper는 LS-DYNA 메쉬 전처리 도구입니다.
   │          │ - 비결합(unbonded) 레이어 모델링                              │
   └──────────┴──────────────────────────────────────────────────────────────┘
 
-  Dual offset prestress 모드:
+  Dual offset prestress 는 지금 쓸 수 없습니다(2026-12-27):
 
-    prestress_mode: dual_offset 지정 시 활성화.
-    Battery pouch wrapping 시뮬레이션에 사용.
-
-    원리:
-      1. Inner offset (음수, 압축 상태): 변형된 형상 (deformed)
-      2. Outer offset (양수, 릴랙스 상태): 참조 형상 (reference)
-      3. Reference 형상의 노드 좌표를 출력 (.k 파일)
-      4. Deformed → Reference 간 full 3D 변형률 계산
-      5. 역방향 초기응력을 dynain에 출력
-      6. DR 실행 시 reference → deformed로 수축 (pouch 감싸기 재현)
-      * 이 식은 아직 정해지지 않았습니다(2026-12-23). 지금 산출은 평면 원천 · czm · contact 이면
-        초기응력이 0 이고, 그 요소 수를 [WARN] 한 줄로 말합니다. 조이는 응력은 squeeze 로 주십시오.
-
-    추가 파라미터:
-      inner_offset: 압축 형상 오프셋 (음수, mm)
-      outer_offset: 릴랙스 형상 오프셋 (양수, mm)
-
-    변형률 계산:
-      - Isoparametric mapping으로 deformation gradient F 계산
-      - Full 3D strain tensor (ε_xx, ε_yy, ε_zz, ε_xy, ε_yz, ε_xz)
-      - Squeeze operation과 동일한 metric tensor 방법 사용
-      - Small strain approximation: ε = 0.5 * (C - I), C = F^T * F
-
-    Connection mode와 조합:
-      - tied: 원본 노드 직접 사용 (변위만 계산)
-      - czm/contact: 복제 노드 inner offset 위치에 생성
+    prestress_mode: dual_offset 은 초기응력의 식이 정해질 때까지 종료 코드 1 로 멈춥니다.
+    전에 이 모드로 만든 덱의 초기응력은 쓰지 마십시오.
+    층만 필요하면 prestress_mode · inner_offset · outer_offset 을 빼고 thickness 로 짓습니다.
 
   고급 기능 (Phase 2-4):
 
@@ -918,23 +894,6 @@ KooRemapper는 LS-DYNA 메쉬 전처리 도구입니다.
         $#       t         s
                 50.0      30.0
 
-    # Dual offset prestress (pouch wrapping)
-    - type: offset
-      source_pid: 1
-      thickness: 1.0        # outer - inner = 1.0 - (-0.2) = 1.2
-      num_layers: 1
-      element_type: solid
-      offset_direction: +normal
-      connection_mode: tied
-      prestress_mode: dual_offset
-      inner_offset: -0.2    # 압축 (음수)
-      outer_offset: 1.0     # 릴랙스 (양수)
-      new_pid: 12
-      material_card: |
-        *MAT_ELASTIC
-        $#     mid        ro         e        pr
-             @MID@       1.0     10000       0.3
-
     # 고급 기능 조합 (local normals + region + variable thickness)
     - type: offset
       source_pid: 1
@@ -969,9 +928,6 @@ KooRemapper는 LS-DYNA 메쉬 전처리 도구입니다.
     Contact mode 추가:
       주석으로 *CONTACT_AUTOMATIC_SURFACE_TO_SURFACE 템플릿 출력
 
-    Dual offset prestress 추가:
-      *.dynain (*INITIAL_STRESS_SOLID, 역방향 응력)
-
   주의사항:
     * Source 파트는 solid elements 지원 (HEX8 권장, TET4 품질 저하).
     * Shell element source는 제한적 지원 (PID tracking 문제).
@@ -982,8 +938,6 @@ KooRemapper는 LS-DYNA 메쉬 전처리 도구입니다.
       → ±x/±y/±z 고정 방향 사용 권장.
     * CZM mode에서 czm_material_card는 필수.
       Placeholder 값이 아니라 실제 재료 시험 값 사용 권장.
-    * Dual offset prestress는 element_type=solid + E,nu 지정 필수.
-      YAML에 material 섹션 또는 material_card에 *MAT_ELASTIC 지정.
     * Contact mode에서는 수동으로 *CONTACT_* 키워드 추가 필요.
     * num_layers > 1 시 각 층은 노드 공유 (node-shared stack).
       레이어별 다른 재료 사용 시 여러 offset operation 사용.
@@ -1016,7 +970,7 @@ KooRemapper assemble squeeze_config.yaml
 
 # 결과: Part 1이 X방향 2% 압축
 #   assembled_result.k       (압축된 모델)
-#   assembled_result.dynain  (역방향 초기응력)
+#   assembled_result.dynain  (압축 초기응력)
 
 ----------------------------------------------------------------
 3.4 예제: replace + squeeze 조합
@@ -1206,13 +1160,13 @@ material_card는 LS-DYNA *MAT 키워드를 통째로 YAML에 기입합니다.
 # 원본 두께: 1.0mm
 # 층 합계: 0.35+0.40+0.35 = 1.10mm (10% 초과)
 # → 메쉬를 원본 두께(1.0)에 맞춰 자동 압축
-# → 역방향 초기응력을 dynain에 출력
-# → DR 해석으로 목표 두께(1.1)로 복원
+# → 눌린 변형률을 *INITIAL_STRAIN_SOLID 로 덱에 적음
+#   (LS-DYNA 는 이 카드를 후처리에만 쓴다 — 응력은 생기지 않는다)
 
 base_model: plate_model.k
 output: laminate_thick
 
-dynamic_relaxation: true          # ← 두께 불일치 시 반드시 true
+dynamic_relaxation: true
 
 operations:
   - type: restack
@@ -1242,8 +1196,7 @@ material:
 
 # 결과:
 #   laminate_thick.k       (원본 두께 1.0으로 압축된 모델)
-#   laminate_thick.dynain  (역방향 초기응력)
-#   → DR 해석 실행하면 각 층이 목표 두께로 팽창
+#   → 응력이 없으므로 DR 해석을 해도 목표 두께로 돌아오지 않는다
 
 ----------------------------------------------------------------
 3.9 예제: restack + replace 조합
@@ -2108,7 +2061,7 @@ operations:
 
     DR(Dynamic Relaxation) 해석 시 이 응력은 indent 이전 형상으로
     돌아가려는 복원력으로 작용합니다. 형상을 두려면 경계나 접촉으로 잡습니다.
-    direction 이 + 축이면 응력의 부호가 그 굽힘과 반대로 나옵니다.
+    direction 이 + 축이면 응력의 부호도 형상과 함께 뒤집힙니다(2026-12-27).
 
     *참고: 응력 계산은 반드시 노드 변위 적용 전에 수행.
     변위 후에는 요소 centroid의 z좌표가 이동하여
@@ -2837,7 +2790,7 @@ TET4 저장 형식
 ================================================================
 
 용도:
-  파트를 지정 변형률로 압축하고, 역방향 초기응력 dynain을 생성합니다.
+  파트를 지정 변형률로 압축하고, 그 변형률의 초기응력(줄이면 압축) dynain을 생성합니다.
 
 사용법:
   KooRemapper squeeze <mesh.k> <config.yaml> <output_prefix>
@@ -2859,7 +2812,7 @@ YAML 포맷:
 
 출력:
   <output_prefix>.k        압축된 메쉬
-  <output_prefix>.dynain    역방향 초기응력
+  <output_prefix>.dynain    초기응력(줄이면 음수)
 
 
 ================================================================
@@ -3191,79 +3144,8 @@ Solid 요소(HEX8, TET4)의 외부 표면을 자동 감지합니다.
 5. Dual Offset Prestress (Pouch Wrapping)
 ----------------------------------------------------------------
 
-Battery pouch가 배터리 셀을 감싸는 과정을 시뮬레이션합니다.
-
-5.1 물리 원리
-
-  실제:
-    1. Pouch가 평평한 상태에서 배터리 셀에 감김 (압축)
-    2. Pouch가 탄성 회복하려 하지만 셀에 막힘 (prestress)
-
-  모델링:
-    1. Inner offset (음수): 압축된 형상 (deformed)
-    2. Outer offset (양수): 릴랙스 형상 (reference)
-    3. Reference 형상을 .k 파일에 출력
-    4. Deformed → Reference 변형률 계산 → 역방향 응력
-    5. DR 실행 시 reference → deformed 수축 (pouch 감싸기 재현)
-
-5.2 Prestress 계산
-
-  Full 3D strain tensor 사용 (squeeze와 동일 방법).
-
-  단계:
-    1) Reference configuration nodes
-       refNodes[i] = 현재 요소 노드 위치 (outer offset)
-
-    2) Deformed configuration nodes
-       defNodes[i] = deformed position map (inner offset)
-
-       - Bottom face: deformedPositions[nodeId]
-       - Top face: refNodes[i] + (defNodes[bottom] - refNodes[bottom])
-
-    3) Deformation gradient 계산
-       Isoparametric mapping으로 F = dx_def / dX_ref 계산
-
-       Reference vectors:
-         dr_ref = ∂X/∂r at center (finite difference)
-         ds_ref = ∂X/∂s
-         dt_ref = ∂X/∂t
-
-       Deformed vectors:
-         dr_def = ∂x/∂r
-         ds_def = ∂x/∂s
-         dt_def = ∂x/∂t
-
-    4) Metric tensor (small strain approximation)
-       ε = 0.5 * (C - I)
-       C = F^T * F (right Cauchy-Green tensor)
-
-       ε_xx = 0.5 * (dr_def·dr_def / dr_ref·dr_ref - 1)
-       ε_yy = 0.5 * (ds_def·ds_def / ds_ref·ds_ref - 1)
-       ε_zz = 0.5 * (dt_def·dt_def / dt_ref·dt_ref - 1)
-
-       Shear strains:
-       ε_xy = 0.5 * (dr_def·ds_def / |dr||ds| - dr_ref·ds_ref / |dr||ds|)
-       ε_yz, ε_xz 동일
-
-    5) Hooke's law로 응력 계산
-       σ = C : ε
-       C: 4차 탄성 텐서 (isotropic: E, ν)
-
-    6) 역방향 응력을 dynain에 출력
-       *INITIAL_STRESS_SOLID (σ_xx, σ_yy, σ_zz, σ_xy, σ_yz, σ_xz)
-
-5.3 Dynamic Relaxation 동작
-
-  LS-DYNA DR 실행:
-    1. t=0: Reference 형상 (outer offset, .k 파일)
-    2. Prestress 로드 (역방향, .dynain)
-    3. DR: 준정적 수축 (reference → deformed)
-    4. 최종: Pouch가 배터리 셀을 감싼 압축 상태
-
-  결과:
-    - Pouch 내부 응력 분포
-    - 배터리 셀 표면 압력
-    - Contact force 분포
+지금 쓸 수 없습니다(2026-12-27). 초기응력의 식이 정해지지 않아 prestress_mode: dual_offset 은
+종료 코드 1 로 멈춥니다. 전에 이 모드로 만든 덱의 초기응력은 쓰지 마십시오.
 
 ----------------------------------------------------------------
 6. 구현 상세
@@ -3300,18 +3182,6 @@ Battery pouch가 배터리 셀을 감싸는 과정을 시뮬레이션합니다.
        - czm: applyConnectionCZM()
        - contact: applyConnectionContact()
     7. PART/SECTION/MATERIAL 키워드 생성
-
-  applyDualOffsetPrestress():
-    1. Surface 추출
-    2. Connection mode에 따라 노드 복제
-       - tied: 원본 노드 직접 사용
-       - czm/contact: 복제 노드 inner offset 위치에 생성
-    3. Outer offset 형상으로 extrusion
-    4. calculateDualOffsetPrestress()
-       - Full 3D strain tensor
-       - Reverse prestress
-    5. CZM elements 생성 (czm mode)
-    6. Contact hint 출력 (contact mode)
 
 6.3 최적화
 
@@ -3351,25 +3221,7 @@ Battery pouch가 배터리 셀을 감싸는 과정을 시뮬레이션합니다.
     - 노드: N_surface × 2 (top+bottom)
     - 요소: N_surface
 
-7.3 Prestress 검증
-
-  * 아래는 설계 때의 기대값입니다. 지금 산출은 이 값을 내지 않습니다(평면 원천이면 0 · 2026-12-23).
-
-  Dual offset with known displacement:
-    inner_offset = -0.1 (compression)
-    outer_offset = 0.0 (reference)
-
-  Expected strain:
-    ε_n ≈ -0.1 / thickness (normal)
-
-  Expected stress:
-    σ_n ≈ E · ε_n (reversed sign in dynain)
-
-  DR 결과:
-    - Final displacement ≈ -0.1 (return to deformed)
-    - Residual stress ≈ 0
-
-7.4 CZM 검증
+7.3 CZM 검증
 
   출력 확인:
     - Cohesive elements count = surface faces
@@ -3403,16 +3255,11 @@ Battery pouch가 배터리 셀을 감싸는 과정을 시뮬레이션합니다.
      - GIC, GIIC: Fracture energy (실험 데이터 필요)
      - T, S: Strength (peak traction)
 
-  3. Dual offset prestress 요구사항
-     - element_type = solid 필수
-     - E, nu 지정 필수 (YAML material 섹션 또는 material_card)
-     - inner_offset < outer_offset 권장
-
-  4. Contact mode 수동 설정
+  3. Contact mode 수동 설정
      - 출력 .k 파일의 주석 템플릿 참조
      - Friction, penalty 등 파라미터 조정
 
-  5. num_layers > 1
+  4. num_layers > 1
      - 각 층은 노드 공유 (node-shared)
      - 층간 요소 크기 균일
      - CZM은 최외각 interface만 적용

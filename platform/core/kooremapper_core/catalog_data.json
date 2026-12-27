@@ -2601,7 +2601,7 @@
           "required": false,
           "default": "false",
           "values": null,
-          "desc": "Enable bending prestress calculation. If true, computes the stress that the indentation's own bending makes (like bend mode=deform) and outputs *INITIAL_STRESS_SOLID. With a + direction the stress sign flips together with the shape (since 2026-12-27; before, a + direction wrote the sign of the - direction, opposite to that bending - rebuild decks made with a + direction and stress: true; - direction output is unchanged). Needs E and nu under material: or a material on the part (exits 1 when neither is found)"
+          "desc": "Enable bending prestress calculation. If true, computes the stress that the indentation's own bending makes (like bend mode=deform) and outputs *INITIAL_STRESS_SOLID. With a + direction the stress sign flips together with the shape (since 2026-12-27; before, a + direction wrote the sign of the - direction, opposite to that bending - rebuild decks made with a + direction and stress: true). Shells write the side their normal points to as T = +1; before, it was always the global + side, so shells whose normal points to the - side were reversed in a - direction - rebuild those too. Solid output in a - direction is unchanged. Needs E and nu under material: or a material on the part (exits 1 when neither is found)"
         },
         {
           "path": "operations[].shell_thickness",
@@ -3509,7 +3509,7 @@
           "required": false,
           "default": null,
           "values": null,
-          "desc": "Leave this out - no value is usable now. 'dual_offset' exits 1 and writes nothing (since 2026-12-27): its initial stress formula is not settled, so no correct value can be written. Before, it wrote zero stress on flat sources and with connection_mode czm/contact, and unverified values on curved sources, with rc=0 - do not use the initial stress of such decks. For the layer alone, drop prestress_mode, inner_offset and outer_offset and give thickness; for a stress that squeezes the source, build the layer and then use squeeze. Any other word exits 1 too."
+          "desc": "Leave this out - no value is usable now. 'dual_offset' exits 1 and writes nothing (since 2026-12-27): its initial stress formula is not settled, so no correct value can be written. Before, it wrote zero stress on flat sources and with connection_mode czm/contact, and unverified values on curved sources, with rc=0 - do not use the initial stress of such decks. For the layer alone, drop prestress_mode, inner_offset and outer_offset and give thickness; for a layer that clamps the source, squeeze the source first (negative eps) and then build the layer on it in the same assemble; squeezing the layer afterwards does not clamp. Any other word exits 1 too."
         },
         {
           "path": "inner_offset",
@@ -14357,7 +14357,7 @@
           "type": "number",
           "required": false,
           "default": "1.0",
-          "desc": "Gap between cell bottom (z=0) and rigid ground plate top (mm). In dent decks the cell moves by this gap before the plate supports it (contact since 2026-12-27) - lower it (e.g. 0.1) when the indentation is not much deeper than the gap"
+          "desc": "Gap between the cell and the top of the rigid ground plate (mm). Stacked cells measure it from the outer face of the pouch, wound cells from the pouch mid-surface, so the real gap of a wound cell is half a pouch thickness smaller. A plate that starts overlapped gives a [WARN]. In dent decks the cell moves by this gap before the plate supports it (contact since 2026-12-27) - lower it (e.g. 0.1) when the indentation is not much deeper than the gap"
         },
         {
           "path": "ground_plate.margin",

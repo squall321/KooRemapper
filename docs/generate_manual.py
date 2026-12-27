@@ -180,7 +180,7 @@ add_table(doc,
     [
         ['메시 매핑', 'HEX8 등매개변수 매핑 (map), QUAD4 셸 기반 매핑 (shellmap)'],
         ['초기 응력', '기준-변형 형상 간 변형률/응력 계산, dynain 출력 (prestress)'],
-        ['간섭 조립', '부품 압축(squeeze) + 역방향 prestress'],
+        ['간섭 조립', '부품 압축(squeeze) + 압축 초기 응력'],
         ['형상 변형', '굽힘(bend), 압입/엠보싱(indent) + 굽힘 초기 응력'],
         ['적층 구조', '레이어별 두께·재료 재정의 (restack)'],
         ['성형 변형', '이면각 기반 소성 변형률 (formstrain)'],
@@ -304,7 +304,7 @@ add_para(doc, '재료 우선순위: 명령행 --E/--nu  >  K-파일 *MAT_ELASTIC
 # 6. squeeze (standalone)
 # ─────────────────────────────────────────────
 add_heading(doc, '6. squeeze — 간섭 끼워맞춤', 1)
-add_para(doc, '간섭(interference fit) 조립 시뮬레이션을 위해 대상 파트를 지정 변형률로 압축하고, 그 역방향 응력을 dynain으로 출력합니다.')
+add_para(doc, '간섭(interference fit) 조립 시뮬레이션을 위해 대상 파트를 지정 변형률로 압축하고, 그 변형률의 응력(줄이면 압축)을 dynain으로 출력합니다.')
 add_code_block(doc, 'KooRemapper.exe squeeze <mesh.k> <config.yaml> <output_prefix>')
 
 add_heading(doc, '6.1 YAML 설정', 2)
@@ -323,8 +323,8 @@ material:           # 전역 재료 (K-파일 재료 없을 때)
 add_heading(doc, '6.2 수식', 2)
 add_para(doc, '파트 바운딩 박스 중심 c에 대해 각 노드 위치:')
 add_formula(doc, "x' = c + diag(1+εₓ, 1+εᵧ, 1+ε_z) · (x − c)")
-add_para(doc, '초기 응력 (압축에 대한 역방향):')
-add_formula(doc, 'σₓₓ = −[(λ+2μ)εₓ + λ(εᵧ+ε_z)]')
+add_para(doc, '초기 응력 (줄이면 압축 = 음수):')
+add_formula(doc, 'σₓₓ = (λ+2μ)εₓ + λ(εᵧ+ε_z)')
 
 # ─────────────────────────────────────────────
 # 7. generate / generate-var
