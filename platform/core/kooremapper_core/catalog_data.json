@@ -14357,7 +14357,7 @@
           "type": "number",
           "required": false,
           "default": "1.0",
-          "desc": "Gap between the cell and the top of the rigid ground plate (mm). Stacked cells measure it from the outer face of the pouch, wound cells from the pouch mid-surface, so the real gap of a wound cell is half a pouch thickness smaller. A plate that starts overlapped gives a [WARN]. In dent decks the cell moves by this gap before the plate supports it (contact since 2026-12-27) - lower it (e.g. 0.1) when the indentation is not much deeper than the gap"
+          "desc": "Gap between the cell and the top of the rigid ground plate (mm). Measured from the outer face of the pouch in both cell types (wound since 2026-12-28 - before, from the pouch mid-surface, so the real gap was half a pouch thickness smaller). A plate that starts overlapped gives a [WARN]. In dent decks the cell moves by this gap before the plate supports it (contact since 2026-12-27) - lower it (e.g. 0.1) when the indentation is not much deeper than the gap"
         },
         {
           "path": "ground_plate.margin",

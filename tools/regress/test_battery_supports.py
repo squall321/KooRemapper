@@ -17,7 +17,8 @@
   S-4 ★절점을 나눠 쓰는 강체 파트는 합쳐져 있다
   S-5 assemble 에 얹은 battery — 옮긴 번호가 모두 맞다(S-1 ~ S-4 가 그대로 선다)
   S-6 ★바닥판 틈이 압입보다 짧지 않으면 [WARN] — 셀이 바닥판에 닿지 않는다. 음수면 겹친다는 [WARN]
-  S-7 [WARN] 이 말하는 틈은 덱에서 잰 것과 같다 — 적층은 ground_plate.gap, 권취는 거기서 파우치 두께의 절반을 뺀 값(중심면에서 잰다)
+  S-7 ★바닥판은 적은 틈만큼 파우치의 바깥 면에서 떨어져 있다 — 적층 · 권취가 같다(2026-12-28 · 사용자 결정 — 전엔 권취만 중심면에서 재어 두께의 절반만큼 좁았다). [WARN] 이 말하는
+      틈도 그 값이다
   S-8 바닥판 접촉은 맨 뒤다 — 접촉을 순번(contact_index)으로 가리키는 op 의 앞 번호가 밀리지 않는다
 
 usage: test_battery_supports.py <KooRemapper 바이너리>
@@ -271,13 +272,13 @@ def main():
             check("S-5 %s — info --strict 의 참조가 온전하다" % label, "참조 무결성 OK" in out, out)
 
         print("[S-6] 바닥판 틈")
-        for label, keys, warns in (("기본값(틈 1.0 · 미는 거리 1.0)", "", (True, False)), ("틈 1.08", "ground_plate:\n  gap: 1.08\n", (True, True)), ("틈 0.1", "ground_plate:\n  gap: 0.1\n", (False, False)),
-                                   ("압입 1.5", "displacement: -1.5\n", (False, False)), ("틈 0.5 · 압입 0.4", "displacement: -0.4\nground_plate:\n  gap: 0.5\n", (True, True))):
-            for kind, geo, warn in (("적층", STACKED, warns[0]), ("권취", WOUND, warns[1])):   # 권취의 실제 틈은 0.0765 좁다
+        for label, keys, warn in (("기본값(틈 1.0 · 미는 거리 1.0)", "", True), ("틈 1.08", "ground_plate:\n  gap: 1.08\n", True), ("틈 0.1", "ground_plate:\n  gap: 0.1\n", False),
+                                  ("압입 1.5", "displacement: -1.5\n", False), ("틈 0.5 · 압입 0.4", "displacement: -0.4\nground_plate:\n  gap: 0.5\n", True)):
+            for kind, geo in (("적층", STACKED), ("권취", WOUND)):
                 rc, out, k = build(binary, d, "mode: dent\n" + geo + keys)
                 said = [l for l in out.splitlines() if "[WARN]" in l and "ground_plate.gap" in l]
                 check("★S-6 %s · %s — %s" % (kind, label, "[WARN] 한 줄" if warn else "말이 없다"), rc == 0 and len(k) == 1 and len(said) == (1 if warn else 0), said or out)
-        for kind, geo, gap, warn in (("적층", STACKED, -0.02, True), ("적층", STACKED, 0.05, False), ("권취", WOUND, 0.05, True), ("권취", WOUND, 0.08, False)):
+        for kind, geo, gap, warn in (("적층", STACKED, -0.02, True), ("적층", STACKED, 0.05, False), ("권취", WOUND, -0.02, True), ("권취", WOUND, 0.05, False)):
             rc, out, k = build(binary, d, "mode: dent\n" + geo + "ground_plate:\n  gap: %g\n" % gap)
             said = [l for l in out.splitlines() if "[WARN]" in l and "ground_plate.gap" in l]
             check("★S-6 %s · 틈 %g — %s" % (kind, gap, "겹친 채로 시작한다는 [WARN] 한 줄" if warn else "말이 없다"), rc == 0 and len(said) == warn and all("겹친 채로" in l for l in said), said or out)
@@ -294,8 +295,8 @@ def main():
                 low = min(D.at[n][2] for p in P for n in D.nodes(p)) - half
                 top = max(D.at[n][2] for p in D.pids("Ground") for n in D.nodes(p))
                 said = re.findall(r"바닥판의 틈[^-\d]*(-?[\d.]+(?:e-?\d+)?)", out)
-                check("S-7 %s · 틈 %g%s — 파우치 바깥 면에서 바닥판까지 %.4f · [WARN] 의 값과 같다" % (kind, gap, " · 파우치 %g" % pouch if pouch else "", low - top),
-                      abs(low - top - gap + (0 if kind == "적층" else half)) < 1e-3 and [round(float(x) - (low - top), 3) for x in said] == [0.0] * (low < top or low - top >= 1.0), (low, top, half, said))
+                check("★S-7 %s · 틈 %g%s — 파우치 바깥 면에서 바닥판까지 %.4f · [WARN] 의 값과 같다" % (kind, gap, " · 파우치 %g" % pouch if pouch else "", low - top),
+                      abs(low - top - gap) < 1e-3 and [round(float(x) - (low - top), 3) for x in said] == [0.0] * (low < top or low - top >= 1.0), (low, top, half, said))
                 cids = [int(x[0][:10]) for _, x in D.contacts("_ID")]
                 check("S-8 %s — 바닥판 접촉(CID 3)이 맨 뒤다" % kind, cids[:2] == [1, 2] and cids[-1] == 3, cids)
         for mode in ("side", "bare"):
