@@ -6361,13 +6361,42 @@ bool ModelAssembler::applyRestack(const RestackOperation& op, double E, double n
             const auto ps = part_cards::parts(L, w);
             return std::any_of(ps.begin(), ps.end(), [&](const part_cards::Part& p) { return p.pid == op.targetPid; });
         };
-        if (!has(rawLines_, fw))
+        // 번호를 `&변수` · `<식>` 으로 적은 *PART 는 덱과 인클루드의 *PARAMETER 값으로 본다(2026-12-28). 못 푼 칸은 unread 에
+        std::string unread;
+        const auto varHas = [&](const std::vector<std::string>& L) {
+            std::vector<std::string> cards, params;
+            bool on = false, var = false;
+            for (const auto& l : L) {
+                if (deckscan::isKeywordLine(l)) on = kw_upper(l).rfind("*PART", 0) == 0;
+                if (on) { cards.push_back(l); var = var || l.find_first_of("&<") != std::string::npos; }
+            }
+            if (!var) return false;
+            cards.insert(cards.begin(), (hasKeywordCard(L) ? deckFieldWidth(L) : fw) >= 20 ? "*KEYWORD LONG=Y" : "*KEYWORD");
+            mergemat::parameterBlocks(rawLines_, fw, params);
+            for (const auto& f : incl_.files) mergemat::parameterBlocks(f.lines, hasKeywordCard(f.lines) ? deckFieldWidth(f.lines) : fw, params);
+            bool found = false;
+            ft_forEachPartGroup(mergemat::withParameterValues(cards, params), [&](const std::string& kw, int w, bool, const std::vector<std::string>& c, const std::vector<size_t>&) {
+                const auto cells = deckscan::cardFields(c[1], w);
+                if (ma_notPartCard(kw) || cells.empty()) return false;
+                found = found || deckscan::fieldInt(cells, 0) == op.targetPid;
+                if (unread.empty() && cells[0].find_first_of("&<") != std::string::npos) unread = deckscan::trim(cells[0]);
+                return false;
+            });
+            return found;
+        };
+        if (!has(rawLines_, fw) && !varHas(rawLines_) && unread.empty()) {
             for (const auto& f : incl_.files) {
-                if (!has(f.lines, hasKeywordCard(f.lines) ? 0 : fw)) continue;
+                if (!has(f.lines, hasKeywordCard(f.lines) ? 0 : fw) && !varHas(f.lines)) continue;
                 errorMessage_ = "restack: PID " + std::to_string(op.targetPid) + " 의 *PART 카드가 인클루드 「" + f.path + "」 안에 있다 — 새 층으로 나눈 뒤 그 카드를 지울 수 없다" +
                                 ma_flattenHint(false) + " — 출력 파일을 쓰지 않았습니다";
                 return false;
             }
+            if (!unread.empty()) {
+                errorMessage_ = "restack: PID " + std::to_string(op.targetPid) + " 의 *PART 카드를 찾지 못했다 — 인클루드의 *PART 번호 칸이 매개변수(" + unread +
+                                ")인데 *PARAMETER 에서 값을 하나로 정하지 못했다. 번호를 수로 적거나 *PARAMETER 를 고치십시오 — 출력 파일을 쓰지 않았습니다";
+                return false;
+            }
+        }
     }
 
     // 0a. 강체 파트는 층을 나눌 수 없다. *MAT_RIGID(020) 파트는 요소가 아니라 한 덩어리로 움직이고,

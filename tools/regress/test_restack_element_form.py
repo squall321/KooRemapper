@@ -15,6 +15,7 @@
   R-7 ★한 키워드 아래 쌓인 옵션 섹션(_EFG) — 둘째 벌을 쓰는 파트도 첫 벌과 같이 rc 1(2026-12-26 — 첫 벌만 보고 둘째 벌의 새 층에 맨 *SECTION_SOLID ELFORM 41 을 주었다)
   R-8 ★대상의 *PART 가 인클루드에만 있으면 쓰기 전에 rc 1 · 그 파일과 할 일을 말한다(2026-12-26 — 덱을 쓴 뒤 「가리키는 자리가 1 건」 이라고만 했다). `flatten_includes: true` 와
       `pid_refs: warn` 은 rc 0
+  R-9 ★그 카드의 번호를 `&변수` · `<식>` 으로 적어도 같다(2026-12-28)
   R-6 사슬 — ★elform 1 다음의 restack 은 바뀐 요소식을 본다 · ★disconnect full 다음의 restack 은 rc 1. 두 걸음과 같은 답이다
 
 usage: test_restack_element_form.py <KooRemapper 바이너리>
@@ -169,6 +170,25 @@ def main():
             if rc != 1 or d is not None or not all(w in log for w in ("PID 2 의 *PART 카드가 인클루드", "part.k", "flatten_includes: true", "출력 파일을 쓰지 않았습니다")) or "model 로" in log or flat[0] != 0 or warn[0] != 0:
                 bad.append((fmt, head, rc, d is not None, flat[0], warn[0], log[-500:]))
     c.check("R-8 ★대상의 *PART 가 인클루드에만 — 쓰기 전에 rc 1 · 파일과 할 일을 말한다(그 카드뿐인 파일을 model 로 주라고 하지 않는다) · 펼치거나 pid_refs: warn 이면 rc 0(폭 셋 · 머리 줄 유무)", not bad, bad[:2])
+
+    bad = []
+    par = lambda v: ["*PARAMETER", "%-10s%10s" % ("I      sid", v)]
+    L = pair(efs=(1, 1)).split("\n")
+    at = L.index("q") - 1
+    head, card, tail = L[:at], L[at:at + 3], L[at + 3:]
+    for cell in ("&sid", "<sid+0>"):
+        named = card[:2] + [("%10s" % cell) + card[2][10:]]
+        for where, main, inc, says in (("정의가 인클루드에", [], par(2), "인클루드 「part.k」 안에 있다"), ("정의가 주 덱에", par(2), [], "인클루드 「part.k」 안에 있다"), ("정의가 없다", [], [], "매개변수(" + cell + ")인데")):
+            c.put("part.k", "\n".join(["*KEYWORD"] + inc + named + ["*END"]) + "\n")
+            c.put("m.k", "\n".join(head + main + ["*INCLUDE", "part.k"] + tail))
+            rc, log, d = c.op("m.k", second)
+            if rc != 1 or d is not None or "PID 2 의 *PART 카드" not in log or says not in log or "아직 가리키는 자리가" in log:
+                bad.append((cell, where, rc, d is not None, log[-500:]))
+        c.put("m.k", "\n".join(head + par(2) + named + tail))                       # 주 덱의 카드는 그대로 돈다
+        rc, log, d = c.op("m.k", second)
+        if rc != 0 or d is None:
+            bad.append((cell, "주 덱", rc, log[-500:]))
+    c.check("R-9 ★인클루드의 *PART 번호가 변수 · 식이어도 쓰기 전에 rc 1 · 그 파일을 말한다. 값을 못 정하면 그 칸을 말한다. 주 덱에 적은 카드는 전과 같이 rc 0", not bad, bad[:2])
     return c.done()
 
 
