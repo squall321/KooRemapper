@@ -23510,9 +23510,8 @@ bool ModelAssembler::applyWrap(const WrapOperation& op, double E, double nu) {
 
     int N = static_cast<int>(layers.size());
     int totalElements = 0;
-    size_t onAxis = 0;   // 감는 축이 지나가는 요소 수 · 첫 번호 · 그 요소에 쓴 가장 큰 후프 응력
+    size_t onAxis = 0;   // 감는 축이 지나가는 요소 수 · 첫 번호 — 응력을 적지 않는다
     int firstOnAxis = 0;
-    double axisHoop = 0.0;
 
     // Compute stress per element
     for (int k = 0; k < N; ++k) {
@@ -23568,7 +23567,7 @@ bool ModelAssembler::applyWrap(const WrapOperation& op, double E, double nu) {
             for (size_t q = 1; q < dirs.size(); ++q) gap = std::max(gap, dirs[q] - dirs[q - 1]);
             if (gap < M_PI - 1e-6) {
                 if (onAxis++ == 0) firstOnAxis = layer.elemIds[ei];
-                axisHoop = std::max(axisHoop, std::fabs(sigma_theta));
+                continue;   // 사용자 결정 2026-12-28 — 예전엔 반올림에 달린 값을 적었다(한 번에와 두 걸음이 수천 배 달랐다)
             }
 
             // Radial compression (layer-dependent)
@@ -23606,11 +23605,14 @@ bool ModelAssembler::applyWrap(const WrapOperation& op, double E, double nu) {
         }
     }
 
-    if (onAxis > 0) {   // 2026-12-26 — 예전엔 말이 없었다. 카드는 그대로 쓴다(값은 반올림에 달려 한 번에와 두 걸음이 다르다)
-        std::ostringstream w;
-        w << "  [WARN] wrap: 감는 축이 솔리드 " << onAxis << " 개(첫 EID " << firstOnAxis << ")의 안을 지나간다 — 그 요소는 후프 방향과 반지름 두께가 정해지지 않아 쓴 응력(가장 큰 후프 "
-          << axisHoop << ")에 뜻이 없다. 가운데가 빈 원통을 대상으로 주거나 center 로 감는 축을 옮긴다";
-        infoMessages.push_back(w.str());
+    if (onAxis > 0) {
+        const std::string why = "감는 축이 솔리드 " + std::to_string(onAxis) + " 개(첫 EID " + std::to_string(firstOnAxis) + ")의 안을 지나간다 — 그 요소는 후프 방향과 반지름 두께가 정해지지 않아 ";
+        const std::string fix = "가운데가 빈 원통을 대상으로 주거나 center 로 감는 축을 옮긴다";
+        if (totalElements == 0) {   // 아무것도 안 바뀐 덱을 내지 않는다
+            errorMessage_ = "wrap: " + why + "적을 응력이 없고, 대상에 다른 솔리드가 없다. " + fix + " — 출력 파일을 쓰지 않았습니다";
+            return false;
+        }
+        infoMessages.push_back("  [WARN] wrap: " + why + "초기 응력을 적지 않았다(다른 솔리드 " + std::to_string(totalElements) + " 개에만 적었다). " + fix);
     }
 
     std::ostringstream oss;
