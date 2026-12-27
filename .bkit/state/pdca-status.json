@@ -1,11 +1,11 @@
 {
   "version": "2.0",
-  "lastUpdated": "2026-12-26T16:36:03+00:00",
+  "lastUpdated": "2026-12-27T00:32:05+00:00",
   "activeFeatures": [
-    "next-binary-1227",
     "deferred-defects-1226",
-    "next-binary-1226",
     "deferred-defects-1224",
+    "next-binary-1227",
+    "next-binary-1226",
     "q8-drop-prep",
     "next-binary-1223",
     "mcp-figure-png-1102",
@@ -14,8 +14,66 @@
     "cad-revision-loop-1212",
     "solver-export-1222"
   ],
-  "primaryFeature": "next-binary-1227",
+  "primaryFeature": "deferred-defects-1226",
   "features": {
+    "deferred-defects-1226": {
+      "phase": "do",
+      "phaseNumber": 3,
+      "matchRate": null,
+      "iterationCount": 0,
+      "requirements": [],
+      "documents": {
+        "plan": "docs/01-plan/features/deferred-defects-1226.plan.md"
+      },
+      "progress": {
+        "done": 29,
+        "left": 30
+      },
+      "timestamps": {
+        "started": "2026-12-26T07:04:49+00:00",
+        "lastUpdated": "2026-12-27T00:06:30+00:00"
+      }
+    },
+    "deferred-defects-1224": {
+      "phase": "do",
+      "phaseNumber": 3,
+      "matchRate": 91.0,
+      "iterationCount": 0,
+      "requirements": [],
+      "documents": {
+        "plan": "docs/01-plan/features/deferred-defects-1224.plan.md",
+        "analysis": "docs/03-analysis/deferred-defects-1224.analysis.md"
+      },
+      "progress": {
+        "done": 102,
+        "left": 6
+      },
+      "timestamps": {
+        "started": "2026-12-24T00:29:31+00:00",
+        "lastUpdated": "2026-12-27T00:06:30+00:00"
+      }
+    },
+    "decisions-1227": {
+      "phase": "completed",
+      "phaseNumber": 6,
+      "matchRate": null,
+      "iterationCount": 0,
+      "requirements": [],
+      "documents": {
+        "plan": "docs/01-plan/features/decisions-1227.plan.md",
+        "checklist": "docs/01-plan/features/decisions-1227.checklist.md",
+        "notes": "docs/01-plan/features/decisions-1227.context-notes.md"
+      },
+      "progress": {
+        "done": 16,
+        "left": 0
+      },
+      "timestamps": {
+        "started": "2026-12-26T23:41:23+00:00",
+        "lastUpdated": "2026-12-27T00:06:30+00:00",
+        "completed": "2026-12-27T00:06:30+00:00"
+      }
+    },
     "next-binary-1227": {
       "phase": "do",
       "phaseNumber": 3,
@@ -33,25 +91,7 @@
       },
       "timestamps": {
         "started": "2026-12-26T10:33:07+00:00",
-        "lastUpdated": "2026-12-26T16:09:05+00:00"
-      }
-    },
-    "deferred-defects-1226": {
-      "phase": "do",
-      "phaseNumber": 3,
-      "matchRate": null,
-      "iterationCount": 0,
-      "requirements": [],
-      "documents": {
-        "plan": "docs/01-plan/features/deferred-defects-1226.plan.md"
-      },
-      "progress": {
-        "done": 28,
-        "left": 28
-      },
-      "timestamps": {
-        "started": "2026-12-26T07:04:49+00:00",
-        "lastUpdated": "2026-12-26T16:09:05+00:00"
+        "lastUpdated": "2026-12-26T16:36:26+00:00"
       }
     },
     "next-binary-1226": {
@@ -93,25 +133,6 @@
         "started": "2026-12-26T00:18:33+00:00",
         "lastUpdated": "2026-12-26T07:04:49+00:00",
         "completed": "2026-12-26T07:04:49+00:00"
-      }
-    },
-    "deferred-defects-1224": {
-      "phase": "do",
-      "phaseNumber": 3,
-      "matchRate": 91.0,
-      "iterationCount": 0,
-      "requirements": [],
-      "documents": {
-        "plan": "docs/01-plan/features/deferred-defects-1224.plan.md",
-        "analysis": "docs/03-analysis/deferred-defects-1224.analysis.md"
-      },
-      "progress": {
-        "done": 99,
-        "left": 9
-      },
-      "timestamps": {
-        "started": "2026-12-24T00:29:31+00:00",
-        "lastUpdated": "2026-12-26T03:17:59+00:00"
       }
     },
     "recipes-1026": {
@@ -1432,10 +1453,10 @@
   },
   "history": [
     {
-      "timestamp": "2026-12-26T16:36:03+00:00",
+      "timestamp": "2026-12-27T00:32:05+00:00",
       "action": "synced",
       "from": "docs/01-plan/features",
-      "features": 69
+      "features": 70
     }
   ]
 }
