@@ -14,6 +14,7 @@
 #include "util/MidNodeOrder.h"   // 옛 차례 10 절점 사면체 경고
 #include "util/YamlComment.h"
 #include "util/YamlUnknownKey.h"
+#include "assembly/MergeMaterial.h"   // withParameterValues — *PARAMETER 의 값
 #include "assembly/ModelAssembler.h"  // 죽은 PID 참조 처리를 restack/merge 와 같은 코드로 한다
 
 #include <algorithm>
@@ -426,11 +427,14 @@ struct CgSidFinding {
 // 절점 세트 번호 칸의 자리는 공용 표(`cardids::references`)가 정한다. 예전엔 이 파일의 짧은 목록이라 `_ID` · `_BIRTH_DEATH` 가 붙은 경계 카드와 힘을 모으는 카드는
 // [maybe](rc 0)였고, 한 칸만 적은 줄(`*SET_NODE_ADD` · `*DATABASE_HISTORY_NODE_SET` · `*INITIAL_VELOCITY`)과 강체 벽은 말이 없었고, 곡선 · 세그먼트 세트 · 절점 번호 칸을 세트로
 // 의심했다(2026-12-26). [maybe] 는 그 표가 칸을 다 알지 못하는 카드에 같은 수가 정수로 적혀 있을 때다(실수 1.0 은 세트 1 이 아니다). 첫 `*END` 뒤는 읽히지 않는다
+// params — 덱과 인클루드의 *PARAMETER 블록. `&변수` 로 적은 번호는 그 값으로 읽는다(2026-12-28 — 예전엔 `&sid` 를 번호로 보지 않아 말이 없었다)
 static void cg_scanDeadSids(const std::vector<std::string>& deck,
                             const std::set<int>& deadSids,
+                            const std::vector<std::string>& params,
                             std::vector<CgSidFinding>& out) {
     if (deadSids.empty()) return;
-    const std::vector<std::string> lines(deck.begin(), deck.begin() + static_cast<std::ptrdiff_t>(KooRemapper::deckscan::firstEndLine(deck)));
+    const std::vector<std::string> lines = KooRemapper::mergemat::withParameterValues(
+        {deck.begin(), deck.begin() + static_cast<std::ptrdiff_t>(KooRemapper::deckscan::firstEndLine(deck))}, params);
     std::map<size_t, const char*> hits;   // 줄 → 등급
     KooRemapper::cardids::references(lines, cg_fieldWidth,
         [&](const KooRemapper::cardids::Id& r) { if (r.kind == 'n' && deadSids.count(r.id)) hits[r.line] = "manual"; },
@@ -443,7 +447,7 @@ static void cg_scanDeadSids(const std::vector<std::string>& deck,
     for (const auto& [i, grade] : hits) {
         size_t k = i;
         while (k > 0 && !cg_isKeyword(lines[k])) --k;
-        out.push_back({i + 1, cg_keyword(cg_trim(lines[k])), grade, cg_trim(lines[i])});
+        out.push_back({i + 1, cg_keyword(cg_trim(lines[k])), grade, cg_trim(deck[i]) + (deck[i] == lines[i] ? "" : "  (= " + cg_trim(lines[i]) + ")")});
     }
 }
 
@@ -1103,7 +1107,10 @@ int cnrb2spring_apply(std::vector<std::string>& lines,
 
     // SID 축 — 공용 스캐너에 없는 축이라 여기서 작게 훑는다
     std::vector<CgSidFinding> sidFindings;
-    cg_scanDeadSids(work, deadSids, sidFindings);
+    std::vector<std::string> params;
+    KooRemapper::mergemat::parameterBlocks(work, cg_fieldWidth, params);
+    for (const auto& f : incl.files) KooRemapper::mergemat::parameterBlocks(f.lines, KooRemapper::hasKeywordCard(f.lines) ? KooRemapper::deckFieldWidth(f.lines) : cg_fieldWidth, params);
+    cg_scanDeadSids(work, deadSids, params, sidFindings);
     size_t sidHard = 0;
     for (const auto& f : sidFindings) {
         std::string msg = "[cnrb2spring] 지운 *SET_NODE_LIST 를 가리키는 자리 [" + f.grade + "] line " +

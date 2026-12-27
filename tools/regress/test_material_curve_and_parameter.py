@@ -20,6 +20,9 @@ nu 0 을 냈다. 모두 rc 0 이고 말이 없었다.
   V-6 ★다른 이름의 중복 · _LOCAL · 깨진 값은 값이 하나인 이름을 막지 않는다 — 주 덱에 있든 인클루드에 있든 수로 적은 덱과 같다
   L-1 ★027 의 LCID 가 `&변수` 면 그 값으로 가린다 — 0 이면 곡선이 없는 재질 그대로, 9 면 곡선, 값이 없으면 rc 1
   L-2 ★E · nu 를 싣지 않는 재질(003)의 `&변수` 에는 「모르는 것은 내지 않는다」 를 말하지 않는다
+  L-3 ★027 의 PR · A · B 와 006(*MAT_VISCOELASTIC)의 BULK · GI 가 글이거나 못 푼 변수면 그 값에서 나오는 E · nu 를 내지 않고 [WARN] · value_not_read. 응력을 쓰는
+      입구는 rc 1(2026-12-28 — 027 은 PR `abc` 를 0 으로 읽어 E 2.4 · nu 0 을 냈고, 006 은 말없이 빠졌다)
+  V-7 ★`&` 없는 식 `<pr*1.0>` · `<0.3>` · E `<2.1e5*1>` 도 값이다 — 여섯 입구와 표 둘이 수로 적은 덱과 같다. 정의가 없는 이름을 쓴 식은 rc 1
   N-1 ★단독 prestress 의 콘솔에 nan 이나 지어낸 E 0 이 없다 · section 의 JSON 은 모르는 E 가 null 이고 [WARN] 이 파트를 댄다
   K-1 ★cclip — PR 만 모르면 카드의 E 로 짓고(판 두께가 수로 적은 덱과 같다) PR 의 기본값을 말한다. E 를 모를 때만 재질 기본값이다
 
@@ -279,6 +282,47 @@ def main():
     c.put("v.k", cube(["*PARAMETER", "R SY         250.0", "*MAT_PLASTIC_KINEMATIC", ("c", 1, "7.85e-9", "2.1e5", 0.3, "&sy"), ("c", 0, 0, 0)] + two))
     m, w = meta("v.k")
     c.check("L-2 ★003 의 항복 응력이 변수라고 E · nu 를 모른다고 말하지 않는다", not w and near(m.get(2, {}).get("E"), 1000.0), (m, w))
+
+    print("[L-3 글로 적은 칸]")
+    bad = []
+    mooney = lambda pr="0.49", a="0.5", b="0.1": ["*MAT_027", ("c", 1, "1.1e-9", pr, a, b), ("c", "1.0", "1.0", "1.0", 0)]
+    visco = lambda k="1000", gi="20": ["*MAT_VISCOELASTIC", ("c", 1, "1.1e-9", k, 50, gi, 0.1)]
+    bulk, gi = 1000.0, 20.0
+    e006, n006 = 9 * bulk * gi / (3 * bulk + gi), (3 * bulk - 2 * gi) / (2 * (3 * bulk + gi))
+    for tag, m1c, e, nu in (("027", mooney(), E027, 0.49), ("027 PR 빈 칸", mooney(""), 2.4, 0.0), ("027 PR 글", mooney("abc"), None, None), ("027 PR 글이 섞인 수", mooney("0.4x"), None, None),
+                            ("027 A 글", mooney(a="abc"), None, 0.49), ("027 B 글", mooney(b="x"), None, 0.49), ("006", visco(), e006, n006), ("006 BULK &k", visco("&k"), None, None),
+                            ("006 GI &g", visco(gi="&g"), None, None), ("006 BULK 글", visco("abc"), None, None), ("006 BULK 글이 섞인 수", visco("1000x"), None, None),
+                            ("006 BULK &k 의 값", visco("&k") + ["*PARAMETER", "R        k     1000."], e006, n006)):
+        c.put("v.k", cube(m1c + two))
+        m, w = meta("v.k")
+        t = table("v.k").get(1, (0, 0, 0))
+        got = (m.get(1, {}).get("E"), m.get(1, {}).get("nu"))
+        ok = all((x is None and y is None) or (x is not None and y is not None and abs(x - y) <= 1e-4 * max(1.0, abs(y))) for x, y in zip(got + t[:2], (e, nu) * 2))
+        if not ok or len(w) != (e is None) or (nu is None and t[2] != "value_not_read"):
+            bad.append((tag, got, w, t))
+    c.check("L-3 ★027 · 006 의 글 · 못 푼 변수 — 모르는 E · nu 는 내지 않고 말한다. 빈 칸은 0 그대로", not bad, bad[:3])
+    bad = []
+    for tag, text in (("027 PR 글", "*MAT_027\n" + T.g(1, 1.1e-9, "abc", A, B) + "\n" + T.g(1.0, 1.0, 1.0, 0) + "\n"), ("006 BULK &k", "*MAT_VISCOELASTIC\n" + T.g(1, 1.1e-9, "&k", 50, 20, 0.1) + "\n")):
+        got = stresses(base.replace(m1, text))
+        got.pop("단독 prestress")                       # 셀 수 있는 파트 2 만 센다(C-3)
+        bad += [(tag, k, r[0], r[3], r[1][-300:]) for k, r in got.items() if r[0] != 1 or r[3]]
+    c.check("L-3 ★응력을 쓰는 다섯 입구는 rc 1 · 산출 없음", not bad, bad[:2])
+
+    print("[V-7 & 없는 식]")
+    bad = []
+    for tag, text in (("<pr1*1.0>", par + mat(2.1e5, "<pr1*1.0>")), ("<0.3>", mat(2.1e5, "<0.3>")), ("E <2.1e5*1>", mat("<2.1e5*1>", 0.3)), ("003", par + "*MAT_ORIENTED_CRACK\n" + T.g(1, 7.85e-9, 2.1e5, "<pr1*1>") + "\n\n")):
+        for name, r in stresses(base.replace(m1, text)).items():
+            if r[0] != 0 or r[2] != ref[name][2]:
+                bad.append((tag, name, r[0], len(r[2]), r[1][-200:]))
+    for tag, m1c in (("<pr1*1.0>", P + steel("<pr1*1.0>")), ("<0.3>", steel("<0.3>")), ("E", steel(0.3, "<2.1e5*1>"))):
+        c.put("v.k", cube(m1c + two))
+        m, w = meta("v.k")
+        t = table("v.k")
+        if any(not near(m.get(k, {}).get("E"), e) or not near(m[k].get("nu"), v) or t.get(k, (0, 0))[:2] != (e, v) for k, (e, v) in want.items()) or w:
+            bad.append((tag, m, w, t))
+    c.check("V-7 ★고정폭 칸의 `<식>` 은 그 값이다 — 여섯 입구 · modelmeta · decktables", not bad, bad[:2])
+    bad = [(k, r[0], r[3], r[1][-300:]) for k, r in stresses(base.replace(m1, mat(2.1e5, "<none*1>"))).items() if r[0] != 1 or r[3] or "<none*1>" not in r[1]]
+    c.check("V-7 정의가 없는 이름을 쓴 식은 rc 1 · 식을 말한다", not bad, bad[:2])
 
     print("[N 모르는 값을 수로 적지 않는다]")
     c.put("s.k", base.replace(m1, mat(1000.0, "&zz")))

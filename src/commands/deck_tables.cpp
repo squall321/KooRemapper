@@ -163,7 +163,7 @@ Table materialTable(const Lines& L, const Mesh& mesh, const std::map<long long, 
             const std::string ro = card.size() > 1 ? deckscan::trim(card[1]) : "";
             double v = 0;
             bool noRo = known && m->second.density == 0 && !ro.empty() && !carryover::realField(ro, v);   // 못 읽은 밀도를 0 으로 적지 않는다(2026-12-26)
-            if (noRo && ro.find('&') != std::string::npos) {   // `&변수` 의 값이 0 이면 읽은 0 이다
+            if (noRo && ro.find_first_of("&<") != std::string::npos) {   // `&변수` 의 값이 0 이면 읽은 0 이다
                 Lines params;
                 mergemat::parameterBlocks(L, deckFw, params);
                 const auto card1 = deckscan::cardFields(mergemat::withParameterValues({std::string("*MAT") + (b.width >= 20 ? "+" : "-"), L[s.card1]}, params)[1], b.width);

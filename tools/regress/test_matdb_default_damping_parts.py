@@ -8,6 +8,7 @@
 무엇을 보나(★ 는 옛 바이너리에서 빨갛다)
   D-1 ★제목이 수로 시작해도 감쇠를 받는 파트는 덱의 1 · 2 · 3 이다 — 키워드의 폭 부호 · 붙은 글 · 폭 넷 · 한 *PART 에 쌓인 짝 · 짧은 쉼표 카드. 단독과 assemble
   D-2 옵션 꼴(*PART_CONTACT · _INERTIA)과 층 파트(*PART_COMPOSITE)는 전과 같이 세지 않는다
+  D-3 ★첫 *END 뒤의 *PART 는 덱에 없는 파트다(2026-12-28) — 기본 감쇠도, 맞은 재질의 감쇠 · 열팽창 카드도 받지 않는다. *END 앞의 파트는 그대로다
 
 usage: test_matdb_default_damping_parts.py <KooRemapper 바이너리>
 """
@@ -70,6 +71,19 @@ def main():
             "*PART_COMPOSITE", "99 ply", ("c", 13, 2), ("c", 1, "0.1", 0, "", 1, "0.1", 0)]
     rc, got, log = damped(model("*PART", more=more), "assemble")
     c.check("D-2 옵션 꼴 · 층 파트는 전과 같이 세지 않는다", rc == 0 and got == {1, 2, 3}, (rc, got, log[-400:]))
+    # 첫 *END 뒤는 LS-DYNA 가 읽지 않는다 — 규칙이 고른 재질(MID 1)의 파트로도, 나머지 파트로도 세지 않는다
+    tail = "*PART\nold\n" + NARROW(9, 1, 1) + "\n*PART\nold 2\n" + NARROW(10, 1, 5) + "\n"
+    for cmd in ("matdb", "assemble"):
+        base = model("*PART").rstrip("\n") + "\n"
+        (rc0, got0, _), (rc, got, log) = damped(base, cmd), damped(base + tail, cmd)
+        warm = "thermal: true\nmaterials:\n  - mid: 1\n    match: STS304\n"
+        y = "mat_type: MAT_ELASTIC\n" + warm
+        c.put("m.k", base + tail)
+        c.put("a.yaml", "model: m.k\noutput: o.k\n" + y if cmd == "matdb" else "base_model: m.k\noutput: o\noperations:\n  - type: matdb\n" + "".join("    %s\n" % l for l in y.splitlines()))
+        rc2, log2 = c.run(cmd, "a.yaml")
+        L = [l for l in open(c.path("o.k"), encoding="utf-8").read().split("\n") if not l.startswith("$")]
+        exp = {int(L[i + 1].split()[0]) for i, l in enumerate(L) if l.startswith("*MAT_ADD_THERMAL_EXPANSION")}
+        c.check("D-3 ★%s — *END 뒤의 파트 9 · 10 은 감쇠도 열팽창 카드도 받지 않는다" % cmd, (rc0, rc, rc2) == (0, 0, 0) and got == got0 == {1, 2, 3} and exp == {1, 2, 3}, (got0, got, exp, log2[-300:]))
     return c.done()
 
 

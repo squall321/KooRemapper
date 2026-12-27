@@ -502,7 +502,7 @@ void resolveParameters(Deck& d, std::vector<Mark>& marks) {
                 // [p, p + w) 칸이 통째로 변수면 그 값을 적는다 — 요소 줄은 그 낱말의 끝에, 거기 들지 않으면(다른 줄은 늘) 칸의 끝에 맞춘다
                 auto fill = [&](size_t p, size_t w, bool narrow = false) {
                     const std::string c = p < out.size() ? out.substr(p, w) : std::string();
-                    if (c.find('&') == std::string::npos) return false;
+                    if (c.find_first_of(title || idRow ? "&" : "&<") == std::string::npos) return false;   // `<p*1.0>` 처럼 & 없는 식도 값이다(제목의 글은 두고)
                     const std::string word = deckscan::trim(c), v = valueOf(c, narrow ? word.size() : w, p);
                     if (v.empty()) return false;
                     size_t end = c.find(word) + word.size();

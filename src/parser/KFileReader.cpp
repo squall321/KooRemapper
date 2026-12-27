@@ -68,13 +68,18 @@ static bool countShortElement(Mesh& mesh, const std::vector<std::string>& tokens
 
 // ★6 절점 삼각형 셸의 옛 꼴(2026-12-05 · 사용자 결정 G3) — 이 도구가 2026-12-05 전에 쓴 「N1 N2 N3 m12 m23 m31 0 0」(N4 ≠ N3 이고 N5 · N6 은 양수 ·
 //   N7 = N8 = 0 — 유효한 8 절점 사각형 · Vol_I 꼴 삼각형과 겹치지 않는다)을 Vol_I 꼴(N1 N2 N3 N3 m12 m23 m31 m31)과 같은 삼각형으로 고쳐 담는다.
-//   n — 코너(N1..N4 · 사본 N5..N8 자리 포함), mid — 카드의 N5..N8. 고쳤으면 true
-static bool normalizeOldTria6(std::array<int, 8>& n, std::array<int, 4>& mid) {
-    if (!(n[3] > 0 && n[3] != n[2] && mid[0] > 0 && mid[1] > 0 && mid[2] == 0 && mid[3] == 0)) return false;
+//   n — 코너(N1..N4 · 사본 N5..N8 자리 포함), mid — 카드의 N5..N8
+// N4 가 0 인 삼각형도 여기서 N4 = N3 으로 담는다(2026-12-28 · LS-DYNA 가 같게 읽는다) — 예전엔 0 을 절점 번호로 넘겨 info 가 「없는 절점 0」 이라
+//   하고, warpage 의 응력이 틀리고, section 이 단면 조각을 잃고, offset 이 쓰이지 않는 절점을 더 지었다(rc 0)
+static void normalizeTriangleShell(std::array<int, 8>& n, std::array<int, 4>& mid) {
+    if (n[3] == 0 && n[0] > 0 && n[1] > 0 && n[2] > 0) {
+        n[3] = n[7] = n[2];
+        return;
+    }
+    if (!(n[3] > 0 && n[3] != n[2] && mid[0] > 0 && mid[1] > 0 && mid[2] == 0 && mid[3] == 0)) return;
     mid = {n[3], mid[0], mid[1], mid[1]};
     n[3] = n[2];
     n[7] = n[6];
-    return true;
 }
 
 // Detect PENTA6 from any degenerate HEX8 node pattern and normalize
@@ -1327,7 +1332,7 @@ bool KFileReader::parseElementShellSection(std::istream& file) {
                         try { mid[(size_t)q] = parseInt(line.substr(off, (size_t)fw)); } catch (...) { mid[(size_t)q] = 0; }
                         any = any || mid[(size_t)q] > 0;
                     }
-                    normalizeOldTria6(nodeIds, mid);   // 옛 6 절점 삼각형 꼴 → 삼각형(G3)
+                    normalizeTriangleShell(nodeIds, mid);
                     Element elem(eid, pid, nodeIds);
                     elem.type = ElementType::QUAD4;
                     addReadElement(mesh_, elem);
@@ -1361,7 +1366,7 @@ bool KFileReader::parseElementShellSection(std::istream& file) {
                     try { mid[q] = parseInt(tokens[6 + q]); } catch (...) { mid[q] = 0; }
                     any = any || mid[q] > 0;
                 }
-                normalizeOldTria6(nodeIds, mid);   // 옛 6 절점 삼각형 꼴 → 삼각형(G3)
+                normalizeTriangleShell(nodeIds, mid);
                 Element elem(eid, pid, nodeIds);
                 elem.type = ElementType::QUAD4;
                 addReadElement(mesh_, elem);
@@ -1491,7 +1496,7 @@ bool KFileReader::parseElementVariantSection(std::istream& file) {
                 std::array<int, 4> mid{0, 0, 0, 0};   // 2차 셸의 N5-N8(δ8a N8)
                 bool any = false;
                 for (size_t q = 0; q < 4 && 4 + q < nodes.size(); ++q) { mid[q] = nodes[4 + q]; any = any || mid[q] > 0; }
-                normalizeOldTria6(c, mid);   // 옛 6 절점 삼각형 꼴 → 삼각형(G3)
+                normalizeTriangleShell(c, mid);
                 Element elem(eid, pid, c);
                 elem.type = ElementType::QUAD4;
                 addReadElement(mesh_, elem);
@@ -1696,8 +1701,9 @@ void KFileReader::solveVariableMaterials(std::istream& file) {
     if (includes && !includesOf_.empty()) {
         try { mergemat::includedParameterBlocks(includesOf_, deckFw_, params); } catch (const include_closure::TooLarge&) { return; }
     }
-    if (params.empty()) return;
-    const Mesh m = KFileReader().readLines(mergemat::withParameterValues(mats, params), "*MAT");
+    const auto solved = mergemat::withParameterValues(mats, params);
+    if (solved == mats) return;
+    const Mesh m = KFileReader().readLines(solved, "*MAT");
     for (const auto& [mid, mat] : m.materials) mesh_.materials[mid] = mat;
 }
 
@@ -1710,7 +1716,7 @@ double KFileReader::addElasticMaterial(const std::string& card1) {
     const int mid = parseInt(deckscan::firstField(card1, cardFieldWidth()));
     const bool noPr = c.nu.kind == mergemat::Cell::Kind::Variable || c.nu.kind == mergemat::Cell::Kind::Text;
     if (mid > 0 && E > 0) mesh_.addMaterial(mid, E, noPr ? std::nan("") : c.nu.v, c.rho.v);
-    variableMaterial_ = variableMaterial_ || card1.find('&') != std::string::npos;
+    variableMaterial_ = variableMaterial_ || card1.find_first_of("&<") != std::string::npos;
     return E;
 }
 
@@ -1978,8 +1984,8 @@ bool KFileReader::parseMatViscoelasticSection(std::istream& file) {
         if (dataLineCount == 0) {
             try {
                 // LS-DYNA default: fixed format (10-character fields)
-                variableMaterial_ = variableMaterial_ || line.find('&') != std::string::npos;
-                auto tokens = tokenizeFixed(line, cardFieldWidth());
+                variableMaterial_ = variableMaterial_ || line.find_first_of("&<") != std::string::npos;
+                auto tokens = deckscan::cardFields(line, cardFieldWidth());   // 줄 끝의 `$` 글은 칸이 아니다
                 if (tokens.size() >= 5) {
                     mid = parseInt(tokens[0]);
                     density = parseDouble(tokens[1]);
@@ -1996,6 +2002,10 @@ bool KFileReader::parseMatViscoelasticSection(std::istream& file) {
                     double nu = (3.0 * K - 2.0 * G) / (2.0 * (3.0 * K + G));
                     mesh_.addMaterial(mid, E, nu, density);
                 }
+                // BULK 나 GI 를 수로 읽지 못했다(못 푼 `&변수` · 글) — *MAT_027 과 같이 「모른다」 로 싣는다. 예전엔 말없이 빠졌고 글이 섞인 수(`1000x`)는
+                // 앞머리만 읽었다(2026-12-28). 둘 다 읽었는데 0 이하면 예전처럼 싣지 않는다
+                const auto unread = [](const std::string& t) { double v = 0; return !deckscan::trim(t).empty() && !cards::wholeReal(t, v); };
+                if (mid > 0 && tokens.size() >= 5 && (unread(tokens[2]) || unread(tokens[4]))) mesh_.addMaterial(mid, 0.0, std::nan(""), density);
             }
             catch (const std::exception& e) {
                 // Non-fatal, just skip
@@ -2295,9 +2305,10 @@ bool KFileReader::parseMatMooneyRivlinSection(std::istream& file) {
 
         if (++dataLineCount == 1) {
             // Parse first data line using fixed-width format (10 chars per field — LONG 이면 20)
-            auto tokens = tokenizeFixed(line, cardFieldWidth());
-            variableMaterial_ = variableMaterial_ || line.find('&') != std::string::npos;
-            const auto num = [&](size_t k) { return tokens[k].find('&') == std::string::npos ? parseDouble(tokens[k]) : std::nan(""); };   // 못 푼 변수는 「모른다」
+            auto tokens = deckscan::cardFields(line, cardFieldWidth());   // 줄 끝의 `$` 글은 칸이 아니다
+            variableMaterial_ = variableMaterial_ || line.find_first_of("&<") != std::string::npos;
+            // 빈 칸은 0. 못 푼 변수와 글은 「모른다」 — 예전엔 글을 0 으로 읽어 PR `abc` 인 고무에 nu 0 · E 4(A + B) 를 냈다(2026-12-28)
+            const auto num = [&](size_t k) { double v = 0; return deckscan::trim(tokens[k]).empty() || cards::wholeReal(tokens[k], v) ? v : std::nan(""); };
 
             // Minimum required: MID, RHO, PR, A (B and REF are optional)
             if (tokens.size() >= 4) {
@@ -2331,7 +2342,7 @@ bool KFileReader::parseMatMooneyRivlinSection(std::istream& file) {
                 mesh_.addMaterial(mat);
             }
         } else {
-            variableMaterial_ = variableMaterial_ || line.find('&') != std::string::npos;   // LCID 가 `&변수` 면 푼 값으로 다시 본다(0 이면 곡선이 없다)
+            variableMaterial_ = variableMaterial_ || line.find_first_of("&<") != std::string::npos;   // LCID 가 `&변수` 면 푼 값으로 다시 본다(0 이면 곡선이 없다)
             const auto it = mesh_.materials.find(mid);
             if (it != mesh_.materials.end() && !mergemat::rubberCurve(line, cardFieldWidth()).empty()) it->second.E = 0;
             return true;   // Card 2 까지가 묶음 한 벌이다

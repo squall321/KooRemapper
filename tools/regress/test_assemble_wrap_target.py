@@ -8,7 +8,8 @@
   target_pid 읽기는 닿지 않는 코드였다. 그래서 설명서 §39 의 예제(「- type: wrap / target_pid: 1 / …」)도 늘 「wrap: no target PIDs specified」
   rc 1 이었다(단독 wrap 은 제 읽기로 돌았다). 이제 층 목록(안 → 밖) 그대로 읽는다.
 
-덱 — PID 1 · 2 육면체 판(z 0 ~ 1 · 1 ~ 2 · 각 3 × 3) · PID 3 사각 셸 판.
+덱 — PID 1 · 2 육면체 판(z 0 ~ 1 · 1 ~ 2 · 각 3 × 3) · PID 3 사각 셸 판. 감는 축은 요소의 모서리(1, 1)를
+지난다 — 요소의 안을 지나가면 그 요소에는 응력을 적지 않는다(2026-12-28 · test_wrap_axis_inside.py).
 
 무엇을 보나.
   W-1 ★target_pid: 1 — rc 0 · PID 1 요소 아홉의 초기 응력
@@ -91,7 +92,7 @@ def main():
     try:
         with open(os.path.join(d, "m.k"), "w", newline="\n") as f:
             f.write(MV.deck())
-        TAIL = "    axis: z\n    center: [1.5, 1.5]\n    tension: 100.0\n"
+        TAIL = "    axis: z\n    center: [1.0, 1.0]\n    tension: 100.0\n"
         HDR = "base_model: m.k\noutput: %s\nmaterial:\n  E: 210000.0\n  nu: 0.3\noperations:\n  - type: wrap\n"
         cases = {"w1": "    target_pid: 1\n", "w2": "    target_pid: [1, 2]\n", "w3": "    target_pids: [1, 2]\n",
                  "w4": "    target_pid:\n      - 1\n      - 2\n", "w6": "    target_pid: all\n"}
@@ -107,7 +108,7 @@ def main():
         check("W-3 ★target_pids: [1, 2] — W-2 와 같다", res["w3"][0] == 0 and res["w3"][2] == s2 and s2, (res["w3"][0], res["w3"][1][-300:]))
         check("W-4 ★블록 목록 — W-2 와 같다", res["w4"][0] == 0 and res["w4"][2] == s2 and s2, (res["w4"][0], res["w4"][1][-300:]))
         with open(os.path.join(d, "sw.yaml"), "w", newline="\n") as f:
-            f.write("model: m.k\noutput: sw\ntarget_pid: [1, 2]\naxis: z\ncenter: [1.5, 1.5]\ntension: 100.0\nmaterial:\n  E: 210000.0\n  nu: 0.3\n")
+            f.write("model: m.k\noutput: sw\ntarget_pid: [1, 2]\naxis: z\ncenter: [1.0, 1.0]\ntension: 100.0\nmaterial:\n  E: 210000.0\n  nu: 0.3\n")
         rc, out = run(binary, d, "wrap", "sw.yaml")
         check("W-5 ★단독 wrap 의 초기 응력 = assemble(W-2)", rc == 0 and stresses(d, "sw") == s2 and s2, (rc, out[-300:]))
         rc, out, _ = res["w6"]

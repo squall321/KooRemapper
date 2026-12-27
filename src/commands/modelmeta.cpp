@@ -1296,7 +1296,7 @@ int runModelmeta(const std::string& yamlFile, ConsoleOutput& console) {
     std::string noValue;   // E 나 nu 를 내지 않은 재질(2026-12-26 — 예전엔 못 푼 PR 을 0 으로, 곡선으로 준 고무의 E 를 쓰이지 않는 A · B 로 냈다)
     for (const auto& [mid, kf] : used)
         if (kf.parsed ? kf.E == 0 || std::isnan(kf.nu)
-                      : !kf.cards.empty() && kf.cards[0].find('&') != std::string::npos && KooRemapper::mergemat::elasticCard(kf.keyword, "", 10).known &&
+                      : !kf.cards.empty() && kf.cards[0].find_first_of("&<") != std::string::npos && KooRemapper::mergemat::elasticCard(kf.keyword, "", 10).known &&
                             KooRemapper::KFileReader::isSupportedMaterial(KooRemapper::deckscan::kwBare(KooRemapper::deckscan::keywordToken(kf.keyword)).substr(1)))   // 싣지 않는 재질(003 …)은 본디 E · nu 를 내지 않는다
             noValue += (noValue.empty() ? "MID " : ", ") + std::to_string(mid) + "(" + kf.keyword + ")";
     if (!noValue.empty())

@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-# wrap 이 감는 축이 지나가는 요소(쓴 응력에 뜻이 없다)를 말하는지, 축이 모서리 · 면을 지나거나 속이 빈 원통이면 조용한지 보는 회귀
+# wrap 이 감는 축이 지나가는 요소에 응력을 적지 않고 그 수를 말하는지, 축이 모서리 · 면을 지나거나 속이 빈 원통이면 조용한지 보는 회귀
 """감는 축이 요소 안을 지나갈 때(2026-12-26).
 
   1. 속이 찬 상자의 칸 수가 홀수면 가운데 요소 안을 축이 지나간다 — 후프 방향도 반지름 두께도 정해지지 않아 값이 반올림에 달린다(한 번에와 두 걸음이
-     수천 배 달랐다). 카드는 그대로 쓰고 [WARN] 한 줄이 그 요소의 수와 첫 번호를 말한다. 한 번에(indent → wrap) 돌려도 두 걸음이어도 같은 수다.
+     수천 배 달랐다). 그 요소에는 응력을 적지 않고(2026-12-28 — 전엔 카드를 그대로 썼다) [WARN] 한 줄이 수와 첫 번호를 말한다. 앞 단계가 낸 응력은
+     그대로 남는다. 한 번에(indent → wrap) 돌려도 두 걸음이어도 같은 수다. 대상이 모두 그런 요소면 rc 1 · 출력 없음이다.
   2. 짝수 상자(축이 요소 모서리를 지난다) · 한쪽만 짝수(축이 면을 지난다) · 속이 빈 원통 · center 를 옮긴 상자는 조용하다.
 사용: python3 -B tools/regress/test_wrap_axis_inside.py <KooRemapper 바이너리>
 """
@@ -58,14 +59,28 @@ def main():
         with open(os.path.join(d, name), "w") as f:
             f.write(text)
 
+    def stress(path):
+        """요소 번호 → 그 요소의 *INITIAL_STRESS_SOLID 자료 줄. 파일이 없으면 None"""
+        if not os.path.exists(path):
+            return None
+        got, on, lines = {}, False, [l for l in open(path).read().splitlines() if l[:1] != "$"]
+        while lines:
+            l = lines.pop(0)
+            if l[:1] == "*":
+                on = l.split()[0] == "*INITIAL_STRESS_SOLID"
+            elif on and l.strip():
+                got.setdefault(int(l[:10]), []).append([lines.pop(0) for _ in range(int(l[10:20]))])
+        return got
+
     def asm(base, ops, out):
+        if os.path.exists(os.path.join(d, out + ".k")):
+            os.remove(os.path.join(d, out + ".k"))
         put("c.yaml", "base_model: %s\noutput: %s\ndynain_embed: true\noperations:\n%s" % (base, out, ops))
         r = subprocess.run([b, "assemble", "c.yaml"], cwd=d, capture_output=True, text=True, errors="replace", timeout=120)
         said = [l for l in (r.stdout + r.stderr).splitlines() if "감는 축이 솔리드" in l]
         m = re.search(r"솔리드 (\d+) 개\(첫 EID (\d+)\)", said[0]) if said else None
         path = os.path.join(d, out + ".k")
-        cards = len(re.findall(r"^\s*\d+", "\n".join(open(path).read().split("*INITIAL_STRESS_SOLID")[1:]).split("*END")[0], re.M)) if os.path.exists(path) else 0
-        return r.returncode, len(said), (int(m[1]), int(m[2])) if m else None, cards, r.stdout[-300:]
+        return r.returncode, len(said), (int(m[1]), int(m[2])) if m else None, stress(path), r.stdout[-300:]
 
     wrap = lambda axis, extra="": "  - type: wrap\n    target_pids: [1]\n    axis: %s\n    tension: 100.0\n%s" % (axis, extra)
     box = lambda size, h=1.0: T.deck({1: ((0, 0, 0), size, h)})
@@ -75,11 +90,20 @@ def main():
             put("m.k", box(size, h))
             rc, n, got, cards, out = asm("m.k", wrap(axis), "one")
             check("★%s — [WARN] 한 줄 · 요소 %d 개 · 첫 번호 %d" % ((name,) + want), rc == 0 and n == 1 and got == want, (rc, n, got, out))
+            on = [want[1] + k * size[0] * size[1] for k in range(want[0])] if axis == "z" else [want[1], want[1] + 1]
+            check("★%s — 그 요소에는 카드가 없고 나머지 %d 개에는 한 벌씩 있다" % (name, math.prod(size) - len(on)),
+                  cards is not None and sorted(cards) == [e for e in range(1, math.prod(size) + 1) if e not in on] and all(len(c) == 1 for c in cards.values()), sorted(cards or []))
+        for size in ((1, 1, 1), (1, 1, 2)):
+            put("m.k", box(size, 1.3))
+            rc, n, got, cards, out = asm("m.k", wrap("z"), "one")
+            check("★%d×%d×%d — 대상이 모두 그런 요소면 rc 1 · 출력 없음" % size, rc == 1 and n == 1 and got == (size[2], 1) and cards is None, (rc, n, got, out))
         put("m.k", box((3, 3, 2), 1.3))
         one = asm("m.k", T.STRESS["indent"] + wrap("z"), "one")
         a = asm("m.k", T.STRESS["indent"], "s")
         two = asm("s.k", wrap("z"), "two")
         check("★indent → wrap 을 한 번에 돌려도 두 걸음이어도 같은 요소를 말한다", one[:3] == two[:3] == (0, 1, (2, 5)) and a[0] == 0, (one, a, two))
+        a, one = asm("m.k", T.STRESS["bend"], "s"), asm("m.k", T.STRESS["bend"] + wrap("z"), "one")
+        check("★bend → wrap — 그 요소에는 bend 의 응력만 남고 나머지는 더해진다", a[0] == one[0] == 0 and [e for e in range(1, 19) if a[3].get(e) == one[3].get(e)] == [5, 14] and a[3].get(5), (a, one))
 
         print("[2] 조용한 자리")
         for name, text, axis, extra in (("짝수 상자 — 축이 요소 모서리를 지난다", box((4, 4, 2), 1.0), "z", ""), ("짝수 상자 · 칸 1.3", box((4, 4, 2), 1.3), "z", ""), ("짝수 상자 · 칸 0.7 · 축 y", box((6, 2, 4), 0.7), "y", ""),

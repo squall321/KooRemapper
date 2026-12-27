@@ -15,6 +15,7 @@ ELFORM 23 파트가 4 절점 요소를 가졌다. 모두 rc 0 이었다.
   S-6 ★사슬 — refine 다음 elform 2 · elform 2 다음 refine 이 나눠 돌린 두 걸음과 같거나, 까닭을 말하며 rc 1(사용자 결정 F2-2). 옵션이 1차 요소식 아래 남지 않는다
   S-7 고른 파트가 아닌 변환 옵션 파트는 그대로다 · 옵션 없는 덱의 산출은 그대로다
   S-8 ★COMPOSITE 와 쌓은 꼴은 읽지 않는다 — elform 2 는 그 파트의 섹션을 23 그대로 두고 까닭을 말한다. 맨 COMPOSITE 파트는 전처럼 바꾼다
+  S-9 ★info 도 그 블록을 읽지 않았다고 말한다(주 덱 · 인클루드 · rc 는 그대로). 읽는 꼴의 덱에는 그 말이 없다(2026-12-28)
 
 usage: test_shell_conversion_option.py <KooRemapper 바이너리>
 """
@@ -246,6 +247,28 @@ def main():
     o = open(c.path("out.k"), encoding="utf-8").read().splitlines() if os.path.exists(c.path("out.k")) else []
     got = [int(float(o[i + 1].split()[1])) for i, l in enumerate(o) if l.startswith("*SECTION_SHELL")]
     c.check("S-8 ★그 삼각형의 N4 가 0 이어도 같다", rc == 0 and got == [24, 2] and "변환 옵션을 떼지 못한다" in log and any(zero(l) != l for l in L[cut:]), (rc, got, log[-300:]))
+
+    # S-9 info — 읽지 않은 블록을 요소 수에서 말없이 뺐다(2026-12-28)
+    head, bad = "*ELEMENT_SHELL_COMPOSITE" + CONV, []
+    for fmt in FMTS:
+        L = model("_COMPOSITE", fmt).splitlines()
+        at = L.index(head)
+        c.put("m.k", "\n".join(L) + "\n")
+        c.put("inc.k", "\n".join(L[at:at + 5]) + "\n*END\n")
+        c.put("main.k", "\n".join(L[:at] + ["*INCLUDE", "inc.k"] + L[at + 5:]) + "\n")
+        for name, want in (("m.k", "(첫 카드 줄 %d · 데이터 줄 4개)" % (at + 2)), ("main.k", "(첫 카드 줄 2 — 인클루드 inc.k · 데이터 줄 4개)")):
+            for more in ((), ("--strict",)):
+                rc, log = c.run("info", name, *more)
+                if rc or "[WARN] " + head + " 블록은 읽지 않는 꼴이다" + want not in log:
+                    bad.append((fmt, name, more, rc, [l for l in log.splitlines() if "읽지 않는 꼴" in l]))
+    c.check("S-9 ★info 가 읽지 않은 블록을 말한다 — 칸 폭 넷 × 주 덱 · 인클루드", not bad, bad[:2])
+    bad = []
+    for opt, conv in (("", CONV), ("_THICKNESS", CONV), ("_COMPOSITE", ""), ("", "")):
+        c.put("m.k", model(opt, conv=conv))
+        rc, log = c.run("info", "m.k")
+        if rc or "읽지 않는 꼴" in log:
+            bad.append((opt, conv, rc))
+    c.check("S-9 읽는 꼴의 덱에는 그 말이 없다", not bad, bad)
     return c.done()
 
 
