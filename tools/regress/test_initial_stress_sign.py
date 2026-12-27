@@ -5,12 +5,13 @@
 왜 이 시험이 있나.
 
   squeeze 는 파트를 줄이고 인장(+)을 적었다. OpenRadioss 로 요소 하나를 풀면 줄어든 요소가 더 줄어들었고, 부호를 뒤집으면 원래 크기로 돌아왔다.
-  indent 는 direction 이 + 축이면 형상만 뒤집히고 응력은 - 방향 그대로라 굽은 쪽과 반대였다. 둘 다 rc 0 이었다.
+  indent 는 direction 이 + 축이면 형상만 뒤집히고 응력은 - 방향 그대로라 굽은 쪽과 반대였다. 셸은 T = +1 을 늘 전역 + 쪽으로 보아, 법선이 반대인 셸은
+  - 방향이 거꾸로였다. 모두 rc 0 이었다.
 
 무엇을 보나 — 산출의 절점에서 변형을 다시 재고 그 변형의 응력(훅의 법칙)과 견준다. 응력은 인장이 양수다.
   N-1 ★squeeze — 재 본 변형률의 응력과 같다. 줄이면 압축 · 늘리면 인장 · 섞인 세 축. 단독 · assemble · 앞 처리가 새로 지은 요소
   N-2 ★squeeze strain_mode — *INITIAL_STRAIN_SOLID 도 재 본 변형률과 같은 부호 · 같은 값
-  N-3 ★indent — 오목한 쪽이 압축이다. - 방향 · + 방향 × 솔리드 · 셸 × 단독 · assemble
+  N-3 ★indent — 오목한 쪽이 압축이다. - 방향 · + 방향 × 솔리드 · 셸 · 법선이 아래인 셸 × 단독 · assemble
   N-4 indent 의 + 방향 응력은 - 방향의 부호를 뒤집은 값이다
 
 usage: test_initial_stress_sign.py <KooRemapper 바이너리>
@@ -39,8 +40,8 @@ def run(binary, d, *args):
     return p.returncode, p.stdout + p.stderr
 
 
-def brick(nx, ny, nz, dx, dy, dz, shell=False):
-    """nx × ny × nz 요소의 판 — 셸이면 z 한 층의 면"""
+def brick(nx, ny, nz, dx, dy, dz, shell=False, down=False):
+    """nx × ny × nz 요소의 판 — 셸이면 z 한 층의 면(down 이면 법선이 -z)"""
     g = lambda *v: "".join("%10s" % x for x in v)
     o, idx = ["*KEYWORD", "*NODE"], {}
     for k in range(1 if shell else nz + 1):
@@ -53,7 +54,7 @@ def brick(nx, ny, nz, dx, dy, dz, shell=False):
     for k in range(1 if shell else nz):
         for j in range(ny):
             for i in range(nx):
-                q = [(i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1)]
+                q = [(i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1)][::-1 if down else 1]
                 eid += 1
                 o.append("".join("%8d" % x for x in [eid, 1] + [idx[a, b, c] for c in ((k,) if shell else (k, k + 1)) for a, b in q]))
     o += ["*PART", "p", g(1, 1, 1)] + (["*SECTION_SHELL", g(1, 2), g(1.0, 1.0, 1.0, 1.0)] if shell else ["*SECTION_SOLID", g(1, 1)])
@@ -159,10 +160,11 @@ def main():
         check("★N-1 앞 처리가 새로 지은 요소 — 줄이면 압축이다", rc == 0 and len(got) > 8 and all(close(v[0][:3], hooke([-0.01, 0, 0])) for v in got.values()), (rc, len(got), list(got.items())[:1], out[-300:]))
 
         shape = "plane: xy\ndirection: \"%s\"\ndepth: 0.4\nr1: 2.0\nr2: 2.0\nbottom_ratio: 1.0\nstress: true\nshape:\n  type: polygon\n  points:\n    - [8, -30]\n    - [40, -30]\n    - [40, 30]\n    - [8, 30]\n"
-        for kind, text in (("솔리드 네 층", brick(40, 3, 4, 0.5, 0.5, 0.25)), ("셸", brick(40, 3, 1, 0.5, 0.5, 1.0, shell=True))):
+        for kind, text in (("솔리드 네 층", brick(40, 3, 4, 0.5, 0.5, 0.25)), ("셸", brick(40, 3, 1, 0.5, 0.5, 1.0, shell=True)),
+                           ("셸 법선 -z", brick(40, 3, 1, 0.5, 0.5, 1.0, shell=True, down=True))):
             put("p.k", text)
             at0, el0 = read(P("p.k"))
-            shell = kind == "셸"
+            shell, face = kind.startswith("셸"), -1 if "-z" in kind else 1   # T = +1 은 법선 쪽이다
             card = "*INITIAL_STRESS_SHELL" if shell else "*INITIAL_STRESS_SOLID"
             both = {}
             for how in ("단독", "assemble"):
@@ -188,7 +190,7 @@ def main():
                         near = [curv[x] for x in curv if abs(x - cx) < 0.51 * h]
                         if len(near) < 2 or min(map(abs, near)) < 0.05 or near[0] * near[1] < 0:
                             continue   # 곡률이 작거나 부호가 바뀌는 자리는 견주지 않는다
-                        zs = [(r[0], r[1]) for r in rows if abs(r[0]) > 0.5] if shell else [(sum(at0[n][2] for n in el0[e]) / 8 - 0.5, rows[0][0])]
+                        zs = [(face * r[0], r[1]) for r in rows if abs(r[0]) > 0.5] if shell else [(sum(at0[n][2] for n in el0[e]) / 8 - 0.5, rows[0][0])]
                         for z, s in zs:
                             seen += 1
                             if s * (-z * near[0]) <= 0:   # 굽힘 변형률 -z·w'' 와 같은 부호 — w'' > 0 이면 위쪽이 오목해 압축이다

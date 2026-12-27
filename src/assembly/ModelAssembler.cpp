@@ -10536,9 +10536,14 @@ bool ModelAssembler::applyIndentImpl(const IndentOperation& op, double E, double
             else if (hpp < -hppMax) hpp = -hppMax;
 
             if (elemIsShell) {
-                // Shell: compute top (T=+1, d=+thk/2) and bottom (T=-1, d=-thk/2)
-                double dTop = thk * 0.5;
-                double dBot = -thk * 0.5;
+                // T = +1 은 셸 법선 쪽(절점 차례의 오른손) — 그쪽이 전역 + 쪽이면 위(+t/2), 아니면 아래(−t/2). warpage 와 같다(2026-12-27)
+                double q[4][3] = {};
+                for (int k = 0; k < 4; ++k)
+                    if (!getNodePos(nodeIds[k], q[k][0], q[k][1], q[k][2])) std::copy(q[k ? k - 1 : 0], q[k ? k - 1 : 0] + 3, q[k]);
+                const int u = (normalAxis + 1) % 3, v = (normalAxis + 2) % 3;
+                const double side = (q[2][u] - q[0][u]) * (q[3][v] - q[1][v]) - (q[2][v] - q[0][v]) * (q[3][u] - q[1][u]);
+                const double dTop = (side >= 0.0 ? 0.5 : -0.5) * thk;
+                const double dBot = -dTop;
 
                 StrainTensor strainTop, strainBot;
                 computeStrainFromCurvature(hpp, gradient, dTop, strainTop);
