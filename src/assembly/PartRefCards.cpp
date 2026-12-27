@@ -3,6 +3,7 @@
 
 #include "assembly/CarryoverCards.h"     // 초기 속도 · 하중 · 감쇠 · 강제 운동의 칸 표
 #include "parser/CardFields.h"
+#include "parser/CarryoverPlan.h"       // integralField
 #include "parser/ElementCardLayout.h"    // keywordFieldWidth
 
 #include <algorithm>
@@ -15,6 +16,12 @@ namespace partrefs {
 namespace {
 
 bool starts(const std::string& s, const char* p) { return s.rfind(p, 0) == 0; }
+
+// 번호 · 갈래 칸 — 실수 꼴로 적은 정수(`40.0` · `4.0e1`)도 그 정수다(정본 `integralField`). 읽지 못하면 0
+int intCell(const std::vector<std::string>& f, size_t i) {
+    long long v = 0;
+    return i < f.size() && carryover::integralField(f[i], v) && v >= -2147483647LL && v <= 2147483647LL ? static_cast<int>(v) : 0;
+}
 
 }  // namespace
 
@@ -31,7 +38,7 @@ bool lines(const std::vector<std::string>& L, const cardcut::Block& b, int deckF
         last = k;
         fn(b.data[k], pid);
     };
-    auto cell = [&](size_t k, size_t q) { note(k, deckscan::fieldInt(row(k, w10), q)); };
+    auto cell = [&](size_t k, size_t q) { note(k, intCell(row(k, w10), q)); };
     auto word = [&](size_t k, size_t q) { const auto f = row(k, w10); return q < f.size() ? deckscan::upper(deckscan::trim(f[q])) : std::string(); };
 
     if (kw == "*CONSTRAINED_RIGID_BODIES" || kw == "*CONSTRAINED_RIGID_BODIES_SET") {   // PIDL · PIDC(_SET 이면 파트 세트) · IFLAG
@@ -40,14 +47,14 @@ bool lines(const std::vector<std::string>& L, const cardcut::Block& b, int deckF
         for (size_t k = title; k < n; ++k) {
             const bool comma = cards::commaCard(L[b.data[k]]);
             const auto f = row(k, comma || fw >= 20 ? w10 : 8);
-            if (deckscan::fieldInt(f, comma || fw >= 20 ? 5 : 8) != 1) note(k, deckscan::fieldInt(f, 0));
+            if (intCell(f, comma || fw >= 20 ? 5 : 8) != 1) note(k, intCell(f, 0));
         }
     } else if (kw == "*DEFORMABLE_TO_RIGID") {   // PID · LRB · PTYPE
         for (size_t k = title; k < n; ++k) { if (word(k, 2) != "PSET") cell(k, 0); if (leaders) cell(k, 1); }
     } else if (kw == "*DEFORMABLE_TO_RIGID_INERTIA") {
         cell(title, 0);
     } else if (kw == "*DEFORMABLE_TO_RIGID_AUTOMATIC") {   // 두 줄 뒤에 D2R 줄(PID LRB PTYPE) · R2D 줄(PID PTYPE)
-        const int d2r = deckscan::fieldInt(row(title + 1, w10), 4);
+        const int d2r = intCell(row(title + 1, w10), 4);
         for (size_t k = title + 2; k < n; ++k) {
             const bool rigid = static_cast<int>(k - title - 2) < d2r;
             if (word(k, rigid ? 2 : 1) != "PSET") cell(k, 0);
@@ -64,7 +71,7 @@ bool lines(const std::vector<std::string>& L, const cardcut::Block& b, int deckF
         const size_t id = cards::has(kw, "_ID") ? 1 : 0, option = cards::has(kw, "_BNDOUT2DYNAIN") ? 1 : 0;
         for (size_t k = title; k < n;) {
             const auto f = row(k + id, w10);
-            const int dof = std::abs(deckscan::fieldInt(f, 1)), vad = deckscan::fieldInt(f, 2);
+            const int dof = std::abs(intCell(f, 1)), vad = intCell(f, 2);
             cell(k + id, 0);
             if (vad == 4 && leaders) cell(k + id + 1, 2);
             k += id + 1 + ((dof >= 9 && dof <= 11) || vad == 4 ? 1 : 0) + option;
@@ -73,7 +80,7 @@ bool lines(const std::vector<std::string>& L, const cardcut::Block& b, int deckF
         for (size_t k = title; k < n; ++k) cell(k, 2);
     } else if (partContact(kw)) {
         const size_t k = title + (cards::has(kw, "_ID") ? 1 : 0);                              // _GUIDED_CABLE_ID 의 번호 줄
-        auto part = [&](size_t type) { return deckscan::fieldInt(row(k, w10), type) == 1; };   // SURFATYP 1 이면 SURFA 가 파트다
+        auto part = [&](size_t type) { return intCell(row(k, w10), type) == 1; };   // SURFATYP 1 이면 SURFA 가 파트다
         if (starts(kw, "*CONTACT_SPG")) { for (size_t q = 0; q < 8; ++q) cell(k, q); }         // PID1 ~ PID8(Vol_I 11-183)
         else if (starts(kw, "*CONTACT_GEBOD")) { if (part(2)) cell(k, 1); }                    // DID SURFA SURFATYP(11-172)
         else if (starts(kw, "*CONTACT_ENTITY")) { cell(k, 0); if (part(3)) cell(k, 2); }       // PID GEOTYP SURFA SURFATYP(11-157)

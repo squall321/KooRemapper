@@ -2394,6 +2394,10 @@ $ KOOREMAPPER-PIDREF-END
 > 흔한 `target_pid: 1` 이면 `*DEFINE_BOX` 의 상자 번호 같은 값이 그대로 걸립니다.
 > 보고는 남기되 rc 는 올리지 않습니다.
 
+> **실수 꼴로 적은 번호(2026-12-28).** 번호 칸의 `40.0` · `4.0e1` 은 40 입니다 — 정수로 적은 카드와 똑같이 옮기거나 말합니다(restack · merge · fillet · cnrb2spring · place_fragment).
+> 이 전 판은 숫자 글자로만 적은 칸을 읽어, 그렇게 적은 세트 · 접촉 · 초기 속도 · 강제 운동 · 파트 이력 · 강체 묶음 · `*CONTACT_ENTITY` 가 종료 코드 0 으로 빈 파트를 가리킨 채 남았습니다.
+> 칸 뜻을 모르는 줄(`unknown` · `maybe`)과 `*ELEMENT_MASS` 는 정수로 적은 칸만 봅니다(배율 `1.0` 은 파트 1 이 아닙니다). 회귀 `test_pid_cell_real_form.py`.
+
 ### `pid_refs` — 못 옮긴 자리가 남았을 때의 종료 코드
 
 **표 12-5. `pid_refs` 키 — 값·기본값·쓰는 자리.**

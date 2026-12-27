@@ -3054,8 +3054,8 @@ int rsHeadInt(const std::string& line, size_t w) {
     std::string t = line.substr(0, rsHeadEnd(line, w));
     t.erase(0, std::min(t.find_first_not_of(" \t"), t.size()));
     t.resize(std::min(t.find_first_of(" \t"), t.size()));
-    int v = 0;
-    return cards::toInt(t, v) && v > 0 ? v : -1;
+    long long v = 0;
+    return !t.empty() && carryover::integralField(t, v) && v > 0 && v <= std::numeric_limits<int>::max() ? static_cast<int>(v) : -1;
 }
 std::string rsSetHead(const std::string& line, size_t w, int v) {
     const size_t e = rsHeadEnd(line, w);
@@ -3071,11 +3071,20 @@ bool rsCardWritable(const std::string& line, size_t w) {
     return cards::commaCard(line) || rsCardFixed10(line, w);
 }
 
-// i 번째 칸이 정수면 그 값, 아니면 -1
-int rsIntField(const std::vector<std::string>& toks, size_t i) {
+// i 번째 칸이 정수 글자뿐이면 그 값, 아니면 -1 — **칸 뜻을 모르는 줄**을 훑을 때 쓴다(배율 `1.0` 을 번호 1 로 읽지 않는다)
+int rsDigitField(const std::vector<std::string>& toks, size_t i) {
     if (i >= toks.size() || toks[i].empty()) return -1;
     for (char c : toks[i]) if (!std::isdigit(static_cast<unsigned char>(c))) return -1;
     try { return std::stoi(toks[i]); } catch (...) { return -1; }
+}
+
+// i 번째 칸(번호 · 갈래를 적는 정수 칸)의 값, 아니면 -1 — 실수 꼴로 적은 정수(`40.0` · `4.0e1`)도 그 정수다(정본 `carryover::integralField`).
+// 예전엔 숫자 글자만 받아 지운 파트를 `40.0` 으로 적은 세트 · 접촉 · 초기 속도가 rc 0 으로 그대로 남았다(2026-12-28)
+int rsIntField(const std::vector<std::string>& toks, size_t i) {
+    const int d = rsDigitField(toks, i);
+    long long v = 0;
+    if (d >= 0 || i >= toks.size() || toks[i].empty() || !carryover::integralField(toks[i], v)) return d;
+    return v >= 0 && v <= std::numeric_limits<int>::max() ? static_cast<int>(v) : -1;
 }
 
 // ── 죽은 참조 3축 스캐너 ──────────────────────────────────────────────────────
@@ -4167,7 +4176,7 @@ void ModelAssembler::migrateDeadReferences(const std::set<int>& deadPids,
                 bool changed = false;
                 // *ELEMENT_MASS 는 PID 칸(2번째)만 옮긴다 — 노드·요소 축은 옮길 자리가 없다
                 size_t from = 0;
-                size_t to = f.size();
+                size_t to = rsHas(b.kw, "_ID") ? 1 : f.size();   // `_ID` 는 첫 칸 뒤가 제목 글이다
                 std::set<int> seen;   // 이력 목록에 같은 PID 가 두 번 들어가지 않게
                 for (size_t q = from; q < to && q < f.size(); ++q) {
                     int v = rsIntField(f, q);
@@ -4220,7 +4229,7 @@ bool ModelAssembler::pidRefSideAxisRange(int styp, int id, int axis,
             if (rsIntField(rsCardFields(rawLines_[b.data[k]], b.w), 0) != sid) continue;
             for (size_t m = k + 1; m < b.data.size(); ++m) {
                 auto f = rsCardFields(rawLines_[b.data[m]], b.w);
-                size_t n = std::min(maxFields, f.size());
+                size_t n = std::min(rsHas(b.kw, "_COLUMN") ? size_t{1} : maxFields, f.size());   // `_COLUMN` 의 뒤 칸(A1 ~ A4)은 속성이다
                 for (size_t q = 0; q < n; ++q) {
                     int v = rsIntField(f, q);
                     if (v > 0) out.push_back(v);
@@ -5740,7 +5749,7 @@ void ModelAssembler::cleanupDeadNodeRefs(const std::set<int>& deadNodes,
                 for (size_t m = 0; m < b.data.size(); ++m) {
                     auto f = rsCardFields(rawLines_[b.data[m]]);
                     bool any = false;
-                    for (size_t q = 0; q < f.size(); ++q) if (dead(rsIntField(f, q))) any = true;
+                    for (size_t q = 0; q < f.size(); ++q) if (dead(rsDigitField(f, q))) any = true;
                     if (any)
                         record("manual", kw, b.data[m],
                                "지운 노드를 가리킵니다 — 이 변형은 카드 구성이 달라 자동으로 빼지 않았습니다");
@@ -6032,7 +6041,7 @@ void ModelAssembler::scanDeadReferences(const std::string& opName,
         for (size_t m = 0; m < b.data.size(); ++m) {
             auto f = heading ? std::vector<std::string>{std::to_string(std::max(0, rsHeadInt(rawLines_[b.data[m]], b.w)))} : rsCardFields(rawLines_[b.data[m]]);
             for (size_t q = 0; q < f.size(); ++q) {
-                int v = rsIntField(f, q);
+                int v = histPart ? rsIntField(f, q) : rsDigitField(f, q);   // 집중질량 줄에는 질량(실수)이 섞여 있다
                 if (histPart && isDead(deadPids, v))
                     add("PID", b.kw, b.data[m], "manual",
                         "층 PID 를 목록에 더하거나 `_SET` 변형으로 바꾸세요");
@@ -6057,7 +6066,7 @@ void ModelAssembler::scanDeadReferences(const std::string& opName,
         for (size_t m = 0; m < b.data.size(); ++m) {
             auto f = rsCardFields(rawLines_[b.data[m]]);
             for (size_t q = 0; q < f.size(); ++q)
-                if (isDead(deadPids, rsIntField(f, q)))
+                if (isDead(deadPids, rsDigitField(f, q)))
                     add("PID", b.kw, b.data[m], "unknown", kAdviceUnknownField);
         }
     }
@@ -6090,7 +6099,7 @@ void ModelAssembler::scanDeadReferences(const std::string& opName,
         for (size_t m = start; m < b.data.size(); ++m) {
             auto f = rsCardFields(rawLines_[b.data[m]]);
             // 초기응력은 EID 가 칸 0 뿐이다 — 나머지 칸은 응력 값이라 훑으면 오탐이 된다
-            size_t n = initStress ? std::min<size_t>(1, f.size()) : f.size();
+            size_t n = initStress || (setElem && rsHas(b.kw, "_COLUMN")) ? std::min<size_t>(1, f.size()) : f.size();   // `_COLUMN` 의 뒤 칸은 속성이다
             for (size_t q = 0; q < n; ++q)
                 if (isDead(deadEids, rsIntField(f, q)))
                     add("EID", b.kw, b.data[m], "manual",
@@ -6203,7 +6212,7 @@ void ModelAssembler::scanDeadReferences(const std::string& opName,
         for (size_t m = 0; m < b.data.size(); ++m) {
             auto f = rsCardFields(rawLines_[b.data[m]]);
             for (size_t q = 0; q < f.size(); ++q)
-                if (isDead(deadPids, rsIntField(f, q)))
+                if (isDead(deadPids, rsDigitField(f, q)))
                     add("PID", b.kw, b.data[m], "maybe", kAdviceOutside);
         }
     }
@@ -26426,8 +26435,8 @@ void ModelAssembler::filletPidRefs(const std::map<int, int>& origToNew) {
         handled[bi] = true;
         for (size_t m = 0; m < b.data.size(); ++m) {
             const auto f = rsCardFields(rawLines_[b.data[m]]);
-            for (size_t q = 0; q < f.size(); ++q) {
-                const int v = rsIntField(f, q);
+            for (size_t q = 0; q < f.size() && (q == 0 || !histPart || !rsHas(b.kw, "_ID")); ++q) {   // 이력의 `_ID` 는 첫 칸 뒤가 제목 글이다
+                const int v = histPart ? rsIntField(f, q) : rsDigitField(f, q);                       // 집중질량 줄에는 질량(실수)이 섞여 있다
                 if (!isOrig(v)) continue;
                 add("PID", b.kw, b.data[m], "manual", histPart ? "새 PID " + std::to_string(origToNew.at(v)) + " 를 목록에 더하거나 `_SET` 변형으로 바꾸세요"
                                                               : std::string("집중질량을 새 파트에도 나눌지 직접 정하세요"));
@@ -26446,7 +26455,7 @@ void ModelAssembler::filletPidRefs(const std::map<int, int>& origToNew) {
         for (size_t m = 0; m < b.data.size(); ++m) {
             const auto f = rsCardFields(rawLines_[b.data[m]]);
             for (size_t q = 0; q < f.size(); ++q)
-                if (isOrig(rsIntField(f, q))) add("PID", b.kw, b.data[m], "unknown", kAdviceUnknownField);
+                if (isOrig(rsDigitField(f, q))) add("PID", b.kw, b.data[m], "unknown", kAdviceUnknownField);
         }
     }
 
@@ -26466,7 +26475,7 @@ void ModelAssembler::filletPidRefs(const std::map<int, int>& origToNew) {
         for (size_t m = 0; m < b.data.size(); ++m) {
             const auto f = rsCardFields(rawLines_[b.data[m]]);
             for (size_t q = 0; q < f.size(); ++q)
-                if (isOrig(rsIntField(f, q)))
+                if (isOrig(rsDigitField(f, q)))
                     add("PID", b.kw, b.data[m], "maybe", "화이트리스트 밖입니다 — 이 줄에 원 PID 값이 있습니다(칸 뜻은 확인하지 않았습니다)");
         }
     }
@@ -28172,7 +28181,7 @@ bool epPartCard3(const std::string& line, int w, int& pid, int& sec, int& mid) {
     auto toks = rsTokens(line);
     if (toks.size() >= 3) {
         toks = cardcut::partCells(line, w);
-        pid = rsIntField(toks, 0); sec = rsIntField(toks, 1); mid = rsIntField(toks, 2);
+        pid = rsDigitField(toks, 0); sec = rsDigitField(toks, 1); mid = rsDigitField(toks, 2);
         return true;
     }
     std::string body = line;
@@ -28181,7 +28190,7 @@ bool epPartCard3(const std::string& line, int w, int& pid, int& sec, int& mid) {
     while (!body.empty() && (body.back() == '\r' || body.back() == '\n')) body.pop_back();
     const size_t fw = body.size() >= 30 ? 10u : (body.size() >= 24 ? 8u : 0u);
     if (fw == 0) return false;
-    // ⚠ `rsIntField` 는 **공백이 하나라도 있으면 -1** 이다. 잘라낸 칸은 반드시 다듬어 넘긴다.
+    // ⚠ `rsDigitField` 는 **공백이 하나라도 있으면 -1** 이다. 잘라낸 칸은 반드시 다듬어 넘긴다.
     auto cut = [&body, fw](size_t k) {
         std::string s = body.substr(k * fw, fw);
         size_t a = s.find_first_not_of(" \t");
@@ -28190,7 +28199,7 @@ bool epPartCard3(const std::string& line, int w, int& pid, int& sec, int& mid) {
         return s.substr(a, b - a + 1);
     };
     std::vector<std::string> f{cut(0), cut(1), cut(2)};
-    pid = rsIntField(f, 0); sec = rsIntField(f, 1); mid = rsIntField(f, 2);
+    pid = rsDigitField(f, 0); sec = rsDigitField(f, 1); mid = rsDigitField(f, 2);
     return true;
 }
 
@@ -28245,7 +28254,7 @@ ReferenceReport checkElementPartReferences(const std::vector<std::string>& lines
         for (size_t m = 0; m < b.data.size(); ++m) {
             const std::string& ln = lines[b.data[m]];
             if (ln.find('&') != std::string::npos) continue;      // &name — 값이 기호다
-            int id = rsIntField(rsCardFields(ln, bw), 0);
+            int id = rsDigitField(rsCardFields(ln, bw), 0);   // 두께 `1.0` 을 섹션 1 로 세지 않는다
             if (id > 0) into.insert(id);
         }
     };
