@@ -1395,18 +1395,14 @@ int runContact(const std::string& yamlFile, ConsoleOutput& console) {
                     if (!facesKnown(s.pids.empty() ? std::vector<int>{s.pid} : s.pids)) return 1;
 
                 if (!act.slave.pids.empty()) {
-                    std::vector<std::vector<std::array<int,4>>> perPid;
-                    for (int p : act.slave.pids) perPid.push_back(ct_extractSurface(mesh, p));
-                    slaveFaces = ct_mergeFaces(perPid);
+                    slaveFaces = ct_extractSurface(mesh, act.slave.pids);
                     slavePid = act.slave.pids[0]; // representative
                 } else if (slavePid > 0) {
                     slaveFaces = ct_extractSurface(mesh, slavePid);
                 }
 
                 if (!act.master.pids.empty()) {
-                    std::vector<std::vector<std::array<int,4>>> perPid;
-                    for (int p : act.master.pids) perPid.push_back(ct_extractSurface(mesh, p));
-                    masterFaces = ct_mergeFaces(perPid);
+                    masterFaces = ct_extractSurface(mesh, act.master.pids);
                     masterPid = act.master.pids[0];
                 } else if (masterPid > 0) {
                     masterFaces = ct_extractSurface(mesh, masterPid);

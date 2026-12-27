@@ -543,52 +543,35 @@ int ct_findMaxContactId(const std::vector<std::string>& lines, int inheritFw) {
     return maxId;
 }
 
-// Extract outer surface from solid/shell elements of given PID
-// Reuses extractSourceSurface() algorithm
+// Extract outer surface from solid/shell elements of given PIDs
+// 솔리드 둘이 나눠 가진 면은 안쪽 면이라 뺀다. 셸은 안쪽을 만들지 않는다 — 솔리드의 면에 입힌 셸 · 겹쳐 놓은 셸은 한 장으로 남긴다(2026-12-28 — 전엔 파트마다 뽑은
+// 면을 세어 두 번 나오면 뺐다. 솔리드와 거기 입힌 셸을 한쪽에 묶으면 입힌 자리의 면이 솔리드 것도 셸 것도 다 없어져, 그 자리의 접촉이 비었다 · rc 0)
 std::vector<std::array<int,4>> ct_extractSurface(
-        const KooRemapper::Mesh& mesh, int pid) {
+        const KooRemapper::Mesh& mesh, const std::vector<int>& pids) {
     using namespace KooRemapper;
-
-    // Check for shell elements first
-    // (KFileReader stores shells differently — check element types)
-    std::vector<std::array<int,4>> faces;
-
-    // Build face count map: sorted key → (count, original winding)
-    std::map<std::array<int,4>, std::pair<int, std::array<int,4>>> faceMap;
-
-    bool foundSolid = false;
+    const std::set<int> want(pids.begin(), pids.end());
+    struct Seen { int solids = 0; std::array<int,4> winding{}; };   // 그 면을 가진 솔리드의 수 · 꼭짓점 차례(솔리드의 것이 앞선다)
+    std::map<std::array<int,4>, Seen> faceMap;
     for (const auto& [eid, elem] : mesh.getElements()) {
-        if (elem.partId != pid) continue;
-        foundSolid = true;
-
+        if (!want.count(elem.partId)) continue;
+        const bool shell = elem.type == ElementType::QUAD4;
         for (int fi : elem.getValidFaceIndices()) {
             auto fn = elem.getFaceNodeIds(fi);
             std::array<int,4> winding = {fn[0], fn[1], fn[2], fn[3]};
-
             // 열쇠는 겹친 꼭짓점을 걷은 꼴(topo::faceKey · 12-19) — 정렬만 하면 맞닿은 두 사면체 · 쐐기의 삼각 면이 다른 면이 돼 안쪽 면이 겉면으로 세어졌다
-            const std::array<int,4> key = topo::faceKey(winding);
-
-            auto it = faceMap.find(key);
-            if (it == faceMap.end()) {
-                faceMap[key] = {1, winding};
-            } else {
-                it->second.first++;
-            }
+            const std::array<int,4> key = topo::faceKey({winding[0], winding[1], winding[2], winding[3] ? winding[3] : winding[2]});
+            Seen& seen = faceMap.try_emplace(key, Seen{0, winding}).first->second;
+            if (!shell && ++seen.solids == 1) seen.winding = winding;
         }
     }
-
-    if (!foundSolid) {
-        // Try shell elements (QUAD4) — TODO: if shells are parsed into elements map
-        // For now just return empty; shell handling can be added later
-        return faces;
-    }
-
-    for (const auto& [key, val] : faceMap) {
-        if (val.first == 1) {
-            faces.push_back(val.second);
-        }
-    }
+    std::vector<std::array<int,4>> faces;
+    for (const auto& [key, seen] : faceMap)
+        if (seen.solids < 2) faces.push_back(seen.winding);
     return faces;
+}
+
+std::vector<std::array<int,4>> ct_extractSurface(const KooRemapper::Mesh& mesh, int pid) {
+    return ct_extractSurface(mesh, std::vector<int>{pid});
 }
 
 // ============================================================
@@ -1023,31 +1006,6 @@ std::vector<ct_PairResult> ct_detectAllPairs(
         results.push_back(pr);
     }
     return results;
-}
-
-// ---- B-7. Merge faces from multiple PIDs (remove internal shared faces) ----
-
-std::vector<std::array<int,4>> ct_mergeFaces(
-        const std::vector<std::vector<std::array<int,4>>>& perPidFaces) {
-    // Dedup: sorted key → (count, original winding)
-    std::map<std::array<int,4>, std::pair<int, std::array<int,4>>> faceMap;
-    for (const auto& faces : perPidFaces) {
-        for (const auto& f : faces) {
-            std::array<int,4> key = f;
-            std::sort(key.begin(), key.end());
-            auto it = faceMap.find(key);
-            if (it == faceMap.end()) {
-                faceMap[key] = {1, f};
-            } else {
-                it->second.first++;
-            }
-        }
-    }
-    std::vector<std::array<int,4>> result;
-    for (const auto& [key, val] : faceMap) {
-        if (val.first == 1) result.push_back(val.second);
-    }
-    return result;
 }
 
 // ============================================================

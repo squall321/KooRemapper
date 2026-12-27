@@ -1878,6 +1878,7 @@ contacts:
           "  include 는 고른 파트와 나머지 모든 파트의 쌍이다 — assemble 도 같다(2026-12-26 — 전엔 고른 파트끼리만 견주었다 · rc 0). 옵션 꼴 파트(*PART_CONTACT …)도 고른다",
           "  slave 와 master 를 짚으면 그 쌍만 본다 — 함께 적은 scope · include · exclude · skip_existing · subtract_existing 은 쓰지 않고 [WARN] 으로 말한다(2026-12-26 —",
           "  전엔 짚은 쌍을 말없이 버리고 다른 쌍에 접촉을 만들었다 · rc 0)",
+          "  pids 로 묶은 파트는 한 몸으로 보고 겉면을 뽑는다 — 솔리드에 입힌 셸(절점을 나눈다) · 같은 자리에 겹친 셸은 한 장으로 남는다(2026-12-28 — 전엔 그 자리의 면이 다 없어졌다 · rc 0)",
           "  코너 차례를 모르는 2차 솔리드(ELFORM 25 ~ 28)를 slave · master · include 로 짚으면 rc 1, 훑기만 했으면 그 파트를 빼고 [WARN](2026-12-26)",
           "  파트를 고르는 말이 없거나 slave · master 가운데 한쪽뿐이면 rc 1(2026-12-26 — 전엔 접촉이 없는 덱을 rc 0 으로 썼다)",
           "slave · master 의 pids 에 파트를 둘 이상 적으면 그 파트를 다 든 *SET_PART_LIST 로 만든다 — assemble 도 같다(2026-12-24 — 전엔 assemble 이 첫 파트만 썼다 · rc 0)",
