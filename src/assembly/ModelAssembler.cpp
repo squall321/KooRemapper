@@ -11878,15 +11878,23 @@ void ModelAssembler::warnRefineResult() {
         }
         for (const auto& se : addedShellElements_)
             if (!removedElementIds_.count(se.id) && touches(se.nodeIds)) see(se.pid, made(se.pid, se.nodeIds, ElementType::QUAD4), {});
-        if (!flattenIncludes_)   // 펼치지 않은 인클루드의 요소(2026-12-26 — 예전엔 머리 줄이 없어 I10 · LONG 덱의 폭을 물려받는 파일을 건너뛰었다)
-            for (const Mesh& m : includeMeshes())
-                for (const auto& [eid, e] : m.getElements()) {
-                    (void)eid;
-                    if (!touches(e.nodeIds)) continue;
-                    std::set<int> all;
-                    m.forEachElementNode(e, [&](int n) { all.insert(n); });
-                    see(e.partId, e, all);
-                }
+        const auto seeAll = [&](const Mesh& m) {
+            for (const auto& [eid, e] : m.getElements()) {
+                (void)eid;
+                if (!touches(e.nodeIds)) continue;
+                std::set<int> all;
+                m.forEachElementNode(e, [&](int n) { all.insert(n); });
+                see(e.partId, e, all);
+            }
+        };
+        if (!flattenIncludes_) {   // 펼치지 않은 인클루드의 요소(2026-12-26 — 예전엔 머리 줄이 없어 I10 · LONG 덱의 폭을 물려받는 파일을 건너뛰었다)
+            for (const Mesh& m : includeMeshes()) seeAll(m);
+            if (!includeElemPidFile_.empty())
+                for (const auto& f : incl_.files)   // 제 `*KEYWORD` 로 폭이 다른 파일은 includeMeshes 에 없다 — 제 폭으로 읽는다(2026-12-28). 말만 하고 절점은 쓰지 않는다
+                    if (!f.sign && hasKeywordCard(f.lines) && deckFieldWidth(f.lines) != deckFieldWidth(rawLines_)) try {
+                        seeAll(include_closure::fileMesh(rawLines_, f));
+                    } catch (const std::exception&) {}   // 못 읽은 파일 — 불러올 때 이미 말했다
+        }
         std::set<Edge> hung;             // 쪼갠 모서리 가운데 남은 요소의 것
         std::map<Edge, unsigned> seen;   // 두 ratio 가 만난 것(비트 1 — 1:2 · 2 — 1:3)
         if (both || !restEdges.empty())

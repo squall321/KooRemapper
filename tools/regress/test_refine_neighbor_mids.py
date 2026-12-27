@@ -14,6 +14,7 @@
   R-4 1:3 과 1차 이웃에는 그 글이 없고 짝도 없다
   R-6 ★그 이웃이 인클루드에 있을 때 — 쪼갠 면을 나눠 쓰는 요소가 쪼개지지 않았다고 말한다. 머리 줄(*KEYWORD)이 없어 덱의 폭을 물려받는 파일도(2026-12-26 — I10 덱에서 건너뛰었다)
   R-5 ★경계 셸을 refine 한 뒤 옆 솔리드를 hex20 — 짝이 없고 두 걸음과 같다
+  R-7 ★제 *KEYWORD 로 폭이 다른 인클루드의 이웃도(2026-12-28 — 그 파일을 건너뛰고 말하지 않았다)
 
 usage: test_refine_neighbor_mids.py <KooRemapper 바이너리>
 """
@@ -93,6 +94,18 @@ def main():
             if rc != 0 or not warned(log, "나눠 쓰는 요소 1개(PID 1 1개)", "쪼개지 않았다"):
                 bad.append((fmt, "머리 있음" if head else "머리 없음", rc, log[-400:]))
     c.check("R-6 ★인클루드의 20 절점 이웃 — 쪼개지 않은 요소 1개를 [WARN] 으로 말한다(폭 셋 · 머리 줄 유무)", not bad, bad[:2])
+    bad = []
+    for fmt, own in (("표준", "I10"), ("표준", "LONG"), ("I10", "표준"), ("I10", "LONG"), ("쉼표", "I10")):
+        for kind in ("hex20", "hex"):
+            L, I = (make((kind, "hex"), fmt=x).split("\n") for x in (fmt, own))
+            cut = lambda X: (lambda s: (s, next(i for i in range(s + 1, len(X)) if X[i].startswith("*"))))(next(i for i, l in enumerate(X) if l.startswith("*ELEMENT")))
+            (s, e), (si, ei) = cut(L), cut(I)
+            c.put("m.k", "\n".join(L[:s] + ["*INCLUDE", "inc.k"] + L[e:]))
+            c.put("inc.k", "\n".join([I[0]] + I[si:ei] + ["*END"]) + "\n")
+            rc, log, _ = c.op("m.k", fine(2))
+            if rc != 0 or not warned(log, "나눠 쓰는 요소 1개(PID 1 1개)", "쪼개지 않았다"):
+                bad.append((fmt, own, kind, rc, log[-400:]))
+    c.check("R-7 ★제 *KEYWORD 로 폭이 주 덱과 다른 인클루드의 이웃도 제 폭으로 읽어 말한다(폭 짝 다섯 · 1차 · 2차)", not bad, bad[:2])
     return c.done()
 
 
