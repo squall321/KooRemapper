@@ -320,6 +320,7 @@ set(COMMAND_SOURCES
     src/commands/export_solver.cpp
     src/commands/place_fragment.cpp
     src/commands/relax_kit.cpp
+    src/commands/relaxbundle.cpp
     src/commands/relaxjudge.cpp
     src/commands/statetransfer.cpp
     src/battery/BatteryWriter.cpp
