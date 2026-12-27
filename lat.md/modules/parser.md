@@ -17,6 +17,7 @@ keywords are kept in a `rawLines_` buffer for verbatim emit.
 | [FragmentCards.cpp](../../src/parser/FragmentCards.cpp) | closed list of cards an app fragment may hold; one text schema per card row (id category · reference · unit dimension · point / vector / tensor) drives renumber, unit conversion and rotation — [[commands/place_fragment#place_fragment — part-app fragment into a part's place (§55)]] |
 | [CardIds.cpp](../../src/parser/CardIds.cpp) | which cards define a set / curve / section / material / hourglass / thermal id (with its title), and which cells use one — place_fragment checks the cards outside a replaced fragment |
 | [FoamReference.cpp](../../src/parser/FoamReference.cpp) | keeps `*INITIAL_FOAM_REFERENCE_GEOMETRY` in step with the mesh: rigid moves carry the rows, new nodes get interpolated rows, anything else is counted and warned (manual §55.7) |
+| [Prestress.cpp](../../src/parser/Prestress.cpp) | deck view with its include files, material and mesh fingerprints, integration points per solid formulation, the prestress manifest check, `setinstall/1` bundle reading — pressmap · prestressgate |
 
 ## Tokenization
 

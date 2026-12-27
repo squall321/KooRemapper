@@ -1,0 +1,6 @@
+# 눌린 부품(테이프 · 폼 · 테이프)과 닿는 판 둘만 잘라 이완 묶음을 낸다
+model: full.k
+core: [20, 30, 40]
+neighbors: {rings: 1, touching: true}
+solver: implicit
+output: bundle

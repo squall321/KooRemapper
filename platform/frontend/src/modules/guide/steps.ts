@@ -21,6 +21,8 @@ export const STEP_MAP: Record<string, ConsoleStep> = {
   compare_decks: { what: '원본과 견주기', where: '세션 화면의 「비교」 — 부품 앱에서 돌아온 덱은 원본을 저절로 찾습니다. 다른 세션의 덱도 고를 수 있습니다', to: SESSION },
   list_operations: { what: '할 수 있는 일 보기', where: '오퍼레이션 목록 — 분류별 · 찾기', to: '/operations' },
   describe_operation: { what: '인자 · 옵션 알아보기', where: '오퍼레이션 목록에서 이름을 누르거나 세션 화면의 「실행」 에서 고르십시오', to: '/operations' },
+  check_pressfit_files: { what: '억지끼움 부품 정보 검사', where: '세션 화면의 「억지끼움」 — 설치 정보와 부품 파일을 고르면 층 두께 · 압축 법칙 · 빠진 칸을 보입니다', to: SESSION },
+  create_pressmap_config: { what: '누르기 설정 만들기', where: '세션 화면의 「억지끼움」 — 덱과 파트 번호를 고르고 만들면 설정 파일이 세션에 남습니다. 누르기는 「실행」 의 pressmap', to: SESSION },
   run_operation: { what: '오퍼레이션 실행', where: '세션 화면의 「실행」 — 고르고 · 칸을 채우고(「예제 채우기」) · 실행', to: SESSION },
   export_solver: { what: '다른 솔버 파일로 내보내기', where: '세션 화면의 「실행」 에서 export_solver — target 을 고르고 실행. 끝나면 산출 옆 「내보내기 보고 보기」. ansys 는 하중 파일(_loads.inp)이 하나 더 나올 수 있습니다', to: SESSION },
   get_job: { what: '작업 상태 보기', where: '작업 목록 · 작업 화면(끝나면 오른쪽 아래 알림)', to: '/jobs' },

@@ -42,6 +42,8 @@ MCP 서버는 streamable-http로 뜨고, 들어온 `Authorization: Bearer kr_...
 | `session_includes` | session_id | GET /sessions/{id}/includes | 덱 묶음 — 주 덱 · 파일마다 상대 경로 · sha256 · 역할(덱을 가져갈 때 이 한 번) · 참조된 *INCLUDE 가 세션에 다 있나 — **op 전에 확인**(빠지면 산출물이 LS-DYNA 에서 깨진다). 세션 폴더 밖을 가리키는 이름은 `run_operation` 이 늘 422 로 거절한다 — 파일을 올리고 덱의 이름을 고친다 |
 | `deck_overview` | session_id, file_id? | GET /sessions/{id}/files/{file_id}/overview | 덱 하나의 요지 — 한 줄(`headline`) · 단위계 · 질량이 큰 파트 · 재질 종류 · 시간 간격을 정하는 파트와 그것을 풀면 몇 배 빨라지는지(`time_step`) · 해석 설정 · 돌릴 준비 · 눈에 띄는 것(고치는 오퍼레이션 이름과 함께). file_id 를 비우면 주 덱. 세션 화면의 「개요」 와 같은 값 |
 | `compare_decks` | session_id, file_id?, base_session_id?, base_file_id?, limit? | POST /deck-compare | 두 덱의 차이 — 없어진 · 새 · 바뀐 파트와 접촉, 질량, 자리, 점검 줄(빠지거나 두 번 부른 파일 · 끊긴 접촉 · 묶는 접촉이 맞붙는 넓이 · 층의 차례 · 셸의 접촉면(CNTCO · 접촉마다의 SHLOFF) · 단위 · 자리 · 모델 밖으로 나온 파트). 목록은 앞 10줄(limit). 돌려받은 세션이면 session_id 하나로 — 원본은 계보에서 찾는다. 올릴 때 잰 메타를 읽는다(CNTCO 만 파일에서) |
+| `check_pressfit_files` | session_id, files[], extra? | POST /sessions/{id}/pressfit/check | 억지끼움에 쓸 부품 정보(부품 앱 다섯의 JSON · 묶음 zip, 손으로 쓴 `flatpart/1`)나 StepForge 의 설치 정보(`setinstall/1` zip)를 검사해 읽은 대로 보여 준다 — 단위 · 층의 차례를 맞추고 칸마다 확인된 값인지 말한다. 두께 기준(누르기 전 · 조립한 뒤)이 없으면 거절. 아무것도 쓰지 않는다 |
+| `create_pressmap_config` | session_id, setinstall, model, parts[], drawn?, regions?, limits?, name?, output? | POST /sessions/{id}/pressfit/config | 설치 정보와 부품 정보, 부품 ↔ 덱 파트 번호로 누르기(`pressmap`) 설정 YAML 을 세션에 남긴다(층이 여럿인 한 파트는 합친 압축 곡선 CSV 도). 빠지거나 어긋난 것이 있으면 파일 없이 `ready: false` 와 `needs`(누가 무엇을 정하는지). 덱은 바꾸지 않는다 |
 | `deck_upload_instructions` | files?, session_id?, source_session_id? | (안내 전용) | 큰 덱과 인클루드를 REST 로 올리는 curl 명령을 차례대로 — 한글 이름이면 이름 바꾸기부터 · 상대 경로 · 한 요청에 여러 파일 |
 | `inspect_file` | session_id, file_id | GET …/files/{id}/inspect | 단일 파일 상세 메타 — 닫힘 자체는 `meta.modelmeta.include_closure`(modelmeta JSON 의 `model.include_closure`): 이름별 항목은 `names[]` 배열(항목마다 name · file(적은 파일 · 주 덱 폴더 기준) · line · found · what(followed · unresolved · cycle · depth_cut) · why), 따라가지 않은 카드는 `not_followed[]` 배열, `complete` · `depth_cut` |
 | `delete_file` | session_id, file_id | DELETE …/files/{id} | 파일 1건 삭제 |
@@ -272,7 +274,7 @@ StepForge 에 묶인 앞 세션의 이월 파생(POST /sessions/{id}/derive — 
 ## 검증
 - `mcp_server/smoke.py` — 도구 노출 수 + 전체 op 파이프라인 + 에러 전파를 러닝 스택에 대고
   확인(스택 없으면 자동 skip). 기대 도구 수는 하드코딩하지 않고 `server.py` 의 `@mcp.tool(`
-  수에서 뽑는다 — 위 표의 도구 수(현재 146개)와 같아야 한다.
+  수에서 뽑는다 — 위 표의 도구 수(현재 148개)와 같아야 한다.
 - `mcp_server/figures_smoke.py` · `mcp_server/deckops_smoke.py` — 그림 도구와 **덱을 쓰는 op**(새 op 은 `CASES` 에
   한 줄 더한다)을 살아 있는 스택에서 끝까지 부른다. 게시 바이너리·API·MCP 가 하나라도 낡으면 빨개진다.
 - `backend/tests/test_parity.py` — 광고 카운트(`mcp_tools`)와 실제 `@mcp.tool` 수 일치 강제.

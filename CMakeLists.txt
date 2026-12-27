@@ -71,6 +71,7 @@ set(PARSER_SOURCES
     src/parser/FragmentCards.cpp
     src/parser/RangeSets.cpp
     src/parser/FoamReference.cpp
+    src/parser/Prestress.cpp
     src/parser/KFileReader.cpp
     src/parser/MidNodeOrder.cpp
     src/parser/KFileWriter.cpp
@@ -169,6 +170,7 @@ set(UTIL_SOURCES
     src/util/RelPath.cpp
     src/util/StagedWrite.cpp
     src/util/Utf8.cpp
+    src/util/ZipRead.cpp
 )
 
 # Source files - Validation
@@ -319,6 +321,13 @@ set(COMMAND_SOURCES
     src/commands/deck_variants.cpp
     src/commands/export_solver.cpp
     src/commands/place_fragment.cpp
+    src/commands/pressmap.cpp
+    src/commands/pressmap_solve.cpp
+    src/commands/prestressgate.cpp
+    src/commands/relax_kit.cpp
+    src/commands/relaxbundle.cpp
+    src/commands/relaxjudge.cpp
+    src/commands/statetransfer.cpp
     src/battery/BatteryWriter.cpp
     src/battery/BatteryMaterials.cpp
     src/battery/BatteryContacts.cpp

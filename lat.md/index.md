@@ -27,6 +27,8 @@ prestress transfer, assembly composition, and explicit/implicit solver setup.
 - [[commands/indent#indent — indent/emboss (§14)]] — axisymmetric indent/emboss profile
 - [[commands/formstrain#formstrain — shell forming plastic EPS (§15)]] — dihedral curvature → plastic EPS
 - [[commands/wrap#wrap — winding-tension prestress (§33)]] — winding-tension prestress
+- [[commands/pressmap#pressmap — press layers into their seat, write initial stress (§56)]] — local seat height per node column → pressed mesh + prestress
+- [[commands/prestressgate#prestressgate — is the prestress still valid (§57)]] — run-deck check against the prestress manifest
 
 ### Mesh generation & topology (§8-11, §16-22, §40)
 - [[commands/generate#generate — YAML-driven mesh generation (§8)]] — YAML-driven mesh generator
@@ -50,6 +52,9 @@ prestress transfer, assembly composition, and explicit/implicit solver setup.
 ### Loads & BCs (§12, §26-28)
 - [[commands/restack#restack — layer restacking (§12)]] — layer restacking
 - [[commands/place_fragment#place_fragment — part-app fragment into a part's place (§55)]] — replace a placeholder part with an app-exported fragment
+- [[commands/relaxbundle#relaxbundle — cut the small deck for a relaxation run (§58)]] — before the run: pressed parts and their neighbours
+- [[commands/relaxjudge#relaxjudge — did the relaxation settle (§59)]] — after the run: pass, fail or undetermined from the text output
+- [[commands/statetransfer#statetransfer — settled state into the drop deck (§60)]] — after the verdict: dynain to the listed parts by number
 - [[commands/load#load — load application (§26)]] — load application
 - [[commands/boundary#boundary — boundary conditions (§27)]] — SPC etc.
 - [[commands/rbe#rbe — RBE constraint (§28)]] — RBE constraint

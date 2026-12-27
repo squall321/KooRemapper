@@ -1,0 +1,10 @@
+# 자리 0.30 mm 에 0.40 mm 로 그려진 테이프 · 폼 · 테이프를 누른다 — 압력 1/7 MPa, 테이프 14.29 %, 폼 28.57 %
+model: deck.k
+output: pressed.k
+drawn: free                 # 그려진 두께가 눌리지 않은 자유 두께다
+seats:
+  - {name: seat1, hard: [10, 50], order: [20, 30, 40], normal: auto}
+layers:
+  - {pid: 20, law: {modulus_MPa: 1.0}, method: stress}
+  - {pid: 30, law: {curve: foam.csv}, method: refgeom}
+  - {pid: 40, law: {modulus_MPa: 1.0}, method: stress}

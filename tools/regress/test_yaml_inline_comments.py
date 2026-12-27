@@ -60,7 +60,8 @@ def run(spec, files):
 
 def norm(path):
     try:
-        return [l for l in open(path, errors="replace").read().splitlines() if not l.startswith("$")]
+        # 초기응력 이력(pressmap)의 설정 파일 지문은 뺀다 — 주석을 붙인 설정은 다른 파일이다
+        return [l for l in open(path, errors="replace").read().splitlines() if not l.startswith("$") and '"role": "config"' not in l]
     except Exception:
         return None
 

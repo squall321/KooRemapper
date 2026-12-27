@@ -16580,6 +16580,790 @@
       ]
     },
     {
+      "name": "pressmap",
+      "category": "deform",
+      "summary": "Press foam, tape and gasket layers that CAD drew at their free thickness into the local height between two hard parts, node column by node column, and write the matching initial stress or foam reference geometry.",
+      "description": "CAD draws foam and tape uncompressed, so they overlap the hard parts around them. This op measures, for every through-thickness column of layer nodes, the height between the hard part below and the hard part above, and presses the layers to fit. All layers of a column carry the same pressure p, the root of sum(t_i * strain_i(p)) = sum(t_i) - height, with each layer's own compression law. Nodes move along the thickness direction only; node and element ids do not change. Curved layers (tape around a cylinder) use the local normal at every node. Where the layers are thinner than the seat (a gap) nothing is pressed, and layers outside the seat stay as drawn. The pressed state is then written per layer with one method: 'stress' puts sigma = -p (n x n) in global components (compression is negative) into *INITIAL_STRESS_SOLID with the integration points of the element formulation; 'refgeom' puts the free coordinates into *INITIAL_FOAM_REFERENCE_GEOMETRY and switches the material's REF field on, so the solver computes the stress from the material law. With drawn: installed the deck mesh is already the installed shape: it is kept, the initial state is computed from free_thickness_mm, and the inflated free mesh is written as <output>_free.k. Seat heights can also come from a setinstall/1 bundle exported by the CAD side (source: setinstall). Besides the deck the op writes <output>_prestress.k (included by the deck), <output>_pressmap.csv (one line per node column), <output>_pressmap.json (report) and <output>.prestress.json (manifest with input, material and mesh fingerprints, checked by prestressgate). Exit codes: 0 done, 1 wrong input, 2 internal error, 3 nothing to press, 4 refused, 5 the finished deck failed its own check. Any non-zero exit leaves no deck; 3, 4 and 5 still write the report with the reason codes.",
+      "invocation": "yaml",
+      "config_style": "structured",
+      "takes_kfile": true,
+      "requires_gmsh": false,
+      "requires_tetgen": false,
+      "params": [
+        {
+          "name": "model",
+          "type": "file",
+          "role": "yaml_field",
+          "yaml_path": "model",
+          "required": true,
+          "description": "The deck with the hard parts and the layers. Its *INCLUDE closure is read; an include that cannot be read stops the run."
+        },
+        {
+          "name": "output",
+          "type": "output",
+          "role": "yaml_field",
+          "yaml_path": "output",
+          "required": true,
+          "description": "Output deck (.k is added when missing). The other files take the same name. Keep it in the deck's folder when the deck has *INCLUDE cards (or use flatten_includes)."
+        },
+        {
+          "name": "drawn",
+          "type": "enum",
+          "role": "yaml_field",
+          "yaml_path": "drawn",
+          "required": true,
+          "enum": [
+            "free",
+            "installed"
+          ],
+          "description": "What the drawn layer thickness means: free = not compressed yet (press it), installed = already the compressed thickness (keep the mesh, needs free_thickness_mm per soft layer). Never guessed from an overlap."
+        },
+        {
+          "name": "seats",
+          "type": "array",
+          "role": "yaml_field",
+          "yaml_path": "seats",
+          "required": true,
+          "description": "The seats, one item each: {name, hard: [below, above], order: [pids from below to above], normal: auto | [nx, ny, nz]}. hard takes one pid or a list per side, e.g. [[10, 11], 50]. order may be omitted when the drawn positions show it; the run stops when they do not. normal (below to above) is needed when both sides are the same part."
+        },
+        {
+          "name": "layers",
+          "type": "array",
+          "role": "yaml_field",
+          "yaml_path": "layers",
+          "required": true,
+          "description": "The layers, one item per part: {pid, part_uid, law, method, role, free_thickness_mm}. part_uid (optional) is the part number of the source app; it is kept in the manifest. law is {modulus_MPa: E} or {curve: file.csv} (header compressive_strain,pressure_MPa, first row 0,0, both increasing). method is stress (default) or refgeom. role: thin marks a layer whose thickness does not change (film, steel sheet, may be a shell part); it takes no law."
+        },
+        {
+          "name": "source",
+          "type": "enum",
+          "role": "yaml_field",
+          "yaml_path": "source",
+          "required": false,
+          "default": "deck",
+          "enum": [
+            "deck",
+            "setinstall"
+          ],
+          "description": "Where the seat height comes from: deck = measured on the hard parts of the deck, setinstall = columns.csv of the setinstall bundle."
+        },
+        {
+          "name": "setinstall",
+          "type": "file",
+          "role": "yaml_field",
+          "yaml_path": "setinstall",
+          "required": false,
+          "description": "A setinstall/1 bundle (zip, or the folder it was unpacked to). Required with source: setinstall. With source: deck it is only compared, and the height difference is reported."
+        },
+        {
+          "name": "part_map",
+          "type": "array",
+          "role": "yaml_field",
+          "yaml_path": "part_map",
+          "required": false,
+          "description": "Only when the bundle's parts carry no deck_pids: [{part: <path or key in the bundle>, pid: N}]."
+        },
+        {
+          "name": "extra_gap_mm",
+          "type": "number",
+          "role": "yaml_field",
+          "yaml_path": "extra_gap_mm",
+          "required": false,
+          "default": 0,
+          "description": "Clearance to leave under the upper hard face: every pressed column is compressed by this much more (drawn: free only)."
+        },
+        {
+          "name": "blend_mm",
+          "type": "number",
+          "role": "yaml_field",
+          "yaml_path": "blend_mm",
+          "required": false,
+          "default": 0,
+          "description": "Fade the compression out over this distance into the uncovered neighbourhood (drawn: free only). 0 leaves uncovered nodes where they are."
+        },
+        {
+          "name": "limits",
+          "type": "object",
+          "role": "yaml_field",
+          "yaml_path": "limits",
+          "required": false,
+          "description": "{max_pressure_MPa: 5, min_thickness_ratio: 0.3, min_jacobian: 0.3}. Going past one of them refuses the run."
+        },
+        {
+          "name": "flatten_includes",
+          "type": "boolean",
+          "role": "yaml_field",
+          "yaml_path": "flatten_includes",
+          "required": false,
+          "default": false,
+          "description": "Optional, default false (since 2026-10-17). When the model *INCLUDEs other files, read the whole closure flattened into one standalone deck — each *INCLUDE card replaced by its file's body in LS-DYNA reading order, the include files' *KEYWORD lines dropped — and write the result as one file without *INCLUDE. Without it the op edits only the main deck and stops with exit code 1 (naming this key) when its target parts, materials or cards live only inside an include. Refused when the closure cannot be read completely, has a cycle, or an *INCLUDE + / - or an include *KEYWORD changes the field width."
+        }
+      ],
+      "example": {
+        "args": {
+          "model": "deck.k",
+          "output": "pressed.k",
+          "drawn": "free",
+          "seats": [
+            {
+              "name": "seat1",
+              "hard": [
+                10,
+                50
+              ],
+              "order": [
+                20,
+                30,
+                40
+              ]
+            }
+          ],
+          "layers": [
+            {
+              "pid": 20,
+              "law": {
+                "modulus_MPa": 1.0
+              },
+              "method": "stress"
+            },
+            {
+              "pid": 30,
+              "law": {
+                "curve": "foam.csv"
+              },
+              "method": "refgeom"
+            },
+            {
+              "pid": 40,
+              "law": {
+                "modulus_MPa": 1.0
+              },
+              "method": "stress"
+            }
+          ]
+        },
+        "note": "실행 검증된 예제 — 0.40 mm 로 그려진 테이프 · 폼 · 테이프를 0.30 mm 자리에 누른다(압력 1/7 MPa · 테이프 14.29 % · 폼 28.57 %)"
+      },
+      "example_folder": "examples/pressmap",
+      "notes": "REFUSED (exit 4, code in the report's refusals) — hard parts that overlap each other; pressure, thickness, curve-end or Jacobian limits; a layer order that cannot be settled (give order when a layer is drawn through a thin hard sheet); inverted solid elements in a layer or a hard part; a soft layer made of shells, thick shells or second-order solids; an element that already has initial stress or reference geometry; a solid formulation whose integration points are unknown; refgeom on a formulation other than 1, 2, 10, 15 or on a material whose REF field is not known; stress and refgeom layers sharing one material; layer nodes shared with elements that are not layers (disconnect them first); nodes or materials to change that live in an include (use flatten_includes).\n\nNOT CHECKED — whether the law given here matches the material card, and whether the solver takes the written stress as is. Every material is therefore verified: false in the manifest and listed in its assumptions. Lateral stress from the confined sides is not written (one-axis model).\n\nWARNINGS — overlap left after pressing (a layer mesh coarser than the hard surface), a part inside the seat that is listed neither in hard nor in layers (its thickness is not counted), *CONTROL_SOLID FMATRX 2 (several rubber and foam materials then ignore *INITIAL_STRESS_SOLID).\n\nCarry <output>_prestress.k along with the deck: without it the deck runs without initial stress. Run prestressgate before the solve.",
+      "keys": [
+        {
+          "path": "seats[].name",
+          "type": "string",
+          "required": false,
+          "desc": "Seat name used in the map and the report. Default seat1, seat2, ..."
+        },
+        {
+          "path": "seats[].hard",
+          "type": "array",
+          "required": true,
+          "desc": "[below, above]: the hard parts on both sides, a pid or a list of pids each."
+        },
+        {
+          "path": "seats[].order",
+          "type": "array",
+          "required": false,
+          "desc": "Layer pids from below to above. Omit to read the order from the drawn positions."
+        },
+        {
+          "path": "seats[].normal",
+          "type": "string|array",
+          "required": false,
+          "default": "auto",
+          "desc": "auto, or the direction from below to above."
+        },
+        {
+          "path": "layers[].pid",
+          "type": "integer",
+          "required": true,
+          "desc": "The layer's part."
+        },
+        {
+          "path": "layers[].role",
+          "type": "enum",
+          "required": false,
+          "default": "soft",
+          "values": [
+            "soft",
+            "thin"
+          ],
+          "desc": "thin = the thickness stays (no law, no method)."
+        },
+        {
+          "path": "layers[].law.modulus_MPa",
+          "type": "number",
+          "required": false,
+          "desc": "Through-thickness modulus of a straight law. Give modulus_MPa or curve."
+        },
+        {
+          "path": "layers[].law.curve",
+          "type": "file",
+          "required": false,
+          "desc": "Compression curve CSV."
+        },
+        {
+          "path": "layers[].method",
+          "type": "enum",
+          "required": false,
+          "default": "stress",
+          "values": [
+            "stress",
+            "refgeom"
+          ],
+          "desc": "How the pressed state is written."
+        },
+        {
+          "path": "layers[].part_uid",
+          "type": "string",
+          "required": false,
+          "desc": "Part number of the source app. Written to the manifest as parts[].part_uid. Without it the setinstall part_uid is used; when both exist and differ the run warns and records both."
+        },
+        {
+          "path": "layers[].free_thickness_mm",
+          "type": "number",
+          "required": false,
+          "desc": "Uncompressed thickness. Required for soft layers with drawn: installed, refused with drawn: free."
+        },
+        {
+          "path": "part_map[].part",
+          "type": "string",
+          "required": true,
+          "desc": "path or key of the part in the bundle."
+        },
+        {
+          "path": "part_map[].pid",
+          "type": "integer|array",
+          "required": true,
+          "desc": "The deck part(s) it became."
+        },
+        {
+          "path": "limits.max_pressure_MPa",
+          "type": "number",
+          "required": false,
+          "default": 5,
+          "desc": "Highest pressure accepted."
+        },
+        {
+          "path": "limits.min_thickness_ratio",
+          "type": "number",
+          "required": false,
+          "default": 0.3,
+          "desc": "Lowest pressed / free thickness accepted."
+        },
+        {
+          "path": "limits.min_jacobian",
+          "type": "number",
+          "required": false,
+          "default": 0.3,
+          "desc": "Lowest scaled Jacobian accepted among the moved elements."
+        }
+      ]
+    },
+    {
+      "name": "prestressgate",
+      "category": "inspect",
+      "summary": "Check before a solve that the initial stress in the run deck still matches the manifest written by pressmap: nothing missing, nothing written twice, material and mesh unchanged.",
+      "description": "Initial stress sits in an include file of its own, so a deck still runs when the file is lost, and old stress is easily reused after the material or the mesh changed. This op reads the deck that will be solved (with its includes) and the manifest <name>.prestress.json, and compares them. It never changes the deck. Exit code 0: they agree. Exit code 5: at least one finding blocks; the report lists each with a code, a count and a sentence. Exit code 1: an input cannot be read. Codes: count_mismatch (elements with initial stress or reference geometry differ in number, e.g. the file is missing), stress_twice, stress_and_refgeom, points_mismatch (integration points do not fit the element formulation), material_changed (the material card or the part's material id), mesh_changed (connectivity or coordinates of those elements, 1e-6 mm), stale (the setinstall bundle changed), assumption_missing (an unverified material without an entry in assumptions).",
+      "invocation": "yaml",
+      "config_style": "structured",
+      "takes_kfile": true,
+      "requires_gmsh": false,
+      "requires_tetgen": false,
+      "params": [
+        {
+          "name": "model",
+          "type": "file",
+          "role": "yaml_field",
+          "yaml_path": "model",
+          "required": true,
+          "description": "The deck that will be solved, read with its includes."
+        },
+        {
+          "name": "manifest",
+          "type": "file",
+          "role": "yaml_field",
+          "yaml_path": "manifest",
+          "required": true,
+          "description": "The manifest written with the initial stress, <name>.prestress.json."
+        },
+        {
+          "name": "setinstall",
+          "type": "file",
+          "role": "yaml_field",
+          "yaml_path": "setinstall",
+          "required": false,
+          "description": "The current setinstall bundle (zip or folder). Its fingerprint is compared with the one the manifest was made from."
+        },
+        {
+          "name": "report",
+          "type": "output",
+          "role": "yaml_field",
+          "yaml_path": "report",
+          "required": false,
+          "description": "Report JSON. Default <model>_prestressgate.json."
+        }
+      ],
+      "example": {
+        "args": {
+          "model": "pressed.k",
+          "manifest": "pressed.prestress.json"
+        },
+        "note": "실행 검증된 예제 — examples/pressmap 의 산출(누른 덱 · 초기응력 파일 · 이력)을 본다(끝 코드 0)"
+      },
+      "example_folder": "examples/prestressgate",
+      "notes": "Warnings that do not block: initial stress cards given by element set (they cannot be tied to elements), includes that cannot be read, a prestress file whose text differs from the one that was written. The points of a *DEFINE_CURVE named by a material card are not part of the card's fingerprint, so changing only the curve is not noticed."
+    },
+    {
+      "name": "relaxbundle",
+      "category": "analysis",
+      "summary": "Before the relaxation run: cut the pressed parts and the neighbours they touch out of the full deck into a small deck that lets the initial stress settle (bundle.k + bundle.json). It does not solve anything, and unlike 'relax' it does not add cards to your deck.",
+      "description": "First of three steps around a relaxation run — relaxbundle cuts the small deck, the solver runs it, relaxjudge says whether it really settled, statetransfer carries the settled state into the drop deck. (The older op 'relax' only inserts or strips *CONTROL_DYNAMIC_RELAXATION in a whole deck.) The parts in core are taken with their neighbours, ring by ring: parts that share nodes, are joined by a constraint or a tied contact, or lie against them within neighbors.gap. Node, element, part, material and contact numbers stay those of the full deck. Every contact whose two sides are both inside is taken; the report has a table of the contact counts in the full deck, with both sides inside, and in the bundle. A tied contact between a core part and a neighbour — the pair that sticks while it is being pressed in — becomes an ordinary contact while relaxing, so the pressed part can slide to its balance; tied contacts between core parts stay tied. Gravity, loads, velocities, rigid walls and damping are left out. Nodes that were shared with a removed part, nodes of a constraint that was cut and the outer face of the outermost ring are fixed; rigid parts there are fixed in their *MAT_RIGID. A part that is neither joined, touched nor fixed stops the run with its name (exit 4). Initial stress and foam reference geometry are copied for the bundle's elements and nodes only, from the deck, its includes and the files in initial. The run is implicit (default) or explicit dynamic relaxation, and *INTERFACE_SPRINGBACK_LSDYNA writes the settled state of every bundle part (dynain).",
+      "invocation": "yaml",
+      "config_style": "structured",
+      "takes_kfile": true,
+      "requires_gmsh": false,
+      "requires_tetgen": false,
+      "params": [
+        {
+          "name": "model",
+          "type": "file",
+          "role": "yaml_field",
+          "yaml_path": "model",
+          "required": true,
+          "description": "The full deck after pressing (with its *INCLUDE closure)."
+        },
+        {
+          "name": "core",
+          "type": "array",
+          "role": "yaml_field",
+          "yaml_path": "core",
+          "required": true,
+          "description": "Part ids of the pressed parts."
+        },
+        {
+          "name": "output",
+          "type": "output",
+          "role": "yaml_field",
+          "yaml_path": "output",
+          "required": true,
+          "description": "Folder for the bundle: bundle.k and bundle.json."
+        },
+        {
+          "name": "neighbors.rings",
+          "type": "integer",
+          "role": "yaml_field",
+          "yaml_path": "neighbors.rings",
+          "required": false,
+          "default": 1,
+          "description": "How many rings of neighbours to take (0 to 20). One ring is every part joined to or lying against a core part."
+        },
+        {
+          "name": "neighbors.touching",
+          "type": "boolean",
+          "role": "yaml_field",
+          "yaml_path": "neighbors.touching",
+          "required": false,
+          "default": true,
+          "description": "Also take parts that only lie against a taken part. false: only parts joined by nodes, constraints or tied contacts."
+        },
+        {
+          "name": "neighbors.gap",
+          "type": "string",
+          "role": "yaml_field",
+          "yaml_path": "neighbors.gap",
+          "required": false,
+          "default": "auto",
+          "description": "Faces closer than this count as touching: auto, or a length in the deck unit written as text (\"0.02\"). auto = the smaller of 0.05 and 0.3 x the thinnest layer around the core, so a part behind a thin tape is not taken for a touching one. Half the shell thicknesses are added."
+        },
+        {
+          "name": "neighbors.exclude",
+          "type": "array",
+          "role": "yaml_field",
+          "yaml_path": "neighbors.exclude",
+          "required": false,
+          "description": "Neighbours to leave out. A warning names them."
+        },
+        {
+          "name": "fix_far_boundary",
+          "type": "boolean",
+          "role": "yaml_field",
+          "yaml_path": "fix_far_boundary",
+          "required": false,
+          "default": true,
+          "description": "Fix the cut places: nodes shared with removed parts, nodes of cut constraints and the outer face of the outermost ring."
+        },
+        {
+          "name": "solver",
+          "type": "enum",
+          "role": "yaml_field",
+          "yaml_path": "solver",
+          "required": false,
+          "default": "implicit",
+          "enum": [
+            "implicit",
+            "explicit"
+          ],
+          "description": "implicit: a static solve, with a stabilising spring that is taken off after the first half. explicit: dynamic relaxation."
+        },
+        {
+          "name": "relax_time",
+          "type": "string",
+          "role": "yaml_field",
+          "yaml_path": "relax_time",
+          "required": false,
+          "default": "auto",
+          "description": "auto, or a time in seconds written as text (\"4.0e-3\"). explicit + auto estimates it from the slowest part (five time constants) and refuses when that takes more than a million steps. The formula and the numbers are in the report."
+        },
+        {
+          "name": "damping",
+          "type": "number",
+          "role": "yaml_field",
+          "yaml_path": "damping",
+          "required": false,
+          "default": 0.995,
+          "description": "explicit: velocity factor per step (DRFCTR). At most 0.995 — closer to 1 the motion does not die out."
+        },
+        {
+          "name": "tolerance",
+          "type": "number",
+          "role": "yaml_field",
+          "yaml_path": "tolerance",
+          "required": false,
+          "default": 0.0001,
+          "description": "explicit: convergence tolerance of the distortional kinetic energy (DRTOL)."
+        },
+        {
+          "name": "contact.tied_install",
+          "type": "enum",
+          "role": "yaml_field",
+          "yaml_path": "contact.tied_install",
+          "required": false,
+          "default": "as_sliding",
+          "enum": [
+            "as_sliding",
+            "keep"
+          ],
+          "description": "as_sliding: tied contacts between a core part and a neighbour become *CONTACT_AUTOMATIC_SURFACE_TO_SURFACE in the bundle. keep: they stay tied."
+        },
+        {
+          "name": "contact.install_cids",
+          "type": "array",
+          "role": "yaml_field",
+          "yaml_path": "contact.install_cids",
+          "required": false,
+          "description": "Contact ids to turn into ordinary contact, instead of finding them by part. Needed when one tied contact holds both kinds of pair (exit 4 otherwise)."
+        },
+        {
+          "name": "contact.friction",
+          "type": "number",
+          "role": "yaml_field",
+          "yaml_path": "contact.friction",
+          "required": false,
+          "default": 0.2,
+          "description": "Friction for a tied contact turned into ordinary contact when its card has none. An assumption, listed in the report."
+        },
+        {
+          "name": "initial",
+          "type": "array",
+          "role": "yaml_field",
+          "yaml_path": "initial",
+          "required": false,
+          "description": "Extra files with *INITIAL_STRESS_* or *INITIAL_FOAM_REFERENCE_GEOMETRY that the deck does not include yet (one name or a list)."
+        }
+      ],
+      "example": {
+        "args": {
+          "model": "full.k",
+          "core": [
+            20,
+            30,
+            40
+          ],
+          "output": "bundle"
+        },
+        "note": "실행 검증된 예제 — 판 사이에 눌린 테이프 · 폼 · 테이프를 닿는 판 둘과 함께 잘라 낸다(솔버로 풀어 보지는 못했다)"
+      },
+      "example_folder": "examples/relaxbundle",
+      "notes": "EXIT CODES — 0 done; 1 the configuration or an input is wrong; 2 internal error; 3 a part or contact named in the configuration is not in the deck; 4 refused: a floating part, a contact or set whose members cannot be read, a tied contact with both kinds of pair, or an estimate that is far too long; 5 the written bundle did not read back as intended. The reasons are printed to stderr as [ERROR] lines. With any code but 0 no result deck is written, but bundle.json is (status refused or failed) for codes 3 and above; a bundle.k from an earlier run is left alone.\n\nREPORT (bundle.json, schema relaxbundle/1) — solve (cards, end time, estimate with its formula), parts with their ring and how they are held, contact_counts, contacts (kept / slid / dropped and why; interface is the number that appears in rcforc), boundary (how many nodes are fixed and why, distance to the core in neighbour thicknesses), initial, dropped (every keyword left out and why), warnings, assumptions, not_verified. relaxjudge reads this file.\n\nWARNINGS — the fixed boundary is closer than five neighbour thicknesses to the core; parts touch without a contact in the deck; a contact has IGNORE on; there is no initial stress in the bundle; relax_time is shorter than the estimate.\n\nNOT VERIFIED WITH THE SOLVER — no LS-DYNA run was available when this was written: the cards follow the R16 manual, and the solver output formats follow real files. Whether a solid element starts from exactly the written stress has not been measured.\n\nRelative paths resolve against the YAML file's directory. An unknown key exits 1. If an output is the same file as one the op reads, nothing is written and the run exits 1."
+    },
+    {
+      "name": "relaxjudge",
+      "category": "inspect",
+      "summary": "After the relaxation run: read the solver's text output and decide whether the pressed parts really settled — pass, fail or undetermined. Missing output is never a pass.",
+      "description": "Second of three steps around a relaxation run (relaxbundle → solver → relaxjudge → statetransfer). A normal termination does not mean the parts settled: the run may have stopped at its end time while things still move, or the motion may have grown again. This op reads glstat, matsum, rcforc, nodout, relax, the termination text (messag, mes0000, d3hsp) and dynain in the results folder and checks: why the run ended (converged or end time), kinetic over internal energy, whether the distortional kinetic energy rises again, how far nodes move and contact forces change over the last 20 %, and — with a manifest from the pressing step — pressure against the column model and thickness. Any failed check is a fail (exit 5). If a needed output is missing or too short the verdict is undetermined (exit 3), never a pass. Binary files (d3plot, binout) are not read; ask the solver for text output (BINARY 3 on the *DATABASE cards, which relaxbundle writes).",
+      "invocation": "yaml",
+      "config_style": "structured",
+      "takes_kfile": false,
+      "requires_gmsh": false,
+      "requires_tetgen": false,
+      "params": [
+        {
+          "name": "results",
+          "type": "string",
+          "role": "yaml_field",
+          "yaml_path": "results",
+          "required": true,
+          "description": "Folder that holds the solver output. In a platform session, upload the output files and give '.'."
+        },
+        {
+          "name": "bundle",
+          "type": "file",
+          "role": "yaml_field",
+          "yaml_path": "bundle",
+          "required": false,
+          "description": "bundle.json from relaxbundle: tells the solver type, tolerance, times and which contact belongs to which parts."
+        },
+        {
+          "name": "manifest",
+          "type": "file",
+          "role": "yaml_field",
+          "yaml_path": "manifest",
+          "required": false,
+          "description": "Manifest of the pressing step (*.prestress.json). Adds the pressure and thickness checks, and a new manifest with the verdict is written beside the output."
+        },
+        {
+          "name": "output",
+          "type": "output",
+          "role": "yaml_field",
+          "yaml_path": "output",
+          "required": false,
+          "description": "Verdict JSON. Default relaxjudge.json beside the configuration."
+        },
+        {
+          "name": "limits.tail",
+          "type": "number",
+          "role": "yaml_field",
+          "yaml_path": "limits.tail",
+          "required": false,
+          "default": 0.2,
+          "description": "Part of the run that counts as the end when looking at movement and force change."
+        },
+        {
+          "name": "limits.drift",
+          "type": "number",
+          "role": "yaml_field",
+          "yaml_path": "limits.drift",
+          "required": false,
+          "default": 0.001,
+          "description": "Largest movement of a node over that part (deck length unit)."
+        },
+        {
+          "name": "limits.force_change",
+          "type": "number",
+          "role": "yaml_field",
+          "yaml_path": "limits.force_change",
+          "required": false,
+          "default": 0.03,
+          "description": "Largest relative change of a contact force over that part."
+        },
+        {
+          "name": "limits.energy_ratio",
+          "type": "number",
+          "role": "yaml_field",
+          "yaml_path": "limits.energy_ratio",
+          "required": false,
+          "default": 0.01,
+          "description": "Largest kinetic over internal energy at the end."
+        },
+        {
+          "name": "limits.energy_rise",
+          "type": "number",
+          "role": "yaml_field",
+          "yaml_path": "limits.energy_rise",
+          "required": false,
+          "default": 3.0,
+          "description": "Largest factor by which the distortional kinetic energy may rise again above its lowest value so far."
+        },
+        {
+          "name": "limits.thickness",
+          "type": "number",
+          "role": "yaml_field",
+          "yaml_path": "limits.thickness",
+          "required": false,
+          "default": 0.01,
+          "description": "Largest relative difference between the settled and the pressed thickness."
+        },
+        {
+          "name": "limits.pressure",
+          "type": "number",
+          "role": "yaml_field",
+          "yaml_path": "limits.pressure",
+          "required": false,
+          "default": 0.05,
+          "description": "Largest relative difference between the contact pressure and the column model."
+        }
+      ],
+      "example": {
+        "args": {
+          "results": "run",
+          "bundle": "bundle.json",
+          "output": "judge.json"
+        },
+        "note": "실행 검증된 예제 — 암시적으로 푼 묶음의 글 출력(LS-DYNA 출력의 꼴에 맞춰 손으로 지은 것)을 판정한다"
+      },
+      "example_folder": "examples/relaxjudge",
+      "notes": "EXIT CODES — 0 done; 1 the configuration or an input is wrong; 2 internal error; 3 undetermined: an output is missing or too short to judge; 4 not used; 5 fail: a check is over its limit. The reasons are printed to stderr as [ERROR] lines. With any code but 0 no result deck is written; the verdict JSON is written for codes 0, 3 and 5.\n\nVERDICT JSON (schema relaxjudge/1) — verdict (pass, fail, undetermined), ended.by (converged, time, error, unknown), checks (name, status, value, limit, basis, detail), limits used, files read, parts (with a manifest).\n\nHISTORY DURING RELAXATION — LS-DYNA writes history files only after dynamic relaxation unless IDRFLG is -1, which relaxbundle sets. Without that history the op looks at the short undamped run after relaxation, and only when it is at least half a period of the slowest motion; otherwise the verdict is undetermined.\n\nThe formats were matched to real glstat, matsum, rcforc, nodout, relax, d3hsp and mes0000 files (R13, R16.1). The slave / master spelling of older rcforc files and the text of an error termination are assumed.\n\nRelative paths resolve against the YAML file's directory. An unknown key exits 1. If an output is the same file as one the op reads, nothing is written and the run exits 1."
+    },
+    {
+      "name": "statetransfer",
+      "category": "analysis",
+      "summary": "After the verdict: move the settled state (dynain: coordinates, stress, reference geometry) of the pressed parts into the drop deck by node and element number. Only the parts you list change; nothing is defined twice.",
+      "description": "Third of three steps around a relaxation run (relaxbundle → solver → relaxjudge → statetransfer). Including the whole dynain would define nodes and elements twice; this op takes from it only what the listed parts need. For those parts the *NODE lines get the settled coordinates and the element stress cards (with history variables) are written as *INITIAL_STRESS_SOLID; stress cards the deck already had for these elements are replaced and counted, never doubled. A part with foam reference geometry gets its reference rows instead of stress. Nodes of rigid parts, parts not listed and every other card stay as they are, character for character. With rotate the coordinates, the reference geometry and the stress tensor turn together. Elements are matched by number and must have the same part and the same nodes. An element without a partner, a changed connection, a part of only half reference geometry, a movement larger than max_shift, or history variables that would have to turn stop the run (exit 4) with the numbers. The written deck is read back and compared before it replaces the output.",
+      "invocation": "yaml",
+      "config_style": "structured",
+      "takes_kfile": true,
+      "requires_gmsh": false,
+      "requires_tetgen": false,
+      "params": [
+        {
+          "name": "model",
+          "type": "file",
+          "role": "yaml_field",
+          "yaml_path": "model",
+          "required": true,
+          "description": "The drop deck that receives the state. Its mesh must be the one that was relaxed."
+        },
+        {
+          "name": "dynain",
+          "type": "file",
+          "role": "yaml_field",
+          "yaml_path": "dynain",
+          "required": true,
+          "description": "dynain written at the end of the relaxation run."
+        },
+        {
+          "name": "parts",
+          "type": "array",
+          "role": "yaml_field",
+          "yaml_path": "parts",
+          "required": true,
+          "description": "Part ids to transfer. Parts not listed are left alone."
+        },
+        {
+          "name": "output",
+          "type": "output",
+          "role": "yaml_field",
+          "yaml_path": "output",
+          "required": true,
+          "description": "Output deck (.k is added when missing)."
+        },
+        {
+          "name": "rotate.axis",
+          "type": "array",
+          "role": "yaml_field",
+          "yaml_path": "rotate.axis",
+          "required": false,
+          "description": "Rotation axis [x, y, z] when the drop deck stands in another attitude. Use with rotate.angle, or give rotate.matrix."
+        },
+        {
+          "name": "rotate.angle",
+          "type": "number",
+          "role": "yaml_field",
+          "yaml_path": "rotate.angle",
+          "required": false,
+          "description": "Rotation angle in degrees about rotate.axis."
+        },
+        {
+          "name": "rotate.matrix",
+          "type": "array",
+          "role": "yaml_field",
+          "yaml_path": "rotate.matrix",
+          "required": false,
+          "description": "Nine numbers, row by row, instead of axis and angle. Must be a rotation (no mirror)."
+        },
+        {
+          "name": "rotate.center",
+          "type": "array",
+          "role": "yaml_field",
+          "yaml_path": "rotate.center",
+          "required": false,
+          "description": "Point the rotation turns about [x, y, z]. Default the origin."
+        },
+        {
+          "name": "rotate.translate",
+          "type": "array",
+          "role": "yaml_field",
+          "yaml_path": "rotate.translate",
+          "required": false,
+          "description": "Shift added after the rotation [x, y, z]."
+        },
+        {
+          "name": "reference",
+          "type": "file",
+          "role": "yaml_field",
+          "yaml_path": "reference",
+          "required": false,
+          "description": "File with *INITIAL_FOAM_REFERENCE_GEOMETRY rows for parts that carry the pressing as reference geometry, when neither dynain nor the deck has them."
+        },
+        {
+          "name": "manifest",
+          "type": "file",
+          "role": "yaml_field",
+          "yaml_path": "manifest",
+          "required": false,
+          "description": "Manifest of the pressing or relaxation step (*.prestress.json). A new one with state applied is written beside the output."
+        },
+        {
+          "name": "history",
+          "type": "enum",
+          "role": "yaml_field",
+          "yaml_path": "history",
+          "required": false,
+          "default": "refuse",
+          "enum": [
+            "refuse",
+            "keep"
+          ],
+          "description": "refuse: stop when a rotation meets stress cards with history variables (a tensor among them would have to turn too). keep: carry them over unturned."
+        },
+        {
+          "name": "unmatched",
+          "type": "enum",
+          "role": "yaml_field",
+          "yaml_path": "unmatched",
+          "required": false,
+          "default": "refuse",
+          "enum": [
+            "refuse",
+            "allow"
+          ],
+          "description": "refuse: stop when an element has no partner. allow: leave it as it is in the deck and count it."
+        },
+        {
+          "name": "max_shift",
+          "type": "string",
+          "role": "yaml_field",
+          "yaml_path": "max_shift",
+          "required": false,
+          "default": "auto",
+          "description": "auto (a tenth of the size of the moved parts) or a length written as text. A larger movement usually means another attitude or another mesh."
+        },
+        {
+          "name": "report",
+          "type": "output",
+          "role": "yaml_field",
+          "yaml_path": "report",
+          "required": false,
+          "description": "Report JSON. Default <output>.statetransfer.json."
+        }
+      ],
+      "example": {
+        "args": {
+          "model": "drop.k",
+          "dynain": "dynain",
+          "parts": [
+            20,
+            30,
+            40
+          ],
+          "output": "drop_relaxed.k"
+        },
+        "note": "실행 검증된 예제 — 풀린 테이프 · 폼 · 테이프의 자리와 응력을 낙하 덱에 옮긴다"
+      },
+      "example_folder": "examples/statetransfer",
+      "notes": "EXIT CODES — 0 done; 1 the configuration or an input is wrong; 2 internal error; 3 a listed part has no element in the deck; 4 refused: no partner, changed mesh, too large a movement, history variables that would have to turn, stress given by set; 5 the written deck did not read back as intended. The reasons are printed to stderr as [ERROR] lines. With any code but 0 no result deck is written; the report is still written for codes 3 and above.\n\nREPORT (schema statetransfer.report/1) — elements (in_dynain, written, replaced, dropped_other_parts, unmatched_in_deck, unmatched_in_dynain, deck_solids), nodes (moved, kept, max_shift), parts, dynain_cards_not_copied, warnings, not_verified. read_by_solver stays null: how many cards the solver accepted is known only from its own output.\n\nNumbers in dynain are read by column, not by spaces, so numbers that run together are read correctly. Solid elements only: shells, thick shells and beams get coordinates but no stress, and only with unmatched: allow.\n\nNOT VERIFIED WITH THE SOLVER — no LS-DYNA run was available when this was written: the cards follow the R16 manual, and the solver output formats follow real files. Whether a solid element starts from exactly the written stress has not been measured.\n\nRelative paths resolve against the YAML file's directory. An unknown key exits 1. If an output is the same file as one the op reads, nothing is written and the run exits 1."
+    },
+    {
       "name": "apply_carryover_plan",
       "category": "mesh",
       "summary": "Apply a StepForge carry-over plan (plan.json version 1 or 2, with its displacement fields, fragments and new shell sections) to the deck it was made for: per deck PID keep, rigid transform, morph, remesh or delete, and insert new parts.",

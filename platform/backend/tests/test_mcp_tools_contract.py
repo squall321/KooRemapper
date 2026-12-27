@@ -547,7 +547,7 @@ _WRITE_VERBS = {"post", "put", "patch", "delete"}
 # 백엔드에 쓰지 않는데 읽기가 아닌 도구 — 이 박스의 파일을 쓴다
 LOCAL_WRITES = {"save_result_to_path"}
 # 읽기인데 POST 로 보내는 도구 — 본문이 커서(바꾸지 않는다는 것은 그 도구의 백엔드 시험이 잰다)
-READ_BY_POST = {"auto_check", "compare_decks"}
+READ_BY_POST = {"auto_check", "compare_decks", "check_pressfit_files"}
 # 읽기 표지 · GET 인데 백엔드가 부작용 하나를 내는 도구 — 설명이 그 부작용을 말해야 한다(사용자 결정 12-20 Q-E 「그대로 두고, 표지 설명에 적습니다」)
 READ_WITH_SIDE_EFFECT = {"session_lineage": ("부작용", "펼침 잡", "멱등")}
 
@@ -836,6 +836,23 @@ def test_closed_vocabularies_and_bounds_are_the_backend_constraints():
     rf = RR.RunBody.model_fields["report_ids"]
     assert (_mx(rf, "min_length"), _mx(rf, "max_length")) == (1, c["RECIPE_RUN_REPORTS_MAX"])
     assert c["RECIPE_NOTE_MIN"] == RSV._MIN_NOTE
+
+
+@needs_mcp
+def test_the_pressfit_tools_mirror_the_rest_body(tools):
+    """억지끼움 — 인자가 REST 본문의 칸과 같고, 부품 줄의 칸 이름이 설명에 다 있다(없는 이름을 적으면 백엔드가 422 로 거절한다)."""
+    from app.modules.pressfit.routes import PressfitCheck, PressfitPart, PressmapMake
+    from kooremapper_core.pressfit.config import LIMITS, METHODS
+    from kooremapper_core.pressfit.flatpart import BASIS
+    c = _server_constants()
+    make = tools["create_pressmap_config"]["input"]["properties"]
+    assert set(tools["check_pressfit_files"]["input"]["properties"]) == set(PressfitCheck.model_fields) | {"session_id"}
+    assert set(make) == set(PressmapMake.model_fields) | {"session_id"}
+    assert all(w in make["parts"]["description"] for w in (*PressfitPart.model_fields, *METHODS))
+    assert all(f"{k}(기본 {v})" in make["limits"]["description"] for k, v in LIMITS.items())
+    assert all(w in make["drawn"]["description"] for w in BASIS)
+    assert _mx(PressfitCheck.model_fields["files"], "max_length") == c["PRESSFIT_FILES_MAX"] and _mx(PressmapMake.model_fields["parts"], "max_length") == c["PRESSFIT_PARTS_MAX"]
+    assert {make["name"]["default"], make["output"]["default"]} == {PressmapMake.model_fields["name"].default, PressmapMake.model_fields["output"].default}
 
 
 @needs_mcp

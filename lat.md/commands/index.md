@@ -33,14 +33,19 @@ This page is a flat alphabetical index of CLI subcommand nodes.
 | [[commands/offset#offset — shell offset → solid extrusion (§22)]] | [ModelAssembler.cpp](../../src/assembly/ModelAssembler.cpp) | §22 |
 | [[commands/optimize#optimize — material-specific solver presets (§34)]] | [optimize.cpp](../../src/commands/optimize.cpp) | §34 |
 | [[commands/place_fragment#place_fragment — part-app fragment into a part's place (§55)]] | [place_fragment.cpp](../../src/commands/place_fragment.cpp) | §55 |
+| [[commands/pressmap#pressmap — press layers into their seat, write initial stress (§56)]] | [pressmap.cpp](../../src/commands/pressmap.cpp) | §56 |
 | [[commands/prestress#prestress — reference → deformed strain/stress + dynain (§6)]] | [main.cpp](../../src/main.cpp) (`runPrestress`) | §6 |
+| [[commands/prestressgate#prestressgate — is the prestress still valid (§57)]] | [prestressgate.cpp](../../src/commands/prestressgate.cpp) | §57 |
 | [[commands/rbe#rbe — RBE constraint (§28)]] | [load_boundary.cpp](../../src/commands/load_boundary.cpp) | §28 |
 | [[commands/refine#refine — 1:2 / 1:3 subdivision (§17)]] | [ModelAssembler.cpp](../../src/assembly/ModelAssembler.cpp) | §17 |
 | [[commands/relax#relax — Dynamic Relaxation setup (§31)]] | [relax.cpp](../../src/commands/relax.cpp) | §31 |
+| [[commands/relaxbundle#relaxbundle — cut the small deck for a relaxation run (§58)]] | [relaxbundle.cpp](../../src/commands/relaxbundle.cpp) | §58 |
+| [[commands/relaxjudge#relaxjudge — did the relaxation settle (§59)]] | [relaxjudge.cpp](../../src/commands/relaxjudge.cpp) | §59 |
 | [[commands/restack#restack — layer restacking (§12)]] | [ModelAssembler.cpp](../../src/assembly/ModelAssembler.cpp) | §12 |
 | [[commands/shellmap#shellmap — QUAD4 shell-based mapping (§5)]] | [ShellMapper.cpp](../../src/mapper/ShellMapper.cpp) | §5 |
 | [[commands/squeeze#squeeze — interference-fit compression + reverse prestress (§7)]] | [squeeze_assemble.cpp](../../src/commands/squeeze_assemble.cpp) | §7 |
 | [[commands/stabilize#stabilize — explicit solver stabilization (§36)]] | [stabilize.cpp](../../src/commands/stabilize.cpp) | §36 |
+| [[commands/statetransfer#statetransfer — settled state into the drop deck (§60)]] | [statetransfer.cpp](../../src/commands/statetransfer.cpp) | §60 |
 | [[commands/strain#strain — strain reporting (§10)]] | [main.cpp](../../src/main.cpp) | §10 |
 | [[commands/strip#strip — keyword removal (§38)]] | [strip.cpp](../../src/commands/strip.cpp) | §38 |
 | [[commands/unfold#unfold — bent mesh → flat (§9)]] | [ShellUnfolder.cpp](../../src/mapper/ShellUnfolder.cpp) | §9 |

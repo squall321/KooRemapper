@@ -1,0 +1,35 @@
+{
+  "schema": "prestress.manifest/1",
+  "state": "pressed",
+  "made_by": {"tool": "pressmap", "version": "KooRemapper 1.8.0+115b371d84c3"},
+  "inputs": [
+    {"role": "deck", "name": "deck.k", "sha256": "3910686f16b5688d4f30e54e15c4b29a87e7cfd572ee7099f958f41bc0618889"},
+    {"role": "config", "name": "press.yaml", "sha256": "3a81bb8c4e6625caffdcb1309715f38e33c3fed2ba9c41a5ff374997a49f3106"},
+    {"role": "law", "name": "foam.csv", "sha256": "03f62dee5804a97fedfc15f7b6e6e7048b4b026ef20af54852d679fe4cecfd1c"}
+  ],
+  "materials": [
+    {"mid": 20, "card_sha256": "c30962d36d981c7f3045136eded42d130210db66186745b14ec6f6a2924561ed", "laws": [{"pid": 20, "modulus_MPa": 1}], "verified": false},
+    {"mid": 30, "card_sha256": "35e5b0b18bf5623f5cc11303adbfd70e8be0a86107fde72cd56b6ac3ad264db7", "laws": [{"pid": 30, "curve": "foam.csv", "curve_sha256": "03f62dee5804a97fedfc15f7b6e6e7048b4b026ef20af54852d679fe4cecfd1c"}], "verified": false},
+    {"mid": 40, "card_sha256": "cede88c0ea23440478cff6fa1671d17e6d2db3c4f6ac21d5a80dc2c4e50f6e2c", "laws": [{"pid": 40, "modulus_MPa": 1}], "verified": false}
+  ],
+  "parts": [
+    {"pid": 20, "part_uid": null, "mid": 20, "method": "stress", "elements": 24, "free_thickness_mm": 0.05, "pressed_thickness_mm": 0.0428571429, "relaxed_thickness_mm": null, "pressure_MPa": {"min": 0.142857143, "p50": 0.142857143, "max": 0.142857143}, "area_mm2": 24, "normal_force_N": 3.42857143},
+    {"pid": 30, "part_uid": null, "mid": 30, "method": "refgeom", "elements": 72, "free_thickness_mm": 0.3, "pressed_thickness_mm": 0.214285714, "relaxed_thickness_mm": null, "pressure_MPa": {"min": 0.142857143, "p50": 0.142857143, "max": 0.142857143}, "area_mm2": 24, "normal_force_N": 3.42857143},
+    {"pid": 40, "part_uid": null, "mid": 40, "method": "stress", "elements": 24, "free_thickness_mm": 0.05, "pressed_thickness_mm": 0.0428571429, "relaxed_thickness_mm": null, "pressure_MPa": {"min": 0.142857143, "p50": 0.142857143, "max": 0.142857143}, "area_mm2": 24, "normal_force_N": 3.42857143}
+  ],
+  "mesh": {"sha256": "5ec534b15ca3474a7585b464331d64fa100e342848539da29906951cae797042", "elements": 120, "nodes": 280, "rounding_mm": 1e-6},
+  "outputs": [
+    {"role": "pressed_deck", "name": "pressed.k", "sha256": "4e6af95e6b419473fca363e0682703dde2274dab551eb81f633a64c8c5f4e59b"},
+    {"role": "initial_stress", "name": "pressed_prestress.k", "sha256": "ec7495fccdff34a2b759ea2ac2df6b054110c15899ddf9936b4bc1dcaa9975d0", "lines_sha256": "fa6a87a292a241e535c9bffe8e0ec50fcf757d8dda15860c4f11c8b02b1ad1d1"},
+    {"role": "map", "name": "pressed_pressmap.csv", "sha256": "cb9dd39119ad88e4a7a5aa95a50d68aff7c8919f5483f313883e5e4b46bb9872"}
+  ],
+  "counts": {"written": 120, "in_deck": 120, "read_by_solver": null},
+  "assumptions": [
+    {"field": "materials[20].law", "used": "파트 20 modulus_MPa 1", "why": "압축 곡선 대신 탄성계수를 받았다", "effect": "직선으로 봤다. 큰 압축에서 힘을 작게 본다"},
+    {"field": "materials[20].verified", "used": "false", "why": "솔버가 이 재질에 적힌 초기 상태를 어떻게 받는지, 설정의 압축 법칙이 재질 카드와 같은 힘을 내는지 확인하지 못했다", "effect": "해석의 첫 응력이 적은 값과 다를 수 있다"},
+    {"field": "materials[30].verified", "used": "false", "why": "솔버가 이 재질에 적힌 초기 상태를 어떻게 받는지, 설정의 압축 법칙이 재질 카드와 같은 힘을 내는지 확인하지 못했다", "effect": "해석의 첫 응력이 적은 값과 다를 수 있다"},
+    {"field": "materials[40].law", "used": "파트 40 modulus_MPa 1", "why": "압축 곡선 대신 탄성계수를 받았다", "effect": "직선으로 봤다. 큰 압축에서 힘을 작게 본다"},
+    {"field": "materials[40].verified", "used": "false", "why": "솔버가 이 재질에 적힌 초기 상태를 어떻게 받는지, 설정의 압축 법칙이 재질 카드와 같은 힘을 내는지 확인하지 못했다", "effect": "해석의 첫 응력이 적은 값과 다를 수 있다"}
+  ],
+  "judge": null
+}

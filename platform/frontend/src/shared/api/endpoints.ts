@@ -8,6 +8,7 @@ import type {
   SessionFile, SessionSummary, SessionVisibility, TokenCreated, TokenInfo, User, DeckCompareResult, DeriveResult, SessionLineage,
   DeckOverview, DeckRef, PartSearch, SectionCompareResult, SurfaceMesh,
   ContactMetric, ReportAnalytics, ReportBehaviorClusters, ReportBlocks, ReportContactProfile, ReportHotspots, ReportMedia,
+  PressfitCheckResult, PressmapConfigResult,
 } from './types'
 
 // auth
@@ -918,3 +919,14 @@ export async function deckCompare(body: { a?: DeckPick; b: DeckPick; limit?: num
   return unwrap<DeckCompareResult>(data)
 }
 
+
+// 억지끼움 — 검사는 읽기, 설정 만들기는 세션에 YAML 과 합친 곡선을 남긴다. 파일은 번호나 이름
+export async function pressfitCheck(sessionId: string, body: { files: number[]; extra?: object }): Promise<PressfitCheckResult> {
+  const { data } = await api.post(`/sessions/${sessionId}/pressfit/check`, body)
+  return unwrap<PressfitCheckResult>(data)
+}
+export type PressfitPartRow = { path: string; pids: number[]; files?: number[]; extra?: object; method?: 'stress' | 'refgeom'; flipped?: boolean }
+export async function pressmapConfig(sessionId: string, body: { setinstall: number; model: number; parts: PressfitPartRow[]; drawn?: 'free' | 'installed' }): Promise<PressmapConfigResult> {
+  const { data } = await api.post(`/sessions/${sessionId}/pressfit/config`, body)
+  return unwrap<PressmapConfigResult>(data)
+}

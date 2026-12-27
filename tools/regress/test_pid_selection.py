@@ -917,11 +917,13 @@ NOCMD = "파트를 고르지 않는 명령이다"
 HINT = {"wrap": "대상 파트는 target_pid 에", "tetremesh": "대상 파트는 target_pids 에", "cnrb2spring": "대상 파트는 target_pids 에", "matswap": "pid · pids 에", "optimize": "pid · pids 에",
         "generate": "만들 파트의 번호는 pid 에", "refshell": "만들 파트의 번호는 pid 에", "meshfix": "대상 파트는 pid 에", "surfmesh": "대상 파트는 pids 에",
         "squeeze": "parts[] 항목의 pid 에", "iga": "targets[] 항목의 target_pid", "merge": "merge[] 항목의 pids 에", "ale": "ale_parts[] 항목의 pid 에", "cclip": "clips[] 항목의 pid 에",
+        "pressmap": "layers[] 항목의 pid 에",
         "load": "loads[] 항목의 part 에", "boundary": "boundaries[] 항목의 part 에", "rbe": "constraints[] · rbe[] 항목의 part 에", "contact": "contacts[] 항목의 slave · master 에",
         "assemble": "operations[] 항목 바로 아래에", "cnrb2solid": "이 명령은 모든 CNRB 를 바꾼다", "applyfold": "groups 파일의 parts 에", "extract-parts": "parts · part_titles 에"}
-STRICT = ("id_floor", "rebind_entities_after_remesh", "cad_solid_merge_to_deck", "apply_carryover_plan", "deck_variants", "place_fragment")   # 모르는 키를 늘 거절한다
+STRICT = ("id_floor", "rebind_entities_after_remesh", "cad_solid_merge_to_deck", "apply_carryover_plan", "deck_variants", "place_fragment",
+          "relaxbundle", "relaxjudge", "statetransfer")   # 모르는 키를 늘 거절한다
 FREE = ("generate-var", "battery", "update", "strip", "relax", "stabilize", "database", "implicit", "explicit", "modal", "modelmeta", "foldsurface", "stackwrap",
-        "linkage-fit", "section", "surfview", "stackdiagram", "cleanup-nodes", "export_solver", "decktables", "meshtables")
+        "linkage-fit", "section", "surfview", "stackdiagram", "cleanup-nodes", "export_solver", "decktables", "meshtables", "prestressgate")
 
 
 def part_m(bx):
