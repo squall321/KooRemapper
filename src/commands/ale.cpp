@@ -132,7 +132,7 @@ static int ale_modifySectionElform(std::vector<std::string>& lines,
     const AleCard c = ale_solidSection(lines, secid);
     if (c.line < 0) return -1;
     const int oldElform = ale_elformOf(lines[c.line], c.w);
-    lines[c.line] = kw_setField(lines[c.line], c.w, c.w, std::to_string(newElform));
+    lines[c.line] = kw_setCell(lines[c.line], 1, c.w, std::to_string(newElform));   // 쉼표 카드는 쉼표 카드로
     return oldElform;
 }
 
@@ -140,8 +140,7 @@ static std::string ale_duplicateSection(const std::vector<std::string>& lines,
     int oldSecid, int newSecid, int newElform) {
     const AleCard c = ale_solidSection(lines, oldSecid);
     if (c.line < 0) return "";
-    std::string dataLine = kw_setField(lines[c.line], 0, c.w, std::to_string(newSecid));   // 덱에서 베낀 줄 — 그 블록의 칸 폭
-    dataLine = kw_setField(dataLine, c.w, c.w, std::to_string(newElform));
+    const std::string dataLine = kw_setCell(kw_setCell(lines[c.line], 0, c.w, std::to_string(newSecid)), 1, c.w, std::to_string(newElform));   // 덱에서 베낀 줄 — 그 블록의 칸 폭
     const std::string suffix = c.w == ale_cw ? "" : c.w == 20 ? "+" : "-";                 // 덱 폭과 다른 블록에서 베꼈으면 그 폭을 말한다
     return "*SECTION_SOLID" + suffix + "\n$    SECID    ELFORM       AET\n" + dataLine + "\n";
 }
@@ -151,7 +150,7 @@ static bool ale_updatePartField(std::vector<std::string>& lines,
     for (const auto& p : KooRemapper::part_cards::parts(lines, ale_cw)) {
         if (p.pid != pid || !ale_plainPart(lines, p)) continue;
         const int w = kw_cardWidth(lines[p.kwLine], ale_cw);
-        lines[p.card] = kw_setField(kw_aligned(lines[p.card], w), fieldPos / 10 * w, w, std::to_string(newValue));   // fieldPos 는 표준 자리
+        lines[p.card] = kw_setCell(lines[p.card], fieldPos / 10, w, std::to_string(newValue));   // fieldPos 는 표준 자리 · 쉼표 카드는 쉼표 카드로
         return true;
     }
     return false;

@@ -14,6 +14,8 @@
   L-4 카드 뒤의 `$` 글은 남는다 · 쉼표 카드도 같은 번호를 받는다
   L-5 ★쉼표 카드는 쉼표 카드로 다시 적는다 — 바꾸지 않은 칸 · `$` 글은 바이트 그대로이고, 카드가 HGID 칸 앞에서 끝났고 번들에 *HOURGLASS 가 없으면 칸을 더하지 않는다(2026-12-26 —
       고정 칸으로 다시 적었다)
+  L-6 ★matdb(match_part 의 새 MID · 열재질의 TMID) · ale(*PART 와 새 섹션의 카드) · cclip 도 같다(2026-12-28 — cclip · ale · 열재질은 고정 칸으로 다시 적었고, matdb 의
+      새 MID 는 `$` 뒤의 글을 잃었다)
   R-1 ★리더 — 왼쪽 · 오른쪽이 섞인 카드(전에 나간 산출의 꼴)와 가운데 칸이 빈 카드를 칸으로 읽는다(`info --strict` rc 0)
 
 usage: test_part_card_left_align.py <KooRemapper 바이너리>
@@ -135,6 +137,23 @@ def main():
             say = ["1,%s,%s,0,%s,,0  $ my, part 7" % (want[1], want[2], want[4]), "1,%s,%s,,%s" % (want[1], want[2], want[4]), "1,%s,%s" % (want[1], want[2])]
             c.check("L-5 ★%s · %s — 쉼표 카드는 쉼표 카드로" % (op, fmt), got == say, (got, say))
 
+        # L-6 — 남길 칸은 그대로, 바뀐 칸은 오른쪽으로 붙인 고정 칸 덱의 산출과 같은 값
+        at = {"matdb · 열재질": (2, 7), "matdb · match_part 의 새 MID": (2,), "ale": (1, 2, 3, 4)}
+        for op, ks in at.items():
+            fixed = part(go(op, body(fmt, right))[2], "p1")
+            want = [fixed[i:i + w].strip() for i in range(0, len(fixed.rstrip()), w)]
+            got, say = [], []
+            for line, note in (("1,1, 1,0,7,,0", "  $ my, part 7"), ("1,1,1", "")):
+                cells = line.split(",")
+                cells += [""] * (max(ks) + 1 - len(cells))
+                for k in ks:
+                    cells[k] = want[k]
+                say.append(",".join(cells) + note)
+                got.append(part(go(op, body(fmt, line + note))[2], "p1"))
+            c.check("L-6 ★%s · %s — 쉼표 카드는 쉼표 카드로" % (op, fmt), got == say, (got, say))
+        o = go("ale", body(fmt, right).replace("*SECTION_SOLID\n" + "%*d%*d" % (w, 1, w, 1), "*SECTION_SOLID\n1,1, 0  $ my, section"))[2]
+        c.check("L-6 ★ale 이 베낀 섹션 카드 · %s — 쉼표 카드로" % fmt, "\n2,11, 0  $ my, section" in o, [l for l in o.splitlines() if "my, section" in l])
+
         mix = "1".ljust(w) + "%*d" % (w, 2) + "%*d" % (w, 2) + "0".ljust(w) + "%*d" % (w, 7)            # 섹션 2 · 재질 2 — 낱말로 읽으면 재질 20
         blank = "%*d" % (w, 1) + "%*d" % (w, 1) + "%*d" % (w, 2) + " " * w + "%*d" % (w, 7)              # EOSID 칸이 비었다
         two = ["*SECTION_SOLID", ("c", 2, 1), "*MAT_ELASTIC", ("c", 2, "7.85e-9", "210000.0", "0.3")]
@@ -142,6 +161,18 @@ def main():
             c.put("m.k", body(fmt, line, two))
             rc, log = c.run("info", "m.k", "--strict")
             c.check("R-1 %s%s · %s — info --strict 가 칸으로 읽는다" % ("★" if line is mix else "", name, fmt), rc == 0 and "정의되지" not in log, [l for l in log.splitlines() if "정의되지" in l or "ERROR" in l][:4])
+    # L-6 cclip — 파트 카드의 섹션 · 재질만 바꾼다
+    c.put("b.yaml", "output: board.k\nlx: 3.0\nly: 1.5\nlz: 0.5\nnx: 6\nny: 3\nnz: 1\nrho: 8.36e-9\nE: 131000.0\nnu: 0.3\nmid: 2\nsecid: 2\npid: 2\npart_title: CLIP\n")
+    c.run("generate", "box", "b.yaml")
+    L = open(c.path("board.k"), encoding="utf-8").read().split("\n")
+    i = next(k for k in range(L.index("CLIP") + 1, len(L)) if L[k][:1] != "$")
+    got = []
+    c.put("c.yaml", "model: m.k\noutput: o\nmode: analytic\nattach: none\nstress_output: embed\ncalibration:\n  point: {deflection: 0.15, force: 1.2}\n  tolerance: 0.05\nclips:\n  - pid: 2\n    overtravel: 0.15\n")
+    for line in ("2,2, 2,0,0,,0  $ my, part 7", "2,2,2"):
+        c.put("m.k", "\n".join(L[:i] + [line] + L[i + 1:]))
+        rc, log = c.run("cclip", "c.yaml")
+        got.append(part(open(c.path("o.k"), encoding="utf-8").read(), "CLIP") if rc == 0 else log[-300:])
+    c.check("L-6 ★cclip — 쉼표 카드는 쉼표 카드로", got == ["2,3,3,0,0,,0  $ my, part 7", "2,3,3"], got)
     return c.done()
 
 

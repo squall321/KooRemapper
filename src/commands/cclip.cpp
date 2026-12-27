@@ -803,10 +803,7 @@ int cc_removeSolidElements(std::vector<std::string>& lines, const std::set<int>&
 }
 
 std::string cc_updatePartLine(const std::string& ln, int newSecid, int newMid, int w) {
-    std::string r = kw_aligned(ln, w);
-    r = kw_setField(r, w, w, std::to_string(newSecid));       // 카드 폭으로(LONG 이면 20)
-    r = kw_setField(r, 2 * w, w, std::to_string(newMid));
-    return r;
+    return kw_setCell(kw_setCell(ln, 1, w, std::to_string(newSecid)), 2, w, std::to_string(newMid));   // 카드 폭으로(LONG 이면 20) · 쉼표 카드는 쉼표 카드로
 }
 
 // ---------------------------------------------------------------------------

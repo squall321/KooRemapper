@@ -20333,7 +20333,7 @@ static std::vector<std::string> md_substituteCardPid(const std::string& cardText
 }
 
 static std::string md_updatePartTmid(const std::string& partDataLine, int tmid, int cw = 10) {
-    return kw_setField(kw_aligned(partDataLine, cw), 7 * cw, cw, std::to_string(tmid));   // TMID 는 여덟째 칸 — LONG 이면 칸 폭 20
+    return kw_setCell(partDataLine, 7, cw, std::to_string(tmid));   // TMID 는 여덟째 칸 — LONG 이면 칸 폭 20 · 쉼표 카드는 쉼표 카드로
 }
 
 // newSid — 이 덱에 새로 쓰는 세트 번호(공용 세트 커서에서 받는다 · 3차 3판 L-16). DB 카드의 세트 번호는 DB 관례(DB MID + 800000)다 —
@@ -20572,16 +20572,9 @@ static std::vector<MdPartAt> md_partsAt(const std::vector<std::string>& lines, i
 }
 // 층마다 재질을 두는 *PART(_COMPOSITE · _STACKED_ELEMENTS) — 셋째 칸이 MID 가 아니다
 static bool md_layeredPart(const std::string& kw) { return kw.rfind("*PART_COMPOSITE", 0) == 0 || kw.rfind("*PART_STACKED", 0) == 0; }
-// 카드 줄의 k 째 칸을 새 번호로 — 쉼표 꼴은 칸을 다시 잇고, 고정폭은 그 칸만(공백으로 벌린 줄은 칸에 맞춰 놓고)
+// 카드 줄의 k 째 칸을 새 번호로 — 쉼표 카드는 그 토막만(다른 칸 · `$` 뒤의 글은 남는다), 고정폭은 그 칸만(공백으로 벌린 줄은 칸에 맞춰 놓고)
 static std::string md_setCell(const std::string& line, size_t k, int fw, int value) {
-    const int w = fw >= 20 ? 20 : 10;
-    if (!cards::commaCard(line)) return md_setField(kw_aligned(line, w), static_cast<int>(k) * w, w, value);
-    auto f = deckscan::cardFields(line, fw);
-    if (f.size() <= k) f.resize(k + 1);
-    f[k] = std::to_string(value);
-    std::string out;
-    for (size_t q = 0; q < f.size(); ++q) out += (q ? "," : "") + f[q];
-    return out;
+    return kw_setCell(line, static_cast<int>(k), fw >= 20 ? 20 : 10, std::to_string(value));
 }
 
 // 파트를 새 MID 로 옮기면 옛 MID 의 덧붙임(*MAT_ADD_EROSION …)은 따라오지 않는다 — 있으면 말한다
