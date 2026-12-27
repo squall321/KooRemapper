@@ -21,6 +21,7 @@
 #include "parser/DeckScan.h"
 #include "parser/ElementCardLayout.h"
 #include "parser/FoamReference.h"
+#include "parser/IdAllocator.h"
 #include "parser/IdRefs.h"
 #include "parser/IncludeClosure.h"
 #include "parser/KFileReader.h"
@@ -67,6 +68,11 @@ double norm(const V3& a) { return std::sqrt(dot(a, a)); }
 V3 cross(const V3& a, const V3& b) { return {{a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]}}; }
 std::string g(double v) { char b[32]; std::snprintf(b, sizeof(b), "%.4g", v); return b; }
 std::string i10(long long v) { char b[32]; std::snprintf(b, sizeof(b), "%10lld", v); return b; }
+// 덱에 있는 가장 큰 번호 위로 새 번호 하나 — 정수 상한을 넘으면 넘친 번호를 적지 않고 멈춘다
+int above(int& top, const char* what) {
+    if (top >= 2147483647) throw Stop(kRefused, ids::limitWhy(what, static_cast<long long>(top) + 1));
+    return ++top;
+}
 std::string e10(double v) { char b[32]; std::snprintf(b, sizeof(b), "%10.3E", v); return b; }
 
 template <class C> std::string some(const C& ids, size_t n = 10) {
@@ -497,7 +503,7 @@ void Job::sortContacts() {
             k.why = none ? "두 쪽 모두 묶음 밖이다" : single ? "묶음 안에는 한 부품뿐이다" : "한쪽이 묶음 밖이다";
         } else {
             k.action = "kept";
-            k.interface = e.def.idCid ? e.def.idCid : ++nextContact;
+            k.interface = e.def.idCid ? e.def.idCid : above(nextContact, "접촉 번호");
             const std::string t = cards::upper(e.def.type);
             const bool bonded = has(t, "TIED") || has(t, "TIEBREAK");
             if (bonded && asSliding) {
@@ -819,7 +825,7 @@ void Job::rigidFix() {
         const int w = b.width >= 20 ? 20 : 10;
         const std::string pad(static_cast<size_t>(w - 10), ' '), fixed = pad + "       1.0" + pad + i10(7) + pad + i10(7);   // CMO 1 · CON1 7 · CON2 7 — 병진과 회전을 모두 붙든다
         if (!others.count(kv.first)) { instead[data[1]] = {fixed}; keep[data[1]] = 0; continue; }
-        ++newMid;                                            // 다른 부품도 쓰는 재질이다 — 한 벌을 베껴 고정한다
+        above(newMid, "재질 번호");                           // 다른 부품도 쓰는 재질이다 — 한 벌을 베껴 고정한다
         std::string head = L()[data[0]];
         cardcut::setField(head, w, 0, std::to_string(newMid));
         Lines copy{L()[b.keyword]};
@@ -1019,6 +1025,8 @@ std::string Job::solveCards(Json& solve) {
     if (implicit) {
         end = relaxTime > 0 ? relaxTime : 1.0;
         const double out = 0.5 * end;                        // 안정화 스프링은 절반에서 걷는다 — 뒤의 절반은 스프링 없이 균형인지 보는 구간이다
+        if (nextCurve >= 999999999)                          // DTMAX 는 곡선을 음수로 가리킨다 — 열 자리 번호면 부호까지 11 자라 열 칸을 넘친다
+            throw Stop(kRefused, "곡선 번호 " + std::to_string(nextCurve) + " 위로는 새 곡선을 낼 수 없다 — *CONTROL_IMPLICIT_AUTO 의 DTMAX 가 음수로 가리키므로 999999999 까지다. 덱의 곡선 번호를 낮춘 뒤 다시 돌린다");
         const int lc = ++nextCurve;
         every = end / 100;
         s += "*CONTROL_TERMINATION\n" + e10(end) + "\n";
@@ -1066,7 +1074,7 @@ std::string Job::solveCards(Json& solve) {
     for (const char* k : {"GLSTAT", "MATSUM", "RCFORC", "NODOUT"}) s += std::string("*DATABASE_") + k + "\n" + e10(every) + i10(3) + "\n";   // BINARY 3 — 글로도 낸다
     s += "*DATABASE_BINARY_D3PLOT\n" + e10(implicit ? end / 10 : end) + "\n*DATABASE_HISTORY_NODE\n";
     for (size_t i = 0; i < watch.size(); ++i) s += i10(watch[i]) + (i % 8 == 7 || i + 1 == watch.size() ? "\n" : "");
-    const int all = ++nextSet;
+    const int all = above(nextSet, "세트 번호");
     std::vector<int> ps;
     for (const auto& kv : ring) ps.push_back(kv.first);
     s += "$ relaxbundle: every part of the bundle\n*SET_PART_LIST\n" + i10(all) + "\n";
@@ -1202,7 +1210,7 @@ void Job::go() {
     // 고정
     std::string add;
     if (!held.empty()) {
-        const int sid = ++nextSet;
+        const int sid = above(nextSet, "세트 번호");
         add += "$ relaxbundle: cut boundary\n*SET_NODE_LIST\n" + i10(sid) + "\n";
         size_t i = 0;
         for (int n : held) { add += i10(n) + (i % 8 == 7 || i + 1 == held.size() ? "\n" : ""); ++i; }

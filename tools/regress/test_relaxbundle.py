@@ -286,6 +286,18 @@ def main(binary):
                              ("모르는 풀이", CONF + "solver: magic\n", 1), ("core 를 뺀다고도 적었다", CONF + "neighbors: {exclude: [20]}\n", 1), ("없는 덱", CONF.replace("full.k", "none.k"), 1)):
         rc, t2, j2, msg = go(conf, full)
         r.check("%s — %d · 덱이 없다" % (name, code), rc == code and "[ERROR]" in msg and not t2, (rc, msg))
+    top = 2147483647
+    two = CONF.replace("output", "neighbors: {rings: 2}\noutput")               # 아래 판(10)과 그 밑(70)이 강체 재질 하나를 나눠 쓴다 — 바깥 것만 고정하느라 재질을 베낀다
+    for name, conf, at, room, top in (("세트", CONF, lambda n: {"extra": ["*SET_NODE_LIST", c10(n), c10(10001)]}, 2, top),
+                                 ("곡선", CONF, lambda n: {"extra": ["*DEFINE_CURVE", c10(n), "%20s%20s" % (0.0, 1.0), "%20s%20s" % (1.0, 1.0)]}, 1, 999999999),   # 음수로 가리키는 칸이라 아홉 자리까지다
+                                 ("접촉", CONF, lambda n: {"contacts": CONTACTS[:-1] + [contact("TIED_SURFACE_TO_SURFACE", 91, 92, n, "far tie")]}, 1, top),
+                                 ("재질", two, lambda n: {"mid": {10: 4}, "extra": ["*MAT_ELASTIC", c10(n, "7.85E-9", "2.0E5", 0.3)]}, 1, top)):
+        for n in (top - room, top - room + 1, top):
+            rc, t2, j2, msg = go(conf, deck(B, **at(n)))
+            if n == top - room:
+                r.check("%s 번호가 %d — 한도까지 쓴다" % (name, n), rc == 0 and str(top) in t2 and "-21474" not in t2 and all(len(l) <= 80 for l in t2.split("\n")), (rc, msg))
+            else:
+                r.check("%s 번호가 %d — 넘친 번호를 쓰지 않고 4 · 까닭에 한도 · 덱이 없다" % (name, n), rc == 4 and str(top) in msg and "낮춘 뒤" in msg and not t2, (rc, msg))
     rc, t2, j2, msg = go(text=full)
     rc, t3, j3, msg = go(CONF.replace("40]", "40, 90]"), keep=True)
     r.check("거절해도 앞서 낸 덱은 그대로 · 기록은 거절이라고 적는다", rc == 4 and t3 == t2 and j3["status"] == "refused", (rc, msg))
