@@ -2796,7 +2796,7 @@ bases: [examples/deck_variants/basis.json]
 output: variants
 """},
    cmds=["KooRemapper deck_variants dv.yaml"],
-   outputs=["variants/e31dd727fc07/deck_variants.json", "variants/e31dd727fc07/335403367e40.k"],
+   outputs=["variants/eba5060a5feb/deck_variants.json", "variants/eba5060a5feb/335403367e40.k"],
    notes=["포털 계약 v1.7 §7(설계 변수 · 후보) · §8(모프 기저) — 사용자 결정 12-12 「기저 적용과 덱 변수는 한 C++ op(기준 덱 한 번 읽고 후보 N 개 · 번호 그대로 검사 ·",
           "  같은 품질 관문 · CLI SIF 에서도 같은 op)」. 예제는 StepForge 기저 표본 그대로(rib_t — push_face · valid [0.8, 2.0]) + 셸 두께 하나",
           "variables — 계약 §7 변수 정의 JSON 배열. kind morph_basis | deck_param(cad_op 는 거절 — 그 설계안의 덱을 model 로 주라) · 이름 [a-z0-9_]{1,40} ·",
