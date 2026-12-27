@@ -172,6 +172,17 @@ def main():
         rc, left, warn, log, _ = run(d, "explicit", deck(two + fn + STD.block("*LOAD_BODY_Z", (1, 1.0, 7))))
         check("T 남는 곡선 함수 7 의 LC5 는 남고, 지우는 함수 8 의 LC9 는 지운다", left == ["1", "5", "7"] and len(warn) == 1 and "7(*LOAD_BODY_Z)" in warn[0]
               and "5(*DEFINE_CURVE_FUNCTION 7)" in warn[0], (left, warn, log))
+        # `_ID` 카드는 벌마다 ID 줄이 온다 — 둘째 벌의 ID 줄을 카드로 읽어, 제목이 `10mm` 면 DOF 10 의 덧카드가 있다고 보고 그 벌의 카드를 건너뛰었다(2026-12-28)
+        two5 = STD.curve(5, 1) + STD.curve(9, 1)
+        first, wide = "        11 first", "        12" + "x" * 60 + "20"
+        for name, kw, cards, keep in (("제목이 10mm", "*BOUNDARY_PRESCRIBED_MOTION_SET_ID", (first, (1, 1, 2, 1), "        1210mm", (2, 2, 2, 5)), True),
+                                      ("여덟째 칸까지 이어진 제목", "*LOAD_SEGMENT_ID", (first, (1, 1.0, 0, 1, 2, 3, 4), wide, (5, 1.0, 0, 5, 6, 7, 8)), True),
+                                      ("첫 벌에 덧카드", "*BOUNDARY_PRESCRIBED_MOTION_SET_ID", (first, (1, 10, 2, 1), (0.0, 0.0), "        12 b", (2, 2, 2, 5)), True),
+                                      ("ID 줄 하나에 카드 둘", "*LOAD_SEGMENT_SET_ID", (first, (1, 1, 1.0), (2, 5, 1.0)), True),
+                                      ("ID 줄의 번호가 5", "*LOAD_SEGMENT_ID", (first, (1, 1.0, 0, 1, 2, 3, 4), "         5 b", (1, 1.0, 0, 5, 6, 7, 8)), False),
+                                      ("제목의 넷째 낱말이 5", "*BOUNDARY_PRESCRIBED_MOTION_SET_ID", (first, (1, 1, 2, 1), "        12 drop test 5 mm", (2, 2, 2, 1)), False)):
+            rc, left, warn, log, _ = run(d, "explicit", deck(STD.curve(1, 0) + two5 + STD.block(kw, *cards)))
+            check("D %s · %s — 곡선 5 는 %s" % (kw, name, "남긴다" if keep else "아무도 가리키지 않아 지운다"), rc == 0 and left == (["1", "5"] if keep else ["1"]), (left, warn, log))
         chain = STD.curve(7, 1, "_FUNCTION", "LC5") + STD.curve(6, 1, "_FUNCTION", "LC7+LC7")
         rc, left, warn, log, _ = run(d, "explicit", deck(two + chain + STD.block("*LOAD_BODY_Z", (1, 1.0, 6))))
         check("T 함수가 함수를 부르면(6 → 7 → 5) 끝까지 남는다", left == ["1", "5", "7", "6"] and len(warn) == 1, (left, warn, log))

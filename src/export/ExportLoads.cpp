@@ -60,7 +60,6 @@ Vec3 product(const Frame& a, const Vec3& v) { return {{dot(a[0], v), dot(a[1], v
 const char* const kRigidNode = "강체에 든 절점의 몫은 강체의 기준 절점에 걸었다 — LS-DYNA 는 강체 절점에 걸지 말라고 한다. 병진만 걸었으면 강체의 회전은 풀려 있다";
 const char* const kNoStep = "스텝을 쓰지 않는 덱이라(끝 시각이 없거나 이 대상이 풀지 못하는 해석이다) 시간에 따른 카드를 적을 자리가 없다";
 const char* const kHeldAndMoved = "SPC 로도 붙잡은 절점 자유도는 강제 운동만 걸었다 — LS-DYNA 가 어느 쪽을 따르는지는 확인하지 않았다";
-const char* const kSecondCard = "ID 카드가 붙은 블록의 둘째 카드부터는 읽지 않았다";
 
 struct Planner {
     Planner(const Model& model, const Physics& physics, const Materials& materials, const LoadTarget& target, Ledger& led) : m(model), ph(physics), mats(materials), t(target), d(model, led) {}
@@ -439,7 +438,7 @@ struct Planner {
     void spc(size_t b, bool sets, bool id) {
         const int bi = static_cast<int>(b);
         for (size_t k = id ? 1 : 0; k < d.cards[b].data.size(); ++k) {
-            if (id && k > 1) { d.lost(bi, kSecondCard, d.cards[b].data.size() - k); break; }
+            if (id && m.deck.idLines.count(d.cards[b].data[k])) continue;
             std::string bad;
             const Row r = d.row(b, k, &bad);
             const int who = r.id(0), cid = r.id(1);
@@ -466,7 +465,7 @@ struct Planner {
     void motion(size_t b, const std::string& what, bool id) {
         const int bi = static_cast<int>(b);
         for (size_t k = id ? 1 : 0; k < d.cards[b].data.size(); ++k) {
-            if (id && k > 1) { d.lost(bi, kSecondCard, d.cards[b].data.size() - k); break; }
+            if (id && m.deck.idLines.count(d.cards[b].data[k])) continue;
             std::string bad;
             const Row r = d.row(b, k, &bad);
             const int who = r.id(0), dof = r.id(1), vad = r.id(2);
@@ -782,6 +781,7 @@ struct Planner {
         const auto& data = d.cards[b].data;
         std::map<std::tuple<int, double, double>, size_t> group;                                           // *LOAD_SEGMENT — 같은 곡선 · 배율 · AT 을 하나로
         for (size_t k = id ? 1 : 0; k < data.size(); ++k) {
+            if (id && m.deck.idLines.count(data[k])) continue;
             std::string bad;
             const Row r = d.row(b, k, &bad);
             const size_t at0 = segment ? 0 : 1;
@@ -906,7 +906,7 @@ struct Planner {
     void nodeSet(size_t b, bool id, bool failure) {
         const int bi = static_cast<int>(b);
         for (size_t k = id ? 1 : 0; k < d.cards[b].data.size(); ++k) {
-            if (id && k > 1) { d.lost(bi, kSecondCard, d.cards[b].data.size() - k); break; }
+            if (id && m.deck.idLines.count(d.cards[b].data[k])) continue;
             std::string bad;
             const Row r = d.row(b, k, &bad);
             const int sid = r.id(0), dof = failure ? 7 : r.id(1);

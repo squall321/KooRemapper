@@ -130,13 +130,6 @@ bool wholly(const std::string& kw) {
 bool ends(const std::string& s, const char* t) { const size_t n = std::strlen(t); return s.size() > n && s.compare(s.size() - n, n, t) == 0; }
 bool matches(const Row& r, const std::string& kw) { const size_t n = std::strlen(r.key); return r.key[n - 1] == '*' ? kw.compare(0, n - 1, r.key, n - 1) == 0 : kw == r.key; }
 
-// `*SET_NODE_LIST_TITLE` · 옵션 `SET_SHELL` 의 종류
-char setKind(const std::string& word) {
-    static const std::pair<const char*, char> k[] = {{"NODE", 'n'}, {"PART", 'p'}, {"SEGMENT", 's'}, {"SHELL", 'e'}, {"SOLID", 'h'}, {"TSHELL", 't'}};
-    const std::string w = word.substr(0, word.find('_'));
-    for (const auto& x : k) if (w == x.first) return x.second;
-    return w.rfind("SLD", 0) == 0 ? 'h' : w.rfind("TSH", 0) == 0 ? 't' : 'x';   // SET_SLDIO · SET_SLDF1 … · SET_TSHIO
-}
 int cellWidth(const std::vector<std::string>& L, size_t kwLine, int fw) { return keywordFieldWidth(L[kwLine], fw) >= 20 ? 20 : 10; }
 int whole(const std::vector<std::string>& f, size_t k) { int v = 0; return k < f.size() && cards::flagInt(f[k], v) ? v : 0; }
 
@@ -187,8 +180,7 @@ std::vector<Id> defined(const std::vector<std::string>& L, int fw) {
             const int id = whole(f, 0);
             if (id > 0) out.push_back({kind, id, b.data[k], named && first ? deckscan::trim(L[b.data[k - 1]]) : std::string(), kind == 'f' ? above(b.data[k]) : std::string()});
         };
-        if (b.kw.rfind("*SET_", 0) == 0) add(setKind(b.kw.substr(5)), first, true);
-        else if (b.kw.rfind("*DEFINE_CURVE", 0) == 0 || b.kw.rfind("*DEFINE_TABLE", 0) == 0 || b.kw.rfind("*DEFINE_FUNCTION", 0) == 0) add('f', first, true);
+        if (const char kind = setOrCurve(b.kw)) add(kind, first, true);
         else if (b.kw.rfind("*HOURGLASS", 0) == 0) for (size_t k = first; k < b.data.size(); k += first + 1) add('H', k, true);
         else if (cards::isThermalMaterialKeyword(first ? b.kw.substr(0, b.kw.size() - 6) : b.kw)) for (size_t k = first; k < b.data.size(); ++k) add('T', k, k == first);   // 줄 수가 재질마다 달라 줄마다 본다
     }
@@ -326,14 +318,7 @@ void references(const std::vector<std::string>& L, int fw, const std::function<v
         std::vector<std::vector<std::string>> text;
         for (size_t k = 0; k < b.data.size(); ++k) text.push_back(cells(k));
         const auto cellKind = [&](size_t row, size_t k) {   // 번호 줄을 가릴 때의 칸 갈래
-            const std::string s = k < text[row].size() ? text[row][k] : std::string();
-            double v = 0;
-            if (s.empty()) return IdCell::Blank;
-            if (cards::wholeReal(s, v)) return IdCell::Number;
-            const size_t at = s[0] == '-' || s[0] == '+' ? 1 : 0;
-            if (at < s.size() && s[at] == '<') return IdCell::Known;
-            if (at >= s.size() || s[at] != '&' || s.find(' ') != std::string::npos) return IdCell::Text;
-            return params().count(deckscan::upper(s.substr(at + 1))) ? IdCell::Known : IdCell::Unknown;
+            return idCell(k < text[row].size() ? text[row][k] : std::string(), [&](const std::string& name) { return params().count(deckscan::upper(name)) > 0; });
         };
         std::vector<std::string> curves;
         const bool counted = bat::curveCells(b.kw, text, curves);

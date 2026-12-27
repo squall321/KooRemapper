@@ -5130,7 +5130,8 @@ strip: false          # true: 키워드 제거만 (삽입 없음)
 >   `_THERMAL_LOAD_CURVE` · `_THERMAL_VARIABLE`) · `*BOUNDARY_PRESCRIBED_MOTION_*`(NODE · SET · RIGID) · `*INITIAL_STRESS_SECTION` ·
 >   `*INITIAL_AXIAL_FORCE_BEAM` · `*DAMPING_GLOBAL` · `_PART_MASS` · 접촉(LCIDAB · 음수인 DEPTH · BSORT · DPRFAC · DTSTIF) ·
 >   `*MAT_PIECEWISE_LINEAR_PLASTICITY` · `*MAT_ADD_THERMAL_EXPANSION` · `*AIRBAG_LINEAR_FLUID` · `*CONTROL_TIMESTEP` · `*DATABASE_*` 의 LCUR · LCDT.
->   인클루드 안의 카드도 봅니다.
+>   인클루드 안의 카드도 봅니다. `_ID` 카드는 벌마다 온 ID 줄을 빼고 봅니다(2026-12-28 — 예전에는 둘째 벌의 제목이 `10mm` 처럼 수로 시작하면
+>   그 벌의 카드를 건너뛰어, 가리키는 곡선을 말없이 지웠습니다).
 > - 한 다리 건넌 참조 — `*DEFINE_TABLE` 이 차례로 무는 곡선 · `*DEFINE_TABLE_2D` · `_3D` 의 점 카드 · `*DEFINE_CURVE_DUPLICATE` · 남는
 >   `*DEFINE_CURVE_FUNCTION` 의 글 속 `LCn`.
 > - 위에 없는 카드는 곡선 칸을 모릅니다. 곡선은 지우고, 같은 수가 그 카드에 있으면 `[WARN] … 곡선 칸을 모르는 카드에 있다 — 곡선 5(*CONSTRAINED_…)` 로
@@ -10593,6 +10594,9 @@ UG = Abaqus Analysis User's Guide 2016, ER = ANSYS Element Reference 18.2, gmsh 
     오류 100103 으로 멈추고 `3x` 는 말없이 3 으로 읽는다). 덱에 없는 절점 · 파트 · 요소가 섞인 세트는 몇 개가 빠지는지 `approx` 로 말하고(starter 의 경고 1902), 없는 절점을 쓰는 세그먼트는 빼고 적는다(그대로면 오류 1903).
     `LONG`(20 칸) 카드와 `_GENERAL` 세트의 멤버 줄(옵션마다 번호인 칸만)도 같다. 솔리드 세트에 든 두께 셸과 보 세트에 든 안전띠는 있는 요소로 센다.
   - `_ID` 카드에 ID 줄을 하나만 적고 카드를 이어 적은 블록에서, 정의가 없는 `&변수` 하나뿐인 카드도 카드로 읽는다(2026-12-26 — 전엔 제목으로 보아 그 하중을 말없이 뺐다).
+  - 벌마다 온 ID 줄은 번호만 있거나 제목이 숫자 하나(`2  200`)여도 ID 줄로 읽는다(네 대상 모두 · 2026-12-28 — 전엔 카드로 읽어 「세트 2 이 덱에 없다」 며 하중을 뺐다). `*LOAD_SEGMENT_SET_ID` · `*LOAD_SHELL_*_ID` ·
+    `*CONSTRAINED_NODE_SET_ID` 는 두 칸으로도 카드가 되므로, 그 번호의 세트와 곡선이 덱에 있으면 카드로 읽는다. 어느 쪽인지 가를 수 없는 줄은 읽은 쪽을 `approx` 로 말한다. Abaqus · ANSYS 는 이 카드들과 구속 · 강제 운동 · 묶음의
+    둘째 벌부터도 옮긴다(전엔 첫 벌만 옮기고 나머지를 뺐다).
   - 절점마다 적은 초기 속도(`*INITIAL_VELOCITY_NODE`)는 LS-DYNA 에서 늘 이기는데(Vol_I 28-123 비고 2), starter 는 카드의 차례와 상관없이 세트로 준 속도로 그것을 덮는다. 그 절점을 세트 카드의 NSIDEX 에
     넣어 적은 속도를 지킨다(2026-12-26). 뒤 세트에 0 을 주어 앞의 속도를 지우는 카드도 starter 가 읽지 않아, VX 에 `1.0E-20` 을 적는다. 이 전 판은 둘 다 앞의 속도로 움직이는데 `exact` 라 했다(셸 두 장을
     엔진으로 풀어 잰 값 — 500 mm/s 를 준 판이 1000 mm/s 로, 0 을 준 판도 1000 mm/s 로 갔다).

@@ -35,6 +35,7 @@
   Z4 점용접(*CONSTRAINED_SPOTWELD → 힘으로 끊어지는 강체) · 일반 용접의 빈 칸 · 입자만 있는 덱
   Z5 점용접 절점을 가리키는 카드 — 구속 · 강제 운동 · 초기 속도 · 파트를 고른 중력이 용접(강체) 때문에 사라지지 않는다
   Z6 강체 벽과 강체 · 점용접 · 묶는 접촉의 절점 — starter 가 벽에서 뺀다. LS-DYNA 와 달라지는 벽만 그렇게 말한다
+  Z8 둘째 벌의 제목이 숫자 하나인 ID 줄 — 카드로 읽지 않는다 · 가를 수 없는 줄은 말한다
   Z7 초기 속도 — 절점마다 적은 속도를 세트의 속도가 덮지 않는다 · 뒤 세트에 준 0 이 먹는다
 
 usage: test_export_openradioss.py <KooRemapper 바이너리>
@@ -3103,6 +3104,29 @@ def titles(run):
     check("★한 벌이 두 줄인 카드(BIRTH_DEATH) — 둘째 줄을 ID 줄로 읽지 않는다", "변수" not in run.why(BD) and "BIRTH 0. · DEATH 0.5" in run.why(BD) and "BIRTH 0.1 · DEATH 0.6" in run.why(BD), run.why(BD))
 
 
+def number_titles(run):
+    """둘째 벌부터의 ID 줄에 번호만 있거나 제목이 숫자 하나인 꼴(「2  200」)을 카드로 읽어, 없는 세트와 곡선을 가리킨다며 하중을 뺐다(2026-12-28)."""
+    print("Z8 둘째 벌의 제목이 숫자 하나인 ID 줄")
+    base = TWO + CV + ["*DEFINE_CURVE", f10(4)] + ["%20g%20g" % q for q in ((0, 1), (9, 1))]
+    base += ["*SET_NODE_LIST", f10(11), f10(1, 2), "*SET_NODE_LIST", f10(12), f10(3, 4), "*SET_SEGMENT", f10(13), f10(1, 2, 3, 4), "*SET_SEGMENT", f10(14), f10(5, 6, 7, 8)]
+    PRE = "*LOAD_SEGMENT_SET_ID"
+    kinds = {PRE: (f10(13, 3, 1.0), f10(14, 4, 2.0)), "*LOAD_SEGMENT_ID": (f10(3, 1.0, 0.0, 1, 2, 3, 4), f10(4, 2.0, 0.0, 5, 6, 7, 8)), "*CONSTRAINED_NODE_SET_ID": (f10(11, 1), f10(12, 2)),
+             "*BOUNDARY_SPC_SET_ID": (f10(11, 0, 1), f10(12, 0, 0, 1)), "*BOUNDARY_SPC_NODE_ID": (f10(5, 0, 1), f10(6, 0, 0, 1)), "*BOUNDARY_PRESCRIBED_MOTION_SET_ID": (f10(11, 1, 0, 3, 1.0), f10(12, 2, 0, 4, 1.0))}
+    for kw, (a, b) in kinds.items():
+        for name, x, y in (("번호만", f10(1), f10(2)), ("숫자 하나", f10(1, 100), f10(2, 200)), ("왼쪽에 붙인 숫자", f10(1) + "100", f10(2) + "200")):
+            rc, o, _ = run(base + [kw, x, a, y, b])
+            check("%s%s — 둘째 벌의 ID 줄이 %s: 두 벌을 그대로 남긴다" % ("" if name == "번호만" else "★", kw, name), rc == 3 and o.of(kw) == [[x, a, y, b]] and run.cls(kw) in ("exact", "approx") and "덱에 없다" not in run.why(kw), (o and o.of(kw), run.why(kw)))
+    # 어느 쪽으로도 읽히는 줄 — 하나만 덱에 있으면 ID 줄로 읽되 그렇게 말하고, 다 있으면 전처럼 카드로 읽되 말한다
+    rc, o, _ = run(base + [PRE, f10(1, 100), f10(13, 3, 1.0), f10(14, 200), f10(14, 4, 2.0)])
+    check("★ID 줄의 번호가 있는 세트의 번호면 — 두 벌을 남기고 그렇게 읽었다고 말한다", len(first(o, PRE)) == 4 and run.cls(PRE) == "approx" and "「14 200」" in run.why(PRE) and "ID 줄(번호 · 제목)로 읽었다" in run.why(PRE), (o.of(PRE), run.why(PRE)))
+    rc, o, _ = run(base + [PRE, f10(1, 100), f10(13, 3, 1.0), f10(14, 4), f10(14, 4, 2.0)])
+    check("★번호와 제목이 둘 다 있는 것의 번호면 — 카드로 읽었다고 말한다", run.cls(PRE) == "approx" and "「14 4」" in run.why(PRE) and "카드로 읽었다" in run.why(PRE), (o.of(PRE), run.why(PRE)))
+    # 진짜 덱 결함은 그대로 말한다 — ID 줄이 하나뿐인 블록 · 마지막 줄 · 다음 줄도 서지 않는 줄
+    for name, rows in (("ID 줄 하나 · 카드 넷", [f10(13, 3, 1.0), f10(14, 4, 1.0), f10(13, 99), f10(14, 4, 2.0)]), ("마지막 줄", [f10(13, 3, 1.0), f10(13, 99)]), ("다음 줄도 없는 세트", [f10(13, 3, 1.0), f10(2, 200), f10(77, 4, 1.0)])):
+        rc, o, _ = run(base + [PRE, f10(1) + "a"] + rows)
+        check("없는 것을 가리키는 카드(%s)는 그대로 덱 결함으로 말한다" % name, run.cls(PRE) == "dropped" and "덱에 없다" in run.why(PRE), (o.of(PRE), run.cls(PRE), run.why(PRE)))
+
+
 def stops(run):
     """starter 가 큰 소리로 멈추는데 우리가 먼저 말하지 않던 자리(모두 starter 로 재 봄, 2026-12-26)."""
     print("Z2 멈추는 것을 먼저 말하기")
@@ -3191,7 +3215,7 @@ def main():
     root = tempfile.mkdtemp(prefix="koorm_export_or_")
     try:
         run = Run(os.path.abspath(sys.argv[1]), root)
-        for f in (mesh, curve, scales, rigid, contact, parts, laminate, substitutes, viscous, loads, refs, forms, variables, undefined, pointers, lost, unread, named, numbers, scoped, options, received, blanks, rubbers, remarks, named_away, beam_cards, marks, stacked, commas, frictions, particles, erosion, members, titles, stops, layers, spot_welds, weld_nodes, wall_nodes, speeds, ledger):
+        for f in (mesh, curve, scales, rigid, contact, parts, laminate, substitutes, viscous, loads, refs, forms, variables, undefined, pointers, lost, unread, named, numbers, scoped, options, received, blanks, rubbers, remarks, named_away, beam_cards, marks, stacked, commas, frictions, particles, erosion, members, titles, number_titles, stops, layers, spot_welds, weld_nodes, wall_nodes, speeds, ledger):
             f(run)
     finally:
         shutil.rmtree(root, ignore_errors=True)

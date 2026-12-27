@@ -51,7 +51,9 @@ bool scanBatteryIds(const std::string& deck, ShiftResult& res, std::string& err)
 
 // 키워드 블록 하나가 가리키는 곡선 번호 칸의 글(부호 · &이름 그대로)을 out 에 더한다 — 위 걸음이 아는 카드에, 곡선을 가리키는 하중 · 경계 · 출력 카드를
 // 읽기만으로 더 안다(implicit · modal · explicit 의 이완 곡선 지우기 · 2026-12-22). keyword 는 대문자 · 칸폭 접미사 없이, cards 는 주석을 뺀
-// 카드마다의 칸 글(쉼표 · LONG 을 가른 뒤 · 제목 줄도 한 장)이다. 표가 모르는 카드면 false. 접촉은 여기서 읽지 않는다(`ct_parseContacts` 가 정본)
+// 카드마다의 칸 글(쉼표 · LONG 을 가른 뒤 · 제목 줄도 한 장)이다. 표가 모르는 카드면 false. 접촉은 여기서 읽지 않는다(`ct_parseContacts` 가 정본).
+// `_ID` 카드의 ID 줄은 벌마다 올 수도 하나만 올 수도 있어 cardids::idRows 가 글로 가리고, 가를 수 없는 줄은 카드로 본다(2026-12-28 — 예전엔 늘 하나뿐이라고 보아, 둘째 벌의
+// 제목이 `10mm` 면 그 벌이 가리키는 이완 곡선을 말없이 지웠다)
 bool curveCells(const std::string& keyword, const std::vector<std::vector<std::string>>& cards, std::vector<std::string>& out);
 
 // ── 어디에 놓나 (2026-11-08 · 6차 검토 G3) ──────────────────────────────────────────────────────────────────────────────
