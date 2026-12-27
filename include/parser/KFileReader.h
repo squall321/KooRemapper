@@ -94,7 +94,7 @@ private:
     int  deckFw_ = 8;   // *KEYWORD 가 정한 덱 기본 정수 칸 폭(8/10/20) — Vol_I 19305-19360
     bool keywordCardSeen_ = false;   // 첫 `*KEYWORD` 카드를 읽었다 — 그 뒤 카드는 폭을 정하지 않는다(2026-11-22)
     mutable std::string intOverflow_;  // 정수 상한을 넘는 정수의 첫 자리(「N째 줄의 정수 …」) — 있으면 읽기 끝에 거절한다
-    bool variableMaterial_ = false;    // 읽은 재질 카드에 `&변수` 가 있다 — 다 읽은 뒤 *PARAMETER 의 값으로 한 번 더 읽는다
+    bool variableMaterial_ = false;    // 읽은 재질 카드에 `&변수` 나 `<식>` 이 있다 — 다 읽은 뒤 *PARAMETER 의 값으로 한 번 더 읽는다
     void solveVariableMaterials(std::istream& file);
     std::string includesOf_;           // 읽는 줄의 *INCLUDE 를 풀 주 덱의 경로 — 비면 따라가지 않는다(줄로 받은 덱 · 이미 펼친 덱)
     Mesh openDeck(const std::string& filename, const std::string& includesOf);

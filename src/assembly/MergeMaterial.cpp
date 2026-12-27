@@ -39,14 +39,14 @@ Cell realCell(const std::vector<std::string>& f, size_t i) {
     Cell c;
     c.text = cell(f, i);
     if (c.text.empty()) return c;
-    c.kind = carryover::realField(c.text, c.v) ? Cell::Kind::Number : c.text.find('&') != std::string::npos ? Cell::Kind::Variable : Cell::Kind::Text;
+    c.kind = carryover::realField(c.text, c.v) ? Cell::Kind::Number : c.text.find_first_of("&<") != std::string::npos ? Cell::Kind::Variable : Cell::Kind::Text;
     return c;
 }
 
 // 실수 칸(빈 칸은 0) — 수가 아니면 처음 것을 why 에
 double number(const Cell& c, const char* what, std::string& why) {
     if (c.kind == Cell::Kind::Variable || c.kind == Cell::Kind::Text) {
-        if (why.empty()) why = std::string(what) + " 칸이 수가 아니다(" + c.text + (c.text[0] == '&' ? " — 값을 모르는 변수다)" : ")");
+        if (why.empty()) why = std::string(what) + " 칸이 수가 아니다(" + c.text + (c.text[0] == '&' || c.text[0] == '<' ? " — 값을 모르는 변수다)" : ")");
         return 0;
     }
     return c.v;
@@ -121,7 +121,7 @@ std::string rubberCurve(const std::string& card2, int width) {
 }
 
 std::vector<std::string> withParameterValues(const std::vector<std::string>& lines, const std::vector<std::string>& params) {
-    if (params.empty()) return lines;
+    if (params.empty() && std::none_of(lines.begin(), lines.end(), [](const std::string& l) { return l.find('<') != std::string::npos; })) return lines;   // `<0.3*2>` 는 정의 없이도 셈한다
     solver_export::Deck d;
     d.files = {""};
     d.includedBy = {-1};

@@ -5919,6 +5919,8 @@ operations:
   상관없습니다. `*MAT_027` 의 Card 2 에 곡선(LCID)이 있으면 A · B 는 쓰이지 않으므로(Vol II 2-279) E 를 모르는
   것으로 보고 `PID 1: MID 1(…) 의 물성은 곡선(LCID 9)이 정한다 …` 와 종료 코드 1 입니다 — 맨 위 `material:` 에 E · nu 를 주십시오. 곡선에서 E 를 셈하지는 않습니다. 이 전 판은 쓰이지 않는
   A · B 로 셈한 응력을 냈고, replace 는 `&변수` 인 PR 을 0 으로 읽었습니다(둘 다 종료 코드 0). 회귀 `test_material_curve_and_parameter.py`.
+  `&` 없이 적은 식 `<p*1.0>` · `<0.3>` 도 그 값입니다(2026-12-28 — 이 전 판은 고정폭 칸의 그 식을 풀지 못해 종료 코드 1). `*MAT_027` 의 PR · A · B 와 `*MAT_VISCOELASTIC` 의 BULK · GI 가 글이면 모르는
+  재질입니다(이 전 판은 027 의 PR `abc` 를 0 으로 읽어 응력을 냈습니다).
 - **정의되지 않은 절점(2026-12-14 · 11차 검토 D2)**: split · refine · convert(hex20 · tet10 · quad8 · tria6) · elform 올림(16 · 17 · 23 · 셸 23 · 24)은
   대상 요소의 절점 자리(지금 자리 — 앞 op 이 더하거나 옮긴 절점 포함)에서 새 절점(자식 · 중간절점)의 자리를 셈합니다. 대상 요소가 덱에 정의되지
   않은 절점을 가리키면 짐작하지 않고 종료 코드 1 입니다(출력 없음) — `` [ERROR] refine: 대상 요소가 정의되지 않은 절점 8 개를 가리킨다(첫째 절점 9 ·
@@ -7558,6 +7560,8 @@ KooRemapper modelmeta <config.yaml>
 > 칸을 뺍니다. 두 경우 모두 `[WARN]` 한 줄이 MID 를 댑니다. `decktables` 는 그 칸이 `null` 이고 `values_reason` 이 `value_not_read` · `e_not_known` 입니다(2026-12-26 — 이 전 판은 `nu` 0 과 쓰이지
 > 않는 A · B 의 E 를 냈습니다). 읽지 못한 RO 도 `ro` 가 0 이 아니라 `null` 이고 까닭은 `value_not_read` 입니다(값이 0 인 `&변수` 는 0 입니다). `section` 은 E 를
 > 읽지 못한 파트의 `E` 를 `null` 로, 그림에는 「E 모름」 으로 적고 그 파트를 `[WARN]` 한 줄로 댑니다(이 전 판은 0). 회귀 `test_material_curve_and_parameter.py`.
+> `*MAT_027` 의 PR · A · B 와 `*MAT_VISCOELASTIC` 의 BULK · GI 가 글이거나 못 푼 변수여도 같습니다 — 모르는 `E` · `nu` 를 내지 않고 `[WARN]` · `value_not_read` 로 말합니다(2026-12-28 — 이 전 판은 027 의 PR `abc` 로
+> `nu` 0 · `E` 4(A + B) 를 냈고, 006 은 말없이 빠졌습니다). `&` 없는 식 `<p*1.0>` 도 값으로 읽습니다.
 >
 > **쌓인 셸 섹션(2026-12-26)**: 한 `*SECTION_SHELL` 아래 쌓인 섹션은 두께를 모두 읽습니다. 셸 두께를 쓰는 다른 op 도 같습니다. 이 전 판은 첫 섹션만 읽어 둘째 섹션을 쓰는 파트의
 > `thickness` · `mass` 가 `null` 이었고, `formstrain` 은 그 파트를 말없이 건너뛰었습니다(종료 코드 0). 쉼표로 적은 `*SECTION_SHELL` · `_SOLID` · `_TSHELL` 도 같습니다. 이 전 판의 `elform` 은

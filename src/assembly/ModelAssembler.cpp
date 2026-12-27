@@ -25672,7 +25672,7 @@ std::map<int, MaterialData> ModelAssembler::partMaterialsIn(const std::vector<st
                         if (name.rfind("*MAT_027", 0) == 0 || name.rfind("*MAT_MOONEY-RIVLIN_RUBBER", 0) == 0)
                             for (size_t r = s.card1 + 1; r <= s.last && cell.empty(); ++r)
                                 if (const std::string c = cardcut::isCommentLine(T[r]) ? std::string() : mergemat::rubberCurve(T[r], b.width); !c.empty())
-                                    cell = c.find('&') != std::string::npos
+                                    cell = c.find_first_of("&<") != std::string::npos
                                                ? "의 곡선(LCID) 칸이 매개변수(" + c + ")다 — *PARAMETER 에서 값을 하나로 정하지 못해, 곡선이 있어 A · B 가 쓰이지 않는지 모른다"
                                                : "의 물성은 곡선(LCID " + c + ")이 정한다 — A · B 는 쓰이지 않아(Vol_II *MAT_027) E 를 셀 수 없다";
                     }
@@ -25709,7 +25709,7 @@ std::map<int, MaterialData> ModelAssembler::partMaterialsOf(const std::string& d
             bulk = u.rfind("*NODE", 0) == 0 || u.rfind("*ELEMENT", 0) == 0;
             onMat = u.rfind("*PART", 0) == 0 || u.rfind("*MAT", 0) == 0;
         } else if (bulk) continue;
-        variable = variable || (onMat && l.find('&') != std::string::npos);
+        variable = variable || (onMat && l.find_first_of("&<") != std::string::npos);
         L.push_back(l);
     }
     std::map<int, std::string> miss;

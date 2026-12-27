@@ -41,7 +41,7 @@ std::vector<Expansion> expansions(const std::vector<std::string>& lines, int dec
 // 재질 카드 한 장의 밀도 · E · 푸아송비 칸 — 칸의 자리는 재질 표(export/rules/materials.inc)가 안다. 값으로 쓰지 못하는 칸의 처리는 부르는 쪽이 정한다(merge 는
 // 빈 E 를 0 으로 보고 거절하고 · 초기 응력은 까닭을 칸마다 적고 · modelmeta 는 빈 PR 을 0 으로 읽는다)
 struct Cell {
-    enum class Kind { Blank, Number, Variable, Text } kind = Kind::Blank;   // Variable — `&이름` 이 든 칸
+    enum class Kind { Blank, Number, Variable, Text } kind = Kind::Blank;   // Variable — `&이름` 이나 `<식>` 이 든 칸
     double v = 0;
     std::string text;
 };
@@ -53,7 +53,7 @@ struct ElasticCard {
 ElasticCard elasticCard(const std::string& keyword, const std::string& card1, int width);
 // *MAT_027(MOONEY-RIVLIN) Card 2 의 LCID 칸 글 — 비었거나 0 이면 빈 글이다. 곡선을 주면 LS-DYNA 가 그것에 맞춘 값을 쓰고 Card 1 의 A · B 는 버린다(Vol_II 2-279)
 std::string rubberCurve(const std::string& card2, int width);
-// 줄에 든 `&변수` 를 params(덱 어디서든 모은 *PARAMETER 블록 — 키워드 줄이 제 칸 폭을 말한다)의 값으로 적는다 — 값의 규칙은 덱 내보내기와 같은 자
+// 줄에 든 `&변수` · `<식>`(Vol_I 36-9)을 params(덱 어디서든 모은 *PARAMETER 블록 — 키워드 줄이 제 칸 폭을 말한다)의 값으로 적는다 — 값의 규칙은 덱 내보내기와 같은 자
 // (`solver_export::resolveParameters`). 정의가 없는 이름은 글자 그대로 둔다. 모은 줄은 덱에서의 차례와 파일을 잃으므로 이름마다 가린다 — 정의가 모두 같은 값인 이름만
 // 풀고, 값이 갈리거나 *PARAMETER_LOCAL 로 정의한 이름은 풀지 않는다(그 이름을 쓰는 식도). 다른 이름의 정의는 묻지 않는다(2026-12-26)
 std::vector<std::string> withParameterValues(const std::vector<std::string>& lines, const std::vector<std::string>& params);
