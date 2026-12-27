@@ -279,7 +279,7 @@ def main(binary):
     for cid, a, b_ in ((101, 10, 20), (102, 20, 30), (103, 30, 40), (104, 40, 50)):
         L += ["*CONTACT_TIED_SURFACE_TO_SURFACE_ID", c20(cid) + "tie", c20(a, b_, 3, 3), c20(0.0), c20(1.0, 1.0)]
     rc, t2, j2, msg = go(text="\n".join(L + ["*END", ""]))
-    r.check("LONG=Y 덱 — 새로 적는 카드는 보통 폭(-)이라고 적는다", rc == 0 and t2.startswith("*KEYWORD LONG=Y") and "*CONTROL_TERMINATION-" in t2.replace(" ", "") and j2["contact_counts"]["in_bundle"] == 4, msg)
+    r.check("LONG=Y 덱 — 새로 적는 카드도 20 칸이다", rc == 0 and t2.startswith("*KEYWORD LONG=Y") and R.cards(t2)["*CONTROL_IMPLICIT_GENERAL"][0][0][:20].strip() == "1" and j2["contact_counts"]["in_bundle"] == 4, msg)
 
     print("I. 설정")
     for name, conf, code in (("모르는 키", CONF + "neighbours: {rings: 1}\n", 1), ("core 가 없다", "model: full.k\noutput: bundle/\n", 1), ("덱에 없는 부품", CONF.replace("30", "31"), 3), ("0.995 를 넘는 감쇠", CONF + "damping: 0.999\n", 1),

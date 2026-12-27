@@ -182,6 +182,7 @@ struct Job {
     void slide(Con& k);
     void rigidFix();
     Lines setLines(SetKind kind, int sid, bool freeNodes);
+    Lines ownCards(const std::string& text) const;
     Json estimate(double& end, double& half, double& dt, bool& tooLong);
     std::string solveCards(Json& solve);
     void writeReport(int code, const std::vector<std::string>& why);
@@ -671,6 +672,14 @@ void Job::floating() {
     }
 }
 
+// 보통 폭으로 지은 새 카드를 덱의 폭으로
+Lines Job::ownCards(const std::string& text) const {
+    Lines out;
+    for (size_t a = 0, b = 0; (b = text.find('\n', a)) != std::string::npos; a = b + 1) out.push_back(text.substr(a, b - a));
+    widenGeneratedCards(out, fw);
+    return out;
+}
+
 // 세트 하나를 묶음에 남은 것만으로 — 같은 번호로 적는다. 목록 꼴이면 머리 줄을 지키고, 다른 꼴(_GENERAL · _ADD · _GENERATE …)은 푼 목록으로 적는다
 Lines Job::setLines(SetKind kind, int sid, bool freeNodes) {
     const solver_export::Set* s = nullptr;
@@ -699,7 +708,8 @@ Lines Job::setLines(SetKind kind, int sid, bool freeNodes) {
     const bool titled = has(tail, "_TITLE"), list = s->blocks.size() == 1 && starts(b.keyword, nm->second.first) && (tail.empty() || tail == "_TITLE" || tail == "_LIST" || tail == "_LIST_TITLE");
     Lines out;
     if (list && all) { out.assign(L().begin() + static_cast<std::ptrdiff_t>(b.begin), L().begin() + static_cast<std::ptrdiff_t>(b.end)); return out; }
-    int w = 10;
+    int w = fw >= 20 ? 20 : 10;
+    const auto cell = [&](int v) { const std::string t = std::to_string(v); return std::string(static_cast<size_t>(w) > t.size() ? static_cast<size_t>(w) - t.size() : 0, ' ') + t; };
     if (list) {
         w = keywordFieldWidth(L()[b.begin], fw) >= 20 ? 20 : 10;
         std::vector<size_t> data;
@@ -716,10 +726,9 @@ Lines Job::setLines(SetKind kind, int sid, bool freeNodes) {
             return out;
         }
     } else {
-        out.push_back(include_closure::signedKeyword(std::string(nm->second.first) + (kind == SetKind::Segment ? "" : "_LIST"), fw >= 20 ? '-' : 0));
-        out.push_back(i10(sid));
+        out.push_back(std::string(nm->second.first) + (kind == SetKind::Segment ? "" : "_LIST"));
+        out.push_back(cell(sid));
     }
-    const auto cell = [&](int v) { const std::string t = std::to_string(v); return std::string(static_cast<size_t>(w) > t.size() ? static_cast<size_t>(w) - t.size() : 0, ' ') + t; };
     for (const auto& q : segs) out.push_back(cell(q[0]) + cell(q[1]) + cell(q[2]) + cell(q[3]));
     for (size_t i = 0; i < ids.size(); ++i) { if (i % 8 == 0) out.emplace_back(); out.back() += cell(ids[i]); }
     return out;
@@ -735,9 +744,7 @@ void Job::slide(Con& k) {
     n.ssid = d.ssid; n.msid = d.msid; n.sstyp = d.sstyp; n.mstyp = d.mstyp; n.sboxid = d.sboxid; n.mboxid = d.mboxid;
     n.fs = n.fd = d.fs > 0 ? d.fs : friction;
     if (!(d.fs > 0)) assume("contacts[" + std::to_string(k.interface) + "].friction", g(friction), "묶는 접촉에는 마찰 계수가 없다. 재었으면 contact.friction 에 적는다", "풀 때만 쓴다. 실제보다 크면 덜 미끄러져 덜 풀린다");
-    Lines out{"$ relaxbundle: " + d.fullKeyword + " -> sliding while relaxing"};
-    std::string cur;
-    for (char ch : ct_generateContact(n)) { if (ch != '\n') { cur += ch; continue; } out.push_back(cur.rfind("*", 0) == 0 ? include_closure::signedKeyword(cur, fw >= 20 ? '-' : 0) : cur); cur.clear(); }
+    Lines out = ownCards("$ relaxbundle: " + d.fullKeyword + " -> sliding while relaxing\n" + ct_generateContact(n));
     instead[static_cast<size_t>(d.startLine)] = std::move(out);
 }
 
@@ -1203,11 +1210,7 @@ void Job::go() {
     }
     Json solve = jObject();
     const std::string cards_ = solveCards(solve);
-    const char sign = fw >= 20 ? '-' : 0;
-    const auto push = [&](Lines& out, const std::string& text) {
-        std::string cur;
-        for (char ch : text) { if (ch != '\n') { cur += ch; continue; } out.push_back(cur.rfind("*", 0) == 0 ? include_closure::signedKeyword(cur, sign) : cur); cur.clear(); }
-    };
+    const auto push = [&](Lines& out, const std::string& text) { const Lines l = ownCards(text); out.insert(out.end(), l.begin(), l.end()); };
 
     // 절점 — 요소가 쓰는 것과 남긴 카드(좌표계 · 구속)가 가리키는 것
     std::unordered_set<int> nodes = used;
