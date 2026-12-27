@@ -319,6 +319,8 @@ set(COMMAND_SOURCES
     src/commands/deck_variants.cpp
     src/commands/export_solver.cpp
     src/commands/place_fragment.cpp
+    src/commands/relax_kit.cpp
+    src/commands/statetransfer.cpp
     src/battery/BatteryWriter.cpp
     src/battery/BatteryMaterials.cpp
     src/battery/BatteryContacts.cpp
