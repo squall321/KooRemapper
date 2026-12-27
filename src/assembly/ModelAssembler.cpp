@@ -27037,7 +27037,7 @@ bool ModelAssembler::applyBattery(const BatteryOperation& op, const std::string&
                         ") 다른 실행이 쓴 그 dynain 의 번호와 어긋난다. assemble 의 battery 에서는 use_dynain 을 끄라. 아무 파일도 쓰지 않았다";
         return false;
     }
-    const std::string overWarn = batteryDynainOverlapWarning(cfg, deckText, deckscan::dirOf(outputPrefix + ".k"));   // dynain 이 있으면 번호를 옮기지 않는다(위)
+    const std::vector<std::string> overWarns = batteryDynainOverlapWarnings(cfg, deckText, deckscan::dirOf(outputPrefix + ".k"));   // dynain 이 있으면 번호를 옮기지 않는다(위)
     std::string shifted;
     bat::ShiftResult srAfter;
     if (!bat::shiftBatteryIds(deckText, by, shifted, srAfter, err)) {
@@ -27121,7 +27121,7 @@ bool ModelAssembler::applyBattery(const BatteryOperation& op, const std::string&
     // ★use_dynain: true 인데 dynain_file 이 비면 battery 덱에 *INCLUDE_DYNAIN 이 빠진다 — 알린다(2026-11-08 · 예전엔 말없이)
     const std::string dynWarn = batteryDynainSkipWarning(cfg);
     if (!dynWarn.empty()) infoMessages.push_back("[WARN] " + dynWarn);
-    if (!overWarn.empty()) infoMessages.push_back("[WARN] " + overWarn);
+    for (const std::string& w : overWarns) infoMessages.push_back("[WARN] " + w);
     return true;
 }
 

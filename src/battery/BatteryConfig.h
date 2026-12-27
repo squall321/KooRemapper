@@ -237,7 +237,7 @@ struct BatteryIndenterParams {
 // ── Ground plate ───────────────────────────────────────────────
 struct BatteryGroundPlate {
     double thickness = 5.0;    // mm
-    double gap       = 1.0;    // mm  gap between cell bottom (z=0) and plate top
+    double gap       = 0.1;    // mm  gap between the outer face of the pouch and plate top(2026-12-28 · 사용자 결정 — 전엔 1.0 이라 기본 압입이 바닥판에 닿기 전에 끝났다)
     double margin    = 10.0;   // mm  extra beyond cell edge
     int    nX        = 4;      // element count in X
     int    nY        = 4;      // element count in Y

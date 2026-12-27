@@ -16,7 +16,7 @@
       돔 · merge_cc · 두꺼운 틈
   S-4 ★절점을 나눠 쓰는 강체 파트는 합쳐져 있다
   S-5 assemble 에 얹은 battery — 옮긴 번호가 모두 맞다(S-1 ~ S-4 가 그대로 선다)
-  S-6 ★바닥판 틈이 압입보다 짧지 않으면 [WARN] — 셀이 바닥판에 닿지 않는다. 음수면 겹친다는 [WARN]
+  S-6 ★바닥판 틈이 압입보다 짧지 않으면 [WARN] — 셀이 바닥판에 닿지 않는다. 음수면 겹친다는 [WARN] · 적층의 PCM 이 바닥판에 걸리면 겹친다는 [WARN](2026-12-28)
   S-7 ★바닥판은 적은 틈만큼 파우치의 바깥 면에서 떨어져 있다 — 적층 · 권취가 같다(2026-12-28 · 사용자 결정 — 전엔 권취만 중심면에서 재어 두께의 절반만큼 좁았다). [WARN] 이 말하는
       틈도 그 값이다
   S-8 바닥판 접촉은 맨 뒤다 — 접촉을 순번(contact_index)으로 가리키는 op 의 앞 번호가 밀리지 않는다
@@ -272,8 +272,8 @@ def main():
             check("S-5 %s — info --strict 의 참조가 온전하다" % label, "참조 무결성 OK" in out, out)
 
         print("[S-6] 바닥판 틈")
-        for label, keys, warn in (("기본값(틈 1.0 · 미는 거리 1.0)", "", True), ("틈 1.08", "ground_plate:\n  gap: 1.08\n", True), ("틈 0.1", "ground_plate:\n  gap: 0.1\n", False),
-                                  ("압입 1.5", "displacement: -1.5\n", False), ("틈 0.5 · 압입 0.4", "displacement: -0.4\nground_plate:\n  gap: 0.5\n", True)):
+        for label, keys, warn in (("기본값(틈 0.1 · 미는 거리 1.0)", "", False), ("틈 1.0 · 미는 거리 1.0", "ground_plate:\n  gap: 1.0\n", True), ("틈 1.08", "ground_plate:\n  gap: 1.08\n", True), ("틈 0.1", "ground_plate:\n  gap: 0.1\n", False),
+                                  ("틈 1.0 · 압입 1.5", "displacement: -1.5\nground_plate:\n  gap: 1.0\n", False), ("틈 0.5 · 압입 0.4", "displacement: -0.4\nground_plate:\n  gap: 0.5\n", True)):
             for kind, geo in (("적층", STACKED), ("권취", WOUND)):
                 rc, out, k = build(binary, d, "mode: dent\n" + geo + keys)
                 said = [l for l in out.splitlines() if "[WARN]" in l and "ground_plate.gap" in l]
@@ -283,19 +283,27 @@ def main():
             said = [l for l in out.splitlines() if "[WARN]" in l and "ground_plate.gap" in l]
             check("★S-6 %s · 틈 %g — %s" % (kind, gap, "겹친 채로 시작한다는 [WARN] 한 줄" if warn else "말이 없다"), rc == 0 and len(said) == warn and all("겹친 채로" in l for l in said), said or out)
 
+        thin = "geometry:\n  n_unit_cells: 1\nlayer_thickness:\n  electrolyte_buffer: 0\n"   # 셀 0.441 mm · PCM 1.0 mm — PCM 의 아랫면이 셀보다 0.2795 낮다
+        for label, text, warn in (("얇은 셀의 PCM", "mode: dent\n" + thin, True), ("얇은 셀의 PCM · 틈 0.3", "mode: dent\n" + thin + "ground_plate:\n  gap: 0.3\n", False), ("얇은 셀 · no_pcm", "mode: dent\nno_pcm: true\n" + thin, False),
+                                  ("얇은 셀 · side", "mode: side\n" + thin, False), ("한 겹 · 기본 두께", "mode: dent\ngeometry:\n  n_unit_cells: 1\n", False)):
+            rc, out, k = build(binary, d, text)
+            said = [l for l in out.splitlines() if "[WARN]" in l and "PCM" in l]
+            check("%sS-6 적층 · %s — %s" % ("★" if warn else "", label, "바닥판과 겹친다는 [WARN] 한 줄 · 깊이와 적을 틈" if warn else "말이 없다"), rc == 0 and len(k) == 1 and len(said) == warn and all("0.179 mm" in l and "0.2795" in l for l in said), said or out)
+
         print("[S-7 · S-8] 바닥판의 자리 · 접촉의 차례")
         for kind, geo in (("적층", STACKED), ("권취", WOUND), ("나선", SPIRAL)):
-            for gap, pouch in ((1.2, None), (0.01, None), (1.4, 0.4)):
-                rc, out, k = build(binary, d, "mode: dent\n" + geo + "ground_plate:\n  gap: %g\n" % gap + ("layer_thickness:\n  pouch: %g\n" % pouch if pouch else ""))
+            for gap, pouch in ((None, None), (1.2, None), (0.01, None), (1.4, 0.4)):   # 적지 않은 틈은 0.1 이다(2026-12-28 · 사용자 결정 — 전엔 1.0)
+                given, gap = gap is not None, .1 if gap is None else gap
+                rc, out, k = build(binary, d, "mode: dent\n" + geo + ("ground_plate:\n  gap: %g\n" % gap if given else "") + ("layer_thickness:\n  pouch: %g\n" % pouch if pouch else ""))
                 D = Deck(k[0]) if k else None
-                if not check("%s · 틈 %g — rc 0" % (kind, gap), rc == 0 and D, out):
+                if not check("%s · 틈 %s — rc 0" % (kind, "%g" % gap if given else "을 적지 않음(0.1)"), rc == 0 and D, out):
                     continue
                 P = D.pids("Pouch")
                 half = max(D.thick[D.sec[p]] for p in P) / 2
                 low = min(D.at[n][2] for p in P for n in D.nodes(p)) - half
                 top = max(D.at[n][2] for p in D.pids("Ground") for n in D.nodes(p))
                 said = re.findall(r"바닥판의 틈[^-\d]*(-?[\d.]+(?:e-?\d+)?)", out)
-                check("★S-7 %s · 틈 %g%s — 파우치 바깥 면에서 바닥판까지 %.4f · [WARN] 의 값과 같다" % (kind, gap, " · 파우치 %g" % pouch if pouch else "", low - top),
+                check("★S-7 %s · 틈 %g%s — 파우치 바깥 면에서 바닥판까지 %.4f · [WARN] 의 값과 같다" % (kind, gap, " · 파우치 %g" % pouch if pouch else "" if given else "(적지 않음)", low - top),
                       abs(low - top - gap) < 1e-3 and [round(float(x) - (low - top), 3) for x in said] == [0.0] * (low < top or low - top >= 1.0), (low, top, half, said))
                 cids = [int(x[0][:10]) for _, x in D.contacts("_ID")]
                 check("S-8 %s — 바닥판 접촉(CID 3)이 맨 뒤다" % kind, cids[:2] == [1, 2] and cids[-1] == 3, cids)

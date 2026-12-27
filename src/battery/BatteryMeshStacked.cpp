@@ -495,6 +495,14 @@ public:
         double zBot   = zMid - pcm.thickness/2.0;
         double zTop   = zMid + pcm.thickness/2.0;
 
+        // PCM 은 적층의 셀 파트 세트에 든다 — 셀보다 두꺼운 PCM 이 바닥판에 걸리면 dent 의 바닥판 접촉이 처음부터 민다(2026-12-28 — 기본 틈이 1.0 에서 0.1 로 줄어 얇은 셀에서 생긴다)
+        if (cfg.mode == "dent" && !cfg.noImpactor && cfg.plate.gap >= 0.0 && zBot < -cfg.plate.gap) {
+            char buf[400];
+            snprintf(buf, sizeof(buf), "[battery] PCM(pcm.thickness %g)이 셀보다 두꺼워 아랫면이 바닥판의 윗면을 %.3g mm 넘어와 있다 — 바닥판과 겹친 채로 시작한다. ground_plate.gap 을 %.4g 보다 크게 적거나 pcm.thickness 를 줄인다",
+                     pcm.thickness, -cfg.plate.gap - zBot, -zBot);
+            stats.warnings.push_back(buf);
+        }
+
         int nxP = std::max(2, (int)std::round(pcmW          / meshSize));
         int nzP = std::max(1, (int)std::round(pcm.thickness / meshSize));
         int nyP = std::max(1, (int)std::round(pcm.height    / meshSize));
