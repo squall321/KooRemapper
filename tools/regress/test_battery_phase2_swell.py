@@ -206,7 +206,7 @@ def main():
             files = [("h.k", HOST + host + "*END\n")] + [("b%d.yaml" % i, cfg("stacked", k).replace("output: o\n", "output: o%d\n" % i)) for i, k in enumerate(batts)]
             ops = "".join("  - type: battery\n    config: b%d.yaml\n    use_include: false\n" % i for i in range(len(batts)))
             rc, k, out = run("", "assemble", files + [("a.yaml", "base_model: h.k\noutput: m.k\noperations:\n" + ops)])
-            return rc, [l for l in out.split("\n") if "[WARN] [battery]" in l]
+            return rc, [l for l in out.split("\n") if "[WARN] [battery]" in l and "ground_plate.gap" not in l]   # 바닥판의 틈은 test_battery_supports 가 본다
         P2, OFF, P1 = "phase: 2\ntermination_time: 0.01\n", "phase: 2\ntermination_time: 0.01\nswelling:\n  enabled: false\n", "phase: 1\n"
         END = "*CONTROL_TERMINATION\n%10s\n"
         for name, host, batts, want in (

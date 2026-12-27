@@ -381,7 +381,7 @@ def t_others():
     # squeeze strain_mode — *INITIAL_STRAIN_SOLID 카드 2 는 10 칸 여섯(Vol_I · 예전엔 13 칸이라 10 칸으로 읽으면 다른 값)
     rc, log, o2 = run(["squeeze", "b.k", "c.yaml", "o"], "strain_mode: true\nparts:\n  - pid: 2\n    eps_x: -0.01\n    eps_y: 0.0125\n    eps_z: 0.002\n", {"b.k": out["b.k"]})
     expect("squeeze strain_mode — *INITIAL_STRAIN_SOLID 카드 2 가 10 칸 여섯", o2.get("o.dynain") if rc == 0 else None, "*INITIAL_STRAIN_SOLID", 1,
-           {0: 0.01, 1: -0.0125, 2: -0.002, 3: 0, 4: 0, 5: 0})
+           {0: -0.01, 1: 0.0125, 2: 0.002, 3: 0, 4: 0, 5: 0})   # 적은 eps 그대로다(2026-12-27 — 전엔 부호를 뒤집어 적었다)
     expect("squeeze strain_mode — 카드 1 의 EID 가 첫 칸", o2.get("o.dynain") if rc == 0 else None, "*INITIAL_STRAIN_SOLID", 0, {0: 1})
 
     # iga — *PARAMETER_LOCAL 의 값 칸(10 칸). 상자를 -0.0123456789 에서 시작한다
