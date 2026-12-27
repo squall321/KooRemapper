@@ -33,6 +33,9 @@ This page is a flat alphabetical index of CLI subcommand nodes.
 | [[commands/offset#offset — shell offset → solid extrusion (§22)]] | [ModelAssembler.cpp](../../src/assembly/ModelAssembler.cpp) | §22 |
 | [[commands/optimize#optimize — material-specific solver presets (§34)]] | [optimize.cpp](../../src/commands/optimize.cpp) | §34 |
 | [[commands/place_fragment#place_fragment — part-app fragment into a part's place (§55)]] | [place_fragment.cpp](../../src/commands/place_fragment.cpp) | §55 |
+| [[commands/relaxbundle#relaxbundle — cut the small deck for a relaxation run (§56)]] | [relaxbundle.cpp](../../src/commands/relaxbundle.cpp) | §56 |
+| [[commands/relaxjudge#relaxjudge — did the relaxation settle (§57)]] | [relaxjudge.cpp](../../src/commands/relaxjudge.cpp) | §57 |
+| [[commands/statetransfer#statetransfer — settled state into the drop deck (§58)]] | [statetransfer.cpp](../../src/commands/statetransfer.cpp) | §58 |
 | [[commands/prestress#prestress — reference → deformed strain/stress + dynain (§6)]] | [main.cpp](../../src/main.cpp) (`runPrestress`) | §6 |
 | [[commands/rbe#rbe — RBE constraint (§28)]] | [load_boundary.cpp](../../src/commands/load_boundary.cpp) | §28 |
 | [[commands/refine#refine — 1:2 / 1:3 subdivision (§17)]] | [ModelAssembler.cpp](../../src/assembly/ModelAssembler.cpp) | §17 |
