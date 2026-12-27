@@ -109,7 +109,11 @@
 - [ ] 접촉 — AUTOMATIC TIEBREAK 의 묶는 거리, `SECOFFSET` 의 부호, 응집 쐐기의 `INTER205` 꼴.
 - [ ] 배터리 — 셀 받침과 묶기, 집전체의 기준 온도, 부풂.
 - [ ] Abaqus · ANSYS 내보내기 — `build/export_check_kit` 의 덱을 열어 본다.
-- [ ] (12-27 확인) GitHub 의 CI 가 석 달째 빨갛다. 마지막 초록은 Build 9-17 · regress 9-24 · platform-ci 9-27 이다. `7b8bfe51` 에서 Windows 와 macOS 는 컴파일이, `platform-ci` 는 백엔드 시험이 실패한다. `regress` 는 `115b371d` 에서 회귀 단계가 실패했다. Linux 빌드와 콘솔은 초록이다. 로그는 로그인해야 보여 까닭은 아직 모른다.
+- [ ] (12-27 확인) GitHub 의 CI 가 석 달째 빨갛다. **까닭을 찾아 고쳤다(12-28).** main 에 올린 뒤의 결과로 닫는다.
+  - Windows — `windows.h` 의 매크로 `OPAQUE` · `STRICT` · `near` 가 우리 이름과 겹쳤고, `__builtin_*_overflow` 는 MSVC 에 없다. MSVC 로는 여기서 재지 못한다(zig 의 Windows 표적으로만 쟀다).
+  - macOS — `pipe2` 가 없고, 파일 시각의 `to_string` 이 모호하고, 단위 시험의 절점 값이 한 칸씩 밀려 있었다.
+  - `platform-ci` — 판을 고정하지 않아 최신 FastAPI 로 쟀다. 배포 이미지의 판(0.139)에서도 라우트를 훑는 시험 넷이 빨갛다(개발 환경은 0.136). 바이너리 · DB · `.env` 가 있어야 하는 시험이 건너뛰지 않았다.
+  - 실패한 까닭은 이제 주석으로 올라와 로그인하지 않아도 보인다.
 
 ## 3. 사용자가 정할 것
 
