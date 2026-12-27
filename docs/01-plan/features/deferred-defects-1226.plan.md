@@ -109,6 +109,7 @@
 - [ ] 접촉 — AUTOMATIC TIEBREAK 의 묶는 거리, `SECOFFSET` 의 부호, 응집 쐐기의 `INTER205` 꼴.
 - [ ] 배터리 — 셀 받침과 묶기, 집전체의 기준 온도, 부풂.
 - [ ] Abaqus · ANSYS 내보내기 — `build/export_check_kit` 의 덱을 열어 본다.
+- [ ] (12-27 확인) GitHub 의 CI 가 석 달째 빨갛다. 마지막 초록은 Build 9-17 · regress 9-24 · platform-ci 9-27 이다. `7b8bfe51` 에서 Windows 와 macOS 는 컴파일이, `platform-ci` 는 백엔드 시험이 실패한다. `regress` 는 `115b371d` 에서 회귀 단계가 실패했다. Linux 빌드와 콘솔은 초록이다. 로그는 로그인해야 보여 까닭은 아직 모른다.
 
 ## 3. 사용자가 정할 것
 
