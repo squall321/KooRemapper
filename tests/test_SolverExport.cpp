@@ -109,8 +109,8 @@ Model twoFamilies() {
     Model m;
     m.deck.blocks = {block("*NODE", 9), block("*ELEMENT_SOLID", 2), block("*ELEMENT_SHELL", 2)};
     const double q[8][3] = {{0, 0, 0}, {1, 0, 0}, {1, 1, 0}, {0, 1, 0}, {0, 0, 1}, {1, 0, 1}, {1, 1, 1}, {0, 1, 1}};
-    for (int i = 0; i < 8; ++i) m.nodes.push_back({10 + i, q[i][0], q[i][1], q[i][2]});
-    m.nodes.push_back({2000000000, 5, 5, 5});
+    for (int i = 0; i < 8; ++i) m.nodes.push_back({10 + i, 0, q[i][0], q[i][1], q[i][2]});
+    m.nodes.push_back({2000000000, 0, 5, 5, 5});
     auto add = [&](int id, Family f, Shape s, std::vector<int> c, int blk) {
         Elem e;
         e.id = id;

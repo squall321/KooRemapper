@@ -1,16 +1,8 @@
-#ifdef _WIN32
-#  define WIN32_LEAN_AND_MEAN
-#  define NOMINMAX
-#  include <windows.h>
+#include "util/WindowsApi.h"
 
 // Knowledge graph (lat.md):
 //   @lat: [[modules/commands]]
 //   @lat: [[commands/meshfix]]
-#  ifdef ERROR
-#    undef ERROR
-#  endif
-#endif
-
 #include "parser/FoamReference.h"   // 기준 형상 카드가 산출의 메시와 맞나
 #include "parser/DeckWriter.h"
 #include "parser/OutputGuard.h"   // 쓸 파일이 읽는 파일을 덮는지(2026-11-07)
@@ -1460,7 +1452,12 @@ static bool runGmsh(const std::string& gmshExe,
         return false;
     }
     int pfd[2];
-    if (::pipe2(pfd, O_CLOEXEC) != 0) {
+#ifdef __linux__
+    const bool piped = ::pipe2(pfd, O_CLOEXEC) == 0;
+#else   // macOS 에는 pipe2 가 없다
+    const bool piped = ::pipe(pfd) == 0 && ::fcntl(pfd[0], F_SETFD, FD_CLOEXEC) == 0 && ::fcntl(pfd[1], F_SETFD, FD_CLOEXEC) == 0;
+#endif
+    if (!piped) {
         err = std::string("gmsh 출력 관을 열지 못했다 — ") + std::strerror(errno);
         ::close(logFd);
         return false;

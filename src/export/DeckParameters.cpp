@@ -14,6 +14,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <functional>
+#include <limits>
 #include <map>
 #include <set>
 #include <sstream>
@@ -36,6 +37,24 @@ struct Value {
 };
 Value whole(long long v) { Value x; x.type = 'I'; x.i = v; return x; }
 Value real(double v) { Value x; if (std::isfinite(v)) { x.type = 'R'; x.r = v; } return x; }
+
+// 정수 셈 — 넘치면 false(GCC 의 __builtin_*_overflow 는 MSVC 에 없다)
+constexpr long long kMin = std::numeric_limits<long long>::min(), kMax = std::numeric_limits<long long>::max();
+bool addInt(long long a, long long b, long long& o) {
+    if (b > 0 ? a > kMax - b : a < kMin - b) return false;
+    o = a + b;
+    return true;
+}
+bool subInt(long long a, long long b, long long& o) {
+    if (b < 0 ? a > kMax + b : a < kMin + b) return false;
+    o = a - b;
+    return true;
+}
+bool mulInt(long long a, long long b, long long& o) {
+    if (a > 0 ? (b > 0 ? a > kMax / b : b < kMin / a) : (b > 0 ? a < kMin / b : a != 0 && b < kMax / a)) return false;
+    o = a * b;
+    return true;
+}
 
 // 식 하나 — Vol_I *PARAMETER_EXPRESSION Remark 2 · 3: 정수끼리는 정수 셈(2/5 는 0), 앞의 - 가 ** 보다 먼저(-3**2 는 9), 각은 라디안
 class Expression {
@@ -70,8 +89,8 @@ private:
     Value sum() {
         Value v = product();
         for (;;) {
-            if (eat("+")) v = both(v, product(), [](long long a, long long b, long long& o) { return !__builtin_add_overflow(a, b, &o); }, [](double a, double b) { return a + b; });
-            else if (eat("-")) v = both(v, product(), [](long long a, long long b, long long& o) { return !__builtin_sub_overflow(a, b, &o); }, [](double a, double b) { return a - b; });
+            if (eat("+")) v = both(v, product(), addInt, [](double a, double b) { return a + b; });
+            else if (eat("-")) v = both(v, product(), subInt, [](double a, double b) { return a - b; });
             else return v;
         }
     }
@@ -80,7 +99,7 @@ private:
         for (;;) {
             blank();
             if (s_.compare(p_, 2, "**") == 0) return Value();
-            if (eat("*")) v = both(v, power(), [](long long a, long long b, long long& o) { return !__builtin_mul_overflow(a, b, &o); }, [](double a, double b) { return a * b; });
+            if (eat("*")) v = both(v, power(), mulInt, [](double a, double b) { return a * b; });
             else if (eat("/")) v = both(v, power(), [](long long a, long long b, long long& o) { if (b == 0) return false; o = a / b; return true; }, [](double a, double b) { return a / b; });
             else return v;
         }
@@ -92,7 +111,7 @@ private:
                     [](long long x, long long n, long long& o) {      // 정수의 음수 거듭제곱은 매뉴얼에 없다 — 풀지 않는다
                         if (n < 0 || n > 62) return false;
                         o = 1;
-                        while (n-- > 0) if (__builtin_mul_overflow(o, x, &o)) return false;
+                        while (n-- > 0) if (!mulInt(o, x, o)) return false;
                         return true;
                     },
                     [](double x, double y) { return std::pow(x, y); });

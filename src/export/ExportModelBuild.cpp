@@ -114,7 +114,7 @@ public:
         std::error_code ec;
         path_ = (std::filesystem::temp_directory_path(ec) /
                  (".koorm_export.kr_tmp_" + std::to_string(std::hash<const void*>{}(this)) + "_" +
-                  std::to_string(std::filesystem::file_time_type::clock::now().time_since_epoch().count()) + ".k")).string();
+                  std::to_string(static_cast<long long>(std::filesystem::file_time_type::clock::now().time_since_epoch().count())) + ".k")).string();
         std::ofstream o(path_, std::ios::binary);
         if (!o.is_open()) { why = "펼친 덱을 임시 파일에 쓰지 못했다(" + path_ + ")"; return false; }
         for (size_t i = 0; i < n; ++i) if (const std::string* l = line(i)) o << *l << '\n';

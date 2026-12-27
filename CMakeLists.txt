@@ -12,7 +12,7 @@ set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/lib)
 
 # Cross-platform compiler settings
 if(MSVC)
-    add_compile_options(/W4 /utf-8)
+    add_compile_options(/W4 /utf-8 /bigobj)   # /bigobj — ModelAssembler.cpp 는 함수 조각이 많아 보통 목적 파일의 상한(65,279 조각)에 걸릴 수 있다(C1128)
     add_definitions(-D_CRT_SECURE_NO_WARNINGS)
     # Use static runtime for easier distribution
     set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")

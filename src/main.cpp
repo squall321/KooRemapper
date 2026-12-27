@@ -3,18 +3,7 @@
 // Knowledge graph (lat.md):
 //   @lat: [[modules/commands]]
 //   @lat: [[architecture]]
-#ifdef _WIN32
-#  define WIN32_LEAN_AND_MEAN
-#  define NOMINMAX
-#  include <windows.h>
-// windows.h defines ERROR, BOOL, etc. as macros — undefine to avoid conflicts
-#  ifdef ERROR
-#    undef ERROR
-#  endif
-#  ifdef BOOL
-#    undef BOOL
-#  endif
-#endif
+#include "util/WindowsApi.h"
 #include "core/Mesh.h"
 #include "core/ShellMesh.h"
 #include "parser/KFileReader.h"
