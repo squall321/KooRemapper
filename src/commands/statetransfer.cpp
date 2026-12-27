@@ -17,6 +17,7 @@
 #include "parser/IncludeClosure.h"
 #include "parser/KFileReader.h"
 #include "parser/OutputGuard.h"
+#include "util/MidNodeOrder.h"
 #include "util/StagedWrite.h"
 #include "util/YamlComment.h"
 
@@ -227,6 +228,7 @@ void Job::go() {
 
     Side deck, dyn;
     deck.read(model, "model");
+    if (const std::string w = midorder::tet10OrderWarning(model); !w.empty()) warn(w);
     dyn.read(dynain, "dynain");
     const Lines& L = deck.m.deck.lines;
     const int fw = deck.m.deck.fieldWidth;

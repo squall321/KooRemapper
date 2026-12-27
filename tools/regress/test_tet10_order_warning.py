@@ -42,7 +42,7 @@ SILENT = {
     "map": "10 절점 사면체가 든 덱을 받지 않는다(rc 1 · 산출 없음)",
     "unfold": "10 절점 사면체가 든 덱을 받지 않는다(rc 1 · 산출 없음)",
     "generate": "덱을 읽지 않는다", "generate-var": "기준 덱의 상자 크기만 잰다 — 요소를 보지도 싣지도 않는다",
-    "battery": "덱을 읽지 않는다", "foldsurface": "덱을 읽지 않는다", "refshell": "덱을 읽지 않는다", "version": "덱을 읽지 않는다",
+    "battery": "덱을 읽지 않는다", "foldsurface": "덱을 읽지 않는다", "refshell": "덱을 읽지 않는다", "relaxjudge": "덱을 읽지 않는다", "version": "덱을 읽지 않는다",
 }
 TWO = {"strain", "prestress", "linkage-fit", "rebind_entities_after_remesh"}   # 덱을 둘 읽는다 — 덱마다 한 줄
 REFUSE = {"disconnect"}   # 중간절점을 고르는 사례(mefem) — 옛 차례면 rc 1 이고 까닭을 말한다

@@ -28,6 +28,7 @@
 #include "parser/NodeRefs.h"
 #include "parser/OutputGuard.h"
 #include "parser/PartCards.h"
+#include "util/MidNodeOrder.h"
 #include "util/StagedWrite.h"
 #include "util/YamlComment.h"
 #include "validation/ReferenceIntegrity.h"
@@ -243,6 +244,7 @@ void Job::read() {
     if (!solver_export::buildModel(model, m, why, true)) throw Stop(kBadInput, "model 을 읽지 못했다: " + model + " — " + why);
     fw = m.deck.fieldWidth;
     mesh = KFileReader().readFileWithIncludes(model);
+    if (const std::string w = midorder::tet10OrderWarning(mesh); !w.empty()) warn(w);
     ex = ct_existingContacts(L(), include_closure::Closure{}, {}, {}, mesh, false);
 
     std::set<int> rigids = rigidMids(L());
