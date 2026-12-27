@@ -71,6 +71,7 @@ set(PARSER_SOURCES
     src/parser/FragmentCards.cpp
     src/parser/RangeSets.cpp
     src/parser/FoamReference.cpp
+    src/parser/Prestress.cpp
     src/parser/KFileReader.cpp
     src/parser/MidNodeOrder.cpp
     src/parser/KFileWriter.cpp
@@ -169,6 +170,7 @@ set(UTIL_SOURCES
     src/util/RelPath.cpp
     src/util/StagedWrite.cpp
     src/util/Utf8.cpp
+    src/util/ZipRead.cpp
 )
 
 # Source files - Validation
