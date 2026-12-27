@@ -516,6 +516,21 @@ def body2(binary, d):
             check(f"★{kw} — {name}: 둘째 카드의 지운 세트도 [manual] · rc=1", rc == 1 and out.count("가리키는 자리 [manual] line") == 1 and kw + ":" in out, f"rc={rc} {out[-300:]}")
         rc, out = one_card(binary, d, kw, (f(1) + "clamp", cards[0], f(9001) + "clamp", cards[0]))
         check(f"{kw} — 둘째 ID 줄의 번호가 지운 세트와 같은 수여도 세트로 보지 않는다", rc == 0 and "지운 *SET_NODE_LIST 를 가리키는 자리" not in out, f"rc={rc} {out[-300:]}")
+    # `&변수` · 식 · 실수 꼴로 적은 세트 번호 — 예전엔 `&sid` 를 번호로 보지 않아 말이 없었다(2026-12-28). 정의는 인클루드에 있어도 된다
+    sid = "*PARAMETER\n%-10s%10s\n" % ("I      sid", 9001)
+    spc = lambda cell: "*BOUNDARY_SPC_SET\n" + f(cell, 0, 1, 1, 1)
+    for name, extra, want in (("&sid", sid + spc("&sid"), 1), ("정의가 뒤에", spc("&SID") + "\n" + sid.rstrip("\n"), 1), ("<sid+0>", sid + spc("<sid+0>"), 1), ("쉼표", sid + "*BOUNDARY_SPC_SET\n&sid,0,1,1,1", 1),
+                              ("_ID", sid + "*BOUNDARY_SPC_SET_ID\n" + f(1) + "clamp\n" + f("&sid", 0, 1, 1, 1), 1), ("이력", sid + "*DATABASE_HISTORY_NODE_SET\n" + f("&sid"), 1),
+                              ("인클루드의 정의", "*INCLUDE\nsid.k\n" + spc("&sid"), 1), ("다른 세트", sid.replace("9001", "  77") + spc("&sid"), 0), ("정의가 없다", spc("&sid"), 0),
+                              ("곡선 칸", sid + "*LOAD_NODE_SET\n" + f(5, 3, "&sid", "1.0"), 0)):
+        w(os.path.join(d, "sid.k"), "*KEYWORD\n" + sid + "*END\n")
+        w(os.path.join(d, "vs.k"), shell_deck(extra_cards=extra))
+        w(os.path.join(d, "vs.yaml"), "model: vs.k\noutput: vs_out.k\naxis: z\n")
+        rc, out = run(binary, d, "cnrb2spring", "vs.yaml")
+        n = out.count("가리키는 자리 [manual] line")
+        inc = "인클루드" in name                             # 인클루드가 있는 덱은 다른 까닭으로도 rc 1 이다
+        check(f"{'★' if want else ''}변수로 적은 세트 번호({name}) — {'[manual] · rc=1 · 적은 글과 값을 같이 말한다' if want else '말하지 않는다'}",
+              n == want and (rc == want or inc) and (not want or "(= " in out), f"rc={rc} {out[-400:]}")
     # 힘을 재는 강체 벽(Vol_I 40-2) — Card 1 은 TID · RWID, 절점 세트는 이름 줄 뒤부터다
     T = "*RIGIDWALL_FORCE_TRANSDUCER"
     for name, row in (("TID", f(9001, 3)), ("RWID", f(3, 9001))):

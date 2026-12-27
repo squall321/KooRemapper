@@ -4293,7 +4293,7 @@
             "strict",
             "warn"
           ],
-          "desc": "Policy for references left pointing at the deleted CNRB PID (scanned by the shared restack/merge dead-reference code) or at the deleted *SET_NODE_LIST SID (scanned by this op). 'strict' (default) reports them and ends with rc=1; 'warn' reports them and ends with rc=0. No other failure can be lowered by this key. Nothing is migrated automatically: splitting one rigid body into two means the tool cannot decide which half should inherit a boundary condition."
+          "desc": "Policy for references left pointing at the deleted CNRB PID (scanned by the shared restack/merge dead-reference code) or at the deleted *SET_NODE_LIST SID (scanned by this op; an SID written as &name or <expression> is read with the *PARAMETER values since 2026-12-28). 'strict' (default) reports them and ends with rc=1; 'warn' reports them and ends with rc=0. No other failure can be lowered by this key. Nothing is migrated automatically: splitting one rigid body into two means the tool cannot decide which half should inherit a boundary condition."
         },
         {
           "path": "strict_no_write",
