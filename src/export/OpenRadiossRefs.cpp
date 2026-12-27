@@ -441,7 +441,7 @@ bool OrWriter::resolveNodes(const std::vector<size_t>& blocks, std::vector<int>&
                 if (!deck) deck = std::make_unique<DeckRefs>(m_, led);
                 for (const int id : e) {
                     std::array<double, 6> a{};
-                    if (!deck->box(id, a, why)) return false;
+                    if (!deck->box(id, a, why)) { const auto have = boxes(); if (!have.count(id) && !have.count(0)) continue; return false; }      // 덱에 없는 상자는 아무것도 더하지 않는다
                     for (const Node& n : m_.nodes) if (n.x >= a[0] && n.x <= a[1] && n.y >= a[2] && n.y <= a[3] && n.z >= a[4] && n.z <= a[5]) hit.push_back(n.id);
                 }
             } else if (const Set::Kind k = starts(o, "SET_") ? kindOf("*" + o, kind) : Set::Kind::Other; k != Set::Kind::Other && kind.empty() && k != Set::Kind::Segment && k != Set::Kind::Part) {
@@ -460,9 +460,18 @@ bool OrWriter::resolveNodes(const std::vector<size_t>& blocks, std::vector<int>&
     return true;
 }
 
+// 덱의 상자 번호 → 낸 파일에서 starter 가 읽는가(*DEFINE_BOX_LOCAL 따위는 옮기지 않는다). 번호를 모르는 상자가 있으면 0 이 든다
+std::map<int, bool> OrWriter::boxes() const {
+    std::map<int, bool> v;
+    for (size_t b = 0; b < out_.size(); ++b)
+        if (const auto [k, cards] = definitions(b); k == 'b')
+            for (const Card& c : cards) { const auto f = cut(b, c.line); v[unread(f, 0) ? 0 : idOf(f, 0)] |= bareTitle(B(b).keyword) == "*DEFINE_BOX"; }
+    return v;
+}
+
 void OrWriter::sets(Ledger& led) {
     enum class Way { AsIs, List, Gone };
-    struct Group { std::vector<size_t> blocks; Way way = Way::AsIs; std::string why; const Set* set = nullptr; std::vector<SetKey> uses; bool again = false; size_t gone = 0; std::vector<std::pair<size_t, size_t>> cuts; };
+    struct Group { std::vector<size_t> blocks; Way way = Way::AsIs; std::string why; const Set* set = nullptr; std::vector<SetKey> uses; bool again = false; size_t gone = 0; std::set<int> noBox, lostBox; std::vector<std::pair<size_t, size_t>> cuts; };
     std::map<SetKey, Group> g;
     std::map<SetKey, std::string> partial;             // 정의 없는 변수를 쓰는 카드를 뺀 세트 → 그 번호의 남은 카드도 빼는 까닭
     for (const auto& [b, names] : undefined_) {
@@ -565,33 +574,49 @@ void OrWriter::sets(Ledger& led) {
         const Family also = f == Family::Solid ? Family::TShell : f == Family::Beam ? Family::Seatbelt : f;
         return static_cast<size_t>(std::count_if(ids.begin(), ids.end(), [&](int n) { return key.first == Set::Kind::Node ? !there(n) : key.first == Set::Kind::Part ? !m_.parts.count(n) : !elems[f].count(n) && !elems[also].count(n); }));
     };
-    // _GENERAL 의 멤버 줄 — 가운데 모델이 풀지 않아 여기서 센다. 덱에 없는 절점을 쓰는 SEG 는 줄째 빼고(두면 오류 1903), 없는 파트 · 셸은 센다
+    // _GENERAL 의 멤버 줄 — 가운데 모델이 풀지 않아 여기서 센다. 덱에 없는 절점을 쓰는 SEG 는 줄째 빼고(두면 오류 1903), 없는 파트 · 셸 · 상자는 센다
+    const auto box = boxes();
     for (auto& [key, x] : g) {
-        size_t members = 0;
+        size_t members = 0, idle = 0;                  // 멤버 줄 · 그 가운데 덱에 없는 것만 적은 줄
         for (const size_t b : x.blocks) {
             std::string form;
-            if (kindOf(B(b).keyword, form) == Set::Kind::Other || form != "_GENERAL" || x.way != Way::AsIs) continue;
+            if (kindOf(B(b).keyword, form) == Set::Kind::Other || form != "_GENERAL" || x.way == Way::Gone) continue;
             const auto rows = cardsOf(b);
             for (size_t r = 1; r < rows.size(); ++r) {
                 const auto f = cut(b, rows[r]);
                 const std::string o = f.empty() ? std::string() : deckscan::upper(deckscan::trim(f[0]));
+                const bool attributes = key.first == Set::Kind::Segment && !removes(o);      // E4 ~ E7 은 번호가 아니라 속성이다(Vol_I 43-55)
+                size_t ids = 0, lost = 0;
+                auto each = [&](auto&& in) { for (size_t c = 1; c < (attributes ? 4u : 8u); ++c) if (const int id = idOf(f, c)) { ++ids; lost += !in(id); } };
                 ++members;
-                if (o == "SEG") { if (!whole({idOf(f, 1), idOf(f, 2), idOf(f, 3), idOf(f, 4)})) x.cuts.push_back({b, rows[r]}); }
-                else if (oneOf(o, {"PART", "PART_IO"})) { for (size_t c = 1; c < (key.first == Set::Kind::Segment ? 4u : 8u); ++c) if (const int id = idOf(f, c)) x.gone += !m_.parts.count(id); }
-                else if (o == "ELEM") {
-                    if (elems.empty()) for (const Elem& e : m_.elems) elems[e.family].insert(e.id);
-                    for (size_t c = 1; c < 8; ++c) if (const int id = idOf(f, c)) x.gone += !elems[Family::Shell].count(id);
+                if (o == "SEG") { if (x.way == Way::AsIs && !whole({idOf(f, 1), idOf(f, 2), idOf(f, 3), idOf(f, 4)})) { x.cuts.push_back({b, rows[r]}); ++idle; } continue; }
+                if (oneOf(o, {"BOX", "BOX_SHELL", "DBOX", "DBOX_SHELL"})) {
+                    each([&](int id) {
+                        const auto it = box.find(id);
+                        if (it == box.end() && !box.count(0) && !removes(o)) x.noBox.insert(id);      // 없는 상자를 빼는 줄은 하는 일이 없다 — LS-DYNA 에서도 같다
+                        else if (it != box.end() && !it->second) x.lostBox.insert(id);
+                        return it != box.end() || box.count(0) || removes(o);
+                    });
+                    idle += ids && lost == ids;
+                    continue;
                 }
+                if (oneOf(o, {"PART", "PART_IO"})) each([&](int id) { return m_.parts.count(id) != 0; });
+                else if (oneOf(o, {"ELEM", "SHELL"})) {
+                    if (elems.empty()) for (const Elem& e : m_.elems) elems[e.family].insert(e.id);
+                    each([&](int id) { return elems[Family::Shell].count(id) != 0; });
+                }
+                x.gone += lost;
+                idle += ids && lost == ids;
             }
         }
-        if (!x.cuts.empty() && x.cuts.size() == members) { x.way = Way::Gone; x.why = "덱에 없는 절점을 쓰는 세그먼트뿐이다"; }
+        if (members && idle == members) { x.way = Way::Gone; x.why = x.cuts.size() == members ? "덱에 없는 절점을 쓰는 세그먼트뿐이다" : std::string(kDeckFault) + "세트가 비었다(적힌 파트 · 요소 · 상자가 모두 덱에 없다)"; }
     }
     auto demote = [&](const SetKey& key, Group& x) { x.way = count(key, x) > (key.first == Set::Kind::Segment ? absent(key, x) : 0) ? Way::List : Way::Gone; };
     for (auto& [key, x] : g) {
         const bool known = x.set || (key.first == Set::Kind::Node && nodeSets_.count(key.second));
         if (const auto p = partial.find(key); p != partial.end()) { x.way = Way::Gone; x.why = p->second; }
         else if (x.way == Way::List) demote(key, x);
-        else if (known && !count(key, x)) { x.way = Way::Gone; x.why = "세트가 비었다"; }
+        else if (known && !count(key, x)) { if (x.way != Way::Gone) x.why = "세트가 비었다"; x.way = Way::Gone; }
         else if (const size_t n = key.first == Set::Kind::Segment ? absent(key, x) : 0) {
             x.way = n == count(key, x) ? Way::Gone : Way::List;
             x.why = "덱에 없는 절점을 쓰는 세그먼트" + std::string(x.way == Way::Gone ? "뿐이다" : "");
@@ -624,7 +649,10 @@ void OrWriter::sets(Ledger& led) {
                      : std::string("덱에 없는 ") + (key.first == Set::Kind::Node ? "절점 " : key.first == Set::Kind::Part ? "파트 " : "요소 ") + std::to_string(n) + " 개는 이 세트에서 빠진다(starter 가 경고 1902 를 내고 뺀다 — 재 봄)");
         for (const auto& [b, line] : x.cuts) cutLines(b, {line});
         if (!x.cuts.empty()) led.mark(static_cast<int>(x.blocks[0]), Cls::Approx, "덱에 없는 절점을 쓰는 세그먼트 " + std::to_string(x.cuts.size()) + " 개를 뺐다(두면 starter 가 오류 1903 으로 멈춘다 — 재 봄)");
-        if (x.gone) led.mark(static_cast<int>(x.blocks[0]), Cls::Approx, "덱에 없는 " + std::string(key.first == Set::Kind::Shell ? "파트나 요소 " : "파트 ") + std::to_string(x.gone) + " 개는 이 세트에서 빠진다(starter 가 경고를 내고 뺀다 — 재 봄)");
+        if (x.gone) led.mark(static_cast<int>(x.blocks[0]), Cls::Approx, "덱에 없는 " + std::string(key.first == Set::Kind::Node ? "파트 " : "파트나 요소 ") + std::to_string(x.gone) + " 개는 이 세트에서 빠진다" + (x.way == Way::AsIs ? "(starter 가 경고를 내고 뺀다 — 재 봄)" : ""));
+        auto numbers = [](const std::set<int>& v) { std::string t; for (const int n : v) t += (t.empty() ? "" : ", ") + std::to_string(n); return t; };
+        if (!x.noBox.empty()) led.mark(static_cast<int>(x.blocks[0]), Cls::Approx, std::string(kDeckFault) + "덱에 없는 상자(" + numbers(x.noBox) + ")는 이 세트에 아무것도 더하지 않는다" + (x.way == Way::AsIs ? "(starter 는 말없이 넘어간다 — 재 봄)" : ""));
+        if (!x.lostBox.empty()) led.mark(static_cast<int>(x.blocks[0]), Cls::Approx, "옮기지 않는 꼴(*DEFINE_BOX_LOCAL 따위)의 상자(" + numbers(x.lostBox) + ")는 이 세트에 멤버를 더하거나 빼지 못한다(starter 는 말없이 넘어간다 — 재 봄)");
         if (x.way == Way::AsIs) {
             if (x.again) for (const size_t b : x.blocks) led.mark(static_cast<int>(b), Cls::Dropped, twice("세트 " + id));
             std::string form;

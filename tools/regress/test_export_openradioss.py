@@ -3063,6 +3063,28 @@ def members(run):
     for kw, members, use in ((S, [row("PART", 1, 0, 0, 0.5, 1.5)], PRESS), (S, [row("SEG", 1, 2, 3, 0), row("SEG", 5, 6, 7, 7)], PRESS), (N, [row("NODE", 1, 2, 3), row("DPART", 77), row("DNODE", 9999)], SPC)):
         rc, o, _ = run(TWO + CV + [kw, f10(11)] + members + use)
         check("%s 의 %s — 그대로 두고 말하지 않는다" % (kw, " · ".join(m.split()[0] for m in members)), run.cls(kw) == "exact" and o.of(kw) == [[f10(11)] + members], (o.of(kw), run.why(kw)))
+    # 상자 — starter 는 읽지 못한 상자를 말없이 넘어간다(재 봄, 2026-12-28). 예전엔 없는 번호도 *DEFINE_BOX_LOCAL 의 번호도 `exact` 라 했다
+    H, LSH = "*SET_SHELL_GENERAL", ["*DATABASE_HISTORY_SHELL_SET", f10(11)]
+    sh = ["*SECTION_SHELL", f10(7, 2), f10(0.5), "*PART", "shell", f10(7, 7, 1), "*ELEMENT_SHELL", el(71, 7, 1, 2, 3, 4)]
+    span = [-1.0, 9.0] * 3
+    boxes = ["*DEFINE_BOX", f10(5, *span), "*DEFINE_BOX_LOCAL", f10(6, *span), f10(1.0, 0.0, 0.0, 0.0, 1.0, 0.0), f10(0.0, 0.0, 0.0)]
+    for kw, tail, one, use in ((N, "", row("NODE", 1, 2), SPC), (H, "", row("ELEM", 71), LSH), (S, "_SHELL", row("SEG", 1, 2, 3, 4), PRESS)):
+        go = lambda *members: run(TWO + sh + CV + boxes + [kw, f10(11)] + list(members) + use)[1]
+        for name, members, no in (("없는 상자를 섞은 줄", [row("BOX" + tail, 5, 99)], "99"), ("없는 상자를 더하는 줄", [one, row("BOX" + tail, 98, 99)], "98, 99")):
+            o = go(*members)
+            check("★%s — %s: 그대로 두고 그 번호를 말한다" % (kw, name), run.cls(kw) == "approx" and "덱에 없는 상자(%s)" % no in run.why(kw) and o.of(kw) == [[f10(11)] + members], (o.of(kw), run.why(kw)))
+        o = go(row("BOX" + tail, 99))
+        check("★%s — 없는 상자뿐이면 세트와 그 세트에 건 카드를 뺀다" % kw, all(k not in o.keys() for k in (kw, use[0])) and run.cls(kw) == "dropped" and run.cls(use[0]) != "exact" and "비었다" in run.why(kw), [(k, run.cls(k), run.why(k)) for k in (kw, use[0])])
+        for members in ([one, row("BOX" + tail, 6)], [row("ALL"), row("DBOX" + tail, 6)]):
+            o = go(*members)
+            check("★%s — %s 가 옮기지 않는 꼴의 상자를 쓴다" % (kw, members[1].split()[0]), run.cls(kw) == "approx" and "상자(6)" in run.why(kw) and "*DEFINE_BOX_LOCAL" in run.why(kw), run.why(kw))
+        for members in ([row("BOX" + tail, 5)], [one, row("BOX" + tail, 5)], [row("ALL"), row("DBOX" + tail, 99)]) + (([row("BOX" + tail, 5, 0, 0, 99)],) if tail else ()):
+            o = go(*members)
+            check("%s — %s 는 그대로다" % (kw, " · ".join(" ".join(m.split()) for m in members)), run.cls(kw) == "exact" and o.of(kw) == [[f10(11)] + members], (o.of(kw), run.why(kw)))
+    o = run(TWO + sh + CV + [S, f10(11), row("SHELL", 71, 999)] + PRESS)[1]
+    check("★%s — SHELL 줄의 없는 셸을 말한다" % S, run.cls(S) == "approx" and "요소 1 개" in run.why(S) and PRESS[0] in o.keys(), run.why(S))
+    o = run(TWO + ["*SET_NODE_LIST", f10(12), f10(1, 2), N, f10(11), row("SET_NODE", 12), row("PART", 77), row("BOX", 99)] + SPC)[1]
+    check("★%s — 푼 목록으로 고쳐 적는 세트도 없는 파트와 상자를 말한다" % N, "*SET_NODE_LIST" in o.keys() and N not in o.keys() and run.cls(N) == "approx" and "파트 1 개" in run.why(N) and "상자(99)" in run.why(N), run.why(N))
 
 
 def titles(run):

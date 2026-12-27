@@ -258,6 +258,7 @@ private:
     void rigidSets(Ledger& led);
     const Set* modelSet(Set::Kind kind, int sid) const;
     const std::vector<int>* nodesOf(int sid) const;    // 절점 세트의 절점(오름차순) — 정하지 못했으면 nullptr
+    std::map<int, bool> boxes() const;
     bool resolveNodes(const std::vector<size_t>& blocks, std::vector<int>& ids, std::string& why, Ledger& led) const;
     static std::string nameOf(const Body& body);
     int wholeBody(Body& body);
