@@ -1041,3 +1041,37 @@ export interface SectionCompareResult {
   b: (DeckRef & { filename: string }) | null
 }
 
+
+// 억지끼움 — 부품 정보 · 설치 정보 검사와 pressmap 설정(백엔드 pressfit)
+export type PressfitNote = { field: string; text: string; who?: string }
+export type PressfitAssumption = { field: string; used: string; why: string; effect: string; part_uid?: string | null }
+export type PressfitRange = { min: number; p50: number; max: number }
+export interface PressfitCheckResult {
+  kind: 'flatpart' | 'setinstall'
+  ok: boolean
+  problems: PressfitNote[]
+  warnings: PressfitNote[]
+  // 부품
+  app?: string | null
+  part_uid?: string | null
+  press_ready?: boolean
+  needs_for_press?: PressfitNote[]
+  view?: { name?: string; thickness_basis?: string; layers?: { index: number; name?: string; thickness_mm?: number }[]; already_installed?: { why?: string }; own_prestress?: { file?: string; why?: string } }
+  laws?: { layer: number; kind: 'modulus' | 'curve' | 'rigid'; modulus_MPa?: number; points?: number; strain_max?: number; pressure_max_MPa?: number }[]
+  assumptions?: PressfitAssumption[]
+  // 설치 정보
+  parts?: { path: string; name?: string | null; role: 'hard' | 'soft' | 'thin' | 'unknown'; deck_pids?: number[] | null }[]
+  seats?: { region: number; hard_below: string; hard_above: string; order: string[]; height_mm: PressfitRange | null }[]
+  unresolved?: { type: string; parts: string[]; question?: string }[]
+  uncovered?: string[]
+}
+export interface PressmapConfigResult {
+  ready: boolean
+  needs: PressfitNote[]
+  warnings: PressfitNote[]
+  assumptions: PressfitAssumption[]
+  yaml: string | null
+  files: { id: number; filename: string; sha256: string }[]
+  left_out: { why: string; region?: number; parts?: string }[]
+  preview: { seat: string; height_mm: PressfitRange | null; free_mm?: number; pressure_MPa?: { p50: number | null; max: number | null }; compression?: Record<string, number[]>; note?: string }[]
+}

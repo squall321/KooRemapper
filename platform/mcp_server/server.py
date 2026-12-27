@@ -197,6 +197,8 @@ SESSIONS_LIST_MAX = 1000                                # GET /sessions 의 limi
 SESSIONS_Q_MAX = 200                                    # GET /sessions 의 q 길이 상한
 SESSION_SCOPES = ("all", "mine", "shared")              # GET /sessions 의 scope
 DECK_COMPARE_LIMIT_MAX = 200                            # DeckCompare.limit 상한
+PRESSFIT_FILES_MAX = 50                         # 억지끼움 본문 상한(백엔드 PressfitCheck.files · PressmapMake.parts 와 같다)
+PRESSFIT_PARTS_MAX = 500
 SESSION_JOBS_LIST_MAX = 500                             # GET /sessions/{id}/jobs 의 limit 상한
 LIST_OFFSET_MAX = 1_000_000                             # 쪽 넘김 offset 상한 — 백엔드 OFFSET_MAX(app/shared/responses.py)와 같다
 UNIT_STRESS, UNIT_ACCEL, UNIT_LENGTH = "MPa", "G", "mm"   # SmartTwin ton-mm-s 관례
@@ -516,6 +518,34 @@ CompareDecksOut = _shape("CompareDecksOut", {
     "contacts": "parts 와 같은 꼴 — changed 행의 follows 가 true 면 없어진 파트 자리를 새 파트가 이어받은 것뿐이다(파트가 그대로면 null). 마찰 · 이름 · 셸의 접촉면이 "
                 "달라졌으면 friction · renamed · shloff 가, 묶는 접촉이 맞붙는 넓이(상자와 투영 면적으로 셈한 어림)가 달라졌으면 area 가 [a, b]. 접촉 표가 없는 덱이면 null.",
     "checks": "점검 줄 [{level(error · warn · info), code, message, pids?}] — 무엇이 왜 문제이고 어떻게 고치는지.",
+})
+PressfitCheckOut = _shape("PressfitCheckOut", {
+    "kind": "flatpart(부품 하나) · setinstall(StepForge 의 설치 정보).",
+    "ok": "쓸 수 있으면 true. false 면 problems 를 고친 뒤 다시 부른다.",
+    "problems": "쓰지 못하는 까닭 [{field(칸 이름), text}] — 앱의 값과 사람이 적은 값이 다르면 app · extra 에 두 값이 함께 있다.",
+    "warnings": "알릴 것 [{field, text}] — 모르는 칸, 견주지 못한 파일 지문 등.",
+    "press_ready": "부품 — 눌러 넣을 수 있을 만큼 다 있으면 true.",
+    "needs_for_press": "부품 — 누르려면 더 필요한 것 [{field, text, who(누가 적는지)}].",
+    "view": "부품 — 읽은 정보(flatpart/1). 층은 아래에서 위로 · mm · MPa. field_status 가 칸마다 confirmed · assumed · missing 과 출처를 말한다. "
+            "already_installed 는 재료가 이미 조립 두께에서 시작하는 부품, own_prestress 는 제 초기응력을 이미 가진 부품이다.",
+    "laws": "부품 — 층마다의 눌림 [{layer, kind(modulus · curve · rigid), …}].",
+    "assumptions": "부품 — 확인되지 않은 채 쓰는 값 [{field, used, why, effect, part_uid}].",
+    "missing": "부품 — 앱에 없는 칸 [{field, text}].",
+    "parts": "설치 정보 — 부품 [{path(부품을 가리키는 유일한 열쇠), name, role(hard · soft · thin · unknown), body, deck_pids …}].",
+    "seats": "설치 정보 — 단단한 면 사이의 자리 [{region, hard_below, hard_above, order(아래에서 위로), height_mm{min, p50, max}, drawn_mm}].",
+    "unresolved": "설치 정보 — 정해지지 않은 자리와 사람에게 묻는 글. 짐작해서 넘어가지 않는다.",
+    "uncovered": "설치 정보 — 눌리거나 따라 움직이는데 한 자리도 재지 않은 부품의 path.",
+})
+PressmapConfigOut = _shape("PressmapConfigOut", {
+    "ready": "설정을 만들었으면 true. false 면 파일을 남기지 않았다 — needs 를 사람에게 묻는다.",
+    "needs": "정할 것 [{field, text, who(누가 정하는지)}]. 짐작한 값으로 채우지 않는다.",
+    "files": "세션에 남긴 파일 [{id, filename, sha256}] — 첫째가 설정(YAML), 나머지는 합친 압축 곡선 CSV.",
+    "yaml": "설정 글(만들지 않았으면 null).",
+    "config": "같은 설정을 객체로.",
+    "assumptions": "확인되지 않은 채 쓴 값 [{field, used, why, effect, part_uid}] — 결과를 말할 때 함께 말한다.",
+    "warnings": "알릴 것 [{field, text}].",
+    "preview": "자리마다의 손계산 [{seat, height_mm, free_mm(누르기 전 두께의 합), press_mm, pressure_MPa{p50, max}, compression(부품마다 층의 압축률), note}]. 솔버의 답이 아니다.",
+    "left_out": "누르지 않는 자리와 까닭.",
 })
 DeckOverviewOut = _shape("DeckOverviewOut", {
     "session_id": "세션 id.",
@@ -1217,6 +1247,62 @@ async def compare_decks(
     elif base_file_id is not None:
         raise ValueError("base_file_id 는 base_session_id 와 함께 주십시오.")
     return await _post(ctx, "/deck-compare", body)
+
+
+@mcp.tool(annotations=_READ)
+async def check_pressfit_files(
+    session_id: Annotated[str, Field(description="파일이 올라간 세션 id — list_sessions 의 id.")],
+    files: Annotated[list[int | str], Field(min_length=1, max_length=PRESSFIT_FILES_MAX, description=(
+        "검사할 세션 파일의 번호나 이름 — 부품 하나의 것(부품 앱의 묶음 zip · JSON, 손으로 쓴 flatpart/1 JSON) 또는 StepForge 의 설치 정보 zip 하나."))],
+    ctx: Context,
+    extra: Annotated[dict | None, Field(description=(
+        '앱이 비운 칸을 채우는 flatpart/1 의 부분. 예 {"thickness_basis": "free"(누르기 전) | "installed"(조립한 뒤), "through_thickness": [{"layer": 1, '
+        '"modulus_MPa": 0.8}], "field_status": {"through_thickness[1]": {"status": "confirmed", "source": "시험 성적서"}}}. 앱의 값과 다르면 거절한다.'))] = None,
+) -> PressfitCheckOut:
+    """억지끼움에 쓸 부품 정보(테이프 · 폼 · TIM · FPCB 등)나 StepForge 의 설치 정보를 검사해 읽은 대로 보여 준다. 바꾸는 것은 없다.
+
+    언제 — 눌러 조립하는 부품의 초기응력을 만들기 전, 층 두께 · 압축 곡선 · 자리 높이가 갖춰졌는지 볼 때. 다 되면 create_pressmap_config.
+
+    부품 앱(ThermalForge · InterconnectForge · BatteryForge · MagneticsForge · PCBForge)의 파일은 단위(mm · MPa)와 층의 차례(아래에서 위로)를 맞춰 읽는다.
+    앱에 없는 부품은 schema 가 flatpart/1 인 JSON 을 손으로 쓴다 — part_uid · thickness_basis · layers[{index, name, thickness_mm}] ·
+    through_thickness[{layer, curve_file | curve | modulus_MPa | pressed: false}]. 압축 곡선 CSV 의 머리글은 compressive_strain,pressure_MPa 이고 0,0 에서 시작해 늘기만 한다.
+
+    먼저 ok 와 problems 를 본다. thickness_basis 가 비었다고 하면 짐작해 채우지 말고 사람에게 묻는다."""
+    body: dict = {"files": files}
+    if extra is not None:
+        body["extra"] = extra
+    return await _post(ctx, f"/sessions/{_seg(session_id)}/pressfit/check", body)
+
+
+@mcp.tool(annotations=_ADD_IDEM)
+async def create_pressmap_config(
+    session_id: Annotated[str, Field(description="덱 · 설치 정보 · 부품 정보가 올라간 내 세션 id.")],
+    setinstall: Annotated[int | str, Field(description="StepForge 가 낸 설치 정보 zip — 세션 파일의 번호나 이름.")],
+    model: Annotated[int | str, Field(description="누를 덱(.k) — 세션 파일의 번호나 이름.")],
+    parts: Annotated[list[dict], Field(min_length=1, max_length=PRESSFIT_PARTS_MAX, description=(
+        "부품마다 {path(설치 정보의 parts[].path), pids(덱 파트 번호 목록 — 층마다 파트가 다르면 1번 층부터), files(눌리는 부품의 정보 — 세션 파일의 번호나 이름), "
+        "extra(앱이 비운 칸), method(stress 기본 | refgeom), flipped(1번 층이 위로 가게 들어갔으면 true)}. 자리의 단단한 부품은 path 와 pids 만."))],
+    ctx: Context,
+    drawn: Annotated[Literal["free", "installed"] | None, Field(description=(
+        "덱에 그려진 무른 부품이 누르기 전 두께(free)인가 조립한 뒤 두께(installed)인가. 모르면 비우고, needs 로 돌아오면 사람에게 묻는다."))] = None,
+    regions: Annotated[list[int] | None, Field(description="누를 자리의 구역 번호(check_pressfit_files 의 seats[].region). 비우면 전부.")] = None,
+    limits: Annotated[dict | None, Field(description="거절 한도 {max_pressure_MPa(기본 5), min_thickness_ratio(기본 0.3), min_jacobian(기본 0.3)} — 바꿀 것만.")] = None,
+    name: Annotated[str, Field(description="남길 설정 파일의 이름(.yaml).")] = "pressmap.yaml",
+    output: Annotated[str, Field(description="그 설정으로 낼 덱의 이름(.k).")] = "pressed.k",
+) -> PressmapConfigOut:
+    """설치 정보와 부품 정보를 합쳐 누르기(pressmap) 설정 YAML 을 만들어 세션에 남긴다. 덱은 바꾸지 않고, 같은 내용이면 파일을 다시 만들지 않는다.
+
+    언제 — 원래 두께로 그려져 겹친 테이프 · 폼을 자리 높이에 맞춰 누르고 초기응력을 적기 전. 먼저 check_pressfit_files 로 하나씩 본다.
+
+    꼭 필요한 것이 빠졌거나 서로 다르면 ready 가 false 이고 파일이 없다. needs 의 줄마다 누가 정하는지 있으니 그대로 묻는다 — 값을 지어내지 않는다.
+    한 파트에 층이 여럿이면 층의 눌림을 직렬로 합친 곡선을 만들고, 이미 조립 두께에서 시작하는 재료(ThermalForge 의 고상 TIM 덱)는 누르지 않는 층으로 둔다.
+
+    되면 preview 의 압력 · 압축률이 그럴듯한지, assumptions 와 left_out 에 무엇이 있는지 사람에게 보인다. 세션 주인만 부를 수 있다."""
+    body: dict = {"setinstall": setinstall, "model": model, "parts": parts, "name": name, "output": output}
+    for k, v in (("drawn", drawn), ("regions", regions), ("limits", limits)):
+        if v is not None:
+            body[k] = v
+    return await _post(ctx, f"/sessions/{_seg(session_id)}/pressfit/config", body)
 
 
 @mcp.tool(annotations=_READ)

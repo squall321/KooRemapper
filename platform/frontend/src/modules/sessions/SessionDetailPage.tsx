@@ -13,11 +13,12 @@ import { PanelBoundary } from '@/shared/components/ErrorBoundary'
 import { usePageTitle } from '@/shared/lib/title'
 import { OpForm, type OpRequest } from '@/modules/opeditor/OpForm'
 import { ComparePanel } from './ComparePanel'
-import { firstDeck } from './decks'
+import { firstDeck, isPressfitFile } from './decks'
 import { DesignIterationPanel } from './DesignIterationPanel'
 import { FilePanel } from './FilePanel'
 import { JobPanel } from './JobPanel'
 import { OverviewTab } from './OverviewTab'
+import { PressfitPanel } from './PressfitPanel'
 import { ReportsPanel } from './ReportsPanel'
 import { RevisionFollowPanel } from './RevisionFollowPanel'
 import { SessionActionButtons, SessionEditor } from './SessionActions'
@@ -117,6 +118,7 @@ function SessionView({ session }: { session: SessionDetail }) {
           </div>) }
       : { key: 'run', label: '작업', panel: <PanelBoundary name="작업 이력"><JobPanel sessionId={id} readOnly /></PanelBoundary> },
     ...(files.length ? [{ key: 'compare', label: '비교', panel: <PanelBoundary name="덱 비교"><ComparePanel session={session} files={files} /></PanelBoundary> }] : []),
+    ...(files.some(isPressfitFile) ? [{ key: 'pressfit', label: '억지끼움', panel: <PanelBoundary name="억지끼움"><PressfitPanel session={session} files={files} readOnly={!mine} /></PanelBoundary> }] : []),
     { key: 'revision', label: mine ? '과제 · 개정' : '개정', panel: (
       <div className="grid items-start gap-4 lg:grid-cols-2">
         <div className="space-y-4">

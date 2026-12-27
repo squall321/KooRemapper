@@ -175,6 +175,14 @@ class KooRemapper:
         raw = content.encode("utf-8") if isinstance(content, str) else content
         return _unwrap(self._c.post(f"/sessions/{session_id}/files", files=_upload_files(filename, raw)))
 
+    # 억지끼움 — 부품 정보 · 설치 정보 검사와 pressmap 설정 만들기(본문은 REST 와 같다)
+    def check_pressfit(self, session_id: str, files: list, extra: dict | None = None):
+        return _unwrap(self._c.post(f"/sessions/{session_id}/pressfit/check", json={"files": files, "extra": extra}))
+
+    def create_pressmap_config(self, session_id: str, setinstall, model, parts: list[dict], **options):
+        """options — drawn · regions · limits · name · output."""
+        return _unwrap(self._c.post(f"/sessions/{session_id}/pressfit/config", json={"setinstall": setinstall, "model": model, "parts": parts, **options}))
+
     # operations / jobs
     def run(self, session_id: str, operation: str, args: dict):
         """Start an operation (async job). Returns the job; poll with wait()."""
@@ -309,6 +317,14 @@ class AsyncKooRemapper:
     async def upload_content(self, session_id: str, filename: str, content):
         raw = content.encode("utf-8") if isinstance(content, str) else content
         return _unwrap(await self._c.post(f"/sessions/{session_id}/files", files=_upload_files(filename, raw)))
+
+    # 억지끼움 — 부품 정보 · 설치 정보 검사와 pressmap 설정 만들기(본문은 REST 와 같다)
+    async def check_pressfit(self, session_id: str, files: list, extra: dict | None = None):
+        return _unwrap(await self._c.post(f"/sessions/{session_id}/pressfit/check", json={"files": files, "extra": extra}))
+
+    async def create_pressmap_config(self, session_id: str, setinstall, model, parts: list[dict], **options):
+        """options — drawn · regions · limits · name · output."""
+        return _unwrap(await self._c.post(f"/sessions/{session_id}/pressfit/config", json={"setinstall": setinstall, "model": model, "parts": parts, **options}))
 
     async def run(self, session_id: str, operation: str, args: dict):
         return _unwrap(await self._c.post(f"/sessions/{session_id}/jobs",

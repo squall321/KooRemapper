@@ -6,6 +6,9 @@ const baseName = (n: string) => n.split(/[\\/]/).pop()!.toLowerCase()
 /** 인클루드만 부르는 주 덱은 그 파일들이 오기 전까지 요소가 0 이다 — 주 덱이면 요소가 없어도 덱으로 친다(서버가 빠진 파일을 말한다) */
 export const isDeck = (f: SessionFile, main?: number) => f.id === main || (typeof f.meta?.elements === 'number' && f.meta.elements > 0)
 
+/** 억지끼움에 쓰는 부품 정보 · 설치 정보가 될 수 있는 파일 — 올린 zip · JSON */
+export const isPressfitFile = (f: SessionFile) => f.kind === 'input' && /\.(zip|json)$/i.test(f.filename)
+
 /** 다른 덱이 부르는 인클루드를 뺀 덱들 */
 export function topDecks(files: SessionFile[], main?: number): SessionFile[] {
   const decks = files.filter((f) => isDeck(f, main))

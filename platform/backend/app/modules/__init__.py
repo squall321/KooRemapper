@@ -25,6 +25,7 @@ def register_routers(app: FastAPI) -> None:
     from app.modules.ontology.routes import admin as ontology_admin_router
     from app.modules.ontology.routes import router as ontology_router
     from app.modules.operations.routes import router as operations_router
+    from app.modules.pressfit.routes import router as pressfit_router
     from app.modules.recipes.routes import router as recipes_router
     from app.modules.reports.routes import router as reports_router
     from app.modules.sessions.routes import router as sessions_router
@@ -65,3 +66,5 @@ def register_routers(app: FastAPI) -> None:
     app.include_router(attention_router, prefix=API_PREFIX)
     # 바뀐 것 목록(포털 공통 계약 R1) — 게이트웨이가 커서로 묻고 이벤트로 다시 낸다
     app.include_router(changes_router, prefix=API_PREFIX)
+    # 억지끼움 — 부품 정보 · 설치 정보 검사와 pressmap 설정 만들기
+    app.include_router(pressfit_router, prefix=API_PREFIX)
