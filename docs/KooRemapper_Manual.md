@@ -690,6 +690,10 @@ map 의 뒤집기 · assemble 의 op 안 칸 …)도 이 규칙입니다 — 그
 
   이 전 판은 `elform` 이 1차 섹션 아래 이 옵션을 남겼고, `quad8` · `elform 23` 은 8 절점 카드를 이 옵션 아래에 적었으며, `refine` 은 새 요소를 옵션 없는 `*ELEMENT_SHELL` 에 적어 ELFORM 23
   파트가 4 절점 요소를 가졌습니다. 모두 종료 코드 0 이었습니다. 회귀 `test_shell_conversion_option.py`.
+- **N4 를 0 으로 적은 삼각형 셸은 N4 = N3 인 삼각형입니다**(2026-12-28) — LS-DYNA 와 같습니다. 고정 칸에서 N4 칸이 빈 카드도 같습니다. 입력의 카드는 바이트 그대로 두고, 새로 짓는 요소와
+  세그먼트에는 N3 을 두 번 적습니다. 이 전 판은 `info --strict` 가 「references non-existent node 0」 으로 종료 코드 1 이었고, `warpage` 의 초기응력이 틀렸고, `section` 이 단면 조각을 잃었고,
+  `offset` 이 쓰이지 않는 절점을 하나 더 지었고, `load` 가 세그먼트의 N4 를 0 으로 적었습니다(뒤의 넷은 종료 코드 0). `refine` · `elform` · `convert` · `disconnect` 는 전에도 맞았습니다.
+  N1 · N2 · N3 만 적고 줄이 끝난 카드는 절점 칸이 모자란 카드로 셉니다(`info` 가 말하고 덱을 쓰는 연산은 거절합니다 — 전과 같습니다). 회귀 `test_triangle_shell_n4_zero.py`.
 - **COMPOSITE 를 아는 곳** — 리더 · 색인(assemble 계열의 지우기 · 왕복 검증 · info 의 「파트 미정의」) · cleanup-nodes(층 줄의 MID · 두께를
   절점으로 세지 않는다 — 이 전 판은 되읽기에서 rc 1) · extract-parts(그 파트를 뽑고 층 MID 의 재질도 싣는다 — 이 전 판은 「요소가 없다」) ·
   matswap · matdb(층이 가리키는 MID 를 쓰임으로 보아 지우지 않는다). cnrb2spring · 단독 merge · hfdamp · cclip 도 2026-12-04 부터 자체 줄
