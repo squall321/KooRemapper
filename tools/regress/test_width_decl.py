@@ -125,7 +125,7 @@ def four(binary, top, name, deck, ops=OPS4):
     got = {}
     for op, (args, outn) in ops.items():
         d = case(top, f"{name}_{op}", deck)
-        rc, out = run(sys.argv[1], d, args)
+        rc, out = run(binary, d, args)
         p = os.path.join(d, outn)
         got[op] = (rc, out, open(p, encoding="utf-8", errors="replace").read() if os.path.exists(p) else None)
     return got

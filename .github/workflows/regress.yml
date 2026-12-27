@@ -17,7 +17,10 @@ jobs:
       # 그래서 CI 에도 gmsh 가 있어야 한다. meshfix 가 쓰는 .geo 기능(Merge · ClassifySurfaces ·
       # CreateGeometry · Surface{:})은 gmsh 4.0+ 이면 된다.
       - name: Install dependencies
-        run: sudo apt-get update && sudo apt-get install -y cmake g++ libomp-dev gmsh python3-yaml python3-jsonschema   # 뒤의 둘은 카탈로그를 읽는 시험이 쓴다
+        run: |
+          sudo apt-get update && sudo apt-get install -y cmake g++ libomp-dev gmsh
+          # 카탈로그와 플랫폼 파서를 읽는 시험이 쓴다 — 배포 이미지와 같은 판
+          pip install --break-system-packages -c platform/infra/apptainer/api-constraints.txt pyyaml jsonschema pydantic pydantic-settings
 
       - name: Configure CMake
         run: cmake -B build -DCMAKE_BUILD_TYPE=Release
