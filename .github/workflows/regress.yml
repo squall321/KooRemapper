@@ -48,15 +48,17 @@ jobs:
       - name: Regression suite (tools/regress)
         env:
           KOOREMAPPER_GMSH: /usr/bin/gmsh
+        shell: bash
         run: |
           echo "gmsh: $(command -v gmsh || echo 'MISSING') — $(gmsh --version 2>&1 | head -1)"
           fail=0
           for t in tools/regress/*.py; do
             echo "::group::$t"
-            if python3 "$t" build/bin/KooRemapper; then
+            if python3 "$t" build/bin/KooRemapper 2>&1 | tee one.log; then
               echo "-> OK"
             else
               echo "-> FAIL"
+              echo "::error::$t — $(grep -aE 'FAIL|Error|error' one.log | tail -1 | cut -c1-300)"   # 로그인하지 않아도 보인다
               fail=1
             fi
             echo "::endgroup::"

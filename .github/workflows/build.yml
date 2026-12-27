@@ -28,11 +28,18 @@ jobs:
         run: cmake -B build -DCMAKE_BUILD_TYPE=Release
 
       - name: Build
-        run: cmake --build build --config Release
+        shell: bash
+        run: cmake --build build --config Release 2>&1 | tee build.log
 
       - name: Test
-        working-directory: build
-        run: ctest -C Release --output-on-failure
+        shell: bash
+        run: ctest --test-dir build -C Release --output-on-failure 2>&1 | tee test.log
+
+      # 실패한 까닭을 주석으로 올린다 — 로그는 로그인해야 보여 석 달 동안 까닭을 몰랐다(2026-12-28)
+      - name: Say why
+        if: failure()
+        shell: bash
+        run: grep -hE 'error( [A-Z]+[0-9]+)?:|FAIL|\*\*\*' build.log test.log 2>/dev/null | cut -c1-400 | sort -u | head -9 | sed 's/^/::error::/' || true
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
@@ -60,11 +67,18 @@ jobs:
         run: cmake -B build -DCMAKE_BUILD_TYPE=Release
 
       - name: Build
-        run: cmake --build build --config Release -j$(nproc)
+        shell: bash
+        run: cmake --build build --config Release -j$(nproc) 2>&1 | tee build.log
 
       - name: Test
-        working-directory: build
-        run: ctest -C Release --output-on-failure
+        shell: bash
+        run: ctest --test-dir build -C Release --output-on-failure 2>&1 | tee test.log
+
+      # 실패한 까닭을 주석으로 올린다 — 로그는 로그인해야 보여 석 달 동안 까닭을 몰랐다(2026-12-28)
+      - name: Say why
+        if: failure()
+        shell: bash
+        run: grep -hE 'error( [A-Z]+[0-9]+)?:|FAIL|\*\*\*' build.log test.log 2>/dev/null | cut -c1-400 | sort -u | head -9 | sed 's/^/::error::/' || true
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
@@ -89,11 +103,18 @@ jobs:
         run: cmake -B build -DCMAKE_BUILD_TYPE=Release
 
       - name: Build
-        run: cmake --build build --config Release -j$(sysctl -n hw.ncpu)
+        shell: bash
+        run: cmake --build build --config Release -j$(sysctl -n hw.ncpu) 2>&1 | tee build.log
 
       - name: Test
-        working-directory: build
-        run: ctest -C Release --output-on-failure
+        shell: bash
+        run: ctest --test-dir build -C Release --output-on-failure 2>&1 | tee test.log
+
+      # 실패한 까닭을 주석으로 올린다 — 로그는 로그인해야 보여 석 달 동안 까닭을 몰랐다(2026-12-28)
+      - name: Say why
+        if: failure()
+        shell: bash
+        run: grep -hE 'error( [A-Z]+[0-9]+)?:|FAIL|\*\*\*' build.log test.log 2>/dev/null | cut -c1-400 | sort -u | head -9 | sed 's/^/::error::/' || true
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4

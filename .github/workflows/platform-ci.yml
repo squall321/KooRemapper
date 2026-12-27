@@ -21,11 +21,18 @@ jobs:
       - name: Install deps
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt pytest pytest-asyncio httpx
+          # 배포 이미지(api.def)와 같은 판으로 잰다 — 고정하지 않으면 새 FastAPI 가 나올 때마다 앱과 상관없이 빨개진다(2026-12-28)
+          pip install -c ../infra/apptainer/api-constraints.txt -r requirements.txt pytest pytest-asyncio httpx
       - name: Run tests
         # DB-integration tests self-skip when postgres is unreachable, so the
         # parity/security/argbuild/catalog guards run without a DB service.
-        run: python -m pytest tests/ -q
+        shell: bash
+        run: python -m pytest tests/ -q -rfE 2>&1 | tee pytest.log
+
+      - name: Say why
+        if: failure()
+        shell: bash
+        run: grep -aE '^(FAILED|ERROR)' pytest.log | cut -c1-300 | head -9 | sed 's/^/::error::/' || true
 
   frontend:
     runs-on: ubuntu-latest
