@@ -463,7 +463,7 @@ def t_battery():
                           ("적층 dent · G0 300 · G_inf 200", dent0(src) + "\nmaterials:\n  nmc_cathode:\n    G0: 300\n    G_inf: 200\n", ("         22.5000E-09     666.0     300.0     200.0    1000.0",)),
                           ("적층 dent · sofscl_base 0.0111111", dent0(src) + "\ncontact:\n  sofscl_base: 0.0111111\n", ("         1    0.0111         0    1.3750         3         5         0         1", "         2    0.0111         0    1.3750         3         5         0         1")),
                           ("권취 dent · sofscl_base 0.0111111", dent0(wound) + "\ncontact:\n  sofscl_base: 0.0111111\n", ("         1    0.0111         0    1.3750         3         5         0         1", "         2    0.0111         0    1.3750         3         5         0         1")),
-                          ("섞은 집전체", src + "\nmerge_cc: true\n", ("         95.2040E-09   32009.0   85400.0    0.3340         0         0         0",)),
+                          ("섞은 집전체", src.replace("n_unit_cells: 1", "n_unit_cells: 2") + "\nmerge_cc: true\n", ("         95.2040E-09   32009.0   85400.0    0.3340         0         0         0",)),
                           ("셈한 열팽창 0.04137 · 0.10137 × 0.37", src.replace("nmc_cte:      0.04 ", "nmc_cte:      0.04137 ").replace("graphite_cte: 0.10", "graphite_cte: 0.10137").replace("soc:          1.0", "soc:          0.37"),
                            ("      1002         0  0.015307", "      1004         0  0.037507")),
                           ("셈한 파우치 응력 69000 × 0.0012345", src + "\npouch_expand_ratio: 0.0012345\n", ("      -1.0      85.2      85.2       0.0       0.0       0.0       0.0       0.0",)),
