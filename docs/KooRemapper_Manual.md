@@ -228,6 +228,8 @@ Commands:
     warpage          측정 워피지 데이터(dat)로 셸·솔리드 파트 면외 변형
     bend             처짐 함수 w(x1,x2) 로 파트를 굽히고 초기응력 계산
     indent           다각형·스플라인 펀치 윤곽에 필렛 압입(depth>0)/엠보싱(depth<0)
+    pressmap         겹쳐 그려진 폼 · 테이프를 **자리마다** 단단한 면 사이의 높이에 맞춰 누르고 초기응력(−p n⊗n)이나 기준 형상을 적는다
+    prestressgate    실행 덱의 초기응력이 이력(`<이름>.prestress.json`)과 맞는지 해석 앞에서 본다 — 빠졌거나 낡았으면 멈춘다
     foldsurface      접힘 곡면(평면 elastica) 중심선 — 최소 곡률반경 고정
     stackwrap        적층을 EI 중립축 기준으로 기준 셸에 감기
     applyfold        linkage-fit 의 군별 변환을 덱에 찍기
@@ -1188,7 +1190,7 @@ flatten_includes: true
 
   | 하는 일 | op |
   |---|---|
-  | 종료 코드 1 | cleanup-nodes · extract-parts · merge · restack · cnrb2spring · export_solver · deck_variants · rebind_entities_after_remesh · place_fragment · apply_carryover_plan · cad_solid_merge_to_deck(조각) · `flatten_includes: true` 를 준 op |
+  | 종료 코드 1 | cleanup-nodes · extract-parts · merge · restack · cnrb2spring · export_solver · deck_variants · rebind_entities_after_remesh · place_fragment · apply_carryover_plan · cad_solid_merge_to_deck(조각) · pressmap · `flatten_includes: true` 를 준 op |
   | 「*INCLUDE N곳을 읽지 않았습니다 …」 와 그 자리, 또는 보고 칸 | 새 번호를 내는 op(assemble 계열 · matswap · tetremesh · meshfix · hfdamp · ale · contact …) · info · modelmeta · id_floor · surfmesh |
   | `[WARN] 「<덱>」 — <까닭>. <그래서 무엇이 빠지나>` | 메시를 주 덱에서만 읽는 map · shellmap · unfold · strain · prestress · linkage-fit · stackwrap(기준 셸) · extract-surface · squeeze · neutralaxis · generate-var(기준 메시) · replace(상세 · 기준 메시) · update(dynain) — 주 덱의 카드만 보는 database · stabilize · optimize · implicit · modal · relax · explicit · strip — 그림을 그리는 section · surfview · stackdiagram — 재질 번들(matswap) |
 
@@ -11098,3 +11100,165 @@ target_fragment: vc_part.k  # 전에 넣은 조각의 이름
 
 회귀 `tools/regress/test_place_fragment.py`(손으로 지은 덱과 손 계산) · `tools/regress/test_foam_reference.py`(55.7). 전화기 덱에 실제 앱 조각 셋(열 · 자석 · 패키지)을 차례로 넣은 결과는 따로 짠 스크립트의 결과와
 절점 자리 19,344 개 · 파트 97 개의 질량과 상자가 모두 같았다(2026-12-25).
+
+## 56. `pressmap` — 겹쳐 그려진 층을 자리마다 누르고 초기응력을 적기
+
+```
+KooRemapper pressmap <config.yaml>
+```
+
+```yaml
+model: deck.k
+output: pressed.k
+drawn: free                 # 그려진 두께가 눌리지 않은 자유 두께다
+seats:
+  - {name: seat1, hard: [10, 50], order: [20, 30, 40], normal: auto}
+layers:
+  - {pid: 20, law: {modulus_MPa: 1.0}, method: stress}
+  - {pid: 30, law: {curve: foam.csv}, method: refgeom}
+  - {pid: 40, law: {modulus_MPa: 1.0}, method: stress}
+```
+
+CAD 는 폼 · 테이프를 눌리지 않은 두께로 그려 단단한 부품과 겹쳐 둔다. 그대로 풀면 첫 걸음에 튀거나 겹침이 틈으로 남는다. 자리마다 남은 높이가 달라 파트 하나를 한 비율로
+줄일 수도 없다. 이 op 은 층의 두께 방향 절점 줄마다 두 단단한 면 사이의 높이를 재고, 층들이 같은 압력을 지는 두께를 구해 절점을 옮긴 뒤 그 압력을 초기 상태로 적는다.
+
+예제는 `examples/pressmap/` 이다. 0.05 · 0.30 · 0.05 mm 를 0.30 mm 자리에 넣어 압력 1/7 MPa, 테이프 14.29 %, 폼 28.57 % 가 된다.
+
+### 56.1 설정 칸
+
+| 칸 | 뜻 |
+|---|---|
+| `model` · `output` | 덱과 산출. 덱에 `*INCLUDE` 가 있으면 산출은 덱과 같은 폴더여야 한다 |
+| `drawn` | **꼭 적는다.** `free` — 그려진 두께가 눌리지 않은 자유 두께. `installed` — 이미 끼운 두께(56.5). 없으면 종료 코드 1 이다. 겹침이 있다고 자유로 짐작하지 않는다 |
+| `source` | `deck`(기본) — 덱의 단단한 면에서 높이를 잰다. `setinstall` — 설치 정보 묶음의 `columns.csv` 를 쓴다(56.6) |
+| `setinstall` | 묶음(zip 또는 풀린 폴더). `source: deck` 에서 주면 두 높이를 견줘 차이를 적는다 |
+| `part_map` | 묶음의 파트에 덱 번호(`deck_pids`)가 없을 때만 — `{part: <묶음의 path 나 key>, pid: 20}` 의 목록 |
+| `seats[].hard` | `[아래, 위]` 의 단단한 파트. 한쪽에 여럿이면 `[[10, 11], [50]]` |
+| `seats[].order` | 그 자리의 층을 아래 → 위로. 비우면 겹치지 않은 곳의 차례에서 정하고, 못 정하면 거절한다. 층이 얇은 단단한 판을 넘어가 그려져 있으면 어느 쪽 자리의 층인지 알 수 없어 꼭 적는다 |
+| `seats[].normal` | `auto`(기본) 또는 `[nx, ny, nz]`(아래 → 위). 아래와 위가 같은 파트면 적어야 한다 |
+| `layers[].law` | `{modulus_MPa: E}`(직선) 또는 `{curve: 파일.csv}` 하나 |
+| `layers[].method` | `stress`(기본) 또는 `refgeom`(56.4) |
+| `layers[].part_uid` | (선택) 부품 앱의 번호. 이력의 `parts[].part_uid` 에 그대로 남는다. 없으면 설치 정보의 번호를 쓰고, 둘이 다르면 경고하고 둘 다 적는다 |
+| `layers[].role` | `thin` — 두께가 그대로인 층(필름 · 강판). 셸이어도 된다. 따라 움직이기만 한다 |
+| `layers[].free_thickness_mm` | `drawn: installed` 에서 무른 층마다 필요하다 |
+| `extra_gap_mm` | 눌리는 자리마다 그만큼 더 눌러 위 단단한 면과의 사이에 여유 틈을 남긴다(기본 0). `free` 에서만 |
+| `blend_mm` | 덮이지 않은 쪽으로 이 거리까지 눌림을 줄여 간다(기본 0 — 덮이지 않은 곳은 그대로). `free` 에서만 |
+| `limits` | `max_pressure_MPa`(5) · `min_thickness_ratio`(0.3) · `min_jacobian`(0.3). 넘으면 거절한다 |
+| `flatten_includes` | 옮길 절점이나 켤 재질이 인클루드 안에 있을 때 `true` |
+
+압축 곡선 CSV 의 머리글은 `compressive_strain,pressure_MPa`, 첫 줄은 `0,0`, 두 칸 모두 늘기만 한다. 곡선의 끝을 넘으면 늘려 읽지 않고 거절한다.
+
+### 56.2 셈
+
+- 눌림량 C = Σ(자유 두께) − 자리 높이. 압력 p 는 Σ tᵢ·εᵢ(p) = C 의 근이다. `thin` 층은 ε = 0 이다.
+- 층 안의 절점은 자유 상태의 비율을 지킨다. 절점은 두께 방향 줄을 따라서만 움직이고, 두께와 높이는 면에 수직으로 잰 값이다. 절점 · 요소 번호는 바뀌지 않는다.
+- C ≤ 0 인 자리(틈)는 누르지 않고 응력도 적지 않는다. 단단한 면과 겹쳐 그려진 층은 겹치지 않는 자리까지 밀어 놓는다.
+- 자리 밖으로 삐져나온 곳은 그대로 둔다. 바로 곁의 요소는 한쪽 절점만 눌린다. 완만히 잇고 싶으면 `blend_mm` 를 준다.
+- 두께 방향은 절점 줄에서 찾는다. 원통에 감긴 테이프처럼 굽은 판도 절점마다 제 법선을 쓴다. 층의 메시는 두께 방향으로 쌓은 육면체 · 쐐기(또는 거기서 나눈 사면체)여야 한다.
+- 누른 뒤 겹침을 다시 재서 가장 큰 값을 보고의 `residual_overlap` 에 적는다. 0.001 mm 를 넘으면 경고한다. 단단한 면의 굴곡보다 층의 메시가 성기면 절점 사이가 겹친다.
+- 자리 안에 `hard` 에도 `layers` 에도 없는 파트가 있으면 그 두께를 빼고 셈하고, 경고와 이력의 가정에 적는다.
+
+### 56.3 초기응력
+
+`method: stress` 는 `*INITIAL_STRESS_SOLID` 에 σ = −p(n⊗n) 을 전역 성분으로 적는다. 압축은 **음수**다. 옆으로 막혀 생기는 응력은 적지 않는다(한 축 근사).
+
+- 적분점 수는 `*SECTION_SOLID` 의 ELFORM 과 요소의 꼴에 맞춘다. 정식의 점 수를 모르면 거절한다(`unknown_elform`).
+- 눌림이 요소 안에서 다르면 적분점마다 그 자리의 압축률에서 압력을 읽는다.
+- 한 요소에는 한 방법만 쓴다. 이미 초기응력이나 기준 형상이 있는 요소가 있으면 거절한다.
+- `*CONTROL_SOLID` 의 FMATRX 가 2 면 고무 · 폼 재질 여럿이 이 카드를 무시한다(Vol_I). 경고하고 `refgeom` 을 권한다.
+
+### 56.4 기준 형상
+
+`method: refgeom` 은 응력 대신 `*INITIAL_FOAM_REFERENCE_GEOMETRY` 에 그 파트의 자유 좌표를 적고 재질의 REF 칸을 1 로 켠다. 응력은 솔버가 재질 식으로 낸다. 폼에는 이쪽이 맞는 경우가 많다.
+
+- 솔리드 정식 1 · 2 · 10 · 15 에서만 듣는다(Vol_I). 다른 정식이면 거절한다.
+- REF 칸이 있는 재질만 받는다. 모르는 재질이면 이름을 대고 거절한다.
+- 같은 재질을 `stress` 층과 함께 쓰면 거절한다. 스위치를 켜면 그 층의 초기응력이 무시되기 때문이다.
+
+### 56.5 이미 끼운 두께로 그려진 덱
+
+`drawn: installed` 면 덱의 메시가 곧 설치 형상이다. 층마다 `free_thickness_mm` 를 받아 압축률을 구하고, 덱의 절점은 옮기지 않은 채 초기 상태만 적는다. 층을 자유 두께로 부풀린 메시는
+`<output>_free.k` 로 따로 낸다. 그 메시를 `drawn: free` 로 다시 누르면 원래 덱이 된다.
+
+### 56.6 설치 정보 묶음
+
+`setinstall/1` 묶음은 `setinstall.json` 과 `columns.csv` 다. `source: setinstall` 이면 절점마다 가장 가까운 자리의 층 순서와 높이를 쓴다. 가장 가까운 자리가 격자의 1.5 배보다 멀면
+덮이지 않은 것으로 본다. 묶음의 두께 기준(`thickness_basis`)이 `drawn` 과 다르면 멈추고 둘 다 보여 준다.
+묶음이 고른 아래와 `hard` 에 적은 아래가 반대여도 뒤집어 읽는다. 다만 `normal` 을 적었으면 그 방향과 `hard` 의 아래 → 위가 맞아야 한다.
+
+### 56.7 산출
+
+| 파일 | 내용 |
+|---|---|
+| `<output>.k` | 누른 덱(`installed` 면 원래 덱). `*END` 앞에 `*INCLUDE <output>_prestress.k` 가 있다 |
+| `<output>_prestress.k` | 초기 상태 카드 |
+| `<output>_free.k` | `drawn: installed` 일 때의 자유 메시 |
+| `<output>_pressmap.csv` | 절점 줄마다의 자리 · 법선 · 상태(`pressed` · `gap` · `uncovered` · `blended`) · 두께 · 압력 |
+| `<output>_pressmap.json` | 보고 — 자리와 층마다의 최소 · 중앙 · 최대, 힘, 남은 겹침, 야코비안, 거절 까닭, 경고 |
+| `<output>.prestress.json` | 이력 `prestress.manifest/1` — 입력 지문 · 재질 카드 지문 · 메시 지문 · 가정. `prestressgate` 가 읽는다 |
+
+`<output>_prestress.k` 를 함께 옮기지 않으면 초기응력 없이 풀린다. 그래서 해석 앞에 `prestressgate`(§57)를 돌린다.
+
+이력의 재질은 모두 `verified: false` 다. 설정에 적은 압축 법칙이 재질 카드와 같은 힘을 내는지, 솔버가 적은 응력을 그대로 받는지는 이 op 이 확인하지 않는다. 풀어서 확인하기 전까지는
+짐작한 값이고, 그 사실이 `assumptions` 에 남는다.
+
+### 56.8 종료 코드
+
+| 코드 | 뜻 |
+|---|---|
+| 0 | 됐다 |
+| 1 | 입력이 틀렸다(칸 · 파일 · 두께 기준) |
+| 2 | 내부 오류 |
+| 3 | 대상이 없다 — 적은 파트에 요소가 없거나(`no_part`) 두 단단한 파트 사이에 층이 없거나(`no_target`) 눌린 자리가 하나도 없다(`no_pressure`) |
+| 4 | 거절 — 아래 표 |
+| 5 | 만든 덱이 스스로 한 검사(§57 과 같은 셈)에 걸렸다 |
+
+0 이 아니면 덱을 남기지 않는다. 3 · 4 · 5 는 보고 `<output>_pressmap.json` 만 쓴다. 까닭은 `[ERROR]` 줄과 보고의 `refusals[].code` 에 있다.
+
+| `refusals[].code` | 까닭 |
+|---|---|
+| `hard_overlap` · `no_soft` | 단단한 것끼리 겹쳤다 · 눌릴 층이 없는데 두께가 자리보다 크다 |
+| `pressure_limit` · `thickness_ratio` · `curve_end` · `jacobian` | 한도를 넘었다 |
+| `order_unknown` · `order_conflict` · `two_seats` · `unknown_layer` | 층의 차례나 자리를 정하지 못했다 |
+| `no_columns` · `thickness_direction` | 두께 방향 절점 줄이 서지 않는다 |
+| `inverted` | 층이나 단단한 파트의 솔리드 요소가 뒤집혀 있다. 어느 쪽이 속인지 알 수 없다 |
+| `shell_soft` · `second_order` · `mixed_part` · `shell_thickness` · `unknown_elform` | 다루지 못하는 요소다 |
+| `already_prestressed` · `already_refgeom` · `shared_material` · `refgeom_material` · `refgeom_elform` · `no_material` | 초기 상태를 적을 수 없다 |
+| `shared_node` | 층이 아닌 요소와 절점을 나눠 쓴다. 그 요소까지 끌려간다 |
+| `node_in_include` · `material_in_include` | 고칠 줄이 인클루드 안에 있다 — `flatten_includes: true` |
+
+회귀 `tools/regress/test_pressmap.py`.
+
+## 57. `prestressgate` — 초기응력이 이력과 맞는지 해석 앞에서 보기
+
+```
+KooRemapper prestressgate <config.yaml>
+```
+
+```yaml
+model: run.k                        # 실제로 풀 덱. 인클루드까지 읽는다
+manifest: pressed.prestress.json    # pressmap 이 낸 이력
+# setinstall: cad.zip               # (선택) 지금의 설치 정보 — 이력이 본 것과 지문을 견준다
+# report: gate.json                 # (선택) 보고의 자리. 기본 <model>_prestressgate.json
+```
+
+예제는 `examples/prestressgate/` 다(§56 예제의 산출).
+
+초기응력 파일은 덱에서 따로 떨어진 인클루드라 빠져도 해석은 돈다. 재질이나 메시를 바꾼 뒤 옛 초기응력을 그대로 쓰는 일도 생긴다. 이 op 은 덱을 고치지 않고 맞는지만 본다.
+맞으면 0, 걸리면 5, 읽지 못하면 1 이다.
+
+| `blocks[].code` | 막는 까닭 |
+|---|---|
+| `count_mismatch` | 초기응력 · 기준 형상을 가진 요소의 수가 이력과 다르다(파일이 빠졌다) |
+| `stress_twice` | 한 요소에 초기응력이 두 번 적혔다 |
+| `stress_and_refgeom` | 한 요소에 초기응력과 기준 형상이 함께 있다 |
+| `points_mismatch` | 적분점 수가 요소 정식과 다르다 |
+| `material_changed` | 재질 카드의 값이나 파트의 재질 번호가 바뀌었다(주석 · 빈칸 · 카드 뒤의 글은 보지 않는다) |
+| `mesh_changed` | 그 요소들의 연결이나 좌표가 1e-6 mm 넘게 다르다 |
+| `stale` | 설치 정보가 초기응력을 만든 뒤에 바뀌었다 |
+| `assumption_missing` | 확인하지 못한 재질 · 직선으로 본 법칙인데 이력의 가정에 없다 |
+
+막지 않고 알리는 것도 있다. 요소까지 읽지 못한 초기응력 카드(세트로 적은 것), 읽지 못한 인클루드, 초기응력 파일의 글이 만들 때와 다른 것이다. 재질이 가리키는 곡선
+(`*DEFINE_CURVE`)의 점은 재질 카드의 지문에 들지 않아, 곡선만 바꾸면 잡지 못한다.
+
+회귀 `tools/regress/test_prestressgate.py`.

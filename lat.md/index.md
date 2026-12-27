@@ -27,6 +27,8 @@ prestress transfer, assembly composition, and explicit/implicit solver setup.
 - [[commands/indent#indent — indent/emboss (§14)]] — axisymmetric indent/emboss profile
 - [[commands/formstrain#formstrain — shell forming plastic EPS (§15)]] — dihedral curvature → plastic EPS
 - [[commands/wrap#wrap — winding-tension prestress (§33)]] — winding-tension prestress
+- [[commands/pressmap#pressmap — press layers into their seat, write initial stress (§56)]] — local seat height per node column → pressed mesh + prestress
+- [[commands/prestressgate#prestressgate — is the prestress still valid (§57)]] — run-deck check against the prestress manifest
 
 ### Mesh generation & topology (§8-11, §16-22, §40)
 - [[commands/generate#generate — YAML-driven mesh generation (§8)]] — YAML-driven mesh generator

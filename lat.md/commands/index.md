@@ -33,7 +33,9 @@ This page is a flat alphabetical index of CLI subcommand nodes.
 | [[commands/offset#offset — shell offset → solid extrusion (§22)]] | [ModelAssembler.cpp](../../src/assembly/ModelAssembler.cpp) | §22 |
 | [[commands/optimize#optimize — material-specific solver presets (§34)]] | [optimize.cpp](../../src/commands/optimize.cpp) | §34 |
 | [[commands/place_fragment#place_fragment — part-app fragment into a part's place (§55)]] | [place_fragment.cpp](../../src/commands/place_fragment.cpp) | §55 |
+| [[commands/pressmap#pressmap — press layers into their seat, write initial stress (§56)]] | [pressmap.cpp](../../src/commands/pressmap.cpp) | §56 |
 | [[commands/prestress#prestress — reference → deformed strain/stress + dynain (§6)]] | [main.cpp](../../src/main.cpp) (`runPrestress`) | §6 |
+| [[commands/prestressgate#prestressgate — is the prestress still valid (§57)]] | [prestressgate.cpp](../../src/commands/prestressgate.cpp) | §57 |
 | [[commands/rbe#rbe — RBE constraint (§28)]] | [load_boundary.cpp](../../src/commands/load_boundary.cpp) | §28 |
 | [[commands/refine#refine — 1:2 / 1:3 subdivision (§17)]] | [ModelAssembler.cpp](../../src/assembly/ModelAssembler.cpp) | §17 |
 | [[commands/relax#relax — Dynamic Relaxation setup (§31)]] | [relax.cpp](../../src/commands/relax.cpp) | §31 |
