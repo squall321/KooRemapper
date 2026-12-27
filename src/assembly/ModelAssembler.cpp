@@ -19216,12 +19216,20 @@ static int mw_scanMaxId(const std::vector<std::string>& lines, const std::string
     return maxId;
 }
 
+// 솔버가 읽는 파트 카드 — 첫 `*END` 뒤는 뺀다(2026-12-28 — matdb 가 거기 적힌 없는 파트에도 감쇠 · 열팽창 카드를 더했다)
+static std::vector<part_cards::Part> ma_partsRead(const std::vector<std::string>& lines, int fw = 0) {
+    auto out = part_cards::parts(lines, fw);
+    const size_t end = deckscan::firstEndLine(lines);
+    out.erase(std::remove_if(out.begin(), out.end(), [&](const part_cards::Part& p) { return p.kwLine > end; }), out.end());
+    return out;
+}
+
 // 파트 카드 — 맨 *PART · 옵션 꼴(*PART_CONTACT · _INERTIA … — Card 2 가 같다 · 2026-12-26 — 예전엔 맨 *PART 만 보았다). 층마다 재질을 적는 파트는 뺀다
 //   vars — MID 를 `&변수` 로 적은 파트를 그 값으로 읽는다(풀지 못하면 -1 · 주지 않으면 0)
 static std::vector<MwPartInfo> mw_partCards(const std::vector<std::string>& lines, int cw = 0, const ModelAssembler::MidVars& vars = {}) {
     cw = mw_cardW(lines, cw);
     std::vector<MwPartInfo> out;
-    for (const auto& p : part_cards::parts(lines, cw)) {
+    for (const auto& p : ma_partsRead(lines, cw)) {
         if (p.layered) continue;
         const int w = kw_cardWidth(lines[p.kwLine], cw);
         out.push_back({p.pid, p.secid, p.mid <= 0 && vars ? vars(lines, p.card, w) : p.mid, p.hgid, static_cast<int>(p.card), w});
@@ -20209,7 +20217,7 @@ struct MdPartThermalRef { int pid = 0, mid = 0, tmid = 0; };
 static std::vector<MdPartThermalRef> md_partThermalRefs(const std::vector<std::string>& lines, int cw, const ModelAssembler::MidVars& vars) {
     cw = mw_cardW(lines, cw);
     std::vector<MdPartThermalRef> out;
-    for (const auto& p : part_cards::parts(lines, cw))
+    for (const auto& p : ma_partsRead(lines, cw))
         if (p.tmid > 0) out.push_back({p.pid, p.mid > 0 || p.layered ? p.mid : vars(lines, p.card, kw_cardWidth(lines[p.kwLine], cw)), p.tmid});
     return out;
 }
@@ -20450,7 +20458,7 @@ static std::vector<std::string> md_substituteDampingCard(const std::string& card
 // 「77 mm plate」 를 PID 77 로 세어 없는 파트에 감쇠를 걸었다)
 static std::vector<int> md_enumerateAllPids(const std::vector<std::string>& lines) {
     std::set<int> out;
-    for (const auto& p : part_cards::parts(lines)) {
+    for (const auto& p : ma_partsRead(lines)) {
         const std::string kw = deckscan::keywordToken(lines[p.kwLine]);
         if (p.pid > 0 && !p.layered && kw.rfind("*PART_CONTACT", 0) != 0 && kw.rfind("*PART_INERTIA", 0) != 0 && kw.rfind("*PART_REPOSITION", 0) != 0) out.insert(p.pid);
     }
@@ -20555,7 +20563,7 @@ struct MdPartAt { int pid = 0, mid = 0; size_t row = 0; int fw = 10; std::string
 static std::vector<MdPartAt> md_partsAt(const std::vector<std::string>& lines, int cw = 0, const ModelAssembler::MidVars& vars = {}) {
     cw = cw > 0 ? cw : deckFieldWidth(lines);
     std::vector<MdPartAt> out;
-    for (const auto& p : part_cards::parts(lines, cw)) {
+    for (const auto& p : ma_partsRead(lines, cw)) {
         const int w = keywordFieldWidth(lines[p.kwLine], cw) >= 20 ? 20 : 10;
         out.push_back({p.pid, p.mid <= 0 && !p.layered && vars ? std::max(0, vars(lines, p.card, w)) : p.mid, p.card, w, p.name,
                        deckscan::kwBare(deckscan::keywordToken(lines[p.kwLine]))});
