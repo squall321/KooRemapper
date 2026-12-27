@@ -91,9 +91,8 @@ constexpr int MID_ANO   = 4;   // Phase1: MAT_VISCOELASTIC  Phase2: MAT_ELASTIC
 constexpr int MID_CU    = 5;   // MAT_JOHNSON_COOK
 constexpr int MID_POUCH = 6;   // MAT_024
 constexpr int MID_RIGID = 7;   // MAT_RIGID (impactor + plate)
-constexpr int MID_ELYTE = 8;   // MAT_NULL or MAT_ELASTIC (electrolyte)
 constexpr int MID_CUAL  = 9;   // MAT_JOHNSON_COOK CuAl composite (merge_cc)
-constexpr int MID_ELYTE_SOLID = 15;  // MAT_ELASTIC for core fill electrolyte
+constexpr int MID_ELYTE_SOLID = 15;  // MAT_ELASTIC for electrolyte fill (solid / thick shell)
 
 // Thermal MIDs (Phase 2 only) — offset +100
 constexpr int TMID_AL   = 101;

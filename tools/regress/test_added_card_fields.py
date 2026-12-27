@@ -88,7 +88,7 @@ def main():
 
         src = open(os.path.join(REPO, "examples", "battery", "swell", "stacked", "stacked_swell.yaml"), encoding="utf-8").read()
         src = re.sub(r"(?m)^output:.*$", "output: o", src).replace("n_unit_cells: 11", "n_unit_cells: 1").replace("tier: 0", "tier: -1")
-        go = lambda more: run("battery", "b.yaml", b_yaml=src + "\n" + more)
+        go = lambda more, n=1: run("battery", "b.yaml", b_yaml=src.replace("n_unit_cells: 1", "n_unit_cells: %d" % n) + "\n" + more)
 
         # B
         rc, out, t = go("pouch_expand_ratio: 0.002\n")
@@ -100,7 +100,7 @@ def main():
 
         # C
         def jc(more):
-            rc, out, t = go(more)
+            rc, out, t = go(more, 2)   # 섞은 집전체는 단위셀 사이에 있다 — 하나뿐인 덱에는 그 재질 카드가 없다(2026-12-28)
             return rc, {L[0].strip(): [float(x) for x in cells(L[1])[1:5]] for L in blocks(t, "*MAT_JOHNSON_COOK_TITLE")}, out, t
         near = lambda a, x: a is not None and abs(a / x - 1) < 1e-5
         rc, base, out, t0 = jc("merge_cc: true\n")

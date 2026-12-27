@@ -19,6 +19,7 @@
   ★적층 · 권취 no_impactor: true(dent · side) · 권취 core_fill: true(dent) — `info --strict` rc 0 · no_impactor 면 SPC_SET 이 없다
   ★mode: nail → rc 1 · 허용값을 말한다 · 덱 없음
   ★적층 탭을 짓지 않는 덱(no_pcm · 단독 swell · bare)은 탭 PART 20 · 21 을 PART 카드에도 파트 세트에도 쓰지 않는다(3차 7판)
+  ★쓰는 파트가 없는 재질 카드를 적지 않는다 — 적층 · 권취의 아홉 꼴에서 재질 번호와 파트가 가리키는 번호가 같다(2026-12-28)
   ★권취 나선 판(wound.flat: false) dent · swell — `info --strict` rc 0(3차 6판 — 전해질 채움 PART 의 섹션 33 을 쓴다)
 
 usage: test_battery_deck_refs.py <KooRemapper 바이너리>
@@ -136,6 +137,21 @@ def main():
         rc, out, ks = gen("cf_wound", "output: bt\nmodel_type: wound\ntier: -1\nmode: dent\ncore_fill: true\n")
         ok, bad = strict(ks[0]) if rc == 0 and len(ks) == 1 else (False, out[-300:])
         check("★wound · dent · core_fill → info --strict rc 0(예전엔 PART 가 없는 섹션 33 을 가리켰다)", ok, (rc, bad))
+        # 쓰는 파트가 없는 재질 카드를 적지 않는다(2026-12-28) — 단위셀 하나의 섞은 집전체(MID 9) · 납작한 권취의 전해질(15) · 공기주머니 덱의 전해질(8 · 15)
+        geo = "geometry:\n  cell_width: 30\n  cell_height: 30\n  n_unit_cells: %d\n"
+        tabs = "tabs:\n  width: 6\n  pos_x_center: 8\n  neg_x_center: 22\n"
+        for tag, text, has in (("적층 · 단위셀 하나 · merge_cc", "model_type: stacked\nmerge_cc: true\n" + geo % 1 + tabs, (0, 1)), ("적층 · 단위셀 둘 · merge_cc", "model_type: stacked\nmerge_cc: true\n" + geo % 2 + tabs, (1, 1)),
+                               ("적층 · 공기주머니", "model_type: stacked\nairbag_fill: true\n" + geo % 2 + tabs, (0, 0)), ("납작한 권취", "model_type: wound\n" + geo % 1, (0, 0)),
+                               ("납작한 권취 · core_fill", "model_type: wound\ncore_fill: true\n" + geo % 1, (0, 1)), ("납작한 권취 · core_fill · 공기주머니", "model_type: wound\ncore_fill: true\nairbag_fill: true\n" + geo % 1, (0, 1)),
+                               ("나선 권취", "model_type: wound\n" + geo % 1 + "wound:\n  flat: false\n  n_winds: 3\n", (0, 1)),
+                               ("나선 권취 · 틈 0", "model_type: wound\n" + geo % 1 + "wound:\n  flat: false\n  n_winds: 3\nlayer_thickness:\n  electrolyte_buffer: 0\n", (0, 0)),
+                               ("나선 권취 · 공기주머니", "model_type: wound\nairbag_fill: true\n" + geo % 1 + "wound:\n  flat: false\n  n_winds: 3\n", (0, 0))):
+            rc, out, ks = gen("mat_%d" % len(os.listdir(root)), "output: bt\ntier: -1\nmode: dent\n" + text)
+            mats = [int(b[1][:10]) for b in kw_blocks(ks[0], "*MAT_") if len(b) > 1 and b[1][:10].strip().isdigit()] if ks else []
+            # 파트 카드는 제목 · 번호 줄의 짝이 한 키워드 아래 이어진다
+            used = {int(row[20:30]) for b in (kw_blocks(ks[0], "*PART") if ks else []) for row in b[1::2]}
+            check("★%s → 재질마다 쓰는 파트가 있다(섞은 집전체 %d · 전해질 %d)" % ((tag,) + has), rc == 0 and mats and set(mats) == used and (mats.count(9), mats.count(15)) == has and strict(ks[0])[0],
+                  (rc, sorted(mats), sorted(used), out[-200:]))
         for mt in ("stacked", "wound"):
             rc, out, ks = gen("nail_%s" % mt, "output: bt\nmodel_type: %s\ntier: -1\nmode: nail\n" % mt)
             check("★%s · mode: nail → rc 1 · 허용값과 indenter type 을 말한다 · 덱 없음(예전엔 rc 0)" % mt,

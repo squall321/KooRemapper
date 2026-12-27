@@ -113,11 +113,11 @@ def main():
                   ok and abs(mix[2] / (f * c[2] + (1 - f) * a[2]) - 1) < 1e-3 and abs(mix[0] * (cu + al) / (c[0] * cu + a[0] * al) - 1) < 1e-3 and abs(mix[1] / (mix[2] / 2 / (1 + mix[3])) - 1) < 1e-3, (rc, c, a, mix, out[-200:]))
 
         print("[G-4 쓰는 덱이 없는 값]")
-        def given(kind, keys, cmd="battery"):
+        def given(kind, keys, cmd="battery", n=1):
             """(rc, 덱 글, 그 값들에 대한 [WARN] 줄)"""
             for f in os.listdir(d):
                 os.remove(os.path.join(d, f))
-            small = "wound:\n  n_winds: 2\n" if kind == "wound" else "geometry:\n  n_unit_cells: 1\n"
+            small = "wound:\n  n_winds: 2\n" if kind == "wound" else "geometry:\n  n_unit_cells: %d\n" % n
             for f, t in (("c.yaml", "output: o\ntier: -1\nmodel_type: %s\n" % kind + small + keys), ("h.k", HOST + "*END\n"), ("a.yaml", "base_model: h.k\noutput: m.k\noperations:\n  - type: battery\n    config: c.yaml\n")):
                 open(os.path.join(d, f), "w").write(t)
             r = subprocess.run([b, cmd, "c.yaml" if cmd == "battery" else "a.yaml"], cwd=d, capture_output=True, text=True, timeout=300)
@@ -131,12 +131,14 @@ def main():
                 whole = cmd == "battery"
                 check("G-4 ★%s · %s · %s — [WARN] 한 줄%s" % (cmd, kind, key.strip(), " · 덱은 바이트까지 그대로" if whole else ""), rc == 0 and (not whole or t == plain[kind][1]) and len(w) == 1 and "[battery] %s " % word in w[0], (rc, w))
         check("G-4 안 준 값에는 말이 없다(두 꼴)", all(plain[k][0] == 0 and not plain[k][2] for k in plain), [plain[k][2] for k in plain])
-        rc, t, w = given("stacked", "pouch_expand_ratio: 0.002\nmerge_cc: true\n")
+        rc, t, w = given("stacked", "pouch_expand_ratio: 0.002\nmerge_cc: true\n", n=2)
         check("G-4 적층의 두 값에는 말이 없다 — 덱에 쓰인다", rc == 0 and not w and "*INITIAL_STRESS_SHELL" in t and "CuAl" in t, (rc, w))
+        rc, t, w = given("stacked", "merge_cc: true\n")
+        check("G-4 ★단위셀 하나의 merge_cc — 합칠 집전체가 없다고 말한다 · 섞은 재질 카드도 없다(2026-12-28)", rc == 0 and len(w) == 1 and "merge_cc 는 " in w[0] and "CuAl" not in t and t == plain["stacked"][1], (rc, w))
         rc, t, w = given("wound", "merge_cc: false\npouch_expand_ratio: 0\n")
         check("G-4 끈 값에는 말이 없다", rc == 0 and not w and t == plain["wound"][1], (rc, w))
         for types, want in (("[wound, stacked]", 0), ("[wound]", 1)):
-            rc, t, w = given("stacked", "merge_cc: true\nbatch:\n  model_types: %s\n" % types)
+            rc, t, w = given("stacked", "merge_cc: true\nbatch:\n  model_types: %s\n" % types, n=2)
             check("G-4 %sbatch.model_types: %s — %s" % ("★" if want else "", types, "권취뿐이라 말한다" if want else "적층 덱에 쓰이므로 말이 없다"), rc == 0 and len(w) == want, (rc, w))
     finally:
         shutil.rmtree(d, ignore_errors=True)

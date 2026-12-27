@@ -504,6 +504,10 @@ BatteryConfig parseBatteryConfig(const std::string& yamlFile) {
         }
     }
 
+    // merge_cc 는 이웃한 단위셀의 집전체를 합친다 — 하나뿐이면 합칠 것이 없다(2026-12-28 — 예전엔 말없이 쓰이지 않는 재질 카드만 적었다)
+    if (cfg.mergeCc && cfg.geo.nUnitCells == 1 && (kinds.empty() ? cfg.modelType != "wound" : std::any_of(kinds.begin(), kinds.end(), [](const std::string& m) { return m != "wound"; })))
+        cfg.warnings.push_back("[battery] merge_cc 는 쓰이지 않는다 — 적층 덱의 단위셀이 하나라 합칠 집전체(이웃한 단위셀의 사이)가 없다");
+
     return cfg;
 }
 

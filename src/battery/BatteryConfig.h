@@ -432,3 +432,9 @@ inline double batteryPressTime(const BatteryConfig& c) {
 inline bool batteryHasRigidBody(const BatteryConfig& c) {
     return !c.noPcm || batteryBuildsImpactor(c);
 }
+
+// 전해질을 솔리드로 채우는가 — 적층은 공기주머니가 아니면 늘, 납작한 권취는 core_fill 일 때, 나선 권취는 공기주머니가 아니고 틈(electrolyte_buffer)이 있을 때. 채우지 않으면 그 재질(MID 15)을 쓰는 파트가
+// 없다(2026-12-28 — 예전엔 쓰이지 않는 카드를 적었다). 공기주머니는 재질 없이 제 카드에 밀도 · 부피 탄성 계수를 적는다
+inline bool batteryFillsElectrolyte(const BatteryConfig& c) {
+    return c.modelType == "wound" && c.woundFlat ? c.coreFill : !c.airbagFill && (c.modelType != "wound" || c.thick.buffer > 0.0);
+}

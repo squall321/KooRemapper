@@ -195,19 +195,6 @@ static void writeRigid(std::ostream& out, int mid, double rho, double E, double 
 }
 
 // ─────────────────────────────────────────────────────────────
-// MAT_NULL (MAT_009) — electrolyte buffer
-// Fields: MID RO PC MU TEROD CEROD YM PR
-// ─────────────────────────────────────────────────────────────
-static void writeNull(std::ostream& out, int mid, double rho,
-                      const char* name = "") {
-    char buf[128];
-    out << "*MAT_NULL_TITLE\n" << name << "\n"
-        << "$#   mid        ro\n";
-    snprintf(buf, sizeof(buf), "%10d%10s\n", mid, sciField(rho).c_str());
-    out << buf;
-}
-
-// ─────────────────────────────────────────────────────────────
 // MAT_THERMAL_ISOTROPIC (Phase 2)
 // Fields: TMID TRO TGRLC TGMULT TLAT HLAT  (Card 1)
 //         HC TC                              (Card 2)
@@ -239,7 +226,7 @@ void writeMaterials(std::ostream& out, const BatteryConfig& cfg) {
     // ── Al CC — MAT_015 Johnson-Cook ──────────────────────────
     writeJohnsonCook(out, MID_AL, a, a.name.c_str());
     writeJohnsonCook(out, MID_CU, cu, cu.name.c_str());
-    if (cfg.mergeCc && cfg.modelType != "wound")   // 권취 덱에는 이 재질을 쓰는 파트가 없다(2026-12-26 — 예전엔 쓰이지 않는 카드를 적었다)
+    if (cfg.mergeCc && cfg.modelType != "wound" && cfg.geo.nUnitCells > 1)   // 단위셀 사이의 집전체다 — 권취(2026-12-26)와 단위셀 하나(2026-12-28)에는 쓰는 파트가 없다(예전엔 쓰이지 않는 카드를 적었다)
         writeJohnsonCook(out, MID_CUAL, cfg.matCuAl, "CuAl_CC_Composite");
 
     // ── Electrodes ────────────────────────────────────────────
@@ -283,14 +270,12 @@ void writeMaterials(std::ostream& out, const BatteryConfig& cfg) {
         writeRigid(out, MID_RIGID, 7.85e-9, 210000.0, 0.30, "Rigid_Steel");
 
     // ── Electrolyte ─────────────────────────────────────────────
-    if (cfg.airbagFill) {
-        writeNull(out, MID_ELYTE, cfg.matElyte.rho, "Electrolyte");
-    }
-    // Core fill needs MAT_ELASTIC (solid elements, not airbag)
+    // Fill needs MAT_ELASTIC (solid elements) — an airbag carries its own density and bulk modulus
     // Bulk ~2200 MPa, nu~0.45 → E = 3K(1-2nu) = 660 MPa
-    writeElastic(out, MID_ELYTE_SOLID, cfg.matElyte.rho,
-                 cfg.matElyte.bulkStacked * 3.0 * (1.0 - 2.0 * 0.45),
-                 0.45, "Electrolyte_Solid");
+    if (batteryFillsElectrolyte(cfg))
+        writeElastic(out, MID_ELYTE_SOLID, cfg.matElyte.rho,
+                     cfg.matElyte.bulkStacked * 3.0 * (1.0 - 2.0 * 0.45),
+                     0.45, "Electrolyte_Solid");
 
     // ── Phase 2: Thermal materials ────────────────────────────
     if (cfg.phase == 2) {

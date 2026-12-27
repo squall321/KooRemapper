@@ -14613,7 +14613,7 @@
           "type": "boolean",
           "required": false,
           "default": "false",
-          "desc": "(stacked) Merge the Al and Cu current collectors at unit cell boundaries into one composite layer, mixed by the two foil thicknesses: Cu share = layer_thickness.cu_cc / (cu_cc + al_cc), 0.4 at the default thicknesses (since 2026-12-26 - before, always 40% Cu + 60% Al whatever the thicknesses were). Wound decks do not use it: true there prints a [WARN] (since 2026-12-26 - before, dropped without a word)"
+          "desc": "(stacked) Merge the Al and Cu current collectors at unit cell boundaries into one composite layer, mixed by the two foil thicknesses: Cu share = layer_thickness.cu_cc / (cu_cc + al_cc), 0.4 at the default thicknesses (since 2026-12-26 - before, always 40% Cu + 60% Al whatever the thicknesses were). Wound decks do not use it: true there prints a [WARN] (since 2026-12-26 - before, dropped without a word). A stacked deck with one unit cell has no boundary to merge and prints the same kind of [WARN] (since 2026-12-28 - before, it wrote an unused material card)"
         },
         {
           "path": "airbag_fill",
