@@ -401,6 +401,7 @@ Json meshPrint(const Mesh& mesh, const std::set<int>& eids) {
     put(v, "sha256", jText(util::sha256Hex(text)));
     put(v, "elements", jInt(elements));
     put(v, "nodes", jInt(count));
+    put(v, "rounding_mm", jReal(1e-6));
     return v;
 }
 

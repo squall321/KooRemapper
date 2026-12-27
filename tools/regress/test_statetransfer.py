@@ -288,7 +288,7 @@ def main():
     N1 = R.node_table(r.text("out.k"))
     txt = "".join("E %d %s\n" % (q, " ".join(map(str, ns))) for p in CORE for q, ns in sorted(B[p].elems.items()))
     txt += "".join("N %d %s\n" % (n, " ".join(str(int(math.floor(abs(x) * 1e6 + 0.5)) * (1 if x >= 0 else -1)) for x in N1[n])) for n in sorted(n for p in CORE for n in B[p].nodes))
-    r.check("메시 지문 — 요소 · 절점 수와 셈", m.get("mesh") == {"sha256": hashlib.sha256(txt.encode()).hexdigest(), "elements": 108, "nodes": 294}, m.get("mesh"))
+    r.check("메시 지문 — 요소 · 절점 수와 셈", m.get("mesh") == {"sha256": hashlib.sha256(txt.encode()).hexdigest(), "elements": 108, "nodes": 294, "rounding_mm": 1e-6}, m.get("mesh"))
     less = dict(man, parts=man["parts"][:2])
     r.write("in.prestress.json", json.dumps(less))
     rc, out, err = r.run("statetransfer", CONF + "manifest: in.prestress.json\n")
