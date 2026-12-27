@@ -255,11 +255,16 @@ void Job::go() {
     std::map<int, V3> fresh;
     std::string ramp;
     const Lines refLines = reference.empty() ? Lines() : readLines(reference);
+    const auto rampOf = [&](const Lines& from, size_t card, size_t line, int width) {   // 덱의 폭으로 다시 적는다
+        const auto f = cardcut::cut(from[line], keywordFieldWidth(from[card], width) >= 20 ? 20 : 10).f;
+        const std::string v = f.empty() ? "" : f[0];
+        return std::string(std::max<size_t>(fw >= 20 ? 20 : 10, v.size()) - v.size(), ' ') + v;
+    };
     const auto takeRows = [&](const Lines& from, int width) {
         for (const auto& r : foamref::rows(from, width).rows) fresh[r.nid] = {{r.x.x, r.x.y, r.x.z}};
         for (size_t i = 0; i < from.size(); ++i)   // `_RAMP` 의 걸음 수 한 줄
             if (deckscan::isKeywordLine(from[i]) && deckscan::kwBare(deckscan::keywordToken(from[i])) == std::string(kRef) + "_RAMP")
-                for (size_t j = i + 1; j < from.size(); ++j) if (deckscan::isDataLine(from[j])) { ramp = from[j]; break; }
+                for (size_t j = i + 1; j < from.size(); ++j) if (deckscan::isDataLine(from[j])) { ramp = rampOf(from, i, j, width); break; }
     };
     if (!reference.empty()) {
         takeRows(refLines, deckFieldWidth(refLines));
@@ -452,7 +457,7 @@ void Job::go() {
         size_t end = b.kwLine + 1;
         while (end < L.size() && !deckscan::isKeywordLine(L[end])) ++end;
         for (size_t i = b.kwLine; i < end; ++i) drop[i] = 1;
-        if (head && !b.data.empty() && ramp.empty() && !refOut.empty()) ramp = L[b.data[0]];
+        if (head && !b.data.empty() && ramp.empty() && !refOut.empty()) ramp = rampOf(L, b.kwLine, b.data[0], fw);
     }
 
     Lines out;
@@ -481,12 +486,15 @@ void Job::go() {
         }
         if (!drop[i]) out.push_back(L[i]);
     }
-    const char sign = fw >= 20 ? '-' : 0;                // LONG 덱이면 이 카드만 보통 폭이라고 적는다
     if (!newStress.empty()) {
         out.push_back(std::string("$ statetransfer: ") + Platform::getFilename(dynain) + " 의 응력 · 이력 변수 — 요소 " + std::to_string(newStress.size()) + " 개");
-        out.push_back(include_closure::signedKeyword("*INITIAL_STRESS_SOLID", sign));
+        int open = 0;                                    // 카드 줄은 dynain 의 글자 그대로다 — 폭이 덱과 다르면 키워드에 적는다
         for (int eid : newStress) {
             const auto& s = stress.at(eid);
+            if (s.second.width != open) {
+                open = s.second.width;
+                out.push_back(include_closure::signedKeyword("*INITIAL_STRESS_SOLID", (open >= 20) == (fw >= 20) ? 0 : open >= 20 ? '+' : '-'));
+            }
             if (!pose.turn) { out.push_back((*s.first)[s.second.card]); for (size_t d : s.second.data) out.push_back((*s.first)[d]); continue; }
             std::vector<std::array<double, 6>> v;
             if (!stressOf(*s.first, s.second, v)) throw Stop(kRefused, "dynain 에서 요소 " + std::to_string(eid) + " 의 응력을 수로 읽지 못했다");
@@ -496,9 +504,9 @@ void Job::go() {
     }
     if (!refOut.empty()) {
         out.push_back("$ statetransfer: 힘이 없을 때의 자리 — 절점 " + std::to_string(refOut.size()) + " 개");
-        out.push_back(include_closure::signedKeyword(ramp.empty() ? kRef : std::string(kRef) + "_RAMP", sign));
+        out.push_back(ramp.empty() ? kRef : std::string(kRef) + "_RAMP");
         if (!ramp.empty()) out.push_back(ramp);
-        for (const auto& kv : refOut) out.push_back(foamref::rowLine(kv.first, Vector3D(kv.second[0], kv.second[1], kv.second[2]), fw >= 20 ? 8 : fw));
+        for (const auto& kv : refOut) out.push_back(foamref::rowLine(kv.first, Vector3D(kv.second[0], kv.second[1], kv.second[2]), fw));
     }
     out.push_back("*END");
 

@@ -227,6 +227,26 @@ def main():
     rc, out, err = r.run("statetransfer", CONF)
     t = r.text("out.k") if rc == 0 else ""
     r.check("LONG=Y 덱 — 새 응력 카드는 보통 폭(-)이라고 적는다", rc == 0 and "*INITIAL_STRESS_SOLID-" in t.replace(" ", ""), out + err)
+    j20 = lambda v, f="%20.12E": "".join(f % x for x in v)
+    wide = ["*KEYWORD LONG=Y", "*NODE"] + ["%20d" % n + j20(shift(n, p)) for b in base.values() for n, p in b.nodes.items()]
+    wide += ["*ELEMENT_SOLID"] + [j20([q, b.pid] + ns, "%20d") for b in base.values() for q, ns in b.elems.items()] + ["*INITIAL_STRESS_SOLID"]
+    for b in base.values():
+        for e in b.elems:
+            v = [x + [0.0] for x in stress(e)]
+            wide += [j20((e, len(v), 0, 1, 0), "%20d")] + [j20(x[k:k + 5]) for x in v for k in (0, 5)]
+    wide += ["*INITIAL_FOAM_REFERENCE_GEOMETRY_RAMP", "%20d" % 77] + ["%20d" % n + j20((p[0], p[1], p[2] * 1.3)) for n, p in base[30].nodes.items()]
+    r.write("dynain", "\n".join(wide + ["*END", ""]))
+    want = sum(len(base[p].elems) for p in CORE if p != 30)
+    for name, text in (("LONG=Y", "\n".join(lng)), ("보통 폭", deck(base))):
+        r.write("drop.k", text)
+        rc, out, err = r.run("statetransfer", CONF)
+        t = r.text("out.k") if rc == 0 else ""
+        x, w = R.cards(t.replace(" +", "+")), 20 if name == "LONG=Y" else 10
+        got = x.get("*INITIAL_STRESS_SOLID" + ("" if w == 20 else "+"), [[]])[0]
+        near = all(close([float(q) for q in R.fixed(got[i + 1], (20,) * 5) + R.fixed(got[i + 2], (20,))], stress(int(got[i][:20]))[0]) for i in range(0, len(got), 1 + 2 * len(stress(20000)))) if got else False
+        r.check("LONG=Y dynain → %s 덱 — 카드의 폭을 바로 적는다" % name, rc == 0 and near and len(got) == want * (1 + 2 * len(stress(20000))), out + err)
+        ramp = x.get("*INITIAL_FOAM_REFERENCE_GEOMETRY_RAMP", [[""]])[0]
+        r.check("LONG=Y dynain → %s 덱 — 기준 형상과 걸음 수를 덱의 폭으로" % name, ramp[0] == "%*d" % (w, 77) and len(ramp) == 1 + len(base[30].nodes) and len(ramp[1]) == (80 if w == 20 else 56), ramp[:2])
 
     print("G. 기준 형상")
     B = R.stack()
