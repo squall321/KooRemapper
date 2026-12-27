@@ -21,6 +21,7 @@ from starlette.requests import Request  # noqa: E402
 
 from app.config import settings  # noqa: E402
 from app.modules.reports.schemas import ReportListItem, ReportRead  # noqa: E402
+from route_walk import flat_routes  # noqa: E402
 
 
 def _request() -> Request:
@@ -95,7 +96,7 @@ def test_every_campaign_path_in_the_declaration_is_a_route_with_its_method():
     """적재 선언의 캠페인 주소가 모두 있는 라우트다 — 이름이 말하는 메서드(list · get 은 GET, update 는 PATCH, delete 는 DELETE)까지."""
     from app.main import create_app
     routes = {}
-    for r in create_app().routes:
+    for r in flat_routes(create_app()):
         for m in getattr(r, "methods", None) or ():
             routes.setdefault(r.path, set()).add(m)
     camp = _caps()["intake"]["campaign"]

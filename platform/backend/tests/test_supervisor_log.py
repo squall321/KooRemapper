@@ -23,6 +23,8 @@ import pytest
 
 REPO = Path(__file__).resolve().parents[3]
 SUP = REPO / "platform/infra/scripts/supervisor.sh"
+# platform/.env 가 없으면(CI · 작업 트리) supervisor.sh 가 첫머리에서 끝난다 — 볼 줄이 없다
+_NEEDS = pytest.mark.skipif(not SUP.exists() or not (REPO / "platform/.env").exists(), reason="supervisor.sh 나 platform/.env 없음")
 _TS = re.compile(r"^\[\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\] ")
 
 
@@ -35,7 +37,7 @@ def _run(log: Path, *, max_bytes: int | None = None):
                               env=env, timeout=300, cwd=str(REPO)).returncode
 
 
-@pytest.mark.skipif(not SUP.exists(), reason="supervisor.sh 없음")
+@_NEEDS
 def test_heartbeat_line_carries_a_timestamp():
     """심장박동 줄이 시각으로 시작해야 한다 — 이것이 로그의 대부분을 차지하는 줄이다."""
     d = Path(tempfile.mkdtemp(prefix="suplog_"))
@@ -49,7 +51,7 @@ def test_heartbeat_line_carries_a_timestamp():
     assert _TS.match(beat[-1]), beat[-1]
 
 
-@pytest.mark.skipif(not SUP.exists(), reason="supervisor.sh 없음")
+@_NEEDS
 def test_every_own_line_is_timestamped():
     """감독자 자신의 줄은 전부 시각으로 시작한다. 들여쓴 apptainer 출력은 제외한다."""
     d = Path(tempfile.mkdtemp(prefix="suplog_"))
@@ -64,7 +66,7 @@ def test_every_own_line_is_timestamped():
     assert not bad, bad
 
 
-@pytest.mark.skipif(not SUP.exists(), reason="supervisor.sh 없음")
+@_NEEDS
 def test_rotates_above_threshold_and_keeps_the_tail():
     """임계를 넘으면 회전하고 옛 내용을 `.1` 로 보존한다.
 
@@ -81,7 +83,7 @@ def test_rotates_above_threshold_and_keeps_the_tail():
     assert "회전" in log.read_text(encoding="utf-8", errors="replace"), "회전했다고 말해야 한다"
 
 
-@pytest.mark.skipif(not SUP.exists(), reason="supervisor.sh 없음")
+@_NEEDS
 def test_does_not_rotate_below_threshold():
     """임계 아래에서는 건드리지 않는다 — 매분 도는 것이 매분 파일을 갈면 안 된다."""
     d = Path(tempfile.mkdtemp(prefix="suplog_"))

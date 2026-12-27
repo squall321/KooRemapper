@@ -20,6 +20,7 @@ import pytest
 from app.config import settings
 from app.modules.ontology.routes import require_ontology
 from app.shared.features import ontology_enabled, ontology_state
+from route_walk import flat_routes
 
 
 @pytest.fixture()
@@ -116,7 +117,7 @@ def test_the_api_allows_when_on(hub):
 def test_every_ontology_route_carries_the_switch():
     """★한 길만 빠뜨리면 그 길로 꺼진 기능이 샌다 — 라우터 단위로 달았는지 본다."""
     from app.main import app
-    paths = [r for r in app.routes
+    paths = [r for r in flat_routes(app)
              if "/ontology" in getattr(r, "path", "") or getattr(r, "path", "").endswith("/revision")]
     assert paths, "라우트를 못 찾았다"
     for r in paths:

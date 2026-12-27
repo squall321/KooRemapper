@@ -21,6 +21,8 @@ from pathlib import Path
 
 import pytest
 
+from route_walk import flat_routes
+
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -91,7 +93,7 @@ def test_the_argument_contract_did_not_change(schemas):
 
 def _query(path: str, name: str):
     from app.main import app
-    for r in app.routes:
+    for r in flat_routes(app):
         if getattr(r, "path", "") == path and "GET" in getattr(r, "methods", set()):
             for p in r.dependant.query_params:
                 if name in (p.name, getattr(p, "alias", None)):   # 별칭으로도 — `status` 는 모듈 이름과 겹쳐 `status_` 로 받는다

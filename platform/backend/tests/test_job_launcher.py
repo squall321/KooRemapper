@@ -50,6 +50,16 @@ REPO = Path(__file__).resolve().parents[3]
 REAL_BIN = settings.kooremapper_bin
 _needs_bin = pytest.mark.skipif(not REAL_BIN.exists(), reason="배포 바이너리가 없다")
 
+
+@pytest.fixture(autouse=True)
+def _some_binary(tmp_path_factory, monkeypatch):
+    """Popen 을 가짜로 바꾸는 시험은 바이너리 파일이 있기만 하면 된다 — 배포 바이너리가 없는 곳(CI)에는 빈 껍데기를 둔다."""
+    if not REAL_BIN.exists():
+        p = tmp_path_factory.mktemp("bin") / "KooRemapper"
+        p.write_text("#!/bin/sh\nexit 3\n")
+        p.chmod(0o755)
+        monkeypatch.setattr(settings, "kooremapper_bin", p)
+
 _DECK = (
     "*KEYWORD\n"
     "*NODE\n"

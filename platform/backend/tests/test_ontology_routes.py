@@ -17,13 +17,14 @@ import pytest
 
 from app.main import app
 from app.shared.auth import get_current_user, require_system_admin
+from route_walk import flat_routes
 
 P = "/api/v1"
 
 
 def _routes():
     out = {}
-    for r in app.routes:
+    for r in flat_routes(app):
         path = getattr(r, "path", "")
         if "/ontology" in path or path.endswith("/revision") or "/revision/" in path:
             for m in sorted(getattr(r, "methods", set()) - {"HEAD", "OPTIONS"}):

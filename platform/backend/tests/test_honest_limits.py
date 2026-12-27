@@ -24,7 +24,7 @@ from app.models import ImpactReport, Job, OntoObject, Recipe, RecipeVersion, Ses
 from app.shared import storage
 from group_helpers import auth, client, drop, make_user
 
-pytestmark = pytest.mark.asyncio(loop_scope="session")
+pytestmark = [pytest.mark.asyncio(loop_scope="session"), pytest.mark.usefixtures("db")]   # DB 가 없으면 건너뛴다
 API = "/api/v1"
 FAR = datetime(2099, 1, 1, tzinfo=timezone.utc)
 

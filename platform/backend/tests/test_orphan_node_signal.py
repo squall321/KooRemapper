@@ -23,9 +23,10 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from app.config import settings  # noqa: E402
 from app.runner import kfile_inspect as ki  # noqa: E402
 
-_BIN = Path("/home/koopark/claude/KooRemapper/platform/backend/bin/KooRemapper")
+_BIN = settings.kooremapper_bin
 
 
 def _orphan_deck(path: Path):
