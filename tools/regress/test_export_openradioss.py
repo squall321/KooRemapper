@@ -412,6 +412,18 @@ def contact(run):
               not [k for k in o.keys() if "TIEBREAK" in k], (o.keys(), o.of("*CONTACT_" + new), w))
     rc, o, _ = run(BASE + ["*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE_TIEBREAK_THERMAL_ID", "         4glue"] + c3 + tail[:1] + [f10(9.0, 0.0, 5.0), f10(1)])
     check("열전달이 붙은 TIEBREAK 도 카드 셋만 남은 묶음이다", o.of("*CONTACT_TIED_SURFACE_TO_SURFACE_OFFSET_ID") == [["         4glue"] + c3] and not [k for k in o.keys() if "TIEBREAK" in k or "THERMAL" in k], o.keys())
+    # 두께의 부호 — 두 면을 묶는 꼴은 SFSAT·SAST + SFSBT·SBST 가 음수면 starter 가 닿은 뒤에 묶는 TYPE10 으로 읽고, 절점 · 셸 모서리를 묶는 꼴은 늘 TYPE2 다(starter 의 .out 으로 재 봄, 2026-12-28)
+    FACE, NODE_, EDGE = "TIED_SURFACE_TO_SURFACE_OFFSET", "TIED_NODES_TO_SURFACE_OFFSET", "TIED_SHELL_EDGE_TO_SURFACE_BEAM_OFFSET"
+    for old, th, ten, reach in ((FACE, (1, 1, -.1, -.2, 1, 1), True, ""), (FACE, (1, 1, .1, -.3, 1, 1), True, ""), (FACE, (1, 1, .1, -.3, "", 1), True, ""), (FACE + "_MPP", (1, 1, -.1, -.2, 1, 1), True, ""), ("TIED_SURFACE_TO_SURFACE", (1, 1, -.1, 0, 1), True, ""),
+                                ("AUTOMATIC_SURFACE_TO_SURFACE_TIEBREAK", (1, 1, -.1, -.2, 1, 1), True, ""), ("TIEBREAK_SURFACE_TO_SURFACE", (1, 1, -.1, -.2, 1, 1), True, ""),
+                                (FACE, (1, 1, -.1, -.2), False, "0.15"), (FACE, (1, 1, .1, .2, 1, 1), False, "0.15"), (FACE, (1, 1, -.1, .3, 1, 1), False, "0.1"), (FACE, (3, 3, .1, .2, 1, 1), False, "0.45"), (FACE, ("", "", .1, .2), False, "5 %"),
+                                (FACE, (1, 1), False, "5 %"), (NODE_, (1, 1, -.1, -.2, 1, 1), False, "0.18"), (EDGE, (1, 1, -.1, -.2, 1, 1), False, "0.18"), (EDGE, (3, 3, .1, .2, 1, 1), False, "0.18"), (NODE_, (1, 1, -.1, .3, 1, 1), False, "5 %"),
+                                ("AUTOMATIC_SURFACE_TO_SURFACE_TIEBREAK", (1, 1, -.1, -.2), False, "")):
+        kw = "*CONTACT_" + old
+        rc, o, _ = run(BASE + wall + [kw] + ([f10(0, 200)] if "MPP" in old else []) + c3[:2] + [f10(*th)] + (tail[:1] if "TIEBREAK" in old else []))
+        w = run.why(kw)
+        check("★%s 두께 %s — %s" % (kw, " ".join(str(x) or "-" for x in th), "닿은 뒤에 묶는 TYPE10 이라 말한다" if ten else "처음부터 묶인다 · 거리 " + (reach or "는 말하지 않는다")),
+              (run.cls(kw), "처음부터 묶이지 않는다" in w) == (("dropped", True) if ten else ("approx", False)) and (not reach or ("셈한 " + reach + " 이고" if reach[0] == "0" else reach) in w), w)
     for one in ("AUTOMATIC_SINGLE_SURFACE", "AUTOMATIC_GENERAL"):         # 두 쪽이 한 칸에 적힌 꼴 — SURFB 가 빈 묶음에서는 starter 가 멈춘다(오류 1725)
         rc, o, _ = run(BASE + ["*CONTACT_" + one + "_TIEBREAK_ID", "         4glue"] + c3 + tail)
         w = run.why("*CONTACT_" + one + "_TIEBREAK_ID")
