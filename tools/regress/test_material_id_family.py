@@ -26,6 +26,7 @@
   F offset — material_card(또는 material_cards)가 없으면 거절한다(예전엔 새 *PART 가 정의되지 않은 MID 를 가리킨 덱이 rc 0)
   H hfdamp — 구조 재질의 Card 1 을 읽는다(`*MAT_ADD_EROSION` 이 RO · E 를 덮지 않는다 · `_TITLE` 재질의 제목 줄은 Card 1 이 아니다 ·
     적대적 검토 11-08 P1)
+  I 비워 둔 마지막 카드 — 재질을 지울 때 그 재질의 빈 카드도 같이 지운다(2026-12-28 — 앞 재질의 카드로 읽힌다. 베낄 때는 test_iga_request_1228.py)
 
 usage: test_material_id_family.py <KooRemapper 바이너리>
 """
@@ -550,6 +551,20 @@ def part_h(binary, tmp):
         check("H-%s hfdamp selective 강철 파트 1 개 — %s" % (tag, why), rc == 0 and "1 part(s) targeted" in out, (rc, out[-300:]))
 
 
+def part_i(binary, tmp):
+    print("[I] 비워 둔 마지막 카드 — 지운 재질의 빈 줄이 앞 재질에 붙지 않는다")
+    d = fresh(tmp, "i")
+    box(binary, d, "*MAT_PIECEWISE_LINEAR_PLASTICITY\n" + "".join("%10d   7.85E-9    210000       0.3     250.0    1000.0\n\n\n\n" % m for m in (5, 6)) +
+        "*PART\nSECOND\n         2         1         6\n")
+    open(os.path.join(d, "b.k"), "w").write("*KEYWORD\n*PARAMETER\nI MID1             1I SECID1           1\nI PID1             1\n*MAT_ELASTIC\n     &MID1   2.7E-9     70000       0.3\n"
+                                            "*SECTION_SOLID\n   &SECID1         1\n*PART\nx\n     &PID1   &SECID1     &MID1\n*END\n")
+    rc, out = run(binary, d, "matswap", "box.k", "b.k", "2", "o.k")
+    text = open(os.path.join(d, "o.k"), encoding="utf-8").read() if rc == 0 else ""
+    block = text.split("*MAT_PIECEWISE_LINEAR_PLASTICITY\n")[-1].split("\n*")[0].split("\n") if text else []
+    rows = [l for l in block if not l.startswith("$")]
+    check("I matswap 이 쌓인 MID 6 을 지우면 MID 5 의 넉 줄만 남는다", rc == 0 and len(rows) == 4 and rows[0].split()[:1] == ["5"], (rc, out[-200:], rows))
+
+
 def main():
     if len(sys.argv) < 2:
         print(__doc__.strip().splitlines()[-1])
@@ -565,6 +580,7 @@ def main():
         part_e(binary, tmp)
         part_f(binary, tmp)
         part_h(binary, tmp)
+        part_i(binary, tmp)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     print()

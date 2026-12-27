@@ -111,7 +111,8 @@ Scan scan(const std::vector<std::string>& lines) {
         for (; j < lines.size() && !keywordLine(lines[j]); ++j)
             if (!commentLine(lines[j])) rows.push_back(j);
         if (!isStructuralKeyword(kw)) { i = j; continue; }
-        while (!rows.empty() && blankLine(lines[rows.back()])) rows.pop_back();   // 끝의 빈 줄은 여백
+        const std::vector<size_t> all = rows;
+        while (!rows.empty() && blankLine(lines[rows.back()])) rows.pop_back();   // 끝의 빈 줄은 여백(마지막 묶음에 모자란 만큼만 카드로 되돌린다)
         Block blk;
         blk.keyword = i;
         blk.end = j;
@@ -139,8 +140,9 @@ Scan scan(const std::vector<std::string>& lines) {
                 break;
             }
             if (a + t + static_cast<size_t>(n) > rows.size()) {
-                // 마지막 묶음이 모자란다(빠진 카드) — 블록 끝까지가 그 묶음이다(뒤에 남는 줄이 없다 · StepForge 도 읽은 만큼 싣는다)
-                s.last = rows.back();
+                // 마지막 묶음이 모자란다 — 뒤의 빈 줄이 그 카드다(MAT_024 의 2 ~ 4 번 카드를 비운 꼴. 2026-12-28 — 예전엔 여백으로 보아, 베낀 재질에서 빠지고 지운
+                //   재질에서는 남았다). 빈 줄도 모자라면 블록 끝까지가 그 묶음이다(뒤에 남는 줄이 없다 · StepForge 도 읽은 만큼 싣는다)
+                s.last = all[std::min(a + t + static_cast<size_t>(n), all.size()) - 1];
                 s.exact = true;
                 blk.sets.push_back(s);
                 break;
