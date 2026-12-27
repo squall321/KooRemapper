@@ -1,0 +1,5 @@
+# 이완이 끝난 상태(dynain)를 낙하 덱의 눌린 부품에만 옮긴다
+model: drop.k
+dynain: dynain
+parts: [20, 30, 40]
+output: drop_relaxed.k

@@ -154,6 +154,7 @@ void printOverview(std::ostream& os, const std::string& version) {
     os << "    「Unknown option: X」 + 종료 코드 1(2026-12-04)\n";
     os << "    place_fragment 도 같은 규칙이되, 못 옮긴 자리가 있으면 플래그와 상관없이 아무것도 쓰지 않는다(2026-12-25)\n";
     os << "  - 실패하면 [ERROR] 줄을 찍고 종료 코드 1\n";
+    os << "    relaxbundle · relaxjudge · statetransfer 는 까닭마다 1 ~ 5 를 가른다(각 도움말의 「끝 코드」) — 까닭은 stderr 로 내고 모르는 키는 거절한다\n";
     os << "  - SIF 안 경로: /opt/kooremapper/bin/KooRemapper, 번들 재질 DB /opt/kooremapper/materials/material_db.json\n";
 }
 

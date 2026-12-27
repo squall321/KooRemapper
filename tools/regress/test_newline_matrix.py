@@ -82,6 +82,7 @@ EXCLUDE = {
     "surfview": "SVG 만 낸다(덱을 읽고 자유면을 그린다) — 덱을 쓰지 않는다",
     "stackdiagram": "SVG 만 낸다(파트 축범위로 층 모식도를 그린다) — 덱을 쓰지 않는다",
     "modelmeta": "메타 JSON 만 낸다",
+    "relaxjudge": "판정 JSON 만 낸다(솔버의 글 출력을 읽는다) — 덱을 쓰지 않는다",
     "id_floor": "번호 바닥 JSON 만 낸다(덱을 읽고 시작 번호를 적는다) — 덱을 쓰지 않는다",
     "apply_carryover_plan": "입력 덱의 바이트를 계획의 deck.sha256 이 고정한다 — CRLF 로 바꾼 덱은 다른 덱이라 거절이 계약이다. "
                             "개행 · 칸 폭 보존은 test_apply_carryover_plan.py(D-1 CRLF 덱 · D-2 CRLF 조각)가 본다",
@@ -276,9 +277,10 @@ def main():
                 continue
 
             changed, same = [], []
-            for fn in sorted(os.listdir(d)):
+            made = [os.path.join(w, f) for w, _, fs in os.walk(d) for f in fs]   # 산출이 폴더인 op 도 있다(relaxbundle 의 bundle/) — 갖다 놓은 재질 DB 는 뺀다
+            for fn in sorted(r for r in (os.path.relpath(p, d) for p in made) if not r.startswith("materials" + os.sep)):
                 fp = os.path.join(d, fn)
-                if not fn.endswith(DECK_EXT) or not os.path.isfile(fp):
+                if not fn.endswith(DECK_EXT):
                     continue
                 if fn not in before:
                     changed.append(fn)                          # 새로 생긴 덱
