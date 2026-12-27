@@ -255,7 +255,7 @@ def create_iga_guide():
     sub_p = doc.add_paragraph()
     sub_p.alignment = WD_ALIGN_PARAGRAPH.CENTER
     sub_p.paragraph_format.space_after = Pt(16)
-    sub_run = sub_p.add_run("KooRemapper v1.3.0 기준  |  LS-DYNA R12+ 전용")
+    sub_run = sub_p.add_run("KooRemapper v1.3.0 때의 문서  |  LS-DYNA R12+ 전용  |  지금 판의 설명은 iga_guide.md 에 있다 (2026-12-28 에 차수 · 보간 요소 수 · 섹션 번호 · 격자 후보가 바뀌었다)")
     sub_run.font.name = FONT_BODY
     sub_run.font.size = Pt(10)
     sub_run.font.color.rgb = COLOR_H2
@@ -429,9 +429,9 @@ def create_iga_guide():
             ["pr",             "int",   "1",       "r(x)방향 NURBS 다항식 차수 (1=선형, 2=2차, 3=3차)"],
             ["ps",             "int",   "1",       "s(y)방향 NURBS 다항식 차수"],
             ["pt",             "int",   "1",       "t(z)방향 NURBS 다항식 차수"],
-            ["nisr",           "int",   "1",       "r방향 적분점 수"],
-            ["niss",           "int",   "1",       "s방향 적분점 수"],
-            ["nist",           "int",   "1",       "t방향 적분점 수"],
+            ["nisr",           "int",   "1",       "r방향 보간 요소 수"],
+            ["niss",           "int",   "1",       "s방향 보간 요소 수"],
+            ["nist",           "int",   "1",       "t방향 보간 요소 수"],
         ],
         col_widths=[3.5, 1.5, 2.0, 7.0]
     )
@@ -525,12 +525,12 @@ def create_iga_guide():
     )
     add_body(doc, "rtyp=2: 균일(uniform) refinement / hrtyp=2: h-type (요소 크기 기반) refinement")
 
-    add_heading2(doc, "5.3 적분점 수 (nisr, niss, nist)")
+    add_heading2(doc, "5.3 보간 요소 수 (nisr, niss, nist)")
     add_table(doc,
         ["값", "의미"],
         [
-            ["1", "기본 (reduced integration에서 충분)"],
-            ["2", "정밀 (고차 NURBS에서 권장)"],
+            ["1", "IGA 요소마다 보간 요소 하나 (접촉 · 후처리용)"],
+            ["2", "방향마다 둘 — 접촉면과 그림이 촘촘해진다"],
         ],
         col_widths=[2.0, 12.0]
     )
@@ -674,7 +674,7 @@ def create_iga_guide():
     add_heading2(doc, "7.2 재질 카드 (*MAT_*)")
     add_body(doc,
         "원본 FE 파트의 MAT 카드를 그대로 복사하되, MID 필드를 newMid로 교체한다. "
-        "원본 MAT를 찾지 못한 경우 경고 주석 + 더미 *MAT_ELASTIC (모든 값 0.0) 삽입."
+        "원본 MAT를 찾지 못하면 종료 코드 1 이고 파일을 쓰지 않는다."
     )
     add_code_block(doc,
         "*MAT_ELASTIC\n"
@@ -761,9 +761,9 @@ def create_iga_guide():
         [
             ["SID",  "&id",  "Solid set ID"],
             ["PID",  "&id",  "연결할 IGA 파트 PID"],
-            ["NISR", "nisr", "r방향 적분점 수"],
-            ["NISS", "niss", "s방향 적분점 수"],
-            ["NIST", "nist", "t방향 적분점 수"],
+            ["NISR", "nisr", "r방향 보간 요소 수"],
+            ["NISS", "niss", "s방향 보간 요소 수"],
+            ["NIST", "nist", "t방향 보간 요소 수"],
             ["RID",  "&id",  "*IGA_REFINE_SOLID의 RID 참조"],
         ],
         col_widths=[2.0, 2.5, 9.5]
@@ -1141,8 +1141,7 @@ def create_iga_guide():
         ),
         (
             "Q: FE와 IGA 파트 간 접촉/구속은 어떻게 처리하나요?",
-            "A: TETMSH=-1 방식에서 LS-DYNA가 내부적으로 coupling을 처리합니다. "
-            "별도 *CONSTRAINED_* 카드가 필요하지 않습니다."
+            "A: KooRemapper 는 접촉 · 구속 카드를 만들지 않습니다. 원 FE 파트의 번호로 적은 카드에는 새 IGA 파트가 들지 않으므로 필요한 카드를 새 PID 로 적어야 합니다."
         ),
         (
             "Q: 여러 번 assemble op를 거친 후 IGA를 적용해도 되나요?",

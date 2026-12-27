@@ -12,7 +12,7 @@ KooRemapper iga <args>
 
 ## What it does
 
-Generates `*ELEMENT_SOLID_NURBS_PATCH` into a per-PID include file `<output>_iga_p<pid>.k`. IGA and FE parts MUST use different MID. New PID/SECID/MID allocated from `++maxPartId_`/`++maxMaterialId_`.
+Writes the trimmed NURBS volume (`*IGA_DEV_VOLUME_XYZ`, `*IGA_SOLID`, `*IGA_3D_NURBS_XYZ`, `*IGA_REFINE_SOLID`) into a per-PID include file `<output>_iga_p<pid>.k`. IGA and FE parts MUST use different MID; PID, SECID and MID come from their own cursors. The box is always 2 × 2 × 2 control points at degree 1 — `pr/ps/pt` are the target degrees of the refinement. Before wrapping, `solidshape::inspect` ([SolidShape.h](../../include/util/SolidShape.h)) reports volume, separate lumps and odd edges. `scan_element_size` × `scan_offset` writes one deck per pair.
 
 ## Key references
 
@@ -58,12 +58,14 @@ targets:
     ir: 0                   # 0=reduced Gauss, 1=full Gauss
     styp: 4                 # LCP stabilization type
     tollg: 1.0e-3           # LCP threshold
-    pr: 1                   # polynomial order (r/s/t)
+    pr: 1                   # 정제한 뒤의 차수 (r/s/t) — 2 보다 작으면 2
     ps: 1
     pt: 1
-    nisr: 1                 # 적분점 수 (r/s/t)
+    nisr: 1                 # 보간 요소 수 (r/s/t) — 접촉 · 후처리용. 적분점 수가 아니다
     niss: 1
     nist: 1
+# scan_element_size: [1.0, 1.5]   # 선택 — 격자 후보. 크기 × 여백의 짝마다 덱 한 벌
+# scan_offset: [0.95, 1.1]
 ```
 
 ### offset 우선순위 (높→낮)
@@ -77,6 +79,7 @@ targets:
 
 - 메인 출력: `<output>.k` (원본 FE 유지 + `*INCLUDE`)
 - IGA 파일: `<output>_iga_p{pid}.k` (파트별 별도)
+- 격자 후보를 적었으면: `<output>_cNN.k` · `<output>_cNN_iga_p{pid}.k` · `<output>_candidates.csv`
 
 > **MID 격리 규칙**: IGA 파트와 일반 FE 파트는 반드시 다른 MID를 사용해야 합니다.
 

@@ -1,0 +1,10 @@
+# 격자 후보 - 크기 × 여백의 짝마다 입력 덱 한 벌 (안내서 3.4)
+# LS-DYNA 로 짧게(endtime=3e-6) 돌려 살아나는 짝을 고른 뒤 element_size · offset 에 적어 다시 돌린다
+base_model: block_2x2x1.k
+output: iga_scan_result
+
+targets:
+  - target_pid: 1
+
+scan_element_size: [2.0, 4.0]
+scan_offset: [1.0, 2.0, 3.0]

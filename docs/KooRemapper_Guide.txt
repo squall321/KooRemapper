@@ -614,10 +614,10 @@ KooRemapper는 LS-DYNA 메쉬 전처리 도구입니다.
 
   IGA 동작 원리:
     1. 대상 파트의 바운딩 박스(BB) 계산 (노드 좌표 min/max)
-    2. BB를 ±element_size로 확장 (PARAMETER_EXPRESSION_LOCAL 기반)
-    3. 새 PID/SECID/MID 할당 (기존 최대값 +1)
-    4. 원본 재료(MID)를 새 MID로 복사 (IGA 파일 내에만 존재)
-    5. NURBS box를 정의하는 *IGA_3D_NURBS_XYZ (2×2×2 knot spans, 8 제어점) 생성
+    2. BB를 ±element_size로 확장 (숫자로 적는다)
+    3. 새 PID/SECID/MID 할당 (번호마다 기존 최대값 +1)
+    4. 원본 재료(MID)를 새 MID로 복사 (IGA 파일 내에만 존재 · 못 찾으면 종료 코드 1)
+    5. NURBS box를 정의하는 *IGA_3D_NURBS_XYZ (8 제어점 · 1차, 차수와 관계없이 같다) 생성
     6. 별도 .k 파일 작성 + 메인 출력에 *INCLUDE 삽입
 
   ⚠ 재료 MID 복사 필수:
@@ -649,8 +649,10 @@ KooRemapper는 LS-DYNA 메쉬 전처리 도구입니다.
   │ ir               │ 0        │ 적분 규칙 (0=reduced Gauss, 1=full Gauss)     │
   │ styp             │ 4        │ LCP stabilization type                        │
   │ tollg            │ 1.0e-3   │ Light Control Point 임계값                    │
-  │ pr / ps / pt     │ 1        │ 각 방향 polynomial order (B-Spline 차수)       │
-  │ nisr / niss / nist│ 1       │ 각 방향 적분점 수                              │
+  │ pr / ps / pt     │ 1        │ 정제한 뒤의 차수 (2 보다 작으면 2)             │
+  │ nisr / niss / nist│ 1       │ 요소마다 보간 요소 수 (접촉 · 후처리용)        │
+  │ scan_element_size│ -        │ 격자 후보의 크기 목록 (targets 와 같은 자리)   │
+  │ scan_offset      │ -        │ 격자 후보의 여백 목록 (짝마다 덱 한 벌)        │
   └──────────────────┴──────────┴───────────────────────────────────────────────┘
 
   YAML 예:
@@ -684,16 +686,15 @@ KooRemapper는 LS-DYNA 메쉬 전처리 도구입니다.
           bbox_scale_t: 1.0     # t: 확장 없음 (scale=1.0 → off=0)
 
   생성 키워드:
-    *PARAMETER_LOCAL         (id, mid, fepid, xmin~zmax, rr~rt, ofr/ofs/oft, ir, styp, tollg)
-    *PARAMETER_EXPRESSION_LOCAL (rxminn/rxmaxx/ryminn/rymaxx/rzminn/rzmaxx, &ofr/&ofs/&oft 사용)
+    *PARAMETER_LOCAL         (id, mid, fepid, xmin~zmax, rr~rt, ofr/ofs/oft, ir, styp, tollg, rxminn~rzmaxx)
     *MAT_*                   (원본 재료 복사, 새 MID)
     *IGA_DEV_STABILIZATION   (sid, styp, tollg)
     *PART                    (IGA_Part_{fepid}, 새 PID/SECID/MID)
     *SECTION_IGA_SOLID        (ELFORM=0)
     *IGA_DEV_VOLUME_XYZ       (TETMSH=-1, fepid=원본 파트)
     *IGA_SOLID                (nisr/niss/nist, rid)
-    *IGA_3D_NURBS_XYZ         (2×2×2 knot, pr/ps/pt, 8 corner control points)
-    *IGA_REFINE_SOLID         (rtyp=2, hrtyp=2, rr/rs/rt, itr=its=itt=2)
+    *IGA_3D_NURBS_XYZ         (8 corner control points, 1차)
+    *IGA_REFINE_SOLID         (rtyp=2, hrtyp=2, rr/rs/rt, 목표 차수 max(2, pr/ps/pt))
 
   주의사항:
     * 원본 FE solid는 메인 파일에 그대로 유지됩니다 (TETMSH=-1 임베딩).
@@ -704,6 +705,8 @@ KooRemapper는 LS-DYNA 메쉬 전처리 도구입니다.
       bbox_scale=1.5 이면 off = (1.5-1)/2×len = 0.25×len (각 방향 길이의 25%).
       offset=0.0 이면 확장 없음. offset=-1(기본)이면 element_size와 동일.
     * PARAMETER_LOCAL에 ofr/ofs/oft로 실제 사용된 offset값이 기록됩니다.
+    * iga 는 operations 의 맨 뒤에 적습니다. 뒤의 op 이 그 파트를 옮기면 종료 코드 1 입니다.
+    * 떨어진 덩어리 · 겉면의 이상한 변은 [WARN] 으로 말합니다. 자세한 것은 examples/iga/iga_guide.md.
 
 [offset]
   대상 파트의 표면에서 오프셋 레이어를 생성합니다.
@@ -1579,7 +1582,7 @@ KooRemapper assemble iga_single.yaml
 #       xmin=0, xmax=20, ymin=0, ymax=10, zmin=0, zmax=5, rr=rs=rt=4.0
 #     - *MAT_ELASTIC: mid=2 (원본 mid=1 복사, IGA 전용)
 #     - *IGA_DEV_VOLUME_XYZ: TETMSH=-1, fepid=1
-#     - *IGA_3D_NURBS_XYZ: 2×2×2 knot, 8 corner control points
+#     - *IGA_3D_NURBS_XYZ: 8 corner control points, 1차
 #     - *IGA_REFINE_SOLID: rr=rs=rt=4.0
 
 # 원본 FE solid(PID 1)은 그대로 유지 - TETMSH=-1로 임베딩됨
@@ -1617,7 +1620,8 @@ KooRemapper assemble iga_multipart.yaml
 #
 # iga_p2.k의 *PARAMETER_LOCAL 주요 값:
 #   Rrr   2.0      Rrs   2.0      Rrt   3.0
-#   Iir     1      Ipr     2      Ips     2      Ipt     1
+#   Iir     1
+# *IGA_REFINE_SOLID 의 목표 차수는 2 · 2 · 2
 #
 # 각 파트가 독립적인 ID와 재료(MID)를 가짐
 # 원본 MID=1은 양쪽 IGA 파트 모두에 공유되지 않음 (MID=2, MID=3으로 각자 복사)

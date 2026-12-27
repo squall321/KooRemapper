@@ -5,6 +5,7 @@ $---+----1----+----2----+----3----+----4----+----5----+----6----+----7----+----8
 *PARAMETER_LOCAL
 $    PRMR1      VAL1
 Iid                4
+Isecid             3
 Imid               3
 Ifepid             2
 Rxmin              0
@@ -38,25 +39,25 @@ $#      sid      styp                                   tollg
 $#
 IGA_Part_2
 $#     pid     secid       mid     eosid      hgid      grav    adpopt      tmid
-      &id      &id     &mid
+       &id    &secid      &mid
 *SECTION_IGA_SOLID
 $#   secid    elform        ir
-      &id        0      &ir
+    &secid         0       &ir
 *IGA_DEV_VOLUME_XYZ
 $#     vid   patchid       pid      esid      fsid    TETMSH      MYTP
-      &id      &id                                  -1
+       &id       &id                                      -1
 $#     PID of existing FEA solid with tetmesh
-   &fepid
+    &fepid
 $#   brid1     brid2     brid3     brid4     brid5     brid6     brid7     brid8
 
 *IGA_SOLID
 $#     sid       pid      nisr      niss      nist       rid
-      &id      &id        1        1        1      &id
+       &id       &id         1         1         1       &id
 *IGA_3D_NURBS_XYZ
 $# patchid        nr        ns        nt        pr        ps        pt
-      &id        3        3        2        2        2        1
+       &id         2         2         2         1         1         1
 $#    unir      unis      unit
-        1        1        1
+         1         1         1
 $#            rfirst               rlast
                   -2                  22
 $#            sfirst               slast
@@ -65,28 +66,18 @@ $#            tfirst               tlast
                    2                  13
 $#                 x                   y                   z                 wgt
                   -2                  -2                   2                 1.0
-                  10                  -2                   2                 1.0
                   22                  -2                   2                 1.0
-                  -2                   5                   2                 1.0
-                  10                   5                   2                 1.0
-                  22                   5                   2                 1.0
                   -2                  12                   2                 1.0
-                  10                  12                   2                 1.0
                   22                  12                   2                 1.0
                   -2                  -2                  13                 1.0
-                  10                  -2                  13                 1.0
                   22                  -2                  13                 1.0
-                  -2                   5                  13                 1.0
-                  10                   5                  13                 1.0
-                  22                   5                  13                 1.0
                   -2                  12                  13                 1.0
-                  10                  12                  13                 1.0
                   22                  12                  13                 1.0
 *IGA_REFINE_SOLID
 $      rid      rtyp
-      &id        2
+       &id         2
 $    hrtyp        rr        rs        rt
-        2      &rr      &rs      &rt
-$      itr       its       itt
-        2        2        2
+         2       &rr       &rs       &rt
+$       tr        ts        tt
+         2         2         2
 *END

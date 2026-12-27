@@ -1,6 +1,6 @@
 # IGA (Isogeometric Analysis) 가이드
 
-KooRemapper v1.3.1 기준 | LS-DYNA R12+ 전용
+KooRemapper 2026-12-28 판 기준 | LS-DYNA R12+ 전용 | 이 판에서 바뀐 것은 12장
 
 ---
 
@@ -40,9 +40,9 @@ KooRemapper의 `iga` 명령은 다음 과정을 완전 자동화한다:
 
 1. **Bounding Box 계산**: 대상 FE 파트의 모든 절점 좌표에서 최소/최대값 탐색
 2. **Offset 확장**: YAML 설정에 따른 bbox 확장 (고정값 / 비율 스케일 / 자동)
-3. **NURBS 제어점 생성**: `nr×ns×nt` 직육면체 제어점 배치 (차수에 따라 자동 결정)
+3. **형상 점검**: 부피, 떨어진 덩어리, 겉면의 잘못된 변을 감싸기 전에 말한다 (6.3)
 4. **파라미터 출력**: `*PARAMETER_LOCAL`로 모든 값 기록 (LS-DYNA 참조 가능)
-5. **재질 복사**: 원본 FE 파트의 MAT 카드를 새 MID로 복사
+5. **재질 복사**: 원본 FE 파트의 MAT 카드를 새 MID로 복사 (`EOSID` · `TMID` 도 새 `*PART` 에 적는다)
 6. **IGA 키워드 생성**: `*IGA_DEV_STABILIZATION`, `*PART`, `*SECTION_IGA_SOLID`, `*IGA_DEV_VOLUME_XYZ`, `*IGA_SOLID`, `*IGA_3D_NURBS_XYZ`, `*IGA_REFINE_SOLID`
 7. **파일 분리 출력**: 파트별 `_iga_pN.k` 파일 생성
 8. **메인 파일에 *INCLUDE 삽입**: FE mesh와 IGA 정의를 연결
@@ -82,10 +82,11 @@ BBox 계산: xmin/xmax/ymin/ymax/zmin/zmax
     ↓
 Offset 계산 (bbox_scale or fixed offset or auto)
     ↓
-새 ID 할당: newId = ++maxPartId_
-새 MID 할당: newMid = ++maxMaterialId_
+형상 점검: 부피 · 덩어리 · 변 → 이상하면 [WARN]
     ↓
-원본 MAT 블록 추출 + MID 교체
+새 ID 할당: PID · SECID · MID 마다 덱의 가장 큰 번호 + 1
+    ↓
+원본 MAT 블록 추출 + MID 교체 (못 찾으면 종료 코드 1)
     ↓
 generateIGAContent() → *PARAMETER_LOCAL + 카드 직렬화
     ↓
@@ -100,9 +101,9 @@ writeOutput() 호출 시:
 
 IGA 파트는 FE 파트와 다른 PID, SECID, MID를 사용해야 한다 (LS-DYNA 요건).
 
-- **PID = SECID = newId**: 하나의 IGA 파트에 PID와 SECID를 동일하게 설정 (단일 연속 NURBS 패치이므로)
-- **newId**: 현재 모델의 `maxPartId_`에 +1
-- **newMid**: 현재 모델의 `maxMaterialId_`에 +1 (FE 파트 MID와 반드시 달라야 함)
+- **PID**: 덱에서 가장 큰 파트 번호 + 1
+- **SECID**: 덱에서 가장 큰 섹션 번호 + 1 (예전엔 PID 와 같은 번호를 써, 섹션이 파트보다 많은 덱에서 있는 섹션과 겹쳤다)
+- **MID**: 덱에서 가장 큰 재질 번호 + 1 (FE 파트 MID와 반드시 달라야 함)
 
 ---
 
@@ -142,6 +143,8 @@ operations:
         element_size_r: 2.0
 ```
 
+`iga` 는 `operations` 의 맨 뒤에 적는다. 감싼 뒤의 op 이 그 파트를 옮기거나 없애면 상자가 옛 자리에 남으므로 종료 코드 1 로 멈춘다.
+
 ### 3.3 target 필드 전체 목록
 
 | 필드 | 타입 | 기본값 | 설명 |
@@ -152,20 +155,52 @@ operations:
 | `element_size_r` | float | 0.0 | r(x)방향 복셀 크기 (0이면 element_size 사용) |
 | `element_size_s` | float | 0.0 | s(y)방향 복셀 크기 (0이면 element_size 사용) |
 | `element_size_t` | float | 0.0 | t(z)방향 복셀 크기 (0이면 element_size 사용) |
-| `offset` | float | -1.0 | bbox 고정 확장량 (-1이면 auto = element_size 사용) |
+| `offset` | float | -1.0 | bbox 고정 확장량 (-1이면 auto = element_size 사용). 0 이면 상자가 파트에 꼭 붙는다 — 권하지 않는다 |
 | `bbox_scale` | float | 0.0 | 균일 bbox 스케일 (0=비활성; 1.5 = 각 측면 +25% 확장) |
 | `bbox_scale_r` | float | 0.0 | r(x)방향 bbox 스케일 (0이면 bbox_scale 사용) |
 | `bbox_scale_s` | float | 0.0 | s(y)방향 bbox 스케일 |
 | `bbox_scale_t` | float | 0.0 | t(z)방향 bbox 스케일 |
 | `ir` | int | 0 | 적분 방식 (0=reduced Gauss, 1=full Gauss) |
-| `styp` | int | 4 | IGA_DEV_STABILIZATION의 LCP 안정화 타입 |
+| `styp` | int | 4 | IGA_DEV_STABILIZATION의 안정화 타입. 0 ~ 3 은 `[WARN]` (5.5) |
 | `tollg` | float | 1.0e-3 | LCP 안정화 임계값 |
-| `pr` | int | 1 | r(x)방향 NURBS 다항식 차수 (1=선형, 2=2차, 3=3차) |
-| `ps` | int | 1 | s(y)방향 NURBS 다항식 차수 |
-| `pt` | int | 1 | t(z)방향 NURBS 다항식 차수 |
-| `nisr` | int | 1 | r방향 적분점 수 |
-| `niss` | int | 1 | s방향 적분점 수 |
-| `nist` | int | 1 | t방향 적분점 수 |
+| `pr` | int | 1 | r(x)방향의 정제한 뒤 차수. 2 보다 작으면 2 로 쓴다 |
+| `ps` | int | 1 | s(y)방향의 정제한 뒤 차수. 2 보다 작으면 2 로 쓴다 |
+| `pt` | int | 1 | t(z)방향의 정제한 뒤 차수. 2 보다 작으면 2 로 쓴다 |
+| `nisr` | int | 1 | r방향 IGA 요소마다의 보간 요소 수 (적분점 수가 아니다 — 5.3) |
+| `niss` | int | 1 | s방향 IGA 요소마다의 보간 요소 수 (적분점 수가 아니다 — 5.3) |
+| `nist` | int | 1 | t방향 IGA 요소마다의 보간 요소 수 (적분점 수가 아니다 — 5.3) |
+
+### 3.4 격자 후보 — `scan_element_size` · `scan_offset`
+
+같은 형상이라도 NURBS 격자의 자리에 따라 LS-DYNA 가 시작하지 못하는 일이 있다. 크기와 여백의 목록을 적으면 짝마다 입력 덱을 한 벌씩 낸다.
+
+```yaml
+base_model: block_2x2x1.k
+output: iga_scan_result
+
+targets:
+  - target_pid: 1
+
+scan_element_size: [2.0, 4.0]
+scan_offset: [1.0, 2.0, 3.0]
+```
+
+(`assemble` 에서는 `targets` 와 같은 자리, 곧 `- type: iga` 항목 바로 아래에 적는다.)
+
+| 파일 | 내용 |
+|------|------|
+| `iga_scan_result.k` | 원 덱. IGA 파트는 없다 |
+| `iga_scan_result_c01.k` … `_c06.k` | 후보 덱. `iga_scan_result.k` 와 제 IGA 파일을 끌어온다 |
+| `iga_scan_result_c01_iga_p1.k` … | 후보마다의 IGA 정의 |
+| `iga_scan_result_candidates.csv` | 후보 번호 · 덱 · `element_size` · `offset` · 격자 칸 수 |
+
+쓰는 차례는 이렇다.
+
+1. 후보 덱마다 LS-DYNA 를 짧게 돌린다. 시간 단위가 초인 덱이면 `ls-dyna i=iga_scan_result_c01.k endtime=3e-6` 처럼 명령줄에서 끝 시각을 줄인다.
+2. 시작에 성공하고 에너지가 튀지 않는 짝을 고른다.
+3. 그 값을 `element_size` · `offset` 에 적고 `scan_*` 를 지운 뒤 다시 돌려 본 해석의 덱을 낸다.
+
+목록은 대상의 `element_size` · `offset` 을 대신한다. `element_size_r/s/t` 나 `bbox_scale*` 와 함께 적거나, 0 이하의 크기가 있거나, 짝이 99 벌을 넘으면 종료 코드 1 이다.
 
 ---
 
@@ -216,8 +251,8 @@ offT = rt (element_size_t 또는 element_size)
 
 ### 4.3 확장된 bbox 파라미터
 
-계산된 확장 bbox는 `*PARAMETER_LOCAL`에 사전 계산된 값으로 저장된다
-(LS-DYNA의 `*PARAMETER_EXPRESSION_LOCAL` 호환성 문제를 피하기 위함):
+계산된 확장 bbox는 `*IGA_3D_NURBS_XYZ` 의 knot 범위와 제어점 좌표에 숫자로 적힌다(유효 12자리).
+`*PARAMETER_LOCAL` 에는 읽는 사람을 위해 같은 값을 함께 남기지만, 카드가 이 파라미터를 참조하지는 않는다.
 
 ```
 rxminn = xmin - offR    (NURBS 박스 x 최솟값)
@@ -234,63 +269,57 @@ rzmaxx = zmax + offT    (NURBS 박스 z 최댓값)
 
 ### 5.1 다항식 차수 (pr, ps, pt)
 
-NURBS B-spline의 차수(degree)를 각 방향별로 지정한다.
-
-| 값 | 의미 | 용도 |
-|----|------|------|
-| 1 | 선형 (C0 연속) | 단순 형상, 빠른 계산 |
-| 2 | 2차 (C1 연속) | 응력 구배 표현, 얇은 부품 |
-| 3 | 3차 (C2 연속) | 고정밀 해석, 복잡한 응력분포 |
-
-**실용 가이드:**
-- 얇은 평판 (두께 방향): `pt=1` 또는 `pt=2`로 시작
-- 평면 방향: `pr=2`, `ps=2`로 수렴성 향상
-- 계산 비용: 차수가 높을수록 비례하여 증가
-
-차수 p와 요소 크기 h의 관계: 동일한 h-refined mesh에서 차수를 높이면 수렴 속도가 향상된다 (p-refinement 효과).
-
-### 5.2 k-refinement와 요소 크기 (rr, rs, rt)
-
-`rr/rs/rt`는 `*IGA_REFINE_SOLID`에서 사용하는 목표 요소 크기이다. k-refinement는 차수를 높이면서 동시에 knot을 삽입하는 IGA 고유의 세분화 방식이다.
-
-```
-*IGA_REFINE_SOLID
-  rid    rtyp=2      ← 균일 refinement
-  hrtyp=2  rr  rs  rt  ← h-refinement 요소 크기 목표
-  itr=2  its=2  itt=2  ← 각 방향 minimum 분할 수
-```
-
-`rtyp=2`: 균일(uniform) refinement
-`hrtyp=2`: h-type (요소 크기 기반) refinement
-`itr/its/itt=2`: 각 방향 최소 2분할 보장
-
-### 5.3 적분점 수 (nisr, niss, nist)
-
-각 방향의 Gauss 적분점 수를 지정한다.
+정제한 뒤의 NURBS 차수를 방향별로 지정한다. `*IGA_REFINE_SOLID` 의 목표 차수(TR/TS/TT)에 적힌다.
 
 | 값 | 의미 |
 |----|------|
-| 1 | 기본 (reduced integration에서 충분) |
-| 2 | 정밀 (고차 NURBS에서 권장) |
+| 1, 2 | 2차 (C1 연속). 2 가 가장 낮다 — 1 을 적어도 2 로 쓴다 |
+| 3 이상 | 그 차수 (3 이면 C2 연속). 차수가 높을수록 계산 비용이 는다 |
 
-`nisr/niss/nist`는 `*IGA_SOLID` 카드에 직접 기록된다.
+상자(`*IGA_3D_NURBS_XYZ`)는 차수와 관계없이 늘 제어점 2×2×2 · 1차다. 크기로 나누는 정제(HRTYP=2)는 이 꼴에만 된다(매뉴얼 Vol. I `*IGA_REFINE_SOLID` Remark 1).
+2026-12-28 전의 판은 `pr: 2` 이상이면 상자의 제어점을 3 개로 늘려 LS-DYNA 가 시작하지 못했다.
+
+### 5.2 k-refinement와 요소 크기 (rr, rs, rt)
+
+`rr/rs/rt`는 `*IGA_REFINE_SOLID`에서 사용하는 목표 요소 크기이다. k-refinement는 차수를 먼저 높이고 knot을 삽입하는 IGA 고유의 세분화 방식이다.
+
+```
+*IGA_REFINE_SOLID
+  rid    rtyp=2          ← k-refinement
+  hrtyp=2  rr  rs  rt    ← 요소 크기로 나눈다
+  tr=2  ts=2  tt=2       ← 목표 차수 (pr/ps/pt)
+```
+
+### 5.3 보간 요소 수 (nisr, niss, nist)
+
+IGA 요소 하나를 접촉과 후처리에서 나타낼 보간 요소의 수다. 적분점 수가 아니다. 적분은 `ir` 이 정한다.
+
+| 값 | 의미 |
+|----|------|
+| 양수 | IGA 요소마다 그 수만큼 |
+| 0 | 그 방향의 차수와 같은 수 |
+| 음수 | 절댓값을 보간 요소의 평균 변 길이로 |
+
+값을 키우면 접촉면과 그림이 촘촘해진다. `nisr/niss/nist`는 `*IGA_SOLID` 카드에 그대로 적힌다.
 
 ### 5.4 적분 방식 (ir)
 
 | 값 | 명칭 | 특성 |
 |----|------|------|
-| 0 | Reduced Gauss | 빠름, 대부분의 경우 충분, 기본값 |
-| 1 | Full Gauss | 정밀, volumetric locking 억제에 유리 |
+| 0 | Reduced Gauss-Legendre | 적분점이 적어 빠르다, 기본값 |
+| 1 | Gauss-Legendre | 적분점이 많다 |
 
-`ir=0`이 기본이며, 대부분의 고체 해석에 적합하다. 비압축성 재료(고무 등)나 높은 포아송비에서는 `ir=1` 권장.
+비압축성에 가까운 재료는 완전 적분에서 체적 잠김이 더 잘 생긴다. 어느 쪽이 맞는지는 작은 모델로 견주어 정한다(2026-12-28 전의 안내서는 이런 재료에 `ir=1` 을 권했다. 근거가 없어 뺐다).
 
 ### 5.5 LCP 안정화 (styp, tollg)
 
-`*IGA_DEV_STABILIZATION`은 IGA trimmed volume 경계에서의 LCP(Linear Complementarity Problem) 안정화를 제어한다.
+`*IGA_DEV_STABILIZATION`은 IGA trimmed volume 경계의 안정화를 제어하는 개발자용 카드다.
+
+> **`styp` 0 ~ 3 은 쓰지 않는 편이 낫다.** LS-DYNA R16.1.1 로 잰 런에서 계산 중에 에너지가 수십 ~ 수백 배로 커졌다. 적으면 그대로 내지만 `[WARN]` 으로 말한다.
 
 | 파라미터 | 기본값 | 의미 |
 |----------|--------|------|
-| `styp=4` | 4 | 안정화 타입 (LS-DYNA 내부 정의) |
+| `styp=4` | 4 | 안정화 타입 (LS-DYNA 내부 정의). 4 를 권한다 |
 | `tollg=1e-3` | 1.0e-3 | 적분점 제거 임계값 (NURBS 박스 경계 근처 처리) |
 
 `tollg`를 너무 크게 하면 필요한 적분점이 제거되어 정밀도 저하, 너무 작으면 경계 불안정 발생 가능.
@@ -349,19 +378,36 @@ $---+----1----+----2----+----3----+----4----+----5----+----6----+----7----+----8
 *END
 ```
 
+### 6.3 감싸기 전의 형상 점검
+
+LS-DYNA 는 원 FE 메시의 겉면 그대로 NURBS 격자를 자른다. 겉면이 이상하면 결과가 조용히 틀리므로 파트마다 다음을 말한다.
+
+| 점검 | 말하는 것 |
+|------|-----------|
+| 부피 | 요소 부피의 합, 겉면이 감싼 부피, 그 차이. 0.01 % 넘게 다르면 `[WARN]` (겹치거나 접힌 요소) |
+| 덩어리 | 면으로 이어진 한 덩어리가 아니면 `[WARN]` — 덩어리마다 부피 · 요소 수 · 가운데 자리 · 붙은 꼴(떨어짐, 변으로만, 절점으로만) |
+| 변 | 겉면의 면이 둘이 아닌 변의 수와 앞의 세 자리 `[WARN]` |
+| 요소 | 부피가 음수인 요소 `[WARN]` |
+| 다른 카드 | 원 파트를 번호로 적은 접촉 · 초기 속도 · 하중 · 파트 세트 `[WARN]` — 새 IGA 파트는 거기에 들지 않는다 |
+| 재질 | `*MAT_ADD_*` 가 붙은 재질 `[WARN]` — 옮기지 않는다 |
+
+떨어진 덩어리는 IGA 격자 하나가 이어 붙여 하중이 건너간다. 두 덩어리로 떨어진 부품에서 충격량이 44 % 틀린 일이 있다. 덩어리마다 파트를 나누어 따로 감싸면 된다.
+맞닿았지만 절점을 따로 쓰는 메시도 떨어진 것으로 센다.
+
 ---
 
 ## 7. 생성 카드 상세 해설
 
 ### 7.1 *PARAMETER_LOCAL
 
-IGA 파일의 모든 수치값을 파라미터로 선언한다. 파라미터명 앞의 `I`는 정수(Integer), `R`은 실수(Real)를 의미한다.
+IGA 파일의 번호와 크기를 파라미터로 선언한다. 파라미터명 앞의 `I`는 정수(Integer), `R`은 실수(Real)를 의미한다.
 
 **전체 파라미터 목록:**
 
 | 파라미터명 | 타입 | 의미 |
 |-----------|------|------|
-| `Iid` | int | 이 IGA 파트의 PID = SECID |
+| `Iid` | int | 이 IGA 파트의 PID (볼륨 · 패치 · 정제 번호로도 쓴다) |
+| `Isecid` | int | 이 IGA 파트의 SECID (덱에 없는 새 번호) |
 | `Imid` | int | IGA 파트용 새 MID (FE와 다름) |
 | `Ifepid` | int | 원본 FE 파트 PID (trim 경계) |
 | `Rxmin` | real | FE bbox X 최솟값 |
@@ -386,7 +432,7 @@ IGA 파일의 모든 수치값을 파라미터로 선언한다. 파라미터명 
 | `Rrzminn` | real | NURBS 박스 Z 최솟값 |
 | `Rrzmaxx` | real | NURBS 박스 Z 최댓값 |
 
-**파라미터 참조 방식**: LS-DYNA 카드에서 `&id`, `&mid`, `&rxminn` 등으로 참조.
+**파라미터 참조 방식**: LS-DYNA 카드에서 `&id`, `&mid`, `&rr` 등으로 참조. FE bbox · 확장량 · NURBS 박스의 값은 읽는 사람을 위한 것이고 카드에는 숫자가 적힌다.
 
 **형식 (10-char 고정폭 필드):**
 
@@ -409,11 +455,12 @@ $#     mid        ro         e        pr        da        db  not used
 - `mid=2`: 새로 할당된 MID (원본 FE의 MID=1과 다름)
 - 나머지 필드: 원본과 동일
 
-원본 MAT를 찾지 못한 경우 경고 주석 + 더미 `*MAT_ELASTIC` (모든 값 0.0) 삽입.
+원본 MAT를 찾지 못하면 종료 코드 1 이고 파일을 쓰지 않는다(예전엔 물성이 모두 0 인 `*MAT_ELASTIC` 을 쓰고 종료 코드 0 이었다). 층마다 재질을 적는 파트(`*PART_COMPOSITE`)도 같다.
+카드 가운데 비워 둔 줄(`*MAT_024` 의 2 ~ 4 번 카드 등)도 그대로 옮긴다. 줄이 빠지면 뒤의 카드가 당겨져 물성이 어긋난다.
 
 ### 7.3 *IGA_DEV_STABILIZATION
 
-LCP 안정화 설정. Trimmed volume의 경계 처리를 위한 개발자 옵션.
+안정화 설정. Trimmed volume의 경계 처리를 위한 개발자 옵션.
 
 ```
 *IGA_DEV_STABILIZATION
@@ -431,20 +478,21 @@ $#      sid      styp                                   tollg
 
 ### 7.4 *PART
 
-IGA 파트 정의. `pid`, `secid`, `mid` 모두 파라미터 참조.
+IGA 파트 정의. `pid`, `secid`, `mid` 모두 파라미터 참조. 칸은 모두 10 자다.
 
 ```
 *PART
 $#
 IGA_Part_1
 $#     pid     secid       mid     eosid      hgid      grav    adpopt      tmid
-      &id      &id     &mid
+       &id    &secid      &mid
 ```
 
 - 제목 행: `IGA_Part_<fepid>` (원본 FE PID 번호 포함)
-- `pid = secid = &id`: 동일한 ID 공유 (NURBS patch 1개이므로)
+- `pid = &id`, `secid = &secid`: 덱에 없는 새 번호
 - `mid = &mid`: IGA 전용 재질 ID (FE와 반드시 다름)
-- `eosid, hgid, grav, adpopt, tmid`: 미입력 (기본값 사용)
+- `eosid`, `tmid`: 원 파트의 값을 그대로 적는다 (없으면 빈칸)
+- `hgid, grav, adpopt`: 미입력 (기본값 사용)
 
 ### 7.5 *SECTION_IGA_SOLID
 
@@ -453,12 +501,12 @@ IGA solid 섹션 정의.
 ```
 *SECTION_IGA_SOLID
 $#   secid    elform        ir
-      &id        0      &ir
+    &secid         0       &ir
 ```
 
 | 필드 | 값 | 의미 |
 |------|-----|------|
-| SECID | `&id` | 섹션 ID (PID와 동일) |
+| SECID | `&secid` | 섹션 ID |
 | ELFORM | 0 | 요소 정식화 자동 (LS-DYNA가 선택) |
 | IR | `&ir` | 적분 방식 (0=reduced, 1=full) |
 
@@ -469,11 +517,11 @@ Trimmed NURBS volume 정의 (핵심 카드).
 ```
 *IGA_DEV_VOLUME_XYZ
 $#     vid   patchid       pid      esid      fsid    TETMSH      MYTP
-      &id      &id                                  -1
+       &id       &id                                      -1
 $#     PID of existing FEA solid with tetmesh
-   &fepid
+    &fepid
 $#   brid1     brid2     brid3     brid4     brid5     brid6     brid7     brid8
-(빈 행)
+
 ```
 
 | 필드 | 값 | 의미 |
@@ -501,16 +549,16 @@ IGA solid 패치-파트 연결 카드.
 ```
 *IGA_SOLID
 $#     sid       pid      nisr      niss      nist       rid
-      &id      &id        1        1        1      &id
+       &id       &id         1         1         1       &id
 ```
 
 | 필드 | 값 | 의미 |
 |------|-----|------|
 | SID | `&id` | Solid set ID |
 | PID | `&id` | 연결할 IGA 파트 PID |
-| NISR | nisr | r방향 적분점 수 |
-| NISS | niss | s방향 적분점 수 |
-| NIST | nist | t방향 적분점 수 |
+| NISR | nisr | r방향 보간 요소 수 (5.3) |
+| NISS | niss | s방향 보간 요소 수 |
+| NIST | nist | t방향 보간 요소 수 |
 | RID | `&id` | `*IGA_REFINE_SOLID`의 RID 참조 |
 
 ### 7.8 *IGA_3D_NURBS_XYZ
@@ -520,24 +568,24 @@ NURBS 볼륨 패치 정의 (B-spline 제어점, knot 벡터).
 ```
 *IGA_3D_NURBS_XYZ
 $# patchid        nr        ns        nt        pr        ps        pt
-      &id        2        2        2        1        1        1
+       &id         2         2         2         1         1         1
 $#    unir      unis      unit
-        1        1        1
+         1         1         1
 $#            rfirst               rlast
-             &rxminn             &rxmaxx
+                  -4                  24
 $#            sfirst               slast
-             &ryminn             &rymaxx
+                  -4                  14
 $#            tfirst               tlast
-             &rzminn             &rzmaxx
+                  -4                   9
 $#                 x                   y                   z                 wgt
-             &rxminn             &ryminn             &rzminn                 1.0
-             &rxmaxx             &ryminn             &rzminn                 1.0
-             &rxminn             &rymaxx             &rzminn                 1.0
-             &rxmaxx             &rymaxx             &rzminn                 1.0
-             &rxminn             &ryminn             &rzmaxx                 1.0
-             &rxmaxx             &ryminn             &rzmaxx                 1.0
-             &rxminn             &rymaxx             &rzmaxx                 1.0
-             &rxmaxx             &rymaxx             &rzmaxx                 1.0
+                  -4                  -4                  -4                 1.0
+                  24                  -4                  -4                 1.0
+                  -4                  14                  -4                 1.0
+                  24                  14                  -4                 1.0
+                  -4                  -4                   9                 1.0
+                  24                  -4                   9                 1.0
+                  -4                  14                   9                 1.0
+                  24                  14                   9                 1.0
 ```
 
 **Card 1 필드:**
@@ -545,14 +593,10 @@ $#                 x                   y                   z                 wgt
 | 필드 | 값 | 의미 |
 |------|-----|------|
 | PATCHID | `&id` | 이 패치의 ID (IGA_DEV_VOLUME_XYZ와 일치) |
-| NR | max(2, pr+1) | r방향 제어점 수 (차수에 따라 자동 결정) |
-| NS | max(2, ps+1) | s방향 제어점 수 |
-| NT | max(2, pt+1) | t방향 제어점 수 |
-| PR | pr | r방향 다항식 차수 |
-| PS | ps | s방향 다항식 차수 |
-| PT | pt | t방향 다항식 차수 |
+| NR, NS, NT | 2 | 방향별 제어점 수. 늘 2 |
+| PR, PS, PT | 1 | 정제하기 전의 차수. 늘 1 |
 
-> **중요**: B-spline의 차수 p에 대해 제어점 수는 최소 p+1개 이상이어야 한다. pr=1이면 nr=2, pr=2이면 nr=3으로 자동 설정된다.
+> **중요**: 이 카드의 차수는 `pr/ps/pt` 를 따르지 않는다. 크기로 나누는 정제가 이 꼴에만 되기 때문이다. `pr/ps/pt` 는 7.9 의 목표 차수에 적힌다.
 
 **Card 2 (unir/unis/unit):**
 
@@ -566,9 +610,7 @@ $#                 x                   y                   z                 wgt
 
 **Card 6+ (제어점):**
 
-`nr×ns×nt`개 제어점, 등간격 배치, 루프 순서: k(z) → j(y) → i(x).
-
-pr=ps=pt=1 (기본 선형) 예시:
+상자의 꼭짓점 8 개, 루프 순서: k(z) → j(y) → i(x).
 
 ```
 i=0,j=0,k=0: (rxminn, ryminn, rzminn, 1.0)  ← 최솟점
@@ -581,10 +623,6 @@ i=0,j=1,k=1: (rxminn, rymaxx, rzmaxx, 1.0)
 i=1,j=1,k=1: (rxmaxx, rymaxx, rzmaxx, 1.0)  ← 최댓점
 ```
 
-pr=2인 경우 r방향 제어점이 3개(rxminn, 중간점, rxmaxx)로 증가:
-
-- 총 nr×ns×nt = 3×2×2 = 12개 제어점 (nr=3, ns=2, nt=2)
-
 가중치(wgt)=1.0: NURBS이지만 직육면체이므로 모든 제어점 가중치 동일.
 
 ### 7.9 *IGA_REFINE_SOLID
@@ -594,24 +632,24 @@ NURBS solid에 대한 k-refinement 지시.
 ```
 *IGA_REFINE_SOLID
 $      rid      rtyp
-      &id        2
+       &id         2
 $    hrtyp        rr        rs        rt
-        2      &rr      &rs      &rt
-$      itr       its       itt
-        2        2        2
+         2       &rr       &rs       &rt
+$       tr        ts        tt
+         2         2         2
 ```
 
 | 필드 | 값 | 의미 |
 |------|-----|------|
 | RID | `&id` | Refinement ID (`*IGA_SOLID`에서 참조) |
-| RTYP | 2 | Refinement 타입: 2=균일(uniform) |
+| RTYP | 2 | Refinement 타입: 2=k-refinement |
 | HRTYP | 2 | h-refinement 타입: 2=요소 크기 기반 |
 | RR | `&rr` | r방향 목표 요소 크기 |
 | RS | `&rs` | s방향 목표 요소 크기 |
 | RT | `&rt` | t방향 목표 요소 크기 |
-| ITR | 2 | r방향 최소 refinement 반복 횟수 |
-| ITS | 2 | s방향 최소 refinement 반복 횟수 |
-| ITT | 2 | t방향 최소 refinement 반복 횟수 |
+| TR | max(2, pr) | r방향 목표 차수 |
+| TS | max(2, ps) | s방향 목표 차수 |
+| TT | max(2, pt) | t방향 목표 차수 |
 
 ---
 
@@ -666,11 +704,11 @@ targets:
 - auto offset = element_size = 4.0 (각 방향)
 - NURBS 박스: x[-4,24], y[-4,14], z[-4,9]
 - rr=rs=rt=4.0 (균일 복셀)
-- 기본값: ir=0, styp=4, tollg=1e-3, pr=ps=pt=1, nisr=niss=nist=1
+- 기본값: ir=0, styp=4, tollg=1e-3, 차수 2, nisr=niss=nist=1
 
 **생성 파일:**
 - `iga_single_result.k`: 원본 FE + `*INCLUDE iga_single_result_iga_p1.k`
-- `iga_single_result_iga_p1.k`: IGA 정의 (id=3, mid=2)
+- `iga_single_result_iga_p1.k`: IGA 정의 (id=3, secid=2, mid=2)
 
 ### 8.3 iga_multipart.yaml (다중 파트 예제)
 
@@ -691,9 +729,9 @@ targets:
     element_size_r: 2.0   # r방향 더 촘촘 (2mm)
     element_size_s: 2.0   # s방향 더 촘촘 (2mm)
     ir: 1                 # full Gauss (정밀)
-    pr: 2                 # r방향 2차
+    pr: 2                 # 정제한 뒤 r방향 2차
     ps: 2                 # s방향 2차
-    pt: 1                 # t방향 1차 유지
+    pt: 1                 # 2 보다 작으면 2차로 쓴다
 ```
 
 **PID 2 결과:**
@@ -701,12 +739,12 @@ targets:
 - auto offset: offR=2.0, offS=2.0, offT=3.0
 - PID 2 bbox: x[0,20], y[0,10], z[5,10]
 - NURBS 박스: x[-2,22], y[-2,12], z[2,13]
-- `*IGA_3D_NURBS_XYZ`의 pr=2, ps=2, pt=1 → nr=3, ns=3, nt=2 (자동)
+- `*IGA_REFINE_SOLID` 의 목표 차수는 2 · 2 · 2 (pt=1 은 2 로 올린다)
 
 **생성 파일:**
 - `iga_multipart_result.k`
-- `iga_multipart_result_iga_p1.k` (id=3, mid=2)
-- `iga_multipart_result_iga_p2.k` (id=4, mid=3, nr=3×ns=3×nt=2)
+- `iga_multipart_result_iga_p1.k` (id=3, secid=2, mid=2)
+- `iga_multipart_result_iga_p2.k` (id=4, secid=3, mid=3)
 
 ### 8.4 iga_scale.yaml (bbox_scale 예제)
 
@@ -778,6 +816,7 @@ operations:
 
 너무 작은 element_size → 과도한 NURBS refinement → 계산 비용 급증
 너무 큰 element_size → 해상도 부족 → 응력 분포 불량
+시작하지 못하면 → 크기와 여백을 조금씩 바꾼 후보를 한꺼번에 낸다 (3.4)
 
 ### 9.2 offset vs bbox_scale
 
@@ -803,22 +842,15 @@ element_size: 3.0    # offset도 3.0으로 자동
 ### 9.3 다항식 차수 선택
 
 ```
-평판/쉘 유사 파트:
-  pr: 2, ps: 2, pt: 1    (두께 방향은 선형)
-
-3D 볼륨 고정밀:
-  pr: 2, ps: 2, pt: 2    (전 방향 2차)
-
-빠른 초기 계산:
-  pr: 1, ps: 1, pt: 1    (선형, 기본값)
+보통:            적지 않는다        (전 방향 2차)
+더 높은 차수:    pr: 3, ps: 3, pt: 3  (계산 비용이 는다)
 ```
 
 ### 9.4 적분 방식 선택
 
 ```
-일반 구조 해석:     ir: 0  (reduced, 기본)
-비압축성 재료:      ir: 1  (full)
-고차 NURBS (p≥3): ir: 1  권장
+보통:                 ir: 0  (reduced, 기본)
+적분점을 늘려 견줄 때:  ir: 1  (full)
 ```
 
 ---
@@ -863,12 +895,15 @@ LS-DYNA 실행 시 다음 경고는 정상 동작이므로 무시:
 | 제약 | 내용 |
 |------|------|
 | Shell 파트 불가 | Solid 파트만 지원 (ELEMENT_SOLID) |
-| 단일 NURBS 박스 | L형/C형/복잡한 형상은 단일 직육면체로 표현 불가 |
+| 파트마다 NURBS 박스 하나 | 상자는 좌표축에 나란하다. 자르는 면은 원 메시의 겉면이라 L형/C형도 되지만, 떨어진 덩어리는 서로 이어진다 (6.3) |
 | FE mesh 포함 필요 | FE mesh가 NURBS 박스 안에 완전히 포함되어야 함 |
 | LS-DYNA R12+ 필요 | `*IGA_DEV_*` 키워드는 R12 이상에서만 지원 |
 | MID 공유 불가 | IGA 파트와 FE 파트는 반드시 다른 MID 사용 |
 | FE mesh 타입 | TET4, HEX8 등 solid 요소 타입 가능 |
-| offset > 0 필수 | NURBS 박스가 FE mesh와 정확히 일치하면 안 됨 |
+| offset > 0 권장 | NURBS 박스가 FE mesh와 정확히 일치하면 경계 처리가 어려워진다. 0 도 받기는 한다 |
+| 새 파트의 카드 | 접촉 · 초기 속도 · 하중은 새 IGA 파트에 걸리지 않는다. 필요한 카드는 새 PID 로 직접 적는다 |
+| 맨 뒤에 적기 | `iga` 뒤의 op 이 그 파트를 옮기면 종료 코드 1 |
+| 셸이 섞인 파트 | 한 파트에 솔리드가 아닌 요소가 섞이면 `[WARN]` |
 
 ---
 
@@ -879,6 +914,7 @@ LS-DYNA 실행 시 다음 경고는 정상 동작이므로 무시:
 | v1.2.x | 초기 IGA 기능 구현 (단일 파트, `assemble` op 내 지원) |
 | v1.3.0 | 다중 파트 지원, bbox_scale (균일/축별), 축별 element_size, standalone `iga` 명령 추가 |
 | v1.3.1 | `target_pids` 리스트 지원 (여러 파트 일괄 적용), `nr=max(2,pr+1)` 자동 계산 (고차 B-spline 제어점 부족 버그 수정), `base_model:` YAML 키 추가, `IGA_DEV_STABILIZATION` field 정렬 수정, LS-DYNA R16.1에서 single/multipart 실행 검증 완료 |
+| 2026-12-28 | 차수를 정제의 목표 차수로 옮김(`pr` 2 이상에서 시작하지 못하던 것) · 카드 칸을 10 자로 · 좌표 유효 12 자리 · SECID 새 번호 · 재질을 못 찾으면 종료 코드 1 · 비워 둔 재질 카드와 `EOSID` · `TMID` 를 옮김 · 형상 점검 · 격자 후보 · `styp` 0 ~ 3 `[WARN]` · 감싼 뒤에 옮기면 종료 코드 1. LS-DYNA 실행은 이 판에서 다시 재지 않았다(라이선스 없음) |
 
 ---
 
@@ -892,6 +928,7 @@ $---+----1----+----2----+----3----+----4----+----5----+----6----+----7----+----8
 *PARAMETER_LOCAL
 $    PRMR1      VAL1
 Iid                3
+Isecid             2
 Imid               2
 Ifepid             1
 Rxmin              0
@@ -925,47 +962,47 @@ $#      sid      styp                                   tollg
 $#
 IGA_Part_1
 $#     pid     secid       mid     eosid      hgid      grav    adpopt      tmid
-      &id      &id     &mid
+       &id    &secid      &mid
 *SECTION_IGA_SOLID
 $#   secid    elform        ir
-      &id        0      &ir
+    &secid         0       &ir
 *IGA_DEV_VOLUME_XYZ
 $#     vid   patchid       pid      esid      fsid    TETMSH      MYTP
-      &id      &id                                  -1
+       &id       &id                                      -1
 $#     PID of existing FEA solid with tetmesh
-   &fepid
+    &fepid
 $#   brid1     brid2     brid3     brid4     brid5     brid6     brid7     brid8
 
 *IGA_SOLID
 $#     sid       pid      nisr      niss      nist       rid
-      &id      &id        1        1        1      &id
+       &id       &id         1         1         1       &id
 *IGA_3D_NURBS_XYZ
 $# patchid        nr        ns        nt        pr        ps        pt
-      &id        2        2        2        1        1        1
+       &id         2         2         2         1         1         1
 $#    unir      unis      unit
-        1        1        1
+         1         1         1
 $#            rfirst               rlast
-             &rxminn             &rxmaxx
+                  -4                  24
 $#            sfirst               slast
-             &ryminn             &rymaxx
+                  -4                  14
 $#            tfirst               tlast
-             &rzminn             &rzmaxx
+                  -4                   9
 $#                 x                   y                   z                 wgt
-             &rxminn             &ryminn             &rzminn                 1.0
-             &rxmaxx             &ryminn             &rzminn                 1.0
-             &rxminn             &rymaxx             &rzminn                 1.0
-             &rxmaxx             &rymaxx             &rzminn                 1.0
-             &rxminn             &ryminn             &rzmaxx                 1.0
-             &rxmaxx             &ryminn             &rzmaxx                 1.0
-             &rxminn             &rymaxx             &rzmaxx                 1.0
-             &rxmaxx             &rymaxx             &rzmaxx                 1.0
+                  -4                  -4                  -4                 1.0
+                  24                  -4                  -4                 1.0
+                  -4                  14                  -4                 1.0
+                  24                  14                  -4                 1.0
+                  -4                  -4                   9                 1.0
+                  24                  -4                   9                 1.0
+                  -4                  14                   9                 1.0
+                  24                  14                   9                 1.0
 *IGA_REFINE_SOLID
 $      rid      rtyp
-      &id        2
+       &id         2
 $    hrtyp        rr        rs        rt
-        2      &rr      &rs      &rt
-$      itr       its       itt
-        2        2        2
+         2       &rr       &rs       &rt
+$       tr        ts        tt
+         2         2         2
 *END
 ```
 
@@ -977,16 +1014,16 @@ $      itr       its       itt
 A: 네. IGA 파트(NURBS 박스)는 FE 파트와 물리적으로 겹칩니다. LS-DYNA가 `TETMSH=-1`과 `fepid`를 통해 FE mesh를 trim 경계로 사용하기 때문에, IGA와 FE 해석 영역은 동일한 형상을 공유합니다.
 
 **Q: FE와 IGA 파트 간 접촉/구속은 어떻게 처리하나요?**
-A: `*TETMSH=-1` 방식에서 LS-DYNA가 내부적으로 coupling을 처리합니다. 별도 `*CONSTRAINED_*` 카드 불필요.
+A: KooRemapper 는 접촉 · 구속 카드를 만들지 않습니다. 원 FE 파트의 번호로 적은 접촉 · 초기 속도 · 하중에는 새 IGA 파트가 들지 않으므로 필요한 카드를 새 PID 로 적어야 합니다. 무엇이 원 파트를 가리키는지는 `[WARN]` 으로 말합니다. (예전 안내서의 「LS-DYNA가 내부적으로 처리한다」 는 근거를 찾지 못해 뺐습니다.)
 
 **Q: 여러 번 assemble op를 거친 후 IGA를 적용해도 되나요?**
-A: 네. `applyIGA()`는 `addedElements_`와 `modifiedNodePositions_`도 포함하여 bbox를 계산하므로, replace/restack 이후에 적용해도 정상 동작합니다.
+A: 네. `applyIGA()`는 `addedElements_`와 `modifiedNodePositions_`도 포함하여 bbox를 계산하므로, replace/restack 이후에 적용해도 정상 동작합니다. 거꾸로 IGA 를 적용한 뒤에 그 파트를 옮기거나 없애는 op 이 오면 종료 코드 1 입니다.
 
 **Q: offset을 0으로 설정하면 어떻게 되나요?**
-A: `offset: 0.0` (0 이상의 값)으로 설정하면 NURBS 박스 = FE bbox (확장 없음). FE mesh 표면이 NURBS 박스와 정확히 일치하게 되어 경계 처리 문제가 발생할 수 있습니다. 최소 요소 크기의 10% 이상 offset 권장.
+A: `offset: 0.0` 이면 NURBS 박스 = FE bbox (확장 없음)입니다. FE mesh 표면이 NURBS 박스와 정확히 일치하게 되어 경계 처리 문제가 발생할 수 있습니다. 최소 요소 크기의 10% 이상 offset 권장.
 
 **Q: *MAT_024 같은 탄소성 재질도 지원하나요?**
-A: 네. `extractMaterialBlock()`이 `*MAT_*` 키워드 종류와 무관하게 원본 카드를 복사합니다. MAT_ELASTIC, MAT_024, MAT_RIGID 등 모두 지원됩니다.
+A: 네. `*MAT_*` 키워드 종류와 무관하게 원본 카드를 비워 둔 줄까지 그대로 복사합니다. 단, `*MAT_ADD_*`(파손 · 손상 등)는 옮기지 않고 `[WARN]` 으로 말합니다.
 
 **Q: 생성된 IGA 파일을 수동으로 편집해도 되나요?**
-A: `*PARAMETER_LOCAL`의 값을 수정하면 연결된 모든 카드에 자동 반영됩니다. 단, 파라미터명 형식(Iname, Rname, 10자 필드)을 유지해야 합니다.
+A: 번호 · `ir` · `styp` · `tollg` · `rr/rs/rt` 는 `*PARAMETER_LOCAL`의 값을 고치면 카드에 반영됩니다. 상자의 좌표는 카드에 숫자로 적혀 있어 따라오지 않습니다. 상자를 바꾸려면 YAML 을 고쳐 다시 돌리십시오. 단, 파라미터명 형식(Iname, Rname, 10자 필드)을 유지해야 합니다.
