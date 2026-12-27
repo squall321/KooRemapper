@@ -686,6 +686,7 @@ map 의 뒤집기 · assemble 의 op 안 칸 …)도 이 규칙입니다 — 그
   - 같이 적은 두께 · BETA · OFFSET · DOF 옵션과 그 카드는 위 표대로 남습니다.
   - `COMPOSITE` 와 쌓은 꼴(`*ELEMENT_SHELL_COMPOSITE_SHL4_TO_SHL8`)은 읽지 않습니다. 매뉴얼은 옵션을 쌓는 것이 「어떤 경우에는」 된다고만 하고 이 짝을 말하지 않습니다(Vol_I *ELEMENT_SHELL). 그 파트에
     1차 ELFORM 을 주는 `elform` 은 섹션을 그대로 두고 까닭을 말합니다(이 전 판은 섹션만 바꿔 옵션과 어긋난 덱을 냈습니다).
+    `info` 도 2026-12-28 부터 이런 솔리드 · 셸 · 두께 셸 블록을 읽지 않았다고 `[WARN]` 한 줄로 말합니다(요소 수 · 파트 수 · 치수에 들지 않습니다. 종료 코드는 그대로입니다).
 
   이 전 판은 `elform` 이 1차 섹션 아래 이 옵션을 남겼고, `quad8` · `elform 23` 은 8 절점 카드를 이 옵션 아래에 적었으며, `refine` 은 새 요소를 옵션 없는 `*ELEMENT_SHELL` 에 적어 ELFORM 23
   파트가 4 절점 요소를 가졌습니다. 모두 종료 코드 0 이었습니다. 회귀 `test_shell_conversion_option.py`.

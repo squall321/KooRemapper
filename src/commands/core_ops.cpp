@@ -2011,6 +2011,20 @@ int runInfo(const std::string& meshFile, const ConsoleOutput& console, bool stri
                 names += (k ? ", " : "") + ref.includeNames[k];
             console.println("  *INCLUDE 안은 보지 않았습니다: " + names);
         }
+        // 솔리드 · 셸 · 두께 셸인데 리더가 담지 않는 블록(COMPOSITE 와 변환 옵션을 쌓은 꼴 · 모르는 옵션) — 위 요소 수에 없다고 말한다(2026-12-28 — 예전엔 말없이 적게 셌다)
+        {
+            std::map<std::string, std::pair<int, size_t>> unread;   // 키워드 → (첫 줄, 데이터 줄 수)
+            forEachNonGridElementCard(refLines, [&](const NonGridElementCard& c) {
+                if (parseElementKeyword(c.keyword).family == ElemFamily::NONE) return;
+                auto& u = unread.emplace(c.keyword, std::make_pair(static_cast<int>(c.line) + 1, size_t(0))).first->second;
+                ++u.second;
+            });
+            for (const auto& u : unread) {
+                const auto w = inclWhere(u.second.first);
+                console.warning(u.first + " 블록은 읽지 않는 꼴이다(첫 카드 줄 " + std::to_string(w.first) + (w.second.empty() ? "" : " — 인클루드 " + w.second) + " · 데이터 줄 " +
+                                std::to_string(u.second.second) + "개) — 위 Elements · Parts · 치수에 들지 않았다");
+            }
+        }
         // 위 Parts 는 요소가 쓰는 파트 수다 — 카드만 있는 파트와 카드가 없는 덱을 따로 말한다(2026-12-26)
         {
             std::set<int> cards;
