@@ -668,11 +668,19 @@ static bool buildBatteryDeck(const BatteryConfig& cfg, ConsoleOutput& console, c
             snprintf(buf, sizeof(buf), "[battery] 압입자의 처음 틈이 %.9g 이다 — 압입자가 셀과 겹친 채로 시작한다", batteryIndenterGap(cfg));
             console.warning(buf);
         }
-        // dent 의 받침은 바닥판이다(2026-12-27) — 셀이 통째로 밀리는 거리가 바닥판까지의 틈을 넘지 않으면 압입이 끝날 때까지 받치는 것이 없다
+        // dent 의 받침은 바닥판이다(2026-12-27) — 셀이 통째로 밀리는 거리가 바닥판까지의 틈을 넘지 않으면 압입이 끝날 때까지 받치는 것이 없다.
+        //   권취의 ground_plate.gap 은 파우치의 중심면에서 재므로 바깥 면까지의 틈은 두께의 절반만큼 좁다(적층은 바깥 면에서 잰다)
+        const bool wound = cfg.modelType == "wound";
+        const double room = cfg.plate.gap - (wound ? cfg.thick.pouch / 2.0 : 0.0);
         const double push = std::fabs(cfg.displacement) - batteryIndenterGap(cfg);
-        if (cfg.mode == "dent" && push > 0.0 && cfg.plate.gap >= push) {
-            snprintf(buf, sizeof(buf), "[battery] 셀과 바닥판의 틈(ground_plate.gap %.9g)이 압입자가 셀에 닿은 뒤 미는 거리(%.9g)보다 짧지 않다 — 셀이 바닥판에 닿기 전에 압입이 "
-                     "끝나 받치는 것이 없다. ground_plate.gap 을 줄이거나 displacement 를 늘린다", cfg.plate.gap, push);
+        const char* from = wound ? " · 파우치 중심면에서 잰 값" : "";
+        if (cfg.mode == "dent" && room < 0.0) {
+            snprintf(buf, sizeof(buf), "[battery] 셀 바깥 면과 바닥판의 틈이 %.9g 이다(ground_plate.gap %.9g%s) — 바닥판이 셀과 겹친 채로 시작한다", room, cfg.plate.gap, from);
+            console.warning(buf);
+        }
+        if (cfg.mode == "dent" && push > 0.0 && room >= push) {
+            snprintf(buf, sizeof(buf), "[battery] 셀 바깥 면과 바닥판의 틈 %.9g(ground_plate.gap %.9g%s)이 압입자가 셀에 닿은 뒤 미는 거리(%.9g)보다 짧지 않다 — 셀이 바닥판에 닿기 전에 압입이 "
+                     "끝나 받치는 것이 없다. ground_plate.gap 을 줄이거나 displacement 를 늘린다", room, cfg.plate.gap, from, push);
             console.warning(buf);
         }
     }

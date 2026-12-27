@@ -16,7 +16,8 @@ namespace bat {
 // Includes:
 //   - CONTACT_AUTOMATIC_SURFACE_TO_SURFACE (indenter→cell)
 //   - CONTACT_AUTOMATIC_SINGLE_SURFACE     (cell self-contact)
-//   - CONTACT_TIED_SURFACE_TO_SURFACE      (layer bonding, Phase 1)
+//   - CONTACT_TIED_SHELL_EDGE_TO_SURFACE_BEAM_OFFSET (파우치 ↔ 맨 바깥 집전체)
+//   - CONTACT_AUTOMATIC_SURFACE_TO_SURFACE (바닥판→cell, dent)
 //
 // nUnitCells: number of unit cells (for TIED contacts)
 // phase:      1 = SOLID+SHELL → TIED contacts needed

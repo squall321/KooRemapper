@@ -1,6 +1,7 @@
 #include "BatteryContacts.h"
 #include "BatteryWriter.h"
 #include "BatteryIds.h"
+#include <algorithm>
 #include <ostream>
 #include <cmath>
 #include <cstdio>
@@ -173,11 +174,6 @@ void writeContacts(std::ostream& out, const BatteryConfig& cfg,
                  2,                     // MSTYP=2 (part set)
                  sofscl,
                  cfg.contact.sst_ext, cfg.contact.sst_ext, cfg.contact.depth);
-        // 바닥판 → 셀 — dent 의 받침. 압입자 접촉과 같은 값(2026-12-27 · 사용자 결정 — 예전엔 셀을 받치는 것이 없었다). side 는 파우치 둘레를
-        //   고정한다(writeBoundaryCards)
-        if (cfg.mode == "dent")
-            writeA2S(out, CID_GROUND_TO_CELL, "Ground_Plate_to_Cell", PID_GROUND, SID_PART_CELL, 3, 2, sofscl,
-                     cfg.contact.sst_ext, cfg.contact.sst_ext, cfg.contact.depth);
     }
 
     // 2. Cell self-contact (part set 102)
@@ -186,12 +182,18 @@ void writeContacts(std::ostream& out, const BatteryConfig& cfg,
 
     // 3. 파우치 ↔ 맨 바깥 집전체 — 층끼리는 절점을 나눠 묶을 것이 없다. 파우치의 중심면은 집전체에서 두께 절반 + 전해질 틈만큼 떨어져 있다
     //    (dome_cap 의 가운데도 같고 둘레는 더 가깝다)
-    const double gap = cfg.thick.pouch / 2.0 + cfg.thick.buffer;
+    const double gap = cfg.thick.pouch / 2.0 + std::max(cfg.thick.buffer, 0.0);   // 0 이하면 전해질 층을 짓지 않는다
     const double gapTop = gap + (cfg.allShell ? cfg.thick.anode / 2.0 : 0.0);   // all_shell 의 Cu 는 음극의 중심면에 있다
     writeTied(out, CID_TIED_BASE,     "Pouch_Bot_to_Jelly", PID_POUCH_BOTTOM, bat_pid_stacked(0, LT_AL), gap);
     writeTied(out, CID_TIED_BASE + 1, "Pouch_Top_to_Jelly", PID_POUCH_TOP, bat_pid_stacked(nUnitCells - 1, LT_CU), gapTop);
 
-    // 4. PCM 의 두 강체 파트는 가운데 절점을 나눠 쓴다 — 절점을 나누는 강체는 합쳐야 한다(Vol_I 10-169 · 2026-12-27 · 사용자 결정)
+    // 4. 바닥판 → 셀 — dent 의 받침. 압입자 접촉과 같은 값(2026-12-27 · 사용자 결정 — 예전엔 셀을 받치는 것이 없었다). side 는 파우치 둘레를
+    //    고정한다(writeBoundaryCards). 접촉을 순번으로 가리키는 op 이 있어 맨 뒤에 둔다
+    if (batteryBuildsImpactor(cfg) && cfg.mode == "dent")
+        writeA2S(out, CID_GROUND_TO_CELL, "Ground_Plate_to_Cell", PID_GROUND, SID_PART_CELL, 3, 2, sofscl,
+                 cfg.contact.sst_ext, cfg.contact.sst_ext, cfg.contact.depth);
+
+    // 5. PCM 의 두 강체 파트는 가운데 절점을 나눠 쓴다 — 절점을 나누는 강체는 합쳐야 한다(Vol_I 10-169 · 2026-12-27 · 사용자 결정)
     if (!cfg.noPcm) {
         char buf[64];
         snprintf(buf, sizeof(buf), "%10d%10d%10d\n", PID_PCM_POS, PID_PCM_NEG, 0);

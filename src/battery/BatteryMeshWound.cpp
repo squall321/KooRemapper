@@ -1587,8 +1587,6 @@ void WoundMeshGen::flushContacts() {
         out_ << buf;
     };
     if (!indenterNids_.empty()) sts(CID_INDENT_TO_CELL, "Impactor_to_Cell", 108);
-    // 바닥판 → 셀 — dent 의 받침. 압입자 접촉과 같은 값(2026-12-27 · 사용자 결정 — 적층의 writeContacts 와 같다)
-    if (cfg_.mode == "dent" && !groundNids_.empty()) sts(CID_GROUND_TO_CELL, "Ground_Plate_to_Cell", 109);
 
     // ASS: cell self-contact
     out_ << "*CONTACT_AUTOMATIC_SINGLE_SURFACE_ID\n"
@@ -1621,6 +1619,8 @@ void WoundMeshGen::flushContacts() {
     out_ << "$#    igap    ignore    dprfac    dtstif     edgek              flangl   cid_rcf\n";
     snprintf(buf, sizeof(buf), "%10d%10d%10.4f%10.4f%10.4f%10s%10.4f%10d\n", 1, 1, 0.0, 0.0, 0.0, "", 0.0, 0);
     out_ << buf;
+    // 바닥판 → 셀 — dent 의 받침. 압입자 접촉과 같은 값(2026-12-27 · 사용자 결정 — 적층의 writeContacts 와 같다). 접촉을 순번으로 가리키는 op 이 있어 맨 뒤에 둔다
+    if (cfg_.mode == "dent" && !groundNids_.empty()) sts(CID_GROUND_TO_CELL, "Ground_Plate_to_Cell", 109);
 }
 
 // ─────────────────────────────────────────────────────────────
