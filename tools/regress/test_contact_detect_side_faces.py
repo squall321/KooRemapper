@@ -12,6 +12,7 @@
   D-2 ★허용보다 멀리 떨어진 블록 사이에는 접촉을 만들지 않는다
   D-3 있어야 할 면을 잃지 않는다 — 큰 판 위의 작은 블록 · 어긋나게 놓은 블록 · 절점 차례가 뒤집힌 블록 · 셸을 얹은 블록 · 겹친 셸
   D-5 ★한쪽에 묶은 파트 가운데 열린 셸이 있어도 닫힌 블록의 옆면은 뺀다
+  D-6 ★법선이 안쪽을 보는 닫힌 셸도 옆면을 뺀다 — 한쪽만 · 둘 다 · 한 장만 뒤집은 상자(2026-12-28)
   D-9 ★솔리드와 거기 입힌 셸(절점을 나눈다)을 한쪽에 묶어도 입힌 자리의 면이 남는다. 솔리드 둘이 나눠 가진 면은 안쪽이라 빠진다
   D-4 끝끼리 맞댄 셸과 솔리드 옆면을 잇는 셸은 전과 같다(셸은 두께가 없는 면이라 끝의 이음을 가를 근거가 없다)
 
@@ -48,6 +49,19 @@ class Deck:
                         continue
                     c = q + [x + (ni + 1) * (nj + 1) for x in q]
                     self.solid += [(pid, [c[t] for t in tet] + [c[tet[3]]] * 4) for tet in TETS] if kind == "tet" else [(pid, c[4:] + c[:4] if kind == "inverted" else c)]
+        return self
+
+    def shell_box(self, pid, n, lo, hi, flip=lambda face: False):
+        """닫힌 셸 상자 — 솔리드 격자의 겉면에 셸을 입히고 솔리드를 걷는다. 감김은 바깥을 보고, flip(면 번호) 이 참인 면은 뒤집는다"""
+        first = len(self.solid)
+        self.grid(pid, n, lo, hi)
+        count = {}
+        for _, c in self.solid[first:]:
+            for f in HEX:
+                count.setdefault(frozenset(c[k] for k in f), []).append([c[k] for k in f])
+        del self.solid[first:]
+        skin = [q for v in count.values() if len(v) == 1 for q in v]
+        self.shell += [(pid, q[::-1] if flip(i) else q) for i, q in enumerate(skin)]
         return self
 
     def coat(self, pid, onto, z):
@@ -137,6 +151,12 @@ def main():
         got = [None if rc else [s for _, two in contacts(text) for s in two] for rc, text, _ in (r.run(act(pids), asm=a, body=d.text()) for a in (False, True))]
         r.check("D-5 %s파트 %s 쪽과 파트 2 — 맞댄 아홉 면씩" % ("★" if len(pids) > 1 else "", " · ".join(map(str, pids))), all(g and [len(s) for s in g] == [9, 9] and on(d, g[0], 2, 2) and on(d, g[1], 2, 2) for g in got),
                 [g and [len(s) for s in g] for g in got])
+    # D-6 — 닫힌 셸은 어느 쪽으로 감아도 된다. 안쪽을 보는 상자의 옆면은 상대의 옆면과 맞은쪽을 본다고 나와 남았다(21 면)
+    for name, one, two in (("둘 다 바깥을 보는", lambda i: False, lambda i: False), ("★한쪽이 안쪽을 보는", lambda i: False, lambda i: True), ("둘 다 안쪽을 보는", lambda i: True, lambda i: True),
+                           ("★한쪽의 두 장 가운데 한 장이 뒤집힌", lambda i: i % 2 == 0, lambda i: False)):
+        d = Deck().shell_box(1, (3, 3, 2), (0, 0, 0), (3, 3, 2), one).shell_box(2, (3, 3, 2), (0, 0, 2), (3, 3, 4), two)
+        g = sides(d)
+        r.check("D-6 %s 닫힌 셸 상자 둘 — 맞댄 아홉 면씩" % name, isinstance(g, list) and [len(s) for s in g] == [9, 9] and on(d, g[0], 2, 2) and on(d, g[1], 2, 2), g if isinstance(g, str) else [len(s) for s in g])
     # D-9 — 솔리드 블록(파트 1)의 윗면에 절점을 나누는 셸(파트 3)을 입히고 그 위에 블록(파트 2)을 놓는다
     for name, d, pids in (("★셸을 입힌 솔리드", lower(3, 3, 2).grid(2, (3, 3, 2), (0, 0, 2.05), (3, 3, 4)).coat(3, 1, 2), (1, 3)),
                           ("★차례를 바꿔 적은 셸과 솔리드", lower(3, 3, 2).grid(2, (3, 3, 2), (0, 0, 2.05), (3, 3, 4)).coat(3, 1, 2), (3, 1)),

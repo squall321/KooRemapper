@@ -591,6 +591,7 @@ struct ct_FaceInfo {
     int pid;                 // owning part ID
     int sourceIndex;         // index in original faces vector
     bool closed;             // 이 면이 든 겉면이 닫혔다(솔리드 · 닫힌 셸) — 열린 변이 있는 판은 아니다
+    bool inward;             // 닫힌 겉면인데 normal 이 안쪽을 본다
 };
 
 struct ct_CellKey {
@@ -618,19 +619,22 @@ static ct_CellKey ct_cellKey(const Vector3D& pos, double cellSize) {
 
 // 면마다 닫힌 겉면에 드는가(솔리드의 겉면은 늘 그렇다) — 면 한 장에만 있는 변을 가진 면을 더 없을 때까지 벗기고 남은 것이다. 한쪽에 열린 셸을 함께 담아도 솔리드의
 // 겉면은 닫힌 것으로 남는다(2026-12-26 — 처음엔 한쪽 전체로 보아, 떨어진 셸 한 장이 섞이면 솔리드의 옆면이 다시 들었다)
-static std::vector<char> ct_closedFaces(const std::vector<std::array<int,4>>& faces) {
+// 0 열린 면 · 1 닫힌 겉면의 면 · -1 닫힌 겉면에 들었는데 감김의 법선이 안쪽을 본다(2026-12-28 — 옆면을 가르는 `ct_sideBySide` 는 두 면이 같은 쪽을 보는지 묻는다. 닫힌
+//   셸은 어느 쪽으로 감아도 되어, 안쪽으로 감은 상자의 옆면은 상대의 옆면과 맞은쪽을 본다고 나와 접촉에 남았다). 이웃과 감김을 맞춘 겉면의 부피가 음수면 안쪽이다. 변을
+//   셋 넘게 나누는 겉면과 다른 겉면 안에 든 겉면(속이 빈 솔리드의 안벽일 수 있다)은 적힌 대로 둔다
+static std::vector<signed char> ct_closedFaces(const std::vector<std::array<int,4>>& faces, const KooRemapper::Mesh& mesh) {
     struct Edge { int uses = 0; size_t faces = 0; };         // 그 변을 쓰는 면의 수 · 면 번호의 xor(하나 남으면 그 면이다)
     std::unordered_map<unsigned long long, Edge> edges;
-    auto each = [&](size_t i, auto&& fn) {
+    auto each = [&](size_t i, auto&& fn) {                   // fn(변, 작은 번호에서 큰 번호로 도는가)
         const auto& f = faces[i];
         const int n = (f[3] == f[2] || f[3] == 0) ? 3 : 4;
         for (int k = 0; k < n; ++k) {
-            const auto e = std::minmax(f[k], f[(k + 1) % n]);
-            if (e.first != e.second) fn(edges[(unsigned long long)(unsigned)e.first << 32 | (unsigned)e.second]);
+            const int p = f[k], q = f[(k + 1) % n];
+            if (p != q) fn(edges[(unsigned long long)(unsigned)std::min(p, q) << 32 | (unsigned)std::max(p, q)], p < q);
         }
     };
-    for (size_t i = 0; i < faces.size(); ++i) each(i, [&](Edge& e) { ++e.uses; e.faces ^= i; });
-    std::vector<char> closed(faces.size(), 1);
+    for (size_t i = 0; i < faces.size(); ++i) each(i, [&](Edge& e, bool) { ++e.uses; e.faces ^= i; });
+    std::vector<signed char> closed(faces.size(), 1);
     std::vector<size_t> open;
     for (const auto& [key, e] : edges) if (e.uses == 1) open.push_back(e.faces);
     while (!open.empty()) {
@@ -638,7 +642,50 @@ static std::vector<char> ct_closedFaces(const std::vector<std::array<int,4>>& fa
         open.pop_back();
         if (!closed[i]) continue;
         closed[i] = 0;
-        each(i, [&](Edge& e) { --e.uses; e.faces ^= i; if (e.uses == 1) open.push_back(e.faces); });
+        each(i, [&](Edge& e, bool) { --e.uses; e.faces ^= i; if (e.uses == 1) open.push_back(e.faces); });
+    }
+    struct Shell { std::vector<size_t> faces; Vector3D lo, hi; double volume = 0.0; bool whole = true; };
+    std::vector<Shell> shells;
+    std::vector<signed char> turn(faces.size(), 0);          // 겉면의 첫 면과 감김을 맞추는 부호
+    for (size_t i0 = 0; i0 < faces.size(); ++i0) {
+        if (!closed[i0] || turn[i0]) continue;
+        Shell sh;
+        sh.faces.push_back(i0);
+        turn[i0] = 1;
+        const auto* first = mesh.getNode(faces[i0][0]);
+        sh.whole = first != nullptr;
+        if (first) sh.lo = sh.hi = first->position;
+        for (size_t q = 0; q < sh.faces.size(); ++q) {
+            const size_t i = sh.faces[q];
+            each(i, [&](Edge& e, bool up) {
+                if (e.uses != 2) { sh.whole = false; return; }
+                const size_t j = e.faces ^ i;
+                bool along = false;                          // 이웃도 그 변을 같은 쪽으로 돈다 — 둘의 감김이 어긋났다
+                each(j, [&](Edge& o, bool u) { if (&o == &e) along = u == up; });
+                const signed char t = along ? -turn[i] : turn[i];
+                if (!turn[j]) { turn[j] = t; sh.faces.push_back(j); }
+                else if (turn[j] != t) sh.whole = false;
+            });
+            Vector3D v[4];
+            const int n = (faces[i][3] == faces[i][2] || faces[i][3] == 0) ? 3 : 4;
+            for (int k = 0; k < n && sh.whole; ++k) {
+                const auto* nd = mesh.getNode(faces[i][k]);
+                if (!nd) { sh.whole = false; break; }
+                v[k] = nd->position - first->position;
+                sh.lo = Vector3D(std::min(sh.lo.x, nd->position.x), std::min(sh.lo.y, nd->position.y), std::min(sh.lo.z, nd->position.z));
+                sh.hi = Vector3D(std::max(sh.hi.x, nd->position.x), std::max(sh.hi.y, nd->position.y), std::max(sh.hi.z, nd->position.z));
+            }
+            for (int k = 2; k < n; ++k) sh.volume += turn[i] * v[0].dot(v[k - 1].cross(v[k]));
+        }
+        shells.push_back(std::move(sh));
+    }
+    auto holds = [](const Shell& a, const Shell& b) {
+        return a.lo.x <= b.lo.x && a.lo.y <= b.lo.y && a.lo.z <= b.lo.z && a.hi.x >= b.hi.x && a.hi.y >= b.hi.y && a.hi.z >= b.hi.z;
+    };
+    for (const Shell& sh : shells) {
+        if (!sh.whole || std::none_of(sh.faces.begin(), sh.faces.end(), [&](size_t i) { return (turn[i] > 0) != (sh.volume > 0); })) continue;
+        if (std::any_of(shells.begin(), shells.end(), [&](const Shell& o) { return &o != &sh && holds(o, sh); })) continue;
+        for (size_t i : sh.faces) closed[i] = sh.volume > 0 ? turn[i] : -turn[i];
     }
     return closed;
 }
@@ -650,13 +697,14 @@ static std::vector<ct_FaceInfo> ct_buildFaceInfo(
     using namespace KooRemapper;
     std::vector<ct_FaceInfo> info;
     info.reserve(faces.size());
-    const std::vector<char> closed = ct_closedFaces(faces);
+    const std::vector<signed char> closed = ct_closedFaces(faces, mesh);
     for (int idx = 0; idx < (int)faces.size(); ++idx) {
         ct_FaceInfo fi;
         fi.nodeIds = faces[idx];
         fi.pid = pid;
         fi.sourceIndex = idx;
         fi.closed = closed[(size_t)idx] != 0;
+        fi.inward = closed[(size_t)idx] < 0;
 
         // Detect triangle (TET4 degenerate quad)
         bool isTri = (faces[idx][3] == faces[idx][2] ||
@@ -742,11 +790,9 @@ static void ct_insertFaceToGrid(
 
 // ---- B-4. Narrow phase check (4-stage) ----
 
-// 맞닿은 자리의 둘레에서 이어지는 옆면끼리인가 — 같은 쪽을 보는 두 면이 겹치지 않고 변만 맞댄다. 서로 맞은쪽을 보는 면은 여기 들지 않는다(틈 · 기울기 · 엇갈린 메시와
-// 상관없이 남는다). 열린 판은 끝끼리 맞댄 이음일 수 있어 가리지 않는다. 전엔 위아래로 쌓은 두 육면체의 옆면 넷까지 접촉 세트에 들었다(2026-12-26)
-static bool ct_sideBySide(const ct_FaceInfo& a, const ct_FaceInfo& b) {
-    if (!a.closed || !b.closed || a.normal.dot(b.normal) <= 0) return false;
-    const Vector3D n = (a.normal + b.normal).normalized();   // 이 방향으로 내려다본 두 면의 겹친 넓이를 잰다
+// 두 면의 가운데 방향으로 내려다본 겹친 넓이(면의 1 % 가 안 되면 0).
+static double ct_overlap(const ct_FaceInfo& a, const ct_FaceInfo& b) {
+    const Vector3D n = (a.normal.dot(b.normal) > 0 ? b.normal + a.normal : b.normal - a.normal).normalized();   // b 의 감김 쪽
     std::vector<Vector3D> poly(a.verts, a.verts + a.nVerts);
     for (int k = 0; k < b.nVerts && !poly.empty(); ++k) {    // a 를 b 의 변마다 자른다
         const Vector3D in = n.cross(b.verts[(k + 1) % b.nVerts] - b.verts[k]);
@@ -762,7 +808,16 @@ static bool ct_sideBySide(const ct_FaceInfo& a, const ct_FaceInfo& b) {
     }
     double area = 0;
     for (size_t i = 2; i < poly.size(); ++i) area += (poly[i - 1] - poly[0]).cross(poly[i] - poly[0]).dot(n) * 0.5;
-    return area < 0.01 * std::min(a.area, b.area);
+    area = std::abs(area);
+    if (area < 0.01 * std::min(a.area, b.area)) return 0.0;
+    return area;
+}
+
+// 맞닿은 자리의 둘레에서 이어지는 옆면끼리인가 — 같은 쪽을 보는 두 면이 겹치지 않고 변만 맞댄다. 서로 맞은쪽을 보는 면은 여기 들지 않는다(틈 · 기울기 · 엇갈린 메시와
+// 상관없이 남는다). 열린 판은 끝끼리 맞댄 이음일 수 있어 가리지 않는다. 전엔 위아래로 쌓은 두 육면체의 옆면 넷까지 접촉 세트에 들었다(2026-12-26)
+static bool ct_sideBySide(const ct_FaceInfo& a, const ct_FaceInfo& b) {
+    if (!a.closed || !b.closed || (a.normal.dot(b.normal) <= 0 && a.inward == b.inward)) return false;   // 한쪽만 안쪽으로 감은 겉면이면 법선이 맞은쪽이어도 두 겉면은 같은 쪽을 본다
+    return !(ct_overlap(a, b) > 0.0);
 }
 
 static bool ct_narrowPhaseCheck(
