@@ -16583,6 +16583,340 @@
       ]
     },
     {
+      "name": "pressmap",
+      "category": "deform",
+      "summary": "Press foam, tape and gasket layers that CAD drew at their free thickness into the local height between two hard parts, node column by node column, and write the matching initial stress or foam reference geometry.",
+      "description": "CAD draws foam and tape uncompressed, so they overlap the hard parts around them. This op measures, for every through-thickness column of layer nodes, the height between the hard part below and the hard part above, and presses the layers to fit. All layers of a column carry the same pressure p, the root of sum(t_i * strain_i(p)) = sum(t_i) - height, with each layer's own compression law. Nodes move along the thickness direction only; node and element ids do not change. Curved layers (tape around a cylinder) use the local normal at every node. Where the layers are thinner than the seat (a gap) nothing is pressed, and layers outside the seat stay as drawn. The pressed state is then written per layer with one method: 'stress' puts sigma = -p (n x n) in global components (compression is negative) into *INITIAL_STRESS_SOLID with the integration points of the element formulation; 'refgeom' puts the free coordinates into *INITIAL_FOAM_REFERENCE_GEOMETRY and switches the material's REF field on, so the solver computes the stress from the material law. With drawn: installed the deck mesh is already the installed shape: it is kept, the initial state is computed from free_thickness_mm, and the inflated free mesh is written as <output>_free.k. Seat heights can also come from a setinstall/1 bundle exported by the CAD side (source: setinstall). Besides the deck the op writes <output>_prestress.k (included by the deck), <output>_pressmap.csv (one line per node column), <output>_pressmap.json (report) and <output>.prestress.json (manifest with input, material and mesh fingerprints, checked by prestressgate). Exit codes: 0 done, 1 wrong input, 2 internal error, 3 nothing to press, 4 refused, 5 the finished deck failed its own check. Any non-zero exit leaves no deck; 3, 4 and 5 still write the report with the reason codes.",
+      "invocation": "yaml",
+      "config_style": "structured",
+      "takes_kfile": true,
+      "requires_gmsh": false,
+      "requires_tetgen": false,
+      "params": [
+        {
+          "name": "model",
+          "type": "file",
+          "role": "yaml_field",
+          "yaml_path": "model",
+          "required": true,
+          "description": "The deck with the hard parts and the layers. Its *INCLUDE closure is read; an include that cannot be read stops the run."
+        },
+        {
+          "name": "output",
+          "type": "output",
+          "role": "yaml_field",
+          "yaml_path": "output",
+          "required": true,
+          "description": "Output deck (.k is added when missing). The other files take the same name. Keep it in the deck's folder when the deck has *INCLUDE cards (or use flatten_includes)."
+        },
+        {
+          "name": "drawn",
+          "type": "enum",
+          "role": "yaml_field",
+          "yaml_path": "drawn",
+          "required": true,
+          "enum": [
+            "free",
+            "installed"
+          ],
+          "description": "What the drawn layer thickness means: free = not compressed yet (press it), installed = already the compressed thickness (keep the mesh, needs free_thickness_mm per soft layer). Never guessed from an overlap."
+        },
+        {
+          "name": "seats",
+          "type": "array",
+          "role": "yaml_field",
+          "yaml_path": "seats",
+          "required": true,
+          "description": "The seats, one item each: {name, hard: [below, above], order: [pids from below to above], normal: auto | [nx, ny, nz]}. hard takes one pid or a list per side, e.g. [[10, 11], 50]. order may be omitted when the drawn positions show it; the run stops when they do not. normal (below to above) is needed when both sides are the same part."
+        },
+        {
+          "name": "layers",
+          "type": "array",
+          "role": "yaml_field",
+          "yaml_path": "layers",
+          "required": true,
+          "description": "The layers, one item per part: {pid, part_uid, law, method, role, free_thickness_mm}. part_uid (optional) is the part number of the source app; it is kept in the manifest. law is {modulus_MPa: E} or {curve: file.csv} (header compressive_strain,pressure_MPa, first row 0,0, both increasing). method is stress (default) or refgeom. role: thin marks a layer whose thickness does not change (film, steel sheet, may be a shell part); it takes no law."
+        },
+        {
+          "name": "source",
+          "type": "enum",
+          "role": "yaml_field",
+          "yaml_path": "source",
+          "required": false,
+          "default": "deck",
+          "enum": [
+            "deck",
+            "setinstall"
+          ],
+          "description": "Where the seat height comes from: deck = measured on the hard parts of the deck, setinstall = columns.csv of the setinstall bundle."
+        },
+        {
+          "name": "setinstall",
+          "type": "file",
+          "role": "yaml_field",
+          "yaml_path": "setinstall",
+          "required": false,
+          "description": "A setinstall/1 bundle (zip, or the folder it was unpacked to). Required with source: setinstall. With source: deck it is only compared, and the height difference is reported."
+        },
+        {
+          "name": "part_map",
+          "type": "array",
+          "role": "yaml_field",
+          "yaml_path": "part_map",
+          "required": false,
+          "description": "Only when the bundle's parts carry no deck_pids: [{part: <path or key in the bundle>, pid: N}]."
+        },
+        {
+          "name": "extra_gap_mm",
+          "type": "number",
+          "role": "yaml_field",
+          "yaml_path": "extra_gap_mm",
+          "required": false,
+          "default": 0,
+          "description": "Clearance to leave under the upper hard face: every pressed column is compressed by this much more (drawn: free only)."
+        },
+        {
+          "name": "blend_mm",
+          "type": "number",
+          "role": "yaml_field",
+          "yaml_path": "blend_mm",
+          "required": false,
+          "default": 0,
+          "description": "Fade the compression out over this distance into the uncovered neighbourhood (drawn: free only). 0 leaves uncovered nodes where they are."
+        },
+        {
+          "name": "limits",
+          "type": "object",
+          "role": "yaml_field",
+          "yaml_path": "limits",
+          "required": false,
+          "description": "{max_pressure_MPa: 5, min_thickness_ratio: 0.3, min_jacobian: 0.3}. Going past one of them refuses the run."
+        },
+        {
+          "name": "flatten_includes",
+          "type": "boolean",
+          "role": "yaml_field",
+          "yaml_path": "flatten_includes",
+          "required": false,
+          "default": false,
+          "description": "Optional, default false (since 2026-10-17). When the model *INCLUDEs other files, read the whole closure flattened into one standalone deck — each *INCLUDE card replaced by its file's body in LS-DYNA reading order, the include files' *KEYWORD lines dropped — and write the result as one file without *INCLUDE. Without it the op edits only the main deck and stops with exit code 1 (naming this key) when its target parts, materials or cards live only inside an include. Refused when the closure cannot be read completely, has a cycle, or an *INCLUDE + / - or an include *KEYWORD changes the field width."
+        }
+      ],
+      "example": {
+        "args": {
+          "model": "deck.k",
+          "output": "pressed.k",
+          "drawn": "free",
+          "seats": [
+            {
+              "name": "seat1",
+              "hard": [
+                10,
+                50
+              ],
+              "order": [
+                20,
+                30,
+                40
+              ]
+            }
+          ],
+          "layers": [
+            {
+              "pid": 20,
+              "law": {
+                "modulus_MPa": 1.0
+              },
+              "method": "stress"
+            },
+            {
+              "pid": 30,
+              "law": {
+                "curve": "foam.csv"
+              },
+              "method": "refgeom"
+            },
+            {
+              "pid": 40,
+              "law": {
+                "modulus_MPa": 1.0
+              },
+              "method": "stress"
+            }
+          ]
+        },
+        "note": "실행 검증된 예제 — 0.40 mm 로 그려진 테이프 · 폼 · 테이프를 0.30 mm 자리에 누른다(압력 1/7 MPa · 테이프 14.29 % · 폼 28.57 %)"
+      },
+      "example_folder": "examples/pressmap",
+      "notes": "REFUSED (exit 4, code in the report's refusals) — hard parts that overlap each other; pressure, thickness, curve-end or Jacobian limits; a layer order that cannot be settled (give order when a layer is drawn through a thin hard sheet); inverted solid elements in a layer or a hard part; a soft layer made of shells, thick shells or second-order solids; an element that already has initial stress or reference geometry; a solid formulation whose integration points are unknown; refgeom on a formulation other than 1, 2, 10, 15 or on a material whose REF field is not known; stress and refgeom layers sharing one material; layer nodes shared with elements that are not layers (disconnect them first); nodes or materials to change that live in an include (use flatten_includes).\n\nNOT CHECKED — whether the law given here matches the material card, and whether the solver takes the written stress as is. Every material is therefore verified: false in the manifest and listed in its assumptions. Lateral stress from the confined sides is not written (one-axis model).\n\nWARNINGS — overlap left after pressing (a layer mesh coarser than the hard surface), a part inside the seat that is listed neither in hard nor in layers (its thickness is not counted), *CONTROL_SOLID FMATRX 2 (several rubber and foam materials then ignore *INITIAL_STRESS_SOLID).\n\nCarry <output>_prestress.k along with the deck: without it the deck runs without initial stress. Run prestressgate before the solve.",
+      "keys": [
+        {
+          "path": "seats[].name",
+          "type": "string",
+          "required": false,
+          "desc": "Seat name used in the map and the report. Default seat1, seat2, ..."
+        },
+        {
+          "path": "seats[].hard",
+          "type": "array",
+          "required": true,
+          "desc": "[below, above]: the hard parts on both sides, a pid or a list of pids each."
+        },
+        {
+          "path": "seats[].order",
+          "type": "array",
+          "required": false,
+          "desc": "Layer pids from below to above. Omit to read the order from the drawn positions."
+        },
+        {
+          "path": "seats[].normal",
+          "type": "string|array",
+          "required": false,
+          "default": "auto",
+          "desc": "auto, or the direction from below to above."
+        },
+        {
+          "path": "layers[].pid",
+          "type": "integer",
+          "required": true,
+          "desc": "The layer's part."
+        },
+        {
+          "path": "layers[].role",
+          "type": "enum",
+          "required": false,
+          "default": "soft",
+          "values": [
+            "soft",
+            "thin"
+          ],
+          "desc": "thin = the thickness stays (no law, no method)."
+        },
+        {
+          "path": "layers[].law.modulus_MPa",
+          "type": "number",
+          "required": false,
+          "desc": "Through-thickness modulus of a straight law. Give modulus_MPa or curve."
+        },
+        {
+          "path": "layers[].law.curve",
+          "type": "file",
+          "required": false,
+          "desc": "Compression curve CSV."
+        },
+        {
+          "path": "layers[].method",
+          "type": "enum",
+          "required": false,
+          "default": "stress",
+          "values": [
+            "stress",
+            "refgeom"
+          ],
+          "desc": "How the pressed state is written."
+        },
+        {
+          "path": "layers[].part_uid",
+          "type": "string",
+          "required": false,
+          "desc": "Part number of the source app. Written to the manifest as parts[].part_uid. Without it the setinstall part_uid is used; when both exist and differ the run warns and records both."
+        },
+        {
+          "path": "layers[].free_thickness_mm",
+          "type": "number",
+          "required": false,
+          "desc": "Uncompressed thickness. Required for soft layers with drawn: installed, refused with drawn: free."
+        },
+        {
+          "path": "part_map[].part",
+          "type": "string",
+          "required": true,
+          "desc": "path or key of the part in the bundle."
+        },
+        {
+          "path": "part_map[].pid",
+          "type": "integer|array",
+          "required": true,
+          "desc": "The deck part(s) it became."
+        },
+        {
+          "path": "limits.max_pressure_MPa",
+          "type": "number",
+          "required": false,
+          "default": 5,
+          "desc": "Highest pressure accepted."
+        },
+        {
+          "path": "limits.min_thickness_ratio",
+          "type": "number",
+          "required": false,
+          "default": 0.3,
+          "desc": "Lowest pressed / free thickness accepted."
+        },
+        {
+          "path": "limits.min_jacobian",
+          "type": "number",
+          "required": false,
+          "default": 0.3,
+          "desc": "Lowest scaled Jacobian accepted among the moved elements."
+        }
+      ]
+    },
+    {
+      "name": "prestressgate",
+      "category": "inspect",
+      "summary": "Check before a solve that the initial stress in the run deck still matches the manifest written by pressmap: nothing missing, nothing written twice, material and mesh unchanged.",
+      "description": "Initial stress sits in an include file of its own, so a deck still runs when the file is lost, and old stress is easily reused after the material or the mesh changed. This op reads the deck that will be solved (with its includes) and the manifest <name>.prestress.json, and compares them. It never changes the deck. Exit code 0: they agree. Exit code 5: at least one finding blocks; the report lists each with a code, a count and a sentence. Exit code 1: an input cannot be read. Codes: count_mismatch (elements with initial stress or reference geometry differ in number, e.g. the file is missing), stress_twice, stress_and_refgeom, points_mismatch (integration points do not fit the element formulation), material_changed (the material card or the part's material id), mesh_changed (connectivity or coordinates of those elements, 1e-6 mm), stale (the setinstall bundle changed), assumption_missing (an unverified material without an entry in assumptions).",
+      "invocation": "yaml",
+      "config_style": "structured",
+      "takes_kfile": true,
+      "requires_gmsh": false,
+      "requires_tetgen": false,
+      "params": [
+        {
+          "name": "model",
+          "type": "file",
+          "role": "yaml_field",
+          "yaml_path": "model",
+          "required": true,
+          "description": "The deck that will be solved, read with its includes."
+        },
+        {
+          "name": "manifest",
+          "type": "file",
+          "role": "yaml_field",
+          "yaml_path": "manifest",
+          "required": true,
+          "description": "The manifest written with the initial stress, <name>.prestress.json."
+        },
+        {
+          "name": "setinstall",
+          "type": "file",
+          "role": "yaml_field",
+          "yaml_path": "setinstall",
+          "required": false,
+          "description": "The current setinstall bundle (zip or folder). Its fingerprint is compared with the one the manifest was made from."
+        },
+        {
+          "name": "report",
+          "type": "output",
+          "role": "yaml_field",
+          "yaml_path": "report",
+          "required": false,
+          "description": "Report JSON. Default <model>_prestressgate.json."
+        }
+      ],
+      "example": {
+        "args": {
+          "model": "pressed.k",
+          "manifest": "pressed.prestress.json"
+        },
+        "note": "실행 검증된 예제 — examples/pressmap 의 산출(누른 덱 · 초기응력 파일 · 이력)을 본다(끝 코드 0)"
+      },
+      "example_folder": "examples/prestressgate",
+      "notes": "Warnings that do not block: initial stress cards given by element set (they cannot be tied to elements), includes that cannot be read, a prestress file whose text differs from the one that was written. The points of a *DEFINE_CURVE named by a material card are not part of the card's fingerprint, so changing only the curve is not noticed."
+    },
+    {
       "name": "apply_carryover_plan",
       "category": "mesh",
       "summary": "Apply a StepForge carry-over plan (plan.json version 1 or 2, with its displacement fields, fragments and new shell sections) to the deck it was made for: per deck PID keep, rigid transform, morph, remesh or delete, and insert new parts.",

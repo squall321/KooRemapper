@@ -83,6 +83,7 @@ EXCLUDE = {
     "stackdiagram": "SVG 만 낸다(파트 축범위로 층 모식도를 그린다) — 덱을 쓰지 않는다",
     "modelmeta": "메타 JSON 만 낸다",
     "id_floor": "번호 바닥 JSON 만 낸다(덱을 읽고 시작 번호를 적는다) — 덱을 쓰지 않는다",
+    "prestressgate": "보고 JSON 만 낸다(덱의 초기응력을 이력과 견준다) — 덱을 쓰지 않는다. 개행이 다른 덱도 같게 읽는지는 test_deck_bom · test_prestressgate 가 본다",
     "apply_carryover_plan": "입력 덱의 바이트를 계획의 deck.sha256 이 고정한다 — CRLF 로 바꾼 덱은 다른 덱이라 거절이 계약이다. "
                             "개행 · 칸 폭 보존은 test_apply_carryover_plan.py(D-1 CRLF 덱 · D-2 CRLF 조각)가 본다",
     "deck_variants": "입력 덱의 바이트를 기저의 base_deck_sha256 이 고정한다(사례는 모프 기저를 쓴다) — CRLF 로 바꾼 덱은 다른 덱이라 거절이 계약이다. "

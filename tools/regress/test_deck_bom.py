@@ -409,6 +409,10 @@ def main():
                     def masked(o):
                         return {k: re.sub(rb'"deck_sha256": "[0-9a-f]{64}"', b'"deck_sha256": "S"', v) for k, v in o.items()}
                     outs, p_outs_cmp = masked(outs), masked(p_outs)
+                elif name == "pressmap":   # 이력의 입력 덱 지문(inputs[role=deck] — 2026-12-27)도 파일 바이트의 것이다
+                    def masked_input(o):
+                        return {k: re.sub(rb'("role": "deck", "name": "[^"]*", "sha256": ")[0-9a-f]{64}', rb'\1S', v) for k, v in o.items()}
+                    outs, p_outs_cmp = masked_input(outs), masked_input(p_outs)
                 else:
                     p_outs_cmp = p_outs
                 carried = sorted(r for r, d in outs.items() if BOM in d)

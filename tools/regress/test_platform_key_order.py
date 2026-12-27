@@ -19,6 +19,7 @@ usage: test_platform_key_order.py <KooRemapper 바이너리>
 """
 import json
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -59,6 +60,14 @@ def built_text(name, args, d, platform):
     return b, (b.written_files or {}).get("config.yaml", " ".join(b.argv or []))
 
 
+def digest(path):
+    """초기응력 이력(pressmap — 2026-12-27)은 설정 파일의 지문을 적는다. 키의 차례가 다르면 그 파일의 바이트가 다르므로 그 지문만 가린다."""
+    if not path.endswith(".prestress.json"):
+        return dm.digest(path)
+    with open(path, "rb") as f:
+        return re.sub(rb'("role": "config", "name": "[^"]*", "sha256": ")[0-9a-f]{64}', rb"\1S", f.read())
+
+
 def run_once(binary, op, args, platform, env):
     folder = nlm.resolve_folder(op.get("example_folder"))
     d = tempfile.mkdtemp(prefix="ko_%s_" % op["name"])
@@ -76,7 +85,7 @@ def run_once(binary, op, args, platform, env):
         if getattr(b, "error", None):
             return {"rc": None, "err": str(b.error), "files": {}}, None
         rc, _o = nlm.run_op(binary, d, b.argv, env)
-        files = {fn: dm.digest(os.path.join(d, fn)) for fn in sorted(os.listdir(d))
+        files = {fn: digest(os.path.join(d, fn)) for fn in sorted(os.listdir(d))
                  if os.path.isfile(os.path.join(d, fn)) and fn != "config.yaml"}
         return {"rc": rc, "err": None, "files": files}, None
     finally:

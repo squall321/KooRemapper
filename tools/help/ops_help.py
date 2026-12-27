@@ -1364,6 +1364,69 @@ operations:
           "  출력 없음(전엔 원점으로 읽거나 건너뛰어 rc 0 무변경 · 찢긴 파트) · flatten_includes: true 로 펼치면 지나간다",
           "shell_thickness 의 음수는 쓰지 않는다 — 안 적은 것으로 보고 [WARN] 한 줄(2026-12-26 — 전엔 말없이 버렸다 · 산출은 그대로)",
           STRESS_ONE_RUN])
+op("pressmap", "변형·초기응력", "겹쳐 그려진 폼 · 테이프를 **자리마다** 단단한 면 사이의 높이에 맞춰 누르고 초기응력(−p n⊗n)이나 기준 형상을 적는다",
+   "억지끼움 눌림 압축 폼 테이프 가스켓 자리 높이 초기응력 기준 형상 press fit compression foam tape seat setinstall 겹침",
+   "KooRemapper pressmap <config.yaml>",
+   needs=["examples/pressmap/deck.k", "examples/pressmap/foam.csv"],
+   files={"p.yaml": """model: examples/pressmap/deck.k
+output: pressed.k
+drawn: free
+seats:
+  - name: seat1
+    hard: [10, 50]
+    order: [20, 30, 40]
+    normal: auto
+layers:
+  - {pid: 20, law: {modulus_MPa: 1.0}, method: stress}
+  - {pid: 30, law: {curve: examples/pressmap/foam.csv}, method: refgeom}
+  - {pid: 40, law: {modulus_MPa: 1.0}, method: stress}
+"""},
+   cmds=["KooRemapper pressmap p.yaml"],
+   outputs=["pressed.k", "pressed_prestress.k", "pressed_pressmap.csv", "pressed_pressmap.json", "pressed.prestress.json"],
+   invariants={"pressed.k": {"bbox": [6.0, 4.0, 0.7], "elements": 168}},
+   notes=["model · output · drawn · seats · layers 가 필요하다. drawn: free(그려진 두께가 눌리지 않은 자유 두께) | installed(이미 끼운 두께) — 없으면 rc 1. 겹침을 보고 짐작하지 않는다",
+          "seats[] — name · hard: [아래, 위](한쪽에 여럿이면 [[10, 11], [50]]) · order: 층 PID 를 아래 → 위로(비우면 덱에서 정한다 · 못 정하면 거절) ·",
+          "  normal: auto | [nx, ny, nz](아래 → 위). 아래와 위가 같은 파트면(감싼 테이프) normal 이 필요하다",
+          "layers[] — {pid, law, method}. law 는 {modulus_MPa: E}(직선) 또는 {curve: 파일.csv} 하나. 곡선 머리글은 compressive_strain,pressure_MPa · 첫 줄 0,0 · 늘기만",
+          "  method: stress(기본 — `*INITIAL_STRESS_SOLID`) | refgeom(`*INITIAL_FOAM_REFERENCE_GEOMETRY` + 재질의 REF 를 켠다). 두께가 그대로인 층은 {pid, role: thin}(셸이어도 된다)",
+          "  part_uid(선택)는 부품 앱의 번호로 이력에 그대로 남는다 — 없으면 설치 정보의 것, 다르면 경고하고 둘 다 적는다",
+          "  drawn: installed 이면 무른 층마다 free_thickness_mm 가 필요하다 — 덱의 메시는 그대로 두고 부풀린 자유 메시 `<output>_free.k` 를 함께 낸다",
+          "식 — 눌림량 C = Σ자유 두께 − 자리 높이, 층마다 같은 압력 p 는 Σ t·ε(p) = C 의 근. 절점은 두께 방향으로만 옮기고 번호는 그대로다. C ≤ 0 인 자리(틈)는 누르지 않는다",
+          "source: deck(기본 — 덱의 단단한 면에서 자리 높이를 잰다) | setinstall(setinstall: 묶음의 columns.csv 를 쓴다 — zip 이나 풀린 폴더). deck 이면서 setinstall 을 주면 두 높이를 견준다",
+          "  묶음의 parts[].deck_pids 가 비었으면 part_map: 에 {part: <묶음의 path 나 key>, pid: N} 을 적는다",
+          "extra_gap_mm(그만큼 더 눌러 위 단단한 면과의 사이에 여유 틈을 남긴다) · blend_mm(덮이지 않은 쪽으로 이 거리까지 눌림을 줄여 간다 · 기본 0 = 그대로) — free 에서만",
+          "limits: max_pressure_MPa(5) · min_thickness_ratio(0.3) · min_jacobian(0.3). 넘으면 덱을 쓰지 않고 보고만 낸다",
+          "끝 코드 — 0 됨 · 1 입력이 틀림 · 2 내부 오류 · 3 대상이 없음(두 단단한 파트 사이에 층이 없다 · 눌린 자리가 없다) · 4 거절 · 5 만든 덱이 스스로 한 검사에 걸림.",
+          "  거절 — 단단한 것끼리 겹침 · 압력 상한 · 두께 비 · 곡선의 끝을 넘음 · 차례를 못 정함 · 뒤집힌 솔리드 요소 · 셸 · 두꺼운 셸 · 2차 요소인 무른 층 · 이미 초기응력이나 기준 형상이 있는 요소 ·",
+          "  REF 칸을 모르는 재질 · 층이 아닌 요소와 절점을 나눠 씀 · 야코비안. 까닭은 [ERROR] 줄과 보고의 refusals 에 코드로 있다",
+          "산출 — `<output>.k`(누른 덱 · `*INCLUDE <output>_prestress.k` 포함) · `<output>_prestress.k`(초기 상태) · `<output>_pressmap.csv`(절점 줄마다의 자리 · 두께 · 압력) ·",
+          "  `<output>_pressmap.json`(보고) · `<output>.prestress.json`(이력 prestress.manifest/1 — prestressgate 가 읽는다)",
+          "이력의 재료는 모두 verified: false 다 — 설정의 압축 법칙이 재질 카드와 같은 힘을 내는지, 솔버가 적은 응력을 그대로 받는지는 이 명령이 확인하지 않는다(relax 로 본다)",
+          "덱에 `*INCLUDE` 가 있으면 산출을 덱과 같은 폴더에 쓴다. 옮길 절점 · 켤 재질이 인클루드 안에 있으면 거절 — flatten_includes: true"])
+op("prestressgate", "변형·초기응력", "실행 덱의 초기응력이 이력(`<이름>.prestress.json`)과 맞는지 해석 앞에서 본다 — 빠졌거나 낡았으면 멈춘다",
+   "초기응력 관문 검사 이력 manifest 지문 낡음 빠짐 gate prestress check stale",
+   "KooRemapper prestressgate <config.yaml>",
+   needs=["examples/pressmap/deck.k", "examples/pressmap/foam.csv"],
+   files={"p.yaml": """model: examples/pressmap/deck.k
+output: pressed.k
+drawn: free
+seats:
+  - {name: seat1, hard: [10, 50], order: [20, 30, 40]}
+layers:
+  - {pid: 20, law: {modulus_MPa: 1.0}}
+  - {pid: 30, law: {curve: examples/pressmap/foam.csv}}
+  - {pid: 40, law: {modulus_MPa: 1.0}}
+""", "g.yaml": """model: pressed.k
+manifest: pressed.prestress.json
+"""},
+   cmds=["KooRemapper pressmap p.yaml", "KooRemapper prestressgate g.yaml"],
+   outputs=["pressed.k", "pressed_prestressgate.json"],
+   notes=["model — 실제로 풀 덱(인클루드까지 읽는다) · manifest — pressmap 이 낸 이력. setinstall 을 주면 이력이 본 설치 정보와 지금 것의 지문을 견준다. report 는 보고의 자리",
+          "끝 코드 — 0 맞는다 · 1 입력이 틀림 · 2 내부 오류 · 5 걸렸다. 덱은 고치지 않는다",
+          "걸리는 것(보고의 blocks[].code) — count_mismatch(초기응력 파일이 빠졌거나 요소 수가 다르다) · stress_twice(한 요소에 두 번) · stress_and_refgeom(응력과 기준 형상이 함께) ·",
+          "  points_mismatch(적분점 수가 요소 정식과 다르다) · material_changed(재질 카드나 파트의 재질이 바뀌었다) · mesh_changed(그 요소의 연결 · 좌표가 1e-6 mm 넘게 다르다) ·",
+          "  stale(설치 정보가 바뀌었다) · assumption_missing(확인하지 못한 재질인데 가정에 없다)",
+          "막지 않고 알리는 것 — 요소까지 읽지 못한 초기응력 카드(세트로 적은 것) · 읽지 못한 인클루드 · 초기응력 파일의 글이 만들 때와 다름"])
 
 # ── 재료·어셈블리 ──
 op("matdb", "재료·어셈블리", "JSON 재료 DB(번들 525종)로 *MAT 카드 일괄 교체", "재질 material database 재료교체",

@@ -1,0 +1,3 @@
+# 누른 덱이 이력과 맞는지 해석 앞에서 본다 — 맞으면 0, 걸리면 5
+model: pressed.k
+manifest: pressed.prestress.json

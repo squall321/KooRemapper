@@ -68,6 +68,18 @@ CASES = [
      [REPO / "examples" / "place_fragment" / f for f in ("pcb.k", "pcb_warpage.k")],
      {"output": "deck_board.k", "fragment": "pcb.k", "fragment_extra": "pcb_warpage.k", "target_pids": [40], "at": [7, 2, 1],
       "angle": 90, "fragment_units": "kg-mm-ms", "deck_units": "t-mm-s", "report": "deck_board_place_fragment.json"}),
+    # 자리에 맞춰 누르기 — 층마다 법칙이 다르고(직선 · 곡선 파일) 초기응력과 기준 형상을 함께 쓴다
+    ("pressmap",
+     REPO / "examples" / "pressmap" / "deck.k",
+     [REPO / "examples" / "pressmap" / "foam.csv"],
+     {"output": "pressed.k", "drawn": "free", "seats": [{"name": "seat1", "hard": [10, 50], "order": [20, 30, 40]}],
+      "layers": [{"pid": 20, "law": {"modulus_MPa": 1.0}, "method": "stress"}, {"pid": 30, "law": {"curve": "foam.csv"}, "method": "refgeom"},
+                 {"pid": 40, "law": {"modulus_MPa": 1.0}, "method": "stress"}]}),
+    # 그 산출이 이력과 맞는지 — 보고 JSON 만 낸다
+    ("prestressgate",
+     REPO / "examples" / "prestressgate" / "pressed.k",
+     [REPO / "examples" / "prestressgate" / f for f in ("pressed_prestress.k", "pressed.prestress.json")],
+     {"manifest": "pressed.prestress.json"}),
     ("rebind_entities_after_remesh",
      REPO / "examples" / "rebind_entities_after_remesh" / "ours.k",
      [REPO / "examples" / "rebind_entities_after_remesh" / f for f in ("v1.k", "v2.k", "range_diff.json")],
