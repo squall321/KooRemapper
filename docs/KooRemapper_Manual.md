@@ -9324,6 +9324,7 @@ wrote」 는 바꿔 넣은 뒤에만 찍는다).
 | `*SECTION_*` · `*MAT_*` · `*EOS_*` · `*HOURGLASS` | 필요한 ID 가 든 **블록 전체** |
 | `*DEFINE_CURVE` · `*DEFINE_TABLE` | 그대로(순수 수치다 — 절점을 안 가리킨다) |
 | `*SET_*` | 자른다(§48.5) |
+| `*CONSTRAINED_RIGID_BODIES` · `_SET` | 합치는 두 강체 파트를 **다 뽑은 줄만** 그대로 싣는다(`_SET` 은 앞 강체와, 세트 안의 파트 하나라도 뽑았을 때). 나머지 줄은 버리고 센다. 2026-12-28 전엔 모두 버려 한 몸이던 두 강체가 따로 움직이는 덱이 나갔다(회귀 `test_extract_parts_rigid_merge.py`) |
 | 그 밖 전부 | 버리고 **`dropped_keywords` 에 키워드별로 센다** |
 
 ★`*CONTROL_*` 을 안 싣으면 뽑은 덱이 애초에 안 돈다. 그래서 싣는다 — '최소한만' 이 아니라

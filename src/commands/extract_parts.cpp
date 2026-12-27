@@ -680,7 +680,7 @@ struct WriteStats {
     long long auxCards = 0;                         // 보·질량·이산 족에서 실은 카드
 };
 
-enum class Act { VERBATIM, NODE, SCALAR_NODE, ELEM, ELEM_AUX, PART, PART_VARIANT, IDBLOCK, SETS, DROP };
+enum class Act { VERBATIM, NODE, SCALAR_NODE, ELEM, ELEM_AUX, PART, PART_VARIANT, IDBLOCK, SETS, RIGID_MERGE, DROP };
 
 // 버리면 **조용하면 치명적인** 키워드 — 초기상태·이력. 자르려면 카드 수를 알아야 하고
 // `*INITIAL_STRESS_SOLID` 는 그것이 **데이터로** 정해진다(Vol_I 190149-: NINT·NHISV·LARGE·
@@ -713,6 +713,8 @@ Act classify(const std::string& kw, const Opts& o, bool elemSupported, bool auxS
     if (starts(kw, "*DEFINE_CURVE") || starts(kw, "*DEFINE_TABLE"))
         return o.incMaterials ? Act::VERBATIM : Act::DROP;
     if (starts(kw, "*SET")) return o.incSets ? Act::SETS : Act::DROP;
+    // 강체 파트를 합치는 카드 — 줄마다 두 쪽이 다 산출에 있으면 싣는다. 버리면 한 몸이던 두 강체가 따로 움직이는 덱이 된다(2026-12-28 — 전엔 버렸다)
+    if (kw == "*CONSTRAINED_RIGID_BODIES" || (kw == "*CONSTRAINED_RIGID_BODIES_SET" && o.incSets)) return Act::RIGID_MERGE;
     return Act::DROP;
 }
 
@@ -940,7 +942,7 @@ struct Writer {
             return;
         }
         if (act == Act::VERBATIM) *out << line << "\n";
-        else if (act == Act::NODE || act == Act::SCALAR_NODE || act == Act::ELEM || act == Act::ELEM_AUX)
+        else if (act == Act::NODE || act == Act::SCALAR_NODE || act == Act::ELEM || act == Act::ELEM_AUX || act == Act::RIGID_MERGE)
             pendingKw = line;                                 // 첫 줄이 실릴 때 낸다
         else if (act == Act::DROP) {
             st.dropped[kw] += 1;
@@ -1002,6 +1004,22 @@ struct Writer {
                 }
                 emitLine(o2);
                 ++st.nodeLines;
+                break;
+            }
+            case Act::RIGID_MERGE: {
+                // PIDL · PIDC(_SET 이면 파트 세트 — 산출의 세트는 고른 파트만 남으므로 그 가운데 하나라도 고른 파트면 된다). 파트 번호는 다시 매기지 않는다
+                const auto f = cardFields(line, idW());
+                const int second = fieldInt(f, 1);
+                bool both = isDataLine(line) && inSorted(sel, fieldInt(f, 0));
+                if (kw == "*CONSTRAINED_RIGID_BODIES") {
+                    both = both && inSorted(sel, second);
+                } else {
+                    const auto set = idx.partSets.find(second);
+                    both = both && set != idx.partSets.end() &&
+                           std::any_of(set->second.begin(), set->second.end(), [&](int p) { return inSorted(sel, p); });
+                }
+                if (both) emitLine(line);
+                else st.dropped[kw] += 1;
                 break;
             }
             case Act::ELEM: {
