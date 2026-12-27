@@ -43,7 +43,10 @@ CONSOLE_ONLY = {"info", "neutralaxis"}           # 산출 파일이 없는 op �
 # 성공이 아니라 까닭이 분명한 실패를 보는 op. 인자를 덮는 까닭 — 예제 번호(123456)는 운영에 실제로 있을 수 있고, 대시보드가
 # SSO 꺼짐이면 남의 잡도 열린다(KooSlurm 10-28). Slurm 잡 번호는 1 부터라 0 은 없다.
 EXPECT_FAIL = {"postprocess": re.compile(r"구성 안 됨|이 잡을 모(?:릅니다|른다)|거절|내주지 않았(?:습니다|다)")}
-ARG_OVERRIDE = {"postprocess": {"job_key": "stcx:0"}}
+ARG_OVERRIDE = {"postprocess": {"job_key": "stcx:0"}, "relaxjudge": {"results": "."}}
+# 예제가 하위 폴더를 가리키는 op — 플랫폼 세션에는 하위 폴더가 없으므로 그 안의 파일을 세션에 바로 올리고 인자를 '.' 로 덮는다
+# (12-27 — 안 올려서 relaxjudge 가 「results 폴더가 없다」 로 떨어졌다. 바이너리의 거절은 맞다)
+SUBDIR = {"relaxjudge": "run"}
 BINARY = REPO / "platform" / "backend" / "bin" / "KooRemapper"   # 사전 단계(PREP)는 플랫폼과 같은 바이너리로
 STAGE_ROOT = REPO / "build" / "scratch" / "allops"               # MCP 가 읽을 수 있는 자리(upload_local_path)
 
@@ -74,6 +77,11 @@ def chain_prep(name, d, ops):
     return True, None
 
 
+def sub_files(name, folder):
+    """예제의 하위 폴더에 든 파일(SUBDIR 에 적힌 op 만)."""
+    return sorted(p for p in (Path(folder) / SUBDIR[name]).iterdir() if p.is_file()) if name in SUBDIR else []
+
+
 def stage(op, ops):
     """예제를 STAGE_ROOT/<op> 에 스테이징한다 — 실패하면 (None, 까닭)."""
     folder = nlm.resolve_folder(op.get("example_folder"))
@@ -87,6 +95,8 @@ def stage(op, ops):
         why = nlm.stage(op["name"], folder, str(d))
         if why:
             return None, why
+        for p in sub_files(op["name"], folder):
+            shutil.copy2(p, d / p.name)
     if op["name"] in nlm.PREP:
         argv, _ = nlm.PREP[op["name"]]
         rc, out = nlm.run_op(str(BINARY), str(d), argv, dict(os.environ))
@@ -150,20 +160,6 @@ def needed_files(args, d):
     return sorted(want)
 
 
-async def upload(s, sid, path):
-    """올린다 — 한도(분당 60)에 걸리면 알려 준 초만큼 기다렸다 다시."""
-    res = None
-    for _ in range(6):
-        res = await s.call_tool("upload_local_path", {"session_id": sid, "path": str(path)})
-        text = res.content[0].text if res.isError and res.content else ""
-        if res.isError and "요청이 너무 많습니다" in text:
-            m = re.search(r"(\d+)초 후", text)
-            await asyncio.sleep((int(m.group(1)) if m else 10) + 1)
-            continue
-        return res
-    return res
-
-
 async def main():
     ops = json.load(open(nlm.CATALOG, encoding="utf-8"))["operations"]
     pat, tid = S._mint_token()
@@ -190,8 +186,9 @@ async def main():
                         continue
                     try:
                         bad_up = []
-                        for fn in needed_files(op["example"]["args"], d):
-                            res = await upload(s, sid, d / fn)
+                        extra = [p.name for p in sub_files(name, nlm.resolve_folder(op.get("example_folder")))]
+                        for fn in needed_files(op["example"]["args"], d) + extra:
+                            res = await S.upload(s, sid, d / fn)
                             got = None if res.isError else S._data(res)
                             if res.isError or not isinstance(got, dict) or got.get("filename") != fn:
                                 bad_up.append((fn, res.content[0].text[:160] if res.isError else got))

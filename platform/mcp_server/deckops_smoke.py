@@ -136,7 +136,7 @@ async def export_and_tables(s, pat):
     chk("export_solver: 세션 생성", bool(sid), sess)
     if not sid:
         return
-    up = S._data(await s.call_tool("upload_local_path", {"session_id": sid, "path": str(deck)}))
+    up = S._data(await S.upload(s, sid, deck))
     fid, report_fid = (up.get("id") if isinstance(up, dict) else None), None
     for target, ext in (("abaqus", ".inp"), ("ansys", ".cdb"), ("gmsh", ".msh"), ("openradioss", ".k")):
         job = S._data(await s.call_tool("export_solver", {"session_id": sid, "model": deck.name, "target": target}))
@@ -189,9 +189,12 @@ async def main():
                     chk(f"{op}: 세션 생성", bool(sid), sess)
                     if not sid:
                         continue
-                    for p in [deck] + list(extra):
-                        S._data(await s.call_tool("upload_local_path",
-                                                  {"session_id": sid, "path": str(p)}))
+                    ups = [(p.name, await S.upload(s, sid, p)) for p in [deck] + list(extra)]
+                    bad_up = [(n, S._data(u)) for n, u in ups if u.isError]
+                    if bad_up:      # 말없이 넘기면 아래가 「입력 파일이 없다」 로 떨어져 까닭이 가려진다(12-27)
+                        chk(f"{op}: 입력을 올렸다", False, bad_up)
+                        await s.call_tool("delete_session", {"session_id": sid})
+                        continue
                     a = dict(args)
                     # 구조화 op 은 모르는 키를 거절한다 — `rebind_entities_after_remesh` 에는 `model` 이 없다.
                     # 자유 형식 op(`config`)은 `model` 을 config 안에 둔다.

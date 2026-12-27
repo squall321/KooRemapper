@@ -22,6 +22,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -52,6 +53,20 @@ def _data(res):
         return json.loads(txt)
     except Exception:
         return txt
+
+
+async def upload(s, sid, path):
+    """올린다 — 한도(분당 60)에 걸리면 알려 준 초만큼 기다렸다 다시."""
+    res = None
+    for _ in range(6):
+        res = await s.call_tool("upload_local_path", {"session_id": sid, "path": str(path)})
+        text = res.content[0].text if res.isError and res.content else ""
+        if res.isError and "요청이 너무 많습니다" in text:
+            m = re.search(r"(\d+)초 후", text)
+            await asyncio.sleep((int(m.group(1)) if m else 10) + 1)
+            continue
+        return res
+    return res
 
 
 def _mint_token() -> tuple[str | None, int | None]:
