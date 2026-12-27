@@ -7119,6 +7119,7 @@ KooRemapper battery <config.yaml>
 | `tier` / `phase` / `mode` | 티어·페이즈 지정, `mode` 는 `dent`(기본) · `side` · `bare` · `swell` — 다른 값이면 아무 덱도 쓰지 않고 종료 코드 1(2026-11-22 · 못 압입자는 `mode: side` 에 `indenter.type: nail` 이다. 전엔 적층은 압입자 없이 없는 세트를 묶고 권취는 움직이지 않는 압입자를 지어 종료 코드 0) |
 | `solid_electrode` / `solid_elform` | 전극층 solid 화, (wound) 1=reduced/2=full |
 | `geometry.cell_width` / `.cell_height` / `.n_unit_cells` | 셀 치수·(stacked) 단위셀 수 |
+| 개수 칸의 하한 | `geometry.n_unit_cells`(적층) · `wound.n_winds`(권취) · `indenter.n_radial` · `ground_plate.n_x` · `n_y`(적층 — 권취는 1 로 쓴다) · `pouch.n_fillet_segs`(적층)는 1 이상, `indenter.n_circ` 는 3 이상이다. 그 칸을 쓰는 덱에서 모자라면 덱을 쓰지 않고 종료 코드 1 로 칸과 적은 값을 말한다(2026-12-28 — 전엔 종료 코드 0 으로 요소 없는 파트 · 없는 파트를 가리키는 묶기 · 좌표가 `nan` 인 절점 · 뒤집힌 압입자 요소를 냈다). `geometry.capacity` · `target_thickness` 로 셈한 개수는 늘 1 이상이다. 회귀 `test_battery_deck_refs.py` |
 | `layer_thickness.*` | al_cc·cathode·separator·anode·cu_cc·pouch·electrolyte_buffer 두께 [mm] |
 | `pouch.*` | 필렛·버퍼·돔캡 파라미터. (wound) `r_fillet` 은 셀 두께의 절반까지만 쓴다(위 글) |
 | `plate_gap` / `indenter.offset` | `dent` · `side` 의 처음 틈 [mm] — 셀 바깥 면에서 압입자까지. 기본은 `plate_gap` 0.1 이고 `indenter.offset` 을 적으면 그 값이 이긴다(2026-12-24 — 전엔 `plate_gap` 을 쓰지 않았고 틈은 1.0 이었다). 0 보다 작으면 겹친 채로 시작한다고 `[WARN]` |

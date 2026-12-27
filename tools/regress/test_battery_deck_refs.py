@@ -20,11 +20,13 @@
   ★mode: nail → rc 1 · 허용값을 말한다 · 덱 없음
   ★적층 탭을 짓지 않는 덱(no_pcm · 단독 swell · bare)은 탭 PART 20 · 21 을 PART 카드에도 파트 세트에도 쓰지 않는다(3차 7판)
   ★쓰는 파트가 없는 재질 카드를 적지 않는다 — 적층 · 권취의 아홉 꼴에서 재질 번호와 파트가 가리키는 번호가 같다(2026-12-28)
+  ★지을 수 없는 개수(단위셀 · 감은 바퀴 · 압입자 · 바닥판 · 파우치 모서리)는 rc 1 — 칸과 적은 값을 말하고 덱이 없다(2026-12-28) · 그 칸을 쓰지 않는 덱은 그대로
   ★권취 나선 판(wound.flat: false) dent · swell — `info --strict` rc 0(3차 6판 — 전해질 채움 PART 의 섹션 33 을 쓴다)
 
 usage: test_battery_deck_refs.py <KooRemapper 바이너리>
 """
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -152,6 +154,26 @@ def main():
             used = {int(row[20:30]) for b in (kw_blocks(ks[0], "*PART") if ks else []) for row in b[1::2]}
             check("★%s → 재질마다 쓰는 파트가 있다(섞은 집전체 %d · 전해질 %d)" % ((tag,) + has), rc == 0 and mats and set(mats) == used and (mats.count(9), mats.count(15)) == has and strict(ks[0])[0],
                   (rc, sorted(mats), sorted(used), out[-200:]))
+        # 지을 수 없는 개수(2026-12-28) — 예전엔 요소 없는 파트 · 없는 파트를 가리키는 묶기 · nan 좌표를 rc 0 으로 냈고, 압입자의 음수는 이름 없는 오류로 죽었다
+        head = {"stacked": "output: bt\nmodel_type: stacked\ntier: -1\n" + tabs, "wound": "output: bt\nmodel_type: wound\ntier: -1\n"}
+        base = {"stacked": {"geometry": "  cell_width: 30\n  cell_height: 30\n  n_unit_cells: 2\n"}, "wound": {"geometry": "  cell_width: 30\n  cell_height: 30\n", "wound": "  n_winds: 2\n"}}
+        def counts(mt, mode, sect, key, v, more=""):
+            secs = dict(base[mt])
+            secs[sect] = re.sub(r"(?m)^  %s: .*\n" % key, "", secs.get(sect, "")) + "  %s: %s\n" % (key, v)
+            return gen("cnt_%d" % len(os.listdir(root)), head[mt] + "mode: %s\n%s" % (mode, more) + "".join("%s:\n%s" % x for x in secs.items()))
+        for mt, mode, sect, key, vs in (("stacked", "dent", "geometry", "n_unit_cells", (0, -1)), ("stacked", "swell", "geometry", "n_unit_cells", (0,)), ("wound", "dent", "wound", "n_winds", (0, -1)),
+                                        ("stacked", "dent", "indenter", "n_circ", (2, 1, 0, -1)), ("wound", "side", "indenter", "n_circ", (2, 0, -1)), ("stacked", "dent", "indenter", "n_radial", (0, -1)),
+                                        ("stacked", "side", "indenter", "n_radial", (0, -1)), ("wound", "dent", "indenter", "n_radial", (0, -1)), ("stacked", "dent", "ground_plate", "n_elem", (0, -1)),
+                                        ("stacked", "dent", "ground_plate", "n_x", (0,)), ("stacked", "side", "ground_plate", "n_y", (0,)), ("stacked", "dent", "pouch", "n_fillet_segs", (0, -1))):
+            for v in vs:
+                rc, out, ks = counts(mt, mode, sect, key, v)
+                err = [l for l in out.splitlines() if "[ERROR]" in l]
+                check("★%s · %s · %s.%s: %d → rc 1 · 칸과 값을 말한다 · 덱 없음" % (mt, mode, sect, key, v), rc == 1 and not ks and len(err) == 1 and key in err[0] and "(적은 값 %d)" % v in err[0], (rc, len(ks), err[:2], out[-200:]))
+        for mt, mode, sect, key, v, more in (("stacked", "dent", "geometry", "n_unit_cells", 1, ""), ("wound", "dent", "wound", "n_winds", 1, ""), ("stacked", "dent", "indenter", "n_circ", 3, ""), ("stacked", "dent", "indenter", "n_radial", 1, ""),
+                                             ("stacked", "dent", "ground_plate", "n_elem", 1, ""), ("stacked", "dent", "pouch", "n_fillet_segs", 1, ""), ("wound", "dent", "ground_plate", "n_elem", 0, ""), ("wound", "dent", "pouch", "n_fillet_segs", 0, ""),
+                                             ("stacked", "swell", "indenter", "n_circ", 0, ""), ("stacked", "dent", "geometry", "n_unit_cells", 0, "target_thickness: 0.5\n"), ("wound", "dent", "geometry", "n_unit_cells", 0, "")):
+            rc, out, ks = counts(mt, mode, sect, key, v, more)
+            check("%s · %s · %s.%s: %d%s → 그대로 짓는다" % (mt, mode, sect, key, v, " · " + more.strip() if more else ""), rc == 0 and len(ks) == 1 and strict(ks[0])[0], (rc, out[-300:]))
         for mt in ("stacked", "wound"):
             rc, out, ks = gen("nail_%s" % mt, "output: bt\nmodel_type: %s\ntier: -1\nmode: nail\n" % mt)
             check("★%s · mode: nail → rc 1 · 허용값과 indenter type 을 말한다 · 덱 없음(예전엔 rc 0)" % mt,

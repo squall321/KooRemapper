@@ -625,6 +625,26 @@ static bool buildBatteryDeck(const BatteryConfig& cfg, ConsoleOutput& console, c
                       "indenter: type: nail 이다");
         return false;
     }
+    // ★개수 칸은 그 몸을 지을 수 있는 값이어야 한다(2026-12-28) — 예전엔 층 · 압입자 · 바닥판이 요소 없는 파트로 남거나 접촉이 없는 파트를 가리킨 덱을 rc 0 으로 냈고, 압입자의 음수는
+    //   셈하지 못해 이름 없는 오류로 죽었다. 그 칸을 쓰는 덱에서만 잰다. capacity · target_thickness 로 셈한 개수는 늘 1 이상이다
+    {
+        const bool wound = cfg.modelType == "wound", stacked = cfg.modelType == "stacked", presses = batteryBuildsImpactor(cfg);
+        const bool sideNail = cfg.mode == "side" && cfg.indenter.type == "nail";   // 못의 반지름 층은 n_radial 로 정하지 않는다
+        const struct { bool used; const char* key; int value, least; const char* why; } counts[] = {
+            {stacked, "geometry.n_unit_cells", cfg.geo.nUnitCells, 1, "셀에 층이 하나도 없다"},
+            {wound, "wound.n_winds", cfg.woundNWinds, 1, "감은 층이 하나도 없다"},
+            {presses, "indenter.n_circ", cfg.indenter.nCirc, 3, "압입자의 단면이 면을 이루지 못한다"},
+            {presses && !sideNail, "indenter.n_radial", cfg.indenter.nRadial, 1, "압입자에 요소가 없다"},
+            {stacked && presses, "ground_plate.n_x(n_elem)", cfg.plate.nX, 1, "바닥판에 요소가 없다"},
+            {stacked && presses, "ground_plate.n_y(n_elem)", cfg.plate.nY, 1, "바닥판에 요소가 없다"},
+            {stacked, "pouch.n_fillet_segs", cfg.pouch.nFilletSegs, 1, "파우치 모서리의 절점 자리를 셈하지 못한다"},
+        };
+        for (const auto& c : counts)
+            if (c.used && c.value < c.least) {
+                console.error(std::string("[battery] ") + c.key + " 는 " + std::to_string(c.least) + " 이상이어야 한다(적은 값 " + std::to_string(c.value) + ") — " + c.why);
+                return false;
+            }
+    }
     // ★시간이 늘지 않는 하중 곡선은 쓰지 않는다 — 온도(2026-12-24)와 bare 의 외압은 해석 시간의 앞 절반에, 압입은 ramp_time 동안 오른다. 0 이하면 같은 시각이 두 번이거나
     //   시간이 거꾸로 간다(전엔 bare 의 외압과 온도로 부풀리지 않는 압입을 재지 않아 그 곡선을 rc 0 으로 냈다)
     {

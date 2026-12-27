@@ -13926,7 +13926,7 @@
           "type": "integer",
           "required": false,
           "default": "11",
-          "desc": "Number of stacked unit cells (stacked model only); overridden if capacity > 0"
+          "desc": "Number of stacked unit cells (stacked model only), 1 or more; overridden if capacity > 0. Less than 1 ends with rc 1 and no deck since 2026-12-28 (before, rc 0 with a tie to a missing part)"
         },
         {
           "path": "geometry.capacity",
@@ -14297,14 +14297,14 @@
           "type": "integer",
           "required": false,
           "default": "16",
-          "desc": "Circumferential segments for circular punch mesh"
+          "desc": "Circumferential segments for circular punch mesh, 3 or more. Less than 3 ends with rc 1 and no deck since 2026-12-28 (before, rc 0 with flat or missing impactor elements)"
         },
         {
           "path": "indenter.n_radial",
           "type": "integer",
           "required": false,
           "default": "3",
-          "desc": "Radial mesh layers for circular punch"
+          "desc": "Radial mesh layers for circular punch, 1 or more. Less than 1 ends with rc 1 and no deck since 2026-12-28 (before, rc 0 with an impactor without elements); not read by the mode: side nail"
         },
         {
           "path": "indenter.type",
@@ -14371,21 +14371,21 @@
           "type": "integer",
           "required": false,
           "default": "4",
-          "desc": "Element count in both X and Y for rigid plate (sets n_x and n_y)"
+          "desc": "Element count in both X and Y for rigid plate (sets n_x and n_y), 1 or more. Less than 1 in a stacked deck ends with rc 1 and no deck since 2026-12-28 (before, rc 0 with a plate without elements); a wound deck uses 1"
         },
         {
           "path": "ground_plate.n_x",
           "type": "integer",
           "required": false,
           "default": "4",
-          "desc": "Element count in X for rigid plate"
+          "desc": "Element count in X for rigid plate, 1 or more (see n_elem)"
         },
         {
           "path": "ground_plate.n_y",
           "type": "integer",
           "required": false,
           "default": "4",
-          "desc": "Element count in Y for rigid plate"
+          "desc": "Element count in Y for rigid plate, 1 or more (see n_elem)"
         },
         {
           "path": "pouch.r_fillet",
@@ -14399,7 +14399,7 @@
           "type": "integer",
           "required": false,
           "default": "3",
-          "desc": "Arc segments per fillet quadrant (mesh subdivision)"
+          "desc": "Arc segments per fillet quadrant (mesh subdivision, stacked model only), 1 or more. Less than 1 ends with rc 1 and no deck since 2026-12-28 (before, rc 0 with nan node coordinates or a broken pouch)"
         },
         {
           "path": "pouch.buf_x",
@@ -14490,7 +14490,7 @@
           "type": "integer",
           "required": false,
           "default": "15",
-          "desc": "Number of spiral windings (wound model only); overridden by target_thickness if set"
+          "desc": "Number of spiral windings (wound model only), 1 or more; overridden by target_thickness if set. Less than 1 ends with rc 1 and no deck since 2026-12-28 (before, rc 0 with winding parts without elements)"
         },
         {
           "path": "wound.mandrel",
