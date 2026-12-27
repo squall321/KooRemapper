@@ -28,15 +28,25 @@ void writeSections_Phase1(std::ostream& out,
     writeSectionShell(out, SID_SHELL_POUCH, 2, t.pouch, 5, 0.8333);
 
     // TSHELL: Electrodes + Electrolyte (ELFORM=1, NIP=3)
-    writeSectionTshell(out, SID_SOLID_ELEC, 1, 3);
+    // ★all_shell 은 전극과 위 · 아래 전해질을 *ELEMENT_SHELL 로 짓는다 — 두께를 적은 *SECTION_SHELL 이어야 한다(2026-12-28 — 예전엔 이 두께 셸 섹션을 가리켜 두께가 없는 셸이었다)
+    if (cfg.allShell) {
+        writeSectionShell(out, SID_SHELL_CAT, 2, t.cathode, 5, 0.8333);
+        writeSectionShell(out, SID_SHELL_ANO, 2, t.anode, 5, 0.8333);
+        if (batteryMergesCc(cfg))
+            writeSectionShell(out, SID_SHELL_CUAL, 2, t.cuCC + t.alCC, 5, 0.8333);
+        if (batteryFillsElectrolyte(cfg) && t.buffer > 0.0)
+            writeSectionShell(out, SID_SHELL_ELYTE, 2, t.buffer, 5, 0.8333);
+    } else {
+        writeSectionTshell(out, SID_SOLID_ELEC, 1, 3);
+    }
 
     // SOLID: Rigid parts (impactor, PCM, ground plate) ELFORM=1 — 강체를 하나도 짓지 않으면 쓰지 않는다(B11)
     if (batteryHasRigidBody(cfg))
         writeSectionSolid(out, SID_SOLID_RIGID, 1);
     // SOLID: CuAl composite CC (merge_cc mode, ELFORM=2 fully-integrated)
     writeSectionSolid(out, SID_SOLID_CC, 2);
-    // SOLID: Stacked solid electrodes (configurable ELFORM via solid_elform)
-    if (cfg.solidElectrode)
+    // SOLID: Stacked solid electrodes (configurable ELFORM via solid_elform) — all_shell 은 둘레의 전해질 기둥이 솔리드다
+    if (cfg.allShell ? batteryFillsElectrolyte(cfg) && batteryHasSideBuffer(cfg) : cfg.solidElectrode)
         writeSectionSolid(out, SID_SOLID_ELEC_STACK, cfg.solidElform);
 
     // ★SECID 50(옛 강체 셸 섹션 — 어느 PART 도 가리키지 않았다)은 쓰지 않는다(2026-12-03 사용자 결정 「둘 다 뺀다」)
@@ -60,10 +70,14 @@ void writeSections_Wound(std::ostream& out, const BatteryConfig& cfg) {
     //   PART 가 없는 섹션 33 을 가리켰다(LS-DYNA 는 키워드 단계에서 멈춘다). 나선 판(wound.flat: false)의 전해질 채움(공기주머니가
     //   아니고 buffer > 0 — buildSpiralCell 과 같은 조건)도 같은 PART 를 짓는다(3차 6판 — 예전엔 나선 판 48 덱 가운데 36 이 섹션 33 을 못 찾았다)
     const bool spiralFill = !cfg.woundFlat && !cfg.airbagFill && t.buffer > 0.0;
-    if (cfg.solidElectrode || cfg.coreFill || spiralFill)
+    if ((cfg.solidElectrode && !cfg.allShell) || cfg.coreFill || spiralFill)
         // solid_elform: 1=reduced integration (stable, high AR), 2=fully integrated (accurate)
         writeSectionSolid(out, SID_W_SOLID_ELEC, cfg.solidElform);
-    if (!cfg.solidElectrode) {
+    if (cfg.allShell) {
+        // all_shell 의 전극은 *ELEMENT_SHELL 이다(2026-12-28 — 예전엔 아래의 두께 셸 · 솔리드 섹션을 가리켰다)
+        writeSectionShell(out, SID_SHELL_CAT, 2, t.cathode, 5, 0.8333);
+        writeSectionShell(out, SID_SHELL_ANO, 2, t.anode, 5, 0.8333);
+    } else if (!cfg.solidElectrode) {
         // Wound electrode TSHELL — single-sided coating
         writeSectionTshell(out, SID_W_TSHELL_CAT, 1, 3);   // NMC cathode
         writeSectionTshell(out, SID_W_TSHELL_ANO, 1, 3);   // Graphite anode
@@ -226,7 +240,7 @@ void writeMaterials(std::ostream& out, const BatteryConfig& cfg) {
     // ── Al CC — MAT_015 Johnson-Cook ──────────────────────────
     writeJohnsonCook(out, MID_AL, a, a.name.c_str());
     writeJohnsonCook(out, MID_CU, cu, cu.name.c_str());
-    if (cfg.mergeCc && cfg.modelType != "wound" && cfg.geo.nUnitCells > 1)   // 단위셀 사이의 집전체다 — 권취(2026-12-26)와 단위셀 하나(2026-12-28)에는 쓰는 파트가 없다(예전엔 쓰이지 않는 카드를 적었다)
+    if (batteryMergesCc(cfg))
         writeJohnsonCook(out, MID_CUAL, cfg.matCuAl, "CuAl_CC_Composite");
 
     // ── Electrodes ────────────────────────────────────────────

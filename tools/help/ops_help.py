@@ -236,6 +236,8 @@ op("battery", "메시 생성", "배터리 셀(적층·권취) 모델 + 스웰링
           "  no_impactor: true 면 압입자 · 바닥판 세트를 묶지 않는다(셀을 묶는 경계는 쓰는 쪽 몫). 전엔 적층 전해질 → 없는 MID 8 ·",
           "  side SPC → 없는 세트 3 · no_impactor → 없는 세트 2 · 3 · 권취 core_fill · 나선 판 전해질 → 없는 섹션 33 으로 LS-DYNA 가",
           "  멈췄다(rc 0 · 나선 판은 3차 6판에 고쳤다)",
+          "all_shell: true 는 전극 · 섞은 집전체 · 위아래 전해질(적층 PID 14)을 셸로 짓고 층 두께를 *SECTION_SHELL 에 적는다 — solid_electrode 보다 앞선다",
+          "  (2026-12-28 — 전엔 두께 셸 · 솔리드 섹션을 가리켜 셸에 두께가 없었다. OpenRadioss 는 그 덱을 받지 않는다 — 전에 만든 all_shell 덱은 다시 짓는다)",
           "개수는 지을 수 있는 값만 받는다 — n_unit_cells · n_winds · n_radial · n_x · n_y · n_fillet_segs 는 1 이상, n_circ 는 3 이상. 그 칸을 쓰는 덱에서 모자라면",
           "  덱을 쓰지 않고 rc 1 로 칸과 적은 값을 말한다(2026-12-28 — 전엔 요소 없는 파트나 없는 파트를 가리키는 묶기를 rc 0 으로 냈다)",
           "assemble 의 - type: battery 도 같은 규칙 — 이 설정의 output 은 이 설정 폴더, 항목에 준 output 은 assemble YAML 폴더 기준이고",

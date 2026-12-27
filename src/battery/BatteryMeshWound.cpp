@@ -1521,10 +1521,11 @@ void WoundMeshGen::flushParts() {
         writePart(out_, name, pid, sid, mid, hgid, 0);
     };
 
-    bool solidElec = cfg_.solidElectrode;
-    int  secCat    = solidElec ? SID_W_SOLID_ELEC : SID_W_TSHELL_CAT;
-    int  secAno    = solidElec ? SID_W_SOLID_ELEC : SID_W_TSHELL_ANO;
-    int  hgElec    = solidElec ? 0                : HGID_SOLID;
+    // all_shell 의 전극은 셸이다 — solid_electrode 를 같이 적어도 그렇다
+    const bool shellElec = cfg_.allShell, solidElec = cfg_.solidElectrode;
+    int  secCat    = shellElec ? SID_SHELL_CAT : solidElec ? SID_W_SOLID_ELEC : SID_W_TSHELL_CAT;
+    int  secAno    = shellElec ? SID_SHELL_ANO : solidElec ? SID_W_SOLID_ELEC : SID_W_TSHELL_ANO;
+    int  hgElec    = shellElec ? HGID_SHELL    : solidElec ? 0                : HGID_SOLID;
 
     wp("Wound_Al_CC",   PID_W_AL,  SID_W_SHELL_AL, MID_AL,  HGID_SHELL);
     wp("Wound_Cathode", PID_W_CAT, secCat,          MID_CAT, hgElec);

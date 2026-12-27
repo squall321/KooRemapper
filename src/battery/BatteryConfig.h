@@ -433,8 +433,19 @@ inline bool batteryHasRigidBody(const BatteryConfig& c) {
     return !c.noPcm || batteryBuildsImpactor(c);
 }
 
-// 전해질을 솔리드로 채우는가 — 적층은 공기주머니가 아니면 늘, 납작한 권취는 core_fill 일 때, 나선 권취는 공기주머니가 아니고 틈(electrolyte_buffer)이 있을 때. 채우지 않으면 그 재질(MID 15)을 쓰는 파트가
+// 섞은 집전체를 짓는가 — 단위셀 사이의 집전체다. 권취(2026-12-26)와 단위셀 하나(2026-12-28)에는 쓰는 파트가 없다(예전엔 쓰이지 않는 재질 카드를 적었다)
+inline bool batteryMergesCc(const BatteryConfig& c) {
+    return c.mergeCc && c.modelType != "wound" && c.geo.nUnitCells > 1;
+}
+
+// 적층의 셀 둘레에 전해질 기둥을 짓는가 — 분리막이 전극 밖으로 나온 만큼은 둘레의 틈이 저절로 생긴다
+inline bool batteryHasSideBuffer(const BatteryConfig& c) {
+    return c.pouch.bufX > 0.0 || c.pouch.bufY > 0.0 || c.thick.sepOverhang > 0.0;
+}
+
+// 전해질을 요소로 채우는가 — 납작한 권취는 core_fill 일 때, 적층과 나선 권취는 공기주머니가 아니고 틈(위 · 아래의 electrolyte_buffer · 적층은 둘레까지)이 있을 때. 채우지 않으면 그 재질(MID 15)을 쓰는 파트가
 // 없다(2026-12-28 — 예전엔 쓰이지 않는 카드를 적었다). 공기주머니는 재질 없이 제 카드에 밀도 · 부피 탄성 계수를 적는다
 inline bool batteryFillsElectrolyte(const BatteryConfig& c) {
-    return c.modelType == "wound" && c.woundFlat ? c.coreFill : !c.airbagFill && (c.modelType != "wound" || c.thick.buffer > 0.0);
+    if (c.modelType == "wound" && c.woundFlat) return c.coreFill;
+    return !c.airbagFill && (c.thick.buffer > 0.0 || (c.modelType != "wound" && batteryHasSideBuffer(c)));
 }

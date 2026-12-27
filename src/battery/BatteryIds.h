@@ -22,6 +22,7 @@ constexpr int PID_POUCH_TOP    = 10;
 constexpr int PID_POUCH_BOTTOM = 11;
 constexpr int PID_POUCH_SIDE   = 12;
 constexpr int PID_ELECTROLYTE  = 13;   // buffer / electrolyte fill
+constexpr int PID_ELECTROLYTE_FACE = 14;   // all_shell 의 위 · 아래 전해질(셸) — 둘레 기둥은 솔리드라 한 파트에 둘 수 없다
 constexpr int PID_TAB_POS      = 20;   // positive (Al) tab
 constexpr int PID_TAB_NEG      = 21;   // negative (Cu) tab
 constexpr int PID_PCM_POS      = 30;   // PCM board positive side
@@ -52,6 +53,11 @@ constexpr int SID_SHELL_AL   = 1;
 constexpr int SID_SHELL_SEP  = 3;
 constexpr int SID_SHELL_CU   = 5;
 constexpr int SID_SHELL_POUCH = 6;
+// all_shell 의 전극 · 섞은 집전체 · 전해질 셸(전극은 적층 · 권취가 같이 쓴다)
+constexpr int SID_SHELL_CAT   = 2;
+constexpr int SID_SHELL_ANO   = 4;
+constexpr int SID_SHELL_CUAL  = 9;
+constexpr int SID_SHELL_ELYTE = 15;
 
 // TSHELL section (electrodes + electrolyte)
 constexpr int SID_SOLID_ELEC = 10;

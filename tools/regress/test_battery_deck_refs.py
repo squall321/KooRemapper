@@ -21,6 +21,7 @@
   ★적층 탭을 짓지 않는 덱(no_pcm · 단독 swell · bare)은 탭 PART 20 · 21 을 PART 카드에도 파트 세트에도 쓰지 않는다(3차 7판)
   ★쓰는 파트가 없는 재질 카드를 적지 않는다 — 적층 · 권취의 아홉 꼴에서 재질 번호와 파트가 가리키는 번호가 같다(2026-12-28)
   ★지을 수 없는 개수(단위셀 · 감은 바퀴 · 압입자 · 바닥판 · 파우치 모서리)는 rc 1 — 칸과 적은 값을 말하고 덱이 없다(2026-12-28) · 그 칸을 쓰지 않는 덱은 그대로
+  ★파트의 요소와 섹션이 같은 종류다(all_shell 의 전극 · 전해질 · 섞은 집전체는 셸 섹션이고 두께가 층 두께다 — 2026-12-28)
   ★권취 나선 판(wound.flat: false) dent · swell — `info --strict` rc 0(3차 6판 — 전해질 채움 PART 의 섹션 33 을 쓴다)
 
 usage: test_battery_deck_refs.py <KooRemapper 바이너리>
@@ -154,6 +155,31 @@ def main():
             used = {int(row[20:30]) for b in (kw_blocks(ks[0], "*PART") if ks else []) for row in b[1::2]}
             check("★%s → 재질마다 쓰는 파트가 있다(섞은 집전체 %d · 전해질 %d)" % ((tag,) + has), rc == 0 and mats and set(mats) == used and (mats.count(9), mats.count(15)) == has and strict(ks[0])[0],
                   (rc, sorted(mats), sorted(used), out[-200:]))
+        # all_shell(2026-12-28) — 예전엔 셸로 지은 전극 · 전해질이 두께 셸 · 솔리드 섹션을 가리켜(셸의 두께는 *SECTION_SHELL 이 정한다) OpenRadioss 가 셸마다 두께 0 오류를 냈고, 한 파트에 셸과 솔리드가 섞였다
+        def kinds(k):
+            """파트 번호 → (요소 종류의 집합, 섹션 종류, 첫 두께)"""
+            sec = {}
+            for name in ("SHELL", "TSHELL", "SOLID"):
+                sec.update({int(b[0][:10]): (name, float(b[1][:10]) if name == "SHELL" else None) for b in kw_blocks(k, "*SECTION_" + name) if b})
+            elems = {}
+            for name in ("SHELL", "TSHELL", "SOLID"):
+                for b in kw_blocks(k, "*ELEMENT_" + name):
+                    for row in b:
+                        elems.setdefault(int(row[8:16]), set()).add(name)
+            return {int(row[:10]): (elems.get(int(row[:10]), set()),) + sec.get(int(row[10:20]), (None, None)) for b in kw_blocks(k, "*PART") for row in b[1::2]}
+        thick = "layer_thickness:\n  cathode: 0.06\n  anode: 0.08\n  electrolyte_buffer: 0.25\n"
+        for tag, text, want in (("적층", "model_type: stacked\n" + geo % 2 + tabs, {1002: .06, 1004: .08, 1012: .06, 1014: .08, 14: .25}), ("적층 · 섞은 집전체", "model_type: stacked\nmerge_cc: true\n" + geo % 2 + tabs, {1002: .06, 1014: .08, 1006: .02, 14: .25}),
+                                ("적층 · solid_electrode", "model_type: stacked\nsolid_electrode: true\n" + geo % 2 + tabs, {1002: .06, 1004: .08, 14: .25}), ("적층 · 공기주머니", "model_type: stacked\nairbag_fill: true\n" + geo % 2 + tabs, {1002: .06, 1004: .08}),
+                                ("납작한 권취", "model_type: wound\n" + geo % 1 + "wound:\n  n_winds: 2\n", {2002: .06, 2004: .08}), ("나선 권취", "model_type: wound\n" + geo % 1 + "wound:\n  flat: false\n  n_winds: 2\n", {2002: .06, 2004: .08}),
+                                ("납작한 권취 · solid_electrode · core_fill", "model_type: wound\nsolid_electrode: true\ncore_fill: true\n" + geo % 1 + "wound:\n  n_winds: 2\n", {2002: .06, 2004: .08})):
+            for shell in (True, False):
+                for mode in ("dent", "swell"):
+                    rc, out, ks = gen("as_%d" % len(os.listdir(root)), "output: bt\ntier: -1\nmode: %s\n%s" % (mode, "all_shell: true\n" if shell else "") + text + thick)
+                    got = kinds(ks[0]) if ks else {}
+                    bad = {p: v for p, v in got.items() if v[0] != {v[1]}}
+                    thin = {p: got.get(p) for p, w in want.items() if shell and got.get(p, (0, 0, None))[1:] != ("SHELL", w)}
+                    check("%s%s · %s%s → 파트의 요소와 섹션이 같은 종류다%s" % ("★" if shell else "", tag, mode, " · all_shell" if shell else "", " · 셸 두께가 층 두께다" if shell else ""),
+                          rc == 0 and got and not bad and not thin and strict(ks[0])[0], (rc, bad, thin, out[-200:]))
         # 지을 수 없는 개수(2026-12-28) — 예전엔 요소 없는 파트 · 없는 파트를 가리키는 묶기 · nan 좌표를 rc 0 으로 냈고, 압입자의 음수는 이름 없는 오류로 죽었다
         head = {"stacked": "output: bt\nmodel_type: stacked\ntier: -1\n" + tabs, "wound": "output: bt\nmodel_type: wound\ntier: -1\n"}
         base = {"stacked": {"geometry": "  cell_width: 30\n  cell_height: 30\n  n_unit_cells: 2\n"}, "wound": {"geometry": "  cell_width: 30\n  cell_height: 30\n", "wound": "  n_winds: 2\n"}}
