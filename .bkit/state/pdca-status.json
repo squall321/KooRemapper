@@ -1,9 +1,9 @@
 {
   "version": "2.0",
-  "lastUpdated": "2026-12-27T04:10:33+00:00",
+  "lastUpdated": "2026-12-27T04:28:10+00:00",
   "activeFeatures": [
-    "relax-bundle-1227",
     "deferred-defects-1226",
+    "relax-bundle-1227",
     "deferred-defects-1224",
     "next-binary-1227",
     "next-binary-1226",
@@ -15,68 +15,24 @@
     "cad-revision-loop-1212",
     "solver-export-1222"
   ],
-  "primaryFeature": "relax-bundle-1227",
+  "primaryFeature": "deferred-defects-1226",
   "features": {
-    "relax-bundle-1227": {
+    "deferred-defects-1226": {
       "phase": "do",
       "phaseNumber": 3,
       "matchRate": null,
       "iterationCount": 0,
       "requirements": [],
       "documents": {
-        "plan": "docs/01-plan/features/relax-bundle-1227.plan.md",
-        "checklist": "docs/01-plan/features/relax-bundle-1227.checklist.md",
-        "notes": "docs/01-plan/features/relax-bundle-1227.context-notes.md"
+        "plan": "docs/01-plan/features/deferred-defects-1226.plan.md"
       },
       "progress": {
-        "done": 9,
-        "left": 1
+        "done": 29,
+        "left": 31
       },
       "timestamps": {
-        "started": "2026-12-27T04:10:33+00:00",
-        "lastUpdated": "2026-12-27T04:10:33+00:00"
-      }
-    },
-    "pressfit-flatpart-1227": {
-      "phase": "completed",
-      "phaseNumber": 6,
-      "matchRate": null,
-      "iterationCount": 0,
-      "requirements": [],
-      "documents": {
-        "plan": "docs/01-plan/features/pressfit-flatpart-1227.plan.md",
-        "checklist": "docs/01-plan/features/pressfit-flatpart-1227.checklist.md",
-        "notes": "docs/01-plan/features/pressfit-flatpart-1227.context-notes.md"
-      },
-      "progress": {
-        "done": 9,
-        "left": 0
-      },
-      "timestamps": {
-        "started": "2026-12-27T04:10:33+00:00",
-        "lastUpdated": "2026-12-27T04:10:33+00:00",
-        "completed": "2026-12-27T04:10:33+00:00"
-      }
-    },
-    "press-map-1227": {
-      "phase": "completed",
-      "phaseNumber": 6,
-      "matchRate": null,
-      "iterationCount": 0,
-      "requirements": [],
-      "documents": {
-        "plan": "docs/01-plan/features/press-map-1227.plan.md",
-        "checklist": "docs/01-plan/features/press-map-1227.checklist.md",
-        "notes": "docs/01-plan/features/press-map-1227.context-notes.md"
-      },
-      "progress": {
-        "done": 9,
-        "left": 0
-      },
-      "timestamps": {
-        "started": "2026-12-27T04:10:33+00:00",
-        "lastUpdated": "2026-12-27T04:10:33+00:00",
-        "completed": "2026-12-27T04:10:33+00:00"
+        "started": "2026-12-26T07:04:49+00:00",
+        "lastUpdated": "2026-12-27T04:28:09+00:00"
       }
     },
     "decisions-1227": {
@@ -96,26 +52,70 @@
       },
       "timestamps": {
         "started": "2026-12-26T23:41:23+00:00",
-        "lastUpdated": "2026-12-27T00:32:05+00:00",
-        "completed": "2026-12-27T00:32:05+00:00"
+        "lastUpdated": "2026-12-27T04:28:09+00:00",
+        "completed": "2026-12-27T04:28:09+00:00"
       }
     },
-    "deferred-defects-1226": {
+    "relax-bundle-1227": {
       "phase": "do",
       "phaseNumber": 3,
       "matchRate": null,
       "iterationCount": 0,
       "requirements": [],
       "documents": {
-        "plan": "docs/01-plan/features/deferred-defects-1226.plan.md"
+        "plan": "docs/01-plan/features/relax-bundle-1227.plan.md",
+        "checklist": "docs/01-plan/features/relax-bundle-1227.checklist.md",
+        "notes": "docs/01-plan/features/relax-bundle-1227.context-notes.md"
       },
       "progress": {
-        "done": 29,
-        "left": 30
+        "done": 9,
+        "left": 1
       },
       "timestamps": {
-        "started": "2026-12-26T07:04:49+00:00",
-        "lastUpdated": "2026-12-27T00:06:30+00:00"
+        "started": "2026-12-27T00:43:32+00:00",
+        "lastUpdated": "2026-12-27T03:33:45+00:00"
+      }
+    },
+    "pressfit-flatpart-1227": {
+      "phase": "completed",
+      "phaseNumber": 6,
+      "matchRate": null,
+      "iterationCount": 0,
+      "requirements": [],
+      "documents": {
+        "plan": "docs/01-plan/features/pressfit-flatpart-1227.plan.md",
+        "checklist": "docs/01-plan/features/pressfit-flatpart-1227.checklist.md",
+        "notes": "docs/01-plan/features/pressfit-flatpart-1227.context-notes.md"
+      },
+      "progress": {
+        "done": 9,
+        "left": 0
+      },
+      "timestamps": {
+        "started": "2026-12-26T23:21:21+00:00",
+        "lastUpdated": "2026-12-27T02:44:42+00:00",
+        "completed": "2026-12-27T02:44:42+00:00"
+      }
+    },
+    "press-map-1227": {
+      "phase": "completed",
+      "phaseNumber": 6,
+      "matchRate": null,
+      "iterationCount": 0,
+      "requirements": [],
+      "documents": {
+        "plan": "docs/01-plan/features/press-map-1227.plan.md",
+        "checklist": "docs/01-plan/features/press-map-1227.checklist.md",
+        "notes": "docs/01-plan/features/press-map-1227.context-notes.md"
+      },
+      "progress": {
+        "done": 9,
+        "left": 0
+      },
+      "timestamps": {
+        "started": "2026-12-27T01:53:41+00:00",
+        "lastUpdated": "2026-12-27T01:54:03+00:00",
+        "completed": "2026-12-27T01:54:03+00:00"
       }
     },
     "deferred-defects-1224": {
@@ -1516,7 +1516,7 @@
   },
   "history": [
     {
-      "timestamp": "2026-12-27T04:10:33+00:00",
+      "timestamp": "2026-12-27T04:28:10+00:00",
       "action": "synced",
       "from": "docs/01-plan/features",
       "features": 73
