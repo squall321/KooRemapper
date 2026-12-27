@@ -43,7 +43,7 @@ FAR = NODES + ["*ELEMENT_SOLID", "%8d%8d" % (9000001, 9001) + "".join("%8d" % (9
                "*PART", "far", i10(9001, 9001, 9001), "*SECTION_SOLID", i10(9001, 1), "*MAT_ELASTIC", i10(9001, "7.85E-09", "210000.0", "0.3")]
 OTHER = ["*DEFINE_CURVE", i10(9009), "%20s%20s" % ("0.0", "0.0"), "%20s%20s" % ("1.0", "1.0")]
 # 덱을 읽지 않는 op — 새 op 은 여기 적거나 S 를 지나야 한다
-NO_DECK = {"generate", "generate-var", "battery", "foldsurface", "refshell", "stcx_fullangle_drop", "postprocess"}
+NO_DECK = {"generate", "generate-var", "battery", "foldsurface", "refshell", "stcx_fullangle_drop", "postprocess", "relaxjudge"}
 # 덱의 sha256 을 고정한다 — 카드를 넣은 덱은 다른 덱이라 그 까닭으로 먼저 거절한다(인클루드 거절은 test_deck_variants · test_apply_carryover_plan 이 본다)
 PINNED = {"deck_variants", "apply_carryover_plan"}
 
