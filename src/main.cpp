@@ -69,6 +69,8 @@
 #include "commands/cnrb2solid.h"
 #include "commands/cnrb2spring.h"
 #include "commands/place_fragment.h"
+#include "commands/pressmap.h"
+#include "commands/prestressgate.h"
 #include "commands/hfdamp.h"
 #include "commands/battery.h"
 #include "commands/strip.h"
@@ -2986,6 +2988,20 @@ static int runMain(int argc, char* argv[]) {
         }
         printBanner(console);
         return runPlaceFragment(cfgPath, console, strictNoWrite);
+    }
+
+    // 자리에 맞춰 무른 층을 누르고 초기응력을 적는다 · 그 초기응력이 빠지거나 낡은 덱을 막는다(2026-12-27)
+    // @lat: [[commands/pressmap]] [[commands/prestressgate]]
+    if (command == "pressmap" || command == "prestressgate") {
+        const bool press = command == "pressmap";
+        if (argc != 3) {
+            console.error("Usage: KooRemapper " + command + " <config.yaml>");
+            console.info(press ? "Presses soft layers (foam, tape) into the gap between hard parts and writes the initial stress (-p n*n)."
+                               : "Checks a run deck against the prestress manifest and stops it when the initial stress is missing or stale (exit 5).");
+            return 1;
+        }
+        printBanner(console);
+        return press ? runPressMap(argv[2], console) : runPrestressGate(argv[2], console);
     }
 
     // HFDamp command

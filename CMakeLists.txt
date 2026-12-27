@@ -321,6 +321,9 @@ set(COMMAND_SOURCES
     src/commands/deck_variants.cpp
     src/commands/export_solver.cpp
     src/commands/place_fragment.cpp
+    src/commands/pressmap.cpp
+    src/commands/pressmap_solve.cpp
+    src/commands/prestressgate.cpp
     src/battery/BatteryWriter.cpp
     src/battery/BatteryMaterials.cpp
     src/battery/BatteryContacts.cpp
