@@ -9,7 +9,7 @@ from kooremapper_core.pressfit.box import Box, Notes, Unreadable, number
 from kooremapper_core.pressfit.column import Law
 from kooremapper_core.pressfit.flatpart import SCHEMA, UNITS, check, merge, plain, shape
 
-LINE = "직선으로 봤다. 큰 압축에서 힘을 작게 본다"
+LINE = "직선으로 봤습니다. 큰 압축에서 힘을 작게 봅니다"
 
 
 @dataclass

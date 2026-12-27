@@ -315,7 +315,7 @@ output: pressed.k
     assert seat["free_mm"] == 0.4 and seat["height_mm"]["p50"] == 0.3
     assert seat["pressure_MPa"]["p50"] == pytest.approx(0.1 / 0.7, abs=1e-9)
     assert [v for row in seat["compression"].values() for v in row] == pytest.approx([1 / 7, 2 / 7, 1 / 7], abs=1e-6)
-    assert any("직선으로 봤다" in a["effect"] for a in got["assumptions"]) and all(set(a) == {"field", "used", "why", "effect", "part_uid"} for a in got["assumptions"])
+    assert any("직선으로 봤습니다" in a["effect"] for a in got["assumptions"]) and all(set(a) == {"field", "used", "why", "effect", "part_uid"} for a in got["assumptions"])
 
 
 def test_stacked_part_becomes_one_series_law():
