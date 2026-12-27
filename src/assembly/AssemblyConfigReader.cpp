@@ -225,7 +225,7 @@ void AssemblyConfigReader::readInto(const std::string& yamlContent, AssemblyConf
         "prestress", "flip_input_x", "flip_input_y", "flip_input_z", "flip_x", "flip_y", "flip_z", "eps_x", "eps_y",
         "eps_z", "interface_contact", "drop_height", "pid_start", "layers", "depth", "r1", "r2", "bottom_ratio",
         "stress", "shell_thickness", "shape", "points", "min_curvature", "elform", "ratio", "target_elform",
-        "cohesive_part_id", "failure_strain", "face", "output_pid", "mid_surface", "midsurface", "targets",
+        "cohesive_part_id", "failure_strain", "face", "output_pid", "mid_surface", "midsurface", "targets", "scan_element_size", "scan_offset",
         "deflection_axis", "unit", "mask_value", "noise_threshold", "morph_factor", "finite_strain",
         "outside_behavior", "debug", "debug_prefix", "data_bbox", "offset_direction", "thickness_formula",
         "num_layers", "use_local_normals", "bbox_xmin", "bbox_xmax", "bbox_ymin", "bbox_ymax", "bbox_zmin",
@@ -286,7 +286,7 @@ void AssemblyConfigReader::readInto(const std::string& yamlContent, AssemblyConf
         std::vector<int> lineOf;
         std::string why;
         // 한 줄 목록만 읽는 칸의 여러 줄 꼴도 한 줄로 접어 받는다(2026-12-23 — 예전엔 strip 의 keywords 는 rc 1, fillet 의 faces 는 말없이 모든 면이었다)
-        static const std::vector<std::string> kFold = {"keywords", "faces", "pids", "mids", "center", "direction", "include", "exclude", "targets/target_pids"};
+        static const std::vector<std::string> kFold = {"keywords", "faces", "pids", "mids", "center", "direction", "include", "exclude", "targets/target_pids", "scan_element_size", "scan_offset"};
         if (!KooRemapper::yamlLogicalLines(raw, lines, lineOf, why, KooRemapper::yamlCardBlockKeys(), true, kFold))
             throw std::runtime_error(KooRemapper::yamlTabIndentMessage("assemble", why));
     }
@@ -1477,6 +1477,8 @@ void AssemblyConfigReader::readInto(const std::string& yamlContent, AssemblyConf
                                 inTargetItem = false;
                                 targetsKeyIndent = indent;
                             }
+                            else if (key == "scan_element_size") op.iga.scanElementSize = yamlRealSeries(key, val);
+                            else if (key == "scan_offset") op.iga.scanOffset = yamlRealSeries(key, val);
                         } else if (op.type == AssemblyOperation::WARPAGE) {
                             if (key == "dat_file") op.warpage.datFile = val;
                             else if (key == "plane") op.warpage.plane = val;
@@ -2111,6 +2113,22 @@ void AssemblyConfigReader::validateOperation(const AssemblyOperation& op, size_t
             if (tgt.elementSize <= 0)
                 throw std::runtime_error("Operation " + std::to_string(i+1) +
                     ": iga target " + std::to_string(j+1) + " element_size must be positive");
+        }
+        // 격자 후보 — 크기 × 여백. 축마다 다른 크기 · 배율로 잡는 여백은 후보의 값과 어느 쪽이 이기는지 정하지 않는다
+        const std::string scanAt = "Operation " + std::to_string(i+1) + ": iga ";
+        const auto& sizes = op.iga.scanElementSize;
+        const auto& offs = op.iga.scanOffset;
+        if (std::any_of(sizes.begin(), sizes.end(), [](double v) { return !(v > 0); }))
+            throw std::runtime_error(scanAt + "scan_element_size 는 0 보다 큰 수여야 한다");
+        if (std::any_of(offs.begin(), offs.end(), [](double v) { return !(v >= 0); }))
+            throw std::runtime_error(scanAt + "scan_offset 은 0 이상이어야 한다");
+        if (std::max<size_t>(sizes.size(), 1) * std::max<size_t>(offs.size(), 1) > 99)
+            throw std::runtime_error(scanAt + "격자 후보가 99 벌을 넘는다 — scan_element_size 와 scan_offset 의 짝을 줄이십시오");
+        for (const auto& t : op.iga.targets) {
+            if (!sizes.empty() && (t.elementSizeR > 0 || t.elementSizeS > 0 || t.elementSizeT > 0))
+                throw std::runtime_error(scanAt + "scan_element_size 와 element_size_r · _s · _t 를 함께 쓸 수 없다");
+            if (!offs.empty() && (t.bboxScale > 0 || t.bboxScaleR > 0 || t.bboxScaleS > 0 || t.bboxScaleT > 0))
+                throw std::runtime_error(scanAt + "scan_offset 과 bbox_scale 을 함께 쓸 수 없다");
         }
     } else if (op.type == AssemblyOperation::WARPAGE) {
         std::string pfx = "Operation " + std::to_string(i+1) + " (warpage): ";

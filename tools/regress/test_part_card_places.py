@@ -130,7 +130,7 @@ def main():
             c.check("I 인클루드 · %s — iga 는 인클루드 안의 제목으로도 고른다" % name, (rc, sum("_iga_" in f for f in os.listdir(c.d))) == (0, 1), (rc, log[-300:]))
         clear()
 
-        q = Grid()   # 층 파트는 카드에 MID 가 없다 — 제목으로 고르지 않고(감싸면 물성이 0 인 재질이 된다) 그렇게 말한다
+        q = Grid()   # 층 파트는 카드에 MID 가 없다 — 감쌀 수 없다(베낄 재질 하나가 없다) — 제목이면 빼고 그렇게 말한다
         cell, sheet = rows(1, 1, q.hexa(0, 0, 0)), rows(21, 50, q.quad(0, 0, 3))
         c.put("m.k", deck(["*PART", "a", ("c", 1, 1, 1)] + PLY + ["*SECTION_SOLID", ("c", 1, 2)] + STEEL + ["*ELEMENT_SOLID"] + cell + ["*ELEMENT_SHELL"] + sheet, q))
         got = []
@@ -139,7 +139,7 @@ def main():
             rc, log, _ = c.op("m.k", "  - type: iga\n    targets:\n      - %s\n        element_size: 0.5\n" % sel)
             got.append((rc, sorted(f for f in os.listdir(c.d) if "_iga_" in f), "PID 50 은 층마다 재질을 적는 파트라" in log))
         clear()
-        c.check("I 층 파트 — \"*\" 는 빼고 말한다 · 그 제목만 적으면 rc 1 과 까닭 · 번호로는 전처럼 감싼다", got == [(0, ["out_iga_p1.k"], True), (1, [], True), (0, ["out_iga_p50.k"], False)], got)
+        c.check("I 층 파트 — \"*\" 는 빼고 말한다 · 그 제목만 적으면 rc 1 과 까닭 · 번호로 적어도 rc 1(2026-12-28 — 전엔 물성 0 인 재질로 감쌌다)", got == [(0, ["out_iga_p1.k"], True), (1, [], True), (1, [], False)], got)
 
         for fmt in FMTS:   # 옵션 꼴의 강체도 강체다 — *PART_CONTACT + *MAT_RIGID
             c.put("m.k", deck(forms(("base", "cover", "lid"), (1, 1))["*PART_CONTACT"] + ["*SECTION_SOLID", ("c", 1, 2), "*MAT_RIGID", ("c", 1, "7.85e-9", "210000.0", "0.3"), ("c", "0.0", 0, 0), ("c", "0.0"), "*ELEMENT_SOLID"] + els, g, fmt))

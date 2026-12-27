@@ -531,6 +531,15 @@ inline std::vector<double> yamlRealList(const std::string& key, const std::strin
     return out;
 }
 
+// 개수를 정하지 않은 수 목록 — `[1.0, 1.5]` 또는 수 하나
+inline std::vector<double> yamlRealSeries(const std::string& key, const std::string& raw) {
+    const std::string v = yamlTrimEdges(yamlDecodeQuotedScalar(yamlTrimEdges(raw)));
+    if (v.empty() || v.front() != '[') return {yamlReal(key, v)};
+    const size_t n = v.back() == ']' ? yamlFlowListItems(v.substr(1, v.size() - 2)).size() : 0;
+    if (n == 0) throw YamlNumberError(key + " 를 수 목록으로 읽지 못했다 — '" + raw + "'(예 — [1.0, 1.5])");
+    return yamlRealList(key, v, n);
+}
+
 // 값이 따옴표로 열렸는데 그 줄에서 닫히지 않으면 YAML 은 다음 줄로 이어 읽는다.
 // PyYAML(yaml.safe_dump)은 80칸이 넘는 카드를 '\' + 줄바꿈으로 접어 내보내므로, 이어 읽지 않으면
 // 체인·웹에서 온 긴 카드가 통째로 깨진다. lines[li] 의 값이 firstVal 일 때 닫는 따옴표까지 이어 붙여

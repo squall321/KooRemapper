@@ -1266,13 +1266,13 @@ int runIga(const std::string& yamlFile, ConsoleOutput& console) {
     y.resolveFiles(yamlFile);
     if (rejectMultiOperation(yamlFile, "iga", console)) return 1;
 
-    KooRemapper::YamlIn f(yamlFile, {}, {"targets/target_pids"});   // 논리 줄 — 여러 줄 값과 여러 줄 목록을 한 줄로 읽는다
+    KooRemapper::YamlIn f(yamlFile, {}, {"targets/target_pids", "scan_element_size", "scan_offset"});   // 논리 줄 — 여러 줄 값과 여러 줄 목록을 한 줄로 읽는다
     if (!f.is_open()) { console.error(f.error().empty() ? std::string("Cannot open: " + yamlFile) : f.error()); return 1; }
     KooRemapper::yamlSkipBOM(f);   // 윈도우 편집기가 붙인 BOM 이 첫 키를 망가뜨렸다
 
     IGAOperation igaOp;
     // D12 — 맨 위 키와 targets[] 항목 키를 따로 본다
-    auto keyGuard = standaloneKeys("iga", {"targets"});
+    auto keyGuard = standaloneKeys("iga", {"targets", "scan_element_size", "scan_offset"});
     KooRemapper::YamlKeyGuard targetGuard("iga", {"target_pid", "target_pids", "target_name", "exclude_name", "element_size",
         "element_size_r", "element_size_s", "element_size_t", "offset", "bbox_scale", "bbox_scale_r", "bbox_scale_s", "bbox_scale_t",
         "ir", "styp", "tollg", "pr", "ps", "pt", "nisr", "niss", "nist"});
@@ -1300,6 +1300,8 @@ int runIga(const std::string& yamlFile, ConsoleOutput& console) {
         if (!inTargets) {
             y.parseCommonKey(key, val);
             if (key == "targets") { inTargets = true; targetsIndent = y.keyIndent(tr, indent); }
+            else if (key == "scan_element_size") igaOp.scanElementSize = KooRemapper::yamlRealSeries(key, val);
+            else if (key == "scan_offset") igaOp.scanOffset = KooRemapper::yamlRealSeries(key, val);
             else if (auto m = keyGuard.check(key); !m.empty()) console.warning(m);   // D12 — 모르는 키 경고 한 줄
             continue;
         }

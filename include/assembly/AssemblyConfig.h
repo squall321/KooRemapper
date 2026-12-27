@@ -180,7 +180,7 @@ struct IGATargetConfig {
     int ir = 0;                  // integration rule (0=reduced, 1=full)
     int styp = 4;                // LCP stabilization type
     double tollg = 1.0e-3;       // LCP threshold
-    int pr = 1; int ps = 1; int pt = 1;       // polynomial order
+    int pr = 1; int ps = 1; int pt = 1;       // 정제한 뒤의 차수(2 보다 작으면 2)
     int nisr = 1; int niss = 1; int nist = 1; // integration points per axis
 };
 
@@ -189,6 +189,8 @@ struct IGAOperation {
     int targetPid = -1;
     std::vector<int> targetPids;
     std::vector<IGATargetConfig> targets;
+    // 격자 후보(2026-12-28) — 크기 × 여백의 짝마다 IGA 파일과 덱을 한 벌씩 낸다. 비면 대상의 값 하나
+    std::vector<double> scanElementSize, scanOffset;
 };
 
 struct WarpageOperation {

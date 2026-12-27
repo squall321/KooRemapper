@@ -799,9 +799,12 @@ private:
     std::set<int> periSectionIds_;  // Section IDs to convert to *SECTION_SOLID_PERI
 
     // IGA include files
-    struct IGAFile { std::string fullpath; std::string basename; std::string content; };
+    struct IGAFile { std::string fullpath; std::string basename; std::string content; bool inDeck = true; };   // inDeck 이 거짓이면 산출 덱이 끌어오지 않는다(격자 후보)
     std::vector<IGAFile> igaFiles_;
     int igaCount_ = 0;
+    struct IGABox { int pid; Vector3D lo, hi; };
+    std::vector<IGABox> igaBoxes_;   // 감쌀 때의 자리 — 쓰기 전에 그대로인지 본다
+    bool igaScan_ = false;   // 격자 후보를 이미 냈다
 
     std::string errorMessage_;
 
@@ -909,14 +912,21 @@ private:
     // IGA helpers
     int findPartMid(int pid) const;
     std::string extractMaterialBlock(int origMid, int newMid, int fileFw) const;
-    std::string generateIGAContent(int newId, int newMid, int fepid,
+    std::string generateIGAContent(int newId, int newSec, int newMid, int fepid,
         double xmin, double xmax, double ymin, double ymax, double zmin, double zmax,
         double rr, double rs, double rt,
         double offR, double offS, double offT,
         int ir, int styp, double tollg,
         int pr, int ps, int pt,
         int nisr, int niss, int nist,
-        const std::string& matBlock, int fw) const;
+        const std::string& matBlock, const std::string& eosid, const std::string& tmid, int fw) const;
+    struct IGASource { std::string eosid, tmid; std::vector<std::string> addOns; };   // 원 파트의 재질 말고 딸린 것
+    IGASource igaSource(int pid, int mid) const;
+    std::vector<std::string> igaPartRefs(int pid) const;
+    std::set<int> igaElements(int pid, std::vector<Element>& solids, size_t& others) const;
+    void igaBox(const std::set<int>& nodeIds, Vector3D& lo, Vector3D& hi) const;
+    bool igaBoxesRefused();
+    void igaShapeNotes(int pid, const std::vector<Element>& solids, size_t others);   // 형상 점검과 부피를 말한다
 
     // Warpage helpers
     bool validateWarpageOperation(const WarpageOperation& op, const std::string& configDir);

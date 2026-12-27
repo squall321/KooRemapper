@@ -47,6 +47,7 @@
 #include "util/MidNodeOrder.h"         // 10 절점 사면체의 중간절점 차례 경고(info · modelmeta 와 같은 글)
 #include "util/SolidWinding.h"         // replace 의 거울 — 절점 차례 바꿈
 #include "util/SurfaceSides.h"         // 자유면의 위 · 아래 · 옆(extract_surface · simple_bent)
+#include "util/SolidShape.h"           // 한 덩어리인가 · 부피(iga)
 #include "parser/FoamReference.h"       // 기준 형상 카드를 메시와 맞춘다
 #include "util/ContactKeywords.h"
 #include "util/YamlComment.h"          // yamlResolvePath — YAML 안 상대 경로 공통 규칙
@@ -8478,6 +8479,7 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
     }
     // ★옮기는 op 관문(B3 · B4 — 2026-12-19) — 파일을 열기 전에. 인클루드 절점을 옮겼으면 쓰지 않는다
     if (includeMovesRefused()) return false;
+    if (igaBoxesRefused()) return false;
 
     // ★쓰기 관문(2026-11-07 · 헤더의 `noteInput` 주석) — 파일을 하나라도 열기 **전에** 이번에 쓸 파일 전부(덱 · dynain · IGA ·
     //   부르는 쪽이 적은 곁 파일)를 읽은 파일(모델 · 인클루드 닫힘 · apply* 와 부르는 쪽이 적은 입력 · 명령줄 설정)과 견준다.
@@ -9168,6 +9170,7 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
 
                 // Insert IGA *INCLUDE references before *END
                 for (const auto& igaf : igaFiles_) {
+                    if (!igaf.inDeck) continue;   // 격자 후보 — 후보 덱이 끌어온다
                     output << "*INCLUDE\n";
                     output << " " << igaf.basename << "\n";
                 }
@@ -14453,19 +14456,60 @@ std::string ModelAssembler::extractMaterialBlock(int origMid, int newMid, int fi
     return out;
 }
 
+// 원 파트가 가리키는 상태 방정식(EOSID) · 열 재질(TMID) 칸의 글과, 그 재질 · 파트에 덧붙인 카드(`*MAT_ADD_*`)의 이름(2026-12-28)
+ModelAssembler::IGASource ModelAssembler::igaSource(int pid, int mid) const {
+    IGASource out;
+    std::vector<const std::vector<std::string>*> files{&rawLines_};
+    for (const auto& f : incl_.files) files.push_back(&f.lines);
+    const int deckFw = deckFieldWidth(rawLines_);
+    bool found = false;
+    for (const auto* L : files) {
+        for (const auto& p : part_cards::parts(*L, deckFw)) {
+            if (found || p.pid != pid || p.layered) continue;
+            found = true;
+            const auto f = deckscan::cardFields((*L)[p.card], keywordFieldWidth((*L)[p.kwLine], L == &rawLines_ ? deckFw : deckFieldWidth(*L)) >= 20 ? 20 : 10);
+            auto cell = [&](size_t k) {
+                const std::string t = k < f.size() ? deckscan::trim(f[k]) : std::string();
+                double v = 0;
+                return carryover::realField(t, v) && v == 0 ? std::string() : t;
+            };
+            out.eosid = cell(3);
+            out.tmid = cell(7);
+        }
+        for (size_t i = 0; i < L->size(); ++i) {
+            if (!deckscan::isKeywordLine((*L)[i])) continue;
+            const std::string kw = deckscan::kwBare(deckscan::keywordToken((*L)[i]));
+            if (kw.rfind("*MAT_ADD_", 0) != 0) continue;
+            const int w = keywordFieldWidth((*L)[i], L == &rawLines_ ? deckFw : deckFieldWidth(*L)) >= 20 ? 20 : 10;
+            bool title = kw.size() > 6 && kw.compare(kw.size() - 6, 6, "_TITLE") == 0;
+            for (size_t r = i + 1; r < L->size() && !deckscan::isKeywordLine((*L)[r]); ++r) {
+                if (!(*L)[r].empty() && (*L)[r][0] == '$') continue;
+                if (title) { title = false; continue; }
+                const auto f = deckscan::cardFields((*L)[r], w);
+                long long id = 0;
+                if (!f.empty() && carryover::integralField(deckscan::trim(f[0]), id) && id == (matids::isMidKeyedAddOn(kw) ? mid : pid) &&
+                    std::find(out.addOns.begin(), out.addOns.end(), kw) == out.addOns.end()) out.addOns.push_back(kw);
+                break;
+            }
+        }
+    }
+    return out;
+}
+
 std::string ModelAssembler::generateIGAContent(
-    int newId, int newMid, int fepid,
+    int newId, int newSec, int newMid, int fepid,
     double xmin, double xmax, double ymin, double ymax, double zmin, double zmax,
     double rr, double rs, double rt,
     double offR, double offS, double offT,
     int ir, int styp, double tollg,
     int pr, int ps, int pt,
     int nisr, int niss, int nist,
-    const std::string& matBlock, int fw) const
+    const std::string& matBlock, const std::string& eosid, const std::string& tmid, int fw) const
 {
     // 주 덱이 LONG=Y 면 이 인클루드도 LONG=Y 로 쓴다 — 표준에서 20 자 이하인 칸은 모두 20 자(Vol_I 「Long Format Input」), 20 자 칸은 그대로.
     // 맨 `*KEYWORD` 인클루드는 LS-DYNA 가 주 덱 폭으로 읽을 수 있어(못 쟀다) 파일이 제 폭을 밝힌다. 표준 덱의 출력은 예전 그대로다.
-    const int w9 = fw >= 20 ? 20 : 9, w10 = fw >= 20 ? 20 : 10;
+    // 칸은 모두 10 자다(LONG 이면 20). 예전엔 카드의 칸을 9 자로 써서, 뒤 칸으로 갈수록 앞 칸 쪽으로 밀렸다(2026-12-28)
+    const int w10 = fw >= 20 ? 20 : 10;
     std::ostringstream o;
     o << (fw >= 20 ? "*KEYWORD LONG=Y\n" : "*KEYWORD\n");
     o << "$ IGA solid wrapper for FE part " << fepid << "\n";
@@ -14488,6 +14532,7 @@ std::string ModelAssembler::generateIGAContent(
         o << std::right << kw_realNear(val, w10 >= 20 ? "%20.7g" : "%10.7g", w10) << "\n";   // right 는 뒤 줄들의 맞춤까지 정한다
     };
     pI("id",     newId);
+    pI("secid",  newSec);
     pI("mid",    newMid);
     pI("fepid",  fepid);
     pR("xmin",   xmin);
@@ -14514,17 +14559,7 @@ std::string ModelAssembler::generateIGAContent(
     pR("rzmaxx", zmax + offT);
 
     // Material block (copied with newMid)
-    if (!matBlock.empty()) {
-        o << matBlock;
-    } else {
-        o << "$ WARNING: Source material not found - fill in manually\n";
-        o << "*MAT_ELASTIC\n";
-        o << "$#     mid        ro         e        pr        da        db  not used\n";
-        o << std::setw(w10) << newMid
-          << std::setw(w10) << "0.0"
-          << std::setw(w10) << "0.0"
-          << std::setw(w10) << "0.0" << "\n";
-    }
+    o << matBlock;
 
     // IGA_DEV_STABILIZATION
     // Card: SID(F1) STYP(F2) A1-A3(F3-F5 blank) TOLLG(F6) — 10-char fixed fields
@@ -14539,79 +14574,74 @@ std::string ModelAssembler::generateIGAContent(
     o << "$#\n";
     o << "IGA_Part_" << fepid << "\n";
     o << "$#     pid     secid       mid     eosid      hgid      grav    adpopt      tmid\n";
-    o << std::setw(w9) << "&id" << std::setw(w9) << "&id" << std::setw(w9) << "&mid" << "\n";
+    o << std::setw(w10) << "&id" << std::setw(w10) << "&secid" << std::setw(w10) << "&mid";
+    if (!eosid.empty() || !tmid.empty()) o << std::setw(w10) << (eosid.empty() ? "0" : eosid);
+    if (!tmid.empty()) o << std::setw(w10) << "0" << std::setw(w10) << "0" << std::setw(w10) << "0" << std::setw(w10) << tmid;
+    o << "\n";
 
     // SECTION_IGA_SOLID
     o << "*SECTION_IGA_SOLID\n";
     o << "$#   secid    elform        ir\n";
-    o << std::setw(w9) << "&id" << std::setw(w9) << "0" << std::setw(w9) << "&ir" << "\n";
+    o << std::setw(w10) << "&secid" << std::setw(w10) << "0" << std::setw(w10) << "&ir" << "\n";
 
     // IGA_DEV_VOLUME_XYZ
     o << "*IGA_DEV_VOLUME_XYZ\n";
     o << "$#     vid   patchid       pid      esid      fsid    TETMSH      MYTP\n";
-    o << std::setw(w9) << "&id" << std::setw(w9) << "&id"
-      << std::setw(w9) << "" << std::setw(w9) << "" << std::setw(w9) << ""
-      << std::setw(w9) << "-1" << "\n";
+    o << std::setw(w10) << "&id" << std::setw(w10) << "&id"
+      << std::setw(w10) << "" << std::setw(w10) << "" << std::setw(w10) << ""
+      << std::setw(w10) << "-1" << "\n";
     o << "$#     PID of existing FEA solid with tetmesh\n";
-    o << std::setw(w9) << "&fepid" << "\n";
+    o << std::setw(w10) << "&fepid" << "\n";
     o << "$#   brid1     brid2     brid3     brid4     brid5     brid6     brid7     brid8\n";
     o << "\n";
 
     // IGA_SOLID
     o << "*IGA_SOLID\n";
     o << "$#     sid       pid      nisr      niss      nist       rid\n";
-    o << std::setw(w9) << "&id" << std::setw(w9) << "&id"
-      << std::setw(w9) << nisr << std::setw(w9) << niss << std::setw(w9) << nist
-      << std::setw(w9) << "&id" << "\n";
+    o << std::setw(w10) << "&id" << std::setw(w10) << "&id"
+      << std::setw(w10) << nisr << std::setw(w10) << niss << std::setw(w10) << nist
+      << std::setw(w10) << "&id" << "\n";
 
     // IGA_3D_NURBS_XYZ
-    // Minimum control points per direction: max(2, pr+1) — B-spline of degree pr needs pr+1 pts
-    int nr = std::max(2, pr + 1);
-    int ns = std::max(2, ps + 1);
-    int nt = std::max(2, pt + 1);
-    double rxminn = xmin - offR, rxmaxx = xmax + offR;
-    double ryminn = ymin - offS, rymaxx = ymax + offS;
-    double rzminn = zmin - offT, rzmaxx = zmax + offT;
-
-    auto ctrlPts = [](int n, double lo, double hi) {
-        std::vector<double> v(n);
-        for (int i = 0; i < n; ++i)
-            v[i] = lo + (hi - lo) * i / (n - 1);
-        return v;
-    };
-    auto rvx = ctrlPts(nr, rxminn, rxmaxx);
-    auto rvy = ctrlPts(ns, ryminn, rymaxx);
-    auto rvz = ctrlPts(nt, rzminn, rzmaxx);
+    // ★상자는 늘 절점 2 × 2 × 2 · 1 차로 쓰고, 바라는 차수는 아래 정제 카드의 목표 차수(TR · TS · TT)에 적는다(2026-12-28). 크기로 나누는 정제(HRTYP 2)는
+    //   이 꼴에만 된다(Vol_I *IGA_REFINE_SOLID Remark 1 — NR = NS = NT = 2, PR = PS = PT = 1). 예전엔 pr 만큼 절점을 늘린 상자에 같은 정제를 걸어 LS-DYNA 가
+    //   시작하지 못했다. 자리는 유효 12 자리 — 예전 여섯 자리는 100 mm 를 넘는 모델에서 0.001 mm 씩 어긋났다
+    auto at = [&](double v) { o << kw_realNear(v, "%20.12g", 20, 1e-11); };
+    const double box[3][2] = {{xmin - offR, xmax + offR}, {ymin - offS, ymax + offS}, {zmin - offT, zmax + offT}};
 
     o << "*IGA_3D_NURBS_XYZ\n";
     o << "$# patchid        nr        ns        nt        pr        ps        pt\n";
-    o << std::setw(w9) << "&id"
-      << std::setw(w9) << nr << std::setw(w9) << ns << std::setw(w9) << nt
-      << std::setw(w9) << pr << std::setw(w9) << ps << std::setw(w9) << pt << "\n";
+    o << std::setw(w10) << "&id";
+    for (int v : {2, 2, 2, 1, 1, 1}) o << std::setw(w10) << v;
+    o << "\n";
     o << "$#    unir      unis      unit\n";
-    o << std::setw(w9) << "1" << std::setw(w9) << "1" << std::setw(w9) << "1" << "\n";
-    o << "$#            rfirst               rlast\n";
-    o << std::setw(20) << rxminn << std::setw(20) << rxmaxx << "\n";
-    o << "$#            sfirst               slast\n";
-    o << std::setw(20) << ryminn << std::setw(20) << rymaxx << "\n";
-    o << "$#            tfirst               tlast\n";
-    o << std::setw(20) << rzminn << std::setw(20) << rzmaxx << "\n";
+    o << std::setw(w10) << "1" << std::setw(w10) << "1" << std::setw(w10) << "1" << "\n";
+    const char* span[3] = {"$#            rfirst               rlast\n", "$#            sfirst               slast\n", "$#            tfirst               tlast\n"};
+    for (int k = 0; k < 3; ++k) {
+        o << span[k];
+        at(box[k][0]);
+        at(box[k][1]);
+        o << "\n";
+    }
     o << "$#                 x                   y                   z                 wgt\n";
-    // nr×ns×nt control points, linearly spaced, weight=1.0
-    for (int k = 0; k < nt; ++k)
-        for (int j = 0; j < ns; ++j)
-            for (int i = 0; i < nr; ++i)
-                o << std::setw(20) << rvx[i] << std::setw(20) << rvy[j]
-                  << std::setw(20) << rvz[k] << std::setw(20) << "1.0" << "\n";
+    for (int k = 0; k < 2; ++k)
+        for (int j = 0; j < 2; ++j)
+            for (int i = 0; i < 2; ++i) {
+                at(box[0][i]);
+                at(box[1][j]);
+                at(box[2][k]);
+                o << std::setw(20) << "1.0" << "\n";
+            }
 
     // IGA_REFINE_SOLID
     o << "*IGA_REFINE_SOLID\n";
     o << "$      rid      rtyp\n";
-    o << std::setw(w9) << "&id" << std::setw(w9) << "2" << "\n";
+    o << std::setw(w10) << "&id" << std::setw(w10) << "2" << "\n";
     o << "$    hrtyp        rr        rs        rt\n";
-    o << std::setw(w9) << "2" << std::setw(w9) << "&rr" << std::setw(w9) << "&rs" << std::setw(w9) << "&rt" << "\n";
-    o << "$      itr       its       itt\n";
-    o << std::setw(w9) << "2" << std::setw(w9) << "2" << std::setw(w9) << "2" << "\n";
+    o << std::setw(w10) << "2" << std::setw(w10) << "&rr" << std::setw(w10) << "&rs" << std::setw(w10) << "&rt" << "\n";
+    o << "$       tr        ts        tt\n";
+    for (int p : {pr, ps, pt}) o << std::setw(w10) << std::max(2, p);   // 목표 차수 — 2 가 가장 낮다(적지 않은 때와 같다)
+    o << "\n";
 
     o << "*END\n";
     return o.str();
@@ -14925,7 +14955,7 @@ bool ModelAssembler::applyIGA(const IGAOperation& op, const std::string& outputP
     // with targetPid set. PID-only targets pass through unchanged.
     // ★제목은 리더의 파트 표(맨 *PART)와 파트 카드 걸음(*PART_CONTACT · _INERTIA …)에서 읽는다(2026-12-26 — 예전엔 옵션이 붙은 카드의 파트가 「matched 0 parts」 였다).
     //   주 덱에 맞는 제목이 없으면 인클루드의 파트 카드를 본다. 고른 파트는 번호로 고른 때와 같은 관문을 지난다(요소가 인클루드에 있거나 나뉘어 있으면 멈춘다).
-    //   층 파트는 카드에 MID 가 없어 감싸면 물성이 0 인 재질이 된다 — 제목으로는 고르지 않고 그렇게 말한다
+    //   층 파트는 카드에 MID 가 없어 감쌀 수 없다 — 제목으로는 고르지 않고 그렇게 말한다. 번호로 적으면 아래에서 rc 1 이다
     std::map<int, std::string> titles, includeTitles, layered;
     for (const auto& [pid, part] : baseMesh_.parts) titles.emplace(pid, part.name);
     for (const auto& p : part_cards::parts(rawLines_)) (p.layered ? layered : titles).emplace(p.pid, p.name);
@@ -14956,7 +14986,7 @@ bool ModelAssembler::applyIGA(const IGAOperation& op, const std::string& outputP
         if (!pids.empty() && !targetsReachable(pids, "iga")) return false;
         std::string plies;
         for (const auto& [pid, title] : matched(layered)) plies += (plies.empty() ? "" : ", ") + std::to_string(pid);
-        if (!plies.empty()) plies = "PID " + plies + " 은 층마다 재질을 적는 파트라 제목으로 고르지 않는다(감싸려면 target_pid 로 적는다 — 그 재질은 물성이 0 이다)";
+        if (!plies.empty()) plies = "PID " + plies + " 은 층마다 재질을 적는 파트라 감쌀 수 없다(베낄 재질 하나가 없다)";
         if (!plies.empty() && !hits.empty()) infoMessages.push_back("[WARN] iga: " + plies);
         for (const auto& [pid, title] : hits) {
             IGATargetConfig resolved = tgt;
@@ -14974,122 +15004,275 @@ bool ModelAssembler::applyIGA(const IGAOperation& op, const std::string& outputP
         }
     }
 
+    // ★격자 후보(2026-12-28) — `scan_element_size` · `scan_offset` 의 짝마다 IGA 파일 한 벌과, 그것을 산출 덱에 붙여 읽는 덱 하나를 낸다. LS-DYNA 가 격자의 자리에
+    //   따라 시작하지 못하는 일이 있어, 짧게 돌려 살아나는 짝을 고르는 데 쓴다. 산출 덱은 하나만 쓰고(IGA 인클루드가 없다) 후보 덱이 그것을 끌어온다
+    struct Cand { double size, offset; std::string tag; long long cells = 0; std::vector<std::string> files; };   // size · offset 이 음수면 대상의 것
+    std::vector<Cand> cands;
+    const bool scan = !op.scanElementSize.empty() || !op.scanOffset.empty();
+    if (scan) {
+        const std::vector<double> own{-1.0};
+        for (double size : op.scanElementSize.empty() ? own : op.scanElementSize)
+            for (double off : op.scanOffset.empty() ? own : op.scanOffset) {
+                char tag[8];
+                snprintf(tag, sizeof tag, "_c%02d", static_cast<int>(cands.size()) + 1);
+                cands.push_back({size, off, tag});
+            }
+        if (igaScan_) {
+            errorMessage_ = "iga: 격자 후보(scan_element_size · scan_offset)는 한 실행에 iga 항목 하나만 낼 수 있다 — 후보 파일의 이름이 겹친다";
+            return false;
+        }
+        igaScan_ = true;
+    } else {
+        cands.push_back({-1.0, -1.0, ""});
+    }
+
     for (const auto& tgt : effectiveTargets) {
         int pid = tgt.targetPid;
 
-        // 1. Compute bounding box
-        double xmin = std::numeric_limits<double>::max();
-        double xmax = -std::numeric_limits<double>::max();
-        double ymin = std::numeric_limits<double>::max();
-        double ymax = -std::numeric_limits<double>::max();
-        double zmin = std::numeric_limits<double>::max();
-        double zmax = -std::numeric_limits<double>::max();
-
-        auto nodeIds = getPartNodeIds(pid);
-        // Always merge addedElements_ nodes (handles post-replace/restack cases)
-        for (const auto& ae : addedElements_) {
-            if (ae.pid != pid) continue;
-            for (int ni = 0; ni < 8; ++ni) {
-                int nid = ae.nodeIds[ni];
-                if (nid <= 0) continue;
-                nodeIds.insert(nid);
-            }
-        }
+        // 1. 대상의 요소 — 앞 op 이 지운 요소는 빼고 더한 요소는 넣는다(2026-12-28 — 예전엔 지운 요소의 절점까지 상자에 넣었다)
+        std::vector<Element> solids;
+        size_t others = 0;
+        const std::set<int> nodeIds = igaElements(pid, solids, others);
         if (nodeIds.empty()) {
             errorMessage_ = "IGA: part " + std::to_string(pid) + " has no elements";
             return false;
         }
         if (elementNodesRefused("iga", {pid}, "상자의 자리")) return false;   // 예전엔 못 찾은 절점을 건너뛰어 상자가 1.8e+308 · 매개변수가 -nan 이었다(rc 0 · 2026-12-23)
 
-        // Iterate all active nodes
-        for (int nid : nodeIds) {
-            Vector3D pos;
-            if (!curNodePos(nid, pos)) continue;   // 지금 자리(더한 절점 · 앞 op 이 옮긴 주 덱 절점 · 원 자리 — δ8a M7)
-            if (pos.x < xmin) xmin = pos.x;
-            if (pos.x > xmax) xmax = pos.x;
-            if (pos.y < ymin) ymin = pos.y;
-            if (pos.y > ymax) ymax = pos.y;
-            if (pos.z < zmin) zmin = pos.z;
-            if (pos.z > zmax) zmax = pos.z;
-        }
+        Vector3D lo, hi;
+        igaBox(nodeIds, lo, hi);
+        const double xmin = lo.x, xmax = hi.x, ymin = lo.y, ymax = hi.y, zmin = lo.z, zmax = hi.z;
+        igaBoxes_.push_back({pid, lo, hi});
 
-        // 2. Element size per axis (used for NURBS refinement)
-        double rr = (tgt.elementSizeR > 0.0) ? tgt.elementSizeR : tgt.elementSize;
-        double rs = (tgt.elementSizeS > 0.0) ? tgt.elementSizeS : tgt.elementSize;
-        double rt = (tgt.elementSizeT > 0.0) ? tgt.elementSizeT : tgt.elementSize;
-
-        // 3. Compute bbox offset per axis (stored as separate Rofr/Rofs/Roft params)
-        // Priority: bbox_scale_r/s/t > bbox_scale > offset >= 0 > auto (element_size)
-        double lenR = xmax - xmin;
-        double lenS = ymax - ymin;
-        double lenT = zmax - zmin;
-
-        auto computeOff = [&](double scaleAxis, double len, double elemSize) -> double {
-            // Effective axis scale: per-axis > uniform scale > disabled
-            double sc = (scaleAxis > 0.0) ? scaleAxis
-                      : (tgt.bboxScale > 0.0) ? tgt.bboxScale : 0.0;
-            if (sc > 0.0) {
-                // offset = half of the extra length added by scaling
-                return (sc - 1.0) / 2.0 * len;
-            }
-            if (tgt.offset >= 0.0) {
-                return tgt.offset;       // fixed offset (uniform)
-            }
-            return elemSize;             // auto = element_size per axis
-        };
-
-        double offR = computeOff(tgt.bboxScaleR, lenR, rr);
-        double offS = computeOff(tgt.bboxScaleS, lenS, rs);
-        double offT = computeOff(tgt.bboxScaleT, lenT, rt);
-
-        // 3. Allocate new IDs
+        // 2. 번호와 재질 — 재질을 못 찾으면 멈춘다(2026-12-28). 예전엔 물성이 모두 0 인 *MAT_ELASTIC 을 쓰고 rc 0 이었다
+        // 섹션 번호는 제 커서로 낸다(2026-12-28 — 예전엔 파트 번호를 그대로 써서, 파트보다 섹션이 많은 덱에서 있는 섹션과 겹쳤다)
         int newId = bumpId(maxPartId_, "파트 번호");
-        if (newId > maxSectionId_) maxSectionId_ = newId;
-
-        // 4. Find original MID and copy material
+        int newSec = bumpId(maxSectionId_, "섹션 번호");
         int origMid = partMidAnywhere(pid);   // 옵션이 붙은 *PART · 인클루드 안의 *PART 도(2026-12-26 — 예전엔 맨 *PART 만 보아 0 물성 재질을 말없이 냈다)
         int newMid = bumpId(maxMaterialId_, "재질 번호");
-        std::string matBlock;
-        if (origMid > 0) {
-            matBlock = extractMaterialBlock(origMid, newMid, deckFieldWidth(rawLines_));
-            const std::string why = stackedNeighborAfter(origMid);
-            if (!why.empty()) {
-                errorMessage_ = "iga: " + why;
-                return false;
+        const std::string matBlock = origMid > 0 ? extractMaterialBlock(origMid, newMid, deckFieldWidth(rawLines_)) : std::string();
+        if (matBlock.empty()) {
+            errorMessage_ = "iga: PID " + std::to_string(pid) + " 의 재질을 찾지 못했다 — " +
+                (origMid > 0 ? "MID " + std::to_string(origMid) + " 의 *MAT 카드가 덱에도 인클루드에도 없다(번호를 매개변수로 적은 *MAT 카드는 읽지 못한다)"
+                             : std::string("*PART 카드에서 MID 를 읽지 못했다(층마다 재질을 적는 파트에는 베낄 재질 하나가 없다)")) +
+                ". 출력 파일을 쓰지 않았습니다";
+            return false;
+        }
+        if (const std::string why = stackedNeighborAfter(origMid); !why.empty()) {
+            errorMessage_ = "iga: " + why;
+            return false;
+        }
+        const IGASource with = igaSource(pid, origMid);
+        if (!with.eosid.empty() || !with.tmid.empty())
+            infoMessages.push_back("  IGA: 원 파트의 " + (with.eosid.empty() ? std::string() : "EOSID " + with.eosid) + (with.eosid.empty() || with.tmid.empty() ? "" : " · ") +
+                                   (with.tmid.empty() ? std::string() : "TMID " + with.tmid) + " 를 새 파트에도 적었다");
+        if (!with.addOns.empty()) {
+            std::string names;
+            for (const auto& k : with.addOns) names += (names.empty() ? "" : " · ") + k;
+            infoMessages.push_back("[WARN] iga: PID " + std::to_string(pid) + " 의 재질에 덧붙인 " + names + " 는 새 재질(MID " + std::to_string(newMid) +
+                                   ")에 옮기지 않았다 — 파단 · 손상 같은 것이 IGA 파트에는 없다. 필요하면 새 번호로 한 장 더 적으십시오");
+        }
+        if (const auto refs = igaPartRefs(pid); !refs.empty()) {
+            std::string names;
+            for (size_t k = 0; k < refs.size() && k < 8; ++k) names += (k ? " · " : "") + refs[k];
+            infoMessages.push_back("[WARN] iga: PID " + std::to_string(pid) + " 를 번호로 적은 카드에 새 IGA 파트(PID " + std::to_string(newId) + ")는 들지 않는다 — " + names +
+                                   (refs.size() > 8 ? " …" : "") + ". 초기 속도 · 접촉 · 하중이 IGA 파트에도 걸려야 하면 직접 더하고, 먹는지 짧게 돌려 확인하십시오");
+        }
+        if (tgt.styp >= 0 && tgt.styp <= 3)
+            infoMessages.push_back("[WARN] iga: PID " + std::to_string(pid) + " — styp " + std::to_string(tgt.styp) +
+                                   " 은 계산 중에 에너지가 수십 ~ 수백 배로 커진 일이 있다(LS-DYNA R16.1.1 실측). 기본값 4 를 권한다");
+        igaShapeNotes(pid, solids, others);
+
+        // 3. 후보마다 상자와 파일 하나
+        for (auto& c : cands) {
+            const double base = c.size > 0.0 ? c.size : tgt.elementSize;
+            const double rr = (tgt.elementSizeR > 0.0) ? tgt.elementSizeR : base;
+            const double rs = (tgt.elementSizeS > 0.0) ? tgt.elementSizeS : base;
+            const double rt = (tgt.elementSizeT > 0.0) ? tgt.elementSizeT : base;
+
+            // Compute bbox offset per axis (stored as separate Rofr/Rofs/Roft params)
+            // Priority: bbox_scale_r/s/t > bbox_scale > offset >= 0 > auto (element_size)
+            auto computeOff = [&](double scaleAxis, double len, double elemSize) -> double {
+                // Effective axis scale: per-axis > uniform scale > disabled
+                double sc = (scaleAxis > 0.0) ? scaleAxis
+                          : (tgt.bboxScale > 0.0) ? tgt.bboxScale : 0.0;
+                if (sc > 0.0) {
+                    // offset = half of the extra length added by scaling
+                    return (sc - 1.0) / 2.0 * len;
+                }
+                if (c.offset >= 0.0) return c.offset;
+                if (tgt.offset >= 0.0) {
+                    return tgt.offset;       // fixed offset (uniform)
+                }
+                return elemSize;             // auto = element_size per axis
+            };
+            const double offR = computeOff(tgt.bboxScaleR, xmax - xmin, rr);
+            const double offS = computeOff(tgt.bboxScaleS, ymax - ymin, rs);
+            const double offT = computeOff(tgt.bboxScaleT, zmax - zmin, rt);
+            auto spans = [](double len, double size) { return std::max(1LL, std::llround(len / size)); };
+            c.cells += spans(xmax - xmin + 2 * offR, rr) * spans(ymax - ymin + 2 * offS, rs) * spans(zmax - zmin + 2 * offT, rt);
+
+            std::string content = generateIGAContent(
+                newId, newSec, newMid, pid,
+                xmin, xmax, ymin, ymax, zmin, zmax,
+                rr, rs, rt,
+                offR, offS, offT,
+                tgt.ir, tgt.styp, tgt.tollg,
+                tgt.pr, tgt.ps, tgt.pt,
+                tgt.nisr, tgt.niss, tgt.nist,
+                matBlock, with.eosid, with.tmid, deckFieldWidth(rawLines_));
+            const std::string tail = c.tag + "_iga_p" + std::to_string(pid) + ".k";
+            igaFiles_.push_back({outputPrefix + tail, basename + tail, content, !scan});
+            c.files.push_back(basename + tail);
+            ++igaCount_;
+
+            infoMessages.push_back("  IGA: part " + std::to_string(pid) +
+                " → " + basename + tail +
+                " (id=" + std::to_string(newId) +
+                ", mid=" + std::to_string(newMid) +
+                ", bb=[" + std::to_string(xmin) + "," + std::to_string(xmax) + "]×"
+                "[" + std::to_string(ymin) + "," + std::to_string(ymax) + "]×"
+                "[" + std::to_string(zmin) + "," + std::to_string(zmax) + "]"
+                ", off=[" + std::to_string(offR) + "," + std::to_string(offS) + "," + std::to_string(offT) + "]"
+                ", degree=[" + std::to_string(std::max(2, tgt.pr)) + "," + std::to_string(std::max(2, tgt.ps)) + "," + std::to_string(std::max(2, tgt.pt)) + "])");
+        }
+    }
+    if (!scan) return true;
+
+    // 4. 후보 덱과 표 — 후보 덱의 *KEYWORD 줄은 산출 덱의 것 그대로다(칸 폭 · 메모리)
+    std::string head = "*KEYWORD";
+    for (const auto& l : rawLines_)
+        if (deckscan::isKeywordLine(l)) { if (deckscan::keywordToken(l).rfind("*KEYWORD", 0) == 0) head = l; break; }
+    while (!head.empty() && (head.back() == '\r' || head.back() == ' ')) head.pop_back();
+    std::ostringstream table;
+    table << "candidate,deck,element_size,offset,cells\n";
+    auto num = [](double v) { std::ostringstream t; t << v; return t.str(); };
+    for (const auto& c : cands) {
+        const std::string deck = basename + c.tag + ".k";
+        const std::string size = c.size > 0.0 ? num(c.size) : "", off = c.offset >= 0.0 ? num(c.offset) : "";
+        std::string text = head + "\n$ iga 격자 후보 " + c.tag.substr(2) + " — element_size " + (size.empty() ? "(대상의 값)" : size) + " · offset " +
+                           (off.empty() ? "(대상의 값)" : off) + "\n*INCLUDE\n " + basename + ".k\n";
+        for (const auto& f : c.files) text += "*INCLUDE\n " + f + "\n";
+        igaFiles_.push_back({outputPrefix + c.tag + ".k", deck, text + "*END\n", false});
+        table << c.tag.substr(2) << "," << deck << "," << size << "," << off << "," << c.cells << "\n";
+    }
+    igaFiles_.push_back({outputPrefix + "_candidates.csv", basename + "_candidates.csv", table.str(), false});
+    infoMessages.push_back("  IGA: 격자 후보 " + std::to_string(cands.size()) + " 벌 — 표는 " + basename + "_candidates.csv. 후보 덱(" + basename + cands.front().tag +
+                           ".k …)을 LS-DYNA 로 짧게(초 단위 덱이면 명령줄에 endtime=3e-6) 돌려 살아나는 것을 고르십시오. " + basename + ".k 에는 IGA 파트가 없다");
+    return true;
+}
+
+// 원 파트의 번호를 적은 접촉 · 파트 세트 · 속도 · 하중 카드의 키워드(나온 차례 · 겹치지 않게). 그 카드는 새 IGA 파트를 담지 않는다(2026-12-28)
+std::vector<std::string> ModelAssembler::igaPartRefs(int pid) const {
+    std::vector<std::string> out;
+    auto put = [&](const std::string& kw) { if (std::find(out.begin(), out.end(), kw) == out.end()) out.push_back(kw); };
+    auto look = [&](const std::vector<std::string>& L, int fw) {
+        const auto card1 = rsContactCard1(L);
+        for (const auto& b : cardcut::blocks(L)) {
+            const int w = keywordFieldWidth(L[b.kwLine], fw) >= 20 ? 20 : 10;
+            if (const auto it = card1.find(b.kwLine); it != card1.end()) {
+                const auto f = cardcut::cut(L[it->second], w).f;
+                for (size_t q : {0u, 1u}) if (deckscan::fieldInt(f, q) == pid && deckscan::fieldInt(f, q + 2) == 3) put(b.kw);
+            } else if (partrefs::lines(L, b, fw, {pid}, [&](size_t, int) { put(b.kw); }, false)) {
+                continue;
             }
         }
+        for (const auto& set : ct_parseSets(L, fw))
+            if (set.type == "PART" && (ct_setContains(set, pid) || std::find(set.ids.begin(), set.ids.end(), pid) != set.ids.end())) put("*SET_PART(번호 " + std::to_string(set.id) + ")");
+    };
+    const int deckFw = deckFieldWidth(rawLines_);
+    look(rawLines_, deckFw);
+    for (const auto& f : incl_.files) look(f.lines, deckFieldWidth(f.lines));
+    return out;
+}
 
-        // 5. Generate IGA file content
-        std::string content = generateIGAContent(
-            newId, newMid, pid,
-            xmin, xmax, ymin, ymax, zmin, zmax,
-            rr, rs, rt,
-            offR, offS, offT,
-            tgt.ir, tgt.styp, tgt.tollg,
-            tgt.pr, tgt.ps, tgt.pt,
-            tgt.nisr, tgt.niss, tgt.nist,
-            matBlock, deckFieldWidth(rawLines_));
-        if (matBlock.empty())
-            infoMessages.push_back("  [WARN] iga: PID " + std::to_string(pid) + " 의 재질을 찾지 못했다(" + (origMid > 0 ? "MID " + std::to_string(origMid) + " 의 *MAT 카드가 덱에도 인클루드에도 없다" :
-                                   std::string("*PART 카드에 MID 가 없다")) + ") — IGA 파일의 *MAT_ELASTIC 은 물성이 모두 0 이다. 직접 채우십시오");
-
-        // 6. Build file paths
-        std::string igaBasename = basename + "_iga_p" + std::to_string(pid) + ".k";
-        std::string igaFullpath = outputPrefix + "_iga_p" + std::to_string(pid) + ".k";
-
-        igaFiles_.push_back({igaFullpath, igaBasename, content});
-        ++igaCount_;
-
-        infoMessages.push_back("  IGA: part " + std::to_string(pid) +
-            " → " + igaBasename +
-            " (id=" + std::to_string(newId) +
-            ", mid=" + std::to_string(newMid) +
-            ", bb=[" + std::to_string(xmin) + "," + std::to_string(xmax) + "]×"
-            "[" + std::to_string(ymin) + "," + std::to_string(ymax) + "]×"
-            "[" + std::to_string(zmin) + "," + std::to_string(zmax) + "]"
-            ", off=[" + std::to_string(offR) + "," + std::to_string(offS) + "," + std::to_string(offT) + "])");
+// 대상 파트의 지금 요소(솔리드는 solids 로 · 그 밖은 수만)와 그 절점
+std::set<int> ModelAssembler::igaElements(int pid, std::vector<Element>& solids, size_t& others) const {
+    std::set<int> nodeIds;
+    for (const auto& [eid, e] : baseMesh_.getElements()) {
+        if (e.partId != pid || removedElementIds_.count(eid)) continue;
+        baseMesh_.forEachElementNode(e, [&](int nid) { if (nid > 0) nodeIds.insert(nid); });
+        if (e.type == ElementType::QUAD4) ++others; else solids.push_back(e);
     }
-    return true;
+    for (const auto& ae : addedElements_) {
+        if (ae.pid != pid) continue;
+        Element shim;
+        shim.partId = pid;
+        shim.nodeIds = ae.nodeIds;
+        shim.type = ae.type;
+        for (int nid : ae.nodeIds) if (nid > 0) nodeIds.insert(nid);
+        solids.push_back(shim);
+    }
+    return nodeIds;
+}
+
+// 그 절점들의 지금 자리(더한 절점 · 앞 op 이 옮긴 주 덱 절점 · 원 자리 — δ8a M7)를 감싸는 상자
+void ModelAssembler::igaBox(const std::set<int>& nodeIds, Vector3D& lo, Vector3D& hi) const {
+    const double big = std::numeric_limits<double>::max();
+    lo = Vector3D(big, big, big);
+    hi = Vector3D(-big, -big, -big);
+    for (int nid : nodeIds) {
+        Vector3D p;
+        if (!curNodePos(nid, p)) continue;
+        lo = Vector3D(std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z));
+        hi = Vector3D(std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z));
+    }
+}
+
+// ★감싼 뒤에 다른 op 이 그 파트를 옮기거나 없앴나(2026-12-28) — IGA 파일의 상자는 감쌀 때의 자리다. 예전엔 옮긴 파트가 옛 자리의 상자 밖에 남은 덱을 rc 0 으로 냈다
+bool ModelAssembler::igaBoxesRefused() {
+    for (const auto& b : igaBoxes_) {
+        std::vector<Element> solids;
+        size_t others = 0;
+        const auto nodeIds = igaElements(b.pid, solids, others);
+        Vector3D lo, hi;
+        igaBox(nodeIds, lo, hi);
+        const double tol = 1e-9 * ((b.hi - b.lo).magnitude() + 1.0);
+        if (!nodeIds.empty() && (lo - b.lo).magnitude() <= tol && (hi - b.hi).magnitude() <= tol) continue;
+        errorMessage_ = "iga: PID " + std::to_string(b.pid) + (nodeIds.empty() ? " 의 요소를 뒤의 op 이 모두 없앴다" : " 를 뒤의 op 이 옮겼다") +
+                        " — IGA 의 상자는 감쌀 때의 자리에 있어 파트와 어긋난다. iga 항목을 맨 뒤로 옮겨 다시 돌리십시오. 출력 파일을 쓰지 않았습니다";
+        return true;
+    }
+    return false;
+}
+
+// 감싸기 전의 형상 점검과 부피(2026-12-28 · iga 수정 요청 A · B) — 떨어진 덩어리는 IGA 격자 하나가 이어 붙여 하중이 건너간다(요청자 실측 — 충격량이 44 % 틀렸다)
+void ModelAssembler::igaShapeNotes(int pid, const std::vector<Element>& solids, size_t others) {
+    const std::string who = "PID " + std::to_string(pid);
+    if (solids.empty() || others > 0)
+        infoMessages.push_back("[WARN] iga: " + who + " 에 솔리드가 아닌 요소가 " + std::to_string(others) + " 개 있다 — IGA 는 솔리드의 겉면으로 자른다");
+    if (solids.empty()) return;
+    if (const std::string why = figure::unknownFaceWhy(baseMesh_, {pid}); !why.empty()) {
+        infoMessages.push_back("[WARN] iga: " + who + " 의 형상을 점검하지 못했다 — " + why);
+        return;
+    }
+    const auto r = solidshape::inspect(solids, [&](int nid) { Vector3D p(0, 0, 0); curNodePos(nid, p); return p; });
+    auto num = [](double v) { std::ostringstream t; t << std::setprecision(6) << v; return t.str(); };
+    auto spot = [&](const Vector3D& p) { return "(" + num(p.x) + ", " + num(p.y) + ", " + num(p.z) + ")"; };
+    const double off = r.volume > 0 ? (r.enclosed - r.volume) / r.volume * 100.0 : 0.0;
+    infoMessages.push_back("  IGA: " + who + " 부피 " + num(r.volume) + "(요소 " + std::to_string(solids.size()) + " 개) · 자르는 겉면이 감싼 부피 " + num(r.enclosed) + " · 차이 " +
+                           num(std::fabs(off) < 5e-7 ? 0.0 : off) + " % — 겉면은 원 메시 그대로다");
+    if (r.inverted) infoMessages.push_back("[WARN] iga: " + who + " 에 부피가 음수인 요소가 " + std::to_string(r.inverted) + " 개 있다 — 절점 차례가 뒤집혔거나 요소가 접혔다");
+    if (std::fabs(off) > 0.01) infoMessages.push_back("[WARN] iga: " + who + " 의 요소 부피와 겉면이 감싼 부피가 " + num(off) + " % 다르다 — 요소가 겹치거나 접힌 자리가 있다");
+    if (r.lumps.size() > 1) {
+        std::string list;
+        for (size_t i = 0; i < r.lumps.size() && i < 6; ++i) {
+            const auto& l = r.lumps[i];
+            list += (i ? " / " : "") + std::string("부피 ") + num(l.volume) + "(요소 " + std::to_string(l.elements) + " 개, 가운데 " + spot(l.center) +
+                    (l.touch == 2 ? ", 변으로만 매달림" : l.touch == 1 ? ", 절점으로만 매달림" : ", 떨어짐") + ")";
+        }
+        if (r.lumps.size() > 6) list += " / …";
+        infoMessages.push_back("[WARN] iga: " + who + " — 면으로 이어진 한 덩어리가 아니다. " + std::to_string(r.lumps.size()) + " 덩어리다 — " + list +
+                               ". IGA 격자 하나가 덩어리들을 이어 붙여 하중이 건너간다. 덩어리마다 파트를 나누거나, 맞닿은 면의 절점을 합치십시오");
+    }
+    if (r.oddEdges) {
+        std::string at;
+        for (const auto& p : r.oddAt) at += (at.empty() ? "" : " · ") + spot(p);
+        infoMessages.push_back("[WARN] iga: " + who + " 의 겉면에 면이 둘이 아닌 변이 " + std::to_string(r.oddEdges) + " 개 있다(" + at + (r.oddEdges > r.oddAt.size() ? " …" : "") +
+                               ") — 변으로만 맞닿았거나 겉면이 닫히지 않았다. LS-DYNA 가 안팎을 가르지 못할 수 있다");
+    }
+    if (r.crowdedFaces)
+        infoMessages.push_back("[WARN] iga: " + who + " 에 요소 셋 이상이 함께 쓰는 면이 " + std::to_string(r.crowdedFaces) + " 개 있다 — 요소가 겹쳤다");
 }
 
 bool ModelAssembler::applyWarpageImpl(const WarpageOperation& op, double E, double nu, const std::string& configDir) {
