@@ -2615,7 +2615,7 @@ $#   ssid      msid     sstyp     mstyp
 
 거절 조건은 둘입니다 — 파트의 MID 가 `*MAT_RIGID`(= `*MAT_020`)이거나, 그 파트에 `*PART_INERTIA` 가 걸린 경우입니다.
 강체를 옵션이 붙은 카드(`*PART_CONTACT` …)로 적었거나 한 `*PART_INERTIA` 아래 둘째로 쌓았어도 같습니다(2026-12-26 — 이 전 판은 그 둘을 말없이 나눴습니다 · 종료 코드 0). 회귀 `test_part_card_places.py` R.
-`*PART` 의 번호 · MID 나 `*MAT_RIGID` 의 MID 를 `&변수` · `<식>` 으로 적었거나 재질 카드가 인클루드에 있어도 같습니다(2026-12-28 — 이 전 판은 말없이 나눴습니다). `*PARAMETER` 에서 값을
+`*PART` 의 번호 · MID 나 `*MAT_RIGID` 의 MID 를 `&변수` · `<식>` 으로 적었거나 재질 카드가 인클루드에 있어도(그 MID 가 변수라도) 같습니다(2026-12-28 — 이 전 판은 말없이 나눴습니다). `*PARAMETER` 에서 값을
 하나로 정하지 못하면 강체인지 보지 못했다고 `[WARN]` 으로 말합니다. 회귀 `test_part_card_parameter.py`.
 
 ### 새 층이 물려받는 것 — ELFORM·HGID·TMID

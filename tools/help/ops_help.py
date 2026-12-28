@@ -793,7 +793,7 @@ operations:
           "  넣고 IV 는 기둥 위 선형 보간 · SPC 는 함께 막은 자유도. 같은 자리 옮기기(지운 중간면 절점 → 같은 자리 새 절점)는 그대로. 전엔 새 층 절점이",
           "  세트 · 초기 속도에 없었다(rc 0)",
           "옵션이 붙은 카드(*PART_CONTACT …)의 파트도 HGID · TMID 를 물려주고, 그 강체와 한 *PART_INERTIA 아래 쌓인 둘째 파트도 rc 1 이다(2026-12-26 — 전엔 값을 잃었고 강체를 나눴다 · rc 0)",
-          "  *PART 의 번호 · SECID · MID · HGID 를 &변수 로 적었거나 강체 재질이 인클루드에 있어도 같다(2026-12-28 — 전엔 강체를 나누고 새 층이 ELFORM 1 · HGID 없이 태어났다 · rc 0)",
+          "  *PART 의 번호 · SECID · MID · HGID 를 &변수 로 적었거나 강체 재질이 인클루드에(그 번호를 &변수 로) 있어도 같다(2026-12-28 — 전엔 강체를 나누고 새 층이 ELFORM 1 · HGID 없이 태어났다 · rc 0)",
           "element_size · layers[].num_elements 의 음수는 쓰지 않는다 — 안 적은 것으로 보고 [WARN] 한 줄(2026-12-26 — 전엔 말없이 버렸다 · 산출은 그대로)"])
 op("update", "메시 편집", "dynain·k 파일의 *NODE 좌표로 모델 절점 좌표 덮어쓰기", "좌표갱신 dynain node",
    "KooRemapper update <config.yaml>",

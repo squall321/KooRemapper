@@ -6680,6 +6680,7 @@ bool ModelAssembler::applyRestack(const RestackOperation& op, double E, double n
         if (targetMid > 0) {
             std::set<int> rigidMids = rsCollectRigidMids(rawLines_);
             for (const auto& f : incl_.files) for (int m : rsCollectRigidMids(f.lines)) rigidMids.insert(m);   // 재질만 인클루드에 있는 파트(2026-12-28)
+            for (int m : rsCollectRigidMids(mergemat::solvedCards(rawLines_, incl_.files, false))) rigidMids.insert(m);   // 그 번호를 `&변수` 로 적었어도
             if (rigidMids.count(targetMid)) {
                 errorMessage_ = "restack: PID " + std::to_string(op.targetPid) +
                     " 는 *MAT_RIGID(MID " + std::to_string(targetMid) + ") 강체 파트입니다 —"
@@ -26662,6 +26663,7 @@ bool ModelAssembler::moveFilletTetsToNewParts(const std::vector<int>& tetIds) {
     {
         const RsSolvedLines solved(rawLines_, rsCollectBlocks(rawLines_), [&]() { return parameterLines(); });
         for (const auto* L : srcs) for (int m : rsCollectRigidMids(*L)) rigidMids.insert(m);
+        for (int m : rsCollectRigidMids(mergemat::solvedCards(rawLines_, incl_.files, false))) rigidMids.insert(m);   // 인클루드에 `&변수` 로 적은 것도
         for (const auto& [orig, kids] : byPid) { (void)kids; midOf[orig] = rsFindPartCard(rawLines_, orig).mid; }
     }
 

@@ -183,7 +183,7 @@ void includedParameterBlocks(const std::string& mainDeck, int mainFw, std::vecto
     }
 }
 
-std::vector<std::string> solvedCards(const std::vector<std::string>& mainLines, const std::vector<include_closure::File>& files) {
+std::vector<std::string> solvedCards(const std::vector<std::string>& mainLines, const std::vector<include_closure::File>& files, bool guess) {
     using Lines = std::vector<std::string>;
     const auto open = [](const std::string& l) { return (l.find('&') != std::string::npos || l.find('<') != std::string::npos) && l[0] != '$'; };
     std::vector<const Lines*> src{&mainLines};
@@ -227,7 +227,7 @@ std::vector<std::string> solvedCards(const std::vector<std::string>& mainLines, 
         if (cards[k].empty()) continue;
         const Lines mine = solve(solve(cards[k], params[k]), all);
         out.insert(out.end(), mine.begin(), mine.end());
-        if (std::none_of(mine.begin(), mine.end(), open)) continue;
+        if (!guess || std::none_of(mine.begin(), mine.end(), open)) continue;
         for (size_t o = 0; o < src.size(); ++o) {
             if (o == k || params[o].empty()) continue;
             const Lines other = solve(mine, params[o]);

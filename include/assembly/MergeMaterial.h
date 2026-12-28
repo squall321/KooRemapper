@@ -67,8 +67,8 @@ void parameterBlocks(const std::vector<std::string>& lines, int deckFw, std::vec
 void includedParameterBlocks(const std::string& mainDeck, int mainFw, std::vector<std::string>& out);
 // 번호를 `&변수` · `<식>` 으로 적은 카드의 값 판 — 주 덱과 인클루드(`readScan` 이 담은 줄)에서 그런 줄이 든 블록만 베껴 값으로 적는다(맨 앞은 주 덱의 *KEYWORD · 없으면 빈
 // 목록). 새 번호를 정하는 쪽이 인클루드 파일 하나처럼 더 센다(`Closure::solved`). 값은 그 파일의 정의(_LOCAL 포함)를 먼저, 없으면 덱 전체의 것을 쓴다. 정의마다 값이 다른
-// 이름은 다른 파일의 값마다 한 벌씩 담는다 — 넘치게 세면 번호가 더 위로 갈 뿐이다
-std::vector<std::string> solvedCards(const std::vector<std::string>& mainLines, const std::vector<include_closure::File>& files);
+// 이름은 다른 파일의 값마다 한 벌씩 담는다 — 넘치게 세면 번호가 더 위로 갈 뿐이다. 번호로 덱을 막는 쪽은 guess 를 꺼 값이 하나로 정해지는 것만 받는다
+std::vector<std::string> solvedCards(const std::vector<std::string>& mainLines, const std::vector<include_closure::File>& files, bool guess = true);
 
 using PidsOfMid = std::function<std::vector<int>(int)>;   // 그 MID 를 쓰는 파트들
 // 그 파트의 것인가. 옛 꼴의 첫 칸은 MID 다 — 그 MID 를 쓰는 파트가 덱에 없으면 PID 로 본다
