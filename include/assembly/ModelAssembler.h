@@ -319,6 +319,8 @@ public:
     // 그 파트 번호를 이 실행의 모델이 이미 쓰는가 — `*PART` 카드(주 덱 · 인클루드 · 덧붙인 덱 · 넣을 블록) · 리더의 파트 · 요소의 PID ·
     // 앞 battery 덱. 커서 창은 넣지 않는다(쓰인 번호만 — extract_surface 의 output_pid 거절 · 2026-11-22)
     bool partIdInUse(int pid) const;
+    // 줄들의 *CONSTRAINED_NODAL_RIGID_BODY(옵션 꼴까지)가 정의하는 PID — 파트 번호와 한 이름공간이다(단독 merge 도 쓴다 · 2026-12-28)
+    static std::vector<int> nodalRigidPids(const std::vector<std::string>& lines);
     // 줄들의 *PART(옵션 꼴까지) 카드가 정의하는 PID — 덱 차례. 파트를 정의하지 않는 꼴(*PART_MOVE · _SENSOR …)은 뺀다(단독 hfdamp 도 쓴다 · 2026-12-22)
     static std::vector<int> partCardPids(const std::vector<std::string>& lines);
     // 고른 파트가 다 있나 — *PART 카드로 본다(주 덱 · 앞 op 이 덧붙인 블록 · 인클루드 · battery 덱). 없으면 「PID N not found in model」. mainOnly 면
@@ -1124,6 +1126,7 @@ private:
     // 새 번호 커서 — `++커서` 대신 이것으로 낸다. 정수 상한이면 올리지 않고 `idOverflow_` 에 적는다(writeOutput 이 거절 · 2026-11-22)
     std::string idOverflow_;
     int bumpId(int& cursor, const char* what);
+    int nextPartId();   // 새 파트 번호 — 이미 쓰는 번호(partIdInUse)를 건너뛴다
 };
 
 // 요소·파트의 **절대 참조**를 본다 — 요소가 없는 파트를, 파트가 없는 섹션·재질을 가리키나.
@@ -1135,7 +1138,8 @@ private:
 //
 // 강건성 원칙은 `validation/ReferenceIntegrity.h` 의 것과 같다 — 칸 뜻이 확실한 카드만 보고,
 // 애매하면 `notChecked` 로 세고, ID 0 은 dangling 이 아니며, `*INCLUDE` 가 있으면 단정하지 않는다.
-ReferenceReport checkElementPartReferences(const std::vector<std::string>& lines);
+// solved — 번호를 `&변수` · `<식>` 으로 적은 카드의 값 판(`Closure::solved`). 그 섹션 · 재질도 정의로 센다
+ReferenceReport checkElementPartReferences(const std::vector<std::string>& lines, const std::vector<std::string>& solved = {});
 
 // ★격자 요소 카드(솔리드 · 셸 · 두께 셸 — 옵션 변형 · 2차 · COMPOSITE 까지)를 카드마다 한 번 — 정본 걸음(`ecBuildIndex` 와 같은 걸음)의
 //   공개 창구(2026-12-04 · 사용자 결정 「COMPOSITE 를 아는 걸음 전부」). 카드 경계는 `elementCardSpan`(2차 절점 수는 그 줄의 *PART ·

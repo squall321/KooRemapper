@@ -129,13 +129,14 @@ std::string rubberCurve(const std::string& card2, int width) {
     return carryover::realField(t, v) && v == 0 ? std::string() : t;
 }
 
-std::vector<std::string> withParameterValues(const std::vector<std::string>& lines, const std::vector<std::string>& params) {
+std::vector<std::string> withParameterValues(const std::vector<std::string>& lines, const std::vector<std::string>& params, bool counting) {
     if (params.empty() && std::none_of(lines.begin(), lines.end(), [](const std::string& l) { return l.find('<') != std::string::npos; })) return lines;   // `<0.3*2>` 는 정의 없이도 셈한다
     solver_export::Deck d;
     d.files = {""};
     d.includedBy = {-1};
     d.fieldWidth = deckFieldWidth(lines);
     d.scattered = true;   // 차례와 파일을 잃었다 — 이름마다 정의가 모두 같은 값일 때만 풀린다
+    d.counting = counting;
     d.lines = lines;
     d.lines.insert(d.lines.end(), params.begin(), params.end());   // 쓰는 자리 뒤의 정의도 읽는다
     for (size_t i = 0; i < d.lines.size(); ++i) {
@@ -219,7 +220,7 @@ std::vector<std::string> solvedCards(const std::vector<std::string>& mainLines, 
     const auto solve = [&](const Lines& L, const Lines& p) {
         Lines a = head;
         a.insert(a.end(), L.begin(), L.end());
-        a = withParameterValues(a, p);
+        a = withParameterValues(a, p, true);
         a.erase(a.begin(), a.begin() + static_cast<std::ptrdiff_t>(head.size()));
         return a;
     };

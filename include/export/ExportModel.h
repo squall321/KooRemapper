@@ -130,6 +130,7 @@ struct Deck {
     std::set<size_t> idLines;                  // resolveParameters · findIdLines 뒤 — 벌마다 ID 줄이 오는 `_ID` 카드의 ID 줄(제목이 &이름이나 수 하나뿐이어도)
     bool sealed = false;                       // 암호문(PGP)을 뺀 덱이다 — 없는 정의가 그 안에 있을 수 있다
     bool scattered = false;                    // 정의를 여러 파일에서 모아 차례와 파일을 잃은 덱이다 — 정의가 모두 같은 값인 이름만 풀고 *PARAMETER_LOCAL 의 이름은 풀지 않는다
+    bool counting = false;                     // 번호를 세려고 푼다 — 정수인 실수 값(<1.*3>)도 정수 글로 적는다(번호 칸의 훑기는 숫자만 읽는다)
     std::string title;                         // *TITLE 줄
     Analysis analysis = Analysis::None;
     std::string analysisUnread;                // 해석 종류를 정하는 칸인데 읽지 못한 것(「IMFLAG &imf」) — 비어 있지 않으면 analysis 는 Mixed 다

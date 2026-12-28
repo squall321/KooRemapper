@@ -314,6 +314,28 @@ def part_d(box):
     m = main + "*ELEMENT_SOLID" + parts[1] + "*ELEMENT_SOLID" + tail[0] + "*INCLUDE\ninc.k\n*PART" + tail[1]
     rc, o, log = box.run(m, refine(2, "    target_pids: [1, 5]\n"), files={"inc.k": inc})
     check("이웃이 인클루드에 있어도 센다 — 요소 3개(PID 2 2개 · PID 3 1개)", rc == 0 and len(warn(log)) == 1 and "요소 3개(PID 2 2개 · PID 3 1개)" in warn(log)[0], warn(log) or (rc, log[-300:]))
+    # 보 — 리더가 메시에 담지 않는다(2026-12-28 — 예전엔 말이 없었다). 모서리는 N1 · N2 하나다
+    cube = deck({**CUBE, 9: (2., 0., 0.)}, [("*ELEMENT_SOLID", 1, [HEX])])
+    row = lambda *v, w=8: "".join("%*s" % (w, x) for x in v)
+    beam = lambda *v, w=8, kw="*ELEMENT_BEAM": kw + "\n" + row(*v, w=w) + "\n"
+    put = lambda b: (cube.replace("*END", b + "*END"), {})
+    inc = lambda b, head="*KEYWORD\n", main="": (cube.replace("*END", main + "*INCLUDE\ninc.k\n*END"), {"inc.k": head + b})
+    par = lambda n, v: "*PARAMETER\n%-10s%10d\n" % ("I " + n, v)
+    one, two = "요소 1개(PID 7 1개)", "요소 2개(PID 7 2개)"
+    for name, (t, files), want in (
+            ("모서리에 놓인 보", put(beam(1, 7, 2, 3)), one), ("보 둘", put(beam(1, 7, 2, 3) + row(2, 7, 3, 7) + "\n"), two),
+            ("번호가 솔리드와 같은 보와 방향 절점 N3", put(beam(1, 7, 2, 3, 9)), one), ("면의 대각선을 잇는 보 — 모서리가 아니다", put(beam(1, 7, 1, 3)), None),
+            ("절점 하나만 나눈 보 — N3 이 모서리를 이뤄도", put(beam(1, 7, 2, 9, 3)), None), ("쉼표 줄", put("*ELEMENT_BEAM\n1,7,2,3\n"), one),
+            ("옵션 카드(_THICKNESS)가 딸린 보 둘", put("*ELEMENT_BEAM_THICKNESS\n" + (row(1, 7, 2, 3) + "\n" + row(*["0.1"] * 5, w=16) + "\n") + (row(2, 7, 3, 7) + "\n" + row(*["0.1"] * 5, w=16) + "\n")), two),
+            ("스무 칸 블록(+)", put(beam(1, 7, 2, 3, w=20, kw="*ELEMENT_BEAM +")), one), ("번호를 &변수 로 적은 보", put(par("n", 3) + beam(1, 7, 2, "&n")), one),
+            ("&변수 와 수가 섞인 블록", put(par("e", 1) + beam("&e", 7, 2, 3) + row(2, 7, 3, 7) + "\n"), two), ("첫 *END 뒤의 보", (cube + beam(1, 7, 2, 3), {}), None),
+            ("인클루드의 보", inc(beam(1, 7, 2, 3)), one), ("머리 줄이 없는 인클루드", inc(beam(1, 7, 2, 3), ""), one), ("폭이 다른 인클루드(LONG)", inc(beam(1, 7, 2, 3, w=20), "*KEYWORD LONG=Y\n"), one),
+            ("폭이 다른 인클루드(I10)", inc(beam(1, 7, 2, 3, w=10), "*KEYWORD I10=Y\n"), one), ("같은 인클루드를 두 번", inc(beam(1, 7, 2, 3), main="*INCLUDE\ninc.k\n"), one),
+            ("인클루드의 *END 뒤", inc("*END\n" + beam(1, 7, 2, 3)), None)):
+        for ratio in (2, 3):
+            rc, o, log = box.run(t, refine(ratio, "    target_pid: 1\n"), files=files)
+            got = warn(log)
+            check("1:%d %s — %s" % (ratio, name, want or "말하지 않는다"), rc == 0 and o and (len(got) == 1 and want in got[0] and "보 %s개는" % want[3] in got[0] if want else not got), (rc, got, log[-200:]))
 
 
 def unit(a, b):

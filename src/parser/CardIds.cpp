@@ -294,11 +294,12 @@ void references(const std::vector<std::string>& L, int fw, const std::function<v
             }
             continue;
         }
-        if (kw == "*PART_MOVE") {                         // PID(8) XMOV YMOV ZMOV(16) CID IFSET(8) — IFSET 1 이면 PID 가 파트 세트다
+        if (kw == "*PART_MOVE") {                         // PID · XMOV YMOV ZMOV · CID · IFSET — 정수 칸은 8(I10 이면 10) · 실수 칸은 16, LONG 이면 모두 20. IFSET 1 이면 PID 가 파트 세트다
+            const size_t i = static_cast<size_t>(keywordFieldWidth(L[b.kwLine], fw)), r = static_cast<size_t>(realFieldWidth(static_cast<int>(i)));
             for (size_t li : b.data) {
                 std::vector<std::string> f;
                 if (cards::commaCard(L[li])) f = cells(static_cast<size_t>(std::find(b.data.begin(), b.data.end(), li) - b.data.begin()));
-                else for (const auto& [at, n] : {std::pair<size_t, size_t>{0, 8}, {8, 16}, {24, 16}, {40, 16}, {56, 8}, {64, 8}}) f.push_back(at < L[li].size() ? deckscan::trim(L[li].substr(at, n)) : std::string());
+                else for (const auto& [at, n] : {std::pair<size_t, size_t>{0, i}, {i, r}, {i + r, r}, {i + 2 * r, r}, {i + 3 * r, i}, {2 * i + 3 * r, i}}) f.push_back(at < L[li].size() ? deckscan::trim(L[li].substr(at, n)) : std::string());
                 if (whole(f, 5) == 1) say('p', whole(f, 0), li);
             }
             continue;

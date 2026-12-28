@@ -550,6 +550,7 @@ void resolveParameters(Deck& d, std::vector<Mark>& marks) {
             const std::string body = stripped(l);
             const bool title = r < titles || (kw == "*PART" && r % 2 == 0) || (r == 0 && starts(kw, "*PART_") && kw != "*PART_MOVE"), idRow = !title && cards::has(kw, "_ID") && (r == 0 || starts(kw, "*DATABASE_HISTORY_") || d.idLines.count(j));     // 글이 오는 줄(ID 줄은 번호 칸 뒤) — &이름 이 변수가 아닐 수 있다
             std::map<size_t, std::string> cell;              // 값을 적지 못한 칸 — & 의 자리 → 칸을 통째로 차지한 변수
+            auto counted = [&](const Value& v) { return d.counting && v.type == 'R' && v.r == std::floor(v.r) && std::fabs(v.r) < 2e9 ? whole(static_cast<long long>(v.r)) : v; };
             // 글 하나(줄의 at 째 글자부터)가 통째로 변수나 식인가 — 그러면 그 값을, 아니면 빈 글
             auto valueOf = [&](std::string s, size_t w, size_t at) {
                 at += s.find('&');
@@ -557,14 +558,14 @@ void resolveParameters(Deck& d, std::vector<Mark>& marks) {
                 const bool minus = s[0] == '-';
                 std::string name = s.substr(s[0] == '-' || s[0] == '+');
                 if (name.size() > 2 && name[0] == '<' && name.back() == '>') {
-                    const Value v = t.solve(name.substr(1, name.size() - 2), j);
+                    const Value v = counted(t.solve(name.substr(1, name.size() - 2), j));
                     bool cut = false;
                     const std::string o = v.type ? written(v, minus, w, cut) : std::string();
                     if (cut) rounded.insert(name);
                     return o;
                 }
                 if (name.size() < 2 || name[0] != '&' || !std::all_of(name.begin() + 1, name.end(), nameChar)) return std::string();
-                const Value v = t.find(name.substr(1), j);
+                const Value v = counted(t.find(name.substr(1), j));
                 bool cut = false;
                 const std::string o = v.type ? written(v, minus, w, cut) : std::string();
                 if (cut) rounded.insert(name);
@@ -590,7 +591,7 @@ void resolveParameters(Deck& d, std::vector<Mark>& marks) {
                 // [p, p + w) 칸이 통째로 변수면 그 값을 적는다 — 요소 줄은 그 낱말의 끝에, 거기 들지 않으면(다른 줄은 늘) 칸의 끝에 맞춘다
                 auto fill = [&](size_t p, size_t w, bool narrow = false) {
                     const std::string c = p < out.size() ? out.substr(p, w) : std::string();
-                    if (c.find_first_of(title || idRow ? "&" : "&<") == std::string::npos) return false;   // `<p*1.0>` 처럼 & 없는 식도 값이다(제목의 글은 두고)
+                    if (c.find_first_of(title || (idRow && p > 0) ? "&" : "&<") == std::string::npos) return false;   // `<p*1.0>` 처럼 & 없는 식도 값이다(제목의 글은 두고)
                     const std::string word = deckscan::trim(c), v = valueOf(c, narrow ? word.size() : w, p);
                     if (v.empty()) return false;
                     size_t end = c.find(word) + word.size();
@@ -608,10 +609,12 @@ void resolveParameters(Deck& d, std::vector<Mark>& marks) {
                 } else if (kw.find("_COMPOSITE") != std::string::npos || (kw != "*ELEMENT_BEAM" && !starts(kw, "*ELEMENT_SOLID") && !starts(kw, "*ELEMENT_SHELL") && !starts(kw, "*ELEMENT_TSHELL")))
                     for (size_t p = 0; p < out.size(); p += num) fill(p, num, true);       // 칸을 모르는 줄(층 · 보의 옵션 카드)이 섞인다 — 낱말의 자리 안에서만
                 else                                          // 정수 칸의 줄과, 두께 · 각 · 축처럼 실수 칸만 있는 줄 — 실수 변수면 실수 칸부터 본다
-                    for (size_t a = 0; (a = out.find('&', a)) != std::string::npos; ++a) {
-                        size_t q = a + 1;
-                        while (q < out.size() && nameChar(out[q])) ++q;
-                        const bool real = t.find(out.substr(a + 1, q - a - 1), j).type == 'R';
+                    for (size_t a = 0; (a = out.find_first_of("&<", a)) != std::string::npos; ++a) {
+                        const size_t close = out[a] == '<' ? out.find('>', a) : a;
+                        if (close == std::string::npos) continue;
+                        size_t q = close + 1;
+                        while (out[a] == '&' && q < out.size() && nameChar(out[q])) ++q;
+                        const bool real = (out[a] == '<' ? t.solve(out.substr(a + 1, close - a - 1), j) : t.find(out.substr(a + 1, q - a - 1), j)).type == 'R';
                         if (real && fill(a / rw * rw, rw)) continue;
                         if (!fill(a / num * num, num) && q > (a / num + 1) * num) fill(a / rw * rw, rw);      // 정수 칸에 걸쳐 있으면 실수 칸이다
                     }

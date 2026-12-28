@@ -227,10 +227,14 @@ public:
     ~FlatDeck();
     // 주 덱을 읽어 닫힘을 펼친다. 펼칠 것이 없으면 true(활성 아님). 펼칠 수 없으면 false 와 까닭.
     bool make(const std::string& mainPath, std::string& why);
+    // 펼치는 대신 *NODE · *ELEMENT 블록의 `&변수` · `<식>` 을 값으로 적은 사본을 쓴다 — 메시를 다시 쓰는 op 의 리더(tetremesh · meshfix)는 수만 읽어 그 절점 · 요소를
+    // 잃었다(2026-12-28). 그런 줄이 없으면 true(활성 아님 — 흘려 읽기만 한다). 값을 정할 수 없는 칸이 있으면 false 와 까닭.
+    bool makeSolvedMesh(const std::string& mainPath, std::string& why);
     bool active() const { return !tmp_.empty(); }
     const std::string& path() const { return active() ? tmp_ : main_; }
     size_t files() const { return files_; }     // 펼쳐 넣은 인클루드 파일 수
 private:
+    bool write(const std::vector<std::string>& lines, const std::string& what, std::string& why);   // 임시 덱 — what 은 까닭의 글에 쓴다
     std::string main_, tmp_;
     size_t files_ = 0;
 };

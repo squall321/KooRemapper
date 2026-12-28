@@ -92,8 +92,10 @@ def main():
 
     print("② 점용접 연결")
 
-    def weld(con, name="*MAT_SPOTWELD_DAIMLERCHRYSLER", dmg=0):
-        return [("c", 1, "7.8e-9", "2.1e5", "0.3"), ("c", "0.1", 5), ("c", "0.2", 5, 5, con, 0, 0, dmg)] + ([("c", 5)] if dmg == -1 else [])
+    # Card 3 은 RS ASFF (빈 칸) TRUE_T CON_ID RFILTF JTOL DMGOPT(Vol_II *MAT_100_DA). 예전엔 이 시험도 바이너리도 빈 칸을 세지 않아 TRUE_T 를 연결 번호로 읽었다. TRUE_T 에
+    # 덱에 있는 다른 연결의 번호를 적어 그것을 가른다
+    def weld(con, dmg=0, mid=1, true_t="6.0"):
+        return [("c", mid, "7.8e-9", "2.1e5", "0.3"), ("c", "0.1"), ("c", "0.2", 0, "", true_t, con, 0, "-1.0", dmg)] + ([("c", "", "", "", 6)] if dmg == -1 else [])
     conn = lambda i: ["*DEFINE_CONNECTION_PROPERTIES", ("c", i, 1, 1, "", 3), ("c", "", 300, 1, "1.0", 1, 100, 100, 100), ""]  # noqa: E731
     add = lambda i, *mids: ["*DEFINE_CONNECTION_PROPERTIES_ADD", ("c", i)] + [l for m in mids for l in (("c", m, 300, 1, "1.0", 1, m, 100, 100), ("c", 1, 1, 1, 0, 0, 0, "0.1"))]  # noqa: E731
     CON = conn(5) + conn(6) + add(5, 3, 1, 2) + add(6, 1)
@@ -110,11 +112,13 @@ def main():
     for name, tail in (("", []), (" · 끝에 빈 줄", [""])):
         rc, log, t, r = run(base(mat=["*MAT_SPOTWELD_DAIMLERCHRYSLER_UNIAXIAL_TITLE", "용접"] + weld(5) + M3) + conn(5) + add(5, 3, 2) + tail)
         c.check("산출에 싣는 재질이 없는 덧붙임 카드는 싣지 않는다" + name, rc == 0 and cons(t) == (["5"], []) and "*DEFINE_CONNECTION_PROPERTIES_ADD" not in t, log + t)
-    two = weld(5, dmg=-1) + [("c", 2, "7.8e-9", "2.1e5", "0.3"), ("c", "0.1", 6), ("c", "0.2", 6, 6, 6)]
+    two = weld(5, dmg=-1) + weld(6, mid=2, true_t="5.0")
     rc, log, t, r = run(base(mat=["*MAT_100_DA"] + two + M3) + CON)
     c.check("한 키워드 아래 쌓인 재질(손상 줄 하나 더) — 연결 5 · 6", rc == 0 and cons(t)[0] == ["5", "6"], log + t)
     rc, log, t, r = run(base(mat=["*MAT_SPOTWELD_DAIMLERCHRYSLER"] + weld(5) + M3) + CON, parts="3")
     c.check("그 재질을 싣지 않으면 연결도 싣지 않는다", rc == 0 and cons(t) == ([], []), log + t)
+    rc, log, t, r = run(base(mat=["*MAT_100_DA"] + weld(0, true_t="5.0") + M3) + CON)
+    c.check("CON_ID 가 0 이고 TRUE_T 가 5.0 — 연결을 싣지 않는다", rc == 0 and cons(t) == ([], []) and not r.get("axes", {}).get("undefined"), log + t)
     rc, log, t, r = run(base() + CON)
     c.check("가리키는 재질이 없으면 싣지 않는다", rc == 0 and cons(t) == ([], []), log + t)
 
