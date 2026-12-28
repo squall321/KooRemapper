@@ -10585,9 +10585,9 @@ UG = Abaqus Analysis User's Guide 2016, ER = ANSYS Element Reference 18.2, gmsh 
     `*CONTACT_TIED_NODES_TO_SURFACE_OFFSET`)로, `*CONSTRAINED_TIED_NODES_FAILURE` 는 `*CONSTRAINED_NODE_SET` 의 DOF 7 로. 그대로 두면 앞엣것은 묶임이 rc 0 으로 사라지고
     뒤엣것은 거절당한다. 처음에 맞닿은 절점만 묶이고, 떨어진 뒤의 접촉과 묶이지 않은 절점의 접촉은 없다.
     붙은 두 쪽을 한 칸에 적는 `…_SINGLE_SURFACE_TIEBREAK` · `…_GENERAL_TIEBREAK` 는 묶음으로 옮길 수 없어(대상의 묶음은 두 쪽을 갈라 받는다) 보통 접촉으로 남기고 `dropped` 로 말한다.
-  - 두 면을 묶는 접촉(`*CONTACT_TIED_SURFACE_TO_SURFACE` 와 그 갈래 · 위의 `TIEBREAK`)은 SFSAT·SAST + SFSBT·SBST 가 음수면 starter 가 닿은 뒤에 묶는 접촉(`/INTER/TYPE10`)으로 읽는다. 처음부터 묶이지 않으므로 카드는
-    그대로 두고 `dropped` 로 말한다(2026-12-28 — 전엔 처음부터 묶는 `/INTER/TYPE2` 라고 했다). LS-DYNA 의 기본값인 SFSAT · SFSBT 1.0 을 빈 칸으로 적으면 뜻은 같고 `/INTER/TYPE2` 로 읽힌다. 카드의 두께로 묶는 거리가
-    정해지는 덱에서는 그 거리를 보고에 적는다. 절점 · 셸 모서리를 묶는 꼴은 음수 두께여도 `/INTER/TYPE2` 다.
+  - 두 면을 묶는 접촉(`*CONTACT_TIED_SURFACE_TO_SURFACE` 와 그 갈래 · 위의 `TIEBREAK`)은 SFSAT·SAST + SFSBT·SBST 가 음수면 starter 가 닿은 뒤에 묶는 접촉(`/INTER/TYPE10`)으로 읽어, 떨어진 채로 묶은 두 쪽이
+    발산하거나 묶이지 않는다. LS-DYNA 는 두께를 적으면 두 배율을 쓰지 않으므로 0 으로 고쳐 적어 처음부터 묶는 `/INTER/TYPE2` 로 읽히게 하고, 강성 배율(SFSA · SFSB — `/INTER/TYPE2` 가 쓰지 않는다)을 1.2 로 적어 묶는 거리를
+    LS-DYNA 의 0.6 × 두께의 합에 맞춘다(2026-12-28). 두께가 양수인데 카드의 배율로 셈한 거리가 그보다 짧을 때도 같다. 고친 것은 `target_detail.rewrites` 에 있고, 두께로 묶는 거리가 정해지는 덱에서는 그 거리를 보고에 적는다.
   - 세트와 그것을 가리키는 카드(2026-12-23) — 세트는 꼴마다 정한다. starter 가 읽는 꼴(`_ADD` · `_GENERAL` · `_COLUMN` · `_INTERSECT` …)은 그대로 두고, 못 읽거나 다르게 읽는
     꼴(`*SET_PART_LIST_GENERATE` · 쉼표로 적은 세트 …)은 푼 목록으로 적는다. 풀지 못한 세트는 빼고, 그것을 가리키는 카드도 같이 뺀다(둘 다 `dropped`). 덱에 없는 세트 ·
     파트 · 절점 · 곡선 · 좌표계 · 상자를 가리키는 카드와, 강체가 아닌 파트를 가리키는 강체 카드도 같다 — 그대로면 초기 속도와 벽은 rc 0 으로 **모델 전체**에 걸리고, 강제 운동과 절점 강체는 말없이

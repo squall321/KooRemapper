@@ -221,7 +221,7 @@ private:
     void softStiffness(size_t b, Ledger& led);
     int stiffMaterial() const;
     void timeCurves(Ledger& led);
-    void tieNotes(size_t b, Ledger& led);
+    void tieCard(size_t b, Ledger& led);
     void otherNotes(size_t b, Ledger& led);
     int unitCurve();
     void materialNeeds(size_t b, Ledger& led);
