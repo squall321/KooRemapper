@@ -37,6 +37,7 @@
        본면으로 보여 다리를 옆벽으로 뺐다 · 말이 없었다)
   F-22 ★두께가 반지름의 0.4 배 · 0.6 배인 두꺼운 호의 끝 벽도 옆면이다(2026-12-28 — 전엔 겉면이 끝 벽의 두 배가 넘을 때만 갈라, 끝 벽이 말없이 윗면에 남았다)
   F-23 ★둥글림보다 낮은 벌어진 벽은 가려지지 않아 윗면에 두되 [WARN] 으로 말한다(2026-12-28 — 전엔 말이 없었다). 벽이 곧으면 옆면이고, 벽이 없는 돔 · 꺾은 판에는 말하지 않는다
+  F-24 ★모서리를 둥글린 판을 45 도 넘게 기울인 것 — 끝 벽에서 판까지 매끄럽게 이어져 가르지 못하는데 말이 없었다(2026-12-28). F-4 의 각진 판처럼 [WARN] 으로 말한다
   F-25 ★발이 달린 판 — 안쪽 벽의 구배가 18 도를 넘으면 발바닥을 판의 끝으로 보아 바깥 벽을 말없이 윗면에 두었다(2026-12-28)
 
 usage: test_surface_sides.py <KooRemapper 바이너리>
@@ -368,6 +369,16 @@ def main():
         c.put("m.k", solid(n, at, tet, 0.0, ring)[0])
         quiet += [(n, tet, face) for face in ("top", "bottom") for g in [pull(face)] if "가리지 못해" in g[4] + g[5]]
     c.check("F-23 벽이 없는 돔 · 꺾은 판 · 컵에는 그 [WARN] 이 없다", not quiet, quiet)
+
+    bad = []
+    for tilt in (50.0, 60.0, 70.0):
+        for tet in both:
+            c.put("m.k", solid(*block(0, 0.4, 0.4), tet, tilt)[0])
+            for face in ("top", "bottom"):
+                rc, rc2, a, s, log, log2 = pull(face)
+                if rc or rc2 or a != s or not warned(log, "PID 1", "45°", "모두") or not warned(log2, "PID 1", "45°", "모두"):
+                    bad.append((tilt, tet, face, rc, rc2, a and len(a), log[-250:]))
+    c.check("F-24 ★모서리를 둥글린 판을 50 · 60 · 70 도 기울인 것 — 가르지 못한다고 [WARN] 으로 말한다", not bad, bad[:3])
 
     def feet(draft):                                        # 20 x 8 x 1 의 판 양 끝에 폭 3 · 높이 2 의 발 — 바깥 벽은 5 도, 안쪽 벽은 draft 도 벌어지고 바깥 위 모서리는 0.4 로 둥글다
         X = [2.33 * k for k in range(3)] + [7.0, 8.3, 9.6] + [9.6 + 0.4 * math.sin(math.pi / 8 * k) for k in (1, 2, 3, 4)]
