@@ -77,6 +77,7 @@ struct Config {
 struct Step {
     std::string to, json, model;                         // to — 이 걸음의 덱을 쓸 임시 파일 · model — 원래 덱의 이름
     bool first = false;                                  // 원래 덱을 읽는 걸음(줄 번호가 원래 덱의 것이다)
+    std::vector<int> added;                              // 이 걸음이 넣은 파트
 };
 
 // 이 op 이 전에 넣은 조각 — 표시 줄 사이(처음 · 끝 표시를 넣어 센다)와 그때 적어 둔 자리
@@ -1256,6 +1257,15 @@ int place(Config c, const std::string& yamlFile, ConsoleOutput& console, Step* s
         pl.T = a.T / b.T;
         pl.convert = c.fragUnits != c.deckUnits;
     }
+    if (step && !c.fragUnits.empty()) {                  // slots 의 단위는 부품 앱이 묶음에 적어 준 것이다 — 밀도가 다른 말을 하면 멈춘다(짚지 않으면 1000 배 가벼운 덱이 종료 코드 0 으로 나온다)
+        const double raw1 = median(raw), rd = median(all), rf = raw1 * pl.M / (pl.L * pl.L * pl.L);
+        if (raw1 > 0 && rd > 0 && std::fabs(std::log10(rf / rd)) >= 2.4) {
+            const std::string a = looksLike(raw1).name, b = looksLike(rd).name;
+            if (a != c.fragUnits || b != c.deckUnits)
+                return fail("적은 단위(" + c.fragUnits + " → " + c.deckUnits + ")로 바꾼 조각의 밀도 " + num(rf) + " 이 덱의 " + num(rd) + " 과 " + num(rf / rd, "%.3g") +
+                            " 배 다르다 — 밀도로 보면 조각은 " + a + " · 덱은 " + b + " 다. fragment_units 와 deck_units 를 확인한다");
+        }
+    }
     const bool lastUnits = reused.find("단위") != std::string::npos;
     if (c.fragUnits.empty() || lastUnits) {              // 손으로 적은 단위는 따지지 않는다. 지난번 단위로 바꾼 것은 옛 조각의 밀도와 견준다
         const double rf = median(raw) * pl.M / (pl.L * pl.L * pl.L), was = lastUnits ? median(came) : 0, rd = was > 0 ? was : median(all);
@@ -1608,7 +1618,7 @@ int place(Config c, const std::string& yamlFile, ConsoleOutput& console, Step* s
     j << "\n  ],\n  \"warnings\": [";
     for (size_t k = 0; k < warnings.size(); ++k) j << (k ? ", " : "") << q(warnings[k]);
     j << "]\n}\n";
-    if (step) step->json = j.str();
+    if (step) { step->json = j.str(); step->added = refs.newPids; }
     else if (!staged.writeText(reportPath, j.str(), why)) return fail("보고를 쓰지 못했다 — " + staged.unstage(why));
     else if (!staged.commit(outPath, why) || !staged.commit(reportPath, why)) return fail("산출을 바꿔 넣지 못했다 — " + staged.unstage(why));
     for (const auto& n : staged.takeNotes()) n.warn ? console.warning(n.text) : console.info(n.text);
@@ -1678,6 +1688,7 @@ int placeSlots(const Config& c, const std::string& yamlFile, ConsoleOutput& cons
     }
     staged_write::StagedFiles files, middle;             // middle — 걸음 사이의 덱. 끝나면 지운다
     std::string to, why, model = c.model;
+    std::map<int, std::string> came;                     // 앞 자리가 넣은 파트 → 그 자리의 이름
     std::ostringstream j;
     j << "{\n\"format\": \"kooremapper.place_fragment_slots\",\n\"version\": 1,\n\"by\": " << q(std::string("KooRemapper ") + kVersion + "+" + buildCommit())
       << ",\n\"model\": " << q(Platform::getFilename(c.model)) << ",\n\"output\": " << q(Platform::getFilename(outPath)) << ",\n\"slots\": [";
@@ -1686,6 +1697,8 @@ int placeSlots(const Config& c, const std::string& yamlFile, ConsoleOutput& cons
         const std::string mid = outPath + ".slot" + std::to_string(k + 1);
         if (!(last ? files.reserve(outPath, ".k", to, why) : middle.reserve(mid, ".k", to, why))) return fail("산출을 열 수 없다(" + outPath + ") — " + why);
         Config one = c.slots[k];
+        for (int p : one.targets)                        // 앞 자리를 바꾼 덱에는 있어도 원래 덱에는 없는 번호다 — 비우면 앞 자리의 상세가 말없이 사라진다
+            if (came.count(p)) return fail("자리 " + one.slot + ": 비울 파트 " + std::to_string(p) + " 이 원래 덱에 없다(자리 " + came[p] + " 가 넣은 파트의 번호다)");
         one.model = model;
         Step step;
         step.to = to;
@@ -1693,6 +1706,7 @@ int placeSlots(const Config& c, const std::string& yamlFile, ConsoleOutput& cons
         step.first = k == 0;
         if (const int rc = place(one, yamlFile, console, &step)) return rc;
         j << (k ? "," : "") << "\n{\"slot\": " << q(one.slot) << ", \"result\": " << step.json << "}";
+        for (int p : step.added) came.emplace(p, one.slot);
         if (k) middle.discard(outPath + ".slot" + std::to_string(k));
         model = to;
     }

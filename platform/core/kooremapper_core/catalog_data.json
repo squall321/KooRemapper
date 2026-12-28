@@ -16671,7 +16671,7 @@
           "path": "slots[].fragment_units",
           "type": "string",
           "required": false,
-          "desc": "Unit system of this fragment. Needs deck_units at the top level."
+          "desc": "Unit system of this fragment. Needs deck_units at the top level. Refused when the converted density is more than 250 times off the deck's and the densities point to another unit system."
         }
       ]
     },

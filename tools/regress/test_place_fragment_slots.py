@@ -144,6 +144,7 @@ def part_d():
     seg[-1:-1] = ["*SET_SEGMENT_TITLE", "top face", c10(70), c10(205, 206, 207, 208)]
     stops("둘째 자리의 메시에 건 세트는 번호와 제목을 대고 멈춘다", TOP + "slots:\n" + A + B, ["자리 right", "70", "top face"], {**FILES, "phone.k": seg})
     stops("없는 파트", TOP + "slots:\n" + A + B.replace("41", "77"), ["자리 right", "77"])
+    stops("앞 자리가 넣은 파트는 원래 덱에 없는 번호다", TOP + "slots:\n" + A + B.replace("41", "42"), ["자리 right", "42", "원래 덱에 없다", "자리 left"])
     far = B.replace("at: [14, 4, 1]", "at: [60, 4, 1]")
     assert far != B
     stops("딴 자리에 놓인 조각은 자리의 이름을 대고 멈춘다", TOP + "slots:\n" + A + far, ["자리 right", "만나지 않는다"])
@@ -167,6 +168,11 @@ def part_e():
     rc, log, _, out, rep = go(unit, {**FILES, "b.k": kg})
     mass = [x["result"]["placed"]["mass"] for x in rep["slots"]] if rep else []
     check("자리마다 제 단위에서 덱의 단위로 바꾼다", rc == 0 and len(mass) == 2 and T.near(mass[0], mass[1]), (mass, log))
+    for name, deck, frag in (("조각", "t-mm-s", "kg-mm-ms"), ("조각", "t-mm-s", "g-mm-ms"), ("덱", "kg-mm-ms", "t-mm-s")):
+        stops("%s의 단위를 틀리게 적으면(%s → %s) 밀도로 알아보고 멈춘다" % (name, frag, deck), TOP + "deck_units: " + deck + "\nslots:\n" + A + "    fragment_units: " + frag + "\n", ["자리 left", "밀도", "fragment_units"])
+    foam = T.solid_frag(pids=(1, 2), size=(4, 4, 1), rho="2.0e-11", mat=["*MAT_ELASTIC_TITLE", "foam", c10(1, "2.0e-11", "1.0", "0.1")])
+    rc, log, *_ = go(TOP + "deck_units: t-mm-s\nslots:\n" + A + "    fragment_units: t-mm-s\n", {**FILES, "a.k": foam})
+    check("단위는 맞고 재질이 가벼운 조각은 넣는다", rc == 0, log)
     dumped = "model: phone.k\noutput: out\nslots:\n- slot: left\n  fragment: a.k\n  target_pids:\n  - 40\n  at:\n  - 6\n  - 4\n  - 1\n- slot: right\n  fragment: b.k\n  target_pids:\n  - 41\n  at:\n  - 14\n  - 4\n  - 1\n"
     check("플랫폼이 쓰는 꼴(들여 쓰지 않은 대시)도 같은 덱이다", go(dumped)[3] == go(TOP + "slots:\n" + A + B)[3])
 
