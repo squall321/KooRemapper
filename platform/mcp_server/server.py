@@ -915,7 +915,7 @@ async def build_set_deck(
     config_file_id: Annotated[int, Field(ge=1, description="구성 파일(StepForge 의 setconfig/1 JSON)의 파일 id — 자리마다 원래 모양인지 상세인지가 적혀 있다.")],
     ctx: Context,
     bundle_file_ids: Annotated[list[int] | None, Field(max_length=SET_DECK_BUNDLES_MAX, description=(
-        f"켠 자리의 상세 묶음(부품 앱의 setdetail/1 zip) 파일 id 목록(0~{SET_DECK_BUNDLES_MAX}개). 묶음이 없는 자리는 원래 메시로 남고 cad_only 에 적힌다."))] = None,
+        f"켠 자리의 상세 묶음(부품 앱의 setdetail/1 zip) 파일 id 목록(0~{SET_DECK_BUNDLES_MAX}개). 켠 자리의 묶음이 하나라도 빠지면 짓지 않는다(bundle_mismatch). cad_only 는 묶음은 있으나 덱에 넣지 못한 자리다(까닭은 why)."))] = None,
     choices: Annotated[dict | None, Field(description=(
         'choice_needed 로 답한 것을 사람이 고른 값 — {"<자리>": {"pids": [원본 덱의 파트 번호], "level": "모델 수준", "alone": true(그 번호를 다른 자리와 나눠 쓰지 않는다는 확인)}}. '
         "needs 에 나온 칸만 적는다. 같은 원본 덱에서는 다음에도 이 고름을 쓴다."))] = None,
@@ -933,7 +933,7 @@ async def build_set_deck(
 
     choice_needed 면 값을 지어내지 말고 needs 를 사람에게 묻는다. 특히 pids(어느 파트를 바꿀지)와 alone 은 덱을 아는 사람이 정한다.
 
-    한도 — 묶음 합 1,000 MB. 같은 고름으로 다시 부르면 새로 짓지 않는다. 거절 — 묶음의 지문이 다름(bundle_mismatch), 펴 놓은 모양(not_installed), 단위(bad_units),
+    한도 — 묶음 합 1,000 MB. 같은 고름으로 다시 부르면 새로 짓지 않는다. 거절 — 켠 자리의 묶음이 없거나 지문이 다름(bundle_mismatch), 펴 놓은 모양(not_installed), 단위(bad_units),
     거울 배치(mirrored), 두 자리가 파트 번호를 나눠 씀(pid_shared), 이미 켠 덱(already_on), 빠진 인클루드(include_missing). 이웃과 절점을 나눠 쓰는 자리처럼
     이음을 옮길 수 없으면 잡이 실패하고 까닭이 get_job 의 error_summary 에 있다."""
     body: dict = {"files_session_id": files_session_id, "config_file_id": config_file_id, "bundle_file_ids": bundle_file_ids or [],
