@@ -11152,6 +11152,10 @@ ThermalForge(방열 시트) · MagneticsForge(무선충전) · PackageForge(패�
 | `pid_refs: strict · warn` | 옮길 수 없는 자리가 있을 때(55.5). 기본 strict |
 | `flatten_includes` | 비울 파트가 인클루드 안에 있을 때 true — 한 덱으로 펼쳐 고친다 |
 | `report` | 보고서 JSON 의 자리. 기본 `<output>_place_fragment.json` |
+| `slots` | 자리 여럿을 한 번에 바꾼다(55.9). 조각의 칸은 맨 위가 아니라 항목마다 적는다 |
+
+보고서는 비운 파트(`removed_parts`)와 새 파트(`new_parts`)의 번호 · 제목 · 질량, 옮긴 자리(`references`)를 싣는다. 접촉과 세트는 번호(`id`)와 제목(`title`)도 적는다.
+번호나 제목이 없는 카드는 `null` 이다(2026-12-28).
 
 ### 55.2 자리
 
@@ -11324,6 +11328,39 @@ target_fragment: vc_part.k  # 전에 넣은 조각의 이름
     표시 줄의 일부만 남았으면 그렇게 말한다.
 
 인클루드에 제 `*KEYWORD` 가 있으면(LONG=Y · I10=Y) 그 파일은 그 폭으로 읽고, 없으면 주 덱의 폭으로 읽는다.
+
+### 55.9 자리 여럿을 한 번에 — `slots`
+
+세트의 자리마다 부품 앱의 상세를 넣을지 말지를 고르는 덱에 쓴다. 원래 덱에서 **켠 자리만** 바꾼다.
+
+```yaml
+model: phone.k              # 원래 덱(모두 끈 덱)
+output: phone_on
+deck_units: t-mm-s          # 자리마다 fragment_units 를 적을 때만
+slots:
+  - slot: battery           # 자리의 이름 — 보고서에서 찾는 열쇠다
+    fragment: battery_full.k
+    target_pid: 12
+    at: [0, 0, 0]
+    fragment_units: t-mm-s
+  - slot: board
+    fragment: pcb.k
+    fragment_extra: pcb_warpage.k
+    target_pids: [40, 41]
+    at: [90, 96, 7.44]
+    angle: 90
+    fragment_units: kg-mm-ms
+```
+
+- 적은 차례대로 넣는다. 결과는 하나씩 따로 넣은 덱과 바이트까지 같다. **같은 설정이면 같은 덱**이고, 차례를 바꾸면 새 번호가 달라진다.
+- 한 자리라도 넣지 못하면 덱도 보고서도 쓰지 않는다(종료 코드 1). 거절 글의 앞에 자리의 이름이 있다. 둘째 자리부터 나오는 줄 번호는 앞 자리들을 바꾼 덱의 것이다.
+- 끈 자리(적지 않은 부품)의 부품 · 요소 · 절점 · 섹션 · 재질은 한 글자도 바뀌지 않는다. 여러 부품을 함께 적은 접촉 · 세트 · 초기 속도는 켠 부품의 번호만 바뀐다.
+- 켰던 자리를 끄는 명령은 없다. 원래 덱에서 켤 자리만 적어 다시 짓는다. 모두 끄면 원래 덱을 그대로 쓴다.
+- 두 자리가 파트 번호 하나를 나눠 쓰면 거절한다. 한 자리만 바꿀 수 없기 때문이다. `target_fragment` 와는 함께 쓰지 않는다.
+- **새 파트의 번호는 함께 켠 자리에 따라 달라진다.** 구성이 다른 덱끼리 견줄 때는 자리의 이름과 파트의 제목으로 짝을 찾는다.
+- 보고서는 `{"format": "kooremapper.place_fragment_slots", "slots": [{"slot": 이름, "result": 자리 하나의 보고서}, …]}` 이다. 줄 번호(`line`)는 원래 덱을 읽은 첫 자리에만 있고 나머지는 `null` 이다.
+
+회귀 `tools/regress/test_place_fragment_slots.py`.
 
 회귀 `tools/regress/test_place_fragment.py`(손으로 지은 덱과 손 계산) · `tools/regress/test_foam_reference.py`(55.7). 전화기 덱에 실제 앱 조각 셋(열 · 자석 · 패키지)을 차례로 넣은 결과는 따로 짠 스크립트의 결과와
 절점 자리 19,344 개 · 파트 97 개의 질량과 상자가 모두 같았다(2026-12-25).

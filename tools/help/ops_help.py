@@ -2587,12 +2587,22 @@ at: [7, 2, 1]
 angle: 90
 fragment_units: kg-mm-ms
 deck_units: t-mm-s
+""", "s.yaml": """model: examples/place_fragment/deck.k
+output: deck_on
+slots:
+  - slot: vapor chamber
+    fragment: examples/place_fragment/vc_part.k
+    target_pid: 40
+    align: bottom
 """},
-   cmds=["KooRemapper place_fragment p.yaml", "KooRemapper place_fragment b.yaml"],
-   outputs=["deck_vc.k", "deck_vc_place_fragment.json", "deck_board.k", "deck_board_place_fragment.json"],
-   invariants={"deck_vc.k": {"elements": 5}, "deck_board.k": {"elements": 5}},
+   cmds=["KooRemapper place_fragment p.yaml", "KooRemapper place_fragment b.yaml", "KooRemapper place_fragment s.yaml"],
+   outputs=["deck_vc.k", "deck_vc_place_fragment.json", "deck_board.k", "deck_board_place_fragment.json", "deck_on.k", "deck_on_place_fragment.json"],
+   invariants={"deck_vc.k": {"elements": 5}, "deck_board.k": {"elements": 5}, "deck_on.k": {"elements": 5}},
    notes=["model · output · fragment 가 필요하다. fragment_extra 는 조각의 나머지 파일 하나(PCBForge 의 pcb_warpage.k) — 두 파일을 한 조각으로 읽은 뒤 바꾼다",
           "target_pid(s) — 비울 파트. 그 요소 · `*PART` · 남이 안 쓰는 절점을 지운다. 빼면 더하기만 한다. 비운 PID 는 다시 쓰지 않는다(조각의 새 판은 예외 — 아래)",
+          "slots — 자리 여럿을 한 번에 바꾼다. 항목마다 slot(이름) · fragment · fragment_extra · target_pid(s) · at 또는 align · axis · angle · fragment_units 를 적고, model · output ·",
+          "  deck_units · pid_refs · flatten_includes · report 는 맨 위에 적는다. 적은 차례대로 넣으며 한 자리라도 넣지 못하면 아무것도 쓰지 않는다(rc 1). 두 자리가 파트를 나눠 쓰면 rc 1.",
+          "  끈 자리(적지 않은 부품)의 부품 · 요소 · 절점 · 재질은 그대로다. 되돌리는 op 은 없다 — 원래 덱에서 켤 자리만 적어 다시 짓는다. 보고서는 자리마다 하나씩 slots[] 에 모은다",
           "자리는 하나만 — at: [x, y, z](조각의 원점이 갈 자리) 또는 align: bottom | center | top(비운 파트의 가장 얇은 축에서 바닥 · 가운데 · 윗면을",
           "  맞추고 나머지 두 축은 가운데를 맞춘다. 셸은 두께와 NLOC 를 센다). 둘 다 없거나 둘 다 있으면 rc 1",
           "target_fragment: <이름> — 전에 이 op 으로 넣은 조각을 새 판으로 간다(target_pids 대신). 그 조각이 가져온 재질 · 세트 · 접촉까지 통째로 비우고, 적지 않은",
@@ -2617,7 +2627,7 @@ deck_units: t-mm-s
           "  이웃과 붙어 있던 자리는 tied 접촉으로 묶는다(contact)",
           "쓰기 전에 info 와 같은 참조 검사를 앞뒤로 견줘, 입력 덱에 없던 항목이 생기면 rc 1(쓰지 않는다)",
           "비울 파트가 인클루드 안에 있으면 rc 1 — flatten_includes: true 로 한 덱으로 펼쳐 돌린다",
-          "산출 둘 — `<output>.k` · `<output>_place_fragment.json`(report 로 바꾼다 — 상자 · 가운데 이동 · 새 파트와 질량 · 번호 구간 · 옛 파트가 간 곳 · 옮긴 자리 · 경고)",
+          "산출 둘 — `<output>.k` · `<output>_place_fragment.json`(report 로 바꾼다 — 상자 · 가운데 이동 · 비운 파트와 새 파트의 질량 · 번호 구간 · 옛 파트가 간 곳 · 옮긴 자리(접촉 · 세트는 번호와 제목) · 경고)",
           "층 파트가 있는데 덱의 `*CONTROL_SHELL` LAMSHT 가 꺼져 있으면(셸 3 · 두께 셸 4 · 둘 다 5) 경고한다",
           "새 파트에 닿는 묶는 접촉(TIED · TIEBREAK)에서 새 파트의 면이 상대 면과 묶임 거리(Vol_I 11-124 · AUTOMATIC 의 TIEBREAK 는 11-41)보다 벌어져 묶일 절점이 하나도 없으면 접촉의 줄과 두 거리를 경고한다.",
           "  묶는 규칙이 다른 꼴(MORTAR · TIED_WELD · SPOTWELD · 한 면 안의 묶음)은 재지 못했다고 말한다. 접촉 카드는 그대로 둔다"])
