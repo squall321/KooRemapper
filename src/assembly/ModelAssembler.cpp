@@ -22966,7 +22966,6 @@ bool ModelAssembler::applyContact(const ContactOperation& op) {
                 continue;
             }
             if (sel.named && !facesKnown("contact", baseMesh_, sel.targetPids)) return false;   // 이름으로 짚은 파트를 못 세면 멈춘다(단독과 같다). 훑기만 한 파트는 아래에서 뺀다
-            const std::set<int> target(sel.targetPids.begin(), sel.targetPids.end());
 
             // Extract surfaces — 견줄 파트 모두(고른 파트는 그 가운데 든다)
             std::map<int, std::vector<std::array<int,4>>> pidFaces;
@@ -22998,69 +22997,56 @@ bool ModelAssembler::applyContact(const ContactOperation& op) {
             std::vector<int> pids;
             for (const auto& [pid, faces] : pidFaces) pids.push_back(pid);
 
-            for (int i = 0; i < (int)pids.size(); ++i) {
-                for (int j = i + 1; j < (int)pids.size(); ++j) {
-                    int pidA = pids[i], pidB = pids[j];
-                    if (!target.count(pidA) && !target.count(pidB)) continue;   // 고른 파트가 낀 쌍만
+            // 파트의 면 정보와 칸은 파트마다 한 번 짓는다 — 단독 contact 와 같은 함수다(2026-12-28 — 전엔 쌍마다 다시 지었다)
+            for (const auto& pr : ct_detectAllPairs(pidFaces, sel.targetPids, pids, baseMesh_, act.tolerance, act.normalAngle)) {
+                const int pidA = pr.pidA, pidB = pr.pidB;
 
-                    // Skip existing check
-                    if (!act.skipExisting.empty()) {
-                        if (ct_pairHasExisting(pidA, pidB, existing, act.skipExisting))
+                // Skip existing check
+                if (!act.skipExisting.empty() && ct_pairHasExisting(pidA, pidB, existing, act.skipExisting)) continue;
+
+                detectedPairs++;
+                std::vector<std::array<int,4>> sf = pr.contactFacesA, mf = pr.contactFacesB;
+
+                // Subtract existing tied faces if requested — 단독 contact(`contact.cpp` detect)와 같은 갈래 · 같은 말
+                if (act.subtractExisting) {
+                    auto [tiedA, tiedB] = ct_getExistingTiedSegments(pidA, pidB, existing, pidFaces, baseMesh_,
+                                                                      act.tolerance, act.normalAngle);
+                    if (!tiedA.empty() || !tiedB.empty()) {
+                        auto newA = ct_subtractFaces(sf, tiedA);
+                        auto newB = ct_subtractFaces(mf, tiedB);
+                        // 한쪽이라도 비면 그 쌍은 건너뛴다 — 단독 contact 와 같은 규칙 · 같은 말(2026-12-03 사용자 결정)
+                        if (newA.empty() || newB.empty()) {
+                            std::cout << "[contact] PID " << pidA << " <-> PID " << pidB << ": "
+                                      << ct_allTiedSkipNote(newA.size(), newB.size()) << "\n";
                             continue;
-                    }
-
-                    auto pairs = ct_detectContacting(pidFaces[pidA], pidFaces[pidB],
-                        baseMesh_, pidA, pidB, act.tolerance, act.normalAngle);
-                    if (pairs.empty()) continue;
-
-                    detectedPairs++;
-                    std::set<int> sIdxSet, mIdxSet;
-                    for (const auto& p : pairs) { sIdxSet.insert(p.faceA); mIdxSet.insert(p.faceB); }
-                    std::vector<std::array<int,4>> sf, mf;
-                    for (int idx : sIdxSet) sf.push_back(pidFaces[pidA][idx]);
-                    for (int idx : mIdxSet) mf.push_back(pidFaces[pidB][idx]);
-
-                    // Subtract existing tied faces if requested — 단독 contact(`contact.cpp` detect)와 같은 갈래 · 같은 말
-                    if (act.subtractExisting) {
-                        auto [tiedA, tiedB] = ct_getExistingTiedSegments(pidA, pidB, existing, pidFaces, baseMesh_,
-                                                                          act.tolerance, act.normalAngle);
-                        if (!tiedA.empty() || !tiedB.empty()) {
-                            auto newA = ct_subtractFaces(sf, tiedA);
-                            auto newB = ct_subtractFaces(mf, tiedB);
-                            // 한쪽이라도 비면 그 쌍은 건너뛴다 — 단독 contact 와 같은 규칙 · 같은 말(2026-12-03 사용자 결정)
-                            if (newA.empty() || newB.empty()) {
-                                std::cout << "[contact] PID " << pidA << " <-> PID " << pidB << ": "
-                                          << ct_allTiedSkipNote(newA.size(), newB.size()) << "\n";
-                                continue;
-                            }
-                            std::cout << "[contact] PID " << pidA << " <-> PID " << pidB << ": subtracted "
-                                      << (sf.size() - newA.size()) << "/" << (mf.size() - newB.size()) << " tied segments\n";
-                            sf = std::move(newA);
-                            mf = std::move(newB);
                         }
+                        std::cout << "[contact] PID " << pidA << " <-> PID " << pidB << ": subtracted "
+                                  << (sf.size() - newA.size()) << "/" << (mf.size() - newB.size()) << " tied segments\n";
+                        sf = std::move(newA);
+                        mf = std::move(newB);
                     }
+                }
 
-                    std::cout << "[contact] Detected PID " << pidA << " <-> PID " << pidB
-                              << " (" << sf.size() << "+" << mf.size() << " segments)\n";
+                std::cout << "[contact] Detected PID " << pidA << " <-> PID " << pidB
+                          << " (" << sf.size() << "+" << mf.size() << " segments)\n";
 
-                    if (act.autoCreate) {
-                        int sid1 = bumpId(setCursor, "세트 번호");
-                        insertBlocks.push_back(ld_generateSetSegment(sid1, sf,
-                            "Detect_Slave_PID" + std::to_string(pidA)));
-                        int sid2 = bumpId(setCursor, "세트 번호");
-                        insertBlocks.push_back(ld_generateSetSegment(sid2, mf,
-                            "Detect_Master_PID" + std::to_string(pidB)));
+                if (act.autoCreate) {
+                    int sid1 = bumpId(setCursor, "세트 번호");
+                    insertBlocks.push_back(ld_generateSetSegment(sid1, sf,
+                        "Detect_Slave_PID" + std::to_string(pidA)));
+                    int sid2 = bumpId(setCursor, "세트 번호");
+                    insertBlocks.push_back(ld_generateSetSegment(sid2, mf,
+                        "Detect_Master_PID" + std::to_string(pidB)));
 
-                        std::string contactKw = ca_getContactKeyword(act.type);
-                        std::string mandCards;   // 필수 카드(없는 형이면 빈 글자)
-                        if (!ca_mandatoryCards(act, contactKw, mandCards, errorMessage_)) return false;
-                        std::string title;
-                        if (!act.titlePrefix.empty())
-                            title = act.titlePrefix + "_PID" + std::to_string(pidA) + "_PID" + std::to_string(pidB);
-                        insertBlocks.push_back(ca_generateContact(contactKw, title,
-                            sid1, sid2, 0, 0, act.friction.value_or(0.0), nextContactId++) + mandCards);
-                        contactCount++;
-                    }
+                    std::string contactKw = ca_getContactKeyword(act.type);
+                    std::string mandCards;   // 필수 카드(없는 형이면 빈 글자)
+                    if (!ca_mandatoryCards(act, contactKw, mandCards, errorMessage_)) return false;
+                    std::string title;
+                    if (!act.titlePrefix.empty())
+                        title = act.titlePrefix + "_PID" + std::to_string(pidA) + "_PID" + std::to_string(pidB);
+                    insertBlocks.push_back(ca_generateContact(contactKw, title,
+                        sid1, sid2, 0, 0, act.friction.value_or(0.0), nextContactId++) + mandCards);
+                    contactCount++;
                 }
             }
             std::cout << "[contact] Detected " << detectedPairs << " contacting pairs from "
