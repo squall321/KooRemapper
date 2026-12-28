@@ -443,9 +443,13 @@ bool StagedFiles::reserve(const std::string& dst, const std::string& suffix, std
     auto stageIn = [&](const std::string& dir, mode_t mode, int& lastErr) {
         for (int k = 0; k < 1000; ++k) {
             const std::string cand = dir + detail::tempBaseName(me, ++g_serial, tb, suffix);
+            // 신호 때 지울 경로를 만들기 **앞에** 적는다 — 만든 뒤에 적으면 그 사이에 온 신호가 파일을 남긴다(이 이름은 이 프로세스만 만든다)
+            it.slot = arm(cand);
             const int fd = ::open(cand.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, mode);
             if (fd < 0) {
                 lastErr = errno;
+                disarm(it.slot);
+                it.slot = -1;
                 if (lastErr == EEXIST) continue;
                 return std::string();
             }
@@ -488,7 +492,6 @@ bool StagedFiles::reserve(const std::string& dst, const std::string& suffix, std
     if (tmp.empty()) { why = "임시 이름을 잡지 못했다"; return false; }
 #endif
     it.tmp = tmp;
-    it.slot = arm(tmp);   // 신호 때 지울 경로 — 이 이름은 이 프로세스만 만든다
     items_.push_back(it);
     writePath = tmp;
     // 말에 실릴 임시 꼴 → 제 이름(긴 것부터 바꾼다 — 접미사를 뗀 꼴은 쓰기 관문의 long 덱 말이 싣는다)

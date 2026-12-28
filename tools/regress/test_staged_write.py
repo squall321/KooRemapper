@@ -55,6 +55,7 @@
 
 usage: test_staged_write.py <KooRemapper 바이너리>
 """
+import concurrent.futures
 import hashlib
 import json
 import os
@@ -353,6 +354,23 @@ def sec_k(binary):
                   left and rc == 0 and not sys_tmp_of(p.pid) and is_new_deck(os.path.join(ro, "out.k")) and ".kr_tmp_" not in out,
                   (left, rc, out[-300:]))
         os.chmod(ro, 0o755)
+    # K-7 임시 파일이 막 생긴 순간의 신호 — 만든 뒤에 지울 목록에 적던 판은 이렇게 끝난 실행 여섯에 하나꼴로 파일을 남겼다(306 가운데 51).
+    # 틈이 수십 마이크로초라 여섯을 나란히 돌리고 폴더를 바로 훑는다(tmp_left 는 느려 틈을 놓친다). 빈 잠금 파일(`.kr_tmp_lock_`)은 세지
+    # 않는다 — 쥐기 전에는 다른 실행의 것일 수 있어 신호 때 지우지 못하고, 다음 실행이 그것을 쥐었다가 지운다
+    def shot(k):
+        d = ep_dir("K7_%d" % k)
+        write(os.path.join(d, "e.yaml"), "model: in.k\noutput: out.k\nparts: [1]\nrenumber: true\nreport: r.json\n")
+        p = start(binary, d, "extract-parts", "e.yaml")
+        while p.poll() is None:
+            if any(n.startswith(".kr_tmp_") for n in os.listdir(d)):
+                p.send_signal(signal.SIGTERM)
+                break
+        killed = p.wait(timeout=120) == -signal.SIGTERM
+        return killed, killed and any("lock" not in n for n in tmp_left(d))
+    with concurrent.futures.ThreadPoolExecutor(6) as ex:
+        shots = list(ex.map(shot, range(600)))
+    ended, kept7 = sum(a for a, _ in shots), sum(b for _, b in shots)
+    check("K-7 임시 파일이 보이자마자 온 SIGTERM 으로 끝난 실행 %d 번 — 쓰던 임시 파일이 남지 않는다" % ended, ended >= 20 and kept7 == 0, (ended, kept7))
     # 다른 산출의 주인 없는 임시 파일은 그대로 — 그 산출을 다시 돌릴 때 지운다
     d = ep_big_dir("K5")
     write(os.path.join(d, "o.yaml"), "model: in.k\noutput: other.k\nparts: [2]\n")
