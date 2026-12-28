@@ -163,8 +163,12 @@ async def _insert(db, T: str) -> str:
         kw = {} if meta is _UNSET else {"meta": meta}
         db.add(SessionFile(session_id=sid, filename=f"{label}.k", rel_path=f"corpus-test/{sid}/{label}.k", kind="input", size_bytes=1, **kw))
         await db.flush()            # 하나씩 — 넣은 차례가 표본 차례다
-    # 둘째 행을 한 번 고쳐 새 자리로 보낸다 — 표가 놓인 차례가 id 차례와 달라져, 누가 ORDER BY 를 더하면 동률의 차례가 옛 꼴과 갈린다
-    await db.execute(text("update session_files set size_bytes = size_bytes + 1 where session_id = :s and filename = 'bools.k'"), {"s": sid})
+    # 둘째 행을 고쳐 새 자리로 보낸다 — 표가 놓인 차례가 id 차례와 달라져, 누가 ORDER BY 를 더하면 동률의 차례가 옛 꼴과 갈린다.
+    # 셋째 행부터 다음 페이지로 넘어갔으면 새 자리도 앞 페이지라 차례가 그대로다 — 앞 페이지가 차서 갈릴 때까지 되풀이한다
+    for _ in range(64):
+        await db.execute(text("update session_files set size_bytes = size_bytes + 1 where session_id = :s and filename = 'bools.k'"), {"s": sid})
+        if (await db.execute(text("select array_agg(id order by ctid) <> array_agg(id order by id) from session_files where session_id = :s"), {"s": sid})).scalar():
+            break
     return sid
 
 
