@@ -36,8 +36,9 @@ struct Scan {
 
 // 덱 줄에서 절점을 가리키는 칸을 모은다. `deckFw` 는 덱의 기본 정수 칸 폭(`deckFieldWidth` — 8·10·20).
 // `keep` 이 있으면 그것이 참인 값만 담는다(미정의만 · 지운 절점만 — 큰 덱에서 전부 담지 않으려고).
+// `realForm` 이면 실수 꼴로 적은 번호(`17.0`)도 그 절점이다 — 절점을 지우는 쪽이 쓴다(아래 `findLoose` · `deadLines` 는 늘 그렇다 · 2026-12-28)
 Scan find(const std::vector<std::string>& lines, int deckFw,
-          const std::function<bool(int)>& keep = nullptr);
+          const std::function<bool(int)>& keep = nullptr, bool realForm = false);
 
 // 이 키워드(대문자 · 칸폭 접미사 뗌) 블록이 `find` 가 칸을 읽는 갈래인가 — 큰 덱을 흘려 읽는 쪽이
 // 이 블록만 담으려고 쓴다(`*NODE`·`*ELEMENT_` 를 통째로 들지 않는다).

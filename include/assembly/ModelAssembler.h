@@ -832,6 +832,8 @@ private:
                                const PidRefMigrateCtx& ctx,
                                std::set<size_t>& handled,
                                std::vector<PidRefFinding>& moved);
+    // 절점 칸에 실수 꼴로 적은 지운 번호(`17.0`)를 그 정수로 고쳐 적는다 — 아래 걸음들이 정수로 적은 카드와 똑같이 옮기고 말한다
+    void plainDeadNodeIds(const std::set<int>& deadNodes);
     // restack 이 지운 중간면 노드를 좌표가 똑같은 새 층 노드로 바꾼다(*SET_NODE_LIST 만).
     // subst 는 '좌표가 tol 안에서 딱 하나 일치' 로 확정한 것만 담는다 — 애매하면 옮기지 않는다.
     void migrateDeadNodeSets(const std::map<int, int>& subst,

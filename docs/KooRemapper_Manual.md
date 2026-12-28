@@ -2000,7 +2000,7 @@ matdb(§24) · merge · hfdamp(§43.4) · `cad_solid_merge_to_deck`(§49)도 쓴
 도 맨 파트로 읽는다 — 예전엔 변형으로 보아 섹션 · 재질을 안 봤고, 요소 색인이 그 파트의 ELFORM(23 — 20 절점)을 몰라 셋째 줄을 새 요소로
 읽었다(「파트 12 미정의」). 회귀 `tools/regress/test_thermal_spelling.py` 18항.
 
-**좌표계 · 벡터 · 스프링 방향(2026-12-28).** 경계 · 하중 · 구속 · 출력 · 재질(AOPT 음수) · 섹션 · 요소 카드가 가리키는 `*DEFINE_COORDINATE_*` ·
+**좌표계 · 벡터 · 스프링 방향(2026-12-28).** 경계 · 하중 · 초기 속도 · 구속 · 출력 · 재질(AOPT 음수) · 섹션 · 요소 카드가 가리키는 `*DEFINE_COORDINATE_*` ·
 `*DEFINE_VECTOR` · `*DEFINE_SD_ORIENTATION` 이 덱과 인클루드에 없으면 「의심」 줄을 낸다 — `의심 line 40 *BOUNDARY_SPC_NODE: 가리키는 좌표계 11 의 *DEFINE 을
 덱에서 못 찾았습니다`. 이 전 판은 이 번호들을 보지 않았다. 솔버가 멈추는지 재지 못해 단정하지 않는다(종료 코드와 `--strict` 는 그대로). 절점이 없는 조각과 번호를
 값으로 정하지 못한 정의(`&변수`)가 있는 갈래는 보지 않는다. 회귀 `test_extract_parts_axes.py`.
@@ -2341,18 +2341,20 @@ restack 은 대상 파트를 층으로 나누면서 **층마다 새 PID·SECID·
 | tied 계열 접촉 — `*CONTACT_*TIED*`·`*TIEBREAK*`·`*SPOTWELD*`·`*CONTACT_CONSTRAINT_*` | 상대측(SURFB) 기하를 적층 축에 투영해 **층이 유일하게 정해질 때만** 그 층으로 옮깁니다. 애매하거나 shell 층이 섞이면 옮기지 않고 보고만 합니다(`left`) | 옮기지 않고 보고만 합니다(`left`) — 합쳐진 파트에서 원 파트의 면을 특정할 수 없습니다 |
 | 한 세트를 tied 와 체적 소비자가 함께 쓰는 경우 | 세트를 **복제해 가릅니다**(새 SID 를 발급해 tied 쪽만 그 층을 담습니다) | 해당 없음(새 PID 가 하나뿐입니다) |
 | 그 밖의 접촉 — AUTOMATIC·ERODING·SINGLE_SURFACE 등 | 모든 층이 solid 일 때 **층 전부를 담은 새 세트**로 바꾸고 STYP 를 3→2 로 고칩니다 | 합친 PID 로 바꿉니다 |
-| 스칼라 PID 칸 — `*DAMPING_PART_MASS`·`_STIFFNESS`, `*DATABASE_HISTORY_PART`, `*MAT_ADD_THERMAL_EXPANSION`, `*PART_MOVE`, `*BOUNDARY_PRESCRIBED_MOTION_RIGID`, `*DEFORMABLE_TO_RIGID`, `*INITIAL_VELOCITY_GENERATION` 의 PID 칸 | **`manual`(직접 고치세요)** — 칸 하나에 층 N 개를 담을 수 없습니다 | **옮깁니다** — 새 PID 가 하나뿐이라 칸에 그대로 들어갑니다. `*MAT_ADD_THERMAL_EXPANSION` 만은 계수를 섞은 새 카드를 쓰고 옛 카드를 지웁니다([§43.9](#439-merge--적층-파트-균질화-병합)) |
+| 스칼라 PID 칸 — `*DAMPING_PART_MASS`·`_STIFFNESS`, `*DATABASE_HISTORY_PART`, `*MAT_ADD_THERMAL_EXPANSION`, `*PART_MOVE`, `*BOUNDARY_PRESCRIBED_MOTION_RIGID`, `*DEFORMABLE_TO_RIGID`, `*INITIAL_VELOCITY_GENERATION` 의 PID 칸 | **`manual`(직접 고치세요)** — 칸 하나에 층 N 개를 담을 수 없습니다 | **옮깁니다** — 새 PID 가 하나뿐이라 칸에 그대로 들어갑니다. `*MAT_ADD_THERMAL_EXPANSION` 만은 계수를 섞은 새 카드를 쓰고 옛 카드를 지웁니다([§43.9](#439-merge--적층-파트-균질화-병합)). 키워드의 첫 줄만 옮기고, 아래로 쌓은 줄과 칸을 어긋나게 적은 줄은 `manual` 입니다 |
+| 같은 카드의 첫 칸이 파트가 아닌 꼴(2026-12-28) — `*INITIAL_VELOCITY_GENERATION` 의 STYP 1(파트 세트) · 3(절점 세트)과 `_START_TIME`, `*PART_MOVE` 의 IFSET 1, `*DEFORMABLE_TO_RIGID` 의 PSET, `_AUTOMATIC` 의 첫 줄(스위치 세트), `*CONSTRAINED_RIGID_BODIES_SET` 의 둘째 칸 | 말하지 않습니다 | 고치지 않습니다 — 이 전 판은 세트 번호가 합친 PID 와 같은 수면 새 PID 로 바꿔 썼습니다(rc 0) |
 | 절점 · 세그먼트 · 요소 세트 `_GENERAL` 이 파트로 고르는 줄(PART · DPART …)(2026-12-25 — 전엔 말하지 않아 세트가 말없이 비었다) | `manual` | `manual` |
 | `*ELEMENT_MASS` | `manual` — `집중질량을 층에 나눌 수 없습니다 — 직접 배분하세요` | merge 에서도 옮기지 않고 `manual` 로 남깁니다. LS-DYNA `*ELEMENT_MASS` 는 `EID, 노드 ID, MASS, PID` 이고 `*ELEMENT_MASS_PART` 는 `PID, MASS` 라 변형마다 PID 칸 자리가 다릅니다 — 잘못 짚으면 노드 ID 를 덮어쓰므로 집중질량은 직접 배분하세요 |
 | `*CONSTRAINED_RIGID_BODIES` 의 두 칸이 모두 죽은 경우 | `manual` | 옮기지 않고 보고만 합니다(`left`) — 합치면 자기 자신을 가리키게 됩니다 |
-| `EID` 축 — `*SET_SOLID`·`_SHELL`·`_BEAM`·`_TSHELL`, `*INITIAL_STRESS_*`, `*INITIAL_STRAIN_SOLID`, `*DATABASE_HISTORY_SOLID` 등 | `manual` | `manual` |
+| `EID` 축 — `*SET_SOLID`·`_SHELL`·`_BEAM`·`_TSHELL`, `*INITIAL_STRESS_*`, `*INITIAL_STRAIN_SOLID`, `*DATABASE_HISTORY_SOLID` 등 | `manual` — 초기 응력 · 변형률은 요소마다 머리 줄의 첫 칸만 번호입니다. 응력값과 `_SET` 의 세트 번호는 지운 요소와 같은 수여도 말하지 않습니다(2026-12-28 — 이 전 판은 `manual` 이었습니다) | `manual` |
+| `NODE` 축 — 매개변수(`&n1`)로 적은 칸(2026-12-28) | `manual` — 글자를 그대로 둡니다. 정수를 실수 꼴(`1717.0`)로 적은 칸은 정수처럼 옮깁니다 | 같습니다 |
 | `NODE` 축 — `*SET_NODE_LIST`(`_TITLE` 포함) 의 구성원 | 지운 중간면 노드와 **좌표가 똑같은 새 층 노드가 딱 하나** 있을 때만 그 노드로 바꿉니다(`moved`). 그 밖에는 `manual` | `manual` |
 | `NODE` 축 — `*SET_SEGMENT`(`_GENERAL` 의 SEG · DSEG 줄도 · 2026-12-23), `*BOUNDARY_SPC_NODE`, `*SET_NODE_LIST_GENERATE`, 그 세트를 쓰는 `*CONSTRAINED_NODAL_RIGID_BODY` | `manual` | `manual` |
 | `NODE` 축 — 온도 · 열 하중 · 이력 `_ID` · `_LOCAL` · 선형 구속 · 점용접의 절점(2026-12-21) | 같은 자리의 새 층 노드가 있으면 번호만 바꾸고(`moved`), 아니면 줄을 그대로 두고 `manual` | `manual` |
 | `NODE` 축 — `*LOAD_NODE_POINT` · `*INITIAL_VELOCITY_NODE` · `*CONSTRAINED_EXTRA_NODES_NODE` · `*BOUNDARY_PRESCRIBED_MOTION_NODE` · `*DATABASE_HISTORY_NODE` · `*SET_NODE_GENERAL` 의 NODE 줄 · CNRB 의 PNODE · `*DEFINE_COORDINATE_NODES` | 위 「지운 노드를 가리키는 자리 정리」 대로 옮기거나 치웁니다(PNODE · 좌표계는 `manual`) · `*LOAD_NODE_POINT` 의 M1 … M3 은 NID 와 함께 옮기고, 옮길 자리가 없으면 줄을 두고 `manual` 입니다(NID 가 옮겨지지 않으면 줄을 뺍니다) | `manual`(2026-12-22 — 이 전 판은 말이 없었다) |
 | `NODE` 축 — 이름이 갈린 변종(`_ID` · `_BIRTH_DEATH` …) · 조인트 · 보 · 이산 · 안전띠 요소 · 세그먼트 하중 · 열 경계 · 리벳 · 일반 용접 · 센서 · 강체의 INERTIA NODEID …(2026-12-22) | 한 칸 카드의 변종과 보 · 이산 · 안전띠 요소는 `manual`, 나머지는 같은 자리의 새 층 노드가 있으면 번호만(`moved`) 없으면 `manual` | `manual`(이 전 판은 말이 없었다) |
 | `*CONSTRAINED_INTERPOLATION` 의 절점 칸(2026-12-23) · ITYP 1 의 독립 절점 세트(2026-12-22) | 옮길 수 없는 노드를 담으면 파일을 쓰지 않고 rc=1 | 위 줄과 같다(세트의 구성원은 `manual`) |
-| 칸 뜻이 카드마다 다른 키워드 — `*DEFINE_FRICTION`, `*ALE_*`, `*CONSTRAINED_LAGRANGE_IN_SOLID`, `*RIGIDWALL_*`, `*AIRBAG_*`, `*SET_PART_*_GENERATE` | `unknown` | `unknown` |
+| 칸 뜻이 카드마다 다른 키워드 — `*DEFINE_FRICTION`, `*ALE_*`, `*CONSTRAINED_LAGRANGE_IN_SOLID`, `*RIGIDWALL_*`, `*AIRBAG_*`, `*SET_PART_*_GENERATE` | `unknown` — `_GENERATE` 는 범위의 끝값이거나, 범위 안에 비운 PID 가 들고 새 PID 가 하나라도 빠질 때입니다. SID 줄의 속성 칸(DA1 ~ DA4)은 보지 않습니다(2026-12-28 — 이 전 판은 끝값과 속성 칸만 견주었습니다) | `unknown` |
 | 파트 번호 칸이 없는 하중 · 경계 카드(2026-12-26) — `*LOAD_SEGMENT_SET`·`_NODE_…`·`_BODY_X`…·`_THERMAL_…`, `*BOUNDARY_SPC_NODE`·`_SPC_SET`·`_TEMPERATURE_…`·`_CONVECTION_…`·`_FLUX_…` 등 | 말하지 않습니다 — 곡선 · 세트 번호가 비운 PID 와 같은 수일 뿐입니다(Vol_I 5 장 · 33 장의 카드 표). 전 판은 `maybe` 로 의심했습니다 | 같습니다 |
 | 면 둘(SURFA · SURFB) 대신 파트를 적는 접촉(2026-12-26) — `*CONTACT_ENTITY`·`_GEBOD_…`·`_SPG`·`_GUIDED_CABLE` 의 파트 칸 | `maybe` — 칸은 그대로 둡니다 | 같습니다 |
 | 화이트리스트 밖의 그 밖 키워드 | `maybe` — **rc 에는 넣지 않습니다** | `maybe` |

@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <iterator>
+#include <sstream>
 
 namespace KooRemapper {
 namespace partrefs {
@@ -23,32 +24,62 @@ int intCell(const std::vector<std::string>& f, size_t i) {
     return i < f.size() && carryover::integralField(f[i], v) && v >= -2147483647LL && v <= 2147483647LL ? static_cast<int>(v) : 0;
 }
 
+// *PART_MOVE 의 칸 — PID · XMOV YMOV ZMOV · CID · IFSET(Vol_I 218337). 정수 칸은 8(I10 이면 10) · 실수 칸은 16 이고 LONG 이면 모두 20 이라 고른 폭으로 자르면 밀린다
+std::vector<std::string> moveCells(const std::string& line, int fw, bool& fixed) {
+    if (fw >= 20 || cards::commaCard(line)) { const auto c = cardcut::cut(line, 20); fixed = c.fixed; return c.f; }
+    const std::string body = line.substr(0, line.find('$'));
+    std::vector<std::string> f;
+    size_t at = 0;
+    fixed = true;
+    for (int k = 0; k < 6 && at < body.size(); ++k) {
+        const size_t w = k >= 1 && k <= 3 ? 16 : static_cast<size_t>(fw);
+        f.push_back(deckscan::trim(body.substr(at, w)));
+        fixed = fixed && f.back().find_first_of(" \t") == std::string::npos;
+        at += w;
+    }
+    if (fixed) return f;
+    f.clear();   // 칸이 어긋난 줄 — 낱말로
+    std::istringstream in(body);
+    for (std::string t; in >> t;) f.push_back(t);
+    return f;
+}
+
 }  // namespace
 
 bool lines(const std::vector<std::string>& L, const cardcut::Block& b, int deckFw, const std::set<int>& pids, const std::function<void(size_t, int)>& fn, bool leaders) {
+    size_t last = static_cast<size_t>(-1);
+    return cells(L, b, deckFw, pids, [&](const Cell& c) {
+        if (c.line == last) return;
+        last = c.line;
+        fn(c.line, c.pid);
+    }, leaders);
+}
+
+bool cells(const std::vector<std::string>& L, const cardcut::Block& b, int deckFw, const std::set<int>& pids, const std::function<void(const Cell&)>& fn, bool leaders) {
     const std::string kw = b.kw.size() > 6 && b.kw.compare(b.kw.size() - 6, 6, "_TITLE") == 0 ? b.kw.substr(0, b.kw.size() - 6) : b.kw;
     const size_t title = kw != b.kw ? 1 : 0;
     const int fw = keywordFieldWidth(L[b.kwLine], deckFw);
     const size_t n = b.data.size();
     auto row = [&](size_t k, int w) { return k < n ? cardcut::cut(L[b.data[k]], w).f : std::vector<std::string>(); };
     const int w10 = fw >= 20 ? 20 : 10;
-    size_t last = static_cast<size_t>(-1);
-    auto note = [&](size_t k, int pid) {
-        if (k >= n || pid <= 0 || !pids.count(pid) || last == k) return;
-        last = k;
-        fn(b.data[k], pid);
+    auto note = [&](size_t k, size_t q, int col, int w, int pid) {
+        if (k < n && pid > 0 && pids.count(pid)) fn({b.data[k], q, col, w, pid});
     };
-    auto cell = [&](size_t k, size_t q) { note(k, intCell(row(k, w10), q)); };
+    auto cell = [&](size_t k, size_t q) {
+        const int pid = intCell(row(k, w10), q);
+        if (pid > 0) note(k, q, cardcut::cut(L[b.data[k]], w10).fixed ? static_cast<int>(q) * w10 : -1, w10, pid);
+    };
     auto word = [&](size_t k, size_t q) { const auto f = row(k, w10); return q < f.size() ? deckscan::upper(deckscan::trim(f[q])) : std::string(); };
 
     if (kw == "*CONSTRAINED_RIGID_BODIES" || kw == "*CONSTRAINED_RIGID_BODIES_SET") {   // PIDL · PIDC(_SET 이면 파트 세트) · IFLAG
         for (size_t k = title; k < n; ++k) { cell(k, 0); if (kw == "*CONSTRAINED_RIGID_BODIES") cell(k, 1); }
-    } else if (kw == "*PART_MOVE") {   // PID(8) · XMOV YMOV ZMOV(16) · CID(8) · IFSET(8) — 1 이면 파트 세트
+    } else if (kw == "*PART_MOVE") {   // PID · XMOV YMOV ZMOV · CID · IFSET — 1 이면 파트 세트
         for (size_t k = title; k < n; ++k) {
-            const bool comma = cards::commaCard(L[b.data[k]]);
-            const auto f = row(k, comma || fw >= 20 ? w10 : 8);
-            if (intCell(f, comma || fw >= 20 ? 5 : 8) != 1) note(k, intCell(f, 0));
+            bool fixed = false;
+            const auto f = moveCells(L[b.data[k]], fw, fixed);
+            if (intCell(f, 5) != 1) note(k, 0, fixed ? 0 : -1, fw, intCell(f, 0));
         }
+    } else if (kw == "*INITIAL_VELOCITY_GENERATION_START_TIME") {   // STIME 하나 — 파트 칸이 없다(Vol_I 192031)
     } else if (kw == "*DEFORMABLE_TO_RIGID") {   // PID · LRB · PTYPE
         for (size_t k = title; k < n; ++k) { if (word(k, 2) != "PSET") cell(k, 0); if (leaders) cell(k, 1); }
     } else if (kw == "*DEFORMABLE_TO_RIGID_INERTIA") {
@@ -91,7 +122,9 @@ bool lines(const std::vector<std::string>& L, const cardcut::Block& b, int deckF
         for (size_t k = title; k < n; ++k) if (word(k, 0) == "PART") cell(k, 1);
     } else {
         return newcontacts::cardRefs(L, b, deckFw, [&](const newcontacts::CardRef& r) {
-            if (r.by == newcontacts::CardRef::By::Part && r.id > 0 && r.id < 2147483647LL) note(r.card, static_cast<int>(r.id));
+            if (r.by != newcontacts::CardRef::By::Part || r.id <= 0 || r.id >= 2147483647LL || r.card >= n) return;
+            const int w = kw == "*ELEMENT_MASS_PART" ? fw : w10;
+            note(r.card, r.field, cardcut::cut(L[b.data[r.card]], w).fixed ? static_cast<int>(r.field) * w : -1, w, static_cast<int>(r.id));
         });
     }
     return true;
