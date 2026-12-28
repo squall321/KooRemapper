@@ -114,7 +114,7 @@ def main():
     cases = {
         "셸 _MCID": P + SH + STEEL + ["*ELEMENT_SHELL_MCID", ("e", 1, 1) + tuple(q), wide("1.0", "1.0", "1.0", "1.0", 11)],
         "보 _SCALAR": P + ["*SECTION_BEAM", ("c", 1, 6), ("c", "1.0", "1.0")] + STEEL + ["*ELEMENT_BEAM_SCALAR", ("e", 1, 1, q[0], q[1], q[2]), wide("1.0", "1.0", 11, 0, 0)],
-        "*PART_INERTIA(IRCS 1)": P + ["*PART_INERTIA", "i", ("c", 2, 1, 1), ("c", 0, 0, 0, "1.0", 1), ("c", 1, 0, 0, 1, 0, 1), ("c", 0, 0, 0), ("c", 0, 0, 0, 0, 0, 0, 11)] + SO + ["*MAT_RIGID", RIGID, ("c", 0), ("c", 0)] + HX,
+        "*PART_INERTIA(IRCS 1)": ["*PART_INERTIA", "i", ("c", 1, 1, 1), ("c", 0, 0, 0, "1.0", 1), ("c", 1, 0, 0, 1, 0, 1), ("c", 0, 0, 0), ("c", 0, 0, 0, 0, 0, 0, 11)] + SO + ["*MAT_RIGID", RIGID, ("c", 0), ("c", 0)] + HX,
         "*SECTION_BEAM(ELFORM 6)": P + ["*SECTION_BEAM", ("c", 1, 6), ("c", "1.0", "1.0", 11)] + STEEL + BE,
         "*MAT_RIGID(CMO -1)": P + SO + ["*MAT_RIGID", RIGID, ("c", "-1.0", 11, 7), ("c", 0)] + HX,
         "*MAT_RIGID(LCO)": P + SO + ["*MAT_RIGID", RIGID, ("c", 0), ("c", 11)] + HX,
@@ -159,10 +159,10 @@ def main():
     c.check("정의의 번호가 &p 이고 값이 다르면 말한다", rc == 0 and "좌표계 11 의 *DEFINE" in log, log)
     print("⑤ *PART_INERTIA 의 NODEID")
 
-    def inertia(node, ircs=0, both=False, extra=(), par=()):
-        """파트 1 의 *PART_INERTIA(both 면 *PART 도 — extract-parts 는 *PART 에 적힌 파트만 고른다)와 파트 2. 관성 줄의 칸은 모두 절점에 없는 번호다"""
+    def inertia(node, ircs=0, extra=(), par=()):
+        """파트 1 의 *PART_INERTIA 와 파트 2. 관성 줄의 칸은 모두 절점에 없는 번호다"""
         card = ["*PART_INERTIA", "제목", ("c", 1, 1, 1), ("c", 777, 777, 777, "1.0", ircs, node), ("c", 777, 0, 0, 777, 0, 777), ("c", 777, 0, 0)] + ([("c", 1, 0, 0, 0, 1, 0)] if ircs else [])
-        return list(par) + (["*PART", "a", ("c", 1, 1, 1)] if both else []) + card + ["*PART", "b", ("c", 2, 1, 1)] + SO + ["*MAT_RIGID", RIGID, ("c", 0), ("c", 0)] + \
+        return list(par) + card + ["*PART", "b", ("c", 2, 1, 1)] + SO + ["*MAT_RIGID", RIGID, ("c", 0), ("c", 0)] + \
             ["*ELEMENT_SOLID", ("e", 1, 1) + tuple(h), ("e", 2, 2) + tuple(h2)] + list(extra)
     g2 = Grid()
     h, h2 = g2.hexa(0, 0, 0), g2.hexa(3, 0, 0)
@@ -185,14 +185,14 @@ def main():
             for again in (False, True):
                 if again and fmt == "쉼표":
                     continue                                    # 쉼표로 적은 줄은 번호를 다시 매길 때 거절한다(위 ①)
-                rc, log, t, r = run(deck(inertia(node, both=True), far, fmt), "1", "renumber: true\n" if again else "")
+                rc, log, t, r = run(deck(inertia(node), far, fmt), "1", "renumber: true\n" if again else "")
                 D = Deck(c.path("o.k")) if rc == 0 else None
                 got = ids(t, "*PART_INERTIA")[1][5] if rc == 0 else 0
                 c.check("뽑기 · %s · NODEID %d%s — 그 자리의 절점이 산출에 있다" % (fmt, node, " · 번호를 다시 매긴다" if again else ""),
                         rc == 0 and D.nodes.get(got) == at and len(D.nodes) == (8 if node == h[1] else 9) and (node == h[1] or "질량 중심을 잡는 절점" in log), "%s %s" % (got, log + t))
-    rc, log, t, r = run(deck(inertia(999, both=True), far), "1")
+    rc, log, t, r = run(deck(inertia(999), far), "1")
     c.check("뽑기 · 절점이 입력 덱에도 없으면 말하고 싣는다", rc == 0 and "NODEID 999 — 입력 덱에 그 절점이 없다" in log, log)
-    rc, log, t, r = run(deck(inertia(999, both=True), far), "1", "renumber: true\n")
+    rc, log, t, r = run(deck(inertia(999), far), "1", "renumber: true\n")
     c.check("뽑기 · 그 덱의 번호를 다시 매기지는 않는다", rc == 1 and "999" in log and not t, log)
     c.done()
     return 1 if c.fails else 0
