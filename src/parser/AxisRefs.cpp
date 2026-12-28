@@ -172,8 +172,8 @@ void Scan::flush() {
     if (kw_ == "*CONTROL_2D_REMESHING_REGION")                // LTYP 1 인 줄의 PAR1
         for (size_t r = 0; r < rows.size(); ++r) if (cell(r, 0) == 1) say('b', cell(r, 1), at(rows[r]), true);
     if (kw_ == "*DATABASE_ALE_MAT" && cell(0, 1) > 0) refs.push_back({'b', cell(0, 1), at(rows[0]), kw_, false, std::max(cell(0, 1), cell(0, 2))});   // BOXLOW ~ BOXUP
-    if (weldMaterial(kw_))                                    // CON_ID — 음수면 파손을 끄고 절댓값이 번호다. DMGOPT 가 -1 이면 한 줄 더 있다
-        for (size_t r = titles; r + 2 < rows.size(); r += 3 + titles + (cell(r + 2, 6) == -1 ? 1 : 0)) say('w', std::abs(cell(r + 2, 3)), at(rows[r + 2]), true);
+    if (weldMaterial(kw_))                                    // Card 3 은 RS ASFF (빈 칸) TRUE_T CON_ID RFILTF JTOL DMGOPT — CON_ID 가 음수면 파손을 끄고 절댓값이 번호다. DMGOPT 가 -1 이면 한 줄 더 있다
+        for (size_t r = titles; r + 2 < rows.size(); r += 3 + titles + (cell(r + 2, 7) == -1 ? 1 : 0)) say('w', std::abs(cell(r + 2, 4)), at(rows[r + 2]), true);
     cardids::references(L, deckFw_, [&](const cardids::Id& r) { if (r.kind == 'c' || r.kind == 'v') say(r.kind, r.id, at(r.line), true); }, nullptr, true);
     if (starts(kw_, "*PART_INERTIA"))                         // IRCS 1 이면 관성 카드 셋 다음에 좌표계 카드(칸 7 = CID)가 온다
         for (const auto& p : part_cards::parts(L, deckFw_)) {
