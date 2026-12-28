@@ -80,8 +80,8 @@ int ct_findMaxContactId(const std::vector<std::string>& lines, int inheritFw = 0
 std::vector<std::array<int,4>> ct_extractSurface(
         const KooRemapper::Mesh& mesh, int pid);
 
-std::vector<std::array<int,4>> ct_mergeFaces(
-        const std::vector<std::vector<std::array<int,4>>>& perPidFaces);
+std::vector<std::array<int,4>> ct_extractSurface(   // 파트 여럿을 한 몸으로 본 겉면 — 파트 사이에서 솔리드 둘이 나눠 가진 면은 빠진다
+        const KooRemapper::Mesh& mesh, const std::vector<int>& pids);
 
 std::vector<std::array<int,4>> ct_subtractFaces(
         const std::vector<std::array<int,4>>& a,

@@ -22644,12 +22644,7 @@ bool ModelAssembler::applyContact(const ContactOperation& op) {
                 sel = ct_selectParts(part_cards::titled(baseMesh_, rawLines_, incl_.files), act.includeKeys.empty() ? "all" : act.scope, act.includeKeys, act.excludeKeys);
             } else if (slavePid > 0 && masterPid > 0) {
                 // Explicit pair mode — pids 목록이면 그 파트들의 면을 합친다(단독과 같다 · 전엔 거절했다)
-                auto surface = [&](const ContactSide& s) {
-                    if (s.pids.empty()) return ld_extractSurface(baseMesh_, s.pid);
-                    std::vector<std::vector<std::array<int,4>>> per;
-                    for (int p : s.pids) per.push_back(ld_extractSurface(baseMesh_, p));
-                    return ct_mergeFaces(per);
-                };
+                auto surface = [&](const ContactSide& s) { return ct_extractSurface(baseMesh_, s.pids.empty() ? std::vector<int>{s.pid} : s.pids); };
                 for (const ContactSide& s : {act.slave, act.master})
                     if (!facesKnown("contact", baseMesh_, s.pids.empty() ? std::vector<int>{s.pid} : s.pids)) return false;
                 auto sFaces = surface(act.slave);
