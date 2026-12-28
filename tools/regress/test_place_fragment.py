@@ -975,6 +975,7 @@ def part_n():
         "DATABASE_BINARY_D3PART": [c10("1e-5", 0, 0, 0, 77)], "DATABASE_BINARY_D3PLOT": [c10("1e-5", 0, 0, 0, 77)], "DATABASE_BINARY_D3PART LCDT": [c10("1e-5", 7)], "DATABASE_EXTENT_SSSTAT": [c10(77)],
         "CONTROL_SOLID": [c10(0, 0, 0, 0, 77)], "CONTROL_TIMESTEP": [c10(0, 0.9, 0, 0, "-1e-7"), c10(0, 0, -77)], "CONTROL_TIMESTEP DT2MSLC": [c10(0, 0.9, 0, 0, "-1e-7"), c10(0, 7, 0)],
         "CONTROL_DYNAMIC_RELAXATION": [c10(250, 0.001, 0.995, 0, 0, 0, 0, 3), c10(77)], "CONTROL_SHELL": [c10(20, 0, 0, 1), c10(0), c10(0, 77)], "PART_MOVE": ["%8d%16.4f%16.4f%16.4f%8d%8d" % (77, 0, 0, 0.5, 0, 1)],
+        "PART_MOVE I10": ["*PART_MOVE %", "%10d%16.4f%16.4f%16.4f%10d%10d" % (77, 0, 0, 0.5, 0, 1)], "PART_MOVE LONG": ["*PART_MOVE +", "%20d%20.4f%20.4f%20.4f%20d%20d" % (77, 0, 0, 0.5, 0, 1)],
         "LOAD_BODY_GENERALIZED_SET_PART": [c10(77, 0, 1, 0), c10(0, 0, 0, 1.0)], "LOAD_BODY_GENERALIZED_SET_NODE": [c10(30, 0, 1, 0), c10(0, 0, 0, 1.0)],
         "INITIAL_STRESS_SOLID_SET": [c10(78, 1), c10(1, 1, 1, 0, 0, 0, 0)], "BOUNDARY_PRESCRIBED_MOTION_SET_SEGMENT": [c10(21, 3, 0, 1)], "LOAD_SEGMENT_SET_NONUNIFORM": [c10(21, 1, 1.0), c10(0)],
         "DEFORMABLE_TO_RIGID": [c10(77, 0, "PSET")], "LOAD_GRAVITY_PART_SET": [c10(77, 3, 1, 9810.0)], "SET_PART_ADD": [c10(500), c10(50, 77)],
