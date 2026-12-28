@@ -64,18 +64,23 @@ inline void findWalls(const Skin& k, const std::vector<FreeFace>& faces, const s
     auto angle = [&](size_t a, size_t b) { return std::acos(std::max(-1.0, std::min(1.0, turn(a, b)))) / deg; };
     // 같은 쪽으로 이어진 면들에서 가장 넓은 본면의 넷째 몫이 안 되는 본면과 판의 끝 벽(meets 3)은 판의 끝 띠다 — 반대쪽으로 치지 않는다
     // (2026-12-28 — 폭이 두께의 두 배쯤인 평판 끝을 60 ~ 88° 로 꺾으면 다리의 끝이 반대쪽 본면으로 보여, 거기 닿은 다리가 말없이 옆벽으로 빠졌다)
+    // 넓은 본면과 1° 안에서 나란하면 끝 띠가 아니라 발바닥이다 — 꺾은 다리의 끝은 다리가 덜 꺾인 만큼 기운다(발바닥을 끝으로 치면 안쪽 벽의 구배가 큰 발의 바깥 벽이 윗면에 남았다)
     std::vector<char> rim(wide.size(), 0), seen(N, 0);
     for (size_t c = 0; c < rim.size(); ++c) rim[c] = meets[c] == 3;
     std::vector<size_t> order;
+    std::vector<Vector3D> face(wide.size(), Vector3D(0, 0, 0));   // 본면이 보는 쪽
     for (size_t i = 0; i < N; ++i)
-        if (faces[i].side != 0) order.push_back(i);
+        if (faces[i].side != 0) {
+            order.push_back(i);
+            if (std::abs(k.n[i].z) >= smooth) face[core[i]] += k.n[i] * k.area[i];
+        }
     std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) { return wide[core[a]] > wide[core[b]]; });
     for (size_t i0 : order) {
         if (seen[i0]) continue;
         std::vector<size_t> group{i0};
         seen[i0] = 1;
         for (size_t q = 0; q < group.size(); ++q) {
-            if (wide[core[group[q]]] < 0.25 * wide[core[i0]]) rim[core[group[q]]] = 1;
+            if (wide[core[group[q]]] < 0.25 * wide[core[i0]] && face[core[group[q]]].normalized().dot(face[core[i0]].normalized()) < std::cos(1.0 * deg)) rim[core[group[q]]] = 1;
             for (const auto& [j, len] : k.near[group[q]])
                 if (!seen[j] && faces[j].side == faces[i0].side) { seen[j] = 1; group.push_back(j); }
         }

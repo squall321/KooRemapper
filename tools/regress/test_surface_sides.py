@@ -37,6 +37,7 @@
        본면으로 보여 다리를 옆벽으로 뺐다 · 말이 없었다)
   F-22 ★두께가 반지름의 0.4 배 · 0.6 배인 두꺼운 호의 끝 벽도 옆면이다(2026-12-28 — 전엔 겉면이 끝 벽의 두 배가 넘을 때만 갈라, 끝 벽이 말없이 윗면에 남았다)
   F-23 ★둥글림보다 낮은 벌어진 벽은 가려지지 않아 윗면에 두되 [WARN] 으로 말한다(2026-12-28 — 전엔 말이 없었다). 벽이 곧으면 옆면이고, 벽이 없는 돔 · 꺾은 판에는 말하지 않는다
+  F-25 ★발이 달린 판 — 안쪽 벽의 구배가 18 도를 넘으면 발바닥을 판의 끝으로 보아 바깥 벽을 말없이 윗면에 두었다(2026-12-28)
 
 usage: test_surface_sides.py <KooRemapper 바이너리>
 """
@@ -71,8 +72,8 @@ def plate(ax=0.0, ay=0.0, up=None, tet=False, n=(4, 2)):
     return deck(["*PART", "p", ("c", 1, 1, 1), "*SECTION_SOLID", ("c", 1, 10 if tet else 1)] + STEEL + ["*ELEMENT_SOLID"] + els, pts), top
 
 
-def solid(n, at, tet=False, tilt=0.0, ring=False):
-    """n = (x, y, z) 장의 격자를 at(i, j, k) 자리로 옮긴 솔리드 — y 축으로 tilt 도 돌린다. ring 이면 x 로 한 바퀴 이어진다. (덱, 가장 위 · 가장 아래 격자층의 절점)"""
+def solid(n, at, tet=False, tilt=0.0, ring=False, skip=None):
+    """n = (x, y, z) 장의 격자를 at(i, j, k) 자리로 옮긴 솔리드 — y 축으로 tilt 도 돌린다. ring 이면 x 로 한 바퀴 이어진다. skip(i, k) 인 칸은 비운다. (덱, 가장 위 · 가장 아래 격자층의 절점)"""
     a, ids, pts, els = math.radians(tilt), {}, [], []
 
     def node(i, j, k):
@@ -85,6 +86,8 @@ def solid(n, at, tet=False, tilt=0.0, ring=False):
     for i in range(n[0]):
         for j in range(n[1]):
             for k in range(n[2]):
+                if skip and skip(i, k):
+                    continue
                 h = [node(i + p, j + q, k + r) for r in (0, 1) for p, q in ((0, 0), (1, 0), (1, 1), (0, 1))]
                 for ns in ([[h[b] for b in t] + [h[t[3]]] * 4 for t in SIX] if tet else [h]):
                     els += rows(len(els) + 1, 1, ns)
@@ -365,6 +368,29 @@ def main():
         c.put("m.k", solid(n, at, tet, 0.0, ring)[0])
         quiet += [(n, tet, face) for face in ("top", "bottom") for g in [pull(face)] if "가리지 못해" in g[4] + g[5]]
     c.check("F-23 벽이 없는 돔 · 꺾은 판 · 컵에는 그 [WARN] 이 없다", not quiet, quiet)
+
+    def feet(draft):                                        # 20 x 8 x 1 의 판 양 끝에 폭 3 · 높이 2 의 발 — 바깥 벽은 5 도, 안쪽 벽은 draft 도 벌어지고 바깥 위 모서리는 0.4 로 둥글다
+        X = [2.33 * k for k in range(3)] + [7.0, 8.3, 9.6] + [9.6 + 0.4 * math.sin(math.pi / 8 * k) for k in (1, 2, 3, 4)]
+        X = [-v for v in X[:0:-1]] + X
+
+        def at(i, j, k):
+            x = abs(X[i])
+            z = k if k < 3 else 3 - (0.4 - math.sqrt(max(0.16 - max(x - 9.6, 0.0) ** 2, 0.0)))
+            lean = max(x - 7.0, 0.0) / 3 * z * math.tan(math.radians(5)) - ((2 - z) * math.tan(math.radians(draft)) if x == 7.0 and k < 2 else 0.0)
+            return math.copysign(x - lean, X[i]), 2.0 * j, float(z)
+        return (len(X) - 1, 4, 3), at, lambda i, k: k < 2 and max(abs(X[i]), abs(X[i + 1])) < 7.1
+    bad = []
+    for draft in (2, 18, 25):
+        for tet in both:
+            n, at, skip = feet(draft)
+            text, over, under = solid(n, at, tet, skip=skip)
+            c.put("m.k", text)
+            pos = Deck(c.path("m.k")).nodes
+            rc, rc2, a, s, log, log2 = pull("top")
+            want = n[0] * n[1] * (2 if tet else 1)
+            if rc or rc2 or a != s or len(a) != want or within(a, over, pos) != want or "[WARN]" in log + log2:
+                bad.append((draft, tet, rc, rc2, a and len(a), want, "[WARN]" in log))
+    c.check("F-25 ★양 끝에 발이 달린 판 — 안쪽 벽이 18 · 25 도 벌어져도 발의 바깥 벽이 윗면에 들지 않는다", not bad, bad)
     step1 = 0.2 * math.tan(math.radians(22))
     step2 = step1 + 0.4 * math.tan(math.radians(47))
     inset, high = (step2, step1, 0.0, 0.0, 0.0, step1, step2), (0.0, 0.4, 0.6, 2.1, 3.6, 3.8, 4.2)
