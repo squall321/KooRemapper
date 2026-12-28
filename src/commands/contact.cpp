@@ -891,8 +891,8 @@ int runContact(const std::string& yamlFile, ConsoleOutput& console) {
                 }
             }
             if (isSingle) {
-                // Slave only — if pids given, use SET_PART
-                if (!act.slave.pids.empty() && sstyp != 2) {
+                // Slave only — if pids given, use SET_PART. as_segment 로 지은 세그먼트 세트는 그대로 쓴다(assemble 과 같다 · 2026-12-28 — 전엔 지어 놓고 파트 세트를 가리켰다)
+                if (!act.slave.pids.empty() && ssid == 0) {
                     ssid = ids.issue(KooRemapper::ids::Ns::Set);
                     insertBlocks.push_back(ct_generateSetPart(ssid, act.slave.pids, "SingleSurf_parts"));
                     sstyp = 2;

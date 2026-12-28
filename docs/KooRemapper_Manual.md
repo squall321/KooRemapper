@@ -4485,7 +4485,8 @@ contacts:
 ```
 
 `pids` 로 파트를 여럿 적으면 그 파트들의 겉면을 한 세그먼트 세트에 담습니다(2026-12-26 — 이 전 판의 단독 `contact` 는 `as_segment` 를 쓰지 않고 파트 세트를 냈습니다 · 종료
-코드 0). 회귀 `test_contact_segment_sides.py`.
+코드 0). 단일 면 형(`automatic_single_surface` 등)도 그 세그먼트 세트를 가리킵니다(2026-12-28 — 이 전 판의 단독 `contact` 는 세그먼트 세트를 지어 놓고 파트 세트를 가리켰습니다 · 종료 코드 0).
+회귀 `test_contact_segment_sides.py`.
 
 #### 모드 4: 세그먼트 + facing 필터
 
