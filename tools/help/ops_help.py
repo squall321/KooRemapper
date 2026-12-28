@@ -2601,7 +2601,7 @@ slots:
    notes=["model · output · fragment 가 필요하다. fragment_extra 는 조각의 나머지 파일 하나(PCBForge 의 pcb_warpage.k) — 두 파일을 한 조각으로 읽은 뒤 바꾼다",
           "target_pid(s) — 비울 파트. 그 요소 · `*PART` · 남이 안 쓰는 절점을 지운다. 빼면 더하기만 한다. 비운 PID 는 다시 쓰지 않는다(조각의 새 판은 예외 — 아래)",
           "slots — 자리 여럿을 한 번에 바꾼다. 항목마다 slot(이름) · fragment · fragment_extra · target_pid(s) · at 또는 align · axis · angle · fragment_units 를 적고, model · output ·",
-          "  deck_units · pid_refs · flatten_includes · report 는 맨 위에 적는다. 적은 차례대로 넣으며 한 자리라도 넣지 못하면 아무것도 쓰지 않는다(rc 1). 두 자리가 파트를 나눠 쓰면 rc 1.",
+          "  deck_units · pid_refs · flatten_includes · report 는 맨 위에 적는다. 적은 차례대로 넣으며 한 자리라도 넣지 못하면 아무것도 쓰지 않는다(rc 1). 두 자리가 파트를 나눠 쓰거나, 놓은 조각이 비운 파트와 만나지 않으면 rc 1.",
           "  끈 자리(적지 않은 부품)의 부품 · 요소 · 절점 · 재질은 그대로다. 되돌리는 op 은 없다 — 원래 덱에서 켤 자리만 적어 다시 짓는다. 보고서는 자리마다 하나씩 slots[] 에 모은다",
           "자리는 하나만 — at: [x, y, z](조각의 원점이 갈 자리) 또는 align: bottom | center | top(비운 파트의 가장 얇은 축에서 바닥 · 가운데 · 윗면을",
           "  맞추고 나머지 두 축은 가운데를 맞춘다. 셸은 두께와 NLOC 를 센다). 둘 다 없거나 둘 다 있으면 rc 1",

@@ -144,6 +144,11 @@ def part_d():
     seg[-1:-1] = ["*SET_SEGMENT_TITLE", "top face", c10(70), c10(205, 206, 207, 208)]
     stops("둘째 자리의 메시에 건 세트는 번호와 제목을 대고 멈춘다", TOP + "slots:\n" + A + B, ["자리 right", "70", "top face"], {**FILES, "phone.k": seg})
     stops("없는 파트", TOP + "slots:\n" + A + B.replace("41", "77"), ["자리 right", "77"])
+    far = B.replace("at: [14, 4, 1]", "at: [60, 4, 1]")
+    assert far != B
+    stops("딴 자리에 놓인 조각은 자리의 이름을 대고 멈춘다", TOP + "slots:\n" + A + far, ["자리 right", "만나지 않는다"])
+    rc, log, *_ = one("b.k", 41, "[60, 4, 1]", FILES)
+    check("조각 하나짜리는 전처럼 알리기만 한다", rc == 0 and "만나지 않는다" in log, log)
 
 
 def part_e():

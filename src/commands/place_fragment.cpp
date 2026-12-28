@@ -1467,7 +1467,9 @@ int place(Config c, const std::string& yamlFile, ConsoleOutput& console, Step* s
     if (old.box.any && now.box.any) {
         bool apart = false;
         for (int k = 0; k < 3; ++k) apart = apart || now.box.lo[k] > old.box.hi[k] || now.box.hi[k] < old.box.lo[k];
-        if (apart) warnings.push_back("넣은 조각의 상자가 비운 파트의 상자와 만나지 않는다 — at 이 조각의 원점이 갈 자리인지, 단위가 맞는지 본다");
+        const std::string say = "넣은 조각의 상자가 비운 파트의 상자와 만나지 않는다 — at 이 조각의 원점이 갈 자리인지, 단위가 맞는지 본다";
+        if (apart && step) return fail(say);          // slots 는 그 자리의 상세다 — 딴 자리에 놓이면 넣지 않는다
+        if (apart) warnings.push_back(say);
     }
     if (frag.layered(false) || frag.layered(true)) {
         int lamsht = 0;
