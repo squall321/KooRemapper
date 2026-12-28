@@ -37,11 +37,12 @@
        본면으로 보여 다리를 옆벽으로 뺐다 · 말이 없었다)
   F-22 ★두께가 반지름의 0.4 배 · 0.6 배인 두꺼운 호의 끝 벽도 옆면이다(2026-12-28 — 전엔 겉면이 끝 벽의 두 배가 넘을 때만 갈라, 끝 벽이 말없이 윗면에 남았다)
   F-23 ★둥글림보다 낮은 벌어진 벽은 가려지지 않아 윗면에 두되 [WARN] 으로 말한다(2026-12-28 — 전엔 말이 없었다). 벽이 곧으면 옆면이고, 벽이 없는 돔 · 꺾은 판에는 말하지 않는다
-  F-24 ★모서리를 둥글린 판을 45 도 넘게 기울인 것 — 끝 벽에서 판까지 매끄럽게 이어져 가르지 못하는데 말이 없었다(2026-12-28). F-4 의 각진 판처럼 [WARN] 으로 말한다
+  F-24 ★모서리를 둥글린 판을 45 도 넘게 기울인 것 — 끝 벽에서 판까지 매끄럽게 이어져 가르지 못하는데 말이 없는 쪽이 있었다(2026-12-28). 면은 그대로 두고 [WARN] 으로 말한다
   F-25 ★발이 달린 판 — 안쪽 벽의 구배가 18 도를 넘으면 발바닥을 판의 끝으로 보아 바깥 벽을 말없이 윗면에 두었다(2026-12-28)
   F-26 ★옆벽이 20 도 벌어진 상자를 기울인 것 — 제 축으로 세워 가른다(2026-12-28 — 전엔 벽의 구배가 12 도를 넘으면 세우지 않았다)
   F-27 꺾은 판은 다리의 축으로 세우지 않는다 — 45 도 다리 둘 · 90 도 ㄱ 꼴 · Z 꼴 · 70 ~ 75 도 다리의 채널과 해트를 기울여도 다리가 모두 윗면 · 아랫면에 있고, [WARN] 도 끝 벽이라는 말도 없다
        (기울인 몸을 세우는 규칙의 첫 판이 한 다리를 옆벽으로 뺐다 — 게시하지 않았다). 턱이 있는 상자도 세우지 않는다
+  F-28 F-21 · F-25 · F-26 의 고침이 닿지 말아야 할 꼴 — 좁은 각뿔대 · 모서리를 크게 딴 상자 · 두 조각으로 둥글린 상자를 기울인 것은 전부터 맞았다(고침의 첫 판이 말없이 틀리게 했다 — 게시하지 않았다)
 
 usage: test_surface_sides.py <KooRemapper 바이너리>
 """
@@ -121,6 +122,20 @@ def block(draft, top=0.0, bottom=0.0, cut=False, parts=4):
     return (len(X) - 1, len(Y) - 1, 4), at
 
 
+def bar(draft, x, y, high, cut=0.0):
+    """x · y · high 의 한 층짜리 토막 — 옆벽이 위로 draft 도 좁아지고, 위아래 모서리를 cut 만큼 한 조각으로 딴다"""
+    n = 6 if cut else 4
+
+    def line(i, w):
+        return (math.copysign(w, i - 1), cut) if cut and i in (0, n) else ((w - cut) * ((i - (cut > 0)) / 2 - 1), 0.0)
+
+    def at(i, j, k):
+        w = high * k * math.tan(math.radians(draft))
+        (a, p), (b, q) = line(i, x / 2 - w), line(j, y / 2 - w)
+        return a, b, high - max(p, q) if k else max(p, q)
+    return (n, n, 1), at
+
+
 def main():
     if len(sys.argv) < 2:
         print(__doc__)
@@ -177,13 +192,15 @@ def main():
         spots = {tuple(round(v, 5) for v in pos[k]) for k in layer}
         return sum(set(q) <= spots for q in a)
 
-    def cells(tag, kinds):
+    def cells(tag, kinds, faces=("top", "bottom")):
         bad = []
         for n, at, tet, tilt, ring in kinds:
             text, over, under = solid(n, at, tet, tilt, ring)
             c.put("m.k", text)
             pos = Deck(c.path("m.k")).nodes
             for face, layer in (("top", over), ("bottom", under)):
+                if face not in faces:
+                    continue
                 rc, rc2, a, s, log, log2 = pull(face)
                 want = n[0] * n[1] * (2 if tet else 1)
                 if rc or rc2 or a != s or len(a) != want or within(a, layer, pos) != want or "[WARN]" in log + log2:
@@ -374,14 +391,14 @@ def main():
     c.check("F-23 벽이 없는 돔 · 꺾은 판 · 컵에는 그 [WARN] 이 없다", not quiet, quiet)
 
     bad = []
-    for tilt in (50.0, 60.0, 70.0):
+    for tilt, counts in ((50.0, ((174, 150), (371, 347))), (60.0, ((180, 180), (278, 337))), (70.0, ((175, 161), (282, 323)))):
         for tet in both:
             c.put("m.k", solid(*block(0, 0.4, 0.4), tet, tilt)[0])
-            for face in ("top", "bottom"):
+            for face, want in zip(("top", "bottom"), counts[tet]):
                 rc, rc2, a, s, log, log2 = pull(face)
-                if rc or rc2 or a != s or not warned(log, "PID 1", "45°", "모두") or not warned(log2, "PID 1", "45°", "모두"):
+                if rc or rc2 or a != s or len(a) != want or not warned(log, "PID 1", "45°", "기운 판인지") or not warned(log2, "PID 1", "45°", "기운 판인지"):
                     bad.append((tilt, tet, face, rc, rc2, a and len(a), log[-250:]))
-    c.check("F-24 ★모서리를 둥글린 판을 50 · 60 · 70 도 기울인 것 — 가르지 못한다고 [WARN] 으로 말한다", not bad, bad[:3])
+    c.check("F-24 ★모서리를 둥글린 판을 50 · 60 · 70 도 기울인 것 — 면은 그대로 두고 가리지 못한다고 [WARN] 으로 말한다", not bad, bad[:3])
 
     def feet(draft):                                        # 20 x 8 x 1 의 판 양 끝에 폭 3 · 높이 2 의 발 — 바깥 벽은 5 도, 안쪽 벽은 draft 도 벌어지고 바깥 위 모서리는 0.4 로 둥글다
         X = [2.33 * k for k in range(3)] + [7.0, 8.3, 9.6] + [9.6 + 0.4 * math.sin(math.pi / 8 * k) for k in (1, 2, 3, 4)]
@@ -406,6 +423,12 @@ def main():
                 bad.append((draft, tet, rc, rc2, a and len(a), want, "[WARN]" in log))
     c.check("F-25 ★양 끝에 발이 달린 판 — 안쪽 벽이 18 · 25 도 벌어져도 발의 바깥 벽이 윗면에 들지 않는다", not bad, bad)
     cells("F-26 ★옆벽이 20 도 벌어지고 위 모서리를 둥글린 · 각진 상자를 기울인 것", [block(20, top) + (tet, t, False) for top in (0.8, 0.4, 0.0) for t in (15.0, 20.0, 25.0) for tet in both])
+
+    # 게시한 판이 맞던 꼴을 두꺼운 휜 판 · 발 · 기운 상자의 고침이 말없이 틀리게 한 것(검토 2026-12-28)
+    cells("F-28 구배 14 도의 좁은 각뿔대를 기울인 것 — 비스듬히 자른 조각을 다리의 끝으로 보지 않는다", [bar(14, 3, 28, 4, 0.1) + (False, t, False) for t in (17.0, 21.0, 25.0)])
+    cells("F-28 모서리를 크게 딴 상자를 기울인 것 — 모따기의 모퉁이 조각을 발바닥으로 보지 않는다", [bar(0, 14, 24, 8, 2) + (True, t, False) for t in (13.0, 17.0, 21.0, 25.0)])
+    cells("F-28 모따기가 윗면보다 넓은 토막을 기울인 것 — 모따기를 윗면으로 보아 세우지 않는다", [bar(0, *q) + (False, t, False) for q in ((7, 16, 8, 3.2), (5.5, 12, 6, 2.4)) for t in (13.0, 17.0)])
+    cells("F-28 위아래를 두 조각으로 둥글린 구배 4 도 상자를 기울인 것 — 세워 놓은 답에 옆벽이 남으면 세우지 않는다", [block(4, 0.4, 0.8, parts=2) + (False, t, False) for t in (21.0, 25.0, 29.0)], ("top",))
 
     def fold(start, parts, t=0.5, wide=10.0):               # 두께 t · 폭 wide 의 판을 parts 대로 꺾은 것
         C = path(start, parts)
