@@ -736,6 +736,7 @@ static void ma_definedIdsIn(const std::vector<std::string>& lines, int fam, std:
 // `*DEFINE_CURVE_TITLE` LCID 1 옆에 load 가 LCID 1 을 또 냈다, rc 0). 같은 파일의 `mw_scanMaxId` 는 이미 건넌다.
 // 글자로 보이지 않는 번호도 센다(2026-12-26 — 예전엔 둘 다 새 곡선이 그 번호를 다시 냈다 · rc 0).
 //   매개변수(`&이름`)로 적은 번호 — *PARAMETER 의 정수 값. 같은 이름의 정의가 여럿이면 모두 센다(넘쳐도 번호를 더 띄울 뿐이다)
+//   식(`<이름+1>`)으로 적은 번호 — 셈한 값(2026-12-28 — 그 전엔 세지도 말하지도 않았다). 정하지 못하면 unknown 으로 말한다
 //   `*DEFINE_TABLE_MATRIX` 의 곡선 — 표 번호 다음부터 잇따른다(Vol_I 17-444 비고 1 의 같은 꼴 — 표 1000 · 곡선 1001 ~ 1004)
 //   `*DEFINE_TABLE_COMPACT` 가 짓는 표 · 곡선 — 번호를 매뉴얼이 말하지 않는다(17-440 비고 1). 세지 못하므로 unknown 으로 말한다
 std::set<int> ModelAssembler::curveIds(const std::vector<const std::vector<std::string>*>& files, std::string& unknown) {
@@ -744,6 +745,7 @@ std::set<int> ModelAssembler::curveIds(const std::vector<const std::vector<std::
         for (long long v = std::max(id, 1LL); v <= std::min<long long>(id + more, std::numeric_limits<int>::max()); ++v) ids.insert(static_cast<int>(v));
     };
     std::vector<std::pair<std::string, long long>> named;   // 매개변수로 적은 번호 칸 · 그 뒤에 잇따르는 곡선 수
+    std::vector<std::pair<std::string, long long>> solved;  // 식으로 적은 번호 칸
     std::string packed;                                     // 먼저 만난 *DEFINE_TABLE_COMPACT — 값을 모르는 번호가 따로 있으면 둘 다 말한다
     for (const auto* L : files) {
         bool glued = false, matrix = false, compact = false, title = false;
@@ -768,7 +770,8 @@ std::set<int> ModelAssembler::curveIds(const std::vector<const std::vector<std::
                 const bool shortCell = line.substr(0, 10).find_first_not_of(' ') != std::string::npos;
                 const std::string head = glued ? line.substr(0, shortCell ? 10 : 20) : line;
                 const size_t at = head.find_first_not_of(" \t");
-                cell = at == std::string::npos ? std::string() : head.substr(at, head.find_first_of(" ,\t", at) - at);
+                const size_t close = at != std::string::npos && head[at] == '<' ? head.find('>', at) : std::string::npos;
+                cell = at == std::string::npos ? std::string() : head.substr(at, (close != std::string::npos ? close + 1 : head.find_first_of(" ,\t", at)) - at);
                 card = matrix ? 2 : 0;
                 if (compact && packed.empty()) packed = "*DEFINE_TABLE_COMPACT " + cell + " 이 스스로 짓는 곡선 번호(매뉴얼에 규칙이 없다)";
             } else {                                        // NROW · NCOL — 곡선은 열마다 하나(NROW 가 음수면 행마다), 머리 하나는 뺀다
@@ -786,10 +789,22 @@ std::set<int> ModelAssembler::curveIds(const std::vector<const std::vector<std::
             }
             int id = 0;
             if (cell.size() > 1 && cell[0] == '&') named.emplace_back(cell, more);
+            else if (cell.size() > 1 && cell[0] == '<') solved.emplace_back(cell, more);
             else if (std::istringstream(cell) >> id) add(id, more);
         }
     }
     auto done = [&] { if (!packed.empty()) unknown = packed + (unknown.empty() ? "" : " · ") + unknown; return ids; };
+    if (!solved.empty()) {
+        std::vector<std::string> params, ask{"*SET_PART_LIST", "1"};
+        for (const auto* L : files) mergemat::parameterBlocks(*L, deckFieldWidth(*L), params);
+        for (const auto& c : solved) ask.push_back(c.first + ",");
+        const auto got = mergemat::withParameterValues(ask, params);
+        for (size_t k = 0; k < solved.size(); ++k) {
+            long long v = 0;
+            if (carryover::integralField(deckscan::trim(got[k + 2].substr(0, got[k + 2].rfind(','))), v)) add(v, solved[k].second);
+            else if (unknown.empty()) unknown = solved[k].first;
+        }
+    }
     if (named.empty()) return done();
     std::map<std::string, std::set<int>> values;
     std::set<std::string> formula;                          // 식으로 적은 이름 — 값을 셈하지 않는다

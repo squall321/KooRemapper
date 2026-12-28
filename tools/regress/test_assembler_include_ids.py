@@ -186,8 +186,13 @@ def split_and_inline(main_lines, x_lines, inc_card="*INCLUDE"):
     return m, u
 
 
-def as_parameters(x_lines):
+# 번호 칸을 적는 꼴 — 이름의 형 · 칸의 글
+FORMS = {"&변수": ("I", "&%s"), "<식>": ("I", "<%s>"), "<식 + 0>": ("I", "<%s+0>"), "실수 식": ("I", "<1.*%s>")}
+
+
+def as_parameters(x_lines, form="&변수"):
     """blockers 의 본문에서 정의의 번호 칸을 `&b0` … 로 적고 *PARAMETER 를 앞에 둔 본문 — 절점 · 요소는 가장 큰 번호(마지막 줄)만"""
+    kind, cell = FORMS[form]
     out, par = [], ["*PARAMETER"]
     at = [i for i, l in enumerate(x_lines) if l.startswith("*")] + [len(x_lines)]
     for i, j in zip(at, at[1:]):
@@ -195,8 +200,8 @@ def as_parameters(x_lines):
         if rows:
             r = len(rows) - 1 if x_lines[i].startswith(("*NODE", "*ELEMENT")) else 1 if x_lines[i].startswith("*PART") else 0
             name = "b%d" % (len(par) - 1)
-            par.append("I %-8s%10s" % (name, rows[r][:10].strip()))
-            rows[r] = "%10s" % ("&" + name) + rows[r][10:]
+            par.append("%s %-8s%10s" % (kind, name, rows[r][:10].strip()))
+            rows[r] = "%10s" % (cell % name) + rows[r][10:]
         out += [x_lines[i]] + rows
     return out[:1] + par + out[1:]
 
@@ -221,10 +226,12 @@ def lane(binary, label, cmd, base_lines, yaml_tmpl, kinds, extra_files=(), extra
         for f in extra_files:
             shutil.copy2(f, d)
         open(os.path.join(d, "x.k"), "w", encoding="utf-8").write("\n".join(x) + "\n")
-        y = as_parameters(x)
-        open(os.path.join(d, "y.k"), "w", encoding="utf-8").write("\n".join(y) + "\n")
-        v_lines = split_and_inline(base_lines, y)[1]
-        for tag, lines in (("M", m_lines), ("U", u_lines), ("V", v_lines), ("X", [l.replace("x.k", "y.k") for l in m_lines])):
+        decks = [("M", m_lines), ("U", u_lines)]
+        for q, form in enumerate(FORMS):
+            y = as_parameters(x, form)
+            open(os.path.join(d, "y%d.k" % q), "w", encoding="utf-8").write("\n".join(y) + "\n")
+            decks += [("V%d" % q, split_and_inline(base_lines, y)[1]), ("X%d" % q, [l.replace("x.k", "y%d.k" % q) for l in m_lines])]
+        for tag, lines in decks:
             open(os.path.join(d, tag + ".k"), "w", encoding="utf-8").write("\n".join(lines) + "\n")
             sub = lambda s: s.replace("@MODEL@", tag + ".k").replace("@OUT@", "o" + tag)
             if yaml_tmpl is None:                    # 위치 인자 op — 명령줄 틀에 그대로 넣는다
@@ -243,13 +250,13 @@ def lane(binary, label, cmd, base_lines, yaml_tmpl, kinds, extra_files=(), extra
         after, before, _ = res[tag]
         return {ns: after[ns] - before.get(ns, set()) for ns in after if after[ns] - before.get(ns, set())}
     im, iu = issued("M"), issued("U")
-    for tag, how in (("V", "주 덱"), ("X", "인클루드")):
-        if tag == "V" and label in ("tetremesh", "meshfix"):
+    for tag, how, form in [(t + str(q), h, f) for q, f in enumerate(FORMS) for t, h in (("V", "주 덱"), ("X", "인클루드"))]:
+        if tag[0] == "V" and label in ("tetremesh", "meshfix"):
             continue      # 메시를 다시 쓰는 op — 리더가 `&` 로 적은 *NODE 줄을 담지 않아 그 절점이 산출에 없다(번호와 다른 일 · 전부터)
         # `&b0` 칸은 숫자로 세지 않으므로 낸 번호가 막아 둔 번호와 같아도 「낸 것」 에 남는다
         got = issued(tag)
         differ = {ns: (sorted(got.get(ns, ()))[:6], sorted(iu.get(ns, ()))[:6]) for ns in set(got) | set(iu) if got.get(ns, set()) != iu.get(ns, set())}
-        check("%s ③ %s에 &변수 로 적은 번호도 센다" % (label, how), not differ, differ)
+        check("%s ③ %s에 %s 로 적은 번호도 센다" % (label, how, form), not differ, differ)
     want = LANE_ISSUES[label]
     check("%s — 실제로 번호를 냈다(%s)" % (label, ",".join(sorted(iu))), all(iu.get(w) for w in want),
           "U 가 낸 것=%s · 기대=%s" % (sorted(iu), want))
