@@ -5,6 +5,7 @@
 #   ① 같은 덱을 번호의 꼴만 바꿔 뽑으면 산출이 뜻이 같다(폭 넷 · 번호 다시 매기기)
 #   ② 값을 하나로 정하지 못한 칸은 자리와 까닭을 말한다(정의가 없다 · 값이 갈린다 · *PARAMETER_LOCAL)
 #   ③ 번호가 아닌 칸(두께 1.0 · 질량 40.0 · 베어링 지름)을 번호로 읽지 않는다
+#   ⑤ 빈 제목 줄을 세지 않아 제목 다음 카드가 하나씩 밀렸다 — *PART_INERTIA 의 XC 1.0 을 파트 1 로, 세트의 구성원 줄을 SID 로 읽었다
 import json
 import os
 import sys
@@ -124,6 +125,28 @@ def main():
         c.check("질량의 PID 를 %s 로 적어도 싣는다" % cell, rc == 0 and len(cards_of(t, "*ELEMENT_MASS")) == 1, log)
         rc, log, t, r = run(deck(["*PARAMETER", "I v         40"] + plain + ["*ELEMENT_SPH", "%8d%8s%16s" % (h[0], cell, "1.0")], g), "40")
         c.check("모르는 족(*ELEMENT_SPH)이 고른 파트를 %s 로 담으면 거절한다" % cell, rc != 0 and "*ELEMENT_SPH" in log, log)
+
+    print("⑤ 빈 제목 줄도 한 줄이다")
+    g = Grid()
+    h, h2 = g.hexa(0, 0, 0), g.hexa(3, 0, 0)
+
+    def titled(t, mid="1.0"):
+        return deck(["*PARAMETER", "I m          1", "*PART", "one", ("c", 1, 1, "&m", 0, 1), "*PART", "two", ("c", 2, 3, 3), "*PART_INERTIA", t, ("c", 3, 3, 3), ("c", "1.0", "2.0", "3.0", "0.001", 0, 0),
+                     ("c", "1.0", "0.0", "0.0", "1.0", "0.0", "1.0"), ("c", "0.0", "0.0", "0.0"),
+                     "*SECTION_SOLID_TITLE", t, ("c", "1.0", 1), "*SECTION_SOLID_TITLE", t, ("c", 3, 1), "*MAT_ELASTIC_TITLE", t, ("c", mid, "7.8e-9", "2.1e5", "0.3"),
+                     "*MAT_RIGID_TITLE", t, ("c", 3, "7.8e-9", "2.1e5", "0.3"), ("c", "1.0", "0.0"), ("c", "1.0"), "*HOURGLASS_TITLE", t, ("c", "1.0", 4, "0.1"),
+                     "*SET_NODE_LIST_TITLE", t, ("c", 11), ("c", h[1], h2[1], 9999), "*SET_SOLID_TITLE", t, ("c", 12), ("c", 7, 8), "*SET_PART_LIST_TITLE", t, ("c", 13), ("c", 1, 2),
+                     "*SET_SEGMENT_TITLE", t, ("c", 14), ("c", *h2[:4]), ("c", *h[:4]), "*SET_NODE_COLUMN_TITLE", t, ("c", 15), ("c", h2[2]), ("c", h[2]),
+                     "*ELEMENT_SOLID", ("e", 7, 1) + tuple(h), ("e", 8, 2) + tuple(h2)], g)
+    for extra in ("", "renumber: true\n"):
+        for parts in ("1", "2", "1, 2"):
+            rc, log, t, r = run(titled("ttl"), parts, extra)
+            want = [l for l in t.splitlines() if l != "ttl"]
+            rc2, log2, t2, r2 = run(titled(""), parts, extra)
+            c.check("빈 제목의 덱이 제목 있는 덱과 같은 것을 싣는다 — 파트 [%s] %s" % (parts, extra.strip()), rc == 0 and rc2 == 0 and [l for l in t2.splitlines() if l.strip()] == want, log + log2 + t2)
+    rc, log, t, r = run(titled(""), "1")
+    c.check("제목이 빈 *PART_INERTIA 의 무게중심 XC 1.0 은 파트 1 이 아니다 — 안 고른 파트 3 을 싣지 않는다", rc == 0 and "*PART_INERTIA" not in t, log + t)
+    c.check("제목이 빈 *MAT_ELASTIC_TITLE 의 MID 1.0 을 &m 으로 가리켜도 재질을 싣는다", rc == 0 and len(cards_of(t, "*MAT_ELASTIC_TITLE")) == 2 and "*MAT_RIGID_TITLE" not in t, log + t)
     c.done()
     return 1 if c.fails else 0
 

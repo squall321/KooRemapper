@@ -58,6 +58,12 @@ using namespace KooRemapper::deckscan;   // NOLINT(google-build-using-namespace)
 
 namespace {
 
+// 블록의 n 째 카드로 셀 줄인가 — 데이터 줄, 그리고 제목 자리(n < titles)의 빈 줄. 빈 제목을 세지 않으면 다음 카드가 하나씩 밀려 값(XC 1.0)을
+// 번호로, 세트의 구성원 줄을 SID 로 읽는다(2026-12-28)
+bool isRow(const std::string& line, int n, int titles) {
+    return isDataLine(line) || (n < titles && line.find_first_not_of(" \t\r\n") == std::string::npos);
+}
+
 // YAML 값 하나 — 주석을 떼고(따옴표 안 ' #' 은 값) 감싼 따옴표를 벗긴다(공통 규칙 · util/YamlComment.h).
 // 예전엔 줄 전체에서 주석을 먼저 떼고 따옴표만 벗겨, 따옴표가 값 맨 앞이 아니라 따옴표 안 ' #' 을 주석으로 봤다(2026-12-02)
 std::string yamlValue(const std::string& s) {
@@ -330,7 +336,7 @@ void indexDeck(const std::string& path, DeckIndex& idx, std::set<std::string>& v
             int di = 0, sid = 0;
             std::vector<int> mem;
             for (const auto& l : buf) {
-                if (!isDataLine(l)) continue;
+                if (!isRow(l, di, tn)) continue;
                 if (di < tn) { ++di; continue; }
                 const auto f = cardFields(l, cardW);
                 if (di++ == tn) { sid = fieldInt(f, 0); continue; }
@@ -970,11 +976,14 @@ struct Writer {
     // `fw` 는 버퍼한 블록의 키워드 폭이다(`onKeyword` 가 내보낸 뒤에 바꾼다)
     int idW() const { return fw >= 20 ? 20 : 10; }
 
+    // 모아 두는 블록의 제목 줄 수 — `*PART_…` 은 늘 한 줄, 나머지는 `_TITLE` 일 때
+    int headLines() const { return act == Act::PART_VARIANT ? 1 : titleLines(kw); }
+
     // 모아 둔 블록의 n 째 카드의 첫 칸 — 제목 다음 첫 카드(와 줄마다 정의 하나인 *HOURGLASS)는 번호 칸이다. 그 뒤 카드는 정의가 쌓인 것인지
     // 같은 정의의 값(두께 1.0)인지 몰라 숫자 글자만 읽는다
     int firstCell(size_t n) const {
         const auto f = cardFields(buf[cardIdx[n]], idW());
-        const size_t title = act == Act::PART_VARIANT ? 1u : static_cast<size_t>(titleLines(kw));
+        const size_t title = static_cast<size_t>(headLines());
         return n == title || (n > title && starts(kw, "*HOURGLASS")) ? fieldInt(f, 0) : digitsInt(f, 0);
     }
 
@@ -1351,13 +1360,13 @@ struct Writer {
             case Act::AXIS_DEF: buf.push_back(line); break;
             case Act::PART_VARIANT:
             case Act::IDBLOCK:
-                if (isDataLine(line)) cardIdx.push_back(buf.size());
+                if (isRow(line, static_cast<int>(cardIdx.size()), headLines())) cardIdx.push_back(buf.size());
                 buf.push_back(line);
                 break;
             case Act::SETS: {
                 if (smode == SetMode::DROP) {
                     // 버려도 **SID 는 읽는다** — 무엇을 버렸는지 말하지 못하면 손실이 안 보인다
-                    if (isDataLine(line)) {
+                    if (isRow(line, setDataIdx, setTitleN)) {
                         if (setDataIdx == setTitleN) setSid = fieldInt(cardFields(line, sfw), 0);
                         ++setDataIdx;
                     }
@@ -1365,7 +1374,7 @@ struct Writer {
                     break;
                 }
                 const bool stream = (smode == SetMode::STREAM);
-                if (!isDataLine(line)) { stream ? (void)(*out << line << "\n") : buf.push_back(line); break; }
+                if (!isRow(line, setDataIdx, setTitleN)) { stream ? (void)(*out << line << "\n") : buf.push_back(line); break; }
                 if (setDataIdx < setTitleN) {
                     ++setDataIdx;
                     stream ? (void)(*out << line << "\n") : buf.push_back(line);
@@ -1620,7 +1629,7 @@ Verify verifyOutput(const std::string& path, const std::vector<int>& altExisting
             if (--remaining <= 0) remaining = 0;
             continue;
         }
-        if (!isDataLine(line)) continue;
+        if (!isRow(line, dataIdx, titleLines(kw))) continue;
         if (kw == "*NODE") {
             malformed(line);
             if (const int nid = nodeId(line, fw); nid > 0) nodes.push_back(nid);
