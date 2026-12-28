@@ -41,6 +41,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -250,13 +251,121 @@ int nodeId(const std::string& line, int fw) {
 struct PartDef {
     int pid = 0, secid = 0, mid = 0, eosid = 0, hgid = 0, tmid = 0;
     std::string title;
+    std::vector<int> plyMids, plyTmids;        // *PART_COMPOSITE 의 층 재질
+    std::string refuse;                        // 이 파트를 싣지 못하는 까닭
 };
+
+// 옵션이 붙은 *PART 블록을 파트마다 가른 것(2026-12-28 — 전엔 맨 *PART 만 표에 넣어 옵션 카드의 파트를 「덱에 없는 PID」 로 거절했고, 어느 줄이든 첫 칸이 고른
+// PID 와 같으면 블록째 실어 숫자 제목 · 정수로 적은 XC · IXX 도 파트 번호로 보았다)
+struct PartGroup { PartDef def; size_t from = 0, to = 0; };   // 그 파트의 줄 [from, to) — 앞의 주석부터
+struct PartBlock {
+    bool defines = false;                      // 파트를 정의하는 꼴이다(*PART_MOVE · _SENSOR … 은 아니다)
+    std::vector<PartGroup> groups;
+    std::string why;                           // 파트를 가르지 못한 까닭
+};
+// 줄 수는 Vol_I *PART 의 카드 표(제목 · Card 2 · INERTIA 셋이나 넷 · REPOSITION · CONTACT · PRINT · ATTACHMENT_NODES · FIELD 하나씩). *PART_COMPOSITE 는 블록 하나가
+// 파트 하나다(제목 · [OPTCARD] · Card 3 · [CONTACT] · 층 줄이 다음 키워드까지)
+PartBlock partBlock(const std::string& kw, const std::string& kwLine, const std::vector<std::string>& rows, int w, int deckFw) {
+    PartBlock b;
+    const bool layered = starts(kw, "*PART_COMPOSITE");
+    std::string rest = kw.substr(std::min(kw.size(), std::strlen(layered ? "*PART_COMPOSITE" : "*PART")));
+    std::set<std::string> on;
+    const std::vector<std::string> options = layered ? std::vector<std::string>{"_IGA_SHELL", "_TSHELL", "_LONG", "_CONTACT"}
+                                                     : std::vector<std::string>{"_INERTIA", "_REPOSITION", "_CONTACT", "_PRINT", "_ATTACHMENT_NODES", "_AVERAGED", "_FIELD"};
+    for (const auto& o : options)
+        if (const size_t at = rest.find(o); at != std::string::npos) { rest.erase(at, o.size()); on.insert(o); }
+    b.defines = rest.empty() && kw != "*PART";
+    if (!b.defines) return b;
+    std::vector<std::string> solved{deckFw >= 20 ? "*KEYWORD LONG=Y" : deckFw == 10 ? "*KEYWORD I10=Y" : "*KEYWORD", kwLine};
+    solved.insert(solved.end(), rows.begin(), rows.end());
+    solved = numbers.withValues(solved);
+    std::vector<size_t> d;                     // 카드 줄 — 빈 줄도 카드다(빈 제목)
+    for (size_t i = 0; i < rows.size(); ++i)
+        if (const size_t g = rows[i].find_first_not_of(" \t"); g == std::string::npos || rows[i][g] != '$') d.push_back(i);
+    const size_t written = d.size();
+    while (!d.empty() && trim(rows[d.back()]).empty()) d.pop_back();
+    const auto cells = [&](size_t n) { return cardFields(rows[d[n]], w); };
+    // n 째 카드 줄의 k 째 칸에 적힌 정수 — 번호 칸인지 모르는 줄을 본다. 정수가 아니면 0
+    const auto whole = [&](size_t n, size_t k) {
+        const auto f = n < d.size() ? cardFields(solved[d[n] + 2], w) : std::vector<std::string>();
+        long long v = 0;
+        return k < f.size() && KooRemapper::carryover::integralField(trim(f[k]), v) ? v : 0LL;
+    };
+    const auto put = [](std::vector<int>& to, int v) { if (v > 0) to.push_back(v); };
+    if (layered) {
+        const size_t c = d.size() > 1 && starts(upper(trim(rows[d[1]])), "OPTCARD") ? 2 : 1;
+        if (c >= d.size()) { b.why = "파트 번호의 줄이 없다"; return b; }
+        PartGroup g;
+        const auto f = cells(c);
+        g.def.pid = fieldInt(f, 0);
+        g.def.hgid = on.count("_IGA_SHELL") ? 0 : fieldInt(f, 5);
+        g.def.title = trim(rows[d[0]]);
+        for (size_t n = c + 1 + on.count("_CONTACT"); n < d.size(); ++n) {
+            const auto ply = cells(n);
+            put(g.def.plyMids, fieldInt(ply, 0));
+            put(g.def.plyTmids, fieldInt(ply, 3));
+            if (on.count("_LONG")) continue;
+            put(g.def.plyMids, fieldInt(ply, 4));
+            put(g.def.plyTmids, fieldInt(ply, 7));
+        }
+        g.to = rows.size();
+        if (g.def.pid > 0) b.groups.push_back(g);
+        else b.why = "파트 번호를 읽지 못했다";
+        return b;
+    }
+    const bool inertia = on.count("_INERTIA") > 0;
+    const size_t base = 2 + (inertia ? 3 : 0) + on.count("_REPOSITION") + on.count("_CONTACT") + on.count("_PRINT") + on.count("_ATTACHMENT_NODES") + on.count("_FIELD");
+    // 좌표계 줄(Card 6)은 IRCS 1 이면 꼭, 아니어도 올 수 있다. 그래서 줄 수가 끝까지 꼭 맞는 가름이 하나뿐일 때만 받는다 — ways[m] 은 m 째 줄을 제목으로 하는 가름의 수
+    const auto part = [&](size_t m) { return whole(m + 1, 0) > 0 && (!inertia || whole(m + 1, 1) > 0); };
+    const auto ends = [&](size_t q) { return q >= d.size() && q <= written; };
+    const auto fewest = [&](size_t m) { return base + (inertia && whole(m + 2, 4) == 1 ? 1 : 0); };
+    const bool single = written < 2 * base;    // 둘째 파트가 다 들어갈 줄이 없으면 블록 전체가 파트 하나다
+    std::vector<int> ways(d.size() + 1, 0);
+    for (size_t m = single ? 0 : d.size(); m-- > 0;) {
+        if (!part(m)) continue;
+        bool last = false;
+        for (size_t n = fewest(m); n <= base + (inertia ? 1 : 0); ++n) {
+            if (ends(m + n)) last = true;
+            else if (m + n < d.size()) ways[m] += ways[m + n];
+        }
+        ways[m] = std::min(ways[m] + (last ? 1 : 0), 2);
+    }
+    if (!d.empty() && !(single ? whole(1, 0) > 0 : ways[0] == 1)) {
+        size_t m = 0, k = 1;
+        for (; ways[0] < 2 && part(m); ++k) m += fewest(m);
+        if (m + 1 < d.size() && !cells(m + 1).empty()) fieldInt(cells(m + 1), 0);   // 값을 정하지 못한 매개변수면 그것을 말한다
+        b.why = ways[0] > 1 ? "파트마다 가르는 길이 둘 이상이다(IRCS 가 1 이 아닌 파트에도 좌표계 줄이 올 수 있다)"
+                            : std::to_string(k) + " 번째 파트의 번호를 읽지 못했거나 카드 줄 수가 맞지 않는다";
+        return b;
+    }
+    for (size_t m = 0, from = 0; m < d.size();) {
+        size_t n = single ? d.size() : fewest(m);
+        if (!single && !ends(m + n) && (m + n > d.size() || ways[m + n] == 0)) ++n;
+        PartGroup g;
+        const auto f = cells(m + 1);
+        g.def.pid = fieldInt(f, 0);
+        g.def.secid = fieldInt(f, 1);
+        g.def.mid = fieldInt(f, 2);
+        g.def.eosid = fieldInt(f, 3);
+        g.def.hgid = fieldInt(f, 4);
+        g.def.tmid = fieldInt(f, 7);
+        g.def.title = trim(rows[d[m]]);
+        if (on.count("_FIELD") && whole(m + n - 1, 0) != 0) g.def.refuse = kw + " 의 FIDBO 가 가리키는 *DEFINE_FIELD 를 이 op 이 싣지 않는다";
+        g.from = from;
+        m += n;
+        g.to = from = m < d.size() ? d[m - 1] + 1 : rows.size();
+        b.groups.push_back(g);
+    }
+    return b;
+}
 
 struct DeckIndex {
     std::map<int, PartDef> parts;              // `*PART`/`*PART_TITLE` 로 정의된 것
     std::map<int, int> secElform;              // SECID → ELFORM(빈 칸은 0)
     KooRemapper::SolidCardNodeCounter shape;   // 옵션 없는 솔리드 카드의 꼴 — 섹션이 어느 파일에도 없는 파트의 절점 수
     std::vector<std::string> partVariants;     // `*PART_INERTIA` 등
+    std::map<int, std::string> layerParts;     // *PART_STACKED_ELEMENTS 가 층으로 정의한 PID → 「파일:줄」
+    std::vector<std::string> unsplitParts;     // 파트를 가르지 못한 옵션 *PART 블록 「파일:줄 키워드 — 까닭」
     int fieldWidth = 8;
     // `*SET_PART`(목록 · 열 꼴)의 SID → PID — `*ELEMENT_MASS_PART_SET` 의 세트를 풀 때만 쓴다(2026-11-07 검토 #5)
     std::map<int, std::vector<int>> partSets;
@@ -314,6 +423,7 @@ void indexDeck(const std::string& path, DeckIndex& idx, std::set<std::string>& v
     // 20 칸 이하인 칸이 다 20 칸이다(Vol_I 19315-19316). 예전엔 앞의 둘을 늘 10 으로 읽어 long 덱의 PID 가 0 이었다(「No *PART」)
     int cardW = 10;
     size_t kwAt = 0;                           // 지금 블록의 키워드 줄
+    std::string kwText;                        // 그 글
 
     auto flush = [&]() {
         numbers.at(path, kwAt, kw);
@@ -331,6 +441,14 @@ void indexDeck(const std::string& path, DeckIndex& idx, std::set<std::string>& v
                 pd.title = trim(buf[k]);
                 if (!idx.parts.count(pd.pid)) idx.parts[pd.pid] = pd;
             }
+        } else if (starts(kw, "*PART")) {
+            const std::string here = path + ":" + std::to_string(kwAt);
+            const PartBlock b = partBlock(kw, kwText, buf, cardW, idx.fieldWidth);
+            for (const auto& g : b.groups) idx.parts.emplace(g.def.pid, g.def);
+            if (!b.why.empty()) idx.unsplitParts.push_back(here + " " + kw + " — " + b.why);
+            if (kw == "*PART_STACKED_ELEMENTS")   // 제목 · PIDREF 줄 다음의 층마다 PIDi(Vol_I 218620-)
+                for (size_t k = 2; k < buf.size(); ++k)
+                    if (const int pid = fieldInt(cardFields(buf[k], cardW), 0); pid > 0) idx.layerParts.emplace(pid, here);
         } else if (starts(kw, "*SECTION_SOLID")) {
             // 한 키워드 아래 쌓인 묶음까지(정본 `solidSectionElforms` · 2026-12-26). 예전엔 첫 묶음만 읽어, 둘째 묶음을 쓰는 20 절점 파트를 고르면 둘째
             // 절점 줄과 그 절점이 빠진 덱이 나갔다(rc 0). 빈 줄은 `_TITLE` 의 빈 제목일 때만 한 줄이다
@@ -375,6 +493,7 @@ void indexDeck(const std::string& path, DeckIndex& idx, std::set<std::string>& v
             flush();
             kw = kwBare(keywordToken(line));
             kwAt = lineNo;
+            kwText = line;
             if (kw == "*END") break;                       // 그 파일은 여기서 끝난다(Vol_I 179654 — 닫힘과 같다)
             if (KooRemapper::isKeywordCardName(kw) && !kwCardSeen) {   // 첫 카드만(`deckFieldWidth` 와 같다)
                 int w = KooRemapper::keywordCardDeckWidth(line);
@@ -399,7 +518,7 @@ void indexDeck(const std::string& path, DeckIndex& idx, std::set<std::string>& v
             continue;
         }
         if (idx.shape.active() && isDataLine(line)) idx.shape.data(line);
-        if (kw != "*PART" && kw != "*PART_TITLE" && !starts(kw, "*SECTION_SOLID") && !starts(kw, "*SET_PART")) continue;
+        if (!starts(kw, "*PART") && !starts(kw, "*SECTION_SOLID") && !starts(kw, "*SET_PART")) continue;
         if (g != std::string::npos && line[g] == '$') continue;
         buf.push_back(line);
     }
@@ -835,7 +954,8 @@ struct Needed {
 };
 
 struct WriteStats {
-    long long nodeLines = 0, elemCards = 0, partsEmitted = 0, partVariantBlocks = 0;
+    long long nodeLines = 0, elemCards = 0, partsEmitted = 0;
+    long long partVariantBlocks = 0, partVariantLoose = 0;   // 통째로 실은 *PART_* 블록 · 그 가운데 파트마다 가르지 않는 꼴
     std::map<std::string, long long> dropped;       // 버린 키워드 → 버린 줄 수
     // ★버린 것 중 **조용하면 치명적인** 것 — 초기상태·이력이다. `dropped_keywords` 안에
     //   섞어 두면 수십 개 중 한 줄이 되어 아무도 안 본다. 따로 세어 **크게** 말한다.
@@ -1017,27 +1137,31 @@ struct Writer {
                 st.dropped[kw] += (long long)buf.size();
             }
         } else if (act == Act::PART_VARIANT) {
-            // 변형은 카드 묶음을 믿고 쪼갤 수 없다. 고른 PID 가 어느 카드의 칸 0 으로 나오면
-            // 블록을 **통째로** 싣는다 — 안 고른 파트가 같이 와도 LS-DYNA 는 돌지만(요소 없는
-            // 파트는 경고다), 조용히 빠뜨리는 쪽이 훨씬 나쁘다. 수로 적는다.
-            bool hit = false;
-            for (size_t n = 0; n < cardIdx.size(); ++n) {
-                int pid = firstCell(n);
-                if (pid > 0 && inSorted(sel, pid)) { hit = true; break; }
-            }
-            if (hit) {
-                if (rm.on && has(kw, "_INERTIA")) {           // Card 3 의 NODEID(질량 중심의 절점)도 새 번호로
-                    std::vector<std::string> L{kwLine};
-                    L.insert(L.end(), buf.begin(), buf.end());
+            const PartBlock b = partBlock(kw, kwLine, buf, idW(), idx.fieldWidth);
+            std::vector<std::string> L{kwLine};                // 실을 줄
+            for (const auto& g : b.groups)
+                if (inSorted(sel, g.def.pid)) {
+                    L.insert(L.end(), buf.begin() + static_cast<std::ptrdiff_t>(g.from), buf.begin() + static_cast<std::ptrdiff_t>(g.to));
+                    ++st.partsEmitted;
+                }
+            // 파트를 정의하지 않는 꼴(*PART_MOVE · _ANNEAL …)과 층 파트(*PART_STACKED_ELEMENTS)는 줄마다의 뜻이 갈려 쪼개지 않는다. 고른 PID 가 어느 카드의
+            // 칸 0 으로 나오면 블록을 **통째로** 싣는다 — 안 고른 파트가 같이 와도 LS-DYNA 는 돌지만(요소 없는 파트는 경고다), 조용히 빠뜨리는 쪽이 훨씬 나쁘다. 수로 적는다.
+            if (!b.defines)
+                for (size_t n = kw == "*PART_STACKED_ELEMENTS" ? 1 : 0; n < cardIdx.size(); ++n)
+                    if (const int pid = firstCell(n); pid > 0 && inSorted(sel, pid)) {
+                        L.insert(L.end(), buf.begin(), buf.end());
+                        ++st.partVariantLoose;
+                        break;
+                    }
+            if (L.size() > 1) {
+                if (rm.on && has(kw, "_INERTIA"))              // Card 3 의 NODEID(질량 중심의 절점)도 새 번호로
                     for (const auto& [i, n] : centerNodes(L, idx.fieldWidth))
-                        if (std::string& l = buf[i - 1]; !commaRefuse(l) && !putField(l, idW(), 5, rm.node(n))) {
+                        if (std::string& l = L[i]; !commaRefuse(l) && !putField(l, idW(), 5, rm.node(n))) {
                             console.error("renumber: " + kw + " 의 NODEID 를 제자리에 못 바꾼다");
                             failed = true;
                         }
-                }
-                *out << kwLine << "\n";
-                for (const auto& l : buf) *out << l << "\n";
-                ++st.partVariantBlocks;
+                for (const auto& l : L) *out << l << "\n";
+                if (L.size() == buf.size() + 1) ++st.partVariantBlocks;
             } else {
                 st.dropped[kw] += (long long)buf.size();
             }
@@ -1713,6 +1837,7 @@ Verify verifyOutput(const std::string& path, const std::vector<int>& altExisting
     for (const auto& kv : idx.parts) {
         if (kv.second.secid > 0 && !inSorted(secIds, kv.second.secid)) ++v.undefSections;
         if (kv.second.mid > 0 && !inSorted(matIds, kv.second.mid)) ++v.undefMaterials;
+        for (int m : kv.second.plyMids) if (!inSorted(matIds, m)) ++v.undefMaterials;
     }
     axes.finish();
     v.undefAxes = axes.undefined();
@@ -2170,7 +2295,7 @@ int runExtractParts(const std::string& yamlFile, ConsoleOutput& console) {
             return fail("include", "인클루드의 칸 폭이 주 덱과 섞인다 — " + mix + ". 산출은 한 폭으로만 쓸 수 있어 거절한다", {},
                         "주 덱과 인클루드를 같은 폭으로 맞춰라(인클루드의 *KEYWORD 줄 · *INCLUDE 의 + / - 를 주 덱에 맞게)");
     }
-    if (idx.parts.empty()) return fail("parts", "No *PART definitions found (or only *PART_* variants we cannot chunk)");
+    if (idx.parts.empty()) return fail("parts", "No *PART definitions found (or only *PART_* variants we cannot chunk)", idx.unsplitParts);
     if (const std::string w = KooRemapper::midorder::tet10OrderWarning(o.model); !w.empty()) console.warning("[extract-parts] " + w);
     const std::map<int, int> pidNodes = pidNodeCounts(idx);
 
@@ -2190,10 +2315,22 @@ int runExtractParts(const std::string& yamlFile, ConsoleOutput& console) {
     }
     sortUnique(sel);
     for (int p : o.parts) if (!idx.parts.count(p)) missing.push_back(p);
+    std::vector<std::string> refused;                  // 정의는 있으나 이 op 이 싣지 못하는 파트
+    for (int p : sel) {
+        const auto d = idx.parts.find(p);
+        const auto layer = idx.layerParts.find(p);
+        if (d != idx.parts.end() ? !d->second.refuse.empty() : layer != idx.layerParts.end())
+            refused.push_back("PID " + std::to_string(p) + " — " +
+                              (d != idx.parts.end() ? d->second.refuse : layer->second + " *PART_STACKED_ELEMENTS 의 층이다. 층의 일부만 싣도록 그 카드를 고쳐 쓰지 못한다"));
+    }
+    if (!refused.empty()) return fail("parts", "고른 파트 " + std::to_string(refused.size()) + " 개는 이 op 이 싣지 못하는 꼴로 정의되어 있다", refused);
     if (!missing.empty()) {
         std::string s;
         for (size_t i = 0; i < missing.size() && i < 20; ++i)
             s += (i ? ", " : "") + std::to_string(missing[i]);
+        if (!idx.unsplitParts.empty())
+            return fail("parts", "정의를 찾지 못한 PID: " + s + " — 이 op 이 파트마다 가르지 못한 *PART 블록 " + std::to_string(idx.unsplitParts.size()) +
+                                 " 개에 있을 수 있다", idx.unsplitParts, "그 블록을 파트마다 키워드 하나씩으로 나눠 적어라");
         return fail("parts", "덱에 없는 PID: " + s + " — 오타면 조용히 빈 덱이 나온다");
     }
     std::vector<int> selDefined;
@@ -2314,6 +2451,8 @@ int runExtractParts(const std::string& yamlFile, ConsoleOutput& console) {
         if (d.eosid > 0) nd.eosids.push_back(d.eosid);
         if (d.hgid > 0) nd.hgids.push_back(d.hgid);
         if (d.tmid > 0) nd.tmids.push_back(d.tmid);
+        nd.mids.insert(nd.mids.end(), d.plyMids.begin(), d.plyMids.end());
+        nd.tmids.insert(nd.tmids.end(), d.plyTmids.begin(), d.plyTmids.end());
     }
     // COMPOSITE 층의 재질도 싣는다 — 층마다 MID 가 파트 MID 와 다를 수 있다(D17 · 2026-12-04)
     for (int m : pk.plyMids) nd.mids.push_back(m);
@@ -2477,8 +2616,8 @@ int runExtractParts(const std::string& yamlFile, ConsoleOutput& console) {
     for (const auto& kv : st.carriedWhole)
         console.info("  " + kv.first + " 블록 " + std::to_string(kv.second) +
                      " 개를 통째로 실었다(안 고른 정의가 같이 온다 — 무해하다)");
-    if (st.partVariantBlocks > 0)
-        console.warning("*PART_* 변형 블록 " + std::to_string(st.partVariantBlocks) +
+    if (st.partVariantLoose > 0)
+        console.warning("*PART_* 변형 블록 " + std::to_string(st.partVariantLoose) +
                         " 개를 통째로 실었다 — 안 고른 파트가 같이 왔을 수 있다(요소 없는 파트는 경고다)");
     // ★초기상태를 버렸으면 **크게** 말한다. 조용히 빠지면 프리스트레스된 모델에서 파트를
     //   뽑아 그대로 돌리고 "응력이 왜 0 인가" 를 한참 뒤에 묻는다.

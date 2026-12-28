@@ -9432,7 +9432,9 @@ wrote」 는 바꿔 넣은 뒤에만 찍는다).
 | `*ELEMENT_PLOTEL` | PID 가 없다 — **두 절점이 다 남았을 때만** 싣는다 |
 | 그 밖 `*ELEMENT_*` | 고른 파트를 담으면 **거절**, 아니면 버리고 센다 |
 | `*PART` · `*PART_TITLE` | 고른 쌍만 |
-| 그 밖 `*PART_*` | 고른 PID 가 보이면 **통째로** 싣고 센다. `*PART_INERTIA` 의 NODEID 절점도 같이 싣고, 번호를 다시 매기면 그 칸도 새 번호로 바꾼다(2026-12-28 — 전엔 절점을 버리고 옛 번호를 두었다) |
+| `*PART_INERTIA` · `_REPOSITION` · `_CONTACT` · `_PRINT` · `_ATTACHMENT_NODES` · `_AVERAGED`(겹친 옵션도) · `*PART_COMPOSITE*` | 고른 파트의 줄만(아래). `*PART_INERTIA` 의 NODEID 절점도 같이 싣고, 번호를 다시 매기면 그 칸도 새 번호로 바꾼다(2026-12-28 — 전엔 절점을 버리고 옛 번호를 두었다) |
+| `*PART_…_FIELD` 의 파트(FIDBO 가 0 이 아님) · `*PART_STACKED_ELEMENTS` 의 층 파트 | 고르면 **거절**하고 까닭을 말한다(아래) |
+| 그 밖 `*PART_*`(`_MOVE` · `_SENSOR` …) | 고른 PID 가 보이면 **통째로** 싣고 센다 |
 | `*SECTION_*` · `*MAT_*` · `*EOS_*` · `*HOURGLASS` | 필요한 ID 가 든 **블록 전체** |
 | `*DEFINE_CURVE` · `*DEFINE_TABLE` · `*DEFINE_FUNCTION` | 그대로(순수 수치다 — 절점을 안 가리킨다) |
 | `*DEFINE_COORDINATE_{NODES,SYSTEM,VECTOR}` · `*DEFINE_VECTOR` · `_NODES` · `*DEFINE_SD_ORIENTATION` | 실은 카드가 가리키는 정의만 — 그 정의가 적힌 좌표계(CIDL · CID)와 절점도 싣는다(아래) |
@@ -9454,6 +9456,13 @@ wrote」 는 바꿔 넣은 뒤에만 찍는다).
 (`*DEFINE_CONNECTION_PROPERTIES`)은 실은 `*MAT_SPOTWELD_DAIMLERCHRYSLER`(`*MAT_100_DA`)의 CON_ID(음수면 절댓값)가 가리킬 때 싣고, 덧붙이는 카드(`_ADD`)는 산출에 싣지 않는 셸 재질의
 줄을 뺀다. 정의가 입력 덱에도 없으면 [WARN] 으로 말한다(종료 코드는 그대로). 둘 다 위의 `axes` 목록에 「상자 3」 · 「점용접 연결 5」 로 적는다. 2026-12-28 전엔 두 정의를 늘 버려 산출이
 없는 번호를 가리키는데 말이 없었다 — 그 판으로 뽑은 덱에 위의 카드가 있으면 다시 뽑아야 한다(회귀 `test_extract_parts_boxes.py`).
+
+★옵션이 붙은 카드로만 정의한 파트도 고른다. 한 블록에 파트를 여럿 쌓았으면 옵션마다의 카드 수(Vol_I `*PART`)로 갈라 고른 파트의 줄만 싣고, 그 섹션 · 재질 · 상태방정식 ·
+모래시계 · 열 재질을 함께 싣는다. `*PART_COMPOSITE` 는 층의 재질과 열 재질까지다. `*PART_INERTIA` 의 좌표계 줄(Card 6)은 IRCS 가 1 이 아니어도 올 수 있어, 다음 줄이 새 파트인지로
+가른다. 가르지 못한 블록은 「파일:줄 키워드 — 까닭」 으로 말하고 거절한다(그 블록에 없는 파트를 고르면 그대로 뽑는다). `_FIELD` 의 FIDBO 가 가리키는 `*DEFINE_FIELD` 와
+`*PART_STACKED_ELEMENTS` 의 층 일부는 싣지 못해 거절한다. 2026-12-28 전엔 이런 파트를 모두 「덱에 없는 PID」 로 거절했다(rc 1). 그 판은 옵션 카드의 어느 줄이든 첫 칸이 고른 PID 와 같으면
+블록째 실어서, 숫자로 적은 제목 · 정수로 적은 XC · IXX 가 고른 PID 와 같은 덱에서는 고르지 않은 파트가 함께 나갔다(rc 0) — 그런 산출은 다시 뽑아야 한다(회귀
+`test_extract_parts_option_cards.py`).
 
 ★`*CONTROL_*` 을 안 싣으면 뽑은 덱이 애초에 안 돈다. 그래서 싣는다 — '최소한만' 이 아니라
 '**돌아가는 최소한**' 이 기준이다.
