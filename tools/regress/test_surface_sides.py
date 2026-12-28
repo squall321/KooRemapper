@@ -22,7 +22,8 @@
   F-11 ★위 모서리를 둥글리거나 모따기한 상자 · 각진 상자, 벌어진 각 2 ~ 20 도, 육면체와 사면체 — 옆벽이 한 장도 들지 않고 둥글린 면은 모두 든다. assemble 과 단독이 같다
   F-12 ★위아래를 다 둥글린 상자 · 기울인 상자 · 둥근 기둥도 같다
   F-13 80 도로 휜 판과 공은 한 장도 잃지 않는다 · [WARN] 도 없다(각도만 보고 자르면 휜 판이 빈다)
-  F-14 ★가리지 못한 자리는 [WARN] 으로 말한다(둥근 기둥의 위아래를 둥글려 30 도 기울인 것)
+  F-14 ★위아래를 둥글린 기둥 · 상자를 7 ~ 40 도 기울여도 옆벽이 들지 않고 둥글린 면은 빠지지 않는다(2026-12-28 — 전엔 옆벽이 섞였다). 두 비탈이 30 도인 지붕은 제 축이 없어 그대로 z 축으로
+       가른다
   F-15 ★둥글린 상자의 mid_surface 도 옆벽을 쓰지 않는다
   F-16 ★한 띠에서 일부만 옆벽으로 보았으면 [WARN] 으로 말한다(메시가 고르지 않은 잘린 공 — 말없이 24% 를 잃었다)
   F-17 ★휜 판의 끝 벽 — 한쪽 끝을 눕힌 50 ~ 75 도 호, 가운데를 맞춘 100 ~ 150 도 호의 윗면 · 아랫면에 끝 벽이 들지 않는다(전엔 45 도 넘게 기운 끝의 벽이 들었다)
@@ -221,9 +222,9 @@ def main():
                 got.append((rc, rc2, a == b, full, "[WARN]" in log + log2, len(a)))
     c.check("F-13 80 도로 휜 판의 겉은 모두 · 공은 위 반 · 아래 반 그대로 · [WARN] 없음", all(g[:5] == (0, 0, True, True, False) for g in got), got)
 
-    c.put("m.k", solid(*post(0), tilt=30.0, ring=True)[0])
-    rc, rc2, a, s, log, log2 = pull("top")
-    c.check("F-14 ★30 도 기울인 둥근 기둥 — 가리지 못한 면이 남았다고 [WARN]", rc == rc2 == 0 and a == s and warned(log, "PID 1", "가리지 못해") and warned(log2, "PID 1", "가리지 못해"), (rc, rc2, a and len(a), log[-300:]))
+    cells("F-14 ★위아래를 둥글린 기둥 · 상자를 7 · 15 · 30 · 40 도 기울인 것", [q + (tet, t, r) for t in (7.0, 15.0, 30.0, 40.0) for q, r in ((post(0), True), (block(0, 0.8, 0.8), False)) for tet in both])
+    roof = lambda i, j, k: (i - 3.0, 2.0 * j, (3 - abs(i - 3.0)) * math.tan(math.radians(30)) * (2 * k - 1) + 0.5 * k)
+    cells("F-14 위아래가 다 30 도 지붕인 기둥 — 두 비탈이 모두 윗면 · 아랫면이다", [((6, 2, 1), roof, tet, 0.0, False) for tet in both])
     n, at = block(5, 0.8)
     c.put("m.k", solid(n, at)[0])
     rc, rc2, a, s, log, log2 = pull("mid")
