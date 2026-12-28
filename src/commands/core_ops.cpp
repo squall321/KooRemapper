@@ -1819,7 +1819,7 @@ int runInfo(const std::string& meshFile, const ConsoleOutput& console, bool stri
         // 요소→파트 · 파트→섹션·재질 도 함께 본다(P1-6). 카드 경계 판정이 있는 자리에
         // 구현이 있어 거기서 부른다 — 베끼면 판정이 둘이 되고 갈린다.
         {
-            const auto ep = checkElementPartReferences(refLines);
+            const auto ep = checkElementPartReferences(refLines, inclClosure.solved);
             ref.dangling.insert(ref.dangling.end(), ep.dangling.begin(), ep.dangling.end());
             ref.suspect.insert(ref.suspect.end(), ep.suspect.begin(), ep.suspect.end());   // 없는 TMID(단정하지 않는다 · L-15)
             ref.damaged.insert(ref.damaged.end(), ep.damaged.begin(), ep.damaged.end());   // 셸 _DOF 의 Card 5 빠짐(2026-12-04 · F5)
@@ -1852,6 +1852,9 @@ int runInfo(const std::string& meshFile, const ConsoleOutput& console, bool stri
         {
             bool anyNode = false;
             defNodes = noderefs::defined(refLines, deckFieldWidth(rawLines), &anyNode);
+            const auto byValue = noderefs::defined(inclClosure.solved, deckFieldWidth(rawLines));   // 번호를 `&변수` · `<식>` 으로 적은 *NODE
+            defNodes.insert(defNodes.end(), byValue.begin(), byValue.end());
+            deckscan::sortUnique(defNodes);
             if (anyNode) {
                 nodeRefsChecked = true;
                 const auto nr = noderefs::find(refLines, deckFieldWidth(rawLines), [&defNodes](int v) {
@@ -1908,10 +1911,9 @@ int runInfo(const std::string& meshFile, const ConsoleOutput& console, bool stri
                 if (r.kind != 'b' && r.kind != 'w')   // 상자 · 점용접 연결은 extract-parts 만 본다
                     ref.suspect.push_back({(int)r.line + 1, r.kw, std::string("가리키는 ") + axisrefs::label(r.kind) + " " + std::to_string(r.id) + " 의 *DEFINE 을 덱에서 못 찾았습니다 — " +
                         (inclClosure.complete() ? "" : "읽지 못한 *INCLUDE 안에도 없으면 ") + "그 방향이 정해지지 않습니다"});
-            const auto byValue = noderefs::defined(inclClosure.solved, fw);   // 번호를 `&변수` 로 적은 *NODE
             if (inertia.size() > 1)
                 for (const auto& r : noderefs::findLoose(mergemat::withParameterValues(inertia, params), fw, [&](int v) {
-                         return !std::binary_search(defNodes.begin(), defNodes.end(), v) && !std::binary_search(byValue.begin(), byValue.end(), v); }).refs)
+                         return !std::binary_search(defNodes.begin(), defNodes.end(), v); }).refs)
                     ref.suspect.push_back({(int)inertiaAt[r.line] + 1, noderefs::keywordOf(inertia, r), "NODEID 가 가리키는 절점 " + std::to_string(r.value) +
                         " 의 *NODE 를 덱에서 못 찾았습니다 — " + (inclClosure.complete() ? "" : "읽지 못한 *INCLUDE 안에도 없으면 ") + "질량 중심의 자리가 정해지지 않습니다"});
         }

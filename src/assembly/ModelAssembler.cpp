@@ -28787,7 +28787,7 @@ bool epPartCardMisaligned(const std::string& line, size_t w = 10) {   // w — �
     return sec.find_first_not_of(" \t") == std::string::npos;   // SECID 칸이 비었다
 }
 
-ReferenceReport checkElementPartReferences(const std::vector<std::string>& lines) {
+ReferenceReport checkElementPartReferences(const std::vector<std::string>& lines, const std::vector<std::string>& solved) {
     ReferenceReport rep;
 
     // `*INCLUDE` 가 있으면 파트·섹션·재질이 그 안에 정의됐을 수 있다 — 0건을 단정하지 않는다.
@@ -28820,28 +28820,32 @@ ReferenceReport checkElementPartReferences(const std::vector<std::string>& lines
     // **넘치게** 한다 — 데이터 줄 첫 칸의 양수를 전부 정의로 본다. 넘치면 **놓칠 뿐** 없는 것을
     // 있다고 말하지 않는다. 오탐과 누락 중 오탐이 훨씬 비싸다(한 번 나면 보고를 아무도 안 믿는다).
     // 블록마다 선언된 칸 폭으로 자른다 — LONG=Y 덱의 첫 칸(20)을 10 칸으로 자르면 빈 칸이라 섹션 · 재질이 다 「미정의」 였다(2026-11-22)
-    auto collectFirstFields = [&lines, deckFwRef](const RsBlock& b, std::set<int>& into) {
-        const size_t bw = keywordFieldWidth(lines[b.kwLine], deckFwRef) >= 20 ? 20 : 10;
+    auto collectFirstFields = [deckFwRef](const std::vector<std::string>& L, const RsBlock& b, std::set<int>& into) {
+        const size_t bw = keywordFieldWidth(L[b.kwLine], deckFwRef) >= 20 ? 20 : 10;
         for (size_t m = 0; m < b.data.size(); ++m) {
-            const std::string& ln = lines[b.data[m]];
+            const std::string& ln = L[b.data[m]];
             if (ln.find('&') != std::string::npos) continue;      // &name — 값이 기호다
             int id = rsDigitField(rsCardFields(ln, bw), 0);   // 두께 `1.0` 을 섹션 1 로 세지 않는다
             if (id > 0) into.insert(id);
         }
     };
 
+    // 섹션 · 재질 블록이면 그 정의를 모으고 true
+    auto collectDefinition = [&](const std::vector<std::string>& L, const RsBlock& b) {
+        if (rsStarts(b.kw, "*SECTION_")) { collectFirstFields(L, b, secIds); return true; }
+        if (!rsStarts(b.kw, "*MAT_")) return false;
+        // `*MAT_ADD_*` 계열은 **재질을 새로 만들지 않는다** — 기존 MID 를 꾸민다(첫 칸도 PID 다).
+        // 정의 집합에 넣으면 없는 재질을 있다고 말하게 된다.
+        if (rsStarts(b.kw, "*MAT_ADD_")) { if (&L == &lines) ++rep.notChecked; return true; }
+        // 열 재질(`*MAT_THERMAL_*` · `*MAT_T01`~`T18`)의 첫 칸은 TMID 다 — 구조 MID 가 아니다(Vol II · 11-08 #3). 넣으면 `*MAT_T01 2` 가
+        // 구조 재질이 없는 `*PART` MID 2 를 「정의됨」으로 지나보냈다
+        collectFirstFields(L, b, cards::isThermalMaterialKeyword(b.kw) ? tmatIds : matIds);
+        return true;
+    };
+    for (const auto& b : rsCollectBlocks(solved)) collectDefinition(solved, b);   // 번호를 매개변수로 적은 정의(2026-12-28 — 예전엔 「정의되지 않았다」 고 했다)
+
     for (const auto& b : rsCollectBlocks(lines)) {
-        if (rsStarts(b.kw, "*SECTION_")) { collectFirstFields(b, secIds); continue; }
-        if (rsStarts(b.kw, "*MAT_")) {
-            // `*MAT_ADD_*` 계열은 **재질을 새로 만들지 않는다** — 기존 MID 를 꾸민다(첫 칸도 PID 다).
-            // 정의 집합에 넣으면 없는 재질을 있다고 말하게 된다.
-            if (rsStarts(b.kw, "*MAT_ADD_")) { ++rep.notChecked; continue; }
-            // 열 재질(`*MAT_THERMAL_*` · `*MAT_T01`~`T18`)의 첫 칸은 TMID 다 — 구조 MID 가 아니다(Vol II · 11-08 #3). 넣으면 `*MAT_T01 2` 가
-            // 구조 재질이 없는 `*PART` MID 2 를 「정의됨」으로 지나보냈다
-            if (cards::isThermalMaterialKeyword(b.kw)) { collectFirstFields(b, tmatIds); continue; }
-            collectFirstFields(b, matIds);
-            continue;
-        }
+        if (collectDefinition(lines, b)) continue;
         // 칸폭 표지(`*PART +` · `*PART_TITLE -`)를 떼고 견준다 — 예전엔 `*PART +` 를 변형으로 보아 섹션 · 재질을 안 봤다(3차 3판 L-15)
         const std::string bareKw = deckscan::kwBare(deckscan::keywordToken(lines[b.kwLine]));
         if (bareKw == "*PART" || bareKw == "*PART_TITLE") {
@@ -28868,7 +28872,7 @@ ReferenceReport checkElementPartReferences(const std::vector<std::string>& lines
         if (rsStarts(b.kw, "*PART")) {
             // `*PART_COMPOSITE`·`*PART_INERTIA` 등 — PID 는 넘치게 모은다: `*PART_COMPOSITE` 는 진짜로 파트를 정의하므로
             // 빼면 그 파트를 쓰는 요소 전부가 가짜 미정의 참조로 뜬다. 섹션 · 재질은 아래 ① 이 본다.
-            collectFirstFields(b, partIds);
+            collectFirstFields(lines, b, partIds);
             for (size_t m : b.data) openPart = openPart || lines[m].find('&') != std::string::npos;
             if (!walkedKw.count(b.kwLine)) ++rep.notChecked;
         }

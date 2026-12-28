@@ -1138,7 +1138,8 @@ private:
 //
 // 강건성 원칙은 `validation/ReferenceIntegrity.h` 의 것과 같다 — 칸 뜻이 확실한 카드만 보고,
 // 애매하면 `notChecked` 로 세고, ID 0 은 dangling 이 아니며, `*INCLUDE` 가 있으면 단정하지 않는다.
-ReferenceReport checkElementPartReferences(const std::vector<std::string>& lines);
+// solved — 번호를 `&변수` · `<식>` 으로 적은 카드의 값 판(`Closure::solved`). 그 섹션 · 재질도 정의로 센다
+ReferenceReport checkElementPartReferences(const std::vector<std::string>& lines, const std::vector<std::string>& solved = {});
 
 // ★격자 요소 카드(솔리드 · 셸 · 두께 셸 — 옵션 변형 · 2차 · COMPOSITE 까지)를 카드마다 한 번 — 정본 걸음(`ecBuildIndex` 와 같은 걸음)의
 //   공개 창구(2026-12-04 · 사용자 결정 「COMPOSITE 를 아는 걸음 전부」). 카드 경계는 `elementCardSpan`(2차 절점 수는 그 줄의 *PART ·
