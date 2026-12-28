@@ -590,6 +590,7 @@ struct ct_FaceInfo {
     double area;
     double radius;           // max distance from centroid to any vertex
     Vector3D lo, hi;         // 꼭짓점을 감싼 상자
+    double slack;            // 좌표의 반올림(유효숫자 일곱 자리) — 허용과 꼭 같은 틈이 빠지지 않게 허용에 더한다
     int nVerts;              // 3 (tri) or 4 (quad)
     int pid;                 // owning part ID
     int sourceIndex;         // index in original faces vector
@@ -754,6 +755,7 @@ static std::vector<ct_FaceInfo> ct_buildFaceInfo(
             fi.lo = Vector3D(std::min(fi.lo.x, v.x), std::min(fi.lo.y, v.y), std::min(fi.lo.z, v.z));
             fi.hi = Vector3D(std::max(fi.hi.x, v.x), std::max(fi.hi.y, v.y), std::max(fi.hi.z, v.z));
         }
+        fi.slack = 1e-7 * std::max({-fi.lo.x, -fi.lo.y, -fi.lo.z, fi.hi.x, fi.hi.y, fi.hi.z});   // 가장 큰 |좌표|
 
         info.push_back(fi);
     }
@@ -767,7 +769,7 @@ using ct_FaceRefs = std::vector<const ct_FaceInfo*>;
 struct ct_Grid {
     struct Level {
         ct_FaceRefs faces;
-        double widest = 0.0, cell = 0.0;                     // 가장 큰 반지름 · 칸의 크기(빠르기만 정한다)
+        double widest = 0.0, slack = 0.0, cell = 0.0;        // 가장 큰 반지름 · 가장 큰 여유 · 칸의 크기(빠르기만 정한다)
         mutable std::unordered_map<ct_CellKey, ct_FaceRefs, ct_CellKeyHash> cells;   // 처음 물을 때 짓는다
         template <class Fn>
         void each(const ct_FaceInfo& f, double by, Fn&& at) const {
@@ -780,14 +782,15 @@ struct ct_Grid {
     };
     std::map<int, Level> levels;
     ct_Grid(const ct_FaceRefs& faces, double gapTol) {
-        double far = 0.0;
+        double slack = 0.0;
         for (const ct_FaceInfo* f : faces) {
             Level& level = levels[std::ilogb(f->radius)];
             level.faces.push_back(f);
             level.widest = std::max(level.widest, f->radius);
-            for (const Vector3D& v : {f->lo, f->hi}) far = std::max({far, std::abs(v.x), std::abs(v.y), std::abs(v.z)});
+            level.slack = std::max(level.slack, f->slack);
+            slack = std::max(slack, f->slack);
         }
-        for (auto& [size, level] : levels) level.cell = std::max({level.widest * 2.0, gapTol * 2.0, far * 1e-6, 1e-10});   // 칸 번호가 정수를 넘지 않게
+        for (auto& [size, level] : levels) level.cell = std::max({level.widest * 2.0, gapTol * 2.0, slack * 10.0, 1e-10});   // 칸 번호가 정수를 넘지 않게
     }
 };
 
@@ -796,15 +799,14 @@ struct ct_Grid {
 // 두 길이 고른 면이 달랐고, 허용보다 멀리 떨어진 면이 들었다)
 template <class Fn>
 static void ct_eachNear(const ct_Grid& A, const ct_Grid& B, double gapTol, Fn&& fn, double reach = 0.0) {
-    reach = std::max(reach, 1e-6);                           // 허용과 꼭 같은 틈이 반올림으로 빠지지 않게
     auto test = [&](const ct_FaceInfo& a, const ct_FaceInfo& b) {
-        const double near = gapTol + reach * (a.radius + b.radius);
+        const double near = gapTol + a.slack + b.slack + reach * (a.radius + b.radius);
         if (a.lo.x - near <= b.hi.x && b.lo.x - near <= a.hi.x && a.lo.y - near <= b.hi.y && b.lo.y - near <= a.hi.y &&
             a.lo.z - near <= b.hi.z && b.lo.z - near <= a.hi.z) fn(a, b);
     };
     for (const auto& [sizeA, a] : A.levels)
         for (const auto& [sizeB, b] : B.levels) {
-            const double by = gapTol + reach * (a.widest + b.widest);
+            const double by = gapTol + a.slack + b.slack + reach * (a.widest + b.widest);
             auto visits = [&](const ct_Grid::Level& from, const ct_Grid::Level& into) {   // from 의 면으로 into 의 칸을 물을 때 들르는 칸
                 return from.faces.size() * std::pow((from.widest + by) * 2.0 / into.cell + 1.0, 3);
             };
@@ -907,7 +909,9 @@ static bool ct_narrowPhaseCheck(
     }
 
     // 꼭짓점이 모두 허용보다 멀어도 두 면이 겹친 자리에서 닿을 수 있다 — 크기가 다른 기운 면은 서로의 한가운데를 지나간다(2026-12-28 — 전엔 말없이 빠졌다)
-    if (minGap > gapTol && (!(ct_overlap(fA, fB, &minGap) > 0.0) || minGap > gapTol)) return false;
+    // 허용과 꼭 같은 틈은 닿은 것이다 — 2.1 - 2.0 은 0.1 보다 조금 크게 나온다(2026-12-28 — 전엔 축에 나란한 판에서도 그 접촉이 말없이 빠졌다)
+    const double within = gapTol + fA.slack + fB.slack;
+    if (minGap > within && (!(ct_overlap(fA, fB, &minGap) > 0.0) || minGap > within)) return false;
     gapOut = minGap;
     return true;
 }
