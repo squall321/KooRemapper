@@ -41,6 +41,7 @@ inline int idOf(const std::vector<std::string>& f, size_t i) { return static_cas
 inline bool unread(const std::vector<std::string>& f, size_t i) { return i < f.size() && f[i].find_first_of("&<") != std::string::npos; }      // 값을 풀지 못한 &변수 · <식>(DeckParameters)
 inline bool numOf(const std::vector<std::string>& f, size_t i, double& v) { return i < f.size() && carryover::realField(deckscan::trim(f[i]), v); }
 inline double realOf(const std::vector<std::string>& f, size_t i) { double v = 0; return numOf(f, i, v) ? v : 0.0; }
+inline bool tieName(const std::string& kw) { return kw.rfind("*CONTACT_TIED", 0) == 0 || kw.rfind("*CONTACT_SPOTWELD", 0) == 0; }      // starter 가 묶음(/INTER/TYPE2)으로 읽는 접촉
 inline std::string i10(long long v) {
     const std::string s = std::to_string(v);
     return std::string(s.size() < 10 ? 10 - s.size() : 0, ' ') + s;
@@ -221,7 +222,7 @@ private:
     void softStiffness(size_t b, Ledger& led);
     int stiffMaterial() const;
     void timeCurves(Ledger& led);
-    void tieNotes(size_t b, Ledger& led);
+    void tieCard(size_t b, Ledger& led);
     void otherNotes(size_t b, Ledger& led);
     int unitCurve();
     void materialNeeds(size_t b, Ledger& led);

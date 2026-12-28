@@ -1,12 +1,8 @@
-# Regression Test 6: Dual offset prestress mode
-# Expected: 600 HEX8 at outer position + .dynain with prestress
+# Regression Test 6: 이중 오프셋의 층 — 초기 응력 없이 층만 짓는다
+# Expected: 200 HEX8, .dynain 없음 — +z 를 보는 면 200 개만 돌출한다
+# prestress_mode: dual_offset(inner_offset -0.3 · outer_offset 1.0)은 초기 응력의 식이 정해질 때까지 종료 코드 1 이다(2026-12-27). 식이 정해지면 그 세 칸을 되살린다
 base_model: ../../../examples/arc30/arc30_flat.k
 output: 06_dual_prestress
-
-# assemble 은 재질을 material: 아래에서만 읽는다(맨 위 E · nu 는 모르는 키라 쓰지 않았다 · 2026-12-04)
-material:
-  E: 12000.0
-  nu: 0.28
 
 operations:
   - type: offset
@@ -16,9 +12,6 @@ operations:
     element_type: solid
     offset_direction: +z
     connection_mode: tied
-    prestress_mode: dual_offset
-    inner_offset: -0.3          # Compressed state
-    outer_offset: 1.0           # Relaxed state
     new_pid: 15
     part_title: "Regression_Dual_Prestress"
     material_card: |

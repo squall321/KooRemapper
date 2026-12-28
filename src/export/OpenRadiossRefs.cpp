@@ -1131,7 +1131,7 @@ void OrWriter::particles(Ledger& led) {
     };
     for (size_t b = 0; b < out_.size() && !sph_.empty(); ++b) {
         const std::string kw = out_[b].keep && starts(B(b).keyword, "*CONTACT_") ? nameNow(b) : std::string();
-        if (kw.empty() || starts(kw, "*CONTACT_TIED")) continue;
+        if (kw.empty() || tieName(kw)) continue;
         const auto c = contactOf(b, false);
         if (c.empty()) continue;
         const bool single = kw.find("SINGLE_SURFACE") != std::string::npos || kw.find("_GENERAL") != std::string::npos, nodes = kw.find("NODES_TO_SURFACE") != std::string::npos;
@@ -1167,7 +1167,7 @@ void OrWriter::frictions(Ledger& led) {
     }
     bool used = false;
     for (size_t b = 0; b < out_.size(); ++b) {
-        if (!out_[b].keep || !starts(B(b).keyword, "*CONTACT_") || starts(nameNow(b), "*CONTACT_TIED")) continue;
+        if (!out_[b].keep || !starts(B(b).keyword, "*CONTACT_") || tieName(nameNow(b))) continue;
         const auto c = contactOf(b, true);
         if (c.empty() || c[0].cardLine[1] < 0) continue;
         const size_t line = B(b).begin + static_cast<size_t>(c[0].cardLine[1]);
@@ -1903,7 +1903,7 @@ void OrWriter::wallNodes(Ledger& led) {
     struct Tie { std::string name; bool known = false; std::vector<int> nodes; };      // 묶는 접촉의 종속(SURFA) 쪽 절점 — known 이 아니면 세트를 풀지 못했다
     std::vector<Tie> ties;
     for (size_t b = 0; b < out_.size(); ++b) {
-        if (!out_[b].keep || !starts(nameNow(b), "*CONTACT_TIED")) continue;
+        if (!out_[b].keep || !tieName(nameNow(b))) continue;
         const auto c = contactOf(b, true);
         if (c.empty()) continue;
         Tie t;

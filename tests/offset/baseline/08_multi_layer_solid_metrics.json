@@ -1,8 +1,8 @@
 {
-    "has_dynain":  false,
-    "k_solid_sections":  1,
-    "nodes_added":  1746,
-    "elements_added":  1740,
+    "solid_elements":  600,
+    "nodes_added":  693,
+    "elements_added":  600,
     "num_layers":  3,
-    "solid_elements":  1740
+    "has_dynain":  false,
+    "k_solid_sections":  1
 }

@@ -28581,6 +28581,40 @@ ReferenceReport checkElementPartReferences(const std::vector<std::string>& lines
         }
     }
 
+    // ── ②-1 요소의 갈래와 섹션 카드의 갈래(2026-12-28) ─────────────────────
+    // 파트의 요소가 셸인데 섹션이 두께 셸 · 솔리드 카드면 그 셸에는 두께가 없다 — 셸 · 솔리드 · 두께 셸 · 보만 본다(그 밖의 섹션은 요소의 이름과 짝이 아니다 — *SECTION_ALE2D 는 셸 요소가 쓴다)
+    {
+        static const std::array<const char*, 4> kKind = {"SHELL", "SOLID", "TSHELL", "BEAM"};
+        std::map<int, std::set<int>> kindOf;   // SECID → 카드의 갈래(kKind 의 자리 · 그 밖은 -1)
+        std::set<int> loose;                   // 가르지 못한 줄의 첫 칸 — 그 번호의 섹션인지 모른다
+        for (const auto& blk : cur_sectionBlocks(lines)) {
+            int kind = -1;
+            for (int k = 0; k < 4; ++k) if (blk.kw.rfind(std::string("*SECTION_") + kKind[k], 0) == 0) kind = k;
+            for (const auto& st : blk.sets) kindOf[st.id].insert(kind);
+            for (size_t r = blk.known ? blk.rows.size() : blk.rest + blk.t + 1; r < blk.rows.size(); ++r) {
+                int v = 0;
+                if (cur_digitsField(lines[blk.rows[r]], blk.w, v)) loose.insert(v);
+            }
+        }
+        std::map<int, std::set<int>> elemKinds;   // PID → 그 파트를 쓰는 요소의 갈래
+        for (size_t i = 0; i < lines.size(); ++i)
+            if (eidx.owner[i] == static_cast<int>(i) && eidx.famOf[i] != 0) elemKinds[eidx.pidOf[i]].insert(eidx.famOf[i] == 'H' ? 0 : eidx.famOf[i] == 'S' ? 1 : 2);
+        forEachNonGridElementCard(lines, [&](const NonGridElementCard& c) {
+            if (c.known && !c.unreadable && rsStarts(c.keyword, "*ELEMENT_BEAM")) elemKinds[c.pid].insert(3);
+        });
+        std::map<int, size_t> cardsOf;
+        for (const auto& p : walked) ++cardsOf[p.pid];
+        for (const auto& p : walked) {
+            const auto sec = kindOf.find(p.secid);
+            if (p.secid <= 0 || cardsOf[p.pid] != 1 || sec == kindOf.end() || sec->second.size() != 1 || *sec->second.begin() < 0 || loose.count(p.secid)) continue;
+            const int want = *sec->second.begin();
+            for (int k : elemKinds[p.pid])
+                if (k != want)
+                    rep.suspect.push_back({static_cast<int>(p.card) + 1, deckscan::kwBare(deckscan::keywordToken(lines[p.kwLine])),
+                        "파트 " + std::to_string(p.pid) + " 의 요소는 *ELEMENT_" + kKind[k] + " 인데 섹션 " + std::to_string(p.secid) + " 의 카드는 *SECTION_" + kKind[want] + " 입니다 — 요소와 같은 갈래의 섹션을 가리켜야 합니다"});
+        }
+    }
+
     // ── ③ 셸 `_DOF` 의 Card 5(NS1-NS4) ──────────────────────────────────────
     // ★2026-12-04 · 사용자 결정 「열셋 모두 고친다」 F5 — `*ELEMENT_SHELL_DOF` 는 요소마다 Card 5 가 꼭 온다(덧카드의 마지막 · 칸 1 · 2 는
     //   빈칸, NS 는 칸 3 부터 — Vol_I 162243-162261). Card 5 가 빠진 덱은 LS-DYNA 가 다음 요소의 Card 1 을 Card 5 로 읽어 요소가 반으로

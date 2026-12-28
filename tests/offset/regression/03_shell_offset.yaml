@@ -1,5 +1,5 @@
 # Regression Test 3: Shell element offset
-# Expected: 600 source faces → 600 QUAD4 shell elements
+# Expected: 200 source faces → 200 QUAD4 shell elements
 base_model: ../../../examples/arc30/arc30_flat.k
 output: 03_shell_offset
 

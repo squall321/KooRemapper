@@ -1,5 +1,5 @@
 # Regression Test 5: Contact connection mode
-# Expected: 600 HEX8, separate node set (no sharing)
+# Expected: 200 HEX8, separate node set (no sharing)
 base_model: ../../../examples/arc30/arc30_flat.k
 output: 05_contact_mode
 

@@ -1,5 +1,5 @@
 # Regression Test 7: +normal offset direction (curved surface adaptation)
-# Expected: 600 HEX8 following surface normals
+# Expected: 200 HEX8 following surface normals
 base_model: ../../../examples/arc30/arc30_flat.k
 output: 07_normal_direction
 

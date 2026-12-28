@@ -20,6 +20,7 @@
   ★mode: nail → rc 1 · 허용값을 말한다 · 덱 없음
   ★적층 탭을 짓지 않는 덱(no_pcm · 단독 swell · bare)은 탭 PART 20 · 21 을 PART 카드에도 파트 세트에도 쓰지 않는다(3차 7판)
   ★쓰는 파트가 없는 재질 카드를 적지 않는다 — 적층 · 권취의 아홉 꼴에서 재질 번호와 파트가 가리키는 번호가 같다(2026-12-28)
+  ★쓰는 파트가 없는 섹션 · 모래시계 · 열 재질 카드도 적지 않는다 — 적층 열둘 · 권취 열의 꼴에서 카드의 번호와 파트가 가리키는 번호가 같다(2026-12-28)
   ★지을 수 없는 개수(단위셀 · 감은 바퀴 · 압입자 · 바닥판 · 파우치 모서리)는 rc 1 — 칸과 적은 값을 말하고 덱이 없다(2026-12-28) · 그 칸을 쓰지 않는 덱은 그대로
   ★파트의 요소와 섹션이 같은 종류다(all_shell 의 전극 · 전해질 · 섞은 집전체는 셸 섹션이고 두께가 층 두께다 — 2026-12-28)
   ★권취 나선 판(wound.flat: false) dent · swell — `info --strict` rc 0(3차 6판 — 전해질 채움 PART 의 섹션 33 을 쓴다)
@@ -155,6 +156,26 @@ def main():
             used = {int(row[20:30]) for b in (kw_blocks(ks[0], "*PART") if ks else []) for row in b[1::2]}
             check("★%s → 재질마다 쓰는 파트가 있다(섞은 집전체 %d · 전해질 %d)" % ((tag,) + has), rc == 0 and mats and set(mats) == used and (mats.count(9), mats.count(15)) == has and strict(ks[0])[0],
                   (rc, sorted(mats), sorted(used), out[-200:]))
+        # 섹션 · 모래시계 · 열 재질도 쓰는 파트가 있는 것만 적는다(2026-12-28) — 예전엔 섞은 집전체의 섹션 12 를 어느 적층 덱에나, 두께 셸 섹션 10 을 solid_electrode 덱에, 모래시계 1 을 두께 셸 · 솔리드 파트가
+        # 없는 덱에, 열 재질 여섯을 TMID 가 0 인 권취 · no_thermal 덱에 적었다
+        flat, none = "wound:\n  n_winds: 2\n", "layer_thickness:\n  sep_overhang: 0\n  electrolyte_buffer: 0\npouch:\n  buf_x: 0\n  buf_y: 0\n"
+        spiral = "wound:\n  flat: false\n  n_winds: 2\n"
+        for mt, n, tag, more in [("stacked", n, tag, more) for n, tag, more in ((2, "", ""), (1, "merge_cc", "merge_cc: true\n"), (2, "merge_cc", "merge_cc: true\n"), (2, "merge_cc · solid_electrode", "merge_cc: true\nsolid_electrode: true\n"),
+                                (2, "merge_cc · all_shell", "merge_cc: true\nall_shell: true\n"), (2, "solid_electrode", "solid_electrode: true\n"), (2, "all_shell", "all_shell: true\n"), (2, "all_shell · 공기주머니", "all_shell: true\nairbag_fill: true\n"),
+                                (2, "all_shell · 둘레의 틈 0", "all_shell: true\n" + none), (2, "phase 2", "phase: 2\n"), (2, "phase 2 · no_thermal", "phase: 2\nno_thermal: true\n"), (2, "phase 2 · merge_cc", "phase: 2\nmerge_cc: true\n"))] + \
+                [("wound", 1, tag, more) for tag, more in (("", flat), ("solid_electrode", "solid_electrode: true\n" + flat), ("all_shell", "all_shell: true\n" + flat), ("all_shell · core_fill", "all_shell: true\ncore_fill: true\n" + flat),
+                                ("나선 · solid_electrode", "solid_electrode: true\n" + spiral), ("나선 · all_shell · 공기주머니", "all_shell: true\nairbag_fill: true\n" + spiral), ("나선 · core_fill · 공기주머니", "core_fill: true\nairbag_fill: true\n" + spiral),
+                                ("phase 2", "phase: 2\n" + flat), ("phase 2 · solid_electrode", "phase: 2\nsolid_electrode: true\n" + flat), ("나선 · phase 2", "phase: 2\n" + spiral))]:
+            rc, out, ks = gen("sec_%d" % len(os.listdir(root)), "output: bt\ntier: -1\nmode: dent\nmodel_type: %s\n" % mt + more + geo % n + (tabs if mt == "stacked" else ""))
+            rows = [row for b in (kw_blocks(ks[0], "*PART") if ks else []) for row in b[1::2]]
+            say = []
+            for name, prefix, title, at in (("섹션", "*SECTION_", 0, 10), ("모래시계", "*HOURGLASS", 0, 40), ("열 재질", "*MAT_THERMAL_", 1, 70)):
+                cards = {int(b[title][:10]) for b in (kw_blocks(ks[0], prefix) if ks else []) if len(b) > title}
+                refs = {int(row[at:at + 10] or 0) for row in rows} - {0}
+                if cards != refs:
+                    say.append((name, "안 쓰는 %s" % sorted(cards - refs), "없는 %s" % sorted(refs - cards)))
+            check("★%s%s → 섹션 · 모래시계 · 열 재질마다 쓰는 파트가 있고 없는 것을 가리키지 않는다" % ("권취" if mt == "wound" else "적층 단위셀 %d" % n, " · " + tag if tag else ""),
+                  rc == 0 and rows and not say and strict(ks[0])[0], (rc, say, out[-200:]))
         # all_shell(2026-12-28) — 예전엔 셸로 지은 전극 · 전해질이 두께 셸 · 솔리드 섹션을 가리켜(셸의 두께는 *SECTION_SHELL 이 정한다) OpenRadioss 가 셸마다 두께 0 오류를 냈고, 한 파트에 셸과 솔리드가 섞였다
         def kinds(k):
             """파트 번호 → (요소 종류의 집합, 섹션 종류, 첫 두께)"""

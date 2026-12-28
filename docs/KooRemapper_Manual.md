@@ -1923,8 +1923,8 @@ KooRemapper.exe info <mesh_file.k>
 접촉 카드에서 두 꼴을 본다. ① Card 3 자리(전부 실수 칸)에 정수만 — 선택 카드 Card A 가 밀려 올라온 손상(옛 `contact modify`).
 ② Card 3 의 SFSA 칸이 정수 `0` · SFSAT 칸이 정수 `2`(2026-10-24) — 10-23 전 optimize 가 `_ID` 접촉의 Card 3 을 Card A 로 알고
 SOFT · SBOPT 를 쓴 흔적이다(SFSA 0 = 기본 1.0 이라 준 배율이 지워지고, SFSAT 2 는 SURFA 셸 접촉 두께를 두 배로 한다).
-파트 카드에서 하나를 본다 — `*PART` 의 TMID 가 가리키는 열 재질이 없다(2026-11-22 · 열 · 열-구조 연성 해석에만 필요하다 — 아래 「철자 · TMID
-참조」).
+파트 카드에서 둘을 본다 — `*PART` 의 TMID 가 가리키는 열 재질이 없다(2026-11-22 · 열 · 열-구조 연성 해석에만 필요하다 — 아래 「철자 · TMID
+참조」) · 파트의 요소와 섹션 카드의 갈래가 다르다(2026-12-28 — 아래 「요소의 갈래와 섹션 카드의 갈래」).
 열팽창 카드에서 하나를 본다 — `*MAT_ADD_THERMAL_EXPANSION` 의 첫 칸에 MID, LCID 0, MULT 1.0 이 있고 계수가 다음 줄에 있다(2026-12-26). 2026-12-23 전의 `merge` 가 쓴
 꼴이다. LS-DYNA 는 첫 칸을 PID 로, MULT 1.0 을 계수로 읽는다(Vol_II 2-139). 그 줄이 고칠 칸을 말한다. 회귀 `tools/regress/test_merge_materials.py`.
 
@@ -2005,6 +2005,12 @@ matdb(§24) · merge · hfdamp(§43.4) · `cad_solid_merge_to_deck`(§49)도 쓴
 남긴 덱이 그렇다. 전엔 세트로 적은 면만 보아 「미정의 참조 0건」 이라 했다. 솔버가 그 덱에서 멈추는지는 재지 못해 rc 와 `--strict` 는 그대로 두고, 요약 줄에
 「의심 N건은 아래」 를 붙인다. 면 → 면 접촉 · `AUTOMATIC_GENERAL` · `FORCE_TRANSDUCER` 의 두 면을 본다. Card 1 의 꼴이 다른 2D · 강체 면 접촉은 보지 않고, 파트
 번호를 `&매개변수` 로 적은 `*PART` 가 있는 덱에서는 말하지 않는다. 회귀 `tools/regress/test_contact_missing_part.py`.
+
+**요소의 갈래와 섹션 카드의 갈래(2026-12-28).** 파트의 요소는 셸인데 그 섹션이 `*SECTION_TSHELL` 이나 `*SECTION_SOLID` 이면 「의심」 줄을 낸다 — `의심 line 136 *PART: 파트 1002 의
+요소는 *ELEMENT_SHELL 인데 섹션 10 의 카드는 *SECTION_TSHELL 입니다 — 요소와 같은 갈래의 섹션을 가리켜야 합니다`. 셸 · 솔리드 · 두께 셸 · 보를 서로 견주고, 한 파트에 여러 갈래의 요소가 섞였으면 섹션과 다른
+갈래마다 한 줄이다. 옵션 꼴 파트도 본다. 그 밖의 섹션(`*SECTION_ALE2D` …)과, 두 번 정의했거나 가르지 못한 번호의 섹션은 견주지 않는다. 전엔 섹션이 있기만 하면 「참조 무결성 OK」 였다(2026-12-28 전의 배터리
+`all_shell` 덱이 그랬다). LS-DYNA 가 그 덱에서 멈추는지는 재지 못해 종료 코드와 `--strict` 는 그대로다 — 저장소의 덱 537 장에는 없었고, 실사용 덱 7,559 장 가운데 18 장이 그렇다(실제로 어긋난 덱이고 돌린 기록은
+없었다). 회귀 `tools/regress/test_element_part_references.py` G.
 
 **SECID · MID · SID 겹침은 쌓인 묶음까지(2026-11-22 · 미룬 결함 3차 3판 L-09).** `--strict` 의 SECID · MID 겹침은 공용 카드 묶음 셈(섹션 묶음 ·
 재질은 `matids` — §3.1(h))으로 센다 — 예전엔 블록마다 첫 정의만 보아 한 키워드 아래 쌓인 둘째 묶음의 겹침(`*SECTION_SOLID` 2 · 3 과 다른 블록의
@@ -7192,7 +7198,7 @@ KooRemapper battery <config.yaml>
 | `wound.layer_gap_frac` (또는 맨 위 `layer_gap_frac`) | (wound · 편평) 감은 층 사이 틈 = 단위셀 두께 × 이 값. 두 자리 다 받는다 — 둘 다 적으면 `wound:` 아래 값이 이기고, 값이 다르면 경고 한 줄(2026-12-03 · 사용자 결정 「모두 읽게 고친다」). 전엔 맨 위만 읽어 `wound:` 아래에 적은 권취 스웰 예제 아홉(`examples/battery/swell/wound/`)의 0.1 이 말없이 0 이었다 — 이제 그 예제 덱은 감은 층 사이가 벌어져 셀이 두꺼워진다(`wound_swell_small` tier -1 에서 2.543 → 2.683 mm) |
 | `materials.al_cc` / `.cu_cc` 의 `E` · `nu` · `rho` | 집전체 재질(`*MAT_JOHNSON_COOK`). E 나 nu 를 주면 G 를 E / 2(1 + nu) 로 셈한다. `merge_cc: true` 의 섞은 집전체도 준 값으로 섞는다(2026-12-23 고침 — 전엔 G 와 섞은 집전체가 프리셋 그대로여서 E 와 G 가 어긋난 카드였다). 섞는 몫은 두 포일의 두께 비다 — 구리는 `layer_thickness.cu_cc` / (`cu_cc` + `al_cc`)이고 기본 두께면 0.4 다(2026-12-26 고침 — 전엔 두께를 바꿔도 구리 0.4 · 알루미늄 0.6 이라 섞은 층의 무게와 강성이 두 포일의 합과 달랐다). 주지 않으면 프리셋 그대로다. 회귀 `test_added_card_fields.py` · `test_battery_given_values.py` |
 | `pouch_expand_ratio` | (stacked) 파우치의 처음 두 축 인장 변형률. 응력은 파우치 재질의 E(`materials.pouch.E` · 기본 69000) × 이 값이고, 셸마다 그 면 안의 두 축에 건다 — 윗면 · 아랫면은 XX = YY, 옆면은 그 면의 두 축, 둥근 모서리는 기운 면을 따른다(이 카드의 응력은 전역 좌표다 — Vol_I 28-98 · 2026-12-26 고침 — 전엔 E 를 어떻게 주어도 70000 을 곱했고, 옆면에도 XX = YY 로 적어 면 밖 응력이었다). `*INITIAL_STRESS_SHELL` 을 두께 점 다섯마다 T(-1 ~ 1) · SIGXX · SIGYY … 차례로 쓴다(Vol_I 28-95 · 2026-12-23 고침 — 전엔 T 칸을 빼고 적어 한 칸씩 밀린 한 방향 응력으로 읽혔다). 회귀 `test_added_card_fields.py` · `test_battery_given_values.py` |
-| 쓰이지 않는 값 | 권취(`model_type: wound`)에 준 `pouch_expand_ratio` · `merge_cc: true` 와 어느 꼴에나 준 `pouch_gap` 은 덱에 쓰이지 않는다 — 값마다 `[WARN]` 한 줄로 말하고, 섞은 집전체의 재질 카드도 적지 않는다(2026-12-26 — 전엔 말없이 버렸고 쓰이지 않는 카드를 적었다 · 종료 코드는 0 그대로). `batch.model_types` 를 적었으면 그 목록이 모두 `wound` 일 때 말한다. 회귀 `test_battery_given_values.py`. 단위셀이 하나인 적층에 준 `merge_cc: true` 도 합칠 집전체가 없다고 말한다(2026-12-28). 구조 재질 카드는 파트가 쓰는 것만 적는다(2026-12-28 — 전엔 단위셀이 하나인 적층의 섞은 집전체 MID 9, 전해질을 솔리드로 채우지 않는 덱의 MID 15, `airbag_fill: true` 덱의 MID 8 이 아무도 가리키지 않는데 적혔다. 카드가 빠질 뿐 해석은 같다 · 회귀 `test_battery_deck_refs.py`) |
+| 쓰이지 않는 값 | 권취(`model_type: wound`)에 준 `pouch_expand_ratio` · `merge_cc: true` 와 어느 꼴에나 준 `pouch_gap` 은 덱에 쓰이지 않는다 — 값마다 `[WARN]` 한 줄로 말하고, 섞은 집전체의 재질 카드도 적지 않는다(2026-12-26 — 전엔 말없이 버렸고 쓰이지 않는 카드를 적었다 · 종료 코드는 0 그대로). `batch.model_types` 를 적었으면 그 목록이 모두 `wound` 일 때 말한다. 회귀 `test_battery_given_values.py`. 단위셀이 하나인 적층에 준 `merge_cc: true` 도 합칠 집전체가 없다고 말한다(2026-12-28). 구조 재질 카드는 파트가 쓰는 것만 적는다(2026-12-28 — 전엔 단위셀이 하나인 적층의 섞은 집전체 MID 9, 전해질을 솔리드로 채우지 않는 덱의 MID 15, `airbag_fill: true` 덱의 MID 8 이 아무도 가리키지 않는데 적혔다. 카드가 빠질 뿐 해석은 같다 · 회귀 `test_battery_deck_refs.py`). 섹션 · 모래시계 · 열 재질 카드도 같다(2026-12-28 — 전엔 `merge_cc` 가 아닌 적층의 SECID 12, `solid_electrode` 적층의 SECID 10, 두께 셸 · 솔리드로 지은 파트가 쓰지 않는 HGID 1, 파트의 TMID 가 0 인 권취 `phase: 2` · `no_thermal: true` 덱의 열 재질 여섯이 적혔다) |
 | 다른 꼴의 키 | 적층 덱은 `core_fill` · `core_void` · `layer_gap_frac` · `wound:` 아래 키를, 권취 덱은 `pouch.buf_x` · `buf_y` · `dome_cap` · `n_fillet_segs` 를 쓰지 않는다 — `[WARN]` 한 줄로 말한다(2026-12-26 — 전엔 말이 없었다 · 회귀 `test_unused_settings.py` B) |
 | 끝나지 않는 압입 | 온도 스웰이 없는 덱에서 `ramp_time` 이 `termination_time` 보다 길면 해석이 끝날 때까지 `displacement` 의 몇 % 를 누르는지 `[WARN]` 으로 말한다(2026-12-26) |
 | `swelling.enabled` | 스웰링 카드를 쓸지 — 생략하면 `phase: 2` · `mode: swell` 덱에서 켠다(예전과 같다). **적으면 그 값이 이긴다**(2026-12-03 · 사용자 결정 「모두 읽게 고친다」): `false` 면 `mode: swell` · `phase: 2` 덱에 열팽창 카드(`*MAT_ADD_THERMAL_EXPANSION` · `*LOAD_THERMAL_*`)를 쓰지 않고, `phase: 2` 의 압입은 0 초부터 건다. `true` 는 스웰링 덱(`phase: 2` · `mode: swell` — batch 면 그 조합)에서만 쓰이고, 그런 덱이 하나도 없는 설정이면 경고 한 줄. 전엔 이 키를 읽지 않아(D12 경고 「모르는 키 enabled」 만) `false` 를 적어도 늘 켰다 |
@@ -10595,9 +10601,11 @@ UG = Abaqus Analysis User's Guide 2016, ER = ANSYS Element Reference 18.2, gmsh 
     `*CONTACT_TIED_NODES_TO_SURFACE_OFFSET`)로, `*CONSTRAINED_TIED_NODES_FAILURE` 는 `*CONSTRAINED_NODE_SET` 의 DOF 7 로. 그대로 두면 앞엣것은 묶임이 rc 0 으로 사라지고
     뒤엣것은 거절당한다. 처음에 맞닿은 절점만 묶이고, 떨어진 뒤의 접촉과 묶이지 않은 절점의 접촉은 없다.
     붙은 두 쪽을 한 칸에 적는 `…_SINGLE_SURFACE_TIEBREAK` · `…_GENERAL_TIEBREAK` 는 묶음으로 옮길 수 없어(대상의 묶음은 두 쪽을 갈라 받는다) 보통 접촉으로 남기고 `dropped` 로 말한다.
-  - 두 면을 묶는 접촉(`*CONTACT_TIED_SURFACE_TO_SURFACE` 와 그 갈래 · 위의 `TIEBREAK`)은 SFSAT·SAST + SFSBT·SBST 가 음수면 starter 가 닿은 뒤에 묶는 접촉(`/INTER/TYPE10`)으로 읽는다. 처음부터 묶이지 않으므로 카드는
-    그대로 두고 `dropped` 로 말한다(2026-12-28 — 전엔 처음부터 묶는 `/INTER/TYPE2` 라고 했다). LS-DYNA 의 기본값인 SFSAT · SFSBT 1.0 을 빈 칸으로 적으면 뜻은 같고 `/INTER/TYPE2` 로 읽힌다. 카드의 두께로 묶는 거리가
-    정해지는 덱에서는 그 거리를 보고에 적는다. 절점 · 셸 모서리를 묶는 꼴은 음수 두께여도 `/INTER/TYPE2` 다.
+  - 두 면을 묶는 접촉(`*CONTACT_TIED_SURFACE_TO_SURFACE` 와 그 갈래 · 위의 `TIEBREAK`)은 SFSAT·SAST + SFSBT·SBST 가 음수면 starter 가 닿은 뒤에 묶는 접촉(`/INTER/TYPE10`)으로 읽어, 떨어진 채로 묶은 두 쪽이
+    발산하거나 묶이지 않는다. LS-DYNA 는 두께를 적으면 두 배율을 쓰지 않으므로 0 으로 고쳐 적어 처음부터 묶는 `/INTER/TYPE2` 로 읽히게 하고, 강성 배율(SFSA · SFSB — `/INTER/TYPE2` 가 쓰지 않는다)을 1.2 로 적어 묶는 거리를
+    LS-DYNA 의 0.6 × 두께의 합에 맞춘다(2026-12-28). 두께가 양수인데 카드의 배율로 셈한 거리가 그보다 짧을 때도 같다. 고친 것은 `target_detail.rewrites` 에 있고, 두께로 묶는 거리가 정해지는 덱에서는 그 거리를 보고에 적는다.
+  - 묶는 접촉의 이름(2026-12-28 — starter 와 engine 으로 재 봄) — `*CONTACT_TIED_SURFACE_TO_SURFACE_FAILURE` 와 `*CONTACT_TIED_SHELL_EDGE_TO_SOLID` 는 starter 가 거절하므로 `*CONTACT_TIED_SURFACE_TO_SURFACE` 와
+    `*CONTACT_TIED_SHELL_EDGE_TO_SURFACE` 로 적는다. 앞엣것의 깨지는 응력(FS · FD)은 옮기지 못해 `dropped` 로 말한다(깨지지 않는 묶음이 된다). `*CONTACT_SPOTWELD` 와 그 갈래는 그대로 읽히므로 남긴다(전엔 뺐다).
   - 세트와 그것을 가리키는 카드(2026-12-23) — 세트는 꼴마다 정한다. starter 가 읽는 꼴(`_ADD` · `_GENERAL` · `_COLUMN` · `_INTERSECT` …)은 그대로 두고, 못 읽거나 다르게 읽는
     꼴(`*SET_PART_LIST_GENERATE` · 쉼표로 적은 세트 …)은 푼 목록으로 적는다. 풀지 못한 세트는 빼고, 그것을 가리키는 카드도 같이 뺀다(둘 다 `dropped`). 덱에 없는 세트 ·
     파트 · 절점 · 곡선 · 좌표계 · 상자를 가리키는 카드와, 강체가 아닌 파트를 가리키는 강체 카드도 같다 — 그대로면 초기 속도와 벽은 rc 0 으로 **모델 전체**에 걸리고, 강제 운동과 절점 강체는 말없이

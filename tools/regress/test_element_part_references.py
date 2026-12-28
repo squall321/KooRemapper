@@ -18,6 +18,8 @@
   · 반대로 진짜 결함인 덱은 **계속 보고해야** 한다(B 묶음). 이 덱들은 고치지 않는다 —
     픽스처를 고치면 이 시험이 무엇을 지키는지 알 수 없게 된다.
 
+  요소의 갈래(셸 · 솔리드 · 두께 셸 · 보)와 섹션 카드의 갈래가 다르면 의심 줄로 말하는지도 본다(G 묶음 · 2026-12-28).
+
 `info` 의 rc 는 이 검사와 무관하게 0 이어야 한다 — 상위 파이프라인이 그렇게 기대한다.
 
 usage: test_element_part_references.py <KooRemapper 바이너리>
@@ -404,6 +406,36 @@ def main():
         rc, out = info(binary, path)
         hits = reports(out)
         check("D " + rel, any(re.search(pat, h) for h in hits), why + " / 보고=%r" % hits)
+
+    print("[G 요소의 갈래와 섹션 카드의 갈래(2026-12-28)]")
+    # 셸 파트가 두께 셸 · 솔리드 섹션을 가리키면 셸에 두께가 없다 — 예전엔 섹션이 있기만 하면 「참조 무결성 OK」 였다(all_shell 로 지은 옛 배터리 덱이 그랬다)
+    SEC = {"SOLID": "*SECTION_SOLID\n%10d%10d\n", "SHELL": "*SECTION_SHELL\n%10d%10d\n       1.0       1.0       1.0       1.0\n", "TSHELL": "*SECTION_TSHELL\n%10d%10d\n",
+           "BEAM": "*SECTION_BEAM\n%10d%10d\n       1.0       1.0       1.0       1.0\n", "SHELL_TITLE": "*SECTION_SHELL_TITLE\nskin\n%10d%10d\n       1.0       1.0       1.0       1.0\n",
+           "ALE2D": "*SECTION_ALE2D\n%10d%10d\n"}
+    ELEM = {"SOLID": ELEM_LINE, "TSHELL": ELEM_LINE, "SHELL": "       1       7       1       2       3       4", "BEAM": "       1       7       1       2       3"}
+
+    def kinds(elems, sec, part="*PART\ncube\n%10d%10d%10d\n" % (7, 5, 1), more=""):
+        """요소의 갈래들 · 섹션의 갈래로 지은 덱 → (rc, 의심 줄, 글)"""
+        body = CLEAN[:CLEAN.index("*PART")] + part + SEC[sec] % (5, 2) + more + CLEAN[CLEAN.index("*MAT_ELASTIC"):CLEAN.index("*ELEMENT_SOLID")]
+        for i, k in enumerate(elems):
+            body += "*ELEMENT_%s\n%8d%s\n" % (k, i + 1, ELEM[k][8:])
+        q = subprocess.run([binary, "info", "--strict", write("kind.k", body + "*END\n")], capture_output=True, text=True, timeout=600)
+        return q.returncode, [l.strip() for l in q.stdout.splitlines() if "같은 갈래의 섹션" in l], q.stdout + q.stderr
+    for elem, sec in (("SHELL", "TSHELL"), ("SHELL", "SOLID"), ("SOLID", "SHELL"), ("SOLID", "TSHELL"), ("TSHELL", "SHELL_TITLE"), ("TSHELL", "SOLID"), ("BEAM", "SHELL"), ("SOLID", "BEAM"), ("SHELL", "BEAM")):
+        rc, hits, out = kinds([elem], sec)
+        name = "*SECTION_" + sec.replace("_TITLE", "")
+        check("G-1 ★*ELEMENT_%s 파트가 %s 를 가리킨다 — 의심 줄로 말한다(rc 0)" % (elem, name), rc == 0 and len(hits) == 1 and re.search(r"^의심 line \d+ \*PART: 파트 7 의 요소는 \*ELEMENT_%s 인데 섹션 5 의 카드는 %s " % (elem, re.escape(name)), hits[0]) and
+              "의심 1건은 아래" in out, (rc, hits, out[-300:]).__repr__())
+    rc, hits, out = kinds(["SOLID", "SHELL"], "SOLID")
+    check("G-2 ★한 파트에 솔리드와 셸이 섞였으면 섹션과 다른 쪽만 말한다", rc == 0 and len(hits) == 1 and "*ELEMENT_SHELL 인데" in hits[0], repr(hits))
+    rc, hits, out = kinds(["SHELL"], "SOLID", part="*PART_CONTACT\ncube\n%10d%10d%10d\n%10s%10s\n" % (7, 5, 1, "0.2", "0.1"))
+    check("G-3 ★옵션 꼴 파트(*PART_CONTACT)도 같다", rc == 0 and len(hits) == 1 and "*PART_CONTACT: 파트 7" in hits[0], repr(hits))
+    for tag, args in (("*ELEMENT_SOLID · *SECTION_SOLID", (["SOLID"], "SOLID")), ("*ELEMENT_SHELL · *SECTION_SHELL", (["SHELL"], "SHELL")), ("*ELEMENT_TSHELL · *SECTION_TSHELL", (["TSHELL"], "TSHELL")), ("*ELEMENT_BEAM · *SECTION_BEAM", (["BEAM"], "BEAM")),
+                      ("요소가 없는 파트", ([], "SOLID")), ("*ELEMENT_SHELL · *SECTION_ALE2D(셸 요소가 쓰는 섹션이다)", (["SHELL"], "ALE2D"))):
+        rc, hits, out = kinds(*args)
+        check("G-4 %s — 조용하다" % tag, rc == 0 and not hits, (rc, hits, out[-300:]).__repr__())
+    rc, hits, out = kinds(["SHELL"], "SHELL", more=SEC["SOLID"] % (6, 1) + "%10d%10d\n" % (8, 1))
+    check("G-5 한 키워드 아래 쌓인 다른 섹션이 있어도 조용하다", rc == 0 and not hits, repr(hits))
 
     print("[F `*CONTACT_*` 에는 _TITLE 옵션이 없다 — _ID 다]")
     # 2026-10-02 현장 보고: `contact create` 가 `*CONTACT_<TYPE>_TITLE` 을 써서 LS-DYNA 가

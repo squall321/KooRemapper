@@ -14,11 +14,13 @@
   A. 아래 표의 명령을 임시 폴더의 사본에서 다시 돌리면 저장소의 파일과 같다 — `$` 줄(쓴 시각 · 입력 이름)은 빼고, 수는 같은 키워드 안 가장 큰 값의 1e-6 까지 같게 본다
      (컴파일러가 다르면 끝자리가 다를 수 있다)
   B. 그 산출 메시에 부피가 음수인 요소가 없다
+  C. tests/offset/baseline 의 수가 지금 산출과 같다(2026-12-28 — 그 수를 읽는 run_regression.ps1 은 PowerShell 이 있어야 돌아, 바닥까지 돌출하던 때의 580 이 남아 있었다)
 
 산출이 뜻대로 바뀌었으면 `test_example_outputs.py <바이너리> --write` 가 다른 파일만 새 산출로 바꾼다.
 
 usage: test_example_outputs.py <KooRemapper 바이너리> [--write]
 """
+import json
 import os
 import re
 import shutil
@@ -63,8 +65,7 @@ OFF += [("tests/offset", y, o) for y, o in (
     ("COMPREHENSIVE_TEST", "comprehensive_test_result"), ("local_normal_test", "local_normal_result"), ("region_bbox_test", "region_bbox_result"),
     ("region_node_range_test", "region_node_range_result"), ("test_multi_material", "test_multi_material_result"), ("test_negative_normal", "test_negative_normal_result"),
     ("test_negative_z", "test_negative_z_result"), ("test_tet4_offset", "test_tet4_offset_result"), ("variable_thickness_test", "variable_thickness_result"))]
-# 06_dual_prestress 는 늘 rc 1 이라 산출을 다시 내지 못한다
-OFF += [("tests/offset/regression", y, y) for y in ("01_solid_tied", "02_tshell_multi", "03_shell_offset", "04_czm_mode", "05_contact_mode", "07_normal_direction", "08_multi_layer_solid")]
+OFF += [("tests/offset/regression", y, y) for y in ("01_solid_tied", "02_tshell_multi", "03_shell_offset", "04_czm_mode", "05_contact_mode", "06_dual_prestress", "07_normal_direction", "08_multi_layer_solid")]
 OFF += [("tests", "offset%s_test" % k, "offset%s_result" % (k or "_test")) for k in ("", "_shell", "_tshell")]
 RUNS += [(w, "assemble %s.yaml" % y, [o + ".k"]) for w, y, o in OFF]
 NUM = re.compile(r"[-+]?\d+\.?\d*(?:[eE][-+]?\d+)?")
@@ -101,6 +102,29 @@ def difference(old, new):
     return ""
 
 
+def metrics(log, deck):
+    """tests/offset/run_regression.ps1 이 견주는 수 — 같은 글에서 같은 차례로 뽑는다."""
+    out, text = {}, open(deck, encoding="utf-8", errors="replace").read()
+    for key, pat in (("solid_elements", r"Created (\d+) solid elements"), ("shell_elements", r"Created \d+ nodes, (\d+) shell elements"), ("czm_elements", r"Created (\d+) CZM elements"),
+                     ("nodes_added", r"Added: (\d+) nodes"), ("elements_added", r"Added: \d+ nodes, (\d+) elements"), ("num_layers", r"(\d+) layers")):
+        m = re.search(pat, log, re.I)
+        if m:
+            out[key] = int(m.group(1))
+    dynain = deck[:-2] + ".dynain"
+    out["has_dynain"] = os.path.exists(dynain)
+    if out["has_dynain"] and "*INITIAL_STRESS_SOLID" in open(dynain, encoding="utf-8", errors="replace").read():
+        out["has_initial_stress"] = True
+    for kind in ("solid", "shell", "tshell"):
+        n = len(re.findall(r"\*ELEMENT_%s\b" % kind.upper(), text))
+        if n:
+            out["k_%s_sections" % kind] = n
+    if "*MAT_COHESIVE_MIXED_MODE" in text.upper():
+        out["has_czm_material"] = True
+    if re.search(r"\$.*CONTACT.*template", text, re.I):
+        out["has_contact_template"] = True
+    return out
+
+
 def main():
     if len(sys.argv) < 2:
         print(__doc__)
@@ -133,6 +157,17 @@ def main():
                     q = subprocess.run([binary, "info", old], capture_output=True, text=True, errors="replace", timeout=600)
                     neg = [ln.strip() for ln in q.stdout.splitlines() if "Negative Jacobian" in ln]
                     check("B  %s — 부피가 음수인 요소가 없다" % rel, q.returncode == 0 and "positive Jacobian" in q.stdout and not neg, neg)
+                if where == "tests/offset/regression":
+                    rel = "tests/offset/baseline/%s_metrics.json" % o[:-2]
+                    now = metrics(p.stdout, new)
+                    with open(os.path.join(REPO, rel), encoding="utf-8") as f:
+                        kept = json.load(f)
+                    if write and kept != now:
+                        with open(os.path.join(REPO, rel), "w", encoding="utf-8") as f:
+                            f.write("{\n" + ",\n".join('    "%s":  %s' % (k, json.dumps(v)) for k, v in now.items()) + "\n}\n")
+                        print("  바꿨다 — %s" % rel)
+                        kept = now
+                    check("C  %s — 적힌 수가 지금 산출과 같다" % rel, kept == now, {k: (kept.get(k), now.get(k)) for k in set(kept) | set(now) if kept.get(k) != now.get(k)})
     finally:
         shutil.rmtree(root, ignore_errors=True)
     print()
