@@ -169,10 +169,17 @@ def part_e():
     mass = [x["result"]["placed"]["mass"] for x in rep["slots"]] if rep else []
     check("자리마다 제 단위에서 덱의 단위로 바꾼다", rc == 0 and len(mass) == 2 and T.near(mass[0], mass[1]), (mass, log))
     for name, deck, frag in (("조각", "t-mm-s", "kg-mm-ms"), ("조각", "t-mm-s", "g-mm-ms"), ("덱", "kg-mm-ms", "t-mm-s")):
-        stops("%s의 단위를 틀리게 적으면(%s → %s) 밀도로 알아보고 멈춘다" % (name, frag, deck), TOP + "deck_units: " + deck + "\nslots:\n" + A + "    fragment_units: " + frag + "\n", ["자리 left", "밀도", "fragment_units"])
-    foam = T.solid_frag(pids=(1, 2), size=(4, 4, 1), rho="2.0e-11", mat=["*MAT_ELASTIC_TITLE", "foam", c10(1, "2.0e-11", "1.0", "0.1")])
-    rc, log, *_ = go(TOP + "deck_units: t-mm-s\nslots:\n" + A + "    fragment_units: t-mm-s\n", {**FILES, "a.k": foam})
-    check("단위는 맞고 재질이 가벼운 조각은 넣는다", rc == 0, log)
+        stops("%s의 단위를 틀리게 적으면(%s → %s) 밀도로 알아보고 멈춘다" % (name, frag, deck), TOP + "deck_units: " + deck + "\nslots:\n" + A + "    fragment_units: " + frag + "\n", ["자리 left", "밀도", "fragment_units" if name == "조각" else "deck_units"])
+    # 덱(강철)과 견주지 않고 적은 단위로 읽은 밀도만 본다 — 재질이 서로 다르면 1000 배 어긋난 것이 견준 값에서는 100 배 남짓으로 보인다
+    def rho(value, name, units):
+        frag = T.solid_frag(pids=(1, 2), size=(4, 4, 1), rho=value, mat=["*MAT_ELASTIC_TITLE", name, c10(1, value, "1.0", "0.1")])
+        return TOP + "deck_units: t-mm-s\nslots:\n" + A + "    fragment_units: " + units + "\n", {**FILES, "a.k": frag}
+    for value, name, units in (("2.0e-11", "foam", "t-mm-s"), ("3.0e-8", "foam", "kg-mm-ms"), ("3.0e-5", "foam", "g-mm-ms"), ("1.93e-8", "tungsten", "t-mm-s"), ("22.6e-6", "osmium", "kg-mm-ms"), ("1.2e-6", "plastic", "kg-mm-ms")):
+        rc, log, *_ = go(*rho(value, name, units))
+        check("단위가 맞는 %s(%s · %s)은 넣는다" % (name, value, units), rc == 0, log)
+    for value, name, units, real in (("7.85e-9", "steel", "kg-mm-ms", "t-mm-s"), ("1.93e-8", "tungsten", "kg-mm-ms", "t-mm-s"), ("1.2e-6", "plastic", "t-mm-s", "kg-mm-ms"), ("1.2e-6", "plastic", "g-mm-ms", "kg-mm-ms"), ("2700.", "aluminium", "g-mm-ms", "kg-m-s")):
+        conf, files = rho(value, name, units)
+        stops("%s(%s)의 단위를 %s 로 적으면 멈추고 %s 라고 말한다" % (name, value, units, real), conf, ["자리 left", "fragment_units", "밀도로 보면 " + real], files)
     dumped = "model: phone.k\noutput: out\nslots:\n- slot: left\n  fragment: a.k\n  target_pids:\n  - 40\n  at:\n  - 6\n  - 4\n  - 1\n- slot: right\n  fragment: b.k\n  target_pids:\n  - 41\n  at:\n  - 14\n  - 4\n  - 1\n"
     check("플랫폼이 쓰는 꼴(들여 쓰지 않은 대시)도 같은 덱이다", go(dumped)[3] == go(TOP + "slots:\n" + A + B)[3])
 

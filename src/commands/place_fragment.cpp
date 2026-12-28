@@ -1257,13 +1257,16 @@ int place(Config c, const std::string& yamlFile, ConsoleOutput& console, Step* s
         pl.T = a.T / b.T;
         pl.convert = c.fragUnits != c.deckUnits;
     }
-    if (step && !c.fragUnits.empty()) {                  // slots 의 단위는 부품 앱이 묶음에 적어 준 것이다 — 밀도가 다른 말을 하면 멈춘다(짚지 않으면 1000 배 가벼운 덱이 종료 코드 0 으로 나온다)
-        const double raw1 = median(raw), rd = median(all), rf = raw1 * pl.M / (pl.L * pl.L * pl.L);
-        if (raw1 > 0 && rd > 0 && std::fabs(std::log10(rf / rd)) >= 2.4) {
-            const std::string a = looksLike(raw1).name, b = looksLike(rd).name;
-            if (a != c.fragUnits || b != c.deckUnits)
-                return fail("적은 단위(" + c.fragUnits + " → " + c.deckUnits + ")로 바꾼 조각의 밀도 " + num(rf) + " 이 덱의 " + num(rd) + " 과 " + num(rf / rd, "%.3g") +
-                            " 배 다르다 — 밀도로 보면 조각은 " + a + " · 덱은 " + b + " 다. fragment_units 와 deck_units 를 확인한다");
+    if (step && !c.fragUnits.empty()) {                  // slots 의 단위는 부품 앱이 묶음에 적어 준 것이다 — 짚지 않으면 1000 배 가벼운 덱이 종료 코드 0 으로 나온다
+        // 단위계끼리는 밀도가 1000 배씩 다르고 실제 재질은 20(폼) ~ 25,000 kg/m³ 안이라, 덱과 견주지 않고 그 단위로 읽은 값만 보면 가려진다
+        const auto real = [](double rho, const Units& u) { return rho >= 0.0199 * u.density && rho <= 25 * u.density; };
+        const struct { const char *key, *what; const Units& u; double rho; } sides[] = {{"fragment_units", "조각", *unitsOf(c.fragUnits), median(raw)}, {"deck_units", "덱", *unitsOf(c.deckUnits), median(all)}};
+        for (const auto& s : sides) {
+            if (!(s.rho > 0) || real(s.rho, s.u)) continue;
+            const auto fit = std::find_if(std::begin(kUnits), std::end(kUnits), [&](const Units& u) { return real(s.rho, u); });
+            return fail(std::string(s.what) + "의 단위를 " + s.u.name + " 로 적었는데, 재질 밀도의 가운데 값 " + num(s.rho) + " 은 그 단위로 " + num(s.rho / s.u.density * 1000, "%.3g") +
+                        " kg/m³ 이라 실제 재질(20 ~ 25,000)이 아니다" + (fit == std::end(kUnits) ? std::string() : std::string(" — 밀도로 보면 ") + fit->name + " 다") + ". " + s.key +
+                        " 를 확인한다. 정말 그런 재질이면 slots 를 쓰지 않고 조각을 하나씩 넣는다(그때는 적은 단위를 따지지 않는다)");
         }
     }
     const bool lastUnits = reused.find("단위") != std::string::npos;
