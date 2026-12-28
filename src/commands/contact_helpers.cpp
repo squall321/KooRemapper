@@ -590,6 +590,7 @@ struct ct_FaceInfo {
     double area;
     double radius;           // max distance from centroid to any vertex
     Vector3D lo, hi;         // 꼭짓점을 감싼 상자
+    double slack;            // 좌표의 반올림(유효숫자 일곱 자리) — 허용과 꼭 같은 틈이 빠지지 않게 허용에 더한다
     int nVerts;              // 3 (tri) or 4 (quad)
     int pid;                 // owning part ID
     int sourceIndex;         // index in original faces vector
@@ -754,46 +755,77 @@ static std::vector<ct_FaceInfo> ct_buildFaceInfo(
             fi.lo = Vector3D(std::min(fi.lo.x, v.x), std::min(fi.lo.y, v.y), std::min(fi.lo.z, v.z));
             fi.hi = Vector3D(std::max(fi.hi.x, v.x), std::max(fi.hi.y, v.y), std::max(fi.hi.z, v.z));
         }
+        fi.slack = 1e-7 * std::max({-fi.lo.x, -fi.lo.y, -fi.lo.z, fi.hi.x, fi.hi.y, fi.hi.z});   // 가장 큰 |좌표|
 
         info.push_back(fi);
     }
     return info;
 }
 
-// 상자가 허용 안으로 다가선 두 면을 fn 에 넘긴다(칸을 여럿 덮는 면은 같은 짝을 거듭 넘긴다) — 닿은 두 면은 거리가 허용 안이라 하나도 빠지지 않는다. 칸의 크기는
-// 빠르기만 정한다(2026-12-28 — 전엔 칸이 이웃한 짝을 모두 넘겨 답이 칸의 크기에 달렸다. 단독은 덱 전체의 평균, assemble 은 두 파트의 평균이라 요소 크기가 크게 다른 덱에서
-// 두 길이 고른 면이 달랐고, 허용보다 멀리 떨어진 면이 들었다)
 using ct_FaceRefs = std::vector<const ct_FaceInfo*>;
-template <class Fn>
-static void ct_eachNear(const ct_FaceRefs& A, const ct_FaceRefs& B, double gapTol, Fn&& fn, double reach = 0.0) {
-    if (A.empty() || B.empty()) return;
-    auto average = [](const ct_FaceRefs& faces) {
-        double sum = 0;
-        for (const ct_FaceInfo* f : faces) sum += std::sqrt(f->area);
-        return sum / faces.size();
+
+// 면을 크기로 나눠 담은 층 — 반지름이 두 배가 될 때마다 한 층이고, 칸은 그 층의 가장 큰 면을 품는다. 파트마다 한 번 지어 여러 번 묻는다
+// (2026-12-28 — 닿은 파트 쌍마다 상대 파트의 칸을 다시 지어, 부품 324 개가 얹힌 판에서 여덟 배 느렸다. 칸이 하나면 큰 면 한 장이 섞여도 작은 면이 모두 한 칸에 몰렸다)
+struct ct_Grid {
+    struct Level {
+        ct_FaceRefs faces;
+        double widest = 0.0, slack = 0.0, cell = 0.0;        // 가장 큰 반지름 · 가장 큰 여유 · 칸의 크기(빠르기만 정한다)
+        mutable std::unordered_map<ct_CellKey, ct_FaceRefs, ct_CellKeyHash> cells;   // 처음 물을 때 짓는다
+        template <class Fn>
+        void each(const ct_FaceInfo& f, double by, Fn&& at) const {
+            const Vector3D r(by, by, by);
+            const ct_CellKey lo = ct_cellKey(f.lo - r, cell), hi = ct_cellKey(f.hi + r, cell);
+            for (int ix = lo.ix; ix <= hi.ix; ++ix)
+                for (int iy = lo.iy; iy <= hi.iy; ++iy)
+                    for (int iz = lo.iz; iz <= hi.iz; ++iz) at(ct_CellKey{ix, iy, iz});
+        }
     };
-    double widest = 0.0;
-    for (const ct_FaceInfo* b : B) widest = std::max(widest, b->radius);
-    const double cellSize = std::max({(average(A) + average(B)) * 0.5, gapTol * 2.0, reach * widest * 2.0, 1e-10});
-    auto cells = [&](const ct_FaceInfo& f, double by, auto&& at) {
-        const Vector3D r(by, by, by);
-        const ct_CellKey lo = ct_cellKey(f.lo - r, cellSize), hi = ct_cellKey(f.hi + r, cellSize);
-        for (int ix = lo.ix; ix <= hi.ix; ++ix)
-            for (int iy = lo.iy; iy <= hi.iy; ++iy)
-                for (int iz = lo.iz; iz <= hi.iz; ++iz) at(ct_CellKey{ix, iy, iz});
-    };
-    std::unordered_map<ct_CellKey, ct_FaceRefs, ct_CellKeyHash> grid;
-    for (const ct_FaceInfo* b : B) cells(*b, 0.0, [&](const ct_CellKey& c) { grid[c].push_back(b); });
-    for (const ct_FaceInfo* a : A) {
-        const double near = gapTol + std::max(reach, 1e-6) * (a->radius + widest);   // 허용과 꼭 같은 틈이 반올림으로 빠지지 않게
-        cells(*a, near, [&](const ct_CellKey& c) {
-            const auto it = grid.find(c);
-            if (it == grid.end()) return;
-            for (const ct_FaceInfo* b : it->second)
-                if (a->lo.x - near <= b->hi.x && b->lo.x - near <= a->hi.x && a->lo.y - near <= b->hi.y && b->lo.y - near <= a->hi.y &&
-                    a->lo.z - near <= b->hi.z && b->lo.z - near <= a->hi.z) fn(*a, *b);
-        });
+    std::map<int, Level> levels;
+    ct_Grid(const ct_FaceRefs& faces, double gapTol) {
+        double slack = 0.0;
+        for (const ct_FaceInfo* f : faces) {
+            Level& level = levels[std::ilogb(f->radius)];
+            level.faces.push_back(f);
+            level.widest = std::max(level.widest, f->radius);
+            level.slack = std::max(level.slack, f->slack);
+            slack = std::max(slack, f->slack);
+        }
+        for (auto& [size, level] : levels) level.cell = std::max({level.widest * 2.0, gapTol * 2.0, slack * 10.0, 1e-10});   // 칸 번호가 정수를 넘지 않게
     }
+};
+
+// 상자가 허용 + reach·(두 반지름의 합) 안으로 다가선 두 면을 fn 에 넘긴다(칸을 여럿 덮는 면은 같은 짝을 거듭 넘긴다) — 닿은 두 면은 거리가 허용 안이라 하나도 빠지지 않는다
+// (2026-12-28 — 전엔 칸이 이웃한 짝을 모두 넘겨 답이 칸의 크기에 달렸다. 단독은 덱 전체의 평균, assemble 은 두 파트의 평균이라 요소 크기가 크게 다른 덱에서
+// 두 길이 고른 면이 달랐고, 허용보다 멀리 떨어진 면이 들었다)
+template <class Fn>
+static void ct_eachNear(const ct_Grid& A, const ct_Grid& B, double gapTol, Fn&& fn, double reach = 0.0) {
+    auto test = [&](const ct_FaceInfo& a, const ct_FaceInfo& b) {
+        const double near = gapTol + a.slack + b.slack + reach * (a.radius + b.radius);
+        if (a.lo.x - near <= b.hi.x && b.lo.x - near <= a.hi.x && a.lo.y - near <= b.hi.y && b.lo.y - near <= a.hi.y &&
+            a.lo.z - near <= b.hi.z && b.lo.z - near <= a.hi.z) fn(a, b);
+    };
+    for (const auto& [sizeA, a] : A.levels)
+        for (const auto& [sizeB, b] : B.levels) {
+            const double by = gapTol + a.slack + b.slack + reach * (a.widest + b.widest);
+            auto visits = [&](const ct_Grid::Level& from, const ct_Grid::Level& into) {   // from 의 면으로 into 의 칸을 물을 때 들르는 칸
+                return from.faces.size() * std::pow((from.widest + by) * 2.0 / into.cell + 1.0, 3);
+            };
+            const bool turn = visits(b, a) < visits(a, b);
+            const ct_Grid::Level &from = turn ? b : a, &into = turn ? a : b;
+            auto pair = [&](const ct_FaceInfo* f, const ct_FaceInfo* g) { turn ? test(*g, *f) : test(*f, *g); };
+            if (visits(from, into) > static_cast<double>(a.faces.size()) * b.faces.size()) {   // 칸이 면보다 많다 — 다 견준다
+                for (const ct_FaceInfo* f : from.faces)
+                    for (const ct_FaceInfo* g : into.faces) pair(f, g);
+                continue;
+            }
+            if (into.cells.empty())
+                for (const ct_FaceInfo* g : into.faces) into.each(*g, 0.0, [&](const ct_CellKey& c) { into.cells[c].push_back(g); });
+            for (const ct_FaceInfo* f : from.faces)
+                into.each(*f, by, [&](const ct_CellKey& c) {
+                    if (const auto it = into.cells.find(c); it != into.cells.end())
+                        for (const ct_FaceInfo* g : it->second) pair(f, g);
+                });
+        }
 }
 
 // ---- B-4. Narrow phase check (4-stage) ----
@@ -877,7 +909,9 @@ static bool ct_narrowPhaseCheck(
     }
 
     // 꼭짓점이 모두 허용보다 멀어도 두 면이 겹친 자리에서 닿을 수 있다 — 크기가 다른 기운 면은 서로의 한가운데를 지나간다(2026-12-28 — 전엔 말없이 빠졌다)
-    if (minGap > gapTol && (!(ct_overlap(fA, fB, &minGap) > 0.0) || minGap > gapTol)) return false;
+    // 허용과 꼭 같은 틈은 닿은 것이다 — 2.1 - 2.0 은 0.1 보다 조금 크게 나온다(2026-12-28 — 전엔 축에 나란한 판에서도 그 접촉이 말없이 빠졌다)
+    const double within = gapTol + fA.slack + fB.slack;
+    if (minGap > within && (!(ct_overlap(fA, fB, &minGap) > 0.0) || minGap > within)) return false;
     gapOut = minGap;
     return true;
 }
@@ -885,7 +919,7 @@ static bool ct_narrowPhaseCheck(
 // 허용 안에서 닿은 두 파트의 휜 자리 — 상대 파트의 면과 겹치고 어느 면의 넓힌 평면과 허용 안인데 틈이 허용을 조금 넘어 아직 고르지 않은(used 에 없는) 면을 fn 에 넘긴다
 // (2026-12-28 — 감긴 층처럼 휜 두 겉면은 조각마다 틈이 달라, 허용을 넘은 조각만 빠져 세그먼트 세트에 구멍이 났다). 짝은 이미 고른 면이나 같은 꼴의 면을 먼저 쓴다
 template <class Fn>
-static void ct_eachAcross(const ct_FaceRefs& A, const ct_FaceRefs& B, double gapTol, double cosThresh, const std::unordered_set<const ct_FaceInfo*>& used, Fn&& fn) {
+static void ct_eachAcross(const ct_Grid& A, const ct_Grid& B, double gapTol, double cosThresh, const std::unordered_set<const ct_FaceInfo*>& used, Fn&& fn) {
     struct Near { const ct_FaceInfo *a, *b; double gap; };
     std::vector<Near> near;                                  // 한쪽의 넓힌 평면이 허용 안인 두 면
     std::unordered_set<const ct_FaceInfo*> across;           // 내려다보아 상대 파트와 겹치는 면
@@ -929,7 +963,8 @@ std::vector<ct_ContactPair> ct_detectContacting(
     ct_FaceRefs refsA, refsB;
     for (const auto& f : infoA) refsA.push_back(&f);
     for (const auto& f : infoB) refsB.push_back(&f);
-    ct_eachNear(refsA, refsB, gapTolerance, [&](const ct_FaceInfo& a, const ct_FaceInfo& b) { candidates.insert({(int)(&a - infoA.data()), (int)(&b - infoB.data())}); });
+    const ct_Grid gridA(refsA, gapTolerance), gridB(refsB, gapTolerance);
+    ct_eachNear(gridA, gridB, gapTolerance, [&](const ct_FaceInfo& a, const ct_FaceInfo& b) { candidates.insert({(int)(&a - infoA.data()), (int)(&b - infoB.data())}); });
 
     // Narrow phase
     // faceA/faceB stored as sourceIndex (original index in facesA/facesB),
@@ -945,7 +980,7 @@ std::vector<ct_ContactPair> ct_detectContacting(
         }
     }
     if (!results.empty())
-        ct_eachAcross(refsA, refsB, gapTolerance, cosThresh, used, [&](const ct_FaceInfo& a, const ct_FaceInfo& b, double gap) { results.push_back({pidA, pidB, a.sourceIndex, b.sourceIndex, gap}); });
+        ct_eachAcross(gridA, gridB, gapTolerance, cosThresh, used, [&](const ct_FaceInfo& a, const ct_FaceInfo& b, double gap) { results.push_back({pidA, pidB, a.sourceIndex, b.sourceIndex, gap}); });
     return results;
 }
 
@@ -978,7 +1013,7 @@ std::vector<ct_PairResult> ct_detectAllPairs(
     double cosThresh = std::cos(normalAngleDeg * 3.14159265358979323846 / 180.0);
 
     std::set<std::pair<int,int>> candidates;
-    ct_eachNear(targets, counters, gapTolerance, [&](const ct_FaceInfo& a, const ct_FaceInfo& b) {
+    ct_eachNear(ct_Grid(targets, gapTolerance), ct_Grid(counters, gapTolerance), gapTolerance, [&](const ct_FaceInfo& a, const ct_FaceInfo& b) {
         if (a.pid != b.pid) candidates.insert(std::minmax((int)(&a - allFaces.data()), (int)(&b - allFaces.data())));   // Canonical ordering: smaller PID first
     });
 
@@ -996,10 +1031,12 @@ std::vector<ct_PairResult> ct_detectAllPairs(
 
     std::map<int, ct_FaceRefs> byPid;
     for (const auto& f : allFaces) byPid[f.pid].push_back(&f);
+    std::map<int, ct_Grid> grids;                            // 닿은 파트마다 한 번 짓는다
+    auto gridOf = [&](int pid) -> const ct_Grid& { return grids.try_emplace(pid, byPid[pid], gapTolerance).first->second; };
     for (auto& [pidPair, pairs] : grouped) {
         std::unordered_set<const ct_FaceInfo*> used;
         for (const auto& cp : pairs) { used.insert(&allFaces[cp.faceA]); used.insert(&allFaces[cp.faceB]); }
-        ct_eachAcross(byPid[pidPair.first], byPid[pidPair.second], gapTolerance, cosThresh, used, [&, &into = pairs](const ct_FaceInfo& a, const ct_FaceInfo& b, double gap) {
+        ct_eachAcross(gridOf(pidPair.first), gridOf(pidPair.second), gapTolerance, cosThresh, used, [&, &into = pairs](const ct_FaceInfo& a, const ct_FaceInfo& b, double gap) {
             into.push_back({a.pid, b.pid, (int)(&a - allFaces.data()), (int)(&b - allFaces.data()), gap});
         });
     }

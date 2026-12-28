@@ -39,7 +39,9 @@
   F-23 ★둥글림보다 낮은 벌어진 벽은 가려지지 않아 윗면에 두되 [WARN] 으로 말한다(2026-12-28 — 전엔 말이 없었다). 벽이 곧으면 옆면이고, 벽이 없는 돔 · 꺾은 판에는 말하지 않는다
   F-24 ★모서리를 둥글린 판을 45 도 넘게 기울인 것 — 끝 벽에서 판까지 매끄럽게 이어져 가르지 못하는데 말이 없었다(2026-12-28). F-4 의 각진 판처럼 [WARN] 으로 말한다
   F-25 ★발이 달린 판 — 안쪽 벽의 구배가 18 도를 넘으면 발바닥을 판의 끝으로 보아 바깥 벽을 말없이 윗면에 두었다(2026-12-28)
-  F-26 ★옆벽이 20 도 벌어진 상자를 기울인 것 — 제 축으로 세워 가른다. 넓은 아래 모서리까지 둥글렸으면 [WARN] 으로 말한다(2026-12-28 — 전엔 벽의 구배가 12 도를 넘으면 세우지 않고 말도 없었다)
+  F-26 ★옆벽이 20 도 벌어진 상자를 기울인 것 — 제 축으로 세워 가른다(2026-12-28 — 전엔 벽의 구배가 12 도를 넘으면 세우지 않았다)
+  F-27 꺾은 판은 다리의 축으로 세우지 않는다 — 45 도 다리 둘 · 90 도 ㄱ 꼴 · Z 꼴 · 70 ~ 75 도 다리의 채널과 해트를 기울여도 다리가 모두 윗면 · 아랫면에 있고, [WARN] 도 끝 벽이라는 말도 없다
+       (기울인 몸을 세우는 규칙의 첫 판이 한 다리를 옆벽으로 뺐다 — 게시하지 않았다). 턱이 있는 상자도 세우지 않는다
 
 usage: test_surface_sides.py <KooRemapper 바이너리>
 """
@@ -404,14 +406,26 @@ def main():
                 bad.append((draft, tet, rc, rc2, a and len(a), want, "[WARN]" in log))
     c.check("F-25 ★양 끝에 발이 달린 판 — 안쪽 벽이 18 · 25 도 벌어져도 발의 바깥 벽이 윗면에 들지 않는다", not bad, bad)
     cells("F-26 ★옆벽이 20 도 벌어지고 위 모서리를 둥글린 · 각진 상자를 기울인 것", [block(20, top) + (tet, t, False) for top in (0.8, 0.4, 0.0) for t in (15.0, 20.0, 25.0) for tet in both])
-    bad = []
-    for tilt in (18.0, 25.0, 30.0):
-        for tet in both:
-            c.put("m.k", solid(*block(20, 0.8, 0.8), tet, tilt)[0])
-            logs = [pull(face) for face in ("top", "bottom")]
-            if any(g[0] or g[1] or g[2] != g[3] for g in logs) or not any(warned(g[4], "가리지 못해") and warned(g[5], "가리지 못해") for g in logs):
-                bad.append((tilt, tet, [(len(g[2]), g[4][-200:]) for g in logs]))
-    c.check("F-26 ★넓은 아래 모서리까지 둥글렸으면 세워 놓아도 가리지 못한다 — [WARN] 으로 말한다", not bad, bad[:3])
+
+    def fold(start, parts, t=0.5, wide=10.0):               # 두께 t · 폭 wide 의 판을 parts 대로 꺾은 것
+        C = path(start, parts)
+        return (len(C) - 1, 3, 1), lambda i, j, k: (C[i][0] - (k - 0.5) * t * math.sin(C[i][2]), wide * j / 3, C[i][1] + (k - 0.5) * t * math.cos(C[i][2]))
+    trap = lambda leg, tilt: fold(leg + tilt, [(4, 10, 0), (3, 1.5, -leg), (4, 4, 0), (3, 1.5, -leg), (4, 10, 0)])
+    zed = fold(41, [(2, 10, 0), (2, 1.5, -90), (2, 10, 0), (2, 1.5, 90), (2, 10, 0)], 0.2, 4.0)
+    hat = lambda tilt: fold(tilt, [(2, 3, 0), (3, 1, 75), (2, 3, 0), (3, 1, -75), (4, 4, 0), (3, 1, -75), (2, 3, 0), (3, 1, 75), (2, 3, 0)], 0.5, 8.0)
+    channel = lambda tilt: fold(70 + tilt, [(2, 3, 0), (3, 1.5, -70), (4, 6, 0), (3, 1.5, -70), (2, 3, 0)], 0.5, 8.0)
+    for tag, shapes in (("45 도 다리 둘을 2 · 5 · 10 도 기울인 것", [trap(45, t) for t in (2, 5, 10)]), ("43 도 다리 둘", [trap(43, 0)]),
+                        ("90 도 ㄱ 꼴을 30 · 40 도 기울인 것", [fold(t, [(4, 10, 0), (3, 1.5, -90), (3, 6, 0)]) for t in (30, 40)]), ("90 도씩 되꺾은 Z 꼴", [zed]),
+                        ("75 도 해트 · 70 도 채널을 2 · 5 도 기울인 것", [f(t) for f in (hat, channel) for t in (2, 5)])):
+        cells("F-27 %s — 다리까지 모두 윗면 · 아랫면이고 [WARN] 이 없다" % tag, [q + (tet, 0.0, False) for q in shapes for tet in both])
+    c.put("m.k", solid(*trap(43, 0))[0])
+    c.check("F-27 43 도 다리의 끝을 「z 축에서 15° 안」 인 끝 벽이라 하지 않는다", not any("끝 벽" in t for face in ("top", "bottom") for t in pull(face)[4:]))
+    got = []                                                # 한쪽이 낮은 턱 상자 — 옆벽이 위로 5 도 좁아지고 턱의 벽도 그렇다
+    tread = lambda i, j, k: ((2.0 * i - 7) * (1 - k * math.tan(math.radians(5)) / 7), (2.0 * j - 7) * (1 - k * math.tan(math.radians(5)) / 7), float(k))
+    for tet in both:
+        c.put("m.k", solid((7, 7, 3), tread, tet, 20.0, skip=lambda i, k: k >= 2 and i >= 5)[0])
+        got += [(face, rc, rc2, len(a), a == s, "[WARN]" in log + log2) for face in ("top", "bottom") for rc, rc2, a, s, log, log2 in [pull(face)]]
+    c.check("F-27 턱이 있는 상자를 20 도 기울인 것 — 위로 49 · 아래로 49 장이고 턱의 벽은 들지 않는다", [g[1:] for g in got] == [(0, 0, 49 * q, True, False) for q in (1, 1, 2, 2)], got)
     step1 = 0.2 * math.tan(math.radians(22))
     step2 = step1 + 0.4 * math.tan(math.radians(47))
     inset, high = (step2, step1, 0.0, 0.0, 0.0, step1, step2), (0.0, 0.4, 0.6, 2.1, 3.6, 3.8, 4.2)
