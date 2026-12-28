@@ -3515,9 +3515,13 @@ model: base.k
 output: disconnected
 target_pid: 1            # 0 · 생략 = 모든 파트 · 여러 파트면 target_pids: [1, 3] — 파트마다 차례로(§39 「파트 고르기」)
 mode: full               # full | czm | mefem
-cohesive_part_id: 0      # CZM 모드 파트 ID (0=자동)
+cohesive_part_id: 0      # CZM 모드 파트 ID (0=자동 · 모델이 쓰지 않는 번호)
 failure_strain: 0.05     # CZM 파괴 변형률
 ```
+
+> **응집 파트의 번호(2026-12-28)**: `cohesive_part_id` 가 모델이 이미 쓰는 파트 번호면 종료 코드 1 이고 산출을 쓰지 않습니다. 파트 카드 · 요소만 쓰는 PID · 인클루드의 파트 ·
+> 절점 강체(`*CONSTRAINED_NODAL_RIGID_BODY`)의 PID 를 모두 봅니다. 빼면 그 번호들을 피한 새 번호를 냅니다. 이 전 판은 확인하지 않아 같은 번호의 `*PART` 가 둘인 덱을
+> 냈습니다(종료 코드 0). 회귀 `test_new_part_number_clash.py`.
 
 ### 모드별 동작
 
@@ -3982,6 +3986,8 @@ operations:
 > **새 파트 번호(2026-12-23)**: `new_pid` 가 모델이 이미 쓰는 번호면 종료 코드 1 이고 산출을 쓰지 않습니다. `*PART` 카드가 없이 요소만 쓰는 PID · 보 ·
 > 인클루드의 파트도 쓰는 번호로 봅니다. 빼면 그 모두를 본 가장 큰 번호 다음입니다. 이 전 판은 `new_pid` 를 확인하지 않았고, `*PART` 가 없는 덱에서는
 > 자동 번호도 남의 PID 가 되어 새 층의 요소가 그 파트에 섞였습니다(종료 코드 0). 회귀 `test_new_part_ids.py`.
+> 절점 강체(`*CONSTRAINED_NODAL_RIGID_BODY`)의 PID 도 쓰는 번호입니다(2026-12-28) — offset · restack · merge · extract_surface · disconnect(czm) · fillet · battery 의 새 파트가 그
+> 번호를 건너뜁니다. 겹치지 않는 덱의 번호는 그대로입니다. 회귀 `test_new_part_number_clash.py`.
 
 > **응집 층의 재질과 번호(2026-12-26)**: `connection_mode: czm` 에는 응집 재질이 있어야 합니다. 그 `*MAT` 카드를 `czm_material_card` 로 주거나, 덱에 이미 있는 재질이면
 > 그 번호를 `czm_mid` 로 적습니다. 둘 다 없거나 그 번호의 재질이 덱에 없으면 종료 코드 1 이고 산출을 쓰지 않습니다. 적어 준 `new_secid` · `new_mid` · `czm_part_id` 와 카드를 함께
@@ -8175,6 +8181,9 @@ operations:
     method: vrh
     pid_refs: warn
 ```
+
+`new_pid` 를 적으면 합친 파트가 그 번호를 씁니다. 모델이 이미 쓰는 파트 번호면 종료 코드 1 이고 산출을 쓰지 않습니다(2026-12-28). 합칠 파트의 번호도 안 됩니다 — 그 `*PART` 카드는
+덱에 남습니다. 이 전 판은 확인하지 않아 같은 번호의 `*PART` 가 둘인 덱을 냈습니다(종료 코드 0). 회귀 `test_new_part_number_clash.py`.
 
 #### 섞을 수 있는 재질 (2026-12-23 고침)
 

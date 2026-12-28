@@ -5054,7 +5054,7 @@
           "type": "integer",
           "required": false,
           "default": "0",
-          "desc": "Output part ID for generated cohesive elements (czm/mefem mode); 0 = auto-generate new PID; used in czm mode to define *PART for cohesive zone interface elements, and in mefem mode (appears in code path but not actively used for part creation)"
+          "desc": "Output part ID for generated cohesive elements (czm/mefem mode); 0 = auto-generate new PID. A PID the model already uses (parts, elements, includes, *CONSTRAINED_NODAL_RIGID_BODY) exits 1 and writes nothing (since 2026-12-28); used in czm mode to define *PART for cohesive zone interface elements, and in mefem mode (appears in code path but not actively used for part creation)"
         },
         {
           "path": "failure_strain",
@@ -10408,7 +10408,7 @@
           "type": "integer",
           "required": false,
           "default": null,
-          "desc": "(disconnect mode=czm) Part ID for newly created cohesive elements (auto-generated if omitted)."
+          "desc": "(disconnect mode=czm) Part ID for newly created cohesive elements (auto-generated if omitted). A PID the model already uses exits 1 and writes nothing (since 2026-12-28)."
         },
         {
           "path": "operations[].failure_strain",
@@ -10792,7 +10792,7 @@
           "type": "integer",
           "required": false,
           "default": "0",
-          "desc": "(offset) Part ID for new solid part (0 = auto-increment from max PID)."
+          "desc": "(offset, merge) Part ID for the new part (0 = auto-increment from max PID). A PID the model already uses exits 1 and writes nothing."
         },
         {
           "path": "operations[].new_secid",

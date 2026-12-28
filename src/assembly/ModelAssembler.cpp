@@ -10492,6 +10492,13 @@ int ModelAssembler::bumpId(int& cursor, const char* what) {
     return ++cursor;
 }
 
+// 새 파트 번호 — 커서 위로 내되 이미 쓰는 번호는 건너뛴다(커서는 절점 강체의 번호를 세지 않는다). 상한이면 멈춘다(쓰기가 거절)
+int ModelAssembler::nextPartId() {
+    int id = bumpId(maxPartId_, "파트 번호");
+    while (idOverflow_.empty() && partIdInUse(id)) id = bumpId(maxPartId_, "파트 번호");
+    return id;
+}
+
 void ModelAssembler::noteWidth(int v, int fw, const char* what) const {
     if (fw <= 0) return;
     const std::string s = std::to_string(v);
@@ -13824,6 +13831,11 @@ bool ModelAssembler::applyElform(const ElformOperation& op) {
 // Disconnect operation
 // ============================================================================
 bool ModelAssembler::applyDisconnect(const DisconnectOperation& op) {
+    if (op.mode == "czm" && op.cohesivePartId > 0 && partIdInUse(op.cohesivePartId)) {   // 예전엔 같은 번호의 *PART 를 하나 더 짓고 rc 0 이었다(2026-12-28)
+        errorMessage_ = "disconnect: cohesive_part_id " + std::to_string(op.cohesivePartId) + " 은 이 모델(주 덱 · 인클루드 · 앞 처리)이 이미 쓰는 파트 번호다 — "
+                        "새 번호를 주거나 빼십시오(빼면 최대값 위 새 번호) — 출력 파일을 쓰지 않았습니다";
+        return false;
+    }
     // 대상이 인클루드 안에만 있으면 멈춘다 — 주 덱만 고쳐 아무것도 안 바뀐 덱을 내지 않는다(`targetsReachable` · 2026-10-17)
     if (op.mode != "full" && op.targetPid <= 0 && includeOnlyPartsRefused("disconnect " + op.mode, false)) return false;
     if (!targetsReachable({op.targetPid}, "disconnect")) return false;
@@ -14530,7 +14542,7 @@ bool ModelAssembler::applyDisconnect(const DisconnectOperation& op) {
         }
 
         if (op.mode == "czm") {
-            int cohPartId = op.cohesivePartId > 0 ? op.cohesivePartId : (bumpId(maxPartId_, "파트 번호"));
+            int cohPartId = op.cohesivePartId > 0 ? op.cohesivePartId : nextPartId();
             int cohSecIdSolid = bumpId(maxSectionId_, "섹션 번호");
             int cohSecIdShell = (shellInterPartFaces.empty()) ? cohSecIdSolid : (bumpId(maxSectionId_, "섹션 번호"));
             int cohMatId = bumpId(maxMaterialId_, "재질 번호");
@@ -15092,9 +15104,7 @@ bool ModelAssembler::applyExtractSurface(const ExtractSurfaceOperation& op) {
     }
 
     // ---- 3. Resolve output PID -----------------------------------------
-    int outPid = op.outputPid > 0 ? op.outputPid : bumpId(maxPartId_, "파트 번호");
-    // 저절로 고른 번호도 쓰는 번호를 건너뛴다 — 파트 커서는 `*PART` 카드만 세어, `*PART` 가 없는 메시(요소 PID 1)에서 1 을 냈다(2026-11-22)
-    while (op.outputPid <= 0 && idOverflow_.empty() && partIdInUse(outPid)) outPid = bumpId(maxPartId_, "파트 번호");   // 상한이면 멈춘다(쓰기가 거절)
+    int outPid = op.outputPid > 0 ? op.outputPid : nextPartId();
     if (op.outputPid > 0) maxPartId_ = std::max(maxPartId_, op.outputPid);
     // 새 셸 파트의 *PART · *SECTION_SHELL — 셸을 다 지은 뒤 넣는다(표준 폭으로 지어 덱 쓰기 때 덱 폭으로 넓힌다)
     auto emitShellPart = [&]() {
@@ -17155,7 +17165,7 @@ bool ModelAssembler::applyOffsetImpl(const OffsetOperation& op, double E, double
     }
 
     // 2. Auto-assign IDs (placeholder - will implement getNextPartId later)
-    int actualPid = (op.newPid > 0) ? op.newPid : (bumpId(maxPartId_, "파트 번호"));
+    int actualPid = (op.newPid > 0) ? op.newPid : nextPartId();
     int actualSecid = (op.newSecid > 0) ? op.newSecid : (bumpId(maxSectionId_, "섹션 번호"));
     int actualMid = (op.newMid > 0) ? op.newMid : (bumpId(maxMaterialId_, "재질 번호"));
     // 명시 ID 도 카운터에 올린다 — 안 올리면 다층 offset 의 둘째 층·뒤 op 의 자동 번호가 모델 최대+1 부터 다시
@@ -19049,7 +19059,7 @@ void ModelAssembler::applyConnectionTied(
 int ModelAssembler::addCzmPart(const OffsetOperation& op, int layerSecid, const std::string& title) {
     const bool later = inheritOffsetDir_;
     if (later && op.czmPartId > 0) return op.czmPartId;
-    const int pid = op.czmPartId > 0 ? op.czmPartId : bumpId(maxPartId_, "파트 번호");
+    const int pid = op.czmPartId > 0 ? op.czmPartId : nextPartId();
     const int mid = op.czmMid > 0 ? op.czmMid : bumpId(maxMaterialId_, "재질 번호");
     int secid = pid;
     while ((secid == layerSecid || sectionIdTaken(secid, true)) && idOverflow_.empty()) secid = bumpId(maxSectionId_, "섹션 번호");
@@ -19221,12 +19231,12 @@ bool ModelAssembler::applyMultiMaterialOffset(const OffsetOperation& op, double 
         // Auto-assign IDs for this layer
         if (layerIdx == 0) {
             // First layer uses specified IDs or auto
-            layerOp.newPid = (op.newPid > 0) ? op.newPid : (bumpId(maxPartId_, "파트 번호"));
+            layerOp.newPid = (op.newPid > 0) ? op.newPid : nextPartId();
             layerOp.newSecid = (op.newSecid > 0) ? op.newSecid : (bumpId(maxSectionId_, "섹션 번호"));
             layerOp.newMid = (op.newMid > 0) ? op.newMid : (bumpId(maxMaterialId_, "재질 번호"));
         } else {
             // Subsequent layers always auto-increment
-            layerOp.newPid = bumpId(maxPartId_, "파트 번호");
+            layerOp.newPid = nextPartId();
             layerOp.newSecid = bumpId(maxSectionId_, "섹션 번호");
             layerOp.newMid = bumpId(maxMaterialId_, "재질 번호");
         }
@@ -19269,7 +19279,7 @@ bool ModelAssembler::applyDualOffsetPrestress(const OffsetOperation& op, double 
     }
 
     // 2. Auto-assign IDs
-    int actualPid = (op.newPid > 0) ? op.newPid : (bumpId(maxPartId_, "파트 번호"));
+    int actualPid = (op.newPid > 0) ? op.newPid : nextPartId();
     int actualSecid = (op.newSecid > 0) ? op.newSecid : (bumpId(maxSectionId_, "섹션 번호"));
     int actualMid = (op.newMid > 0) ? op.newMid : (bumpId(maxMaterialId_, "재질 번호"));
     maxPartId_ = std::max(maxPartId_, actualPid);   // 적어 준 번호도 커서에 올린다(보통 층과 같다 · 2026-12-26)
@@ -26697,8 +26707,7 @@ bool ModelAssembler::moveFilletTetsToNewParts(const std::vector<int>& tetIds) {
                                 " — 새 파트의 MID 등을 원 파트대로 정할 수 없다 / cannot copy the *PART of PID " + std::to_string(orig);
                 return false;
             }
-            int newPid = bumpId(maxPartId_, "파트 번호");
-            while (idOverflow_.empty() && partIdInUse(newPid)) newPid = bumpId(maxPartId_, "파트 번호");
+            int newPid = nextPartId();
             const int newSec = bumpId(maxSectionId_, "섹션 번호");
             const auto c2 = deckscan::cardFields(g.cards[1], g.fw);
             const int origSec = deckscan::fieldInt(c2, 1);
@@ -27169,6 +27178,31 @@ static void ma_partIdsIn(const std::vector<std::string>& lines, std::vector<long
     for (const auto& [pid, kw] : cur_scanPartVariantIds(lines)) { (void)kw; out.push_back(pid); }
 }
 
+// 절점 강체(*CONSTRAINED_NODAL_RIGID_BODY)의 PID — 파트 번호와 한 이름공간이다(Vol_I 61176). 정의마다 [TITLE] · Card 1 · [SPC] · [INERTIA 셋, IRCS = 1 이면 넷] ·
+// [THERMAL](61036-61110). OVERRIDE 의 카드는 있을 수도 없을 수도 있어 첫 정의까지만 읽는다
+std::vector<int> ModelAssembler::nodalRigidPids(const std::vector<std::string>& lines) {
+    std::vector<int> out;
+    const int deckFw = deckFieldWidth(lines);
+    for (size_t i = 0; i < lines.size();) {
+        const std::string kw = deckscan::isKeywordLine(lines[i]) ? deckscan::kwBare(deckscan::keywordToken(lines[i])) : std::string();
+        const int fw = keywordFieldWidth(lines[i++], deckFw) >= 20 ? 20 : 10;
+        if (kw.rfind("*CONSTRAINED_NODAL_RIGID_BODY", 0) != 0) continue;
+        std::vector<std::string> d;
+        for (; i < lines.size() && !deckscan::isKeywordLine(lines[i]); ++i) if (deckscan::isDataLine(lines[i])) d.push_back(lines[i]);
+        const auto has = [&kw](const char* o) { return kw.find(o) != std::string::npos; };
+        const size_t title = has("_TITLE") ? 1 : 0;
+        for (size_t m = title; m < d.size(); m += title) {
+            const int pid = deckscan::fieldInt(deckscan::cardFields(d[m], fw), 0);
+            if (pid > 0) out.push_back(pid);
+            m += has("_SPC") ? 2 : 1;
+            if (has("_INERTIA")) m += m < d.size() && deckscan::fieldInt(deckscan::cardFields(d[m], fw), 4) == 1 ? 4 : 3;
+            if (has("_THERMAL")) ++m;
+            if (has("_OVERRIDE")) break;
+        }
+    }
+    return out;
+}
+
 // 접촉 — `*CONTACT_…_ID` 의 ID 카드 CID(1~10열 · 쉼표가 그 안에 있으면 그 앞). contact 정본 리더(`ct_parseContacts` — `contact create` ·
 // 번호 발급 `ct_findMaxContactId` 와 같은 칸)의 값을 그대로 쓴다. ★예전엔 `cardFields` 로 읽어, ID 카드가 `CID I10 + HEADING A70` 인
 // `         3Metal-Metal thermal`(LS-PrePost · 우리 `contact create` 가 쓰는 꼴)을 토큰 「3Metal-Metal」 로 읽고 CID 를 놓쳤다
@@ -27184,6 +27218,7 @@ std::vector<std::vector<std::pair<long long, long long>>> ModelAssembler::batter
         ma_nodeIdsIn(L, ids[bat::FAM_NODE]);
         ma_elemIdsIn(L, ids[bat::FAM_ELEM]);
         ma_partIdsIn(L, ids[bat::FAM_PART]);
+        for (int v : nodalRigidPids(L)) ids[bat::FAM_PART].push_back(v);   // 절점 강체의 번호도(2026-12-28)
         for (int v : cur_scanSectionIdsInUse(L)) ids[bat::FAM_SECTION].push_back(v);
         for (int v : matids::inUse(L)) ids[bat::FAM_MAT].push_back(v);
         for (int fam : {bat::FAM_TMAT, bat::FAM_HOURGLASS}) ma_definedIdsIn(L, fam, ids[static_cast<size_t>(fam)]);
@@ -27229,18 +27264,22 @@ bool ModelAssembler::partIdInUse(int pid) const {
     for (const auto& e : addedShellElements_) if (e.pid == pid) return true;
     std::vector<long long> ids;
     auto beams = [&ids](const NonGridElementCard& c) { if (c.known && !c.unreadable && c.pid > 0) ids.push_back(c.pid); };   // 보 · 이산 …
-    ma_partIdsIn(rawLines_, ids);
+    auto cards = [&ids](const std::vector<std::string>& L) {
+        ma_partIdsIn(L, ids);
+        for (int p : nodalRigidPids(L)) ids.push_back(p);   // 절점 강체의 번호도 파트 번호다(2026-12-28 — 예전엔 새 파트가 그 번호를 다시 냈다 · rc 0)
+    };
+    cards(rawLines_);
     forEachNonGridElementCard(rawLines_, beams);
-    for (const auto& f : incl_.files) { ma_partIdsIn(f.lines, ids); forEachNonGridElementCard(f.lines, beams); }
-    ma_partIdsIn(incl_.solved, ids);   // 번호를 `&변수` 로 적은 카드
-    for (const auto& d : addedDecks_) ma_partIdsIn(d, ids);
+    for (const auto& f : incl_.files) { cards(f.lines); forEachNonGridElementCard(f.lines, beams); }
+    cards(incl_.solved);   // 번호를 `&변수` 로 적은 카드
+    for (const auto& d : addedDecks_) cards(d);
     {
         std::vector<std::string> pending;
         for (const auto& blk : addedKeywordBlocks_) {
             std::istringstream in(blk);
             for (std::string l; std::getline(in, l);) pending.push_back(l);
         }
-        ma_partIdsIn(pending, ids);
+        cards(pending);
     }
     if (std::find(ids.begin(), ids.end(), static_cast<long long>(pid)) != ids.end()) return true;
     if (static_cast<size_t>(bat::FAM_PART) < batteryIds_.size())
@@ -27990,6 +28029,12 @@ struct MgFaceKeyHash {
 bool ModelAssembler::applyMerge(const MergeOperation& op) {
     // 대상이 인클루드 안에만 있으면 멈춘다 — 주 덱만 고쳐 아무것도 안 바뀐 덱을 내지 않는다(`targetsReachable` · 2026-10-17)
     if (!targetsReachable(op.pids, "merge")) return false;
+    if (op.newPid > 0 && partIdInUse(op.newPid)) {   // 합칠 파트의 번호도 — 그 *PART 카드는 덱에 남는다. 예전엔 같은 번호의 *PART 를 하나 더 짓고 rc 0 이었다(2026-12-28)
+        errorMessage_ = "merge: new_pid " + std::to_string(op.newPid) + " 은 이 모델(주 덱 · 인클루드 · 앞 처리)이 이미 쓰는 파트 번호다" +
+                        (std::count(op.pids.begin(), op.pids.end(), op.newPid) ? "(합칠 파트 — 그 *PART 카드는 덱에 남는다)" : "") +
+                        " — 새 번호를 주거나 빼십시오(빼면 최대값 위 새 번호) — 출력 파일을 쓰지 않았습니다";
+        return false;
+    }
     warnIdleTargets(op.pids, "merge", CK_ALL);
     // ★같은 실행의 앞 op 이 더한 요소는 merge 가 읽지 못한다 — rc 1(사용자 결정 F3-2 (가) · 2026-12-12 · 예전엔 rc 0 으로 두 걸음과 다른 덱)
     if (chainRefused("merge", op.pids, CK_ALL, 0)) return false;
@@ -28413,7 +28458,7 @@ bool ModelAssembler::applyMerge(const MergeOperation& op) {
     else E_hom = 0.5 * (E_voigt + E_reuss);
 
     // Assign IDs
-    int newPid = (op.newPid > 0) ? op.newPid : (bumpId(maxPartId_, "파트 번호"));
+    int newPid = (op.newPid > 0) ? op.newPid : nextPartId();
     int newMid = (op.newMid > 0) ? op.newMid : (bumpId(maxMaterialId_, "재질 번호"));
     int newSec = bumpId(maxSectionId_, "섹션 번호");
     maxElementId_ = std::max(maxElementId_, maxAuxElementId_);   // 새 요소 번호는 보 · 이산 · 질량의 번호도 피한다(단독 merge 와 같다 · 2026-12-23)
