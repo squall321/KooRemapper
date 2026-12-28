@@ -22,6 +22,8 @@ nu 0 을 냈다. 모두 rc 0 이고 말이 없었다.
   L-2 ★E · nu 를 싣지 않는 재질(003)의 `&변수` 에는 「모르는 것은 내지 않는다」 를 말하지 않는다
   L-3 ★027 의 PR · A · B 와 006(*MAT_VISCOELASTIC)의 BULK · GI 가 글이거나 못 푼 변수면 그 값에서 나오는 E · nu 를 내지 않고 [WARN] · value_not_read. 응력을 쓰는
       입구는 rc 1(2026-12-28 — 027 은 PR `abc` 를 0 으로 읽어 E 2.4 · nu 0 을 냈고, 006 은 말없이 빠졌다)
+  L-4 ★006 의 GI 가 0 · 빈 칸 · 음수(곡선 번호)이거나 BULK 가 0 · 빈 칸이면 다 풀린 뒤의 E 가 없다 — modelmeta 는 [WARN] 으로, decktables 는 e_not_known 으로 말하고 밀도는
+      낸다. G0 으로 대신하지 않는다. E 가 0 · 빈 칸인 *MAT_ELASTIC · 024 · 020 도 같다(2026-12-28 — modelmeta 는 말이 없었고 decktables 는 「읽지 않는 재질」 이라 했다)
   V-7 ★`&` 없는 식 `<pr*1.0>` · `<0.3>` · E `<2.1e5*1>` 도 값이다 — 여섯 입구와 표 둘이 수로 적은 덱과 같다. 정의가 없는 이름을 쓴 식은 rc 1
   N-1 ★단독 prestress 의 콘솔에 nan 이나 지어낸 E 0 이 없다 · section 의 JSON 은 모르는 E 가 null 이고 [WARN] 이 파트를 댄다
   K-1 ★cclip — PR 만 모르면 카드의 E 로 짓고(판 두께가 수로 적은 덱과 같다) PR 의 기본값을 말한다. E 를 모를 때만 재질 기본값이다
@@ -307,6 +309,36 @@ def main():
         got.pop("단독 prestress")                       # 셀 수 있는 파트 2 만 센다(C-3)
         bad += [(tag, k, r[0], r[3], r[1][-300:]) for k, r in got.items() if r[0] != 1 or r[3]]
     c.check("L-3 ★응력을 쓰는 다섯 입구는 rc 1 · 산출 없음", not bad, bad[:2])
+
+    print("[L-4 읽었는데 E 가 나오지 않는 칸]")
+    def reason(name):
+        table(name)
+        js = json.load(open(c.path("dt_decktables.json"), encoding="utf-8"))
+        r = [x for x in (js.get("materials") or js["tables"]["materials"]) if x["mid"] == 1][0]
+        return r["ro"], r["e"], r["pr"], r["values_reason"]
+    bad = []
+    short = ["*MAT_VISCOELASTIC", ("c", 1, "1.1e-9", 1000, 50)]
+    stiff = lambda e, kw="*MAT_ELASTIC": [kw, ("c", 1, "1.1e-9", e, 0.3)]
+    for tag, m1c, pr, why in (("006 GI 0", visco(gi="0"), None, "e_not_known"), ("006 GI 0.0", visco(gi="0.0"), None, "e_not_known"), ("006 GI 빈 칸", visco(gi=""), None, "e_not_known"),
+                              ("006 G0 에서 끝난 줄", short, None, "e_not_known"), ("006 GI 음수", visco(gi="-5"), None, "e_not_known"), ("006 BULK 0", visco("0"), None, "e_not_known"),
+                              ("006 BULK 빈 칸", visco(""), None, "e_not_known"), ("006 GI &z 의 값 0", visco(gi="&z") + ["*PARAMETER", "R z,0."], None, "e_not_known"),
+                              ("006 GI 글", visco(gi="abc"), None, "value_not_read"), ("번호 이름", ["*MAT_006"] + visco(gi="0")[1:], None, "e_not_known"),
+                              ("001 E 0", stiff("0"), 0.3, "e_not_known"), ("001 E 빈 칸", stiff(""), 0.3, "e_not_known"), ("001 E 글", stiff("abc"), 0.3, "value_not_read"),
+                              ("020 E 0", stiff("0", "*MAT_RIGID") + [("c", 0), ("c", 0)], 0.3, "e_not_known"), ("024 E 빈 칸", stiff("", "*MAT_024"), 0.3, "e_not_known")):
+        for fmt in FMTS:
+            c.put("v.k", cube(m1c + two, fmt))
+            m, w = meta("v.k")
+            r, one = reason("v.k"), m.get(1, {})
+            if "E" in one or "nu" in one or not near(one.get("rho"), 1.1e-9) or len(w) != 1 or "MID 1(" not in w[0] or "MID 2(" in w[0] or not near(r[0], 1.1e-9) or r[1:] != (None, pr, why):
+                bad.append((tag, fmt, one, [x[:120] for x in w], r))
+    c.check("L-4 ★E 가 나오지 않는 카드 열다섯 · 폭 넷 — 지어내지 않고 modelmeta · decktables 가 말한다", not bad, bad[:3])
+    bad = []
+    for tag, m1c in (("003", ["*MAT_PLASTIC_KINEMATIC", ("c", 1, "1.1e-9", "2.1e5", 0.3), ("c", 0, 0, 0)]), ("009", ["*MAT_NULL", ("c", 1, "1.1e-9")])):
+        c.put("v.k", cube(m1c + two))
+        m, w = meta("v.k")
+        if w or reason("v.k")[3] != "keyword_not_read":
+            bad.append((tag, w, reason("v.k")))
+    c.check("L-4 칸을 읽지 않는 재질은 예전대로 — 말이 없고 keyword_not_read", not bad, bad)
 
     print("[V-7 & 없는 식]")
     bad = []

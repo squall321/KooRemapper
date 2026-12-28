@@ -114,6 +114,15 @@ ElasticCard elasticCard(const std::string& keyword, const std::string& card1, in
     return c;
 }
 
+std::string noElasticReason(const std::string& keyword, const std::string& card1, int width) {
+    const auto c = elasticCard(keyword, card1, width);
+    const bool visco = c.name == "*MAT_VISCOELASTIC";
+    if (!visco && c.name != "*MAT_ELASTIC" && c.name != "*MAT_RIGID" && c.name != "*MAT_PIECEWISE_LINEAR_PLASTICITY") return "";
+    const auto f = fields(card1, width);
+    const auto text = [](const Cell& x) { return x.kind == Cell::Kind::Variable || x.kind == Cell::Kind::Text; };
+    return (visco ? text(realCell(f, 2)) || text(realCell(f, 4)) : text(c.E)) ? "value_not_read" : "e_not_known";
+}
+
 std::string rubberCurve(const std::string& card2, int width) {
     const std::string t = cell(deckscan::cardFields(card2, width), 3);
     double v = 0;
