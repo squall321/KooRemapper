@@ -97,7 +97,7 @@ async def _plan(db, s: Session) -> Plan:
     d = _origin(s)
     if not d:
         return Plan()
-    if d.get("kind") == "app":
+    if d.get("kind") in ("app", "setdeck"):
         return Plan(built_from={f["sha256"] for f in d.get("files") or []})
     name, moves = f"{D.KIND}/{d.get('plan_key')}/{D.PLAN_NAME}", d.get("moves") or []
     doc = await D._session_json(db, s, name)
@@ -177,12 +177,12 @@ async def hold(db, s: Session) -> dict | None:
 def _group(s: Session):
     """같은 앞 세션 · 같은 새 판에서 지은 이월 안들. 일괄 후보나 앱이 돌려준 덱은 저 혼자다."""
     d, col = _origin(s), Session.derived_from
-    if d.get("kind") in ("variant", "app") or not d:
+    if d.get("kind") in ("variant", "app", "setdeck") or not d:
         return Session.id == s.id
     project = col["step_forge_project"].astext
     return and_(Session.user_id == s.user_id, col["session_id"].astext == d["session_id"],
                 project.is_not_distinct_from(d.get("step_forge_project")), col["kind"].astext.is_distinct_from("variant"),
-                col["kind"].astext.is_distinct_from("app"))
+                col["kind"].astext.is_distinct_from("app"), col["kind"].astext.is_distinct_from("setdeck"))
 
 
 def move_text(moves: list[dict]) -> str:

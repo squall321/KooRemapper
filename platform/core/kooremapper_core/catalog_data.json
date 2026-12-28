@@ -16442,8 +16442,16 @@
           "type": "file",
           "role": "yaml_field",
           "yaml_path": "fragment",
-          "required": true,
-          "description": "The part app's fragment deck — the 'part only' export, without control, load or boundary cards. One file."
+          "required": false,
+          "description": "The part app's fragment deck — the 'part only' export, without control, load or boundary cards. One file. Required unless slots is given."
+        },
+        {
+          "name": "slots",
+          "type": "array",
+          "role": "yaml_field",
+          "yaml_path": "slots",
+          "required": false,
+          "description": "Several places at once, always starting from the original deck: a list of objects, each with slot (a unique name), fragment, target_pids (or target_pid), and at or align; optional fragment_extra, axis, angle, fragment_units. Keep fragment, target_pids, at, align, axis, angle and fragment_units out of the top level then. They are placed in the listed order and the result equals placing them one by one. If any of them cannot be placed, two share a part, or a placed fragment does not meet the part it replaces, nothing is written and the run exits 1. Places left out stay exactly as they are; there is no op to switch a place off again: rebuild from the original deck."
         },
         {
           "name": "fragment_extra",

@@ -1,7 +1,8 @@
 # 두 덱의 차이와 점검 줄 — 올릴 때 잰 메타(파트 표 · 접촉)만 읽어 파트 · 접촉 · 질량 · 자리 · 단위를 견준다
 """부품 앱(배터리 · FPCB · 방열 …)이 돌려준 덱을 원본과 견준다(계획 docs/01-plan/features/forge-roundtrip-1224.plan.md).
 
-덱을 다시 열지 않는다 — 업로드 때 `kfile_inspect` 가 남긴 meta 만 본다(CNTCO 는 부르는 쪽이 읽어 준다). 값은 덱 단위 그대로다. 파트는 PID 로 짝짓는다. 접촉은 `_ID` 로 적은
+덱을 다시 열지 않는다 — 업로드 때 `kfile_inspect` 가 남긴 meta 만 본다(CNTCO 는 부르는 쪽이 읽어 준다). 값은 덱 단위 그대로다. 파트는 PID 로 짝짓는다(세트에서 켠 상세의
+부품은 켠 자리에 따라 번호가 달라지므로 부르는 쪽이 짝을 준다 — `placed`). 접촉은 `_ID` 로 적은
 번호나 제목으로 짝짓고, 둘 다 없는 접촉(덱 차례가 번호라 하나 끼면 다 밀린다)은 형과 두 덱에 다 있는 파트의 겹침으로 짝짓는다.
 """
 from __future__ import annotations
@@ -31,6 +32,7 @@ CELLS_MAX = 6              # 파트 하나에 싣는 층 · 재질 칸의 차이
 AREA_TOL = 0.01            # 묶는 접촉의 넓이가 이 몫 넘게 다르면 접촉 줄에 싣는다
 AREA_PAIRS = 5000          # 접촉 하나에서 맞대 보는 파트 짝 — 넘으면 넓이를 셈하지 않는다
 YIELD_MIN = 1e-5           # 항복응력 / 탄성계수의 아래 끝 — 납과 순알루미늄이 3e-4 다. GPa 를 MPa 자리에 적으면 1,000 배 작다
+APART = 10 ** 12           # 짝이 없는데 번호만 겹친 파트를 비켜 두는 자리 — 답에 싣기 전에 원래 번호로 되돌린다(PID 는 열 자리까지다)
 # 밀도의 단위 → (질량을 g 로, 길이를 mm 로, 시간을 s 로, 단위계의 이름)
 SYSTEMS = {"ton/mm³": (1e6, 1.0, 1.0, "ton · mm · s"), "kg/mm³": (1e3, 1.0, 1e-3, "kg · mm · ms"), "g/mm³": (1.0, 1.0, 1e-3, "g · mm · ms"),
            "kg/m³": (1e3, 1e3, 1.0, "kg · m · s"), "g/cm³": (1.0, 10.0, None, "g · cm")}
@@ -108,6 +110,14 @@ class Deck:
         # 덱에 없는 파트를 가리키는 면은 못 푼 것이 아니라 빈 것이다
         self.absent = {k: m[1] for k, why in open_sides.items() if (m := re.match(r"덱에 없는 파트 (\d+)$", why))}
         self.unresolved = set(open_sides) - set(self.absent)
+
+    def renumber(self, to: dict[int, int]) -> None:
+        """파트 번호를 바꿔 부른다 — 표와 접촉에서 한꺼번에(메타는 그대로 둔다)."""
+        move = lambda pids: {to.get(i, i) for i in pids}
+        self.parts = {to.get(i, i): p | {"pid": to.get(i, i)} for i, p in self.parts.items()}
+        self.cards, self.lines, self.solids, self.joined = move(self.cards), move(self.lines), move(self.solids), move(self.joined)
+        for c in self.contacts or []:
+            c["slave"], c["master"] = move(c["slave"]), move(c["master"])
 
     @property
     def measured(self) -> bool:
@@ -373,14 +383,21 @@ def _contact_row(c: dict) -> dict:
 def compare(meta_a: dict | None, meta_b: dict | None, *, missing_a: list[str] | None = None, missing_b: list[str] | None = None,
             moved: list[str] | None = None, newer: list[tuple[str, str]] | None = None, same_file: bool = False,
             cards_a: dict | None = None, cards_b: dict | None = None, no_end: list[tuple[str, bool]] | None = None,
-            cntco: tuple[int | None, int | None] = (None, None), limit: int = LIMIT) -> dict:
+            cntco: tuple[int | None, int | None] = (None, None), placed: tuple[dict[int, int], set[int], set[int]] | None = None,
+            stale: list[str] | None = None, limit: int = LIMIT) -> dict:
     """a 를 기준으로 b 가 무엇이 다른지 — {verdict, summary, totals, replaced, parts, contacts, checks}.
 
     missing_* 는 덱이 부르는데 세션에 없는 파일, moved 는 새 덱을 지을 때와 지금이 다른 원본 파일의 이름, newer 는
     새 덱이 쓰는 파일과 나중에 같은 이름으로 다시 올린 파일의 짝이다(다시 올리면 `_1` 이 붙어 덱은 옛 파일을 계속 쓴다). cards_* 는 덱과 그
     인클루드에 든 키워드의 수(파일을 끝까지 센 것만 · 모르면 None), no_end 는 새 덱의 인클루드 가운데 *END 가 없는 것과 그 파일이 줄바꿈으로
-    끝나는지, cntco 는 두 덱의 `*CONTROL_SHELL` CNTCO(모르면 None)다."""
+    끝나는지, cntco 는 두 덱의 `*CONTROL_SHELL` CNTCO(모르면 None)다. placed 는 세트에서 켠 상세의 부품 — ({a 의 PID: 같은 부품인 b 의 PID}, a 에서 켠
+    PID, b 에서 켠 PID). 짝이 있는 부품은 b 의 번호로 견주고(번호가 다르면 바뀐 파트 줄에 `pid_a`), 짝이 없는데 번호만 같은 부품은 서로 다른 부품으로 본다.
+    stale 은 켠 상세의 기록이 있으나 지문이 다른 덱의 이름이다."""
     a, b, checks = Deck(meta_a), Deck(meta_b), []
+    same, on_a, on_b = placed or ({}, set(), set())
+    aside = {i: i + APART for i in a.cards | set(a.parts) if i not in same and i in b.cards | set(b.parts) and i in on_a | on_b}
+    a.renumber(same | aside)
+    was = {j: i for i, j in same.items() if i != j}
 
     def say(level: str, code: str, message: str, pids=()) -> None:
         checks.append({"level": level, "code": code, "message": message, **({"pids": _pids(pids)} if pids else {})})
@@ -414,6 +431,10 @@ def compare(meta_a: dict | None, meta_b: dict | None, *, missing_a: list[str] | 
             say("error", "not_measured", f"{who} 덱의 파트 표를 재지 못해 견줄 수 없습니다 — {d.why_not()}")
     if not (a.measured and b.measured):
         return _done(checks, "덱을 재지 못해 견주지 못했습니다.")
+    if stale:
+        say("warn", "record_mismatch", f"켠 상세의 기록과 덱이 다릅니다 — {', '.join(stale)}. 켠 뒤에 이 플랫폼 밖에서 고친 덱입니다. 켠 부품을 자리가 아니라 번호로 견줬습니다.")
+    if was:
+        say("info", "paired_by_place", f"켠 상세의 부품 {len(was)}개는 두 덱에서 번호가 달라 자리와 몸체 이름으로 짝지었습니다. 아래 번호는 새 덱의 것입니다.", was)
     ends = [whole_counts(d.meta) for d in (a, b)]
     if all(isinstance(k, dict) for k in ends) and ends[0].get("*END") and not ends[1].get("*END"):
         say("warn", "end_missing", "새 덱에 *END 가 없습니다. 원본에는 있었습니다. 옮기다 뒤가 잘리지 않았는지 파일을 확인하십시오.")
@@ -623,12 +644,25 @@ def compare(meta_a: dict | None, meta_b: dict | None, *, missing_a: list[str] | 
         "replaced": replaced,
         "parts": {"same": len(common) - len(changed), "removed": _cut([_brief(a.parts[i], to_g) for i in sorted(removed)], limit),
                   "added": _cut([_brief(b.parts[i], to_g) for i in sorted(added)], limit),
-                  "changed": _cut([{"pid": i, "title": b.parts[i]["title"], "changes": c} for i, c in changed.items()], limit)},
+                  "changed": _cut([{"pid": i, **({"pid_a": was[i]} if i in was else {}), "title": b.parts[i]["title"], "changes": c} for i, c in changed.items()], limit)},
         "contacts": contacts}
     text = (f"파트 {len(pa)} → {len(pb)}개(없어짐 {len(removed)} · 새로 {len(added)} · 바뀜 {len(changed)})"
             + (f", 접촉 {len(a.contacts)} → {len(b.contacts)}개" if contacts is not None else "") + f", 질량 {said(mass_a)} → {said(mass_b)}"
             + (f"(못 잰 파트 {len(unknown_a)} → {len(unknown_b)}개)" if unknown_a or unknown_b else "") + ".")
-    return _done(checks, text, **out)
+    return _restore(_done(checks, text, **out), {j: i for i, j in aside.items()})
+
+
+def _restore(v, back: dict[int, int]):
+    """비켜 두었던 번호를 답의 수와 글에서 원래대로."""
+    if not back:
+        return v
+    if isinstance(v, dict):
+        return {k: _restore(x, back) for k, x in v.items()}
+    if isinstance(v, list):
+        return [_restore(x, back) for x in v]
+    if isinstance(v, str):
+        return re.sub(r"\d{13}", lambda m: str(back.get(int(m[0]), m[0])), v)
+    return back.get(v, v) if type(v) is int else v
 
 
 def _contacts(a: Deck, b: Deck, common, removed, added, say, limit, pad: float, cntco) -> dict | None:

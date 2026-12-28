@@ -16,7 +16,7 @@ def public_origin(d: dict | None, *, full: bool = False) -> dict | None:
 
 
 def kind_of(d: dict) -> dict:
-    """파생 종류 칸 — carryover(이월) · variant(일괄 후보를 올린 세션) · app(부품 앱이 돌려준 세션). 칸이 생기기 전(12-23)에 지은 파생에는
+    """파생 종류 칸 — carryover(이월) · variant(일괄 후보를 올린 세션) · app(부품 앱이 돌려준 세션) · setdeck(자리의 상세를 켠 세션). 칸이 생기기 전(12-23)에 지은 파생에는
     지어내지 않고 뺀다."""
     return {"kind": d["kind"]} if d.get("kind") else {}
 
@@ -75,6 +75,30 @@ class FileImport(BaseModel):
     """남의 세션(보이는 것)의 파일을 내 세션으로 가져온다 — 덱과 인클루드를 한 번에 가져오게 여럿."""
     from_session_id: str = Field(min_length=1, max_length=26)
     file_ids: list[int] = Field(min_length=1, max_length=50)
+
+
+class SlotChoice(BaseModel):
+    """자리에서 사람이 고른 것 — 원본 덱의 파트 번호, 부품 앱의 모델 수준, 그 번호를 다른 자리와 나눠 쓰지 않는다는 확인."""
+    model_config = {"extra": "forbid"}
+    pids: list[int] | None = Field(default=None, min_length=1, max_length=200)
+    level: str | None = Field(default=None, min_length=1, max_length=80)
+    alone: bool | None = None
+
+
+class SetDeckChoices(BaseModel):
+    """상세를 켤 때 고른 것(multipart 의 choices 칸) — 자리는 구성에 적힌 slot 그대로."""
+    model_config = {"extra": "forbid"}
+    slots: dict[str, SlotChoice] = Field(default_factory=dict, max_length=2000)
+    deck_file_id: int | None = Field(default=None, ge=1, description="원본 덱 — 비우면 구성이 말한 지문의 덱이나 하나뿐인 주 덱")
+    deck_units: Literal["t-mm-s", "kg-mm-ms", "g-mm-ms", "kg-m-s"] | None = Field(default=None, description="원본 덱의 단위 — 비우면 밀도의 크기로 본다")
+
+
+class SetDeckRefs(SetDeckChoices):
+    """상세 켜기의 JSON 꼴 — 구성과 묶음이 이미 올라간 세션 파일을 가리킨다."""
+    files_session_id: str = Field(pattern=SESSION_ID)
+    config_file_id: int = Field(ge=1)
+    bundle_file_ids: list[int] = Field(default_factory=list, max_length=200)
+    name: str | None = Field(default=None, min_length=1, max_length=255)
 
 
 class DeckRef(BaseModel):

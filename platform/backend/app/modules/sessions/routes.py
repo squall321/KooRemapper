@@ -381,6 +381,87 @@ async def derive_session(
     return ok(got, message=msg, status_code=201 if got["created"] else 200)
 
 
+# ── 자리의 상세를 켠 덱(sessions/setdeck.py) ─────────────────────────────────────
+@router.post("/sessions/{session_id}/set-deck", dependencies=[Depends(rate_limit("upload", settings.ratelimit_upload_per_min))])
+async def build_set_deck(
+    request: Request,
+    session_id: str,
+    config: UploadFile | None = File(None, description="구성 setconfig/1 JSON"),
+    bundles: list[UploadFile] | None = File(None, description="켠 자리의 묶음 setdetail/1 zip — 자리의 차례와 상관없다"),
+    choices: str | None = Form(None, max_length=1_000_000, description='고른 것 JSON 글 {"slots": {"<slot>": {"pids", "level", "alone"}}, "deck_file_id", "deck_units"}'),
+    name: str | None = Form(None, min_length=1, max_length=255, description="새 세션 이름 — 비우면 「원본 세션 이름 — 구성 이름」"),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """세트의 자리마다 부품 앱의 상세를 켠 덱을 원본 세션에서 새 세션에 짓는다(HWAXPortal docs/forge-cad/contract.md 7절).
+
+    multipart 한 요청 — `config` 와 켠 자리의 `bundles`. 원본 세션은 그대로이고, 켜지 않은 자리의 부품 · 요소 · 절점 · 재질도 그대로다. 잡이 끝나면 켠
+    덱 `<원본>_on.k` 와 기록 `<원본>_on.setdeck.json`(setdeck/1)이 새 세션의 입력 파일이 된다. 켠 덱의 세션을 주면 그 원본에서 짓는다.
+
+    201 새로 지음(session_id · job_id) · 200 같은 고름으로 지은 것이 있거나(그 세션), 켠 자리가 없어 원본 그대로인 것(`state` off · `file_id`). 덱에 넣지 못한
+    자리는 원래 메시로 두고 `cad_only`(조각이 없음 · 고름이 다름 · 자리를 모름)와 `refit`(status moved · refit)에 적는다. 그때 새 세션의 state 는 draft 라 자동
+    해석으로 가지 않는다.
+    422 `choice_needed` — `needs[]` {slot, what: pids · level · alone · deck_units · deck, why, options} 를 사람이 고른 뒤 같은 요청에 `choices` 를 실어 다시 보낸다. 한 번
+    고른 것은 같은 원본 덱에서 다음에도 쓴다. 덱을 만들지 않는 거절 — 400 unreadable · bundle_mismatch · not_installed · bad_units · mirrored · bad_placement, 409
+    pid_shared · already_on · include_missing · base_gone, 413 too_large(묶음 합 1,000 MB). 이웃과 절점을 나눠 쓰는 자리처럼 이음을 옮길 수 없으면 잡이
+    실패하고 까닭이 잡에 남는다.
+
+    JSON 꼴(application/json) — `{files_session_id, config_file_id, bundle_file_ids, slots?, deck_file_id?, deck_units?, name?}` — 구성과 묶음이 세션 파일로
+    올라가 있을 때(MCP build_set_deck)."""
+    from pydantic import ValidationError
+
+    from app.modules.sessions import derive as D
+    from app.modules.sessions import setdeck
+    from app.modules.sessions.schemas import SetDeckChoices, SetDeckRefs
+    opened: list = []
+    try:
+        if config is None:
+            if not (request.headers.get("content-type") or "").lower().startswith("application/json"):
+                raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "config(multipart 파일) 또는 JSON 본문 {files_session_id, config_file_id, …} 가 필요합니다")
+            got = SetDeckRefs.model_validate_json(await request.body())
+            name = got.name
+
+            async def _open(fid: int) -> D.Part:
+                f = await svc.get_readable_file(db, user, got.files_session_id, fid)
+                path = storage.abs_path(f.rel_path) if f is not None else None
+                if path is None or not path.is_file():
+                    raise D.DeriveError(404, "not_found", f"세션 {got.files_session_id} 에 읽을 수 있는 file_id={fid} 가 없습니다")
+                opened.append(path.open("rb"))
+                return D.Part(f.filename.rsplit("/", 1)[-1], path.stat().st_size, opened[-1])
+            first = await _open(got.config_file_id)
+            rest = [await _open(i) for i in dict.fromkeys(got.bundle_file_ids)]
+        else:
+            got = SetDeckChoices.model_validate_json(choices) if choices and choices.strip() else SetDeckChoices()
+            first, rest = D.Part(config.filename or "setconfig.json", config.size, config.file), [D.Part(f.filename or "", f.size, f.file) for f in bundles or []]
+        out = await setdeck.build(db, user, session_id, first, rest, choices={k: v.model_dump(exclude_none=True) for k, v in got.slots.items()},
+                                  deck_file_id=got.deck_file_id, deck_units=got.deck_units, name=name)
+    except ValidationError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, exc.errors(include_url=False, include_context=False, include_input=False))
+    except D.DeriveError as e:
+        return _derive_fail(e)
+    finally:
+        for h in opened:
+            h.close()
+    left = f" 덱에 넣지 않은 자리 {len(out['cad_only']) + len(out['refit'])}곳." if out["cad_only"] or out["refit"] else ""
+    msg = (f"켠 자리가 없어 원본 덱 그대로입니다(세션 {out['session_id']})." if out["state"] == "off" else
+           f"자리 {len(out['on'])}곳의 상세를 켠 덱을 세션 {out['session_id']} 에 짓습니다." if out["created"] else
+           f"같은 고름으로 지은 덱이 세션 {out['session_id']} 에 있습니다.") + left
+    return ok(out, message=msg, status_code=201 if out["created"] else 200)
+
+
+@router.get("/sessions/{session_id}/set-deck")
+async def read_set_deck(session_id: str, file_id: int | None = Query(None, ge=1, description="볼 덱 — 비우면 주 덱"),
+                        user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    """이 세션의 덱에 어느 자리의 상세가 들어 있나 — `state` none(기록 없음) · building · failed · off(원본을 고친 덱) · on · mismatch(기록과 덱이 다름),
+    `record`(setdeck/1 — 켠 자리마다 빠진 부품과 들어온 부품, 바뀐 접촉과 세트, 질량 차이, 덱에 넣지 못한 자리, 뒤에 더 고친 도구), `base_session_id`."""
+    from app.modules.sessions import derive as D
+    from app.modules.sessions import setdeck
+    try:
+        return ok(await setdeck.look(db, user, session_id, file_id))
+    except D.DeriveError as e:
+        return _derive_fail(e)
+
+
 @router.get("/sessions/{session_id}/lineage")
 async def session_lineage(
     session_id: str,
@@ -904,7 +985,8 @@ async def compare_decks(
     contact_side_empty · contact_lost · card_gone · density_unit · modulus_unit · out_of_place · sticks_out · mass_shift · part_gone · part_without_elements · layer_order · contact_plane ·
     source_changed(warn 이상) · tied_area(두 쪽이 마주 보지 않으면 warn, 넓이만 달라졌으면 info) ·
     part_alone · mass_unknown · empty_part · line_part · orphan_nodes · contacts_unknown · contacts_partial · contact_unresolved · same_file(info). 두 값의 목록은 늘
-    [a, b] 차례다. 견주지 않는 것 — 하중 곡선과 표의 값, 접촉의 마찰 말고 나머지 칸, 섹션의 옵션, 셸의 법선, 세트의 구성, 빔 · 스프링 · 집중 질량의 수와 값."""
+    [a, b] 차례다. 세트에서 상세를 켠 덱(`<덱>.setdeck.json` 이 있는 덱)은 켠 부품을 자리와 몸체 이름으로 짝짓고(paired_by_place info · 바뀐 파트 줄의 `pid_a`), `set.slots[]` 에
+    자리마다 두 덱이 고른 상세 {slot, a, b, same} 를 싣는다(기록이 없으면 `set` 은 null). 기록과 지문이 다르면 record_mismatch(warn). 견주지 않는 것 — 하중 곡선과 표의 값, 접촉의 마찰 말고 나머지 칸, 섹션의 옵션, 셸의 법선, 세트의 구성, 빔 · 스프링 · 집중 질량의 수와 값."""
     sb = await _pick_session(db, user, body.b, "b")
     origin = sb.derived_from if isinstance(sb.derived_from, dict) else {}
     pick, taken = body.a, None
@@ -950,11 +1032,17 @@ async def compare_decks(
               and (got := deck_compare.whole_counts(f.meta)) and not got.get("*END")]
     (missing_a, cards_a, whole_a), (missing_b, cards_b, whole_b) = deck_overview.closure(svc, files_a, fa), deck_overview.closure(svc, files_b, fb)
     cards_a, cards_b = cards_a if whole_a else None, cards_b if whole_b else None          # 다 세지 못한 덱끼리는 카드 수를 견주지 않는다
+    from kooremapper_core import setdeck as core_set
+
+    from app.modules.sessions import setdeck
+    (set_a, rec_a), (set_b, rec_b) = await setdeck.record_of(db, files_a, fa), await setdeck.record_of(db, files_b, fb)
     out = await asyncio.to_thread(deck_compare.compare, fa.meta, fb.meta, missing_a=missing_a, missing_b=missing_b, moved=moved, newer=newer,
                                cards_a=cards_a, cards_b=cards_b, no_end=no_end, cntco=(await cntco(files_a, fa, cards_a), await cntco(files_b, fb, cards_b)),
-                               same_file=bool(fa.sha256) and fa.sha256 == fb.sha256, limit=body.limit)
+                               same_file=bool(fa.sha256) and fa.sha256 == fb.sha256, placed=core_set.pairing(set_a, set_b),
+                               stale=[f.filename for f, got in ((fa, set_a or not rec_a), (fb, set_b or not rec_b)) if not got], limit=body.limit)
     who = lambda s, f: {"session_id": s.id, "session_name": s.name, "file_id": f.id, "filename": f.filename}
-    return ok({"a": who(sa, fa), "b": who(sb, fb), **out})
+    table = {"slots": core_set.slot_table(set_a, set_b), "same_base": core_set.same_base(set_a, set_b)} if set_a or set_b else None
+    return ok({"a": who(sa, fa), "b": who(sb, fb), "set": table, **out})
 
 
 @router.get("/sessions/{session_id}/files/{file_id}/parts/search")

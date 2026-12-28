@@ -198,6 +198,10 @@ async def promote(db, user: User, session_id: str, file_id: int, *, name: str | 
         if incs:
             from app.modules.sessions.derive import queue_flatten
             await queue_flatten(db, child, leaf)
+        else:
+            from app.modules.sessions import setdeck
+            await db.flush()
+            await setdeck.carry_to(db, child, await _file(db, sid, leaf), base, await db.get(Job, f.origin_job_id) if f.origin_job_id else None)
         await db.commit()
     except BaseException:
         await db.rollback()

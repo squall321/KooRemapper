@@ -843,10 +843,11 @@ async def _execute(job_id: str) -> None:
         # 개행 왕복 대조용 — 이 잡이 **덮어쓰기 전** 메타다. 디스크는 곧 바뀌지만 DB 행은
         # `_register_file` 이 갱신하기 전까지 옛 값을 들고 있으므로, 여기서 떠 두면 된다.
         # 칸만 읽는다 — 행 객체를 잡이 도는 내내 들고 있으면 뒤의 읽기가 옛 값을 돌려준다.
-        rows_before = (await db.execute(select(SessionFile.filename, SessionFile.meta, SessionFile.kind)
+        rows_before = (await db.execute(select(SessionFile.filename, SessionFile.meta, SessionFile.kind, SessionFile.sha256)
                                         .where(SessionFile.session_id == session.id))).all()
-        nl_before = {name: (meta or {}) for name, meta, _ in rows_before}
-        inputs_before = {name for name, _, kind in rows_before if kind == "input"}
+        nl_before = {name: (meta or {}) for name, meta, _, _ in rows_before}
+        inputs_before = {name for name, _, kind, _ in rows_before if kind == "input"}
+        shas_before = {name: sha.lower() for name, _, _, sha in rows_before if sha}
 
         # 바이너리가 도는 동안 읽기 트랜잭션을 열어 두지 않는다 — 위 SELECT 가 연 트랜잭션이 잡 시간(최대 job_timeout_sec) 내내
         # 열려 있으면 바뀐 것 목록이 그 시작 시각에서 멈춘다(열린 트랜잭션의 울타리 — changes/services.py 머리글).
@@ -973,6 +974,9 @@ async def _execute(job_id: str) -> None:
             # strip 은 아무것도 안 한다. 깨져도 잡 기록은 그대로(계보 읽기가 다시 민다)
             from app.modules.sessions import derive
             await derive.after_job(db, job_id)
+        # 자리의 상세를 켠 덱(setdeck) — 지은 잡이면 기록을 짓고 덱을 입력으로, 그 덱을 더 고친 잡이면 산출에 기록을 잇는다
+        from app.modules.sessions import setdeck
+        await setdeck.after_job(db, job_id, shas_before)
 
 
 # ★바이너리가 남긴 임시 파일 치우기(2026-11-22 · 미룬 결함 3차 4판 L-13) — 취소 · 시간 초과(SIGKILL)된 잡은 `*.kr_tmp_*`(반쯤 쓴 산출 ·

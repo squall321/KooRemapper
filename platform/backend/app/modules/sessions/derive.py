@@ -302,8 +302,8 @@ async def find_same(db, prior_id: str, plan_sha: str, opts: dict) -> Session | N
 
 
 async def apply_job(db, s: Session) -> Job | None:
-    if (s.derived_from or {}).get("kind") == "app":
-        return None                                  # 부품 앱이 돌려준 세션 — 사용자가 그 안에서 돌린 적용 잡은 계보의 걸음이 아니다
+    if (s.derived_from or {}).get("kind") in ("app", "setdeck"):
+        return None                                  # 부품 앱이 돌려준 세션 · 상세를 켠 세션 — 사용자가 그 안에서 돌린 적용 잡은 계보의 걸음이 아니다
     return (await db.execute(select(Job).where(Job.session_id == s.id, Job.operation == APPLY_OP)
                              .order_by(Job.created_at, Job.id).limit(1))).scalar_one_or_none()
 
@@ -488,7 +488,9 @@ async def flatten_job(db, s: Session) -> Job | None:
 
 
 async def derive_job(db, s: Session) -> Job | None:
-    """파생 세션의 지금 걸음 — 펼침 잡이 있으면 그것(적용은 이미 끝났다), 없으면 적용 잡."""
+    """파생 세션의 지금 걸음 — 펼침 잡이 있으면 그것(적용은 이미 끝났다), 없으면 적용 잡. 상세를 켠 세션은 그 덱을 지은 잡."""
+    if (s.derived_from or {}).get("kind") == "setdeck":
+        return await db.get(Job, str(s.derived_from.get("job_id")))
     return await flatten_job(db, s) or await apply_job(db, s)
 
 
@@ -750,6 +752,8 @@ async def lineage(db, user: User, session_id: str, *, view: str = "summary", cur
         raise DeriveError(404, "not_found", "세션을 찾을 수 없습니다.")
     _decode_cursor(cursor)                           # 어느 보기든 틀린 · 너무 큰 커서는 400(검토 D7)
     await after_job_session(db, s)
+    from app.modules.sessions import setdeck
+    await setdeck.finish(db, s)
     d = s.derived_from if isinstance(s.derived_from, dict) else None
     out: dict = {"session_id": s.id, "derived_from": public_origin(d), "view": view}
     # 앞으로 거슬러 — 지운 세션 · 못 보는 세션에서 멈춘다(그 칸은 앞 세션 행의 derived_from 이 말한다)
@@ -769,8 +773,8 @@ async def lineage(db, user: User, session_id: str, *, view: str = "summary", cur
     kids_q = kids_q.where(or_(vis.visible_filter(user), linked_expr) if auto_svc.is_service(user) else vis.visible_filter(user))
     out["children_total"] = (await db.execute(select(func.count()).select_from(kids_q.subquery()))).scalar_one()
     if d is not None:
-        # 부품 앱이 돌려준 세션은 이월의 머리를 따지지 않는다
-        head = None if d.get("kind") == "app" else await head_of(db, d.get("session_id"), d.get("step_forge_project"))
+        # 부품 앱이 돌려준 세션 · 상세를 켠 세션은 이월의 머리를 따지지 않는다
+        head = None if d.get("kind") in ("app", "setdeck") else await head_of(db, d.get("session_id"), d.get("step_forge_project"))
         # 부른 사람이 볼 수 없는 머리는 null(사용자 결정 12-20 Q-F — 범위 밖 형제 세션 id 를 알려 주던 것)
         out["head_session_id"] = head if head is not None and await _viewable(db, user, await db.get(Session, head)) else None
         out["job"] = job_view(await derive_job(db, s))
