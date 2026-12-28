@@ -3642,12 +3642,20 @@ const char* const kMaybeSkipKws[] = {
 struct RsSolvedLines {
     std::vector<std::string>& lines;
     std::map<size_t, std::string> raw;   // 바꾼 줄 → 원래 글
+    std::map<size_t, std::string> read;  // 덱을 읽을 때 이미 값으로 적은 절점 · 요소 줄 → 덱의 글(보고만 쓴다)
     std::vector<size_t> unsolved;        // 파트를 가리킬 수 있는 카드 가운데 값을 하나로 정하지 못한 칸이 있는 줄
     static bool cell(const std::string& f) {   // `-&n` 도 그 매개변수다(부호를 붙인 PNODE)
         const size_t s = !f.empty() && (f[0] == '-' || f[0] == '+') ? 1 : 0;
         return f.size() > s + 1 && (f[s] == '<' || (f[s] == '&' && std::isalpha(static_cast<unsigned char>(f[s + 1]))));
     }
-    RsSolvedLines(std::vector<std::string>& L, const std::vector<RsBlock>& blocks, const std::function<std::vector<std::string>()>& params) : lines(L) {
+    RsSolvedLines(std::vector<std::string>& L, const std::vector<RsBlock>& blocks, const std::function<std::vector<std::string>()>& params,
+                  const std::vector<std::pair<std::string, std::string>>& readCards = {}) : lines(L) {
+        if (!readCards.empty()) {
+            const std::map<std::string, std::string> was(readCards.begin(), readCards.end());
+            for (const auto& b : blocks)
+                for (size_t i : b.data)
+                    if (const auto it = rsStarts(b.kw, "*ELEMENT_") || rsStarts(b.kw, "*NODE") ? was.find(L[i]) : was.end(); it != was.end()) read.emplace(i, it->second);
+        }
         const int fw = deckFieldWidth(L);
         std::vector<std::string> ask{fw >= 20 ? "*KEYWORD LONG=Y" : fw == 10 ? "*KEYWORD I10=Y" : "*KEYWORD"};
         std::vector<std::pair<size_t, const RsBlock*>> at{{0, nullptr}};
@@ -3712,8 +3720,11 @@ struct RsSolvedLines {
     void restore() { for (auto& kv : raw) lines[kv.first] = kv.second; raw.clear(); }   // 줄 수가 바뀌는 고쳐 쓰기 앞에서 부른다
     RsSolvedLines(const RsSolvedLines&) = delete;
     RsSolvedLines& operator=(const RsSolvedLines&) = delete;
-    const std::string& text(size_t i) const { const auto it = raw.find(i); return it == raw.end() ? lines[i] : it->second; }
-    std::string note(size_t i) const { return raw.count(i) ? " (번호를 매개변수로 적은 줄 — 값으로 풀면 「" + deckscan::trim(lines[i]) + "」)" : std::string(); }
+    const std::string& text(size_t i) const {
+        const auto it = raw.find(i), at = read.find(i);
+        return it != raw.end() ? it->second : at != read.end() ? at->second : lines[i];
+    }
+    std::string note(size_t i) const { return raw.count(i) || read.count(i) ? " (번호를 매개변수로 적은 줄 — 값으로 풀면 「" + deckscan::trim(lines[i]) + "」)" : std::string(); }
     std::string unsolvedNote(const std::string& op) const {
         std::string s;
         for (size_t k = 0; k < unsolved.size() && k < 10; ++k) s += (k ? " · " : "") + std::to_string(unsolved[k] + 1);
@@ -6095,7 +6106,7 @@ void ModelAssembler::scanDeadReferences(const std::string& opName,
     }
 
     const auto blocks = rsCollectBlocks(rawLines_);
-    const RsSolvedLines solved(rawLines_, blocks, [&]() { return parameterLines(); });
+    const RsSolvedLines solved(rawLines_, blocks, [&]() { return parameterLines(); }, variableCards_);
     if (const std::string w = solved.unsolvedNote(opName); !w.empty() && !deadPids.empty()) infoMessages.push_back(w);
     std::vector<bool> handled(blocks.size(), false);
     std::set<std::pair<int, std::string>> seen;   // (줄, 축) 중복 방지
@@ -26812,7 +26823,7 @@ void ModelAssembler::filletPidRefs(const std::map<int, int>& origToNew) {
     std::vector<PidRefFinding> found;
     std::set<std::pair<size_t, std::string>> seen;
     const auto blocks = rsCollectBlocks(rawLines_);
-    RsSolvedLines solved(rawLines_, blocks, [&]() { return parameterLines(); });   // 읽기는 푼 값으로 · 고쳐 쓰는 줄은 원래 글로
+    RsSolvedLines solved(rawLines_, blocks, [&]() { return parameterLines(); }, variableCards_);   // 읽기는 푼 값으로 · 고쳐 쓰는 줄은 원래 글로
     if (const std::string w = solved.unsolvedNote("fillet"); !w.empty()) infoMessages.push_back(w);
     auto add = [&](const std::string& axis, const std::string& kw, size_t li, const char* grade, const std::string& advice) {
         if (!seen.insert({li, axis}).second) return;
