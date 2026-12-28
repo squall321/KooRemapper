@@ -726,6 +726,7 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console, bool strictNoW
         };
         raise(mdl.rawLines);
         for (const auto& f : incl.files) raise(f.lines);
+        raise(incl.solved);   // 번호를 `&변수` 로 적은 카드
         for (const auto& f : incl.files)
             KooRemapper::mergemat::parameterBlocks(f.lines, KooRemapper::deckFieldWidth(KooRemapper::hasKeywordCard(f.lines) ? f.lines : mdl.rawLines), inclParams);
         for (const auto& f : incl.files) {

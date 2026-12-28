@@ -832,6 +832,8 @@ private:
                                const PidRefMigrateCtx& ctx,
                                std::set<size_t>& handled,
                                std::vector<PidRefFinding>& moved);
+    // 절점 칸에 실수 꼴로 적은 지운 번호(`17.0`)를 그 정수로 고쳐 적는다 — 아래 걸음들이 정수로 적은 카드와 똑같이 옮기고 말한다
+    void plainDeadNodeIds(const std::set<int>& deadNodes);
     // restack 이 지운 중간면 노드를 좌표가 똑같은 새 층 노드로 바꾼다(*SET_NODE_LIST 만).
     // subst 는 '좌표가 tol 안에서 딱 하나 일치' 로 확정한 것만 담는다 — 애매하면 옮기지 않는다.
     void migrateDeadNodeSets(const std::map<int, int>& subst,
@@ -882,9 +884,10 @@ private:
     void readIncludeClosure();
     // 멤버 커서(NODE·ELEM·PART·SECTION·MAT·SET)를 인클루드 파일마다 주 덱과 같은 규칙으로 센 값 위로 올린다.
     void raiseMaxIdsOverIncludes();
+    void raiseMaxIdsBy(const std::vector<std::string>& lines);   // 줄 묶음 하나(인클루드 파일 · 매개변수로 적은 카드의 값 판)만큼
     // 같은 스캐너를 인클루드 파일마다 돌린 최대값(인클루드가 없으면 0) — op 안에서 따로 세는 지역 커서용.
     // 이 실행이 덧붙인 덱(`addedDecks_`)도 센다(2026-11-08).
-    int inclMax(const std::function<int(const std::vector<std::string>&)>& scan) const;
+    int inclMax(const std::function<int(const std::vector<std::string>&)>& scan, bool solved = true) const;
     // 같은 스캐너를 같은 실행의 앞 op 이 덧붙인 카드(addedKeywordBlocks_ — offset 의 tied 세트 · 접촉, restack 의 세트 …)에 돌린 최대값(없으면 0 ·
     //   δ8a M16) — load · contact · boundary · rbe · cnrb2solid · matswap 의 지역 번호 커서가 그 카드의 번호를 다시 내지 않게
     int addedMax(const std::function<int(const std::vector<std::string>&)>& scan) const;

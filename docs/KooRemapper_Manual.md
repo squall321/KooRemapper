@@ -826,6 +826,9 @@ warpage · offset — 그 op 의 키와 공통 `E` · `nu`)의 수 칸은 값 **
 번호를 다시 낼 수 있었습니다(실사용 인클루드 덱 88장 중 83장에서 주 덱만 센 노드·요소 최대값이
 닫힘의 최대값보다 작았습니다).
 
+- 번호 칸을 `&변수` 나 `<식>` 으로 적은 카드도 `*PARAMETER` 의 값으로 셉니다(2026-12-28 — 노드 · 요소 · 파트 · 섹션 · 재질 · 모래시계 · 세트 · 접촉 · CNRB, 주 덱과 인클루드 둘 다).
+  이 전 판은 숫자로 적은 번호만 세어, `&pid` 가 9 인 파트가 있는 덱에 새 파트 9 를 다시 냈습니다(종료 코드 0). 설정이나 인자로 준 새 번호가 그런 번호와 겹치면 숫자로 적은 번호와 겹칠 때처럼
+  종료 코드 1 입니다. 회귀 `test_assembler_include_ids.py`.
 - 섹션 번호(SECID)는 `*SECTION_*` 블록을 **카드 묶음**으로 갈라 셉니다(2026-11-08 · StepForge 리더 591d5b5 와 같은 규칙) —
   `*SECTION_SOLID` · `_SHELL` · `_TSHELL` 은 묶음 한 벌의 줄 수를 Card 1 이 정하므로(제목 줄 · SHELL 의 Card 2 · ICOMP 1 의 각도 카드)
   한 키워드 아래 쌓인 묶음의 SECID 까지 정확히 읽고(예: `examples/wrap/cylinder_2layer.k` 의 `*SECTION_SOLID` 밑 SECID 1 · 2 — 예전엔
@@ -2000,10 +2003,11 @@ matdb(§24) · merge · hfdamp(§43.4) · `cad_solid_merge_to_deck`(§49)도 쓴
 도 맨 파트로 읽는다 — 예전엔 변형으로 보아 섹션 · 재질을 안 봤고, 요소 색인이 그 파트의 ELFORM(23 — 20 절점)을 몰라 셋째 줄을 새 요소로
 읽었다(「파트 12 미정의」). 회귀 `tools/regress/test_thermal_spelling.py` 18항.
 
-**좌표계 · 벡터 · 스프링 방향(2026-12-28).** 경계 · 하중 · 구속 · 출력 · 재질(AOPT 음수) · 섹션 · 요소 카드가 가리키는 `*DEFINE_COORDINATE_*` ·
+**좌표계 · 벡터 · 스프링 방향(2026-12-28).** 경계 · 하중 · 초기 속도 · 구속 · 출력 · 재질(AOPT 음수) · 섹션 · 요소 카드가 가리키는 `*DEFINE_COORDINATE_*` ·
 `*DEFINE_VECTOR` · `*DEFINE_SD_ORIENTATION` 이 덱과 인클루드에 없으면 「의심」 줄을 낸다 — `의심 line 40 *BOUNDARY_SPC_NODE: 가리키는 좌표계 11 의 *DEFINE 을
 덱에서 못 찾았습니다`. 이 전 판은 이 번호들을 보지 않았다. 솔버가 멈추는지 재지 못해 단정하지 않는다(종료 코드와 `--strict` 는 그대로). 절점이 없는 조각과 번호를
-값으로 정하지 못한 정의(`&변수`)가 있는 갈래는 보지 않는다. 회귀 `test_extract_parts_axes.py`.
+값으로 정하지 못한 정의(`&변수`)가 있는 갈래는 보지 않는다. `*PART_INERTIA` 의 NODEID(질량 중심을 잡는 절점)가 가리키는 `*NODE` 가 없어도 같은 「의심」 줄을 낸다 — 이 전 판은 그 칸을
+보지 않고 절점까지 「미정의 참조 0건」 이라 했다. 회귀 `test_extract_parts_axes.py`.
 
 **접촉이 가리키는 파트(2026-12-25).** 접촉의 면이 파트 번호(면 종류 3)인데 그 `*PART` 가 덱과 인클루드에 없으면 「의심」 줄을 낸다 — `의심 line 812
 *CONTACT_TIED_SURFACE_TO_SURFACE_ID: master 면이 가리키는 파트 20 의 *PART 를 덱에서 못 찾았습니다 — 그 면이 비어 접촉이 걸리지 않습니다`. 부품을 지우고 접촉을
@@ -2341,18 +2345,20 @@ restack 은 대상 파트를 층으로 나누면서 **층마다 새 PID·SECID·
 | tied 계열 접촉 — `*CONTACT_*TIED*`·`*TIEBREAK*`·`*SPOTWELD*`·`*CONTACT_CONSTRAINT_*` | 상대측(SURFB) 기하를 적층 축에 투영해 **층이 유일하게 정해질 때만** 그 층으로 옮깁니다. 애매하거나 shell 층이 섞이면 옮기지 않고 보고만 합니다(`left`) | 옮기지 않고 보고만 합니다(`left`) — 합쳐진 파트에서 원 파트의 면을 특정할 수 없습니다 |
 | 한 세트를 tied 와 체적 소비자가 함께 쓰는 경우 | 세트를 **복제해 가릅니다**(새 SID 를 발급해 tied 쪽만 그 층을 담습니다) | 해당 없음(새 PID 가 하나뿐입니다) |
 | 그 밖의 접촉 — AUTOMATIC·ERODING·SINGLE_SURFACE 등 | 모든 층이 solid 일 때 **층 전부를 담은 새 세트**로 바꾸고 STYP 를 3→2 로 고칩니다 | 합친 PID 로 바꿉니다 |
-| 스칼라 PID 칸 — `*DAMPING_PART_MASS`·`_STIFFNESS`, `*DATABASE_HISTORY_PART`, `*MAT_ADD_THERMAL_EXPANSION`, `*PART_MOVE`, `*BOUNDARY_PRESCRIBED_MOTION_RIGID`, `*DEFORMABLE_TO_RIGID`, `*INITIAL_VELOCITY_GENERATION` 의 PID 칸 | **`manual`(직접 고치세요)** — 칸 하나에 층 N 개를 담을 수 없습니다 | **옮깁니다** — 새 PID 가 하나뿐이라 칸에 그대로 들어갑니다. `*MAT_ADD_THERMAL_EXPANSION` 만은 계수를 섞은 새 카드를 쓰고 옛 카드를 지웁니다([§43.9](#439-merge--적층-파트-균질화-병합)) |
+| 스칼라 PID 칸 — `*DAMPING_PART_MASS`·`_STIFFNESS`, `*DATABASE_HISTORY_PART`, `*MAT_ADD_THERMAL_EXPANSION`, `*PART_MOVE`, `*BOUNDARY_PRESCRIBED_MOTION_RIGID`, `*DEFORMABLE_TO_RIGID`, `*INITIAL_VELOCITY_GENERATION` 의 PID 칸 | **`manual`(직접 고치세요)** — 칸 하나에 층 N 개를 담을 수 없습니다 | **옮깁니다** — 새 PID 가 하나뿐이라 칸에 그대로 들어갑니다. `*MAT_ADD_THERMAL_EXPANSION` 만은 계수를 섞은 새 카드를 쓰고 옛 카드를 지웁니다([§43.9](#439-merge--적층-파트-균질화-병합)). 키워드의 첫 줄만 옮기고, 아래로 쌓은 줄과 칸을 어긋나게 적은 줄은 `manual` 입니다 |
+| 같은 카드의 첫 칸이 파트가 아닌 꼴(2026-12-28) — `*INITIAL_VELOCITY_GENERATION` 의 STYP 1(파트 세트) · 3(절점 세트)과 `_START_TIME`, `*PART_MOVE` 의 IFSET 1, `*DEFORMABLE_TO_RIGID` 의 PSET, `_AUTOMATIC` 의 첫 줄(스위치 세트), `*CONSTRAINED_RIGID_BODIES_SET` 의 둘째 칸 | 말하지 않습니다 | 고치지 않습니다 — 이 전 판은 세트 번호가 합친 PID 와 같은 수면 새 PID 로 바꿔 썼습니다(rc 0) |
 | 절점 · 세그먼트 · 요소 세트 `_GENERAL` 이 파트로 고르는 줄(PART · DPART …)(2026-12-25 — 전엔 말하지 않아 세트가 말없이 비었다) | `manual` | `manual` |
 | `*ELEMENT_MASS` | `manual` — `집중질량을 층에 나눌 수 없습니다 — 직접 배분하세요` | merge 에서도 옮기지 않고 `manual` 로 남깁니다. LS-DYNA `*ELEMENT_MASS` 는 `EID, 노드 ID, MASS, PID` 이고 `*ELEMENT_MASS_PART` 는 `PID, MASS` 라 변형마다 PID 칸 자리가 다릅니다 — 잘못 짚으면 노드 ID 를 덮어쓰므로 집중질량은 직접 배분하세요 |
 | `*CONSTRAINED_RIGID_BODIES` 의 두 칸이 모두 죽은 경우 | `manual` | 옮기지 않고 보고만 합니다(`left`) — 합치면 자기 자신을 가리키게 됩니다 |
-| `EID` 축 — `*SET_SOLID`·`_SHELL`·`_BEAM`·`_TSHELL`, `*INITIAL_STRESS_*`, `*INITIAL_STRAIN_SOLID`, `*DATABASE_HISTORY_SOLID` 등 | `manual` | `manual` |
+| `EID` 축 — `*SET_SOLID`·`_SHELL`·`_BEAM`·`_TSHELL`, `*INITIAL_STRESS_*`, `*INITIAL_STRAIN_SOLID`, `*DATABASE_HISTORY_SOLID` 등 | `manual` — 초기 응력 · 변형률은 요소마다 머리 줄의 첫 칸만 번호입니다. 응력값과 `_SET` 의 세트 번호는 지운 요소와 같은 수여도 말하지 않습니다(2026-12-28 — 이 전 판은 `manual` 이었습니다) | `manual` |
+| `NODE` 축 — 매개변수(`&n1`)로 적은 칸(2026-12-28) | `manual` — 글자를 그대로 둡니다. 정수를 실수 꼴(`1717.0`)로 적은 칸은 정수처럼 옮깁니다 | 같습니다 |
 | `NODE` 축 — `*SET_NODE_LIST`(`_TITLE` 포함) 의 구성원 | 지운 중간면 노드와 **좌표가 똑같은 새 층 노드가 딱 하나** 있을 때만 그 노드로 바꿉니다(`moved`). 그 밖에는 `manual` | `manual` |
 | `NODE` 축 — `*SET_SEGMENT`(`_GENERAL` 의 SEG · DSEG 줄도 · 2026-12-23), `*BOUNDARY_SPC_NODE`, `*SET_NODE_LIST_GENERATE`, 그 세트를 쓰는 `*CONSTRAINED_NODAL_RIGID_BODY` | `manual` | `manual` |
 | `NODE` 축 — 온도 · 열 하중 · 이력 `_ID` · `_LOCAL` · 선형 구속 · 점용접의 절점(2026-12-21) | 같은 자리의 새 층 노드가 있으면 번호만 바꾸고(`moved`), 아니면 줄을 그대로 두고 `manual` | `manual` |
 | `NODE` 축 — `*LOAD_NODE_POINT` · `*INITIAL_VELOCITY_NODE` · `*CONSTRAINED_EXTRA_NODES_NODE` · `*BOUNDARY_PRESCRIBED_MOTION_NODE` · `*DATABASE_HISTORY_NODE` · `*SET_NODE_GENERAL` 의 NODE 줄 · CNRB 의 PNODE · `*DEFINE_COORDINATE_NODES` | 위 「지운 노드를 가리키는 자리 정리」 대로 옮기거나 치웁니다(PNODE · 좌표계는 `manual`) · `*LOAD_NODE_POINT` 의 M1 … M3 은 NID 와 함께 옮기고, 옮길 자리가 없으면 줄을 두고 `manual` 입니다(NID 가 옮겨지지 않으면 줄을 뺍니다) | `manual`(2026-12-22 — 이 전 판은 말이 없었다) |
 | `NODE` 축 — 이름이 갈린 변종(`_ID` · `_BIRTH_DEATH` …) · 조인트 · 보 · 이산 · 안전띠 요소 · 세그먼트 하중 · 열 경계 · 리벳 · 일반 용접 · 센서 · 강체의 INERTIA NODEID …(2026-12-22) | 한 칸 카드의 변종과 보 · 이산 · 안전띠 요소는 `manual`, 나머지는 같은 자리의 새 층 노드가 있으면 번호만(`moved`) 없으면 `manual` | `manual`(이 전 판은 말이 없었다) |
 | `*CONSTRAINED_INTERPOLATION` 의 절점 칸(2026-12-23) · ITYP 1 의 독립 절점 세트(2026-12-22) | 옮길 수 없는 노드를 담으면 파일을 쓰지 않고 rc=1 | 위 줄과 같다(세트의 구성원은 `manual`) |
-| 칸 뜻이 카드마다 다른 키워드 — `*DEFINE_FRICTION`, `*ALE_*`, `*CONSTRAINED_LAGRANGE_IN_SOLID`, `*RIGIDWALL_*`, `*AIRBAG_*`, `*SET_PART_*_GENERATE` | `unknown` | `unknown` |
+| 칸 뜻이 카드마다 다른 키워드 — `*DEFINE_FRICTION`, `*ALE_*`, `*CONSTRAINED_LAGRANGE_IN_SOLID`, `*RIGIDWALL_*`, `*AIRBAG_*`, `*SET_PART_*_GENERATE` | `unknown` — `_GENERATE` 는 범위의 끝값이거나, 범위 안에 비운 PID 가 들고 새 PID 가 하나라도 빠질 때입니다. SID 줄의 속성 칸(DA1 ~ DA4)은 보지 않습니다(2026-12-28 — 이 전 판은 끝값과 속성 칸만 견주었습니다) | `unknown` |
 | 파트 번호 칸이 없는 하중 · 경계 카드(2026-12-26) — `*LOAD_SEGMENT_SET`·`_NODE_…`·`_BODY_X`…·`_THERMAL_…`, `*BOUNDARY_SPC_NODE`·`_SPC_SET`·`_TEMPERATURE_…`·`_CONVECTION_…`·`_FLUX_…` 등 | 말하지 않습니다 — 곡선 · 세트 번호가 비운 PID 와 같은 수일 뿐입니다(Vol_I 5 장 · 33 장의 카드 표). 전 판은 `maybe` 로 의심했습니다 | 같습니다 |
 | 면 둘(SURFA · SURFB) 대신 파트를 적는 접촉(2026-12-26) — `*CONTACT_ENTITY`·`_GEBOD_…`·`_SPG`·`_GUIDED_CABLE` 의 파트 칸 | `maybe` — 칸은 그대로 둡니다 | 같습니다 |
 | 화이트리스트 밖의 그 밖 키워드 | `maybe` — **rc 에는 넣지 않습니다** | `maybe` |
@@ -2610,7 +2616,7 @@ $#   ssid      msid     sstyp     mstyp
 
 거절 조건은 둘입니다 — 파트의 MID 가 `*MAT_RIGID`(= `*MAT_020`)이거나, 그 파트에 `*PART_INERTIA` 가 걸린 경우입니다.
 강체를 옵션이 붙은 카드(`*PART_CONTACT` …)로 적었거나 한 `*PART_INERTIA` 아래 둘째로 쌓았어도 같습니다(2026-12-26 — 이 전 판은 그 둘을 말없이 나눴습니다 · 종료 코드 0). 회귀 `test_part_card_places.py` R.
-`*PART` 의 번호 · MID 나 `*MAT_RIGID` 의 MID 를 `&변수` · `<식>` 으로 적었거나 재질 카드가 인클루드에 있어도 같습니다(2026-12-28 — 이 전 판은 말없이 나눴습니다). `*PARAMETER` 에서 값을
+`*PART` 의 번호 · MID 나 `*MAT_RIGID` 의 MID 를 `&변수` · `<식>` 으로 적었거나 재질 카드가 인클루드에 있어도(그 MID 가 변수라도) 같습니다(2026-12-28 — 이 전 판은 말없이 나눴습니다). `*PARAMETER` 에서 값을
 하나로 정하지 못하면 강체인지 보지 못했다고 `[WARN]` 으로 말합니다. 회귀 `test_part_card_parameter.py`.
 
 ### 새 층이 물려받는 것 — ELFORM·HGID·TMID
@@ -9417,10 +9423,12 @@ wrote」 는 바꿔 넣은 뒤에만 찍는다).
 | `*ELEMENT_PLOTEL` | PID 가 없다 — **두 절점이 다 남았을 때만** 싣는다 |
 | 그 밖 `*ELEMENT_*` | 고른 파트를 담으면 **거절**, 아니면 버리고 센다 |
 | `*PART` · `*PART_TITLE` | 고른 쌍만 |
-| 그 밖 `*PART_*` | 고른 PID 가 보이면 **통째로** 싣고 센다 |
+| 그 밖 `*PART_*` | 고른 PID 가 보이면 **통째로** 싣고 센다. `*PART_INERTIA` 의 NODEID 절점도 같이 싣고, 번호를 다시 매기면 그 칸도 새 번호로 바꾼다(2026-12-28 — 전엔 절점을 버리고 옛 번호를 두었다) |
 | `*SECTION_*` · `*MAT_*` · `*EOS_*` · `*HOURGLASS` | 필요한 ID 가 든 **블록 전체** |
 | `*DEFINE_CURVE` · `*DEFINE_TABLE` · `*DEFINE_FUNCTION` | 그대로(순수 수치다 — 절점을 안 가리킨다) |
 | `*DEFINE_COORDINATE_{NODES,SYSTEM,VECTOR}` · `*DEFINE_VECTOR` · `_NODES` · `*DEFINE_SD_ORIENTATION` | 실은 카드가 가리키는 정의만 — 그 정의가 적힌 좌표계(CIDL · CID)와 절점도 싣는다(아래) |
+| `*DEFINE_BOX` · `_LOCAL` | 실은 카드가 가리키는 상자만(아래) · 다른 꼴의 상자(`_ADAPTIVE` · `_COARSEN` · `_DRAWBEAD` · `_SPH` …)는 버리고 센다 |
+| `*DEFINE_CONNECTION_PROPERTIES` · `_ADD` | 실은 점용접 재질의 CON_ID 가 가리키는 연결만 — `_ADD` 는 산출에 싣는 재질의 두 줄만(아래) |
 | `*SET_*` | 자른다(§48.5) |
 | `*CONSTRAINED_RIGID_BODIES` · `_SET` | 합치는 두 강체 파트를 **다 뽑은 줄만** 그대로 싣는다(`_SET` 은 앞 강체와, 세트 안의 파트 하나라도 뽑았을 때). 나머지 줄은 버리고 센다. 2026-12-28 전엔 모두 버려 한 몸이던 두 강체가 따로 움직이는 덱이 나갔다(회귀 `test_extract_parts_rigid_merge.py`) |
 | 그 밖 전부 | 버리고 **`dropped_keywords` 에 키워드별로 센다** |
@@ -9431,6 +9439,12 @@ wrote」 는 바꿔 넣은 뒤에만 찍는다).
 돌지 않는다. 절점이나 정의가 입력 덱에도 없으면 그 자리를 말한다(종료 코드는 그대로 · 절점이 없는 채로 번호를 다시 매기는 것은 거절한다). 보고의
 `axes.carried` · `axes.undefined` 가 그 목록이다. 2026-12-28 전엔 이 정의와 `*DEFINE_FUNCTION` 을 모두 버리고 「미정의 참조 0」 이라 했다 — 그 판으로 뽑은 덱에 위의
 카드가 있으면 다시 뽑아야 한다(회귀 `test_extract_parts_axes.py`).
+
+★상자(`*DEFINE_BOX` · `_LOCAL`)는 실은 카드가 그 번호를 적을 때 싣는다 — `*CONTROL_REFINE_ALE` · `_ALE2D` · `_SHELL` · `_SOLID` 의 IBOX · `*CONTROL_SPH` 의 BOXID ·
+`*CONTROL_2D_REMESHING_REGION` 의 LTYP 1 · `*DATABASE_ALE_MAT` 의 BOXLOW ~ BOXUP · `*DEFINE_CURVE_FEEDBACK` 의 BOXID · `*SECTION_SOLID_SPG` 의 BOXID. 점용접 연결
+(`*DEFINE_CONNECTION_PROPERTIES`)은 실은 `*MAT_SPOTWELD_DAIMLERCHRYSLER`(`*MAT_100_DA`)의 CON_ID(음수면 절댓값)가 가리킬 때 싣고, 덧붙이는 카드(`_ADD`)는 산출에 싣지 않는 셸 재질의
+줄을 뺀다. 정의가 입력 덱에도 없으면 [WARN] 으로 말한다(종료 코드는 그대로). 둘 다 위의 `axes` 목록에 「상자 3」 · 「점용접 연결 5」 로 적는다. 2026-12-28 전엔 두 정의를 늘 버려 산출이
+없는 번호를 가리키는데 말이 없었다 — 그 판으로 뽑은 덱에 위의 카드가 있으면 다시 뽑아야 한다(회귀 `test_extract_parts_boxes.py`).
 
 ★`*CONTROL_*` 을 안 싣으면 뽑은 덱이 애초에 안 돈다. 그래서 싣는다 — '최소한만' 이 아니라
 '**돌아가는 최소한**' 이 기준이다.

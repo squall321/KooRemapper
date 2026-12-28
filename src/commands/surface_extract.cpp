@@ -216,10 +216,13 @@ int runExtractSurface(const std::string& solidFile,
         };
         const int mainFw = deckFieldWidth(mainLines);   // 머리 없는 인클루드는 주 덱의 폭으로 읽는다
         addParts(mainLines, mainFw);
-        for (const auto& inc : include_closure::readScan(solidFile, mainLines).files) {
+        const auto incl = include_closure::readScan(solidFile, mainLines);
+        for (const auto& inc : incl.files) {
             scanMaxSection(inc.lines, maxSecId);
             addParts(inc.lines, mainFw);
         }
+        scanMaxSection(incl.solved, maxSecId);   // 번호를 `&변수` 로 적은 카드
+        addParts(incl.solved, mainFw);
     }
     for (const auto& [eid, e] : mesh.elements) { (void)eid; usedPids.insert(e.partId); }
     for (const auto& [pid, p] : mesh.parts) { (void)p; usedPids.insert(pid); }

@@ -739,6 +739,7 @@ std::vector<std::string> cc_collectScanLines(const std::vector<std::string>& lin
     if (closureOut) *closureOut = c;   // 노드·요소를 같은 닫힘에서 세려고(`readerMax`)
     std::vector<std::string> all = lines;
     for (const auto& f : c.files) all.insert(all.end(), f.lines.begin(), f.lines.end());
+    all.insert(all.end(), c.solved.begin(), c.solved.end());   // 번호를 `&변수` 로 적은 카드의 값 판
     if (unopened) {
         for (const auto& u : c.unresolved) unopened->push_back(u.name + "(" + u.why + ")");
         for (const auto& n : c.notFollowed)

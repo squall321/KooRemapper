@@ -957,18 +957,20 @@ int cnrb2spring_apply(std::vector<std::string>& lines,
     };
     addSets(lines, cg_fieldWidth);
     for (const auto& c : cnrbs) used.part.insert(c.pid);   // CNRB 의 PID 는 파트 네임스페이스다
-    for (const auto& j : joints) { used.part.erase(j.origPid); used.set.erase(j.origNsid); }
-    // 인클루드 파일의 번호도 쓰인 것으로 친다 — 주 덱과 같은 스캐너로. 지우는 CNRB 는 주 덱 것이라 위에서
-    // 이미 뺐다(인클루드에 같은 번호가 있으면 그것은 다른 개체다 — 쓰인 채로 둔다).
-    for (const auto& f : incl.files) {
-        const CgUsedIds u = cg_scanUsedIds(f.lines);
+    auto addFrom = [&](const std::vector<std::string>& L) {   // 같은 스캐너를 줄 묶음 하나에 더
+        const CgUsedIds u = cg_scanUsedIds(L);
         for (auto [dst, src] : {std::pair{&used.node, &u.node}, {&used.elem, &u.elem}, {&used.part, &u.part},
                                 {&used.sect, &u.sect}, {&used.mat, &u.mat},
                                 {&used.set, &u.set}, {&used.coord, &u.coord}})
             dst->insert(src->begin(), src->end());
-        addSets(f.lines, KooRemapper::deckFieldWidth(f.lines));
-        for (const auto& c : cg_parseCnrbs(f.lines)) used.part.insert(c.pid);
-    }
+        addSets(L, KooRemapper::deckFieldWidth(L));
+        for (const auto& c : cg_parseCnrbs(L)) used.part.insert(c.pid);
+    };
+    addFrom(incl.solved);   // 번호를 `&변수` 로 적은 카드 — 주 덱의 것도 들어 있어 아래 빼기보다 앞이다
+    for (const auto& j : joints) { used.part.erase(j.origPid); used.set.erase(j.origNsid); }
+    // 인클루드 파일의 번호도 쓰인 것으로 친다 — 주 덱과 같은 스캐너로. 지우는 CNRB 는 주 덱 것이라 위에서
+    // 이미 뺐다(인클루드에 같은 번호가 있으면 그것은 다른 개체다 — 쓰인 채로 둔다).
+    for (const auto& f : incl.files) addFrom(f.lines);
 
     struct Ns { const char* name; const std::set<int>* mine; const std::set<int>* used; const char* key; };
     std::set<int> mySect{secId}, myMat{matId}, myCurve{lcAxial, lcShear}, myCoord{coordId};

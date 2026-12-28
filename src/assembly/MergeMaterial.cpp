@@ -183,6 +183,60 @@ void includedParameterBlocks(const std::string& mainDeck, int mainFw, std::vecto
     }
 }
 
+std::vector<std::string> solvedCards(const std::vector<std::string>& mainLines, const std::vector<include_closure::File>& files, bool guess) {
+    using Lines = std::vector<std::string>;
+    const auto open = [](const std::string& l) { return (l.find('&') != std::string::npos || l.find('<') != std::string::npos) && l[0] != '$'; };
+    std::vector<const Lines*> src{&mainLines};
+    for (const auto& f : files) src.push_back(&f.lines);
+    std::vector<Lines> cards(src.size());
+    bool any = false;
+    for (size_t k = 0; k < src.size(); ++k) {
+        const Lines& L = *src[k];
+        const size_t end = std::min(deckscan::firstEndLine(L), L.size());
+        for (size_t i = 0, next = 0; i < end; i = next) {
+            bool hit = false;
+            for (next = i + 1; next < end && !deckscan::isKeywordLine(L[next]); ++next) hit = hit || open(L[next]);
+            if (!hit || !deckscan::isKeywordLine(L[i])) continue;
+            const std::string kw = deckscan::kwBare(deckscan::keywordToken(L[i]));
+            if (kw.rfind("*PARAMETER", 0) == 0 || kw.rfind("*INCLUDE", 0) == 0) continue;
+            cards[k].insert(cards[k].end(), L.begin() + static_cast<std::ptrdiff_t>(i), L.begin() + static_cast<std::ptrdiff_t>(next));
+            any = true;
+        }
+    }
+    if (!any) return {};
+    const int fw = deckFieldWidth(mainLines);               // 폭이 다른 파일은 readScan 이 키워드 줄마다 제 폭을 달아 두었다
+    std::vector<Lines> params(src.size());
+    Lines all, out;
+    for (size_t k = 0; k < src.size(); ++k) {
+        parameterBlocks(*src[k], fw, params[k]);
+        all.insert(all.end(), params[k].begin(), params[k].end());
+        for (auto& l : params[k])                           // 그 파일 안에서는 _LOCAL 의 값이 그 이름의 값이다
+            if (const size_t at = l.find("_LOCAL"); deckscan::isKeywordLine(l) && at != std::string::npos) l.erase(at, 6);
+    }
+    for (const auto& l : mainLines)
+        if (deckscan::isKeywordLine(l) && deckscan::keywordToken(l).rfind("*KEYWORD", 0) == 0) { out.push_back(l); break; }
+    const Lines head = out;
+    const auto solve = [&](const Lines& L, const Lines& p) {
+        Lines a = head;
+        a.insert(a.end(), L.begin(), L.end());
+        a = withParameterValues(a, p);
+        a.erase(a.begin(), a.begin() + static_cast<std::ptrdiff_t>(head.size()));
+        return a;
+    };
+    for (size_t k = 0; k < src.size(); ++k) {
+        if (cards[k].empty()) continue;
+        const Lines mine = solve(solve(cards[k], params[k]), all);
+        out.insert(out.end(), mine.begin(), mine.end());
+        if (!guess || std::none_of(mine.begin(), mine.end(), open)) continue;
+        for (size_t o = 0; o < src.size(); ++o) {
+            if (o == k || params[o].empty()) continue;
+            const Lines other = solve(mine, params[o]);
+            if (other != mine) out.insert(out.end(), other.begin(), other.end());
+        }
+    }
+    return out;
+}
+
 std::map<int, Material> materials(const std::vector<std::string>& lines, std::vector<std::string>* log) {
     std::map<int, Material> out;
     for (const auto& b : matids::scan(lines).blocks) {

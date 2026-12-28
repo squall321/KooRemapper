@@ -183,6 +183,7 @@ bool cardRefs(const std::vector<std::string>& L, const cardcut::Block& b, int de
         r.box = box;
         r.except = except;
         r.card = at;
+        r.field = i;
         r.still = still;
         if (num(f, i, r.id)) {
             if (r.id == 0 && !zeroAll) return;

@@ -1954,10 +1954,11 @@ void ModelAssembler::readIncludeClosure() {
 
 // 같은 스캐너를 인클루드 파일마다 돌린 최대값. 주 덱 값과의 max 는 부르는 쪽이 한다 —
 // 주 덱 줄은 op 이 앞에서 고쳤을 수 있어(새 블록 삽입) 부르는 시점의 rawLines_ 를 봐야 한다.
-int ModelAssembler::inclMax(const std::function<int(const std::vector<std::string>&)>& scan) const {
+int ModelAssembler::inclMax(const std::function<int(const std::vector<std::string>&)>& scan, bool solved) const {
     int m = 0;
     for (const auto& f : incl_.files) m = std::max(m, scan(f.lines));
     for (const auto& d : addedDecks_) m = std::max(m, scan(d));   // 이 실행이 *INCLUDE 로 덧붙인 덱(assemble battery)
+    if (solved) m = std::max(m, scan(incl_.solved));              // 번호를 `&변수` 로 적은 카드 — 주 덱의 것도 들었다
     return m;
 }
 
@@ -1996,7 +1997,9 @@ std::set<int> ModelAssembler::curveIdsInUse(std::string& unknown) const {
 // 그래야 「덱을 인클루드로 쪼갠 것」과 「쪼개지 않은 것」의 커서가 같다. 칸 폭이 갈리는 파일을 단정하지
 // 않는 규칙은 `include_closure::readerMax` 머리말에 있다.
 void ModelAssembler::raiseMaxIdsOverIncludes() {
-    if (incl_.files.empty()) return;
+    raiseMaxIdsBy(incl_.solved);   // 번호를 `&변수` 로 적은 카드(주 덱의 것도 — 인클루드가 없어도)
+    for (int p : partCardPids(incl_.solved)) maxPartId_ = std::max(maxPartId_, p);
+    if (incl_.files.empty() && incl_.solved.empty()) return;
     // 리더로 세는 것(노드·요소·파트·파트의 SECID·재질)과 「단정 못 함」 판정은 정본 한 곳에서 한다 —
     // 단독 발행자(tetremesh·meshfix·cclip)도 같은 것을 쓴다(`include_closure::readerMax`).
     inclNodes_ = include_closure::IncludeNodes{};
@@ -2008,16 +2011,18 @@ void ModelAssembler::raiseMaxIdsOverIncludes() {
     maxSectionId_ = std::max(maxSectionId_, rm.partSection);
     maxMaterialId_ = std::max(maxMaterialId_, rm.material);
     // 리더가 건너뛰는 것(파트 변형·섹션 카드·모르는 재질·세트)은 주 덱과 같은 raw 훑기로
-    for (const auto& f : incl_.files) {
-        maxPartId_ = std::max({maxPartId_, cur_scanMaxPartVariantId(f.lines), nonGridElementMaxPid(f.lines)});
-        maxSectionId_ = std::max(maxSectionId_, cur_scanMaxSectionId(f.lines));
-        maxMaterialId_ = std::max(maxMaterialId_, cur_scanMaxMaterialId(f.lines));
-        maxSetId_ = std::max(maxSetId_, cur_scanMaxSetId(f.lines));
-        maxAuxElementId_ = std::max(maxAuxElementId_, nonGridElementMaxId(f.lines));   // 바닥 — 모든 요소 족(2026-11-07)
-        maxNodeId_ = std::max(maxNodeId_, scalarNodeMaxId(f.lines));                    // 스칼라 절점도 절점 번호다(셋째 묶음)
-    }
+    for (const auto& f : incl_.files) raiseMaxIdsBy(f.lines);
     ConsoleOutput console;
     ids::warnUnsure(console, rm.unsure);
+}
+
+void ModelAssembler::raiseMaxIdsBy(const std::vector<std::string>& lines) {
+    maxPartId_ = std::max({maxPartId_, cur_scanMaxPartVariantId(lines), nonGridElementMaxPid(lines)});
+    maxSectionId_ = std::max(maxSectionId_, cur_scanMaxSectionId(lines));
+    maxMaterialId_ = std::max(maxMaterialId_, cur_scanMaxMaterialId(lines));
+    maxSetId_ = std::max(maxSetId_, cur_scanMaxSetId(lines));
+    maxAuxElementId_ = std::max(maxAuxElementId_, nonGridElementMaxId(lines));   // 바닥 — 모든 요소 족(2026-11-07)
+    maxNodeId_ = std::max(maxNodeId_, scalarNodeMaxId(lines));                    // 스칼라 절점도 절점 번호다(셋째 묶음)
 }
 
 bool ModelAssembler::loadRawOnly(const std::string& filename) {
@@ -3549,7 +3554,33 @@ const char* const kAdviceUnknownField =
 const char* const kAdviceOutside =
     "화이트리스트 밖입니다 — 이 줄에 죽은 PID 값이 있습니다(칸 뜻은 확인하지 않았습니다)";
 
-// 스칼라 PID 칸: 카드 1 의 정해진 칸만 본다
+// `*SET_PART…_GENERATE` 의 범위 — B1 E1 B2 E2 … (`_INCREMENT` 는 처음 끝 걸음). 제목 · SID 줄은 범위가 아니다(DA1 ~ DA4 는 속성 값이다 · 2026-12-28 검토)
+struct RsRange {
+    size_t line;
+    int lo, hi, step;
+    bool has(int v) const { return v >= lo && v <= hi && (v - lo) % step == 0; }
+};
+std::vector<RsRange> rsRanges(const std::vector<std::string>& L, const RsBlock& b) {
+    std::vector<RsRange> out;
+    const bool step = rsHas(b.kw, "_INCREMENT");
+    for (size_t m = rsHas(b.kw, "_TITLE") ? 2u : 1u; m < b.data.size(); ++m) {
+        const auto f = rsCardFields(L[b.data[m]], b.w);
+        for (size_t q = 0; q < f.size(); q += step ? f.size() : 2) {
+            const int lo = rsIntField(f, q);
+            if (lo > 0) out.push_back({b.data[m], lo, std::max(lo, rsIntField(f, q + 1)), step ? std::max(1, rsIntField(f, 2)) : 1});
+        }
+    }
+    return out;
+}
+// 그 번호를 말할 줄 — 끝값으로 적은 줄은 늘, 범위 안쪽에 들면 새 번호 now 가 그 세트에 다 들지는 않을 때만(「1 ~ 99999」 처럼 모두를 담은 범위는 그대로 맞다)
+std::vector<size_t> rsRangeLines(const std::vector<RsRange>& ranges, int old, const std::vector<int>& now) {
+    const bool kept = std::all_of(now.begin(), now.end(), [&](int v) { return std::any_of(ranges.begin(), ranges.end(), [&](const RsRange& r) { return r.has(v); }); });
+    std::vector<size_t> out;
+    for (const auto& r : ranges) if (r.lo == old || r.hi == old || (!kept && r.has(old))) out.push_back(r.line);
+    return out;
+}
+
+// 파트 번호 칸이 있는 카드 — 어느 칸이 파트인가는 정본 `partrefs`(Vol_I · Vol_II 의 카드 표)가 정한다. fields 는 정본이 모르는 이름일 때만 카드 1 에서 본다
 struct RsScalarKw {
     const char* prefix;
     bool notSet;          // true 면 _SET 변형은 제외한다
@@ -3565,7 +3596,7 @@ const RsScalarKw kScalarPidKws[] = {
     {"*CONSTRAINED_RIGID_BODIES",       false, {0,  1}, kAdviceSetVariant},
     {"*INITIAL_VELOCITY_GENERATION",    false, {0, -1}, kAdviceSetVariant},
     {"*MAT_ADD_THERMAL_EXPANSION",      false, {0, -1}, kAdviceDuplicate},
-    {"*DEFORMABLE_TO_RIGID",            false, {0, -1}, kAdviceDuplicate},
+    {"*DEFORMABLE_TO_RIGID",            false, {0,  1}, kAdviceDuplicate},
 };
 
 // 칸 자리를 확정하지 않은 키워드 — 있다는 것만 한 줄로 알린다
@@ -3590,7 +3621,10 @@ struct RsSolvedLines {
     std::vector<std::string>& lines;
     std::map<size_t, std::string> raw;   // 바꾼 줄 → 원래 글
     std::vector<size_t> unsolved;        // 파트를 가리킬 수 있는 카드 가운데 값을 하나로 정하지 못한 칸이 있는 줄
-    static bool cell(const std::string& f) { return f.size() > 1 && (f[0] == '<' || (f[0] == '&' && std::isalpha(static_cast<unsigned char>(f[1])))); }
+    static bool cell(const std::string& f) {   // `-&n` 도 그 매개변수다(부호를 붙인 PNODE)
+        const size_t s = !f.empty() && (f[0] == '-' || f[0] == '+') ? 1 : 0;
+        return f.size() > s + 1 && (f[s] == '<' || (f[s] == '&' && std::isalpha(static_cast<unsigned char>(f[s + 1]))));
+    }
     RsSolvedLines(std::vector<std::string>& L, const std::vector<RsBlock>& blocks, const std::function<std::vector<std::string>()>& params) : lines(L) {
         const int fw = deckFieldWidth(L);
         std::vector<std::string> ask{fw >= 20 ? "*KEYWORD LONG=Y" : fw == 10 ? "*KEYWORD I10=Y" : "*KEYWORD"};
@@ -3604,20 +3638,53 @@ struct RsSolvedLines {
         if (ask.size() == 1) return;
         const auto solved = mergemat::withParameterValues(ask, params());
         const auto card1 = rsContactCard1(L);
-        // 풀지 못한 칸 가운데 파트를 가리킬 수 있는 자리 — 마찰 · 시간 칸이 비었다고 말하면 까닭이 거짓이 된다
+        // 풀지 못한 칸 가운데 파트를 가리킬 수 있는 자리 — 마찰 · 시간 칸이 비었다고 말하면 까닭이 거짓이 된다. 제목 줄 · 세트의 SID 줄도 마찬가지다
         auto partCell = [&](const RsBlock& b, size_t li) {
             const auto f = rsCardFields(L[li], b.w);
-            auto at = [&](int q) { return q >= 0 && q < static_cast<int>(f.size()) && cell(f[static_cast<size_t>(q)]); };
+            auto at = [&](size_t q) { return q < f.size() && cell(f[q]); };
+            const size_t m = static_cast<size_t>(std::find(b.data.begin(), b.data.end(), li) - b.data.begin());
             if (rsStarts(b.kw, "*CONTACT")) { const auto c = card1.find(b.kwLine); return c != card1.end() && c->second == li && (at(0) || at(1) || at(2) || at(3)); }
-            for (const auto& s : kScalarPidKws) if (rsStarts(b.kw, s.prefix)) return at(s.fields[0]) || at(s.fields[1]);
-            return (rsStarts(b.kw, "*SET_PART") || rsStarts(b.kw, "*DATABASE_HISTORY_PART") || rsStarts(b.kw, "*ELEMENT_MASS")) && std::any_of(f.begin(), f.end(), cell);
+            if (rsHas(b.kw, "_SET") && rsStarts(b.kw, "*DATABASE_")) return false;               // 세트 번호다
+            if (rsStarts(b.kw, "*SET_PART") && m < (rsHas(b.kw, "_TITLE") ? 2u : 1u)) return false;
+            if (rsStarts(b.kw, "*DATABASE_HISTORY_PART") && rsHas(b.kw, "_ID")) return at(0);   // 뒤는 제목 글이다
+            return (rsStarts(b.kw, "*SET_PART") || rsStarts(b.kw, "*DATABASE_HISTORY_PART")) && std::any_of(f.begin(), f.end(), cell);
         };
+        std::set<size_t> open;
         for (size_t k = 1; k < ask.size(); ++k) {
             const RsBlock* b = at[k].second;
-            if (!b) continue;
+            if (!b || (rsHas(b->kw, "_TITLE") && at[k].first == b->data.front())) continue;   // 제목의 `<글>` 은 식이 아니다
             if (solved[k] != ask[k]) { raw.emplace(at[k].first, ask[k]); L[at[k].first] = solved[k]; }
-            if (partCell(*b, at[k].first)) unsolved.push_back(at[k].first);
+            if (partCell(*b, at[k].first)) open.insert(at[k].first);
         }
+        // 칸 자리를 정본이 아는 카드 — 풀지 못한 칸에 9 를 넣어 보고, 전에 없던 파트 9 가 읽히는 줄만
+        auto nines = [&](const std::vector<std::string>& t) {
+            std::set<std::pair<size_t, size_t>> out;
+            for (const auto& b : rsCollectBlocks(t))
+                for (size_t m = 0; rsStarts(b.kw, "*ELEMENT_MASS") && m < b.data.size(); ++m)
+                    for (int v : rsMassRefs(t, b, m, fw).pids) if (v == 9) out.insert({b.data[m], 0});
+            for (const auto& cb : cardcut::blocks(t))
+                if (!rsStarts(cb.kw, "*ELEMENT_MASS")) partrefs::cells(t, cb, fw, {9}, [&](const partrefs::Cell& c) { out.insert({c.line, c.field}); });
+            return out;
+        };
+        for (const auto& b : blocks) {
+            if (!rsStarts(b.kw, "*ELEMENT_MASS") && std::none_of(std::begin(kScalarPidKws), std::end(kScalarPidKws), [&](const RsScalarKw& s) { return rsStarts(b.kw, s.prefix) && !(s.notSet && rsHas(b.kw, "_SET")); })) continue;
+            std::vector<std::string> now{ask[0], L[b.kwLine]};
+            for (size_t i : b.data) now.push_back(L[i]);
+            std::vector<std::string> probe = now;
+            for (size_t i = 2; i < probe.size(); ++i) {
+                std::string& l = probe[i];
+                for (size_t p = 0; (p = l.find_first_of("&<", p)) != std::string::npos;) {
+                    size_t e = l[p] == '<' ? std::min(l.find('>', p), l.size() - 1) + 1 : p + 1;
+                    while (l[p] == '&' && e < l.size() && (std::isalnum(static_cast<unsigned char>(l[e])) || l[e] == '_')) ++e;
+                    l.replace(p, e - p, std::string(e - p - 1, ' ') + "9");
+                    p = e;
+                }
+            }
+            if (probe == now) continue;
+            const auto before = nines(now);
+            for (const auto& c : nines(probe)) if (!before.count(c)) open.insert(b.data[c.first - 2]);
+        }
+        unsolved.assign(open.begin(), open.end());
     }
     ~RsSolvedLines() { restore(); }
     void restore() { for (auto& kv : raw) lines[kv.first] = kv.second; raw.clear(); }   // 줄 수가 바뀌는 고쳐 쓰기 앞에서 부른다
@@ -4219,11 +4286,15 @@ void ModelAssembler::migrateDeadReferences(const std::set<int>& deadPids,
     //    merge 에는 그 문제가 없다. 그대로 두면 감쇠·이력·열팽창이 빈 파트에 걸린 채 해석이 돈다.
     if (ctx.isMerge && ctx.newPids.size() == 1) {
         const int mergedPid = ctx.newPids.front();
+        const int deckFw = deckFieldWidth(rawLines_);
+        std::map<size_t, cardcut::Block> cutBlocks;   // 키워드 줄 → 빈 줄까지 센 블록
+        for (auto& cb : cardcut::blocks(rawLines_)) { const size_t at = cb.kwLine; cutBlocks.emplace(at, std::move(cb)); }
         auto deadPid = [&](int v) { return v > 0 && deadPids.count(v) > 0; };
         const char* const kNoCells = "칸이 어긋난 줄이라 PID 칸의 자리를 확정할 수 없습니다 — 그대로 두었습니다. 이 줄을 직접 고치세요";
 
         for (const auto& b : blocks) {
-            // 5a. 칸 자리가 확정된 스칼라 PID 키워드
+            // 5a. 칸 자리가 확정된 스칼라 PID 키워드 — 정본이 파트 번호라고 하는 칸만 바꾼다(2026-12-28 — 예전엔 첫 칸이면 다 바꿔 STYP 1 의 파트 세트 번호 ·
+            //     스위치 세트 번호를 새 PID 로 갈았고, *PART_MOVE 는 10 칸으로 적어 PID 칸이 비었다)
             for (const auto& sk : kScalarPidKws) {
                 if (!rsStarts(b.kw, sk.prefix)) continue;
                 if (sk.notSet && rsHas(b.kw, "_SET")) continue;
@@ -4231,33 +4302,25 @@ void ModelAssembler::migrateDeadReferences(const std::set<int>& deadPids,
                 if (k >= b.data.size()) break;
                 size_t li = b.data[k];
                 if (pidRefRewrites_.count(li) || cardEdit.count(li)) break;
-                auto f = rsCardFields(rawLines_[li], b.w);
-                std::string line = rawLines_[li];
-                bool changed = false;
-                int hit = 0;
-                for (int q = 0; q < 2 && sk.fields[q] >= 0; ++q)
-                    if (deadPid(rsIntField(f, static_cast<size_t>(sk.fields[q])))) ++hit;
+                std::vector<partrefs::Cell> hits;
+                const auto cut = cutBlocks.find(b.kwLine);
+                if (cut != cutBlocks.end()) partrefs::cells(rawLines_, cut->second, deckFw, deadPids, [&](const partrefs::Cell& c) { if (c.line == li) hits.push_back(c); });
+                if (hits.empty()) break;
                 // 두 칸이 모두 죽었다면 합친 뒤 자기 자신을 가리키는 카드가 된다(강체 결합이 의미를 잃는다)
-                if (hit >= 2) {
+                if (hits.size() >= 2) {
                     record("left", b.kw, li,
                            "두 칸이 모두 이번 merge 로 사라진 파트입니다 — 합치면 자기 자신을 가리키게 되므로"
                            " 그대로 두었습니다. 이 카드가 필요한지 확인하세요");
                     break;
                 }
-                if (hit > 0 && !rsCardWritable(line, b.w)) {
+                std::string line = rawLines_[li];
+                if (hits[0].col < 0 ? !cards::commaCard(line) : std::to_string(mergedPid).size() > static_cast<size_t>(hits[0].width)) {
                     record("left", b.kw, li, kNoCells);
                     break;
                 }
-                for (int q = 0; q < 2 && sk.fields[q] >= 0; ++q) {
-                    if (!deadPid(rsIntField(f, static_cast<size_t>(sk.fields[q])))) continue;
-                    line = rsSetField(line, static_cast<size_t>(sk.fields[q]), b.w, mergedPid);
-                    changed = true;
-                }
-                if (changed) {
-                    cardEdit[li] = line;
-                    record("moved", b.kw, li,
-                           "죽은 PID 를 합친 PID " + std::to_string(mergedPid) + " 로 바꿨습니다");
-                }
+                cardEdit[li] = hits[0].col < 0 ? rsSetField(line, hits[0].field, b.w, mergedPid) : md_setField(line, hits[0].col, hits[0].width, mergedPid);
+                record("moved", b.kw, li,
+                       "죽은 PID 를 합친 PID " + std::to_string(mergedPid) + " 로 바꿨습니다");
                 break;
             }
 
@@ -4462,6 +4525,7 @@ bool ModelAssembler::processDeadReferences(std::vector<std::string>& lines,
     PidRefMigrateCtx mctx;
     mctx.isMerge = true;           // 층 개념이 없다 — 죽은 PID 들이 새 PID 하나로 모인다
     mctx.newPids = newPids;
+    plainDeadNodeIds(deadNodes);
     std::set<size_t> migrated;
     std::vector<PidRefFinding> movedFindings;
     migrateDeadReferences(deadPids, mctx, migrated, movedFindings);
@@ -5122,6 +5186,7 @@ bool ModelAssembler::processPlacedReferences(std::vector<std::string>& lines, co
     }
 
     // 7b. 절점을 가리키는 카드 — 있는 정리(cleanupDeadNodeRefs)를 그대로 쓰되 모두 「못 옮긴 자리」 다. 한 카드의 줄은 하나로 접는다
+    plainDeadNodeIds(r.deadNodes);
     std::vector<PidRefFinding> nodes;
     cleanupDeadNodeRefs(r.deadNodes, {}, handled, nodes);
     std::map<size_t, std::pair<size_t, size_t>> folded;   // 키워드 줄 → (found 자리 · 줄 수)
@@ -5282,6 +5347,24 @@ void ModelAssembler::applyPidRefRewrites() {
     }
     rawLines_ = std::move(out);
     pidRefRewrites_.clear();
+}
+
+// 칸은 정본(`noderefs`)이 절점이라고 하는 칸만이다 — 값 칸의 17.0 은 그대로 둔다. 예전엔 restack 이 그 줄을 말없이 두거나, 옮길 새 절점이 있는데도 지웠다(2026-12-28)
+void ModelAssembler::plainDeadNodeIds(const std::set<int>& deadNodes) {
+    if (deadNodes.empty()) return;
+    const int fw = deckFieldWidth(rawLines_);
+    auto dead = [&](int v) { return deadNodes.count(v) > 0; };
+    for (const auto& s : {noderefs::find(rawLines_, fw, dead, true), noderefs::findLoose(rawLines_, fw, dead)})
+        for (const auto& r : s.refs) {
+            if (r.field < 0) continue;   // 칸 자리를 모르는 줄은 정수로 적은 것만 읽혔다
+            std::string& line = rawLines_[r.line];
+            const size_t q = static_cast<size_t>(r.field);
+            const auto f = r.col >= 0 ? cards::fieldsFixed(line, r.width) : cardcut::cut(line, r.width).f;
+            int v = 0;
+            if (q >= f.size() || cards::toInt(f[q], v)) continue;
+            if (r.col >= 0) line = md_setField(line, r.col, r.width, r.written(r.value));
+            else cardcut::setField(line, r.width, q, std::to_string(r.written(r.value)));
+        }
 }
 
 // ── 지운 중간면 노드를 가리키는 노드 집합 옮기기 ─────────────────────────────
@@ -5995,8 +6078,17 @@ void ModelAssembler::scanDeadReferences(const std::string& opName,
     std::vector<bool> handled(blocks.size(), false);
     std::set<std::pair<int, std::string>> seen;   // (줄, 축) 중복 방지
     // 이관은 숫자로 적은 칸만 옮긴다 — 한 줄의 다른 칸을 옮겼어도 매개변수로 적은 칸이 비운 파트를 가리키면 남은 자리다
+    std::set<size_t> nodeByParam;   // 지운 노드를 매개변수로 적은 칸이 있는 줄(아래 7a 가 채운다)
+    auto byParameter = [&](const noderefs::Ref& r) {
+        const auto it = solved.raw.find(r.line);
+        if (it == solved.raw.end()) return false;
+        if (r.field < 0) return true;   // 칸 자리를 모르는 줄 — 어느 칸이 매개변수인지 가리지 않는다
+        const auto f = cardcut::cut(it->second, r.width).f;
+        return static_cast<size_t>(r.field) < f.size() && RsSolvedLines::cell(f[static_cast<size_t>(r.field)]);
+    };
     auto paramLeft = [&](const std::string& axis, size_t li) {
         const auto it = solved.raw.find(li);
+        if (axis == "NODE") return nodeByParam.count(li) > 0 && std::none_of(found.begin(), found.end(), [&](const PidRefFinding& f) { return f.axis == "NODE" && f.line == static_cast<int>(li) + 1 && f.grade != "moved"; });
         if (axis != "PID" || it == solved.raw.end()) return false;
         for (const auto& f : found) if (f.line == static_cast<int>(li) + 1 && f.grade != "moved") return false;   // 이유를 적었다
         const auto a = rsCardFields(it->second), v = rsCardFields(rawLines_[li]);
@@ -6052,13 +6144,11 @@ void ModelAssembler::scanDeadReferences(const std::string& opName,
         g_rsCw = b.w;
         if (!rsStarts(b.kw, "*SET_PART")) continue;
         handled[bi] = true;
-        if (rsHas(b.kw, "_GENERATE")) {          // 범위 표기 — 칸 뜻이 다르다
-            for (size_t m = 0; m < b.data.size(); ++m) {
-                auto f = rsCardFields(rawLines_[b.data[m]]);
-                for (size_t q = 0; q < f.size(); ++q)
-                    if (isDead(deadPids, rsIntField(f, q)))
-                        add("PID", b.kw, b.data[m], "unknown", kAdviceUnknownField);
-            }
+        if (rsHas(b.kw, "_ADD") || rsHas(b.kw, "_INTERSECT")) continue;   // 구성원이 세트 번호다 — 비운 파트와 같은 수면 거짓 rc 1 이었다(2026-12-28)
+        if (rsHas(b.kw, "_GENERATE")) {          // 범위 표기 — 조각을 넣는 op 은 안쪽에 드는 번호를 따로 견줬다(processPlacedReferences 7)
+            const auto ranges = rsRanges(rawLines_, b);
+            for (int p : deadPids)
+                for (size_t li : rsRangeLines(ranges, p, placed_ ? std::vector<int>() : newPids)) add("PID", b.kw, li, "unknown", kAdviceUnknownField);
             continue;
         }
         size_t k = rsHas(b.kw, "_TITLE") ? 1u : 0u;   // 제목 줄
@@ -6138,7 +6228,7 @@ void ModelAssembler::scanDeadReferences(const std::string& opName,
             if (partrefs::lines(rawLines_, cutBlocks[b.kwLine], scanFw, deadPids, [&](size_t li, int) { add("PID", b.kw, li, "manual", sk.advice); })) break;
             auto f = rsCardFields(rawLines_[b.data[k]]);
             for (int q = 0; q < 2 && sk.fields[q] >= 0; ++q)
-                if (isDead(deadPids, rsIntField(f, static_cast<size_t>(sk.fields[q]))))
+                if (isDead(deadPids, rsDigitField(f, static_cast<size_t>(sk.fields[q]))))
                     add("PID", b.kw, b.data[k], "manual", sk.advice);
             break;
         }
@@ -6213,10 +6303,24 @@ void ModelAssembler::scanDeadReferences(const std::string& opName,
             start = rsHas(b.kw, "_TITLE") ? 1u : 0u;
             ++start;
         }
+        if (initStress) {
+            // 요소 번호는 카드 묶음의 머리 줄 첫 칸뿐이다 — 뒤따르는 줄의 첫 칸은 응력 · 변형률 값이라 번호로 읽으면 헛말이 된다(2026-12-28 검토).
+            // `_SET` 의 첫 칸은 세트 번호다. 줄 짜임이 칸과 맞지 않으면 어느 줄이 머리인지 모르니 정수로 적은 첫 칸만 본다
+            if (rsHas(b.kw, "_SET")) continue;
+            std::vector<size_t> heads;
+            const cardcut::Block& cb = cutBlocks[b.kwLine];
+            const bool known = idrefs::elementHeads(rawLines_, cb, static_cast<int>(b.w), heads);
+            for (size_t m = 0; m < (known ? heads.size() : b.data.size()); ++m) {
+                const size_t li = known ? cb.data[heads[m]] : b.data[m];
+                const auto f = rsCardFields(rawLines_[li]);
+                if (isDead(deadEids, known ? rsIntField(f, 0) : rsDigitField(f, 0)))
+                    add("EID", b.kw, li, "manual", "지워진 요소입니다 — 새 층 요소 번호로 다시 매핑하세요");
+            }
+            continue;
+        }
         for (size_t m = start; m < b.data.size(); ++m) {
             auto f = rsCardFields(rawLines_[b.data[m]]);
-            // 초기응력은 EID 가 칸 0 뿐이다 — 나머지 칸은 응력 값이라 훑으면 오탐이 된다
-            size_t n = initStress || (setElem && rsHas(b.kw, "_COLUMN")) ? std::min<size_t>(1, f.size()) : f.size();   // `_COLUMN` 의 뒤 칸은 속성이다
+            size_t n = setElem && rsHas(b.kw, "_COLUMN") ? std::min<size_t>(1, f.size()) : f.size();   // `_COLUMN` 의 뒤 칸은 속성이다
             for (size_t q = 0; q < n; ++q)
                 if (isDead(deadEids, rsIntField(f, q)))
                     add("EID", b.kw, b.data[m], "manual",
@@ -6229,13 +6333,18 @@ void ModelAssembler::scanDeadReferences(const std::string& opName,
     //     주 덱과 펼치지 않은 인클루드를 본다(덧붙인 블록까지 — 지금은 이 카드를 거기 짓는 op 이 없다)
     //     merge 는 정본이 읽는 모든 카드를 이 자리에서 적는다(12-22 「같이 막는다」 — 예전엔 하중 점 · 초기 속도 · 이력 · 규정 운동 · PNODE …
     //     가 말없이 남았다). restack 은 그 밖의 카드를 이미 옮기거나 치웠다(cleanupDeadNodeRefs)
+    //     restack 이 옮기거나 치운 것은 숫자로 적은 칸뿐이다 — 매개변수로 적은 칸이 지운 노드를 가리키면 그 카드도 여기서 적는다(2026-12-28)
     const bool everyCard = opName == "merge" || placed_;
     if (!deadNodes.empty()) {
         std::vector<std::vector<std::string>> added;
         const auto src = refSources(added);
         noderefs::DeadLines all;   // 읽지 못한 줄만 모은다
         for (size_t s = 0; s < src.size(); ++s) {
-            const auto d = noderefs::deadLines(*src[s].lines, deckFieldWidth(rawLines_), [&](int v) { return deadNodes.count(v) > 0; }, everyCard);
+            auto d = noderefs::deadLines(*src[s].lines, deckFieldWidth(rawLines_), [&](int v) { return deadNodes.count(v) > 0; }, everyCard || s == 0);
+            if (s == 0) {
+                for (const auto& h : d.hits) if (std::any_of(h.refs.begin(), h.refs.end(), byParameter)) nodeByParam.insert(h.refs.front().line);
+                if (!everyCard) d.hits.erase(std::remove_if(d.hits.begin(), d.hits.end(), [&](const noderefs::NodeLineHit& h) { return !noderefs::isNodeLineCard(h.keyword) && !nodeByParam.count(h.refs.front().line); }), d.hits.end());
+            }
             all.unread += d.unread;
             for (const auto& k : d.unreadKeywords)
                 if (std::find(all.unreadKeywords.begin(), all.unreadKeywords.end(), k) == all.unreadKeywords.end()) all.unreadKeywords.push_back(k);
@@ -6571,6 +6680,7 @@ bool ModelAssembler::applyRestack(const RestackOperation& op, double E, double n
         if (targetMid > 0) {
             std::set<int> rigidMids = rsCollectRigidMids(rawLines_);
             for (const auto& f : incl_.files) for (int m : rsCollectRigidMids(f.lines)) rigidMids.insert(m);   // 재질만 인클루드에 있는 파트(2026-12-28)
+            for (int m : rsCollectRigidMids(mergemat::solvedCards(rawLines_, incl_.files, false))) rigidMids.insert(m);   // 그 번호를 `&변수` 로 적었어도
             if (rigidMids.count(targetMid)) {
                 errorMessage_ = "restack: PID " + std::to_string(op.targetPid) +
                     " 는 *MAT_RIGID(MID " + std::to_string(targetMid) + ") 강체 파트입니다 —"
@@ -7696,6 +7806,7 @@ bool ModelAssembler::applyRestack(const RestackOperation& op, double E, double n
 
         std::set<size_t> migrated;
         std::vector<PidRefFinding> movedFindings;
+        plainDeadNodeIds(thisOpDeadNodes);
         if (!interpolationSetsKept("restack", thisOpDeadNodes, nodeSubst)) return false;
         migrateDeadNodeSets(nodeSubst, migrated, movedFindings);
         // 옮길 곳이 없는 참조는 실제로 치운다 — 남기면 LS-DYNA 가 하드 에러로 멈춘다(현장 실측).
@@ -16853,6 +16964,7 @@ bool ModelAssembler::sectionIdTaken(int secid, bool guess) const {
     if (guess) for (const auto& [pid, p] : baseMesh_.parts) { (void)pid; if (p.sectionId == secid) return true; }
     if (in(rawLines_)) return true;
     for (const auto& f : incl_.files) if (in(f.lines)) return true;
+    if (in(incl_.solved)) return true;   // 번호를 `&변수` 로 적은 카드
     for (const auto& b : addedKeywordBlocks_) if (in(ma_blockLines(b))) return true;
     return std::any_of(addedDecks_.begin(), addedDecks_.end(), in);
 }
@@ -16870,6 +16982,7 @@ bool ModelAssembler::offsetNumbersRefused(const OffsetOperation& op) {
         };
         if (in(rawLines_)) return got;
         for (const auto& f : incl_.files) if (in(f.lines)) return got;
+        if (in(incl_.solved)) return got;   // 번호를 `&변수` 로 적은 카드
         for (const auto& b : addedKeywordBlocks_) if (in(ma_blockLines(b))) return got;
         for (const auto& L : addedDecks_) if (in(L)) return got;
         return got;
@@ -19967,7 +20080,7 @@ bool ModelAssembler::applyMatswap(const MatswapOperation& op, const std::string&
         }
         const auto rm = matids::removeDefinition(rawLines_, mid);
         const auto usedIn = [mid](const std::vector<std::string>& L) { return matids::inUse(L).count(mid) ? 1 : 0; };
-        const bool inIncl = inclMax(usedIn) > 0, inAdded = addedMax(usedIn) > 0;
+        const bool inIncl = inclMax(usedIn, false) > 0, inAdded = addedMax(usedIn) > 0;
         if (!rm.stillUsed && !inIncl && !inAdded) freedMids.insert(mid);
         else
             infoMessages.push_back("[WARN] [matswap] MID " + std::to_string(mid) + " 이 지운 뒤에도 쓰인다(" +
@@ -26550,6 +26663,7 @@ bool ModelAssembler::moveFilletTetsToNewParts(const std::vector<int>& tetIds) {
     {
         const RsSolvedLines solved(rawLines_, rsCollectBlocks(rawLines_), [&]() { return parameterLines(); });
         for (const auto* L : srcs) for (int m : rsCollectRigidMids(*L)) rigidMids.insert(m);
+        for (int m : rsCollectRigidMids(mergemat::solvedCards(rawLines_, incl_.files, false))) rigidMids.insert(m);   // 인클루드에 `&변수` 로 적은 것도
         for (const auto& [orig, kids] : byPid) { (void)kids; midOf[orig] = rsFindPartCard(rawLines_, orig).mid; }
     }
 
@@ -26689,12 +26803,9 @@ void ModelAssembler::filletPidRefs(const std::map<int, int>& origToNew) {
         handled[bi] = true;
         if (rsHas(b.kw, "_ADD") || rsHas(b.kw, "_INTERSECT")) continue;   // 구성원이 세트 ID 다
         if (rsHas(b.kw, "_GENERATE")) {                                   // 범위 표기 — 칸 뜻이 다르다
-            for (size_t m = 0; m < b.data.size(); ++m) {
-                const auto f = rsCardFields(rawLines_[b.data[m]]);
-                for (size_t q = 0; q < f.size(); ++q)
-                    if (isOrig(rsIntField(f, q)))
-                        add("PID", b.kw, b.data[m], "unknown", "범위 표기 세트라 새 PID 를 더하지 않았습니다 — 새 PID 를 담도록 범위를 직접 고치세요");
-            }
+            const auto ranges = rsRanges(rawLines_, b);
+            for (const auto& [o, n] : origToNew)
+                for (size_t li : rsRangeLines(ranges, o, {n})) add("PID", b.kw, li, "unknown", "범위 표기 세트라 새 PID 를 더하지 않았습니다 — 새 PID 를 담도록 범위를 직접 고치세요");
             continue;
         }
         const size_t k = rsHas(b.kw, "_TITLE") ? 1u : 0u;
@@ -26810,7 +26921,7 @@ void ModelAssembler::filletPidRefs(const std::map<int, int>& origToNew) {
             if (partrefs::lines(rawLines_, cutBlocks[b.kwLine], scanFw, origs, one, false)) break;   // 기준 강체(LRB) 칸은 원 PID 가 남아 카드가 그대로 맞다
             const auto f = rsCardFields(rawLines_[b.data[k]]);
             for (int q = 0; q < 2 && sk.fields[q] >= 0; ++q) {
-                const int v = rsIntField(f, static_cast<size_t>(sk.fields[q]));
+                const int v = rsDigitField(f, static_cast<size_t>(sk.fields[q]));
                 if (isOrig(v)) one(b.data[k], v);
             }
             break;
@@ -27084,6 +27195,7 @@ std::vector<std::vector<std::pair<long long, long long>>> ModelAssembler::batter
     for (const auto& f : incl_.files) scanLines(f.lines);
     for (const auto& d : addedDecks_) scanLines(d);
     scanLines(addedLines());
+    scanLines(incl_.solved);   // 번호를 `&변수` 로 적은 카드
     for (int v : curveIdsInUse(unknownCurve)) ids[bat::FAM_CURVE].push_back(v);
     // 메모리 — 리더가 읽은 것(주 덱) · 앞 op 이 더한 절점 · 요소
     for (const auto& [nid, n] : baseMesh_.nodes) { (void)n; ids[bat::FAM_NODE].push_back(nid); }
@@ -27120,6 +27232,7 @@ bool ModelAssembler::partIdInUse(int pid) const {
     ma_partIdsIn(rawLines_, ids);
     forEachNonGridElementCard(rawLines_, beams);
     for (const auto& f : incl_.files) { ma_partIdsIn(f.lines, ids); forEachNonGridElementCard(f.lines, beams); }
+    ma_partIdsIn(incl_.solved, ids);   // 번호를 `&변수` 로 적은 카드
     for (const auto& d : addedDecks_) ma_partIdsIn(d, ids);
     {
         std::vector<std::string> pending;
@@ -28419,6 +28532,7 @@ bool ModelAssembler::applyMerge(const MergeOperation& op) {
         PidRefMigrateCtx mctx;
         mctx.isMerge = true;
         mctx.newPids.push_back(newPid);
+        plainDeadNodeIds(mergeDeadNodes);
         std::set<size_t> migrated;
         std::vector<PidRefFinding> movedFindings;
         migrateDeadReferences(deadPids, mctx, migrated, movedFindings);

@@ -9,7 +9,7 @@
   「이 덱에 없다 · flatten_includes」 를 댔다 — 카드는 덱에 있고 인클루드를 펴도 달라지지 않는다.
 
 무엇을 보나.
-  1. restack 의 강체 · *PART_INERTIA — 번호 · MID · *MAT_RIGID 의 MID 를 변수로 적어도 rc 1. 재질만 인클루드에 있어도
+  1. restack 의 강체 · *PART_INERTIA — 번호 · MID · *MAT_RIGID 의 MID 를 변수로 적어도 rc 1. 재질만 인클루드에 있어도(그 번호가 변수라도)
   2. restack 의 물려받기 — 산출이 수로 적은 덱과 *PART 원 줄 말고 같다
   3. 값을 하나로 정하지 못하면 [WARN] 으로 그 칸을 말한다
   4. merge(단독 · assemble)의 까닭 — 번호 · MID 칸의 변수를 말하고 flatten_includes 를 권하지 않는다. 인클루드에 있는 파트는 예전 글
@@ -75,6 +75,19 @@ def main():
     inc = {"r.k": "\n".join(["*KEYWORD"] + RIGID(7) + ["*END", ""])}
     rc, log, t = run("restack", model((1, 1, 7), ["*INCLUDE", "r.k"]), files=inc, policy="pid_refs: warn\n")
     c.check("강체 재질이 인클루드 안 · pid_refs: warn — rc 1 이고 파일이 없다", rc == 1 and "강체 파트입니다" in log and not t, "rc=%d %s" % (rc, log[-400:]))
+    # 인클루드의 *MAT_RIGID 가 번호를 변수로 적었다 — 값은 주 덱 · 그 인클루드 · 그 인클루드의 _LOCAL 에 있을 수 있다
+    for name, mat, head in (("&m(주 덱의 값)", "&m", []), ("<m>", "<m>", []), ("&q(인클루드의 값)", "&q", ["*PARAMETER", "I q          7"]),
+                            ("&q(인클루드의 _LOCAL)", "&q", ["*PARAMETER_LOCAL", "I q          7"])):
+        for part, mid in (("7", 7), ("&m", "&m")):
+            inc = {"r.k": "\n".join(["*KEYWORD"] + head + RIGID(mat) + ["*END", ""])}
+            rc, log, t = run("restack", model((1, 1, mid), ["*INCLUDE", "r.k"]), files=inc, policy="pid_refs: warn\n")
+            c.check("강체 재질이 인클루드 안 · 번호 %s · 파트의 MID %s — rc 1 이고 파일이 없다" % (name, part), rc == 1 and "강체 파트입니다" in log and not t, "rc=%d %s" % (rc, log[-400:]))
+    inc = {"r.k": "\n".join(["*KEYWORD", "*PARAMETER", "I q          9"] + RIGID("&q") + SOFT(7) + ["*END", ""])}
+    rc, log, t = run("restack", model((1, 1, 7), ["*INCLUDE", "r.k"]), files=inc, policy="pid_refs: warn\n")
+    c.check("인클루드의 강체 &q 가 다른 번호(9) — 막지 않는다", rc == 0 and "강체 파트입니다" not in log and t, "rc=%d %s" % (rc, log[-400:]))
+    inc = {"r.k": "\n".join(["*KEYWORD"] + RIGID("&q") + SOFT(7) + ["*END", ""])}
+    rc, log, t = run("restack", model((1, 1, 7), ["*PARAMETER", "I q          7", "*PARAMETER", "I q          9", "*INCLUDE", "r.k"]), files=inc, policy="pid_refs: warn\n")
+    c.check("인클루드의 강체 &q 를 두 값으로 정의했다 — 짐작으로 막지 않는다", rc == 0 and "강체 파트입니다" not in log and t, "rc=%d %s" % (rc, log[-400:]))
 
     print("2. restack 의 물려받기")
     lit = (1, 4, 7, 0, 5, 0, 0, 8)
@@ -117,6 +130,10 @@ def main():
         assert card in text
         rc, log, t = FIL.one(c.b, c.d, "f%d" % i, text.replace(card, "\n".join(["*PART", "conv", c10(1, 1, mid)])))
         c.check("fillet · %s — rc 1 이고 강체를 말한다" % name, rc == 1 and "강체 파트입니다" in log and not t, "rc=%d %s" % (rc, log[-400:]))
+    inc = {"r.k": "\n".join(["*KEYWORD"] + RIGID("&m") + ["*END", ""])}
+    for i, mid in enumerate((7, "&m")):
+        rc, log, t = FIL.one(c.b, c.d, "g%d" % i, FIL.deck(PARAM + ["*INCLUDE", "r.k"]).replace(card, "\n".join(["*PART", "conv", c10(1, 1, mid)])), files=inc)
+        c.check("fillet · 인클루드의 *MAT_RIGID &m · 파트의 MID %s — rc 1 이고 강체를 말한다" % mid, rc == 1 and "강체 파트입니다" in log and not t, "rc=%d %s" % (rc, log[-400:]))
     c.done()
     return 1 if c.fails else 0
 

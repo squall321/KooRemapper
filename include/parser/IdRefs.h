@@ -1,6 +1,8 @@
 // 파트·요소를 가리키는 카드 칸 — 정본(재결속이 PID·EID 를 옮길 때 쓴다). 칸 뜻이 확실한 갈래만 보고 나머지는 세어만 둔다
 #pragma once
 
+#include "parser/CardCut.h"
+
 #include <cstddef>
 #include <functional>
 #include <map>
@@ -48,6 +50,11 @@ struct Scan {
 Scan find(const std::vector<std::string>& lines, int deckFw,
           const std::function<bool(Axis, int)>& keep = nullptr,
           const std::function<bool(int)>& pidExists = nullptr);
+
+// 초기 응력(솔리드 · 셸 · 두께 셸) · 솔리드 초기 변형률 블록에서 카드 묶음의 머리 줄(첫 칸이 EID · `_SET` 이면 세트 번호) — b.data 의 차례. 뒤따르는 줄의 첫 칸은
+// 응력 · 변형률 값이다. 칸이 그 꼴이 아니거나(정수 아님 · 음수 · LARGE 가 0 · 1 이 아님) 묶음을 다 걸었는데 줄이 남거나 모자라면 false — 어느 줄이 머리인지
+// 모른다. realForm 이면 실수 꼴로 적은 정수(`40.0`)도 번호로 읽는다
+bool elementHeads(const std::vector<std::string>& lines, const cardcut::Block& b, int w10, std::vector<size_t>& heads, bool realForm = true);
 
 // 이 키워드(대문자 · 접미사 뗌) 블록이 `find` 가 칸을 읽거나 세어 두는 갈래인가.
 bool mayReference(const std::string& kw);

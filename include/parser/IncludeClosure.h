@@ -109,6 +109,8 @@ struct Closure {
     bool depthCut = false;                  // 깊이 상한에 걸려 더 따라가지 않았다
     size_t cards = 0;                       // 따라간 맨 `*INCLUDE` 의 이름 수(주 덱 포함 전부)
     std::vector<NameRef> refs;              // 맨 `*INCLUDE` 이름마다 — 읽은 차례
+    std::vector<std::string> solved;        // 번호를 `&변수` 로 적은 카드의 값 판(`mergemat::solvedCards` · `readScan` 만 담는다) — 새 번호를 정하는 쪽이
+                                            // 인클루드 파일 하나처럼 더 센다. 주 덱의 카드도 든다
 
     // 닫힘을 **다** 읽었나. 하나라도 못 봤으면 소비자는 「단정 불가」로 다뤄야 한다.
     bool complete() const { return unresolved.empty() && notFollowed.empty() && !depthCut; }

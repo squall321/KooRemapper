@@ -89,7 +89,7 @@ const Row kRows[] = {
     {"*MAT_THERMAL_ORTHOTROPIC_TD_LC", 1, 1, 'F', 0}, {"*MAT_THERMAL_ORTHOTROPIC_TD_LC", 1, 2, 'F', 0}, {"*MAT_THERMAL_ORTHOTROPIC_TD_LC", 1, 3, 'F', 0},
     // 좌표계 · 벡터(axes 로 물을 때만 말한다) — Z 다음 칸(ITYPE)이 2 면 · B 앞 줄의 ELFORM 이 6 이면 · C 첫 칸(CMO)이 음수면 · O 뒤 다섯 칸이 비면(LCO)
     {"*DATABASE_CROSS_SECTION_SET", 0, 6, 'Z', 1}, {"*DATABASE_CROSS_SECTION_PLANE", 1, 5, 'Z', 2}, {"*DATABASE_NODAL_FORCE_GROUP", 0, 1, 'c', 1},
-    {"*CONTROL_IMPLICIT_ROTATIONAL_DYNAMICS", 0, 3, 'v', 0}, {"*SECTION_BEAM", 1, 2, 'B', 2},
+    {"*CONTROL_IMPLICIT_ROTATIONAL_DYNAMICS", 0, 3, 'v', 0}, {"*SECTION_BEAM", 1, 2, 'B', 2}, {"*INITIAL_VELOCITY_NODE", 0, 7, 'c', 1},
     {"*MAT_RIGID", 1, 1, 'C', 0}, {"*MAT_RIGID", 2, 0, 'O', 0}, {"*MAT_020", 1, 1, 'C', 0}, {"*MAT_020", 2, 0, 'O', 0},
     {"*MAT_024", 1, 2, 'F', 0}, {"*MAT_024", 1, 3, 'F', 0}, {"*MAT_057", 0, 3, 'F', 0}, {"*MAT_LOW_DENSITY_FOAM", 0, 3, 'F', 0}, {"*MAT_063", 0, 4, 'F', 0}, {"*MAT_CRUSHABLE_FOAM", 0, 4, 'F', 0},
 };

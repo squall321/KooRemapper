@@ -80,6 +80,51 @@ int ceilDiv(int a, int b) { return a <= 0 ? 0 : (a + b - 1) / b; }
 
 }  // namespace
 
+// 세트 길이는 Card 1 의 칸이 정한다(Vol_I 189463-189900 SHELL · 190150-190470 SOLID) —
+//   SOLID  LARGE 0: 1 + NINT (NHISV 는 0 이어야 한다)
+//          LARGE 1: 1 + NINT×(2 + ⌈(NHISV−3)/5⌉) + NTHINT×⌈NTHHSV/5⌉
+//   SHELL  LARGE 0: 1 + NPLANE×NTHICK×(1 + ⌈NHISV/8⌉ + ⌈NTENSR/6⌉)
+//          LARGE 1: 1 + NPLANE×NTHICK×(2 + ⌈NHISV/5⌉ + 2⌈NTENSR/6⌉) + NTHINT×⌈NTHHSV/5⌉
+//   TSHELL 은 셸에서 NTENSR · 열 이력을 뺀 것이고 LARGE 가 다섯째 칸이다(Vol_I 28-112)
+//   초기 변형률(*INITIAL_STRAIN_SOLID) — EID 한 줄 · 변형률 여섯 한 줄(187880-187965)
+bool elementHeads(const std::vector<std::string>& L, const cardcut::Block& b, int w10, std::vector<size_t>& heads, bool realForm) {
+    heads.clear();
+    const std::string& kw = b.kw;
+    if (kw == "*INITIAL_STRAIN_SOLID" || kw == "*INITIAL_STRAIN_SOLID_SET") {
+        for (size_t m = 0; m < b.data.size(); m += 2) heads.push_back(m);
+        return b.data.size() % 2 == 0;
+    }
+    const bool solid = starts(kw, "*INITIAL_STRESS_SOLID"), thick = starts(kw, "*INITIAL_STRESS_TSHELL");
+    const std::string base = solid ? "*INITIAL_STRESS_SOLID" : thick ? "*INITIAL_STRESS_TSHELL" : "*INITIAL_STRESS_SHELL";
+    if (kw != base && kw != base + "_SET") return false;
+    size_t m = 0;
+    while (m < b.data.size()) {
+        const auto c = cardcut::cut(L[b.data[m]], w10);
+        int f[8] = {0, 0, 0, 0, 0, 0, 0, 0};
+        for (size_t q = 0; q < 8; ++q)
+            if (q < c.f.size() && !c.f[q].empty() && (!(realForm ? cards::flagInt(c.f[q], f[q]) : toInt(c.f[q], f[q])) || f[q] < 0)) return false;
+        if (f[0] <= 0) return false;
+        long long n = 0;
+        if (solid) {
+            const int nint = f[1], nhisv = f[2], large = f[3], nthint = f[6], nthhsv = f[7];
+            if (nint <= 0 || (large != 0 && large != 1) || (large == 0 && (nhisv != 0 || nthint != 0))) return false;
+            n = large == 0 ? nint
+                           : static_cast<long long>(nint) * (2 + ceilDiv(nhisv - 3, 5)) +
+                             static_cast<long long>(nthint) * ceilDiv(nthhsv, 5);
+        } else {
+            const int np = f[1], nt = f[2], nhisv = f[3], ntensr = thick ? 0 : f[4], large = f[thick ? 4 : 5], nthint = f[6], nthhsv = f[7];
+            if (np <= 0 || nt <= 0 || (thick && (f[5] != 0 || nthint != 0 || nthhsv != 0)) || (large != 0 && large != 1) || (large == 0 && nthint != 0)) return false;
+            const long long ip = static_cast<long long>(np) * nt;
+            n = large == 0 ? ip * (1 + ceilDiv(nhisv, 8) + ceilDiv(ntensr, 6))
+                           : ip * (2 + ceilDiv(nhisv, 5) + 2 * ceilDiv(ntensr, 6)) +
+                             static_cast<long long>(nthint) * ceilDiv(nthhsv, 5);
+        }
+        heads.push_back(m);
+        m += 1 + static_cast<size_t>(n);
+    }
+    return m == b.data.size();
+}
+
 Scan find(const std::vector<std::string>& L, int deckFw, const std::function<bool(Axis, int)>& keep,
           const std::function<bool(int)>& pidExists) {
     Scan s;
@@ -205,49 +250,11 @@ Scan find(const std::vector<std::string>& L, int deckFw, const std::function<boo
             }
             continue;
         }
-        // ── 초기응력 — 카드 세트마다 Card 1 칸 1 = EID(맨 키워드) · `_SET` 은 SID(블록의 세트 번호) ───────────────
-        //   세트 길이는 Card 1 의 칸이 정한다(Vol_I 189463-189900 SHELL · 190150-190470 SOLID) —
-        //     SOLID  LARGE 0: 1 + NINT (NHISV 는 0 이어야 한다)
-        //            LARGE 1: 1 + NINT×(2 + ⌈(NHISV−3)/5⌉) + NTHINT×⌈NTHHSV/5⌉
-        //     SHELL  LARGE 0: 1 + NPLANE×NTHICK×(1 + ⌈NHISV/8⌉ + ⌈NTENSR/6⌉)
-        //            LARGE 1: 1 + NPLANE×NTHICK×(2 + ⌈NHISV/5⌉ + 2⌈NTENSR/6⌉) + NTHINT×⌈NTHHSV/5⌉
-        //     TSHELL 은 셸에서 NTENSR · 열 이력을 뺀 것이고 LARGE 가 다섯째 칸이다(Vol_I 28-112)
-        //   칸이 그 꼴이 아니거나(정수 아님 · 음수 · LARGE 가 0·1 이 아님) 세트를 다 걸었는데 줄이 남거나 모자라면
-        //   그 블록은 **단정하지 않는다**(EID 를 엉뚱한 줄에서 읽느니 세어 둔다). `_NURBS_PATCH` 등 다른 꼬리도 같다.
+        // ── 초기응력 — 카드 세트마다 Card 1 칸 1 = EID(맨 키워드) · `_SET` 은 SID(블록의 세트 번호). 줄 짜임이 맞지 않으면 단정하지 않는다(`elementHeads`) ──
         if (starts(kw, "*INITIAL_STRESS_SOLID") || starts(kw, "*INITIAL_STRESS_SHELL") || starts(kw, "*INITIAL_STRESS_TSHELL")) {
-            const bool solid = starts(kw, "*INITIAL_STRESS_SOLID"), thick = starts(kw, "*INITIAL_STRESS_TSHELL");
-            const std::string base = solid ? "*INITIAL_STRESS_SOLID" : thick ? "*INITIAL_STRESS_TSHELL" : "*INITIAL_STRESS_SHELL";
-            const bool set = (kw == base + "_SET");
-            if (kw != base && !set) { w.skipped(kw); continue; }
-            std::vector<size_t> card1;
-            bool ok = true;
-            size_t m = 0;
-            while (ok && m < b.data.size()) {
-                const auto c = cardcut::cut(L[b.data[m]], w10);
-                int f[8] = {0, 0, 0, 0, 0, 0, 0, 0};
-                for (size_t q = 0; q < 8 && ok; ++q)
-                    if (q < c.f.size() && !c.f[q].empty() && (!toInt(c.f[q], f[q]) || f[q] < 0)) ok = false;
-                if (!ok || f[0] <= 0) { ok = false; break; }
-                long long n = 0;
-                if (solid) {
-                    const int nint = f[1], nhisv = f[2], large = f[3], nthint = f[6], nthhsv = f[7];
-                    if (nint <= 0 || (large != 0 && large != 1) || (large == 0 && (nhisv != 0 || nthint != 0))) { ok = false; break; }
-                    n = large == 0 ? nint
-                                   : static_cast<long long>(nint) * (2 + ceilDiv(nhisv - 3, 5)) +
-                                     static_cast<long long>(nthint) * ceilDiv(nthhsv, 5);
-                } else {
-                    const int np = f[1], nt = f[2], nhisv = f[3], ntensr = thick ? 0 : f[4], large = f[thick ? 4 : 5], nthint = f[6], nthhsv = f[7];
-                    if (np <= 0 || nt <= 0 || (thick && (f[5] != 0 || nthint != 0 || nthhsv != 0)) || (large != 0 && large != 1) || (large == 0 && nthint != 0)) { ok = false; break; }
-                    const long long ip = static_cast<long long>(np) * nt;
-                    n = large == 0 ? ip * (1 + ceilDiv(nhisv, 8) + ceilDiv(ntensr, 6))
-                                   : ip * (2 + ceilDiv(nhisv, 5) + 2 * ceilDiv(ntensr, 6)) +
-                                     static_cast<long long>(nthint) * ceilDiv(nthhsv, 5);
-                }
-                card1.push_back(m);
-                m += 1 + static_cast<size_t>(n);
-            }
-            if (!ok || m != b.data.size()) { w.skipped(kw); continue; }
-            if (!set) for (size_t k : card1) w.take(b.data[k], kw, Axis::Elem, {0}, w10);
+            std::vector<size_t> heads;
+            if (!elementHeads(L, b, w10, heads, false)) { w.skipped(kw); continue; }
+            if (!has(kw, "_SET")) for (size_t k : heads) w.take(b.data[k], kw, Axis::Elem, {0}, w10);
             continue;
         }
         for (const char* p : kCounted)

@@ -1352,6 +1352,7 @@ int runCnrb2Solid(const std::string& yamlFile, ConsoleOutput& console) {
     };
     scanMaxIds(lines);
     for (const auto& f : inclClosure.files) scanMaxIds(f.lines);
+    scanMaxIds(inclClosure.solved);   // 번호를 `&변수` 로 적은 카드
 
     const int mainFw = KooRemapper::deckFieldWidth(lines);   // 제 `*KEYWORD` 가 없는 인클루드는 주 덱 폭을 물려받는다
     int maxContactId = KooRemapper::ids::maxOverClosure(lines, inclClosure,

@@ -387,7 +387,7 @@ std::string written(const Value& v, bool minus, size_t w, bool& rounded) {
 static const std::pair<const char*, const char*> kMeshCells[] = {
     {"*NODE", "irrrii"},              {"*ELEMENT_MASS", "iiri"},      {"*ELEMENT_MASS_NODE_SET", "iiri"}, {"*ELEMENT_MASS_PART", "irrii"},
     {"*ELEMENT_MASS_PART_SET", "irrii"}, {"*ELEMENT_DISCRETE", "iiiiirir"}, {"*ELEMENT_SEATBELT", "iiiiirii"}, {"*ELEMENT_SPH", "iiri"},
-    {"*ELEMENT_SPH_VOLUME", "iiri"},
+    {"*ELEMENT_SPH_VOLUME", "iiri"},  {"*PART_MOVE", "irrrii"},
 };
 const char* meshCells(const std::string& kw) {
     for (const auto& [k, p] : kMeshCells) if (kw == k) return p;
@@ -548,7 +548,7 @@ void resolveParameters(Deck& d, std::vector<Mark>& marks) {
             std::string& l = d.lines[j];
             if (l.find('&') == std::string::npos && l.find('<') == std::string::npos) continue;
             const std::string body = stripped(l);
-            const bool title = r < titles || (kw == "*PART" && r % 2 == 0) || (r == 0 && starts(kw, "*PART_")), idRow = !title && cards::has(kw, "_ID") && (r == 0 || starts(kw, "*DATABASE_HISTORY_") || d.idLines.count(j));     // 글이 오는 줄(ID 줄은 번호 칸 뒤) — &이름 이 변수가 아닐 수 있다
+            const bool title = r < titles || (kw == "*PART" && r % 2 == 0) || (r == 0 && starts(kw, "*PART_") && kw != "*PART_MOVE"), idRow = !title && cards::has(kw, "_ID") && (r == 0 || starts(kw, "*DATABASE_HISTORY_") || d.idLines.count(j));     // 글이 오는 줄(ID 줄은 번호 칸 뒤) — &이름 이 변수가 아닐 수 있다
             std::map<size_t, std::string> cell;              // 값을 적지 못한 칸 — & 의 자리 → 칸을 통째로 차지한 변수
             // 글 하나(줄의 at 째 글자부터)가 통째로 변수나 식인가 — 그러면 그 값을, 아니면 빈 글
             auto valueOf = [&](std::string s, size_t w, size_t at) {

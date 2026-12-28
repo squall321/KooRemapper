@@ -42,8 +42,10 @@ struct Walker {
     const std::vector<std::string>& L;
     const std::function<bool(int)>& keep;
     Scan& s;
+    bool realForm = false;   // 절점 칸의 `17.0` 도 17 이다
     size_t kwLine = 0;
 
+    bool id(const std::string& t, int& v) const { return realForm ? flagInt(t, v) : toInt(t, v); }
     static void note(int& n, std::vector<std::string>& kws, const std::string& kw) {
         ++n;
         if (kws.size() < 8 && std::find(kws.begin(), kws.end(), kw) == kws.end()) kws.push_back(kw);
@@ -61,7 +63,7 @@ struct Walker {
         for (int q : idx) {
             if (q < 0 || static_cast<size_t>(q) >= c.f.size()) continue;
             int v = 0;
-            if (!toInt(c.f[static_cast<size_t>(q)], v)) continue;
+            if (!id(c.f[static_cast<size_t>(q)], v)) continue;
             const bool minus = signedId && v < 0;
             if (minus) v = -v;
             if (v <= 0 || (keep && !keep(v))) continue;
@@ -83,7 +85,7 @@ struct Walker {
         for (int q : idx) {
             if (static_cast<size_t>(q) >= c.f.size() || c.f[static_cast<size_t>(q)].empty()) continue;
             int v = 0;
-            if (!toInt(c.f[static_cast<size_t>(q)], v)) { unread = true; continue; }
+            if (!id(c.f[static_cast<size_t>(q)], v)) { unread = true; continue; }
             if (v <= 0 || (keep && !keep(v))) continue;
             Ref r;
             r.line = li;
@@ -91,6 +93,7 @@ struct Walker {
             r.value = v;
             r.width = w;
             r.col = c.fixed ? q * w : -1;
+            r.field = q;
             s.refs.push_back(r);
         }
         if (unread) skipped(kw);
@@ -113,9 +116,9 @@ bool isInterpolation(const std::string& kw) {
 // 그 장치는 **고치는** 쪽(빼기·옮기기·보고)이고 이것은 **찾는** 쪽이다. 두 곳이 **같은 표**를 쓴다 — 한 줄짜리 카드
 // (`oneFieldCards`) · 정의 카드(`definitionNodeCards`)는 2026-10-16, 세트·세그먼트·이력 목록(`listCardOf`·`listCardFields`)은
 // 2026-10-17 에 모았다.
-Scan find(const std::vector<std::string>& L, int deckFw, const std::function<bool(int)>& keep) {
+Scan find(const std::vector<std::string>& L, int deckFw, const std::function<bool(int)>& keep, bool realForm) {
     Scan s;
-    Walker w{L, keep, s};
+    Walker w{L, keep, s, realForm};
     for (size_t i = 0; i < L.size();) {
         if (!isKeywordLine(L[i])) { ++i; continue; }
         const std::string kw = deckscan::kwBare(deckscan::keywordToken(L[i]));
@@ -320,7 +323,7 @@ bool outsideCard(Walker& w, const std::string& kw, const std::vector<size_t>& d,
             const std::string& t = c.f[static_cast<size_t>(q)];
             int v = 0;
             if (t.find('&') != std::string::npos) unread = true;   // 매개변수 — 값을 모른다(다른 칸의 & 는 묻지 않는다)
-            else if (toInt(t, v) && (v > 0 || (signedId && v < 0)) && w.keep(std::abs(v)))
+            else if (w.id(t, v) && (v > 0 || (signedId && v < 0)) && w.keep(std::abs(v)))
                 w.s.refs.push_back({d[m], w.kwLine, std::abs(v), c.fixed ? q * width : -1, width, q, v < 0});
         }
         if (unread) w.skipped(kw);
@@ -515,7 +518,7 @@ bool looseCardOf(const std::string& kw, LooseCard& c) {
 
 Scan findLoose(const std::vector<std::string>& L, int deckFw, const std::function<bool(int)>& keep) {
     Scan s;
-    Walker w{L, keep, s};
+    Walker w{L, keep, s, true};
     for (const auto& b : cardcut::blocks(L)) {
         const std::string& kw = b.kw;
         w.kwLine = b.kwLine;
@@ -762,7 +765,7 @@ std::vector<NodeLineHit> hitsByLine(const std::vector<std::string>& lines, const
 
 DeadLines deadLines(const std::vector<std::string>& lines, int deckFw, const std::function<bool(int)>& dead, bool everyCard) {
     DeadLines d;
-    const Scan known = find(lines, deckFw, dead), loose = findLoose(lines, deckFw, dead);
+    const Scan known = find(lines, deckFw, dead, true), loose = findLoose(lines, deckFw, dead);
     d.hits = hitsByLine(lines, known);
     if (everyCard) {
         auto more = hitsByLine(lines, loose);
