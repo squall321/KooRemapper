@@ -970,7 +970,8 @@ warn_min_jac: 0.15
    cmds=["KooRemapper generate --dim-i 20 --dim-j 5 arc demo", "KooRemapper meshfix meshfix.yaml"],
    outputs=["remeshed.k"],
    notes=["gmsh 탐색: KOOREMAPPER_GMSH 환경변수 → 실행 파일 옆 gmsh/·gmsh-<ver>/[bin/] → PATH → /opt/gmsh-*/bin/gmsh (SIF 는 그대로 동작)",
-          "번호나 자리를 &변수 · <식> 으로 적은 절점 · 요소는 *PARAMETER 의 값으로 읽고 적는다. 값을 정할 수 없으면 rc 1(2026-12-28 — 전엔 옛 사면체가 남거나 자리를 0 으로 읽었다 · rc 0)",
+          "번호나 자리를 &변수 · <식> 으로 적은 절점 · 요소는 *PARAMETER 의 값으로 읽고 적는다. 값을 정할 수 없으면 rc 1(2026-12-28 — 전엔 옛 사면체가 남거나 자리를 0 으로 읽었다 · rc 0). "
+          "지우는 절점 · 요소를 그렇게 가리키는 카드도 수로 적은 것과 같게 옮기거나 거절한다",
           "★지울 절점을 세트·SPC·이력 등이 가리키면 **같은 자리(snap_tolerance)의 새 절점으로 바꿔 쓴다**(재결속) —",
           "  못 풀면(내부 절점 · 인클루드 안 · 자유형식 줄) 덱을 쓰지 않고 rc 1 · 그 줄을 짚는다(`info --strict` 와 같은 칸 표 —",
           "  2026-12-21 부터 온도 · 열 하중 · 이력 _ID · _LOCAL · 선형 구속 · 점용접 · 보간 구속의 절점 줄까지)",

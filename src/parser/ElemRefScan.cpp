@@ -1,6 +1,7 @@
 // 지우는 요소를 가리키는 카드 찾기의 몸 — 요소를 가리킬 수 있는 블록만 흘려 담아 정본 idrefs::find 로 재고 족으로 가른다
 #include "parser/ElemRefScan.h"
 
+#include "assembly/MergeMaterial.h"    // solvedAgainstDeck — 번호를 `&변수` 로 적은 칸
 #include "parser/DeckScan.h"
 #include "parser/ElementCardLayout.h"   // deckFieldWidth · isKeywordCardName — 덱 폭은 첫 `*KEYWORD` 가 정한다
 #include "parser/IncludeClosure.h"
@@ -105,7 +106,7 @@ Report scanDeck(const std::string& model, const std::set<int>& eids, idrefs::Ele
         std::vector<std::string> L;
         std::vector<size_t> orig;
         collect(mf, L, orig, &deckFw);
-        merge(rep, scanLines(L, deckFw, eids, fam, std::string(), &orig));
+        merge(rep, scanLines(mergemat::solvedAgainstDeck(L, model, deckFw), deckFw, eids, fam, std::string(), &orig));
     }
     if (include_scan::scanFile(model).count > 0) {
         std::vector<std::string> mainLines;
@@ -122,7 +123,7 @@ Report scanDeck(const std::string& model, const std::set<int>& eids, idrefs::Ele
             std::vector<std::string> L;
             std::vector<size_t> orig;
             collect(is, L, orig, nullptr);
-            merge(rep, scanLines(L, deckFw, eids, fam, f.path, &orig));
+            merge(rep, scanLines(mergemat::solvedAgainstDeck(L, model, deckFw), deckFw, eids, fam, f.path, &orig));
         }
     }
     return rep;

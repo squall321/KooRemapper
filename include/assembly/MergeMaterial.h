@@ -65,6 +65,8 @@ std::vector<std::string> withParameterValues(const std::vector<std::string>& lin
 void parameterBlocks(const std::vector<std::string>& lines, int deckFw, std::vector<std::string>& out);
 // 주 덱(경로)이 끌어온 파일들의 *PARAMETER 블록을 out 에 잇는다 — 줄을 담지 않고 흘려 읽는다. mainFw — 주 덱의 폭(제 *KEYWORD 가 없는 파일이 물려받는다)
 void includedParameterBlocks(const std::string& mainDeck, int mainFw, std::vector<std::string>& out);
+// 흘려 읽으며 담은 카드 줄(폭 deckFw)의 `&변수` · `<식>` 을 그 덱(주 덱 경로 — 인클루드까지)의 값으로 적는다. 줄 수와 칸 자리는 그대로다. 그런 줄이 없으면 덱을 다시 읽지 않는다
+std::vector<std::string> solvedAgainstDeck(const std::vector<std::string>& lines, const std::string& mainDeck, int deckFw);
 // 번호를 `&변수` · `<식>` 으로 적은 카드의 값 판 — 주 덱과 인클루드(`readScan` 이 담은 줄)에서 그런 줄이 든 블록만 베껴 값으로 적는다(맨 앞은 주 덱의 *KEYWORD · 없으면 빈
 // 목록). 새 번호를 정하는 쪽이 인클루드 파일 하나처럼 더 센다(`Closure::solved`). 값은 그 파일의 정의(_LOCAL 포함)를 먼저, 없으면 덱 전체의 것을 쓴다. 정의마다 값이 다른
 // 이름은 다른 파일의 값마다 한 벌씩 담는다 — 넘치게 세면 번호가 더 위로 갈 뿐이다. 번호로 덱을 막는 쪽은 guess 를 꺼 값이 하나로 정해지는 것만 받는다

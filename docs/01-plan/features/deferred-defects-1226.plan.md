@@ -166,7 +166,8 @@
 - [x] 접촉의 틈이 `tolerance` 와 꼭 같으면 찾지 못한다 · 단독 `contact create` 가 지어 놓은 세그먼트 세트를 쓰지 않는다 → `d5796205` · `1ca62a16`.
 - [x] `refine` 의 매달린 절점 경고가 빔을 세지 않는다 → `a40b3ee3`. `refine` · `split` 이 번호를 `&변수` 로 적은 요소를 지우지 못해 겹친다 → 까닭을 말하고 rc 1.
 - [ ] 절점이나 요소의 번호를 `&변수` 로 적은 덱에서 `info --strict` 는 「없는 절점」 이라 하고 `offset` · `merge` 는 까닭이 어긋난 rc 1 이다(말없이 틀리지는 않는다).
-- [ ] `meshfix` 가 지운 절점을 `*SET_NODE_LIST` 가 `&변수` 로 가리키면 없는 절점을 가리킨 채 남는다(rc 0).
+- [x] `meshfix` 가 지운 절점을 `*SET_NODE_LIST` 가 `&변수` 로 가리키면 없는 절점을 가리킨 채 남는다(rc 0) → 수로 적은 덱과 같이 새 절점으로 옮긴다. 지운 요소를 `<식>` 으로
+  가리키는 `*SET_SOLID` 도 `meshfix` 는 rc 0 이었고 `tetremesh` · `strip` 은 말하지 않았다. 회귀 `test_remesh_parameter_ids.py`.
 
 ## 2. 실제 솔버로 재야 하는 것
 

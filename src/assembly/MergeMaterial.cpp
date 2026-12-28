@@ -166,22 +166,41 @@ void parameterBlocks(const std::vector<std::string>& lines, int deckFw, std::vec
     }
 }
 
+// 파일 하나를 흘려 읽어 키워드 줄과 *PARAMETER 의 카드만 담는다 — 큰 메시 파일의 절점 · 요소 줄은 담지 않는다. sign(줄) — 키워드 줄에 폭의 부호를 단다
+template <class Sign>
+static std::vector<std::string> parameterLinesOf(const std::string& path, const Sign& sign) {
+    std::ifstream in(path, std::ios::binary);
+    std::vector<std::string> keep;
+    bool on = false;
+    for (std::string l; std::getline(in, l);) {
+        if (!l.empty() && l.back() == '\r') l.pop_back();
+        if (keep.empty() && l.compare(0, 3, "\xEF\xBB\xBF") == 0) l.erase(0, 3);
+        if (deckscan::isKeywordLine(l)) {
+            if (deckscan::kwBare(deckscan::keywordToken(l)) == "*END") break;
+            on = deckscan::keywordToken(l).rfind("*PARAMETER", 0) == 0;
+            keep.push_back(sign(l));
+        } else if (on) keep.push_back(l);
+    }
+    return keep;
+}
+
 void includedParameterBlocks(const std::string& mainDeck, int mainFw, std::vector<std::string>& out) {
     for (const auto& f : include_closure::readPaths(mainDeck).files) {
-        std::ifstream in(f.path, std::ios::binary);
-        std::vector<std::string> keep;   // 키워드 줄과 *PARAMETER 의 카드만 — 큰 메시 파일의 절점 · 요소 줄은 담지 않는다
-        bool on = false;
-        for (std::string l; std::getline(in, l);) {
-            if (!l.empty() && l.back() == '\r') l.pop_back();
-            if (keep.empty() && l.compare(0, 3, "\xEF\xBB\xBF") == 0) l.erase(0, 3);
-            if (deckscan::isKeywordLine(l)) {
-                if (deckscan::kwBare(deckscan::keywordToken(l)) == "*END") break;
-                on = deckscan::keywordToken(l).rfind("*PARAMETER", 0) == 0;
-                keep.push_back(include_closure::signedKeyword(l, f.sign));
-            } else if (on) keep.push_back(l);
-        }
+        const auto keep = parameterLinesOf(f.path, [&](const std::string& l) { return include_closure::signedKeyword(l, f.sign); });
         parameterBlocks(keep, hasKeywordCard(keep) ? deckFieldWidth(keep) : mainFw, out);
     }
+}
+
+std::vector<std::string> solvedAgainstDeck(const std::vector<std::string>& lines, const std::string& mainDeck, int deckFw) {
+    if (std::none_of(lines.begin(), lines.end(), [](const std::string& l) {
+            return l.find_first_of("&<") != std::string::npos && l[0] != '$' && !deckscan::isKeywordLine(l); })) return lines;
+    std::vector<std::string> params, a{deckFw >= 20 ? "*KEYWORD LONG=Y" : deckFw == 10 ? "*KEYWORD I10=Y" : "*KEYWORD"};
+    parameterBlocks(parameterLinesOf(mainDeck, [](const std::string& l) { return l; }), deckFw, params);
+    includedParameterBlocks(mainDeck, deckFw, params);
+    a.insert(a.end(), lines.begin(), lines.end());
+    a = withParameterValues(a, params, true);
+    a.erase(a.begin());
+    return a;
 }
 
 std::vector<std::string> solvedCards(const std::vector<std::string>& mainLines, const std::vector<include_closure::File>& files, bool guess) {

@@ -2,6 +2,7 @@
 # tetremesh · meshfix 가 `&변수` · `<식>` 으로 적은 절점 · 요소도 읽는지 — 수로 적은 덱과 같은 메시를 낸다
 """두 op 은 덱을 `KFileReader` 로 읽어 메시를 다시 쓴다. 그 리더는 칸의 수만 읽어 번호를 `&n` 으로 적은 *NODE 줄을 담지 않고, 요소의 번호 · 파트 · 절점과 자리를 0 으로 읽었다 —
 tetremesh 는 절점이 빠지거나 번호가 0 인 덱을, meshfix 는 옛 사면체가 남은 덱을 rc 0 으로 냈다. 이제 값으로 적은 사본을 읽는다. 값을 정할 수 없으면 rc 1 이다.
+지우는 절점 · 요소를 `&n` · `<식>` 으로 가리키는 세트 · 이력도 수로 적은 덱과 같은 판정을 받는다 — meshfix 는 절점 세트가 지운 절점을 가리킨 채 rc 0 이었다.
 
 usage: test_remesh_parameter_ids.py <KooRemapper 바이너리>   (meshfix 는 gmsh 가 있을 때만)
 """
@@ -105,6 +106,26 @@ def main():
             q += 1
             rc, log, _, made = go(op, "d%d" % q, L[:1] + defs + L[1:])
             t.check("%s — %s 거절하고 까닭을 말한다" % (op, label), rc == 1 and not made and "값을 정할 수 없다" in log, (rc, log[-300:]))
+        # 지우는 절점 · 요소를 가리키는 카드도 값으로 본다 — 수로 적은 덱과 같은 종료 코드 · 같은 말 · 같은 산출(2026-12-28)
+        for card, v, kw in ((["*SET_NODE_LIST", "%10d" % 9], 1, "절점 세트(표면 절점)"), (["*SET_NODE_LIST", "%10d" % 9], 6, "절점 세트(안쪽 절점)"),
+                            (["*SET_SOLID", "%10d" % 9], 2, "요소 세트"), (["*DATABASE_HISTORY_SOLID"], 2, "요소 이력")):
+            for fmt in ("표준", "LONG"):
+                if op == "meshfix" and fmt == "LONG":
+                    continue
+                w = 20 if fmt == "LONG" else 10
+                card_ = [card[0]] + ["%*d" % (w, 9)] * (len(card) - 1)
+                seen = []
+                for cell, where in ((str(v), None), ("&v", "main"), ("<v+0>", "main"), ("&v", "inc")):
+                    L, _ = lines(fmt)
+                    q += 1
+                    L = L[:1] + (["*INCLUDE", "inc.k"] if where == "inc" else param(v, fmt) if where else []) + L[1:] + card_ + ["%*s%*d" % (w, cell, w, 7 if kw.startswith("절점") else 5)]
+                    rc, log, _, made = go(op, "s%d" % q, L, param(v, "표준") if where == "inc" else None)   # 인클루드는 제 *KEYWORD 의 폭
+                    text = open(t.path("o_s%d.k" % q)).read() if made else ""   # tetremesh 의 산출은 메시만이라 카드가 없다
+                    tail = text.split(card_[0], 1)[1].split("*", 1)[0].split() if card_[0] in text else []
+                    said = sorted(set(x.split("(")[0].strip() for x in log.splitlines() if card_[0] in x))
+                    seen.append((rc, made, said, [x if x not in ("&v", "<v+0>") else str(v) for x in tail]))
+                for k, how in ((1, "&변수"), (2, "<식>"), (3, "인클루드에 정의한 &변수")):
+                    t.check("%s · %s — %s 가 지우는 번호를 %s 로 적어도 같은 판정" % (op, fmt, kw, how), seen[k] == seen[0], (seen[0], seen[k]))
         t.check("%s — 임시 덱을 남기지 않는다" % op, not [f for f in os.listdir(t.d) if "kr_tmp" in f], os.listdir(t.d)[:5])
     return t.done()
 
