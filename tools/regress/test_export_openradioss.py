@@ -421,7 +421,7 @@ def contact(run):
                                  (TB, (1, 1, -.1, -.2, 1, 1), (1.2, 1.2, -.1, -.2, 0, 0), ""), ("TIEBREAK_SURFACE_TO_SURFACE", (1, 1, -.1, -.2, 1, 1), (1.2, 1.2, -.1, -.2, 0, 0), ""), (TB, (1, 1, -.1, -.2), (1.2, 1.2, -.1, -.2, 0, 0), ""),
                                  (FACE, (1, 1, -.1, -.2), (1.2, 1.2, -.1, -.2, 0, 0), "0.18"), (FACE, (1, 1, .1, .2, 1, 1), (1.2, 1.2, .1, .2, 1, 1), "0.18"), (FACE, (1, 1, -.1, .3, 1, 1), (1.2, 1.2, -.1, .3, 1, 1), "0.12"),
                                  (FACE, (3, 3, .1, .2, 1, 1), None, "0.45"), (FACE, ("", "", .1, .2), None, "5 %"), (FACE, (1, 1), None, "5 %"), (NODE_, (1, 1, -.1, -.2, 1, 1), None, "0.18"), (EDGE, (1, 1, -.1, -.2, 1, 1), None, "0.18"),
-                                 (EDGE, (3, 3, .1, .2, 1, 1), None, "0.18"), (NODE_, (1, 1, -.1, .3, 1, 1), None, "5 %")):
+                                 (EDGE, (3, 3, .1, .2, 1, 1), None, "0.18"), (NODE_, (1, 1, -.1, .3, 1, 1), None, "5 %"), ("SPOTWELD", (1, 1, .1, .2, 1, 1), None, "5 %")):
         kw = "*CONTACT_" + old
         rc, o, _ = run(BASE + wall + [kw] + ([f10(0, 200)] if "MPP" in old else []) + c3[:2] + [f10(*th)] + (tail[:1] if "TIEBREAK" in old else []))
         w, tied = run.why(kw), [x for k in o.keys() if "CONTACT" in k for x in o.of(k)]
@@ -430,6 +430,20 @@ def contact(run):
         check("★%s 두께 %s — %s · 묶는 거리 %s" % (kw, " ".join(str(x) or "-" for x in th), "처음부터 묶이는 꼴로 고치고 말한다" if want else "그대로 두고 고쳤다고 말하지 않는다", reach or "는 말하지 않는다"),
               card == [float(x or 0) for x in (want or tuple(th) + (0,) * (6 - len(th)))] and len(said) == bool(want) and run.cls(kw) == "approx" and "처음부터 묶이지 않는다" not in w and
               (not reach or ("셈한 " + reach + " 이고" if reach[0] == "0" else reach) in w), (card, said, w))
+    # 이름 — starter 가 거절하던 _FAILURE · SHELL_EDGE_TO_SOLID(오류 100210)는 받는 이름으로, 받는데도 뺐던 SPOTWELD 는 그대로(2026-12-28 — starter 와 engine 으로 재 봄)
+    for tailname, idl, more in (("", [], []), ("_ID", ["         4glue"], []), ("_MPP", [f10(0, 200)], []), ("_OFFSET", [], []), ("_THERMAL_ID", ["         4glue"], [f10(9.0, 0.0, 5.0)])):
+        kw = "*CONTACT_TIED_SURFACE_TO_SURFACE_FAILURE" + tailname
+        out = "*CONTACT_TIED_SURFACE_TO_SURFACE" + tailname.replace("_THERMAL", "")
+        rc, o, _ = run(BASE + wall + [kw] + idl + c3 + more)
+        check("★%s → 받는 이름의 묶음 — 깨지는 응력(FS · FD)을 잃었다고 말한다" % kw, o.of(out) == [idl + c3] and not [k for k in o.keys() if "FAILURE" in k] and run.cls(kw) == "dropped" and
+              "깨지는 응력(FS 0.2 · FD 0.1)" in run.why(kw) and "깨지지 않는 묶음" in run.why(kw), (o.keys(), run.cls(kw), run.why(kw)))
+    rc, o, _ = run(BASE + wall + ["*CONTACT_TIED_SURFACE_TO_SURFACE_FAILURE", c3[0], f10(0, 0), c3[2]])
+    check("… FS · FD 가 비면 잃은 것이 없다(근사)", run.cls("*CONTACT_TIED_SURFACE_TO_SURFACE_FAILURE") == "approx", run.why("*CONTACT_TIED_SURFACE_TO_SURFACE_FAILURE"))
+    for old, new in (("TIED_SHELL_EDGE_TO_SOLID", "TIED_SHELL_EDGE_TO_SURFACE"), ("TIED_SHELL_EDGE_TO_SOLID_ID", "TIED_SHELL_EDGE_TO_SURFACE_ID"), ("SPOTWELD", "SPOTWELD"), ("SPOTWELD_ID", "SPOTWELD_ID"), ("SPOTWELD_WITH_TORSION", "SPOTWELD_WITH_TORSION"),
+                     ("SPOTWELD_CONSTRAINED_OFFSET", "SPOTWELD_CONSTRAINED_OFFSET")):
+        idl = ["         4glue"] if old.endswith("_ID") else []
+        rc, o, _ = run(BASE + wall + ["*CONTACT_" + old] + idl + c3)
+        check("★*CONTACT_%s — 묶음으로 남는다(근사)" % old, o.of("*CONTACT_" + new) == [idl + c3] and run.cls("*CONTACT_" + old) == "approx" and "/INTER/TYPE2" in run.why("*CONTACT_" + old), (o.keys(), run.cls("*CONTACT_" + old), run.why("*CONTACT_" + old)))
     for one in ("AUTOMATIC_SINGLE_SURFACE", "AUTOMATIC_GENERAL"):         # 두 쪽이 한 칸에 적힌 꼴 — SURFB 가 빈 묶음에서는 starter 가 멈춘다(오류 1725)
         rc, o, _ = run(BASE + ["*CONTACT_" + one + "_TIEBREAK_ID", "         4glue"] + c3 + tail)
         w = run.why("*CONTACT_" + one + "_TIEBREAK_ID")

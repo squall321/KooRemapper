@@ -84,6 +84,8 @@ const std::pair<const char*, const char*> kRename[] = {
     {"*CONTACT_ONE_WAY_SURFACE_TO_SURFACE", "*CONTACT_AUTOMATIC_ONE_WAY_SURFACE_TO_SURFACE"},
     {"*CONTACT_SURFACE_TO_SURFACE", "*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE"},
     {"*CONTACT_SINGLE_SURFACE", "*CONTACT_AUTOMATIC_SINGLE_SURFACE"},
+    {"*CONTACT_TIED_SURFACE_TO_SURFACE_FAILURE", "*CONTACT_TIED_SURFACE_TO_SURFACE"},      // FS · FD 가 깨지는 응력이다 — tieCard 가 말한다
+    {"*CONTACT_TIED_SHELL_EDGE_TO_SOLID", "*CONTACT_TIED_SHELL_EDGE_TO_SURFACE"},          // starter 의 TYPE2 는 솔리드 면에 묶은 셸 모서리의 굽힘도 전한다(재 봄 — 물린 띠처럼 휜다)
 };
 
 // 풀이의 뜻은 없지만(ignored) 남겨 두는 출력 요청 — starter 가 /TFILE · /ANIM · /TH 로 받는 것(convertcards.cxx:79-140 · 412-1029)
@@ -1359,7 +1361,7 @@ int OrWriter::unitCurve() {
 
 // 묶는 접촉을 starter 가 무엇으로 읽나(convertcontacts.cxx:193-251 · 재 봄, 2026-12-28)
 //   두 면을 묶는 꼴 — 두께 × 두께 배율(SFSAT · SFSBT)의 합이 음수면 닿은 뒤에 묶는 /INTER/TYPE10 이 되어 떨어진 채로 묶은 두 쪽이 발산한다. 묶는 거리는 두께 × 강성 배율(SFSA · SFSB)의 합의 절반이다
-//   절점 · 셸 모서리를 묶는 꼴 — 늘 /INTER/TYPE2 이고, 두 두께의 부호가 같을 때 그 합의 0.6 배가 묶는 거리다. 거리가 0 이면 starter 의 규칙이 정한다
+//   절점 · 셸 모서리 · 점용접 보를 묶는 꼴 — 늘 /INTER/TYPE2 이고, 두 두께의 부호가 같을 때 그 합의 0.6 배가 묶는 거리다. 거리가 0 이면 starter 의 규칙이 정한다
 // LS-DYNA 는 두께를 적으면 그 배율을 쓰지 않고(Vol_I 11-34), 묶는 거리는 두께의 합의 0.6 배다(11-124 주석 4 — 음수면 그 절댓값만, 양수면 대각선 5 % 와 견줘 큰 것). TYPE2 는 강성 배율을 쓰지 않는다. 그래서
 // 두 면을 묶는 꼴은 두께 배율을 0 으로 적어 TYPE2 로 읽히게 하고, 강성 배율 1.2 로 묶는 거리를 0.6 배에 맞춘다
 void OrWriter::tieCard(size_t b, Ledger& led) {
@@ -1372,6 +1374,7 @@ void OrWriter::tieCard(size_t b, Ledger& led) {
     const double sum = realOf(f, 2) + realOf(f, 3);
     const bool open = unread(f, 0) || unread(f, 1) || unread(f, 2) || unread(f, 3);
     double reach = realOf(f, 2) * realOf(f, 3) > 0 ? 0.6 * std::fabs(sum) : 0;
+    if (starts(nameNow(b), "*CONTACT_SPOTWELD")) reach = 0;      // 이 이름에서는 두께를 보지 않는다
     if (nameNow(b).find("SURFACE_TO_SURFACE") != std::string::npos) {
         auto product = [&](size_t scale) { return realOf(f, scale) * realOf(f, 2) + realOf(f, scale + 1) * realOf(f, 3); };
         reach = std::fabs(product(0)) / 2;             // 빈 강성 배율은 0 으로 읽힌다
@@ -1389,6 +1392,9 @@ void OrWriter::tieCard(size_t b, Ledger& led) {
             if (!what.empty()) rewrites_.push_back(B(b).keyword + " 의 " + what + " 로(처음부터 묶이고, 묶는 거리가 두께의 합의 0.6 배가 되게)");
         }
     }
+    if (B(b).keyword.find("_FAILURE") != std::string::npos && whole)
+        if (const std::string l = listed(cells(B(b).begin + static_cast<size_t>(c[0].cardLine[1])), {{0, "FS"}, {1, "FD"}}); !l.empty())
+            led.mark(bi, Cls::Dropped, "깨지는 응력(" + l + ")은 옮기지 못한다 — 깨지지 않는 묶음이 된다");
     if (B(b).keyword.find("TIEBREAK") != std::string::npos) return;      // 규칙의 까닭이 다 말한다
     char distance[32];
     std::snprintf(distance, sizeof distance, "%.4g", reach);
@@ -1599,7 +1605,7 @@ void OrWriter::otherNotes(size_t b, Ledger& led) {
             } else if (intOf(f, 3) || intOf(f, 4)) led.mark(bi, intOf(f, 3) ? Cls::Dropped : Cls::Approx, intOf(f, 3) ? "질량의 시간 곡선(LCID)은 읽히지 않는다" : "질량을 나누는 규칙(MWD)은 읽히지 않는다");
         }
         if (allCut(b)) leaveOut(b, "final masses are read as added masses");
-    } else if (starts(nameNow(b), "*CONTACT_TIED")) {
+    } else if (tieName(nameNow(b))) {
         tieCard(b, led);
     } else if (starts(kw, "*CONTACT_") && kw.find("TIE") == std::string::npos) {
         // 상대 쪽 두께(SBST)만 적으면 변환기가 두께를 켜지 않아 말없이 버려진다(convertcontacts.cxx:403). 기본값인 SFSAT 1.0 을 적으면 켜진다(재 봄)

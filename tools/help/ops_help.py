@@ -3057,7 +3057,7 @@ strict: false            # true = 근사 · 못 옮김이 하나라도 있으면
           "  변수(*PARAMETER 의 값을 풀어 쓰인 자리에 적는다. 정의가 덱과 끌어온 파일에 없는 변수를 쓰는 카드는 빼고 dropped 의 까닭에 그 이름을 적는다 —",
           "  그대로면 말없이 0 으로 읽힌다. & 와 이름 사이를 띄운 칸도 같다. 요소가 쓰는 파트 · 섹션 카드면 rc 1. 정의는 있으나 풀지 못한 이름은 글자를 두고 approx 로 「확인하지 못했다」) ·",
           "  적층 셸의 빈 층 칸과 탄성 층(층이 사라지거나 거절당한다) · 점탄성 재질(*MAT_GENERAL_VISCOELASTIC) ·",
-          "  깨지는 접착(TIEBREAK 접촉 · *CONSTRAINED_TIED_NODES_FAILURE)은 **깨지지 않는** 묶음으로(approx) ·",
+          "  깨지는 접착(TIEBREAK 접촉 · *CONSTRAINED_TIED_NODES_FAILURE)은 **깨지지 않는** 묶음으로(approx) · *CONTACT_TIED_…_FAILURE 도 묶음으로(잃은 FS · FD 는 dropped) ·",
           "  음수 두께로 묶은 두 면(그대로면 닿은 뒤에 묶는 접촉이 되어 발산한다)의 배율과 묶는 거리 ·",
           "  터무니없이 단단한 바닥이 있는 벌점 접촉의 SOFT(그대로면 닿자마자 발산한다). 고친 것은 보고의",
           "  target_detail.rewrites 에 있다",
