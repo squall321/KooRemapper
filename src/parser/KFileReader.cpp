@@ -7,6 +7,8 @@
 #include "parser/IncludeClosure.h"   // readFileWithIncludes — 닫힘을 펼치는 정본
 #include "parser/PartWalk.h"         // 파트 카드 걸음(제목 · SECID)
 #include "util/TempDeck.h"
+#include "cli/ConsoleOutput.h"      // 값을 정하지 못한 절점 · 요소 줄을 말한다
+#include <set>
 #include <filesystem>
 #include "core/Platform.h"
 #include <sstream>
@@ -288,9 +290,36 @@ Mesh KFileReader::readStream(std::istream& file, const std::string& filename) {
     pidHighOrderNodes_.clear();
     {
         std::streampos elemStart = file.tellg();
+        variableMesh_ = false;
         prescanPartSections(file);
         file.clear();
         file.seekg(elemStart);
+        if (variableMesh_ && !meshSolved_) {
+            std::vector<std::string> lines;
+            for (std::string l; std::getline(file, l);) {
+                if (!l.empty() && l.back() == '\r') l.pop_back();
+                lines.push_back(l);
+            }
+            file.clear();
+            file.seekg(elemStart);
+            std::string why;
+            const bool found = include_closure::solveMeshCards(lines, includesOf_, why);
+            static std::set<std::string> said;   // 한 명령이 같은 덱을 여러 번 읽는다
+            if (!why.empty() && said.insert(why).second) ConsoleOutput().warning(why + " — 그 절점 · 요소는 읽지 못했다");
+            if (found) {
+                std::stringstream solved;
+                for (const auto& l : lines) solved << l << '\n';
+                meshSolved_ = true;
+                try {
+                    Mesh m = readStream(solved, filename);
+                    meshSolved_ = false;
+                    return m;
+                } catch (...) {
+                    meshSolved_ = false;
+                    throw;
+                }
+            }
+        }
     }
 
     if (!parseFile(file)) {
@@ -461,6 +490,7 @@ void KFileReader::prescanPartSections(std::istream& file) {
     int mode = 0;          // 0 = 관심 없음, 1 = *PART, 2 = *SECTION_SOLID
     int deckFw = 8;
     bool kwSeen = false;
+    bool mesh = false;     // *NODE · *ELEMENT 블록
     while (std::getline(file, line)) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
         if (mode == 1 && !deckscan::isKeywordLine(line)) { partBlock.push_back(line); continue; }   // 빈 줄도 제목이다
@@ -481,6 +511,7 @@ void KFileReader::prescanPartSections(std::istream& file) {
             if (up.rfind("*PART", 0) == 0) { mode = 1; partBlock = {deckFw >= 20 ? "*KEYWORD LONG=Y" : "*KEYWORD", line}; }
             else if (up.rfind("*SECTION_SOLID", 0) == 0) mode = 2;
             else mode = 0;
+            mesh = up.rfind("*NODE", 0) == 0 || up.rfind("*ELEMENT_", 0) == 0;
             continue;
         }
         if (mode == 2) {
@@ -491,6 +522,7 @@ void KFileReader::prescanPartSections(std::istream& file) {
             if (sid > 0 && ef != 0 && !secElform.count(sid)) secElform[sid] = ef;
             if (sid > 0 && line.find('&') == std::string::npos) sections.insert(sid);   // ELFORM 칸이 `&변수` 면 모르는 섹션이다
         } else {
+            if (mesh && !variableMesh_) variableMesh_ = line.find('&') != std::string::npos || line.find('<') != std::string::npos;
             cardNodes.data(line);
         }
     }

@@ -743,7 +743,7 @@ int run(const std::string& yamlFile, ConsoleOutput& console) {
     };
 
     // ── 1. 읽는다 ────────────────────────────────────────────────────────────
-    include_closure::FlatDeck flat;
+    include_closure::FlatDeck flat, solved;   // solved — 번호나 자리를 `&변수` · `<식>` 으로 적은 절점 · 요소를 값으로 적은 덱(2026-12-28 — 예전엔 그 절점을 옮기지 않았다 · rc 0)
     std::string model = c.model;
     prestress::Bundle bundle;
     try {
@@ -751,6 +751,8 @@ int run(const std::string& yamlFile, ConsoleOutput& console) {
             if (!flat.make(c.model, why)) bad("flatten_includes: " + why);
             if (flat.active()) { model = flat.path(); console.info("flatten_includes: 인클루드 " + std::to_string(flat.files()) + "개를 펼쳐 한 덱으로 낸다"); }
         }
+        if (!solved.makeSolvedMesh(model, why)) warnings.push_back(why);
+        if (solved.active()) model = solved.path();
         inputs.push_back({"deck", base(c.model), util::sha256Hex(prestress::readBytes(c.model)), ""});
         d.view = prestress::openDeck(model);
         std::istringstream in(prestress::readBytes(model));
@@ -913,6 +915,7 @@ int run(const std::string& yamlFile, ConsoleOutput& console) {
             for (const auto& l : L) w.stream() << l << "\n";
             for (const auto& l : tail) w.stream() << l << "\n";
             if (!w.close()) bad("산출을 쓰다 멈췄다: " + path);
+            solved.restoreInto(tmp);
             outputs.push_back({role, path, util::sha256Hex(prestress::readBytes(tmp)), ""});
         };
         const Lines tail = d.tail.empty() ? Lines{"*END"} : d.tail;

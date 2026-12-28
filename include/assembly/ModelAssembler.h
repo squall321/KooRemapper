@@ -532,6 +532,7 @@ private:
     // Base model
     Mesh baseMesh_;
     std::vector<std::string> rawLines_;
+    std::vector<std::pair<std::string, std::string>> variableCards_;   // 값으로 적은 절점 · 요소 줄(적은 글, 덱의 글) — 쓸 때 손대지 않은 줄은 되돌린다(2026-12-28)
     std::string baseModelPath_;   // 인클루드 닫힘을 주 덱 폴더 기준으로 읽으려고(두 로더)
     // 주 덱의 인클루드 닫힘(파일마다 경로·줄, LS-DYNA 가 읽는 차례). 번호 커서가 주 덱과 **같은 스캐너**로
     // 인클루드에 이미 있는 번호까지 세려고 든다 — 쪼개지 않은 같은 덱이면 rawLines_ 에 들어 있었을 줄이다.

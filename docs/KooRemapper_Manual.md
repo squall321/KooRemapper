@@ -1942,6 +1942,15 @@ MID 가 덱과 인클루드에 없으면 `*PART` 와 같은 미정의 참조다(
 번호를 `&변수` · `<식>` 으로 적은 재질 · 섹션 · 열 재질도 `*PARAMETER` 의 값으로 정의로 센다(2026-12-28 — 이 전 판은 그 재질을 쓰는 파트를 「재질 1 이 정의되지 않았습니다」 라며
 `--strict` 에서 rc 1 로 막았다). 값이 다른 번호면 그대로 말한다. 회귀 `test_info_parameter_ids.py`.
 
+번호나 자리를 `&변수` · `<식>` 으로 적은 `*NODE` · `*ELEMENT_*` 줄도 덱과 인클루드의 `*PARAMETER` 값으로 읽는다(2026-12-28). 이 전 판은 그 절점 · 요소를 잃어 멀쩡한 덱을
+「없는 노드를 가리키는 요소」 라며 rc 1 로 막았고, `modelmeta` · `decktables` · `surfview` · `surfmesh` · `section` · `stackdiagram` 은 그 절점 · 요소가 빠진 답을 rc 0 으로 냈다.
+값을 하나로 정할 수 없는 줄은 읽지 않고 첫 줄을 `[WARN]` 으로 말한다. 회귀 `test_read_parameter_ids.py`.
+
+덱을 고쳐 쓰는 명령도 같은 값으로 읽는다. 고치지 않은 줄은 산출에서 덱의 글자(`&변수`) 그대로이고, 고친 줄 · 새 줄은 값으로 적는다(`tetremesh` · `meshfix` 는 모두 값으로 적는다).
+`*PARAMETER` 를 지운 산출처럼 정의가 남지 않으면 그 줄도 값으로 남긴다. 이 전 판은 자리를 0 으로 · 파트를 0 번으로 읽어 `refine` · `split` · `disconnect` · `merge` · `bend` · `squeeze` ·
+`stackwrap` · `cnrb2spring` · `cleanup-nodes` · `pressmap` · `cclip` · `extract-surface` 가 rc 0 으로 다른 덱을 냈다. 그 꼴의 덱으로 만든 산출은 다시 만든다. 회귀
+`test_edit_parameter_ids.py`.
+
 **케이스마다 따로 읽는 카드는 겹침이 아니다(2026-12-26).** `*CASE_BEGIN_n` ~ `*CASE_END_n` 안의 카드와 키워드 줄 끝에 `CID = n` 을 붙인 카드는 그 케이스에서만 읽힌다(Vol_I 7-1 ~
 7-4). 서로 다른 케이스에서만 읽히는 두 정의는 파트 · 섹션 · 재질 · 세트 · 절점 · 요소 어느 번호든 겹침으로 보지 않는다. 케이스 밖의 카드와 케이스 안의 카드, 한 케이스 안의 두 카드는
 예전처럼 겹침이다. 인클루드 안의 카드는 그 `*INCLUDE` 가 읽히는 케이스를 따른다. 이 전 판은 케이스마다 재질을 바꾼 덱을 `--strict` 에서 rc=1 로 막았다. `modelmeta` 도 그런 PID 를

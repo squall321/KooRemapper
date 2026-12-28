@@ -1381,6 +1381,12 @@ int runCnrb2Spring(const std::string& yamlFile, ConsoleOutput& console, bool str
             modelPath = flat.path();
         }
     }
+    KooRemapper::include_closure::FlatDeck solved;   // 번호나 자리를 `&변수` · `<식>` 으로 적은 절점 · 요소도 값으로 읽는다(2026-12-28 — 예전엔 0 으로 읽거나 잃었다 · rc 0)
+    {
+        std::string why;
+        if (!solved.makeSolvedMesh(modelPath, why)) console.warning("[cnrb2spring] " + why);
+        if (solved.active()) modelPath = solved.path();
+    }
 
     std::vector<std::string> lines;
     {
@@ -1429,6 +1435,7 @@ int runCnrb2Spring(const std::string& yamlFile, ConsoleOutput& console, bool str
     if (!out_w.ok()) { console.error("[cnrb2spring] 쓸 수 없습니다: " + outPath); return 1; }
     for (const auto& ln : lines) out << ln << "\n";
     out_w.close();
+    solved.restoreInto(outPath);
     if (const std::string w = KooRemapper::foamref::check("cnrb2spring", modelOrig, outPath); !w.empty()) console.warning(w);
     console.println(cg_fmt("[cnrb2spring] 변환 %d개 -> %s", n, outPath.c_str()));
     return 0;

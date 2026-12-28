@@ -1,5 +1,7 @@
 #include "parser/ShellReader.h"
 #include "parser/DeckScan.h"
+#include "parser/IncludeClosure.h"   // FlatDeck — `&변수` 로 적은 절점 · 요소
+#include "cli/ConsoleOutput.h"
 #include <sstream>
 #include <algorithm>
 #include <cctype>
@@ -24,7 +26,11 @@ ShellMesh ShellReader::readFile(const std::string& filename) {
     currentLine_ = 0;
     linesProcessed_ = 0;
 
-    std::ifstream file(filename, std::ios::binary);
+    include_closure::FlatDeck solved;   // 번호나 자리를 `&변수` · `<식>` 으로 적은 절점 · 요소도 값으로 읽는다(2026-12-28)
+    std::string why;
+    if (!solved.makeSolvedMesh(filename, why)) ConsoleOutput().warning(why);
+
+    std::ifstream file(solved.active() ? solved.path() : filename, std::ios::binary);
     if (!file.is_open()) {
         errorMessage_ = "Cannot open file: " + filename;
         throw std::runtime_error(errorMessage_);

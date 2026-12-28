@@ -557,6 +557,13 @@ bool ModelAssembler::loadBaseModel(const std::string& filename, bool ownEidCheck
         rawLines_.push_back(line);
     }
     file.close();
+    {   // 번호나 자리를 `&변수` · `<식>` 으로 적은 절점 · 요소 — 리더가 읽은 값을 줄에도 적는다(줄에서 번호를 찾는 op 이 놓치지 않게)
+        std::string why;   // 값을 정하지 못한 줄은 리더가 말했다
+        variableCards_.clear();
+        include_closure::solveMeshCards(rawLines_, src, why, &variableCards_);
+        if (!variableCards_.empty())
+            ConsoleOutput().info("절점 · 요소의 `&변수` · `<식>` " + std::to_string(variableCards_.size()) + " 줄을 *PARAMETER 의 값으로 읽었다 — 이 명령이 고친 줄은 산출에 값으로 적는다");
+    }
 
     // 3. Track max IDs
     maxNodeId_ = baseMesh_.getMaxNodeId();
@@ -10207,6 +10214,7 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
     //   `\n` 을 붙이므로, 개행 없이 끝나던 덱에 하나가 생겼다 — 무편집 진입점(`identity`)으로 재보니
     //   그것 하나로 sha256 이 달랐다(plan2 P1-1 ③). 원본에 없었으면 마지막 하나를 뗀다.
     std::string outBody = output.str();
+    include_closure::restoreMeshCards(outBody, baseModelPath_, variableCards_);
     if (!deckFinalNewline_ && !outBody.empty() && outBody.back() == '\n') outBody.pop_back();
     outFile << deck_newline::apply(outBody, deckNewline_);
     {

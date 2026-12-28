@@ -19,6 +19,9 @@
 #include <cstdint>
 #include <cstdio>
 #include <system_error>
+#include <sstream>
+#include <unordered_map>
+#include <utility>
 
 namespace KooRemapper {
 namespace include_closure {
@@ -633,43 +636,95 @@ bool FlatDeck::make(const std::string& mainPath, std::string& why) {
     return true;
 }
 
-bool FlatDeck::makeSolvedMesh(const std::string& mainPath, std::string& why) {
-    main_ = mainPath;
-    const auto open = [](const std::string& l) { return l.find_first_of("&<") != std::string::npos && l[0] != '$'; };
-    const auto meshBlock = [](const std::string& kwLine) {
-        const std::string kw = deckscan::kwBare(deckscan::keywordToken(kwLine));
-        return kw.rfind("*NODE", 0) == 0 || kw.rfind("*ELEMENT_", 0) == 0;
-    };
-    bool mesh = false, any = false;
-    std::ifstream in(mainPath, std::ios::binary);
-    for (std::string l; !any && std::getline(in, l);) {
-        if (!deckscan::isKeywordLine(l)) any = mesh && open(l);
-        else if (deckscan::kwBare(deckscan::keywordToken(l)) == "*END") break;
-        else mesh = meshBlock(l);
-    }
-    std::vector<std::string> L;
-    if (!any || !mainDeckLines(mainPath, L)) return true;
-    const int fw = deckFieldWidth(L);
+namespace {
+bool openCard(const std::string& l) { return l.find_first_of("&<") != std::string::npos && l[0] != '$'; }
+bool meshBlock(const std::string& kwLine) {
+    const std::string kw = deckscan::kwBare(deckscan::keywordToken(kwLine));
+    return kw.rfind("*NODE", 0) == 0 || kw.rfind("*ELEMENT_", 0) == 0;
+}
+}  // namespace
+
+bool solveMeshCards(std::vector<std::string>& L, const std::string& mainPath, std::string& why, std::vector<std::pair<std::string, std::string>>* was) {
+    why.clear();
     std::vector<std::string> cards, params;
     std::vector<size_t> at;                                    // cards 의 줄 → 덱의 줄
-    mesh = false;
+    bool mesh = false, any = false;
     const size_t end = std::min(deckscan::firstEndLine(L), L.size());
+    for (size_t i = 0; i < end && !any; ++i) {
+        if (deckscan::isKeywordLine(L[i])) mesh = meshBlock(L[i]);
+        else any = mesh && openCard(L[i]);
+    }
+    if (!any) return false;
+    const int fw = deckFieldWidth(L);
+    mesh = false;
     for (size_t i = 0; i < end; ++i) {
         if (deckscan::isKeywordLine(L[i])) mesh = meshBlock(L[i]);
         if (mesh || isKeywordCardLine(L[i])) { cards.push_back(L[i]); at.push_back(i); }   // *KEYWORD 는 폭을 말한다
     }
     mergemat::parameterBlocks(L, fw, params);
-    mergemat::includedParameterBlocks(mainPath, fw, params);   // 정의는 인클루드에 있을 수 있다
+    try {
+        if (!mainPath.empty()) mergemat::includedParameterBlocks(mainPath, fw, params);   // 정의는 인클루드에 있을 수 있다
+    } catch (const TooLarge&) {}
     const auto solved = mergemat::withParameterValues(cards, params, true);
     for (size_t k = 0; k < solved.size(); ++k) {
-        if (open(solved[k]) && !deckscan::isKeywordLine(solved[k])) {
+        if (why.empty() && openCard(solved[k]) && !deckscan::isKeywordLine(solved[k]))
             why = "절점 · 요소를 `&변수` 나 `<식>` 으로 적은 줄의 값을 정할 수 없다 — 줄 " + std::to_string(at[k] + 1) + " 「" + trimBoth(solved[k]) +
                   "」(*PARAMETER 에 정의가 없거나 · 정의마다 값이 다르거나 · _LOCAL 이거나 · 칸에 들어가지 않는다). 그 칸을 수로 적어 주십시오";
-            return false;
-        }
+        if (was && L[at[k]] != solved[k]) was->emplace_back(solved[k], L[at[k]]);
         L[at[k]] = solved[k];
     }
-    return write(L, "매개변수를 값으로 적은 덱", why);
+    return true;
+}
+
+void restoreMeshCards(std::string& body, const std::string& mainPath, const std::vector<std::pair<std::string, std::string>>& was) {
+    if (was.empty()) return;
+    const std::unordered_map<std::string, std::string> back(was.begin(), was.end());
+    std::vector<std::string> now;
+    std::istringstream in(body);
+    for (std::string l; std::getline(in, l);) now.push_back(l);
+    auto old = now;
+    bool mesh = false;
+    for (auto& l : old) {
+        if (deckscan::isKeywordLine(l)) mesh = meshBlock(l);
+        else if (const auto it = mesh ? back.find(l) : back.end(); it != back.end()) l = it->second;
+    }
+    auto again = old;
+    std::string why, out;
+    if (old == now || !solveMeshCards(again, mainPath, why) || again != now) return;
+    for (const auto& l : old) out += l + "\n";
+    if (!body.empty() && body.back() != '\n') out.pop_back();
+    body = std::move(out);
+}
+
+bool FlatDeck::makeSolvedMesh(const std::string& mainPath, std::string& why) {
+    main_ = mainPath;
+    bool mesh = false, any = false;
+    std::ifstream in(mainPath, std::ios::binary);
+    for (std::string l; !any && std::getline(in, l);) {
+        if (!deckscan::isKeywordLine(l)) any = mesh && openCard(l);
+        else if (deckscan::kwBare(deckscan::keywordToken(l)) == "*END") break;
+        else mesh = meshBlock(l);
+    }
+    std::vector<std::string> L;
+    if (!any || !mainDeckLines(mainPath, L) || !solveMeshCards(L, mainPath, why, &was_)) return true;
+    return why.empty() && write(L, "매개변수를 값으로 적은 덱", why);
+}
+
+void FlatDeck::restoreInto(const std::string& outPath) const {
+    if (was_.empty()) return;
+    std::ifstream in(outPath, std::ios::binary);
+    std::stringstream all;
+    all << in.rdbuf();
+    in.close();
+    std::string body = all.str();
+    const DeckNewline nl = deck_newline::detect(main_);
+    if (nl == DeckNewline::CRLF) body.erase(std::remove(body.begin(), body.end(), '\r'), body.end());   // DeckWriter 가 되붙인다
+    const std::string before = body;
+    restoreMeshCards(body, main_, was_);
+    if (body == before) return;
+    DeckWriter w(outPath, nl);
+    w.stream() << body;
+    w.close();
 }
 
 bool FlatDeck::write(const std::vector<std::string>& lines, const std::string& what, std::string& why) {

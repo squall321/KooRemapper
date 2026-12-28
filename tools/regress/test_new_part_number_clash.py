@@ -14,7 +14,7 @@
   N-3 ★절점 강체의 번호가 「최대값 다음」 이면 새 파트는 그 다음 번호 — op 마다 · 폭마다 · 옵션 꼴마다(쌓은 둘째 정의) · 인클루드 · 매개변수
   N-4 절점 강체의 번호가 멀리 있으면 새 파트의 번호는 그대로(최대값 다음)다
   N-5 ★merge 의 new_mid 가 쓰는 재질 번호다 — rc 1 · 산출 없음
-  N-6 ★refine · split 이 지울 요소의 번호를 `&변수` 로 적었다 — rc 1 · 산출 없음
+  N-6 ★refine · split 이 지울 요소의 번호를 `&변수` 로 적었다 — 값으로 읽어 그 요소를 지운다. 값을 정할 수 없으면 rc 1 · 산출 없음
 
 usage: test_new_part_number_clash.py <KooRemapper 바이너리>
 """
@@ -151,7 +151,12 @@ def main():
     for op, ops in (("refine", "  - type: refine\n    ratio: 2\n    target_pid: %d\n"), ("split", "  - type: split\n    direction: z\n    divisions: 2\n    target_pid: %d\n")):
         c.put("d.k", re.sub(r"(?m)^ {7}3 {7}3 ", "     &NE       3 ", text, count=1))
         rc, log, out = c.op("d.k", ops % 3)
-        c.check("★N-6 %s · 지울 요소 3 을 &NE 로 적었다 — rc 1 · 산출 없음(예전엔 옛 요소가 자식과 겹쳐 남았다)" % op, rc == 1 and out is None and "수로 적어 주십시오" in log, (rc, log[-400:]))
+        c.check("★N-6 %s · 지울 요소 3 을 &NE 로 적었다 — 그 요소가 지워진다(예전엔 옛 요소가 자식과 겹쳐 남았다)" % op,
+                rc == 0 and out is not None and "&NE" not in open(c.path("out.k"), encoding="utf-8").read() and 3 not in out.elems, (rc, log[-400:]))
+        c.put("d.k", re.sub(r"(?m)^ {7}3 {7}3 ", "     &NX       3 ", text, count=1))
+        rc, log, out = c.op("d.k", ops % 3)
+        c.check("★N-6 %s · 정의가 없는 &NX — rc 1 · 산출 없음" % op, rc == 1 and out is None and "값을 정할 수 없다" in log, (rc, log[-400:]))
+        c.put("d.k", re.sub(r"(?m)^ {7}3 {7}3 ", "     &NE       3 ", text, count=1))
         rc, log, out = c.op("d.k", ops % 1)
         c.check("N-6 %s · 다른 파트의 요소를 지울 때는 그대로 된다" % op, rc == 0 and out is not None and "&NE" in open(c.path("out.k"), encoding="utf-8").read(), (rc, log[-400:]))
 

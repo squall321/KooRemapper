@@ -993,6 +993,12 @@ int runCclip(const std::string& yamlFile, ConsoleOutput& console) {
             modelPath = flat.path();
         }
     }
+    KooRemapper::include_closure::FlatDeck solved;   // 번호나 자리를 `&변수` · `<식>` 으로 적은 절점 · 요소도 값으로 읽는다(2026-12-28 — 예전엔 0 으로 읽거나 잃었다 · rc 0)
+    {
+        std::string why;
+        if (!solved.makeSolvedMesh(modelPath, why)) console.warning("[cclip] " + why);
+        if (solved.active()) modelPath = solved.path();
+    }
 
     // Parse mesh (nodes/elements/parts/materials)
     KFileReader reader;
@@ -1809,6 +1815,7 @@ int runCclip(const std::string& yamlFile, ConsoleOutput& console) {
     std::ostream& of = of_w.stream();
     for (const auto& l : lines) of << l << "\n";
     of_w.close();
+    solved.restoreInto(outPath);
     if (const std::string w = KooRemapper::foamref::check("cclip", modelOrig, outPath); !w.empty()) console.warning(w);
     {   // 새 형상 경고(A4) — 이 실행이 낸 클립 절점 수
         const long long made = nextNid - nextNid0;

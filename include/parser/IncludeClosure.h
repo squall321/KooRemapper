@@ -215,6 +215,13 @@ bool clobberPair(const std::vector<std::string>& writes, const std::vector<std::
 // 카드 2 로 본다(리더의 `prescanPartSections` 와 같은 규칙). `read` 가 담은 줄을 본다(`readPaths` 판은 줄이 없다).
 std::string partFile(const Closure& c, int pid);
 
+// 덱 줄(mainPath — 주 덱의 자리)에서 *NODE · *ELEMENT 블록의 `&변수` · `<식>` 을 *PARAMETER 의 값(그 줄들과 인클루드)으로 제자리에 적는다. 그런 줄이 있었으면 true.
+// 값을 하나로 정할 수 없는 줄은 그대로 두고 첫 줄의 까닭을 why 에 적는다(없으면 빈 글). mainPath 가 비면 인클루드를 보지 않는다. was — 바꾼 줄마다 (바꾼 글, 원래 글)
+bool solveMeshCards(std::vector<std::string>& lines, const std::string& mainPath, std::string& why,
+                    std::vector<std::pair<std::string, std::string>>* was = nullptr);
+// solveMeshCards 가 바꾼 줄 가운데 body(쓸 덱 전문)에 그대로 남은 것을 원래 글(`&변수`)로 되돌린다. 되돌린 덱을 다시 풀어 같은 값이 나올 때만 한다(정의가 빠졌으면 값 그대로)
+void restoreMeshCards(std::string& body, const std::string& mainPath, const std::vector<std::pair<std::string, std::string>>& was);
+
 // 펼친 덱을 **주 덱 옆** 임시 파일로 쓴다 — 줄을 읽는 op 이 그 경로를 그대로 읽게 하려는 것이다(상대 경로 기준인 폴더가 같다).
 // 이름은 `.<줄기>.kr_tmp_flat_<시각>_<주소>.k`(`.kr_tmp_` 표지 — 플랫폼이 산출로 올리지 않는다 · 2026-11-08) · 개행은 주 덱을 따른다. 소멸자가 지운다. 인클루드가 없으면 `active()` 가 거짓이고
 // `path()` 는 주 덱 그대로다(파일을 쓰지 않는다). ⚠ `make` 를 부르기 전의 `path()` 는 비어 있다 — 부르는 쪽은
@@ -230,6 +237,7 @@ public:
     // 펼치는 대신 *NODE · *ELEMENT 블록의 `&변수` · `<식>` 을 값으로 적은 사본을 쓴다 — 메시를 다시 쓰는 op 의 리더(tetremesh · meshfix)는 수만 읽어 그 절점 · 요소를
     // 잃었다(2026-12-28). 그런 줄이 없으면 true(활성 아님 — 흘려 읽기만 한다). 값을 정할 수 없는 칸이 있으면 false 와 까닭.
     bool makeSolvedMesh(const std::string& mainPath, std::string& why);
+    void restoreInto(const std::string& outPath) const;   // 쓴 덱에 그대로 남은 줄을 원래 글로 되돌린다(`restoreMeshCards`) — 줄을 고쳐 쓰는 단독 op 이 산출을 닫은 뒤 부른다
     bool active() const { return !tmp_.empty(); }
     const std::string& path() const { return active() ? tmp_ : main_; }
     size_t files() const { return files_; }     // 펼쳐 넣은 인클루드 파일 수
@@ -237,6 +245,7 @@ private:
     bool write(const std::vector<std::string>& lines, const std::string& what, std::string& why);   // 임시 덱 — what 은 까닭의 글에 쓴다
     std::string main_, tmp_;
     size_t files_ = 0;
+    std::vector<std::pair<std::string, std::string>> was_;
 };
 
 // 닫힘의 인클루드 파일마다 주 덱과 **같은 리더**(`KFileReader`)로 센 최대값 — 노드·요소·파트(·파트의 SECID)·재질.

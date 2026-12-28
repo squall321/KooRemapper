@@ -84,6 +84,7 @@ std::string yamlValue(const std::string& s) {
 
 struct Opts {
     std::string model, output, reportPath;
+    std::string solved;                     // DeckFile::solved 와 같다
     std::string mode = "report";            // report(기본) | safe | force
     std::vector<std::string> keepKeywords;
     bool pruneSets = true;
@@ -151,7 +152,12 @@ struct SectionMap {
 // 주 덱과 닫힘의 파일들 — 정본이 LS-DYNA 가 읽는 차례(깊이 우선)로 낸다. 주 덱이 맨 앞이다.
 // `sign` 은 `*INCLUDE +` · `-` 로 받은 폭 부호 — 흘려 읽는 쪽이 키워드 줄마다 `signedKeyword` 로 그 폭을 읽는다(2026-12-23 — 예전엔
 // 주 덱 폭으로 읽어 인클루드의 요소가 쓰는 절점을 고아로 지웠다).
-struct DeckFile { std::string path; char sign = 0; };
+struct DeckFile {
+    std::string path;
+    char sign = 0;
+    std::string solved;   // 절점 · 요소의 `&변수` 를 값으로 적은 사본(주 덱만) — 여는 것은 이것이고 말은 path 로 한다
+    const std::string& opened() const { return solved.empty() ? path : solved; }
+};
 
 // 파일 하나만 훑는다 — 인클루드는 따라가지 않는다(닫힘은 정본 `include_closure::readPaths` 가 정하고 호출자가 파일마다 부른다).
 // ★섹션은 한 키워드 아래 쌓인 묶음까지 읽는다(정본 `solidSectionElforms` · 2026-12-26). 예전엔 첫 묶음의 ELFORM 만 읽어, 둘째 묶음을 쓰는 20 절점 파트의
@@ -193,15 +199,15 @@ void scanSectionsStream(std::istream& in, char sign, SectionMap& sm) {
 }
 
 void scanSections(const DeckFile& file, SectionMap& sm) {
-    std::ifstream in(file.path);
+    std::ifstream in(file.opened());
     if (!in.is_open()) return;
     KooRemapper::yamlSkipBOM(in);   // 맨 앞 BOM 은 건너뛴다(정본 닫힘 · 주 덱 리더와 같다) — 안 떼면 첫 줄이 키워드로 안 읽힌다
     scanSectionsStream(in, file.sign, sm);
 }
 
 std::vector<DeckFile> deckFiles(const std::string& mainPath, const KooRemapper::include_closure::Closure& c) {
-    std::vector<DeckFile> out{{mainPath, 0}};
-    for (const auto& f : c.files) out.push_back({f.path, f.sign});
+    std::vector<DeckFile> out{{mainPath, 0, {}}};
+    for (const auto& f : c.files) out.push_back({f.path, f.sign, {}});
     return out;
 }
 
@@ -471,7 +477,7 @@ void scanRefsStream(std::istream& in, const std::string& path, char sign, bool i
 
 void scanRefs(const DeckFile& file, bool isMain, const Opts& o,
               const std::map<int, int>& pidNodes, Scan& sc, long long& paramRefLines) {
-    std::ifstream in(file.path);
+    std::ifstream in(file.opened());
     if (!in.is_open()) return;
     KooRemapper::yamlSkipBOM(in);   // 맨 앞 BOM 은 건너뛴다(scanSections 와 같다)
     scanRefsStream(in, file.path, file.sign, isMain, o, pidNodes, sc, paramRefLines);
@@ -596,7 +602,7 @@ struct Box {
 
 // 파일 하나만 본다 — 닫힘의 파일마다 호출자가 부른다(정본 닫힘과 같은 파일 · 같은 차례).
 void bboxAfterFile(const DeckFile& file, int deckFw, const std::vector<int>& del, Box& box) {
-    std::ifstream in(file.path);
+    std::ifstream in(file.opened());
     if (!in.is_open()) return;
     KooRemapper::yamlSkipBOM(in);   // 맨 앞 BOM 은 건너뛴다(scanSections 와 같다)
     std::string line, kw;
@@ -639,7 +645,7 @@ bool rewriteDeck(const Opts& o, const Scan& sc, const std::vector<int>& del,
                  const std::map<int, bool>& setDirty, ConsoleOutput& console,
                  long long& deletedNodeLines, std::vector<PrunedSet>& pruned,
                  long long& setsEmptied) {
-    std::ifstream in(o.model);
+    std::ifstream in(o.solved.empty() ? o.model : o.solved);
     if (!in.is_open()) { console.error("Cannot reopen model: " + o.model); return false; }
     KooRemapper::yamlSkipBOM(in);   // 맨 앞 BOM 은 건너뛴다(scanSections 와 같다) — 산출에 싣지 않는다
     KooRemapper::DeckWriter w(o.output, KooRemapper::deck_newline::detect(o.model));
@@ -963,7 +969,7 @@ int runCleanupNodes(const std::string& yamlFile, ConsoleOutput& console) {
     //    깊이 상한 · 순환을 정한다. 이 op 은 덱을 담지 않으므로 차례와 경로만 받아 파일마다 흘려 읽는다.
     //    예전 자기 재귀(8단)는 9단째 인클루드를 「읽었다」고 세면서 훑지 않아 거기 요소가 쓰는 절점을 **지웠다**(rc 0 실측).
     const auto clo = KooRemapper::include_closure::readPaths(o.model);
-    const std::vector<DeckFile> files = deckFiles(o.model, clo);
+    std::vector<DeckFile> files = deckFiles(o.model, clo);
     // ★쓸 파일(산출 · 보고)이 읽는 덱(주 덱 · 인클루드)과 같으면 거절한다 — 고쳐 쓰기는 산출을 열어(잘라 비워) 놓고 주 덱을 다시 흘려
     //   읽는다. 같은 파일이면 입력이 0 바이트가 되고 되읽기도 빈 덱을 보아 rc 0 이었다. 인클루드 · 보고는 다 읽은 뒤에 그 입력을
     //   덮는다(2026-11-07 검토 #6). 설정 YAML · 이름이 가리킨 경로(깊이 상한을 넘은 것) · 따라가지 않는 변형 인클루드의 파일도 덮지
@@ -990,6 +996,12 @@ int runCleanupNodes(const std::string& yamlFile, ConsoleOutput& console) {
     }
 
     // ── 패스 0·1 ─────────────────────────────────────────────────────────────
+    KooRemapper::include_closure::FlatDeck solved;   // 번호를 `&변수` · `<식>` 으로 적은 절점 · 요소도 값으로 읽는다(2026-12-28 — 예전엔 그 요소가 쓰는 절점을 지웠다 · rc 0)
+    {
+        std::string why;
+        if (!solved.makeSolvedMesh(o.model, why)) console.warning("[cleanup-nodes] " + why);
+        if (solved.active()) files[0].solved = o.solved = solved.path();
+    }
     SectionMap sm;
     for (const auto& f : files) scanSections(f, sm);
     const std::map<int, int> pidNodes = buildPidNodes(sm);
@@ -1123,6 +1135,7 @@ int runCleanupNodes(const std::string& yamlFile, ConsoleOutput& console) {
                               " · 그 밖에 지킨 절점 미정의 " + std::to_string(vr.undefKept) +
                               " (첫 건 NID " + std::to_string(vr.firstUndefined) + ")");
         }
+        solved.restoreInto(o.output);
     }
 
     // ── 리포트 JSON ──────────────────────────────────────────────────────────
