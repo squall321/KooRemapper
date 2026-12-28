@@ -706,6 +706,7 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console, bool strictNoW
     // --- Phase 2: Process each merge group ---
     // 커서는 long long — 최대값이 정수 상한이면 `+ 1` 이 넘쳐 음수 MID 의 재질 카드를 냈다(2026-11-22). 끝 번호는 쓰기 전에 본다
     std::vector<std::pair<std::string, std::vector<KooRemapper::mergemat::Expansion>>> inclExpansions;   // 인클루드 파일의 열팽창 카드
+    std::vector<std::string> inclParams;   // 인클루드 파일의 *PARAMETER
     {   // 새 번호의 바닥 — 솔리드 · `*PART` 만이 아니라 덱의 모든 요소 족 · 모르는 재질 · 인클루드 안의 번호까지 본다(2026-12-23 · assemble 의 merge 와 같다).
         // 예전엔 셸 · 보 · 인클루드의 번호를 새 요소 · 파트 · 재질이 다시 냈다(rc 0)
         const auto incl = KooRemapper::include_closure::readScan(modelPathRun, mdl.rawLines);
@@ -725,6 +726,8 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console, bool strictNoW
         };
         raise(mdl.rawLines);
         for (const auto& f : incl.files) raise(f.lines);
+        for (const auto& f : incl.files)
+            KooRemapper::mergemat::parameterBlocks(f.lines, KooRemapper::deckFieldWidth(KooRemapper::hasKeywordCard(f.lines) ? f.lines : mdl.rawLines), inclParams);
         for (const auto& f : incl.files) {
             const auto x = KooRemapper::mergemat::expansions(f.lines, KooRemapper::deckFieldWidth(mdl.rawLines));
             if (!x.empty()) inclExpansions.emplace_back(f.path, x);
@@ -1100,7 +1103,7 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console, bool strictNoW
         pidRefOk = ma.processDeadReferences(
             mdl.rawLines, deadPids, deadEids, deadNodes, newPids, "merge",
             (cfg.pidRefs == KooRemapper::PidRefPolicy::WARN) ? "warn" : "strict",
-            pidRefAddedBlocks, pidRefBlock, pidRefLines);
+            pidRefAddedBlocks, pidRefBlock, pidRefLines, inclParams);
     }
 
     if (!pidRefOk && cfg.strictNoWrite) {

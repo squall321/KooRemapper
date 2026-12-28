@@ -429,7 +429,8 @@ public:
                                const std::string& policy,
                                std::vector<std::string>& addedBlocks,
                                std::string& headerBlock,
-                               std::vector<std::string>& consoleLines);
+                               std::vector<std::string>& consoleLines,
+                               const std::vector<std::string>& includedParams = {});   // 인클루드의 *PARAMETER 블록(`mergemat::parameterBlocks`)
 
     // 파트를 통째로 다른 조각으로 갈아 끼운 자리(place_fragment · 2026-12-24)의 같은 처리 — 층이 없으니 접촉 외피를 따지지 않고 새 PID 전부로
     // 옮긴다(파트 세트 네 꼴 · 접촉의 파트 면 · 파트 초기 속도 · 파트 감쇠 · 파트 이력). 새 조각의 절점 · 요소는 옛것과 짝이 없으니 옛 절점 · 요소를
@@ -853,6 +854,9 @@ private:
                             const std::vector<int>& newPids,
                             const std::set<size_t>& skip,
                             std::vector<PidRefFinding> moved);
+    // 덱과 인클루드의 *PARAMETER 블록 — `&변수` 로 적은 번호 칸의 값을 얻을 때
+    std::vector<std::string> parameterLines() const;
+    std::vector<std::string> includedParams_;   // 자기 구현으로 덱을 쓰는 경로가 넘긴 인클루드의 것
     // 찾은 것을 pidRefFindings_ 에 담고 콘솔에 요약한다(스캔이 없을 때도 쓴다)
     void reportPidRefFindings(const std::string& opName,
                               std::vector<PidRefFinding>& found,

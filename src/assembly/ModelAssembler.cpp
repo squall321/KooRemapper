@@ -3566,6 +3566,54 @@ const char* const kMaybeSkipKws[] = {
     "*INITIAL_STRAIN", "*INITIAL_FOAM", "*SET_", "*CONTACT",
 };
 
+// `&변수` · `<식>` 으로 적은 줄을 값으로 적은 줄로 잠깐 바꿔 둔다(벗어나면 되돌린다) — 끊긴 참조를 찾는 걸음이 숫자로 적은 카드처럼 본다. 예전엔 그 칸을 읽지 못해
+// 비운 파트를 가리키는 카드가 말없이 남았다(rc 0 · 2026-12-28)
+struct RsSolvedLines {
+    std::vector<std::string>& lines;
+    std::map<size_t, std::string> raw;   // 바꾼 줄 → 원래 글
+    std::vector<size_t> unsolved;        // 파트를 가리킬 수 있는 카드 가운데 값을 하나로 정하지 못한 칸이 있는 줄
+    static bool cell(const std::string& f) { return f.size() > 1 && (f[0] == '<' || (f[0] == '&' && std::isalpha(static_cast<unsigned char>(f[1])))); }
+    RsSolvedLines(std::vector<std::string>& L, const std::vector<RsBlock>& blocks, const std::function<std::vector<std::string>()>& params) : lines(L) {
+        const int fw = deckFieldWidth(L);
+        std::vector<std::string> ask{fw >= 20 ? "*KEYWORD LONG=Y" : fw == 10 ? "*KEYWORD I10=Y" : "*KEYWORD"};
+        std::vector<std::pair<size_t, const RsBlock*>> at{{0, nullptr}};
+        for (const auto& b : blocks) {
+            if (rsStarts(b.kw, "*PARAMETER") || std::none_of(b.data.begin(), b.data.end(), [&](size_t i) { return L[i].find_first_of("&<") != std::string::npos; })) continue;
+            ask.push_back(L[b.kwLine]);
+            at.push_back({0, nullptr});
+            for (size_t i : b.data) { ask.push_back(L[i]); at.push_back({i, &b}); }
+        }
+        if (ask.size() == 1) return;
+        const auto solved = mergemat::withParameterValues(ask, params());
+        const auto card1 = rsContactCard1(L);
+        // 풀지 못한 칸 가운데 파트를 가리킬 수 있는 자리 — 마찰 · 시간 칸이 비었다고 말하면 까닭이 거짓이 된다
+        auto partCell = [&](const RsBlock& b, size_t li) {
+            const auto f = rsCardFields(L[li], b.w);
+            auto at = [&](int q) { return q >= 0 && q < static_cast<int>(f.size()) && cell(f[static_cast<size_t>(q)]); };
+            if (rsStarts(b.kw, "*CONTACT")) { const auto c = card1.find(b.kwLine); return c != card1.end() && c->second == li && (at(0) || at(1) || at(2) || at(3)); }
+            for (const auto& s : kScalarPidKws) if (rsStarts(b.kw, s.prefix)) return at(s.fields[0]) || at(s.fields[1]);
+            return (rsStarts(b.kw, "*SET_PART") || rsStarts(b.kw, "*DATABASE_HISTORY_PART") || rsStarts(b.kw, "*ELEMENT_MASS")) && std::any_of(f.begin(), f.end(), cell);
+        };
+        for (size_t k = 1; k < ask.size(); ++k) {
+            const RsBlock* b = at[k].second;
+            if (!b) continue;
+            if (solved[k] != ask[k]) { raw.emplace(at[k].first, ask[k]); L[at[k].first] = solved[k]; }
+            if (partCell(*b, at[k].first)) unsolved.push_back(at[k].first);
+        }
+    }
+    ~RsSolvedLines() { restore(); }
+    void restore() { for (auto& kv : raw) lines[kv.first] = kv.second; raw.clear(); }   // 줄 수가 바뀌는 고쳐 쓰기 앞에서 부른다
+    RsSolvedLines(const RsSolvedLines&) = delete;
+    RsSolvedLines& operator=(const RsSolvedLines&) = delete;
+    const std::string& text(size_t i) const { const auto it = raw.find(i); return it == raw.end() ? lines[i] : it->second; }
+    std::string note(size_t i) const { return raw.count(i) ? " (번호를 매개변수로 적은 줄 — 값으로 풀면 「" + deckscan::trim(lines[i]) + "」)" : std::string(); }
+    std::string unsolvedNote(const std::string& op) const {
+        std::string s;
+        for (size_t k = 0; k < unsolved.size() && k < 10; ++k) s += (k ? " · " : "") + std::to_string(unsolved[k] + 1);
+        return unsolved.empty() ? s : "[WARN] " + op + ": 매개변수로 적은 칸의 값을 *PARAMETER 에서 하나로 정하지 못해 비운 파트를 가리키는지 보지 못한 줄 " + std::to_string(unsolved.size()) + " — line " + s +
+                                          (unsolved.size() > 10 ? " …" : "") + ". 번호를 수로 적거나 *PARAMETER 를 고치세요";
+    }
+};
 
 // 카드의 MID 칸이 숫자면 그 값, 아니면 0(자리표시·라벨)
 int matCardLiteralMid(const std::string& label) {
@@ -4382,8 +4430,10 @@ bool ModelAssembler::processDeadReferences(std::vector<std::string>& lines,
                                            const std::string& policy,
                                            std::vector<std::string>& addedBlocks,
                                            std::string& headerBlock,
-                                           std::vector<std::string>& consoleLines) {
+                                           std::vector<std::string>& consoleLines,
+                                           const std::vector<std::string>& includedParams) {
     rawLines_ = lines;
+    includedParams_ = includedParams;
     infoMessages.clear();
     initMaxSetIdFromRawLines();
     pidRefFindings_.clear();
@@ -5919,8 +5969,19 @@ void ModelAssembler::scanDeadReferences(const std::string& opName,
     }
 
     const auto blocks = rsCollectBlocks(rawLines_);
+    const RsSolvedLines solved(rawLines_, blocks, [&]() { return parameterLines(); });
+    if (const std::string w = solved.unsolvedNote(opName); !w.empty() && !deadPids.empty()) infoMessages.push_back(w);
     std::vector<bool> handled(blocks.size(), false);
     std::set<std::pair<int, std::string>> seen;   // (줄, 축) 중복 방지
+    // 이관은 숫자로 적은 칸만 옮긴다 — 한 줄의 다른 칸을 옮겼어도 매개변수로 적은 칸이 비운 파트를 가리키면 남은 자리다
+    auto paramLeft = [&](const std::string& axis, size_t li) {
+        const auto it = solved.raw.find(li);
+        if (axis != "PID" || it == solved.raw.end()) return false;
+        for (const auto& f : found) if (f.line == static_cast<int>(li) + 1 && f.grade != "moved") return false;   // 이유를 적었다
+        const auto a = rsCardFields(it->second), v = rsCardFields(rawLines_[li]);
+        for (size_t q = 0; q < a.size() && q < v.size(); ++q) if (RsSolvedLines::cell(a[q]) && deadPids.count(rsIntField(v, q))) return true;
+        return false;
+    };
     // 아래 걸음은 블록마다 `g_rsCw` 를 그 블록의 칸 폭(키워드 끝 `+` `-` `%`)으로 둔다 — 예전엔 덱 폭 하나로 읽어 표준 덱의 `+` 블록에 든
     // 죽은 PID 를 rc 0 으로 못 봤다(2026-12-22)
 
@@ -5949,16 +6010,16 @@ void ModelAssembler::scanDeadReferences(const std::string& opName,
 
     auto add = [&](const std::string& axis, const std::string& kw, size_t li,
                    const char* grade, const std::string& advice) {
-        if (skip.count(li)) return;      // 이관이 이미 고치거나 이유를 적은 줄이다
+        if (skip.count(li) && !paramLeft(axis, li)) return;      // 이관이 이미 고치거나 이유를 적은 줄이다
         int lineNo = static_cast<int>(li) + 1;
         if (!seen.insert({lineNo, axis}).second) return;
         PidRefFinding f;
         f.axis = axis;
         f.keyword = kw;
         f.line = lineNo;
-        f.text = rawLines_[li];
+        f.text = solved.text(li);
         f.grade = grade;
-        f.advice = placed_ && axis == "PID" && f.grade != "maybe" ? "비운 파트를 가리킵니다 — 새 조각에 옮길지 지울지 정해 직접 고치세요" : advice;
+        f.advice = (placed_ && axis == "PID" && f.grade != "maybe" ? "비운 파트를 가리킵니다 — 새 조각에 옮길지 지울지 정해 직접 고치세요" : advice) + solved.note(li);
         found.push_back(f);
     };
     auto isDead = [](const std::set<int>& s, int v) { return v > 0 && s.count(v) > 0; };
@@ -6250,6 +6311,14 @@ void ModelAssembler::scanDeadReferences(const std::string& opName,
     }
 
     reportPidRefFindings(opName, found, deadPids, newPids);
+}
+
+std::vector<std::string> ModelAssembler::parameterLines() const {
+    std::vector<std::string> out = includedParams_;
+    const int fw = deckFieldWidth(rawLines_);
+    mergemat::parameterBlocks(rawLines_, fw, out);
+    for (const auto& f : incl_.files) mergemat::parameterBlocks(f.lines, hasKeywordCard(f.lines) ? deckFieldWidth(f.lines) : fw, out);
+    return out;
 }
 
 // 찾은 것을 pidRefFindings_ 에 담고 콘솔에 요약한다.
@@ -26506,19 +26575,21 @@ void ModelAssembler::filletPidRefs(const std::map<int, int>& origToNew) {
     auto joinComma = [](const std::vector<std::string>& f) { std::string o; for (size_t k = 0; k < f.size(); ++k) o += (k ? "," : "") + f[k]; return o; };
     std::vector<PidRefFinding> found;
     std::set<std::pair<size_t, std::string>> seen;
+    const auto blocks = rsCollectBlocks(rawLines_);
+    RsSolvedLines solved(rawLines_, blocks, [&]() { return parameterLines(); });   // 읽기는 푼 값으로 · 고쳐 쓰는 줄은 원래 글로
+    if (const std::string w = solved.unsolvedNote("fillet"); !w.empty()) infoMessages.push_back(w);
     auto add = [&](const std::string& axis, const std::string& kw, size_t li, const char* grade, const std::string& advice) {
         if (!seen.insert({li, axis}).second) return;
         PidRefFinding f;
         f.axis = axis;
         f.keyword = kw;
         f.line = static_cast<int>(li) + 1;
-        f.text = rawLines_[li];
+        f.text = solved.text(li);
         f.grade = grade;
-        f.advice = advice;
+        f.advice = advice + solved.note(li);
         f.fillet = true;
         found.push_back(f);
     };
-    const auto blocks = rsCollectBlocks(rawLines_);
     std::vector<bool> handled(blocks.size(), false);
     std::set<int> origs;                          // 칸을 아는 카드(partrefs)에서 찾을 원 PID — restack 의 훑기와 같다
     for (const auto& [o, n] : origToNew) origs.insert(o);
@@ -26572,7 +26643,7 @@ void ModelAssembler::filletPidRefs(const std::map<int, int>& origToNew) {
                 std::string dup;
                 if (cards::commaCard(rawLines_[li])) { f[0] = std::to_string(origToNew.at(v)); dup = joinComma(f); }
                 else dup = fmt(origToNew.at(v)) + (rawLines_[li].size() > static_cast<size_t>(cw) ? rawLines_[li].substr(static_cast<size_t>(cw)) : std::string());
-                pidRefRewrites_[li] = {rawLines_[li], dup};
+                pidRefRewrites_[li] = {solved.text(li), dup};
                 add("PID", b.kw, li, "moved", "세트 " + std::to_string(sid) + " 에 원 PID " + std::to_string(v) + " 줄을 새 PID " +
                     std::to_string(origToNew.at(v)) + " 로 복제했습니다(원 줄은 남김 · 칸 A1-A4 그대로)");
             }
@@ -26600,7 +26671,7 @@ void ModelAssembler::filletPidRefs(const std::map<int, int>& origToNew) {
                 more.push_back(origToNew.at(v));
         if (more.empty() || origLines.empty()) continue;
         const size_t last = b.data.back();
-        std::vector<std::string> rep{rawLines_[last]};
+        std::vector<std::string> rep{solved.text(last)};
         for (size_t a = 0; a < more.size(); a += 8) {
             std::vector<std::string> f;
             std::string l;
@@ -26625,13 +26696,14 @@ void ModelAssembler::filletPidRefs(const std::map<int, int>& origToNew) {
         const auto at = contactCard1.find(b.kwLine);
         if (at == contactCard1.end()) continue;
         const size_t li = at->second;
-        std::string line = rawLines_[li];
+        std::string line = solved.text(li);
         const bool comma = cards::commaCard(line);
         auto f = rsCardFields(line);
+        const auto value = rsCardFields(rawLines_[li]);
         std::string how;
         for (int side = 0; side < 2; ++side) {
-            const int id = rsIntField(f, static_cast<size_t>(side));
-            const int styp = rsIntField(f, static_cast<size_t>(2 + side));
+            const int id = rsIntField(value, static_cast<size_t>(side));
+            const int styp = rsIntField(value, static_cast<size_t>(2 + side));
             if (styp != 3 || !isOrig(id)) continue;
             const int nsid = bumpId(maxSetId_, "세트 번호");
             std::ostringstream blk;
@@ -26735,6 +26807,7 @@ void ModelAssembler::filletPidRefs(const std::map<int, int>& origToNew) {
                     add("PID", b.kw, b.data[m], "maybe", "화이트리스트 밖입니다 — 이 줄에 원 PID 값이 있습니다(칸 뜻은 확인하지 않았습니다)");
         }
     }
+    solved.restore();
     applyPidRefRewrites();
 
     if (found.empty()) return;
