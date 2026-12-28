@@ -3121,7 +3121,7 @@ hex20(과 elform 23 올림)은 이미 2차인 맨 카드 — ELFORM 23 파트의
 말뭉치(저장소 339 · `/data` 554 덱)에 hex20 · elform 23 을 모든 파트로 걸면 새로 막히는 덱은 34 입니다(내용이 다른 것 17 — 모두 육면체 + 오면체
 파트 · 저장소 `examples/cad_solid_merge_to_deck/stepforge_fragment.k`(PID 900) · `tests/offset/test_multi_material_result.k`(PID 2 · 3 · 10) ·
 `tests/offset/test_tet4_offset_result.k`(PID 10), `/data` 의 StepForge `assembled.k`(PID 2 · 11)와 낙하 모델 `MinimumModel*.k` · `DropSet.k` 사본 30
-(PID 20 · 21 · 오면체 16)). tet10 · elform 16 · 17 은 새로 막히는 덱이 없고, 말뭉치의 실제 assemble 설정 194 에도 막힌 것이 없습니다. 육면체 + 사면체
+(PID 20 · 21 · 오면체 16)). 이 가운데 `tests/offset` 의 둘은 2026-12-28 에 다시 내어 새 층이 오면체뿐이라 이제 막히지 않습니다. tet10 · elform 16 · 17 은 새로 막히는 덱이 없고, 말뭉치의 실제 assemble 설정 194 에도 막힌 것이 없습니다. 육면체 + 사면체
 파트는 말뭉치에 없습니다.
 
 **셸 convert 는 사각 · 삼각을 둘 다 올립니다** — quad8 · tria6 은 대상 가운데 그 꼴(quad8 이면 사각형 · tria6 이면 삼각형 — 이미 2차인 것
@@ -5181,7 +5181,8 @@ strip: false          # true: 키워드 제거만 (삽입 없음)
 >   `_THERMAL_LOAD_CURVE` · `_THERMAL_VARIABLE`) · `*BOUNDARY_PRESCRIBED_MOTION_*`(NODE · SET · RIGID) · `*INITIAL_STRESS_SECTION` ·
 >   `*INITIAL_AXIAL_FORCE_BEAM` · `*DAMPING_GLOBAL` · `_PART_MASS` · 접촉(LCIDAB · 음수인 DEPTH · BSORT · DPRFAC · DTSTIF) ·
 >   `*MAT_PIECEWISE_LINEAR_PLASTICITY` · `*MAT_ADD_THERMAL_EXPANSION` · `*AIRBAG_LINEAR_FLUID` · `*CONTROL_TIMESTEP` · `*DATABASE_*` 의 LCUR · LCDT.
->   인클루드 안의 카드도 봅니다.
+>   인클루드 안의 카드도 봅니다. `_ID` 카드는 벌마다 온 ID 줄을 빼고 봅니다(2026-12-28 — 예전에는 둘째 벌의 제목이 `10mm` 처럼 수로 시작하면
+>   그 벌의 카드를 건너뛰어, 가리키는 곡선을 말없이 지웠습니다).
 > - 한 다리 건넌 참조 — `*DEFINE_TABLE` 이 차례로 무는 곡선 · `*DEFINE_TABLE_2D` · `_3D` 의 점 카드 · `*DEFINE_CURVE_DUPLICATE` · 남는
 >   `*DEFINE_CURVE_FUNCTION` 의 글 속 `LCn`.
 > - 위에 없는 카드는 곡선 칸을 모릅니다. 곡선은 지우고, 같은 수가 그 카드에 있으면 `[WARN] … 곡선 칸을 모르는 카드에 있다 — 곡선 5(*CONSTRAINED_…)` 로
@@ -7125,7 +7126,7 @@ TET4 는 `*ELEMENT_SOLID` 8절점 칸에 LS-DYNA 규정대로 **N1, N2, N3, N4, 
 - 권취 파우치의 모서리 반지름은 셀 두께의 절반을 넘지 않는다. `pouch.r_fillet` 이 더 크면(기본 2.0 mm 에서는 9 바퀴 이하의 얇은 셀) 절반으로 줄여 짓고 `[WARN]` 이 말한다. 전엔
   파우치의 윗면이 솟거나 아랫면에 겹쳤다. 그런 덱은 절점 번호도 전과 다르다. 전에 푼 `phase: 1` 의 dynain 을 새로 지은 `phase: 2` 에 물리지 말고 `phase: 1` 부터 다시 짓는다.
 - `phase: 1` 의 dynain 을 받는 `phase: 2` 에서도 처음 틈은 부풀지 않은 면에서 잰다. `phase: 1` 의 부풂이 틈(기본 0.1 mm)보다 크면 압입자와 겹친 채로 시작한다. 그때는 `plate_gap` 을 부푼
-  만큼 늘린다. 덱을 지을 때 그 dynain 이 덱의 폴더에 이미 있으면 압입자의 앞면을 넘어온 깊이와 적을 틈을 `[WARN]` 이 말한다(2026-12-26 — 덱과 종료 코드는 그대로 · 회귀
+  만큼 늘린다. `dent` 의 바닥판도 같다 — 그때는 `ground_plate.gap` 을 늘린다(2026-12-28). 덱을 지을 때 그 dynain 이 덱의 폴더에 이미 있으면 압입자의 앞면과 바닥판의 윗면을 넘어온 깊이와 적을 틈을 `[WARN]` 이 말한다(2026-12-26 — 덱과 종료 코드는 그대로 · 회귀
   `test_battery_dynain_overlap.py`). `phase: 1` 을 풀기 전에 두 덱을 같이 지으면 재지 못한다 — 푼 뒤 같은 설정으로 한 번 더 지으면 말한다.
 - 권취의 `side` 는 기본값이면 빈 파우치 모서리만 누른다. 압입자에서 가장 가까운 감은 층까지 2.45 mm 인데 `displacement` 는 1.1 mm 다. 층까지 누르려면 `pouch.r_fillet` 을 줄이거나(0.5 면
   0.95 mm) `displacement` 를 늘린다. 적층은 기본값에서 0.75 mm 다.
@@ -7137,9 +7138,12 @@ TET4 는 `*ELEMENT_SOLID` 8절점 칸에 LS-DYNA 규정대로 **N1, N2, N3, N4, 
 아랫면의 둘레, 권취면 파우치 -Y 끝의 둘레다. 전엔 둘 다 없어 압입자가 놓여 있는 셀을 밀었고 셀이 바닥판을 지나갔다. **전에 만든 `dent` · `side` 덱으로 낸 결과는 쓰지 말고 다시 지어 다시 푼다.**
 받침을 손으로 더해 쓰던 덱은 다시 지은 뒤 그 카드를 넣지 않는다. 접촉이 두 벌이면 힘도 두 번 걸린다.
 
-- 바닥판까지의 틈은 `ground_plate.gap`(기본 1.0 mm)이다. 적층은 파우치의 바깥 면에서, 권취는 중심면에서 잰다 — 권취의 실제 틈은 두께의 절반(기본 0.0765 mm)만큼
-  좁다. 바닥판이 셀과 겹친 채로 시작하면 `[WARN]` 이 말한다. 셀이 이 틈만큼 밀린 뒤에야 받침이 듣는다. 압입자가 셀에 닿은 뒤 미는 거리가 틈보다 길지 않으면 끝까지 받치지 못하므로 `[WARN]` 이 두
-  값을 말한다. **기본값이 그렇다**(틈 1.0 · 미는 거리 1.1 − 0.1 = 1.0). 받침이 있는 압입을 보려면 `ground_plate.gap: 0.1` 처럼 줄인다.
+- 바닥판까지의 틈은 `ground_plate.gap`(기본 0.1 mm — 압입자의 처음 틈과 같다)이다. 적층 · 권취 모두 파우치의 바깥 면에서 잰다. 셀이 이 틈만큼 밀린 뒤에야 받침이 듣는다. 압입자가 셀에 닿은
+  뒤 미는 거리가 틈보다 길지 않으면 끝까지 받치지 못하므로 `[WARN]` 이 두 값을 말한다. 바닥판이 셀과 겹친 채로 시작해도 말한다.
+- **2026-12-28 — 기본 틈이 1.0 에서 0.1 로 줄었다.** 전의 기본값은 미는 거리(1.1 − 0.1 = 1.0)와 같아 기본 압입이 바닥판에 닿기 전에 끝났다. 권취의 틈은 전엔 파우치의 중심면에서 재어
+  실제로는 두께의 절반(기본 0.0765 mm)만큼 좁았다. `ground_plate.gap` 을 적지 않은 `dent` 덱은 다시 지으면 바닥판이 0.9 mm(권취 0.8235 mm) 올라오고, 결과도 달라진다. 전과 같은 자리에 두려면 적층은
+  `ground_plate.gap: 1.0`, 권취는 `0.9235` 로 적는다. `side` 덱도 바닥판을 지어 자리가 바뀌지만 셀과 닿지 않아 해석은 같다.
+- 적층의 PCM(`pcm.thickness` 기본 1.0 mm)이 얇은 셀보다 두꺼우면 아랫면이 셀보다 낮다. 바닥판에 걸리면 `[WARN]` 이 깊이와 적을 틈을 말한다. 기본 치수에서는 단위셀이 하나여도 걸리지 않는다(0.02 mm 남는다).
 - 적층의 파우치와 맨 바깥 집전체를 떨어진 채로 묶는다. 둘의 중심면은 파우치 두께의 절반과 전해질 틈을 더한 만큼(기본 0.2765 mm) 떨어져 있다. 전의 `*CONTACT_TIED_SURFACE_TO_SURFACE` 는 묶는 거리를
   정해 주지 않아 두께와 격자 크기로 정해졌고(Vol_I 11-125), 기본 치수면 `tier: 0` 부터 한 절점도 묶이지 않았다. 이제 `*CONTACT_TIED_SHELL_EDGE_TO_SURFACE_BEAM_OFFSET` 을 쓰고 묶는 거리를
   틈의 1.1 배로 못 박는다. 전극 바깥으로 나온 파우치 테두리는 묶이지 않는 것이 맞다. **적층 덱은 `mode` 와 상관없이 모두 다시 짓는다.**
@@ -7171,7 +7175,9 @@ KooRemapper battery <config.yaml>
 | `model_type` | `stacked` 또는 `wound` |
 | `tier` / `phase` / `mode` | 티어·페이즈 지정, `mode` 는 `dent`(기본) · `side` · `bare` · `swell` — 다른 값이면 아무 덱도 쓰지 않고 종료 코드 1(2026-11-22 · 못 압입자는 `mode: side` 에 `indenter.type: nail` 이다. 전엔 적층은 압입자 없이 없는 세트를 묶고 권취는 움직이지 않는 압입자를 지어 종료 코드 0) |
 | `solid_electrode` / `solid_elform` | 전극층 solid 화, (wound) 1=reduced/2=full |
+| `all_shell` | 전극 · 섞은 집전체(`merge_cc`) · 위아래 전해질을 두께 셸 · 솔리드 대신 `*ELEMENT_SHELL` 로 짓는다. `solid_electrode` 를 같이 적어도 이 값이 이긴다. 셸의 두께는 `*SECTION_SHELL` 이 정하므로(Vol_I `*SECTION_SHELL` T1 ~ T4) 층마다 그 두께를 적은 섹션을 쓴다 — SECID 2(양극) · 4(음극) · 9(섞은 집전체) · 15(전해질). 적층의 위아래 전해질은 PID 14 `Electrolyte_Face` 이고, 둘레의 전해질 기둥은 솔리드라 PID 13 에 남는다. **2026-12-28 전에 만든 `all_shell` 덱은 다시 짓는다** — 그 파트들이 두께 셸(`*SECTION_TSHELL`)이나 솔리드 섹션을 가리켜 셸에 두께가 없었다(작은 셀을 OpenRadioss 의 starter 에 넣으면 적층은 오류 437 개, 권취는 2,677 개로 멈췄다. 이제 오류가 없고, 파트마다의 무게가 두께 셸로 지은 덱과 같다). 적층의 섞은 집전체도 전엔 솔리드라 기본 두께에서 두 포일의 합보다 2.75 배 무거웠다. 양극 · 분리막 · 음극 층은 절점을 나눠 쓰지 않고 접촉으로만 만난다. 회귀 `test_battery_deck_refs.py` |
 | `geometry.cell_width` / `.cell_height` / `.n_unit_cells` | 셀 치수·(stacked) 단위셀 수 |
+| 개수 칸의 하한 | `geometry.n_unit_cells`(적층) · `wound.n_winds`(권취) · `indenter.n_radial` · `ground_plate.n_x` · `n_y`(적층 — 권취는 1 로 쓴다) · `pouch.n_fillet_segs`(적층)는 1 이상, `indenter.n_circ` 는 3 이상이다. 그 칸을 쓰는 덱에서 모자라면 덱을 쓰지 않고 종료 코드 1 로 칸과 적은 값을 말한다(2026-12-28 — 전엔 종료 코드 0 으로 요소 없는 파트 · 없는 파트를 가리키는 묶기 · 좌표가 `nan` 인 절점 · 뒤집힌 압입자 요소를 냈다). `geometry.capacity` · `target_thickness` 로 셈한 개수는 늘 1 이상이다. 회귀 `test_battery_deck_refs.py` |
 | `layer_thickness.*` | al_cc·cathode·separator·anode·cu_cc·pouch·electrolyte_buffer 두께 [mm] |
 | `pouch.*` | 필렛·버퍼·돔캡 파라미터. (wound) `r_fillet` 은 셀 두께의 절반까지만 쓴다(위 글) |
 | `plate_gap` / `indenter.offset` | `dent` · `side` 의 처음 틈 [mm] — 셀 바깥 면에서 압입자까지. 기본은 `plate_gap` 0.1 이고 `indenter.offset` 을 적으면 그 값이 이긴다(2026-12-24 — 전엔 `plate_gap` 을 쓰지 않았고 틈은 1.0 이었다). 0 보다 작으면 겹친 채로 시작한다고 `[WARN]` |
@@ -7179,7 +7185,7 @@ KooRemapper battery <config.yaml>
 | `wound.layer_gap_frac` (또는 맨 위 `layer_gap_frac`) | (wound · 편평) 감은 층 사이 틈 = 단위셀 두께 × 이 값. 두 자리 다 받는다 — 둘 다 적으면 `wound:` 아래 값이 이기고, 값이 다르면 경고 한 줄(2026-12-03 · 사용자 결정 「모두 읽게 고친다」). 전엔 맨 위만 읽어 `wound:` 아래에 적은 권취 스웰 예제 아홉(`examples/battery/swell/wound/`)의 0.1 이 말없이 0 이었다 — 이제 그 예제 덱은 감은 층 사이가 벌어져 셀이 두꺼워진다(`wound_swell_small` tier -1 에서 2.543 → 2.683 mm) |
 | `materials.al_cc` / `.cu_cc` 의 `E` · `nu` · `rho` | 집전체 재질(`*MAT_JOHNSON_COOK`). E 나 nu 를 주면 G 를 E / 2(1 + nu) 로 셈한다. `merge_cc: true` 의 섞은 집전체도 준 값으로 섞는다(2026-12-23 고침 — 전엔 G 와 섞은 집전체가 프리셋 그대로여서 E 와 G 가 어긋난 카드였다). 섞는 몫은 두 포일의 두께 비다 — 구리는 `layer_thickness.cu_cc` / (`cu_cc` + `al_cc`)이고 기본 두께면 0.4 다(2026-12-26 고침 — 전엔 두께를 바꿔도 구리 0.4 · 알루미늄 0.6 이라 섞은 층의 무게와 강성이 두 포일의 합과 달랐다). 주지 않으면 프리셋 그대로다. 회귀 `test_added_card_fields.py` · `test_battery_given_values.py` |
 | `pouch_expand_ratio` | (stacked) 파우치의 처음 두 축 인장 변형률. 응력은 파우치 재질의 E(`materials.pouch.E` · 기본 69000) × 이 값이고, 셸마다 그 면 안의 두 축에 건다 — 윗면 · 아랫면은 XX = YY, 옆면은 그 면의 두 축, 둥근 모서리는 기운 면을 따른다(이 카드의 응력은 전역 좌표다 — Vol_I 28-98 · 2026-12-26 고침 — 전엔 E 를 어떻게 주어도 70000 을 곱했고, 옆면에도 XX = YY 로 적어 면 밖 응력이었다). `*INITIAL_STRESS_SHELL` 을 두께 점 다섯마다 T(-1 ~ 1) · SIGXX · SIGYY … 차례로 쓴다(Vol_I 28-95 · 2026-12-23 고침 — 전엔 T 칸을 빼고 적어 한 칸씩 밀린 한 방향 응력으로 읽혔다). 회귀 `test_added_card_fields.py` · `test_battery_given_values.py` |
-| 쓰이지 않는 값 | 권취(`model_type: wound`)에 준 `pouch_expand_ratio` · `merge_cc: true` 와 어느 꼴에나 준 `pouch_gap` 은 덱에 쓰이지 않는다 — 값마다 `[WARN]` 한 줄로 말하고, 섞은 집전체의 재질 카드도 적지 않는다(2026-12-26 — 전엔 말없이 버렸고 쓰이지 않는 카드를 적었다 · 종료 코드는 0 그대로). `batch.model_types` 를 적었으면 그 목록이 모두 `wound` 일 때 말한다. 회귀 `test_battery_given_values.py` |
+| 쓰이지 않는 값 | 권취(`model_type: wound`)에 준 `pouch_expand_ratio` · `merge_cc: true` 와 어느 꼴에나 준 `pouch_gap` 은 덱에 쓰이지 않는다 — 값마다 `[WARN]` 한 줄로 말하고, 섞은 집전체의 재질 카드도 적지 않는다(2026-12-26 — 전엔 말없이 버렸고 쓰이지 않는 카드를 적었다 · 종료 코드는 0 그대로). `batch.model_types` 를 적었으면 그 목록이 모두 `wound` 일 때 말한다. 회귀 `test_battery_given_values.py`. 단위셀이 하나인 적층에 준 `merge_cc: true` 도 합칠 집전체가 없다고 말한다(2026-12-28). 구조 재질 카드는 파트가 쓰는 것만 적는다(2026-12-28 — 전엔 단위셀이 하나인 적층의 섞은 집전체 MID 9, 전해질을 솔리드로 채우지 않는 덱의 MID 15, `airbag_fill: true` 덱의 MID 8 이 아무도 가리키지 않는데 적혔다. 카드가 빠질 뿐 해석은 같다 · 회귀 `test_battery_deck_refs.py`) |
 | 다른 꼴의 키 | 적층 덱은 `core_fill` · `core_void` · `layer_gap_frac` · `wound:` 아래 키를, 권취 덱은 `pouch.buf_x` · `buf_y` · `dome_cap` · `n_fillet_segs` 를 쓰지 않는다 — `[WARN]` 한 줄로 말한다(2026-12-26 — 전엔 말이 없었다 · 회귀 `test_unused_settings.py` B) |
 | 끝나지 않는 압입 | 온도 스웰이 없는 덱에서 `ramp_time` 이 `termination_time` 보다 길면 해석이 끝날 때까지 `displacement` 의 몇 % 를 누르는지 `[WARN]` 으로 말한다(2026-12-26) |
 | `swelling.enabled` | 스웰링 카드를 쓸지 — 생략하면 `phase: 2` · `mode: swell` 덱에서 켠다(예전과 같다). **적으면 그 값이 이긴다**(2026-12-03 · 사용자 결정 「모두 읽게 고친다」): `false` 면 `mode: swell` · `phase: 2` 덱에 열팽창 카드(`*MAT_ADD_THERMAL_EXPANSION` · `*LOAD_THERMAL_*`)를 쓰지 않고, `phase: 2` 의 압입은 0 초부터 건다. `true` 는 스웰링 덱(`phase: 2` · `mode: swell` — batch 면 그 조합)에서만 쓰이고, 그런 덱이 하나도 없는 설정이면 경고 한 줄. 전엔 이 키를 읽지 않아(D12 경고 「모르는 키 enabled」 만) `false` 를 적어도 늘 켰다 |
@@ -10579,6 +10585,9 @@ UG = Abaqus Analysis User's Guide 2016, ER = ANSYS Element Reference 18.2, gmsh 
     `*CONTACT_TIED_NODES_TO_SURFACE_OFFSET`)로, `*CONSTRAINED_TIED_NODES_FAILURE` 는 `*CONSTRAINED_NODE_SET` 의 DOF 7 로. 그대로 두면 앞엣것은 묶임이 rc 0 으로 사라지고
     뒤엣것은 거절당한다. 처음에 맞닿은 절점만 묶이고, 떨어진 뒤의 접촉과 묶이지 않은 절점의 접촉은 없다.
     붙은 두 쪽을 한 칸에 적는 `…_SINGLE_SURFACE_TIEBREAK` · `…_GENERAL_TIEBREAK` 는 묶음으로 옮길 수 없어(대상의 묶음은 두 쪽을 갈라 받는다) 보통 접촉으로 남기고 `dropped` 로 말한다.
+  - 두 면을 묶는 접촉(`*CONTACT_TIED_SURFACE_TO_SURFACE` 와 그 갈래 · 위의 `TIEBREAK`)은 SFSAT·SAST + SFSBT·SBST 가 음수면 starter 가 닿은 뒤에 묶는 접촉(`/INTER/TYPE10`)으로 읽는다. 처음부터 묶이지 않으므로 카드는
+    그대로 두고 `dropped` 로 말한다(2026-12-28 — 전엔 처음부터 묶는 `/INTER/TYPE2` 라고 했다). LS-DYNA 의 기본값인 SFSAT · SFSBT 1.0 을 빈 칸으로 적으면 뜻은 같고 `/INTER/TYPE2` 로 읽힌다. 카드의 두께로 묶는 거리가
+    정해지는 덱에서는 그 거리를 보고에 적는다. 절점 · 셸 모서리를 묶는 꼴은 음수 두께여도 `/INTER/TYPE2` 다.
   - 세트와 그것을 가리키는 카드(2026-12-23) — 세트는 꼴마다 정한다. starter 가 읽는 꼴(`_ADD` · `_GENERAL` · `_COLUMN` · `_INTERSECT` …)은 그대로 두고, 못 읽거나 다르게 읽는
     꼴(`*SET_PART_LIST_GENERATE` · 쉼표로 적은 세트 …)은 푼 목록으로 적는다. 풀지 못한 세트는 빼고, 그것을 가리키는 카드도 같이 뺀다(둘 다 `dropped`). 덱에 없는 세트 ·
     파트 · 절점 · 곡선 · 좌표계 · 상자를 가리키는 카드와, 강체가 아닌 파트를 가리키는 강체 카드도 같다 — 그대로면 초기 속도와 벽은 rc 0 으로 **모델 전체**에 걸리고, 강제 운동과 절점 강체는 말없이
@@ -10649,7 +10658,12 @@ UG = Abaqus Analysis User's Guide 2016, ER = ANSYS Element Reference 18.2, gmsh 
   - 세트의 번호 칸에 번호가 아닌 글(`abc` · `3x`)이 있으면 그 세트와 그 세트에 건 카드를 빼고 덱 결함으로 말한다(네 대상 모두 · 2026-12-26 — 전엔 그 칸을 버리거나 앞의 숫자만 읽고 `exact` 라 했다. starter 는 글이면
     오류 100103 으로 멈추고 `3x` 는 말없이 3 으로 읽는다). 덱에 없는 절점 · 파트 · 요소가 섞인 세트는 몇 개가 빠지는지 `approx` 로 말하고(starter 의 경고 1902), 없는 절점을 쓰는 세그먼트는 빼고 적는다(그대로면 오류 1903).
     `LONG`(20 칸) 카드와 `_GENERAL` 세트의 멤버 줄(옵션마다 번호인 칸만)도 같다. 솔리드 세트에 든 두께 셸과 보 세트에 든 안전띠는 있는 요소로 센다.
+  - `_GENERAL` 세트의 `BOX` · `BOX_SHELL` 줄이 덱에 없는 상자를 가리키면 그 번호를 `approx` 로 말하고, 그런 줄뿐이면 세트와 그 세트에 건 카드를 뺀다(2026-12-28 — 전엔 `exact` 라 했다. starter 는 말없이
+    넘어간다). 옮기지 않는 꼴(`*DEFINE_BOX_LOCAL`)의 상자를 쓰는 줄과, 세그먼트 세트의 `SHELL` 줄에 적은 없는 셸도 말한다. 없는 상자를 빼는 줄(`DBOX`)은 하는 일이 없으므로 말하지 않는다.
   - `_ID` 카드에 ID 줄을 하나만 적고 카드를 이어 적은 블록에서, 정의가 없는 `&변수` 하나뿐인 카드도 카드로 읽는다(2026-12-26 — 전엔 제목으로 보아 그 하중을 말없이 뺐다).
+  - 벌마다 온 ID 줄은 번호만 있거나 제목이 숫자 하나(`2  200`)여도 ID 줄로 읽는다(네 대상 모두 · 2026-12-28 — 전엔 카드로 읽어 「세트 2 이 덱에 없다」 며 하중을 뺐다). `*LOAD_SEGMENT_SET_ID` · `*LOAD_SHELL_*_ID` ·
+    `*CONSTRAINED_NODE_SET_ID` 는 두 칸으로도 카드가 되므로, 그 번호의 세트와 곡선이 덱에 있으면 카드로 읽는다. 어느 쪽인지 가를 수 없는 줄은 읽은 쪽을 `approx` 로 말한다. Abaqus · ANSYS 는 이 카드들과 구속 · 강제 운동 · 묶음의
+    둘째 벌부터도 옮긴다(전엔 첫 벌만 옮기고 나머지를 뺐다).
   - 절점마다 적은 초기 속도(`*INITIAL_VELOCITY_NODE`)는 LS-DYNA 에서 늘 이기는데(Vol_I 28-123 비고 2), starter 는 카드의 차례와 상관없이 세트로 준 속도로 그것을 덮는다. 그 절점을 세트 카드의 NSIDEX 에
     넣어 적은 속도를 지킨다(2026-12-26). 뒤 세트에 0 을 주어 앞의 속도를 지우는 카드도 starter 가 읽지 않아, VX 에 `1.0E-20` 을 적는다. 이 전 판은 둘 다 앞의 속도로 움직이는데 `exact` 라 했다(셸 두 장을
     엔진으로 풀어 잰 값 — 500 mm/s 를 준 판이 1000 mm/s 로, 0 을 준 판도 1000 mm/s 로 갔다).

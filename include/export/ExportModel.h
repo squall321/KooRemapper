@@ -127,7 +127,7 @@ struct Deck {
     std::vector<int> includedBy;               // files 차례 — 그 파일을 끌어온 파일(주 덱은 -1)
     bool parametersLeft = false;               // resolveParameters 뒤 — 값으로 적지 못한 &변수가 남았다(*PARAMETER 카드가 아직 쓰인다)
     std::map<size_t, std::set<std::string>> undefined;   // resolveParameters 뒤 — 줄 → 그 줄이 쓰는, 정의가 어디에도 없는 변수(보고에 적을 글). 줄의 글자는 그대로다
-    std::set<size_t> idLines;                  // resolveParameters 뒤 — 벌마다 ID 줄이 오는 `_ID` 카드의 ID 줄(제목이 &이름 하나뿐이어도)
+    std::set<size_t> idLines;                  // resolveParameters · findIdLines 뒤 — 벌마다 ID 줄이 오는 `_ID` 카드의 ID 줄(제목이 &이름이나 수 하나뿐이어도)
     bool sealed = false;                       // 암호문(PGP)을 뺀 덱이다 — 없는 정의가 그 안에 있을 수 있다
     bool scattered = false;                    // 정의를 여러 파일에서 모아 차례와 파일을 잃은 덱이다 — 정의가 모두 같은 값인 이름만 풀고 *PARAMETER_LOCAL 의 이름은 풀지 않는다
     std::string title;                         // *TITLE 줄
@@ -187,6 +187,7 @@ bool buildModel(const std::string& deckPath, Model& out, std::string& why, bool 
 // 펼친 덱의 카드에 적힌 &변수 · -&변수 · <식> 을 그 값으로 바꾼다(DeckParameters.cpp). 풀지 못한 것은 글자를 그대로 두고 marks 에 말한다. 정의가 어디에도 없는
 // 변수는 deck.undefined 에 적는다 — 그 카드를 어떻게 할지는 쓰는 쪽이 정한다
 void resolveParameters(Deck& deck, std::vector<Mark>& marks);
+void findIdLines(Deck& deck, std::vector<Mark>& marks);              // 변수를 값으로 적지 않는 대상 — deck.idLines 만 채운다
 const char* meshCells(const std::string& keyword);                   // 칸 폭이 고르지 않은 절점 · 요소 카드의 칸 차례(i 정수 · r 실수). 표에 없으면 nullptr
 std::string joined(const std::set<std::string>& names);              // 「&a · &b」
 std::string undefinedWhy(const std::set<std::string>& names);        // 「변수 &a · &b 의 정의가 덱과 끌어온 파일에 없다」

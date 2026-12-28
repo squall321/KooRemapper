@@ -504,6 +504,10 @@ BatteryConfig parseBatteryConfig(const std::string& yamlFile) {
         }
     }
 
+    // merge_cc 는 이웃한 단위셀의 집전체를 합친다 — 하나뿐이면 합칠 것이 없다(2026-12-28 — 예전엔 말없이 쓰이지 않는 재질 카드만 적었다)
+    if (cfg.mergeCc && cfg.geo.nUnitCells == 1 && (kinds.empty() ? cfg.modelType != "wound" : std::any_of(kinds.begin(), kinds.end(), [](const std::string& m) { return m != "wound"; })))
+        cfg.warnings.push_back("[battery] merge_cc 는 쓰이지 않는다 — 적층 덱의 단위셀이 하나라 합칠 집전체(이웃한 단위셀의 사이)가 없다");
+
     return cfg;
 }
 
@@ -530,10 +534,10 @@ std::string batteryDynainPath(const BatteryConfig& cfg, const std::string& deckD
 }
 
 // LS-DYNA 는 dynain 의 절점 자리에서 시작하는데 압입자는 부풀기 전 모양에서 처음 틈만큼 떨어져 있다 — 부푼 양이 틈보다 크면 겹친다
-std::string batteryDynainOverlapWarning(const BatteryConfig& cfg, const std::string& deckText, const std::string& deckDir) {
+std::vector<std::string> batteryDynainOverlapWarnings(const BatteryConfig& cfg, const std::string& deckText, const std::string& deckDir) {
     const std::string path = batteryDynainPath(cfg, deckDir);
     std::error_code ec;
-    if (path.empty() || !batteryBuildsImpactor(cfg) || !std::filesystem::is_regular_file(path, ec)) return "";
+    if (path.empty() || !batteryBuildsImpactor(cfg) || !std::filesystem::is_regular_file(path, ec)) return {};
     KooRemapper::Mesh deck, prev;
     try {
         std::vector<std::string> lines;
@@ -541,14 +545,14 @@ std::string batteryDynainOverlapWarning(const BatteryConfig& cfg, const std::str
         for (std::string l; std::getline(in, l);) lines.push_back(l);
         deck = KooRemapper::KFileReader().readLines(lines, "battery");
         prev = KooRemapper::KFileReader().readFile(path);
-    } catch (const std::exception&) { return ""; }
+    } catch (const std::exception&) { return {}; }
 
-    std::set<int> impactor, pouch;
+    std::set<int> impactor, pouch, plate;
     for (const auto& [eid, e] : deck.elements) {
         (void)eid;
         const bool isPouch = cfg.modelType == "wound" ? e.partId == PID_W_POUCH_SIDE
                                                       : e.partId == PID_POUCH_TOP || e.partId == PID_POUCH_BOTTOM || e.partId == PID_POUCH_SIDE;
-        if (isPouch || e.partId == PID_INDENTER) (isPouch ? pouch : impactor).insert(e.nodeIds.begin(), e.nodeIds.end());
+        if (isPouch || e.partId == PID_INDENTER || e.partId == PID_GROUND) (isPouch ? pouch : e.partId == PID_GROUND ? plate : impactor).insert(e.nodeIds.begin(), e.nodeIds.end());
     }
     struct At { double axis, u, v; };   // 누르는 축의 자리와 그 면 안의 자리 — dent 는 Z, side 는 X
     auto place = [&](const std::set<int>& ids) {
@@ -562,7 +566,7 @@ std::string batteryDynainOverlapWarning(const BatteryConfig& cfg, const std::str
         }
         return out;
     };
-    for (int n : impactor) if (prev.getNode(n)) return "";   // 앞 판도 눌렀다 — 압입자와 셀이 그 실행의 자리에서 이어진다
+    for (int n : impactor) if (prev.getNode(n)) return {};   // 앞 판도 눌렀다 — 압입자와 셀이 그 실행의 자리에서 이어진다
     const auto tool = place(impactor), skin = place(pouch);
     double front = std::numeric_limits<double>::max(), over = 0.0;
     for (const At& t : tool) front = std::min(front, t.axis);
@@ -574,11 +578,25 @@ std::string batteryDynainOverlapWarning(const BatteryConfig& cfg, const std::str
         reach = std::max(reach * 1.0001, batteryMeshSize(cfg.tier));   // 앞면 절점의 둘레 — 격자가 성기면 가장 가까운 절점까지
         for (const At& s : skin) if (away(s) <= reach) over = std::max(over, s.axis + cfg.thick.pouch / 2.0 - front);
     }
-    if (over < 1e-4) return "";
+    std::vector<std::string> said;
     char buf[600];
-    snprintf(buf, sizeof(buf), "[battery] dynain_file 「%s」 의 부푼 파우치가 압입자의 앞면을 %.3g mm 넘어와 있다(처음 틈 %.4g) — 압입자와 겹친 채로 시작한다. %s 을 %.4g 보다 크게 적는다",
-             cfg.dynainFile.c_str(), over, batteryIndenterGap(cfg), cfg.indenter.offsetGiven ? "indenter.offset" : "plate_gap", batteryIndenterGap(cfg) + over);
-    return buf;
+    if (over >= 1e-4) {
+        snprintf(buf, sizeof(buf), "[battery] dynain_file 「%s」 의 부푼 파우치가 압입자의 앞면을 %.3g mm 넘어와 있다(처음 틈 %.4g) — 압입자와 겹친 채로 시작한다. %s 을 %.4g 보다 크게 적는다",
+                 cfg.dynainFile.c_str(), over, batteryIndenterGap(cfg), cfg.indenter.offsetGiven ? "indenter.offset" : "plate_gap", batteryIndenterGap(cfg) + over);
+        said.push_back(buf);
+    }
+    if (cfg.mode == "dent" && !plate.empty() && !skin.empty()) {   // 바닥판은 셀보다 넓다 — 가장 낮은 자리만 잰다. side 의 바닥판은 셀과 닿지 않는다(접촉이 없다)
+        double top = std::numeric_limits<double>::lowest(), low = std::numeric_limits<double>::max();
+        for (const At& t : place(plate)) top = std::max(top, t.axis);
+        for (const At& s : skin) low = std::min(low, s.axis);
+        const double sunk = top - (low - cfg.thick.pouch / 2.0);
+        if (sunk >= 1e-4) {
+            snprintf(buf, sizeof(buf), "[battery] dynain_file 「%s」 의 부푼 파우치가 바닥판의 윗면을 %.3g mm 넘어와 있다(바닥판 틈 %.4g) — 바닥판과 겹친 채로 시작한다. ground_plate.gap 을 %.4g 보다 크게 적는다",
+                     cfg.dynainFile.c_str(), sunk, cfg.plate.gap, cfg.plate.gap + sunk);
+            said.push_back(buf);
+        }
+    }
+    return said;
 }
 
 // 배터리 덱 글자를 메모리에 짓는다 — 파일은 쓰지 않는다(2026-11-08 · assemble 이 번호를 옮긴 뒤 쓴다). `what` 은 「Generating:」
@@ -620,6 +638,26 @@ static bool buildBatteryDeck(const BatteryConfig& cfg, ConsoleOutput& console, c
         console.error("[battery] 모르는 mode: " + cfg.mode + " (dent · side · bare · swell 가운데 하나) — 못 압입자는 mode: side 에 "
                       "indenter: type: nail 이다");
         return false;
+    }
+    // ★개수 칸은 그 몸을 지을 수 있는 값이어야 한다(2026-12-28) — 예전엔 층 · 압입자 · 바닥판이 요소 없는 파트로 남거나 접촉이 없는 파트를 가리킨 덱을 rc 0 으로 냈고, 압입자의 음수는
+    //   셈하지 못해 이름 없는 오류로 죽었다. 그 칸을 쓰는 덱에서만 잰다. capacity · target_thickness 로 셈한 개수는 늘 1 이상이다
+    {
+        const bool wound = cfg.modelType == "wound", stacked = cfg.modelType == "stacked", presses = batteryBuildsImpactor(cfg);
+        const bool sideNail = cfg.mode == "side" && cfg.indenter.type == "nail";   // 못의 반지름 층은 n_radial 로 정하지 않는다
+        const struct { bool used; const char* key; int value, least; const char* why; } counts[] = {
+            {stacked, "geometry.n_unit_cells", cfg.geo.nUnitCells, 1, "셀에 층이 하나도 없다"},
+            {wound, "wound.n_winds", cfg.woundNWinds, 1, "감은 층이 하나도 없다"},
+            {presses, "indenter.n_circ", cfg.indenter.nCirc, 3, "압입자의 단면이 면을 이루지 못한다"},
+            {presses && !sideNail, "indenter.n_radial", cfg.indenter.nRadial, 1, "압입자에 요소가 없다"},
+            {stacked && presses, "ground_plate.n_x(n_elem)", cfg.plate.nX, 1, "바닥판에 요소가 없다"},
+            {stacked && presses, "ground_plate.n_y(n_elem)", cfg.plate.nY, 1, "바닥판에 요소가 없다"},
+            {stacked, "pouch.n_fillet_segs", cfg.pouch.nFilletSegs, 1, "파우치 모서리의 절점 자리를 셈하지 못한다"},
+        };
+        for (const auto& c : counts)
+            if (c.used && c.value < c.least) {
+                console.error(std::string("[battery] ") + c.key + " 는 " + std::to_string(c.least) + " 이상이어야 한다(적은 값 " + std::to_string(c.value) + ") — " + c.why);
+                return false;
+            }
     }
     // ★시간이 늘지 않는 하중 곡선은 쓰지 않는다 — 온도(2026-12-24)와 bare 의 외압은 해석 시간의 앞 절반에, 압입은 ramp_time 동안 오른다. 0 이하면 같은 시각이 두 번이거나
     //   시간이 거꾸로 간다(전엔 bare 의 외압과 온도로 부풀리지 않는 압입을 재지 않아 그 곡선을 rc 0 으로 냈다)
@@ -669,18 +707,15 @@ static bool buildBatteryDeck(const BatteryConfig& cfg, ConsoleOutput& console, c
             console.warning(buf);
         }
         // dent 의 받침은 바닥판이다(2026-12-27) — 셀이 통째로 밀리는 거리가 바닥판까지의 틈을 넘지 않으면 압입이 끝날 때까지 받치는 것이 없다.
-        //   권취의 ground_plate.gap 은 파우치의 중심면에서 재므로 바깥 면까지의 틈은 두께의 절반만큼 좁다(적층은 바깥 면에서 잰다)
-        const bool wound = cfg.modelType == "wound";
-        const double room = cfg.plate.gap - (wound ? cfg.thick.pouch / 2.0 : 0.0);
+        //   그 틈은 적층 · 권취 모두 파우치의 바깥 면에서 잰다(2026-12-28 — 예전 권취는 중심면에서 재어 두께의 절반만큼 좁았다)
         const double push = std::fabs(cfg.displacement) - batteryIndenterGap(cfg);
-        const char* from = wound ? " · 파우치 중심면에서 잰 값" : "";
-        if (cfg.mode == "dent" && room < 0.0) {
-            snprintf(buf, sizeof(buf), "[battery] 셀 바깥 면과 바닥판의 틈이 %.9g 이다(ground_plate.gap %.9g%s) — 바닥판이 셀과 겹친 채로 시작한다", room, cfg.plate.gap, from);
+        if (cfg.mode == "dent" && cfg.plate.gap < 0.0) {
+            snprintf(buf, sizeof(buf), "[battery] 셀 바깥 면과 바닥판의 틈이 %.9g 이다(ground_plate.gap) — 바닥판이 셀과 겹친 채로 시작한다", cfg.plate.gap);
             console.warning(buf);
         }
-        if (cfg.mode == "dent" && push > 0.0 && room >= push) {
-            snprintf(buf, sizeof(buf), "[battery] 셀 바깥 면과 바닥판의 틈 %.9g(ground_plate.gap %.9g%s)이 압입자가 셀에 닿은 뒤 미는 거리(%.9g)보다 짧지 않다 — 셀이 바닥판에 닿기 전에 압입이 "
-                     "끝나 받치는 것이 없다. ground_plate.gap 을 줄이거나 displacement 를 늘린다", room, cfg.plate.gap, from, push);
+        if (cfg.mode == "dent" && push > 0.0 && cfg.plate.gap >= push) {
+            snprintf(buf, sizeof(buf), "[battery] 셀 바깥 면과 바닥판의 틈 %.9g(ground_plate.gap)이 압입자가 셀에 닿은 뒤 미는 거리(%.9g)보다 짧지 않다 — 셀이 바닥판에 닿기 전에 압입이 "
+                     "끝나 받치는 것이 없다. ground_plate.gap 을 줄이거나 displacement 를 늘린다", cfg.plate.gap, push);
             console.warning(buf);
         }
     }
@@ -866,7 +901,7 @@ std::string generateBatteryKFile(const BatteryConfig& cfg,
     const std::string outPath = batteryKFilePath(cfg);
     std::string text, done;
     if (!buildBatteryDeck(cfg, console, outPath, text, done)) return "";
-    if (const std::string w = batteryDynainOverlapWarning(cfg, text, KooRemapper::deckscan::dirOf(outPath)); !w.empty()) console.warning(w);
+    for (const std::string& w : batteryDynainOverlapWarnings(cfg, text, KooRemapper::deckscan::dirOf(outPath))) console.warning(w);
     if (!writeBatteryKFileText(outPath, text, console)) return "";
     console.println(done);
     return outPath;
@@ -1044,7 +1079,7 @@ int runBattery(const std::string& yamlFile, ConsoleOutput& console) {
         cfg.output     = KooRemapper::yamlResolvePath(configDir, cfg.output);
         // dynain_file 은 경로 해석 대상이 아니다 — *INCLUDE_DYNAIN 다음 줄에 적힌 문자열을
         // 그대로 찍는다. 솔버는 그 줄을 덱이 있는 폴더 기준으로 읽으므로 configDir 을 붙이면
-        // include 가 어긋난다(batteryDynainOverlapWarning 도 덱의 폴더에서 찾는다).
+        // include 가 어긋난다(batteryDynainOverlapWarnings 도 덱의 폴더에서 찾는다).
     }
 
     // Batch mode?

@@ -265,6 +265,8 @@ public:
         partIds.push_back(pid);
     }
 
+    bool hasPart(int pid) const { return std::find(partIds.begin(), partIds.end(), pid) != partIds.end(); }
+
     // ── _clip_to_inner_fillet ────────────────────────────────
     // Python-equivalent: projects jellyroll corner nodes that fall outside
     // the pouch inner fillet arc onto the arc.
@@ -492,6 +494,14 @@ public:
         double zMid   = cellTopZ / 2.0;
         double zBot   = zMid - pcm.thickness/2.0;
         double zTop   = zMid + pcm.thickness/2.0;
+
+        // PCM 은 적층의 셀 파트 세트에 든다 — 셀보다 두꺼운 PCM 이 바닥판에 걸리면 dent 의 바닥판 접촉이 처음부터 민다(2026-12-28 — 기본 틈이 1.0 에서 0.1 로 줄어 얇은 셀에서 생긴다)
+        if (cfg.mode == "dent" && !cfg.noImpactor && cfg.plate.gap >= 0.0 && zBot < -cfg.plate.gap) {
+            char buf[400];
+            snprintf(buf, sizeof(buf), "[battery] PCM(pcm.thickness %g)이 셀보다 두꺼워 아랫면이 바닥판의 윗면을 %.3g mm 넘어와 있다 — 바닥판과 겹친 채로 시작한다. ground_plate.gap 을 %.4g 보다 크게 적거나 pcm.thickness 를 줄인다",
+                     pcm.thickness, -cfg.plate.gap - zBot, -zBot);
+            stats.warnings.push_back(buf);
+        }
 
         int nxP = std::max(2, (int)std::round(pcmW          / meshSize));
         int nzP = std::max(1, (int)std::round(pcm.thickness / meshSize));
@@ -1029,8 +1039,8 @@ public:
             if (!cfg.airbagFill) {
                 if (cfg.allShell) {
                     Grid elecMid = createPlaneNodes(z + thk.buffer * 0.5);
-                    createShellFromGrid(PID_ELECTROLYTE, elecMid);
-                    psetElectrolyte.push_back(PID_ELECTROLYTE);
+                    createShellFromGrid(PID_ELECTROLYTE_FACE, elecMid);
+                    psetElectrolyte.push_back(PID_ELECTROLYTE_FACE);
                 } else if (cfg.pouch.domeCap) {
                     createDomeFill(z + thk.buffer, rCapZ(), -1);
                 } else {
@@ -1058,7 +1068,16 @@ public:
             // -- Al CC (or CuAl composite at boundary) --
             int pidAl = base + LT_AL;
             Grid alBot;
-            if (isMergeBoundary) {
+            if (isMergeBoundary && cfg.allShell) {
+                // all_shell 은 섞은 집전체도 셸이다 — 합치지 않은 덱의 Cu · Al 처럼 음극의 중심면에 두고 두께는 섹션에 적는다(2026-12-28 — 예전엔 음극의 중심면에서 시작한 솔리드라
+                // 기본 두께에서 두 포일의 합보다 2.75 배 무거웠다)
+                int pidCuAl = (1000 + (uc-1)*10) + LT_CUAL;
+                createShellFromGrid(pidCuAl, cualBotGrid);
+                createTabStrip(PID_TAB_NEG, z, cualBotGrid, false);
+                createTabStrip(PID_TAB_POS, z, cualBotGrid, true);
+                cualCCPids.push_back(pidCuAl);
+                alBot = cualBotGrid;
+            } else if (isMergeBoundary) {
                 // Replace Cu(prev)+Al(this) with single CuAl SOLID
                 double tCuAl = thk.cuCC + thk.alCC;
                 Grid cualTop = createPlaneNodes(z + tCuAl);
@@ -1155,7 +1174,7 @@ public:
             if (!cfg.airbagFill) {
                 if (cfg.allShell) {
                     Grid elecMidTop = createPlaneNodes(z + thk.buffer * 0.5);
-                    createShellFromGrid(PID_ELECTROLYTE, elecMidTop);
+                    createShellFromGrid(PID_ELECTROLYTE_FACE, elecMidTop);
                 } else if (cfg.pouch.domeCap) {
                     createDomeFill(z, rCapZ(), +1);
                 } else {
@@ -1185,7 +1204,7 @@ public:
             psetAllCell.push_back(PID_PCM_POS);
             psetAllCell.push_back(PID_PCM_NEG);
         }
-        if (!cfg.airbagFill) psetAllCell.push_back(PID_ELECTROLYTE);
+        for (int p: {PID_ELECTROLYTE, PID_ELECTROLYTE_FACE}) if (hasPart(p)) psetAllCell.push_back(p);
         for (int p: alCCPids)   psetAllCell.push_back(p);
         for (int p: cuCCPids)   psetAllCell.push_back(p);
         for (int p: cualCCPids) psetAllCell.push_back(p);
@@ -1239,13 +1258,16 @@ public:
         writePart(out,"Pouch_Bottom",PID_POUCH_BOTTOM,SID_SHELL_POUCH,MID_POUCH,HGID_SHELL, ph2?TMID_POUCH:0);
         writePart(out,"Pouch_Top",   PID_POUCH_TOP,   SID_SHELL_POUCH,MID_POUCH,HGID_SHELL, ph2?TMID_POUCH:0);
         writePart(out,"Pouch_Side",  PID_POUCH_SIDE,  SID_SHELL_POUCH,MID_POUCH,HGID_SHELL, ph2?TMID_POUCH:0);
-        if (!cfg.airbagFill)
-            // solidElectrode=true → ELEMENT_SOLID → must use SECTION_SOLID
-            // solidElectrode=false → ELEMENT_TSHELL → use SECTION_TSHELL (SID_SOLID_ELEC)
+        // solidElectrode=true → ELEMENT_SOLID → must use SECTION_SOLID
+        // solidElectrode=false → ELEMENT_TSHELL → use SECTION_TSHELL (SID_SOLID_ELEC)
+        // ★allShell → 위 · 아래는 셸(제 파트 · 두께를 적은 섹션), 둘레 기둥은 솔리드다(2026-12-28 — 예전엔 둘을 한 파트에 두고 두께 셸 섹션을 가리켰다)
+        if (hasPart(PID_ELECTROLYTE))
             writePart(out,"Electrolyte", PID_ELECTROLYTE,
-                cfg.solidElectrode ? SID_SOLID_ELEC_STACK : SID_SOLID_ELEC,
+                cfg.solidElectrode || cfg.allShell ? SID_SOLID_ELEC_STACK : SID_SOLID_ELEC,
                 MID_ELYTE_SOLID, HGID_SOLID);   // 공기주머니가 아닌 채움은 Electrolyte_Solid(MAT_ELASTIC · 권취와 같다) — 예전엔
                                                 // 공기주머니일 때만 쓰는 MID 8 을 가리켜 없는 재질이었다(3차 5판 L-07)
+        if (hasPart(PID_ELECTROLYTE_FACE))
+            writePart(out,"Electrolyte_Face", PID_ELECTROLYTE_FACE, SID_SHELL_ELYTE, MID_ELYTE_SOLID, HGID_SHELL);
         if (!cfg.noPcm) {
             writePart(out,"Tab_Pos",     PID_TAB_POS,     SID_SHELL_AL,   MID_AL,   HGID_SHELL, ph2?TMID_AL:0);
             writePart(out,"Tab_Neg",     PID_TAB_NEG,     SID_SHELL_CU,   MID_CU,   HGID_SHELL, ph2?TMID_CU:0);
@@ -1271,20 +1293,22 @@ public:
             std::snprintf(t,sizeof(t),"Cathode_UC%d",uc);
             // solidElectrode=true → ELEMENT_SOLID → SECTION_SOLID (SID_SOLID_ELEC_STACK, configurable ELFORM)
             // solidElectrode=false → ELEMENT_TSHELL → SECTION_TSHELL (SID_SOLID_ELEC)
-            int catSid = cfg.solidElectrode ? SID_SOLID_ELEC_STACK : SID_SOLID_ELEC;
-            int anoSid = cfg.solidElectrode ? SID_SOLID_ELEC_STACK : SID_SOLID_ELEC;
-            writePart(out,t,bat_pid_stacked(uc,LT_CAT),catSid,MID_CAT,HGID_SOLID, ph2?TMID_CAT:0);
+            // allShell → ELEMENT_SHELL → SECTION_SHELL — solid_electrode 를 같이 적어도 그렇다
+            int catSid = cfg.allShell ? SID_SHELL_CAT : cfg.solidElectrode ? SID_SOLID_ELEC_STACK : SID_SOLID_ELEC;
+            int anoSid = cfg.allShell ? SID_SHELL_ANO : cfg.solidElectrode ? SID_SOLID_ELEC_STACK : SID_SOLID_ELEC;
+            int hgElec = cfg.allShell ? HGID_SHELL : HGID_SOLID;
+            writePart(out,t,bat_pid_stacked(uc,LT_CAT),catSid,MID_CAT,hgElec, ph2?TMID_CAT:0);
             std::snprintf(t,sizeof(t),"Sep_UC%d",    uc);
             writePart(out,t,bat_pid_stacked(uc,LT_SEP),SID_SHELL_SEP, MID_SEP, 0, ph2?TMID_SEP:0);  // HGID=0: fully integrated
             std::snprintf(t,sizeof(t),"Anode_UC%d",  uc);
-            writePart(out,t,bat_pid_stacked(uc,LT_ANO),anoSid,MID_ANO,HGID_SOLID, ph2?TMID_ANO:0);
+            writePart(out,t,bat_pid_stacked(uc,LT_ANO),anoSid,MID_ANO,hgElec, ph2?TMID_ANO:0);
             if (!cfg.mergeCc || isLast) {
                 std::snprintf(t,sizeof(t),"Cu_CC_UC%d",  uc);
                 writePart(out,t,bat_pid_stacked(uc,LT_CU), SID_SHELL_CU,  MID_CU, HGID_SHELL, ph2?TMID_CU:0);
             }
             if (cfg.mergeCc && !isLast) {
                 std::snprintf(t,sizeof(t),"CuAl_CC_UC%d", uc);
-                writePart(out,t,bat_pid_stacked(uc,LT_CUAL), SID_SOLID_CC, MID_CUAL, HGID_SOLID);
+                writePart(out,t,bat_pid_stacked(uc,LT_CUAL), cfg.allShell ? SID_SHELL_CUAL : SID_SOLID_CC, MID_CUAL, hgElec);
             }
         }
 

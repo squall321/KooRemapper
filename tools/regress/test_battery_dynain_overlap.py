@@ -11,6 +11,7 @@
   D-3 앞 판도 누른 dynain(압입자의 절점이 든다) · 압입자를 짓지 않는 덱 — 말이 없다
   D-4 ★indenter.offset 을 적은 덱은 그 칸을 말한다 · 설정이 다른 폴더에 있어도 덱의 폴더에서 찾는다 · batch 의 자동 이름 · assemble(인클루드 · 펼침 — 주 덱의 폴더)
   D-5 dynain 이 덱 자리를 가리키는 링크면 덮지 않는다(rc 1)
+  D-6 ★dent 의 바닥판도 잰다 — 아래로 부푼 셀이 바닥판과 겹치면 [WARN] 한 줄이 깊이와 적을 틈을 말한다(2026-12-28 — 바닥판의 기본 틈이 1.0 에서 0.1 로 줄었다)
 
 usage: test_battery_dynain_overlap.py <KooRemapper 바이너리>
 """
@@ -48,13 +49,13 @@ def swollen(deck, axis, grow, near=None, tool=False):
                 kind = "p" if "Pouch" in n else "t" if "Impactor" in n or "Ground" in n else None
                 if kind:
                     of[kind] |= {int(l[a:a + 8]) for a in range(16, len(l.rstrip()), 8) if l[a:a + 8].strip()}
-    top = max(pos[n][axis] for n in of["p"])
+    top = (max if grow > 0 else min)(pos[n][axis] for n in of["p"])   # grow 가 음수면 반대쪽 면을 밀어낸다
     out = ["*KEYWORD", "*NODE"]
     for n, p in sorted(pos.items()):
         if n in of["t"] and not tool:
             continue
         q = list(p)
-        if n in of["p"] and p[axis] > top - 1e-6 and (near is None or near(p)):
+        if n in of["p"] and abs(p[axis] - top) < 1e-6 and (near is None or near(p)):
             q[axis] += grow
         out.append("%8d%16.9E%16.9E%16.9E" % (n, *q))
     return "\n".join(out + ["*END", ""])
@@ -118,6 +119,16 @@ def main():
                     ok = rc == 0 and len(k) == 1 and (says(w, want, gap, "indenter.offset" if "offset" in keys else "plate_gap") if want else not w) and (bool(keys) or "".join(k.values()) == deck)
                     check("%s %s · %s · %s — %s" % ("D-1 ★" if want and not keys else "D-4 ★" if want else "D-3" if "앞 판" in name or "no_imp" in name else "D-2", kind, mode, name, "%g mm 겹친다고 말한다" % want if want else "말이 없다"), ok, (rc, w, out[-300:]))
 
+        print("[D-6 바닥판]")   # dent 의 바닥판도 처음 틈(ground_plate.gap · 기본 0.1)만큼 떨어져 있다 — 아래로 부푼 셀은 바닥판과 겹친 채로 시작한다(2026-12-28)
+        for kind in BASE:
+            rc, k, w, out = one(kind, "dent", None)
+            deck = "".join(k.values())
+            for mode, grow, keys, want in (("dent", .3, "", .2), ("dent", .05, "", None), ("dent", .3, "ground_plate:\n  gap: 0.31\n", None), ("dent", .3, "ground_plate:\n  gap: 0.25\n", .05), ("side", .3, "", None), ("dent", .3, "no_impactor: true\n", None)):
+                rc, k, w, out = one(kind, mode, swollen(deck, 2, -grow), keys)
+                m = re.search(r"윗면을 ([\d.eE+-]+) mm .*바닥판 틈 ([\d.eE+-]+)\).*ground_plate.gap 을 ([\d.eE+-]+) 보다 크게", w[0]) if len(w) == 1 else None
+                gap = .25 if "0.25" in keys else .1
+                check("%s %s · %s · 아래로 %g 부풂%s — %s" % ("D-6 ★" if want else "D-6", kind, mode, grow, " · " + keys.replace("\n", " ").strip() if keys else "", "바닥판과 %g mm 겹친다고 말한다" % want if want else "말이 없다"),
+                      rc == 0 and len(k) == 1 and (m and abs(float(m[1]) - want) < 2e-3 and abs(float(m[2]) - gap) < 1e-9 and abs(float(m[3]) - gap - want) < 2e-3 if want else not w), (rc, w, out[-300:]))
         print("[D-4 · D-5 찾는 자리]")
         rc, k, w, out = run(["battery", "cfg/c.yaml"], {"cfg/c.yaml": cfg("stacked", "dent", out="../run/o"), "run/x": ""})
         deck = "".join(k.values())

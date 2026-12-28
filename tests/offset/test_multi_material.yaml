@@ -8,7 +8,8 @@ operations:
   - type: offset
     source_pid: 1
     thickness: 3.0         # 3개 layer 총 3mm (각 1mm)
-    offset_direction: +z
+    offset_direction: +normal      # 사면체 둘의 바깥면은 모두 비스듬하다 — +z 와 45° 안인 면이 없다
+    use_local_normals: true
     connection_mode: tied
     new_pid: 10            # First layer PID (11, 12 auto-assigned)
     part_title: "MultiMaterial_Layer"

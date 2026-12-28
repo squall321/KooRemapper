@@ -1,11 +1,14 @@
 // battery 덱 글자의 번호를 족마다 옮긴다(BatteryIdShift.h) — battery 쓰개가 내는 키워드마다 번호 칸의 자리를 안다
 #include "BatteryIdShift.h"
 
+#include "parser/CardIds.h"               // idRows — `_ID` 카드의 ID 줄
+
 #include <algorithm>
 #include <cctype>
 #include <climits>
 #include <cstdio>
 #include <cstdlib>
+#include <set>
 #include <sstream>
 #include <vector>
 
@@ -453,8 +456,9 @@ bool asciiDatabase(const std::string& k) {
 bool curveCells(const std::string& keyword, const std::vector<std::vector<std::string>>& cards, std::vector<std::string>& out) {
     std::string k = keyword;
     size_t first = 0;
+    bool withId = false;
     if (endsWith(k, "_TITLE") && k.rfind("*DEFINE_", 0) == 0) { k.resize(k.size() - 6); first = 1; }
-    else if (endsWith(k, "_ID") && (k.rfind("*LOAD_", 0) == 0 || k.rfind("*BOUNDARY_", 0) == 0)) { k.resize(k.size() - 3); first = 1; }
+    else if (endsWith(k, "_ID") && (k.rfind("*LOAD_", 0) == 0 || k.rfind("*BOUNDARY_", 0) == 0)) { k.resize(k.size() - 3); withId = true; }
     auto at = [&](size_t li, size_t n) { return n < cards[li].size() ? trimmed(cards[li][n]) : std::string(); };
     auto num = [&](size_t li, size_t n) { return std::abs(std::atoi(at(li, n).c_str())); };
     auto take = [&](size_t li, size_t n) { const std::string t = at(li, n); if (!t.empty()) out.push_back(t); };
@@ -466,12 +470,17 @@ bool curveCells(const std::string& keyword, const std::vector<std::vector<std::s
         if (k != r.kw) continue;
         const bool motion = k.rfind("*BOUNDARY_PRESCRIBED_MOTION", 0) == 0;
         if (k.rfind("*DEFINE_TABLE_", 0) == 0) ++first;   // Card 1(TBID) 다음의 점 카드 — VALUE · 번호(20칸)
-        for (size_t li = first; li < cards.size(); li += r.step) {
+        // 한 벌의 카드 수 — 덧카드까지. 세그먼트의 N5 가 있으면 N6 ~ N8 · DOF 9 ~ 11 이나 VAD 4 면 OFFSET1 … · FLAG 1 이면 방향마다의 배율
+        auto span = [&](size_t li) {
+            const bool more = (k == "*LOAD_SEGMENT" && num(li, 7) > 0) || (motion && ((num(li, 1) >= 9 && num(li, 1) <= 11) || num(li, 2) == 4)) ||
+                              (k.rfind("*DAMPING_PART_MASS", 0) == 0 && num(li, 3) == 1);
+            return r.step + (more ? 1 : 0);
+        };
+        std::set<size_t> ids;
+        if (withId) ids = KooRemapper::cardids::idRows(keyword, cards, [&](size_t li, size_t n) { return KooRemapper::cardids::idCell(at(li, n), [](const std::string&) { return true; }); }, span);
+        for (size_t li = first; li < cards.size(); li += span(li)) {
+            if (ids.count(li) && ++li == cards.size()) break;
             for (size_t n : r.cells) take(li, n);
-            // 덧카드 — 세그먼트의 N5 가 있으면 N6 ~ N8 · DOF 9 ~ 11 이나 VAD 4 면 OFFSET1 … · FLAG 1 이면 방향마다의 배율
-            if ((k == "*LOAD_SEGMENT" && num(li, 7) > 0) || (motion && ((num(li, 1) >= 9 && num(li, 1) <= 11) || num(li, 2) == 4)) ||
-                (k.rfind("*DAMPING_PART_MASS", 0) == 0 && num(li, 3) == 1))
-                ++li;
         }
         return true;
     }

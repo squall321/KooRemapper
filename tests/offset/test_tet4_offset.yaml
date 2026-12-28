@@ -10,7 +10,8 @@ operations:
     element_type: solid
     thickness: 0.5
     num_layers: 1
-    offset_direction: +z
+    offset_direction: +normal      # 사면체 둘의 바깥면은 모두 비스듬하다 — +z 와 45° 안인 면이 없다
+    use_local_normals: true
     connection_mode: tied
     new_pid: 10
     part_title: "TET4_Offset_Test"

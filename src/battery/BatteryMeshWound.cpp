@@ -1022,7 +1022,7 @@ void WoundMeshGen::buildDentImpactor() {
 }
 
 // ─────────────────────────────────────────────────────────────
-// buildGroundPlate — flat rigid plate at Z = -(jBufZ_ + plate_gap + plate_thick)
+// buildGroundPlate — flat rigid plate, top at Z = -(jBufZ_ + pouch / 2 + ground_plate.gap)
 // ─────────────────────────────────────────────────────────────
 void WoundMeshGen::buildGroundPlate() {
     const auto& p  = cfg_.plate;
@@ -1030,7 +1030,7 @@ void WoundMeshGen::buildGroundPlate() {
     double xMax = cfg_.geo.cellWidth + p.margin;
     double yMin = -p.margin;
     double yMax = cfg_.geo.cellHeight + p.margin;
-    double zTop = -(jBufZ_ + p.gap);
+    double zTop = -(jBufZ_ + cfg_.thick.pouch / 2.0 + p.gap);   // 파우치의 바깥 면에서 잰다(2026-12-28 — 예전엔 중심면에서 재어 틈이 두께의 절반만큼 좁았다). 적층 · 압입자와 같다
     double zBot = zTop - p.thickness;
     int nx = std::max(1, p.nX);
     int ny2= std::max(1, p.nY);
@@ -1521,10 +1521,11 @@ void WoundMeshGen::flushParts() {
         writePart(out_, name, pid, sid, mid, hgid, 0);
     };
 
-    bool solidElec = cfg_.solidElectrode;
-    int  secCat    = solidElec ? SID_W_SOLID_ELEC : SID_W_TSHELL_CAT;
-    int  secAno    = solidElec ? SID_W_SOLID_ELEC : SID_W_TSHELL_ANO;
-    int  hgElec    = solidElec ? 0                : HGID_SOLID;
+    // all_shell 의 전극은 셸이다 — solid_electrode 를 같이 적어도 그렇다
+    const bool shellElec = cfg_.allShell, solidElec = cfg_.solidElectrode;
+    int  secCat    = shellElec ? SID_SHELL_CAT : solidElec ? SID_W_SOLID_ELEC : SID_W_TSHELL_CAT;
+    int  secAno    = shellElec ? SID_SHELL_ANO : solidElec ? SID_W_SOLID_ELEC : SID_W_TSHELL_ANO;
+    int  hgElec    = shellElec ? HGID_SHELL    : solidElec ? 0                : HGID_SOLID;
 
     wp("Wound_Al_CC",   PID_W_AL,  SID_W_SHELL_AL, MID_AL,  HGID_SHELL);
     wp("Wound_Cathode", PID_W_CAT, secCat,          MID_CAT, hgElec);

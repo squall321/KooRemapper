@@ -406,33 +406,120 @@ std::string undefinedWhy(const std::set<std::string>& names) {
            (apart.empty() ? std::string() : "「" + joined(apart) + "」 은 변수로 읽히지 않는다(& 바로 뒤에 이름이 와야 한다)");
 }
 
-// `_ID` 카드의 ID 줄들 — 가리는 규칙은 cardids::idRows 가 정한다. 변수는 덱의 정의로 푼다
-static std::set<size_t> idLinesOf(const Deck& d, const Block& b, const Table& t) {
-    const std::string& kw = b.keyword;
-    std::set<size_t> ids;
-    if (b.begin == b.end || kw.size() < 3 || kw.compare(kw.size() - 3, 3, "_ID") != 0 || !(cardids::idTwoCells(kw) || idPerCard(kw))) return ids;
+namespace {
+// 두 칸으로도 서는 카드가 가리키는 것 — 덱의 세트와 곡선. 모으는 값이 커서 물을 때 한 번만 모은다
+class Pointed {
+public:
+    Pointed(const std::vector<std::string>& lines, int deckFw) : lines_(lines), fw_(deckFw) {}
+    // 「who · second」 를 카드로 읽을 때 덱에 있는 것의 수 — 2 면 카드로 선다. 가를 수 없는 카드는 -1
+    int found(const std::string& kw, double who, double second) {
+        const bool segments = kw == "*LOAD_SEGMENT_SET_ID", shells = kw == "*LOAD_SHELL_SET_ID", shell = kw == "*LOAD_SHELL_ELEMENT_ID", nodes = kw == "*CONSTRAINED_NODE_SET_ID";
+        if (!segments && !shells && !shell && !nodes) return -1;
+        if (!read_) read();
+        auto has = [&](char kind, double v) { return v == std::floor(v) && std::fabs(v) < 2e9 && have_.count({kind, static_cast<int>(v)}) > 0; };
+        const bool uses = nodes ? second == std::floor(second) && second >= 1 && second <= 8 : second < 0 || has('f', second);   // 묶음의 둘째 칸은 자유도(1 ~ 8) · 압력의 곡선 -1 · -2 는 폭발 함수다(Vol_I *LOAD_SEGMENT_SET 비고 1)
+        if (shell) return uses ? 2 : 0;                  // 요소 번호는 모으지 않는다
+        return (has(segments ? 's' : shells ? 'e' : 'n', who) ? 1 : 0) + (uses ? 1 : 0);
+    }
+    // 번호 뒤가 수 하나뿐인 줄이 제목인가 — 카드로 서지 않고 다음 줄은 선다
+    bool headingAt(const std::string& kw, double who, double second, double nextWho, double nextSecond) {
+        const int here = found(kw, who, second);
+        return (here == 0 || here == 1) && found(kw, nextWho, nextSecond) == 2;
+    }
+private:
+    void read() {
+        read_ = true;
+        for (const auto& b : cardcut::blocks(lines_)) {
+            const char kind = cardids::setOrCurve(b.kw);
+            const size_t first = kind && cards::titleLines(b.kw) > 0 ? 1 : 0;
+            if (!kind || first >= b.data.size()) continue;
+            const auto f = cardcut::cut(lines_[b.data[first]], keywordFieldWidth(lines_[b.kwLine], fw_) >= 20 ? 20 : 10).f;
+            int id = 0;
+            if (!f.empty() && cards::flagInt(f[0], id) && id > 0) have_.insert({kind, id});
+        }
+    }
+    const std::vector<std::string>& lines_;
+    int fw_;
+    std::set<std::pair<char, int>> have_;
+    bool read_ = false;
+};
+}  // namespace
+
+// `_ID` 카드 한 블록의 자료 줄과 칸(변수를 풀기 전의 글)
+struct IdBlock {
+    size_t block = 0;
     std::vector<size_t> rows;
-    for (size_t j = b.begin + 1; j < b.end; ++j) if (!cardcut::isCommentLine(d.lines[j])) rows.push_back(j);
-    while (!rows.empty() && cardcut::isBlank(d.lines[rows.back()])) rows.pop_back();
-    const int w = keywordFieldWidth(d.lines[b.begin], d.fieldWidth) >= 20 ? 20 : 10;
     std::vector<std::vector<std::string>> f;
-    for (const size_t j : rows) f.push_back(cardcut::cut(stripped(d.lines[j]), w).f);
+};
+static std::vector<IdBlock> idBlocks(const Deck& d) {
+    std::vector<IdBlock> out;
+    for (size_t bi = 0; bi < d.blocks.size(); ++bi) {
+        const Block& b = d.blocks[bi];
+        const std::string& kw = b.keyword;
+        if (b.begin == b.end || kw.size() < 3 || kw.compare(kw.size() - 3, 3, "_ID") != 0 || !(cardids::idTwoCells(kw) || idPerCard(kw))) continue;
+        IdBlock o;
+        o.block = bi;
+        for (size_t j = b.begin + 1; j < b.end; ++j) if (!cardcut::isCommentLine(d.lines[j])) o.rows.push_back(j);
+        while (!o.rows.empty() && cardcut::isBlank(d.lines[o.rows.back()])) o.rows.pop_back();
+        const int w = keywordFieldWidth(d.lines[b.begin], d.fieldWidth) >= 20 ? 20 : 10;
+        for (const size_t j : o.rows) o.f.push_back(cardcut::cut(stripped(d.lines[j]), w).f);
+        out.push_back(std::move(o));
+    }
+    return out;
+}
+
+// 「번호 · 수」 뿐이라 ID 줄로도 카드로도 읽히는 줄의 글 — 어느 쪽으로 읽었나
+struct Doubt { std::set<std::string> asId, asCard; };
+// 그 블록의 ID 줄들 — 가리는 규칙은 cardids::idRows 가 정한다. 변수는 덱의 정의로 푼다. pointed 가 있으면 제목이 숫자 하나인 줄도 가리고 확실하지 않은 줄을 doubt 에 적는다
+static std::set<size_t> idLinesOf(const Deck& d, const IdBlock& b, const Table& t, Pointed* pointed = nullptr, Doubt* doubt = nullptr) {
+    const std::string& kw = d.blocks[b.block].keyword;
     using Cell = cardids::IdCell;
     auto cell = [&](size_t r, size_t k, double& v) {
-        std::string s = k < f[r].size() ? deckscan::trim(f[r][k]) : std::string();
+        std::string s = k < b.f[r].size() ? deckscan::trim(b.f[r][k]) : std::string();
         v = 0;
         if (s.empty()) return Cell::Blank;
         if (carryover::realField(s, v)) return Cell::Number;
         const bool minus = s[0] == '-';
         if (minus || s[0] == '+') s.erase(0, 1);
         if (s.empty() || (s[0] != '&' && s[0] != '<') || (s[0] == '&' && s.size() > 1 && nameChar(s[1]) && !std::all_of(s.begin() + 1, s.end(), nameChar))) return Cell::Text;      // 「&bolt M8」 은 글이다
-        const Value x = s[0] == '&' ? t.find(s.substr(1), rows[r]) : s.back() == '>' ? t.solve(s.substr(1, s.size() - 2), rows[r]) : Value();
+        const Value x = s[0] == '&' ? t.find(s.substr(1), b.rows[r]) : s.back() == '>' ? t.solve(s.substr(1, s.size() - 2), b.rows[r]) : Value();
         v = minus ? -x.real() : x.real();
-        return d.sealed || (s[0] == '<' ? x.type != 0 : t.at(s.substr(1), rows[r]) || t.half.count(deckscan::upper(s.substr(1)))) ? Cell::Known : Cell::Unknown;
+        return d.sealed || (s[0] == '<' ? x.type != 0 : t.at(s.substr(1), b.rows[r]) || t.half.count(deckscan::upper(s.substr(1)))) ? Cell::Known : Cell::Unknown;
     };
+    auto value = [&](size_t r, size_t k) { double v = 0; cell(r, k, v); return v; };
+    auto heading = [&](size_t r) {
+        if (!pointed) return false;
+        const bool id = pointed->headingAt(kw, value(r, 0), value(r, 1), value(r + 1, 0), value(r + 1, 1));
+        const int found = pointed->found(kw, value(r, 0), value(r, 1));
+        const std::string text = "「" + deckscan::trim(b.f[r][0]) + " " + deckscan::trim(b.f[r][1]) + "」";
+        if (id && found == 1) doubt->asId.insert(text);
+        if (!id && found == 2 && r % 2 == 0 && pointed->found(kw, value(r + 1, 0), value(r + 1, 1)) == 2) doubt->asCard.insert(text);      // 벌마다 ID 줄이면 그 줄이 올 자리다
+        return id;
+    };
+    std::set<size_t> ids;
     double v = 0;
-    for (const size_t r : cardids::idRows(kw, f, [&](size_t r, size_t k) { return cell(r, k, v); }, [&](size_t r) { return cardsInSet(kw, [&](size_t k) { cell(r, k, v); return v; }); })) ids.insert(rows[r]);
+    for (const size_t r : cardids::idRows(kw, b.f, [&](size_t r, size_t k) { return cell(r, k, v); }, [&](size_t r) { return cardsInSet(kw, [&](size_t k) { return value(r, k); }); }, heading)) ids.insert(b.rows[r]);
     return ids;
+}
+
+// 덱의 ID 줄을 모두 가린다. 제목이 숫자 하나인 줄은 그 번호의 세트와 곡선이 덱에 있는지 보고 가르므로, 변수를 값으로 적은 뒤에 부른다
+static void readIdLines(Deck& d, const std::vector<IdBlock>& blocks, const Table& t, std::vector<Mark>& marks) {
+    Pointed pointed(d.lines, d.fieldWidth);
+    d.idLines.clear();
+    for (const IdBlock& b : blocks) {
+        Doubt doubt;
+        d.idLines.merge(idLinesOf(d, b, t, &pointed, &doubt));
+        auto say = [&](const std::set<std::string>& rows, const char* how) { if (!rows.empty()) marks.push_back({static_cast<int>(b.block), Cls::Approx, "번호와 수 하나뿐인 줄 " + joined(rows) + how}); };
+        say(doubt.asId, " 을 둘째 벌의 ID 줄(번호 · 제목)로 읽었다 — 카드로 읽으면 가리키는 것 하나가 덱에 없다. 카드로 적은 줄이면 그 번호를 고친다");
+        say(doubt.asCard, " 을 카드로 읽었다 — 둘째 벌의 ID 줄(번호 · 제목)이면 하중이나 구속이 한 번 더 걸렸다. ID 줄이면 제목에 글자를 넣는다");
+    }
+}
+void findIdLines(Deck& d, std::vector<Mark>& marks) {
+    const auto blocks = idBlocks(d);
+    if (blocks.empty()) return;
+    Table t(d);
+    define(t, d.fieldWidth);
+    readIdLines(d, blocks, t, marks);
 }
 
 // 카드의 &변수 · -&변수 · <식> 을 값으로 적는다(Vol_I *PARAMETER Remark 1 · *PARAMETER_EXPRESSION Remark 1). 값을 모르거나 칸에 들지 않으면 글자를 그대로 두고 말한다.
@@ -441,7 +528,8 @@ void resolveParameters(Deck& d, std::vector<Mark>& marks) {
     Table t(d);
     define(t, d.fieldWidth);
     auto undefined = [&](const Table::Names& used, size_t line) { return d.sealed ? Table::Names() : t.undefined(used, line); };
-    for (const Block& b : d.blocks) d.idLines.merge(idLinesOf(d, b, t));
+    const auto titled = idBlocks(d);
+    for (const IdBlock& b : titled) d.idLines.merge(idLinesOf(d, b, t));
     for (const auto& [key, defs] : t.defs)
         for (const auto& def : defs)
             if (!def.v.type) if (const auto no = undefined(def.uses, def.line); !no.empty()) d.undefined[def.line].insert(no.begin(), no.end());
@@ -568,6 +656,7 @@ void resolveParameters(Deck& d, std::vector<Mark>& marks) {
         if (!unread.empty()) marks.push_back({block, Cls::Approx, "변수 " + joined(unread) + " 의 값을 풀지 못했다 — 이 카드가 가리키는 것과 값을 확인하지 못했다. 글자는 그대로 두었다(정의가 없는 변수면 말없이 0 으로 읽힐 수 있다)"});
         if (!rounded.empty()) marks.push_back({block, Cls::Approx, "변수 " + joined(rounded) + " 의 값을 칸에 맞춰 줄여 적었다(자릿수가 준다)"});
     }
+    readIdLines(d, titled, t, marks);
     for (const auto& [bi, names] : t.twice)
         marks.push_back({static_cast<int>(bi), Cls::Approx, "앞에서 이미 정의한 변수다(" + names + ") — 앞의 값을 썼다(Vol_I *PARAMETER_DUPLICATION 의 기본)"});
 }

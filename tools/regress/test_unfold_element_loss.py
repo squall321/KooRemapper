@@ -28,7 +28,7 @@
       에는 거절했다) — rc 0 · 요소 전부 · I-2
   U-7 `teardrop_bent.k` · U-8 `generate` teardrop 기본 크기 · scurve 20×5×3 — ② 의 덱. 예전에도 rc 0 · 요소 수가 맞았다.
       I-2 가 잡는다
-  R-1 떨어진 두 덩어리(`tests/offset/regression/05_contact_mode.k`) — rc ≠ 0 · 산출 없음 · 글이 못 닿은 요소를 말한다
+  R-1 떨어진 두 덩어리(상자 10×5×2 와 그것을 감싼, 떨어진 솔리드 한 겹) — rc ≠ 0 · 산출 없음 · 글이 못 닿은 요소를 말한다
   M-1 · M-2 U-1 · U-2 의 덱을 `map` 의 굽은 기준으로 — rc 0 · 산출의 요소 번호 · 절점 묶음이 평판 덱과 같고 야코비안이 전부
         양수(예전엔 「only 1/8 corner nodes found」, 11-20 에는 색인 겹침으로 rc 1)
   S-1 틈 덱(안쪽 균열 — 6×5×5 블록의 i = 3 면에서 안쪽 격자점 넷의 절점을 겹친 것 · 상자와 호) `unfold` — rc ≠ 0 · 산출 없음 ·
@@ -55,6 +55,10 @@ FAILS, OKS = [], []
 
 BOX = ("output: box.k\nlx: 20.0\nly: 10.0\nlz: 2.0\nnx: 10\nny: 5\nnz: 2\nrho: 7.85e-9\nE: 210000.0\nnu: 0.3\n"
        "mid: 1\nsecid: 1\npid: 1\npart_title: PLATE\n")
+# 상자를 감싼 한 겹 — 닫힌 면이라 요소마다 이웃이 넷이고(모서리 요소가 없다) 상자와 절점을 나누지 않는다
+WRAPPED = ("base_model: box.k\noutput: two_bodies\noperations:\n  - type: offset\n    source_pid: 1\n    thickness: 0.5\n"
+           "    offset_direction: +normal\n    use_local_normals: true\n    connection_mode: contact\n    new_pid: 10\n"
+           "    material_card: |\n      *MAT_ELASTIC\n           @MID@  7.85E-09  210000.0       0.3\n")
 
 
 def check(name, cond, detail=""):
@@ -202,13 +206,18 @@ def main():
                          ("wave", "wave/wave_bent.k"), ("wave_flat", "wave/wave_flat_fine.k"),
                          ("foldable", "foldable_display/foldable_bent.k"), ("teardrop", "teardrop/teardrop_bent.k")):
             decks[key] = shutil.copy(os.path.join(ex, *rel.split("/")), root)
-        decks["two_bodies"] = shutil.copy(os.path.join(REPO, "tests", "offset", "regression", "05_contact_mode.k"), root)
         with open(os.path.join(root, "box.yaml"), "w", encoding="utf-8") as f:
             f.write(BOX)
         rc, out = run(binary, root, "generate", "box", "box.yaml")
         if rc != 0:
             raise RuntimeError("generate box 실패: " + out[-300:])
         box = os.path.join(root, "box.k")
+        with open(os.path.join(root, "two_bodies.yaml"), "w", encoding="utf-8") as f:
+            f.write(WRAPPED)
+        rc, out = run(binary, root, "assemble", "two_bodies.yaml")
+        if rc != 0:
+            raise RuntimeError("두 덩어리 덱 실패: " + out[-300:])
+        decks["two_bodies"] = os.path.join(root, "two_bodies.k")
 
         unfold_case(binary, root, "U-1 test_small_bent", decks["small"])
         unfold_case(binary, root, "U-2 wave_bent", decks["wave"])

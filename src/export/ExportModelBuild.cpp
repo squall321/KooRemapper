@@ -1217,7 +1217,7 @@ bool buildModel(const std::string& deckPath, Model& out, std::string& why, bool 
     out = Model{};
     Builder b{out, {}, 8};
     if (!b.openDeck(deckPath, why)) return false;
-    if (resolve) resolveParameters(out.deck, out.marks);
+    if (resolve) resolveParameters(out.deck, out.marks); else findIdLines(out.deck, out.marks);
     if (!b.refuseParameters(why, resolve)) return false;
     b.readAnalysis();
     b.readParts();

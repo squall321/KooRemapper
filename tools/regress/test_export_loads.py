@@ -24,6 +24,7 @@
   N 강체에 더한 절점
   O 점으로 적지 않은 곡선 — 덱에 없는 것과 가려 말한다
   P 재검토 2026-12-23 — 강체의 기준점 · 겹친 해석 카드 · 빈 카드 · IVATN · 해석 종류 칸의 변수
+  R ★`_ID` 카드 — 벌마다 온 ID 줄을 카드로 읽지 않는다
   Q ★읽지 못한 칸 — &변수 · 글자를 적은 칸이 말없이 기본값으로 나가지 않는다(배율 7 인 하중이 1 로 나갔다)
 
 usage: test_export_loads.py <KooRemapper 바이너리>
@@ -1692,6 +1693,27 @@ def section_q(binary, wd):
     print("  (칸 쓸기 %d 번)" % n)
 
 
+def section_r(binary, wd):
+    print("[R `_ID` 카드 — 벌마다 온 ID 줄]")
+    # 둘째 벌의 ID 줄을 압력 카드로 읽어 「세그먼트 세트 2 이 덱에 없다」 며 못 옮김이라 했고, 구속 · 강제 운동 · 묶음은 둘째 벌부터 뺐다(2026-12-28)
+    m = Mesh()
+    g = m.box(1, (0, 0, 0))
+    up, down = [g[0, 0, 1], g[1, 0, 1], g[1, 1, 1], g[0, 1, 1]], [g[0, 0, 0], g[0, 1, 0], g[1, 1, 0], g[1, 0, 0]]
+    base = m.text() + MATS + endtim(1.) + ONE + curve(2, [(0, 0), (1, 1)]) + nset(11, up) + nset(12, down[:2]) + rows("*SET_SEGMENT", (13,), up) + rows("*SET_SEGMENT", (14,), down)
+    kinds = {"*LOAD_SEGMENT_SET": ((13, 1, 3.), (14, 2, 8.)), "*LOAD_SEGMENT": ((1, 3., 0., *up), (2, 8., 0., *down)), "*BOUNDARY_SPC_SET": ((11, 0, 1), (12, 0, 0, 1)),
+             "*BOUNDARY_SPC_NODE": ((up[0], 0, 1), (down[0], 0, 0, 1)), "*BOUNDARY_PRESCRIBED_MOTION_SET": ((11, 1, 2, 1, 1.), (12, 2, 2, 2, 1.)), "*CONSTRAINED_NODE_SET": ((11, 1), (12, 2))}
+    def sense(o):
+        x = (.25, .5, 1.)
+        return {k: (q[0], at(q[1], x)) for k, q in o.motion.items()}, sorted((sorted(n), at(f, x)) for n, f in o.push), o.fixed, o.eq
+
+    for t in BOTH:
+        for kw, (a, b) in kinds.items():
+            want = sense(read(binary, wd, t, base + rows(kw, a, b))[0])
+            for name, x, y in (("글", c10(1) + "first\n", c10(2) + "second\n"), ("번호만", c10(1) + "\n", c10(2) + "\n"), ("숫자 하나", c10(1, 100) + "\n", c10(2, 200) + "\n"), ("ID 줄 하나", c10(1) + "first\n", "")):
+                o, rep = read(binary, wd, t, base + kw + "_ID\n" + x + c10(*a) + "\n" + y + c10(*b) + "\n")
+                check("R-1 ★%s — %s_ID · 둘째 벌의 제목이 %s: _ID 없이 적은 덱과 같은 뜻이고 그대로로 센다" % (t, kw, name), any(want) and sense(o) == want and card(rep, kw + "_ID")["class"] in ("exact", "approx") and "없다" not in why(rep, kw + "_ID"), (sense(o), want, why(rep, kw + "_ID")))
+
+
 def main():
     if len(sys.argv) != 2:
         print("usage: test_export_loads.py <KooRemapper 바이너리>")
@@ -1699,7 +1721,7 @@ def main():
     binary = os.path.abspath(sys.argv[1])
     wd = tempfile.mkdtemp(prefix="expload_")
     try:
-        for f in (section_a, section_b, section_c, section_d, section_e, section_f, section_g, section_h, section_i, section_j, section_k, section_l, section_m, section_n, section_o, section_p, section_q):
+        for f in (section_a, section_b, section_c, section_d, section_e, section_f, section_g, section_h, section_i, section_j, section_k, section_l, section_m, section_n, section_o, section_p, section_q, section_r):
             try:
                 f(binary, wd)
             except Exception as e:

@@ -1,5 +1,5 @@
 # Regression Test 4: CZM connection mode
-# Expected: 600 HEX8 + 600 cohesive elements (ELFORM 20)
+# Expected: 200 HEX8 + 200 cohesive elements (ELFORM 20) — +z 를 보는 면 200 개만 돌출한다
 base_model: ../../../examples/arc30/arc30_flat.k
 output: 04_czm_mode
 
@@ -21,7 +21,7 @@ operations:
            @MID@       2.0     10000       0.27
     czm_material_card: |
       *MAT_COHESIVE_MIXED_MODE
-      $#     mid        ro      roflg       intfail
-               901       2.0         1            0
-      $#       en       et      gnc       gtc      xmu       t       s
-              1000      500       10        10      0.3       1.0     1.0
+      $#     mid        ro     roflg   intfail        en        et       gic      giic
+       @CZM_MID@       2.0         1       0.0      1000       500      10.0      10.0
+      $#     xmu         t         s       und       utd     gamma
+             0.3       1.0       1.0

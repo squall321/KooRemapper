@@ -1357,6 +1357,28 @@ int OrWriter::unitCurve() {
     return unitCurve_;
 }
 
+// 묶는 접촉을 starter 가 무엇으로 읽나(convertcontacts.cxx:193-234 · 재 봄, 2026-12-28) — 두 면을 묶는 꼴은 두께 × 두께 배율의 합이 음수면 닿은 뒤에 묶는 /INTER/TYPE10 이 되고, 묶는 거리는 두께 × 강성 배율의
+// 합의 절반이다. 절점 · 셸 모서리를 묶는 꼴은 늘 /INTER/TYPE2 이고, 두 두께의 부호가 같을 때 그 합의 0.6 배가 묶는 거리다. 거리가 0 이면 starter 의 규칙이 정한다
+void OrWriter::tieNotes(size_t b, Ledger& led) {
+    const int bi = static_cast<int>(b);
+    const auto c = contactOf(b, true);
+    std::vector<std::string> f;
+    if (!c.empty() && c[0].cardLine[2] >= 0) f = cardcut::cut(lineNow(b, B(b).begin + static_cast<size_t>(c[0].cardLine[2])), width(b)).f;
+    const double sa = realOf(f, 2), sb = realOf(f, 3);
+    double reach = sa * sb > 0 ? 0.6 * std::fabs(sa + sb) : 0;
+    if (nameNow(b).find("SURFACE_TO_SURFACE") != std::string::npos) {
+        reach = std::fabs(realOf(f, 0) * sa + realOf(f, 1) * sb) / 2;      // 빈 강성 배율은 0 으로 읽힌다
+        if (realOf(f, 4) * sa + realOf(f, 5) * sb < 0)
+            return led.mark(bi, Cls::Dropped, "처음부터 묶이지 않는다 — 두께(SAST · SBST)와 그 배율(SFSAT · SFSBT)을 곱한 합이 음수라 starter 가 닿은 뒤에 묶는 접촉(/INTER/TYPE10)으로 읽는다. 떨어진 채로 묶은 두 블록은 처음부터 파고든 것으로 "
+                            "보아(경고 343) 에너지가 발산했다(재 봄). LS-DYNA 의 기본값인 SFSAT · SFSBT 1.0 을 빈 칸으로 적으면 뜻은 같고 처음부터 묶는 /INTER/TYPE2 가 된다");
+    }
+    if (B(b).keyword.find("TIEBREAK") != std::string::npos) return;      // 규칙의 까닭이 다 말한다
+    char distance[32];
+    std::snprintf(distance, sizeof distance, "%.4g", reach);
+    led.mark(bi, Cls::Approx, (reach > 0 ? "묶는 거리는 이 카드의 두께에서 셈한 " + std::string(distance) + " 이고" : std::string("묶는 거리는 OpenRadioss 규칙(대각선 5 % 와 두께 0.6 배 가운데 큰 것)으로 정해지고")) +
+                              ", 묶인 절점에 질량이 조금 더해진다(잰 휴대폰 낙하 덱에서 움직이는 질량의 4 %)");
+}
+
 void OrWriter::otherNotes(size_t b, Ledger& led) {
     const std::string kw = bare(B(b).keyword);
     const auto rows = cardsOf(b);
@@ -1560,8 +1582,8 @@ void OrWriter::otherNotes(size_t b, Ledger& led) {
             } else if (intOf(f, 3) || intOf(f, 4)) led.mark(bi, intOf(f, 3) ? Cls::Dropped : Cls::Approx, intOf(f, 3) ? "질량의 시간 곡선(LCID)은 읽히지 않는다" : "질량을 나누는 규칙(MWD)은 읽히지 않는다");
         }
         if (allCut(b)) leaveOut(b, "final masses are read as added masses");
-    } else if (starts(kw, "*CONTACT_TIED")) {
-        led.mark(bi, Cls::Approx, "묶는 거리는 OpenRadioss 규칙(대각선 5 % 와 두께 0.6 배 가운데 큰 것)으로 정해지고, 묶인 절점에 질량이 조금 더해진다(잰 휴대폰 낙하 덱에서 움직이는 질량의 4 %)");
+    } else if (starts(nameNow(b), "*CONTACT_TIED")) {
+        tieNotes(b, led);
     } else if (starts(kw, "*CONTACT_") && kw.find("TIE") == std::string::npos) {
         // 상대 쪽 두께(SBST)만 적으면 변환기가 두께를 켜지 않아 말없이 버려진다(convertcontacts.cxx:403). 기본값인 SFSAT 1.0 을 적으면 켜진다(재 봄)
         const auto c = contactOf(b, true);
