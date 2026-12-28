@@ -76,7 +76,7 @@ function Needs({ needs, parts, value, onChange }: { needs: SetDeckNeed[]; parts:
           <div key={`${n.slot}-${n.what}`} className="space-y-1">
             {n.what === 'pids' && (
               <FormField label={`${label} — 원본 덱의 파트 번호`} hint={n.why}>
-                <Input list="base-parts" value={typed[n.slot!] ?? ''} placeholder="예 40 또는 40, 41" onChange={(e) => { setTyped({ ...typed, [n.slot!]: e.target.value }); put(n.slot!, { pids: numbers(e.target.value) }) }} />
+                <Input list="base-parts" value={typed[n.slot!] ?? ''} placeholder="예 40 또는 40, 41" onChange={(e) => { setTyped({ ...typed, [n.slot!]: e.target.value }); put(n.slot!, { pids: numbers(e.target.value), alone: undefined }) }} />
               </FormField>
             )}
             {n.what === 'pids' && !!mine.pids?.length && <div className="text-xs text-muted">{mine.pids.map((p) => `${p} ${name(p) ?? (parts.length ? '— 원본 덱에 없는 번호' : '')}`).join(' · ')}</div>}
@@ -87,7 +87,7 @@ function Needs({ needs, parts, value, onChange }: { needs: SetDeckNeed[]; parts:
             )}
             {n.what === 'alone' && (
               <label className="flex items-start gap-2"><input type="checkbox" className="mt-1" checked={mine.alone === true} onChange={(e) => put(n.slot!, { alone: e.target.checked || undefined })} />
-                <span>{label} — 파트 {n.pids?.join(', ')} 번은 이 자리만 씁니다. <span className="text-muted">{n.why}</span></span></label>
+                <span>{label} — 파트 {(mine.pids?.length ? mine.pids : n.pids)?.join(', ')} 번은 이 자리만 씁니다. <span className="text-muted">{n.why}</span></span></label>
             )}
             {n.what === 'deck' && (
               <FormField label="원본 덱" hint={n.why}>

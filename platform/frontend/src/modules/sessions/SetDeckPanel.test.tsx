@@ -55,7 +55,14 @@ describe('세트 상세', () => {
     expect(screen.getByRole('button', { name: '덱 짓기' })).toHaveProperty('disabled', true)
     fireEvent.change(screen.getByLabelText(/모델 수준/), { target: { value: 'full' } })
     fireEvent.click(screen.getByRole('button', { name: '덱 짓기' }))
+    const box = () => screen.getByRole('checkbox') as HTMLInputElement
     fireEvent.click(await screen.findByRole('checkbox'))
+    // 번호를 바꾸면 「이 자리만 쓴다」 는 확인은 옛 번호의 것이라 지운다
+    fireEvent.change(screen.getByLabelText(/원본 덱의 파트 번호/), { target: { value: '41' } })
+    expect(box().checked).toBe(false)
+    expect(screen.getByText(/파트 41 번은/)).toBeTruthy()
+    fireEvent.change(screen.getByLabelText(/원본 덱의 파트 번호/), { target: { value: '40' } })
+    fireEvent.click(box())
     fireEvent.click(screen.getByRole('button', { name: '덱 짓기' }))
     await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/sessions/NEW?tab=revision'))
     expect(build.mock.calls.map((c) => c[3])).toEqual([{ slots: {} }, { slots: { '/p/a': { pids: [40], level: 'full' } } }, { slots: { '/p/a': { pids: [40], level: 'full', alone: true } } }])
