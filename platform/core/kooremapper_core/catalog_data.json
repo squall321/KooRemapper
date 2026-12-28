@@ -16612,6 +16612,66 @@
           "required": false,
           "default": false,
           "desc": "Accepted for the same configs as restack and merge (also the flag --strict-no-write). This op never writes the deck under pid_refs: strict when a reference is left, with or without it."
+        },
+        {
+          "path": "slots[].slot",
+          "type": "string",
+          "required": true,
+          "desc": "Name of the place, unique in the list. The report is looked up by it."
+        },
+        {
+          "path": "slots[].fragment",
+          "type": "file",
+          "required": true,
+          "desc": "The part app's fragment deck for this place."
+        },
+        {
+          "path": "slots[].fragment_extra",
+          "type": "file",
+          "required": false,
+          "desc": "Second file of the fragment (warpage reference geometry or initial stress)."
+        },
+        {
+          "path": "slots[].target_pids",
+          "type": "array",
+          "required": false,
+          "desc": "Parts to vacate at this place. Give target_pids OR target_pid."
+        },
+        {
+          "path": "slots[].target_pid",
+          "type": "integer",
+          "required": false,
+          "desc": "One part to vacate at this place (also N-M or a list)."
+        },
+        {
+          "path": "slots[].at",
+          "type": "array",
+          "required": false,
+          "desc": "[x, y, z] in the deck's length unit — where the fragment's origin goes. Give at OR align."
+        },
+        {
+          "path": "slots[].align",
+          "type": "string",
+          "required": false,
+          "desc": "Same values as the top-level align."
+        },
+        {
+          "path": "slots[].axis",
+          "type": "array",
+          "required": false,
+          "desc": "Rotation axis, as at the top level."
+        },
+        {
+          "path": "slots[].angle",
+          "type": "number",
+          "required": false,
+          "desc": "Rotation in degrees, as at the top level."
+        },
+        {
+          "path": "slots[].fragment_units",
+          "type": "string",
+          "required": false,
+          "desc": "Unit system of this fragment. Needs deck_units at the top level."
         }
       ]
     },
