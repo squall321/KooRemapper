@@ -15,6 +15,8 @@
 #include <algorithm>
 #include <cmath>
 #include <unordered_map>
+#include <unordered_set>
+#include <tuple>
 
 // Knowledge graph (lat.md):
 //   @lat: [[modules/commands]]
@@ -763,14 +765,16 @@ static std::vector<ct_FaceInfo> ct_buildFaceInfo(
 // 두 길이 고른 면이 달랐고, 허용보다 멀리 떨어진 면이 들었다)
 using ct_FaceRefs = std::vector<const ct_FaceInfo*>;
 template <class Fn>
-static void ct_eachNear(const ct_FaceRefs& A, const ct_FaceRefs& B, double gapTol, Fn&& fn) {
+static void ct_eachNear(const ct_FaceRefs& A, const ct_FaceRefs& B, double gapTol, Fn&& fn, double reach = 0.0) {
     if (A.empty() || B.empty()) return;
     auto average = [](const ct_FaceRefs& faces) {
         double sum = 0;
         for (const ct_FaceInfo* f : faces) sum += std::sqrt(f->area);
         return sum / faces.size();
     };
-    const double cellSize = std::max({(average(A) + average(B)) * 0.5, gapTol * 2.0, 1e-10});
+    double widest = 0.0;
+    for (const ct_FaceInfo* b : B) widest = std::max(widest, b->radius);
+    const double cellSize = std::max({(average(A) + average(B)) * 0.5, gapTol * 2.0, reach * widest * 2.0, 1e-10});
     auto cells = [&](const ct_FaceInfo& f, double by, auto&& at) {
         const Vector3D r(by, by, by);
         const ct_CellKey lo = ct_cellKey(f.lo - r, cellSize), hi = ct_cellKey(f.hi + r, cellSize);
@@ -779,13 +783,9 @@ static void ct_eachNear(const ct_FaceRefs& A, const ct_FaceRefs& B, double gapTo
                 for (int iz = lo.iz; iz <= hi.iz; ++iz) at(ct_CellKey{ix, iy, iz});
     };
     std::unordered_map<ct_CellKey, ct_FaceRefs, ct_CellKeyHash> grid;
-    double widest = 0.0;
-    for (const ct_FaceInfo* b : B) {
-        widest = std::max(widest, b->radius);
-        cells(*b, 0.0, [&](const ct_CellKey& c) { grid[c].push_back(b); });
-    }
+    for (const ct_FaceInfo* b : B) cells(*b, 0.0, [&](const ct_CellKey& c) { grid[c].push_back(b); });
     for (const ct_FaceInfo* a : A) {
-        const double near = gapTol + 1e-6 * (a->radius + widest);   // 허용과 꼭 같은 틈이 반올림으로 빠지지 않게
+        const double near = gapTol + std::max(reach, 1e-6) * (a->radius + widest);   // 허용과 꼭 같은 틈이 반올림으로 빠지지 않게
         cells(*a, near, [&](const ct_CellKey& c) {
             const auto it = grid.find(c);
             if (it == grid.end()) return;
@@ -882,6 +882,33 @@ static bool ct_narrowPhaseCheck(
     return true;
 }
 
+// 허용 안에서 닿은 두 파트의 휜 자리 — 상대 파트의 면과 겹치고 어느 면의 넓힌 평면과 허용 안인데 틈이 허용을 조금 넘어 아직 고르지 않은(used 에 없는) 면을 fn 에 넘긴다
+// (2026-12-28 — 감긴 층처럼 휜 두 겉면은 조각마다 틈이 달라, 허용을 넘은 조각만 빠져 세그먼트 세트에 구멍이 났다). 짝은 이미 고른 면이나 같은 꼴의 면을 먼저 쓴다
+template <class Fn>
+static void ct_eachAcross(const ct_FaceRefs& A, const ct_FaceRefs& B, double gapTol, double cosThresh, const std::unordered_set<const ct_FaceInfo*>& used, Fn&& fn) {
+    struct Near { const ct_FaceInfo *a, *b; double gap; };
+    std::vector<Near> near;                                  // 한쪽의 넓힌 평면이 허용 안인 두 면
+    std::unordered_set<const ct_FaceInfo*> across;           // 내려다보아 상대 파트와 겹치는 면
+    ct_eachNear(A, B, gapTol, [&](const ct_FaceInfo& a, const ct_FaceInfo& b) {
+        if (used.count(&a) && used.count(&b)) return;
+        if (std::abs(a.normal.dot(b.normal)) < cosThresh || a.centroid.distanceTo(b.centroid) > a.radius + b.radius + gapTol) return;
+        double gap;
+        if (ct_narrowPhaseCheck(a, b, gapTol, cosThresh, gap)) near.push_back({&a, &b, gap});
+        if (!(across.count(&a) && across.count(&b)) && ct_overlap(a, b) > 0.0) { across.insert(&a); across.insert(&b); }
+    }, 1.0);
+    std::map<const ct_FaceInfo*, std::pair<std::tuple<bool, double, const ct_FaceInfo*>, const Near*>> best;
+    for (const Near& p : near)
+        for (const auto& [f, g] : {std::make_pair(p.a, p.b), std::make_pair(p.b, p.a)}) {
+            if (used.count(f) || !across.count(f)) continue;
+            const auto rank = std::make_tuple(!used.count(g) && !across.count(g), p.gap, g);
+            const auto [it, fresh] = best.insert({f, {rank, &p}});
+            if (!fresh && rank < it->second.first) it->second = {rank, &p};
+        }
+    std::set<const Near*> picks;                             // 두 면이 서로를 고르면 한 짝이다
+    for (const auto& [f, pick] : best) picks.insert(pick.second);
+    for (const Near* p : picks) fn(*p->a, *p->b, p->gap);
+}
+
 // ---- B-5. Single pair detection ----
 
 std::vector<ct_ContactPair> ct_detectContacting(
@@ -908,12 +935,17 @@ std::vector<ct_ContactPair> ct_detectContacting(
     // faceA/faceB stored as sourceIndex (original index in facesA/facesB),
     // NOT the infoA/infoB index — callers use these to index back into facesA/facesB.
     std::vector<ct_ContactPair> results;
+    std::unordered_set<const ct_FaceInfo*> used;
     for (const auto& [i, j] : candidates) {
         double gap;
         if (ct_narrowPhaseCheck(infoA[i], infoB[j], gapTolerance, cosThresh, gap)) {
+            used.insert(&infoA[i]);
+            used.insert(&infoB[j]);
             results.push_back({pidA, pidB, infoA[i].sourceIndex, infoB[j].sourceIndex, gap});
         }
     }
+    if (!results.empty())
+        ct_eachAcross(refsA, refsB, gapTolerance, cosThresh, used, [&](const ct_FaceInfo& a, const ct_FaceInfo& b, double gap) { results.push_back({pidA, pidB, a.sourceIndex, b.sourceIndex, gap}); });
     return results;
 }
 
@@ -960,6 +992,16 @@ std::vector<ct_PairResult> ct_detectAllPairs(
             int pB = std::max(allFaces[a].pid, allFaces[b].pid);
             grouped[{pA, pB}].push_back({pA, pB, a, b, gap});
         }
+    }
+
+    std::map<int, ct_FaceRefs> byPid;
+    for (const auto& f : allFaces) byPid[f.pid].push_back(&f);
+    for (auto& [pidPair, pairs] : grouped) {
+        std::unordered_set<const ct_FaceInfo*> used;
+        for (const auto& cp : pairs) { used.insert(&allFaces[cp.faceA]); used.insert(&allFaces[cp.faceB]); }
+        ct_eachAcross(byPid[pidPair.first], byPid[pidPair.second], gapTolerance, cosThresh, used, [&, &into = pairs](const ct_FaceInfo& a, const ct_FaceInfo& b, double gap) {
+            into.push_back({a.pid, b.pid, (int)(&a - allFaces.data()), (int)(&b - allFaces.data()), gap});
+        });
     }
 
     // Build results

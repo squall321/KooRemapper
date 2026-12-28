@@ -16,6 +16,8 @@
   D-7 ★다른 파트의 요소가 커도 고르는 면이 같고, 허용보다 멀리 떨어진 면은 들지 않는다 — 단독은 덱 전체의 평균 칸, assemble 은 두 파트의 평균 칸으로 찾아 답이 달랐다
   D-8 ★꼭짓점이 모두 허용보다 멀어도 서로의 한가운데를 지나가는 면은 닿은 것이다
   D-9 ★솔리드와 거기 입힌 셸(절점을 나눈다)을 한쪽에 묶어도 입힌 자리의 면이 남는다. 솔리드 둘이 나눠 가진 면은 안쪽이라 빠진다
+  D-10 휜 두 층의 틈이 허용 언저리(0.08 ~ 0.115)면 허용을 조금 넘은 조각도 남는다 — 조각마다 틈을 따로 재던 판은 감긴 층의 세그먼트 세트에 구멍을 냈다(2026-12-28 · 게시하지 않은 판만 빨갛다).
+       떨어진 층(틈 0.2)에는 접촉이 없다
   D-4 끝끼리 맞댄 셸과 솔리드 옆면을 잇는 셸은 전과 같다(셸은 두께가 없는 면이라 끝의 이음을 가를 근거가 없다)
 
 usage: test_contact_detect_side_faces.py <KooRemapper 바이너리>
@@ -182,6 +184,20 @@ def main():
     d.solid = [(3 if i < 9 else p, n) for i, (p, n) in enumerate(d.solid)]
     got = [(rc, len(contacts(text or ""))) for rc, text, _ in (r.run(act((1, 3)), asm=a, body=d.text()) for a in (False, True))]
     r.check("D-9 맞붙은 솔리드 둘이 나눠 가진 면은 겉면이 아니다", all(rc == 0 and n == 0 for rc, n in got), got)
+    # D-10 — 반지름 2 의 72 도 호(6 도씩 열두 조각 · 길이 1.5 의 두 줄)와 그 바깥 층. 바깥 층의 틈은 한쪽 끝 near 에서 z 축을 보는 끝 far 까지 고르게 벌어진다.
+    # 틈이 0.115 인 조각도 이웃 조각의 평면에서는 2.115 cos 9도 - 2 cos 3도 = 0.092 다
+    def arcs(near, far, nk):
+        def bend(gap):
+            def at(p):
+                a, q = math.radians(p[0] * 6 - 72), 2 + (near + (far - near) * p[0] / 12 if gap else 0) + p[2]
+                return q * math.sin(a), 1.5 * p[1], q * math.cos(a)
+            return at
+        return Deck().grid(1, (12, 2, nk), (0, 0, -0.3 if nk else 0), (12, 2, 0), move=bend(False)).grid(2, (12, 2, nk), (0, 0, 0), (12, 2, 0.3 if nk else 0), move=bend(True))
+    for name, nk in (("셸", 0), ("솔리드", 1)):
+        g = sides(arcs(0.08, 0.115, nk))
+        r.check("D-10 휜 %s 두 층의 틈 0.08 ~ 0.115(허용 0.1) — 스물네 면씩 다 있다" % name, isinstance(g, list) and [len(x) for x in g] == [24, 24], g if isinstance(g, str) else [len(x) for x in g])
+        g = sides(arcs(0.2, 0.2, nk))
+        r.check("D-10 휜 %s 두 층의 틈 0.2 — 접촉이 없다" % name, g == [], g if isinstance(g, str) else [len(x) for x in g])
     return r.done()
 
 
