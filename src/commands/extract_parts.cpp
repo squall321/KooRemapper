@@ -25,6 +25,7 @@
 #include "assembly/ModelAssembler.h"   // solidSectionElforms — *SECTION_SOLID 묶음 읽기의 정본
 #include "cli/ConsoleOutput.h"
 #include "util/MidNodeOrder.h"   // 옛 차례 10 절점 사면체 경고
+#include "parser/AxisRefs.h"          // 좌표계 · 벡터 · 스프링 방향 — 실은 카드가 가리키는 정의
 #include "parser/CardFields.h"
 #include "parser/CarryoverPlan.h"    // integralField — 실수 꼴로 적은 정수 칸
 #include "parser/DeckScan.h"
@@ -41,10 +42,12 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <map>
 #include <memory>
 #include <set>
 #include <sstream>
+#include <streambuf>
 #include <string>
 #include <system_error>
 #include <vector>
@@ -241,6 +244,7 @@ struct DeckIndex {
     int fieldWidth = 8;
     // `*SET_PART`(목록 · 열 꼴)의 SID → PID — `*ELEMENT_MASS_PART_SET` 의 세트를 풀 때만 쓴다(2026-11-07 검토 #5)
     std::map<int, std::vector<int>> partSets;
+    bool axisDefs = false;                     // 좌표계 · 벡터 · 스프링 방향의 정의가 있다
     std::set<int> partSetsOpaque;              // 멤버를 ID 로 못 읽는 꼴(`_ADD` · `_GENERAL` · `_GENERATE` …) · 두 번 정의된 SID
 };
 
@@ -364,6 +368,7 @@ void indexDeck(const std::string& path, DeckIndex& idx, std::set<std::string>& v
             }
             cardW = KooRemapper::keywordFieldWidth(line, idx.fieldWidth) >= 20 ? 20 : 10;
             idx.shape.keyword(line, idx.fieldWidth);
+            idx.axisDefs = idx.axisDefs || KooRemapper::axisrefs::defines(kw);
             if (starts(kw, "*PART") && kw != "*PART" && kw != "*PART_TITLE" &&
                 std::find(idx.partVariants.begin(), idx.partVariants.end(), kw) ==
                     idx.partVariants.end())
@@ -810,6 +815,7 @@ bool putField(std::string& line, int fw, size_t idx, int value) {
 
 struct Needed {
     std::vector<int> secids, mids, eosids, hgids, tmids;
+    std::set<std::pair<char, int>> axes;            // 실은 카드가 가리키는 좌표계 · 벡터 · 스프링 방향(갈래, 번호)
 };
 
 struct WriteStats {
@@ -825,7 +831,7 @@ struct WriteStats {
     long long auxCards = 0;                         // 보·질량·이산 족에서 실은 카드
 };
 
-enum class Act { VERBATIM, NODE, SCALAR_NODE, ELEM, ELEM_AUX, PART, PART_VARIANT, IDBLOCK, SETS, RIGID_MERGE, DROP };
+enum class Act { VERBATIM, NODE, SCALAR_NODE, ELEM, ELEM_AUX, PART, PART_VARIANT, IDBLOCK, SETS, RIGID_MERGE, AXIS_DEF, DROP };
 
 // 버리면 **조용하면 치명적인** 키워드 — 초기상태·이력. 자르려면 카드 수를 알아야 하고
 // `*INITIAL_STRESS_SOLID` 는 그것이 **데이터로** 정해진다(Vol_I 190149-: NINT·NHISV·LARGE·
@@ -854,9 +860,10 @@ Act classify(const std::string& kw, const Opts& o, bool elemSupported, bool auxS
     if (starts(kw, "*SECTION")) return o.incSections ? Act::IDBLOCK : Act::DROP;
     if (starts(kw, "*MAT") || starts(kw, "*EOS") || starts(kw, "*HOURGLASS"))
         return o.incMaterials ? Act::IDBLOCK : Act::DROP;
-    // 곡선·표는 순수 수치다(절점·요소를 가리키지 않는다) — 통째로 싣는다. 그래야 재질이 돈다.
-    if (starts(kw, "*DEFINE_CURVE") || starts(kw, "*DEFINE_TABLE"))
+    // 곡선·표·함수는 순수 수치다(절점·요소를 가리키지 않는다) — 통째로 싣는다. 그래야 재질이 돈다. 함수는 곡선과 번호를 나눠 쓴다
+    if (starts(kw, "*DEFINE_CURVE") || starts(kw, "*DEFINE_TABLE") || starts(kw, "*DEFINE_FUNCTION"))
         return o.incMaterials ? Act::VERBATIM : Act::DROP;
+    if (KooRemapper::axisrefs::defines(kw)) return Act::AXIS_DEF;   // 실은 카드가 가리키는 정의만(2026-12-28 — 전엔 버려 재질 · 스프링이 없는 좌표계를 가리켰다)
     if (starts(kw, "*SET")) return o.incSets ? Act::SETS : Act::DROP;
     // 강체 파트를 합치는 카드 — 줄마다 두 쪽이 다 산출에 있으면 싣는다. 버리면 한 몸이던 두 강체가 따로 움직이는 덱이 된다(2026-12-28 — 전엔 버렸다)
     if (kw == "*CONSTRAINED_RIGID_BODIES" || (kw == "*CONSTRAINED_RIGID_BODIES_SET" && o.incSets)) return Act::RIGID_MERGE;
@@ -903,6 +910,7 @@ struct Writer {
     long long commaCount = 0;
     const std::string* curPath = nullptr;
     size_t curLine = 0;
+    std::vector<KooRemapper::axisrefs::Def>* axisSeen = nullptr;   // 덱의 좌표계 · 벡터 · 스프링 방향 정의를 여기 모은다(마른 돌리기)
 
     bool commaRefuse(const std::string& line) {
         if (!rm.on || !KooRemapper::cards::commaCard(line)) return false;
@@ -1032,6 +1040,32 @@ struct Writer {
             } else {
                 st.dropped[kw] += (long long)buf.size();
             }
+        } else if (act == Act::AXIS_DEF) {
+            KooRemapper::axisrefs::Scan defs(idx.fieldWidth, [](const std::vector<std::string>& l) { return numbers.withValues(l); });
+            defs.add(kwLine);
+            for (const auto& l : buf) defs.add(l);
+            defs.finish();
+            if (axisSeen) axisSeen->insert(axisSeen->end(), defs.defs.begin(), defs.defs.end());
+            numbers.at(*curPath, kwAt, kw);
+            for (const auto& l : buf) if (isDataLine(l)) fieldInt(cardFields(l, idW()), 0);   // 값을 정하지 못한 번호면 말한다
+            long long kept = 0;
+            pendingKw = kwLine;
+            for (const auto& d : defs.defs) {
+                if (!nd.axes.count({d.kind, d.id})) continue;
+                for (size_t i = d.first; i <= d.last; ++i) {
+                    std::string l = buf[i - 1];               // 넣은 줄의 0 째는 키워드 줄이다
+                    const bool here = std::any_of(d.cells.begin(), d.cells.end(), [&](const std::pair<size_t, int>& c) { return c.first == i; });
+                    if (rm.on && here && !commaRefuse(l))
+                        for (size_t c = 0; c < d.cells.size(); ++c)
+                            if (d.cells[c].first == i && !putField(l, idW(), static_cast<size_t>(d.cells[c].second), rm.node(d.nodes[c]))) {
+                                console.error("renumber: " + kw + " 의 절점 번호를 제자리에 못 바꾼다");
+                                failed = true;
+                            }
+                    emitLine(l);
+                    ++kept;
+                }
+            }
+            if (kept < static_cast<long long>(buf.size())) st.dropped[kw] += static_cast<long long>(buf.size()) - kept;
         } else if (act == Act::SETS) {
             if (smode == SetMode::DROP) {
                 if (setSid > 0) st.setsDropped.push_back(setSid);
@@ -1314,6 +1348,7 @@ struct Writer {
                 cardIdx.push_back(buf.size());       // ⚠ 빈 줄도 카드다(제목을 비워 둘 수 있다)
                 buf.push_back(line);
                 break;
+            case Act::AXIS_DEF: buf.push_back(line); break;
             case Act::PART_VARIANT:
             case Act::IDBLOCK:
                 if (isDataLine(line)) cardIdx.push_back(buf.size());
@@ -1462,6 +1497,18 @@ struct Verify {
     int firstBadNode = 0, firstBadPart = 0;
     long long malformed = 0;          // 칸이 깨진 콤마 줄(`malformedCommaLine`)
     std::string firstMalformed;       // 그 첫 줄 「줄 번호: 내용」
+    std::vector<KooRemapper::axisrefs::Ref> undefAxes;   // 정의가 없는 좌표계 · 벡터 · 스프링 방향을 가리키는 칸
+};
+
+// 쓰는 줄을 하나씩 넘겨주는 스트림 버퍼 — 산출을 담거나 쓰지 않고 읽어 본다
+struct LineSink : std::streambuf {
+    std::function<void(const std::string&)> take;
+    std::string line;
+    int overflow(int c) override {
+        if (c == '\n') { take(line); line.clear(); }
+        else if (c != traits_type::eof()) line += static_cast<char>(c);
+        return traits_type::not_eof(c);
+    }
 };
 
 // `altExisting` — 보 족 줄의 다른 읽기만 말하는 절점 가운데 입력 덱에 있던 것(정렬). 그것은 산출에도 있어야 한다(둘 다 남겼다).
@@ -1489,6 +1536,7 @@ Verify verifyOutput(const std::string& path, const std::vector<int>& altExisting
     KooRemapper::AuxElementCard vaux;
     int vAuxRemaining = 0, vAuxLineIdx = 0;
     size_t vln = 0;
+    KooRemapper::axisrefs::Scan axes(idx.fieldWidth, [](const std::vector<std::string>& l) { return numbers.withValues(l); });
     auto malformed = [&](const std::string& l) {
         if (!malformedCommaLine(l)) return;
         if (v.malformed++ == 0) v.firstMalformed = std::to_string(vln) + ": " + l;
@@ -1496,6 +1544,7 @@ Verify verifyOutput(const std::string& path, const std::vector<int>& altExisting
     while (std::getline(in, line)) {
         while (!line.empty() && line.back() == '\r') line.pop_back();
         ++vln;
+        axes.add(line);
         size_t g = line.find_first_not_of(" \t");
         if (isKeywordLine(line)) {   // 1열 규칙(리더와 같다) — 들여쓴 `*` 줄은 데이터다
             kw = kwBare(keywordToken(line));
@@ -1632,6 +1681,8 @@ Verify verifyOutput(const std::string& path, const std::vector<int>& altExisting
         if (kv.second.secid > 0 && !inSorted(secIds, kv.second.secid)) ++v.undefSections;
         if (kv.second.mid > 0 && !inSorted(matIds, kv.second.mid)) ++v.undefMaterials;
     }
+    axes.finish();
+    v.undefAxes = axes.undefined();
     return v;
 }
 
@@ -1926,6 +1977,13 @@ int runExtractParts(const std::string& yamlFile, ConsoleOutput& console) {
         jf << "  \"carried_whole\": " << kwMap(st.carriedWhole) << ",\n";
         jf << "  \"part_variant_blocks_carried_whole\": " << st.partVariantBlocks << ",\n";
         jf << "  \"dropped_keywords\": " << kwMap(st.dropped) << ",\n";
+        jf << "  \"axes\": {\"carried\": [";       // 좌표계 · 벡터 · 스프링 방향
+        for (auto it = nd.axes.begin(); it != nd.axes.end(); ++it)
+            jf << (it == nd.axes.begin() ? "" : ", ") << jsonStr(std::string(KooRemapper::axisrefs::label(it->first)) + " " + std::to_string(it->second));
+        jf << "], \"undefined\": [";
+        for (size_t i = 0; i < vf.undefAxes.size(); ++i)
+            jf << (i ? ", " : "") << jsonStr(std::string(KooRemapper::axisrefs::label(vf.undefAxes[i].kind)) + " " + std::to_string(vf.undefAxes[i].id));
+        jf << "]},\n";
         jf << "  \"unresolved_cells\": [";
         for (size_t i = 0; i < numbers.unresolved.size(); ++i) jf << (i ? ", " : "") << jsonStr(numbers.unresolved[i]);
         jf << "],\n";
@@ -2229,6 +2287,66 @@ int runExtractParts(const std::string& yamlFile, ConsoleOutput& console) {
     sortUnique(nd.secids); sortUnique(nd.mids); sortUnique(nd.eosids);
     sortUnique(nd.hgids);  sortUnique(nd.tmids);
 
+    // ── 실을 카드가 가리키는 좌표계 · 벡터 · 스프링 방향 ────────────────────────
+    //    무엇을 싣는지는 쓰는 쪽(Writer)이 안다 — 그 정의가 있는 덱에서만 한 번 마른 돌리기로 실을 줄을 읽어 가리키는 번호를 모은다
+    std::map<std::pair<char, int>, std::vector<KooRemapper::axisrefs::Def>> axisDefs;
+    if (idx.axisDefs) {
+        KooRemapper::axisrefs::Scan scan(idx.fieldWidth, [](const std::vector<std::string>& l) { return numbers.withValues(l); });
+        LineSink sink;
+        sink.take = [&](const std::string& l) { scan.add(l); };
+        std::ostream lines(&sink);
+        WriteStats unused;
+        std::vector<KooRemapper::axisrefs::Def> seen;
+        Writer dry{o, im, idx, sel, pidNodes, pk, nd, rm, console, unused};
+        dry.out = &lines;
+        dry.axisSeen = &seen;
+        dry.processFile(o.model, 0);
+        scan.finish();
+        for (const auto& d : seen) axisDefs[{d.kind, d.id}].push_back(d);
+
+        std::vector<std::pair<char, int>> todo;
+        for (const auto& r : scan.refs) todo.push_back({r.kind, r.id});
+        std::string names, loose, absent;
+        std::vector<int> carry, gone;
+        auto note = [](std::string& s, const std::string& t) { s += (s.empty() ? "" : " · ") + t; };
+        while (!todo.empty()) {
+            const auto key = todo.back();
+            todo.pop_back();
+            const auto it = axisDefs.find(key);
+            if (it == axisDefs.end() || !nd.axes.insert(key).second) continue;
+            const std::string name = std::string(KooRemapper::axisrefs::label(key.first)) + " " + std::to_string(key.second);
+            note(names, name);
+            std::vector<int> free, exist;
+            for (const auto& d : it->second) {
+                if (d.base > 0) todo.push_back({'c', d.base});       // 그 정의가 적힌 좌표계도 따라간다
+                for (int n : d.nodes) if (!inSorted(pk.nodes, n)) free.push_back(n);
+            }
+            sortUnique(free);
+            if (free.empty()) continue;
+            std::set<std::string> vis;
+            definedNodesAmong(o.model, idx, free, exist, vis, im);
+            sortUnique(exist);
+            for (int n : free) {
+                const bool have = inSorted(exist, n);
+                (have ? carry : gone).push_back(n);
+                note(have ? loose : absent, name + " 의 절점 " + std::to_string(n));
+            }
+        }
+        if (!names.empty()) console.info("  실은 카드가 가리키는 정의를 같이 싣는다 — " + names);
+        if (!loose.empty())
+            console.warning("[extract-parts] " + loose + " — 고른 파트의 요소에 붙어 있지 않은 절점이다. 절점을 실어 처음 방향은 그대로지만, 전체 모델에서 "
+                            "그 절점을 따라 돌던 축이면 뽑은 덱에서는 돌지 않는다");
+        if (!absent.empty())
+            console.warning("[extract-parts] " + absent + " — 입력 덱에 그 절점이 없다. 정의는 그대로 싣는다(입력 덱에서도 끊긴 참조다)");
+        if (o.renumber && !gone.empty())
+            return fail("renumber", "renumber: " + absent + " 이 입력 덱에 없어 새 번호를 매길 수 없다 — 옛 번호를 두면 다른 절점을 가리킬 수 있다", {},
+                        "renumber: false 면 그 번호 그대로 싣는다");
+        if (!carry.empty()) {
+            pk.nodes.insert(pk.nodes.end(), carry.begin(), carry.end());
+            sortUnique(pk.nodes);
+        }
+    }
+
     // ── 번호 다시 매기기 판정 ────────────────────────────────────────────────
     if (o.renumber) {
         if (pk.elemIdCollision)
@@ -2360,8 +2478,16 @@ int runExtractParts(const std::string& yamlFile, ConsoleOutput& console) {
         // 거절했고, 남은 것은 설명서 꼴 줄을 정수 폭으로 읽은 넘친 몫이다)
         vf = verifyOutput(tmpOut, rm.on ? std::vector<int>() : altExisting);
         verified = true;
+        // 좌표계 · 벡터 · 스프링 방향 — 입력 덱에도 정의가 없으면 입력의 끊긴 참조라 말만 하고, 입력에 있는데 산출에 없으면 거절한다
+        std::vector<std::string> lost;
+        for (const auto& r : vf.undefAxes) {
+            const std::string what = "산출 " + std::to_string(r.line + 1) + " 줄 " + r.kw + " 이 가리키는 " + KooRemapper::axisrefs::label(r.kind) + " " + std::to_string(r.id);
+            if (axisDefs.count({r.kind, r.id})) lost.push_back(what);
+            else console.warning("[extract-parts] " + what + " 의 정의가 입력 덱에 없다 — 그 참조는 산출에서도 끊겨 있다");
+        }
+        if (!lost.empty()) return fail("verify", "verify: 입력 덱에 있는 정의가 산출에 없다", lost);
         if (vf.undefNodes == 0 && vf.undefParts == 0 && vf.undefSections == 0 && vf.undefMaterials == 0 && vf.malformed == 0) {
-            console.success("verify: 산출 덱의 미정의 참조 0 (절점·파트·섹션·재질 전수)");
+            console.success(std::string("verify: 산출 덱의 미정의 참조 0 (절점·파트·섹션·재질") + (vf.undefAxes.empty() ? "·좌표계" : "") + " 전수)");
         } else {
             std::vector<std::string> lines;
             if (vf.firstBadNode) lines.push_back("첫 미정의 절점 NID " + std::to_string(vf.firstBadNode));

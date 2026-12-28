@@ -1,6 +1,7 @@
 #include "validation/ReferenceIntegrity.h"
 #include "assembly/MergeMaterial.h"    // 옛 꼴 열팽창 카드 — merge 와 같은 자
 #include "assembly/ModelAssembler.h"
+#include "parser/AxisRefs.h"           // 좌표계 · 벡터 · 스프링 방향을 가리키는 칸
 #include "parser/CaseScope.h"          // 케이스(*CASE)마다 읽히는 카드
 #include "parser/PartCards.h"          // *PART 카드의 PID
 #include "parser/FoamReference.h"   // 기준 형상 카드가 산출의 메시와 맞나
@@ -1877,6 +1878,25 @@ int runInfo(const std::string& meshFile, const ConsoleOutput& console, bool stri
             elemRefsChecked = er.checked;
             ref.dangling.insert(ref.dangling.end(), er.dangling.begin(), er.dangling.end());
             ref.notChecked += er.notChecked;
+        }
+        // 좌표계 · 벡터 · 스프링 방향(2026-12-28 — 예전엔 이 번호들을 보지 않아 정의가 없어도 「미정의 참조 0건」 이라 했다). 솔버가 멈추는지 재지
+        //   못해 단정하지 않는다(의심 — rc · --strict 와 무관). 절점이 없는 조각은 정의가 다른 덱에 있을 수 있어 보지 않는다
+        if (nodeRefsChecked) {
+            const int fw = deckFieldWidth(rawLines);
+            std::vector<std::string> params;
+            mergemat::parameterBlocks(refLines, fw, params);
+            axisrefs::Scan axes(fw, [&](const std::vector<std::string>& l) { return mergemat::withParameterValues(l, params); });
+            bool ended = false;   // *END 뒤는 그 파일의 끝까지 읽히지 않는다
+            size_t seg = 0;
+            for (size_t i = 0; i < refLines.size(); ++i) {
+                if (seg < inclSegs.size() && inclSegs[seg].start == i) { ended = false; ++seg; }
+                if (deckscan::isKeywordLine(refLines[i]) && deckscan::kwBare(deckscan::keywordToken(refLines[i])) == "*END") ended = true;
+                axes.add(ended ? std::string("$") : refLines[i]);
+            }
+            axes.finish();
+            for (const auto& r : axes.undefined())
+                ref.suspect.push_back({(int)r.line + 1, r.kw, std::string("가리키는 ") + axisrefs::label(r.kind) + " " + std::to_string(r.id) + " 의 *DEFINE 을 덱에서 못 찾았습니다 — " +
+                    (inclClosure.complete() ? "" : "읽지 못한 *INCLUDE 안에도 없으면 ") + "그 방향이 정해지지 않습니다"});
         }
         // 옛 merge 가 쓴 열팽창 카드(2026-12-23 전) — LS-DYNA 는 첫 칸을 PID 로, MULT 1.0 을 계수로 읽는다. 표기로만 알아보니 단정하지 않는다
         for (const auto& e : mergemat::expansions(refLines, deckFieldWidth(rawLines)))

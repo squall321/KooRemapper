@@ -25,8 +25,9 @@ const char* label(char kind);
 std::vector<Id> defined(const std::vector<std::string>& lines, int deckFw);
 
 // 가리키는 칸마다 ref 를 부른다(음수로 적은 곡선은 절댓값). 세트 · 곡선 칸을 다 안다고 말할 수 없는 카드는 unknown 으로도 — curves 면 곡선 칸만 모르는 카드(재질 · 접촉의 덧카드)다
+// axes — 좌표계(c) · 벡터(v) 칸도 부른다(`axisrefs` 가 쓴다)
 void references(const std::vector<std::string>& lines, int deckFw, const std::function<void(const Id&)>& ref,
-                const std::function<void(const cardcut::Block&, bool curves)>& unknown = nullptr);
+                const std::function<void(const cardcut::Block&, bool curves)>& unknown = nullptr, bool axes = false);
 
 // ── `_ID` 카드의 ID 줄(번호 · 제목) ──
 // 매뉴얼은 벌마다 적으라 하지만(Vol_I 5-76 · 5-130 · 33-99 · 33-115) 하나만 적고 카드를 이어 적은 덱도 있어 둘째 벌부터는 글로 가린다 — 값이 아닌 글이 있거나 번호뿐이면 ID 줄이다.
