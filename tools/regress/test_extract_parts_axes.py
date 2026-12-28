@@ -6,6 +6,7 @@
 #   ② 정의의 절점이 덱에 없거나 정의 자체가 없으면 말한다
 #   ③ 가리키는 칸의 자리 — 셸 MCID · 보 CID · 파트 관성 · 섹션 · 강체 재질
 #   ④ info 는 정의가 없는 좌표계를 의심으로 말하고 rc 는 그대로다
+#   ⑤ *PART_INERTIA 의 NODEID(질량 중심을 잡는 절점) — info 가 없는 절점을 말하고, 뽑은 덱에는 그 절점이 같이 온다
 import json
 import os
 import sys
@@ -156,6 +157,43 @@ def main():
         c.check("정의의 번호가 &p — %s" % ("값으로 본다" if head else "값을 모르면 단정하지 않는다"), rc == 0 and ("의심" in log) == want, log)
     rc, log = info(["*PARAMETER", "I p,12"] + base + refer["좌표계 11"] + ["*DEFINE_COORDINATE_SYSTEM", ("c", "&p", 0, 0, 0, 1, 0, 0), ("c", 0, 1, 0)])
     c.check("정의의 번호가 &p 이고 값이 다르면 말한다", rc == 0 and "좌표계 11 의 *DEFINE" in log, log)
+    print("⑤ *PART_INERTIA 의 NODEID")
+
+    def inertia(node, ircs=0, both=False, extra=(), par=()):
+        """파트 1 의 *PART_INERTIA(both 면 *PART 도 — extract-parts 는 *PART 에 적힌 파트만 고른다)와 파트 2. 관성 줄의 칸은 모두 절점에 없는 번호다"""
+        card = ["*PART_INERTIA", "제목", ("c", 1, 1, 1), ("c", 777, 777, 777, "1.0", ircs, node), ("c", 777, 0, 0, 777, 0, 777), ("c", 777, 0, 0)] + ([("c", 1, 0, 0, 0, 1, 0)] if ircs else [])
+        return list(par) + (["*PART", "a", ("c", 1, 1, 1)] if both else []) + card + ["*PART", "b", ("c", 2, 1, 1)] + SO + ["*MAT_RIGID", RIGID, ("c", 0), ("c", 0)] + \
+            ["*ELEMENT_SOLID", ("e", 1, 1) + tuple(h), ("e", 2, 2) + tuple(h2)] + list(extra)
+    g2 = Grid()
+    h, h2 = g2.hexa(0, 0, 0), g2.hexa(3, 0, 0)
+    far = g2.pts + [(901, (7.0, 8.0, 9.0))]
+    said = "NODEID 가 가리키는 절점 "
+    for fmt in FMTS:
+        for ircs in (0, 1):
+            for node, pts, bad in ((901, far, False), (h2[1], far, False), (999, far, True), (0, far, False)):
+                c.put("i.k", deck(inertia(node, ircs), pts, fmt))
+                rc, log = c.run("info", "i.k", "--strict")
+                c.check("info · %s · IRCS %d · NODEID %d — %s" % (fmt, ircs, node, "의심으로 말하고 rc 0" if bad else "말이 없다"),
+                        rc == 0 and (said + "999 의 *NODE 를" in log and log.count("의심 line") == 1 if bad else "의심" not in log), log[-900:])
+    c.put("i.k", deck(inertia("&n", par=["*PARAMETER", "I n        999"]), far))
+    c.check("info · NODEID 를 변수로 적었다", said + "999" in c.run("info", "i.k", "--strict")[1])
+    c.put("i.k", deck(inertia(999, extra=["*INCLUDE", "n.k"]), far))
+    c.put("n.k", deck([], [(999, (0.0, 0.0, 5.0))]))
+    c.check("info · 절점이 인클루드에 있으면 말이 없다", "의심" not in c.run("info", "i.k", "--strict")[1])
+    for fmt in FMTS:
+        for node, at in ((901, (7, 8, 9)), (h2[1], (4, 0, 0)), (h[1], (1, 0, 0))):
+            for again in (False, True):
+                if again and fmt == "쉼표":
+                    continue                                    # 쉼표로 적은 줄은 번호를 다시 매길 때 거절한다(위 ①)
+                rc, log, t, r = run(deck(inertia(node, both=True), far, fmt), "1", "renumber: true\n" if again else "")
+                D = Deck(c.path("o.k")) if rc == 0 else None
+                got = ids(t, "*PART_INERTIA")[1][5] if rc == 0 else 0
+                c.check("뽑기 · %s · NODEID %d%s — 그 자리의 절점이 산출에 있다" % (fmt, node, " · 번호를 다시 매긴다" if again else ""),
+                        rc == 0 and D.nodes.get(got) == at and len(D.nodes) == (8 if node == h[1] else 9) and (node == h[1] or "질량 중심을 잡는 절점" in log), "%s %s" % (got, log + t))
+    rc, log, t, r = run(deck(inertia(999, both=True), far), "1")
+    c.check("뽑기 · 절점이 입력 덱에도 없으면 말하고 싣는다", rc == 0 and "NODEID 999 — 입력 덱에 그 절점이 없다" in log, log)
+    rc, log, t, r = run(deck(inertia(999, both=True), far), "1", "renumber: true\n")
+    c.check("뽑기 · 그 덱의 번호를 다시 매기지는 않는다", rc == 1 and "999" in log and not t, log)
     c.done()
     return 1 if c.fails else 0
 

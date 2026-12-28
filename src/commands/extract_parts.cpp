@@ -32,6 +32,7 @@
 #include "parser/DeckWriter.h"
 #include "parser/ElementCardLayout.h"
 #include "parser/MaterialIds.h"      // 되읽기의 재질 셈 — 구조 재질만(열 재질 TMID · *MAT_ADD_* 는 MID 가 아니다)
+#include "parser/NodeRefs.h"         // *PART_INERTIA 의 NODEID 칸
 #include "parser/IncludeClosure.h"   // 쓸 파일이 입력 덱을 덮는지(sameFile · clobberPair)
 #include "util/StagedWrite.h"       // 임시 파일 + 바꿔 넣기(apply_carryover_plan 과 같은 도우미)
 #include "util/Utf8.h"              // 보고 글자를 바른 UTF-8 로(apply_carryover_plan 보고와 같은 함수)
@@ -195,6 +196,15 @@ int fieldInt(const std::vector<std::string>& f, size_t i) {
     if (f[i].find_first_of("&<") != std::string::npos) return numbers.value(f[i]);
     long long x = 0;
     return KooRemapper::carryover::integralField(f[i], x) && x >= -2147483647LL && x <= 2147483647LL ? static_cast<int>(x) : 0;
+}
+
+// `*PART…_INERTIA` 줄 묶음의 Card 3 이 적은 NODEID(질량 중심을 잡는 절점) — 줄의 차례 · 절점 번호
+std::vector<std::pair<size_t, int>> centerNodes(const std::vector<std::string>& lines, int deckFw) {
+    std::vector<std::string> L{deckFw >= 20 ? "*KEYWORD LONG=Y" : deckFw == 10 ? "*KEYWORD I10=Y" : "*KEYWORD"};
+    L.insert(L.end(), lines.begin(), lines.end());
+    std::vector<std::pair<size_t, int>> out;
+    for (const auto& r : KooRemapper::noderefs::findLoose(numbers.withValues(L), deckFw, [](int) { return true; }).refs) out.push_back({r.line - 1, r.value});
+    return out;
 }
 
 // 요소 카드 한 줄의 칸 — 번호를 숫자 글자로 바꿔 둔다(카드의 줄 수를 정하는 `elementCardSpan` 은 숫자 글자만 읽는다)
@@ -1016,6 +1026,15 @@ struct Writer {
                 if (pid > 0 && inSorted(sel, pid)) { hit = true; break; }
             }
             if (hit) {
+                if (rm.on && has(kw, "_INERTIA")) {           // Card 3 의 NODEID(질량 중심의 절점)도 새 번호로
+                    std::vector<std::string> L{kwLine};
+                    L.insert(L.end(), buf.begin(), buf.end());
+                    for (const auto& [i, n] : centerNodes(L, idx.fieldWidth))
+                        if (std::string& l = buf[i - 1]; !commaRefuse(l) && !putField(l, idW(), 5, rm.node(n))) {
+                            console.error("renumber: " + kw + " 의 NODEID 를 제자리에 못 바꾼다");
+                            failed = true;
+                        }
+                }
                 *out << kwLine << "\n";
                 for (const auto& l : buf) *out << l << "\n";
                 ++st.partVariantBlocks;
@@ -2302,12 +2321,18 @@ int runExtractParts(const std::string& yamlFile, ConsoleOutput& console) {
     sortUnique(nd.hgids);  sortUnique(nd.tmids);
 
     // ── 실을 카드가 가리키는 좌표계 · 벡터 · 스프링 방향 · 상자 · 점용접 연결 ────────────────────────
-    //    무엇을 싣는지는 쓰는 쪽(Writer)이 안다 — 그 정의가 있는 덱에서만 한 번 마른 돌리기로 실을 줄을 읽어 가리키는 번호를 모은다
+    //    무엇을 싣는지는 쓰는 쪽(Writer)이 안다 — 그 정의나 *PART_INERTIA 가 있는 덱에서만 한 번 마른 돌리기로 실을 줄을 읽어 가리키는 번호를 모은다
     std::map<std::pair<char, int>, std::vector<KooRemapper::axisrefs::Def>> axisDefs;
-    if (idx.axisDefs) {
+    if (idx.axisDefs || std::any_of(idx.partVariants.begin(), idx.partVariants.end(), [](const std::string& kw) { return has(kw, "_INERTIA"); })) {
         KooRemapper::axisrefs::Scan scan(idx.fieldWidth, [](const std::vector<std::string>& l) { return numbers.withValues(l); });
         LineSink sink;
-        sink.take = [&](const std::string& l) { scan.add(l); };
+        std::vector<std::string> inertia;                  // 실을 *PART_INERTIA 의 줄 — NODEID(질량 중심의 절점)를 읽는다
+        bool inInertia = false;
+        sink.take = [&](const std::string& l) {
+            scan.add(l);
+            if (isKeywordLine(l)) inInertia = starts(kwBare(keywordToken(l)), "*PART") && has(kwBare(keywordToken(l)), "_INERTIA");
+            if (inInertia) inertia.push_back(l);
+        };
         std::ostream lines(&sink);
         WriteStats unused;
         std::vector<KooRemapper::axisrefs::Def> seen;
@@ -2323,9 +2348,26 @@ int runExtractParts(const std::string& yamlFile, ConsoleOutput& console) {
             todo.push_back({r.kind, r.id});
             for (auto at = axisDefs.upper_bound({r.kind, r.id}); r.upto > 0 && at != axisDefs.end() && at->first <= std::make_pair(r.kind, r.upto); ++at) todo.push_back(at->first);
         }
-        std::string names, loose, absent;
+        std::string names, loose, absent, centers;
         std::vector<int> carry, gone;
         auto note = [](std::string& s, const std::string& t) { s += (s.empty() ? "" : " · ") + t; };
+        // 고른 파트의 요소가 쓰지 않는 절점 — 입력 덱에 있으면 같이 싣는다
+        auto need = [&](std::vector<int>& free, const std::string& what, std::string& have) {
+            sortUnique(free);
+            if (free.empty()) return;
+            std::vector<int> exist;
+            std::set<std::string> vis;
+            definedNodesAmong(o.model, idx, free, exist, vis, im);
+            sortUnique(exist);
+            for (int n : free) {
+                const bool in = inSorted(exist, n);
+                (in ? carry : gone).push_back(n);
+                note(in ? have : absent, what + std::to_string(n));
+            }
+        };
+        std::vector<int> nodeids;
+        for (const auto& [i, n] : centerNodes(inertia, idx.fieldWidth)) if (!inSorted(pk.nodes, n)) nodeids.push_back(n);
+        need(nodeids, "*PART_INERTIA 의 NODEID ", centers);
         while (!todo.empty()) {
             const auto key = todo.back();
             todo.pop_back();
@@ -2333,22 +2375,14 @@ int runExtractParts(const std::string& yamlFile, ConsoleOutput& console) {
             if (it == axisDefs.end() || !nd.axes.insert(key).second) continue;
             const std::string name = std::string(KooRemapper::axisrefs::label(key.first)) + " " + std::to_string(key.second);
             note(names, name);
-            std::vector<int> free, exist;
+            std::vector<int> free;
             for (const auto& d : it->second) {
                 if (d.base > 0) todo.push_back({'c', d.base});       // 그 정의가 적힌 좌표계도 따라간다
                 for (int n : d.nodes) if (!inSorted(pk.nodes, n)) free.push_back(n);
             }
-            sortUnique(free);
-            if (free.empty()) continue;
-            std::set<std::string> vis;
-            definedNodesAmong(o.model, idx, free, exist, vis, im);
-            sortUnique(exist);
-            for (int n : free) {
-                const bool have = inSorted(exist, n);
-                (have ? carry : gone).push_back(n);
-                note(have ? loose : absent, name + " 의 절점 " + std::to_string(n));
-            }
+            need(free, name + " 의 절점 ", loose);
         }
+        if (!centers.empty()) console.info("  질량 중심을 잡는 절점을 같이 싣는다 — " + centers);
         if (!names.empty()) console.info("  실은 카드가 가리키는 정의를 같이 싣는다 — " + names);
         if (!loose.empty())
             console.warning("[extract-parts] " + loose + " — 고른 파트의 요소에 붙어 있지 않은 절점이다. 절점을 실어 처음 방향은 그대로지만, 전체 모델에서 "

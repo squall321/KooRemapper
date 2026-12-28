@@ -1848,9 +1848,10 @@ int runInfo(const std::string& meshFile, const ConsoleOutput& console, bool stri
         // ⚠ 맨 `*NODE` 가 하나도 없는 덱은 경계조건만 든 **조각**이다 — 그 덱의 절점 참조는 단정하지 않는다.
         // 한 줄에 없는 절점이 여럿이어도 **한 건**으로 센다(「카드 N건」이 부풀지 않게) — 첫 번호와 개수를 적는다.
         bool nodeRefsChecked = false;
+        std::vector<int> defNodes;
         {
             bool anyNode = false;
-            const auto defNodes = noderefs::defined(refLines, deckFieldWidth(rawLines), &anyNode);
+            defNodes = noderefs::defined(refLines, deckFieldWidth(rawLines), &anyNode);
             if (anyNode) {
                 nodeRefsChecked = true;
                 const auto nr = noderefs::find(refLines, deckFieldWidth(rawLines), [&defNodes](int v) {
@@ -1886,18 +1887,33 @@ int runInfo(const std::string& meshFile, const ConsoleOutput& console, bool stri
             std::vector<std::string> params;
             mergemat::parameterBlocks(refLines, fw, params);
             axisrefs::Scan axes(fw, [&](const std::vector<std::string>& l) { return mergemat::withParameterValues(l, params); });
+            // *PART_INERTIA 의 NODEID(질량 중심을 잡는 절점 · Vol_I 37-4 · 37-7)도 같은 줄에서 모은다(2026-12-28 — 예전엔 보지 않았다)
+            std::vector<std::string> inertia{fw >= 20 ? "*KEYWORD LONG=Y" : fw == 10 ? "*KEYWORD I10=Y" : "*KEYWORD"};
+            std::vector<size_t> inertiaAt{0};
+            bool inInertia = false;
             bool ended = false;   // *END 뒤는 그 파일의 끝까지 읽히지 않는다
             size_t seg = 0;
             for (size_t i = 0; i < refLines.size(); ++i) {
                 if (seg < inclSegs.size() && inclSegs[seg].start == i) { ended = false; ++seg; }
                 if (deckscan::isKeywordLine(refLines[i]) && deckscan::kwBare(deckscan::keywordToken(refLines[i])) == "*END") ended = true;
                 axes.add(ended ? std::string("$") : refLines[i]);
+                if (deckscan::isKeywordLine(refLines[i])) {
+                    const std::string kw = deckscan::kwBare(deckscan::keywordToken(refLines[i]));
+                    inInertia = kw.rfind("*PART", 0) == 0 && kw.find("_INERTIA") != std::string::npos;
+                }
+                if (inInertia && !ended) { inertia.push_back(refLines[i]); inertiaAt.push_back(i); }
             }
             axes.finish();
             for (const auto& r : axes.undefined())
                 if (r.kind != 'b' && r.kind != 'w')   // 상자 · 점용접 연결은 extract-parts 만 본다
                     ref.suspect.push_back({(int)r.line + 1, r.kw, std::string("가리키는 ") + axisrefs::label(r.kind) + " " + std::to_string(r.id) + " 의 *DEFINE 을 덱에서 못 찾았습니다 — " +
                         (inclClosure.complete() ? "" : "읽지 못한 *INCLUDE 안에도 없으면 ") + "그 방향이 정해지지 않습니다"});
+            const auto byValue = noderefs::defined(inclClosure.solved, fw);   // 번호를 `&변수` 로 적은 *NODE
+            if (inertia.size() > 1)
+                for (const auto& r : noderefs::findLoose(mergemat::withParameterValues(inertia, params), fw, [&](int v) {
+                         return !std::binary_search(defNodes.begin(), defNodes.end(), v) && !std::binary_search(byValue.begin(), byValue.end(), v); }).refs)
+                    ref.suspect.push_back({(int)inertiaAt[r.line] + 1, noderefs::keywordOf(inertia, r), "NODEID 가 가리키는 절점 " + std::to_string(r.value) +
+                        " 의 *NODE 를 덱에서 못 찾았습니다 — " + (inclClosure.complete() ? "" : "읽지 못한 *INCLUDE 안에도 없으면 ") + "질량 중심의 자리가 정해지지 않습니다"});
         }
         // 옛 merge 가 쓴 열팽창 카드(2026-12-23 전) — LS-DYNA 는 첫 칸을 PID 로, MULT 1.0 을 계수로 읽는다. 표기로만 알아보니 단정하지 않는다
         for (const auto& e : mergemat::expansions(refLines, deckFieldWidth(rawLines)))

@@ -2006,7 +2006,8 @@ matdb(§24) · merge · hfdamp(§43.4) · `cad_solid_merge_to_deck`(§49)도 쓴
 **좌표계 · 벡터 · 스프링 방향(2026-12-28).** 경계 · 하중 · 초기 속도 · 구속 · 출력 · 재질(AOPT 음수) · 섹션 · 요소 카드가 가리키는 `*DEFINE_COORDINATE_*` ·
 `*DEFINE_VECTOR` · `*DEFINE_SD_ORIENTATION` 이 덱과 인클루드에 없으면 「의심」 줄을 낸다 — `의심 line 40 *BOUNDARY_SPC_NODE: 가리키는 좌표계 11 의 *DEFINE 을
 덱에서 못 찾았습니다`. 이 전 판은 이 번호들을 보지 않았다. 솔버가 멈추는지 재지 못해 단정하지 않는다(종료 코드와 `--strict` 는 그대로). 절점이 없는 조각과 번호를
-값으로 정하지 못한 정의(`&변수`)가 있는 갈래는 보지 않는다. 회귀 `test_extract_parts_axes.py`.
+값으로 정하지 못한 정의(`&변수`)가 있는 갈래는 보지 않는다. `*PART_INERTIA` 의 NODEID(질량 중심을 잡는 절점)가 가리키는 `*NODE` 가 없어도 같은 「의심」 줄을 낸다 — 이 전 판은 그 칸을
+보지 않고 절점까지 「미정의 참조 0건」 이라 했다. 회귀 `test_extract_parts_axes.py`.
 
 **접촉이 가리키는 파트(2026-12-25).** 접촉의 면이 파트 번호(면 종류 3)인데 그 `*PART` 가 덱과 인클루드에 없으면 「의심」 줄을 낸다 — `의심 line 812
 *CONTACT_TIED_SURFACE_TO_SURFACE_ID: master 면이 가리키는 파트 20 의 *PART 를 덱에서 못 찾았습니다 — 그 면이 비어 접촉이 걸리지 않습니다`. 부품을 지우고 접촉을
@@ -9422,7 +9423,7 @@ wrote」 는 바꿔 넣은 뒤에만 찍는다).
 | `*ELEMENT_PLOTEL` | PID 가 없다 — **두 절점이 다 남았을 때만** 싣는다 |
 | 그 밖 `*ELEMENT_*` | 고른 파트를 담으면 **거절**, 아니면 버리고 센다 |
 | `*PART` · `*PART_TITLE` | 고른 쌍만 |
-| 그 밖 `*PART_*` | 고른 PID 가 보이면 **통째로** 싣고 센다 |
+| 그 밖 `*PART_*` | 고른 PID 가 보이면 **통째로** 싣고 센다. `*PART_INERTIA` 의 NODEID 절점도 같이 싣고, 번호를 다시 매기면 그 칸도 새 번호로 바꾼다(2026-12-28 — 전엔 절점을 버리고 옛 번호를 두었다) |
 | `*SECTION_*` · `*MAT_*` · `*EOS_*` · `*HOURGLASS` | 필요한 ID 가 든 **블록 전체** |
 | `*DEFINE_CURVE` · `*DEFINE_TABLE` · `*DEFINE_FUNCTION` | 그대로(순수 수치다 — 절점을 안 가리킨다) |
 | `*DEFINE_COORDINATE_{NODES,SYSTEM,VECTOR}` · `*DEFINE_VECTOR` · `_NODES` · `*DEFINE_SD_ORIENTATION` | 실은 카드가 가리키는 정의만 — 그 정의가 적힌 좌표계(CIDL · CID)와 절점도 싣는다(아래) |
