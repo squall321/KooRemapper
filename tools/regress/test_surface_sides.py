@@ -34,6 +34,7 @@
        기둥뿐이다. 전엔 펴기를 모퉁이에서 시작해 23 ~ 27% 를 늘리고 절점의 셋째 몫을 평판 자리에 남겼다
   F-21 ★폭이 두께의 두 배쯤인 평판의 끝을 60 ~ 88 도로 꺾은 ㄷ 꼴 · 한쪽만 꺾은 ㄱ 꼴 · 눌러 만든 컵 — 다리와 벽이 윗면 · 아랫면에 남는다(2026-12-28 — 전엔 다리의 끝 벽이 반대쪽
        본면으로 보여 다리를 옆벽으로 뺐다 · 말이 없었다)
+  F-22 ★두께가 반지름의 0.4 배 · 0.6 배인 두꺼운 호의 끝 벽도 옆면이다(2026-12-28 — 전엔 겉면이 끝 벽의 두 배가 넘을 때만 갈라, 끝 벽이 말없이 윗면에 남았다)
 
 usage: test_surface_sides.py <KooRemapper 바이너리>
 """
@@ -236,12 +237,13 @@ def main():
     logs = [log for face in ("top", "bottom") for log in pull(face)[4:]]
     c.check("F-16 ★고르지 않은 메시의 잘린 공 — 한 띠에서 일부만 옆벽으로 보았으면 남은 면을 [WARN]", all(warned(log, "PID 1", "가리지 못해") for log in logs), logs[0][-300:])
 
-    def arc(deg, mid):                                      # y 축 둘레로 휜 판 — 반지름 5 · 두께 1(두 층), 안쪽 면이 위다. mid 면 호의 가운데가 z 축을 본다
+    def arc(deg, mid, thick=1.0):                           # y 축 둘레로 휜 판 — 반지름 5 · 두께 thick(두 층), 안쪽 면이 위다. mid 면 호의 가운데가 z 축을 본다
         def at(i, j, k):
-            a, r = math.radians(deg) * (i / 16 - (0.5 if mid else 0)), 5.0 - k / 2
+            a, r = math.radians(deg) * (i / 16 - (0.5 if mid else 0)), 5.0 - thick * k / 2
             return r * math.sin(a), float(j), 5.0 - r * math.cos(a)
         return (16, 4, 2), at
     cells("F-17 ★한쪽 끝을 눕힌 50 · 60 · 75 도 호 · 가운데를 맞춘 100 · 120 · 150 도 호 — 끝 벽이 들지 않는다", [arc(d, d >= 100) + (tet, 0.0, False) for d in (50, 60, 75, 100, 120, 150) for tet in both])
+    cells("F-22 ★두꺼운 호의 끝 벽 — 두께 2 의 60 도 호 · 두께 3 의 120 도 호", [arc(60, False, 2.0) + (tet, 0.0, False) for tet in both] + [arc(120, True, 3.0) + (tet, 0.0, False) for tet in both])
 
     def wavy(waves, nx, long):                              # 높이 1.8 의 물결을 거칠게 나눈 두께 0.5 의 판 — 마루가 각지고 비탈이 직각에 가깝게 꺾인다
         def at(i, j, k):

@@ -246,8 +246,8 @@ inline void findWalls(const Skin& k, const std::vector<FreeFace>& faces, const s
 //   ② 거기서 모서리로 이어져 그 쪽을 보는 면 — 직각(90° ± 15°)으로 꺾인 모서리는 판의 가장자리라 넘지 않는다. 45° 넘게 꺾인 모서리는 요소 중심보다
 //      그 쪽에 놓인 면만 넘는다(예전 기준 — 비스듬한 끝벽을 거른다. 사면체는 면 중심의 높이가 모양을 말하지 않아 보지 않는다)
 //      그렇게 딸려 온 옆벽은 되돌린다(findWalls — 둥글리거나 모따기한 모서리 아래의 벌어진 벽)
-//      ① 의 면이라도 두 배 넘게 넓은 윗면과도 아랫면과도 볼록한 직각으로 만나는 무리는 판의 끝 벽이다 — 15° 넘게 기울었으면 옆면으로, 아니면 그 쪽에 두고 rim 을 적는다.
-//      끝 벽은 통째로 45° 안이다. 가파른 면이 딸린 무리는 아니다 — 각진 마루 너머의 자락일 수 있다(거친 물결 · 꺾은 판)
+//      ① 의 면이라도 1.2 배 넘게 넓은 윗면과도 아랫면과도 볼록한 직각으로 만나는 무리는 판의 끝 벽이다 — 15° 넘게 기울었으면 옆면으로, 아니면 그 쪽에 두고 rim 을 적는다.
+//      (2026-12-28 — 두 배로 보면 두꺼운 휜 판의 끝 벽이 윗면에 남았다. 0.7 배까지 내리면 기울인 상자의 답이 나빠진다) 끝 벽은 통째로 45° 안이다. 가파른 면이 딸린 무리는 아니다 — 각진 마루 너머의 자락일 수 있다(거친 물결 · 꺾은 판)
 //   ③ 남은 면 가운데 이어진 무리가 반대쪽 면에 닿지 않는 것 — 도드라진 자리의 가파른 벽이다. 옆면은 윗면과 아랫면을 잇는 벽이다
 //   ④ 그 쪽으로 가장 넓은 면이 남았거나 ① 이 한 장도 없으면 파트가 45° 넘게 기운 것이다 — 가르지 않고 그 쪽을 보는 면을 모두 담아 돌려준다(부르는 쪽이 말한다)
 // 「그 쪽을 본다」 와 45° 에는 1° 를 비켜 둔다 — 좌표의 반올림으로 답이 갈리지 않게
@@ -335,7 +335,7 @@ std::vector<Tilted> classify(std::vector<FreeFace>& faces, const PosOf& pos) {
     }
     std::vector<char> wall(faces.size(), 0), doubt(faces.size(), 0);   // wall — 1 벌어진 옆벽 · 2 판의 끝 벽
     std::vector<double> flat, sheet;                // 본면의 넓이 · 거기에 딸린 면까지의 넓이
-    std::vector<char> meets;                        // 볼록한 직각으로 만나는, 두 배 넘게 넓은 본면 — 1 같은 쪽 · 2 반대쪽. 3 이면 판의 끝 벽이다
+    std::vector<char> meets;                        // 볼록한 직각으로 만나는, 1.2 배 넘게 넓은 본면 — 1 같은 쪽 · 2 반대쪽. 3 이면 판의 끝 벽이다
     auto meet = [&]() {
         flat.assign(wide.size(), 0.0);
         sheet.assign(wide.size(), 0.0);
@@ -348,7 +348,7 @@ std::vector<Tilted> classify(std::vector<FreeFace>& faces, const PosOf& pos) {
         for (size_t i = 0; i < faces.size(); ++i)
             if (faces[i].side != 0)
                 eachNeighbor(i, [&](size_t j) {
-                    if (faces[j].side == 0 || !(sheet[core[j]] > 2.0 * sheet[core[i]])) return;
+                    if (faces[j].side == 0 || !(sheet[core[j]] > 1.2 * sheet[core[i]])) return;
                     if (std::abs(n[i].dot(n[j])) <= square && n[i].dot(mids[j] - mids[i]) < 0.0) meets[core[i]] |= faces[j].side == faces[i].side ? 1 : 2;
                 });
     };
