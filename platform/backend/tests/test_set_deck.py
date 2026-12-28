@@ -1,5 +1,5 @@
 # 자리마다 부품 앱의 상세를 켠 덱 — 구성(setconfig/1)과 묶음(setdetail/1)으로 새 세션에 짓고, 기록(setdeck/1)을 두고 잇는다
-"""규격 HWAXPortal docs/forge-cad/contract.md(0.3.4) 7절과 9절의 덱 쪽 시험. 계획 docs/01-plan/features/setdeck-1228.plan.md.
+"""규격 HWAXPortal docs/forge-cad/contract.md(0.3.5) 7절과 9절의 덱 쪽 시험. 계획 docs/01-plan/features/setdeck-1228.plan.md.
 
 덱과 조각은 회귀 시험(tools/regress/test_place_fragment*.py)의 것을 쓴다. 잡은 실제 바이너리로 `_execute` 를 직접 돌린다.
 """
@@ -747,6 +747,110 @@ async def test_broken_or_bloated_bundles_are_refused_with_a_reason(db, monkeypat
         assert r.status_code == 413, r.text
     finally:
         await _drop([u])
+
+
+async def test_a_job_that_changes_nothing_does_not_lose_the_record_of_the_next_one(db):
+    """바이트가 같은 덱이 둘이면 지문이 맞는 기록도 둘이다 — 읽은 덱 옆의 것을 잇는다. 기록이 있는 덱을 둘 읽은 작업은 잇지 않고 말한다."""
+    from app.modules.sessions import setdeck as sd
+    u, base = await with_phone(db)
+    try:
+        pack = bundle()
+        got, on, _ = await made(db, u, base.id, config(slot(LEFT, pack)), pack)
+        sid = got["session_id"]
+        await run(db, u, sid, "strip", model="phone_on.k", output="same.k", keywords=["*NOT_IN_DECK"])
+        files = await _files(db, sid)
+        assert storage.abs_path(files["same.k"].rel_path).read_bytes() == on
+        for model, tools in (("phone_on.k", ["strip"]), ("same.k", ["strip", "strip"])):
+            job = await run(db, u, sid, "strip", model=model, output="light.k", keywords=["*INITIAL_VELOCITY_GENERATION"])
+            doc = json.loads(storage.abs_path((await _files(db, sid))["light.setdeck.json"].rel_path).read_bytes())
+            assert [x["tool"] for x in doc["later"]] == tools, job.warnings
+        files = await _files(db, sid)
+        marks = {n: f.sha256 for n, f in files.items() if n.endswith(".k")}
+        record, why = await sd._source(db, await db.get(Session, sid), list(files.values()), {"a": "phone_on.k", "b": "light.k"}, marks)
+        assert record is None and "phone_on.k" in why and "light.k" in why
+    finally:
+        await _drop([u])
+
+
+async def test_an_overwritten_deck_that_kept_every_part_is_still_shown_as_on(db):
+    u, base = await with_phone(db)
+    try:
+        pack = bundle()
+        got, _, _ = await made(db, u, base.id, config(slot(LEFT, pack)), pack)
+        sid = got["session_id"]
+        await run(db, u, sid, "strip", model="phone_on.k", output="light.k", keywords=["*INITIAL_VELOCITY_GENERATION"])
+        await run(db, u, sid, "strip", model="light.k", output="phone_on.k", keywords=["*NOT_IN_DECK"])
+        seen = (await _call(u, "GET", f"/sessions/{sid}/set-deck")).json()["data"]
+        assert seen["state"] == "on" and seen["deck"]["filename"] == "phone_on.k" and [x["tool"] for x in seen["record"]["later"]] == ["strip", "strip"]
+    finally:
+        await _drop([u])
+
+
+async def test_a_deck_whose_record_cannot_be_written_is_a_failed_build(db, monkeypatch):
+    """기록을 짓지 못하면 까닭과 함께 실패로 두고, 같은 요청은 그 세션을 되돌려주지 않고 새로 짓는다."""
+    from app.modules.sessions import setdeck as sd
+    u, base = await with_phone(db)
+    try:
+        pack = bundle()
+        conf = config(slot(LEFT, pack))
+        dead = []
+        for limit, said in (("NOTES_MAX", "notes.json"), ("REPORT_MAX", "보고서"), ("RECORD_MAX", "기록이")):
+            with monkeypatch.context() as m:
+                m.setattr(sd, limit, 10)
+                r, got = await ask(u, base.id, conf, pack)
+                assert r.status_code == 201 and got["session_id"] not in dead, r.text
+                await _run_job(got["job_id"])
+            await fresh(db)
+            seen = (await _call(u, "GET", f"/sessions/{got['session_id']}/set-deck")).json()["data"]
+            assert seen["state"] == "failed" and said in seen["job"]["detail"], seen
+            assert (await _files(db, got["session_id"]))["phone_on.k"].kind == "output"
+            dead.append(got["session_id"])
+        got, _, _ = await made(db, u, base.id, conf, pack)
+        assert got["session_id"] not in dead
+    finally:
+        await _drop([u])
+
+
+async def test_one_bundle_in_many_places_stays_small():
+    """묶음 하나를 여러 자리가 쓰면 몸체의 표도 하나다 — 자리마다 새로 만들면 650 KB 짜리 묶음이 자리 여덟에 1 GB 를 썼다."""
+    many = [{"pid": i + 1, "body": f"b{i}"} for i in range(core.BODIES_MAX)]
+    row = lambda n: {"slot": f"/p/s/{n}", "rel": f"s/{n}", "use": "detail", "status": "ok", "deck_pids": [n], "deck_pids_shared_with": []}
+
+    def plan(places, **kw):
+        raw, mark, item, version = bundle(**kw)
+        got = core.read_bundle(io.BytesIO(raw), "b.zip")
+        conf = core.read_config(json.dumps({"schema": "setconfig/1", "slots": [
+            {**row(n), "detail": {"app": "a", "item": item, "version": version, "sha256": mark, "groups": GROUPS, "placement": seat(n, 0, 0)}} for n in range(1, places + 1)]}).encode())
+        return core.make_plan(conf, [got], base_sha="0", base_parts=None, deck_units="t-mm-s")
+    got = plan(4, edit=lambda d: d["decks"][0].update(parts=many))
+    assert len(got.on) == 4 and len({id(s["bodies"]) for s in got.on}) == 1 and len(got.on[0]["bodies"]) == core.BODIES_MAX
+    for places, edit, error in ((5, lambda d: d["decks"][0].update(parts=many), "too_large"), (1, lambda d: d["decks"][0].update(parts=[*many, many[0]]), "unreadable"),
+                                (1, lambda d: d["decks"][0].update(extra_file="detail_full.k"), "unreadable"), (1, lambda d: d.update(decks=d["decks"] * (core.DECKS_MAX + 1)), "unreadable")):
+        with pytest.raises(core.SetDeckError) as e:
+            plan(places, edit=edit)
+        assert e.value.error == error, e.value.detail
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        for i in range(core.ENTRIES_MAX + 1):
+            z.writestr(f"f{i}", b"")
+    with pytest.raises(core.SetDeckError) as e:
+        core.read_bundle(buf, "b.zip")
+    assert e.value.error == "too_large"
+
+
+async def test_a_bundle_as_large_as_the_contract_allows_is_read():
+    """규격의 한도(몸체 5,000개)를 채우고 모델 수준 넷을 낸 묶음 — 줄을 들여 쓴 것까지 읽는다."""
+    bodies = [{"name": f"component_body_{i:05d}", "label": f"부품 {i} 의 몸체", "group": "body", "material": "SUS304 1/2H", "body_uid": f"0f8fad5b-d9cb-469f-a165-{i:012d}", "volume_mm3": 1.234567,
+               "fill_ratio": 1, "mass_g": None} for i in range(core.BODIES_MAX)]
+    parts = [{"pid": i + 1, "body": b["name"]} for i, b in enumerate(bodies)]
+    raw, *_ = bundle(levels=("full", "grouped", "uniform", "lump"), edit=lambda d: (d.update(bodies=bodies), [x.update(parts=parts) for x in d["decks"]]))
+    doc = json.loads(zipfile.ZipFile(io.BytesIO(raw)).read("setdetail.json"))
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("setdetail.json", json.dumps(doc, ensure_ascii=False, indent=2))
+    got = core.read_bundle(buf, "b.zip")
+    assert len(got.doc["decks"]) == 4 and got.doc["decks"][0]["bodies"]["1"] == {"body": bodies[0]["name"], "body_uid": bodies[0]["body_uid"]}
+    print("setdetail.json", got.size)
 
 
 async def test_a_shared_number_stays_shared_when_the_person_adds_or_drops_numbers(db):

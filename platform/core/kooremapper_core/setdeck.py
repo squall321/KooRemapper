@@ -1,5 +1,5 @@
 # 켠 자리만 상세로 바뀌는 덱 — 구성(setconfig/1)과 묶음(setdetail/1)을 읽어 place_fragment 인자를 짓고, 켠 덱의 기록(setdeck/1)을 짓고 잇는다
-"""규격의 정본은 HWAXPortal `docs/forge-cad/contract.md` 다(0.3.4 — 3절 decks · 4절 · 7절). DB 와 파일 자리는 백엔드 `modules/sessions/setdeck.py` 가 맡는다.
+"""규격의 정본은 HWAXPortal `docs/forge-cad/contract.md` 다(0.3.5 — 3절 decks · 4절 · 7절). DB 와 파일 자리는 백엔드 `modules/sessions/setdeck.py` 가 맡는다.
 
 - 덱은 늘 원본에서 짓고, 자리는 `path` 의 글자 순서로 넣는다. 같은 고름이면 같은 덱이다.
 - 덱에 넣지 못한 자리는 셋으로 가른다. `cad_only`(조각이 없거나 고름이 다르거나 놓을 자리를 모름 — 원래 메시로 두고 까닭을 적는다),
@@ -21,9 +21,11 @@ CONFIG, DETAIL, RECORD = "setconfig/1", "setdetail/1", "setdeck/1"
 UNITS = {"ton-mm-s": "t-mm-s", "kg-mm-ms": "kg-mm-ms", "g-mm-ms": "g-mm-ms", "kg-m-s": "kg-m-s"}     # 규격의 이름 → place_fragment 의 이름
 GRAMS = {"t-mm-s": 1e6, "kg-mm-ms": 1e3, "g-mm-ms": 1.0, "kg-m-s": 1e3}                              # 그 단위계의 질량 1 을 g 로
 ON, HOLD = ("ok", "waiting"), ("refit", "moved")
-DOC_MAX = 4 * 1024 * 1024                 # setdetail.json 하나의 상한 — 잘 눌리는 글이라 zip 의 크기로는 막지 못한다(빈 목록만 적은 16 MB 가 메모리 400 MB 였다)
+DOC_MAX = 8 * 1024 * 1024                 # setdetail.json 하나의 상한(몸체 5,000개에 모델 수준 넷이면 3 MB 쯤이다) — 잘 눌리는 글이라 zip 의 크기로는 막지 못한다(빈 목록만 적은 16 MB 가 메모리 400 MB 였다)
 DOCS_MAX = 16 * 1024 * 1024               # 한 요청의 setdetail.json 을 모두 더한 상한
-SLOTS_MAX, BODIES_MAX = 2000, 5000
+SLOTS_MAX, BODIES_MAX, DECKS_MAX = 2000, 5000, 200
+ROWS_MAX = 20_000                         # 켠 자리마다의 몸체를 모두 더한 상한 — 기록에 한 줄씩 적힌다
+ENTRIES_MAX = 1000                        # zip 하나에 든 파일 수
 RIGID_TOL = 1e-4
 IDENTITY = [1.0, 0, 0, 0, 0, 1.0, 0, 0, 0, 0, 1.0, 0, 0, 0, 0, 1.0]
 
@@ -198,6 +200,8 @@ def read_bundle(fileobj, name: str = "") -> Bundle:
         fileobj = getattr(fileobj, "_file", fileobj)
     try:
         z = zipfile.ZipFile(fileobj)
+        if len(z.infolist()) > ENTRIES_MAX:
+            raise SetDeckError("too_large", f"{what} — zip 에 든 파일이 {ENTRIES_MAX}개를 넘습니다")
         info = z.getinfo("setdetail.json")
         if info.file_size > DOC_MAX:
             raise SetDeckError("too_large", f"{what} — setdetail.json 이 {DOC_MAX // 1024 ** 2} MB 를 넘습니다")
@@ -218,16 +222,17 @@ def read_bundle(fileobj, name: str = "") -> Bundle:
     bodies, decks = doc.get("bodies") or [], doc.get("decks") or []
     if not isinstance(bodies, list) or len(bodies) > BODIES_MAX or any(not isinstance(b, dict) for b in bodies):
         raise SetDeckError("unreadable", f"{what} — bodies 는 {BODIES_MAX}줄까지의 목록이어야 합니다")
-    if not isinstance(decks, list) or any(not isinstance(d, dict) for d in decks):
-        raise SetDeckError("unreadable", f"{what} — decks 는 목록이어야 합니다")
+    if not isinstance(decks, list) or len(decks) > DECKS_MAX or any(not isinstance(d, dict) for d in decks):
+        raise SetDeckError("unreadable", f"{what} — decks 는 {DECKS_MAX}줄까지의 목록이어야 합니다")
     slot = doc.get("slot") if isinstance(doc.get("slot"), dict) else {}
     # 쓰는 칸만 들고 있는다 — 묶음 여럿을 한 요청에 받는다
-    kept = {"part": doc["part"], "frame": doc["frame"], "bodies": [{"name": _label(b.get("name")), "body_uid": _label(b.get("body_uid"))} for b in bodies],
-            "slot": {"part": _label(slot.get("part")), "placement": matrix(slot.get("placement"), f"{what} 의 slot")}, "decks": [_deck_row(d, what) for d in decks]}
+    uid = {_label(b.get("name")): _label(b.get("body_uid")) for b in bodies}
+    kept = {"part": doc["part"], "frame": doc["frame"],
+            "slot": {"part": _label(slot.get("part")), "placement": matrix(slot.get("placement"), f"{what} 의 slot")}, "decks": [_deck_row(d, what, uid) for d in decks]}
     return Bundle(hashlib.sha256(raw).hexdigest(), kept, z, name, len(raw))
 
 
-def _deck_row(d: dict, what: str) -> dict:
+def _deck_row(d: dict, what: str, uid: dict) -> dict:
     level = _text(d.get("level"), f"{what} 의 level", 80)
     if not isinstance(d.get("units"), str) or d["units"] not in UNITS:
         raise SetDeckError("bad_units", f"{what} 의 덱 {level} — 단위는 {' · '.join(UNITS)} 가운데 하나여야 합니다({d.get('units')!r})")
@@ -235,14 +240,16 @@ def _deck_row(d: dict, what: str) -> dict:
         raise SetDeckError("unreadable", f"{what} 의 덱 {level} — frame 은 world 나 own 이어야 합니다")
     extra = d.get("extra_file")
     parts = d.get("parts") or []
-    if not isinstance(parts, list):
-        raise SetDeckError("unreadable", f"{what} 의 덱 {level} — parts 는 목록이어야 합니다")
-    parts = [p for p in parts if isinstance(p, dict) and isinstance(p.get("pid"), int)]
+    if not isinstance(parts, list) or len(parts) > BODIES_MAX:
+        raise SetDeckError("unreadable", f"{what} 의 덱 {level} — parts 는 {BODIES_MAX}줄까지의 목록이어야 합니다")
+    parts = [(p["pid"], _label(p.get("body"))) for p in parts if isinstance(p, dict) and isinstance(p.get("pid"), int)]
+    if extra and extra == d.get("file"):
+        raise SetDeckError("unreadable", f"{what} 의 덱 {level} — file 과 extra_file 이 같은 파일입니다")
     return {"level": level, "file": _file_name(d.get("file"), f"{what} 의 덱 {level} file"),
             "extra_file": _file_name(extra, f"{what} 의 덱 {level} extra_file") if extra else None,
             "sha256": str(d.get("sha256") or "").lower(), "units": UNITS[d["units"]], "frame": d["frame"],
             "groups": _words(d.get("groups") or [], f"{what} 의 덱 {level} groups"), "placement": matrix(d.get("placement"), f"{what} 의 덱 {level}"),
-            "bodies": {p["pid"]: _label(p.get("body")) for p in parts}}
+            "bodies": {str(pid): {"body": body, "body_uid": uid.get(body) if body else None} for pid, body in parts}}
 
 
 def stand(detail: dict, doc: dict, deck: dict) -> list[float] | None:
@@ -301,7 +308,7 @@ def make_plan(config: dict, bundles: list[Bundle], *, base_sha: str, base_parts:
         fits = [x for x in doc["decks"] if set(x["groups"]) == set(d["groups"])]
         out = lambda why: plan.cad_only.append({"slot": path, "groups": sorted(d["groups"]), "why": why})
         if not fits:
-            have = " / ".join(sorted({", ".join(sorted(x["groups"])) or "없음" for x in doc["decks"]})[:5])
+            have = " / ".join(sorted({", ".join(sorted(x["groups"])) or "없음" for x in doc["decks"]})[:5])[:300]
             out(f"고른 묶음으로 낸 덱 조각이 없습니다(있는 것은 {have}). 부품 앱에서 이 고름으로 덱을 다시 내십시오" if doc["decks"]
                 else "부품 앱이 덱 조각을 내지 않았습니다")
             continue
@@ -337,13 +344,13 @@ def make_plan(config: dict, bundles: list[Bundle], *, base_sha: str, base_parts:
         if mates:
             raise SetDeckError("pid_shared", f"{path} — 원본 덱에서 다른 자리와 파트 번호를 나눠 씁니다({', '.join(mates[:5])}). 이 자리만 바꿀 수 없으므로 "
                                              "원본 덱에서 두 자리의 파트를 나눈 뒤 다시 지으십시오", slot=path, pids=pids, shared_with=mates)
-        uid = {b["name"]: b["body_uid"] for b in doc["bodies"]}
         plan.on.append({"slot": path, "rel": s["rel"], "alone": asked.get("alone") is True or before.get("alone") is True, "app": d["app"], "item": d["item"], "version": d["version"], "level": level, "groups": sorted(d["groups"]),
-                        "pids": pids, "deck": deck, "bundle": found, "where": where,
-                        "bodies": {str(pid): {"body": b, "body_uid": uid.get(b)} for pid, b in deck["bodies"].items()}})
+                        "pids": pids, "deck": deck, "bundle": found, "where": where, "bodies": deck["bodies"]})
     if missing:
         text = ", ".join(f"{m['slot']}({'지문이 다름' if m['why'] == 'sha256' else '묶음이 없음'})" for m in missing[:5])
         raise SetDeckError("bundle_mismatch", f"켠 자리의 묶음이 구성과 맞지 않습니다 — {text}", bundles=missing)
+    if (rows := sum(len(s["bodies"]) for s in plan.on)) > ROWS_MAX:
+        raise SetDeckError("too_large", f"켠 자리의 몸체를 모두 더하면 {rows:,}개입니다. {ROWS_MAX:,}개까지 한 덱에 켤 수 있습니다")
     taken: dict[int, str] = {}
     for s in plan.on:
         if both := [p for p in s["pids"] if p in taken]:

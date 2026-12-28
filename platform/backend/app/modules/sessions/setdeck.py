@@ -45,7 +45,7 @@ BUNDLES_MAX_BYTES = 1000 * 1024 ** 2                          # nginx 의 기본
 BUNDLES_MAX = 200
 UNPACKED_MAX = 4 * 1024 ** 3                                  # 한 요청이 푸는 조각을 모두 더한 상한 — 묶음 하나를 여러 자리가 쓰면 자리마다 풀린다
 CONFIG_MAX = 4 * 1024 * 1024
-RECORD_MAX = 4 * 1024 * 1024
+RECORD_MAX = 16 * 1024 * 1024                                 # 몸체 20,000개(core.ROWS_MAX)가 들어간다
 REPORT_MAX = 256 * 1024 * 1024
 NOTES_MAX = 64 * 1024 * 1024                                  # 서버가 적고 지문으로 확인하는 파일이다
 PARTS_MAX = 2000                                              # 번호를 물을 때 함께 싣는 원본 덱의 파트
@@ -173,8 +173,8 @@ def _check_sizes(config: Part, bundles: list[Part]) -> None:
 def _unpack(plan: core.Plan, folder: Path) -> None:
     """켠 자리의 조각을 꺼내며 지문을 대조한다. 따로 둔 파일(extra_file)은 규격에 지문이 없어 재기만 한다(`s["extra_sha256"]`)."""
     cap = settings.max_upload_mb * 1024 * 1024
-    sizes = [{i.filename: i.file_size for i in s["bundle"].archive.infolist()} for s in plan.on]
-    if (total := sum(have.get(n, 0) for s, have in zip(plan.on, sizes) for n in (s["deck"]["file"], s["deck"]["extra_file"]) if n)) > UNPACKED_MAX:
+    size = lambda z, name: z.NameToInfo[name].file_size if name in z.NameToInfo else 0
+    if (total := sum(size(s["bundle"].archive, n) for s in plan.on for n in (s["deck"]["file"], s["deck"]["extra_file"]))) > UNPACKED_MAX:
         raise DeriveError(413, "too_large", f"켠 자리의 덱 조각을 모두 풀면 {total / 1024 ** 3:.1f} GB 라 한도({UNPACKED_MAX // 1024 ** 3} GB)를 넘습니다")
     folder.mkdir(parents=True, exist_ok=True)
     for s in plan.on:
@@ -234,8 +234,8 @@ async def build(db, user: User, session_id: str, config_part: Part, bundle_parts
         raise DeriveError(409, "include_missing", f"원본 덱이 부르는 파일이 세션에 없습니다 — {', '.join(gone[:5])}", missing=gone)
     names, (unit, likely) = await asyncio.to_thread(lambda: (_names(deck.meta), _units(deck.meta)))
     try:
-        plan = core.make_plan(config, bundles, base_sha=marks[0][1], base_parts=names, deck_units=deck_units or unit, choices=choices,
-                              remembered=await _remembered(db, user, base.id, marks[0][1]))
+        plan = await asyncio.to_thread(core.make_plan, config, bundles, base_sha=marks[0][1], base_parts=names, deck_units=deck_units or unit, choices=choices,
+                                       remembered=await _remembered(db, user, base.id, marks[0][1]))
     except core.SetDeckError as e:
         raise _refuse(e) from None
     if plan.needs:
@@ -378,20 +378,36 @@ async def finish(db, s: Session) -> bool:
     deck = await _file(db, s.id, job.args["output"])
     if deck is not None:
         await db.refresh(deck)
-    note, raw = await _notes(s), await asyncio.to_thread(_read, storage.abs_path(f"{s.storage_path}/{job.args['report']}"), REPORT_MAX)
-    if not _fresh(deck, job) or note is None or raw is None:
-        if _fresh(deck, job):
-            logger.warning("setdeck %s: 지을 때 적어 둔 파일이나 보고서가 없어 기록을 짓지 못했다", s.id)
+    if not _fresh(deck, job):
         await db.commit()
         return False
-    report = json.loads(raw)
-    record = core.build_record(note, report, base=[tuple(x) for x in note["base"]], deck=_marks([deck]), config=note["config"], commit=_commit())
-    await _put(db, s, _record_name(deck.filename), core.dump_record(record), kind="input", job_id=job.id)
+    raw, why = await _first_record(s, job, deck)
+    if raw is None:                                           # 기록이 없으면 무엇을 켰는지 말할 수 없다 — 성공으로 두면 같은 요청이 이 세션만 돌려준다
+        logger.warning("setdeck %s: %s", s.id, why)
+        job.status, job.error_summary = "failed", f"덱은 지었지만 {why} 어느 자리를 켰는지 적은 기록(setdeck)을 남기지 못했습니다. 이 덱은 쓰지 말고 다시 지으십시오"
+        await db.commit()
+        return False
+    await _put(db, s, _record_name(deck.filename), raw, kind="input", job_id=job.id)
     deck.kind = "input"
     s.updated_at = func.clock_timestamp()
     await db.commit()
     await db.refresh(s, ["updated_at"])
     return True
+
+
+async def _first_record(s: Session, job: Job, deck: SessionFile) -> tuple[bytes | None, str]:
+    """켠 덱의 첫 기록 — 짓지 못하면 (None, 까닭)."""
+    note, report = await _notes(s), await asyncio.to_thread(_read, storage.abs_path(f"{s.storage_path}/{job.args['report']}"), REPORT_MAX)
+    if note is None:
+        return None, "지을 때 적어 둔 파일(notes.json)이 없거나 바뀌어"
+    if report is None:
+        return None, "작업의 보고서가 없거나 너무 커서"
+    try:
+        raw = core.dump_record(core.build_record(note, json.loads(report), base=[tuple(x) for x in note["base"]], deck=_marks([deck]), config=note["config"], commit=_commit()))
+    except (ValueError, KeyError, TypeError):
+        logger.exception("setdeck %s: 보고서로 기록을 짓지 못했다", s.id)
+        return None, "작업의 보고서를 읽지 못해"
+    return (raw, "") if len(raw) <= RECORD_MAX else (None, f"기록이 {RECORD_MAX // 1024 ** 2} MB 를 넘어")
 
 
 async def after_job(db, job_id: str, before: dict[str, str]) -> None:
@@ -422,27 +438,30 @@ def _strings(v) -> set[str]:
     return {v} if isinstance(v, str) else set()
 
 
-async def _source(db, s: Session, files: list[SessionFile], args: dict, before: dict[str, str]) -> dict | None:
-    """작업이 읽은 덱의 기록 — 켠 덱이면 그 기록, 켠 덱을 지은 적 있는 원본이면 자리를 비운 기록. 기록이 있는 덱을 둘 읽었으면 가르지 못한다.
+async def _source(db, s: Session, files: list[SessionFile], args: dict, before: dict[str, str]) -> tuple[dict | None, str | None]:
+    """작업이 읽은 덱의 기록 — 켠 덱이면 그 기록, 켠 덱을 지은 적 있는 원본이면 자리를 비운 기록. 기록이 있는 덱을 둘 읽었으면 가르지 못하고 (None, 까닭)이다.
 
     before 는 작업 전의 {파일: 지문} 이다(산출이 읽은 덱을 덮어쓸 수 있다)."""
     read = _strings({k: v for k, v in args.items() if not k.startswith("output") and k != "report"})       # 산출의 이름은 읽은 덱이 아니다
     decks = [n for n in before if auto_svc.is_deck(n) and n in read]
     if not decks:
-        return None
-    got = []
-    for f in (f for f in files if f.filename.endswith(SUFFIX)):
+        return None, None
+    got: dict[str, dict] = {}                                   # {읽은 덱: 그 기록} — 덱 옆의 것이 먼저다(바이트가 같은 덱이 둘이면 기록도 둘 맞는다)
+    for f in sorted((f for f in files if f.filename.endswith(SUFFIX)), key=lambda f: f.id):
         raw = await asyncio.to_thread(_read, storage.abs_path(f.rel_path), RECORD_MAX)
         r = core.read_record(raw) if raw else None
-        if r is not None and any(before[n] == r["deck"]["files"][0]["sha256"].lower() for n in decks) and r not in got:
-            got.append(r)
+        for n in decks if r is not None else []:
+            if before[n] == r["deck"]["files"][0]["sha256"].lower() and (n not in got or f.filename == _record_name(n)):
+                got[n] = r
+    if len(got) > 1:
+        return None, f"상세의 기록이 있는 덱을 둘 이상 읽어({', '.join(sorted(got))}) 어느 것을 이을지 가를 수 없어 기록(setdeck)을 잇지 않았습니다"
     if got:
-        return got[0] if len(got) == 1 else None
+        return next(iter(got.values())), None
     shas = {before[n]: n for n in decks}
     kids = (await db.execute(select(Session.derived_from["files"]).where(Session.derived_from["session_id"].astext == s.id,
                                                                          Session.derived_from["kind"].astext == KIND).limit(200))).scalars()
     base = next((k for k in kids if k and str(k[0].get("sha256")).lower() in shas), None)
-    return core.off_record([(x["filename"], x["sha256"]) for x in base], _commit()) if base else None
+    return core.off_record([(x["filename"], x["sha256"]) for x in base], _commit()) if base else None, None
 
 
 async def carry(db, job: Job, s: Session, before: dict[str, str]) -> list[str]:
@@ -454,8 +473,8 @@ async def carry(db, job: Job, s: Session, before: dict[str, str]) -> list[str]:
         return []                                              # 대부분의 세션 — 파일의 메타(수백 KB)를 읽지 않는다
     files = await svc.list_files(db, s.id)
     outs = [f for f in files if f.id in ids and f.kind == "output" and auto_svc.is_deck(f.filename)]
-    record = await _source(db, s, files, job.args or {}, before) if outs else None
-    said = []
+    record, why = await _source(db, s, files, job.args or {}, before) if outs else (None, None)
+    said = [why] if why else []
     for f in outs if record else []:
         if why := await _carry_one(db, s, files, f, record, job.operation, kind="output", job_id=job.id):
             said.append(why)
@@ -480,7 +499,7 @@ async def carry_to(db, child: Session, deck: SessionFile, origin: Session, job: 
     """일괄 후보를 자식 세션의 입력 덱으로 올릴 때 — 후보를 지은 잡이 읽은 덱의 기록을 잇는다."""
     files = await svc.list_files(db, origin.id)
     now = {f.filename: (auto_svc.file_sha256(f) or "").lower() for f in files if auto_svc.is_deck(f.filename)}
-    if job is not None and (record := await _source(db, origin, files, job.args or {}, now)):
+    if job is not None and (record := (await _source(db, origin, files, job.args or {}, now))[0]):
         await _carry_one(db, child, [deck], deck, record, job.operation, kind="input", job_id=None)
 
 
@@ -498,7 +517,10 @@ async def look(db, user: User, session_id: str, file_id: int | None = None) -> d
     deck = next((f for f in files if f.id == file_id), None) if file_id is not None else top[0] if len(top) == 1 else None
     if deck is None and file_id is not None:
         raise DeriveError(404, "not_found", f"이 세션에 file_id={file_id} 가 없습니다")
-    out = {"session_id": s.id, "base_session_id": d.get("session_id"), "job": job_view(await db.get(Job, str(d["job_id"]))) if d.get("job_id") else None,
+    job = await db.get(Job, str(d["job_id"])) if d.get("job_id") else None
+    if deck is None and job is not None:                      # 뒤의 작업이 켠 덱을 같은 이름으로 덮어썼으면 입력 덱이 없다 — 그 덱을 본다
+        deck = next((f for f in files if f.filename == job.args["output"] and f.kind == "output" and not _fresh(f, job)), None)
+    out = {"session_id": s.id, "base_session_id": d.get("session_id"), "job": job_view(job) if job is not None else None,
            "deck": None, "state": "none", "record": None, "record_file_id": None}
     if deck is None:
         state = (out["job"] or {}).get("state")
