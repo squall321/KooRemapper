@@ -1923,8 +1923,8 @@ KooRemapper.exe info <mesh_file.k>
 접촉 카드에서 두 꼴을 본다. ① Card 3 자리(전부 실수 칸)에 정수만 — 선택 카드 Card A 가 밀려 올라온 손상(옛 `contact modify`).
 ② Card 3 의 SFSA 칸이 정수 `0` · SFSAT 칸이 정수 `2`(2026-10-24) — 10-23 전 optimize 가 `_ID` 접촉의 Card 3 을 Card A 로 알고
 SOFT · SBOPT 를 쓴 흔적이다(SFSA 0 = 기본 1.0 이라 준 배율이 지워지고, SFSAT 2 는 SURFA 셸 접촉 두께를 두 배로 한다).
-파트 카드에서 하나를 본다 — `*PART` 의 TMID 가 가리키는 열 재질이 없다(2026-11-22 · 열 · 열-구조 연성 해석에만 필요하다 — 아래 「철자 · TMID
-참조」).
+파트 카드에서 둘을 본다 — `*PART` 의 TMID 가 가리키는 열 재질이 없다(2026-11-22 · 열 · 열-구조 연성 해석에만 필요하다 — 아래 「철자 · TMID
+참조」) · 파트의 요소와 섹션 카드의 갈래가 다르다(2026-12-28 — 아래 「요소의 갈래와 섹션 카드의 갈래」).
 열팽창 카드에서 하나를 본다 — `*MAT_ADD_THERMAL_EXPANSION` 의 첫 칸에 MID, LCID 0, MULT 1.0 이 있고 계수가 다음 줄에 있다(2026-12-26). 2026-12-23 전의 `merge` 가 쓴
 꼴이다. LS-DYNA 는 첫 칸을 PID 로, MULT 1.0 을 계수로 읽는다(Vol_II 2-139). 그 줄이 고칠 칸을 말한다. 회귀 `tools/regress/test_merge_materials.py`.
 
@@ -2005,6 +2005,12 @@ matdb(§24) · merge · hfdamp(§43.4) · `cad_solid_merge_to_deck`(§49)도 쓴
 남긴 덱이 그렇다. 전엔 세트로 적은 면만 보아 「미정의 참조 0건」 이라 했다. 솔버가 그 덱에서 멈추는지는 재지 못해 rc 와 `--strict` 는 그대로 두고, 요약 줄에
 「의심 N건은 아래」 를 붙인다. 면 → 면 접촉 · `AUTOMATIC_GENERAL` · `FORCE_TRANSDUCER` 의 두 면을 본다. Card 1 의 꼴이 다른 2D · 강체 면 접촉은 보지 않고, 파트
 번호를 `&매개변수` 로 적은 `*PART` 가 있는 덱에서는 말하지 않는다. 회귀 `tools/regress/test_contact_missing_part.py`.
+
+**요소의 갈래와 섹션 카드의 갈래(2026-12-28).** 파트의 요소는 셸인데 그 섹션이 `*SECTION_TSHELL` 이나 `*SECTION_SOLID` 이면 「의심」 줄을 낸다 — `의심 line 136 *PART: 파트 1002 의
+요소는 *ELEMENT_SHELL 인데 섹션 10 의 카드는 *SECTION_TSHELL 입니다 — 요소와 같은 갈래의 섹션을 가리켜야 합니다`. 셸 · 솔리드 · 두께 셸 · 보를 서로 견주고, 한 파트에 여러 갈래의 요소가 섞였으면 섹션과 다른
+갈래마다 한 줄이다. 옵션 꼴 파트도 본다. 그 밖의 섹션(`*SECTION_ALE2D` …)과, 두 번 정의했거나 가르지 못한 번호의 섹션은 견주지 않는다. 전엔 섹션이 있기만 하면 「참조 무결성 OK」 였다(2026-12-28 전의 배터리
+`all_shell` 덱이 그랬다). LS-DYNA 가 그 덱에서 멈추는지는 재지 못해 종료 코드와 `--strict` 는 그대로다 — 저장소의 덱 537 장에는 없었고, 실사용 덱 7,559 장 가운데 18 장이 그렇다(실제로 어긋난 덱이고 돌린 기록은
+없었다). 회귀 `tools/regress/test_element_part_references.py` G.
 
 **SECID · MID · SID 겹침은 쌓인 묶음까지(2026-11-22 · 미룬 결함 3차 3판 L-09).** `--strict` 의 SECID · MID 겹침은 공용 카드 묶음 셈(섹션 묶음 ·
 재질은 `matids` — §3.1(h))으로 센다 — 예전엔 블록마다 첫 정의만 보아 한 키워드 아래 쌓인 둘째 묶음의 겹침(`*SECTION_SOLID` 2 · 3 과 다른 블록의
