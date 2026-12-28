@@ -24,6 +24,7 @@ import { RevisionFollowPanel } from './RevisionFollowPanel'
 import { SessionActionButtons, SessionEditor } from './SessionActions'
 import { SessionRail } from './SessionRail'
 import { SessionSubjectPanel } from './SessionSubjectPanel'
+import { SetDeckPanel } from './SetDeckPanel'
 import { VisibilityControl } from './sharing'
 import { useUpload } from './useUpload'
 
@@ -104,6 +105,10 @@ function SessionView({ session }: { session: SessionDetail }) {
     navigate({ pathname: location.pathname, search: `?${next}` }, { replace: true })
   }
 
+  // 세트 상세 — 켠 덱이면 자리의 표가 넓어 맨 위에 놓고, 아니면 지을 때 쓰는 칸만 아래에 둔다
+  const setOn = session.derived_from?.kind === 'setdeck' || files.some((f) => f.filename.endsWith('.setdeck.json'))
+  const setPanel = <PanelBoundary name="세트 상세"><SetDeckPanel session={session} /></PanelBoundary>
+
   const tabs: TabDef[] = [
     { key: 'overview', label: '개요', panel: <PanelBoundary name="개요"><OverviewTab session={session} upload={upload} go={go} /></PanelBoundary> },
     { key: 'files', label: '파일', count: files.length, panel: <PanelBoundary name="파일"><FilePanel sessionId={id} files={files} upload={upload} mainId={session.main_deck?.file_id} /></PanelBoundary> },
@@ -121,9 +126,11 @@ function SessionView({ session }: { session: SessionDetail }) {
     ...(files.some(isPressfitFile) ? [{ key: 'pressfit', label: '억지끼움', panel: <PanelBoundary name="억지끼움"><PressfitPanel session={session} files={files} readOnly={!mine} /></PanelBoundary> }] : []),
     { key: 'revision', label: mine ? '과제 · 개정' : '개정', panel: (
       <div className="grid items-start gap-4 lg:grid-cols-2">
+        {setOn && <div className="lg:col-span-2">{setPanel}</div>}
         <div className="space-y-4">
           {mine && <PanelBoundary name="과제 · 개발 단계"><SessionSubjectPanel session={session} /></PanelBoundary>}
           <PanelBoundary name="개정 따라가기"><RevisionFollowPanel session={session} files={files} readOnly={!mine} /></PanelBoundary>
+          {!setOn && firstDeck(session).file && setPanel}
         </div>
         {mine && <PanelBoundary name="설계 반복"><DesignIterationPanel sessionId={id} files={files} /></PanelBoundary>}
       </div>) },
@@ -158,7 +165,7 @@ function Origin({ session }: { session: SessionDetail }) {
   const d = session.derived_from
   const src = useQuery({ queryKey: ['session', d?.session_id], queryFn: () => getSession(d!.session_id), enabled: !!d, retry: false, staleTime: 60_000 })
   if (!d && !session.task_key) return null
-  const how = !d ? '' : d.kind === 'app' ? `${d.app}에서 고침${d.item || d.revision ? `(${[d.item, d.revision].filter(Boolean).join(' · ')})` : ''}` : d.kind === 'variant' ? '일괄 후보에서 고름' : '개정으로 이월'
+  const how = !d ? '' : d.kind === 'app' ? `${d.app}에서 고침${d.item || d.revision ? `(${[d.item, d.revision].filter(Boolean).join(' · ')})` : ''}` : d.kind === 'variant' ? '일괄 후보에서 고름' : d.kind === 'setdeck' ? '자리마다 상세를 켬' : '개정으로 이월'
   return (
     <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px] text-muted">
       {d && (

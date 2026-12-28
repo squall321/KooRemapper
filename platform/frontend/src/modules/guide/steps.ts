@@ -45,6 +45,8 @@ export const STEP_MAP: Record<string, ConsoleStep> = {
   import_session_files: { what: '다른 과제 덱 가져오기', where: '공유받은 세션 「파일」 의 「내 세션으로 가져오기」(3D 뷰어의 두 번째 덱은 가져오지 않고 바로 견줍니다)', to: SESSION },
   derive_session_from_carryover: { what: '개정 모델 짓기(파생)', where: '앞 세션 화면 「과제 · 개정」 의 「개정 따라가기」 — 이월 묶음(plan.json + 동반 파일)을 끌어 놓고 「파생 짓기」', to: SESSION },
   session_lineage: { what: '계보 · 적용 요약 보기', where: '파생 세션 화면 「과제 · 개정」 의 「개정 따라가기」 — 앞 세션 · 적용 잡 · 요약 · 거절 줄 · 계보의 머리', to: SESSION },
+  build_set_deck: { what: '자리마다 상세를 켠 덱 짓기', where: '원본 덱 세션 화면 「과제 · 개정」 의 「세트 상세」 — StepForge 의 구성 파일과 부품 앱의 묶음을 끌어 놓고 「덱 짓기」', to: SESSION },
+  get_set_deck: { what: '켜진 상세 보기', where: '켠 덱의 세션 화면 「과제 · 개정」 의 「세트 상세」 — 자리마다 부품 앱의 항목 · 판 · 파트 번호', to: SESSION },
   variant_candidates: { what: '변수 후보 고르기', where: '세션 화면 「과제 · 개정」 의 「설계 반복」 — 덱을 고르고 후보 표에서 변수를 고르십시오', to: SESSION },
   deck_variants: { what: '후보 덱 일괄 짓기', where: '「설계 반복」 — 변수마다 값을 적고 「일괄 짓기」(값의 격자가 후보)', to: SESSION },
   promote_variant: { what: '후보를 모델로 올리기', where: '「설계 반복」 의 후보 덱 표 — 「세션으로 올리기」', to: SESSION },

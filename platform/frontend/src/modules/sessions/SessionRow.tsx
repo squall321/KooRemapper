@@ -18,7 +18,7 @@ function facts(s: SessionSummary): string {
 function lineage(s: SessionSummary): string | null {
   const d = s.derived_from
   if (!d) return null
-  return d.kind === 'app' ? [d.app, d.item, d.revision].filter(Boolean).join(' · ') + ' 에서 돌아옴' : d.kind === 'variant' ? '일괄 후보에서 고른 덱' : '개정으로 이월한 덱'
+  return d.kind === 'app' ? [d.app, d.item, d.revision].filter(Boolean).join(' · ') + ' 에서 돌아옴' : d.kind === 'variant' ? '일괄 후보에서 고른 덱' : d.kind === 'setdeck' ? '자리마다 상세를 켠 덱' : '개정으로 이월한 덱'
 }
 
 export function SessionRow({ s }: { s: SessionSummary }) {

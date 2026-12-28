@@ -5,7 +5,7 @@ import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { GitCompare } from 'lucide-react'
 import { deckCompare, getSession, type DeckPick } from '@/shared/api/endpoints'
-import type { DeckCompareResult, DeckContact, DeckContactMove, DeckPart, SessionDetail, SessionFile } from '@/shared/api/types'
+import type { DeckCompareResult, DeckContact, DeckContactMove, DeckPart, SessionDetail, SessionFile, SetSlotPick } from '@/shared/api/types'
 import { Badge, Card, CardBody, CardHeader, FormField, Select, Spinner } from '@/shared/ui/ui'
 import { QueryError } from '@/shared/components/QueryError'
 import { SessionPicker } from './SessionPicker'
@@ -121,6 +121,26 @@ function Move({ side, m }: { side: string; m?: DeckContactMove }) {
   return <span className="text-muted"> · {side}{m.removed_total > 0 && ` − ${pids(m.removed, m.removed_total)}`}{m.added_total > 0 && ` + ${pids(m.added, m.added_total)}`}</span>
 }
 
+const pick = (p: SetSlotPick | null) => (p ? `${p.app} · ${p.item} v${p.version} · ${p.level}${p.groups.length ? ` (${p.groups.join(', ')})` : ''}` : '원래 부품')
+
+/** 자리마다 두 덱이 고른 상세 — 다른 자리가 먼저 */
+function Slots({ s }: { s: NonNullable<DeckCompareResult['set']> }) {
+  if (!s.slots.length) return null
+  return (
+    <div className="space-y-1">
+      <div className="font-medium">세트 상세 <span className="font-normal text-muted">— 자리 {s.slots.length}곳 가운데 {s.slots.filter((x) => !x.same).length}곳이 다름{s.same_base === false && ' · 두 덱의 원본이 다릅니다'}</span></div>
+      <table className="w-full text-[11px]" aria-label="자리마다 켠 상세">
+        <thead><tr className="text-left text-muted">{['자리', '기준', '대상'].map((h) => <th key={h} className="pr-2 font-normal">{h}</th>)}</tr></thead>
+        <tbody>
+          {[...s.slots].sort((x, y) => Number(x.same) - Number(y.same)).map((x) => (
+            <tr key={x.slot} className={`border-t border-border/50 ${x.same ? 'text-muted' : ''}`}><td className="pr-2 break-all">{x.slot}</td><td className="pr-2 break-words">{pick(x.a)}</td><td className="break-words">{x.same ? '같음' : pick(x.b)}</td></tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
 function Result({ r }: { r: DeckCompareResult }) {
   const [tone, label] = VERDICT[r.verdict]
   return (
@@ -134,6 +154,7 @@ function Result({ r }: { r: DeckCompareResult }) {
         </ul>
       )}
       <Totals r={r} />
+      {r.set && <Slots s={r.set} />}
       {r.parts && (
         <div className="space-y-1">
           <div className="font-medium">파트 <span className="font-normal text-muted">— 그대로 {r.parts.same.toLocaleString()}개</span></div>
@@ -142,7 +163,7 @@ function Result({ r }: { r: DeckCompareResult }) {
           <Fold title="바뀐 파트" total={r.parts.changed.total}>
             <ul className="space-y-0.5 text-[11px]">
               {r.parts.changed.items.map((p) => (
-                <li key={p.pid}><span className="font-mono">{p.pid}</span> {p.title}
+                <li key={p.pid}><span className="font-mono">{p.pid}</span>{p.pid_a != null && <span className="text-muted"> (기준에서는 {p.pid_a})</span>} {p.title}
                   <span className="text-muted"> — {Object.entries(p.changes).map(([k, [x, y]]) => (k === 'bbox' ? '자리가 바뀜' : k === 'more_cells' ? `다른 칸 ${num(y)}곳 더` : `${field(k)} ${num(x)} → ${num(y)}`)).join(' · ')}</span></li>
               ))}
             </ul>

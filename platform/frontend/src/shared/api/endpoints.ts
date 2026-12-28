@@ -5,7 +5,7 @@ import type {
   AngleGroupStats, Job, ModelMeta, OperationDetail, OperationSummary, PartEnergySeries, Report,
   ReportCase, ReportComparison, ReportDirectional, ReportEnergy, ReportFactQuery, ReportGeometry, ReportHeadline, ReportListItem,
   Page, ReportKind, ReportPartRisk, ReportPartSeries, ReportScatter, ScatterMetric, SessionDetail,
-  SessionFile, SessionSummary, SessionVisibility, TokenCreated, TokenInfo, User, DeckCompareResult, DeriveResult, SessionLineage,
+  SessionFile, SessionSummary, SessionVisibility, TokenCreated, TokenInfo, User, DeckCompareResult, DeriveResult, SessionLineage, SetDeckBuilt, SetDeckChoices, SetDeckLook,
   DeckOverview, DeckRef, PartSearch, SectionCompareResult, SurfaceMesh,
   ContactMetric, ReportAnalytics, ReportBehaviorClusters, ReportBlocks, ReportContactProfile, ReportHotspots, ReportMedia,
   PressfitCheckResult, PressmapConfigResult,
@@ -140,6 +140,21 @@ export async function deriveSession(sessionId: string, plan: File, companions: F
 export async function sessionLineage(sessionId: string, view: SessionLineage['view'] = 'summary', cursor?: string | null): Promise<SessionLineage> {
   const { data } = await api.get(`/sessions/${sessionId}/lineage`, { params: { view, cursor: cursor || undefined } })
   return unwrap<SessionLineage>(data)
+}
+
+// 세트 상세 — 구성(setconfig/1)과 켠 자리의 묶음(setdetail/1 zip)으로 원본 덱에서 켠 덱을 짓는다. 고를 것이 있으면 422 choice_needed 와 needs
+export async function buildSetDeck(sessionId: string, config: File, bundles: File[], choices: SetDeckChoices, name?: string): Promise<SetDeckBuilt> {
+  const fd = new FormData()
+  fd.append('config', config, config.name)
+  for (const f of bundles) fd.append('bundles', f, f.name)
+  fd.append('choices', JSON.stringify(choices))
+  if (name) fd.append('name', name)
+  const { data } = await api.post(`/sessions/${sessionId}/set-deck`, fd)
+  return unwrap<SetDeckBuilt>(data)
+}
+export async function getSetDeck(sessionId: string): Promise<SetDeckLook> {
+  const { data } = await api.get(`/sessions/${sessionId}/set-deck`)
+  return unwrap<SetDeckLook>(data)
 }
 
 // 일괄 덱(DF-RL4 · 5 플랫폼 몫) — 변수 후보 읽기(20 줄 쪽) · 일괄 짓기 잡 · 후보를 세션으로 올리기

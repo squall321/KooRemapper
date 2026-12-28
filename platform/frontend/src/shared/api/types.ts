@@ -130,7 +130,7 @@ export interface DerivedFrom {
   state?: 'final' | 'draft'
   at: string
   // 이월로 지었나 · 일괄 후보를 올렸나 · 부품 앱이 돌려준 덱인가 — 이 칸이 생기기 전(12-23) 세션에는 없다
-  kind?: 'carryover' | 'variant' | 'app'
+  kind?: 'carryover' | 'variant' | 'app' | 'setdeck'
   // 부품 앱이 적은 출처(kind app 에만). url 은 http(s) 나 `/` 로 시작하는 주소만 서버가 받는다. files · notes 는 세션 상세에만 있다
   app?: string
   app_version?: string
@@ -160,11 +160,33 @@ export interface DeckCompareResult {
     mass: number[]; mass_g?: number[] | null; mass_unknown: number[]; size: (number[] | null)[]; size_mm?: (number[] | null)[] | null
   } | null
   replaced: { mass: number[]; mass_g?: number[] | null; mass_unknown: number[][]; box: unknown; center_shift: number | null; kept?: number[] } | null
-  parts: { same: number; removed: Cut<DeckPart>; added: Cut<DeckPart>; changed: Cut<{ pid: number; title: string; changes: Record<string, unknown[]> }> } | null
+  parts: { same: number; removed: Cut<DeckPart>; added: Cut<DeckPart>; changed: Cut<{ pid: number; pid_a?: number; title: string; changes: Record<string, unknown[]> }> } | null
   contacts: { same: number; removed: Cut<DeckContact>; added: Cut<DeckContact>
               changed: Cut<{ id: number | null; type: string; title: string; follows: boolean | null; slave?: DeckContactMove; master?: DeckContactMove; friction?: number[]; shloff?: number[]; area?: number[]; renamed?: string[] }> } | null
   checks: { level: 'error' | 'warn' | 'info'; code: string; message: string; pids?: number[] }[]
+  // 세트에서 상세를 켠 덱일 때 — 자리마다 두 덱이 고른 상세(켜지 않았으면 null)
+  set?: { slots: { slot: string; a: SetSlotPick | null; b: SetSlotPick | null; same: boolean }[]; same_base: boolean | null } | null
 }
+
+// 세트 상세 — 자리마다 부품 앱의 상세를 켠 덱(백엔드 sessions/setdeck, 기록은 setdeck/1)
+export interface SetSlotPick { app: string; item: string; version: number; level: string; groups: string[]; mass_delta_g: number | null }
+export interface SetDeckSlot extends SetSlotPick {
+  slot: string; rel: string | null
+  pids_out: { pid: number; name: string | null }[]; pids_in: { pid: number; name: string | null; body: string | null }[]
+  contacts: { id: number | null; title: string | null; keyword: string }[]; sets: { id: number | null; title: string | null; keyword: string }[]
+}
+export interface SetDeckRecord {
+  made_by: { app: string }
+  config: { id: string | null; project: string | null; revision: string | null; name: string | null } | null
+  slots: SetDeckSlot[]; cad_only: { slot: string; groups: string[]; why: string }[]; refit: string[]; later: { tool: string }[]
+}
+export interface SetDeckLook {
+  session_id: string; base_session_id: string | null; job: { id: string; state: DeriveJobState; detail: string | null } | null
+  deck: { file_id: number; filename: string } | null; state: 'none' | 'building' | 'failed' | 'off' | 'on' | 'mismatch'; record: SetDeckRecord | null; record_file_id: number | null
+}
+export interface SetDeckBuilt { session_id: string; state: 'final' | 'draft' | 'off'; created: boolean; unused_bundles: string[] }
+export interface SetDeckNeed { slot: string | null; what: 'deck' | 'deck_units' | 'pids' | 'level' | 'alone'; why: string; options: (string | { file_id: number; filename: string })[] | null; suggest?: string | null; pids?: number[] }
+export interface SetDeckChoices { slots: Record<string, { pids?: number[]; level?: string; alone?: boolean }>; deck_file_id?: number; deck_units?: string }
 
 export type FoldedWords = Record<string, { count: number; pids: number[] }>
 export type DeriveJobState = 'queued' | 'running' | 'done' | 'failed'

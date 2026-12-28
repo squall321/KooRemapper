@@ -368,12 +368,13 @@ export function RevisionFollowPanel({ session, files = [], readOnly }: { session
         {d && df && (
           <div className="space-y-2">
             <div className="flex flex-wrap items-center gap-2">
-              <span>앞 세션 <SessionLink id={df.session_id} /></span>
-              {df.plan_key && <span className="text-muted">계획 <span className="font-mono">{df.plan_key}</span></span>}
+              <span>{df.kind === 'setdeck' ? '원본 세션' : '앞 세션'} <SessionLink id={df.session_id} /></span>
+              {df.plan_key && df.kind !== 'setdeck' && <span className="text-muted">계획 <span className="font-mono">{df.plan_key}</span></span>}
               {df.state && <Badge tone={df.state === 'draft' ? 'canceled' : 'default'}>{STATE_LABEL[df.state] ?? df.state}</Badge>}
               {d.job && <Badge tone={JOB_TONE[d.job.state]}>{JOB_LABEL[d.job.state] ?? d.job.state}</Badge>}
             </div>
             {df.kind === 'app' ? <AppOrigin d={session.derived_from?.kind === 'app' ? session.derived_from : df} sessionId={session.id} />
+              : df.kind === 'setdeck' ? <div className="text-muted">원본 덱에서 자리마다 상세를 켜 지은 덱입니다 — 무엇이 켜졌는지는 「세트 상세」 에 있습니다{df.at && ` · ${fmtDate(df.at)}`}</div>
               : <div className="text-muted">새 판 과제 {df.step_forge_project ?? '—'}{df.at && ` · ${fmtDate(df.at)}`}</div>}
             {d.job?.detail && <div className="text-danger whitespace-pre-line">{d.job.detail}</div>}
             {d.head_session_id === session.id && <div className="text-success">이 세션이 계보의 머리입니다 — 다음 판의 원천입니다.</div>}
