@@ -165,13 +165,13 @@ export interface DeckCompareResult {
               changed: Cut<{ id: number | null; type: string; title: string; follows: boolean | null; slave?: DeckContactMove; master?: DeckContactMove; friction?: number[]; shloff?: number[]; area?: number[]; renamed?: string[] }> } | null
   checks: { level: 'error' | 'warn' | 'info'; code: string; message: string; pids?: number[] }[]
   // 세트에서 상세를 켠 덱일 때 — 자리마다 두 덱이 고른 상세(켜지 않았으면 null)
-  set?: { slots: { slot: string; a: SetSlotPick | null; b: SetSlotPick | null; same: boolean }[]; same_base: boolean | null } | null
+  set?: { slots: { slot: string | null; replaced: string[]; a: SetSlotPick | null; b: SetSlotPick | null; same: boolean }[]; same_base: boolean | null } | null
 }
 
 // 세트 상세 — 자리마다 부품 앱의 상세를 켠 덱(백엔드 sessions/setdeck, 기록은 setdeck/1)
 export interface SetSlotPick { app: string; item: string; version: number; level: string; groups: string[]; mass_delta_g: number | null }
 export interface SetDeckSlot extends SetSlotPick {
-  slot: string; rel: string | null
+  slot: string | null; rel: string | null       // 부품 앱이 파일로 받은 형상을 넣은 덱이면 둘 다 null
   pids_out: { pid: number; name: string | null }[]; pids_in: { pid: number; name: string | null; body: string | null }[]
   contacts: { id: number | null; title: string | null; keyword: string }[]; sets: { id: number | null; title: string | null; keyword: string }[]
 }

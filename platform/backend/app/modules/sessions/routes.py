@@ -986,7 +986,7 @@ async def compare_decks(
     source_changed(warn 이상) · tied_area(두 쪽이 마주 보지 않으면 warn, 넓이만 달라졌으면 info) ·
     part_alone · mass_unknown · empty_part · line_part · orphan_nodes · contacts_unknown · contacts_partial · contact_unresolved · same_file(info). 두 값의 목록은 늘
     [a, b] 차례다. 세트에서 상세를 켠 덱(`<덱>.setdeck.json` 이 있는 덱)은 켠 부품을 자리와 몸체 이름으로 짝짓고(paired_by_place info · 바뀐 파트 줄의 `pid_a`), `set.slots[]` 에
-    자리마다 두 덱이 고른 상세 {slot, a, b, same} 를 싣는다(기록이 없으면 `set` 은 null). 기록과 지문이 다르면 record_mismatch(warn). 견주지 않는 것 — 하중 곡선과 표의 값, 접촉의 마찰 말고 나머지 칸, 섹션의 옵션, 셸의 법선, 세트의 구성, 빔 · 스프링 · 집중 질량의 수와 값."""
+    자리마다 두 덱이 고른 상세 {slot, replaced, a, b, same} 를 싣는다(기록이 없으면 `set` 은 null. 자리를 모르는 기록이면 `slot` 이 null 이고 `replaced` 가 원본에서 빠진 부품의 이름이다). 기록과 지문이 다르면 record_mismatch(warn). 견주지 않는 것 — 하중 곡선과 표의 값, 접촉의 마찰 말고 나머지 칸, 섹션의 옵션, 셸의 법선, 세트의 구성, 빔 · 스프링 · 집중 질량의 수와 값."""
     sb = await _pick_session(db, user, body.b, "b")
     origin = sb.derived_from if isinstance(sb.derived_from, dict) else {}
     pick, taken = body.a, None

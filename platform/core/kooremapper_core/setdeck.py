@@ -1,11 +1,12 @@
 # 켠 자리만 상세로 바뀌는 덱 — 구성(setconfig/1)과 묶음(setdetail/1)을 읽어 place_fragment 인자를 짓고, 켠 덱의 기록(setdeck/1)을 짓고 잇는다
-"""규격의 정본은 HWAXPortal `docs/forge-cad/contract.md` 다(0.3.5 — 3절 decks · 4절 · 7절). DB 와 파일 자리는 백엔드 `modules/sessions/setdeck.py` 가 맡는다.
+"""규격의 정본은 HWAXPortal `docs/forge-cad/contract.md` 다(0.3.6 — 3절 decks · 4절 · 7절). DB 와 파일 자리는 백엔드 `modules/sessions/setdeck.py` 가 맡는다.
 
 - 덱은 늘 원본에서 짓고, 자리는 `path` 의 글자 순서로 넣는다. 같은 고름이면 같은 덱이다.
 - 덱에 넣지 못한 자리는 셋으로 가른다. `cad_only`(조각이 없거나 고름이 다르거나 놓을 자리를 모름 — 원래 메시로 두고 까닭을 적는다),
   `refit`(다시 맞추거나 사람이 확인해야 함 — CAD 도 원래 모양이다), 그리고 거절(`SetDeckError` — 덱을 만들지 않는다).
 - 사람이 골라야 하는 것(파트 번호 · 모델 수준 · 덱의 단위 · 번호를 나눠 쓰는 자리가 없다는 확인)은 짐작하지 않고 `Plan.needs` 로 돌려준다.
-- 자리를 견주는 열쇠는 `rel`(과제 이름을 뺀 경로)이다. 과제 이름을 바꾸면 `slot` 의 맨 앞이 바뀐다.
+- 자리를 견주는 열쇠는 `rel`(과제 이름을 뺀 경로)이다. 과제 이름을 바꾸면 `slot` 의 맨 앞이 바뀐다. 자리를 모르는 기록(부품 앱이 파일로 받은 형상을 넣은 덱)은
+  `slot` 과 `rel` 이 모두 None 이고 `app` 과 `item` 이 열쇠다.
 - 모르는 값은 None 이다.
 """
 from __future__ import annotations
@@ -169,7 +170,7 @@ def read_config(raw: bytes) -> dict:
 
 
 def place_key(row: dict) -> str:
-    return row.get("rel") or row["slot"]
+    return row.get("rel") or row["slot"] or f"{row['app']} · {row['item']}"
 
 
 # ── 묶음 setdetail/1 ────────────────────────────────────────────────────
@@ -245,9 +246,11 @@ def _deck_row(d: dict, what: str, uid: dict) -> dict:
     parts = [(p["pid"], _label(p.get("body"))) for p in parts if isinstance(p, dict) and isinstance(p.get("pid"), int)]
     if extra and extra == d.get("file"):
         raise SetDeckError("unreadable", f"{what} 의 덱 {level} — file 과 extra_file 이 같은 파일입니다")
+    if extra and not d.get("extra_sha256"):
+        raise SetDeckError("unreadable", f"{what} 의 덱 {level} — extra_file 의 지문(extra_sha256)이 없습니다")
     return {"level": level, "file": _file_name(d.get("file"), f"{what} 의 덱 {level} file"),
             "extra_file": _file_name(extra, f"{what} 의 덱 {level} extra_file") if extra else None,
-            "sha256": str(d.get("sha256") or "").lower(), "units": UNITS[d["units"]], "frame": d["frame"],
+            "sha256": str(d.get("sha256") or "").lower(), "extra_sha256": str(d["extra_sha256"]).lower() if extra else None, "units": UNITS[d["units"]], "frame": d["frame"],
             "groups": _words(d.get("groups") or [], f"{what} 의 덱 {level} groups"), "placement": matrix(d.get("placement"), f"{what} 의 덱 {level}"),
             "bodies": {str(pid): {"body": body, "body_uid": uid.get(body) if body else None} for pid, body in parts}}
 
@@ -426,12 +429,16 @@ def read_record(raw: bytes) -> dict | None:
             return None
         for side in ("base", "deck"):
             [(f["file"] + "", f["sha256"] + "") for f in doc[side]["files"]]
+        doc.update({k: list(doc.get(k) or []) for k in ("cad_only", "refit", "later")})
         for s in doc["slots"]:
-            s["slot"] + ""
-            (s.get("rel") or "") + ""
+            place_key(s) + ""
+            if not s["slot"] and not s.get("rel"):
+                s["app"] + s["item"] + ""
+            s.update({k: list(s.get(k) or []) for k in ("groups", "pids_out", "contacts", "sets")})
+            [(p["pid"] + 0, (p.get("name") or "") + "") for p in s["pids_out"]]
             [(p["pid"] + 0, (p.get("name") or "") + "", (p.get("body") or "") + "") for p in s["pids_in"]]
-        [(c["slot"] + "", c["why"] + "") for c in doc.get("cad_only") or []]
-        return doc if isinstance(doc.get("later") or [], list) else None
+        [(c["slot"] + "", c["why"] + "") for c in doc["cad_only"]]
+        return doc
     except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
         return None
 
@@ -529,7 +536,17 @@ def same_base(a: dict | None, b: dict | None) -> bool | None:
 
 
 def slot_table(a: dict | None, b: dict | None) -> list[dict]:
-    """자리마다 두 덱이 고른 것 — [{slot, a, b, same}](slot 은 rel, 없으면 path). 켜지 않은 쪽은 None."""
+    """자리마다 두 덱이 고른 것 — [{slot, replaced, a, b, same}](slot 은 rel, 없으면 path, 자리를 모르면 None. replaced 는 원본에서 빠진 부품의 이름). 켜지 않은 쪽은 None."""
     cells = ("app", "item", "version", "level", "groups", "deck_sha256", "mass_delta_g")
-    rows = [{place_key(s): {k: s.get(k) for k in cells} for s in (r or {}).get("slots") or []} for r in (a, b)]
-    return [{"slot": k, "a": rows[0].get(k), "b": rows[1].get(k), "same": rows[0].get(k) == rows[1].get(k)} for k in sorted({*rows[0], *rows[1]})]
+
+    def index(r: dict | None) -> dict:
+        out, seen = {}, {}
+        for s in (r or {}).get("slots") or []:
+            k = place_key(s)
+            seen[k] = seen.get(k, 0) + 1                      # 자리를 모르는 같은 항목이 둘이면 적힌 차례로 짝짓는다
+            out[k, seen[k]] = s
+        return out
+    x, y = index(a), index(b)
+    pick = lambda s: {k: s.get(k) for k in cells} if s else None
+    return [{"slot": s.get("rel") or s["slot"], "replaced": [p.get("name") or str(p["pid"]) for p in s["pids_out"]], "a": pick(x.get(k)), "b": pick(y.get(k)),
+             "same": pick(x.get(k)) == pick(y.get(k))} for k in sorted({*x, *y}) for s in [x.get(k) or y[k]]]

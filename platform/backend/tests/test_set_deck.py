@@ -1,5 +1,5 @@
 # 자리마다 부품 앱의 상세를 켠 덱 — 구성(setconfig/1)과 묶음(setdetail/1)으로 새 세션에 짓고, 기록(setdeck/1)을 두고 잇는다
-"""규격 HWAXPortal docs/forge-cad/contract.md(0.3.5) 7절과 9절의 덱 쪽 시험. 계획 docs/01-plan/features/setdeck-1228.plan.md.
+"""규격 HWAXPortal docs/forge-cad/contract.md(0.3.6) 7절과 9절의 덱 쪽 시험. 계획 docs/01-plan/features/setdeck-1228.plan.md.
 
 덱과 조각은 회귀 시험(tools/regress/test_place_fragment*.py)의 것을 쓴다. 잡은 실제 바이너리로 `_execute` 를 직접 돌린다.
 """
@@ -571,6 +571,35 @@ async def test_a_deck_the_part_app_switched_on_itself_is_not_an_original(db):
         await _drop([u])
 
 
+async def test_a_record_that_does_not_know_the_place_is_read_and_compared_by_app_and_item(db):
+    """부품 앱이 파일로 받은 형상을 폰 덱에 넣은 기록 — slot 과 rel 이 null 이다. 견주는 열쇠는 app 과 item, 보이는 이름은 빠진 부품이다."""
+    u, base = await with_phone(db)
+    try:
+        sessions, heavy = [], bundle(version=4, deck=text(T.solid_frag(pids=(1, 2), size=(4, 4, 1), rho="9.9e-9")))
+        for n, pack in enumerate((bundle(), heavy)):
+            _, deck, rec = await made(db, u, base.id, config(slot(LEFT, pack)), pack)
+            (row,) = rec["slots"]
+            told = {**rec, "config": None, "slots": [{k: v for k, v in {**row, "slot": None, "rel": None}.items() if k not in ("groups", "contacts", "sets") or n}]}
+            del told["later"]                                                            # 앱이 빼고 보낸 목록은 빈 목록이다
+            sessions.append(back := await seeded(db, u, [("phone_on.k", deck)]))
+            r = await _call(u, "POST", f"/sessions/{back.id}/files", files=[("files", ("phone_on.setdeck.json", json.dumps(told).encode(), "application/json"))])
+            assert r.status_code == 201, r.text
+            seen = (await _call(u, "GET", f"/sessions/{back.id}/set-deck")).json()["data"]
+            assert seen["state"] == "on" and seen["record"]["slots"][0]["slot"] is None and isinstance(seen["record"]["slots"][0]["contacts"], list) and seen["record"]["later"] == []
+        got = (await _call(u, "POST", "/deck-compare", json={"a": {"session_id": sessions[0].id}, "b": {"session_id": sessions[1].id}})).json()["data"]
+        (row,) = got["set"]["slots"]
+        assert row["slot"] is None and row["replaced"] == [p["name"] for p in rec["slots"][0]["pids_out"]] and (row["a"]["version"], row["b"]["version"], row["same"]) == (3, 4, False)
+        assert got["parts"]["removed"]["total"] == got["parts"]["added"]["total"] == 0 and got["parts"]["changed"]["total"] == 2
+        job = await run(db, u, sessions[1].id, "strip", model="phone_on.k", output="light.k", keywords=["*INITIAL_VELOCITY_GENERATION"])
+        assert "light.setdeck.json" in await _files(db, sessions[1].id), job.warnings
+        nameless = {**told, "slots": [{**told["slots"][0], "app": None}]}
+        assert core.read_record(json.dumps(nameless).encode()) is None                    # 자리도 항목도 없으면 읽지 않는다
+        twice = {"slots": told["slots"] * 2}
+        assert [x["same"] for x in core.slot_table(twice, {"slots": told["slots"]})] == [True, False]
+    finally:
+        await _drop([u])
+
+
 async def test_pressing_a_switched_on_deck_finds_the_bodies_in_its_record(db):
     """설치 정보의 상세 몸체(body_uid) — 덱의 파트 번호를 적지 않아도 켠 덱의 기록에서 찾는다. 기록이 덱과 맞지 않으면 쓰지 않고 말한다."""
     u, base = await with_phone(db)
@@ -690,23 +719,27 @@ async def test_a_session_without_its_notes_can_still_be_read(db):
 
 
 async def test_the_second_file_of_a_fragment_counts_as_a_different_choice(db):
-    """초기응력 · 기준 형상의 파일만 다시 낸 묶음 — 규격에 그 파일의 지문 칸이 없어 우리가 센다."""
+    """초기응력 · 기준 형상의 파일만 다시 낸 묶음은 다른 고름이다. 그 파일의 지문이 적힌 것과 다르거나 적혀 있지 않으면 거절한다."""
     u, base = await with_phone(db)
     try:
-        def pack(z):
+        def pack(z, told=None):
             line = f"{1:8d}{0.0:16.6f}{0.0:16.6f}{z:16.6f}"
             row = bundle()
             buf = io.BytesIO()
             with zipfile.ZipFile(io.BytesIO(row[0])) as old, zipfile.ZipFile(buf, "w") as new:
                 doc = json.loads(old.read("setdetail.json"))
-                doc["decks"][0]["extra_file"] = "ref.k"
+                extra = text(["*KEYWORD", "*INITIAL_FOAM_REFERENCE_GEOMETRY", line, "*END"])
+                doc["decks"][0].update(extra_file="ref.k", extra_sha256=sha(extra) if told is None else told)
                 raw = json.dumps(doc).encode()
                 new.writestr("setdetail.json", raw)
                 new.writestr("detail_full.k", old.read("detail_full.k"))
-                new.writestr("ref.k", text(["*KEYWORD", "*INITIAL_FOAM_REFERENCE_GEOMETRY", line, "*END"]))
+                new.writestr("ref.k", extra)
             return buf.getvalue(), sha(raw), row[2], row[3]
         a, b = pack(0.0), pack(0.01)
-        assert a[1] == b[1]
+        for told, error in (("0" * 64, "bundle_mismatch"), ("", "unreadable")):
+            bad = pack(0.0, told)
+            r, got = await ask(u, base.id, config(slot(LEFT, bad)), bad)
+            assert r.status_code == 400 and got["error"] == error, r.text
         r, x = await ask(u, base.id, config(slot(LEFT, a)), a)
         assert r.status_code == 201, r.text
         r, y = await ask(u, base.id, config(slot(LEFT, b)), b)

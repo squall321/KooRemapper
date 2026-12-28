@@ -132,8 +132,8 @@ function Slots({ s }: { s: NonNullable<DeckCompareResult['set']> }) {
       <table className="w-full text-[11px]" aria-label="자리마다 켠 상세">
         <thead><tr className="text-left text-muted">{['자리', '기준', '대상'].map((h) => <th key={h} className="pr-2 font-normal">{h}</th>)}</tr></thead>
         <tbody>
-          {[...s.slots].sort((x, y) => Number(x.same) - Number(y.same)).map((x) => (
-            <tr key={x.slot} className={`border-t border-border/50 ${x.same ? 'text-muted' : ''}`}><td className="pr-2 break-all">{x.slot}</td><td className="pr-2 break-words">{pick(x.a)}</td><td className="break-words">{x.same ? '같음' : pick(x.b)}</td></tr>
+          {[...s.slots].sort((x, y) => Number(x.same) - Number(y.same)).map((x, i) => (
+            <tr key={i} className={`border-t border-border/50 ${x.same ? 'text-muted' : ''}`}><td className="pr-2 break-all">{x.slot ?? x.replaced.join(', ')}</td><td className="pr-2 break-words">{pick(x.a)}</td><td className="break-words">{x.same ? '같음' : pick(x.b)}</td></tr>
           ))}
         </tbody>
       </table>

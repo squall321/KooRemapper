@@ -171,7 +171,7 @@ def _check_sizes(config: Part, bundles: list[Part]) -> None:
 
 
 def _unpack(plan: core.Plan, folder: Path) -> None:
-    """켠 자리의 조각을 꺼내며 지문을 대조한다. 따로 둔 파일(extra_file)은 규격에 지문이 없어 재기만 한다(`s["extra_sha256"]`)."""
+    """켠 자리의 조각과 따로 둔 파일(extra_file)을 꺼내며 지문을 대조한다."""
     cap = settings.max_upload_mb * 1024 * 1024
     size = lambda z, name: z.NameToInfo[name].file_size if name in z.NameToInfo else 0
     if (total := sum(size(s["bundle"].archive, n) for s in plan.on for n in (s["deck"]["file"], s["deck"]["extra_file"]))) > UNPACKED_MAX:
@@ -179,7 +179,7 @@ def _unpack(plan: core.Plan, folder: Path) -> None:
     folder.mkdir(parents=True, exist_ok=True)
     for s in plan.on:
         z = s["bundle"].archive
-        for name, dest, want in ((s["deck"]["file"], s["fragment"], s["deck"]["sha256"]), (s["deck"]["extra_file"], s["fragment_extra"], None)):
+        for name, dest, want in ((s["deck"]["file"], s["fragment"], s["deck"]["sha256"]), (s["deck"]["extra_file"], s["fragment_extra"], s["deck"]["extra_sha256"])):
             if not name:
                 continue
             try:
@@ -197,9 +197,7 @@ def _unpack(plan: core.Plan, folder: Path) -> None:
                 raise
             except Exception as exc:  # noqa: BLE001 — 깨진 zip 은 zlib · CRC · 암호 저마다 다른 예외를 낸다
                 raise DeriveError(400, "unreadable", f"{s['slot']} — 묶음에서 {name} 을 꺼내지 못했습니다({type(exc).__name__})") from None
-            if dest == s["fragment_extra"]:
-                s["extra_sha256"] = h.hexdigest()
-            elif h.hexdigest() != want:
+            if h.hexdigest() != want:
                 raise DeriveError(400, "bundle_mismatch", f"{s['slot']} — 덱 조각 {name} 의 지문이 묶음에 적힌 것과 다릅니다")
 
 
@@ -269,7 +267,7 @@ async def _new_session(db, user: User, base: Session, closure: list[SessionFile]
         await asyncio.to_thread(_unpack, plan, folder / SET_DIR)
         fp = hashlib.sha256(core.canon({"base": marks, "who": who, "args": args["slots"], "units": plan.deck_units,
                                         "cad_only": [[rel[c["slot"]], c["groups"], c["why"]] for c in plan.cad_only], "refit": [rel[x["slot"]] for x in plan.refit],
-                                        "decks": [[s["deck"]["sha256"], s.get("extra_sha256")] for s in plan.on], "bundles": [s["bundle"].sha256 for s in plan.on]})).hexdigest()
+                                        "decks": [[s["deck"]["sha256"], s["deck"]["extra_sha256"]] for s in plan.on], "bundles": [s["bundle"].sha256 for s in plan.on]})).hexdigest()
         key, told = fp[:12], json.dumps(note, ensure_ascii=False, indent=2).encode("utf-8")
         for f in closure:
             dest = storage.resolve_within(folder, f"{BASE_DIR}/{f.filename}")

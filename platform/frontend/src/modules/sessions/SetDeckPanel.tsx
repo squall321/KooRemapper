@@ -16,8 +16,8 @@ const STATE: Record<SetDeckLook['state'], [string, string]> = {
 const ids = (rows: { pid: number; name?: string | null; body?: string | null }[]) => rows.map((p) => `${p.pid}${p.body || p.name ? `(${p.body || p.name})` : ''}`).join(' · ') || '—'
 const grams = (v: number | null) => (v == null ? '—' : `${v > 0 ? '+' : v < 0 ? '−' : ''}${Number(Math.abs(v).toPrecision(3))} g`)
 const numbers = (s: string) => s.split(/[\s,·]+/).filter(Boolean).map(Number)
-/** 자리의 이름 — 과제 이름을 뺀 길(rel), 없으면 적힌 그대로 */
-const place = (s: SetDeckSlot) => s.rel ?? s.slot
+/** 자리의 이름 — 과제 이름을 뺀 길(rel), 없으면 적힌 그대로, 자리를 모르면 원본에서 빠진 부품 */
+const place = (s: SetDeckSlot) => s.rel ?? s.slot ?? s.pids_out.map((p) => p.name || p.pid).join(', ')
 
 function SlotTable({ rows }: { rows: SetDeckSlot[] }) {
   return (
@@ -25,9 +25,9 @@ function SlotTable({ rows }: { rows: SetDeckSlot[] }) {
       <table className="w-full text-[13px]" aria-label="켠 상세">
         <thead><tr className="border-b border-border text-left text-xs text-muted">{['자리', '부품 앱의 항목', '모델 수준', '뺀 파트 → 넣은 파트', '질량', '옮긴 이음'].map((h) => <th key={h} className="py-1.5 pr-3 font-medium">{h}</th>)}</tr></thead>
         <tbody className="divide-y divide-border">
-          {rows.map((s) => (
-            <tr key={s.slot} className="align-top">
-              <td className="break-all py-1.5 pr-3" title={s.slot}>{place(s)}</td>
+          {rows.map((s, i) => (
+            <tr key={i} className="align-top">
+              <td className="break-all py-1.5 pr-3" title={s.slot ?? '세트의 어느 자리인지 적히지 않은 기록입니다'}>{place(s)}</td>
               <td className="py-1.5 pr-3">{s.app} · {s.item} <span className="text-muted">v{s.version}</span>{s.groups.length > 0 && <div className="text-xs text-muted">{s.groups.join(', ')}</div>}</td>
               <td className="py-1.5 pr-3">{s.level}</td>
               <td className="py-1.5 pr-3"><span className="text-muted">{ids(s.pids_out)}</span> → {ids(s.pids_in)}</td>
