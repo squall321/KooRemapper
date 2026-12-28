@@ -1,7 +1,8 @@
 {
   "version": "2.0",
-  "lastUpdated": "2026-12-27T10:08:26+00:00",
+  "lastUpdated": "2026-12-28T04:10:51+00:00",
   "activeFeatures": [
+    "fix-all-1228",
     "deferred-defects-1226",
     "relax-bundle-1227",
     "deferred-defects-1224",
@@ -15,8 +16,28 @@
     "cad-revision-loop-1212",
     "solver-export-1222"
   ],
-  "primaryFeature": "deferred-defects-1226",
+  "primaryFeature": "fix-all-1228",
   "features": {
+    "fix-all-1228": {
+      "phase": "do",
+      "phaseNumber": 3,
+      "matchRate": null,
+      "iterationCount": 0,
+      "requirements": [],
+      "documents": {
+        "plan": "docs/01-plan/features/fix-all-1228.plan.md",
+        "checklist": "docs/01-plan/features/fix-all-1228.checklist.md",
+        "notes": "docs/01-plan/features/fix-all-1228.context-notes.md"
+      },
+      "progress": {
+        "done": 15,
+        "left": 4
+      },
+      "timestamps": {
+        "started": "2026-12-27T22:51:44+00:00",
+        "lastUpdated": "2026-12-28T04:04:01+00:00"
+      }
+    },
     "deferred-defects-1226": {
       "phase": "do",
       "phaseNumber": 3,
@@ -27,12 +48,12 @@
         "plan": "docs/01-plan/features/deferred-defects-1226.plan.md"
       },
       "progress": {
-        "done": 29,
-        "left": 31
+        "done": 79,
+        "left": 12
       },
       "timestamps": {
         "started": "2026-12-26T07:04:49+00:00",
-        "lastUpdated": "2026-12-27T04:28:09+00:00"
+        "lastUpdated": "2026-12-28T04:02:28+00:00"
       }
     },
     "decisions-1227": {
@@ -52,8 +73,8 @@
       },
       "timestamps": {
         "started": "2026-12-26T23:41:23+00:00",
-        "lastUpdated": "2026-12-27T04:28:09+00:00",
-        "completed": "2026-12-27T04:28:09+00:00"
+        "lastUpdated": "2026-12-27T10:39:03+00:00",
+        "completed": "2026-12-27T10:39:03+00:00"
       }
     },
     "relax-bundle-1227": {
@@ -1516,10 +1537,10 @@
   },
   "history": [
     {
-      "timestamp": "2026-12-27T10:08:26+00:00",
+      "timestamp": "2026-12-28T04:10:51+00:00",
       "action": "synced",
       "from": "docs/01-plan/features",
-      "features": 73
+      "features": 74
     }
   ]
 }
