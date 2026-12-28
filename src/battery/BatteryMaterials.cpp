@@ -36,23 +36,26 @@ void writeSections_Phase1(std::ostream& out,
             writeSectionShell(out, SID_SHELL_CUAL, 2, t.cuCC + t.alCC, 5, 0.8333);
         if (batteryFillsElectrolyte(cfg) && t.buffer > 0.0)
             writeSectionShell(out, SID_SHELL_ELYTE, 2, t.buffer, 5, 0.8333);
-    } else {
+    } else if (!cfg.solidElectrode) {
         writeSectionTshell(out, SID_SOLID_ELEC, 1, 3);
     }
 
     // SOLID: Rigid parts (impactor, PCM, ground plate) ELFORM=1 — 강체를 하나도 짓지 않으면 쓰지 않는다(B11)
     if (batteryHasRigidBody(cfg))
         writeSectionSolid(out, SID_SOLID_RIGID, 1);
-    // SOLID: CuAl composite CC (merge_cc mode, ELFORM=2 fully-integrated)
-    writeSectionSolid(out, SID_SOLID_CC, 2);
+    // SOLID: CuAl composite CC (merge_cc mode, ELFORM=2 fully-integrated) — all_shell 이면 위의 셸 섹션을 쓴다
+    if (batteryMergesCc(cfg) && !cfg.allShell)
+        writeSectionSolid(out, SID_SOLID_CC, 2);
     // SOLID: Stacked solid electrodes (configurable ELFORM via solid_elform) — all_shell 은 둘레의 전해질 기둥이 솔리드다
-    if (cfg.allShell ? batteryFillsElectrolyte(cfg) && batteryHasSideBuffer(cfg) : cfg.solidElectrode)
+    const bool shellPillars = cfg.allShell && batteryFillsElectrolyte(cfg) && batteryHasSideBuffer(cfg);
+    if (cfg.allShell ? shellPillars : cfg.solidElectrode)
         writeSectionSolid(out, SID_SOLID_ELEC_STACK, cfg.solidElform);
 
     // ★SECID 50(옛 강체 셸 섹션 — 어느 PART 도 가리키지 않았다)은 쓰지 않는다(2026-12-03 사용자 결정 「둘 다 뺀다」)
 
-    // Hourglass for shells and solids
-    writeHourglass(out, HGID_SOLID, 6, 0.10);  // Belytschko-Bindeman (SOLID/TSHELL)
+    // Hourglass for shells and solids — 두께 셸 · 솔리드 파트가 없으면 HGID 1 을 쓰는 파트도 없다(2026-12-28)
+    if (!cfg.allShell || shellPillars)
+        writeHourglass(out, HGID_SOLID, 6, 0.10);  // Belytschko-Bindeman (SOLID/TSHELL)
     writeHourglass(out, HGID_SHELL, 4, 0.10);  // Flanagan-Belytschko (SHELL)
 }
 
@@ -69,8 +72,8 @@ void writeSections_Wound(std::ostream& out, const BatteryConfig& cfg) {
     // ★core_fill 의 Wound_Electrolyte(솔리드)도 이 섹션을 쓴다(3차 5판 L-07) — 예전엔 solid_electrode 일 때만 적어 core_fill 덱의
     //   PART 가 없는 섹션 33 을 가리켰다(LS-DYNA 는 키워드 단계에서 멈춘다). 나선 판(wound.flat: false)의 전해질 채움(공기주머니가
     //   아니고 buffer > 0 — buildSpiralCell 과 같은 조건)도 같은 PART 를 짓는다(3차 6판 — 예전엔 나선 판 48 덱 가운데 36 이 섹션 33 을 못 찾았다)
-    const bool spiralFill = !cfg.woundFlat && !cfg.airbagFill && t.buffer > 0.0;
-    if ((cfg.solidElectrode && !cfg.allShell) || cfg.coreFill || spiralFill)
+    const bool fills = batteryFillsElectrolyte(cfg);      // 나선 판은 core_fill 을 읽지 않는다
+    if ((cfg.solidElectrode && !cfg.allShell) || fills)
         // solid_elform: 1=reduced integration (stable, high AR), 2=fully integrated (accurate)
         writeSectionSolid(out, SID_W_SOLID_ELEC, cfg.solidElform);
     if (cfg.allShell) {
@@ -88,7 +91,8 @@ void writeSections_Wound(std::ostream& out, const BatteryConfig& cfg) {
         writeSectionSolid(out, SID_SOLID_RIGID, 1);
     // SECID 50(옛 강체 셸 섹션 — 아무도 안 썼다)은 쓰지 않는다(2026-12-03)
 
-    writeHourglass(out, HGID_SOLID, 6, 0.10);
+    if (fills || !(cfg.solidElectrode || cfg.allShell))      // 쓰는 파트가 두께 셸 전극과 전해질뿐이다(2026-12-28)
+        writeHourglass(out, HGID_SOLID, 6, 0.10);
     writeHourglass(out, HGID_SHELL, 4, 0.10);
 }
 
@@ -291,8 +295,8 @@ void writeMaterials(std::ostream& out, const BatteryConfig& cfg) {
                      cfg.matElyte.bulkStacked * 3.0 * (1.0 - 2.0 * 0.45),
                      0.45, "Electrolyte_Solid");
 
-    // ── Phase 2: Thermal materials ────────────────────────────
-    if (cfg.phase == 2) {
+    // ── Phase 2: Thermal materials — TMID 를 적는 파트가 있을 때만(2026-12-28 — 권취와 no_thermal 덱의 파트는 TMID 가 0 이다) ──
+    if (cfg.phase == 2 && !cfg.noThermal && cfg.modelType != "wound") {
         writeComment(out, "Thermal Materials (Phase 2)");
         writeThermalIso(out, TMID_AL,    a.rho,            a.CP,            a.cond,            (a.name+"_Thermal").c_str());
         writeThermalIso(out, TMID_CU,    cu.rho,           cu.CP,           cu.cond,           (cu.name+"_Thermal").c_str());
