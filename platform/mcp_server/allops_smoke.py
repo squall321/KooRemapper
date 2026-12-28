@@ -43,9 +43,8 @@ CONSOLE_ONLY = {"info", "neutralaxis"}           # 산출 파일이 없는 op �
 # 성공이 아니라 까닭이 분명한 실패를 보는 op. 인자를 덮는 까닭 — 예제 번호(123456)는 운영에 실제로 있을 수 있고, 대시보드가
 # SSO 꺼짐이면 남의 잡도 열린다(KooSlurm 10-28). Slurm 잡 번호는 1 부터라 0 은 없다.
 EXPECT_FAIL = {"postprocess": re.compile(r"구성 안 됨|이 잡을 모(?:릅니다|른다)|거절|내주지 않았(?:습니다|다)")}
-ARG_OVERRIDE = {"postprocess": {"job_key": "stcx:0"}, "relaxjudge": {"results": "."}}
-# 예제가 하위 폴더를 가리키는 op — 플랫폼 세션에는 하위 폴더가 없으므로 그 안의 파일을 세션에 바로 올리고 인자를 '.' 로 덮는다
-# (12-27 — 안 올려서 relaxjudge 가 「results 폴더가 없다」 로 떨어졌다. 바이너리의 거절은 맞다)
+ARG_OVERRIDE = {"postprocess": {"job_key": "stcx:0"}}
+# 읽을 파일이 예제의 하위 폴더에 있는 op — 플랫폼 세션에는 하위 폴더가 없으므로 그 안의 파일을 세션에 바로 올린다(예제 인자는 '.')
 SUBDIR = {"relaxjudge": "run"}
 BINARY = REPO / "platform" / "backend" / "bin" / "KooRemapper"   # 사전 단계(PREP)는 플랫폼과 같은 바이너리로
 STAGE_ROOT = REPO / "build" / "scratch" / "allops"               # MCP 가 읽을 수 있는 자리(upload_local_path)

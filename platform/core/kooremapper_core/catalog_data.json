@@ -17223,7 +17223,7 @@
       ],
       "example": {
         "args": {
-          "results": "run",
+          "results": ".",
           "bundle": "bundle.json",
           "output": "judge.json"
         },
