@@ -13,6 +13,7 @@
 #include <climits>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <map>
 
 namespace KooRemapper {
@@ -691,6 +692,25 @@ std::string fitReal(double v, int width, int digits) {
     for (const int room : {width - 1, width})              // 앞에 빈칸 하나를 남긴다 — 붙은 칸을 공백으로 가르는 읽기도 읽게
         for (int p = digits; p >= (room < width ? 6 : 5); --p)
             if (const std::string s = text(p); static_cast<int>(s.size()) <= room) return s;
+    // %g 는 0.0001 까지 소수 꼴로 적고 지수에 두 자리를 쓴다 — 10 칸에 -0.00087815 · -1.2345e-10 이 11 자라 다섯 자리를 못 지킨다. 지수 꼴(-8.7815e-4), 그래도 길면
+    // 소수점을 뺀 꼴(-12345e-14 — 칸의 끝에 소수점이 있는 것으로 읽힌다)로 적는다
+    for (const bool dot : {true, false})
+        for (int p = digits; p >= 5; --p) {
+            char buf[48];
+            std::snprintf(buf, sizeof(buf), "%.*e", p - 1, v);
+            std::string head = buf;
+            const size_t e = head.find('e');
+            int power = std::atoi(head.c_str() + e + 1);
+            head.resize(e);
+            while (head.back() == '0') head.pop_back();
+            if (head.back() == '.') head += '0';
+            if (!dot) {
+                const size_t at = head.find('.');
+                power -= static_cast<int>(head.size() - at - 1);
+                head.erase(at, 1);
+            }
+            if (const std::string s = head + "e" + std::to_string(power); static_cast<int>(s.size()) <= width) return s;
+        }
     return {};
 }
 

@@ -34,6 +34,7 @@
 usage: test_place_fragment.py <KooRemapper 바이너리>
 """
 import json
+import math
 import os
 import re
 import shutil
@@ -425,6 +426,16 @@ def part_g():
     refused("방향 칸을 모르는 재질은 이름을 대고 거절", {"phone.k": deck(), "part.k": solid_frag(mat=odd)}, ["*MAT_HONEYCOMB", "방향"], angle=90)
     rc, log, o, rep, d = run({"phone.k": deck(), "part.k": solid_frag(mat=odd)})
     check("같은 재질도 돌리지 않으면 넣는다", rc == 0, log)
+    # 돌린 값이 -1e-3 과 -1e-4 사이거나 지수가 두 자리인 음수면 소수 꼴 · 지수 꼴이 11 자다 — 10 칸에서 다섯 자리를 지켜 적는다
+    c, w, wide = math.cos(math.radians(30)), math.sin(math.radians(30)), []
+    for xx, yy, xy in (("-8.7815e-4", "-8.7815e-4", "0.0"), ("-1.234e-10", "-1.234e-10", "0.0"), ("-1.2345e10", "-1.2345e10", "0.0"), ("-3.3e-4", "-7.7e-4", "1.1e-4"), ("-0.02", "-0.02", "0.0"), ("8.7815e-4", "1.234e-10", "-2.2e-7")):
+        sxx, syy, sxy = float(xx), float(yy), float(xy)
+        rc, log, o, rep, d = run({"phone.k": deck(), "part.k": solid_frag(extra=["*INITIAL_STRESS_SOLID", c10(1, 1), c10(xx, yy, 0.0, xy, 0.0, 0.0, 0.0)])}, angle=30)
+        got = cells(o.of("*INITIAL_STRESS_SOLID")[0][1]) if o else []
+        want = [c * c * sxx + w * w * syy - 2 * c * w * sxy, w * w * sxx + c * c * syy + 2 * c * w * sxy, 0.0, c * w * (sxx - syy) + (c * c - w * w) * sxy]
+        ok = rc == 0 and all(len(g) <= 10 and abs(float(g) - x) <= 6e-5 * max(abs(x), 1e-13 * abs(sxx)) for g, x in zip(got, want))
+        wide.append("" if ok else (sxx, syy, sxy, got[:4], want, log[-300:]))
+    check("돌린 초기 응력의 작은 음수 · 지수 두 자리도 10 칸에 다섯 자리로 적는다", not any(wide), [x for x in wide if x])
     hist = ["*INITIAL_STRESS_SOLID", c10(1, 1, 2, 1), "%16s" % 1.0 + "%16s" % 0.0 * 4, "%16s" % 0.0 * 5]
     refused("이력 변수가 있는 초기 응력은 돌리지 않는다", {"phone.k": deck(), "part.k": solid_frag(extra=hist)}, "이력 변수", angle=30)
     m24 = lambda lc: ["*MAT_PIECEWISE_LINEAR_PLASTICITY", c10(1, "8.9e-9", 120000.0, 0.34, 200.0), c10(0.0, 0.0, lc), "", "", "*DEFINE_CURVE", c10(lc), "%20s%20s" % (0.0, 200.0), "%20s%20s" % (1.0, 300.0)]
@@ -642,6 +653,10 @@ def part_j():
     refused("비국소 재질은 담지 않는다", {"phone.k": deck(), "part.k": solid_frag(extra=["*MAT_NONLOCAL", c10(5, 1, 8, 2, 0.5, 10), c10(1)])}, "*MAT_NONLOCAL")
     th = ["*MAT_THERMAL_ISOTROPIC", c10(8, "8900.", 0, "-12.34567"), c10("385.", "400.")]
     si = {"phone.k": deck(), "part.k": solid_frag(mat=["*MAT_ELASTIC", c10(1, "8900.", "1.2e11", "0.34")], extra=th)}
+    rc, log, o, rep, d = run(si, fragment_units="kg-m-s", deck_units="kg-mm-ms")
+    got = cells(o.of("*MAT_THERMAL_ISOTROPIC")[0][0])[3] if o else ""
+    check("바꾼 음수의 지수가 두 자리여도 다섯 자리로 적는다", rc == 0 and len(got) <= 10 and near(float(got), -12.34567e-12, 5e-5), (got, log))
+    si["part.k"] = solid_frag(mat=["*MAT_ELASTIC", c10(1, "8900.", "1.2e11", "0.34")], extra=[l.replace(" -12.34567", "-12345e-99") for l in th])
     refused("바꾼 값이 칸에 들어가지 않으면 0 으로 적지 않는다", si, "칸에 들어가지 않는다", fragment_units="kg-m-s", deck_units="kg-mm-ms")
 
     # 번호 — 한 키워드 아래 쌓인 열 재질 · 강체 묶음도 센다
