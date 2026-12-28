@@ -10,3 +10,7 @@ operations:
     offset_direction: +z
     new_pid: 10
     part_title: "Offset Layer Test"
+    material_card: |
+      *MAT_ELASTIC
+      $#     mid        ro         e        pr
+           @MID@       2.0     12000      0.25

@@ -7,6 +7,8 @@
   examples 의 arc30 · shellmap_arc · shellmap_spline · replace_test · squeeze_interference · wrap 에는 명령의 산출도 함께 들어 있다. 그 파일들이 2026-02 ~ 09 의
   바이너리가 낸 것이라 *INITIAL_STRESS_SOLID 의 칸 폭이 옛 꼴이었고, arc30_mapped.k 는 요소 600 개의 부피가 모두 음수였다(지금 map 은 양수로 낸다).
   예제를 열어 본 사람은 지금 명령이 그런 덱을 낸다고 읽는다.
+  `offset` 의 산출(examples/offset · tests/offset)도 같다(2026-12-27) — +z 로 돌출한 층에 부피가 0 인 요소가 180 개 있었고, 열넷은 `*END` 가
+  재질 카드의 끝에 붙어 있었다.
 
 무엇을 보나.
   A. 아래 표의 명령을 임시 폴더의 사본에서 다시 돌리면 저장소의 파일과 같다 — `$` 줄(쓴 시각 · 입력 이름)은 빼고, 수는 같은 키워드 안 가장 큰 값의 1e-6 까지 같게 본다
@@ -52,6 +54,19 @@ RUNS += [("examples/replace_test", "assemble %s.yaml" % y, outs) for y, outs in 
 RUNS += [("examples/squeeze_interference", "assemble assemble_test.yaml", ["assembled_result.k", "assembled_result.dynain"]),
          ("examples/squeeze_interference", "squeeze interference_model.k squeeze_config.yaml interference_squeezed", ["interference_squeezed.k", "interference_squeezed.dynain"]),
          ("examples/wrap", "wrap wrap_test.yaml", ["cylinder_wrapped.k", "cylinder_wrapped.dynain"])]
+OFF = [("examples/offset", y, o) for y, o in (
+    ("01_basic_solid_tied", "01_basic_result"), ("02_solid_multi_layer", "02_multi_layer_result"), ("03_tshell_offset", "03_tshell_result"), ("04_shell_offset", "04_shell_result"),
+    ("05_normal_direction", "05_normal_result"), ("06_czm_connection", "06_czm_result"), ("07_contact_mode", "07_contact_result"), ("08_local_normals", "08_local_normals_result"),
+    ("09_region_selection", "09_region_result"), ("10_variable_thickness", "10_variable_thickness_result"), ("11_combined_advanced", "11_combined_result"),
+    ("12_dual_prestress", "12_dual_prestress_result"), ("solid_tied", "solid_tied_result"))]
+OFF += [("tests/offset", y, o) for y, o in (
+    ("COMPREHENSIVE_TEST", "comprehensive_test_result"), ("local_normal_test", "local_normal_result"), ("region_bbox_test", "region_bbox_result"),
+    ("region_node_range_test", "region_node_range_result"), ("test_multi_material", "test_multi_material_result"), ("test_negative_normal", "test_negative_normal_result"),
+    ("test_negative_z", "test_negative_z_result"), ("test_tet4_offset", "test_tet4_offset_result"), ("variable_thickness_test", "variable_thickness_result"))]
+# 06_dual_prestress 는 늘 rc 1 이라 산출을 다시 내지 못한다
+OFF += [("tests/offset/regression", y, y) for y in ("01_solid_tied", "02_tshell_multi", "03_shell_offset", "04_czm_mode", "05_contact_mode", "07_normal_direction", "08_multi_layer_solid")]
+OFF += [("tests", "offset%s_test" % k, "offset%s_result" % (k or "_test")) for k in ("", "_shell", "_tshell")]
+RUNS += [(w, "assemble %s.yaml" % y, [o + ".k"]) for w, y, o in OFF]
 NUM = re.compile(r"[-+]?\d+\.?\d*(?:[eE][-+]?\d+)?")
 
 
@@ -93,10 +108,9 @@ def main():
     binary, write = os.path.abspath(sys.argv[1]), "--write" in sys.argv[2:]
     root = tempfile.mkdtemp(prefix="example_out_")
     try:
-        for d in sorted({os.path.dirname(o) if w == "." else w for w, _a, outs in RUNS for o in outs}):
+        for d in sorted({os.path.dirname(o) if w == "." else w for w, _a, outs in RUNS for o in outs} - {"tests", "tests/offset/regression"} | {"examples/tet10"}):
             shutil.copytree(os.path.join(REPO, d), os.path.join(root, d))
-        os.makedirs(os.path.join(root, "tests"))
-        for f in ("test_shell_bent.k", "test_shell_flat.k"):   # replace_test 의 설정이 가리키는 입력
+        for f in ["test_shell_bent.k", "test_shell_flat.k"] + [n for w, a, outs in RUNS if w == "tests" for n in [a.split()[1]] + outs]:   # 앞의 둘은 replace_test 의 설정이 가리키는 입력
             shutil.copyfile(os.path.join(REPO, "tests", f), os.path.join(root, "tests", f))
         for where, args, outs in RUNS:
             for o in outs:
@@ -114,7 +128,8 @@ def main():
                     print("  바꿨다 — %s   %s" % (rel, why))
                     why = ""
                 check("A  %s — 저장소의 파일이 지금 산출과 같다" % rel, not why, why)
-                if o.endswith(".k") and args.split()[0] in ("map", "unfold", "shellmap", "prestress"):
+                # 응집 층(czm)은 두께가 0 이라 뺀다
+                if o.endswith(".k") and (args.split()[0] in ("map", "unfold", "shellmap", "prestress") or ("offset" in where + o and "czm" not in o)):
                     q = subprocess.run([binary, "info", old], capture_output=True, text=True, errors="replace", timeout=600)
                     neg = [ln.strip() for ln in q.stdout.splitlines() if "Negative Jacobian" in ln]
                     check("B  %s — 부피가 음수인 요소가 없다" % rel, q.returncode == 0 and "positive Jacobian" in q.stdout and not neg, neg)

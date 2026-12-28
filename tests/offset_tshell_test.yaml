@@ -10,3 +10,7 @@ operations:
     offset_direction: +z
     new_pid: 11
     part_title: "TShell Offset Layer"
+    material_card: |
+      *MAT_ELASTIC
+      $#     mid        ro         e        pr
+           @MID@       2.0     12000      0.25

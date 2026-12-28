@@ -101,7 +101,6 @@ DEFECT_DECKS = [
     "tests/offset/regression/06_dual_prestress.k",
     "tests/offset/regression/07_normal_direction.k",
     "tests/offset/regression/08_multi_layer_solid.k",
-    "tests/offset/test_multi_material_result.k",
     "tests/offset/test_negative_normal_result.k",
     "tests/offset/test_negative_z_result.k",
     "tests/offset/variable_thickness_result.k",

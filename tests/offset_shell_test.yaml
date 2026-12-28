@@ -10,3 +10,7 @@ operations:
     shell_offset: 1.0
     new_pid: 12
     part_title: "Shell Offset Layer"
+    material_card: |
+      *MAT_ELASTIC
+      $#     mid        ro         e        pr
+           @MID@       2.0     12000      0.25

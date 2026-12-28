@@ -3112,7 +3112,7 @@ hex20(과 elform 23 올림)은 이미 2차인 맨 카드 — ELFORM 23 파트의
 말뭉치(저장소 339 · `/data` 554 덱)에 hex20 · elform 23 을 모든 파트로 걸면 새로 막히는 덱은 34 입니다(내용이 다른 것 17 — 모두 육면체 + 오면체
 파트 · 저장소 `examples/cad_solid_merge_to_deck/stepforge_fragment.k`(PID 900) · `tests/offset/test_multi_material_result.k`(PID 2 · 3 · 10) ·
 `tests/offset/test_tet4_offset_result.k`(PID 10), `/data` 의 StepForge `assembled.k`(PID 2 · 11)와 낙하 모델 `MinimumModel*.k` · `DropSet.k` 사본 30
-(PID 20 · 21 · 오면체 16)). tet10 · elform 16 · 17 은 새로 막히는 덱이 없고, 말뭉치의 실제 assemble 설정 194 에도 막힌 것이 없습니다. 육면체 + 사면체
+(PID 20 · 21 · 오면체 16)). 이 가운데 `tests/offset` 의 둘은 2026-12-28 에 다시 내어 새 층이 오면체뿐이라 이제 막히지 않습니다. tet10 · elform 16 · 17 은 새로 막히는 덱이 없고, 말뭉치의 실제 assemble 설정 194 에도 막힌 것이 없습니다. 육면체 + 사면체
 파트는 말뭉치에 없습니다.
 
 **셸 convert 는 사각 · 삼각을 둘 다 올립니다** — quad8 · tria6 은 대상 가운데 그 꼴(quad8 이면 사각형 · tria6 이면 삼각형 — 이미 2차인 것
