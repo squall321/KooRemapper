@@ -8809,6 +8809,11 @@ bool ModelAssembler::writeOutput(const std::string& outputPrefix) {
     // ★옮기는 op 관문(B3 · B4 — 2026-12-19) — 파일을 열기 전에. 인클루드 절점을 옮겼으면 쓰지 않는다
     if (includeMovesRefused()) return false;
     if (igaBoxesRefused()) return false;
+    // 번호를 `&변수` · `<식>` 으로 적은 요소는 0 번으로 읽혀 어느 카드를 지울지 모른다 — 예전엔 refine · split 이 옛 요소를 자식과 겹쳐 남겼다(rc 0 · 2026-12-28)
+    if (removedElementIds_.count(0)) {
+        errorMessage_ = "지울 요소 가운데 번호를 `&변수` 나 `<식>` 으로 적은 것이 있다 — 그 번호를 수로 적어 주십시오 — 출력 파일을 쓰지 않았습니다";
+        return false;
+    }
 
     // ★쓰기 관문(2026-11-07 · 헤더의 `noteInput` 주석) — 파일을 하나라도 열기 **전에** 이번에 쓸 파일 전부(덱 · dynain · IGA ·
     //   부르는 쪽이 적은 곁 파일)를 읽은 파일(모델 · 인클루드 닫힘 · apply* 와 부르는 쪽이 적은 입력 · 명령줄 설정)과 견준다.
@@ -15425,7 +15430,7 @@ bool ModelAssembler::applyIGA(const IGAOperation& op, const std::string& outputP
 
         // 2. 번호와 재질 — 재질을 못 찾으면 멈춘다(2026-12-28). 예전엔 물성이 모두 0 인 *MAT_ELASTIC 을 쓰고 rc 0 이었다
         // 섹션 번호는 제 커서로 낸다(2026-12-28 — 예전엔 파트 번호를 그대로 써서, 파트보다 섹션이 많은 덱에서 있는 섹션과 겹쳤다)
-        int newId = bumpId(maxPartId_, "파트 번호");
+        int newId = nextPartId();
         int newSec = bumpId(maxSectionId_, "섹션 번호");
         int origMid = partMidAnywhere(pid);   // 옵션이 붙은 *PART · 인클루드 안의 *PART 도(2026-12-26 — 예전엔 맨 *PART 만 보아 0 물성 재질을 말없이 냈다)
         int newMid = bumpId(maxMaterialId_, "재질 번호");
@@ -17026,29 +17031,30 @@ bool ModelAssembler::sectionIdTaken(int secid, bool guess) const {
     return std::any_of(addedDecks_.begin(), addedDecks_.end(), in);
 }
 
+// 재질 번호가 있나 — 2 그 번호의 카드를 읽었다 · 1 한 벌이 몇 줄인지 모르는 재질 카드의 뒤쪽 줄 첫 칸에만 있다(그 키워드 아래 쌓인 재질일 수도, 그냥 값일 수도 있다) · 0 없다
+int ModelAssembler::materialIdUse(int mid) const {
+    int got = 0;
+    const auto in = [&](const std::vector<std::string>& L) {
+        const auto s = matids::scan(L);
+        got = std::max(got, s.defs.count(mid) ? 2 : s.loose.count(mid) ? 1 : 0);
+        return got == 2;
+    };
+    if (in(rawLines_)) return got;
+    for (const auto& f : incl_.files) if (in(f.lines)) return got;
+    if (in(incl_.solved)) return got;   // 번호를 `&변수` 로 적은 카드
+    for (const auto& b : addedKeywordBlocks_) if (in(ma_blockLines(b))) return got;
+    for (const auto& L : addedDecks_) if (in(L)) return got;
+    return got;
+}
+
 // 층을 짓기 전에 볼 번호와 재질 — 적어 준 번호가 이미 쓰이거나(new_pid 는 applyOffset 이 본다) 응집 파트(connection_mode: czm)의 재질이 어디에도 없으면 참 ·
 //   errorMessage_(2026-12-26 — 예전엔 같은 번호의 카드가 둘이거나 *PART 가 정의되지 않은 MID 를 가리키는 덱을 rc 0 으로 냈다)
 bool ModelAssembler::offsetNumbersRefused(const OffsetOperation& op) {
-    // 재질 번호가 있나 — 2 그 번호의 카드를 읽었다 · 1 한 벌이 몇 줄인지 모르는 재질 카드의 뒤쪽 줄 첫 칸에만 있다(그 키워드 아래 쌓인 재질일 수도, 그냥 값일 수도 있다) · 0 없다
-    const auto material = [&](int mid) {
-        int got = 0;
-        const auto in = [&](const std::vector<std::string>& L) {
-            const auto s = matids::scan(L);
-            got = std::max(got, s.defs.count(mid) ? 2 : s.loose.count(mid) ? 1 : 0);
-            return got == 2;
-        };
-        if (in(rawLines_)) return got;
-        for (const auto& f : incl_.files) if (in(f.lines)) return got;
-        if (in(incl_.solved)) return got;   // 번호를 `&변수` 로 적은 카드
-        for (const auto& b : addedKeywordBlocks_) if (in(ma_blockLines(b))) return got;
-        for (const auto& L : addedDecks_) if (in(L)) return got;
-        return got;
-    };
     const auto used = [](const char* key, int id, const char* what) {
         return std::string(key) + " " + std::to_string(id) + " 은 이 모델(주 덱 · 인클루드 · 앞 처리)이 이미 쓰는 " + what + " 번호다 — 새 번호를 주거나 빼십시오(빼면 최대값 위 새 번호)";
     };
     const bool card = !deckscan::trim(op.czmMaterialCard).empty();
-    const int newMid = op.newMid > 0 ? material(op.newMid) : 0, czmMid = op.connectionMode == "czm" && op.czmMid > 0 ? material(op.czmMid) : 0;
+    const int newMid = op.newMid > 0 ? materialIdUse(op.newMid) : 0, czmMid = op.connectionMode == "czm" && op.czmMid > 0 ? materialIdUse(op.czmMid) : 0;
     std::string why;
     if (op.newSecid > 0 && sectionIdTaken(op.newSecid, false)) why = used("new_secid", op.newSecid, "섹션");
     else if (newMid == 2) why = used("new_mid", op.newMid, "재질");
@@ -28079,6 +28085,11 @@ bool ModelAssembler::applyMerge(const MergeOperation& op) {
     if (op.newPid > 0 && partIdInUse(op.newPid)) {   // 합칠 파트의 번호도 — 그 *PART 카드는 덱에 남는다. 예전엔 같은 번호의 *PART 를 하나 더 짓고 rc 0 이었다(2026-12-28)
         errorMessage_ = "merge: new_pid " + std::to_string(op.newPid) + " 은 이 모델(주 덱 · 인클루드 · 앞 처리)이 이미 쓰는 파트 번호다" +
                         (std::count(op.pids.begin(), op.pids.end(), op.newPid) ? "(합칠 파트 — 그 *PART 카드는 덱에 남는다)" : "") +
+                        " — 새 번호를 주거나 빼십시오(빼면 최대값 위 새 번호) — 출력 파일을 쓰지 않았습니다";
+        return false;
+    }
+    if (op.newMid > 0 && materialIdUse(op.newMid) == 2) {   // new_pid 와 같다 — 예전엔 같은 번호의 *MAT 을 하나 더 짓고 rc 0 이었다(2026-12-28)
+        errorMessage_ = "merge: new_mid " + std::to_string(op.newMid) + " 은 이 모델(주 덱 · 인클루드 · 앞 처리)이 이미 쓰는 재질 번호다"
                         " — 새 번호를 주거나 빼십시오(빼면 최대값 위 새 번호) — 출력 파일을 쓰지 않았습니다";
         return false;
     }

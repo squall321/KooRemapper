@@ -1080,6 +1080,7 @@ private:
                            std::vector<AddedElement>& offsetElements,
                            const OffsetOperation& op, int layerSecid);
     bool sectionIdTaken(int secid, bool guess) const;
+    int materialIdUse(int mid) const;                                                     // 2 쓰는 번호 · 1 그런지 모른다 · 0 없다
     bool offsetNumbersRefused(const OffsetOperation& op);                                 // 적어 준 번호 · 응집 재질 — 층을 짓기 전에
     int addCzmPart(const OffsetOperation& op, int layerSecid, const std::string& title);   // 응집 파트의 *PART · 섹션 · 재질 — PID 를 돌려준다
     void applyConnectionContact(const std::vector<ShellElement>& sourceSurface,

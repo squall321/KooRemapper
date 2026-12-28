@@ -13,10 +13,13 @@
   N-2 빈 번호를 적으면 그 번호 그대로
   N-3 ★절점 강체의 번호가 「최대값 다음」 이면 새 파트는 그 다음 번호 — op 마다 · 폭마다 · 옵션 꼴마다(쌓은 둘째 정의) · 인클루드 · 매개변수
   N-4 절점 강체의 번호가 멀리 있으면 새 파트의 번호는 그대로(최대값 다음)다
+  N-5 ★merge 의 new_mid 가 쓰는 재질 번호다 — rc 1 · 산출 없음
+  N-6 ★refine · split 이 지울 요소의 번호를 `&변수` 로 적었다 — rc 1 · 산출 없음
 
 usage: test_new_part_number_clash.py <KooRemapper 바이너리>
 """
 import os
+import re
 import sys
 
 sys.dont_write_bytecode = True
@@ -120,6 +123,37 @@ def main():
         rc, log, out = c.op("d.k", BATTERY)
         got = pids() if rc == 0 else []
         c.check("★N-3 battery · 절점 강체 %d 와 겹치지 않는다" % n, rc == 0 and got.count(str(n)) == 1 and len(got) == len(set(got)) and len(got) > 50, (rc, got[:20], log[-400:]))
+
+    for mode in ("spider", "face"):
+        c.put("d.k", model(rigid(4)))
+        c.put("rbe.yaml", "model: d.k\noutput: out.k\nrbe:\n  - part: 3\n    select: direction\n    direction: [0, 0, 1]\n    angle: 45.0\n    type: rbe2\n    mode: %s\n" % mode)
+        rc, log = c.run("rbe", "rbe.yaml")
+        got = pids() if rc == 0 else []
+        c.check("N-3 rbe rbe2 %s · 절점 강체 4 — 새 절점 강체는 5" % mode, rc == 0 and "5" in got and len(got) == len(set(got)), (rc, got, log[-400:]))
+    c.put("d.k", model(rigid(4)))
+    rc, log, out = c.op("d.k", "  - type: iga\n    targets:\n      - target_pid: 3\n        element_size: 0.5\n")
+    made = [f for f in os.listdir(c.path(".")) if "_iga_p3" in f]
+    text = open(c.path(made[0]), encoding="utf-8").read() if made else ""
+    c.check("★N-3 iga · 절점 강체 4 를 건너뛰어 5", rc == 0 and re.search(r"Iid +5\b", text) is not None, (rc, made, text[:300], log[-400:]))
+
+    print("N-5 적어 준 재질 번호")
+    c.put("mat.k", "*KEYWORD\n*MAT_ELASTIC\n%10d   1.0E-09    5000.0       0.3\n*END\n" % 9)
+    for name, text, n in (("합칠 재질", model(), 1), ("인클루드의 재질", model(["*INCLUDE", "mat.k"]), 9), ("매개변수로 적은 재질", model(["*PARAMETER", "I MM               9", "*MAT_ELASTIC", ("c", "&MM", "1.0E-09", "5000.0", "0.3")]), 9)):
+        c.put("d.k", text)
+        rc, log, out = c.op("d.k", MERGE + "    new_mid: %d\n" % n)
+        c.check("★N-5 merge · new_mid %d — %s의 번호다. rc 1 · 산출 없음" % (n, name), rc == 1 and out is None and "new_mid %d" % n in log and "이미 쓰는 재질 번호" in log, (rc, log[-400:]))
+    c.put("d.k", model())
+    rc, log, out = c.op("d.k", MERGE + "    new_mid: 8\n")
+    c.check("N-5 merge · 빈 번호 8 은 그대로 쓴다", rc == 0 and out is not None and "         8" in open(c.path("out.k"), encoding="utf-8").read(), (rc, log[-400:]))
+
+    print("N-6 지울 요소의 번호가 매개변수")
+    text = model(["*PARAMETER", "I NE               3"])
+    for op, ops in (("refine", "  - type: refine\n    ratio: 2\n    target_pid: %d\n"), ("split", "  - type: split\n    direction: z\n    divisions: 2\n    target_pid: %d\n")):
+        c.put("d.k", re.sub(r"(?m)^ {7}3 {7}3 ", "     &NE       3 ", text, count=1))
+        rc, log, out = c.op("d.k", ops % 3)
+        c.check("★N-6 %s · 지울 요소 3 을 &NE 로 적었다 — rc 1 · 산출 없음(예전엔 옛 요소가 자식과 겹쳐 남았다)" % op, rc == 1 and out is None and "수로 적어 주십시오" in log, (rc, log[-400:]))
+        rc, log, out = c.op("d.k", ops % 1)
+        c.check("N-6 %s · 다른 파트의 요소를 지울 때는 그대로 된다" % op, rc == 0 and out is not None and "&NE" in open(c.path("out.k"), encoding="utf-8").read(), (rc, log[-400:]))
 
     print("N-4 먼 번호")
     for op, ops in auto.items():

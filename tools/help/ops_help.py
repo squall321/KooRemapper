@@ -1103,7 +1103,8 @@ merge:
           "★콤마로 적은 카드 · 키워드 끝 + - % · 쌓은 *PART 도 그 꼴대로 읽고 PID 칸만 바꾼다(2026-12-22 고침 — 전엔 콤마 덱에서 E 0 · 새 PID 1,",
           "  - 블록의 옆 칸을 덮음이 rc 0). 합칠 파트의 *PART 나 재질을 못 읽으면 합치지 않고 rc 1(assemble 도)",
           "★옵션이 붙은 카드의 파트(*PART_CONTACT · _INERTIA …)와 층 파트는 단독도 assemble 처럼 rc 1 이다(2026-12-26 — 전엔 *PART_INERTIA 에 박아 둔 질량을 말없이 잃었다 · rc 0)",
-          "assemble 의 merge 의 new_pid 가 이미 쓰는 파트 번호면(합칠 파트의 번호도 — 그 *PART 카드는 덱에 남는다) rc 1 · 출력 없음(2026-12-28 — 전엔 같은 번호의 *PART 가 둘인 덱을 rc 0 으로 냈다)",
+          "assemble 의 merge 의 new_pid 가 이미 쓰는 파트 번호면(합칠 파트의 번호도 — 그 *PART 카드는 덱에 남는다) rc 1 · 출력 없음(2026-12-28 — 전엔 같은 번호의 *PART 가 둘인 덱을 rc 0 으로 냈다).",
+          "  new_mid 가 이미 쓰는 재질 번호여도 같다",
           "layers(assemble 의 merge 는 new_pid · new_mid · tolerance 도) 의 음수는 쓰지 않는다 — 안 적은 것으로 보고 [WARN] 한 줄(2026-12-26 — 전엔 말없이 버렸다 · 산출은 그대로)"])
 op("strip", "표면·재메시", "지정 키워드를 k 파일에서 제거 (메시 빼고 카드만 남기기 등)", "제거 키워드 remove",
    "KooRemapper strip <config.yaml>",
