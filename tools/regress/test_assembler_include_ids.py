@@ -251,11 +251,11 @@ def lane(binary, label, cmd, base_lines, yaml_tmpl, kinds, extra_files=(), extra
         return {ns: after[ns] - before.get(ns, set()) for ns in after if after[ns] - before.get(ns, set())}
     im, iu = issued("M"), issued("U")
     for tag, how, form in [(t + str(q), h, f) for q, f in enumerate(FORMS) for t, h in (("V", "주 덱"), ("X", "인클루드"))]:
+        # `&b0` 칸은 숫자로 세지 않으므로 낸 번호가 막아 둔 번호와 같아도 「낸 것」 에 남는다. 메시를 다시 쓰는 op 은 주 덱의 절점 · 요소를 값으로 적어 내므로 산출의 번호 전부를 견준다
+        got, ref = issued(tag), iu
         if tag[0] == "V" and label in ("tetremesh", "meshfix"):
-            continue      # 메시를 다시 쓰는 op — 리더가 `&` 로 적은 *NODE 줄을 담지 않아 그 절점이 산출에 없다(번호와 다른 일 · 전부터)
-        # `&b0` 칸은 숫자로 세지 않으므로 낸 번호가 막아 둔 번호와 같아도 「낸 것」 에 남는다
-        got = issued(tag)
-        differ = {ns: (sorted(got.get(ns, ()))[:6], sorted(iu.get(ns, ()))[:6]) for ns in set(got) | set(iu) if got.get(ns, set()) != iu.get(ns, set())}
+            got, ref = ({ns: res[k][0].get(ns, set()) for ns in ("NODE", "ELEMENT")} for k in (tag, "U"))
+        differ = {ns: (sorted(got.get(ns, ()))[:6], sorted(ref.get(ns, ()))[:6]) for ns in set(got) | set(ref) if got.get(ns, set()) != ref.get(ns, set())}
         check("%s ③ %s에 %s 로 적은 번호도 센다" % (label, how, form), not differ, differ)
     want = LANE_ISSUES[label]
     check("%s — 실제로 번호를 냈다(%s)" % (label, ",".join(sorted(iu))), all(iu.get(w) for w in want),

@@ -6737,6 +6737,10 @@ KooRemapper.exe meshfix <config.yaml>
 > **그 YAML 파일이 있는 폴더** 기준입니다 — `KooRemapper meshfix cfg/meshfix.yaml` 은 `cfg/` 에서 읽고 `cfg/` 에 씁니다
 > (예전에는 작업 폴더 기준이었습니다). `tetremesh`([§43.8](#438-tetremesh--tet4-로컬-재메시))도 같습니다.
 
+> **매개변수로 적은 절점 · 요소**(2026-12-28): 번호나 자리를 `&변수` · `<식>` 으로 적은 `*NODE` · `*ELEMENT_*` 줄은 덱과 인클루드의 `*PARAMETER` 값으로 읽고, 산출에도 그 값으로 적습니다.
+> 이 전 판은 요소 번호나 파트를 그렇게 적은 옛 사면체를 산출에 남겼고, 자리는 0 으로 읽었고(둘 다 종료 코드 0), 절점 번호면 「No TET4 elements in Gmsh output」 으로 멈췄습니다. 값을 하나로
+> 정할 수 없으면(정의가 없다 · 값이 갈린다 · `_LOCAL` · 칸에 들지 않는다) 그 줄을 말하고 **종료 코드 1** 입니다(산출 없음). 다른 카드의 `&변수` 는 적은 그대로 둡니다. 회귀 `test_remesh_parameter_ids.py`.
+
 > **쓰기 관문**(2026-11-07): `output` · 임시 파일(`<줄기>.kr_tmp_mf.stl`·`.geo`·`.msh`·`.log`) · gmsh 가 실패하면 살펴보라고 남기는 이름
 > (`<줄기>__mf.*` — [§3.1(m)](#31-yaml-공통-규칙-모든-op))이 `model` · 그 인클루드 · 설정과 같은
 > 파일이면 gmsh 를 돌리기 전에 **종료 코드 1** 입니다([§3.1(j)](#31-yaml-공통-규칙-모든-op)). 예전에는 `output == model` 이면
@@ -7891,6 +7895,8 @@ KooRemapper tetremesh <config.yaml>
 나갔다 · 회귀 `test_kfilewriter_blocks.py` B-1 · B-2).
 스칼라 절점(`*NODE_SCALAR` · `*NODE_SCALAR_VALUE` — 보 `_WARPAGE` 의 SN 이 가리킨다)도 **읽은 덱에서 줄째 옮긴다**(2026-12-03 — 그 전엔 리더가
 담지 않아 산출에서 말없이 빠졌다 · rc 0). 새 절점 번호는 원래대로 스칼라 절점 번호 위로 낸다(회귀 `test_scalar_node_ids.py` S-1 · S-2).
+번호나 자리를 `&변수` · `<식>` 으로 적은 절점 · 요소는 덱과 인클루드의 `*PARAMETER` 값으로 읽어 그 값으로 적는다(2026-12-28 — 이 전 판은 그 절점 · 요소를 잃거나 번호 0 으로 적은
+덱을 rc 0 으로 냈다). 값을 하나로 정할 수 없으면 그 줄을 말하고 rc 1 이다(산출 없음 · 회귀 `test_remesh_parameter_ids.py`).
 칸 폭은 읽은 덱의 `*KEYWORD` 선언을 따르고 산출 첫 줄이 그 폭을 선언한다 — 예전엔 `I10=Y` 덱도 맨 `*KEYWORD` 아래 8칸으로 써서 9자리
 번호의 칸이 붙었다(rc 0). 번호가 그 칸에 안 들어가면 rc 1 이다([§3.1(n)](#31-yaml-공통-규칙-모든-op) · 회귀
 `test_writer_width_shells.py` S · T · W-3). 첫 `*END` 뒤의 셸 블록은 옮기지 않는다(리더도 거기서 멈춘다 · T-7).

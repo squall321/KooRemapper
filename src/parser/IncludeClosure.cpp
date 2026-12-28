@@ -628,8 +628,52 @@ bool FlatDeck::make(const std::string& mainPath, std::string& why) {
     const Closure c = read(mainPath, L);
     if (c.files.empty() && c.complete()) return true;          // 펼칠 것이 없다 — 주 덱 그대로
     std::vector<std::string> flat;
-    if (!inlined(L, mainPath, c, flat, why)) return false;
-    const fs::path mp(mainPath);
+    if (!inlined(L, mainPath, c, flat, why) || !write(flat, "펼친 덱", why)) return false;
+    files_ = c.files.size();
+    return true;
+}
+
+bool FlatDeck::makeSolvedMesh(const std::string& mainPath, std::string& why) {
+    main_ = mainPath;
+    const auto open = [](const std::string& l) { return l.find_first_of("&<") != std::string::npos && l[0] != '$'; };
+    const auto meshBlock = [](const std::string& kwLine) {
+        const std::string kw = deckscan::kwBare(deckscan::keywordToken(kwLine));
+        return kw.rfind("*NODE", 0) == 0 || kw.rfind("*ELEMENT_", 0) == 0;
+    };
+    bool mesh = false, any = false;
+    std::ifstream in(mainPath, std::ios::binary);
+    for (std::string l; !any && std::getline(in, l);) {
+        if (!deckscan::isKeywordLine(l)) any = mesh && open(l);
+        else if (deckscan::kwBare(deckscan::keywordToken(l)) == "*END") break;
+        else mesh = meshBlock(l);
+    }
+    std::vector<std::string> L;
+    if (!any || !mainDeckLines(mainPath, L)) return true;
+    const int fw = deckFieldWidth(L);
+    std::vector<std::string> cards, params;
+    std::vector<size_t> at;                                    // cards 의 줄 → 덱의 줄
+    mesh = false;
+    const size_t end = std::min(deckscan::firstEndLine(L), L.size());
+    for (size_t i = 0; i < end; ++i) {
+        if (deckscan::isKeywordLine(L[i])) mesh = meshBlock(L[i]);
+        if (mesh || isKeywordCardLine(L[i])) { cards.push_back(L[i]); at.push_back(i); }   // *KEYWORD 는 폭을 말한다
+    }
+    mergemat::parameterBlocks(L, fw, params);
+    mergemat::includedParameterBlocks(mainPath, fw, params);   // 정의는 인클루드에 있을 수 있다
+    const auto solved = mergemat::withParameterValues(cards, params, true);
+    for (size_t k = 0; k < solved.size(); ++k) {
+        if (open(solved[k]) && !deckscan::isKeywordLine(solved[k])) {
+            why = "절점 · 요소를 `&변수` 나 `<식>` 으로 적은 줄의 값을 정할 수 없다 — 줄 " + std::to_string(at[k] + 1) + " 「" + trimBoth(solved[k]) +
+                  "」(*PARAMETER 에 정의가 없거나 · 정의마다 값이 다르거나 · _LOCAL 이거나 · 칸에 들어가지 않는다). 그 칸을 수로 적어 주십시오";
+            return false;
+        }
+        L[at[k]] = solved[k];
+    }
+    return write(L, "매개변수를 값으로 적은 덱", why);
+}
+
+bool FlatDeck::write(const std::vector<std::string>& lines, const std::string& what, std::string& why) {
+    const fs::path mp(main_);
     std::string stem = mp.stem().string();
     // 이름이 겹치지 않게 — 같은 폴더에서 잡이 겹쳐도(플랫폼 잡 폴더) 갈리도록 시각과 이 객체의 주소를 붙인다(Windows 도 같다)
     const auto tick = static_cast<unsigned long long>(std::chrono::steady_clock::now().time_since_epoch().count());
@@ -637,18 +681,17 @@ bool FlatDeck::make(const std::string& mainPath, std::string& why) {
         ("." + stem + ".kr_tmp_flat_" + std::to_string(tick % 1000000007ULL) + "_" +   // `.kr_tmp_` 표지 — 플랫폼이 산출로 올리지 않는다
          std::to_string(reinterpret_cast<std::uintptr_t>(this) % 100000ULL) + ".k");
     {
-        DeckWriter w(tmp.string(), deck_newline::detect(mainPath));
-        if (!w.ok()) { why = "펼친 덱을 쓸 수 없다: " + tmp.string(); return false; }
-        for (const auto& l : flat) w.stream() << l << "\n";
+        DeckWriter w(tmp.string(), deck_newline::detect(main_));
+        if (!w.ok()) { why = what + "을 쓸 수 없다: " + tmp.string(); return false; }
+        for (const auto& l : lines) w.stream() << l << "\n";
         if (!w.close()) {   // 잘린 펼친 덱을 읽게 두지 않는다(여섯째 검토 S2)
             std::error_code ec;
             fs::remove(tmp, ec);
-            why = "펼친 덱을 쓰다 멈췄다: " + w.error();
+            why = what + "을 쓰다 멈췄다: " + w.error();
             return false;
         }
     }
     tmp_ = tmp.string();
-    files_ = c.files.size();
     return true;
 }
 

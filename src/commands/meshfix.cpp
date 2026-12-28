@@ -2668,6 +2668,12 @@ int runMeshFix(const char* configPath, ConsoleOutput& console) {
 
     // 3. Load model
     console.info("Loading: " + cfg.model);
+    KooRemapper::include_closure::FlatDeck solved;   // 번호를 `&변수` · `<식>` 으로 적은 절점 · 요소도 읽는다(2026-12-28 — 예전엔 그 줄을 잃은 덱을 rc 0 으로 냈다)
+    {
+        std::string why;
+        if (!solved.makeSolvedMesh(cfg.model, why)) { console.error(why + " — 출력 파일을 쓰지 않았습니다"); return 1; }
+        if (solved.active()) cfg.model = solved.path();
+    }
     // 인클루드 닫힘을 읽어 그 안의 노드·요소 번호까지 센다(2026-10-16) — 주 덱과 같은 리더로, 못 본 자리만 말한다.
     // ⚠ 이 op 은 원문을 들지 않는다(700MB 덱 — `IncludeScan.h` scanFile 머리말). 그래서 인클루드가 **있을 때만**
     //   주 덱 줄을 담는다 — 흘려 읽는 `scanFile` 로 먼저 보고, 인클루드 없는 흔한 덱은 예전처럼 한 번만 읽는다.
