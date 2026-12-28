@@ -51,6 +51,9 @@ struct ElasticCard {
     Cell rho, E, nu;
 };
 ElasticCard elasticCard(const std::string& keyword, const std::string& card1, int width);
+// 리더(KFileReader)가 E · nu 를 읽는 종류(001 · 006 · 020 · 024)인데 이 카드에서는 값이 나오지 않는 까닭 — "value_not_read"(칸이 글이나 못 푼 변수) ·
+// "e_not_known"(E, 006 은 BULK · GI 가 0 이하거나 빈 칸). 그 종류가 아니면 빈 글이다(카드의 칸을 읽지 않는 재질과 가른다 · 2026-12-28)
+std::string noElasticReason(const std::string& keyword, const std::string& card1, int width);
 // *MAT_027(MOONEY-RIVLIN) Card 2 의 LCID 칸 글 — 비었거나 0 이면 빈 글이다. 곡선을 주면 LS-DYNA 가 그것에 맞춘 값을 쓰고 Card 1 의 A · B 는 버린다(Vol_II 2-279)
 std::string rubberCurve(const std::string& card2, int width);
 // 줄에 든 `&변수` · `<식>`(Vol_I 36-9)을 params(덱 어디서든 모은 *PARAMETER 블록 — 키워드 줄이 제 칸 폭을 말한다)의 값으로 적는다 — 값의 규칙은 덱 내보내기와 같은 자

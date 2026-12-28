@@ -1101,15 +1101,16 @@ int cnrb2spring_apply(std::vector<std::string>& lines,
     ma.setStrictNoWrite(cfg.strictNoWrite);   // 콘솔 말이 「덱은 씁니다」 대신 「쓰지 않습니다」 가 되게
     std::vector<std::string> addedBlocks, refLines;
     std::string headerBlock;
+    std::vector<std::string> inclParams;
+    for (const auto& f : incl.files) KooRemapper::mergemat::parameterBlocks(f.lines, KooRemapper::hasKeywordCard(f.lines) ? KooRemapper::deckFieldWidth(f.lines) : cg_fieldWidth, inclParams);
     bool pidOk = ma.processDeadReferences(work, deadPids, {}, {}, {}, "cnrb2spring",
-                                          cfg.pidRefs, addedBlocks, headerBlock, refLines);
+                                          cfg.pidRefs, addedBlocks, headerBlock, refLines, inclParams);
     for (const auto& l : refLines) console.info(l);
 
     // SID 축 — 공용 스캐너에 없는 축이라 여기서 작게 훑는다
     std::vector<CgSidFinding> sidFindings;
-    std::vector<std::string> params;
+    std::vector<std::string> params = inclParams;
     KooRemapper::mergemat::parameterBlocks(work, cg_fieldWidth, params);
-    for (const auto& f : incl.files) KooRemapper::mergemat::parameterBlocks(f.lines, KooRemapper::hasKeywordCard(f.lines) ? KooRemapper::deckFieldWidth(f.lines) : cg_fieldWidth, params);
     cg_scanDeadSids(work, deadSids, params, sidFindings);
     size_t sidHard = 0;
     for (const auto& f : sidFindings) {

@@ -100,6 +100,8 @@ public:
     static void dropBadPoisson(std::map<int, MaterialData>& mats, std::map<int, std::string>& why);
     static std::string missingPartsWhy(const std::string& opName, const std::vector<int>& pids, const std::string& modelPath, const Mesh* mesh,
                                        bool refOnly = false);
+    // 수로 적은 *PART 만 읽는 merge 가 그 파트의 MID 를 못 읽은 까닭이 매개변수면 그 글 — 번호 · MID 를 `&변수` 로 적었거나 그 번호를 풀지 못했다. 아니면 빈 글(2026-12-28)
+    static std::string partVariableWhy(std::vector<std::string> lines, const std::vector<std::string>& params, int pid);
     // ★한 실행의 잇기(사용자 결정 F2-2 · 2026-12-05) — assemble 실행기가 처리 하나가 끝날 때마다 부른다. 그 처리가 더한 요소(솔리드 · 셸)와 차수를
     //   바꾼 주 덱 요소에 처리 이름을 단다 — 뒤 처리가 그 요소를 읽지 못하면 chainRefused 가 그 이름으로 거절한다
     //   settleNodes — 옮긴 주 덱 절점의 자리를 baseMesh_ 에도 적는다(뒤 처리가 메시로 자리를 읽어도 두 걸음과 같다 · 2026-12-23). deck_variants 는 baseMesh_
@@ -408,6 +410,8 @@ public:
     // `--strict-no-write` · YAML `strict_no_write: true`(2026-12-03 D18 — 플래그로만 켠다). pid_refs: strict 에서 못 옮긴 자리가 남으면
     // 덱 · dynain · IGA 를 하나도 쓰지 않는다(writeOutput 이 거절한다 · 끄면 오늘과 같다 — 덱은 쓰고 rc 1)
     void setStrictNoWrite(bool on) { strictNoWrite_ = on; }
+    // 남지만 질량 카드만 쓰는 절점(단독 merge) — `scanDeadReferences` 가 그 질량을 못 옮긴 자리로 말한다
+    void setLooseMassNodes(std::set<int> nodes) { looseMassNodes_ = std::move(nodes); }
     // 켜져 있고 strict 에서 못 옮긴 자리가 남았으면 거절 까닭 한 줄(아니면 빈 문자열). listing 에 덱 머리에 실리던
     // $ KOOREMAPPER-PIDREF 블록 줄을 담는다 — 부르는 쪽이 콘솔로 낸다(덱을 쓰지 않으니 목록이 갈 자리가 콘솔뿐이다)
     std::string strictNoWriteRefusal(std::vector<std::string>& listing) const;
@@ -429,7 +433,8 @@ public:
                                const std::string& policy,
                                std::vector<std::string>& addedBlocks,
                                std::string& headerBlock,
-                               std::vector<std::string>& consoleLines);
+                               std::vector<std::string>& consoleLines,
+                               const std::vector<std::string>& includedParams = {});   // 인클루드의 *PARAMETER 블록(`mergemat::parameterBlocks`)
 
     // 파트를 통째로 다른 조각으로 갈아 끼운 자리(place_fragment · 2026-12-24)의 같은 처리 — 층이 없으니 접촉 외피를 따지지 않고 새 PID 전부로
     // 옮긴다(파트 세트 네 꼴 · 접촉의 파트 면 · 파트 초기 속도 · 파트 감쇠 · 파트 이력). 새 조각의 절점 · 요소는 옛것과 짝이 없으니 옛 절점 · 요소를
@@ -853,6 +858,10 @@ private:
                             const std::vector<int>& newPids,
                             const std::set<size_t>& skip,
                             std::vector<PidRefFinding> moved);
+    // 덱과 인클루드의 *PARAMETER 블록 — `&변수` 로 적은 번호 칸의 값을 얻을 때
+    std::vector<std::string> parameterLines() const;
+    std::vector<std::string> includedParams_;   // 자기 구현으로 덱을 쓰는 경로가 넘긴 인클루드의 것
+    std::set<int> looseMassNodes_;              // 자기 구현으로 덱을 쓰는 경로가 넘긴 것(`setLooseMassNodes`)
     // 찾은 것을 pidRefFindings_ 에 담고 콘솔에 요약한다(스캔이 없을 때도 쓴다)
     void reportPidRefFindings(const std::string& opName,
                               std::vector<PidRefFinding>& found,

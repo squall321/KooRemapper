@@ -706,6 +706,7 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console, bool strictNoW
     // --- Phase 2: Process each merge group ---
     // 커서는 long long — 최대값이 정수 상한이면 `+ 1` 이 넘쳐 음수 MID 의 재질 카드를 냈다(2026-11-22). 끝 번호는 쓰기 전에 본다
     std::vector<std::pair<std::string, std::vector<KooRemapper::mergemat::Expansion>>> inclExpansions;   // 인클루드 파일의 열팽창 카드
+    std::vector<std::string> inclParams;   // 인클루드 파일의 *PARAMETER
     {   // 새 번호의 바닥 — 솔리드 · `*PART` 만이 아니라 덱의 모든 요소 족 · 모르는 재질 · 인클루드 안의 번호까지 본다(2026-12-23 · assemble 의 merge 와 같다).
         // 예전엔 셸 · 보 · 인클루드의 번호를 새 요소 · 파트 · 재질이 다시 냈다(rc 0)
         const auto incl = KooRemapper::include_closure::readScan(modelPathRun, mdl.rawLines);
@@ -725,6 +726,8 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console, bool strictNoW
         };
         raise(mdl.rawLines);
         for (const auto& f : incl.files) raise(f.lines);
+        for (const auto& f : incl.files)
+            KooRemapper::mergemat::parameterBlocks(f.lines, KooRemapper::deckFieldWidth(KooRemapper::hasKeywordCard(f.lines) ? f.lines : mdl.rawLines), inclParams);
         for (const auto& f : incl.files) {
             const auto x = KooRemapper::mergemat::expansions(f.lines, KooRemapper::deckFieldWidth(mdl.rawLines));
             if (!x.empty()) inclExpansions.emplace_back(f.path, x);
@@ -912,8 +915,17 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console, bool strictNoW
 
         std::vector<std::pair<mg_MatProps, double>> matsWithFrac;
         bool matMissing = false;
+        auto variableWhy = [&](int pid) {   // 번호 · MID 를 `&변수` 로 적은 카드는 인클루드를 펴도 읽지 못한다(2026-12-28 — 예전엔 「이 덱에 없다 · flatten_includes」 라 했다)
+            std::vector<std::string> params = inclParams;
+            KooRemapper::mergemat::parameterBlocks(mdl.rawLines, KooRemapper::deckFieldWidth(mdl.rawLines), params);
+            return KooRemapper::ModelAssembler::partVariableWhy(mdl.rawLines, params, pid);
+        };
+        if (midVolume.count(0))
+            for (const auto& [pid, v] : pidVolume) { (void)v; if (mdl.parts.at(pid).mid <= 0 && !variableWhy(pid).empty()) noPart.insert(pid); }
         for (int pid : noPart) {   // 예전엔 말없이 뺐다 — 남은 재질만으로(하나도 없으면 E 0 으로) 균질화한 덱이 rc 0 이었다(2026-12-22)
-            console.error("  PID " + std::to_string(pid) + " 의 *PART 카드가 이 덱에 없다 — 재질(MID)을 알 수 없어 균질화할 수 없다"
+            const std::string var = variableWhy(pid);
+            console.error(!var.empty() ? "  " + var + " — 재질(MID)을 알 수 없어 균질화할 수 없다"
+                                       : "  PID " + std::to_string(pid) + " 의 *PART 카드가 이 덱에 없다 — 재질(MID)을 알 수 없어 균질화할 수 없다"
                           "(인클루드 안에 있으면 `flatten_includes: true`)");
             groupFailed = true;
             matMissing = true;
@@ -921,7 +933,7 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console, bool strictNoW
         for (auto& [mid, vol] : midVolume) {
             double vf = totalInGroup > 0 ? vol / totalInGroup : 0;
             if (const std::string why = KooRemapper::mergemat::materialWhy(mats, mid); !why.empty()) {
-                console.error("  merge: " + why);
+                if (mid > 0 || noPart.empty()) console.error("  merge: " + why);   // MID 0 의 까닭은 위에서 말했다
                 groupFailed = true;   // 빠진 재질을 빼고 균질화하면 체적분율이 틀린다
                 matMissing = true;
                 continue;
@@ -1036,6 +1048,8 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console, bool strictNoW
     std::set<int> deadNodes;
     // Build set of nodes still in use (remaining + new elements) for orphan removal
     std::set<int> usedNodeIds;
+    // 질량 카드(`*ELEMENT_MASS…`)가 쓰는 절점 — 절점은 남기되, 그 절점을 쓰던 요소가 모두 합쳐졌으면 질량이 새 메시와 이어지지 않는다(looseMass, 2026-12-28)
+    std::set<int> massNodes, looseMass;
     for (auto& [eid, el] : mdl.elems) {
         if (removeElemIds.count(eid)) continue;
         for (int j = 0; j < 8; j++) usedNodeIds.insert(el.nid[j]);
@@ -1048,11 +1062,11 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console, bool strictNoW
     //   냈다. 격자 족은 정본 걸음(`forEachElementCard` — 공용 리더의 카드 자리 · 지울 솔리드만 뺀다), 격자 밖 족은 격자 밖 걸음, 줄 수를
     //   모르는 블록은 그 줄의 정수 전부(넉넉히 남긴다)
     {
-        auto harvest = [&usedNodeIds](const std::string& l) {
+        auto harvest = [](const std::string& l, std::set<int>& used) {
             std::istringstream is(l);
             for (std::string t; is >> t;) {
                 if (t.find_first_not_of("0123456789") != std::string::npos) continue;
-                try { usedNodeIds.insert(std::stoi(t)); } catch (...) {}
+                try { used.insert(std::stoi(t)); } catch (...) {}
             }
         };
         KooRemapper::forEachElementCard(mdl.rawLines,
@@ -1061,13 +1075,17 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console, bool strictNoW
                                      (c.family == KooRemapper::ElemFamily::SOLID || (c.family == KooRemapper::ElemFamily::TSHELL && thickLines.count(c.eid)));
                 for (int n : c.nodes) (removed ? deadNodes : usedNodeIds).insert(n);
             },
-            [&](size_t i, const std::string&) { harvest(mdl.rawLines[i]); });
+            [&](size_t i, const std::string&) { harvest(mdl.rawLines[i], usedNodeIds); });
         KooRemapper::forEachNonGridElementCard(mdl.rawLines, [&](const KooRemapper::NonGridElementCard& c) {
-            for (int n : c.nodes) usedNodeIds.insert(n);
-            if (!c.known) harvest(mdl.rawLines[c.line]);
+            auto& used = c.keyword.rfind("*ELEMENT_MASS", 0) == 0 ? massNodes : usedNodeIds;
+            for (int n : c.nodes) used.insert(n);
+            if (!c.known) harvest(mdl.rawLines[c.line], used);
         });
-        for (auto it = deadNodes.begin(); it != deadNodes.end();)
-            it = usedNodeIds.count(*it) || !mdl.nodes.count(*it) ? deadNodes.erase(it) : std::next(it);
+        for (auto it = deadNodes.begin(); it != deadNodes.end();) {
+            const bool gone = !usedNodeIds.count(*it) && mdl.nodes.count(*it);
+            if (gone && massNodes.count(*it)) looseMass.insert(*it);
+            it = gone && !massNodes.count(*it) ? std::next(it) : deadNodes.erase(it);
+        }
     }
 
     // 합쳐진 원 파트는 요소가 0 개인 빈 파트로 남는다 — 그것을 가리키던 세트·접촉·이력 카드가
@@ -1097,10 +1115,11 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console, bool strictNoW
 
         KooRemapper::ModelAssembler ma;
         ma.setStrictNoWrite(cfg.strictNoWrite);   // 콘솔 말이 「덱은 씁니다」 대신 「쓰지 않습니다」 가 되게
+        ma.setLooseMassNodes(looseMass);
         pidRefOk = ma.processDeadReferences(
             mdl.rawLines, deadPids, deadEids, deadNodes, newPids, "merge",
             (cfg.pidRefs == KooRemapper::PidRefPolicy::WARN) ? "warn" : "strict",
-            pidRefAddedBlocks, pidRefBlock, pidRefLines);
+            pidRefAddedBlocks, pidRefBlock, pidRefLines, inclParams);
     }
 
     if (!pidRefOk && cfg.strictNoWrite) {

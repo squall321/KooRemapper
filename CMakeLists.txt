@@ -68,6 +68,7 @@ set(PARSER_SOURCES
     src/parser/PartCards.cpp
     src/parser/CaseScope.cpp
     src/parser/CardIds.cpp
+    src/parser/AxisRefs.cpp
     src/parser/FragmentCards.cpp
     src/parser/RangeSets.cpp
     src/parser/FoamReference.cpp

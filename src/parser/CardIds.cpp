@@ -87,6 +87,10 @@ const Row kRows[] = {
     {"*MAT_006", 0, 2, '-', 0}, {"*MAT_006", 0, 3, '-', 0}, {"*MAT_006", 0, 4, '-', 0}, {"*MAT_006", 0, 5, '-', 0},
     {"*MAT_THERMAL_*", 0, 2, 'F', 0}, {"*MAT_THERMAL_ISOTROPIC_TD_LC", 1, 0, 'F', 0}, {"*MAT_THERMAL_ISOTROPIC_TD_LC", 1, 1, 'F', 0}, {"*MAT_THERMAL_ORTHOTROPIC_TD_LC", 1, 0, 'F', 0},
     {"*MAT_THERMAL_ORTHOTROPIC_TD_LC", 1, 1, 'F', 0}, {"*MAT_THERMAL_ORTHOTROPIC_TD_LC", 1, 2, 'F', 0}, {"*MAT_THERMAL_ORTHOTROPIC_TD_LC", 1, 3, 'F', 0},
+    // 좌표계 · 벡터(axes 로 물을 때만 말한다) — Z 다음 칸(ITYPE)이 2 면 · B 앞 줄의 ELFORM 이 6 이면 · C 첫 칸(CMO)이 음수면 · O 뒤 다섯 칸이 비면(LCO)
+    {"*DATABASE_CROSS_SECTION_SET", 0, 6, 'Z', 1}, {"*DATABASE_CROSS_SECTION_PLANE", 1, 5, 'Z', 2}, {"*DATABASE_NODAL_FORCE_GROUP", 0, 1, 'c', 1},
+    {"*CONTROL_IMPLICIT_ROTATIONAL_DYNAMICS", 0, 3, 'v', 0}, {"*SECTION_BEAM", 1, 2, 'B', 2},
+    {"*MAT_RIGID", 1, 1, 'C', 0}, {"*MAT_RIGID", 2, 0, 'O', 0}, {"*MAT_020", 1, 1, 'C', 0}, {"*MAT_020", 2, 0, 'O', 0},
     {"*MAT_024", 1, 2, 'F', 0}, {"*MAT_024", 1, 3, 'F', 0}, {"*MAT_057", 0, 3, 'F', 0}, {"*MAT_LOW_DENSITY_FOAM", 0, 3, 'F', 0}, {"*MAT_063", 0, 4, 'F', 0}, {"*MAT_CRUSHABLE_FOAM", 0, 4, 'F', 0},
 };
 
@@ -187,7 +191,7 @@ std::vector<Id> defined(const std::vector<std::string>& L, int fw) {
     return out;
 }
 
-void references(const std::vector<std::string>& L, int fw, const std::function<void(const Id&)>& ref, const std::function<void(const cardcut::Block&, bool)>& unknown) {
+void references(const std::vector<std::string>& L, int fw, const std::function<void(const Id&)>& ref, const std::function<void(const cardcut::Block&, bool)>& unknown, bool axes) {
     auto say = [&](char kind, int id, size_t line) { if (id != 0) ref({kind, std::abs(id), line, {}, {}}); };
     // 파트 · 층 파트의 섹션 · 재질 · 모래시계 · 열 재질
     for (const auto& p : part_cards::parts(L)) {
@@ -356,7 +360,14 @@ void references(const std::vector<std::string>& L, int fw, const std::function<v
                     else if (kind == 'r') { const int how = std::abs(whole(text[0], 7)); kind = (r->row == 1 && (how == 3 || how == 6)) || (r->row == 2 && how == 2) ? 'p' : 0; }
                     else if (kind == 'W') kind = f.size() > 1 && deckscan::upper(f[1]) == "CONTACT" ? 'K' : 0;
                     else if (kind == 'Y') { const std::string t = f.size() > 1 ? deckscan::upper(f[1]) : std::string(); kind = t == "CONTACT" ? 'K' : t == "CURVE" ? 'f' : 0; }
-                    if (kind && (isSet(kind) || kind == 'f' || kind == 'K')) say(kind, v == 0 && nodal && kind == 'n' ? whole(f, 0) : v, b.data[k]);                 // NSID 0 은 PID 가 세트 번호다
+                    else if (kind == 'Z') kind = whole(f, q + 1) == 2 ? 'c' : 0;
+                    else if (kind == 'B') kind = k > 0 && whole(text[k - 1], 1) == 6 ? 'c' : 0;
+                    else if (kind == 'C') kind = whole(f, 0) < 0 ? 'c' : 0;
+                    else if (kind == 'O') { kind = 'c'; for (size_t o = 1; o < 6; ++o) if (double x = 0; o < f.size() && !f[o].empty() && !(cards::wholeReal(f[o], x) && x == 0)) kind = 0; }
+                    // 벡터는 DOF 4 · 8 일 때만 쓴다 · 아래 둘은 표의 줄이 아닌 카드다
+                    if (kind == 'v' && motion && std::abs(whole(f, 1)) != 4 && std::abs(whole(f, 1)) != 8) kind = 0;
+                    if (kind == 'c' && (kw.find("_SYMMETRY_PLANE") != std::string::npos || ends(kw, "_ONCE"))) kind = 0;
+                    if (kind && (isSet(kind) || kind == 'f' || kind == 'K' || (axes && (kind == 'c' || kind == 'v')))) say(kind, v == 0 && nodal && kind == 'n' ? whole(f, 0) : v, b.data[k]);                 // NSID 0 은 PID 가 세트 번호다
                 };
                 auto line = [&](size_t k) {
                     if (k >= text.size()) return;

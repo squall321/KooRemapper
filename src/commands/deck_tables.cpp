@@ -163,19 +163,27 @@ Table materialTable(const Lines& L, const Mesh& mesh, const std::map<long long, 
             const std::string ro = card.size() > 1 ? deckscan::trim(card[1]) : "";
             double v = 0;
             bool noRo = known && m->second.density == 0 && !ro.empty() && !carryover::realField(ro, v);   // 못 읽은 밀도를 0 으로 적지 않는다(2026-12-26)
-            if (noRo && ro.find_first_of("&<") != std::string::npos) {   // `&변수` 의 값이 0 이면 읽은 0 이다
+            const bool noE = n == 1 && (!known || (m->second.E == 0 && std::isnan(m->second.nu)));
+            std::string card1 = L[s.card1];
+            if ((noRo || noE) && card1.find_first_of("&<") != std::string::npos) {   // `&변수` 의 값이 0 이면 읽은 0 이다
                 Lines params;
                 mergemat::parameterBlocks(L, deckFw, params);
-                const auto card1 = deckscan::cardFields(mergemat::withParameterValues({std::string("*MAT") + (b.width >= 20 ? "+" : "-"), L[s.card1]}, params)[1], b.width);
-                noRo = !carryover::realField(card1.size() > 1 ? deckscan::trim(card1[1]) : "", v);
+                card1 = mergemat::withParameterValues({std::string("*MAT") + (b.width >= 20 ? "+" : "-"), card1}, params)[1];
             }
+            // 칸 자리를 아는 재질인데 E 가 나오지 않는다 — 「읽지 않는 꼴」 이 아니다. 밀도 · PR 은 읽은 대로 낸다(2026-12-28)
+            const std::string why = noE ? mergemat::noElasticReason(kw, card1, b.width) : std::string();
+            const auto cells = deckscan::cardFields(card1, b.width);
+            v = 0;
+            noRo = (noRo || !why.empty()) && cells.size() > 1 && !deckscan::trim(cells[1]).empty() && !carryover::realField(deckscan::trim(cells[1]), v);
+            const auto pr = mergemat::elasticCard(kw, card1, b.width).nu;
+            const bool prOnly = !known && !why.empty() && pr.kind == mergemat::Cell::Kind::Number;
             Row r;
             r.raw("kind", "\"structural\"").num("mid", s.mid).raw("tmid", "null").raw("pid", "null")
                 .text("keyword", stripTail(kw, "_TITLE")).text("title", s.first < s.card1 ? deckscan::trim(L[s.first]) : "")
-                .realIf("ro", known && !noRo, known ? m->second.density : 0).realIf("e", known && m->second.E != 0, known ? m->second.E : 0)   // 0 · NaN 은 「모른다」 다(리더)
-                .realIf("pr", known && !std::isnan(m->second.nu), known ? m->second.nu : 0)
+                .realIf("ro", (known || !why.empty()) && !noRo, known ? m->second.density : v).realIf("e", known && m->second.E != 0, known ? m->second.E : 0)   // 0 · NaN 은 「모른다」 다(리더)
+                .realIf("pr", prOnly || (known && !std::isnan(m->second.nu)), known ? m->second.nu : pr.v)
                 .realIf("sigy", known && m->second.sigy > 0, known ? m->second.sigy : 0)
-                .text("values_reason", known ? (noRo || std::isnan(m->second.nu) ? "value_not_read" : m->second.E == 0 ? "e_not_known" : "") : n > 1 ? "duplicate_material" : "keyword_not_read")
+                .text("values_reason", noRo ? "value_not_read" : !why.empty() ? why.c_str() : known ? (std::isnan(m->second.nu) ? "value_not_read" : m->second.E == 0 ? "e_not_known" : "") : n > 1 ? "duplicate_material" : "keyword_not_read")
                 .num("n_defs", static_cast<long long>(n)).num("n_parts", used == partsOfMid.end() ? 0 : used->second);
             byLine.emplace(s.card1, r);
         }
