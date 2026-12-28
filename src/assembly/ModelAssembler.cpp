@@ -3132,6 +3132,37 @@ std::vector<RsBlock> rsCollectBlocks(const std::vector<std::string>& rawLines) {
     return out;
 }
 
+// `*ELEMENT_MASS` 의 m 째 데이터 줄이 가리키는 파트 · 절점. 칸 자리가 변형마다 다르고 실수 칸이 넓다(EID NID MASS PID · 얹는 질량은 PID ADDMASS FINMASS LCID MWD ·
+// _MATRIX 는 EID NID CID 와 행렬 세 줄, Vol_I 19-64 ~ 19-67). 예전엔 10 칸으로 자른 칸을 모두 견주어 요소 번호 · 질량값 · 곡선 번호 · 세트 번호가 비운 파트로
+// 잡혔다(거짓 rc 1 · 2026-12-28). 칸으로 읽지 못한 줄(공백으로 가른 줄)과 모르는 변형은 그 줄의 정수를 다 돌려준다
+struct RsMassRefs { std::vector<int> pids, nodes; };
+RsMassRefs rsMassRefs(const std::vector<std::string>& lines, const RsBlock& b, size_t m, int deckFw) {
+    RsMassRefs out;
+    const std::string kw = deckscan::kwBare(b.kw);
+    const std::string& line = lines[b.data[m]];
+    if (kw.rfind("*ELEMENT_MASS_MATRIX", 0) == 0) {
+        if (m % 4 == 0 && kw == "*ELEMENT_MASS_MATRIX") out.nodes.push_back(rsIntField(rsCardFields(line, b.w), 1));
+        return out;
+    }
+    const AuxElementCard a = auxElementCard(lines[b.kwLine]);
+    const auto rd = auxCardReadings(a, line, keywordFieldWidth(lines[b.kwLine], deckFw));
+    const bool nodeSet = kw == "*ELEMENT_MASS_NODE_SET";
+    const bool node = a.hasEid && !nodeSet;
+    if (auxLineUnreadable(rd) || (!a.supported && !nodeSet)) {
+        out.pids = auxLineInts(rd, line);
+        if (node) out.nodes = out.pids;
+        if (a.partIsSet) out.pids.clear();
+        return out;
+    }
+    auto take = [&](const std::vector<std::string>& f) {
+        if (!a.partIsSet) out.pids.push_back(rsIntField(f, static_cast<size_t>(a.partField)));
+        if (node) out.nodes.push_back(rsIntField(f, static_cast<size_t>(a.nodeSkip)));
+    };
+    take(auxPrimaryFields(rd));
+    if (rd.plainAlt) take(rd.plain.f);   // 정수 폭으로 쓴 줄일 수 있다
+    return out;
+}
+
 // 읽지 않은 *INCLUDE 가 몇 개인가(첫 줄 인덱스도 돌려준다).
 // rawLines_ 에는 *INCLUDE 줄만 들어오고 그 안의 카드는 읽지 않는다 — 실제 낙하시험 덱은
 // 거의 언제나 나뉘어 있으므로 '이 덱에 없으니 없다' 를 사실로 쓰면 안 된다.
@@ -5750,7 +5781,8 @@ void ModelAssembler::cleanupDeadNodeRefs(const std::set<int>& deadNodes,
                 for (size_t m = 0; m < b.data.size(); ++m) {
                     auto f = rsCardFields(rawLines_[b.data[m]]);
                     bool any = false;
-                    for (size_t q = 0; q < f.size(); ++q) if (dead(rsDigitField(f, q))) any = true;
+                    if (rsStarts(kw, "*ELEMENT_MASS")) { for (int v : rsMassRefs(rawLines_, b, m, deckIntFw).nodes) any = any || dead(v); }
+                    else for (size_t q = 0; q < f.size(); ++q) if (dead(rsDigitField(f, q))) any = true;
                     if (any)
                         record("manual", kw, b.data[m],
                                "지운 노드를 가리킵니다 — 이 변형은 카드 구성이 달라 자동으로 빼지 않았습니다");
@@ -5762,7 +5794,7 @@ void ModelAssembler::cleanupDeadNodeRefs(const std::set<int>& deadNodes,
             for (size_t m = first; m < b.data.size(); ++m) {
                 size_t li = b.data[m];
                 if (handled.count(li)) continue;   // 위 0-2 가 이 줄을 말했다(하중 점의 M1 … M3)
-                auto cf = rsCardFields(effLine(li));
+                auto cf = rsCardFields(effLine(li), ok.fw == 8 ? 8 : 0);   // 8 칸 표를 10 칸으로 자르면 여덟 자리 절점 번호를 놓친다(2026-12-28)
                 if (!dead(rsIntField(cf, (size_t)ok.field))) continue;
                 // *BOUNDARY_PRESCRIBED_MOTION 은 |DOF| = 9,10,11 이거나 VAD = 4 면 Card 3 이
                 // 더 붙어 '줄 하나 = 카드 하나' 가 아니다(Vol_I 43405-43420 Card Summary).
@@ -6040,18 +6072,17 @@ void ModelAssembler::scanDeadReferences(const std::string& opName,
         handled[bi] = true;
         const bool heading = histPart && rsHas(b.kw, "_ID");   // 번호 뒤가 제목 글이다 — 글의 낱말을 번호로 읽지도, 글의 빈칸 때문에 번호를 놓치지도 않는다(2026-12-25)
         for (size_t m = 0; m < b.data.size(); ++m) {
+            if (elemMass) {
+                const auto r = rsMassRefs(rawLines_, b, m, scanFw);
+                for (int v : r.pids) if (isDead(deadPids, v)) add("PID", b.kw, b.data[m], "manual", kAdviceMass);
+                for (int v : r.nodes) if (isDead(deadNodes, v)) add("NODE", b.kw, b.data[m], "manual", kAdviceMass);
+                continue;
+            }
             auto f = heading ? std::vector<std::string>{std::to_string(std::max(0, rsHeadInt(rawLines_[b.data[m]], b.w)))} : rsCardFields(rawLines_[b.data[m]]);
-            for (size_t q = 0; q < f.size(); ++q) {
-                int v = histPart ? rsIntField(f, q) : rsDigitField(f, q);   // 집중질량 줄에는 질량(실수)이 섞여 있다
-                if (histPart && isDead(deadPids, v))
+            for (size_t q = 0; q < f.size(); ++q)
+                if (isDead(deadPids, rsIntField(f, q)))
                     add("PID", b.kw, b.data[m], "manual",
                         "층 PID 를 목록에 더하거나 `_SET` 변형으로 바꾸세요");
-                if (elemMass) {
-                    if (isDead(deadPids, v)) add("PID", b.kw, b.data[m], "manual", kAdviceMass);
-                    if (isDead(deadNodes, v)) add("NODE", b.kw, b.data[m], "manual", kAdviceMass);
-                    if (isDead(deadEids, v))  add("EID", b.kw, b.data[m], "manual", kAdviceMass);
-                }
-            }
         }
     }
 
@@ -26657,12 +26688,14 @@ void ModelAssembler::filletPidRefs(const std::map<int, int>& origToNew) {
         if (!histPart && !elemMass) continue;
         handled[bi] = true;
         for (size_t m = 0; m < b.data.size(); ++m) {
+            if (elemMass) {
+                for (int v : rsMassRefs(rawLines_, b, m, scanFw).pids) if (isOrig(v)) add("PID", b.kw, b.data[m], "manual", "집중질량을 새 파트에도 나눌지 직접 정하세요");
+                continue;
+            }
             const auto f = rsCardFields(rawLines_[b.data[m]]);
-            for (size_t q = 0; q < f.size() && (q == 0 || !histPart || !rsHas(b.kw, "_ID")); ++q) {   // 이력의 `_ID` 는 첫 칸 뒤가 제목 글이다
-                const int v = histPart ? rsIntField(f, q) : rsDigitField(f, q);                       // 집중질량 줄에는 질량(실수)이 섞여 있다
-                if (!isOrig(v)) continue;
-                add("PID", b.kw, b.data[m], "manual", histPart ? "새 PID " + std::to_string(origToNew.at(v)) + " 를 목록에 더하거나 `_SET` 변형으로 바꾸세요"
-                                                              : std::string("집중질량을 새 파트에도 나눌지 직접 정하세요"));
+            for (size_t q = 0; q < f.size() && (q == 0 || !rsHas(b.kw, "_ID")); ++q) {   // 이력의 `_ID` 는 첫 칸 뒤가 제목 글이다
+                const int v = rsIntField(f, q);
+                if (isOrig(v)) add("PID", b.kw, b.data[m], "manual", "새 PID " + std::to_string(origToNew.at(v)) + " 를 목록에 더하거나 `_SET` 변형으로 바꾸세요");
             }
         }
     }

@@ -2406,7 +2406,11 @@ $ KOOREMAPPER-PIDREF-END
 
 > **실수 꼴로 적은 번호(2026-12-28).** 번호 칸의 `40.0` · `4.0e1` 은 40 입니다 — 정수로 적은 카드와 똑같이 옮기거나 말합니다(restack · merge · fillet · cnrb2spring · place_fragment).
 > 이 전 판은 숫자 글자로만 적은 칸을 읽어, 그렇게 적은 세트 · 접촉 · 초기 속도 · 강제 운동 · 파트 이력 · 강체 묶음 · `*CONTACT_ENTITY` 가 종료 코드 0 으로 빈 파트를 가리킨 채 남았습니다.
-> 칸 뜻을 모르는 줄(`unknown` · `maybe`)과 `*ELEMENT_MASS` 는 정수로 적은 칸만 봅니다(배율 `1.0` 은 파트 1 이 아닙니다). 회귀 `test_pid_cell_real_form.py`.
+> 칸 뜻을 모르는 줄(`unknown` · `maybe`)은 정수로 적은 칸만 봅니다(배율 `1.0` 은 파트 1 이 아닙니다). 회귀 `test_pid_cell_real_form.py`.
+
+> **`*ELEMENT_MASS` 의 칸(2026-12-28).** 그 카드의 칸 표(EID · 노드 ID · MASS 16 칸 · PID, `_PART` 는 첫 칸이 PID)로 파트 칸과 노드 칸만 봅니다(restack · merge · fillet ·
+> place_fragment). 이 전 판은 10 칸으로 자른 칸을 모두 견주어 요소 번호 · 질량값 · 곡선 번호 · 세트 번호가 빈 파트나 지운 요소와 같은 수면 멀쩡한 덱을 종료 코드 1 로 끝냈고,
+> 여덟 자리 노드 번호는 칸이 어긋나 지운 노드에 붙은 질량을 말없이 남겼습니다. 회귀 `test_dead_ref_mass_cells.py`.
 
 ### `pid_refs` — 못 옮긴 자리가 남았을 때의 종료 코드
 
