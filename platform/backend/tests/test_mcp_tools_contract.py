@@ -551,7 +551,7 @@ LOCAL_WRITES = {"save_result_to_path"}
 # 읽기인데 POST 로 보내는 도구 — 본문이 커서(바꾸지 않는다는 것은 그 도구의 백엔드 시험이 잰다)
 READ_BY_POST = {"auto_check", "compare_decks", "check_pressfit_files"}
 # 읽기 표지 · GET 인데 백엔드가 부작용 하나를 내는 도구 — 설명이 그 부작용을 말해야 한다(사용자 결정 12-20 Q-E 「그대로 두고, 표지 설명에 적습니다」)
-READ_WITH_SIDE_EFFECT = {"session_lineage": ("부작용", "펼침 잡", "멱등")}
+READ_WITH_SIDE_EFFECT = {"session_lineage": ("부작용", "펼침 잡", "멱등"), "get_set_deck": ("부작용", "입력 파일로 올리는", "멱등")}
 
 
 @pytest.fixture(scope="module")
@@ -855,6 +855,32 @@ def test_the_pressfit_tools_mirror_the_rest_body(tools):
     assert all(w in make["drawn"]["description"] for w in BASIS)
     assert _mx(PressfitCheck.model_fields["files"], "max_length") == c["PRESSFIT_FILES_MAX"] and _mx(PressmapMake.model_fields["parts"], "max_length") == c["PRESSFIT_PARTS_MAX"]
     assert {make["name"]["default"], make["output"]["default"]} == {PressmapMake.model_fields["name"].default, PressmapMake.model_fields["output"].default}
+
+
+@needs_mcp
+def test_the_set_deck_tool_mirrors_the_rest_body(tools):
+    """자리마다 상세를 켜는 도구 — 인자가 REST 본문(JSON 꼴)의 칸과 같고(slots 만 choices 로 부른다), 고르는 칸과 단위의 낱말이 설명에 다 있다."""
+    from typing import get_args
+
+    from app.modules.sessions.schemas import SetDeckRefs, SlotChoice
+    c = _server_constants()
+    props = tools["build_set_deck"]["input"]["properties"]
+    assert set(props) - {"session_id", "choices"} == set(SetDeckRefs.model_fields) - {"slots"}
+    assert all(f'"{w}"' in props["choices"]["description"] for w in SlotChoice.model_fields)
+    units = next(a for a in get_args(SetDeckRefs.model_fields["deck_units"].annotation) if a is not type(None))
+    assert set(c["SET_DECK_UNITS"]) == set(get_args(units))
+    assert _mx(SetDeckRefs.model_fields["bundle_file_ids"], "max_length") == c["SET_DECK_BUNDLES_MAX"]
+
+
+@needs_mcp
+def test_the_set_deck_tool_hands_back_the_questions():
+    """골라야 할 것(422 choice_needed)은 오류 글로 줄이지 않고 needs 째 돌려준다. 다른 거절은 도구 오류다."""
+    got, path = _probe("setdeck"), "/api/v1/sessions/S1/set-deck"
+    assert got["sent"] == [["POST", path, {"files_session_id": "S2", "config_file_id": 3, "bundle_file_ids": [], "slots": {"/p/a": {"level": "full"}}}],
+                           ["POST", path, {"files_session_id": "S2", "config_file_id": 3, "bundle_file_ids": [4]}]]
+    asks = json.loads(got["asks"])
+    assert asks["state"] == "choice_needed" and asks["needs"] == [{"slot": "/p/a", "what": "level", "options": ["full"]}]
+    assert "거절" in got["refuses"] and "지문" in got["refuses"]
 
 
 @needs_mcp

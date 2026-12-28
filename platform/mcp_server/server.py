@@ -517,6 +517,8 @@ CompareDecksOut = _shape("CompareDecksOut", {
              "material_card.2.3 은 재질 카드 둘째 장의 셋째 칸, layer_order 는 층을 쌓은 차례(새 덱의 층마다 원본의 몇째 층인지), more_cells 는 줄인 칸 수.",
     "contacts": "parts 와 같은 꼴 — changed 행의 follows 가 true 면 없어진 파트 자리를 새 파트가 이어받은 것뿐이다(파트가 그대로면 null). 마찰 · 이름 · 셸의 접촉면이 "
                 "달라졌으면 friction · renamed · shloff 가, 묶는 접촉이 맞붙는 넓이(상자와 투영 면적으로 셈한 어림)가 달라졌으면 area 가 [a, b]. 접촉 표가 없는 덱이면 null.",
+    "set": "세트에서 상세를 켠 덱일 때 {slots[{slot, a, b(그 덱이 고른 상세 — 켜지 않았으면 null), same}], same_base(두 덱의 원본이 같은가)}, 아니면 null. 켠 부품은 자리와 "
+           "몸체 이름으로 짝지으며, 번호가 다르면 parts.changed 행의 pid_a 가 a 의 번호다.",
     "checks": "점검 줄 [{level(error · warn · info), code, message, pids?}] — 무엇이 왜 문제이고 어떻게 고치는지.",
 })
 PressfitCheckOut = _shape("PressfitCheckOut", {
@@ -873,6 +875,89 @@ async def derive_session_from_carryover(
         if v is not None:
             body[k] = v
     return await _post(ctx, f"/sessions/{_seg(session_id)}/derive", body)
+
+
+SET_DECK_BUNDLES_MAX = 200                                                       # 상세 켜기의 묶음 수 상한(백엔드 SetDeckRefs.bundle_file_ids)
+SET_DECK_UNITS = ("t-mm-s", "kg-mm-ms", "g-mm-ms", "kg-m-s")                       # 원본 덱의 단위(백엔드 SetDeckChoices.deck_units)
+BuildSetDeckOut = _shape("BuildSetDeckOut", {
+    "session_id": "켠 덱을 짓는 새 세션 id. 켠 자리가 없으면 원본 세션, 골라야 할 것이 있으면 null.",
+    "file_id": "켠 자리가 없을 때 원본 덱의 파일 id, 아니면 null.",
+    "job_id": "짓는 잡 id — get_job 으로 본다. 켠 자리가 없으면 null.",
+    "job_state": "queued · running · done · failed.",
+    "state": "final · draft(덱에 넣지 못한 자리가 있다 — cad_only · refit 을 사람에게 보인다) · off(켠 자리가 없어 원본 그대로) · choice_needed(아무것도 짓지 않았다 — needs 를 "
+             "사람에게 묻고 choices 에 실어 다시 부른다).",
+    "created": "새로 지었으면 true, 같은 고름으로 지은 것이 있으면 false.",
+    "base_session_id": "원본 덱이 있는 세션 id.",
+    "on": "덱에 넣는 자리 [{slot, app, item, version, level(모델 수준), pids(비우는 원본 파트 번호)}].",
+    "cad_only": "구성에서는 켰지만 덱에는 원래 메시로 두는 자리 [{slot, app, item, version, groups, why}].",
+    "refit": "부품이 바뀌어 맞추기를 다시 해야 하는 자리 — 덱에는 원래 메시다.",
+    "unused_bundles": "쓰지 않은 묶음의 파일 이름.",
+    "needs": "choice_needed 일 때 [{slot(자리 · 덱 전체면 null), what(deck · deck_units · pids · level · alone), why, options, suggest?}], 아니면 null.",
+    "parts": "파트 번호를 물을 때 원본 덱의 파트 [{pid, name}], 아니면 null.",
+})
+SetDeckOut = _shape("SetDeckOut", {
+    "session_id": "세션 id.",
+    "base_session_id": "원본 덱이 있는 세션 id(이 플랫폼에서 지은 켠 덱일 때, 아니면 null).",
+    "job": "켠 덱을 짓는 잡 {id, state …}(없으면 null).",
+    "deck": "본 덱 {file_id, filename, sha256}(주 덱을 못 정하면 null).",
+    "state": "none(켠 상세의 기록이 없다) · building · failed · off(원본에서 고친 덱 — 켠 자리 없음) · on · mismatch(기록이 있으나 덱이 그 뒤에 이 플랫폼 밖에서 바뀌었다).",
+    "record": "기록 setdeck/1 — base · deck(파일 지문), config, slots[{slot, rel, app, item, version, level, groups, pids_out, pids_in[{pid, name, body}], contacts, sets, "
+              "mass_delta_g}], cad_only, refit, later[{tool …}](켠 뒤에 거친 작업). 없으면 null.",
+    "record_file_id": "기록 파일(<덱>.setdeck.json)의 id.",
+})
+
+
+@mcp.tool(annotations=_ADD_IDEM)
+async def build_set_deck(
+    session_id: Annotated[str, Field(description="원본(세트 전체) 덱이 든 세션 id. 켠 덱의 세션을 주면 그 원본에서 다시 짓는다.")],
+    files_session_id: Annotated[str, Field(description="구성과 묶음이 올라간 세션 id — 부른 사람이 읽을 수 있는 세션이면 된다(session_id 와 같아도 된다).")],
+    config_file_id: Annotated[int, Field(ge=1, description="구성 파일(StepForge 의 setconfig/1 JSON)의 파일 id — 자리마다 원래 모양인지 상세인지가 적혀 있다.")],
+    ctx: Context,
+    bundle_file_ids: Annotated[list[int] | None, Field(max_length=SET_DECK_BUNDLES_MAX, description=(
+        f"켠 자리의 상세 묶음(부품 앱의 setdetail/1 zip) 파일 id 목록(0~{SET_DECK_BUNDLES_MAX}개). 묶음이 없는 자리는 원래 메시로 남고 cad_only 에 적힌다."))] = None,
+    choices: Annotated[dict | None, Field(description=(
+        'choice_needed 로 답한 것을 사람이 고른 값 — {"<자리>": {"pids": [원본 덱의 파트 번호], "level": "모델 수준", "alone": true(그 번호를 다른 자리와 나눠 쓰지 않는다는 확인)}}. '
+        "needs 에 나온 칸만 적는다. 같은 원본 덱에서는 다음에도 이 고름을 쓴다."))] = None,
+    deck_file_id: Annotated[int | None, Field(ge=1, description="원본 덱의 파일 id. 비우면 구성이 말한 지문의 덱, 없으면 하나뿐인 주 덱.")] = None,
+    deck_units: Annotated[Literal[SET_DECK_UNITS] | None, Field(description=f"원본 덱의 단위 — {' · '.join(SET_DECK_UNITS)}. 비우면 재질의 밀도로 보고, 못 정하면 묻는다.")] = None,
+    name: Annotated[str | None, Field(description="새 세션 이름(255 자까지). 비우면 「원본 세션 이름 — 구성 이름」.")] = None,
+) -> BuildSetDeckOut:
+    """세트 덱에서 구성이 켠 자리의 부품만 부품 앱의 상세 메시로 바꾼 새 덱을 짓는다 — 원본 세션은 그대로 둔다.
+
+    언제 — StepForge 에서 자리마다 상세를 켜고 끈 구성(setconfig/1)과 그 상세 묶음(setdetail/1)을 세션에 올린 뒤. 늘 원본 덱에서 다시 짓는다. 모두 끈
+    구성이면 짓지 않고 원본 덱을 가리킨다(state off). 끄려면 그 자리를 끈 구성으로 다시 부른다.
+
+    돌려받은 뒤 — 잡이 끝나면 새 세션의 입력 덱이 켠 덱이다. get_set_deck 으로 자리마다 무엇이 들어갔는지 보고, compare_decks(session_id 하나)로
+    원본과 견준다. state 가 draft 면 cad_only · refit 의 자리는 덱에 상세가 없다는 것을 사람에게 말한다.
+
+    choice_needed 면 값을 지어내지 말고 needs 를 사람에게 묻는다. 특히 pids(어느 파트를 바꿀지)와 alone 은 덱을 아는 사람이 정한다.
+
+    한도 — 묶음 합 1,000 MB. 같은 고름으로 다시 부르면 새로 짓지 않는다. 거절 — 묶음의 지문이 다름(bundle_mismatch), 펴 놓은 모양(not_installed), 단위(bad_units),
+    거울 배치(mirrored), 두 자리가 파트 번호를 나눠 씀(pid_shared), 이미 켠 덱(already_on), 빠진 인클루드(include_missing). 이웃과 절점을 나눠 쓰는 자리처럼
+    이음을 옮길 수 없으면 잡이 실패하고 까닭이 get_job 의 error_summary 에 있다."""
+    body: dict = {"files_session_id": files_session_id, "config_file_id": config_file_id, "bundle_file_ids": bundle_file_ids or [],
+                  **{k: v for k, v in (("slots", choices), ("deck_file_id", deck_file_id), ("deck_units", deck_units), ("name", name)) if v is not None}}
+    async with _client() as c:
+        r = await c.post(f"/sessions/{_seg(session_id)}/set-deck", json=body, headers=_forward_headers(ctx))
+    if r.status_code == 422:                      # 고를 것은 오류가 아니라 물어볼 목록이다 — 글만 남기면 후보를 잃는다
+        got = r.json()
+        data = got.get("data") if isinstance(got, dict) else None
+        if isinstance(data, dict) and data.get("error") == "choice_needed":
+            return {"state": "choice_needed", "created": False, "needs": data["needs"], "parts": data.get("parts"), "message": got.get("message")}
+    return _unwrap(r)
+
+
+@mcp.tool(annotations=_READ)
+async def get_set_deck(
+    session_id: Annotated[str, Field(description=_A_SESSION_ID)],
+    ctx: Context,
+    file_id: Annotated[int | None, Field(ge=1, description="볼 덱의 파일 id. 비우면 주 덱.")] = None,
+) -> SetDeckOut:
+    """이 덱에 어느 자리의 상세가 켜져 있는지 기록을 읽어 준다 — 자리마다 부품 앱의 항목 · 판 · 모델 수준, 비운 파트와 새 파트의 번호, 옮긴 접촉 · 세트.
+
+    켠 부품의 파트 번호는 켠 자리의 조합마다 달라진다. 결과에서 그 부품을 찾을 때는 slots 의 pids_in(몸체 이름 body)을 쓴다. 짓는 잡이 끝난 뒤 처음 부르면 켠
+    덱과 기록을 그 세션의 입력 파일로 올리는 부작용이 있다(멱등 — 콘솔에서 세션을 열어도 같다). 자리마다 상세를 켜는 것은 build_set_deck."""
+    return await _get(ctx, f"/sessions/{_seg(session_id)}/set-deck", {"file_id": file_id} if file_id is not None else None)
 
 
 VARIANT_VARIABLES_MAX = 100                     # 일괄 덱 본문 상한(백엔드 VariantsSubmit 과 같다)
@@ -1232,13 +1317,13 @@ async def compare_decks(
     place_fragment 로 넣고 견준다) · card_gone(하중 · 구속 따위 카드가 없어짐) · density_unit · modulus_unit(탄성계수 ·
     항복응력) · out_of_place · sticks_out(모델 밖) · part_gone(자리가 빔) · tied_area(묶인 넓이) · layer_order(층의 차례) ·
     contact_plane(CNTCO · SHLOFF) · part_without_elements · mass_shift · source_changed · part_alone · mass_unknown · empty_part · line_part ·
-    orphan_nodes · contacts_unknown · contacts_partial · contact_unresolved · materials_not_compared(층 · 재질 칸을 못 견줌 — 다시 올린다) · same_file.
+    orphan_nodes · contacts_unknown · contacts_partial · contact_unresolved · materials_not_compared(층 · 재질 칸을 못 견줌 — 다시 올린다) · paired_by_place · record_mismatch · same_file.
     걸린 것이 없어도 해석이 맞다는 뜻은 아니다 — 메시 품질, 곡선 · 경계 조건의 값, 묶는 접촉의 간격, 접촉의 나머지 칸,
     섹션 옵션, 셸의 법선, 빔 · 스프링 · 집중 질량의 값은 안 본다.
 
     고쳐서 다시 낼 때는 같은 원본으로 새 세션을 만들어 올린다(같은 세션에 올리면 이름에 `_1` 이 붙고 덱은 옛 파일을 쓴다).
 
-    반환: a · b · verdict · summary · totals · replaced · parts · contacts · checks. 값은 덱 단위, 두 값은 [원본, 새 덱] 차례다.
+    값은 덱 단위, 두 값은 [원본, 새 덱] 차례다.
     주 덱을 못 정하거나 계보가 없으면 422 — 메시지에 후보(큰 것부터)나 적을 인자가 있다."""
     b = {"session_id": session_id, **({"file_id": file_id} if file_id is not None else {})}
     body: dict = {"b": b, "limit": limit}

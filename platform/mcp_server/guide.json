@@ -81,13 +81,15 @@
     {
       "key": "revision_follow",
       "title": "CAD 개정 따라가기 · 설계 반복",
-      "purpose": "StepForge 의 CAD 개정 이월 계획으로 앞 모델에서 새 해석 모델(파생 세션)을 짓고 결과 요약 · 계보를 보며, 덱 변수 · 모프 기저 후보를 한꺼번에 지어 고른 후보를 모델(자식 세션)로 삼습니다.",
+      "purpose": "StepForge 의 CAD 개정 이월 계획으로 앞 모델에서 새 해석 모델(파생 세션)을 짓고 결과 요약 · 계보를 보며, 세트 덱에서 자리마다 부품 앱의 상세를 켜고 끄고, 덱 변수 · 모프 기저 후보를 한꺼번에 지어 고른 후보를 모델(자식 세션)로 삼습니다.",
       "steps": [
         "list_sessions",
         "get_session",
         "list_session_files",
         "derive_session_from_carryover",
         "session_lineage",
+        "build_set_deck",
+        "get_set_deck",
         "variant_candidates",
         "deck_variants",
         "get_job",
@@ -97,10 +99,11 @@
       "entry_tool": "session_lineage",
       "writes": [
         "derive_session_from_carryover",
+        "build_set_deck",
         "deck_variants",
         "promote_variant"
       ],
-      "note": "이월 묶음은 게이트웨이가 세션에 옮겨 둔 파일을 id 로 가리킵니다(바이트는 대화를 거치지 않습니다). 같은 열쇠의 파생 · 같은 덱의 후보 올리기는 새로 짓지 않습니다. 파생 결과는 session_lineage(summary · refusals · 놓친 펼침 잡을 겁니다), 후보 덱은 파일 종류 variant 이고 고른 것만 promote_variant 로 모델이 됩니다."
+      "note": "이월 묶음은 게이트웨이가 세션에 옮겨 둔 파일을 id 로 가리킵니다(바이트는 대화를 거치지 않습니다). 같은 열쇠의 파생 · 같은 덱의 후보 올리기는 새로 짓지 않습니다. 파생 결과는 session_lineage(summary · refusals · 놓친 펼침 잡을 겁니다), 자리마다 상세를 켜고 끈 덱은 build_set_deck 이 늘 원본 덱에서 다시 짓고, 무엇이 켜졌는지는 get_set_deck 이 말합니다. 후보 덱은 파일 종류 variant 이고 고른 것만 promote_variant 로 모델이 됩니다."
     },
     {
       "key": "auto_pipeline",

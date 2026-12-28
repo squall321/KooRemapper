@@ -16,6 +16,8 @@
   "session_lineage": {"ui": "src/modules/sessions/RevisionFollowPanel.tsx", "note": "세션 상세의 「개정 따라가기」 — 계보 · 적용 요약 · 거절 줄 쪽 · 파생 목록"},
   "deck_overview": {"ui": "src/modules/sessions/OverviewTab.tsx", "note": "세션 상세의 「개요」"},
   "compare_decks": {"ui": "src/modules/sessions/ComparePanel.tsx", "note": "세션 상세의 「덱 비교」 — 원본은 계보에서 찾고, 다른 세션의 덱도 고른다"},
+  "build_set_deck": {"ui": "src/modules/sessions/SetDeckPanel.tsx", "note": "세션 상세의 「세트 상세」 — 구성과 묶음 파일을 끌어 놓아(multipart) 같은 덱을 짓고, 골라야 할 것을 그 자리에서 고른다"},
+  "get_set_deck": {"ui": "src/modules/sessions/SetDeckPanel.tsx", "note": "세션 상세의 「세트 상세」 — 자리마다 켠 상세의 표"},
   "check_pressfit_files": {"ui": "src/modules/sessions/PressfitPanel.tsx", "note": "세션 상세의 「억지끼움」 — 부품 정보 · 설치 정보 검사"},
   "create_pressmap_config": {"ui": "src/modules/sessions/PressfitPanel.tsx", "note": "세션 상세의 「억지끼움」 — 부품마다 파트 번호와 정보를 고르고 「설정 만들기」"},
   "deck_upload_instructions": {"ui": null, "reason": "MCP 가 큰 덱 본문을 못 나르는 것을 메우는 curl 안내 글(백엔드를 부르지 않는다). 콘솔은 FilePanel 에 끌어 놓는다"},

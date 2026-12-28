@@ -517,6 +517,31 @@ def export() -> dict:
     return {"ansys": call(target="ansys", strict=True), "default": call(target="gmsh"), "unknown": call(target="nastran"), "sent": sent}
 
 
+def setdeck() -> dict:
+    """build_set_deck 이 골라야 할 것(422 choice_needed)을 needs 째 돌려주는지 — 다른 거절은 도구 오류여야 한다."""
+    import httpx
+    server = _load()
+    sent = []
+
+    def handler(req):
+        sent.append([req.method, req.url.path, json.loads(req.content)])
+        if len(sent) == 1:
+            return httpx.Response(422, json={"success": False, "message": "골라야 하는 것이 있습니다",
+                                             "data": {"error": "choice_needed", "needs": [{"slot": "/p/a", "what": "level", "options": ["full"]}]}})
+        return httpx.Response(400, json={"success": False, "message": "묶음의 지문이 다릅니다", "data": {"error": "bundle_mismatch"}})
+    server._forward_headers = lambda ctx: {}
+    server._client = lambda: httpx.AsyncClient(base_url="http://fake/api/v1", transport=httpx.MockTransport(handler))
+
+    def call(**args) -> str:
+        try:
+            r = asyncio.run(server.mcp.call_tool("build_set_deck", {"session_id": "S1", "files_session_id": "S2", "config_file_id": 3, **args}))
+        except Exception as e:  # noqa: BLE001 — SDK 가 던지는 꼴이 판마다 다르다
+            return f"거절 {e}"
+        content = r[0] if isinstance(r, tuple) else getattr(r, "content", r)
+        return content[0].text
+    return {"asks": call(choices={"/p/a": {"level": "full"}}), "refuses": call(bundle_file_ids=[4]), "sent": sent}
+
+
 def verdicts() -> dict:
     """compare_reports 가 리포트마다의 파트 값(MPa)에 서버의 결론을 붙이는지 — 여덟을 넘으면 결론을 묻지 않고, 결론을 못 받으면 까닭을 적는다."""
     import httpx
@@ -581,6 +606,8 @@ if __name__ == "__main__":
         result = auto()
     elif mode == "export":
         result = export()
+    elif mode == "setdeck":
+        result = setdeck()
     elif mode == "slim":
         result = slim()
     elif mode == "local":
