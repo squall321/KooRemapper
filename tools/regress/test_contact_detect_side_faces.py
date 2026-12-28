@@ -18,6 +18,7 @@
   D-9 ★솔리드와 거기 입힌 셸(절점을 나눈다)을 한쪽에 묶어도 입힌 자리의 면이 남는다. 솔리드 둘이 나눠 가진 면은 안쪽이라 빠진다
   D-10 휜 두 층의 틈이 허용 언저리(0.08 ~ 0.115)면 허용을 조금 넘은 조각도 남는다 — 조각마다 틈을 따로 재던 판은 감긴 층의 세그먼트 세트에 구멍을 냈다(2026-12-28 · 게시하지 않은 판만 빨갛다).
        떨어진 층(틈 0.2)에는 접촉이 없다
+  D-11 부품이 많은 덱에서도 scope: all 의 시간은 파트 하나와 나머지를 묶어 묻는 것과 같은 자리수다 — 닿은 쌍마다 큰 파트의 칸을 다시 지어 스무 배 걸렸다(2026-12-28 · 게시하지 않은 판만 빨갛다)
   D-4 끝끼리 맞댄 셸과 솔리드 옆면을 잇는 셸은 전과 같다(셸은 두께가 없는 면이라 끝의 이음을 가를 근거가 없다)
 
 usage: test_contact_detect_side_faces.py <KooRemapper 바이너리>
@@ -25,6 +26,7 @@ usage: test_contact_detect_side_faces.py <KooRemapper 바이너리>
 import math
 import os
 import sys
+import time
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -198,6 +200,18 @@ def main():
         r.check("D-10 휜 %s 두 층의 틈 0.08 ~ 0.115(허용 0.1) — 스물네 면씩 다 있다" % name, isinstance(g, list) and [len(x) for x in g] == [24, 24], g if isinstance(g, str) else [len(x) for x in g])
         g = sides(arcs(0.2, 0.2, nk))
         r.check("D-10 휜 %s 두 층의 틈 0.2 — 접촉이 없다" % name, g == [], g if isinstance(g, str) else [len(x) for x in g])
+    # D-11 — 셸 150 x 150 장의 판 위에 네 면짜리 부품 400 개를 0.05 띄워 놓는다. 같은 덱을 두 길로 물어 견주므로 기계의 빠르기와 상관없다
+    d = Deck().grid(1, (150, 150, 0), (0, 0, 0), (150, 150, 0))
+    for i in range(400):
+        x, y = i % 20 * 7.5 + 0.5, i // 20 * 7.5 + 0.5
+        d.grid(i + 2, (2, 2, 1), (x, y, 0.05), (x + 2, y + 2, 1))
+    body, took = d.text(), {}
+    for name, keys in (("all", ["scope: all"]), ("one", ["slave: {pid: 1}", "master: {pids: [%s]}" % ", ".join(str(i + 2) for i in range(400))])):
+        for _ in range(3):
+            start = time.time()
+            rc, text, _ = r.run([["action: detect", "auto_create: true", "contact_type: auto", "tolerance: 0.1"] + keys], body=body)
+            took[name] = min(took.get(name, (9e9, 0)), (time.time() - start, 0 if rc else len(contacts(text or ""))))
+    r.check("D-11 부품 400 개가 얹힌 판 — 접촉 400 쌍을 찾고, 판과 나머지를 한 번에 묻는 시간의 여덟 배 안이다", took["all"][1] == 400 and took["one"][1] == 1 and took["all"][0] < 8 * took["one"][0], took)
     return r.done()
 
 
