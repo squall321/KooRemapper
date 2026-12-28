@@ -39,6 +39,7 @@
   F-23 ★둥글림보다 낮은 벌어진 벽은 가려지지 않아 윗면에 두되 [WARN] 으로 말한다(2026-12-28 — 전엔 말이 없었다). 벽이 곧으면 옆면이고, 벽이 없는 돔 · 꺾은 판에는 말하지 않는다
   F-24 ★모서리를 둥글린 판을 45 도 넘게 기울인 것 — 끝 벽에서 판까지 매끄럽게 이어져 가르지 못하는데 말이 없었다(2026-12-28). F-4 의 각진 판처럼 [WARN] 으로 말한다
   F-25 ★발이 달린 판 — 안쪽 벽의 구배가 18 도를 넘으면 발바닥을 판의 끝으로 보아 바깥 벽을 말없이 윗면에 두었다(2026-12-28)
+  F-26 ★옆벽이 20 도 벌어진 상자를 기울인 것 — 제 축으로 세워 가른다. 넓은 아래 모서리까지 둥글렸으면 [WARN] 으로 말한다(2026-12-28 — 전엔 벽의 구배가 12 도를 넘으면 세우지 않고 말도 없었다)
 
 usage: test_surface_sides.py <KooRemapper 바이너리>
 """
@@ -402,6 +403,15 @@ def main():
             if rc or rc2 or a != s or len(a) != want or within(a, over, pos) != want or "[WARN]" in log + log2:
                 bad.append((draft, tet, rc, rc2, a and len(a), want, "[WARN]" in log))
     c.check("F-25 ★양 끝에 발이 달린 판 — 안쪽 벽이 18 · 25 도 벌어져도 발의 바깥 벽이 윗면에 들지 않는다", not bad, bad)
+    cells("F-26 ★옆벽이 20 도 벌어지고 위 모서리를 둥글린 · 각진 상자를 기울인 것", [block(20, top) + (tet, t, False) for top in (0.8, 0.4, 0.0) for t in (15.0, 20.0, 25.0) for tet in both])
+    bad = []
+    for tilt in (18.0, 25.0, 30.0):
+        for tet in both:
+            c.put("m.k", solid(*block(20, 0.8, 0.8), tet, tilt)[0])
+            logs = [pull(face) for face in ("top", "bottom")]
+            if any(g[0] or g[1] or g[2] != g[3] for g in logs) or not any(warned(g[4], "가리지 못해") and warned(g[5], "가리지 못해") for g in logs):
+                bad.append((tilt, tet, [(len(g[2]), g[4][-200:]) for g in logs]))
+    c.check("F-26 ★넓은 아래 모서리까지 둥글렸으면 세워 놓아도 가리지 못한다 — [WARN] 으로 말한다", not bad, bad[:3])
     step1 = 0.2 * math.tan(math.radians(22))
     step2 = step1 + 0.4 * math.tan(math.radians(47))
     inset, high = (step2, step1, 0.0, 0.0, 0.0, step1, step2), (0.0, 0.4, 0.6, 2.1, 3.6, 3.8, 4.2)

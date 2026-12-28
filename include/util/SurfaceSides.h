@@ -253,7 +253,8 @@ inline void findWalls(const Skin& k, const std::vector<FreeFace>& faces, const s
 // 기울인 판 · 기둥을 제 축으로 세운다 — 이어진 몸마다 위아래의 가장 넓은 평면 둘이 나란하고 옆벽이 그 축과 나란하면 법선 · 가운데 · 높이를 그 축이 z 인 자리로 돌린다
 // (2026-12-28 — 위아래 모서리를 둥글린 기둥 · 상자를 기울이면 한쪽 옆벽이 45° 에 가까워져, 옆벽을 윗면 · 아랫면에 담거나 둥글린 자리를 옆면으로 뺐다)
 // still 이 1 인 면의 몸은 그대로 둔다. 돌린 몸은 면마다 그 몸의 번호를, 아니면 0 을 돌려준다
-// 45° 넘게 기운 판이면 그 가장 넓은 평면을 over 에 적는다(모서리를 둥글리면 끝 벽에서 판까지 매끄럽게 이어져, 끝 벽이 섞였는데 말이 없었다)
+// 세우지 못한 몸은 over 에 적는다 — 1 은 45° 넘게 기운 판의 가장 넓은 평면(모서리를 둥글리면 끝 벽에서 판까지 매끄럽게 이어져, 끝 벽이 섞였는데 말이 없었다),
+// 2 는 옆벽이 12 ~ 22° 벌어지고 넓은 쪽 모서리를 둥글린 몸(세워 놓아도 벽과 둥글림을 가리지 못한다)
 inline std::vector<int> standUp(Skin& k, const std::vector<FreeFace>& faces, const std::vector<char>& still, std::vector<Vector3D>& mids, std::vector<double>& rise, std::vector<char>& over) {
     const double deg = 3.14159265358979323846 / 180.0, within45 = std::cos(44.0 * deg), facing = std::sin(1.0 * deg);
     std::vector<char> done = still, seen(faces.size(), 0);
@@ -297,14 +298,18 @@ inline std::vector<int> standUp(Skin& k, const std::vector<FreeFace>& faces, con
                 walls[(std::lround(std::atan2(k.n[i].dot(north), k.n[i].dot(east)) / (30.0 * deg)) + 12) % 12][static_cast<int>(std::lround(std::asin(h) / deg))] += k.area[i];
                 all += k.area[i];
             }
+        bool vague = false;
         bool prism = all > 0.0;                       // 방위마다 가장 넓은 옆면(45° 넘게 기운 판은 옆면의 평균)이 축과 나란하다 — 지붕 · 비탈진 몸은 어느 쪽이 위인지 이것으로 모른다
         for (const auto& [way, lean] : walls) {
-            double sum = 0.0, mean = 0.0;             // 옆면 모두 · 들린 각의 평균
-            for (const auto& [h, a] : lean) { sum += a; mean += a * h; }
+            double sum = 0.0, rising = 0.0, falling = 0.0, mean = 0.0;   // 옆면 모두 · 그 가운데 위로 · 아래로 기운 것 · 들린 각의 평균
+            for (const auto& [h, a] : lean) { sum += a; mean += a * h; (h > 0 ? rising : falling) += h ? a : 0.0; }
             const auto most = std::max_element(lean.begin(), lean.end(), [](const auto& a, const auto& b) { return a.second < b.second; });
-            if (sum > 0.05 * all && std::abs(leans ? mean / sum : most->first) > 12) prism = false;
+            if (!(sum > 0.05 * all) || std::abs(leans ? mean / sum : most->first) <= 12) continue;
+            if (leans || std::abs(most->first) > 22) prism = false;
+            else if (!((most->first > 0 ? falling : rising) < 0.01 * sum)) vague = true;
         }
         if (!prism) continue;
+        if (vague) { for (size_t i : body) over[i] = 2; continue; }
         if (leans) { for (size_t i : body) over[i] = std::abs(k.n[i].dot(up)) > std::cos(2.0 * deg); continue; }
         const double c = up.z, sine = up.cross(z).magnitude();
         auto turn = [&](const Vector3D& v) { return v * c + east.cross(v) * sine + east * (east.dot(v) * (1.0 - c)); };
@@ -479,7 +484,8 @@ std::vector<Tilted> classify(std::vector<FreeFace>& faces, const PosOf& pos, std
         struct Seen { double taken = 0.0, left = 0.0, doubt = 0.0; bool over = false; };   // 위(아래)에서 본 넓이 — doubt 는 옆에서 본 넓이
         std::map<int, Seen> byPid;
         for (size_t i = 0; i < faces.size(); ++i) {
-            if (over[i] && raised(i, s) && (faces[i].side == s || wall[i] == 1)) byPid[faces[i].pid].over = true;
+            if (over[i] == 2 && faces[i].side == s && s * n[i].z < within45) doubt[i] = 1;
+            if (over[i] == 1 && raised(i, s) && (faces[i].side == s || wall[i] == 1)) byPid[faces[i].pid].over = true;
             if (faces[i].side == s) {
                 byPid[faces[i].pid].taken += area[i] * std::abs(n[i].z);
                 if (doubt[i]) byPid[faces[i].pid].doubt += area[i] * std::hypot(n[i].x, n[i].y);
