@@ -53,8 +53,8 @@ struct Skin {
 // 둥글린 상자의 옆벽이 모두 윗면으로 나갔다). 각도 하나로는 가르지 못한다 — 80° 로 휜 판의 비탈은 윗면이고 10° 벌어진 옆벽은 옆면이다. 그래서 자리와 너비를 본다.
 //   옆벽은 반대쪽 본면에 닿는다. 닿은 줄에서 올라가며 띠를 나눈다 — 띠는 들린 각(수평에서 그 쪽으로 든 각)이 씨와 4° 안인 면들이다. 벽의 띠는 그 위 띠보다 넓고
 //   2.4 배 넘게 덜 굽었다(너비 ÷ 위 띠로 꺾인 각). 둥글림 · 공 · 휜 판은 띠마다 비슷해 남는다. 위로 28° 넘게 꺾이면 모따기라 1.5 배로 본다
-//   그보다 낮은 벽은 둥글림의 한 띠와 가려지지 않아 그대로 둔다(꺾이는 차례로 골라 보았더니 둥글린 사다리꼴의 비탈 · 짧은 다리 · 거친 돔을 뺐다)
-//   core 는 면이 딸린 본면(①), wide 는 본면의 위에서 본 넓이. 거의 벽인데 못 미친 자리 · 둥글림치고 너무 곧은 자리 · 한 띠에서 일부만 벽인 자리는 doubt 에 적는다
+//   그보다 낮은 벽은 둥글림의 한 띠와 가려지지 않아 그대로 두고 doubt 에 적는다(꺾이는 차례로 골라 뺐더니 둥글린 사다리꼴의 비탈 · 짧은 다리 · 거친 돔 · 컵의 바깥 벽을 뺐다)
+//   core 는 면이 딸린 본면(①), wide 는 본면의 위에서 본 넓이. 거의 벽인데 못 미친 자리 · 둥글림보다 낮은 벽 · 둥글림치고 너무 곧은 자리 · 한 띠에서 일부만 벽인 자리는 doubt 에 적는다
 inline void findWalls(const Skin& k, const std::vector<FreeFace>& faces, const std::vector<int>& core, const std::vector<double>& wide, const std::vector<char>& meets,
                       std::vector<char>& wall, std::vector<char>& doubt) {
     const double deg = 3.14159265358979323846 / 180.0;
@@ -217,6 +217,10 @@ inline void findWalls(const Skin& k, const std::vector<FreeFace>& faces, const s
                     else if (bands[i].steep && steep(f)) { tall += k.area[f] * std::hypot(k.n[f].x, k.n[f].y); flat += k.area[f] * s * k.n[f].z; }
                 main |= i > top && bands[i].steep && bands[i].width * 1.3 >= below;
             }
+            // 둥글림보다 낮은 벽인가 — 벽에서는 둥글림의 첫 조각까지 반 칸, 둥글림 안에서는 한 칸씩 꺾인다. 바닥이 두께보다 좁은 컵 · 뭉툭한 다리도 그래서 빼지 않고 적기만 한다
+            if (top < 0 && bands.size() > 1 && bands[0].steep && bands[0].lift < 7.0 && bands[1].bend > 1.6 * bands[0].bend && bands[1].bend < 2.6 * bands[0].bend &&
+                (bands.size() < 3 || !bands[2].steep || std::max(bands[1].bend, bands[2].bend) < 1.3 * std::min(bands[1].bend, bands[2].bend)))
+                for (size_t f : bands[0].faces) doubt[f] = 1;
             if (nearly > top || (main && tall > 3.5 * flat))
                 for (size_t i = top + 1; i < bands.size(); ++i)
                     for (size_t f : bands[i].faces)
@@ -472,7 +476,7 @@ std::vector<Tilted> classify(std::vector<FreeFace>& faces, const PosOf& pos, std
                 (wall[i] ? byPid[faces[i].pid].taken : byPid[faces[i].pid].left) += area[i] * std::abs(n[i].z);
         for (const auto& [pid, seenArea] : byPid) {
             Tilted t{pid, s, 0, 0, seenArea.left <= seenArea.taken && firsts.count({pid, s}) > 0};
-            if (t.unsure && !(seenArea.doubt > 0.05 * seenArea.taken)) continue;
+            if (t.unsure && !(seenArea.doubt > 0.01 * seenArea.taken)) continue;
             for (size_t i = 0; i < faces.size(); ++i) {
                 if (t.unsure) {
                     if (faces[i].pid == pid && faces[i].side == s) { ++t.all; t.steep += doubt[i] != 0; }

@@ -36,6 +36,7 @@
   F-21 ★폭이 두께의 두 배쯤인 평판의 끝을 60 ~ 88 도로 꺾은 ㄷ 꼴 · 한쪽만 꺾은 ㄱ 꼴 · 눌러 만든 컵 — 다리와 벽이 윗면 · 아랫면에 남는다(2026-12-28 — 전엔 다리의 끝 벽이 반대쪽
        본면으로 보여 다리를 옆벽으로 뺐다 · 말이 없었다)
   F-22 ★두께가 반지름의 0.4 배 · 0.6 배인 두꺼운 호의 끝 벽도 옆면이다(2026-12-28 — 전엔 겉면이 끝 벽의 두 배가 넘을 때만 갈라, 끝 벽이 말없이 윗면에 남았다)
+  F-23 ★둥글림보다 낮은 벌어진 벽은 가려지지 않아 윗면에 두되 [WARN] 으로 말한다(2026-12-28 — 전엔 말이 없었다). 벽이 곧으면 옆면이고, 벽이 없는 돔 · 꺾은 판에는 말하지 않는다
 
 usage: test_surface_sides.py <KooRemapper 바이너리>
 """
@@ -343,6 +344,27 @@ def main():
     keeps("F-21 ★한쪽만 꺾은 ㄱ 꼴 — 60 · 75 · 85 도, 위로 · 아래로", [lip(q * way, 2.0) + (tet, False) for q in (60, 75, 85) for way in (1, -1) for tet in both], ("top", "bottom"))
     keeps("F-21 ★벽이 80 · 85 도로 선 컵 — 안쪽은 윗면, 바깥은 아랫면이다", [lip(q, 1.0, 1) + (tet, True) for q in (80, 85) for tet in both], ("top", "bottom"))
     keeps("F-19 바닥이 평평한 거친 돔 — 맨 아래 고리도 윗면이다", [((24, 4, 1), dome, tet, True) for tet in both], ("top",))
+
+    def tablet(draft, high, parts):                         # 반지름 6 의 원판(가운데 구멍 1) — 바깥 벽은 높이 high 로 draft 도 기울고, 위 모서리는 그 벽에 접하는 반지름 1 의 호 parts 조각이다
+        rim = [(6 + x, z) for x, z, _ in path(90 + draft, [(1, high, 0), (parts, 1.0, 90 - draft)])][::-1]
+        over, under = [(1.0 + v, rim[0][1]) for v in (0, 1, 2)] + rim[:-1], [(1.0 + v, 0.0) for v in (0, 1, 2)] + [(x, 0.0) for x, _ in rim[:-2]] + [(6.0, 0.0)]
+        return (24, len(over) - 1, 1), lambda i, j, k: ((under, over)[k][j][0] * math.cos(math.pi * i / 12), (under, over)[k][j][0] * math.sin(math.pi * i / 12), (under, over)[k][j][1])
+    got = []
+    for draft, high, parts in ((3, 0.2, 4), (6, 0.3, 4), (6, 0.1, 6), (0, 0.2, 4)):
+        for tet in both:
+            n, at = tablet(draft, high, parts)
+            text, over, _ = solid(n, at, tet, 0.0, True)
+            c.put("m.k", text)
+            rc, rc2, a, s, log, log2 = pull("top")
+            want = n[0] * n[1] * (2 if tet else 1)
+            got.append((draft, tet, rc, rc2, a == s, a and within(a, over, Deck(c.path("m.k")).nodes) == want, *(warned(q, "PID 1", "가리지 못해") for q in (log, log2)), a and len(a) - want))
+    c.check("F-23 ★반지름 1 의 둥글림 아래 높이 0.1 ~ 0.3 의 벌어진 벽 — 윗면은 다 들고 [WARN] 이 있다. 벽이 곧으면 옆면이고 말이 없다",
+            all(g[2:6] == (0, 0, True, True) and g[6:8] == ((True, True) if g[0] else (False, False)) and (g[0] or g[8] == 0) for g in got), got)
+    quiet = []
+    for (n, at), tet, ring in [((24, 4, 1), tet, True) and (((24, 4, 1), dome), tet, True) for tet in both] + [(brace(q, 0.8), tet, False) for q in (75, 85) for tet in both] + [(lip(85, 1.0, 1), False, True)]:
+        c.put("m.k", solid(n, at, tet, 0.0, ring)[0])
+        quiet += [(n, tet, face) for face in ("top", "bottom") for g in [pull(face)] if "가리지 못해" in g[4] + g[5]]
+    c.check("F-23 벽이 없는 돔 · 꺾은 판 · 컵에는 그 [WARN] 이 없다", not quiet, quiet)
     step1 = 0.2 * math.tan(math.radians(22))
     step2 = step1 + 0.4 * math.tan(math.radians(47))
     inset, high = (step2, step1, 0.0, 0.0, 0.0, step1, step2), (0.0, 0.4, 0.6, 2.1, 3.6, 3.8, 4.2)
