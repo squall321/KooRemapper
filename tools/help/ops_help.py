@@ -2928,6 +2928,8 @@ report: extract_report.json
           "  접촉 · 다른 구속 · 하중 · 경계 카드는 여전히 싣지 않고 리포트의 dropped_keywords 에 센다",
           "실은 재질 · 섹션 · 요소가 가리키는 *DEFINE_COORDINATE_* · _VECTOR · _SD_ORIENTATION 과 그 정의의 절점 · 좌표계도 싣는다(2026-12-28 — 전엔 버리고",
           "  「미정의 참조 0」 이라 했다). 그 절점이 고른 파트에 붙어 있지 않으면 [WARN] — 전체 모델에서 돌던 축이 뽑은 덱에서는 돌지 않는다. 리포트의 axes 에 적는다",
+          "실은 카드가 가리키는 상자(*DEFINE_BOX · _LOCAL — *CONTROL_REFINE_* · *CONTROL_SPH · *DATABASE_ALE_MAT · *SECTION_SOLID_SPG …)와 점용접 재질(*MAT_100_DA)의",
+          "  CON_ID 가 가리키는 *DEFINE_CONNECTION_PROPERTIES · _ADD 도 싣는다(2026-12-28 — 전엔 버려 산출이 없는 번호를 가리켰다)",
           "번호 칸은 실수 꼴로 적은 정수(40.0 · 4e1)와 *PARAMETER 의 값(&p · <p+1>)도 그 번호로 읽는다(2026-12-28 — 전엔 그렇게 적은 요소 · 세트 멤버 · 재질이",
           "  말없이 빠졌다). 값을 정하지 못한 칸은 [WARN] 으로 파일:줄 · 키워드 · 까닭을 말하고 리포트의 unresolved_cells 에 적는다",
           "★`*INCLUDE` 를 **펼쳐 넣는다** — 2.32GB 급 덱은 거의 늘 인클루드로 쪼개져 있고,",

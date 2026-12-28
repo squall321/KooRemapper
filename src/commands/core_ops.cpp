@@ -1895,8 +1895,9 @@ int runInfo(const std::string& meshFile, const ConsoleOutput& console, bool stri
             }
             axes.finish();
             for (const auto& r : axes.undefined())
-                ref.suspect.push_back({(int)r.line + 1, r.kw, std::string("가리키는 ") + axisrefs::label(r.kind) + " " + std::to_string(r.id) + " 의 *DEFINE 을 덱에서 못 찾았습니다 — " +
-                    (inclClosure.complete() ? "" : "읽지 못한 *INCLUDE 안에도 없으면 ") + "그 방향이 정해지지 않습니다"});
+                if (r.kind != 'b' && r.kind != 'w')   // 상자 · 점용접 연결은 extract-parts 만 본다
+                    ref.suspect.push_back({(int)r.line + 1, r.kw, std::string("가리키는 ") + axisrefs::label(r.kind) + " " + std::to_string(r.id) + " 의 *DEFINE 을 덱에서 못 찾았습니다 — " +
+                        (inclClosure.complete() ? "" : "읽지 못한 *INCLUDE 안에도 없으면 ") + "그 방향이 정해지지 않습니다"});
         }
         // 옛 merge 가 쓴 열팽창 카드(2026-12-23 전) — LS-DYNA 는 첫 칸을 PID 로, MULT 1.0 을 계수로 읽는다. 표기로만 알아보니 단정하지 않는다
         for (const auto& e : mergemat::expansions(refLines, deckFieldWidth(rawLines)))
