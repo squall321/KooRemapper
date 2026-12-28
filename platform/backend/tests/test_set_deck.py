@@ -1,5 +1,5 @@
 # 자리마다 부품 앱의 상세를 켠 덱 — 구성(setconfig/1)과 묶음(setdetail/1)으로 새 세션에 짓고, 기록(setdeck/1)을 두고 잇는다
-"""규격 HWAXPortal docs/forge-cad/contract.md(0.3.6) 7절과 9절의 덱 쪽 시험. 계획 docs/01-plan/features/setdeck-1228.plan.md.
+"""규격 HWAXPortal docs/forge-cad/contract.md(0.3.9) 7절과 9절의 덱 쪽 시험. 계획 docs/01-plan/features/setdeck-1228.plan.md.
 
 덱과 조각은 회귀 시험(tools/regress/test_place_fragment*.py)의 것을 쓴다. 잡은 실제 바이너리로 `_execute` 를 직접 돌린다.
 """
@@ -600,6 +600,62 @@ async def test_a_record_that_does_not_know_the_place_is_read_and_compared_by_app
         await _drop([u])
 
 
+async def test_a_part_that_stands_for_several_bodies_keeps_a_row_for_each(db):
+    """적층 셸 · 등가 판 — 파트 하나가 몸체 여럿이다(규격 0.3.9). 몸체마다 한 줄을 적고, 한 몸체를 끈 구성과 견주어도 같은 파트다."""
+    def sheet(version, *names):
+        def named(doc):
+            doc["bodies"] = [{"name": n, "group": "body", "body_uid": f"uid-{n}"} for n in (*names, "lid")]
+        return bundle(version=version, edit=named, parts=[{"pid": 1, "body": n} for n in (*names, names[0])] + [{"pid": 2, "body": "lid"}])      # 같은 줄이 두 번 와도 한 줄이다
+    u, base = await with_phone(db)
+    try:
+        full, bare = sheet(3, "graphite_1", "graphite_2", "adhesive_1"), sheet(4, "graphite_1", "graphite_2")
+        got, _, rec = await made(db, u, base.id, config(slot(LEFT, full)), full)
+        (row,) = rec["slots"]
+        assert row["pids_in"] == [{"pid": 42, "name": "chip 1", "body": n, "body_uid": f"uid-{n}"} for n in ("graphite_1", "graphite_2", "adhesive_1")] + [
+            {"pid": 43, "name": "chip 2", "body": "lid", "body_uid": "uid-lid"}]
+        assert row["mass_delta_g"] == pytest.approx((32 * 8.9e-9 - 32 * 7.8e-9) * 1e6, rel=1e-4)              # 질량은 파트마다 한 번
+        at = "/phone 상세/set.step/frame/left/"
+        uids = {at + n: f"uid-{n}" for n in ("graphite_1", "graphite_2", "adhesive_1", "lid")}
+        assert core.body_pids(rec, uids) == ({p: [43 if p.endswith("lid") else 42] for p in uids}, [])
+        less, _, rec2 = await made(db, u, base.id, config(slot(LEFT, bare)), bare)
+        assert core.same_parts(rec, rec2) == {42: 42, 43: 43}
+        r = await _call(u, "POST", "/deck-compare", json={"a": {"session_id": got["session_id"]}, "b": {"session_id": less["session_id"]}})
+        parts = r.json()["data"]["parts"]
+        assert (parts["removed"]["total"], parts["added"]["total"], parts["changed"]["total"]) == (0, 0, 0), parts
+        assert [p["pid"] for p in core.lost_parts(rec, {})] == [42, 43]                                       # 남지 않은 파트도 번호마다 한 번만 말한다
+    finally:
+        await _drop([u])
+
+
+async def test_parts_are_paired_only_one_to_one():
+    """모델 수준이 다르면 한 파트가 다른 덱의 여러 파트다 — 짝지으면 한쪽의 파트가 표와 질량의 합에서 사라진다."""
+    def record(*rows, mark=None, name="part {}"):
+        return {"slots": [{"slot": "/p/a", "rel": "a", "deck_sha256": mark, "pids_in": [{"pid": pid, "name": name.format(pid), "body": body} for pid, body in rows]}]}
+    one, split = record((42, "g1"), (42, "g2"), (43, "lid")), record((52, "g1"), (53, "g2"), (54, "lid"))
+    assert core.same_parts(one, split) == {43: 54} and core.same_parts(split, one) == {54: 43}
+    # 몸체 하나가 파트 여럿으로 나뉜 쪽 — 그 파트들도 짝이 없다
+    cut = record((62, "g1"), (63, "g1"), (62, "g2"), (64, "lid"))
+    assert core.same_parts(one, cut) == {43: 64} and core.same_parts(cut, one) == {64: 43}
+    assert core.same_parts(one, record((72, "g2"), (72, "glue"), (73, "lid"))) == {42: 72, 43: 73}            # 몸체가 늘고 줄어도 하나씩이면 같은 파트다
+    # 적층 셸 — 파트가 여럿이고 파트마다 층이 다 들어 있다. 제목이 모두 맞아야 짝이다
+    def zones(first, layers, mark, names=("zone a", "zone b", "zone c")):
+        got = record(*((first + n, body) for n in range(3) for body in layers), mark=mark)
+        for p in got["slots"][0]["pids_in"]:
+            p["name"] = names[p["pid"] - first]
+        return got
+    full, bare = zones(42, ("pi", "cu", "glue"), "f1"), zones(52, ("pi", "cu"), "f2")
+    assert core.same_parts(full, zones(62, ("pi", "cu", "glue"), "f1")) == {42: 62, 43: 63, 44: 64} and core.same_parts(full, bare) == {42: 52, 43: 53, 44: 54}
+    assert core.same_parts(full, zones(52, ("pi", "cu"), "f2", ("zone c", "zone a", "zone b"))) == {42: 53, 43: 54, 44: 52}
+    assert core.same_parts(full, zones(52, ("pi", "cu"), "f2", ("zone a", "zone b", "zone d"))) == {}
+    # 제목이 겹치면 같은 조각일 때만 적힌 차례로 짝짓는다
+    alike = ("zone", "zone", "zone")
+    assert core.same_parts(zones(42, ("pi", "cu"), "f1", alike), zones(52, ("sheet",), "f1", alike)) == {42: 52, 43: 53, 44: 54}       # 몸체를 나눠 부르는 법만 다르다
+    assert core.same_parts(zones(42, ("pi",), "f1", alike), zones(52, ("pi",), "f1", alike)) == {42: 52, 43: 53, 44: 54}
+    assert core.same_parts(zones(42, ("pi",), "f1", alike), zones(52, ("pi",), "f2", alike)) == core.same_parts(zones(42, ("pi",), None, alike), zones(52, ("pi",), None, alike)) == {}
+    pairs, on_a, on_b = core.pairing(one, split)
+    assert (pairs, on_a, on_b) == ({43: 54}, {42, 43}, {52, 53, 54})
+
+
 async def test_pressing_a_switched_on_deck_finds_the_bodies_in_its_record(db):
     """설치 정보의 상세 몸체(body_uid) — 덱의 파트 번호를 적지 않아도 켠 덱의 기록에서 찾는다. 기록이 덱과 맞지 않으면 쓰지 않고 말한다."""
     u, base = await with_phone(db)
@@ -857,7 +913,9 @@ async def test_one_bundle_in_many_places_stays_small():
         return core.make_plan(conf, [got], base_sha="0", base_parts=None, deck_units="t-mm-s")
     got = plan(4, edit=lambda d: d["decks"][0].update(parts=many))
     assert len(got.on) == 4 and len({id(s["bodies"]) for s in got.on}) == 1 and len(got.on[0]["bodies"]) == core.BODIES_MAX
-    for places, edit, error in ((5, lambda d: d["decks"][0].update(parts=many), "too_large"), (1, lambda d: d["decks"][0].update(parts=[*many, many[0]]), "unreadable"),
+    layered = [{"pid": 1, "body": p["body"]} for p in many]                                  # 파트 하나에 몸체 5,000개 — 한도는 번호가 아니라 줄로 센다
+    assert len(plan(1, edit=lambda d: d["decks"][0].update(parts=[*many, *layered])).on) == 1  # 몸체는 5,000개여도 줄은 더 많을 수 있다
+    for places, edit, error in ((5, lambda d: d["decks"][0].update(parts=many), "too_large"), (5, lambda d: d["decks"][0].update(parts=layered), "too_large"), (1, lambda d: d["decks"][0].update(parts=many * 4 + many[:1]), "unreadable"),
                                 (1, lambda d: d["decks"][0].update(extra_file="detail_full.k"), "unreadable"), (1, lambda d: d.update(decks=d["decks"] * (core.DECKS_MAX + 1)), "unreadable")):
         with pytest.raises(core.SetDeckError) as e:
             plan(places, edit=edit)
@@ -882,7 +940,7 @@ async def test_a_bundle_as_large_as_the_contract_allows_is_read():
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("setdetail.json", json.dumps(doc, ensure_ascii=False, indent=2))
     got = core.read_bundle(buf, "b.zip")
-    assert len(got.doc["decks"]) == 4 and got.doc["decks"][0]["bodies"]["1"] == {"body": bodies[0]["name"], "body_uid": bodies[0]["body_uid"]}
+    assert len(got.doc["decks"]) == 4 and got.doc["decks"][0]["bodies"]["1"] == [{"body": bodies[0]["name"], "body_uid": bodies[0]["body_uid"]}]
     print("setdetail.json", got.size)
 
 

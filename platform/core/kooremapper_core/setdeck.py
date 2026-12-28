@@ -1,5 +1,5 @@
 # 켠 자리만 상세로 바뀌는 덱 — 구성(setconfig/1)과 묶음(setdetail/1)을 읽어 place_fragment 인자를 짓고, 켠 덱의 기록(setdeck/1)을 짓고 잇는다
-"""규격의 정본은 HWAXPortal `docs/forge-cad/contract.md` 다(0.3.6 — 3절 decks · 4절 · 7절). DB 와 파일 자리는 백엔드 `modules/sessions/setdeck.py` 가 맡는다.
+"""규격의 정본은 HWAXPortal `docs/forge-cad/contract.md` 다(0.3.9 — 3절 decks · 4절 · 7절). DB 와 파일 자리는 백엔드 `modules/sessions/setdeck.py` 가 맡는다.
 
 - 덱은 늘 원본에서 짓고, 자리는 `path` 의 글자 순서로 넣는다. 같은 고름이면 같은 덱이다.
 - 덱에 넣지 못한 자리는 셋으로 가른다. `cad_only`(조각이 없거나 고름이 다르거나 놓을 자리를 모름 — 원래 메시로 두고 까닭을 적는다),
@@ -241,18 +241,21 @@ def _deck_row(d: dict, what: str, uid: dict) -> dict:
         raise SetDeckError("unreadable", f"{what} 의 덱 {level} — frame 은 world 나 own 이어야 합니다")
     extra = d.get("extra_file")
     parts = d.get("parts") or []
-    if not isinstance(parts, list) or len(parts) > BODIES_MAX:
-        raise SetDeckError("unreadable", f"{what} 의 덱 {level} — parts 는 {BODIES_MAX}줄까지의 목록이어야 합니다")
+    if not isinstance(parts, list) or len(parts) > ROWS_MAX:            # (파트, 몸체)마다 한 줄이라 몸체의 수보다 많을 수 있다
+        raise SetDeckError("unreadable", f"{what} 의 덱 {level} — parts 는 {ROWS_MAX}줄까지의 목록이어야 합니다")
     parts = [(p["pid"], _label(p.get("body"))) for p in parts if isinstance(p, dict) and isinstance(p.get("pid"), int)]
     if extra and extra == d.get("file"):
         raise SetDeckError("unreadable", f"{what} 의 덱 {level} — file 과 extra_file 이 같은 파일입니다")
     if extra and not d.get("extra_sha256"):
         raise SetDeckError("unreadable", f"{what} 의 덱 {level} — extra_file 의 지문(extra_sha256)이 없습니다")
+    bodies: dict[str, list[dict]] = {}                    # 파트 하나가 몸체 여럿일 수 있다(적층 셸 · 등가 판)
+    for pid, body in dict.fromkeys(parts):
+        bodies.setdefault(str(pid), []).append({"body": body, "body_uid": uid.get(body) if body else None})
     return {"level": level, "file": _file_name(d.get("file"), f"{what} 의 덱 {level} file"),
             "extra_file": _file_name(extra, f"{what} 의 덱 {level} extra_file") if extra else None,
             "sha256": str(d.get("sha256") or "").lower(), "extra_sha256": str(d["extra_sha256"]).lower() if extra else None, "units": UNITS[d["units"]], "frame": d["frame"],
             "groups": _words(d.get("groups") or [], f"{what} 의 덱 {level} groups"), "placement": matrix(d.get("placement"), f"{what} 의 덱 {level}"),
-            "bodies": {str(pid): {"body": body, "body_uid": uid.get(body) if body else None} for pid, body in parts}}
+            "bodies": bodies}
 
 
 def stand(detail: dict, doc: dict, deck: dict) -> list[float] | None:
@@ -352,7 +355,7 @@ def make_plan(config: dict, bundles: list[Bundle], *, base_sha: str, base_parts:
     if missing:
         text = ", ".join(f"{m['slot']}({'지문이 다름' if m['why'] == 'sha256' else '묶음이 없음'})" for m in missing[:5])
         raise SetDeckError("bundle_mismatch", f"켠 자리의 묶음이 구성과 맞지 않습니다 — {text}", bundles=missing)
-    if (rows := sum(len(s["bodies"]) for s in plan.on)) > ROWS_MAX:
+    if (rows := sum(len(b) for s in plan.on for b in s["bodies"].values())) > ROWS_MAX:
         raise SetDeckError("too_large", f"켠 자리의 몸체를 모두 더하면 {rows:,}개입니다. {ROWS_MAX:,}개까지 한 덱에 켤 수 있습니다")
     taken: dict[int, str] = {}
     for s in plan.on:
@@ -401,11 +404,11 @@ def build_record(note: dict, report: dict, *, base: list[tuple[str, str]], deck:
     for s in note["slots"]:
         got = results[s["key"]]
         came, went = got["new_parts"], got["removed_parts"]
-        body = lambda p: s["bodies"].get(str(p["fragment_pid"])) or {"body": None, "body_uid": None}
+        bodies = lambda p: s["bodies"].get(str(p["fragment_pid"])) or [{"body": None, "body_uid": None}]
         whole = gram is not None and all(isinstance(p.get("mass"), (int, float)) for p in came + went)
         rows.append({**{k: s[k] for k in ("slot", "rel", "app", "item", "version", "level", "groups", "deck_sha256")},
                      "pids_out": [{"pid": p["pid"], "name": p["title"]} for p in went],
-                     "pids_in": [{"pid": p["pid"], "name": p["title"], **body(p)} for p in came],
+                     "pids_in": [{"pid": p["pid"], "name": p["title"], **b} for p in came for b in bodies(p)],
                      "contacts": _cards(got["references"], "*CONTACT"), "sets": _cards(got["references"], "*SET_"),
                      "mass_delta_g": float(f"{(sum(p['mass'] for p in came) - sum(p['mass'] for p in went)) * gram:.6g}") if whole else None})
     return {"schema": RECORD, "made_by": {"app": "dynaforge", "commit": commit}, "base": files_block(base), "deck": files_block(deck),
@@ -449,12 +452,12 @@ def tells(record: dict | None, files: list[tuple[str, str]]) -> bool:
 
 
 def lost_parts(record: dict, parts: dict[int, str]) -> list[dict]:
-    """기록의 켠 부품 가운데 이 덱에 번호와 이름까지 남아 있지 않은 것."""
+    """기록의 켠 부품 가운데 이 덱에 번호와 이름까지 남아 있지 않은 것 — 몸체가 여럿인 파트도 한 줄이다."""
     def same(a: str | None, b: str | None) -> bool:
         a, b = (a or "").strip(), (b or "").strip()
         # UTF-8 이 아닌 제목은 보고서와 덱의 표가 다르게 푼다(깨진 글자 · Latin-1) — 그때는 ASCII 글자만 견준다
         return a == b or "\ufffd" in b and _ascii(a) == _ascii(b)
-    return [p for s in record["slots"] for p in s["pids_in"] if p["pid"] not in parts or not same(parts[p["pid"]], p.get("name"))]
+    return list({p["pid"]: p for s in record["slots"] for p in s["pids_in"] if p["pid"] not in parts or not same(parts[p["pid"]], p.get("name"))}.values())
 
 
 def _ascii(v: str) -> str:
@@ -512,15 +515,51 @@ def off_record(files: list[tuple[str, str]], commit: str | None) -> dict:
 # ── 견주기 ─────────────────────────────────────────────────────────────
 
 def same_parts(a: dict | None, b: dict | None) -> dict[int, int]:
-    """두 켠 덱에서 같은 상세의 부품 — {a 의 PID: b 의 PID}. 열쇠는 자리(rel)와 몸체 이름이다(번호는 구성마다 달라진다). 몸체 이름이 없으면 제목으로 본다."""
+    """두 켠 덱에서 같은 상세의 부품 — {a 의 PID: b 의 PID}. 자리(rel)가 같고 몸체 이름으로 이어지는 파트다(번호는 구성마다 달라진다). 몸체 이름이 없으면 제목으로 본다.
+
+    같은 조각을 넣었으면 적힌 차례가 곧 짝이다. 조각이 다르면 한 파트에 몸체가 여럿이고 한 몸체가 파트 여럿에 들 수 있다(적층 셸). 여럿이 이어지면 제목까지 모두 맞을
+    때만 짝짓는다 — 모델 수준이 달라 한 파트가 저쪽의 여러 파트이면 짝이 없다. 짝은 늘 일대일이다(둘이 하나로 가면 견주는 쪽에서 파트 하나가 사라진다)."""
     def index(r: dict | None) -> dict:
-        out: dict = {}
+        places: dict = {}                                                # 자리 → (조각의 지문들, {PID: (제목, 몸체 이름들)})
         for s in (r or {}).get("slots") or []:
+            marks, parts = places.setdefault(place_key(s), ([], {}))
+            marks.append(s.get("deck_sha256"))
             for p in s["pids_in"]:
-                out.setdefault((place_key(s), p.get("body") or p.get("name")), []).append(p["pid"])
-        return {k: v[0] for k, v in out.items() if k[1] and len(v) == 1}
-    x, y = index(a), index(b)
-    return {x[k]: y[k] for k in x if k in y}
+                parts.setdefault(p["pid"], (p.get("name") or "", set()))[1].add(p.get("body") or p.get("name"))
+        return places
+    x, y, out = index(a), index(b), {}
+    for place in (k for k in x if k in y):
+        (marks_a, left), (marks_b, right) = x[place], y[place]
+        if marks_a == marks_b and None not in marks_a and [n for n, _ in left.values()] == [n for n, _ in right.values()]:
+            out.update(zip(left, right))
+            continue
+        for i, j in _joined(left, right):
+            i, j = sorted(i, key=lambda n: left[n][0]), sorted(j, key=lambda n: right[n][0])
+            names = [left[n][0] for n in i]
+            if len(i) == len(j) == 1 or len(set(names)) == len(names) and names == [right[n][0] for n in j]:
+                out.update(zip(i, j))
+    return out
+
+
+def _joined(left: dict, right: dict) -> list[tuple[list[int], list[int]]]:
+    """몸체 이름으로 이어진 파트의 묶음마다 (왼쪽 PID, 오른쪽 PID) — 적힌 차례대로."""
+    holds: dict = {}
+    order = [(side, pid) for side, parts in enumerate((left, right)) for pid in parts]
+    for side, pid in order:
+        for body in (left, right)[side][pid][1] - {None}:
+            holds.setdefault(body, []).append((side, pid))
+    rank, seen, out = {at: n for n, at in enumerate(order)}, set(), []
+    for first in order[:len(left)]:
+        todo, got = [first], []
+        while todo:
+            if (at := todo.pop()) not in seen:
+                seen.add(at)
+                got.append(at)
+                for body in (left, right)[at[0]][at[1]][1]:
+                    todo += holds.pop(body, [])                      # 한 몸체는 한 번만 따라간다
+        got.sort(key=rank.__getitem__)
+        out.append(([pid for side, pid in got if side == 0], [pid for side, pid in got if side == 1]))
+    return [row for row in out if row[0] and row[1]]
 
 
 def pairing(a: dict | None, b: dict | None) -> tuple[dict[int, int], set[int], set[int]]:

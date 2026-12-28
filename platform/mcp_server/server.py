@@ -903,7 +903,7 @@ SetDeckOut = _shape("SetDeckOut", {
     "deck": "본 덱 {file_id, filename, sha256}(주 덱을 못 정하면 null).",
     "state": "none(켠 상세의 기록이 없다) · building · failed · off(원본에서 고친 덱 — 켠 자리 없음) · on · mismatch(기록이 있으나 덱이 그 뒤에 이 플랫폼 밖에서 바뀌었다).",
     "record": "기록 setdeck/1 — base · deck(파일 지문), config, slots[{slot, rel, app, item, version, level, groups, pids_out, pids_in[{pid, name, body}], contacts, sets, "
-              "mass_delta_g}], cad_only, refit, later[{tool …}](켠 뒤에 거친 작업). 자리를 모르는 기록은 slot · rel 이 null. 없으면 null.",
+              "mass_delta_g}], cad_only, refit, later[{tool …}](켠 뒤에 거친 작업). pids_in 은 (파트, 몸체)마다 한 줄이라 몸체가 여럿인 파트는 같은 pid 가 되풀이된다. 자리를 모르는 기록은 slot · rel 이 null. 없으면 null.",
     "record_file_id": "기록 파일(<덱>.setdeck.json)의 id.",
 })
 

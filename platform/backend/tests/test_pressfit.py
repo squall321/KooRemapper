@@ -430,6 +430,25 @@ def test_bodies_of_details_take_the_numbers_of_the_deck_record():
     assert told["ready"] and told["config"]["seats"][0]["order"] == [20, 31, 30, 40]
 
 
+def test_bodies_that_share_one_part_stop_only_the_seat_they_are_in():
+    """적층 셸 — 덱의 파트 하나가 몸체 여럿이다. 그 층을 누르는 자리만 까닭과 함께 멈추고, 다른 자리는 그대로 짓는다."""
+    far = {"P8": ("/판/시트/graphite_1", "thin"), "P9": ("/판/시트/adhesive_1", "thin")}
+    deck = {path: [80] for path, _ in far.values()}
+    got = build(read_install(roles=far), bodies=deck)
+    assert got["ready"] and got["config"] == build()["config"] and fields(got["warnings"]) == {"setinstall: columns"}, got["needs"]      # 견본의 표에 없는 부품이라는 말뿐이다
+    # 파트가 여럿이고 파트마다 층이 다 든 셸도 같다
+    zones = build(read_install(roles=far), bodies={path: [80, 81] for path in deck})
+    assert zones["ready"] and zones["config"] == build()["config"] and fields(zones["warnings"]) == {"setinstall: columns"}
+    rows = [("P1", -1.0, 0.0), ("P8", 0.0, 0.02), ("P9", 0.02, 0.05), ("P3", 0.0, 0.30), ("P5", 0.30, 1.0)]
+    frame, _, soft, _, glass = slots()
+    got = build(read_install(rows=rows, roles=far), [frame, soft, glass], bodies=deck)
+    (need,) = got["needs"]
+    assert not got["ready"] and need["field"] == "/판/시트/graphite_1: pids" and "파트 80 하나가 몸체 2개(/판/시트/graphite_1, /판/시트/adhesive_1)" in need["text"]
+    # 기록에 없는 겹침은 사람이 잘못 적은 것이다 — 앞과 같이 묻는다
+    wrong = build(rows=slots(high=config.Slot("/판/테이프 위", [20], tape("T-2"))))
+    assert fields(wrong["needs"]) == {"/판/테이프 위: pids"} and "도 씁니다" in wrong["needs"][0]["text"]
+
+
 def test_bodies_are_found_by_the_end_of_the_path():
     """지은 과제의 path 는 맨 앞 과제 이름만 다르다. 과제 이름에 / 가 들 수 있어 rel 과 몸체 이름으로 끝을 맞춘다."""
     body = lambda pid, name, uid: {"pid": pid, "name": name, "body": name, "body_uid": uid}

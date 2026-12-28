@@ -2,7 +2,7 @@
 
 바탕 — 가지 `fix-1228`(`bfd5cd29`)에서 나눈 `setdeck-1228`.
 사용자 지시(2026-12-28, 포털 창에서) — 부품 앱의 플랫 모델에 있는 상세를 세트 모델에 넣을 수도, 안 넣을 수도 있어야 한다.
-규격의 정본은 HWAXPortal `docs/forge-cad/contract.md` 0.3.6 의 3절(`decks`) · 4절(`setconfig/1`) · 7절(`setdeck/1`)과 `docs/press-fit/contract.md` 1.5 의 3절(`body_uid`)이다.
+규격의 정본은 HWAXPortal `docs/forge-cad/contract.md` 0.3.9 의 3절(`decks`) · 4절(`setconfig/1`) · 7절(`setdeck/1`)과 `docs/press-fit/contract.md` 1.5 의 3절(`body_uid`)이다.
 범위는 개발과 시험까지다. main 반영 · 게시 · 개발 서버 갱신은 따로 묻는다. 승인을 기다리는 판(`0d777064`)과 섞지 않는다.
 
 ## 무엇을 짓나

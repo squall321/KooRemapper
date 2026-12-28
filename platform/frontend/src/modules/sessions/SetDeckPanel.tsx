@@ -13,7 +13,11 @@ import { QueryError } from '@/shared/components/QueryError'
 const STATE: Record<SetDeckLook['state'], [string, string]> = {
   none: ['default', '켠 상세 없음'], building: ['running', '짓는 중'], failed: ['failed', '짓지 못함'], off: ['default', '모두 원래 부품'], on: ['succeeded', '상세 켜짐'], mismatch: ['canceled', '기록과 다름'],
 }
-const ids = (rows: { pid: number; name?: string | null; body?: string | null }[]) => rows.map((p) => `${p.pid}${p.body || p.name ? `(${p.body || p.name})` : ''}`).join(' · ') || '—'
+/** 파트 번호와 이름 — 한 파트에 몸체가 여럿이면 번호는 한 번만 적고 몸체를 모은다 */
+const ids = (rows: { pid: number; name?: string | null; body?: string | null }[]) => [...new Set(rows.map((p) => p.pid))].map((pid) => {
+  const names = [...new Set(rows.filter((p) => p.pid === pid).map((p) => p.body || p.name).filter(Boolean))].join(', ')
+  return names ? `${pid}(${names})` : `${pid}`
+}).join(' · ') || '—'
 const grams = (v: number | null) => (v == null ? '—' : `${v > 0 ? '+' : v < 0 ? '−' : ''}${Number(Math.abs(v).toPrecision(3))} g`)
 const numbers = (s: string) => s.split(/[\s,·]+/).filter(Boolean).map(Number)
 /** 자리의 이름 — 과제 이름을 뺀 길(rel), 없으면 적힌 그대로, 자리를 모르면 원본에서 빠진 부품 */

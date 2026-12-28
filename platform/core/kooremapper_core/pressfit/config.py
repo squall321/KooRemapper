@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections import Counter
 from dataclasses import dataclass, field
 
 from kooremapper_core.pressfit.box import is_number, number
@@ -75,6 +76,9 @@ def build(install: Install, slots: list[Slot], *, model: str, setinstall: str, d
         return out
     keys = {k for s in seats for k in (s["hard_below"], s["hard_above"], *install.inner(s))}
     out["from_deck"] = [{"path": install.parts[k]["path"], "pids": linked[k]} for k in linked if k in keys]
+    _shared(install, seats, linked, w)
+    if w.needs:
+        return out
     drawn = _drawn(install, keys, drawn, w)
     _open_questions(install, seats, w, out["left_out"])
     _roles(install, keys, w)
@@ -120,6 +124,7 @@ def _table(install: Install, slots: list[Slot], linked: dict[str, list[int]], w:
     """부품 key → 자리. 열쇠는 path 이고, 묶음 안의 key 는 편의로만 받는다. 켠 덱의 기록(linked)이나 설치 정보의 deck_pids 는 빈 곳만 채운다. 새 파트의 번호는
     켤 때마다 달라 상세의 몸체는 기록이 앞선다."""
     paths, table, used = install.by_path(), {}, {}
+    many = Counter(pid for pids in linked.values() for pid in pids)
     for s in slots:
         p = paths.get(s.path) or install.parts.get(s.path)
         if p is None:
@@ -136,12 +141,27 @@ def _table(install: Install, slots: list[Slot], linked: dict[str, list[int]], w:
             w.need(f"{p['path']}: pids", f"{whose} 덱 파트 번호({', '.join(map(str, told))})와 적은 번호({', '.join(map(str, s.pids))})가 다릅니다. 어느 쪽이 맞는지 정하십시오.", PERSON)
         elif told and not (s and s.pids) and (len(told) == 1 or p["role"] == "hard"):
             table.setdefault(key, Slot(path=p["path"])).pids = list(told)
-        elif key in linked and not (s and s.pids):
+        elif key in linked and not (s and s.pids) and all(many[pid] == 1 for pid in told):          # 몸체 여럿이 나눠 쓰는 파트는 _shared 가 자리마다 본다
             w.warnings.append({"field": f"{p['path']}: pids", "text": f"켠 덱에서 파트 {len(told)}개({', '.join(map(str, told))})로 나뉜 몸체입니다. 층의 차례는 기록에 없으므로 1번 층부터 적으십시오."})
         for pid in table[key].pids if key in table else []:
-            if (was := used.setdefault(pid, p["path"])) != p["path"]:
-                w.need(f"{p['path']}: pids", f"덱 파트 {pid} 을 「{was}」 도 씁니다. 번호를 확인하십시오.", PERSON)
+            if (was := used.setdefault(pid, key)) != key and not (pid in linked.get(key, ()) and pid in linked.get(was, ())):
+                w.need(f"{p['path']}: pids", f"덱 파트 {pid} 을 「{install.parts[was]['path']}」 도 씁니다. 번호를 확인하십시오.", PERSON)
     return table
+
+
+def _shared(install: Install, seats: list[dict], linked: dict[str, list[int]], w: _Work) -> None:
+    """켠 상세의 파트 하나가 몸체 여럿(적층 셸 · 등가 판)인데 한 자리에 함께 드는 것 — 층마다 누를 수 없어 멈춘다. 다른 자리의 것은 두어도 된다."""
+    told = set()
+    for s in seats:
+        whose: dict[int, list[str]] = {}
+        for k in dict.fromkeys((s["hard_below"], *install.inner(s), s["hard_above"])):
+            for pid in linked.get(k, ()):
+                whose.setdefault(pid, []).append(install.parts[k]["path"])
+        for pid, paths in whose.items():
+            if len(paths) > 1 and pid not in told:
+                told.add(pid)
+                w.need(f"{paths[0]}: pids", f"켠 덱에서 파트 {pid} 하나가 몸체 {len(paths)}개({', '.join(paths[:5])}{' …' if len(paths) > 5 else ''})입니다. 누르는 자리에서는 층마다 파트가 달라야 합니다. "
+                                            "부품 앱에서 층마다 파트를 나눈 모델 수준으로 내어 다시 켜거나, regions 로 다른 자리만 고르십시오.", PERSON)
 
 
 def _drawn(install: Install, keys: set[str], drawn: str | None, w: _Work) -> str | None:

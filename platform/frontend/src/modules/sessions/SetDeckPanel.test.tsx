@@ -27,12 +27,14 @@ describe('세트 상세', () => {
                 contacts: [{ id: 11, title: 'glue', keyword: '*CONTACT_TIED' }], sets: [] },
               // 부품 앱이 파일로 받은 형상을 넣은 덱 — 자리를 모르면 빠진 부품의 이름을 보인다
               { slot: null, rel: null, app: 'interconnect_forge', item: 'flex-2', version: 1, level: 'lump', groups: [], mass_delta_g: null,
-                pids_out: [{ pid: 50, name: 'rough flex' }], pids_in: [{ pid: 60, name: 'flex', body: null }], contacts: [], sets: [] }],
+                pids_out: [{ pid: 50, name: 'rough flex' }], pids_in: [{ pid: 60, name: 'sheet', body: 'graphite_1' }, { pid: 60, name: 'sheet', body: 'adhesive_1' }, { pid: 61, name: 'flex', body: null }], contacts: [], sets: [] }],
       cad_only: [{ slot: '/p/set.step/right', groups: [], why: '부품 앱이 덱 조각을 내지 않았습니다' }], refit: ['/p/set.step/top'], later: [{ tool: 'strip' }] } })
     open()
     const table = await screen.findByRole('table', { name: '켠 상세' })
     for (const t of ['set.step/left', 'chip-7', '40(holder)', '42(die) · 43(chip 2)', '+0.0352 g', '접촉 1 · 세트 0']) expect(table.textContent).toContain(t)
     expect(table.querySelectorAll('tbody tr')[1].querySelector('td')?.textContent).toBe('rough flex')
+    // 파트 하나가 몸체 여럿이면 번호는 한 번만 적는다
+    expect(table.textContent).toContain('60(graphite_1, adhesive_1) · 61(flex)')
     expect(screen.getByText(/원래 부품으로 남은 자리 2곳/)).toBeTruthy()
     expect(screen.getByText(/부품 앱이 덱 조각을 내지 않았습니다/)).toBeTruthy()
     expect(screen.getByText(/켠 뒤에 거친 작업 — strip/)).toBeTruthy()
