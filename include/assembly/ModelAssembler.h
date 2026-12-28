@@ -410,6 +410,8 @@ public:
     // `--strict-no-write` · YAML `strict_no_write: true`(2026-12-03 D18 — 플래그로만 켠다). pid_refs: strict 에서 못 옮긴 자리가 남으면
     // 덱 · dynain · IGA 를 하나도 쓰지 않는다(writeOutput 이 거절한다 · 끄면 오늘과 같다 — 덱은 쓰고 rc 1)
     void setStrictNoWrite(bool on) { strictNoWrite_ = on; }
+    // 남지만 질량 카드만 쓰는 절점(단독 merge) — `scanDeadReferences` 가 그 질량을 못 옮긴 자리로 말한다
+    void setLooseMassNodes(std::set<int> nodes) { looseMassNodes_ = std::move(nodes); }
     // 켜져 있고 strict 에서 못 옮긴 자리가 남았으면 거절 까닭 한 줄(아니면 빈 문자열). listing 에 덱 머리에 실리던
     // $ KOOREMAPPER-PIDREF 블록 줄을 담는다 — 부르는 쪽이 콘솔로 낸다(덱을 쓰지 않으니 목록이 갈 자리가 콘솔뿐이다)
     std::string strictNoWriteRefusal(std::vector<std::string>& listing) const;
@@ -859,6 +861,7 @@ private:
     // 덱과 인클루드의 *PARAMETER 블록 — `&변수` 로 적은 번호 칸의 값을 얻을 때
     std::vector<std::string> parameterLines() const;
     std::vector<std::string> includedParams_;   // 자기 구현으로 덱을 쓰는 경로가 넘긴 인클루드의 것
+    std::set<int> looseMassNodes_;              // 자기 구현으로 덱을 쓰는 경로가 넘긴 것(`setLooseMassNodes`)
     // 찾은 것을 pidRefFindings_ 에 담고 콘솔에 요약한다(스캔이 없을 때도 쓴다)
     void reportPidRefFindings(const std::string& opName,
                               std::vector<PidRefFinding>& found,

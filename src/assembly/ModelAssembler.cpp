@@ -3134,8 +3134,25 @@ std::vector<RsBlock> rsCollectBlocks(const std::vector<std::string>& rawLines) {
 
 // `*ELEMENT_MASS` 의 m 째 데이터 줄이 가리키는 파트 · 절점. 칸 자리가 변형마다 다르고 실수 칸이 넓다(EID NID MASS PID · 얹는 질량은 PID ADDMASS FINMASS LCID MWD ·
 // _MATRIX 는 EID NID CID 와 행렬 세 줄, Vol_I 19-64 ~ 19-67). 예전엔 10 칸으로 자른 칸을 모두 견주어 요소 번호 · 질량값 · 곡선 번호 · 세트 번호가 비운 파트로
-// 잡혔다(거짓 rc 1 · 2026-12-28). 칸으로 읽지 못한 줄(공백으로 가른 줄)과 모르는 변형은 그 줄의 정수를 다 돌려준다
+// 잡혔다(거짓 rc 1 · 2026-12-28). 설명서 칸에 맞춰 쓰지 않은 줄(`rsMassOffGrid`)과 모르는 변형은 예전대로 줄의 정수를 다 돌려준다
 struct RsMassRefs { std::vector<int> pids, nodes; };
+
+// 설명서 칸에 맞춰 쓰지 않은 `*ELEMENT_MASS` 줄인가 — 공백으로만 가른 줄 · 10 칸씩 맞춘 줄. 그런 줄을 설명서 칸으로 자르면 요소 번호가 두 칸에 갈라지고
+// (`8001` → `80` · `01`) 절점 번호가 MASS 칸에 들어가, 지운 절점에 붙은 질량이 말없이 남는다
+bool rsMassOffGrid(const AuxElementCard& a, const AuxCardReadings& rd, const std::string& line) {
+    if (auxLineUnreadable(rd)) return true;
+    if (rd.comma) return false;
+    const auto& f = rd.manual.f;
+    if (a.hasEid && f.size() > 1) {
+        if (f[0].empty()) return true;   // 요소 번호가 절점 칸으로 밀렸다
+        const size_t cut = rd.manual.col[1];
+        const auto ink = [&](size_t c) { return line[c] != ' ' && line[c] != '\t'; };
+        if (f[0].size() < cut && f[1].size() < rd.manual.width[1] && ink(cut - 1) && ink(cut)) return true;   // 번호 하나가 두 칸에 갈라졌다
+    }
+    return !rd.plainAlt && std::any_of(a.wideFields.begin(), a.wideFields.end(), [&](int k) {
+        return k >= 0 && static_cast<size_t>(k) < f.size() && f[static_cast<size_t>(k)].find_first_of(" \t") != std::string::npos;
+    });
+}
 RsMassRefs rsMassRefs(const std::vector<std::string>& lines, const RsBlock& b, size_t m, int deckFw) {
     RsMassRefs out;
     const std::string kw = deckscan::kwBare(b.kw);
@@ -3148,8 +3165,9 @@ RsMassRefs rsMassRefs(const std::vector<std::string>& lines, const RsBlock& b, s
     const auto rd = auxCardReadings(a, line, keywordFieldWidth(lines[b.kwLine], deckFw));
     const bool nodeSet = kw == "*ELEMENT_MASS_NODE_SET";
     const bool node = a.hasEid && !nodeSet;
-    if (auxLineUnreadable(rd) || (!a.supported && !nodeSet)) {
-        out.pids = auxLineInts(rd, line);
+    if (rsMassOffGrid(a, rd, line) || (!a.supported && !nodeSet)) {
+        const auto f = rsCardFields(line);
+        for (size_t q = 0; q < f.size(); ++q) out.pids.push_back(rsDigitField(f, q));
         if (node) out.nodes = out.pids;
         if (a.partIsSet) out.pids.clear();
         return out;
@@ -5844,7 +5862,10 @@ void ModelAssembler::cleanupDeadNodeRefs(const std::set<int>& deadNodes,
             for (size_t m = first; m < b.data.size(); ++m) {
                 size_t li = b.data[m];
                 if (handled.count(li)) continue;   // 위 0-2 가 이 줄을 말했다(하중 점의 M1 … M3)
-                auto cf = rsCardFields(effLine(li), ok.fw == 8 ? 8 : 0);   // 8 칸 표를 10 칸으로 자르면 여덟 자리 절점 번호를 놓친다(2026-12-28)
+                const std::string cur = effLine(li);
+                // 8 칸 표를 10 칸으로 자르면 여덟 자리 절점 번호를 놓친다(2026-12-28). 10 칸씩 맞춰 쓴 줄은 예전 읽기 그대로다
+                const AuxElementCard aux = auxElementCard(kw);
+                auto cf = rsCardFields(cur, ok.fw == 8 && !rsMassOffGrid(aux, auxCardReadings(aux, cur, 8), cur) ? 8 : 0);
                 if (!dead(rsIntField(cf, (size_t)ok.field))) continue;
                 // *BOUNDARY_PRESCRIBED_MOTION 은 |DOF| = 9,10,11 이거나 VAD = 4 면 Card 3 이
                 // 더 붙어 '줄 하나 = 카드 하나' 가 아니다(Vol_I 43405-43420 Card Summary).
@@ -6136,7 +6157,10 @@ void ModelAssembler::scanDeadReferences(const std::string& opName,
             if (elemMass) {
                 const auto r = rsMassRefs(rawLines_, b, m, scanFw);
                 for (int v : r.pids) if (isDead(deadPids, v)) add("PID", b.kw, b.data[m], "manual", kAdviceMass);
-                for (int v : r.nodes) if (isDead(deadNodes, v)) add("NODE", b.kw, b.data[m], "manual", kAdviceMass);
+                for (int v : r.nodes) {
+                    if (isDead(deadNodes, v)) add("NODE", b.kw, b.data[m], "manual", kAdviceMass);
+                    else if (isDead(looseMassNodes_, v)) add("NODE", b.kw, b.data[m], "manual", "이 절점을 쓰던 요소가 모두 합쳐져 질량이 새 메시와 이어지지 않습니다 — 붙일 절점을 직접 정하세요");
+                }
                 continue;
             }
             auto f = heading ? std::vector<std::string>{std::to_string(std::max(0, rsHeadInt(rawLines_[b.data[m]], b.w)))} : rsCardFields(rawLines_[b.data[m]]);

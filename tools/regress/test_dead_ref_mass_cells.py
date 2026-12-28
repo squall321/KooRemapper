@@ -11,7 +11,8 @@
 무엇을 보나.
   1. 파트 칸이 아닌 1 은 말하지 않는다(rc 0 · 줄 그대로) — 폭 셋 · 쉼표 · 키워드의 `+`
   2. 파트 칸의 1 은 말한다(rc 1) — 실수 꼴 1.0 도
-  3. restack 이 지운 절점에 붙은 질량 — 여덟 자리 번호도 뺀다
+  3. restack 이 지운 절점에 붙은 질량 — 여덟 자리 번호도 뺀다. 8 칸 표를 10 칸씩 맞춰 쓴 줄은 게시 판이 읽던 대로 읽는다.
+     단독 merge 는 질량이 쓰는 절점을 남기지만 그 절점을 쓰던 요소가 모두 합쳐졌으면 질량이 떠 있다고 말한다(게시 판은 절점 번호가 지운 요소 번호와 같을 때만 말했다)
 
 usage: test_dead_ref_mass_cells.py <KooRemapper 바이너리>
 """
@@ -111,6 +112,17 @@ def main():
             rows = lambda iw, rw, cc, b: ["*ELEMENT_MASS", mass(iw, rw, 9001, b + 5, "2.5e-3"), mass(iw, rw, b + 6, b + 101, "3.5e-3")]  # noqa: E731
             rc, log, t = run("restack", model(fmt, rows, base))
             c.check("restack · %s · 절점 %d — 그 줄만 빼고 rc 1" % (fmt, base + 5), rc == 1 and "[NODE]" in log and not any("2.5e-3" in l for l in t) and any("3.5e-3" in l for l in t), log[-500:])
+    ten = {"번호 8001": (8001, "1.000"), "번호 80": (80, "1.000"), "번호 8001 · 질량 1": (8001, "1"), "번호 80 · 질량 1": (80, "1")}
+    for name, (eid, m) in ten.items():
+        rows = lambda iw, rw, cc, b: ["*ELEMENT_MASS", "%10d%10d%10s" % (eid, 6, m), "%10d%10d%10s" % (eid + 1, 101, m)]  # noqa: E731
+        rc, log, t = run("restack", model("표준", rows))
+        c.check("restack · 10 칸씩 맞춘 줄 · %s — 지운 절점의 줄만 빠진다" % name,
+                rc == 1 and "[NODE]" in log and not any(l.startswith("%10d%10d" % (eid, 6)) for l in t) and any(l.startswith("%10d%10d" % (eid + 1, 101)) for l in t), log[-500:])
+    for n, want in ((5, 1), (1, 0)):   # 5 는 합친 덩이 속 절점(질량만 남아 떠 있다), 1 은 새 육면체의 꼭짓점
+        rows = lambda iw, rw, cc, b: ["*ELEMENT_MASS", mass(iw, rw, 9001, b + n, "2.5e-3")]  # noqa: E731
+        rc, log, t = run("merge", model("표준", rows, pids=(1, 2)))
+        c.check("merge · 질량이 붙은 절점 %d — rc %d · 절점과 질량은 남는다" % (n, want),
+                rc == want and ("새 메시와 이어지지 않습니다" in log) == bool(want) and any("2.5e-3" in l for l in t) and any(l.startswith("%8d " % n) and l.count(".") == 3 for l in t), log[-500:])
     print("4. fillet")
     F = {"요소 번호 1": (["*ELEMENT_MASS", mass(8, 16, 1, 9, "2.5e-3")], False), "질량값 1": (["*ELEMENT_MASS", mass(8, 16, 9001, 9, "1")], False), "파트 칸 1": (["*ELEMENT_MASS", mass(8, 16, 9001, 9, "2.5e-3", 1)], True)}
     for i, (name, (rows, want)) in enumerate(F.items()):

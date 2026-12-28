@@ -1054,6 +1054,7 @@ merge:
           "그 죽은 PID·지워진 요소(EID)·지워진 노드(NODE)를 가리키던 자리를 훑어 옮긴다 — 세트·접촉은 물론, PID 칸이 하나뿐인 카드(*DAMPING_PART_MASS/_STIFFNESS, *DATABASE_HISTORY_PART, *PART_MOVE, *BOUNDARY_PRESCRIBED_MOTION_RIGID, *DEFORMABLE_TO_RIGID, *INITIAL_VELOCITY_GENERATION)도 새 PID 로 바꾼다. 새 PID 가 여럿인 restack 은 이 칸들을 manual 로 남긴다",
           "두 칸이 모두 이번 merge 로 사라지는 *CONSTRAINED_RIGID_BODIES 는 합치면 자기 자신을 가리키게 되므로 옮기지 않고 보고만 한다",
           "*ELEMENT_MASS(_PART 포함)는 merge 에서도 옮기지 않고 manual 로 남긴다 — 변형마다 PID 칸 자리가 달라(EID·노드 ID·MASS·PID / _PART 는 PID·MASS) 잘못 짚으면 노드 ID 를 덮어쓴다. 집중질량은 직접 배분해라",
+          "  질량이 붙은 노드를 쓰던 요소가 모두 합쳐졌으면 노드와 질량은 남기고 「새 메시와 이어지지 않습니다」 로 말한다(rc 1, 2026-12-28)",
           "  파트 칸 · 노드 칸만 본다(2026-12-28 — 전엔 요소 번호 · 질량값 · 곡선 번호가 빈 파트와 같은 수여도 rc 1)",
           "합치며 지운 노드를 `info --strict` 가 읽는 카드(세트 · SPC · 하중 · 초기 속도 · 이력 · PNODE · 좌표계 · 온도 · 구속 …)가 가리키면 줄을 그대로 두고",
           "  manual(rc=1 · pid_refs: warn 이면 rc=0 · 2026-12-21 · 12-22 사용자 결정 — 전엔 하중 점 · 초기 속도 · 이력 …이 말없이 rc 0)",
