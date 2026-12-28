@@ -55,15 +55,17 @@ struct Skin {
 //   2.4 배 넘게 덜 굽었다(너비 ÷ 위 띠로 꺾인 각). 둥글림 · 공 · 휜 판은 띠마다 비슷해 남는다. 위로 28° 넘게 꺾이면 모따기라 1.5 배로 본다
 //   그보다 낮은 벽은 둥글림의 한 띠와 가려지지 않아 그대로 둔다(꺾이는 차례로 골라 보았더니 둥글린 사다리꼴의 비탈 · 짧은 다리 · 거친 돔을 뺐다)
 //   core 는 면이 딸린 본면(①), wide 는 본면의 위에서 본 넓이. 거의 벽인데 못 미친 자리 · 둥글림치고 너무 곧은 자리 · 한 띠에서 일부만 벽인 자리는 doubt 에 적는다
-inline void findWalls(const Skin& k, const std::vector<FreeFace>& faces, const std::vector<int>& core, const std::vector<double>& wide, std::vector<char>& wall,
-                      std::vector<char>& doubt) {
+inline void findWalls(const Skin& k, const std::vector<FreeFace>& faces, const std::vector<int>& core, const std::vector<double>& wide, const std::vector<char>& meets,
+                      std::vector<char>& wall, std::vector<char>& doubt) {
     const double deg = 3.14159265358979323846 / 180.0;
     const double smooth = std::cos(44.0 * deg), onto = std::cos(50.0 * deg), sector = std::cos(30.0 * deg);
     const size_t N = faces.size();
     auto turn = [&](size_t a, size_t b) { return k.n[a].dot(k.n[b]); };
     auto angle = [&](size_t a, size_t b) { return std::acos(std::max(-1.0, std::min(1.0, turn(a, b)))) / deg; };
-    // 같은 쪽으로 이어진 면들에서 가장 넓은 본면의 넷째 몫이 안 되는 본면은 판의 끝 띠다 — 반대쪽으로 치지 않는다
+    // 같은 쪽으로 이어진 면들에서 가장 넓은 본면의 넷째 몫이 안 되는 본면과 판의 끝 벽(meets 3)은 판의 끝 띠다 — 반대쪽으로 치지 않는다
+    // (2026-12-28 — 폭이 두께의 두 배쯤인 평판 끝을 60 ~ 88° 로 꺾으면 다리의 끝이 반대쪽 본면으로 보여, 거기 닿은 다리가 말없이 옆벽으로 빠졌다)
     std::vector<char> rim(wide.size(), 0), seen(N, 0);
+    for (size_t c = 0; c < rim.size(); ++c) rim[c] = meets[c] == 3;
     std::vector<size_t> order;
     for (size_t i = 0; i < N; ++i)
         if (faces[i].side != 0) order.push_back(i);
@@ -332,23 +334,30 @@ std::vector<Tilted> classify(std::vector<FreeFace>& faces, const PosOf& pos) {
         }
     }
     std::vector<char> wall(faces.size(), 0), doubt(faces.size(), 0);   // wall — 1 벌어진 옆벽 · 2 판의 끝 벽
-    findWalls(skin, faces, core, wide, wall, doubt);
+    std::vector<double> flat, sheet;                // 본면의 넓이 · 거기에 딸린 면까지의 넓이
+    std::vector<char> meets;                        // 볼록한 직각으로 만나는, 두 배 넘게 넓은 본면 — 1 같은 쪽 · 2 반대쪽. 3 이면 판의 끝 벽이다
+    auto meet = [&]() {
+        flat.assign(wide.size(), 0.0);
+        sheet.assign(wide.size(), 0.0);
+        meets.assign(wide.size(), 0);
+        for (size_t i = 0; i < faces.size(); ++i)
+            if (faces[i].side != 0) {
+                sheet[core[i]] += area[i];
+                if (std::abs(n[i].z) >= within45) flat[core[i]] += area[i];
+            }
+        for (size_t i = 0; i < faces.size(); ++i)
+            if (faces[i].side != 0)
+                eachNeighbor(i, [&](size_t j) {
+                    if (faces[j].side == 0 || !(sheet[core[j]] > 2.0 * sheet[core[i]])) return;
+                    if (std::abs(n[i].dot(n[j])) <= square && n[i].dot(mids[j] - mids[i]) < 0.0) meets[core[i]] |= faces[j].side == faces[i].side ? 1 : 2;
+                });
+    };
+    meet();
+    findWalls(skin, faces, core, wide, meets, wall, doubt);
     for (size_t i = 0; i < faces.size(); ++i)
         if (wall[i]) faces[i].side = 0;
     // 판의 끝 벽(2026-12-26 — 한쪽 끝이 45° 넘게 기운 호의 끝 벽이 윗면에 들어, 그 면에 편 메시가 끝을 넘어갔다)
-    std::vector<double> flat(wide.size(), 0.0), sheet(wide.size(), 0.0);   // 본면의 넓이 · 거기에 딸린 면까지의 넓이
-    std::vector<char> meets(wide.size(), 0);                               // 볼록한 직각으로 만나는, 두 배 넘게 넓은 본면 — 1 같은 쪽 · 2 반대쪽
-    for (size_t i = 0; i < faces.size(); ++i)
-        if (faces[i].side != 0) {
-            sheet[core[i]] += area[i];
-            if (std::abs(n[i].z) >= within45) flat[core[i]] += area[i];
-        }
-    for (size_t i = 0; i < faces.size(); ++i)
-        if (faces[i].side != 0)
-            eachNeighbor(i, [&](size_t j) {
-                if (faces[j].side == 0 || !(sheet[core[j]] > 2.0 * sheet[core[i]])) return;
-                if (std::abs(n[i].dot(n[j])) <= square && n[i].dot(mids[j] - mids[i]) < 0.0) meets[core[i]] |= faces[j].side == faces[i].side ? 1 : 2;
-            });
+    meet();
     for (size_t i = 0; i < faces.size(); ++i)
         if (faces[i].side != 0 && meets[core[i]] == 3 && sheet[core[i]] < 1.05 * flat[core[i]]) {
             if (wide[core[i]] >= flat[core[i]] * std::cos(14.0 * deg)) faces[i].rim = true;

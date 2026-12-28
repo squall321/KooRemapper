@@ -32,6 +32,8 @@
        둥글림보다 낮은 옆벽을 꺾이는 차례로 골라 빼던 규칙(2026-12-26 — 게시하지 않았다)이 이 꼴들의 맨 아래 줄을 말없이 뺐다. 낮은 옆벽은 설명서에 적은 한계다
   F-20 ★모서리를 둥글리거나 모따기한 상자를 simple_bent 로 — 상세를 늘린 양이 손으로 잰 펴진 길이(가운데 줄의 꺾은선)와 1.5%p 안에서 같고, 옮기지 못한 절점은 네 모퉁이의
        기둥뿐이다. 전엔 펴기를 모퉁이에서 시작해 23 ~ 27% 를 늘리고 절점의 셋째 몫을 평판 자리에 남겼다
+  F-21 ★폭이 두께의 두 배쯤인 평판의 끝을 60 ~ 88 도로 꺾은 ㄷ 꼴 · 한쪽만 꺾은 ㄱ 꼴 · 눌러 만든 컵 — 다리와 벽이 윗면 · 아랫면에 남는다(2026-12-28 — 전엔 다리의 끝 벽이 반대쪽
+       본면으로 보여 다리를 옆벽으로 뺐다 · 말이 없었다)
 
 usage: test_surface_sides.py <KooRemapper 바이너리>
 """
@@ -328,6 +330,15 @@ def main():
         c.check(tag, not bad, bad[:4])
     keeps("F-19 비탈 45 · 48 도의 둥글린 사다리꼴 — 비탈까지 모두 윗면이다", [hill(*q) + (tet, False) for q in ((45, 2, 1, 3), (45, 8, 1, 4), (48, 4, 0.5, 2)) for tet in both], ("top",))
     keeps("F-19 75 · 80 · 85 도로 꺾인 짧은 다리의 판 — 겉은 모두 윗면 · 아랫면이다", [brace(q, g) + (tet, False) for q in (75, 80, 85) for g in (0.4, 0.8) for tet in both], ("top", "bottom"))
+    keeps("F-21 ★60 · 75 · 88 도로 꺾은 ㄷ 꼴의 좁은 판 — 다리까지 모두 윗면 · 아랫면이다", [brace(q, g) + (tet, False) for q in (60, 75, 88) for g in (1.5, 3.0) for tet in both], ("top", "bottom"))
+
+    def lip(turn, leg, around=0):                           # 길이 3 의 두께 1 판에서 한쪽 끝만 반지름 1 로 꺾는다. around 면 축 둘레로 한 바퀴 돌린 컵이고 안쪽이 윗면이다
+        C = path(0, [(3, 3.0, 0), (4, 1.0, turn), (3, leg, 0)])
+        flat = lambda i, k: (C[i][0] - (k - 0.5) * math.sin(C[i][2]), C[i][1] + (k - 0.5) * math.cos(C[i][2]))
+        spin = lambda i, j, k: ((1 + flat(j, k)[0]) * math.cos(math.pi * i / 12), (1 + flat(j, k)[0]) * math.sin(math.pi * i / 12), flat(j, k)[1])
+        return ((24, len(C) - 1, 1), spin) if around else ((len(C) - 1, 4, 1), lambda i, j, k: (flat(i, k)[0], float(j), flat(i, k)[1]))
+    keeps("F-21 ★한쪽만 꺾은 ㄱ 꼴 — 60 · 75 · 85 도, 위로 · 아래로", [lip(q * way, 2.0) + (tet, False) for q in (60, 75, 85) for way in (1, -1) for tet in both], ("top", "bottom"))
+    keeps("F-21 ★벽이 80 · 85 도로 선 컵 — 안쪽은 윗면, 바깥은 아랫면이다", [lip(q, 1.0, 1) + (tet, True) for q in (80, 85) for tet in both], ("top", "bottom"))
     keeps("F-19 바닥이 평평한 거친 돔 — 맨 아래 고리도 윗면이다", [((24, 4, 1), dome, tet, True) for tet in both], ("top",))
     step1 = 0.2 * math.tan(math.radians(22))
     step2 = step1 + 0.4 * math.tan(math.radians(47))
