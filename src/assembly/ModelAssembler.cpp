@@ -12196,6 +12196,37 @@ void ModelAssembler::warnRefineResult() {
                         seeAll(include_closure::fileMesh(rawLines_, f));
                     } catch (const std::exception&) {}   // 못 읽은 파일 — 불러올 때 이미 말했다
         }
+        // 보(2026-12-28 — 예전엔 세지 않았다) — 리더가 메시에 담지 않아 줄에서 읽는다. 모서리는 N1 · N2 하나다(N3 은 방향 절점). 두 번 끌어온 파일의 보는 한 번만 센다
+        std::set<std::array<int, 3>> beams;   // EID · N1 · N2
+        auto seeBeams = [&](const std::vector<std::string>& file, bool byValue) {
+            auto isBeam = [](const std::string& l) { return deckscan::isKeywordLine(l) && rsStarts(deckscan::keywordToken(l), "*ELEMENT_BEAM"); };
+            if (std::none_of(file.begin(), file.end(), isBeam)) return;
+            std::vector<std::string> wide;   // 제 *KEYWORD 가 없는 파일은 주 덱의 폭을 물려받는다
+            if (!hasKeywordCard(file)) {
+                for (const auto& l : rawLines_) if (isKeywordCardLine(l)) { wide.push_back(l); break; }
+                wide.insert(wide.end(), file.begin(), file.end());
+            }
+            const auto& L = wide.empty() ? file : wide;
+            const int fw = deckFieldWidth(L);
+            const size_t end = deckscan::firstEndLine(L);
+            size_t kl = 0, at = 0;
+            forEachNonGridElementCard(L, [&](const NonGridElementCard& c) {
+                if (c.line >= end) return;
+                for (; at <= c.line; ++at) if (deckscan::isKeywordLine(L[at])) kl = at;
+                if (!c.known || c.unreadable || !rsStarts(c.keyword, "*ELEMENT_BEAM")) return;
+                if (!byValue && L[c.line].find_first_of("&<") != std::string::npos) return;   // 값 판(`incl_.solved`)에서 센다
+                const AuxElementCard card = auxElementCard(L[kl]);
+                const AuxCardReadings cells = auxCardReadings(card, L[c.line], keywordFieldWidth(L[kl], fw));
+                const auto& f = auxPrimaryFields(cells);
+                const int a = deckscan::fieldInt(f, static_cast<size_t>(card.nodeSkip)), b = deckscan::fieldInt(f, static_cast<size_t>(card.nodeSkip) + 1);
+                if (a <= 0 || b <= 0 || !beams.insert({c.eid, a, b}).second) return;
+                see(c.pid, made(c.pid, {a, b, 0, 0, 0, 0, 0, 0}, ElementType::QUAD4), {c.nodes.begin(), c.nodes.end()});
+            });
+        };
+        const size_t firstBeam = rest.size();
+        seeBeams(rawLines_, false);
+        seeBeams(incl_.solved, true);
+        if (!flattenIncludes_) for (const auto& f : incl_.files) seeBeams(f.lines, false);
         std::set<Edge> hung;             // 쪼갠 모서리 가운데 남은 요소의 것
         std::map<Edge, unsigned> seen;   // 두 ratio 가 만난 것(비트 1 — 1:2 · 2 — 1:3)
         if (both || !restEdges.empty())
@@ -12208,16 +12239,17 @@ void ModelAssembler::warnRefineResult() {
                 }
             }
         std::map<int, size_t> byPid;
-        size_t n = 0;
-        for (const auto& [pid, ed] : rest)
-            if (std::any_of(ed.begin(), ed.end(), [&](const Edge& x) { return hung.count(x) > 0; })) { ++byPid[pid]; ++n; }
+        size_t n = 0, beamsHung = 0;
+        for (size_t i = 0; i < rest.size(); ++i)
+            if (std::any_of(rest[i].second.begin(), rest[i].second.end(), [&](const Edge& x) { return hung.count(x) > 0; })) { ++byPid[rest[i].first]; ++n; beamsHung += i >= firstBeam; }
         if (n > 0) {
             std::string list;
             size_t shown = 0;
             for (const auto& [pid, k] : byPid) if (shown++ < 8) list += (list.empty() ? "PID " : " · PID ") + std::to_string(pid) + " " + std::to_string(k) + "개";
             if (byPid.size() > 8) list += " · 외 파트 " + std::to_string(byPid.size() - 8) + "개";
             infoMessages.push_back("  [WARN] refine: 쪼갠 면 · 모서리를 나눠 쓰는 요소 " + std::to_string(n) + "개(" + list + ")는 쪼개지 않았다 — 그 자리의 새 "
-                                   "절점은 그 요소에 이어지지 않는다(매달린 절점 — 틈이 벌어진다). 그 파트도 같은 ratio 로 쪼개거나 타이드 접촉으로 묶는다");
+                                   "절점은 그 요소에 이어지지 않는다(매달린 절점 — 틈이 벌어진다). 그 파트도 같은 ratio 로 쪼개거나 타이드 접촉으로 묶는다" +
+                                   (beamsHung ? "(그 가운데 보 " + std::to_string(beamsHung) + "개는 refine 이 쪼개지 않는다 — 새 절점에 맞춰 직접 나눈다)" : std::string()));
         }
         size_t mixed = 0;
         for (const auto& kv : seen) mixed += kv.second == 3u;
