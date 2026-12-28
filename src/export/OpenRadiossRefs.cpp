@@ -540,14 +540,62 @@ void OrWriter::sets(Ledger& led) {
         if (key.first == Set::Kind::Segment || std::any_of(x.blocks.begin(), x.blocks.end(), [&](size_t b) { return B(b).keyword != first; })) { x.way = Way::List; x.why = "_COLLECT"; }
     }
     // 멤버 — 가운데 모델이 풀었거나 여기서 푼 것. 푼 목록이 있어야 고쳐 적을 수 있다
+    std::map<SetKey, std::vector<int>> elemSets;       // 여기서 푼 요소 세트(_GENERAL)
+    auto idsOf = [&](const SetKey& key, const Group& x) -> const std::vector<int>* {
+        if (const auto own = nodeSets_.find(key.second); key.first == Set::Kind::Node && own != nodeSets_.end()) return &own->second;
+        if (const auto own = elemSets.find(key); own != elemSets.end()) return &own->second;
+        return x.set ? &x.set->ids : nullptr;
+    };
     auto count = [&](const SetKey& key, const Group& x) -> size_t {
         if (key.first == Set::Kind::Segment) return x.set ? x.set->segments.size() : 0;
-        if (key.first == Set::Kind::Node && nodeSets_.count(key.second)) return nodeSets_[key.second].size();
-        return x.set ? x.set->ids.size() : 0;
+        const auto* ids = idsOf(key, x);
+        return ids ? ids->size() : 0;
+    };
+    // 요소 세트의 멤버가 될 수 있는 요소인가 — 그 종류의 요소, 그리고 starter 가 그 세트의 멤버로 읽는 두께 셸(솔리드 세트) · 안전띠(보 세트). 경고 1902 가 나지 않는다(재 봄)
+    auto elementSet = [](Set::Kind k) { return k == Set::Kind::Solid || k == Set::Kind::Shell || k == Set::Kind::Beam || k == Set::Kind::Discrete; };
+    auto own = [](Set::Kind k) { return k == Set::Kind::Solid ? Family::Solid : k == Set::Kind::Shell ? Family::Shell : k == Set::Kind::Beam ? Family::Beam : Family::Discrete; };
+    auto also = [&](Set::Kind k) { return k == Set::Kind::Solid ? Family::TShell : k == Set::Kind::Beam ? Family::Seatbelt : own(k); };
+    std::map<Family, std::set<int>> elems;
+    bool unread = false;                               // 가운데 모델에 들지 않은 요소 카드(옮기지 않는 꼴 · 읽지 못한 카드)가 있다 — 못 찾은 요소 번호를 덱에 없다고 단정하지 않는다
+    auto element = [&](Set::Kind k, int id) {
+        if (elems.empty()) {
+            std::vector<char> read(out_.size(), 0);
+            for (const Elem& e : m_.elems) { elems[e.family].insert(e.id); if (e.block >= 0) read[static_cast<size_t>(e.block)] = 1; }
+            for (size_t b = 0; b < out_.size() && !unread; ++b) unread = starts(B(b).keyword, "*ELEMENT_") && (m_.lostCards.count(static_cast<int>(b)) || (!read[b] && !dataOf(b).empty()));
+        }
+        return elems[own(k)].count(id) || elems[also(k)].count(id);
+    };
+    // starter 가 읽지 못하는 요소 세트의 _GENERAL — 적힌 차례대로 더하고 뺀다(Vol_I 237645). 상자 · 세트 · ALE 격자로 고르는 줄과, 두께 셸 · 안전띠가 걸리는 줄은 풀지 않는다
+    auto resolveElements = [&](const SetKey& key, const Group& x) {
+        std::set<int> got;
+        for (const size_t b : x.blocks) {
+            std::string form;
+            if (kindOf(B(b).keyword, form) != key.first || form != "_GENERAL") return false;
+            const auto rows = cardsOf(b);
+            if (std::any_of(rows.begin(), rows.end(), [&](size_t j) { return L()[j].find('&') != std::string::npos; })) return false;
+            for (size_t r = 1; r < rows.size(); ++r) {
+                const auto f = cut(b, rows[r]);
+                std::string o = f.empty() ? std::string() : deckscan::upper(deckscan::trim(f[0]));
+                const bool out = removes(o);
+                if (out) o.erase(0, 1);
+                if (!oneOf(o, {"ALL", "ELEM", "PART"})) return false;
+                std::set<int> want;
+                for (size_t c = 1; c < f.size(); ++c) if (const int id = idOf(f, c)) want.insert(id);
+                for (const Elem& e : m_.elems) {
+                    if ((e.family != own(key.first) && e.family != also(key.first)) || (o != "ALL" && !want.count(o == "PART" ? e.pid : e.id))) continue;
+                    if (e.family != own(key.first)) return false;
+                    if (out) got.erase(e.id); else got.insert(e.id);
+                }
+            }
+        }
+        elemSets[key].assign(got.begin(), got.end());
+        return true;
     };
     for (auto& [key, x] : g) {
         x.set = modelSet(key.first, key.second);
-        if (x.set || key.first != Set::Kind::Node || x.again) continue;
+        if (x.set || x.again) continue;
+        if (elementSet(key.first) && x.way == Way::List && resolveElements(key, x) && !count(key, x)) x.why = "세트가 비었다";
+        if (key.first != Set::Kind::Node) continue;
         std::vector<int> ids;
         std::string why;
         if (resolveNodes(x.blocks, ids, why, led)) nodeSets_[key.second] = ids;
@@ -562,22 +610,17 @@ void OrWriter::sets(Ledger& led) {
     // 멤버 가운데 덱에 없는 것의 수
     auto there = [&](int n) { return m_.node(n) || m_.joinedKept.count(n); };
     auto whole = [&](const std::array<int, 4>& q) { return std::all_of(q.begin(), q.end(), [&](int n) { return !n || there(n); }); };
-    std::map<Family, std::set<int>> elems;
     auto absent = [&](const SetKey& key, const Group& x) -> size_t {
-        const auto own = key.first == Set::Kind::Node ? nodeSets_.find(key.second) : nodeSets_.end();
-        if (own == nodeSets_.end() && !x.set) return 0;
+        const auto* ids = idsOf(key, x);
+        if (!ids) return 0;
         if (key.first == Set::Kind::Segment) return static_cast<size_t>(std::count_if(x.set->segments.begin(), x.set->segments.end(), [&](const auto& q) { return !whole(q); }));
-        const auto& ids = own != nodeSets_.end() ? own->second : x.set->ids;
-        const Family f = key.first == Set::Kind::Solid ? Family::Solid : key.first == Set::Kind::Shell ? Family::Shell : key.first == Set::Kind::Beam ? Family::Beam : Family::Discrete;
-        if (elems.empty() && key.first != Set::Kind::Node && key.first != Set::Kind::Part) for (const Elem& e : m_.elems) elems[e.family].insert(e.id);
-        // starter 는 두께 셸을 솔리드 세트의, 안전띠를 보 세트의 멤버로 읽는다(경고 1902 가 나지 않는다 — 재 봄)
-        const Family also = f == Family::Solid ? Family::TShell : f == Family::Beam ? Family::Seatbelt : f;
-        return static_cast<size_t>(std::count_if(ids.begin(), ids.end(), [&](int n) { return key.first == Set::Kind::Node ? !there(n) : key.first == Set::Kind::Part ? !m_.parts.count(n) : !elems[f].count(n) && !elems[also].count(n); }));
+        return static_cast<size_t>(std::count_if(ids->begin(), ids->end(), [&](int n) { return key.first == Set::Kind::Node ? !there(n) : key.first == Set::Kind::Part ? !m_.parts.count(n) : !element(key.first, n); }));
     };
     // _GENERAL 의 멤버 줄 — 가운데 모델이 풀지 않아 여기서 센다. 덱에 없는 절점을 쓰는 SEG 는 줄째 빼고(두면 오류 1903), 없는 파트 · 셸 · 상자는 센다
     const auto box = boxes();
     for (auto& [key, x] : g) {
         size_t members = 0, idle = 0;                  // 멤버 줄 · 그 가운데 덱에 없는 것만 적은 줄
+        bool unsure = false;
         for (const size_t b : x.blocks) {
             std::string form;
             if (kindOf(B(b).keyword, form) == Set::Kind::Other || form != "_GENERAL" || x.way == Way::Gone) continue;
@@ -601,19 +644,19 @@ void OrWriter::sets(Ledger& led) {
                     continue;
                 }
                 if (oneOf(o, {"PART", "PART_IO"})) each([&](int id) { return m_.parts.count(id) != 0; });
-                else if (oneOf(o, {"ELEM", "SHELL"})) {
-                    if (elems.empty()) for (const Elem& e : m_.elems) elems[e.family].insert(e.id);
-                    each([&](int id) { return elems[Family::Shell].count(id) != 0; });
+                else if (key.first == Set::Kind::Segment ? o == "SHELL" : o == "ELEM" && elementSet(key.first)) {      // 그 세트의 종류에서 찾는다 — 솔리드 세트의 1 은 솔리드 1
+                    each([&](int id) { return element(key.first == Set::Kind::Segment ? Set::Kind::Shell : key.first, id); });
+                    unsure = unsure || (lost && unread);
                 }
                 x.gone += lost;
                 idle += ids && lost == ids;
             }
         }
-        if (members && idle == members) { x.way = Way::Gone; x.why = x.cuts.size() == members ? "덱에 없는 절점을 쓰는 세그먼트뿐이다" : std::string(kDeckFault) + "세트가 비었다(적힌 파트 · 요소 · 상자가 모두 덱에 없다)"; }
+        if (members && idle == members) { x.way = Way::Gone; x.why = x.cuts.size() == members ? "덱에 없는 절점을 쓰는 세그먼트뿐이다" : unsure ? "세트가 비었다(적힌 요소가 덱에 없거나 옮기지 못한 요소다)" : std::string(kDeckFault) + "세트가 비었다(적힌 파트 · 요소 · 상자가 모두 덱에 없다)"; }
     }
     auto demote = [&](const SetKey& key, Group& x) { x.way = count(key, x) > (key.first == Set::Kind::Segment ? absent(key, x) : 0) ? Way::List : Way::Gone; };
     for (auto& [key, x] : g) {
-        const bool known = x.set || (key.first == Set::Kind::Node && nodeSets_.count(key.second));
+        const bool known = idsOf(key, x) != nullptr;
         if (const auto p = partial.find(key); p != partial.end()) { x.way = Way::Gone; x.why = p->second; }
         else if (x.way == Way::List) demote(key, x);
         else if (known && !count(key, x)) { if (x.way != Way::Gone) x.why = "세트가 비었다"; x.way = Way::Gone; }
@@ -673,7 +716,7 @@ void OrWriter::sets(Ledger& led) {
         std::vector<std::string> row;
         auto put = [&](int n, size_t per) { row.push_back(std::to_string(n)); if (row.size() == per) { v.push_back(rowOf(row, w)); row.clear(); } };
         if (key.first == Set::Kind::Segment) for (const auto& s : x.set->segments) { if (whole(s)) for (const int n : s) put(n, 4); }
-        else for (const int n : key.first == Set::Kind::Node && nodeSets_.count(key.second) ? nodeSets_[key.second] : x.set->ids) put(n, 8);
+        else for (const int n : *idsOf(key, x)) put(n, 8);
         if (!row.empty()) v.push_back(rowOf(row, w));
         rewrite(b, v);
         for (size_t i = 0; i < x.blocks.size(); ++i) {

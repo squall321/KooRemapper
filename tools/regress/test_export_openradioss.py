@@ -3117,6 +3117,39 @@ def members(run):
     check("★%s — SHELL 줄의 없는 셸을 말한다" % S, run.cls(S) == "approx" and "요소 1 개" in run.why(S) and PRESS[0] in o.keys(), run.why(S))
     o = run(TWO + ["*SET_NODE_LIST", f10(12), f10(1, 2), N, f10(11), row("SET_NODE", 12), row("PART", 77), row("BOX", 99)] + SPC)[1]
     check("★%s — 푼 목록으로 고쳐 적는 세트도 없는 파트와 상자를 말한다" % N, "*SET_NODE_LIST" in o.keys() and N not in o.keys() and run.cls(N) == "approx" and "파트 1 개" in run.why(N) and "상자(99)" in run.why(N), run.why(N))
+    # 요소 세트의 ELEM — 그 세트의 종류에서 찾는다. 셸에서만 찾아 있는 솔리드 · 보 · 스프링을 「덱에 없다」 고 했다(2026-12-28 검토)
+    more = ["*SECTION_BEAM", f10(6, 1, 1.0, 2, 0), f10(1.0, 1.0, 0.0, 0.0), "*PART", "beam", f10(6, 6, 1), "*ELEMENT_BEAM", el(61, 6, 1, 2, 4), el(62, 6, 2, 3, 4),
+            "*SECTION_DISCRETE", f10(5, 0), f10(0, 0), "*MAT_SPRING_ELASTIC", f10(5, 100.0), "*PART", "spring", f10(5, 5, 5), "*ELEMENT_DISCRETE", el(51, 5, 1, 101), el(52, 5, 2, 102)]
+    pulley = ["*ELEMENT_BEAM_PULLEY", f10(63, 61, 62, 1, 0.0, 0.0)]
+    tidy = lambda o, kw: [[l.split() for l in b] for b in o.of(kw)]
+    for kind, one, two, pid in (("SOLID", 1, 2, 2), ("BEAM", 61, 62, 6), ("DISCRETE", 51, 52, 5)):
+        G, L_ = "*SET_%s_GENERAL" % kind, "*SET_" + kind
+        go = lambda *members, x=(): run(TWO + more + sh + boxes + list(x) + [G, f10(11)] + list(members))[1]
+        go(row("ELEM", one))
+        check("%s — 덱에 있는 요소를 적은 줄을 덱 결함이라 하지 않는다" % G, "덱 결함" not in run.why(G) and "비었다" not in run.why(G), run.why(G))
+        for name, members, want in (("ELEM", [row("ELEM", two, one)], [one, two]), ("PART", [row("PART", pid)], [two] if kind == "SOLID" else [one, two]), ("ALL 에서 뺀", [row("ALL"), row("DELEM", one, 999)], [two]),
+                                    ("더하고 빼고 다시 더한", [row("ELEM", one, two), row("DPART", pid), row("ELEM", one)], [one])):
+            o = go(*members)
+            check("★%s — %s 세트를 푼 목록으로 적는다" % (G, name), run.cls(G) == "exact" and G not in o.keys() and tidy(o, L_) == [[["11"], [str(n) for n in want]]], (o.of(L_), run.why(G)))
+        o = go(row("ELEM", one, 999))
+        check("★%s — 없는 요소가 섞이면 있는 것만 적고 몇 개가 빠지는지 말한다" % G, run.cls(G) == "approx" and "요소 1 개" in run.why(G) and tidy(o, L_) == [[["11"], [str(one)]]], (o.of(L_), run.why(G)))
+        for name, member in (("없는 요소", row("ELEM", 999)), ("다른 종류에만 있는 번호", row("ELEM", 71)), ("없는 파트", row("PART", 99))):
+            o = go(member)
+            check("★%s — %s뿐이면 덱 결함으로 말하고 뺀다" % (G, name), run.cls(G) == "dropped" and L_ not in o.keys() and "덱 결함" in run.why(G) and "비었다" in run.why(G), run.why(G))
+        for name, members in (("상자", [row("ELEM", one), row("BOX", 5)]), ("다른 세트", [row("SET", 12)])):
+            o = go(*members)
+            check("%s — %s로 고르는 줄은 풀지 못했다고 말한다" % (G, name), run.cls(G) == "dropped" and L_ not in o.keys() and "풀지 못했다" in run.why(G) and "덱 결함" not in run.why(G), run.why(G))
+        go(row("ELEM", 63), x=pulley)
+        check("%s — 옮기지 못한 요소 카드가 있는 덱이면 못 찾은 요소를 덱에 없다고 단정하지 않는다" % G, run.cls(G) == "dropped" and "덱 결함" not in run.why(G), run.why(G))
+    G, DEATH = "*SET_SOLID_GENERAL", "*DEFINE_ELEMENT_DEATH_SOLID_SET"
+    for name, deck, member in (("두께 셸이 걸린 솔리드 세트", thick, row("PART", 9)), ("안전띠가 걸린 보 세트", belt, row("PART", 8))):
+        kw = G if deck is thick else "*SET_BEAM_GENERAL"
+        run(deck + [kw, f10(11), member])
+        check("%s 는 풀지 않는다" % name, run.cls(kw) == "dropped" and "풀지 못했다" in run.why(kw) and "덱 결함" not in run.why(kw), run.why(kw))
+    o = run(TWO + [G, f10(11), row("PART", 2), DEATH, f10(11, 0.5)])[1]
+    check("★%s 로 거는 %s 가 남는다" % (G, DEATH), DEATH in o.keys() and run.cls(DEATH) == "exact" and tidy(o, "*SET_SOLID") == [[["11"], ["2"]]], (o.of(DEATH), run.why(DEATH)))
+    o = run(TWO + sh + [H, f10(11), row("ALL"), row("DELEM", 71), row("ELEM", 71)])[1]
+    check("★%s — 뺀 뒤에 다시 더하는 세트를 푼 목록으로 적는다" % H, run.cls(H) == "exact" and tidy(o, "*SET_SHELL_LIST") == [[["11"], ["71"]]], run.why(H))
 
 
 def titles(run):
