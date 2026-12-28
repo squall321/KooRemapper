@@ -438,6 +438,42 @@ def carry_record(record: dict, files: list[tuple[str, str]], *, tool: str, commi
             "later": [*(record.get("later") or []), {"tool": tool, "commit": commit, "from_sha256": record["deck"]["files"][0]["sha256"]}]}
 
 
+def body_pids(record: dict | None, uids: dict[str, str], stale: str | None = None) -> tuple[dict[str, list[int]], list[dict]]:
+    """설치 정보(setinstall/1)에 있는 상세의 몸체가 켠 덱의 어느 파트인가 — ({path: 파트 번호}, 알릴 것 [{field, text}]).
+
+    uids 는 {path: body_uid}(body_uid 가 있는 부품만), stale 은 이 덱과 맞지 않는 기록 파일의 이름이다. 지은 과제의 몸체는 `<자리 path>/<몸체 이름>` 이고
+    맨 앞의 과제 이름이 원본과 다르다. 그래서 rel 과 몸체 이름으로 path 의 끝을 맞추고, 여럿이 맞으면 rel 이 가장 긴 것을 쓴다."""
+    if not uids:
+        return {}, []
+    if record is None:
+        return {}, [{"field": "setdeck", "text": f"덱 옆의 기록({stale})이 이 덱과 맞지 않아 상세의 몸체가 어느 파트인지 읽지 않았습니다." if stale
+                     else f"설치 정보에는 켠 상세의 몸체가 {len(uids)}개 있는데 이 덱에는 상세를 켠 기록이 없습니다. CAD 와 덱에서 켠 자리가 같은지 보십시오."}]
+    inside, outside, head = {}, {}, None
+    for s in record["slots"]:
+        if rel := s.get("rel"):
+            head = s["slot"][:-len(rel)] if head is None and s["slot"].endswith(rel) else head
+            for p in s["pids_in"]:
+                if p.get("body"):
+                    inside.setdefault(f"{rel.strip('/')}/{p['body']}", ([], p.get("body_uid")))[0].append(p["pid"])
+    for c in record.get("cad_only") or []:
+        if head and c["slot"].startswith(head):
+            outside[c["slot"][len(head):].strip("/")] = c["why"]
+    found, lost = {}, {}
+    for path, uid in uids.items():
+        why = "이 덱에 없는 몸체입니다. CAD 와 덱에서 켠 자리나 묶음이 다릅니다"
+        for tail in (path[i + 1:] for i, c in enumerate(path) if c == "/"):          # 긴 끝부터
+            pids, mark = inside.get(tail, (None, None))
+            if pids and mark in (None, uid):
+                found[path] = pids
+                break
+            if pids or (slot := tail.rpartition("/")[0]) in outside:
+                why = "덱에 든 것과 이름은 같고 번호(body_uid)가 다른 몸체입니다" if pids else f"덱에는 원래 메시로 들어간 자리입니다({outside[slot]})"
+                break
+        if path not in found:
+            lost.setdefault(why, []).append(path)
+    return found, [{"field": "setdeck", "text": f"{why} — {', '.join(rows[:5])}{f' 외 {len(rows) - 5}개' if len(rows) > 5 else ''}"} for why, rows in lost.items()]
+
+
 def off_record(files: list[tuple[str, str]], commit: str | None) -> dict:
     """모두 끈 덱(원본)을 뒤에 고칠 때의 바탕 — 자리가 비어 있다."""
     return {"schema": RECORD, "made_by": {"app": "dynaforge", "commit": commit}, "base": files_block(files), "deck": files_block(files), "config": None,

@@ -1082,7 +1082,7 @@ export interface PressfitCheckResult {
   laws?: { layer: number; kind: 'modulus' | 'curve' | 'rigid'; modulus_MPa?: number; points?: number; strain_max?: number; pressure_max_MPa?: number }[]
   assumptions?: PressfitAssumption[]
   // 설치 정보
-  parts?: { path: string; name?: string | null; role: 'hard' | 'soft' | 'thin' | 'unknown'; deck_pids?: number[] | null }[]
+  parts?: { path: string; name?: string | null; role: 'hard' | 'soft' | 'thin' | 'unknown'; body_uid?: string | null; deck_pids?: number[] | null }[]
   seats?: { region: number; hard_below: string; hard_above: string; order: string[]; height_mm: PressfitRange | null }[]
   unresolved?: { type: string; parts: string[]; question?: string }[]
   uncovered?: string[]
@@ -1095,5 +1095,6 @@ export interface PressmapConfigResult {
   yaml: string | null
   files: { id: number; filename: string; sha256: string }[]
   left_out: { why: string; region?: number; parts?: string }[]
+  from_deck?: { path: string; pids: number[] }[]          // 상세를 켠 덱의 기록에서 번호를 찾은 몸체
   preview: { seat: string; height_mm: PressfitRange | null; free_mm?: number; pressure_MPa?: { p50: number | null; max: number | null }; compression?: Record<string, number[]>; note?: string }[]
 }

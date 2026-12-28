@@ -11,6 +11,7 @@ from kooremapper_core.pressfit import config as pressmap
 from kooremapper_core.pressfit import parts as pressfit_parts
 from kooremapper_core.pressfit import setinstall as pressfit_install
 from kooremapper_core.pressfit.box import Box, Unreadable
+from kooremapper_core.setdeck import body_pids
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -20,6 +21,7 @@ from app.models import SessionFile, User
 from app.modules.sessions import deck_overview
 from app.modules.sessions import services as svc
 from app.modules.sessions.routes import _require_session, _require_viewable
+from app.modules.sessions.setdeck import record_of
 from app.shared import storage
 from app.shared.auth import get_current_user
 from app.shared.ratelimit import rate_limit
@@ -42,7 +44,7 @@ class PressfitPart(BaseModel):
     """설치 정보의 부품 하나와 덱 파트 번호, 그 부품의 정보."""
     model_config = {"extra": "forbid"}
     path: str = Field(min_length=1, max_length=1000, description="설치 정보의 parts[].path(같은 묶음 안이면 key 도 받는다)")
-    pids: list[int] = Field(default=[], max_length=200, description="덱 파트 번호. 층마다 파트가 다르면 1번 층부터 차례로")
+    pids: list[int] = Field(default=[], max_length=200, description="덱 파트 번호. 층마다 파트가 다르면 1번 층부터 차례로. 상세를 켠 덱이면 상세의 몸체는 비워도 덱의 기록에서 찾는다")
     files: list[int | str] = Field(default=[], max_length=50, description="눌리는 부품의 정보 — 세션 파일의 번호나 이름")
     extra: dict | None = Field(default=None, description="앱이 비운 칸을 채우는 flatpart/1 의 부분")
     method: str = Field(default="stress", description="초기응력을 적는 법 — stress | refgeom")
@@ -137,8 +139,8 @@ async def create_pressmap_config(
     """설치 정보와 부품마다의 정보, 부품 ↔ 덱 파트 번호로 `pressmap` 설정(YAML)을 만들어 세션에 남긴다. 덱은 바꾸지 않는다.
 
     꼭 필요한 것이 빠졌거나 서로 다르면 파일을 남기지 않고 `ready: false` 와 `needs`(무엇을 누가 적어야 하는지)를 준다. 되면 `files`(설정과 곡선 CSV),
-    `yaml` · `config`, `assumptions`(확인되지 않은 채 쓴 값), `preview`(자리마다의 손계산 — 압력 · 눌림), `left_out`(누르지 않는 자리). 같은 내용이면
-    파일을 다시 만들지 않는다. 세션 주인만."""
+    `yaml` · `config`, `assumptions`(확인되지 않은 채 쓴 값), `preview`(자리마다의 손계산 — 압력 · 눌림), `left_out`(누르지 않는 자리), `from_deck`(상세를 켠
+    덱의 기록에서 번호를 찾은 몸체). 같은 내용이면 파일을 다시 만들지 않는다. 세션 주인만."""
     s = await _require_session(db, user, session_id)
     files = await svc.list_files(db, s.id)
     bundle, deck = _pick(files, body.setinstall), _pick(files, body.model)
@@ -148,12 +150,16 @@ async def create_pressmap_config(
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, f"setinstall: StepForge 가 낸 zip 을 그대로 주십시오({bundle.filename}).")
     rows = [(p, [_pick(files, ref) for ref in p.files]) for p in body.parts]
     table = {int(p["pid"]) for f in deck_overview.deck_files(svc, files, deck) for p in ((f.meta or {}).get("modelmeta") or {}).get("parts") or [] if isinstance(p, dict) and "pid" in p}
+    record, noted = await record_of(db, files, deck)
     await db.commit()
 
     def make() -> dict:
         install = pressfit_install.read(Box.gather([(bundle.filename, _path(bundle))]))
         slots = [pressmap.Slot(p.path, p.pids, _part(picked, files, p.extra) if picked else None, p.method, p.flipped) for p, picked in rows]
-        return pressmap.build(install, slots, model=deck.filename, setinstall=bundle.filename, drawn=body.drawn, regions=body.regions, limits=body.limits, output=body.output, deck_parts=table)
+        uids = {p["path"]: p["body_uid"] for p in install.doc["parts"] if p.get("body_uid")} if install.ok else {}
+        bodies, told = body_pids(record, uids, noted.filename if noted else None)
+        out = pressmap.build(install, slots, model=deck.filename, setinstall=bundle.filename, drawn=body.drawn, regions=body.regions, limits=body.limits, output=body.output, deck_parts=table, bodies=bodies)
+        return {**out, "warnings": [*out["warnings"], *told]}
     try:
         out = await asyncio.to_thread(make)
     except Unreadable as exc:

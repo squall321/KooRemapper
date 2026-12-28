@@ -48,12 +48,12 @@ class _Work:
 
 
 def build(install: Install, slots: list[Slot], *, model: str, setinstall: str, drawn: str | None = None, regions: list | None = None,
-          limits: dict | None = None, output: str = "pressed.k", deck_parts: set[int] | None = None) -> dict:
-    """설정 한 벌. deck_parts 는 덱의 파트 표에 있는 번호(모르면 None). 돌려주는 것 — ready · needs · yaml · config · curves(함께 둘 곡선 CSV) ·
-    assumptions · warnings · preview · left_out."""
+          limits: dict | None = None, output: str = "pressed.k", deck_parts: set[int] | None = None, bodies: dict[str, list[int]] | None = None) -> dict:
+    """설정 한 벌. deck_parts 는 덱의 파트 표에 있는 번호(모르면 None), bodies 는 켠 덱의 기록에서 찾은 상세의 몸체 {path: 파트 번호}.
+    돌려주는 것 — ready · needs · yaml · config · curves(함께 둘 곡선 CSV) · assumptions · warnings · preview · left_out · from_deck."""
     w = _Work()
     out = {"kind": "pressmap_config", "ready": False, "needs": w.needs, "yaml": None, "config": None, "curves": w.curves,
-           "assumptions": w.assumptions, "warnings": w.warnings, "preview": [], "left_out": []}
+           "assumptions": w.assumptions, "warnings": w.warnings, "preview": [], "left_out": [], "from_deck": []}
     for p in install.notes.problems:
         w.need(f"setinstall: {p['field']}", p["text"], STEPFORGE)
     w.warnings += [{**r, "field": f"setinstall: {r['field']}"} for r in install.notes.warnings]
@@ -69,10 +69,12 @@ def build(install: Install, slots: list[Slot], *, model: str, setinstall: str, d
         return out
 
     seats = _choose(install, regions, w, out["left_out"])
-    table = _table(install, slots, w)
+    linked = {k: pids for k, p in install.parts.items() if (pids := (bodies or {}).get(p["path"]))}
+    table = _table(install, slots, linked, w)
     if not seats or w.needs:
         return out
     keys = {k for s in seats for k in (s["hard_below"], s["hard_above"], *install.inner(s))}
+    out["from_deck"] = [{"path": install.parts[k]["path"], "pids": linked[k]} for k in linked if k in keys]
     drawn = _drawn(install, keys, drawn, w)
     _open_questions(install, seats, w, out["left_out"])
     _roles(install, keys, w)
@@ -87,7 +89,7 @@ def build(install: Install, slots: list[Slot], *, model: str, setinstall: str, d
     if w.needs:
         w.curves.clear()
         return out
-    part_map = [{"part": install.parts[k]["path"], "pid": pid} for k in install.parts if k in keys and not install.parts[k].get("deck_pids") for pid in table[k].pids]
+    part_map = [{"part": install.parts[k]["path"], "pid": pid} for k in install.parts if k in keys and (k in linked or not install.parts[k].get("deck_pids")) for pid in table[k].pids]
     out["config"] = _config(model, drawn, setinstall, part_map, rows, [r for got, _ in layers.values() for r in got], {**LIMITS, **(limits or {})}, output)
     out["yaml"], out["ready"] = yaml_text(out["config"]), True
     return out
@@ -114,8 +116,9 @@ def _with_layers(install: Install, seats: list[dict], w: _Work, left: list) -> l
     return [s for s in seats if s not in bare]
 
 
-def _table(install: Install, slots: list[Slot], w: _Work) -> dict[str, Slot]:
-    """부품 key → 자리. 열쇠는 path 이고, 묶음 안의 key 는 편의로만 받는다. 설치 정보의 deck_pids 는 빈 곳만 채운다."""
+def _table(install: Install, slots: list[Slot], linked: dict[str, list[int]], w: _Work) -> dict[str, Slot]:
+    """부품 key → 자리. 열쇠는 path 이고, 묶음 안의 key 는 편의로만 받는다. 켠 덱의 기록(linked)이나 설치 정보의 deck_pids 는 빈 곳만 채운다. 새 파트의 번호는
+    켤 때마다 달라 상세의 몸체는 기록이 앞선다."""
     paths, table, used = install.by_path(), {}, {}
     for s in slots:
         p = paths.get(s.path) or install.parts.get(s.path)
@@ -128,11 +131,13 @@ def _table(install: Install, slots: list[Slot], w: _Work) -> dict[str, Slot]:
         if s.method not in METHODS:
             w.need(f"{s.path}: method", f"{' · '.join(METHODS)} 가운데 하나여야 합니다(지금 {s.method!r}).", PERSON)
     for key, p in install.parts.items():
-        told, s = p.get("deck_pids") or [], table.get(key)
+        told, s, whose = linked.get(key) or p.get("deck_pids") or [], table.get(key), "켠 덱의 기록에 있는" if key in linked else "설치 정보의"
         if told and s and s.pids and sorted(told) != sorted(s.pids):
-            w.need(f"{p['path']}: pids", f"설치 정보의 덱 파트 번호({', '.join(map(str, told))})와 적은 번호({', '.join(map(str, s.pids))})가 다릅니다. 어느 쪽이 맞는지 정하십시오.", PERSON)
+            w.need(f"{p['path']}: pids", f"{whose} 덱 파트 번호({', '.join(map(str, told))})와 적은 번호({', '.join(map(str, s.pids))})가 다릅니다. 어느 쪽이 맞는지 정하십시오.", PERSON)
         elif told and not (s and s.pids) and (len(told) == 1 or p["role"] == "hard"):
             table.setdefault(key, Slot(path=p["path"])).pids = list(told)
+        elif key in linked and not (s and s.pids):
+            w.warnings.append({"field": f"{p['path']}: pids", "text": f"켠 덱에서 파트 {len(told)}개({', '.join(map(str, told))})로 나뉜 몸체입니다. 층의 차례는 기록에 없으므로 1번 층부터 적으십시오."})
         for pid in table[key].pids if key in table else []:
             if (was := used.setdefault(pid, p["path"])) != p["path"]:
                 w.need(f"{p['path']}: pids", f"덱 파트 {pid} 을 「{was}」 도 씁니다. 번호를 확인하십시오.", PERSON)

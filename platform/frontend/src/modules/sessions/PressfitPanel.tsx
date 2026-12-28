@@ -81,6 +81,7 @@ function Made({ r }: { r: PressmapConfigResult }) {
       ))}
       {r.ready && r.preview.length > 0 && <div className="text-xs text-muted">압력과 압축률은 손계산입니다. 실제 값은 pressmap 의 보고를 봅니다.</div>}
       <Assumptions rows={r.assumptions} />
+      {!!r.from_deck?.length && <div>상세를 켠 덱의 기록에서 찾은 번호 — {r.from_deck.map((b) => `${b.path} ${b.pids.join(' · ')}`).join(', ')}</div>}
       <Notes title="누르지 않는 자리" rows={r.left_out.map((l) => ({ field: l.parts ?? `자리 ${l.region}`, text: l.why }))} />
       <Notes title="알릴 것" rows={r.warnings} tone="text-muted" />
       {r.yaml && <pre className="overflow-x-auto rounded-lg bg-soft p-3 text-xs">{r.yaml}</pre>}
@@ -177,7 +178,7 @@ function ConfigCard({ session, files }: { session: SessionDetail; files: Session
                   return (
                     <tr key={p.path}>
                       <td className="py-1.5 pr-2"><div className="break-words">{p.path}</div><div className="text-xs text-muted">{ROLE[p.role]}</div></td>
-                      <td className="pr-2"><Input aria-label={`${p.path} 덱 파트 번호`} value={r.pids} placeholder={p.deck_pids?.length ? p.deck_pids.join(', ') : '예 20 또는 21, 22'} onChange={(e) => put(p.path, { pids: e.target.value })} /></td>
+                      <td className="pr-2"><Input aria-label={`${p.path} 덱 파트 번호`} value={r.pids} placeholder={p.body_uid ? '비우면 덱의 기록에서 찾음' : p.deck_pids?.length ? p.deck_pids.join(', ') : '예 20 또는 21, 22'} onChange={(e) => put(p.path, { pids: e.target.value })} /></td>
                       <td className="pr-2">{p.role === 'hard' ? <span className="text-muted">필요 없음</span> : (
                         <Select aria-label={`${p.path} 부품 정보`} value={r.file} onChange={(e) => put(p.path, { file: e.target.value })}>
                           <option value="">{p.role === 'soft' ? '파일을 고르십시오' : '없어도 됨'}</option>

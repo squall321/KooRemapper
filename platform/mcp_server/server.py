@@ -533,7 +533,7 @@ PressfitCheckOut = _shape("PressfitCheckOut", {
     "laws": "부품 — 층마다의 눌림 [{layer, kind(modulus · curve · rigid), …}].",
     "assumptions": "부품 — 확인되지 않은 채 쓰는 값 [{field, used, why, effect, part_uid}].",
     "missing": "부품 — 앱에 없는 칸 [{field, text}].",
-    "parts": "설치 정보 — 부품 [{path(부품을 가리키는 유일한 열쇠), name, role(hard · soft · thin · unknown), body, deck_pids …}].",
+    "parts": "설치 정보 — 부품 [{path(부품을 가리키는 유일한 열쇠), name, role(hard · soft · thin · unknown), body, body_uid(켠 상세의 몸체), deck_pids …}].",
     "seats": "설치 정보 — 단단한 면 사이의 자리 [{region, hard_below, hard_above, order(아래에서 위로), height_mm{min, p50, max}, drawn_mm}].",
     "unresolved": "설치 정보 — 정해지지 않은 자리와 사람에게 묻는 글. 짐작해서 넘어가지 않는다.",
     "uncovered": "설치 정보 — 눌리거나 따라 움직이는데 한 자리도 재지 않은 부품의 path.",
@@ -548,6 +548,7 @@ PressmapConfigOut = _shape("PressmapConfigOut", {
     "warnings": "알릴 것 [{field, text}].",
     "preview": "자리마다의 손계산 [{seat, height_mm, free_mm(누르기 전 두께의 합), press_mm, pressure_MPa{p50, max}, compression(부품마다 층의 압축률), note}]. 솔버의 답이 아니다.",
     "left_out": "누르지 않는 자리와 까닭.",
+    "from_deck": "상세를 켠 덱의 기록에서 번호를 찾은 몸체 [{path, pids}].",
 })
 DeckOverviewOut = _shape("DeckOverviewOut", {
     "session_id": "세션 id.",
@@ -1366,7 +1367,7 @@ async def create_pressmap_config(
     model: Annotated[int | str, Field(description="누를 덱(.k) — 세션 파일의 번호나 이름.")],
     parts: Annotated[list[dict], Field(min_length=1, max_length=PRESSFIT_PARTS_MAX, description=(
         "부품마다 {path(설치 정보의 parts[].path), pids(덱 파트 번호 목록 — 층마다 파트가 다르면 1번 층부터), files(눌리는 부품의 정보 — 세션 파일의 번호나 이름), "
-        "extra(앱이 비운 칸), method(stress 기본 | refgeom), flipped(1번 층이 위로 가게 들어갔으면 true)}. 자리의 단단한 부품은 path 와 pids 만."))],
+        "extra(앱이 비운 칸), method(stress 기본 | refgeom), flipped(1번 층이 위로 가게 들어갔으면 true)}. 자리의 단단한 부품은 path 와 pids 만. build_set_deck 으로 상세를 켠 덱이면 body_uid 가 있는 부품의 pids 는 비워도 덱의 기록에서 찾는다."))],
     ctx: Context,
     drawn: Annotated[Literal["free", "installed"] | None, Field(description=(
         "덱에 그려진 무른 부품이 누르기 전 두께(free)인가 조립한 뒤 두께(installed)인가. 모르면 비우고, needs 로 돌아오면 사람에게 묻는다."))] = None,

@@ -1,5 +1,5 @@
 # StepForge 가 낸 setinstall/1 묶음의 검사기 — 부품 키 · 층 번호 · 단위 법선 · 지문을 보고 자리마다의 높이를 센다
-"""계약 §3(1.1). 부품을 가리키는 열쇠는 `path` 이고 `key` 는 이 묶음 안의 번호다. 역할을 모르는 부품을 무른 것으로 보지 않는다."""
+"""계약 §3(1.5). 부품을 가리키는 열쇠는 `path` 이고 `key` 는 이 묶음 안의 번호다. 역할을 모르는 부품을 무른 것으로 보지 않는다."""
 from __future__ import annotations
 
 import csv
@@ -25,7 +25,7 @@ OPEN = ("no_hard_below", "no_hard_above")
 BLOCKING = ("fully_buried", "order_cycle", "role_unknown", "sheet_thickness_unknown")
 CELLS = {
     "": {"schema", "set_ref", "units", "made_by", "parts", "columns", "overlaps", "order", "seats", "unresolved", "field_status"},
-    "parts": {"key", "name", "path", "material", "role", "role_source", "body", "sheet_thickness_mm", "part_uid", "deck_pids", "thickness_basis"},
+    "parts": {"key", "name", "path", "material", "role", "role_source", "body", "sheet_thickness_mm", "part_uid", "body_uid", "deck_pids", "thickness_basis"},
     "columns": {"file", "sha256", "grid_mm", "grid_source", "count", "truncated", "truncated_note"},
     "overlaps": {"a", "b", "volume_mm3", "max_normal_depth_mm", "p90_normal_depth_mm", "area_mm2", "field_volume_mm3", "file", "sha256"},
     "order": {"region", "bottom_to_top", "columns", "method"},
@@ -107,7 +107,7 @@ class Install:
                           "columns": got["columns"], "other_columns": got["other_columns"], "height_mm": got["height_mm"], "drawn_mm": {name(k): v for k, v in got["drawn_mm"].items()}})
         c = self.doc["columns"]
         return {**out, "set_ref": self.doc.get("set_ref"), "made_by": self.doc.get("made_by"),
-                "parts": [{k: p.get(k) for k in ("path", "name", "role", "role_source", "body", "sheet_thickness_mm", "part_uid", "deck_pids", "thickness_basis")} for p in parts.values()],
+                "parts": [{k: p.get(k) for k in ("path", "name", "role", "role_source", "body", "sheet_thickness_mm", "part_uid", "body_uid", "deck_pids", "thickness_basis")} for p in parts.values()],
                 "columns": {"count": len(self.columns), "grid_mm": c.get("grid_mm"), "truncated": bool(c.get("truncated")), "truncated_note": c.get("truncated_note")},
                 "seats": seats, "overlaps": [{**{k: o.get(k) for k in ("max_normal_depth_mm", "volume_mm3")}, "a": name(o["a"]), "b": name(o["b"])} for o in self.doc.get("overlaps") or []],
                 "unresolved": [{**u, "parts": [name(k) for k in u.get("parts") or []]} for u in self.doc.get("unresolved") or []], "uncovered": self.uncovered()}

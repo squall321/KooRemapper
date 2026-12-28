@@ -18,6 +18,7 @@ from sqlalchemy import func, select
 from app.models import Job, Session, SessionFile
 from app.runner.kfile_inspect import inspect_kfile
 from app.shared import storage
+from tests import pressfit_samples as S
 from tests.test_derive_carryover import _call, _drop, _files, _prior, _run_job, _user
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools" / "regress"))
@@ -563,5 +564,41 @@ async def test_a_deck_the_part_app_switched_on_itself_is_not_an_original(db):
         assert (await _call(u, "GET", f"/sessions/{back.id}/set-deck")).json()["data"]["state"] == "on"
         r, got = await ask(u, back.id, config(slot(RIGHT, pack), deck=deck), pack)
         assert r.status_code == 409 and got["error"] == "already_on"
+    finally:
+        await _drop([u])
+
+
+async def test_pressing_a_switched_on_deck_finds_the_bodies_in_its_record(db):
+    """설치 정보의 상세 몸체(body_uid) — 덱의 파트 번호를 적지 않아도 켠 덱의 기록에서 찾는다. 기록이 덱과 맞지 않으면 쓰지 않고 말한다."""
+    u, base = await with_phone(db)
+    try:
+        pack = bundle()
+        got, _, record = await made(db, u, base.id, config(slot(LEFT, pack)), pack)
+        pids = {p["body"]: p["pid"] for p in record["slots"][0]["pids_in"]}
+        inner = "/phone 상세/set.step/frame/left/"
+        roles = {"P1": ("/phone 상세/set.step/frame", "hard"), "P3": (inner + "die", "soft"), "P5": (inner + "lid", "hard")}
+        rows = [("P1", -1.0, 0.0), ("P3", 0.0, 0.40), ("P5", 0.30, 1.0)]
+        doc = json.loads(S.install(rows=rows, roles=roles)["setinstall.json"])
+        parts = [{**p, **({"part_uid": "chip-7", "body_uid": f"uid-{p['name']}"} if p["key"] in ("P3", "P5") else {})} for p in doc["parts"] if p["key"] in roles]
+        up = [("files", ("cad.zip", S.zipped(S.install(rows=rows, roles=roles, parts=parts)))), ("files", ("die.json", S.raw(S.hand("chip-7", (0.40, {"modulus_MPa": 1.0})))))]
+        assert (await _call(u, "POST", f"/sessions/{got['session_id']}/files", files=up)).status_code in (200, 201)
+        body = {"setinstall": "cad.zip", "model": "phone_on.k", "drawn": "free",
+                "parts": [{"path": roles["P1"][0], "pids": [10]}, {"path": inner + "die", "files": ["die.json"]}, {"path": inner + "lid"}]}
+        ask_config = lambda **kw: _call(u, "POST", f"/sessions/{got['session_id']}/pressfit/config", json={**body, **kw})
+        out = (await ask_config()).json()["data"]
+        assert out["ready"], out["needs"]
+        assert out["config"]["seats"][0] == {"name": "seat1", "hard": [10, pids["lid"]], "order": [pids["die"]], "normal": "auto"}
+        assert out["from_deck"] == [{"path": inner + b, "pids": [pids[b]]} for b in ("die", "lid")]
+        assert not [w for w in out["warnings"] if w["field"] in ("setdeck", "setinstall: parts[].body_uid")]
+        # 덱이 바뀌어 기록과 맞지 않으면 번호를 지어내지 않는다
+        await fresh(db)
+        f = (await _files(db, got["session_id"]))["phone_on.k"]
+        path = storage.abs_path(f.rel_path)
+        path.write_bytes(path.read_bytes() + b"$ later\n")
+        f.sha256 = sha(path.read_bytes())
+        await db.commit()
+        out = (await ask_config()).json()["data"]
+        assert not out["ready"] and {n["field"] for n in out["needs"]} == {inner + "die: pids", inner + "lid: pids"}
+        assert any(w["field"] == "setdeck" and "phone_on.setdeck.json" in w["text"] for w in out["warnings"])
     finally:
         await _drop([u])

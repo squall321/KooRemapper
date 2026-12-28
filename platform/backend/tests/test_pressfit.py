@@ -8,6 +8,7 @@ import pytest
 import yaml
 
 import app.runner.catalog  # noqa: F401  (kooremapper_core 를 sys.path 에 넣는다)
+from kooremapper_core import setdeck
 from kooremapper_core.pressfit import config, parts, setinstall
 from kooremapper_core.pressfit.box import Box, Unreadable, parse_json
 from tests import pressfit_samples as S
@@ -405,6 +406,44 @@ def test_deck_pids_of_the_bundle():
     got = build(read_install(parts=rows), ready)
     assert got["ready"] and got["config"]["seats"][0]["hard"] == [[10, 11], [50]] and "part_map" not in got["config"]
     assert fields(build(read_install(parts=rows), slots(high=config.Slot("/판/테이프 위", [99], tape("T-2")), below=None))["needs"]) == {"/판/테이프 위: pids"}
+
+
+def test_bodies_of_details_take_the_numbers_of_the_deck_record():
+    """켠 상세의 몸체 — 번호는 켤 때마다 달라 켠 덱의 기록이 설치 정보의 번호보다 앞선다."""
+    rows = json.loads(S.install()["setinstall.json"])["parts"]
+    for r in rows[1:4]:
+        r.update(part_uid="FOAM" if r["key"] == "P3" else None, body_uid=f"uid-{r['key']}")
+    rows[2]["deck_pids"] = [7]                                                          # 원본 덱에서 읽은 옛 번호
+    install, bare = read_install(parts=rows), lambda s: config.Slot(s.path, [], s.part, s.method)
+    assert install.ok and fields(install.notes.warnings) == set() and install.report()["parts"][2]["body_uid"] == "uid-P3"
+    deck = {"/판/테이프 아래": [20], "/판/폼": [30], "/판/테이프 위": [40]}
+    frame, low, soft, high, glass = slots()
+    got = build(install, [frame, bare(low), bare(soft), bare(high), glass], bodies=deck)
+    assert got["ready"] and got["config"] == build()["config"]                          # 번호를 사람이 적은 것과 같은 설정이고 part_map 에 모두 있다
+    assert got["from_deck"] == [{"path": p, "pids": n} for p, n in deck.items()]
+    clash = build(install, [frame, bare(low), config.Slot("/판/폼", [31], foam()), bare(high), glass], bodies=deck)
+    assert fields(clash["needs"]) == {"/판/폼: pids"} and "켠 덱의 기록에 있는 덱 파트 번호(30)" in clash["needs"][0]["text"]
+    several = build(install, [frame, bare(low), bare(soft), bare(high), glass], bodies={**deck, "/판/폼": [30, 31]})
+    assert fields(several["needs"]) == {"/판/폼: pids"} and "파트 2개(30, 31)" in several["warnings"][0]["text"]
+    # 층의 차례를 적으면 그대로 쓴다
+    told = build(install, [frame, bare(low), config.Slot("/판/폼", [31, 30], foam((0.15, {"modulus_MPa": 0.5}), (0.15, {"modulus_MPa": 0.5}))), bare(high), glass], bodies={**deck, "/판/폼": [30, 31]})
+    assert told["ready"] and told["config"]["seats"][0]["order"] == [20, 31, 30, 40]
+
+
+def test_bodies_are_found_by_the_end_of_the_path():
+    """지은 과제의 path 는 맨 앞 과제 이름만 다르다. 과제 이름에 / 가 들 수 있어 rel 과 몸체 이름으로 끝을 맞춘다."""
+    body = lambda pid, name, uid: {"pid": pid, "name": name, "body": name, "body_uid": uid}
+    record = {"slots": [{"slot": "/폰/set.step/판/칩", "rel": "set.step/판/칩", "pids_in": [body(42, "die", "u1"), body(43, "lid", "u2"), body(44, "lid", "u2")]},
+                        {"slot": "/폰/겉/set.step/판/칩", "rel": "겉/set.step/판/칩", "pids_in": [body(52, "die", "u1")]}],
+              "cad_only": [{"slot": "/폰/set.step/판/띠", "groups": [], "why": "조각이 없음"}]}
+    at = "/폰 · 칩/상세/set.step/판/"
+    found, notes = setdeck.body_pids(record, {at + "칩/die": "u1", at + "칩/lid": "u2", "/폰 · 칩/상세/겉/set.step/판/칩/die": "u1"})
+    assert found == {at + "칩/die": [42], at + "칩/lid": [43, 44], "/폰 · 칩/상세/겉/set.step/판/칩/die": [52]} and notes == []
+    found, notes = setdeck.body_pids(record, {at + "칩/die": "다른 번호", at + "띠/pad": "u3", at + "나사/head": "u4"})
+    assert found == {} and [n["text"].split(" — ")[1] for n in notes] == [at + "칩/die", at + "띠/pad", at + "나사/head"]
+    assert "body_uid" in notes[0]["text"] and "조각이 없음" in notes[1]["text"] and "이 덱에 없는" in notes[2]["text"]
+    assert setdeck.body_pids(None, {}) == ({}, []) and "기록이 없습니다" in setdeck.body_pids(None, {"/a": "u"})[1][0]["text"]
+    assert "on.setdeck.json" in setdeck.body_pids(None, {"/a": "u"}, "on.setdeck.json")[1][0]["text"]
 
 
 def test_already_installed_and_thin_parts_are_not_pressed():
