@@ -140,6 +140,15 @@ def main():
         c.check("%s 이 없으면 의심으로 말하고 rc 0" % name, rc == 0 and "의심 line" in log and name + " 의 *DEFINE 을 덱에서 못 찾았습니다" in log, log)
         rc, log = info(base + cards + COORD + ["*DEFINE_VECTOR", ("c", 11, 0, 0, 0, 1, 0, 0)])
         c.check("%s 이 있으면 말이 없다" % name, rc == 0 and "의심" not in log, log)
+    # 초기 속도 넷의 ICID — *INITIAL_VELOCITY_NODE 의 여덟째 칸만 안 보았다(2026-12-28)
+    velocity = {"*INITIAL_VELOCITY": [("c", 0, 0, 0, 0, "%s"), ("c", 1, 0, 0)], "*INITIAL_VELOCITY_NODE": [("c", h[0], "11.0", 11, 11, 11, 11, 11, "%s")],
+                "*INITIAL_VELOCITY_GENERATION": [("c", 1, 2, 11, 11, 11, 11, 0, "%s"), ("c", 11, 11, 11, 11, 11, 11)],
+                "*INITIAL_VELOCITY_RIGID_BODY": [("c", 1, 11, 11, 11, 11, 11, 11, "%s")]}
+    for kw, cards in velocity.items():
+        for icid in (11, 0):
+            rc, log = info(base + [kw] + [tuple(icid if x == "%s" else x for x in l) for l in cards])
+            c.check("%s 의 ICID %d — %s" % (kw, icid, "없는 좌표계면 의심으로 말한다" if icid else "쓰지 않으면 속도 칸이 11 이어도 말이 없다"),
+                    rc == 0 and (kw + ": 가리키는 좌표계 11 의" in log if icid else "의심" not in log), log)
     rc, log = info(base + ["*BOUNDARY_PRESCRIBED_MOTION_NODE", ("c", h[0], 3, 2, 1, "1.0", 11), "*DEFINE_CURVE", ("c", 1), "%20s%20s" % (0, 0), "%20s%20s" % (1, 1)])
     c.check("DOF 3 의 VID 칸은 쓰이지 않는다 — 말이 없다", rc == 0 and "의심" not in log, log)
     for head, want in ((["*PARAMETER", "I p,11"], False), ([], False)):
