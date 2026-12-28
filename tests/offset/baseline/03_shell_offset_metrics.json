@@ -1,8 +1,8 @@
 {
+    "shell_elements":  200,
+    "nodes_added":  231,
+    "elements_added":  0,
     "has_dynain":  false,
     "k_solid_sections":  1,
-    "k_shell_sections":  1,
-    "nodes_added":  582,
-    "shell_elements":  580,
-    "elements_added":  0
+    "k_shell_sections":  1
 }

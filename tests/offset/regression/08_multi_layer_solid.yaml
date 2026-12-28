@@ -1,5 +1,5 @@
 # Regression Test 8: Multi-layer solid offset (3 layers)
-# Expected: 600 faces → 1800 HEX8 elements (3 layers)
+# Expected: 200 faces → 600 HEX8 elements (3 layers)
 base_model: ../../../examples/arc30/arc30_flat.k
 output: 08_multi_layer_solid
 

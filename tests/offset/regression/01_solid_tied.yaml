@@ -1,5 +1,5 @@
 # Regression Test 1: Basic solid offset with tied connection
-# Expected: 600 source faces → 600 HEX8 offset elements
+# Expected: 200 source faces → 200 HEX8 offset elements — +z 를 보는 면 200 개만 돌출한다
 base_model: ../../../examples/arc30/arc30_flat.k
 output: 01_solid_tied
 

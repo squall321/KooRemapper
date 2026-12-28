@@ -1,5 +1,5 @@
 # Regression Test 2: Multi-layer TSHELL offset
-# Expected: 600 faces → 1200 TSHELL elements (2 layers)
+# Expected: 200 faces → 400 TSHELL elements (2 layers)
 base_model: ../../../examples/arc30/arc30_flat.k
 output: 02_tshell_multi
 

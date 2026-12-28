@@ -26,44 +26,46 @@ tests/offset/
 
 ## 테스트 케이스
 
+`arc30_flat.k` 의 겉면 580 개 가운데 돌출 방향(+z)을 보는 면 200 개만 돌출한다 — 요소 수는 거기서 나온다(2026-12-27 — 전엔 옆면과 바닥까지 돌출해 부피가 0 인 요소가 섞였다).
+
 ### 01_solid_tied.yaml
 - **기능**: 기본 solid offset (tied connection)
-- **검증**: 600 HEX8 elements 생성
+- **검증**: 200 HEX8 elements 생성
 - **핵심**: Surface extraction + tied node sharing
 
 ### 02_tshell_multi.yaml
 - **기능**: Multi-layer TSHELL extrusion
-- **검증**: 1200 TSHELL elements (2 layers)
+- **검증**: 400 TSHELL elements (2 layers)
 - **핵심**: TSHELL element creation + top/bottom nodes
 
 ### 03_shell_offset.yaml
 - **기능**: Shell element offset
-- **검증**: 600 QUAD4 shell elements
+- **검증**: 200 QUAD4 shell elements
 - **핵심**: Shell element creation at offset position
 
 ### 04_czm_mode.yaml
 - **기능**: CZM connection mode
-- **검증**: 600 HEX8 + 600 cohesive elements
+- **검증**: 200 HEX8 + 200 cohesive elements
 - **핵심**: Cohesive element generation (ELFORM 20)
 
 ### 05_contact_mode.yaml
 - **기능**: Contact connection mode
-- **검증**: 600 HEX8 with separate nodes
+- **검증**: 200 HEX8 with separate nodes
 - **핵심**: Node duplication + contact template
 
 ### 06_dual_prestress.yaml
-- **기능**: Dual offset prestress mode — 2026-12-27 부터 종료 코드 1 로 멈춘다(초기 응력의 식이 정해지지 않았다). 아래 산출은 그 전 판의 것
-- **검증**: .k file + .dynain file with initial stress
-- **핵심**: Full 3D strain calculation + prestress output
+- **기능**: 이중 오프셋의 층 — 초기 응력 없이 층만 짓는다(`prestress_mode: dual_offset` 은 초기 응력의 식이 정해질 때까지 종료 코드 1 이다 · 2026-12-27)
+- **검증**: 200 HEX8, .dynain 없음
+- **핵심**: 식이 정해지면 설정의 세 칸(`prestress_mode` · `inner_offset` · `outer_offset`)을 되살려 .dynain 의 초기 응력까지 본다
 
 ### 07_normal_direction.yaml
 - **기능**: +normal offset direction
-- **검증**: 600 HEX8 following surface normals
+- **검증**: 200 HEX8 following surface normals
 - **핵심**: Normal vector calculation
 
 ### 08_multi_layer_solid.yaml
 - **기능**: Multi-layer solid offset (3 layers)
-- **검증**: 1800 HEX8 elements
+- **검증**: 600 HEX8 elements
 - **핵심**: Layer stacking logic
 
 ## 실행 방법
@@ -89,6 +91,13 @@ powershell -ExecutionPolicy Bypass -File tests\offset\run_regression.ps1
 ```powershell
 # 각 테스트의 stdout/stderr 출력 표시
 powershell -ExecutionPolicy Bypass -File tests\offset\run_regression.ps1 -Verbose
+```
+
+### PowerShell 이 없을 때
+
+```bash
+# 같은 설정을 돌려 산출(.k)과 baseline 의 수를 지금 바이너리와 견준다. --write 를 붙이면 다른 것만 새로 적는다
+python3 tools/regress/test_example_outputs.py build/bin/KooRemapper
 ```
 
 ## 검증 메트릭
@@ -130,7 +139,7 @@ powershell -ExecutionPolicy Bypass -File tests\offset\run_regression.ps1 -Verbos
    - 스크립트 출력에서 어떤 메트릭이 변경되었는지 확인
    - 예:
      ```
-     ~ solid_elements : 600 → 580  (20개 감소 - 버그!)
+     ~ solid_elements : 200 → 180  (20개 감소 - 버그!)
      + has_dynain : true             (새 기능 추가 - 정상)
      ```
 
