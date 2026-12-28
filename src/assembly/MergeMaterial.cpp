@@ -192,7 +192,7 @@ std::map<int, Material> materials(const std::vector<std::string>& lines, std::ve
 std::string materialWhy(const std::map<int, Material>& mats, int mid) {
     const auto it = mats.find(mid);
     const std::string id = "MID " + std::to_string(mid);
-    if (it == mats.end()) return id + " 의 재질 카드가 이 덱에 없다(인클루드 안에 있으면 `flatten_includes: true`)";
+    if (it == mats.end()) return id + " 의 재질 카드가 이 덱에 없다(인클루드 안에 있으면 `flatten_includes: true` · 번호를 매개변수로 적은 *MAT 카드는 읽지 못한다)";
     return it->second.why.empty() ? std::string() : id + " 의 재질 *MAT_" + it->second.type + " 을 섞을 수 없다 — " + it->second.why;
 }
 

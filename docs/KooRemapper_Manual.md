@@ -633,7 +633,7 @@ map 의 뒤집기 · assemble 의 op 안 칸 …)도 이 규칙입니다 — 그
   `_CONTACT` · `_PRINT` 같은 옵션 덧카드는 그대로)입니다. 한 실행의 fillet 여럿은 같은 원 PID 에 같은 새 파트를 다시 씁니다. 원 파트가 강체
   (`*MAT_RIGID` · `*MAT_020`)이거나 `*PART_INERTIA` 면 새 파트로 옮기면 강체가 둘로 갈려 절점을 나눠 쓰거나(Vol_I *CONSTRAINED_RIGID_BODIES
   Remark 2) 박아 둔 질량 · 관성이 두 벌이 되므로 restack 과 같은 꼴로 종료 코드 1 입니다(사용자 결정 F2-1 — 「fix_jacobian: false 로 끄거나 그 파트를
-  빼고 돌리십시오」). 원 PID 를 가리키던 카드는 restack 의 PIDREF 규칙(§12 표 12-3)을 **「더하기」 뜻**으로 따릅니다(사용자 결정 G5 · 2026-12-05) — 원 PID 가 든 `*SET_PART_LIST`(`_TITLE`)에는 새 PID 를 더하고 `*SET_PART_COLUMN` 은 그 줄을 새 PID 로 복제하며(원 PID 는 남긴다), 접촉 Card 1 이 원 PID 를 파트로 직접 가리키면(STYP 3) {원 PID, 새 PID} 의 새 `*SET_PART_LIST` 로 바꾸고 STYP 를 3 → 2 로 고칩니다. 그 밖에 원 PID 를 직접 가리키는 카드(스칼라 PID 칸 — `*DAMPING_PART_*` · `*PART_MOVE` · `*CONSTRAINED_RIGID_BODIES` … · 칸 뜻이 카드마다 다른 키워드 · `*INCLUDE` 가 있는 덱)는 덱 머리의 `$ KOOREMAPPER-PIDREF` 블록에 적고 덱을 쓴 뒤 종료 코드 1 입니다 — 이미 있는 연산 공통 키 `pid_refs: warn` 을 fillet 항목에 주면 같은 보고에 종료 코드 0(새 사용자 키 없음). 한 키워드 아래 쌓은 줄은 줄마다 봅니다. 파트를 바로 적는 접촉(`*CONTACT_ENTITY` · `_GEBOD_…` · `_SPG` · `_GUIDED_CABLE`)은 카드를 그대로 두고 새 PID 가 그 접촉에 들지 않는다고 `maybe` 로 말합니다(종료 코드는 그대로 — 2026-12-26, 이 전 판은 둘째 줄부터의 원 PID 와 이 접촉들을 말하지 않았습니다). 보고 글은 「fillet 이 사면체 자식을 새 파트로 옮긴 원 PID …」 이고 restack · merge 의 글 · 동작은 그대로입니다(회귀 `test_fillet_pidrefs.py`). 이 전 판은 자식을 부모 파트에 두어 ELFORM 23
+  빼고 돌리십시오」). MID 를 `&변수` 로 적었어도 같습니다(2026-12-28 — 이 전 판은 그 강체를 둘로 갈랐습니다 · 종료 코드 0). 원 PID 를 가리키던 카드는 restack 의 PIDREF 규칙(§12 표 12-3)을 **「더하기」 뜻**으로 따릅니다(사용자 결정 G5 · 2026-12-05) — 원 PID 가 든 `*SET_PART_LIST`(`_TITLE`)에는 새 PID 를 더하고 `*SET_PART_COLUMN` 은 그 줄을 새 PID 로 복제하며(원 PID 는 남긴다), 접촉 Card 1 이 원 PID 를 파트로 직접 가리키면(STYP 3) {원 PID, 새 PID} 의 새 `*SET_PART_LIST` 로 바꾸고 STYP 를 3 → 2 로 고칩니다. 그 밖에 원 PID 를 직접 가리키는 카드(스칼라 PID 칸 — `*DAMPING_PART_*` · `*PART_MOVE` · `*CONSTRAINED_RIGID_BODIES` … · 칸 뜻이 카드마다 다른 키워드 · `*INCLUDE` 가 있는 덱)는 덱 머리의 `$ KOOREMAPPER-PIDREF` 블록에 적고 덱을 쓴 뒤 종료 코드 1 입니다 — 이미 있는 연산 공통 키 `pid_refs: warn` 을 fillet 항목에 주면 같은 보고에 종료 코드 0(새 사용자 키 없음). 한 키워드 아래 쌓은 줄은 줄마다 봅니다. 파트를 바로 적는 접촉(`*CONTACT_ENTITY` · `_GEBOD_…` · `_SPG` · `_GUIDED_CABLE`)은 카드를 그대로 두고 새 PID 가 그 접촉에 들지 않는다고 `maybe` 로 말합니다(종료 코드는 그대로 — 2026-12-26, 이 전 판은 둘째 줄부터의 원 PID 와 이 접촉들을 말하지 않았습니다). 보고 글은 「fillet 이 사면체 자식을 새 파트로 옮긴 원 PID …」 이고 restack · merge 의 글 · 동작은 그대로입니다(회귀 `test_fillet_pidrefs.py`). 이 전 판은 자식을 부모 파트에 두어 ELFORM 23
   섹션 아래 `_TET4TOTET10` 이 섰습니다. 솔버로는 재지 못했습니다(라이선스 만료). 회귀 `test_fillet_tet10_part.py`. **restack · merge(assemble · 단독) · meshfix** 는 새 요소가 한 부모 안에
   놓이지 않습니다(층 경계 · 합친 층 · 다시 나눈 사면체) — 2026-12-04 부터 **부모가 모두 같은 키워드 · 덧카드**(같은 변형 · 같은 칸 폭 · 같은
   덧카드 원문)일 때만 그 키워드 · 덧카드를 새 요소에 물려줍니다(δ6a 설계 「권고대로 모두」 · 회귀 `test_variant_b_rules.py` B-3). 물려주는 꼴은
@@ -2602,6 +2602,8 @@ $#   ssid      msid     sstyp     mstyp
 
 거절 조건은 둘입니다 — 파트의 MID 가 `*MAT_RIGID`(= `*MAT_020`)이거나, 그 파트에 `*PART_INERTIA` 가 걸린 경우입니다.
 강체를 옵션이 붙은 카드(`*PART_CONTACT` …)로 적었거나 한 `*PART_INERTIA` 아래 둘째로 쌓았어도 같습니다(2026-12-26 — 이 전 판은 그 둘을 말없이 나눴습니다 · 종료 코드 0). 회귀 `test_part_card_places.py` R.
+`*PART` 의 번호 · MID 나 `*MAT_RIGID` 의 MID 를 `&변수` · `<식>` 으로 적었거나 재질 카드가 인클루드에 있어도 같습니다(2026-12-28 — 이 전 판은 말없이 나눴습니다). `*PARAMETER` 에서 값을
+하나로 정하지 못하면 강체인지 보지 못했다고 `[WARN]` 으로 말합니다. 회귀 `test_part_card_parameter.py`.
 
 ### 새 층이 물려받는 것 — ELFORM·HGID·TMID
 
@@ -2618,6 +2620,9 @@ $#   ssid      msid     sstyp     mstyp
 
 `solid` ↔ `tshell` 은 같은 ELFORM 번호라도 뜻이 다른 정식이므로 넘기지 않습니다 —
 `*SECTION_SOLID` ELFORM 2 인 파트를 `element_type: tshell` 로 restack 하면 새 `*SECTION_TSHELL` 은 ELFORM **1** 로 태어납니다.
+
+원 `*PART` 의 번호 · SECID · HGID · TMID 를 `&변수` · `<식>` 으로 적었어도 그 값으로 물려받습니다(2026-12-28). 이 전 판은 그 파트를 찾지 못해 새 층이 말없이 `ELFORM` 1 로 태어나고 `HGID` · `TMID` 를 잃었습니다
+— 그렇게 적은 덱에서 만든 층은 다시 만들어야 합니다. 회귀 `test_part_card_parameter.py`.
 
 물려받을 `HGID`·`TMID` 가 없으면 예전과 같은 **세 칸짜리** `*PART` 카드를 씁니다(출력이 바뀌지 않습니다).
 있으면 여덟 칸 카드로 바뀝니다.
@@ -8067,6 +8072,8 @@ KooRemapper merge <config.yaml>
 > ★**옵션이 붙은 파트**(2026-12-26 고침) — 합칠 목록에 옵션이 붙은 카드의 파트(`*PART_CONTACT` · `*PART_INERTIA` …)나 층 파트가 있으면 단독 merge 도 assemble 과 같은
 > 글로 rc 1 입니다. 이 전의 단독 merge 는 `*PART_CONTACT` 파트를 「*PART 카드가 이 덱에 없다」 고 했고, `*PART_INERTIA` 파트는 합쳐 그 카드에 박아 둔 질량을 말없이 잃었습니다(rc 0).
 > 「2 1」 처럼 번호로 읽히는 파트 제목도 제목으로 읽습니다 — 이 전 판은 그 줄을 파트 카드로 세어 합치지 못했습니다(rc 1). 회귀 `test_part_card_places.py` M.
+> 번호나 MID 를 `&변수` · `<식>` 으로 적은 `*PART` 는 합치지 않습니다. 그 칸을 말하고 rc 1 입니다(2026-12-28 — 이 전 판은 「이 덱에 없다 · `flatten_includes: true`」 를 까닭으로 댔습니다). 회귀
+> `test_part_card_parameter.py`.
 >
 > ★**2차 솔리드**(2026-12-23 고침) — 합칠 파트에 20 절점(과 27 · 64 절점) 육면체가 있으면 단독 · assemble 모두 rc 1 이고, 그 파트와 요소 번호를 적으며
 > 먼저 `elform` 으로 1차로 내리라고 말합니다. merge 는 모서리 절점만으로 1차 육면체를 짓기 때문입니다. 이 전 판은 `*ELEMENT_SOLID_H20` 으로 적은 덱만

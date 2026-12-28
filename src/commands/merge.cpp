@@ -915,8 +915,17 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console, bool strictNoW
 
         std::vector<std::pair<mg_MatProps, double>> matsWithFrac;
         bool matMissing = false;
+        auto variableWhy = [&](int pid) {   // 번호 · MID 를 `&변수` 로 적은 카드는 인클루드를 펴도 읽지 못한다(2026-12-28 — 예전엔 「이 덱에 없다 · flatten_includes」 라 했다)
+            std::vector<std::string> params = inclParams;
+            KooRemapper::mergemat::parameterBlocks(mdl.rawLines, KooRemapper::deckFieldWidth(mdl.rawLines), params);
+            return KooRemapper::ModelAssembler::partVariableWhy(mdl.rawLines, params, pid);
+        };
+        if (midVolume.count(0))
+            for (const auto& [pid, v] : pidVolume) { (void)v; if (mdl.parts.at(pid).mid <= 0 && !variableWhy(pid).empty()) noPart.insert(pid); }
         for (int pid : noPart) {   // 예전엔 말없이 뺐다 — 남은 재질만으로(하나도 없으면 E 0 으로) 균질화한 덱이 rc 0 이었다(2026-12-22)
-            console.error("  PID " + std::to_string(pid) + " 의 *PART 카드가 이 덱에 없다 — 재질(MID)을 알 수 없어 균질화할 수 없다"
+            const std::string var = variableWhy(pid);
+            console.error(!var.empty() ? "  " + var + " — 재질(MID)을 알 수 없어 균질화할 수 없다"
+                                       : "  PID " + std::to_string(pid) + " 의 *PART 카드가 이 덱에 없다 — 재질(MID)을 알 수 없어 균질화할 수 없다"
                           "(인클루드 안에 있으면 `flatten_includes: true`)");
             groupFailed = true;
             matMissing = true;
@@ -924,7 +933,7 @@ int runMerge(const std::string& yamlFile, ConsoleOutput& console, bool strictNoW
         for (auto& [mid, vol] : midVolume) {
             double vf = totalInGroup > 0 ? vol / totalInGroup : 0;
             if (const std::string why = KooRemapper::mergemat::materialWhy(mats, mid); !why.empty()) {
-                console.error("  merge: " + why);
+                if (mid > 0 || noPart.empty()) console.error("  merge: " + why);   // MID 0 의 까닭은 위에서 말했다
                 groupFailed = true;   // 빠진 재질을 빼고 균질화하면 체적분율이 틀린다
                 matMissing = true;
                 continue;

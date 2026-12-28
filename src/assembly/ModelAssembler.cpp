@@ -6313,6 +6313,24 @@ void ModelAssembler::scanDeadReferences(const std::string& opName,
     reportPidRefFindings(opName, found, deadPids, newPids);
 }
 
+std::string ModelAssembler::partVariableWhy(std::vector<std::string> lines, const std::vector<std::string>& params, int pid) {
+    const auto blocks = rsCollectBlocks(lines);
+    const RsSolvedLines solved(lines, blocks, [&]() { return params; });
+    std::string why, open;
+    ft_forEachPartGroup(lines, [&](const std::string& kw, int w, bool, const std::vector<std::string>& c, const std::vector<size_t>& rows) {
+        const auto value = deckscan::cardFields(c[1], w), raw = deckscan::cardFields(solved.text(rows[1]), w);
+        if (ma_notPartCard(kw) || value.empty() || raw.empty()) return false;
+        const auto var = [&](size_t q) { return q < raw.size() && RsSolvedLines::cell(deckscan::trim(raw[q])); };
+        if (deckscan::fieldInt(value, 0) == pid) {
+            if (var(0) || var(2)) why = std::string(var(0) ? "번호" : "MID") + " 칸을 매개변수(" + deckscan::trim(raw[var(0) ? 0 : 2]) + ")로 적었다 — 수로 적은 칸만 읽는다. 그 칸을 수로 적으십시오";
+        } else if (open.empty() && RsSolvedLines::cell(deckscan::trim(value[0]))) open = deckscan::trim(value[0]);
+        return false;
+    });
+    const std::string who = "PID " + std::to_string(pid) + " 의 *PART 카드";
+    if (!why.empty()) return who + "가 " + why;
+    return open.empty() ? open : who + "를 찾지 못했다 — 번호 칸이 매개변수(" + open + ")인 *PART 가 있는데 *PARAMETER 에서 값을 하나로 정하지 못했다. 번호를 수로 적거나 *PARAMETER 를 고치십시오";
+}
+
 std::vector<std::string> ModelAssembler::parameterLines() const {
     std::vector<std::string> out = includedParams_;
     const int fw = deckFieldWidth(rawLines_);
@@ -6465,7 +6483,7 @@ bool ModelAssembler::applyRestack(const RestackOperation& op, double E, double n
         // 번호를 `&변수` · `<식>` 으로 적은 *PART 는 덱과 인클루드의 *PARAMETER 값으로 본다(2026-12-28). 못 푼 칸은 unread 에
         std::string unread;
         const auto varHas = [&](const std::vector<std::string>& L) {
-            std::vector<std::string> cards, params;
+            std::vector<std::string> cards;
             bool on = false, var = false;
             for (const auto& l : L) {
                 if (deckscan::isKeywordLine(l)) on = kw_upper(l).rfind("*PART", 0) == 0;
@@ -6473,10 +6491,8 @@ bool ModelAssembler::applyRestack(const RestackOperation& op, double E, double n
             }
             if (!var) return false;
             cards.insert(cards.begin(), (hasKeywordCard(L) ? deckFieldWidth(L) : fw) >= 20 ? "*KEYWORD LONG=Y" : "*KEYWORD");
-            mergemat::parameterBlocks(rawLines_, fw, params);
-            for (const auto& f : incl_.files) mergemat::parameterBlocks(f.lines, hasKeywordCard(f.lines) ? deckFieldWidth(f.lines) : fw, params);
             bool found = false;
-            ft_forEachPartGroup(mergemat::withParameterValues(cards, params), [&](const std::string& kw, int w, bool, const std::vector<std::string>& c, const std::vector<size_t>&) {
+            ft_forEachPartGroup(mergemat::withParameterValues(cards, parameterLines()), [&](const std::string& kw, int w, bool, const std::vector<std::string>& c, const std::vector<size_t>&) {
                 const auto cells = deckscan::cardFields(c[1], w);
                 if (ma_notPartCard(kw) || cells.empty()) return false;
                 found = found || deckscan::fieldInt(cells, 0) == op.targetPid;
@@ -6500,6 +6516,29 @@ bool ModelAssembler::applyRestack(const RestackOperation& op, double E, double n
         }
     }
 
+    // 물려받기(아래 10)까지 `&변수` · `<식>` 으로 적은 카드를 값으로 본다(2026-12-28) — 예전엔 *PART 의 번호 · SECID · MID · HGID 를 그렇게 적은 파트가 강체 · *PART_INERTIA 관문을 말없이
+    // 지나갔고, 새 층이 원 파트의 요소식 · 모래시계 · 열 재질을 잃었다(rc 0)
+    RsSolvedLines solved(rawLines_, rsCollectBlocks(rawLines_), [&]() { return parameterLines(); });
+    {
+        static const char* const kCells[] = {"PID", "SECID", "MID", "EOSID", "HGID", "GRAV", "ADPOPT", "TMID"};
+        bool found = false;
+        std::string mine, other;         // 값을 정하지 못한 칸 — 대상 파트의 것 · 다른 *PART 의 번호
+        ft_forEachPartGroup(rawLines_, [&](const std::string& kw, int w, bool, const std::vector<std::string>& c, const std::vector<size_t>&) {
+            const auto f = deckscan::cardFields(c[1], w);
+            if (ma_notPartCard(kw) || f.empty()) return false;
+            const bool me = deckscan::fieldInt(f, 0) == op.targetPid;
+            found = found || me;
+            if (!me && other.empty() && RsSolvedLines::cell(deckscan::trim(f[0]))) other = deckscan::trim(f[0]);
+            for (size_t q = 1; me && !md_layeredPart(kw) && q < f.size() && q < 8; ++q)
+                if (RsSolvedLines::cell(deckscan::trim(f[q]))) mine += (mine.empty() ? "" : " · ") + std::string(kCells[q]) + " " + deckscan::trim(f[q]);
+            return false;
+        });
+        const std::string why = !mine.empty() ? "의 *PART 카드에 값을 하나로 정하지 못한 매개변수 칸이 있다(" + mine + ")"
+                              : !found && !other.empty() ? "의 *PART 카드를 찾지 못했다 — 번호 칸이 매개변수(" + other + ")인 *PART 가 있는데 값을 하나로 정하지 못했다" : "";
+        if (!why.empty())
+            infoMessages.push_back("  [WARN] restack: PID " + std::to_string(op.targetPid) + " " + why + " — 그 칸이 정하는 것(강체인지 · 요소식 · HGID · TMID)은 보지 못했다. 수로 적거나 *PARAMETER 를 고치십시오");
+    }
+
     // 0a. 강체 파트는 층을 나눌 수 없다. *MAT_RIGID(020) 파트는 요소가 아니라 한 덩어리로 움직이고,
     //     *PART_INERTIA 는 질량·관성을 카드에 직접 박아 둔 파트다. 지금까지는 경고 한 줄 없이
     //     변형체 여러 층이 되어 강체 구속도 박아 둔 질량도 통째로 사라진 덱이 나갔다.
@@ -6507,6 +6546,7 @@ bool ModelAssembler::applyRestack(const RestackOperation& op, double E, double n
         const int targetMid = partMidAnywhere(op.targetPid);   // 옵션이 붙은 *PART 도(2026-12-26 — 예전엔 *PART_CONTACT 강체 파트가 이 관문을 지나갔다)
         if (targetMid > 0) {
             std::set<int> rigidMids = rsCollectRigidMids(rawLines_);
+            for (const auto& f : incl_.files) for (int m : rsCollectRigidMids(f.lines)) rigidMids.insert(m);   // 재질만 인클루드에 있는 파트(2026-12-28)
             if (rigidMids.count(targetMid)) {
                 errorMessage_ = "restack: PID " + std::to_string(op.targetPid) +
                     " 는 *MAT_RIGID(MID " + std::to_string(targetMid) + ") 강체 파트입니다 —"
@@ -6684,7 +6724,7 @@ bool ModelAssembler::applyRestack(const RestackOperation& op, double E, double n
         std::string kw;                    // 그 섹션의 키워드(`_TITLE` 뺌)
         std::vector<std::string> card;     // Card 1 의 칸
         const auto part = baseMesh_.parts.find(op.targetPid);
-        const int sec = part != baseMesh_.parts.end() ? part->second.sectionId : rsFindPartCard(rawLines_, op.targetPid).secid;
+        const int sec = part != baseMesh_.parts.end() && part->second.sectionId > 0 ? part->second.sectionId : rsFindPartCard(rawLines_, op.targetPid).secid;
         auto look = [&](const std::vector<std::string>& L) {
             if (!card.empty()) return;
             for (const auto& blk : cur_sectionBlocks(L))
@@ -7262,6 +7302,7 @@ bool ModelAssembler::applyRestack(const RestackOperation& op, double E, double n
             infoMessages.push_back("  [WARN] restack: PID " + std::to_string(op.targetPid) + " 은 *PART_CONTACT 다 — 그 파트의 마찰 줄(FS FD DC VC …)은 새 층에 옮기지 않는다. 접촉 카드의 FS 가 -1 이면 "
                                    "새 층에는 마찰 값이 없으니 새 층의 *PART 를 *PART_CONTACT 로 적어 준다");
     }
+    solved.restore();   // 아래는 덱의 줄을 고쳐 쓴다
 
     // 새 층 PID — 지정이 없으면 예전대로 모델 최대 PID 다음 번호다. layers[].pid 를 주면 그 번호를,
     // pid_start 를 주면 그 번호부터 쓴다(예약 대역을 피해 새 층을 원하는 대역에 모으는 수단).
@@ -26486,7 +26527,12 @@ bool ModelAssembler::moveFilletTetsToNewParts(const std::vector<int>& tetIds) {
     for (const auto& f : incl_.files) srcs.push_back(&f.lines);
     for (const auto& v : addedLines) srcs.push_back(&v);
     std::set<int> rigidMids;
-    for (const auto* L : srcs) for (int m : rsCollectRigidMids(*L)) rigidMids.insert(m);
+    std::map<int, int> midOf;   // MID 칸을 `&변수` 로 적은 파트까지(2026-12-28 — 예전엔 그 강체 파트가 이 관문을 지나가 강체가 둘로 갈렸다)
+    {
+        const RsSolvedLines solved(rawLines_, rsCollectBlocks(rawLines_), [&]() { return parameterLines(); });
+        for (const auto* L : srcs) for (int m : rsCollectRigidMids(*L)) rigidMids.insert(m);
+        for (const auto& [orig, kids] : byPid) { (void)kids; midOf[orig] = rsFindPartCard(rawLines_, orig).mid; }
+    }
 
     for (const auto& [orig, kids] : byPid) {
         auto made = filletTet10Part_.find(orig);
@@ -26495,7 +26541,8 @@ bool ModelAssembler::moveFilletTetsToNewParts(const std::vector<int>& tetIds) {
             // 두 벌이 된다 — restack 과 같은 꼴로 거절(사용자 결정 F2-1 · 2026-12-05)
             FtPartGroup g;
             for (const auto* L : srcs) { g = ft_findPartGroup(*L, orig); if (g.found) break; }
-            const int mid = (g.found && g.why.empty()) ? deckscan::fieldInt(deckscan::cardFields(g.cards[1], g.fw), 2) : partMidAnywhere(orig);
+            int mid = (g.found && g.why.empty()) ? deckscan::fieldInt(deckscan::cardFields(g.cards[1], g.fw), 2) : partMidAnywhere(orig);
+            if (mid <= 0) mid = midOf[orig];
             if (mid > 0 && rigidMids.count(mid)) {
                 errorMessage_ = "fillet: PID " + std::to_string(orig) + " 는 *MAT_RIGID(MID " + std::to_string(mid) + ") 강체 파트입니다 —"
                     " 사면체 자식을 새 파트로 옮기면 강체가 둘로 갈려 절점을 나눠 씁니다."
@@ -28196,7 +28243,9 @@ bool ModelAssembler::applyMerge(const MergeOperation& op) {
             std::string noPart;   // *PART 카드(또는 그 MID)를 못 읽은 PID — 재질 번호부터 모른다
             for (auto& [pid, m] : pidMidCache)
                 if (m == mid && mid <= 0) noPart += (noPart.empty() ? "" : ", ") + std::to_string(pid);
+            const std::string var = noPart.empty() ? "" : partVariableWhy(rawLines_, parameterLines(), std::stoi(noPart));
             errorMessage_ = (noPart.empty() ? "merge: " + why
+                             : !var.empty() ? "merge: " + var
                                             : "merge: PID " + noPart + " 의 *PART 카드에서 재질 번호(MID)를 읽지 못했다(이 덱에 없으면 `flatten_includes: true`)")
                           + " — 빼고 균질화하면 틀리므로 합치지 않았다";
             return false;

@@ -100,6 +100,8 @@ public:
     static void dropBadPoisson(std::map<int, MaterialData>& mats, std::map<int, std::string>& why);
     static std::string missingPartsWhy(const std::string& opName, const std::vector<int>& pids, const std::string& modelPath, const Mesh* mesh,
                                        bool refOnly = false);
+    // 수로 적은 *PART 만 읽는 merge 가 그 파트의 MID 를 못 읽은 까닭이 매개변수면 그 글 — 번호 · MID 를 `&변수` 로 적었거나 그 번호를 풀지 못했다. 아니면 빈 글(2026-12-28)
+    static std::string partVariableWhy(std::vector<std::string> lines, const std::vector<std::string>& params, int pid);
     // ★한 실행의 잇기(사용자 결정 F2-2 · 2026-12-05) — assemble 실행기가 처리 하나가 끝날 때마다 부른다. 그 처리가 더한 요소(솔리드 · 셸)와 차수를
     //   바꾼 주 덱 요소에 처리 이름을 단다 — 뒤 처리가 그 요소를 읽지 못하면 chainRefused 가 그 이름으로 거절한다
     //   settleNodes — 옮긴 주 덱 절점의 자리를 baseMesh_ 에도 적는다(뒤 처리가 메시로 자리를 읽어도 두 걸음과 같다 · 2026-12-23). deck_variants 는 baseMesh_
