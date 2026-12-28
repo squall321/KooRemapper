@@ -13,6 +13,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import re
 import zipfile
 from dataclasses import dataclass, field
 
@@ -20,7 +21,8 @@ CONFIG, DETAIL, RECORD = "setconfig/1", "setdetail/1", "setdeck/1"
 UNITS = {"ton-mm-s": "t-mm-s", "kg-mm-ms": "kg-mm-ms", "g-mm-ms": "g-mm-ms", "kg-m-s": "kg-m-s"}     # 규격의 이름 → place_fragment 의 이름
 GRAMS = {"t-mm-s": 1e6, "kg-mm-ms": 1e3, "g-mm-ms": 1.0, "kg-m-s": 1e3}                              # 그 단위계의 질량 1 을 g 로
 ON, HOLD = ("ok", "waiting"), ("refit", "moved")
-DOC_MAX = 16 * 1024 * 1024                # setdetail.json 의 상한
+DOC_MAX = 4 * 1024 * 1024                 # setdetail.json 하나의 상한 — 잘 눌리는 글이라 zip 의 크기로는 막지 못한다(빈 목록만 적은 16 MB 가 메모리 400 MB 였다)
+DOCS_MAX = 16 * 1024 * 1024               # 한 요청의 setdetail.json 을 모두 더한 상한
 SLOTS_MAX, BODIES_MAX = 2000, 5000
 RIGID_TOL = 1e-4
 IDENTITY = [1.0, 0, 0, 0, 0, 1.0, 0, 0, 0, 0, 1.0, 0, 0, 0, 0, 1.0]
@@ -41,7 +43,7 @@ def canon(obj) -> bytes:
 def _json(raw: bytes, what: str, schema: str) -> dict:
     try:
         doc = json.loads(raw)
-    except (ValueError, UnicodeDecodeError) as exc:
+    except (ValueError, RecursionError) as exc:
         raise SetDeckError("unreadable", f"{what}을 JSON 으로 읽지 못했습니다({type(exc).__name__})") from None
     if not isinstance(doc, dict) or doc.get("schema") != schema:
         got = doc.get("schema") if isinstance(doc, dict) else None
@@ -176,6 +178,7 @@ class Bundle:
     doc: dict
     archive: zipfile.ZipFile
     name: str = ""
+    size: int = 0                                     # setdetail.json 의 바이트 수
 
     def of(self, detail: dict) -> bool:
         part = self.doc["part"]
@@ -218,19 +221,23 @@ def read_bundle(fileobj, name: str = "") -> Bundle:
     if not isinstance(decks, list) or any(not isinstance(d, dict) for d in decks):
         raise SetDeckError("unreadable", f"{what} — decks 는 목록이어야 합니다")
     slot = doc.get("slot") if isinstance(doc.get("slot"), dict) else {}
-    doc["bodies"], doc["slot"] = bodies, {"part": _label(slot.get("part")), "placement": matrix(slot.get("placement"), f"{what} 의 slot")}
-    doc["decks"] = [_deck_row(d, what) for d in decks]
-    return Bundle(hashlib.sha256(raw).hexdigest(), doc, z, name)
+    # 쓰는 칸만 들고 있는다 — 묶음 여럿을 한 요청에 받는다
+    kept = {"part": doc["part"], "frame": doc["frame"], "bodies": [{"name": _label(b.get("name")), "body_uid": _label(b.get("body_uid"))} for b in bodies],
+            "slot": {"part": _label(slot.get("part")), "placement": matrix(slot.get("placement"), f"{what} 의 slot")}, "decks": [_deck_row(d, what) for d in decks]}
+    return Bundle(hashlib.sha256(raw).hexdigest(), kept, z, name, len(raw))
 
 
 def _deck_row(d: dict, what: str) -> dict:
     level = _text(d.get("level"), f"{what} 의 level", 80)
-    if d.get("units") not in UNITS:
+    if not isinstance(d.get("units"), str) or d["units"] not in UNITS:
         raise SetDeckError("bad_units", f"{what} 의 덱 {level} — 단위는 {' · '.join(UNITS)} 가운데 하나여야 합니다({d.get('units')!r})")
     if d.get("frame") not in ("world", "own"):
         raise SetDeckError("unreadable", f"{what} 의 덱 {level} — frame 은 world 나 own 이어야 합니다")
     extra = d.get("extra_file")
-    parts = [p for p in d.get("parts") or [] if isinstance(p, dict) and isinstance(p.get("pid"), int)]
+    parts = d.get("parts") or []
+    if not isinstance(parts, list):
+        raise SetDeckError("unreadable", f"{what} 의 덱 {level} — parts 는 목록이어야 합니다")
+    parts = [p for p in parts if isinstance(p, dict) and isinstance(p.get("pid"), int)]
     return {"level": level, "file": _file_name(d.get("file"), f"{what} 의 덱 {level} file"),
             "extra_file": _file_name(extra, f"{what} 의 덱 {level} extra_file") if extra else None,
             "sha256": str(d.get("sha256") or "").lower(), "units": UNITS[d["units"]], "frame": d["frame"],
@@ -325,14 +332,15 @@ def make_plan(config: dict, bundles: list[Bundle], *, base_sha: str, base_parts:
         if where is None:
             out("조각이 부품 앱의 좌표로 되어 있는데 놓을 자리를 모릅니다. StepForge 에서 자리를 정하십시오")
             continue
-        mates = sorted({*(s["shared"] or [] if pids == known[path] else []), *(p for p, got in known.items() if p != path and set(got) & set(pids))})
+        # 구성이 말한 나눠 쓰기는 사람이 번호를 더하거나 빼도 그대로다 — 어느 번호를 나눠 쓰는지는 구성이 가르지 않는다
+        mates = sorted({*(s["shared"] or [] if set(pids) & set(known[path]) else []), *(p for p, got in known.items() if p != path and set(got) & set(pids))})
         if mates:
             raise SetDeckError("pid_shared", f"{path} — 원본 덱에서 다른 자리와 파트 번호를 나눠 씁니다({', '.join(mates[:5])}). 이 자리만 바꿀 수 없으므로 "
                                              "원본 덱에서 두 자리의 파트를 나눈 뒤 다시 지으십시오", slot=path, pids=pids, shared_with=mates)
-        uid = {b.get("name"): b.get("body_uid") for b in doc["bodies"]}
+        uid = {b["name"]: b["body_uid"] for b in doc["bodies"]}
         plan.on.append({"slot": path, "rel": s["rel"], "alone": asked.get("alone") is True or before.get("alone") is True, "app": d["app"], "item": d["item"], "version": d["version"], "level": level, "groups": sorted(d["groups"]),
                         "pids": pids, "deck": deck, "bundle": found, "where": where,
-                        "bodies": {str(pid): {"body": b, "body_uid": _label(uid.get(b))} for pid, b in deck["bodies"].items()}})
+                        "bodies": {str(pid): {"body": b, "body_uid": uid.get(b)} for pid, b in deck["bodies"].items()}})
     if missing:
         text = ", ".join(f"{m['slot']}({'지문이 다름' if m['why'] == 'sha256' else '묶음이 없음'})" for m in missing[:5])
         raise SetDeckError("bundle_mismatch", f"켠 자리의 묶음이 구성과 맞지 않습니다 — {text}", bundles=missing)
@@ -414,10 +422,10 @@ def read_record(raw: bytes) -> dict | None:
         for s in doc["slots"]:
             s["slot"] + ""
             (s.get("rel") or "") + ""
-            [(p["pid"] + 0, p.get("name"), p.get("body")) for p in s["pids_in"]]
+            [(p["pid"] + 0, (p.get("name") or "") + "", (p.get("body") or "") + "") for p in s["pids_in"]]
         [(c["slot"] + "", c["why"] + "") for c in doc.get("cad_only") or []]
         return doc if isinstance(doc.get("later") or [], list) else None
-    except (ValueError, KeyError, TypeError, AttributeError):
+    except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
         return None
 
 
@@ -428,8 +436,15 @@ def tells(record: dict | None, files: list[tuple[str, str]]) -> bool:
 
 def lost_parts(record: dict, parts: dict[int, str]) -> list[dict]:
     """기록의 켠 부품 가운데 이 덱에 번호와 이름까지 남아 있지 않은 것."""
-    name = lambda v: (v or "").strip()
-    return [p for s in record["slots"] for p in s["pids_in"] if p["pid"] not in parts or name(parts[p["pid"]]) != name(p.get("name"))]
+    def same(a: str | None, b: str | None) -> bool:
+        a, b = (a or "").strip(), (b or "").strip()
+        # UTF-8 이 아닌 제목은 보고서와 덱의 표가 다르게 푼다(깨진 글자 · Latin-1) — 그때는 ASCII 글자만 견준다
+        return a == b or "\ufffd" in b and _ascii(a) == _ascii(b)
+    return [p for s in record["slots"] for p in s["pids_in"] if p["pid"] not in parts or not same(parts[p["pid"]], p.get("name"))]
+
+
+def _ascii(v: str) -> str:
+    return re.sub(r"[^\x20-\x7e]+", "?", v)
 
 
 def carry_record(record: dict, files: list[tuple[str, str]], *, tool: str, commit: str | None) -> dict:

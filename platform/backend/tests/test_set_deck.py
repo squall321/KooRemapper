@@ -5,6 +5,7 @@
 """
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import io
 import json
@@ -18,6 +19,8 @@ from sqlalchemy import func, select
 from app.models import Job, Session, SessionFile
 from app.runner.kfile_inspect import inspect_kfile
 from app.shared import storage
+import app.runner.catalog  # noqa: F401  (kooremapper_core 를 sys.path 에 넣는다)
+from kooremapper_core import setdeck as core
 from tests import pressfit_samples as S
 from tests.test_derive_carryover import _call, _drop, _files, _prior, _run_job, _user
 
@@ -600,5 +603,174 @@ async def test_pressing_a_switched_on_deck_finds_the_bodies_in_its_record(db):
         out = (await ask_config()).json()["data"]
         assert not out["ready"] and {n["field"] for n in out["needs"]} == {inner + "die: pids", inner + "lid: pids"}
         assert any(w["field"] == "setdeck" and "phone_on.setdeck.json" in w["text"] for w in out["warnings"])
+    finally:
+        await _drop([u])
+
+
+# ── 뒤에 덮어쓴 덱 · 큰 묶음 · 깨진 묶음 (검토 12-28) ──────────────────────────────────
+
+async def test_a_deck_overwritten_by_a_later_job_is_never_described_by_the_old_record(db):
+    """켠 덱과 같은 이름으로 낸 작업 — 상세의 부품이 빠졌으면 기록을 되살리지 않고, 같은 고름은 새로 짓는다."""
+    u, base = await with_phone(db)
+    try:
+        pack = bundle()
+        conf = config(slot(LEFT, pack))
+        got, on, record = await made(db, u, base.id, conf, pack)
+        sid, lid = got["session_id"], next(p["pid"] for p in record["slots"][0]["pids_in"] if p["body"] == "lid")
+        keep = [p for p in (1, 41, 42, 43) if p != lid]
+        job = await run(db, u, sid, "extract-parts", model="phone_on.k", output="less.k", parts=keep)
+        assert job.status == "succeeded" and any("잇지 않았습니다" in w for w in job.warnings), (job.error_summary, job.warnings)
+        job = await run(db, u, sid, "strip", model="less.k", output="phone_on.k", keywords=["*INITIAL_VELOCITY_GENERATION"])
+        assert job.status == "succeeded", job.error_summary
+        for _ in range(2):
+            seen = (await _call(u, "GET", f"/sessions/{sid}/set-deck")).json()["data"]
+            assert seen["state"] != "on" and seen["record"] is None
+        f = (await _files(db, sid))["phone_on.k"]
+        assert storage.abs_path(f.rel_path).read_bytes() != on
+        seen = (await _call(u, "GET", f"/sessions/{sid}/set-deck", params={"file_id": f.id})).json()["data"]
+        assert seen["state"] == "mismatch"
+        again, deck, _ = await made(db, u, base.id, conf, pack)
+        assert again["created"] and again["session_id"] != sid and deck == on
+    finally:
+        await _drop([u])
+
+
+async def test_running_a_step_again_under_the_same_name_keeps_one_record(db):
+    u, base = await with_phone(db)
+    try:
+        pack = bundle()
+        got, _, _ = await made(db, u, base.id, config(slot(LEFT, pack)), pack)
+        for sid, model in ((got["session_id"], "phone_on.k"), (base.id, "phone.k")):       # 켠 덱과, 켠 덱을 지은 적 있는 원본
+            first = None
+            for _ in range(2):
+                await run(db, u, sid, "strip", model=model, output="light.k", keywords=["*INITIAL_VELOCITY_GENERATION"])
+                doc = json.loads(storage.abs_path((await _files(db, sid))["light.setdeck.json"].rel_path).read_bytes())
+                assert [(x["tool"], x["from_sha256"]) for x in doc["later"]] == [("strip", sha(storage.abs_path((await _files(db, sid))[model].rel_path).read_bytes()))]
+                first = first or doc
+                assert doc == first
+    finally:
+        await _drop([u])
+
+
+async def test_the_record_is_written_once_even_when_two_readers_finish_it_together(db):
+    from app.database import SessionLocal
+    from app.modules.sessions import setdeck as sd
+    u, base = await with_phone(db)
+    try:
+        pack = bundle()
+        got, _, _ = await made(db, u, base.id, config(slot(LEFT, pack)), pack)
+        files = await _files(db, got["session_id"])
+        files["phone_on.k"].kind = "output"                                       # 잡은 끝났고 아직 아무도 기록을 짓지 않은 때로 되돌린다
+        await db.delete(files["phone_on.setdeck.json"])
+        await db.commit()
+
+        async def one():
+            async with SessionLocal() as own:
+                return await sd.finish(own, await own.get(Session, got["session_id"]))
+        assert sorted(await asyncio.gather(one(), one(), one())) == [False, False, True]
+        rows = (await db.execute(select(SessionFile.filename).where(SessionFile.session_id == got["session_id"], SessionFile.kind == "input"))).scalars().all()
+        assert sorted(rows) == ["phone_on.k", "phone_on.setdeck.json"]
+    finally:
+        await _drop([u])
+
+
+async def test_a_session_without_its_notes_can_still_be_read(db):
+    u, base = await with_phone(db)
+    try:
+        pack = bundle()
+        conf = config(slot(LEFT, pack, pids=[]))
+        got, _, _ = await made(db, u, base.id, conf, pack, choices={"slots": {LEFT: {"pids": [40], "alone": True}}})
+        notes = (await _files(db, got["session_id"]))["carryover/set/notes.json"]
+        storage.abs_path(notes.rel_path).unlink()
+        assert (await _call(u, "GET", f"/sessions/{got['session_id']}/set-deck")).json()["data"]["state"] == "on"
+        r, _ = await ask(u, base.id, conf, pack)                                   # 앞서 고른 것을 잃었으니 다시 묻는다
+        assert r.status_code == 422 and r.json()["data"]["error"] == "choice_needed"
+    finally:
+        await _drop([u])
+
+
+async def test_the_second_file_of_a_fragment_counts_as_a_different_choice(db):
+    """초기응력 · 기준 형상의 파일만 다시 낸 묶음 — 규격에 그 파일의 지문 칸이 없어 우리가 센다."""
+    u, base = await with_phone(db)
+    try:
+        def pack(z):
+            line = f"{1:8d}{0.0:16.6f}{0.0:16.6f}{z:16.6f}"
+            row = bundle()
+            buf = io.BytesIO()
+            with zipfile.ZipFile(io.BytesIO(row[0])) as old, zipfile.ZipFile(buf, "w") as new:
+                doc = json.loads(old.read("setdetail.json"))
+                doc["decks"][0]["extra_file"] = "ref.k"
+                raw = json.dumps(doc).encode()
+                new.writestr("setdetail.json", raw)
+                new.writestr("detail_full.k", old.read("detail_full.k"))
+                new.writestr("ref.k", text(["*KEYWORD", "*INITIAL_FOAM_REFERENCE_GEOMETRY", line, "*END"]))
+            return buf.getvalue(), sha(raw), row[2], row[3]
+        a, b = pack(0.0), pack(0.01)
+        assert a[1] == b[1]
+        r, x = await ask(u, base.id, config(slot(LEFT, a)), a)
+        assert r.status_code == 201, r.text
+        r, y = await ask(u, base.id, config(slot(LEFT, b)), b)
+        assert r.status_code == 201 and y["session_id"] != x["session_id"], r.text
+        r, z = await ask(u, base.id, config(slot(LEFT, a)), a)
+        assert z["session_id"] == x["session_id"] and not z["created"]
+    finally:
+        await _drop([u])
+
+
+async def test_broken_or_bloated_bundles_are_refused_with_a_reason(db, monkeypatch):
+    from app.modules.sessions import setdeck as sd
+    u, base = await with_phone(db)
+
+    def zipped(raw):
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+            z.writestr("setdetail.json", raw)
+        return buf.getvalue(), sha(raw), "chip-7", 3
+    try:
+        good = bundle()
+        cases = [("unreadable", zipped(b"[" * 200_000)), ("bad_units", bundle(units=["ton-mm-s"])), ("unreadable", bundle(edit=lambda d: d["decks"][0].update(parts=7))),
+                 ("too_large", zipped(b'{"x": [' + b"[]," * (core.DOC_MAX // 3) + b"[]]}"))]
+        for error, pack in cases:
+            r, _ = await ask(u, base.id, config(slot(LEFT, pack)), pack)
+            assert r.status_code in (400, 413) and r.json()["data"]["error"] == error, r.text
+        odd = bundle(edit=lambda d: d["bodies"].append({"name": ["x"], "body_uid": {}}))      # 쓰지 않는 줄이 이상해도 짓는다
+        assert (await ask(u, base.id, config(slot(LEFT, odd)), odd))[0].status_code == 201
+        r = await _call(u, "POST", f"/sessions/{base.id}/set-deck", files=[("config", ("c.json", b"[" * 200_000, "application/json"))])
+        assert r.status_code == 400 and r.json()["data"]["error"] == "unreadable", r.text
+        assert core.read_record(b"[" * 200_000) is None
+        monkeypatch.setattr(sd, "UNPACKED_MAX", len(CHIP) + 10)
+        before = await _count(db, u)
+        r, _ = await ask(u, base.id, config(slot(LEFT, good), slot(RIGHT, good)), good)       # 묶음 하나를 두 자리가 쓰면 두 번 푼다
+        assert r.status_code == 413 and r.json()["data"]["error"] == "too_large" and await _count(db, u) == before, r.text
+        monkeypatch.setattr(core, "DOCS_MAX", 100)
+        r, _ = await ask(u, base.id, config(slot(LEFT, good)), good)
+        assert r.status_code == 413, r.text
+    finally:
+        await _drop([u])
+
+
+async def test_a_shared_number_stays_shared_when_the_person_adds_or_drops_numbers(db):
+    u, base = await with_phone(db)
+    try:
+        pack = bundle()
+        for told, chosen in (([40], [40, 41]), ([40, 41], [40])):
+            conf = config(slot(LEFT, pack, pids=told, shared=["/phone/set.step/frame/right"]))
+            r, _ = await ask(u, base.id, conf, pack, choices={"slots": {LEFT: {"pids": chosen, "alone": True}}})
+            assert r.status_code == 409 and r.json()["data"]["error"] == "pid_shared", r.text
+    finally:
+        await _drop([u])
+
+
+async def test_titles_that_are_not_utf8_do_not_drop_the_record(db):
+    """옛 한글(CP949) 제목 — 보고서와 덱의 표가 서로 다르게 푼다. 번호와 ASCII 글자가 같으면 남아 있는 것이다."""
+    u, base = await with_phone(db)
+    try:
+        chip = CHIP.replace(b"chip 1", "하나 1".encode("cp949"))
+        assert chip != CHIP
+        pack = bundle(deck=chip)
+        got, _, record = await made(db, u, base.id, config(slot(LEFT, pack)), pack)
+        job = await run(db, u, got["session_id"], "strip", model="phone_on.k", output="light.k", keywords=["*INITIAL_VELOCITY_GENERATION"])
+        assert "light.setdeck.json" in await _files(db, got["session_id"]), job.warnings
+        assert core.lost_parts(record, {p["pid"]: "다른 이름" for p in record["slots"][0]["pids_in"]})
     finally:
         await _drop([u])

@@ -43,8 +43,11 @@ BASE_DIR, SET_DIR = f"{HIDDEN}/base", f"{HIDDEN}/set"
 NOTES, CONFIG = f"{SET_DIR}/notes.json", f"{SET_DIR}/setconfig.json"
 BUNDLES_MAX_BYTES = 1000 * 1024 ** 2                          # nginx 의 기본 상한(1g) 안
 BUNDLES_MAX = 200
+UNPACKED_MAX = 4 * 1024 ** 3                                  # 한 요청이 푸는 조각을 모두 더한 상한 — 묶음 하나를 여러 자리가 쓰면 자리마다 풀린다
 CONFIG_MAX = 4 * 1024 * 1024
 RECORD_MAX = 4 * 1024 * 1024
+REPORT_MAX = 256 * 1024 * 1024
+NOTES_MAX = 64 * 1024 * 1024                                  # 서버가 적고 지문으로 확인하는 파일이다
 PARTS_MAX = 2000                                              # 번호를 물을 때 함께 싣는 원본 덱의 파트
 SIBLINGS_MAX = 20                                             # 앞서 고른 번호 · 수준을 찾아보는 세션 수
 _UNIT_OF = {"ton/mm³": "t-mm-s", "kg/mm³": "kg-mm-ms", "g/mm³": "g-mm-ms", "kg/m³": "kg-m-s"}
@@ -140,15 +143,19 @@ def _pick(files: list[SessionFile], want: str | None, deck_file_id: int | None) 
 
 # ── 짓기 ──────────────────────────────────────────────────────────────
 
+async def _notes(s: Session) -> dict | None:
+    """지을 때 적어 둔 것(NOTES). 사람이 지우거나 바꾼 파일이면 None."""
+    raw = await asyncio.to_thread(_read, storage.abs_path(f"{s.storage_path}/{NOTES}"), NOTES_MAX)
+    return json.loads(raw) if raw and hashlib.sha256(raw).hexdigest() == s.derived_from.get("notes_sha256") else None
+
+
 async def _remembered(db, user: User, base_id: str, base_sha: str) -> dict:
     """같은 원본에서 앞서 지을 때 고른 것 — {자리: {pids, level, alone}}. 가장 늦은 것이 이긴다."""
     rows = (await db.execute(select(Session).where(Session.derived_from["session_id"].astext == base_id, Session.derived_from["kind"].astext == KIND,
                                                    Session.user_id == user.id).order_by(Session.created_at.desc()).limit(SIBLINGS_MAX))).scalars().all()
     out: dict = {}
     for s in rows:
-        raw = await asyncio.to_thread(_read, storage.abs_path(f"{s.storage_path}/{NOTES}"), core.DOC_MAX)
-        note = json.loads(raw) if raw else {}
-        if note.get("base") and note["base"][0][1] == base_sha:
+        if (note := await _notes(s)) and note["base"][0][1] == base_sha:
             for x in note["slots"]:
                 out.setdefault(core.place_key(x), {k: x[k] for k in ("pids", "level", "alone")})
     return out
@@ -164,8 +171,11 @@ def _check_sizes(config: Part, bundles: list[Part]) -> None:
 
 
 def _unpack(plan: core.Plan, folder: Path) -> None:
-    """켠 자리의 조각을 꺼내며 지문을 대조한다."""
+    """켠 자리의 조각을 꺼내며 지문을 대조한다. 따로 둔 파일(extra_file)은 규격에 지문이 없어 재기만 한다(`s["extra_sha256"]`)."""
     cap = settings.max_upload_mb * 1024 * 1024
+    sizes = [{i.filename: i.file_size for i in s["bundle"].archive.infolist()} for s in plan.on]
+    if (total := sum(have.get(n, 0) for s, have in zip(plan.on, sizes) for n in (s["deck"]["file"], s["deck"]["extra_file"]) if n)) > UNPACKED_MAX:
+        raise DeriveError(413, "too_large", f"켠 자리의 덱 조각을 모두 풀면 {total / 1024 ** 3:.1f} GB 라 한도({UNPACKED_MAX // 1024 ** 3} GB)를 넘습니다")
     folder.mkdir(parents=True, exist_ok=True)
     for s in plan.on:
         z = s["bundle"].archive
@@ -187,7 +197,9 @@ def _unpack(plan: core.Plan, folder: Path) -> None:
                 raise
             except Exception as exc:  # noqa: BLE001 — 깨진 zip 은 zlib · CRC · 암호 저마다 다른 예외를 낸다
                 raise DeriveError(400, "unreadable", f"{s['slot']} — 묶음에서 {name} 을 꺼내지 못했습니다({type(exc).__name__})") from None
-            if want is not None and h.hexdigest() != want:
+            if dest == s["fragment_extra"]:
+                s["extra_sha256"] = h.hexdigest()
+            elif h.hexdigest() != want:
                 raise DeriveError(400, "bundle_mismatch", f"{s['slot']} — 덱 조각 {name} 의 지문이 묶음에 적힌 것과 다릅니다")
 
 
@@ -198,7 +210,11 @@ async def build(db, user: User, session_id: str, config_part: Part, bundle_parts
     _check_sizes(config_part, bundle_parts)
     try:
         config = core.read_config(await asyncio.to_thread(config_part.fileobj.read, CONFIG_MAX + 1))
-        bundles = [await asyncio.to_thread(core.read_bundle, p.fileobj, p.name) for p in bundle_parts]
+        bundles, read = [], 0
+        for p in bundle_parts:
+            bundles.append(await asyncio.to_thread(core.read_bundle, p.fileobj, p.name))
+            if (read := read + bundles[-1].size) > core.DOCS_MAX:
+                raise core.SetDeckError("too_large", f"묶음의 setdetail.json 을 모두 더해 {core.DOCS_MAX // 1024 ** 2} MB 까지입니다")
     except core.SetDeckError as e:
         raise _refuse(e) from None
     files = await svc.list_files(db, base.id)
@@ -246,19 +262,20 @@ async def _new_session(db, user: User, base: Session, closure: list[SessionFile]
     who = config["id"] or [config["project"], config["revision"], config["name"]]
     # 과제 이름이 바뀌어도 같은 고름이다 — 자리는 rel 로 적는다
     rel = {x["slot"]: core.place_key(x) for x in config["slots"]}
-    fp = hashlib.sha256(core.canon({"base": marks, "who": who, "args": args["slots"], "units": plan.deck_units,
-                                    "cad_only": [[rel[c["slot"]], c["groups"], c["why"]] for c in plan.cad_only], "refit": [rel[x["slot"]] for x in plan.refit],
-                                    "decks": [s["deck"]["sha256"] for s in plan.on], "bundles": [s["bundle"].sha256 for s in plan.on]})).hexdigest()
-    key, sid, owner, base_id = fp[:12], ulid.new().str, user.id, base.id
+    sid, owner, base_id = ulid.new().str, user.id, base.id
     folder = storage.session_abs_dir(owner, sid)
     await db.commit()                                         # 파일을 옮기는 동안 트랜잭션을 열어 두지 않는다(바뀐 것 목록의 울타리)
     try:
         await asyncio.to_thread(_unpack, plan, folder / SET_DIR)
+        fp = hashlib.sha256(core.canon({"base": marks, "who": who, "args": args["slots"], "units": plan.deck_units,
+                                        "cad_only": [[rel[c["slot"]], c["groups"], c["why"]] for c in plan.cad_only], "refit": [rel[x["slot"]] for x in plan.refit],
+                                        "decks": [[s["deck"]["sha256"], s.get("extra_sha256")] for s in plan.on], "bundles": [s["bundle"].sha256 for s in plan.on]})).hexdigest()
+        key, told = fp[:12], json.dumps(note, ensure_ascii=False, indent=2).encode("utf-8")
         for f in closure:
             dest = storage.resolve_within(folder, f"{BASE_DIR}/{f.filename}")
             dest.parent.mkdir(parents=True, exist_ok=True)
             await asyncio.to_thread(shutil.copy2, storage.abs_path(f.rel_path), dest)
-        await asyncio.to_thread((folder / NOTES).write_bytes, json.dumps(note, ensure_ascii=False, indent=2).encode("utf-8"))
+        await asyncio.to_thread((folder / NOTES).write_bytes, told)
         await asyncio.to_thread((folder / CONFIG).write_bytes, core.canon(config))
         if refused := await asyncio.to_thread(confine.refusal, folder, args):
             raise DeriveError(422, "bad_args", refused)
@@ -279,7 +296,7 @@ async def _new_session(db, user: User, base: Session, closure: list[SessionFile]
                       visibility=base.visibility if base.user_id == owner else max(vis.DEPARTMENT, base.visibility or vis.PRIVATE, key=vis.LEVELS.index),
                       linked_cad=dict(cad) if cad.get("project_id") else None,
                       derived_from={"session_id": base_id, "plan_key": key, "step_forge_project": cad.get("project_id") or config["project"], "at": now_iso(),
-                                    "by": user.email, "state": state, "kind": KIND, "job_id": job.id,
+                                    "by": user.email, "state": state, "kind": KIND, "job_id": job.id, "notes_sha256": hashlib.sha256(told).hexdigest(),
                                     "files": [{"filename": n, "sha256": h} for n, h in marks]})
         db.add(row)
         await db.flush()
@@ -300,16 +317,24 @@ async def _new_session(db, user: User, base: Session, closure: list[SessionFile]
 
 
 async def _same(db, owner: int, base_id: str, key: str) -> tuple[Session, Job] | None:
-    """같은 고름으로 지은 세션 — 짓는 중이거나, 다 지어 켠 덱이 그대로 있는 것. 실패한 것은 다시 짓는다."""
+    """같은 고름으로 지은 세션 — 짓는 중이거나, 다 지어 켠 덱이 그대로 있는 것. 실패했거나 그 덱을 뒤에 덮어쓴 것은 다시 짓는다."""
     rows = (await db.execute(select(Session).where(Session.derived_from["session_id"].astext == base_id, Session.derived_from["plan_key"].astext == key,
                                                    Session.derived_from["kind"].astext == KIND, Session.user_id == owner).order_by(Session.created_at))).scalars()
     for s in rows:
         job = await db.get(Job, str(s.derived_from.get("job_id")))
         if job is None or job.status not in ("queued", "running", "succeeded"):
             continue
-        if job.status != "succeeded" or await _file(db, s.id, job.args["output"]) is not None:
+        if job.status != "succeeded":
+            return s, job
+        deck = await _file(db, s.id, job.args["output"])
+        if _fresh(deck, job) or deck is not None and deck.origin_job_id == job.id and (await record_of(db, await svc.list_files(db, s.id), deck))[0]:
             return s, job
     return None
+
+
+def _fresh(deck: SessionFile | None, job: Job) -> bool:
+    """그 잡이 낸 덱 그대로이고 아직 입력으로 올리지 않은 것 — 뒤의 작업이 같은 이름으로 덮어쓴 덱은 아니다."""
+    return deck is not None and deck.origin_job_id == job.id and deck.kind != "input"
 
 
 async def _file(db, session_id: str, name: str) -> SessionFile | None:
@@ -339,19 +364,27 @@ async def finish(db, s: Session) -> bool:
     job = await db.get(Job, str(d.get("job_id")))
     if job is None or job.status not in ("succeeded", "failed"):
         return False
-    folder = storage.abs_path(s.storage_path)
-    note = json.loads(await asyncio.to_thread((folder / NOTES).read_bytes))
     if job.status == "failed":
-        where = {x["key"]: x["slot"] for x in note["slots"]}
+        where = {x["key"]: x["slot"] for x in (await _notes(s) or {"slots": []})["slots"]}
         said = re.sub(r"자리 (s\d+)\b", lambda m: f"자리 {where.get(m[1], m[1])}", job.error_summary or "")
         if said != (job.error_summary or ""):
             job.error_summary = said
             await db.commit()
         return False
-    deck = await _file(db, s.id, job.args["output"])
-    if deck is None or deck.kind == "input":
+    if not _fresh(await _file(db, s.id, job.args["output"]), job):
         return False
-    report = json.loads(await asyncio.to_thread((folder / job.args["report"]).read_bytes))
+    # 러너의 훅과 화면의 읽기가 한꺼번에 불러도 기록은 하나다 — 세션 행을 잠그고 다시 본다
+    await db.execute(select(Session).where(Session.id == s.id).with_for_update().execution_options(populate_existing=True))
+    deck = await _file(db, s.id, job.args["output"])
+    if deck is not None:
+        await db.refresh(deck)
+    note, raw = await _notes(s), await asyncio.to_thread(_read, storage.abs_path(f"{s.storage_path}/{job.args['report']}"), REPORT_MAX)
+    if not _fresh(deck, job) or note is None or raw is None:
+        if _fresh(deck, job):
+            logger.warning("setdeck %s: 지을 때 적어 둔 파일이나 보고서가 없어 기록을 짓지 못했다", s.id)
+        await db.commit()
+        return False
+    report = json.loads(raw)
     record = core.build_record(note, report, base=[tuple(x) for x in note["base"]], deck=_marks([deck]), config=note["config"], commit=_commit())
     await _put(db, s, _record_name(deck.filename), core.dump_record(record), kind="input", job_id=job.id)
     deck.kind = "input"
@@ -393,7 +426,7 @@ async def _source(db, s: Session, files: list[SessionFile], args: dict, before: 
     """작업이 읽은 덱의 기록 — 켠 덱이면 그 기록, 켠 덱을 지은 적 있는 원본이면 자리를 비운 기록. 기록이 있는 덱을 둘 읽었으면 가르지 못한다.
 
     before 는 작업 전의 {파일: 지문} 이다(산출이 읽은 덱을 덮어쓸 수 있다)."""
-    read = _strings(args)
+    read = _strings({k: v for k, v in args.items() if not k.startswith("output") and k != "report"})       # 산출의 이름은 읽은 덱이 아니다
     decks = [n for n in before if auto_svc.is_deck(n) and n in read]
     if not decks:
         return None
@@ -469,7 +502,7 @@ async def look(db, user: User, session_id: str, file_id: int | None = None) -> d
            "deck": None, "state": "none", "record": None, "record_file_id": None}
     if deck is None:
         state = (out["job"] or {}).get("state")
-        return {**out, "state": "failed" if state == "failed" else "building" if state in ("queued", "running", "done") else "none"}
+        return {**out, "state": state if state == "failed" else "building" if state in ("queued", "running") else "none"}
     record, f = await record_of(db, files, deck)
     return {**out, "deck": {"file_id": deck.id, "filename": deck.filename, "sha256": auto_svc.file_sha256(deck)},
             "state": "none" if f is None else "mismatch" if record is None else "on" if record["slots"] else "off",
