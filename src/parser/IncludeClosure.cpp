@@ -1,6 +1,7 @@
 // 주 덱의 *INCLUDE 닫힘을 매뉴얼 규칙대로 읽는 구현 — 규칙과 그 근거는 헤더에 적었다
 #include "parser/IncludeClosure.h"
 
+#include "assembly/MergeMaterial.h"     // solvedCards — 번호를 `&변수` 로 적은 카드의 값 판
 #include "parser/CaseScope.h"           // 카드의 `CID = n` — 끌어온 파일의 부분 케이스
 #include "parser/DeckScan.h"
 #include "parser/ElementCardLayout.h"   // deckFieldWidth — 폭이 주 덱과 갈리는지
@@ -327,6 +328,7 @@ Closure readScan(const std::string& mainPath, const std::vector<std::string>& ma
         f.given = own >= 20 ? '+' : own == 10 ? '%' : '-';
         for (auto& l : f.lines) l = scanLine(l, f.given);
     }
+    c.solved = mergemat::solvedCards(mainLines, c.files);
     return c;
 }
 
@@ -679,7 +681,20 @@ Mesh fileMesh(const std::vector<std::string>& mainLines, const File& f, int* wid
 ReaderMax readerMax(const std::vector<std::string>& mainLines, const Closure& c, IncludeNodes* nodes) {
     ReaderMax r;
     const int mainFw = deckFieldWidth(mainLines);
-    if (c.files.empty()) return r;
+    const auto grid = [](const std::string& l) { return deckscan::isKeywordLine(l) && (l.compare(1, 4, "NODE") == 0 || l.compare(1, 7, "ELEMENT") == 0); };
+    if (std::any_of(c.solved.begin(), c.solved.end(), grid)) {   // 절점 · 요소 번호를 `&변수` 로 적은 카드 — 주 덱의 것도 든다. 자리(nodes)와 파일(elemPidFile)은 말하지 않는다
+        File f;
+        f.lines = c.solved;
+        f.sign = '-';                       // 폭은 키워드 줄마다 적혀 있다
+        try {
+            const Mesh m = fileMesh(mainLines, f);
+            r.node = m.getMaxNodeId();
+            r.elem = m.getMaxElementId();
+            for (const auto& [eid, e] : m.getElements()) { (void)eid; r.part = std::max(r.part, e.partId); }
+        } catch (const std::exception& e) {
+            r.unsure.push_back(std::string("번호를 매개변수로 적은 *NODE · *ELEMENT 카드 — 메시로 읽지 못해 세지 못했다: ") + e.what());
+        }
+    }
     for (size_t fi = 0; fi < c.files.size(); ++fi) {
         const auto& f = c.files[fi];
         const int fw = hasKeywordCard(f.lines) && !f.sign ? deckFieldWidth(f.lines) : mainFw;   // `fileMesh` 가 읽는 폭

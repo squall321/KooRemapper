@@ -1954,10 +1954,11 @@ void ModelAssembler::readIncludeClosure() {
 
 // 같은 스캐너를 인클루드 파일마다 돌린 최대값. 주 덱 값과의 max 는 부르는 쪽이 한다 —
 // 주 덱 줄은 op 이 앞에서 고쳤을 수 있어(새 블록 삽입) 부르는 시점의 rawLines_ 를 봐야 한다.
-int ModelAssembler::inclMax(const std::function<int(const std::vector<std::string>&)>& scan) const {
+int ModelAssembler::inclMax(const std::function<int(const std::vector<std::string>&)>& scan, bool solved) const {
     int m = 0;
     for (const auto& f : incl_.files) m = std::max(m, scan(f.lines));
     for (const auto& d : addedDecks_) m = std::max(m, scan(d));   // 이 실행이 *INCLUDE 로 덧붙인 덱(assemble battery)
+    if (solved) m = std::max(m, scan(incl_.solved));              // 번호를 `&변수` 로 적은 카드 — 주 덱의 것도 들었다
     return m;
 }
 
@@ -1996,7 +1997,9 @@ std::set<int> ModelAssembler::curveIdsInUse(std::string& unknown) const {
 // 그래야 「덱을 인클루드로 쪼갠 것」과 「쪼개지 않은 것」의 커서가 같다. 칸 폭이 갈리는 파일을 단정하지
 // 않는 규칙은 `include_closure::readerMax` 머리말에 있다.
 void ModelAssembler::raiseMaxIdsOverIncludes() {
-    if (incl_.files.empty()) return;
+    raiseMaxIdsBy(incl_.solved);   // 번호를 `&변수` 로 적은 카드(주 덱의 것도 — 인클루드가 없어도)
+    for (int p : partCardPids(incl_.solved)) maxPartId_ = std::max(maxPartId_, p);
+    if (incl_.files.empty() && incl_.solved.empty()) return;
     // 리더로 세는 것(노드·요소·파트·파트의 SECID·재질)과 「단정 못 함」 판정은 정본 한 곳에서 한다 —
     // 단독 발행자(tetremesh·meshfix·cclip)도 같은 것을 쓴다(`include_closure::readerMax`).
     inclNodes_ = include_closure::IncludeNodes{};
@@ -2008,16 +2011,18 @@ void ModelAssembler::raiseMaxIdsOverIncludes() {
     maxSectionId_ = std::max(maxSectionId_, rm.partSection);
     maxMaterialId_ = std::max(maxMaterialId_, rm.material);
     // 리더가 건너뛰는 것(파트 변형·섹션 카드·모르는 재질·세트)은 주 덱과 같은 raw 훑기로
-    for (const auto& f : incl_.files) {
-        maxPartId_ = std::max({maxPartId_, cur_scanMaxPartVariantId(f.lines), nonGridElementMaxPid(f.lines)});
-        maxSectionId_ = std::max(maxSectionId_, cur_scanMaxSectionId(f.lines));
-        maxMaterialId_ = std::max(maxMaterialId_, cur_scanMaxMaterialId(f.lines));
-        maxSetId_ = std::max(maxSetId_, cur_scanMaxSetId(f.lines));
-        maxAuxElementId_ = std::max(maxAuxElementId_, nonGridElementMaxId(f.lines));   // 바닥 — 모든 요소 족(2026-11-07)
-        maxNodeId_ = std::max(maxNodeId_, scalarNodeMaxId(f.lines));                    // 스칼라 절점도 절점 번호다(셋째 묶음)
-    }
+    for (const auto& f : incl_.files) raiseMaxIdsBy(f.lines);
     ConsoleOutput console;
     ids::warnUnsure(console, rm.unsure);
+}
+
+void ModelAssembler::raiseMaxIdsBy(const std::vector<std::string>& lines) {
+    maxPartId_ = std::max({maxPartId_, cur_scanMaxPartVariantId(lines), nonGridElementMaxPid(lines)});
+    maxSectionId_ = std::max(maxSectionId_, cur_scanMaxSectionId(lines));
+    maxMaterialId_ = std::max(maxMaterialId_, cur_scanMaxMaterialId(lines));
+    maxSetId_ = std::max(maxSetId_, cur_scanMaxSetId(lines));
+    maxAuxElementId_ = std::max(maxAuxElementId_, nonGridElementMaxId(lines));   // 바닥 — 모든 요소 족(2026-11-07)
+    maxNodeId_ = std::max(maxNodeId_, scalarNodeMaxId(lines));                    // 스칼라 절점도 절점 번호다(셋째 묶음)
 }
 
 bool ModelAssembler::loadRawOnly(const std::string& filename) {
@@ -16958,6 +16963,7 @@ bool ModelAssembler::sectionIdTaken(int secid, bool guess) const {
     if (guess) for (const auto& [pid, p] : baseMesh_.parts) { (void)pid; if (p.sectionId == secid) return true; }
     if (in(rawLines_)) return true;
     for (const auto& f : incl_.files) if (in(f.lines)) return true;
+    if (in(incl_.solved)) return true;   // 번호를 `&변수` 로 적은 카드
     for (const auto& b : addedKeywordBlocks_) if (in(ma_blockLines(b))) return true;
     return std::any_of(addedDecks_.begin(), addedDecks_.end(), in);
 }
@@ -16975,6 +16981,7 @@ bool ModelAssembler::offsetNumbersRefused(const OffsetOperation& op) {
         };
         if (in(rawLines_)) return got;
         for (const auto& f : incl_.files) if (in(f.lines)) return got;
+        if (in(incl_.solved)) return got;   // 번호를 `&변수` 로 적은 카드
         for (const auto& b : addedKeywordBlocks_) if (in(ma_blockLines(b))) return got;
         for (const auto& L : addedDecks_) if (in(L)) return got;
         return got;
@@ -20072,7 +20079,7 @@ bool ModelAssembler::applyMatswap(const MatswapOperation& op, const std::string&
         }
         const auto rm = matids::removeDefinition(rawLines_, mid);
         const auto usedIn = [mid](const std::vector<std::string>& L) { return matids::inUse(L).count(mid) ? 1 : 0; };
-        const bool inIncl = inclMax(usedIn) > 0, inAdded = addedMax(usedIn) > 0;
+        const bool inIncl = inclMax(usedIn, false) > 0, inAdded = addedMax(usedIn) > 0;
         if (!rm.stillUsed && !inIncl && !inAdded) freedMids.insert(mid);
         else
             infoMessages.push_back("[WARN] [matswap] MID " + std::to_string(mid) + " 이 지운 뒤에도 쓰인다(" +
@@ -27186,6 +27193,7 @@ std::vector<std::vector<std::pair<long long, long long>>> ModelAssembler::batter
     for (const auto& f : incl_.files) scanLines(f.lines);
     for (const auto& d : addedDecks_) scanLines(d);
     scanLines(addedLines());
+    scanLines(incl_.solved);   // 번호를 `&변수` 로 적은 카드
     for (int v : curveIdsInUse(unknownCurve)) ids[bat::FAM_CURVE].push_back(v);
     // 메모리 — 리더가 읽은 것(주 덱) · 앞 op 이 더한 절점 · 요소
     for (const auto& [nid, n] : baseMesh_.nodes) { (void)n; ids[bat::FAM_NODE].push_back(nid); }
@@ -27222,6 +27230,7 @@ bool ModelAssembler::partIdInUse(int pid) const {
     ma_partIdsIn(rawLines_, ids);
     forEachNonGridElementCard(rawLines_, beams);
     for (const auto& f : incl_.files) { ma_partIdsIn(f.lines, ids); forEachNonGridElementCard(f.lines, beams); }
+    ma_partIdsIn(incl_.solved, ids);   // 번호를 `&변수` 로 적은 카드
     for (const auto& d : addedDecks_) ma_partIdsIn(d, ids);
     {
         std::vector<std::string> pending;

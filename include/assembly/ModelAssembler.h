@@ -884,9 +884,10 @@ private:
     void readIncludeClosure();
     // 멤버 커서(NODE·ELEM·PART·SECTION·MAT·SET)를 인클루드 파일마다 주 덱과 같은 규칙으로 센 값 위로 올린다.
     void raiseMaxIdsOverIncludes();
+    void raiseMaxIdsBy(const std::vector<std::string>& lines);   // 줄 묶음 하나(인클루드 파일 · 매개변수로 적은 카드의 값 판)만큼
     // 같은 스캐너를 인클루드 파일마다 돌린 최대값(인클루드가 없으면 0) — op 안에서 따로 세는 지역 커서용.
     // 이 실행이 덧붙인 덱(`addedDecks_`)도 센다(2026-11-08).
-    int inclMax(const std::function<int(const std::vector<std::string>&)>& scan) const;
+    int inclMax(const std::function<int(const std::vector<std::string>&)>& scan, bool solved = true) const;
     // 같은 스캐너를 같은 실행의 앞 op 이 덧붙인 카드(addedKeywordBlocks_ — offset 의 tied 세트 · 접촉, restack 의 세트 …)에 돌린 최대값(없으면 0 ·
     //   δ8a M16) — load · contact · boundary · rbe · cnrb2solid · matswap 의 지역 번호 커서가 그 카드의 번호를 다시 내지 않게
     int addedMax(const std::function<int(const std::vector<std::string>&)>& scan) const;

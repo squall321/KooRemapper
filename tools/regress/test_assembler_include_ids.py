@@ -14,6 +14,8 @@
   ① **쪼갠 덱 M**(주 덱 + `*INCLUDE x.k`)과 **쪼개지 않은 덱 U**(x.k 본문을 그 자리에 둔 덱)는 같은
      모델이다. 그러니 op 이 새로 내는 번호도 같아야 한다.
   ② M 에서 새로 낸 번호가 x.k 에 정의된 번호와 **겹치지 않는다.**
+  ③ (2026-12-28) x.k 의 번호를 `&변수` 로 적은 두 덱(펼친 덱 V · 쪼갠 덱 X)도 U 와 같은 번호를 낸다 — 이 전 판은 그 번호를 세지 않아
+     겹친 번호를 rc 0 으로 냈다
   x.k 는 레인마다 「주 덱 최대값 + 1」 자리에 그 op 이 낼 종류의 번호를 미리 둔다 — 옛 커서가 정확히
   그 번호를 낸다. 레인마다 실제로 번호를 냈는지도 본다(안 내면 헛통과다).
 
@@ -184,6 +186,21 @@ def split_and_inline(main_lines, x_lines, inc_card="*INCLUDE"):
     return m, u
 
 
+def as_parameters(x_lines):
+    """blockers 의 본문에서 정의의 번호 칸을 `&b0` … 로 적고 *PARAMETER 를 앞에 둔 본문 — 절점 · 요소는 가장 큰 번호(마지막 줄)만"""
+    out, par = [], ["*PARAMETER"]
+    at = [i for i, l in enumerate(x_lines) if l.startswith("*")] + [len(x_lines)]
+    for i, j in zip(at, at[1:]):
+        rows = x_lines[i + 1:j]
+        if rows:
+            r = len(rows) - 1 if x_lines[i].startswith(("*NODE", "*ELEMENT")) else 1 if x_lines[i].startswith("*PART") else 0
+            name = "b%d" % (len(par) - 1)
+            par.append("I %-8s%10s" % (name, rows[r][:10].strip()))
+            rows[r] = "%10s" % ("&" + name) + rows[r][10:]
+        out += [x_lines[i]] + rows
+    return out[:1] + par + out[1:]
+
+
 def out_path(d, name):
     for p in (os.path.join(d, name), os.path.join(d, name + ".k")):
         if os.path.exists(p):
@@ -204,7 +221,10 @@ def lane(binary, label, cmd, base_lines, yaml_tmpl, kinds, extra_files=(), extra
         for f in extra_files:
             shutil.copy2(f, d)
         open(os.path.join(d, "x.k"), "w", encoding="utf-8").write("\n".join(x) + "\n")
-        for tag, lines in (("M", m_lines), ("U", u_lines)):
+        y = as_parameters(x)
+        open(os.path.join(d, "y.k"), "w", encoding="utf-8").write("\n".join(y) + "\n")
+        v_lines = split_and_inline(base_lines, y)[1]
+        for tag, lines in (("M", m_lines), ("U", u_lines), ("V", v_lines), ("X", [l.replace("x.k", "y.k") for l in m_lines])):
             open(os.path.join(d, tag + ".k"), "w", encoding="utf-8").write("\n".join(lines) + "\n")
             sub = lambda s: s.replace("@MODEL@", tag + ".k").replace("@OUT@", "o" + tag)
             if yaml_tmpl is None:                    # 위치 인자 op — 명령줄 틀에 그대로 넣는다
@@ -223,6 +243,13 @@ def lane(binary, label, cmd, base_lines, yaml_tmpl, kinds, extra_files=(), extra
         after, before, _ = res[tag]
         return {ns: after[ns] - before.get(ns, set()) for ns in after if after[ns] - before.get(ns, set())}
     im, iu = issued("M"), issued("U")
+    for tag, how in (("V", "주 덱"), ("X", "인클루드")):
+        if tag == "V" and label in ("tetremesh", "meshfix"):
+            continue      # 메시를 다시 쓰는 op — 리더가 `&` 로 적은 *NODE 줄을 담지 않아 그 절점이 산출에 없다(번호와 다른 일 · 전부터)
+        # `&b0` 칸은 숫자로 세지 않으므로 낸 번호가 막아 둔 번호와 같아도 「낸 것」 에 남는다
+        got = issued(tag)
+        differ = {ns: (sorted(got.get(ns, ()))[:6], sorted(iu.get(ns, ()))[:6]) for ns in set(got) | set(iu) if got.get(ns, set()) != iu.get(ns, set())}
+        check("%s ③ %s에 &변수 로 적은 번호도 센다" % (label, how), not differ, differ)
     want = LANE_ISSUES[label]
     check("%s — 실제로 번호를 냈다(%s)" % (label, ",".join(sorted(iu))), all(iu.get(w) for w in want),
           "U 가 낸 것=%s · 기대=%s" % (sorted(iu), want))
@@ -410,7 +437,8 @@ def main():
         m_cs, u_cs = split_and_inline(base_cs, x_cs)
         open(os.path.join(d, "x.k"), "w").write("\n".join(x_cs) + "\n")
         res_cs = {}
-        for tag, lines in (("M", m_cs), ("U", u_cs)):
+        v_cs = split_and_inline(base_cs, ["*KEYWORD", "*PARAMETER", "I b%16d" % 90000001, "*NODE", "%8s" % "&b" + x_cs[2][8:]])[1]
+        for tag, lines in (("M", m_cs), ("U", u_cs), ("V", v_cs)):
             open(os.path.join(d, tag + ".k"), "w").write("\n".join(lines) + "\n")
             open(os.path.join(d, tag + ".yaml"), "w").write(
                 "model: %s.k\noutput: o%s.k\naxis: z\ntarget_pids: [1201]\n" % (tag, tag))
@@ -420,6 +448,13 @@ def main():
               res_cs["U"][1][-300:])
         check("cnrb2spring ① 쪼갠 덱도 같은 이유로 거절한다", res_cs["M"][0] == 1 and clash(res_cs["M"][1]),
               res_cs["M"][1][-300:])
+        check("cnrb2spring ③ &변수 로 적은 번호와 겹쳐도 거절한다", res_cs["V"][0] == 1 and clash(res_cs["V"][1]), res_cs["V"][1][-300:])
+        # 사람이 준 번호 — 숫자로 적은 파트와 겹치면 거절하듯 &변수 로 적은 파트와 겹쳐도 거절한다
+        for tag, cell in (("lit", "77"), ("par", "&p")):
+            blk = ["*PARAMETER", "I p%16d" % 77, "*PART", "blocker", "%10s%10d%10d" % (cell, 1, 1)]
+            open(os.path.join(d, tag + ".k"), "w").write("\n".join(split_and_inline(cubes, ["*KEYWORD"] + blk)[1]) + "\n")
+            rc, out = run(binary, d, "extract-surface", tag + ".k", "s_%s.k" % tag, "--thickness", "1.0", "--output-pid", "77")
+            check("extract-surface — 준 번호 77 이 %s 로 적은 파트와 겹치면 거절한다" % cell, rc == 1 and "이미 있는 파트 번호" in out, out[-300:])
     finally:
         shutil.rmtree(d, ignore_errors=True)
 

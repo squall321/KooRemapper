@@ -83,7 +83,7 @@ template <class Scan>
 int maxOverClosure(const std::vector<std::string>& mainLines, const include_closure::Closure& c, Scan&& scan) {
     int m = scan(mainLines);
     for (const auto& f : c.files) m = std::max(m, scan(f.lines));
-    return m;
+    return std::max(m, scan(c.solved));   // `&변수` 로 적은 번호
 }
 
 // 닫힘을 다 읽지 못한 자리를 **한 번** 말한다 — 문구는 모든 발행자가 같다(assemble 로더 포함).

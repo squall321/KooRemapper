@@ -622,6 +622,9 @@ int runContact(const std::string& yamlFile, ConsoleOutput& console) {
         usedIds.raise(KooRemapper::ids::Ns::Set, ct_findMaxSetId(ct_parseSets(f.lines, mainFw)));
         usedIds.raise(KooRemapper::ids::Ns::Contact, ct_findMaxContactId(f.lines, mainFw));
     }
+    // 번호를 `&변수` 로 적은 카드
+    usedIds.raise(KooRemapper::ids::Ns::Set, ct_findMaxSetId(ct_parseSets(inclClosure.solved, mainFw)));
+    usedIds.raise(KooRemapper::ids::Ns::Contact, ct_findMaxContactId(inclClosure.solved, mainFw));
     usedIds.noteClosure(inclClosure);
     for (const auto& b : usedIds.blind)
         console.warning("[contact] 못 본 인클루드가 있어 그 안의 세트·접촉 번호와 겹쳐 낼 수 있습니다 — " + b);
